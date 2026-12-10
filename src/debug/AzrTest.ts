@@ -239,6 +239,9 @@ export async function azrTest() {
         await sleep(7000); shots.push(await snap(g, nm));
       }
       out.views = shots.length;
+      // 46.40：細部區狀態（建好沒、每塊 LOD、網格高度範圍、外圈框內不畫的開關）
+      if (Q.get('diag')) { const wv = g.world; out.diag = {}; for (const k of ['shimen3', 'feitsui3', 'klDet3', 'hcDet3']) { const r = wv[k]; out.diag[k] = r ? { built: r.built, visible: r.group.visible, inScene: !!r.group.parent, photos: r.photosLoaded(), segs: r.tiles.map((t: any) => t.seg).join(','), y: r.tiles.map((t: any) => { const p = t.mesh?.geometry.attributes.position.array; if (!p) return null; let a = 1e9, b = -1e9; for (let i = 1; i < p.length; i += 3) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); } return [Math.round(a), Math.round(b)]; }) } : null; }
+        const o = wv.outer3; out.diag.outer = o ? { sh: o.uShOn.value, kl: o.uKlOn.value, hc: o.uHcOn.value } : null; }
       // 46.39：?ab=tri 每個視角（等 16 秒載完）：(1) 一幀裡每次 renderer.render 的三角形數／draw call（哪一次最重）；
       //   (2) 主畫面相機看得到（視錐內、圖層 0）的網格依「場景第一層物件名稱/網格名稱」分組的三角形數（CPU 估算，前 30 名）；(3) 場景物件總數
       if (Q.get('ab') === 'tri') {

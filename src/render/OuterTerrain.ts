@@ -5,6 +5,7 @@ import { U_D3FS, U_D3LAMP, U_D3P, offThreadDecode } from './d03Tex';
 import { D03_PHOTO_STREAM_GLSL, U_D3QI, U_D3QA, U_D3QB, U_D3QG } from './d03PhotoStream';
 import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
 import { KEELUNG_R } from '../world/d03Keelung';
+import { HSINCHU_R } from '../world/d03Hsinchu';
 import { loadKtx2Raw } from './ktx2Tex';
 import { OUTER_SAT } from './outerSat';
 import { OCOAST, OCOAST_HALF } from '../world/d03OuterCoast';
@@ -32,6 +33,10 @@ function hAt(GX: number, GZ: number): number {
   if (KEELUNG_R.d.ready && x > KEELUNG_R.x0 + 80 && x < KEELUNG_R.x1 - 80 && z > KEELUNG_R.z0 + 80 && z < KEELUNG_R.z1 - 80) {
     let m = Infinity; for (let dz = -144; dz <= 144; dz += 36) for (let dx = -144; dx <= 144; dx += 36) m = Math.min(m, terrainHeightSigned(x + dx, z + dz));
     return m - 10; }
+  // 46.40：新竹細部區同上
+  if (HSINCHU_R.d.ready && x > HSINCHU_R.x0 + 80 && x < HSINCHU_R.x1 - 80 && z > HSINCHU_R.z0 + 80 && z < HSINCHU_R.z1 - 80) {
+    let m = Infinity; for (let dz = -144; dz <= 144; dz += 36) for (let dx = -144; dx <= 144; dx += 36) m = Math.min(m, terrainHeightSigned(x + dx, z + dz));
+    return m - 10; }
   if (SHIMEN.ready && inShimen(x, z)) return terrainHeightSigned(x, z);      // 46.22：石門細部區（外圈在那裡不畫，頂點跟細部高度一致，深度補畫不會擋住）
   const cx = Math.max(0, Math.min(5400, GX)), cz = Math.max(0, Math.min(5400, GZ));
   const i = Math.min(OUTER_NSB - 1, (cx / 600) | 0), j = Math.min(OUTER_NSB - 1, (cz / 600) | 0);
@@ -53,6 +58,7 @@ export class OuterTerrain {
   /** 46.22：石門細部區（Shimen03）建好後，外圈在那個範圍內不畫 */
   uShOn = { value: 0 };
   uKlOn = { value: 0 };      // 46.29：基隆細部區建好後外圈在框內不畫
+  uHcOn = { value: 0 };      // 46.40：新竹細部區
   private placeholder = new THREE.DataTexture(new Uint8Array([90, 110, 80, 255]), 1, 1);
   built = false;
   constructor(private prep: (m: THREE.Material) => void, private low: boolean) {
@@ -121,19 +127,20 @@ export class OuterTerrain {
     this.uniforms.set(key, u);
     const uFar = this.uFar, uBuilt = this.uBuilt, uCIdx = this.uCIdx, uCLay = this.uCLay, uCOn = this.uCOn, uShOn = this.uShOn;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, uShOn, uKlOn: this.uKlOn, tD3P: U_D3P, uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QB: U_D3QB, uD3QG: U_D3QG }); portLightUniforms(sh.uniforms);
+      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QB: U_D3QB, uD3QG: U_D3QG }); portLightUniforms(sh.uniforms);
       sh.vertexShader = 'uniform vec2 uSb0; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec2 w = (modelMatrix * vec4(transformed, 1.0)).xz; vOW = w;
           vOUv = (w - uSb0) / ${OUTER_SB.toFixed(1)} * (2047.0 / 2048.0) + 0.5 / 2048.0;
           vOFv = (w + ${OUTER_HALF.toFixed(1)}) / ${(2 * OUTER_HALF).toFixed(1)}; }`);
       sh.fragmentShader = 'uniform sampler2D tSat; uniform sampler2D tFar; uniform sampler2D tBuilt; uniform float uSatOn; uniform float uD3Lamp; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW;\n' +
-        'uniform sampler2D tCIdx; uniform highp sampler2DArray tCLay; uniform float uCOn; uniform float uShOn; uniform float uKlOn;\n' + PORTLIGHT_GLSL +
+        'uniform sampler2D tCIdx; uniform highp sampler2DArray tCLay; uniform float uCOn; uniform float uShOn; uniform float uKlOn; uniform float uHcOn;\n' + PORTLIGHT_GLSL +
         // 46.39：外圈 z17 航照（本機 assets_local，和本體共用串流貼圖陣列）
         'uniform highp sampler2DArray tD3P; float d3PhK = 0.0;\n' + D03_PHOTO_STREAM_GLSL +
         'float oNz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\n' +
         sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           if (uShOn > 0.5 && vOW.x > ${SH_X0.toFixed(1)} && vOW.x < ${SH_X1.toFixed(1)} && vOW.y > ${SH_Z0.toFixed(1)} && vOW.y < ${SH_Z1.toFixed(1)}) discard;      // 46.22：石門細部區由 Shimen03 畫
           if (uKlOn > 0.5 && vOW.x > ${KEELUNG_R.x0.toFixed(1)} && vOW.x < ${KEELUNG_R.x1.toFixed(1)} && vOW.y > ${KEELUNG_R.z0.toFixed(1)} && vOW.y < ${KEELUNG_R.z1.toFixed(1)}) discard;      // 46.29：基隆細部區由 Shimen03 畫
+          if (uHcOn > 0.5 && vOW.x > ${HSINCHU_R.x0.toFixed(1)} && vOW.x < ${HSINCHU_R.x1.toFixed(1)} && vOW.y > ${HSINCHU_R.z0.toFixed(1)} && vOW.y < ${HSINCHU_R.z1.toFixed(1)}) discard;      // 46.40：新竹細部區由 Shimen03 畫
           // 46.19：真實海岸線以外（海側）不畫：港池、海灣照 OSM 海岸線逐像素切出，底下是海面
           if (uCOn > 0.5) { vec2 cf = (vOW + ${OCOAST_HALF.toFixed(1)}) / ${OCOAST.T.toFixed(1)}; ivec2 ci = ivec2(floor(cf));
             int cn = textureSize(tCIdx, 0).x;

@@ -8,6 +8,7 @@ import { PORT_FLAT } from './d03Ports';
 import { loadShimen, SHIMEN, inShimen, shimenRaw, shimenWeight } from './d03Shimen';
 import { FEITSUI_R } from './d03Feitsui';
 import { KEELUNG_R } from './d03Keelung';
+import { HSINCHU_R } from './d03Hsinchu';
 
 /**
  * 46.07（導演：整張地圖都要做成細部）：第三關「外圈」的細部地形（本體 ±64.8 km 之外、到整張可見地圖的邊 ±194.4 km）。
@@ -27,6 +28,7 @@ export function loadD03Outer(): Promise<void> {
     const shP = loadShimen();      // 46.22：石門細部區（和外圈一起讀）
     const ftP = FEITSUI_R.load();      // 46.27：翡翠細部區（本體裡，也和外圈一起讀）
     const klP = KEELUNG_R.load();      // 46.29：基隆細部區
+    const hcP = HSINCHU_R.load();      // 46.40：新竹細部區
     const src = outerBin as unknown;
     if (typeof DecompressionStream !== 'function') return;
     const st = src instanceof Uint8Array ? new Blob([src]).stream() : (await fetch(String(src))).body;
@@ -88,7 +90,7 @@ export function loadD03Outer(): Promise<void> {
             const d = OUTER.sb.get(outerKey(i, j)); if (!d) continue;
             const gx = GX - i * 600, gz = GZ - j * 600; if (gx > 600 || gz > 600) continue;
             const k = gz * N + gx, h = d[k]; if (h > TGT) d[k] = Math.round(h + (TGT - h) * w); } } } });
-    await shP; await ftP; await klP;
+    await shP; await ftP; await klP; await hcP;
     OUTER.ready = true;
   })().catch((e) => { console.warn('[d03] 外圈地形讀取失敗', e); });
   return loading;
@@ -106,6 +108,7 @@ export function outerHeightSigned(x: number, z: number): number {
   // 46.22：石門細部區（8 m 一格）蓋過外圈，邊上漸變回外圈高度
   if (SHIMEN.ready && inShimen(x, z)) { const w = shimenWeight(x, z); if (w > 0) return o + (shimenRaw(x, z) - o) * w; }
   if (KEELUNG_R.d.ready && KEELUNG_R.inside(x, z)) { const w = KEELUNG_R.weight(x, z); if (w > 0) return o + (KEELUNG_R.raw(x, z) - o) * w; }      // 46.29
+  if (HSINCHU_R.d.ready && HSINCHU_R.inside(x, z)) { const w = HSINCHU_R.weight(x, z); if (w > 0) return o + (HSINCHU_R.raw(x, z) - o) * w; }      // 46.40
   return o;
 }
 /** 大塊 (i, j) 的格點 (gx, gz)（0～600）的原始高度；沒有這一塊時 NaN */

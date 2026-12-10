@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SHIMEN, inShimen } from '../world/d03Shimen';
 import { KEELUNG_R } from '../world/d03Keelung';
+import { HSINCHU_R } from '../world/d03Hsinchu';
 import roadsBin from '../../assets/terrain/lazy/d03_oroads.bin';
 import bodyBin from '../../assets/terrain/lazy/d03_broads.bin';
 import { d03GroundY } from './d03Ground';
@@ -66,6 +67,7 @@ function profY(pr: Float32Array, s: number): number { const f = s / PSTEP, i = M
 function meshY(x: number, z: number): number {
   if (SHIMEN.ready && inShimen(x, z)) return visualHeight(terrainHeightSigned(x, z));      // 46.22：石門細部區（8 m 格點）
   if (KEELUNG_R.d.ready && KEELUNG_R.inside(x, z)) return visualHeight(terrainHeightSigned(x, z));      // 46.29：基隆細部區
+  if (HSINCHU_R.d.ready && HSINCHU_R.inside(x, z)) return visualHeight(terrainHeightSigned(x, z));      // 46.40：新竹細部區
   // 46.13：本體範圍內用畫面上的本體地形（d03GroundY，三角形精確內插）
   if (Math.abs(x) < 64800 && Math.abs(z) < 64800) { const b = d03GroundY(x, z); if (b !== null) return b; }
   const fx = (x + OUTER_HALF) / OUTER_GRID, fz = (z + OUTER_HALF) / OUTER_GRID;

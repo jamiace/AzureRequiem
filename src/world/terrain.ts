@@ -8,6 +8,7 @@ import { outerHeightSigned } from './d03Outer';
 import { shimenCover } from './d03Shimen';
 import { FEITSUI_R } from './d03Feitsui';
 import { KEELUNG_R } from './d03Keelung';
+import { HSINCHU_R } from './d03Hsinchu';
 const FEITSUI_D = FEITSUI_R.d;
 import { clamp, smooth } from '../core/math';
 import { ISLAND_HM, IslandHM } from './islandData';
@@ -101,6 +102,7 @@ export function d03Cover(x: number, z: number, out: { built: number; tree: numbe
   if (MAP === 'D03' && shimenCover(x, z, out)) return out;      // 46.22：石門細部區（正射影像分類）
   if (MAP === 'D03' && FEITSUI_R.cover(x, z, out)) return out;      // 46.27：翡翠細部區
   if (MAP === 'D03' && KEELUNG_R.cover(x, z, out)) return out;      // 46.29：基隆細部區
+  if (MAP === 'D03' && HSINCHU_R.cover(x, z, out)) return out;      // 46.40：新竹細部區
   if (MAP !== 'D03' || !D03_COVER || !D03_TILE) return out;
   const M = D03_META, S = M.tile * M.grid, tx = Math.floor((x + M.half) / S), tz = Math.floor((z + M.half) / S);
   if (tx < 0 || tz < 0 || tx >= M.nt || tz >= M.nt) return out;

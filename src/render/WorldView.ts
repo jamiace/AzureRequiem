@@ -41,6 +41,8 @@ import { Reservoirs03 } from './Reservoirs03';
 import { Shimen03 } from './Shimen03';
 import { FEITSUI_R } from '../world/d03Feitsui';
 import { KEELUNG_R } from '../world/d03Keelung';
+import { HSINCHU_R } from '../world/d03Hsinchu';
+import { HC_PHOTO, HC_OV } from './d03HsinchuPhotos';
 import { KL_PHOTO, KL_OV } from './d03KeelungPhotos';
 import { FT_PHOTO, FT_OV } from './d03FeitsuiPhotos';
 import { ShimenStructs03 } from './ShimenStructs03';
@@ -535,7 +537,10 @@ function addCloudShadow(mat: THREE.Material) {
   // 第 41.35 版：識別字串只放原本 onBeforeCompile 原始碼的雜湊值。原本整段原始碼（約 1.4 萬字、含中文註解）放進去，
   //   three.js 每次判斷要不要換著色器都會把它和其他參數接成一個好幾萬位元組的字串，是每幀垃圾的主要來源之一
   const key = hashStr(inner.toString());
-  mat.customProgramCacheKey = () => 'cs|' + key;
+  // 46.40（新竹細部區高空遠看整片條紋）：材質自己設過的識別字串要保留——Shimen03 各區（石門、翡翠、基隆、新竹）的 onBeforeCompile 原始碼相同、
+  //   範圍常數執行時才代入，只用原始碼雜湊會共用第一區編好的程式，其他區的整區縮圖座標用錯（貼圖夾在邊上拉成條紋）
+  const own = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.customProgramCacheKey = own ? () => 'cs|' + key + '|' + own() : () => 'cs|' + key;
 }
 
 const _fillC = new THREE.Color();
@@ -2244,6 +2249,8 @@ export class WorldView {
       if (terrainMap() === 'D03' && !this.feitsui3 && FEITSUI_R.d.ready) { const fd = tr('feitsui'); this.feitsui3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, FEITSUI_R, FT_PHOTO, FT_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.feitsui3.group); this.feitsui3.build(fd); if (this.feitsui3.built) U_D3DB.value.set(FEITSUI_R.x0, FEITSUI_R.z0, FEITSUI_R.x1, FEITSUI_R.z1); }
       // 46.29：基隆細部區（外圈）：建好後外圈地面在框內不畫
       if (terrainMap() === 'D03' && !this.klDet3 && KEELUNG_R.d.ready) { const kd = tr('kldetail'); this.klDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, KEELUNG_R, KL_PHOTO, KL_OV, null); this.scene.add(this.klDet3.group); this.klDet3.build(kd); if (this.klDet3.built) outer.uKlOn.value = 1; }
+      // 46.40：新竹細部區（清大、交大、園區）；水面（真實水體，WAT1 層）用水庫的湖面材質
+      if (terrainMap() === 'D03' && !this.hcDet3 && HSINCHU_R.d.ready) { const hd = tr('hcdetail'); this.hcDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, HSINCHU_R, HC_PHOTO, HC_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.hcDet3.group); this.hcDet3.build(hd); if (this.hcDet3.built) outer.uHcOn.value = 1; }
       // 46.19：外圈真實海岸線的護岸（外圈地形在岸線切掉海側）
       if (terrainMap() === 'D03' && !this.oWalls3) { this.oWalls3 = new OuterCoastWalls((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.oWalls3.group); }
       // 46.19：外圈港口（防波堤、棧橋、基隆貨櫃場、岸橋）
@@ -2512,6 +2519,7 @@ export class WorldView {
   shimen3: Shimen03 | null = null;
   feitsui3: Shimen03 | null = null;
   klDet3: Shimen03 | null = null;
+  hcDet3: Shimen03 | null = null;
   shimenSt3: ShimenStructs03 | null = null;
   oWalls3: OuterCoastWalls | null = null;
   ports3: Ports03 | null = null;
@@ -2558,7 +2566,7 @@ export class WorldView {
   /** 46.39：第三關水面倒影裡不畫的陸地類物件（外圈地形、細部區、海岸牆、港口、101、水庫…） */
   private d3ReflHide(): THREE.Object3D[] {
     const a = this._d3x; a.length = 0;
-    for (const o of [this.outer3, this.shimen3, this.feitsui3, this.klDet3, this.oWalls3, this.ports3, this.port3, this.res3, this.shimenSt3, this.keelung3, this.hsDome3] as any[]) if (o && o.group) a.push(o.group);
+    for (const o of [this.outer3, this.shimen3, this.feitsui3, this.klDet3, this.hcDet3, this.oWalls3, this.ports3, this.port3, this.res3, this.shimenSt3, this.keelung3, this.hsDome3] as any[]) if (o && o.group) a.push(o.group);
     const c = this._d3named; if (!c.length || c.some((o) => o.parent !== this.scene)) { c.length = 0; for (const o of this.scene.children) if (o.name === 'coastWall03' || o.name === 'farRing03') c.push(o); }      // 只在第一次／換地圖後找（每幀走訪整個場景太貴）
     for (const o of c) a.push(o);
     return a;
@@ -2592,11 +2600,11 @@ export class WorldView {
       const v = this.via3; VIADUCT_TOP.fn = (x, z, y) => v.top(x, z, 0, y); VIADUCT_NEAR.fn = (x, z, m) => v.top(x, z, m);
       this.d3Sync = true;
     }
-    if (this.d3Sync && !this.patchQ && this.via3 && terrainMap() === 'D03') { this.d3Sync = false; perfRun('via.prebuild', () => this.via3!.prebuild(cam.position)); perfRun('city.prebuild', () => this.city?.prebuild(cam.position)); perfRun('outer.prebuild', () => this.outer3?.prebuild(cam.position)); perfRun('shimen.prebuild', () => { const r = this.shimen3; if (!r) return; D03_LOADING.n++; let once = false; r.prebuild(cam.position, () => { if (!once) { once = true; D03_LOADING.n--; } }); }); perfRun('feitsui.prebuild', () => { const r = this.feitsui3; if (!r) return; D03_LOADING.n++; let once = false; r.prebuild(cam.position, () => { if (!once) { once = true; D03_LOADING.n--; } }); }); perfRun('kldetail.prebuild', () => { const r = this.klDet3; if (!r) return; D03_LOADING.n++; let once = false; r.prebuild(cam.position, () => { if (!once) { once = true; D03_LOADING.n--; } }); }); { D03_LOADING.n++; let once = false; photoStreamUpdate(cam.position, true, () => { if (!once) { once = true; D03_LOADING.n--; } }); } this.outerRoads3?.prebuild(cam.position); this.bodyStreets3?.prebuild(cam.position); this.sports3?.prebuild(cam.position); this.airports3?.update(); if (this.trees3) this.trees3.syncNext = true; }
+    if (this.d3Sync && !this.patchQ && this.via3 && terrainMap() === 'D03') { this.d3Sync = false; perfRun('via.prebuild', () => this.via3!.prebuild(cam.position)); perfRun('city.prebuild', () => this.city?.prebuild(cam.position)); perfRun('outer.prebuild', () => this.outer3?.prebuild(cam.position)); perfRun('shimen.prebuild', () => { const r = this.shimen3; if (!r) return; D03_LOADING.n++; let once = false; r.prebuild(cam.position, () => { if (!once) { once = true; D03_LOADING.n--; } }); }); perfRun('feitsui.prebuild', () => { const r = this.feitsui3; if (!r) return; D03_LOADING.n++; let once = false; r.prebuild(cam.position, () => { if (!once) { once = true; D03_LOADING.n--; } }); }); perfRun('kldetail.prebuild', () => { const r = this.klDet3; if (!r) return; D03_LOADING.n++; let once = false; r.prebuild(cam.position, () => { if (!once) { once = true; D03_LOADING.n--; } }); }); perfRun('hcdetail.prebuild', () => { const r = this.hcDet3; if (!r) return; D03_LOADING.n++; let once = false; r.prebuild(cam.position, () => { if (!once) { once = true; D03_LOADING.n--; } }); }); { D03_LOADING.n++; let once = false; photoStreamUpdate(cam.position, true, () => { if (!once) { once = true; D03_LOADING.n--; } }); } this.outerRoads3?.prebuild(cam.position); this.bodyStreets3?.prebuild(cam.position); this.sports3?.prebuild(cam.position); this.airports3?.update(); if (this.trees3) this.trees3.syncNext = true; }
     if (this.via3 && terrainMap() !== 'D03') { this.scene.remove(this.via3.group); this.via3 = null; VIADUCT_TOP.fn = null; VIADUCT_NEAR.fn = null; }
     if (this.via3) { perfRun('via3.update', () => this.via3!.update(cam.position)); this.via3.group.updateMatrixWorld(true); }
     perfRun('gnd.lod', () => this.orderGround(cam.position));
-    if (this.outer3) { if (terrainMap() === 'D03') { perfRun('outer3.update', () => this.outer3!.update(cam.position)); perfRun('detail.update', () => { this.shimen3?.update(cam.position); this.feitsui3?.update(cam.position); this.klDet3?.update(cam.position); }); perfRun('photo.update', () => photoStreamUpdate(cam.position)); perfRun('oroads.update', () => this.outerRoads3?.update(cam.position)); perfRun('bstreets.update', () => this.bodyStreets3?.update(cam.position)); perfRun('sports.update', () => this.sports3?.update(cam.position)); this.airports3?.update(); } else { if (this.sports3) { this.scene.remove(this.sports3.group); this.sports3 = null; } this.scene.remove(this.outer3.group); this.outer3 = null; if (this.outerRoads3) { this.scene.remove(this.outerRoads3.group); this.outerRoads3 = null; } if (this.airports3) { this.scene.remove(this.airports3.group); this.airports3 = null; } if (this.keelung3) { this.scene.remove(this.keelung3.group); this.keelung3.dispose(); this.keelung3 = null; } if (this.hsDome3) { this.scene.remove(this.hsDome3.group); this.hsDome3.dispose(); this.hsDome3 = null; } if (this.res3) { this.scene.remove(this.res3.group); this.res3.dispose(); this.res3 = null; } if (this.shimen3) { this.scene.remove(this.shimen3.group); this.shimen3.dispose(); this.shimen3 = null; } if (this.shimenSt3) { this.scene.remove(this.shimenSt3.group); this.shimenSt3.dispose(); this.shimenSt3 = null; } if (this.oWalls3) { this.scene.remove(this.oWalls3.group); this.oWalls3.dispose(); this.oWalls3 = null; } if (this.ports3) { this.scene.remove(this.ports3.group); this.ports3.dispose(); this.ports3 = null; } if (this.bodyStreets3) { this.scene.remove(this.bodyStreets3.group); this.bodyStreets3 = null; } } }
+    if (this.outer3) { if (terrainMap() === 'D03') { perfRun('outer3.update', () => this.outer3!.update(cam.position)); perfRun('detail.update', () => { this.shimen3?.update(cam.position); this.feitsui3?.update(cam.position); this.klDet3?.update(cam.position); this.hcDet3?.update(cam.position); }); perfRun('photo.update', () => photoStreamUpdate(cam.position)); perfRun('oroads.update', () => this.outerRoads3?.update(cam.position)); perfRun('bstreets.update', () => this.bodyStreets3?.update(cam.position)); perfRun('sports.update', () => this.sports3?.update(cam.position)); this.airports3?.update(); } else { if (this.sports3) { this.scene.remove(this.sports3.group); this.sports3 = null; } this.scene.remove(this.outer3.group); this.outer3 = null; if (this.outerRoads3) { this.scene.remove(this.outerRoads3.group); this.outerRoads3 = null; } if (this.airports3) { this.scene.remove(this.airports3.group); this.airports3 = null; } if (this.keelung3) { this.scene.remove(this.keelung3.group); this.keelung3.dispose(); this.keelung3 = null; } if (this.hsDome3) { this.scene.remove(this.hsDome3.group); this.hsDome3.dispose(); this.hsDome3 = null; } if (this.res3) { this.scene.remove(this.res3.group); this.res3.dispose(); this.res3 = null; } if (this.shimen3) { this.scene.remove(this.shimen3.group); this.shimen3.dispose(); this.shimen3 = null; } if (this.shimenSt3) { this.scene.remove(this.shimenSt3.group); this.shimenSt3.dispose(); this.shimenSt3 = null; } if (this.oWalls3) { this.scene.remove(this.oWalls3.group); this.oWalls3.dispose(); this.oWalls3 = null; } if (this.ports3) { this.scene.remove(this.ports3.group); this.ports3.dispose(); this.ports3 = null; } if (this.bodyStreets3) { this.scene.remove(this.bodyStreets3.group); this.bodyStreets3 = null; } } }
     TREE_PX.value = (cam as THREE.PerspectiveCamera).projectionMatrix.elements[5] * this.viewHeight * 0.5; TREE_PIX.value = TREE_PX.value;
     this.seaVolumetric.value = this.volumetric ? 1 : 0;
     this.updateTreeLod(cam.position);
