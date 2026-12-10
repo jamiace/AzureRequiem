@@ -157,6 +157,16 @@ seed = np.where(flowC[lab] & W, np.minimum(seed, big), big)
 seed = np.maximum(seed, gF2)       # reconstruction 要 seed >= mask
 fl = reconstruction(seed, gF2, method='erosion').astype(np.float32)
 lev = np.where(flowC[lab] & W, fl, lev)
+# 46.43：河道裡的湖（攔河堰、壩後面的湖：鳶山湖、直潭壩水庫…）也要是平的：取這個湖面裡最低的水位（出口）。
+#   上游流進來的河段由下面的坡度上限慢慢降到湖面（只會往下壓，不會高出岸）
+lakeId = np.zeros((CN, CN), np.int32)
+if lakeG:
+    lakeId = rasterio.features.rasterize([(g, k + 1) for k, g in enumerate(lakeG)], out_shape=(CN, CN), transform=tr, fill=0, dtype='int32')
+inFlowLake = (lakeId > 0) & W & flowC[lab]
+if inFlowLake.any():
+    lmin = nd.minimum(np.where(inFlowLake, lev, np.inf), np.where(inFlowLake, lakeId, 0), np.arange(len(lakeG) + 1))
+    lev = np.where(inFlowLake, np.asarray(lmin, np.float32)[lakeId], lev)
+print('lakes in rivers flattened', int(len(np.unique(lakeId[inFlowLake]))), flush=True)
 # 湖、池、埤塘：平的
 lakeComp = ~flowC; lakeComp[0] = False
 objs = nd.find_objects(lab)
