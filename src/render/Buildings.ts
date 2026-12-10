@@ -18,6 +18,7 @@ import { d03Struct, D03Struct } from '../world/d03Geo';
 import { D03_LMK } from '../world/d03Landmarks';
 import { inReservoir } from '../world/d03ResFlat';
 import { outerCoastDist } from '../world/d03OuterCoast';
+import { outerInlandDist } from '../world/d03OuterWater';
 import { tunApproachDist } from '../world/d03TunApproach';
 import { d03GroundY } from './d03Ground';
 import { LOD_T, LOD_GLSL } from './lodFade';
@@ -89,7 +90,7 @@ function idxBuild(deadline: number): boolean {
       let g = Infinity; for (let k = 0; k < c; k++) g = Math.min(g, Math.max(0, visualHeight(terrainHeightSigned(S.bPts[o + k * 2], S.bPts[o + k * 2 + 1]))));
       if (g - 1 < S.bBase[i]) S.bBase[i] = g - 1;
     }
-    if (!tun && (Math.abs(cx / c) > 64800 || Math.abs(cz / c) > 64800) && outerCoastDist(cx / c, cz / c) < -5) tun = true;
+    if (!tun && (Math.abs(cx / c) > 64800 || Math.abs(cz / c) > 64800) && (outerCoastDist(cx / c, cz / c) < -5 || outerInlandDist(cx / c, cz / c) < -5)) tun = true;      // 46.44：外圈河、湖裡也不放
     // 46.13（ROG：新竹基地一排 8～10 層的「大樓」站在跑道旁）：機場範圍內的 OSM 建築高度上限 24 m（遊戲；真實 12 m，機庫、機堡）
     if (!tun && S.bH[i] > 24 && inAirfield(cx / c, cz / c)) S.bH[i] = 24;
     if (tun) { TUN_SKIP[i] = 1; continue; }

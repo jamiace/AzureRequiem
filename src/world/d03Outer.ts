@@ -3,6 +3,7 @@ import { flattenAirports } from './d03AirportFlat';
 import { flattenReservoirs } from './d03ResFlat';
 import { perfRun } from './perfLog';
 import { loadOuterCoast, OCOAST, outerCoastDist } from './d03OuterCoast';
+import { loadOuterWater, OWAT, OWAT_HALF, outerInlandDist, owatAt } from './d03OuterWater';
 import { loadPortLight } from './d03PortLight';
 import { PORT_FLAT } from './d03Ports';
 import { loadShimen, SHIMEN, inShimen, shimenRaw, shimenWeight } from './d03Shimen';
@@ -61,7 +62,7 @@ export function loadD03Outer(): Promise<void> {
     // 46.19（ROG：基隆港池整片是陸地、蘇澳／南寮／烏石的海岸是 72 m 方格鋸齒）：依真實海岸線（d03OuterCoast）挖海、墊岸：
     //   岸線 110 m 內（含海側；72 m 格子對角 102 m）的格點墊到海面上 1 m 以上，岸上的地面三角形就不會沉到海面下；
     //   離岸 110 m 以外的海側格點壓到 -8 m。岸線本身由 OuterTerrain 逐像素切（海側 discard），垂直面由岸壁補。
-    await Promise.all([loadOuterCoast(), loadPortLight()]);      // 46.28：港口光圈一起讀
+    await Promise.all([loadOuterCoast(), loadPortLight(), loadOuterWater()]);      // 46.28：港口光圈一起讀；46.44：外圈內陸水
     if (OCOAST.ready) perfRun('outer.coast', () => { const N = OUTER_N;
       for (const key of OUTER.keys) { const i = key % OUTER_NSB, j = (key - i) / OUTER_NSB, d = OUTER.sb.get(key)!, x0 = -OUTER_HALF + i * OUTER_SB, z0 = -OUTER_HALF + j * OUTER_SB;
         for (let gz = 0; gz < N; gz++) for (let gx = 0; gx < N; gx++) { const k = gz * N + gx, h = d[k];
@@ -69,6 +70,18 @@ export function loadD03Outer(): Promise<void> {
           if (c !== c || (c === 999 && h >= 2)) continue;
           if (c >= -110) { if (h < 2) d[k] = 2; }
           else if (h > -16) d[k] = -16; } } });
+    // 46.44（鯉魚潭四周一圈幾十公尺高的護岸）：72 m 格點的地形在山谷水庫、寬河道裡是一片斜坡，水面範圍裡的格點比水位高很多，
+    //   切開後岸壁很高。內陸水（d03OuterWater）水面裡的格點壓到水面下 1.5 m（畫面高度；只往下壓，水位 0 的不動），岸邊的地面三角形跟著斜下去
+    if (OWAT.ready && OWAT.K) perfRun('outer.inland', () => { const N = OUTER_N;
+      const visualHeight = (h: number) => { if (h < 0) return Math.max(-120, 1.5 + h * 1.6); const t = Math.min(1, h / 8), q = t * t * (3 - 2 * t); return h + 1.5 + 12.5 * q; };      // 同 terrain.ts（避免循環 import）
+      const inv = (v: number) => { if (v < 1.5) return (v - 1.5) / 1.6; let lo = 0, hi = v; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (visualHeight(m) < v) lo = m; else hi = m; } return lo; };
+      for (const key of OUTER.keys) { const i = key % OUTER_NSB, j = (key - i) / OUTER_NSB, d = OUTER.sb.get(key)!, x0 = -OUTER_HALF + i * OUTER_SB, z0 = -OUTER_HALF + j * OUTER_SB;
+        for (let gz = 0; gz < N; gz++) { const z = z0 + gz * OUTER_GRID, tj = Math.floor((z + OWAT_HALF) / OWAT.T); if (tj < 0 || tj >= OWAT.N) continue;
+          for (let gx = 0; gx < N; gx++) { const x = x0 + gx * OUTER_GRID, ti = Math.floor((x + OWAT_HALF) / OWAT.T); if (ti < 0 || ti >= OWAT.N || OWAT.idx[tj * OWAT.N + ti] < 0) continue;
+            if (outerInlandDist(x, z) >= 0) continue;
+            const y = owatAt(x, z); if (!(y > 0.05)) continue;
+            const k = gz * N + gx, tgt = Math.max(y - 1.5, 0.3);
+            if (visualHeight(d[k] * 0.5) > tgt) d[k] = Math.floor(inv(tgt) * 2); } } } });
     // 46.19：港區（基隆貨櫃場與碼頭面）整平到 1 m（遊戲高度，畫面上約 3 m；和本體台北港一樣低），外推 150 m 漸變；只往下壓
     //   （DEM 72 m 一格把碼頭後面的山抹到碼頭上：岸橋、貨櫃原本站在 10～42 m 高的斜坡上）
     perfRun('ports.flatten.outer', () => { const N = OUTER_N, FO = 150, TGT = 2;      // Int16 存 2 × 高度（1 m：和岸邊墊高的高度一樣，畫面上約 3 m）

@@ -46,6 +46,8 @@ import { KEELUNG_R } from '../world/d03Keelung';
 import { HSINCHU_R } from '../world/d03Hsinchu';
 import { HC_PHOTO, HC_OV } from './d03HsinchuPhotos';
 import { KL_PHOTO, KL_OV } from './d03KeelungPhotos';
+import { SH_PHOTO, SH_OV } from './d03ShimenPhotos';
+import { SHIMEN_R } from '../world/d03Shimen';
 import { FT_PHOTO, FT_OV } from './d03FeitsuiPhotos';
 import { ShimenStructs03 } from './ShimenStructs03';
 import { photoStreamUpdate } from './d03PhotoStream';
@@ -2242,21 +2244,24 @@ export class WorldView {
     loadD03Outer().then(() => { tryBuild(); outerDone();
       // 46.17：基隆 KEELUNG 字（在外圈，地面高度要外圈資料讀好）
       if (terrainMap() === 'D03' && !this.keelung3) { this.keelung3 = new Keelung03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.keelung3.group); this.hsDome3 = new HsinchuDome03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.hsDome3.group); this.mirrorHide.push(this.hsDome3.group); }
-      // 46.22：石門水庫細部區（8 m 地形＋正射影像）：建好後外圈在那個範圍內不畫
-      if (terrainMap() === 'D03' && !this.shimen3) { const sd = tr('shimen'); this.shimen3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low); this.scene.add(this.shimen3.group); this.shimen3.build(sd); if (this.shimen3.built) outer.uShOn.value = 1; }
-      if (terrainMap() === 'D03' && !this.shimenSt3) { this.shimenSt3 = new ShimenStructs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.shimenSt3.group); }
       // 46.18：水庫水面與壩（地形在水面內壓低了，手機也要畫水面）
       if (terrainMap() === 'D03' && !this.res3) { this.res3 = new Reservoirs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.res3.group); }
+      // 46.22：石門水庫細部區（8 m 地形＋正射影像）：建好後外圈在那個範圍內不畫
+      if (terrainMap() === 'D03' && !this.shimen3) { const sd = tr('shimen'); this.shimen3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, SHIMEN_R, SH_PHOTO, SH_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.shimen3.group); this.shimen3.build(sd); if (this.shimen3.built) outer.uShOn.value = 1; }
+      if (terrainMap() === 'D03' && !this.shimenSt3) { this.shimenSt3 = new ShimenStructs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.shimenSt3.group); }
       // 46.42：主地圖的河（各自水位，河口接海面）、湖、池、埤塘的水面
       if (terrainMap() === 'D03' && !this.bodyWater3) { const wd = tr('bodywater'); loadD03Wlev().then(() => { if (!this.bodyWater3 && this.res3) { this.bodyWater3 = new BodyWater03(this.res3.lakeMat); this.scene.add(this.bodyWater3.group); console.info('[d03] 內陸水面', this.bodyWater3.quads, '片'); } wd(); }, wd); }
       // 46.27：翡翠細部區（本體裡）：建好後本體地面在那個範圍內不畫；河道水面用水庫的水面材質
       if (terrainMap() === 'D03' && !this.feitsui3 && FEITSUI_R.d.ready) { const fd = tr('feitsui'); this.feitsui3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, FEITSUI_R, FT_PHOTO, FT_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.feitsui3.group); this.feitsui3.build(fd); if (this.feitsui3.built) U_D3DB.value.set(FEITSUI_R.x0, FEITSUI_R.z0, FEITSUI_R.x1, FEITSUI_R.z1); }
       // 46.29：基隆細部區（外圈）：建好後外圈地面在框內不畫
-      if (terrainMap() === 'D03' && !this.klDet3 && KEELUNG_R.d.ready) { const kd = tr('kldetail'); this.klDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, KEELUNG_R, KL_PHOTO, KL_OV, null); this.scene.add(this.klDet3.group); this.klDet3.build(kd); if (this.klDet3.built) outer.uKlOn.value = 1; }
+      if (terrainMap() === 'D03' && !this.klDet3 && KEELUNG_R.d.ready) { const kd = tr('kldetail'); this.klDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, KEELUNG_R, KL_PHOTO, KL_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.klDet3.group); this.klDet3.build(kd); if (this.klDet3.built) outer.uKlOn.value = 1; }
       // 46.40：新竹細部區（清大、交大、園區）；水面（真實水體，WAT1 層）用水庫的湖面材質
       if (terrainMap() === 'D03' && !this.hcDet3 && HSINCHU_R.d.ready) { const hd = tr('hcdetail'); this.hcDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, HSINCHU_R, HC_PHOTO, HC_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.hcDet3.group); this.hcDet3.build(hd); if (this.hcDet3.built) outer.uHcOn.value = 1; }
       // 46.19：外圈真實海岸線的護岸（外圈地形在岸線切掉海側）
       if (terrainMap() === 'D03' && !this.oWalls3) { this.oWalls3 = new OuterCoastWalls((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.oWalls3.group); }
+      // 46.44：外圈的河、湖、池（各自水位）：水面網格＋護岸（外圈地形在水面範圍逐像素切掉）
+      if (terrainMap() === 'D03' && !this.oWater3 && this.res3) { this.oWater3 = new BodyWater03(this.res3.lakeMat, 'outer'); this.scene.add(this.oWater3.group); console.info('[d03] 外圈內陸水面', this.oWater3.quads, '片');
+        if (!this.low) { this.oIWalls3 = new OuterCoastWalls((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, true); this.scene.add(this.oIWalls3.group); } }
       // 46.19：外圈港口（防波堤、棧橋、基隆貨櫃場、岸橋）
       if (terrainMap() === 'D03' && !this.ports3) { this.ports3 = new Ports03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low); this.scene.add(this.ports3.group); console.info('[d03] 外圈港口', JSON.stringify(this.ports3.counts)); }
     }, outerDone);
@@ -2529,6 +2534,8 @@ export class WorldView {
   hcDet3: Shimen03 | null = null;
   shimenSt3: ShimenStructs03 | null = null;
   oWalls3: OuterCoastWalls | null = null;
+  oIWalls3: OuterCoastWalls | null = null;      // 46.44：外圈內陸水的護岸
+  oWater3: BodyWater03 | null = null;      // 46.44：外圈內陸水面
   ports3: Ports03 | null = null;
   sports3: SportsFields03 | null = null;
   /** 46.15：第三關地形分幀建置的佇列 */
@@ -2573,7 +2580,7 @@ export class WorldView {
   /** 46.39：第三關水面倒影裡不畫的陸地類物件（外圈地形、細部區、海岸牆、港口、101、水庫…） */
   private d3ReflHide(): THREE.Object3D[] {
     const a = this._d3x; a.length = 0;
-    for (const o of [this.outer3, this.shimen3, this.feitsui3, this.klDet3, this.hcDet3, this.oWalls3, this.ports3, this.port3, this.res3, this.shimenSt3, this.keelung3, this.hsDome3] as any[]) if (o && o.group) a.push(o.group);
+    for (const o of [this.outer3, this.shimen3, this.feitsui3, this.klDet3, this.hcDet3, this.oWalls3, this.oIWalls3, this.ports3, this.port3, this.res3, this.shimenSt3, this.keelung3, this.hsDome3] as any[]) if (o && o.group) a.push(o.group);
     const c = this._d3named; if (!c.length || c.some((o) => o.parent !== this.scene)) { c.length = 0; for (const o of this.scene.children) if (o.name === 'coastWall03' || o.name === 'farRing03') c.push(o); }      // 只在第一次／換地圖後找（每幀走訪整個場景太貴）
     for (const o of c) a.push(o);
     return a;

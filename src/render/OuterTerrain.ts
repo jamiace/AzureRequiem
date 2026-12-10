@@ -9,6 +9,7 @@ import { HSINCHU_R } from '../world/d03Hsinchu';
 import { loadKtx2Raw } from './ktx2Tex';
 import { OUTER_SAT } from './outerSat';
 import { OCOAST, OCOAST_HALF } from '../world/d03OuterCoast';
+import { OWAT, OWAT_HALF } from '../world/d03OuterWater';
 import builtPng from '../../assets/terrain/d03/outer_built.png';
 import { SHIMEN, inShimen, SH_X0, SH_Z0, SH_X1, SH_Z1 } from '../world/d03Shimen';
 
@@ -55,6 +56,10 @@ export class OuterTerrain {
   private uCIdx = { value: null as THREE.Texture | null };
   private uCLay = { value: null as THREE.Texture | null };
   private uCOn = { value: 0 };
+  private uWIdx = { value: null as THREE.Texture | null };
+  private uWLay = { value: null as THREE.Texture | null };
+  private uWOn = { value: 0 };
+  private uWAC = { value: 1 };
   /** 46.22：石門細部區（Shimen03）建好後，外圈在那個範圍內不畫 */
   uShOn = { value: 0 };
   uKlOn = { value: 0 };      // 46.29：基隆細部區建好後外圈在框內不畫
@@ -74,6 +79,7 @@ export class OuterTerrain {
     this.uBuilt.value = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.uBuilt.value.needsUpdate = true;
     const ci = new THREE.DataTexture(new Uint8Array([1, 0, 0, 0]), 1, 1); ci.needsUpdate = true; this.uCIdx.value = ci;
     const cl = new THREE.DataArrayTexture(new Uint8Array([255]), 1, 1, 1); cl.format = THREE.RedFormat; cl.needsUpdate = true; this.uCLay.value = cl;
+    this.uWIdx.value = ci; this.uWLay.value = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); this.uWLay.value.needsUpdate = true;
   }
   /** 46.19：海岸距離場讀好後上傳（d03Outer 讀取時已一併讀好） */
   private coastTex() {
@@ -85,6 +91,22 @@ export class OuterTerrain {
     const tl = new THREE.DataArrayTexture(layers, PX, PX, K); tl.format = THREE.RedFormat; tl.type = THREE.UnsignedByteType;
     tl.minFilter = tl.magFilter = THREE.LinearFilter; tl.generateMipmaps = false; tl.wrapS = tl.wrapT = THREE.ClampToEdgeWrapping; tl.unpackAlignment = 1; tl.needsUpdate = true;
     this.uCIdx.value = ti; this.uCLay.value = tl; this.uCOn.value = 1;
+    this.waterTex();
+  }
+  /** 46.44：外圈內陸水（河、湖、池）的距離場：水面範圍逐像素裁掉，洞裡由 BodyWater03('outer') 畫水面、OuterCoastWalls 畫護岸 */
+  private waterTex() {
+    if (!OWAT.ready || this.uWOn.value || !OWAT.K) return;
+    const { N, PX, K, idx, sdf } = OWAT;
+    const a = new Uint8Array(N * N * 4);
+    for (let k = 0; k < N * N; k++) { const c = idx[k] + 1; a[k * 4] = c & 255; a[k * 4 + 1] = c >> 8; }
+    const ti = new THREE.DataTexture(a, N, N); ti.minFilter = ti.magFilter = THREE.NearestFilter; ti.generateMipmaps = false; ti.needsUpdate = true;
+    // 塊數（約 2,800）超過貼圖陣列的層數上限（常見 2048），改拼成一張 2D 圖集：AC × AC 塊
+    const AC = Math.ceil(Math.sqrt(K)), AW = AC * PX, at = new Uint8Array(AW * AW).fill(255);
+    for (let k = 0; k < K; k++) { const ox = (k % AC) * PX, oy = Math.floor(k / AC) * PX;
+      for (let y = 0; y < PX; y++) at.set(sdf.subarray(k * PX * PX + y * PX, k * PX * PX + y * PX + PX), (oy + y) * AW + ox); }
+    const tl = new THREE.DataTexture(at, AW, AW, THREE.RedFormat, THREE.UnsignedByteType);
+    tl.minFilter = tl.magFilter = THREE.LinearFilter; tl.generateMipmaps = false; tl.wrapS = tl.wrapT = THREE.ClampToEdgeWrapping; tl.unpackAlignment = 1; tl.needsUpdate = true;
+    this.uWIdx.value = ti; this.uWLay.value = tl; this.uWAC.value = AC; this.uWOn.value = 1;
   }
   /** 外圈資料讀好之後呼叫：建立每一塊（先用最粗的精細度），並開始讀衛星底色 */
   build(onSatDone?: () => void) {
@@ -127,13 +149,13 @@ export class OuterTerrain {
     this.uniforms.set(key, u);
     const uFar = this.uFar, uBuilt = this.uBuilt, uCIdx = this.uCIdx, uCLay = this.uCLay, uCOn = this.uCOn, uShOn = this.uShOn;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QB: U_D3QB, uD3QG: U_D3QG }); portLightUniforms(sh.uniforms);
+      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, tWIdx: this.uWIdx, tWLay: this.uWLay, uWOn: this.uWOn, uWAC: this.uWAC, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QB: U_D3QB, uD3QG: U_D3QG }); portLightUniforms(sh.uniforms);
       sh.vertexShader = 'uniform vec2 uSb0; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec2 w = (modelMatrix * vec4(transformed, 1.0)).xz; vOW = w;
           vOUv = (w - uSb0) / ${OUTER_SB.toFixed(1)} * (2047.0 / 2048.0) + 0.5 / 2048.0;
           vOFv = (w + ${OUTER_HALF.toFixed(1)}) / ${(2 * OUTER_HALF).toFixed(1)}; }`);
       sh.fragmentShader = 'uniform sampler2D tSat; uniform sampler2D tFar; uniform sampler2D tBuilt; uniform float uSatOn; uniform float uD3Lamp; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW;\n' +
-        'uniform sampler2D tCIdx; uniform highp sampler2DArray tCLay; uniform float uCOn; uniform float uShOn; uniform float uKlOn; uniform float uHcOn;\n' + PORTLIGHT_GLSL +
+        'uniform sampler2D tCIdx; uniform highp sampler2DArray tCLay; uniform float uCOn; uniform sampler2D tWIdx; uniform sampler2D tWLay; uniform float uWOn; uniform float uWAC; uniform float uShOn; uniform float uKlOn; uniform float uHcOn;\n' + PORTLIGHT_GLSL +
         // 46.39：外圈 z17 航照（本機 assets_local，和本體共用串流貼圖陣列）
         'uniform highp sampler2DArray tD3P; float d3PhK = 0.0;\n' + D03_PHOTO_STREAM_GLSL +
         'float oNz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\n' +
@@ -147,6 +169,12 @@ export class OuterTerrain {
             if (ci.x >= 0 && ci.y >= 0 && ci.x < cn && ci.y < cn) { vec4 cc = texelFetch(tCIdx, ci, 0); int code = int(cc.r * 255.0 + 0.5) + 256 * int(cc.g * 255.0 + 0.5);
               if (code == 0) discard;
               if (code >= 2 && texture(tCLay, vec3(fract(cf), float(code - 2))).r * 255.0 - 128.0 < 0.0) discard; } }
+          // 46.44：內陸水（河、湖、池）範圍不畫地面：洞裡是各自水位的水面
+          if (uWOn > 0.5) { vec2 wf = (vOW + ${OWAT_HALF.toFixed(1)}) / ${OWAT.T.toFixed(1)}; ivec2 wi = ivec2(floor(wf));
+            int wn = textureSize(tWIdx, 0).x;
+            if (wi.x >= 0 && wi.y >= 0 && wi.x < wn && wi.y < wn) { vec4 wc = texelFetch(tWIdx, wi, 0); int wcode = int(wc.r * 255.0 + 0.5) + 256 * int(wc.g * 255.0 + 0.5);
+              if (wcode >= 1) { float wl = float(wcode - 1); vec2 wp = vec2(mod(wl, uWAC), floor(wl / uWAC)) * ${OWAT.PX.toFixed(1)} + clamp(fract(wf) * ${OWAT.PX.toFixed(1)}, 0.5, ${(OWAT.PX - 0.5).toFixed(1)});
+                if (texture(tWLay, wp / (uWAC * ${OWAT.PX.toFixed(1)})).r * 255.0 - 128.0 < 0.0) discard; } } }
           `).replace('#include <map_fragment>', `
           diffuseColor.rgb *= uSatOn > 0.5 ? texture2D(tSat, vOUv).rgb : texture2D(tFar, vOFv).rgb;
           if (uSatOn > 0.5) diffuseColor.rgb = d3Photo17(vOW, diffuseColor.rgb);

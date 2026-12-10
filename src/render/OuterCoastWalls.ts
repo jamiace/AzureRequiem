@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OCOAST, outerCoastDist } from '../world/d03OuterCoast';
+import { OWAT, outerInlandDist, owatAt } from '../world/d03OuterWater';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
 
 /**
@@ -11,25 +12,31 @@ import { terrainHeightSigned, visualHeight } from '../world/terrain';
 export class OuterCoastWalls {
   group = new THREE.Group();
   private mesh: THREE.Mesh | null = null;
-  constructor(prep: (m: THREE.Material) => void) {
-    this.group.name = 'outerCoastWalls03';
-    if (!OCOAST.ready) return;
-    const BOT = -4, SLOPE_H = 7, K = 1.1, ny = 1 / Math.hypot(1, K), kh = K / Math.hypot(1, K);
+  /** inland：46.44 外圈內陸水（河、湖、池）的岸壁，牆腳在該處水面下 4 m（沒有水面網格的地方是海面 0 m） */
+  constructor(prep: (m: THREE.Material) => void, inland = false) {
+    this.group.name = inland ? 'outerInlandWalls03' : 'outerCoastWalls03';
+    if (inland ? !OWAT.ready : !OCOAST.ready) return;
+    const SRC = inland ? OWAT.lines : OCOAST.lines, DIST = inland ? outerInlandDist : outerCoastDist;
+    const wy = (x: number, z: number, nx: number, nz: number) => { if (!inland) return 0; let m = Infinity;
+      for (const d of [6, 18, 36]) { const v = owatAt(x + nx * d, z + nz * d); if (v === v && v < m) m = v; } return m === Infinity ? 0 : m; };
+    let BOT = -4; const SLOPE_H = 7, K = 1.1, ny = 1 / Math.hypot(1, K), kh = K / Math.hypot(1, K);
     const pos: number[] = [], nor: number[] = [], col: number[] = [];
     let rock = false;
     const push = (x: number, y: number, z: number, nx: number, nz: number, c: number) => { pos.push(x, y, z); nor.push(nx * kh, ny, nz * kh); if (rock) col.push(c * 0.46, c * 0.46, c * 0.38); else col.push(c, c, c); };
-    for (const L of OCOAST.lines) {
+    for (const L of SRC) {
       const n = L.length / 2; if (n < 2) continue;
       const Y = new Float32Array(n);
       for (let k = 0; k < n; k++) Y[k] = visualHeight(terrainHeightSigned(L[k * 2], L[k * 2 + 1]));
       for (let k = 1; k < n; k++) {
         const ax = L[k * 2 - 2], az = L[k * 2 - 1], x = L[k * 2], z = L[k * 2 + 1], py = Y[k - 1], y = Y[k];
-        if (Math.max(py, y) <= 0.15) continue;
         const dx = x - ax, dz = z - az, l = Math.hypot(dx, dz) || 1;
         let nx = dz / l, nz = -dx / l;
         const mx = (ax + x) / 2, mz = (az + z) / 2;
-        if (outerCoastDist(mx + nx * 12, mz + nz * 12) > outerCoastDist(mx - nx * 12, mz - nz * 12)) { nx = -nx; nz = -nz; }      // 法線朝水面
-        rock = Math.max(py, y) > 7;      // 高岸（山壁直接入海）：暗色岩壁，不是水泥護岸（ROG 第二輪：蘇澳南側一段段灰米色斜面）
+        if (DIST(mx + nx * 12, mz + nz * 12) > DIST(mx - nx * 12, mz - nz * 12)) { nx = -nx; nz = -nz; }      // 法線朝水面
+        const W0 = wy(mx, mz, nx, nz);
+        if (Math.max(py, y) <= W0 + 0.15) continue;
+        BOT = W0 - 4;
+        rock = Math.max(py, y) > W0 + 7;      // 高岸（山壁直接入海）：暗色岩壁，不是水泥護岸（ROG 第二輪：蘇澳南側一段段灰米色斜面）
         const e0 = K * Math.min(Math.max(0, py - BOT), SLOPE_H), e1 = K * Math.min(Math.max(0, y - BOT), SLOPE_H);
         push(ax, py + 0.05, az, nx, nz, 0.95); push(ax + nx * e0, BOT, az + nz * e0, nx, nz, 0.75); push(x, y + 0.05, z, nx, nz, 0.95);
         push(x, y + 0.05, z, nx, nz, 0.95); push(ax + nx * e0, BOT, az + nz * e0, nx, nz, 0.75); push(x + nx * e1, BOT, z + nz * e1, nx, nz, 0.75);
@@ -51,7 +58,7 @@ export class OuterCoastWalls {
         '#include <color_fragment>\n { float sN = fract(sin(dot(floor(vWallXZ / 3.0), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= vec3(0.5, 0.49, 0.47) * (0.9 + 0.18 * sN) * mix(0.55, 1.0, smoothstep(0.2, 2.2, vWallY)); }');
     };
     m.toneMapped = false; prep(m);
-    this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'outerCoastWall03'; this.mesh.layers.enable(2);
+    this.mesh = new THREE.Mesh(g, m); this.mesh.name = inland ? 'outerInlandWall03' : 'outerCoastWall03'; this.mesh.layers.enable(2);
     this.mesh.matrixAutoUpdate = false; this.mesh.updateMatrix();
     this.group.add(this.mesh);
   }

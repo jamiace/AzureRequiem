@@ -58,6 +58,11 @@ wt = {k: np.array(v, object) for k, v in pq.read_table(os.path.join(GEO, 'water.
 wg = to_game(shapely.from_wkb(wt['geometry'])); tid = shapely.get_type_id(wg)
 sub = wt['subtype'].astype(str); cls = wt['class'].astype(str)
 ins = shapely.intersects(wg, bb)
+_ut = pq.read_table(os.path.join(GEO, 'water.parquet'), columns=['level', 'source_tags', 'names']).to_pydict()
+import sys as _s; _s.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from wfilter import underground_mask
+UNDER = underground_mask(_ut['level'], _ut['source_tags'], _ut['names'])      # 46.44：地下、加蓋的水道不畫
+print('underground skipped', int((ins & UNDER).sum()), flush=True)
+ins &= ~UNDER
 SKIP_CLS = {'swimming_pool', 'reflecting_pool', 'wastewater', 'hot_spring', 'spring', 'fountain', 'fish_pass', 'ocean', 'sea', 'bay', 'strait', 'waterfall'}
 name = lambda i: ((wt['names'][i] or {}).get('primary') or '') if wt['names'][i] else ''
 polys = []      # (geom, kind, name, id)
