@@ -34,6 +34,7 @@ import { traceMark } from '../debug/FrameTrace';
 import { perfRun } from '../world/perfLog';
 import { loadD03Outer } from '../world/d03Outer';
 import { OuterCoastWalls } from './OuterCoastWalls';
+import { SEA_MASK_GLSL, seaMaskUniforms, U_SEAMASK } from './seaMask';
 import { Ports03 } from './Ports03';
 import { Keelung03 } from './Keelung03';
 import { HsinchuDome03 } from './HsinchuDome03';
@@ -717,7 +718,8 @@ export class WorldView {
         '#include <project_vertex>\n vSeaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       // 凹凸貼圖在某些視角（貼近海面、鏡頭正對座標軸方向）會算出無效的法線，整片海面變黑：算壞時退回平面的法線
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (!(dot(normal, normal) > 0.25)) normal = normalize(vNormal);');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() {\n if ((uNkCr.w > 0.0 || uNkCr2.w > 0.0) && nkCraterH(vSeaW.xz) < -0.2) discard;');      // 45.97：彈坑裡不畫海面
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() {\n if ((uNkCr.w > 0.0 || uNkCr2.w > 0.0) && nkCraterH(vSeaW.xz) < -0.2) discard;\n if (seaIsLand(vSeaW.xz)) discard;');      // 45.97：彈坑裡不畫海面；46.46：第三關陸地上不畫海面
+      seaMaskUniforms(sh.uniforms); sh.fragmentShader = SEA_MASK_GLSL + sh.fragmentShader;
       sh.fragmentShader = 'uniform vec4 uNkCr; uniform vec4 uNkCr2;\n' + CRATER_GLSL + BLAST_LIGHT_GLSL + HORIZON_GLSL + 'uniform float uNightAmount, uSeaVolumetric; uniform sampler2D tRefl; uniform mat4 uReflMatrix; uniform float uReflStrength; uniform float uReflTime; varying vec3 vSeaW;\n' + sh.fragmentShader.replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
@@ -985,8 +987,9 @@ export class WorldView {
     mat.uniforms.uNightClarity = NIGHT_SKY.uNightClarity;
     mat.uniforms.uNightMoon = NIGHT_SKY.uNightMoon; mat.uniforms.uMoonSea = MOON_SEA;
     // 45.97（使用者：地面往下挖不要出現水體，坑可以低於海平面）：彈坑範圍內（地面被壓低的地方）不畫海面
-    if (fs.includes('uniform vec4 uNkCr;')) fs = fs.replace('void main() {', CRATER_GLSL + 'void main() {\n if ((uNkCr.w > 0.0 || uNkCr2.w > 0.0) && nkCraterH(worldPosition.xz) < -0.2) discard;');
+    if (fs.includes('uniform vec4 uNkCr;')) fs = fs.replace('void main() {', CRATER_GLSL + SEA_MASK_GLSL + 'void main() {\n if ((uNkCr.w > 0.0 || uNkCr2.w > 0.0) && nkCraterH(worldPosition.xz) < -0.2) discard;\n if (seaIsLand(worldPosition.xz)) discard;');      // 46.46：第三關海面只畫在海上
     else console.warn('海面的彈坑挖空：找不到 uNkCr');
+    seaMaskUniforms(mat.uniforms);
     mat.fragmentShader = fs;
     water.rotation.x = -Math.PI / 2; water.renderOrder = -5; water.frustumCulled = false;
     const viewCorner = new THREE.Vector3();
@@ -2586,6 +2589,7 @@ export class WorldView {
     return a;
   }
   update(cam: THREE.Camera, dt = 1 / 60, vel: THREE.Vector3 | null = null) {
+    U_SEAMASK.value = terrainMap() === 'D03' ? 1 : 0;      // 46.46：海面遮罩只在第三關
     this.sky.position.copy(cam.position);
     // 45.28：機體補光 = 天光 × 1.6 ＋ 日光 × 0.4（SKIN_FILL.k 可整體調整）（跟著時間、天氣、色溫）【提案】
     SKIN_FILL.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 1.6).add(_fillC.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.4)).multiplyScalar(SKIN_FILL.k);

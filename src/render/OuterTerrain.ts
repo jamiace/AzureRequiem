@@ -10,6 +10,7 @@ import { loadKtx2Raw } from './ktx2Tex';
 import { OUTER_SAT } from './outerSat';
 import { OCOAST, OCOAST_HALF } from '../world/d03OuterCoast';
 import { OWAT, OWAT_HALF } from '../world/d03OuterWater';
+import { U_OC } from './seaMask';
 import builtPng from '../../assets/terrain/d03/outer_built.png';
 import { SHIMEN, inShimen, SH_X0, SH_Z0, SH_X1, SH_Z1 } from '../world/d03Shimen';
 
@@ -53,9 +54,9 @@ export class OuterTerrain {
   private uFar = { value: null as THREE.Texture | null };
   private uBuilt = { value: null as THREE.Texture | null };
   // 46.19：真實海岸線（d03OuterCoast）：塊索引（RGBA8，code = 層號 + 2；0 全海、1 全陸地）＋各塊的距離場（R8 陣列貼圖）
-  private uCIdx = { value: null as THREE.Texture | null };
-  private uCLay = { value: null as THREE.Texture | null };
-  private uCOn = { value: 0 };
+  private uCIdx = U_OC.idx;      // 46.46：和海面遮罩（seaMask）共用
+  private uCLay = U_OC.lay;
+  private uCOn = U_OC.on;
   private uWIdx = { value: null as THREE.Texture | null };
   private uWLay = { value: null as THREE.Texture | null };
   private uWOn = { value: 0 };
@@ -77,8 +78,8 @@ export class OuterTerrain {
       offThreadDecode(t, () => { t.needsUpdate = true; this.uBuilt.value = t; });      // 46.34：4608² 背景解碼（原本上傳那幀 207 ms）
     });
     this.uBuilt.value = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.uBuilt.value.needsUpdate = true;
-    const ci = new THREE.DataTexture(new Uint8Array([1, 0, 0, 0]), 1, 1); ci.needsUpdate = true; this.uCIdx.value = ci;
-    const cl = new THREE.DataArrayTexture(new Uint8Array([255]), 1, 1, 1); cl.format = THREE.RedFormat; cl.needsUpdate = true; this.uCLay.value = cl;
+    const ci = new THREE.DataTexture(new Uint8Array([1, 0, 0, 0]), 1, 1); ci.needsUpdate = true; if (!this.uCOn.value) this.uCIdx.value = ci;
+    const cl = new THREE.DataArrayTexture(new Uint8Array([255]), 1, 1, 1); cl.format = THREE.RedFormat; cl.needsUpdate = true; if (!this.uCOn.value) this.uCLay.value = cl;
     this.uWIdx.value = ci; this.uWLay.value = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); this.uWLay.value.needsUpdate = true;
   }
   /** 46.19：海岸距離場讀好後上傳（d03Outer 讀取時已一併讀好） */
