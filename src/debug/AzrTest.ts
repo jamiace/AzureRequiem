@@ -236,7 +236,10 @@ export async function azrTest() {
       if (Q.get('views')) { VIEWS.length = 0; for (const v of (Q.get('views') || '').split(';')) { const [nm, q] = v.split(':'); const a = (q || '').split(',').map(Number); if (a.length === 6) VIEWS.push([nm, a.slice(0, 3), a.slice(3)]); } }
       for (const [nm, p, t] of VIEWS) {
         camP.set(p[0], p[1], p[2]); camT.set(t[0], t[1], t[2]); pl.pos.set(p[0] - 200, p[1] + 300, p[2] - 200);
-        await sleep(7000); shots.push(await snap(g, nm));
+        await sleep(+(Q.get('wait') || 7000)); shots.push(await snap(g, nm));
+        // 46.47：每個視角的建築狀態（建好的塊數、棟數、還在建的塊、一幀的 draw call／三角形、雲的設定）
+        const ci: any = city; const R = g.renderer;
+        (out.vstat = out.vstat || []).push({ view: nm, chunks: ci?.chunks?.size, far: ci ? [...ci.chunks.values()].filter((c: any) => c.far).length : 0, bld: ci?.count?.(), building: ci?.building, clouds: (g as any).settings?.clouds, quality: (g as any).settings?.quality, calls: R.info.render.calls, trisK: Math.round(R.info.render.triangles / 1000) });
       }
       out.views = shots.length;
       // 46.40：細部區狀態（建好沒、每塊 LOD、網格高度範圍、外圈框內不畫的開關）
