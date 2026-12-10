@@ -24,12 +24,20 @@ wt = {k: np.array(v, object) for k, v in wt.items()}
 wg = shapely.from_wkb(wt['geometry']); poly = np.isin(shapely.get_type_id(wg), [3, 6])
 wat = to_game(wg[poly]); wsub = wt['subtype'][poly].astype(str); wcls = wt['class'][poly].astype(str)
 ins = shapely.intersects(wat, bb); wat, wsub, wcls = wat[ins], wsub[ins], wcls[ins]
+wat = np.where(shapely.is_valid(wat), wat, shapely.buffer(wat, 0))
 tr = rasterio.transform.from_origin(-HALF, -HALF, CG, -CG)
 R = lambda gs: rasterio.features.rasterize([(g, 1) for g in gs], out_shape=(CN, CN), transform=tr, fill=0, dtype='uint8', all_touched=False).astype(bool)
 L = R(land)
 # 海、港池：Overture water 裡的 ocean/sea/bay 以外的才算「內陸水體」
 inland = ~np.isin(wsub, ['ocean']) & ~np.isin(wcls, ['ocean', 'sea', 'bay', 'strait', 'lagoon'])
 Wi = R(wat[inland]) if inland.any() else np.zeros((CN, CN), bool)
+# 小的池（< 6000 遊戲 m²，20 m 格中心可能一格都沒落在裡面）：碰到就算（同 body_water.py）
+sm = wat[inland]; sm = sm[shapely.area(sm) < 6000]
+if len(sm): Wi |= rasterio.features.rasterize([(g, 1) for g in sm], out_shape=(CN, CN), transform=tr, fill=0, dtype='uint8', all_touched=True).astype(bool)
+# 46.42：河的中心線（寬 20 m）也算水體
+ln = np.isin(shapely.get_type_id(wg), [1, 5]) & ((np.array(wt['class']).astype(str) == 'river') | (np.array(wt['subtype']).astype(str) == 'river'))
+lw = to_game(wg[ln]); lw = lw[shapely.intersects(lw, bb)]
+if len(lw): Wi |= R([g.buffer(12.0, cap_style='flat') for g in lw])
 import scipy.ndimage as nd
 Wi30 = nd.binary_dilation(Wi, iterations=2)
 sdf = np.array(Image.open(SDF))[..., 0].astype(np.int16) - 128
@@ -40,7 +48,9 @@ L30 = nd.binary_erosion(L, iterations=2)            # 離真實海岸 40 m 以�
 false_w = shown & L30 & ~Wi30
 miss = Wi & ~shown & nd.binary_erosion(Wi, iterations=1)
 lab, n = nd.label(false_w); sz = nd.sum(false_w, lab, range(1, n + 1)) if n else np.zeros(0)
-big = [(int(s), float(Xc[sl][0, 0]), float(Zc[sl][0, 0])) for s, sl in sorted(zip(sz, nd.find_objects(lab)), key=lambda a: -a[0])[:15]]
+big = []
+for s_, sl, k in sorted(zip(sz, nd.find_objects(lab), range(1, n + 1)), key=lambda a: -a[0])[:15]:
+    mm = lab[sl] == k; big.append((int(s_), float(Xc[sl][mm].mean()), float(Zc[sl][mm].mean())))
 A = CG * CG / 4.0      # 遊戲 m² → 真實 m²
 rep = {'sdf': os.path.basename(SDF),
        'false_water_m2_real': {'edge': float(false_w[edge].sum() * A), 'inner': float(false_w[~edge].sum() * A)},

@@ -38,6 +38,8 @@ import { Ports03 } from './Ports03';
 import { Keelung03 } from './Keelung03';
 import { HsinchuDome03 } from './HsinchuDome03';
 import { Reservoirs03 } from './Reservoirs03';
+import { BodyWater03 } from './BodyWater03';
+import { loadD03Wlev, wlevAt } from '../world/d03Wlev';
 import { Shimen03 } from './Shimen03';
 import { FEITSUI_R } from '../world/d03Feitsui';
 import { KEELUNG_R } from '../world/d03Keelung';
@@ -2175,7 +2177,7 @@ export class WorldView {
         this.scene.add(surf); this.mirrorHide.push(surf);
       }
     };
-    const finish = () => { if (D3 && !this.low) this.buildCoastWalls(); if (D3) this.buildFarRing(); };
+    const finish = () => { if (D3 && !this.low) { const wb = () => this.buildCoastWalls(); loadD03Wlev().then(wb, wb); } if (D3) this.buildFarRing(); };      // 46.42：岸壁的牆腳要內陸水面的高度
     if (!D3) { for (const P of patches) { const it = doPatch.call(this, P); while (!it.next().done); } finish(); return; }
     this.patchQ = { list: patches, i: 0, it: null, doPatch: (P: any) => doPatch.call(this, P), finish }; D03_LOADING.n++; traceMark('d03.islands', 'start');
   }
@@ -2245,6 +2247,8 @@ export class WorldView {
       if (terrainMap() === 'D03' && !this.shimenSt3) { this.shimenSt3 = new ShimenStructs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.shimenSt3.group); }
       // 46.18：水庫水面與壩（地形在水面內壓低了，手機也要畫水面）
       if (terrainMap() === 'D03' && !this.res3) { this.res3 = new Reservoirs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.res3.group); }
+      // 46.42：主地圖的河（各自水位，河口接海面）、湖、池、埤塘的水面
+      if (terrainMap() === 'D03' && !this.bodyWater3) { const wd = tr('bodywater'); loadD03Wlev().then(() => { if (!this.bodyWater3 && this.res3) { this.bodyWater3 = new BodyWater03(this.res3.lakeMat); this.scene.add(this.bodyWater3.group); console.info('[d03] 內陸水面', this.bodyWater3.quads, '片'); } wd(); }, wd); }
       // 46.27：翡翠細部區（本體裡）：建好後本體地面在那個範圍內不畫；河道水面用水庫的水面材質
       if (terrainMap() === 'D03' && !this.feitsui3 && FEITSUI_R.d.ready) { const fd = tr('feitsui'); this.feitsui3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, FEITSUI_R, FT_PHOTO, FT_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.feitsui3.group); this.feitsui3.build(fd); if (this.feitsui3.built) U_D3DB.value.set(FEITSUI_R.x0, FEITSUI_R.z0, FEITSUI_R.x1, FEITSUI_R.z1); }
       // 46.29：基隆細部區（外圈）：建好後外圈地面在框內不畫
@@ -2285,13 +2289,15 @@ export class WorldView {
             const SLOPE_H = 7;
             const K = port ? 0 : 1.1, ny = port ? 0 : 1 / Math.hypot(1, K);
             const hx = port ? nx : nx * K / Math.hypot(1, K), hz = port ? nz : nz * K / Math.hypot(1, K);
-            const e0 = K * Math.min(py - BOT, SLOPE_H), e1 = K * Math.min(y - BOT, SLOPE_H);
+            // 46.42：內陸水面（河的上游、湖、埤塘）的岸：牆腳在水面下 4 m（原本一律到 −4，山裡的河岸會是一道幾百公尺高、藏在水面下的牆）
+            const wl0 = wlevAt(ax, az), wl1 = wlevAt(x, z), B0 = wl0 === wl0 ? Math.max(BOT, wl0 - 4) : BOT, B1 = wl1 === wl1 ? Math.max(BOT, wl1 - 4) : BOT;
+            const e0 = K * Math.min(py - B0, SLOPE_H), e1 = K * Math.min(y - B1, SLOPE_H);
             const ox0 = nx * e0, oz0 = nz * e0, ox1 = nx * e1, oz1 = nz * e1;
             // 第 45.26 版：顏色是「衛星底色的倍率」（著色器裡乘上岸邊的衛星底色）：岸壁和旁邊的地面同色，從高處看不會是一圈黑邊
             const [r, g, b] = port ? [1.05, 1.05, 1.05] : [0.95, 0.95, 0.95];
             const [r2, g2, b2] = port ? [0.8, 0.8, 0.8] : [0.75, 0.75, 0.75];
-            push(ax, py + 0.05, az, hx, ny, hz, r, g, b); push(ax + ox0, BOT, az + oz0, hx, ny, hz, r2, g2, b2); push(x, y + 0.05, z, hx, ny, hz, r, g, b);
-            push(x, y + 0.05, z, hx, ny, hz, r, g, b); push(ax + ox0, BOT, az + oz0, hx, ny, hz, r2, g2, b2); push(x + ox1, BOT, z + oz1, hx, ny, hz, r2, g2, b2);
+            push(ax, py + 0.05, az, hx, ny, hz, r, g, b); push(ax + ox0, B0, az + oz0, hx, ny, hz, r2, g2, b2); push(x, y + 0.05, z, hx, ny, hz, r, g, b);
+            push(x, y + 0.05, z, hx, ny, hz, r, g, b); push(ax + ox0, B0, az + oz0, hx, ny, hz, r2, g2, b2); push(x + ox1, B1, z + oz1, hx, ny, hz, r2, g2, b2);
           }
           py = y;
         }
@@ -2516,6 +2522,7 @@ export class WorldView {
   keelung3: Keelung03 | null = null;
   hsDome3: HsinchuDome03 | null = null;
   res3: Reservoirs03 | null = null;
+  bodyWater3: BodyWater03 | null = null;      // 46.42：主地圖內陸水面（河的上游、湖、池、埤塘）
   shimen3: Shimen03 | null = null;
   feitsui3: Shimen03 | null = null;
   klDet3: Shimen03 | null = null;
