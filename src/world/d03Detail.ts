@@ -34,7 +34,7 @@ export function makeDetailRegion(name: string, x0: number, z0: number, tile: num
         let cw = 0, ch = 0, cg = 16, cov: Uint8Array | null = null, wat: Float32Array | null = null;
         let o = 24 + nx * nz * 2;
         if (b.byteLength >= o + 16 && new TextDecoder().decode(new Uint8Array(b, o, 4)) === 'COV1') {
-          const c = new Int32Array(b.slice(o + 4, o + 16)); cw = c[0]; ch = c[1]; cg = c[2]; cov = new Uint8Array(b, o + 16, cw * ch * 2);
+          const c = new Int32Array(b.slice(o + 4, o + 16)); cw = c[0]; ch = c[1]; cg = c[2]; cov = new Uint8Array(b.slice(o + 16, o + 16 + cw * ch * 2));      // 46.48：複製出來，不要為了這一小段留住整份解壓後的檔（每區約 19 MB）
           o += 16 + cw * ch * 2;
         }
         // 46.27：'WAT1'、寬、高（int32），1 bit 遮罩（packbits，高位先），每列差分 int16 ×0.25

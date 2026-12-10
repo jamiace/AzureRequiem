@@ -1,4 +1,5 @@
 import { D03_PORTALS } from '../world/d03Portals';
+import { freeTexAfterUpload } from './freeCpu';
 import * as THREE from 'three';
 import { BUILD_MS, finishJob, runJob, type BuildJob } from './buildBudget';
 import { d03Cover, terrainHeightSigned, visualHeight, terrainMap } from '../world/terrain';
@@ -220,7 +221,7 @@ export class TreeField {
       const mk = (d: Uint8ClampedArray, srgb: boolean) => {
         const t = new THREE.DataArrayTexture(new Uint8Array(d.buffer.slice(0)), W, fh, L);
         t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-        t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
+        t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; freeTexAfterUpload(t);      // 46.48
         return t;
       };
       this.uTex.col.value = mk(c, true); this.uTex.nor.value = mk(nr, false);

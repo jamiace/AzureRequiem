@@ -11,6 +11,7 @@ import { OUTER_SAT } from './outerSat';
 import { OCOAST, OCOAST_HALF } from '../world/d03OuterCoast';
 import { OWAT, OWAT_HALF } from '../world/d03OuterWater';
 import { U_OC } from './seaMask';
+import { freeTexAfterUpload } from './freeCpu';
 import builtPng from '../../assets/terrain/d03/outer_built.png';
 import { SHIMEN, inShimen, SH_X0, SH_Z0, SH_X1, SH_Z1 } from '../world/d03Shimen';
 
@@ -105,7 +106,7 @@ export class OuterTerrain {
     const AC = Math.ceil(Math.sqrt(K)), AW = AC * PX, at = new Uint8Array(AW * AW).fill(255);
     for (let k = 0; k < K; k++) { const ox = (k % AC) * PX, oy = Math.floor(k / AC) * PX;
       for (let y = 0; y < PX; y++) at.set(sdf.subarray(k * PX * PX + y * PX, k * PX * PX + y * PX + PX), (oy + y) * AW + ox); }
-    const tl = new THREE.DataTexture(at, AW, AW, THREE.RedFormat, THREE.UnsignedByteType);
+    const tl = new THREE.DataTexture(at, AW, AW, THREE.RedFormat, THREE.UnsignedByteType); freeTexAfterUpload(tl);      // 46.48：靜態圖集，上傳後丟掉 CPU 端（約 25 MB）
     tl.minFilter = tl.magFilter = THREE.LinearFilter; tl.generateMipmaps = false; tl.wrapS = tl.wrapT = THREE.ClampToEdgeWrapping; tl.unpackAlignment = 1; tl.needsUpdate = true;
     this.uWIdx.value = ti; this.uWLay.value = tl; this.uWAC.value = AC; this.uWOn.value = 1;
   }

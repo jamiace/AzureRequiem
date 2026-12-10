@@ -463,7 +463,10 @@ export class Port03 {
  *   側面一格 = 12.2 m × 2.6 m；頂面一格 = 12.2 m × 3 m（一排，貨櫃 2.44 m 寬，兩邊各 0.28 m 是縫）；端面一格 = 3 m × 2.6 m。
  *   【提案】貼圖大小 256 px（使用者：那麼小的東西，貼圖也不用太高解析度）、各部位的明暗
  */
-function containerAtlas(): THREE.DataTexture {
+let _cAtlas: THREE.DataTexture | null = null;
+/** 46.48：同一張圖集只做一次（原本每個貨櫃場各做一張，71 張共 18 MB） */
+function containerAtlas(): THREE.DataTexture { if (!_cAtlas) _cAtlas = containerAtlas0(); return _cAtlas; }
+function containerAtlas0(): THREE.DataTexture {
   const S = 256, d = new Uint8Array(S * S * 4);
   const put = (x: number, y: number, r: number, g: number, b: number) => { const o = (y * S + x) * 4; d[o] = Math.max(0, Math.min(255, r * 255)); d[o + 1] = Math.max(0, Math.min(255, g * 255)); d[o + 2] = Math.max(0, Math.min(255, b * 255)); d[o + 3] = 255; };
   const nz = (x: number, y: number) => hash2(x, y, 99) - 0.5;

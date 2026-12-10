@@ -140,7 +140,7 @@ function syncBits(S: Stream) {
  *   陣列貼圖已經在顯示卡上之後，新的一塊改成自己用 WebGL 分條上傳：最大的 mip 切成 256 列一條，每幀最多約 4 ms 的上傳量，
  *   整層傳完才打開著色器的「已載入」位元（傳到一半不會被取樣）。還沒上傳過（讀取畫面）或抓不到格式時照舊交給 three.js
  */
-let rdr: THREE.WebGLRenderer | null = null, glFmt = 0;
+let rdr: THREE.WebGLRenderer | null = null, glFmt = 0, mirrorFreed = false;
 const STRIP_ROWS = 256;
 type Job = { S: Stream; k: number; key: number; L: number; gen: number; level: number; y0: number; rows: number; data: Uint8Array; last: boolean };
 const jobs: Job[] = [];
@@ -161,14 +161,15 @@ function place(S: Stream, key: number, t: THREE.CompressedTexture) {
   if (!arr || !inWin(S, key) || t.format !== fmt || mm.length !== nMip || (t.image as any).width !== S.tile || mm[0].data.length !== mipLen[0]) { t.dispose(); return; }
   const k = slotOf(S, key), L = S.base + k;
   S.slotKey[k] = -1; syncBits(S);      // 這層原本那塊一定已在視窗外（著色器不會用到），先清再寫
-  for (let l = 0; l < nMip; l++) (arr.mipmaps![l] as any).data.set(mm[l].data, mipLen[l] * L);
+  if (!mirrorFreed) for (let l = 0; l < nMip; l++) (arr.mipmaps![l] as any).data.set(mm[l].data, mipLen[l] * L);
+  else if (!glReady()) { t.dispose(); return; }      // 不會發生：放掉 CPU 鏡像時顯示卡上一定已經有這張陣列
   const gen = ++slotGen[L];
   for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].L === L) jobs.splice(i, 1);
   if (glReady()) {
     // 4×4 區塊格式：一列區塊的位元組 = 該層大小 ÷ 區塊列數
     const W0 = (arr.image as any).width, H0 = (arr.image as any).height, q: Job[] = [];
     for (let l = 0; l < nMip; l++) {
-      const h = Math.max(1, H0 >> l), br = Math.ceil(h / 4), rowB = mipLen[l] / br, src = (arr.mipmaps![l] as any).data as Uint8Array, base = mipLen[l] * L;
+      const h = Math.max(1, H0 >> l), br = Math.ceil(h / 4), rowB = mipLen[l] / br, src = (mirrorFreed ? mm[l].data : (arr.mipmaps![l] as any).data) as Uint8Array, base = mirrorFreed ? 0 : mipLen[l] * L;
       if (rowB !== Math.floor(rowB)) { q.length = 0; break; }
       for (let y = 0; y < h; y += STRIP_ROWS) {
         const rows = Math.min(STRIP_ROWS, h - y), b0 = (y / 4) * rowB, b1 = Math.ceil((y + rows) / 4) * rowB;
@@ -184,6 +185,8 @@ function place(S: Stream, key: number, t: THREE.CompressedTexture) {
 }
 /** 每幀：分條上傳，約 4 MB／幀（最大 mip 一條 256 列 ≈ 0.5～1 MB） */
 function pumpJobs() {
+  // 46.48（記憶體）：整張陣列第一次傳上顯示卡之後，就不再需要 CPU 端的整份鏡像（41 層約 220 MB）；之後的新塊直接用讀進來的那份分條上傳
+  if (!mirrorFreed && glReady()) { for (const m of arr!.mipmaps as any[]) m.data = new Uint8Array(0); mirrorFreed = true; }
   if (!jobs.length) return;
   const tex = glReady(); if (!tex || !rdr || !arr) return;
   const gl = rdr.getContext() as WebGL2RenderingContext, st: any = rdr.state;

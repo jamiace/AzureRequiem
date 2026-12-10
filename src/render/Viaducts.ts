@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freeGeoAfterUpload } from './freeCpu';
 import { U_D3LAMP, d03TunnelCutsNear, tunApproachCut } from './d03Tex';
 import { TUN_ADAPT } from './tunnelAdapt';
 import { CITY_SHADE } from './Buildings';
@@ -785,7 +786,7 @@ export class Viaducts {
     const S = d03Struct(), out: THREE.Mesh[] = [];
     let G = new Geo();
     const flush = () => {
-      const g = G.build(); G = new Geo();
+      const g = G.build(); G = new Geo(); if (g) freeGeoAfterUpload(g);      // 46.48：一般高架、道路（不做碰撞網格）上傳後丟掉 CPU 端陣列
       if (!g) return;
       if (this.chunks.get(key) !== out) { g.dispose(); return; }      // 建到一半時這一塊已經離開範圍
       const m = new THREE.Mesh(g, this.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); out.push(m);

@@ -35,6 +35,7 @@ import { perfRun } from '../world/perfLog';
 import { loadD03Outer } from '../world/d03Outer';
 import { OuterCoastWalls } from './OuterCoastWalls';
 import { SEA_MASK_GLSL, seaMaskUniforms, U_SEAMASK } from './seaMask';
+import { freeGroupAfterUpload } from './freeCpu';
 import { Ports03 } from './Ports03';
 import { Keelung03 } from './Keelung03';
 import { HsinchuDome03 } from './HsinchuDome03';
@@ -2523,6 +2524,7 @@ export class WorldView {
   trees3: TreeField | null = null;
   port3: Port03 | null = null;
   via3: Viaducts | null = null;
+  private freeTick = 0;
   /** 46.07：第三關外圈的細部地形 */
   outer3: OuterTerrain | null = null;
   outerRoads3: OuterRoads | null = null;
@@ -2590,6 +2592,8 @@ export class WorldView {
   }
   update(cam: THREE.Camera, dt = 1 / 60, vel: THREE.Vector3 | null = null) {
     U_SEAMASK.value = terrainMap() === 'D03' ? 1 : 0;      // 46.46：海面遮罩只在第三關
+    // 46.48（記憶體）：只用來畫的大網格（建築、高架、內陸水面、護岸），上傳到顯示卡後丟掉 CPU 端的頂點陣列（每秒檢查一次新建的）
+    if (++this.freeTick % 60 === 0) for (const o of [this.bodyWater3?.group, this.oWater3?.group, this.oWalls3?.group, this.oIWalls3?.group]) freeGroupAfterUpload(o);
     this.sky.position.copy(cam.position);
     // 45.28：機體補光 = 天光 × 1.6 ＋ 日光 × 0.4（SKIN_FILL.k 可整體調整）（跟著時間、天氣、色溫）【提案】
     SKIN_FILL.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 1.6).add(_fillC.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.4)).multiplyScalar(SKIN_FILL.k);

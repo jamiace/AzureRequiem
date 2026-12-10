@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freeGeoAfterUpload } from './freeCpu';
 import { D03_AIRFIELDS } from '../world/d03Airports';
 let AFB: number[] | null = null;
 function inAirfield(x: number, z: number): boolean {
@@ -579,7 +580,7 @@ export class CityBuildings {
     g.setAttribute('aInfo', new THREE.Float32BufferAttribute(inf, 4)); yield;
     g.setAttribute('aDes', new THREE.Float32BufferAttribute(des, 2)); yield;
     g.setAttribute('aSm', new THREE.Float32BufferAttribute(sm, 1)); yield;
-    g.computeBoundingSphere();
+    g.computeBoundingSphere(); freeGeoAfterUpload(g);      // 46.48：上傳到顯示卡後丟掉 CPU 端的頂點陣列
     const m = new THREE.Mesh(g, this.mat);
     m.receiveShadow = true; m.userData.n = ids.length; m.matrixAutoUpdate = false;
     this.group.add(m);

@@ -1,4 +1,5 @@
 import { tunnelOpenLen } from '../world/tunnel';
+import { freeTexAfterUpload } from './freeCpu';
 import * as THREE from 'three';
 import { D03_TUNNELS } from '../world/d03Tunnels';
 import satJpg from '../../assets/terrain/d03/sat.jpg';
@@ -119,7 +120,7 @@ function loadSatTiles(done: (a: THREE.Texture | null) => void): boolean {
     const a = new THREE.CompressedArrayTexture(mips as any, SAT_T, SAT_T, 4, t0.format as THREE.CompressedPixelFormat, t0.type);
     a.colorSpace = THREE.SRGBColorSpace; a.wrapS = a.wrapT = THREE.ClampToEdgeWrapping;
     a.minFilter = THREE.LinearMipmapLinearFilter; a.magFilter = THREE.LinearFilter; a.anisotropy = 16; a.generateMipmaps = false;
-    a.needsUpdate = true;
+    a.needsUpdate = true; freeTexAfterUpload(a);      // 46.48：上傳後丟掉 CPU 端的 4 層 mipmap（約 85 MB）
     for (const t of got) t!.dispose();
     done(a);
   };
