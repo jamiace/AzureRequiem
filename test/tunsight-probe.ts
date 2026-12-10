@@ -1,0 +1,14 @@
+declare const process: any;
+import { tunnelSight, tunnelOnBore } from '../src/world/tunnel';
+import { D03_TUNNELS } from '../src/world/d03Tunnels';
+const P = D03_TUNNELS[0].pts, n = P.length / 3;
+const at = (k: number, o: number, h: number, ext = 0) => { const t = tunnelOnBore(P[k*3], P[k*3+1], 0)!; return [P[k*3] - t.dz*o + t.dx*ext, P[k*3+2] + h, P[k*3+1] + t.dx*o + t.dz*ext]; };
+const deep = at(200, 0, 8), above = at(200, 0, 400), outW = at(0, 0, 20, -800), nearW = at(15, 0, 8), side = at(0, 300, 10, -300);
+const f = (a: number[], b: number[]) => tunnelSight(a[0], a[1], a[2], b[0], b[1], b[2], true);
+console.log('深處→正上方山外', f(deep, above), '(應 false)');
+console.log('深處→西口外 800 m（直線被彎道擋?）', f(deep, outW));
+console.log('洞口內 150 m→洞口外正前方 800 m', f(nearW, outW), '(應 true)');
+console.log('洞口內 150 m→洞口外側邊 300 m', f(nearW, side), '(應 false)');
+console.log('山外上方→隧道深處', f(above, deep), '(應 false)');
+console.log('同一管', f(deep, at(300, 5, 10)), '(應 true)');
+process.exit(0);

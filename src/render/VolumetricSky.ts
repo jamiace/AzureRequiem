@@ -1,0 +1,1818 @@
+import { gpuPass } from './GpuCapture';
+import { DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS } from '../world/destruct';
+import { TemporalAAPass } from './TemporalAA';
+import { LOD_T } from './lodFade';
+import { BLAST_LIGHT, BLAST_LIGHT_GLSL, HORIZON_GLSL } from './BlastLight';
+import { NIGHT_SKY, NIGHT_SKY_GLSL } from './NightSky';
+import * as THREE from 'three';
+import { AZR_NONCE } from '../debug/AzrTest';
+import { prepareAtmosphere, setEarthCurve } from '../core/three-setup';
+import { LINEAR_OUT, FX_CLOUD, CLOUD_SH, CRISP } from './linear';
+import { patchPrimaryCloudMarch } from './cloudMarch';
+import { patchCloudBlast } from './cloudBlast';
+import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
+import { SEA_PL, SEA_PL_N } from './SeaLights';
+import { TUN_ADAPT } from './tunnelAdapt';
+import { U_D3G, U_D3TA, U_D3TB, U_D3TC, U_D3TD, D03_TUNNEL_CUT_GLSL } from './d03Tex';
+import { EffectComposer, EffectPass, RenderPass, Effect, FXAAEffect } from 'postprocessing';
+import { CloudsEffect } from '@takram/three-clouds';
+import { AerialPerspectiveEffect, PrecomputedTexturesGenerator } from '@takram/three-atmosphere';
+import { Geodetic } from '@takram/three-geospatial';
+import shapeBin from '../../assets/clouds/shape.bin';
+import shapeDetailBin from '../../assets/clouds/shape_detail.bin';
+import stbnBin from '../../assets/clouds/stbn.bin';
+import localWeatherPng from '../../assets/clouds/local_weather.png';
+import turbulencePng from '../../assets/clouds/turbulence.png';
+
+/**
+ * 體積雲與大氣（Takram three-clouds／three-atmosphere，MIT）。
+ *
+ * 雲是用光線步進算出來的立體密度場：有視差、有體積光照，飛進去是真的在雲裡，不是貼圖也不是依高度蓋一層白。
+ * 這是一條後製管線（不是丟進場景的物件）：
+ *   場景（飛機、海、島、特效）→ 亮度換算 → 體積雲 + 大氣透視與天空 → 色調對應 → 反鋸齒 → 畫面
+ * 之後的速度線（PostFX）與 HUD 照舊疊在最上面。
+ *
+ * 座標：遊戲世界是平面的公尺座標（+X 東、+Y 上、−Z 北，海平面 y = 0）；Takram 用地心座標（ECEF）。
+ * 這裡在繪圖端把遊戲原點對應到地球表面的一個固定點（經緯度 0, 0 的切平面），模擬、AI、碰撞完全不受影響。
+ * 100 × 100 公里的戰場邊緣與球面的高度差約 200 公尺，視為可接受的近似。
+ *
+ * 亮度：遊戲場景原本是「顯示用」的亮度（約 0～1），Takram 的天空與雲是物理輻射量。
+ * 大氣合成時把場景換成輻射量，最後用同一曝光值做色調對應。
+ */
+const FT = 0.3048;
+const CLOUD_BASE_ROOM = 480;
+const EXPOSURE = 10;
+
+/**
+ * 第 45.28 版（導演：遠景逐漸打上一層薄霧，依環境色溫，地形不要太清晰；天空不受影響）：
+ *   在大氣透視（只對地面、物體的像素；天空走另一條路）之後再疊一層薄霧：濃度依這條視線的光學厚度（同一份大氣模型的穿透率）——
+ *   越遠、越低越濃，高空往下看比較清楚；顏色 = 這條視線方向「無限遠處」的大氣散射光（inscatter ÷ (1 − 穿透率)），
+ *   所以白天偏藍白、黃昏偏橙、朝太陽的方向偏暖，跟著環境的色溫走。
+ *   第 45.28 版（導演：霧不用那麼濃、遠景不要變白）：只取大氣的色相、亮度維持原本，濃度最多 50%。
+ *   【提案】晴天：光學厚度 × 1.5（約 10 km 8%、30 km 20%、60 km 35%）
+ */
+//   第 45.28 版（導演給的淡江大橋空拍照當參考）：照片裡約 2～5 km 的觀音山、八里，深綠的山被抬到接近地平線天空的淺藍
+//   （暗部 R 約 60%、G 約 73%、B 約 84% 往天空色靠），色相是明顯的藍（B/R 約 1.25），不是灰白。
+//   所以改成：顏色 = 同方位、地平線上方 2 度的天空色（白天藍、黃昏橙，跟著環境走；照片裡遠山也正是融進地平線天空的顏色），再加一點飽和度，亮度往大氣亮度抬一部分，濃度依光學厚度。
+//   【提案】晴天濃度（導演：太濃，降一半）：2 km 約 9%、5 km 約 18%、10 km 約 27%、14 km 約 32%、最多 37.5%
+//   【提案】飽和度 × 1.9、亮度往天空亮度抬 45%（照片遠山 B/R 約 1.3，這組約 1.2～1.3）
+export const DIST_HAZE = { k: 11.4, max: 0.375, sat: 1.9, lift: 0.45 };
+(globalThis as any).__distHaze = DIST_HAZE;
+const DIST_HAZE_GLSL = `
+  { vec3 hzT = clamp(transmittance, vec3(0.0), vec3(1.0));
+    float hzOd = -log(max(dot(hzT, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+    float hzF = (1.0 - exp(-hzOd * distHazeK)) * distHazeP.x;
+    vec3 hzUp = normalize(vCameraPosition), hzD = normalize(positionECEF - vCameraPosition);
+    vec3 hzDh = normalize(normalize(hzD - hzUp * dot(hzD, hzUp) + hzUp * 1e-4) + hzUp * 0.035), hzTs;
+    vec3 hzC = GetSkyRadiance(vCameraPosition, hzDh, shadowLength, sunDirection, hzTs);
+    float hzL = max(dot(hzC, vec3(0.2126, 0.7152, 0.0722)), 1e-6), rdL = dot(radiance, vec3(0.2126, 0.7152, 0.0722));
+    vec3 hzH = max(mix(vec3(1.0), hzC / hzL, distHazeP.y), vec3(0.0));
+    hzH /= max(dot(hzH, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
+    vec3 hzTgt = hzH * mix(rdL, max(hzL, rdL), distHazeP.z);
+    radiance = mix(radiance, hzTgt, hzF); }`;
+
+export interface VolWeather {
+  baseFt: number; topFt: number;
+  /** 第 41.26 版：雲山的最高高度（ft）。大部分的雲頂在 topFt 以下，少數地方像山一樣隆起到這個高度 */
+  towerFt: number;
+  /** 第 41.28 版：最高處卷雲的濃度倍率（1 = 預設） */
+  cirrus?: number;
+  /** 第 41.28 版：主雲層之上那層高積雲的濃度倍率（陰雨天 0：雨雲本身就是一整片） */
+  alto?: number;
+  coverage: number; density: number; haze: number;
+  /** 遠景被大氣染色的強度（1 = 物理正確的量；戰場需要看得清楚遠方的島，所以用得比較少） */
+  aerial: number;
+  /** 雲受天空光（補光）的比例：越低，背光面越暗 */
+  skyLight: number;
+  /** 第 43.25 版：雲受直射日光的倍率（1 = 物理正確）。多雲、陰雨天雲層厚，日光弱、漫射光強 */
+  cloudSun?: number;
+  /** 第 43.25 版：雲受天空光的去飽和（0 = 藍天的藍光；1 = 完全灰白的陰天漫射光） */
+  skyGrey?: number;
+  /** 第 43.26 版（可在「雲的光線」面板調整）：雲與天空的曝光倍率（陰雨天 0.7） */
+  exp?: number;
+  /** 地面反光（預設 0.45） */
+  groundBounce?: number;
+  /** 雲邊緣的 powder 暗化（預設 0.8／150） */
+  powderScale?: number; powderExponent?: number;
+  /** 散射係數（預設 1）、吸收係數（預設 0：越大雲越灰越暗） */
+  scattering?: number; absorption?: number;
+  towerForm: [activity: number, breadth: number, anvil: number, underside: number];
+}
+/** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
+// 第 41.14 版：雲層加厚（雲頂高度依各朵雲的強弱變化，見 patchCloudShaders），積雲才會像山丘一樣隆起
+/** 第 43.26 版：「雲的光線」面板可調整的參數（每種天氣各自一組，存在瀏覽器裡） */
+/** 第 45.20 版：點光源照雲的倍率、月光照雲的強度（MOON_LIGHT.k）與著色器參數 */
+export const CLOUD_PL_GAIN = { value: 0.005 };
+export const MOON_LIGHT = { k: 0.1 };      // 第 45.22 版（使用者：夜晚雲太亮、地面全黑）：0.3 → 0.1【提案】
+/** 第 45.24 版：雲影的投影方向（world = 遊戲世界座標，uShadowDirE = ECEF）。白天 = 太陽；夜裡 = 月亮（WorldView.csDir） */
+export const SHADOW_DIR = { on: true, world: new THREE.Vector3(0, 1, 0), uShadowDirE: { value: new THREE.Vector3(0, 0, 1) } };
+export const MOON_CLOUD = { uMoonCol: { value: new THREE.Vector3() }, uMoonDirE: { value: new THREE.Vector3(0, 1, 0) } };
+export type VolTuneKey = 'cloudSun' | 'skyLight' | 'skyGrey' | 'groundBounce' | 'powderScale' | 'powderExponent' | 'scattering' | 'absorption' | 'density' | 'haze' | 'aerial' | 'exp';
+export const VOL_TUNE_DEFAULT: Record<VolTuneKey, number> = { cloudSun: 1, skyLight: 0.46, skyGrey: 0, groundBounce: 0.45, powderScale: 0.8, powderExponent: 150, scattering: 1, absorption: 0, density: 0.45, haze: 0.4, aerial: 0.28, exp: 1 };
+const VOL_TUNE_STORE = 'azure.volTune.v1';
+export const VOL_TUNE: Record<string, Partial<Record<VolTuneKey, number>>> = (() => {
+  try { const o = JSON.parse(localStorage.getItem(VOL_TUNE_STORE) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
+})();
+export function saveVolTune() { try { localStorage.setItem(VOL_TUNE_STORE, JSON.stringify(VOL_TUNE)); } catch { /* 無法儲存 */ } }
+/** 某種天氣的實際參數：預設值＋面板的調整 */
+export function volWeatherOf(id: string): VolWeather {
+  const base = VOL_WEATHER[id] || VOL_WEATHER.clear;
+  return { ...base, ...(VOL_TUNE[id] || {}) } as VolWeather;
+}
+/** 某個參數在某種天氣的「程式預設值」（面板的重設用） */
+export function volTuneBase(id: string, k: VolTuneKey): number {
+  const v = (VOL_WEATHER[id] || VOL_WEATHER.clear) as any;
+  return typeof v[k] === 'number' ? v[k] : VOL_TUNE_DEFAULT[k];
+}
+// 第 43.27 版：使用者在「雲的光線」面板調好的數值寫進預設（晴天、黃昏濃度 0.1；多雲 0.2；陰雨濃度 0.43、散射 0.2、天空光 1.12；黃昏曝光 0.75）
+export const VOL_WEATHER: Record<string, VolWeather> = {
+  clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
+  cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
+  dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 11000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0] },
+};
+
+/**
+ * 雲在垂直方向的外形（Takram 的 shapeAlteringBias）。雲的厚度在「高度比例 = 0.5^(1/這個值)」的地方最大：
+ *   0.35（原本的值）→ 最厚的地方在雲層底部往上 14%，底部幾乎是一刀切平的；
+ *   0.72 → 最厚的地方在 38%，底部和頂部一樣是圓弧，薄的雲浮在中間、厚的雲才往下垂，雲底高高低低。
+ */
+const CLOUD_SHAPE_BIAS = 0.72;
+
+/** 遊戲世界 → ECEF：+X 東、+Y 上、+Z 南（右手座標；遊戲的北方是 −Z） */
+export function makeGameWorldToECEF(latDeg = 0, lonDeg = 0): THREE.Matrix4 {
+  const lat = latDeg * Math.PI / 180, lon = lonDeg * Math.PI / 180;
+  const origin = new Geodetic(lon, lat, 0).toECEF();
+  const east = new THREE.Vector3(-Math.sin(lon), Math.cos(lon), 0);
+  const north = new THREE.Vector3(-Math.sin(lat) * Math.cos(lon), -Math.sin(lat) * Math.sin(lon), Math.cos(lat));
+  const up = new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat));
+  return new THREE.Matrix4().makeBasis(east, up, north.negate()).setPosition(origin as unknown as THREE.Vector3);
+}
+
+/**
+ * 曝光 + 色調對應（Khronos PBR Neutral）：0.8 以下的亮度幾乎原樣保留，只壓縮更亮的部分（太陽、被照亮的雲頂），
+ * 所以場景原本的顏色不會被改掉。曝光值自己乘，不依賴繪製器的設定。
+ */
+class ExposeToneEffect extends Effect {
+  constructor(exposure: number) {
+    super('ExposeToneEffect', `uniform float exposure;
+      vec3 neutralTone(vec3 color) {
+        const float startCompression = 0.76; const float desaturation = 0.15;
+        float x = min(color.r, min(color.g, color.b));
+        float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+        color -= offset;
+        float peak = max(color.r, max(color.g, color.b));
+        if (peak < startCompression) return color;
+        float d = 1.0 - startCompression;
+        float newPeak = 1.0 - d * d / (peak + d - startCompression);
+        color *= newPeak / peak;
+        float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+        return mix(color, vec3(newPeak), g);
+      }
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) { outputColor = vec4(neutralTone(max(inputColor.rgb, 0.0) * exposure), inputColor.a); }`,
+      { uniforms: new Map([['exposure', new THREE.Uniform(exposure)]]) });
+  }
+}
+
+function tex3d(bin: Uint8Array, w: number, h: number, d: number, linear: boolean) {
+  const t = new THREE.Data3DTexture(bin, w, h, d);
+  t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType;
+  t.minFilter = t.magFilter = linear ? THREE.LinearFilter : THREE.NearestFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+  return t;
+}
+function tex2d(url: string): Promise<THREE.Texture> {
+  return new Promise((res, rej) => new THREE.TextureLoader().load(url, (t) => {
+    t.minFilter = THREE.LinearMipMapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; res(t);
+  }, undefined, rej));
+}
+
+/** 特效圖層：一般模式時主鏡頭照常看得到；體積雲模式時不進後製管線，最後才畫 */
+export const FX_LAYER = 4;
+/** 第 42.16 版：只寫深度、用物件自己材質補畫的暫用圖層（樹、Stingray） */
+const DEPTH_OWN_LAYER = 6;
+
+/**
+ * 特效的雲遮擋與遠方霧化（第 41.12 版）。
+ * 體積雲模式下，半透明特效（煙、火焰、航跡、船的尾浪、拍岸浪花、爆炸…）是在雲畫完之後才疊上去的，
+ * 原本完全不管雲：人在雲裡也看得一清二楚。現在每個特效像素：
+ *   1. 雲：取雲層在這個像素「從鏡頭到地面／海面」的總雲量，乘上「鏡頭到這個特效」這段路在雲層高度範圍內所佔的比例
+ *      （雲只有一層，高度範圍已知），就是擋在特效前面的雲量。海面上的東西（尾浪、浪花）比例就是 1。
+ *   2. 遠方：和地形一樣依距離淡進霧色（後製的大氣透視只作用在管線裡的場景，特效在管線外，要自己做）。
+ */
+const FX_VERT_HEAD = `varying float vCloudR; varying vec3 vFxW; uniform vec2 uCloudBand;
+float fxBandOverlap(float a, float b) { float lo = min(a, b), hi = max(a, b); return max(0.0, min(hi, uCloudBand.y) - max(lo, uCloudBand.x)); }
+float fxCloudRatio(vec3 c, vec3 p) {
+  vec3 d = p - c; float L = length(d); if (L < 1.0) return 0.0;
+  vec3 dir = d / L;
+  if (abs(dir.y) < 0.01) { bool inside = c.y > uCloudBand.x && c.y < uCloudBand.y; return inside ? clamp(L / 30000.0, 0.0, 1.0) : 0.0; }
+  float tEnd = dir.y < 0.0 ? c.y / -dir.y : 140000.0;
+  float endY = c.y + dir.y * tEnd;
+  float total = fxBandOverlap(c.y, endY);
+  return total < 0.5 ? 0.0 : clamp(fxBandOverlap(c.y, p.y) / total, 0.0, 1.0);
+}
+`;
+const FX_VERT_TAIL = `  { vec4 fxW = modelMatrix * vec4(position, 1.0); vFxW = fxW.xyz; vCloudR = fxCloudRatio(cameraPosition, fxW.xyz); }
+`;
+/** 第 41.57 版：在著色器裡自己排位置的看板（核爆的煙團、火焰）：用 pos（世界座標的 vec3 運算式）當特效的位置，mul 再乘上被雲遮的比例 */
+const fxVertTail = (pos?: string, mul?: string) => pos
+  ? `  { vec3 fxP = ${pos}; vFxW = fxP; vCloudR = fxCloudRatio(cameraPosition, fxP) * (${mul || '1.0'}); }\n`
+  : FX_VERT_TAIL;
+const WAKE_DEPTH_LAYER = 7;
+/** 第 44.43 版：ANZU 清楚繪製那一次用的圖層（槽位用 8～17） */
+const CRISP_LAYER = 30;
+const wakeDepth = { value: null as THREE.Texture | null };
+const wakeDepthOn = { value: 0 };
+const captureWakeDepth = { value: 0 };
+const wakeDepthSize = new THREE.Vector2();
+
+const FX_FRAG_HEAD = `varying float vCloudR; varying vec3 vFxW; uniform sampler2D tCloudOv; uniform sampler2D tCloudDV; uniform vec2 uCloudRes; uniform vec2 uFxRayScale; uniform float uCloudDepthReady; uniform float uCloudOn; uniform vec3 uHazeCol; uniform vec2 uHazeRange;
+`;
+const fxFragTail = (additive: boolean, premul = false, depth = false, raster = false) => `  if (uCloudOn > 0.5) {
+    vec2 fxUv = gl_FragCoord.xy / uCloudRes;
+    float fxD = ${raster ? 'length(vec3((fxUv * 2.0 - 1.0) * uFxRayScale, 1.0)) / max(gl_FragCoord.w, 1e-8)' : 'distance(cameraPosition, vFxW)'};
+    float fxCoverage = clamp(texture2D(tCloudOv, fxUv).a, 0.0, 1.0);
+    float fxC = fxCoverage * vCloudR;
+    ${depth ? `if (uCloudDepthReady > 0.5 && fxCoverage > 0.0) {
+      float fxFront = texture2D(tCloudDV, fxUv).r * 1000.0;
+      if (fxFront > 1.0) fxC = fxCoverage * smoothstep(fxFront * 0.9 - 150.0, fxFront * 1.12 + 250.0, fxD);
+    }` : ''}
+    float fxH = smoothstep(uHazeRange.x * 0.4, uHazeRange.y, fxD) * 0.92;
+    ${premul ? 'gl_FragColor *= 1.0 - fxC; gl_FragColor.rgb = mix(gl_FragColor.rgb, uHazeCol * gl_FragColor.a, fxH);'      // 預乘透明（雷射光束，第 41.24 版）：顏色跟著透明度一起被雲遮、被霧化
+      : additive ? 'gl_FragColor.rgb *= (1.0 - fxC) * (1.0 - fxH);' : 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uHazeCol, fxH); gl_FragColor.a *= 1.0 - fxC;'}
+  }
+`;
+/** 把雲遮擋＋遠方霧化接到一個特效材質上（ShaderMaterial 直接改原始碼；內建材質用 onBeforeCompile） */
+function patchFxMaterial(m: any) {
+  if (!m || m.userData.fxCloud || m.isRawShaderMaterial) return;
+  m.userData.fxCloud = true;
+  const add = m.blending === THREE.AdditiveBlending;
+  const edit = (vs: string, fs: string) => ({
+    vs: FX_VERT_HEAD + (m.userData.fxHead || '') + vs.replace(/}\s*$/, fxVertTail(m.userData.fxPos, m.userData.fxMul) + '}'),
+    fs: FX_FRAG_HEAD + (m.userData.wakeDepthSource ? 'uniform float uCaptureWakeDepth;\n' : '') +
+      (m.userData.wakeDepthTest ? 'uniform sampler2D tWakeDepth; uniform float uWakeDepthOn;\n' : '') +
+      fs.replace(/}\s*$/, fxFragTail(add, !!m.userData.premul, m.userData.fxDepth !== false, !!m.userData.fxRasterDepth) +      // 第 44.16 版（使用者指定：看雲、特效、鏡頭的實際前後關係）：所有特效都用雲的距離圖判斷在雲前還是雲後（原本只有粒子池；其他用高度範圍估算，近處的光暈被遠處的雲吃掉）
+        (m.userData.wakeDepthSource ? `
+          if (uCaptureWakeDepth > 0.5) {
+            if (gl_FragColor.a < 0.004) discard;
+            gl_FragColor = vec4(distance(cameraPosition, vFxW) * 0.001, gl_FragColor.a, 0.0, 1.0);
+          }` : '') +
+        (m.userData.wakeDepthTest ? `
+          if (uWakeDepthOn > 0.5) {
+            vec2 wake = texture2D(tWakeDepth, gl_FragCoord.xy / uCloudRes).rg;
+            float behind = smoothstep(0.0, 4.0, distance(cameraPosition, vFxW) - wake.r * 1000.0);
+            float transmission = 1.0 - wake.g * behind;
+            ${add ? 'gl_FragColor.rgb' : 'gl_FragColor.a'} *= transmission;
+          }` : '') + '}'),
+  });
+  if (m.isShaderMaterial) {
+    const r = edit(m.vertexShader, m.fragmentShader);
+    m.vertexShader = r.vs; m.fragmentShader = r.fs;
+    Object.assign(m.uniforms, FX_CLOUD);
+    if (m.userData.wakeDepthSource) m.uniforms.uCaptureWakeDepth = captureWakeDepth;
+    if (m.userData.wakeDepthTest) {
+      m.uniforms.tWakeDepth = wakeDepth;
+      m.uniforms.uWakeDepthOn = wakeDepthOn;
+    }
+    m.needsUpdate = true;
+  } else {
+    const prev = m.onBeforeCompile;
+    m.onBeforeCompile = (sh: any, rr: any) => {
+      if (prev) prev.call(m, sh, rr);
+      const r = edit(sh.vertexShader, sh.fragmentShader);
+      sh.vertexShader = r.vs; sh.fragmentShader = r.fs;
+      Object.assign(sh.uniforms, FX_CLOUD);
+    };
+    const pk = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
+    m.customProgramCacheKey = () => pk() + '|fxCloud' + (add ? 'A' : 'N') + (m.userData.fxDepth !== false ? 'D' : '') + (m.userData.premul ? 'P' : '');      // 第 42.14 版（審查）：不同的變體不能共用同一個編譯好的著色器
+    m.needsUpdate = true;
+  }
+}
+
+export class VolumetricSky {
+  private wakeDepthRT?: THREE.WebGLRenderTarget;
+  private wakeClearColor = new THREE.Color();
+
+  private captureWake(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera) {
+    const source = scene.userData.stingrayWake as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | undefined;
+    const effects = scene.userData.stingrayShockEffects as THREE.Mesh[] | undefined;
+    if (!source?.visible || !effects?.some(mesh => mesh.visible)) return;
+    r.getDrawingBufferSize(wakeDepthSize);
+    const width = Math.max(1, Math.ceil(wakeDepthSize.x / 2));
+    const height = Math.max(1, Math.ceil(wakeDepthSize.y / 2));
+    const target = this.wakeDepthRT ??= new THREE.WebGLRenderTarget(width, height, {
+      type: r.extensions.has("EXT_color_buffer_float") ? THREE.FloatType : THREE.HalfFloatType,
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      depthBuffer: true, stencilBuffer: false,
+    });
+    target.setSize(width, height);
+    const previous = r.getRenderTarget();
+    const clearAlpha = r.getClearAlpha();
+    const layerMask = cam.layers.mask;
+    const sourceMask = source.layers.mask;
+    r.getClearColor(this.wakeClearColor);
+    source.layers.enable(WAKE_DEPTH_LAYER);
+    cam.layers.set(WAKE_DEPTH_LAYER);
+    source.material.depthWrite = true;
+    source.material.blending = THREE.NoBlending;
+    captureWakeDepth.value = 1;
+    FX_CLOUD.uCloudRes.value.set(width, height);
+    try {
+      r.setRenderTarget(target);
+      r.setClearColor(0, 0);
+      r.clear(true, true, false);
+      gpuPass(r, "wakeDepth", () => r.render(scene, cam));
+      wakeDepth.value = target.texture;
+      wakeDepthOn.value = 1;
+    } finally {
+      captureWakeDepth.value = 0;
+      source.material.depthWrite = false;
+      source.material.blending = THREE.NormalBlending;
+      source.layers.mask = sourceMask;
+      cam.layers.mask = layerMask;
+      r.setRenderTarget(previous);
+      r.setClearColor(this.wakeClearColor, clearAlpha);
+      r.getDrawingBufferSize(FX_CLOUD.uCloudRes.value);
+    }
+  }
+
+  ready = false;
+  /** 無法使用的原因（空字串 = 可以用或還在準備） */
+  failed = '';
+  /** 準備進度說明（載入畫面顯示用） */
+  status = '';
+  private composer: any = null;
+  private clouds: any = null;
+  private aerial: any = null;
+  private fxaaPass: any = null;
+  /** 第 45.27 版：時間性反鋸齒＋RCAS（見 TemporalAA.ts）；aaMode = 'taa' 用它，'fxaa' 用原本的 FXAA */
+  taa: TemporalAAPass | null = null;
+  aaMode: 'taa' | 'fxaa' = 'taa';
+  setAA(mode: 'taa' | 'fxaa', sharpStops?: number) {
+    this.aaMode = mode === 'fxaa' ? 'fxaa' : 'taa';
+    if (sharpStops !== undefined && this.taa) this.taa.sharpStops = sharpStops;
+    if (!this.taa || !this.fxaaPass) return;
+    const t = this.aaMode === 'taa';
+    if (this.taa.enabled !== t) { this.taa.enabled = t; this.fxaaPass.enabled = !t; this.taa.renderToScreen = t; this.fxaaPass.renderToScreen = !t; this.taa.reset(); }
+  }
+  private toneFx: ExposeToneEffect | null = null;
+  private sceneRadianceScale = new THREE.Uniform(1 / EXPOSURE);
+  exposure = EXPOSURE;
+  /** 曝光：只影響天空與雲相對於場景的亮度（場景先除以它、最後再乘回來） */
+  setExposure(e: number) { this.exposure = e; this.sceneRadianceScale.value = 1 / e; NIGHT_SKY.uNightExposure.value = e; if (this.toneFx) this.toneFx.uniforms.get('exposure')!.value = e; }
+  // 第 41.1 版：遊戲世界放在東經 25 度，不放在 0 度。Takram 把地球表面分成六個方塊面來貼雲量圖，換算式在每個面的正中央（經度 0 度就是其中一個）
+  // 會遇到「兩個幾乎相等的數相減」，32 位元浮點數的精度不夠，算出來的貼圖座標在東西方向變成一階一階的（中線附近每階寬達兩公里、
+  // 離中線 10 公里處約 250 公尺），雲因此被切出南北向的筆直邊緣。離開面的中央，同一個式子的誤差只有不到一公尺。
+  private toECEF = makeGameWorldToECEF(0, 25);
+  private aerialGain = new THREE.Uniform(0.4);
+  /** 第 45.28 版：遠景薄霧的濃度（光學厚度的倍數；依天氣的 haze 調整） */
+  private distHazeK = new THREE.Uniform(3.5);
+  private distHazeP = new THREE.Uniform(new THREE.Vector3(0.375, 1.9, 0.45));
+  /** 鏡頭周圍的雲要不要畫（見 build.mjs 的 cloud-near-fade）：1 = 進雲時畫面不會整片變白 */
+  nearFadeCut = new THREE.Uniform(0.5);
+  private weather: VolWeather = VOL_WEATHER.clear;
+  /** 第 44.90 版：畫面上看得到的雲底（ft）：著色器把雲底往上抬（最多 14% 的雲腹＋底部預留），再加上淡入的厚度——沒有雲腹的地方雲從這個高度才變濃
+   *  （陰雨：名目雲底 2,700 ft，實際約 4,700 ft）。墜機動畫從這裡再往上 500 ft 開始，ANZU 才會從雲裡出來 */
+  get visibleBaseFt() {
+    const w = this.weather, lower = w.baseFt * FT - CLOUD_BASE_ROOM, H = w.towerFt * FT - lower;
+    const top = (w.topFt * FT - lower) / H, pad = CLOUD_BASE_ROOM / H;
+    return (lower + (0.14 * Math.max(0, top - pad) + pad + pad * 0.56) * H) / FT;
+  }
+  /** 目前的天氣（轉換中時是要轉成的那個） */
+  weatherId = 'clear';
+  private weatherFrom = 'clear';
+  private weatherMix = 1;
+  /** 第 43.26 版：「雲的光線」面板改了參數後立刻重新套用 */
+  retune() {
+    if (this.weatherMix >= 1) this.setWeather(this.weatherId, this.sun);
+    else this.transitionWeather(this.weatherFrom, this.weatherId, this.weatherMix, this.sun);
+  }
+  private topFrac = { value: 0.3 };
+  private cloudSun = { value: 1 };
+  private skyGrey = { value: 0 };
+  private cloudBasePad = { value: 0 };
+  private cloudTowerForm = { value: new THREE.Vector4() };
+  /** 第 41.28 版：雲塔的門檻（天氣圖模糊後的值，越高越少）；除錯時可直接改 */
+  towerTh = { value: 0.47 };
+  private sun = new THREE.Vector3(0, 1, 0);
+  quality: 'low' | 'medium' | 'high' = 'medium';
+  /** 第 41.56 版：核爆在雲層炸出的洞（見 NukeFX）：x、z（遊戲座標）、洞的半徑 R、被擠壓的雲環外緣 R2 */
+  private nkA = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** x = 強度（0 = 沒有洞）、y = 雲環的濃度增加量 */
+  private nkB = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** 0～1：雲的形狀正在快速改變（核爆的洞正在擴大）：時間累積少保留歷史，邊緣不拖影 */
+  fastChange = 0;
+  private nkA2 = { value: new THREE.Vector4(0, 0, 0, 0) };
+  private nkB2 = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** 第 41.80 版：除錯模式（設定頁切換，手機上找「中距離少一塊雲」的原因） */
+  dbg = { value: 0 };
+  /** 第 41.76 版：h2 = 第二顆核彈的洞（同時有兩顆時） */
+  setNukeHole(h: { x: number; z: number; R: number; R2: number; s: number; boost: number } | null, h2: { x: number; z: number; R: number; R2: number; s: number; boost: number } | null = null) {
+    if (!h) this.nkB.value.set(0, 0, 0, 0); else { this.nkA.value.set(h.x, h.z, h.R, h.R2); this.nkB.value.set(h.s, h.boost, 0, 0); }
+    if (!h2) this.nkB2.value.set(0, 0, 0, 0); else { this.nkA2.value.set(h2.x, h2.z, h2.R, h2.R2); this.nkB2.value.set(h2.s, h2.boost, 0, 0); }
+  }
+
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) { this.applyMistOv(); }
+  /** 第 44.15 版：機身雲霧的參數不需要體積雲（一般立體雲的穿雲雲霧也用同一套），開網頁就套用 */
+  private applyMistOv() { for (const [k, v] of Object.entries(this.perfOv)) if (k.startsWith('mist.') || k === 'sea.gain') this.applyOvKey(k, v); }
+
+  /** 這台裝置能不能跑：需要浮點繪製目標；沒有顯示卡（軟體繪製）時不啟用，光線步進會慢到無法遊玩 */
+  static supported(renderer: THREE.WebGLRenderer, force = false) {
+    try {
+      if (!force) {
+        const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+        if (/swiftshader|llvmpipe|software|basic render/i.test(name)) return false;
+      }
+    } catch { /* 查不到就照常判斷 */ }
+    try { return renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')); } catch { return false; }
+  }
+
+  async init(force = false) {
+    try {
+      if (!VolumetricSky.supported(this.renderer, force)) { this.failed = '這台裝置不支援體積雲（沒有顯示卡加速或不支援浮點繪製目標）'; return; }
+      const r = this.renderer, cam = this.camera;
+      this.status = '體積雲：計算大氣';
+      const clouds: any = new CloudsEffect(cam);
+      const aerial: any = new AerialPerspectiveEffect(cam);
+      try { clouds.scatterAnisotropy1 = 0.84; clouds.scatterAnisotropy2 = -0.25; clouds.scatterAnisotropyMix = 0.58; } catch { /* 第 45.20 版：加強順光散射（太陽附近的雲邊銀亮、透光） */ }
+      clouds.worldToECEFMatrix.copy(this.toECEF); aerial.worldToECEFMatrix.copy(this.toECEF);
+      try { clouds.cloudsPass.currentMaterial.uniforms.nearFadeCut = this.nearFadeCut; } catch { /* 找不到材質：維持預設（濃度減半） */ }
+      // 大氣散射的查表貼圖：開機時在顯示卡上算一次（不必另外附帶 25 MB 的資料檔）
+      const gen = new PrecomputedTexturesGenerator(r);
+      const textures = await prepareAtmosphere(r, () => gen.update());
+      Object.assign(aerial, textures); Object.assign(clouds, textures);
+      this.status = '體積雲：載入雲的形狀';
+      clouds.shapeTexture = tex3d(shapeBin, 128, 128, 128, true);
+      clouds.shapeDetailTexture = tex3d(shapeDetailBin, 32, 32, 32, true);
+      clouds.stbnTexture = tex3d(stbnBin, 128, 128, 64, false);
+      clouds.localWeatherTexture = await tex2d(localWeatherPng);
+      clouds.turbulenceTexture = await tex2d(turbulencePng);
+      // 天空、太陽、大氣透視由 Takram 負責；機體與地形的光照仍用遊戲原本的光源
+      aerial.sky = true; aerial.sun = true; aerial.moon = false;
+      try { aerial.sunAngularRadius = 0.004675 * 3; } catch { /* 這個版本不能調 */ }      // 第 40.7 版：太陽的圓盤放大三倍（實際大小在畫面上只有幾個像素）
+      aerial.sunLight = false; aerial.skyLight = false;
+      aerial.transmittance = true; aerial.inscatter = true;
+      // 大氣透視的強度可調：物理正確的量會把十幾公里外的島整個染成藍灰色的剪影，空戰需要看得見地形
+      try {
+        const fs: string = aerial.getFragmentShader();
+        const a = 'radiance = radiance * transmittance;', b = 'radiance = radiance + inscatter;';
+        if (fs.includes(a) && fs.includes(b)) {
+          // 第 41.84 版：雲影的陰影圖改存公里，大氣這邊讀的地方也要乘回 1000
+          const sr = 'distanceToTop - shadow.r)', fs2 = fs.includes(sr) ? fs.split(sr).join('distanceToTop - shadow.r * 1000.0)') : fs;
+          aerial.setFragmentShader('uniform float aerialGain;\nuniform float distHazeK;\nuniform vec3 distHazeP;\n' + fs2.replace(a, 'radiance = radiance * mix(vec3(1.0), transmittance, aerialGain);').replace(b, 'radiance = radiance + inscatter * aerialGain;' + DIST_HAZE_GLSL));
+          aerial.uniforms.set('aerialGain', this.aerialGain);
+          aerial.uniforms.set('distHazeK', this.distHazeK);
+          aerial.uniforms.set('distHazeP', this.distHazeP);
+          const skyFragment: string = aerial.getFragmentShader();
+          const skyEnd = '    outputColor.a = 1.0;';
+          if (skyFragment.includes(skyEnd)) {
+            aerial.setFragmentShader(NIGHT_SKY_GLSL + BLAST_LIGHT_GLSL + HORIZON_GLSL + skyFragment
+              .replace('vec4 overlay = texture(overlayBuffer, uv);', `vec4 overlay = texture(overlayBuffer, uv);
+  overlay.rgb += vec3(0.012, 0.021, 0.034) * overlay.a * uNightAmount / uNightExposure;`)
+              .replace(skyEnd, `
+    vec3 worldRay = normalize(transpose(mat3(worldToECEFMatrix)) * rayDirection);
+    vec3 gameEye = inverseViewMatrix[3].xyz;
+    float dip = sqrt(2.0 * max(0.0, gameEye.y) / 6371000.0);
+    if (uNightAmount > 0.001) {
+      outputColor.rgb = mix(outputColor.rgb, renderNightSky(worldRay, fragmentAngle) / uNightExposure, uNightAmount);
+    }
+    float veil = horizonBlend(worldRay.y + dip, gameEye.y, uNightAmount);
+    outputColor.rgb = mix(outputColor.rgb, horizonColor(uNightAmount) / uNightExposure, veil);
+    outputColor.rgb += blastSky(gameEye, worldRay) / uNightExposure;
+${skyEnd}`)
+              .replace('outputColor = vec4(radiance, inputColor.a);', `
+  vec3 gameEye = inverseViewMatrix[3].xyz;
+  float altitude = max(0.0, gameEye.y);
+  float tangent = sqrt(2.0 * altitude * 6371000.0);
+  vec3 gameRay = normalize(worldPosition - gameEye);
+  float farDistance = length(viewPosition);
+  float distanceFade = smoothstep(max(7500.0, tangent * 0.36), max(18000.0, tangent * 0.86), farDistance);
+  float horizonDistance = smoothstep(max(1800.0, tangent * 0.20), max(4300.0, tangent * 0.68), farDistance);
+  float horizon = horizonBlend(gameRay.y + tangent / 6371000.0, altitude, uNightAmount) * horizonDistance;
+  radiance = mix(radiance, horizonColor(uNightAmount) / uNightExposure, horizon);
+  radiance += blastSky(gameEye, gameRay) * distanceFade * 0.32 / uNightExposure;
+  outputColor = vec4(radiance, inputColor.a);`));
+            for (const [name, uniform] of Object.entries({ ...NIGHT_SKY, ...BLAST_LIGHT })) aerial.uniforms.set(name, uniform);
+          }
+        }
+      } catch { /* 改不了就維持原本的量 */ }
+      // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
+      const sync = () => { aerial.overlay = clouds.atmosphereOverlay; aerial.shadow = clouds.atmosphereShadow; aerial.shadowLength = clouds.atmosphereShadowLength;
+        if (/[?&]trace=1/.test(location.search)) console.info('[trace] aerial sync overlay', !!aerial.overlay, 'shadow', !!aerial.shadow, 'shadowLength', !!aerial.shadowLength, 'defines', JSON.stringify(aerial.defines ? [...aerial.defines.keys()] : null)); };
+      clouds.events.addEventListener('change', sync); sync();
+      // 風：雲很慢地移動
+      clouds.localWeatherVelocity.set(0.00002, 0);
+      this.patchCloudShaders(clouds);
+
+      const composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
+      type TimedPass = Parameters<EffectComposer['addPass']>[0];
+      const timePass = (name: string, pass?: TimedPass) => {
+        if (!pass) return;
+        const render = pass.render.bind(pass);
+        pass.render = (...args: Parameters<typeof render>) => gpuPass(this.renderer, name, () => render(...args));
+      };
+      const addTimedPass = (name: string, pass: TimedPass) => {
+        timePass(name, pass);
+        composer.addPass(pass);
+      };
+      const cloudPasses = clouds as unknown as {
+        cloudsPass?: { currentPass?: TimedPass; resolvePass?: TimedPass };
+        shadowPass?: { currentPass?: TimedPass; resolvePass?: TimedPass };
+      };
+      timePass('cloudRaymarch', cloudPasses.cloudsPass?.currentPass);
+      timePass('cloudTemporalResolve', cloudPasses.cloudsPass?.resolvePass);
+      timePass('cloudShadowRaymarch', cloudPasses.shadowPass?.currentPass);
+      timePass('cloudShadowResolve', cloudPasses.shadowPass?.resolvePass);
+      const rp = new RenderPass(this.scene, cam);
+      const taa = this.taa = new TemporalAAPass(cam as THREE.PerspectiveCamera);
+      {      // 第 45.27 版：時間性反鋸齒：不透明場景畫的時候投影偏移次像素，畫完順便畫會動的物體的移動量
+        const rr = rp.render.bind(rp);
+        rp.render = (...a: Parameters<typeof rr>) => {
+          const on = taa.enabled;
+          if (on) taa.jitterOn(); else LOD_T.value = 0;
+          try { rr(...a); if (on) gpuPass(this.renderer, 'taaMotion', () => taa.captureMotion(this.renderer, this.scene)); }
+          finally { if (on) taa.jitterOff(); }
+        };
+      }
+      addTimedPass('opaqueScene', rp);
+      // Scale only the scene radiance inside the aerial pass. Its read buffer
+      // remains the scene's color + depth; its write buffer is the other target.
+      const aerialSource = aerial.getFragmentShader();
+      const aerialInput = 'void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {';
+      if (!aerialSource.includes(aerialInput)) throw new Error('Aerial perspective input shader changed');
+      aerial.setFragmentShader('uniform float sceneRadianceScale;\n' + aerialSource.replace(aerialInput,
+        'void mainImage(const vec4 sceneColor, const vec2 uv, out vec4 outputColor) {\n  vec4 inputColor = vec4(sceneColor.rgb * sceneRadianceScale, sceneColor.a);'));
+      aerial.uniforms.set('sceneRadianceScale', this.sceneRadianceScale);
+      this.toneFx = new ExposeToneEffect(this.exposure);
+      // 第 43.29 版（效能，結果不變）：色調對應併進大氣合成的同一個全畫面處理（原本自己一個，多讀寫一次整張半浮點數畫面）
+      addTimedPass('atmosphereComposite', new EffectPass(cam, clouds, aerial, this.toneFx));
+      this.fxaaPass = new EffectPass(cam, new FXAAEffect());
+      addTimedPass('fxaa', this.fxaaPass);
+      addTimedPass('taa', taa);
+      taa.enabled = false; this.fxaaPass.renderToScreen = true; taa.renderToScreen = false;
+      { const m = this.aaMode; this.aaMode = 'fxaa'; this.setAA(m); }
+      this.composer = composer; this.clouds = clouds; this.aerial = aerial;
+      this.applyQuality(); this.applyWeather();
+      const s = r.getSize(new THREE.Vector2());
+      composer.setSize(s.x, s.y, false);
+      this.ready = true; this.status = '';
+    } catch (e: any) {
+      this.failed = '體積雲初始化失敗：' + (e && e.message ? e.message : e);
+      this.ready = false;
+    }
+  }
+
+  /**
+   * 「每幀完整計算」（第 40.3 版加的選項）在第 40.7 版停用，一律使用時間重建。
+   * 原因：那個模式下雲的邊界會變成一格一格的方塊，排成水平與垂直的直線。光線步進在遠處每一幀的結果本來就很零碎
+   * （同一個像素這一幀打到雲、下一幀沒打到），要靠好幾幀累積才會變成平滑的雲；而不做時間重建時，
+   * Takram 的累積程式會把前幾幀的結果裁到「這一幀鄰近像素的範圍」裡，等於幾乎不累積，零碎的結果就原樣留在畫面上。
+   */
+  stable = false;
+  /** 時間重建的累積比例（每次這個像素重算時，新樣本佔多少）：鏡頭靜止時累積更多 */
+  private upAlpha = { value: 0.3 };
+  /**
+   * 第 44.13 版（使用者指定：雲的效能面板可以調時間重建）：原本寫死在每幀計算裡的數值。
+   *   upStill／upMove：這一幀有重算的像素，新樣本佔多少（鏡頭靜止／移動）；upFast：急速移動時往這個值靠
+   *   taBase／taFast：沒重算的像素，新畫面佔多少（慢／最快）；gBase／gFast：舊畫面偏差容許度（慢／最快）
+   *   fastM：鏡頭每幀移動幾公尺算「最快」
+   */
+  /** 第 44.15 版：機身雲霧的量測：平滑速度（每秒）、是否改用重建後的雲來量 */
+  /**
+   * 第 44.20 版（使用者指定的做法）：機身雲霧不再從畫面上零星的雲取樣決定，而是：
+   *   ① 直接算「飛機所在位置」雲的濃度（用雲本身的密度函式，在鏡頭位置附近取 7 點平均）→ 決定雲霧貼圖多不透明；
+   *   ② 往太陽方向走 6 步累積雲的厚度 → 越深的雲裡越暗（不是一片白霧）；
+   *   ③ 兩者都做時間平滑（rate），所以不會一閃一閃；
+   *   ④ 機身上畫的是一張假的流動雲絲貼圖（跟著鏡頭、往後流），只由上面兩個數值決定透明度與亮度。
+   *   probe = 1 用新做法；0 = 回到舊的（畫面取樣）。densK：濃度 → 不透明度的倍率；dark／darkK：深處變暗的程度與速度
+   */
+  static readonly MIST_DEFAULT = { rate: 5, resolved: 1, probe: 1, screenCol: 1, densK: 60, dark: 0, darkK: 0.06 };      // 第 44.22 版：dark 0.75 → 0（雲霧的顏色直接用周圍雲的顏色，深處本來就比較暗；再壓暗反而比周圍黑、融不進去）
+  mist = { ...VolumetricSky.MIST_DEFAULT };
+  private probeReading = false; private probeBuf = new Uint16Array(8);
+  static readonly RT_DEFAULT = { upStill: 0.12, upMove: 0.3, upFast: 0.7, taBase: 0.04, taFast: 0.16, gBase: 5, gFast: 2.5, fastM: 6 };
+  rt = { ...VolumetricSky.RT_DEFAULT };
+  private lastCam = new THREE.Matrix4();
+  /**
+   * 第 41.14 版：Takram 雲的兩個著色器修改。
+   * 1. 閃爍與雲內持續擾動的根本原因：時間重建模式下，每個像素每 16 幀重算一次，重算時「完全用這一幀的單一樣本取代」，
+   *    完全不累積（temporalAlpha 只有不重建的模式才用）。單一樣本是帶抖動雜訊的光線步進，所以每個像素每 16 幀就跳一次——
+   *    鏡頭不動也一直閃，在雲裡面看起來就是不停擾動。改成重算時和歷史混合（鏡頭靜止時新樣本只佔 12%，移動時 30%）。
+   * 2. 雲層太平：原本雲在雲層裡的高度輪廓（底部到頂部的半圓）每一朵都一樣，所以所有雲頂一樣高、雲底一樣平。
+   *    改成依當地的天氣強度決定這朵雲長多高：強的地方長到雲層頂（積雲塔），弱的地方只有雲層三成高；雲底也跟著上下錯開。
+   */
+  private patchCloudShaders(clouds: any) {
+    const primary = clouds.cloudsPass.currentMaterial;
+    const lightSample = 'radiance *= media.scattering;';
+    const source = patchPrimaryCloudMarch(primary.fragmentShader);
+    if (!source.includes(lightSample)) throw new Error('Cloud scattering shader has changed');
+    primary.fragmentShader = 'precision highp float;\n' + BLAST_LIGHT_GLSL + `uniform vec4 uSeaPL[${SEA_PL_N}]; uniform vec3 uSeaPLc[${SEA_PL_N}]; uniform float uCloudPLGain; uniform vec3 uMoonCol; uniform vec3 uMoonDirE;\n` + source.replace(lightSample, `
+      if (uBlastEnergy.x + uBlastEnergy.y > 0.001) {
+        vec3 toBlast = uBlastPosition - ecefToWorld(position);
+        float d2 = dot(toBlast, toBlast);
+        vec3 blastDir = transpose(mat3(ecefToWorldMatrix)) * toBlast * inversesqrt(max(1.0, d2));
+        float blastMarchDistance = 0.0;
+        float blastDepth = marchOpticalDepth(position, blastDir, min(maxIterationCountToSun, 3), mipLevel, jitter, blastMarchDistance);
+        float phase = dot(blastDir, rayDirection);
+        float direct = (0.21 + 0.54 * approximateMultipleScattering(blastDepth * 1.65, phase)) * exp(-0.53 * blastDepth);
+        radiance += blastRadiance() * blastFalloff(d2) * (0.009 + direct * 0.44);
+      }
+      if (uMoonCol.b > 0.0001) {      // 第 45.20 版：月光
+        float moonMarch = 0.0;
+        float moonDepth = marchOpticalDepth(position, uMoonDirE, min(maxIterationCountToSun, 3), mipLevel, jitter, moonMarch);
+        float moonPhase = dot(uMoonDirE, rayDirection);
+        float moonDirect = (0.21 + 0.54 * approximateMultipleScattering(moonDepth * 1.65, moonPhase)) * exp(-0.53 * moonDepth);
+        // 遠處（12 km 以外，第 45.23 版從 20 km 拉近）的雲月光漸弱：遠方的雲經過長距離大氣會被染成橘褐色，夜裡看起來不自然；遠雲維持暗色剪影
+        radiance += uMoonCol * (0.05 + moonDirect) * exp(-max(0.0, rayNearFar.x + rayDistance - 12000.0) / 15000.0);
+      }
+      if (uCloudPLGain > 0.0) {      // 第 45.20 版：爆炸、飛彈尾焰、特殊兵裝的點光源照亮附近的雲（不算陰影：只算距離衰減的散射光）
+        vec3 cwp = ecefToWorld(position);
+        for (int i = 0; i < ${SEA_PL_N}; i++) {
+          if (dot(uSeaPLc[i], uSeaPLc[i]) <= 0.0) continue;
+          vec3 cL = uSeaPL[i].xyz - cwp; float cd2 = max(dot(cL, cL), 900.0);
+          float cR = max(1200.0, uSeaPL[i].w * 1.5); float cw = clamp(1.0 - cd2 / (cR * cR), 0.0, 1.0);
+          radiance += min(uSeaPLc[i] * vec3(1.0, 0.8, 0.6) * (cw * cw / cd2) * uCloudPLGain, vec3(8.0));      // 上限：避免半精度緩衝溢位（溢位會讓雲的歷史緩衝變成 NaN、整片變黑）
+        }
+      }
+      radiance *= media.scattering;`);
+    Object.assign(primary.uniforms, BLAST_LIGHT); primary.uniforms.uSeaPL = SEA_PL.uSeaPL; primary.uniforms.uSeaPLc = SEA_PL.uSeaPLc; primary.uniforms.uCloudPLGain = CLOUD_PL_GAIN; primary.uniforms.uMoonCol = MOON_CLOUD.uMoonCol; primary.uniforms.uMoonDirE = MOON_CLOUD.uMoonDirE;
+    primary.needsUpdate = true;
+    try {
+      const rm = clouds.cloudsPass.resolveMaterial;
+      const a = `  if (currentFrame) {
+    // Use the texel just rendered without any accumulation.
+    outputColor = currentColor;`;
+      if (rm.fragmentShader.includes(a)) {
+        rm.fragmentShader = rm.fragmentShader.replace('uniform float varianceGamma;', 'uniform float varianceGamma;\nuniform float upAlpha;').replace(a, `  if (currentFrame) {
+    vec2 pv = vUv - getClosestFragment(lowResCoord).gb;
+    if (pv.x >= 0.0 && pv.x <= 1.0 && pv.y >= 0.0 && pv.y <= 1.0) {
+      vec4 hc = varianceClipping(colorBuffer, vUv, currentColor, texture(colorHistoryBuffer, pv), varianceGamma);
+      outputColor = nkSafe(mix(hc, currentColor, upAlpha));
+    } else outputColor = currentColor;`);
+        // 第 41.60 版：歷史畫面裡一旦出現無效的數值（NaN／無限大，例如畫面大小切換的那一幀），會一直留在累積裡，整片天空與雲變黑。
+        //   讀歷史時先檢查，無效的當作沒有歷史
+        rm.fragmentShader = rm.fragmentShader.replace('uniform float upAlpha;', 'uniform float upAlpha;\nvec4 nkSafe(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }')
+          .replace(/texture\(colorHistoryBuffer, (\w+)\)/g, 'nkSafe(texture(colorHistoryBuffer, $1))');
+        rm.uniforms.upAlpha = this.upAlpha; rm.needsUpdate = true;
+      } else console.warn('雲的時間累積修改：找不到目標程式碼');
+    } catch (e) { console.warn('雲的時間累積修改失敗', e); }
+    // 第 41.73 版：雲影（分三段距離的陰影圖，各自做時間累積）也擋掉 NaN／無限大。
+    //   原本雲影的累積沒有檢查：只要一幀出現 NaN（例如核爆雲洞在手機上算出 atan(0,0)），那一段距離的陰影圖就永遠是 NaN，
+    //   這段距離裡所有的雲都算不出來 → 畫面上一整圈沒有雲（近的、遠的都有，中間一道空白）
+    try {
+      const sm = clouds.shadowPass && clouds.shadowPass.resolveMaterial;
+      const c1 = 'vec4 current = texelFetch(inputBuffer, coord, 0);';
+      const c2 = 'vec4 history = texture(historyBuffer, vec3(prevUv, float(cascadeIndex)));';
+      if (sm && sm.fragmentShader.includes(c1) && sm.fragmentShader.includes(c2)) {
+        sm.fragmentShader = sm.fragmentShader
+          .replace('void cascade(', 'vec4 nkSafeS(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }\nvoid cascade(')
+          .replace(c1, 'vec4 current = nkSafeS(texelFetch(inputBuffer, coord, 0));')
+          .replace(c2, 'vec4 history = nkSafeS(texture(historyBuffer, vec3(prevUv, float(cascadeIndex))));')
+          .replace('outputColor = mix(clippedHistory, current, temporalAlpha);', 'outputColor = nkSafeS(mix(clippedHistory, current, temporalAlpha));');
+        sm.needsUpdate = true;
+      } else console.warn('雲影的 NaN 防護：找不到目標程式碼');
+      // 雲本身這一幀算到的值也擋掉（原本只擋歷史）
+      const rm = clouds.cloudsPass.resolveMaterial;
+      if (rm.fragmentShader.includes('nkSafe(texture(colorHistoryBuffer')) {
+        rm.fragmentShader = rm.fragmentShader.replace(/texture\(colorBuffer, ([\w.]+)\)/g, 'nkSafe(texture(colorBuffer, $1))').replace(/texelFetch\(colorBuffer, ([^;]+?), 0\)/g, 'nkSafe(texelFetch(colorBuffer, $1, 0))');
+        rm.needsUpdate = true;
+      }
+    } catch (e) { console.warn('雲影的 NaN 防護失敗', e); }
+    const h = 'vec4 heightScale = shapeAlteringFunction(weather.heightFraction, shapeAlteringBiases);';
+    // 第 41.26 版：雲山。雲層的範圍往上延伸到 towerFt；一般的雲頂只到其中的 uTopFrac（原本的 topFt），
+    //   另外用同一張天氣圖換一個大小與位置再取一次（幾公里到十幾公里一座），值高而且本來就有雲的地方往上隆起成山，
+    //   山與山之間是低矮的雲原。晴天飛在雲層之上，也看得到比島上的山還高、還陡的雲峰
+    const h2 = `
+  // 第 41.27 版：雲山改用四層不同大小、不同角度、不同顏色通道的天氣圖疊出來（彼此的週期不成整數倍，幾百公里內不會重複）：
+  //   山群（約 62 公里一個週期、r）＋中型山頭（約 42 公里、g）＋細碎的峰（約 25 公里、a），各自旋轉不同角度，再乘上約 110 公里一個週期的
+  //   「這一帶有沒有雲山」（b；戰場約 100 公里見方，週期要比戰場小，才會有的地方有山、有的地方沒有）——有些地方是一整片山脈、有些地方只有低矮的雲原；每座山的高度也各自不同
+  // 第 41.28 版：雲山像尖刺 → 原因是隆起的高度跟著天氣圖的細節（一兩公里大小）變化，六七公里高的雲柱只有一兩公里寬。
+  //   改成：隆起高度只用模糊過的天氣圖（多降 3 階 mip，細節約 8 倍寬）與較低的頻率，拿掉最細碎的那一層；
+  //   底下要有「一大片本來就有雲」（同樣模糊過的覆蓋率）才會隆起；高度再用平滑的圓頂曲線，
+  //   於是是底部寬、頂部圓的積雲塔，不是一根根針。每一帶的山的大小、高度、疏密也用兩張不同週期的圖各自變化
+  vec2 tw0 = uv * localWeatherRepeat;
+  float tml = 4.0;      // 固定用第 4 階 mip（細節約 16 倍寬）；不能隨距離加 mipLevel，否則遠處模糊過頭、雲塔全部消失
+  float twA = textureLod(localWeatherTexture, mat2(0.809, -0.588, 0.588, 0.809) * tw0 * 0.5 + localWeatherOffset * 0.5 + vec2(0.37, 0.61), tml).r;
+  float twB = textureLod(localWeatherTexture, mat2(0.276, 0.961, -0.961, 0.276) * tw0 * 0.8 + localWeatherOffset * 0.8 + vec2(0.13, 0.29), tml).g;
+  float twR = textureLod(localWeatherTexture, mat2(0.951, 0.309, -0.309, 0.951) * tw0 * 0.61 + localWeatherOffset * 0.61 + vec2(0.52, 0.18), 2.0).b;
+  float twH = textureLod(localWeatherTexture, mat2(0.5, -0.866, 0.866, 0.5) * tw0 * 0.39 + localWeatherOffset * 0.39 + vec2(0.24, 0.83), 2.0).a;
+  vec4 lwBlur = textureLod(localWeatherTexture, tw0 + localWeatherOffset, tml);
+  // 第 41.28 版（參考實景照片）：高聳的雲山是「零星、獨立的一座」積雨雲塔，四周是低矮的積雲；不是一群尖峰擠在一起。
+  //   只有模糊過的天氣圖裡少數高峰（門檻很高）才長成雲塔：側面陡、頂部寬而圓（像一根粗柱子／花椰菜），
+  //   高度每座不同；雲塔周圍一圈只是稍微隆起的積雲丘。區域圖（twR）讓有些地方整片都沒有雲塔
+  float twN = twA * 0.6 + twB * 0.4;
+  // A stable, unwrapped seed gives each region a different updraft instead of repeating one silhouette.
+  vec2 grid = mat2(0.83, -0.56, 0.56, 0.83) * (tw0 * 6.3) + localWeatherOffset * 1.5
+    + vec2(twA - twH, twR - twB) * 0.24;
+  vec2 id = floor(grid);
+  vec2 p = fract(grid) - 0.5;
+  vec3 seed = fract(vec3(id.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  seed += dot(seed, seed.yzx + 33.33);
+  vec3 kind = fract((seed.xxy + seed.yxx) * seed.zyx);
+  vec2 axis = normalize(kind.xy - 0.5 + vec2(0.0001, 0.0));
+  vec2 crossAxis = vec2(-axis.y, axis.x);
+  vec2 center = (kind.yz - 0.5) * 0.24;
+  vec3 maskSeed = fract(vec3(id.yxx + vec3(53.0, 19.0, 71.0)) * vec3(0.11369, 0.13787, 0.09987));
+  maskSeed += dot(maskSeed, maskSeed.yzx + 19.19);
+  float keepTower = step(0.8, fract((maskSeed.x + maskSeed.y) * maskSeed.z));
+  vec2 cellCenter = transpose(mat2(0.83, -0.56, 0.56, 0.83)) *
+    (id + 0.5 + center - localWeatherOffset * 1.5) / (6.3 * (0.83 * 0.83 + 0.56 * 0.56));
+  float parentDeck = textureLod(localWeatherTexture, cellCenter + localWeatherOffset, 5.0).r;
+  float towerParent = smoothstep(mix(0.29, 0.19, coverage), mix(0.46, 0.32, coverage), parentDeck);
+  float activation = smoothstep(0.66 - uCloudTowerForm.x * 0.26, 0.78 - uCloudTowerForm.x * 0.26, kind.z)
+    * mix(0.72, 1.0, smoothstep(uTowerTh - 0.19, uTowerTh, twN));
+  float summit = mix(0.56, 1.0, kind.x) * mix(0.87, 1.0, twH);
+  float lift = clamp((weather.heightFraction.x - uTopFrac * 0.76) / max(0.06, 1.0 - uTopFrac), 0.0, 1.0);
+  float climb = clamp(lift / max(summit, 0.1), 0.0, 1.0);
+
+  // Separate seeds for tower width, wind shear, and lobe layout keep a cluster from reading as a repeated stamp.
+  vec3 s2 = fract((seed.zyx + vec3(0.21, 0.61, 0.38)) * vec3(0.1099, 0.1147, 0.1027));
+  s2 += dot(s2, s2.zxy + 29.73);
+  vec3 lobes = fract((s2.yxz + s2.zzy) * s2.yzx);
+  vec4 swell = textureLod(localWeatherTexture, tw0 * 2.2 + localWeatherOffset * 0.8
+    + vec2(0.18, -0.27) * weather.heightFraction.x + vec2(0.29, 0.41), 0.9);
+  float shoulder = mix(0.48, 0.91, lobes.z);
+  float foot = 1.0 - smoothstep(0.04, mix(0.31, 0.61, lobes.y), climb);
+  float crown = 1.0 - smoothstep(0.02, mix(0.16, 0.39, lobes.x), abs(climb - shoulder));
+  float radius = mix(0.074, 0.173, kind.y) + foot * mix(0.056, 0.14, lobes.x)
+    + crown * mix(0.016, 0.085, lobes.y);
+  radius *= uCloudTowerForm.y * mix(0.84, 1.15, swell.g);
+  vec2 shear = axis * climb * climb * mix(-0.075, 0.14, lobes.z)
+    + crossAxis * climb * (1.0 - climb * 0.4) * (lobes.x - 0.5) * 0.19;
+  vec2 rel = p - center - shear;
+  vec2 shape = vec2(dot(rel, axis), dot(rel, crossAxis));
+  float anvil = smoothstep(0.78, 0.98, lobes.z) * smoothstep(0.58, 0.82, climb)
+    * (1.0 - smoothstep(0.88, 1.09, climb)) * uCloudTowerForm.z;
+  shape.x /= 1.0 + 0.78 * anvil;
+  shape.y /= mix(0.74, 1.22, lobes.x);
+  float erosion = (swell.r - 0.49) * 0.073 + (twR - 0.5) * 0.042;
+  float profile = 1.0 - smoothstep(radius * 0.37, radius, length(shape) + erosion);
+  vec2 budA = vec2((lobes.y - 0.5) * 0.31, mix(0.062, 0.15, lobes.z));
+  vec2 budB = vec2(mix(0.07, 0.175, lobes.x), (lobes.z - 0.5) * 0.24);
+  float sideA = 1.0 - smoothstep(radius * 0.15, radius * 0.78, length(shape + budA) - erosion);
+  float sideB = 1.0 - smoothstep(radius * 0.13, radius * 0.62, length(shape - budB) + erosion * 0.6);
+  float bud = max(
+    sideA * (1.0 - smoothstep(0.36, mix(0.59, 0.91, lobes.z), climb)) * smoothstep(0.2, 0.58, lobes.y),
+    sideB * (1.0 - smoothstep(0.25, mix(0.58, 0.88, lobes.x), climb)) * smoothstep(0.3, 0.68, kind.x));
+  // 第 45.25 版試過把格子邊界改成圓的（導演：先做看看）：雲的外觀幾乎沒有差別，海面雲影的直角也還在（直角不是這裡造成的），已改回方形
+  float border = 1.0 - smoothstep(0.38, 0.499, max(abs(p.x), abs(p.y)));
+  float cellK = max(profile, bud * 0.83) * activation * border;
+  float towerCell = cellK * keepTower * towerParent;
+  vec2 bankShape = vec2(dot(p - center, axis) * 0.87, dot(p - center, crossAxis) * 1.12);
+  float bank = (1.0 - smoothstep(0.08, 0.36, length(bankShape) + erosion * 0.7)) * activation * border;
+  float baseCloud = max(bank * mix(0.63, 0.78, coverage), towerCell * 0.82);
+  localWeather.x = max(localWeather.x, baseCloud);
+  vec4 lwTop = smoothstep(vec4(0.12), vec4(0.8), localWeather);
+  float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
+    * smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, localWeather.x);
+  float tower = pow(towerCell, 0.68) * summit;
+  vec4 topF = uTopFrac * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop);
+  topF.x += (1.0 - uTopFrac) * tower + uTopFrac * mound * 0.25;
+  vec4 botF = (1.0 - lwTop) * 0.14 * max(0.0, uTopFrac - uCloudBasePad);
+  // The underside hangs lower under wet, thick patches, with smaller relief than the towers above.
+  float belly = smoothstep(0.26, 0.79, 0.44 * twR + 0.28 * lwBlur.x + 0.28 * twH)
+    * smoothstep(0.26, 0.73, localWeather.x);
+  botF.x += uCloudBasePad * (1.0 - 0.87 * belly * uCloudTowerForm.w);
+  float lowerFade = smoothstep(botF.x, botF.x + uCloudBasePad * mix(0.28, 0.56, belly), weather.heightFraction.x);
+
+  // Leave room below the marching boundary and erode the top instead of ending dense clouds at one height.
+  float towerInfluence = smoothstep(0.05, 0.5, tower);
+  float relief = (twR - 0.5) * 0.065 + (twH - twB) * 0.05 + (swell.a - 0.5) * 0.115;
+  float capHeight = min(0.965, topF.x + relief * towerInfluence);
+  float capDepth = mix(0.035, mix(0.095, 0.17, swell.b), towerInfluence);
+  float towerCap = 1.0 - smoothstep(capHeight - capDepth, capHeight, weather.heightFraction.x);
+  topF.x = capHeight;
+  vec4 hfAdj = clamp((weather.heightFraction - botF) / max(topF - botF, vec4(0.05)), 0.0, 1.0);
+  hfAdj.yzw = weather.heightFraction.yzw;
+  float updraftDensity = towerCell * mix(0.64, 0.84, twH) * smoothstep(0.04, 0.32, hfAdj.x);
+  vec4 heightScale = shapeAlteringFunction(hfAdj, shapeAlteringBiases);`;
+    // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
+    //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
+    const lwA = `textureLod(
+      localWeatherTexture,
+      uv * localWeatherRepeat + localWeatherOffset,
+      mipLevel
+    ).LOCAL_WEATHER_CHANNELS`;
+    const lwB = `mix(textureLod(localWeatherTexture, uv * localWeatherRepeat + localWeatherOffset, dbMip(mipLevel)),
+      textureLod(localWeatherTexture, mat2(0.416, -0.909, 0.909, 0.416) * (uv * localWeatherRepeat) * 0.83 + localWeatherOffset * 0.83 + vec2(0.31, 0.77), dbMip(mipLevel)),
+      smoothstep(0.3, 0.7, textureLod(localWeatherTexture, mat2(-0.2, 0.98, -0.98, -0.2) * (uv * localWeatherRepeat) * 0.165 + vec2(0.66, 0.41), dbMip(mipLevel)).b)).LOCAL_WEATHER_CHANNELS`;
+    // 第 41.84 版：手機中遠距離少一塊雲的原因（推測，電腦重現不出來）：雲的距離圖是半精度浮點（最大約 65,504），
+    //   距離用公尺存，65 公里外的雲在手機（Adreno）上溢位成無限大 → 時間重建挑「最近的鄰點」時挑不到、速度變成 0 →
+    //   鏡頭一動歷史就對不上被丟掉，那一段只剩每幀 1/16 的稀疏樣本（4×4 的方塊、或幾乎透明）。電腦（D3D）溢位時夾在最大值，所以正常。
+    //   改成用公里存（讀的地方乘回 1000）
+    {
+      let dv = 0;
+      for (const m of [clouds.cloudsPass && clouds.cloudsPass.currentMaterial, clouds.shadowPass && clouds.shadowPass.currentMaterial]) {
+        if (!m || typeof m.fragmentShader !== 'string' || !m.fragmentShader.includes('depthVelocity = vec3(frontDepth, velocity);')) continue;
+        m.fragmentShader = m.fragmentShader.split('depthVelocity = vec3(frontDepth, velocity);').join('depthVelocity = vec3(frontDepth * 0.001, velocity);');
+        m.needsUpdate = true; dv++;
+      }
+      if (dv < 1) console.warn('雲的距離圖改用公里：找不到目標程式碼');
+      // 雲影的陰影圖也一樣：r 是雲的前緣距離（公尺，沒有雲時是整條光線長、找不到雲層頂時是 1e6），同樣溢位 → 改存公里
+      const sm = clouds.shadowPass && clouds.shadowPass.currentMaterial;
+      const sA = 'outputColor = color;\n\n  // Velocity for temporal resolution.', sB = 'outputDepthVelocity = vec3(color.x, velocity);';
+      if (sm && typeof sm.fragmentShader === 'string' && sm.fragmentShader.includes(sA) && sm.fragmentShader.includes(sB)) {
+        sm.fragmentShader = sm.fragmentShader.replace(sA, 'outputColor = vec4(color.x * 0.001, color.yzw);\n\n  // Velocity for temporal resolution.').replace(sB, 'outputDepthVelocity = vec3(color.x * 0.001, velocity);');
+        sm.needsUpdate = true;
+      } else console.warn('雲影陰影圖改用公里：找不到目標程式碼');
+      // 第 45.24 版：雲影的投影方向和雲的受光方向分開（夜裡雲影沿月亮方向投影，雲本身照舊用太陽算大氣與受光）。
+      //   陰影圖的光線方向改讀 uShadowDirE（ECEF），陰影圖的投影矩陣也改用同一個方向（包一層 shadowMaps.update）
+      const rD = 'vec3 rayDirection = normalize(-sunDirection);';
+      if (sm && typeof sm.fragmentShader === 'string' && sm.fragmentShader.includes(rD)) {
+        sm.fragmentShader = sm.fragmentShader.replace('precision highp float;', 'precision highp float;\nuniform vec3 uShadowDirE;').replace(rD, 'vec3 rayDirection = normalize(-uShadowDirE);');      // 這個著色器沒有 three.js 的前置宣告：uniform 要放在 precision 之後
+        sm.uniforms.uShadowDirE = SHADOW_DIR.uShadowDirE; sm.needsUpdate = true;
+        const smaps: any = (clouds as any).shadowMaps;
+        if (smaps && typeof smaps.update === 'function') {
+          const up0 = smaps.update.bind(smaps);
+          smaps.update = (cam: THREE.Camera, dir: THREE.Vector3, far: number) => up0(cam, SHADOW_DIR.on ? dir.copy(SHADOW_DIR.world) : dir, far);
+        } else console.warn('雲影投影方向：找不到 shadowMaps.update');
+      } else console.warn('雲影投影方向：找不到目標程式碼');
+      const cm = clouds.cloudsPass && clouds.cloudsPass.currentMaterial, rA = 'float distanceToFront = max(0.0, distanceToTop - distanceOffset - shadow.r);';
+      if (cm && typeof cm.fragmentShader === 'string' && cm.fragmentShader.includes(rA)) { cm.fragmentShader = cm.fragmentShader.replace(rA, 'float distanceToFront = max(0.0, distanceToTop - distanceOffset - shadow.r * 1000.0);'); cm.needsUpdate = true; }
+      else console.warn('雲影讀取改用公里：找不到目標程式碼');
+    }
+    let n = 0;
+    for (const m of [clouds.cloudsPass && clouds.cloudsPass.currentMaterial, clouds.shadowPass && clouds.shadowPass.currentMaterial]) {
+      if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(lwA)) {
+        // 除錯選項：1 = 天氣圖不降解析；2 = 不取雲影；4 = 兩者。舊的空白跳步測試隨跳步邏輯移除。
+        m.fragmentShader = m.fragmentShader.replace(lwA, lwB)
+          .replace('WeatherSample sampleWeather(', 'uniform float uDbg;\nfloat dbMip(float m) { return (uDbg > 0.5 && uDbg < 1.5) || uDbg > 3.5 ? 0.0 : m; }\nWeatherSample sampleWeather(')
+          .split('opticalDepth += sampleShadowOpticalDepth(').join('if (!((uDbg > 1.5 && uDbg < 2.5) || uDbg > 3.5)) opticalDepth += sampleShadowOpticalDepth(');
+        m.uniforms.uDbg = this.dbg; m.needsUpdate = true;
+      }
+      else console.warn('雲的天氣圖打散：找不到目標程式碼');
+      if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
+        m.fragmentShader = m.fragmentShader.replace(h, h2).replace('return weather;', 'weather.density.x = max(weather.density.x, updraftDensity) * towerCap * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nWeatherSample sampleWeather(');
+        m.uniforms.uTopFrac = this.topFrac; m.uniforms.uCloudBasePad = this.cloudBasePad; m.uniforms.uCloudTowerForm = this.cloudTowerForm; m.uniforms.uTowerTh = this.towerTh; m.needsUpdate = true; n++;
+      }
+    }
+    if (n < 2) console.warn('雲的高度輪廓修改：只改到 ' + n + ' 個著色器');
+    // 第 43.25 版：天候決定雲的日光與漫射光（只改雲本身的著色器；雲影不受影響）
+    {
+      const m = clouds.cloudsPass?.currentMaterial, sA = 'vec3 sunIrradiance = getCloudsSunSkyIrradiance(position, height, skyIrradiance);';
+      if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(sA) && m.fragmentShader.includes('uniform float skyLightScale;')) {
+        m.fragmentShader = m.fragmentShader.split(sA).join(sA + '\n      sunIrradiance *= uCloudSun;\n      skyIrradiance = mix(skyIrradiance, vec3(dot(skyIrradiance, vec3(0.2126, 0.7152, 0.0722))), uSkyGrey);')
+          .replace('uniform float skyLightScale;', 'uniform float skyLightScale;\nuniform float uCloudSun;\nuniform float uSkyGrey;');
+        m.uniforms.uCloudSun = this.cloudSun; m.uniforms.uSkyGrey = this.skyGrey; m.needsUpdate = true;
+      } else console.warn('天候的雲光照：找不到目標程式碼');
+    }
+    // 核爆位移同時套用到天氣圖、雲體密度與投影。
+    let nk = 0;
+    for (const m of [clouds.cloudsPass?.currentMaterial, clouds.shadowPass?.currentMaterial]) {
+      if (!m || typeof m.fragmentShader !== 'string') continue;
+      try { m.fragmentShader = patchCloudBlast(m.fragmentShader); }
+      catch (e) { console.warn('核爆的雲洞無法套用', e); continue; }
+      m.uniforms.uNk = this.nkA; m.uniforms.uNkB = this.nkB; m.uniforms.uNk2 = this.nkA2; m.uniforms.uNkB2 = this.nkB2; m.needsUpdate = true; nk++;
+    }
+    if (nk < 2) console.warn('核爆的雲洞：只改到 ' + nk + ' 個著色器');
+    // 第 45.06 版修正：碗狀雲必須在核爆的雲洞修改之後才套（45.04 放在前面，改掉了核爆要找的那一行，核爆就不再推動雲層）。
+    //   核爆推開後的取樣高度（nkHeight）也改用同一顆虛擬地球
+    // 第 45.03 版（使用者指定：雲是碗狀的，越往地平線越低，直到海平面；做法選「讓雲層比地球彎得更快」）：
+    //   雲本身的著色器改用一顆比較小的「虛擬地球」（半徑 uBowlR），和真實地球相切在鏡頭正下方——鏡頭附近的雲高度不變，
+    //   越遠越往下沉（下沉量 = 距離² ÷ 2R′）。半徑 3,000 km：2 km 高的雲底大約在 110 km 外碰到海平面。
+    //   雲層的進出範圍（射線和雲層球殼的交點）、取樣的高度、碰到地面的判斷都改用同一顆虛擬地球，彼此一致。
+    //   只改雲本身；雲投在雲上的陰影圖、海面上的雲影仍照真實地球（遠處的雲影位置會差一點）
+    {
+      const m = clouds.cloudsPass?.currentMaterial;
+      const hA = 'float height = length(position) - bottomRadius;', iA = 'intersections.ground = rayIntersectsGround(cameraPosition, rayDirection);';
+      const sA = 'bottomRadius + vec4(0.0, minHeight, maxHeight, shadowTopHeight),', cA = 'IntersectionResult intersections = getIntersections(cameraPosition, rayDirection);';
+      const fs = m && typeof m.fragmentShader === 'string' ? m.fragmentShader as string : '';
+      const at = fs.indexOf('uniform float bottomRadius;');
+      if (m && at >= 0 && fs.includes(hA) && fs.includes(iA) && fs.includes(sA) && fs.includes(cA)) {
+        m.fragmentShader = (fs.slice(0, at) + 'uniform float bottomRadius;\nuniform float uBowlR;\nvec3 gBowlC = vec3(0.0); bool gBowlOn = false;\n' +
+          'float bowlR0() { return gBowlOn ? uBowlR : bottomRadius; }\nfloat bowlHeight(vec3 p) { return gBowlOn ? length(p - gBowlC) - uBowlR : length(p) - bottomRadius; }\n' +
+          fs.slice(at + 'uniform float bottomRadius;'.length))
+          .split(hA).join('float height = bowlHeight(position);').split('length(nkPos) - bottomRadius').join('bowlHeight(nkPos)')
+          .replace(iA, '{ vec3 bcp = cameraPosition - gBowlC; float br0 = bowlR0(), bcr = length(bcp), bmu = dot(bcp, rayDirection) / bcr; intersections.ground = bmu < 0.0 && bcr * bcr * (bmu * bmu - 1.0) + br0 * br0 >= 0.0; }')
+          .replace('raySphereIntersections(\n    cameraPosition,\n    rayDirection,\n    ' + sA, 'raySphereIntersections(\n    cameraPosition - gBowlC,\n    rayDirection,\n    bowlR0() + vec4(0.0, minHeight, maxHeight, shadowTopHeight),')
+          .replace(cA, 'gBowlOn = uBowlR > 1000.0; gBowlC = gBowlOn ? normalize(cameraPosition) * (bottomRadius - uBowlR) : vec3(0.0);\n  ' + cA);
+        if (!(m.fragmentShader as string).includes('cameraPosition - gBowlC,')) console.warn('碗狀的雲：找不到雲層交點的程式碼（只改了高度）');
+        m.uniforms.uBowlR = this.bowlR; m.needsUpdate = true;
+      } else console.warn('碗狀的雲：找不到目標程式碼');
+    }
+  }
+  /**
+   * 第 41.73 版：把雲的時間累積（雲本身與雲影，所有緩衝區）全部清空。
+   *   壞掉的值（NaN）一旦寫進歷史畫面，時間累積會一直把它帶下去，永遠不會自己恢復；核爆結束、每次出擊時清一次。
+   */
+  resetHistory() {
+    const r = this.renderer, c: any = this.clouds;
+    if (!c) return;
+    const prev = r.getRenderTarget(), pc = r.getClearColor(new THREE.Color()), pa = r.getClearAlpha();
+    try {
+      r.setClearColor(0x000000, 0);
+      const clouds = c.cloudsPass, shadow = c.shadowPass;
+      for (const rt of [clouds && clouds.currentRenderTarget, clouds && clouds.resolveRenderTarget, clouds && clouds.historyRenderTarget]) {
+        if (!rt) continue; r.setRenderTarget(rt); r.clear(true, false, false);
+      }
+      for (const rt of [shadow && shadow.currentRenderTarget, shadow && shadow.resolveRenderTarget, shadow && shadow.historyRenderTarget]) {
+        if (!rt) continue;
+        const layers = Math.max(1, rt.depth || 1);
+        for (let i = 0; i < layers; i++) { r.setRenderTarget(rt, i); r.clear(true, false, false); }
+      }
+    } catch (e) { console.warn('清除雲的歷史畫面失敗', e); }
+    r.setRenderTarget(prev); r.setClearColor(pc, pa);
+  }
+  /** 第 44.00 版（效能錄製：體積雲每幀 18.6 ms、雲影 5.6 ms，佔 GPU 85%）：內部解析度與雲影的更新頻率 */
+  resScale = 0.75;
+  shadowEvery = 2;
+  setPerf(res: number, shadowEvery: number) { this.resScale = Math.max(0.5, Math.min(1, res || 1)); this.shadowEvery = Math.max(1, Math.round(shadowEvery || 1)); if (this.clouds) this.applyQuality(); }
+  private shadowSkip = 0;
+  /** 45.65：主雲層底部的高度（公尺），強制模式依鏡頭高度調整步數用 */
+  private cloudLo = 0;
+  /**
+   * 45.65：強制模式的主光線步數。鏡頭在雲層底部以下時用 350 步，進入雲層前 400 公尺內平滑加回 500 步。
+   *   在使用者電腦上同一鏡頭交錯比對（第三關、晴天）：雲層下方三個視角 350 步與 500 步的畫面差異和 500 步自己重拍的差異一樣（平均差 0.1～0.3／255），
+   *   雲體 GPU 時間少約 3～5 毫秒；在雲層裡、雲層上方則量得到些微差異（平均 0.48、1% 的像素差 9 以上），所以那裡維持 500 步
+   */
+  private forceIterations() {
+    if (!this.force || !this.clouds || this.perfOv['clouds.maxIterationCount'] !== undefined) return;
+    const lo = this.cloudLo; if (!(lo > 0)) return;
+    const k = Math.min(1, Math.max(0, (this.camera.position.y - (lo - 400)) / 400));
+    const n = Math.round(350 + 150 * k);
+    try { if (this.clouds.clouds.maxIterationCount !== n) this.clouds.clouds.maxIterationCount = n; } catch { /* 這個版本沒有此參數 */ }
+  }
+  /**
+   * 第 44.10 版（使用者指定）：「雲的效能」面板（F9）即時調整的參數，蓋過品質預設與設定頁的值。
+   *   鍵是 CloudsEffect 上的路徑（例如 clouds.maxIterationCount、shadow.mapSize），另外 shadowEvery 是本程式自己的「雲影幾幀算一次」。
+   *   存在瀏覽器裡（重新整理還在），面板的「全部恢復預設」會清掉
+   */
+  perfOv: Record<string, number | boolean> = (() => { try { return JSON.parse(localStorage.getItem('azr.cloudPerf') || '{}') || {}; } catch { return {}; } })();
+  /** 目前實際生效的值（沒有覆寫就是預設算出來的值） */
+  perfGet(k: string): number | boolean | undefined {
+    if (k === 'shadowEvery') return this.shadowEvery;
+    if (k === 'sea.gain') return SEA_PL.uSeaPLGain.value;
+    if (k.startsWith('mist.')) { const n = k.slice(5); if (n === 'resolved' || n === 'probe' || n === 'screenCol') return !!(this.mist as any)[n]; if (n in VolumetricSky.MIST_DEFAULT) return (this.mist as any)[n]; const u = (AIRCRAFT_MIST as any)[n]; return u ? u.value : undefined; }
+    const c: any = this.clouds; if (!c) return undefined;
+    // 第 44.13 版（使用者指定）：雲的時間重建參數（resolveMaterial）也可以在面板調
+    if (k.startsWith('resolve.')) {
+      const rm = c.cloudsPass && c.cloudsPass.resolveMaterial; if (!rm) return undefined;
+      if (k === 'resolve.var9') return !!rm.defines.VARIANCE_9_SAMPLES;
+      const v = (this.rt as any)[k.slice(8)]; return typeof v === 'number' ? v : undefined;
+    }
+    if (k === 'shadow.mapSize') return c.shadow.mapSize ? c.shadow.mapSize.x : undefined;
+    const ps = k.split('.'); let o = c; for (const q of ps) { if (o == null) return undefined; o = o[q]; }
+    return typeof o === 'number' || typeof o === 'boolean' ? o : undefined;
+  }
+  setPerfOv(k: string, v: number | boolean | undefined) {
+    if (v === undefined) delete this.perfOv[k]; else this.perfOv[k] = v;
+    try { localStorage.setItem('azr.cloudPerf', JSON.stringify(this.perfOv)); } catch { /* 無法儲存 */ }
+    if (k === 'sea.gain') { if (v === undefined) SEA_PL.uSeaPLGain.value = 3; else this.applyOvKey(k, v); return; }
+    if (k.startsWith('mist.')) {
+      if (v === undefined) { const n = k.slice(5); if (n in VolumetricSky.MIST_DEFAULT) (this.mist as any)[n] = (VolumetricSky.MIST_DEFAULT as any)[n]; else if (n in AIRCRAFT_MIST_DEFAULT) (AIRCRAFT_MIST as any)[n].value = AIRCRAFT_MIST_DEFAULT[n]; }
+      else this.applyOvKey(k, v);
+      return;
+    }
+    if (!this.clouds) return;
+    if (v === undefined) this.applyQuality(); else this.applyOv(k);
+  }
+  clearPerfOv() { this.perfOv = {}; try { localStorage.removeItem('azr.cloudPerf'); } catch { /* 無法儲存 */ } this.mist = { ...VolumetricSky.MIST_DEFAULT }; for (const [n, v] of Object.entries(AIRCRAFT_MIST_DEFAULT)) (AIRCRAFT_MIST as any)[n].value = v; SEA_PL.uSeaPLGain.value = 3; if (this.clouds) this.applyQuality(); }
+  private applyOvKey(k: string, v: number | boolean) { if (k === 'sea.gain') { SEA_PL.uSeaPLGain.value = +v; return; } const n = k.slice(5); if (n in VolumetricSky.MIST_DEFAULT) (this.mist as any)[n] = typeof v === 'boolean' ? (v ? 1 : 0) : +v; else if ((AIRCRAFT_MIST as any)[n]) (AIRCRAFT_MIST as any)[n].value = +v; }
+  private applyOv(only?: string, src: Record<string, number | boolean> = this.perfOv) {
+    const c: any = this.clouds; if (!c) return;
+    for (const [k, v] of Object.entries(src)) {
+      if (only && k !== only) continue;
+      try {
+        if (k === 'shadowEvery') { this.shadowEvery = Math.max(1, Math.round(+v)); continue; }
+        if (k.startsWith('mist.') || k === 'sea.gain') { this.applyOvKey(k, v); continue; }
+        if (k === 'shadow.mapSize') { if (!c.shadow.mapSize || c.shadow.mapSize.x !== +v) c.shadow.mapSize = new THREE.Vector2(+v, +v); continue; }
+        if (k.startsWith('resolve.')) {
+          const rm = c.cloudsPass.resolveMaterial;
+          if (k === 'resolve.var9') { const on = !!v; if (on !== !!rm.defines.VARIANCE_9_SAMPLES) { if (on) rm.defines.VARIANCE_9_SAMPLES = '1'; else delete rm.defines.VARIANCE_9_SAMPLES; rm.needsUpdate = true; } }
+          else if (k.slice(8) in this.rt) (this.rt as any)[k.slice(8)] = +v;
+          continue;
+        }
+        const ps = k.split('.'); let o = c; for (let i = 0; i < ps.length - 1; i++) o = o[ps[i]];
+        if (o[ps[ps.length - 1]] === v) continue;      // 第 44.24 版：值沒變不重設（布林選項的 setter 會讓著色器重新編譯）
+        o[ps[ps.length - 1]] = v;
+      } catch (e) { console.warn('雲的效能參數套用失敗', k, e); }
+    }
+  }
+  setQuality(q: 'low' | 'medium' | 'high', _stable = false) { this.quality = q; this.stable = false; if (this.clouds) this.applyQuality(); }
+  /** 第 41.71 版：強制體積雲：光線步進走到最遠、步數加到最多，遠處的雲不會因為步數用完而消失。45.67 起是設定頁的雲「最高」 */
+  force = false;
+  /** 第 41.84 版：運算量減半（強制體積雲時無效）。45.67 起是設定頁的雲「中」，不再自動切換 */
+  half = false;
+  setHalf(on: boolean) { if (this.half === on) return; this.half = on; if (this.clouds) this.applyQuality(); }
+  setForce(on: boolean) { if (this.force === on) return; this.force = on; if (this.clouds) this.applyQuality(); }
+  private applyQuality() {
+    const c = this.clouds, q = this.quality;
+    c.qualityPreset = q;
+    c.lightShafts = false;                    // 光束很貴，不開
+    // 光線步進的上限：戰場只有 100 公里見方，不需要預設的 200 公里；步數也不用到 500
+    try {
+      c.clouds.maxRayDistance = q === 'high' ? 1.4e5 : 1e5;
+      // 自動減半時降低取樣數；主光線依實際起訖距離分配步長，仍會覆蓋同一段。
+      const hf = this.half && !this.force;
+      c.clouds.maxIterationCount = hf ? (q === 'high' ? 150 : q === 'medium' ? 115 : 80) : (q === 'high' ? 300 : q === 'medium' ? 230 : 160);
+      // 第 41.63 版：光線步進走得到多遠。每一步比前一步長一點（perspectiveStepScale），步數用完就停：
+      //   低品質 160 步、每步 +1% 只走得到約 39 公里（中品質約 88 公里），更遠的雲整片不見，飛近才「長出來」。
+      //   低、中品質改成每步多長一點（+2%、+1.3%），同樣的步數走得到 110～140 公里（遠處取樣較粗，但遠處本來就看不出細節）
+      c.clouds.perspectiveStepScale = hf ? (q === 'high' ? 1.0265 : q === 'medium' ? 1.032 : 1.057) : (q === 'high' ? 1.01 : q === 'medium' ? 1.013 : 1.02);
+      c.clouds.minStepSize = q === 'high' ? 75 : 100;      // 第 41.26 版：雲層變厚（雲山）之後每一步走遠一點，維持原本的運算量
+      // 朝太陽方向多取幾個樣本：雲自己的陰影（背光面變暗）靠這個
+      c.clouds.maxIterationCountToSun = hf ? (q === 'high' ? 2 : q === 'medium' ? 2 : 1) : (q === 'high' ? 4 : q === 'medium' ? 3 : 2);
+      if (this.force) { c.clouds.maxRayDistance = 3e5; c.clouds.maxIterationCount = 500; c.clouds.perspectiveStepScale = 1.012; }
+      // 第 45.66 版：雲底受地面反射光的衰減（往地面方向的次要步進）由 3 步改成 1 步。在使用者電腦上同一鏡頭交錯比對
+      //   （第三關淡水河口、關渡、高譚市上空；黃昏、早上、中午的晴天，中午的多雲、暴風雨；雲層下方與上方）：1 步和 3 步的畫面差異與 3 步自己重拍的差異相同
+      //   （平均差 0.3～0.6／255、99% 的像素差 3 以內），雲體 GPU 時間少 0.4～2.8 毫秒。0 步會關掉地面反射光、畫面有差，所以不用
+      if (c.clouds.maxIterationCountToGround > 1) c.clouds.maxIterationCountToGround = 1;      // 強制：最高畫質，不減半      // 約 300 公里內的雲都畫得到
+    } catch { /* 這個版本沒有此參數 */ }
+    // 時間重建：每幀只算十六分之一的像素，靠前幾幀補齊。內部解析度一定要用 1，
+    // 再往下縮（第 40 版的中、低品質用了 0.75、0.5）會糊成一片，而且重建時容易閃動
+    c.temporalUpscale = true; c.resolutionScale = this.force ? 1 : this.resScale;      // 第 44.00 版：使用者選了省效能（0.75）；原本 1（第 40 版曾用 0.75、0.5 被回報糊、閃，所以做成設定可以改回 1）
+    // 第 44.00 版：雲影（雲投在雲和地面上的陰影）變化很慢，每 shadowEvery 幀才重算一次，其他幀沿用上一次的結果
+    try {
+      const sp = (c as any).shadowPass;
+      if (sp && !sp.__azrSkip) {
+        const orig = sp.update.bind(sp); sp.__azrSkip = true;
+        sp.update = (r: any, frame: number, dt: number) => { if (this.shadowEvery <= 1 || (this.shadowSkip++ % this.shadowEvery) === 0) orig(r, frame, dt); };      // 45.65：強制模式也照「幾幀算一次」（原本強制模式每幀都算，第三關量到雲影每幀約 5 毫秒；隔幀算畫面差異量不出來）
+      }
+    } catch { /* 沒有雲影 */ }
+    // 第 41.12 版：遠處、高空的雲一直閃。原因是遠處雲的細節小於一個像素，每幀的取樣抖動讓它忽明忽暗，
+    // 時間濾波又只保留九成歷史、並用很窄的範圍（2 個標準差、5 點）裁切歷史，裁切結果每幀不同就變成閃爍。
+    //   - 遠處的細節貼圖用較低的 mip（mipLevelScale 1 → 2.5）：小於像素的細節先模糊掉，不再忽明忽暗
+    //   - 時間濾波：歷史保留 95%（temporalAlpha 0.1 → 0.05），裁切範圍放寬到 3 個標準差，並改用 9 點估計範圍（較穩定）
+    try {
+      const cp = (c as any).cloudsPass;
+      cp.currentMaterial.uniforms.mipLevelScale.value = 2.5;
+      const rm = cp.resolveMaterial;
+      // 第 41.13 版：玩家錄影的逐幀差異集中在雲的邊緣（雲和海面／地面交界）：移動中歷史被裁掉、改用這一幀稀疏的樣本，邊緣就微微閃。
+      // 雲都在幾公里外，視差小，放寬裁切（5 個標準差）、多保留歷史（96%）造成的拖影幾乎看不到，邊緣的閃動會明顯減少
+      rm.uniforms.temporalAlpha.value = 0.04;
+      rm.uniforms.varianceGamma.value = 5;
+      if (!rm.defines.VARIANCE_9_SAMPLES) { rm.defines.VARIANCE_9_SAMPLES = '1'; rm.needsUpdate = true; }
+    } catch (e) { console.warn('雲的時間濾波參數設定失敗', e); }
+    this.rt = { ...VolumetricSky.RT_DEFAULT };
+    this.mist = { ...VolumetricSky.MIST_DEFAULT };
+    for (const [n, v] of Object.entries(AIRCRAFT_MIST_DEFAULT)) (AIRCRAFT_MIST as any)[n].value = v;
+    if (!this.half && !this.force) this.applyOv(undefined, VolumetricSky.PERF_BASE);      // 第 44.24 版：使用者指定的預設值（自動減半、強制模式時不套）
+    this.applyOv();      // 第 44.10 版：雲的效能面板的覆寫值最後套用
+  }
+  /** 第 44.24 版（使用者指定「把這些數值設定成預設」）：蓋過品質預設與設定頁的值；面板（F9）的覆寫仍然優先 */
+  static readonly PERF_BASE: Record<string, number | boolean> = {
+    resolutionScale: 0.8, 'clouds.multiScatteringOctaves': 8, 'shadow.mapSize': 128, 'clouds.maxIterationCountToGround': 1 /* 第 45.66 版：3 → 1，畫面差異量不出來，見 applyQuality */, 'shadow.cascadeCount': 3,
+    'clouds.maxIterationCount': 350, shadowEvery: 1, temporalUpscale: true, 'clouds.accurateSunSkyLight': true, haze: true, turbulence: true, shapeDetail: true,
+    'clouds.maxRayDistance': 300000,
+  };
+  setWeather(id: string, sunDir: THREE.Vector3, deck = false) {
+    this.weatherId = id; this.weatherFrom = id; this.weatherMix = 1;
+    this.weather = volWeatherOf(id);
+    // 第 42.16 版（使用者指定）：第二關和第一關一樣，天氣就是選的那個天氣，不再另外改雲層（原本的「雲海」覆寫是我自己加的參數）
+    void deck;
+    this.sun.copy(sunDir);
+    this.setExposure(EXPOSURE * (this.weather.exp ?? 1));      // 第 42.12 版（使用者指定）：陰雨天的天空與雲也降到 70%（場景物件由 WorldView 把日光、環境光降到 70%；這裡的曝光只影響雲與大氣）
+    if (this.clouds) this.applyWeather();
+  }
+  transitionWeather(from: string, to: string, mix: number, sunDir: THREE.Vector3) {
+    this.weatherId = to; this.weatherFrom = from; this.weatherMix = mix;
+    const a = volWeatherOf(from), b = volWeatherOf(to);
+    const lerp = (x: number, y: number) => x + (y - x) * mix;
+    this.weather = {
+      baseFt: lerp(a.baseFt, b.baseFt), topFt: lerp(a.topFt, b.topFt), towerFt: lerp(a.towerFt, b.towerFt),
+      cirrus: lerp(a.cirrus ?? 1, b.cirrus ?? 1), alto: lerp(a.alto ?? 1, b.alto ?? 1),
+      coverage: lerp(a.coverage, b.coverage), density: lerp(a.density, b.density), haze: lerp(a.haze, b.haze),
+      aerial: lerp(a.aerial, b.aerial), skyLight: lerp(a.skyLight, b.skyLight),
+      cloudSun: lerp(a.cloudSun ?? 1, b.cloudSun ?? 1), skyGrey: lerp(a.skyGrey ?? 0, b.skyGrey ?? 0), exp: lerp(a.exp ?? 1, b.exp ?? 1),
+      groundBounce: lerp(a.groundBounce ?? 0.45, b.groundBounce ?? 0.45), powderScale: lerp(a.powderScale ?? 0.8, b.powderScale ?? 0.8),
+      powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
+      towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
+    };
+    this.sun.copy(sunDir);
+    this.setExposure(EXPOSURE * (this.weather.exp ?? 1));
+    if (this.clouds) this.applyWeather();
+    return this.weather.topFt * FT;
+  }
+  private applyWeather() {
+    const c = this.clouds, w = this.weather;
+    // 只用一層主雲層，其餘三層關閉（Takram 預設的低雲會破壞雲層下方清晰的戰場）
+    const lowerEdge = w.baseFt * FT - CLOUD_BASE_ROOM;
+    this.cloudLo = lowerEdge;
+    const cloudHeight = w.towerFt * FT - lowerEdge;
+    c.cloudLayers.set([
+      { channel: 'r', altitude: lowerEdge, height: cloudHeight, densityScale: w.density, shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 1, shapeAlteringBias: CLOUD_SHAPE_BIAS, coverageFilterWidth: 0.6, shadow: true },
+      // 第 41.28 版：雲的上面還有雲（參考實景照片）：
+      //   g：主雲層之上一層零星、較厚的高積雲（約比一般雲頂高 1.5 公里，厚約 600 公尺，天氣圖 g 通道本身就很稀疏，一塊一塊的）；
+      //   b：最高處一層很薄、像紗一樣的卷雲（約 10.5 公里，厚 400 公尺，幾乎沒有立體形狀，只是一片片的薄紗）。都不投影、不參與雲山
+      { channel: 'g', altitude: (w.topFt * FT) + 1500, height: 600, densityScale: w.density * 0.55 * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + 900), height: 400, densityScale: 0.004 * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'a', altitude: 0, height: 0 },
+    ]);
+    c.coverage = w.coverage;
+    this.topFrac.value = (w.topFt * FT - lowerEdge) / cloudHeight;
+    this.cloudBasePad.value = CLOUD_BASE_ROOM / cloudHeight;
+    this.cloudTowerForm.value.set(...w.towerForm);
+    try { c.clouds.hazeDensityScale = 3e-5 * w.haze; } catch { /* 這個版本沒有此參數 */ }
+    // 雲的明暗：天空補光與地面反光調低，受光面和背光面才分得出來（預設值會把陰影補平）
+    // 第 43.24 版（使用者回報：遠處雲塔發黑、雲的陰影太強；要所有的雲同一套陰影規則，不能局部變白或加黑）：
+    //   在使用者的 RTX 3070 上實測：雲塔的陰影並沒有比一般雲更深（最暗處 48～52 vs 雲海裂縫 42），是雲塔大片背光面整片朝向鏡頭才顯得黑；
+    //   真正的問題是所有雲的背光面都太暗（41.21 把天空補光降到 0.85 倍）。改成 1.36 倍（＝當時的 1.6 倍）：
+    //   雲塔陰影 52→70、48→66，雲海受光面 178→184（幾乎不變），最深的裂縫 42→42。所有雲用同一個參數，不做局部的加亮。
+    //   43.22～43.23 的「雲海反光」（只照亮雲海頂部以上）已移除：會讓雲塔上白下黑或整片變平
+    try { c.skyLightScale = w.skyLight * 1.36; c.groundBounceScale = w.groundBounce ?? 0.45; } catch { /* 這個版本沒有此參數 */ }
+    try { c.powderScale = w.powderScale ?? 0.8; c.powderExponent = w.powderExponent ?? 150; c.scatteringCoefficient = w.scattering ?? 1; c.absorptionCoefficient = w.absorption ?? 0; } catch { /* 這個版本沒有此參數 */ }
+    // 第 43.25 版（使用者指定）：多雲、陰雨天雲層厚 → 日光弱、漫射光強（而且是灰白的陰天光，不是藍天的藍光）。
+    //   和場景物件的天候光照同一個方向（WorldView：陰天日光 0.6 倍、雨天 0.41 倍，環境光加強）。
+    //   3070 實測（雨天、雲塔）：日光 0.5＋天空光 1.5 倍 → 平均亮度不變（124），受光／背光比 2.64→1.98，所有雲同一套規則
+    this.cloudSun.value = w.cloudSun ?? 1;
+    this.skyGrey.value = w.skyGrey ?? 0;
+    this.aerialGain.value = w.aerial * 0.85;      // 第 41.21 版：大氣漫射（遠處的藍灰色）降低一成五
+    this.distHazeK.value = DIST_HAZE.k * w.haze / 0.4; this.distHazeP.value.set(DIST_HAZE.max, DIST_HAZE.sat, DIST_HAZE.lift);      // 第 45.28 版：晴天 1.5，陰天、暴風雨更濃
+    const s = _v.copy(this.sun).transformDirection(this.toECEF);
+    this.aerial.sunDirection.copy(s);
+    c.sunDirection.copy(s);
+    // 第 45.20 版：夜間的月光照亮雲（另外一道光：往月亮方向量雲的厚度 → 受光面銀白、背光面暗、靠近月亮方向的雲邊透光）。
+    //   不改雲的太陽方向（雲影、海面、大氣都還是照真正的太陽）。太陽 −6° 以下才開始，−12° 完全出現；月亮越低越弱
+    const sunElDeg = Math.asin(Math.max(-1, Math.min(1, this.sun.y))) * 57.2958, moon = NIGHT_SKY.uNightMoon.value as THREE.Vector3;
+    const tN = Math.min(1, Math.max(0, (-6 - sunElDeg) / 6)), up = Math.min(1, Math.max(0, (moon.y - 0.01) / 0.2));
+    const mk = Math.min(4, MOON_LIGHT.k) * tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up);
+    MOON_CLOUD.uMoonCol.value.set(0.70, 0.84, 1.15).multiplyScalar(mk);
+    MOON_CLOUD.uMoonDirE.value.copy(moon).normalize().transformDirection(this.toECEF);
+  }
+
+  /**
+   * 場景裡自訂的 ShaderMaterial（粒子、尾焰、雨絲、航跡）直接輸出顯示用的顏色：
+   * 補上一段「進後製管線時先轉回線性」的程式。每次出擊建立新模型後呼叫。
+   */
+  /**
+   * 45.96（開機預熱第一關卡 42 秒）：體積雲整套著色器（雲、雲影、兩個 resolve、合成、霧探針…）不在場景裡，
+   *   warmScene 的平行編譯編不到，第一次畫的那一格才同步編譯。這裡把雲物件身上找得到的所有 ShaderMaterial
+   *   各掛在一個全螢幕三角形上，用 compileAsync（KHR_parallel_shader_compile）平行編譯：畫到暫存畫面、畫到螢幕兩種都編
+   */
+  async compileAsync() {
+    const r = this.renderer as any; if (!this.composer || typeof r.compileAsync !== 'function') return;
+    // 46.25（ROG ?trace=1：讀取時 3～15 秒的凍結是後製合成的 EffectMaterial：雲第一次畫完才把 overlay、shadow 交給大氣效果，
+    //   合成著色器多了 HAS_OVERLAY／HAS_SHADOW 又同步重編一次）：預編前先讓雲把這兩個交出去，編到的就是實際會用的版本
+    //   大氣效果每幀用 ||= 只套一個改變（先 overlay、下一幀才 shadow）：這裡把四個都套完再一次 setChanged（EffectPass 重組合成著色器）
+    try {
+      const c: any = this.clouds, a: any = this.aerial;
+      if (c && typeof c.updateAtmosphereComposition === 'function') c.updateAtmosphereComposition();
+      if (a && typeof a.updateShadow === 'function') {
+        let ch = false;
+        for (const f of ['updateOverlay', 'updateShadow', 'updateShadowLength', 'updateLightingMask']) if (typeof a[f] === 'function' && a[f]()) ch = true;
+        if (ch && typeof a.setChanged === 'function') a.setChanged();
+      }
+    } catch (e) { console.warn('[vol compileAsync] composition', e); }
+    const mats = new Set<THREE.ShaderMaterial>(), seen = new Map<any, number>();
+    const walk = (o: any, d: number) => {      // 同一個物件從較淺的路徑再走到時要重走（原本先從 composer 走到雲物件時已經太深，雲的材質都沒收到）
+      if (!o || typeof o !== 'object' || d > 9) return;
+      const sd = seen.get(o); if (sd !== undefined && sd <= d) return; seen.set(o, d);
+      if (o instanceof THREE.ShaderMaterial) { mats.add(o); return; }
+      if (o instanceof THREE.Texture || o instanceof THREE.WebGLRenderTarget || o instanceof THREE.WebGLRenderer || o instanceof THREE.BufferGeometry || o instanceof THREE.Scene || o instanceof THREE.Camera) return;
+      if (o instanceof THREE.Object3D) { const m = (o as any).material; if (m) walk(m, d + 1); return; }
+      if (ArrayBuffer.isView(o)) return;
+      if (Array.isArray(o)) { if (o.length <= 64) for (const x of o) walk(x, d + 1); return; }
+      if (o instanceof Map) { for (const x of o.values()) walk(x, d + 1); return; }
+      for (const k of Object.keys(o)) { let v: any; try { v = o[k]; } catch { continue; } if (v && typeof v === 'object') walk(v, d + 1); }
+    };
+    walk(this.composer, 0); walk(this.clouds, 0); walk(this.aerial, 0); walk(this, 0);
+    // 雲的材質有幾個 define 是畫的當下（onBeforeRender、copyCameraSettings）才依設定與攝影機打開（POWDER、GROUND_BOUNCE、PERSPECTIVE_CAMERA）：
+    //   先照實際的狀態套好，編出來的才是實際會用的版本（ROG 實測：沒套時預編的版本用不到，第一格又同步重編一次）
+    for (const m of mats as Set<any>) {
+      if (AZR_NONCE && typeof m.copyCameraSettings !== 'function' && !(m.defines && m.defines.AZR_NONCE)) { m.defines = { ...(m.defines || {}), AZR_NONCE }; m.needsUpdate = true; }      // 46.25：合成著色器也加（測冷快取）
+      if (typeof m.copyCameraSettings !== 'function') continue;
+      if (AZR_NONCE && !(m.defines && m.defines.AZR_NONCE)) { m.defines = { ...(m.defines || {}), AZR_NONCE }; m.needsUpdate = true; }      // 測試：讓著色器快取失效
+      try { m.copyCameraSettings(this.camera); if (typeof m.onBeforeRender === 'function') m.onBeforeRender(this.renderer, this.scene, this.camera, null, null, null); } catch (e) { console.warn('[vol compileAsync] prep', m.name, e); }
+    }
+    // 機身雲霧的位置探針是照雲的材質（含上面那些 define）產生的：也在這裡先建好、一起編
+    try { const cm: any = this.clouds?.cloudsPass?.currentMaterial; if (cm && this.mist.probe && this.buildProbe(cm) && this.mistProbeMat) mats.add(this.mistProbeMat as any); } catch (e) { console.warn('[vol compileAsync] probe', e); }
+    if (!mats.size) return;
+    const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), geo = new THREE.PlaneGeometry(2, 2);
+    for (const m of mats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); }
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), prev = this.renderer.getRenderTarget();
+    try {
+      const ps: Promise<unknown>[] = [];
+      this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
+      this.renderer.setRenderTarget(null); ps.push(r.compileAsync(scene, cam));
+      this.renderer.setRenderTarget(prev);
+      await Promise.all(ps);
+    } catch (e) { console.warn('[vol compileAsync]', e); }
+    finally { this.renderer.setRenderTarget(prev); rt.dispose(); geo.dispose(); }
+    // 46.27：three 的 compileAsync 只等「材質最後一次編的那個版本」：同一個材質先編畫到暫存畫面、再編畫到螢幕，
+    //   第一個 promise 等到的其實是第二個版本，第一個版本可能還在驅動裡編。這裡把所有已建立的程式都等到編完（不阻塞，每 10 ms 問一次）
+    try { await waitAllPrograms(this.renderer, 60000); } catch (e) { console.warn('[vol compileAsync] wait', e); }
+    console.info('[vol compileAsync]', mats.size, 'materials', [...mats].map((m) => m.name || m.type).join(','));
+    if (TRACE_ON) { this.varSnap = new Map(); for (const m of mats) this.varSnap.set(m, progSig(this.renderer, m)); this.varFrames = 0; }
+  }
+  /** 46.27（?trace=1）：預編之後雲的材質又換成別的著色器版本（define 或原始碼變了）→ 印出差在哪 */
+  private varSnap: Map<any, string> | null = null; private varFrames = 0;
+  private traceVariants() {
+    if (!this.varSnap || ++this.varFrames % 15) return;
+    for (const [m, sig] of this.varSnap) {
+      const now = progSig(this.renderer, m); if (now === sig || !now) continue;
+      let i = 0; while (i < sig.length && i < now.length && sig[i] === now[i]) i++;
+      console.warn('[trace] vol variant changed', m.name || m.type, 'frame', this.varFrames, 'pre:', sig.slice(Math.max(0, i - 60), i + 120), '| now:', now.slice(Math.max(0, i - 60), i + 120));
+      this.varSnap.set(m, now);
+    }
+    if (this.varFrames > 20000) this.varSnap = null;
+  }
+  adopt() {
+    this.scene.traverse((o: any) => {
+      if (o.isLight) o.layers.enableAll();      // 光源在所有圖層都有效（第 41.34 版：原本只開 3 與特效圖層；各次繪製看到的光源組合不同，three.js 判定光源狀態改變，每幀把所有受光材質的著色器識別字串重組一遍）
+      // 半透明特效（飛彈與引擎的火焰、煙、航跡、曳光彈、爆炸、雨絲、座艙玻璃）：移到特效圖層，在雲與天空之後才畫。
+      // 這些東西不寫入深度；留在後製管線裡的話，背景是天空的像素會整個被天空取代，特效就消失了。
+      // 第 44.16 版（使用者回報：飛彈尾端一塊方形、光暈被背景的雲吃掉）：看板（Sprite）原本漏掉，留在後製管線裡——
+      //   「只寫深度」的補畫把整個方形寫進深度（雲在那一塊不畫 → 一塊方形），雲又蓋在沒有深度的光暈上（被背景的雲吃掉）
+      if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !o.userData.fxLayer) {
+        const m0 = Array.isArray(o.material) ? o.material[0] : o.material;
+        if (m0 && m0.depthTest !== false && ((m0.transparent && m0.depthWrite === false) || m0.blending === THREE.AdditiveBlending)) {
+          o.userData.fxLayer = true; o.layers.disable(0); o.layers.disable(3); o.layers.enable(FX_LAYER);
+          for (const { layer } of this.slots) o.layers.disable(layer);
+        }
+        if (o.userData.fxLayer) for (const m of Array.isArray(o.material) ? o.material : [o.material]) patchFxMaterial(m);
+      }
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of mats) if (m && m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) m.forceSinglePass = true;      // 第 41.35 版：見 GltfModels（雙面半透明每幀把材質標成要更新兩次）
+      for (const m of mats) setEarthCurve(m, true);      // 第 41.27 版：體積雲是圓的地球，海面與島嶼跟著往下彎
+      for (const m of mats) {
+        if (!m || !m.isShaderMaterial || m.isRawShaderMaterial || m.userData.linOut) continue;
+        m.userData.linOut = true;
+        if (/colorspace_fragment|linearToOutputTexel/.test(m.fragmentShader)) continue;
+        if (/uniform\s+float\s+uLinOut\b/.test(m.fragmentShader)) { m.uniforms.uLinOut = LINEAR_OUT; continue; }      // 自己已經處理線性輸出（例如拍岸浪花）：再加一次會重複宣告，整個著色器編譯失敗
+        m.uniforms.uLinOut = LINEAR_OUT;
+        m.fragmentShader = 'uniform float uLinOut;\n' + m.fragmentShader.replace(/}\s*$/, '\n if (uLinOut > 0.5) gl_FragColor.rgb = pow(max(gl_FragColor.rgb, vec3(0.0)), vec3(2.2)); }');
+        m.needsUpdate = true;
+      }
+    });
+  }
+  /** 開關：關閉時自訂著色器回到直接輸出 */
+  setActive(on: boolean) {
+    LINEAR_OUT.value = on ? 1 : 0;
+    setEarthCurve(this.depthMat, on);      // 第 42.16 版（審查）：深度預跑也要跟著地球彎曲，不然遠處海平面在深度裡比畫出來的高，把遠方的爆炸、浪花切掉
+    if (on) this.adopt();
+    else this.scene.traverse((o: any) => { const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) setEarthCurve(m, false); });
+  }
+
+  setSize(w: number, h: number) { if (this.composer) this.composer.setSize(w, h, false); }
+  // ---- 自機的畫法 -------------------------------------------------------------------------------
+  // 兩個需求要同時成立：
+  //   1. 還沒進雲時，機體輪廓要清楚。雲是用四分之一解析度計算再放大的，如果自機跟著場景一起進後製管線，
+  //      雲的每一格（4×4 像素）只能決定「算到機體為止」或「算到遠處」，機翼邊緣就會出現鋸齒狀的雲或缺口。
+  //      所以自機不進管線：其餘場景與雲畫完後，再用一般的畫法把自機畫在上面（邊緣有完整的反鋸齒）。
+  //   2. 鑽進雲裡時，機體要被雲霧蓋住。做法是量出「鏡頭到自機之間」真正有多少雲，再用同樣的量把自機蓋上雲霧。
+  //      量的方式：在自機的位置放一片只寫深度、不上色的小圓片（藏在機身後面），雲算到那裡就停，
+  //      雲的畫面在那一點的不透明度就是鏡頭到自機之間的雲量；顏色也取自同一點，所以和周圍的雲一致。
+  //      鏡頭與自機之間沒有雲時，這個量是 0，自機完全不受影響。
+  //   第 40.7 版：
+  //      (a) 不再閃爍。雲的畫面是分散在好幾幀裡算出來的，單看一個點、單看一幀，數值會跳動；原本每一幀直接拿那個數值來蓋，機身就一直閃。
+  //          現在把量到的雲量與顏色存進一張 1×1 的貼圖，每一幀只往新數值靠近一點（約 0.4 秒追上），機身上的雲霧就是平順的。
+  //      (b) 有前後的層次。量到的是「鏡頭到機身中心」的雲量；機身上每一點再依它離鏡頭的距離換算
+  //          （同樣濃的雲，路徑越長蓋得越多），所以離鏡頭遠的機鼻比近的機尾更深地埋在雲裡，而不是整架平平地蓋一層白。
+  //   第 41 版：不只自機。鏡頭附近的其他飛機（敵我都算）在雲裡也會閃、邊緣也會有鋸齒，原因相同，所以用同一套方法處理：
+  //      每一架各有一片量測用的圓片、各自一張 1×1 的平滑貼圖（最多 MAX_OVERLAYS 架，各佔一個圖層，蓋雲霧時一次只畫一架）。
+  private probeGeo: THREE.BufferGeometry | null = null;
+  private probeMat: THREE.Material | null = null;
+  private fogMat: THREE.ShaderMaterial | null = null;
+  private slots: { obj: THREE.Object3D | null; probe: THREE.Mesh; index: number; gate: number; valid: boolean; layer: number; p: THREE.Vector3; d0: number; rad: number; live: boolean }[] = [];
+  static MAX_OVERLAYS = 10;
+  private fogScene = new THREE.Scene();
+  private fogRT: THREE.WebGLRenderTarget[] = [];
+  private fogCur = 0;
+  private acFog = new THREE.Fog(0xb4d0e8, 6000, 120000);
+  private fogCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private fogAccMat: THREE.ShaderMaterial | null = null;
+  private inMat: THREE.ShaderMaterial | null = null;
+  private inScene = new THREE.Scene();
+  private inRT: THREE.WebGLRenderTarget[] = [];
+  private inCur = 0;
+  // 第 44.20 版：機身雲霧的「位置探針」（見 MIST_DEFAULT）
+  private mistProbeMat: THREE.RawShaderMaterial | null = null;
+  private probeVer = -1;
+  private probeScene = new THREE.Scene();
+  private probeRT: THREE.WebGLRenderTarget[] = [];
+  private probeCur = 0;
+  /**
+   * 第 44.24 版（使用者回報：機身上的雲霧比周圍的雲白、顏色也不一樣）：雲霧的「顏色」改成取自這一幀已經畫好、還沒畫機體的畫面
+   *   （畫面中央 3×3 個 8×8 的小塊：機體還沒畫上去，量到的就是機體背後實際顯示的雲／霧的顏色，含大氣、雲間霧氣、色調映射）。
+   *   只取顏色；雲霧的多寡仍然只看飛機所在處的雲濃度（位置探針）。顏色每秒用 mist.rate 的速度平滑。
+   *   原本的顏色取自雲層本身（沒有大氣與雲間霧氣的染色，也少了色調映射以外的處理），在有霧氣染色的地方會和周圍不同色、偏白。
+   */
+  private scrTex: THREE.FramebufferTexture[] = [];
+  private colRT: THREE.WebGLRenderTarget[] = [];
+  private colCur = 0;
+  private colMat: THREE.ShaderMaterial | null = null;
+  private colScene = new THREE.Scene();
+  private readonly _dbs = new THREE.Vector2();
+  private readonly _fbp = new THREE.Vector2();
+  private sampleScreenCol(r: THREE.WebGLRenderer, dt: number) {
+    if (!this.mist.screenCol) { AIRCRAFT_MIST.uMistColSrc.value = 0; return; }
+    if (!this.colMat) {
+      for (let i = 0; i < 9; i++) { const t = new THREE.FramebufferTexture(8, 8); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; this.scrTex.push(t); }
+      for (let i = 0; i < 2; i++) { const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); t.texture.colorSpace = THREE.NoColorSpace; this.colRT.push(t); }
+      const u: any = { tPrev: { value: null }, uK: { value: 1 } };
+      for (let i = 0; i < 9; i++) u['tS' + i] = { value: this.scrTex[i] };
+      let body = 'vec3 s = vec3(0.0);\n';
+      for (let i = 0; i < 9; i++) body += `for (int y = 0; y < 8; y += 2) for (int x = 0; x < 8; x += 2) s += texture2D(tS${i}, (vec2(float(x), float(y)) + 0.5) / 8.0).rgb;\n`;
+      this.colMat = new THREE.ShaderMaterial({
+        uniforms: u, depthTest: false, depthWrite: false, toneMapped: false, fog: false,
+        vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: `uniform sampler2D ${Array.from({ length: 9 }, (_, i) => 'tS' + i).join(', ')}; uniform sampler2D tPrev; uniform float uK;
+          vec3 toLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+          void main(){ ${body} vec3 cur = toLin(s / 144.0); if (any(isnan(cur))) cur = vec3(0.0);
+            gl_FragColor = vec4(mix(texture2D(tPrev, vec2(0.5)).rgb, cur, uK), 1.0); }`,
+      });
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.colMat); q.frustumCulled = false; this.colScene.add(q);
+    }
+    r.getDrawingBufferSize(this._dbs);
+    const W = this._dbs.x, H = this._dbs.y; if (W < 32 || H < 32) return;
+    r.setRenderTarget(null);
+    for (let i = 0; i < 9; i++) {
+      const ix = i % 3, iy = (i / 3) | 0;
+      this._fbp.set(Math.round(W * (0.3 + 0.2 * ix)) - 4, Math.round(H * (0.25 + 0.2 * iy)) - 4);      // 畫面中央偏下（機體通常在那裡）
+      r.copyFramebufferToTexture(this.scrTex[i], this._fbp);
+    }
+    const u = this.colMat.uniforms, nx = this.colRT[1 - this.colCur];
+    u.tPrev.value = this.colRT[this.colCur].texture;
+    u.uK.value = this.colInit ? 1 - Math.exp(-Math.min(dt, 0.1) * Math.max(0.05, this.mist.rate)) : 1; this.colInit = true;
+    r.setRenderTarget(nx); r.render(this.colScene, this.fogCam); r.setRenderTarget(null);
+    this.colCur = 1 - this.colCur;
+    AIRCRAFT_MIST.tMistScreenCol.value = nx.texture; AIRCRAFT_MIST.uMistColSrc.value = 1;
+  }
+  private colInit = false;
+  private probeFailed = false;
+  /** 第 45.03 版：碗狀雲的虛擬地球半徑（公尺；0 = 關閉，照真實地球） */
+  bowlR = { value: 3.0e6 };
+  private buildProbe(cm: any): boolean {
+    if (this.probeFailed) return false;
+    if (this.mistProbeMat && this.probeVer === cm.version) return true;
+    const fs0: string = cm.fragmentShader || '', at = fs0.lastIndexOf('void main() {');
+    if (at < 0 || !/sampleMedia/.test(fs0)) { this.probeFailed = true; return false; }
+    const main = `
+uniform vec3 uProbeP; uniform sampler2D tProbePrev; uniform sampler2D tProbeLook; uniform float uProbeK, uProbeDensK, uProbeDark, uProbeDarkK;
+float probeExt0(vec3 p) { vec2 uv = getGlobeUv(p); float h = length(p) - bottomRadius; WeatherSample w = sampleWeather(uv, h, 0.0); MediaSample m = sampleMedia(w, p, uv, 0.0, 0.5); return m.extinction; }
+// 第 45.03 版（使用者回報：核爆炸出雲洞後，機身雲霧仍在沒有雲的地方流動）：探針也要套核爆雲洞（和雲本體相同的位移、挖空與恢復）
+float probeExt(vec3 p) {
+#ifdef NK_PROBE
+  vec3 q = p; float rs; float k = nukeWarp(q, rs);
+  if (k >= 1.0 && rs <= 0.0 && q == p) return probeExt0(p);
+  float e = k > 0.0 ? probeExt0(q) * k : 0.0;
+  if (rs > 0.0) e = mix(e, probeExt0(p), rs);
+  return e;
+#else
+  return probeExt0(p);
+#endif
+}
+void main() {
+  vec3 p0 = (worldToECEFMatrix * vec4(uProbeP, 1.0)).xyz + altitudeCorrection;
+  vec3 ax = normalize(cross(sunDirection, vec3(0.0, 0.0, 1.0) + sunDirection.yzx * 0.01)), ay = cross(sunDirection, ax);
+  float ext = probeExt(p0);
+  ext += probeExt(p0 + ax * 25.0) + probeExt(p0 - ax * 25.0) + probeExt(p0 + ay * 25.0) + probeExt(p0 - ay * 25.0) + probeExt(p0 + sunDirection * 25.0) + probeExt(p0 - sunDirection * 25.0);
+  ext /= 7.0;
+  float od = 0.0;
+  for (int i = 1; i <= 6; i++) od += probeExt(p0 + sunDirection * (float(i) * 150.0)) * 150.0;
+  vec3 look = max(texture(tProbeLook, vec2(0.5)).rgb, vec3(0.0));
+  float sunT = exp(-od * uProbeDarkK), dens = 1.0 - exp(-ext * uProbeDensK);
+  // 第 44.22 版：2×1：左邊 = 雲霧的顏色與不透明度；右邊 = 太陽還剩多少（機身直射光用）、雲濃度（環境反射用）
+  vec4 cur = gl_FragCoord.x < 1.0 ? vec4(look * mix(1.0, sunT, uProbeDark), dens) : vec4(sunT, dens, 0.0, 1.0);
+  if (any(isnan(cur)) || any(isinf(cur))) cur = gl_FragCoord.x < 1.0 ? vec4(0.0) : vec4(1.0, 0.0, 0.0, 1.0);
+  outputColor = mix(texture(tProbePrev, vec2(gl_FragCoord.x * 0.5, 0.5)), cur, uProbeK);      // 其他輸出（深度、陰影長度）不寫：這個 1×1 目標只有一個顏色附件
+}`;
+    try {
+      if (this.mistProbeMat) this.mistProbeMat.dispose();
+      this.mistProbeMat = new ((cm.isRawShaderMaterial ? THREE.RawShaderMaterial : THREE.ShaderMaterial) as any)({      // 雲的材質是 RawShaderMaterial（沒有 three 自動加的宣告）：照它的類型建
+        name: 'aircraftMistProbe', glslVersion: cm.glslVersion, defines: { ...cm.defines, ...(fs0.includes('float nukeWarp(') ? { NK_PROBE: 1 } : {}) },
+        uniforms: { ...cm.uniforms, uProbeP: { value: new THREE.Vector3() }, tProbePrev: { value: null }, tProbeLook: { value: null }, uProbeK: { value: 1 }, uProbeDensK: { value: 60 }, uProbeDark: { value: 0.75 }, uProbeDarkK: { value: 0.06 } },
+        vertexShader: cm.vertexShader, fragmentShader: fs0.slice(0, at) + main,
+        depthTest: false, depthWrite: false, toneMapped: false, fog: false,
+      });
+      this.probeVer = cm.version;
+      this.probeScene.clear();
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mistProbeMat); q.frustumCulled = false; this.probeScene.add(q);
+      if (!this.probeRT.length) for (let i = 0; i < 2; i++) { const t = new THREE.WebGLRenderTarget(2, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); t.texture.colorSpace = THREE.NoColorSpace; this.probeRT.push(t); }
+      return true;
+    } catch (e) { console.warn('機身雲霧的位置探針建立失敗，改用舊做法', e); this.probeFailed = true; return false; }
+  }
+  private ensureOverlayTools() {
+    if (this.probeGeo) return;
+    this.probeGeo = new THREE.CircleGeometry(1, 20);
+    this.probeMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, fog: false });
+    for (let k = 0; k < VolumetricSky.MAX_OVERLAYS; k++) {
+      const probe = new THREE.Mesh(this.probeGeo, this.probeMat);
+      probe.frustumCulled = false; probe.visible = false; probe.renderOrder = -20;
+      this.scene.add(probe);
+      (this.scene.userData.mirrorHide ||= []).push(probe);      // 海面的鏡像反射不畫這片量測用的圓片
+      this.slots.push({ obj: null, probe, index: k, gate: 0, valid: false, layer: 8 + k, p: new THREE.Vector3(), d0: 30, rad: 0.7, live: false });
+    }
+    for (let i = 0; i < 2; i++) {
+      this.fogRT.push(new THREE.WebGLRenderTarget(VolumetricSky.MAX_OVERLAYS, 1,
+        { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }));
+    }
+    // 量測：取圓片範圍內九個點的平均，再和上一幀的結果混合（時間平滑）
+    this.fogAccMat = new THREE.ShaderMaterial({
+      uniforms: { tClouds: { value: null }, tPrev: { value: null }, uSamples: { value: Array.from({ length: VolumetricSky.MAX_OVERLAYS }, () => new THREE.Vector4()) }, uWeights: { value: new Float32Array(VolumetricSky.MAX_OVERLAYS) }, uWidth: { value: 1 } },
+      depthTest: false, depthWrite: false, toneMapped: false, fog: false,
+      vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform sampler2D tClouds; uniform sampler2D tPrev; uniform vec4 uSamples[${VolumetricSky.MAX_OVERLAYS}]; uniform float uWeights[${VolumetricSky.MAX_OVERLAYS}]; uniform float uWidth;
+        void main(){
+          int slot = int(gl_FragCoord.x);
+          float uK = uWeights[slot];
+          if (uK < 0.0) { gl_FragColor = vec4(0.0); return; }
+          vec2 historyUV = vec2(gl_FragCoord.x / uWidth, 0.5);
+          if (uK == 0.0) { gl_FragColor = texture2D(tPrev, historyUV); return; }
+          vec2 uCenter = uSamples[slot].xy, uRad = uSamples[slot].zw;
+          vec4 c = texture2D(tClouds, uCenter) * 0.2;
+          c += (texture2D(tClouds, uCenter + vec2(uRad.x, 0.0)) + texture2D(tClouds, uCenter - vec2(uRad.x, 0.0)) + texture2D(tClouds, uCenter + vec2(0.0, uRad.y)) + texture2D(tClouds, uCenter - vec2(0.0, uRad.y))) * 0.12;
+          c += (texture2D(tClouds, uCenter + uRad * 0.6) + texture2D(tClouds, uCenter - uRad * 0.6) + texture2D(tClouds, uCenter + vec2(uRad.x, -uRad.y) * 0.6) + texture2D(tClouds, uCenter + vec2(-uRad.x, uRad.y) * 0.6)) * 0.08;
+          gl_FragColor = mix(texture2D(tPrev, historyUV), max(c, vec4(0.0)), uK);
+        }`,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fogAccMat); quad.frustumCulled = false;
+    this.fogScene.add(quad);
+    // 第 41.80 版：「鏡頭在雲裡」的量測：畫面上一圈 12 個點，雲夠濃而且雲就在鏡頭前幾百公尺內的點越多，越像在雲裡
+    this.inMat = new THREE.ShaderMaterial({
+      uniforms: { tClouds: { value: null }, tDV: { value: null }, tPrev: { value: null }, uK: { value: 1 } },
+      depthTest: false, depthWrite: false, toneMapped: false, fog: false,
+      vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform sampler2D tClouds; uniform sampler2D tDV; uniform sampler2D tPrev; uniform float uK;
+        void main(){
+          float s = 0.0, wa = 0.0; vec3 col = vec3(0.0);
+          for (int i = 0; i < 12; i++) {
+            float an = float(i) * 0.5236 + 0.26, rr = (i - (i / 2) * 2) == 0 ? 0.4 : 0.24;
+            vec2 uv = vec2(0.5) + rr * vec2(cos(an), sin(an));
+            vec4 c = max(texture2D(tClouds, uv), vec4(0.0));
+            float k = texture2D(tDV, uv).a;
+            s += k; col += c.rgb * k; wa += c.a * k;
+          }
+          vec4 cur = vec4(mix(vec3(0.065, 0.074, 0.085), col / max(wa, 1e-3), smoothstep(0.0, 0.12, wa)), clamp(s / 8.0, 0.0, 1.0));
+          if (any(isnan(cur)) || any(isinf(cur))) cur = vec4(0.0);
+          gl_FragColor = mix(texture2D(tPrev, vec2(0.5)), cur, uK);
+        }`,
+    });
+    const iq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.inMat); iq.frustumCulled = false; this.inScene.add(iq);
+    for (let i = 0; i < 2; i++) {
+      const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+      t.texture.colorSpace = THREE.NoColorSpace; this.inRT.push(t);
+    }
+    this.fogMat = new THREE.ShaderMaterial({
+      uniforms: { tFog: { value: null }, uExposure: { value: EXPOSURE }, uGain: { value: 1 }, uD0: { value: 30 }, uFogX: { value: 0.5 }, uGate: { value: 1 } },
+      transparent: true, depthWrite: false, depthFunc: THREE.EqualDepth, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false,
+      vertexShader: `varying float vD;
+        void main() {
+          vec3 transformed = position;
+          #include <project_vertex>
+          vD = -mvPosition.z;
+        }`,
+      fragmentShader: `uniform sampler2D tFog; uniform float uExposure; uniform float uGain; uniform float uD0; uniform float uFogX; uniform float uGate; varying float vD;
+        vec3 neutralTone(vec3 color) {
+          const float startCompression = 0.76; const float desaturation = 0.15;
+          float x = min(color.r, min(color.g, color.b));
+          float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+          color -= offset;
+          float peak = max(color.r, max(color.g, color.b));
+          if (peak < startCompression) return color;
+          float d = 1.0 - startCompression;
+          float newPeak = 1.0 - d * d / (peak + d - startCompression);
+          color *= newPeak / peak;
+          float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+          return mix(color, vec3(newPeak), g);
+        }
+        void main(){
+          vec4 c = texture2D(tFog, vec2(uFogX, 0.5));                                          // 平滑後的雲量與顏色（鏡頭到機身中心）
+          float a0 = clamp(c.a, 0.0, 0.995);
+          // 這一點離鏡頭的距離和機身中心不同：同樣濃的雲，路徑越長蓋得越多
+          float a = 1.0 - pow(1.0 - a0, clamp(vD / max(uD0, 1.0), 0.25, 3.0));
+          a = clamp(a * uGain * uGate, 0.0, 1.0);
+          // 第 41.80 版：鏡頭在雲裡時（tIn.a = 在雲裡的程度），機身上流過一絲一絲的雲霧（使用者：穿雲時機身太乾淨）。
+          //   雲霧的濃度依這一點離鏡頭的距離（雲裡能見度約數十公尺），再用往鏡頭方向流動的雜訊打散成一縷一縷
+          if (a < 0.004) discard;
+          vec3 col = neutralTone(max(c.rgb / max(c.a, 1e-4), 0.0) * uExposure);
+          col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));                             // 直接畫到畫面上：轉成顯示用的顏色
+          gl_FragColor = vec4(col, a);
+        }`,
+    });
+    setEarthCurve(this.fogMat, true);
+  }
+  private sunRT: THREE.WebGLRenderTarget[] = [];
+  private sunCur = 0;
+  private sunValid = false;
+  /**
+   * 量出畫面上某一點（太陽的位置）的雲量，平滑後存進 1×1 的貼圖並回傳（鏡頭光暈用：雲遮住太陽時光暈要淡掉）。
+   * 要在 render() 之後呼叫。量不到時回傳 null。
+   */
+  cloudAt(ndcX: number, ndcY: number, dt: number): THREE.Texture | null {
+    this.ensureOverlayTools();
+    const ov = this.clouds ? this.clouds.atmosphereOverlay : null, map = ov ? ov.map : null;
+    if (!map || !this.fogAccMat) return null;
+    if (!this.sunRT.length) for (let i = 0; i < 2; i++) {
+      const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+      t.texture.colorSpace = THREE.NoColorSpace; this.sunRT.push(t);
+    }
+    const r = this.renderer, au = this.fogAccMat.uniforms, prev = this.sunRT[this.sunCur], next = this.sunRT[1 - this.sunCur];
+    au.tClouds.value = map; au.tPrev.value = prev.texture;
+    au.uWidth.value = 1;
+    au.uSamples.value[0].set(Math.min(0.995, Math.max(0.005, ndcX * 0.5 + 0.5)),
+      Math.min(0.995, Math.max(0.005, ndcY * 0.5 + 0.5)), 0.012 / Math.max(this.camera.aspect, 0.1), 0.012);
+    au.uWeights.value[0] = this.sunValid ? 1 - Math.exp(-Math.min(dt, 0.1) * 5) : 1;
+    r.setRenderTarget(next); r.render(this.fogScene, this.fogCam); r.setRenderTarget(null);
+    this.sunCur = 1 - this.sunCur; this.sunValid = true;
+    return next.texture;
+  }
+  /** 鏡頭到自機之間的雲霧強度倍率（1 = 照實際的雲量） */
+  ownFogGain = 1;
+  private _p = new THREE.Vector3();
+  /**
+   * overlays = 不進後製管線、最後才單獨畫上去的飛機：玩家自己的飛機（機後視角時）與鏡頭附近的其他飛機。見上方說明。
+   */
+  private depthMat = (() => {
+    const m = new THREE.MeshBasicMaterial({ colorWrite: false });
+    // 45.28：第三關觀音山隧道的洞口。地形在畫面上挖掉了，只寫深度的補畫也要挖掉（範圍往內縮一點，不會挖到隧道自己的牆、路面），
+    //   不然從洞外看進去，飛機、特效被看不見的山坡深度擋住
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uD3G = U_D3G; sh.uniforms.uD3TA = U_D3TA; sh.uniforms.uD3TB = U_D3TB; sh.uniforms.uD3TC = U_D3TC; sh.uniforms.uD3TD = U_D3TD;
+      // 45.31：打塌的建築、橋：只寫深度的補畫也要照倒塌的形狀（不然雲、特效被原本的外形擋住）
+      sh.uniforms.tDes = DES_UNIFORMS.tDes;
+      sh.vertexShader = DES_VERT_HEAD + 'varying vec3 vDcW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + DES_VERT_BODY).replace('#include <project_vertex>', '#include <project_vertex>\n vDcW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'uniform vec4 uD3G; varying vec3 vDcW;\n' + D03_TUNNEL_CUT_GLSL + sh.fragmentShader.replace('void main() {', 'void main() {\n if (uD3G.x > 0.5 && d3TunnelCut(vDcW, 0.35)) discard;');
+    };
+    return m;
+  })();
+  private crispBg: THREE.FramebufferTexture | null = null; private _crSz = new THREE.Vector2(); private _crM: THREE.Object3D[] = []; private _crRoots: THREE.Object3D[] = [];
+  private skipVis: boolean[] = [];
+  private frame = 0;
+  private active: THREE.Object3D[] = [];
+  private tag(o: THREE.Object3D, layer: number, on: boolean) {
+    o.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (on && mesh.isMesh) {
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) applyAircraftMist(material);
+      }
+      if (object.userData.fxLayer) { object.layers.disable(layer); return; }
+      if (on) { object.layers.enable(3); object.layers.enable(layer); }
+      else { object.layers.disable(3); object.layers.disable(layer); }
+    });
+  }
+  render(dt: number, overlays: THREE.Object3D[] | THREE.Object3D | null = null) {
+    if (this.varSnap) this.traceVariants();
+    const r = this.renderer, cam = this.camera, scene = this.scene;
+    // 45.58：隧道裡的明暗適應（出口過曝、出洞後慢慢恢復）：全畫面曝光乘上適應倍數
+    if (this.toneFx) this.toneFx.uniforms.get('exposure')!.value = this.exposure * TUN_ADAPT.k;      // 倍數由主迴圈依真實時間更新（遊戲暫停、空拍機也會適應）
+    this.forceIterations();
+    if (this.frame++ % 2 === 0) this.adopt();      // 戰鬥中才出現的東西（新一波敵機的尾焰等）也要歸到特效圖層
+    // 第 41.25 版：雲影。地面與海面的著色器直接讀體積雲算好的陰影圖（上一格的圖配上一格的矩陣）
+    SHADOW_DIR.world.copy(SHADOW_DIR.on ? CLOUD_SH.uCsSun.value : this.sun); SHADOW_DIR.uShadowDirE.value.copy(SHADOW_DIR.world).transformDirection(this.toECEF);      // 第 45.24 版
+    {
+      const sh: any = this.clouds.atmosphereShadow, n = sh && sh.map ? Math.min(4, sh.cascadeCount | 0) : 0;
+      CLOUD_SH.uCsMode.value = n > 0 ? 1 : 0;
+      if (n > 0) {
+        CLOUD_SH.tCsArr.value = sh.map;
+        for (let i = 0; i < n; i++) { CLOUD_SH.uCsMat.value[i].copy(sh.matrices[i]); CLOUD_SH.uCsInt.value[i].copy(sh.intervals[i]); }
+        CLOUD_SH.uCsView.value.copy(cam.matrixWorldInverse);
+        CLOUD_SH.uCsP.value.set(n, cam.near, sh.far, sh.topHeight);
+      }
+    }
+    this.ensureOverlayTools();
+    const list = this.active; list.length = 0;
+    const src = Array.isArray(overlays) ? overlays : overlays ? [overlays] : [];
+    for (const o of src) if (o.visible && list.length < VolumetricSky.MAX_OVERLAYS && list.indexOf(o) < 0) list.push(o);
+    // 槽位：已經有的沿用（平滑的雲量才接得上）；這一幀不在名單裡的釋放，圖層還原
+    for (const sl of this.slots) { sl.live = false; if (sl.obj && list.indexOf(sl.obj) < 0) { this.tag(sl.obj, sl.layer, false); sl.obj = null; sl.valid = false; } }
+    for (const o of list) {
+      let sl = this.slots.find((x) => x.obj === o);
+      if (!sl) { sl = this.slots.find((x) => !x.obj)!; sl.obj = o; sl.valid = false; this.tag(o, sl.layer, true); }
+      sl.live = true;
+      o.visible = false;
+      // 量測用的圓片：放在機體中心、面向鏡頭。近處半徑約 0.7 公尺（任何角度都藏在機身的輪廓裡）；遠處放大到畫面上約兩個像素，才量得到
+      o.getWorldPosition(sl.p);
+      sl.d0 = sl.p.distanceTo(cam.position); sl.rad = Math.min(6, Math.max(0.7, sl.d0 * 0.0018));
+      sl.probe.position.copy(sl.p); sl.probe.quaternion.copy(cam.quaternion); sl.probe.scale.setScalar(sl.rad); sl.probe.visible = true;
+      sl.probe.updateMatrixWorld(true);
+    }
+    scene.userData.mirrorShow = list;                    // 海面的鏡像反射裡仍然要有這些飛機
+    const mask = cam.layers.mask;
+    cam.layers.disable(FX_LAYER);                        // 特效不進後製管線
+    // 鏡頭靜止（例如空拍機暫停）時，雲的時間累積多保留歷史：雜訊收斂，不再閃
+    {
+      const m = this.camera.matrixWorld.elements, l = this.lastCam.elements;
+      let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(m[i] - l[i]) * (i >= 12 ? 0.05 : 20));
+      // 第 41.62 版：鏡頭每幀移動了幾公尺。飛行中（每幀好幾公尺）近處的雲在畫面上位移很大，沿用歷史畫面會把「雲」和「雲後面的天空」混在一起，
+      //   雲看起來又薄又灰、像被吃掉（空拍機靜止時才會累積成完整的雲）。移動越快，越相信這一幀實際算到的結果、歷史裁得越緊
+      const rt = this.rt, mv = Math.hypot(m[12] - l[12], m[13] - l[13], m[14] - l[14]), mk = Math.min(1, mv / Math.max(0.1, rt.fastM));
+      this.lastCam.copy(this.camera.matrixWorld);
+      // 第 41.76 版：手機上（每幀只算 1/16 的像素、每秒十幾幀）原本的設定把歷史裁得太緊（γ 0.5、只信這一幀），
+      //   中距離的薄雲每幀只有零星幾個樣本，被裁成透明 → 中間一段距離的雲消失、飛近才長出來；空拍機靜止時沒有這個問題。
+      //   改成溫和許多：γ 最小 2.5、這一幀最多佔 70%
+      const fk = Math.min(1, Math.max(this.fastChange, mk * 0.85)) * 0.5;
+      const target = Math.max((d < 0.02 ? rt.upStill : rt.upMove) * (1 - fk) + rt.upFast * fk, Math.min(0.92, BLAST_LIGHT.uBlastEnergy.value.x));      // 第 41.59 版：核爆期間這一幀算到的像素完全不混歷史
+      this.upAlpha.value += (target - this.upAlpha.value) * (target < this.upAlpha.value ? 0.05 : 1);
+      try { const rm = this.clouds.cloudsPass.resolveMaterial; rm.uniforms.temporalAlpha.value = rt.taBase + (rt.taFast - rt.taBase) * fk * 2; rm.uniforms.varianceGamma.value = rt.gBase + (rt.gFast - rt.gBase) * fk * 2; /* 第 41.59 版：核爆期間歷史只能留在當幀取樣的 0.5 個標準差內 */ } catch { /* 略過 */ }
+    }
+    // 第 44.43 版：ANZU 不進雲的後製管線（只是不寫顏色、不寫深度：陰影圖照樣有它，機體自己的陰影、落在海上的影子都在），之後清楚地畫上去
+    const crisp = scene.userData.cloudCrisp as { root: THREE.Object3D; mats: THREE.Material[]; extra?: THREE.Object3D[] } | undefined;
+    // 第 44.61 版：清晰繪製的對象 = ANZU 本體＋替身（墜機動畫前段本體隱藏、畫的是滑翔替身；原本本體隱藏時整個清晰繪製關掉，替身進了雲的半解析度合成 → 馬賽克）
+    const crRoots = this._crRoots; crRoots.length = 0;
+    if (crisp) { if (crisp.root.visible && crisp.root.parent) crRoots.push(crisp.root); for (const o of crisp.extra || []) if (o.visible && o.parent) crRoots.push(o); }
+    const crispOn = !!crisp && crRoots.length > 0 && crisp.mats.length > 0;
+    if (crispOn) for (const m of crisp!.mats) { m.colorWrite = false; m.depthWrite = false; }
+    try { gpuPass(r, "cloudsComposer", () => this.composer.render(dt)); }
+    finally { if (crispOn) for (const m of crisp!.mats) { m.colorWrite = true; m.depthWrite = true; } }
+    // 第 41.28 版：把後製管線（雲、大氣）的指令先送出去，顯示卡馬上開始算，不要等到這一幀全部畫完。
+    //   實測（在使用者的電腦上逐幀量）：不這樣做時，每隔零點幾秒就有一幀卡在後面的普通繪製呼叫上 20～290 毫秒
+    //   （顯示卡本身只花約 6 毫秒，是瀏覽器的顯示卡程序積了太多指令）；加上這一行後幾乎消失
+    try { r.getContext().flush(); } catch { /* 略過 */ }
+    r.setRenderTarget(null);
+    for (const sl of this.slots) sl.probe.visible = false;
+    if (crispOn) {      // 第 44.43 版：存下「雲已經畫好、還沒有 ANZU」的畫面，ANZU 在雲後面的像素取這張蓋上去
+      r.getDrawingBufferSize(this._crSz);
+      const w = Math.max(1, this._crSz.x | 0), h = Math.max(1, this._crSz.y | 0);
+      if (!this.crispBg || this.crispBg.image.width !== w || this.crispBg.image.height !== h) { this.crispBg?.dispose(); this.crispBg = new THREE.FramebufferTexture(w, h); this.crispBg.colorSpace = THREE.NoColorSpace; }
+      gpuPass(r, "crispBgCopy", () => r.copyFramebufferToTexture(this.crispBg!));
+      CRISP.tCrispBg.value = this.crispBg;
+    }
+
+    // ---- 以下直接畫到畫面上（和一般模式相同的畫法）
+    const ac = r.autoClear, lin = LINEAR_OUT.value, fog = scene.fog, om = scene.overrideMaterial, su = r.shadowMap.autoUpdate;
+    r.autoClear = false; LINEAR_OUT.value = 0; r.shadowMap.autoUpdate = false;
+    // 第 41.31 版：不再把 scene.fog 換成 null／另一個霧物件。three.js 只要看到霧物件換了，就會替每個材質重新組一次著色器的識別字串
+    //   （每次幾十 KB 的字串），一幀十幾次，每秒產生上百 MB 的垃圾，記憶體回收時整個畫面卡一下（約每 10 秒一次）。
+    //   改成同一個霧物件只換參數：「沒有霧」= 起點放到很遠
+    const sf = scene.fog as THREE.Fog | null, sfC = sf ? sf.color.getHex() : 0, sfN = sf ? sf.near : 0, sfF = sf ? sf.far : 0;
+    const noFog = () => { if (sf) { sf.near = 9e8; sf.far = 1e9; } };
+    noFog();      // 陰影沿用剛才算好的，不重算
+    // 0. 畫面的深度是空的（場景的深度在後製管線裡）：把不透明的場景只寫深度再畫一次，後面的飛機與特效才會被地形、機體正確遮住
+    r.clearDepth();
+    cam.layers.set(0); scene.overrideMaterial = this.depthMat;
+    // 第 41.14 版：樹葉是透明裁切的貼圖卡片，統一替代材質會把整片卡片寫進深度（後面的煙、飛機出現方形破洞）：這一次不畫樹
+    const skip: THREE.Object3D[] = scene.userData.depthSkip || [], sv = this.skipVis; sv.length = skip.length;
+    for (let i = 0; i < skip.length; i++) { sv[i] = skip[i].visible; skip[i].visible = false; }
+    gpuPass(r, "opaqueDepth", () => r.render(scene, cam));
+    for (let i = 0; i < skip.length; i++) skip[i].visible = sv[i];
+    scene.overrideMaterial = om;
+    // 第 42.16 版（審查）：樹、Stingray 用「自己的材質」只寫深度（鎖住顏色輸出）——樹葉的透明裁切、Stingray 迷彩的抖動透明、地球彎曲都照它們自己的著色器，
+    //   不再用「60% 不透明才寫深度」的門檻（迷彩過渡的那 0.5～0.8 秒，後面的浪花、煙、曳光彈會畫到機翼上面）。樹只在低空（2 km 以下）才補，省效能
+    {
+      const low = cam.position.y < 2000; let any = false;
+      for (const o of skip) { if (!o.visible || (!low && !o.userData.depthOwnAlways)) continue; any = true; o.traverse((c) => c.layers.enable(DEPTH_OWN_LAYER)); }
+      if (any) {
+        const cb = (r as any).state.buffers.color; cb.setMask(false); cb.setLocked(true);
+        cam.layers.set(DEPTH_OWN_LAYER); gpuPass(r, "aircraftDepth", () => r.render(scene, cam));
+        cb.setLocked(false); cb.setMask(true);
+        for (const o of skip) o.traverse((c) => c.layers.disable(DEPTH_OWN_LAYER));
+      }
+    }
+    // 這些飛機不參加上面那次「只寫深度」的補畫：那一次用的是統一的替代材質，不會做貼圖的透明裁切，
+    // 尾翼徽章這類「一片四邊形＋透明背景」的貼花會把整片四邊形寫進深度，接著畫機體時，貼花透明處後面的機身被擋掉，
+    // 變成一塊看得到背景的方形破洞（第 40.5 版造成）。飛機用自己的材質畫，深度與透明裁切都由它自己處理。
+    for (const o of list) o.visible = true;
+    scene.userData.mirrorShow = null;
+    if (list.length) {
+      const ov = this.clouds.atmosphereOverlay, map = ov ? ov.map : null;
+      if (map && this.fogMat && this.fogAccMat) {
+        const au = this.fogAccMat.uniforms, tan = Math.tan((cam.fov * Math.PI) / 360);
+        const base = this.weather.baseFt * FT - CLOUD_BASE_ROOM, top = this.weather.towerFt * FT;
+        const blend = Math.min(0.1, 1 - Math.exp(-Math.min(dt, 0.1) * 2.5));
+        const weights: Float32Array = au.uWeights.value;
+        weights.fill(-1);
+        let anyFog = false;
+        for (const sl of this.slots) {
+          if (!sl.live) continue;
+          const distance = cam.position.distanceTo(sl.p);
+          const near = Math.min(1, Math.max(0, (distance - 1000) / 1500));
+          sl.gate = cloudGate(cam.position, sl.p, base, top) * near * near * (3 - 2 * near);
+          if (sl.gate <= 0) { sl.valid = false; continue; }
+          this._p.copy(sl.p).project(cam);
+          const pr = 0.8 * sl.rad / Math.max(sl.d0, 1) / tan * 0.5;
+          au.uSamples.value[sl.index].set(this._p.x * 0.5 + 0.5, this._p.y * 0.5 + 0.5, pr / Math.max(cam.aspect, 0.1), pr);
+          weights[sl.index] = sl.valid ? blend : 1;
+          sl.valid = true;
+          anyFog = true;
+        }
+        if (anyFog) {
+          const next = 1 - this.fogCur;
+          au.uWidth.value = VolumetricSky.MAX_OVERLAYS;
+          au.tClouds.value = map;
+          au.tPrev.value = this.fogRT[this.fogCur].texture;
+          r.setRenderTarget(this.fogRT[next]); r.render(this.fogScene, this.fogCam);
+          this.fogCur = next;
+        }
+        // 2a'. 第 41.80 版：鏡頭在不在雲裡
+        let dv: THREE.Texture | null = null;
+        try { dv = this.clouds.cloudsPass.currentRenderTarget.depthVelocity || null; } catch { dv = null; }
+        if (this.inMat && dv) {
+          const iu = this.inMat.uniforms, ip = this.inRT[this.inCur], inx = this.inRT[1 - this.inCur];
+          iu.tClouds.value = this.clouds.cloudsPass.currentRenderTarget.texture; iu.tDV.value = dv;
+           iu.tPrev.value = ip.texture; iu.uK.value = 1 - Math.exp(-Math.min(dt, 0.1) * Math.max(0.05, this.mist.rate));
+          if (this.mist.resolved && map) iu.tClouds.value = map;      // 第 44.15 版：改用重建後（多幀累積）的雲來量，比這一幀零星的樣本穩定
+          r.setRenderTarget(inx); r.render(this.inScene, this.fogCam);
+          this.inCur = 1 - this.inCur;
+        }
+        // 第 44.20 版：位置探針（飛機所在處的雲濃度＋往太陽方向的雲厚度），結果平滑後交給機身雲霧
+        let probeTex: THREE.Texture | null = null;
+        if (dv && this.mist.probe && this.inRT.length) {
+          const cm: any = this.clouds.cloudsPass.currentMaterial;
+          if (cm && this.buildProbe(cm) && this.mistProbeMat) {
+            const pu = this.mistProbeMat.uniforms, prev = this.probeRT[this.probeCur], nx = this.probeRT[1 - this.probeCur];
+            pu.uProbeP.value.copy(cam.position); pu.tProbePrev.value = prev.texture; pu.tProbeLook.value = this.inRT[this.inCur].texture;
+            pu.uProbeK.value = 1 - Math.exp(-Math.min(dt, 0.1) * Math.max(0.05, this.mist.rate));
+            pu.uProbeDensK.value = this.mist.densK; pu.uProbeDark.value = this.mist.dark; pu.uProbeDarkK.value = this.mist.darkK;
+            r.setRenderTarget(nx); r.render(this.probeScene, this.fogCam);
+            this.probeCur = 1 - this.probeCur; probeTex = nx.texture;
+          }
+        }
+        r.setRenderTarget(null);
+        AIRCRAFT_MIST.tAircraftMist.value = probeTex || (dv && this.inRT.length ? this.inRT[this.inCur].texture : BLACK1);
+        MIST_STATE.mode = 'vol'; MIST_STATE.dv = !!dv; MIST_STATE.probe = !!probeTex;
+        // 第 45.20 版：每 3 幀非同步讀回一次探針（2×1），顯示卡算完才取值，CPU 不等待（不卡頓）；穿雲的白霧效果用 inCloud
+        // 第 45.66 版：讀回的值只給除錯面板與 AutoLook 顯示（畫面不用它），平常不讀：顯示卡忙時讀回會卡住主執行緒（高譚市上空超過 50 ms 卡頓的主因）
+        if (probeTex && (MIST_STATE.want || MIST_STATE.autolook) && !this.probeReading && (++MIST_STATE.frame % 3) === 0 && (r as any).readRenderTargetPixelsAsync) {
+          this.probeReading = true; const rt = this.probeRT[this.probeCur], buf = this.probeBuf;
+          (r as any).readRenderTargetPixelsAsync(rt, 0, 0, 2, 1, buf).then(() => { const f = THREE.DataUtils.fromHalfFloat;
+            MIST_STATE.inCloud = f(buf[3]); MIST_STATE.sunT = f(buf[4]); MIST_STATE.dens = f(buf[5]); MIST_STATE.readAt = performance.now(); })
+            .catch(() => { /* 讀不到就不更新 */ }).finally(() => { this.probeReading = false; });
+        }
+        AIRCRAFT_MIST.uMistLightSrc.value = probeTex ? 1 : 0;      // 第 44.22 版：有位置探針才調整機身的直射光
+        AIRCRAFT_MIST.uAircraftMistExposure.value = this.exposure;
+        AIRCRAFT_MIST.uAircraftMistOn.value = dv ? 1 : 0;
+        AIRCRAFT_MIST.uMistTime.value = (AIRCRAFT_MIST.uMistTime.value + Math.min(dt, 0.1)) % 3600;
+      }
+      this.sampleScreenCol(r, dt);
+      cam.layers.set(3);
+      // 1. 清楚的機體（全部一次畫完，彼此正確遮擋）。第 41.14 版：遠處的飛機也要淡進大氣的霧色（和地形的大氣透視一致；原本遠處的飛機一清二楚）
+      this.acFog.color.setHex(FX_CLOUD.uHazeCol.value.getHex(THREE.LinearSRGBColorSpace)); this.acFog.near = FX_CLOUD.uHazeRange.value.x * 0.4; this.acFog.far = FX_CLOUD.uHazeRange.value.y * 1.1;
+      if (sf) { sf.color.copy(this.acFog.color); sf.near = this.acFog.near; sf.far = this.acFog.far; } else scene.fog = this.acFog;
+      r.render(scene, cam);
+      if (sf) noFog(); else scene.fog = null;
+      if (map && this.fogMat) {
+        const u = this.fogMat.uniforms;
+        u.uExposure.value = this.exposure; u.uGain.value = this.ownFogGain;
+        scene.overrideMaterial = this.fogMat;
+        u.tFog.value = this.fogRT[this.fogCur].texture;
+        for (const sl of this.slots) {
+          if (!sl.live || sl.gate <= 0) continue;
+          u.uFogX.value = (sl.index + 0.5) / VolumetricSky.MAX_OVERLAYS;
+          u.uD0.value = sl.d0;
+          u.uGate.value = sl.gate;
+          cam.layers.set(sl.layer);
+          gpuPass(r, "aircraftCloudMist", () => r.render(scene, cam));
+        }
+        scene.overrideMaterial = om;
+      }
+    }
+    // 3. 半透明特效：火焰、煙、航跡、爆炸、曳光彈、雨（被雲遮擋、遠處淡進霧裡：見 FX_CLOUD）
+    {
+      const ov = this.clouds ? this.clouds.atmosphereOverlay : null;
+      FX_CLOUD.tCloudOv.value = ov && ov.map ? ov.map : null;
+      FX_CLOUD.uCloudOn.value = FX_CLOUD.tCloudOv.value ? 1 : 0;
+      try { FX_CLOUD.tCloudDV.value = this.clouds.cloudsPass.currentRenderTarget.depthVelocity || null; } catch { FX_CLOUD.tCloudDV.value = null; }
+      FX_CLOUD.uCloudDepthReady.value = FX_CLOUD.tCloudDV.value ? 1 : 0;
+      const projection = cam.projectionMatrix.elements;
+      FX_CLOUD.uFxRayScale.value.set(1 / projection[0], 1 / projection[5]);
+      r.getDrawingBufferSize(FX_CLOUD.uCloudRes.value);
+      FX_CLOUD.uCloudBand.value.set(this.weather.baseFt * FT - CLOUD_BASE_ROOM, this.weather.towerFt * FT);
+    }
+    // 2b. 第 44.43 版：ANZU 用自己的材質、全解析度畫上去（深度在上面「自己的材質只寫深度」那一次已經寫好；這次用同樣的深度測試）。
+    //   遠處的大氣霧化和飛機一樣；在雲後面的像素依雲的距離圖蓋上雲（從雲層底下往上看時，雲在它前面就被雲遮住）
+    if (crispOn && CRISP.tCrispBg.value) {
+      const meshes = this._crM; meshes.length = 0;
+      for (const rt of crRoots) rt.traverse((o: any) => { if (!o.isMesh || !o.visible) return; const mm = o.material; const ok = Array.isArray(mm) ? mm.some((x: any) => x.userData?.crisp) : mm?.userData?.crisp; if (ok) { o.layers.enable(CRISP_LAYER); meshes.push(o); } });
+      if (sf) { sf.color.copy(this.acFog.color.setHex(FX_CLOUD.uHazeCol.value.getHex(THREE.LinearSRGBColorSpace))); sf.near = FX_CLOUD.uHazeRange.value.x * 0.4; sf.far = FX_CLOUD.uHazeRange.value.y * 1.1; }
+      CRISP.uCrispOn.value = 1; cam.layers.set(CRISP_LAYER);
+      try { gpuPass(r, "anzuCrisp", () => r.render(scene, cam)); }
+      finally { CRISP.uCrispOn.value = 0; for (const o of meshes) o.layers.disable(CRISP_LAYER); meshes.length = 0; if (sf) noFog(); }
+    }
+    this.captureWake(r, scene, cam);
+    cam.layers.set(FX_LAYER);
+    gpuPass(r, "transparentEffects", () => r.render(scene, cam));
+    wakeDepthOn.value = 0;
+    FX_CLOUD.uCloudOn.value = 0;
+    AIRCRAFT_MIST.uAircraftMistOn.value = 0;
+    cam.layers.mask = mask; r.autoClear = ac; LINEAR_OUT.value = lin; scene.fog = fog; if (sf) { sf.color.setHex(sfC); sf.near = sfN; sf.far = sfF; } r.shadowMap.autoUpdate = su;
+  }
+}
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+/** 鏡頭 c 到 p 的連線落在雲層高度 [base, top] 內的長度，換算成 0～1 的閘門：完全沒有穿過雲層是 0，穿過幾公尺就全開（雲裡的自機只在鏡頭前 30 公尺） */
+/** 第 41.84 版：量不到「鏡頭在雲裡」時用的全黑 1×1 貼圖（三的空貼圖取樣是 (0,0,0,1)，會被當成在雲裡） */
+const BLACK1 = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
+function cloudGate(c: THREE.Vector3, p: THREE.Vector3, base: number, top: number) {
+  const lo = Math.min(c.y, p.y), hi = Math.max(c.y, p.y);
+  const ov = Math.max(0, Math.min(hi, top) - Math.max(lo, base));
+  const dy = Math.abs(p.y - c.y), L = c.distanceTo(p);
+  let len: number;
+  if (dy < 1) len = c.y > base && c.y < top ? L : 0;
+  else len = ov / dy * L;
+  return Math.min(1, Math.max(0, len / 4));
+}
+
+const TRACE_ON = typeof location !== 'undefined' && /[?&]trace=1/.test(location.search);
+/** 程式版本簽章：three 的 cacheKey（define 等）＋原始碼長度與雜湊 */
+function progSig(r: THREE.WebGLRenderer, m: any): string {
+  try {
+    const p: any = (r as any).properties.get(m).currentProgram; if (!p) return '';
+    const h = (t: string) => { let x = 0; for (let i = 0; i < t.length; i++) x = (x * 31 + t.charCodeAt(i)) | 0; return (x >>> 0).toString(16); };
+    return `fs${(m.fragmentShader || '').length}:${h(m.fragmentShader || '')} vs${(m.vertexShader || '').length} ${p.cacheKey}`;
+  } catch { return ''; }
+}
+/** 等 renderer 裡所有程式（KHR_parallel_shader_compile）都編完；沒有這個擴充就直接回來 */
+export function waitAllPrograms(r: THREE.WebGLRenderer, maxMs: number): Promise<void> {
+  const gl = r.getContext(); if (!gl.getExtension('KHR_parallel_shader_compile')) return Promise.resolve();
+  const t0 = performance.now();
+  return new Promise((res) => {
+    const tick = () => {
+      const ps: any[] = (r.info as any).programs || [];
+      let left = 0; for (const p of ps) { try { if (!p.isReady()) left++; } catch { /* 已釋放 */ } }
+      if (!left || performance.now() - t0 > maxMs) { if (left) console.warn('[vol compileAsync] programs still compiling', left); res(); return; }
+      setTimeout(tick, 10);
+    };
+    tick();
+  });
+}

@@ -1,0 +1,779 @@
+{
+  "schemaVersion": "1.0",
+  "status": "proposal",
+  "units": {
+    "distance": "ft",
+    "time": "s",
+    "damage": "S = base standard missile damage"
+  },
+  "weapons": [
+    {
+      "id": "MIRROR",
+      "nameZh": "逆鏡",
+      "type": "防禦",
+      "ammo": 10,
+      "cooldownSec": 12.0,
+      "durationSec": 2.5,
+      "rangeFt": 0,
+      "radiusFt": 1800,
+      "damage": "原彈傷害×1.0",
+      "mechanic": "發動時及有效窗內接管最多3枚指向自己的敵彈；改為追蹤原發射者，剩餘壽命不延長；原發射者消失則脫鎖。",
+      "playerUse": "等警報接近再用；以敵方導引彈反擊，不必轉向。",
+      "evaluation": "密集飛彈戰極佳；無導引攻擊及能量束無效，不能當永久護盾。",
+      "vfx": "機身青白薄膜、接管時局部閃光、被反轉彈的尾跡轉青；HUD MIRROR 0/3。",
+      "ai": "自身有逼近威脅且原發射者有效時啟動。",
+      "params": {
+        "maxRedirect": 3,
+        "targetMode": "originalShooter",
+        "preserveLifetime": true
+      },
+      "damageProfileS": {
+        "inherit": 1
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "WRAITH",
+      "nameZh": "幽影",
+      "type": "其他",
+      "ammo": 8,
+      "cooldownSec": 18.0,
+      "durationSec": 8.0,
+      "rangeFt": 0,
+      "radiusFt": 0,
+      "damage": "0",
+      "mechanic": "在原航跡建立單一假雷達目標；既有敵方電子鎖定改指向假目標，真機正常可見但電子鎖定受抑；真機開火、時間到或假目標被命中即解除。",
+      "playerUse": "高速交錯後轉向脫離，重新占位再開火。",
+      "evaluation": "突圍與反追擊優秀；不是光學迷彩，不能承受機砲。",
+      "vfx": "假目標僅有雷達標記與友方淡青虛影；尾跡分岔、真機不透明度不變。",
+      "ai": "被追擊且需要重新占位時發動，期間避免主動開火。",
+      "params": {
+        "decoys": 1,
+        "breakOnFire": true,
+        "visualDetectionRetained": true
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "NEXUS",
+      "nameZh": "星鏈",
+      "type": "其他",
+      "ammo": 8,
+      "cooldownSec": 45.0,
+      "durationSec": 30.0,
+      "rangeFt": 0,
+      "radiusFt": 30000,
+      "damage": "0",
+      "mechanic": "範圍內友方共享已確認目標與鎖定資訊；允許共享鎖定但不突破接收機兵裝最大射程；AI分配目標避免過度集火。",
+      "playerUse": "在中隊接敵前啟動，切換到僚機已發現的目標。",
+      "evaluation": "多機戰與護航極佳；單機戰幫助較小，不增加傷害。",
+      "vfx": "雷達細青連線、共享鎖定角標、僚機分配圖示；不在3D畫滿連線。",
+      "ai": "友方至少2架、附近多個目標時啟動。",
+      "params": {
+        "minAlliesForAI": 2,
+        "maxSharedTargets": 16,
+        "shareLock": true,
+        "rangeOverride": false
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "SERAPH",
+      "nameZh": "熾天使",
+      "type": "其他",
+      "ammo": 6,
+      "cooldownSec": 55.0,
+      "durationSec": 45.0,
+      "rangeFt": 22000,
+      "radiusFt": 2000,
+      "damage": "攻擊單元0.35S",
+      "mechanic": "每次釋放6架護衛無人機；GUARD攔截敵彈、ASSAULT攻擊已鎖定敵人、SCREEN提供電子遮蔽；每架完成一次攔截或攻擊即消耗，可被摧毀。",
+      "playerUse": "護航用GUARD，接戰時切ASSAULT，脫離用SCREEN。",
+      "evaluation": "用途最廣；單次資源有限，需要挑選時機。",
+      "vfx": "獨立小型模型、尾焰、非同步編隊；模式轉換有短音，HUD顯示存活數。",
+      "ai": "依威脅及任務優先切換模式。",
+      "params": {
+        "units": 6,
+        "unitHP_S": 0.25,
+        "interceptsPerUnit": 1,
+        "screenLockTimeMultiplier": 1.5,
+        "modeHoldSec": 0.45,
+        "maxActiveGroups": 1
+      },
+      "damageProfileS": {
+        "attack": 0.35
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "RAIN",
+      "nameZh": "星雨",
+      "type": "攻擊",
+      "ammo": 8,
+      "cooldownSec": 14.0,
+      "durationSec": 12.0,
+      "rangeFt": 26000,
+      "radiusFt": 6500,
+      "damage": "每子彈0.4S",
+      "mechanic": "母彈飛至目標空域或無鎖定指定前方，分裂為8枚子彈；子彈分配敵方目標，只有單一目標時集中；無目標不強行生成。",
+      "playerUse": "朝密集UAV或多部位Boss投射；單一敵人也可集中命中。",
+      "evaluation": "群戰高效，總理論傷害3.2S；分散時單體較弱。",
+      "vfx": "粗白母彈煙跡、分裂爆閃、八道弧形尾跡。",
+      "ai": "附近有至少3個目標或大型多部位目標時使用。",
+      "params": {
+        "submunitions": 8,
+        "childLifetimeSec": 8,
+        "maxPerTargetIfMultiple": 3,
+        "allowUnguidedDeploy": true
+      },
+      "damageProfileS": {
+        "submunition": 0.4
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "REAPER",
+      "nameZh": "死神",
+      "type": "攻擊",
+      "ammo": 6,
+      "cooldownSec": 18.0,
+      "durationSec": 45.0,
+      "rangeFt": 24000,
+      "radiusFt": 8000,
+      "damage": "命中1.2S",
+      "mechanic": "投放後在指定空域巡弋；每枚最多3次攻擊嘗試，成功命中即消耗；失手後重新進入巡弋，最多同時2枚。",
+      "playerUse": "先投放再使用普通武器，迫使敵機不斷閃避。",
+      "evaluation": "對高機動敵人持續施壓；短時間爆發不如重型飛彈。",
+      "vfx": "巡弋時淡白細尾跡、攻擊時尾焰加亮；雷達顯示小菱形。",
+      "ai": "有難以命中的敵人且活躍數未達上限。",
+      "params": {
+        "maxAttempts": 3,
+        "maxActive": 2,
+        "retryDelaySec": 2.5,
+        "consumeOnHit": true
+      },
+      "damageProfileS": {
+        "hit": 1.2
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "HALO",
+      "nameZh": "聖環",
+      "type": "防禦",
+      "ammo": 8,
+      "cooldownSec": 16.0,
+      "durationSec": 1.5,
+      "rangeFt": 0,
+      "radiusFt": 4000,
+      "damage": "敵機0.15S一次",
+      "mechanic": "以自機為起點生成向外擴張的球狀震波；摧毀接觸的敵方普通飛彈，每架敵機僅受一次輕傷及短暫擾動；Boss不位移。",
+      "playerUse": "飛彈包圍時發動，近距離保護僚機。",
+      "evaluation": "群體防禦可靠；遠距攻擊與持續防禦有限。",
+      "vfx": "青白薄環、折射、雲霧輕推；震動與低頻衝擊。",
+      "ai": "附近多枚敵彈逼近或友軍遇險。",
+      "params": {
+        "waveSpeedFtPerSec": 2666.6667,
+        "staggerSec": 0.8,
+        "maxMissiles": 16,
+        "bossDisplacement": false
+      },
+      "damageProfileS": {
+        "aircraftOnce": 0.15
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "FROST",
+      "nameZh": "霜鎖",
+      "type": "削弱",
+      "ammo": 8,
+      "cooldownSec": 13.0,
+      "durationSec": 8.0,
+      "rangeFt": 22000,
+      "radiusFt": 0,
+      "damage": "0.25S",
+      "mechanic": "命中敵機後暫時降低推力與轉向能力，封鎖後燃器及High-G；Boss與劇情階段目標僅受傷或套用弱化效果。",
+      "playerUse": "先命中高機動ACE，再趁窗口用普通武器追擊。",
+      "evaluation": "單體控制有價值；自身傷害偏低。",
+      "vfx": "藍白電弧、尾焰不穩、目標框霜鎖圖示；不做冰塊。",
+      "ai": "優先挑選高機動敵機，避免重複覆蓋。",
+      "params": {
+        "thrustMultiplier": 0.6,
+        "turnMultiplier": 0.5,
+        "disableAfterburner": true,
+        "disableHighG": true,
+        "bossStatusScale": 0.25
+      },
+      "damageProfileS": {
+        "hit": 0.25
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "RIPPER",
+      "nameZh": "裂空",
+      "type": "攻擊",
+      "ammo": 6,
+      "cooldownSec": 18.0,
+      "durationSec": 12.0,
+      "rangeFt": 20000,
+      "radiusFt": 180,
+      "damage": "飛彈0.5S；航跡0.45S/s",
+      "mechanic": "飛彈沿飛行軌跡留下持續12秒的粒子帶；敵機進入航跡時依接觸時間受傷並短暫干擾；同一粒子帶不因分段重複計傷。",
+      "playerUse": "沿敵機常經路線投射或切割密集空域。",
+      "evaluation": "持續戰與群戰強；單一敵機若不穿越便無效果。",
+      "vfx": "淡紫細絲帶、電弧脈衝、分段淡出；雷達顯示危險線。",
+      "ai": "敵群航路密集時投放。",
+      "params": {
+        "trailRadiusFt": 180,
+        "trailLifetimeSec": 12,
+        "trailSampleSpacingFt": 120,
+        "jamSec": 0.8,
+        "maxActiveTrails": 3
+      },
+      "damageProfileS": {
+        "hit": 0.5,
+        "trailDPS": 0.45
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "PHANTOM",
+      "nameZh": "幻刃",
+      "type": "攻擊",
+      "ammo": 10,
+      "cooldownSec": 11.0,
+      "durationSec": 16.0,
+      "rangeFt": 26000,
+      "radiusFt": 0,
+      "damage": "1.15S",
+      "mechanic": "飛行前段降低可偵測性，進入末段才恢復正常標記、尾焰及警報；命中仍按正常碰撞，不能保證命中。",
+      "playerUse": "遠距起手，迫使敵人較晚察覺威脅。",
+      "evaluation": "適合突襲；不提高基礎追蹤能力，也不是穿透防禦。",
+      "vfx": "前段僅微弱折射與短尾焰，末段亮起銀紫尾跡。",
+      "ai": "敵人警戒高且未被近距牽制時。",
+      "params": {
+        "revealDistanceFt": 4500,
+        "minWarningSec": 1.2,
+        "terminalSpeedMultiplier": 1.2
+      },
+      "damageProfileS": {
+        "hit": 1.15
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "BASTION",
+      "nameZh": "壁壘",
+      "type": "防禦",
+      "ammo": 4,
+      "cooldownSec": 35.0,
+      "durationSec": 60.0,
+      "rangeFt": 6000,
+      "radiusFt": 6000,
+      "damage": "0",
+      "mechanic": "在投放點生成定點浮游防禦平台，攔截區內威脅友軍的普通飛彈；最多8次攔截，可摧毀，最多2座。",
+      "playerUse": "在護航目標前方或艦隊周邊布置，再離開交戰。",
+      "evaluation": "護航與固定目標防守出色；追逐戰價值低。",
+      "vfx": "平台具獨立模型、青色雷達圈、攔截短光束。",
+      "ai": "保護物遭遇多枚飛彈時且附近無重複平台。",
+      "params": {
+        "intercepts": 8,
+        "platformHP_S": 2,
+        "interceptCooldownSec": 0.65,
+        "maxActive": 2
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "DOMINO",
+      "nameZh": "連星",
+      "type": "攻擊",
+      "ammo": 8,
+      "cooldownSec": 14.0,
+      "durationSec": 1.2,
+      "rangeFt": 18000,
+      "radiusFt": 3500,
+      "damage": "首擊1.0S；每跳×0.75",
+      "mechanic": "命中第一目標後連鎖至附近未受此鏈攻擊的敵人，最多5個目標；每次衰減，附帶短干擾。",
+      "playerUse": "選擇密集編隊邊緣或Boss部件作為起點。",
+      "evaluation": "密集目標強；分散敵機或單體收益較低。",
+      "vfx": "藍白折線放電、各節點短爆閃、瞬間雲面照亮。",
+      "ai": "至少2個相鄰敵人或多部位目標時使用。",
+      "params": {
+        "maxTargets": 5,
+        "hopRadiusFt": 3500,
+        "damageDecay": 0.75,
+        "hopIntervalSec": 0.12,
+        "jamSec": 1.0
+      },
+      "damageProfileS": {
+        "initial": 1,
+        "decay": 0.75
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "OVERCLOCK",
+      "nameZh": "極限解放",
+      "type": "增強",
+      "ammo": 5,
+      "cooldownSec": 32.0,
+      "durationSec": 15.0,
+      "rangeFt": 0,
+      "radiusFt": 0,
+      "damage": "0",
+      "mechanic": "15秒內提高推力、轉向、High-G、機砲射速與普通飛彈再裝填速度；其後5秒冷卻，禁止後燃器與High-G。",
+      "playerUse": "在ACE纏鬥或追趕高速敵人時開啟，預留退場空間。",
+      "evaluation": "高手向兵裝，飛行與火力同時增強；冷卻期需謹慎。",
+      "vfx": "後燃器更亮、HUD熱量條與聲音升調、震動；不改變攝影機控制。",
+      "ai": "追擊或需要短期爆發時啟動，避免冷卻期撞地。",
+      "params": {
+        "thrustMultiplier": 1.35,
+        "turnMultiplier": 1.3,
+        "highGMultiplier": 1.5,
+        "missileReloadMultiplier": 0.7,
+        "gunRateMultiplier": 1.5,
+        "recoverySec": 5
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "PARADOX",
+      "nameZh": "悖論",
+      "type": "防禦",
+      "ammo": 6,
+      "cooldownSec": 20.0,
+      "durationSec": 3.0,
+      "rangeFt": 0,
+      "radiusFt": 3500,
+      "damage": "0",
+      "mechanic": "範圍內最多12枚敵方飛彈暫停其遊戲移動與壽命計時3秒；到期恢復原有狀態，非永久免疫。",
+      "playerUse": "把握停滯時間改變航向，避免留在原處。",
+      "evaluation": "脫困效果獨特，敵彈仍可能返回。",
+      "vfx": "飛彈尾焰熄滅、淡紫輪廓、短促恢復點火。",
+      "ai": "多枚導引彈接近且有可用逃逸空間時。",
+      "params": {
+        "maxSuspended": 12,
+        "freezeLifetime": true,
+        "resumeOriginalVelocity": true,
+        "affectOnlyHostileMissiles": true
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "VORTEX",
+      "nameZh": "渦獄",
+      "type": "削弱",
+      "ammo": 6,
+      "cooldownSec": 23.0,
+      "durationSec": 15.0,
+      "rangeFt": 18000,
+      "radiusFt": 4500,
+      "damage": "0.15S/s（僅敵機）",
+      "mechanic": "在遠方形成局部渦流；範圍內機體受到受限的航向擾動，普通飛彈軌跡受輕微偏轉；大型Boss不被拖動。",
+      "playerUse": "投放於敵群前方或追兵航路，配合群攻武器。",
+      "evaluation": "空域控制出色；對遠離核心的敵機無效。",
+      "vfx": "螺旋粒子、雲霧旋轉、淡青流線；核心不遮擋HUD。",
+      "ai": "敵群聚集時使用，避免覆蓋友方護航物。",
+      "params": {
+        "maxHeadingPerturbDegPerSec": 12,
+        "maxMissilePerturbDegPerSec": 18,
+        "bossDisplacement": false,
+        "friendlyMotionScale": 0.35
+      },
+      "damageProfileS": {
+        "fieldDPS": 0.15
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "AEGIS",
+      "nameZh": "神盾",
+      "type": "防禦",
+      "ammo": 6,
+      "cooldownSec": 24.0,
+      "durationSec": 8.0,
+      "rangeFt": 0,
+      "radiusFt": 0,
+      "damage": "0",
+      "mechanic": "有效窗內吸收60%可承受傷害，累積能量上限2S；再次按鍵可提前轉為性能增益，未按則到期自動轉換；最低蓄能0.25S。",
+      "playerUse": "在承受威脅前啟動，再利用轉換增益脫離。",
+      "evaluation": "容錯高但不是無敵；沒有受傷便沒有強化。",
+      "vfx": "薄青六角護膜僅命中處顯現、能量條累積、轉換時機身短閃。",
+      "ai": "高威脅時開啟，能量足夠則轉換。",
+      "params": {
+        "absorbFraction": 0.6,
+        "capacityS": 2,
+        "minConvertS": 0.25,
+        "buffDurationSec": 6,
+        "maxThrustBonus": 0.25,
+        "maxTurnBonus": 0.2
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "ORBIT",
+      "nameZh": "巡星",
+      "type": "攻擊",
+      "ammo": 6,
+      "cooldownSec": 30.0,
+      "durationSec": 20.0,
+      "rangeFt": 18000,
+      "radiusFt": 1800,
+      "damage": "每單元0.10S/s",
+      "mechanic": "釋放4個浮游單元，圍繞鎖定敵方目標持續發射短脈衝；單元可被摧毀，目標消失則回收或淡出，不轉攻其他敵人。",
+      "playerUse": "對大型或低機動敵人使用，再繼續空戰。",
+      "evaluation": "穩定持續壓力；高速機可能使浮游單元失去有效射線。",
+      "vfx": "四個小型單元分軌環飛，短促紫白光束，避免永久雷射牆。",
+      "ai": "目標持續有效且無重複友方部署時。",
+      "params": {
+        "units": 4,
+        "unitHP_S": 0.25,
+        "pulseIntervalSec": 0.5,
+        "maxActiveGroups": 1,
+        "targetLossGraceSec": 2
+      },
+      "damageProfileS": {
+        "unitDPS": 0.1
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "SPECTER",
+      "nameZh": "背靈",
+      "type": "攻擊",
+      "ammo": 12,
+      "cooldownSec": 7.0,
+      "durationSec": 14.0,
+      "rangeFt": 18000,
+      "radiusFt": 0,
+      "damage": "1.0S",
+      "mechanic": "以自機後半球為選敵條件，獨立後向鎖定；發射後由正常遊戲誘導處理。無後方有效目標不消耗。",
+      "playerUse": "引誘敵人追擊，在不轉向情況下反制。",
+      "evaluation": "高速撤離與反追擊好用；對前方目標無效。",
+      "vfx": "後向彈射、尾跡後展；雷達後方鎖定角標及提示音。",
+      "ai": "被後方敵人追蹤時使用。",
+      "params": {
+        "rearConeHalfAngleDeg": 80,
+        "lockTimeSec": 0.8,
+        "requiresRearLock": true
+      },
+      "damageProfileS": {
+        "hit": 1
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "SIREN",
+      "nameZh": "海妖",
+      "type": "其他",
+      "ammo": 5,
+      "cooldownSec": 30.0,
+      "durationSec": 25.0,
+      "rangeFt": 8000,
+      "radiusFt": 12000,
+      "damage": "0",
+      "mechanic": "投放可被敵方識別的虛構高價值信標；普通AI在有效半徑內提高對信標的攻擊意圖，已處於劇情強制目標者不變。",
+      "playerUse": "護航時把敵方注意力引離友軍。",
+      "evaluation": "保護任務極強，單挑傷害為零；信標可被摧毀。",
+      "vfx": "橙青脈動信標、雷達假高價值標記；友軍能識別。",
+      "ai": "護航物承受攻擊時部署，附近已有效則不重複。",
+      "params": {
+        "beaconHP_S": 2,
+        "maxInfluencedEnemies": 8,
+        "aceInfluenceScale": 0.35,
+        "maxActive": 1
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "TEMPEST",
+      "nameZh": "天怒",
+      "type": "攻擊",
+      "ammo": 4,
+      "cooldownSec": 48.0,
+      "durationSec": 30.0,
+      "rangeFt": 20000,
+      "radiusFt": 7000,
+      "damage": "每次放電0.5S",
+      "mechanic": "投放後生成局部人工雷暴；範圍內能見度降低、亂流及電子干擾；每1.5–3秒一次虛構放電事件，傷害不分敵我。",
+      "playerUse": "向遠處敵群或必經空域投放，勿把護航物圈入。",
+      "evaluation": "場面及空域控制強；使用者需注意友傷與區域可讀性。",
+      "vfx": "局部暗雲、內部閃電、短亮點光源、低沉雷聲；無逐幀重建整片雲。",
+      "ai": "敵群多且友方密度低時使用。",
+      "params": {
+        "lightningIntervalSec": [
+          1.5,
+          3
+        ],
+        "lightningHitRadiusFt": 500,
+        "jamLockTimeMultiplier": 1.4,
+        "visibilityMultiplier": 0.65,
+        "friendlyFire": true
+      },
+      "damageProfileS": {
+        "lightningHit": 0.5
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": true,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "SALVAGE",
+      "nameZh": "拾遺",
+      "type": "其他",
+      "ammo": 4,
+      "cooldownSec": 35.0,
+      "durationSec": 30.0,
+      "rangeFt": 0,
+      "radiusFt": 0,
+      "damage": "0",
+      "mechanic": "有效窗內玩家擊落敵機累積回收點；結束時依選定補給類型換取機砲、普通飛彈或少量修復；點數不足不換，剩點不跨次。",
+      "playerUse": "長關卡先開啟再清理敵群；選最缺的資源。",
+      "evaluation": "持續戰價值高，短關或低擊殺局面收益小。",
+      "vfx": "擊落時HUD回收提示、短青光；不生成實體碎片拾取導航。",
+      "ai": "資源不足且預期可擊殺時啟動。",
+      "params": {
+        "pointsPerKill": 2,
+        "maxPoints": 12,
+        "costMissile": 1,
+        "costGunFraction05": 1,
+        "costRepairFraction05": 3,
+        "costSpecialAmmo": 6,
+        "specialAmmoCap": 1,
+        "noSelfRefill": true
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "VECTOR",
+      "nameZh": "折翼瞬轉",
+      "type": "增強",
+      "ammo": 8,
+      "cooldownSec": 12.0,
+      "durationSec": 0.65,
+      "rangeFt": 0,
+      "radiusFt": 0,
+      "damage": "0",
+      "mechanic": "依類比方向施加短時超常規轉向；最多90度，保持連續位移，結束後保留大部分速度；地形安全檢測不足則拒絕且不耗彈。",
+      "playerUse": "在交錯瞬間切入新方向，或脫離危險。",
+      "evaluation": "技巧性高，無直接傷害；不能當穿地瞬移。",
+      "vfx": "短促蒼白氣流、尾焰脈衝、扳機震動；攝影機平滑追蹤。",
+      "ai": "需要快速改變航向且地形安全時使用。",
+      "params": {
+        "maxTurnDeg": 90,
+        "speedRetention": 0.85,
+        "neutralStick": "forwardBoost",
+        "neutralBoostMultiplier": 1.12,
+        "groundClearanceFt": 350
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "GRAVITY",
+      "nameZh": "重力井",
+      "type": "削弱",
+      "ammo": 5,
+      "cooldownSec": 26.0,
+      "durationSec": 8.0,
+      "rangeFt": 16000,
+      "radiusFt": 5000,
+      "damage": "敵小型物體0.15S/s",
+      "mechanic": "遠方生成虛構重力井，吸引敵方飛彈與小型無人單元，戰鬥機僅輕微牽引，Boss不位移；結束時受影響物體回復自由。",
+      "playerUse": "以空域阻隔、聚集小型敵人，配合其他群攻。",
+      "evaluation": "群戰強；大型單體傷害低。",
+      "vfx": "暗藍中心、細環與折射、雲粒向內收束；結束淡出。",
+      "ai": "密集UAV或大量敵彈且友方不在中心附近。",
+      "params": {
+        "maxSmallPullFtPerSec2": 500,
+        "maxAircraftPullFtPerSec2": 40,
+        "releaseImpulseFtPerSec": 120,
+        "bossDisplacement": false
+      },
+      "damageProfileS": {
+        "smallUnitDPS": 0.15
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "PANDORA",
+      "nameZh": "潘朵拉",
+      "type": "攻擊",
+      "ammo": 6,
+      "cooldownSec": 20.0,
+      "durationSec": 40.0,
+      "rangeFt": 0,
+      "radiusFt": 900,
+      "damage": "每雷0.8S",
+      "mechanic": "沿玩家當前飛行路徑部署4枚可見懸浮空雷；敵方單位接近時觸發，單雷只生效一次，最多12枚活躍。",
+      "playerUse": "撤退時布置航路，或預先設置於必經空域。",
+      "evaluation": "預判型玩法，敵人不經過則無效。",
+      "vfx": "四個暗金微光節點，警示圈只在友方雷達顯示，爆閃短。",
+      "ai": "敵方追擊或預計飛越投放區時。",
+      "params": {
+        "minesPerUse": 4,
+        "mineSpacingFt": 650,
+        "armingSec": 1,
+        "triggerRadiusFt": 900,
+        "blastRadiusFt": 450,
+        "maxActiveMines": 12
+      },
+      "damageProfileS": {
+        "mineHit": 0.8
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "OMEN",
+      "nameZh": "先兆",
+      "type": "其他",
+      "ammo": 6,
+      "cooldownSec": 24.0,
+      "durationSec": 18.0,
+      "rangeFt": 25000,
+      "radiusFt": 0,
+      "damage": "0",
+      "mechanic": "顯示當前敵方目標未來約3秒的預測航跡；根據可觀測遊戲狀態定期更新，不讀取未來決策，匿蹤失去感測則標記消失。",
+      "playerUse": "配合機砲、無導引或高技巧飛行，提前判斷交會點。",
+      "evaluation": "高手價值高，不保證預測準確，沒有直接傷害。",
+      "vfx": "HUD淡青虛線、時間標記與不確定度；近景不遮準星。",
+      "ai": "AI不直接取得作弊資訊，可作有限預測增益。",
+      "params": {
+        "horizonSec": 3,
+        "refreshHz": 5,
+        "samples": 8,
+        "hideOnLostContact": true
+      },
+      "damageProfileS": {},
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    },
+    {
+      "id": "REQUIEM",
+      "nameZh": "鎮魂曲",
+      "type": "攻擊",
+      "ammo": 3,
+      "cooldownSec": 40.0,
+      "durationSec": 10.0,
+      "rangeFt": 6000,
+      "radiusFt": 6000,
+      "damage": "每光柱0.8S/s",
+      "mechanic": "飛彈在前方3000–6000ft爆裂，固定藍色持續爆炸核心；每1–2秒迸射3道光柱。6,000ft內有敵目標，以發射瞬間位置附近偏移50–200ft、第二條2倍、第三條3倍，方向偏移隨機；無敵目標則3D隨機。發射後不追蹤、緩慢掃動，碰撞持續傷害。",
+      "playerUse": "朝敵群附近投放，保持合適距離欣賞遠方光柱；大型Boss與密集目標更容易受波及。",
+      "evaluation": "攻擊結果具有偶然性，但鄰近目標偏移規則讓它有戰術價值；不是單體必中武器。",
+      "vfx": "藍色持續爆炸核心、明亮點光源、白芯蒼藍光柱、三秒後變細淡出、雲海照亮。",
+      "ai": "敵群密集或巨大目標附近使用；不精準追蹤。",
+      "params": {
+        "burstDistanceFt": [
+          3000,
+          6000
+        ],
+        "detectionRadiusFt": 6000,
+        "waveIntervalSec": [
+          1,
+          2
+        ],
+        "beamsPerWave": 3,
+        "beamDiameterFt": 100,
+        "beamLengthFt": 60000,
+        "beamDamageDurationSec": 3,
+        "beamFadeSec": 0.6,
+        "baseOffsetFt": [
+          50,
+          200
+        ],
+        "offsetMultipliers": [
+          1,
+          2,
+          3
+        ],
+        "sweepDegPerSec": [
+          1,
+          4
+        ],
+        "maxBeams": 30,
+        "firstWaveAtSec": 0,
+        "coreLightColor": "#368cff",
+        "maxConcurrentBeams": 12,
+        "chargeMode": "ammo_provisional"
+      },
+      "damageProfileS": {
+        "beamDPS": 0.8
+      },
+      "cooldownStarts": "activation",
+      "friendlyFire": false,
+      "balanceStatus": "prototype"
+    }
+  ],
+  "global": {
+    "simulationHzSuggested": 60,
+    "aiQueryHz": 5,
+    "damageReference": "S = current aircraft standard missile base damage before modifiers",
+    "friendlyFireDefault": false,
+    "worldUnitConversion": "ftToWorld required from existing game",
+    "cooldownStarts": "activation",
+    "reapplyStatus": "refresh duration; strongest magnitude, no multiplicative stacking",
+    "maxVisualEffects": 96,
+    "maxDynamicPointLights": 2,
+    "maxSimultaneousSpecialWeaponsPerAircraft": 1,
+    "seededRandom": true
+  }
+}

@@ -1,0 +1,21 @@
+import * as THREE from 'three';
+(globalThis as any).document = { pointerLockElement: null, addEventListener() {}, exitPointerLock() {} };
+(globalThis as any).window = { addEventListener() {}, removeEventListener() {} };
+import { CamDirector } from '../src/ui/CamDirector';
+const anzu = new THREE.Vector3(0, 600, 0); let t = 3, seeks: number[] = [];
+const animC = (cam: THREE.PerspectiveCamera) => { cam.position.set(4000, 61, 1500); cam.lookAt(anzu); cam.fov = 42; cam.updateMatrixWorld(true); };
+const real = new THREE.PerspectiveCamera(60, 16/9, 1, 1e6); real.position.set(9999, 9999, 9999);
+const d = new CamDirector({ restart: () => true, animTime: () => t, animEnd: () => 60, frame: () => ({ o: new THREE.Vector3(), h: new THREE.Vector3(1, 0, 0) }),
+  seek: (x) => { seeks.push(x); t = x; }, camera: () => real, anzu: () => anzu, animCam: animC, input: { pad: () => null, keys: new Set() } } as any);
+(d as any).build = () => {};
+d.open();
+d.applyCamera(real, 1/60, 16/9);
+console.log('free cam start = anim cam:', real.position.toArray(), 'step', d.fcam.step);
+const ev = (code: string) => ({ code, repeat: false, target: null, preventDefault() {}, stopPropagation() {} });
+(d as any).key(ev('BracketRight')); (d as any).key(ev('BracketRight'));
+(d as any).key(ev('Period')); console.log('stepN', d.stepN, 'pending', d.pendingSteps, 'paused', d.paused);
+(d as any).key(ev('Comma')); console.log('seek back to', seeks);
+(d as any).key(ev('Space')); console.log('paused after space', d.paused);
+(d as any).key(ev('KeyC')); d.applyCamera(real, 1/60, 16/9); console.log('anim mode', d.mode, real.position.toArray());
+const ops: string[] = []; const ctx: any = new Proxy({}, { get: (_o, k) => typeof k === 'string' && ['fillText'].includes(k) ? (s: string) => ops.push(s) : (k === 'measureText' ? () => ({ width: 10 }) : () => {}), set: () => true });
+d.drawHud(ctx, 1920, 1080, real); console.log(ops.join('\n'));

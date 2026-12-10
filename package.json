@@ -1,0 +1,28 @@
+{
+  "name": "ace-dogfight",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ACE COMBAT 風格 3D 空戰狗鬥原型 (獨立製作)",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:single": "node build.mjs --single-file",
+    "dev": "node build.mjs --serve",
+    "typecheck": "tsc --noEmit",
+    "test": "node build.mjs --test && node dist/sim-test.cjs",
+    "test:story": "esbuild test/story-test.ts --bundle --platform=node --format=cjs --outfile=dist/story-test.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --log-level=warning && node dist/story-test.cjs",
+    "voice-lines": "esbuild tools/export-voice-lines.ts --bundle --platform=node --format=esm --outfile=.tmp/export-voice-lines.mjs --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --loader:.jpg=dataurl --loader:.mp3=empty --loader:.wav=empty --log-level=error && node .tmp/export-voice-lines.mjs",
+    "test:sw": "esbuild test/sw-hit-test.ts --bundle --platform=node --format=cjs --outfile=dist/sw-hit-test.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --log-level=warning && node dist/sw-hit-test.cjs",
+    "test:perf": "esbuild test/real-perf-test.ts --bundle --platform=node --format=cjs --outfile=dist/real-perf-test.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --log-level=warning && node dist/real-perf-test.cjs"
+  },
+  "dependencies": {
+    "@takram/three-clouds": "^0.7.6",
+    "postprocessing": "^6.36.7",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "esbuild": "0.21.5",
+    "typescript": "5.4.5"
+  }
+}
