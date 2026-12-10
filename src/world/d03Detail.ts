@@ -58,6 +58,8 @@ export function makeDetailRegion(name: string, x0: number, z0: number, tile: num
     weight(x, z) {
       const m = Math.min(x - x0, x1 - x, z - z0, z1 - z);
       if (m <= 0) return 0; if (m >= feather) return 1;
+      // 46.49（河流跨過細部區邊界會斷一段）：水面層（含岸邊外擴兩格）上一律用細部地形：挖好的河道、墊高的岸到框邊都不被外圈高度蓋過
+      if (d.wat) { const i = Math.round((x - x0) / d.step), j = Math.round((z - z0) / d.step); if (i >= 0 && j >= 0 && i < d.nx && j < d.nz && d.wat[j * d.nx + i] === d.wat[j * d.nx + i]) return 1; }
       const t = m / feather; return t * t * (3 - 2 * t);
     },
     cover(x, z, out) {
