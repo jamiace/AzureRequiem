@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { D03_TUNNELS } from '../world/d03Tunnels';
 import satJpg from '../../assets/terrain/d03/sat.jpg';
 import sdfPng from '../../assets/terrain/d03/coast_sdf.png';
+import rtPng from '../../assets/terrain/d03/river_tint.png';
 import farSatJpg from '../../assets/terrain/d03/far_sat.jpg';
 import satKtx from '../../assets/terrain/d03/sat.ktx2';
 import farSatKtx from '../../assets/terrain/d03/far_sat.ktx2';
@@ -48,10 +49,17 @@ export function offThreadDecode(t: THREE.Texture, done: () => void) {
     .then((b) => { t.image = b; done(); }).catch(() => done());
 }
 const track = () => { D03_LOADING.n++; let once = false; return () => { if (!once) { once = true; D03_LOADING.n--; } }; };
+/** 46.50：本體每 120 m 的「海色比例」（255＝外海、0＝河水色；tools/d03_water/river_tint.py）：海面畫的大河和內陸水面都讀這張 */
+export const U_RTINT = { value: null as THREE.Texture | null }, U_RTON = { value: 0 };
 export function loadD03GeoTextures() {
   if (started) return; started = true;
   const L = new THREE.TextureLoader();
   const sdfDone = track(), satDone = track();
+  L.load(rtPng as unknown as string, (t) => {
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
+    U_RTINT.value = t; U_RTON.value = 1;
+  });
   L.load(sdfPng as unknown as string, (t) => {
     // 第 45.30 版：海岸距離場 6480 × 6480（RGBA 約 168 MB）。手機（上限 4096）先縮小再上傳，省顯示卡記憶體
     const im = t.image as HTMLImageElement, fs = fitSize(im.width, im.height);

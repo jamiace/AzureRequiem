@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { wlevAt } from '../world/d03Wlev';
+import { owatAt } from '../world/d03OuterWater';
+import { seaAttr } from '../world/d03Mouth';
 import { SHIMEN_R } from '../world/d03Shimen';
 import type { DetailRegion } from '../world/d03Detail';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
@@ -81,17 +84,28 @@ export class Shimen03 {
     const R = this.R, { nx, nz, wat } = R.d; if (!wat) return;
     const pos: number[] = [];
     const hv = (i: number, j: number) => wat[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)];
+    // 46.50（框邊跨河有一條暗線：框內外兩片水面差不到 1 m，中間的縫看得到底下）：離框邊 40 m 內的水面頂點，往框外那片水面（翡翠：本體內陸水；其他：外圈內陸水）
+    //   在同一點的高度漸變，框邊上剛好一樣高；框外那邊沒有水面就照舊
+    const outAt = R.name === 'feitsui' ? wlevAt : owatAt, ocg = R.name === 'feitsui' ? 20 : 24;
+    const outY = (x: number, z: number) => { let m = Infinity; for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const v = outAt(x + dx * ocg * 0.5, z + dz * ocg * 0.5); if (v === v && v < m) m = v; } return m; };
+    const edgeY = (x: number, z: number, y: number) => {
+      const e = Math.min(x - R.x0, R.x1 - x, z - R.z0, R.z1 - z); if (e >= 40) return y;
+      const oy = outY(x, z); if (oy === Infinity) return y;
+      const w = Math.max(0, e) / 40; return oy * (1 - w) + y * w;
+    };
     for (let j = 0; j + 2 < nz; j += 2) for (let i = 0; i + 2 < nx; i += 2) {
       const a = hv(i, j), b = hv(i + 2, j), c = hv(i, j + 2), d = hv(i + 2, j + 2);
       let n = 0, sm = 0; for (const v of [a, b, c, d]) if (v === v) { n++; sm += v; }
       if (!n) continue;
-      const av = sm / n, f = (v: number) => visualHeight(v === v ? v : av) + 0.3;
       const x0 = R.x0 + i * 8, z0 = R.z0 + j * 8, x1 = x0 + 16, z1 = z0 + 16;
-      pos.push(x0, f(a), z0, x0, f(c), z1, x1, f(b), z0, x1, f(b), z0, x0, f(c), z1, x1, f(d), z1);
+      const av = sm / n, f = (v: number, x: number, z: number) => edgeY(x, z, visualHeight(v === v ? v : av) + 0.3);
+      const ya = f(a, x0, z0), yb = f(b, x1, z0), yc = f(c, x0, z1), yd = f(d, x1, z1);
+      pos.push(x0, ya, z0, x0, yc, z1, x1, yb, z0, x1, yb, z0, x0, yc, z1, x1, yd, z1);
     }
     if (!pos.length) return;
     const g = new THREE.BufferGeometry(), nn = new Float32Array(pos.length); for (let k = 1; k < nn.length; k += 3) nn[k] = 1;
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.computeBoundingSphere();
+    g.setAttribute('aSea', new THREE.BufferAttribute(seaAttr(g.attributes.position.array), 1));      // 46.50：河口往海漸變
     const m = new THREE.Mesh(g, this.waterMat!); m.name = R.name + 'River'; m.layers.enable(2); this.group.add(m);
   }
   private material(tx: number, tz: number) {

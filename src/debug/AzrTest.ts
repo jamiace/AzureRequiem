@@ -237,6 +237,8 @@ export async function azrTest() {
       for (const [nm, p, t] of VIEWS) {
         camP.set(p[0], p[1], p[2]); camT.set(t[0], t[1], t[2]); pl.pos.set(p[0] - 200, p[1] + 300, p[2] - 200);
         await sleep(+(Q.get('wait') || 7000)); shots.push(await snap(g, nm));
+        // 46.50：?hide=名稱,名稱 每個視角再拍一張把這些物件（依 name）藏起來的（查畫面上某個東西是誰畫的）
+        if (Q.get('hide')) { const hn = (Q.get('hide') || '').split(','), hid: any[] = []; g.world.scene.traverse((o: any) => { if (hn.includes(o.name) && o.visible) { o.visible = false; hid.push(o); } }); await sleep(1500); shots.push(await snap(g, nm + '_hide')); for (const o of hid) o.visible = true; }
         // 46.47：每個視角的建築狀態（建好的塊數、棟數、還在建的塊、一幀的 draw call／三角形、雲的設定）
         const ci: any = city; const R = g.renderer;
         (out.vstat = out.vstat || []).push({ view: nm, chunks: ci?.chunks?.size, far: ci ? [...ci.chunks.values()].filter((c: any) => c.far).length : 0, bld: ci?.count?.(), building: ci?.building, clouds: (g as any).settings?.clouds, quality: (g as any).settings?.quality, calls: R.info.render.calls, trisK: Math.round(R.info.render.triangles / 1000) });

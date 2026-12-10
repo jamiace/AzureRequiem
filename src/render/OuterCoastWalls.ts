@@ -23,7 +23,7 @@ export class OuterCoastWalls {
     let BOT = -4; const SLOPE_H = 7, K = 1.1, ny = 1 / Math.hypot(1, K), kh = K / Math.hypot(1, K);
     const pos = new F32(), nor = new F32(), col = new F32();      // 46.48（記憶體）
     let rock = false;
-    const push = (x: number, y: number, z: number, nx: number, nz: number, c: number) => { pos.push(x, y, z); nor.push(nx * kh, ny, nz * kh); if (rock) col.push(c * 0.46, c * 0.46, c * 0.38); else col.push(c, c, c); };
+    const push = (x: number, y: number, z: number, nx: number, nz: number, c: number) => { pos.push(x, y, z); nor.push(nx * kh, ny, nz * kh); if (rock) { if (inland) col.push(c * 0.78, c * 0.92, c * 0.6); else col.push(c * 0.46, c * 0.46, c * 0.38); } else col.push(c, c, c); };      // 46.50：河谷的高岸是長滿植物的土坡，不是黑色岩壁（46.49 接河後外圈水位降低，黑帶露出更多）
     for (const L of SRC) {
       const n = L.length / 2; if (n < 2) continue;
       const Y = new Float32Array(n);

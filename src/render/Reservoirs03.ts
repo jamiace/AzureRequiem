@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RIVER_TINT_GLSL, riverTintUniforms } from './seaMask';
 import { groundHeight, visualHeight } from '../world/terrain';
 import { SHIMEN, SH_X0, SH_Z0, SH_X1, SH_Z1 } from '../world/d03Shimen';
 import { MeshCollider, structAdd } from '../world/meshCollider';
@@ -25,15 +26,21 @@ function bedTexture(): { tex: THREE.DataTexture; x0: number; z0: number; sx: num
   tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.needsUpdate = true;
   return { tex, x0: SH_X0, z0: SH_Z0, sx: SH_X1 - SH_X0, sz: SH_Z1 - SH_Z0 };
 }
+/** 46.50：目前海面的海水色（WorldView.applyWaterWeather 每次天氣更新時複製 Water 的 waterColor）：河口往海漸變的目標色 */
+export const U_SEA_COL = { value: new THREE.Color(0.012, 0.09, 0.2) };
+/** 46.50：河水色＝受光量 × RIV_BODY ＋ 天空反射 × RIV_RFL。海面畫的大河（淡水河、基隆河…）用 U_RIV_COL（WorldView 每幀依環境光算） */
+export const RIV_BODY_V = [0.030, 0.042, 0.024];
+export const U_RIV_COL = { value: new THREE.Color(0.03, 0.042, 0.024) };
+const RIV_GLSL = `#define RIV_BODY vec3(${RIV_BODY_V.join(', ')})\n#define RIV_RFL vec3(0.45, 0.52, 0.48)\n`;
 function lakeMaterial(prep: (m: THREE.MeshStandardMaterial) => void) {
   const m = new THREE.MeshStandardMaterial({ color: 0x18332d, roughness: 0.3, metalness: 0.0, envMapIntensity: 0.3 });      // 46.18b（ROG：白天水面像雪地）：反射壓低
   const uT = { value: 0 };
   const bed = bedTexture();
   const uBed = { value: bed ? bed.tex : null }, uBedOn = { value: bed ? 1 : 0 }, uBedBox = { value: new THREE.Vector4(bed?.x0 ?? 0, bed?.z0 ?? 0, bed?.sx ?? 1, bed?.sz ?? 1) };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uLT = uT; sh.uniforms.uD3Lamp = U_D3LAMP; sh.uniforms.tBed = uBed; sh.uniforms.uBedOn = uBedOn; sh.uniforms.uBedBox = uBedBox;
-    sh.vertexShader = 'varying vec3 vLW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vLW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = 'uniform float uLT; uniform float uD3Lamp; uniform sampler2D tBed; uniform float uBedOn; uniform vec4 uBedBox; varying vec3 vLW;\n' +
+    sh.uniforms.uLT = uT; sh.uniforms.uD3Lamp = U_D3LAMP; sh.uniforms.tBed = uBed; sh.uniforms.uBedOn = uBedOn; sh.uniforms.uBedBox = uBedBox; sh.uniforms.uSeaC = U_SEA_COL; riverTintUniforms(sh.uniforms);
+    sh.vertexShader = 'attribute float aSea; varying float vSea; varying vec3 vLW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vLW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSea = aSea;');
+    sh.fragmentShader = 'uniform float uLT; uniform float uD3Lamp; uniform sampler2D tBed; uniform float uBedOn; uniform vec4 uBedBox; uniform vec3 uSeaC; varying float vSea; varying vec3 vLW;\n' + RIV_GLSL + RIVER_TINT_GLSL +
       'float lNz(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5); return mix(mix(a, b, u.x), mix(c, d, u.x), u.y); }\n' +
       'vec2 lGrad(vec2 p) { float e = 0.15; return vec2(lNz(p + vec2(e, 0.0)) - lNz(p - vec2(e, 0.0)), lNz(p + vec2(0.0, e)) - lNz(p - vec2(0.0, e))) / (2.0 * e); }\n' +
       sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -50,11 +57,15 @@ function lakeMaterial(prep: (m: THREE.MeshStandardMaterial) => void) {
         vec3 wn = normalize(vec3(-g.x * amp, 1.0, -g.y * amp));
         normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz); }`).replace('#include <opaque_fragment>', `
       // 46.18b（ROG：遠處水面一片白、像雪地）：反射＋漫射的亮度上限；46.22：太陽的直接反光另外加（陽光下才有閃光），淺水透出湖底的黃褐色、岸邊一圈淺色
-      { vec3 base = totalDiffuse + reflectedLight.indirectSpecular;
-        float L = dot(base, vec3(0.299, 0.587, 0.114));
-        base *= min(1.0, 0.17 / max(L, 1e-4));
-        base *= vec3(0.72, 0.95, 0.93);
-        float irr = dot(totalDiffuse, vec3(0.299, 0.587, 0.114)) / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-4);
+      // 46.50（導演：河保留河水色，不要灰；河口往海漸變成海的藍）：原本反射的天空（灰白）壓到亮度上限後整片偏灰；
+      //   改成水體本身的深色、略濁的綠＋較弱的天空反射；aSea（離海沿水面 1200 m 內，tools/d03_water/mouth_blend.py）往海水色漸變
+      { float irr = dot(totalDiffuse, vec3(0.299, 0.587, 0.114)) / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-4);
+        vec3 rfl = reflectedLight.indirectSpecular;
+        float L = dot(rfl, vec3(0.299, 0.587, 0.114));
+        rfl *= min(1.0, 0.09 / max(L, 1e-4));
+        vec3 base = irr * RIV_BODY + rfl * RIV_RFL;
+        float sea = vSea; { float rt = riverTint(vLW.xz); if (rt >= 0.0) sea = 1.0 - rt; }      // 本體：讀河水色比例貼圖（和海面畫的大河同一張）；外圈：頂點的 aSea
+        base = mix(base, uSeaC + rfl * 0.35, sea);
         float sh = 1.0 - smoothstep(0.6, 10.0, lDep);
         base = mix(base, irr * vec3(0.105, 0.098, 0.066), sh * 0.75);
         base += irr * vec3(0.09, 0.088, 0.08) * (1.0 - smoothstep(0.0, 0.9, lDep)) * 0.6;

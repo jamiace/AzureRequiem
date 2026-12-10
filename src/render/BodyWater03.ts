@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { F32 } from './f32';
 import { WLEV, WLEV_HALF, WLEV_CG, wlevCell } from '../world/d03Wlev';
 import { OWAT, OWAT_HALF, owatCell } from '../world/d03OuterWater';
+import { mouthIn, seaAttr } from '../world/d03Mouth';
 
 interface WaterGrid { nt: number; T: number; cg: number; half: number; has: (ti: number, tj: number) => boolean; cell: (i: number, j: number) => number }
 
@@ -32,7 +33,8 @@ export class BodyWater03 {
       }
       if (!pos.length) continue;
       const g = new THREE.BufferGeometry(), nn = new Float32Array(pos.length); for (let k = 1; k < nn.length; k += 3) nn[k] = 1;
-      g.setAttribute('position', new THREE.BufferAttribute(pos.done(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.computeBoundingSphere();
+      const pa = pos.done(); g.setAttribute('position', new THREE.BufferAttribute(pa, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.computeBoundingSphere();
+      g.setAttribute('aSea', new THREE.BufferAttribute(seaAttr(pa), 1));      // 46.50：河口往海漸變
       const m = new THREE.Mesh(g, mat); m.name = which === 'body' ? 'bodyWater' : 'outerWater'; m.layers.enable(2); m.matrixAutoUpdate = false; this.group.add(m);
     }
   }
@@ -44,6 +46,9 @@ export class BodyWater03 {
       if (v === v) { any = true; if (v0 !== v0) v0 = v; else if (v !== v0) flat = false; } else all = false;
     }
     if (!any) return;
+    // 46.50：河口漸變範圍內的大方塊切細（頂點太稀，漸變會變成斜的色塊）
+    const cg = this.wg.cg, mx0 = -this.wg.half + i0 * cg, mz0 = -this.wg.half + j0 * cg;
+    if (all && flat && nw * cg > 100 && mouthIn(mx0, mz0, mx0 + nw * cg, mz0 + nh * cg)) flat = false;
     if (all && flat) { this.quad(pos, i0, j0, nw, nh, v0, v0, v0, v0); return; }
     if (nw <= 2 && nh <= 2) {
       // 四個角：角周圍（2 × 2 格）的最低水面；缺的用這片的最低

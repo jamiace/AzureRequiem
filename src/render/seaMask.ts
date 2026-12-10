@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U_D3C, U_D3G, D03_HALF } from './d03Tex';
+import { U_D3C, U_D3G, D03_HALF, U_RTINT, U_RTON } from './d03Tex';
 import { OCOAST_HALF } from '../world/d03OuterCoast';
 
 /**
@@ -16,6 +16,14 @@ export const U_SEAMASK = { value: 0 };
 export function seaMaskUniforms(u: Record<string, unknown>) {
   Object.assign(u, { tSmC: U_D3C, uSmG: U_D3G, tSmOI: U_OC.idx, tSmOL: U_OC.lay, uSmOOn: U_OC.on, uSmOn: U_SEAMASK });
 }
+/** 46.50：河水色比例（本體內、資料讀好：0＝海色 ～ 1＝河水色；其他地方 −1＝不知道） */
+export function riverTintUniforms(u: Record<string, unknown>) { Object.assign(u, { tRtint: U_RTINT, uRtOn: U_RTON }); }
+export const RIVER_TINT_GLSL = `uniform sampler2D tRtint; uniform float uRtOn;
+float riverTint(vec2 xz) {
+  if (uRtOn < 0.5 || abs(xz.x) > ${D03_HALF.toFixed(1)} || abs(xz.y) > ${D03_HALF.toFixed(1)}) return -1.0;
+  return 1.0 - texture2D(tRtint, (xz + ${D03_HALF.toFixed(1)}) / ${(2 * D03_HALF).toFixed(1)}).r;
+}
+`;
 export const SEA_MASK_GLSL = `uniform sampler2D tSmC; uniform vec4 uSmG; uniform sampler2D tSmOI; uniform highp sampler2DArray tSmOL; uniform float uSmOOn; uniform float uSmOn;
 bool seaIsLand(vec2 xz) {
   if (uSmOn < 0.5) return false;
