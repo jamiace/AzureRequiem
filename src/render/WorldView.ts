@@ -1,4 +1,5 @@
 import { CRATER_GLSL } from '../world/nukeCrater';
+import { F32 } from './f32';
 import { gpuPass } from './GpuCapture';
 import { BLAST_BRIGHTNESS, BLAST_LIGHT, BLAST_LIGHT_GLSL, HORIZON_GLSL } from './BlastLight';
 import { loadNightGalaxy, NIGHT_SKY, NIGHT_SKY_GLSL } from './NightSky';
@@ -35,7 +36,7 @@ import { perfRun } from '../world/perfLog';
 import { loadD03Outer } from '../world/d03Outer';
 import { OuterCoastWalls } from './OuterCoastWalls';
 import { SEA_MASK_GLSL, seaMaskUniforms, U_SEAMASK } from './seaMask';
-import { freeGroupAfterUpload } from './freeCpu';
+import { freeGroupAfterUpload, freeOnFirstRender, freeGeoAfterUpload } from './freeCpu';
 import { Ports03 } from './Ports03';
 import { Keelung03 } from './Keelung03';
 import { HsinchuDome03 } from './HsinchuDome03';
@@ -1838,6 +1839,7 @@ export class WorldView {
     // 46.15（逐幀追蹤：第三關進關時這段同步建了 82 塊地形，一幀卡 5.1～5.6 秒、讀取畫面整個凍住）：第三關改成分幀建，每幀最多約 35 ms
     let yc = 0;      // 46.38：分幀讓出的計數（細格 36 m 那塊約 800 ms，一幀做不完）
     const doPatch = function* (this: WorldView, P: typeof patches[number]): Generator<void, void, void> {
+      const gm0 = this.gndMeshes.length;      // 46.48：這一塊建出的地形網格（建完後釋放頂點陣列用）
       const isl = P.isl;
       const ext = isl.r * ISLAND_EXTENT * 2;       // 島嶼不再是圓形，網格要涵蓋它可能延伸到的範圍
       // 格距約 80 公尺（低畫質約 2 倍）：侵蝕刻出的溝谷最細約 420 公尺，要有五格左右才畫得出來，也才和碰撞用的高度對得上
@@ -2182,6 +2184,8 @@ export class WorldView {
         surf.frustumCulled = false; surf.renderOrder = -3.9;
         this.scene.add(surf); this.mirrorHide.push(surf);
       }
+      // 46.48（記憶體）：這塊建完了，畫過一次之後丟掉 CPU 端的頂點陣列（原本只在出擊預熱時釋放一次，之後才建好的塊一直留著）
+      if (D3) for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; freeOnFirstRender(gm, (gm.userData.lods as GroundLods | undefined)?.idx); }
     };
     const finish = () => { if (D3 && !this.low) { const wb = () => this.buildCoastWalls(); loadD03Wlev().then(wb, wb); } if (D3) this.buildFarRing(); };      // 46.42：岸壁的牆腳要內陸水面的高度
     if (!D3) { for (const P of patches) { const it = doPatch.call(this, P); while (!it.next().done); } finish(); return; }
@@ -2272,7 +2276,7 @@ export class WorldView {
     void pend;
   }
   private buildCoastWalls() {
-    const C = d03Coast(), pos: number[] = [], col: number[] = [], nor: number[] = [];
+    const C = d03Coast(), pos = new F32(), col = new F32(), nor = new F32();      // 46.48（記憶體）
     const fb = D03_FINE_BOX, BOT = -4, STEP = 9;
     const push = (x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number) => { pos.push(x, y, z); nor.push(nx, ny, nz); col.push(r, g, b); };
     for (const pl of C.polys) {
@@ -2315,10 +2319,10 @@ export class WorldView {
     }
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeBoundingSphere(); g.userData.releasable = true;
+    g.setAttribute('position', new THREE.BufferAttribute(pos.done(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor.done(), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col.done(), 3));
+    g.computeBoundingSphere(); g.userData.releasable = true; freeGeoAfterUpload(g);      // 46.48：上傳後丟掉 CPU 端陣列（建好時常已過了出擊預熱的釋放）
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     m.onBeforeCompile = (sh) => {
       d03GeoUniforms(sh.uniforms);

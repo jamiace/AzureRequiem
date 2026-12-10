@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { F32 } from './f32';
 import { WLEV, WLEV_HALF, WLEV_CG, wlevCell } from '../world/d03Wlev';
 import { OWAT, OWAT_HALF, owatCell } from '../world/d03OuterWater';
 
@@ -24,19 +25,19 @@ export class BodyWater03 {
     if (which === 'body' ? !WLEV.ready : !OWAT.ready) return;
     const W = this.wg, T = W.T, G = which === 'body' ? 16 : 6, nc = Math.ceil(W.nt / G);
     for (let cj = 0; cj < nc; cj++) for (let ci = 0; ci < nc; ci++) {
-      const pos: number[] = [];
+      const pos = new F32();      // 46.48（記憶體）
       for (let tj = cj * G; tj < Math.min(W.nt, (cj + 1) * G); tj++) for (let ti = ci * G; ti < Math.min(W.nt, (ci + 1) * G); ti++) {
         if (!W.has(ti, tj)) continue;
         this.node(pos, ti * T, tj * T, T, T);
       }
       if (!pos.length) continue;
       const g = new THREE.BufferGeometry(), nn = new Float32Array(pos.length); for (let k = 1; k < nn.length; k += 3) nn[k] = 1;
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.computeBoundingSphere();
+      g.setAttribute('position', new THREE.BufferAttribute(pos.done(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.computeBoundingSphere();
       const m = new THREE.Mesh(g, mat); m.name = which === 'body' ? 'bodyWater' : 'outerWater'; m.layers.enable(2); m.matrixAutoUpdate = false; this.group.add(m);
     }
   }
   /** (i0, j0) 起、nw × nh 格的方塊 */
-  private node(pos: number[], i0: number, j0: number, nw: number, nh: number) {
+  private node(pos: F32, i0: number, j0: number, nw: number, nh: number) {
     let any = false, all = true, v0 = NaN, flat = true;
     for (let j = j0; j < j0 + nh; j++) for (let i = i0; i < i0 + nw; i++) {
       const v = this.wg.cell(i, j);
@@ -56,7 +57,7 @@ export class BodyWater03 {
     else if (hw) { this.node(pos, i0, j0, hw, nh); this.node(pos, i0 + hw, j0, nw - hw, nh); }
     else { this.node(pos, i0, j0, nw, hh); this.node(pos, i0, j0 + hh, nw, nh - hh); }
   }
-  private quad(pos: number[], i0: number, j0: number, nw: number, nh: number, a: number, b: number, c: number, d: number) {
+  private quad(pos: F32, i0: number, j0: number, nw: number, nh: number, a: number, b: number, c: number, d: number) {
     const cg = this.wg.cg, x0 = -this.wg.half + i0 * cg, z0 = -this.wg.half + j0 * cg, x1 = x0 + nw * cg, z1 = z0 + nh * cg;
     pos.push(x0, a, z0, x0, c, z1, x1, b, z0, x1, b, z0, x0, c, z1, x1, d, z1);
     this.quads++;

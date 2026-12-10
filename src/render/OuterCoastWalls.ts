@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { F32 } from './f32';
 import { OCOAST, outerCoastDist } from '../world/d03OuterCoast';
 import { OWAT, outerInlandDist, owatAt } from '../world/d03OuterWater';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
@@ -20,7 +21,7 @@ export class OuterCoastWalls {
     const wy = (x: number, z: number, nx: number, nz: number) => { if (!inland) return 0; let m = Infinity;
       for (const d of [6, 18, 36]) { const v = owatAt(x + nx * d, z + nz * d); if (v === v && v < m) m = v; } return m === Infinity ? 0 : m; };
     let BOT = -4; const SLOPE_H = 7, K = 1.1, ny = 1 / Math.hypot(1, K), kh = K / Math.hypot(1, K);
-    const pos: number[] = [], nor: number[] = [], col: number[] = [];
+    const pos = new F32(), nor = new F32(), col = new F32();      // 46.48（記憶體）
     let rock = false;
     const push = (x: number, y: number, z: number, nx: number, nz: number, c: number) => { pos.push(x, y, z); nor.push(nx * kh, ny, nz * kh); if (rock) col.push(c * 0.46, c * 0.46, c * 0.38); else col.push(c, c, c); };
     for (const L of SRC) {
@@ -44,9 +45,9 @@ export class OuterCoastWalls {
     }
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(pos.done(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor.done(), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col.done(), 3));
     g.computeBoundingSphere();
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     m.onBeforeCompile = (sh) => {

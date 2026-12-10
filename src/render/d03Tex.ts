@@ -404,6 +404,8 @@ function loadD03Roads() {
       ot.minFilter = THREE.LinearMipmapLinearFilter; ot.magFilter = THREE.LinearFilter; ot.generateMipmaps = true; ot.anisotropy = 16; ot.needsUpdate = true;
       if (!uploadOk(ot) || !uploadOk(arr)) { ot.dispose(); arr.dispose(); ROADS.failed = true; return; }      // 上傳失敗：不畫道路，地面照衛星底色
       U_D3R.value = ot; U_D3RT.value = arr; U_D3G.value.w = 1; if (mp) U_D3MK.value = 1;
+      // 46.48（記憶體）：上面 uploadOk 已經上傳到顯示卡，這兩張之後不會再更新：馬上丟掉 CPU 端資料（原本留到出擊預熱後才釋放，進關時多占約 190 MB）
+      if (texRenderer) for (const t of [arr, ot] as any[]) { const p: any = texRenderer.properties.get(t); if (p && p.__webglInit && p.__version === t.version) { t.image.data = new Uint8Array(0); t.userData.released = true; } }
       const mb = (n: number) => (n / 1048576).toFixed(0);
       console.info(`[d03] 道路貼圖：${list.length}／${ntx * ntz} 個區塊、${layers} 層，約 ${mb(data.length + ov.length * 4 / 3)} MB（整張上傳約 ${mb(nx * nz * (2 * 4 / 3 + 4))} MB）`);
     } catch (e) { console.warn('[d03] roads', e); ROADS.failed = true; }

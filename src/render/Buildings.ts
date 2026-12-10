@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { F32 } from './f32';
 import { freeGeoAfterUpload } from './freeCpu';
 import { D03_AIRFIELDS } from '../world/d03Airports';
 let AFB: number[] | null = null;
@@ -539,7 +540,7 @@ export class CityBuildings {
   }
   /** 把一群建築的外形擠出成一個網格（牆＋平屋頂） */
   private *mesh(S: D03Struct, ids: number[], done: (m: THREE.Mesh) => void, far = false): BuildJob {
-    const pos: number[] = [], nor: number[] = [], col: number[] = [], loc: number[] = [], inf: number[] = [], des: number[] = [], sm: number[] = [];
+    const pos = new F32(), nor = new F32(), col = new F32(), loc = new F32(), inf = new F32(), des = new F32(), sm = new F32();      // 46.48：不用 number[]（記憶體）
     const c = new THREE.Color(), BS = DESTRUCT.bSlot;
     let cnt = 0;
     for (const i of ids) {
@@ -573,13 +574,13 @@ export class CityBuildings {
       for (const t of tri) for (const k of [t[0], t[2], t[1]]) { pos.push(pts[k].x, top, pts[k].y); nor.push(0, 1, 0); col.push(c.r, c.g, c.b); loc.push(ang, wallH); inf.push(seed, kind, 1, wallH); sm.push(small); des.push(ds >= 0 ? ds + 2 : 0, ds >= 0 ? top - base : 0); }
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); yield;
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); yield;
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); yield;
-    g.setAttribute('aLoc', new THREE.Float32BufferAttribute(loc, 2)); yield;
-    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(inf, 4)); yield;
-    g.setAttribute('aDes', new THREE.Float32BufferAttribute(des, 2)); yield;
-    g.setAttribute('aSm', new THREE.Float32BufferAttribute(sm, 1)); yield;
+    g.setAttribute('position', new THREE.BufferAttribute(pos.done(), 3)); yield;
+    g.setAttribute('normal', new THREE.BufferAttribute(nor.done(), 3)); yield;
+    g.setAttribute('color', new THREE.BufferAttribute(col.done(), 3)); yield;
+    g.setAttribute('aLoc', new THREE.BufferAttribute(loc.done(), 2)); yield;
+    g.setAttribute('aInfo', new THREE.BufferAttribute(inf.done(), 4)); yield;
+    g.setAttribute('aDes', new THREE.BufferAttribute(des.done(), 2)); yield;
+    g.setAttribute('aSm', new THREE.BufferAttribute(sm.done(), 1)); yield;
     g.computeBoundingSphere(); freeGeoAfterUpload(g);      // 46.48：上傳到顯示卡後丟掉 CPU 端的頂點陣列
     const m = new THREE.Mesh(g, this.mat);
     m.receiveShadow = true; m.userData.n = ids.length; m.matrixAutoUpdate = false;

@@ -32,3 +32,22 @@ export function freeTexAfterUpload(t: THREE.Texture) {
     (tx as any).onUpdate = prev || null;
   };
 }
+/**
+ * 46.48：已經在場景裡、可能已經上傳過的網格（例如分幀建的地形塊：建到一半就加進場景，後面的步驟還會讀頂點）。
+ *   建完才呼叫：下一次真的畫到它之後（屬性都已上傳）丟掉頂點陣列；之後才第一次用到的索引（地形 LOD）上傳時丟。
+ *   只處理 userData.releasable 的幾何（出擊預熱後本來就會釋放的那些；這裡讓之後才建好的也一樣釋放）。
+ */
+const NOOP = () => { /* 已處理 */ };
+export function freeOnFirstRender(m: THREE.Mesh, extraIdx: (THREE.BufferAttribute | null | undefined)[] = []) {
+  const g = m.geometry as THREE.BufferGeometry; if (!g || !g.userData.releasable || g.userData.released) return;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  if (!g.boundingBox) g.computeBoundingBox();
+  for (const ix of extraIdx) if (ix && ix !== g.index) ix.onUpload(freeArr as any);
+  m.onAfterRender = function () {
+    m.onAfterRender = NOOP;
+    if (g.userData.released) return;
+    for (const k in g.attributes) { const a = g.attributes[k] as any; if (a && a.isBufferAttribute && !a.isInterleavedBufferAttribute && a.array && a.array.length) a.array = new a.array.constructor(0); }
+    const ix: any = g.index; if (ix && ix.array && ix.array.length) ix.array = new ix.array.constructor(0);
+    g.userData.released = true;
+  } as any;
+}
