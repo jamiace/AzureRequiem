@@ -4,7 +4,7 @@ import { regFx } from './fxOrder';
 import { measureWings, buildVaporSheets, vaporSheetMaterial, VAPOR_K } from './wingVapor';
 import { afterburnerMaterial, afterburnerMesh, afterburnerParams, applyAfterburner, nightAmount, nozzlesFor } from './Afterburner';
 import MODEL_META from '../../assets/models/models.json';
-import { gltfInstance, tintMaterial } from './GltfModels';
+import { gltfInstance, tintMaterial, addAircraftNight } from './GltfModels';
 import { AircraftDefinition, Faction } from '../data/aircraft';
 import { AircraftState } from '../flight/FlightPhysics';
 import { DEG, clamp, lerp } from '../core/math';
@@ -293,6 +293,7 @@ class Builder {
       glow: (this.glowMat = new THREE.MeshBasicMaterial({ color: 0x40160a, side: THREE.DoubleSide })),
       intake: new THREE.MeshPhongMaterial({ color: 0x15181c, shininess: 8, side: THREE.DoubleSide }),
     };
+    for (const m of Object.values(mats)) addAircraftNight(m);      // 46.75：夜間機體月光（備用的程序模型也一樣；glow 是 Basic，不受影響）
     const pt = panelTexture();
     for (const k of ['body', 'dark', 'accent']) (mats[k] as THREE.MeshPhongMaterial).map = pt;      // 蒙皮分割線與使用痕跡
     for (const k of Object.keys(this.parts)) group.add(new THREE.Mesh(mergeGeoms(this.parts[k]), mats[k]));
@@ -311,6 +312,7 @@ class Builder {
   }
   buildMesh(key: MatKey, color: number) {
     const m = new THREE.Mesh(mergeGeoms(this.parts[key]), new THREE.MeshPhongMaterial({ color, flatShading: false, shininess: 42, specular: 0x30343a }));
+    addAircraftNight(m.material as THREE.Material);      // 46.75
     return m;
   }
 }

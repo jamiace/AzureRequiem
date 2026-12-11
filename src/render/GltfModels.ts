@@ -98,6 +98,34 @@ function smudgeRough(): THREE.Texture {
 /** 45.28：機體補光的顏色與強度（WorldView 每幀依天光、日光設定） */
 export const SKIN_FILL = { value: new THREE.Color(0, 0, 0), k: 1 };
 (globalThis as any).__skinFill = SKIN_FILL;
+/**
+ * 46.75（導演：夜晚飛機太暗，要反射月光、比地面亮很多）：機體專用的夜間月光（WorldView 每幀由 skyLight.aircraftNight 設定）。
+ *   uAcMoonDir：世界座標方向；uAcMoonCol：顏色 × 強度（白天是 0）；uAcAmb：間接光（天光、環境反射、補光）的倍率（白天是 1）。
+ *   只有機體材質吃這組值，地面、城市、海面、特效不受影響
+ */
+export const AC_NIGHT_U = { uAcMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uAcMoonCol: { value: new THREE.Color(0, 0, 0) }, uAcAmb: { value: 1 } };
+const AC_NIGHT_GLSL = `
+        if (uAcMoonCol.r + uAcMoonCol.g + uAcMoonCol.b > 0.0) {
+          reflectedLight.indirectDiffuse *= uAcAmb; reflectedLight.indirectSpecular *= uAcAmb;
+          IncidentLight acMoon; acMoon.direction = normalize((viewMatrix * vec4(uAcMoonDir, 0.0)).xyz); acMoon.color = uAcMoonCol; acMoon.visible = true;
+          RE_Direct(acMoon, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+        }`;
+// 已加上夜間月光的材質（不用 userData 記：clone() 會複製 userData，卻不會複製 onBeforeCompile）
+const AC_PATCHED = new WeakSet<THREE.Material>();
+/** 給不經過 toSkin 的機體材質（座艙玻璃、備用的程序模型）加上夜間月光；已加過的不重複 */
+export function addAircraftNight(m: THREE.Material) {
+  if (!m || AC_PATCHED.has(m) || !((m as any).isMeshStandardMaterial || (m as any).isMeshPhongMaterial)) return;
+  AC_PATCHED.add(m);
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = function (sh, r) {
+    prev.call(this, sh, r);
+    Object.assign(sh.uniforms, AC_NIGHT_U);
+    sh.fragmentShader = 'uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + AC_NIGHT_GLSL);
+  };
+  const ck = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => ck() + '|acNight';
+  m.needsUpdate = true;
+}
 /** 標準材質 → 物理材質（保留貼圖與顏色），加上蒙皮的設定 */
 function toSkin(mat: THREE.MeshStandardMaterial, reflectK = 1): THREE.MeshPhysicalMaterial {
   let pm: THREE.MeshPhysicalMaterial;
@@ -114,13 +142,14 @@ function toSkin(mat: THREE.MeshStandardMaterial, reflectK = 1): THREE.MeshPhysic
     const prev = pm.onBeforeCompile;
     pm.onBeforeCompile = function (sh, r) {
       prev.call(this, sh, r);
-      sh.uniforms.uSkinFill = SKIN_FILL;
-      sh.fragmentShader = 'uniform vec3 uSkinFill;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.indirectDiffuse += uSkinFill * diffuseColor.rgb * RECIPROCAL_PI * (0.35 + 0.65 * max(dot(normal, normalize(vViewPosition)), 0.0));`);
+      sh.uniforms.uSkinFill = SKIN_FILL; Object.assign(sh.uniforms, AC_NIGHT_U);
+      sh.fragmentShader = 'uniform vec3 uSkinFill; uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.indirectDiffuse += uSkinFill * diffuseColor.rgb * RECIPROCAL_PI * (0.35 + 0.65 * max(dot(normal, normalize(vViewPosition)), 0.0));` + AC_NIGHT_GLSL);      // 46.75：夜間機體月光（補光之後，補光也乘夜間倍率）
     };
     const ck = pm.customProgramCacheKey.bind(pm);
-    pm.customProgramCacheKey = () => ck() + '|skinFill';
+    pm.customProgramCacheKey = () => ck() + '|skinFill|acNight'; AC_PATCHED.add(pm);
   }
+  addAircraftNight(pm);      // 46.75：特別塗裝的複製材質（clone 不帶 onBeforeCompile）也要有夜間月光；已經有的不重複
   pm.userData.skinOwnRough = !!pm.roughnessMap; pm.userData.skinOwnMetal = !!pm.metalnessMap;
   if (pm.userData.skinBumpMap || (pm.bumpMap && pm.bumpMap === pm.map)) { pm.bumpMap = null; pm.userData.skinBumpMap = false; }      // 拿掉刻線效果
   if (!pm.normalMap) { pm.normalMap = brushedNormal(); pm.userData.skinMicro = true; }
@@ -162,7 +191,7 @@ function prepare(root: THREE.Group, aircraft: boolean, keepTex = aircraft) {
       // 第 41.35 版：雙面的半透明材質（座艙玻璃）three.js 預設分兩次畫（先背面再正面），每次都把材質標成「要更新」，
       //   每幀重算著色器參數兩次並產生大量垃圾（使用者的效能錄製檔）。玻璃改成一次畫完
       if (mat.transparent) mat.forceSinglePass = true;
-      if (glass) { mat.metalness = 0.85; mat.roughness = 0.08; mat.envMapIntensity = 1.6; }
+      if (glass) { mat.metalness = 0.85; mat.roughness = 0.08; mat.envMapIntensity = 1.6; if (aircraft) addAircraftNight(mat); }      // 46.75：座艙玻璃也反射夜間月光
       else {
         // 機體蒙皮：低反光的漆面，帶一點金屬感，讓天空的反射看得出曲面
         // 原始模型多半把金屬度設得很高（沒有金屬度貼圖時整架像鏡子），統一成戰機塗裝的質感

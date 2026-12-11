@@ -6,7 +6,7 @@
 declare const process: any; declare const require: any;
 import * as THREE from 'three';
 import { solarLighting } from '../src/render/AtmosphereCycle';
-import { skyBlend, sceneLights, moonLight, skinFill, envParams, skyHorizon, SUN_K, AMB_K, NIGHT_TINT, NIGHT_AMBIENT, HEMI_GLOW, type SkyPreset } from '../src/render/skyLight';
+import { skyBlend, sceneLights, moonLight, skinFill, envParams, skyHorizon, aircraftNight, AC_NIGHT, SUN_K, AMB_K, NIGHT_TINT, NIGHT_AMBIENT, HEMI_GLOW, type SkyPreset } from '../src/render/skyLight';
 import { d03LampForHour } from '../src/render/d03Tex';
 
 const fs = require('fs');
@@ -175,6 +175,8 @@ const gm = src('src/render/GltfModels.ts'), md = src('src/render/models.ts');
 for (const [name, s] of [['GltfModels.ts', gm], ['models.ts', md]] as const) check(!/U_D3LAMP|uNightAmount|NIGHT_SKY|nightBase|isNight|d03LampForHour/.test(s), `${name} 的機體材質有夜晚開關`);
 check(/skyBlend\(a, b, mix, hour, solarMix\)/.test(wv) && /sceneLights\(w, this\.sunDir\.y, this\.skyGlow\)/.test(wv) && /envParams\(this\.weather, this\.sunDir\.y, this\.skyGlow\)/.test(wv) && /skinFill\(SKIN_FILL\.value, this\.hemi\.color, this\.hemi\.intensity, this\.sun\.color, this\.sun\.intensity, SKIN_FILL\.k\)/.test(wv) && /moonLight\(this\.sunDir\.y/.test(wv), 'WorldView 沒有用 skyLight 的函式');
 check(/uniform vec3 uSkinFill;/.test(gm) && /reflectedLight\.indirectDiffuse \+= uSkinFill/.test(gm), 'GltfModels 的 uSkinFill 著色器不見了');
+check(/AC_NIGHT_GLSL/.test(gm) && /RE_Direct\(acMoon,/.test(gm) && /addAircraftNight\(mat\)/.test(gm) && /addAircraftNight\(pm\)/.test(gm) && /addAircraftNight\(m\)/.test(md), '46.75 機體夜間月光的著色器（蒙皮、座艙玻璃、程序模型）不見了');
+check(/aircraftNight\(this\.sunDir, sky\.w\.sunColor, moon, solarMix, this\.cgStorm\)/.test(wv) && /AC_NIGHT_U\.uAcMoonCol\.value\.copy\(an\.col\)/.test(wv), 'WorldView 沒有用 skyLight.aircraftNight 設定機體夜間月光');
 let lampJump = 0; for (let m = 1; m < 24 * 60; m++) lampJump = Math.max(lampJump, Math.abs(d03LampForHour(m / 60) - d03LampForHour((m - 1) / 60)));
 check(lampJump < 0.04, `路燈每分鐘變化 ${lampJump.toFixed(3)}`);
 
@@ -216,6 +218,73 @@ check(lampJump < 0.04, `路燈每分鐘變化 ${lampJump.toFixed(3)}`);
   }
   { const n = amb('clear', 12, false); check(br(n.ac) / br(n.ter) > 0.6 && br(n.ac) / br(n.ter) < 1.8, `12:00 飛機與地面色相差太多`); }
   { const n = amb('clear', 22, false); check(br(n.ac) > 1 && br(n.ter) > 1, `22:00 夜晚應該都是藍色調`); }
+}
+
+// 8. 46.75（導演：「夜晚飛機太暗，要反射月光；夜裡飛機要比地面亮很多很多」）：機體專用的夜間月光（skyLight.aircraftNight）。
+//   同一個法線（朝機體月光方向）、同一個反照率（0.5）下，機體受光面 vs 地面受光面的亮度（線性；機體另列經 ACES 色調對應後的畫面值，地面不經色調對應）。
+//   機體 = 場景直射光（夜裡是月光）＋（天光＋補光 uSkinFill＋環境反射圖漫射）× amb ＋ 機體月光；地面 = 場景直射光＋天光（法線）＋ 1.6 × 朝上天光，× 地面亮度係數 gk
+{
+  const REF_FLAT: Record<string, number> = { clear: 1.408, cloudy: 1.266, dusk: 0.6425, storm: 1.104 };
+  check(/const REF_FLAT: Record<string, number> = \{ clear: 1\.408, cloudy: 1\.266, dusk: 0\.6425, storm: 1\.104 \};/.test(wv), 'REF_FLAT 和 WorldView.ts 不同');
+  const lin = (h: number) => new THREE.Color().setHex(h).convertSRGBToLinear();
+  const ALB = 0.5, EXPO = 1.05;
+  const aces = (x: number) => { const v = x * EXPO / 0.6; return Math.min(1, (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081)); };
+  const lit = (id: string, t: number) => {
+    const a = WEATHER[id], sky = skyBlend(a, a, 1, t, 1), n = now(id, t), L = sceneLights(sky.w, sky.sun.y, sky.glow);
+    const m = solarLighting((t + 11.1) % 24), moon = new THREE.Vector3(m.x, m.y, m.z).normalize();
+    const an = aircraftNight(sky.sun, sky.w.sunColor, moon, 1, STORM[id]);
+    // 受光面的法線：朝機體月光方向，或朝太陽（仰角同樣墊到 ≥ 0.42），取機體比較亮的那個（晨昏是太陽那側、夜裡是月光那側）；地面用同一個法線
+    const r1 = litN(an.dir.clone()), r2 = litN(new THREE.Vector3(sky.sun.x, Math.max(sky.sun.y, 0.42), sky.sun.z).normalize());
+    return r1.a >= r2.a ? r1 : r2;
+    function litN(N: THREE.Vector3) {
+    const hemi = (nm: THREE.Vector3) => L.hemiGround.clone().lerp(L.hemiSky, 0.5 + 0.5 * nm.y).multiplyScalar(L.hemiI);
+    const direct = n.sunCol.clone().multiplyScalar(n.sunI * Math.max(0, N.dot(n.litDir)));
+    const e = envParams(sky.w, sky.sun.y, sky.glow);
+    const env = lin(e.top).multiplyScalar(0.25).add(lin(e.horizon).multiplyScalar(0.5)).add(e.bottom.clone().multiplyScalar(0.25)).multiplyScalar(sky.envIntensity * e.skyMul * Math.PI);
+    const ind = hemi(N).add(n.fill).add(env);
+    const acOld = direct.clone().add(ind), acNew = direct.clone().add(ind.clone().multiplyScalar(an.amb)).add(an.col.clone().multiplyScalar(Math.max(0, N.dot(an.dir))));
+    const se = Math.max(0.15, sky.sun.y), flat = sky.w.ambient * AMB_K + sky.w.sunIntensity * SUN_K * se, gk = clamp01(REF_FLAT[id] / flat);
+    const ground = direct.clone().add(hemi(N)).add(hemi(new THREE.Vector3(0, 1, 0)).multiplyScalar(1.6)).multiplyScalar(gk);
+    const k = ALB / Math.PI;
+    return { el: sky.sunEl, moonEl: Math.asin(moon.y) * 180 / Math.PI, an: { w: an.w, amb: an.amb, col: an.col.clone() }, g: lum(ground) * k, o: lum(acOld) * k, a: lum(acNew) * k, sa: aces(lum(acNew) * k), so: aces(lum(acOld) * k) };
+    }
+  };
+  function clamp01(v: number) { return Math.max(0.5, Math.min(1.5, v)); }
+  console.log(`夜間機體受光面 vs 地面受光面（clear；同法線、反照率 ${ALB}；AC_NIGHT moon ${AC_NIGHT.moon} amb ${AC_NIGHT.amb} lowMoon ${AC_NIGHT.lowMoon}）`);
+  console.log('時刻   太陽   月亮  | 權重 | 地面    | 機體 舊  新     | 比值 舊  新   | 畫面（機體經 ACES）舊 新 比值');
+  const rows: [number, ReturnType<typeof lit>][] = [];
+  for (let t = 17; t <= 31.0 + 1e-9; t += 0.5) {
+    const h = t % 24, r = lit('clear', h); rows.push([h, r]);
+    console.log(`${hm(h)} ${r.el.toFixed(1).padStart(6)}° ${r.moonEl.toFixed(1).padStart(5)}° | ${r.an.w.toFixed(2)} | ${r.g.toFixed(4)} | ${r.o.toFixed(4)} ${r.a.toFixed(4)} | ${(r.o / r.g).toFixed(2).padStart(5)} ${(r.a / r.g).toFixed(2).padStart(6)} | ${r.so.toFixed(3)} ${r.sa.toFixed(3)} ${(r.sa / r.g).toFixed(2)}`);
+  }
+  // 19:00～05:00：機體受光面 ≥ 地面 4 倍（四種天氣都量）
+  for (const id of Object.keys(WEATHER)) for (let t = 19; t <= 29 + 1e-9; t += 0.5) {
+    const r = lit(id, t % 24);
+    check(r.a >= 4 * r.g, `${id} ${hm(t % 24)} 機體受光面只有地面的 ${(r.a / r.g).toFixed(2)} 倍（< 4）`);
+  }
+  // 連續：晨昏到夜裡（太陽 10° 以下）相鄰 30 分鐘機體受光面變化不超過 25%；每分鐘不超過 3%（沒有跳變）
+  for (let i = 1; i < rows.length; i++) {
+    const [h0, p] = rows[i - 1], [h1, c] = rows[i];
+    if (p.el < 10 || c.el < 10) check(Math.abs(c.a - p.a) / Math.max(c.a, p.a) <= 0.25, `${hm(h0)}→${hm(h1)} 機體受光面變化 ${(Math.abs(c.a - p.a) / Math.max(c.a, p.a) * 100).toFixed(0)}% > 25%`);
+  }
+  for (const id of Object.keys(WEATHER)) {
+    let worst = 0, at = '', p = lit(id, 17);
+    for (let m = 17 * 60 + 1; m <= 31 * 60; m++) {
+      const c = lit(id, (m / 60) % 24);
+      if (c.el < 10 || p.el < 10) { const d = Math.abs(c.a - p.a) / Math.max(c.a, p.a); if (d > worst) { worst = d; at = hm((m / 60) % 24); } }
+      p = c;
+    }
+    console.log(`  ${id}：太陽 10° 以下時，機體受光面每分鐘最大變化 ${(worst * 100).toFixed(2)}%（${at}）`);
+    check(worst < 0.03, `${id} 機體夜間受光每分鐘變化 ${(worst * 100).toFixed(2)}%（${at}）：有跳變`);
+  }
+  // 太陽 +10° 以上沒有機體夜間光：倍率 1、顏色 0 → 機體光照和 46.74 完全一樣；08:00～16:00 另外逐 15 分鐘確認
+  for (const id of Object.keys(WEATHER)) for (let m = 4 * 60; m <= 20.5 * 60; m++) {
+    const t = m / 60, r = lit(id, t);
+    if (r.el >= 10) check(r.an.amb === 1 && r.an.col.r === 0 && r.an.col.g === 0 && r.an.col.b === 0 && r.a === r.o, `${id} ${hm(t)} 太陽 ${r.el.toFixed(1)}° 機體就有夜間月光`);
+  }
+  let dayDiff = 0; for (const id of Object.keys(WEATHER)) for (let t = 8; t <= 16 + 1e-9; t += 0.25) { const r = lit(id, t); dayDiff = Math.max(dayDiff, Math.abs(r.a - r.o)); }
+  console.log(`  08:00～16:00 四種天氣：機體受光面 新－舊 最大差 ${dayDiff}`);
+  check(dayDiff === 0, '白天機體光照變了');
 }
 
 if (fails) { console.log(`aclight-test 失敗 ${fails} 項`); process.exit(1); }
