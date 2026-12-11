@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { regFx } from './fxOrder';
+import { measureWings, buildVaporSheets, vaporSheetMaterial, VAPOR_K } from './wingVapor';
 import MODEL_META from '../../assets/models/models.json';
 import { gltfInstance, tintMaterial } from './GltfModels';
 import { AircraftDefinition, Faction } from '../data/aircraft';
@@ -25,9 +26,12 @@ export interface AircraftModel {
   setSweep?(t: number): void;
   /** 翼尖的位置標記（左、右）：掛在實際的翼尖上（F-14 掛在可動的主翼上，會跟著後掠），尾跡從這裡拉出 */
   wingtips?: THREE.Object3D[];
-  /** 機翼上方凝結雲的噴發點（沿機翼前緣，從模型量出來） */
-  vapor?: THREE.Object3D[];
-  /** 第 41.28 版：尾翼（水平尾翼、垂直尾翼）與鴨翼上的凝結雲噴發點（每個舵面中央上方一點） */
+  /**
+   * 第 46.xx 版：機翼（含翼套、邊條）、水平尾翼、鴨翼上方的凝結雲：貼著上表面的整片網格（見 wingVapor.ts），掛在各自的零件上
+   *   （F-14 外翼跟著後掠、尾翼鴨翼跟著偏轉）。mats[0] = 左側、mats[1] = 右側（左右的負荷不同）
+   */
+  vaporSheets?: { meshes: THREE.Mesh[]; mats: THREE.ShaderMaterial[] };
+  /** 第 41.28 版：垂直尾翼上的凝結雲噴發點（泡在邊條渦流裡；主翼、水平尾翼、鴨翼改成整片網格，見 vaporSheets） */
   vapor2?: { o: THREE.Object3D; kind: string }[];
 }
 
@@ -694,7 +698,40 @@ export function buildAircraftModel(def: AircraftDefinition, _faction?: Faction, 
     for (const w of wings) w.rotation.y = -ang * w.userData.sign;      // 右翼負轉 = 向後掠
   };
   setSweep(0);
-  return finishModel(def, group, wings, setSweep, b.surfaces, b.glowMat);
+  const fm = finishModel(def, group, wings, setSweep, b.surfaces, b.glowMat);
+  // 第 46.xx 版：程序化模型（外部模型沒載到時的備用）也從自己的幾何量出機翼，凝結雲一樣是整片
+  try {
+    let c = PROC_VAPOR.get(def.modelAsset);
+    if (!c) { const parts = vaporSheetsFor(group, wings, []); c = parts.map((p) => ({ wi: wings.indexOf(p.holder), side: p.side, geo: p.geo })); PROC_VAPOR.set(def.modelAsset, c); }
+    attachVaporSheets(fm, c.map((p) => ({ holder: p.wi >= 0 ? wings[p.wi] : group, side: p.side, geo: p.geo })));
+  } catch { /* 量不到就不畫 */ }
+  return fm;
+}
+const PROC_VAPOR = new Map<string, { wi: number; side: number; geo: THREE.BufferGeometry }[]>();
+/** 主翼＋水平尾翼＋鴨翼的凝結雲網格（模型座標；主翼必須是全展開的姿勢） */
+function vaporSheetsFor(root: THREE.Object3D, wings: THREE.Object3D[], surfaces: Surface[]) {
+  const parts = buildVaporSheets(root, wings, measureWings(root, wings), VAPOR_K.wing);
+  for (const sf of surfaces) {
+    if (sf.kind !== 'elev' && sf.kind !== 'canard') continue;
+    const sides = measureWings(root, [sf.group], sf.group).filter((x) => x.side === sf.side);
+    parts.push(...buildVaporSheets(root, [sf.group], sides, sf.kind === 'canard' ? VAPOR_K.canard : VAPOR_K.elev));
+  }
+  return parts;
+}
+/** 每一架各自的材質（左右兩個），網格共用同一份幾何 */
+function attachVaporSheets(fm: AircraftModel, parts: { holder: THREE.Object3D; side: number; geo: THREE.BufferGeometry }[]) {
+  if (!parts.length) return;
+  const mats = [vaporSheetMaterial(), vaporSheetMaterial()], seed = Math.random() * 100;
+  for (const m of mats) m.uniforms.uSeed.value = seed;
+  const meshes: THREE.Mesh[] = [];
+  for (const p of parts) {
+    const mesh = new THREE.Mesh(p.geo, mats[p.side < 0 ? 0 : 1]);
+    mesh.name = 'vaporSheet'; mesh.userData.vaporSheet = true; mesh.userData.side = p.side;
+    mesh.visible = false; mesh.castShadow = false; mesh.receiveShadow = false;
+    regFx(mesh, 2.2);
+    p.holder.add(mesh); meshes.push(mesh);
+  }
+  fm.vaporSheets = { meshes, mats };
 }
 
 const TINTS: Record<string, THREE.Color> = { red: new THREE.Color(0.9, 0.1, 0.12), black: new THREE.Color(0.055, 0.055, 0.065) };
@@ -728,54 +765,6 @@ function wingtipSpots(key: string, root: THREE.Object3D) {
     return { node, local };
   });
   TIP_CACHE.set(key, out);
-  return out;
-}
-
-/**
- * 機翼前緣（第 41.9 版）：機翼上方凝結雲的噴發點。原本所有飛機共用「翼尖位置 × 固定比例」，和實際機翼對不上。
- * 改成從模型本身量：沿翼展取 6 個位置（半翼展的 26%～80%，避開機身），每個位置找機翼上表面附近最前面的頂點（掛載的飛彈在機翼下方，不算），
- * 噴發點放在前緣往後 15% 弦長、上表面上方一點。點掛在所屬的零件上（F-14 的可動主翼會跟著後掠）。
- */
-const LE_CACHE = new Map<string, { node: string; local: THREE.Vector3 }[]>();
-function leadingEdgeSpots(key: string, root: THREE.Object3D) {
-  const hit = LE_CACHE.get(key);
-  if (hit) return hit;
-  root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  const v = new THREE.Vector3(), m = new THREE.Matrix4();
-  const pts: { p: THREE.Vector3; mesh: THREE.Mesh }[] = [];
-  let tipX = 0;
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.visible) return;
-    if (/^(stab|rud|canard)_/.test(mesh.name) || (mesh.parent && /^(stab|rud|canard)_/.test(mesh.parent.name))) return;
-    m.multiplyMatrices(inv, mesh.matrixWorld);
-    const pos = mesh.geometry.getAttribute('position');
-    const step = Math.max(1, Math.floor(pos.count / 6000));
-    for (let i = 0; i < pos.count; i += step) { v.fromBufferAttribute(pos, i).applyMatrix4(m); pts.push({ p: v.clone(), mesh }); tipX = Math.max(tipX, Math.abs(v.x)); }
-  });
-  const out: { node: string; local: THREE.Vector3 }[] = [];
-  if (!tipX) { LE_CACHE.set(key, out); return out; }
-  // 第 45.03 版（使用者回報：凝結雲沒有出現在機翼上，F-14 展開後仍擠在機身中間）：原本每一段取「最高的頂點」當上表面，
-  //   靠內側的幾段量到的常是垂直尾翼、座艙、引擎艙頂，噴發點落在機身上。改成先從翼尖附近量出機翼所在的高度，
-  //   每一段只在這個高度上下 0.9 公尺內找上表面（排除尾翼、座艙、機背）；找不到就跳過這一段
-  const tipSt = pts.filter((q) => Math.abs(q.p.x) > tipX * 0.82);
-  const tipYs = tipSt.map((q) => q.p.y).sort((a, b) => a - b), wingY = tipYs.length ? tipYs[Math.floor(tipYs.length * 0.75)] : 0;
-  for (const side of [-1, 1]) for (const f of [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88]) {
-    const x0 = side * tipX * f, tol = tipX * 0.05;
-    const st = pts.filter((q) => Math.abs(q.p.x - x0) < tol && Math.abs(q.p.y - wingY) < 0.9 + (1 - f) * 0.4);
-    if (st.length < 4) continue;
-    const top = Math.max(...st.map((q) => q.p.y));
-    const surf = st.filter((q) => q.p.y > top - 0.45);                 // 上表面附近（不含機翼下方的飛彈與掛架）
-    let le = surf[0]; for (const q of surf) if (q.p.z < le.p.z) le = q;
-    const te = Math.max(...surf.map((q) => q.p.z));
-    const p = new THREE.Vector3(x0, top + 0.12, le.p.z + (te - le.p.z) * 0.15);
-    let n: THREE.Object3D | null = le.mesh, node = '';
-    while (n && n !== root) { if (/^wing_[LR]$/.test(n.name)) { node = n.name; break; } n = n.parent; }
-    const holder = node ? root.getObjectByName(node)! : root;
-    out.push({ node, local: p.applyMatrix4(root.matrixWorld).applyMatrix4(new THREE.Matrix4().copy(holder.matrixWorld).invert()) });
-  }
-  LE_CACHE.set(key, out);
   return out;
 }
 
@@ -1125,15 +1114,15 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
   // 翼尖標記：從模型本身找出最外側的頂點，掛在它所屬的零件上
   const tips = wingtipSpots(def.gltf!, inst);
   const markers = tips.map((t) => { const o = new THREE.Object3D(); o.position.copy(t.local); (t.node ? inst.getObjectByName(t.node) || inst : inst).add(o); return o; });
-  const fm: { wingtips?: THREE.Object3D[]; vapor?: THREE.Object3D[]; vapor2?: { o: THREE.Object3D; kind: string }[] } = {};
+  const fm: { wingtips?: THREE.Object3D[]; vapor2?: { o: THREE.Object3D; kind: string }[] } = {};
   if (markers.length === 2) fm.wingtips = markers;
-  const le = leadingEdgeSpots(def.gltf!, inst);
-  if (le.length) fm.vapor = le.map((t) => { const o = new THREE.Object3D(); o.position.copy(t.local); (t.node ? inst.getObjectByName(t.node) || inst : inst).add(o); return o; });
-  // 第 41.28 版：尾翼與鴨翼也會有凝結雲——每個舵面量出它的範圍，在中央、表面上方掛一個噴發點（跟著舵面轉）
+  // 第 46.xx 版：凝結雲網格——主翼（全展開時量，外翼的網格掛在可動主翼上）、水平尾翼與鴨翼（各自量，掛在舵面上）
   group.updateMatrixWorld(true);
+  const vsheets = vaporSheetsFor(inst, wings, surfaces);
+  // 第 41.28 版：垂直尾翼泡在邊條渦流裡的凝結雲——中央掛一個噴發點（跟著方向舵轉）。水平尾翼、鴨翼改成整片網格
   const v2: { o: THREE.Object3D; kind: string }[] = [];
   for (const sf of surfaces) {
-    if (sf.kind === 'ail') continue;
+    if (sf.kind !== 'rud') continue;
     const bb = new THREE.Box3().setFromObject(sf.group);
     if (bb.isEmpty()) continue;
     const c = bb.getCenter(new THREE.Vector3());
@@ -1163,7 +1152,8 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
     maxSweep, minSweep,
     surfaces: surfaces.map((sf) => ({ path: P(sf.group), axis: sf.axis.clone(), kind: sf.kind, side: sf.side, levcon: !!(sf as any).levcon })),
     tvc: tvc && tvc.length === def.visualEffectsAnchors.engines.length ? tvc.map((n) => ({ path: P(n.pivot), side: n.side, L: n.L })) : null,
-    wingtips: fm.wingtips ? fm.wingtips.map(P) : null, vapor: fm.vapor ? fm.vapor.map(P) : null, vapor2: fm.vapor2 ? fm.vapor2.map((x) => ({ path: P(x.o), kind: x.kind })) : null,
+    wingtips: fm.wingtips ? fm.wingtips.map(P) : null, vapor2: fm.vapor2 ? fm.vapor2.map((x) => ({ path: P(x.o), kind: x.kind })) : null,
+    vsheets: vsheets.map((v) => ({ path: P(v.holder), side: v.side, geo: v.geo })),
   };
 }
 
@@ -1227,7 +1217,8 @@ interface Proto {
   wings: { path: number[]; q0: THREE.Quaternion; sign: number }[]; maxSweep: number; minSweep: number;
   surfaces: { path: number[]; axis: THREE.Vector3; kind: Surface['kind']; side: number; levcon: boolean }[];
   tvc: { path: number[]; side: number; L: number }[] | null;
-  wingtips: number[][] | null; vapor: number[][] | null; vapor2: { path: number[]; kind: string }[] | null;
+  wingtips: number[][] | null; vapor2: { path: number[]; kind: string }[] | null;
+  vsheets: { path: number[]; side: number; geo: THREE.BufferGeometry }[];
 }
 const PROTO = new Map<string, Proto | null>();
 /** 第 44.07 版：已經處理好的機型原型（main 在黑畫面上傳顯示卡後釋放頂點資料用） */
@@ -1280,7 +1271,7 @@ function buildFromGltf(def: AircraftDefinition, paintId?: string): AircraftModel
   group.scale.setScalar(def.scale);
   const fm = finishModel(def, group, wings, setSweep, surfaces, null, tvc ? { nozzles: tvc, mode: pr.mode } : null);
   if (pr.wingtips) fm.wingtips = pr.wingtips.map((p) => atPath(inst, p));
-  if (pr.vapor) fm.vapor = pr.vapor.map((p) => atPath(inst, p));
+  attachVaporSheets(fm, pr.vsheets.map((v) => ({ holder: atPath(inst, v.path), side: v.side, geo: v.geo })));
   if (pr.vapor2) fm.vapor2 = pr.vapor2.map((x) => ({ o: atPath(inst, x.path), kind: x.kind }));
   return fm;
 }
