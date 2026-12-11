@@ -2613,6 +2613,7 @@ export class WorldView {
     if (terrainMap() === 'D03' && !this.city) {
       this.city = new CityBuildings((m) => { m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m); });
       this.scene.add(this.city.group); this.mirrorHide.push(this.city.group);
+      (this.scene.userData.depthSkip ||= []).push(this.city.farGroup);      // 46.53：LOD3 長方體（自己組的實例幾何）不用統一材質補深度（見 Buildings.ts farGroup）
     }
     if (this.city) { this.city.uNight.value = this.nightBase; perfRun('city.update', () => this.city!.update(cam.position)); this.city.group.updateMatrixWorld(true); }
     if (terrainMap() === 'D03' && !this.trees3 && !this.low) {
