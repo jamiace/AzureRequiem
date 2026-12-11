@@ -2104,7 +2104,7 @@ class Game implements GameApi {
         this.drone.update(fdt, sim, st.pos, dir, f.gun, f.fire, f.fireHeld, (n) => { if (this.droneSnd <= 0) { this.audio.play(n); this.droneSnd = 0.09; } });
         sim.extraBeams.length = 0;
         if (this.drone.beam.on || this.drone.beam.power > 0.01) sim.extraBeams.push({ s: this.drone.beam.start, e: this.drone.beam.end, surf: this.drone.beam.surf, power: this.drone.beam.power });
-        sim.stepDrone(fdt); this.dispatch();      // 46.xx：空拍機模式裡核爆的衝擊波也前進（建築照樣倒）
+        sim.stepDrone(fdt); this.dispatch();      // 46.61：空拍機模式裡核爆的衝擊波也前進（建築照樣倒）
         this.range.update(fdt);
         this.fxDt = fdt;
       }
@@ -2121,7 +2121,7 @@ class Game implements GameApi {
         this.drone.update(fdt, sim, this.fc.pos, cam0.getWorldDirection(this._fxw2), f.gun, f.fire, f.fireHeld, (n) => { if (this.droneSnd <= 0) { this.audio.play(n); this.droneSnd = 0.09; } });
         sim.extraBeams.length = 0;
         if (this.drone.beam.on || this.drone.beam.power > 0.01) sim.extraBeams.push({ s: this.drone.beam.start, e: this.drone.beam.end, surf: this.drone.beam.surf, power: this.drone.beam.power });
-        sim.stepDrone(fdt); this.dispatch();      // 46.xx：空拍機模式裡核爆的衝擊波也前進（建築照樣倒）
+        sim.stepDrone(fdt); this.dispatch();      // 46.61：空拍機模式裡核爆的衝擊波也前進（建築照樣倒）
         this.fxDt = fdt;
       }
     } else if (this.mode === 'playing' && sim) {
