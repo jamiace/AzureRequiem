@@ -6,7 +6,7 @@ import os, gzip, struct, shutil, json, numpy as np
 from scipy import ndimage as nd
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GEO = 'D:/Azure_Requiem/_geo/water'
-ORIG = os.environ.get('AZR_ORIG_DIR') or GEO      # 46.52：備份（原始水位）檔可另外指定資料夾（body_water.py、outer_water.py 重跑後放新的）
+ORIG = os.environ.get('AZR_ORIG_DIR') or GEO      # 46.56：備份（原始水位）檔可另外指定資料夾（body_water.py、outer_water.py 重跑後放新的）
 LZ = os.path.join(ROOT, 'assets', 'terrain', 'lazy')
 REG = {'keelung': (64800, 2048, 2048, 7, 9), 'shimen': (-37376, 74752, 2048, 11, 6), 'hsinchu': (-91136, 76800, 2048, 9, 9), 'feitsui': (27136, 51200, 2048, 8, 6)}
 SLOPE = 2.0      # 畫面 m／格（外圈 24 m、本體 20 m 一格；山區溪谷比外圈 72 m 地形算出的水位低很多，坡度放寬到約 8%）

@@ -18,7 +18,7 @@ from skimage import measure
 import rasterio.features, rasterio.transform
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GEO = 'D:/Azure_Requiem/_geo/water'
-GEO_OUT = os.environ.get('AZR_GEO_OUT') or GEO      # 46.52：報告可另外指定輸出資料夾
+GEO_OUT = os.environ.get('AZR_GEO_OUT') or GEO      # 46.56：報告可另外指定輸出資料夾
 LAT0, LON0, S = 25.178, 121.410, 2.0; COS0 = np.cos(np.radians(LAT0))
 HALF, BODY, T, PX = 194400.0, 64800.0, 2304.0, 96; CG = T / PX; NT = int(np.ceil(2 * HALF / T))
 G72, N72 = 72.0, 5401
@@ -126,7 +126,7 @@ def work(pi):
     if P.area < 6000: W |= R([P], True) & ~RM
     lh = landTree.query(box(ox, oz, ox + nx * CG, oz + nz * CG), predicate='intersects')
     LAND = R(list(landP[lh]), True) if len(lh) else np.zeros((nz, nx), bool)
-    # 46.52：離海 MOUTH_R 以內的河中心線（同 body_water.py；上游路口照舊各段各自水位）
+    # 46.56：離海 MOUTH_R 以內的河中心線（同 body_water.py；上游路口照舊各段各自水位）
     ch = clTree.query(P, predicate='intersects')
     CLnew = np.zeros((nz, nx), bool); CL = CLnew
     if len(ch) and not LAND.all():
@@ -148,7 +148,7 @@ def work(pi):
     seaAdj = nd.binary_dilation(sea, iterations=1)
     sea3 = nd.binary_dilation(sea, iterations=3)
     lakN = [nm for g, k, nm in mine if k == 'lake']
-    # 46.52：河中心線離海 3 格（72 m）內也算河口（陸地柵格「碰到就算」會把海岸往外推一格，河線畫到海岸線卻碰不到海）
+    # 46.56：河中心線離海 3 格（72 m）內也算河口（陸地柵格「碰到就算」會把海岸往外推一格，河線畫到海岸線卻碰不到海）
     mouthC = CL & sea3
     touch = np.zeros(nl + 1, bool); touch[np.unique(lab[W & (seaAdj | mouthC)])] = True; touch[0] = False
     # 有河的水塊：一次漫水（入海的從河口 0 m、不入海的從自己最低點）

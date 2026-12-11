@@ -18,7 +18,7 @@ import rasterio.features, rasterio.transform
 from skimage.morphology import reconstruction
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GEO = 'D:/Azure_Requiem/_geo/water'
-GEO_OUT = os.environ.get('AZR_GEO_OUT') or GEO      # 46.52：報告、npy 可另外指定輸出資料夾
+GEO_OUT = os.environ.get('AZR_GEO_OUT') or GEO      # 46.56：報告、npy 可另外指定輸出資料夾
 LAT0, LON0, S = 25.178, 121.410, 2.0
 COS0 = np.cos(np.radians(LAT0)); HALF = 64800.0; CG = 20.0; CN = 6480; G72 = 72.0; N1 = 1801
 P_SDF = os.path.join(ROOT, 'assets', 'terrain', 'd03', 'coast_sdf.png')
@@ -157,7 +157,7 @@ gF = np.where(W, np.maximum(gbed, -50.0), big).astype(np.float64)
 # 河口：入海前的河床不高於「離海距離 × 1%」（沙灘、堤防在 DEM 裡比海高，會讓河口的水位高出海面一截）
 dsea = nd.distance_transform_edt(~seaCells) * CG
 gF = np.where(W, np.minimum(gF, dsea * 0.01), gF)
-# 46.52：河口一帶（離海 MOUTH_R 內）的河中心線：72 m 地形量不到窄河道（沙丘、堤防、路堤在 DEM 裡比河高），河床當成
+# 46.56：河口一帶（離海 MOUTH_R 內）的河中心線：72 m 地形量不到窄河道（沙丘、堤防、路堤在 DEM 裡比河高），河床當成
 #   「離海距離 × 0.2%」（感潮段近海面），但最多比地形低 8（山邊陡的溪不會挖成深溝）。補上的中心線格（路堤、橋下）
 #   在和海相連的水塊裡河床 = 0，不當成壩；上游那段從接上的地方往上漫水，水位往海一路不升
 gF = np.where(CLm, np.minimum(gF, np.maximum(dsea * 0.002, H - 8.0)), gF)

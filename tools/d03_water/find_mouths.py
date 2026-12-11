@@ -74,7 +74,7 @@ lo = nd.zoom(H72 < -0.5, N / 5401.0, order=0)[:N, :N]
 Sm |= lo & ~Wm
 scan('outer', Wm, Yo, Sm, -HALF, -HALF, cg)
 OUT.sort(key=lambda r: (r['verdict'] != '可能是資料缺口', r['gap_m_game']))
-OUTP = os.environ.get('MOUTHS_OUT') or os.path.join(GEO, 'mouths.json')      # 46.52：可指定輸出檔；一律 UTF-8
+OUTP = os.environ.get('MOUTHS_OUT') or os.path.join(GEO, 'mouths.json')      # 46.56：可指定輸出檔；一律 UTF-8
 json.dump(OUT, open(OUTP, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 print('candidates', len(OUT), 'possible gaps', sum(r['verdict'] == '可能是資料缺口' for r in OUT))
 for r in OUT[:60]: print(r['map'], r['name'], r['at'], r['gap_m_game'], 'm', r['area_m2_game'], 'm2', r['level_visual_min'], r['verdict'], r['culvert_between'][:3])
