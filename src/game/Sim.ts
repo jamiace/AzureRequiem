@@ -501,7 +501,17 @@ export class Sim {
     return gust.current.lerp(gust.target, 1 - Math.exp(-dt * 21));
   }
 
-  private updateNukeWaves(dt: number) {
+  /**
+   * 46.xx（導演：「核爆中心怎麼有建築沒倒???」）：空拍機模式、打靶場（遊戲暫停，main.ts 只呼叫 stepProjectiles、不跑 step）裡引爆的核彈，
+   *   衝擊波原本完全不前進：建築的 nukeRing 一次都沒跑（彈坑、焦土在 nuke() 當下就畫了），爆心 2 km 內一棟都沒倒，要回到正常飛行才開始倒。
+   *   改成這兩個模式每一幀也讓衝擊波前進，只算建築、地標、橋（飛機照舊凍結：不受傷、不被吹動，和原本空拍機模式一樣）
+   */
+  stepDrone(dt: number) {
+    if (this.nukeWaves.length) this.updateNukeWaves(dt, true);
+    this.stepProjectiles(dt);
+  }
+  /** bldOnly：只推進衝擊波與建築受損（空拍機模式，見 stepDrone） */
+  private updateNukeWaves(dt: number, bldOnly = false) {
     for (let i = this.nukeWaves.length - 1; i >= 0; i--) {
       const w = this.nukeWaves[i], { def, owner, radius } = w;
       const previous = nukeShockR(w.t);
@@ -510,6 +520,7 @@ export class Sim {
 
       const front = nukeShockR(w.t);
       if (this.destructOn && previous <= NUKE_BLD.edge * 1.6) DESTRUCT.nukeRing(w.p.x, w.p.y, w.p.z, previous, front, NUKE_BLD.edge);      // 45.97：建築範圍改成 8 km（使用者指定），和單位的傷害半徑分開      // 45.82：建築跟著衝擊波受損      // 45.82：建築跟著衝擊波受損
+      if (bldOnly) continue;
       if (previous <= radius && owner && def && !this.cheats.freeCam) {
         for (const ac of this.hitList.length ? this.hitList : this.aircraft) {
           const hid = ((ac as any).proxyOf || ac).id;
