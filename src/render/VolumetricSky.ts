@@ -1523,7 +1523,7 @@ void main() {
       sh.uniforms.uD3G = U_D3G; sh.uniforms.uD3TA = U_D3TA; sh.uniforms.uD3TB = U_D3TB; sh.uniforms.uD3TC = U_D3TC; sh.uniforms.uD3TD = U_D3TD;
       // 45.31：打塌的建築、橋：只寫深度的補畫也要照倒塌的形狀（不然雲、特效被原本的外形擋住）
       sh.uniforms.tDes = DES_UNIFORMS.tDes;
-      sh.uniforms.uSecM = T101F.U.uSecM; sh.uniforms.uT101F = T101F.U.uT101F;      // 46.xx：101 分節倒塌（t101Fall.ts）：深度補畫也照每節的矩陣
+      sh.uniforms.uSecM = T101F.U.uSecM; sh.uniforms.uT101F = T101F.U.uT101F;      // 46.68：101 分節倒塌（t101Fall.ts）：深度補畫也照每節的矩陣
       sh.vertexShader = DES_VERT_HEAD + T101_VERT_HEAD + 'varying vec3 vDcW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + DES_VERT_BODY + T101_VERT_BODY).replace('#include <project_vertex>', '#include <project_vertex>\n vDcW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'uniform vec4 uD3G; varying vec3 vDcW;\n' + D03_TUNNEL_CUT_GLSL + sh.fragmentShader.replace('void main() {', 'void main() {\n if (uD3G.x > 0.5 && d3TunnelCut(vDcW, 0.35)) discard;');
     };

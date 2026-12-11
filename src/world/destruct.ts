@@ -98,11 +98,11 @@ class DestructState {
   lmN = 0;
   /** 46.58：reset() 時通知（101 清掉焦黑斑） */
   readonly onReset: (() => void)[] = [];
-  /** 46.xx：個別地標自己的倒塌時間（秒；沒有 = DES_FALL）。101 倒塌開始時依倒法算好（t101Fall.ts） */
+  /** 46.68：個別地標自己的倒塌時間（秒；沒有 = DES_FALL）。101 倒塌開始時依倒法算好（t101Fall.ts） */
   readonly fallOf = new Map<number, number>();
-  /** 46.xx：每次 update 之後通知（101 的節落地時壓垮底下的城市建築） */
+  /** 46.68：每次 update 之後通知（101 的節落地時壓垮底下的城市建築） */
   readonly onTick: (() => void)[] = [];
-  /** 46.xx：落下的重物壓垮 (x, z) 半徑 r 內的城市建築（全部倒；倒塌特效最多放 3 團，其他的在煙塵裡安靜倒下） */
+  /** 46.68：落下的重物壓垮 (x, z) 半徑 r 內的城市建築（全部倒；倒塌特效最多放 3 團，其他的在煙塵裡安靜倒下） */
   crush(x: number, y: number, z: number, r: number) {
     const fb = this.fxBudget; this.fxBudget = 3;
     try { this.blast(x, y, z, r, 1e4, 0); } finally { this.fxBudget = fb; }

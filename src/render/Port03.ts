@@ -112,9 +112,9 @@ function t101Prism(ol: [number, number][], hb: number, ht: number, y0: number, h
   return g;
 }
 function t101Plain(g: THREE.BufferGeometry): THREE.BufferGeometry { g.deleteAttribute('uv'); g.setAttribute('aG', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2)); return g; }
-/** 46.xx：每個零件標上屬於哪一節（aSec = 節 + 2，見 t101Fall.ts 的 T101_SECS） */
+/** 46.68：每個零件標上屬於哪一節（aSec = 節 + 2，見 t101Fall.ts 的 T101_SECS） */
 function t101Sec(g: THREE.BufferGeometry, i: number): THREE.BufferGeometry { g.setAttribute('aSec', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(i + 2), 1)); return g; }
-/** 46.xx：節的底面（斷面）：倒塌分開後從下面看得到，深灰的混凝土色 */
+/** 46.68：節的底面（斷面）：倒塌分開後從下面看得到，深灰的混凝土色 */
 function t101Bottom(ol: [number, number][], hw: number, y: number): THREE.BufferGeometry {
   const P: number[] = [], n = ol.length;
   for (let k = 0; k < n; k++) { const [ax, az] = ol[k], [bx, bz] = ol[(k + 1) % n]; P.push(0, y, 0, ax * hw, y, az * hw, bx * hw, y, bz * hw); }
@@ -123,7 +123,7 @@ function t101Bottom(ol: [number, number][], hw: number, y: number): THREE.Buffer
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('aG', new THREE.BufferAttribute(new Float32Array(m * 2), 2));
   return g;
 }
-/** 台北 101（局部座標，地面 y = 0，已乘 T101_K）。46.xx：零件依 T101_SECS 分節（aSec），基座拆成上下兩節，每節底面補斷面 */
+/** 台北 101（局部座標，地面 y = 0，已乘 T101_K）。46.68：零件依 T101_SECS 分節（aSec），基座拆成上下兩節，每節底面補斷面 */
 function taipei101Geometry(): THREE.BufferGeometry {
   const K = T101_K, GL = 0x4f8580, GD = 0x44736e, BAND = 0xc9d0cc, parts: THREE.BufferGeometry[] = [];
   const OL = t101Outline(), SQ: [number, number][] = [[1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, z]) => [x, z] as [number, number]);
@@ -132,7 +132,7 @@ function taipei101Geometry(): THREE.BufferGeometry {
   // 裙樓（購物中心）：塔的南側、6 層樓高，頂上一圈退縮（節 0）
   add(t101Plain(box(150 * K, 36 * K, 90 * K, 0, 18 * K, 40 * K, 0x8e9896)), 0);
   add(t101Plain(box(120 * K, 4 * K, 70 * K, 0, 38 * K, 40 * K, 0x7f8a88)), 0);
-  // 基座：1–26 樓（0–110 m），底 62 m、頂 50 m 見方；46.xx：拆成上下兩節（節 1、2，外形不變）
+  // 基座：1–26 樓（0–110 m），底 62 m、頂 50 m 見方；46.68：拆成上下兩節（節 1、2，外形不變）
   add(t101Prism(OL, 31 * K, 28 * K, 0, 55 * K, GD, 1), 1);
   add(t101Prism(OL, 28 * K, 25 * K, 55 * K, 55 * K, GD, 1), 2); add(t101Bottom(OL, 28 * K, 55 * K), 2);
   // 基座頂四面的如意圓飾（直徑約 14 m，金色）
@@ -207,7 +207,7 @@ export const T101_SC = {
   n: 0,
   /** 機砲、遠處的小傷害累積到 0.5 發才留一塊斑 */
   small: 0, sx: 0, sy: 0, sz: 0, sw: 0,
-  /** 46.xx：最後一下的爆點（局部座標；核爆 = 爆心）：倒向用 */
+  /** 46.68：最後一下的爆點（局部座標；核爆 = 爆心）：倒向用 */
   lx: 0, ly: 0, lz: 0,
   slot: -1,
   reset() { this.n = 0; this.small = this.sw = 0; this.uSpotN.value = 0; this.uT101Off.value = 0; for (const p of this.uSpotP.value) p.set(0, 0, 0, 0); this.uSpotE.value.fill(0); },
@@ -250,10 +250,10 @@ export const T101_SC = {
   update() {
     const P = this.uSpotP.value, E = this.uSpotE.value, T = DESTRUCT.time;
     for (let i = 0; i < this.n; i++) { const a = Math.max(0, T - this.t0[i]); P[i].w = Math.max(0.001, Math.min(1, a / 1.5)); E[i] = Math.exp(-a / 4) * 0.8 + 0.2 * Math.exp(-a / 25); }
-    const el = T101F.elapsed(); this.uT101Off.value = el >= 0 ? Math.min(1, el / 1.5) : 0;      // 46.xx：倒塌開始 1.5 秒內燈全滅（倒塌時間變長了，不再跟 K）
+    const el = T101F.elapsed(); this.uT101Off.value = el >= 0 ? Math.min(1, el / 1.5) : 0;      // 46.68：倒塌開始 1.5 秒內燈全滅（倒塌時間變長了，不再跟 K）
   },
   /**
-   * 46.xx：倒塌開始時：倒向、斷裂高度。普通武器：往「焦黑斑最多的那一側」倒（每塊斑依半徑加權的水平方向），斷裂在斑的平均高度；
+   * 46.68：倒塌開始時：倒向、斷裂高度。普通武器：往「焦黑斑最多的那一側」倒（每塊斑依半徑加權的水平方向），斷裂在斑的平均高度；
    *   核爆：被爆風往爆心的反方向推倒（爆心在正上方時照斑），斷裂在爆心投影到外牆上的高度
    */
   fallDir(slot: number): [number, number, number] {
@@ -409,10 +409,10 @@ export class Port03 {
         D.t101Slot = DESTRUCT.register({ name: 't101', bb: [X - 76 * K, Z - 32 * K, X + 76 * K, Z + 86 * K], inside: (x: number, z: number) => t101Inside(x - X, z - Z),
           floor: base, cx: X, cz: Z, r: 36 * K, top: base + T101_TOP, noClassify: true,
           onHit: (_s: number, h: number, hx: number, hy: number, hz: number) => T101_SC.hit(h, hx - X, hy - base, hz - Z),      // 46.58（導演指定）：10 發普通飛彈
-          onCollapse: (s: number) => { const [dx, dz, y] = T101_SC.fallDir(s); T101F.start(dx, dz, y); } }, 10);      // 46.xx：往受損的一側倒（t101Fall.ts）
+          onCollapse: (s: number) => { const [dx, dz, y] = T101_SC.fallDir(s); T101F.start(dx, dz, y); } }, 10);      // 46.68：往受損的一側倒（t101Fall.ts）
       }
       const slot = D.t101Slot as number; T101_SC.slot = slot;
-      // 46.xx：倒塌改成分節的剛體（t101Fall.ts）：頂點帶 aSec（節 + 2），著色器照每節的矩陣移動；碰撞倒塌中改用 T101F.top（同一組矩陣）
+      // 46.68：倒塌改成分節的剛體（t101Fall.ts）：頂點帶 aSec（節 + 2），著色器照每節的矩陣移動；碰撞倒塌中改用 T101F.top（同一組矩陣）
       T101F.init(slot, X, base, Z);
       { const pa = g.getAttribute('position'), sa = g.getAttribute('aSec'), L: number[][] = Array.from({ length: T101_SECS.length }, () => []), seen = new Set<string>();      // 每節的頂點（落地、貼地用）
         for (let i = 0; i < pa.count; i++) { const k = Math.round(sa.getX(i)) - 2, q = T101_SECS[k], key = k + ':' + pa.getX(i).toFixed(2) + ',' + pa.getY(i).toFixed(2) + ',' + pa.getZ(i).toFixed(2); if (seen.has(key)) continue; seen.add(key); L[k].push(pa.getX(i), pa.getY(i) - q.y0 - q.h / 2, pa.getZ(i) - q.cz); }
@@ -440,7 +440,7 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       };
       prepMat(tm);
       const tmesh = new THREE.Mesh(g, tm); tmesh.name = 'taipei101';
-      tmesh.frustumCulled = false;      // 46.xx：倒下來的節會落在原本的外接球以外
+      tmesh.frustumCulled = false;      // 46.68：倒下來的節會落在原本的外接球以外
       tmesh.onBeforeRender = () => { T101F.ensure(); T101_SC.update(); };
       this.group.add(tmesh);
       this.boxes.push({ x: TAIPEI101.x, z: TAIPEI101.z, r: 31 * T101_K, top: gh + T101_TOP });
@@ -552,7 +552,7 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
     for (const b of this.boxes) if (Math.abs(x - b.x) < b.r && Math.abs(z - b.z) < b.r && !(b.bot !== undefined && y < b.bot) && !(b.ds !== undefined && DESTRUCT.K(b.ds) > 0.35)) best = Math.max(best, b.top);      // 45.31：打塌的情人橋不再擋
     const t101 = T101F.active();
-    if (t101) { const t = T101F.top(x, z, y); if (t > best) best = t; }      // 46.xx：101 倒塌中、倒完：照每節的姿態（和畫面同一組矩陣）
+    if (t101) { const t = T101F.top(x, z, y); if (t > best) best = t; }      // 46.68：101 倒塌中、倒完：照每節的姿態（和畫面同一組矩陣）
     for (const q of this.cols) {      // 45.81：模型碰撞（打塌的情人橋不再擋）
       if (q.t101 && t101) continue;
       const bb = q.c.bb; if (x < bb[0] || x >= bb[2] || z < bb[1] || z >= bb[3]) continue;

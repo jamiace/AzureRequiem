@@ -151,7 +151,7 @@ for (const q of regions) {
     if (collapsedAt !== want) { earlyOrLate = collapsedAt < 0 ? `打了 ${hits} 發（${tries} 次嘗試）還沒倒` : `第 ${collapsedAt} 發就倒（應為 ${want}）`; why.push(earlyOrLate); }
     // 碰撞（第一輪）：倒完後，原本實心、而且比瓦礫堆高 4 m 以上的點，還有多少是實心的；飛彈穿過
     if (tr === 0 && collapsedAt > 0) {
-      DESTRUCT.update(Math.max(3, (DESTRUCT.fallOf.get(q.slot) ?? 0) + 0.5));      // 46.xx：101 自己的倒塌時間（約 20 秒，t101Fall.ts）；其他照 DES_FALL
+      DESTRUCT.update(Math.max(3, (DESTRUCT.fallOf.get(q.slot) ?? 0) + 0.5));      // 46.68：101 自己的倒塌時間（約 20 秒，t101Fall.ts）；其他照 DES_FALL
       // 橋段（dropCollision）：整段碰撞拿掉，全部的點都要穿得過；建築類：瓦礫堆（一成二高）以上 4 m
       const rub = q.dropCollision ? -1e9 : q.floor + (q.top - q.floor) * DES_RUBBLE + 4, hi = pts.filter((p) => p.y > rub);
       const still = hi.filter((p) => sim.solidTop(p.x, p.y, p.z) >= p.y);

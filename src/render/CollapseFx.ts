@@ -15,7 +15,7 @@ import { T101F, T101F_T, T101_SECS, T101_NSEC } from '../world/t101Fall';
  *   粒子都用 Effects 既有的粒子池（smoke、skirt：已在特效圖層、依距離分層排序、雲遮擋由 patchFxMaterial 處理）。
  *   效能：同時倒塌的棟數越多，每棟的碎片與粉塵越少（load）；碎片全場最多 CAP 塊（超過時回收最舊的）。數量、速度、大小都是【提案】。
  */
-/** 46.xx：101 倒塌一次要幾百塊（700 → 1200） */
+/** 46.68：101 倒塌一次要幾百塊（700 → 1200） */
 const CAP = 1200;
 const _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
@@ -138,7 +138,7 @@ export class CollapseFx {
   }
 
   /**
-   * 46.xx：台北 101 的倒塌特效（不靠 bldCollapse 事件：核爆不發事件，101 也要有）。時間照 T101F（DESTRUCT.time），和畫面上每一節的姿態同步：
+   * 46.68：台北 101 的倒塌特效（不靠 bldCollapse 事件：核爆不發事件，101 也要有）。時間照 T101F（DESTRUCT.time），和畫面上每一節的姿態同步：
    *   - 開始：斷裂線上兩團爆炸、一圈往外噴的碎塊與粉塵
    *   - 傾倒中：斷裂線（鉸點那一圈）持續噴粉塵、掉碎塊
    *   - 解體：上段各節的接縫各噴一圈粉塵與碎塊
