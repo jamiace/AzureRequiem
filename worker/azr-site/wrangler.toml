@@ -1,0 +1,15 @@
+# Azure Requiem 網站 Worker：https://acehighlander.com/azure_requiem/ → R2 bucket azure-requiem
+# 部署：node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js deploy（在這個資料夾執行）
+# 路由只掛 acehighlander.com/azure_requiem*，網域其他路徑不經過這個 Worker。
+name = "azr-site"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+routes = [
+  { pattern = "acehighlander.com/azure_requiem*", zone_name = "acehighlander.com" }
+]
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "azure-requiem"

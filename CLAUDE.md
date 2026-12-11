@@ -7,6 +7,12 @@
 - 已部署的遊戲：`D:\Azure_Requiem`（`index.html`、`assets\`、`assets_local\photo17o\` 外圈航照）
 - 舊版 html 存檔：`D:\Azure_Requiem\versions\<版號>.html`（只是存檔，放在子資料夾裡無法直接玩）
 - 線上網址（Cloudflare R2）：https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/index.html
+- 正式網址（準備中）：https://acehighlander.com/azure_requiem/ — 由 Worker `azr-site`（原始碼 `worker\azr-site\`）從同一個 R2 bucket 讀檔，舊的 r2.dev 網址照常可用。
+  - 狀態（2026-12-11）：acehighlander.com 還沒加進 Cloudflare（名稱伺服器仍是 GoDaddy 的 ns07／ns08.domaincontrol.com），Worker 還沒部署。
+  - 部署：zone 生效、apex 有一筆 Proxied 的 DNS 紀錄後，在 `worker\azr-site` 執行 `node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js deploy`。路由只有 `acehighlander.com/azure_requiem*`。
+  - 規則：`/azure_requiem` 301 → `/azure_requiem/`；`/azure_requiem/` → `index.html`；其他去掉前綴讀 R2 同名檔；沿用物件的 Content-Type、Cache-Control，index.html 一律 no-cache；支援 HEAD、Range（單一範圍）、If-None-Match；找不到 404。
+  - 行為測試：`node worker\azr-site\test.mjs <網址>`（本機用 `wrangler dev --local --persist-to <暫存>` 先放測試檔；用完關掉 wrangler／workerd）。
+  - 遊戲裡的路徑全部是相對路徑（`./assets/...`、`sound/...`），掛在子路徑下不用改；新增程式時不要用 `/` 開頭的路徑（只有本機測試用的 `/__hw`、`/__azr_report` 例外）。
 - `assets\` 不進本機 git（太大）；`azr-src-46.39.zip` 是原始素材的備份，要保留
 
 ## 發布流程
