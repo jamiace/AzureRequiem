@@ -17,6 +17,14 @@ import { T101F, T101F_T, T101_SECS, T101_NSEC } from '../world/t101Fall';
  */
 /** 46.68：101 倒塌一次要幾百塊（700 → 1200） */
 const CAP = 1200;
+/**
+ * 46.xx（導演：101 倒完瓦礫上空是兩大團黑色不透明的煙，像火場黑煙，不像建築粉塵）：101 的粉塵改用米灰／黃白色，單顆更透明。
+ *   原因：101 的粉塵是中性灰（0.5～0.64），單顆不透明度 0.5～0.7、直徑 110～290 m，倒完時在瓦礫上疊幾十層 → 一整團不透明的深灰，
+ *   逆光（煙的背光面只有約 0.76 的亮度）再乘上去，看起來就是黑的；塔底那條 14 秒的煙尾又有一半是黑煙（0.17）。
+ *   dust(v, hi)：v = 明暗（0.85～1.05），hi = 0 貼地較深的土黃、1 高處較白的米白；結果放在 _dc
+ */
+const _dc = [0, 0, 0];
+function dust(v: number, hi: number) { _dc[0] = (0.8 + 0.1 * hi) * v; _dc[1] = (0.74 + 0.12 * hi) * v; _dc[2] = (0.61 + 0.19 * hi) * v; return _dc; }
 const _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 interface Col { foot: DesFoot; cx: number; cz: number; sz: number; t: number; sea: boolean; chunks: number; made: number; aF: number; aG: number; aL: number }
@@ -162,15 +170,15 @@ export class CollapseFx {
     if (prev < 0 && el < 3) {
       for (let k = 0; k < 2; k++) { this.t1Rim(b, -1, k ? 0.5 : -0.5, _p, _dir); fx.explosion(_p, 2.6); }
       for (let k = 0; k < 60; k++) { this.t1Rim(b, -1, rand(-1, 1), _p, _dir); const sp = rand(18, 45); this.t1Chunk(_p, _dir.x * sp, rand(-4, 14), _dir.z * sp, rand(2.5, 8)); }
-      for (let k = 0; k < 40; k++) { this.t1Rim(b, -1, rand(-1, 1), _p, _dir); const sp = rand(10, 26), cc = rand(0.5, 0.64); fx.smoke.emit(_p, _dir.x * sp, rand(-3, 4), _dir.z * sp, rand(6, 9), rand(14, 24), rand(60, 110), cc, cc * 0.95, cc * 0.86, rand(0.55, 0.72), 1.1, 0.8); }
+      for (let k = 0; k < 40; k++) { this.t1Rim(b, -1, rand(-1, 1), _p, _dir); const sp = rand(10, 26), d = dust(rand(0.88, 1.04), 0.6); fx.smoke.emit(_p, _dir.x * sp, rand(-3, 4), _dir.z * sp, rand(6, 9), rand(14, 24), rand(60, 110), d[0], d[1], d[2], rand(0.32, 0.44), 1.1, 0.8); }
     }
     // 傾倒中：斷裂線
     if (el < T.TILT + 0.5) {
       S.aH += dts * 34;
       while (S.aH >= 1) {
         S.aH -= 1; this.t1Rim(b, -1, rand(-1, 1), _p, _dir);
-        const sp = rand(6, 18), cc = rand(0.5, 0.63);
-        fx.smoke.emit(_p, _dir.x * sp, rand(-6, 1), _dir.z * sp, rand(6, 9.5), rand(12, 20), rand(50, 95), cc, cc * 0.95, cc * 0.86, rand(0.5, 0.68), 1.1, 0.6);
+        const sp = rand(6, 18), d = dust(rand(0.88, 1.04), 0.6);
+        fx.smoke.emit(_p, _dir.x * sp, rand(-6, 1), _dir.z * sp, rand(6, 9.5), rand(12, 20), rand(50, 95), d[0], d[1], d[2], rand(0.3, 0.42), 1.1, 0.6);
         if (Math.random() < 0.3) this.t1Chunk(_p, _dir.x * rand(3, 12), rand(-2, 4), _dir.z * rand(3, 12), rand(2, 6));
       }
     }
@@ -178,8 +186,8 @@ export class CollapseFx {
     if (!S.sep && el >= T.TILT) {
       S.sep = 1;
       if (fresh(T.TILT)) for (let i = b + 1; i < T101_NSEC; i++) for (let k = 0; k < 14; k++) {
-        this.t1Rim(i, -1, rand(-1, 1), _p, _dir); const sp = rand(8, 22), cc = rand(0.52, 0.64);
-        fx.smoke.emit(_p, _dir.x * sp, rand(-4, 3), _dir.z * sp, rand(6, 9), rand(10, 18), rand(45, 85), cc, cc * 0.95, cc * 0.86, rand(0.5, 0.66), 1.1, 0.5);
+        this.t1Rim(i, -1, rand(-1, 1), _p, _dir); const sp = rand(8, 22), d = dust(rand(0.88, 1.04), 0.7);
+        fx.smoke.emit(_p, _dir.x * sp, rand(-4, 3), _dir.z * sp, rand(6, 9), rand(10, 18), rand(45, 85), d[0], d[1], d[2], rand(0.3, 0.4), 1.1, 0.5);
         if (k % 2 === 0) this.t1Chunk(_p, _dir.x * sp + this.t1V(i, 0, 0), rand(-2, 6) + this.t1V(i, 0, 1), _dir.z * sp + this.t1V(i, 0, 2), rand(2.5, 7));
       }
     }
@@ -191,8 +199,8 @@ export class CollapseFx {
         while (S.aT[i] >= 1) {
           S.aT[i] -= 1;
           T101F.local(i, rand(-1, 1) * q.hw, rand(-1, 1) * q.h / 2, rand(-1, 1) * q.hd, _p);
-          const cc = rand(0.52, 0.66), tau = el - T.TILT;
-          fx.smoke.emit(_p, this.t1V(i, tau, 0) * 0.15, this.t1V(i, tau, 1) * 0.15, this.t1V(i, tau, 2) * 0.15, rand(5, 8), rand(10, 18) * Math.max(0.5, big), rand(40, 80) * Math.max(0.5, big), cc, cc * 0.95, cc * 0.86, rand(0.4, 0.6), 1.4, 0.4);
+          const d = dust(rand(0.9, 1.05), 0.8), tau = el - T.TILT;
+          fx.smoke.emit(_p, this.t1V(i, tau, 0) * 0.15, this.t1V(i, tau, 1) * 0.15, this.t1V(i, tau, 2) * 0.15, rand(5, 8), rand(10, 18) * Math.max(0.5, big), rand(40, 80) * Math.max(0.5, big), d[0], d[1], d[2], rand(0.24, 0.36), 1.4, 0.4);
           if (Math.random() < 0.3) this.t1Chunk(_p, this.t1V(i, tau, 0) * 0.8 + rand(-6, 6), this.t1V(i, tau, 1) * 0.8 + rand(-4, 4), this.t1V(i, tau, 2) * 0.8 + rand(-6, 6), rand(2, 6));
         }
       }
@@ -203,11 +211,15 @@ export class CollapseFx {
         const bx = T101F.box(i), rx = (bx[1] - bx[0]) / 2, rz = (bx[5] - bx[4]) / 2, R = Math.max(rx, rz), gy = bx[2], k = Math.max(0.45, Math.min(1.6, R / 70));
         for (let n = 0; n < 30; n++) {
           const a = n / 30 * 6.283 + rand(-0.1, 0.1), ca = Math.cos(a), sa = Math.sin(a), sp = rand(22, 48) * k, s0 = rand(22, 34) * k;
-          fx.skirt.emit(_p.set(_c.x + ca * rx * 0.8, gy + s0 * 0.3, _c.z + sa * rz * 0.8), ca * sp, rand(0.5, 4), sa * sp, rand(8, 12), s0, rand(120, 200) * k, 0.56, 0.52, 0.45, rand(0.6, 0.75), 0.8, 0.3);
+          const d = dust(rand(0.88, 1.02), 0);
+          fx.skirt.emit(_p.set(_c.x + ca * rx * 0.8, gy + s0 * 0.3, _c.z + sa * rz * 0.8), ca * sp, rand(0.5, 4), sa * sp, rand(8, 12), s0, rand(120, 200) * k, d[0], d[1], d[2], rand(0.46, 0.58), 0.8, 0.3);
         }
-        for (let n = 0; n < 16; n++) { const cc = rand(0.5, 0.62); fx.smoke.emit(_p.set(_c.x + rand(-rx, rx) * 0.7, gy + rand(5, 30), _c.z + rand(-rz, rz) * 0.7), rand(-6, 6), rand(8, 22) * k, rand(-6, 6), rand(8, 12), rand(30, 50) * k, rand(110, 180) * k, cc, cc * 0.95, cc * 0.86, rand(0.5, 0.68), 1.0, 1.5); }
+        for (let n = 0; n < 16; n++) { const a = rand(0, 6.283), sp = rand(4, 12), d = dust(rand(0.9, 1.05), 0.75); fx.smoke.emit(_p.set(_c.x + rand(-rx, rx) * 0.7, gy + rand(5, 30), _c.z + rand(-rz, rz) * 0.7), Math.cos(a) * sp, rand(8, 22) * k, Math.sin(a) * sp, rand(8, 12), rand(30, 50) * k, rand(110, 180) * k, d[0], d[1], d[2], rand(0.2, 0.32), 1.0, 1.5); }
         for (let n = 0; n < 28; n++) { const a = rand(0, 6.283), sp = rand(8, 30); this.t1Chunk(_p.set(_c.x + rand(-rx, rx) * 0.8, gy + rand(4, 20), _c.z + rand(-rz, rz) * 0.8), Math.cos(a) * sp, rand(8, 30), Math.sin(a) * sp, rand(2.5, 9) * Math.min(1.3, k + 0.3)); }
-        for (let n = 0; n < 5; n++) fx.fire.emit(_p.set(_c.x + rand(-rx, rx) * 0.5, gy + rand(5, 25), _c.z + rand(-rz, rz) * 0.5), rand(-5, 5), rand(2, 8), rand(-5, 5), rand(0.5, 0.9), rand(20, 40) * k, rand(50, 90) * k, 1, 0.6, 0.25, 0.8, 1);
+        for (let n = 0; n < 5; n++) {
+          fx.fire.emit(_p.set(_c.x + rand(-rx, rx) * 0.5, gy + rand(5, 25), _c.z + rand(-rz, rz) * 0.5), rand(-5, 5), rand(2, 8), rand(-5, 5), rand(0.5, 0.9), rand(20, 40) * k, rand(50, 90) * k, 1, 0.6, 0.25, 0.8, 1);
+          const c = rand(0.16, 0.24); fx.smoke.emit(_p, rand(-2, 2), rand(4, 8), rand(-2, 2), rand(4, 6), rand(8, 12), rand(26, 40), c, c * 0.97, c * 0.94, rand(0.3, 0.4), 1.0, 2);      // 46.xx：黑煙只在起火點、小團
+        }
       }
     }
     // 下段：每壓垮一節
@@ -217,8 +229,8 @@ export class CollapseFx {
       if (!fresh(T101F.crushT[i])) continue;
       const n = i === 0 ? 36 : 30;
       for (let k = 0; k < n; k++) {
-        this.t1Rim(i, 1, rand(-1, 1), _p, _dir); const sp = rand(10, 28), cc = rand(0.5, 0.64);
-        fx.smoke.emit(_p, _dir.x * sp, rand(-6, 2), _dir.z * sp, rand(6, 9), rand(14, 22), rand(60, 110), cc, cc * 0.95, cc * 0.86, rand(0.55, 0.7), 1.1, 0.6);
+        this.t1Rim(i, 1, rand(-1, 1), _p, _dir); const sp = rand(10, 28), d = dust(rand(0.88, 1.04), 0.4);
+        fx.smoke.emit(_p, _dir.x * sp, rand(-6, 2), _dir.z * sp, rand(6, 9), rand(14, 22), rand(60, 110), d[0], d[1], d[2], rand(0.32, 0.44), 1.1, 0.6);
         if (k % 2 === 0) this.t1Chunk(_p, _dir.x * sp * 0.8, rand(2, 10), _dir.z * sp * 0.8, rand(2.5, 7));
       }
     }
@@ -228,8 +240,8 @@ export class CollapseFx {
       const R = Math.min(520, 90 + 35 * Math.max(0, el - T.TILT * 0.5));
       while (S.aB >= 1) {
         S.aB -= 1;
-        const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = R * rand(0.5, 1), x = T101F.ox + ca * r, z = T101F.oz + sa * r, s0 = rand(28, 42), sp = rand(10, 24);
-        fx.skirt.emit(_p.set(x, groundHeight(x, z) + s0 * 0.3, z), ca * sp, rand(0.5, 3), sa * sp, rand(9, 13), s0, rand(130, 210), 0.57, 0.53, 0.46, rand(0.5, 0.66), 0.8, 0.3);
+        const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = R * rand(0.5, 1), x = T101F.ox + ca * r, z = T101F.oz + sa * r, s0 = rand(28, 42), sp = rand(10, 24), d = dust(rand(0.88, 1.02), 0.1);
+        fx.skirt.emit(_p.set(x, groundHeight(x, z) + s0 * 0.3, z), ca * sp, rand(0.5, 3), sa * sp, rand(9, 13), s0, rand(130, 210), d[0], d[1], d[2], rand(0.38, 0.5), 0.8, 0.3);
       }
     }
     // 倒完後：瓦礫堆上慢慢往上飄的粉塵（12 秒）
@@ -237,8 +249,16 @@ export class CollapseFx {
       S.aL += dts * 9 * (1 - Math.max(0, el - T101F.end) / 13);
       while (S.aL >= 1) {
         S.aL -= 1;
-        const i = Math.floor(rand(0, T101_NSEC - 0.001)), bx = T101F.box(i), cc = rand(0.52, 0.64);
-        fx.smoke.emit(_p.set(rand(bx[0], bx[1]), bx[3] + rand(2, 10), rand(bx[4], bx[5])), rand(-3, 3), rand(2, 5), rand(-3, 3), rand(9, 13), rand(30, 50), rand(120, 190), cc, cc * 0.95, cc * 0.86, rand(0.3, 0.42), 0.8, 2.2);
+        // 46.xx：一半是貼地往外擴散的塵土（底部最濃），一半是往上、往外翻滾的淡粉塵（越高越白、越淡）
+        const i = Math.floor(rand(0, T101_NSEC - 0.001)), bx = T101F.box(i), x = rand(bx[0], bx[1]), z = rand(bx[4], bx[5]);
+        let dx = x - T101F.ox, dz = z - T101F.oz; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        if (Math.random() < 0.5) {
+          const d = dust(rand(0.88, 1.02), 0.15), s0 = rand(26, 40), sp = rand(5, 12);
+          fx.skirt.emit(_p.set(x, bx[2] + s0 * 0.3, z), dx * sp + rand(-2, 2), rand(0.3, 1.5), dz * sp + rand(-2, 2), rand(10, 14), s0, rand(130, 200), d[0], d[1], d[2], rand(0.26, 0.36), 0.6, 0.3);
+        } else {
+          const d = dust(rand(0.92, 1.05), 1), sp = rand(2, 6);
+          fx.smoke.emit(_p.set(x, bx[3] + rand(2, 10), z), dx * sp + rand(-2, 2), rand(2, 5), dz * sp + rand(-2, 2), rand(9, 13), rand(30, 50), rand(120, 190), d[0], d[1], d[2], rand(0.12, 0.2), 0.6, 2.2);
+        }
       }
     }
   }
