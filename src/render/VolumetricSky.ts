@@ -909,7 +909,7 @@ ${skyEnd}`)
       }
       for (const rt of [shadow && shadow.currentRenderTarget, shadow && shadow.resolveRenderTarget, shadow && shadow.historyRenderTarget]) {
         if (!rt) continue;
-        // 46.xx（主控台約 63 次「glClear: Framebuffer is incomplete: All attachments must be unique」）：雲影的緩衝區是分層陣列（每層一個串接），
+        // 46.72（主控台約 63 次「glClear: Framebuffer is incomplete: All attachments must be unique」）：雲影的緩衝區是分層陣列（每層一個串接），
         //   @takram/three-clouds 每次畫雲影前把第 s 層接到 COLOR_ATTACHMENT0 + s（一次畫所有層）。原本這裡用 setRenderTarget(rt, i) 逐層清除，
         //   three.js 只把 COLOR_ATTACHMENT0 改接到第 i 層 → i ≥ 1 時 ATTACHMENT0 和 ATTACHMENT i 是同一層，緩衝區不完整，glClear 失敗（雲影的歷史畫面其實沒被清掉）。
         //   改成照 takram 的接法（第 s 層 → ATTACHMENT s、全部畫進），一次清除所有層

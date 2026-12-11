@@ -525,7 +525,7 @@ export class GameView {
     if (this.collapses.length) for (let i = this.collapses.length - 1; i >= 0; i--) {
       const c = this.collapses[i]; c.t += dt0;
       if (c.t > 14) { this.collapses.splice(i, 1); continue; }
-      // 46.xx（導演：101 倒完是兩大團黑煙，要的是米灰／黃白的建築粉塵）：101 的塔底煙尾改成粉塵為主（米灰、半透明、往外擴散），
+      // 46.72（導演：101 倒完是兩大團黑煙，要的是米灰／黃白的建築粉塵）：101 的塔底煙尾改成粉塵為主（米灰、半透明、往外擴散），
       //   黑煙只剩起火點的小團（約一成、小顆、淡）
       if (c.dust) {
         if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {

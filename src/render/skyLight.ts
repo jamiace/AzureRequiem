@@ -69,7 +69,7 @@ export function skyBlend<P extends SkyPreset>(a: P, b: P, mix: number, hour: num
  */
 export const HEMI_GLOW = 0.6;
 /**
- * 46.xx（導演：06:00、18:00 太陽在地平線上時，地面、市區是深紅橘色，飛機的背光面卻是深藍／紫色，不搭）：
+ * 46.72（導演：06:00、18:00 太陽在地平線上時，地面、市區是深紅橘色，飛機的背光面卻是深藍／紫色，不搭）：
  *   原因：天光（環境光）與環境反射圖的天色在太陽 −6°～+8° 之間依 ambDay 往夜晚深藍（NIGHT_TINT）混——太陽剛好在地平線（0°）時還有 60% 是夜色，
  *   地平線暖色只有 27%；地面的紅橘色主要來自日光色與大氣透視，飛機的背光面只吃天光＋環境反射圖 → 深藍偏紫。
  *   改成：太陽在地平線附近時，天光、環境反射圖再混入「天空散射光」的顏色（暖灰 SCATTER_GREY 混日光色 → 帶粉的橘灰），權重 = glow ×（1 − ambDay），
@@ -94,7 +94,7 @@ export function sceneLights(w: SkyPreset, sunY: number, glow: number) {
   const dim = 1 - 0.3 * w.rain;      // 第 42.12 版（使用者指定）：陰雨天氣的日光與環境光降到 70%
   const L = _L;
   L.sunCol.setHex(w.sunColor).convertSRGBToLinear(); L.sunI = w.sunIntensity * SUN_K * Math.PI * dim;      // r170：光源強度為物理單位，乘 π 才和原本一樣亮
-  L.hemiSky.setHex(skyHorizon(w, sunY, glow, 0.45 * HEMI_GLOW)).convertSRGBToLinear(); L.hemiGround.setHex(w.sea).lerp(_c3.setHex(scatterColor(w)).multiplyScalar(0.55), 0.7 * lowSunScatter(sunY, glow, w.rain)).convertSRGBToLinear();      // 46.xx：地面的反光也帶散射光的暖色（太陽低時地面是紅橘色）
+  L.hemiSky.setHex(skyHorizon(w, sunY, glow, 0.45 * HEMI_GLOW)).convertSRGBToLinear(); L.hemiGround.setHex(w.sea).lerp(_c3.setHex(scatterColor(w)).multiplyScalar(0.55), 0.7 * lowSunScatter(sunY, glow, w.rain)).convertSRGBToLinear();      // 46.72：地面的反光也帶散射光的暖色（太陽低時地面是紅橘色）
   L.hemiI = w.ambient * AMB_K * Math.PI * dim; L.dim = dim;
   return L;
 }
@@ -119,7 +119,7 @@ export function skinFill(out: THREE.Color, hemiCol: THREE.Color, hemiI: number, 
 /** 環境反射圖（buildSkyEnvironment）的參數：天空頂、地平線（帶日光色溫）、下半部（海）、太陽顏色與強度、天空亮度倍率 */
 export function envParams(w: SkyPreset, sunY: number, glow: number) {
   return {
-    top: _c4.setHex(scatterColor(w)).lerp(_c3.setHex(w.top), 1 - 0.9 * lowSunScatter(sunY, glow, w.rain)).getHex(), horizon: skyHorizon(w, sunY, glow),      // 46.xx：天頂也混散射光（權重 0.9 倍；機體金屬面的反射主要是上半球的天色）
+    top: _c4.setHex(scatterColor(w)).lerp(_c3.setHex(w.top), 1 - 0.9 * lowSunScatter(sunY, glow, w.rain)).getHex(), horizon: skyHorizon(w, sunY, glow),      // 46.72：天頂也混散射光（權重 0.9 倍；機體金屬面的反射主要是上半球的天色）
     bottom: _c1.setHex(w.sea).convertSRGBToLinear().multiplyScalar(0.7),
     sunHex: w.sunColor, sunI: Math.min(w.sunIntensity, 1.2), skyMul: w.envMul * (w.rain > 0 ? 0.7 : 1),      // 第 42.12 版：陰雨天的環境反射也 70%
   };

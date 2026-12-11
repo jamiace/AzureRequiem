@@ -18,7 +18,7 @@ import { T101F, T101F_T, T101_SECS, T101_NSEC } from '../world/t101Fall';
 /** 46.68：101 倒塌一次要幾百塊（700 → 1200） */
 const CAP = 1200;
 /**
- * 46.xx（導演：101 倒完瓦礫上空是兩大團黑色不透明的煙，像火場黑煙，不像建築粉塵）：101 的粉塵改用米灰／黃白色，單顆更透明。
+ * 46.72（導演：101 倒完瓦礫上空是兩大團黑色不透明的煙，像火場黑煙，不像建築粉塵）：101 的粉塵改用米灰／黃白色，單顆更透明。
  *   原因：101 的粉塵是中性灰（0.5～0.64），單顆不透明度 0.5～0.7、直徑 110～290 m，倒完時在瓦礫上疊幾十層 → 一整團不透明的深灰，
  *   逆光（煙的背光面只有約 0.76 的亮度）再乘上去，看起來就是黑的；塔底那條 14 秒的煙尾又有一半是黑煙（0.17）。
  *   dust(v, hi)：v = 明暗（0.85～1.05），hi = 0 貼地較深的土黃、1 高處較白的米白；結果放在 _dc
@@ -218,7 +218,7 @@ export class CollapseFx {
         for (let n = 0; n < 28; n++) { const a = rand(0, 6.283), sp = rand(8, 30); this.t1Chunk(_p.set(_c.x + rand(-rx, rx) * 0.8, gy + rand(4, 20), _c.z + rand(-rz, rz) * 0.8), Math.cos(a) * sp, rand(8, 30), Math.sin(a) * sp, rand(2.5, 9) * Math.min(1.3, k + 0.3)); }
         for (let n = 0; n < 5; n++) {
           fx.fire.emit(_p.set(_c.x + rand(-rx, rx) * 0.5, gy + rand(5, 25), _c.z + rand(-rz, rz) * 0.5), rand(-5, 5), rand(2, 8), rand(-5, 5), rand(0.5, 0.9), rand(20, 40) * k, rand(50, 90) * k, 1, 0.6, 0.25, 0.8, 1);
-          const c = rand(0.16, 0.24); fx.smoke.emit(_p, rand(-2, 2), rand(4, 8), rand(-2, 2), rand(4, 6), rand(8, 12), rand(26, 40), c, c * 0.97, c * 0.94, rand(0.3, 0.4), 1.0, 2);      // 46.xx：黑煙只在起火點、小團
+          const c = rand(0.16, 0.24); fx.smoke.emit(_p, rand(-2, 2), rand(4, 8), rand(-2, 2), rand(4, 6), rand(8, 12), rand(26, 40), c, c * 0.97, c * 0.94, rand(0.3, 0.4), 1.0, 2);      // 46.72：黑煙只在起火點、小團
         }
       }
     }
@@ -249,7 +249,7 @@ export class CollapseFx {
       S.aL += dts * 9 * (1 - Math.max(0, el - T101F.end) / 13);
       while (S.aL >= 1) {
         S.aL -= 1;
-        // 46.xx：一半是貼地往外擴散的塵土（底部最濃），一半是往上、往外翻滾的淡粉塵（越高越白、越淡）
+        // 46.72：一半是貼地往外擴散的塵土（底部最濃），一半是往上、往外翻滾的淡粉塵（越高越白、越淡）
         const i = Math.floor(rand(0, T101_NSEC - 0.001)), bx = T101F.box(i), x = rand(bx[0], bx[1]), z = rand(bx[4], bx[5]);
         let dx = x - T101F.ox, dz = z - T101F.oz; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
         if (Math.random() < 0.5) {

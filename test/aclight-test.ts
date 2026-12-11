@@ -178,7 +178,7 @@ check(/uniform vec3 uSkinFill;/.test(gm) && /reflectedLight\.indirectDiffuse \+=
 let lampJump = 0; for (let m = 1; m < 24 * 60; m++) lampJump = Math.max(lampJump, Math.abs(d03LampForHour(m / 60) - d03LampForHour((m - 1) / 60)));
 check(lampJump < 0.04, `路燈每分鐘變化 ${lampJump.toFixed(3)}`);
 
-// 7. 46.xx（導演：06:00／18:00 地面、市區是深紅橘色，飛機背光面是深藍紫色）：飛機背光面的環境光 vs 地面的受光，色相要一致。
+// 7. 46.72（導演：06:00／18:00 地面、市區是深紅橘色，飛機背光面是深藍紫色）：飛機背光面的環境光 vs 地面的受光，色相要一致。
 //   飛機背光面（水平、背對太陽的法線）= 天光（天、地各半）＋ uSkinFill ＋ 環境反射圖的漫射（天頂 1/4、地平線 1/2、下半部 1/4 × environmentIntensity）
 //   地面（朝上的平地）= 天光（天空色 ×（1 + 1.6），WorldView 地面材質多補 1.6 倍）＋ 日光 × 太陽高度
 //   比較 B/R（藍／紅）、G/R；同時列出 46.71 的天光算法（沒有散射光）對照
