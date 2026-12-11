@@ -225,7 +225,7 @@ function podiumOutline(n = 10) {
 }
 
 /**
- * 46.55：細部的網格累積器（每種材質一份，最後合成一個網格，少畫幾次）。
+ * 46.54：細部的網格累積器（每種材質一份，最後合成一個網格，少畫幾次）。
  *   box：中心 (x, y, z)、半寬 hx（沿 t 方向）、半高 hy、半深 hz（沿外法線 n 方向），t/n 是水平單位向量
  */
 class Acc {
@@ -369,7 +369,7 @@ export class ConferenceView {
     for (let k = 0; k < 5; k++) { const g = bandGeo(MAIN, 0.78, 6.5 - k * 0.6, PH + 7.5 + k * 8.5, 1.5, front0, front1); if (g) add(g, white); }
     for (let k = 0; k < 2; k++) { const g = bandGeo(EAST, 0.78, 5, PH + 5 + k * 6, 1.1, Math.PI * 1.25, Math.PI * 2.35); if (g) add(g, white); }
     for (let k = 0; k < 2; k++) { const g = bandGeo(WEST, 0.8, 3.5, PH + 4.5 + k * 6.5, 1.0, Math.PI * 0.6, Math.PI * 1.55); if (g) add(g, white); }
-    // 翼形屋頂（主翼、西翼、東翼、正面雨遮翼）。46.55：遠處（2.5 km 外）換成 1/4 面數的版本（外形一樣，只少了邊緣的細分）
+    // 翼形屋頂（主翼、西翼、東翼、正面雨遮翼）。46.54：遠處（2.5 km 外）換成 1/4 面數的版本（外形一樣，只少了邊緣的細分）
     for (const w of M3_WINGS) { const n = add(wingGeo(w), [roof, soffit, fascia]); n.name = 'confWing'; this.near.push(n); const f = add(wingGeo(w, 48, 8), [roof, soffit, fascia]); f.name = 'confWingFar'; f.visible = false; this.far.push(f); }
     this.buildDetail(stone, white, fascia);
     // 雨遮翼的白色細柱
@@ -389,12 +389,12 @@ export class ConferenceView {
     for (let i = 0; i < 7; i++) add(poleG, dark, -50 + i * 14, 12, -98).name = 'confPoles';
   }
 
-  /** 46.55：近景（2.5 km 內）才顯示的細部、遠景版本的翼形屋頂 */
+  /** 46.54：近景（2.5 km 內）才顯示的細部、遠景版本的翼形屋頂 */
   private near: THREE.Object3D[] = [];
   private far: THREE.Object3D[] = [];
   private lodFar = false;
   /**
-   * 46.55（導演：會議中心建模與材質都要調整）：這棟是虛構建築（45.33 依導演給的香港會議展覽中心照片原創設計），
+   * 46.54（導演：會議中心建模與材質都要調整）：這棟是虛構建築（45.33 依導演給的香港會議展覽中心照片原創設計），
    *   OSM／公開資料裡沒有它，外形照原設計（m3Geo 的 M3_PODIUM／M3_WINGS），補上照片那類大型會展建築常見的構造細部：
    *   - 基座：深灰花崗石勒腳（高 1.2 m、凸出 0.35 m）、白色石材柱列（每 12 m 一支，寬 1.4 m、凸出 0.45 m；入口玻璃與招牌那段不做）
    *   - 圓廳玻璃帷幕：鋁製垂直遮陽鰭（主翼、東翼每 4.5 m 一片，深 0.9 m；西翼石材圓廳每 9 m 一支白色壁柱）
@@ -523,7 +523,7 @@ export class ConferenceView {
     if (!this.active) return;
     const far = this.root.position.distanceToSquared(cam) > 45000 * 45000;
     this.root.visible = !far && !(this.slot >= 0 && DESTRUCT.nuked[this.slot]);      // 45.97：核爆全毀範圍內＝汽化（原本壓扁的殘骸浮在彈坑上）
-    // 46.55：近景細部與高面數屋頂只在 2.5 km 內（2.7 km 才換回遠景，避免在邊界來回切換）
+    // 46.54：近景細部與高面數屋頂只在 2.5 km 內（2.7 km 才換回遠景，避免在邊界來回切換）
     { const d2 = this.root.position.distanceToSquared(cam), lf = this.lodFar ? d2 > 2300 * 2300 : d2 > 2700 * 2700;
       if (lf !== this.lodFar) { this.lodFar = lf; for (const o of this.near) o.visible = !lf; for (const o of this.far) o.visible = lf; } }
     // 45.44：飛彈發數（DESTRUCT，任何模式）與任務耐久（HasturDirector）取較重的那個；打塌（10 發）時整棟壓扁成瓦礫堆
