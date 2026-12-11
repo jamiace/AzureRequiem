@@ -5,7 +5,8 @@
 //   - 貨櫃：每一排（一個 40 呎格位 × 堆高）的底面（24.4 × 4.9 m）壓到水面、本體街巷、建築、機場鋪面的數量（要 0）；
 //     中心落在 OSM 貨櫃場範圍（tools/d03_port/taipei_port.py 的 TP_YARD_POLYS）的比例
 //   - 擺放輸出（岸橋、每排的中心與方向）給 tools/d03_port/photo_audit.py 比對航照上的貨櫃
-//   FAIL=1 時有壓到水、路、建築、跑道或岸橋不在岸上就結束碼 1。
+//   - 46.63：相鄰岸橋不互相重疊（中心距 ≥ 22 m）、夜間光圈數等於岸橋數
+//   FAIL=1 時有壓到水、路、建築、跑道、岸橋不在岸上或互相重疊就結束碼 1。
 declare const process: any; declare const require: any;
 (globalThis as any).Image = class { set src(_v: string) {} };
 (globalThis as any).document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({ addColorStop() {} }) }), width: 0, height: 0 }) };
@@ -88,12 +89,16 @@ import * as TPD from '../src/world/d03TaipeiPort';
     if (!(legsW > 0 && legsL > 0 && tip < 0)) badC++;
     cr.push(`(${x.toFixed(0)},${z.toFixed(0)}) 海側腳 ${legsW.toFixed(1)} 陸側腳 ${legsL.toFixed(1)} 吊臂 ${tip.toFixed(1)}`);
   }
-  console.log('岸橋', cranes.length, '座；光圈', U_D3CRN.value, '；不在岸上（腳在水裡或吊臂不在水上）', badC);
+  // 46.63（導演：「放13 座」）：相鄰岸橋不互相重疊。岸橋沿岸線方向半寬 11 m（腳 ±9 m＋腳寬、機房 ±6 m），兩座中心距 < 22 m 就算重疊；夜間光圈數要等於岸橋數
+  let minGap = Infinity, overlap = 0;
+  for (let i = 0; i < cranes.length; i++) for (let j = i + 1; j < cranes.length; j++) { const d = Math.hypot(cranes[i][0] - cranes[j][0], cranes[i][1] - cranes[j][1]); minGap = Math.min(minGap, d); if (d < 22) overlap++; }
+  if (U_D3CRN.value !== cranes.length) badC++;
+  console.log('岸橋', cranes.length, '座；光圈', U_D3CRN.value, '；不在岸上（腳在水裡或吊臂不在水上）', badC, '；相鄰最近', minGap.toFixed(1), 'm、重疊', overlap);
   for (const l of cr) console.log('  ', l);
   console.log('貨櫃排', stacks.length, '個貨櫃', cont, '｜壓到水面', wet, '道路', road, '建築', bld, '機場鋪面', rwy, '｜在 OSM 貨櫃場內', inY, `(${(100 * inY / Math.max(1, stacks.length)).toFixed(1)}%)`, '場數', polys.length);
   const out = process.argv[2];
   if (out) fs.writeFileSync(out, JSON.stringify({ cranes, stacks }));
-  const fail = wet + road + bld + rwy + badC > 0;
+  const fail = wet + road + bld + rwy + badC + overlap > 0;
   if (fail && process.env.FAIL) { console.log('FAIL'); process.exit(1); }
   process.exit(0);
 })();

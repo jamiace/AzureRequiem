@@ -12,7 +12,7 @@
     一列（14 排）裡航照上有貨櫃的比例 ≥ COL_MIN 才放。每排的底面（24.4 × 4.9 m）不壓水面、本體街巷（外推 2 m）、建築（外推 4 m）、
     機場鋪面，離水 ≥ APRON（碼頭邊留給岸橋與拖車道），且在場的範圍內（內縮 6 m）。
   - 岸橋：OSM 的 man_made=crane（台北港貨櫃碼頭 N3～N6 的 13 座 Bridge Crane），貼到遊戲的岸線上：海側的腳離岸 SET m、吊臂朝水面
-    （岸線方向取 200 m 內岸線像素的主方向）；照 45.95（導演：吊車數量減少一半）沿岸線隔一座留一座。
+    （岸線方向取 200 m 內岸線像素的主方向）；沿岸線每 CRANE_EVERY 座留一座（45.95 導演要減半時是 2；46.63 導演：「放13 座」，台北港改成 1，13 座全放）。
 需要（先跑 tools/d03_port/dump_game.ts，打包指令見該檔開頭）：<GEO>/game_ground.bin、game_roads.json；<GEO>/osm.json、z17/*.jpg（GEO = D:/Azure_Requiem/_geo/taipeiport）。
 另存：<GEO>/yard_polys.json（舊版檢查用）、photo_game4m.npy（航照重取樣快取）。
 用法：python -I tools/d03_port/taipei_port.py；之後 test/taipeiport-audit.ts（遊戲端檢查、輸出擺放 json）→ python -I tools/d03_port/photo_audit.py <擺放.json>（航照比對）
@@ -30,7 +30,7 @@ DU, DV = 14 * PK, 3 * PK          # 格位間距
 APRON = 44.0                      # 離水至少 44 m（岸橋陸側的腳在 30 m、腳外 6 m 走道＋拖車道；碼頭邊是空的）【提案】
 COL_MIN = 0.42                    # 一列航照有貨櫃的比例門檻【提案】
 SET = 8.0                         # 岸橋海側的腳離岸（m；WorldView.ts portGround 的海側軌道畫在離水 7.5～8.5 m、陸側 37.5～38.5 m）
-CRANE_EVERY = 2                   # 45.95：隔一座留一座
+CRANE_EVERY = 1                   # 46.63（導演：「放13 座」）：台北港照 OSM 放滿 13 座（不再照 45.95 隔一座留一座）
 OUT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'world', 'd03TaipeiPort.ts'))
 
 G = T.Ground(); ph = T.photo_game(G)
@@ -171,7 +171,7 @@ for i, q in enumerate(cr):
     if legs <= 0 or tip >= 0: print('  岸橋不合格（腳', legs, '吊臂', tip, '）', x, z); continue
     gy = float(G.at(G.gh, np.array([x - s * 15]), np.array([z - c * 15]), 0)[0])
     keep.append([round(x, 1), round(z, 1), round(yaw, 4), round(max(4.2, gy + 0.05), 2)])
-print('OSM 岸橋', len(src), '→ 隔一座留一座', len(keep))
+print('OSM 岸橋', len(src), '→ 保留（CRANE_EVERY）', len(keep))
 
 with open(OUT, 'w', encoding='utf-8', newline='\n') as fo:
     fo.write('// 46.62：tools/d03_port/taipei_port.py 產生（OpenStreetMap 貢獻者，ODbL；航照：內政部國土測繪中心）。台北港（八里）的貨櫃場與岸橋，遊戲座標。\n')
