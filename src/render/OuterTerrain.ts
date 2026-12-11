@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OUTER, OUTER_HALF, OUTER_SB, OUTER_GRID, OUTER_N, OUTER_NSB, outerKey } from '../world/d03Outer';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
 import { U_D3FS, U_D3LAMP, U_D3P, offThreadDecode } from './d03Tex';
-import { D03_PHOTO_STREAM_GLSL, U_D3QI, U_D3QA, U_D3QB, U_D3QG } from './d03PhotoStream';
+import { D03_PHOTO_STREAM_GLSL, photoStreamUniforms } from './d03PhotoStream';
 import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
 import { KEELUNG_R } from '../world/d03Keelung';
 import { HSINCHU_R } from '../world/d03Hsinchu';
@@ -151,7 +151,7 @@ export class OuterTerrain {
     this.uniforms.set(key, u);
     const uFar = this.uFar, uBuilt = this.uBuilt, uCIdx = this.uCIdx, uCLay = this.uCLay, uCOn = this.uCOn, uShOn = this.uShOn;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, tWIdx: this.uWIdx, tWLay: this.uWLay, uWOn: this.uWOn, uWAC: this.uWAC, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QB: U_D3QB, uD3QG: U_D3QG }); portLightUniforms(sh.uniforms);
+      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, tWIdx: this.uWIdx, tWLay: this.uWLay, uWOn: this.uWOn, uWAC: this.uWAC, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, ...photoStreamUniforms() }); portLightUniforms(sh.uniforms);
       sh.vertexShader = 'uniform vec2 uSb0; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec2 w = (modelMatrix * vec4(transformed, 1.0)).xz; vOW = w;
           vOUv = (w - uSb0) / ${OUTER_SB.toFixed(1)} * (2047.0 / 2048.0) + 0.5 / 2048.0;
@@ -179,7 +179,7 @@ export class OuterTerrain {
                 if (texture(tWLay, wp / (uWAC * ${OWAT.PX.toFixed(1)})).r * 255.0 - 128.0 < 0.0) discard; } } }
           `).replace('#include <map_fragment>', `
           diffuseColor.rgb *= uSatOn > 0.5 ? texture2D(tSat, vOUv).rgb : texture2D(tFar, vOFv).rgb;
-          if (uSatOn > 0.5) diffuseColor.rgb = d3Photo17(vOW, diffuseColor.rgb);
+          if (uSatOn > 0.5) diffuseColor.rgb = d3PhotoAll(vOW, diffuseColor.rgb);      // 46.57：遠景 4 m＋z17／郊區＋z18（新竹基地）
           // 近看的細節（衛星圖一像素 21 m，低空只剩色塊）：6 m／24 m 兩層平滑雜訊讓地面有顆粒，一個像素蓋住的範圍大於雜訊時淡掉（遠處不閃）
           { float fp = length(fwidth(vOW)); float k1 = 1.0 - smoothstep(2.0, 6.0, fp), k2 = 1.0 - smoothstep(8.0, 24.0, fp);
             diffuseColor.rgb *= 1.0 + ((oNz(vOW / 6.0) - 0.5) * 0.22 * k1 + (oNz(vOW / 24.0 + 3.1) - 0.5) * 0.26 * k2) * (1.0 - d3PhK); }`)

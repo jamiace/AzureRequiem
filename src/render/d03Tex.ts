@@ -18,9 +18,9 @@ import roadsPng from '../../assets/terrain/d03/roads.png';
 import roadMarkPng from '../../assets/terrain/d03/roadmark.png';
 import aroadsBin from '../../assets/terrain/lazy/d03_aroads.bin';
 import { D03_ROADS } from '../world/d03RoadsMeta';
-import { PHOTO_LAYERS, PHOTO_AREAS, PHOTO_T, PHOTO_G } from '../world/d03PhotoMeta';
+import { PHOTO_T } from '../world/d03PhotoMeta';
 import { PHOTO_URLS } from './d03PhotoUrls';
-import { D03_PHOTO_STREAM_GLSL, photoStreamEnable, photoStreamSlots, photoStreamAttach, photoStreamFail, photoStreamRenderer, U_D3QI, U_D3QA, U_D3QB, U_D3QG, U_D3RI, R_W, R_FADE } from './d03PhotoStream';
+import { D03_PHOTO_STREAM_GLSL, photoStreamEnable, photoStreamSlots, photoStreamAttach, photoStreamFail, photoStreamRenderer, photoStreamUniforms } from './d03PhotoStream';
 
 /**
  * 第三關的衛星底色與海岸距離場（第 45.26 版，tools/build_d03_geo.py 產生）。地形、岸壁、浪花、建築共用。
@@ -82,18 +82,10 @@ export function loadD03GeoTextures() {
  * 46.16（使用者：國土測繪中心 0.5 m 航照可以用）：重點區（永和、五股…）的高解析地面底色。每層 2048²（1 遊戲公尺一像素＝真實 0.5 m），
  *   組成貼圖陣列；d3Sat 在這些範圍內改取航照（乘上對齊 Sentinel-2 平均亮度的增益），區邊 120 m 漸變。手機版不讀
  */
-export const PHOTO_MAXA = 4;
-const PH_IN = PHOTO_T - 2 * PHOTO_G;
-/** 每區 3 個 vec4：範圍、增益 */
-const PH_PA = Array.from({ length: PHOTO_MAXA * 3 }, (_, k) => k % 3 === 0 ? new THREE.Vector4(1e9, 1e9, -1e9, -1e9) : new THREE.Vector4());
-PHOTO_AREAS.slice(0, PHOTO_MAXA).forEach((a, i) => { PH_PA[i * 3].set(a.box[0], a.box[1], a.box[2], a.box[3]); PH_PA[i * 3 + 1].set(a.gain[0], a.gain[1], a.gain[2], 0); });
-void PHOTO_LAYERS;
 export const U_D3P = { value: (() => { const t = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; })() as THREE.Texture };
-export const U_D3PN = { value: 0 };
-const PH_NA = Math.min(PHOTO_AREAS.length, PHOTO_MAXA);
 /**
  * 46.32（使用者：高解析航照要動態讀取）：z18 重點區不再進關一次讀 40 層（約 224 MB），改成和 z17 一樣依鏡頭位置串流。
- *   這裡只讀一塊樣本決定壓縮格式與 mipmap，建好空白的共用陣列（z18 4×4＋z17 5×5＝41 層）交給 d03PhotoStream。
+ *   這裡只讀一塊樣本決定壓縮格式與 mipmap，建好空白的共用陣列（z18 4×4＋z17 5×5＝41 層；46.57 起再加遠景 5×5＝66 層）交給 d03PhotoStream。
  */
 function loadPhotos() {
   const ns = photoStreamSlots(), done = track();
@@ -101,12 +93,14 @@ function loadPhotos() {
   if (!loadKtx2Raw([PHOTO_URLS[0]], (_q, t) => {
     const t0 = t as THREE.CompressedTexture | null;
     if (!t0 || !t0.mipmaps || (t0.image as any).width !== PHOTO_T) { console.warn('[d03] 航照讀取失敗，維持衛星底色'); t0?.dispose(); photoStreamFail(); done(); return; }
-    const mips = t0.mipmaps.map((m: any) => ({ data: new Uint8Array(m.data.length * ns), width: m.width, height: m.height }));
+    // 46.57（記憶體）：第一次上傳只傳全 0（各層共用同一塊全 0 的記憶體，傳完 d03PhotoStream 就丟掉）；航照塊之後由 d03PhotoStream 分條上傳
+    const zero = new Uint8Array(t0.mipmaps[0].data.length * ns);
+    const mips = t0.mipmaps.map((m: any) => ({ data: zero.subarray(0, m.data.length * ns), width: m.width, height: m.height }));
     const a = new THREE.CompressedArrayTexture(mips as any, PHOTO_T, PHOTO_T, ns, t0.format as THREE.CompressedPixelFormat, t0.type);
     a.colorSpace = THREE.SRGBColorSpace; a.wrapS = a.wrapT = THREE.ClampToEdgeWrapping;
     a.minFilter = THREE.LinearMipmapLinearFilter; a.magFilter = THREE.LinearFilter; a.anisotropy = 16; a.generateMipmaps = false; a.needsUpdate = true;
     t0.dispose();
-    U_D3P.value = a; U_D3PN.value = PH_NA; photoStreamAttach(a); done();
+    U_D3P.value = a; photoStreamAttach(a); done();
   })) { photoStreamFail(); done(); }
 }
 /** 45.98：衛星底色是 2×2 塊（1：陣列 4 層，依象限取；0：單張 1 層） */
@@ -506,7 +500,7 @@ bool d3TunnelCut(vec3 w, float sh) {
 `;
 /** 46.27：本體裡的細部地形區（翡翠）範圍 [x0, z0, x1, z1]：細部網格建好後，本體地面在這個範圍內不畫（Shimen03 畫） */
 export const U_D3DB = { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) };
-export const D03_GEO_GLSL = `uniform vec4 uD3DB; uniform sampler2DArray tD3S; uniform float uD3SM; uniform sampler2DArray tD3P; uniform float uD3PN; uniform vec4 uD3PA[${PHOTO_MAXA * 3}]; uniform vec4 uD3RI; uniform sampler2D tD3C; uniform vec4 uD3G;
+export const D03_GEO_GLSL = `uniform vec4 uD3DB; uniform sampler2DArray tD3S; uniform float uD3SM; uniform sampler2DArray tD3P; uniform sampler2D tD3C; uniform vec4 uD3G;
 float d3Sdf(vec2 xz) { if (uD3G.x < 0.5) return 999.0; vec2 uv = (xz + ${D03_HALF.toFixed(1)}) / ${(2 * D03_HALF).toFixed(1)}; if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 999.0; return texture2D(tD3C, uv).r * 255.0 - 128.0; }
 /** 第 45.27 版：x = 到海岸的距離（同 d3Sdf）、y = 浪的外露程度（0 = 河道、港池裡，1 = 面向外海）、z = 陸地上離水邊的距離（公尺，最多 2550） */
 vec3 d3CoastAll(vec2 xz) { if (uD3G.x < 0.5) return vec3(999.0, 1.0, 0.0); vec2 uv = (xz + ${D03_HALF.toFixed(1)}) / ${(2 * D03_HALF).toFixed(1)}; if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(999.0, 1.0, 0.0); vec3 t = texture2D(tD3C, uv).rgb * 255.0; return vec3(t.x - 128.0, t.y / 255.0, t.z * 10.0); }
@@ -672,35 +666,12 @@ vec3 d3Sat(vec2 xz) {
   float span = mix(${(2 * D03_HALF).toFixed(1)}, ${(SAT_T * SAT_PX).toFixed(3)}, uD3SM);
   vec2 uv = (xz - o) / span;
   vec3 s = textureGrad(tD3S, vec3(uv, q.x + 2.0 * q.y), dFdx(xz) / span, dFdy(xz) / span).rgb;
-  // 46.16：國土測繪中心航照（重點區）；46.32 起依鏡頭位置串流（4×4 塊環狀視窗，uD3RI：原點、已載入位元），離鏡頭 ${R_FADE} m 內才用
-  if (uD3RI.w > 0.5) {
-    vec2 c = floor(xz / ${PH_IN.toFixed(1)});
-    vec2 w = c - uD3RI.xy;
-    if (w.x >= 0.0 && w.y >= 0.0 && w.x < ${(R_W - 0.5).toFixed(1)} && w.y < ${(R_W - 0.5).toFixed(1)}) {
-      vec2 m = mod(c, ${R_W.toFixed(1)});
-      float sl = m.x + ${R_W.toFixed(1)} * m.y;
-      float dc = length(xz - cameraPosition.xz);
-      if (mod(floor(uD3RI.z / exp2(sl)), 2.0) > 0.5 && dc < ${R_FADE.toFixed(1)}) {
-        for (int a = 0; a < ${PHOTO_MAXA}; a++) {
-          if (float(a) >= uD3PN) break;
-          vec4 B = uD3PA[a * 3];
-          if (xz.x < B.x || xz.y < B.y || xz.x > B.z || xz.y > B.w) continue;
-          vec4 C = uD3PA[a * 3 + 1];
-          vec2 r = xz - c * ${PH_IN.toFixed(1)} + ${PHOTO_G.toFixed(1)};
-          float e = min(min(xz.x - B.x, B.z - xz.x), min(xz.y - B.y, B.w - xz.y));
-          vec3 p = textureGrad(tD3P, vec3(r / ${PHOTO_T.toFixed(1)}, sl), dFdx(xz) / ${PHOTO_T.toFixed(1)}, dFdy(xz) / ${PHOTO_T.toFixed(1)}).rgb;
-          float f = smoothstep(0.0, 450.0, e) * smoothstep(0.0004, 0.002, p.r + p.g + p.b) * (1.0 - smoothstep(${(R_FADE - 700).toFixed(1)}, ${R_FADE.toFixed(1)}, dc));      // 區邊 450 m 漸變；缺圖磚（全黑）用衛星底色；遠處淡回 z17
-          s = mix(s, p * C.rgb, f); d3PhK = f;
-          break;
-        }
-      }
-    }
-  }
-  s = d3Photo17(xz, s);      // 46.24：z17 分塊串流航照（z18 重點區以外）
+  // 46.16／46.24／46.57：國土測繪中心航照（遠景 4 m、z17 1.1／2.2 m、z18 0.5 m 分塊串流，見 d03PhotoStream）
+  s = d3PhotoAll(xz, s);
   return s * uD3G.z;
 }
 `;
-export function d03GeoUniforms(u: Record<string, THREE.IUniform>) { u.uD3DB = U_D3DB; u.uD3QI = U_D3QI; u.uD3QA = U_D3QA; u.uD3QB = U_D3QB; u.uD3QG = U_D3QG; u.tD3P = U_D3P; u.uD3PN = U_D3PN; u.uD3RI = U_D3RI; u.uD3PA = { value: PH_PA }; u.tD3S = U_D3S; u.uD3SM = U_D3SM; u.tD3C = U_D3C; u.uD3G = U_D3G; u.tD3R = U_D3R; u.tD3RT = U_D3RT; u.uD3MK = U_D3MK; u.uD3Lamp = U_D3LAMP; u.uD3CR = U_D3CR; u.uD3CRN = U_D3CRN; u.uD3CRB = U_D3CRB; u.uD3TA = U_D3TA; u.uD3TB = U_D3TB; u.uD3TC = U_D3TC; u.uD3TD = U_D3TD; }
+export function d03GeoUniforms(u: Record<string, THREE.IUniform>) { u.uD3DB = U_D3DB; Object.assign(u, photoStreamUniforms()); u.tD3P = U_D3P; u.tD3S = U_D3S; u.uD3SM = U_D3SM; u.tD3C = U_D3C; u.uD3G = U_D3G; u.tD3R = U_D3R; u.tD3RT = U_D3RT; u.uD3MK = U_D3MK; u.uD3Lamp = U_D3LAMP; u.uD3CR = U_D3CR; u.uD3CRN = U_D3CRN; u.uD3CRB = U_D3CRB; u.uD3TA = U_D3TA; u.uD3TB = U_D3TB; u.uD3TC = U_D3TC; u.uD3TD = U_D3TD; }
 
 /** 第 45.26 版：遠景地形（±194.4 km）的底色與海岸距離場（每單位 48 m） */
 export const D03_FAR_HALF = 194400;
