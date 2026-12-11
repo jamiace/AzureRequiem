@@ -2351,7 +2351,7 @@ export class WorldView {
     this.weatherMix = 0;
     this.dayMix = this.skyDaylight = this.skyGlow = 1;
     NIGHT_SKY.uNightAmount.value = 0; this.nightBase = 0;
-    AC_NIGHT_U.uAcMoonCol.value.setRGB(0, 0, 0); AC_NIGHT_U.uAcAmb.value = 1;      // 46.75：沒有時刻（天氣預設的太陽）時沒有機體夜間月光
+    AC_NIGHT_U.uAcMoonCol.value.setRGB(0, 0, 0); AC_NIGHT_U.uAcAmb.value = 1; AC_NIGHT_U.uAcDirK.value = 1;      // 46.75：沒有時刻（天氣預設的太陽）時沒有機體夜間月光
     this.scene.environmentIntensity = 1;
     if (this.cloudPreview) this.cloudPreview.group.visible = false;
     this.previewWeather = null;
@@ -2416,7 +2416,7 @@ export class WorldView {
       }
       // 46.75（導演：夜晚飛機太暗，要反射月光、比地面亮很多）：只給機體的夜間月光與環境光倍率（skyLight.aircraftNight；太陽 +6° 以下才有，白天是 0）
       const an = aircraftNight(this.sunDir, sky.w.sunColor, moon, solarMix, this.cgStorm);
-      AC_NIGHT_U.uAcMoonDir.value.copy(an.dir); AC_NIGHT_U.uAcMoonCol.value.copy(an.col); AC_NIGHT_U.uAcAmb.value = an.amb;
+      AC_NIGHT_U.uAcMoonDir.value.copy(an.dir); AC_NIGHT_U.uAcMoonCol.value.copy(an.col); AC_NIGHT_U.uAcAmb.value = an.amb; AC_NIGHT_U.uAcDirK.value = an.dirK;      // 46.76：dirK
     }
     if (from !== to && this.cloudWeather !== to && this.previewWeather !== to) {
       if (!this.cloudPreview) { this.cloudPreview = new CloudField(this.low); this.scene.add(this.cloudPreview.group); }
