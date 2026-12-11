@@ -2433,7 +2433,7 @@ export class WorldView {
     if (solar) this.sunDir.copy(solar);
     else this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
     this.skyUniforms.sunDir.value.copy(this.sunDir);
-    VAPOR_SUN.value.copy(this.sunDir);      // 46.xx：機翼凝結雲的受光面
+    VAPOR_SUN.value.copy(this.sunDir);      // 46.71：機翼凝結雲的受光面
     // 光源與霧的顏色以線性色彩設定（畫面輸出為 sRGB）
     // 46.64：日光、天光的值由 skyLight.sceneLights 算（測試用同一個函式）；天光的顏色帶地平線暖色（和環境反射圖同一個）
     const L = sceneLights(w, this.sunDir.y, this.skyGlow), dim = L.dim;

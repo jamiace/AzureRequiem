@@ -25,9 +25,9 @@ export const VAPOR_K = { wing: 1, elev: 0.7, canard: 0.9 };
 const CH = [0, 0.04, 0.1, 0.18, 0.28, 0.4, 0.54, 0.7, 0.85, 1];
 /** 網格涵蓋的弦向範圍：前緣前方一點到後緣（濃淡由著色器決定，強度小時只到前段） */
 const SHEET_U = [-0.035, 0, 0.05, 0.12, 0.2, 0.3, 0.42, 0.56, 0.72, 0.88, 1.0];
-/** 46.xx：浮起的兩層再往後拖出後緣（凝結的水氣被氣流帶離翼面） */
+/** 46.71：浮起的兩層再往後拖出後緣（凝結的水氣被氣流帶離翼面） */
 const SHEET_U_AFT = [...SHEET_U, 1.15, 1.35];
-/** 46.xx：三層（0 貼皮、1 中層、2 頂層）各自的不透明度份量：三層疊起來 = 1 - (1 - C·形狀)，見 vaporAlpha */
+/** 46.71：三層（0 貼皮、1 中層、2 頂層）各自的不透明度份量：三層疊起來 = 1 - (1 - C·形狀)，見 vaporAlpha */
 const LAYER_W = [0.45, 0.35, 0.2];
 /** 太陽方向（世界座標，所有凝結雲材質共用；WorldView 換天氣、時間時更新）：浮起的雲上面受光、下面和厚的地方是灰藍色的陰影 */
 export const VAPOR_SUN = { value: new THREE.Vector3(0.3, 0.9, 0.2).normalize() };
@@ -223,7 +223,7 @@ export function buildVaporSheets(root: THREE.Object3D, wings: THREE.Object3D[], 
           const v = (Math.abs(row.x) - x0) / span, ch = row.te - row.le, uu = (u: number) => Math.max(0, u);
           for (const u of UU) {
             const z = row.le + ch * u;
-            // 46.xx：雲要有厚度（以前浮起的一層最多 0.6 m、又淡，白色機翼上看不見）。依翼弦長算：
+            // 46.71：雲要有厚度（以前浮起的一層最多 0.6 m、又淡，白色機翼上看不見）。依翼弦長算：
             //   貼皮的一層離表面 4～12 cm；中層前緣約弦長 2.5%、往後到後緣約弦長 13%；頂層前緣約弦長 5%、後緣約弦長 35%（F-14 外翼後緣約 1 m，最高 1.6 m）
             //   翼根比翼尖厚；拖出後緣的部分繼續往上飄
             const lift = layer === 0 ? 0.04 + 0.08 * uu(u)
@@ -257,7 +257,7 @@ export function buildVaporSheets(root: THREE.Object3D, wings: THREE.Object3D[], 
  * 濃度與不透明度（著色器裡的同一套公式；這裡的 JS 版給測試用，n = 雜訊 0～1，0.5 = 平均；np = 頂層、中層的雲團雜訊）。
  *   u = 弦向（0 前緣～1 後緣，> 1 = 拖出後緣），v = 翼展（0 翼根～1 翼尖），I = 強度，layer = 0 貼皮／1 中層／2 頂層。
  *   濃度場：前緣最濃、往後緣遞減；翼根比翼尖濃。強度越大，凝結的範圍越往後（reach）、越往翼尖擴大（sR）。
- *   46.xx（實機量到 46.70 前 40% 弦長的不透明度只有約 0.2、顏色接近白色，白色的 F-14 上看不見）：
+ *   46.71（實機量到 46.70 前 40% 弦長的不透明度只有約 0.2、顏色接近白色，白色的 F-14 上看不見）：
  *     核心的不透明度 C = 0.9·smoothstep(0, 0.9, I)（I = 0.6 約 0.67，I = 1 約 0.9），三層分攤：每層 1 - (1 - C·形狀)^w，疊起來剛好 C·形狀。
  */
 const ssJ = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
