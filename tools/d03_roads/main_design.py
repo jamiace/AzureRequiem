@@ -242,6 +242,7 @@ HOLD_ZONES = [      # (x, z, 半徑)：台61 幾個高架接畫的路、台2甲 
 if os.environ.get('MD_ZONES'): HOLD_ZONES += [tuple(q) for q in json.load(open(os.environ['MD_ZONES']))]      # 逐段接受：audit 退步的地方（自動加的）
 K_EXCL = []      # 台64 S63 接畫的路也不壓（46.xx：五股端西行 S2209 那段畫的路改成獨立路面，照壓）
 EL_G = {}
+UNFIX = {'S2200', 'S2209', 'S2192', 'S2193'}      # 46.69 的線：S2200、S2209 頭尾高架／貼地交界（差 0.59 m）折角；S2192、S2193（北端）坡度 7.1～7.2%：一起設計
 NODESIGN = {'S1413'}      # 46.xx：不設計（只有重疊的取樣），端點照匝道處理（接到設計過的段 → 端點漸變）：S1413 起點在 B46042 上、終點併進台64 的 S436
 TWIN = []
 NFREE = set()      # 46.xx：台64 走廊畫在地形上的路段（八里交流道、台61 交會、五股端）：跟著設計、輸出成獨立的地面路面（記錄 6）
@@ -300,7 +301,7 @@ def design_run(name, R, done, caps, chain_end=(True, True)):
     wlb = np.where(det, 2000.0, W_B); wub = np.full(n, W_B)
     if name == '台64線':      # 46.xx：台64 在交流道一帶路面在路寬內的地形之上（不壓地形；填方用擋土牆／橋）
         gtt = np.array([p[20] if p[20] is not None else (p[6] if p[6] is not None else np.nan) for p in R], float)
-        m64 = ~np.isnan(gtt) & (kind != 2) & (gtt - yc < 3.0) & np.array([n_zone(p[1], p[2]) for p in R])      # 只在八里交流道、台61 交會（別處照舊：路塹壓地形）；原本就深挖的地方不加
+        m64 = ~np.isnan(gtt) & (kind != 2) & (gtt - yc < 3.0) & ~fx & ~hpre & np.array([n_zone(p[1], p[2]) for p in R])      # 只在八里交流道、台61 交會（別處照舊：路塹壓地形）；原本就深挖的地方不加
         lb = np.where(m64, np.fmax(lb, gtt + 0.15), lb); wlb = np.where(m64, 2000.0, wlb)
     cap = np.full(n - 1, caps[0])
     # 兩端都是固定點（隧道裡）的段不限坡度（隧道不動）
@@ -415,6 +416,7 @@ def main():
         for C in D['roads'].get(name, []):
             for p in C['S']:
                 if p[5] in fix46: p[14] = 1
+                if p[5] in UNFIX: p[14] = 0; p[15] = 0      # 46.xx：S2200（46.69 的 28 m 接段）末兩點高架／貼地交界（差 0.59 m）在路面上折 0.75 m：一起設計（設計過的高架不會貼地）
     print('46.69 regrade 固定', sorted(fix46))
     # 46.74：套用後 audit 還有斷點的地方（交流道：高架接畫在地形上的路、兩條路的接點）——這版不設計，照原本的高、不壓地形
     #   （畫在地形上的路就是地形本身，壓地形的網格 36～72 m，壓路帶會連帶壓低旁邊畫的路；高架端點改高就和畫的路對不上）
@@ -444,11 +446,20 @@ def main():
             for R in R_all:
                 y, cap, relax = design_run(name, R, done, caps, (R is R_all[0], R is R_all[-1]))
                 report[name]['relax'] += relax
-                cur = {}
+                cur = {}; clamp = set()
                 for p, yy in zip(R, y):
                     p.append(float(yy))      # 設計高 → p[21]
                     yo = p[3] if p[3] is not None else float(yy)
-                    if p[5] and p[5] != 'P' and p[4] in (0, 1, 3): cur.setdefault(p[5], []).append((p[13], float(yy), yo, 1, (name, ci)))
+                    if p[5] and p[5] != 'P' and p[4] in (0, 1, 3):
+                        Lk = float(EL[p[5]].get('len') or 0) if p[5] in EL else 0.0
+                        ce = (p[5], 0) if p[13] <= 0.05 else ((p[5], 1) if Lk and p[13] >= Lk - 0.05 else None)      # 46.xx：投影夾在線頭尾的取樣（已經過了端點）只用第一個（不然好幾個不同的設計高平均在同一點 → 折角）
+                        rec = (p[13], float(yy), yo, 1, (name, ci)); lst = cur.setdefault(p[5], [])
+                        if ce is None: lst.append(rec)
+                        elif ce[1] == 1:      # 尾：第一個（最靠近端點）
+                            if ce not in clamp: clamp.add(ce); lst.append(rec)
+                        else:      # 頭：最後一個（最靠近端點；前面的換掉）
+                            if ce in clamp: lst[:] = [r_ for r_ in lst if r_[0] > 0.05]
+                            clamp.add(ce); lst.append(rec)
                     co = p[19] or []
                     for q in range(0, len(co), 2):
                         if not co[q].startswith('T'): cur.setdefault(co[q], []).append((co[q + 1], float(yy), yo, 0, (name, ci)))
@@ -565,7 +576,7 @@ def main():
     #   高度 = 兩端線端點的高之間的直線，和「路寬內地形 + 0.15、坡度 8%」的包絡取大；端點的高架跟著調（漸變到匝道端點的高）
     rp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'paths', '_t64_ramps.json')
     if os.path.exists(rp) and '台64線' in APPLY:
-        RJ = json.load(open(rp, encoding='utf8')); RG = 0.08
+        RJ = json.load(open(rp, encoding='utf8')); RG = 0.078
         for RM in RJ['ramps']:
             Sm = RM['samples']; sx = np.array([q['s'] for q in Sm]); lbm = np.array([q['gw'] for q in Sm]) + 0.15
             env = np.array([np.max(lbm - RG * np.abs(sx - v)) for v in sx])
@@ -585,21 +596,33 @@ def main():
             xs = [q['x'] for q in Sm]; zs = [q['z'] for q in Sm]; L_ = float(sx[-1])
             d0 = math.hypot(endi[0]['x'] - xs[0], endi[0]['z'] - zs[0]); d1 = math.hypot(endi[1]['x'] - xs[-1], endi[1]['z'] - zs[-1])
             keep = [i_ for i_ in range(1, len(sx) - 1) if sx[i_] > d0 + 2 and sx[i_] < L_ - d1 - 2]
-            ss = np.array([0.0] + [float(sx[i_]) for i_ in keep] + [L_])
+            XY = np.array([[endi[0]['x'], endi[0]['z']]] + [[xs[i_], zs[i_]] for i_ in keep] + [[endi[1]['x'], endi[1]['z']]])
+            ss = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(XY, axis=0).T))]); L_ = float(ss[-1])      # 實際的長（端點換成線端點以後）
             lin = endi[0]['y'] + (endi[1]['y'] - endi[0]['y']) * ss / L_
             yv = np.maximum(lin, np.concatenate([[endi[0]['y']], env[keep], [endi[1]['y']]]))
-            for _ in range(3):      # 包絡和直線取大以後，頭尾附近的坡度可能超過：往兩端順一下
+            for _ in range(3):      # 包絡和直線取大以後，頭尾附近的坡度可能超過：往兩端順一下（高架端點也可以抬）
                 for i_ in range(1, len(yv)): yv[i_] = max(yv[i_], yv[i_ - 1] - RG * (ss[i_] - ss[i_ - 1]))
                 for i_ in range(len(yv) - 2, -1, -1): yv[i_] = max(yv[i_], yv[i_ + 1] - RG * (ss[i_ + 1] - ss[i_]))
-            yv[0] = endi[0]['y']; yv[-1] = endi[1]['y']
+                for side, ii in ((0, 0), (1, len(yv) - 1)):
+                    if endi[side]['kind'] != 'S': yv[ii] = endi[side]['y']
+            for side, ii in ((0, 0), (1, len(yv) - 1)):      # 高架端點：可以再抬（從匝道往端點的上坡不超過 8%）；地面路面線端點照原本
+                E_ = endi[side]
+                if E_['kind'] == 'S' and yv[ii] > E_['y'] + 0.01: E_['d'] += float(yv[ii] - E_['y']); E_['y'] = float(yv[ii])
+                yv[ii] = E_['y']
             P = np.array([[endi[0]['x'], endi[0]['z'], yv[0]]] + [[xs[i_], zs[i_], yv[j_ + 1]] for j_, i_ in enumerate(keep)] + [[endi[1]['x'], endi[1]['z'], yv[-1]]])
-            gmax = float(np.max(np.abs(np.diff(P[:, 2])) / np.maximum(np.hypot(*np.diff(P[:, :2], axis=0).T), 1e-6)))
+            gg_ = np.abs(np.diff(P[:, 2])) / np.maximum(np.hypot(*np.diff(P[:, :2], axis=0).T), 1e-6); gmax = float(gg_.max())
+            if os.environ.get('MD_DBG'): print('RAMPG', int(gg_.argmax()), len(P), P[max(0, int(gg_.argmax()) - 1):int(gg_.argmax()) + 3].round(2).tolist())
             RAMP_N.append((RM['hw'], P))
+            if os.environ.get('MD_DBG'): print('RAMPP', RM['name'][:6], [(round(float(a_), 1), round(float(b_), 2)) for a_, b_ in zip(np.concatenate([[0], np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]), P[:, 2])][::3])
             print('匝道獨立路面', RM['name'], '長', round(L_), '端點', [(E_['k'], round(E_['y'], 2), round(E_['d'], 2)) for E_ in endi], '最大坡度', round(gmax * 100, 1), '%')
             # 線端點抬高：設計過的線 → 設計加漸變；沒設計的 → 端點漸變記錄（R）
             for E_ in endi:
                 if E_['d'] <= 0.05: continue
                 k = E_['k']; Ln = E_['len']; bl = min(0.8 * Ln, max(30.0, 1.5 * E_['d'] / 0.04))
+                if E_['inr']:      # 漸變長：設計坡度 + 漸變最陡的坡度（1.5 d / bl）≤ 7.5%
+                    us_, yy_ = fn[k][0], fn[k][1]; se_ = Ln if E_['end'] else 0.0; s2_ = se_ - 60 if E_['end'] else 60.0
+                    gb = abs(float(np.interp(se_, us_, yy_)) - float(np.interp(s2_, us_, yy_))) / 60.0
+                    bl = min(0.8 * Ln, max(30.0, 1.5 * E_['d'] / max(0.01, 0.075 - gb)))
                 if E_['inr']:
                     us_, yy_, yo_, c_ = fn[k]; dd_ = np.abs((Ln - us_) if E_['end'] else us_); t_ = np.clip(dd_ / bl, 0, 1)
                     fn[k] = (us_, yy_ + E_['d'] * (1 - t_ * t_ * (3 - 2 * t_)), yo_, c_)
