@@ -10,7 +10,7 @@ const KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap',
 let freed = 0, freedBytes = 0;
 export function releasedImages() { return { count: freed, MB: Math.round(freedBytes / 1048576) }; }
 /**
- * 46.xx（導演：選機畫面的 F-14 偶爾整架白色）：機體模型、塗裝的貼圖一律保留 CPU 端的原圖（userData.keepCpu），
+ * 46.70（導演：選機畫面的 F-14 偶爾整架白色）：機體模型、塗裝的貼圖一律保留 CPU 端的原圖（userData.keepCpu），
  *   這樣不論之後要在哪裡重新上傳（顯示卡驅動重置、換繪製器、貼圖被 dispose 後重建），都還有原圖可傳，不會變成沒貼圖的白色機體。
  *   其他貼圖照舊上傳後釋放（記憶體優先）。標記在 GltfModels 的 prepare() 裡做。
  */

@@ -31,7 +31,7 @@ export let onExtraModelLoaded: ((root: THREE.Object3D) => void) | null = null;
 export function setOnExtraModelLoaded(f: (root: THREE.Object3D) => void) { onExtraModelLoaded = f; }
 let loaded = 0;
 export const modelsLoaded = () => loaded;
-/** 46.xx：這個模型檔已經載入完成（選機預覽用：先用備用外形畫的，載好之後換回模型檔） */
+/** 46.70：這個模型檔已經載入完成（選機預覽用：先用備用外形畫的，載好之後換回模型檔） */
 export const modelReady = (key: string) => !!templates[key];
 const GLASS = /glass|canopy/i;
 const HIDE = /plume|flame|exhaust|afterburn/i;      // 模型自帶的尾焰幾何：遊戲有自己的尾焰效果，隱藏
@@ -145,7 +145,7 @@ export function applySkin() {
 
 /** 整理載入的模型：材質改為 PBR 設定、標記座艙玻璃、開啟陰影 */
 function prepare(root: THREE.Group, aircraft: boolean, keepTex = aircraft) {
-  // 46.xx：機體的塗裝貼圖保留原圖（不讓出擊時的「上傳後釋放」拿掉，見 ReleaseImages.isKeepCpu）
+  // 46.70：機體的塗裝貼圖保留原圖（不讓出擊時的「上傳後釋放」拿掉，見 ReleaseImages.isKeepCpu）
   if (keepTex) markKeepCpu(root);
   root.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -185,7 +185,7 @@ function prepare(root: THREE.Group, aircraft: boolean, keepTex = aircraft) {
 }
 
 /**
- * 46.xx（導演：選機畫面的 F-14 變成「你自己做的版本」、整架白色，重新載入就好）：
+ * 46.70（導演：選機畫面的 F-14 變成「你自己做的版本」、整架白色，重新載入就好）：
  *   原本用 cachedBuffer(url, 12000)：12 秒內沒讀完就中止下載、回傳 null。拆檔版的模型不內嵌（EMBED 是 null），
  *   於是這架飛機就沒有模型檔，改用程式做的備用外形（淺灰、沒有塗裝貼圖），而且這次開啟網頁期間不會再讀。
  *   瀏覽器快取是空的（第一次開、改版後）又網路慢時，13 個模型同時下載很容易超過 12 秒。
@@ -257,7 +257,7 @@ export function loadExtraModels(): Promise<void> {
       const ab = await cachedBuffer(`models/${k}.glb`);      // 第 42.13 版：本機有同一版就不重新下載（Stingray 10 MB）
       if (!ab) throw new Error('找不到 models/' + k + '.glb');
       const g = await parse(ab);
-      prepare(g, k === 'uav', k !== 'stingray'); applySkin();      // 46.xx：UAV、RAVEN 1 也是機體，貼圖保留原圖
+      prepare(g, k === 'uav', k !== 'stingray'); applySkin();      // 46.70：UAV、RAVEN 1 也是機體，貼圖保留原圖
       // 原始模型：Z 軸朝上已經由根節點轉好，但機頭朝 +Z、單位不是公尺、原點不在中心 → 包一層轉成遊戲的座標（機頭 -Z、公尺、中心在原點）
       g.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3());

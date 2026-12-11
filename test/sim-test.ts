@@ -86,7 +86,7 @@ function battle(seedInfo: string, mod?: (r: any) => void) {
   return { sim, nan, crashes, collisions, result: sim.result };
 }
 
-aircraftAssetTests(check); releaseExclusionTests(check); fpsGateTests(check);      // 46.xx
+aircraftAssetTests(check); releaseExclusionTests(check); fpsGateTests(check);      // 46.70
 flightTests();
 console.log('--- 完整交戰（AI 對 AI）---');
 let nanAny = false, finished = 0, crashes = 0, collisions = 0;

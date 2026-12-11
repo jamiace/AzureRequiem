@@ -54,7 +54,7 @@ export class ModelPreview {
     this.scene.add(this.pivot);
     this.camera.position.set(0, 4.5, 28.7); this.camera.lookAt(0, -0.2, 0);      // 第 41.28 版（再修）：鏡頭拉遠，飛機縮小約 25%（原本超出框）      // 第 41.28 版：俯視角壓低      // 第 41.17 版：展示放大
   }
-  /** 46.xx：模型檔還沒載入時先用備用外形；載好之後（tick 裡檢查）換回模型檔 */
+  /** 46.70：模型檔還沒載入時先用備用外形；載好之後（tick 裡檢查）換回模型檔 */
   private waitGltf: { def: AircraftDefinition; paint: string } | null = null;
   setAircraft(def: AircraftDefinition, paint = 'default') {
     if (def.id + paint === this.id) return;

@@ -1,4 +1,4 @@
-// 46.xx（導演：選機畫面的 F-14 偶爾整架白色、像備用外形）：每一種機型的模型檔與塗裝貼圖的載入路徑，
+// 46.70（導演：選機畫面的 F-14 偶爾整架白色、像備用外形）：每一種機型的模型檔與塗裝貼圖的載入路徑，
 //   以及「上傳後釋放原圖」不會動到機體／塗裝貼圖。另含「讀取畫面不顯示 FPS」的判斷。由 sim-test 呼叫（npm test）。
 declare const process: any; declare const __dirname: string; declare const require: any;
 const fs = require('fs'), path = require('path');
@@ -35,7 +35,7 @@ function texSource(t: any): number | undefined {
 }
 
 export function aircraftAssetTests(check: Check) {
-  console.log('--- 46.xx 機型模型檔與塗裝貼圖 ---');
+  console.log('--- 46.70 機型模型檔與塗裝貼圖 ---');
   const gm = fs.readFileSync(path.join(ROOT, 'src/render/GltfModels.ts'), 'utf8');
   const embedKeys = new Set([...(gm.match(/const EMBED[^=]*=\s*\{([^}]*)\}/)?.[1] || '').matchAll(/(\w+)\s*:/g)].map((m) => m[1]));
   const extraKeys = new Set([...(gm.match(/const EXTRA = \[([^\]]*)\]/)?.[1] || '').matchAll(/'(\w+)'/g)].map((m) => m[1]));
@@ -90,7 +90,7 @@ function fakeRenderer(): THREE.WebGLRenderer {
   } as any;
 }
 export function releaseExclusionTests(check: Check) {
-  console.log('--- 46.xx 上傳後釋放原圖：機體／塗裝貼圖要排除 ---');
+  console.log('--- 46.70 上傳後釋放原圖：機體／塗裝貼圖要排除 ---');
   const hadIB = (globalThis as any).ImageBitmap; (globalThis as any).ImageBitmap = FakeBitmap;
   try {
     const mk = () => { const t = new THREE.Texture(new FakeBitmap() as any); t.needsUpdate = true; return t; };
@@ -127,7 +127,7 @@ export function releaseExclusionTests(check: Check) {
 }
 
 export function fpsGateTests(check: Check) {
-  console.log('--- 46.xx 讀取畫面不顯示 FPS ---');
+  console.log('--- 46.70 讀取畫面不顯示 FPS ---');
   const play: FpsGateState = { showFps: true, mode: 'playing', loadShown: false, launchPending: false, waitingModels: false, bootWarming: false, compiling: false, fxWarm: 0, introT: -1 };
   check('遊戲中照設定顯示 FPS', fpsVisible(play) && fpsVisible({ ...play, showFps: undefined }));
   check('設定關掉就不顯示', !fpsVisible({ ...play, showFps: false }));
