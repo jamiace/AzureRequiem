@@ -166,7 +166,7 @@ export class Sim {
     this.destructOn = mapId === 'D03';
     TREE_BURN.reset();      // 45.82：燒掉的樹每一局恢復
     resetNukeScars();      // 45.97：核爆彈坑、焦土每一局恢復
-    if (mapId === 'D03') perfRun('sim.d03struct', () => { structAdd(M3_CENTER.x - 200, M3_CENTER.z - 200, M3_CENTER.x + 200, M3_CENTER.z + 200, groundHeight(M3_CENTER.x, M3_CENTER.z) + 90); this.registerCenter(); DESTRUCT.reset(); DESTRUCT.onCollapse = (slot, x, y, z, size) => this.emit({ type: 'bldCollapse', pos: new THREE.Vector3(x, y, z), size, slot } as any); });
+    if (mapId === 'D03') perfRun('sim.d03struct', () => { structAdd(M3_CENTER.x - 200, M3_CENTER.z - 200, M3_CENTER.x + 200, M3_CENTER.z + 200, groundHeight(M3_CENTER.x, M3_CENTER.z) + 90); this.registerCenter(); DESTRUCT.reset(); DESTRUCT.onCollapse = (slot, x, y, z, size) => this.emit({ type: 'bldCollapse', pos: new THREE.Vector3(x, y, z), size, slot, crush: DESTRUCT.crushing } as any); });
     const diff = DIFFICULTIES[st.difficulty] || DIFFICULTIES.normal;
     this.diff = diff;
     this.missileCapOnPlayer = diff.missileCap;

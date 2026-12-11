@@ -469,6 +469,18 @@ export class GameView {
       // 45.31：建築、橋倒塌：一團爆炸、地面一圈塵土，之後冒 14 秒黑煙
       case 'bldCollapse' as any: {
         const p = (e as any).pos as THREE.Vector3, sz = (e as any).size as number;
+        // 46.xx（實機：101 上半截落地約 22 秒時，落點出現兩大團黑色不透明、邊緣一顆顆圓球的煙）：那是被 101 壓垮的城市建築（DESTRUCT.crush，每節最多 3 棟）
+        //   各自發的 bldCollapse：一般建築倒塌的爆炸動畫（黑色逐格煙球）＋黑煙柱＋黑煙尾。壓垮的不是炸毀的：不放爆炸、不放黑煙，改成米灰／土黃粉塵（貼地最濃、往外擴散）
+        if ((e as any).crush) {
+          const S = Math.max(0.6, sz);
+          for (let i = 0; i < 16; i++) {
+            const a = (i + Math.random()) / 16 * 6.283, sp = rand(10, 22) * Math.sqrt(S), s0 = rand(16, 26) * S, v = rand(0.88, 1.02);
+            this.fx.skirt.emit(_p.set(p.x + Math.cos(a) * 8 * S, p.y + s0 * 0.3, p.z + Math.sin(a) * 8 * S), Math.cos(a) * sp, rand(0.5, 3), Math.sin(a) * sp, rand(9, 13), s0, rand(70, 110) * S, 0.8 * v, 0.74 * v, 0.61 * v, rand(0.42, 0.56), 0.8, 0.3);
+          }
+          this.collapses.push({ p: p.clone(), sz, t: 0, dust: true });
+          this.collapseFx.start(DESTRUCT.foot((e as any).slot ?? -1), p, sz, true);
+          break;
+        }
         this.fx.softSmoke = !SMOKE_AB.old; try { this.fx.explosion(p.clone().setY(p.y + 6 * sz), 1.1 * sz); } finally { this.fx.softSmoke = false; }
         for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, 0.5, 0.46, 0.4, 0.75, 1.2, 1.5); }
         // 46.68：101 的倒塌特效由 CollapseFx 自己照 T101F 的時間放（核爆不發事件也要有）；黑煙尾放在塔底（爆點在半空，塔倒走之後煙會浮在空中）
