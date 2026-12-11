@@ -819,7 +819,7 @@ export class Radio {
       // 第 44.78 版（使用者指定）：「三個頭，一個意志」只在三架護衛都還活著時才能選（Cerberus 存活數含 Tyrant = 4）
       if (ty && ty.target === pl) { const full = ((sim.story as any).cerberusAlive?.() ?? 0) >= 4; if (this.chat(sim, 'tyrantTaunt', ['TYR-TAUNT1', 'TYR-TAUNT2', 'TYR-TAUNT3', 'TYR-EVADE'], { pr: 5, key: 'tytaunt', cool: 38, chance: 0.01, only: (id) => full || !id.startsWith('TYR-TAUNT3') })) { const q = this.queue.find((x) => x.id.startsWith('TYR-TAUNT3')); if (q) q.ok = () => ((sim.story as any).cerberusAlive?.() ?? 0) >= 4; } }      // 排隊中護衛被擊落：這句作廢
       // 離開作戰區
-      if (Math.max(Math.abs(pl.pos.x), Math.abs(pl.pos.z)) > arenaLimits(sim.freeFlight).soft) this.chat(sim, 'outOfArea', 'AWX-OUT', { pr: 1, key: 'out', cool: 12 });
+      if (Math.max(Math.abs(pl.pos.x), Math.abs(pl.pos.z)) > arenaLimits(sim.wideArea).soft) this.chat(sim, 'outOfArea', 'AWX-OUT', { pr: 1, key: 'out', cool: 12 });
       // 地面火力與艦隊 ECM（第 41.6 版）
       if (!sim.s2 && sim.ground.some((g) => g.kind === 'aagun' && g.active && g.target === pl && g.burst > 0)) this.chat(sim, 'flak', 'GND-AA', { pr: 3, key: 'flak', cool: 45 });
       if (!this.flags.ecm && sim.time > 20 && sim.inEcm(pl.pos)) { this.flags.ecm = true; this.chat(sim, 'fleetEcm', 'SHIP-ECM', { pr: 3 }); }
