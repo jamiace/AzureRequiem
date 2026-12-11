@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AircraftDefinition } from '../data/aircraft';
 import { buildAircraftModel, AircraftModel } from '../render/models';
+import { modelReady } from '../render/GltfModels';
 import { buildSkyEnvironment } from '../render/WorldView';
 
 /**
@@ -53,15 +54,19 @@ export class ModelPreview {
     this.scene.add(this.pivot);
     this.camera.position.set(0, 4.5, 28.7); this.camera.lookAt(0, -0.2, 0);      // 第 41.28 版（再修）：鏡頭拉遠，飛機縮小約 25%（原本超出框）      // 第 41.28 版：俯視角壓低      // 第 41.17 版：展示放大
   }
+  /** 46.xx：模型檔還沒載入時先用備用外形；載好之後（tick 裡檢查）換回模型檔 */
+  private waitGltf: { def: AircraftDefinition; paint: string } | null = null;
   setAircraft(def: AircraftDefinition, paint = 'default') {
     if (def.id + paint === this.id) return;
     this.id = def.id + paint;
+    this.waitGltf = def.gltf && !modelReady(def.gltf) ? { def, paint } : null;
     while (this.pivot.children.length) this.pivot.remove(this.pivot.children[0]);
     this.model = buildAircraftModel(def, undefined, paint);
     this.pivot.add(this.model.group);
   }
   tick(dt: number) {
     if (!this.renderer || !this.canvas.isConnected) return;
+    if (this.waitGltf && modelReady(this.waitGltf.def.gltf!)) { const w = this.waitGltf; this.id = ''; this.setAircraft(w.def, w.paint); }
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !h) return;
     const pr = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(w * pr), H = Math.round(h * pr);

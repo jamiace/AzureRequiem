@@ -9,8 +9,24 @@ import * as THREE from 'three';
 const KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'bumpMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'specularIntensityMap', 'specularColorMap', 'sheenColorMap', 'transmissionMap', 'thicknessMap', 'lightMap', 'displacementMap'];
 let freed = 0, freedBytes = 0;
 export function releasedImages() { return { count: freed, MB: Math.round(freedBytes / 1048576) }; }
+/**
+ * 46.xx（導演：選機畫面的 F-14 偶爾整架白色）：機體模型、塗裝的貼圖一律保留 CPU 端的原圖（userData.keepCpu），
+ *   這樣不論之後要在哪裡重新上傳（顯示卡驅動重置、換繪製器、貼圖被 dispose 後重建），都還有原圖可傳，不會變成沒貼圖的白色機體。
+ *   其他貼圖照舊上傳後釋放（記憶體優先）。標記在 GltfModels 的 prepare() 裡做。
+ */
+export function isKeepCpu(t: THREE.Texture | null | undefined) { return !!(t && t.userData && t.userData.keepCpu); }
+/** 把 root 底下所有材質用到的貼圖標記成「保留原圖」 */
+export function markKeepCpu(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = (o as any).material; if (!m) return;
+    for (const mt of (Array.isArray(m) ? m : [m])) {
+      if (!mt) continue;
+      for (const k of KEYS) { const t = mt[k]; if (t && t.isTexture) t.userData.keepCpu = true; }
+    }
+  });
+}
 function tryRelease(r: THREE.WebGLRenderer, t: THREE.Texture | null | undefined, upload = false) {
-  if (!t || !(t as any).isTexture || t.userData.released || (t as any).isCanvasTexture || (t as any).isVideoTexture || (t as any).isDataTexture || (t as any).isData3DTexture || (t as any).isDataArrayTexture || (t as any).isCompressedTexture || (t as any).isCubeTexture) return;
+  if (!t || !(t as any).isTexture || t.userData.released || t.userData.keepCpu || (t as any).isCanvasTexture || (t as any).isVideoTexture || (t as any).isDataTexture || (t as any).isData3DTexture || (t as any).isDataArrayTexture || (t as any).isCompressedTexture || (t as any).isCubeTexture) return;
   const img: any = t.source && (t.source.data as any); if (!img) return;
   const isBitmap = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap, isImg = typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement;
   if (!isBitmap && !isImg) return;
@@ -65,7 +81,7 @@ export function releaseGeometries(root: THREE.Object3D) {
  */
 export function releaseTextures(r: THREE.WebGLRenderer, list: (THREE.Texture | null | undefined)[]) {
   for (const t of list) {
-    if (!t || t.userData.released) continue;
+    if (!t || t.userData.released || t.userData.keepCpu) continue;
     if ((t as any).isDataTexture) {
       const img: any = t.image; if (!img || !img.data || !img.data.length) continue;
       try { r.initTexture(t); } catch { continue; }
