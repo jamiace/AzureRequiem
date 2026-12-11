@@ -124,3 +124,43 @@ export function envParams(w: SkyPreset, sunY: number, glow: number) {
     sunHex: w.sunColor, sunI: Math.min(w.sunIntensity, 1.2), skyMul: w.envMul * (w.rain > 0 ? 0.7 : 1),      // 第 42.12 版：陰雨天的環境反射也 70%
   };
 }
+
+/**
+ * 46.75（導演：「夜晚飛機太暗，要反射月光；夜裡飛機要比地面亮很多很多」）：只給機體的夜間月光與環境光倍率。
+ *   地面、城市、海面不受影響（它們不經過這裡；場景的月光 moonLight 照舊）。機體材質（GltfModels 的 toSkin、座艙玻璃、備用的程序模型）
+ *   在著色器裡多一道「機體專用」的直射光（同一套 PBR：漫射＋高光＋亮漆），並把間接光（天光、環境反射圖、uSkinFill）乘 amb。
+ *   權重 w 只由太陽仰角連續推出：太陽 +10° 起漸強、−4° 以下完全是夜晚。太陽 +10° 以上 w = 0：白天（08:00～16:00 太陽在 27° 以上）的機體光照和以前完全一樣。
+ *   為什麼從 +6° 開始：日落那一刻（太陽 0°）直射日光已經被大氣吃掉大半、月光還沒出來，機體（和地面）是一天裡最暗的時候；
+ *   夜裡機體變亮之後，如果只在太陽下山後才補，18:00 → 18:30 會一口氣亮好幾倍。從 +10° 開始補，正好填平日落前後的暗谷。
+ *   方向與顏色：太陽 −1° 以上沿太陽那一側、帶日光色（和 46.72 晨昏的暖色一致，不會在日落時把飛機照藍）；
+ *   −1°～−8° 之間轉到月亮那一側、冷白略藍的月光色。月亮低或在地平線下時把仰角墊到至少約 24°（機體總有一側受光），全部連續變化。
+ *   場景月光 moonLight 還弱（19:00 月出前後、太陽 −6°～−12° 的暮光）時，機體月光多補 lowMoon 倍，補上場景月光少掉的那份：機體整夜亮度幾乎不變。
+ *   陰雨被雲擋掉大半。
+ */
+export const AC_NIGHT = { moon: 3.0, amb: 2.2, lowMoon: 1.6, dim: 0.4, dimDusk: 0.18 };
+/**
+ * 46.76（導演：「太亮了，降低40%亮度」）：機體的「總受光」（場景直射光＋機體月光＋間接光）整體乘 k：
+ *   k = 1 − dimDusk × 平滑(太陽 10°→6°) − (dim − dimDusk) × 平滑(太陽 −1°→−6°)；夜裡（−6° 以下）k = 0.6，剛好是 46.75 的 60%（任何天氣都一樣）。
+ *   分兩段是因為 46.75 在日落那一刻（太陽 0°）本來就有個暗谷：一段到底的話 17:30→18:00 會掉 40%；分段後相鄰 30 分鐘都在 25% 以內。
+ *   太陽 +10° 以上 k = 1（白天不變）。
+ *   著色器：直射光（場景的日光／月光）乘 k（uAcDirK），間接光乘 amb × k，機體月光的顏色乘 k。地面、城市、海面不經過這裡
+ */
+const _acMoonCol = new THREE.Color(0.78, 0.87, 1.0);      // 冷白、略帶藍（線性）
+const _acOut = { w: 0, dir: new THREE.Vector3(0, 1, 0), col: new THREE.Color(0, 0, 0), amb: 1, dirK: 1 };
+const _acSun = new THREE.Vector3(), _acCol = new THREE.Color();
+/** sun：太陽方向；sunHex：日光色碼（sRGB，skyBlend 的 w.sunColor）；moon：月亮方向 */
+export function aircraftNight(sun: { x: number; y: number; z: number }, sunHex: number, moon: { x: number; y: number; z: number }, solarMix: number, storm: number) {
+  const sEl = Math.asin(clamp(sun.y, -1, 1)) / DEG;
+  const w = sstep(10, -4, sEl) * clamp(solarMix, 0, 1) * (1 - 0.6 * clamp(storm, 0, 1));
+  const f = sstep(-1, -8, sEl);      // 0：太陽那側、日光色；1：月亮那側、月光色
+  const o = _acOut;
+  o.w = w;
+  o.dir.set(moon.x, Math.max(moon.y, 0.42), moon.z).normalize().multiplyScalar(f)
+    .add(_acSun.set(sun.x, Math.max(sun.y, 0.42), sun.z).normalize().multiplyScalar(1 - f)).normalize();
+  const tN = clamp((-6 - sEl) / 6, 0, 1), up = clamp((moon.y - 0.01) / 0.2, 0, 1), sceneK = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up);      // = moonLight 的 k（場景月光的權重）
+  _acCol.setHex(sunHex).convertSRGBToLinear(); _acCol.multiplyScalar(0.86 / Math.max(0.05, 0.2126 * _acCol.r + 0.7152 * _acCol.g + 0.0722 * _acCol.b));      // 日光色調成和月光色同樣的亮度
+  const k = 1 - (AC_NIGHT.dimDusk * sstep(10, 6, sEl) + (AC_NIGHT.dim - AC_NIGHT.dimDusk) * sstep(-1, -6, sEl)) * clamp(solarMix, 0, 1);      // 46.76：總受光 × k
+  o.col.copy(_acCol).lerp(_acMoonCol, f).multiplyScalar((AC_NIGHT.moon + AC_NIGHT.lowMoon * (1 - sceneK) * f) * w * k);
+  o.amb = (1 + AC_NIGHT.amb * w) * k; o.dirK = k;
+  return o;
+}

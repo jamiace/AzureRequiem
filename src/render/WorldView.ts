@@ -4,10 +4,10 @@ import { gpuPass } from './GpuCapture';
 import { BLAST_BRIGHTNESS, BLAST_LIGHT, BLAST_LIGHT_GLSL, HORIZON_GLSL } from './BlastLight';
 import { loadNightGalaxy, NIGHT_SKY, NIGHT_SKY_GLSL } from './NightSky';
 import { solarLighting } from './AtmosphereCycle';
-import { skyBlend, sceneLights, moonLight, skinFill, envParams, AMB_K, SUN_K, type SkyPreset } from './skyLight';
+import { skyBlend, sceneLights, moonLight, skinFill, envParams, aircraftNight, AMB_K, SUN_K, type SkyPreset } from './skyLight';
 import type { WeatherId } from './AtmosphereCycle';
 import * as THREE from 'three';
-import { SKIN_FILL } from './GltfModels';
+import { SKIN_FILL, AC_NIGHT_U } from './GltfModels';
 import { LOD_T } from './lodFade';
 import { islandHeightGrid, ISLANDS, ISLAND_EXTENT, islandCoast, terrainHeight, terrainHeightSigned, visualHeight, Island, terrainMap, D03, D03_FINE_BOX, d03Cover } from '../world/terrain';
 import { mulberry32, DEG, clamp, lerp, damp } from '../core/math';
@@ -2351,6 +2351,7 @@ export class WorldView {
     this.weatherMix = 0;
     this.dayMix = this.skyDaylight = this.skyGlow = 1;
     NIGHT_SKY.uNightAmount.value = 0; this.nightBase = 0;
+    AC_NIGHT_U.uAcMoonCol.value.setRGB(0, 0, 0); AC_NIGHT_U.uAcAmb.value = 1; AC_NIGHT_U.uAcDirK.value = 1;      // 46.75：沒有時刻（天氣預設的太陽）時沒有機體夜間月光
     this.scene.environmentIntensity = 1;
     if (this.cloudPreview) this.cloudPreview.group.visible = false;
     this.previewWeather = null;
@@ -2413,6 +2414,9 @@ export class WorldView {
         this.sun.intensity = Math.max(this.sun.intensity, ml.intensity);
         this.sunBaseI = this.sun.intensity; this.sunBaseCol.copy(this.sun.color);
       }
+      // 46.75（導演：夜晚飛機太暗，要反射月光、比地面亮很多）：只給機體的夜間月光與環境光倍率（skyLight.aircraftNight；太陽 +6° 以下才有，白天是 0）
+      const an = aircraftNight(this.sunDir, sky.w.sunColor, moon, solarMix, this.cgStorm);
+      AC_NIGHT_U.uAcMoonDir.value.copy(an.dir); AC_NIGHT_U.uAcMoonCol.value.copy(an.col); AC_NIGHT_U.uAcAmb.value = an.amb; AC_NIGHT_U.uAcDirK.value = an.dirK;      // 46.76：dirK
     }
     if (from !== to && this.cloudWeather !== to && this.previewWeather !== to) {
       if (!this.cloudPreview) { this.cloudPreview = new CloudField(this.low); this.scene.add(this.cloudPreview.group); }

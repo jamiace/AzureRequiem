@@ -1,11 +1,11 @@
-// 46.68：台北 101 分節倒塌（導演：「101倒塌竟然是原地摺疊起來??? 你搞笑」）。無畫面模擬（t101Fall.ts）：
+// 46.77：台北 101 漸進式壓垮（導演：「101 怎麼會在半空中一節一節斷開，像切蛋糕？」）。無畫面模擬（t101Fall.ts）：
 //   每種打法（不同方向、高度、核爆、空拍機模式的核爆）都跑完整個倒塌，每 1/30 秒：
-//   1. 每一節的每個頂點（用和著色器同一組矩陣 T101F.mats 轉換）：不低於地面（groundHeight）超過容許值；下段照完好時的基準（基座本來就埋進地面 1 m）
-//   2. 倒向 = 焦黑斑最多的一側（核爆：背向爆心）；上段往那邊倒、落點沿倒向散開；下段一節一節壓垮（時間由上往下）
-//   3. 倒完：上段每節躺在地上（最低的頂點貼地），都在瓦礫範圍（T101F.area）裡；K = 1
-//   4. 碰撞（Port03.obstacleTop → T101F.top）每 0.5 秒：每個頂點都在碰撞裡面（畫面不會凸出碰撞）；碰撞比畫面多出來的高度（6 m 格子）
-//   5. 飛彈打得到半空中正在落下的節；倒完 600 m 高穿得過；reset 後恢復完好
-//   6. 特效（CollapseFx，替身記錄）：粉塵、塵土、碎塊、爆炸的數量
+//   1. 沒有 NaN；整座塔的最高點只降不升；上段傾角 ≤ 0.4 rad（不會整根倒下）；塔尖最後才斜
+//   2. 不會在半空中分開：每一節的底面中心都貼著下面那一節的頂面中心（上段在傾斜的座標裡、下段只看高度）
+//   3. 每個頂點不低於地面（下段照完好時的基準）；下段由上往下、上段由下往上被壓
+//   4. 碰撞（Port03.obstacleTop → T101F.top；terrainHeight 也走這裡）每 0.5 秒：每個頂點都在碰撞裡面；碰撞比畫面多出來的高度（3 m 格子）
+//   5. 倒完：原址瓦礫堆高度、K = 1、600 m 高穿得過；reset 後恢復完好
+//   6. 特效（CollapseFx，替身記錄）：開始 0.5 秒內就有大量粉塵、碎塊；總數；煙的顏色（2 淺灰：1 中灰、最暗 ≥ 0.45）
 //   用法：和 t101-test 一樣用 esbuild 打包後 node 執行。
 declare const process: any;
 (globalThis as any).Image = class { set src(_v: string) {} };
@@ -18,7 +18,7 @@ import { Port03, TAIPEI101, T101_SC, T101_TOP } from '../src/render/Port03';
 import { CollapseFx } from '../src/render/CollapseFx';
 import { DESTRUCT } from '../src/world/destruct';
 import { T101F, T101F_T, T101_SECS, T101_NSEC } from '../src/world/t101Fall';
-import { groundHeight } from '../src/world/terrain';
+import { groundHeight, terrainHeight } from '../src/world/terrain';
 import { MeshCollider } from '../src/world/meshCollider';
 
 let fails = 0;
@@ -51,10 +51,17 @@ DESTRUCT.reset(); T101F.ensure();
 for (let i = 0; i < T101_NSEC; i++) { let m = Infinity; eachV(i, (x, y, z) => { m = Math.min(m, y - groundHeight(x, z)); }); clear0[i] = m; }
 ok(T101F.mats.every((m) => m.equals(new THREE.Matrix4())), '完好時 14 個矩陣都是單位矩陣（畫面和 46.58 一樣）');
 
-// ---- 特效替身（CollapseFx 用真的）
+// ---- 特效替身（CollapseFx 用真的）：記錄數量、煙的顏色、發射時間
 const fxLog: Record<string, number> = { explosion: 0, smoke: 0, skirt: 0, fire: 0 };
-const fxStub: any = { softSmoke: false, explosion: () => fxLog.explosion++, smoke: { emit: () => fxLog.smoke++ }, skirt: { emit: () => fxLog.skirt++ }, fire: { emit: () => fxLog.fire++ } };
+const col = { n: 0, light: 0, mid: 0, other: 0, min: 1 };
+const rec = (k: string) => (_p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number, g: number, b: number) => {
+  fxLog[k]++; if (k === 'fire') return;
+  col.n++; col.min = Math.min(col.min, r, g, b);
+  if (g >= 0.695 && g <= 0.805) col.light++; else if (g >= 0.465 && g <= 0.555) col.mid++; else col.other++;
+};
+const fxStub: any = { softSmoke: false, bldSmoke: false, explosion: () => fxLog.explosion++, smoke: { emit: rec('smoke') }, skirt: { emit: rec('skirt') }, fire: { emit: rec('fire') } };
 const cfx = new CollapseFx(new THREE.Scene(), fxStub);
+const chunkN = () => (cfx as any).chunks.length as number;
 
 // ---- 打法：10 發普通飛彈（和 t101-test 一樣用 sweepSolid 找外牆）
 function shoot(dirs: [number, number][], hts: number[]) {
@@ -69,67 +76,76 @@ function shoot(dirs: [number, number][], hts: number[]) {
   }
   return DESTRUCT.t0[slot] >= 0;
 }
-interface Res { name: string; pen: number; penLo: number; restMin: number; restMax: number; outArea: number; collMiss: number; collMissN: number; excessMean: number; excessMax: number; end: number; land: number[]; dist: number[]; pile: number; crushOrder: boolean; dir: number[]; b: number; crushedBld: number; fx: string }
+/** 第 i 節原本的（局部）點 (lx, ly, lz)（相對地面中心）→ 目前的世界座標 */
+function secPt(i: number, lx: number, ly: number, lz: number, out: THREE.Vector3) { return out.set(X + lx, base + ly, Z + lz).applyMatrix4(T101F.mats[i]); }
+/** 第 i 節目前的「上」軸和垂直的夾角 */
+function tiltOf(i: number) { const e = T101F.mats[i].elements, L = Math.hypot(e[4], e[5], e[6]); return Math.acos(Math.max(-1, Math.min(1, e[5] / L))); }
 const rows: string[] = [];
-function run(name: string, trigger: () => boolean, wantDir: [number, number] | null, drone = false): Res | null {
+function run(name: string, trigger: () => boolean, wantDir: [number, number] | null, drone = false) {
   DESTRUCT.reset(); cfx.clear(); for (const k in fxLog) fxLog[k] = 0;
   const bld0 = countBld();
   if (!ok(trigger(), `${name}：開始倒塌`)) return null;
-  const T = T101F_T, end = T101F.end, dt = 1 / 30;
+  const end = T101F.end, dt = 1 / 30, f = T101F.b;
   const dir = [T101F.dx, T101F.dz];
-  if (wantDir) ok(dir[0] * wantDir[0] + dir[1] * wantDir[1] > 0.95, `${name}：倒向 (${dir[0].toFixed(2)}, ${dir[1].toFixed(2)})，應為 (${wantDir[0].toFixed(2)}, ${wantDir[1].toFixed(2)})（斷裂在第 ${T101F.b} 節，${T101_SECS[T101F.b].y0.toFixed(0)} m）`);
-  ok(DESTRUCT.fallOf.get(slot) === end && end > 14 && end < 30, `${name}：倒塌時間 ${end.toFixed(1)} 秒（DESTRUCT.fallOf）`);
-  const midAcc: { mean: number; p95: number; min: number; n: number; edge: number }[] = [];
-  let pen = 0, penLo = 0, collMiss = 0, collMissN = 0, tStep = 0, midHit = false, midTried = false;
-  const tl = (i: number) => T.TILT + T101F.tauL[i];
+  if (wantDir) ok(dir[0] * wantDir[0] + dir[1] * wantDir[1] > 0.95, `${name}：倒向 (${dir[0].toFixed(2)}, ${dir[1].toFixed(2)})，應為 (${wantDir[0].toFixed(2)}, ${wantDir[1].toFixed(2)})（受損節 ${f}，${T101_SECS[f].y0.toFixed(0)}–${(T101_SECS[f].y0 + T101_SECS[f].h).toFixed(0)} m）`);
+  ok(DESTRUCT.fallOf.get(slot) === end && end > 14 && end < 30, `${name}：倒塌時間 ${end.toFixed(1)} 秒（碰到底 ${T101F.tD.toFixed(1)} 秒；DESTRUCT.fallOf）`);
+  const midAcc: { mean: number; p95: number; min: number; n: number }[] = [];
+  let pen = 0, collMiss = 0, collMissN = 0, tStep = 0, nan = 0, rise = 0, prevTop = Infinity, thMax = 0, thMaxM = 0, gap = 0, gapLo = 0, spireEarly = 0, fx05 = '', fxOk05 = false;
+  const topAt: string[] = [];
   while (DESTRUCT.time - DESTRUCT.t0[slot] < end + 2) {
     if (drone) sim.stepDrone(dt); else DESTRUCT.update(dt);
     cfx.update(dt);
     T101F.ensure();
     const el = DESTRUCT.time - DESTRUCT.t0[slot];
-    for (let i = 0; i < T101_NSEC; i++) {
-      let m = Infinity; eachV(i, (x, y, z) => { const d = y - groundHeight(x, z); if (d < m) m = d; });
-      if (i >= T101F.b) pen = Math.min(pen, m); else penLo = Math.min(penLo, m - Math.min(0, clear0[i]));
+    if (T101F.mats.some((m) => m.elements.some((v) => !Number.isFinite(v)))) nan++;
+    // 最高點只降不升、不低於地面
+    let top = -Infinity;
+    for (let i = 0; i < T101_NSEC; i++) eachV(i, (x, y, z) => { if (y > top) top = y; const d = y - groundHeight(x, z) - Math.min(0, clear0[i]); if (d < pen) pen = d; });
+    if (top > prevTop + 0.05) rise = Math.max(rise, top - prevTop);
+    prevTop = top;
+    if (tStep % 60 === 0) topAt.push(`${el.toFixed(0)}s ${(top - base).toFixed(0)}`);
+    // 傾角：上段（屋頂那一節）、塔尖在碰到底前不多斜
+    thMax = Math.max(thMax, T101F.info.th); thMaxM = Math.max(thMaxM, tiltOf(12));
+    if (el < T101F.tD - T101F_T.LEAN_PRE - 0.1 && tiltOf(13) > tiltOf(12) + 0.01) spireEarly++;
+    // 不會在半空中分開：上段每一節的底面中心 = 下一節的頂面中心；下段只看高度
+    for (let i = 2; i <= 13; i++) {
+      const q = T101_SECS[i], p = T101_SECS[i - 1];
+      secPt(i, 0, q.y0, q.cz, _a); secPt(i - 1, 0, p.y0 + p.h, p.cz, _b);
+      if (i <= f) gapLo = Math.max(gapLo, Math.abs(_a.y - _b.y)); else if (i > f + 1) gap = Math.max(gap, _a.distanceTo(_b));
     }
     // 碰撞（每 0.5 秒）：每個頂點都在碰撞裡
-    if (++tStep % 15 === 0) for (let i = 0; i < T101_NSEC; i++) eachV(i, (x, y, z) => { collMissN++; if (port.obstacleTop(x, z, y) < y - 0.5) { collMiss++; if (process.env.DIAG && collMiss < 6) console.log('  miss', name, 'el', el.toFixed(2), 'sec', i, 'v', x.toFixed(1), y.toFixed(1), z.toFixed(1), 'top', port.obstacleTop(x, z, y).toFixed(1), 'T101F.top', T101F.top(x, z, y).toFixed(1), 'box', Array.from(T101F.box(i)).map((v) => v.toFixed(0)).join(','), 'area', T101F.area.map((v) => v.toFixed(0)).join(',')); } });
-    if (tStep % 60 === 0) { const e = excess(); midAcc.push(e); }
-    // 半空中落下的節：飛彈水平飛過它的質心會撞到
-    if (!midTried && el > T.TILT + 2) {
-      const i = T101_NSEC - 3; if (el < tl(i) - 1) { midTried = true; T101F.center(i, _v); _a.set(_v.x - 300, _v.y, _v.z); _b.set(_v.x + 300, _v.y, _v.z); midHit = sim.sweepSolid(_a, _b, _o) >= 0 && Math.abs(_o.y - _v.y) < 1; }
-    }
+    if (++tStep % 15 === 0) for (let i = 0; i < T101_NSEC; i++) eachV(i, (x, y, z) => { collMissN++; if (port.obstacleTop(x, z, y) < y - 0.5) { collMiss++; if (process.env.DIAG && collMiss < 6) console.log('  miss', name, 'el', el.toFixed(2), 'sec', i, 'v', x.toFixed(1), y.toFixed(1), z.toFixed(1), 'top', port.obstacleTop(x, z, y).toFixed(1)); } });
+    if (tStep % 60 === 0) midAcc.push(excess());
+    // 開始 0.5 秒：已經有大量粉塵、碎塊
+    if (!fx05 && el >= 0.5) { fx05 = `粉塵 ${fxLog.smoke}、碎塊 ${chunkN()}、火光 ${fxLog.fire}`; fxOk05 = fxLog.smoke >= 100 && chunkN() >= 80; }
   }
   const midEx = { n: midAcc.reduce((a, e) => a + e.n, 0), mean: midAcc.reduce((a, e) => a + e.mean * e.n, 0) / Math.max(1, midAcc.reduce((a, e) => a + e.n, 0)), p95: Math.max(...midAcc.map((e) => e.p95)), min: Math.min(...midAcc.map((e) => e.min)) };
-  ok(midTried && midHit, `${name}：飛彈打得到半空中落下的節（第 ${T101_NSEC - 3} 節）`);
   ok(DESTRUCT.K(slot) === 1, `${name}：倒完 K = 1`);
-  // 倒完：上段每節躺在地上，在瓦礫範圍裡
-  let restMin = Infinity, restMax = -Infinity, outArea = 0; const land: number[] = [], dist: number[] = [];
-  const A = T101F.area;
-  for (let i = T101F.b; i < T101_NSEC; i++) {
-    let m = Infinity; eachV(i, (x, y, z) => { m = Math.min(m, y - groundHeight(x, z)); if (x < A[0] || x > A[2] || z < A[1] || z > A[3]) outArea++; });
-    restMin = Math.min(restMin, m); restMax = Math.max(restMax, m); land.push(tl(i)); T101F.center(i, _v); dist.push(Math.hypot(_v.x - X, _v.z - Z));
-  }
-  // 下段：由上往下壓垮
-  let crushOrder = true; for (let i = 2; i < T101F.b; i++) if (!(T101F.crushT[i] < T101F.crushT[i - 1])) crushOrder = false;
-  // 碰撞比畫面多出多少：把倒完的網格（同一組矩陣）做成 MeshCollider（3 m 格子，每格畫面的最高點），和碰撞比
-  const ex = excess(); const exS = ex.mean, exN = 1, exMax = ex.p95;
-  let pile = -Infinity; for (let x = -80; x <= 80; x += 5) for (let z = -80; z <= 80; z += 5) pile = Math.max(pile, port.obstacleTop(X + x, Z + z) - base);
-  const fx = `粉塵 ${fxLog.smoke}、塵土 ${fxLog.skirt}、火光 ${fxLog.fire}、爆炸 ${fxLog.explosion}、碎塊 ${(cfx as any).chunks.length}（場上）`;
-  const res: Res = { name, pen, penLo, restMin, restMax, outArea, collMiss, collMissN, excessMean: exS / Math.max(1, exN), excessMax: exMax, end, land, dist, pile, crushOrder, dir, b: T101F.b, crushedBld: countBld() - bld0, fx };
-  ok(pen > -1.5, `${name}：上段 ${T101_NSEC - T101F.b} 節全程不低於地面：最深 ${(-pen).toFixed(2)} m（容許 1.5）`);
-  ok(penLo > -1.5, `${name}：下段 ${T101F.b} 節（含裙樓）全程不比完好時更深入地面：最多多 ${(-penLo).toFixed(2)} m`);
-  ok(restMin > -1.5 && restMax < 4, `${name}：倒完上段每節貼地（最低頂點離地 ${restMin.toFixed(2)}～${restMax.toFixed(2)} m）`);
-  ok(outArea === 0, `${name}：倒完的頂點都在瓦礫範圍（${((A[2] - A[0]) / 1000).toFixed(2)} × ${((A[3] - A[1]) / 1000).toFixed(2)} km）裡`);
-  ok(crushOrder, `${name}：下段由上往下一節一節壓垮（${Array.from({ length: T101F.b - 1 }, (_, k) => T101F.crushT[T101F.b - 1 - k].toFixed(1)).join(' → ')} s）`);
+  ok(nan === 0, `${name}：矩陣沒有 NaN／Infinity（${nan} 幀）`);
+  ok(rise < 0.5, `${name}：整座塔的最高點只降不升（最多升 ${rise.toFixed(2)} m）：${topAt.join('、')} m`);
+  ok(thMax <= 0.4 && thMaxM <= 0.4 && thMaxM > 0.2, `${name}：上段傾角最大 ${(thMaxM * 57.3).toFixed(1)}°（計畫 ${(thMax * 57.3).toFixed(1)}°，上限 23°；不會整根倒下）`);
+  ok(spireEarly === 0, `${name}：塔尖碰到底前不多斜（${spireEarly} 幀）`);
+  ok(gap < 1 && gapLo < 1, `${name}：沒有在半空中分開：上段相鄰兩節接縫最大 ${gap.toFixed(3)} m、下段高度差最大 ${gapLo.toFixed(3)} m`);
+  ok(pen > -1.5, `${name}：全程不低於地面：最深 ${(-pen).toFixed(2)} m（容許 1.5）`);
+  let lo = true, up = true; for (let i = 2; i < f; i++) if (!(T101F.crushT[i] <= T101F.crushT[i - 1])) lo = false; for (let i = f + 2; i <= 12; i++) if (!(T101F.crushT[i] >= T101F.crushT[i - 1])) up = false;
+  ok(lo && up && T101F.crushT[f] === 0, `${name}：受損節先壓（0 s）；下段由上往下（${Array.from({ length: f - 1 }, (_, k) => T101F.crushT[f - 1 - k].toFixed(1)).join(' → ')} s）、上段由下往上（${Array.from({ length: 12 - f }, (_, k) => T101F.crushT[f + 1 + k].toFixed(1)).join(' → ')} s）`);
   ok(collMiss === 0, `${name}：碰撞包住畫面：每 0.5 秒 ${collMissN} 個頂點，凸出碰撞 0.5 m 以上 ${collMiss} 個`);
-  ok(res.excessMean < 8 && ex.min > -3, `${name}：倒完碰撞比畫面（3 m 格子 ${ex.n} 格）高出平均 ${res.excessMean.toFixed(1)} m、95% 在 ${exMax.toFixed(1)} m 以內、最低 ${ex.min.toFixed(1)} m`);
+  const ex = excess();
+  ok(ex.mean < 8 && ex.min > -3, `${name}：倒完碰撞比畫面（3 m 格子 ${ex.n} 格）高出平均 ${ex.mean.toFixed(1)} m、95% 在 ${ex.p95.toFixed(1)} m 以內、最低 ${ex.min.toFixed(1)} m`);
   ok(midEx.n > 0 && midEx.mean < 8 && midEx.min > -3, `${name}：倒塌中（每 2 秒）碰撞比畫面高出平均 ${midEx.mean.toFixed(1)} m、95% 在 ${midEx.p95.toFixed(1)} m 以內、最低 ${midEx.min.toFixed(1)} m（${midEx.n} 格）`);
-  ok(pile < 140, `${name}：原址（±80 m）瓦礫堆最高 ${pile.toFixed(0)} m（原塔 ${T101_TOP} m）`);
-  ok(fxLog.smoke > 500 && fxLog.skirt > 150 && (cfx as any).chunks.length > 150, `${name}：特效 ${fx}`);
-  // 碰撞：原本塔身 600 m 高穿得過
+  let pile = -Infinity; for (let x = -80; x <= 80; x += 5) for (let z = -80; z <= 80; z += 5) pile = Math.max(pile, port.obstacleTop(X + x, Z + z) - base);
+  const th = terrainHeight(X, Z) - base;
+  let visTop = -Infinity; for (let i = 0; i < T101_NSEC; i++) eachV(i, (_x, y) => { visTop = Math.max(visTop, y - base); });
+  ok(pile > 50 && pile < 140, `${name}：原址（±80 m）瓦礫堆最高 ${pile.toFixed(0)} m（原塔 ${T101_TOP} m）；塔址 terrainHeight（__th）${th.toFixed(0)} m；畫面最高點（含斜躺的塔尖）${visTop.toFixed(0)} m`);
+  ok(Math.abs(th - pile) < 40 || th <= pile + 1, `${name}：倒完 __th 和瓦礫堆一致（${th.toFixed(0)} / ${pile.toFixed(0)} m）`);
+  const spT = tiltOf(13);
+  ok(spT > 0.9 && spT < 1.45, `${name}：塔尖最後斜躺 ${(spT * 57.3).toFixed(0)}°`);
+  ok(fxOk05, `${name}：開始 0.5 秒內：${fx05}`);
+  const fx = `粉塵 ${fxLog.smoke}、塵土 ${fxLog.skirt}、火光 ${fxLog.fire}、爆炸 ${fxLog.explosion}、碎塊 ${chunkN()}（場上）`;
+  ok(fxLog.smoke > 1500 && fxLog.skirt > 300 && chunkN() > 300 && fxLog.smoke < 9000 && fxLog.skirt < 1400, `${name}：特效 ${fx}`);
   { _a.set(X + 400, base + 600, Z); _b.set(X - 400, base + 600, Z); ok(sim.sweepSolid(_a, _b, _o) < 0, `${name}：倒完 600 m 高飛彈穿過原本塔身`); }
-  rows.push(`| ${name} | ${res.b}（${T101_SECS[res.b].y0.toFixed(0)} m） | (${dir[0].toFixed(2)}, ${dir[1].toFixed(2)}) | ${end.toFixed(1)} | ${land.map((t) => t.toFixed(1)).join('/')} | ${dist.map((d) => d.toFixed(0)).join('/')} | ${(-pen).toFixed(2)} | ${restMin.toFixed(2)}～${restMax.toFixed(2)} | ${collMiss}/${collMissN} | ${res.excessMean.toFixed(1)}/${exMax.toFixed(1)} | ${pile.toFixed(0)} | ${res.crushedBld} |`);
-  return res;
+  rows.push(`| ${name} | ${f}（${T101_SECS[f].y0.toFixed(0)} m） | (${dir[0].toFixed(2)}, ${dir[1].toFixed(2)}) | ${(thMaxM * 57.3).toFixed(1)}° | ${T101F.tD.toFixed(1)} | ${end.toFixed(1)} | ${(-pen).toFixed(2)} | ${collMiss}/${collMissN} | ${ex.mean.toFixed(1)}/${ex.p95.toFixed(1)} | ${pile.toFixed(0)} | ${countBld() - bld0} | ${fx05} |`);
+  return true;
 }
 /** 目前姿態的網格 → MeshCollider（畫面的頂高）；每格中心：碰撞 − 畫面。回傳平均、95 百分位 */
 function excess() {
@@ -151,6 +167,8 @@ run('+x、−z 兩面 450 m', () => shoot([E, S], [430, 470, 450]), [Math.SQRT1_
 run('核爆（+x 1.5 km、300 m 高）', () => { DESTRUCT.nukeRing(X + 1500, base + 300, Z, 0, 1e5, 8000); return DESTRUCT.t0[slot] >= 0; }, [-1, 0]);
 run('空拍機模式核爆（−x +z 各 700 m）', () => { sim.nuke(new THREE.Vector3(X - 700, base + 500, Z + 700), null, 4572, null); for (let i = 0; i < 400 && DESTRUCT.t0[slot] < 0; i++) sim.stepDrone(0.05); return DESTRUCT.t0[slot] >= 0; }, [Math.SQRT1_2, -Math.SQRT1_2], true);
 (sim as any).nukeWaves.length = 0; (sim as any).mushrooms.length = 0;
+// ---- 煙的顏色（46.77：建築不要黑煙；2 淺灰 0.70–0.80：1 中灰 0.47–0.55）
+{ const sh = col.light / Math.max(1, col.light + col.mid); ok(col.n > 1000 && col.other === 0 && col.min >= 0.45 && sh > 0.6 && sh < 0.73, `101 倒塌的煙、粉塵 ${col.n} 顆：淺灰 ${col.light}、中灰 ${col.mid}（淺灰占 ${(sh * 100).toFixed(1)}%）、其他 ${col.other}、最暗的色版 ${col.min.toFixed(3)}`); }
 
 // ---- reset
 DESTRUCT.reset(); T101F.ensure(); T101_SC.update();
@@ -164,7 +182,7 @@ ok(!T101F.active() && T101F.mats.every((m) => m.equals(new THREE.Matrix4())) && 
   ok(per < 4 && pl < 30, `效能：每幀 ensure ＋ 1,000 次碰撞 ${per.toFixed(2)} ms；倒塌開始的計畫 ${pl.toFixed(1)} ms`);
   DESTRUCT.reset();
 }
-console.log('\n| 打法 | 斷裂節 | 倒向 | 倒完 s | 上段各節落地 s | 上段各節離塔址 m | 最深入地 m | 倒完貼地 m | 頂點凸出碰撞 | 倒完碰撞多出 平均/95% m | 原址瓦礫 m | 壓垮城市建築 |');
+console.log('\n| 打法 | 受損節 | 倒向 | 最大傾角 | 碰到底 s | 倒完 s | 最深入地 m | 頂點凸出碰撞 | 倒完碰撞多出 平均/95% m | 原址瓦礫 m | 壓垮城市建築 | 開始 0.5 秒 |');
 for (const t of rows) console.log(t);
 console.log(fails ? `FAIL ${fails} 項` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

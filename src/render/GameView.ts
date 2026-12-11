@@ -1,4 +1,5 @@
 import { T101F } from '../world/t101Fall';
+import { bldSmoke, bldAt } from './bldSmoke';
 import { SMOKE_AB } from './Effects';
 import { registerSeaLight } from './SeaLights';
 import { SWView } from './SWView';
@@ -439,7 +440,8 @@ export class GameView {
       }
       return;
     }
-    this.fx.explosion(e.pos, S);
+    // 46.77（導演：建築不要再冒黑煙）：打在建築（城市建築、外圈、細部區、地標、101：terrainHeight 含建築）上的爆炸，煙改成 2 淺灰：1 中灰
+    this.fx.bldSmoke = !e.mpbm && bldAt(e.pos); try { this.fx.explosion(e.pos, S); } finally { this.fx.bldSmoke = false; }
   }
   /** 飛彈的模型＋尾焰＋噴口光暈（第 44.36 版抽出來：出擊預熱也建一份，第一次發射不必現場編譯著色器） */
   buildMissileMesh(ground = false): THREE.Group {
@@ -474,15 +476,15 @@ export class GameView {
         if ((e as any).crush) {
           const S = Math.max(0.6, sz);
           for (let i = 0; i < 16; i++) {
-            const a = (i + Math.random()) / 16 * 6.283, sp = rand(10, 22) * Math.sqrt(S), s0 = rand(16, 26) * S, v = rand(0.88, 1.02);
-            this.fx.skirt.emit(_p.set(p.x + Math.cos(a) * 8 * S, p.y + s0 * 0.3, p.z + Math.sin(a) * 8 * S), Math.cos(a) * sp, rand(0.5, 3), Math.sin(a) * sp, rand(9, 13), s0, rand(70, 110) * S, 0.8 * v, 0.74 * v, 0.61 * v, rand(0.42, 0.56), 0.8, 0.3);
+            const a = (i + Math.random()) / 16 * 6.283, sp = rand(10, 22) * Math.sqrt(S), s0 = rand(16, 26) * S, c = bldSmoke();
+            this.fx.skirt.emit(_p.set(p.x + Math.cos(a) * 8 * S, p.y + s0 * 0.3, p.z + Math.sin(a) * 8 * S), Math.cos(a) * sp, rand(0.5, 3), Math.sin(a) * sp, rand(9, 13), s0, rand(70, 110) * S, c[0], c[1], c[2], rand(0.42, 0.56), 0.8, 0.3);
           }
           this.collapses.push({ p: p.clone(), sz, t: 0, dust: true });
           this.collapseFx.start(DESTRUCT.foot((e as any).slot ?? -1), p, sz, true);
           break;
         }
-        this.fx.softSmoke = !SMOKE_AB.old; try { this.fx.explosion(p.clone().setY(p.y + 6 * sz), 1.1 * sz); } finally { this.fx.softSmoke = false; }
-        for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, 0.5, 0.46, 0.4, 0.75, 1.2, 1.5); }
+        this.fx.softSmoke = !SMOKE_AB.old; this.fx.bldSmoke = true; try { this.fx.explosion(p.clone().setY(p.y + 6 * sz), 1.1 * sz); } finally { this.fx.softSmoke = false; this.fx.bldSmoke = false; }
+        for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz), c = bldSmoke(); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, c[0], c[1], c[2], 0.6, 1.2, 1.5); }      // 46.77：灰煙 2：1（不再是褐灰）
         // 46.68：101 的倒塌特效由 CollapseFx 自己照 T101F 的時間放（核爆不發事件也要有）；黑煙尾放在塔底（爆點在半空，塔倒走之後煙會浮在空中）
         if ((e as any).slot === T101F.slot && T101F.slot >= 0) { this.collapses.push({ p: new THREE.Vector3(T101F.ox, T101F.oy + 4, T101F.oz), sz, t: 0, dust: true }); break; }
         this.collapses.push({ p: p.clone(), sz, t: 0 });
@@ -541,10 +543,10 @@ export class GameView {
       //   黑煙只剩起火點的小團（約一成、小顆、淡）
       if (c.dust) {
         if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
-          const a = rand(0, 6.283), r = rand(0, 30), v = rand(0.9, 1.04);
+          const a = rand(0, 6.283), r = rand(0, 30);
           _p.set(c.p.x + Math.cos(a) * r, c.p.y + rand(2, 12), c.p.z + Math.sin(a) * r);
-          if (Math.random() < 0.1) { const k = rand(0.16, 0.24); this.fx.smoke.emit(_p, rand(-2, 2), rand(1, 4), rand(-2, 2), 2.2, 3, 12, k, k * 0.97, k * 0.94, 0.32, 1, 3); }
-          else { const sp = rand(3, 9); this.fx.smoke.emit(_p, Math.cos(a) * sp, rand(1, 3), Math.sin(a) * sp, rand(4, 6), rand(8, 14), rand(40, 70), 0.84 * v, 0.78 * v, 0.66 * v, rand(0.16, 0.26), 0.9, 1.5); }
+          const sp = rand(3, 9), k = bldSmoke();      // 46.77：不再有黑煙小團；2 淺灰：1 中灰
+          this.fx.smoke.emit(_p, Math.cos(a) * sp, rand(1, 3), Math.sin(a) * sp, rand(4, 6), rand(8, 14), rand(40, 70), k[0], k[1], k[2], rand(0.16, 0.26), 0.9, 1.5);
         }
         continue;
       }
@@ -552,24 +554,25 @@ export class GameView {
       if (SMOKE_AB.old) {
         if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
           _p.set(c.p.x + rand(-5, 5) * c.sz, c.p.y + 3 + rand(0, 6) * c.sz, c.p.z + rand(-5, 5) * c.sz);
-          const grey = Math.random() < (c.t < 8 ? 0.45 : 0.7), heavy = c.t < 8, k = grey ? rand(0.38, 0.55) : 0.17;
-          this.fx.smoke.emit(_p, rand(-3, 3), rand(-3, 3), rand(-3, 3), heavy ? 2.6 : 1.6, 3, heavy ? 16 : 9, k, k * 0.98, k * 0.95, grey ? 0.42 : (heavy ? 0.55 : 0.4), 1, 3);
+          const heavy = c.t < 8, k = bldSmoke();      // 46.77：不再有黑煙
+          this.fx.smoke.emit(_p, rand(-3, 3), rand(-3, 3), rand(-3, 3), heavy ? 2.6 : 1.6, 3, heavy ? 16 : 9, k[0], k[1], k[2], heavy ? 0.5 : 0.4, 1, 3);
         }
         continue;
       }
       // 45.97（導演：倒塌黑煙濃度降 40%、數量減 20%，再加入濃淡不一的灰煙）：黑煙與灰煙分開發射
+      //   46.77（導演：建築不要再冒黑煙，灰煙 2：1、淺灰跟中灰）：兩份都改成 bldSmoke 的顏色（顆數、不透明度照舊）
       //   ROG 實測（f318a3f3）：灰煙是「另外加上去」的，總顆數反而比原本多，9 秒時還是一顆實心的黑圓球。
       //   改成：原本的灰煙那一份照舊（顆數不變），只把它改成濃淡、大小不一；黑煙那一份顆數 ×0.8、不透明度 ×0.6 → 總顆數比原本少
       const R = 14 * (1 - c.t / 16), heavy = c.t < 8, blackShare = heavy ? 0.55 : 0.3;
       if (Math.random() < dt0 * R * blackShare * 0.8) {
         _p.set(c.p.x + rand(-5, 5) * c.sz, c.p.y + 3 + rand(0, 6) * c.sz, c.p.z + rand(-5, 5) * c.sz);
-        this.fx.smoke.emit(_p, rand(-3, 3), rand(-3, 3), rand(-3, 3), heavy ? 2.6 : 1.6, 3, heavy ? 16 : 9, 0.17, 0.17 * 0.98, 0.17 * 0.95, (heavy ? 0.55 : 0.4) * 0.6, 1, 3);
+        const k = bldSmoke(); this.fx.smoke.emit(_p, rand(-3, 3), rand(-3, 3), rand(-3, 3), heavy ? 2.6 : 1.6, 3, heavy ? 16 : 9, k[0], k[1], k[2], (heavy ? 0.55 : 0.4) * 0.6, 1, 3);
         if (heavy && Math.random() < 0.4) this.fx.fire.emit(_p, rand(-4, 4), rand(-4, 4), rand(-4, 4), 0.25, 5, 2, 1, 0.55, 0.15, 0.9, 1);
       }
       if (Math.random() < dt0 * R * (1 - blackShare)) {
         _p.set(c.p.x + rand(-5, 5) * c.sz, c.p.y + 3 + rand(0, 6) * c.sz, c.p.z + rand(-5, 5) * c.sz);
-        const k = rand(0.36, 0.7);
-        this.fx.smoke.emit(_p, rand(-4, 4), rand(-3, 3), rand(-4, 4), heavy ? 2.6 : 1.6, 3, (heavy ? 16 : 9) * rand(0.9, 1.4), k, k * 0.98, k * 0.95, rand(0.12, 0.38), 1, 3);
+        const k = bldSmoke();
+        this.fx.smoke.emit(_p, rand(-4, 4), rand(-3, 3), rand(-4, 4), heavy ? 2.6 : 1.6, 3, (heavy ? 16 : 9) * rand(0.9, 1.4), k[0], k[1], k[2], rand(0.12, 0.38), 1, 3);
       }
     }
     // 第 44.27 版（使用者指定：ANZU 的 CIWS 發射端要有一顆藍色光球，不是一條雷射憑空出現）：每一道 CIWS 雷射的起點畫一顆電漿光球
