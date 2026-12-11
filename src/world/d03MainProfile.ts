@@ -17,10 +17,10 @@ import { MAIN_PROFILE_B64 } from './d03MainProfileData';
  */
 export interface MProf { s0: number; h: number; Y: Float32Array }
 type GRec = MProf & { which: number; li: number; n: number; x0: number; z0: number };
-type SRec = MProf & { n: number; x0: number; z0: number };
+type SRec = MProf & { n: number; x0: number; z0: number; x1: number; z1: number };
 const off = () => (globalThis as { __AZR_MAINPROF?: string }).__AZR_MAINPROF === 'off';
 
-let DATA: { g: GRec[]; s: SRec[]; a: Map<string, MProf>; r: { n: number; x0: number; z0: number; end: number; d: number; bl: number }[]; p: { hw: number; pts: Float32Array }[]; k: { hw: number; pts: Float32Array }[]; n: { hw: number; pts: Float32Array }[] } | null = null;
+let DATA: { g: GRec[]; s: SRec[]; a: Map<string, MProf>; r: { n: number; x0: number; z0: number; x1: number; z1: number; end: number; d: number; bl: number }[]; p: { hw: number; pts: Float32Array }[]; k: { hw: number; pts: Float32Array }[]; n: { hw: number; pts: Float32Array }[] } | null = null;
 function data() {
   if (DATA) return DATA;
   const D: NonNullable<typeof DATA> = { g: [], s: [], a: new Map(), r: [], p: [], k: [], n: [] };
@@ -35,12 +35,12 @@ function data() {
   while (o < B.length) {
     const t = v();
     if (t === 0) { const which = v(), li = v(), n = v(), x0 = v() / 10, z0 = v() / 10; D.g.push({ which, li, n, x0, z0, ...prof() }); }
-    else if (t === 1) { const n = v(), x0 = v() / 10, z0 = v() / 10; D.s.push({ n, x0, z0, ...prof() }); }
+    else if (t === 1) { const n = v(), x0 = v() / 10, z0 = v() / 10, x1 = v() / 10, z1 = v() / 10; D.s.push({ n, x0, z0, x1, z1, ...prof() }); }
     else if (t === 2) { const bi = v(), e = v(); D.a.set(bi + ':' + e, prof()); }
     else if (t === 3) { const hw = v() / 10; D.p.push({ hw, pts: poly() }); }
     else if (t === 4) { const hw = v() / 10; D.k.push({ hw, pts: poly() }); }
     else if (t === 6) { const hw = v() / 10; D.n.push({ hw, pts: poly() }); }
-    else if (t === 5) { const n = v(), x0 = v() / 10, z0 = v() / 10, end = v(), d = v() / 100, bl = v() / 10; D.r.push({ n, x0, z0, end, d, bl }); }
+    else if (t === 5) { const n = v(), x0 = v() / 10, z0 = v() / 10, x1 = v() / 10, z1 = v() / 10, end = v(), d = v() / 100, bl = v() / 10; D.r.push({ n, x0, z0, x1, z1, end, d, bl }); }
     else throw new Error('d03MainProfile 格式不符');
   }
   return D;
@@ -85,10 +85,10 @@ type SLine = { pts: Float32Array; kind: number; w: number; main: number };
 /** 高架／路面線（d03Struct 載入時、fitTunnelApproaches 之後） */
 export function applyMainStruct(lines: SLine[]) {
   const D = data(); if (off()) return; let miss = 0; const done = new Map<SLine, boolean[]>();      // 設計過的線 → [頭、尾在設計範圍內]
-  const sk = (n: number, x: number, z: number) => n + ',' + Math.round(x * 10) + ',' + Math.round(z * 10), bySig = new Map<string, SLine>();      // 原本的點數、起點 → 線（設計會加密，先記下來）
-  for (const l of lines) if (l.pts.length >= 8) bySig.set(sk(l.pts.length / 4, l.pts[0], l.pts[1]), l);
+  const sk = (n: number, x: number, z: number, x1: number, z1: number) => n + ',' + Math.round(x * 10) + ',' + Math.round(z * 10) + ',' + Math.round(x1 * 10) + ',' + Math.round(z1 * 10), bySig = new Map<string, SLine>();      // 原本的點數、起點 → 線（設計會加密，先記下來）
+  for (const l of lines) if (l.pts.length >= 8) bySig.set(sk(l.pts.length / 4, l.pts[0], l.pts[1], l.pts[l.pts.length - 4], l.pts[l.pts.length - 3]), l);      // 46.xx：加終點（有起點、點數都一樣的兩條線）
   for (const r of D.s) {
-    const l = bySig.get(sk(r.n, r.x0, r.z0)); if (!l) { miss++; continue; }
+    const l = bySig.get(sk(r.n, r.x0, r.z0, r.x1, r.z1)); if (!l) { miss++; continue; }
     const P = l.pts, n = P.length / 4, out: number[] = [];
     // 每 12 m 至少一點（豎曲線）
     for (let k = 0; k < n; k++) {
@@ -131,7 +131,7 @@ export function applyMainStruct(lines: SLine[]) {
   if ((globalThis as { __AZR_MAINPROF_DBG?: number }).__AZR_MAINPROF_DBG) console.log('[mainprof] S miss', miss, '/', D.s.length);
   // 接到設計過的段的匝道：端點高差漸變
   for (const r of D.r) {
-    const l = bySig.get(sk(r.n, r.x0, r.z0)); if (!l) continue;
+    const l = bySig.get(sk(r.n, r.x0, r.z0, r.x1, r.z1)); if (!l) continue;
     const P = l.pts, n = P.length / 4; let acc = 0;
     for (let i = 0; i < n; i++) { const k = r.end ? n - 1 - i : i;
       if (i) { const kp = r.end ? k + 1 : k - 1; acc += Math.hypot(P[k * 4] - P[kp * 4], P[k * 4 + 1] - P[kp * 4 + 1]); }
