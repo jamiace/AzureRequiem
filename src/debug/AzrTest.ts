@@ -241,7 +241,7 @@ export async function azrTest() {
         if (Q.get('hide')) { const hn = (Q.get('hide') || '').split(','), hid: any[] = []; g.world.scene.traverse((o: any) => { if (hn.includes(o.name) && o.visible) { o.visible = false; hid.push(o); } }); await sleep(1500); shots.push(await snap(g, nm + '_hide')); for (const o of hid) o.visible = true; }
         // 46.47：每個視角的建築狀態（建好的塊數、棟數、還在建的塊、一幀的 draw call／三角形、雲的設定）
         const ci: any = city; const R = g.renderer;
-        (out.vstat = out.vstat || []).push({ view: nm, chunks: ci?.chunks?.size, far: ci ? [...ci.chunks.values()].filter((c: any) => c.far).length : 0, bld: ci?.count?.(), building: ci?.building, clouds: (g as any).settings?.clouds, quality: (g as any).settings?.quality, calls: R.info.render.calls, trisK: Math.round(R.info.render.triangles / 1000) });
+        (out.vstat = out.vstat || []).push({ view: nm, chunks: ci?.chunks?.size, far: ci ? [...ci.chunks.values()].filter((c: any) => c.far).length : 0, bld: ci?.count?.(), lod: ci?.lodStats?.(), building: ci?.building, clouds: (g as any).settings?.clouds, quality: (g as any).settings?.quality, calls: R.info.render.calls, trisK: Math.round(R.info.render.triangles / 1000) });
       }
       out.views = shots.length;
       // 46.40：細部區狀態（建好沒、每塊 LOD、網格高度範圍、外圈框內不畫的開關）
@@ -270,7 +270,7 @@ export async function azrTest() {
               let inF = true;
               if (o.frustumCulled && !m.isInstancedMesh) { if (!ge.boundingSphere) ge.computeBoundingSphere(); const bs = ge.boundingSphere!.clone().applyMatrix4(o.matrixWorld); inF = fr.intersectsSphere(bs); }
               if (inF) {
-                const cnt = Math.min(ge.index ? ge.index.count : (ge.attributes.position?.count || 0), ge.drawRange.count) / 3 * (m.isInstancedMesh ? m.count : 1);
+                const cnt = Math.min(ge.index ? ge.index.count : (ge.attributes.position?.count || 0), ge.drawRange.count) / 3 * (m.isInstancedMesh ? m.count : (ge as any).isInstancedBufferGeometry ? Math.min((ge as any).instanceCount, 1e9) : 1);      // 46.53：建築 LOD3 是自己組的實例幾何
                 const key = top + '/' + (o.name || o.type); const e = grp.get(key) || { trisK: 0, n: 0 }; e.trisK += cnt / 1000; e.n++; grp.set(key, e);
               }
             }

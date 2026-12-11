@@ -622,6 +622,8 @@ export class WorldView {
   private renderer: THREE.WebGLRenderer | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private envKey = ''; private envT = 0;
+  /** 46.52：和城市建築同一套地面材質處理（不經色調對應、雲影、依天氣乘亮度係數 gk）：給 WorldView 以外建立的建築材質用（國際會議中心） */
+  prepGround(m: THREE.Material) { m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m); }
   /** 取得繪製器後才能產生環境反射貼圖 */
   attachRenderer(r: THREE.WebGLRenderer) { this.renderer = r; this.updateEnvironment(); }
   /**
@@ -2611,6 +2613,7 @@ export class WorldView {
     if (terrainMap() === 'D03' && !this.city) {
       this.city = new CityBuildings((m) => { m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m); });
       this.scene.add(this.city.group); this.mirrorHide.push(this.city.group);
+      (this.scene.userData.depthSkip ||= []).push(this.city.farGroup);      // 46.53：LOD3 長方體（自己組的實例幾何）不用統一材質補深度（見 Buildings.ts farGroup）
     }
     if (this.city) { this.city.uNight.value = this.nightBase; perfRun('city.update', () => this.city!.update(cam.position)); this.city.group.updateMatrixWorld(true); }
     if (terrainMap() === 'D03' && !this.trees3 && !this.low) {
