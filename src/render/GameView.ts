@@ -1,3 +1,4 @@
+import { T101F } from '../world/t101Fall';
 import { SMOKE_AB } from './Effects';
 import { registerSeaLight } from './SeaLights';
 import { SWView } from './SWView';
@@ -470,6 +471,8 @@ export class GameView {
         const p = (e as any).pos as THREE.Vector3, sz = (e as any).size as number;
         this.fx.softSmoke = !SMOKE_AB.old; try { this.fx.explosion(p.clone().setY(p.y + 6 * sz), 1.1 * sz); } finally { this.fx.softSmoke = false; }
         for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, 0.5, 0.46, 0.4, 0.75, 1.2, 1.5); }
+        // 46.xx：101 的倒塌特效由 CollapseFx 自己照 T101F 的時間放（核爆不發事件也要有）；黑煙尾放在塔底（爆點在半空，塔倒走之後煙會浮在空中）
+        if ((e as any).slot === T101F.slot && T101F.slot >= 0) { this.collapses.push({ p: new THREE.Vector3(T101F.ox, T101F.oy + 4, T101F.oz), sz, t: 0 }); break; }
         this.collapses.push({ p: p.clone(), sz, t: 0 });
         this.collapseFx.start(DESTRUCT.foot((e as any).slot ?? -1), p, sz);      // 45.79：倒下過程的碎片與瓦礫粉塵
         break;
