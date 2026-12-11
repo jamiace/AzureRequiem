@@ -16,6 +16,7 @@ import mSam from '../../assets/models/sam.glb';
 import mTarget from '../../assets/models/target.glb';      // 第 41.45 版：打靶場的標靶
 import { COMMON } from '../data/common';
 import { STINGRAY_MODEL } from '../data/stingray';
+import { markKeepCpu } from './ReleaseImages';
 
 /**
  * 外部 3D 模型（GLB）。內嵌在遊戲檔案裡；若部署資料夾的 models/ 有同名檔案，會優先使用（方便替換）。
@@ -30,6 +31,8 @@ export let onExtraModelLoaded: ((root: THREE.Object3D) => void) | null = null;
 export function setOnExtraModelLoaded(f: (root: THREE.Object3D) => void) { onExtraModelLoaded = f; }
 let loaded = 0;
 export const modelsLoaded = () => loaded;
+/** 46.xx：這個模型檔已經載入完成（選機預覽用：先用備用外形畫的，載好之後換回模型檔） */
+export const modelReady = (key: string) => !!templates[key];
 const GLASS = /glass|canopy/i;
 const HIDE = /plume|flame|exhaust|afterburn/i;      // 模型自帶的尾焰幾何：遊戲有自己的尾焰效果，隱藏
 
@@ -141,7 +144,9 @@ export function applySkin() {
 }
 
 /** 整理載入的模型：材質改為 PBR 設定、標記座艙玻璃、開啟陰影 */
-function prepare(root: THREE.Group, aircraft: boolean) {
+function prepare(root: THREE.Group, aircraft: boolean, keepTex = aircraft) {
+  // 46.xx：機體的塗裝貼圖保留原圖（不讓出擊時的「上傳後釋放」拿掉，見 ReleaseImages.isKeepCpu）
+  if (keepTex) markKeepCpu(root);
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
@@ -179,6 +184,23 @@ function prepare(root: THREE.Group, aircraft: boolean) {
   });
 }
 
+/**
+ * 46.xx（導演：選機畫面的 F-14 變成「你自己做的版本」、整架白色，重新載入就好）：
+ *   原本用 cachedBuffer(url, 12000)：12 秒內沒讀完就中止下載、回傳 null。拆檔版的模型不內嵌（EMBED 是 null），
+ *   於是這架飛機就沒有模型檔，改用程式做的備用外形（淺灰、沒有塗裝貼圖），而且這次開啟網頁期間不會再讀。
+ *   瀏覽器快取是空的（第一次開、改版後）又網路慢時，13 個模型同時下載很容易超過 12 秒。
+ *   現在不設逾時、一直等到讀完；失敗（網路錯誤）就隔一下重讀，拆檔版最多 6 次，有內嵌的版本讀不到就直接用內嵌的。
+ */
+export const MODEL_RETRY_MS = [1000, 2000, 4000, 8000, 15000];
+async function loadModelBuffer(k: string, mustLoad: boolean): Promise<ArrayBuffer | null> {
+  const tries = mustLoad ? MODEL_RETRY_MS.length + 1 : 1;
+  for (let i = 0; i < tries; i++) {
+    try { const b = await cachedBuffer(`models/${k}.glb`); if (b && b.byteLength) return b; } catch { /* 網路錯誤：重讀 */ }      // 第 42.13 版：本機有同一版就不重新下載
+    if (i + 1 < tries) { console.warn(`模型 models/${k}.glb 讀取失敗，${MODEL_RETRY_MS[i] / 1000} 秒後重讀（第 ${i + 2} 次）`); await new Promise((r) => setTimeout(r, MODEL_RETRY_MS[i])); }
+  }
+  if (mustLoad) console.error('模型 models/' + k + '.glb 多次讀取失敗：這架飛機只能用備用外形');
+  return null;
+}
 /** 預先載入全部模型。report(已完成, 總數) */
 export async function preloadModels(report?: (done: number, total: number) => void) {
   const keys = Object.keys(EMBED);
@@ -186,9 +208,7 @@ export async function preloadModels(report?: (done: number, total: number) => vo
   report?.(0, keys.length);
   await Promise.all(keys.map(async (k) => {
     let buf: ArrayBuffer | null = null;
-    if (location.protocol !== 'file:') {
-      try { buf = await cachedBuffer(`models/${k}.glb`, 12000); } catch { /* 沒有外部檔案 */ }      // 第 42.13 版：本機有同一版就不重新下載
-    }
+    if (location.protocol !== 'file:') buf = await loadModelBuffer(k, !EMBED[k]);
     // 第 41.28 版：拆檔版不內嵌模型（EMBED 是 null），只從 models/ 讀
     if (!buf) { const e = EMBED[k]; if (!e) { console.warn('找不到模型檔 models/' + k + '.glb'); done++; if (report) report(done, keys.length); return; } buf = e.buffer.slice(e.byteOffset, e.byteOffset + e.byteLength) as ArrayBuffer; }
     try { const g = await parse(buf); prepare(g, !/^(aim9|ship|aagun|sam|target)$/.test(k)); applySkin(); templates[k] = g; loaded++; } catch (err) { console.warn('模型載入失敗', k, err); }
@@ -237,7 +257,7 @@ export function loadExtraModels(): Promise<void> {
       const ab = await cachedBuffer(`models/${k}.glb`);      // 第 42.13 版：本機有同一版就不重新下載（Stingray 10 MB）
       if (!ab) throw new Error('找不到 models/' + k + '.glb');
       const g = await parse(ab);
-      prepare(g, k === 'uav'); applySkin();
+      prepare(g, k === 'uav', k !== 'stingray'); applySkin();      // 46.xx：UAV、RAVEN 1 也是機體，貼圖保留原圖
       // 原始模型：Z 軸朝上已經由根節點轉好，但機頭朝 +Z、單位不是公尺、原點不在中心 → 包一層轉成遊戲的座標（機頭 -Z、公尺、中心在原點）
       g.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3());

@@ -13,6 +13,7 @@ installTrace();      // 46.15：?trace=1 逐幀追蹤（WebGL 呼叫、區段、
 import { hudRangeM } from './game/hudRange';
 import { memCensus } from './core/MemCensus';
 import { releaseUploadedImages, releaseGeometries, releaseTextures } from './render/ReleaseImages';
+import { fpsVisible } from './ui/fpsGate';
 import { shaderOnlyTerrainTextures, MOON_SEA, MOON_GROUND } from './render/WorldView';
 import { prepareMask } from './ui/Silhouette';
 import { __modelTemplates, setOnExtraModelLoaded } from './render/GltfModels';
@@ -572,12 +573,16 @@ class Game implements GameApi {
     show();
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>((resolve) => { timeout = setTimeout(resolve, 18000); });
+    // 46.xx（選機畫面的 F-14 偶爾變成沒有塗裝的備用外形）：機體模型不受 18 秒的期限限制，一定等它讀完（失敗會自己重讀）才開標題畫面
+    let aircraftModels: Promise<unknown> = Promise.resolve();
     void Promise.race([Promise.all([
-      run(0, async report => { await preloadModels(report); if (D02_ENABLED) await loadExtraModels(); }), run(1, report => this.radio.preload(report)),
+      run(0, async report => { const p = preloadModels(report); aircraftModels = p.catch(() => undefined); await p; if (D02_ENABLED) await loadExtraModels(); }), run(1, report => this.radio.preload(report)),
       run(2, report => this.audio.preload(report)), run(3, report => this.radio.preloadVoices(report)),
       run(4, () => this.music.preload()),
     ]), deadline]).then(async () => {
       clearTimeout(timeout);
+      if (tracks[0].progress < 1) msg.textContent = '正在載入機體模型';
+      await aircraftModels;
       tracks[5].progress = 0.12;
       show();
       msg.textContent = '正在準備機體、場景與特效著色器';
@@ -2046,6 +2051,7 @@ class Game implements GameApi {
     PERF.pb('input'); const f = this.input.poll(real); PERF.pe('input');
     if (this.bench) this.benchTick(tms);
     this.setLoading(this.launchPending || this.waitingModels || (this.mode === 'playing' && this.introT >= 0 && (this.fxWarm > 0 || this.compilingSortie !== null)));
+    if (this.fpsEl && this.fpsEl.style.display !== 'none' && !this.fpsOn()) this.fpsEl.style.display = 'none';      // 46.xx：進入讀取畫面當下就藏（不等每秒一次的更新）
     // 出擊淡入：畫面 2.2 秒從黑漸亮；聲音 3 秒漸大（暫停中不前進）
     if (this.introT >= 0 && this.mode !== 'paused' && this.fxWarm === 0 && this.compilingSortie === null) {
       this.introT += Math.min(real, 0.1);
@@ -2539,8 +2545,13 @@ class Game implements GameApi {
   private loopT0 = 0;
   /** 第 45.03 版：FPS 獨立圖層（在所有畫面特效與 HUD 之上，不受核爆、干擾、黑屏影響）；設定可關 */
   private fpsEl: HTMLDivElement | null = null;
+  /** 46.xx（導演：loading畫面不用顯示FPS）：讀取、預熱、黑畫面淡入時不顯示（判斷見 ui/fpsGate.ts） */
+  private fpsOn() {
+    return fpsVisible({ showFps: this.settings.showFps, mode: this.mode, loadShown: this.loadShown, launchPending: this.launchPending, waitingModels: this.waitingModels,
+      bootWarming: this.bootWarming, compiling: this.compilingSortie !== null, fxWarm: this.fxWarm, introT: this.introT });
+  }
   private updateFpsEl(avg: number) {
-    const on = this.settings.showFps !== false && this.mode === 'playing';
+    const on = this.fpsOn();
     if (!on) { if (this.fpsEl) this.fpsEl.style.display = 'none'; return; }
     if (!this.fpsEl) {
       const e = document.createElement('div');

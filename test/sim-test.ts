@@ -6,6 +6,7 @@ import { AircraftRegistry } from '../src/data/aircraft';
 import { AircraftState, neutralInput, stepFlight, cornerSpeed, vmaxAt } from '../src/flight/FlightPhysics';
 import { AIController } from '../src/ai/AIController';
 import { toKmh, DEG } from '../src/core/math';
+import { aircraftAssetTests, releaseExclusionTests, fpsGateTests } from './aircraft-assets-test';
 
 const DT = 1 / 60;
 const OUT: Record<string, number> = {};
@@ -85,6 +86,7 @@ function battle(seedInfo: string, mod?: (r: any) => void) {
   return { sim, nan, crashes, collisions, result: sim.result };
 }
 
+aircraftAssetTests(check); releaseExclusionTests(check); fpsGateTests(check);      // 46.xx
 flightTests();
 console.log('--- 完整交戰（AI 對 AI）---');
 let nanAny = false, finished = 0, crashes = 0, collisions = 0;
