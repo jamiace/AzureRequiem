@@ -18,6 +18,7 @@ import rasterio.features, rasterio.transform
 from skimage.morphology import reconstruction
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GEO = 'D:/Azure_Requiem/_geo/water'
+GEO_OUT = os.environ.get('AZR_GEO_OUT') or GEO      # 46.52：報告、npy 可另外指定輸出資料夾
 LAT0, LON0, S = 25.178, 121.410, 2.0
 COS0 = np.cos(np.radians(LAT0)); HALF = 64800.0; CG = 20.0; CN = 6480; G72 = 72.0; N1 = 1801
 P_SDF = os.path.join(ROOT, 'assets', 'terrain', 'd03', 'coast_sdf.png')
@@ -74,11 +75,13 @@ for i in np.nonzero(ins & np.isin(tid, [3, 6]))[0]:
     if g.is_empty or g.area < 1600: continue
     kind = 'river' if sub[i] in ('river', 'canal', 'stream') or cls[i] in ('river', 'canal', 'stream') else 'lake'
     polys.append((g, kind, name(i), str(wt['id'][i])))
-lines = []
+lines = []; clines = []
 for i in np.nonzero(ins & np.isin(tid, [1, 5]))[0]:
     if cls[i] != 'river' and sub[i] != 'river': continue
     g = wg[i].intersection(bb)
     if g.is_empty: continue
+    c = g.difference(EXC)
+    if not c.is_empty: clines.append(c)
     g = g.buffer(10.0, cap_style='flat').difference(EXC)
     if not g.is_empty: lines.append((g, 'river', name(i), str(wt['id'][i])))
 print('polys', len(polys), 'river lines', len(lines), flush=True)
@@ -95,6 +98,7 @@ if len(ISL):
         return g.difference(shapely.union_all(ISL[hit])) if len(hit) else g
     polys = [(noisl(g), k, n, i) for g, k, n, i in polys]
     lines = [(noisl(g), k, n, i) for g, k, n, i in lines]
+    clines = [noisl(g) for g in clines]
 riverG = [p[0] for p in polys if p[1] == 'river'] + [l[0] for l in lines]
 lakeG = [p[0] for p in polys if p[1] == 'lake']
 Rm = R(riverG); Lm = R(lakeG)
@@ -111,6 +115,20 @@ for c, hw, one, cl, j0, j1, br in _hd:
 ROADM = R(roadL)
 print('roads', len(roadL), flush=True)
 Rm &= ~(ROADM & ~O); Lm &= ~(ROADM & ~O)
+# 真正的海：OSM 海岸線圍出的陸地以外（Overture base/land）
+lt = pq.read_table(os.path.join(GEO, 'land.parquet'), columns=['subtype', 'geometry']).to_pydict()
+lg = shapely.from_wkb(np.array(lt['geometry'], object)); lsel = (np.array(lt['subtype']) == 'land') & np.isin(shapely.get_type_id(lg), [3, 6])
+landG = to_game(lg[lsel]); landG = landG[shapely.intersects(landG, box(-HALF - 400, -HALF - 400, HALF + 400, HALF + 400))]
+LAND = R(list(landG))
+# 46.52（斷河口）：離海 MOUTH_R 以內，河的中心線（OSM waterway=river，不是涵洞、加蓋）一律畫成水、不被道路切斷：
+#   中心線穿過「不是橋」的道路，現實就是橋（涵洞已由 wfilter 排除），否則河口在路口斷成兩段，上游那段自己一個水位、接不到海（金山清水溪…）。
+#   中心線照線柵格化（一格寬、斜向相連，不加寬河道）：20 m 寬的緩衝在斜線上會漏格，把河切成一段一段。
+#   只做河口一帶：上游的路口照舊各段各自水位（全圖都接會讓山裡的湖、河段水位跟著變，不在這次範圍）。
+MOUTH_R = 3000.0
+CLm = R(clines) & (nd.distance_transform_edt(LAND) * CG <= MOUTH_R)
+CLnew = CLm & ~Rm & ~O
+print('river centre-line cells near mouths', int(CLm.sum()), 'new', int(CLnew.sum()), 'under roads', int((CLm & ROADM & ~O).sum()), flush=True)
+Rm |= CLm
 # 細的面（20 m 格中心沒落在裡面）：用碰到就算，至少畫得出來（距離場另外用精確距離）
 Lm |= R([g for g in lakeG if g.area < 6000], True) & ~O & ~ROADM
 add = (Rm | Lm) & ~O
@@ -130,11 +148,6 @@ lab, nl = nd.label(W, structure=np.ones((3, 3)))
 sea = np.zeros(nl + 1, bool)
 edgeL = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
 sea[edgeL[edgeL > 0]] = True
-# 真正的海：OSM 海岸線圍出的陸地以外（Overture base/land）
-lt = pq.read_table(os.path.join(GEO, 'land.parquet'), columns=['subtype', 'geometry']).to_pydict()
-lg = shapely.from_wkb(np.array(lt['geometry'], object)); lsel = (np.array(lt['subtype']) == 'land') & np.isin(shapely.get_type_id(lg), [3, 6])
-landG = to_game(lg[lsel]); landG = landG[shapely.intersects(landG, box(-HALF - 400, -HALF - 400, HALF + 400, HALF + 400))]
-LAND = R(list(landG))
 seaCells = W & ~LAND & sea[lab]
 riverish = Rm | O
 comp_river = np.zeros(nl + 1, np.float64); comp_all = np.zeros(nl + 1, np.float64)
@@ -144,6 +157,12 @@ gF = np.where(W, np.maximum(gbed, -50.0), big).astype(np.float64)
 # 河口：入海前的河床不高於「離海距離 × 1%」（沙灘、堤防在 DEM 裡比海高，會讓河口的水位高出海面一截）
 dsea = nd.distance_transform_edt(~seaCells) * CG
 gF = np.where(W, np.minimum(gF, dsea * 0.01), gF)
+# 46.52：河口一帶（離海 MOUTH_R 內）的河中心線：72 m 地形量不到窄河道（沙丘、堤防、路堤在 DEM 裡比河高），河床當成
+#   「離海距離 × 0.2%」（感潮段近海面），但最多比地形低 8（山邊陡的溪不會挖成深溝）。補上的中心線格（路堤、橋下）
+#   在和海相連的水塊裡河床 = 0，不當成壩；上游那段從接上的地方往上漫水，水位往海一路不升
+gF = np.where(CLm, np.minimum(gF, np.maximum(dsea * 0.002, H - 8.0)), gF)
+_hs = nd.sum(seaCells, lab, np.arange(nl + 1)) > 0
+gF = np.where(CLnew & _hs[lab], 0.0, gF)
 seed = np.full((CN, CN), big, np.float64)
 seed[seaCells] = 0.0
 flowC = sea | (comp_river > 0.5 * np.maximum(comp_all, 1))        # 河為主的水塊（不和海相連的也是：從自己最低點漫起）
@@ -284,9 +303,9 @@ rep = {'added_water_km2_real': round(float(add.sum() * A / 1e6), 3),
        'cells_level_gt0_km2_real': round(float((inl & (lev > 0.02)).sum() * A / 1e6), 3),
        'mouth_cells': int(mouth.sum()), 'mouth_level_max_real_m': round(float(np.nanmax(np.where(mouth, lev, np.nan))) / 2, 3) if mouth.any() else None,
        'capped_by_bank_cells': n_over, 'step_at_zero_level_max_visual': round(step_max, 3), 'named': rep_named}
-json.dump(rep, open(os.path.join(GEO, 'body_water.json'), 'w'), ensure_ascii=False, indent=1)
-np.save(os.path.join(GEO, 'body_lev.npy'), np.where(Wd, lev, np.nan).astype(np.float32))
-np.save(os.path.join(GEO, 'body_yw.npy'), np.where(Wd, yw, np.nan).astype(np.float32))
+json.dump(rep, open(os.path.join(GEO_OUT, 'body_water.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+np.save(os.path.join(GEO_OUT, 'body_lev.npy'), np.where(Wd, lev, np.nan).astype(np.float32))
+np.save(os.path.join(GEO_OUT, 'body_yw.npy'), np.where(Wd, yw, np.nan).astype(np.float32))
 print(json.dumps({k: v for k, v in rep.items() if k != 'named'}, ensure_ascii=False))
 pv = np.zeros((CN // 4, CN // 4, 3), np.uint8); d4 = lambda a: a[::4, ::4]
 pv[d4(~Wd)] = (70, 75, 65); pv[d4(seaCells)] = (20, 30, 80)
@@ -294,4 +313,4 @@ lv4 = d4(np.where(inl, lev, np.nan)); m4 = np.isfinite(lv4)
 t = np.clip(np.sqrt(np.nan_to_num(lv4) / 200.0), 0, 1)
 pv[m4] = np.stack([60 + 195 * t[m4], 140 + 60 * t[m4], 255 - 200 * t[m4]], -1).astype(np.uint8)
 pv[d4(add)] = np.maximum(pv[d4(add)], np.array([0, 0, 0], np.uint8))
-Image.fromarray(pv).save(os.path.join(GEO, 'body_water.png'))
+Image.fromarray(pv).save(os.path.join(GEO_OUT, 'body_water.png'))
