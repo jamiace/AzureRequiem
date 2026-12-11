@@ -20,10 +20,10 @@ type GRec = MProf & { which: number; li: number; n: number; x0: number; z0: numb
 type SRec = MProf & { n: number; x0: number; z0: number };
 const off = () => (globalThis as { __AZR_MAINPROF?: string }).__AZR_MAINPROF === 'off';
 
-let DATA: { g: GRec[]; s: SRec[]; a: Map<string, MProf>; r: { n: number; x0: number; z0: number; end: number; d: number; bl: number }[]; p: { hw: number; pts: Float32Array }[]; k: { hw: number; pts: Float32Array }[] } | null = null;
+let DATA: { g: GRec[]; s: SRec[]; a: Map<string, MProf>; r: { n: number; x0: number; z0: number; end: number; d: number; bl: number }[]; p: { hw: number; pts: Float32Array }[]; k: { hw: number; pts: Float32Array }[]; n: { hw: number; pts: Float32Array }[] } | null = null;
 function data() {
   if (DATA) return DATA;
-  const D: NonNullable<typeof DATA> = { g: [], s: [], a: new Map(), r: [], p: [], k: [] };
+  const D: NonNullable<typeof DATA> = { g: [], s: [], a: new Map(), r: [], p: [], k: [], n: [] };
   DATA = D;
   if (off()) return D;
   const bin = atob(MAIN_PROFILE_B64), B = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) B[i] = bin.charCodeAt(i);
@@ -39,6 +39,7 @@ function data() {
     else if (t === 2) { const bi = v(), e = v(); D.a.set(bi + ':' + e, prof()); }
     else if (t === 3) { const hw = v() / 10; D.p.push({ hw, pts: poly() }); }
     else if (t === 4) { const hw = v() / 10; D.k.push({ hw, pts: poly() }); }
+    else if (t === 6) { const hw = v() / 10; D.n.push({ hw, pts: poly() }); }
     else if (t === 5) { const n = v(), x0 = v() / 10, z0 = v() / 10, end = v(), d = v() / 100, bl = v() / 10; D.r.push({ n, x0, z0, end, d, bl }); }
     else throw new Error('d03MainProfile 格式不符');
   }
@@ -70,6 +71,13 @@ export function applyMainRoads(lines: { p: Float32Array; dz?: MProf }[], which: 
   for (const r of data().g) { if (r.which !== w) continue; const L = lines[r.li];
     if (!L || L.p.length / 2 !== r.n || Math.abs(L.p[0] - r.x0) > 0.2 || Math.abs(L.p[1] - r.z0) > 0.2) continue;
     L.dz = r; hit++; }
+  // 46.xx：原本畫在地形上（roads.png）的台64 路段（八里交流道、台61 交會、五股端）改成獨立的地面路面（加在本體路面的最後面，高度 = 設計縱斷面）
+  if (which === 'body') for (const q of data().n) {
+    const P = q.pts, m = P.length / 3, p = new Float32Array(m * 2), S = new Float64Array(m);
+    for (let i = 0; i < m; i++) { p[i * 2] = P[i * 3]; p[i * 2 + 1] = P[i * 3 + 1]; if (i) S[i] = S[i - 1] + Math.hypot(P[i * 3] - P[i * 3 - 3], P[i * 3 + 1] - P[i * 3 - 2]); }
+    const h = 4, k = Math.max(2, Math.ceil(S[m - 1] / h) + 1), Y = new Float32Array(k); let j = 0;
+    for (let i = 0; i < k; i++) { const s = Math.min(S[m - 1], i * h); while (j < m - 2 && S[j + 1] < s) j++; const t = Math.max(0, Math.min(1, (s - S[j]) / ((S[j + 1] - S[j]) || 1))); Y[i] = P[j * 3 + 2] + (P[j * 3 + 5] - P[j * 3 + 2]) * t; }
+    (lines as unknown[]).push({ p, hw: q.hw, one: 0, cls: 0, j0: -1, j1: -1, bridge: false, dz: { s0: 0, h: S[m - 1] / (k - 1), Y } }); }
   if ((globalThis as { __AZR_MAINPROF_DBG?: number }).__AZR_MAINPROF_DBG) console.log('[mainprof] G', which, hit, '/', data().g.filter((r) => r.which === w).length);
 }
 

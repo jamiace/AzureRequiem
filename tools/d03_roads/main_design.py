@@ -224,7 +224,12 @@ HOLD_ZONES = [      # (x, z, 半徑)：八里交流道（台64）、台61／台6
     (-2159, 4953, 200), (-13931, 11642, 200), (-6658, 8457, 200), (2124, -339, 200),
     (23357, 23040, 200), (23788, 18747, 200), (27074, 323, 200), (28222, 5959, 200), (25856, 49067, 200)]
 if os.environ.get('MD_ZONES'): HOLD_ZONES += [tuple(q) for q in json.load(open(os.environ['MD_ZONES']))]      # 逐段接受：audit 退步的地方（自動加的）
-K_EXCL = [(4640, 15630, 60), (-3130, 6771, 150)]      # 台64 S63 接畫的路也不壓
+K_EXCL = [(-3130, 6771, 150)]      # 台64 S63 接畫的路也不壓（46.xx：五股端西行 S2209 那段畫的路改成獨立路面，照壓）
+NFREE = set()      # 46.xx：台64 走廊畫在地形上的路段（八里交流道、台61 交會、五股端）：跟著設計、輸出成獨立的地面路面（記錄 6）
+
+
+def n_zone(x, z):
+    return (4400 <= x <= 7600 and 15350 <= z <= 16250) or math.hypot(x + 3250, z - 6650) < 700
 DROP = set(json.load(open(os.environ['MD_DROP'])) if os.environ.get('MD_DROP') else ["B46042", "B53689", "B56906", "B58858", "S1413", "S44", "S57", "S63", "S64", "S66", "S70", "S72"])      # 逐段接受：套用後 audit 退步的元素（自動加的），不輸出（照原本的高）      # 不壓地形（連 46.69 的固定線也不壓）：46.69 南端西行起點 S2209 接畫的路（壓了畫的路會低 3 m）
 DONE_P = {}      # 8 m 格 → [(x, z, 設計高)]：畫在地形上的路已經設計過的點
 
@@ -263,7 +268,8 @@ def design_run(name, R, done, caps, chain_end=(True, True)):
             if best: pre[i] = best[1]
     hpre = ~np.isnan(pre)
     y0 = np.where(hpre, pre, y0); w = np.where(hpre, W_FIX, w)
-    fx = ((fixed == 1) | (kind == 4)) & ~hpre
+    nf = np.array([id(p) in NFREE for p in R])
+    fx = ((fixed == 1) | ((kind == 4) & ~nf)) & ~hpre
     y0 = np.where(fx, yc, y0); w = np.where(fx, W_FIX * 10, w)      # 隧道、46.69 的新線、畫在地形上的路（roads.png，路面就是地形）：幾乎不動
     # 連續段的頭尾接原本的路面（地圖邊、長空缺：另一邊是沒設計的路）
     for j in (0, n - 1):      # 鏈中間的斷開處：硬的（接著的是沒設計的路面、畫在地形上的路）；鏈的頭尾（地圖邊）：軟的，差多少由載入時在範圍外漸變
@@ -337,6 +343,10 @@ def dp3(P, tol_xz, tol_y):
 def main():
     D = json.load(open(sys.argv[1], encoding='utf8'))
     # 46.69 台64 八里端重新拉坡的高架線（d03T64EndsData.ts 的 regrade，起點 4023.757, 15527.581）也是固定的（不然和 46.69 的 S2200 重疊、八里端接畫的路差 6 m）
+    for C in D['roads'].get('台64線', []):
+        for p in C['S']:
+            if p[4] == 4 and p[3] is not None and n_zone(p[1], p[2]): NFREE.add(id(p))
+    print('台64 畫的路改獨立路面的點', len(NFREE))
     fix46 = {L['id'] for L in D['allS'] if len(L['P']) >= 4 and abs(L['P'][0] - 4023.757) < 0.5 and abs(L['P'][1] - 15527.581) < 0.5}
     for name in ORDER:
         for C in D['roads'].get(name, []):
@@ -415,7 +425,7 @@ def main():
     for name in ORDER:
         if name not in APPLY: continue
         for C in D['roads'].get(name, []):
-            S = [p for p in C['S'] if len(p) > 21 and p[4] in (0, 1, 3)]
+            S = [p for p in C['S'] if len(p) > 21 and (p[4] in (0, 1, 3) or id(p) in NFREE)]
             if not S: continue
             need = np.array([(p[20] if p[20] is not None else p[6] + (2.0 if p[4] == 4 else 0)) > p[21] - 1.0 for p in S])      # 畫在地形上的路（P）只量了中心：多留 2 m
             allow = np.array([((p[14] == 1 and p[5] not in hold) or not any(math.hypot(p[1] - zx, p[2] - zz) < zr + 120 for (zx, zz, zr) in HOLD_ZONES))
@@ -423,6 +433,8 @@ def main():
             allow &= np.array([p[5] not in DROP for p in S])
             need &= allow
             okp = np.array([not hits_p(p[1], p[2], p[21], (p[11] or 11.0) + 45, name) for p in S])
+            nfa = np.array([id(p) in NFREE for p in S]); allow |= nfa; okp |= nfa      # 台64 改成獨立路面的段：照壓
+            need |= nfa & np.array([(p[20] if p[20] is not None else p[6] + 2.0) > p[21] - 1.0 for p in S])
             need &= okp
             near_ = (np.convolve(need.astype(float), np.ones(41), 'full')[20:20 + len(need)] > 0) & okp & allow
             i = 0
@@ -498,6 +510,22 @@ def main():
     # 畫在地形上的路段 → 地形整平線（P）
     for L in plines:
         kp = dp3(L['P'], 0.3, 0.02); enc.put(3, dm(L['hw'])); enc.poly(L['P'][kp]); nrec['P'] += 1
+    # 46.xx：台64 走廊畫的路 → 獨立地面路面（記錄 6：半寬、[x, z, 設計高] 折線）
+    nn = 0
+    for C in D['roads'].get('台64線', []):
+        S_ = C['S']; i = 0
+        while i < len(S_):
+            if id(S_[i]) in NFREE and len(S_[i]) > 21:
+                j = i
+                while j < len(S_) and id(S_[j]) in NFREE and len(S_[j]) > 21 and (j == i or S_[j][0] - S_[j - 1][0] < 4.5): j += 1
+                a, b = max(0, i - 1), min(len(S_) - 1, j)      # 前後多一點：接上高架端
+                if b - a >= 2:
+                    P = np.array([[S_[q][1], S_[q][2], S_[q][21]] for q in range(a, b + 1)])
+                    kp = dp3(P, 1.0, 0.05); hw = max(S_[q][11] or 0 for q in range(a, b + 1)) or 7.5
+                    enc.put(6, dm(min(hw, 9.0))); enc.poly(P[kp]); nn += 1
+                i = j
+            else: i += 1
+    nrec['N'] = nn
     # 壓地形（K）
     if os.environ.get('MD_DUMPK'): json.dump([[hw, P.tolist()] for hw, P in press], open(os.environ['MD_DUMPK'], 'w'))
     nkp = 0
