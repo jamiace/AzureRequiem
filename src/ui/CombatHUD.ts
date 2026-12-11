@@ -1399,7 +1399,7 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
     return p;
   }
   private drawRadar(sim: Sim, pl: Aircraft) {
-    const AH = arenaLimits(sim.wideArea).soft;      // 46.01（使用者：自由飛行的作戰區域沒有變大）：雷達全圖的比例尺、邊界虛線、格線也照作戰區域的範圍（46.xx：第三關 A／B 見 Sim.wideArea）
+    const AH = arenaLimits(sim.wideArea).soft;      // 46.01（使用者：自由飛行的作戰區域沒有變大）：雷達全圖的比例尺、邊界虛線、格線也照作戰區域的範圍（46.67：第三關 A／B 見 Sim.wideArea）
     const d03 = terrainMap() === 'D03';
     if (d03 && !HUDMAP.ready && !HUDMAP.failed) void loadHudMap();
     const c = this.ctx, k = this.k;
@@ -1412,17 +1412,17 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
     this.radarRect = { x: x0, y: y0, s: S };
     const full = mode === 2;
     const ox = x0 + S / 2, oy = full ? y0 + S / 2 : y0 + S * 0.68;
-    // 46.xx：第三關 B（整張地圖 ±194.4 km）的 AREA MAP 外框就是地圖邊緣（地圖外沒有資料，不留一圈空白）；其他照舊留 10%
+    // 46.67：第三關 B（整張地圖 ±194.4 km）的 AREA MAP 外框就是地圖邊緣（地圖外沒有資料，不留一圈空白）；其他照舊留 10%
     const fillEdge = full && d03 && AH > ARENA_HARD;
     const range = this.radarRange, sc = full ? (S * 0.5 * (fillEdge ? 1 : 0.9)) / AH : (S * 0.5) / range;
     const f = _v.copy(pl.state.fwd).setY(0); if (f.lengthSq() < 1e-4) f.copy(pl.state.up).setY(0).negate(); f.normalize();
     // 一般模式機首朝上；全戰場模式北方朝上（北 = -Z）
     const fx = full ? 0 : f.x, fz = full ? -1 : f.z, rx = -fz, rz = fx;
     const cxw = full ? 0 : pl.pos.x, czw = full ? 0 : pl.pos.z;
-    // 46.xx：接觸點與地圖用同一組投影係數（radarXf）
+    // 46.67：接觸點與地圖用同一組投影係數（radarXf）
     const xf = radarXf(ox, oy, sc, fx, fz, cxw, czw);
     const map = (p: THREE.Vector3) => applyXf(xf, p.x, p.z);
-    // 46.xx：AREA MAP 上的自機：飛出外框（第三關 B 的外框就是地圖邊緣，脫離判定在外面 10 km）時貼在框內側
+    // 46.67：AREA MAP 上的自機：飛出外框（第三關 B 的外框就是地圖邊緣，脫離判定在外面 10 km）時貼在框內側
     const plFull = () => { const pp = map(pl.pos), m6 = 6 * k; pp.x = Math.max(x0 + m6, Math.min(x0 + S - m6, pp.x)); pp.y = Math.max(y0 + m6, Math.min(y0 + S - m6, pp.y)); return pp; };
     const inside = (p: { x: number; y: number }, m = 5) => p.x > x0 + m * k && p.x < x0 + S - m * k && p.y > y0 + m * k && p.y < y0 + S - m * k;
     // 很暗的底，讓線條與接觸點的光暈浮出來
@@ -1459,7 +1459,7 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
       }
     }
     if (mode >= 1 && d03 && HUDMAP.ready) {
-      // 46.xx：第三關改用整張地圖的向量資料（hudMap.ts）：陸地、海岸、河湖、等高線、國道（第 2 段）；AREA MAP 再加建成區、快速道路、主要道路、地名
+      // 46.67：第三關改用整張地圖的向量資料（hudMap.ts）：陸地、海岸、河湖、等高線、國道（第 2 段）；AREA MAP 再加建成區、快速道路、主要道路、地名
       if (full) blitHudMapFull(c, xf, x0, y0, S, k, AH > ARENA_HARD ? 1 : 2, FONT);
       else blitHudMapRadar(c, xf, sc, k, pl.pos.x, pl.pos.z, S);
     } else if (mode >= 1) {
@@ -1510,7 +1510,7 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
       c.moveTo(ox, oy); c.lineTo(x0, y0); c.moveTo(ox, oy); c.lineTo(x0 + S, y0);
     };
     if (full) {
-      // 全戰場地圖：每 10 公里一條格線（46.xx：整張地圖 ±194.4 km 時每 50 公里一條，從 0 起算，不然 39 條格線蓋滿整張圖）
+      // 全戰場地圖：每 10 公里一條格線（46.67：整張地圖 ±194.4 km 時每 50 公里一條，從 0 起算，不然 39 條格線蓋滿整張圖）
       c.beginPath();
       const gs = AH > 100000 ? 50000 : 10000;
       for (let g = -Math.floor(AH / gs) * gs; g <= AH + 1; g += gs) { const a = map(_v2.set(g, 0, -AH)), b = map(_v2.set(g, 0, AH)); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); const d = map(_v2.set(-AH, 0, g)), e2 = map(_v2.set(AH, 0, g)); c.moveTo(d.x, d.y); c.lineTo(e2.x, e2.y); }

@@ -44,7 +44,7 @@ export const ARENA_RADIUS = ARENA_HALF, ARENA_HARD_RADIUS = ARENA_HARD;   // 舊
 /**
  * 46.00（使用者：作戰區域做兩種大小）：正式任務照舊（ARENA_HALF / ARENA_HARD）；大範圍（wide）的作戰區域涵蓋整張地圖。
  *   第三關 = 整張可見地圖（±194.4 km）；第一、二關 = 所有島嶼高度圖可能延伸到的範圍。警告線 = 地圖邊緣，脫離判定 = 再往外 10 km。
- *   46.xx：wide 由 Sim.wideArea 決定（第三關：地圖預覽 B 是大範圍、淡水河口保衛戰 A 不論出擊或自由飛行都是劇本範圍；第一、二關：自由飛行）
+ *   46.67：wide 由 Sim.wideArea 決定（第三關：地圖預覽 B 是大範圍、淡水河口保衛戰 A 不論出擊或自由飛行都是劇本範圍；第一、二關：自由飛行）
  */
 export function arenaLimits(wide: boolean): { soft: number; hard: number } {
   if (!wide) return { soft: ARENA_HALF, hard: ARENA_HARD };

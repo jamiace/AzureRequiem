@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx：大地圖海岸線 vs 遊戲世界的海岸（dump.ts 取樣的 sea.i8，48 m 一格）：地圖海岸線上每一點到遊戲海陸交界的距離。
+"""46.67：大地圖海岸線 vs 遊戲世界的海岸（dump.ts 取樣的 sea.i8，48 m 一格）：地圖海岸線上每一點到遊戲海陸交界的距離。
 用法：python check.py DIR d03_hudmap.bin"""
 import sys, gzip, struct, numpy as np, scipy.ndimage as nd
 D, B = sys.argv[1], sys.argv[2]

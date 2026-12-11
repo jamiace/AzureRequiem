@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx：把 review.ts 記錄的 2D 繪圖指令（已是畫面座標）點陣化成 PNG（3 倍超取樣、填色 evenodd／nonzero、虛線、裁切、文字）。
+"""46.67：把 review.ts 記錄的 2D 繪圖指令（已是畫面座標）點陣化成 PNG（3 倍超取樣、填色 evenodd／nonzero、虛線、裁切、文字）。
 只用來產生給導演看的檢查圖；遊戲本身用瀏覽器的 canvas 畫。
 用法：python render.py IN.json OUT.png"""
 import sys, json, re, math

@@ -1,4 +1,4 @@
-// 46.xx：第三關雷達 AREA MAP 的離線檢查（不開瀏覽器）。直接呼叫 CombatHUD.drawRadar（遊戲的程式），畫在一個「記錄用」的 2D context 上，
+// 46.67：第三關雷達 AREA MAP 的離線檢查（不開瀏覽器）。直接呼叫 CombatHUD.drawRadar（遊戲的程式），畫在一個「記錄用」的 2D context 上，
 //   把每一個填色／描線／文字（已套用轉換的畫面座標）寫成 JSON，再由 render.py 點陣化成 PNG。
 //   同時做數值檢查：接觸點投影 vs 獨立算的期望像素、地圖海岸 vs 真實地標（經緯度）的距離、地圖資料是否涵蓋整個框（沒有直角切邊）。
 // 用法（esbuild 打包後）：node review.cjs HUDMAP_BIN OUT_DIR → OUT_DIR/*.json、report.md；再 python render.py X.json X.png

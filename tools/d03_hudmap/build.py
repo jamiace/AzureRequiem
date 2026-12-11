@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx（導演：第三關的大地圖只描了中間一塊、左下切成直角）：第三關 HUD 大地圖（雷達 AREA MAP）的向量資料。
+"""46.67（導演：第三關的大地圖只描了中間一塊、左下切成直角）：第三關 HUD 大地圖（雷達 AREA MAP）的向量資料。
 整張地圖（±194.4 km）一起做，海岸線本體＋外圈連成一條，不在本體邊界（±64.8 km）斷開。
 輸入（dump.ts 取樣自遊戲自己的資料，同一套投影）：
   DIR/sea.i8、DIR/wat.i8（48 m 一格 8101²）、DIR/h.f32、DIR/built.u8（144 m 一格 2701²）、assets/terrain/d03/outer_built.png（外圈建成區）
