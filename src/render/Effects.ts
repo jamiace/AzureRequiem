@@ -1,5 +1,5 @@
 import { craterDy } from '../world/nukeCrater';
-import { bldSmoke } from './bldSmoke';
+import { bldSmoke, FLIP_GREY, FLIP_GREY_GLSL } from './bldSmoke';
 /** 45.97 測試用：old = 用改之前的倒塌煙（只有 azrtest 會打開，做前後對照） */
 export const SMOKE_AB = { old: false };
 import { registerSeaLight } from './SeaLights';
@@ -161,8 +161,10 @@ class ParticlePool {
               float a = max(tx.r, max(tx.g, tx.b)) * vColor.a; if (a < 0.004) discard;
               gl_FragColor = vec4(tx.rgb * vc * vColor.a * 1.25, a);
             #else
+              // 46.xx：建築的爆炸（粒子顏色 r > 1.5 當作旗標）：煙段改成灰（bldSmoke.ts 的 FLIP_GREY），火光段保持；之後的提亮對灰色不再需要
+              ${FLIP_GREY_GLSL}
               // 爆炸動畫裡的煙是燃油大火那種又黑又實的煙：提亮成深灰、稍微透一點，空中的爆炸才不會是一團黑炭
-              float sm = (1.0 - smoothstep(0.06, 0.32, max(tx.r, max(tx.g, tx.b)))) * tx.a;
+              float sm = vColor.r > 1.5 ? 0.0 : (1.0 - smoothstep(0.06, 0.32, max(tx.r, max(tx.g, tx.b)))) * tx.a;
               tx.rgb += sm * vec3(0.17, 0.16, 0.15);
               float a = tx.a * vColor.a * (1.0 - 0.3 * sm); if (a < 0.004) discard;
               gl_FragColor = vec4(tx.rgb * vc, a);
@@ -665,12 +667,13 @@ export class Effects {
       // 地面爆炸：動畫的中心抬到地面上方（點精靈是以中心為準的方塊，放在地面上會有一半埋進地形裡），再多一團往上衝的火球與煙柱
       const base = gr ? _p3.set(pos.x, gy0 + 20 * S, pos.z) : pos;
       this.fball.emit(base, 0, gr ? 4 : 0, 0, 0.55 * lifeK, 18 * S, 44 * S, 1, 1, 1, 1, 2, 0);
-      this.exBig.emit(base, 0, gr ? 6 : 1.5, 0, 2.6 * lifeK, (gr ? 40 : 34) * S, (gr ? 92 : 80) * S, 1, 1, 1, 1, 1.2, gr ? 3 : 0.8);
-      if (gr) this.exBig.emitD(rand(0.05, 0.1), _p.set(pos.x, gy0 + 30 * S, pos.z), 0, 9 * S, 0, 2.8 * lifeK, 26 * S, 80 * S, 1, 1, 1, 0.9, 0.9, 3);      // 往上衝的第二團：煙柱（第 44.18 版使用者指定：比主爆晚 50～100 ms 才出現；原本晚 120 ms、離地 45 → 30、往上衝 14 → 9）
+      const FR = BS ? FLIP_GREY.FLAG : 1;      // 46.xx：建築：逐格動畫的煙段轉灰
+      this.exBig.emit(base, 0, gr ? 6 : 1.5, 0, 2.6 * lifeK, (gr ? 40 : 34) * S, (gr ? 92 : 80) * S, FR, 1, 1, 1, 1.2, gr ? 3 : 0.8);
+      if (gr) this.exBig.emitD(rand(0.05, 0.1), _p.set(pos.x, gy0 + 30 * S, pos.z), 0, 9 * S, 0, 2.8 * lifeK, 26 * S, 80 * S, FR, 1, 1, 0.9, 0.9, 3);      // 往上衝的第二團：煙柱（第 44.18 版使用者指定：比主爆晚 50～100 ms 才出現；原本晚 120 ms、離地 45 → 30、往上衝 14 → 9）
       const nb = Math.round(2 + 2 * S);
       for (let i = 0; i < nb; i++) {
         _p2.set(rand(-1, 1), gr ? rand(0.1, 0.8) : rand(-0.6, 0.8), rand(-1, 1)).normalize().multiplyScalar(rand(10, 22) * S);
-        (i % 2 ? this.exA : this.exB).emitD(rand(0.04, 0.32), _p.copy(base).add(_p2), _p2.x * 0.9, _p2.y * 0.9 + (gr ? 5 : 1), _p2.z * 0.9, rand(1.7, 2.4) * lifeK, rand(14, 20) * S, rand(38, 56) * S, 1, 1, 1, 1, 1.4, gr ? 3 : 0.6);
+        (i % 2 ? this.exA : this.exB).emitD(rand(0.04, 0.32), _p.copy(base).add(_p2), _p2.x * 0.9, _p2.y * 0.9 + (gr ? 5 : 1), _p2.z * 0.9, rand(1.7, 2.4) * lifeK, rand(14, 20) * S, rand(38, 56) * S, FR, 1, 1, 1, 1.4, gr ? 3 : 0.6);
       }
       // 之後慢慢飄散的煙：火球熄滅時接手，往上飄、擴散、越來越淡（地面爆炸）。
       // 第 41.28 版：空中爆炸不留一大坨停在原地的黑煙，改成「往下掉的殘骸拖出來的一道煙」（見 fallers）

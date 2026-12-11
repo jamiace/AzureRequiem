@@ -28,3 +28,20 @@ export function bldAt(p: { x: number; y: number; z: number }): boolean {
   return false;
 }
 const BLD_PROBE: [number, number][] = [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12]];
+/**
+ * 46.xx（實機：建築被飛彈打中後 2～8 秒仍有一大團暗灰近黑的煙＝爆炸逐格貼圖 exBig／exA／exB 最後幾格的燃油黑煙）：
+ *   bldSmoke 為真時，這三個逐格動畫的粒子顏色 r 帶旗標（> 1.5），片段著色器把貼圖的煙段改成灰：
+ *   亮度 l（貼圖 rgb 最大值）0 → K 對應到灰 LO → HI（暗的煙 → 中灰、較亮的煙 → 淺灰），權重 w = 1 − smoothstep(W0, W1, l)：
+ *   暗的煙段整個換成灰，亮的火光段（l ≥ W1）保持原樣。飛機、船、車的爆炸不帶旗標，不受影響。
+ */
+export const FLIP_GREY = { LO: 0.47, HI: 0.8, K: 0.3, W0: 0.32, W1: 0.6, FLAG: 2 };
+const F = FLIP_GREY, f3 = (v: number) => v.toFixed(3);
+/** 片段著色器（tx = 貼圖、vc = 粒子顏色；放在 tx 算完、輸出之前） */
+export const FLIP_GREY_GLSL = `if (vColor.r > 1.5) { float fgL = max(tx.r, max(tx.g, tx.b)); float gw = 1.0 - smoothstep(${f3(F.W0)}, ${f3(F.W1)}, fgL);
+  float gg = mix(${f3(F.LO)}, ${f3(F.HI)}, smoothstep(0.0, ${f3(F.K)}, fgL)); tx.rgb = mix(tx.rgb, vec3(gg * 1.03, gg, gg * 0.96), gw); vc = vec3(1.0); }`;
+/** 同一個對應（CPU 版，測試用）：貼圖顏色 → 顯示色 */
+export function flipGrey(r: number, g: number, b: number): number[] {
+  const sm = (a: number, c: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (c - a))); return t * t * (3 - 2 * t); };
+  const l = Math.max(r, g, b), w = 1 - sm(F.W0, F.W1, l), gg = F.LO + (F.HI - F.LO) * sm(0, F.K, l);
+  return [r + (gg * 1.03 - r) * w, g + (gg - g) * w, b + (gg * 0.96 - b) * w];
+}
