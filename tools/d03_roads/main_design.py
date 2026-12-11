@@ -243,7 +243,8 @@ if os.environ.get('MD_ZONES'): HOLD_ZONES += [tuple(q) for q in json.load(open(o
 K_EXCL = []      # 台64 S63 接畫的路也不壓（46.xx：五股端西行 S2209 那段畫的路改成獨立路面，照壓）
 EL_G = {}
 DBGS_S = set(int(v) for v in (os.environ.get('MD_DBGS') or '0').split(','))
-UNFIX = {'S2200', 'S2209', 'S2192', 'S2193'}      # 46.69 的線：S2200、S2209 頭尾高架／貼地交界（差 0.59 m）折角；S2192、S2193（北端）坡度 7.1～7.2%：一起設計
+UNFIX = {'S2200', 'S2209', 'S2192', 'S2193'}
+SOFT = {'S2192', 'S2193'}      # 46.69 北端的長坡（7.1～7.2%）：盡量照原本的高（拉力大），只修到坡度 ≤ 7%      # 46.69 的線：S2200、S2209 頭尾高架／貼地交界（差 0.59 m）折角；S2192、S2193（北端）坡度 7.1～7.2%：一起設計
 NODESIGN = {'S1413'}      # 46.xx：不設計（只有重疊的取樣），端點照匝道處理（接到設計過的段 → 端點漸變）：S1413 起點在 B46042 上、終點併進台64 的 S436
 TWIN = []
 NFREE = set()      # 46.xx：台64 走廊畫在地形上的路段（八里交流道、台61 交會、五股端）：跟著設計、輸出成獨立的地面路面（記錄 6）
@@ -291,7 +292,9 @@ def design_run(name, R, done, caps, chain_end=(True, True)):
     y0 = np.where(hpre, pre, y0); w = np.where(hpre, W_FIX, w)
     nf = np.array([id(p) in NFREE for p in R])
     fx = ((fixed == 1) | ((kind == 4) & ~nf)) & ~hpre
-    y0 = np.where(fx, yc, y0); w = np.where(fx, W_FIX * 10, w)      # 隧道、46.69 的新線、畫在地形上的路（roads.png，路面就是地形）：幾乎不動
+    y0 = np.where(fx, yc, y0); w = np.where(fx, W_FIX * 10, w)
+    sft = np.array([p[5] in SOFT for p in R]) & ~fx & ~hpre
+    y0 = np.where(sft, yc, y0); w = np.where(sft, W_FIX, w)      # 隧道、46.69 的新線、畫在地形上的路（roads.png，路面就是地形）：幾乎不動
     # 連續段的頭尾接原本的路面（地圖邊、長空缺：另一邊是沒設計的路）
     for j in (0, n - 1):      # 鏈中間的斷開處：硬的（接著的是沒設計的路面、畫在地形上的路）；鏈的頭尾（地圖邊）：軟的，差多少由載入時在範圍外漸變
         if not hpre[j] and not fx[j]: y0[j] = yc[j]; w[j] = W_FIX * 10 if (j == 0 and not chain_end[0]) or (j == n - 1 and not chain_end[1]) else W_FIX / 10
