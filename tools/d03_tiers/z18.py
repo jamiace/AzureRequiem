@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""46.55：0.5 m（z18）七處的圖磚。每塊 2,016 遊戲 m（2048²，四邊各 16 像素重疊，遊戲 1 m＝真實 0.5 m 一像素）。
+"""46.56：0.5 m（z18）九處的圖磚。每塊 2,016 遊戲 m（2048²，四邊各 16 像素重疊，遊戲 1 m＝真實 0.5 m 一像素）。
   1. 拼出這塊（外加 200 m）的國土測繪中心 z18 圖磚（fetch_z18.py 下載的），去浮水印（tools/d03_detail/nlsc_dewm.py，同新竹的參數）。
   2. 色彩：和 z17 同一套降飽和，再用低頻校正場（σ 150 m，線性空間相除）對齊底下的 z17（畫面上同樣乘 Q_GAIN），塊邊、等級交界不會有色差。
   3. 分區規劃代碼 0（plan_grid 100 m 格）以內用 z18；以外換成底下那一級的內容（z17 mip 0／1／2 放大），交界往內 40 m 漸變。
-     → 0.5 m 只出現在七處，塊邊與七處邊界都不會有硬邊。
+     → 0.5 m 只出現在九處，塊邊與九處邊界都不會有硬邊。
   輸出：本體 → <src>/assets/terrain/photo/p_<i>_<j>.ktx2；外圈 → assets_local/photo_tiers/p_<i>_<j>.ktx2（list.json 的 p）；
        src/world/d03PhotoMeta.ts、src/render/d03PhotoUrls.ts；<工作資料夾>/z18_masks.json（每塊 0.5 m 的 100 m 格，給檢查用）。
 用法：ENC=<ktx2-encoder 資料夾> python z18.py <工作資料夾>
@@ -37,7 +37,12 @@ def cells():
     a, b, t, nx, nz = plan.DETAIL['hsinchu']
     r, c = np.nonzero(g == 0); x = cx[c]; z = cx[r]
     keep = ~((x >= a) & (x < a + t * nx) & (z >= b) & (z < b + t * nz))
-    return sorted(set(zip(np.floor(x[keep] / IN).astype(int).tolist(), np.floor(z[keep] / IN).astype(int).tolist())))
+    # 格子本身（100 m）跨到隔壁塊、或 40 m 漸變伸到塊邊時，隔壁塊也要有（不然塊邊會切斷 0.5 m）
+    s = set()
+    for dx in (-60, 0, 60):
+        for dz in (-60, 0, 60):
+            s |= set(zip(np.floor((x[keep] + dx) / IN).astype(int).tolist(), np.floor((z[keep] + dz) / IN).astype(int).tolist()))
+    return sorted(s)
 
 class Z17:
     """z17 解碼快取（dec.cjs 解好的 RGBA）"""
@@ -134,8 +139,8 @@ def work(args):
     r0, r1 = int((oz + G - plan.Z0) // plan.G), int((oz + G + IN - plan.Z0) // plan.G)
     c0, c1 = int((ox + G - plan.X0) // plan.G), int((ox + G + IN - plan.X0) // plan.G)
     cells = []
-    for r in range(r0, r1):
-        for c in range(c0, c1):
+    for r in range(r0 - 1, r1 + 2):
+        for c in range(c0 - 1, c1 + 2):
             zc = plan.Z0 + (r + 0.5) * plan.G; xc = plan.X0 + (c + 0.5) * plan.G
             if not (oz + G <= zc < oz + G + IN and ox + G <= xc < ox + G + IN): continue
             if gg[r, c] != 0: continue

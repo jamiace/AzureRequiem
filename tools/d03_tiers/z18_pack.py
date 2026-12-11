@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""46.55：z18.py 的 PNG → KTX2（enc.mjs，平行），放到本體 assets/terrain/photo/ 或外圈 assets_local/photo_tiers/，
+"""46.56：z18.py 的 PNG → KTX2（enc.mjs，平行），放到本體 assets/terrain/photo/ 或外圈 assets_local/photo_tiers/，
 寫 src/world/d03PhotoMeta.ts、src/render/d03PhotoUrls.ts、photo_tiers/list.json 的 p。
 用法：ENC=<ktx2-encoder 資料夾> python z18_pack.py <z18.py 的工作資料夾>"""
 import os, sys, json, subprocess, shutil
 HERE = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.normpath(os.path.join(HERE, '..', '..'))
 OUT_T = os.environ.get('TIERS_OUT', 'D:/Azure_Requiem/assets_local/photo_tiers'); BODY = os.path.join(SRC, 'assets/terrain/photo')
+# 46.16 的永和、五股範圍（建築 LOD 分區用，航照不再用）
+BLD_AREAS = [{'name': 'yonghe', 'box': [15485.5, 34706.2, 25707.4, 41340.3]}, {'name': 'wugu', 'box': [4970.9, 22241.7, 11319.0, 28318.8]}]
 IN = 2016; HALF = 64800; NP = int(os.environ.get('NP', '16')); Q = os.environ.get('Q18', '160')
 def ij(n): a = n[2:].replace('m', '-').split('_'); return int(a[0]), int(a[1])
 def main():
@@ -18,11 +20,8 @@ def main():
         lf = os.path.join(wk, f'enc_{k}.txt'); open(lf, 'w', encoding='utf-8', newline=chr(10)).write('\n'.join(f'{os.path.join(png, n + ".png")}\t{os.path.join(kd, n + ".ktx2")}\t{Q}' for n in part) + '\n')
         procs.append((subprocess.Popen(['node', os.path.join(HERE, 'enc.mjs'), lf], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), lf))
     for p, lf in procs: p.wait(); os.remove(lf)
-    for f in os.listdir(BODY):
-        if f.endswith('.ktx2'): os.remove(os.path.join(BODY, f))
+    # 舊檔（46.16 的 p_00～p_39 等）不刪：程式不再引用，等上線確認後另外清
     lst = json.load(open(os.path.join(OUT_T, 'list.json'), encoding='utf-8'))
-    for f in os.listdir(OUT_T):
-        if f.startswith('p_') and f.endswith('.ktx2'): os.remove(os.path.join(OUT_T, f))
     body, outer = [], []
     for n in names:
         i, j = ij(n); cx, cz = i * IN + IN / 2, j * IN + IN / 2
@@ -31,10 +30,12 @@ def main():
     lst['p'] = outer; json.dump(lst, open(os.path.join(OUT_T, 'list.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     # 樣本塊（d03Tex 用第一塊決定壓縮格式）放最前面：隨便哪一塊都是 2048²
     with open(os.path.join(SRC, 'src/world/d03PhotoMeta.ts'), 'w', encoding='utf-8', newline=chr(10)) as f:
-        f.write('// 自動產生：tools/d03_tiers/z18_pack.py（46.55：0.5 m 七處，國土測繪中心正射影像 z18，政府資料開放授權條款第 1 版）\n')
+        f.write('// 自動產生：tools/d03_tiers/z18_pack.py（46.56：0.5 m 九處，國土測繪中心正射影像 z18，政府資料開放授權條款第 1 版）\n')
         f.write('export const PHOTO_T = 2048, PHOTO_G = 16;\n')
         f.write('/** 本體的 z18 塊 [i, j, i, j, ...]：左上角（含重疊邊）＝ (i × 2016 − 16, j × 2016 − 16)；外圈的塊在 assets_local/photo_tiers（list.json 的 p） */\n')
         f.write('export const PHOTO_CELLS: number[] = [' + ', '.join(f'{ij(n)[0]}, {ij(n)[1]}' for n in body) + '];\n')
+        f.write('/** 建築 LOD 的「等級 0」區（Buildings.regionTier）：沿用 46.16 永和、五股的範圍。航照已改用上面的 0.5 m 塊（範圍＝分區規劃），這裡只給建築用 */\n')
+        f.write('export const PHOTO_AREAS: { name: string; box: number[] }[] = ' + json.dumps(BLD_AREAS) + ';\n')
     L = ['// 自動產生：tools/d03_tiers/z18_pack.py（每塊一張 2048² KTX2，順序同 PHOTO_CELLS）']
     for n in body: L.append(f"import {n} from '../../assets/terrain/photo/{n}.ktx2';")
     L.append('export const PHOTO_URLS: string[] = [' + ', '.join(body) + '] as unknown as string[];')

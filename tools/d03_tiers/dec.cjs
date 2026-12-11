@@ -1,4 +1,4 @@
-// 46.55：把 KTX2 的某幾層解成 RGBA 原始檔（<輸出>/<檔名>_L<層>.rgba），給 Python 工具用
+// 46.56：把 KTX2 的某幾層解成 RGBA 原始檔（<輸出>/<檔名>_L<層>.rgba），給 Python 工具用
 // 用法：node dec.cjs <輸出資料夾> <層,層,...> <檔案> [...]
 const fs = require('fs'), path = require('path'); const dec = require('./ktx2_decode.cjs');
 const [out, lv, ...files] = process.argv.slice(2);

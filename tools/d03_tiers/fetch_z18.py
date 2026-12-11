@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.55：0.5 m 七處（分區規劃 plan_grid 代碼 0，新竹細部區除外：那裡沿用 _geo/hsinchu 的拼圖）需要的國土測繪中心 PHOTO2 z18 圖磚
+"""46.56：0.5 m 九處（分區規劃 plan_grid 代碼 0，新竹細部區除外：那裡沿用 _geo/hsinchu 的拼圖）需要的國土測繪中心 PHOTO2 z18 圖磚
 → D:/Azure_Requiem/_geo/z18/t/<row>_<col>.jpg（已有的跳過）。4 條連線、失敗重試，對伺服器客氣一點。
 資料來源：內政部國土測繪中心（政府資料開放授權條款第 1 版），使用者 2026-12-09 授權用於遊戲。"""
 import os, math, json, time, urllib.request, concurrent.futures as cf

@@ -1,8 +1,10 @@
-// 46.55：等級交界色差檢查。z17 格（4,032 m）左右、上下相鄰且等級不同的每一條交界：
+// 46.56：等級交界色差檢查。z17 格（4,032 m）左右、上下相鄰且等級不同的每一條交界：
 //   沿交界每 32 m 取一點，兩側各取離交界 16～48 m 的平均顏色（8 m 一像素那層，著色器在交界附近也是夾到較粗的那一級），
 //   「分級前」兩側都用原本的 z17；「分級後」各側用實際的檔案（1.1 m q_、2.2 m r_（＝z17 mip 1 以下，同一份資料）、4 m 遠景 f_）。
 //   輸出每種交界的平均 |ΔRGB|（0–255）與亮度差，另外算遠景層和原本 z17 同位置的平均差（重新壓縮的誤差）。
-// 用法：node seams.cjs <輸出.json>
+//   0.5 m（z18 塊）：塊內部外框一圈（16–48 m，隔壁沒有 z18 塊的那幾邊）、0.5 m 範圍邊上的 100 m 格、範圍內部的格：
+//     z18 塊（mip 2，4 m 一像素）和底下 z17（8 m 一像素那層）同位置 40 m 方塊平均的 |ΔRGB|（兩邊在畫面上乘同一個 Q_GAIN）。
+// 用法：node seams.cjs <輸出.json> [z18 工作資料夾（mask/*.npy）]
 const fs = require('fs'), path = require('path'); const dec = require('./ktx2_decode.cjs');
 const SRC = path.join(__dirname, '..', '..'), OUT_T = process.env.TIERS_OUT || 'D:/Azure_Requiem/assets_local/photo_tiers';
 const ORIG = ['D:/Azure_Requiem/source/assets/terrain/photo17', 'D:/Azure_Requiem/assets_local/photo17o'];
@@ -61,7 +63,40 @@ dec.init().then(() => {
     // 遠景層和 z17 同位置
     for (let s = 0; s < 16; s++) { const x = i * QC + 100 + (s % 4) * 1000, z = j * QC + 100 + Math.floor(s / 4) * 1000; const a = z17px(x, z), b = farpx(x, z); if (!a || !b || a[0] + a[1] + a[2] < 6) continue; farErr += (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])) / 3; farN++; }
   }
-  const out = { borders: {}, farVsZ17_meanAbs: +(farErr / farN).toFixed(2), farSamples: farN };
+  // 0.5 m
+  const z18 = {};
+  if (process.argv[3]) {
+    const pm = fs.readFileSync(path.join(SRC, 'src/world/d03PhotoMeta.ts'), 'utf8'), pc = JSON.parse(/PHOTO_CELLS: number\[\] = (\[.*?\]);/.exec(pm)[1]);
+    const T18 = new Map();
+    for (let k = 0; k < pc.length; k += 2) T18.set(pc[k] + ',' + pc[k + 1], path.join(SRC, 'assets/terrain/photo', nm('p', pc[k], pc[k + 1]) + '.ktx2'));
+    for (const n of L.p || []) { const [i, j] = n.slice(2).replace(/m/g, '-').split('_').map(Number); T18.set(i + ',' + j, path.join(OUT_T, n + '.ktx2')); }
+    const npy = (f) => { const b = fs.readFileSync(f), hl = b.readUInt16LE(8), d = new Int32Array(b.buffer.slice(b.byteOffset + 10 + hl, b.byteOffset + b.length)); const o = []; for (let k = 0; k < d.length; k += 2) o.push([d[k], d[k + 1]]); return o; };
+    const c05 = new Set();
+    for (const k of T18.keys()) { const [i, j] = k.split(',').map(Number), f = path.join(process.argv[3], 'mask', nm('p', i, j) + '.npy'); if (fs.existsSync(f)) for (const [r, c] of npy(f)) c05.add(r + ',' + c); }
+    const st = { ring: [0, 0], zoneEdge: [0, 0], zoneInside: [0, 0] };
+    const box40 = (fn, x, z) => { const s = [0, 0, 0]; let n = 0; for (let a = -16; a <= 16; a += 8) for (let b = -16; b <= 16; b += 8) { const c = fn(x + a, z + b); if (!c || c[0] + c[1] + c[2] < 6) continue; s[0] += c[0]; s[1] += c[1]; s[2] += c[2]; n++; } return n >= 20 ? s.map((v) => v / n) : null; };
+    const acc = (k, x, z, f18) => { const a = box40(f18, x, z), b = box40(z17px, x, z); if (!a || !b) return; st[k][0] += (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])) / 3; st[k][1]++; };
+    for (const [k, p] of T18) {
+      const [i, j] = k.split(',').map(Number), r = dec.decode(fs.readFileSync(p), 2), ox = i * 2016 - 16, oz = j * 2016 - 16;
+      const f18 = (x, z) => { const u = Math.floor((x - ox) / 4), v = Math.floor((z - oz) / 4); if (u < 0 || v < 0 || u >= 512 || v >= 512) return null; const q = (v * 512 + u) * 4; return [r.data[q], r.data[q + 1], r.data[q + 2]]; };
+      for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        if (T18.has((i + di) + ',' + (j + dj))) continue;
+        for (let s = 40; s <= 2016 - 40; s += 40) {
+          const x = di ? (di < 0 ? i * 2016 + 32 : (i + 1) * 2016 - 32) : i * 2016 + s, z = dj ? (dj < 0 ? j * 2016 + 32 : (j + 1) * 2016 - 32) : j * 2016 + s;
+          acc('ring', x, z, f18);
+        }
+      }
+      for (const key of c05) {
+        const [rr, cc] = key.split(',').map(Number), x = -194400 + (cc + 0.5) * 100, z = -194400 + (rr + 0.5) * 100;
+        if (x < i * 2016 || x >= (i + 1) * 2016 || z < j * 2016 || z >= (j + 1) * 2016) continue;
+        const edge = !(c05.has((rr - 1) + ',' + cc) && c05.has((rr + 1) + ',' + cc) && c05.has(rr + ',' + (cc - 1)) && c05.has(rr + ',' + (cc + 1)));
+        acc(edge ? 'zoneEdge' : 'zoneInside', x, z, f18);
+      }
+    }
+    for (const [k, [a, n]] of Object.entries(st)) z18[k] = { points: n, meanAbsRGB_z18_vs_z17: n ? +(a / n).toFixed(2) : null };
+    z18.tiles = T18.size; z18.cells05 = c05.size;
+  }
+  const out = { z18, borders: {}, farVsZ17_meanAbs: +(farErr / farN).toFixed(2), farSamples: farN };
   for (const [k, o] of Object.entries(stat)) out.borders[k] = { points: o.n, meanAbsRGB_before: +(o.before / o.n).toFixed(2), meanAbsRGB_after: +(o.after / o.n).toFixed(2), meanAbsLuma_before: +(o.lumBefore / o.n).toFixed(2), meanAbsLuma_after: +(o.lumAfter / o.n).toFixed(2) };
   fs.writeFileSync(process.argv[2], JSON.stringify(out, null, 1)); console.log(JSON.stringify(out, null, 1));
 });

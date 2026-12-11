@@ -1,4 +1,4 @@
-// 自動產生：tools/d03_tiers/tiers.py（46.55 遠景 4 m：每塊 16,128 遊戲 m，2048²；本體範圍的塊，外圈的在 assets_local/photo_tiers）
+// 自動產生：tools/d03_tiers/tiers.py（46.56 遠景 4 m：每塊 16,128 遊戲 m，2048²；本體範圍的塊，外圈的在 assets_local/photo_tiers）
 import f_0_m2 from '../../assets/terrain/photoF/f_0_m2.ktx2';
 import f_1_m2 from '../../assets/terrain/photoF/f_1_m2.ktx2';
 import f_2_m2 from '../../assets/terrain/photoF/f_2_m2.ktx2';

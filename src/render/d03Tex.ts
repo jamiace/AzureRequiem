@@ -85,7 +85,7 @@ export function loadD03GeoTextures() {
 export const U_D3P = { value: (() => { const t = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; })() as THREE.Texture };
 /**
  * 46.32（使用者：高解析航照要動態讀取）：z18 重點區不再進關一次讀 40 層（約 224 MB），改成和 z17 一樣依鏡頭位置串流。
- *   這裡只讀一塊樣本決定壓縮格式與 mipmap，建好空白的共用陣列（z18 4×4＋z17 5×5＝41 層；46.55 起再加遠景 5×5＝66 層）交給 d03PhotoStream。
+ *   這裡只讀一塊樣本決定壓縮格式與 mipmap，建好空白的共用陣列（z18 4×4＋z17 5×5＝41 層；46.56 起再加遠景 5×5＝66 層）交給 d03PhotoStream。
  */
 function loadPhotos() {
   const ns = photoStreamSlots(), done = track();
@@ -93,7 +93,7 @@ function loadPhotos() {
   if (!loadKtx2Raw([PHOTO_URLS[0]], (_q, t) => {
     const t0 = t as THREE.CompressedTexture | null;
     if (!t0 || !t0.mipmaps || (t0.image as any).width !== PHOTO_T) { console.warn('[d03] 航照讀取失敗，維持衛星底色'); t0?.dispose(); photoStreamFail(); done(); return; }
-    // 46.55（記憶體）：第一次上傳只傳全 0（各層共用同一塊全 0 的記憶體，傳完 d03PhotoStream 就丟掉）；航照塊之後由 d03PhotoStream 分條上傳
+    // 46.56（記憶體）：第一次上傳只傳全 0（各層共用同一塊全 0 的記憶體，傳完 d03PhotoStream 就丟掉）；航照塊之後由 d03PhotoStream 分條上傳
     const zero = new Uint8Array(t0.mipmaps[0].data.length * ns);
     const mips = t0.mipmaps.map((m: any) => ({ data: zero.subarray(0, m.data.length * ns), width: m.width, height: m.height }));
     const a = new THREE.CompressedArrayTexture(mips as any, PHOTO_T, PHOTO_T, ns, t0.format as THREE.CompressedPixelFormat, t0.type);
@@ -666,7 +666,7 @@ vec3 d3Sat(vec2 xz) {
   float span = mix(${(2 * D03_HALF).toFixed(1)}, ${(SAT_T * SAT_PX).toFixed(3)}, uD3SM);
   vec2 uv = (xz - o) / span;
   vec3 s = textureGrad(tD3S, vec3(uv, q.x + 2.0 * q.y), dFdx(xz) / span, dFdy(xz) / span).rgb;
-  // 46.16／46.24／46.55：國土測繪中心航照（遠景 4 m、z17 1.1／2.2 m、z18 0.5 m 分塊串流，見 d03PhotoStream）
+  // 46.16／46.24／46.56：國土測繪中心航照（遠景 4 m、z17 1.1／2.2 m、z18 0.5 m 分塊串流，見 d03PhotoStream）
   s = d3PhotoAll(xz, s);
   return s * uD3G.z;
 }

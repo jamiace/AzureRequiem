@@ -1,4 +1,4 @@
-// 46.55：KTX2（BasisLZ／ETC1S）丟掉最大的 n 層 mipmap（無損：剩下各層的壓縮資料、共用碼本原樣保留）
+// 46.56：KTX2（BasisLZ／ETC1S）丟掉最大的 n 層 mipmap（無損：剩下各層的壓縮資料、共用碼本原樣保留）
 //   2048² 的 z17 → 丟 1 層 = 1024²（真實約 2.2 m）、丟 2 層 = 512²（4 m）。顏色和原檔同一份資料，分級交界不會有色差。
 // 用法：node ktx2_strip.cjs <n> <輸入.ktx2> <輸出.ktx2>　或　node ktx2_strip.cjs --list <清單>（每行 n、輸入、輸出，以 tab 分隔）
 const fs = require('fs');

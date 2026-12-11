@@ -1,4 +1,4 @@
-"""46.55：讀分區規劃（D:/Azure_Requiem/_review/tiers/data：plan_grid、land_frac、zones.geojson），給各工具共用。"""
+"""46.56：讀分區規劃（D:/Azure_Requiem/_review/tiers/data：plan_grid、land_frac、zones.geojson），給各工具共用。"""
 import os, json, math
 import numpy as np
 D = os.environ.get('AZR_PLAN', 'D:/Azure_Requiem/_review/tiers/data')

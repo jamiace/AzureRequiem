@@ -1,4 +1,4 @@
-// 自動產生：tools/d03_tiers/tiers.py（46.55 分級：q_ 1.1 m、r_ 2.2 m（z17 去掉 mip 0）；空字串＝4 m 只用遠景層或沒有）
+// 自動產生：tools/d03_tiers/tiers.py（46.56 分級：q_ 1.1 m、r_ 2.2 m（z17 去掉 mip 0）；空字串＝4 m 只用遠景層或沒有）
 import r_4_m7 from '../../assets/terrain/photo17/r_4_m7.ktx2';
 import r_5_m7 from '../../assets/terrain/photo17/r_5_m7.ktx2';
 import r_6_m7 from '../../assets/terrain/photo17/r_6_m7.ktx2';

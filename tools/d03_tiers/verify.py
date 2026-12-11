@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""46.55：分級航照實際產出的檢查（都用程式，不開瀏覽器）。
+"""46.56：分級航照實際產出的檢查（都用程式，不開瀏覽器）。
   1. 依實際檔案組出「圖磚清單」（每塊的範圍與真實解析度），交給分區規劃的 check_plan.py --tiles 跑五條檢查；
      同時畫成覆蓋圖（每格最細的一級；陸地沒有任何一級＝洞）。
-  2. 機場：跑道（D03_RUNWAYS，龍潭除外）沿中心線每 20 m、左右到半寬的點，都要落在 0.5 m（z18 塊內、七處遮罩內、照片有資料）。
+  2. 機場：跑道（D03_RUNWAYS，龍潭除外）沿中心線每 20 m、左右到半寬的點，都要落在 0.5 m（z18 塊內、九處遮罩內、照片有資料）。
   3. 等級交界色差：z17 格交界（1.1｜2.2、1.1｜4、2.2｜4）兩側 16–48 m 的平均顏色差，分級前（兩側都用原本 z17）與分級後（各側用實際的檔案）；
      z18 塊的外框一圈（塊內 16–48 m）和底下那一級的平均色差。
   4. 磁碟與顯示卡記憶體。
@@ -62,41 +62,36 @@ def main():
         i, j = ij(f[2:-5]); disk['4'] += fsize(p); cnt['4'] += 1
         for bx in minus((i * FC, j * FC, (i + 1) * FC, (j + 1) * FC), DET): tiles.append(dict(res=4, box=list(bx)))
     # z18
-    p18 = [(f, os.path.join(SRC, 'assets/terrain/photo', f)) for f in os.listdir(os.path.join(SRC, 'assets/terrain/photo')) if f.endswith('.ktx2')] + [(n + '.ktx2', os.path.join(OUT_T, n + '.ktx2')) for n in L['p']]
-    cells05 = set(); boxes05 = []
+    # 程式實際引用的 z18 塊（d03PhotoMeta 的 PHOTO_CELLS＋外圈 list.json 的 p）；舊檔（46.16 的 p_00～p_39）還在磁碟上但不算
     pm = open(os.path.join(SRC, 'src/world/d03PhotoMeta.ts'), encoding='utf-8').read()
-    areas = json.loads(re.search(r'PHOTO_AREAS[^=]*= (\[.*?\]);', pm).group(1)) if 'PHOTO_AREAS' in pm else []
-    layers = json.loads(re.search(r'PHOTO_LAYERS[^=]*= (\[.*?\]);', pm).group(1)) if 'PHOTO_LAYERS' in pm else []
+    pc = json.loads(re.search(r'PHOTO_CELLS: number\[\] = (\[.*?\]);', pm).group(1))
+    p18 = [(nm('p', pc[k], pc[k + 1]) + '.ktx2', os.path.join(SRC, 'assets/terrain/photo', nm('p', pc[k], pc[k + 1]) + '.ktx2')) for k in range(0, len(pc), 2)] + [(n + '.ktx2', os.path.join(OUT_T, n + '.ktx2')) for n in L['p']]
+    cells05 = set()
     for f, p in p18:
         disk['0.5'] += fsize(p); cnt['0.5'] += 1
-        mf = os.path.join(zw, 'mask', f[:-5] + '.npy')
-        if os.path.exists(mf):
-            for r, c in np.load(mf).tolist(): cells05.add((r, c))
-        else:      # 46.16 的舊塊（p_NN）：塊內部 2016 m ∩ 所屬區的範圍
-            k = int(f[2:-5]); ox, oz, a = layers[k]; B = areas[a]['box']
-            bx = [max(ox + 16, B[0]), max(oz + 16, B[1]), min(ox + 16 + IN18, B[2]), min(oz + 16 + IN18, B[3])]
-            if bx[0] < bx[2] and bx[1] < bx[3]: boxes05.append(bx)
+        for r, c in np.load(os.path.join(zw, 'mask', f[:-5] + '.npy')).tolist(): cells05.add((r, c))
     # 細部區
     from ktx_util import width_of
     det = []
+    dj = os.path.join(dw, 'detail_tiles.json'); djm = {(e['region'], e['file']): e for e in json.load(open(dj, encoding='utf-8'))} if os.path.exists(dj) else {}
     for reg, (x0, z0, t, nx, nz) in plan.DETAIL.items():
         for tz in range(nz):
             for tx in range(nx):
                 f = f's_{tx:02d}_{tz:02d}.ktx2'; p = os.path.join(SRC, 'assets/terrain', reg, f)
                 if not os.path.exists(p): continue
                 so = os.path.join('D:/Azure_Requiem/source/assets/terrain', reg, f)
-                det.append(dict(region=reg, file=f, box=[x0 + tx * t, z0 + tz * t, x0 + tx * t + t, z0 + tz * t + t], w=width_of(p), w0=width_of(so)))
+                det.append(dict(region=reg, file=f, box=[x0 + tx * t, z0 + tz * t, x0 + tx * t + t, z0 + tz * t + t], w=width_of(p), w0=width_of(so), cells05=djm.get((reg, f), {}).get('cells05', [])))
+                if det[-1]['w'] == 2048 and (reg, f) not in djm: raise SystemExit(f'{reg} {f}: 2048² 但 detail_tiles.json 沒有它的 0.5 m 格')
     dsz = {}
     for e in det:
         p = os.path.join(SRC, 'assets/terrain', e['region'], e['file']); s = fsize(p)
         k = {2048: '0.5', 1024: '1.1', 512: '2.2', 256: '4'}[e['w']]; disk[k] += s; cnt[k] += 1
         dsz.setdefault(e['region'], [0, 0]); dsz[e['region']][0] += s
         so = os.path.join('D:/Azure_Requiem/source/assets/terrain', e['region'], e['file']); dsz[e['region']][1] += fsize(so)
-        res = {2048: 0.5, 1024: 1.0, 512: 2.0, 256: 4.0}[e['w']]
+        res = {2048: 1.0, 1024: 1.0, 512: 2.0, 256: 4.0}[e['w']]      # 2048² 塊：0.5 m 範圍以外是 1 m 版（cells05 另外列 0.5 m）
         tiles.append(dict(res=res, box=e['box']))
         for r, c in e.get('cells05', []): cells05.add((r, c))
     G = plan.G
-    for bx in boxes05: tiles.append(dict(res=0.5, box=bx))
     for r, c in sorted(cells05):
         tiles.append(dict(res=0.5, box=[plan.X0 + c * G, plan.Z0 + r * G, plan.X0 + (c + 1) * G, plan.Z0 + (r + 1) * G]))
     tj = os.path.join(out, 'tiles.json'); json.dump(tiles, open(tj, 'w', encoding='utf-8'))
@@ -131,7 +126,7 @@ def main():
             for s_ in np.arange(0, Ln, 20.0):
                 for o in np.linspace(-R['w'] / 2, R['w'] / 2, 5):
                     q = a + u * s_ + nrm * o; rr = int((q[1] - plan.Z0) // G); cc = int((q[0] - plan.X0) // G)
-                    tot += 1; ok += ((rr, cc) in cells05) or any(B[0] <= q[0] < B[2] and B[1] <= q[1] < B[3] for B in boxes05 + [e['box'] for e in det if e['w'] == 2048])
+                    tot += 1; ok += (rr, cc) in cells05
         v = ap.setdefault(name, [0, 0]); v[0] += ok; v[1] += tot
     # 顯示卡記憶體（BC7：2048² 含 mip 約 5.59 MB）
     L7 = lambda w: w * w * 4 / 3 / 1048576

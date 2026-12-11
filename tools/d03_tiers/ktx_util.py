@@ -1,4 +1,4 @@
-"""46.55：KTX2 檔頭（寬度、各層大小）"""
+"""46.56：KTX2 檔頭（寬度、各層大小）"""
 import struct
 def width_of(p):
     with open(p, 'rb') as f: h = f.read(48)

@@ -1,4 +1,4 @@
-// 46.55：KTX2（BasisLZ/ETC1S）檔頭、各層位元組、共用碼本大小
+// 46.56：KTX2（BasisLZ/ETC1S）檔頭、各層位元組、共用碼本大小
 const fs = require('fs');
 function parse(b) {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
