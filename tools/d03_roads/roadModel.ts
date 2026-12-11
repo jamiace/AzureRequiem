@@ -27,8 +27,8 @@ export function ribbon() {
   for (const l of L) { const P = l.pts, n = P.length / 4;
     for (let k = 0; k < n - 1; k++) {
       if (P[k * 4 + 2] - P[k * 4 + 3] < 0.6 && P[k * 4 + 6] - P[k * 4 + 7] < 0.6) continue;
-      const si = y.length / 2, ax = P[k * 4], az = P[k * 4 + 1], bx = P[k * 4 + 4], bz = P[k * 4 + 5], m = l.w / 2 + 16;
-      segs.push(ax, az, bx, bz, l.w, 0); y.push(P[k * 4 + 2], P[k * 4 + 6]);
+      const si = y.length / 2, ax = P[k * 4], az = P[k * 4 + 1], bx = P[k * 4 + 4], bz = P[k * 4 + 5], rc = (l as { reach?: number }).reach || 15, m = l.w / 2 + rc + 1;      // 46.xx reach（d03T64Ends）
+      segs.push(ax, az, bx, bz, l.w, rc); y.push(P[k * 4 + 2], P[k * 4 + 6]);
       for (let a = Math.floor((Math.min(ax, bx) - m) / 64); a <= Math.floor((Math.max(ax, bx) + m) / 64); a++) for (let b = Math.floor((Math.min(az, bz) - m) / 64); b <= Math.floor((Math.max(az, bz) + m) / 64); b++) { const key = a * 65536 + b; let c = cells.get(key); if (!c) cells.set(key, (c = [])); c.push(si); }
     } }
   return { segs, y, cells };
@@ -46,8 +46,8 @@ export function buildGround() {
     const c = R.cells.get(Math.floor(wx / 64) * 65536 + Math.floor(wz / 64));
     if (c) for (const si of c) { const S = R.segs, o = si * 6, ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], dx = bx - ax, dz = bz - az;
       const t = Math.max(0, Math.min(1, ((wx - ax) * dx + (wz - az) * dz) / (dx * dx + dz * dz || 1)));
-      const d = Math.hypot(wx - ax - dx * t, wz - az - dz * t) - S[o + 4] / 2; if (d > 15) continue;
-      const top = R.y[si * 2] + (R.y[si * 2 + 1] - R.y[si * 2]) * t - 0.6 + Math.max(0, d - 3) * 0.5; if (y > top) y = top; }
+      const d = Math.hypot(wx - ax - dx * t, wz - az - dz * t) - S[o + 4] / 2; if (d > S[o + 5]) continue;
+      const top = R.y[si * 2] + (R.y[si * 2 + 1] - R.y[si * 2]) * t - 0.6 + Math.max(0, d - (S[o + 5] > 15 ? S[o + 5] - 15 : 3)) * 0.5; if (y > top) y = top; }      // 46.xx：同 WorldView（reach 放大的線平的範圍是 reach − 15 m）
     return y;
   };
   const seg = D03.tile, ext = D03.tile * D03.grid;
