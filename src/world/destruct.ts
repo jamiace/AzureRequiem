@@ -4,13 +4,19 @@ import * as THREE from 'three';
  * 第 45.31 版（導演：三重的會議中心、淡江大橋、關渡大橋、情人橋、福容飯店、龍騰文化這些建築可以破壞；其他建築挑 1/10（平均分佈）可以破壞）：
  *   第三關可破壞的固定物件。每一個佔一格「槽」：耐久、倒塌進度（0 完好 → 1 倒完）。
  *   - 爆炸（Sim 的 explosion 事件）與機砲彈著（splash）扣耐久；歸零就開始倒塌（2.5 秒），倒完剩約一成高的瓦礫堆。
- *   - 倒塌進度寫進一張資料貼圖（tDes，1024 × 96（45.46：建築全部可破壞，原 1024 × 32），一格一個 byte），建築、橋的著色器用頂點的 aDes = (槽 + 2, 離倒塌基準面的高度) 把頂點往下壓。
+ *   - 倒塌進度寫進一張資料貼圖（tDes，1024 × DES_H（45.46：建築全部可破壞，原 1024 × 32；46.59：640），一格兩個 byte：R 倒塌、G 焦黑），建築、橋的著色器用頂點的 aDes = (槽 + 2, 離倒塌基準面的高度) 把頂點往下壓。
  *     沒有 aDes 的網格（或 aDes.x < 1.5）不受影響（＋2：沒有這個屬性的網格，頂點屬性的預設值可能是 0 或 1），所以同一份著色器片段可以放進只寫深度的補畫。
  *   - 碰撞：buildingTop／橋的 top 依倒塌進度降低（collapseMul）。
  *   - 區域（region）：地標與橋的「一段」用平面範圍登記（外框 ＋ 判斷函式）；Viaducts 建網格時用三角形的重心查是哪一段（classify）。
  *   其他模組（任務線的會議中心）可以用 register() 加進來，自己在 onCollapse 裡處理畫面與碰撞。
  */
-export const DES_W = 1024, DES_H = 352, DES_MAX = DES_W * DES_H;
+/**
+ * 46.59（導演：「所以那些地標建築也可以打爆了?」→ 程式檢查發現）：原本 1024 × 352 = 360,448 格，第三關的城市建築現在有 61.3 萬棟（可破壞的 613,413 棟），
+ *   分槽順序在後面的約 25.3 萬棟拿不到槽、打不壞：外圈（約 21.8 萬棟幾乎全部）、新竹細部區（23,739 棟全部）、基隆細部區（8,599 棟）、
+ *   0.5 m 區 484 棟、1.1 m 市區東緣 1,760 棟等（45.46 導演：建築全部可破壞）。改成 640 列（655,360 格：建築＋會議中心＋地標 256 格，還留約 4 萬格）。
+ *   資料貼圖 1024 × 640 × 2 byte = 1.3 MB；CPU 端陣列約 20 MB（原約 11 MB）
+ */
+export const DES_W = 1024, DES_H = 640, DES_MAX = DES_W * DES_H;
 /**
  * 46.58（導演：101 炸不掉）：地標、橋（register）專用的槽：最後 DES_LMK 格。城市建築（61 萬棟）會把前面的槽用完，
  *   原本建築索引建好之後才登記的情人橋、福容飯店、龍騰文化、淡江／關渡大橋、101 都拿到 -1（打不壞）；改成地標固定從這一段拿，和建立順序無關
@@ -79,13 +85,15 @@ class DestructState {
   private live: number[] = [];
   constructor() { this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter; this.tex.generateMipmaps = false; this.tex.needsUpdate = true; }
   alloc(hp: number, b = -1, x = 0, y = 0, z = 0): number {
-    if (this.n >= DES_MAX - DES_LMK) return -1;      // 46.58：最後 DES_LMK 格留給地標
+    if (this.n >= DES_MAX - DES_LMK) { if (!this.full) { this.full = true; console.warn('46.59：可破壞槽用完（DES_MAX ' + DES_MAX + '），之後的建築打不壞：要加大 DES_H'); } return -1; }      // 46.58：最後 DES_LMK 格留給地標
     const s = this.n++;
     this.hp[s] = this.hp0[s] = hp; this.slotB[s] = b; this.at[s * 3] = x; this.at[s * 3 + 1] = y; this.at[s * 3 + 2] = z;
     return s;
   }
   /** 46.15：城市建築的索引可能在第一次出擊（Sim 登記會議中心）之前就在背景建好：先把槽 0 留給會議中心，槽號和原本的順序一樣（槽在全圖建築時會用完） */
   private res0 = false;
+  /** 46.59：城市建築把槽用完了（只警告一次） */
+  private full = false;
   /** 46.58：地標段（最後 DES_LMK 格）用了幾格 */
   lmN = 0;
   /** 46.58：reset() 時通知（101 清掉焦黑斑） */
