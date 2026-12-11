@@ -1,4 +1,4 @@
-// 46.xx：台北港（八里）岸橋與貨櫃擺放的檢查（無頭 node；不開瀏覽器）。
+// 46.62：台北港（八里）岸橋與貨櫃擺放的檢查（無頭 node；不開瀏覽器）。
 //   npx esbuild test/taipeiport-audit.ts --bundle --platform=node --format=cjs --outfile=dist/tp-audit.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.png=dataurl --loader:.webp=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.ktx2=empty --log-level=warning
 //   node dist/tp-audit.cjs [擺放輸出.json]（FAIL=1：有問題就結束碼 1）
 //   - 岸橋：四隻腳的到岸距離（要在陸上）、吊臂前端（局部 z = 40、60 m）要在水面上

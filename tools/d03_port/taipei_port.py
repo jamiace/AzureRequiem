@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx（導演：「台北港的貨櫃、吊車 要根據新的地圖去調整喔」）：台北港（八里）的貨櫃場與岸橋 → src/world/d03TaipeiPort.ts
+"""46.62（導演：「台北港的貨櫃、吊車 要根據新的地圖去調整喔」）：台北港（八里）的貨櫃場與岸橋 → src/world/d03TaipeiPort.ts
 
 原本（45.2x～46.60）Port03.ts 在港口細格（高 1.5 的格點）裡自己找：岸橋放在「背後 300 m 都是港區、前面是水、岸線大致平行寫死的主軸
 （z < 5200 是 −15°、以南 −27°）」的地方，貨櫃照寫死的原點 (−7300, 3000)／(−7300, 7100) 鋪滿整個港區。46.19 換成真實岸線、
@@ -174,7 +174,7 @@ for i, q in enumerate(cr):
 print('OSM 岸橋', len(src), '→ 隔一座留一座', len(keep))
 
 with open(OUT, 'w', encoding='utf-8', newline='\n') as fo:
-    fo.write('// 46.xx：tools/d03_port/taipei_port.py 產生（OpenStreetMap 貢獻者，ODbL；航照：內政部國土測繪中心）。台北港（八里）的貨櫃場與岸橋，遊戲座標。\n')
+    fo.write('// 46.62：tools/d03_port/taipei_port.py 產生（OpenStreetMap 貢獻者，ODbL；航照：內政部國土測繪中心）。台北港（八里）的貨櫃場與岸橋，遊戲座標。\n')
     fo.write('/** 貨櫃場：ax 軸角（度）、(cx, cz) 格子原點、y 地面高、c = [iu, iv, …]（位置 = 原點 + 軸向 iu × 14 × PORT_K + 垂直 iv × 3 × PORT_K；iv % 17 < 14） */\n')
     fo.write('export const TP_YARDS: { n: string; ax: number; cx: number; cz: number; y: number; c: number[] }[] = ' + json.dumps(yards, ensure_ascii=False, separators=(',', ':')) + ';\n')
     fo.write('/** 岸橋：[x, z, yaw, 地面高]（局部 +z 朝水面，海側的腳在局部 z = 0） */\n')

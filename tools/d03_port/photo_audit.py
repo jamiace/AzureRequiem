@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx：台北港貨櫃、岸橋的擺放 vs z17 航照（NLSC）／OSM。test/taipeiport-audit.ts 輸出的擺放 json 當輸入：
+"""46.62：台北港貨櫃、岸橋的擺放 vs z17 航照（NLSC）／OSM。test/taipeiport-audit.ts 輸出的擺放 json 當輸入：
   python -I tools/d03_port/photo_audit.py <擺放.json> [<另一個.json> …]
 航照貨櫃的偵測（tpcommon.container_pixels）：遊戲 4 m 格上，彩度 ≥ 0.28、亮度 ≥ 0.18、不是草木色（50～140°）也不是平滑的水色、
   3×3 明度有起伏的像素；只算港區陸地（細格港區、到岸距離 > 0、不是建築、航照上不是水面）。

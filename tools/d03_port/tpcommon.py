@@ -1,4 +1,4 @@
-"""46.xx：台北港（八里）工具共用：遊戲座標換算、tools/d03_port/dump_game.ts 的地面資料、OSM、z17 航照（重取樣到遊戲 4 m 格）。"""
+"""46.62：台北港（八里）工具共用：遊戲座標換算、tools/d03_port/dump_game.ts 的地面資料、OSM、z17 航照（重取樣到遊戲 4 m 格）。"""
 import json, math, os
 import numpy as np
 from PIL import Image, ImageDraw

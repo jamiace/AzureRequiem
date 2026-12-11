@@ -1,4 +1,4 @@
-// 46.xx：台北港（八里）設施擺放用的遊戲端資料（tools/d03_port/taipei_port.py 讀）。無頭 node 執行：
+// 46.62：台北港（八里）設施擺放用的遊戲端資料（tools/d03_port/taipei_port.py 讀）。無頭 node 執行：
 //   npx esbuild tools/d03_port/dump_game.ts --bundle --platform=node --format=cjs --outfile=dist/tp-dump.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.png=dataurl --loader:.webp=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.ktx2=empty --log-level=warning
 //   node dist/tp-dump.cjs [輸出資料夾，預設 D:/Azure_Requiem/_geo/taipeiport]
 //   輸出 game_ground.bin（4 m 一格：到岸距離 int8、建築遮罩、細格港區遮罩、機場鋪面、地面高）與 game_roads.json（本體街巷中心線、半寬）。
