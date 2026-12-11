@@ -664,7 +664,7 @@ export class GameView {
             const me = vs.meshes[(Math.random() * vs.meshes.length) | 0], k = vI[me.userData.side < 0 ? 0 : 1];
             if (k < 0.12 || !me.parent) continue;
             const P = me.geometry.getAttribute('position'), A = me.geometry.getAttribute('aVap');
-            const i = (Math.random() * P.count) | 0;
+            const i = (Math.random() * (me.geometry.userData.n0 || P.count)) | 0;
             if (A.getZ(i) > 0.5 || A.getX(i) > 0.15 + 0.45 * Math.min(1, k)) continue;      // 只從貼皮那一層、已經凝結的範圍裡放
             _p.fromBufferAttribute(P, i).applyMatrix4(me.matrixWorld);
             const sz = rand(0.5, 1.0) * (1.3 - 0.5 * A.getY(i));      // 翼根的水氣大一點
