@@ -27,7 +27,7 @@ export interface AircraftModel {
   /** 翼尖的位置標記（左、右）：掛在實際的翼尖上（F-14 掛在可動的主翼上，會跟著後掠），尾跡從這裡拉出 */
   wingtips?: THREE.Object3D[];
   /**
-   * 第 46.xx 版：機翼（含翼套、邊條）、水平尾翼、鴨翼上方的凝結雲：貼著上表面的整片網格（見 wingVapor.ts），掛在各自的零件上
+   * 第 46.65 版：機翼（含翼套、邊條）、水平尾翼、鴨翼上方的凝結雲：貼著上表面的整片網格（見 wingVapor.ts），掛在各自的零件上
    *   （F-14 外翼跟著後掠、尾翼鴨翼跟著偏轉）。mats[0] = 左側、mats[1] = 右側（左右的負荷不同）
    */
   vaporSheets?: { meshes: THREE.Mesh[]; mats: THREE.ShaderMaterial[] };
@@ -699,7 +699,7 @@ export function buildAircraftModel(def: AircraftDefinition, _faction?: Faction, 
   };
   setSweep(0);
   const fm = finishModel(def, group, wings, setSweep, b.surfaces, b.glowMat);
-  // 第 46.xx 版：程序化模型（外部模型沒載到時的備用）也從自己的幾何量出機翼，凝結雲一樣是整片
+  // 第 46.65 版：程序化模型（外部模型沒載到時的備用）也從自己的幾何量出機翼，凝結雲一樣是整片
   try {
     let c = PROC_VAPOR.get(def.modelAsset);
     if (!c) { const parts = vaporSheetsFor(group, wings, []); c = parts.map((p) => ({ wi: wings.indexOf(p.holder), side: p.side, geo: p.geo })); PROC_VAPOR.set(def.modelAsset, c); }
@@ -1116,7 +1116,7 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
   const markers = tips.map((t) => { const o = new THREE.Object3D(); o.position.copy(t.local); (t.node ? inst.getObjectByName(t.node) || inst : inst).add(o); return o; });
   const fm: { wingtips?: THREE.Object3D[]; vapor2?: { o: THREE.Object3D; kind: string }[] } = {};
   if (markers.length === 2) fm.wingtips = markers;
-  // 第 46.xx 版：凝結雲網格——主翼（全展開時量，外翼的網格掛在可動主翼上）、水平尾翼與鴨翼（各自量，掛在舵面上）
+  // 第 46.65 版：凝結雲網格——主翼（全展開時量，外翼的網格掛在可動主翼上）、水平尾翼與鴨翼（各自量，掛在舵面上）
   group.updateMatrixWorld(true);
   const vsheets = vaporSheetsFor(inst, wings, surfaces);
   // 第 41.28 版：垂直尾翼泡在邊條渦流裡的凝結雲——中央掛一個噴發點（跟著方向舵轉）。水平尾翼、鴨翼改成整片網格
