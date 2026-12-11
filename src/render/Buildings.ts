@@ -19,6 +19,7 @@ import { OUTER } from '../world/d03Outer';
 import { d03Struct, D03Struct } from '../world/d03Geo';
 import { D03_LMK } from '../world/d03Landmarks';
 import { inReservoir } from '../world/d03ResFlat';
+import { buildingWaterSkip } from '../world/d03DamMask';
 import { outerCoastDist } from '../world/d03OuterCoast';
 import { outerInlandDist } from '../world/d03OuterWater';
 import { tunApproachDist } from '../world/d03TunApproach';
@@ -118,6 +119,8 @@ function idxBuild(deadline: number): boolean {
     if (!tun) tun = inside(S, i, 31130, 32060);
     if (!tun) tun = footprintOnRunway(S.bPts, o, c);      // 46.13：壓到跑道、滑行道的 OSM 建築不放（46.21：整個外形沿邊取樣）
     if (!tun) tun = inReservoir(cx / c, cz / c, S.bBase[i] + 1);      // 46.18b（ROG：翡翠水庫水面上立著一棟 7 層樓）：水庫水面內的 OSM 建築不放
+    // 46.60（導演：石門水庫的洩洪道那邊有房屋在正中央）：壓到水庫構造物（溢洪道、靜水池、後池堰、壩體、翡翠大壩與拱形堰）或外形 30% 以上在水面裡（水庫、河、湖、池）的不放（整個外形取樣，見 d03DamMask）
+    if (!tun) tun = buildingWaterSkip(S.bPts, o, c, S.bBase[i], S.bH[i]) !== '';
     // 46.19：外圈真實海岸線（d03OuterCoast）的海側（港池、海灣：外圈地形在那裡切掉了）的建築不放（海岸距離場沒讀好時照舊放）
     // 46.19：外圈港區整平（d03Outer.ts ports.flatten.outer）把地面往下壓了：範圍內的建築底部跟著降到新的地面（建築資料的底部是整平前算的，不然會浮在半空）
     if (!tun && OUTER.ready && (Math.abs(cx / c) > 64800 || Math.abs(cz / c) > 64800) && inPortFlat(cx / c, cz / c)) {
