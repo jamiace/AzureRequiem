@@ -472,7 +472,7 @@ export class GameView {
         this.fx.softSmoke = !SMOKE_AB.old; try { this.fx.explosion(p.clone().setY(p.y + 6 * sz), 1.1 * sz); } finally { this.fx.softSmoke = false; }
         for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, 0.5, 0.46, 0.4, 0.75, 1.2, 1.5); }
         // 46.68：101 的倒塌特效由 CollapseFx 自己照 T101F 的時間放（核爆不發事件也要有）；黑煙尾放在塔底（爆點在半空，塔倒走之後煙會浮在空中）
-        if ((e as any).slot === T101F.slot && T101F.slot >= 0) { this.collapses.push({ p: new THREE.Vector3(T101F.ox, T101F.oy + 4, T101F.oz), sz, t: 0 }); break; }
+        if ((e as any).slot === T101F.slot && T101F.slot >= 0) { this.collapses.push({ p: new THREE.Vector3(T101F.ox, T101F.oy + 4, T101F.oz), sz, t: 0, dust: true }); break; }
         this.collapses.push({ p: p.clone(), sz, t: 0 });
         this.collapseFx.start(DESTRUCT.foot((e as any).slot ?? -1), p, sz);      // 45.79：倒下過程的碎片與瓦礫粉塵
         break;
@@ -518,13 +518,24 @@ export class GameView {
     }
   }
 
-  private collapses: { p: THREE.Vector3; sz: number; t: number }[] = [];
+  private collapses: { p: THREE.Vector3; sz: number; t: number; dust?: boolean }[] = [];
   collapseFx: CollapseFx;
   update(sim: Sim, dt0: number, hidePlayer: boolean, cam: THREE.Vector3) {
     this.collapseFx.update(sim.cheats.freezeAll ? 0 : dt0);
     if (this.collapses.length) for (let i = this.collapses.length - 1; i >= 0; i--) {
       const c = this.collapses[i]; c.t += dt0;
       if (c.t > 14) { this.collapses.splice(i, 1); continue; }
+      // 46.xx（導演：101 倒完是兩大團黑煙，要的是米灰／黃白的建築粉塵）：101 的塔底煙尾改成粉塵為主（米灰、半透明、往外擴散），
+      //   黑煙只剩起火點的小團（約一成、小顆、淡）
+      if (c.dust) {
+        if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
+          const a = rand(0, 6.283), r = rand(0, 30), v = rand(0.9, 1.04);
+          _p.set(c.p.x + Math.cos(a) * r, c.p.y + rand(2, 12), c.p.z + Math.sin(a) * r);
+          if (Math.random() < 0.1) { const k = rand(0.16, 0.24); this.fx.smoke.emit(_p, rand(-2, 2), rand(1, 4), rand(-2, 2), 2.2, 3, 12, k, k * 0.97, k * 0.94, 0.32, 1, 3); }
+          else { const sp = rand(3, 9); this.fx.smoke.emit(_p, Math.cos(a) * sp, rand(1, 3), Math.sin(a) * sp, rand(4, 6), rand(8, 14), rand(40, 70), 0.84 * v, 0.78 * v, 0.66 * v, rand(0.16, 0.26), 0.9, 1.5); }
+        }
+        continue;
+      }
       // 45.56（導演：打壞的黑煙太濃太黑，要混一些灰煙）：約一半是灰煙（0.38～0.55、較淡），黑煙也調淡一點（0.12 → 0.17、不透明度 0.7 → 0.55）；火光照舊
       if (SMOKE_AB.old) {
         if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
