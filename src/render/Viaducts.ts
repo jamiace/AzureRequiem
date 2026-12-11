@@ -1570,7 +1570,7 @@ export class Viaducts {
         //   E 以外照舊（橫向貼地面，避免山坡蓋住路面）
         const E = tunApproachCut(bi, e), WO = hw + 0.6;
         const rwAt = (d: number) => RW - (RW - 11.9) * Math.max(0, Math.min(1, (d - (tot - 40)) / 40));
-        const mainA = mainApproachY(bi, e, 0) !== null;      // 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）：路面高照設計（橫向平），尾端不沉（接著的地面路面也照設計）
+        const mainA = mainApproachY(bi, e, 0) !== null;      // 46.74：主要道路的設計縱斷面（d03MainProfile.ts）：路面高照設計（橫向平），尾端不沉（接著的地面路面也照設計）
         const sinkAt = (d: number) => mainA ? 0 : -0.7 * Math.max(0, Math.min(1, (d - (tot - 16)) / 16));
         const V = (i: number, o: number, lift = 0) => {
           const [dx, dz] = dirA(i), x = R[i][0] - dz * o, z = R[i][1] + dx * o, d = R[i][2];

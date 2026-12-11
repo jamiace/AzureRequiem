@@ -1,4 +1,4 @@
-"""46.xx：七條主要道路的縱斷面「修改前／修改後」圖（每條路每個方向一張 PNG）。
+"""46.74：七條主要道路的縱斷面「修改前／修改後」圖（每條路每個方向一張 PNG）。
 
 用法：python -I main_profile_plot.py BEFORE_JSON AFTER_JSON OUT_DIR
   BEFORE_JSON / AFTER_JSON：main_profile.ts 的輸出（AZR_MAINPROF=off 量的是修改前）

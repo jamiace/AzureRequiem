@@ -50,7 +50,7 @@ export function buildGround() {
       const d = Math.hypot(wx - ax - dx * t, wz - az - dz * t) - S[o + 4] / 2; if (d > S[o + 5]) continue;
       const top = R.y[si * 2] + (R.y[si * 2 + 1] - R.y[si * 2]) * t - 0.6 + Math.max(0, d - (S[o + 5] > 15 ? S[o + 5] - 15 : 3)) * 0.5; if (y > top) y = top; }      // 46.69：同 WorldView（reach 放大的線平的範圍是 reach − 15 m）
     { const X0 = fine ? F.x0 : -D03.half, Z0 = fine ? F.z0 : -D03.half, k = Math.round((wz - Z0) / st) * 100000 + Math.round((wx - X0) / st), gv = mainGradeGrid(X0, Z0, st).get(k), v = mainPressGrid(X0, Z0, st).get(k);
-      if (v !== undefined && y > v) y = v; if (gv !== undefined) y = gv; }      // 46.xx：同 WorldView（d03MainProfile 整平、壓地形）
+      if (v !== undefined && y > v) y = v; if (gv !== undefined) y = gv; }      // 46.74：同 WorldView（d03MainProfile 整平、壓地形）
     return y;
   };
   const seg = D03.tile, ext = D03.tile * D03.grid;
@@ -157,7 +157,7 @@ export function addRoads(which: string, lines: RLine[]) {
       }
       const off = roadAnchorOff(L, s, e.len), cw = roadAnchorClampW(L, s, e.len);
       const yl = roadSideY(L, x, z, nx, nz, s, e.len, yA, yB, -1, hwS, off, cw), yr = roadSideY(L, x, z, nx, nz, s, e.len, yA, yB, 1, hwS, off, cw);
-      e.ext.ls = [yl, yr, nx, nz];      // 46.xx：最後一次算的兩側路面高與左右方向（main_profile.ts 量傾斜路面與地形的間距）
+      e.ext.ls = [yl, yr, nx, nz];      // 46.74：最後一次算的兩側路面高與左右方向（main_profile.ts 量傾斜路面與地形的間距）
       return (yl + yr) / 2;
     }, { bridge: L.bridge, cls: L.cls, L, which, li });
   });

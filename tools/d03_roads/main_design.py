@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx（導演：七條主要道路要「完整、平順」）：七條主要道路的縱斷面設計，產生 src/world/d03MainProfileData.ts。
+"""46.74（導演：七條主要道路要「完整、平順」）：七條主要道路的縱斷面設計，產生 src/world/d03MainProfileData.ts。
 輸入：main_profile.ts 的取樣 JSON（每個行車方向一條鏈、每 4 m 一點：畫出來的路面、在哪一段、地形、交叉、固定點）。
 設計（每條鏈的每個連續段一次；變數 = 每 4 m 的路面高；凸的分段二次函數，半光滑牛頓法，帶狀矩陣直接解）：
   ½·W_C²·Σ（相鄰兩個 4 m 坡度差）² + ½·Σ w_pull²·(y − 目標)² + ½·W_GRADE²·Σ max(0, |坡度| − 上限)² + ½·W_B²·Σ（超出上下限）²
@@ -217,7 +217,7 @@ def runs_of(S):
     return [r for r in out if len(r) >= 8]
 
 
-# 載入時套用設計的路。46.xx：國道 1／3／5 號有設計但不套用（套上去 audit 斷點 0 → 12～27：交流道匝道、隧道引道、畫的路接點對不上，這版沒解決）
+# 載入時套用設計的路。46.74：國道 1／3／5 號有設計但不套用（套上去 audit 斷點 0 → 12～27：交流道匝道、隧道引道、畫的路接點對不上，這版沒解決）
 APPLY = set((os.environ.get('MD_APPLY') or ','.join(['台64線', '台9線北宜公路', '台2甲陽金公路', '台61線'])).split(','))
 HOLD_ZONES = [      # (x, z, 半徑)：八里交流道（台64）、台61／台64 交會、台61 幾個高架接畫的路、台2甲 幾個接點、台64 S1413／S431、台9 B53689
     (6000, 15750, 1500), (-3250, 6650, 600), (12652, 25957, 300), (4675, 15640, 120), (13722, 27688, 200),
@@ -253,7 +253,7 @@ def design_run(name, R, done, caps, chain_end=(True, True)):
         if p[5] and p[5] in done:
             ss, yy = done[p[5]]
             if ss[0] - 2 <= p[13] <= ss[-1] + 2: pre[i] = np.interp(p[13], ss, yy)
-        elif False and p[4] == 4 and DONE_P:      # 46.xx：畫在地形上的路現在一律照畫出來的高（下面 fx），不再用別條鏈的設計      # 畫在地形上的路：同一條路別條鏈（另一個方向）設計過的，40 m 內照用（兩個方向畫在同一片地形上，高度要一樣）
+        elif False and p[4] == 4 and DONE_P:      # 46.74：畫在地形上的路現在一律照畫出來的高（下面 fx），不再用別條鏈的設計      # 畫在地形上的路：同一條路別條鏈（另一個方向）設計過的，40 m 內照用（兩個方向畫在同一片地形上，高度要一樣）
             best = None
             for gx in (-1, 0, 1):
                 for gz in (-1, 0, 1):
@@ -343,7 +343,7 @@ def main():
             for p in C['S']:
                 if p[5] in fix46: p[14] = 1
     print('46.69 regrade 固定', sorted(fix46))
-    # 46.xx：套用後 audit 還有斷點的地方（交流道：高架接畫在地形上的路、兩條路的接點）——這版不設計，照原本的高、不壓地形
+    # 46.74：套用後 audit 還有斷點的地方（交流道：高架接畫在地形上的路、兩條路的接點）——這版不設計，照原本的高、不壓地形
     #   （畫在地形上的路就是地形本身，壓地形的網格 36～72 m，壓路帶會連帶壓低旁邊畫的路；高架端點改高就和畫的路對不上）
     EL0 = D['el']
     hold = set(); fx0 = {p[5] for name in ORDER for C in D['roads'].get(name, []) for p in C['S'] if p[14] == 1}
@@ -387,7 +387,7 @@ def main():
                         j = i
                         while j < len(R) and R[j][4] == 4: j += 1
                         a, b = max(0, i - 1), min(len(R) - 1, j)
-                        if False:      # 46.xx：畫在地形上的路不整平（地形整平會和旁邊別的路互相衝突，這版不做；設計高照畫出來的高度）
+                        if False:      # 46.74：畫在地形上的路不整平（地形整平會和旁邊別的路互相衝突，這版不做；設計高照畫出來的高度）
                             P = np.array([[R[q][1], R[q][2], R[q][21]] for q in range(a, b + 1)])
                             plines.append({'hw': 8.0, 'P': P, 'road': name})
                         i = j
@@ -505,7 +505,7 @@ def main():
         kp = dp3(P, 1.0, 0.08); nkp += len(kp); enc.put(4, dm(hw)); enc.poly(P[kp]); nrec['K'] += 1
     errs.sort(reverse=True); print('內插誤差 > 0.1 m 的段', len(errs), errs[:12])
     b64 = base64.b64encode(bytes(enc.b)).decode()
-    hdr = ('/**\n * tools/d03_roads/main_design.py 產生（46.xx）：七條主要道路的設計縱斷面（格式見 d03MainProfile.ts 的 decode）。\n */\n')
+    hdr = ('/**\n * tools/d03_roads/main_design.py 產生（46.74）：七條主要道路的設計縱斷面（格式見 d03MainProfile.ts 的 decode）。\n */\n')
     ts = hdr + "export const MAIN_PROFILE_B64 = '" + b64 + "';\n"
     open(out_ts, 'w', encoding='utf8', newline='\n').write(ts)
     print('記錄', nrec, '壓地形點', nkp, 'CR 最大誤差', round(maxerr, 3), 'm', 'TS', len(ts) // 1024, 'KB')

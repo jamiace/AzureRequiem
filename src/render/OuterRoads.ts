@@ -31,7 +31,7 @@ export interface RLine { p: Float32Array; hw: number; one: number; cls: number; 
   an?: Float32Array;
   /** 46.55：沿線累積長度、兩端的地面高（第一次用到時算） */
   cum?: Float32Array; yA?: number; yB?: number;
-  /** 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）；dzd = 設計範圍兩端和原本路面高的差（範圍外漸變用） */
+  /** 46.74：主要道路的設計縱斷面（d03MainProfile.ts）；dzd = 設計範圍兩端和原本路面高的差（範圍外漸變用） */
   dz?: MProf; dzd?: number[] }
 const LOADS = new Map<unknown, Promise<RLine[] | null>>();
 /** 46.13：同一套讀檔給外圈（d03_oroads）與大台北本體的街、巷（d03_broads） */
@@ -50,7 +50,7 @@ export function loadRoadLines(which: 'outer' | 'body'): Promise<RLine[] | null> 
     let o = 8; const head: number[][] = [];
     for (let i = 0; i < n; i++) { head.push([dv.getInt32(o, true), dv.getFloat32(o + 4, true), dv.getFloat32(o + 8, true), dv.getFloat32(o + 12, true), dv.getFloat32(o + 16, true), dv.getFloat32(o + 20, true), dv.getFloat32(o + 24, true)]); o += 28; }
     for (const h of head) { const p = new Float32Array(b.slice(o, o + h[0] * 8)); o += h[0] * 8; out.push({ p, hw: h[1], one: h[2], cls: h[3], j0: h[4], j1: h[5], bridge: h[6] > 0.5 }); }
-    applyMainRoads(out, which);      // 46.xx：七條主要道路的設計縱斷面
+    applyMainRoads(out, which);      // 46.74：七條主要道路的設計縱斷面
     if (which === 'body') { await setBodyStreets(out); BODY.lines = out; }      // 46.15：分幀（原本一幀 520～560 ms）
     return out;
   })().catch((e) => { console.warn('[d03] 道路讀取失敗', which, e); return null; });
@@ -115,7 +115,7 @@ export function roadEndY(L: RLine, e: number): number {
 }
 /** 46.55：路面一側（sd = ±1）在沿線距離 s 的高度（OuterRoads.build 與 tools/d03_roads/audit_main_roads.ts 共用） */
 export function roadSideY(L: RLine, x: number, z: number, nx: number, nz: number, s: number, len: number, yA: number, yB: number, sd: number, hwS: number, off = 0, cw = 1): number {
-  // 46.xx：主要道路的設計縱斷面：範圍內就是設計高（橫向平）；範圍外原本的高度 + 兩端的差漸變到 0
+  // 46.74：主要道路的設計縱斷面：範圍內就是設計高（橫向平）；範圍外原本的高度 + 兩端的差漸變到 0
   const D = L.dz;
   if (D) { const s1 = profEnd(D), ln = L.cum ? L.cum[L.cum.length - 1] : len; if (s >= D.s0 - (D.s0 <= TAIL ? 1e9 : 0.5) && s <= s1 + (ln - s1 <= TAIL ? 1e9 : 0.5)) return profAt(D, s);
     if (!L.dzd) L.dzd = [profAt(D, D.s0) - roadNatS(L, D.s0), profAt(D, s1) - roadNatS(L, s1)];
@@ -150,12 +150,12 @@ export function roadPrep(L: RLine) {
   L.cum = S; L.yA = meshY(P[0], P[1]); L.yB = meshY(P[n * 2 - 2], P[n * 2 - 1]);
   if (L.bridge && S[n - 1] > 400 && !L.prof) L.prof = bridgeProfile(L, S);
 }
-/** 46.xx：這條線的 e 端在設計縱斷面範圍內 */
+/** 46.74：這條線的 e 端在設計縱斷面範圍內 */
 function dzIn(L: RLine, e: number): boolean {
   const D = L.dz; if (!D) return false; roadPrep(L); const len = L.cum![L.cum!.length - 1];
   return e ? len <= profEnd(D) + TAIL : D.s0 <= TAIL;
 }
-/** 46.xx：沿線距離 s 的原本路面中心高（不含設計縱斷面、接點漸變） */
+/** 46.74：沿線距離 s 的原本路面中心高（不含設計縱斷面、接點漸變） */
 function roadNatS(L: RLine, s: number): number {
   roadPrep(L); const S = L.cum!, n = S.length; let i = 0; while (i < n - 2 && S[i + 1] < s) i++;
   const D = L.dz; L.dz = undefined; const y = roadNatY(L, i, Math.max(0, Math.min(1, (s - S[i]) / ((S[i + 1] - S[i]) || 1)))); L.dz = D; return y;
@@ -200,7 +200,7 @@ export function roadAnchors(L: RLine, lines: RLine[], paint: ((x: number, z: num
   const A = new Float32Array([NaN, NaN, NaN, NaN]), grid = roadGrid(lines), self = lines.indexOf(L);
   L.an = A;
   for (const e of [0, 1]) {
-    if (dzIn(L, e)) continue;      // 46.xx：設計範圍內的端點不接別人（別人接它的設計高）
+    if (dzIn(L, e)) continue;      // 46.74：設計範圍內的端點不接別人（別人接它的設計高）
     const q = e ? n - 1 : 0, r = e ? n - 2 : 1, x = P[q * 2], z = P[q * 2 + 1];
     let nx = L.jn ? L.jn[e * 2] : NaN, nz = L.jn ? L.jn[e * 2 + 1] : NaN;
     const joined = nx === nx;
@@ -212,7 +212,7 @@ export function roadAnchors(L: RLine, lines: RLine[], paint: ((x: number, z: num
     { const l = grid.get(gkey(Math.floor(x / 64), Math.floor(z / 64))); let ref = -1, refJ = false, refZ = false;
       if (l) for (let k = 0; k < l.length; k += 2) { const oi = l[k], Q = lines[oi].p, m = Q.length / 2;
         for (const oe of [0, 1]) { const oq = oe ? m - 1 : 0; if (Math.abs(Q[oq * 2] - x) > 0.3 || Math.abs(Q[oq * 2 + 1] - z) > 0.3) continue;
-          const O = lines[oi], j = !!O.jn && O.jn[oe * 2] === O.jn[oe * 2], id = oi * 2 + oe, dz = dzIn(O, oe);      // 46.xx：設計縱斷面的線優先當基準（設計範圍內的端點不受 an 影響，範圍外的接別人）
+          const O = lines[oi], j = !!O.jn && O.jn[oe * 2] === O.jn[oe * 2], id = oi * 2 + oe, dz = dzIn(O, oe);      // 46.74：設計縱斷面的線優先當基準（設計範圍內的端點不受 an 影響，範圍外的接別人）
           if ((dz && !refZ) || (dz === refZ && ((j && !refJ) || (j === refJ && (ref < 0 || id < ref))))) { ref = id; refJ = j; refZ = dz; } } }
       if (ref >= 0 && ref !== self * 2 + e) {
         isRef = false;
@@ -220,7 +220,7 @@ export function roadAnchors(L: RLine, lines: RLine[], paint: ((x: number, z: num
         if (!R.an && depth < 200) roadAnchors(R, lines, paint, depth + 1);      // 46.55：遞迴；正在算的那條 an 先放 NaN，不會繞圈
         const ra = R.an ? R.an[re * 2] : NaN; a = ra === ra ? ra : roadEndY(R, re);
       } }
-    if (isRef) a = structAnchorY(x, z, y0, 3.5, 25);      // 46.xx：高架端點最多差 25 m（設計縱斷面改過的高架）
+    if (isRef) a = structAnchorY(x, z, y0, 3.5, 25);      // 46.74：高架端點最多差 25 m（設計縱斷面改過的高架）
     // 46.55：外圈的路在本體邊界接本體的路：用本體那條的路面高（兩邊的地形網格在邊界上不一定一樣高）
     if (isRef && a === null && lines !== BODY.lines && BODY.lines && Math.max(Math.abs(x), Math.abs(z)) > 64000) {
       const bl = BODY.lines, bg = roadGrid(bl), l = bg.get(gkey(Math.floor(x / 64), Math.floor(z / 64)));
@@ -419,7 +419,7 @@ export class OuterRoads {
           if (L.bridge || L.dz) {
             const nL = pos.length / 3 - 2, cL = [pos[nL * 3] + ox, pos[nL * 3 + 1], pos[nL * 3 + 2] + oz], cR = [pos[nL * 3 + 3] + ox, pos[nL * 3 + 4], pos[nL * 3 + 5] + oz];
             const yc = (cL[1] + cR[1]) * 0.5, gy = meshY(x, z);
-            // 46.xx：設計縱斷面的線：離地 5 m 以上畫成橋（大梁＋橋墩），以下路面比地面高 0.3 m 的那一側畫擋土牆到地面下 1 m（路堤）
+            // 46.74：設計縱斷面的線：離地 5 m 以上畫成橋（大梁＋橋墩），以下路面比地面高 0.3 m 的那一側畫擋土牆到地面下 1 m（路堤）
             const brg = !L.dz || yc - gy > 5;
             if (pL && pR) {
               if (brg) {

@@ -43,7 +43,7 @@ export function approachY(bi: number, e: number, x: number, z: number, d: number
   const g = (d03GroundY(x, z) ?? groundHeight(x, z)) + 0.3;      // 46.55：中心線上：挖開段與一般段的地面取法相同
   const k = d >= 60 ? 1 : (1 - Math.cos((d / 60) * Math.PI)) / 2;
   let y = yP + (g - yP) * k; if (d > 8) y = Math.max(y, g);
-  const md = mainApproachY(bi, e, d, y, tot); if (md !== null) return md;      // 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）
+  const md = mainApproachY(bi, e, d, y, tot); if (md !== null) return md;      // 46.74：主要道路的設計縱斷面（d03MainProfile.ts）
   return y - 0.7 * Math.max(0, Math.min(1, (d - (tot - 16)) / 16));
 }
 

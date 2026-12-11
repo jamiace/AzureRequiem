@@ -105,7 +105,7 @@ export function loadD03Outer(): Promise<void> {
             const gx = GX - i * 600, gz = GZ - j * 600; if (gx > 600 || gz > 600) continue;
             const k = gz * N + gx, h = d[k]; if (h > TGT) d[k] = Math.round(h + (TGT - h) * w); } } } });
     await shP; await ftP; await klP; await hcP;
-    // 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）：路面寬內地形會冒出路面的三角形，三個頂點壓到路面下（本體範圍、8 m 細部區不壓）
+    // 46.74：主要道路的設計縱斷面（d03MainProfile.ts）：路面寬內地形會冒出路面的三角形，三個頂點壓到路面下（本體範圍、8 m 細部區不壓）
     perfRun('outer.mainPress', () => {
       const vh = (h: number) => { if (h < 0) return Math.max(-120, 1.5 + h * 1.6); const t = Math.min(1, h / 8), q = t * t * (3 - 2 * t); return h + 1.5 + 12.5 * q; };      // 同 terrain.ts visualHeight
       const inv = (v: number) => { if (v < 1.5) return (v - 1.5) / 1.6; let lo = 0, hi = v; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (vh(m) < v) lo = m; else hi = m; } return lo; };
