@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freeTexAfterUpload } from './freeCpu';
 import { wlevAt } from '../world/d03Wlev';
 import { owatAt } from '../world/d03OuterWater';
 import { seaAttr } from '../world/d03Mouth';
@@ -51,7 +52,7 @@ export class Shimen03 {
   private loading = 0;
   private texSet(t: THREE.Texture) {
     t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; freeTexAfterUpload(t);      // 46.51：航照塊上傳後丟掉 CPU 端的 mipmap（heap snapshot：這類約 140 MB）
   }
   /** 依距離讀/放每塊航照；all＝黑幕預熱時把範圍內的一次全部發出去 */
   private photoStep(all: boolean, done?: () => void) {

@@ -138,7 +138,7 @@ export class OuterTerrain {
       const u = this.uniforms.get(keys[n]);
       if (t && u) {
         t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-        t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; freeTexAfterUpload(t);      // 46.51：外圈航照上傳後丟掉 CPU 端的 mipmap
         u.tSat.value = t; u.uSatOn.value = 1;
       }
       fin();
