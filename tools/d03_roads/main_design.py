@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""46.xx（導演：七條主要道路要「完整、平順」）：七條主要道路的縱斷面設計，產生 src/world/d03MainProfileData.ts。
+輸入：main_profile.ts 的取樣 JSON（每個行車方向一條鏈、每 4 m 一點：畫出來的路面、在哪一段、地形、交叉、固定點）。
+設計（每條鏈的每個連續段一次；變數 = 每 4 m 的路面高；凸的分段二次函數，半光滑牛頓法，帶狀矩陣直接解）：
+  ½·W_C²·Σ（相鄰兩個 4 m 坡度差）² + ½·Σ w_pull²·(y − 目標)² + ½·W_GRADE²·Σ max(0, |坡度| − 上限)² + ½·W_B²·Σ（超出上下限）²
+  - 目標：隧道、洞口引道、46.69 台64 兩端的新線、前面已經設計過的段 = 原本的高（W_FIX）；高架（S 架高段）= 原本的橋面高（W_EL）；
+    其他（地面路面、高架線的貼地段、畫在地形上的路）= 路中心地形 + 0.35（W_T：路堤／路塹不要無故太高太深）。
+  - 上下限：別段路面從上面／下面交叉（保持原本的上下距離，最多 10 m）；8 m 細部區（石門、基隆、新竹、翡翠：地形不壓）路面不低於路面寬內的地形 + 0.1。
+  - 平面交叉（台9、台2甲：同一點有高差 1.5 m 內的別條地面路面）：釘在那條路的高度（W_PIN）。
+  - 坡度上限（CAP，每條路一個）。上限內做不到、或路堤／路塹超過 DEEP 的地方（地形逼的），局部放寬到 CAP2、再到 CAP3（記在報告）。
+輸出（d03MainProfileData.ts）：
+  g：地面立體路面（d03_broads／d03_oroads 的線）：[陣列 0 本體 1 外圈, 點數, 頭 x, z, 尾 x, z, 節點（沿線距離 s, 路面高）…]
+  s：高架／路面線（d03_struct）：[點數, 頭 x, z, 尾 x, z, 節點…]
+  p：畫在地形上的路段（高精緻範圍沒有立體路面的地方）：新的路面線 [半寬, x, z, 路面高, …]（WorldView 壓地形、Viaducts 畫路堤／橋）
+  k：壓地形的折線（路面比地形低的地方）：[半寬, x, z, 路面高, …]
+用法：python -I main_design.py PROFILE_JSON OUT_TS REPORT_JSON
+"""
+import sys, json, math, os, base64
+import numpy as np
+from scipy.linalg import solveh_banded
+
+STEP = 4.0
+ORDER = ['台64線', '國道1號', '國道3號', '國道5號', '台61線', '台9線北宜公路', '台2甲陽金公路']
+# 坡度上限（遊戲與真實同比例：地圖水平、垂直都放大 2 倍，坡度不變）。CAP：一般；CAP2、CAP3：地形逼的地方局部放寬
+CAPS = {
+    '台64線': (0.06, 0.065, 0.07),       # 快速公路：一般 6%，局部 7%（46.69 八里端 7% 的新線不動）
+    '國道1號': (0.05, 0.06, 0.07),       # 高速公路：一般 5%，山區局部 6～7%
+    '國道3號': (0.05, 0.06, 0.07),
+    '國道5號': (0.05, 0.06, 0.07),
+    '台61線': (0.05, 0.06, 0.07),        # 西濱快速公路
+    '台9線北宜公路': (0.08, 0.09, 0.10),  # 山區公路：地形 400 m 持續坡度 p90 8.4%、p99 12.5%
+    '台2甲陽金公路': (0.08, 0.09, 0.10),  # 山區公路：p90 9.6%、p99 14.5%
+}
+PIN_ROADS = {'台9線北宜公路', '台2甲陽金公路'}
+DEEP = float(os.environ.get('MD_DEEP', '18'))        # 路堤／路塹超過這個深度（m）就放寬坡度上限
+W_C = float(os.environ.get('MD_WC', '3000'))           # 相鄰坡度差（每 4 m）
+W_FIX, W_EL, W_T, W_PIN, W_B, W_GRADE = 300.0, 0.6, 0.25, 20.0, 60.0, 1.0e5
+LIFT = 0.35
+
+
+def solve(y0, wpull, cap, lb, ub, wlb, wub):
+    """y0：每點目標；wpull：每點拉向目標的權重；cap：每段（n−1）坡度上限；lb、ub：上下限（nan = 沒有）"""
+    n = len(y0)
+    # 帶狀矩陣（上三角存法，3 條上對角）：H = W_C²·D2ᵀD2 + diag(wpull²) + …
+    def base():
+        ab = np.zeros((3, n))
+        c = (W_C / STEP) ** 2
+        # D2ᵀD2（D2 第 i 列：y[i-1] − 2y[i] + y[i+1]，i = 1..n−2）的三條對角
+        m = np.zeros(n - 2)
+        for off, v in ((0, 1.0), (1, -2.0), (2, 1.0)):
+            pass
+        d0 = np.zeros(n); d1 = np.zeros(n - 1); d2 = np.zeros(n - 2)
+        d0[:-2] += 1; d0[1:-1] += 4; d0[2:] += 1
+        d1[:-1] += -2; d1[1:] += -2
+        d2[:] += 1
+        ab[2] = c * d0; ab[1, 1:] = c * d1; ab[0, 2:] = c * d2
+        return ab
+    AB0 = base()
+    w2 = wpull ** 2
+    hasL = ~np.isnan(lb); hasU = ~np.isnan(ub)
+    lbv = np.where(hasL, lb, 0); ubv = np.where(hasU, ub, 0)
+    y = y0.copy()
+    WG2 = (W_GRADE / STEP) ** 2
+
+    def f(y):
+        d = np.diff(y, 2) / STEP
+        g = np.diff(y) / STEP
+        return 0.5 * (W_C ** 2) * (d ** 2).sum() + 0.5 * (w2 * (y - y0) ** 2).sum() + 0.5 * (W_GRADE ** 2) * (np.maximum(0, np.abs(g) - cap) ** 2).sum() \
+            + 0.5 * ((wlb * np.maximum(0, lbv - y)) ** 2 * hasL).sum() + 0.5 * ((wub * np.maximum(0, y - ubv)) ** 2 * hasU).sum()
+    for it in range(300):
+        g = np.diff(y) / STEP
+        Jp = g > cap; Jm = g < -cap; J = (Jp | Jm).astype(float)
+        L = hasL & (y < lbv); U = hasU & (y > ubv)
+        ab = AB0.copy()
+        diag = w2 + np.where(L, wlb ** 2, 0) + np.where(U, wub ** 2, 0)
+        rhs = w2 * y0 + np.where(L, wlb ** 2 * lbv, 0) + np.where(U, wub ** 2 * ubv, 0)
+        # 坡度罰分：段 i（y[i]→y[i+1]）：WG2·J·(y[i+1] − y[i] − STEP·cap_s)²
+        jw = WG2 * J
+        diag[:-1] += jw; diag[1:] += jw
+        ab[1, 1:] += -jw
+        tgt = np.where(Jp, cap * STEP, np.where(Jm, -cap * STEP, 0))
+        rhs[1:] += jw * tgt; rhs[:-1] -= jw * tgt
+        ab[2, :] += diag
+        yn = solveh_banded(ab, rhs)
+        f0 = f(y); t = 1.0; d = yn - y
+        while f(y + t * d) > f0 + 1e-9 and t > 1e-4: t *= 0.5
+        y = y + t * d
+        if np.abs(t * d).max() < 1e-5: break
+    return y
+
+
+H = float(os.environ.get('MD_H', '16'))      # 每段的設計高：等距 H 公尺一點（Catmull–Rom 內插）
+dm = lambda v: int(round(v * 10))
+
+
+class Enc:
+    """zigzag varint 串流"""
+    def __init__(self): self.b = bytearray()
+    def v(self, x):
+        x = int(x); u = (x << 1) ^ (x >> 63) if x < 0 else x << 1
+        if x < 0: u = ((-x) << 1) - 1
+        while True:
+            c = u & 0x7f; u >>= 7
+            if u: self.b.append(c | 0x80)
+            else: self.b.append(c); break
+    def put(self, *a):
+        for x in a: self.v(x)
+    def curve(self, Yq):
+        """等距的高（公分）：第一個值、第一個差、之後二次差"""
+        self.v(Yq[0])
+        if len(Yq) > 1: self.v(Yq[1] - Yq[0])
+        for i in range(2, len(Yq)): self.v(Yq[i] - 2 * Yq[i - 1] + Yq[i - 2])
+    def poly(self, P):
+        """折線（x、z 公寸，y 公分；第一點絕對值，之後差）"""
+        self.v(len(P)); px = pz = py = 0
+        for x, z, y in P:
+            X, Z, Y = dm(x), dm(z), int(round(y * 100)); self.put(X - px, Z - pz, Y - py); px, pz, py = X, Z, Y
+
+
+def cr_eval(Y, s0, h, s):
+    m = len(Y); u = np.clip((np.asarray(s) - s0) / h, 0, m - 1)
+    i = np.minimum(np.floor(u).astype(int), m - 2); t = u - i
+    p0 = Y[np.maximum(i - 1, 0)]; p1 = Y[i]; p2 = Y[i + 1]; p3 = Y[np.minimum(i + 2, m - 1)]
+    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3)
+
+
+def ramp_fix(D, fn, EL):
+    """沒設計的高架／路面線（匝道），端點接到設計過的段（頭尾 3.5 m 內、或落在路面寬內）而且原本是接著的（高差 1.5 m 內）：端點的新舊高差"""
+    segs = {}      # 64 m 格 → [(id, i)]
+    for k in fn:
+        E = EL[k]; X, Z = E['x'], E['z']
+        for i in range(len(X) - 1):
+            for gx in range(int(math.floor(min(X[i], X[i + 1]) / 64)) - 1, int(math.floor(max(X[i], X[i + 1]) / 64)) + 2):
+                for gz in range(int(math.floor(min(Z[i], Z[i + 1]) / 64)) - 1, int(math.floor(max(Z[i], Z[i + 1]) / 64)) + 2):
+                    if (max(X[i], X[i + 1]) - min(X[i], X[i + 1])) / 64 * (max(Z[i], Z[i + 1]) - min(Z[i], Z[i + 1])) / 64 > 400: continue
+                    segs.setdefault((gx, gz), []).append((k, i))
+    cum = {k: np.concatenate([[0], np.cumsum(np.hypot(np.diff(EL[k]['x']), np.diff(EL[k]['z'])))]) for k in fn}
+    out = []
+    for L in D['allS']:
+        P = np.array(L['P']).reshape(-1, 4); n = len(P)
+        if n < 2: continue
+        ln = float(np.hypot(np.diff(P[:, 0]), np.diff(P[:, 1])).sum())
+        for end in (0, 1):
+            if L['id'] in fn:      # 設計過的線：只看設計範圍外的端點（載入時那一端回到原本的高度）
+                us0 = fn[L['id']][0]
+                if (us0[-1] >= ln - 0.5) if end else (us0[0] <= 0.5): continue
+            q = P[-1] if end else P[0]; x, z, ye = q[0], q[1], max(q[2], q[3] + 0.1)
+            best = None
+            for (k, i) in segs.get((int(math.floor(x / 64)), int(math.floor(z / 64))), []):
+                if k == L['id']: continue
+                E = EL[k]; ax, az, bx, bz = E['x'][i], E['z'][i], E['x'][i + 1], E['z'][i + 1]
+                dx, dz = bx - ax, bz - az; l2 = dx * dx + dz * dz or 1e-9; t = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / l2))
+                d = math.hypot(ax + dx * t - x, az + dz * t - z)
+                if d > E['hw'] - 0.3 and d > 3.5: continue
+                us, yy, yo = fn[k][:3]; se = cum[k][i] + (cum[k][i + 1] - cum[k][i]) * t
+                if se < us[0] - 2 or se > us[-1] + 2: continue
+                y_new = float(np.interp(se, us, yy)); y_old = float(np.interp(se, us, yo))
+                if abs(ye - y_old) > 1.5: continue      # 原本沒接著（NaN：延伸的部分，當成接著）
+                if best is None or d < best[0]: best = (d, y_new - ye)
+            if best and abs(best[1]) > 0.05:
+                dlt = best[1]
+                out.append({'n': n, 'x0': float(P[0, 0]), 'z0': float(P[0, 1]), 'end': end, 'd': dlt, 'bl': min(max(30.0, abs(dlt) / 0.05), ln * 0.8)})
+    return out
+
+
+def join_fix(fn, EL):
+    """兩段設計過的路頭尾相接（3 m 內、方向順）但設計高不一樣（不同的鏈設計的）：自己的取樣少的那段在接點附近漸變到另一段的高"""
+    ends = []
+    for k, (us, yy, yo, own) in fn.items():
+        E = EL[k]; X, Z = E['x'], E['z']; L = float(E.get('len') or us[-1])
+        for e in (0, 1):
+            se = L if e else 0.0
+            if not (us[0] - 2 <= se <= us[-1] + 2): continue
+            i = len(X) - 1 if e else 0; j = i - 1 if e else 1
+            ux, uz = X[i] - X[j], Z[i] - Z[j]; ul = math.hypot(ux, uz) or 1
+            ends.append((k, e, X[i], Z[i], ux / ul, uz / ul, float(np.interp(se, us, yy)), own))
+    grid = {}
+    for t in ends: grid.setdefault((int(t[2] // 8), int(t[3] // 8)), []).append(t)
+    done = set(); n = 0
+    for a in ends:
+        for gx in (-1, 0, 1):
+            for gz in (-1, 0, 1):
+                for b in grid.get((int(a[2] // 8) + gx, int(a[3] // 8) + gz), []):
+                    if b[0] == a[0] or (b[0], a[0]) in done: continue
+                    if math.hypot(a[2] - b[2], a[3] - b[3]) > 3 or -(a[4] * b[4] + a[5] * b[5]) < 0.5: continue
+                    dy = a[6] - b[6]
+                    done.add((a[0], b[0]))
+                    if abs(dy) < 0.05: continue
+                    lo, hi = (a, b) if a[7] <= b[7] else (b, a)      # 改自己的取樣少的那段
+                    d = hi[6] - lo[6]; us, yy, yo, own = fn[lo[0]]; L = float(EL[lo[0]].get('len') or us[-1])
+                    bl = min(max(30.0, abs(d) / 0.04), 0.8 * (us[-1] - us[0]))
+                    dist = (L - us) if lo[1] else us
+                    t = np.clip(dist / max(bl, 1e-6), 0, 1); w = 1 - t * t * (3 - 2 * t)
+                    fn[lo[0]] = (us, yy + d * w, yo, own); n += 1
+    print('接點對齊', n)
+
+
+def runs_of(S):
+    """連續段：每 4 m 一點、中間沒有超過 40 m 的空缺（空缺的點沒有路面，照內插）"""
+    out, cur, miss = [], [], 0
+    for p in S:
+        if cur and p[0] - cur[-1][0] > 4.5:
+            out.append(cur); cur = []
+        if p[3] is None:
+            miss += 1
+            if miss > 10 and cur:
+                while cur and cur[-1][3] is None: cur.pop()
+                if cur: out.append(cur)
+                cur = []
+                continue
+        else:
+            miss = 0
+        if not cur and p[3] is None: continue
+        cur.append(p)
+    while cur and cur[-1][3] is None: cur.pop()
+    if cur: out.append(cur)
+    return [r for r in out if len(r) >= 8]
+
+
+# 載入時套用設計的路。46.xx：國道 1／3／5 號有設計但不套用（套上去 audit 斷點 0 → 12～27：交流道匝道、隧道引道、畫的路接點對不上，這版沒解決）
+APPLY = set(os.environ.get('MD_APPLY', ','.join(['台64線', '台9線北宜公路', '台2甲陽金公路', '台61線'])).split(','))
+DONE_P = {}      # 8 m 格 → [(x, z, 設計高)]：畫在地形上的路已經設計過的點
+
+
+def design_run(name, R, done, caps, chain_end=(True, True)):
+    n = len(R)
+    yc = np.array([p[3] if p[3] is not None else np.nan for p in R], float)
+    # 空缺內插
+    ok = ~np.isnan(yc); idx = np.arange(n)
+    yc = np.interp(idx, idx[ok], yc[ok])
+    gC = np.array([p[6] if p[6] is not None else np.nan for p in R], float); gC = np.where(np.isnan(gC), yc, gC)
+    gD = np.array([p[20] if p[20] is not None else np.nan for p in R], float)      # 路面寬內地形的最高點（真的高度，不是傾斜路面的等效值）
+    kind = np.array([p[4] for p in R]); reg = np.array([p[12] for p in R]); fixed = np.array([p[14] for p in R]); elev = np.array([p[15] for p in R])
+    ubx = np.array([p[16] if p[16] is not None else np.nan for p in R], float); lbx = np.array([p[17] if p[17] is not None else np.nan for p in R], float)
+    pin = np.array([p[18] if p[18] is not None else np.nan for p in R], float)
+    y0 = gC + LIFT; w = np.full(n, W_T)
+    w = np.where(kind == 5, 0.0, w)
+    e1 = elev == 1
+    y0 = np.where(e1, yc, y0); w = np.where(e1, W_EL, w)
+    if name in PIN_ROADS:
+        hp = ~np.isnan(pin) & (kind == 1)
+        y0 = np.where(hp, pin, y0); w = np.where(hp, W_PIN, w)
+    # 已經設計過的段（別條鏈、別條路）、固定的段
+    pre = np.full(n, np.nan)
+    for i, p in enumerate(R):
+        if p[5] and p[5] in done:
+            ss, yy = done[p[5]]
+            if ss[0] - 2 <= p[13] <= ss[-1] + 2: pre[i] = np.interp(p[13], ss, yy)
+        elif False and p[4] == 4 and DONE_P:      # 46.xx：畫在地形上的路現在一律照畫出來的高（下面 fx），不再用別條鏈的設計      # 畫在地形上的路：同一條路別條鏈（另一個方向）設計過的，40 m 內照用（兩個方向畫在同一片地形上，高度要一樣）
+            best = None
+            for gx in (-1, 0, 1):
+                for gz in (-1, 0, 1):
+                    for (qx, qz, qy) in DONE_P.get((name, int(p[1] // 40) + gx, int(p[2] // 40) + gz), ()):
+                        d = math.hypot(qx - p[1], qz - p[2])
+                        if d < 40 and (best is None or d < best[0]): best = (d, qy)
+            if best: pre[i] = best[1]
+    hpre = ~np.isnan(pre)
+    y0 = np.where(hpre, pre, y0); w = np.where(hpre, W_FIX, w)
+    fx = ((fixed == 1) | (kind == 4)) & ~hpre
+    y0 = np.where(fx, yc, y0); w = np.where(fx, W_FIX * 10, w)      # 隧道、46.69 的新線、畫在地形上的路（roads.png，路面就是地形）：幾乎不動
+    # 連續段的頭尾接原本的路面（地圖邊、長空缺：另一邊是沒設計的路）
+    for j in (0, n - 1):      # 鏈中間的斷開處：硬的（接著的是沒設計的路面、畫在地形上的路）；鏈的頭尾（地圖邊）：軟的，差多少由載入時在範圍外漸變
+        if not hpre[j] and not fx[j]: y0[j] = yc[j]; w[j] = W_FIX * 10 if (j == 0 and not chain_end[0]) or (j == n - 1 and not chain_end[1]) else W_FIX / 10
+    # 上下限
+    lb = lbx.copy(); ub = ubx.copy()
+    det = (reg >= 3) & ~np.isnan(gD) & ((kind == 0) | (kind == 1))
+    lb = np.where(det, np.fmax(lb, gD + 0.1), lb)
+    wlb = np.where(det, 2000.0, W_B); wub = np.full(n, W_B)
+    cap = np.full(n - 1, caps[0])
+    # 兩端都是固定點（隧道裡）的段不限坡度（隧道不動）
+    fxx = fx | hpre
+    cap = np.where(fxx[:-1] & fxx[1:], 10.0, cap)
+    relax = []
+    for lev in (1, 2, 3):
+        y = solve(y0, w, cap - 0.004, lb, ub, wlb, wub)      # 留 0.4%：Catmull–Rom 內插、量 20 m 弦的誤差
+        if lev == 3: break
+        dev = np.abs(y - (gC + LIFT)); dev = np.where(e1 | fx | hpre | (kind >= 2), 0, dev)
+        g = np.abs(np.diff(y)) / STEP
+        bad = np.zeros(n, bool)
+        bad[:-1] |= g > cap + 0.002; bad[1:] |= g > cap + 0.002
+        bad |= dev > DEEP
+        if not bad.any(): break
+        # 放寬範圍：壞點前後 400 m
+        b = np.convolve(bad.astype(float), np.ones(201), 'full')[100:100 + n] > 0
+        seg = b[:-1] | b[1:]
+        cap = np.where(seg & (cap < 1), np.maximum(cap, caps[lev]), cap)
+    # 放寬的位置（報告）
+    for lv, c in ((1, caps[1]), (2, caps[2])):
+        m = np.abs(cap - c) < 1e-9
+        i = 0
+        while i < len(m):
+            if m[i]:
+                j = i
+                while j < len(m) and m[j]: j += 1
+                relax.append({'cap': c, 'x': R[i][1], 'z': R[i][2], 's0': R[i][0], 'lenM': (j - i) * STEP})
+                i = j
+            else: i += 1
+    return y, cap, relax
+
+
+def dp(s, y, tol):
+    """Douglas–Peucker（s, y）：保留的點的索引"""
+    n = len(s); keep = np.zeros(n, bool); keep[0] = keep[-1] = True
+    st = [(0, n - 1)]
+    while st:
+        a, b = st.pop()
+        if b - a < 2: continue
+        t = (s[a + 1:b] - s[a]) / max(1e-9, s[b] - s[a]); yl = y[a] + (y[b] - y[a]) * t
+        e = np.abs(y[a + 1:b] - yl); k = int(e.argmax())
+        if e[k] > tol: m = a + 1 + k; keep[m] = True; st.append((a, m)); st.append((m, b))
+    return np.nonzero(keep)[0]
+
+
+def dp3(P, tol_xz, tol_y):
+    """Douglas–Peucker（x, z, y）"""
+    n = len(P); keep = np.zeros(n, bool); keep[0] = keep[-1] = True
+    st = [(0, n - 1)]
+    while st:
+        a, b = st.pop()
+        if b - a < 2: continue
+        A = P[a]; B = P[b]; d = B[:2] - A[:2]; L2 = max(1e-9, (d ** 2).sum())
+        Q = P[a + 1:b]; t = np.clip(((Q[:, :2] - A[:2]) @ d) / L2, 0, 1)
+        exz = np.hypot(*(Q[:, :2] - (A[:2] + np.outer(t, d))).T)
+        ey = np.abs(Q[:, 2] - (A[2] + (B[2] - A[2]) * t))
+        e = np.maximum(exz / tol_xz, ey / tol_y); k = int(e.argmax())
+        if e[k] > 1: m = a + 1 + k; keep[m] = True; st.append((a, m)); st.append((m, b))
+    return np.nonzero(keep)[0]
+
+
+def main():
+    D = json.load(open(sys.argv[1], encoding='utf8'))
+    out_ts, rep_path = sys.argv[2], sys.argv[3]
+    EL = D['el']
+    done = {}          # 段 id → (s 陣列, y 陣列)：已經設計好的段（沿那段的弧長）
+    dsg = {}           # 段 id → [(se, y)]
+    plines, press = [], []
+    report = {}
+    for name in ORDER:
+        CH = D['roads'].get(name, [])
+        caps = CAPS[name]
+        report[name] = {'caps': caps, 'chains': [], 'relax': []}
+        for ci, C in enumerate(CH):
+            R_all = runs_of(C['S'])
+            ch_out = []; pend_p = []
+            for R in R_all:
+                y, cap, relax = design_run(name, R, done, caps, (R is R_all[0], R is R_all[-1]))
+                report[name]['relax'] += relax
+                cur = {}
+                for p, yy in zip(R, y):
+                    p.append(float(yy))      # 設計高 → p[21]
+                    yo = p[3] if p[3] is not None else float(yy)
+                    if p[5] and p[5] != 'P' and p[4] in (0, 1, 3): cur.setdefault(p[5], []).append((p[13], float(yy), yo, 1, (name, ci)))
+                    co = p[19] or []
+                    for q in range(0, len(co), 2):
+                        if not co[q].startswith('T'): cur.setdefault(co[q], []).append((co[q + 1], float(yy), yo, 0, (name, ci)))
+                for k, v in cur.items(): dsg.setdefault(k, []).extend(v)
+                pend_p += [(p[1], p[2], p[21]) for p in R if p[4] == 4]
+                # 畫在地形上的路（P，roads.png）：地形照設計高整平（OSM 中心線，每 4 m 一點；前後各多一點接到別的路面）
+                i = 0
+                while i < len(R):
+                    if R[i][4] == 4:
+                        j = i
+                        while j < len(R) and R[j][4] == 4: j += 1
+                        a, b = max(0, i - 1), min(len(R) - 1, j)
+                        if False:      # 46.xx：畫在地形上的路不整平（地形整平會和旁邊別的路互相衝突，這版不做；設計高照畫出來的高度）
+                            P = np.array([[R[q][1], R[q][2], R[q][21]] for q in range(a, b + 1)])
+                            plines.append({'hw': 8.0, 'P': P, 'road': name})
+                        i = j
+                    else: i += 1
+                ch_out.append(len(R))
+                for (qx, qz, qy) in pend_p: DONE_P.setdefault((name, int(qx // 40), int(qz // 40)), []).append((qx, qz, qy))
+            # 這條鏈設計好的段，後面的鏈當成固定
+            for k, v in list(dsg.items()):
+                if k not in done:
+                    v.sort(); done[k] = (np.array([q[0] for q in v]), np.array([q[1] for q in v]))
+            report[name]['chains'].append({'chain': ci, 'runs': ch_out})
+        print(name, '放寬', [(r['cap'], round(r['lenM'])) for r in report[name]['relax']][:20], len(report[name]['relax']))
+    # 壓地形：每條鏈的設計點，路面寬內的地形高過「路面 − 1」的地方（前後各多 80 m）
+    PG = {}      # 畫在地形上的路（所有主要道路）：壓地形會連帶壓低網格三角形的另外幾個頂點（最多 ~40 m 外），旁邊比較高的畫的路不能被壓到
+    for name in ORDER:
+        for C in D['roads'].get(name, []):
+            for p in C['S']:
+                if p[4] == 4: PG.setdefault((int(p[1] // 50), int(p[2] // 50)), []).append((p[1], p[2], p[3], name))
+    def hits_p(x, z, y, r, nm):      # 同一條路自己的畫的路不算（46.69 台64 南端：要壓的就是那裡）
+        for gx in (-1, 0, 1):
+            for gz in (-1, 0, 1):
+                for (qx, qz, qy, qn) in PG.get((int(x // 50) + gx, int(z // 50) + gz), ()):
+                    if qn != nm and qy > y + 0.5 and math.hypot(qx - x, qz - z) < r: return True
+        return False
+    for name in ORDER:
+        if name not in APPLY: continue
+        for C in D['roads'].get(name, []):
+            S = [p for p in C['S'] if len(p) > 21 and p[4] in (0, 1, 3)]
+            if not S: continue
+            need = np.array([(p[20] if p[20] is not None else p[6] + (2.0 if p[4] == 4 else 0)) > p[21] - 1.0 for p in S])      # 畫在地形上的路（P）只量了中心：多留 2 m
+            okp = np.array([not hits_p(p[1], p[2], p[21], (p[11] or 11.0) + 45, name) for p in S])
+            need &= okp
+            near_ = (np.convolve(need.astype(float), np.ones(41), 'full')[20:20 + len(need)] > 0) & okp
+            i = 0
+            while i < len(S):
+                if near_[i]:
+                    j = i
+                    while j < len(S) and near_[j] and (j == i or S[j][0] - S[j - 1][0] < 4.5): j += 1
+                    if j - i >= 2:
+                        P = np.array([[S[q][1], S[q][2], S[q][21]] for q in range(i, j)])
+                        hw = max(S[q][11] for q in range(i, j)) or 11.0
+                        if hw < 7: hw = 11.0
+                        press.append((hw, P))
+                    i = j
+                else: i += 1
+    # ---------------------------------------------------------------- 輸出（varint 串流，base64）
+    enc = Enc()
+    nrec = {k: 0 for k in 'GSAPKR'}; maxerr = 0.0; errs = []
+    fn = {}        # 段 id → (us, 設計 yy, 原本 yo)：匝道端點用
+    fixed_el = {p[5] for name in ORDER for C in D['roads'].get(name, []) for p in C['S'] if p[14] == 1 and p[5]}      # 隧道、46.69 的新線：不輸出（不動）
+    for k, v in dsg.items():
+        if k in fixed_el: continue
+        E = EL[k]; v.sort()
+        # 重疊（co）的取樣只用在這段自己沒有被選到的地方（8 m 內有自己的取樣就不用）
+        # 好幾條鏈都走到這段（雙向共用的線、兩個方向重疊）：用自己的取樣最多的那條鏈，別條鏈只補 8 m 內沒有取樣的地方
+        if E['k'] == 'A':      # 引道：只用真的走進這個隧道的鏈（自己的取樣）；別條鏈疊在旁邊的不算
+            own_t = {q[4] for q in v if q[3]}; v = [q for q in v if q[4] in own_t]
+            if not v: continue
+        tags = {}
+        for q in v: tags[q[4]] = tags.get(q[4], 0) + (2 if q[3] else 1)
+        main_t = max(tags, key=tags.get)
+        if main_t[0] not in APPLY: continue      # 這版只套用 APPLY 裡的路
+        v1 = [q for q in v if q[4] == main_t]; bs1 = np.array([q[0] for q in v1])
+        v = v1 + [q for q in v if q[4] != main_t and np.abs(bs1 - q[0]).min() > 8]
+        bs = np.array([q[0] for q in v if q[3]])
+        if len(bs): v = [q for q in v if q[3] or np.abs(bs - q[0]).min() > 8]
+        v.sort()
+        s = np.array([q[0] for q in v]); yv = np.array([q[1] for q in v]); yo = np.array([q[2] for q in v])
+        us, inv = np.unique(np.round(s, 1), return_inverse=True)
+        cnt = np.bincount(inv); yy = np.bincount(inv, yv) / cnt; yo2 = np.bincount(inv, yo) / cnt
+        if len(us) < 2: continue
+        # 設計範圍到這段的頭尾不到 120 m：照端點的坡度延伸到頭尾（短的匝道、接續段不留一小截沒設計、高度對不上）
+        L_el = float(E.get('len') or us[-1])
+        if E['k'] != 'A' and 0.5 < us[0] < 120 and len(us) > 3:
+            j = min(len(us) - 1, int(np.searchsorted(us, us[0] + 20))); g = (yy[j] - yy[0]) / max(1e-6, us[j] - us[0])
+            ex = np.arange(0.0, us[0] - 0.5, 4.0); us = np.concatenate([ex, us]); yy = np.concatenate([yy[0] - g * (us[len(ex)] - ex), yy]); yo2 = np.concatenate([np.full(len(ex), np.nan), yo2])
+        if E['k'] != 'A' and 0.5 < L_el - us[-1] < 120 and len(us) > 3:
+            j = max(0, int(np.searchsorted(us, us[-1] - 20)) - 1); g = (yy[-1] - yy[j]) / max(1e-6, us[-1] - us[j])
+            ex = np.append(np.arange(us[-1] + 4.0, L_el, 4.0), L_el); us = np.concatenate([us, ex]); yy = np.concatenate([yy, yy[-1] + g * (ex - us[-len(ex) - 1])]); yo2 = np.concatenate([yo2, np.full(len(ex), np.nan)])
+        fn[k] = (us, yy, yo2, len([q for q in v if q[3]]))
+    join_fix(fn, EL)
+    for k, (us, yy, yo2, _) in fn.items():
+        E = EL[k]
+        s0, s1 = float(us[0]), float(us[-1])
+        for hh in (H, H / 2, H / 4):      # 內插誤差 > 8 cm 就加密
+            m = max(2, int(math.ceil((s1 - s0) / hh)) + 1); h = (s1 - s0) / (m - 1)
+            Y = np.interp(s0 + h * np.arange(m), us, yy)
+            Yq = np.round(Y * 100).astype(int)
+            # 誤差（Catmull–Rom 內插 vs 4 m 取樣）
+            e = np.abs(cr_eval(Yq / 100.0, s0, h, us) - yy).max()
+            if e <= 0.08: break
+        maxerr = max(maxerr, float(e))
+        if e > 0.1: errs.append((round(float(e), 2), k, round(s0), round(s1)))
+        sig = E['sig']
+        if E['k'] == 'G': enc.put(0, 0 if E['which'] == 'B' else 1, E['li'], sig[0], dm(sig[1]), dm(sig[2])); nrec['G'] += 1
+        elif E['k'] == 'A': enc.put(2, E['bi'], E['e']); nrec['A'] += 1
+        else: enc.put(1, sig[0], dm(sig[1]), dm(sig[2])); nrec['S'] += 1
+        enc.put(dm(s0), int(round(h * 100)), m); enc.curve(Yq)
+    # 接到設計過的段的高架匝道（沒設計的 S 線）：端點高差在端點附近漸變（R）
+    ramps = ramp_fix(D, fn, EL)
+    for r in ramps: enc.put(5, r['n'], dm(r['x0']), dm(r['z0']), r['end'], int(round(r['d'] * 100)), dm(r['bl'])); nrec['R'] += 1
+    # 畫在地形上的路段 → 地形整平線（P）
+    for L in plines:
+        kp = dp3(L['P'], 0.3, 0.02); enc.put(3, dm(L['hw'])); enc.poly(L['P'][kp]); nrec['P'] += 1
+    # 壓地形（K）
+    if os.environ.get('MD_DUMPK'): json.dump([[hw, P.tolist()] for hw, P in press], open(os.environ['MD_DUMPK'], 'w'))
+    nkp = 0
+    for hw, P in ([] if os.environ.get('MD_NOK') else press):
+        kp = dp3(P, 1.0, 0.08); nkp += len(kp); enc.put(4, dm(hw)); enc.poly(P[kp]); nrec['K'] += 1
+    errs.sort(reverse=True); print('內插誤差 > 0.1 m 的段', len(errs), errs[:12])
+    b64 = base64.b64encode(bytes(enc.b)).decode()
+    hdr = ('/**\n * tools/d03_roads/main_design.py 產生（46.xx）：七條主要道路的設計縱斷面（格式見 d03MainProfile.ts 的 decode）。\n */\n')
+    ts = hdr + "export const MAIN_PROFILE_B64 = '" + b64 + "';\n"
+    open(out_ts, 'w', encoding='utf8', newline='\n').write(ts)
+    print('記錄', nrec, '壓地形點', nkp, 'CR 最大誤差', round(maxerr, 3), 'm', 'TS', len(ts) // 1024, 'KB')
+    # 設計結果（畫圖、數據用）：每條鏈每點的設計高
+    des = {name: [[[p[0], p[21]] for p in C['S'] if len(p) > 21] for C in D['roads'].get(name, [])] for name in ORDER}
+    json.dump({'report': report, 'design': des}, open(rep_path, 'w', encoding='utf8'), ensure_ascii=False)
+
+
+if __name__ == '__main__':
+    main()
