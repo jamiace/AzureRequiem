@@ -27,7 +27,7 @@ const _dc = [0, 0, 0];
 function dust(v: number, hi: number) { _dc[0] = (0.8 + 0.1 * hi) * v; _dc[1] = (0.74 + 0.12 * hi) * v; _dc[2] = (0.61 + 0.19 * hi) * v; return _dc; }
 const _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
-interface Col { foot: DesFoot; cx: number; cz: number; sz: number; t: number; sea: boolean; chunks: number; made: number; aF: number; aG: number; aL: number }
+interface Col { foot: DesFoot; cx: number; cz: number; sz: number; t: number; sea: boolean; chunks: number; made: number; aF: number; aG: number; aL: number; dust: boolean }
 interface Chunk { p: THREE.Vector3; v: THREE.Vector3; rot: THREE.Euler; w: THREE.Vector3; s: THREE.Vector3; age: number; rest: boolean; hops: number; acc: number; trail: boolean; col: THREE.Color }
 
 export class CollapseFx {
@@ -55,14 +55,15 @@ export class CollapseFx {
   clear() { this.cols.length = 0; this.chunks.length = 0; this.mesh.count = 0; this.t1.t0 = -1; }
 
   /** 開始倒塌：foot = 外形（DESTRUCT.foot），pos = 爆點（沒有外形時用） */
-  start(foot: DesFoot | null, pos: THREE.Vector3, size: number) {
+  /** dust = 46.xx：被 101 壓垮（粉塵用米灰／土黃，落地後停留較久） */
+  start(foot: DesFoot | null, pos: THREE.Vector3, size: number, dust = false) {
     const f: DesFoot = foot || { bb: [pos.x - 15 * size, pos.z - 15 * size, pos.x + 15 * size, pos.z + 15 * size], h: 30 * size, r: 15 * size, floor: pos.y, inside: null };
     const cx = (f.bb[0] + f.bb[2]) / 2, cz = (f.bb[1] + f.bb[3]) / 2;
     const sz = Math.min(3.5, Math.max(0.6, f.r / 14));
     const sea = f.floor <= 0.5 && !TERRAIN.flat;
     const load = Math.min(1, 2.5 / (this.cols.length + 1));      // 同時倒塌的棟數多 → 每棟少一點
     const chunks = Math.round(Math.min(90, Math.max(18, 14 + f.r * 1.3 + f.h * 0.3)) * load);
-    this.cols.push({ foot: f, cx, cz, sz, t: 0, sea, chunks, made: 0, aF: 0, aG: 0, aL: 0 });
+    this.cols.push({ foot: f, cx, cz, sz, t: 0, sea, chunks, made: 0, aF: 0, aG: 0, aL: 0, dust });
   }
 
   /** 外形內的隨機一點（最多試 8 次；橋這種斜放的長條外框大半是空的） */
@@ -91,7 +92,8 @@ export class CollapseFx {
     const fx = this.fx, T = DES_FALL;
     for (let i = this.cols.length - 1; i >= 0; i--) {
       const c = this.cols[i], f = c.foot; c.t += dt;
-      if (c.t > T + 9) { this.cols.splice(i, 1); continue; }
+      const LT = c.dust ? 14 : 7;      // 倒完後的粉塵停留秒數（101 壓垮的：約 14 秒）
+      if (c.t > T + LT + 2) { this.cols.splice(i, 1); continue; }
       const u = Math.min(1, c.t / T), e = u * u * (3 - 2 * u);
       const front = f.floor + f.h * (1 - (1 - DES_RUBBLE) * e);      // 正在崩落的那一層（和 destruct 的著色器一樣：頂點往下壓 0.88 × 進度）
       const sq = Math.sqrt(c.sz), load = Math.min(1, 2.5 / this.cols.length);
@@ -114,8 +116,8 @@ export class CollapseFx {
         while (c.aF >= 1) {
           c.aF -= 1; this.edgePt(c, _p, _dir);
           _p.y = Math.max(f.floor + 2, front + rand(-0.04, 0.12) * f.h);
-          const sp = rand(5, 15) * sq, cc = rand(0.5, 0.64);
-          fx.smoke.emit(_p, _dir.x * sp, rand(-5, 2), _dir.z * sp, rand(4, 7.5), rand(5, 9) * c.sz, rand(20, 36) * c.sz, cc, cc * 0.95, cc * 0.86, rand(0.5, 0.68), 1.1, 0.9);
+          const sp = rand(5, 15) * sq, cc = rand(0.5, 0.64), d = c.dust ? dust(rand(0.88, 1.04), 0.5) : null;
+          fx.smoke.emit(_p, _dir.x * sp, rand(-5, 2), _dir.z * sp, rand(4, 7.5), rand(5, 9) * c.sz, rand(20, 36) * c.sz, d ? d[0] : cc, d ? d[1] : cc * 0.95, d ? d[2] : cc * 0.86, d ? rand(0.3, 0.42) : rand(0.5, 0.68), 1.1, 0.9);
         }
       }
       // 底部的瓦礫粉塵雲：往外貼地翻滾擴散（崩落開始一下之後，到倒完再一秒半）
@@ -126,17 +128,23 @@ export class CollapseFx {
           c.aG -= 1; this.edgePt(c, _p, _dir);
           const s0 = rand(8, 14) * c.sz, sp = rand(9, 24) * sq * fall;
           _p.set(_p.x - _dir.x * s0 * 0.3, f.floor + s0 * 0.3, _p.z - _dir.z * s0 * 0.3);
-          const cc = c.sea ? rand(0.86, 0.95) : rand(0.48, 0.6);
-          fx.skirt.emit(_p, _dir.x * sp, rand(0.5, 3), _dir.z * sp, rand(5, 9), s0, rand(40, 70) * c.sz, cc, cc * (c.sea ? 0.99 : 0.93), cc * (c.sea ? 1.03 : 0.8), rand(0.55, 0.72), 0.9, 0.35);
+          const cc = c.sea ? rand(0.86, 0.95) : rand(0.48, 0.6), d = c.dust && !c.sea ? dust(rand(0.88, 1.02), 0) : null;
+          fx.skirt.emit(_p, _dir.x * sp, rand(0.5, 3), _dir.z * sp, rand(5, 9), s0, rand(40, 70) * c.sz, d ? d[0] : cc, d ? d[1] : cc * (c.sea ? 0.99 : 0.93), d ? d[2] : cc * (c.sea ? 1.03 : 0.8), d ? rand(0.45, 0.58) : rand(0.55, 0.72), 0.9, 0.35);
         }
       }
       // 倒完後：一團慢慢往上飄、散開的粉塵
-      if (c.t > T * 0.7 && c.t < T + 7) {
-        c.aL += dt * Math.min(26, 4 + 0.45 * f.r) * load * (1 - Math.max(0, c.t - T) / 7.5);
+      if (c.t > T * 0.7 && c.t < T + LT) {
+        c.aL += dt * Math.min(26, 4 + 0.45 * f.r) * load * (1 - Math.max(0, c.t - T) / (LT + 0.5));
         while (c.aL >= 1) {
           c.aL -= 1; this.inPt(c, _p);
           _p.y = f.floor + rand(0.02, 0.25) * f.h + 4;
           const cc = c.sea ? rand(0.82, 0.92) : rand(0.52, 0.64);
+          if (c.dust && !c.sea) {      // 46.xx：米灰粉塵，往外擴散
+            let dx = _p.x - c.cx, dz = _p.z - c.cz; const L = Math.hypot(dx, dz) || 1, sp = rand(3, 8); dx /= L; dz /= L;
+            const d = dust(rand(0.9, 1.04), 0.6);
+            fx.smoke.emit(_p, dx * sp, rand(1, 3), dz * sp, rand(9, 13), rand(14, 22) * c.sz, rand(60, 95) * c.sz, d[0], d[1], d[2], rand(0.22, 0.32), 0.7, 1.6);
+            continue;
+          }
           fx.smoke.emit(_p, rand(-3, 3), rand(1, 4), rand(-3, 3), rand(7, 11), rand(14, 22) * c.sz, rand(55, 85) * c.sz, cc, cc * 0.95, cc * 0.86, rand(0.3, 0.42), 0.8, 2.2);
         }
       }
@@ -245,16 +253,18 @@ export class CollapseFx {
       }
     }
     // 倒完後：瓦礫堆上慢慢往上飄的粉塵（12 秒）
-    if (el > T101F.end - 2 && el < T101F.end + 12) {
-      S.aL += dts * 9 * (1 - Math.max(0, el - T101F.end) / 13);
+    // 46.xx（實機：26 秒後地面就沒有粉塵了）：從上半截落地起到倒完後 14 秒，加量、加濃；最後 5 秒漸少（粒子本身壽命 9～14 秒，之後慢慢淡出）
+    let tL0 = 1e9; for (let i = b; i < T101_NSEC; i++) tL0 = Math.min(tL0, T.TILT + T101F.tauL[i]);
+    if (el > Math.min(tL0, T101F.end - 2) && el < T101F.end + 14) {
+      S.aL += dts * 16 * Math.min(1, (T101F.end + 14 - el) / 5);
       while (S.aL >= 1) {
         S.aL -= 1;
         // 46.xx：一半是貼地往外擴散的塵土（底部最濃），一半是往上、往外翻滾的淡粉塵（越高越白、越淡）
         const i = Math.floor(rand(0, T101_NSEC - 0.001)), bx = T101F.box(i), x = rand(bx[0], bx[1]), z = rand(bx[4], bx[5]);
         let dx = x - T101F.ox, dz = z - T101F.oz; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-        if (Math.random() < 0.5) {
+        if (Math.random() < 0.6) {
           const d = dust(rand(0.88, 1.02), 0.15), s0 = rand(26, 40), sp = rand(5, 12);
-          fx.skirt.emit(_p.set(x, bx[2] + s0 * 0.3, z), dx * sp + rand(-2, 2), rand(0.3, 1.5), dz * sp + rand(-2, 2), rand(10, 14), s0, rand(130, 200), d[0], d[1], d[2], rand(0.26, 0.36), 0.6, 0.3);
+          fx.skirt.emit(_p.set(x, bx[2] + s0 * 0.3, z), dx * sp + rand(-2, 2), rand(0.3, 1.5), dz * sp + rand(-2, 2), rand(10, 14), s0, rand(130, 200), d[0], d[1], d[2], rand(0.34, 0.46), 0.6, 0.3);
         } else {
           const d = dust(rand(0.92, 1.05), 1), sp = rand(2, 6);
           fx.smoke.emit(_p.set(x, bx[3] + rand(2, 10), z), dx * sp + rand(-2, 2), rand(2, 5), dz * sp + rand(-2, 2), rand(9, 13), rand(30, 50), rand(120, 190), d[0], d[1], d[2], rand(0.12, 0.2), 0.6, 2.2);
