@@ -223,6 +223,9 @@ HOLD_ZONES = [      # (x, z, 半徑)：八里交流道（台64）、台61／台6
     (6000, 15750, 1500), (-3250, 6650, 600), (12652, 25957, 300), (4675, 15640, 120), (13722, 27688, 200),
     (-2159, 4953, 200), (-13931, 11642, 200), (-6658, 8457, 200), (2124, -339, 200),
     (23357, 23040, 200), (23788, 18747, 200), (27074, 323, 200), (28222, 5959, 200), (25856, 49067, 200)]
+if os.environ.get('MD_ZONES'): HOLD_ZONES += [tuple(q) for q in json.load(open(os.environ['MD_ZONES']))]      # 逐段接受：audit 退步的地方（自動加的）
+K_EXCL = [(4640, 15630, 60), (-3130, 6771, 150)]      # 台64 S63 接畫的路也不壓
+DROP = set(json.load(open(os.environ['MD_DROP'])) if os.environ.get('MD_DROP') else ["B46042", "B53689", "B56906", "B58858", "S1413", "S44", "S57", "S63", "S64", "S66", "S70", "S72"])      # 逐段接受：套用後 audit 退步的元素（自動加的），不輸出（照原本的高）      # 不壓地形（連 46.69 的固定線也不壓）：46.69 南端西行起點 S2209 接畫的路（壓了畫的路會低 3 m）
 DONE_P = {}      # 8 m 格 → [(x, z, 設計高)]：畫在地形上的路已經設計過的點
 
 
@@ -415,7 +418,9 @@ def main():
             S = [p for p in C['S'] if len(p) > 21 and p[4] in (0, 1, 3)]
             if not S: continue
             need = np.array([(p[20] if p[20] is not None else p[6] + (2.0 if p[4] == 4 else 0)) > p[21] - 1.0 for p in S])      # 畫在地形上的路（P）只量了中心：多留 2 m
-            allow = np.array([(p[14] == 1 and p[5] not in hold) or not any(math.hypot(p[1] - zx, p[2] - zz) < zr + 120 for (zx, zz, zr) in HOLD_ZONES) for p in S])      # 不設計的交流道附近不壓（46.69 的固定線照壓）
+            allow = np.array([((p[14] == 1 and p[5] not in hold) or not any(math.hypot(p[1] - zx, p[2] - zz) < zr + 120 for (zx, zz, zr) in HOLD_ZONES))
+                              and not any(math.hypot(p[1] - zx, p[2] - zz) < zr for (zx, zz, zr) in K_EXCL) for p in S])      # 不設計的交流道附近不壓（46.69 的固定線照壓）
+            allow &= np.array([p[5] not in DROP for p in S])
             need &= allow
             okp = np.array([not hits_p(p[1], p[2], p[21], (p[11] or 11.0) + 45, name) for p in S])
             need &= okp
@@ -438,7 +443,7 @@ def main():
     fn = {}        # 段 id → (us, 設計 yy, 原本 yo)：匝道端點用
     fixed_el = {p[5] for name in ORDER for C in D['roads'].get(name, []) for p in C['S'] if p[14] == 1 and p[5]}      # 隧道、46.69 的新線：不輸出（不動）
     for k, v in dsg.items():
-        if k in fixed_el: continue
+        if k in fixed_el or k in DROP: continue
         E = EL[k]; v.sort()
         # 重疊（co）的取樣只用在這段自己沒有被選到的地方（8 m 內有自己的取樣就不用）
         # 好幾條鏈都走到這段（雙向共用的線、兩個方向重疊）：用自己的取樣最多的那條鏈，別條鏈只補 8 m 內沒有取樣的地方
@@ -487,6 +492,8 @@ def main():
         enc.put(dm(s0), int(round(h * 100)), m); enc.curve(Yq)
     # 接到設計過的段的高架匝道（沒設計的 S 線）：端點高差在端點附近漸變（R）
     ramps = ramp_fix(D, fn, EL)
+    dsig = {(len(L['P']) // 4, round(L['P'][0], 1), round(L['P'][1], 1)) for L in D['allS'] if L['id'] in DROP}
+    ramps = [r for r in ramps if (r['n'], round(r['x0'], 1), round(r['z0'], 1)) not in dsig]      # 不輸出的元素也不改端點
     for r in ramps: enc.put(5, r['n'], dm(r['x0']), dm(r['z0']), r['end'], int(round(r['d'] * 100)), dm(r['bl'])); nrec['R'] += 1
     # 畫在地形上的路段 → 地形整平線（P）
     for L in plines:
