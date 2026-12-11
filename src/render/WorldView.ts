@@ -622,6 +622,8 @@ export class WorldView {
   private renderer: THREE.WebGLRenderer | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private envKey = ''; private envT = 0;
+  /** 46.54：和城市建築同一套地面材質處理（不經色調對應、雲影、依天氣乘亮度係數 gk）：給 WorldView 以外建立的建築材質用（國際會議中心） */
+  prepGround(m: THREE.Material) { m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m); }
   /** 取得繪製器後才能產生環境反射貼圖 */
   attachRenderer(r: THREE.WebGLRenderer) { this.renderer = r; this.updateEnvironment(); }
   /**
