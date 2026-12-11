@@ -469,10 +469,22 @@ export class GameView {
       // 45.31：建築、橋倒塌：一團爆炸、地面一圈塵土，之後冒 14 秒黑煙
       case 'bldCollapse' as any: {
         const p = (e as any).pos as THREE.Vector3, sz = (e as any).size as number;
+        // 46.73（實機：101 上半截落地約 22 秒時，落點出現兩大團黑色不透明、邊緣一顆顆圓球的煙）：那是被 101 壓垮的城市建築（DESTRUCT.crush，每節最多 3 棟）
+        //   各自發的 bldCollapse：一般建築倒塌的爆炸動畫（黑色逐格煙球）＋黑煙柱＋黑煙尾。壓垮的不是炸毀的：不放爆炸、不放黑煙，改成米灰／土黃粉塵（貼地最濃、往外擴散）
+        if ((e as any).crush) {
+          const S = Math.max(0.6, sz);
+          for (let i = 0; i < 16; i++) {
+            const a = (i + Math.random()) / 16 * 6.283, sp = rand(10, 22) * Math.sqrt(S), s0 = rand(16, 26) * S, v = rand(0.88, 1.02);
+            this.fx.skirt.emit(_p.set(p.x + Math.cos(a) * 8 * S, p.y + s0 * 0.3, p.z + Math.sin(a) * 8 * S), Math.cos(a) * sp, rand(0.5, 3), Math.sin(a) * sp, rand(9, 13), s0, rand(70, 110) * S, 0.8 * v, 0.74 * v, 0.61 * v, rand(0.42, 0.56), 0.8, 0.3);
+          }
+          this.collapses.push({ p: p.clone(), sz, t: 0, dust: true });
+          this.collapseFx.start(DESTRUCT.foot((e as any).slot ?? -1), p, sz, true);
+          break;
+        }
         this.fx.softSmoke = !SMOKE_AB.old; try { this.fx.explosion(p.clone().setY(p.y + 6 * sz), 1.1 * sz); } finally { this.fx.softSmoke = false; }
         for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, 0.5, 0.46, 0.4, 0.75, 1.2, 1.5); }
         // 46.68：101 的倒塌特效由 CollapseFx 自己照 T101F 的時間放（核爆不發事件也要有）；黑煙尾放在塔底（爆點在半空，塔倒走之後煙會浮在空中）
-        if ((e as any).slot === T101F.slot && T101F.slot >= 0) { this.collapses.push({ p: new THREE.Vector3(T101F.ox, T101F.oy + 4, T101F.oz), sz, t: 0 }); break; }
+        if ((e as any).slot === T101F.slot && T101F.slot >= 0) { this.collapses.push({ p: new THREE.Vector3(T101F.ox, T101F.oy + 4, T101F.oz), sz, t: 0, dust: true }); break; }
         this.collapses.push({ p: p.clone(), sz, t: 0 });
         this.collapseFx.start(DESTRUCT.foot((e as any).slot ?? -1), p, sz);      // 45.79：倒下過程的碎片與瓦礫粉塵
         break;
@@ -518,13 +530,24 @@ export class GameView {
     }
   }
 
-  private collapses: { p: THREE.Vector3; sz: number; t: number }[] = [];
+  private collapses: { p: THREE.Vector3; sz: number; t: number; dust?: boolean }[] = [];
   collapseFx: CollapseFx;
   update(sim: Sim, dt0: number, hidePlayer: boolean, cam: THREE.Vector3) {
     this.collapseFx.update(sim.cheats.freezeAll ? 0 : dt0);
     if (this.collapses.length) for (let i = this.collapses.length - 1; i >= 0; i--) {
       const c = this.collapses[i]; c.t += dt0;
       if (c.t > 14) { this.collapses.splice(i, 1); continue; }
+      // 46.72（導演：101 倒完是兩大團黑煙，要的是米灰／黃白的建築粉塵）：101 的塔底煙尾改成粉塵為主（米灰、半透明、往外擴散），
+      //   黑煙只剩起火點的小團（約一成、小顆、淡）
+      if (c.dust) {
+        if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
+          const a = rand(0, 6.283), r = rand(0, 30), v = rand(0.9, 1.04);
+          _p.set(c.p.x + Math.cos(a) * r, c.p.y + rand(2, 12), c.p.z + Math.sin(a) * r);
+          if (Math.random() < 0.1) { const k = rand(0.16, 0.24); this.fx.smoke.emit(_p, rand(-2, 2), rand(1, 4), rand(-2, 2), 2.2, 3, 12, k, k * 0.97, k * 0.94, 0.32, 1, 3); }
+          else { const sp = rand(3, 9); this.fx.smoke.emit(_p, Math.cos(a) * sp, rand(1, 3), Math.sin(a) * sp, rand(4, 6), rand(8, 14), rand(40, 70), 0.84 * v, 0.78 * v, 0.66 * v, rand(0.16, 0.26), 0.9, 1.5); }
+        }
+        continue;
+      }
       // 45.56（導演：打壞的黑煙太濃太黑，要混一些灰煙）：約一半是灰煙（0.38～0.55、較淡），黑煙也調淡一點（0.12 → 0.17、不透明度 0.7 → 0.55）；火光照舊
       if (SMOKE_AB.old) {
         if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
@@ -664,7 +687,7 @@ export class GameView {
             const me = vs.meshes[(Math.random() * vs.meshes.length) | 0], k = vI[me.userData.side < 0 ? 0 : 1];
             if (k < 0.12 || !me.parent) continue;
             const P = me.geometry.getAttribute('position'), A = me.geometry.getAttribute('aVap');
-            const i = (Math.random() * P.count) | 0;
+            const i = (Math.random() * (me.geometry.userData.n0 || P.count)) | 0;
             if (A.getZ(i) > 0.5 || A.getX(i) > 0.15 + 0.45 * Math.min(1, k)) continue;      // 只從貼皮那一層、已經凝結的範圍裡放
             _p.fromBufferAttribute(P, i).applyMatrix4(me.matrixWorld);
             const sz = rand(0.5, 1.0) * (1.3 - 0.5 * A.getY(i));      // 翼根的水氣大一點

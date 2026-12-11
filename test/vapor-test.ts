@@ -6,13 +6,14 @@
  *   3. 弦向範圍：每個位置從前緣往後連續有凝結雲的弦長比例（平均）
  *   4. 貼著上表面：凝結雲貼皮那一層和實際上表面（射線往下打）的距離；不能埋進機翼、也不能浮太高
  *   F-14：後掠 0（全展開）、0.33、0.67、1（全後掠）各量一次，網格跟著外翼轉
- *   5. 濃淡：前緣比後緣濃、翼根比翼尖濃；強度越大，凝結的面積越大（vaporAlpha，著色器同一套公式）
+ *   5. 濃淡：前緣比後緣濃、翼根比翼尖濃；強度越大，凝結的面積越大（vaporAlpha／vaporAlphaTotal，著色器同一套公式）
+ *      46.71：三層疊起來，前 40% 弦長的平均不透明度 I=0.6 ≥ 0.55、I=1 ≥ 0.75；在白色（0.9）機翼上，核心的顏色要和機翼差 ≥ 0.12（自身陰影）
  *   6. 強度：隨過載、攻角、濕度、空速連續、單調變化（wingVaporIntensity）
  * 執行（專案根目錄）：node bundle.mjs test/vapor-test.ts .tmp/vapor-test.cjs && node .tmp/vapor-test.cjs
  */
 import * as THREE from 'three';
 import { loadGlbNode } from './glb-node';
-import { measureWings, buildVaporSheets, wingVaporIntensity, vaporAlpha, VAPOR_K, type VaporSheetPart } from '../src/render/wingVapor';
+import { measureWings, buildVaporSheets, wingVaporIntensity, vaporAlpha, vaporAlphaTotal, vaporColor, VAPOR_K, type VaporSheetPart } from '../src/render/wingVapor';
 declare const require: any; declare const process: any;
 const fs = require('fs');
 
@@ -128,23 +129,43 @@ for (const key of KEYS) {
 }
 
 // ---- 濃淡分布（著色器同一套公式）
-console.log('\n濃淡（貼皮那一層的不透明度，雜訊取平均）：');
+console.log('\n濃淡（三層疊起來的不透明度，雜訊取平均）：');
 for (const I of [0.1, 0.3, 0.6, 1.0, 1.3]) {
   const line: string[] = [];
-  for (const v of [0, 0.5, 0.9]) line.push(`v${v}: ` + [0, 0.05, 0.2, 0.4, 0.6, 0.8].map((u) => vaporAlpha(u, v, I).toFixed(2)).join(' '));
-  let area = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) if (vaporAlpha((i + 0.5) / 20, (j + 0.5) / 20, I) > 0.05) area++;
+  for (const v of [0, 0.5, 0.9]) line.push(`v${v}: ` + [0, 0.05, 0.2, 0.4, 0.6, 0.8].map((u) => vaporAlphaTotal(u, v, I).toFixed(2)).join(' '));
+  let area = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) if (vaporAlphaTotal((i + 0.5) / 20, (j + 0.5) / 20, I) > 0.05) area++;
   console.log(`  I=${I.toFixed(1)}  面積 ${(area / 4).toFixed(0)}%  u=0,0.05,0.2,0.4,0.6,0.8 → ${line.join(' | ')}`);
 }
 {
   let prevArea = -1;
   for (const I of [0.05, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3]) {
-    let area = 0; for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) area += vaporAlpha((i + 0.5) / 40, (j + 0.5) / 40, I);
+    let area = 0; for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) area += vaporAlphaTotal((i + 0.5) / 40, (j + 0.5) / 40, I);
     check(area >= prevArea, `強度 ${I} 的凝結量比較小的強度少`); prevArea = area;
     check(vaporAlpha(0.05, 0.1, I) >= vaporAlpha(0.6, 0.1, I), `I=${I}：前緣沒有比後段濃`);
     check(vaporAlpha(0.1, 0.05, I) >= vaporAlpha(0.1, 0.85, I), `I=${I}：翼根沒有比翼尖濃`);
   }
-  check(vaporAlpha(0.05, 0.9, 1) > 0.3 && vaporAlpha(0.4, 0.5, 1) > 0.2, '強度 1：凝結雲沒有涵蓋到翼尖、翼面中段');
-  check(vaporAlpha(0.05, 0.05, 0.15) > 0.05 && vaporAlpha(0.5, 0.9, 0.15) < 0.01, '強度小：應該只有翼根前緣');
+  check(vaporAlphaTotal(0.05, 0.9, 1) > 0.3 && vaporAlphaTotal(0.4, 0.5, 1) > 0.2, '強度 1：凝結雲沒有涵蓋到翼尖、翼面中段');
+  check(vaporAlphaTotal(0.05, 0.05, 0.15) > 0.05 && vaporAlphaTotal(0.5, 0.9, 0.15) < 0.01, '強度小：應該只有翼根前緣');
+  check(vaporAlphaTotal(1.2, 0.3, 1) > 0.15, '強度 1：浮起的兩層沒有拖出後緣');
+  // 46.71：實機 46.70 前 40% 弦長只有約 0.2 的不透明度、接近白色 → 白色 F-14 上看不見
+  for (const [I, need] of [[0.6, 0.55], [1.0, 0.75]]) {
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < 20; i++) for (let j = 0; j < 40; j++) { sum += vaporAlphaTotal(0.4 * (i + 0.5) / 20, (j + 0.5) / 40, I); cnt++; }
+    console.log(`  I=${I}：前 40% 弦長平均不透明度 ${(sum / cnt).toFixed(2)}（需要 ≥ ${need}）`);
+    check(sum / cnt >= need, `I=${I}：前 40% 弦長平均不透明度 ${(sum / cnt).toFixed(2)} < ${need}`);
+  }
+  // 對比：照著色器的順序（貼皮 → 中層 → 頂層）疊在 0.9 的白色機翼上，正午受光
+  const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  for (const I of [0.6, 1.0]) {
+    let best = 0, at = '';
+    for (const u of [0.05, 0.1, 0.2, 0.3]) for (const v of [0.1, 0.3, 0.5, 0.7]) {
+      let c = [0.9, 0.9, 0.9];
+      for (let L = 0; L < 3; L++) { const a = vaporAlpha(u, v, I, L), k = vaporColor(u, v, I, L, 0.5, 0.5, 1, 0.9); c = c.map((x, i) => x * (1 - a) + k[i] * a); }
+      const d = Math.abs(lum(c) - 0.9); if (d > best) { best = d; at = `u${u} v${v} 亮度 ${lum(c).toFixed(2)}`; }
+    }
+    console.log(`  I=${I}：白色機翼（0.9）上的最大亮度差 ${best.toFixed(2)}（${at}）`);
+    check(best >= 0.12, `I=${I}：凝結雲和白色機翼的亮度差 ${best.toFixed(2)} < 0.12`);
+  }
 }
 
 // ---- 強度：連續、單調

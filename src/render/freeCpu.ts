@@ -25,6 +25,7 @@ export function freeTexAfterUpload(t: THREE.Texture) {
   const prev = t.onUpdate as ((tx: THREE.Texture) => void) | null;
   (t as any).onUpdate = (tx: THREE.Texture) => {
     if (prev) prev.call(tx, tx);
+    if (tx.userData && tx.userData.keepCpu) { (tx as any).onUpdate = prev || null; return; }      // 46.70：機體／塗裝貼圖保留原圖（見 ReleaseImages.isKeepCpu）
     const im = tx.image as any;
     if (im && im.data && (im.data as ArrayBufferView).byteLength) im.data = new (im.data.constructor)(0);
     const mm = (tx as any).mipmaps as any[] | undefined;

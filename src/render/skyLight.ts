@@ -23,7 +23,7 @@ export interface SkyPreset {
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _c3 = new THREE.Color(), _c4 = new THREE.Color();
 // 每幀呼叫：回傳的向量、顏色是共用的暫存物件（呼叫端馬上複製），不配置新物件
 const _sun = new THREE.Vector3(), _sol = new THREE.Vector3();
 const _L = { sunCol: new THREE.Color(), sunI: 0, hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), hemiI: 0, dim: 1 };
@@ -68,9 +68,25 @@ export function skyBlend<P extends SkyPreset>(a: P, b: P, mix: number, hour: num
  *   而且環境光（hemi）也用同一個顏色、同一個權重的 60%（環境光是整片天空的平均，天頂還是藍的；以前環境光只有天氣的地平線色往夜晚深藍混）
  */
 export const HEMI_GLOW = 0.6;
+/**
+ * 46.72（導演：06:00、18:00 太陽在地平線上時，地面、市區是深紅橘色，飛機的背光面卻是深藍／紫色，不搭）：
+ *   原因：天光（環境光）與環境反射圖的天色在太陽 −6°～+8° 之間依 ambDay 往夜晚深藍（NIGHT_TINT）混——太陽剛好在地平線（0°）時還有 60% 是夜色，
+ *   地平線暖色只有 27%；地面的紅橘色主要來自日光色與大氣透視，飛機的背光面只吃天光＋環境反射圖 → 深藍偏紫。
+ *   改成：太陽在地平線附近時，天光、環境反射圖再混入「天空散射光」的顏色（暖灰 SCATTER_GREY 混日光色 → 帶粉的橘灰），權重 = glow ×（1 − ambDay），
+ *   也就是剛好抵掉往夜色混的那一份：太陽 −6° 以下是 0（夜晚照舊），0° 最大（約 0.6），+7°（06:30／17:30）已經接近 0（白天照舊）。連續、早晚對稱。
+ */
+export const SCATTER_GREY = 0xc6aca2;
+const sstep = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export function lowSunScatter(sunY: number, glow: number, rain: number): number {
+  const el = Math.asin(clamp(sunY, -1, 1)) / DEG;
+  return clamp(glow * (1 - sstep(-6, 8, el)), 0, 1) * (1 - 0.8 * rain);
+}
+/** 天空散射光的顏色（sRGB 色碼）：暖灰往日光色混 45% */
+export function scatterColor(w: SkyPreset): number { return _c3.setHex(SCATTER_GREY).lerp(_c2.setHex(w.sunColor), 0.45).getHex(); }
 export function skyHorizon(w: SkyPreset, sunY: number, glow: number, k = 0.45): number {
   const low = clamp(1 - sunY / 0.5, 0, 1) * glow * (1 - 0.8 * w.rain);
-  return _c1.setHex(w.horizon).lerp(_c2.setHex(w.sunColor), k * low * low).getHex();
+  const s = lowSunScatter(sunY, glow, w.rain), sc = scatterColor(w);
+  return _c1.setHex(w.horizon).lerp(_c2.setHex(w.sunColor), k * low * low).lerp(_c3.setHex(sc), s).getHex();
 }
 
 /** 場景的日光與天光（WorldView.applyWeatherLighting 設定給 DirectionalLight、HemisphereLight 的值；顏色是線性色彩） */
@@ -78,7 +94,7 @@ export function sceneLights(w: SkyPreset, sunY: number, glow: number) {
   const dim = 1 - 0.3 * w.rain;      // 第 42.12 版（使用者指定）：陰雨天氣的日光與環境光降到 70%
   const L = _L;
   L.sunCol.setHex(w.sunColor).convertSRGBToLinear(); L.sunI = w.sunIntensity * SUN_K * Math.PI * dim;      // r170：光源強度為物理單位，乘 π 才和原本一樣亮
-  L.hemiSky.setHex(skyHorizon(w, sunY, glow, 0.45 * HEMI_GLOW)).convertSRGBToLinear(); L.hemiGround.setHex(w.sea).convertSRGBToLinear();
+  L.hemiSky.setHex(skyHorizon(w, sunY, glow, 0.45 * HEMI_GLOW)).convertSRGBToLinear(); L.hemiGround.setHex(w.sea).lerp(_c3.setHex(scatterColor(w)).multiplyScalar(0.55), 0.7 * lowSunScatter(sunY, glow, w.rain)).convertSRGBToLinear();      // 46.72：地面的反光也帶散射光的暖色（太陽低時地面是紅橘色）
   L.hemiI = w.ambient * AMB_K * Math.PI * dim; L.dim = dim;
   return L;
 }
@@ -103,7 +119,8 @@ export function skinFill(out: THREE.Color, hemiCol: THREE.Color, hemiI: number, 
 /** 環境反射圖（buildSkyEnvironment）的參數：天空頂、地平線（帶日光色溫）、下半部（海）、太陽顏色與強度、天空亮度倍率 */
 export function envParams(w: SkyPreset, sunY: number, glow: number) {
   return {
-    top: w.top, horizon: skyHorizon(w, sunY, glow), bottom: _c1.setHex(w.sea).convertSRGBToLinear().multiplyScalar(0.7),
+    top: _c4.setHex(scatterColor(w)).lerp(_c3.setHex(w.top), 1 - 0.9 * lowSunScatter(sunY, glow, w.rain)).getHex(), horizon: skyHorizon(w, sunY, glow),      // 46.72：天頂也混散射光（權重 0.9 倍；機體金屬面的反射主要是上半球的天色）
+    bottom: _c1.setHex(w.sea).convertSRGBToLinear().multiplyScalar(0.7),
     sunHex: w.sunColor, sunI: Math.min(w.sunIntensity, 1.2), skyMul: w.envMul * (w.rain > 0 ? 0.7 : 1),      // 第 42.12 版：陰雨天的環境反射也 70%
   };
 }

@@ -178,5 +178,45 @@ check(/uniform vec3 uSkinFill;/.test(gm) && /reflectedLight\.indirectDiffuse \+=
 let lampJump = 0; for (let m = 1; m < 24 * 60; m++) lampJump = Math.max(lampJump, Math.abs(d03LampForHour(m / 60) - d03LampForHour((m - 1) / 60)));
 check(lampJump < 0.04, `路燈每分鐘變化 ${lampJump.toFixed(3)}`);
 
+// 7. 46.72（導演：06:00／18:00 地面、市區是深紅橘色，飛機背光面是深藍紫色）：飛機背光面的環境光 vs 地面的受光，色相要一致。
+//   飛機背光面（水平、背對太陽的法線）= 天光（天、地各半）＋ uSkinFill ＋ 環境反射圖的漫射（天頂 1/4、地平線 1/2、下半部 1/4 × environmentIntensity）
+//   地面（朝上的平地）= 天光（天空色 ×（1 + 1.6），WorldView 地面材質多補 1.6 倍）＋ 日光 × 太陽高度
+//   比較 B/R（藍／紅）、G/R；同時列出 46.71 的天光算法（沒有散射光）對照
+{
+  const lin = (h: number) => new THREE.Color().setHex(h).convertSRGBToLinear();
+  const amb = (id: string, t: number, old: boolean) => {
+    const a = WEATHER[id], sky = skyBlend(a, a, 1, t, 1), n = now(id, t);
+    const low = Math.max(0, Math.min(1, 1 - sky.sun.y / 0.5)) * sky.glow * (1 - 0.8 * sky.w.rain);
+    const hz0 = (k: number) => new THREE.Color().setHex(sky.w.horizon).lerp(new THREE.Color().setHex(sky.w.sunColor), k * low * low).getHex();
+    const hemiSky = old ? lin(hz0(0.45 * HEMI_GLOW)) : n.hemiCol, hemiGround = old ? lin(sky.w.sea) : sceneLights(sky.w, sky.sun.y, sky.glow).hemiGround.clone();
+    const e = envParams(sky.w, sky.sun.y, sky.glow);
+    const top = lin(old ? sky.w.top : e.top), hz = lin(old ? hz0(0.45) : e.horizon), env = top.multiplyScalar(0.25).add(hz.multiplyScalar(0.5)).add(e.bottom.clone().multiplyScalar(0.25)).multiplyScalar(sky.envIntensity * e.skyMul * Math.PI);
+    const fill = skinFill(new THREE.Color(), hemiSky, n.hemiI, n.sunCol, n.sunI, 1);
+    const ac = hemiSky.clone().add(hemiGround).multiplyScalar(0.5 * n.hemiI).add(fill).add(env);
+    const ter = hemiSky.clone().multiplyScalar(n.hemiI * 2.6).add(n.sunCol.clone().multiplyScalar(n.sunI * Math.max(0, n.litDir.y)));
+    const refl = lin(old ? sky.w.top : e.top).add(lin(old ? hz0(0.45) : e.horizon)).multiplyScalar(0.5);      // 機體金屬面反射的上半球天色（天頂、地平線各半）
+    return { ac, ter, refl };
+  };
+  const br = (c: THREE.Color) => c.b / Math.max(1e-6, c.r), gr = (c: THREE.Color) => c.g / Math.max(1e-6, c.r);
+  console.log('飛機背光面環境光 vs 地面受光（clear）：時刻 | 46.71 飛機 B/R G/R | 新 飛機 B/R G/R | 地面 B/R G/R | 新 飛機/地面 B/R 比 | 反射天色 46.71 → 新');
+  for (const t of [6, 6.25, 18, 17.75, 18.25, 6.5, 17.5, 12, 22]) {
+    const o = amb('clear', t, true), n = amb('clear', t, false), ratio = br(n.ac) / br(n.ter);
+    console.log(`  ${hm(t)} | ${br(o.ac).toFixed(2)} ${gr(o.ac).toFixed(2)} ${hex(o.ac.clone().multiplyScalar(1 / Math.max(o.ac.r, o.ac.g, o.ac.b)))} | ${br(n.ac).toFixed(2)} ${gr(n.ac).toFixed(2)} ${hex(n.ac.clone().multiplyScalar(1 / Math.max(n.ac.r, n.ac.g, n.ac.b)))} | ${br(n.ter).toFixed(2)} ${gr(n.ter).toFixed(2)} | ${ratio.toFixed(2)} | ${hex(o.refl)} B/R ${br(o.refl).toFixed(2)} → ${hex(n.refl)} B/R ${br(n.refl).toFixed(2)}`);
+  }
+  for (const id of ['clear', 'dusk', 'cloudy']) for (const t of [6, 6.25, 18, 18.25]) {
+    const n = amb(id, t, false), o = amb(id, t, true);
+    check(br(n.ac) < 1.0, `${id} ${hm(t)} 飛機背光面還是偏藍（B/R ${br(n.ac).toFixed(2)}）`);
+    check(br(n.ac) / br(n.ter) < 2.2, `${id} ${hm(t)} 飛機背光面和地面色相差太多（B/R ${br(n.ac).toFixed(2)} vs ${br(n.ter).toFixed(2)}）`);
+    check(br(n.ac) < br(o.ac) - 0.1 || br(o.ac) < 1.0, `${id} ${hm(t)} 沒有比 46.71 暖`);
+    check(br(n.refl) < 1.0 && br(n.refl) <= br(o.refl) + 0.05, `${id} ${hm(t)} 機體反射的天色還是偏藍（B/R ${br(n.refl).toFixed(2)}）`);
+  }
+  for (const id of Object.keys(WEATHER)) for (const t of [12, 22]) {      // 中午、夜晚：和 46.71 一樣
+    const n = amb(id, t, false), o = amb(id, t, true);
+    check(Math.abs(br(n.ac) - br(o.ac)) < 1e-6 && Math.abs(gr(n.ac) - gr(o.ac)) < 1e-6 && n.refl.equals(o.refl), `${id} ${hm(t)} 中午／夜晚的機體環境光變了`);
+  }
+  { const n = amb('clear', 12, false); check(br(n.ac) / br(n.ter) > 0.6 && br(n.ac) / br(n.ter) < 1.8, `12:00 飛機與地面色相差太多`); }
+  { const n = amb('clear', 22, false); check(br(n.ac) > 1 && br(n.ter) > 1, `22:00 夜晚應該都是藍色調`); }
+}
+
 if (fails) { console.log(`aclight-test 失敗 ${fails} 項`); process.exit(1); }
 console.log('aclight-test 通過');

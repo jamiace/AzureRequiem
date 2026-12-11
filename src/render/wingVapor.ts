@@ -25,6 +25,12 @@ export const VAPOR_K = { wing: 1, elev: 0.7, canard: 0.9 };
 const CH = [0, 0.04, 0.1, 0.18, 0.28, 0.4, 0.54, 0.7, 0.85, 1];
 /** 網格涵蓋的弦向範圍：前緣前方一點到後緣（濃淡由著色器決定，強度小時只到前段） */
 const SHEET_U = [-0.035, 0, 0.05, 0.12, 0.2, 0.3, 0.42, 0.56, 0.72, 0.88, 1.0];
+/** 46.71：浮起的兩層再往後拖出後緣（凝結的水氣被氣流帶離翼面） */
+const SHEET_U_AFT = [...SHEET_U, 1.15, 1.35];
+/** 46.71：三層（0 貼皮、1 中層、2 頂層）各自的不透明度份量：三層疊起來 = 1 - (1 - C·形狀)，見 vaporAlpha */
+const LAYER_W = [0.45, 0.35, 0.2];
+/** 太陽方向（世界座標，所有凝結雲材質共用；WorldView 換天氣、時間時更新）：浮起的雲上面受光、下面和厚的地方是灰藍色的陰影 */
+export const VAPOR_SUN = { value: new THREE.Vector3(0.3, 0.9, 0.2).normalize() };
 
 const EXCL = /^(stab|rud|canard)_/;
 const TAIL_EXCL = (o: THREE.Object3D, root: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q && q !== root; q = q.parent) if (EXCL.test(q.name)) return true; return false; };
@@ -211,20 +217,24 @@ export function buildVaporSheets(root: THREE.Object3D, wings: THREE.Object3D[], 
       const rows: WingStation[] = S.slice(i0, i1 + 1);
       const pos: number[] = [], vap: number[] = [], idx: number[] = [];
       const p = new THREE.Vector3();
-      for (const layer of [0, 1]) {
-        const base = pos.length / 3;
+      for (const layer of [0, 1, 2]) {
+        const base = pos.length / 3, UU = layer ? SHEET_U_AFT : SHEET_U;
         for (const row of rows) {
-          const v = (Math.abs(row.x) - x0) / span, ch = row.te - row.le;
-          for (const u of SHEET_U) {
+          const v = (Math.abs(row.x) - x0) / span, ch = row.te - row.le, uu = (u: number) => Math.max(0, u);
+          for (const u of UU) {
             const z = row.le + ch * u;
-            // 貼皮的一層離表面 4～12 cm；浮起的一層 12 cm 起，往後越來越厚（凝結的水氣往後堆高，後緣最多約 0.6 m），翼根比翼尖厚
-            const lift = layer === 0 ? 0.04 + 0.08 * Math.max(0, u) : 0.12 + (0.2 + 0.25 * (1 - v)) * Math.max(0, u) + 0.05 * (1 - v);
+            // 46.71：雲要有厚度（以前浮起的一層最多 0.6 m、又淡，白色機翼上看不見）。依翼弦長算：
+            //   貼皮的一層離表面 4～12 cm；中層前緣約弦長 2.5%、往後到後緣約弦長 13%；頂層前緣約弦長 5%、後緣約弦長 35%（F-14 外翼後緣約 1 m，最高 1.6 m）
+            //   翼根比翼尖厚；拖出後緣的部分繼續往上飄
+            const lift = layer === 0 ? 0.04 + 0.08 * uu(u)
+              : layer === 1 ? Math.min(0.8, 0.06 + ch * (0.025 + 0.11 * uu(u)) * (1 - 0.25 * v))
+                : Math.min(1.6, 0.08 + ch * (0.05 + 0.3 * uu(u)) * (1 - 0.25 * v));
             const yy = yAt(row, u) + lift - (u < 0 ? 0.02 : 0);
             p.set(row.x, yy, z).applyMatrix4(toLocal);
             pos.push(p.x, p.y, p.z); vap.push(u, v, layer);
           }
         }
-        const W = SHEET_U.length;
+        const W = UU.length;
         for (let r = 0; r + 1 < rows.length; r++) for (let c = 0; c + 1 < W; c++) {
           const A = base + r * W + c, B = A + 1, C = A + W, D = C + 1;
           idx.push(A, C, B, B, C, D);
@@ -235,6 +245,7 @@ export function buildVaporSheets(root: THREE.Object3D, wings: THREE.Object3D[], 
       geo.setAttribute('aVap', new THREE.Float32BufferAttribute(vap, 3));
       geo.setAttribute('aK', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill(kMul), 1));
       geo.setIndex(idx);
+      geo.userData.n0 = rows.length * SHEET_U.length;      // 貼皮那一層的頂點數（排在最前面；GameView 只從這一層放水氣）
       geo.computeBoundingSphere(); geo.computeBoundingBox();
       parts.push({ holder: holderObj, side: sd.side, geo });
     }
@@ -243,35 +254,67 @@ export function buildVaporSheets(root: THREE.Object3D, wings: THREE.Object3D[], 
 }
 
 /**
- * 濃度與不透明度（著色器裡的同一套公式；這裡的 JS 版給測試用，n = 雜訊 0～1，0.5 = 平均）。
- *   u = 弦向（0 前緣～1 後緣），v = 翼展（0 翼根～1 翼尖），I = 強度。
- *   濃度場：前緣最濃、往後緣遞減；翼根比翼尖濃。強度越大，凝結的範圍越往後（reach）、門檻越低（越往翼尖擴大）。
+ * 濃度與不透明度（著色器裡的同一套公式；這裡的 JS 版給測試用，n = 雜訊 0～1，0.5 = 平均；np = 頂層、中層的雲團雜訊）。
+ *   u = 弦向（0 前緣～1 後緣，> 1 = 拖出後緣），v = 翼展（0 翼根～1 翼尖），I = 強度，layer = 0 貼皮／1 中層／2 頂層。
+ *   濃度場：前緣最濃、往後緣遞減；翼根比翼尖濃。強度越大，凝結的範圍越往後（reach）、越往翼尖擴大（sR）。
+ *   46.71（實機量到 46.70 前 40% 弦長的不透明度只有約 0.2、顏色接近白色，白色的 F-14 上看不見）：
+ *     核心的不透明度 C = 0.9·smoothstep(0, 0.9, I)（I = 0.6 約 0.67，I = 1 約 0.9），三層分攤：每層 1 - (1 - C·形狀)^w，疊起來剛好 C·形狀。
  */
-export function vaporAlpha(u: number, v: number, I: number, layer = 0, n = 0.5) {
-  const ss = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+const ssJ = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+function vaporShape(u: number, v: number, I: number, layer: number, n: number, np: number) {
+  const ss = ssJ;
   I = Math.min(1.4, Math.max(0, I));
-  const reach = 0.22 + 0.62 * ss(0, 1.1, I);
-  const chord = ss(-0.035, 0.02, u) * (1 - ss(reach * 0.35, reach, u + (n - 0.5) * 0.22));
+  const reach = 0.3 + 0.75 * ss(0, 1.1, I) + layer * 0.3 * ss(0.4, 1.2, I);
+  let chord = ss(-0.035, 0.02, u) * (1 - ss(reach * (layer > 0.5 ? 0.6 : 0.45), reach, u + (n - 0.5) * 0.22));
+  chord *= 1 - ss(1.1, 1.45, u);      // 拖出後緣的尾流（著色器裡再乘上條紋，平均不變）
   const q = (u - 0.05) / 0.07, lePeak = Math.exp(-q * q);
-  const span = (1 - 0.38 * v) * (1 - ss(0.93, 1, v));
-  const dens = (chord * (0.55 + 0.45 * n) + lePeak * 0.45) * span;
-  let a = ss(0.95 - 0.75 * I, 1.25 - 0.6 * I, dens + 0.35 * I) * (0.45 + 0.55 * Math.min(1, dens));
-  a *= layer < 0.5 ? 0.62 : 0.34 * (0.5 + n);
-  a *= Math.min(1, I * 3);
-  return Math.min(0.9, a);
+  const sR = 0.35 + 0.9 * ss(0.05, 0.8, I);
+  const span = (1 - 0.3 * v) * (1 - ss(sR - 0.15, sR + 0.1, v)) * (1 - 0.7 * ss(0.94, 1, v));
+  const dens = (chord * (0.6 + 0.4 * n) + lePeak * 0.4) * span;
+  let sh = ss(0.08, 0.5, dens);
+  if (layer > 0.5) sh *= 1 + (1.3 * np - 0.65) * 0.6;      // 雲團：np = 0.5 時不變
+  return { sh: Math.min(1, sh), dens };
+}
+const coreC = (I: number) => 0.9 * ssJ(0, 0.9, Math.min(1.4, Math.max(0, I)));
+export function vaporAlpha(u: number, v: number, I: number, layer = 0, n = 0.5, np = 0.5) {
+  const L = Math.round(Math.min(2, Math.max(0, layer)));
+  const { sh } = vaporShape(u, v, I, L, n, np);
+  return Math.min(0.95, 1 - Math.pow(Math.max(0, 1 - coreC(I) * sh), LAYER_W[L]));
+}
+/** 三層疊起來的不透明度 */
+export function vaporAlphaTotal(u: number, v: number, I: number, n = 0.5, np = 0.5) {
+  let t = 1; for (let L = 0; L < 3; L++) t *= 1 - vaporAlpha(u, v, I, L, n, np);
+  return 1 - t;
+}
+/**
+ * 顏色（sRGB 0～1，著色器同一套公式）。sunFace = 機翼上表面朝太陽的程度（0 背光～1 正對），sunY = 太陽高度（夜裡變暗）。
+ *   正面受光時：頂層亮白、中層淺灰、貼皮那一層在上面兩層的陰影裡（灰藍）；越厚（C·形狀越大）陰影越深；薄的邊緣比較亮（透光）。
+ *   飛機翻過來（上表面背光）時反過來：貼皮那一層最亮。
+ */
+export function vaporColor(u: number, v: number, I: number, layer = 0, n = 0.5, np = 0.5, sunFace = 1, sunY = 0.8): [number, number, number] {
+  const L = Math.round(Math.min(2, Math.max(0, layer)));
+  const { sh } = vaporShape(u, v, I, L, n, np);
+  const thick = coreC(I) * sh;
+  const layerLit = sunFace * (L / 2) + (1 - sunFace) * (1 - L / 2);
+  let lit = (0.22 + 0.78 * layerLit) * (1 - 0.55 * thick) + 0.3 * (1 - sh);
+  if (L > 0) lit *= 0.8 + 0.4 * np;
+  lit = Math.min(1, Math.max(0, lit));
+  const night = 0.25 + 0.75 * ssJ(-0.08, 0.2, sunY);
+  return [(0.46 + 0.54 * lit) * night, (0.52 + 0.48 * lit) * night, (0.63 + 0.37 * lit) * night];
 }
 
 /**
- * 凝結雲的材質（每架飛機、每一側一個：左右翼的負荷不同）。uI = 強度（0 不畫），uT = 條紋流動的相位，uSeed = 每架不同的雜訊。
- *   公式同 vaporAlpha；條紋沿氣流（往後）流動，前緣有一條細的白線（前緣的低壓區最先凝結）。
- *   遠處（網格在畫面上很小）高頻的條紋依 fwidth 淡掉，不閃。
+ * 凝結雲的材質（每架飛機、每一側一個：左右翼的負荷不同）。uI = 強度（0 不畫），uT = 條紋流動的相位，uSeed = 每架不同的雜訊，uVSun = 太陽方向（共用）。
+ *   公式同 vaporAlpha／vaporColor；條紋沿氣流（往後）流動，前緣有一條細的白線（前緣的低壓區最先凝結）；拖出後緣的部分變成一條一條的尾流。
+ *   遠處（網格在畫面上很小）高頻的條紋、雲團依 fwidth 淡掉，不閃。
  */
 export function vaporSheetMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uI: { value: 0 }, uT: { value: 0 }, uSeed: { value: 0 } },
-    vertexShader: `attribute vec3 aVap; attribute float aK; varying vec3 vVap; varying float vK; varying vec3 vN; varying vec3 vV;
-      void main(){ vVap = aVap; vK = aK; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; vN = normalMatrix * vec3(0.0, 1.0, 0.0); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uI; uniform float uT; uniform float uSeed; varying vec3 vVap; varying float vK; varying vec3 vN; varying vec3 vV;
+    uniforms: { uI: { value: 0 }, uT: { value: 0 }, uSeed: { value: 0 }, uVSun: VAPOR_SUN },
+    vertexShader: `attribute vec3 aVap; attribute float aK; varying vec3 vVap; varying float vK; varying vec3 vN; varying vec3 vV; varying vec3 vWN;
+      void main(){ vVap = aVap; vK = aK; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; vN = normalMatrix * vec3(0.0, 1.0, 0.0);
+        vWN = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0)); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uI; uniform float uT; uniform float uSeed; uniform vec3 uVSun; varying vec3 vVap; varying float vK; varying vec3 vN; varying vec3 vV; varying vec3 vWN;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
       void main(){
@@ -282,19 +325,37 @@ export function vaporSheetMaterial(): THREE.ShaderMaterial {
         float bw = fwidth(v * 61.0), k2 = 1.0 - smoothstep(0.35, 0.9, bw), k1 = 1.0 - smoothstep(0.35, 0.9, fwidth(v * 26.0));
         float n = 0.5 + (n2(vec2(v * 26.0 + uSeed, flow * 1.3)) - 0.5) * 0.55 * k1 + (n2(vec2(v * 61.0 + 7.0 + uSeed, flow * 2.7 + 3.0)) - 0.5) * 0.3 * k2
                 + (n2(vec2(v * 9.0 + uSeed, flow * 0.6 + 1.7)) - 0.5) * 0.15;
-        float reach = 0.22 + 0.62 * smoothstep(0.0, 1.1, I);
-        float chord = smoothstep(-0.035, 0.02, u) * (1.0 - smoothstep(reach * 0.35, reach, u + (n - 0.5) * 0.22));
+        // 雲團（中層、頂層）：比條紋粗的團塊，往後流動
+        float kp = 1.0 - smoothstep(0.35, 0.9, fwidth(v * 14.0));
+        float np = 0.5 + (n2(vec2(v * 14.0 + uSeed * 1.3 + L * 5.1, flow * 0.9 + L * 2.3)) * 0.7 + n2(vec2(v * 31.0 + uSeed + L * 3.7, flow * 1.9 + 5.0)) * 0.3 - 0.5) * 1.6 * kp;
+        np = clamp(np, 0.0, 1.0);
+        float reach = 0.3 + 0.75 * smoothstep(0.0, 1.1, I) + L * 0.3 * smoothstep(0.4, 1.2, I);
+        float chord = smoothstep(-0.035, 0.02, u) * (1.0 - smoothstep(reach * (L > 0.5 ? 0.6 : 0.45), reach, u + (n - 0.5) * 0.22));
+        // 拖出後緣：一條一條的尾流，往後淡掉
+        float st = 0.5 + (n2(vec2(v * 40.0 + uSeed + 3.1, flow * 0.5)) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fwidth(v * 40.0)));
+        chord *= mix(1.0, 0.2 + 1.6 * st, smoothstep(0.92, 1.05, u)) * (1.0 - smoothstep(1.1, 1.45, u));
         float q = (u - 0.05) / 0.07, lePeak = exp(-q * q);      // 前緣的白線（不用 pow：負的底數在部分顯示卡上是 NaN）
-        float span = (1.0 - 0.38 * v) * (1.0 - smoothstep(0.93, 1.0, v));      // 翼根濃、翼尖淡，最外側收掉
-        float dens = (chord * (0.55 + 0.45 * n) + lePeak * 0.45) * span;
-        float a = smoothstep(0.95 - 0.75 * I, 1.25 - 0.6 * I, dens + 0.35 * I) * (0.45 + 0.55 * min(1.0, dens));
-        a *= L < 0.5 ? 0.62 : 0.34 * (0.5 + n);
-        // 從側面平視（視線貼著翼面）會描出一條硬邊：淡一點
+        float sR = 0.35 + 0.9 * smoothstep(0.05, 0.8, I);      // 強度越大越往翼尖擴大
+        float span = (1.0 - 0.3 * v) * (1.0 - smoothstep(sR - 0.15, sR + 0.1, v)) * (1.0 - 0.7 * smoothstep(0.94, 1.0, v));
+        float dens = (chord * (0.6 + 0.4 * n) + lePeak * 0.4) * span;
+        float sh = smoothstep(0.08, 0.5, dens);
+        if (L > 0.5) sh *= 1.0 + (1.3 * np - 0.65) * 0.6;
+        sh = min(sh, 1.0);
+        float C = 0.9 * smoothstep(0.0, 0.9, I), thick = C * sh;
+        float w = L < 0.5 ? 0.45 : (L < 1.5 ? 0.35 : 0.2);
+        float a = 1.0 - pow(max(1.0 - thick, 0.0001), w);
+        // 從側面平視（視線貼著翼面）會描出一條硬邊：淡一點（浮起的兩層淡得少：側面看雲本來就厚）
         float facing = abs(dot(normalize(vN), normalize(vV)));
-        a *= 0.35 + 0.65 * smoothstep(0.0, 0.35, facing);
-        a *= min(1.0, I * 3.0);
-        vec3 col = mix(vec3(0.84, 0.88, 0.94), vec3(1.0), 0.5 + 0.5 * n);
-        gl_FragColor = vec4(col, clamp(a, 0.0, 0.9));
+        a *= L < 0.5 ? 0.35 + 0.65 * smoothstep(0.0, 0.35, facing) : 0.55 + 0.45 * smoothstep(0.0, 0.35, facing);
+        // 自身陰影：上表面朝太陽時頂層亮、下層在陰影裡（灰藍），越厚越暗，薄的邊緣透光比較亮
+        float sunFace = clamp(dot(vWN, uVSun) * 0.5 + 0.5, 0.0, 1.0), lv = L * 0.5;
+        float layerLit = sunFace * lv + (1.0 - sunFace) * (1.0 - lv);
+        float lit = (0.22 + 0.78 * layerLit) * (1.0 - 0.55 * thick) + 0.3 * (1.0 - sh);
+        if (L > 0.5) lit *= 0.8 + 0.4 * np;
+        lit = clamp(lit, 0.0, 1.0);
+        vec3 col = vec3(0.46, 0.52, 0.63) + vec3(0.54, 0.48, 0.37) * lit;
+        col *= 0.25 + 0.75 * smoothstep(-0.08, 0.2, uVSun.y);      // 夜裡不發亮
+        gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
       }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
