@@ -677,8 +677,8 @@ _dev/、_p4299/、_p4321/、_t4520.html、perf_old.html   舊的測試與對照�
   - `Effects.explosion`、`Effects.mpbm` 判斷地面爆炸、抬高動畫中心、塵土高度都改用 `surfaceBelow`。所有建築都適用。
   - 實測：測試頁在淡江大橋主塔 200 m、330 m 各放一個爆炸，兩團都在塔身中段（`docs/shots_4528/pylon_burst.jpg`）。實際發射飛彈撞擊沒有測。
 - **高空破面看到水**（導演：低於水面也不能露出水）：台北盆地、關渡一帶有些格點高程在 0 附近，原本被當成水（-2 m）。`tools/build_map_d03.py` 改成：和海不相連（相連判斷不經過河道）、地表資料也不是水的低窪地，一律至少 1 m（2,702 格）。重跑 `build_map_d03.py`、`build_d03_geo.py`、`build_d03_struct.py`。實測：測試頁從松山機場東方 7,000 m 高往西看，機場兩旁不再有水斑（`docs/shots_4528/songshan_nohole.png`）。仍有 136 格緊鄰河道的低窪格點和河相連，沒有處理。
-- **龍騰文化大樓、三重綜合運動場**（導演指定，附照片）：外形來自 OSM（`tools/build_d03_landmarks.py` → `D03_LMK.lungteng／park／trackOut／trackIn／trackFit／pitch／grass／plaza／stand`），畫在 `Viaducts.buildLungteng()`、`buildSanchong()`；原本的一般建築用 `skip` 拿掉（碰撞改用地標外形）。地標的外牆、屋頂、碰撞工具改成共用的 `Viaducts.kit()`。
-  - 龍騰文化（五股區五工六路 30 號，地址來自公司登記）：轉角修圓 7 m，淡橘粉色外牆＋每 4.2 m 一條深色直條窗（`P_LT`）、一樓玻璃、西側圓柱樓梯間、屋頂機房。【提案】10 層 36 m＋女兒牆 2.5 m（真實高度）；樓梯間半徑 6、高出屋頂 5.5；機房 16 × 11 × 5。
+- **區域3 地標大樓、三重綜合運動場**（導演指定，附照片）：外形來自 OSM（`tools/build_d03_landmarks.py` → `D03_LMK.lungteng／park／trackOut／trackIn／trackFit／pitch／grass／plaza／stand`），畫在 `Viaducts.buildLungteng()`、`buildSanchong()`；原本的一般建築用 `skip` 拿掉（碰撞改用地標外形）。地標的外牆、屋頂、碰撞工具改成共用的 `Viaducts.kit()`。
+  - 區域3 地標：轉角修圓 7 m，淡橘粉色外牆＋每 4.2 m 一條深色直條窗（`P_LT`）、一樓玻璃、西側圓柱樓梯間、屋頂機房。【提案】10 層 36 m＋女兒牆 2.5 m（真實高度）；樓梯間半徑 6、高出屋頂 5.5；機房 16 × 11 × 5。
   - 三重綜合運動場：灰色鋪面（公園外框，`P_PAVE`）、淺藍 PU 跑道（`P_TRACK`，分道線依內圈橢圓 `trackFit` 算距離，每 2.44 m 一條、8 道）、草地割草條紋（`P_TURF`）、西端 D 區藍色球場（`P_COURT`）、向日葵廣場、司令台（`P_STAND` 淡粉牆＋白色雨庇、四支柱）。`WorldView` 把公園外框 90 m 內的地形壓平到公園內最低的頂點；`TreeField` 不在跑道、司令台、廣場（外圍 4 m）種樹。【提案】鋪面離地 0.3、跑道 0.7、草地與球場 1.1；司令台一樓 3.5、雨庇底 8.5、厚 0.8。
   - 實測：測試頁截圖（`docs/shots_4528/sanchong_park.jpg`、`lungteng.jpg`），主控台沒有錯誤；夜間、一般雲模式、這兩處的效能沒有測。
 - **實測（導演電腦，Chrome，開發者分頁 `_t4528.html`）**：截圖存在 `docs/shots_4528/`（林口外牆、16 種外牆、藍霧、霧減半、白色主塔、螺旋引道、福容、防波堤）。淡江大橋淡水端角度 GPU：不透明場景 3.2 ms、大氣合成 0.59 ms、雲光線步進 9.0 ms，約 53 FPS（雲的成本在這版之前就有）。橋下角度連拍三張比對：橋下那一條平均差 1.5／255、99 百分位 9／255。主控台沒有著色器錯誤。

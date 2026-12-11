@@ -22,7 +22,7 @@ import { M3_CENTER, M3_CENTER_YAW, M3_PODIUM, M3_WINGS, m3WingThick, m3WingXZ, t
  *     背光面沒有天光加強（比旁邊的樓黑）、窗燈 2.2 倍經色調對應後整片過曝。
  *   改成和城市建築同一套光照：Lambert、不經色調對應、雲影、gk（WorldView.prepGround）、牆面與朝下的面天光 × CITY_SHADE（去飽和 22%）；
  *     反射率對齊高架地標（白色石材 0.62、白色飾帶 0.6、屋頂金屬板 0.47、玻璃 0.03～0.15＋鍍膜玻璃的菲涅耳天空反射 F0 = 0.18）；
- *     夜間：窗燈 1.4 × 路燈開關（白天 0）、石材與白色飾帶從地面往上打燈（和龍騰文化同一套，較弱）、屋簷底面被燈照亮、招牌內照。
+ *     夜間：窗燈 1.4 × 路燈開關（白天 0）、石材與白色飾帶從地面往上打燈（和區域3 地標同一套，較弱）、屋簷底面被燈照亮、招牌內照。
  */
 const _p = new THREE.Vector3();
 
@@ -269,7 +269,7 @@ export class ConferenceView {
         diffuseColor.rgb *= uAlb * uDim;
         diffuseColor.rgb = desScorch(diffuseColor.rgb, uDesSc, vCwp);      // 45.44：焦黑損毀貼圖（和城市建築、橋共用）`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        // 46.52：夜間：石材、白色飾帶、屋簷底面被地面往上打的燈照亮（暖白，越高越暗；龍騰文化是 0.45 + 0.9·e^(−h/14)，這裡較弱）；招牌內照
+        // 46.52：夜間：石材、白色飾帶、屋簷底面被地面往上打的燈照亮（暖白，越高越暗；區域3 地標是 0.45 + 0.9·e^(−h/14)，這裡較弱）；招牌內照
         if (uLamp > 0.0) {
           float hk = max(vCwp.y - uBaseY, 0.0);
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.88, 0.72) * (0.3 + 0.75 * exp(-hk / 14.0)) * uFlood * uLamp * uDim;
