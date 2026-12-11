@@ -13,7 +13,7 @@ import { MAIN_PROFILE_B64 } from './d03MainProfileData';
  *   - 高精緻範圍裡只畫在地形上（roads.png）的主要道路：地形照設計高整平（路面寬內的地形三角形頂點設成設計高 − 0.05 m，mainGradeGrid）。
  *   - 壓地形：路面寬內地形會冒出路面的地方，蓋到路面的每個地形三角形的三個頂點，壓到「路面沿路方向延伸到那個頂點的高 − 0.6 m」以下
  *     （三角形內插後整個路面寬都在地形上面）。本體網格（WorldView、tools 的 roadModel）查 mainPressGrid；外圈直接改 OUTER.sb（mainPressOuter）。
- *   - 46.xx：台64 觀音山交流道、八里二交流道（台61 交會）原本畫在地形上（roads.png）的主線、匝道改成獨立的地面路面（記錄 6，
+ *   - 46.78：台64 觀音山交流道、八里二交流道（台61 交會）原本畫在地形上（roads.png）的主線、匝道改成獨立的地面路面（記錄 6，
  *     加在本體路面最後面；高度 = 設計縱斷面，在路寬內的地形之上，不壓地形；離地高的地方 OuterRoads 畫擋土牆／橋）。
  *     高架的記錄（S、R）用原本的點數＋頭尾找線（S273／S278 起點、點數一樣）。
  *   globalThis.__AZR_MAINPROF = 'off'：不套用（工具量「修改前」用）。
@@ -74,7 +74,7 @@ export function applyMainRoads(lines: { p: Float32Array; dz?: MProf }[], which: 
   for (const r of data().g) { if (r.which !== w) continue; const L = lines[r.li];
     if (!L || L.p.length / 2 !== r.n || Math.abs(L.p[0] - r.x0) > 0.2 || Math.abs(L.p[1] - r.z0) > 0.2) continue;
     L.dz = r; hit++; }
-  // 46.xx：原本畫在地形上（roads.png）的台64 路段（八里交流道、台61 交會、五股端）改成獨立的地面路面（加在本體路面的最後面，高度 = 設計縱斷面）
+  // 46.78：原本畫在地形上（roads.png）的台64 路段（八里交流道、台61 交會、五股端）改成獨立的地面路面（加在本體路面的最後面，高度 = 設計縱斷面）
   if (which === 'body') for (const q of data().n) {
     const P = q.pts, m = P.length / 3, p = new Float32Array(m * 2), S = new Float64Array(m);
     for (let i = 0; i < m; i++) { p[i * 2] = P[i * 3]; p[i * 2 + 1] = P[i * 3 + 1]; if (i) S[i] = S[i - 1] + Math.hypot(P[i * 3] - P[i * 3 - 3], P[i * 3 + 1] - P[i * 3 - 2]); }
@@ -89,7 +89,7 @@ type SLine = { pts: Float32Array; kind: number; w: number; main: number };
 export function applyMainStruct(lines: SLine[]) {
   const D = data(); if (off()) return; let miss = 0; const done = new Map<SLine, boolean[]>();      // 設計過的線 → [頭、尾在設計範圍內]
   const sk = (n: number, x: number, z: number, x1: number, z1: number) => n + ',' + Math.round(x * 10) + ',' + Math.round(z * 10) + ',' + Math.round(x1 * 10) + ',' + Math.round(z1 * 10), bySig = new Map<string, SLine>();      // 原本的點數、起點 → 線（設計會加密，先記下來）
-  for (const l of lines) if (l.pts.length >= 8) bySig.set(sk(l.pts.length / 4, l.pts[0], l.pts[1], l.pts[l.pts.length - 4], l.pts[l.pts.length - 3]), l);      // 46.xx：加終點（有起點、點數都一樣的兩條線）
+  for (const l of lines) if (l.pts.length >= 8) bySig.set(sk(l.pts.length / 4, l.pts[0], l.pts[1], l.pts[l.pts.length - 4], l.pts[l.pts.length - 3]), l);      // 46.78：加終點（有起點、點數都一樣的兩條線）
   for (const r of D.s) {
     const l = bySig.get(sk(r.n, r.x0, r.z0, r.x1, r.z1)); if (!l) { miss++; continue; }
     const P = l.pts, n = P.length / 4, out: number[] = [];

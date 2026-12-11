@@ -150,7 +150,7 @@ def ramp_fix(D, fn, EL):
                 us0 = fn[L['id']][0]
                 if (us0[-1] >= ln - 0.5) if end else (us0[0] <= 0.5): continue
             q = P[-1] if end else P[0]; x, z, ye = q[0], q[1], max(q[2], q[3] + 0.1)
-            if n_zone(x, z) and any(math.hypot(x - xe, z - ze) <= 1.0 for (xe, ze) in fend): continue      # 46.xx：1 m 內有設計範圍內的線端點：載入時的接點漸變（applyMainStruct）會接上，不要再加一次（S66 接 S70 差 4.5 m）
+            if n_zone(x, z) and any(math.hypot(x - xe, z - ze) <= 1.0 for (xe, ze) in fend): continue      # 46.78：1 m 內有設計範圍內的線端點：載入時的接點漸變（applyMainStruct）會接上，不要再加一次（S66 接 S70 差 4.5 m）
             best = None
             for (k, i) in segs.get((int(math.floor(x / 64)), int(math.floor(z / 64))), []):
                 if k == L['id']: continue
@@ -188,7 +188,7 @@ def join_fix(fn, EL):
             for gz in (-1, 0, 1):
                 for b in grid.get((int(a[2] // 8) + gx, int(a[3] // 8) + gz), []):
                     if b[0] == a[0] or (b[0], a[0]) in done: continue
-                    if math.hypot(a[2] - b[2], a[3] - b[3]) > 3 or -(a[4] * b[4] + a[5] * b[5]) < -0.2: continue      # 46.xx：斜接（Y 形）也對齊
+                    if math.hypot(a[2] - b[2], a[3] - b[3]) > 3 or -(a[4] * b[4] + a[5] * b[5]) < -0.2: continue      # 46.78：斜接（Y 形）也對齊
                     dy = a[6] - b[6]
                     done.add((a[0], b[0]))
                     if abs(dy) < 0.05: continue
@@ -202,7 +202,7 @@ def join_fix(fn, EL):
 
 
 def mid_switch(a, b):
-    """46.xx：台64 畫的路（改獨立路面）和別的線之間換手，而且換手點在那條線的中間（離兩端 30 m 以上）：
+    """46.78：台64 畫的路（改獨立路面）和別的線之間換手，而且換手點在那條線的中間（離兩端 30 m 以上）：
     參考線從畫的路跳到旁邊另一條路（例：五股端西行跳到東行的 S2199）——設計在這裡斷開（畫的路那一端照畫的高）"""
     fa, fb = id(a) in NFREE, id(b) in NFREE
     if fa == fb: return False
@@ -236,17 +236,17 @@ def runs_of(S):
 
 # 載入時套用設計的路。46.74：國道 1／3／5 號有設計但不套用（套上去 audit 斷點 0 → 12～27：交流道匝道、隧道引道、畫的路接點對不上，這版沒解決）
 APPLY = set((os.environ.get('MD_APPLY') or ','.join(['台64線', '台9線北宜公路', '台2甲陽金公路', '台61線'])).split(','))
-HOLD_ZONES = [      # (x, z, 半徑)：台61 幾個高架接畫的路、台2甲 幾個接點、台9 B53689（46.xx：台64 的都拿掉了）
+HOLD_ZONES = [      # (x, z, 半徑)：台61 幾個高架接畫的路、台2甲 幾個接點、台9 B53689（46.78：台64 的都拿掉了）
     (-2159, 4953, 200), (-13931, 11642, 200), (-6658, 8457, 200), (2124, -339, 200),
     (23357, 23040, 200), (23788, 18747, 200), (27074, 323, 200), (28222, 5959, 200), (25856, 49067, 200)]
 if os.environ.get('MD_ZONES'): HOLD_ZONES += [tuple(q) for q in json.load(open(os.environ['MD_ZONES']))]      # 逐段接受：audit 退步的地方（自動加的）
-K_EXCL = []      # 台64 S63 接畫的路也不壓（46.xx：五股端西行 S2209 那段畫的路改成獨立路面，照壓）
+K_EXCL = []      # 台64 S63 接畫的路也不壓（46.78：五股端西行 S2209 那段畫的路改成獨立路面，照壓）
 EL_G = {}
 UNFIX = {'S2200', 'S2209', 'S2192', 'S2193'}
 SOFT = {'S2192', 'S2193'}      # 46.69 北端的長坡（7.1～7.2%）：盡量照原本的高（拉力大），只修到坡度 ≤ 7%      # 46.69 的線：S2200、S2209 頭尾高架／貼地交界（差 0.59 m）折角；S2192、S2193（北端）坡度 7.1～7.2%：一起設計
-NODESIGN = {'S1413'}      # 46.xx：不設計（只有重疊的取樣），端點照匝道處理（接到設計過的段 → 端點漸變）：S1413 起點在 B46042 上、終點併進台64 的 S436
+NODESIGN = {'S1413'}      # 46.78：不設計（只有重疊的取樣），端點照匝道處理（接到設計過的段 → 端點漸變）：S1413 起點在 B46042 上、終點併進台64 的 S436
 TWIN = []
-NFREE = set()      # 46.xx：台64 走廊畫在地形上的路段（八里交流道、台61 交會、五股端）：跟著設計、輸出成獨立的地面路面（記錄 6）
+NFREE = set()      # 46.78：台64 走廊畫在地形上的路段（八里交流道、台61 交會、五股端）：跟著設計、輸出成獨立的地面路面（記錄 6）
 
 
 def n_zone(x, z):
@@ -302,7 +302,7 @@ def design_run(name, R, done, caps, chain_end=(True, True)):
     det = (reg >= 3) & ~np.isnan(gD) & ((kind == 0) | (kind == 1))
     lb = np.where(det, np.fmax(lb, gD + 0.1), lb)
     wlb = np.where(det, 2000.0, W_B); wub = np.full(n, W_B)
-    if name == '台64線':      # 46.xx：台64 在交流道一帶路面在路寬內的地形之上（不壓地形；填方用擋土牆／橋）
+    if name == '台64線':      # 46.78：台64 在交流道一帶路面在路寬內的地形之上（不壓地形；填方用擋土牆／橋）
         gtt = np.array([p[20] if p[20] is not None else (p[6] if p[6] is not None else np.nan) for p in R], float)
         m64 = ~np.isnan(gtt) & (kind != 2) & (gtt - yc < 3.0) & ~fx & ~hpre & np.array([n_zone(p[1], p[2]) and p[5] not in UNFIX for p in R])      # 只在八里交流道、台61 交會（別處照舊：路塹壓地形）；原本就深挖的地方不加
         lb = np.where(m64, np.fmax(lb, gtt + 0.15), lb); wlb = np.where(m64, 2000.0, wlb)
@@ -419,7 +419,7 @@ def main():
         for C in D['roads'].get(name, []):
             for p in C['S']:
                 if p[5] in fix46: p[14] = 1
-                if p[5] in UNFIX: p[14] = 0; p[15] = 0      # 46.xx：S2200（46.69 的 28 m 接段）末兩點高架／貼地交界（差 0.59 m）在路面上折 0.75 m：一起設計（設計過的高架不會貼地）
+                if p[5] in UNFIX: p[14] = 0; p[15] = 0      # 46.78：S2200（46.69 的 28 m 接段）末兩點高架／貼地交界（差 0.59 m）在路面上折 0.75 m：一起設計（設計過的高架不會貼地）
     print('46.69 regrade 固定', sorted(fix46))
     # 46.74：套用後 audit 還有斷點的地方（交流道：高架接畫在地形上的路、兩條路的接點）——這版不設計，照原本的高、不壓地形
     #   （畫在地形上的路就是地形本身，壓地形的網格 36～72 m，壓路帶會連帶壓低旁邊畫的路；高架端點改高就和畫的路對不上）
@@ -455,7 +455,7 @@ def main():
                     yo = p[3] if p[3] is not None else float(yy)
                     if p[5] and p[5] != 'P' and p[4] in (0, 1, 3):
                         Lk = float(EL[p[5]].get('len') or 0) if p[5] in EL else 0.0
-                        ce = (p[5], 0) if p[13] <= 0.05 else ((p[5], 1) if Lk and p[13] >= Lk - 0.05 else None)      # 46.xx：投影夾在線頭尾的取樣（已經過了端點）只用第一個（不然好幾個不同的設計高平均在同一點 → 折角）
+                        ce = (p[5], 0) if p[13] <= 0.05 else ((p[5], 1) if Lk and p[13] >= Lk - 0.05 else None)      # 46.78：投影夾在線頭尾的取樣（已經過了端點）只用第一個（不然好幾個不同的設計高平均在同一點 → 折角）
                         rec = (p[13], float(yy), yo, 1, (name, ci)); lst = cur.setdefault(p[5], [])
                         if ce is None: lst.append(rec)
                         elif ce[1] == 1:      # 尾：第一個（最靠近端點）
@@ -544,7 +544,7 @@ def main():
         return None
     fn = {}        # 段 id → (us, 設計 yy, 原本 yo)：匝道端點用
     fixed_el = {p[5] for name in ORDER for C in D['roads'].get(name, []) for p in C['S'] if p[14] == 1 and p[5]}
-    fixed_el |= fix46      # 46.xx：參考線最後幾點改標成 S2200 之後，S277 自己沒有取樣了（只剩重疊的），一樣固定      # 隧道、46.69 的新線：不輸出（不動）
+    fixed_el |= fix46      # 46.78：參考線最後幾點改標成 S2200 之後，S277 自己沒有取樣了（只剩重疊的），一樣固定      # 隧道、46.69 的新線：不輸出（不動）
     for k, v in dsg.items():
         if k in fixed_el or k in DROP or k in NODESIGN: continue
         E = EL[k]; v.sort()
@@ -571,7 +571,7 @@ def main():
         if E['k'] != 'A' and 0.5 < us[0] < 120 and len(us) > 3:
             j = min(len(us) - 1, int(np.searchsorted(us, us[0] + 20))); g = (yy[j] - yy[0]) / max(1e-6, us[j] - us[0])
             ex = np.arange(0.0, us[0] - 0.5, 4.0); ye_ = yy[0] - g * (us[0] - ex)
-            fy = fixed_end_y(E['x'][0], E['z'][0], k) if n_zone(E['x'][0], E['z'][0]) else None      # 46.xx：頭接到不設計的線（S72 尾、S70 頭）：直線接到那條線端點的高，不外插
+            fy = fixed_end_y(E['x'][0], E['z'][0], k) if n_zone(E['x'][0], E['z'][0]) else None      # 46.78：頭接到不設計的線（S72 尾、S70 頭）：直線接到那條線端點的高，不外插
             if fy is not None: ye_ = fy + (yy[0] - fy) * ex / us[0]
             us = np.concatenate([ex, us]); yy = np.concatenate([ye_, yy]); yo2 = np.concatenate([np.full(len(ex), np.nan), yo2])
         if E['k'] != 'A' and 0.5 < L_el - us[-1] < 120 and len(us) > 3:
@@ -646,7 +646,7 @@ def main():
                     fn[k] = (us_, yy_ + E_['d'] * (1 - t_), yo_, c_)      # 直線漸變（最陡 = d / bl；S278 整段要多爬 4 m）
                 elif E_['sig']:
                     sg = E_['sig']; enc.put(5, int(sg[0]), dm(sg[1]), dm(sg[2]), dm(sg[3]), dm(sg[4]), E_['end'], int(round(E_['d'] * 100)), dm(bl)); nrec['R'] += 1
-    # 46.xx：台64 交流道一帶只設計了一部分的線（S73 前 190 m 跟著 S71、S58 尾段台61 設計）：設計範圍外回到原本的高的漸變寫進設計
+    # 46.78：台64 交流道一帶只設計了一部分的線（S73 前 190 m 跟著 S71、S58 尾段台61 設計）：設計範圍外回到原本的高的漸變寫進設計
     #   （載入時的漸變長 = 高差 / 5%，最陡 7.5% 再加上原本的坡度會超過 8%）：漸變長照「原本的坡度 + 漸變最陡 ≤ 7%」
     nbl = 0
     for k in list(fn):
@@ -685,7 +685,7 @@ def main():
         sig = E['sig']
         if E['k'] == 'G': enc.put(0, 0 if E['which'] == 'B' else 1, E['li'], sig[0], dm(sig[1]), dm(sig[2])); nrec['G'] += 1
         elif E['k'] == 'A': enc.put(2, E['bi'], E['e']); nrec['A'] += 1
-        else: enc.put(1, sig[0], dm(sig[1]), dm(sig[2]), dm(sig[3]), dm(sig[4])); nrec['S'] += 1      # 46.xx：加終點（S273／S278 起點、點數都一樣）
+        else: enc.put(1, sig[0], dm(sig[1]), dm(sig[2]), dm(sig[3]), dm(sig[4])); nrec['S'] += 1      # 46.78：加終點（S273／S278 起點、點數都一樣）
         enc.put(dm(s0), int(round(h * 100)), m); enc.curve(Yq)
     # 接到設計過的段的高架匝道（沒設計的 S 線）：端點高差在端點附近漸變（R）
     ramps = ramp_fix(D, fn, EL)
@@ -695,7 +695,7 @@ def main():
     # 畫在地形上的路段 → 地形整平線（P）
     for L in plines:
         kp = dp3(L['P'], 0.3, 0.02); enc.put(3, dm(L['hw'])); enc.poly(L['P'][kp]); nrec['P'] += 1
-    # 46.xx：台64 走廊畫的路 → 獨立地面路面（記錄 6：半寬、[x, z, 設計高] 折線）
+    # 46.78：台64 走廊畫的路 → 獨立地面路面（記錄 6：半寬、[x, z, 設計高] 折線）
     nn = 0; NEND = []
     for C in D['roads'].get('台64線', []):
         S_ = C['S']; i = 0
@@ -765,7 +765,7 @@ def main():
         kp = dp3(P, 1.0, 0.08); nkp += len(kp); enc.put(4, dm(hw)); enc.poly(P[kp]); nrec['K'] += 1
     errs.sort(reverse=True); print('內插誤差 > 0.1 m 的段', len(errs), errs[:12])
     b64 = base64.b64encode(bytes(enc.b)).decode()
-    hdr = ('/**\n * tools/d03_roads/main_design.py 產生（46.xx）：七條主要道路的設計縱斷面（格式見 d03MainProfile.ts 的 decode）。\n */\n')
+    hdr = ('/**\n * tools/d03_roads/main_design.py 產生（46.78）：七條主要道路的設計縱斷面（格式見 d03MainProfile.ts 的 decode）。\n */\n')
     ts = hdr + "export const MAIN_PROFILE_B64 = '" + b64 + "';\n"
     open(out_ts, 'w', encoding='utf8', newline='\n').write(ts)
     print('記錄', nrec, '壓地形點', nkp, 'CR 最大誤差', round(maxerr, 3), 'm', 'TS', len(ts) // 1024, 'KB')
