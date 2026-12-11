@@ -8,6 +8,7 @@ import { regFx } from './fxOrder';
 import type { Sim, SimEvent } from '../game/Sim';
 import type { Aircraft } from '../game/Aircraft';
 import { buildAircraftModel, AircraftModel } from './models';
+import { wingVaporIntensity } from './wingVapor';
 import { Effects, FX_TAG } from './Effects';
 import { GroundView } from './GroundView';
 import { StingrayView } from './StingrayView';
@@ -634,32 +635,50 @@ export class GameView {
         _p.set(w[0], w[1], w[2]).multiplyScalar(sc).applyQuaternion(_vq).add(ac.pos);
         fx.trail(ac.id * 4 + wi, _p, tipK(Math.sign(w[0]) || 1));
       });
-      // ---- 機翼上方的凝結雲：由攻角與空速驅動，貼著機翼、跟著飛機一起走，攻角越大越濃；低速（例如 PSM）幾乎沒有。
-      // 第 40.7 版：濃度與範圍加強到約三倍（沿翼展的噴發點 3 → 5、每團更濃更大、停留稍久）
-      const spK = clamp((s.speed - 125) / 110, 0, 1);
-      // 第 41.18 版：不只 High-G——一般拉桿、氣動負荷大一點（約四成五最大過載起）就會出現，越大越濃；High-G 時最大最明顯
-      const ldV = clamp((nG - ac.def.maxG * 0.45 * (1 - 0.25 * clamp(qn - 0.6, 0, 1))) / (ac.def.maxG * 0.4), 0, 1);
-      const wk = spK * Math.min(1.3, Math.max(clamp((s.alpha / DEG - 7) / 11, 0, 1), ldV * 0.85) * (s.highG ? 1.35 : 1) + (s.highG ? 0.25 : 0)) * clamp(hum, 0.8, 1.25);
-      const puff = () => fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2.5), s.vel.z * 0.93 + rand(-1, 1), rand(0.2, 0.36), 2.0, 5.4, 1, 1, 1, Math.min(0.9, 0.62 * wk), 0.6);
+      // ---- 機翼上方的凝結雲（第 46.xx 版重做，導演：「為什麼不整片機翼的迎風面都做好呢?」）
+      //   以前沿前緣 7 個點各噴一顆圓形煙團，量不到的段就跳過 → 每側只剩一兩團。現在是貼著整片機翼上表面的網格（models.ts 的 vaporSheets，
+      //   從模型量出翼根到翼尖、前緣到後緣；F-14 外翼那一片掛在可動主翼上，跟著後掠），濃淡由著色器依強度決定：
+      //   前緣、翼根最濃，往後緣淡；強度越大，凝結的範圍從翼根前緣擴大到翼尖、往後緣延伸。
+      //   強度連續地隨過載、攻角、濕度、空速變化（wingVaporIntensity），左右翼各自算（滾轉時上升那一側的機翼負荷大）。
+      //   另外在網格的中後段隨機位置放出細小的水氣（整片翼展上隨機分布，不是固定點），往後拖出翼面，增加立體感。
+      const vs = m.vaporSheets;
+      const vI = (m as any).vaporI || ((m as any).vaporI = [0, 0]);
+      for (let si = 0; si < 2; si++) {
+        const side = si ? 1 : -1;
+        const target = wingVaporIntensity({ nG: Math.max(0, nG - side * rollG * 0.6), alphaDeg: s.alpha / DEG, hum, speed: s.speed, maxG: ac.def.maxG, qn, highG: !!s.highG, alt: ac.pos.y }) * clamp(0.85 + 0.15 * flick, 0, 1.2);
+        vI[si] += (target - vI[si]) * Math.min(1, dA * (target > vI[si] ? 9 : 4));      // 出現快、消散慢一點
+      }
+      if (vs) {
+        for (let si = 0; si < 2; si++) { const u = vs.mats[si].uniforms; u.uI.value = vI[si]; u.uT.value = (u.uT.value + dA * (1.2 + s.speed / 160)) % 1000; }
+        for (const me of vs.meshes) me.visible = vI[me.userData.side < 0 ? 0 : 1] > 0.015;
+      }
+      const wk = Math.max(vI[0], vI[1]);
       if (wk > 0.05) {
-        if (m.vapor && m.vapor.length) {
-          // 第 41.9 版：沿著這架飛機實際的機翼前緣噴發（從模型量出來，F-14 會跟著後掠移動）
+        if (vs) {
           m.group.updateMatrixWorld(true);
-          for (const o of m.vapor) { o.getWorldPosition(_p); _p.x += rand(-0.25, 0.25); _p.z += rand(-0.25, 0.25); puff(); }
-        } else for (const w of an.wingtips) {
-          for (const f of [0.2, 0.32, 0.44, 0.56, 0.68]) {
-            _p.set(w[0] * f + rand(-0.3, 0.3), w[1] + 0.5, w[2] * 0.3 + rand(-0.9, 1.0)).multiplyScalar(sc).applyQuaternion(_vq).add(ac.pos);
-            puff();
+          const n = Math.min(6, Math.floor((10 + 50 * wk) * dA + Math.random()));
+          for (let j = 0; j < n; j++) {
+            const me = vs.meshes[(Math.random() * vs.meshes.length) | 0], k = vI[me.userData.side < 0 ? 0 : 1];
+            if (k < 0.12 || !me.parent) continue;
+            const P = me.geometry.getAttribute('position'), A = me.geometry.getAttribute('aVap');
+            const i = (Math.random() * P.count) | 0;
+            if (A.getZ(i) > 0.5 || A.getX(i) > 0.15 + 0.45 * Math.min(1, k)) continue;      // 只從貼皮那一層、已經凝結的範圍裡放
+            _p.fromBufferAttribute(P, i).applyMatrix4(me.matrixWorld);
+            const sz = rand(0.5, 1.0) * (1.3 - 0.5 * A.getY(i));      // 翼根的水氣大一點
+            fx.smoke.emit(_p, s.vel.x * 0.9 + rand(-0.6, 0.6), s.vel.y * 0.9 + rand(0, 1.5), s.vel.z * 0.9 + rand(-0.6, 0.6), rand(0.18, 0.34), sz, sz * 2.4, 1, 1, 1, Math.min(0.55, 0.38 * k), 0.6);
           }
+        } else for (const w of an.wingtips) {      // 量不到機翼（不該發生）：沿翼尖連線的內側隨機位置
+          const f = rand(0.15, 0.85);
+          _p.set(w[0] * f, w[1] + 0.4, w[2] * f + rand(-0.6, 0.6)).multiplyScalar(sc).applyQuaternion(_vq).add(ac.pos);
+          fx.smoke.emit(_p, s.vel.x * 0.93, s.vel.y * 0.93 + rand(0, 2), s.vel.z * 0.93, rand(0.2, 0.32), 1.2, 3.2, 1, 1, 1, Math.min(0.7, 0.5 * wk), 0.6);
         }
       }
-      // 第 41.28 版：尾翼、鴨翼上的凝結雲。現實中水平尾翼與鴨翼本身也在產生升力（拉桿時尾翼、鴨翼的負荷很大），
-      //   垂直尾翼則泡在機翼邊條（LERX）渦流裡——F/A-18、F-16 大攻角時常看到雲氣打在垂直尾翼上。
-      //   用同一個濃度（只要達到凝結條件，不限 High-G），尾翼稍淡、範圍較小
+      // 第 41.28 版：垂直尾翼上的凝結雲。垂直尾翼泡在機翼邊條（LERX）渦流裡——F/A-18、F-16 大攻角時常看到雲氣打在垂直尾翼上。
+      //   （水平尾翼、鴨翼本身也在產生升力，第 46.xx 版起和主翼一樣是貼著上表面的整片網格）
       if (wk > 0.05 && m.vapor2) {
         m.group.updateMatrixWorld(true);
         for (const vv of m.vapor2) {
-          const kk = vv.kind === 'rud' ? 0.55 : vv.kind === 'canard' ? 0.95 : 0.75;
+          const kk = vv.kind === 'rud' ? 0.55 : 0.75;
           if (Math.random() > 0.35 + 0.65 * Math.min(1, wk)) continue;
           vv.o.getWorldPosition(_p); _p.x += rand(-0.2, 0.2); _p.z += rand(-0.2, 0.2);
           fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2), s.vel.z * 0.93 + rand(-1, 1), rand(0.18, 0.3), 1.5, 4.2, 1, 1, 1, Math.min(0.85, 0.58 * wk * kk), 0.6);
