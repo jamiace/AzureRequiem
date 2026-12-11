@@ -1343,70 +1343,26 @@ export class WorldView {
           d3TnD += w * (texNTA(tD3N, un, Li, gx, gy).xyz * 2.0 - 1.0);
           d3Ws += w;
         }
-        // 第 45.27 版：週期性的色帶 [c0, c1]（週期 P）在一個像素（寬 fw）裡佔的比例：像素裡的盒狀濾波（精確的反鋸齒，遠處自然收斂成平均值，不會閃、不會有摩爾紋）
-        float pgBand(float c, float c0, float c1, float P, float fw) {
-          fw = max(fw, 1e-3); float w = c1 - c0, a = c - c0 - fw * 0.5, b = c - c0 + fw * 0.5;
-          float Fa = floor(a / P) * w + clamp(a - floor(a / P) * P, 0.0, w), Fb = floor(b / P) * w + clamp(b - floor(b / P) * P, 0.0, w);
-          return clamp((Fb - Fa) / fw, 0.0, 1.0);
-        }
-        // 不重複的單一色帶 [c0, c1]
+        // 不重複的單一色帶 [c0, c1]：在一個像素（寬 fw）裡佔的比例（盒狀濾波，遠處自然收斂成平均值，不會閃）
         float pgSpan(float c, float c0, float c1, float fw) { fw = max(fw, 1e-3); return clamp((min(c + fw * 0.5, c1) - max(c - fw * 0.5, c0)) / fw, 0.0, 1.0); }
         /**
-         * 第 45.27 版：台北港的鋪面（單位和 d3Sat 一樣：線性反射率 × 2.5）。照港區主軸（北側 −15°、南側 −27°，和 Port03.ts 的貨櫃堆同一套格子）：
-         *   碼頭邊 60 m：淺色水泥，岸邊一條黃色警戒線，兩道起重機軌道（離岸約 22 m、52 m）；
-         *   60～420 m：貨櫃堆場（較深的灰），每一格 14 m × 3 m 的格位白線，每 5 格 × 17 列一個區塊，區塊之間是柏油車道（白色虛線、黃色邊線）；
-         *   420 m 以後：後線倉儲區（水泥、7.5 m 一塊的伸縮縫、每 240 m × 160 m 一條柏油道路）。
-         *   【提案】各區的寬度、反射率、標線尺寸（照外形放大 2 倍的比例）
+         * 台北港的鋪面（單位和 d3Sat 一樣：線性反射率 × 2.5），只依「離水邊多遠」（dW）分帶，不再有寫死的港區主軸與原點：
+         *   45.28（導演：世界上不會有這種斜的道路格子）起堆場、後線就不畫格線；46.xx（導演：台北港的貨櫃、吊車要根據新的地圖去調整）
+         *   貨櫃與岸橋改照真實資料（d03TaipeiPort.ts）後，把只為斜格子留著的主軸（−15°／−27°）、原點 (−7300, 3000)／(−7300, 7100) 與格位、車道的計算拿掉。
+         *   碼頭邊 0～42 m：淺色水泥，岸邊一條黃色警戒線，兩道岸橋軌道（照 tools/d03_port/taipei_port.py 的擺法：海側的腳離岸 8 m、陸側再往內 30 m），
+         *   42 m 一條白線（貨櫃場從離水 44 m 開始）；再往內是一般水泥鋪面。【提案】反射率、標線尺寸
          */
-        // Port03.ts 的 hash2（整數雜湊，和 JavaScript 的結果完全一樣）：哪些區塊堆了貨櫃
-        float pgHash(float i, float j, float k) {
-          uint h = uint(int(i)) * 374761393u + uint(int(j)) * 668265263u + uint(int(k)) * 2147483647u;
-          h = (h ^ (h >> 13u)) * 1274126177u; h ^= h >> 16u;
-          return float(h) / 4294967296.0;
-        }
-        vec3 portGround(vec2 xz, float dW, float dWfw, vec2 dx, vec2 dy) {
-          bool nb = xz.y < 5200.0;
-          float ax = nb ? -0.2618 : -0.4712;
-          vec2 A = vec2(cos(ax), sin(ax)), B = vec2(-A.y, A.x);
-          vec2 rel = xz - (nb ? vec2(-7300.0, 3000.0) : vec2(-7300.0, 7100.0));
-          float u = dot(rel, A), v = dot(rel, B);
-          float fu = abs(dot(dx, A)) + abs(dot(dy, A)), fv = abs(dot(dx, B)) + abs(dot(dy, B));
-          float n1 = pnoise(xz / 230.0), n2 = pnoise(xz / 41.0 + 5.1), n3 = pnoise(vec2(u / 160.0, v / 9.0) + 2.7);
-          vec3 white = vec3(1.55, 1.56, 1.52), yellow = vec3(1.5, 1.15, 0.28), paint = vec3(0.0);
-          // 水泥板的伸縮縫（7.5 m 一塊）
-          float joint = 0.0;      // 45.28：拿掉斜的伸縮縫格子
-          vec3 conc = vec3(0.54, 0.553, 0.57) * (0.88 + 0.2 * n1 + 0.08 * (n2 - 0.5)) * (1.0 - 0.2 * joint);
-          // ---- 貨櫃堆場
-          float laneV = pgBand(v, 40.5, 49.5, 51.0, fv), laneU = pgBand(u, 49.0, 63.0, 70.0, fu);
-          float lane = 1.0 - (1.0 - laneV) * (1.0 - laneU);
-          // 這一格屬於哪個區塊（和 Port03.ts 的貨櫃堆同一套編號）：有貨櫃的區塊是較深的鋪面＋格位白線，沒有的是一般水泥地（空的堆置場）
-          float iu = floor(u / 14.0 + 0.5), iv = floor(v / 3.0 + 0.5);
-          float cont = step(pgHash(floor(iu / 5.0), floor(iv / 17.0), nb ? -15.0 : -27.0), 0.72);
-          vec3 yard = mix(conc, vec3(0.38, 0.384, 0.39) * (0.88 + 0.18 * n1 + 0.1 * (n2 - 0.5)) * (0.95 + 0.08 * n3), cont);
-          vec3 asph = vec3(0.3, 0.304, 0.31) * (0.9 + 0.16 * n1 + 0.08 * (n2 - 0.5));
-          asph *= 1.0 - 0.12 * pgBand(v, 42.2, 43.6, 51.0, fv) * (1.0 - laneU) - 0.12 * pgBand(v, 46.4, 47.8, 51.0, fv) * (1.0 - laneU);      // 輪胎壓過的深色帶
-          vec3 yc = mix(yard, asph, lane);
-          float slotU = pgBand(u, 6.85, 7.15, 14.0, fu), rowV = pgBand(v, 1.4, 1.6, 3.0, fv);
-          float inBlk = (1.0 - lane);
-          float wLines = max(slotU * (1.0 - laneV), rowV * 0.45 * (1.0 - laneU)) * inBlk * cont;
-          float yLines = max(pgBand(v, 40.1, 40.5, 51.0, fv) + pgBand(v, 49.5, 49.9, 51.0, fv), pgBand(u, 48.6, 49.0, 70.0, fu) + pgBand(u, 63.0, 63.4, 70.0, fu));
-          float dash = pgBand(v, 44.85, 45.15, 51.0, fv) * pgBand(u, 0.0, 6.0, 12.0, fu) * (1.0 - laneU) + pgBand(u, 55.85, 56.15, 70.0, fu) * pgBand(v, 0.0, 6.0, 12.0, fv) * (1.0 - laneV);
-          yc = mix(yc, white * 0.9, clamp(wLines * 0.85 + dash * 0.8, 0.0, 1.0));
-          yc = mix(yc, yellow, clamp(yLines, 0.0, 1.0) * 0.6);
-          // ---- 碼頭邊（離水 0～60 m）
+        vec3 portGround(vec2 xz, float dW, float dWfw) {
+          float n1 = pnoise(xz / 230.0), n2 = pnoise(xz / 41.0 + 5.1);
+          vec3 white = vec3(1.55, 1.56, 1.52), yellow = vec3(1.5, 1.15, 0.28);
+          vec3 conc = vec3(0.54, 0.553, 0.57) * (0.88 + 0.2 * n1 + 0.08 * (n2 - 0.5));
           vec3 ap = conc * 1.04;
-          float rail = pgSpan(dW, 21.5, 22.5, dWfw) + pgSpan(dW, 51.5, 52.5, dWfw);
-          float chan = pgSpan(dW, 20.6, 23.4, dWfw) + pgSpan(dW, 50.6, 53.4, dWfw);
+          float rail = pgSpan(dW, 7.5, 8.5, dWfw) + pgSpan(dW, 37.5, 38.5, dWfw);
+          float chan = pgSpan(dW, 6.6, 9.4, dWfw) + pgSpan(dW, 36.6, 39.4, dWfw);
           ap *= 1.0 - 0.25 * chan; ap = mix(ap, vec3(0.16, 0.155, 0.15), rail * 0.8);
           ap = mix(ap, yellow, pgSpan(dW, 2.4, 3.4, dWfw) * 0.8);
-          ap = mix(ap, white * 0.85, pgSpan(dW, 60.0, 60.6, dWfw) * 0.7);
-          // ---- 後線：道路格
-          float rdU = pgBand(u, 0.0, 24.0, 240.0, fu), rdV = pgBand(v, 0.0, 24.0, 160.0, fv);
-          float rd = 1.0 - (1.0 - rdU) * (1.0 - rdV);
-          vec3 bk = mix(conc, asph, rd);
-          bk = mix(bk, white * 0.85, (pgBand(u, 11.85, 12.15, 240.0, fu) * pgBand(v, 0.0, 6.0, 12.0, fv) * (1.0 - rdV) + pgBand(v, 11.85, 12.15, 160.0, fv) * pgBand(u, 0.0, 6.0, 12.0, fu) * (1.0 - rdU)) * 0.8);
-          float kAp = 1.0 - smoothstep(58.0, 64.0, dW), kYd = smoothstep(58.0, 64.0, dW) * (1.0 - smoothstep(410.0, 440.0, dW));
-          // 45.28（導演：世界上不會有這種斜的道路格子）：堆場、後線不畫斜的格線與道路，只留水泥鋪面的深淺；碼頭邊（沿著岸線）照舊
+          ap = mix(ap, white * 0.85, pgSpan(dW, 41.7, 42.3, dWfw) * 0.7);
+          float kAp = 1.0 - smoothstep(41.0, 44.0, dW);
           return ap * kAp + conc * (1.0 - kAp);
         }
         #endif
@@ -1532,7 +1488,7 @@ export class WorldView {
               diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * mix(vec3(1.0), stage, 0.5), pc, aaP), clamp(wPad * 1.4, 0.0, 1.0));
             }
             // 第 45.27 版：台北港的鋪面（取代 45.26 版疊在衛星色上的格線；衛星影像拍的是填海中的港區）：見 portGround
-            if (uD3G.y > 0.5 && vTerW.x < -3000.0) { portK = smoothstep(0.3, 0.6, vW2.x); d3PortK = portK; if (portK > 0.0) portAlb = portGround(vTerW.xz, pgDW, pgDWfw, pgDx, pgDy); }
+            if (uD3G.y > 0.5 && vTerW.x < -3000.0) { portK = smoothstep(0.3, 0.6, vW2.x); d3PortK = portK; if (portK > 0.0) portAlb = portGround(vTerW.xz, pgDW, pgDWfw); }
           }
           #endif
           else diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(lum), det, 0.75), amt);
