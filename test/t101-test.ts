@@ -10,6 +10,7 @@ import { defaultRoster } from '../src/data/roster';
 import { PORT_TOP } from '../src/render/Buildings';
 import { Port03, TAIPEI101, T101_SC, T101_TOP, T101_SPOT_N, t101HalfW } from '../src/render/Port03';
 import { DESTRUCT, DES_RUBBLE, HIT_DMG } from '../src/world/destruct';
+import { T101F } from '../src/world/t101Fall';
 import { groundHeight } from '../src/world/terrain';
 
 let fails = 0;
@@ -23,7 +24,7 @@ const slot = (DESTRUCT as any).t101Slot as number;
 ok(slot >= 0, '101 登記成可破壞，槽 ' + slot + '（耐久 ' + DESTRUCT.hp0[slot] + ' 發）');
 ok((DESTRUCT as any).loversSlot >= 0, '情人橋也拿到槽（' + (DESTRUCT as any).loversSlot + '）：城市建築用完前面的槽也不影響地標');
 const mesh = port.group.children.find((o) => o.name === 'taipei101') as THREE.Mesh;
-ok(!!mesh && !!mesh.geometry.getAttribute('aDes'), '101 的網格帶 aDes（倒塌著色器、碰撞）');
+ok(!!mesh && !!mesh.geometry.getAttribute('aSec'), '101 的網格帶 aSec（46.xx：分節倒塌的著色器、碰撞，見 t101collapse-test）');
 
 // 飛彈從外面水平飛向塔身，用 sweepSolid 找撞到外牆的那一點（和 WeaponSystem 一樣），在那裡爆炸（size 0.8、missile）
 const dirs = [[1, 0], [0, -1], [-1, 0], [1, 0], [0, -1], [-1, 0], [1, 0], [0, -1], [-1, 0], [1, 0]];
@@ -67,8 +68,8 @@ DESTRUCT.update(1.2); T101_SC.update(); ok(T101_SC.uSpotP.value[9].w === 1 && T1
   }
   ok(B / A < 0.25, `10 發之後焦黑斑範圍佔外牆面積 ${(B / A * 100).toFixed(1)}%（不是整棟黑）`);
 }
-// 倒完：碰撞降到瓦礫堆
-DESTRUCT.update(3);
+// 倒完：碰撞降到瓦礫堆（46.xx：101 倒塌約 20 秒，見 t101Fall.ts；原址只剩下段壓垮的瓦礫，上段倒到旁邊）
+for (let t = 0; t < T101F.end + 1; t += 0.5) DESTRUCT.update(0.5);
 ok(DESTRUCT.K(slot) === 1, '倒完 K = 1');
 const ev = (sim as any).events.filter((e: any) => e.type === 'bldCollapse' && e.slot === slot);
 ok(ev.length === 1, '發出 bldCollapse（爆炸、碎片、粉塵、黑煙），size ' + (ev[0]?.size ?? 0).toFixed(2) + '，外形高 ' + (DESTRUCT.foot(slot)?.h ?? 0).toFixed(0) + ' m');

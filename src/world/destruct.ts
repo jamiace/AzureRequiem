@@ -98,6 +98,15 @@ class DestructState {
   lmN = 0;
   /** 46.58：reset() 時通知（101 清掉焦黑斑） */
   readonly onReset: (() => void)[] = [];
+  /** 46.xx：個別地標自己的倒塌時間（秒；沒有 = DES_FALL）。101 倒塌開始時依倒法算好（t101Fall.ts） */
+  readonly fallOf = new Map<number, number>();
+  /** 46.xx：每次 update 之後通知（101 的節落地時壓垮底下的城市建築） */
+  readonly onTick: (() => void)[] = [];
+  /** 46.xx：落下的重物壓垮 (x, z) 半徑 r 內的城市建築（全部倒；倒塌特效最多放 3 團，其他的在煙塵裡安靜倒下） */
+  crush(x: number, y: number, z: number, r: number) {
+    const fb = this.fxBudget; this.fxBudget = 3;
+    try { this.blast(x, y, z, r, 1e4, 0); } finally { this.fxBudget = fb; }
+  }
   /** 46.58：目前這一下傷害的爆點（onHit 用） */
   private hx = 0; private hy = 0; private hz = 0;
   reserve0() { if (this.n === 0) { this.n = 1; this.res0 = true; this.slotB[0] = -1; } }
@@ -205,13 +214,15 @@ class DestructState {
   update(dt: number) {
     this.time += dt;
     if (!this.live.length) return;
+    const FO = this.fallOf;
     for (let i = this.live.length - 1; i >= 0; i--) {
-      const s = this.live[i], t = Math.min(1, (this.time - this.t0[s]) / DES_FALL);
+      const s = this.live[i], t = Math.min(1, (this.time - this.t0[s]) / (FO.size ? FO.get(s) ?? DES_FALL : DES_FALL));
       const e = t * t * (3 - 2 * t);      // 先慢後快、最後停住
       this.k[s] = e; this.data[s * 2] = Math.round(e * 255);
       if (t >= 1) { const L = this.live, last = L.pop()!; if (i < L.length) L[i] = last; }      // 45.97：核爆一次倒上萬棟，用對調移除（splice 會變成 O(n²)）
     }
     this.tex.needsUpdate = true;
+    for (const f of this.onTick) f();
   }
   /** 45.79：倒塌特效要的外形（碎片、煙塵從哪裡冒出來）；查不到回傳 null */
   foot(slot: number): DesFoot | null {

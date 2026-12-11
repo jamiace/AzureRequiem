@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { Effects } from './Effects';
 import { rand } from '../core/math';
-import { surfaceBelow, terrainHeightSigned, TERRAIN } from '../world/terrain';
-import { DES_FALL, DES_RUBBLE, type DesFoot } from '../world/destruct';
+import { surfaceBelow, terrainHeightSigned, TERRAIN, groundHeight } from '../world/terrain';
+import { DESTRUCT, DES_FALL, DES_RUBBLE, type DesFoot } from '../world/destruct';
+import { T101F, T101F_T, T101_SECS, T101_NSEC } from '../world/t101Fall';
 
 /**
  * 第 45.79 版（導演：大樓垮下，倒下的過程要有碎片與土石煙霧）：建築、橋倒塌時的碎片與瓦礫粉塵。
@@ -14,7 +15,8 @@ import { DES_FALL, DES_RUBBLE, type DesFoot } from '../world/destruct';
  *   粒子都用 Effects 既有的粒子池（smoke、skirt：已在特效圖層、依距離分層排序、雲遮擋由 patchFxMaterial 處理）。
  *   效能：同時倒塌的棟數越多，每棟的碎片與粉塵越少（load）；碎片全場最多 CAP 塊（超過時回收最舊的）。數量、速度、大小都是【提案】。
  */
-const CAP = 700;
+/** 46.xx：101 倒塌一次要幾百塊（700 → 1200） */
+const CAP = 1200;
 const _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 interface Col { foot: DesFoot; cx: number; cz: number; sz: number; t: number; sea: boolean; chunks: number; made: number; aF: number; aG: number; aL: number }
@@ -42,7 +44,7 @@ export class CollapseFx {
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.name = 'collapseDebris';
     scene.add(this.mesh);      // 建立時就在場景裡（count = 0）：出擊前的預熱會先編譯好著色器，第一次倒塌不卡
   }
-  clear() { this.cols.length = 0; this.chunks.length = 0; this.mesh.count = 0; }
+  clear() { this.cols.length = 0; this.chunks.length = 0; this.mesh.count = 0; this.t1.t0 = -1; }
 
   /** 開始倒塌：foot = 外形（DESTRUCT.foot），pos = 爆點（沒有外形時用） */
   start(foot: DesFoot | null, pos: THREE.Vector3, size: number) {
@@ -77,6 +79,7 @@ export class CollapseFx {
 
   update(dt: number) {
     if (dt <= 0) { this.draw(); return; }
+    this.t101();
     const fx = this.fx, T = DES_FALL;
     for (let i = this.cols.length - 1; i >= 0; i--) {
       const c = this.cols[i], f = c.foot; c.t += dt;
@@ -134,6 +137,124 @@ export class CollapseFx {
     this.draw();
   }
 
+  /**
+   * 46.xx：台北 101 的倒塌特效（不靠 bldCollapse 事件：核爆不發事件，101 也要有）。時間照 T101F（DESTRUCT.time），和畫面上每一節的姿態同步：
+   *   - 開始：斷裂線上兩團爆炸、一圈往外噴的碎塊與粉塵
+   *   - 傾倒中：斷裂線（鉸點那一圈）持續噴粉塵、掉碎塊
+   *   - 解體：上段各節的接縫各噴一圈粉塵與碎塊
+   *   - 落下中：每一節表面拖出粉塵、掉碎塊（碎塊帶著那一節的速度）
+   *   - 落地：貼地往外翻滾的大片塵土（skirt）、往上衝的粉塵、往上噴的碎塊
+   *   - 下段每壓垮一節：那一層一圈往外噴的粉塵與碎塊
+   *   - 整段期間：底部往外擴散的粉塵雲（半徑隨時間變大）；倒完後瓦礫堆上慢慢往上飄的粉塵
+   *   數量、大小、顏色都是【提案】；粒子都用 Effects 既有的粒子池（特效圖層、依距離分層、雲遮擋照 patchFxMaterial），碎塊用同一個 InstancedMesh
+   */
+  private t1 = { t0: -1, last: -1, land: new Uint8Array(T101_NSEC), crush: new Uint8Array(T101_NSEC), sep: 0, aH: 0, aB: 0, aL: 0, aT: new Float64Array(T101_NSEC) };
+  private t101() {
+    const el = T101F.elapsed(), S = this.t1
+    if (el < 0) { S.t0 = -1; return; }
+    const t0 = DESTRUCT.t0[T101F.slot];
+    if (S.t0 !== t0) { S.t0 = t0; S.last = -1; S.land.fill(0); S.crush.fill(0); S.sep = 0; S.aH = S.aB = S.aL = 0; S.aT.fill(0); }
+    T101F.ensure();
+    const fx = this.fx, T = T101F_T, b = T101F.b, prev = S.last, dts = prev < 0 ? 0 : Math.max(0, Math.min(0.25, el - prev));
+    S.last = el;
+    const fresh = (te: number) => el >= te && el - te < 3;      // 事件剛發生（太久以前的就不補放）
+    // 開始
+    if (prev < 0 && el < 3) {
+      for (let k = 0; k < 2; k++) { this.t1Rim(b, -1, k ? 0.5 : -0.5, _p, _dir); fx.explosion(_p, 2.6); }
+      for (let k = 0; k < 60; k++) { this.t1Rim(b, -1, rand(-1, 1), _p, _dir); const sp = rand(18, 45); this.t1Chunk(_p, _dir.x * sp, rand(-4, 14), _dir.z * sp, rand(2.5, 8)); }
+      for (let k = 0; k < 40; k++) { this.t1Rim(b, -1, rand(-1, 1), _p, _dir); const sp = rand(10, 26), cc = rand(0.5, 0.64); fx.smoke.emit(_p, _dir.x * sp, rand(-3, 4), _dir.z * sp, rand(6, 9), rand(14, 24), rand(60, 110), cc, cc * 0.95, cc * 0.86, rand(0.55, 0.72), 1.1, 0.8); }
+    }
+    // 傾倒中：斷裂線
+    if (el < T.TILT + 0.5) {
+      S.aH += dts * 34;
+      while (S.aH >= 1) {
+        S.aH -= 1; this.t1Rim(b, -1, rand(-1, 1), _p, _dir);
+        const sp = rand(6, 18), cc = rand(0.5, 0.63);
+        fx.smoke.emit(_p, _dir.x * sp, rand(-6, 1), _dir.z * sp, rand(6, 9.5), rand(12, 20), rand(50, 95), cc, cc * 0.95, cc * 0.86, rand(0.5, 0.68), 1.1, 0.6);
+        if (Math.random() < 0.3) this.t1Chunk(_p, _dir.x * rand(3, 12), rand(-2, 4), _dir.z * rand(3, 12), rand(2, 6));
+      }
+    }
+    // 解體：上段各節的接縫
+    if (!S.sep && el >= T.TILT) {
+      S.sep = 1;
+      if (fresh(T.TILT)) for (let i = b + 1; i < T101_NSEC; i++) for (let k = 0; k < 14; k++) {
+        this.t1Rim(i, -1, rand(-1, 1), _p, _dir); const sp = rand(8, 22), cc = rand(0.52, 0.64);
+        fx.smoke.emit(_p, _dir.x * sp, rand(-4, 3), _dir.z * sp, rand(6, 9), rand(10, 18), rand(45, 85), cc, cc * 0.95, cc * 0.86, rand(0.5, 0.66), 1.1, 0.5);
+        if (k % 2 === 0) this.t1Chunk(_p, _dir.x * sp + this.t1V(i, 0, 0), rand(-2, 6) + this.t1V(i, 0, 1), _dir.z * sp + this.t1V(i, 0, 2), rand(2.5, 7));
+      }
+    }
+    // 上段：落下中拖粉塵、掉碎塊；落地
+    for (let i = b; i < T101_NSEC; i++) {
+      const q = T101_SECS[i], tl = T.TILT + T101F.tauL[i], big = Math.max(q.hw, q.h / 2) / 55;
+      if (el >= T.TILT && el < tl) {
+        S.aT[i] += dts * (6 + 10 * big);
+        while (S.aT[i] >= 1) {
+          S.aT[i] -= 1;
+          T101F.local(i, rand(-1, 1) * q.hw, rand(-1, 1) * q.h / 2, rand(-1, 1) * q.hd, _p);
+          const cc = rand(0.52, 0.66), tau = el - T.TILT;
+          fx.smoke.emit(_p, this.t1V(i, tau, 0) * 0.15, this.t1V(i, tau, 1) * 0.15, this.t1V(i, tau, 2) * 0.15, rand(5, 8), rand(10, 18) * Math.max(0.5, big), rand(40, 80) * Math.max(0.5, big), cc, cc * 0.95, cc * 0.86, rand(0.4, 0.6), 1.4, 0.4);
+          if (Math.random() < 0.3) this.t1Chunk(_p, this.t1V(i, tau, 0) * 0.8 + rand(-6, 6), this.t1V(i, tau, 1) * 0.8 + rand(-4, 4), this.t1V(i, tau, 2) * 0.8 + rand(-6, 6), rand(2, 6));
+        }
+      }
+      if (!S.land[i] && el >= tl) {
+        S.land[i] = 1;
+        if (!fresh(tl)) continue;
+        T101F.center(i, _c);
+        const bx = T101F.box(i), rx = (bx[1] - bx[0]) / 2, rz = (bx[5] - bx[4]) / 2, R = Math.max(rx, rz), gy = bx[2], k = Math.max(0.45, Math.min(1.6, R / 70));
+        for (let n = 0; n < 30; n++) {
+          const a = n / 30 * 6.283 + rand(-0.1, 0.1), ca = Math.cos(a), sa = Math.sin(a), sp = rand(22, 48) * k, s0 = rand(22, 34) * k;
+          fx.skirt.emit(_p.set(_c.x + ca * rx * 0.8, gy + s0 * 0.3, _c.z + sa * rz * 0.8), ca * sp, rand(0.5, 4), sa * sp, rand(8, 12), s0, rand(120, 200) * k, 0.56, 0.52, 0.45, rand(0.6, 0.75), 0.8, 0.3);
+        }
+        for (let n = 0; n < 16; n++) { const cc = rand(0.5, 0.62); fx.smoke.emit(_p.set(_c.x + rand(-rx, rx) * 0.7, gy + rand(5, 30), _c.z + rand(-rz, rz) * 0.7), rand(-6, 6), rand(8, 22) * k, rand(-6, 6), rand(8, 12), rand(30, 50) * k, rand(110, 180) * k, cc, cc * 0.95, cc * 0.86, rand(0.5, 0.68), 1.0, 1.5); }
+        for (let n = 0; n < 28; n++) { const a = rand(0, 6.283), sp = rand(8, 30); this.t1Chunk(_p.set(_c.x + rand(-rx, rx) * 0.8, gy + rand(4, 20), _c.z + rand(-rz, rz) * 0.8), Math.cos(a) * sp, rand(8, 30), Math.sin(a) * sp, rand(2.5, 9) * Math.min(1.3, k + 0.3)); }
+        for (let n = 0; n < 5; n++) fx.fire.emit(_p.set(_c.x + rand(-rx, rx) * 0.5, gy + rand(5, 25), _c.z + rand(-rz, rz) * 0.5), rand(-5, 5), rand(2, 8), rand(-5, 5), rand(0.5, 0.9), rand(20, 40) * k, rand(50, 90) * k, 1, 0.6, 0.25, 0.8, 1);
+      }
+    }
+    // 下段：每壓垮一節
+    for (let i = 0; i < b; i++) {
+      if (S.crush[i] || el < T101F.crushT[i]) continue;
+      S.crush[i] = 1;
+      if (!fresh(T101F.crushT[i])) continue;
+      const n = i === 0 ? 36 : 30;
+      for (let k = 0; k < n; k++) {
+        this.t1Rim(i, 1, rand(-1, 1), _p, _dir); const sp = rand(10, 28), cc = rand(0.5, 0.64);
+        fx.smoke.emit(_p, _dir.x * sp, rand(-6, 2), _dir.z * sp, rand(6, 9), rand(14, 22), rand(60, 110), cc, cc * 0.95, cc * 0.86, rand(0.55, 0.7), 1.1, 0.6);
+        if (k % 2 === 0) this.t1Chunk(_p, _dir.x * sp * 0.8, rand(2, 10), _dir.z * sp * 0.8, rand(2.5, 7));
+      }
+    }
+    // 底部往外擴散的粉塵雲（傾倒的後半到倒完後 4 秒）
+    if (el > T.TILT * 0.5 && el < T101F.end + 4) {
+      S.aB += dts * 16;
+      const R = Math.min(520, 90 + 35 * Math.max(0, el - T.TILT * 0.5));
+      while (S.aB >= 1) {
+        S.aB -= 1;
+        const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = R * rand(0.5, 1), x = T101F.ox + ca * r, z = T101F.oz + sa * r, s0 = rand(28, 42), sp = rand(10, 24);
+        fx.skirt.emit(_p.set(x, groundHeight(x, z) + s0 * 0.3, z), ca * sp, rand(0.5, 3), sa * sp, rand(9, 13), s0, rand(130, 210), 0.57, 0.53, 0.46, rand(0.5, 0.66), 0.8, 0.3);
+      }
+    }
+    // 倒完後：瓦礫堆上慢慢往上飄的粉塵（12 秒）
+    if (el > T101F.end - 2 && el < T101F.end + 12) {
+      S.aL += dts * 9 * (1 - Math.max(0, el - T101F.end) / 13);
+      while (S.aL >= 1) {
+        S.aL -= 1;
+        const i = Math.floor(rand(0, T101_NSEC - 0.001)), bx = T101F.box(i), cc = rand(0.52, 0.64);
+        fx.smoke.emit(_p.set(rand(bx[0], bx[1]), bx[3] + rand(2, 10), rand(bx[4], bx[5])), rand(-3, 3), rand(2, 5), rand(-3, 3), rand(9, 13), rand(30, 50), rand(120, 190), cc, cc * 0.95, cc * 0.86, rand(0.3, 0.42), 0.8, 2.2);
+      }
+    }
+  }
+  /** 第 i 節目前姿態的一圈外緣上的一點：side = -1 底面、1 頂面；f = 沿外緣的位置（-1～1）；dir = 往外的水平方向 */
+  private t1Rim(i: number, side: number, f: number, out: THREE.Vector3, dir: THREE.Vector3) {
+    const q = T101_SECS[i], a = (f + 1) * Math.PI, ca = Math.cos(a), sa = Math.sin(a), m = Math.max(Math.abs(ca), Math.abs(sa));
+    T101F.local(i, ca / m * q.hw, side * q.h / 2, sa / m * q.hd, out);
+    T101F.center(i, _c); dir.set(out.x - _c.x, 0, out.z - _c.z); if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0); dir.normalize();
+  }
+  /** 上段第 i 節分開後 tau 秒的速度（第 k 軸） */
+  private t1V(i: number, tau: number, k: number) { return T101F.vel(i, tau, k); }
+  private t1Chunk(p: THREE.Vector3, vx: number, vy: number, vz: number, k: number) {
+    const glass = Math.random() < 0.35, g = glass ? rand(0.3, 0.4) : rand(0.42, 0.62);
+    this.addChunk(p, vx, vy, vz, k, k * rand(0.45, 1), k * rand(0.6, 1.3), glass ? g * 0.85 : g, glass ? g * 1.12 : g * 0.97, glass ? g * 1.08 : g * 0.9);
+  }
+
   private addChunk(p: THREE.Vector3, vx: number, vy: number, vz: number, sx: number, sy: number, sz: number, r: number, g: number, b: number) {
     let ch: Chunk;
     if (this.chunks.length >= CAP) { ch = this.chunks.shift()!; }      // 全場上限：回收最舊的
@@ -186,4 +307,4 @@ export class CollapseFx {
     if (n || m.count) { m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
   }
 }
-const _dir = new THREE.Vector3();
+const _dir = new THREE.Vector3(), _c = new THREE.Vector3();

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { d03FineRaw, groundHeight, terrainHeightSigned } from '../world/terrain';
-import { DESTRUCT, DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS } from '../world/destruct';
+import { DESTRUCT } from '../world/destruct';
+import { T101F, T101F_K, T101_SECS, T101_VERT_HEAD, T101_VERT_NORMAL, T101_VERT_BODY } from '../world/t101Fall';
 import { MeshCollider, structAdd } from '../world/meshCollider';
 import { TREE_PIX } from './TreeField';
 import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
@@ -86,7 +87,7 @@ function frustum(rb: number, rt: number, h: number, y: number, col: number): THR
  *   91–101 樓往上一階階收；塔尖約 60 m。平面是四角各兩道內凹的方形；基座頂四面各有一個如意圓飾。乘 2 → 塔尖 1016 m。
  *   每個零件帶 aG（x：沿外牆的周長 m，y：1 = 玻璃帷幕、2 = 每節頂的燈帶）：著色器畫樓層線、豎框，夜間亮窗與燈帶（見 T101_FRAG）。
  */
-export const T101_K = 2, T101_TOP = 508 * T101_K;
+export const T101_K = T101F_K, T101_TOP = 508 * T101_K;
 function t101Outline(): [number, number][] {
   const a = 0.76, b = 0.88, o: [number, number][] = [];
   const c: [number, number][] = [[1, -a], [1, a], [b, a], [b, b], [a, b]];      // 一個角（+x、+z）的兩道內凹，轉 4 次
@@ -111,40 +112,54 @@ function t101Prism(ol: [number, number][], hb: number, ht: number, y0: number, h
   return g;
 }
 function t101Plain(g: THREE.BufferGeometry): THREE.BufferGeometry { g.deleteAttribute('uv'); g.setAttribute('aG', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2)); return g; }
-/** 台北 101（局部座標，地面 y = 0，已乘 T101_K） */
+/** 46.xx：每個零件標上屬於哪一節（aSec = 節 + 2，見 t101Fall.ts 的 T101_SECS） */
+function t101Sec(g: THREE.BufferGeometry, i: number): THREE.BufferGeometry { g.setAttribute('aSec', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(i + 2), 1)); return g; }
+/** 46.xx：節的底面（斷面）：倒塌分開後從下面看得到，深灰的混凝土色 */
+function t101Bottom(ol: [number, number][], hw: number, y: number): THREE.BufferGeometry {
+  const P: number[] = [], n = ol.length;
+  for (let k = 0; k < n; k++) { const [ax, az] = ol[k], [bx, bz] = ol[(k + 1) % n]; P.push(0, y, 0, ax * hw, y, az * hw, bx * hw, y, bz * hw); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  const c = new THREE.Color(0x3c3b38), m = P.length / 3, a = new Float32Array(m * 3); for (let i = 0; i < m; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('aG', new THREE.BufferAttribute(new Float32Array(m * 2), 2));
+  return g;
+}
+/** 台北 101（局部座標，地面 y = 0，已乘 T101_K）。46.xx：零件依 T101_SECS 分節（aSec），基座拆成上下兩節，每節底面補斷面 */
 function taipei101Geometry(): THREE.BufferGeometry {
   const K = T101_K, GL = 0x4f8580, GD = 0x44736e, BAND = 0xc9d0cc, parts: THREE.BufferGeometry[] = [];
   const OL = t101Outline(), SQ: [number, number][] = [[1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, z]) => [x, z] as [number, number]);
   const OCT: [number, number][] = []; for (let k = 0; k < 8; k++) OCT.push([Math.cos(k * Math.PI / 4 + Math.PI / 8), Math.sin(k * Math.PI / 4 + Math.PI / 8)]);
-  // 裙樓（購物中心）：塔的南側、6 層樓高，頂上一圈退縮
-  parts.push(t101Plain(box(150 * K, 36 * K, 90 * K, 0, 18 * K, 40 * K, 0x8e9896)));
-  parts.push(t101Plain(box(120 * K, 4 * K, 70 * K, 0, 38 * K, 40 * K, 0x7f8a88)));
-  // 基座：1–26 樓（0–110 m），底 62 m、頂 50 m 見方
-  parts.push(t101Prism(OL, 31 * K, 25 * K, 0, 110 * K, GD, 1));
+  const add = (g: THREE.BufferGeometry, i: number) => parts.push(t101Sec(g, i));
+  // 裙樓（購物中心）：塔的南側、6 層樓高，頂上一圈退縮（節 0）
+  add(t101Plain(box(150 * K, 36 * K, 90 * K, 0, 18 * K, 40 * K, 0x8e9896)), 0);
+  add(t101Plain(box(120 * K, 4 * K, 70 * K, 0, 38 * K, 40 * K, 0x7f8a88)), 0);
+  // 基座：1–26 樓（0–110 m），底 62 m、頂 50 m 見方；46.xx：拆成上下兩節（節 1、2，外形不變）
+  add(t101Prism(OL, 31 * K, 28 * K, 0, 55 * K, GD, 1), 1);
+  add(t101Prism(OL, 28 * K, 25 * K, 55 * K, 55 * K, GD, 1), 2); add(t101Bottom(OL, 28 * K, 55 * K), 2);
   // 基座頂四面的如意圓飾（直徑約 14 m，金色）
   for (let r = 0; r < 4; r++) {
     const d = new THREE.CylinderGeometry(7 * K, 7 * K, 1.6 * K, 20).toNonIndexed(); d.rotateX(Math.PI / 2); d.translate(0, 100 * K, 25.6 * K); d.rotateY(r * Math.PI / 2);
     const c = new THREE.Color(0xb8943c), m = d.getAttribute('position').count, a = new Float32Array(m * 3); for (let i = 0; i < m; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
-    d.setAttribute('color', new THREE.BufferAttribute(a, 3)); const dg = t101Plain(d), ga = dg.getAttribute('aG') as THREE.BufferAttribute; for (let i = 0; i < ga.count; i++) ga.setY(i, 3); parts.push(dg);
+    d.setAttribute('color', new THREE.BufferAttribute(a, 3)); const dg = t101Plain(d), ga = dg.getAttribute('aG') as THREE.BufferAttribute; for (let i = 0; i < ga.count; i++) ga.setY(i, 3); add(dg, 2);
   }
-  // 八節（27–90 樓）：每節 33.6 m，底 23 m、頂 27.1 m 半寬（往外 7°），節頂一圈突出的燈帶
+  // 八節（27–90 樓）：每節 33.6 m，底 23 m、頂 27.1 m 半寬（往外 7°），節頂一圈突出的燈帶（節 3–10）
   for (let i = 0; i < 8; i++) {
     const y0 = (110 + i * 33.6) * K;
-    parts.push(t101Prism(OL, 23 * K, 27.1 * K, y0, 33.6 * K - 1.4 * K, i % 2 ? GL : GD, 1));
-    parts.push(t101Prism(OL, 27.6 * K, 27.6 * K, y0 + 33.6 * K - 1.4 * K, 1.4 * K, BAND, 2));
+    add(t101Prism(OL, 23 * K, 27.1 * K, y0, 33.6 * K - 1.4 * K, i % 2 ? GL : GD, 1), 3 + i);
+    add(t101Prism(OL, 27.6 * K, 27.6 * K, y0 + 33.6 * K - 1.4 * K, 1.4 * K, BAND, 2), 3 + i);
+    add(t101Bottom(OL, 23 * K, y0), 3 + i);
   }
-  // 91–101 樓往上收（378.8–438 m）、屋頂機房（到 449 m）
+  // 91–101 樓往上收（378.8–438 m）（節 11）、屋頂機房（到 449 m）（節 12）
   const top = 110 + 8 * 33.6;
-  parts.push(t101Prism(OL, 20 * K, 19 * K, top * K, 16 * K, GL, 1));
-  parts.push(t101Prism(OL, 20.5 * K, 20.5 * K, (top + 16) * K, 1 * K, BAND, 2));
-  parts.push(t101Prism(OL, 16 * K, 15 * K, (top + 17) * K, 16 * K, GD, 1));
-  parts.push(t101Prism(OL, 16.5 * K, 16.5 * K, (top + 33) * K, 1 * K, BAND, 2));
-  parts.push(t101Prism(OL, 12 * K, 11 * K, (top + 34) * K, 25.2 * K, GL, 1));      // 到 438 m
-  parts.push(t101Prism(SQ, 8 * K, 7 * K, 438 * K, 11 * K, 0x6f7f7c, 0));        // 屋頂（449 m）
-  // 塔尖：底座＋八角細尖（449–508 m），中段兩圈環
-  parts.push(t101Prism(OCT, 4.5 * K, 3.6 * K, 449 * K, 7 * K, 0x9aa3a1, 0));
-  parts.push(t101Prism(OCT, 2.2 * K, 0.35 * K, 456 * K, 52 * K, 0xc4cbca, 0));
-  for (const y of [470, 486]) parts.push(t101Prism(OCT, 2.6 * K, 2.6 * K, y * K, 1.2 * K, 0x9aa3a1, 0));
+  add(t101Prism(OL, 20 * K, 19 * K, top * K, 16 * K, GL, 1), 11); add(t101Bottom(OL, 20 * K, top * K), 11);
+  add(t101Prism(OL, 20.5 * K, 20.5 * K, (top + 16) * K, 1 * K, BAND, 2), 11);
+  add(t101Prism(OL, 16 * K, 15 * K, (top + 17) * K, 16 * K, GD, 1), 11);
+  add(t101Prism(OL, 16.5 * K, 16.5 * K, (top + 33) * K, 1 * K, BAND, 2), 11);
+  add(t101Prism(OL, 12 * K, 11 * K, (top + 34) * K, 25.2 * K, GL, 1), 11);      // 到 438 m
+  add(t101Prism(SQ, 8 * K, 7 * K, 438 * K, 11 * K, 0x6f7f7c, 0), 12); add(t101Bottom(SQ, 8 * K, 438 * K), 12);        // 屋頂（449 m）
+  // 塔尖：底座（節 12）＋八角細尖（449–508 m）、中段兩圈環（節 13）
+  add(t101Prism(OCT, 4.5 * K, 3.6 * K, 449 * K, 7 * K, 0x9aa3a1, 0), 12);
+  add(t101Prism(OCT, 2.2 * K, 0.35 * K, 456 * K, 52 * K, 0xc4cbca, 0), 13); add(t101Bottom(OCT, 2.2 * K, 456 * K), 13);
+  for (const y of [470, 486]) add(t101Prism(OCT, 2.6 * K, 2.6 * K, y * K, 1.2 * K, 0x9aa3a1, 0), 13);
   return mergeGeometries(parts)!;
 }
 /**
@@ -192,6 +207,8 @@ export const T101_SC = {
   n: 0,
   /** 機砲、遠處的小傷害累積到 0.5 發才留一塊斑 */
   small: 0, sx: 0, sy: 0, sz: 0, sw: 0,
+  /** 46.xx：最後一下的爆點（局部座標；核爆 = 爆心）：倒向用 */
+  lx: 0, ly: 0, lz: 0,
   slot: -1,
   reset() { this.n = 0; this.small = this.sw = 0; this.uSpotN.value = 0; this.uT101Off.value = 0; for (const p of this.uSpotP.value) p.set(0, 0, 0, 0); this.uSpotE.value.fill(0); },
   /** 爆點（局部座標）投影到外牆上 */
@@ -208,6 +225,7 @@ export const T101_SC = {
   /** 受到 dmg 發的傷害，爆點 (lx, ly, lz)（局部座標） */
   hit(dmg: number, lx: number, ly: number, lz: number) {
     if (!(dmg > 0)) return;
+    this.lx = lx; this.ly = ly; this.lz = lz;
     if (dmg < 0.5) {      // 機砲彈著、範圍邊緣：累積（位置取加權平均）
       this.sx += lx * dmg; this.sy += ly * dmg; this.sz += lz * dmg; this.sw += dmg; this.small += dmg;
       if (this.small < 0.5) return;
@@ -232,7 +250,19 @@ export const T101_SC = {
   update() {
     const P = this.uSpotP.value, E = this.uSpotE.value, T = DESTRUCT.time;
     for (let i = 0; i < this.n; i++) { const a = Math.max(0, T - this.t0[i]); P[i].w = Math.max(0.001, Math.min(1, a / 1.5)); E[i] = Math.exp(-a / 4) * 0.8 + 0.2 * Math.exp(-a / 25); }
-    this.uT101Off.value = this.slot >= 0 ? Math.min(1, DESTRUCT.K(this.slot) * 3) : 0;
+    const el = T101F.elapsed(); this.uT101Off.value = el >= 0 ? Math.min(1, el / 1.5) : 0;      // 46.xx：倒塌開始 1.5 秒內燈全滅（倒塌時間變長了，不再跟 K）
+  },
+  /**
+   * 46.xx：倒塌開始時：倒向、斷裂高度。普通武器：往「焦黑斑最多的那一側」倒（每塊斑依半徑加權的水平方向），斷裂在斑的平均高度；
+   *   核爆：被爆風往爆心的反方向推倒（爆心在正上方時照斑），斷裂在爆心投影到外牆上的高度
+   */
+  fallDir(slot: number): [number, number, number] {
+    const S = this.uSpot.value; let sx = 0, sz = 0, sy = 0, sw = 0;
+    for (let i = 0; i < this.n; i++) { const p = S[i], L = Math.hypot(p.x, p.z), w = Math.max(1, p.w); if (L > 1) { sx += p.x / L * w; sz += p.z / L * w; } sy += p.y * w; sw += w; }
+    let y = sw > 0 ? sy / sw : 600;
+    if (DESTRUCT.nuked[slot]) { const L = Math.hypot(this.lx, this.lz); if (L > 30) { sx = -this.lx; sz = -this.lz; } y = Math.min(T101_TOP - 60, Math.max(240, this.ly)); }
+    if (Math.hypot(sx, sz) < 1e-3) { sx = this.lx || 1; sz = this.lz; }
+    return [sx, sz, y];
   },
 };
 const _t101P = new THREE.Vector3();
@@ -378,18 +408,23 @@ export class Port03 {
       if (D.t101Slot === undefined) {
         D.t101Slot = DESTRUCT.register({ name: 't101', bb: [X - 76 * K, Z - 32 * K, X + 76 * K, Z + 86 * K], inside: (x: number, z: number) => t101Inside(x - X, z - Z),
           floor: base, cx: X, cz: Z, r: 36 * K, top: base + T101_TOP, noClassify: true,
-          onHit: (_s: number, h: number, hx: number, hy: number, hz: number) => T101_SC.hit(h, hx - X, hy - base, hz - Z) }, 10);      // 46.58（導演指定）：10 發普通飛彈
+          onHit: (_s: number, h: number, hx: number, hy: number, hz: number) => T101_SC.hit(h, hx - X, hy - base, hz - Z),      // 46.58（導演指定）：10 發普通飛彈
+          onCollapse: (s: number) => { const [dx, dz, y] = T101_SC.fallDir(s); T101F.start(dx, dz, y); } }, 10);      // 46.xx：往受損的一側倒（t101Fall.ts）
       }
       const slot = D.t101Slot as number; T101_SC.slot = slot;
-      // 倒塌：頂點帶 aDes =（槽 + 2、離地面的高度），著色器往下壓、MeshCollider 的碰撞跟著降（和城市建築同一套）
-      { const pa = g.getAttribute('position'), ad = new Float32Array(pa.count * 2); for (let i = 0; i < pa.count; i++) { ad[i * 2] = slot >= 0 ? slot + 2 : 0; ad[i * 2 + 1] = Math.max(0, pa.getY(i)); } g.setAttribute('aDes', new THREE.BufferAttribute(ad, 2)); }
+      // 46.xx：倒塌改成分節的剛體（t101Fall.ts）：頂點帶 aSec（節 + 2），著色器照每節的矩陣移動；碰撞倒塌中改用 T101F.top（同一組矩陣）
+      T101F.init(slot, X, base, Z);
+      { const pa = g.getAttribute('position'), sa = g.getAttribute('aSec'), L: number[][] = Array.from({ length: T101_SECS.length }, () => []), seen = new Set<string>();      // 每節的頂點（落地、貼地用）
+        for (let i = 0; i < pa.count; i++) { const k = Math.round(sa.getX(i)) - 2, q = T101_SECS[k], key = k + ':' + pa.getX(i).toFixed(2) + ',' + pa.getY(i).toFixed(2) + ',' + pa.getZ(i).toFixed(2); if (seen.has(key)) continue; seen.add(key); L[k].push(pa.getX(i), pa.getY(i) - q.y0 - q.h / 2, pa.getZ(i) - q.cz); }
+        L.forEach((l, k) => T101F.setHull(k, Float32Array.from(l))); }
       g.translate(X, base, Z);
       const tm = new THREE.MeshLambertMaterial({ vertexColors: true });
       tm.onBeforeCompile = (sh) => {
-        sh.uniforms.uD3Lamp = U_D3LAMP; sh.uniforms.tDes = DES_UNIFORMS.tDes;
+        sh.uniforms.uD3Lamp = U_D3LAMP; sh.uniforms.uSecM = T101F.U.uSecM; sh.uniforms.uT101F = T101F.U.uT101F;
         sh.uniforms.uSpot = T101_SC.uSpot; sh.uniforms.uSpotP = T101_SC.uSpotP; sh.uniforms.uSpotE = T101_SC.uSpotE; sh.uniforms.uSpotN = T101_SC.uSpotN; sh.uniforms.uT101Off = T101_SC.uT101Off;
-        sh.vertexShader = DES_VERT_HEAD + 'attribute vec2 aG; varying vec2 vT101G; varying float vT101Y; varying vec3 vT101L;\n' + sh.vertexShader
-          .replace('#include <begin_vertex>', `#include <begin_vertex>\n vT101L = transformed - vec3(${X.toFixed(2)}, ${base.toFixed(2)}, ${Z.toFixed(2)}); vT101Y = vT101L.y;\n` + DES_VERT_BODY)
+        sh.vertexShader = T101_VERT_HEAD + 'attribute vec2 aG; varying vec2 vT101G; varying float vT101Y; varying vec3 vT101L;\n' + sh.vertexShader
+          .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + T101_VERT_NORMAL)
+          .replace('#include <begin_vertex>', `#include <begin_vertex>\n vT101L = transformed - vec3(${X.toFixed(2)}, ${base.toFixed(2)}, ${Z.toFixed(2)}); vT101Y = vT101L.y;\n` + T101_VERT_BODY)
           .replace('#include <project_vertex>', '#include <project_vertex>\n vT101G = aG;');
         sh.fragmentShader = `uniform float uD3Lamp; varying vec2 vT101G; varying float vT101Y; varying vec3 vT101L;
 uniform vec4 uSpot[${T101_SPOT_N}]; uniform vec4 uSpotP[${T101_SPOT_N}]; uniform float uSpotE[${T101_SPOT_N}]; uniform int uSpotN; uniform float uT101Off;
@@ -405,7 +440,8 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       };
       prepMat(tm);
       const tmesh = new THREE.Mesh(g, tm); tmesh.name = 'taipei101';
-      tmesh.onBeforeRender = () => T101_SC.update();
+      tmesh.frustumCulled = false;      // 46.xx：倒下來的節會落在原本的外接球以外
+      tmesh.onBeforeRender = () => { T101F.ensure(); T101_SC.update(); };
       this.group.add(tmesh);
       this.boxes.push({ x: TAIPEI101.x, z: TAIPEI101.z, r: 31 * T101_K, top: gh + T101_TOP });
     }
@@ -417,7 +453,7 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
    *   原本是以中心為準的正方形（起重機 52 m 見方、101 只有 72 m 見方）：起重機的懸臂、門架腳，101 的裙樓都在方框外，子彈、飛彈直接穿過去。
    *   貨櫃堆場照舊用障礙格（本來就是照每一排的高度畫進去的）。
    */
-  private cols: { c: MeshCollider; ds?: number }[] = [];
+  private cols: { c: MeshCollider; ds?: number; t101?: boolean }[] = [];
   private inst: { c: MeshCollider; inv: THREE.Matrix4; bb: number[] }[] = [];
   private buildColliders() {
     const lovers = (DESTRUCT as any).loversSlot as number | undefined;
@@ -435,7 +471,7 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           this.inst.push({ c: local, inv, bb: [bb.min.x, bb.min.z, bb.max.x, bb.max.z] });
           structAdd(bb.min.x, bb.min.z, bb.max.x, bb.max.z, local.maxY * MI.elements[5] + MI.elements[13]);      // 45.89：起重機 ×PORT_K 後要乘上縮放
         }
-      } else this.cols.push({ c: new MeshCollider([{ g: o.geometry, m: o.matrixWorld.clone() }], 3, { under: o.name === 'loversBridge' }), ds: o.name === 'loversBridge' && lovers !== undefined && lovers >= 0 ? lovers : undefined });
+      } else this.cols.push({ c: new MeshCollider([{ g: o.geometry, m: o.matrixWorld.clone() }], 3, { under: o.name === 'loversBridge' }), ds: o.name === 'loversBridge' && lovers !== undefined && lovers >= 0 ? lovers : undefined, t101: o.name === 'taipei101' || undefined });
     }
     // 原本的方框（起重機、燈塔、101、情人橋）由模型碰撞取代
     this.boxes.length = 0;
@@ -515,7 +551,10 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       if (gx >= 0 && gz >= 0 && gx < this.onx && gz < this.onz) best = this.obst[gz * this.onx + gx];
     }
     for (const b of this.boxes) if (Math.abs(x - b.x) < b.r && Math.abs(z - b.z) < b.r && !(b.bot !== undefined && y < b.bot) && !(b.ds !== undefined && DESTRUCT.K(b.ds) > 0.35)) best = Math.max(best, b.top);      // 45.31：打塌的情人橋不再擋
+    const t101 = T101F.active();
+    if (t101) { const t = T101F.top(x, z, y); if (t > best) best = t; }      // 46.xx：101 倒塌中、倒完：照每節的姿態（和畫面同一組矩陣）
     for (const q of this.cols) {      // 45.81：模型碰撞（打塌的情人橋不再擋）
+      if (q.t101 && t101) continue;
       const bb = q.c.bb; if (x < bb[0] || x >= bb[2] || z < bb[1] || z >= bb[3]) continue;
       if (q.ds !== undefined && DESTRUCT.K(q.ds) > 0.35) continue;
       const t = q.c.at(x, z, y); if (t > best) best = t;
