@@ -218,7 +218,11 @@ def runs_of(S):
 
 
 # 載入時套用設計的路。46.xx：國道 1／3／5 號有設計但不套用（套上去 audit 斷點 0 → 12～27：交流道匝道、隧道引道、畫的路接點對不上，這版沒解決）
-APPLY = set(os.environ.get('MD_APPLY', ','.join(['台64線', '台9線北宜公路', '台2甲陽金公路', '台61線'])).split(','))
+APPLY = set((os.environ.get('MD_APPLY') or ','.join(['台64線', '台9線北宜公路', '台2甲陽金公路', '台61線'])).split(','))
+HOLD_ZONES = [      # (x, z, 半徑)：八里交流道（台64）、台61／台64 交會、台61 幾個高架接畫的路、台2甲 幾個接點、台64 S1413／S431、台9 B53689
+    (6000, 15750, 1500), (-3250, 6650, 600), (12652, 25957, 300), (4675, 15640, 120), (13722, 27688, 200),
+    (-2159, 4953, 200), (-13931, 11642, 200), (-6658, 8457, 200), (2124, -339, 200),
+    (23357, 23040, 200), (23788, 18747, 200), (27074, 323, 200), (28222, 5959, 200), (25856, 49067, 200)]
 DONE_P = {}      # 8 m 格 → [(x, z, 設計高)]：畫在地形上的路已經設計過的點
 
 
@@ -329,6 +333,24 @@ def dp3(P, tol_xz, tol_y):
 
 def main():
     D = json.load(open(sys.argv[1], encoding='utf8'))
+    # 46.69 台64 八里端重新拉坡的高架線（d03T64EndsData.ts 的 regrade，起點 4023.757, 15527.581）也是固定的（不然和 46.69 的 S2200 重疊、八里端接畫的路差 6 m）
+    fix46 = {L['id'] for L in D['allS'] if len(L['P']) >= 4 and abs(L['P'][0] - 4023.757) < 0.5 and abs(L['P'][1] - 15527.581) < 0.5}
+    for name in ORDER:
+        for C in D['roads'].get(name, []):
+            for p in C['S']:
+                if p[5] in fix46: p[14] = 1
+    print('46.69 regrade 固定', sorted(fix46))
+    # 46.xx：套用後 audit 還有斷點的地方（交流道：高架接畫在地形上的路、兩條路的接點）——這版不設計，照原本的高、不壓地形
+    #   （畫在地形上的路就是地形本身，壓地形的網格 36～72 m，壓路帶會連帶壓低旁邊畫的路；高架端點改高就和畫的路對不上）
+    EL0 = D['el']
+    hold = set(); fx0 = {p[5] for name in ORDER for C in D['roads'].get(name, []) for p in C['S'] if p[14] == 1}
+    for k, E in EL0.items():
+        if any(math.hypot(x - zx, z - zz) < zr for (zx, zz, zr) in HOLD_ZONES for x, z in zip(E['x'][::4] + E['x'][-1:], E['z'][::4] + E['z'][-1:])) and k not in fx0: hold.add(k)
+    for name in ORDER:
+        for C in D['roads'].get(name, []):
+            for p in C['S']:
+                if p[5] in hold: p[14] = 1
+    print('不設計的交流道元素', len(hold))
     out_ts, rep_path = sys.argv[2], sys.argv[3]
     EL = D['el']
     done = {}          # 段 id → (s 陣列, y 陣列)：已經設計好的段（沿那段的弧長）
@@ -393,9 +415,11 @@ def main():
             S = [p for p in C['S'] if len(p) > 21 and p[4] in (0, 1, 3)]
             if not S: continue
             need = np.array([(p[20] if p[20] is not None else p[6] + (2.0 if p[4] == 4 else 0)) > p[21] - 1.0 for p in S])      # 畫在地形上的路（P）只量了中心：多留 2 m
+            allow = np.array([(p[14] == 1 and p[5] not in hold) or not any(math.hypot(p[1] - zx, p[2] - zz) < zr + 120 for (zx, zz, zr) in HOLD_ZONES) for p in S])      # 不設計的交流道附近不壓（46.69 的固定線照壓）
+            need &= allow
             okp = np.array([not hits_p(p[1], p[2], p[21], (p[11] or 11.0) + 45, name) for p in S])
             need &= okp
-            near_ = (np.convolve(need.astype(float), np.ones(41), 'full')[20:20 + len(need)] > 0) & okp
+            near_ = (np.convolve(need.astype(float), np.ones(41), 'full')[20:20 + len(need)] > 0) & okp & allow
             i = 0
             while i < len(S):
                 if near_[i]:
