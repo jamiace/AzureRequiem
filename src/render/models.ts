@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { regFx } from './fxOrder';
+import { afterburnerMaterial, afterburnerMesh, afterburnerParams, applyAfterburner, nightAmount, nozzlesFor } from './Afterburner';
 import MODEL_META from '../../assets/models/models.json';
 import { gltfInstance, tintMaterial } from './GltfModels';
 import { AircraftDefinition, Faction } from '../data/aircraft';
@@ -359,75 +359,6 @@ function panelTexture(): THREE.Texture {
   return (_panelTex = t);
 }
 
-/** 後燃器火焰的單位外形：噴口處略為膨脹、往後逐漸收細的柔和焰體（沿 +Z，長度 1、底部半徑 0.5） */
-let _plumeGeo: THREE.BufferGeometry | null = null;
-function plumeGeometry(): THREE.BufferGeometry {
-  if (_plumeGeo) return _plumeGeo;
-  const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 18, true);
-  g.rotateX(Math.PI / 2); g.translate(0, 0, 0.5);         // z ∈ [0, 1]，0 = 噴口
-  const p = g.getAttribute('position'), uv = g.getAttribute('uv');
-  for (let i = 0; i < p.count; i++) {
-    const t = p.getZ(i), r = Math.pow(1 - t, 0.72) * (1 + 0.2 * Math.sin(Math.min(1, t * 4.5) * Math.PI)) + 0.02;
-    p.setX(i, p.getX(i) * 2 * 0.5 * r); p.setY(i, p.getY(i) * 2 * 0.5 * r);
-    uv.setY(i, t);
-  }
-  g.computeVertexNormals();
-  return (_plumeGeo = g);
-}
-/**
- * F-22 二維向量噴嘴的焰體（第 41.9 版）：噴口處是扁平的圓角矩形（寬 1、高約 0.36），往後逐漸變成橢圓、再變圓，
- * 和圓形噴嘴的焰體不同，不是把圓錐壓扁（壓扁的圓錐側面幾乎看不見、正面又像一片紙）。沿 +Z，長度 1。
- */
-let _plumeFlatGeo: THREE.BufferGeometry | null = null;
-function plumeGeometryFlat(): THREE.BufferGeometry {
-  if (_plumeFlatGeo) return _plumeFlatGeo;
-  const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 24, true);
-  g.rotateX(Math.PI / 2); g.translate(0, 0, 0.5);
-  const p = g.getAttribute('position'), uv = g.getAttribute('uv');
-  for (let i = 0; i < p.count; i++) {
-    const t = p.getZ(i), x0 = p.getX(i), y0 = p.getY(i), th = Math.atan2(y0, x0);
-    const m = Math.min(1, t / 0.45), sm = m * m * (3 - 2 * m);
-    const n = 6 - 4 * sm;                                        // 超橢圓指數：6 = 圓角矩形 → 2 = 圓／橢圓
-    const ax = 0.5 * (1 - 0.18 * sm), ay = 0.5 * (0.36 + 0.42 * sm);      // 半寬、半高：扁 → 漸圓
-    const c = Math.cos(th), sn = Math.sin(th);
-    const ex = Math.sign(c) * Math.pow(Math.abs(c), 2 / n), ey = Math.sign(sn) * Math.pow(Math.abs(sn), 2 / n);
-    const r = Math.pow(1 - t, 0.62) * (1 + 0.16 * Math.sin(Math.min(1, t * 5) * Math.PI)) + 0.02;
-    p.setX(i, ex * ax * 2 * r); p.setY(i, ey * ay * 2 * r);
-    uv.setY(i, t);
-  }
-  g.computeVertexNormals();
-  return (_plumeFlatGeo = g);
-}
-/**
- * 後燃器火焰材質（加色混合）。三層焰體由外而內疊加：
- * 沿長度有一節一節的激波鑽石（馬赫盤）、噴口白熱、往後轉橘再轉淡紫並淡出；邊緣依視角柔化，看起來是一團發光的氣體而不是實心錐體。
- */
-function plumeMaterial(layer: number) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uAb: { value: 0 }, uTime: { value: 0 }, uAlpha: { value: 1 }, uLayer: { value: layer }, uDia: { value: 6 }, uDiaGain: { value: 1.1 }, uHeat: { value: 0 }, uWarm: { value: 0 } },
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vFace; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vec3 ax = normalize((modelViewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz); vFace = abs(dot(ax, vV)); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: `uniform float uAb; uniform float uTime; uniform float uAlpha; uniform float uLayer; uniform float uDia; uniform float uDiaGain; uniform float uHeat; uniform float uWarm; varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vFace;
-      void main(){
-        float t = vUv.y;
-        float rim = abs(dot(normalize(vN), normalize(vV)));                 // 正對視線處較亮、輪廓邊緣淡出
-        float body = pow(1.0 - t, 1.5);
-        float dia = pow(abs(sin(t * uDia * 3.14159)), 2.5) * (1.0 - t);     // 激波鑽石：靠近噴口最明顯
-        float shock = mix(1.0, 0.45 + uDiaGain * dia, uAb);
-        float flick = 0.88 + 0.12 * sin(uTime * 61.0 + t * 23.0 + uLayer * 2.0);
-        vec3 hot = vec3(1.0, 0.95, 0.86), mid = vec3(1.0, 0.56, 0.2), cool = vec3(0.72, 0.3, 0.55);
-        vec3 abCol = mix(mix(hot, mid, smoothstep(0.02, 0.4, t)), cool, smoothstep(0.4, 1.0, t));
-        abCol = mix(abCol, vec3(0.75, 0.86, 1.0), uLayer * 0.55 * (1.0 - t));      // 內層核心偏藍白
-        abCol = mix(abCol, mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.42, 0.12), smoothstep(0.05, 0.7, t)) * (0.75 + 0.25 * uLayer), uWarm * (1.0 - uLayer * 0.6));      // uWarm：外層偏橘黃（F-22），只有內層核心白熱
-        vec3 dry = mix(vec3(0.42, 0.6, 1.0), vec3(1.0, 0.45, 0.2), uHeat * (1.0 - smoothstep(0.0, 0.25, t)));      // 沒開後燃器：淡淡的藍色熱氣（uHeat：噴口一小段暗橘色的熱）
-        vec3 col = mix(dry, abCol, uAb);
-        float a = body * shock * flick * mix(0.45, 1.0, pow(rim, 1.25)) * uAlpha * mix(0.3, 1.0, uAb) * (1.0 - 0.35 * uWarm);
-        a *= mix(1.0, 0.3 + 0.5 * uLayer, smoothstep(0.55, 0.95, vFace));      // 順著焰體的軸看（正後方、正前方）：外層淡掉，只留核心，不會變成一團半透明的殼
-        gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));       // 加色混合：顏色 × 透明度 疊加到畫面上
-      }`,
-  });
-}
-
 const PAINTS: Record<string, Paint> = {
   fa18e:  { body: 0x9aa4ae, dark: 0x6e7781, accent: 0x7d8792, mark: 0x7fd6ff, canopy: 0x2b3e55 },
   fa18f:  { body: 0x939ea9, dark: 0x67717c, accent: 0x77818c, mark: 0x7fd6ff, canopy: 0x2b3e55 },
@@ -636,8 +567,6 @@ const MODEL_BUILDERS: Record<string, (b: Builder) => void> = {
   su47: berkut,
   su57: felon,
 };
-
-const flameMat = () => new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 
 /** 依機體定義建立 3D 模型（含尾焰、可變後掠翼等動態部件） */
 export function buildAircraftModel(def: AircraftDefinition, _faction?: Faction, paintId?: string): AircraftModel {
@@ -1319,26 +1248,17 @@ function buildProxy(inst: THREE.Object3D): THREE.Mesh | null {
 }
 /** 共用收尾：尾焰、氣動面與可變後掠翼的動畫（程式建構的模型與外部模型都用這個） */
 function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.Object3D[], setSweep: (t: number) => void, surfaces: Surface[], glowMat: THREE.MeshBasicMaterial | null, tvc: { nozzles: TvcNozzle[]; mode: string } | null = null): AircraftModel {
-  // ---- 尾焰：每具引擎三層由外而內的柔和焰體（著色器繪製，含激波鑽石）----
-  const LAYERS = [{ r: 1, l: 1 }, { r: 0.66, l: 0.82 }, { r: 0.36, l: 0.6 }];
-  // F-22：二維噴嘴的扁平焰體、較多較亮的激波鑽石、噴口寬約 1.1 公尺（其他機型維持圓形噴嘴）
-  const flat = def.modelAsset === 'f22a';
-  const plumeMats = LAYERS.map((_, i) => plumeMaterial(i / 2));
-  if (flat) for (const pm of plumeMats) { pm.uniforms.uDia.value = 7.5; pm.uniforms.uDiaGain.value = 1.6; pm.uniforms.uHeat.value = 1; pm.uniforms.uWarm.value = 1; }
-  const plumes: { m: THREE.Mesh; r: number; l: number }[] = [];
-  def.visualEffectsAnchors.engines.forEach((e, ei) => {
-    LAYERS.forEach((L, i) => {
-      const m = new THREE.Mesh(flat ? plumeGeometryFlat() : plumeGeometry(), plumeMats[i]);
-      const nz = tvc ? tvc.nozzles[ei] : null;
-      // 推力向量：尾焰掛在噴嘴的轉軸上（噴口在轉軸後方 L 公尺），跟著噴嘴轉
-      if (nz) { m.position.set(0, 0, nz.L + (flat ? 0.02 : 0.1)); nz.pivot.add(m); }
-      else { m.position.set(e[0], e[1], e[2] + (flat ? 0.02 : 0.1)); group.add(m); }
-      m.visible = false; regFx(m, 5.05); m.frustumCulled = false;      // 第 42.12 版：尾焰依距離換層（原本和煙同為 5，誰先畫看離世界原點多遠）
-      plumes.push({ m, r: L.r, l: L.l });
-    });
+  // ---- 尾焰（46.xx）：Blender 烘的尾焰貼圖＋軸向看板（見 Afterburner.ts）。每具引擎一個網格，同一架共用一個材質 ----
+  const noz = nozzlesFor(def), abMat = afterburnerMaterial(noz[0]?.r ?? 0.5, !!noz[0]?.flat);
+  const abMeshes: THREE.Mesh[] = noz.map((n, ei) => {
+    const m = afterburnerMesh(abMat);
+    const nz = tvc ? tvc.nozzles[ei] : null;
+    // 推力向量：尾焰掛在噴嘴的轉軸上（噴口在轉軸後方 L 公尺），跟著噴嘴轉
+    if (nz) { m.position.set(0, 0, nz.L + 0.05); nz.pivot.add(m); }
+    else { m.position.set(n.pos[0], n.pos[1], n.pos[2] + 0.05); group.add(m); }
+    return m;
   });
   let tvP = 0, tvR = 0, tvY = 0;
-  const flatW = flat ? 1.12 : 1;
 
   return {
     group,
@@ -1377,16 +1297,11 @@ function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.O
           nz.pivot.rotation.set(-clamp(up, -20, 20) * DEG, yaw * DEG, 0);
         }
       }
-      // 後燃器點燃是一段過程：焰體先在噴口膨脹，再拉長收束；沒開後燃器時只有一小段淡藍色的熱氣
-      const ab = clamp(s.abVis, 0, 1), fl = this.flameLen ?? 1, fa = this.flameAlpha ?? 1;
-      const dry = 1.2 + s.throttle * 2.4;
-      const len = dry + Math.max(0, 11 * fl - dry) * Math.pow(ab, 1.25);
-      const rad = (1.05 + 0.3 * ab) * (1 + 0.45 * Math.sin(Math.PI * ab));
-      const vis = s.throttle > 0.12 || ab > 0.02;
-      for (const pm of plumeMats) { pm.uniforms.uAb.value = ab; pm.uniforms.uTime.value = time; pm.uniforms.uAlpha.value = fa * (0.35 + 0.65 * Math.max(ab, s.throttle * 0.6)); }
-      // F-22：焰體比較短而集中（二維噴嘴）、靠近噴口不膨脹；寬度依噴口
-      const fr = flat ? (0.95 + 0.25 * ab) * flatW : rad, fl2 = flat ? 0.85 : 1;
-      for (const pl of plumes) { pl.m.visible = vis; pl.m.scale.set(fr * pl.r, fr * pl.r, len * pl.l * fl2); }
+      // 後燃器：點燃是一段過程（abVis 漸進），長度、顏色、激波鑽石都依推力、後燃器、高度連續變化
+      const abp = afterburnerParams(noz[0]?.r ?? 0.5, { throttle: s.throttle, ab: s.abVis, alt: s.pos.y, flameLen: this.flameLen ?? 1, flameAlpha: this.flameAlpha ?? 1, night: nightAmount() });
+      applyAfterburner(abMat, abp, time);
+      for (const m of abMeshes) m.visible = abp.visible;
+      const ab = clamp(s.abVis, 0, 1);
       // 噴嘴內的燃燒室：推力越大越亮，後燃器時白熱
       if (glowMat) { const k2 = Math.max(s.throttle * 0.35, ab); glowMat.color.setRGB(lerp(0.2, 1, k2), lerp(0.07, 0.72, k2 * k2), lerp(0.03, 0.42, k2 * k2 * k2)); }
     },
