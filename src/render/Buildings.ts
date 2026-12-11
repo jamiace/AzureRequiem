@@ -24,6 +24,8 @@ import { outerInlandDist } from '../world/d03OuterWater';
 import { tunApproachDist } from '../world/d03TunApproach';
 import { d03GroundY } from './d03Ground';
 import { LOD_T, LOD_GLSL } from './lodFade';
+import { PHOTO_AREAS } from '../world/d03PhotoMeta';
+import { Q_BOX } from '../world/d03Photo17Meta';
 import { structAdd } from '../world/meshCollider';
 import { DESTRUCT, DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS, DES_SCORCH_GLSL, HIT_DMG } from '../world/destruct';
 import facPng from '../../assets/buildings/facades.png';
@@ -35,22 +37,43 @@ import roofPng from '../../assets/buildings/roofs.png';
  *   導演決定：外形與位置跟著地圖放大 2 倍（和衛星底色、道路、河岸對齊），高度照真實（有樓層／高度資料的照資料，沒有的依外形大小與種類推估）。
  *   其他地區不放建築（只有衛星底色）；台北 101 是地標，另外畫（Port03）。
  *
- * 繪圖：建築依外形中心分到 2 km 的塊，鏡頭附近動態建立（每一格最多建一塊，不卡頓）；矮房子畫到 8 km，高樓畫到 14 km（第 45.28 版），邊緣 2 km 內逐像素抖動淡出（TAA 平均成平順的淡出）。
+ * 繪圖：建築依外形中心分到 2 km 的塊，鏡頭附近動態建立（每一格最多建一塊，不卡頓）。46.53 起依區域精緻度分三層 LOD（見下方「LOD」）。
  *   外牆：窗格、一樓店面、樓板線、牆腳髒污、雨水污痕，都依「一個像素蓋住多少」淡成平均色（不會有摩爾紋、閃爍）。
  *   廠房倉庫：浪板外牆與屋頂（條紋同樣依像素大小淡出）；油槽、筒倉：白色。
  * 碰撞：buildingTop(x, z) 用 64 m 的格子索引，點在多邊形內就回傳屋頂高度（畫面上的公尺）。
  */
 export const PLOT = 24;
 const CHUNK = 2016;
-/** 第 45.28 版（使用者回報：可視距離的隱藏太粗糙）【提案】高樓 9 → 14 km、矮房子 5 → 8 km；邊緣 2 km 內逐像素抖動淡出（以前矮房子是整塊 2 km 一次消失） */
-const R_FAR = 14000, R_LOW = 8000, FADE_W = 2000;
 /**
- * 45.31（導演：建築 LOD）：離鏡頭 3 km 以外的塊（塊的最近邊）換成遠景版本：
- *   - 小建築（牆高 < 14 m 且占地 < 1,500 m²：透天、矮公寓）不畫，地面靠衛星底色。近處的版本裡它們在 2.6～3.0 km 之間逐像素抖動淡出，換版本時不會一次消失
- *   - 外形超過 6 個點的改成沿最長邊擺正的長方形（牆、屋頂的面數變少）
- *   切換有 400 m 的緩衝（3.0 km 換成遠景、2.6 km 換回近景）【提案】
+ * 46.53（導演 2026-12-10：建築 LOD 依區域精緻度分層；不可一刀切淡出，2,500 m、6 km 高空看市區建築都要在）：
+ *   取代 45.28 的「高樓 14 km、矮房子 8 km 抖動淡出」與 45.31 的「3 km 外換遠景版本、小建築不畫」。
+ *   區域等級（對應航照分區，regionTier）：
+ *     0 = 0.5 m 高精度區（PHOTO_AREAS：永和、五股）：LOD1 → LOD2 → LOD3
+ *     1 = 1.1 m 市區（z17 航照範圍 Q_BOX：台北盆地、桃園…；加上基隆、新竹細部區）：LOD2 → LOD3
+ *     2 = 其他（外圈郊區、山區）：近處 LOD2、其餘 LOD3
+ *   各層：
+ *     LOD1：完整外形擠出（原本近景的網格：屋頂貼圖、依類型的立面貼圖、樓層、夜間窗光）
+ *     LOD2：外形拿掉 L2_TOL 以內的小轉折後擠出，屋頂、立面、窗光同 LOD1
+ *     LOD3：每棟一個沿最長邊擺正的長方體（面積等於外形面積、高度照資料、同一個著色器：屋頂貼圖依每棟種子、立面依類型、夜間窗光）。
+ *       實例化：每棟 60 bytes（合併網格每棟約 2.9 KB）；只畫面向鏡頭的兩面牆＋屋頂（6 個三角形）；8 km 一塊（4×4 建築塊）一次 draw call
+ *   換層：鏡頭到像素的 3D 距離，在 LOD_W 內逐像素抖動交叉淡入淡出（TAA 平均成平順過渡）。較細的層還沒建好時，較粗的層不讓位（tLodRdy），不會有洞
+ *   LOD3 的範圍：R3_MIN ＋ R3_K × 鏡頭高度（最多 R3_MAX），最後 R3_W 抖動淡出；另外依大小（max(√面積, 牆高) × SIZE_K，約 1 個像素）抖動淡出【提案】
  */
-const LOD_R = 3000, LOD_HYS = 400, SMALL_H = 14, SMALL_A = 1500, SMALL_FADE = [2600, 3000];
+const R12 = [1600, 0, 0], R23 = [4500, 3500, 1800], LOD_W = 300;      // 各區域等級 LOD1→2、LOD2→3 的距離（m，3D）【提案】
+const NEAR_M = 700, NEAR_HYS = 500;      // 近層提前建的距離、拿掉時的緩衝
+const L2_TOL = 2;      // LOD2 外形簡化容許（m）
+const SUP = 4, SUPW = CHUNK * SUP;      // LOD3 一塊 = 4×4 個建築塊
+const R3_MIN = 15000, R3_K = 2.2, R3_MAX = 28000, R3_W = 3000, SIZE_K = 900;
+const RDY_N = 256, RDY_O = 128;      // tLodRdy：建築塊格號 −128～127
+/** 基隆、新竹細部區（d03Keelung.ts、d03Hsinchu.ts 的 X0、Z0、TILE × NTX、NTZ）：國土測繪中心航照的市區，算等級 1 */
+const TIER1_EXTRA = [[64800, 2048, 64800 + 2048 * 7, 2048 + 2048 * 9], [-91136, 76800, -91136 + 2048 * 9, 76800 + 2048 * 9]];
+/** 46.53：(x, z) 的區域精緻度等級（0 = 0.5 m 高精度區、1 = 1.1 m 市區、2 = 其他） */
+export function regionTier(x: number, z: number): number {
+  for (const a of PHOTO_AREAS) { const b = a.box; if (x > b[0] && x < b[2] && z > b[1] && z < b[3]) return 0; }
+  if (x > Q_BOX[0] && x < Q_BOX[2] && z > Q_BOX[1] && z < Q_BOX[3]) return 1;
+  for (const b of TIER1_EXTRA) if (x > b[0] && x < b[2] && z > b[1] && z < b[3]) return 1;
+  return 2;
+}
 const CELL = 64;
 
 /** 港口設施與地標的碰撞（Port03 建好後註冊）、橋與高架道路的碰撞（Viaducts 建好後註冊） */
@@ -185,8 +208,6 @@ function cityBlast(x: number, y: number, z: number, r: number, dmg: number, shot
     }
   }
 }
-/** 45.31：小建築（遠景版本不畫）：牆高 < 14 m 且占地 < 1,500 m² */
-function isSmall(S: D03Struct, i: number): boolean { return S.bH[i] < SMALL_H && Math.PI * B_R[i] * B_R[i] < SMALL_A; }
 /**
  * 45.81（導演回報：有些建築打不到）：遠景版本原本把超過 6 個點的外形換成「包住所有點的長方形」：L 形、凹字形的建築在 3 km 外畫得比實際大很多
  *   （全圖 5,900 棟、多出 17 km² 的牆面），飛彈、子彈打在多畫出來的那一角上會直接穿過去（碰撞照真正的外形）。
@@ -352,28 +373,140 @@ export function texInstanced(mat: THREE.MeshLambertMaterial, tank: boolean) {
   };
 }
 
+/** 46.53：每棟的區域精緻度等級（第一次用到時算：外形點的平均位置） */
+let TIER: Uint8Array | null = null;
+function tierOf(S: D03Struct, i: number): number {
+  if (!TIER || TIER.length !== S.bCount.length) TIER = new Uint8Array(S.bCount.length);
+  const v = TIER[i]; if (v) return v - 1;
+  const o = S.bStart[i] * 2, c = S.bCount[i]; let x = 0, z = 0;
+  for (let k = 0; k < c; k++) { x += S.bPts[o + k * 2]; z += S.bPts[o + k * 2 + 1]; }
+  const t = regionTier(x / c, z / c); TIER[i] = t + 1; return t;
+}
+/**
+ * 46.53：LOD3 長方體的實例幾何：單位幾何是長方體的一角（+x、+z 兩面牆＋屋頂，x、z ∈ [−1, 1]、y ∈ [0, 1]；6 個三角形），
+ *   著色器依鏡頭所在象限把它轉到面向鏡頭的那一角。iA、iB、iC、iCol 是每棟的參數（見 CityBuildings.makeMat）
+ */
+function boxGeo(A: Float32Array, B: Float32Array, C: Float32Array, K: Float32Array, n: number): THREE.InstancedBufferGeometry {
+  const P: number[] = [], N: number[] = [], X: number[] = [];
+  const quad = (q: number[][], nx: number, ny: number, nz: number) => {
+    const b = P.length / 3; for (const v of q) { P.push(v[0], v[1], v[2]); N.push(nx, ny, nz); }
+    const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+    const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    if (cr[0] * nx + cr[1] * ny + cr[2] * nz > 0) X.push(b, b + 1, b + 2, b, b + 2, b + 3); else X.push(b, b + 2, b + 1, b, b + 3, b + 2);      // 從外面看逆時針
+  };
+  quad([[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]], 0, 1, 0);
+  quad([[1, 0, -1], [1, 0, 1], [1, 1, 1], [1, 1, -1]], 1, 0, 0);
+  quad([[-1, 0, 1], [1, 0, 1], [1, 1, 1], [-1, 1, 1]], 0, 0, 1);
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(X);
+  g.setAttribute('iA', new THREE.InstancedBufferAttribute(A, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(B, 4));
+  g.setAttribute('iC', new THREE.InstancedBufferAttribute(C, 4)); g.setAttribute('iCol', new THREE.InstancedBufferAttribute(K, 3));
+  g.instanceCount = n;
+  return g;
+}
+
 export class CityBuildings {
   group = new THREE.Group();
+  /**
+   * 46.53：LOD3 長方體放在這個子群組。WorldView 把它放進 depthSkip：體積雲模式「只寫深度」那一次用統一的替代材質，
+   *   不認得這裡自己組的實例幾何（會全部畫在原點）；改成低空時用自己的材質補深度（LOD 換層的抖動也照著自己的著色器）
+   */
+  farGroup = new THREE.Group();
   private mat: THREE.MeshLambertMaterial;
-  private chunks = new Map<string, { tall: THREE.Mesh | null; low: THREE.Mesh | null; cx: number; cz: number; far: boolean }>();
+  /** 46.53：LOD3 長方體（實例化）的材質：同一個著色器，頂點部分改成從每棟的參數組出長方體 */
+  private boxMat: THREE.MeshLambertMaterial;
+  /** 46.53：建築塊（2 km）的 LOD1、LOD2 網格 */
+  private chunks = new Map<string, { i: number; j: number; l1: THREE.Mesh | null; l2: THREE.Mesh | null; cx: number; cz: number; far: boolean }>();
+  /** 46.53：LOD3 塊（8 km）：網格、每棟的「依大小的可見距離」（由大到小排序，和實例順序相同；每幀用來決定 instanceCount） */
+  private sups = new Map<string, { m: THREE.Mesh | null; dv: Float32Array; i: number; j: number; top: number }>();
   readonly uNight = { value: 0 };
-  private uFade = { value: new THREE.Vector4(0, 0, R_FAR, R_LOW) };
+  /** 等級 0 的 LOD1→2、LOD2→3，等級 1、2 的 LOD2→3 */
+  private uLodA = { value: new THREE.Vector4(R12[0], R23[0], R23[1], R23[2]) };
+  /** LOD3 範圍、LOD3 淡出寬度、換層寬度、大小係數 */
+  private uLodB = { value: new THREE.Vector4(R3_MIN, R3_W, LOD_W, SIZE_K) };
+  /** 每個建築塊已建好的層（位元 0 = LOD1、1 = LOD2） */
+  private rdy = new Uint8Array(RDY_N * RDY_N);
+  private tRdy = (() => { const t = new THREE.DataTexture(this.rdy, RDY_N, RDY_N, THREE.RedFormat, THREE.UnsignedByteType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; })();
+  private rdyDirty = false;
+  private uLodRdy = { value: this.tRdy as THREE.Texture };
   private uLodT = LOD_T;
   constructor(prepMat: (m: THREE.Material) => void) {
     this.group.name = 'city';
+    this.farGroup.name = 'city-far'; this.group.add(this.farGroup);
     loadFacades();
+    this.mat = this.makeMat(false); prepMat(this.mat);
+    this.boxMat = this.makeMat(true); prepMat(this.boxMat);
+    // 第 45.92 版（實測：第三關自由飛行淡入後約 5 秒連卡兩格 0.7 秒，主控台是 CITY_REAL 著色器遲到編譯）：出生點附近沒有建築時，
+    //   出擊預熱的場景裡沒有任何建築，城市的著色器要到第一塊建築出現才編譯。放一個隱藏的單一三角形用同一個材質，預熱（會把隱藏物件打開）就編得到
+    {
+      const g = new THREE.BufferGeometry(), z3 = new Float32Array(9);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(z3, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3)); g.setAttribute('aLoc', new THREE.Float32BufferAttribute(new Float32Array(6), 2));
+      g.setAttribute('aInfo', new THREE.Float32BufferAttribute(new Float32Array(12), 4)); g.setAttribute('aDes', new THREE.Float32BufferAttribute(new Float32Array(6), 2)); g.setAttribute('aSm', new THREE.Float32BufferAttribute(new Float32Array(3), 1));
+      const w = new THREE.Mesh(g, this.mat); w.name = 'city-warm'; w.visible = false; w.frustumCulled = false;
+      this.group.add(w);
+      // 46.53：LOD3 材質也預熱（一個零大小的長方體）
+      const wb = new THREE.Mesh(boxGeo(new Float32Array(4), new Float32Array(4), new Float32Array(4), new Float32Array(3), 1), this.boxMat); wb.name = 'city-warm-box'; wb.visible = false; wb.frustumCulled = false;
+      this.farGroup.add(wb);
+    }
+  }
+  private makeMat(box: boolean): THREE.MeshLambertMaterial {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    mat.defines = { CITY_REAL: 1 };
+    mat.defines = box ? { CITY_REAL: 1, CITY_BOX: 1 } : { CITY_REAL: 1 };
+    // 46.53：頂點著色器：合併網格照舊讀每個頂點的屬性；LOD3 長方體從每棟的參數（iA：中心 x z、底、頂；iB：半長、半寬、角度、資料地面；iC：種子、種類、破壞槽、旗標；iCol：牆色）組出來
+    const vHead = box
+      ? DES_VERT_HEAD.replace('attribute vec2 aDes;', '') + 'attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec3 iCol; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp; flat varying float vSm; flat varying float vDv; uniform vec4 uLodA; uniform vec4 uLodB; uniform sampler2D tLodRdy;\n' +
+        // 選面向鏡頭的那一角（兩面牆＋屋頂）：單位幾何是 +x、+z 兩面牆，依鏡頭在長方體的哪一象限轉 0／90／180／270 度（不鏡射，三角形方向不變）
+        'vec2 bRot(vec2 p, vec2 q) { return q.x >= 0.0 ? (q.y >= 0.0 ? p : vec2(p.y, -p.x)) : (q.y < 0.0 ? -p : vec2(-p.y, p.x)); }\n'
+      : DES_VERT_HEAD + 'attribute vec2 aLoc; attribute vec4 aInfo; attribute float aSm; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp; flat varying float vSm; flat varying float vDv;\n';
+    const vBody = box ? `
+        transformed = bPos;
+        { float bWallH = iA.w - iB.w, bRoof = step(0.5, normal.y);
+          vInfo = vec4(iC.x, iC.y, bRoof, bWallH);
+          vec2 bT = vec2(-bNW.y, bNW.x);
+          vLoc = bRoof > 0.5 ? vec2(iB.z, bWallH) : vec2(dot(bW - iA.xy, bT) + 64.0, bPos.y - iB.w);
+          vSm = iC.w; vDv = max(2.0 * sqrt(iB.x * iB.y), bWallH) * ${SIZE_K.toFixed(1)}; }
+        // 整棟都會被片段著色器丟掉的（整棟在 LOD3 範圍外、太小、整棟在已建好的較細層範圍內）：三角形縮到畫面外，不進光柵化（近處的長方體很大，省掉整片被丟掉的像素）
+        bool bCull;
+        { float bHh = 0.5 * (iA.w - iA.z), bD = distance(cameraPosition, vec3(iA.x, iA.z + bHh, iA.y)), bRad = sqrt(dot(iB.xy, iB.xy) + bHh * bHh);
+          float tier = mod(iC.w, 4.0), chk = floor(iC.w / 16.0), lR = tier < 0.5 ? uLodA.y : tier < 1.5 ? uLodA.z : uLodA.w;
+          float rdy = floor(texelFetch(tLodRdy, ivec2(int(mod(chk, ${RDY_N}.0)), int(chk / ${RDY_N}.0)), 0).r * 255.0 + 0.5);
+          bool r1 = mod(rdy, 2.0) > 0.5, r2 = mod(floor(rdy / 2.0), 2.0) > 0.5;
+          bCull = bD - bRad > uLodB.x || bD - bRad > vDv || (r2 && bD + bRad < lR - uLodB.z) || (!r2 && r1 && tier < 0.5 && bD + bRad < uLodA.x - uLodB.z); }
+        vec2 aDes = vec2(iC.z, transformed.y - iA.z);${DES_VERT_BODY}`
+      : `
+        vInfo = aInfo; vLoc = aLoc; vSm = aSm; vDv = 1e9;${DES_VERT_BODY}`;
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uNight = this.uNight; sh.uniforms.uFade = this.uFade; sh.uniforms.uLodT = this.uLodT; sh.uniforms.tFac = U_FAC; sh.uniforms.tFacM = U_FACM; sh.uniforms.tRoof = U_ROOF; sh.uniforms.uShade = CITY_SHADE; sh.uniforms.tDes = DES_UNIFORMS.tDes;
+      sh.uniforms.uNight = this.uNight; sh.uniforms.uLodA = this.uLodA; sh.uniforms.uLodB = this.uLodB; sh.uniforms.tLodRdy = this.uLodRdy; sh.uniforms.uLodT = this.uLodT; sh.uniforms.tFac = U_FAC; sh.uniforms.tFacM = U_FACM; sh.uniforms.tRoof = U_ROOF; sh.uniforms.uShade = CITY_SHADE; sh.uniforms.tDes = DES_UNIFORMS.tDes;
       // aLoc：牆面上的（沿著外牆的距離, 離地高度）；aInfo：亂數、種類（0 一般、1 高樓、2 廠房、3 油槽）、是不是屋頂、牆高
-      sh.vertexShader = DES_VERT_HEAD + 'attribute vec2 aLoc; attribute vec4 aInfo; attribute float aSm; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp; varying float vSm;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vInfo = aInfo; vLoc = aLoc; vSm = aSm;${DES_VERT_BODY}`).replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = 'precision highp sampler2DArray;\nvarying float vDesK; varying float vDesS; varying float vSm;\n' + DES_SCORCH_GLSL + '\nconst float FAC_LOW[8] = float[8](0.0, 1.0, 2.0, 7.0, 8.0, 9.0, 13.0, 12.0);\nconst float FAC_TALL[8] = float[8](3.0, 4.0, 5.0, 10.0, 11.0, 12.0, 0.0, 8.0);\nconst float FAC_SHOPOK[16] = float[16](1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);\nuniform sampler2DArray tFac; uniform sampler2DArray tFacM; uniform sampler2DArray tRoof; uniform float uShade; uniform float uNight; uniform vec4 uFade; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp;\n' + LOD_GLSL +
+      let vs = sh.vertexShader;
+      if (box) vs = vs.replace('#include <color_vertex>', '#include <color_vertex>\n vColor = iCol;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        float bCa = cos(iB.z), bSa = sin(iB.z);
+        vec2 bRel = cameraPosition.xz - iA.xy, bQ = vec2(dot(bRel, vec2(bCa, bSa)), dot(bRel, vec2(-bSa, bCa)));      // 鏡頭在長方體自己的座標（x 沿最長邊）
+        vec2 bL = bRot(position.xz, bQ) * iB.xy;
+        vec2 bW = iA.xy + bL.x * vec2(bCa, bSa) + bL.y * vec2(-bSa, bCa);
+        vec2 bN2 = bRot(normal.xz, bQ), bNW = bN2.x * vec2(bCa, bSa) + bN2.y * vec2(-bSa, bCa);
+        objectNormal = vec3(bNW.x, normal.y, bNW.y);
+        vec3 bPos = vec3(bW.x, mix(iA.z, iA.w, position.y), bW.y);`);
+      sh.vertexShader = vHead + vs.replace('#include <begin_vertex>', '#include <begin_vertex>' + vBody).replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;' + (box ? '\n if (bCull) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);' : ''));
+      sh.fragmentShader = 'precision highp sampler2DArray;\nvarying float vDesK; varying float vDesS; flat varying float vSm; flat varying float vDv; uniform vec4 uLodA; uniform vec4 uLodB; uniform sampler2D tLodRdy;\n' + DES_SCORCH_GLSL + '\nconst float FAC_LOW[8] = float[8](0.0, 1.0, 2.0, 7.0, 8.0, 9.0, 13.0, 12.0);\nconst float FAC_TALL[8] = float[8](3.0, 4.0, 5.0, 10.0, 11.0, 12.0, 0.0, 8.0);\nconst float FAC_SHOPOK[16] = float[16](1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);\nuniform sampler2DArray tFac; uniform sampler2DArray tFacM; uniform sampler2DArray tRoof; uniform float uShade; uniform float uNight; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp;\n' + LOD_GLSL +
         'float bHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }\n' +
         sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        // 遠處邊緣：抖動淡出（不會在一個距離一圈突然冒出來）。第 45.28 版：高樓（牆高 > 15 m）與矮房子各自的距離；抖動每幀換位置，TAA 平均成平順的淡出
-        { float fd = distance(vWp.xz, uFade.xy), R = vInfo.w > 15.0 ? uFade.z : uFade.w; float k = smoothstep(R - ${FADE_W.toFixed(1)}, R, fd); if (vSm > 0.5) k = max(k, smoothstep(${SMALL_FADE[0].toFixed(1)}, ${SMALL_FADE[1].toFixed(1)}, fd)); if (k > 0.0 && lodDither() < k) discard; }      // 45.31：小建築在 2.6～3 km 淡出（遠景版本不畫）
+        // 46.53：LOD 換層：vSm = 區域等級 ＋ 4 × 層 ＋ 16 × 建築塊編號。同一個像素位置的抖動門檻，細的一層留 [k, 1)、粗的一層留 [0, k)，交叉淡入淡出；
+        //   抖動每幀換位置，TAA 平均成平順的過渡。較細的層還沒建好（tLodRdy）時粗的一層不讓位
+        { float fd = distance(vWp, cameraPosition), tier = mod(vSm, 4.0), lvl = mod(floor(vSm / 4.0), 4.0), chk = floor(vSm / 16.0);
+          vec2 lR = tier < 0.5 ? uLodA.xy : vec2(0.0, tier < 1.5 ? uLodA.z : uLodA.w);
+          float k12 = clamp((fd - lR.x + uLodB.z) / uLodB.z, 0.0, 1.0), k23 = clamp((fd - lR.y + uLodB.z) / uLodB.z, 0.0, 1.0);
+          float rdy = floor(texelFetch(tLodRdy, ivec2(int(mod(chk, ${RDY_N}.0)), int(chk / ${RDY_N}.0)), 0).r * 255.0 + 0.5);
+          bool r1 = mod(rdy, 2.0) > 0.5, r2 = mod(floor(rdy / 2.0), 2.0) > 0.5;
+          float dth = lodDither(); bool keep;
+          if (lvl < 1.5) keep = dth >= k12;
+          else if (lvl < 2.5) keep = dth < (tier < 0.5 && !r1 ? 1.0 : k12) && dth >= k23;
+          else {
+            float kf = max(clamp((fd - uLodB.x + uLodB.y) / uLodB.y, 0.0, 1.0), smoothstep(vDv * 0.8, vDv, fd));      // LOD3 範圍邊緣、太小（約 1 個像素以下）
+            keep = dth < (r2 ? k23 : (tier < 0.5 && r1 ? k12 : 1.0)) && dth >= kf;
+          }
+          if (!keep) discard; }
         float bWin = 0.0, bLit = 0.0, kind = vInfo.y;
         vec2 fGx = dFdx(vLoc), fGy = dFdy(vLoc);      // 外牆貼圖的取樣微分（在分支外先算）
         vec2 rGx = dFdx(vWp.xz), rGy = dFdy(vWp.xz);      // 屋頂貼圖的取樣微分
@@ -459,87 +592,229 @@ export class CityBuildings {
         if (vInfo.z < 0.5) { vec3 ind = reflectedLight.indirectDiffuse; reflectedLight.indirectDiffuse = mix(vec3(dot(ind, vec3(0.3, 0.5, 0.2))), ind, 0.22) * uShade; }      // 45.28：3.2 → 4.4【提案】→ 導演指定亮 35%（5.94）→ 再降 20%（4.75）；色偏 0.35 → 0.22【提案】
 `);
     };
-    prepMat(mat);
-    this.mat = mat;
-    // 第 45.92 版（實測：第三關自由飛行淡入後約 5 秒連卡兩格 0.7 秒，主控台是 CITY_REAL 著色器遲到編譯）：出生點附近沒有建築時，
-    //   出擊預熱的場景裡沒有任何建築，城市的著色器要到第一塊建築出現才編譯。放一個隱藏的單一三角形用同一個材質，預熱（會把隱藏物件打開）就編得到
-    {
-      const g = new THREE.BufferGeometry(), z3 = new Float32Array(9);
-      g.setAttribute('position', new THREE.Float32BufferAttribute(z3, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3)); g.setAttribute('aLoc', new THREE.Float32BufferAttribute(new Float32Array(6), 2));
-      g.setAttribute('aInfo', new THREE.Float32BufferAttribute(new Float32Array(12), 4)); g.setAttribute('aDes', new THREE.Float32BufferAttribute(new Float32Array(6), 2)); g.setAttribute('aSm', new THREE.Float32BufferAttribute(new Float32Array(3), 1));
-      const w = new THREE.Mesh(g, mat); w.name = 'city-warm'; w.visible = false; w.frustumCulled = false;
-      this.group.add(w);
-    }
+    if (box) mat.customProgramCacheKey = () => 'city-box';
+    return mat;
   }
 
-  /** 每一格：建立鏡頭附近還沒建的塊（每格最多一塊），拿掉太遠的塊 */
+  /** 46.53：建築塊的資料（區域等級位元、最高屋頂、最低底部）：第一次用到時算一次 */
+  private meta = new Map<string, { tiers: number; top: number; base: number }>();
+  private metaOf(key: string, list: number[]) {
+    let m = this.meta.get(key); if (m) return m;
+    const S = index().S; m = { tiers: 0, top: 0, base: 1e9 };
+    for (const i of list) { m.tiers |= 1 << tierOf(S, i); m.top = Math.max(m.top, S.bBase[i] + S.bH[i]); m.base = Math.min(m.base, S.bBase[i] - 2); }
+    this.meta.set(key, m); return m;
+  }
+  /** 46.53：LOD3 塊（8 km）→ 裡面有建築的建築塊 */
+  private supList: Map<string, string[]> | null = null;
+  private supKeys() {
+    if (this.supList) return this.supList;
+    const L = this.supList = new Map<string, string[]>();
+    for (const key of index().chunks.keys()) { const [i, j] = key.split(',').map(Number), k = Math.floor(i / SUP) + ',' + Math.floor(j / SUP); let l = L.get(k); if (!l) L.set(k, (l = [])); l.push(key); }
+    return L;
+  }
+  /** 鏡頭到一塊（水平 S 公尺見方、高度 y0～y1）的最近、最遠 3D 距離 */
+  private static dist(i: number, j: number, S: number, y0: number, y1: number, cam: THREE.Vector3): [number, number, number] {
+    const ax = Math.abs((i + 0.5) * S - cam.x), az = Math.abs((j + 0.5) * S - cam.z);
+    const h = Math.hypot(Math.max(0, ax - S / 2), Math.max(0, az - S / 2));
+    const dy = cam.y > y1 ? cam.y - y1 : cam.y < y0 ? y0 - cam.y : 0;
+    return [Math.hypot(h, dy), Math.hypot(ax + S / 2, az + S / 2, Math.max(Math.abs(cam.y - y0), Math.abs(cam.y - y1))), h];
+  }
+  /** 46.53：這一塊要不要 LOD1、LOD2（m：提前量；拿掉時多加緩衝） */
+  private static need(tiers: number, dmin: number, dmax: number, m: number): [boolean, boolean] {
+    const n1 = (tiers & 1) !== 0 && dmin < R12[0] + m;
+    let n2 = false;
+    for (let t = 0; t < 3; t++) if ((tiers >> t) & 1 && dmin < R23[t] + m && dmax > R12[t] - LOD_W - m) n2 = true;
+    return [n1, n2];
+  }
+  private setRdy(i: number, j: number, bit: number, on: boolean) {
+    const a = i + RDY_O, b = j + RDY_O; if (a < 0 || b < 0 || a >= RDY_N || b >= RDY_N) return;
+    const k = b * RDY_N + a, v = on ? this.rdy[k] | bit : this.rdy[k] & ~bit;
+    if (v !== this.rdy[k]) { this.rdy[k] = v; this.rdyDirty = true; }
+  }
+
+  /** 每一格：建立鏡頭附近還沒建的層（同時只建一個，分幀），拿掉不需要的層；LOD3 塊依大小調整要畫的棟數 */
   update(cam: THREE.Vector3) {
-    if (terrainMap() !== 'D03') { if (this.chunks.size) this.clear(); return; }
-    this.uFade.value.set(cam.x, cam.z, R_FAR, R_LOW);
+    if (terrainMap() !== 'D03') { if (this.chunks.size || this.sups.size) this.clear(); return; }
     const I = index();
-    const ci = Math.floor(cam.x / CHUNK), cj = Math.floor(cam.z / CHUNK), R = Math.ceil(R_FAR / CHUNK) + 1;
-    let best: [number, number, boolean] | null = null, bd = 1e18;
+    const R3 = Math.min(R3_MAX, R3_MIN + R3_K * Math.max(0, cam.y));
+    this.uLodB.value.x = R3;
+    let best: string | null = null, bd = 1e18;
+    // 近層（LOD1、LOD2）
+    const ci = Math.floor(cam.x / CHUNK), cj = Math.floor(cam.z / CHUNK), R = Math.ceil((Math.max(...R23) + NEAR_M) / CHUNK) + 1;
     for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
-      const i = ci + a, j = cj + b, key = i + ',' + j;
-      if (!I.chunks.has(key)) continue;
-      const dx = Math.max(0, Math.abs((i + 0.5) * CHUNK - cam.x) - CHUNK / 2), dz = Math.max(0, Math.abs((j + 0.5) * CHUNK - cam.z) - CHUNK / 2), d2 = dx * dx + dz * dz;
-      if (d2 > R_FAR * R_FAR) continue;
-      // 45.31：建築 LOD：還沒建的塊照距離選版本；建好的塊離開緩衝帶才換版本（近景優先：換成近景的距離打折，先處理）
-      const c = this.chunks.get(key), d = Math.sqrt(d2);
-      let far: boolean;
-      if (!c) far = d >= LOD_R;
-      else if (this.building === key) continue;
-      else if (c.far && d < LOD_R - LOD_HYS) far = false;
-      else if (!c.far && d > LOD_R + LOD_HYS) far = true;
-      else continue;
-      const pr = far ? d2 : d2 * 0.25;
-      if (pr < bd) { bd = pr; best = [i, j, far]; }
+      const i = ci + a, j = cj + b, key = i + ',' + j, list = I.chunks.get(key);
+      if (!list) continue;
+      const m = this.metaOf(key, list), [dmin, dmax] = CityBuildings.dist(i, j, CHUNK, m.base, m.top, cam);
+      const [n1, n2] = CityBuildings.need(m.tiers, dmin, dmax, NEAR_M), c = this.chunks.get(key);
+      for (const [lv, n] of [[1, n1], [2, n2]] as [number, boolean][]) {
+        if (!n || (c && (lv === 1 ? c.l1 : c.l2))) continue;
+        const id = 'n' + lv + ':' + key; if (this.building === id) continue;
+        const pr = dmin * 0.5; if (pr < bd) { bd = pr; best = id; }
+      }
+    }
+    // LOD3 塊
+    const SL = this.supKeys(), si = Math.floor(cam.x / SUPW), sj = Math.floor(cam.z / SUPW), RS = Math.ceil((R3 + 2500) / SUPW) + 1;
+    for (let a = -RS; a <= RS; a++) for (let b = -RS; b <= RS; b++) {
+      const i = si + a, j = sj + b, key = i + ',' + j;
+      if (!SL.has(key) || this.sups.has(key)) continue;
+      const id = 's:' + key; if (this.building === id) continue;
+      const [, , h] = CityBuildings.dist(i, j, SUPW, 0, 0, cam);
+      if (h > R3 + 1000) continue;
+      const pr = h + 800; if (pr < bd) { bd = pr; best = id; }
     }
     if (this.job) { if (runJob(this.job, BUILD_MS.city)) { this.job = null; this.building = ''; } }
-    else if (best) { this.building = best[0] + ',' + best[1]; this.job = this.build(best[0], best[1], best[2]); if (runJob(this.job, BUILD_MS.city)) { this.job = null; this.building = ''; } }
+    else if (best) { this.building = best; this.job = this.startJob(best); if (runJob(this.job, BUILD_MS.city)) { this.job = null; this.building = ''; } }
+    // 拿掉不需要的層
     for (const [key, c] of this.chunks) {
-      const dx = Math.max(0, Math.abs(c.cx - cam.x) - CHUNK / 2), dz = Math.max(0, Math.abs(c.cz - cam.z) - CHUNK / 2), d = Math.hypot(dx, dz);
-      if (d > R_FAR + 1500) { this.drop(c); this.chunks.delete(key); continue; }
-      if (c.low) c.low.visible = d < R_LOW + 100;      // 淡出帶以外才藏起來（省繪製；畫面上已經淡完了）
+      const m = this.meta.get(key)!, [dmin, dmax] = CityBuildings.dist(c.i, c.j, CHUNK, m.base, m.top, cam);
+      const [k1, k2] = CityBuildings.need(m.tiers, dmin, dmax, NEAR_M + NEAR_HYS);
+      if (c.l1 && !k1) { this.dropMesh(c.l1); c.l1 = null; this.setRdy(c.i, c.j, 1, false); }
+      if (c.l2 && !k2) { this.dropMesh(c.l2); c.l2 = null; this.setRdy(c.i, c.j, 2, false); }
+      c.far = !c.l1 && !c.l2;
+      if (c.far) this.chunks.delete(key);
     }
+    for (const [key, sp] of this.sups) {
+      const [dmin, , h] = CityBuildings.dist(sp.i, sp.j, SUPW, 0, sp.top, cam);
+      if (h > R3 + 2500) { if (sp.m) this.dropMesh(sp.m); this.sups.delete(key); continue; }
+      if (!sp.m) continue;
+      // 依大小的可見距離由大到小排：比這一塊最近距離還遠才看得到的那些才畫（instanceCount）
+      let lo = 0, hi = sp.dv.length; while (lo < hi) { const md = (lo + hi) >> 1; if (sp.dv[md] > dmin) lo = md + 1; else hi = md; }
+      (sp.m.geometry as THREE.InstancedBufferGeometry).instanceCount = lo; sp.m.visible = lo > 0;
+    }
+    if (this.rdyDirty) { this.rdyDirty = false; this.tRdy.needsUpdate = true; }
   }
-  /** 讀取時先把鏡頭附近的塊全部建好（不要遊戲開始後才一塊一塊冒出來） */
-  prebuild(cam: THREE.Vector3, r = R_FAR) {
+  private startJob(id: string): BuildJob {
+    const [i, j] = id.slice(id.indexOf(':') + 1).split(',').map(Number);
+    return id[0] === 's' ? this.buildSup(i, j) : this.build(i, j, +id[1]);
+  }
+  /** 讀取時先把鏡頭附近需要的層全部建好（不要遊戲開始後才一塊一塊冒出來）；r：只建這個水平距離以內的 */
+  prebuild(cam: THREE.Vector3, r = Infinity) {
     if (terrainMap() !== 'D03') return;
-    if (this.job) { finishJob(this.job); this.job = null; }
-    const I = index();
-    for (const key of I.chunks.keys()) {
-      if (this.chunks.has(key)) continue;
-      const [i, j] = key.split(',').map(Number);
-      const dx = Math.max(0, Math.abs((i + 0.5) * CHUNK - cam.x) - CHUNK / 2), dz = Math.max(0, Math.abs((j + 0.5) * CHUNK - cam.z) - CHUNK / 2);
-      const d = Math.hypot(dx, dz); if (d < r) finishJob(this.build(i, j, d >= LOD_R));
+    if (this.job) { finishJob(this.job); this.job = null; this.building = ''; }
+    const I = index(), R3 = Math.min(R3_MAX, R3_MIN + R3_K * Math.max(0, cam.y));
+    this.uLodB.value.x = R3;
+    for (const [key, list] of I.chunks) {
+      const [i, j] = key.split(',').map(Number), m = this.metaOf(key, list), [dmin, dmax, h] = CityBuildings.dist(i, j, CHUNK, m.base, m.top, cam);
+      if (h >= r) continue;
+      const [n1, n2] = CityBuildings.need(m.tiers, dmin, dmax, NEAR_M), c = this.chunks.get(key);
+      if (n1 && !c?.l1) finishJob(this.build(i, j, 1));
+      if (n2 && !this.chunks.get(key)?.l2) finishJob(this.build(i, j, 2));
     }
+    for (const key of this.supKeys().keys()) {
+      if (this.sups.has(key)) continue;
+      const [i, j] = key.split(',').map(Number), [, , h] = CityBuildings.dist(i, j, SUPW, 0, 0, cam);
+      if (h < R3 + 1000 && h < r) finishJob(this.buildSup(i, j));
+    }
+    if (this.rdyDirty) { this.rdyDirty = false; this.tRdy.needsUpdate = true; }
   }
-  count() { let n = 0; for (const c of this.chunks.values()) n += (c.tall?.userData.n || 0) + (c.low?.userData.n || 0); return n; }
-  clear() { this.job = null; this.building = ''; for (const c of this.chunks.values()) this.drop(c); this.chunks.clear(); }
-  private drop(c: { tall: THREE.Mesh | null; low: THREE.Mesh | null }) {
-    for (const m of [c.tall, c.low]) if (m) { this.group.remove(m); m.geometry.dispose(); }
+  count() { let n = 0; for (const c of this.chunks.values()) n += (c.l1?.userData.n || 0) + (c.l2?.userData.n || 0); for (const s of this.sups.values()) n += s.m ? (s.m.geometry as THREE.InstancedBufferGeometry).instanceCount : 0; return n; }
+  /** 46.53：各層的塊數、棟數（測試、?ab=tri 報告用） */
+  lodStats() {
+    let l1 = 0, l2 = 0, n1 = 0, n2 = 0, l3 = 0, n3 = 0, n3all = 0;
+    for (const c of this.chunks.values()) { if (c.l1) { l1++; n1 += c.l1.userData.n; } if (c.l2) { l2++; n2 += c.l2.userData.n; } }
+    for (const s of this.sups.values()) if (s.m) { l3++; n3 += (s.m.geometry as THREE.InstancedBufferGeometry).instanceCount; n3all += s.dv.length; }
+    return { l1, n1, l2, n2, l3, n3, n3all, R3: this.uLodB.value.x };
   }
-  /** 正在分幀建立的那一塊（第 45.26 版） */
+  clear() {
+    this.job = null; this.building = '';
+    for (const c of this.chunks.values()) { if (c.l1) this.dropMesh(c.l1); if (c.l2) this.dropMesh(c.l2); }
+    for (const s of this.sups.values()) if (s.m) this.dropMesh(s.m);
+    this.chunks.clear(); this.sups.clear(); this.meta.clear(); this.supList = null;
+    this.rdy.fill(0); this.tRdy.needsUpdate = true;
+  }
+  private dropMesh(m: THREE.Mesh) { m.parent?.remove(m); m.geometry.dispose(); }
+  /** 正在分幀建立的那一個（第 45.26 版） */
   private job: BuildJob | null = null;
-  /** 正在建的塊（45.31：換版本時舊的先留著，建好才換掉） */
+  /** 正在建的層（46.53：'n1:i,j'、'n2:i,j'、's:I,J'） */
   private building = '';
-  private *build(ci: number, cj: number, far = false): BuildJob {
+  /**
+   * 建一塊的 LOD1（lvl 1）或 LOD2（lvl 2）網格。LOD1 只放等級 0 的建築，LOD2 放全部。
+   *   lvl 為 true／false 時（舊介面，碰撞比對測試用）：整塊全部建築，false = 完整外形、true = LOD2 外形
+   */
+  private *build(ci: number, cj: number, lvl: number | boolean): BuildJob {
     const I = index(), S = I.S, key = ci + ',' + cj, list = I.chunks.get(key) || [];
-    const tall: number[] = [], low: number[] = [];
-    for (const i of list) { if (far && isSmall(S, i)) continue; (S.bH[i] > 16 ? tall : low).push(i); }
-    const old = this.chunks.get(key);
-    const c: { tall: THREE.Mesh | null; low: THREE.Mesh | null; cx: number; cz: number; far: boolean } = { tall: null, low: null, cx: (ci + 0.5) * CHUNK, cz: (cj + 0.5) * CHUNK, far };
-    if (!old) this.chunks.set(key, c);      // 先登記：建到一半不會被重複挑中（換版本時舊的照常顯示）
-    if (tall.length) { const it = this.mesh(S, tall, (m) => { c.tall = m; }, far); for (;;) { if (it.next().done) break; yield; } }
-    if (low.length) { const it = this.mesh(S, low, (m) => { c.low = m; }, far); for (;;) { if (it.next().done) break; yield; } }
-    const cur = this.chunks.get(key);
-    if (old) { if (cur === old) { this.drop(old); this.chunks.set(key, c); } else this.drop(c); }
-    else if (cur !== c) this.drop(c);      // 建到一半時這一塊已經被拿掉（離開範圍、換地圖）
+    const all = typeof lvl === 'boolean', L = typeof lvl === 'boolean' ? (lvl ? 2 : 1) : lvl;
+    const ids = all || L === 2 ? list : list.filter((i) => tierOf(S, i) === 0);
+    let out: THREE.Mesh | null = null;
+    if (ids.length) { const it = this.mesh(S, ids, L, (ci + RDY_O) + RDY_N * (cj + RDY_O), (m) => { out = m; }); for (;;) { if (it.next().done) break; yield; } }
+    let c = this.chunks.get(key);
+    if (!c) { c = { i: ci, j: cj, l1: null, l2: null, cx: (ci + 0.5) * CHUNK, cz: (cj + 0.5) * CHUNK, far: false }; this.chunks.set(key, c); this.metaOf(key, list); }
+    const m = out as THREE.Mesh | null;
+    if (L === 1) { if (c.l1) this.dropMesh(c.l1); c.l1 = m; } else { if (c.l2) this.dropMesh(c.l2); c.l2 = m; }
+    if (m) { m.name = 'city-l' + L; this.group.add(m); }
+    this.setRdy(ci, cj, L, true);      // 空的也算建好（這一層沒有建築：粗的一層照常讓位）
+    c.far = !c.l1 && !c.l2;
+    if (this.rdyDirty) { this.rdyDirty = false; this.tRdy.needsUpdate = true; }
   }
-  /** 把一群建築的外形擠出成一個網格（牆＋平屋頂） */
-  private *mesh(S: D03Struct, ids: number[], done: (m: THREE.Mesh) => void, far = false): BuildJob {
+  /**
+   * 46.53：LOD3 塊（4×4 個建築塊）：每棟一個長方體實例。沿最長邊擺正、包住外形的長方形，再依面積縮到和外形一樣大（L 形、斜邊不會畫得比實際大很多）；
+   *   底部和 LOD1 一樣埋到四角地面以下，頂 = 屋頂高度。實例依「依大小的可見距離」由大到小排，每幀只畫看得到的前段（update）。
+   */
+  private *buildSup(I0: number, J0: number): BuildJob {
+    const IX = index(), S = IX.S, key = I0 + ',' + J0, BS = DESTRUCT.bSlot;
+    const keys = this.supKeys().get(key) || [];
+    let n = 0; for (const k of keys) n += (IX.chunks.get(k) || []).length;
+    const A = new Float32Array(n * 4), B = new Float32Array(n * 4), C = new Float32Array(n * 4), K = new Float32Array(n * 3), DV = new Float32Array(n);
+    const col = new THREE.Color();
+    let m = 0, cnt = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const k of keys) {
+      const [ci, cj] = k.split(',').map(Number), code = (ci + RDY_O) + RDY_N * (cj + RDY_O);
+      for (const i of IX.chunks.get(k) || []) {
+        if ((++cnt & 15) === 0) yield;
+        const o = S.bStart[i] * 2, c = S.bCount[i], P = S.bPts;
+        // 外形：方向（逆時針，和 LOD1 一樣）、面積、包圍框、最長邊
+        let ar = 0, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+        for (let q = 0, p = c - 1; q < c; p = q++) { const xq = P[o + q * 2], zq = P[o + q * 2 + 1]; ar += P[o + p * 2] * zq - xq * P[o + p * 2 + 1]; bx0 = Math.min(bx0, xq); bx1 = Math.max(bx1, xq); bz0 = Math.min(bz0, zq); bz1 = Math.max(bz1, zq); }
+        if (LANDMARK_SKIP.some((q) => q[0] > bx0 && q[0] < bx1 && q[1] > bz0 && q[1] < bz1 && inside(S, i, q[0], q[1]))) continue;
+        const cw = ar < 0;      // ShapeUtils.isClockWise 的判斷（面積 < 0）：LOD1 會反轉順序，最長邊的方向跟著反
+        let ang = 0, bl = 0;
+        for (let q = 0; q < c; q++) {
+          const q2 = (q + 1) % c, ia = cw ? c - 1 - q : q, ib = cw ? c - 1 - q2 : q2;
+          const dx = P[o + ib * 2] - P[o + ia * 2], dz = P[o + ib * 2 + 1] - P[o + ia * 2 + 1], L2 = dx * dx + dz * dz;
+          if (L2 > bl) { bl = L2; ang = Math.atan2(dz, dx); }
+        }
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        let u0 = 1e9, u1 = -1e9, w0 = 1e9, w1 = -1e9;
+        for (let q = 0; q < c; q++) { const x = P[o + q * 2], z = P[o + q * 2 + 1], u = x * ca + z * sa, w = -x * sa + z * ca; u0 = Math.min(u0, u); u1 = Math.max(u1, u); w0 = Math.min(w0, w); w1 = Math.max(w1, w); }
+        const area = Math.abs(ar) / 2, f = Math.max(0.55, Math.min(1, Math.sqrt(area / Math.max(1, (u1 - u0) * (w1 - w0)))));
+        const hu = (u1 - u0) / 2 * f, hw = (w1 - w0) / 2 * f, um = (u0 + u1) / 2, wm = (w0 + w1) / 2;
+        const cx = um * ca - wm * sa, cz = um * sa + wm * ca;
+        let base = S.bBase[i];
+        for (const [su, sw] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const gy = d03GroundY(cx + su * hu * ca - sw * hw * sa, cz + su * hu * sa + sw * hw * ca); if (gy !== null) base = Math.min(base, gy - 1.2); }
+        const top = S.bBase[i] + S.bH[i], g0 = S.bBase[i] + 1, kind = S.bKind[i], seed = S.bSeed[i], ds = BS ? BS[i] : -1;
+        col.setHex(kind === 2 ? SHEDS[Math.floor(seed * 977) % SHEDS.length] : kind === 3 ? [0xc9c9c2, 0xb8bdb9, 0xd2cbbd, 0xa9b4b8][Math.floor(seed * 911) % 4] : WALLS[Math.floor(seed * 997) % WALLS.length]).convertSRGBToLinear();
+        A[m * 4] = cx; A[m * 4 + 1] = cz; A[m * 4 + 2] = base; A[m * 4 + 3] = top;
+        B[m * 4] = hu; B[m * 4 + 1] = hw; B[m * 4 + 2] = ang; B[m * 4 + 3] = g0;
+        C[m * 4] = seed; C[m * 4 + 1] = kind; C[m * 4 + 2] = ds >= 0 ? ds + 2 : 0; C[m * 4 + 3] = tierOf(S, i) + 4 * 3 + 16 * code;
+        K[m * 3] = col.r; K[m * 3 + 1] = col.g; K[m * 3 + 2] = col.b;
+        // 和著色器的 vDv 同一個公式（f32 存，比較時一致）
+        DV[m] = Math.fround(Math.max(2 * Math.sqrt(Math.fround(hu) * Math.fround(hw)), Math.fround(top) - Math.fround(g0)) * SIZE_K);
+        const r = Math.hypot(hu, hw); x0 = Math.min(x0, cx - r); x1 = Math.max(x1, cx + r); z0 = Math.min(z0, cz - r); z1 = Math.max(z1, cz + r); y0 = Math.min(y0, base); y1 = Math.max(y1, top);
+        m++;
+      }
+    }
+    yield;
+    // 依可見距離由大到小排
+    const ord = new Uint32Array(m); for (let k = 0; k < m; k++) ord[k] = k;
+    ord.sort((a, b) => DV[b] - DV[a]);
+    const A2 = new Float32Array(m * 4), B2 = new Float32Array(m * 4), C2 = new Float32Array(m * 4), K2 = new Float32Array(m * 3), DV2 = new Float32Array(m);
+    for (let k = 0; k < m; k++) { const q = ord[k]; A2.set(A.subarray(q * 4, q * 4 + 4), k * 4); B2.set(B.subarray(q * 4, q * 4 + 4), k * 4); C2.set(C.subarray(q * 4, q * 4 + 4), k * 4); K2.set(K.subarray(q * 3, q * 3 + 3), k * 3); DV2[k] = DV[q]; }
+    yield;
+    let mesh: THREE.Mesh | null = null;
+    if (m) {
+      const g = boxGeo(A2, B2, C2, K2, m);
+      g.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+      g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+      freeGeoAfterUpload(g);      // 上傳到顯示卡後丟掉 CPU 端的實例陣列（每塊的單位幾何很小，一起丟）
+      mesh = new THREE.Mesh(g, this.boxMat); mesh.name = 'city-l3';
+      mesh.receiveShadow = true; mesh.userData.n = m; mesh.matrixAutoUpdate = false;
+      this.farGroup.add(mesh);
+    }
+    const old = this.sups.get(key); if (old?.m) this.dropMesh(old.m);
+    this.sups.set(key, { m: mesh, dv: DV2, i: I0, j: J0, top: y1 > y0 ? y1 : 0 });
+  }
+  /** 把一群建築的外形擠出成一個網格（牆＋平屋頂）。lvl 2：外形拿掉 L2_TOL 以內的小轉折；code：建築塊編號（tLodRdy） */
+  private *mesh(S: D03Struct, ids: number[], lvl: number, code: number, done: (m: THREE.Mesh) => void): BuildJob {
     const pos = new F32(), nor = new F32(), col = new F32(), loc = new F32(), inf = new F32(), des = new F32(), sm = new F32();      // 46.48：不用 number[]（記憶體）
     const c = new THREE.Color(), BS = DESTRUCT.bSlot;
     let cnt = 0;
@@ -550,8 +825,8 @@ export class CityBuildings {
       const pts: THREE.Vector2[] = [];
       for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(S.bPts[o + k * 2], S.bPts[o + k * 2 + 1]));
       if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
-      if (far && pts.length > 6) { const sp = simplifyPoly(pts); if (sp !== pts) { pts.length = 0; pts.push(...sp); } }      // 45.81：遠景版本：拿掉 6 m 以內的小轉折（原本 45.31 換成包住全部的長方形，畫得比碰撞大）
-      const small = isSmall(S, i) ? 1 : 0;
+      if (lvl >= 2 && pts.length > 4) { const sp = simplifyPoly(pts, L2_TOL); if (sp !== pts) { pts.length = 0; pts.push(...sp); } }      // 46.53：LOD2：拿掉 L2_TOL 以內的小轉折（45.81 的遠景版本是 6 m）
+      const small = tierOf(S, i) + 4 * lvl + 16 * code;      // 46.53：aSm 改成 LOD 旗標（區域等級、層、建築塊編號；見著色器）
       // 底部：畫出來的地面（網格內插）和資料的地面取低的，埋進地裡一點（斜坡上不會懸空）
       const g0 = S.bBase[i] + 1;      // 資料的地面（窗戶的樓層從這裡算）
       let base = S.bBase[i];
@@ -584,7 +859,6 @@ export class CityBuildings {
     g.computeBoundingSphere(); freeGeoAfterUpload(g);      // 46.48：上傳到顯示卡後丟掉 CPU 端的頂點陣列
     const m = new THREE.Mesh(g, this.mat);
     m.receiveShadow = true; m.userData.n = ids.length; m.matrixAutoUpdate = false;
-    this.group.add(m);
     done(m);
   }
 }
