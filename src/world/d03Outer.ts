@@ -10,6 +10,7 @@ import { loadShimen, SHIMEN, inShimen, shimenRaw, shimenWeight } from './d03Shim
 import { FEITSUI_R } from './d03Feitsui';
 import { KEELUNG_R } from './d03Keelung';
 import { HSINCHU_R } from './d03Hsinchu';
+import { mainPressOuter } from './d03MainProfile';
 
 /**
  * 46.07（導演：整張地圖都要做成細部）：第三關「外圈」的細部地形（本體 ±64.8 km 之外、到整張可見地圖的邊 ±194.4 km）。
@@ -104,6 +105,12 @@ export function loadD03Outer(): Promise<void> {
             const gx = GX - i * 600, gz = GZ - j * 600; if (gx > 600 || gz > 600) continue;
             const k = gz * N + gx, h = d[k]; if (h > TGT) d[k] = Math.round(h + (TGT - h) * w); } } } });
     await shP; await ftP; await klP; await hcP;
+    // 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）：路面寬內地形會冒出路面的三角形，三個頂點壓到路面下（本體範圍、8 m 細部區不壓）
+    perfRun('outer.mainPress', () => {
+      const vh = (h: number) => { if (h < 0) return Math.max(-120, 1.5 + h * 1.6); const t = Math.min(1, h / 8), q = t * t * (3 - 2 * t); return h + 1.5 + 12.5 * q; };      // 同 terrain.ts visualHeight
+      const inv = (v: number) => { if (v < 1.5) return (v - 1.5) / 1.6; let lo = 0, hi = v; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (vh(m) < v) lo = m; else hi = m; } return lo; };
+      mainPressOuter(OUTER_HALF, OUTER_SB, OUTER_GRID, OUTER_N, OUTER_NSB, (i, j) => OUTER.sb.get(outerKey(i, j)),
+        (x, z) => (Math.abs(x) < 64800 && Math.abs(z) < 64800) || (SHIMEN.ready && inShimen(x, z)) || (KEELUNG_R.d.ready && KEELUNG_R.inside(x, z)) || (HSINCHU_R.d.ready && HSINCHU_R.inside(x, z)), inv); });
     OUTER.ready = true;
   })().catch((e) => { console.warn('[d03] 外圈地形讀取失敗', e); });
   return loading;

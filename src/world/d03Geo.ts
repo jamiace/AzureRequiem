@@ -1,5 +1,6 @@
 import { fitTunnelApproaches } from './tunnel';
 import { applyT64Lines } from './d03T64Ends';
+import { applyMainStruct } from './d03MainProfile';
 import { d03ShoreDist } from './d03Water';
 import { loadLazyBin, prefetchLazyBin } from './terrain';
 import coastBin from '../../assets/terrain/lazy/d03_coast.bin';
@@ -84,6 +85,7 @@ export function d03Struct(): D03Struct {
     lines.push(L0); }
   applyT64Lines(lines);      // 46.69：觀音山隧道兩端的台64 照設計縱斷面重做（d03T64Ends.ts）
   fitTunnelApproaches(lines);      // 45.58：高架引道接到觀音山隧道洞口（高度、中心線貼齊，不畫進洞裡）
+  applyMainStruct(lines);      // 46.xx：七條主要道路的設計縱斷面（d03MainProfile.ts）
   STRUCT = { bStart, bCount, bBase, bH, bKind, bSeed, bPts, lines };
   return STRUCT;
 }

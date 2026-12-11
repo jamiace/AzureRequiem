@@ -31,6 +31,7 @@ import { D03_LMK } from '../world/d03Landmarks';
 import { d03Far, d03Coast, d03Struct } from '../world/d03Geo';
 import { OuterTerrain } from './OuterTerrain';
 import { OuterRoads, loadRoadLines } from './OuterRoads';
+import { mainPressGrid, mainGradeGrid } from '../world/d03MainProfile';
 import { Airports03 } from './Airports03';
 import { SportsFields03, loadSports } from './SportsFields03';
 import { traceMark } from '../debug/FrameTrace';
@@ -1901,6 +1902,13 @@ export class WorldView {
             }
             pos.setY(i, y);
           } }
+        // 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）：路面寬內地形會冒出路面的三角形，三個頂點壓到路面下
+        //   畫在地形上的主要道路（roads.png）：路面底下的地形頂點設成設計高（整平）
+        { const F = D03.fine, X0 = P.hm === -2 ? F.x0 : -D03.half, Z0 = P.hm === -2 ? F.z0 : -D03.half, st = ext / seg, M = mainPressGrid(X0, Z0, st), Gd = mainGradeGrid(X0, Z0, st);
+          if (M.size || Gd.size) for (let i = 0; i < pos.count; i++) { if (++yc >= 4096) { yc = 0; yield; }
+            const k = Math.round((pos.getZ(i) + isl.z - Z0) / st) * 100000 + Math.round((pos.getX(i) + isl.x - X0) / st), gv = Gd.get(k), v = M.get(k);
+            if (v !== undefined && pos.getY(i) > v) pos.setY(i, v);
+            if (gv !== undefined) pos.setY(i, gv); } }      // 整平優先（畫在地形上的路面＝設計高；接到高架端點的地方剛好在橋面下 0.05 m）
         const yy = new Float32Array(pos.count); for (let i = 0; i < pos.count; i++) yy[i] = pos.getY(i);
         d03GroundRegister(fine, pos.getX(0) + isl.x, pos.getZ(0) + isl.z, ext / seg, seg, yy);
       }

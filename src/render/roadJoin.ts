@@ -2,6 +2,7 @@ import { d03Struct } from '../world/d03Geo';
 import { D03_TUNNELS, D03_TUNNEL_GY } from '../world/d03Tunnels';
 import { groundHeight } from '../world/terrain';
 import { d03GroundY } from './d03Ground';
+import { mainApproachY } from '../world/d03MainProfile';
 
 /**
  * 46.55（導演：七條主要道路全程接好，不要有台階、斷頭）：地面立體路面（OuterRoads）接到高架／隧道／洞口引道（Viaducts）時，
@@ -42,6 +43,7 @@ export function approachY(bi: number, e: number, x: number, z: number, d: number
   const g = (d03GroundY(x, z) ?? groundHeight(x, z)) + 0.3;      // 46.55：中心線上：挖開段與一般段的地面取法相同
   const k = d >= 60 ? 1 : (1 - Math.cos((d / 60) * Math.PI)) / 2;
   let y = yP + (g - yP) * k; if (d > 8) y = Math.max(y, g);
+  const md = mainApproachY(bi, e, d, y, tot); if (md !== null) return md;      // 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）
   return y - 0.7 * Math.max(0, Math.min(1, (d - (tot - 16)) / 16));
 }
 

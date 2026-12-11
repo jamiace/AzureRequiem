@@ -18,6 +18,7 @@ import { TREE_PIX } from './TreeField';
 import { NIGHT_SKY } from './NightSky';
 import { BUILD_MS, finishJob, runJob, type BuildJob } from './buildBudget';
 import { CURV_GLSL } from '../core/three-setup';
+import { mainApproachY } from '../world/d03MainProfile';
 
 /**
  * 第三關的淡江大橋與高架道路（第 45.26 版；45.27 版重做主橋）。
@@ -1569,12 +1570,14 @@ export class Viaducts {
         //   E 以外照舊（橫向貼地面，避免山坡蓋住路面）
         const E = tunApproachCut(bi, e), WO = hw + 0.6;
         const rwAt = (d: number) => RW - (RW - 11.9) * Math.max(0, Math.min(1, (d - (tot - 40)) / 40));
-        const sinkAt = (d: number) => -0.7 * Math.max(0, Math.min(1, (d - (tot - 16)) / 16));
+        const mainA = mainApproachY(bi, e, 0) !== null;      // 46.xx：主要道路的設計縱斷面（d03MainProfile.ts）：路面高照設計（橫向平），尾端不沉（接著的地面路面也照設計）
+        const sinkAt = (d: number) => mainA ? 0 : -0.7 * Math.max(0, Math.min(1, (d - (tot - 16)) / 16));
         const V = (i: number, o: number, lift = 0) => {
           const [dx, dz] = dirA(i), x = R[i][0] - dz * o, z = R[i][1] + dx * o, d = R[i][2];
           const fl = E > 0 ? 1 - Math.max(0, Math.min(1, (d - (E - 15)) / 15)) : 0;
           const k = d >= 60 ? 1 : (1 - Math.cos((d / 60) * Math.PI)) / 2, gr = (gAt(x, z) + 0.3) * (1 - fl) + (gAt(R[i][0], R[i][1]) + 0.3) * fl;
           let y = yP + (gr - yP) * k; if (d > 8) y = Math.max(y, gr);
+          if (mainA) y = mainApproachY(bi, e, d, y, tot)!;
           const q = [x, y + lift, z], sv = e ? sE + d : sE - d;
           LOC.set(key(q), [sv, o, lift, dx, dz]);
           return q;
