@@ -15,6 +15,14 @@ import { WATER_SKIP } from './d03WaterSkip';
  *   水面比例 ≥ WATER_FRAC 才排除：只碰到岸邊的河岸、湖岸建築保留（樣點離岸 WATER_INSET m 以上才算水）。
  */
 export const WATER_FRAC = 0.3, WATER_INSET = 3, CREST_TOL = 6;
+/** 46.60（coordinator：水面資料可能畫太寬，等導演確認）：水面類（構造物不算）裡高度 ≥ PEND_H m 或面積 ≥ PEND_A m² 的，以及這幾群（大直、新莊頭前、基隆市區）先照放，
+ *  清單見 _review/dam_buildings/kept_pending.csv */
+export const PEND_H = 20, PEND_A = 600;
+export const PEND_BOX: [string, number, number, number, number][] = [['大直', 25000, 22600, 25600, 23100], ['新莊頭前', 6400, 20400, 7700, 24500], ['基隆市區', 64800, 2048, 79136, 20480]];
+export function waterPending(cx: number, cz: number, h: number, area: number): string {
+  for (const [nm, a, b, c, d] of PEND_BOX) if (cx > a && cx < c && cz > b && cz < d) return nm;
+  return h >= PEND_H || area >= PEND_A ? '高度／面積' : '';
+}
 type Zone = { name: string; bb: number[]; test: (x: number, z: number) => boolean };
 function poly(P: number[][]): (x: number, z: number) => boolean {
   return (x, z) => { let ins = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const [xa, za] = P[a], [xb, zb] = P[b]; if ((za > z) !== (zb > z) && x < xa + (z - za) / (zb - za) * (xb - xa)) ins = !ins; } return ins; };
@@ -102,7 +110,7 @@ export function footprintSamples(P: ArrayLike<number>, o: number, c: number, fn:
 let WS: Set<number> | null = null;
 export const wsKey = (cx: number, cz: number) => Math.round(cx * 10) * 4000000 + Math.round(cz * 10);
 /** 這棟建築要不要因為水庫構造物／水面不放：回傳原因（'' ＝ 照放）。base：底部畫面高度 */
-export function buildingWaterSkip(P: ArrayLike<number>, o: number, c: number, base: number, _h: number): string {
+export function buildingWaterSkip(P: ArrayLike<number>, o: number, c: number, base: number, h: number): string {
   let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9, cx = 0, cz = 0;
   for (let k = 0; k < c; k++) { const x = P[o + k * 2], z = P[o + k * 2 + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); cx += x; cz += z; }
   cx /= c; cz /= c;
@@ -124,7 +132,10 @@ export function buildingWaterSkip(P: ArrayLike<number>, o: number, c: number, ba
   });
   // 只壓到壩頂道路、底部在壩頂高度上的（壩頂管理房）可以留
   if (hit && !(crestOnly && Math.abs(base - (SHIMEN_ST.crestEl + 14)) <= CREST_TOL)) return hit;
-  if (wat / tot >= WATER_FRAC) return '水庫水面';
+  if (wat / tot >= WATER_FRAC) {
+    let a = 0; for (let k = 0, j = c - 1; k < c; j = k++) a += P[o + j * 2] * P[o + k * 2 + 1] - P[o + k * 2] * P[o + j * 2 + 1];
+    if (!waterPending(cx, cz, h, Math.abs(a) / 2)) return '水庫水面';
+  }
   return '';
 }
 const RES_BB = D03_RES.map((R) => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let k = 0; k < R.p.length; k += 2) { a = Math.min(a, R.p[k]); c = Math.max(c, R.p[k]); b = Math.min(b, R.p[k + 1]); d = Math.max(d, R.p[k + 1]); } return [a, b, c, d]; });
