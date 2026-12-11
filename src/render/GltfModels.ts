@@ -103,10 +103,10 @@ export const SKIN_FILL = { value: new THREE.Color(0, 0, 0), k: 1 };
  *   uAcMoonDir：世界座標方向；uAcMoonCol：顏色 × 強度（白天是 0）；uAcAmb：間接光（天光、環境反射、補光）的倍率（白天是 1）。
  *   只有機體材質吃這組值，地面、城市、海面、特效不受影響
  */
-export const AC_NIGHT_U = { uAcMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uAcMoonCol: { value: new THREE.Color(0, 0, 0) }, uAcAmb: { value: 1 } };
+export const AC_NIGHT_U = { uAcMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uAcMoonCol: { value: new THREE.Color(0, 0, 0) }, uAcAmb: { value: 1 }, uAcDirK: { value: 1 } };      // 46.76：uAcDirK＝直射光（場景日光／月光）的倍率（白天 1）
 const AC_NIGHT_GLSL = `
         if (uAcMoonCol.r + uAcMoonCol.g + uAcMoonCol.b > 0.0) {
-          reflectedLight.indirectDiffuse *= uAcAmb; reflectedLight.indirectSpecular *= uAcAmb;
+          reflectedLight.indirectDiffuse *= uAcAmb; reflectedLight.indirectSpecular *= uAcAmb; reflectedLight.directDiffuse *= uAcDirK; reflectedLight.directSpecular *= uAcDirK;
           IncidentLight acMoon; acMoon.direction = normalize((viewMatrix * vec4(uAcMoonDir, 0.0)).xyz); acMoon.color = uAcMoonCol; acMoon.visible = true;
           RE_Direct(acMoon, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
         }`;
@@ -120,7 +120,7 @@ export function addAircraftNight(m: THREE.Material) {
   m.onBeforeCompile = function (sh, r) {
     prev.call(this, sh, r);
     Object.assign(sh.uniforms, AC_NIGHT_U);
-    sh.fragmentShader = 'uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + AC_NIGHT_GLSL);
+    sh.fragmentShader = 'uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb; uniform float uAcDirK;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + AC_NIGHT_GLSL);
   };
   const ck = m.customProgramCacheKey.bind(m);
   m.customProgramCacheKey = () => ck() + '|acNight';
@@ -143,7 +143,7 @@ function toSkin(mat: THREE.MeshStandardMaterial, reflectK = 1): THREE.MeshPhysic
     pm.onBeforeCompile = function (sh, r) {
       prev.call(this, sh, r);
       sh.uniforms.uSkinFill = SKIN_FILL; Object.assign(sh.uniforms, AC_NIGHT_U);
-      sh.fragmentShader = 'uniform vec3 uSkinFill; uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      sh.fragmentShader = 'uniform vec3 uSkinFill; uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb; uniform float uAcDirK;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.indirectDiffuse += uSkinFill * diffuseColor.rgb * RECIPROCAL_PI * (0.35 + 0.65 * max(dot(normal, normalize(vViewPosition)), 0.0));` + AC_NIGHT_GLSL);      // 46.75：夜間機體月光（補光之後，補光也乘夜間倍率）
     };
     const ck = pm.customProgramCacheKey.bind(pm);

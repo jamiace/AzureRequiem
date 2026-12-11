@@ -137,9 +137,16 @@ export function envParams(w: SkyPreset, sunY: number, glow: number) {
  *   場景月光 moonLight 還弱（19:00 月出前後、太陽 −6°～−12° 的暮光）時，機體月光多補 lowMoon 倍，補上場景月光少掉的那份：機體整夜亮度幾乎不變。
  *   陰雨被雲擋掉大半。
  */
-export const AC_NIGHT = { moon: 3.0, amb: 2.2, lowMoon: 1.6 };
+export const AC_NIGHT = { moon: 3.0, amb: 2.2, lowMoon: 1.6, dim: 0.4, dimDusk: 0.18 };
+/**
+ * 46.76（導演：「太亮了，降低40%亮度」）：機體的「總受光」（場景直射光＋機體月光＋間接光）整體乘 k：
+ *   k = 1 − dimDusk × 平滑(太陽 10°→6°) − (dim − dimDusk) × 平滑(太陽 −1°→−6°)；夜裡（−6° 以下）k = 0.6，剛好是 46.75 的 60%（任何天氣都一樣）。
+ *   分兩段是因為 46.75 在日落那一刻（太陽 0°）本來就有個暗谷：一段到底的話 17:30→18:00 會掉 40%；分段後相鄰 30 分鐘都在 25% 以內。
+ *   太陽 +10° 以上 k = 1（白天不變）。
+ *   著色器：直射光（場景的日光／月光）乘 k（uAcDirK），間接光乘 amb × k，機體月光的顏色乘 k。地面、城市、海面不經過這裡
+ */
 const _acMoonCol = new THREE.Color(0.78, 0.87, 1.0);      // 冷白、略帶藍（線性）
-const _acOut = { w: 0, dir: new THREE.Vector3(0, 1, 0), col: new THREE.Color(0, 0, 0), amb: 1 };
+const _acOut = { w: 0, dir: new THREE.Vector3(0, 1, 0), col: new THREE.Color(0, 0, 0), amb: 1, dirK: 1 };
 const _acSun = new THREE.Vector3(), _acCol = new THREE.Color();
 /** sun：太陽方向；sunHex：日光色碼（sRGB，skyBlend 的 w.sunColor）；moon：月亮方向 */
 export function aircraftNight(sun: { x: number; y: number; z: number }, sunHex: number, moon: { x: number; y: number; z: number }, solarMix: number, storm: number) {
@@ -152,7 +159,8 @@ export function aircraftNight(sun: { x: number; y: number; z: number }, sunHex: 
     .add(_acSun.set(sun.x, Math.max(sun.y, 0.42), sun.z).normalize().multiplyScalar(1 - f)).normalize();
   const tN = clamp((-6 - sEl) / 6, 0, 1), up = clamp((moon.y - 0.01) / 0.2, 0, 1), sceneK = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up);      // = moonLight 的 k（場景月光的權重）
   _acCol.setHex(sunHex).convertSRGBToLinear(); _acCol.multiplyScalar(0.86 / Math.max(0.05, 0.2126 * _acCol.r + 0.7152 * _acCol.g + 0.0722 * _acCol.b));      // 日光色調成和月光色同樣的亮度
-  o.col.copy(_acCol).lerp(_acMoonCol, f).multiplyScalar((AC_NIGHT.moon + AC_NIGHT.lowMoon * (1 - sceneK) * f) * w);
-  o.amb = 1 + AC_NIGHT.amb * w;
+  const k = 1 - (AC_NIGHT.dimDusk * sstep(10, 6, sEl) + (AC_NIGHT.dim - AC_NIGHT.dimDusk) * sstep(-1, -6, sEl)) * clamp(solarMix, 0, 1);      // 46.76：總受光 × k
+  o.col.copy(_acCol).lerp(_acMoonCol, f).multiplyScalar((AC_NIGHT.moon + AC_NIGHT.lowMoon * (1 - sceneK) * f) * w * k);
+  o.amb = (1 + AC_NIGHT.amb * w) * k; o.dirK = k;
   return o;
 }
