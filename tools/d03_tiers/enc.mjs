@@ -1,4 +1,4 @@
-// 46.56：PNG／JPG → KTX2（ETC1S，含 mipmap），同 tools/d03_arena/ktx2_enc.mjs 的設定。可一次處理一份清單（每行：輸入<TAB>輸出<TAB>品質）。
+// 46.55：PNG／JPG → KTX2（ETC1S，含 mipmap），同 tools/d03_arena/ktx2_enc.mjs 的設定。可一次處理一份清單（每行：輸入<TAB>輸出<TAB>品質）。
 // 用法：ENC=<有 ktx2-encoder、sharp 的資料夾> node enc.mjs <清單>
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'; import { pathToFileURL } from 'url';
 const req = createRequire(path.join(process.env.ENC, 'x.js'));

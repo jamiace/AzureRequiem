@@ -179,7 +179,7 @@ export class OuterTerrain {
                 if (texture(tWLay, wp / (uWAC * ${OWAT.PX.toFixed(1)})).r * 255.0 - 128.0 < 0.0) discard; } } }
           `).replace('#include <map_fragment>', `
           diffuseColor.rgb *= uSatOn > 0.5 ? texture2D(tSat, vOUv).rgb : texture2D(tFar, vOFv).rgb;
-          if (uSatOn > 0.5) diffuseColor.rgb = d3PhotoAll(vOW, diffuseColor.rgb);      // 46.56：遠景 4 m＋z17／郊區＋z18（新竹基地）
+          if (uSatOn > 0.5) diffuseColor.rgb = d3PhotoAll(vOW, diffuseColor.rgb);      // 46.55：遠景 4 m＋z17／郊區＋z18（新竹基地）
           // 近看的細節（衛星圖一像素 21 m，低空只剩色塊）：6 m／24 m 兩層平滑雜訊讓地面有顆粒，一個像素蓋住的範圍大於雜訊時淡掉（遠處不閃）
           { float fp = length(fwidth(vOW)); float k1 = 1.0 - smoothstep(2.0, 6.0, fp), k2 = 1.0 - smoothstep(8.0, 24.0, fp);
             diffuseColor.rgb *= 1.0 + ((oNz(vOW / 6.0) - 0.5) * 0.22 * k1 + (oNz(vOW / 24.0 + 3.1) - 0.5) * 0.26 * k2) * (1.0 - d3PhK); }`)

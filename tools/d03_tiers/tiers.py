@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.56：z17 航照依分區規劃分級，產生執行端要的檔案。
+"""46.55：z17 航照依分區規劃分級，產生執行端要的檔案。
   每個 z17 格（4,032 遊戲 m）：取格內陸地（細部區以外）的規劃代碼（plan.py；0.5 m 的部分由 z18 蓋上，不算）最細的那一級：
     1 → 1.1 m：沿用 z17 q_<i>_<j>.ktx2
     2 → 2.2 m：r_<i>_<j>.ktx2＝同一檔丟掉 mip 0（ktx2_strip.cjs，無損）
@@ -55,7 +55,7 @@ def main():
                 k = f[2:-5].replace('m', '-').split('_'); key = (int(k[0]), int(k[1]))
                 if key not in src: src[key] = os.path.join(d, f)
     os.makedirs(OUT_T, exist_ok=True); os.makedirs(BODY_F, exist_ok=True)
-    strip = []; lst = {'q': [], 'r': [], 'f': [], 'p': [], 'source': '內政部國土測繪中心正射影像（政府資料開放授權條款第 1 版）；46.56 分級：q 1.1 m、r 2.2 m、f 遠景 4 m、p 0.5 m'}
+    strip = []; lst = {'q': [], 'r': [], 'f': [], 'p': [], 'source': '內政部國土測繪中心正射影像（政府資料開放授權條款第 1 版）；46.55 分級：q 1.1 m、r 2.2 m、f 遠景 4 m、p 0.5 m'}
     qurl = [''] * (QNI * QNJ); qtier = ['0'] * (QNI * QNJ); cnt = {1: 0, 2: 0, 3: 0}; byt = {'q_body': 0, 'r_body': 0, 'q_out': 0, 'r_out': 0}
     for (i, j), p in sorted(src.items()):
         t = T.get((i, j), 3); cnt[t] += 1
@@ -89,14 +89,14 @@ def main():
     if os.path.exists(old): lst['p'] = json.load(open(old, encoding='utf-8')).get('p', [])
     json.dump(lst, open(old, 'w', encoding='utf-8'), ensure_ascii=False)
     # 執行端 import 清單
-    L = ['// 自動產生：tools/d03_tiers/tiers.py（46.56 分級：q_ 1.1 m、r_ 2.2 m（z17 去掉 mip 0）；空字串＝4 m 只用遠景層或沒有）']
+    L = ['// 自動產生：tools/d03_tiers/tiers.py（46.55 分級：q_ 1.1 m、r_ 2.2 m（z17 去掉 mip 0）；空字串＝4 m 只用遠景層或沒有）']
     for u in qurl:
         if u: L.append(f"import {u} from '../../assets/terrain/photo17/{u}.ktx2';")
     L.append('export const Q_URLS: string[] = [' + ', '.join(u or "''" for u in qurl) + '];')
     L.append('/** 每格一個字：0＝沒有資料、1＝1.1 m、2＝2.2 m、3＝4 m（遠景層） */')
     L.append("export const Q_TIER = '" + ''.join(qtier) + "';")
     open(os.path.join(SRC, 'src/render/d03Photo17Urls.ts'), 'w', encoding='utf-8', newline=chr(10)).write('\n'.join(L) + '\n')
-    L = ['// 自動產生：tools/d03_tiers/tiers.py（46.56 遠景 4 m：每塊 16,128 遊戲 m，2048²；本體範圍的塊，外圈的在 assets_local/photo_tiers）']
+    L = ['// 自動產生：tools/d03_tiers/tiers.py（46.55 遠景 4 m：每塊 16,128 遊戲 m，2048²；本體範圍的塊，外圈的在 assets_local/photo_tiers）']
     for u in furl:
         if u: L.append(f"import {u} from '../../assets/terrain/photoF/{u}.ktx2';")
     L.append(f'export const F_I0 = {FI0}, F_J0 = {FJ0}, F_NI = {FNI}, F_NJ = {FNJ};')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.56：z18.py 的 PNG → KTX2（enc.mjs，平行），放到本體 assets/terrain/photo/ 或外圈 assets_local/photo_tiers/，
+"""46.55：z18.py 的 PNG → KTX2（enc.mjs，平行），放到本體 assets/terrain/photo/ 或外圈 assets_local/photo_tiers/，
 寫 src/world/d03PhotoMeta.ts、src/render/d03PhotoUrls.ts、photo_tiers/list.json 的 p。
 用法：ENC=<ktx2-encoder 資料夾> python z18_pack.py <z18.py 的工作資料夾>"""
 import os, sys, json, subprocess, shutil
@@ -31,7 +31,7 @@ def main():
     lst['p'] = outer; json.dump(lst, open(os.path.join(OUT_T, 'list.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     # 樣本塊（d03Tex 用第一塊決定壓縮格式）放最前面：隨便哪一塊都是 2048²
     with open(os.path.join(SRC, 'src/world/d03PhotoMeta.ts'), 'w', encoding='utf-8', newline=chr(10)) as f:
-        f.write('// 自動產生：tools/d03_tiers/z18_pack.py（46.56：0.5 m 七處，國土測繪中心正射影像 z18，政府資料開放授權條款第 1 版）\n')
+        f.write('// 自動產生：tools/d03_tiers/z18_pack.py（46.55：0.5 m 七處，國土測繪中心正射影像 z18，政府資料開放授權條款第 1 版）\n')
         f.write('export const PHOTO_T = 2048, PHOTO_G = 16;\n')
         f.write('/** 本體的 z18 塊 [i, j, i, j, ...]：左上角（含重疊邊）＝ (i × 2016 − 16, j × 2016 − 16)；外圈的塊在 assets_local/photo_tiers（list.json 的 p） */\n')
         f.write('export const PHOTO_CELLS: number[] = [' + ', '.join(f'{ij(n)[0]}, {ij(n)[1]}' for n in body) + '];\n')
