@@ -5,6 +5,7 @@ import { Effects } from './Effects';
 import { groundHeight, terrainMap } from '../world/terrain';
 import { DESTRUCT, DES_SCORCH_GLSL } from '../world/destruct';
 import { U_D3LAMP } from './d03Tex';
+import { CITY_SHADE } from './Buildings';
 import { M3_CENTER, M3_CENTER_YAW, M3_PODIUM, M3_WINGS, m3WingThick, m3WingXZ, type M3Wing } from '../game/m3Geo';
 
 /**
@@ -15,6 +16,13 @@ import { M3_CENTER, M3_CENTER_YAW, M3_PODIUM, M3_WINGS, m3WingThick, m3WingXZ, t
  *   西翼（白色石材圓廳、水平帶窗）與東翼（玻璃圓廳＋陽台帶）的屋頂較低、層層展開；正面入口一片低矮雨遮翼與白色細柱。
  *   全部是不透明材質（不進 FX_LAYER）；受損時整體變暗，依耐久在各片屋頂冒黑煙、起火。
  *   量體尺寸和撞擊判定共用 m3Geo 的 M3_PODIUM／M3_WINGS。
+ *   46.54（導演：會議中心材質）：原本是 MeshStandardMaterial（金屬度 0.35～0.6、經 ACES 色調對應、沒有雲影、不跟天氣調亮度），
+ *     四周的城市建築、高架、地標都是 Lambert、不經色調對應、乘上天氣的地面亮度係數 gk、背光面天光 × CITY_SHADE，兩套光照模型放在一起：
+ *     白天白色石材與屋頂（反射率 0.83～0.88）比旁邊的樓（0.5～0.66）亮一大截、玻璃是亮青色；夜裡屋簷底面有固定自發光（灰白發亮）、
+ *     背光面沒有天光加強（比旁邊的樓黑）、窗燈 2.2 倍經色調對應後整片過曝。
+ *   改成和城市建築同一套光照：Lambert、不經色調對應、雲影、gk（WorldView.prepGround）、牆面與朝下的面天光 × CITY_SHADE（去飽和 22%）；
+ *     反射率對齊高架地標（白色石材 0.62、白色飾帶 0.6、屋頂金屬板 0.47、玻璃 0.03～0.15＋鍍膜玻璃的菲涅耳天空反射 F0 = 0.18）；
+ *     夜間：窗燈 1.4 × 路燈開關（白天 0）、石材與白色飾帶從地面往上打燈（和龍騰文化同一套，較弱）、屋簷底面被燈照亮、招牌內照。
  */
 const _p = new THREE.Vector3();
 
@@ -34,16 +42,17 @@ function glassTex(seed: number) {
   b.g.fillStyle = '#000'; b.g.fillRect(0, 0, W, H);
   for (let f = 0; f < 2; f++) {
     const y0 = f * fh;
+    // 46.54：玻璃本身是深灰綠（天空的反光改由著色器的菲涅耳項算，跟著時間、天氣變），上半部略亮（室內天花板與窗簾）
     const gr = a.g.createLinearGradient(0, y0, 0, y0 + fh);
-    gr.addColorStop(0, '#a9d4de'); gr.addColorStop(0.4, '#4f97a8'); gr.addColorStop(1, '#1f5566');
+    gr.addColorStop(0, '#5a7682'); gr.addColorStop(0.35, '#3f5964'); gr.addColorStop(1, '#283d46');
     a.g.fillStyle = gr; a.g.fillRect(0, y0, W, fh);
     for (let c = 0; c < 4; c++) {      // 室內燈（暖色，偏下半部）
       // 45.42（導演：晚上也要燈火通明）：大部分的窗都亮著（白天整體的自發光強度跟著調低）
       if (r() < 0.88) { const k = 0.45 + r() * 0.4; b.g.fillStyle = `rgb(${Math.round(255 * k)},${Math.round(214 * k)},${Math.round(160 * k)})`; b.g.fillRect(c * pw + 4, y0 + fh * 0.3, pw - 8, fh * 0.55); }
     }
-    a.g.fillStyle = '#e4e7e8'; a.g.fillRect(0, y0 + fh - 14, W, 14);      // 樓板帶
+    a.g.fillStyle = '#c4c8ca'; a.g.fillRect(0, y0 + fh - 14, W, 14);      // 樓板帶（46.54：反射率 0.55）
   }
-  a.g.fillStyle = '#d3d9dc';
+  a.g.fillStyle = '#b9bfc2';      // 46.54：鋁窗框（0.5）
   for (let c = 0; c <= 8; c++) a.g.fillRect(c * pw / 2 - (c % 2 ? 1 : 3), 0, c % 2 ? 2 : 6, H);      // 直向窗框
   for (let f = 0; f < 2; f++) a.g.fillRect(0, f * fh + fh * 0.5, W, 2);      // 中間橫框
   return { map: tex(a.c), emi: tex(b.c) };
@@ -52,14 +61,14 @@ function glassTex(seed: number) {
 /** 白色石材牆＋水平帶窗：一格 = 24 m × 2 層樓（9 m） */
 function stoneTex(seed: number) {
   const W = 512, H = 256, a = canvas(W, H), b = canvas(W, H), r = rng(seed);
-  a.g.fillStyle = '#ebe7df'; a.g.fillRect(0, 0, W, H);
-  for (let i = 0; i < 2500; i++) { const v = 220 + Math.floor(r() * 30); a.g.fillStyle = `rgba(${v},${v - 3},${v - 9},0.5)`; a.g.fillRect(r() * W, r() * H, 2, 2); }
+  a.g.fillStyle = '#cfcac0'; a.g.fillRect(0, 0, W, H);      // 46.54：白色石材反射率 0.62（原 #ebe7df = 0.83）
+  for (let i = 0; i < 2500; i++) { const v = 196 + Math.floor(r() * 26); a.g.fillStyle = `rgba(${v},${v - 3},${v - 9},0.5)`; a.g.fillRect(r() * W, r() * H, 2, 2); }
   b.g.fillStyle = '#000'; b.g.fillRect(0, 0, W, H);
   const fh = H / 2;
   for (let f = 0; f < 2; f++) {
     const y = f * fh + fh * 0.42, h = fh * 0.3;
     a.g.fillStyle = '#3c4b54'; a.g.fillRect(0, y, W, h);      // 帶窗
-    a.g.fillStyle = '#c9cdd0'; for (let x = 0; x < W; x += 32) a.g.fillRect(x, y, 2, h);
+    a.g.fillStyle = '#aeb2b5'; for (let x = 0; x < W; x += 32) a.g.fillRect(x, y, 2, h);
     for (let x = 0; x < W; x += 64) if (r() < 0.88) { const k = 0.45 + r() * 0.45; b.g.fillStyle = `rgb(${Math.round(255 * k)},${Math.round(210 * k)},${Math.round(150 * k)})`; b.g.fillRect(x + 2, y, 62, h); }
     a.g.fillStyle = 'rgba(150,145,135,0.55)'; a.g.fillRect(0, f * fh + fh - 2, W, 2);      // 石材分縫
   }
@@ -70,16 +79,19 @@ function stoneTex(seed: number) {
 /** 屋頂金屬板：一格 20 m × 20 m，縱向板縫每 2.5 m、橫向接縫每 10 m */
 function roofTex() {
   const W = 512, a = canvas(W, W);
-  a.g.fillStyle = '#f1f2f3'; a.g.fillRect(0, 0, W, W);
-  a.g.fillStyle = 'rgba(160,168,176,0.55)'; for (let x = 0; x < W; x += W / 8) a.g.fillRect(x, 0, 2, W);
-  a.g.fillStyle = 'rgba(160,168,176,0.3)'; for (let y = 0; y < W; y += W / 2) a.g.fillRect(0, y, W, 2);
+  // 46.54：淺灰鋁鋅鋼板（反射率 0.47，原 #f1f2f3 = 0.88 且金屬度 0.45 → 反射天空整片發白）；板面每條深淺略不同、立縫偏暗
+  a.g.fillStyle = '#b6babd'; a.g.fillRect(0, 0, W, W);
+  const r = rng(3);
+  for (let x = 0; x < W; x += W / 32) { const v = 172 + Math.floor(r() * 22); a.g.fillStyle = `rgba(${v},${v + 4},${v + 7},0.5)`; a.g.fillRect(x, 0, W / 32, W); }
+  a.g.fillStyle = 'rgba(96,102,108,0.6)'; for (let x = 0; x < W; x += W / 32) a.g.fillRect(x, 0, 2, W);
+  a.g.fillStyle = 'rgba(110,116,122,0.35)'; for (let y = 0; y < W; y += W / 2) a.g.fillRect(0, y, W, 2);
   return tex(a.c);
 }
 
 /** 屋頂封邊：白色厚邊上一排長條開口（一格 24 m） */
 function fasciaTex() {
   const W = 512, H = 64, a = canvas(W, H);
-  a.g.fillStyle = '#eef0f1'; a.g.fillRect(0, 0, W, H);
+  a.g.fillStyle = '#c9ccce'; a.g.fillRect(0, 0, W, H);      // 46.54：白色鋁板封邊 0.6
   a.g.fillStyle = '#3b444b'; for (let x = 0; x < W; x += W / 3) a.g.fillRect(x + 18, H * 0.34, W / 3 - 36, H * 0.3);
   a.g.fillStyle = 'rgba(140,146,152,0.7)'; a.g.fillRect(0, H - 3, W, 3);
   return tex(a.c);
@@ -87,7 +99,7 @@ function fasciaTex() {
 
 function signTex(): THREE.CanvasTexture {
   const { c, g } = canvas(1024, 128);
-  g.fillStyle = '#eceae4'; g.fillRect(0, 0, 1024, 128);
+  g.fillStyle = '#d3d0c8'; g.fillRect(0, 0, 1024, 128);      // 46.54：0.64
   g.fillStyle = '#23303a'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = 'bold 54px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
   g.fillText('新北高譚市國際會議中心', 512, 46, 980);
@@ -214,8 +226,8 @@ function podiumOutline(n = 10) {
 
 export class ConferenceView {
   root = new THREE.Group();
-  private mats: THREE.MeshStandardMaterial[] = [];
-  private base: THREE.Color[] = [];
+  /** 46.54：材質改 Lambert（和城市建築同一套光照）；prep = WorldView.prepGround（不經色調對應、雲影、天氣亮度係數 gk）。build 之前由 main 設好 */
+  prep: ((m: THREE.Material) => void) | null = null;
   /** 冒煙點（相對中心，公尺）與開始冒煙的損傷比例：放在各片屋頂上 */
   private fires: { p: THREE.Vector3; at: number; size: number }[] = [
     [0, 0, -0.45, 0.12, 1.6], [1, -0.4, 0.1, 0.3, 1.3], [0, 0.35, 0.45, 0.5, 2.0], [2, 0.2, 0, 0.7, 2.2], [3, -0.3, 0, 0.85, 1.4],
@@ -232,40 +244,75 @@ export class ConferenceView {
     this.root.visible = false;
   }
 
-  /** 45.42：有室內燈的材質（窗）：白天 0.12、夜裡（路燈亮的時段）2.2 */
-  private winMats: THREE.MeshStandardMaterial[] = [];
-  private winMat(o: THREE.MeshStandardMaterialParameters) { const m = this.mat(o); this.winMats.push(m); return m; }
+  /** 45.42：有室內燈的材質（窗）。46.54：白天 0、夜裡（路燈亮的時段）1.4，受損越重越暗 */
+  private winMats: THREE.MeshLambertMaterial[] = [];
   /** 45.44：焦黑程度（0～1；飛彈發數與任務耐久取較重的那個） */
   private uSc = { value: 0 };
-  private mat(o: THREE.MeshStandardMaterialParameters) {
-    const m = new THREE.MeshStandardMaterial(o);
-    const uSc = this.uSc;
-    m.onBeforeCompile = (sh) => {      // 45.44：焦黑損毀貼圖（和城市建築、橋共用 desScorch）
-      sh.uniforms.uDesSc = uSc;
+  /** 46.54：受損時整體變暗（原本改材質色；材質色現在由 WorldView 依天氣設成 gk） */
+  private uDim = { value: 1 };
+  /** 46.54：建築的地面高度（夜間打燈依離地高度衰減） */
+  private uBaseY = { value: 0 };
+  /**
+   * 46.54：材質（Lambert；alb = 反射率，sRGB 色碼，乘在貼圖上；flood = 夜間從地面往上打燈的強度；glass = 鍍膜玻璃的天空反射；sign = 夜間內照）
+   */
+  private mat(o: THREE.MeshLambertMaterialParameters & { alb?: number; flood?: number; glass?: number; sign?: number }) {
+    const { alb = 0xffffff, flood = 0, glass = 0, sign = 0, ...rest } = o;
+    const m = new THREE.MeshLambertMaterial({ ...rest, color: 0xffffff });
+    m.defines = { CONF_CENTER: 1 };      // 識別字串和其他 Lambert 地面材質分開（雲影的 onBeforeCompile 外殼相同）
+    const uSc = this.uSc, uDim = this.uDim, uBaseY = this.uBaseY;
+    const uAlb = { value: new THREE.Color(alb).convertSRGBToLinear() }, uFlood = { value: flood }, uGlass = { value: glass }, uSign = { value: sign };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { uDesSc: uSc, uDim, uBaseY, uAlb, uFlood, uGlass, uSign, uShade: CITY_SHADE, uLamp: U_D3LAMP });
       sh.vertexShader = 'varying vec3 vCwp;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCwp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = 'uniform float uDesSc; varying vec3 vCwp;\n' + DES_SCORCH_GLSL + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = desScorch(diffuseColor.rgb, uDesSc, vCwp);');
+      sh.fragmentShader = 'uniform float uDesSc; uniform float uDim; uniform float uBaseY; uniform vec3 uAlb; uniform float uFlood; uniform float uGlass; uniform float uSign; uniform float uShade; uniform float uLamp; varying vec3 vCwp;\n' + DES_SCORCH_GLSL +
+        sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= uAlb * uDim;
+        diffuseColor.rgb = desScorch(diffuseColor.rgb, uDesSc, vCwp);      // 45.44：焦黑損毀貼圖（和城市建築、橋共用）`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // 46.54：夜間：石材、白色飾帶、屋簷底面被地面往上打的燈照亮（暖白，越高越暗；龍騰文化是 0.45 + 0.9·e^(−h/14)，這裡較弱）；招牌內照
+        if (uLamp > 0.0) {
+          float hk = max(vCwp.y - uBaseY, 0.0);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.88, 0.72) * (0.3 + 0.75 * exp(-hk / 14.0)) * uFlood * uLamp * uDim;
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.97, 0.9) * uSign * uLamp * uDim;
+        }`)
+          .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // 46.54：和城市建築一樣：牆面、朝下的面（屋簷底面、陽台帶底面）天光加強 CITY_SHADE 倍（只留 22% 的色偏）；朝上的屋頂、露台不加強
+        { vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          float wk = 1.0 - smoothstep(0.5, 0.9, dot(normal, upV));
+          vec3 ind = reflectedLight.indirectDiffuse;
+          reflectedLight.indirectDiffuse = mix(ind, mix(vec3(dot(ind, vec3(0.3, 0.5, 0.2))), ind, 0.22) * uShade, wk);
+          // 鍍膜玻璃：菲涅耳（F0 = 0.18）反射天空（地平線天光顏色 / π，跟著時間、天氣；夜裡天光很暗就自然沒有）
+          #if NUM_HEMI_LIGHTS > 0
+          if (uGlass > 0.0) {
+            float cv = clamp(dot(normal, geometryViewDir), 0.0, 1.0);
+            float F = 0.18 + 0.82 * pow(1.0 - cv, 5.0);
+            reflectedLight.indirectDiffuse += hemisphereLights[0].skyColor * (F * uGlass * 0.3183) * uShade * uDim;      // 天光在這個遊戲裡要乘 CITY_SHADE 才等於畫面上天空的亮度（和背光牆同一個倍率）
+          }
+          #endif
+        }`);
     };
-    this.mats.push(m); this.base.push(m.color.clone());
+    this.prep?.(m);      // 雲影會串接 onBeforeCompile：要在設好之後才 prep
     return m;
   }
+  private winMat(o: Parameters<ConferenceView['mat']>[0]) { const m = this.mat(o); this.winMats.push(m); return m; }
 
   private build() {
     const R = this.root;
     const add = (geo: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); me.castShadow = me.receiveShadow = true; R.add(me); return me; };
     const PH = M3_PODIUM.h;
-    // 材質
+    // 46.54：反射率（線性）：石材 0.62、玻璃 0.03～0.15（＋天空反射）、屋頂 0.47、屋簷底面 0.47 × 0.85、封邊 0.6、白色飾帶與柱 0.6、露台 0.4、廣場 0.27、旗桿 0.22
     const st = stoneTex(5), gl = glassTex(11), gl2 = glassTex(29);
-    const stone = this.winMat({ color: 0xffffff, map: st.map, emissive: 0xffffff, emissiveMap: st.emi, emissiveIntensity: 0.12, roughness: 0.8, metalness: 0.0, side: THREE.DoubleSide });
-    const glass = this.winMat({ color: 0xffffff, map: gl.map, emissive: 0xffffff, emissiveMap: gl.emi, emissiveIntensity: 0.12, roughness: 0.14, metalness: 0.35, side: THREE.DoubleSide });
-    const glassB = this.winMat({ color: 0xf0f6f8, map: gl2.map, emissive: 0xffffff, emissiveMap: gl2.emi, emissiveIntensity: 0.12, roughness: 0.14, metalness: 0.35, side: THREE.DoubleSide });
+    const stone = this.winMat({ map: st.map, emissive: 0xffffff, emissiveMap: st.emi, emissiveIntensity: 0, side: THREE.DoubleSide, flood: 1 });
+    const glass = this.winMat({ map: gl.map, emissive: 0xffffff, emissiveMap: gl.emi, emissiveIntensity: 0, side: THREE.DoubleSide, glass: 1 });
+    const glassB = this.winMat({ map: gl2.map, emissive: 0xffffff, emissiveMap: gl2.emi, emissiveIntensity: 0, side: THREE.DoubleSide, glass: 1, alb: 0xeef3f4 });
     const rt = roofTex();
-    const roof = this.mat({ color: 0xffffff, map: rt, roughness: 0.38, metalness: 0.45 });
-    const soffit = this.mat({ color: 0xc6cbcf, map: rt, emissive: 0x3a3f44, roughness: 0.7, metalness: 0.1 });
-    const fascia = this.mat({ color: 0xffffff, map: fasciaTex(), roughness: 0.45, metalness: 0.35 });
-    const white = this.mat({ color: 0xf2f2ef, roughness: 0.6, metalness: 0.05 });
-    const terrace = this.mat({ color: 0xbfbcb5, roughness: 0.9, metalness: 0.0 });
-    const plaza = this.mat({ color: 0x9a968e, roughness: 0.95, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
-    const dark = this.mat({ color: 0x9aa2a8, roughness: 0.4, metalness: 0.6 });
+    const roof = this.mat({ map: rt });
+    const soffit = this.mat({ map: rt, alb: 0xeceeef, flood: 0.8 });
+    const fascia = this.mat({ map: fasciaTex(), flood: 0.6 });
+    const white = this.mat({ alb: 0xcbcbc6, flood: 1 });
+    const terrace = this.mat({ alb: 0xaaa79f });
+    const plaza = this.mat({ alb: 0x8e8a82, flood: 0.25, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const dark = this.mat({ alb: 0x80878c });
 
     // 前廣場（貼地，略高於地面避免閃爍）
     const pl = add(new THREE.PlaneGeometry(260, 200), plaza, 0, 0.25, -12); pl.rotation.x = -Math.PI / 2; pl.castShadow = false;
@@ -300,7 +347,7 @@ export class ConferenceView {
     }
     // 入口玻璃（雨遮下方的基座正面）與招牌
     add(new THREE.BoxGeometry(70, 9, 1.2), glassB, -34, 4.5, -M3_PODIUM.d / 2 - 0.3);
-    const sg = new THREE.Mesh(new THREE.PlaneGeometry(64, 8), this.mat({ color: 0xffffff, map: signTex(), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(64, 8), this.mat({ map: signTex(), sign: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     sg.position.set(44, 6.5, -M3_PODIUM.d / 2 - 0.15); sg.rotation.y = Math.PI; R.add(sg);
     // 旗桿（廣場北側）
     const poleG = new THREE.CylinderGeometry(0.35, 0.45, 24, 6);
@@ -317,7 +364,7 @@ export class ConferenceView {
     const gy = groundHeight(M3_CENTER.x, M3_CENTER.z);
     this.root.position.set(M3_CENTER.x, gy, M3_CENTER.z);
     this.root.rotation.y = -M3_CENTER_YAW; this.root.rotation.x = this.root.rotation.z = 0; this.root.scale.set(1, 1, 1);
-    this.mats.forEach((m, i) => m.color.copy(this.base[i]));
+    this.uDim.value = 1; this.uBaseY.value = gy;
     this.slot = sim.centerSlot; this.uSc.value = 0;
   }
 
@@ -334,9 +381,8 @@ export class ConferenceView {
     this.root.scale.y = 1 - 0.86 * ck;
     this.root.rotation.z = 0.035 * ck; this.root.rotation.x = -0.02 * ck;
     // 受損：整體變暗一點（煙燻）；依損傷比例逐一冒煙起火
-    const k = 1 - 0.4 * Math.min(1, dmg * 1.2);
-    this.mats.forEach((m, i) => m.color.copy(this.base[i]).multiplyScalar(k));
-    const lamp = U_D3LAMP.value, ei = (0.12 + 2.1 * lamp) * (1 - Math.min(1, dmg * 1.5));      // 45.42：夜間燈火通明；受損越重越暗
+    this.uDim.value = 1 - 0.4 * Math.min(1, dmg * 1.2);
+    const lamp = U_D3LAMP.value, ei = 1.4 * lamp * (1 - Math.min(1, dmg * 1.5));      // 45.42：夜間燈火通明；受損越重越暗（46.54：白天 0.12 → 0、夜裡 2.2 → 1.4，不經色調對應）
     for (const m of this.winMats) m.emissiveIntensity = ei;
     if (dt <= 0) return;
     if (this.slot >= 0 && DESTRUCT.nuked[this.slot]) return;      // 45.97：核爆全毀範圍內＝汽化，不冒煙（之前爆心旁一團黑煙柱）

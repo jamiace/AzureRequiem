@@ -360,6 +360,7 @@ class Game implements GameApi {
     this.nukes = [new NukeFX(this.world.scene), new NukeFX(this.world.scene), new NukeFX(this.world.scene)];
     // 核爆的閃光：整個畫面一瞬間全白（爆心在畫面裡時，以爆心為中心最亮）；疊在 HUD 上面（閃光比 HUD 還亮）
     this.view = new GameView(this.world.scene, this.fx);
+    this.view.conference.prep = (m) => this.world.prepGround(m);      // 46.54：會議中心的材質和城市建築同一套光照
     // 第 45.03 版：之後才出場的飛機，模型一建立就先在背景編譯著色器（見 Warmup.jitCompile）。體積雲模式先套上地球曲率與機身雲霧（和 adopt、premistWarm 相同）
     this.view.onNewModel = (g) => {
       if (!this.renderer || this.mode !== 'playing') return;
