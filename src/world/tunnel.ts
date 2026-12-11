@@ -162,9 +162,12 @@ export function tunnelBlastDist(ax: number, ay: number, az: number, bx: number, 
  *     1. 落在隧道斷面裡的點：最靠洞口的那一點搬到洞口中心、高度 = 隧道路面；其餘當成「已落地」（不畫）。引道正好接到洞口為止。
  *     2. 洞口外 220 m 內的點：高度、橫向位置平滑地拉到「隧道中心線與路面坡度往外延長」上（越近洞口越貼齊），接縫沒有高低差、不會錯開。
  */
-export function fitTunnelApproaches(lines: { pts: Float32Array }[]) {
+export function fitTunnelApproaches(lines: { pts: Float32Array; kind?: number }[]) {
   const D0 = 220;
+  // 46.55：先記下每條線的頭尾；貼齊之後，原本和被移動的頭尾接在同一點（1 m 內）的其他線頭尾跟著移，接縫不會錯開
+  const E0 = lines.map((l) => { const P = l.pts, n = P.length / 4; return [P[0], P[1], P[2], P[n * 4 - 4], P[n * 4 - 3], P[n * 4 - 2]]; });
   for (const l of lines) {
+    if (l.kind === 2) continue;      // 46.55：接合補段（tools/d03_roads/fix_main_roads 補的）已照接好的高度做，不再貼齊
     const P = l.pts, n = P.length / 4;
     const ins: (TunnelHit | null)[] = [];
     let any = false;
@@ -208,6 +211,14 @@ export function fitTunnelApproaches(lines: { pts: Float32Array }[]) {
     for (let k = 0; k < n; k++) if ((P as any)._moved?.has(k)) P[k * 4 + 3] = P[k * 4 + 2];      // 洞口那一點也算落地：洞口往裡的那一段不畫
     delete (P as any)._moved;
   }
+  const moved: number[][] = [], keep: number[][] = [];      // 46.55：[線, 端]
+  lines.forEach((l, i) => { const P = l.pts, n = P.length / 4; for (const e of [0, 1]) { const q = e ? n - 1 : 0, o = E0[i], b = e * 3;
+    (Math.abs(P[q * 4] - o[b]) > 0.01 || Math.abs(P[q * 4 + 1] - o[b + 1]) > 0.01 || Math.abs(P[q * 4 + 2] - o[b + 2]) > 0.01 ? moved : keep).push([i, e]); } });
+  for (const [mi, me] of moved) { const M = lines[mi].pts, mq = me ? M.length / 4 - 1 : 0, o = E0[mi], b = me * 3;
+    if (M[mq * 4 + 3] >= M[mq * 4 + 2] - 0.01) continue;      // 46.55：搬進洞口裡、已落地的那一點不算
+    for (const [ki, ke] of keep) { const K = lines[ki].pts, kq = ke ? K.length / 4 - 1 : 0;
+      if (Math.hypot(K[kq * 4] - o[b], K[kq * 4 + 1] - o[b + 1]) > 1 || Math.abs(K[kq * 4 + 2] - o[b + 2]) > 1) continue;
+      K[kq * 4] = M[mq * 4]; K[kq * 4 + 1] = M[mq * 4 + 1]; K[kq * 4 + 2] = M[mq * 4 + 2]; K[kq * 4 + 3] = Math.min(K[kq * 4 + 3], M[mq * 4 + 3]); } }
 }
 
 /**

@@ -8,9 +8,11 @@ import { d03GroundY } from './d03Ground';
 import { setBodyStreets } from '../world/d03StreetMask';
 import { OUTER, OUTER_HALF, OUTER_GRID, OUTER_N, OUTER_NSB, outerKey } from '../world/d03Outer';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
-import { U_D3LAMP } from './d03Tex';
+import { U_D3LAMP, roadSdfAt } from './d03Tex';
+import { D03_ROADS } from '../world/d03RoadsMeta';
 import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
 import { perfRun } from '../world/perfLog';
+import { structAnchorY } from './roadJoin';
 
 /**
  * 46.09（導演：全國 10 m 以上的道路都要做出來、要有標線、要連續）：第三關外圈（本體 ±64.8 km 以外）的立體路面。
@@ -19,8 +21,15 @@ import { perfRun } from '../world/perfLog';
  *   路面貼著外圈地形網格（和地形用同一套三角形內插，抬高 0.35 m），2.4 km 一塊，鏡頭 10 km 內分幀建立。
  *   標線：兩側邊線、車道虛線（同高架道路的畫法）；路口附近（兩端的路口半徑內）不畫車道線；14 m 以上的路晚上有路燈光圈。
  */
-const CH = 2400, R_VIS = 10000, R_DROP = 12500, STEP = 12, LIFT = 0.35;
-interface RLine { p: Float32Array; hw: number; one: number; cls: number; j0: number; j1: number; bridge: boolean; prof?: Float32Array }
+const CH = 2400, R_VIS = 10000, R_DROP = 12500, STEP = 12;
+export const LIFT = 0.35;      // 46.55：匯出給 tools/d03_roads/audit_main_roads.ts（同一套路面高度）
+export interface RLine { p: Float32Array; hw: number; one: number; cls: number; j0: number; j1: number; bridge: boolean; prof?: Float32Array;
+  /** 46.55：頭尾接到另一條路時，接點共用的左右方向（nx0, nz0, nx1, nz1；NaN = 沒有）與取地面高的半寬（兩條取寬的） */
+  jn?: Float32Array; jw?: Float32Array;
+  /** 46.55：兩端接到高架／隧道／引道時對方的路面高與自己原本的高（a0, n0, a1, n1；NaN = 沒有） */
+  an?: Float32Array;
+  /** 46.55：沿線累積長度、兩端的地面高（第一次用到時算） */
+  cum?: Float32Array; yA?: number; yB?: number }
 const LOADS = new Map<unknown, Promise<RLine[] | null>>();
 /** 46.13：同一套讀檔給外圈（d03_oroads）與大台北本體的街、巷（d03_broads） */
 export function loadRoadLines(which: 'outer' | 'body'): Promise<RLine[] | null> {
@@ -38,7 +47,7 @@ export function loadRoadLines(which: 'outer' | 'body'): Promise<RLine[] | null> 
     let o = 8; const head: number[][] = [];
     for (let i = 0; i < n; i++) { head.push([dv.getInt32(o, true), dv.getFloat32(o + 4, true), dv.getFloat32(o + 8, true), dv.getFloat32(o + 12, true), dv.getFloat32(o + 16, true), dv.getFloat32(o + 20, true), dv.getFloat32(o + 24, true)]); o += 28; }
     for (const h of head) { const p = new Float32Array(b.slice(o, o + h[0] * 8)); o += h[0] * 8; out.push({ p, hw: h[1], one: h[2], cls: h[3], j0: h[4], j1: h[5], bridge: h[6] > 0.5 }); }
-    if (which === 'body') await setBodyStreets(out);      // 46.15：分幀（原本一幀 520～560 ms）
+    if (which === 'body') { await setBodyStreets(out); BODY.lines = out; }      // 46.15：分幀（原本一幀 520～560 ms）
     return out;
   })().catch((e) => { console.warn('[d03] 道路讀取失敗', which, e); return null; });
   LOADS.set(key, pr);
@@ -48,23 +57,174 @@ export function loadRoadLines(which: 'outer' | 'body'): Promise<RLine[] | null> 
 /** 46.12：長橋（>400 m，多半是高架橋）的橋面高度：沿線每 24 m 取地面，前後 120 m 取最高再平滑，加 18 m（真實約 9 m）淨高；
  *  兩端 200 m 內漸變到端點路面高度（接上地面道路）。短橋照舊在兩端之間直線內插。 */
 const PSTEP = 24;
-function bridgeProfile(L: RLine, S: Float32Array): Float32Array {
-  const len = S[S.length - 1], n = Math.max(2, Math.ceil(len / PSTEP) + 1), P = L.p;
+export function bridgeProfile(L: RLine, S: Float32Array): Float32Array {
+  // 46.55：取樣點平均分布（原本每 24 m 一點、最後一點落在全長，profY 卻照 24 m 一格查，橋尾的高度查到中間值：和下一段路差 0.4～0.5 m）
+  const len = S[S.length - 1], n = Math.max(2, Math.ceil(len / PSTEP) + 1), P = L.p, st = len / (n - 1);
   const at = (s: number) => { let k = 0; while (k < S.length - 2 && S[k + 1] < s) k++; const t = Math.min(1, Math.max(0, (s - S[k]) / Math.max(0.01, S[k + 1] - S[k]))); return [P[k * 2] + (P[k * 2 + 2] - P[k * 2]) * t, P[k * 2 + 1] + (P[k * 2 + 3] - P[k * 2 + 1]) * t]; };
   const g = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const [x, z] = at(Math.min(len, i * PSTEP)); g[i] = meshY(x, z); }
+  for (let i = 0; i < n; i++) { const [x, z] = at(Math.min(len, i * st)); g[i] = meshY(x, z); }
   const mx = new Float32Array(n), sm = new Float32Array(n), W = 5;
   for (let i = 0; i < n; i++) { let m = -1e9; for (let k = Math.max(0, i - W); k <= Math.min(n - 1, i + W); k++) m = Math.max(m, g[k]); mx[i] = m; }
   for (let i = 0; i < n; i++) { let a = 0, c = 0; for (let k = Math.max(0, i - W); k <= Math.min(n - 1, i + W); k++) { a += mx[k]; c++; } sm[i] = a / c + 18; }
   const yA = g[0], yB = g[n - 1];
-  for (let i = 0; i < n; i++) { const s = Math.min(len, i * PSTEP), wa = Math.min(1, s / 200), wb = Math.min(1, (len - s) / 200);
+  for (let i = 0; i < n; i++) { const s = Math.min(len, i * st), wa = Math.min(1, s / 200), wb = Math.min(1, (len - s) / 200);
     let y = yA + (sm[i] - yA) * wa; y = yB + (y - yB) * wb; sm[i] = Math.max(g[i], y); }
   return sm;
 }
-function profY(pr: Float32Array, s: number): number { const f = s / PSTEP, i = Math.min(pr.length - 2, Math.floor(f)), t = Math.min(1, f - i); return pr[i] + (pr[i + 1] - pr[i]) * t; }
+export function profY(pr: Float32Array, s: number, len: number): number { const f = s / Math.max(1e-6, len) * (pr.length - 1), i = Math.min(pr.length - 2, Math.floor(f)), t = Math.min(1, f - i); return pr[i] + (pr[i + 1] - pr[i]) * t; }
+
+/**
+ * 46.55（導演：主要道路全程接好）：路與路頭尾相接的地方（端點座標相同），兩條路在接點用同一個左右方向、同一個取樣半寬算路面高，
+ *   接點兩側的路面高完全一樣（原本各用自己最後一段的方向、自己的寬度，山坡上差 0.3～1 m 的台階）。同一個端點有好幾條路時，挑最順的那條配對。
+ */
+export function roadJoints(lines: RLine[]) {
+  const ends = new Map<string, number[]>();
+  const k2 = (x: number, z: number) => Math.round(x * 2) + ',' + Math.round(z * 2);
+  lines.forEach((L, li) => { const P = L.p, n = P.length / 2; if (n < 2) return;
+    for (const e of [0, 1]) { const q = e ? n - 1 : 0, kk = k2(P[q * 2], P[q * 2 + 1]); let l = ends.get(kk); if (!l) ends.set(kk, (l = [])); l.push(li * 2 + e); } });
+  const out = (li: number, e: number): [number, number] => { const P = lines[li].p, n = P.length / 2, q = e ? n - 1 : 0, r = e ? n - 2 : 1; const dx = P[q * 2] - P[r * 2], dz = P[q * 2 + 1] - P[r * 2 + 1], d = Math.hypot(dx, dz) || 1; return [dx / d, dz / d]; };
+  for (const l of ends.values()) {
+    if (l.length < 2) continue;
+    // 46.55：接得順的（夾角 45° 內）兩兩配對、一端只配一次（最順的先配）：配對的兩端用同一個斷面，三岔路口多出來的那一端照自己的方向（高度由 roadAnchors 接到配好的那一對）
+    const C: [number, number, number][] = [];
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const oa = out(l[i] >> 1, l[i] & 1), ob = out(l[j] >> 1, l[j] & 1), d = -(oa[0] * ob[0] + oa[1] * ob[1]); if (d > 0.7) C.push([d, l[i], l[j]]); }
+    C.sort((p, q) => q[0] - p[0]);
+    const used = new Set<number>();
+    for (const [, a, b] of C) { if (used.has(a) || used.has(b)) continue; used.add(a); used.add(b);
+      for (const [x, y] of [[a, b], [b, a]]) {
+        const la = x >> 1, ea = x & 1, oa = out(la, ea), ob = out(y >> 1, y & 1); let ux = oa[0] - ob[0], uz = oa[1] - ob[1]; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;      // 46.55：從 x 穿過接點進入 y 的方向
+        const dx = ea ? ux : -ux, dz = ea ? uz : -uz, L = lines[la];      // 46.55：x 自己點序的方向
+        if (!L.jn) { L.jn = new Float32Array([NaN, NaN, NaN, NaN]); L.jw = new Float32Array([L.hw, L.hw]); }
+        L.jn[ea * 2] = -dz; L.jn[ea * 2 + 1] = dx; L.jw![ea] = Math.max(L.hw, lines[y >> 1].hw);
+      } }
+  }
+}
+/** 46.55：線頭（e = 0）或線尾（e = 1）的路面中心高（用接點斷面，不含接點高漸變） */
+export function roadEndY(L: RLine, e: number): number {
+  roadPrep(L);
+  const P = L.p, n = P.length / 2, q = e ? n - 1 : 0, len = L.cum![n - 1];
+  let nx: number, nz: number, hw = L.hw;
+  if (L.jn && L.jn[e * 2] === L.jn[e * 2]) { nx = L.jn[e * 2]; nz = L.jn[e * 2 + 1]; hw = L.jw![e]; }
+  else { const i = e ? n - 2 : 0, dx = P[i * 2 + 2] - P[i * 2], dz = P[i * 2 + 3] - P[i * 2 + 1], d = Math.hypot(dx, dz) || 1; nx = -dz / d; nz = dx / d; }
+  const x = P[q * 2], z = P[q * 2 + 1], s = e ? len : 0;
+  return (roadSideY(L, x, z, nx, nz, s, len, L.yA!, L.yB!, -1, hw) + roadSideY(L, x, z, nx, nz, s, len, L.yA!, L.yB!, 1, hw)) / 2;
+}
+/** 46.55：路面一側（sd = ±1）在沿線距離 s 的高度（OuterRoads.build 與 tools/d03_roads/audit_main_roads.ts 共用） */
+export function roadSideY(L: RLine, x: number, z: number, nx: number, nz: number, s: number, len: number, yA: number, yB: number, sd: number, hwS: number, off = 0, cw = 1): number {
+  const vx = x + nx * hwS * sd, vz = z + nz * hwS * sd, mm = Math.max(meshY(vx, vz), meshY(x, z));
+  let y = mm + LIFT + L.cls * 0.03;
+  if (L.bridge) y = L.prof ? Math.max(profY(L.prof, s, len) + LIFT + (y - mm - LIFT), y) : Math.max(yA + (yB - yA) * (s / Math.max(1, len)), y);
+  // 46.55：接點漸變往下時不低於地面 + 0.05 m（不會埋進地形）；接點本身 12 m 內不限（隧道洞口、高架底下的地形另外挖開或壓低）
+  return off ? Math.max(y + off, mm + 0.05 - (1 - cw) * 100) : y;
+}
+/** 46.55：離有接點高的那一端 12 m 內 0、24 m 外 1（roadSideY 的不埋進地形限制） */
+export function roadAnchorClampW(L: RLine, s: number, len: number): number {
+  const A = L.an; if (!A) return 1;
+  let w = 1;
+  for (const e of [0, 1]) { if (A[e * 2] !== A[e * 2]) continue; const d = e ? len - s : s, t = Math.max(0, Math.min(1, (d - 12) / 12)); w = Math.min(w, t * t * (3 - 2 * t)); }
+  return w;
+}
+/** 46.55：路兩端接到高架／隧道／引道（roadJoin.structAnchorY）時往對方的路面高漸變（30～60 m，坡度不超過 6%）；s = 沿線距離 */
+export function roadAnchorOff(L: RLine, s: number, len: number): number {
+  const A = L.an; if (!A) return 0;
+  let o = 0;
+  for (const e of [0, 1]) { const a = A[e * 2]; if (a !== a) continue; const dy = a - A[e * 2 + 1], BL = Math.min(Math.max(30, Math.abs(dy) / 0.06), Math.max(8, len * (A[2 - e * 2] === A[2 - e * 2] ? 0.5 : 1)));
+    const d = e ? len - s : s; if (d >= BL) continue; const t = d / BL; o += dy * (1 - t * t * (3 - 2 * t)); }
+  return o;
+}
+/** 46.55：沿線長度、兩端地面高、長橋高度曲線 */
+export function roadPrep(L: RLine) {
+  if (L.cum) return;
+  const P = L.p, n = P.length / 2, S = new Float32Array(n);
+  for (let k = 1; k < n; k++) S[k] = S[k - 1] + Math.hypot(P[k * 2] - P[k * 2 - 2], P[k * 2 + 1] - P[k * 2 - 1]);
+  L.cum = S; L.yA = meshY(P[0], P[1]); L.yB = meshY(P[n * 2 - 2], P[n * 2 - 1]);
+  if (L.bridge && S[n - 1] > 400 && !L.prof) L.prof = bridgeProfile(L, S);
+}
+/** 46.55：第 i 段、段內比例 t 的路面中心高（不含兩端接點的漸變；方向用這一段的方向） */
+export function roadNatY(L: RLine, i: number, t: number): number {
+  roadPrep(L);
+  const P = L.p, n = P.length / 2, S = L.cum!; i = Math.max(0, Math.min(i, n - 2));
+  const ax = P[i * 2], az = P[i * 2 + 1], bx = P[i * 2 + 2], bz = P[i * 2 + 3], sl = Math.hypot(bx - ax, bz - az) || 1;
+  const x = ax + (bx - ax) * t, z = az + (bz - az) * t, s = S[i] + sl * t, nx = -(bz - az) / sl, nz = (bx - ax) / sl, len = S[n - 1];
+  return (roadSideY(L, x, z, nx, nz, s, len, L.yA!, L.yB!, -1, L.hw) + roadSideY(L, x, z, nx, nz, s, len, L.yA!, L.yB!, 1, L.hw)) / 2;
+}
+const GRIDS = new WeakMap<RLine[], Map<number, number[]>>();
+/** 46.55：本體的街、巷（外圈的路在本體邊界接上時用） */
+export const BODY: { lines: RLine[] | null } = { lines: null };
+/** 46.55：工具用：線改過之後重建索引 */
+export function roadGridReset(lines: RLine[]) { GRIDS.delete(lines); }
+const gkey = (a: number, b: number) => (a + 5000) * 10000 + (b + 5000);
+function roadGrid(lines: RLine[]): Map<number, number[]> {
+  let g = GRIDS.get(lines); if (g) return g;
+  g = new Map();
+  lines.forEach((L, li) => { const P = L.p;
+    for (let k = 0; k + 3 < P.length; k += 2) { const r = L.hw;
+      const a0 = Math.floor((Math.min(P[k], P[k + 2]) - r) / 64), a1 = Math.floor((Math.max(P[k], P[k + 2]) + r) / 64), b0 = Math.floor((Math.min(P[k + 1], P[k + 3]) - r) / 64), b1 = Math.floor((Math.max(P[k + 1], P[k + 3]) + r) / 64);
+      if ((a1 - a0 + 1) * (b1 - b0 + 1) > 400) continue;
+      for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { const kk = gkey(a, b); let l = g!.get(kk); if (!l) g!.set(kk, (l = [])); l.push(li, k >> 1); } } });
+  GRIDS.set(lines, g); return g;
+}
+/** 46.55：高精緻範圍（roads.png 畫在地形上的路）的外框 */
+const inFocus = (x: number, z: number) => x > D03_ROADS.x0 && z > D03_ROADS.z0 && x < D03_ROADS.x0 + D03_ROADS.nx * D03_ROADS.cell && z < D03_ROADS.z0 + D03_ROADS.nz * D03_ROADS.cell;
+/**
+ * 46.55：算這條路兩端的接點高（第一次建這條路時；要本體地形與高架資料都在）。依序：
+ *   0. 好幾條路接在同一點：不是基準端的都接到基準端的路面高（基準端照下面 1～4 算）
+ *   1. 接到高架／隧道／引道（roadJoin.structAnchorY）
+ *   2. 外圈的路在本體邊界接本體的路：用本體那條的路面高
+ *   3. 端點落在另一條地面路面上（匝道、併入車道）：用那條路的路面高
+ *   4. 都沒有、在高精緻範圍裡、接著畫在地形上的路（paint）：收到地面上 0.05 m（和畫在地形上的路齊平）
+ */
+export function roadAnchors(L: RLine, lines: RLine[], paint: ((x: number, z: number) => boolean) | null, depth = 0) {
+  roadPrep(L);
+  const P = L.p, n = P.length / 2, len = L.cum![n - 1];
+  const A = new Float32Array([NaN, NaN, NaN, NaN]), grid = roadGrid(lines), self = lines.indexOf(L);
+  L.an = A;
+  for (const e of [0, 1]) {
+    const q = e ? n - 1 : 0, r = e ? n - 2 : 1, x = P[q * 2], z = P[q * 2 + 1];
+    let nx = L.jn ? L.jn[e * 2] : NaN, nz = L.jn ? L.jn[e * 2 + 1] : NaN;
+    const joined = nx === nx;
+    if (!joined) { const dx = (P[q * 2] - P[r * 2]) * (e ? 1 : -1), dz = (P[q * 2 + 1] - P[r * 2 + 1]) * (e ? 1 : -1), dl = Math.hypot(dx, dz) || 1; nx = -dz / dl; nz = dx / dl; }
+    const hwS = L.jw ? L.jw[e] : L.hw, s = e ? len : 0;
+    const y0 = (roadSideY(L, x, z, nx, nz, s, len, L.yA!, L.yB!, -1, hwS) + roadSideY(L, x, z, nx, nz, s, len, L.yA!, L.yB!, 1, hwS)) / 2;
+    // 46.55：幾條路接在同一點：除了這一點的基準端（有配對的優先、序號最小），都接到基準端最後的路面高（斷面方向不同，在山坡上會差 1～2 m）
+    let a: number | null = null, isRef = true;
+    { const l = grid.get(gkey(Math.floor(x / 64), Math.floor(z / 64))); let ref = -1, refJ = false;
+      if (l) for (let k = 0; k < l.length; k += 2) { const oi = l[k], Q = lines[oi].p, m = Q.length / 2;
+        for (const oe of [0, 1]) { const oq = oe ? m - 1 : 0; if (Math.abs(Q[oq * 2] - x) > 0.3 || Math.abs(Q[oq * 2 + 1] - z) > 0.3) continue;
+          const O = lines[oi], j = !!O.jn && O.jn[oe * 2] === O.jn[oe * 2], id = oi * 2 + oe;
+          if ((j && !refJ) || (j === refJ && (ref < 0 || id < ref))) { ref = id; refJ = j; } } }
+      if (ref >= 0 && ref !== self * 2 + e) {
+        isRef = false;
+        const R = lines[ref >> 1], re = ref & 1;
+        if (!R.an && depth < 200) roadAnchors(R, lines, paint, depth + 1);      // 46.55：遞迴；正在算的那條 an 先放 NaN，不會繞圈
+        const ra = R.an ? R.an[re * 2] : NaN; a = ra === ra ? ra : roadEndY(R, re);
+      } }
+    if (isRef) a = structAnchorY(x, z, y0);
+    // 46.55：外圈的路在本體邊界接本體的路：用本體那條的路面高（兩邊的地形網格在邊界上不一定一樣高）
+    if (isRef && a === null && lines !== BODY.lines && BODY.lines && Math.max(Math.abs(x), Math.abs(z)) > 64000) {
+      const bl = BODY.lines, bg = roadGrid(bl), l = bg.get(gkey(Math.floor(x / 64), Math.floor(z / 64)));
+      if (l) for (let k = 0; k < l.length && a === null; k += 2) { const O = bl[l[k]], Q = O.p, m = Q.length / 2;
+        for (const oe of [0, 1]) { const oq = oe ? m - 1 : 0; if (Math.hypot(Q[oq * 2] - x, Q[oq * 2 + 1] - z) < 3.5) { a = roadNatY(O, oe ? m - 2 : 0, oe ? 1 : 0); break; } } }
+    }
+    if (isRef && a === null) {      // 46.55：端點落在另一條地面路面上（不含在這一點頭尾相接的路）
+      const l = grid.get(gkey(Math.floor(x / 64), Math.floor(z / 64))); let bd = 3;
+      if (l) for (let k = 0; k < l.length; k += 2) { if (l[k] === self) continue; const O = lines[l[k]], i = l[k + 1], Q = O.p, m = Q.length / 2;
+        if (Math.hypot(Q[0] - x, Q[1] - z) < 1 || Math.hypot(Q[m * 2 - 2] - x, Q[m * 2 - 1] - z) < 1) continue;
+        const ex = Q[i * 2 + 2] - Q[i * 2], ez = Q[i * 2 + 3] - Q[i * 2 + 1], l2 = ex * ex + ez * ez || 1e-9, t = Math.max(0, Math.min(1, ((x - Q[i * 2]) * ex + (z - Q[i * 2 + 1]) * ez) / l2));
+        if (Math.hypot(Q[i * 2] + ex * t - x, Q[i * 2 + 1] + ez * t - z) > O.hw - 0.3) continue;
+        let y = roadNatY(O, i, t);
+        // 46.55：兩條路的端點互相落在對方路面上（併線的兩條車道）：兩邊都用平均，不會互換高度
+        if ((i === 0 && t <= 0) || (i === m - 2 && t >= 1)) y = (y + y0) / 2;
+        if (Math.abs(y - y0) < bd) { bd = Math.abs(y - y0); a = y; } }
+    }
+    if (isRef && a === null && paint && inFocus(x, z) && paint(x, z)) a = meshY(x, z) + 0.05;      // 46.55：頭尾相接的兩條在同一點算出同一個值
+    if (a !== null && Math.abs(a - y0) > 0.05) { A[e * 2] = a; A[e * 2 + 1] = y0; }
+  }
+  L.an = A;
+}
 
 /** 外圈地形網格（72 m）上 (x, z) 的畫面高度：和 OuterTerrain 最精細那一級同一套三角形（對角線由右上到左下） */
-function meshY(x: number, z: number): number {
+export function meshY(x: number, z: number): number {
   if (SHIMEN.ready && inShimen(x, z)) return visualHeight(terrainHeightSigned(x, z));      // 46.22：石門細部區（8 m 格點）
   if (KEELUNG_R.d.ready && KEELUNG_R.inside(x, z)) return visualHeight(terrainHeightSigned(x, z));      // 46.29：基隆細部區
   if (HSINCHU_R.d.ready && HSINCHU_R.inside(x, z)) return visualHeight(terrainHeightSigned(x, z));      // 46.40：新竹細部區
@@ -145,6 +305,7 @@ export class OuterRoads {
   }
   private index() {
     if (!this.lines) return;
+    roadJoints(this.lines);      // 46.55
     this.lines.forEach((L, li) => {
       const seen = new Set<number>();
       for (let k = 0; k < L.p.length; k += 2) {
@@ -206,7 +367,7 @@ export class OuterRoads {
       const S = new Float32Array(n); for (let k = 1; k < n; k++) S[k] = S[k - 1] + Math.hypot(P[k * 2] - P[k * 2 - 2], P[k * 2 + 1] - P[k * 2 - 1]);
       const len = S[n - 1];
       const yA = meshY(P[0], P[1]), yB = meshY(P[n * 2 - 2], P[n * 2 - 1]);
-      if (L.bridge && len > 400 && !L.prof) L.prof = bridgeProfile(L, S);
+      if (!L.an) roadAnchors(L, this.lines!, (x, z) => roadSdfAt(x, z) < 0.5);      // 46.55：兩端接高架／隧道／別條路／畫在地形上的路的高度
       for (let k = 0; k < n - 1; k++) {
         const ax = P[k * 2], az = P[k * 2 + 1], bx = P[k * 2 + 2], bz = P[k * 2 + 3];
         if (!inC(ax, az)) continue;
@@ -220,15 +381,18 @@ export class OuterRoads {
           let dx = bx - ax, dz = bz - az;
           if (j === 0 && k > 0) { dx = dx / sl + (ax - P[k * 2 - 2]) / Math.max(0.01, S[k] - S[k - 1]); dz = dz / sl + (az - P[k * 2 - 1]) / Math.max(0.01, S[k] - S[k - 1]); }
           if (j === m && k < n - 2) { const s2 = Math.max(0.01, S[k + 2] - S[k + 1]); dx = dx / sl + (P[k * 2 + 4] - bx) / s2; dz = dz / sl + (P[k * 2 + 5] - bz) / s2; }
-          const dl = Math.hypot(dx, dz) || 1, nx = -dz / dl, nz = dx / dl;
+          const dl = Math.hypot(dx, dz) || 1; let nx = -dz / dl, nz = dx / dl, hwS = L.hw;
+          // 46.55：和另一條路頭尾相接的端點：用接點共用的方向與取樣半寬（兩條路在接點的路面高一樣）
+          const je = j === 0 && k === 0 ? 0 : j === m && k === n - 2 ? 1 : -1;
+          if (je >= 0 && L.jn && L.jn[je * 2] === L.jn[je * 2]) { nx = L.jn[je * 2]; nz = L.jn[je * 2 + 1]; hwS = L.jw![je]; }
+          const aoff = roadAnchorOff(L, s, len), acw = roadAnchorClampW(L, s, len);
           let jd = Math.min(L.j0 < 0 ? 1e4 : s - Math.max(0, L.j0), L.j1 < 0 ? 1e4 : len - s - Math.max(0, L.j1));
           if (!L.bridge && onOther(x, z, li)) jd = -8;      // 別條路的路面上：標線全關（邊線也關）
           for (const sd of [-1, 1]) {
             const vx = x + nx * L.hw * sd, vz = z + nz * L.hw * sd;
             // 這一側的路緣伸進別條路面 2 m 以上（斜接的岔路、匝道）：這一側的標線也關
             const jdv = jd > -8 && !L.bridge && onOther(x + nx * (L.hw - 1.8) * sd, z + nz * (L.hw - 1.8) * sd, li, 2) ? -8 : jd;
-            let y = Math.max(meshY(vx, vz), meshY(x, z)) + LIFT + L.cls * 0.03;
-            if (L.bridge) y = L.prof ? Math.max(profY(L.prof, s) + LIFT + (y - Math.max(meshY(vx, vz), meshY(x, z)) - LIFT), y) : Math.max(yA + (yB - yA) * (s / Math.max(1, len)), y);
+            const y = roadSideY(L, x, z, nx, nz, s, len, yA, yB, sd, hwS, aoff, acw);
             pos.push(vx - ox, y, vz - oz); nor.push(0, 1, 0); uv.push(L.hw * sd, s); inf.push(L.hw, jdv, L.one);
           }
           if (L.bridge) {
