@@ -6,6 +6,7 @@ import os, gzip, struct, shutil, json, numpy as np
 from scipy import ndimage as nd
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GEO = 'D:/Azure_Requiem/_geo/water'
+ORIG = os.environ.get('AZR_ORIG_DIR') or GEO      # 46.52：備份（原始水位）檔可另外指定資料夾（body_water.py、outer_water.py 重跑後放新的）
 LZ = os.path.join(ROOT, 'assets', 'terrain', 'lazy')
 REG = {'keelung': (64800, 2048, 2048, 7, 9), 'shimen': (-37376, 74752, 2048, 11, 6), 'hsinchu': (-91136, 76800, 2048, 9, 9), 'feitsui': (27136, 51200, 2048, 8, 6)}
 SLOPE = 2.0      # 畫面 m／格（外圈 24 m、本體 20 m 一格；山區溪谷比外圈 72 m 地形算出的水位低很多，坡度放寬到約 8%）
@@ -36,7 +37,7 @@ def lower(Yg, Wg, seeds):
     return np.where(Wg & (L < Yg), np.maximum(L, 0.0), Yg), int((Wg & (L < Yg - 0.01)).sum())
 rep = {}
 # ---- 外圈
-P = os.path.join(LZ, 'd03_owat.bin'); B = os.path.join(GEO, 'd03_owat_orig.bin')
+P = os.path.join(LZ, 'd03_owat.bin'); B = os.path.join(ORIG, 'd03_owat_orig.bin')
 if not os.path.exists(B): shutil.copyfile(P, B)
 ob = gzip.open(B).read()
 NT, T, PX, K, NL = struct.unpack_from('<5i', ob, 4); o = 24
@@ -72,7 +73,7 @@ for r in ('keelung', 'shimen', 'hsinchu'):
 with gzip.open(P, 'wb', 9) as f:
     f.write(ob[:24]); f.write(idx.tobytes()); f.write(sd.tobytes()); f.write(yq.tobytes()); f.write(tail)
 # ---- 本體（翡翠）
-P = os.path.join(LZ, 'd03_wlev.bin'); B = os.path.join(GEO, 'd03_wlev_orig.bin')
+P = os.path.join(LZ, 'd03_wlev.bin'); B = os.path.join(ORIG, 'd03_wlev_orig.bin')
 if not os.path.exists(B): shutil.copyfile(P, B)
 wb = gzip.open(B).read()
 CN, WT, wnt, WK = struct.unpack_from('<4i', wb, 4); o = 20

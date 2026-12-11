@@ -40,7 +40,7 @@ def scan(tag, Wm, Y, SEA, x0, z0, cg, maxd=400.0):
         ax, az = x0 + (i + 0.5) * cg, z0 + (j + 0.5) * cg; bx, bz = x0 + (si[j, i] + 0.5) * cg, z0 + (sj[j, i] + 0.5) * cg
         ys = Y[m]; ys = ys[np.isfinite(ys)]
         cv = culvert((ax, az), (bx, bz))
-        OUT.append({'map': tag, 'name': name_near(ax, az), 'at': [int(ax), int(az)], 'gap_m_game': round(float(dm[k] * cg), 1),
+        OUT.append({'map': tag, 'name': name_near(ax, az), 'at': [int(ax), int(az)], 'sea_at': [int(bx), int(bz)], 'gap_m_game': round(float(dm[k] * cg), 1),
                     'area_m2_game': int(m.sum() * cg * cg), 'level_visual_min': round(float(ys.min()), 2) if len(ys) else None,
                     'culvert_between': cv, 'verdict': '現實是涵洞／加蓋（不補）' if cv else '可能是資料缺口'})
 # 主地圖：d03_wlev（20 m）；海＝海岸距離場是水、又沒有內陸水面網格
@@ -74,6 +74,7 @@ lo = nd.zoom(H72 < -0.5, N / 5401.0, order=0)[:N, :N]
 Sm |= lo & ~Wm
 scan('outer', Wm, Yo, Sm, -HALF, -HALF, cg)
 OUT.sort(key=lambda r: (r['verdict'] != '可能是資料缺口', r['gap_m_game']))
-json.dump(OUT, open(os.path.join(GEO, 'mouths.json'), 'w'), ensure_ascii=False, indent=1)
+OUTP = os.environ.get('MOUTHS_OUT') or os.path.join(GEO, 'mouths.json')      # 46.52：可指定輸出檔；一律 UTF-8
+json.dump(OUT, open(OUTP, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 print('candidates', len(OUT), 'possible gaps', sum(r['verdict'] == '可能是資料缺口' for r in OUT))
 for r in OUT[:60]: print(r['map'], r['name'], r['at'], r['gap_m_game'], 'm', r['area_m2_game'], 'm2', r['level_visual_min'], r['verdict'], r['culvert_between'][:3])
