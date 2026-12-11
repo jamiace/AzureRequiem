@@ -55,7 +55,7 @@ export class CollapseFx {
   clear() { this.cols.length = 0; this.chunks.length = 0; this.mesh.count = 0; this.t1.t0 = -1; }
 
   /** 開始倒塌：foot = 外形（DESTRUCT.foot），pos = 爆點（沒有外形時用） */
-  /** dust = 46.xx：被 101 壓垮（粉塵用米灰／土黃，落地後停留較久） */
+  /** dust = 46.73：被 101 壓垮（粉塵用米灰／土黃，落地後停留較久） */
   start(foot: DesFoot | null, pos: THREE.Vector3, size: number, dust = false) {
     const f: DesFoot = foot || { bb: [pos.x - 15 * size, pos.z - 15 * size, pos.x + 15 * size, pos.z + 15 * size], h: 30 * size, r: 15 * size, floor: pos.y, inside: null };
     const cx = (f.bb[0] + f.bb[2]) / 2, cz = (f.bb[1] + f.bb[3]) / 2;
@@ -139,7 +139,7 @@ export class CollapseFx {
           c.aL -= 1; this.inPt(c, _p);
           _p.y = f.floor + rand(0.02, 0.25) * f.h + 4;
           const cc = c.sea ? rand(0.82, 0.92) : rand(0.52, 0.64);
-          if (c.dust && !c.sea) {      // 46.xx：米灰粉塵，往外擴散
+          if (c.dust && !c.sea) {      // 46.73：米灰粉塵，往外擴散
             let dx = _p.x - c.cx, dz = _p.z - c.cz; const L = Math.hypot(dx, dz) || 1, sp = rand(3, 8); dx /= L; dz /= L;
             const d = dust(rand(0.9, 1.04), 0.6);
             fx.smoke.emit(_p, dx * sp, rand(1, 3), dz * sp, rand(9, 13), rand(14, 22) * c.sz, rand(60, 95) * c.sz, d[0], d[1], d[2], rand(0.22, 0.32), 0.7, 1.6);
@@ -253,7 +253,7 @@ export class CollapseFx {
       }
     }
     // 倒完後：瓦礫堆上慢慢往上飄的粉塵（12 秒）
-    // 46.xx（實機：26 秒後地面就沒有粉塵了）：從上半截落地起到倒完後 14 秒，加量、加濃；最後 5 秒漸少（粒子本身壽命 9～14 秒，之後慢慢淡出）
+    // 46.73（實機：26 秒後地面就沒有粉塵了）：從上半截落地起到倒完後 14 秒，加量、加濃；最後 5 秒漸少（粒子本身壽命 9～14 秒，之後慢慢淡出）
     let tL0 = 1e9; for (let i = b; i < T101_NSEC; i++) tL0 = Math.min(tL0, T.TILT + T101F.tauL[i]);
     if (el > Math.min(tL0, T101F.end - 2) && el < T101F.end + 14) {
       S.aL += dts * 16 * Math.min(1, (T101F.end + 14 - el) / 5);

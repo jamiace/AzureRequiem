@@ -103,7 +103,7 @@ class DestructState {
   /** 46.68：每次 update 之後通知（101 的節落地時壓垮底下的城市建築） */
   readonly onTick: (() => void)[] = [];
   /** 46.68：落下的重物壓垮 (x, z) 半徑 r 內的城市建築（全部倒；倒塌特效最多放 3 團，其他的在煙塵裡安靜倒下） */
-  /** 46.xx：crush() 進行中（被 101 壓垮的建築：倒塌事件帶 crush 旗標，畫面改用粉塵、不放爆炸與黑煙） */
+  /** 46.73：crush() 進行中（被 101 壓垮的建築：倒塌事件帶 crush 旗標，畫面改用粉塵、不放爆炸與黑煙） */
   crushing = false;
   crush(x: number, y: number, z: number, r: number) {
     const fb = this.fxBudget; this.fxBudget = 3; this.crushing = true;

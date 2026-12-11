@@ -469,7 +469,7 @@ export class GameView {
       // 45.31：建築、橋倒塌：一團爆炸、地面一圈塵土，之後冒 14 秒黑煙
       case 'bldCollapse' as any: {
         const p = (e as any).pos as THREE.Vector3, sz = (e as any).size as number;
-        // 46.xx（實機：101 上半截落地約 22 秒時，落點出現兩大團黑色不透明、邊緣一顆顆圓球的煙）：那是被 101 壓垮的城市建築（DESTRUCT.crush，每節最多 3 棟）
+        // 46.73（實機：101 上半截落地約 22 秒時，落點出現兩大團黑色不透明、邊緣一顆顆圓球的煙）：那是被 101 壓垮的城市建築（DESTRUCT.crush，每節最多 3 棟）
         //   各自發的 bldCollapse：一般建築倒塌的爆炸動畫（黑色逐格煙球）＋黑煙柱＋黑煙尾。壓垮的不是炸毀的：不放爆炸、不放黑煙，改成米灰／土黃粉塵（貼地最濃、往外擴散）
         if ((e as any).crush) {
           const S = Math.max(0.6, sz);
