@@ -236,6 +236,7 @@ HOLD_ZONES = [      # (x, z, 半徑)：台61 幾個高架接畫的路、台2甲 
 if os.environ.get('MD_ZONES'): HOLD_ZONES += [tuple(q) for q in json.load(open(os.environ['MD_ZONES']))]      # 逐段接受：audit 退步的地方（自動加的）
 K_EXCL = []      # 台64 S63 接畫的路也不壓（46.xx：五股端西行 S2209 那段畫的路改成獨立路面，照壓）
 EL_G = {}
+TWIN = []
 NFREE = set()      # 46.xx：台64 走廊畫在地形上的路段（八里交流道、台61 交會、五股端）：跟著設計、輸出成獨立的地面路面（記錄 6）
 
 
@@ -358,13 +359,13 @@ def dp3(P, tol_xz, tol_y):
 def main():
     D = json.load(open(sys.argv[1], encoding='utf8'))
     # 46.69 台64 八里端重新拉坡的高架線（d03T64EndsData.ts 的 regrade，起點 4023.757, 15527.581）也是固定的（不然和 46.69 的 S2200 重疊、八里端接畫的路差 6 m）
-    EL0_ = D['el']; nsw = 0
+    EL0_ = D['el']; nsw = 0; PS_ = {L['id']: np.array(L['P']).reshape(-1, 4) for L in D['allS'] if len(L['P']) >= 8}
     for C in D['roads'].get('台64線', []):
         for p in C['S']:      # 交流道一帶標成高架、其實離那條高架中心線超過路寬＋3 m 的取樣：是旁邊畫的路（五股端西行跟 S2199 平行、隔 20 m）→ 當畫的路
-            if p[4] in (0, 1) and p[5] in EL0_ and p[6] is not None and n_zone(p[1], p[2]):
+            if p[4] == 1 and p[5] in EL0_ and p[6] is not None and n_zone(p[1], p[2]):      # 地面路面線：逐點；高架：下面整串看
                 E = EL0_[p[5]]
                 if E.get('x') and np.hypot(np.array(E['x']) - p[1], np.array(E['z']) - p[2]).min() > (E.get('hw') or 12.5) + 3:
-                    p[4] = 4; p[5] = 'P'; p[3] = p[6] + 0.05; nsw += 1
+                    p[4] = 4; p[5] = 'P'; p[3] = p[6] + 0.05; p[14] = 0; p[15] = 0; nsw += 1
         # 同一條高架標籤的一串取樣，有一頭是在那條線的中間上下（離兩端 30 m 以上）、而且高出地形 2 m 以上：
         # 是平行／交叉的別條高架（台61 的 S72、S58 匝道橫過台64 平面段）標錯 → 當畫的路
         S_ = C['S']; i = 0
@@ -380,9 +381,22 @@ def main():
                 def inz(q_): return 0 <= q_ < len(S_) and n_zone(S_[q_][1], S_[q_][2])      # 中間上下要在範圍內（不是出了範圍才斷）
                 X_, Z_ = np.array(E['x']), np.array(E['z'])
                 md = float(np.median([np.hypot(X_ - q[1], Z_ - q[2]).min() for q in S_[i:j + 1]]))      # 真的走在這條線上的偏中心線 ~6 m（車道）；旁邊別條線 > 11 m
-                if ((ed(S_[i]) > 30 and inz(i - 1)) or (ed(S_[j]) > 30 and inz(j + 1))) and hi > 2 and md > 9:
+                tw = None      # 雙胞胎：前／後接的那條高架和這條從同一點分出來（S73／S71 都從 S68 端點出發；參考線前 190 m 標成 S73）→ 改標成那條
+                for q_ in (j + 1, i - 1):
+                    if 0 <= q_ < len(S_) and S_[q_][4] == 0 and S_[q_][5] in PS_ and S_[q_][5] != p[5]:
+                        E2 = EL0_[S_[q_][5]]
+                        if any(math.hypot(E['x'][a1] - E2['x'][a2], E['z'][a1] - E2['z'][a2]) < 3 for a1 in (0, -1) for a2 in (0, -1)): tw = S_[q_][5]; break
+                if tw is not None and md > 9:
+                    PP2 = PS_[tw]; A2 = PP2[:-1, :2]; B2 = PP2[1:, :2]; dB = B2 - A2; L2_ = np.maximum((dB ** 2).sum(1), 1e-9)
+                    cum = np.concatenate([[0.0], np.cumsum(np.sqrt(L2_))])
+                    k_or = p[5]
                     for q in S_[i:j + 1]:
-                        if q[6] is not None: q[4] = 4; q[5] = 'P'; q[3] = q[6] + 0.05; nsw += 1
+                        TWIN.append((k_or, q[13], q))      # 原本那條（S73）也跟著走這段（之後漸變回原本的高）
+                        t_ = np.clip(((np.array(q[1:3]) - A2) * dB).sum(1) / L2_, 0, 1); dd_ = np.hypot(*(A2 + dB * t_[:, None] - np.array(q[1:3])).T); m_ = int(dd_.argmin())
+                        q[5] = tw; q[3] = float(PP2[m_, 2] + (PP2[m_ + 1, 2] - PP2[m_, 2]) * t_[m_]); q[13] = float(cum[m_] + np.sqrt(L2_[m_]) * t_[m_]); nsw += 1
+                elif (((ed(S_[i]) > 30 and inz(i - 1)) or (ed(S_[j]) > 30 and inz(j + 1))) and hi > 2 and md > 9) or md > (E.get('hw') or 12.5) + 3:
+                    for q in S_[i:j + 1]:
+                        if q[6] is not None: q[4] = 4; q[5] = 'P'; q[3] = q[6] + 0.05; q[14] = 0; q[15] = 0; nsw += 1
             i = j + 1
     print('高架標籤改畫的路', nsw)
     for C in D['roads'].get('台64線', []):
@@ -497,7 +511,8 @@ def main():
     enc = Enc()
     nrec = {k: 0 for k in 'GSAPKR'}; maxerr = 0.0; errs = []
     fn = {}        # 段 id → (us, 設計 yy, 原本 yo)：匝道端點用
-    fixed_el = {p[5] for name in ORDER for C in D['roads'].get(name, []) for p in C['S'] if p[14] == 1 and p[5]}      # 隧道、46.69 的新線：不輸出（不動）
+    fixed_el = {p[5] for name in ORDER for C in D['roads'].get(name, []) for p in C['S'] if p[14] == 1 and p[5]}
+    fixed_el |= fix46      # 46.xx：參考線最後幾點改標成 S2200 之後，S277 自己沒有取樣了（只剩重疊的），一樣固定      # 隧道、46.69 的新線：不輸出（不動）
     for k, v in dsg.items():
         if k in fixed_el or k in DROP: continue
         E = EL[k]; v.sort()
@@ -528,6 +543,14 @@ def main():
             j = max(0, int(np.searchsorted(us, us[-1] - 20)) - 1); g = (yy[-1] - yy[j]) / max(1e-6, us[-1] - us[j])
             ex = np.append(np.arange(us[-1] + 4.0, L_el, 4.0), L_el); us = np.concatenate([us, ex]); yy = np.concatenate([yy, yy[-1] + g * (ex - us[-len(ex) - 1])]); yo2 = np.concatenate([yo2, np.full(len(ex), np.nan)])
         fn[k] = (us, yy, yo2, len([q for q in v if q[3]]))
+    tw_ = {}
+    for k0, se0, q in TWIN:
+        if len(q) > 21 and q[21] is not None and k0 not in DROP: tw_.setdefault(k0, []).append((se0, q[21]))
+    for k0, v in tw_.items():
+        v = sorted((a, b) for a, b in v if a is not None and b is not None)
+        us, ix = np.unique(np.round([a for a, _ in v], 1), return_index=True); yy = np.array([v[i_][1] for i_ in ix])
+        print('雙胞胎跟著設計', k0, len(us), round(float(us[0]), 1) if len(us) else None, round(float(us[-1]), 1) if len(us) else None)
+        if len(us) >= 4 and us[-1] - us[0] > 8: fn[k0] = (us, yy, np.full(len(us), np.nan), len(us))
     join_fix(fn, EL)
     if os.environ.get('MD_DBG'): print('DBG', {k: (k in fn, k in dsg, k in fixed_el, k in DROP) for k in os.environ['MD_DBG'].split(',')})
     for k, (us, yy, yo2, _) in fn.items():
@@ -592,6 +615,7 @@ def main():
                     P = np.array([r_[:3] for r_ in rows])
                     kp = dp3(P, 1.0, 0.05); hw = max(S_[q][11] or 0 for q in range(a, b + 1)) or 7.5
                     enc.put(6, dm(min(hw, 9.0))); enc.poly(P[kp]); nn += 1; NEND.extend([tuple(P[0, :2]), tuple(P[-1, :2])])
+                    if os.environ.get('MD_DBG'): print('NRIB', nn, [round(v, 1) for v in P[0]], [round(v, 1) for v in P[-1]], len(P), S_[i - 1][5] if i else None, S_[j][5] if j < len(S_) else None)
                 i = j
             else: i += 1
     nrec['N'] = nn
