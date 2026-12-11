@@ -1,0 +1,65 @@
+// 46.xx（導演：「建築物也不要再冒黑煙了，應該是灰煙 2 黑煙 1 的比例，而且不是純黑，是淺灰跟中灰」）：無畫面統計煙粒子的顏色。
+//   1. 一般建築被飛彈打中（Effects.explosion，bldSmoke）、建築倒塌的爆炸（softSmoke ＋ bldSmoke）、倒塌過程（CollapseFx：炸毀的、被 101 壓垮的）
+//      的煙／粉塵／塵土粒子：淺灰（0.70–0.80）：中灰（0.47–0.55）≈ 2：1，沒有其他顏色，最暗的色版 ≥ 0.45（sRGB）
+//   2. 飛機在空中、地面車輛的爆炸（bldSmoke 關著）照舊有黑煙（< 0.3）
+//   （101 倒塌的煙另在 t101collapse-test 統計；逐格動畫的爆炸（exBig／exA／exB／fball）與火光不算煙）
+//   用法：esbuild 打包後 node 執行。
+declare const process: any;
+(globalThis as any).Image = class { set src(_v: string) {} };
+const _img = (w: number, h: number) => ({ data: new Uint8ClampedArray(Math.max(1, (w | 0) * (h | 0)) * 4), width: w, height: h });
+const _el = () => ({ addEventListener() {}, removeEventListener() {}, setAttribute() {}, style: {}, getContext: () => new Proxy({}, { get: (_t, k) => k === 'createImageData' ? _img : k === 'getImageData' ? (_x: number, _y: number, w: number, h: number) => _img(w, h) : () => ({ addColorStop() {} }) }), width: 0, height: 0 });
+(globalThis as any).document = { createElement: _el, createElementNS: (_n: string, _t: string) => _el() };
+import * as THREE from 'three';
+import { Effects } from '../src/render/Effects';
+import { CollapseFx } from '../src/render/CollapseFx';
+import { groundHeight } from '../src/world/terrain';
+import { bldSmoke, BLD_SMOKE } from '../src/render/bldSmoke';
+
+let fails = 0;
+const ok = (c: boolean, msg: string) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); if (!c) fails++; return c; };
+interface St { n: number; light: number; mid: number; other: number; min: number; dark: number }
+const mk = (): St => ({ n: 0, light: 0, mid: 0, other: 0, min: 1, dark: 0 });
+let cur = mk();
+const add = (r: number, g: number, b: number) => { const S = cur; S.n++; S.min = Math.min(S.min, r, g, b); if (g < 0.3) S.dark++; if (g >= 0.695 && g <= 0.805) S.light++; else if (g >= 0.465 && g <= 0.555) S.mid++; else S.other++; };
+const fx = new Effects(new THREE.Scene());
+for (const k of ['smoke', 'skirt', 'wisp']) {
+  const pool = (fx as any)[k];
+  pool.emit = (_p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number, g: number, b: number) => add(r, g, b);
+  pool.emitD = (_d: number, _p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number, g: number, b: number) => add(r, g, b);
+}
+const tick = () => { for (let i = 0; i < 60; i++) { (fx as any).updateFallers(1 / 20); (fx as any).updateDebris(1 / 20); } };
+const share = (S: St) => S.light / Math.max(1, S.light + S.mid);
+const rep = (S: St) => `${S.n} 顆：淺灰 ${S.light}、中灰 ${S.mid}（淺灰占 ${(share(S) * 100).toFixed(1)}%）、其他 ${S.other}、最暗 ${S.min.toFixed(3)}`;
+const greyOk = (S: St) => S.n > 100 && S.other === 0 && S.min >= 0.45 && share(S) > 0.58 && share(S) < 0.75;
+
+// 建築被打中：地面附近（牆腳）與高處（牆面）各 40 發
+// 陸地上（不是海面：海面的白色水霧、水花不是煙）：找一塊 1.6 km 見方都高於海面的地
+let X = 0, Z = 0;
+search: for (let x = -40000; x <= 40000; x += 1000) for (let z = -40000; z <= 40000; z += 1000) { let okL = true; for (let a = -1; a <= 3 && okL; a++) for (let b = -2; b <= 1 && okL; b++) if (groundHeight(x + a * 400, z + b * 400) < 3) okL = false; if (okL) { X = x; Z = z; break search; } }
+const gy = groundHeight(X, Z);
+console.log(`陸地：(${X}, ${Z})，地面 ${gy.toFixed(1)} m`);
+cur = mk(); fx.bldSmoke = true;
+for (let i = 0; i < 40; i++) { fx.explosion(new THREE.Vector3(X + i * 30, groundHeight(X + i * 30, Z) + 5, Z), 0.8); fx.explosion(new THREE.Vector3(X + i * 30, gy + 120, Z), 0.8); }
+tick(); fx.bldSmoke = false;
+const hit = cur; ok(greyOk(hit), '建築被飛彈打中的煙 ' + rep(hit));
+// 建築倒塌的爆炸（GameView bldCollapse：softSmoke ＋ bldSmoke）
+cur = mk(); fx.softSmoke = true; fx.bldSmoke = true;
+for (let i = 0; i < 30; i++) fx.explosion(new THREE.Vector3(X + i * 30, groundHeight(X + i * 30, Z - 500) + 10, Z - 500), 1.4);
+tick(); fx.softSmoke = false; fx.bldSmoke = false;
+ok(greyOk(cur), '建築倒塌的爆炸煙 ' + rep(cur));
+// 倒塌過程：炸毀的、被 101 壓垮的（CollapseFx）
+const stub: any = { smoke: { emit: (fx as any).smoke.emit }, skirt: { emit: (fx as any).skirt.emit }, fire: { emit: () => {} }, explosion: () => {} };
+const cfx = new CollapseFx(new THREE.Scene(), stub);
+cur = mk();
+for (let k = 0; k < 6; k++) { const x = X + k * 200, z = Z + 200, g = groundHeight(x, z); cfx.start({ bb: [x - 20, z - 20, x + 20, z + 20], h: 60 + k * 20, r: 20, floor: g, inside: null }, new THREE.Vector3(x, g + 30, z), 1.5, k % 2 === 1); }
+for (let i = 0; i < 30 * 26; i++) cfx.update(1 / 30);
+ok(greyOk(cur), '建築倒塌過程（炸毀 3 棟、被 101 壓垮 3 棟）的煙、粉塵、塵土 ' + rep(cur));
+// 飛機在空中爆炸、地面車輛爆炸：照舊有黑煙
+cur = mk();
+for (let i = 0; i < 20; i++) { fx.explosion(new THREE.Vector3(X + i * 50, gy + 2500, Z), 2.4); fx.explosion(new THREE.Vector3(X + i * 50, groundHeight(X + i * 50, Z) + 3, Z), 1.6); }
+tick();
+ok(cur.dark > 50, `飛機、車輛的爆炸照舊有黑煙：${cur.n} 顆裡 ${cur.dark} 顆 < 0.3`);
+// 色版本身
+{ let lo = 1, n = 0, l = 0; for (let i = 0; i < 30000; i++) { const c = bldSmoke(); lo = Math.min(lo, c[0], c[1], c[2]); n++; if (c[1] >= BLD_SMOKE.light[0]) l++; } ok(lo >= 0.45 && Math.abs(l / n - 2 / 3) < 0.02, `bldSmoke 色版：最暗 ${lo.toFixed(3)}、淺灰占 ${(l / n * 100).toFixed(1)}%`); }
+console.log(fails ? `FAIL ${fails} 項` : 'ALL PASS');
+process.exit(fails ? 1 : 0);

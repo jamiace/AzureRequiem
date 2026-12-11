@@ -1,0 +1,30 @@
+import { rand } from '../core/math';
+import { terrainHeight, groundHeight } from '../world/terrain';
+
+/**
+ * 46.xx（導演：「建築物也不要再冒黑煙了，應該是灰煙 2 黑煙 1 的比例，而且不是純黑，是淺灰跟中灰」）：
+ *   建築（一般城市建築、外圈、細部區、地標、被 101 壓垮的建築、101）被炸、倒塌、燃燒、壓垮時的煙與粉塵，一律從這裡取色：
+ *   2 份淺灰（亮度 0.70～0.80）：1 份中灰（0.47～0.55），帶一點點暖色（r × 1.03、b × 0.96，最暗的一個色版 ≥ 0.45）。
+ *   取代 45.56／45.97「倒塌煙減量混灰」（黑煙 0.17 ＋ 灰煙）與 46.72 的米灰／土黃粉塵。飛機、船艦、車輛的爆炸黑煙不受影響（不走這裡）。
+ *   數值是 sRGB 顯示色（粒子池的顏色照舊直接當顯示色用）。
+ */
+export const BLD_SMOKE = { light: [0.7, 0.8], mid: [0.47, 0.55], lightShare: 2 / 3 };
+const _c = [0, 0, 0];
+/** 一顆建築煙／粉塵粒子的顏色（結果放在共用陣列，立刻用掉） */
+export function bldSmoke(): number[] {
+  const B = BLD_SMOKE, L = Math.random() < B.lightShare ? rand(B.light[0], B.light[1]) : rand(B.mid[0], B.mid[1]);
+  _c[0] = Math.min(1, L * 1.03); _c[1] = L; _c[2] = L * 0.96;
+  return _c;
+}
+/**
+ * 爆點 p 是不是打在建築上（或緊貼建築）：terrainHeight 含建築的屋頂（Buildings.ts 的 TERRAIN_EXTRA：城市建築、外圈、細部區、港口設施與地標、101），
+ *   爆點周圍 12 m 內有比地面高 4 m 以上的建築，而且爆點不高於它的屋頂 15 m → 是
+ */
+export function bldAt(p: { x: number; y: number; z: number }): boolean {
+  for (const [ox, oz] of BLD_PROBE) {
+    const x = p.x + ox, z = p.z + oz, top = terrainHeight(x, z), g = groundHeight(x, z);
+    if (top > g + 4 && p.y <= top + 15 && p.y >= g - 5) return true;
+  }
+  return false;
+}
+const BLD_PROBE: [number, number][] = [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12]];

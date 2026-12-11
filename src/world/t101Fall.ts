@@ -4,17 +4,19 @@ import { groundHeight } from './terrain';
 import { structAdd } from './meshCollider';
 
 /**
- * 46.68（導演：「101倒塌竟然是原地摺疊起來??? 你搞笑」）：台北 101 自己的倒塌（不再用一般建築「頂點往下壓」的倒法）。
- *   塔分成 14 節（T101_SECS：裙樓、基座兩節、八節、91–101 樓、屋頂、塔尖），每一節是一個剛體，姿態 =（質心位置、繞倒向水平軸的轉角 φ、繞倒向的翻滾 ψ、壓扁 s、攤開 e）。
- *   1. 傾倒（0 → T_TILT 秒）：斷裂節（被打最多的高度）以上整段繞「受損那一側外牆的斷裂線」往受損方向倒，φ 加速到 PHI_TILT。
- *   2. 解體（T_TILT 起）：上段各節分開，各自照分開那一刻的速度（轉動的切線速度 ＋ 往外推）做拋體落下、繼續翻轉（每節翻轉速度不同）。
- *      落地（預先算好落地時間）後 SETTLE 秒內：往前滑一段、翻成平躺、在世界座標的垂直方向壓扁成瓦礫（S_UP），底面一直貼著地面（groundHeight）。
- *      落地時壓垮底下的城市建築（DESTRUCT.crush）。
- *   3. 下段（斷裂節以下）：從上往下一節一節壓垮（每節 CRUSH_DT 秒後換下一節），壓到 S_LO、往外攤開；裙樓被落下的碎塊砸垮。
- *   著色器（T101_VERT_*）與碰撞（top）用同一組矩陣：畫面和碰撞一致。碰撞每節用外接的定向方塊（OBB）。
- *
- * 時間【提案】：真實 508 m 的塔，上段自由落下約 10 s，整個倒完約 10～20 s；地圖是 2 倍（塔高 1,016 m），自由落下時間 ×√2（從 1,000 m 落下約 14 s），
- *   傾倒 6 s ＋ 落下約 8～13 s ＋ 平躺壓扁 2.4 s，整個約 18～23 s（換回真實尺寸約 13～16 s）。
+ * 46.xx（導演：「101 怎麼會在半空中一節一節斷開，像切蛋糕？好好研究巨型建築怎麼倒」）：台北 101 的倒塌改成「漸進式壓垮」。
+ *   參考：NIST NCSTAR 1（WTC1/2）、Bažant & Verdure 2007（crush-down／crush-up）、NIST NCSTAR 1A（WTC7）、德黑蘭 Plasco（2017）、各種控制爆破。
+ *   超高層不會像樹一樣整根倒下、也不會在半空中分成幾段各自翻滾；而是：
+ *   1. 起始（0 → TILT 秒）：受損的樓層（被打最多的那一節 f）失去承載力，受損那一側先往下沉 → 上段（f 以上）繞「沒受損那一側的外牆」
+ *      往受損方向傾斜一個有限的角度（WTC2 約 20～25°；這裡 14～19°，上段越大越少），同時開始往下。
+ *   2. 下壓（crush-down＋crush-up）：上段整塊往下，把下面的樓層一層一層壓扁（從 f 往下），自己的底部也被磨掉（從 f + 1 往上）；
+ *      壓扁的樓層變成一層薄薄、往外攤開的瓦礫，夾在上段和下面還完好的塔身之間。
+ *      下降速度：加速度約 0.62 g（WTC 實測約 2/3 g），最快 72 m/s；碰到底時減速停住。
+ *      分配：壓掉的高度先給 f，之後 RHO（78%）給下段、其餘給上段的底部；下段壓完後剩下的全部給上段。
+ *   3. 最後：上段的傾角隨著被磨掉而回正（瓦礫堆不會斜 19°）；塔尖最後落下，往傾倒方向斜躺在瓦礫堆上。
+ *      剩下：最底的基座留下約三成高的外牆骨架（WTC1 的殘存外牆），其上是壓扁的各節，整堆約 80～90 m（原塔 1,016 m）。
+ *   畫面：每節還是一個仿射矩陣（旋轉 × 壓扁 ＋ 平移），著色器（T101_VERT_*）、深度補畫（VolumetricSky）、碰撞（top）用同一組矩陣，三者一致。
+ *   時間：真實 508 m 的塔約 10～15 秒；地圖是 2 倍（自由落下時間 ×√2），整個約 20 秒（換回真實尺寸約 14 秒）。
  */
 export const T101F_K = 2;
 const K = T101F_K;
@@ -35,12 +37,23 @@ export const T101_SECS: T101Sec[] = [
   { y0: 456 * K, h: 52 * K, hw: 2.6 * K, hd: 2.6 * K, cz: 0, tb: [12, 0.7] },    // 13 塔尖（斜線過上面那圈環 (62.4 m, 5.2) 和尖端）
 ];
 export const T101_NSEC = T101_SECS.length;
-/** 斷裂節的範圍（八節裡；至少留 5 節在上段倒下） */
-const B_MIN = 3, B_MAX = 9;
-export const T101F_T = { TILT: 7, PHI_TILT: 0.35, DRAG: 0.06, SETTLE: 2.4, SLIDE: 0.35, S_UP: 0.22, E_UP: 1.12, S_LO: 0.13, E_LO: 1.2, CRUSH_DT: 1.2, CRUSH_DUR: 1.5, POD_T: 1.5, POD_DUR: 3, S_POD: 0.3, G: 9.8, EPS: 0.4 };
+/** 一層樓的高度（真實約 4.2 m × K）：特效每壓垮一層噴一次 */
+export const T101_STOREY = 4.2 * K;
+/** 每節壓扁後剩下的高度比例（基座下半留約三成：殘存的外牆骨架）、往外攤開的比例 */
+const KAPPA = [0.3, 0.32, 0.07, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.12, 1];
+const SPREAD = [1, 1.05, 1.28, 1.3, 1.32, 1.3, 1.33, 1.3, 1.32, 1.3, 1.31, 1.3, 1.2, 1];
+/** 受損節 f 的範圍（基座上半～第 10 節：上段至少有 91–101 樓、屋頂、塔尖） */
+const F_MIN = 2, F_MAX = 10, TOPSEC = 12, SPIRE = 13;
+/**
+ * TILT：起始（傾斜）秒數；TH0、TH1：傾角上限（上段很大 → TH0，很小 → TH0 + TH1；rad）；ACC：下降加速度；RAMP：加速度從 0 爬到 ACC 的秒數；
+ * VMAX：最快下降速度；DEC：碰到底的減速；RHO：壓掉的高度分給下段的比例；LEAN：塔尖最後多斜的角度；LEAN_PRE：塔尖在碰到底前幾秒開始斜；
+ * LEAN_DUR：塔尖斜下來的秒數；POD_FR：下降到幾成時裙樓被砸垮；POD_DUR：裙樓壓垮的秒數；S_POD：裙樓剩下的高度比例
+ */
+export const T101F_T = { TILT: 3.2, TH0: 0.24, TH1: 0.14, ACC: 0.62 * 9.8, RAMP: 2.4, VMAX: 72, DEC: 28, RHO: 0.78, LEAN: 0.95, LEAN_PRE: 1.4, LEAN_DUR: 3, POD_FR: 0.55, POD_DUR: 3.2, S_POD: 0.3, SETTLE: 0.4 };
+/** 下降表的取樣間隔（秒） */
+const TAB_DT = 0.05;
 
-const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _ax = new THREE.Vector3();
-/** 一節目前的姿態（質心相對原點、3×3 = 壓扁 × 旋轉，行優先） */
+/** 一節目前的姿態（質心相對原點、3×3 = 旋轉 × 壓扁，行優先） */
 interface Pose { cx: number; cy: number; cz: number; a: Float64Array }
 /** 碰撞的方塊往外多 0.3 m（頂點剛好在方塊的角、邊上時，垂直線只擦過一點，浮點誤差會漏掉） */
 const PAD = 0.3;
@@ -56,8 +69,29 @@ const HS: Float64Array[] = T101_SECS.map((q) => {
   if (q.oct) for (const [cx, cz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { L.push(cx, 0, cz, q.oct * q.hw + P * 1.42); if (q.tb) L.push(cx, -q.oct * b, cz, q.oct * a + P * 1.42); }
   return Float64Array.from(L);
 });
-const CORNERS: number[][] = [];
-for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) { const nz = (x ? 1 : 0) + (y ? 1 : 0) + (z ? 1 : 0); if (nz >= 2) CORNERS.push([x, y, z]); }      // 8 角 ＋ 12 邊中點
+/** 每節壓到底能少掉的高度 */
+const RED = T101_SECS.map((q, i) => q.h * (1 - KAPPA[i]));
+const sm = (u: number) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+/** 繞水平軸 (nx, 0, nz)（單位向量）轉 ang 的 3×3（行優先）寫進 o */
+function rotN(nx: number, nz: number, ang: number, o: Float64Array) {
+  const c = Math.cos(ang), s = Math.sin(ang), t = 1 - c;
+  o[0] = c + t * nx * nx; o[1] = -s * nz; o[2] = t * nx * nz;
+  o[3] = s * nz; o[4] = c; o[5] = -s * nx;
+  o[6] = t * nx * nz; o[7] = s * nx; o[8] = c + t * nz * nz;
+}
+const _R = new Float64Array(9), _R2 = new Float64Array(9), _W = new Float64Array(9);
+
+/** 目前的倒塌狀態（特效用；ensure 之後） */
+export interface T101Info {
+  /** 上段累計下降（m）、下降速度（m/s）、傾角（rad）、塔尖多斜的角度、整個壓得掉的高度 D */
+  d: number; v: number; th: number; lean: number; D: number;
+  /** 已經壓扁的樓層（原本的高度，m）：下段（含 f）、上段的底部 */
+  crLo: number; crUp: number;
+  /** 壓垮區（世界 y）：最上面被壓的下段節的底、上段還完好的底（鉸點那一側算起的中心） */
+  zone0: number; zone1: number;
+  /** 上段完好部分的底部中心（世界 x、z） */
+  bx: number; bz: number;
+}
 
 class T101FallState {
   slot = -1;
@@ -67,30 +101,34 @@ class T101FallState {
   dx = 1; dz = 0; yBreak = 500;
   /** 計畫（倒塌開始時算好）：對應的 DESTRUCT.t0；-1 = 沒有 */
   planT0 = -1;
-  b = 6; end = 20;
-  /** 上段每節：分開時的質心、速度、φ、φ 角速度、ψ 角速度、落地時間（分開後幾秒）、落地時的質心、φ、ψ、最後的 φ、ψ */
-  readonly cb = new Float64Array(T101_NSEC * 3); readonly vb = new Float64Array(T101_NSEC * 3);
-  readonly phiB = new Float64Array(T101_NSEC); readonly wPhi = new Float64Array(T101_NSEC); readonly wPsi = new Float64Array(T101_NSEC);
-  readonly tauL = new Float64Array(T101_NSEC); readonly cl = new Float64Array(T101_NSEC * 3); readonly vl = new Float64Array(T101_NSEC * 2);
-  readonly phiL = new Float64Array(T101_NSEC); readonly psiL = new Float64Array(T101_NSEC); readonly phiF = new Float64Array(T101_NSEC); readonly psiF = new Float64Array(T101_NSEC);
-  /** 下段每節：開始壓垮的時間 */
+  /** 受損節 f（上段 = f + 1 以上）、倒完的時間、碰到底的時間 */
+  b = 6; end = 20; tD = 18;
+  /** 傾角上限、鉸點離中心的距離 */
+  thMax = 0.3; rh = 40;
+  /** 每節開始被壓的時間（-1 = 不會被壓：塔尖）；裙樓 = 被砸垮的時間 */
   readonly crushT = new Float64Array(T101_NSEC);
-  /** 落地壓垮城市建築：做過了沒 */
-  readonly crushed = new Uint8Array(T101_NSEC);
-  /** 整個倒塌落在哪個範圍（世界座標 x0, z0, x1, z1；含飛行途中） */
+  /** 壓垮周圍城市建築：時間、x、z、半徑；做過了沒 */
+  readonly hits: { t: number; x: number; z: number; r: number }[] = [];
+  readonly hitDone: boolean[] = [];
+  /** 整個倒塌落在哪個範圍（世界座標 x0, z0, x1, z1） */
   readonly area = [0, 0, 0, 0];
+  /** 下降表：每 TAB_DT 秒的 d */
+  private tab = new Float64Array(2);
+  private RL = 0; private RU = 0; private D = 1;
   // ---- 目前的姿態（快取：DESTRUCT.time）
   private tC = NaN; private t0C = -2;
   private readonly poses: Pose[] = Array.from({ length: T101_NSEC }, () => ({ cx: 0, cy: 0, cz: 0, a: new Float64Array(9) }));
+  private readonly phi = new Float64Array(T101_NSEC);
   /** 每節的世界矩陣（著色器 uSecM） */
   readonly mats: THREE.Matrix4[] = Array.from({ length: T101_NSEC }, () => new THREE.Matrix4());
   /** 每節的逆 3×3（碰撞：世界 → 方塊座標）、外框 */
   private readonly inv = new Float64Array(T101_NSEC * 9);
   private readonly aabb = new Float64Array(T101_NSEC * 6);
   readonly U = { uSecM: { value: this.mats }, uT101F: { value: 0 } };
+  readonly info: T101Info = { d: 0, v: 0, th: 0, lean: 0, D: 1, crLo: 0, crUp: 0, zone0: 0, zone1: 0, bx: 0, bz: 0 };
 
   init(slot: number, x: number, y: number, z: number) { this.slot = slot; this.ox = x; this.oy = y; this.oz = z; this.tC = NaN; }
-  /** 每節畫出來的頂點（相對該節質心、未變形；Port03 建網格時給）：落地、貼地用真正的外形（方塊的角可能是空的，例如四角內凹） */
+  /** 每節畫出來的頂點（相對該節質心、未變形；Port03 建網格時給）。46.xx：壓垮式不再用到（留著介面） */
   readonly hull: (Float32Array | null)[] = new Array(T101_NSEC).fill(null);
   setHull(i: number, pts: Float32Array) { this.hull[i] = pts; this.planT0 = -1; }
   /** 倒塌開始（DESTRUCT.t0 已設定）：倒向、斷裂高度 → 算計畫 */
@@ -104,182 +142,168 @@ class T101FallState {
   active(): boolean { return this.slot >= 0 && DESTRUCT.t0[this.slot] >= 0; }
   /** 倒塌開始後幾秒（沒倒 = -1） */
   elapsed(): number { return this.active() ? Math.max(0, DESTRUCT.time - DESTRUCT.t0[this.slot]) : -1; }      // t0 存成 Float32：剛開始時差可能是 -1e-8
-  /** 上段（倒下的那些節）？ */
-  upper(i: number) { return i >= this.b; }
+  /** 上段（f 以上，含塔尖）？ */
+  upper(i: number) { return i > this.b; }
+
+  /** 下降 d（m）：查表（線性內插） */
+  private dAt(t: number) {
+    const T = this.tab, x = Math.max(0, t) / TAB_DT, k = Math.min(T.length - 2, Math.floor(x));
+    const u = Math.min(1, x - k); return T[k] + (T[k + 1] - T[k]) * u;
+  }
+  /** 壓掉的高度 d → 每節被壓的比例 phi（先 f，之後下段由上往下 RHO、上段由下往上 1 − RHO） */
+  private alloc(d: number, phi: Float64Array) {
+    phi.fill(0);
+    const f = this.b; let r = Math.max(0, Math.min(this.D, d));
+    const rf = Math.min(r, RED[f]); phi[f] = rf / RED[f]; r -= rf;
+    let dl = r * T101F_T.RHO, du = r - dl;
+    if (dl > this.RL) { du += dl - this.RL; dl = this.RL; }
+    if (du > this.RU) { dl = Math.min(this.RL, dl + du - this.RU); du = this.RU; }
+    for (let i = f - 1; i >= 1 && dl > 1e-9; i--) { const x = Math.min(dl, RED[i]); phi[i] = x / RED[i]; dl -= x; }
+    for (let i = f + 1; i <= TOPSEC && du > 1e-9; i++) { const x = Math.min(du, RED[i]); phi[i] = x / RED[i]; du -= x; }
+    return phi;
+  }
 
   private plan() {
     const s = this.slot; if (s < 0) return;
     const T = T101F_T, S = T101_SECS;
-    this.planT0 = DESTRUCT.t0[s]; this.tC = NaN; this.crushed.fill(0);
-    this.b = Math.max(B_MIN, Math.min(B_MAX, B_MIN + Math.floor((this.yBreak - BODY0) / SEC_H)));
-    const dx = this.dx, dz = this.dz, nx = dz, nz = -dx, b = this.b;
-    // 傾倒結束時（T_TILT）的剛體運動：繞鉸點 H 轉 PHI_TILT，角速度 = PHI_TILT × 2 / T_TILT（φ = PHI ×（t/T）²，約 0.1 rad/s）
-    const rh = S[b].hw * 0.85, hx = dx * rh, hy = S[b].y0, hz = dz * rh;
-    const w = T.PHI_TILT * 2 / T.TILT;
-    let x0 = this.ox - 200, x1 = this.ox + 200, z0 = this.oz - 200, z1 = this.oz + 200, end = 0;
-    const P = this.poses[0];
-    for (let i = b; i < T101_NSEC; i++) {
-      const j = i - b, q = S[i];
-      // 質心在 T_TILT 的位置
-      _ax.set(nx, 0, nz); _q1.setFromAxisAngle(_ax, T.PHI_TILT);
-      _v.set(0 - hx, q.y0 + q.h / 2 - hy, q.cz - hz).applyQuaternion(_q1);
-      const cx = hx + _v.x, cy = hy + _v.y, cz = hz + _v.z;
-      // 速度 = ω × r（ω = w n）＋ 往倒向推、左右分開（每節不同）
-      const rx = _v.x, ry = _v.y, rz = _v.z;
-      const push = 14 + 2 * j, lat = (j % 2 ? 1 : -1) * (3 + 1.5 * j);
-      this.cb[i * 3] = cx; this.cb[i * 3 + 1] = cy; this.cb[i * 3 + 2] = cz;
-      this.vb[i * 3] = w * (0 * rz - nz * ry) + dx * push + nx * lat;
-      this.vb[i * 3 + 1] = w * (nz * rx - nx * rz);
-      this.vb[i * 3 + 2] = w * (nx * ry - 0 * rx) + dz * push + nz * lat;
-      this.phiB[i] = T.PHI_TILT; this.wPhi[i] = w * (1 + 0.15 * j) + 0.04 * (((j * 7) % 3) - 1); this.wPsi[i] = (j % 2 ? 1 : -1) * (0.05 + 0.02 * j);
-      // 落地：每 0.1 s 找第一個碰到地面的時間（先用方塊粗篩，再用畫出來的頂點），再二分
-      let lo = 0, hi = -1;
-      for (let tau = 0.1; tau < 60; tau += 0.1) {
-        this.flight(i, tau, P);
-        if (this.clear(i, P, false) <= 0 && this.clear(i, P, true) <= 0) { hi = tau; lo = tau - 0.1; break; }
-        const ext = Math.max(q.h, q.hw * 2, q.hd * 2) * 0.8;
-        x0 = Math.min(x0, this.ox + P.cx - ext); x1 = Math.max(x1, this.ox + P.cx + ext); z0 = Math.min(z0, this.oz + P.cz - ext); z1 = Math.max(z1, this.oz + P.cz + ext);
-      }
-      if (hi < 0) hi = lo = 60;
-      for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; this.flight(i, m, P); if (this.clear(i, P, true) <= 0) hi = m; else lo = m; }
-      const tl = lo; this.tauL[i] = tl; this.flight(i, tl, P);
-      this.cl[i * 3] = P.cx; this.cl[i * 3 + 1] = P.cy; this.cl[i * 3 + 2] = P.cz;
-      const pl = this.phiB[i] + this.wPhi[i] * tl, sl = this.wPsi[i] * tl;
-      this.phiL[i] = pl; this.psiL[i] = sl;
-      this.phiF[i] = Math.round(pl / (Math.PI / 2)) * (Math.PI / 2); this.psiF[i] = Math.round(sl / (Math.PI / 2)) * (Math.PI / 2);
-      // 滑行的終點（落地時的水平速度）
-      this.vl[i * 2] = this.vel(i, tl, 0); this.vl[i * 2 + 1] = this.vel(i, tl, 2);
-      const ex = P.cx + this.vl[i * 2] * T.SLIDE * T.SETTLE * 0.5, ez = P.cz + this.vl[i * 2 + 1] * T.SLIDE * T.SETTLE * 0.5, ext = Math.max(q.h, q.hw * 2, q.hd * 2) * T.E_UP;
-      x0 = Math.min(x0, this.ox + ex - ext); x1 = Math.max(x1, this.ox + ex + ext); z0 = Math.min(z0, this.oz + ez - ext); z1 = Math.max(z1, this.oz + ez + ext);
-      end = Math.max(end, T.TILT + tl + T.SETTLE);
+    this.planT0 = DESTRUCT.t0[s]; this.tC = NaN;
+    const f = this.b = Math.max(F_MIN, Math.min(F_MAX, 3 + Math.floor((this.yBreak - BODY0) / SEC_H)));
+    let RL = 0, RU = 0; for (let i = 1; i < f; i++) RL += RED[i]; for (let i = f + 1; i <= TOPSEC; i++) RU += RED[i];
+    this.RL = RL; this.RU = RU; this.D = RL + RU + RED[f];
+    // 上段越大，傾角越小（WTC2：上段約 30 層、傾斜 20～25°；整座塔的上半截不可能斜那麼多還不散）
+    const hUp = S[SPIRE].y0 + S[SPIRE].h - S[f + 1].y0;
+    this.thMax = T.TH0 + T.TH1 * Math.max(0, Math.min(1, 1 - hUp / 800));
+    const q1 = S[f + 1]; this.rh = 0.8 * (q1.tb ? q1.tb[0] : q1.hw);
+    // 下降表：加速度 0 → ACC（RAMP 秒），最快 VMAX，快到底時照 DEC 減速（最慢 3 m/s，一定會到底）
+    const tab: number[] = [0], h = 1 / 240;
+    let t = 0, d = 0, v = 0, next = TAB_DT;
+    while (d < this.D && t < 120) {
+      v += T.ACC * Math.min(1, t / T.RAMP) * h;
+      v = Math.min(v, T.VMAX, Math.sqrt(2 * T.DEC * Math.max(0, this.D - d)) + 3);
+      d = Math.min(this.D, d + v * h); t += h;
+      if (t >= next - 1e-9) { tab.push(d); next += TAB_DT; }
     }
-    // 下段：從斷裂節的下一節往下，一節一節壓垮
-    let c = T.TILT - 0.3;
-    for (let i = b - 1; i >= 1; i--) { this.crushT[i] = c; end = Math.max(end, c + T.CRUSH_DUR); c += T.CRUSH_DT; }
-    this.crushT[0] = T.TILT + T.POD_T; end = Math.max(end, this.crushT[0] + T.POD_DUR);
-    this.end = end;
+    tab.push(this.D, this.D);
+    this.tab = Float64Array.from(tab);
+    this.tD = t;
+    this.end = t - T.LEAN_PRE + T.LEAN_DUR + T.SETTLE;
+    // 每節開始被壓的時間、裙樓被砸垮的時間
+    this.crushT.fill(-1);
+    for (let k = 0; k < this.tab.length; k++) {
+      const dk = this.tab[k], tk = k * TAB_DT; this.alloc(dk, this.phi);
+      for (let i = 1; i <= TOPSEC; i++) if (this.crushT[i] < 0 && this.phi[i] > 0) this.crushT[i] = Math.max(0, tk - TAB_DT);
+      if (this.crushT[0] < 0 && dk >= T.POD_FR * this.D) this.crushT[0] = tk;
+    }
+    if (this.crushT[0] < 0) this.crushT[0] = this.tD;
+    this.end = Math.max(this.end, this.crushT[0] + T.POD_DUR);
+    // 壓垮周圍的城市建築：外牆、碎塊落下的範圍（倒向那一側較多、較遠）；下降到 3、5.5、8 成、到底各兩處
+    this.hits.length = 0; this.hitDone.length = 0;
+    const a0 = Math.atan2(this.dz, this.dx), fr = [0.3, 0.55, 0.8, 1], off = [[-0.45, 0.45], [2.4, -2.4], [Math.PI - 0.5, Math.PI + 0.5], [1.3, -1.3]];
+    for (let m = 0; m < fr.length; m++) {
+      let tm = this.tD; for (let k = 0; k < this.tab.length; k++) if (this.tab[k] >= fr[m] * this.D - 1e-6) { tm = k * TAB_DT; break; }
+      for (const o of off[m]) {
+        const a = a0 + o, toward = Math.max(0, Math.cos(o)), R = 170 + 110 * toward + 25 * m;
+        this.hits.push({ t: tm, x: this.ox + Math.cos(a) * R, z: this.oz + Math.sin(a) * R, r: 70 + 20 * toward });
+        this.hitDone.push(false);
+      }
+    }
+    // 範圍：每 0.25 秒取樣各節的外框
+    let x0 = this.ox - 200, x1 = this.ox + 200, z0 = this.oz - 200, z1 = this.oz + 200;
+    for (let ts = 0; ts <= this.end + 0.26; ts += 0.25) {
+      this.fill(Math.min(ts, this.end));
+      const B = this.aabb;
+      for (let i = 0; i < T101_NSEC; i++) { const o = i * 6; x0 = Math.min(x0, B[o] - 5); x1 = Math.max(x1, B[o + 1] + 5); z0 = Math.min(z0, B[o + 4] - 5); z1 = Math.max(z1, B[o + 5] + 5); }
+    }
+    this.tC = NaN;
     this.area[0] = x0; this.area[1] = z0; this.area[2] = x1; this.area[3] = z1;
-    DESTRUCT.fallOf.set(s, end);
-    structAdd(x0, z0, x1, z1, this.oy + 508 * K);      // 粗格子：倒下來的節會落在原本外框以外
+    DESTRUCT.fallOf.set(s, this.end);
+    structAdd(x0, z0, x1, z1, this.oy + 508 * K);      // 粗格子：傾斜的上段會伸出原本的外框
   }
-  /** 上段第 i 節分開後 tau 秒（還沒落地）的姿態 */
-  private flight(i: number, tau: number, P: Pose) {
-    const G = T101F_T.G, dr = (1 - Math.exp(-T101F_T.DRAG * tau)) / T101F_T.DRAG;      // 水平方向有空氣阻力（落點不會比塔高遠太多）
-    P.cx = this.cb[i * 3] + this.vb[i * 3] * dr; P.cy = this.cb[i * 3 + 1] + this.vb[i * 3 + 1] * tau - 0.5 * G * tau * tau; P.cz = this.cb[i * 3 + 2] + this.vb[i * 3 + 2] * dr;
-    this.rot(P, this.phiB[i] + this.wPhi[i] * tau, this.wPsi[i] * tau, 1, 1, 0);
-  }
-  /** 旋轉 R = Rot(d, ψ) · Rot(n, φ)（n = 上 × 倒向），再在世界座標壓扁（y × s、水平 × e） */
-  private rot(P: Pose, phi: number, psi: number, s: number, e: number, _t: number) {
-    _ax.set(this.dz, 0, -this.dx); _q1.setFromAxisAngle(_ax, phi);
-    _ax.set(this.dx, 0, this.dz); _q2.setFromAxisAngle(_ax, psi);
-    _q2.multiply(_q1); _m.makeRotationFromQuaternion(_q2);
-    const m = _m.elements, a = P.a;
-    a[0] = m[0] * e; a[1] = m[4] * e; a[2] = m[8] * e;
-    a[3] = m[1] * s; a[4] = m[5] * s; a[5] = m[9] * s;
-    a[6] = m[2] * e; a[7] = m[6] * e; a[8] = m[10] * e;
-  }
-  /** 離地面最近的距離（負 = 穿進地面）：hull = 畫出來的頂點（沒有就用方塊的 8 角 ＋ 12 邊中點）；方塊包住頂點，方塊的距離 ≤ 頂點的（同一塊地面上） */
-  private clear(i: number, P: Pose, hull: boolean): number {
-    const q = T101_SECS[i], a = P.a, hx = q.hw, hy = q.h / 2, hz = q.hd, H = this.hull[i];
-    let m = Infinity;
-    if (hull && H) {
-      for (let k = 0; k < H.length; k += 3) {
-        const lx = H[k], ly = H[k + 1], lz = H[k + 2];
-        const d = this.oy + P.cy + a[3] * lx + a[4] * ly + a[5] * lz - groundHeight(this.ox + P.cx + a[0] * lx + a[1] * ly + a[2] * lz, this.oz + P.cz + a[6] * lx + a[7] * ly + a[8] * lz); if (d < m) m = d;
-      }
-      return m;
+
+  /** 倒塌後 t 秒：每節的姿態、矩陣、逆矩陣、外框、特效資訊 */
+  private fill(t: number) {
+    const T = T101F_T, S = T101_SECS, f = this.b, I = this.info;
+    const d = this.dAt(t), phi = this.alloc(d, this.phi);
+    I.d = d; I.D = this.D; I.v = t > 0.05 ? (this.dAt(t + 0.05) - this.dAt(t - 0.05)) / 0.1 : (this.dAt(t + 0.05) - d) / 0.05;
+    // 已壓扁的樓層（原本的高度）
+    let crLo = phi[f] * S[f].h, crUp = 0, redUp = 0;
+    for (let i = 1; i < f; i++) crLo += phi[i] * S[i].h;
+    for (let i = f + 1; i <= TOPSEC; i++) { crUp += phi[i] * S[i].h; redUp += phi[i] * RED[i]; }
+    I.crLo = crLo; I.crUp = crUp;
+    // ---- 下段（基座下半 → f）：一節疊一節；被壓的節壓扁、往外攤開，稍微歪一點、偏一點（看起來不是整齊的一疊）
+    let y = 0, zone0 = -1;
+    for (let i = 1; i <= f; i++) {
+      const q = S[i], P = this.poses[i], a = P.a, p = phi[i], sy = 1 - (1 - KAPPA[i]) * p, e = 1 + (SPREAD[i] - 1) * p;
+      if (p > 0 && zone0 < 0) zone0 = y;
+      if (i >= 2 && p > 0) rotN(Math.cos(i * 2.3), Math.sin(i * 2.3), 0.045 * p, _W);
+      else { _W.fill(0); _W[0] = _W[4] = _W[8] = 1; }
+      for (let r = 0; r < 3; r++) { a[r * 3] = _W[r * 3] * e; a[r * 3 + 1] = _W[r * 3 + 1] * sy; a[r * 3 + 2] = _W[r * 3 + 2] * e; }
+      const j = i >= 2 ? 5 * p : 0;
+      P.cx = Math.sin(i * 2.3) * j; P.cz = q.cz + Math.cos(i * 1.7) * j; P.cy = y + q.h * sy / 2;
+      y += q.h * sy;
     }
-    for (const c of CORNERS) {
-      const lx = c[0] * hx, ly = c[1] * hy, lz = c[2] * hz;
-      const x = P.cx + a[0] * lx + a[1] * ly + a[2] * lz, y = P.cy + a[3] * lx + a[4] * ly + a[5] * lz, z = P.cz + a[6] * lx + a[7] * ly + a[8] * lz;
-      const d = this.oy + y - groundHeight(this.ox + x, this.oz + z); if (d < m) m = d;
+    const yLow = y; if (zone0 < 0) zone0 = yLow;
+    // ---- 裙樓：被落下的外牆、碎塊砸垮（不往外攤：底面貼著原本的地面）
+    {
+      const q = S[0], P = this.poses[0], a = P.a, c = sm((t - this.crushT[0]) / T.POD_DUR), sy = 1 - (1 - T.S_POD) * c;
+      a.fill(0); a[0] = 1; a[4] = sy; a[8] = 1; P.cx = 0; P.cy = q.h * sy / 2; P.cz = q.cz;
     }
-    return m;
-  }
-  /** 質心水平位置已定：把質心的高度設成「最低的取樣點剛好貼著地面」 */
-  private rest(i: number, P: Pose) {
-    const q = T101_SECS[i], a = P.a, hx = q.hw, hy = q.h / 2, hz = q.hd, H = this.hull[i];
-    let need = -Infinity;
-    if (H) {
-      for (let k = 0; k < H.length; k += 3) {
-        const lx = H[k], ly = H[k + 1], lz = H[k + 2];
-        const v = groundHeight(this.ox + P.cx + a[0] * lx + a[1] * ly + a[2] * lz, this.oz + P.cz + a[6] * lx + a[7] * ly + a[8] * lz) - this.oy - (a[3] * lx + a[4] * ly + a[5] * lz); if (v > need) need = v;
-      }
-      P.cy = need + T101F_T.EPS; return;
+    // ---- 上段（f + 1 → 屋頂）：繞「沒受損那一側」的鉸點往受損方向傾斜 th，整塊坐在下段上面；底部被磨掉（壓扁）
+    const nx = this.dz, nz = -this.dx;      // 轉軸 = 上 × 倒向（繞它轉正角：頂端往倒向）
+    const uUp = this.RU > 0 ? Math.min(1, redUp / this.RU) : 1;
+    const th = this.thMax * sm(t / T.TILT) * (1 - 0.75 * uUp * uUp);
+    const lean = T.LEAN * sm((t - (this.tD - T.LEAN_PRE)) / T.LEAN_DUR);
+    I.th = th; I.lean = lean;
+    rotN(nx, nz, th, _R);
+    const rh = this.rh, h0x = -this.dx * rh, h0y = S[f + 1].y0, h0z = -this.dz * rh;      // 鉸點：原本的位置；現在的位置 = 同一個水平位置、高度 = 下段頂
+    const hcx = h0x, hcy = yLow, hcz = h0z;
+    let yb = S[f + 1].y0, zone1 = -1;
+    for (let i = f + 1; i <= TOPSEC; i++) {
+      const q = S[i], P = this.poses[i], a = P.a, p = phi[i], sy = 1 - (1 - KAPPA[i]) * p, e = 1 + (SPREAD[i] - 1) * p;
+      if (p < 1 && zone1 < 0) { const lx = -h0x, ly = yb - h0y, lz = -h0z; zone1 = hcy + _R[3] * lx + _R[4] * ly + _R[5] * lz; I.bx = this.ox + hcx + _R[0] * lx + _R[1] * ly + _R[2] * lz; I.bz = this.oz + hcz + _R[6] * lx + _R[7] * ly + _R[8] * lz; }
+      for (let r = 0; r < 3; r++) { a[r * 3] = _R[r * 3] * e; a[r * 3 + 1] = _R[r * 3 + 1] * sy; a[r * 3 + 2] = _R[r * 3 + 2] * e; }
+      const lx = -h0x, ly = yb + q.h * sy / 2 - h0y, lz = q.cz - h0z;
+      P.cx = hcx + _R[0] * lx + _R[1] * ly + _R[2] * lz; P.cy = hcy + _R[3] * lx + _R[4] * ly + _R[5] * lz; P.cz = hcz + _R[6] * lx + _R[7] * ly + _R[8] * lz;
+      yb += q.h * sy;
     }
-    for (const c of CORNERS) {
-      const lx = c[0] * hx, ly = c[1] * hy, lz = c[2] * hz;
-      const x = P.cx + a[0] * lx + a[1] * ly + a[2] * lz, oy = a[3] * lx + a[4] * ly + a[5] * lz, z = P.cz + a[6] * lx + a[7] * ly + a[8] * lz;
-      const v = groundHeight(this.ox + x, this.oz + z) - this.oy - oy; if (v > need) need = v;
+    // ---- 塔尖：跟著上段；最後往倒向多斜 lean（繞自己的底）
+    {
+      const q = S[SPIRE], P = this.poses[SPIRE], a = P.a;
+      rotN(nx, nz, th + lean, _R2);
+      for (let k = 0; k < 9; k++) a[k] = _R2[k];
+      const lx = -h0x, ly = yb - h0y, lz = -h0z;
+      const bx = hcx + _R[0] * lx + _R[1] * ly + _R[2] * lz, by = hcy + _R[3] * lx + _R[4] * ly + _R[5] * lz, bz = hcz + _R[6] * lx + _R[7] * ly + _R[8] * lz;
+      P.cx = bx + _R2[1] * q.h / 2; P.cy = by + _R2[4] * q.h / 2; P.cz = bz + _R2[7] * q.h / 2;
+      if (zone1 < 0) { zone1 = by; I.bx = this.ox + bx; I.bz = this.oz + bz; }
     }
-    P.cy = need + T101F_T.EPS;
-  }
-  /** 第 i 節在倒塌後 t 秒的姿態 */
-  pose(i: number, t: number, P: Pose) {
-    const T = T101F_T, q = T101_SECS[i], sm = (u: number) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
-    if (i >= this.b) {
-      if (t < T.TILT) {      // 傾倒：繞鉸點轉
-        const phi = T.PHI_TILT * (Math.max(0, t) / T.TILT) ** 2, rh = T101_SECS[this.b].hw * 0.85, hx = this.dx * rh, hy = T101_SECS[this.b].y0, hz = this.dz * rh;
-        _ax.set(this.dz, 0, -this.dx); _q1.setFromAxisAngle(_ax, phi);
-        _v.set(-hx, q.y0 + q.h / 2 - hy, q.cz - hz).applyQuaternion(_q1);
-        P.cx = hx + _v.x; P.cy = hy + _v.y; P.cz = hz + _v.z;
-        this.rot(P, phi, 0, 1, 1, 0);
-        return;
-      }
-      const tau = t - T.TILT, tl = this.tauL[i];
-      if (tau < tl) {      // 落下中（保險：不低於地面）
-        this.flight(i, tau, P);
-        const cy = P.cy; this.rest(i, P); if (cy > P.cy) P.cy = cy;
-        return;
-      }
-      // 落地後：滑行減速、翻成平躺、壓扁，底面貼地
-      const u = Math.min(1, (tau - tl) / T.SETTLE), w = sm(u), sl = T.SLIDE * T.SETTLE * (u - u * u / 2);
-      P.cx = this.cl[i * 3] + this.vl[i * 2] * sl; P.cz = this.cl[i * 3 + 2] + this.vl[i * 2 + 1] * sl;
-      this.rot(P, this.phiL[i] + (this.phiF[i] - this.phiL[i]) * w, this.psiL[i] + (this.psiF[i] - this.psiL[i]) * w, 1 - (1 - T.S_UP) * w, 1 + (T.E_UP - 1) * w, 0);
-      this.rest(i, P);
-      return;
+    I.zone0 = this.oy + zone0; I.zone1 = this.oy + Math.max(zone0, zone1);
+    // ---- 矩陣、逆矩陣、外框
+    for (let i = 0; i < T101_NSEC; i++) {
+      const P = this.poses[i], q = S[i], a = P.a;
+      // 世界矩陣：v' = A (v − O − 原本的質心) + O + 質心
+      const lx = this.ox, ly = this.oy + q.y0 + q.h / 2, lz = this.oz + q.cz;
+      const tx = this.ox + P.cx - (a[0] * lx + a[1] * ly + a[2] * lz), ty = this.oy + P.cy - (a[3] * lx + a[4] * ly + a[5] * lz), tz = this.oz + P.cz - (a[6] * lx + a[7] * ly + a[8] * lz);
+      this.mats[i].set(a[0], a[1], a[2], tx, a[3], a[4], a[5], ty, a[6], a[7], a[8], tz, 0, 0, 0, 1);
+      const det = a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) + a[2] * (a[3] * a[7] - a[4] * a[6]), id = 1 / det, Iv = this.inv, o = i * 9;
+      Iv[o] = (a[4] * a[8] - a[5] * a[7]) * id; Iv[o + 1] = (a[2] * a[7] - a[1] * a[8]) * id; Iv[o + 2] = (a[1] * a[5] - a[2] * a[4]) * id;
+      Iv[o + 3] = (a[5] * a[6] - a[3] * a[8]) * id; Iv[o + 4] = (a[0] * a[8] - a[2] * a[6]) * id; Iv[o + 5] = (a[2] * a[3] - a[0] * a[5]) * id;
+      Iv[o + 6] = (a[3] * a[7] - a[4] * a[6]) * id; Iv[o + 7] = (a[1] * a[6] - a[0] * a[7]) * id; Iv[o + 8] = (a[0] * a[4] - a[1] * a[3]) * id;
+      const ex = Math.abs(a[0]) * q.hw + Math.abs(a[1]) * q.h / 2 + Math.abs(a[2]) * q.hd, ey = Math.abs(a[3]) * q.hw + Math.abs(a[4]) * q.h / 2 + Math.abs(a[5]) * q.hd, ez = Math.abs(a[6]) * q.hw + Math.abs(a[7]) * q.h / 2 + Math.abs(a[8]) * q.hd;
+      const B = this.aabb, b6 = i * 6, wx = this.ox + P.cx, wy = this.oy + P.cy, wz = this.oz + P.cz;
+      B[b6] = wx - ex; B[b6 + 1] = wx + ex; B[b6 + 2] = wy - ey; B[b6 + 3] = wy + ey; B[b6 + 4] = wz - ez; B[b6 + 5] = wz + ez;
     }
-    // 下段：壓垮的比例、底面高度（下面各節壓扁後的高度和）
-    const crush = (k: number) => k === 0 ? sm((t - this.crushT[0]) / T.POD_DUR) : sm((t - this.crushT[k]) / T.CRUSH_DUR);
-    const sOf = (k: number) => { const c = crush(k); return k === 0 ? 1 - (1 - T.S_POD) * c : 1 - (1 - T.S_LO) * c; };
-    let yb = 0;
-    if (i >= 1) for (let k = 1; k < i; k++) yb += T101_SECS[k].h * sOf(k);
-    const c = crush(i), s = sOf(i), e = i <= 1 ? 1 : 1 + (T.E_LO - 1) * c;      // 裙樓、最底一節不往外攤（底面貼著原本的地面）
-    // 壓垮時往外偏一點（每節方向不同），看起來不是整齊的一疊
-    const jx = i >= 2 ? Math.sin(i * 2.3) * 6 * c : 0, jz = i >= 2 ? Math.cos(i * 1.7) * 6 * c : 0;
-    this.rot(P, 0, 0, s, e, 0);
-    P.cx = jx; P.cz = q.cz + jz; P.cy = yb + q.h * s / 2;
   }
   /** 目前（DESTRUCT.time）的姿態、矩陣、碰撞資料 */
   ensure() {
     const s = this.slot;
     const t0 = s >= 0 ? DESTRUCT.t0[s] : -1;
     if (t0 === this.t0C && DESTRUCT.time === this.tC) return;
-    this.t0C = t0; this.tC = DESTRUCT.time;
-    if (t0 < 0) { this.U.uT101F.value = 0; for (const m of this.mats) m.identity(); return; }
+    if (t0 < 0) { this.t0C = t0; this.tC = DESTRUCT.time; this.U.uT101F.value = 0; for (const m of this.mats) m.identity(); return; }
     if (this.planT0 !== t0) this.plan();
-    const t = Math.max(0, DESTRUCT.time - t0);
+    this.t0C = t0; this.tC = DESTRUCT.time;
     this.U.uT101F.value = 1;
-    for (let i = 0; i < T101_NSEC; i++) {
-      const P = this.poses[i], q = T101_SECS[i], a = P.a;
-      this.pose(i, t, P);
-      // 世界矩陣：v' = A (v − O − 原本的質心) + O + 質心
-      const lx = this.ox, ly = this.oy + q.y0 + q.h / 2, lz = this.oz + q.cz;
-      const tx = this.ox + P.cx - (a[0] * lx + a[1] * ly + a[2] * lz), ty = this.oy + P.cy - (a[3] * lx + a[4] * ly + a[5] * lz), tz = this.oz + P.cz - (a[6] * lx + a[7] * ly + a[8] * lz);
-      this.mats[i].set(a[0], a[1], a[2], tx, a[3], a[4], a[5], ty, a[6], a[7], a[8], tz, 0, 0, 0, 1);
-      // 逆 3×3
-      const d = a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) + a[2] * (a[3] * a[7] - a[4] * a[6]), id = 1 / d, I = this.inv, o = i * 9;
-      I[o] = (a[4] * a[8] - a[5] * a[7]) * id; I[o + 1] = (a[2] * a[7] - a[1] * a[8]) * id; I[o + 2] = (a[1] * a[5] - a[2] * a[4]) * id;
-      I[o + 3] = (a[5] * a[6] - a[3] * a[8]) * id; I[o + 4] = (a[0] * a[8] - a[2] * a[6]) * id; I[o + 5] = (a[2] * a[3] - a[0] * a[5]) * id;
-      I[o + 6] = (a[3] * a[7] - a[4] * a[6]) * id; I[o + 7] = (a[1] * a[6] - a[0] * a[7]) * id; I[o + 8] = (a[0] * a[4] - a[1] * a[3]) * id;
-      // 世界外框（x0, x1, y0, y1, z0, z1）
-      const ex = Math.abs(a[0]) * q.hw + Math.abs(a[1]) * q.h / 2 + Math.abs(a[2]) * q.hd, ey = Math.abs(a[3]) * q.hw + Math.abs(a[4]) * q.h / 2 + Math.abs(a[5]) * q.hd, ez = Math.abs(a[6]) * q.hw + Math.abs(a[7]) * q.h / 2 + Math.abs(a[8]) * q.hd;
-      const B = this.aabb, b6 = i * 6, wx = this.ox + P.cx, wy = this.oy + P.cy, wz = this.oz + P.cz;
-      B[b6] = wx - ex; B[b6 + 1] = wx + ex; B[b6 + 2] = wy - ey; B[b6 + 3] = wy + ey; B[b6 + 4] = wz - ez; B[b6 + 5] = wz + ez;
-    }
+    this.fill(Math.max(0, DESTRUCT.time - t0));
   }
-  /** 上段第 i 節分開後 tau 秒（落下中）的速度，第 k 軸 */
-  vel(i: number, tau: number, k: number) { return k === 1 ? this.vb[i * 3 + 1] - T101F_T.G * tau : this.vb[i * 3 + k] * Math.exp(-T101F_T.DRAG * tau); }
   /** 第 i 節目前的質心（世界座標；ensure 之後） */
   center(i: number, out: THREE.Vector3) { const P = this.poses[i]; return out.set(this.ox + P.cx, this.oy + P.cy, this.oz + P.cz); }
   /** 第 i 節目前的世界外框 [x0, x1, y0, y1, z0, z1]（ensure 之後） */
@@ -289,8 +313,10 @@ class T101FallState {
     const P = this.poses[i], a = P.a;
     return out.set(this.ox + P.cx + a[0] * lx + a[1] * ly + a[2] * lz, this.oy + P.cy + a[3] * lx + a[4] * ly + a[5] * lz, this.oz + P.cz + a[6] * lx + a[7] * ly + a[8] * lz);
   }
+  /** 第 i 節目前被壓的比例（0 = 完好、1 = 壓到底；ensure 之後） */
+  crushed(i: number) { return this.phi[i]; }
   /**
-   * 碰撞：(x, z) 這一條垂直線上，倒塌中的各節（OBB）最高到哪裡；y 有給而且在某一節的底下 1.5 m 以上（飛在半空的節）→ 那一節不算。都沒有 → -Infinity
+   * 碰撞：(x, z) 這一條垂直線上，倒塌中的各節（OBB）最高到哪裡；y 有給而且在某一節的底下 1.5 m 以上（傾斜的上段伸出去的那一側底下）→ 那一節不算。都沒有 → -Infinity
    */
   top(x: number, z: number, y = Infinity): number {
     const A = this.area; if (this.planT0 >= 0 && (x < A[0] || x > A[2] || z < A[1] || z > A[3])) return -Infinity;
@@ -300,8 +326,7 @@ class T101FallState {
     let best = -Infinity;
     for (let i = 0; i < T101_NSEC; i++) {
       const b6 = i * 6; if (x < B[b6] - PAD || x > B[b6 + 1] + PAD || z < B[b6 + 4] - PAD || z > B[b6 + 5] + PAD) continue;
-      const P = this.poses[i], q = T101_SECS[i], o = i * 9;
-      // 方塊座標 = inv · (w − C)，w = (x, yy, z)：線性於 yy：q0 + yy · col1
+      const P = this.poses[i], o = i * 9;
       const rx = x - this.ox - P.cx, rz = z - this.oz - P.cz, ry0 = -this.oy - P.cy;
       let lo = -Infinity, hi = Infinity;
       // 半空間 c · q ≤ lim（q = 方塊座標 = inv · (w − C)）：w = (x, yy, z) → f0 + fy · yy ≤ lim
@@ -319,20 +344,18 @@ class T101FallState {
     }
     return best;
   }
-  /** 每一幀（DESTRUCT.update 之後）：落地的節壓垮底下的城市建築 */
+  /** 每一幀（DESTRUCT.update 之後）：外牆、碎塊落下的範圍壓垮城市建築（46.73 的粉塵照舊） */
   tick() {
     if (!this.active()) return;
     if (this.planT0 !== DESTRUCT.t0[this.slot]) this.plan();
-    const t = this.elapsed(), T = T101F_T;
-    for (let i = this.b; i < T101_NSEC; i++) {
-      if (this.crushed[i] || t < T.TILT + this.tauL[i]) continue;
-      this.crushed[i] = 1;
-      const q = T101_SECS[i];
-      const x = this.ox + this.cl[i * 3] + this.vl[i * 2] * T.SLIDE * T.SETTLE * 0.5, z = this.oz + this.cl[i * 3 + 2] + this.vl[i * 2 + 1] * T.SLIDE * T.SETTLE * 0.5;
-      DESTRUCT.crush(x, groundHeight(x, z), z, Math.max(q.h, q.hw * 2) * 0.75);
+    const t = this.elapsed();
+    for (let k = 0; k < this.hits.length; k++) {
+      const h = this.hits[k]; if (this.hitDone[k] || t < h.t) continue;
+      this.hitDone[k] = true;
+      DESTRUCT.crush(h.x, groundHeight(h.x, h.z), h.z, h.r);
     }
   }
-  reset() { this.planT0 = -1; this.tC = NaN; this.crushed.fill(0); }
+  reset() { this.planT0 = -1; this.tC = NaN; this.hitDone.fill(false); }
 }
 export const T101F = new T101FallState();
 DESTRUCT.onReset.push(() => T101F.reset());

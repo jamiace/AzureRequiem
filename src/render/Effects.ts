@@ -1,4 +1,5 @@
 import { craterDy } from '../world/nukeCrater';
+import { bldSmoke } from './bldSmoke';
 /** 45.97 測試用：old = 用改之前的倒塌煙（只有 azrtest 會打開，做前後對照） */
 export const SMOKE_AB = { old: false };
 import { registerSeaLight } from './SeaLights';
@@ -649,8 +650,10 @@ export class Effects {
   }
   /** 45.97：建築倒塌用（導演：倒塌黑煙濃度降 40%、數量減 20%，加入濃淡不一的灰煙）；GameView 的 bldCollapse 呼叫 explosion 前後切換 */
   softSmoke = false;
+  /** 46.xx（導演：建築不要再冒黑煙）：打在建築上、建築倒塌的爆炸：煙、塵土、拖煙一律走 bldSmoke（2 淺灰：1 中灰）；GameView 呼叫 explosion 前後切換 */
+  bldSmoke = false;
   explosion(pos: THREE.Vector3, size: number) {
-    const S = Math.max(0.3, size);
+    const S = Math.max(0.3, size), BS = this.bldSmoke || this.softSmoke;
     this.fire.emit(pos, 0, 0, 0, 0.09, 70 * S, 120 * S, 1, 0.95, 0.85, 1, 0);                  // 閃光
     // 第 41.26 版重做：整個爆炸只用專業模擬的逐格動畫（Unity Labs 以 Houdini 製作、CC0）組成，不再混用程式畫的圓球煙。
     //   1. 白熱的火球核心（一瞬間）  2. 主爆炸：火球 → 翻滾 → 黑煙  3. 晚 0.05～0.3 秒才炸開的幾團小爆炸（各自偏一點、大小不一）
@@ -673,14 +676,15 @@ export class Effects {
       // 第 41.28 版：空中爆炸不留一大坨停在原地的黑煙，改成「往下掉的殘骸拖出來的一道煙」（見 fallers）
       if (!gr && S >= 0.8) {
         const nfl = S >= 1.5 ? 2 : 1;
-        for (let i = 0; i < nfl; i++) this.fallers.push({ p: pos.clone(), v: new THREE.Vector3(rand(-14, 14), rand(-4, 6), rand(-14, 14)), age: 0, life: rand(3.2, 4.4), acc: 0, S });
+        for (let i = 0; i < nfl; i++) this.fallers.push({ p: pos.clone(), v: new THREE.Vector3(rand(-14, 14), rand(-4, 6), rand(-14, 14)), age: 0, life: rand(3.2, 4.4), acc: 0, S, bld: BS });
       }
       const ns = gr ? Math.round((5 + 4 * S) * (this.softSmoke ? 0.8 : 1)) : 0;
       for (let i = 0; i < ns; i++) {
         _p2.set(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize().multiplyScalar(rand(6, 24) * S);
         // 45.97：倒塌（softSmoke）：一半改成濃淡不一的灰煙，黑煙不透明度 ×0.6
         const grey = this.softSmoke && Math.random() < 0.5, c = grey ? rand(0.42, 0.7) : rand(0.16, 0.34);      // 45.97（ROG 實測：灰煙太濃，9 秒時還是一顆實心深色球）：灰煙更淡、更亮
-        this.wisp.emitD(rand(0.5, 1.3), _p.copy(base).add(_p2), _p2.x * 0.5 + rand(-1, 1), _p2.y * 0.4 + 3, _p2.z * 0.5 + rand(-1, 1), rand(4.5, 8), rand(28, 40) * S, rand(64, 100) * S, c, c * 0.97, c * 0.94, grey ? rand(0.1, 0.28) : rand(0.4, 0.6) * (this.softSmoke ? 0.6 : 1), 0.8, 2.5);
+        const bc = BS ? bldSmoke() : null;      // 46.xx：建築：2 淺灰：1 中灰（取代 45.97 的黑灰各半）
+        this.wisp.emitD(rand(0.5, 1.3), _p.copy(base).add(_p2), _p2.x * 0.5 + rand(-1, 1), _p2.y * 0.4 + 3, _p2.z * 0.5 + rand(-1, 1), rand(4.5, 8), rand(28, 40) * S, rand(64, 100) * S, bc ? bc[0] : c, bc ? bc[1] : c * 0.97, bc ? bc[2] : c * 0.94, bc ? rand(0.22, 0.4) : grey ? rand(0.1, 0.28) : rand(0.4, 0.6) * (this.softSmoke ? 0.6 : 1), 0.8, 2.5);
       }
       this.sparks(pos, Math.round(55 + 45 * S), 150 + 90 * S, 1.7, gr ? 0.6 : 0.15);      // 第 41.28 版：火星加多、飛得更遠、更久
       if (S >= 0.8) this.shock(pos, S);
@@ -699,12 +703,14 @@ export class Effects {
       const nd2 = Math.round(10 + 8 * S);
       for (let i = 0; i < nd2; i++) {                                                            // 塵土（海面：水花）往外貼地推開
         const a = Math.random() * 6.283, sp = rand(14, 30) * S;
-        const c = sea ? rand(0.85, 0.95) : rand(0.36, 0.48);
-        this.smoke.emit(_p.set(pos.x, gy + rand(1, 4), pos.z), Math.cos(a) * sp, rand(1, 4), Math.sin(a) * sp, rand(2.5, 4.5), 8 * S, rand(30, 46) * S, c, c * (sea ? 1 : 0.88), c * (sea ? 1.03 : 0.74), sea ? 0.55 : 0.7, 1.6, 0.6);
+        const c = sea ? rand(0.85, 0.95) : rand(0.36, 0.48), bc = BS && !sea ? bldSmoke() : null;
+        if (bc) this.smoke.emit(_p.set(pos.x, gy + rand(1, 4), pos.z), Math.cos(a) * sp, rand(1, 4), Math.sin(a) * sp, rand(2.5, 4.5), 8 * S, rand(30, 46) * S, bc[0], bc[1], bc[2], 0.62, 1.6, 0.6);
+        else this.smoke.emit(_p.set(pos.x, gy + rand(1, 4), pos.z), Math.cos(a) * sp, rand(1, 4), Math.sin(a) * sp, rand(2.5, 4.5), 8 * S, rand(30, 46) * S, c, c * (sea ? 1 : 0.88), c * (sea ? 1.03 : 0.74), sea ? 0.55 : 0.7, 1.6, 0.6);
       }
       for (let i = 0; i < Math.round(8 + 6 * S); i++) {                                          // 往上噴的土石／水柱
-        const c = sea ? 0.92 : rand(0.16, 0.26);
-        this.smoke.emit(_p.set(pos.x + rand(-3, 3) * S, gy + 2, pos.z + rand(-3, 3) * S), rand(-12, 12) * S, rand(25, 55) * S, rand(-12, 12) * S, rand(1.6, 2.6), 3 * S, rand(10, 16) * S, c, c * 0.92, c * 0.85, 0.85, 1.4, -9.8);
+        const c = sea ? 0.92 : rand(0.16, 0.26), bc = BS && !sea ? bldSmoke() : null;
+        if (bc) this.smoke.emit(_p.set(pos.x + rand(-3, 3) * S, gy + 2, pos.z + rand(-3, 3) * S), rand(-12, 12) * S, rand(25, 55) * S, rand(-12, 12) * S, rand(1.6, 2.6), 3 * S, rand(10, 16) * S, bc[0], bc[1], bc[2], 0.75, 1.4, -9.8);
+        else this.smoke.emit(_p.set(pos.x + rand(-3, 3) * S, gy + 2, pos.z + rand(-3, 3) * S), rand(-12, 12) * S, rand(25, 55) * S, rand(-12, 12) * S, rand(1.6, 2.6), 3 * S, rand(10, 16) * S, c, c * 0.92, c * 0.85, 0.85, 1.4, -9.8);
       }
       // 第 44.16 版（使用者指定）：貼著地面／海面的一圈低矮煙塵（海面是白色水霧＋水花）。爆炸動畫是正對鏡頭的方塊，
       //   下半部穿到地面、海面底下被切成一條直線；這一圈畫在爆炸之後，剛好蓋住那條線。中心離地約自身大小的三成（煙團的邊緣是淡的，自己被切到也看不出來）
@@ -713,9 +719,9 @@ export class Effects {
         for (let i = 0; i < nk; i++) {
           const a = (i + Math.random()) / nk * 6.283, r = rand(6, 22) * S * (1 + w * 0.6), sp = rand(5, 13) * S;
           const s0 = rand(18, 28) * S, s1 = rand(55, 85) * S * (1 + w * 0.3);
-          const c = sea ? rand(0.86, 0.95) : rand(0.34, 0.46);
+          const c = sea ? rand(0.86, 0.95) : rand(0.34, 0.46), bc = BS && !sea ? bldSmoke() : null;
           this.skirt.emitD(delay + rand(0, 0.12), _p.set(pos.x + Math.cos(a) * r, gy + s0 * 0.3, pos.z + Math.sin(a) * r), Math.cos(a) * sp, rand(0.5, 2.5), Math.sin(a) * sp,
-            rand(2.6, 4.0), s0, s1, c, c * (sea ? 0.99 : 0.9), c * (sea ? 1.03 : 0.78), sea ? rand(0.5, 0.65) : rand(0.55, 0.7), 1.3, 0.25);
+            rand(2.6, 4.0), s0, s1, bc ? bc[0] : c, bc ? bc[1] : c * (sea ? 0.99 : 0.9), bc ? bc[2] : c * (sea ? 1.03 : 0.78), sea ? rand(0.5, 0.65) : rand(0.55, 0.7), 1.3, 0.25);
         }
       }
       if (sea) for (let i = 0; i < Math.round(6 + 4 * S); i++) {                                 // 海面：往外濺開的水花（低、快、很快落下）
@@ -724,20 +730,20 @@ export class Effects {
       }
       const soft = this.softSmoke;
       if (!sea) for (let i = 0; i < Math.round(10 * S * (soft ? 0.8 : 1)); i++) {                                   // 黑煙往上竄（之後由燒毀目標的煙柱接手）
-        const c = rand(0.1, 0.2);
+        const bc = BS ? bldSmoke() : null, c = rand(0.1, 0.2);      // 46.xx：建築：不再是黑煙柱
         const sp = soft ? 10 : 4;      // 45.97（ROG 實測：倒塌 5～9 秒仍是一顆實心深色球）：倒塌的煙散得更開、不疊成一團
-        this.wisp.emitD(rand(0.3, 1.2), _p.set(pos.x + rand(-sp, sp) * S, gy + rand(8, 20) * S, pos.z + rand(-sp, sp) * S), rand(-2, 2) * (soft ? 2 : 1), rand(12, 22) * S, rand(-2, 2) * (soft ? 2 : 1), rand(6, 9), 26 * S, rand(70, 110) * S, c, c, c, soft ? 0.36 : 0.7, 0.6, 2.5);
+        this.wisp.emitD(rand(0.3, 1.2), _p.set(pos.x + rand(-sp, sp) * S, gy + rand(8, 20) * S, pos.z + rand(-sp, sp) * S), rand(-2, 2) * (soft ? 2 : 1), rand(12, 22) * S, rand(-2, 2) * (soft ? 2 : 1), rand(6, 9), 26 * S, rand(70, 110) * S, bc ? bc[0] : c, bc ? bc[1] : c, bc ? bc[2] : c, bc ? 0.4 : soft ? 0.36 : 0.7, 0.6, 2.5);
       }
       if (!sea && soft) for (let i = 0; i < Math.round(5 * S); i++) {                                   // 45.97：倒塌：混進濃淡不一的灰煙
-        const c = rand(0.28, 0.6);
-        this.wisp.emitD(rand(0.2, 1.6), _p.set(pos.x + rand(-12, 12) * S, gy + rand(6, 24) * S, pos.z + rand(-12, 12) * S), rand(-5, 5), rand(9, 20) * S, rand(-5, 5), rand(6, 10), 26 * S * rand(0.8, 1.2), rand(70, 120) * S, c, c * 0.98, c * 0.95, rand(0.12, 0.34), 0.6, 2.5);
+        const c = bldSmoke();      // 46.xx：2 淺灰：1 中灰
+        this.wisp.emitD(rand(0.2, 1.6), _p.set(pos.x + rand(-12, 12) * S, gy + rand(6, 24) * S, pos.z + rand(-12, 12) * S), rand(-5, 5), rand(9, 20) * S, rand(-5, 5), rand(6, 10), 26 * S * rand(0.8, 1.2), rand(70, 120) * S, c[0], c[1], c[2], rand(0.12, 0.34), 0.6, 2.5);
       }
     }
     const nd = agl < 30 ? 0 : size >= 1.5 ? 16 : size >= 0.8 ? 9 : 0;                              // 碎片（第 41.28 版：飛彈爆炸也有，數量加多）
     for (let i = 0; i < nd; i++) {
       if (this.debris.length >= 120) this.debris.shift();
       _p2.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(40, 110));
-      this.debris.push({ p: pos.clone(), v: _p2.clone(), life: rand(2.2, 4.5), age: 0, burn: Math.random() < 0.75, acc: 0 });
+      this.debris.push({ p: pos.clone(), v: _p2.clone(), life: rand(2.2, 4.5), age: 0, burn: Math.random() < 0.75, acc: 0, bld: BS });
     }
   }
   /** 火星（第 41.18 版）：高速飛出、被重力拉下、拖著拉長的亮線，越冷越暗越紅 */
@@ -976,7 +982,7 @@ export class Effects {
    * 第 41.28 版：空中爆炸的煙。一個看不見的「殘骸」從爆炸點往下掉（越掉越快），沿途一直冒出煙團：
    * 煙團本身只是慢慢擴散、稍微往上飄，往下的是冒煙的位置，所以是一道往下拉長、逐漸變淡的煙；頭一秒半還帶著火
    */
-  private fallers: { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; acc: number; S: number }[] = [];
+  private fallers: { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; acc: number; S: number; bld?: boolean }[] = [];
   private updateFallers(dt: number) {
     for (let i = this.fallers.length - 1; i >= 0; i--) {
       const f = this.fallers[i];
@@ -988,15 +994,15 @@ export class Effects {
       const k = 1 - f.age / f.life, S = f.S;
       while (f.acc > 0.05) {
         f.acc -= 0.05;
-        const c = rand(0.11, 0.2);
+        const c = rand(0.11, 0.2), bc = f.bld ? bldSmoke() : null;      // 46.xx：建築的殘骸拖灰煙
         this.wisp.emit(_p.copy(f.p).addScaledVector(_p3.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)), 4 * S), rand(-1.5, 1.5), rand(0.5, 2.5), rand(-1.5, 1.5),
-          rand(2.4, 3.4), (10 + 8 * k) * S, (34 + 14 * k) * S, c, c * 0.97, c * 0.94, 0.62 * k + 0.12, 0.9, 1.2);
+          rand(2.4, 3.4), (10 + 8 * k) * S, (34 + 14 * k) * S, bc ? bc[0] : c, bc ? bc[1] : c * 0.97, bc ? bc[2] : c * 0.94, 0.62 * k + 0.12, 0.9, 1.2);
         if (f.age < 1.5) this.fire.emit(f.p, 0, 0, 0, rand(0.18, 0.32), 9 * S, 4 * S, 1, 0.72, 0.38, 0.9 * (1 - f.age / 1.5), 0);
       }
     }
   }
   /** 碎片：自己往下掉、沿途拖煙（燒著的還有火） */
-  private debris: { p: THREE.Vector3; v: THREE.Vector3; life: number; age: number; burn: boolean; acc: number }[] = [];
+  private debris: { p: THREE.Vector3; v: THREE.Vector3; life: number; age: number; burn: boolean; acc: number; bld?: boolean }[] = [];
   private updateDebris(dt: number) {
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i];
@@ -1008,8 +1014,8 @@ export class Effects {
       const k = 1 - d.age / d.life;
       while (d.acc > 4) {
         d.acc -= 4;
-        const c = d.burn ? 0.22 : 0.4;
-        this.smoke.emit(d.p, rand(-1, 1), rand(-1, 1), rand(-1, 1), rand(1.8, 3), 3, 16, c, c, c, 0.6 * k, 1.2, 2);
+        const c = d.burn ? 0.22 : 0.4, bc = d.bld ? bldSmoke() : null;
+        this.smoke.emit(d.p, rand(-1, 1), rand(-1, 1), rand(-1, 1), rand(1.8, 3), 3, 16, bc ? bc[0] : c, bc ? bc[1] : c, bc ? bc[2] : c, 0.6 * k, 1.2, 2);
         // 第 41.28 版：燒著的碎片火光加大加亮（遠處也看得到一顆顆拖著火的碎片）
         if (d.burn) this.fire.emit(d.p, 0, 0, 0, rand(0.25, 0.45), 8, 3, 1, 0.78, 0.42, 0.95 * k, 0);
       }
