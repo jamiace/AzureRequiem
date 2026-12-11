@@ -1,5 +1,5 @@
 import { craterDy } from '../world/nukeCrater';
-import { bldSmoke, FLIP_GREY, FLIP_GREY_GLSL } from './bldSmoke';
+import { bldSmoke, bldWisp, FLIP_GREY, FLIP_GREY_GLSL, SHADE_MIN } from './bldSmoke';
 /** 45.97 測試用：old = 用改之前的倒塌煙（只有 azrtest 會打開，做前後對照） */
 export const SMOKE_AB = { old: false };
 import { registerSeaLight } from './SeaLights';
@@ -161,10 +161,10 @@ class ParticlePool {
               float a = max(tx.r, max(tx.g, tx.b)) * vColor.a; if (a < 0.004) discard;
               gl_FragColor = vec4(tx.rgb * vc * vColor.a * 1.25, a);
             #else
-              // 46.xx：建築的爆炸（粒子顏色 r > 1.5 當作旗標）：煙段改成灰（bldSmoke.ts 的 FLIP_GREY），火光段保持；之後的提亮對灰色不再需要
+              // 46.xx：建築的爆炸（粒子顏色 r > 2.5 當作旗標）：煙段改成灰（bldSmoke.ts 的 FLIP_GREY），火光段保持；之後的提亮對灰色不再需要
               ${FLIP_GREY_GLSL}
               // 爆炸動畫裡的煙是燃油大火那種又黑又實的煙：提亮成深灰、稍微透一點，空中的爆炸才不會是一團黑炭
-              float sm = vColor.r > 1.5 ? 0.0 : (1.0 - smoothstep(0.06, 0.32, max(tx.r, max(tx.g, tx.b)))) * tx.a;
+              float sm = vColor.r > 2.5 ? 0.0 : (1.0 - smoothstep(0.06, 0.32, max(tx.r, max(tx.g, tx.b)))) * tx.a;
               tx.rgb += sm * vec3(0.17, 0.16, 0.15);
               float a = tx.a * vColor.a * (1.0 - 0.3 * sm); if (a < 0.004) discard;
               gl_FragColor = vec4(tx.rgb * vc, a);
@@ -184,7 +184,7 @@ class ParticlePool {
             float lit = clamp(dot(nrm, uSunV) * 0.6 + 0.45, 0.0, 1.0);
             // 第 41.18 版：天氣、時段的光照最多只影響三成五（黃昏時白煙、浪花不會整片變成土黃色），其餘是中性的白光明暗
             vec3 light = mix(vec3(0.97) * (0.78 + 0.27 * lit), uAmb + uSunCol * lit, 0.35);
-            gl_FragColor = vec4(vColor.rgb * light * (0.72 + 0.4 * tx.r), a);
+            gl_FragColor = vec4(vColor.rgb * max(light * (0.72 + 0.4 * tx.r), vec3(${SHADE_MIN.toFixed(2)})), a);      // 46.xx：背光面最暗 × ${SHADE_MIN}（建築的灰煙背光面不會壓成炭灰）
           #endif
           #endif
         }`,
@@ -686,7 +686,7 @@ export class Effects {
         _p2.set(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize().multiplyScalar(rand(6, 24) * S);
         // 45.97：倒塌（softSmoke）：一半改成濃淡不一的灰煙，黑煙不透明度 ×0.6
         const grey = this.softSmoke && Math.random() < 0.5, c = grey ? rand(0.42, 0.7) : rand(0.16, 0.34);      // 45.97（ROG 實測：灰煙太濃，9 秒時還是一顆實心深色球）：灰煙更淡、更亮
-        const bc = BS ? bldSmoke() : null;      // 46.xx：建築：2 淺灰：1 中灰（取代 45.97 的黑灰各半）
+        const bc = BS ? bldWisp() : null;      // 46.xx：建築：2 淺灰：1 中灰（取代 45.97 的黑灰各半；wisp 帶旗標，貼圖不再壓暗）
         this.wisp.emitD(rand(0.5, 1.3), _p.copy(base).add(_p2), _p2.x * 0.5 + rand(-1, 1), _p2.y * 0.4 + 3, _p2.z * 0.5 + rand(-1, 1), rand(4.5, 8), rand(28, 40) * S, rand(64, 100) * S, bc ? bc[0] : c, bc ? bc[1] : c * 0.97, bc ? bc[2] : c * 0.94, bc ? rand(0.22, 0.4) : grey ? rand(0.1, 0.28) : rand(0.4, 0.6) * (this.softSmoke ? 0.6 : 1), 0.8, 2.5);
       }
       this.sparks(pos, Math.round(55 + 45 * S), 150 + 90 * S, 1.7, gr ? 0.6 : 0.15);      // 第 41.28 版：火星加多、飛得更遠、更久
@@ -733,12 +733,12 @@ export class Effects {
       }
       const soft = this.softSmoke;
       if (!sea) for (let i = 0; i < Math.round(10 * S * (soft ? 0.8 : 1)); i++) {                                   // 黑煙往上竄（之後由燒毀目標的煙柱接手）
-        const bc = BS ? bldSmoke() : null, c = rand(0.1, 0.2);      // 46.xx：建築：不再是黑煙柱
+        const bc = BS ? bldWisp() : null, c = rand(0.1, 0.2);      // 46.xx：建築：不再是黑煙柱（wisp 帶旗標）
         const sp = soft ? 10 : 4;      // 45.97（ROG 實測：倒塌 5～9 秒仍是一顆實心深色球）：倒塌的煙散得更開、不疊成一團
         this.wisp.emitD(rand(0.3, 1.2), _p.set(pos.x + rand(-sp, sp) * S, gy + rand(8, 20) * S, pos.z + rand(-sp, sp) * S), rand(-2, 2) * (soft ? 2 : 1), rand(12, 22) * S, rand(-2, 2) * (soft ? 2 : 1), rand(6, 9), 26 * S, rand(70, 110) * S, bc ? bc[0] : c, bc ? bc[1] : c, bc ? bc[2] : c, bc ? 0.4 : soft ? 0.36 : 0.7, 0.6, 2.5);
       }
       if (!sea && soft) for (let i = 0; i < Math.round(5 * S); i++) {                                   // 45.97：倒塌：混進濃淡不一的灰煙
-        const c = bldSmoke();      // 46.xx：2 淺灰：1 中灰
+        const c = bldWisp();      // 46.xx：2 淺灰：1 中灰（wisp 帶旗標）
         this.wisp.emitD(rand(0.2, 1.6), _p.set(pos.x + rand(-12, 12) * S, gy + rand(6, 24) * S, pos.z + rand(-12, 12) * S), rand(-5, 5), rand(9, 20) * S, rand(-5, 5), rand(6, 10), 26 * S * rand(0.8, 1.2), rand(70, 120) * S, c[0], c[1], c[2], rand(0.12, 0.34), 0.6, 2.5);
       }
     }
@@ -997,7 +997,7 @@ export class Effects {
       const k = 1 - f.age / f.life, S = f.S;
       while (f.acc > 0.05) {
         f.acc -= 0.05;
-        const c = rand(0.11, 0.2), bc = f.bld ? bldSmoke() : null;      // 46.xx：建築的殘骸拖灰煙
+        const c = rand(0.11, 0.2), bc = f.bld ? bldWisp() : null;      // 46.xx：建築的殘骸拖灰煙（wisp 帶旗標）
         this.wisp.emit(_p.copy(f.p).addScaledVector(_p3.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)), 4 * S), rand(-1.5, 1.5), rand(0.5, 2.5), rand(-1.5, 1.5),
           rand(2.4, 3.4), (10 + 8 * k) * S, (34 + 14 * k) * S, bc ? bc[0] : c, bc ? bc[1] : c * 0.97, bc ? bc[2] : c * 0.94, 0.62 * k + 0.12, 0.9, 1.2);
         if (f.age < 1.5) this.fire.emit(f.p, 0, 0, 0, rand(0.18, 0.32), 9 * S, 4 * S, 1, 0.72, 0.38, 0.9 * (1 - f.age / 1.5), 0);

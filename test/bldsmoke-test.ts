@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { Effects } from '../src/render/Effects';
 import { CollapseFx } from '../src/render/CollapseFx';
 import { groundHeight } from '../src/world/terrain';
-import { bldSmoke, BLD_SMOKE, flipGrey, FLIP_GREY } from '../src/render/bldSmoke';
+import { bldSmoke, BLD_SMOKE, flipGrey, FLIP_GREY, SHADE_MIN } from '../src/render/bldSmoke';
 
 let fails = 0;
 const ok = (c: boolean, msg: string) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); if (!c) fails++; return c; };
@@ -27,12 +27,12 @@ for (const k of ['smoke', 'skirt', 'wisp']) {
   pool.emit = (_p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number, g: number, b: number) => add(r, g, b);
   pool.emitD = (_d: number, _p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number, g: number, b: number) => add(r, g, b);
 }
-// 逐格爆炸動畫（exBig／exA／exB）：記錄有沒有帶「建築灰煙」旗標（r > 1.5）
+// 逐格爆炸動畫（exBig／exA／exB）：記錄有沒有帶「建築灰煙」旗標（r > 2.5）
 const flip = { n: 0, flag: 0 };
 for (const k of ['exBig', 'exA', 'exB']) {
   const pool = (fx as any)[k];
-  pool.emit = (_p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number) => { flip.n++; if (r > 1.5) flip.flag++; };
-  pool.emitD = (_d: number, _p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number) => { flip.n++; if (r > 1.5) flip.flag++; };
+  pool.emit = (_p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number) => { flip.n++; if (r > 2.5) flip.flag++; };
+  pool.emitD = (_d: number, _p: any, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number) => { flip.n++; if (r > 2.5) flip.flag++; };
 }
 const tick = () => { for (let i = 0; i < 60; i++) { (fx as any).updateFallers(1 / 20); (fx as any).updateDebris(1 / 20); } };
 const share = (S: St) => S.light / Math.max(1, S.light + S.mid);
@@ -74,6 +74,34 @@ ok(cur.dark > 50, `飛機、車輛的爆炸照舊有黑煙：${cur.n} 顆裡 ${c
   let lo = 1, hi = 0; for (let l = 0; l <= 0.3001; l += 0.01) { const c = flipGrey(l, l * 0.94, l * 0.86); lo = Math.min(lo, ...c); hi = Math.max(hi, ...c); }
   const fire = flipGrey(1, 0.72, 0.3), fire2 = flipGrey(0.85, 0.5, 0.15);
   ok(lo >= 0.45 && hi <= 0.83 && Math.abs(fire[0] - 1) < 1e-9 && Math.abs(fire[2] - 0.3) < 1e-9 && Math.abs(fire2[1] - 0.5) < 1e-9, `逐格動畫煙段轉灰：暗煙 → ${lo.toFixed(3)}～${hi.toFixed(3)}；火光保持（${fire.map((v) => v.toFixed(2)).join(', ')}）；旗標 r = ${FLIP_GREY.FLAG}`);
+}
+// 時間序列（實機：建築被打中後 5～9 秒上方 50～150 m 仍有深炭灰的煙）：另一組真的粒子池，建築被打中（牆腳、牆面）＋倒塌爆炸後 0～15 秒，
+//   每 0.5 秒統計「所有活著的」煙粒子的顯示色：smoke／skirt = 顏色 ×（受光下限 SHADE_MIN～1）；逐格動畫（wisp、exBig、exA、exB）=
+//   帶旗標 → 著色器轉灰（CPU 版，用最暗的貼圖格 0.06）；沒帶旗標 → 顏色 × 貼圖（黑煙來源）
+{
+  const fx2 = new Effects(new THREE.Scene()), pools = ['smoke', 'skirt', 'wisp', 'exBig', 'exA', 'exB'];
+  fx2.bldSmoke = true;
+  for (let i = 0; i < 6; i++) { const x = X + i * 40; fx2.explosion(new THREE.Vector3(x, groundHeight(x, Z) + 5, Z), 0.8); fx2.explosion(new THREE.Vector3(x, gy + 120, Z), 0.8); }
+  fx2.softSmoke = true; fx2.explosion(new THREE.Vector3(X, gy + 10, Z + 300), 1.4); fx2.softSmoke = false; fx2.bldSmoke = false;
+  let worst = 1, worstShaded = 1, black = 0, tot = 0; const src: Record<string, number> = {}; const line: string[] = [];
+  for (let k = 1; k <= 30; k++) {
+    for (let j = 0; j < 10; j++) { for (const nm of pools) (fx2 as any)[nm].update(0.05); (fx2 as any).updateFallers(0.05); (fx2 as any).updateDebris(0.05); }
+    let mn = 1, n = 0;
+    for (const nm of pools) {
+      const P = (fx2 as any)[nm], C = P.col as Float32Array, flipP = nm !== 'smoke' && nm !== 'skirt';
+      for (let i = 0; i < P.n; i++) {
+        if (C[i * 4 + 3] <= 0.01) continue;
+        const r = C[i * 4], g = C[i * 4 + 1], b = C[i * 4 + 2]; let L: number, Ls: number;
+        if (!flipP) { L = Math.min(r, g, b); Ls = L * SHADE_MIN; }
+        else if (r > 2.5) { const c = flipGrey(0.06, 0.055, 0.05, r - FLIP_GREY.FLAG); L = Ls = Math.min(...c); }
+        else { L = Ls = Math.min(r, g, b) * 0.06; }
+        n++; tot++; mn = Math.min(mn, L); worst = Math.min(worst, L); worstShaded = Math.min(worstShaded, Ls);
+        if (L < 0.45) { black++; const key = nm + (flipP && r <= 2.5 ? '（沒帶旗標）' : ''); src[key] = (src[key] || 0) + 1; }
+      }
+    }
+    if (k % 2 === 0) line.push(`${(k * 0.5).toFixed(0)}s ${n} 顆 ${mn.toFixed(2)}`);
+  }
+  ok(tot > 1000 && black === 0 && worst >= 0.45 && worstShaded >= 0.6 * 0.45 - 1e-6, `建築被打中後 0～15 秒所有活著的煙粒子：${tot} 顆次，最暗 ${worst.toFixed(3)}（背光面 ${worstShaded.toFixed(3)}）；< 0.45 的 ${black} 顆 ${JSON.stringify(src)}；每秒：${line.join('、')}`);
 }
 // 色版本身
 { let lo = 1, n = 0, l = 0; for (let i = 0; i < 30000; i++) { const c = bldSmoke(); lo = Math.min(lo, c[0], c[1], c[2]); n++; if (c[1] >= BLD_SMOKE.light[0]) l++; } ok(lo >= 0.45 && Math.abs(l / n - 2 / 3) < 0.02, `bldSmoke 色版：最暗 ${lo.toFixed(3)}、淺灰占 ${(l / n * 100).toFixed(1)}%`); }

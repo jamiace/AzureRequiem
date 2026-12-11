@@ -30,18 +30,24 @@ export function bldAt(p: { x: number; y: number; z: number }): boolean {
 const BLD_PROBE: [number, number][] = [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12]];
 /**
  * 46.xx（實機：建築被飛彈打中後 2～8 秒仍有一大團暗灰近黑的煙＝爆炸逐格貼圖 exBig／exA／exB 最後幾格的燃油黑煙）：
- *   bldSmoke 為真時，這三個逐格動畫的粒子顏色 r 帶旗標（> 1.5），片段著色器把貼圖的煙段改成灰：
+ *   bldSmoke 為真時，這三個逐格動畫的粒子顏色 r 帶旗標（≥ FLAG = 3；> 2.5：wisp 的蒸氣白煙 r = 1.95 不能被誤判），片段著色器把貼圖的煙段改成灰：
  *   亮度 l（貼圖 rgb 最大值）0 → K 對應到灰 LO → HI（暗的煙 → 中灰、較亮的煙 → 淺灰），權重 w = 1 − smoothstep(W0, W1, l)：
  *   暗的煙段整個換成灰，亮的火光段（l ≥ W1）保持原樣。飛機、船、車的爆炸不帶旗標，不受影響。
+ *   46.xx（實機：建築被打中後 5～9 秒、上方 50～150 m 仍有一團深炭灰的煙＝wisp（飄散煙的逐格貼圖本身是深灰）乘上灰色後變暗）：
+ *   r = FLAG + c（c = bldSmoke 的灰，0.47～0.80）：煙段改成 c × (TLO～THI)（貼圖只留一點濃淡），不再被貼圖壓暗；r = FLAG 剛好 → 照 LO～HI 對應
  */
-export const FLIP_GREY = { LO: 0.47, HI: 0.8, K: 0.3, W0: 0.32, W1: 0.6, FLAG: 2 };
+export const FLIP_GREY = { LO: 0.47, HI: 0.8, K: 0.3, W0: 0.32, W1: 0.6, FLAG: 3, TLO: 1, THI: 1.08 };
 const F = FLIP_GREY, f3 = (v: number) => v.toFixed(3);
 /** 片段著色器（tx = 貼圖、vc = 粒子顏色；放在 tx 算完、輸出之前） */
-export const FLIP_GREY_GLSL = `if (vColor.r > 1.5) { float fgL = max(tx.r, max(tx.g, tx.b)); float gw = 1.0 - smoothstep(${f3(F.W0)}, ${f3(F.W1)}, fgL);
-  float gg = mix(${f3(F.LO)}, ${f3(F.HI)}, smoothstep(0.0, ${f3(F.K)}, fgL)); tx.rgb = mix(tx.rgb, vec3(gg * 1.03, gg, gg * 0.96), gw); vc = vec3(1.0); }`;
+export const FLIP_GREY_GLSL = `if (vColor.r > 2.5) { float fgL = max(tx.r, max(tx.g, tx.b)); float gw = 1.0 - smoothstep(${f3(F.W0)}, ${f3(F.W1)}, fgL);
+  float fgC = vColor.r - ${f3(F.FLAG)}; float gg = fgC > 0.01 ? fgC * mix(${f3(F.TLO)}, ${f3(F.THI)}, smoothstep(0.0, ${f3(F.K)}, fgL)) : mix(${f3(F.LO)}, ${f3(F.HI)}, smoothstep(0.0, ${f3(F.K)}, fgL)); tx.rgb = mix(tx.rgb, vec3(gg * 1.03, gg, gg * 0.96), gw); vc = vec3(1.0); }`;
 /** 同一個對應（CPU 版，測試用）：貼圖顏色 → 顯示色 */
-export function flipGrey(r: number, g: number, b: number): number[] {
+export function flipGrey(r: number, g: number, b: number, c = 0): number[] {
   const sm = (a: number, c: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (c - a))); return t * t * (3 - 2 * t); };
-  const l = Math.max(r, g, b), w = 1 - sm(F.W0, F.W1, l), gg = F.LO + (F.HI - F.LO) * sm(0, F.K, l);
+  const l = Math.max(r, g, b), w = 1 - sm(F.W0, F.W1, l), gg = c > 0.01 ? c * (F.TLO + (F.THI - F.TLO) * sm(0, F.K, l)) : F.LO + (F.HI - F.LO) * sm(0, F.K, l);
   return [r + (gg * 1.03 - r) * w, g + (gg - g) * w, b + (gg * 0.96 - b) * w];
 }
+/** wisp（飄散煙的逐格動畫）用：bldSmoke 的灰帶旗標（r = FLAG + 灰），著色器照這個灰上色 */
+export function bldWisp(): number[] { const c = bldSmoke(); c[0] = FLIP_GREY.FLAG + c[1]; return c; }
+/** 煙粒子（smoke／skirt 池）受光的下限：背光面最暗 = 顏色 × SHADE_MIN（中灰 0.47 → 0.28，約中灰的 0.6 倍） */
+export const SHADE_MIN = 0.6;
