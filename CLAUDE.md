@@ -34,7 +34,7 @@
 ## 能平行的工作同時做（導演 2026-12-11）
 
 導演原話：「明明能一起做的東西，你為啥要慢慢等啊？」
-- 互不相干的項目，用 git worktree（放在 `D:zr_wt\<名稱>`，分支 `wt-<名稱>`，`assets` 用 robocopy 複製一份、`node_modules` 用 junction）各開一個子代理同時做。
+- 互不相干的項目，用 git worktree（放在 `D:\azr_wt\<名稱>`，分支 `wt-<名稱>`，`assets` 用 robocopy 複製一份、`node_modules` 用 junction）各開一個子代理同時做。
 - 資料處理、建置、npm test 可以同時跑；只有截圖、效能測試要排隊用顯示卡。
 - 主工作負責依完成順序合併進 main、版號 +0.01、跑 npm test 和 colaudit、上線 R2、回報。
 
