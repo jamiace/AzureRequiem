@@ -11,6 +11,11 @@ import * as THREE from 'three';
  *   其他模組（任務線的會議中心）可以用 register() 加進來，自己在 onCollapse 裡處理畫面與碰撞。
  */
 export const DES_W = 1024, DES_H = 352, DES_MAX = DES_W * DES_H;
+/**
+ * 46.58（導演：101 炸不掉）：地標、橋（register）專用的槽：最後 DES_LMK 格。城市建築（61 萬棟）會把前面的槽用完，
+ *   原本建築索引建好之後才登記的情人橋、福容飯店、龍騰文化、淡江／關渡大橋、101 都拿到 -1（打不壞）；改成地標固定從這一段拿，和建立順序無關
+ */
+export const DES_LMK = 256;
 /** 倒塌後剩下的高度比例（瓦礫堆）【提案】 */
 export const DES_RUBBLE = 0.12;
 /** 倒塌時間（秒）【提案】 */
@@ -30,8 +35,8 @@ export interface DesRegion {
   dropCollision?: boolean;
   /** 45.44：不參與 Viaducts 的三角形分區（classify）與橋段碰撞（會議中心：自己畫自己的模型） */
   noClassify?: boolean;
-  /** 45.44：受傷時通知（任務線把會議中心的損傷同步到任務耐久） */
-  onHit?: (slot: number, hits: number) => void;
+  /** 45.44：受傷時通知（任務線把會議中心的損傷同步到任務耐久）；46.58：(hx, hy, hz) = 爆點（核爆是爆心）、hits = 這一下算幾發飛彈 */
+  onHit?: (slot: number, hits: number, hx: number, hy: number, hz: number) => void;
 }
 /**
  * 45.44（導演指定）：地標與橋的耐久改用「幾發飛彈」計算：一發飛彈（含擦過建築、直接命中地面單位時的爆炸）= 1；
@@ -74,19 +79,30 @@ class DestructState {
   private live: number[] = [];
   constructor() { this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter; this.tex.generateMipmaps = false; this.tex.needsUpdate = true; }
   alloc(hp: number, b = -1, x = 0, y = 0, z = 0): number {
-    if (this.n >= DES_MAX) return -1;
+    if (this.n >= DES_MAX - DES_LMK) return -1;      // 46.58：最後 DES_LMK 格留給地標
     const s = this.n++;
     this.hp[s] = this.hp0[s] = hp; this.slotB[s] = b; this.at[s * 3] = x; this.at[s * 3 + 1] = y; this.at[s * 3 + 2] = z;
     return s;
   }
   /** 46.15：城市建築的索引可能在第一次出擊（Sim 登記會議中心）之前就在背景建好：先把槽 0 留給會議中心，槽號和原本的順序一樣（槽在全圖建築時會用完） */
   private res0 = false;
+  /** 46.58：地標段（最後 DES_LMK 格）用了幾格 */
+  lmN = 0;
+  /** 46.58：reset() 時通知（101 清掉焦黑斑） */
+  readonly onReset: (() => void)[] = [];
+  /** 46.58：目前這一下傷害的爆點（onHit 用） */
+  private hx = 0; private hy = 0; private hz = 0;
   reserve0() { if (this.n === 0) { this.n = 1; this.res0 = true; this.slotB[0] = -1; } }
   /** 登記一個地標／一段橋；回傳槽 */
   register(r: Omit<DesRegion, 'slot'>, hp: number): number {
     let s: number;
     if (this.res0 && r.name === 'center') { s = 0; this.res0 = false; this.hp[0] = this.hp0[0] = hp; this.slotB[0] = -1; this.at[0] = r.cx; this.at[1] = r.floor; this.at[2] = r.cz; }
-    else s = this.alloc(hp, -1, r.cx, r.floor, r.cz);
+    else if (r.name === 'center' && this.n < DES_MAX - DES_LMK) s = this.alloc(hp, -1, r.cx, r.floor, r.cz);      // 會議中心照舊（從前面的槽拿）
+    else {      // 46.58：其他地標從最後一段拿
+      if (this.lmN >= DES_LMK) return -1;
+      s = DES_MAX - DES_LMK + this.lmN++;
+      this.hp[s] = this.hp0[s] = hp; this.slotB[s] = -1; this.at[s * 3] = r.cx; this.at[s * 3 + 1] = r.floor; this.at[s * 3 + 2] = r.cz;
+    }
     if (s < 0) return -1;
     this.regions.push({ ...r, slot: s });
     return s;
@@ -95,6 +111,7 @@ class DestructState {
   reset() {
     this.rings.clear();
     this.hp.set(this.hp0); this.k.fill(0); this.t0.fill(-1); this.data.fill(0); this.tex.needsUpdate = true; this.live.length = 0; this.time = 0; this.rings.clear(); this.nuked.fill(0);
+    for (const f of this.onReset) f();
   }
   /** 倒塌進度（0～1） */
   K(slot: number) { return slot >= 0 ? this.k[slot] : 0; }
@@ -104,7 +121,7 @@ class DestructState {
     if (slot < 0 || this.t0[slot] >= 0 || dmg <= 0) return;
     this.hp[slot] -= dmg;
     const rg = this.regions.find((q) => q.slot === slot);
-    rg?.onHit?.(slot, dmg);
+    rg?.onHit?.(slot, dmg, this.hx, this.hy, this.hz);
     // 45.44：焦黑程度 = 已受損比例（倒塌時由倒塌畫面接手）
     const sc = Math.round(255 * Math.min(1, Math.max(0, 1 - this.hp[slot] / this.hp0[slot])));
     if (sc !== this.data[slot * 2 + 1]) { this.data[slot * 2 + 1] = sc; this.tex.needsUpdate = true; }
@@ -118,6 +135,7 @@ class DestructState {
    *   skip = 不算的槽（打在任務線會議中心身上的飛彈：任務耐久另外計算）
    */
   blast(x: number, y: number, z: number, r: number, dmg: number, shots = 0, skip = -1) {
+    this.hx = x; this.hy = y; this.hz = z;
     this.cityBlast?.(x, y, z, r, dmg, shots);
     let best: DesRegion | null = null, bestD = 1e9; const hitIn = this._hitIn;
     for (const q of this.regions) {
@@ -154,7 +172,9 @@ class DestructState {
     let rg = this.rings.get(key);
     if (!rg) {
       const ids: number[] = [], ds: number[] = [], hs: number[] = [];
-      for (let s = 0; s < this.n; s++) {
+      const L0 = DES_MAX - DES_LMK;
+      for (let s0 = 0; s0 < this.n + this.lmN; s0++) {
+        const s = s0 < this.n ? s0 : L0 + s0 - this.n;      // 46.58：地標段也算
         const dx = this.at[s * 3] - x, dy = this.at[s * 3 + 1] - y, dz = this.at[s * 3 + 2] - z, dh = Math.sqrt(dx * dx + dz * dz);
         if (dh <= R) { ids.push(s); ds.push(Math.sqrt(dh * dh + dy * dy)); hs.push(dh); }
       }
@@ -163,6 +183,7 @@ class DestructState {
       this.rings.set(key, rg);
     }
     this.fxBudget = 0;      // 45.97：核爆不放倒塌特效
+    this.hx = x; this.hy = y; this.hz = z;
     const NB = NUKE_BLD;
     while (rg.i < rg.s.length && rg.d[rg.i] <= r1) {
       const s = rg.s[rg.i], dh = rg.h[rg.i++];

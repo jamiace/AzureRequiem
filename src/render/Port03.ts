@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { d03FineRaw, groundHeight, terrainHeightSigned } from '../world/terrain';
 import { insideBuilding, texInstanced } from './Buildings';
-import { DESTRUCT } from '../world/destruct';
+import { DESTRUCT, DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS } from '../world/destruct';
 import { MeshCollider, structAdd } from '../world/meshCollider';
 import { TREE_PIX } from './TreeField';
 import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
@@ -148,6 +148,121 @@ function taipei101Geometry(): THREE.BufferGeometry {
   for (const y of [470, 486]) parts.push(t101Prism(OCT, 2.6 * K, 2.6 * K, y * K, 1.2 * K, 0x9aa3a1, 0));
   return mergeGeometries(parts)!;
 }
+/**
+ * 46.58（導演：「101 炸不掉？」「10 發普通飛彈」「過程會變黑，不是整棟黑，是部分焦黑，跟 anzu 一樣」）：
+ *   101 登記成可破壞的地標（DESTRUCT，耐久 10 發飛彈；其他武器照既有的換算：MPBM 依距離最多約 5.6 發、機砲每發 1.6 / 72 發、核爆 2 km 內全毀）。
+ *   焦黑不用整棟一起變黑的 desScorch（受損越多整棟越黑），改用 ANZU（StingrayView）的局部戰損斑：每中一發，在爆點（投影到外牆上）留一塊燒焦斑，
+ *   6 種花樣（大小、細碎程度、覆蓋率）輪流、相鄰的不重複，1.5 秒內燒開；斑裡的夜間亮窗、燈帶熄掉。最多 T101_SPOT_N 塊，滿了就把最近的那塊擴大。
+ *   第 10 發：照建築倒塌系統倒下（頂點 aDes 往下壓、MeshCollider 的碰撞跟著降到瓦礫堆高度、bldCollapse 的爆炸／碎片／粉塵／黑煙），燈全滅。
+ *   斑的位置用 101 的局部座標（地面中心 = 原點、倒塌前的位置），倒塌時跟著頂點一起壓下去。
+ */
+export const T101_SPOT_N = 40;
+/** 與 StingrayView 的 DMG_VARIANTS 相同（scale = 紋路細碎程度（1/m）、cover = 覆蓋率、r = 半徑倍率） */
+const T101_VARS = [
+  { scale: 0.08, cover: 0.55, r: 1.3 }, { scale: 0.14, cover: 0.75, r: 1.7 }, { scale: 0.22, cover: 0.9, r: 1.1 },
+  { scale: 0.05, cover: 0.6, r: 2.2 }, { scale: 0.3, cover: 0.45, r: 1.5 }, { scale: 0.11, cover: 0.95, r: 2.6 },
+];
+/** 一發飛彈的焦黑斑基準半徑（m，再乘花樣的 r：約 22～52 m）【提案】 */
+const T101_SPOT_R = 20;
+/** 101 的外牆半寬（局部座標，m；四角內凹的方形外形，取外接正方形的半寬）：爆點投影到外牆用 */
+export function t101HalfW(y: number): number {
+  const K = T101_K, sec = 33.6 * K, b0 = 110 * K, b1 = b0 + 8 * sec;
+  if (y < b0) return (31 - 6 * y / b0) * K;
+  if (y < b1) { const f = (y - b0) / sec - Math.floor((y - b0) / sec); return (23 + 4.1 * f) * K; }
+  const top = 110 + 8 * 33.6, yy = y / K;
+  if (yy < top + 17) return 20 * K;
+  if (yy < top + 34) return 16 * K;
+  if (yy < 438) return 12 * K;
+  if (yy < 456) return 8 * K;
+  return 2.2 * K * Math.max(0.2, 1 - (yy - 456) / 52);
+}
+/** 101 的外形（局部座標）：塔身（外接正方形）或南側的裙樓 */
+export function t101Inside(lx: number, lz: number): boolean {
+  const K = T101_K;
+  return (Math.abs(lx) <= 31 * K + 1 && Math.abs(lz) <= 31 * K + 1) || (Math.abs(lx) <= 75 * K + 1 && lz >= -5 * K - 1 && lz <= 85 * K + 1);
+}
+/** 101 的焦黑斑（模組層級：Port03 重建時保留；DESTRUCT.reset 時清掉） */
+export const T101_SC = {
+  uSpot: { value: Array.from({ length: T101_SPOT_N }, () => new THREE.Vector4()) },
+  uSpotP: { value: Array.from({ length: T101_SPOT_N }, () => new THREE.Vector4()) },
+  uSpotE: { value: new Array<number>(T101_SPOT_N).fill(0) },
+  uSpotN: { value: 0 },
+  uT101Off: { value: 0 },
+  /** 每塊斑出現的時間（DESTRUCT.time）、花樣 */
+  t0: new Array<number>(T101_SPOT_N).fill(0), vi: new Array<number>(T101_SPOT_N).fill(0),
+  n: 0,
+  /** 機砲、遠處的小傷害累積到 0.5 發才留一塊斑 */
+  small: 0, sx: 0, sy: 0, sz: 0, sw: 0,
+  slot: -1,
+  reset() { this.n = 0; this.small = this.sw = 0; this.uSpotN.value = 0; this.uT101Off.value = 0; for (const p of this.uSpotP.value) p.set(0, 0, 0, 0); this.uSpotE.value.fill(0); },
+  /** 爆點（局部座標）投影到外牆上 */
+  project(lx: number, ly: number, lz: number, out: THREE.Vector3) {
+    const y = Math.min(T101_TOP - 20, Math.max(2, ly));
+    if (y < 37 * T101_K && Math.abs(lx) <= 76 * T101_K && lz > 31 * T101_K) {      // 裙樓：照爆點（最高到裙樓頂）
+      out.set(lx, Math.min(ly, 38 * T101_K), Math.min(lz, 85 * T101_K)); return out;
+    }
+    const hw = t101HalfW(y), m = Math.max(Math.abs(lx), Math.abs(lz));
+    if (m > hw) { out.set(lx * hw / m, y, lz * hw / m); return out; }
+    if (m < 1) { out.set(hw, y, 0); return out; }
+    out.set(lx, y, lz); return out;
+  },
+  /** 受到 dmg 發的傷害，爆點 (lx, ly, lz)（局部座標） */
+  hit(dmg: number, lx: number, ly: number, lz: number) {
+    if (!(dmg > 0)) return;
+    if (dmg < 0.5) {      // 機砲彈著、範圍邊緣：累積（位置取加權平均）
+      this.sx += lx * dmg; this.sy += ly * dmg; this.sz += lz * dmg; this.sw += dmg; this.small += dmg;
+      if (this.small < 0.5) return;
+      lx = this.sx / this.sw; ly = this.sy / this.sw; lz = this.sz / this.sw; dmg = this.small; this.small = this.sx = this.sy = this.sz = this.sw = 0;
+    }
+    const p = this.project(lx, ly, lz, _t101P), S = this.uSpot.value, P = this.uSpotP.value;
+    // 已經滿了：最近的那一塊擴大
+    if (this.n >= T101_SPOT_N) {
+      let bi = 0, bd = 1e18; for (let i = 0; i < this.n; i++) { const d = (S[i].x - p.x) ** 2 + (S[i].y - p.y) ** 2 + (S[i].z - p.z) ** 2; if (d < bd) { bd = d; bi = i; } }
+      S[bi].w = Math.min(90, S[bi].w * (1 + 0.12 * Math.min(2, dmg))); return;
+    }
+    // 花樣：和附近 4 塊不重複（ANZU 的 assignSpots）
+    const near = Array.from({ length: this.n }, (_, i) => i).sort((a, b) => _d2(S[a], p) - _d2(S[b], p)).slice(0, 4).map((i) => this.vi[i]);
+    let v = (this.n * 5 + Math.floor(Math.abs(p.y) * 0.37) + Math.floor(Math.abs(p.x + p.z))) % T101_VARS.length;
+    for (let k = 0; k < T101_VARS.length && near.includes(v); k++) v = (v + 1) % T101_VARS.length;
+    const V = T101_VARS[v], i = this.n++;
+    S[i].set(p.x, p.y, p.z, T101_SPOT_R * V.r * Math.min(2, Math.max(0.6, Math.sqrt(dmg))));
+    P[i].set(V.scale, V.cover, v * 17.3 + 3.1 + i * 1.37, 0);
+    this.vi[i] = v; this.t0[i] = DESTRUCT.time; this.uSpotN.value = this.n;
+  },
+  /** 每幀：燒開（1.5 秒）、餘燼（約 10 秒內退掉）、倒塌後燈全滅 */
+  update() {
+    const P = this.uSpotP.value, E = this.uSpotE.value, T = DESTRUCT.time;
+    for (let i = 0; i < this.n; i++) { const a = Math.max(0, T - this.t0[i]); P[i].w = Math.max(0.001, Math.min(1, a / 1.5)); E[i] = Math.exp(-a / 4) * 0.8 + 0.2 * Math.exp(-a / 25); }
+    this.uT101Off.value = this.slot >= 0 ? Math.min(1, DESTRUCT.K(this.slot) * 3) : 0;
+  },
+};
+const _t101P = new THREE.Vector3();
+function _d2(a: THREE.Vector4, b: THREE.Vector3) { return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2; }
+DESTRUCT.onReset.push(() => T101_SC.reset());
+/** 46.58：101 的焦黑斑（片段著色器，算在 emissivemap 之前：t101K = 這一點的焦黑程度、t101Hot = 餘燼）。花紋照 StingrayView 的戰損斑 */
+const T101_SPOT_GLSL = `
+float t101K = 0.0, t101Hot = 0.0, t101On = 1.0;
+{
+  float spot = 0.0, deep = 0.0;
+  for (int i = 0; i < ${T101_SPOT_N}; i++) {
+    if (i >= uSpotN) break;
+    vec4 P = uSpotP[i]; if (P.w <= 0.0) continue;
+    float d = distance(vT101L, uSpot[i].xyz) / max(uSpot[i].w, 1.0); if (d > 1.7) continue;
+    float n = t1N(vT101L * P.x + P.z), m = t1N(vT101L * P.x * 3.1 + P.z * 1.7);
+    float shape = d + (n - 0.5) * 0.9 + (m - 0.5) * 0.35;                  // 不規則的邊緣
+    float k = (1.0 - smoothstep(0.25, 1.0, shape)) * smoothstep(1.0 - P.y, 1.05 - P.y * 0.6, n * 0.6 + m * 0.4 + 0.35);
+    float g = P.w * P.w * (3.0 - 2.0 * P.w);                               // 1.5 秒內燒開（從中心往外）
+    k *= 1.0 - smoothstep(g * 1.25 - 0.3, g * 1.25, shape);
+    spot = max(spot, k);
+    deep = max(deep, k * (1.0 - smoothstep(0.0, 0.6, shape)));
+    t101Hot = max(t101Hot, uSpotE[i] * g * (1.0 - smoothstep(0.0, 0.35, shape)) * smoothstep(0.7, 0.9, m));
+  }
+  t101K = clamp(spot, 0.0, 1.0);
+  t101On = (1.0 - t101K) * (1.0 - uT101Off);
+  float n3 = t1N(vT101L * 0.1 + 7.7);
+  vec3 charC = mix(vec3(0.13, 0.125, 0.12), vec3(0.015, 0.013, 0.012), clamp(deep * 0.8 + 0.4 * spot * n3, 0.0, 1.0));
+  t101Char = charC;
+}`;
 /** 101 的外牆：樓層線（4.2 m／層）、豎框（約 3 m），遠處依 fwidth 淡成平均色；夜間隨機亮窗、節頂燈帶 */
 const T101_FRAG = `
   if (vT101G.y > 0.5) {
@@ -162,12 +277,12 @@ const T101_FRAG = `
       float hsh = fract(sin(dot(floor(vec2(fl, pn)), vec2(12.9898, 78.233))) * 43758.5453);
       float lit = step(0.6, hsh) * (1.0 - band) * (1.0 - mull);
       // 46.38b（ROG t101 夜景：整棟一片均勻淺灰白、看不出亮窗和燈帶）：窗的平均亮度壓低，近看才是一格一格的窗；玻璃白天補一點天空反光（背光面不要近乎全黑）
-      totalEmissiveRadiance += vec3(1.0, 0.84, 0.6) * mix(0.4 * 0.45, lit * 0.45, fa) * 0.5 * uD3Lamp;
-      totalEmissiveRadiance += vec3(0.55, 0.66, 0.78) * 0.09 * (1.0 - uD3Lamp);
+      totalEmissiveRadiance += vec3(1.0, 0.84, 0.6) * mix(0.4 * 0.45, lit * 0.45, fa) * 0.5 * uD3Lamp * t101On;
+      totalEmissiveRadiance += vec3(0.55, 0.66, 0.78) * 0.09 * (1.0 - uD3Lamp) * (1.0 - t101K);
     } else if (vT101G.y < 2.5) {
-      totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * 1.6 * uD3Lamp;      // 每節頂的燈帶
+      totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * 1.6 * uD3Lamp * t101On;      // 每節頂的燈帶
     } else {
-      totalEmissiveRadiance += vec3(1.0, 0.75, 0.32) * 0.7 * uD3Lamp;      // 如意圓飾（夜裡打金色燈）
+      totalEmissiveRadiance += vec3(1.0, 0.75, 0.32) * 0.7 * uD3Lamp * t101On;      // 如意圓飾（夜裡打金色燈）
     }
   }`;
 
@@ -324,15 +439,41 @@ export class Port03 {
     this.wharfLight(mat);
     // ---- 台北 101
     {
-      const gh = groundHeight(TAIPEI101.x, TAIPEI101.z), g = taipei101Geometry(); g.translate(TAIPEI101.x, gh - 1, TAIPEI101.z);
+      const gh = groundHeight(TAIPEI101.x, TAIPEI101.z), base = gh - 1, g = taipei101Geometry();
+      // 46.58：可破壞（10 發飛彈）。只登記一次（DESTRUCT 的槽跟著整個頁面）
+      const D = DESTRUCT as any, X = TAIPEI101.x, Z = TAIPEI101.z, K = T101_K;
+      if (D.t101Slot === undefined) {
+        D.t101Slot = DESTRUCT.register({ name: 't101', bb: [X - 76 * K, Z - 32 * K, X + 76 * K, Z + 86 * K], inside: (x: number, z: number) => t101Inside(x - X, z - Z),
+          floor: base, cx: X, cz: Z, r: 36 * K, top: base + T101_TOP, noClassify: true,
+          onHit: (_s: number, h: number, hx: number, hy: number, hz: number) => T101_SC.hit(h, hx - X, hy - base, hz - Z) }, 10);      // 46.58（導演指定）：10 發普通飛彈
+      }
+      const slot = D.t101Slot as number; T101_SC.slot = slot;
+      // 倒塌：頂點帶 aDes =（槽 + 2、離地面的高度），著色器往下壓、MeshCollider 的碰撞跟著降（和城市建築同一套）
+      { const pa = g.getAttribute('position'), ad = new Float32Array(pa.count * 2); for (let i = 0; i < pa.count; i++) { ad[i * 2] = slot >= 0 ? slot + 2 : 0; ad[i * 2 + 1] = Math.max(0, pa.getY(i)); } g.setAttribute('aDes', new THREE.BufferAttribute(ad, 2)); }
+      g.translate(X, base, Z);
       const tm = new THREE.MeshLambertMaterial({ vertexColors: true });
       tm.onBeforeCompile = (sh) => {
-        sh.uniforms.uD3Lamp = U_D3LAMP;
-        sh.vertexShader = 'attribute vec2 aG; varying vec2 vT101G; varying float vT101Y;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n vT101G = aG; vT101Y = transformed.y - ${(gh - 1).toFixed(2)};`);
-        sh.fragmentShader = 'uniform float uD3Lamp; varying vec2 vT101G; varying float vT101Y;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + T101_FRAG);
+        sh.uniforms.uD3Lamp = U_D3LAMP; sh.uniforms.tDes = DES_UNIFORMS.tDes;
+        sh.uniforms.uSpot = T101_SC.uSpot; sh.uniforms.uSpotP = T101_SC.uSpotP; sh.uniforms.uSpotE = T101_SC.uSpotE; sh.uniforms.uSpotN = T101_SC.uSpotN; sh.uniforms.uT101Off = T101_SC.uT101Off;
+        sh.vertexShader = DES_VERT_HEAD + 'attribute vec2 aG; varying vec2 vT101G; varying float vT101Y; varying vec3 vT101L;\n' + sh.vertexShader
+          .replace('#include <begin_vertex>', `#include <begin_vertex>\n vT101L = transformed - vec3(${X.toFixed(2)}, ${base.toFixed(2)}, ${Z.toFixed(2)}); vT101Y = vT101L.y;\n` + DES_VERT_BODY)
+          .replace('#include <project_vertex>', '#include <project_vertex>\n vT101G = aG;');
+        sh.fragmentShader = `uniform float uD3Lamp; varying vec2 vT101G; varying float vT101Y; varying vec3 vT101L;
+uniform vec4 uSpot[${T101_SPOT_N}]; uniform vec4 uSpotP[${T101_SPOT_N}]; uniform float uSpotE[${T101_SPOT_N}]; uniform int uSpotN; uniform float uT101Off;
+float t1H(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(t1H(i), t1H(i + vec3(1,0,0)), f.x), mix(t1H(i + vec3(0,1,0)), t1H(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(t1H(i + vec3(0,0,1)), t1H(i + vec3(1,0,1)), f.x), mix(t1H(i + vec3(0,1,1)), t1H(i + vec3(1,1,1)), f.x), f.y), f.z); }
+` + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nvec3 t101Char = vec3(0.0);\n' + T101_SPOT_GLSL + T101_FRAG + `
+  diffuseColor.rgb *= 1.0 - 0.3 * uT101Off;      // 46.58：倒塌後的瓦礫堆蒙一層煙灰
+  diffuseColor.rgb = mix(diffuseColor.rgb, t101Char, t101K);      // 46.58：局部焦黑斑（在樓層線、豎框之後蓋上去）
+  totalEmissiveRadiance *= 1.0 - 0.85 * t101K;
+  totalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * t101Hot * 1.6;      // 剛燒開的斑中心：餘燼的暗紅光（約 10 秒內退掉）`);
       };
       prepMat(tm);
-      this.group.add(new THREE.Mesh(g, tm));
+      const tmesh = new THREE.Mesh(g, tm); tmesh.name = 'taipei101';
+      tmesh.onBeforeRender = () => T101_SC.update();
+      this.group.add(tmesh);
       this.boxes.push({ x: TAIPEI101.x, z: TAIPEI101.z, r: 31 * T101_K, top: gh + T101_TOP });
     }
     this.counts = { cranes: cranes.length, stacks: this.yardInfo.containers, sheds: sheds.length / 7, tanks: tanks.length / 4 };
