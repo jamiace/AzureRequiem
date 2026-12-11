@@ -1,22 +1,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { d03FineRaw, groundHeight, terrainHeightSigned } from '../world/terrain';
-import { insideBuilding, texInstanced } from './Buildings';
 import { DESTRUCT, DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS } from '../world/destruct';
 import { MeshCollider, structAdd } from '../world/meshCollider';
 import { TREE_PIX } from './TreeField';
 import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
 import { U_D3LAMP, U_D3CR, U_D3CRN, U_D3CRB, D3_CRANE_MAX, D03_CRANE_GLSL } from './d03Tex';
+import { TP_YARDS, TP_CRANES } from '../world/d03TaipeiPort';
 
 /**
  * 第三關的港口設施與地標（第 45.25 版）。原本全部是真實尺寸；45.71 起港口的貨櫃與岸橋改成 ×PORT_K（跟放大 2 倍的地圖、建築一致）。
- *   - 台北港（八里）：碼頭岸線上的貨櫃起重機（面向港池，約每 150 m 一座，最多 70 座）、碼頭後方的貨櫃堆場（照港區的主軸一列一列排，堆 1～5 層）、
- *     更裡面的倉庫、南側港區的油槽區。港區範圍與岸線由港口細格（OpenStreetMap 的岸線）決定。
+ *   - 台北港（八里）：46.xx 起照真實資料（tools/d03_port/taipei_port.py → d03TaipeiPort.ts）：貨櫃碼頭 N3～N6 岸線上的岸橋（OSM 的 13 座隔一座留一座，吊臂朝港池）、
+ *     第一貨櫃儲運中心裡航照上有貨櫃的地方（沿場的長軸一列一列排，堆 1～5 層）。倉庫、油槽用真實建築外形（Buildings.ts）。
  *   - 淡江大橋：單塔斜張橋，塔高 211 m（實際尺寸），長度跟著放大的河口（約 2.8 km）。
  *   - 淡水燈塔、台北 101（508 m）。
  * 碰撞：obstacleTop(x, z) 回傳這一點上設施的頂部高度（併入地表高度，見 Buildings.ts 的 TERRAIN_EXTRA）。
  */
-const PORT_X_MAX = -3000;
 /**
  * 45.71（使用者：碼頭的貨櫃是不是太小）：第三關地圖水平、高度都放大 2 倍，建築外形、淡江大橋（含塔高）也都 ×2，
  *   但港口的貨櫃與岸橋一直是真實尺寸，和周圍的倉庫、地圖比起來只有一半大。港口設施改成跟地圖同一個倍率：
@@ -295,19 +294,12 @@ export class Port03 {
     this.group.name = 'port03';
     const F = d03FineRaw(); if (!F) return;
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true }); prepMat(mat);
-    // ---- 港區遮罩與「離水面多遠」（格點距離，沿格子傳遞）
-    const nx = Math.min(F.nx, Math.ceil((PORT_X_MAX - F.x0) / F.step)), nz = F.nz, S = F.step;
-    const port = new Uint8Array(nx * nz), dist = new Float32Array(nx * nz);
-    for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
-      const h = F.data[iz * F.nx + ix], k = iz * nx + ix;
-      port[k] = Math.abs(h - 1.5) < 0.04 ? 1 : 0;
-      dist[k] = h < -1 ? 0 : 1e9;
-    }
-    const D1 = S, D2 = S * 1.4142;
-    for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { const i = z * nx + x; let d = dist[i]; if (d === 0) continue; if (x > 0) d = Math.min(d, dist[i - 1] + D1); if (z > 0) { d = Math.min(d, dist[i - nx] + D1); if (x > 0) d = Math.min(d, dist[i - nx - 1] + D2); if (x < nx - 1) d = Math.min(d, dist[i - nx + 1] + D2); } dist[i] = d; }
-    for (let z = nz - 1; z >= 0; z--) for (let x = nx - 1; x >= 0; x--) { const i = z * nx + x; let d = dist[i]; if (d === 0) continue; if (x < nx - 1) d = Math.min(d, dist[i + 1] + D1); if (z < nz - 1) { d = Math.min(d, dist[i + nx] + D1); if (x < nx - 1) d = Math.min(d, dist[i + nx + 1] + D2); if (x > 0) d = Math.min(d, dist[i + nx - 1] + D2); } dist[i] = d; }
-    const P = (ix: number, iz: number) => (ix >= 0 && iz >= 0 && ix < nx && iz < nz ? port[iz * nx + ix] : 0);
-    const Dd = (ix: number, iz: number) => (ix >= 0 && iz >= 0 && ix < nx && iz < nz ? dist[iz * nx + ix] : 0);
+    // ---- 碰撞格（港口細格的範圍、同一個間距）：貨櫃一排一個方塊畫進去
+    // 46.xx（導演：台北港的貨櫃、吊車要根據新的地圖去調整）：原本在這裡用港口細格（高 1.5）與「離水幾格」自己找岸橋、照寫死的主軸（−15°／−27°）
+    //   與原點鋪貨櫃；46.19 真實岸線、46.37 航照之後都對不上（岸橋排在北側外海的防波堤上、貨櫃鋪在車輛物流區、草地、航照上還是海的填海區）。
+    //   改成讀 tools/d03_port/taipei_port.py 產生的 d03TaipeiPort.ts：岸橋 = OSM 的 13 座 Bridge Crane 貼到遊戲岸線、沿岸線隔一座留一座（45.95）；
+    //   貨櫃 = OSM 第一貨櫃儲運中心裡、航照上看得到貨櫃的列，沿場的長軸（約 −26°，和碼頭平行）排；不壓水、路、建築、跑道，碼頭邊 44 m 留給岸橋。
+    const nx = F.nx, nz = F.nz, S = F.step;
     this.obst = new Float32Array(nx * nz); this.ox = F.x0; this.oz = F.z0; this.onx = nx; this.onz = nz; this.os = S;
     const mark = (x: number, z: number, hw: number, hd: number, yaw: number, top: number) => {      // 碰撞：把設施的外形畫進障礙格
       const c = Math.cos(yaw), s = Math.sin(yaw), r = Math.hypot(hw, hd);
@@ -317,31 +309,11 @@ export class Port03 {
         if (Math.abs(u) <= hw + S * 0.5 && Math.abs(v) <= hd + S * 0.5) { const k = gz * nx + gx; this.obst![k] = Math.max(this.obst![k], top); }
       }
     };
-    const axisOf = (z: number) => (z < 5200 ? -15 : -27) * Math.PI / 180;      // 北側港區主軸約 −15°、南側約 −27°
-    const LAND = 4.2;      // 港區地面（畫面上的高度）
-    // ---- 貨櫃起重機：岸線上（離水 1～2 格、背後至少 150 m 都是港區），水深夠（隔壁是港池），彼此至少 130 m
-    const cranes: { x: number; z: number; yaw: number }[] = [];
-    for (let iz = 2; iz < nz - 2 && cranes.length < 70; iz++) for (let ix = 2; ix < nx - 2 && cranes.length < 70; ix++) {
-      const k = iz * nx + ix; if (!port[k] || dist[k] > S * 1.6 || dist[k] < S * 0.9) continue;
-      // 朝水面的方向：距離場往下降的方向
-      const gx = Dd(ix + 1, iz) - Dd(ix - 1, iz), gz = Dd(ix, iz + 1) - Dd(ix, iz - 1), gl = Math.hypot(gx, gz); if (gl < 1e-3) continue;
-      const wx = -gx / gl, wz = -gz / gl, x = F.x0 + ix * S, z = F.z0 + iz * S;
-      // 背後 150 m 是港區、前方 60 m 是水
-      let ok = true;
-      for (let t = 30; t <= 150 * PORT_K; t += 30) { const bx = Math.round(ix - wx * t / S), bz = Math.round(iz - wz * t / S); if (!P(bx, bz)) { ok = false; break; } }
-      for (let t = 20; t <= 70 * PORT_K && ok; t += 25) { const fx = Math.round(ix + wx * t / S), fz = Math.round(iz + wz * t / S); if (Dd(fx, fz) > 0) ok = false; }
-      if (!ok) continue;
-      // 岸線要大致和港區主軸平行（只在長直的碼頭上放）
-      const ax = axisOf(z), along = Math.abs(Math.cos(ax) * wz - Math.sin(ax) * wx);
-      if (along < 0.85) continue;
-      if (cranes.some((c) => Math.hypot(c.x - x, c.z - z) < 150 * PORT_K)) continue;
-      cranes.push({ x, z, yaw: Math.atan2(wx, wz) });
-    }
-    // 45.95（使用者：吊車數量減少一半）：選址規則不變，沿著找到的順序隔一座拿掉一座
-    for (let i = cranes.length - 1; i >= 0; i--) if (i % 2) cranes.splice(i, 1);
+    // ---- 貨櫃起重機（岸橋）：局部 +z 朝水面，海側的腳在局部 z = 0；y = 腳底的地面高
+    const cranes = TP_CRANES.map(([x, z, yaw, y]) => ({ x, z, yaw, y }));
     if (cranes.length) {
       const g = craneGeometry(), m = new THREE.InstancedMesh(g, mat, cranes.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-      cranes.forEach((c, i) => { q.setFromAxisAngle(up, c.yaw); M.compose(new THREE.Vector3(c.x, LAND, c.z), q, new THREE.Vector3(CRANE_K, CRANE_K, CRANE_K)); m.setMatrixAt(i, M); this.boxes.push({ x: c.x, z: c.z, r: 26 * CRANE_K, top: LAND + 82 * CRANE_K }); });
+      cranes.forEach((c, i) => { q.setFromAxisAngle(up, c.yaw); M.compose(new THREE.Vector3(c.x, c.y, c.z), q, new THREE.Vector3(CRANE_K, CRANE_K, CRANE_K)); m.setMatrixAt(i, M); this.boxes.push({ x: c.x, z: c.z, r: 26 * CRANE_K, top: c.y + 82 * CRANE_K }); });
       m.computeBoundingSphere(); this.group.add(m);
       // 45.45（導演：港口吊車也有很大的光源，跟路燈一樣做法）：不加真的光源，地形與貨櫃的著色器照吊車位置算地上的大光圈；吊車上掛一排燈頭（夜裡發亮）
       const nC = Math.min(cranes.length, D3_CRANE_MAX), B = U_D3CRB.value.set(1e9, 1e9, -1e9, -1e9);
@@ -363,55 +335,16 @@ export class Port03 {
       for (let i = 0; i < cranes.length; i++) { m.getMatrixAt(i, M); lm.setMatrixAt(i, M); }
       lm.computeBoundingSphere(); lm.name = 'craneLamps'; this.group.add(lm);
     } else U_D3CRN.value = 0;
-    // ---- 貨櫃堆場、倉庫、油槽：照港區主軸的格子（沿主軸 14 m、垂直 3 m 一格 = 一列 40 呎貨櫃；45.71 起都 ×PORT_K），依離水的距離分區
-    const stacks: number[] = [], sheds: number[] = [], tanks: number[] = [];
-    const PAL = [0x1f5fa8, 0x2f7d3a, 0xb7322b, 0xd8792b, 0x8f8f8f, 0xd9d6cf, 0x6b4a2e, 0x2a8a91, 0x9a2f5a, 0xc9a227];
-    for (const blk of [{ ax: -15, z0: -1e9, z1: 5200 }, { ax: -27, z0: 5200, z1: 1e9 }]) {
-      const a = blk.ax * Math.PI / 180, ux = Math.cos(a), uz = Math.sin(a), vx = -uz, vz = ux;
-      // 在旋轉後的座標上掃過整個港區
-      const cx = -7300, cz = blk.z1 < 1e8 ? 3000 : 7100;
-      for (let iv = -Math.ceil(260 / PORT_K); iv <= Math.ceil(260 / PORT_K); iv++) for (let iu = -Math.ceil(420 / PORT_K); iu <= Math.ceil(420 / PORT_K); iu++) {
-        const u = iu * 14 * PORT_K, v = iv * 3 * PORT_K, x = cx + ux * u + vx * v, z = cz + uz * u + vz * v;
-        if (z < blk.z0 || z >= blk.z1 || x > PORT_X_MAX) continue;
-        const gx = Math.round((x - F.x0) / S), gz = Math.round((z - F.z0) / S);
-        if (!P(gx, gz)) continue;
-        const d = Dd(gx, gz);
-        // 每 70 m × 50 m 一個區塊：決定這一塊是堆場、倉庫還是空地（道路、停車場）
-        const bu = Math.floor(iu / 5), bv = Math.floor(iv / 17), r = hash2(bu, bv, blk.ax);
-        const lane = (iv % 17 + 17) % 17 >= 14 || (iu % 5 + 5) % 5 === 4;      // 區塊之間的通道
-        if (lane) continue;
-        // 四個角都要在港區裡（不會懸在水面上）
-        let inside = true;
-        for (const [du, dv] of [[-7, -1.5], [7, -1.5], [-7, 1.5], [7, 1.5]]) { const qx = x + (ux * du + vx * dv) * PORT_K, qz = z + (uz * du + vz * dv) * PORT_K; if (!P(Math.round((qx - F.x0) / S), Math.round((qz - F.z0) / S))) { inside = false; break; } }
-        if (!inside) continue;
-        if (d > 50 * PORT_K && d < 420 * PORT_K && r < 0.72 && !insideBuilding(x, z, 9 * PORT_K)) {
-          stacks.push(blk.ax, iu, iv, cx, cz);      // 第 45.27 版：先記下可以堆貨櫃的格位，之後整區做成一個堆疊模型
-        } else if (false && d >= 420 && r < 0.45 && (iu % 5 + 5) % 5 === 0 && (iv % 17 + 17) % 17 === 0) {      // 第 45.26 版：倉庫、油槽改用真實建築外形（Buildings.ts）
-          const L = 50 + hash2(bu, bv, 7) * 15, Wd = 34 + hash2(bu, bv, 8) * 8, H = 12 + hash2(bu, bv, 9) * 8;
-          sheds.push(x + ux * L * 0.5 + vx * Wd * 0.5, z + uz * L * 0.5 + vz * Wd * 0.5, a, L, Wd, H, hash2(bu, bv, 10)); mark(x + ux * L * 0.5 + vx * Wd * 0.5, z + uz * L * 0.5 + vz * Wd * 0.5, L / 2, Wd / 2, a, LAND + H);
-        } else if (false && blk.ax === -27 && d >= 300 && r > 0.88 && (iu % 5 + 5) % 5 === 1 && (iv % 17 + 17) % 17 === 3) {
-          for (let tz = 0; tz < 2; tz++) for (let tx = 0; tx < 2; tx++) { const R = 14 + hash2(bu * 3 + tx, bv * 3 + tz, 11) * 6, px = x + ux * (tx * 36) + vx * (tz * 36), pz = z + uz * (tx * 36) + vz * (tz * 36); tanks.push(px, pz, R, 16 + R * 0.4); mark(px, pz, R, R, 0, LAND + 16 + R * 0.4); }
-        }
-      }
+    // ---- 貨櫃堆場（第 45.27 版：每一列（同一個 40 呎格位的 14 排）做成一個階梯狀的實心模型，合併貼圖；見 containerYard）
+    for (const Y of TP_YARDS) {
+      const cells: number[] = [];
+      for (let k = 0; k < Y.c.length; k += 2) cells.push(Y.ax, Y.c[k], Y.c[k + 1], Y.cx, Y.cz);
+      if (!cells.length) continue;
+      const y = containerYard(cells, Y.y, mark, prepMat), I = this.yardInfo;
+      for (const m of y.meshes) this.group.add(m);
+      for (const k of Object.keys(I) as (keyof typeof I)[]) I[k] += y.info[k];
     }
-    // 第 45.27 版（使用者：多個貨櫃做成一個堆疊的模型、合併貼圖）：每一列（同一個 40 呎格位、垂直港區主軸的 14 排）做成一個階梯狀的實心模型，
-    //   同高度的相鄰排合併成一個面；每個貨櫃的顏色、門、波浪鋼板、排與排之間的縫都在一張 256 px 的合併貼圖與著色器裡（見 containerYard）
-    if (stacks.length) { const y = containerYard(stacks, LAND, mark, prepMat); for (const m of y.meshes) this.group.add(m); this.yardInfo = y.info; }
-    if (sheds.length) {
-      const n = sheds.length / 7, g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0);
-      const sm = new THREE.MeshLambertMaterial({ color: 0xffffff }); texInstanced(sm, false); prepMat(sm);      // 45.28：外牆貼圖（導演：不要全白）
-      const m = new THREE.InstancedMesh(g, sm, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-      const SC = [0xb9c0c4, 0x8fa3b3, 0xd3d0c8, 0x6f8fa8, 0xa8a59a];
-      for (let i = 0; i < n; i++) { const o = i * 7; q.setFromAxisAngle(up, -sheds[o + 2]); M.compose(new THREE.Vector3(sheds[o], LAND - 0.2, sheds[o + 1]), q, new THREE.Vector3(sheds[o + 3], sheds[o + 5], sheds[o + 4])); m.setMatrixAt(i, M); c.setHex(SC[Math.floor(sheds[o + 6] * SC.length)]); m.setColorAt(i, c); }
-      m.computeBoundingSphere(); this.group.add(m);
-    }
-    if (tanks.length) {
-      const n = tanks.length / 4, g = new THREE.CylinderGeometry(1, 1, 1, 24); g.translate(0, 0.5, 0);
-      const tm = new THREE.MeshLambertMaterial({ color: 0xc8c8c0 }); texInstanced(tm, true); prepMat(tm);      // 45.28：儲槽鋼板貼圖、顏色壓暗（導演：不要全白）
-      const m = new THREE.InstancedMesh(g, tm, n), M = new THREE.Matrix4();
-      for (let i = 0; i < n; i++) { const o = i * 4; M.makeScale(tanks[o + 2], tanks[o + 3], tanks[o + 2]); M.setPosition(tanks[o], LAND - 0.2, tanks[o + 1]); m.setMatrixAt(i, M); }
-      m.computeBoundingSphere(); this.group.add(m);
-    }
+    // 第 45.26 版：倉庫、油槽改用真實建築外形（Buildings.ts）
     // 第 45.26 版：淡江大橋改到 Viaducts.ts（真實的位置與尺寸）
     // ---- 淡水燈塔（白色八角塔，約 15 m）
     {
@@ -476,7 +409,7 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       this.group.add(tmesh);
       this.boxes.push({ x: TAIPEI101.x, z: TAIPEI101.z, r: 31 * T101_K, top: gh + T101_TOP });
     }
-    this.counts = { cranes: cranes.length, stacks: this.yardInfo.containers, sheds: sheds.length / 7, tanks: tanks.length / 4 };
+    this.counts = { cranes: cranes.length, stacks: this.yardInfo.containers, sheds: 0, tanks: 0 };
     this.buildColliders();
   }
   /**
