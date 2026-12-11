@@ -13,6 +13,7 @@ import { D03_PORTALS } from '../world/d03Portals';
 import { MeshCollider, structAdd } from '../world/meshCollider';
 import { tunnelArch, tunnelOpenLen } from '../world/tunnel';
 import { d03GroundY } from './d03Ground';
+import { structHug } from './roadJoin';
 import { TREE_PIX } from './TreeField';
 import { NIGHT_SKY } from './NightSky';
 import { BUILD_MS, finishJob, runJob, type BuildJob } from './buildBudget';
@@ -859,8 +860,12 @@ export class Viaducts {
       if (y0 - g0 < 0.6 && y1 - g1 < 0.6) {
         const cov = this.covered(x0 + s0[0] * hw, z0 + s0[1] * hw, y0, li, l.w) && this.covered(x0 - s0[0] * hw, z0 - s0[1] * hw, y0, li, l.w) && this.covered(x1 + s1[0] * hwB, z1 + s1[1] * hwB, y1, li, l.w) && this.covered(x1 - s1[0] * hwB, z1 - s1[1] * hwB, y1, li, l.w);
         if (!rail && l.main !== 2 && l.main !== 3 && !cov) {
-          const L1 = (s: number[], x: number, z: number, y: number, o: number) => [x + s[0] * o, Math.max(y, gy(x + s[0] * o, z + s[1] * o, y)) + 0.06, z + s[1] * o];
-          G.face(L1(s0, x0, z0, g0, -hw), L1(s1, x1, z1, g1, -hwB), L1(s1, x1, z1, g1, hwB), L1(s0, x0, z0, g0, hw), [-hw, along], [-hwB, along + L], [hwB, along + L], [hw, along], P_ROAD + Math.min(0.45, l.w / 100), UP);
+          // 46.55：接到架高段的那一點用架高段的路面高（roadJoin.structHugVertexY；原本交界差 0.3～0.5 m 的台階）
+          const e0 = k > 0 && !structHug(P, k - 1), e1 = k + 1 < n - 1 && !structHug(P, k + 1);
+          // 46.55：線的頭尾：路面中心貼地面中心（roadJoin.structHugVertexY）
+          const ye0 = e0 ? Math.max(y0, g0 + 0.1) : k === 0 ? Math.max(g0, gy(x0, z0, g0)) + 0.06 : null, ye1 = e1 ? Math.max(y1, g1 + 0.1) : k + 1 === n - 1 ? Math.max(g1, gy(x1, z1, g1)) + 0.06 : null;
+          const L1 = (s: number[], x: number, z: number, y: number, o: number, ey: number | null) => [x + s[0] * o, ey ?? Math.max(y, gy(x + s[0] * o, z + s[1] * o, y)) + 0.06, z + s[1] * o];
+          G.face(L1(s0, x0, z0, g0, -hw, ye0), L1(s1, x1, z1, g1, -hwB, ye1), L1(s1, x1, z1, g1, hwB, ye1), L1(s0, x0, z0, g0, hw, ye0), [-hw, along], [-hwB, along + L], [hwB, along + L], [hw, along], P_ROAD + Math.min(0.45, l.w / 100), UP);
         }
         along += L; continue;
       }
