@@ -706,11 +706,7 @@ export class GameView {
         pl.e.set(0, 0, 1).applyQuaternion(_vq).multiplyScalar(40 * sc).add(pl.s);
         pl.w = 2.4 * sc; pl.power = Math.min(1, hk);
       }
-      // 後燃器光暈
-      if (s.abVis > 0.35) for (const en of an.engines) {
-        _p.set(en[0], en[1], en[2] + 1.5).multiplyScalar(sc).applyQuaternion(_vq).add(ac.pos);
-        fx.fire.emit(_p, 0, 0, 0, 0.05, ac.isPlayer ? 3.5 : 5, ac.isPlayer ? 2 : 3, 1, 0.7, 0.35, ac.isPlayer ? 0.6 : 0.8, 0);
-      }
+      // 後燃器光暈：46.66 起由尾焰網格自己的機尾光暈（Afterburner.ts 的 part 2，夜間較亮）負責，不再每幀噴一顆火焰粒子
     }
     let near = Infinity, second = Infinity;
     for (const light of this.missileLights) light.intensity = 0;
