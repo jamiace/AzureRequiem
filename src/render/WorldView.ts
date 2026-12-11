@@ -4,6 +4,7 @@ import { gpuPass } from './GpuCapture';
 import { BLAST_BRIGHTNESS, BLAST_LIGHT, BLAST_LIGHT_GLSL, HORIZON_GLSL } from './BlastLight';
 import { loadNightGalaxy, NIGHT_SKY, NIGHT_SKY_GLSL } from './NightSky';
 import { solarLighting } from './AtmosphereCycle';
+import { skyBlend, sceneLights, moonLight, skinFill, envParams, AMB_K, SUN_K, type SkyPreset } from './skyLight';
 import type { WeatherId } from './AtmosphereCycle';
 import * as THREE from 'three';
 import { SKIN_FILL } from './GltfModels';
@@ -74,7 +75,7 @@ import grassNorJpg from '../../assets/terrain/grass_nor.jpg';
 import rockDiffJpg from '../../assets/terrain/rock_diff.jpg';
 import rockNorJpg from '../../assets/terrain/rock_nor.jpg';
 
-interface WeatherPreset {
+interface WeatherPreset extends SkyPreset {
   top: number; horizon: number; bottom: number; sea: number; fog: number; fogNear: number; fogFar: number;
   sunElev: number; sunAz: number; sunColor: number; sunIntensity: number; ambient: number;
   /** 天空環境光（機體反射的天空）的亮度倍率：越低，背光面越暗 */
@@ -412,8 +413,6 @@ function broadleafGeometry(): THREE.BufferGeometry {
   return finishTree(P);
 }
 
-// 第 41.21 版：環境光（大氣漫射）降低兩成、太陽直射光提高兩成；地形與海面的平地亮度另外補償，只有向光／背光的對比變大
-const AMB_K = 0.8, SUN_K = 1.2;
 const _glowCol = new THREE.Color(1.0, 0.42, 0.12);
 const _flashCol = new THREE.Color(1, 0.93, 0.82);
 /** 雲影最深處擋掉多少直射陽光（依天氣；陰天、雨天本來就沒什麼直射光，影子淡） */
@@ -550,7 +549,6 @@ function addCloudShadow(mat: THREE.Material) {
   mat.customProgramCacheKey = own ? () => 'cs|' + key + '|' + own() : () => 'cs|' + key;
 }
 
-const _fillC = new THREE.Color();
 /** 46.50：海面畫的大河的河水色亮度（對照內陸水面網格的河水色在畫面上調） */
 const RIV_SEA_K = 1.6;
 export class WorldView {
@@ -613,7 +611,8 @@ export class WorldView {
   private weatherFrom = 'clear';
   private weatherTo = 'clear';
   private dayMix = 1;
-  private _weatherSun = new THREE.Vector3();
+  /** 46.xx：地平線暖色的權重（skyLight.skyBlend 的 glow；天氣預設的太陽 = 1） */
+  private skyGlow = 1;
   private _solarSun = new THREE.Vector3();
   private weatherValue(values: Record<string, number>, fallback: number) {
     return lerp(values[this.weatherFrom] ?? fallback, values[this.weatherTo] ?? fallback, this.weatherMix);
@@ -632,11 +631,10 @@ export class WorldView {
    */
   private updateEnvironment() {
     if (!this.renderer || !this.weather) return;
-    const w = this.weather;
     // 45.28：太陽低的時候，地平線一圈帶太陽的色溫（畫面上的天空是體積大氣算的，黃昏時地平線是橘的；預設的天色表只有藍灰）【提案】最多混 45%
-    const low = clamp(1 - this.sunDir.y / 0.5, 0, 1) * this.dayMix * (1 - 0.8 * w.rain);
-    const hz = new THREE.Color(w.horizon).lerp(new THREE.Color(w.sunColor), 0.45 * low * low).getHex();
-    const rt = buildSkyEnvironment(this.renderer, w.top, hz, new THREE.Color(w.sea).convertSRGBToLinear().multiplyScalar(0.7), this.sunDir, w.sunColor, Math.min(w.sunIntensity, 1.2), w.envMul * (w.rain > 0 ? 0.7 : 1), this.envRT);      // 第 42.12 版：陰雨天的環境反射也 70%
+    //   46.xx：參數由 skyLight.envParams 算（和環境光同一個地平線色；暖色依 glow，太陽在地平線附近時也有）
+    const e = envParams(this.weather, this.sunDir.y, this.skyGlow);
+    const rt = buildSkyEnvironment(this.renderer, e.top, e.horizon, e.bottom, this.sunDir, e.sunHex, e.sunI, e.skyMul, this.envRT);
     if (this.envRT && this.envRT !== rt) this.envRT.dispose();      // 45.62：同一個緩衝重複使用
     this.envRT = rt;
     this.scene.environment = rt.texture;
@@ -2342,7 +2340,7 @@ export class WorldView {
     perfRun('setWeather.syncIslands', () => this.syncIslands());
     this.weatherFrom = this.weatherTo = this.cloudWeather = id;
     this.weatherMix = 0;
-    this.dayMix = this.skyDaylight = 1;
+    this.dayMix = this.skyDaylight = this.skyGlow = 1;
     NIGHT_SKY.uNightAmount.value = 0; this.nightBase = 0;
     this.scene.environmentIntensity = 1;
     if (this.cloudPreview) this.cloudPreview.group.visible = false;
@@ -2355,16 +2353,18 @@ export class WorldView {
 
   transitionWeather(from: WeatherId, to: WeatherId, mix: number, hour: number, solarMix: number) {
     U_D3LAMP.value = d03LampForHour(hour);      // 45.28：路燈 18:00 亮、06:00 熄
-    const a = WEATHER[from], b = WEATHER[to], solar = solarLighting(hour);
+    const a = WEATHER[from], b = WEATHER[to];
     this.weatherFrom = from; this.weatherTo = to; this.weatherMix = mix;
-    const light = (x: number, y: number) => lerp(x, y, mix);
-    const el = light(a.sunElev, b.sunElev) * DEG, az = light(a.sunAz, b.sunAz) * DEG;
-    this.dayMix = lerp(1, solar.direct, solarMix); this.skyDaylight = lerp(1, solar.daylight, solarMix);
-    this.scene.environmentIntensity = 0.78 + this.skyDaylight * 0.22;      // 46.01：夜裡機體的環境反射 ×3（0.26 → 0.78）
+    // 46.xx（導演：「日出跟黃昏，飛機還在用夜晚的光線，有夠不搭」）：天色、日光、天光、環境反射全部由 skyLight.skyBlend 依太陽仰角連續算出
+    //   （直射日光照大氣透射，越低越橘紅；天光 −6°～+8° 從夜晚深藍換成白天天色，帶地平線暖色）
+    const sky = skyBlend(a, b, mix, hour, solarMix), solar = sky.solar;
+    const el = lerp(a.sunElev, b.sunElev, mix) * DEG;
+    this.dayMix = sky.dayMix; this.skyDaylight = sky.skyDaylight; this.skyGlow = sky.glow;
+    this.scene.environmentIntensity = sky.envIntensity;      // 46.01：夜裡機體的環境反射 ×3（0.26 → 0.78）
     const moon = solarLighting((hour + 11.1) % 24);
     NIGHT_SKY.uNightMoon.value.set(moon.x, moon.y, moon.z).normalize();
     NIGHT_SKY.uNightSpin.value = hour * Math.PI / 12;
-    this.nightBase = solarMix * (1 - solar.daylight);
+    this.nightBase = sky.nightBase;
     NIGHT_SKY.uNightAmount.value = this.nightBase;
     // 第 45.03 版（使用者回報 17:30～17:45 就看得到銀河）：星星、銀河依太陽「在地平線下幾度」出現，照真實的暮光分段——
     //   亮星：民用暮光結束前後（太陽 −3°～−8°）淡入；銀河：要到天文暮光（太陽 −12°～−18°）才看得到。
@@ -2382,22 +2382,7 @@ export class WorldView {
       this.weatherValue({ clear: 1, cloudy: 0, dusk: 0.82, storm: 0 }, 0) * galVis,
     );
     NIGHT_SKY.uNightClarity.value.copy(this.clarityBase).multiplyScalar(1 - this.nukeSkyDim);
-    const sun = this._weatherSun.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el))
-      .lerp(this._solarSun.set(solar.x, solar.y, solar.z), solarMix).normalize();
-    const tint = (x: number, y: number, night: number) =>
-      this._c1.setHex(x).lerp(this._c2.setHex(y), mix).lerp(this._c2.setHex(night), 1 - this.skyDaylight).getHex();
-    this.applyWeatherLighting({
-      ...b,
-      top: tint(a.top, b.top, 0x071227), horizon: tint(a.horizon, b.horizon, 0x192a46),
-      bottom: tint(a.bottom, b.bottom, 0x101b2c), sea: tint(a.sea, b.sea, 0x142437),
-      fog: tint(a.fog, b.fog, 0x162638),
-      fogNear: light(a.fogNear, b.fogNear), fogFar: light(a.fogFar, b.fogFar),
-      sunColor: this._c1.setHex(a.sunColor).lerp(this._c2.setHex(b.sunColor), mix).lerp(this._c2.setHex(0xff995e), solar.warm * solarMix * 0.85).getHex(),
-      sunIntensity: light(a.sunIntensity, b.sunIntensity) * this.dayMix,
-      ambient: lerp(0.36, light(a.ambient, b.ambient), this.skyDaylight),      // 46.01：夜裡的環境光 ×3（0.12 → 0.36）
-      envMul: light(a.envMul, b.envMul), rain: light(a.rain, b.rain),
-      cloud: { ...b.cloud, lit: tint(a.cloud.lit, b.cloud.lit, 0x345070) },
-    }, sun);
+    this.applyWeatherLighting(sky.w, this._solarSun.copy(sky.sun));
     // 45.28（導演：機體受光、反射的色溫和場景、天空不一樣）：環境反射圖原本只在換天氣時重畫（黃昏時機體還在反射中午的藍天、白色太陽）。
     //   改成天色、太陽方向或顏色變了就重畫（最多每 0.4 秒一次；一張 256×128 的天空 + PMREM，約 2～3 ms）
     { const w = this.weather, now = performance.now();
@@ -2408,16 +2393,15 @@ export class WorldView {
     { // 第 45.22 版（使用者：夜裡雲被月光照亮、地面卻全黑，光線不一致）：夜裡的直射光改由月亮來——照亮島、海面與機體，有月光的影子。
       //   太陽在 −6° 以下才開始，−12° 完全換成月光；月亮越低越弱；陰雨被雲擋住大半。強度是白天直射光的 MOON_GROUND 倍【提案】
       const sEl = Math.asin(clamp(this.sunDir.y, -1, 1)) / DEG, moon = NIGHT_SKY.uNightMoon.value as THREE.Vector3;
-      const tN = clamp((-6 - sEl) / 6, 0, 1), up = clamp((moon.y - 0.01) / 0.2, 0, 1);
-      const mw = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up) * solarMix * (1 - 0.8 * this.cgStorm);
+      const ml = moonLight(this.sunDir.y, moon, solarMix, this.cgStorm, MOON_GROUND.value), mw = ml.mw;
       // 第 45.24 版（使用者：雲影也要投到地面；雲影裡不該有日光／月光的反光）：太陽 −4° 以下（太陽的雲影在 4° 以下本來就是 0），
       //   雲影改沿月亮的方向投影，強度跟著月光（−6°～−12° 漸強、月亮越低越弱）。白天照舊沿太陽
-      if (sEl < -4 && moon.y > 0.01) { this.csDir.copy(moon).normalize(); this.csK = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up); }
+      if (sEl < -4 && moon.y > 0.01) { this.csDir.copy(moon).normalize(); this.csK = ml.k; }
       else { this.csDir.copy(this.sunDir); this.csK = 1; }
       if (mw > 0.001) {
         this.lightDir.copy(moon).normalize();
-        this.sun.color.setRGB(0.55, 0.68, 1.0);
-        this.sun.intensity = Math.max(this.sun.intensity, MOON_GROUND.value * SUN_K * Math.PI * mw);
+        this.sun.color.copy(ml.color);
+        this.sun.intensity = Math.max(this.sun.intensity, ml.intensity);
         this.sunBaseI = this.sun.intensity; this.sunBaseCol.copy(this.sun.color);
       }
     }
@@ -2449,12 +2433,10 @@ export class WorldView {
     else this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
     this.skyUniforms.sunDir.value.copy(this.sunDir);
     // 光源與霧的顏色以線性色彩設定（畫面輸出為 sRGB）
-    this.sun.color.setHex(w.sunColor).convertSRGBToLinear(); this.sun.intensity = w.sunIntensity * SUN_K * Math.PI; this.sunBaseI = this.sun.intensity; this.sunBaseCol.copy(this.sun.color);      // r170：光源強度為物理單位，乘 π 才和原本一樣亮
-    this.hemi.intensity = w.ambient * AMB_K * Math.PI;
-    this.hemi.color.setHex(w.horizon).convertSRGBToLinear(); this.hemi.groundColor.setHex(w.sea).convertSRGBToLinear();
-    // 第 42.12 版（使用者指定）：陰雨天氣（有下雨的天氣）的日光與環境光降到 70%
-    const dim = 1 - 0.3 * w.rain;
-    this.sun.intensity *= dim; this.sunBaseI = this.sun.intensity; this.hemi.intensity *= dim;
+    // 46.xx：日光、天光的值由 skyLight.sceneLights 算（測試用同一個函式）；天光的顏色帶地平線暖色（和環境反射圖同一個）
+    const L = sceneLights(w, this.sunDir.y, this.skyGlow), dim = L.dim;
+    this.sun.color.copy(L.sunCol); this.sun.intensity = L.sunI; this.sunBaseI = this.sun.intensity; this.sunBaseCol.copy(this.sun.color);
+    this.hemi.intensity = L.hemiI; this.hemi.color.copy(L.hemiSky); this.hemi.groundColor.copy(L.hemiGround);
     this.lightDir.copy(this.sunDir);      // 第 45.22 版：直射光的方向（夜裡改成月亮，見 transitionWeather）
     for (const k of ['top', 'horizon', 'bottom'] as const) (this.skyUniforms[k].value as THREE.Color).multiplyScalar(dim);      // 一般立體雲模式的天空也暗一些
     // 地形與海面不經過色調對應：直射光加強、環境光減弱後，用材質亮度補償，讓「平地在陽光下」的亮度與原本相同，
@@ -2564,7 +2546,7 @@ export class WorldView {
     if (++this.freeTick % 60 === 0) for (const o of [this.bodyWater3?.group, this.oWater3?.group, this.oWalls3?.group, this.oIWalls3?.group]) freeGroupAfterUpload(o);
     this.sky.position.copy(cam.position);
     // 45.28：機體補光 = 天光 × 1.6 ＋ 日光 × 0.4（SKIN_FILL.k 可整體調整）（跟著時間、天氣、色溫）【提案】
-    SKIN_FILL.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 1.6).add(_fillC.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.4)).multiplyScalar(SKIN_FILL.k);
+    skinFill(SKIN_FILL.value, this.hemi.color, this.hemi.intensity, this.sun.color, this.sun.intensity, SKIN_FILL.k);
     if (this.patchQ) this.stepPatches();
     if (terrainMap() === 'D03' && !this.city) {
       this.city = new CityBuildings((m) => { m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m); });
