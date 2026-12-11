@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx（導演：觀音山隧道南北兩端的台64 好好修好）：兩端縱斷面的設計，產生 src/world/d03T64EndsData.ts。
+"""46.69（導演：觀音山隧道南北兩端的台64 好好修好）：兩端縱斷面的設計，產生 src/world/d03T64EndsData.ts。
 輸入：t64_ends_sample.ts 的取樣 JSON（OSM 中心線每 4 m 一點、畫出來的地形、是不是橋、原本的線）。
 設計（每個方向一條，從洞口往外到接點；變數 = 每 4 m 的路面高，凸的分段二次函數，半光滑牛頓法，見 solve）：
   - 平順：相鄰兩段坡度差的平方和最小（豎曲線）。坡度上限 GMAX_N（北端 7%）／GMAX_S（南端 6.5%）。
@@ -178,7 +178,7 @@ def main():
         report['regrade_' + R['tag']] = {'from': cur, 'to': float(T), 'k0': int(k0), 'len': float(L), 'slope0': float(2 * a * L)}
         print('regrade', R['tag'], report['regrade_' + R['tag']])
     data = {'drop': [d['sig'] for d in S['drop']], 'regrade': regrade, 'lines': [{k: v for k, v in L.items() if k != 'chain'} for L in lines]}
-    hdr = ('/**\n * tools/d03_roads/t64_ends_design.py 產生（46.xx）：觀音山隧道兩端的台64 新縱斷面（見 d03T64Ends.ts）。\n'
+    hdr = ('/**\n * tools/d03_roads/t64_ends_design.py 產生（46.69）：觀音山隧道兩端的台64 新縱斷面（見 d03T64Ends.ts）。\n'
            ' *   drop = 拿掉的原本的線 [點數, 頭 x, z, 尾 x, z]；regrade = 改高度的線（觀音山交流道匝道 S283 尾端）；\n'
            ' *   lines = 新線（pts = [x, z, 路面高, 地面高] × n；wall 1 = 平面路段路堤、0 = 橋；reach = 底下壓地形的範圍）\n */\n')
     ts = hdr + 'export const T64_DATA: { drop: number[][]; regrade: { sig: number[]; pts: number[] }[]; lines: { w: number; wall: number; reach: number; pts: number[] }[] } = ' + json.dumps(data, separators=(',', ':')) + ';\n'

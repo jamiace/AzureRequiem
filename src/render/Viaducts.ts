@@ -884,7 +884,7 @@ export class Viaducts {
       // 側面與底面（箱型梁：底部比橋面窄一點）
       const bw = hw * 0.78, bwB = hwB * 0.78;
       if (l.wall) {
-        // 46.xx（觀音山隧道五股端的台64 平面路段，d03T64Ends.ts）：路堤——兩側擋土牆從路面邊一路到地面下 1 m（不是箱型梁＋橋墩）
+        // 46.69（觀音山隧道五股端的台64 平面路段，d03T64Ends.ts）：路堤——兩側擋土牆從路面邊一路到地面下 1 m（不是箱型梁＋橋墩）
         const wb = (s: number[], x: number, z: number, y: number, o: number) => Math.min(y - TH, gy(x + s[0] * o, z + s[1] * o, y - TH) - 1);
         if (!cR) { const b0 = wb(s0, x0, z0, ya, hw), b1 = wb(s1, x1, z1, yb, hwB); G.face(L0(s0, x0, z0, ya, hw), L0(s1, x1, z1, yb, hwB), L0(s1, x1, z1, b1, hwB), L0(s0, x0, z0, b0, hw), [0, 0], [L, 0], [L, b1 - yb], [0, b0 - ya], P_CONC, SP); }
         if (!cL) { const b0 = wb(s0, x0, z0, ya, -hw), b1 = wb(s1, x1, z1, yb, -hwB); G.face(L0(s0, x0, z0, b0, -hw), L0(s1, x1, z1, b1, -hwB), L0(s1, x1, z1, yb, -hwB), L0(s0, x0, z0, ya, -hw), [0, b0 - ya], [L, b1 - yb], [L, 0], [0, 0], P_CONC, SN); }
@@ -904,10 +904,10 @@ export class Viaducts {
         G.face(A(s0, x0, z0, ya, Math.min(o0, o1), H), A(s1, x1, z1, yb, Math.min(p0, p1), H), A(s1, x1, z1, yb, Math.max(p0, p1), H), A(s0, x0, z0, ya, Math.max(o0, o1), H), [0, H], [L, H], [L, H], [0, H], P_PARAPET, UP);
       }
       // 橋墩（含帽梁）。淡江大橋主橋的兩條車道（main = 2）由 buildMain 放橋墩
-      if (l.main !== 2 && l.main !== 3 && !l.wall) for (let d = Math.ceil((lastPier + PIER) - a0); a0 + d <= a1; d += PIER) {      // 46.xx：路堤（wall）不放橋墩
+      if (l.main !== 2 && l.main !== 3 && !l.wall) for (let d = Math.ceil((lastPier + PIER) - a0); a0 + d <= a1; d += PIER) {      // 46.69：路堤（wall）不放橋墩
         const t = d / L, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, y = y0 + (y1 - y0) * t, g = g0 + (g1 - g0) * t;
         lastPier = a0 + d;
-        if (l.reach ? y - Math.min(gy(x, z, g), g) < TH + 0.4 : y - g < 4) continue;      // 46.xx：d03T64Ends 的新線看畫出來的地形（旁邊另一個方向的路塹會把地形壓低），箱型梁底下有空隙就放橋墩
+        if (l.reach ? y - Math.min(gy(x, z, g), g) < TH + 0.4 : y - g < 4) continue;      // 46.69：d03T64Ends 的新線看畫出來的地形（旁邊另一個方向的路塹會把地形壓低），箱型梁底下有空隙就放橋墩
         const gr = g < 0.3 ? -8 : Math.min(gy(x, z, g), g) - 1;
         const yaw = Math.atan2(s0[0], s0[1]);
         const pw = rail ? 2.2 : Math.min(4.6, hw * 0.36);

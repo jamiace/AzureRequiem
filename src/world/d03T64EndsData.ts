@@ -1,5 +1,5 @@
 /**
- * tools/d03_roads/t64_ends_design.py 產生（46.xx）：觀音山隧道兩端的台64 新縱斷面（見 d03T64Ends.ts）。
+ * tools/d03_roads/t64_ends_design.py 產生（46.69）：觀音山隧道兩端的台64 新縱斷面（見 d03T64Ends.ts）。
  *   drop = 拿掉的原本的線 [點數, 頭 x, z, 尾 x, z]；regrade = 改高度的線（觀音山交流道匝道 S283 尾端）；
  *   lines = 新線（pts = [x, z, 路面高, 地面高] × n；wall 1 = 平面路段路堤、0 = 橋；reach = 底下壓地形的範圍）
  */

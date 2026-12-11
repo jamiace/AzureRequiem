@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""46.xx：觀音山隧道兩端台64 的縱斷面圖（PNG）與數據。輸入 t64_profile.ts 的 JSON。
+"""46.69：觀音山隧道兩端台64 的縱斷面圖（PNG）與數據。輸入 t64_profile.ts 的 JSON。
 用法：python -I t64_plot.py PROFILE_JSON END(N|S) TITLE OUT_PNG [METRICS_JSON]
 圖：每個方向一格——上：路面高（依種類上色）、路面寬內最高的地形、路中心地形、洞口、封閉段起點、OSM 的橋；下：坡度（20 m 弦）。
 數據（洞口外到接點＋隧道露天段）：最大坡度、20 m 內最大坡度變化、台階（4 m 內高差 > 1 m）、重疊的路面（同一點兩層路面高差 0.3～8 m）、
@@ -30,7 +30,7 @@ def metrics(C):
     clr = min((p['y'] - p['gd'] for p in out), default=None)
     clrC = min((p['y'] - p['g'] for p in out), default=None)
     fill = max((p['y'] - p['g'] for p in out if p['k'] in ('Sw', 'Sh', 'G', 'P')), default=None)
-    gap = sum(1 for p in out if p['k'] == 'S' and 2.5 < p['y'] - p['g'] < (2.6 if p.get('rch') else 4.0))      # 箱型梁底下有空隙、又沒有橋墩（離地 < 4 m 不放橋墩；46.xx 新線 < 2.6 m）
+    gap = sum(1 for p in out if p['k'] == 'S' and 2.5 < p['y'] - p['g'] < (2.6 if p.get('rch') else 4.0))      # 箱型梁底下有空隙、又沒有橋墩（離地 < 4 m 不放橋墩；46.69 新線 < 2.6 m）
     o0 = next((p for p in sm if p['s'] <= 0 and p['s'] > -4.1 and p['y'] is not None), None)
     pm = abs(o0['y'] - C['portal'][2]) if o0 else None
     cd = [p['cd'] - 0.6 - p['y'] for p in sm if p['k'] in ('To', 'Tc') and p.get('cd') is not None and p['s'] < C['cut'] + 20]
