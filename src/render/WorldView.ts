@@ -611,7 +611,7 @@ export class WorldView {
   private weatherFrom = 'clear';
   private weatherTo = 'clear';
   private dayMix = 1;
-  /** 46.xx：地平線暖色的權重（skyLight.skyBlend 的 glow；天氣預設的太陽 = 1） */
+  /** 46.64：地平線暖色的權重（skyLight.skyBlend 的 glow；天氣預設的太陽 = 1） */
   private skyGlow = 1;
   private _solarSun = new THREE.Vector3();
   private weatherValue(values: Record<string, number>, fallback: number) {
@@ -632,7 +632,7 @@ export class WorldView {
   private updateEnvironment() {
     if (!this.renderer || !this.weather) return;
     // 45.28：太陽低的時候，地平線一圈帶太陽的色溫（畫面上的天空是體積大氣算的，黃昏時地平線是橘的；預設的天色表只有藍灰）【提案】最多混 45%
-    //   46.xx：參數由 skyLight.envParams 算（和環境光同一個地平線色；暖色依 glow，太陽在地平線附近時也有）
+    //   46.64：參數由 skyLight.envParams 算（和環境光同一個地平線色；暖色依 glow，太陽在地平線附近時也有）
     const e = envParams(this.weather, this.sunDir.y, this.skyGlow);
     const rt = buildSkyEnvironment(this.renderer, e.top, e.horizon, e.bottom, this.sunDir, e.sunHex, e.sunI, e.skyMul, this.envRT);
     if (this.envRT && this.envRT !== rt) this.envRT.dispose();      // 45.62：同一個緩衝重複使用
@@ -2355,7 +2355,7 @@ export class WorldView {
     U_D3LAMP.value = d03LampForHour(hour);      // 45.28：路燈 18:00 亮、06:00 熄
     const a = WEATHER[from], b = WEATHER[to];
     this.weatherFrom = from; this.weatherTo = to; this.weatherMix = mix;
-    // 46.xx（導演：「日出跟黃昏，飛機還在用夜晚的光線，有夠不搭」）：天色、日光、天光、環境反射全部由 skyLight.skyBlend 依太陽仰角連續算出
+    // 46.64（導演：「日出跟黃昏，飛機還在用夜晚的光線，有夠不搭」）：天色、日光、天光、環境反射全部由 skyLight.skyBlend 依太陽仰角連續算出
     //   （直射日光照大氣透射，越低越橘紅；天光 −6°～+8° 從夜晚深藍換成白天天色，帶地平線暖色）
     const sky = skyBlend(a, b, mix, hour, solarMix), solar = sky.solar;
     const el = lerp(a.sunElev, b.sunElev, mix) * DEG;
@@ -2433,7 +2433,7 @@ export class WorldView {
     else this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
     this.skyUniforms.sunDir.value.copy(this.sunDir);
     // 光源與霧的顏色以線性色彩設定（畫面輸出為 sRGB）
-    // 46.xx：日光、天光的值由 skyLight.sceneLights 算（測試用同一個函式）；天光的顏色帶地平線暖色（和環境反射圖同一個）
+    // 46.64：日光、天光的值由 skyLight.sceneLights 算（測試用同一個函式）；天光的顏色帶地平線暖色（和環境反射圖同一個）
     const L = sceneLights(w, this.sunDir.y, this.skyGlow), dim = L.dim;
     this.sun.color.copy(L.sunCol); this.sun.intensity = L.sunI; this.sunBaseI = this.sun.intensity; this.sunBaseCol.copy(this.sun.color);
     this.hemi.intensity = L.hemiI; this.hemi.color.copy(L.hemiSky); this.hemi.groundColor.copy(L.hemiGround);

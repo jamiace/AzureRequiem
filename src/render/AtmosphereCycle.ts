@@ -118,7 +118,7 @@ export class AtmosphereCycle {
 function ease(t: number) { return t * t * (3 - 2 * t); }
 
 /**
- * 46.xx（導演：「日出跟黃昏，飛機還在用夜晚的光線，有夠不搭」）：太陽光穿過大氣剩下多少（RGB），和天空（Takram／Bruneton 大氣）同一組係數：
+ * 46.64（導演：「日出跟黃昏，飛機還在用夜晚的光線，有夠不搭」）：太陽光穿過大氣剩下多少（RGB），和天空（Takram／Bruneton 大氣）同一組係數：
  *   瑞利散射 (5.802, 13.558, 33.1)e-3／km、高度尺度 8 km；米氏消光 4.44e-3／km、1.2 km；臭氧吸收 (0.65, 1.881, 0.085)e-3／km（10～40 km 的三角分布）；
  *   地球半徑 6360 km、大氣頂 6420 km。沿太陽方向從 0.5 km 高積分光學厚度（Bruneton 的 ComputeOpticalLengthToTopAtmosphereBoundary 同一個做法）。
  *   太陽越低越紅、越暗，連續變化；以前日光用「太陽仰角 0°～22° 平滑升起」的強度，顏色到地平線反而變白（暖色乘上強度），和天空對不上
