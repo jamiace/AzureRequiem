@@ -6,12 +6,11 @@
 - 原始碼：`D:\Azure_Requiem\source`（本機 git，無遠端）
 - 已部署的遊戲：`D:\Azure_Requiem`（`index.html`、`assets\`、`assets_local\photo17o\` 外圈航照）
 - 舊版 html 存檔：`D:\Azure_Requiem\versions\<版號>.html`（只是存檔，放在子資料夾裡無法直接玩）
-- 線上網址（Cloudflare R2）：https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/index.html
-- 正式網址（準備中）：https://acehighlander.com/azure_requiem/ — 由 Worker `azr-site`（原始碼 `worker\azr-site\`）從同一個 R2 bucket 讀檔，舊的 r2.dev 網址照常可用。
-  - 狀態（2026-12-11）：acehighlander.com 還沒加進 Cloudflare（名稱伺服器仍是 GoDaddy 的 ns07／ns08.domaincontrol.com），Worker 還沒部署。
-  - 部署：zone 生效、apex 有一筆 Proxied 的 DNS 紀錄後，在 `worker\azr-site` 執行 `node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js deploy`。路由只有 `acehighlander.com/azure_requiem*`。
-  - 規則：`/azure_requiem` 301 → `/azure_requiem/`；`/azure_requiem/` → `index.html`；其他去掉前綴讀 R2 同名檔；沿用物件的 Content-Type、Cache-Control，index.html 一律 no-cache；支援 HEAD、Range（單一範圍）、If-None-Match；找不到 404。
-  - 行為測試：`node worker\azr-site\test.mjs <網址>`（本機用 `wrangler dev --local --persist-to <暫存>` 先放測試檔；用完關掉 wrangler／workerd）。
+- **正式網址：https://acehighlander.com/azure_requiem/**（2026-12-11 起）。舊網址 https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/index.html 保留可用，兩個讀的是同一個 R2 bucket `azure-requiem`。
+  - 掛法：Cloudflare zone acehighlander.com（名稱伺服器 perla／stanley.ns.cloudflare.com）＋ Worker `azr-site`（原始碼 `worker\azr-site\`），路由只有 `acehighlander.com/azure_requiem*`，網域其他路徑不經過它。根網域的 DNS 是導演在後台設的，不要動。
+  - Worker 規則：`/azure_requiem` 301 → `/azure_requiem/`；`/azure_requiem/` → `index.html`；其他去掉前綴讀 R2 同名檔；沿用物件的 Content-Type、Cache-Control，index.html 一律 no-cache；支援 HEAD、Range（單一範圍）、If-None-Match；找不到 404。
+  - 改 Worker 後重新部署：在 `worker\azr-site` 執行 `node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js deploy`，部署前先 `node worker\azr-site\test.mjs` 對本機 `wrangler dev --local --persist-to <暫存>` 測（用完關掉 wrangler／workerd）。平常發布遊戲不用重新部署 Worker：傳上 R2 就生效。
+  - Cloudflare 會在 HTML 回應裡插入 Web Analytics 的 beacon 指令碼（約 367 bytes，有時有、有時沒有），HTML 也就沒有 Content-Length。所以 HTML 的大小要用 `Range: bytes=0-0` 回應的 Content-Range 總長來比對，不是 bug。
   - 遊戲裡的路徑全部是相對路徑（`./assets/...`、`sound/...`），掛在子路徑下不用改；新增程式時不要用 `/` 開頭的路徑（只有本機測試用的 `/__hw`、`/__azr_report` 例外）。
 - `assets\` 不進本機 git（太大）；`azr-src-46.39.zip` 是原始素材的備份，要保留
 
@@ -23,7 +22,8 @@
 5. 用 `%TEMP%\r2up` 裡的 wrangler（`node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js`，已登入，不要登出）把有變動的檔和 `versions\<新版號>.html` 傳到 R2 bucket `azure-requiem`：
    `r2 object put azure-requiem/<相對路徑> --file <檔> --remote --content-type <類型>`
    類型依副檔名：html→`text/html; charset=utf-8`、js→`text/javascript`、json→`application/json`、wasm→`application/wasm`、ktx2→`image/ktx2`、png→`image/png`、jpg→`image/jpeg`、webp→`image/webp`、glb→`model/gltf-binary`、mp3→`audio/mpeg`、ico→`image/x-icon`、其他→`application/octet-stream`。`index.html` 加 `--cache-control "no-cache"`。
-   傳完逐檔 HEAD 比對大小（網址路徑每段要 URL 編碼）。
+   傳完驗證：`python -I tools\deploy-check.py`，會對所有部署檔（index.html、assets、assets_local、versions、models、music、sound、voice、head、icon、favicon）到正式網址打 HEAD，比對狀態碼、Content-Type、大小，要全部通過（`models/CREDITS.md` 沒上傳、404 可以）。另外要確認 `https://acehighlander.com/azure_requiem/` 回 200、Cache-Control 是 no-cache，而且版號是新的。
+   `assets_local\` 底下新加的檔也要傳（46.57 的 `photo_tiers\` 曾經漏傳，2026-12-11 補上）。
 6. 本機 git commit，訊息寫版本號。
 7. 不要印出或存下任何 token。
 
