@@ -1,4 +1,4 @@
-// 46.56：用 three 附的 Basis 轉碼器把 KTX2 某一層解成 RGBA（給工具用：組遠景層、檢查色差）
+// 46.57：用 three 附的 Basis 轉碼器把 KTX2 某一層解成 RGBA（給工具用：組遠景層、檢查色差）
 const fs = require('fs'), path = require('path'), os = require('os');
 const B = path.join(__dirname, '..', '..', 'node_modules', 'three', 'examples', 'jsm', 'libs', 'basis');
 let M = null;

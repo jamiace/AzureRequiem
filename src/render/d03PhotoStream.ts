@@ -13,7 +13,7 @@ import { F_I0, F_J0, F_NI, F_NJ, F_URLS } from './d03PhotoFarUrls';
  *   46.24c（ROG：uniform 陣列動態索引那版，著色器第一次編譯 14 秒）：「環狀視窗」——塊 (i, j) 固定放在第 (i mod W) + W (j mod W) 層；
  *     著色器只要視窗原點與「已載入」位元，不用查表。
  *
- * 46.56（導演 12-11 航照分級：依每 2 km 格的建成區比例分級；分區規劃與產生工具見 tools/d03_tiers）：
+ * 46.57（導演 12-11 航照分級：依每 2 km 格的建成區比例分級；分區規劃與產生工具見 tools/d03_tiers）：
  *   - 0.5 m（z18，2,016 m 一塊，4×4 視窗）：九處（三重會議中心、五股新城一帶、區域3、清大一帶、信義區、福和國中一帶、松山、桃園、新竹基地），
  *       範圍＝分區規劃（tools/d03_tiers/z18.py）。塊內 0.5 m 範圍以外已換成底下那一級的 z17 內容、交界往內 40 m 漸變，
  *       色彩對齊 z17（畫面上乘同一個 Q_GAIN），所以著色器不用再知道範圍：有載入的塊直接蓋上去。外圈的塊在 assets_local/photo_tiers（p_*）。
@@ -25,7 +25,7 @@ import { F_I0, F_J0, F_NI, F_NJ, F_URLS } from './d03PhotoFarUrls';
  *   顯示卡記憶體：陣列 16＋25＋25＝66 層（原本 41 層），每層 2048² BC7 含 mip 約 5.6 MB → 多約 140 MB。
  */
 export const Q_W = 5, Q_SLOTS = Q_W * Q_W, Q_FADE = 8000;
-/** 46.56：x＝遠景層第一層、y＝遠景開關、z＝z17 開關 */
+/** 46.57：x＝遠景層第一層、y＝遠景開關、z＝z17 開關 */
 export const U_D3QA = { value: new THREE.Vector4(0, 0, 0, 0) };
 /** 資料範圍 [x0, z0, x1, z1]（邊上淡出） */
 export const U_D3QB = { value: new THREE.Vector4(Q_BOX[0], Q_BOX[1], Q_BOX[2], Q_BOX[3]) };
@@ -33,11 +33,11 @@ export const U_D3QB = { value: new THREE.Vector4(Q_BOX[0], Q_BOX[1], Q_BOX[2], Q
 export const U_D3QG = { value: new THREE.Vector4(Q_GAIN[0], Q_GAIN[1], Q_GAIN[2], 0) };
 /** z17 視窗原點 (i0, j0)、已載入位元（0–12、13–24） */
 export const U_D3QI = { value: new THREE.Vector4(-99, -99, 0, 0) };
-/** 46.56：z17 視窗 25 格的等級（每格 2 位元：0＝1.1 m、1＝2.2 m、2＝4 m／沒有；x：0–11、y：12–23、z：24） */
+/** 46.57：z17 視窗 25 格的等級（每格 2 位元：0＝1.1 m、1＝2.2 m、2＝4 m／沒有；x：0–11、y：12–23、z：24） */
 export const U_D3QT = { value: new THREE.Vector4(0, 0, 0, 0) };
 /** z18 視窗原點 (i0, j0)、已載入位元（16 位元）、開關 */
 export const U_D3RI = { value: new THREE.Vector4(-99, -99, 0, 0) };
-/** 46.56：遠景視窗原點 (i0, j0)、已載入位元（0–12、13–24） */
+/** 46.57：遠景視窗原點 (i0, j0)、已載入位元（0–12、13–24） */
 export const U_D3FI = { value: new THREE.Vector4(-99, -99, 0, 0) };
 /** 地形材質要掛的 uniform（本體 d03GeoUniforms、外圈 OuterTerrain 共用） */
 export const photoStreamUniforms = () => ({ uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QB: U_D3QB, uD3QG: U_D3QG, uD3QT: U_D3QT, uD3RI: U_D3RI, uD3FI: U_D3FI });
@@ -52,7 +52,7 @@ const FG_ = Q_G * F_CELL / (Q_T - 2 * Q_G), FSPAN = Q_T * F_CELL / (Q_T - 2 * Q_
 export const D03_PHOTO_STREAM_GLSL = `
 uniform vec4 uD3QI; uniform vec4 uD3QA; uniform vec4 uD3QB; uniform vec4 uD3QG; uniform vec4 uD3QT; uniform vec4 uD3RI; uniform vec4 uD3FI;
 float d3Bit(vec4 U, float sl) { float bits = sl < 12.5 ? U.z : U.w, b = sl < 12.5 ? sl : sl - 13.0; return mod(floor(bits / exp2(b)), 2.0); }
-// 46.56：z17 視窗內某格的等級（0、1、2）；視窗外回傳 -1
+// 46.57：z17 視窗內某格的等級（0、1、2）；視窗外回傳 -1
 float d3QTier(vec2 c) {
   vec2 w = c - uD3QI.xy;
   if (w.x < 0.0 || w.y < 0.0 || w.x > ${f1(Q_W - 0.5)} || w.y > ${f1(Q_W - 0.5)}) return -1.0;
@@ -60,7 +60,7 @@ float d3QTier(vec2 c) {
   float v = sl < 11.5 ? uD3QT.x : (sl < 23.5 ? uD3QT.y : uD3QT.z), b = sl < 11.5 ? sl : (sl < 23.5 ? sl - 12.0 : 0.0);
   return mod(floor(v / exp2(2.0 * b)), 4.0);
 }
-// 46.56：取樣最細只到 exp2(lm) 個像素（兩個方向的導數各自放大到至少這麼長，非等向過濾也不會讀到更細的層）
+// 46.57：取樣最細只到 exp2(lm) 個像素（兩個方向的導數各自放大到至少這麼長，非等向過濾也不會讀到更細的層）
 vec3 d3TexMin(vec3 uv, vec2 gx, vec2 gy, float lm) {
   float m = exp2(lm) / ${f1(Q_T)}, lx = max(length(gx), 1e-9), ly = max(length(gy), 1e-9);
   return textureGrad(tD3P, uv, gx * max(1.0, m / lx), gy * max(1.0, m / ly)).rgb;
@@ -87,7 +87,7 @@ vec3 d3Photo17(vec2 xz, vec3 s, float dc) {
   float sl = m.x + ${f1(Q_W)} * m.y;
   if (d3Bit(uD3QI, sl) < 0.5) return s;
   vec2 r = xz - c * ${f1(Q_CELL)};
-  // 46.56：等級交界：較細的一側在 400 m 內逐漸夾到鄰格的等級（鄰格看視窗裡的等級表，不管有沒有載入）
+  // 46.57：等級交界：較細的一側在 400 m 內逐漸夾到鄰格的等級（鄰格看視窗裡的等級表，不管有沒有載入）
   float lm = t0;
   for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) {
     if (di == 0 && dj == 0) continue;
@@ -138,7 +138,7 @@ const nm = (p: string, i: number, j: number) => `${p}_${i}_${j}`.replace(/-/g, '
 
 /**
  * 46.39：外圈（本體格子以外）的航照放在遊戲資料夾的 assets_local/（不進 git，只在導演本機）；有 list.json 才用，讀不到就只有本體。
- * 46.56：分級後的外圈航照在 assets_local/photo_tiers/：list.json 的 q（1.1 m）、r（2.2 m）、f（遠景 4 m）、p（0.5 m z18）。
+ * 46.57：分級後的外圈航照在 assets_local/photo_tiers/：list.json 的 q（1.1 m）、r（2.2 m）、f（遠景 4 m）、p（0.5 m z18）。
  *   沒有這個資料夾時退回舊的 photo17o（全部當 1.1 m）。
  */
 export const OUTER_TIERS_DIR = './assets_local/photo_tiers/', OUTER17_DIR = './assets_local/photo17o/';
@@ -162,7 +162,7 @@ const R_MAP = new Map<number, string>();
 PHOTO_URLS.forEach((u, k) => { if (u) R_MAP.set(KEY(PHOTO_CELLS[2 * k], PHOTO_CELLS[2 * k + 1]), u); });
 const Z18 = mkStream(R_W, R_CELL, PHOTO_T, 3, (i, j) => R_MAP.get(KEY(i, j)) ?? OP.get(nm('p', i, j)), U_D3RI);
 
-/** 46.56：遠景（4 m）：塊 (i, j) 管 [i × 16128, (i + 1) × 16128) */
+/** 46.57：遠景（4 m）：塊 (i, j) 管 [i × 16128, (i + 1) × 16128) */
 const ZF = mkStream(F_W, F_CELL, Q_T, 2, (i, j) => {
   const a = i - F_I0, b = j - F_J0;
   if (a >= 0 && b >= 0 && a < F_NI && b < F_NJ && F_URLS[b * F_NI + a]) return F_URLS[b * F_NI + a];
@@ -236,7 +236,7 @@ function syncBits(S: Stream) {
 /**
  * 46.36（ROG 逐幀追蹤 spike36：每跨過一格就有 3～4 幀 48～67 ms，最慢都是 compressedTexSubImage3D 一次傳整層）：
  *   新的一塊自己用 WebGL 分條上傳：最大的 mip 切成 256 列一條，每幀最多約 4 MB，整層傳完才打開著色器的「已載入」位元。
- * 46.56（記憶體）：陣列第一次上傳只傳全 0（d03Tex 各層共用同一塊全 0 的記憶體，傳完就丟），不再在 CPU 端留 66 層的鏡像；
+ * 46.57（記憶體）：陣列第一次上傳只傳全 0（d03Tex 各層共用同一塊全 0 的記憶體，傳完就丟），不再在 CPU 端留 66 層的鏡像；
  *   在那之前讀到的塊先排隊，第一次上傳後那一幀全部傳完（讀取畫面），之後照舊每幀 4 MB。
  *   2.2 m 郊區塊（1024²）的第 l 層放到陣列的第 l + 1 層。
  */
@@ -258,7 +258,7 @@ function glReady() {
 }
 function place(S: Stream, key: number, t: THREE.CompressedTexture) {
   const mm = t.mipmaps as any[], w = (t.image as any).width as number;
-  const lo = Math.round(Math.log2(S.tile / w));      // 46.56：從陣列的第幾層開始放（2.2 m 郊區塊 = 1）
+  const lo = Math.round(Math.log2(S.tile / w));      // 46.57：從陣列的第幾層開始放（2.2 m 郊區塊 = 1）
   const okLo = S === Z17 ? lo === 0 || lo === 1 : lo === 0;
   if (!arr || !inWin(S, key) || t.format !== fmt || !okLo || mm.length !== nMip - lo || mm[0].data.length !== mipLen[lo]) { t.dispose(); return; }
   const k = slotOf(S, key), L = S.base + k;

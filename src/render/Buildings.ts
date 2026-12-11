@@ -48,7 +48,7 @@ const CHUNK = 2016;
  * 46.53（導演 2026-12-10：建築 LOD 依區域精緻度分層；不可一刀切淡出，2,500 m、6 km 高空看市區建築都要在）：
  *   取代 45.28 的「高樓 14 km、矮房子 8 km 抖動淡出」與 45.31 的「3 km 外換遠景版本、小建築不畫」。
  *   區域等級（對應航照分區，regionTier）：
- *     0 = 0.5 m 高精度區（46.56 起＝實際是 0.5 m 航照的 100 m 格，d03PhotoMeta 的 PHOTO05_RUNS：分區規劃的九區）：LOD1 → LOD2 → LOD3
+ *     0 = 0.5 m 高精度區（46.57 起＝實際是 0.5 m 航照的 100 m 格，d03PhotoMeta 的 PHOTO05_RUNS：分區規劃的九區）：LOD1 → LOD2 → LOD3
  *     1 = 1.1 m 市區（z17 航照範圍 Q_BOX：台北盆地、桃園…；加上基隆、新竹細部區）：LOD2 → LOD3
  *     2 = 其他（外圈郊區、山區）：近處 LOD2、其餘 LOD3
  *   各層：
@@ -68,7 +68,7 @@ const RDY_N = 256, RDY_O = 128;      // tLodRdy：建築塊格號 −128～127
 /** 基隆、新竹細部區（d03Keelung.ts、d03Hsinchu.ts 的 X0、Z0、TILE × NTX、NTZ）：國土測繪中心航照的市區，算等級 1 */
 const TIER1_EXTRA = [[64800, 2048, 64800 + 2048 * 7, 2048 + 2048 * 9], [-91136, 76800, -91136 + 2048 * 9, 76800 + 2048 * 9]];
 /** 46.53：(x, z) 的區域精緻度等級（0 = 0.5 m 高精度區、1 = 1.1 m 市區、2 = 其他） */
-/** 46.56：0.5 m 格的查表（列 → 該列各段 [起欄, 迄欄]），第一次用到時由 PHOTO05_RUNS 建 */
+/** 46.57：0.5 m 格的查表（列 → 該列各段 [起欄, 迄欄]），第一次用到時由 PHOTO05_RUNS 建 */
 let P05: Map<number, number[]> | null = null;
 function in05(x: number, z: number): boolean {
   if (!P05) { P05 = new Map(); for (let k = 0; k < PHOTO05_RUNS.length; k += 3) { const a = P05.get(PHOTO05_RUNS[k]); if (a) a.push(PHOTO05_RUNS[k + 1], PHOTO05_RUNS[k + 2]); else P05.set(PHOTO05_RUNS[k], [PHOTO05_RUNS[k + 1], PHOTO05_RUNS[k + 2]]); } }
