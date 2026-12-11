@@ -677,8 +677,8 @@ _dev/、_p4299/、_p4321/、_t4520.html、perf_old.html   舊的測試與對照�
   - `Effects.explosion`、`Effects.mpbm` 判斷地面爆炸、抬高動畫中心、塵土高度都改用 `surfaceBelow`。所有建築都適用。
   - 實測：測試頁在淡江大橋主塔 200 m、330 m 各放一個爆炸，兩團都在塔身中段（`docs/shots_4528/pylon_burst.jpg`）。實際發射飛彈撞擊沒有測。
 - **高空破面看到水**（導演：低於水面也不能露出水）：台北盆地、關渡一帶有些格點高程在 0 附近，原本被當成水（-2 m）。`tools/build_map_d03.py` 改成：和海不相連（相連判斷不經過河道）、地表資料也不是水的低窪地，一律至少 1 m（2,702 格）。重跑 `build_map_d03.py`、`build_d03_geo.py`、`build_d03_struct.py`。實測：測試頁從松山機場東方 7,000 m 高往西看，機場兩旁不再有水斑（`docs/shots_4528/songshan_nohole.png`）。仍有 136 格緊鄰河道的低窪格點和河相連，沒有處理。
-- **區域3 地標大樓、三重綜合運動場**（導演指定，附照片）：外形來自 OSM（`tools/build_d03_landmarks.py` → `D03_LMK.lungteng／park／trackOut／trackIn／trackFit／pitch／grass／plaza／stand`），畫在 `Viaducts.buildLungteng()`、`buildSanchong()`；原本的一般建築用 `skip` 拿掉（碰撞改用地標外形）。地標的外牆、屋頂、碰撞工具改成共用的 `Viaducts.kit()`。
-  - 區域3 地標：轉角修圓 7 m，淡橘粉色外牆＋每 4.2 m 一條深色直條窗（`P_LT`）、一樓玻璃、西側圓柱樓梯間、屋頂機房。【提案】10 層 36 m＋女兒牆 2.5 m（真實高度）；樓梯間半徑 6、高出屋頂 5.5；機房 16 × 11 × 5。
+- **龍騰文化大樓、三重綜合運動場**（導演指定，附照片）：外形來自 OSM（`tools/build_d03_landmarks.py` → `D03_LMK.lungteng／park／trackOut／trackIn／trackFit／pitch／grass／plaza／stand`），畫在 `Viaducts.buildLungteng()`、`buildSanchong()`；原本的一般建築用 `skip` 拿掉（碰撞改用地標外形）。地標的外牆、屋頂、碰撞工具改成共用的 `Viaducts.kit()`。
+  - 龍騰文化：轉角修圓 7 m，淡橘粉色外牆＋每 4.2 m 一條深色直條窗（`P_LT`）、一樓玻璃、西側圓柱樓梯間、屋頂機房。【提案】10 層 36 m＋女兒牆 2.5 m（真實高度）；樓梯間半徑 6、高出屋頂 5.5；機房 16 × 11 × 5。
   - 三重綜合運動場：灰色鋪面（公園外框，`P_PAVE`）、淺藍 PU 跑道（`P_TRACK`，分道線依內圈橢圓 `trackFit` 算距離，每 2.44 m 一條、8 道）、草地割草條紋（`P_TURF`）、西端 D 區藍色球場（`P_COURT`）、向日葵廣場、司令台（`P_STAND` 淡粉牆＋白色雨庇、四支柱）。`WorldView` 把公園外框 90 m 內的地形壓平到公園內最低的頂點；`TreeField` 不在跑道、司令台、廣場（外圍 4 m）種樹。【提案】鋪面離地 0.3、跑道 0.7、草地與球場 1.1；司令台一樓 3.5、雨庇底 8.5、厚 0.8。
   - 實測：測試頁截圖（`docs/shots_4528/sanchong_park.jpg`、`lungteng.jpg`），主控台沒有錯誤；夜間、一般雲模式、這兩處的效能沒有測。
 - **實測（導演電腦，Chrome，開發者分頁 `_t4528.html`）**：截圖存在 `docs/shots_4528/`（林口外牆、16 種外牆、藍霧、霧減半、白色主塔、螺旋引道、福容、防波堤）。淡江大橋淡水端角度 GPU：不透明場景 3.2 ms、大氣合成 0.59 ms、雲光線步進 9.0 ms，約 53 FPS（雲的成本在這版之前就有）。橋下角度連拍三張比對：橋下那一條平均差 1.5／255、99 百分位 9／255。主控台沒有著色器錯誤。
@@ -867,13 +867,13 @@ npx esbuild test/d02auto-test.ts --bundle --platform=node \
 
 - **45.39**：手機診斷模式的資訊框預設收起，上緣只留「資訊」「地面 N」兩顆按鈕（仍只在 ?diag=1 時作用）
 
-- **45.38**：區域3 地標大樓正門旁翼板塔的水平翼板縮進（凸出 3.1 m → 0.9 m，導演指定）
+- **45.38**：龍騰大樓正門旁翼板塔的水平翼板縮進（凸出 3.1 m → 0.9 m，導演指定）
 
 - **45.37**：手機線的診斷模式（src/debug/MobileDiag.ts；WorldView 地形著色器加 uDiag 分支）：網址加 ?diag=1 才啟用，用來查手機地面全黑
 
 - **45.36**：會議中心改名（導演指定）：招牌改為「新北高譚市國際會議中心／NEW GOTHAM INTERNATIONAL CONVENTION CENTER」；台詞與目標文字維持通用的「國際會議中心」
 
-- **45.35**：區域3 地標線依導演的 14 張街景照片重做區域3 地標大樓（Viaducts.ts 的 buildLungteng 重寫，新增 part P_LTP～P_GREEN（30～35）與 6 種外牆材質；仍登記為 DESTRUCT 的 lungteng 區，hp 350）
+- **45.35**：龍騰線依導演的 14 張街景照片重做龍騰文化大樓（Viaducts.ts 的 buildLungteng 重寫，新增 part P_LTP～P_GREEN（30～35）與 6 種外牆材質；仍登記為 DESTRUCT 的 lungteng 區，hp 350）
 
 - **45.34**：手機線的 D03 道路貼圖分塊（d03Tex.ts）：距離場＋標線合成一個 RGBA 貼圖陣列，只存有路的 64 格區塊，索引表放在 16 m 縮小版的 B 通道；顯示記憶體約 152 → 106 MB，每層低於手機 4096 上限。地形著色器開陰影時用 15 個 sampler（上限 16），之後在地形著色器加貼圖要特別注意
 
@@ -881,7 +881,7 @@ npx esbuild test/d02auto-test.ts --bundle --platform=node \
 
 - **45.32**：場景線的效能改善：市區建築遠景 LOD（3 km 外簡化外形、去掉小樓，2.6～3 km 淡入）；sat、far_sat、銀河改用 KTX2（Basis ETC1S，src/render/ktx2Tex.ts，失敗自動退回 JPEG／WebP；部署要一起上傳 assets/ 的 basis_transcoder.js／.wasm 與 3 個 .ktx2）。手機線的修正：觸控裝置選電腦操作時仍顯示暫停鈕；D03 道路資料貼圖超過手機上限（4096）造成地面全黑，改為依上限縮小（setD03TexLimit）；手機動態解析度下限 0.9；觸控螢幕不顯示 KEYBOARD
 
-- **45.31**：合併場景線的可破壞建築（src/world/destruct.ts 的 DESTRUCT：城市建築每 250 m 一格挑 1/10、富都飯店、區域3 地標、淡江大橋 17 段、關渡大橋 8 段、情人橋；爆炸、核爆、機砲彈著造成傷害，著色器讓模型下沉成瓦礫，碰撞照瓦礫高度；倒塌時發出 bldCollapse 事件）；隧道反彈改成機頭沿隧道導正；任務線：屋頂上的城市防空跟著倒塌的建築落下。國際會議中心不進 DESTRUCT，耐久仍由 HasturDirector 管
+- **45.31**：合併場景線的可破壞建築（src/world/destruct.ts 的 DESTRUCT：城市建築每 250 m 一格挑 1/10、富都飯店、龍騰、淡江大橋 17 段、關渡大橋 8 段、情人橋；爆炸、核爆、機砲彈著造成傷害，著色器讓模型下沉成瓦礫，碰撞照瓦礫高度；倒塌時發出 bldCollapse 事件）；隧道反彈改成機頭沿隧道導正；任務線：屋頂上的城市防空跟著倒塌的建築落下。國際會議中心不進 DESTRUCT，耐久仍由 HasturDirector 管
 
 - **45.30**：合併場景線的隧道撞擊反彈（D03 隧道內撞牆、拱頂、路面：推回隧道斷面內、速度反彈並導正、扣一次撞擊耐久，之後 3 秒無敵 Aircraft.invulUntil，hurtPlayer 與 damage 都會檢查）
 
