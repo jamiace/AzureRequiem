@@ -42,11 +42,12 @@ export const ARENA_HALF = 50000;         // 方形作戰區的半邊長 m（100 
 export const ARENA_HARD = 58000;         // 超出這個範圍即判定脫離戰場
 export const ARENA_RADIUS = ARENA_HALF, ARENA_HARD_RADIUS = ARENA_HARD;   // 舊名稱
 /**
- * 46.00（使用者：作戰區域做兩種大小）：正式任務照舊（ARENA_HALF / ARENA_HARD）；自由飛行的作戰區域涵蓋整張地圖。
- *   第三關 = 整張高精緻度地圖（±64.8 km）；第一、二關 = 所有島嶼高度圖可能延伸到的範圍。警告線 = 地圖邊緣，脫離判定 = 再往外 10 km。
+ * 46.00（使用者：作戰區域做兩種大小）：正式任務照舊（ARENA_HALF / ARENA_HARD）；大範圍（wide）的作戰區域涵蓋整張地圖。
+ *   第三關 = 整張可見地圖（±194.4 km）；第一、二關 = 所有島嶼高度圖可能延伸到的範圍。警告線 = 地圖邊緣，脫離判定 = 再往外 10 km。
+ *   46.xx：wide 由 Sim.wideArea 決定（第三關：地圖預覽 B 是大範圍、淡水河口保衛戰 A 不論出擊或自由飛行都是劇本範圍；第一、二關：自由飛行）
  */
-export function arenaLimits(free: boolean): { soft: number; hard: number } {
-  if (!free) return { soft: ARENA_HALF, hard: ARENA_HARD };
+export function arenaLimits(wide: boolean): { soft: number; hard: number } {
+  if (!wide) return { soft: ARENA_HALF, hard: ARENA_HARD };
   let half = ARENA_HALF;
   if (MAP === 'D03') half = 194400;      // 46.07：第三關自由飛行 = 整張可見地圖（外圈細部地形）
   else for (const isl of ISLANDS) half = Math.max(half, Math.abs(isl.x) + isl.r * ISLAND_EXTENT, Math.abs(isl.z) + isl.r * ISLAND_EXTENT);

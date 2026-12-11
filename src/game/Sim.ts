@@ -68,6 +68,12 @@ export class Sim {
   ground: GroundUnit[] = [];
   /** 自由飛行（第 41.6 版）：只有玩家，沒有僚機、敵機與敵方防空；不會結束 */
   freeFlight = false;
+  /**
+   * 46.xx（導演：「第三關有分兩個：A 是關卡（有劇本關卡，也有自由飛行）、B 是完全沒敵人的版本；A 只要把戰場跟地圖限制在劇本的範圍內，B 則是整個擴展到半個北台灣地圖」）：
+   *   作戰區域（脫離判定、雷達 AREA MAP）用大範圍。第三關：B＝地圖預覽（mission D03、d03Mission false，出擊或自由飛行都算）→ 整張地圖 ±194.4 km；
+   *   A＝淡水河口保衛戰（D03M，出擊或自由飛行）→ 劇本的範圍（ARENA_HALF ±50 km，脫離 58 km）。第一、二關照舊：自由飛行才是大範圍
+   */
+  wideArea = false;
   missiles: Missile[] = [];
   bullets: Bullet[] = [];
   /** 電磁砲彈（EML，第 41.9 版） */
@@ -191,6 +197,7 @@ export class Sim {
     this.player = this.aircraft[0];
     this.player.weapons.infiniteGun = !!diff.infiniteGun;
     this.freeFlight = !!(roster.settings as any).freeFlight;
+    this.wideArea = mapId === 'D03' ? !(st as any).d03Mission : this.freeFlight;
     // ---- 地面與艦艇：我方艦艇三艘；島上的敵方防空陣地（自由飛行不放）
     this.ground = this.freeFlight ? []      // 45.96（使用者指定）：自由飛行沒有任何地面、艦艇單位（第三關的地圖預覽、任務照舊）
       : mapId === 'D03' ? perfRun('sim.d03Ground', () => d03Ground(0))      // 第 45.25 版：第三關：港內停泊與外海巡航的我方艦艇、我方防空陣地（自由飛行也放）
@@ -1108,7 +1115,7 @@ export class Sim {
     if (pl.alive && !this.result) {
       const r = arenaDist(pl.pos.x, pl.pos.z);
       if (this.s2 && !this.freeFlight) { if (r > ARENA_HALF && !this.resupply && this.s2.stage !== 'end') { this.resupply = true; this.s2.onResupplyOut(); this.emit({ type: 'resupply' }); } }
-      else if (r > arenaLimits(this.freeFlight).hard) {
+      else if (r > arenaLimits(this.wideArea).hard) {
         this.outOfAreaTimer += dt;
         if (this.outOfAreaTimer > 15) { this.finish('defeat', '脫離作戰區域'); }
       } else this.outOfAreaTimer = 0;

@@ -2524,7 +2524,7 @@ class Game implements GameApi {
       missile: !!pl && (pl.incoming.length > 0 || !!(sim && sim.s2 && (sim.s2.ghosts.length || sim.s2.unknownWarn))), stall: !!pl && (pl.state.stalled || pl.state.stallWarn), pullUp,
       missileDist: pl && (pl.incoming.length || (sim && sim.s2 && (sim.s2.ghosts.length || sim.s2.unknownWarn))) ? Math.min(...pl.incoming.map((x) => x.pos.distanceTo(pl.pos)), ...(sim && sim.s2 ? sim.s2.ghosts.map((g) => g.pos.distanceTo(pl.pos)) : []), ...(sim && sim.s2 && sim.s2.unknownWarn ? [800] : [])) : 1e9,      // 第 43.74 版：震盪束的 UNKNOWN 警告用最急的警報節奏
       lockedBy: pl ? pl.lockedBy + (sim && sim.s2 && (sim.s2.threat.aa > sim.time || sim.s2.threat.laser > sim.time) ? 1 : 0) : 0,      /* 第 42.11 版：被防空砲／雷射對準時也響鎖定警報 */ lockingBy: pl ? pl.lockingBy : 0, psm: !!pl && pl.state.psm === 'active',
-      outOfArea: !!pl && active && !!sim && Math.max(Math.abs(pl.pos.x), Math.abs(pl.pos.z)) > arenaLimits(sim.freeFlight).soft,      // 46.01：語音警告也照自由飛行的範圍（原本寫死 50 km）
+      outOfArea: !!pl && active && !!sim && Math.max(Math.abs(pl.pos.x), Math.abs(pl.pos.z)) > arenaLimits(sim.wideArea).soft,      // 46.01：語音警告也照自由飛行的範圍（原本寫死 50 km）
     });
     PERF.pe('audio');
     this.debug.update(real, this.fps, this.mode);

@@ -13,6 +13,7 @@ import { DEG, clamp, headingOf } from '../core/math';
 import { GUN } from '../data/weapons';
 import { gunSolution } from '../combat/WeaponSystem';
 import { belowStingray } from '../game/s2state';
+import { HUDMAP, loadHudMap, radarXf, applyXf, blitHudMapFull, blitHudMapRadar } from './hudMap';
 import { terrainHeight, lineOfSight, ARENA_HALF, ARENA_HARD, arenaDist, arenaLimits, ISLANDS, ISLAND_EXTENT, islandContours, mapContours, D03_RADAR_LEVEL, radarContourLevel, terrainMap, groundDanger } from '../world/terrain';
 import type { Radio } from '../game/Radio';
 import { aircraftIcon } from './Silhouette';
@@ -1373,7 +1374,7 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
     if (groundDanger(pl.pos, s.vel)) put('PULL UP', C.alert, 30, true, 0);
     if (pl.damagePct >= 75) put('CRITICAL', C.alert, 22, true, 6);
     const r = arenaDist(pl.pos.x, pl.pos.z);
-    const AL = arenaLimits(sim.freeFlight);      // 46.00：自由飛行的作戰區域 = 整張地圖
+    const AL = arenaLimits(sim.wideArea);      // 46.00：自由飛行的作戰區域 = 整張地圖
     if (r > AL.hard) put(`OUT OF AREA  ${Math.max(0, Math.ceil(15 - sim.outOfAreaTimer))}`, C.alert, 24, true, 2);
     else if (r > AL.soft) put('RETURN TO COMBAT AREA', C.warn, 22, false, 4);
     // 多重警報同時成立時，只把最重要的兩項放在中央，避免蓋滿畫面
@@ -1398,7 +1399,9 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
     return p;
   }
   private drawRadar(sim: Sim, pl: Aircraft) {
-    const AH = arenaLimits(sim.freeFlight).soft;      // 46.01（使用者：自由飛行的作戰區域沒有變大）：雷達全圖的比例尺、邊界虛線、格線也照自由飛行的範圍
+    const AH = arenaLimits(sim.wideArea).soft;      // 46.01（使用者：自由飛行的作戰區域沒有變大）：雷達全圖的比例尺、邊界虛線、格線也照作戰區域的範圍（46.xx：第三關 A／B 見 Sim.wideArea）
+    const d03 = terrainMap() === 'D03';
+    if (d03 && !HUDMAP.ready && !HUDMAP.failed) void loadHudMap();
     const c = this.ctx, k = this.k;
     const mode = this.radarIndex;
     // 第 1 段：一般大小；第 2 段：放大 1.3 倍；第 3 段：放大 2 倍並顯示整個戰場（北方朝上）
@@ -1409,12 +1412,18 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
     this.radarRect = { x: x0, y: y0, s: S };
     const full = mode === 2;
     const ox = x0 + S / 2, oy = full ? y0 + S / 2 : y0 + S * 0.68;
-    const range = this.radarRange, sc = full ? (S * 0.5 * 0.9) / AH : (S * 0.5) / range;
+    // 46.xx：第三關 B（整張地圖 ±194.4 km）的 AREA MAP 外框就是地圖邊緣（地圖外沒有資料，不留一圈空白）；其他照舊留 10%
+    const fillEdge = full && d03 && AH > ARENA_HARD;
+    const range = this.radarRange, sc = full ? (S * 0.5 * (fillEdge ? 1 : 0.9)) / AH : (S * 0.5) / range;
     const f = _v.copy(pl.state.fwd).setY(0); if (f.lengthSq() < 1e-4) f.copy(pl.state.up).setY(0).negate(); f.normalize();
     // 一般模式機首朝上；全戰場模式北方朝上（北 = -Z）
     const fx = full ? 0 : f.x, fz = full ? -1 : f.z, rx = -fz, rz = fx;
     const cxw = full ? 0 : pl.pos.x, czw = full ? 0 : pl.pos.z;
-    const map = (p: THREE.Vector3) => { const dx = p.x - cxw, dz = p.z - czw; return { x: ox + (dx * rx + dz * rz) * sc, y: oy - (dx * fx + dz * fz) * sc }; };
+    // 46.xx：接觸點與地圖用同一組投影係數（radarXf）
+    const xf = radarXf(ox, oy, sc, fx, fz, cxw, czw);
+    const map = (p: THREE.Vector3) => applyXf(xf, p.x, p.z);
+    // 46.xx：AREA MAP 上的自機：飛出外框（第三關 B 的外框就是地圖邊緣，脫離判定在外面 10 km）時貼在框內側
+    const plFull = () => { const pp = map(pl.pos), m6 = 6 * k; pp.x = Math.max(x0 + m6, Math.min(x0 + S - m6, pp.x)); pp.y = Math.max(y0 + m6, Math.min(y0 + S - m6, pp.y)); return pp; };
     const inside = (p: { x: number; y: number }, m = 5) => p.x > x0 + m * k && p.x < x0 + S - m * k && p.y > y0 + m * k && p.y < y0 + S - m * k;
     // 很暗的底，讓線條與接觸點的光暈浮出來
     c.fillStyle = 'rgba(2,20,11,0.65)'; c.fillRect(x0, y0, S, S);
@@ -1449,7 +1458,11 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
         c.setLineDash([4 * k, 6 * k]); c.lineWidth = 1 * k; c.strokeStyle = 'rgba(120,200,255,0.45)'; c.stroke(); c.setLineDash([]);
       }
     }
-    if (mode >= 1) {
+    if (mode >= 1 && d03 && HUDMAP.ready) {
+      // 46.xx：第三關改用整張地圖的向量資料（hudMap.ts）：陸地、海岸、河湖、等高線、國道（第 2 段）；AREA MAP 再加建成區、快速道路、主要道路、地名
+      if (full) blitHudMapFull(c, xf, x0, y0, S, k, AH > ARENA_HARD ? 1 : 2, FONT);
+      else blitHudMapRadar(c, xf, sc, k, pl.pos.x, pl.pos.z, S);
+    } else if (mode >= 1) {
       // 第 45.24 版：海岸線與內圈等高線改用高度圖描出的真實等高線（islandContours）。舊的放射狀輪廓遇到月牙形、凹口、
       // 分開的小島時，會在雷達上畫出直的切線。路徑以世界座標建一次（Path2D），每幀只套一個「世界 → 雷達」的仿射轉換
       c.save();
@@ -1497,9 +1510,10 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
       c.moveTo(ox, oy); c.lineTo(x0, y0); c.moveTo(ox, oy); c.lineTo(x0 + S, y0);
     };
     if (full) {
-      // 全戰場地圖：每 10 公里一條格線
+      // 全戰場地圖：每 10 公里一條格線（46.xx：整張地圖 ±194.4 km 時每 50 公里一條，從 0 起算，不然 39 條格線蓋滿整張圖）
       c.beginPath();
-      for (let g = -AH; g <= AH + 1; g += 10000) { const a = map(_v2.set(g, 0, -AH)), b = map(_v2.set(g, 0, AH)); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); const d = map(_v2.set(-AH, 0, g)), e2 = map(_v2.set(AH, 0, g)); c.moveTo(d.x, d.y); c.lineTo(e2.x, e2.y); }
+      const gs = AH > 100000 ? 50000 : 10000;
+      for (let g = -Math.floor(AH / gs) * gs; g <= AH + 1; g += gs) { const a = map(_v2.set(g, 0, -AH)), b = map(_v2.set(g, 0, AH)); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); const d = map(_v2.set(-AH, 0, g)), e2 = map(_v2.set(AH, 0, g)); c.moveTo(d.x, d.y); c.lineTo(e2.x, e2.y); }
       c.lineWidth = 1 * k; c.strokeStyle = 'rgba(120,255,170,0.28)'; c.stroke();
     } else { c.beginPath(); grid(); this.strokeGlow('rgba(120,255,170,0.9)', 1.5); }
     // 方位字母：直接壓在最外圈上、隨航向轉動，字母後面把圈線斷開
@@ -1682,7 +1696,7 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
     if (mode >= 1) {
       // 第 43.10 版（使用者指定，照使用者的示意圖）：自機的視野扇形接在三角形的尖端往前，半徑和三角形一樣長；第 43.11 版起扇形只畫外框（空心）。
       //   畫在地形輪廓與接觸點之後、自機三角形之前，不被島嶼蓋住
-      const player = full ? map(pl.pos) : { x: ox, y: oy };
+      const player = full ? plFull() : { x: ox, y: oy };
       const angle = full ? Math.atan2(f.z, f.x) : -Math.PI / 2;
       const sz = 9 * k, radius = sz * 1.75 * 1.5, halfAngle = 33 * DEG;      // 第 43.12 版（使用者指定）：扇形放大到 150%（比自機三角形的全長還長一半）      // 第 43.11 版（使用者指定）：反過來——三角形實心、扇形空心（只有外框）
       const tx = player.x + Math.cos(angle) * sz, ty = player.y + Math.sin(angle) * sz;      // 三角形的尖端
@@ -1694,7 +1708,7 @@ lines.forEach((t, n) => this.text(t, Math.min(p.x + h2 + 7 * k, this.w - rect[2]
       c.lineWidth = 1.5 * k; c.lineJoin = 'round';
       c.stroke();
     }
-    if (full) { const pp = map(pl.pos); arrow(pp.x, pp.y, Math.atan2(pl.state.fwd.z, pl.state.fwd.x), 9 * k, C.hud); }      // 全戰場模式：自機在實際位置、箭頭指向航向
+    if (full) { const pp = plFull(); arrow(pp.x, pp.y, Math.atan2(pl.state.fwd.z, pl.state.fwd.x), 9 * k, C.hud); }      // 全戰場模式：自機在實際位置、箭頭指向航向
     else arrow(ox, oy, -Math.PI / 2, 9 * k, C.hud);       // 自機：實心綠色箭頭（第 41.12 版：和僚機一樣大）
     this.box(x0, y0, S, S, C.hud, 2.2);
     this.text(full ? 'AREA MAP' : String(this.radarScaleFt), x0 + S, this.touchUI ? y0 + S + 12 * k : y0 - 14 * k, 18, C.dim, 'right');      // 最外圈代表的距離（英尺）
