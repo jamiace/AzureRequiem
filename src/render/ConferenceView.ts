@@ -224,6 +224,40 @@ function podiumOutline(n = 10) {
   return out;
 }
 
+/**
+ * 46.55：細部的網格累積器（每種材質一份，最後合成一個網格，少畫幾次）。
+ *   box：中心 (x, y, z)、半寬 hx（沿 t 方向）、半高 hy、半深 hz（沿外法線 n 方向），t/n 是水平單位向量
+ */
+class Acc {
+  pos: number[] = []; nor: number[] = []; uv: number[] = [];
+  quad(a: number[], b: number[], c: number[], d: number[], n: number[], uw = 1, vh = 1) {
+    // 繞向照法線（正面＝從法線那一側看是逆時針）；法線給 0 = 用幾何法線（雙面材質用）
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const g = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], gl = Math.hypot(g[0], g[1], g[2]) || 1;
+    if (n[0] === 0 && n[1] === 0 && n[2] === 0) n = [g[0] / gl, g[1] / gl, g[2] / gl];
+    else if (g[0] * n[0] + g[1] * n[1] + g[2] * n[2] < 0) { [b, d] = [d, b]; }
+    for (const [p, u, v] of [[a, 0, 0], [b, uw, 0], [c, uw, vh], [a, 0, 0], [c, uw, vh], [d, 0, vh]] as [number[], number, number][]) { this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(u, v); }
+  }
+  box(x: number, y: number, z: number, hx: number, hy: number, hz: number, tx: number, tz: number, bottom = false) {
+    const nx = -tz, nz = tx;      // t 轉 90°（呼叫端保證 n = 外法線）
+    const P = (a: number, b: number, c: number) => [x + tx * a * hx + nx * c * hz, y + b * hy, z + tz * a * hx + nz * c * hz];
+    const W = hx * 2, H = hy * 2, D = hz * 2;
+    this.quad(P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), [nx, 0, nz], W / 12, H / 9);      // 外
+    this.quad(P(1, -1, 1), P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), [tx, 0, tz], D / 12, H / 9);       // 側
+    this.quad(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), [-tx, 0, -tz], D / 12, H / 9);
+    this.quad(P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1), P(-1, 1, -1), [0, 1, 0], W / 12, D / 12);       // 頂
+    if (bottom) this.quad(P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1), [0, -1, 0], W / 12, D / 12);
+  }
+  geo(): THREE.BufferGeometry | null {
+    if (!this.pos.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    return g;
+  }
+}
+
 export class ConferenceView {
   root = new THREE.Group();
   /** 46.52：材質改 Lambert（和城市建築同一套光照）；prep = WorldView.prepGround（不經色調對應、雲影、天氣亮度係數 gk）。build 之前由 main 設好 */
@@ -315,7 +349,7 @@ export class ConferenceView {
     const dark = this.mat({ alb: 0x80878c });
 
     // 前廣場（貼地，略高於地面避免閃爍）
-    const pl = add(new THREE.PlaneGeometry(260, 200), plaza, 0, 0.25, -12); pl.rotation.x = -Math.PI / 2; pl.castShadow = false;
+    const pl = add(new THREE.PlaneGeometry(260, 200), plaza, 0, 0.25, -12); pl.rotation.x = -Math.PI / 2; pl.castShadow = false; pl.name = 'confPlaza';
     // 基座：白色石材圓角量體＋頂面露台
     const ol = podiumOutline();
     add(wallGeo(ol.map((p) => ({ ...p, top: PH })), 0, 24, 9), stone);
@@ -335,8 +369,9 @@ export class ConferenceView {
     for (let k = 0; k < 5; k++) { const g = bandGeo(MAIN, 0.78, 6.5 - k * 0.6, PH + 7.5 + k * 8.5, 1.5, front0, front1); if (g) add(g, white); }
     for (let k = 0; k < 2; k++) { const g = bandGeo(EAST, 0.78, 5, PH + 5 + k * 6, 1.1, Math.PI * 1.25, Math.PI * 2.35); if (g) add(g, white); }
     for (let k = 0; k < 2; k++) { const g = bandGeo(WEST, 0.8, 3.5, PH + 4.5 + k * 6.5, 1.0, Math.PI * 0.6, Math.PI * 1.55); if (g) add(g, white); }
-    // 翼形屋頂（主翼、西翼、東翼、正面雨遮翼）
-    for (const w of M3_WINGS) add(wingGeo(w), [roof, soffit, fascia]);
+    // 翼形屋頂（主翼、西翼、東翼、正面雨遮翼）。46.55：遠處（2.5 km 外）換成 1/4 面數的版本（外形一樣，只少了邊緣的細分）
+    for (const w of M3_WINGS) { const n = add(wingGeo(w), [roof, soffit, fascia]); n.name = 'confWing'; this.near.push(n); const f = add(wingGeo(w, 48, 8), [roof, soffit, fascia]); f.name = 'confWingFar'; f.visible = false; this.far.push(f); }
+    this.buildDetail(stone, white, fascia);
     // 雨遮翼的白色細柱
     const colG = new THREE.CylinderGeometry(0.7, 0.7, 1, 8);
     const q = { x: 0, z: 0, nx: 0, nz: 0 };
@@ -348,10 +383,124 @@ export class ConferenceView {
     // 入口玻璃（雨遮下方的基座正面）與招牌
     add(new THREE.BoxGeometry(70, 9, 1.2), glassB, -34, 4.5, -M3_PODIUM.d / 2 - 0.3);
     const sg = new THREE.Mesh(new THREE.PlaneGeometry(64, 8), this.mat({ map: signTex(), sign: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-    sg.position.set(44, 6.5, -M3_PODIUM.d / 2 - 0.15); sg.rotation.y = Math.PI; R.add(sg);
+    sg.position.set(44, 6.5, -M3_PODIUM.d / 2 - 0.15); sg.rotation.y = Math.PI; sg.name = 'confSign'; R.add(sg);
     // 旗桿（廣場北側）
     const poleG = new THREE.CylinderGeometry(0.35, 0.45, 24, 6);
-    for (let i = 0; i < 7; i++) add(poleG, dark, -50 + i * 14, 12, -98);
+    for (let i = 0; i < 7; i++) add(poleG, dark, -50 + i * 14, 12, -98).name = 'confPoles';
+  }
+
+  /** 46.55：近景（2.5 km 內）才顯示的細部、遠景版本的翼形屋頂 */
+  private near: THREE.Object3D[] = [];
+  private far: THREE.Object3D[] = [];
+  private lodFar = false;
+  /**
+   * 46.55（導演：會議中心建模與材質都要調整）：這棟是虛構建築（45.33 依導演給的香港會議展覽中心照片原創設計），
+   *   OSM／公開資料裡沒有它，外形照原設計（m3Geo 的 M3_PODIUM／M3_WINGS），補上照片那類大型會展建築常見的構造細部：
+   *   - 基座：深灰花崗石勒腳（高 1.2 m、凸出 0.35 m）、白色石材柱列（每 12 m 一支，寬 1.4 m、凸出 0.45 m；入口玻璃與招牌那段不做）
+   *   - 圓廳玻璃帷幕：鋁製垂直遮陽鰭（主翼、東翼每 4.5 m 一片，深 0.9 m；西翼石材圓廳每 9 m 一支白色壁柱）
+   *   - 翼形屋頂：底面的放射狀鋼梁（每片翼 40～56 支，從圓廳外緣伸到封邊，深 1.2 m）→ 屋簷看得出深度；
+   *     屋頂沿長軸一條天窗（深色玻璃、白色窗框；夜裡透出室內燈）＋屋脊兩側維修走道的白色欄杆基座
+   *   - 雨遮翼：柱頂的白色柱帽
+   *   全部落在碰撞外形（基座圓角矩形、翼下的實心柱體）裡面，或凸出 0.45 m 以內（colaudit 面內 0.6 m 取樣、容許 1 m）
+   */
+  private buildDetail(stone: THREE.Material, white: THREE.Material, fascia: THREE.Material) {
+    const R = this.root, PH = M3_PODIUM.h;
+    const granite = this.mat({ alb: 0x5d5a57 }), fin = this.mat({ alb: 0xa9aeb1, flood: 0.5 }), trim = this.mat({ alb: 0xcbcbc6, flood: 1, side: THREE.DoubleSide });
+    const skyl = this.mat({ alb: 0x3b4f58, glass: 1, emissive: 0x6b5a40, emissiveIntensity: 0 }); this.winMats.push(skyl);
+    const A = { granite: new Acc(), stone: new Acc(), white: new Acc(), fin: new Acc(), sky: new Acc(), beam: new Acc() };
+    // ---- 基座：勒腳與柱列（沿圓角矩形外框，外法線 = 切線轉 90°）
+    const ol = podiumOutline(), N = ol.length - 1;
+    let arc = 0, next = 6;
+    for (let i = 0; i < N; i++) {
+      const a = ol[i], b = ol[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 1e-3) continue;
+      const tx = (b.x - a.x) / L, tz = (b.z - a.z) / L;
+      // 外框是逆時針（從上看，x 東 z 南）：外法線 = (tz, −tx) 或相反；取指向外側的那一個
+      let nx = -tz, nz = tx; if (nx * (a.x + b.x) + nz * (a.z + b.z) < 0) { nx = -nx; nz = -nz; }
+      const ttx = nz, ttz = -nx;      // Acc.box 的 t：轉 90° 後要等於外法線
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+      A.granite.box(mx + nx * 0.15, 0.2, mz + nz * 0.15, L / 2 + 0.02, 1.0, 0.2, ttx, ttz);
+      while (next <= arc + L) {
+        const t = next - arc, px = a.x + tx * t, pz = a.z + tz * t;
+        next += 12;
+        if (pz < -70 && px > -71 && px < 78) continue;      // 正面入口玻璃、招牌那一段
+        A.stone.box(px + nx * 0.225, (PH - 0.6) / 2 + 0.6, pz + nz * 0.225, 0.7, (PH - 0.6) / 2, 0.225, ttx, ttz);
+      }
+      arc += L;
+    }
+    const [MAIN, WEST, EAST, FRONT] = M3_WINGS;
+    const q = { x: 0, z: 0, nx: 0, nz: 0 }, q2 = { x: 0, z: 0, nx: 0, nz: 0 };
+    // ---- 圓廳的垂直鰭／壁柱：沿圓廳牆（drumPts 同一條線）每 step 公尺一片，頂端到屋頂底面下 0.3 m
+    const fins = (w: M3Wing, k: number, step: number, depth: number, half: number, acc: Acc) => {
+      const pts = drumPts(w, k, 720); let s = 0, nxt = step / 2;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 1e-4) continue;
+        if (s + L >= nxt) {
+          const t = (nxt - s) / L, px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t, top = a.top + (b.top - a.top) * t - 0.3;
+          let nx = (b.z - a.z) / L, nz = -(b.x - a.x) / L;
+          const cx = px - w.cx, cz = pz - w.cz; if (nx * cx + nz * cz < 0) { nx = -nx; nz = -nz; }
+          if (top - PH > 2) acc.box(px + nx * depth / 2, (PH + top) / 2, pz + nz * depth / 2, half, (top - PH) / 2, depth / 2, nz, -nx, true);
+          nxt += step;
+        }
+        s += L;
+      }
+    };
+    fins(MAIN, 0.78, 4.5, 0.9, 0.18, A.fin);
+    fins(EAST, 0.78, 4.5, 0.9, 0.18, A.fin);
+    fins(WEST, 0.8, 9, 0.6, 0.6, A.stone);
+    // ---- 屋頂底面的放射狀鋼梁（rr 0.8 → 0.985，貼著底面往下 1.2 m；梁的底面、兩側）
+    const beams = (w: M3Wing, n: number) => {
+      const NS = 8;
+      for (let j = 0; j < n; j++) {
+        const th = (j + 0.5) / n * Math.PI * 2;
+        for (let k = 0; k < NS; k++) {
+          const r0 = 0.8 + 0.185 * k / NS, r1 = 0.8 + 0.185 * (k + 1) / NS;
+          wingPt(w, r0, th, q); const y0 = w.top(q.nx, q.nz) - m3WingThick(r0) + 0.05; const x0 = q.x, z0 = q.z;
+          wingPt(w, r1, th, q2); const y1 = w.top(q2.nx, q2.nz) - m3WingThick(r1) + 0.05;
+          const dx = q2.x - x0, dz = q2.z - z0, L = Math.hypot(dx, dz) || 1, sx = -dz / L * 0.3, sz = dx / L * 0.3, D = 1.2;
+          const a = [x0 - sx, y0, z0 - sz], b = [q2.x - sx, y1, q2.z - sz], c = [q2.x + sx, y1, q2.z + sz], d = [x0 + sx, y0, z0 + sz];
+          const lo = (p: number[]) => [p[0], p[1] - D, p[2]];
+          A.beam.quad(lo(a), lo(b), lo(c), lo(d), [0, -1, 0], L / 12, 0.05);
+          A.beam.quad(a, b, lo(b), lo(a), [-sx / 0.3, 0, -sz / 0.3], L / 12, D / 9);
+          A.beam.quad(lo(d), lo(c), c, d, [sx / 0.3, 0, sz / 0.3], L / 12, D / 9);
+        }
+      }
+    };
+    beams(MAIN, 56); beams(WEST, 44); beams(EAST, 40); beams(FRONT, 40);
+    // ---- 屋頂天窗：沿翼的長軸（主翼南北、側翼東西），寬 ±hw（正規化），離屋面 0.25 m；白色窗框（兩側各一條 0.5 m 寬、高 0.45 m 的框）
+    const skylight = (w: M3Wing, alongX: boolean, a0: number, a1: number, hw: number) => {
+      const NS = 28, P = (al: number, cr: number, dy: number) => { const nx = alongX ? al : cr, nz = alongX ? cr : al; m3WingXZ(w, nx, nz, q); return [q.x, w.top(nx, nz) + dy, q.z]; };
+      for (let k = 0; k < NS; k++) {
+        const u0 = a0 + (a1 - a0) * k / NS, u1 = a0 + (a1 - a0) * (k + 1) / NS;
+        const g = [P(u0, -hw, 0.25), P(u1, -hw, 0.25), P(u1, hw, 0.25), P(u0, hw, 0.25)];
+        const e1 = [g[1][0] - g[0][0], g[1][1] - g[0][1], g[1][2] - g[0][2]], e2 = [g[3][0] - g[0][0], g[3][1] - g[0][1], g[3][2] - g[0][2]];
+        let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; if (n[1] < 0) { n = n.map((v) => -v); [g[1], g[3]] = [g[3], g[1]]; }
+        const nl = Math.hypot(n[0], n[1], n[2]); n = n.map((v) => v / nl);
+        A.sky.quad(g[0], g[1], g[2], g[3], n, Math.hypot(...e1) / 3, Math.hypot(...e2) / 3);
+        for (const sg of [-1, 1]) {
+          const o = sg * hw, o2 = sg * (hw + 0.5 / (alongX ? w.azN : w.ax));
+          const f = [P(u0, o, 0.45), P(u1, o, 0.45), P(u1, o2, 0.45), P(u0, o2, 0.45)];
+          A.white.quad(sg > 0 ? f[0] : f[3], sg > 0 ? f[1] : f[2], sg > 0 ? f[2] : f[1], sg > 0 ? f[3] : f[0], n, 1, 1);
+          const s0 = [P(u0, o, 0), P(u1, o, 0), P(u1, o, 0.45), P(u0, o, 0.45)];
+          A.white.quad(s0[0], s0[1], s0[2], s0[3], [0, 0, 0], 1, 1);
+        }
+      }
+    };
+    skylight(MAIN, false, -0.82, 0.72, 0.05);
+    skylight(WEST, true, -0.78, 0.62, 0.07);
+    skylight(EAST, true, -0.6, 0.78, 0.08);
+    // ---- 雨遮翼柱頂的柱帽
+    for (let i = 0; i < 7; i++) {
+      wingPt(FRONT, 0.86, Math.PI * (1.08 + 0.84 * i / 6), q);
+      const top = FRONT.top(q.nx, q.nz) - m3WingThick(0.86);
+      A.white.box(q.x, top - 0.6, q.z, 1.3, 0.6, 1.3, 1, 0, true);
+    }
+    void fascia;
+    const put = (acc: Acc, m: THREE.Material, name: string) => {
+      const g = acc.geo(); if (!g) return;
+      const me = new THREE.Mesh(g, m); me.name = name; me.castShadow = me.receiveShadow = true; R.add(me); this.near.push(me);
+    };
+    put(A.granite, granite, 'confPlinth'); put(A.stone, stone, 'confColumns'); put(A.fin, fin, 'confFins');
+    put(A.beam, white, 'confBeams'); put(A.sky, skyl, 'confSkylight'); put(A.white, trim, 'confTrim');
   }
 
   begin(sim: Sim) {
@@ -374,6 +523,9 @@ export class ConferenceView {
     if (!this.active) return;
     const far = this.root.position.distanceToSquared(cam) > 45000 * 45000;
     this.root.visible = !far && !(this.slot >= 0 && DESTRUCT.nuked[this.slot]);      // 45.97：核爆全毀範圍內＝汽化（原本壓扁的殘骸浮在彈坑上）
+    // 46.55：近景細部與高面數屋頂只在 2.5 km 內（2.7 km 才換回遠景，避免在邊界來回切換）
+    { const d2 = this.root.position.distanceToSquared(cam), lf = this.lodFar ? d2 > 2300 * 2300 : d2 > 2700 * 2700;
+      if (lf !== this.lodFar) { this.lodFar = lf; for (const o of this.near) o.visible = !lf; for (const o of this.far) o.visible = lf; } }
     // 45.44：飛彈發數（DESTRUCT，任何模式）與任務耐久（HasturDirector）取較重的那個；打塌（10 發）時整棟壓扁成瓦礫堆
     const sc = this.slot >= 0 ? DESTRUCT.data[this.slot * 2 + 1] / 255 : 0, ck = this.slot >= 0 ? DESTRUCT.K(this.slot) : 0;
     const dmg = Math.max(sim.m3 ? 1 - sim.m3.centerFrac : 0, sc, ck);
