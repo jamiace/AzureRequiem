@@ -13,6 +13,9 @@ import { MAIN_PROFILE_B64 } from './d03MainProfileData';
  *   - 高精緻範圍裡只畫在地形上（roads.png）的主要道路：地形照設計高整平（路面寬內的地形三角形頂點設成設計高 − 0.05 m，mainGradeGrid）。
  *   - 壓地形：路面寬內地形會冒出路面的地方，蓋到路面的每個地形三角形的三個頂點，壓到「路面沿路方向延伸到那個頂點的高 − 0.6 m」以下
  *     （三角形內插後整個路面寬都在地形上面）。本體網格（WorldView、tools 的 roadModel）查 mainPressGrid；外圈直接改 OUTER.sb（mainPressOuter）。
+ *   - 46.xx：台64 觀音山交流道、八里二交流道（台61 交會）原本畫在地形上（roads.png）的主線、匝道改成獨立的地面路面（記錄 6，
+ *     加在本體路面最後面；高度 = 設計縱斷面，在路寬內的地形之上，不壓地形；離地高的地方 OuterRoads 畫擋土牆／橋）。
+ *     高架的記錄（S、R）用原本的點數＋頭尾找線（S273／S278 起點、點數一樣）。
  *   globalThis.__AZR_MAINPROF = 'off'：不套用（工具量「修改前」用）。
  */
 export interface MProf { s0: number; h: number; Y: Float32Array }

@@ -242,7 +242,6 @@ HOLD_ZONES = [      # (x, z, 半徑)：台61 幾個高架接畫的路、台2甲 
 if os.environ.get('MD_ZONES'): HOLD_ZONES += [tuple(q) for q in json.load(open(os.environ['MD_ZONES']))]      # 逐段接受：audit 退步的地方（自動加的）
 K_EXCL = []      # 台64 S63 接畫的路也不壓（46.xx：五股端西行 S2209 那段畫的路改成獨立路面，照壓）
 EL_G = {}
-DBGS_S = set(int(v) for v in (os.environ.get('MD_DBGS') or '0').split(','))
 UNFIX = {'S2200', 'S2209', 'S2192', 'S2193'}
 SOFT = {'S2192', 'S2193'}      # 46.69 北端的長坡（7.1～7.2%）：盡量照原本的高（拉力大），只修到坡度 ≤ 7%      # 46.69 的線：S2200、S2209 頭尾高架／貼地交界（差 0.59 m）折角；S2192、S2193（北端）坡度 7.1～7.2%：一起設計
 NODESIGN = {'S1413'}      # 46.xx：不設計（只有重疊的取樣），端點照匝道處理（接到設計過的段 → 端點漸變）：S1413 起點在 B46042 上、終點併進台64 的 S436
@@ -314,9 +313,6 @@ def design_run(name, R, done, caps, chain_end=(True, True)):
     relax = []
     for lev in (1, 2, 3):
         y = solve(y0, w, cap - 0.004, lb, ub, wlb, wub)      # 留 0.4%：Catmull–Rom 內插、量 20 m 弦的誤差
-        if os.environ.get('MD_DBGS'):
-            for i_, p_ in enumerate(R):
-                if p_[0] in DBGS_S and name == '台64線': print('DS', lev, p_[0], p_[5], round(float(y0[i_]), 2), float(w[i_]), round(float(lb[i_]), 2) if not np.isnan(lb[i_]) else None, float(wlb[i_]), round(float(y[i_]), 2), bool(fx[i_]), bool(hpre[i_]), round(float(cap[min(i_, n - 2)]), 3))
         if lev == 3: break
         dev = np.abs(y - (gC + LIFT)); dev = np.where(e1 | fx | hpre | (kind >= 2), 0, dev)
         g = np.abs(np.diff(y)) / STEP
@@ -635,9 +631,7 @@ def main():
                 yv[ii] = E_['y']
             P = np.array([[endi[0]['x'], endi[0]['z'], yv[0]]] + [[xs[i_], zs[i_], yv[j_ + 1]] for j_, i_ in enumerate(keep)] + [[endi[1]['x'], endi[1]['z'], yv[-1]]])
             gg_ = np.abs(np.diff(P[:, 2])) / np.maximum(np.hypot(*np.diff(P[:, :2], axis=0).T), 1e-6); gmax = float(gg_.max())
-            if os.environ.get('MD_DBG'): print('RAMPG', int(gg_.argmax()), len(P), P[max(0, int(gg_.argmax()) - 1):int(gg_.argmax()) + 3].round(2).tolist())
             RAMP_N.append((RM['hw'], P))
-            if os.environ.get('MD_DBG'): print('RAMPP', RM['name'][:6], [(round(float(a_), 1), round(float(b_), 2)) for a_, b_ in zip(np.concatenate([[0], np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]), P[:, 2])][::3])
             print('匝道獨立路面', RM['name'], '長', round(L_), '端點', [(E_['k'], round(E_['y'], 2), round(E_['d'], 2)) for E_ in endi], '最大坡度', round(gmax * 100, 1), '%')
             # 線端點抬高：設計過的線 → 設計加漸變；沒設計的 → 端點漸變記錄（R）
             for E_ in endi:
@@ -771,7 +765,7 @@ def main():
         kp = dp3(P, 1.0, 0.08); nkp += len(kp); enc.put(4, dm(hw)); enc.poly(P[kp]); nrec['K'] += 1
     errs.sort(reverse=True); print('內插誤差 > 0.1 m 的段', len(errs), errs[:12])
     b64 = base64.b64encode(bytes(enc.b)).decode()
-    hdr = ('/**\n * tools/d03_roads/main_design.py 產生（46.74）：七條主要道路的設計縱斷面（格式見 d03MainProfile.ts 的 decode）。\n */\n')
+    hdr = ('/**\n * tools/d03_roads/main_design.py 產生（46.xx）：七條主要道路的設計縱斷面（格式見 d03MainProfile.ts 的 decode）。\n */\n')
     ts = hdr + "export const MAIN_PROFILE_B64 = '" + b64 + "';\n"
     open(out_ts, 'w', encoding='utf8', newline='\n').write(ts)
     print('記錄', nrec, '壓地形點', nkp, 'CR 最大誤差', round(maxerr, 3), 'm', 'TS', len(ts) // 1024, 'KB')
