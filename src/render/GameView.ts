@@ -440,7 +440,7 @@ export class GameView {
       }
       return;
     }
-    // 46.xx（導演：建築不要再冒黑煙）：打在建築（城市建築、外圈、細部區、地標、101：terrainHeight 含建築）上的爆炸，煙改成 2 淺灰：1 中灰
+    // 46.77（導演：建築不要再冒黑煙）：打在建築（城市建築、外圈、細部區、地標、101：terrainHeight 含建築）上的爆炸，煙改成 2 淺灰：1 中灰
     this.fx.bldSmoke = !e.mpbm && bldAt(e.pos); try { this.fx.explosion(e.pos, S); } finally { this.fx.bldSmoke = false; }
   }
   /** 飛彈的模型＋尾焰＋噴口光暈（第 44.36 版抽出來：出擊預熱也建一份，第一次發射不必現場編譯著色器） */
@@ -484,7 +484,7 @@ export class GameView {
           break;
         }
         this.fx.softSmoke = !SMOKE_AB.old; this.fx.bldSmoke = true; try { this.fx.explosion(p.clone().setY(p.y + 6 * sz), 1.1 * sz); } finally { this.fx.softSmoke = false; this.fx.bldSmoke = false; }
-        for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz), c = bldSmoke(); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, c[0], c[1], c[2], 0.6, 1.2, 1.5); }      // 46.xx：灰煙 2：1（不再是褐灰）
+        for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, v = rand(10, 22) * Math.sqrt(sz), c = bldSmoke(); this.fx.smoke.emit(_p.set(p.x + Math.cos(a) * 6 * sz, p.y + 2, p.z + Math.sin(a) * 6 * sz), Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(3.5, 5.5), 6 * sz, 26 * sz, c[0], c[1], c[2], 0.6, 1.2, 1.5); }      // 46.77：灰煙 2：1（不再是褐灰）
         // 46.68：101 的倒塌特效由 CollapseFx 自己照 T101F 的時間放（核爆不發事件也要有）；黑煙尾放在塔底（爆點在半空，塔倒走之後煙會浮在空中）
         if ((e as any).slot === T101F.slot && T101F.slot >= 0) { this.collapses.push({ p: new THREE.Vector3(T101F.ox, T101F.oy + 4, T101F.oz), sz, t: 0, dust: true }); break; }
         this.collapses.push({ p: p.clone(), sz, t: 0 });
@@ -545,7 +545,7 @@ export class GameView {
         if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
           const a = rand(0, 6.283), r = rand(0, 30);
           _p.set(c.p.x + Math.cos(a) * r, c.p.y + rand(2, 12), c.p.z + Math.sin(a) * r);
-          const sp = rand(3, 9), k = bldSmoke();      // 46.xx：不再有黑煙小團；2 淺灰：1 中灰
+          const sp = rand(3, 9), k = bldSmoke();      // 46.77：不再有黑煙小團；2 淺灰：1 中灰
           this.fx.smoke.emit(_p, Math.cos(a) * sp, rand(1, 3), Math.sin(a) * sp, rand(4, 6), rand(8, 14), rand(40, 70), k[0], k[1], k[2], rand(0.16, 0.26), 0.9, 1.5);
         }
         continue;
@@ -554,13 +554,13 @@ export class GameView {
       if (SMOKE_AB.old) {
         if (Math.random() < dt0 * 14 * (1 - c.t / 16)) {
           _p.set(c.p.x + rand(-5, 5) * c.sz, c.p.y + 3 + rand(0, 6) * c.sz, c.p.z + rand(-5, 5) * c.sz);
-          const heavy = c.t < 8, k = bldSmoke();      // 46.xx：不再有黑煙
+          const heavy = c.t < 8, k = bldSmoke();      // 46.77：不再有黑煙
           this.fx.smoke.emit(_p, rand(-3, 3), rand(-3, 3), rand(-3, 3), heavy ? 2.6 : 1.6, 3, heavy ? 16 : 9, k[0], k[1], k[2], heavy ? 0.5 : 0.4, 1, 3);
         }
         continue;
       }
       // 45.97（導演：倒塌黑煙濃度降 40%、數量減 20%，再加入濃淡不一的灰煙）：黑煙與灰煙分開發射
-      //   46.xx（導演：建築不要再冒黑煙，灰煙 2：1、淺灰跟中灰）：兩份都改成 bldSmoke 的顏色（顆數、不透明度照舊）
+      //   46.77（導演：建築不要再冒黑煙，灰煙 2：1、淺灰跟中灰）：兩份都改成 bldSmoke 的顏色（顆數、不透明度照舊）
       //   ROG 實測（f318a3f3）：灰煙是「另外加上去」的，總顆數反而比原本多，9 秒時還是一顆實心的黑圓球。
       //   改成：原本的灰煙那一份照舊（顆數不變），只把它改成濃淡、大小不一；黑煙那一份顆數 ×0.8、不透明度 ×0.6 → 總顆數比原本少
       const R = 14 * (1 - c.t / 16), heavy = c.t < 8, blackShare = heavy ? 0.55 : 0.3;

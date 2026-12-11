@@ -1,4 +1,4 @@
-// 46.xx：台北 101 漸進式壓垮（導演：「101 怎麼會在半空中一節一節斷開，像切蛋糕？」）。無畫面模擬（t101Fall.ts）：
+// 46.77：台北 101 漸進式壓垮（導演：「101 怎麼會在半空中一節一節斷開，像切蛋糕？」）。無畫面模擬（t101Fall.ts）：
 //   每種打法（不同方向、高度、核爆、空拍機模式的核爆）都跑完整個倒塌，每 1/30 秒：
 //   1. 沒有 NaN；整座塔的最高點只降不升；上段傾角 ≤ 0.4 rad（不會整根倒下）；塔尖最後才斜
 //   2. 不會在半空中分開：每一節的底面中心都貼著下面那一節的頂面中心（上段在傾斜的座標裡、下段只看高度）
@@ -167,7 +167,7 @@ run('+x、−z 兩面 450 m', () => shoot([E, S], [430, 470, 450]), [Math.SQRT1_
 run('核爆（+x 1.5 km、300 m 高）', () => { DESTRUCT.nukeRing(X + 1500, base + 300, Z, 0, 1e5, 8000); return DESTRUCT.t0[slot] >= 0; }, [-1, 0]);
 run('空拍機模式核爆（−x +z 各 700 m）', () => { sim.nuke(new THREE.Vector3(X - 700, base + 500, Z + 700), null, 4572, null); for (let i = 0; i < 400 && DESTRUCT.t0[slot] < 0; i++) sim.stepDrone(0.05); return DESTRUCT.t0[slot] >= 0; }, [Math.SQRT1_2, -Math.SQRT1_2], true);
 (sim as any).nukeWaves.length = 0; (sim as any).mushrooms.length = 0;
-// ---- 煙的顏色（46.xx：建築不要黑煙；2 淺灰 0.70–0.80：1 中灰 0.47–0.55）
+// ---- 煙的顏色（46.77：建築不要黑煙；2 淺灰 0.70–0.80：1 中灰 0.47–0.55）
 { const sh = col.light / Math.max(1, col.light + col.mid); ok(col.n > 1000 && col.other === 0 && col.min >= 0.45 && sh > 0.6 && sh < 0.73, `101 倒塌的煙、粉塵 ${col.n} 顆：淺灰 ${col.light}、中灰 ${col.mid}（淺灰占 ${(sh * 100).toFixed(1)}%）、其他 ${col.other}、最暗的色版 ${col.min.toFixed(3)}`); }
 
 // ---- reset

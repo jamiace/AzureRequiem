@@ -4,7 +4,7 @@ import { groundHeight } from './terrain';
 import { structAdd } from './meshCollider';
 
 /**
- * 46.xx（導演：「101 怎麼會在半空中一節一節斷開，像切蛋糕？好好研究巨型建築怎麼倒」）：台北 101 的倒塌改成「漸進式壓垮」。
+ * 46.77（導演：「101 怎麼會在半空中一節一節斷開，像切蛋糕？好好研究巨型建築怎麼倒」）：台北 101 的倒塌改成「漸進式壓垮」。
  *   參考：NIST NCSTAR 1（WTC1/2）、Bažant & Verdure 2007（crush-down／crush-up）、NIST NCSTAR 1A（WTC7）、德黑蘭 Plasco（2017）、各種控制爆破。
  *   超高層不會像樹一樣整根倒下、也不會在半空中分成幾段各自翻滾；而是：
  *   1. 起始（0 → TILT 秒）：受損的樓層（被打最多的那一節 f）失去承載力，受損那一側先往下沉 → 上段（f 以上）繞「沒受損那一側的外牆」
@@ -128,7 +128,7 @@ class T101FallState {
   readonly info: T101Info = { d: 0, v: 0, th: 0, lean: 0, D: 1, crLo: 0, crUp: 0, zone0: 0, zone1: 0, bx: 0, bz: 0 };
 
   init(slot: number, x: number, y: number, z: number) { this.slot = slot; this.ox = x; this.oy = y; this.oz = z; this.tC = NaN; }
-  /** 每節畫出來的頂點（相對該節質心、未變形；Port03 建網格時給）。46.xx：壓垮式不再用到（留著介面） */
+  /** 每節畫出來的頂點（相對該節質心、未變形；Port03 建網格時給）。46.77：壓垮式不再用到（留著介面） */
   readonly hull: (Float32Array | null)[] = new Array(T101_NSEC).fill(null);
   setHull(i: number, pts: Float32Array) { this.hull[i] = pts; this.planT0 = -1; }
   /** 倒塌開始（DESTRUCT.t0 已設定）：倒向、斷裂高度 → 算計畫 */
