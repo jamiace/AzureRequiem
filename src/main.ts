@@ -655,7 +655,11 @@ class Game implements GameApi {
     const khr = !!this.renderer.extensions.get('KHR_parallel_shader_compile');
     const doneSet = new WeakSet<object>();
     let shown = 0, raf = 0;
-    const missions = D02_ENABLED ? ['D01', 'D02'] : ['D01'];
+    // 46.83（導演：第三關也要在開機時編好）：電腦版加第三關 A（淡水河口保衛戰，d03Mission）。B（地圖預覽、無敵人）是同一張地圖少了敵機，著色器是 A 的子集。
+    //   手機版不加：第三關要載入幾十萬棟建築的資料，手機記憶體吃緊（同 46.15 背景建索引只在電腦版做），手機照舊在出擊黑幕內預熱
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const missions = [...(D02_ENABLED ? ['D01', 'D02'] : ['D01']), ...(coarse ? [] : ['D03'])];
+    let allOk = true;
     let mi = 0, p0 = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
@@ -683,16 +687,16 @@ class Game implements GameApi {
       for (let i = 0; i < missions.length; i++) {
         const m = missions[i];
         mi = i; p0 = (info.programs || []).length; this.fxWarmGo = false;      // 上一關留下的 true 不能算進這一關
-        const st = this.roster.settings as any; st.mission = m; if (m === 'D02') st.d02Search = false;
+        const st = this.roster.settings as any; st.mission = m; if (m === 'D02') st.d02Search = false; if (m === 'D03') st.d03Mission = true;
         this.roster.waves = m === 'D02' ? mission2Waves() : defaultRoster().waves;
         this.launch(false);
-        const ok = await wait(() => this.mode === 'playing' && !this.loadShown && !this.launchPending && !this.waitingModels && this.compilingSortie === null && this.fxWarm === 0, 180000);
+        const ok = await wait(() => this.mode === 'playing' && !this.loadShown && !this.launchPending && !this.waitingModels && this.compilingSortie === null && this.fxWarm === 0, m === 'D03' ? 900000 : 180000);      // 第三關要先載入大量資料：放寬
         await wait(() => false, 300);      // 再多畫幾格（淡入中的近處繪製）
         this.endMission(); this.screens.hide();
-        if (!ok) { console.warn('[boot warm] 逾時', m); break; }
+        if (!ok) { console.warn('[boot warm] 逾時', m); allOk = false; break; }
       }
       cancelAnimationFrame(raf); setBar?.(100);
-      try { localStorage.setItem('azr.bootWarm', key); } catch { /* 無法儲存 */ }
+      if (allOk) { try { localStorage.setItem('azr.bootWarm', key); } catch { /* 無法儲存 */ } }      // 逾時中斷不算完成：下次開啟再編
       console.info('[boot warm] 完成', Math.round(performance.now() - t0), 'ms');
     } finally {
       cancelAnimationFrame(raf);
