@@ -8,6 +8,8 @@ import { COMMON } from '../data/common';
 import * as THREE from 'three';
 import { FX_BANDS, FX_STEP, fxBand2, regFx, segDist } from './fxOrder';
 import { rand } from '../core/math';
+import { AZR_FIX } from './azrFix';
+import { stableKey, keyIndex, hystQ, pickOverwrite } from './particleOrder';
 import { terrainHeight, surfaceBelow, TERRAIN } from '../world/terrain';
 import flameUrl from '../../assets/fx/tls-flame-16x4.webp';
 import wispUrl from '../../assets/fx/wispysmoke01_8x8.webp';
@@ -82,6 +84,8 @@ export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
 
 class ParticlePool {
   private tag: Uint8Array;
+  /** 46.xx：產生序號（排序同分時的穩定次序；粒子死亡被搬動時跟著搬） */
+  private serial: Uint32Array; private qb: Int16Array; private serialN = 0; private owCur = 0; private fkeys: Float64Array;
   points: THREE.Points;
   n = 0;
   private pos: Float32Array; private col: Float32Array; private size: Float32Array; private rot: Float32Array; private spin: Float32Array;
@@ -110,6 +114,7 @@ class ParticlePool {
     this.vel = new Float32Array(cap * 3); this.life = new Float32Array(cap); this.maxLife = new Float32Array(cap);
     this.s0 = new Float32Array(cap); this.s1 = new Float32Array(cap); this.a0 = new Float32Array(cap); this.drag = new Float32Array(cap); this.rise = new Float32Array(cap);
     this.tag = new Uint8Array(cap);
+    this.serial = new Uint32Array(cap); this.qb = new Int16Array(cap).fill(-1); this.fkeys = new Float64Array(cap);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aColor', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
@@ -235,6 +240,7 @@ class ParticlePool {
     const curvature = material.defines?.EARTH_CURVE !== undefined ? CURV_K : 0;
     // 第 44.16 版：10 層。鍵 = 層號（4 位元）＋反轉的距離（對數，13 位元）＋粒子編號（15 位元）
     const cnt = this.bandCnt; cnt.fill(0);
+    const stable = AZR_FIX.sort && !this.additive, fk = this.fkeys;
     for (let i = 0; i < n; i++) {
       const x = P[i * 3] - cx, y = P[i * 3 + 1] - cy, z = P[i * 3 + 2] - cz;
       const horizontal = x * x + z * z;
@@ -242,6 +248,12 @@ class ParticlePool {
       cnt[band]++;
       if (this.additive) {
         keys[i] = band;
+      } else if (stable) {
+        // 46.xx：用直線距離（和層號同一個量；轉鏡頭時不變）＋產生序號，同分不再依會變動的粒子編號亂跳
+        // 距離的量化格加遲滯：離目前的格超過 ±2 格（約 ±0.35%）才換格，鏡頭晃動、粒子飄動時不在格子邊上來回換順序
+        const qc = Math.min(8191, Math.log2(1 + Math.sqrt(horizontal + y * y)) * 400), qb = this.qb;
+        qb[i] = hystQ(qb[i], qc);
+        fk[i] = stableKey(band, qb[i], this.serial[i], i);
       } else {
         const depth = -(view[2] * x + view[6] * (y - horizontal * curvature) + view[10] * z);
         const quantized = Math.min(8191, (Math.log2(1 + Math.max(0, depth)) * 400) | 0);
@@ -253,6 +265,10 @@ class ParticlePool {
     if (this.additive) {
       const at = this.bandAt; at.set(start);
       for (let i = 0; i < n; i++) order[at[keys[i]]++] = i;
+    } else if (stable) {
+      const sorted = fk.subarray(0, n);
+      sorted.sort();
+      for (let i = 0; i < n; i++) order[i] = keyIndex(sorted[i]);
     } else {
       const sorted = keys.subarray(0, n);
       sorted.sort();
@@ -265,7 +281,12 @@ class ParticlePool {
 
   emit(p: THREE.Vector3, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, r: number, g: number, b: number, a: number, drag = 1.5, rise = 0, anchor?: THREE.Vector3) {
     let i = this.n;
-    if (i >= this.cap) i = Math.floor(Math.random() * this.cap); else this.n++;
+    if (i >= this.cap) {
+      // 46.xx：池滿時覆蓋快淡出的那一顆（原本隨機：正濃的煙突然消失／換成新的一顆 → 閃）
+      if (AZR_FIX.pool) { i = pickOverwrite(this.life, this.maxLife, this.cap, this.owCur); this.owCur = (this.owCur + 32) % this.cap; }
+      else i = Math.floor(Math.random() * this.cap);
+    } else this.n++;
+    this.serial[i] = this.serialN++ >>> 0; this.qb[i] = -1;
     if (anchor) this.anchors.set(i, { source: anchor, previous: anchor.clone() });
     else this.anchors.delete(i);
     this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
@@ -301,7 +322,7 @@ class ParticlePool {
           for (let k = 0; k < 4; k++) this.col[i * 4 + k] = this.col[l * 4 + k];
           this.rot[i * 2] = this.rot[l * 2]; this.rot[i * 2 + 1] = this.rot[l * 2 + 1]; this.spin[i] = this.spin[l];
           this.life[i] = this.life[l]; this.maxLife[i] = this.maxLife[l]; this.s0[i] = this.s0[l]; this.s1[i] = this.s1[l];
-          this.a0[i] = this.a0[l]; this.drag[i] = this.drag[l]; this.rise[i] = this.rise[l]; this.size[i] = this.size[l]; this.tag[i] = this.tag[l];
+          this.a0[i] = this.a0[l]; this.drag[i] = this.drag[l]; this.rise[i] = this.rise[l]; this.size[i] = this.size[l]; this.tag[i] = this.tag[l]; this.serial[i] = this.serial[l]; this.qb[i] = this.qb[l];
         }
         i--; continue;
       }

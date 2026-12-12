@@ -9,6 +9,9 @@ import * as THREE from 'three';
 import { AZR_NONCE } from '../debug/AzrTest';
 import { prepareAtmosphere, setEarthCurve } from '../core/three-setup';
 import { LINEAR_OUT, FX_CLOUD, CLOUD_SH, CRISP } from './linear';
+import { AZR_FIX } from './azrFix';
+/** 46.xx：雲的時間重建依深度挑格子／物體邊緣不用歷史（window.__azrFix.up / .hist） */
+const NK_UP = { value: 1 }, NK_HIST = { value: 1 };
 import { patchPrimaryCloudMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
@@ -228,7 +231,7 @@ const wakeDepthOn = { value: 0 };
 const captureWakeDepth = { value: 0 };
 const wakeDepthSize = new THREE.Vector2();
 
-const FX_FRAG_HEAD = `varying float vCloudR; varying vec3 vFxW; uniform sampler2D tCloudOv; uniform sampler2D tCloudDV; uniform vec2 uCloudRes; uniform vec2 uFxRayScale; uniform float uCloudDepthReady; uniform float uCloudOn; uniform vec3 uHazeCol; uniform vec2 uHazeRange;
+const FX_FRAG_HEAD = `varying float vCloudR; varying vec3 vFxW; uniform sampler2D tCloudOv; uniform sampler2D tCloudDV; uniform vec2 uCloudRes; uniform vec2 uFxRayScale; uniform float uCloudDepthReady; uniform float uCloudOn; uniform float uFxOccStable; uniform vec3 uHazeCol; uniform vec2 uHazeRange;
 `;
 const fxFragTail = (additive: boolean, premul = false, depth = false, raster = false) => `  if (uCloudOn > 0.5) {
     vec2 fxUv = gl_FragCoord.xy / uCloudRes;
@@ -237,6 +240,15 @@ const fxFragTail = (additive: boolean, premul = false, depth = false, raster = f
     float fxC = fxCoverage * vCloudR;
     ${depth ? `if (uCloudDepthReady > 0.5 && fxCoverage > 0.0) {
       float fxFront = texture2D(tCloudDV, fxUv).r * 1000.0;
+      if (uFxOccStable > 0.5) {      // 46.xx：雲的距離圖每幀在 4×4 裡換取樣位置，雲邊上的值每幀跳 → 粒子的雲遮擋跟著閃。改成 5 點（約 ±1.5 格）倒數距離平均
+        vec2 fxT = 1.5 / vec2(textureSize(tCloudDV, 0));
+        float fxInv = 1.0 / max(fxFront, 1.0);
+        fxInv += 1.0 / max(texture2D(tCloudDV, fxUv + vec2(fxT.x, fxT.y)).r * 1000.0, 1.0);
+        fxInv += 1.0 / max(texture2D(tCloudDV, fxUv + vec2(-fxT.x, fxT.y)).r * 1000.0, 1.0);
+        fxInv += 1.0 / max(texture2D(tCloudDV, fxUv + vec2(fxT.x, -fxT.y)).r * 1000.0, 1.0);
+        fxInv += 1.0 / max(texture2D(tCloudDV, fxUv + vec2(-fxT.x, -fxT.y)).r * 1000.0, 1.0);
+        fxFront = 5.0 / fxInv;
+      }
       if (fxFront > 1.0) fxC = fxCoverage * smoothstep(fxFront * 0.9 - 150.0, fxFront * 1.12 + 250.0, fxD);
     }` : ''}
     float fxH = smoothstep(uHazeRange.x * 0.4, uHazeRange.y, fxD) * 0.92;
@@ -574,6 +586,8 @@ ${skyEnd}`)
   stable = false;
   /** 時間重建的累積比例（每次這個像素重算時，新樣本佔多少）：鏡頭靜止時累積更多 */
   private upAlpha = { value: 0.3 };
+  /** 46.xx：雲的時間重建已接上依深度挑格子（見 patchCloudShaders） */
+  private nkResolve = false;
   /**
    * 第 44.13 版（使用者指定：雲的效能面板可以調時間重建）：原本寫死在每幀計算裡的數值。
    *   upStill／upMove：這一幀有重算的像素，新樣本佔多少（鏡頭靜止／移動）；upFast：急速移動時往這個值靠
@@ -639,6 +653,55 @@ ${skyEnd}`)
       radiance *= media.scattering;`);
     Object.assign(primary.uniforms, BLAST_LIGHT); primary.uniforms.uSeaPL = SEA_PL.uSeaPL; primary.uniforms.uSeaPLc = SEA_PL.uSeaPLc; primary.uniforms.uCloudPLGain = CLOUD_PL_GAIN; primary.uniforms.uMoonCol = MOON_CLOUD.uMoonCol; primary.uniforms.uMoonDirE = MOON_CLOUD.uMoonDirE;
     primary.needsUpdate = true;
+    // 46.xx（導演回報：倒塌的 101 在體積雲前面，邊緣是一格格的方塊、雲的顏色吃進大樓）：
+    //   雲是在 1/4 × resolutionScale 的低解析度算的（每幀每個低解析度格子只在 4×4 裡的一個位置取樣，見 three-clouds 的 resolve），
+    //   時間重建時整個 4×4 區塊都拿同一個低解析度格子的值；格子的光線若剛好穿過大樓邊緣打到後面的雲，大樓邊上那幾個像素就被蓋上後方的雲。
+    //   改成依深度挑格子：這個像素的場景距離（全解析度深度）和格子的雲前緣距離對不上（格子看到比這個像素的表面更遠的東西，
+    //   或格子打到更近的物體、沒有雲），就在 3×3 鄰格裡挑距離最接近的（nearest-depth upsampling）；
+    //   物體在雲前面的邊緣也不沿用歷史（移動中的物體不被上一幀的雲蓋住）。雲本身的形狀、密度、光照完全沒動
+    try {
+      const rm = clouds.cloudsPass.resolveMaterial, pu = primary.uniforms;
+      const c0 = 'vec4 currentColor = texelFetch(colorBuffer, lowResCoord, 0);', s0 = 'texelFetch(shadowLengthBuffer, lowResCoord, 0)';
+      if (rm.fragmentShader.includes(c0) && rm.fragmentShader.includes('vec4 getClosestFragment(const ivec2 coord) {') && pu.depthBuffer && pu.cameraNear && pu.cameraFar) {
+        rm.fragmentShader = rm.fragmentShader.replace('uniform float varianceGamma;', `uniform float varianceGamma;
+uniform sampler2D depthBuffer; uniform float cameraNear; uniform float cameraFar; uniform float uNkUp; uniform float uNkHist;`).replace('vec4 getClosestFragment(const ivec2 coord) {', `float nkSceneKm() {
+  float d = texture(depthBuffer, vUv).r;
+  if (d >= 1.0 - 1e-7) return cameraFar * 0.001;
+  return cameraNear * cameraFar / (cameraFar - (cameraFar - cameraNear) * d) * 0.001;
+}
+// 回傳要用的低解析度格子；sw = 有換格子；front = 這個像素是「雲前面的物體」的邊緣（鄰格看到比這個表面遠得多的東西）
+ivec2 nkPick(const ivec2 own, out bool sw, out bool front) {
+  sw = false; front = false;
+  if (uNkUp < 0.5 && uNkHist < 0.5) return own;
+  float sk = nkSceneKm();
+  bool sceneHit = sk < cameraFar * 0.000999;
+  ivec2 hi = textureSize(depthVelocityBuffer, 0) - 1;
+  float r0 = texelFetch(depthVelocityBuffer, own, 0).r;
+  float a0 = texelFetch(colorBuffer, own, 0).a;
+  // 只處理有場景表面的像素（天空的像素不動：雲對天空的邊緣維持原樣）
+  bool bad = sceneHit && (r0 > sk * 1.2 + 0.03 || (r0 < sk * 0.8 - 0.03 && a0 < 0.01));
+  float ls = log2(max(sk, 1e-4));
+  float best = abs(log2(max(r0, 1e-4)) - ls) - 0.05;
+  ivec2 sel = own;
+  for (int i = 0; i < 9; ++i) {
+    ivec2 c = clamp(own + neighborOffsets[i], ivec2(0), hi);
+    float r = texelFetch(depthVelocityBuffer, c, 0).r;
+    if (sceneHit && r > sk * 1.2 + 0.03) front = true;
+    float e = abs(log2(max(r, 1e-4)) - ls);
+    if (e < best) { best = e; sel = c; }
+  }
+  if (!(bad && uNkUp > 0.5)) return own;
+  sw = sel != own;
+  return sel;
+}
+vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; ivec2 nkSel = nkPick(lowResCoord, nkSw, nkFront);
+  vec4 currentColor = texelFetch(colorBuffer, nkSel, 0);
+  bool nkRej = uNkHist > 0.5 && (nkSw || nkFront);`).replace(s0, 'texelFetch(shadowLengthBuffer, nkSel, 0)');
+        rm.uniforms.depthBuffer = pu.depthBuffer; rm.uniforms.cameraNear = pu.cameraNear; rm.uniforms.cameraFar = pu.cameraFar;
+        rm.uniforms.uNkUp = NK_UP; rm.uniforms.uNkHist = NK_HIST; rm.needsUpdate = true;
+        this.nkResolve = true;
+      } else console.warn('雲的依深度重建：找不到目標程式碼');
+    } catch (e) { console.warn('雲的依深度重建失敗', e); }
     try {
       const rm = clouds.cloudsPass.resolveMaterial;
       const a = `  if (currentFrame) {
@@ -656,6 +719,14 @@ ${skyEnd}`)
         rm.fragmentShader = rm.fragmentShader.replace('uniform float upAlpha;', 'uniform float upAlpha;\nvec4 nkSafe(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }')
           .replace(/texture\(colorHistoryBuffer, (\w+)\)/g, 'nkSafe(texture(colorHistoryBuffer, $1))');
         rm.uniforms.upAlpha = this.upAlpha; rm.needsUpdate = true;
+        if (this.nkResolve) rm.fragmentShader = rm.fragmentShader.replace('  if (currentFrame) {', `  if (nkRej) {      // 46.xx：雲前面的物體邊緣：不用歷史（歷史裡可能是上一幀在這裡的雲）
+    outputColor = nkSafe(currentColor);
+    #ifdef SHADOW_LENGTH
+    outputShadowLength = currentShadowLength.r;
+    #endif
+    return;
+  }
+  if (currentFrame) {`);
       } else console.warn('雲的時間累積修改：找不到目標程式碼');
     } catch (e) { console.warn('雲的時間累積修改失敗', e); }
     // 第 41.73 版：雲影（分三段距離的陰影圖，各自做時間累積）也擋掉 NaN／無限大。
@@ -1768,6 +1839,7 @@ void main() {
       FX_CLOUD.uCloudOn.value = FX_CLOUD.tCloudOv.value ? 1 : 0;
       try { FX_CLOUD.tCloudDV.value = this.clouds.cloudsPass.currentRenderTarget.depthVelocity || null; } catch { FX_CLOUD.tCloudDV.value = null; }
       FX_CLOUD.uCloudDepthReady.value = FX_CLOUD.tCloudDV.value ? 1 : 0;
+      FX_CLOUD.uFxOccStable.value = AZR_FIX.occ ? 1 : 0; NK_UP.value = AZR_FIX.up ? 1 : 0; NK_HIST.value = AZR_FIX.hist ? 1 : 0;      // 46.xx：A/B 開關
       const projection = cam.projectionMatrix.elements;
       FX_CLOUD.uFxRayScale.value.set(1 / projection[0], 1 / projection[5]);
       r.getDrawingBufferSize(FX_CLOUD.uCloudRes.value);
