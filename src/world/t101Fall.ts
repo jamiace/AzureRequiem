@@ -12,6 +12,9 @@ import { structAdd } from './meshCollider';
  *   4. 上段繞殘段外緣的鉸點翻倒（剛體棒：θ'' = 3g / 2L · sin θ），碰到地面（tG）：粉塵變大、往外擴散；之後上段慢慢沉進地面（SINK 秒）消失。
  *      下段留下焦黑、頂部參差的殘段（著色器：uT101J 讓殘段頂的頂點往下錯開；Port03 的 uT101Char 燒黑）。
  *   5. 粉塵往外擴散到約 1,500 ft（457 m）（落地後 DUST_GROW 秒），停一下（DUST_HOLD），再慢慢散掉（DUST_FADE）。
+ *      46.xx（導演：煙塵高度、廣度都 ×2）：粉塵牆外緣 914 m（DUST_R0 300、DUST_V 48：到最大的時間不變）。
+ *   46.xx 觸地線：上段翻倒時，底面（殘段外緣 CONTACT_U0 m 以外）降到殘段頂 + CONTACT_H 的那一刻算「碰到」；從第一個碰到的點（tFirst）開始，
+ *      碰到的範圍沿倒向往塔頂落點擴大（frontAt），CollapseFx 沿著它噴巨大的粉塵，落地（tG）再接粉塵牆。
  *   不穿模：鉸點取上段最寬的燈帶在倒向上的最外緣，上段每一點到鉸點的倒向距離 u ≥ 0 → 傾角 < 90° 時鉸點是上段最低的點；
  *     下段的頂 hT = 鉸點的高度 → 上段整個在 y = hT 這個水平面以上、下段整個在它以下。
  *     翻倒時鉸點在殘段最寬處（地面）外 2 m：上段的點不是在鉸點以上，就是在殘段外面（t101collapse-test 全程檢查）。
@@ -70,10 +73,10 @@ const DEG = Math.PI / 180;
  * 粉塵（46.79 實機：落地後只有一小片淡淡的薄霧 → 改成貼地往外推的粉塵牆）：上段觸地時從 DUST_R0 開始，外緣以 DUST_V（m/s）往外推到 DUST_R（m，約 1,500 ft）；
  *   觸地後 DUST_HOLD 秒內持續補粉塵（維持覆蓋），之後 DUST_FADE 秒內停止補充；最後一批粒子的壽命（DUST_LIFE 秒）內慢慢變淡消失。JAG：殘段頂參差（m）
  */
-export const T101F_T = { TILT: 6, TH_DROP: 25 * DEG, TH_B: 35 * DEG, ACC: 0.45 * 9.8, RAMP: 1.2, VMAX: 46, STUB: 70, G: 9.8, W0: 0.05, SINK: 18, DUST_R: 457, DUST_R0: 150, DUST_V: 24, DUST_HOLD: 45, DUST_FADE: 5, DUST_LIFE: 22, JAG: 12 };
+export const T101F_T = { TILT: 6, TH_DROP: 25 * DEG, TH_B: 35 * DEG, ACC: 0.45 * 9.8, RAMP: 1.2, VMAX: 46, STUB: 70, G: 9.8, W0: 0.05, SINK: 18, DUST_R: 914, DUST_R0: 300, DUST_V: 48, DUST_HOLD: 45, DUST_FADE: 5, DUST_LIFE: 22, JAG: 12 };
 const TAB_DT = 1 / 60;
 /** 46.xx：上段落地範圍的外擴（m）、底面降到建築頂上方多少就開始壓垮（m）、底面表的時間間隔（秒）與倒向格寬（m） */
-export const T101_FP = { MARGIN: 6, LEAD: 3, DT: 0.1, BIN: 5, VBIN: 10 };
+export const T101_FP = { MARGIN: 6, LEAD: 3, DT: 0.1, BIN: 5, VBIN: 10, CONTACT_U0: 20, CONTACT_H: 12 };
 /** 上段的取樣點（局部，x y z 交錯）：每節每 ≤ 10 m 一圈外形（20 點） */
 const UP_PTS: Float64Array = (() => {
   const a: number[] = [];
@@ -156,6 +159,14 @@ class T101FallState {
   /** 46.xx：上段落地的地面範圍（倒向 u、側向 v，以塔中心；已加 FP_MARGIN）、壓垮的建築（依時間排序） */
   readonly fp = { u0: 0, u1: 0, v0: 0, v1: 0 };
   readonly crush: T101Crush[] = [];
+  /** 46.xx：上段第一次碰到（倒塌後秒數）；每個倒向格碰到的時刻（沒碰到 = Infinity） */
+  tFirst = 25; private cT = new Float32Array(0);
+  /** 倒塌後 t 秒：碰到的範圍在倒向上最遠到哪裡（m，以塔中心；還沒碰到 = -Infinity） */
+  frontAt(t: number): number {
+    if (t >= this.tG) return this.fp.u1 - T101_FP.MARGIN;
+    let f = -Infinity; for (let i = 0; i < this.cT.length; i++) if (this.cT[i] <= t) f = this.uB0 + (i + 0.5) * T101_FP.BIN;
+    return f;
+  }
   /** 上段底面的高度表（相對原點）：[時間格][倒向格][側向格]、倒向格的起點、側向格的起點 */
   private uTab = new Float32Array(0); private uB0 = 0; private uNB = 0; private uNT = 0; private vB0 = 0; private vNB = 0;
   readonly area = [0, 0, 0, 0];
@@ -296,6 +307,18 @@ class T101FallState {
         const o = row + i * nV + j; if (O[k + 1] < U[o]) U[o] = O[k + 1];
       }
     }
+    // 觸地線：每個倒向格（殘段外緣 CONTACT_U0 以外）底面降到殘段頂 + CONTACT_H 的時刻
+    {
+      const thr = Math.max(T101F_T.STUB, this.gRel) + F.CONTACT_H, uA = this.peS + F.CONTACT_U0, uE = fp.u1 - F.MARGIN;
+      if (this.cT.length !== nB) this.cT = new Float32Array(nB);
+      this.cT.fill(Infinity); this.tFirst = this.tG;
+      for (let i = 0; i < nB; i++) {
+        const uc = this.uB0 + (i + 0.5) * F.BIN; if (uc < uA || uc > uE) continue;
+        for (let ti = 0; ti < this.uNT && this.cT[i] === Infinity; ti++) for (let j = 0; j < nV; j++) if (U[ti * RW + i * nV + j] <= thr) { this.cT[i] = Math.min(this.tG, ti * F.DT); break; }
+        if (this.cT[i] === Infinity) this.cT[i] = this.tG;
+        this.tFirst = Math.min(this.tFirst, this.cT[i]);
+      }
+    }
     // 範圍碰到的建築（城市建築：外形；地標：外框內取樣）
     const C = this.crush; C.length = 0;
     const cs = [[fp.u0, fp.v0], [fp.u1, fp.v0], [fp.u1, fp.v1], [fp.u0, fp.v1]].map(([u, v]) => [this.ox + dx * u - dz * v, this.oz + dz * u + dx * v]);
@@ -327,7 +350,7 @@ class T101FallState {
   /** 粉塵半徑（m）、濃度（0～1）（倒塌後 t 秒） */
   dustAt(t: number): [number, number] {
     const T = T101F_T;
-    if (t < this.tG) return [80 + 60 * Math.max(0, t) / this.tG, 0.55 + 0.45 * Math.max(0, t) / this.tG];
+    if (t < this.tG) return [160 + 120 * Math.max(0, t) / this.tG, 0.55 + 0.45 * Math.max(0, t) / this.tG];
     const R = Math.min(T.DUST_R, T.DUST_R0 + T.DUST_V * (t - this.tG));
     const k = Math.max(0, Math.min(1, 1 - (t - this.tG - T.DUST_HOLD) / T.DUST_FADE));
     return [R, k];
