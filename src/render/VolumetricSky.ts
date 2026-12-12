@@ -564,6 +564,7 @@ ${skyEnd}`)
       this.fxaaPass = new EffectPass(cam, new FXAAEffect());
       addTimedPass('fxaa', this.fxaaPass);
       addTimedPass('taa', taa);
+      taa.cloudMaskFn = () => { const ov = clouds.atmosphereOverlay; return ov && ov.map ? ov.map : null; };      // 46.xx：aaSplit（雲上不做 TAA）
       taa.enabled = false; this.fxaaPass.renderToScreen = true; taa.renderToScreen = false;
       { const m = this.aaMode; this.aaMode = 'fxaa'; this.setAA(m); }
       this.composer = composer; this.clouds = clouds; this.aerial = aerial;

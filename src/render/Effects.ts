@@ -8,8 +8,8 @@ import { COMMON } from '../data/common';
 import * as THREE from 'three';
 import { FX_BANDS, FX_STEP, fxBand2, regFx, segDist } from './fxOrder';
 import { rand } from '../core/math';
-import { AZR_FIX } from './azrFix';
-import { stableKey, keyIndex, hystQ, pickOverwrite } from './particleOrder';
+import { AZR_FIX, FX_DT_LOG } from './azrFix';
+import { stableKey, keyIndex, hystQ, pickOverwrite, fadeIn } from './particleOrder';
 import { terrainHeight, surfaceBelow, TERRAIN } from '../world/terrain';
 import flameUrl from '../../assets/fx/tls-flame-16x4.webp';
 import wispUrl from '../../assets/fx/wispysmoke01_8x8.webp';
@@ -82,10 +82,10 @@ export const NEAR_FADE = { value: new THREE.Vector2(2, 6) };
  */
 export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
 
-class ParticlePool {
+export class ParticlePool {
   private tag: Uint8Array;
   /** 46.xx：產生序號（排序同分時的穩定次序；粒子死亡被搬動時跟著搬） */
-  private serial: Uint32Array; private qb: Int16Array; private serialN = 0; private owCur = 0; private fkeys: Float64Array;
+  private serial: Uint32Array; private qb: Int16Array; private serialN = 0; private owCur = 0; private dirty = false; private fkeys: Float64Array;
   points: THREE.Points;
   n = 0;
   private pos: Float32Array; private col: Float32Array; private size: Float32Array; private rot: Float32Array; private spin: Float32Array;
@@ -230,7 +230,7 @@ class ParticlePool {
   private sortFor(r: THREE.WebGLRenderer, cam: THREE.Camera) {
     const n = this.n, f = r.info.render.frame;
     if (f === this.sortFrame && cam.id === this.sortCam && n === this.sortN) return;      // 同一次 render() 的三段只排一次（frame 是 render() 的呼叫次數）
-    if (n !== this.upN) { for (const nm of ['position', 'aColor', 'aSize', 'aRot']) upRange(this.geo.getAttribute(nm) as THREE.BufferAttribute, n); this.upN = n; }      // update() 之後又有新粒子
+    if (n !== this.upN || this.dirty) { this.dirty = false; for (const nm of ['position', 'aColor', 'aSize', 'aRot']) upRange(this.geo.getAttribute(nm) as THREE.BufferAttribute, n); this.upN = n; }      // update() 之後又有新粒子
 
     this.sortFrame = f; this.sortCam = cam.id; this.sortN = n;
     const e = cam.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14];
@@ -285,6 +285,7 @@ class ParticlePool {
       // 46.xx：池滿時覆蓋快淡出的那一顆（原本隨機：正濃的煙突然消失／換成新的一顆 → 閃）
       if (AZR_FIX.pool) { i = pickOverwrite(this.life, this.maxLife, this.cap, this.owCur); this.owCur = (this.owCur + 32) % this.cap; }
       else i = Math.floor(Math.random() * this.cap);
+      if (AZR_FIX.upd) this.dirty = true;      // 46.xx：update() 之後才覆蓋的那一格（n 沒變）原本這一幀不會上傳，畫的是舊資料
     } else this.n++;
     this.serial[i] = this.serialN++ >>> 0; this.qb[i] = -1;
     if (anchor) this.anchors.set(i, { source: anchor, previous: anchor.clone() });
@@ -292,7 +293,9 @@ class ParticlePool {
     this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.life[i] = life; this.maxLife[i] = life; this.s0[i] = s0; this.s1[i] = s1; this.a0[i] = a;
-    this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b; this.col[i * 4 + 3] = a;
+    this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b;
+    // 46.xx：還沒經過 update() 就被畫出來的新粒子（update 之後才產生的）原本是滿透明度 → 下一幀 update 才降到 25%：一幀亮一下。改成出生時的值（煙、逐格動畫 = 0；火 = 滿）
+    this.col[i * 4 + 3] = AZR_FIX.upd && !this.cools ? 0 : a;
     this.c0[i * 3] = r; this.c0[i * 3 + 1] = g; this.c0[i * 3 + 2] = b;
     this.size[i] = s0; this.drag[i] = drag; this.rise[i] = rise; this.tag[i] = FX_TAG.cur;
     this.rot[i * 2] = Math.random() * Math.PI * 2; this.rot[i * 2 + 1] = Math.floor(Math.random() * 4);
@@ -347,13 +350,13 @@ class ParticlePool {
         this.rot[i * 2 + 1] = (this.spin[i] + (this.maxLife[i] - this.life[i]) * this.loopFps) % this.frames;
         this.col[i * 4 + 3] = this.a0[i] * Math.min(1, t * 8) * Math.min(1, (1 - t) * 2.5); continue;
       }
-      if (this.flip) { this.rot[i * 2 + 1] = Math.min(this.frames - 1, t * this.frames); this.col[i * 4 + 3] = this.a0[i] * Math.min(1, t * 30 + 0.4) * Math.min(1, (1 - t) / 0.45); continue; }      // 後半段逐漸淡出，不會整團煙突然消失
+      if (this.flip) { this.rot[i * 2 + 1] = Math.min(this.frames - 1, t * this.frames); this.col[i * 4 + 3] = this.a0[i] * (AZR_FIX.upd ? fadeIn(t * 30) : Math.min(1, t * 30 + 0.4)) * Math.min(1, (1 - t) / 0.45); continue; }      // 後半段逐漸淡出，不會整團煙突然消失
       if (this.cools) {
         // 火的冷卻：白熱 → 橘 → 暗紅，亮度也一起下降
         const c = Math.min(1, t * 1.4), cr = 1 - c * 0.35, cg = 1 - c * 0.75, cb = 1 - c * 0.92;
         this.col[i * 4] = this.c0[i * 3] * cr; this.col[i * 4 + 1] = this.c0[i * 3 + 1] * cg; this.col[i * 4 + 2] = this.c0[i * 3 + 2] * cb;
         this.col[i * 4 + 3] = this.a0[i] * (1 - t) * (1 - t);
-      } else this.col[i * 4 + 3] = this.a0[i] * (1 - t) * (1 - t * 0.3) * Math.min(1, t * 12 + 0.25);      // 煙：剛冒出來時淡入一下，不會一出現就是一顆實心的球
+      } else this.col[i * 4 + 3] = this.a0[i] * (1 - t) * (1 - t * 0.3) * (AZR_FIX.upd ? fadeIn(t * 12) : Math.min(1, t * 12 + 0.25));      // 煙：剛冒出來時淡入一下，不會一出現就是一顆實心的球
     }
     if (hideAny) for (let i = 0; i < this.n; i++) if (this.tag[i] === 1) this.col[i * 4 + 3] *= ta[1];      // 迷彩漸漸開啟：ANZU 的粒子跟著變淡
     this.geo.setDrawRange(0, this.n); for (const b of this.bands) b.geometry.setDrawRange(0, 0);      // 排序前的預設（排序時再切成三段）
@@ -592,6 +595,7 @@ export class Effects {
   }
   update(dt: number, cam?: THREE.Vector3) {
     if (cam) this.camP.copy(cam);
+    FX_DT_LOG.push(dt); if (FX_DT_LOG.length > 240) FX_DT_LOG.shift();      // 46.xx 診斷：window.__azrFxDt
     this.updateDebris(dt); this.updateFallers(dt);
     this.smoke.update(dt); this.skirt.update(dt); this.stingraySpray.update(dt); this.fire.update(dt); for (const pl of this.flipPools) pl.update(dt);
     this.updateSparks(dt); this.updateShells(dt); this.updateFireballs(dt);
