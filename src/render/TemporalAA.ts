@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LOD_T } from './lodFade';
 import { Pass } from 'postprocessing';
+import { T101F, T101_NSEC } from '../world/t101Fall';
 
 /**
  * 第 45.27 版（使用者：整個畫面做反鋸齒，用 AMD 那一套）：時間性反鋸齒＋RCAS 銳化，取代原本的 FXAA。
@@ -66,6 +67,8 @@ void main() {
   // 對回上一幀：先看會動的物體的移動量，沒有就用鏡頭的移動（靜止的場景）
   vec2 vel;
   vec4 mv = uVelOn > 0.5 ? texelFetch(tVel, dP, 0) : vec4(0.0);
+  // 46.81：b = 1 → 這裡上一幀是倒塌中的 101（著色器裡移動的網格），這一幀露出背景：不相信歷史（不然塔的殘影留在原處、半透明）
+  float disocc = uVelOn > 0.5 ? texelFetch(tVel, P, 0).b : 0.0;
   if (mv.a > 0.5) vel = mv.xy;
   else {
     vec2 uvD = (vec2(dP) + 0.5) * uTexel;
@@ -79,6 +82,8 @@ void main() {
   a = mix(a, uBlend.y, clamp(vpx / 24.0, 0.0, 1.0));
   // 鏡頭幾乎不動（畫面上每幀移動不到半個像素）時，上一幀的顏色可以離這一幀的鄰近範圍遠一點（細線、遠處的細節才收斂得穩，不會因為每幀偏移不同而閃）；移動越快範圍越緊（不拖影）
   float gam = mix(2.5, 1.0, smoothstep(0.5, 3.0, vpx));
+  if (disocc > 0.5 || mv.a > 0.5) gam = 1.0;
+  if (disocc > 0.5 && mv.a < 0.5) a = max(a, uBlend.y);
   if (uValid < 0.5 || any(lessThan(huv, vec2(0.0))) || any(greaterThan(huv, vec2(1.0)))) a = 1.0;
   vec3 res = cur;
   if (a < 1.0) {
@@ -90,7 +95,7 @@ void main() {
     if (ma > 1.0) h = cc + v / ma;
     // 畫面上幾乎沒有移動的像素：歷史只差一點點（次像素的細線、遠處的小東西這一幀剛好沒取到）就相信歷史，不裁（不然這類細節每幾幀就跳一次）；
     //   差很多（爆炸閃光、天色變化）才照裁切的結果【提案】：每幀移動 0.15～1 像素之間漸變，差距 0.06～0.25（亮度 0～1）之間漸變
-    float stat = 1.0 - smoothstep(0.15, 1.0, vpx);
+    float stat = (disocc > 0.5 || mv.a > 0.5) ? 0.0 : 1.0 - smoothstep(0.15, 1.0, vpx);
     h = mix(h, hRaw, stat * (1.0 - smoothstep(0.06, 0.25, length(hRaw - h))));
     float wc = a / (1.0 + cur.x), wh = (1.0 - a) / (1.0 + h.x);
     res = (cur * wc + h * wh) / (wc + wh);
@@ -155,6 +160,18 @@ void main() {
   vec2 c = vCurC.xy / vCurC.w * 0.5 + 0.5, pr = vPrevC.xy / max(vPrevC.w, 1e-4) * 0.5 + 0.5;
   gl_FragColor = vec4(vPrevC.w > 0.0 ? pr - c : vec2(-9.0), 0.0, 1.0);
 }`;
+
+// 46.81：倒塌中的 101（Port03：頂點帶 aSec，著色器照 uSecM 每節的矩陣移動；網格自己的世界矩陣不動 → 原本的移動量偵測抓不到）：
+//   這一幀用 uSecM、上一幀用 uSecP 算每個頂點在畫面上的移動量。另外先把上一幀的位置畫成 b = 1（露出背景的範圍，見 RESOLVE_FS）
+const SEC_HEAD = `attribute float aSec; uniform mat4 uSecM[${T101_NSEC}]; uniform mat4 uSecP[${T101_NSEC}];
+vec3 secCur(vec3 p) { return aSec > 1.5 ? (uSecM[int(aSec + 0.5) - 2] * vec4(p, 1.0)).xyz : p; }
+vec3 secPrev(vec3 p) { return aSec > 1.5 ? (uSecP[int(aSec + 0.5) - 2] * vec4(p, 1.0)).xyz : p; }
+`;
+const VEL_SEC_VS = SEC_HEAD + VEL_VS.replace('vec4 wp = modelMatrix * vec4(position, 1.0);', 'vec4 wp = modelMatrix * vec4(secCur(position), 1.0);').replace('(uPrevModel * vec4(position, 1.0))', '(uPrevModel * vec4(secPrev(position), 1.0))');
+const PREV_SEC_VS = SEC_HEAD + `void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(secPrev(position), 1.0); }`;
+const PREV_SEC_FS = `void main() { gl_FragColor = vec4(0.0, 0.0, 1.0, 0.0); }`;
+/** 46.81 實機 A/B：window.__azrT101Vel = false → 倒塌中的 101 不畫移動量（回到 46.80 的做法） */
+const t101VelOn = () => (globalThis as any).__azrT101Vel !== false;
 
 function fsMesh(mat: THREE.Material) { const m = new THREE.Mesh((Pass as any).fullscreenGeometry, mat); m.frustumCulled = false; const s = new THREE.Scene(); s.add(m); return s; }
 
@@ -273,10 +290,13 @@ export class TemporalAAPass extends Pass {
   captureMotion(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     const depth = this.resolveMat.uniforms.tDepth.value as THREE.Texture | null;
     const cam = this.cam, f = ++this.frameNo, list = this._mv; list.length = 0;
+    const secList = this._sec; secList.length = 0;
+    const secOn = T101F.U.uT101F.value > 0.5 && T101F.elapsed() <= T101F.end + 0.5 && t101VelOn();      // 上段沉完之後殘段不動：不再畫
     const mask = cam.layers;
     const visit = (o: THREE.Object3D) => {
       if (!o.visible) return;
       const m = o as THREE.Mesh;
+      if (secOn && m.isMesh && m.geometry && m.geometry.getAttribute('aSec') && o.layers.test(cam.layers)) secList.push(m);
       if (m.isMesh && !(m as any).isInstancedMesh && o.frustumCulled && !(m.material as any).isShaderMaterial && o.layers.test(mask)) {      // 自訂著色器（海面、天空、地形）多半跟著鏡頭移動、表面的花紋卻固定在世界上：照鏡頭的移動處理
         const e = o.matrixWorld.elements; let p = this.prevM.get(o);
         if (!p) { p = new Float32Array(16); this.prevM.set(o, p); p.set(e); }
@@ -294,16 +314,25 @@ export class TemporalAAPass extends Pass {
       const d = (this._warmBox ||= new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01)));
       d.matrixWorld.copy(cam.matrixWorld); this.prevM.set(d, new Float32Array(d.matrixWorld.elements)); list.push(d);
     }
-    this.moving = list.length;
+    // 46.81：101 每節上一幀的矩陣（上一幀沒畫 → 從這一幀開始算）
+    const SP = this.secPrev;
+    if (secList.length && this.secSeen !== f - 1) for (let i = 0; i < T101_NSEC; i++) SP[i].copy(T101F.mats[i]);
+    if (secList.length) this.secSeen = f;
+    this.moving = list.length + secList.length;
     this.velTex = null;
-    if (list.length && depth && this.valid) {
+    if ((list.length || secList.length) && depth && this.valid) {
       if (!this.velRT) {
         this.velRT = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, stencilBuffer: false, generateMipmaps: false });
         this.velMat = new THREE.ShaderMaterial({ vertexShader: VEL_VS, fragmentShader: VEL_FS, uniforms: { uPrevModel: { value: new THREE.Matrix4() }, uPrevVP: { value: this.prevVP }, uCurVP: { value: this.curVP }, tDepth: { value: null }, uNF: { value: new THREE.Vector2() } } });
       }
+      if (!this.velSecMat) {
+        this.velSecMat = new THREE.ShaderMaterial({ vertexShader: VEL_SEC_VS, fragmentShader: VEL_FS, uniforms: { uPrevModel: { value: new THREE.Matrix4() }, uPrevVP: { value: this.prevVP }, uCurVP: { value: this.curVP }, tDepth: { value: null }, uNF: { value: new THREE.Vector2() }, uSecM: T101F.U.uSecM, uSecP: { value: this.secPrev } } });
+        this.prevSecMat = new THREE.ShaderMaterial({ vertexShader: PREV_SEC_VS, fragmentShader: PREV_SEC_FS, depthTest: false, depthWrite: false, uniforms: { uSecP: { value: this.secPrev } } });
+      }
       if (this.velRT.width !== this.w || this.velRT.height !== this.h) this.velRT.setSize(this.w, this.h);
       const vm = this.velMat!, pm = vm.uniforms.uPrevModel.value as THREE.Matrix4;
       vm.uniforms.tDepth.value = depth; vm.uniforms.uNF.value.set(cam.near, cam.far);
+      const vs = this.velSecMat!; vs.uniforms.tDepth.value = depth; vs.uniforms.uNF.value.set(cam.near, cam.far);
       // 這一幀沒有偏移的投影 × 鏡頭
       const p = cam.projectionMatrix.elements, j8 = p[8], j9 = p[9]; p[8] = this.savedP[0]; p[9] = this.savedP[1];
       this.curVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); p[8] = j8; p[9] = j9;
@@ -317,6 +346,16 @@ export class TemporalAAPass extends Pass {
         if (i < list.length) { const o = list[i]; px.visible = true; px.geometry = o.geometry; px.matrixWorld.copy(o.matrixWorld); px.userData.src = o; px.layers.mask = 0xffffffff; }
         else { px.visible = false; px.userData.src = null; }
       }
+      // 46.81：101（先畫上一幀的位置 b = 1，再畫這一幀的移動量蓋上去）
+      while (this.secPx.length < secList.length * 2) {
+        const k = this.secPx.length, px = new THREE.Mesh(undefined, k % 2 ? vs : this.prevSecMat!); px.matrixAutoUpdate = false; px.matrixWorldAutoUpdate = false; px.frustumCulled = false; px.renderOrder = k % 2 ? 1 : -1;
+        this.secPx.push(px); this.velScene.add(px);
+      }
+      for (let i = 0; i < this.secPx.length; i++) {
+        const px = this.secPx[i], o = secList[i >> 1];
+        if (o) { px.visible = true; px.geometry = o.geometry; px.matrixWorld.copy(o.matrixWorld); px.layers.mask = 0xffffffff; (px.material as THREE.ShaderMaterial).uniforms.uPrevModel?.value.copy(o.matrixWorld); }
+        else px.visible = false;
+      }
       const prevRT = renderer.getRenderTarget(), cc = renderer.getClearColor(_c), ca = renderer.getClearAlpha(), ac = renderer.autoClear, cm = cam.layers.mask;
       renderer.setRenderTarget(this.velRT); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false);
       renderer.autoClear = false; cam.layers.enableAll();
@@ -326,9 +365,16 @@ export class TemporalAAPass extends Pass {
     }
     // 這一幀的矩陣存起來
     for (const o of list) this.prevM.get(o)!.set(o.matrixWorld.elements);
+    if (secList.length) for (let i = 0; i < T101_NSEC; i++) SP[i].copy(T101F.mats[i]);
   }
+  private _sec: THREE.Mesh[] = [];
+  private secPx: THREE.Mesh[] = [];
+  private secSeen = -9;
+  private readonly secPrev: THREE.Matrix4[] = Array.from({ length: T101_NSEC }, () => new THREE.Matrix4());
+  private velSecMat: THREE.ShaderMaterial | null = null;
+  private prevSecMat: THREE.ShaderMaterial | null = null;
   private _mv: THREE.Mesh[] = [];
   private _warmBox: THREE.Mesh | null = null;
-  dispose() { this.velRT?.dispose(); this.velMat?.dispose(); for (const t of this.hist) t.dispose(); this.resolveMat.dispose(); this.rcasMat.dispose(); super.dispose(); }
+  dispose() { this.velRT?.dispose(); this.velMat?.dispose(); this.velSecMat?.dispose(); this.prevSecMat?.dispose(); for (const t of this.hist) t.dispose(); this.resolveMat.dispose(); this.rcasMat.dispose(); super.dispose(); }
 }
 const _v = new THREE.Vector3(), _c = new THREE.Color();
