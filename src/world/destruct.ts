@@ -105,9 +105,10 @@ class DestructState {
   /** 46.68：落下的重物壓垮 (x, z) 半徑 r 內的城市建築（全部倒；倒塌特效最多放 3 團，其他的在煙塵裡安靜倒下） */
   /** 46.73：crush() 進行中（被 101 壓垮的建築：倒塌事件帶 crush 旗標，畫面改用粉塵、不放爆炸與黑煙） */
   crushing = false;
-  crush(x: number, y: number, z: number, r: number) {
+  /** 46.xx：skip = 不算的槽（101 的裙樓：只有被打才會倒，不會被 101 壓垮） */
+  crush(x: number, y: number, z: number, r: number, skip = -1) {
     const fb = this.fxBudget; this.fxBudget = 3; this.crushing = true;
-    try { this.blast(x, y, z, r, 1e4, 0); } finally { this.fxBudget = fb; this.crushing = false; }
+    try { this.blast(x, y, z, r, 1e4, 0, skip); } finally { this.fxBudget = fb; this.crushing = false; }
   }
   /** 46.58：目前這一下傷害的爆點（onHit 用） */
   private hx = 0; private hy = 0; private hz = 0;
