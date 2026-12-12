@@ -197,8 +197,8 @@ export class CollapseFx {
       for (let k = 0; k < 70; k++) { this.t1Ring(ox, oz, W, yb0 + rand(-10, 10), _p, _dir); const sp = rand(12, 34); this.t1Chunk(_p, _dir.x * sp + rand(-4, 4), rand(-8, 8), _dir.z * sp + rand(-4, 4), rand(2.5, 7)); }
       for (let k = 0; k < 10; k++) { this.t1Ring(ox, oz, W, yb0 + rand(-10, 10), _p, _dir); this.t1Panel(_p, _dir, rand(10, 22)); }
     }
-    // ---- 開始往下壓（傾角 25°）：斷口再噴一圈
-    if (!S.drop && el >= T101F.tDrop) {
+    // ---- 傾角到 25°（46.81：往下壓從 0 秒就開始；這一圈的時刻不變）：斷口再噴一圈
+    if (!S.drop && el >= T101F.t25) {
       S.drop = 1;
       if (el < tC) for (let k = 0; k < 40; k++) { this.t1Ring(ox, oz, W * 1.05, I.hTop + rand(-10, 10) * LH, _p, _dir); const sp = rand(16, 34) * LW, d = bldSmoke(); fx.smoke.emit(_p, _dir.x * sp, rand(-8, 2), _dir.z * sp, rand(7, 10), rand(18, 28) * LH, rand(80, 130) * LH, d[0], d[1], d[2], rand(0.32, 0.44), 1.4, -1.2); }
     }
@@ -221,8 +221,8 @@ export class CollapseFx {
     }
     // ---- 往下壓的時候：粉塵包住整個下段（地面 → 下段的頂），往外翻滾、往下沉；46.80：多 LX 秒、高 ×1.5、廣 ×2.5（skirt 池）
     tg.t1Tag = 'lower';
-    if (el > T101F.tDrop * 0.5 && el < tG + 4 + LX) {
-      S.aV += dts * 44 * Math.min(1, (el - T101F.tDrop * 0.5) / 3);      // 46.79：加厚（下段被煙塵土石瀰漫覆蓋）
+    if (el > T101F.t25 * 0.5 && el < tG + 4 + LX) {
+      S.aV += dts * 44 * Math.min(1, (el - T101F.t25 * 0.5) / 3);      // 46.79：加厚（下段被煙塵土石瀰漫覆蓋）
       while (S.aV >= 1) {
         S.aV -= 1; const y = gy0 + 10 + (I.hTop - gy0 - 10) * 1.2 * Math.random(); this.t1Ring(ox, oz, W * rand(1.2, 2.0) * LW, y, _p, _dir);
         const d = bldSmoke(), sp = rand(3, 9) * LW;

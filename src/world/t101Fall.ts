@@ -7,8 +7,8 @@ import { structAdd } from './meshCollider';
  * 46.79（導演指定倒法，取代 46.77 的「漸進式壓垮」）：台北 101 的倒塌。
  *   1. 塔在離地 1/3 高（T101_YB = 1016 / 3 ≈ 339 m，局部座標）斷成兩截：上段 = 上面 2/3、下段 = 下面 1/3。
  *   2. 上段以「被打那一面」的斷口外緣為支點（鉸點），慢慢往被打的那一面傾斜（0 → 25°，TILT 秒）；斷口一開始就冒粉塵、碎塊，越來越大。
- *   3. 傾角到 25° 開始往下掉（0.45 g）：一路壓垮下段，下段的頂（hT）跟著鉸點往下 → 下段越來越矮，直到剩 STUB（70 m）的殘段；
- *      這段時間傾角 25° → 35°，鉸點同時往外滑到殘段底部的外緣外面（peU → peS）。粉塵包住整個下段。
+ *   3. 46.81（導演）：一開始傾斜就同時往下掉（0.45 g，先慢後快；不再等傾角到 25°）：一路壓垮下段，下段的頂（hT）跟著鉸點往下 → 下段越來越矮，直到剩 STUB（70 m）的殘段；
+ *      傾角 0 → 25°（TILT 秒）→ 35°（壓到殘段），鉸點同時往外滑到殘段底部的外緣外面（peU → peS）。粉塵包住整個下段。
  *   4. 上段繞殘段外緣的鉸點翻倒（剛體棒：θ'' = 3g / 2L · sin θ），碰到地面（tG）：粉塵變大、往外擴散；之後上段慢慢沉進地面（SINK 秒）消失。
  *      下段留下焦黑、頂部參差的殘段（著色器：uT101J 讓殘段頂的頂點往下錯開；Port03 的 uT101Char 燒黑）。
  *   5. 粉塵往外擴散到約 1,500 ft（457 m）（落地後 DUST_GROW 秒），停一下（DUST_HOLD），再慢慢散掉（DUST_FADE）。
@@ -68,7 +68,7 @@ const OL = t101Outline();
 export const t101OlMax = (dx: number, dz: number) => OL.reduce((m, [x, z]) => Math.max(m, x * dx + z * dz), 0);
 const DEG = Math.PI / 180;
 /**
- * TILT：傾斜到 TH_DROP 的秒數；TH_DROP：開始往下掉的傾角；TH_B：壓到殘段時的傾角；ACC、RAMP、VMAX：往下掉的加速度、加速度爬升秒數、最快速度；
+ * TILT：傾斜到 TH_DROP 的秒數；TH_DROP：TILT 秒時的傾角（46.81 起往下掉從 0 秒開始，不等這個角度）；TH_B：壓到殘段時的傾角；ACC、RAMP、VMAX：往下掉的加速度、加速度爬升秒數、最快速度；
  * STUB：殘段高度（局部 m）；G：翻倒用的重力；W0：翻倒的初始角速度；SINK：上段落地後沉進地面的秒數；
  * 粉塵（46.79 實機：落地後只有一小片淡淡的薄霧 → 改成貼地往外推的粉塵牆）：上段觸地時從 DUST_R0 開始，外緣以 DUST_V（m/s）往外推到 DUST_R（m，約 1,500 ft）；
  *   觸地後 DUST_HOLD 秒內持續補粉塵（維持覆蓋），之後 DUST_FADE 秒內停止補充；最後一批粒子的壽命（DUST_LIFE 秒）內慢慢變淡消失。JAG：殘段頂參差（m）
@@ -125,6 +125,8 @@ const HS: Float64Array[] = T101_SECS.map((q) => {
   return Float64Array.from(L);
 });
 const sm = (u: number) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+/** 三次 Hermite：起點 a、終點 b、起終點的斜率（已乘區間長）m0、m1，u ∈ [0, 1] */
+const herm = (a: number, b: number, m0: number, m1: number, u: number) => { u = Math.max(0, Math.min(1, u)); const u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * b + (u3 - u2) * m1; };
 /** 繞水平軸 (nx, 0, nz)（單位向量）轉 ang 的 3×3（行優先）寫進 o */
 function rotN(nx: number, nz: number, ang: number, o: Float64Array) {
   const c = Math.cos(ang), s = Math.sin(ang), t = 1 - c;
@@ -152,8 +154,10 @@ class T101FallState {
   /** 倒向（單位向量，被打的那一面）、斷裂高度（局部 m） */
   dx = 1; dz = 0; yBreak = T101_YB;
   planT0 = -1;
-  /** 時間（倒塌後秒數）：開始往下掉、壓到殘段（開始翻倒）、上段碰到地面、上段消失（= end）、粉塵最大、停止補粉塵（之後 DUST_LIFE 秒內散完） */
-  tDrop = 6; tC = 18; tG = 25; end = 43; tDustMax = 39; tDustEnd = 67;
+  /** 時間（倒塌後秒數）：開始往下掉（46.81：0）、壓到殘段（開始翻倒）、上段碰到地面、上段消失（= end）、粉塵最大、停止補粉塵（之後 DUST_LIFE 秒內散完） */
+  tDrop = 0; tC = 18; tG = 25; end = 43; tDustMax = 39; tDustEnd = 67;
+  /** 46.81：傾角到 TH_DROP（25°）的時刻（= TILT；往下掉從 0 秒就開始，和傾斜同時）、那一刻的角速度（rad/s） */
+  t25 = 6; private w25 = 0;
   /** 鉸點在倒向上的距離：上段自己的外緣、殘段外緣外；落地角度、沉多深、地面（相對原點） */
   peU = 55; peS = 64; thG = 1.6; sinkD = 120; gRel = 0;
   /** 46.80：上段落地的地面範圍（倒向 u、側向 v，以塔中心；已加 FP_MARGIN）、壓垮的建築（依時間排序） */
@@ -220,7 +224,9 @@ class T101FallState {
     const dl: number[] = [0]; let t = 0, d = 0, v = 0, next = TAB_DT;
     while (d < DH && t < 60) { v = Math.min(T.VMAX, v + T.ACC * Math.min(1, t / T.RAMP) * dt); d = Math.min(DH, d + v * dt); t += dt; if (t >= next - 1e-9) { dl.push(d); next += TAB_DT; } }
     dl.push(DH, DH); this.dTab = Float64Array.from(dl);
-    this.tDrop = T.TILT; this.tC = T.TILT + t;
+    this.tDrop = 0; this.t25 = T.TILT; this.tC = Math.max(T.TILT + 1, t);
+    // 傾角：0 → TH_DROP（t25）→ TH_B（tC）兩段三次 Hermite，t25 的角速度連續（兩段的平均角速度取小的 1.5 倍：兩段都單調）
+    this.w25 = 1.5 * Math.min(T.TH_DROP / T.TILT, (T.TH_B - T.TH_DROP) / (this.tC - T.TILT));
     // ---- 地面（倒向上 100～700 m 的中位數，相對原點）
     const gs: number[] = []; for (let r = 100; r <= 700; r += 50) gs.push(groundHeight(this.ox + dx * (this.peS + r), this.oz + dz * (this.peS + r)) - this.oy);
     gs.sort((a, b) => a - b); this.gRel = gs[Math.floor(gs.length / 2)];
@@ -362,10 +368,12 @@ class T101FallState {
   private poseAt(t: number) {
     const T = T101F_T, o = this._ps;
     o.sink = 0;
-    if (t < this.tDrop) { o.phase = 0; o.th = T.TH_DROP * sm(t / T.TILT); o.pe = this.peU; o.py = T101_YB; }
-    else if (t < this.tC) {
-      o.phase = 1; const d = this.tab(this.dTab, t - this.tDrop), f = d / (T101_YB - T.STUB);
-      o.th = T.TH_DROP + (T.TH_B - T.TH_DROP) * sm((t - this.tDrop) / (this.tC - this.tDrop)); o.py = T101_YB - d; o.pe = this.peU + (this.peS - this.peU) * f;
+    if (t < this.tC) {
+      // 46.81（導演）：一開始傾斜就同時往下掉（先慢後快），一路壓垮下段；傾角到 25° 不再是「開始掉」的時刻
+      const d = this.tab(this.dTab, t - this.tDrop), f = d / (T101_YB - T.STUB);
+      o.py = T101_YB - d; o.pe = this.peU + (this.peS - this.peU) * f;
+      if (t < this.t25) { o.phase = 0; o.th = herm(0, T.TH_DROP, 0, this.w25 * this.t25, t / this.t25); }
+      else { o.phase = 1; const D = this.tC - this.t25; o.th = herm(T.TH_DROP, T.TH_B, this.w25 * D, 0, (t - this.t25) / D); }
     } else {
       o.th = this.tab(this.thTab, t - this.tC); o.pe = this.peS; o.py = T.STUB; o.phase = 2;
       if (t >= this.tG) { o.phase = 3; o.sink = this.sinkD * sm((t - this.tG) / T.SINK); if (t >= this.end) o.phase = 4; }
