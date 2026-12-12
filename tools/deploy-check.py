@@ -3,7 +3,7 @@
 # 用法：python -I tools\deploy-check.py
 import os, sys, json, urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor
-ROOT = 'D:/Azure_Requiem'
+ROOT = 'D:/GitHub/AzureRequiem'
 NEW = 'https://acehighlander.com/azure_requiem/'
 OLD = 'https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/'
 DIRS = ['assets', 'assets_local', 'head', 'icon', 'models', 'music', 'sound', 'voice', 'versions']
