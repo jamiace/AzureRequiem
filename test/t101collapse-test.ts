@@ -63,9 +63,38 @@ function inLower(lx: number, lz: number) { let c = false; for (let i = 0, j = OL
 const fxLog: Record<string, number> = { explosion: 0, smoke: 0, skirt: 0, fire: 0 };
 const col = { n: 0, light: 0, mid: 0, other: 0, min: 1 };
 let skirtR = 0, skirtLast = -1, curEl = 0;
-const rec = (k: string) => (p: THREE.Vector3, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number, g: number, b: number) => {
+// 46.xx：粒子的替身模擬（和 Effects 的 ParticlePool.update 同樣的運動、大小、透明度）：算地面粉塵的覆蓋率、估算效能
+interface Pt { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; s0: number; s1: number; a: number; drag: number; rise: number; sk: boolean }
+const pts: Pt[] = [];
+function stepPts(dt: number) {
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const q = pts[i]; q.life -= dt; if (q.life <= 0) { pts[i] = pts[pts.length - 1]; pts.pop(); continue; }
+    const k = Math.exp(-q.drag * dt); q.vx *= k; q.vy = q.vy * k + q.rise * dt; q.vz *= k; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+  }
+}
+/** 半徑 R 內（20 m 格子）地面 0～60 m 這一層被粉塵蓋住（不透明度 ≥ 0.5）的比例。點精靈的有效半徑取大小 × 0.4，透明度往外圈遞減 */
+const CG = 20, CN = 48, trans = new Float64Array(CN * CN);
+function coverage(R: number) {
+  trans.fill(1);
+  for (const q of pts) {
+    const t = 1 - q.life / q.max, tg = 1 - (1 - t) * (1 - t), size = q.s0 + (q.s1 - q.s0) * tg, rr = size * 0.4;
+    const al = q.a * (1 - t) * (1 - t * 0.3) * Math.min(1, t * 12 + 0.25);
+    if (al < 0.02 || q.y - rr > base + 60 || q.y + rr < base) continue;
+    const gx0 = Math.max(0, Math.floor((q.x - X - rr) / CG + CN / 2)), gx1 = Math.min(CN - 1, Math.floor((q.x - X + rr) / CG + CN / 2));
+    const gz0 = Math.max(0, Math.floor((q.z - Z - rr) / CG + CN / 2)), gz1 = Math.min(CN - 1, Math.floor((q.z - Z + rr) / CG + CN / 2));
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const cx = X + (gx - CN / 2 + 0.5) * CG, cz = Z + (gz - CN / 2 + 0.5) * CG, d2 = ((cx - q.x) ** 2 + (cz - q.z) ** 2) / (rr * rr);
+      if (d2 < 1) trans[gx * CN + gz] *= 1 - al * (1 - d2);
+    }
+  }
+  let n = 0, c = 0;
+  for (let gx = 0; gx < CN; gx++) for (let gz = 0; gz < CN; gz++) { const cx = (gx - CN / 2 + 0.5) * CG, cz = (gz - CN / 2 + 0.5) * CG; if (cx * cx + cz * cz > R * R) continue; n++; if (trans[gx * CN + gz] <= 0.5) c++; }
+  return n ? c / n : 0;
+}
+const rec = (k: string) => function (p: THREE.Vector3, _vx: number, _vy: number, _vz: number, _l: number, _s0: number, _s1: number, r: number, g: number, b: number) {
   fxLog[k]++; if (k === 'fire') return;
   if (k === 'skirt') { skirtR = Math.max(skirtR, Math.hypot(p.x - X, p.z - Z)); skirtLast = curEl; }
+  const a = arguments as any; pts.push({ x: p.x, y: p.y, z: p.z, vx: _vx, vy: _vy, vz: _vz, life: _l, max: _l, s0: _s0, s1: _s1, a: a[10], drag: a[11] ?? 1.5, rise: a[12] ?? 0, sk: k === 'skirt' });
   col.n++; col.min = Math.min(col.min, r, g, b);
   if (g >= 0.695 && g <= 0.805) col.light++; else if (g >= 0.465 && g <= 0.555) col.mid++; else col.other++;
 };
@@ -91,17 +120,22 @@ function shoot(dirs: [number, number][], hts: number[]) {
 function tiltOf(i: number) { const e = T101F.mats[i].elements, L = Math.hypot(e[4], e[5], e[6]); return Math.acos(Math.max(-1, Math.min(1, e[5] / L))); }
 const rows: string[] = [];
 function run(name: string, trigger: () => boolean, wantDir: [number, number] | null, drone = false, podCheck = true) {
-  DESTRUCT.reset(); cfx.clear(); for (const k in fxLog) fxLog[k] = 0; skirtR = 0; skirtLast = -1;
+  DESTRUCT.reset(); cfx.clear(); for (const k in fxLog) fxLog[k] = 0; skirtR = 0; skirtLast = -1; pts.length = 0;
   if (!ok(trigger(), `${name}：開始倒塌`)) return null;
   const dt = 1 / 30, dir = [T101F.dx, T101F.dz];
   if (wantDir) ok(dir[0] * wantDir[0] + dir[1] * wantDir[1] > 0.95, `${name}：倒向（被打的那一面）(${dir[0].toFixed(2)}, ${dir[1].toFixed(2)})，應為 (${wantDir[0].toFixed(2)}, ${wantDir[1].toFixed(2)})`);
   let nan = 0, rise = 0, prevTop = Infinity, clip = 0, clipAt = '', thDrop = -1, tDrop = -1, tipToward = -Infinity, collMiss = 0, collN = 0, step = 0, fx05 = '', fxOk05 = false;
   let maxR = 0, dustZero = -1, stubEnd = 0, upGone = -1, chunkMax = 0, missAt = '';
-  const tEnd = T101F.tDustEnd + 3;
+  const tEnd = T101F.tDustEnd + T101F_T.DUST_LIFE + 3;
+  let covFront = 1, covFull = 1, covEnd = -1, perfMs = 0, perfN = 0, skMax = 0; const covAt: string[] = [];
   while (DESTRUCT.time - DESTRUCT.t0[slot] < tEnd) {
     if (drone) sim.stepDrone(dt); else DESTRUCT.update(dt);
     const el = DESTRUCT.time - DESTRUCT.t0[slot]; curEl = el;
+    const tp0 = performance.now();
     cfx.update(dt);
+    stepPts(dt);
+    { let n = 0; for (const q of pts) if (q.sk) n++; skMax = Math.max(skMax, n); const kk = new Uint32Array(n); for (let i = 0; i < n; i++) kk[i] = (Math.random() * 4e9) >>> 0; kk.sort(); }      // 排序（skirt 池每幀照距離排）的估算
+    if (el > T101F.tG && el < T101F.tDustEnd) { perfMs += performance.now() - tp0; perfN++; }
     T101F.ensure();
     const I = T101F.info;
     if (T101F.mats.some((m) => m.elements.some((v) => !Number.isFinite(v)))) nan++;
@@ -119,6 +153,13 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
     // 碰撞包住畫面（每 0.5 秒；沉進地面以下的頂點不算）
     if (++step % 15 === 0) for (let i = 0; i < T101_NSEC; i++) if (!T101F.hid[i]) eachV(i, (x, y, z) => { if (y < groundHeight(x, z) + 1) return; collN++; if (port.obstacleTop(x, z, y) < y - 0.5) { collMiss++; if (process.env.DIAG && collMiss < 8) console.log('  miss', el.toFixed(2), 'ph', I.phase, 'sec', i, (x - X).toFixed(1), (y - base).toFixed(1), (z - Z).toFixed(1), 'top', (port.obstacleTop(x, z, y) - base).toFixed(1)); } });
     maxR = Math.max(maxR, I.dustR); chunkMax = Math.max(chunkMax, chunkN());
+    if (step % 30 === 0 && el > T101F.tG) {
+      const ag = el - T101F.tG;
+      if (ag > 4 && el < T101F.tDustMax) covFront = Math.min(covFront, coverage(I.dustR));
+      if (el >= T101F.tDustMax + 1 && el <= T101F.tG + T101F_T.DUST_HOLD) covFull = Math.min(covFull, coverage(457));
+      if (Math.abs(el - 30) < 0.5 || Math.abs(el - 40) < 0.5 || Math.abs(el - 50) < 0.5 || Math.abs(el - 60) < 0.5 || Math.abs(el - 75) < 0.5 || Math.abs(el - 90) < 0.5) covAt.push(`${el.toFixed(0)} s ${(coverage(457) * 100).toFixed(0)}%`);
+      if (el > T101F.tDustEnd + T101F_T.DUST_LIFE + 0.5) covEnd = coverage(457);
+    }
     if (dustZero < 0 && el > T101F.tG && I.dustK <= 0) dustZero = el;
     if (!fx05 && el >= 0.5) { fx05 = `粉塵 ${fxLog.smoke}、碎塊 ${chunkN()}、火光 ${fxLog.fire}`; fxOk05 = fxLog.smoke >= 80 && chunkN() >= 50; }
     stubEnd = loTop - base;
@@ -133,6 +174,9 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
   ok(collMiss === 0, `${name}：碰撞包住畫面：${collN} 個頂點，凸出碰撞 0.5 m 以上 ${collMiss} 個`);
   ok(Math.abs(maxR - 457) <= 457 * 0.15 && Math.abs(skirtR - 457) <= 457 * 0.15, `${name}：粉塵擴散到 ${maxR.toFixed(0)} m（地面粉塵雲最遠 ${skirtR.toFixed(0)} m；目標 457 m ±15%）`);
   ok(dustZero > 0 && skirtLast < dustZero + 0.05 && T101F.info.dustK === 0, `${name}：粉塵濃度 ${dustZero.toFixed(1)} s 降到 0，之後不再發地面粉塵（最後一顆 ${skirtLast.toFixed(1)} s）`);
+  ok(covFront >= 0.6 && covFull >= 0.6, `${name}：地面 0～60 m 被粉塵蓋住（不透明度 ≥ 0.5）的比例：粉塵牆推進中（外緣以內）最低 ${(covFront * 100).toFixed(0)}%、到 457 m 後（${T101F.tDustMax.toFixed(0)}～${(T101F.tG + T101F_T.DUST_HOLD).toFixed(0)} s，457 m 內）最低 ${(covFull * 100).toFixed(0)}%（≥ 60%）；457 m 內：${covAt.join('、')}`);
+  ok(covEnd >= 0 && covEnd < 0.02 && pts.every((q) => !q.sk), `${name}：粉塵散完（${(T101F.tDustEnd + T101F_T.DUST_LIFE).toFixed(0)} s 後覆蓋 ${(covEnd * 100).toFixed(1)}%）`);
+  ok(perfN > 0 && perfMs / perfN < 0.5 && skMax < 1500, `${name}：落地後的粉塵每幀 ${(perfMs / Math.max(1, perfN)).toFixed(3)} ms（CollapseFx ＋ 粒子運動 ＋ skirt 排序估算；≤ 0.5）；skirt 粒子最多 ${skMax}（池 1500）`);
   ok(fxOk05, `${name}：斷開 0.5 秒內：${fx05}`);
   ok(fxLog.smoke > 1200 && fxLog.smoke < 9000 && fxLog.skirt > 300 && fxLog.skirt < 2500 && chunkMax > 150, `${name}：特效 粉塵 ${fxLog.smoke}、塵土 ${fxLog.skirt}、火光 ${fxLog.fire}、碎塊（場上最多）${chunkMax}`);
   { _a.set(X + 400, base + 600, Z); _b.set(X - 400, base + 600, Z); ok(sim.sweepSolid(_a, _b, _o) < 0, `${name}：倒完 600 m 高飛彈穿過原本塔身`); }

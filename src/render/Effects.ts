@@ -431,6 +431,8 @@ export class Effects {
   smoke = new ParticlePool(18000, false);
   /** 第 44.16 版（使用者指定）：地面／海面爆炸貼地的一圈小煙塵、水霧。畫在爆炸動畫之後，蓋住爆炸看板被地面、海面切出的那條直線 */
   skirt = new ParticlePool(1500, false);
+  /** 46.xx：skirt 池畫面大小的修正（實際的 uScale ÷ skirt 的 uScale）；setViewport 更新 */
+  skirtK = 1;
   stingraySpray = new ParticlePool(32768, false);
   fire = new ParticlePool(3000, true);
   /** 第 41.24 版：爆炸的逐格動畫（Unity Labs 的 CC0 flipbook）：主爆炸、周圍的小爆炸兩種、加亮的火球核心 */
@@ -564,6 +566,7 @@ export class Effects {
   }
   setViewport(heightPx: number, fovDeg: number) {
     const s = heightPx / (2 * Math.tan((fovDeg * Math.PI) / 360));
+    this.skirtK = s / this.skirt.uniforms.uScale.value;      // 46.xx：skirt 池的 uScale 固定 600（沒跟著視窗）：要照世界尺寸畫的（101 的粉塵牆）乘上這個
     this.smoke.uniforms.uScale.value = s; this.stingraySpray.uniforms.uScale.value = s; this.fire.uniforms.uScale.value = s; for (const pl of this.flipPools) pl.uniforms.uScale.value = s;
   }
   update(dt: number, cam?: THREE.Vector3) {

@@ -164,12 +164,12 @@ export class CollapseFx {
    *   - 殘段頂：壓完之後慢慢往上飄的粉塵
    *   顏色全部走 bldSmoke（2 淺灰：1 中灰）；粒子都用 Effects 既有的粒子池，碎塊用同一個 InstancedMesh
    */
-  private t1 = { t0: -1, last: -1, aE: 0, aC: 0, aV: 0, aB: 0, aU: 0, aS: 0, drop: 0, hit: 0 };
+  private t1 = { t0: -1, last: -1, aE: 0, aC: 0, aV: 0, aB: 0, aU: 0, aS: 0, aW: 0, aF: 0, aP: 0, drop: 0, hit: 0 };
   private t101() {
     const el = T101F.elapsed(), S = this.t1;
     if (el < 0) { S.t0 = -1; return; }
     const t0 = DESTRUCT.t0[T101F.slot];
-    if (S.t0 !== t0) { S.t0 = t0; S.last = -1; S.aE = S.aC = S.aV = S.aB = S.aU = S.aS = 0; S.drop = 0; S.hit = 0; }
+    if (S.t0 !== t0) { S.t0 = t0; S.last = -1; S.aE = S.aC = S.aV = S.aB = S.aU = S.aS = S.aW = S.aF = S.aP = 0; S.drop = 0; S.hit = 0; }
     T101F.ensure();
     const fx = this.fx, I = T101F.info, prev = S.last, dts = prev < 0 ? 0 : Math.max(0, Math.min(0.25, el - prev));
     S.last = el;
@@ -207,20 +207,48 @@ export class CollapseFx {
     }
     // ---- 往下壓的時候：粉塵包住整個下段（地面 → 下段的頂），往外翻滾、往下沉
     if (el > T101F.tDrop * 0.5 && el < tG + 4) {
-      S.aV += dts * 26 * Math.min(1, (el - T101F.tDrop * 0.5) / 3);
+      S.aV += dts * 44 * Math.min(1, (el - T101F.tDrop * 0.5) / 3);      // 46.xx：加厚（下段被煙塵土石瀰漫覆蓋）
       while (S.aV >= 1) {
-        S.aV -= 1; const y = gy0 + 10 + (I.hTop - gy0 - 10) * Math.random(); this.t1Ring(ox, oz, W * rand(1.1, 1.7), y, _p, _dir);
+        S.aV -= 1; const y = gy0 + 10 + (I.hTop - gy0 - 10) * Math.random(); this.t1Ring(ox, oz, W * rand(1.0, 1.6), y, _p, _dir);
         const d = bldSmoke();
-        fx.smoke.emit(_p, _dir.x * rand(3, 9), rand(-10, -2), _dir.z * rand(3, 9), rand(10, 14), rand(40, 60), rand(150, 230), d[0], d[1], d[2], rand(0.26, 0.38), 0.8, -1.2);
+        fx.smoke.emit(_p, _dir.x * rand(3, 9), rand(-10, -2), _dir.z * rand(3, 9), rand(11, 15), rand(50, 70), rand(170, 260), d[0], d[1], d[2], rand(0.34, 0.48), 0.8, -1.2);
       }
     }
-    // ---- 地面的粉塵雲：半徑 dustR（落地後擴散到約 457 m），濃度 dustK（最後慢慢散掉）
+    // ---- 地面的粉塵（46.xx 實機：落地後只有一小片淡淡的薄霧）：
+    //   落地前：塔腳四周 80～140 m 的粉塵（中心抬高到地面上 0.45 倍大小，點精靈的下半不會被地面切掉）
+    //   落地後：貼地往外推的濃密粉塵牆（外緣 = dustR，24 m/s 推到 457 m）＋ 牆內補滿的粉塵；落地後 45 秒內持續補充，之後停止、22 秒內淡掉
+    //   skirt 池的 uScale 固定 600（不跟視窗）：大小乘上 skirtK，畫面上才是這裡寫的公尺數
+    const sk = (fx as any).skirtK || 1;
     if (el > 1.5 && I.dustK > 0) {
-      S.aB += dts * 16 * I.dustK;
-      while (S.aB >= 1) {
-        S.aB -= 1;
-        const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = I.dustR * Math.sqrt(rand(0.12, 1)), x = ox + ca * r, z = oz + sa * r, s0 = rand(28, 42), sp = rand(3, 8), d = bldSmoke();
-        fx.skirt.emit(_p.set(x, groundHeight(x, z) + s0 * 0.3, z), ca * sp, rand(0.5, 2.5), sa * sp, rand(10, 14), s0, rand(130, 210), d[0], d[1], d[2], rand(0.4, 0.52) * (0.5 + 0.5 * I.dustK), 0.8, 0.3);
+      if (el < tG) {
+        S.aB += dts * 18 * I.dustK;
+        while (S.aB >= 1) {
+          S.aB -= 1;
+          const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = I.dustR * Math.sqrt(rand(0.12, 1)), x = ox + ca * r, z = oz + sa * r, s0 = rand(45, 65), sp = rand(3, 8), d = bldSmoke();
+          fx.skirt.emit(_p.set(x, groundHeight(x, z) + s0 * 0.45, z), ca * sp, rand(0.5, 2.5), sa * sp, rand(10, 14), s0 * sk, rand(170, 240) * sk, d[0], d[1], d[2], rand(0.45, 0.6), 0.8, 0.3);
+        }
+      } else {
+        // 粉塵牆：外緣往外推
+        S.aW += dts * 13 * I.dustK;
+        while (S.aW >= 1) {
+          S.aW -= 1;
+          const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = I.dustR * rand(0.8, 1), x = ox + ca * r, z = oz + sa * r, sp = rand(14, 24), d = bldSmoke();
+          fx.skirt.emit(_p.set(x, groundHeight(x, z) + rand(35, 60), z), ca * sp, rand(0.5, 3), sa * sp, rand(19, 23), rand(120, 160) * sk, rand(270, 330) * sk, d[0], d[1], d[2], rand(0.78, 0.92), 0.9, 0.2);
+        }
+        // 牆內：補滿（越靠中心越高、越濃）
+        S.aF += dts * 11 * I.dustK;
+        while (S.aF >= 1) {
+          S.aF -= 1;
+          const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), u = Math.sqrt(rand(0, 0.8)), r = I.dustR * u, x = ox + ca * r, z = oz + sa * r, sp = rand(2, 6), d = bldSmoke();
+          fx.skirt.emit(_p.set(x, groundHeight(x, z) + rand(45, 80) + 50 * (1 - u), z), ca * sp, rand(0.3, 1.5), sa * sp, rand(19, 23), rand(180, 240) * sk, rand(300, 360) * sk, d[0], d[1], d[2], rand(0.62, 0.8), 0.6, 0.1);
+        }
+        // 中心的粉塵柱（殘段、落點）：往上翻到 200～300 m
+        S.aP += dts * 6 * I.dustK;
+        while (S.aP >= 1) {
+          S.aP -= 1;
+          const a = rand(0, 6.283), r = rand(0, 90), x = ox + Math.cos(a) * r, z = oz + Math.sin(a) * r, d = bldSmoke();
+          fx.smoke.emit(_p.set(x, I.hTop + rand(0, 30), z), Math.cos(a) * rand(1, 4), rand(6, 12), Math.sin(a) * rand(1, 4), rand(16, 20), rand(90, 120), rand(250, 310), d[0], d[1], d[2], rand(0.45, 0.6), 0.35, 1.6);
+        }
       }
     }
     // ---- 上段落地：沿著倒下的上段一長條往上翻的粉塵、碎塊（用 smoke 池；地面的粉塵雲半徑照 dustR）
@@ -232,6 +260,12 @@ export class CollapseFx {
           const s = rand(0, L), side = rand(-1, 1), x = I.px + dx * s - dz * side * 70, z = I.pz + dz * s + dx * side * 70, sp = rand(10, 26), d = bldSmoke();
           fx.smoke.emit(_p.set(x, groundHeight(x, z) + rand(10, 40), z), -dz * Math.sign(side) * sp, rand(4, 16), dx * Math.sign(side) * sp, rand(10, 14), rand(40, 60), rand(160, 240), d[0], d[1], d[2], rand(0.3, 0.42), 0.9, 0.8);
         }
+        // 46.xx：觸地瞬間一圈貼地往外衝的濃密粉塵（粉塵牆的起點）＋ 往上翻的粉塵柱
+        for (let n = 0; n < 48; n++) {
+          const a = n / 48 * 6.283 + rand(-0.06, 0.06), ca = Math.cos(a), sa = Math.sin(a), r = rand(90, 160), x = ox + ca * r, z = oz + sa * r, sp = rand(24, 34), d = bldSmoke();
+          fx.skirt.emit(_p.set(x, groundHeight(x, z) + rand(35, 60), z), ca * sp, rand(1, 4), sa * sp, rand(19, 23), rand(130, 170) * sk, rand(290, 340) * sk, d[0], d[1], d[2], rand(0.82, 0.94), 0.5, 0.2);
+        }
+        for (let n = 0; n < 30; n++) { const a = rand(0, 6.283), r = rand(0, 80), d = bldSmoke(); fx.smoke.emit(_p.set(ox + Math.cos(a) * r, I.hTop + rand(0, 40), oz + Math.sin(a) * r), Math.cos(a) * rand(2, 6), rand(12, 26), Math.sin(a) * rand(2, 6), rand(16, 20), rand(100, 140), rand(260, 320), d[0], d[1], d[2], rand(0.5, 0.62), 0.35, 1.6); }
         for (let n = 0; n < 40; n++) { const s = rand(0, L), x = I.px + dx * s, z = I.pz + dz * s, a = rand(0, 6.283), sp = rand(8, 26); this.t1Chunk(_p.set(x, groundHeight(x, z) + rand(10, 40), z), Math.cos(a) * sp, rand(6, 20), Math.sin(a) * sp, rand(2.5, 8)); }
       }
     }

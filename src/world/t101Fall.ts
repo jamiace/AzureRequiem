@@ -64,9 +64,10 @@ const DEG = Math.PI / 180;
 /**
  * TILT：傾斜到 TH_DROP 的秒數；TH_DROP：開始往下掉的傾角；TH_B：壓到殘段時的傾角；ACC、RAMP、VMAX：往下掉的加速度、加速度爬升秒數、最快速度；
  * STUB：殘段高度（局部 m）；G：翻倒用的重力；W0：翻倒的初始角速度；SINK：上段落地後沉進地面的秒數；
- * DUST_R：粉塵最遠（m，約 1,500 ft）；DUST_GROW：落地後擴散到最遠的秒數；DUST_HOLD：停留；DUST_FADE：散掉的秒數；JAG：殘段頂參差（m）
+ * 粉塵（46.xx 實機：落地後只有一小片淡淡的薄霧 → 改成貼地往外推的粉塵牆）：上段觸地時從 DUST_R0 開始，外緣以 DUST_V（m/s）往外推到 DUST_R（m，約 1,500 ft）；
+ *   觸地後 DUST_HOLD 秒內持續補粉塵（維持覆蓋），之後 DUST_FADE 秒內停止補充；最後一批粒子的壽命（DUST_LIFE 秒）內慢慢變淡消失。JAG：殘段頂參差（m）
  */
-export const T101F_T = { TILT: 6, TH_DROP: 25 * DEG, TH_B: 35 * DEG, ACC: 0.45 * 9.8, RAMP: 1.2, VMAX: 46, STUB: 70, G: 9.8, W0: 0.05, SINK: 18, DUST_R: 457, DUST_GROW: 14, DUST_HOLD: 6, DUST_FADE: 22, JAG: 12 };
+export const T101F_T = { TILT: 6, TH_DROP: 25 * DEG, TH_B: 35 * DEG, ACC: 0.45 * 9.8, RAMP: 1.2, VMAX: 46, STUB: 70, G: 9.8, W0: 0.05, SINK: 18, DUST_R: 457, DUST_R0: 150, DUST_V: 24, DUST_HOLD: 45, DUST_FADE: 5, DUST_LIFE: 22, JAG: 12 };
 const TAB_DT = 1 / 60;
 
 /** 一節目前的姿態（質心相對原點、3×3，行優先） */
@@ -110,7 +111,7 @@ class T101FallState {
   /** 倒向（單位向量，被打的那一面）、斷裂高度（局部 m） */
   dx = 1; dz = 0; yBreak = T101_YB;
   planT0 = -1;
-  /** 時間（倒塌後秒數）：開始往下掉、壓到殘段（開始翻倒）、上段碰到地面、上段消失（= end）、粉塵最大、粉塵散完 */
+  /** 時間（倒塌後秒數）：開始往下掉、壓到殘段（開始翻倒）、上段碰到地面、上段消失（= end）、粉塵最大、停止補粉塵（之後 DUST_LIFE 秒內散完） */
   tDrop = 6; tC = 18; tG = 25; end = 43; tDustMax = 39; tDustEnd = 67;
   /** 鉸點在倒向上的距離：上段自己的外緣、殘段外緣外；落地角度、沉多深、地面（相對原點） */
   peU = 55; peS = 64; thG = 1.6; sinkD = 120; gRel = 0;
@@ -187,7 +188,7 @@ class T101FallState {
     let mx = -Infinity; for (let k = 0; k < corners.length; k += 3) mx = Math.max(mx, this.uy(corners[k], corners[k + 1], corners[k + 2], this.thG, T.STUB));
     this.sinkD = mx - this.gRel + 12;
     this.end = this.tG + T.SINK;
-    this.tDustMax = this.tG + T.DUST_GROW; this.tDustEnd = this.tDustMax + T.DUST_HOLD + T.DUST_FADE;
+    this.tDustMax = this.tG + (T.DUST_R - T.DUST_R0) / T.DUST_V; this.tDustEnd = this.tG + T.DUST_HOLD + T.DUST_FADE;
     // ---- 壓垮周圍的城市建築：往下壓到一半時塔腳兩側與背面、落地時沿著倒下的上段
     this.hits.length = 0; this.hitDone.length = 0;
     const a0 = Math.atan2(dz, dx);
@@ -211,8 +212,8 @@ class T101FallState {
   dustAt(t: number): [number, number] {
     const T = T101F_T;
     if (t < this.tG) return [80 + 60 * Math.max(0, t) / this.tG, 0.55 + 0.45 * Math.max(0, t) / this.tG];
-    const u = Math.min(1, (t - this.tG) / T.DUST_GROW), R = 140 + (T.DUST_R - 140) * (1 - (1 - u) * (1 - u));
-    const k = t < this.tDustMax + T.DUST_HOLD ? 1 : Math.max(0, 1 - (t - this.tDustMax - T.DUST_HOLD) / T.DUST_FADE);
+    const R = Math.min(T.DUST_R, T.DUST_R0 + T.DUST_V * (t - this.tG));
+    const k = Math.max(0, Math.min(1, 1 - (t - this.tG - T.DUST_HOLD) / T.DUST_FADE));
     return [R, k];
   }
 
