@@ -103,7 +103,7 @@ void main() {
     float wc = a / (1.0 + cur.x), wh = (1.0 - a) / (1.0 + h.x);
     res = (cur * wc + h * wh) / (wc + wh);
   }
-  // 46.xx（導演：抗鋸齒不作用在雲、霧、煙塵上）：體積雲蓋住的像素用這一幀原本的值——不混歷史、不做抖動的重新取樣
+  // 46.82（導演：抗鋸齒不作用在雲、霧、煙塵上）：體積雲蓋住的像素用這一幀原本的值——不混歷史、不做抖動的重新取樣
   //   （雲是在沒有抖動的位置算的，重新取樣會讓雲每幀偏 ±0.5 像素）。雲的覆蓋率用雲本身 resolve 後的不透明度（tCloudOv）
   if (uSplit > 0.5) {
     float cm = smoothstep(0.03, 0.35, texture(tCloudM, vUv).a);
@@ -127,7 +127,7 @@ void main() {
   vec3 f = texelFetch(tSrc, clamp(P + ivec2(1, 0), ivec2(0), MX), 0).rgb;
   vec3 h = texelFetch(tSrc, clamp(P + ivec2(0, -1), ivec2(0), MX), 0).rgb;
   float sharp = uSharp;
-  if (uSplit > 0.5) sharp *= 1.0 - smoothstep(0.03, 0.35, texture(tCloudM, vUv).a);      // 46.xx：雲上不銳化
+  if (uSplit > 0.5) sharp *= 1.0 - smoothstep(0.03, 0.35, texture(tCloudM, vUv).a);      // 46.82：雲上不銳化
   if (sharp > 0.0) {
     float bL = b.g + 0.5 * (b.b + b.r), dL = d.g + 0.5 * (d.b + d.r), eL = e.g + 0.5 * (e.b + e.r), fL = f.g + 0.5 * (f.b + f.r), hL = h.g + 0.5 * (h.b + h.r);
     float nz = 0.25 * (bL + dL + fL + hL) - eL;
@@ -213,7 +213,7 @@ export class TemporalAAPass extends Pass {
   private savedPI = new THREE.Matrix4();
   /** 會動的物體的移動量（VelocityPass 填）；null = 只用鏡頭的移動 */
   velTex: THREE.Texture | null = null;
-  /** 46.xx：雲的覆蓋率（每幀 render 時用 cloudMaskFn 取；null = 沒有雲，整張照常做 TAA）；split 由 window.__azrFix.aaSplit 控制 */
+  /** 46.82：雲的覆蓋率（每幀 render 時用 cloudMaskFn 取；null = 沒有雲，整張照常做 TAA）；split 由 window.__azrFix.aaSplit 控制 */
   cloudMaskFn: (() => THREE.Texture | null) | null = null;
   private cloudM = { value: null as THREE.Texture | null };
   private split = { value: 0 };

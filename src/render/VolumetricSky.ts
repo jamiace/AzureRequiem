@@ -10,7 +10,7 @@ import { AZR_NONCE } from '../debug/AzrTest';
 import { prepareAtmosphere, setEarthCurve } from '../core/three-setup';
 import { LINEAR_OUT, FX_CLOUD, CLOUD_SH, CRISP } from './linear';
 import { AZR_FIX } from './azrFix';
-/** 46.xx：雲的時間重建依深度挑格子／物體邊緣不用歷史（window.__azrFix.up / .hist） */
+/** 46.82：雲的時間重建依深度挑格子／物體邊緣不用歷史（window.__azrFix.up / .hist） */
 const NK_UP = { value: 1 }, NK_HIST = { value: 1 };
 import { patchPrimaryCloudMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
@@ -240,7 +240,7 @@ const fxFragTail = (additive: boolean, premul = false, depth = false, raster = f
     float fxC = fxCoverage * vCloudR;
     ${depth ? `if (uCloudDepthReady > 0.5 && fxCoverage > 0.0) {
       float fxFront = texture2D(tCloudDV, fxUv).r * 1000.0;
-      if (uFxOccStable > 0.5) {      // 46.xx：雲的距離圖每幀在 4×4 裡換取樣位置，雲邊上的值每幀跳 → 粒子的雲遮擋跟著閃。改成 5 點（約 ±1.5 格）倒數距離平均
+      if (uFxOccStable > 0.5) {      // 46.82：雲的距離圖每幀在 4×4 裡換取樣位置，雲邊上的值每幀跳 → 粒子的雲遮擋跟著閃。改成 5 點（約 ±1.5 格）倒數距離平均
         vec2 fxT = 1.5 / vec2(textureSize(tCloudDV, 0));
         float fxInv = 1.0 / max(fxFront, 1.0);
         fxInv += 1.0 / max(texture2D(tCloudDV, fxUv + vec2(fxT.x, fxT.y)).r * 1000.0, 1.0);
@@ -564,7 +564,7 @@ ${skyEnd}`)
       this.fxaaPass = new EffectPass(cam, new FXAAEffect());
       addTimedPass('fxaa', this.fxaaPass);
       addTimedPass('taa', taa);
-      taa.cloudMaskFn = () => { const ov = clouds.atmosphereOverlay; return ov && ov.map ? ov.map : null; };      // 46.xx：aaSplit（雲上不做 TAA）
+      taa.cloudMaskFn = () => { const ov = clouds.atmosphereOverlay; return ov && ov.map ? ov.map : null; };      // 46.82：aaSplit（雲上不做 TAA）
       taa.enabled = false; this.fxaaPass.renderToScreen = true; taa.renderToScreen = false;
       { const m = this.aaMode; this.aaMode = 'fxaa'; this.setAA(m); }
       this.composer = composer; this.clouds = clouds; this.aerial = aerial;
@@ -587,7 +587,7 @@ ${skyEnd}`)
   stable = false;
   /** 時間重建的累積比例（每次這個像素重算時，新樣本佔多少）：鏡頭靜止時累積更多 */
   private upAlpha = { value: 0.3 };
-  /** 46.xx：雲的時間重建已接上依深度挑格子（見 patchCloudShaders） */
+  /** 46.82：雲的時間重建已接上依深度挑格子（見 patchCloudShaders） */
   private nkResolve = false;
   /**
    * 第 44.13 版（使用者指定：雲的效能面板可以調時間重建）：原本寫死在每幀計算裡的數值。
@@ -654,7 +654,7 @@ ${skyEnd}`)
       radiance *= media.scattering;`);
     Object.assign(primary.uniforms, BLAST_LIGHT); primary.uniforms.uSeaPL = SEA_PL.uSeaPL; primary.uniforms.uSeaPLc = SEA_PL.uSeaPLc; primary.uniforms.uCloudPLGain = CLOUD_PL_GAIN; primary.uniforms.uMoonCol = MOON_CLOUD.uMoonCol; primary.uniforms.uMoonDirE = MOON_CLOUD.uMoonDirE;
     primary.needsUpdate = true;
-    // 46.xx（導演回報：倒塌的 101 在體積雲前面，邊緣是一格格的方塊、雲的顏色吃進大樓）：
+    // 46.82（導演回報：倒塌的 101 在體積雲前面，邊緣是一格格的方塊、雲的顏色吃進大樓）：
     //   雲是在 1/4 × resolutionScale 的低解析度算的（每幀每個低解析度格子只在 4×4 裡的一個位置取樣，見 three-clouds 的 resolve），
     //   時間重建時整個 4×4 區塊都拿同一個低解析度格子的值；格子的光線若剛好穿過大樓邊緣打到後面的雲，大樓邊上那幾個像素就被蓋上後方的雲。
     //   改成依深度挑格子：這個像素的場景距離（全解析度深度）和格子的雲前緣距離對不上（格子看到比這個像素的表面更遠的東西，
@@ -720,7 +720,7 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
         rm.fragmentShader = rm.fragmentShader.replace('uniform float upAlpha;', 'uniform float upAlpha;\nvec4 nkSafe(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }')
           .replace(/texture\(colorHistoryBuffer, (\w+)\)/g, 'nkSafe(texture(colorHistoryBuffer, $1))');
         rm.uniforms.upAlpha = this.upAlpha; rm.needsUpdate = true;
-        if (this.nkResolve) rm.fragmentShader = rm.fragmentShader.replace('  if (currentFrame) {', `  if (nkRej) {      // 46.xx：雲前面的物體邊緣：不用歷史（歷史裡可能是上一幀在這裡的雲）
+        if (this.nkResolve) rm.fragmentShader = rm.fragmentShader.replace('  if (currentFrame) {', `  if (nkRej) {      // 46.82：雲前面的物體邊緣：不用歷史（歷史裡可能是上一幀在這裡的雲）
     outputColor = nkSafe(currentColor);
     #ifdef SHADOW_LENGTH
     outputShadowLength = currentShadowLength.r;
@@ -1840,7 +1840,7 @@ void main() {
       FX_CLOUD.uCloudOn.value = FX_CLOUD.tCloudOv.value ? 1 : 0;
       try { FX_CLOUD.tCloudDV.value = this.clouds.cloudsPass.currentRenderTarget.depthVelocity || null; } catch { FX_CLOUD.tCloudDV.value = null; }
       FX_CLOUD.uCloudDepthReady.value = FX_CLOUD.tCloudDV.value ? 1 : 0;
-      FX_CLOUD.uFxOccStable.value = AZR_FIX.occ ? 1 : 0; NK_UP.value = AZR_FIX.up ? 1 : 0; NK_HIST.value = AZR_FIX.hist ? 1 : 0;      // 46.xx：A/B 開關
+      FX_CLOUD.uFxOccStable.value = AZR_FIX.occ ? 1 : 0; NK_UP.value = AZR_FIX.up ? 1 : 0; NK_HIST.value = AZR_FIX.hist ? 1 : 0;      // 46.82：A/B 開關
       const projection = cam.projectionMatrix.elements;
       FX_CLOUD.uFxRayScale.value.set(1 / projection[0], 1 / projection[5]);
       r.getDrawingBufferSize(FX_CLOUD.uCloudRes.value);

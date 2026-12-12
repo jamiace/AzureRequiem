@@ -84,7 +84,7 @@ export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
 
 export class ParticlePool {
   private tag: Uint8Array;
-  /** 46.xx：產生序號（排序同分時的穩定次序；粒子死亡被搬動時跟著搬） */
+  /** 46.82：產生序號（排序同分時的穩定次序；粒子死亡被搬動時跟著搬） */
   private serial: Uint32Array; private qb: Int16Array; private serialN = 0; private owCur = 0; private dirty = false; private fkeys: Float64Array;
   points: THREE.Points;
   n = 0;
@@ -249,7 +249,7 @@ export class ParticlePool {
       if (this.additive) {
         keys[i] = band;
       } else if (stable) {
-        // 46.xx：用直線距離（和層號同一個量；轉鏡頭時不變）＋產生序號，同分不再依會變動的粒子編號亂跳
+        // 46.82：用直線距離（和層號同一個量；轉鏡頭時不變）＋產生序號，同分不再依會變動的粒子編號亂跳
         // 距離的量化格加遲滯：離目前的格超過 ±2 格（約 ±0.35%）才換格，鏡頭晃動、粒子飄動時不在格子邊上來回換順序
         const qc = Math.min(8191, Math.log2(1 + Math.sqrt(horizontal + y * y)) * 400), qb = this.qb;
         qb[i] = hystQ(qb[i], qc);
@@ -282,10 +282,10 @@ export class ParticlePool {
   emit(p: THREE.Vector3, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, r: number, g: number, b: number, a: number, drag = 1.5, rise = 0, anchor?: THREE.Vector3) {
     let i = this.n;
     if (i >= this.cap) {
-      // 46.xx：池滿時覆蓋快淡出的那一顆（原本隨機：正濃的煙突然消失／換成新的一顆 → 閃）
+      // 46.82：池滿時覆蓋快淡出的那一顆（原本隨機：正濃的煙突然消失／換成新的一顆 → 閃）
       if (AZR_FIX.pool) { i = pickOverwrite(this.life, this.maxLife, this.cap, this.owCur); this.owCur = (this.owCur + 32) % this.cap; }
       else i = Math.floor(Math.random() * this.cap);
-      if (AZR_FIX.upd) this.dirty = true;      // 46.xx：update() 之後才覆蓋的那一格（n 沒變）原本這一幀不會上傳，畫的是舊資料
+      if (AZR_FIX.upd) this.dirty = true;      // 46.82：update() 之後才覆蓋的那一格（n 沒變）原本這一幀不會上傳，畫的是舊資料
     } else this.n++;
     this.serial[i] = this.serialN++ >>> 0; this.qb[i] = -1;
     if (anchor) this.anchors.set(i, { source: anchor, previous: anchor.clone() });
@@ -294,7 +294,7 @@ export class ParticlePool {
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.life[i] = life; this.maxLife[i] = life; this.s0[i] = s0; this.s1[i] = s1; this.a0[i] = a;
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b;
-    // 46.xx：還沒經過 update() 就被畫出來的新粒子（update 之後才產生的）原本是滿透明度 → 下一幀 update 才降到 25%：一幀亮一下。改成出生時的值（煙、逐格動畫 = 0；火 = 滿）
+    // 46.82：還沒經過 update() 就被畫出來的新粒子（update 之後才產生的）原本是滿透明度 → 下一幀 update 才降到 25%：一幀亮一下。改成出生時的值（煙、逐格動畫 = 0；火 = 滿）
     this.col[i * 4 + 3] = AZR_FIX.upd && !this.cools ? 0 : a;
     this.c0[i * 3] = r; this.c0[i * 3 + 1] = g; this.c0[i * 3 + 2] = b;
     this.size[i] = s0; this.drag[i] = drag; this.rise[i] = rise; this.tag[i] = FX_TAG.cur;
@@ -595,7 +595,7 @@ export class Effects {
   }
   update(dt: number, cam?: THREE.Vector3) {
     if (cam) this.camP.copy(cam);
-    FX_DT_LOG.push(dt); if (FX_DT_LOG.length > 240) FX_DT_LOG.shift();      // 46.xx 診斷：window.__azrFxDt
+    FX_DT_LOG.push(dt); if (FX_DT_LOG.length > 240) FX_DT_LOG.shift();      // 46.82 診斷：window.__azrFxDt
     this.updateDebris(dt); this.updateFallers(dt);
     this.smoke.update(dt); this.skirt.update(dt); this.stingraySpray.update(dt); this.fire.update(dt); for (const pl of this.flipPools) pl.update(dt);
     this.updateSparks(dt); this.updateShells(dt); this.updateFireballs(dt);

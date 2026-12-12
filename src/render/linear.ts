@@ -15,7 +15,7 @@ export const FX_CLOUD = {
   uCloudBand: { value: new THREE.Vector2(1e6, 1e6 + 1) },
   uCloudOn: { value: 0 },
   uCloudDepthReady: { value: 0 },
-  /** 46.xx：粒子雲遮擋用 5 點平均的雲前緣距離（window.__azrFix.occ） */
+  /** 46.82：粒子雲遮擋用 5 點平均的雲前緣距離（window.__azrFix.occ） */
   uFxOccStable: { value: 1 },
   uFxRayScale: { value: new THREE.Vector2(1, 1) },
   uHazeCol: { value: new THREE.Color(0xb4d0e8) },
