@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LOD_T } from './lodFade';
 import { Pass } from 'postprocessing';
 import { T101F, T101_NSEC } from '../world/t101Fall';
+import { AZR_FIX } from './azrFix';
 
 /**
  * 第 45.27 版（使用者：整個畫面做反鋸齒，用 AMD 那一套）：時間性反鋸齒＋RCAS 銳化，取代原本的 FXAA。
@@ -37,6 +38,8 @@ uniform float uValid;
 uniform float uVelOn;
 uniform vec2 uBlend;
 uniform vec2 uJit;
+uniform sampler2D tCloudM;
+uniform float uSplit;
 varying vec2 vUv;
 vec3 toYC(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
 vec3 fromYC(vec3 y) { return vec3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z); }
@@ -100,6 +103,12 @@ void main() {
     float wc = a / (1.0 + cur.x), wh = (1.0 - a) / (1.0 + h.x);
     res = (cur * wc + h * wh) / (wc + wh);
   }
+  // 46.xx（導演：抗鋸齒不作用在雲、霧、煙塵上）：體積雲蓋住的像素用這一幀原本的值——不混歷史、不做抖動的重新取樣
+  //   （雲是在沒有抖動的位置算的，重新取樣會讓雲每幀偏 ±0.5 像素）。雲的覆蓋率用雲本身 resolve 後的不透明度（tCloudOv）
+  if (uSplit > 0.5) {
+    float cm = smoothstep(0.03, 0.35, texture(tCloudM, vUv).a);
+    if (cm > 0.0) res = mix(res, toYC(max(texelFetch(tColor, P, 0).rgb, vec3(0.0))), cm);
+  }
   gl_FragColor = vec4(max(fromYC(res), vec3(0.0)), 1.0);
 }`;
 
@@ -107,6 +116,8 @@ void main() {
 const RCAS_FS = /* glsl */`
 uniform sampler2D tSrc;
 uniform float uSharp;
+uniform sampler2D tCloudM;
+uniform float uSplit;
 varying vec2 vUv;
 void main() {
   ivec2 P = ivec2(gl_FragCoord.xy), MX = textureSize(tSrc, 0) - 1;
@@ -115,7 +126,9 @@ void main() {
   vec3 e = texelFetch(tSrc, P, 0).rgb;
   vec3 f = texelFetch(tSrc, clamp(P + ivec2(1, 0), ivec2(0), MX), 0).rgb;
   vec3 h = texelFetch(tSrc, clamp(P + ivec2(0, -1), ivec2(0), MX), 0).rgb;
-  if (uSharp > 0.0) {
+  float sharp = uSharp;
+  if (uSplit > 0.5) sharp *= 1.0 - smoothstep(0.03, 0.35, texture(tCloudM, vUv).a);      // 46.xx：雲上不銳化
+  if (sharp > 0.0) {
     float bL = b.g + 0.5 * (b.b + b.r), dL = d.g + 0.5 * (d.b + d.r), eL = e.g + 0.5 * (e.b + e.r), fL = f.g + 0.5 * (f.b + f.r), hL = h.g + 0.5 * (h.b + h.r);
     float nz = 0.25 * (bL + dL + fL + hL) - eL;
     float lmx = max(max(max(bL, dL), max(eL, fL)), hL), lmn = min(min(min(bL, dL), min(eL, fL)), hL);
@@ -124,7 +137,7 @@ void main() {
     vec3 mn4 = min(min(b, d), min(f, h)), mx4 = max(max(b, d), max(f, h));
     vec3 hitMin = mn4 / (4.0 * mx4 + 1e-5), hitMax = (1.0 - mx4) / (4.0 * mn4 - 4.0 - 1e-5);
     vec3 lobeRGB = max(-hitMin, hitMax);
-    float lobe = max(-0.1875, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * uSharp * nz;
+    float lobe = max(-0.1875, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * sharp * nz;
     e = clamp((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), 0.0, 1.0);
   }
   gl_FragColor = vec4(e, 1.0);
@@ -200,6 +213,10 @@ export class TemporalAAPass extends Pass {
   private savedPI = new THREE.Matrix4();
   /** 會動的物體的移動量（VelocityPass 填）；null = 只用鏡頭的移動 */
   velTex: THREE.Texture | null = null;
+  /** 46.xx：雲的覆蓋率（每幀 render 時用 cloudMaskFn 取；null = 沒有雲，整張照常做 TAA）；split 由 window.__azrFix.aaSplit 控制 */
+  cloudMaskFn: (() => THREE.Texture | null) | null = null;
+  private cloudM = { value: null as THREE.Texture | null };
+  private split = { value: 0 };
   constructor(private cam: THREE.PerspectiveCamera) {
     super('TemporalAAPass');
     const mk = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false });
@@ -211,9 +228,10 @@ export class TemporalAAPass extends Pass {
         uTexel: { value: new THREE.Vector2(1, 1) }, uInvProj: { value: new THREE.Matrix4() }, uCurRot: { value: new THREE.Matrix3() },
         uPrevRotInv: { value: new THREE.Matrix3() }, uDelta: { value: new THREE.Vector3() }, uPrevProj: { value: new THREE.Matrix4() },
         uValid: { value: 0 }, uVelOn: { value: 0 }, uBlend: { value: this.blend }, uJit: { value: new THREE.Vector2() },
+        tCloudM: this.cloudM, uSplit: this.split,
       },
     });
-    this.rcasMat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: RCAS_FS, depthTest: false, depthWrite: false, uniforms: { tSrc: { value: null }, uSharp: { value: 0 } } });
+    this.rcasMat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: RCAS_FS, depthTest: false, depthWrite: false, uniforms: { tSrc: { value: null }, uSharp: { value: 0 }, tCloudM: this.cloudM, uSplit: this.split } });
     this.resolveScene = fsMesh(this.resolveMat); this.rcasScene = fsMesh(this.rcasMat);
     this.needsDepthTexture = true;
   }
@@ -258,6 +276,8 @@ export class TemporalAAPass extends Pass {
     u.uPrevProj.value.copy(this.prevProj);
     u.uValid.value = this.valid ? 1 : 0;
     u.uJit.value.copy(this.jit);
+    this.cloudM.value = this.cloudMaskFn ? this.cloudMaskFn() : null;
+    this.split.value = this.cloudM.value && AZR_FIX.aaSplit ? 1 : 0;
     renderer.setRenderTarget(this.hist[this.cur]);
     renderer.render(this.resolveScene, this.fsCam);
     this.rcasMat.uniforms.tSrc.value = this.hist[this.cur].texture;
