@@ -52,7 +52,9 @@ export interface DesRegion {
 export const HIT_DMG = 72;
 
 /** 45.79：倒塌特效用的外形 */
-export interface DesFoot { bb: number[]; h: number; r: number; floor: number; inside: ((x: number, z: number) => boolean) | null }
+export interface DesFoot { bb: number[]; h: number; r: number; floor: number; inside: ((x: number, z: number) => boolean) | null;
+  /** 46.xx：城市建築的外形（x, z 交錯；101 倒下的上段壓到哪些建築用） */
+  poly?: number[] }
 
 /** 45.97（使用者指定）：核爆對建築的範圍（見 nukeRing） */
 export const NUKE_BLD = { full: 2000, edge: 8000, zero: 10000, peak: 360 };
@@ -80,6 +82,10 @@ class DestructState {
   onCollapse: ((slot: number, x: number, y: number, z: number, size: number) => void) | null = null;
   /** 45.79：倒塌特效用（Buildings.ts 設定）：城市建築索引 → 外框 [x0, z0, x1, z1]、牆高、等面積半徑、點在不在外形內 */
   cityFoot: ((i: number) => DesFoot) | null = null;
+  /** 46.xx：外框 [x0, z0, x1, z1] 碰到的城市建築索引（有槽的；Buildings.ts 設定） */
+  cityIn: ((x0: number, z0: number, x1: number, z1: number) => number[]) | null = null;
+  /** 46.xx：nukeRing 進行中（地標的 onHit 分辨這一下是不是核爆：101 往爆心的反方向倒） */
+  nuking = false;
   time = 0;
   private _hitIn: DesRegion[] = [];
   private live: number[] = [];
@@ -109,6 +115,23 @@ class DestructState {
   crush(x: number, y: number, z: number, r: number, skip = -1) {
     const fb = this.fxBudget; this.fxBudget = 3; this.crushing = true;
     try { this.blast(x, y, z, r, 1e4, 0, skip); } finally { this.fxBudget = fb; this.crushing = false; }
+  }
+  /**
+   * 46.xx（導演：101 倒下的上段壓到的建築都要倒）：壓垮一個槽（城市建築或地標）：照一般倒塌（DES_FALL、瓦礫、bldCollapse 帶 crush 旗標：灰煙、粉塵），
+   *   每一棟各自發事件（不受 fxBudget 限制）。已經倒了的不算。回傳有沒有倒
+   */
+  crushSlot(slot: number): boolean {
+    if (slot < 0 || this.t0[slot] >= 0) return false;
+    const fb = this.fxBudget; this.fxBudget = -1; this.crushing = true;
+    const x = this.at[slot * 3], y = this.at[slot * 3 + 1], z = this.at[slot * 3 + 2];
+    this.hx = x; this.hy = y; this.hz = z;
+    try {
+      const b = this.slotB[slot], f = this.foot(slot);
+      const q = b >= 0 ? null : this.regions.find((r) => r.slot === slot);
+      const size = q ? Math.min(3, q.r / 25) : Math.min(3, 0.6 + (f ? f.r : 10) / 18);
+      this.damage(slot, this.hp[slot] + 1e6, q ? q.cx : x, Math.max(y, q ? q.floor : y), q ? q.cz : z, size);
+    } finally { this.fxBudget = fb; this.crushing = false; }
+    return this.t0[slot] >= 0;
   }
   /** 46.58：目前這一下傷害的爆點（onHit 用） */
   private hx = 0; private hy = 0; private hz = 0;
@@ -203,7 +226,7 @@ class DestructState {
       this.rings.set(key, rg);
     }
     this.fxBudget = 0;      // 45.97：核爆不放倒塌特效
-    this.hx = x; this.hy = y; this.hz = z;
+    this.hx = x; this.hy = y; this.hz = z; this.nuking = true;
     const NB = NUKE_BLD;
     while (rg.i < rg.s.length && rg.d[rg.i] <= r1) {
       const s = rg.s[rg.i], dh = rg.h[rg.i++];
@@ -212,7 +235,7 @@ class DestructState {
       const rq = this.regions.find((q) => q.slot === s);
       this.damage(s, rq ? dmg / HIT_DMG : dmg, this.at[s * 3], this.at[s * 3 + 1], this.at[s * 3 + 2], rq ? Math.min(3, rq.r / 25) : 1.5);
     }
-    this.fxBudget = -1;      // 掃完的爆心留在表裡（不再重算），reset 時清掉
+    this.fxBudget = -1; this.nuking = false;      // 掃完的爆心留在表裡（不再重算），reset 時清掉
   }
   update(dt: number) {
     this.time += dt;
