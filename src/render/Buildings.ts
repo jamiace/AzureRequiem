@@ -203,7 +203,16 @@ function pdFinish(S: D03Struct, slot: Int32Array) {
   DESTRUCT.cityFoot = (i) => {      // 45.79：倒塌的碎片與煙塵從建築的外形冒出來
     const o = S.bStart[i] * 2, c = S.bCount[i], P = S.bPts; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let k = 0; k < c; k++) { const x = P[o + k * 2], z = P[o + k * 2 + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    return { bb: [x0, z0, x1, z1], h: S.bH[i], r: B_R[i], floor: S.bBase[i], inside: (x: number, z: number) => inside(S, i, x, z) };
+    return { bb: [x0, z0, x1, z1], h: S.bH[i], r: B_R[i], floor: S.bBase[i], inside: (x: number, z: number) => inside(S, i, x, z), poly: Array.from(P.subarray(o, o + c * 2)) };
+  };
+  DESTRUCT.cityIn = (x0, z0, x1, z1) => {      // 46.xx：101 倒下的上段壓到哪些建築（t101Fall.ts）
+    const out: number[] = []; if (!IDX) return out;
+    const seen = new Set<number>();
+    for (let a = Math.floor(x0 / CELL); a <= Math.floor(x1 / CELL); a++) for (let b = Math.floor(z0 / CELL); b <= Math.floor(z1 / CELL); b++) {
+      const l = IDX.cells.get(a * 65536 + b); if (!l) continue;
+      for (const i of l) if (slot[i] >= 0 && !seen.has(i)) { seen.add(i); out.push(i); }
+    }
+    return out;
   };
 }
 function cityBlast(x: number, y: number, z: number, r: number, dmg: number, shots = 0) {

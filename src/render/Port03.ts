@@ -227,8 +227,10 @@ export const T101_SC = {
   uT101Char: { value: 0 },
   /** 46.68：最後一下的爆點（局部座標；核爆 = 爆心）：倒向用 */
   lx: 0, ly: 0, lz: 0,
+  /** 46.xx：最後一下是核爆（DESTRUCT.nuking）：倒向 = 離開爆心（不管爆心在 2 km 全毀範圍內外） */
+  nk: false,
   slot: -1,
-  reset() { this.n = 0; this.small = this.sw = 0; this.uSpotN.value = 0; this.uT101Off.value = 0; this.uT101Char.value = 0; for (const p of this.uSpotP.value) p.set(0, 0, 0, 0); this.uSpotE.value.fill(0); },
+  reset() { this.nk = false; this.n = 0; this.small = this.sw = 0; this.uSpotN.value = 0; this.uT101Off.value = 0; this.uT101Char.value = 0; for (const p of this.uSpotP.value) p.set(0, 0, 0, 0); this.uSpotE.value.fill(0); },
   /** 爆點（局部座標）投影到外牆上 */
   project(lx: number, ly: number, lz: number, out: THREE.Vector3) {
     const y = Math.min(T101_TOP - 20, Math.max(2, ly));
@@ -243,7 +245,7 @@ export const T101_SC = {
   /** 受到 dmg 發的傷害，爆點 (lx, ly, lz)（局部座標） */
   hit(dmg: number, lx: number, ly: number, lz: number) {
     if (!(dmg > 0)) return;
-    this.lx = lx; this.ly = ly; this.lz = lz;
+    this.lx = lx; this.ly = ly; this.lz = lz; this.nk = DESTRUCT.nuking;
     if (dmg < 0.5) {      // 機砲彈著、範圍邊緣：累積（位置取加權平均）
       this.sx += lx * dmg; this.sy += ly * dmg; this.sz += lz * dmg; this.sw += dmg; this.small += dmg;
       if (this.small < 0.5) return;
@@ -279,7 +281,7 @@ export const T101_SC = {
     const S = this.uSpot.value; let sx = 0, sz = 0, sy = 0, sw = 0;
     for (let i = 0; i < this.n; i++) { const p = S[i], L = Math.hypot(p.x, p.z), w = Math.max(1, p.w); if (L > 1) { sx += p.x / L * w; sz += p.z / L * w; } sy += p.y * w; sw += w; }
     let y = sw > 0 ? sy / sw : 600;
-    if (DESTRUCT.nuked[slot]) { const L = Math.hypot(this.lx, this.lz); if (L > 30) { sx = -this.lx; sz = -this.lz; } y = Math.min(T101_TOP - 60, Math.max(240, this.ly)); }
+    if (DESTRUCT.nuked[slot] || this.nk) { const L = Math.hypot(this.lx, this.lz); if (L > 30) { sx = -this.lx; sz = -this.lz; } y = Math.min(T101_TOP - 60, Math.max(240, this.ly)); }
     if (Math.hypot(sx, sz) < 1e-3) { sx = this.lx || 1; sz = this.lz; }
     return [sx, sz, y];
   },

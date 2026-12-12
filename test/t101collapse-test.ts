@@ -5,7 +5,9 @@
 //   3. 不穿模：上段的頂點落在下段外形（平面）裡的，都不低於下段目前的頂 2 m 以上
 //   4. 上段落地後沉進地面、消失；碰撞包住畫面（每 0.5 秒）
 //   5. 粉塵：地面粉塵雲的半徑擴散到約 457 m（1,500 ft，±15%），之後濃度降到 0、不再發粉塵；顏色 2 淺灰：1 中灰、不黑
-//   6. 裙樓：101 倒塌不影響裙樓的耐久；裙樓自己被打到耐久歸零才倒（一般建築倒塌：bldCollapse），101 不受影響
+//   6. 裙樓：自己的耐久，被打到耐久歸零才倒（一般建築倒塌：bldCollapse），101 不受影響
+//   7. 46.xx 壓垮：上段落地的地面範圍（由畫面頂點實測：倒向 × 上段長 × 上段寬，加 T101_FP.MARGIN）碰到的城市建築、地標（含裙樓）全部倒，
+//      範圍外的一棟都不因 101 倒；每一棟在上段的底面降到它的頂（± 容許）那一刻倒；核爆：倒向 = 離開爆心（±5°）
 //   用法：和 t101-test 一樣用 esbuild 打包後 node 執行。
 declare const process: any;
 (globalThis as any).Image = class { set src(_v: string) {} };
@@ -17,7 +19,7 @@ import { PORT_TOP, buildingTop } from '../src/render/Buildings';
 import { Port03, TAIPEI101, T101_SC, T101_POD_HP, t101PodInside } from '../src/render/Port03';
 import { CollapseFx } from '../src/render/CollapseFx';
 import { DESTRUCT } from '../src/world/destruct';
-import { T101F, T101F_T, T101_SECS, T101_NSEC, T101_YB, T101_H, T101_BRK, t101Outline } from '../src/world/t101Fall';
+import { T101F, T101F_T, T101_SECS, T101_NSEC, T101_YB, T101_H, T101_BRK, T101_FP, t101Outline } from '../src/world/t101Fall';
 import { groundHeight } from '../src/world/terrain';
 
 let fails = 0;
@@ -119,11 +121,76 @@ function shoot(dirs: [number, number][], hts: number[]) {
 }
 function tiltOf(i: number) { const e = T101F.mats[i].elements, L = Math.hypot(e[4], e[5], e[6]); return Math.acos(Math.max(-1, Math.min(1, e[5] / L))); }
 const rows: string[] = [];
-function run(name: string, trigger: () => boolean, wantDir: [number, number] | null, drone = false, podCheck = true) {
+// ---- 46.xx：壓垮的檢查（獨立於 t101Fall 的計算：落地範圍取畫面頂點、建築外形和長方形的交集用頂點／邊相交判斷）
+/** 101 附近 1.2 km 內的槽（城市建築：外形；地標：外框內取樣） */
+interface Cand { s: number; name: string; poly: number[] | null; q: any; top: number }
+let cands: Cand[] | null = null;
+function candidates(): Cand[] {
+  if (cands) return cands;
+  cands = [];
+  for (let s = 0; s < DESTRUCT.n; s++) {
+    const b = DESTRUCT.slotB[s]; if (b < 0) continue;
+    if (Math.hypot(DESTRUCT.at[s * 3] - X, DESTRUCT.at[s * 3 + 2] - Z) > 1200) continue;
+    const f = DESTRUCT.cityFoot!(b); cands.push({ s, name: 'b' + b, poly: f.poly!, q: null, top: f.floor + f.h });
+  }
+  for (const q of DESTRUCT.regions) if (q.slot !== slot && Math.hypot(q.cx - X, q.cz - Z) < 3000) cands.push({ s: q.slot, name: q.name, poly: null, q, top: q.top });
+  return cands;
+}
+/** 長方形 [u0, u1] × [v0, v1]（倒向 d）和建築外形有沒有重疊 */
+function hitsRect(c: Cand, d: number[], R: number[]): boolean {
+  const toU = (x: number, z: number) => (x - X) * d[0] + (z - Z) * d[1], toV = (x: number, z: number) => (z - Z) * d[0] - (x - X) * d[1];
+  const inR = (u: number, v: number) => u >= R[0] && u <= R[1] && v >= R[2] && v <= R[3];
+  if (c.q) {
+    const q = c.q; for (let x = q.bb[0]; x <= q.bb[2]; x += 2) for (let z = q.bb[1]; z <= q.bb[3]; z += 2) if (inR(toU(x, z), toV(x, z)) && (!q.inside || q.inside(x, z))) return true;
+    return false;
+  }
+  const P = c.poly!, n = P.length / 2, U: number[] = [], V: number[] = [];
+  for (let k = 0; k < n; k++) { U.push(toU(P[k * 2], P[k * 2 + 1])); V.push(toV(P[k * 2], P[k * 2 + 1])); if (inR(U[k], V[k])) return true; }
+  const cu = [R[0], R[1], R[1], R[0]], cv = [R[2], R[2], R[3], R[3]];
+  for (let r = 0; r < 4; r++) { let inn = false; for (let i = 0, j = n - 1; i < n; j = i++) if ((V[i] > cv[r]) !== (V[j] > cv[r]) && cu[r] < (U[j] - U[i]) * (cv[r] - V[i]) / (V[j] - V[i]) + U[i]) inn = !inn; if (inn) return true; }
+  const cr = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  for (let i = 0, j = n - 1; i < n; j = i++) for (let r = 0; r < 4; r++) {
+    const r2 = (r + 1) % 4, a1 = cr(U[j], V[j], U[i], V[i], cu[r], cv[r]), a2 = cr(U[j], V[j], U[i], V[i], cu[r2], cv[r2]), b1 = cr(cu[r], cv[r], cu[r2], cv[r2], U[j], V[j]), b2 = cr(cu[r], cv[r], cu[r2], cv[r2], U[i], V[i]);
+    if (a1 * a2 < 0 && b1 * b2 < 0) return true;
+  }
+  return false;
+}
+/** (x, z) 在這棟的外形裡 */
+function inCand(c: Cand, x: number, z: number) {
+  if (c.q) return x >= c.q.bb[0] && x <= c.q.bb[2] && z >= c.q.bb[1] && z <= c.q.bb[3] && (!c.q.inside || c.q.inside(x, z));
+  const P = c.poly!, n = P.length / 2; let inn = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) { const xi = P[i * 2], zi = P[i * 2 + 1], xj = P[j * 2], zj = P[j * 2 + 1]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inn = !inn; }
+  return inn;
+}
+/** 上段（各節的方塊，每 ~8 m 一點）在這棟外形上方最低的點（世界 y）；沒有點在上方 → NaN */
+function undersideOver(c: Cand, d: number[]): number {
+  let m = Infinity, m2 = Infinity, ua = Infinity, ub = -Infinity;
+  if (c.poly) for (let k = 0; k < c.poly.length; k += 2) { const u = (c.poly[k] - X) * d[0] + (c.poly[k + 1] - Z) * d[1]; ua = Math.min(ua, u); ub = Math.max(ub, u); }
+  else { const q = c.q; for (const x of [q.bb[0], q.bb[2]]) for (const z of [q.bb[1], q.bb[3]]) { const u = (x - X) * d[0] + (z - Z) * d[1]; ua = Math.min(ua, u); ub = Math.max(ub, u); } }
+  for (let i = T101_BRK; i < T101_NSEC; i++) {
+    const q = T101_SECS[i], nx = Math.ceil(q.hw / 4), ny = Math.ceil(q.h / 8), nz = Math.ceil(q.hd / 4);
+    for (let a = 0; a <= nx; a++) for (let b = 0; b <= ny; b++) for (let e = 0; e <= nz; e++) {
+      T101F.local(i, -q.hw + 2 * q.hw * a / nx, -q.h / 2 + q.h * b / ny, -q.hd + 2 * q.hd * e / nz, _o);
+      if (_o.y < m && inCand(c, _o.x, _o.z)) m = _o.y;
+      if (_o.y < m2) { const u = (_o.x - X) * d[0] + (_o.z - Z) * d[1]; if (u >= ua && u <= ub) m2 = _o.y; }
+    }
+  }
+  return m < Infinity ? m : m2 < Infinity ? m2 : NaN;      // 上段不在它正上方（只擦過邊）：取倒向範圍內上段最低的點
+}
+const crushRows: string[] = [];
+/** 倒塌時帶 crush 旗標（被壓垮、不是被炸）的槽：核爆的衝擊波在空拍機模式還在往外掃，用這個分辨是不是 101 壓垮的 */
+const crushed = new Set<number>();
+{ const oc = DESTRUCT.onCollapse!; DESTRUCT.onCollapse = (s, x, y, z, sz) => { if (DESTRUCT.crushing) crushed.add(s); oc(s, x, y, z, sz); }; }
+let gapMin = Infinity, gapMax = -Infinity;
+function run(name: string, trigger: () => boolean, wantDir: [number, number] | null, drone = false, nukeAt: [number, number] | null = null) {
   DESTRUCT.reset(); cfx.clear(); for (const k in fxLog) fxLog[k] = 0; skirtR = 0; skirtLast = -1; pts.length = 0;
   if (!ok(trigger(), `${name}：開始倒塌`)) return null;
   const dt = 1 / 30, dir = [T101F.dx, T101F.dz];
   if (wantDir) ok(dir[0] * wantDir[0] + dir[1] * wantDir[1] > 0.95, `${name}：倒向（被打的那一面）(${dir[0].toFixed(2)}, ${dir[1].toFixed(2)})，應為 (${wantDir[0].toFixed(2)}, ${wantDir[1].toFixed(2)})`);
+  if (nukeAt) { const ax = X - nukeAt[0], az = Z - nukeAt[1], L = Math.hypot(ax, az), ang = Math.acos(Math.max(-1, Math.min(1, (dir[0] * ax + dir[1] * az) / L))) * 180 / Math.PI; ok(ang <= 5, `${name}：倒向離開爆心（爆心 → 101 的方向差 ${ang.toFixed(2)}°，容許 5°）`); }
+  crushed.clear();
+  const t0s = DESTRUCT.t0.slice(), cand = candidates(), gapOf = new Map<number, number>();
+  let fpMesh: number[] | null = null;
   let nan = 0, rise = 0, prevTop = Infinity, clip = 0, clipAt = '', thDrop = -1, tDrop = -1, tipToward = -Infinity, collMiss = 0, collN = 0, step = 0, fx05 = '', fxOk05 = false;
   let maxR = 0, dustZero = -1, stubEnd = 0, upGone = -1, chunkMax = 0, missAt = '';
   const tEnd = T101F.tDustEnd + T101F_T.DUST_LIFE + 3;
@@ -138,6 +205,10 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
     if (el > T101F.tG && el < T101F.tDustEnd) { perfMs += performance.now() - tp0; perfN++; }
     T101F.ensure();
     const I = T101F.info;
+    // 46.xx：剛被 101 壓垮的（這一幀倒的）：上段在它上方最低的點離它的頂多遠
+    for (const c of T101F.crush) if (c.by101 && !gapOf.has(c.slot)) { const cd = cand.find((q) => q.s === c.slot); const m = cd ? undersideOver(cd, dir) : NaN; gapOf.set(c.slot, m - c.top); }
+    // 落地那一刻：上段畫面頂點投影到地面的範圍
+    if (!fpMesh && I.phase >= 3) { let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity; for (let i = T101_BRK; i < T101_NSEC; i++) eachV(i, (x, _y, z) => { const u = (x - X) * dir[0] + (z - Z) * dir[1], v = (z - Z) * dir[0] - (x - X) * dir[1]; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }); fpMesh = [u0, u1, v0, v1]; }
     if (T101F.mats.some((m) => m.elements.some((v) => !Number.isFinite(v)))) nan++;
     // 下段：目前的頂（看得見的頂點最高）只降不升
     let loTop = -Infinity; for (let i = 0; i < T101_BRK; i++) if (!T101F.hid[i]) eachV(i, (_x, y) => { if (y > loTop) loTop = y; });
@@ -182,7 +253,32 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
   { _a.set(X + 400, base + 600, Z); _b.set(X - 400, base + 600, Z); ok(sim.sweepSolid(_a, _b, _o) < 0, `${name}：倒完 600 m 高飛彈穿過原本塔身`); }
   let pile = -Infinity; for (let x = -60; x <= 60; x += 5) for (let z = -60; z <= 60; z += 5) pile = Math.max(pile, T101F.top(X + x, Z + z) - base);
   ok(pile > 40 && pile < 100, `${name}：原址殘段的碰撞 ${pile.toFixed(0)} m`);
-  if (podCheck) ok(DESTRUCT.hp[pod] === DESTRUCT.hp0[pod] && DESTRUCT.t0[pod] < 0, `${name}：裙樓不受 101 倒塌影響（耐久 ${DESTRUCT.hp[pod]} / ${DESTRUCT.hp0[pod]}）`);
+  // ---- 46.xx：壓垮的建築
+  {
+    const M = T101_FP.MARGIN, TOL = 3, f = fpMesh!, fp = T101F.fp;
+    ok(!!f && Math.abs(fp.u0 - (f[0] - M)) < TOL && Math.abs(fp.u1 - (f[1] + M)) < TOL && Math.abs(fp.v0 - (f[2] - M)) < TOL && Math.abs(fp.v1 - (f[3] + M)) < TOL,
+      `${name}：落地範圍 倒向 ${fp.u0.toFixed(0)}～${fp.u1.toFixed(0)} m（長 ${(fp.u1 - fp.u0).toFixed(0)}）、側向 ${fp.v0.toFixed(0)}～${fp.v1.toFixed(0)} m（寬 ${(fp.v1 - fp.v0).toFixed(0)}）；畫面頂點實測 ${f[0].toFixed(0)}～${f[1].toFixed(0)} × ${f[2].toFixed(0)}～${f[3].toFixed(0)}（＋ 外擴 ${M} m，容許 ${TOL} m）`);
+    const big = [f[0] - M - TOL, f[1] + M + TOL, f[2] - M - TOL, f[3] + M + TOL], small = [f[0] - M + TOL, f[1] + M - TOL, f[2] - M + TOL, f[3] + M - TOL];
+    const by101 = new Set<number>(); for (let s = 0; s < DESTRUCT.t0.length; s++) if (t0s[s] < 0 && DESTRUCT.t0[s] >= 0 && s !== slot && (!drone || crushed.has(s))) by101.add(s);
+    if (!drone) ok([...crushed].every((s) => by101.has(s)), `${name}：帶壓垮旗標的倒塌 ${crushed.size} 棟都是這次新倒的`);
+    let outside = 0, missed = 0, inN = 0; const outL: string[] = [], missL: string[] = [];
+    for (const s of by101) { const c = cand.find((q) => q.s === s); if (!c || !hitsRect(c, dir, big)) { outside++; if (outL.length < 5) outL.push(c ? c.name : 'slot ' + s); } }
+    for (const c of cand) if (hitsRect(c, dir, small)) { inN++; if (DESTRUCT.t0[c.s] < 0) { missed++; if (missL.length < 5) missL.push(c.name); } }
+    const lst = T101F.crush.filter((c) => c.by101);
+    ok(outside === 0, `${name}：101 壓垮 ${by101.size} 棟，都在落地範圍裡（範圍外 ${outside}${outL.length ? '：' + outL.join('、') : ''}）`);
+    ok(missed === 0, `${name}：落地範圍碰到的 ${inN} 棟全部倒了（沒倒 ${missed}${missL.length ? '：' + missL.join('、') : ''}；先前已倒 ${T101F.crush.length - lst.length}）`);
+    ok(lst.length === by101.size, `${name}：壓垮清單 ${lst.length} 棟 = 實際新倒 ${by101.size} 棟`);
+    const podIn = hitsRect(cand.find((q) => q.s === pod)!, dir, [f[0] - M, f[1] + M, f[2] - M, f[3] + M]);
+    ok(nukeAt ? (!podIn || DESTRUCT.t0[pod] >= 0) : podIn === (DESTRUCT.t0[pod] >= 0) && podIn === lst.some((c) => c.slot === pod), `${name}：裙樓${podIn ? '在' : '不在'}落地範圍裡 → ${DESTRUCT.t0[pod] >= 0 ? '倒了' : '沒倒'}`);
+    let gMin = Infinity, gMax = -Infinity, gN = 0;
+    for (const c of lst) { const g = gapOf.get(c.slot); if (g === undefined || !Number.isFinite(g)) continue; gN++; gMin = Math.min(gMin, g); gMax = Math.max(gMax, g); }
+    gapMin = Math.min(gapMin, gMin); gapMax = Math.max(gapMax, gMax);
+    const tl = lst.map((c) => c.t);
+    ok(lst.length === 0 || (gN === lst.length && gMin >= -25 && gMax <= 25 && Math.max(...tl) - Math.min(...tl) > (lst.length > 3 ? 1 : -1)),
+      `${name}：倒的時刻 = 上段底面到達：倒的那一幀上段底面離建築頂 ${gMin.toFixed(1)}～${gMax.toFixed(1)} m（${gN}/${lst.length} 棟上方有上段；容許 ±25 m）；${lst.length ? Math.min(...tl).toFixed(1) + '～' + Math.max(...tl).toFixed(1) + ' s 陸續倒' : '沒有'}`);
+    crushRows.push(`\n${name}：倒向 (${dir[0].toFixed(3)}, ${dir[1].toFixed(3)})，壓垮 ${lst.length} 棟` + (T101F.crush.length > lst.length ? `（範圍內先前已倒 ${T101F.crush.length - lst.length} 棟）` : ''));
+    for (const c of lst) crushRows.push(`  ${c.name === 't101pod' ? '裙樓 t101pod' : c.name.padEnd(12)} 槽 ${String(c.slot).padStart(6)}  中心 (${c.x.toFixed(0)}, ${c.z.toFixed(0)})  倒向 ${c.u.toFixed(0).padStart(4)} m  側向 ${c.v.toFixed(0).padStart(4)} m  頂 ${(c.top - base).toFixed(0).padStart(3)} m  ${c.t.toFixed(1).padStart(5)} s（底面離頂 ${(gapOf.get(c.slot) ?? NaN).toFixed(1)} m）`);
+  }
   const T = T101F;
   rows.push(`| ${name} | (${dir[0].toFixed(2)}, ${dir[1].toFixed(2)}) | ${tDrop.toFixed(1)} | ${T.tC.toFixed(1)} | ${T.tG.toFixed(1)} | ${(T.thG * 180 / Math.PI).toFixed(0)}° | ${upGone.toFixed(1)} | ${T.tDustMax.toFixed(1)} | ${dustZero.toFixed(1)} | ${stubEnd.toFixed(0)} | ${clip.toFixed(2)} |`);
   return true;
@@ -194,8 +290,13 @@ run('−z 側低處 250 m', () => shoot([S], [240, 260, 280, 250]), S);
 run('−x 側高處 900 m', () => shoot([[-1, 0]], [880, 900, 920]), [-1, 0]);
 run('+x、−z 兩面 450 m', () => shoot([E, S], [430, 470, 450]), [Math.SQRT1_2, -Math.SQRT1_2]);
 run('+z 側（裙樓那一面）500 m', () => shoot([[0, 1]], [480, 520, 500]), [0, 1]);
-run('核爆（+x 1.5 km、300 m 高）', () => { DESTRUCT.nukeRing(X + 1500, base + 300, Z, 0, 1e5, 8000); return DESTRUCT.t0[slot] >= 0; }, [-1, 0], false, false);
-run('空拍機模式核爆（−x +z 各 700 m）', () => { sim.nuke(new THREE.Vector3(X - 700, base + 500, Z + 700), null, 4572, null); for (let i = 0; i < 400 && DESTRUCT.t0[slot] < 0; i++) sim.stepDrone(0.05); return DESTRUCT.t0[slot] >= 0; }, [Math.SQRT1_2, -Math.SQRT1_2], true, false);
+run('核爆（+x 1.5 km、300 m 高）', () => { DESTRUCT.nukeRing(X + 1500, base + 300, Z, 0, 1e5, 8000); return DESTRUCT.t0[slot] >= 0; }, [-1, 0], false, [X + 1500, Z]);
+run('空拍機模式核爆（−x +z 各 700 m）', () => { sim.nuke(new THREE.Vector3(X - 700, base + 500, Z + 700), null, 4572, null); for (let i = 0; i < 400 && DESTRUCT.t0[slot] < 0; i++) sim.stepDrone(0.05); return DESTRUCT.t0[slot] >= 0; }, [Math.SQRT1_2, -Math.SQRT1_2], true, [X - 700, Z + 700]);
+(sim as any).nukeWaves.length = 0; (sim as any).mushrooms.length = 0;
+run('核爆 −z 1.8 km（裙樓那一面的反方向：往 +z 倒）', () => { sim.nuke(new THREE.Vector3(X, base + 400, Z - 1800), null, 4572, null); for (let i = 0; i < 400 && DESTRUCT.t0[slot] < 0; i++) sim.stepDrone(0.05); return DESTRUCT.t0[slot] >= 0; }, [0, 1], true, [X, Z - 1800]);
+(sim as any).nukeWaves.length = 0; (sim as any).mushrooms.length = 0;
+// 2 km 全毀範圍外的核爆（先中 8 發飛彈，核爆補最後幾發）：也是離開爆心
+run('先中 8 發（+x 面）再核爆 +z 2.6 km', () => { for (let i = 0; i < 8; i++) if (!fire1(X + 400, Z, X, Z, base + 600)) return false; DESTRUCT.nukeRing(X + 300, base + 600, Z + 2600, 0, 1e5, 8000); return DESTRUCT.t0[slot] >= 0 && !DESTRUCT.nuked[slot]; }, null, false, [X + 300, Z + 2600]);
 (sim as any).nukeWaves.length = 0; (sim as any).mushrooms.length = 0;
 { const sh = col.light / Math.max(1, col.light + col.mid); ok(col.n > 1000 && col.other === 0 && col.min >= 0.45 && sh > 0.6 && sh < 0.73, `101 倒塌的煙、粉塵 ${col.n} 顆：淺灰 ${col.light}、中灰 ${col.mid}（淺灰占 ${(sh * 100).toFixed(1)}%）、其他 ${col.other}、最暗的色版 ${col.min.toFixed(3)}`); }
 
@@ -231,5 +332,6 @@ ok(!T101F.active() && T101F.mats.every((m) => m.equals(new THREE.Matrix4())) && 
 console.log(`\n時間（秒）：傾斜 0 → 25° 用 ${T101F_T.TILT} s；殘段 ${T101F_T.STUB} m；粉塵最遠 ${T101F_T.DUST_R} m`);
 console.log('| 打法 | 倒向 | 25° 開始掉 | 壓到殘段 | 上段落地 | 落地角 | 上段消失 | 粉塵最大 | 粉塵散完 | 殘段 m | 最大穿模 m |');
 for (const t of rows) console.log(t);
+console.log(`\n46.xx 被 101 上段壓垮的建築（落地範圍外擴 ${T101_FP.MARGIN} m；倒的那一幀上段底面離建築頂 ${gapMin.toFixed(1)}～${gapMax.toFixed(1)} m）：` + crushRows.join('\n'));
 console.log(fails ? `FAIL ${fails} 項` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

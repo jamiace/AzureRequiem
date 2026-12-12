@@ -16,6 +16,9 @@ import { structAdd } from './meshCollider';
  *     下段的頂 hT = 鉸點的高度 → 上段整個在 y = hT 這個水平面以上、下段整個在它以下。
  *     翻倒時鉸點在殘段最寬處（地面）外 2 m：上段的點不是在鉸點以上，就是在殘段外面（t101collapse-test 全程檢查）。
  *   裙樓（購物中心）不屬於 101：自己的槽、自己的耐久、照一般建築倒塌（Port03）。
+ *   46.xx（導演：上段實際落在哪裡，那裡的東西就要被壓垮）：上段落地的地面範圍（倒向 × 長約 677 m × 上段寬，加 FP_MARGIN）碰到的
+ *     城市建築、地標（含裙樓）各自照一般倒塌（DESTRUCT.crushSlot → bldCollapse：灰煙、粉塵）；倒的時刻 = 上段往下掉、翻倒、沉進地面的過程中，
+ *     上段的底面在那棟建築的倒向範圍內降到建築頂 + CRUSH_LEAD 的那一刻（不是全部同時倒）。範圍外的建築不受影響。
  *   畫面：每節一個仿射矩陣（著色器 T101_VERT_*）、深度補畫（VolumetricSky）、碰撞（top）用同一組矩陣，三者一致。
  */
 export const T101F_K = 2;
@@ -69,6 +72,41 @@ const DEG = Math.PI / 180;
  */
 export const T101F_T = { TILT: 6, TH_DROP: 25 * DEG, TH_B: 35 * DEG, ACC: 0.45 * 9.8, RAMP: 1.2, VMAX: 46, STUB: 70, G: 9.8, W0: 0.05, SINK: 18, DUST_R: 457, DUST_R0: 150, DUST_V: 24, DUST_HOLD: 45, DUST_FADE: 5, DUST_LIFE: 22, JAG: 12 };
 const TAB_DT = 1 / 60;
+/** 46.xx：上段落地範圍的外擴（m）、底面降到建築頂上方多少就開始壓垮（m）、底面表的時間間隔（秒）與倒向格寬（m） */
+export const T101_FP = { MARGIN: 6, LEAD: 3, DT: 0.1, BIN: 5, VBIN: 10 };
+/** 上段的取樣點（局部，x y z 交錯）：每節每 ≤ 10 m 一圈外形（20 點） */
+const UP_PTS: Float64Array = (() => {
+  const a: number[] = [];
+  for (let i = T101_BRK; i < T101_NSEC; i++) {
+    const q = T101_SECS[i], n = Math.max(1, Math.ceil(q.h / 10));
+    for (let k = 0; k <= n; k++) { const y = q.y0 + q.h * k / n; for (const [ux, uz] of t101Outline()) a.push(ux * q.hw, y, uz * q.hd + q.cz); }
+  }
+  return Float64Array.from(a);
+})();
+/** 46.xx：101 倒下的上段壓垮的一棟（城市建築或地標） */
+export interface T101Crush {
+  slot: number; name: string;
+  /** 倒塌後幾秒壓垮；中心（世界）；中心在倒向上的距離、側向偏移（m，以塔中心）；建築頂（世界 y）；被 101 壓垮了（先前已經倒了的 = false） */
+  t: number; x: number; z: number; u: number; v: number; top: number; by101: boolean; done: boolean;
+}
+/** 多邊形（u, v 交錯）和長方形 [u0, u1] × [v0, v1] 的交集（Sutherland–Hodgman）的範圍 [ua, ub, va, vb]；沒有交集回傳 null */
+export function t101ClipU(pv: number[], u0: number, u1: number, v0: number, v1: number): number[] | null {
+  let P = pv;
+  const clip = (inside: (u: number, v: number) => boolean, cut: (au: number, av: number, bu: number, bv: number) => [number, number]) => {
+    const o: number[] = [], n = P.length / 2; if (!n) return;
+    for (let k = 0; k < n; k++) {
+      const au = P[((k + n - 1) % n) * 2], av = P[((k + n - 1) % n) * 2 + 1], bu = P[k * 2], bv = P[k * 2 + 1], ia = inside(au, av), ib = inside(bu, bv);
+      if (ib) { if (!ia) o.push(...cut(au, av, bu, bv)); o.push(bu, bv); } else if (ia) o.push(...cut(au, av, bu, bv));
+    }
+    P = o;
+  };
+  const cu = (c: number) => (au: number, av: number, bu: number, bv: number): [number, number] => { const t = (c - au) / (bu - au); return [c, av + (bv - av) * t]; };
+  const cv = (c: number) => (au: number, av: number, bu: number, bv: number): [number, number] => { const t = (c - av) / (bv - av); return [au + (bu - au) * t, c]; };
+  clip((u) => u >= u0, cu(u0)); clip((u) => u <= u1, cu(u1)); clip((_u, v) => v >= v0, cv(v0)); clip((_u, v) => v <= v1, cv(v1));
+  if (P.length < 6) return null;
+  let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (let k = 0; k < P.length; k += 2) { a = Math.min(a, P[k]); b = Math.max(b, P[k]); c = Math.min(c, P[k + 1]); d = Math.max(d, P[k + 1]); }
+  return [a, b, c, d];
+}
 
 /** 一節目前的姿態（質心相對原點、3×3，行優先） */
 interface Pose { cx: number; cy: number; cz: number; a: Float64Array }
@@ -105,7 +143,7 @@ export interface T101Info {
 
 class T101FallState {
   slot = -1;
-  /** 裙樓的槽（倒塌壓垮城市建築時不能算到它） */
+  /** 裙樓的槽（46.xx：只有落在上段落地範圍裡才會被壓垮，和其他建築一樣） */
   podSlot = -1;
   ox = 0; oy = 0; oz = 0;
   /** 倒向（單位向量，被打的那一面）、斷裂高度（局部 m） */
@@ -115,8 +153,11 @@ class T101FallState {
   tDrop = 6; tC = 18; tG = 25; end = 43; tDustMax = 39; tDustEnd = 67;
   /** 鉸點在倒向上的距離：上段自己的外緣、殘段外緣外；落地角度、沉多深、地面（相對原點） */
   peU = 55; peS = 64; thG = 1.6; sinkD = 120; gRel = 0;
-  readonly hits: { t: number; x: number; z: number; r: number }[] = [];
-  readonly hitDone: boolean[] = [];
+  /** 46.xx：上段落地的地面範圍（倒向 u、側向 v，以塔中心；已加 FP_MARGIN）、壓垮的建築（依時間排序） */
+  readonly fp = { u0: 0, u1: 0, v0: 0, v1: 0 };
+  readonly crush: T101Crush[] = [];
+  /** 上段底面的高度表（相對原點）：[時間格][倒向格][側向格]、倒向格的起點、側向格的起點 */
+  private uTab = new Float32Array(0); private uB0 = 0; private uNB = 0; private uNT = 0; private vB0 = 0; private vNB = 0;
   readonly area = [0, 0, 0, 0];
   private dTab = new Float64Array(2);
   private thTab = new Float64Array(2);
@@ -189,12 +230,8 @@ class T101FallState {
     this.sinkD = mx - this.gRel + 12;
     this.end = this.tG + T.SINK;
     this.tDustMax = this.tG + (T.DUST_R - T.DUST_R0) / T.DUST_V; this.tDustEnd = this.tG + T.DUST_HOLD + T.DUST_FADE;
-    // ---- 壓垮周圍的城市建築：往下壓到一半時塔腳兩側與背面、落地時沿著倒下的上段
-    this.hits.length = 0; this.hitDone.length = 0;
-    const a0 = Math.atan2(dz, dx);
-    for (const o of [Math.PI / 2, -Math.PI / 2, Math.PI]) { const a = a0 + o; this.hits.push({ t: (this.tDrop + this.tC) / 2, x: this.ox + Math.cos(a) * 200, z: this.oz + Math.sin(a) * 200, r: 70 }); }
-    for (let r = 140; r <= 140 + Lr; r += 130) this.hits.push({ t: this.tG + (r - 140) / 400, x: this.ox + dx * (this.peS + r), z: this.oz + dz * (this.peS + r), r: 85 });
-    for (let k = 0; k < this.hits.length; k++) this.hitDone.push(false);
+    // ---- 46.xx：上段落地的地面範圍、上段底面的高度表、壓垮的建築
+    this.crushPlan();
     // ---- 範圍：每 0.25 秒取樣各節的外框
     let x0 = this.ox - 200, x1 = this.ox + 200, z0 = this.oz - 200, z1 = this.oz + 200;
     for (let ts = 0; ts <= this.end + 0.26; ts += 0.25) {
@@ -208,6 +245,85 @@ class T101FallState {
     structAdd(x0, z0, x1, z1, this.oy + T101_H);
   }
 
+  /** 上段的取樣點在姿態 (th, pe, py) 時的 (u, y, v)（以塔中心，相對原點）寫進 out */
+  private upUYV(th: number, pe: number, py: number, out: Float64Array) {
+    const P = UP_PTS, dx = this.dx, dz = this.dz, ux = dx * this.peU, uz = dz * this.peU;
+    rotN(dz, -dx, th, _R);
+    for (let k = 0; k < P.length; k += 3) {
+      const lx = P[k] - ux, ly = P[k + 1] - T101_YB, lz = P[k + 2] - uz;
+      const wx = dx * pe + _R[0] * lx + _R[1] * ly + _R[2] * lz, wy = py + _R[3] * lx + _R[4] * ly + _R[5] * lz, wz = dz * pe + _R[6] * lx + _R[7] * ly + _R[8] * lz;
+      out[k] = wx * dx + wz * dz; out[k + 1] = wy; out[k + 2] = wz * dx - wx * dz;
+    }
+  }
+  private readonly _uyv = new Float64Array(UP_PTS.length);
+  /** 倒向 [a, b]、側向 [c, d]（m）內，上段底面在倒塌後幾秒降到 y（相對原點）以下；不會 → end */
+  crushTime(a: number, b: number, c: number, d: number, y: number): number {
+    const F = T101_FP, nB = this.uNB, nV = this.vNB, T = this.uTab, nT = this.uNT, row = nB * nV;
+    // 只碰到外擴那一圈的：算上段最靠近它的那一格
+    const fp = this.fp, M = F.MARGIN, cl = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
+    a = cl(a, fp.u0 + M, fp.u1 - M); b = cl(b, fp.u0 + M, fp.u1 - M); c = cl(c, fp.v0 + M, fp.v1 - M); d = cl(d, fp.v0 + M, fp.v1 - M);
+    const i0 = Math.max(0, Math.floor((a - this.uB0) / F.BIN)), i1 = Math.min(nB - 1, Math.floor((b - this.uB0) / F.BIN));
+    let j0 = Math.max(0, Math.floor((c - this.vB0) / F.VBIN)), j1 = Math.min(nV - 1, Math.floor((d - this.vB0) / F.VBIN));
+    if (i1 < i0 || j1 < j0) return this.end;
+    // 上段在這裡比較窄（塔尖那一頭）、這幾格從頭到尾都沒有上段：改看同一個倒向範圍的整個寬度
+    { let any = false; for (let i = i0; i <= i1 && !any; i++) for (let j = j0; j <= j1; j++) if (T[(nT - 1) * row + i * nV + j] < Infinity) { any = true; break; } if (!any) { j0 = 0; j1 = nV - 1; } }
+    for (let ti = 0; ti < nT; ti++) for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (T[ti * row + i * nV + j] <= y) return Math.min(this.tG, ti * F.DT);
+    // 落地之後：沉進地面（整段往下 sink）
+    let m = Infinity; for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) m = Math.min(m, T[(nT - 1) * row + i * nV + j]);
+    const need = m - y; if (!(need <= this.sinkD)) return this.end;
+    let lo = 0, hi = 1; for (let k = 0; k < 30; k++) { const md = (lo + hi) / 2; if (this.sinkD * sm(md) >= need) hi = md; else lo = md; }
+    return this.tG + hi * T101F_T.SINK;
+  }
+  /** 46.xx：落地範圍（上段落地姿態的取樣點投影到地面）、上段底面的高度表（每 DT 秒到落地）、範圍碰到的建築與倒的時刻 */
+  private crushPlan() {
+    const T = T101F_T, F = T101_FP, O = this._uyv, n = UP_PTS.length, dx = this.dx, dz = this.dz;
+    this.upUYV(this.thG, this.peS, T.STUB, O);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let k = 0; k < n; k += 3) { u0 = Math.min(u0, O[k]); u1 = Math.max(u1, O[k]); v0 = Math.min(v0, O[k + 2]); v1 = Math.max(v1, O[k + 2]); }
+    const fp = this.fp; fp.u0 = u0 - F.MARGIN; fp.u1 = u1 + F.MARGIN; fp.v0 = v0 - F.MARGIN; fp.v1 = v1 + F.MARGIN;
+    // 底面表
+    this.uB0 = Math.floor(fp.u0 / F.BIN) * F.BIN - F.BIN * 4; this.uNB = Math.ceil((fp.u1 + F.BIN * 4 - this.uB0) / F.BIN) + 1;
+    this.vB0 = Math.floor(fp.v0 / F.VBIN) * F.VBIN - F.VBIN; this.vNB = Math.ceil((fp.v1 + F.VBIN - this.vB0) / F.VBIN) + 1;
+    this.uNT = Math.floor(this.tG / F.DT) + 2;
+    const nB = this.uNB, nV = this.vNB, RW = nB * nV;
+    if (this.uTab.length !== this.uNT * RW) this.uTab = new Float32Array(this.uNT * RW);
+    const U = this.uTab; U.fill(Infinity);
+    for (let ti = 0; ti < this.uNT; ti++) {
+      const p = this.poseAt(Math.min(this.tG, ti * F.DT)); this.upUYV(p.th, p.pe, p.py, O);
+      const row = ti * RW;
+      for (let k = 0; k < n; k += 3) {
+        const i = Math.floor((O[k] - this.uB0) / F.BIN), j = Math.floor((O[k + 2] - this.vB0) / F.VBIN); if (i < 0 || i >= nB || j < 0 || j >= nV) continue;
+        const o = row + i * nV + j; if (O[k + 1] < U[o]) U[o] = O[k + 1];
+      }
+    }
+    // 範圍碰到的建築（城市建築：外形；地標：外框內取樣）
+    const C = this.crush; C.length = 0;
+    const cs = [[fp.u0, fp.v0], [fp.u1, fp.v0], [fp.u1, fp.v1], [fp.u0, fp.v1]].map(([u, v]) => [this.ox + dx * u - dz * v, this.oz + dz * u + dx * v]);
+    const ax0 = Math.min(...cs.map((c) => c[0])), ax1 = Math.max(...cs.map((c) => c[0])), az0 = Math.min(...cs.map((c) => c[1])), az1 = Math.max(...cs.map((c) => c[1]));
+    const toU = (x: number, z: number) => (x - this.ox) * dx + (z - this.oz) * dz, toV = (x: number, z: number) => (z - this.oz) * dx - (x - this.ox) * dz;
+    const add = (slot: number, name: string, r: number[], top: number) => {
+      const x = DESTRUCT.at[slot * 3], z = DESTRUCT.at[slot * 3 + 2];
+      C.push({ slot, name, t: this.crushTime(r[0], r[1], r[2], r[3], top - this.oy + F.LEAD), x, z, u: toU(x, z), v: toV(x, z), top, by101: false, done: false });
+    };
+    const D = DESTRUCT;
+    if (D.cityIn && D.cityFoot && D.bSlot) for (const i of D.cityIn(ax0, az0, ax1, az1)) {
+      const s = D.bSlot[i], f = D.cityFoot(i); if (s < 0 || !f.poly) continue;
+      const pv: number[] = []; for (let k = 0; k < f.poly.length; k += 2) pv.push(toU(f.poly[k], f.poly[k + 1]), toV(f.poly[k], f.poly[k + 1]));
+      const r = t101ClipU(pv, fp.u0, fp.u1, fp.v0, fp.v1); if (r) add(s, 'b' + i, r, f.floor + f.h);
+    }
+    for (const q of D.regions) {
+      if (q.slot === this.slot || q.bb[2] < ax0 || q.bb[0] > ax1 || q.bb[3] < az0 || q.bb[1] > az1) continue;
+      const st = Math.max(3, Math.max(q.bb[2] - q.bb[0], q.bb[3] - q.bb[1]) / 300);
+      let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+      for (let x = q.bb[0]; x <= q.bb[2] + 1e-6; x += st) for (let z = q.bb[1]; z <= q.bb[3] + 1e-6; z += st) {
+        const u = toU(x, z), v = toV(x, z); if (u < fp.u0 || u > fp.u1 || v < fp.v0 || v > fp.v1) continue;
+        if (q.inside && !q.inside(x, z)) continue;
+        a = Math.min(a, u); b = Math.max(b, u); c = Math.min(c, v); d = Math.max(d, v);
+      }
+      if (a <= b) add(q.slot, q.name, [a, b, c, d], q.top);
+    }
+    C.sort((p, q) => p.t - q.t);
+  }
   /** 粉塵半徑（m）、濃度（0～1）（倒塌後 t 秒） */
   dustAt(t: number): [number, number] {
     const T = T101F_T;
@@ -218,17 +334,24 @@ class T101FallState {
   }
 
   /** 倒塌後 t 秒：每節的姿態、矩陣、逆矩陣、外框、特效資訊 */
+  /** 倒塌後 t 秒：上段的傾角、鉸點（倒向距離、高度）、沉多深、階段（寫進 _ps） */
+  private readonly _ps = { th: 0, pe: 0, py: 0, sink: 0, phase: 0 };
+  private poseAt(t: number) {
+    const T = T101F_T, o = this._ps;
+    o.sink = 0;
+    if (t < this.tDrop) { o.phase = 0; o.th = T.TH_DROP * sm(t / T.TILT); o.pe = this.peU; o.py = T101_YB; }
+    else if (t < this.tC) {
+      o.phase = 1; const d = this.tab(this.dTab, t - this.tDrop), f = d / (T101_YB - T.STUB);
+      o.th = T.TH_DROP + (T.TH_B - T.TH_DROP) * sm((t - this.tDrop) / (this.tC - this.tDrop)); o.py = T101_YB - d; o.pe = this.peU + (this.peS - this.peU) * f;
+    } else {
+      o.th = this.tab(this.thTab, t - this.tC); o.pe = this.peS; o.py = T.STUB; o.phase = 2;
+      if (t >= this.tG) { o.phase = 3; o.sink = this.sinkD * sm((t - this.tG) / T.SINK); if (t >= this.end) o.phase = 4; }
+    }
+    return o;
+  }
   private fill(t: number) {
     const T = T101F_T, S = T101_SECS, I = this.info, dx = this.dx, dz = this.dz;
-    let th: number, pe: number, py: number, sink = 0, gone = false, phase: number;
-    if (t < this.tDrop) { phase = 0; th = T.TH_DROP * sm(t / T.TILT); pe = this.peU; py = T101_YB; }
-    else if (t < this.tC) {
-      phase = 1; const d = this.tab(this.dTab, t - this.tDrop), f = d / (T101_YB - T.STUB);
-      th = T.TH_DROP + (T.TH_B - T.TH_DROP) * sm((t - this.tDrop) / (this.tC - this.tDrop)); py = T101_YB - d; pe = this.peU + (this.peS - this.peU) * f;
-    } else {
-      th = this.tab(this.thTab, t - this.tC); pe = this.peS; py = T.STUB; phase = 2;
-      if (t >= this.tG) { phase = 3; sink = this.sinkD * sm((t - this.tG) / T.SINK); if (t >= this.end) { gone = true; phase = 4; } }
-    }
+    const ps = this.poseAt(t), th = ps.th, pe = ps.pe, py = ps.py, sink = ps.sink, phase = ps.phase, gone = phase === 4;
     const hT = Math.min(T101_YB, py);
     I.th = th; I.sink = sink; I.phase = phase; I.hTop = this.oy + hT;
     I.px = this.ox + dx * pe; I.py = this.oy + py - sink; I.pz = this.oz + dz * pe;
@@ -311,18 +434,14 @@ class T101FallState {
     }
     return best;
   }
-  /** 每一幀（DESTRUCT.update 之後）：壓垮城市建築（不算裙樓：裙樓只有被打才會倒） */
+  /** 每一幀（DESTRUCT.update 之後）：上段的底面降到建築頂的那一刻壓垮那一棟（落地範圍外的建築、裙樓不受影響） */
   tick() {
     if (!this.active()) return;
     if (this.planT0 !== DESTRUCT.t0[this.slot]) this.plan();
     const t = this.elapsed();
-    for (let k = 0; k < this.hits.length; k++) {
-      const h = this.hits[k]; if (this.hitDone[k] || t < h.t) continue;
-      this.hitDone[k] = true;
-      DESTRUCT.crush(h.x, groundHeight(h.x, h.z), h.z, h.r, this.podSlot);
-    }
+    for (const c of this.crush) { if (c.t > t) break; if (c.done) continue; c.done = true; c.by101 = DESTRUCT.crushSlot(c.slot); }
   }
-  reset() { this.planT0 = -1; this.tCC = NaN; this.hitDone.fill(false); }
+  reset() { this.planT0 = -1; this.tCC = NaN; for (const c of this.crush) c.done = c.by101 = false; }
 }
 export const T101F = new T101FallState();
 DESTRUCT.onReset.push(() => T101F.reset());
