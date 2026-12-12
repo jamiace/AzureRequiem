@@ -12,6 +12,10 @@ import { LINEAR_OUT, FX_CLOUD, CLOUD_SH, CRISP } from './linear';
 import { AZR_FIX } from './azrFix';
 /** 46.82：雲的時間重建依深度挑格子／物體邊緣不用歷史（window.__azrFix.up / .hist） */
 const NK_UP = { value: 1 }, NK_HIST = { value: 1 };
+/** 46.85：雲影圖沒重畫的幀沿用圖畫出來時的矩陣（window.__azrFix.shSnap） */
+const NK_SHSNAP = { value: 1 };
+/** 46.85：場景表面邊緣的雲改用依深度的雙邊加權＋不透明度上限（window.__azrFix.bil）；uNkProj = 投影矩陣的 [0][0]、[1][1] */
+const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
@@ -665,7 +669,8 @@ ${skyEnd}`)
       const c0 = 'vec4 currentColor = texelFetch(colorBuffer, lowResCoord, 0);', s0 = 'texelFetch(shadowLengthBuffer, lowResCoord, 0)';
       if (rm.fragmentShader.includes(c0) && rm.fragmentShader.includes('vec4 getClosestFragment(const ivec2 coord) {') && pu.depthBuffer && pu.cameraNear && pu.cameraFar) {
         rm.fragmentShader = rm.fragmentShader.replace('uniform float varianceGamma;', `uniform float varianceGamma;
-uniform sampler2D depthBuffer; uniform float cameraNear; uniform float cameraFar; uniform float uNkUp; uniform float uNkHist;`).replace('vec4 getClosestFragment(const ivec2 coord) {', `float nkSceneKm() {
+uniform sampler2D depthBuffer; uniform float cameraNear; uniform float cameraFar; uniform float uNkUp; uniform float uNkHist; uniform float uNkBil; uniform vec2 uNkProj;
+float gNkCap = 1e4;`).replace('vec4 getClosestFragment(const ivec2 coord) {', `float nkSceneKm() {
   float d = texture(depthBuffer, vUv).r;
   if (d >= 1.0 - 1e-7) return cameraFar * 0.001;
   return cameraNear * cameraFar / (cameraFar - (cameraFar - cameraNear) * d) * 0.001;
@@ -695,11 +700,47 @@ ivec2 nkPick(const ivec2 own, out bool sw, out bool front) {
   sw = sel != own;
   return sel;
 }
+// 46.85（導演：背景有雲時山的輪廓才有馬賽克）：場景表面旁邊有「打到表面後方的雲」的低解析度格子時，
+//   不再把單一格子放大成 4×4 方塊，改成依深度的雙邊加權：3×3 格子裡只採用「沒有雲」或「雲的前緣在這個表面之前」的格子，
+//   用離這個像素的距離加權平均（逐像素，不是整塊同值）；並記下這些有效格子裡雲的最大不透明度，最後的結果（含歷史）不得超過它
+//   → 表面後方的雲永遠不會蓋到表面上，靜止的山邊保有時間累積（不閃、不成方塊）。距離一律換成沿視線的距離比（格子存的是沿視線距離）
+bool nkBil(const ivec2 coord, const ivec2 own, out vec4 col, out float cap) {
+  col = vec4(0.0); cap = 1e4;
+  float sk = nkSceneKm();
+  if (sk >= cameraFar * 0.000999) return false;      // 天空的像素：照原本
+  vec2 ndc = vUv * 2.0 - 1.0;
+  float rayK = length(vec3(ndc.x / uNkProj.x, ndc.y / uNkProj.y, 1.0));
+  float skR = sk * rayK;
+  vec2 p = (vec2(coord) + 0.5) * 0.25 - 0.5;      // 這個像素在低解析度格子座標裡的位置
+  ivec2 hi = textureSize(depthVelocityBuffer, 0) - 1;
+  float wSum = 0.0, aMax = 0.0; bool edge = false;
+  for (int i = 0; i < 9; ++i) {
+    ivec2 c = clamp(own + neighborOffsets[i], ivec2(0), hi);
+    vec4 cc = texelFetch(colorBuffer, c, 0);
+    float r = texelFetch(depthVelocityBuffer, c, 0).r;
+    bool cloud = cc.a > 0.002;
+    float rR = cloud ? r : r * rayK;
+    if (cloud && rR > skR * 1.02 + 0.01) { edge = true; continue; }      // 雲在這個表面的後方：不能用
+    vec2 d = abs(vec2(c) - p);
+    float w = max(0.0, 1.0 - d.x / 1.5) * max(0.0, 1.0 - d.y / 1.5);
+    col += cc * w; wSum += w;
+    if (w > 0.0) aMax = max(aMax, cc.a);
+  }
+  if (!edge) return false;
+  col = wSum > 1e-4 ? col / wSum : vec4(0.0);
+  cap = aMax + 0.02;
+  return true;
+}
 vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; ivec2 nkSel = nkPick(lowResCoord, nkSw, nkFront);
   vec4 currentColor = texelFetch(colorBuffer, nkSel, 0);
-  bool nkRej = uNkHist > 0.5 && (nkSw || nkFront);`).replace(s0, 'texelFetch(shadowLengthBuffer, nkSel, 0)');
+  bool nkRej = uNkHist > 0.5 && uNkBil < 0.5 && (nkSw || nkFront);
+  if (uNkBil > 0.5) { vec4 nkB; float nkC; if (nkBil(coord, lowResCoord, nkB, nkC)) { currentColor = nkB; gNkCap = nkC; } }`).replace(s0, 'texelFetch(shadowLengthBuffer, nkSel, 0)');
         rm.uniforms.depthBuffer = pu.depthBuffer; rm.uniforms.cameraNear = pu.cameraNear; rm.uniforms.cameraFar = pu.cameraFar;
-        rm.uniforms.uNkUp = NK_UP; rm.uniforms.uNkHist = NK_HIST; rm.needsUpdate = true;
+        rm.uniforms.uNkUp = NK_UP; rm.uniforms.uNkHist = NK_HIST; rm.uniforms.uNkBil = NK_BIL; rm.uniforms.uNkProj = NK_PROJ; rm.needsUpdate = true;
+        // 最後的結果（含歷史）不得比有效格子的雲更不透明（premultiplied：顏色跟著透明度一起縮）
+        const m0 = '  temporalUpscale(coord, lowResCoord, currentFrame, outputColor, outputShadowLength);';
+        if (rm.fragmentShader.includes(m0)) rm.fragmentShader = rm.fragmentShader.replace(m0, m0 + '\n  if (outputColor.a > gNkCap) outputColor *= gNkCap / max(outputColor.a, 1e-4);');
+        else console.warn('雲的雙邊重建：找不到 temporalUpscale 呼叫');
         this.nkResolve = true;
       } else console.warn('雲的依深度重建：找不到目標程式碼');
     } catch (e) { console.warn('雲的依深度重建失敗', e); }
@@ -1111,7 +1152,24 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
       const sp = (c as any).shadowPass;
       if (sp && !sp.__azrSkip) {
         const orig = sp.update.bind(sp); sp.__azrSkip = true;
-        sp.update = (r: any, frame: number, dt: number) => { if (this.shadowEvery <= 1 || (this.shadowSkip++ % this.shadowEvery) === 0) orig(r, frame, dt); };      // 45.65：強制模式也照「幾幀算一次」（原本強制模式每幀都算，第三關量到雲影每幀約 5 毫秒；隔幀算畫面差異量不出來）
+        // 46.85（導演回報：雲「中」快速俯仰時整片雲像不斷打雷一樣亮暗閃）：雲影圖隔幀才重畫，但陰影圖的位置（分段矩陣）
+        //   three-clouds 每幀都照鏡頭重新擺。沒重畫的那一幀，雲拿「這一幀的位置」去讀「上一幀畫的圖」，鏡頭轉得越快錯得越多：
+        //   雲讀到錯的陰影 → 失去陽光只剩天空光（偏藍、變暗）或過亮，一幀對一幀錯 = 整片閃。地面的雲影也跟著跳。
+        //   修正：沒重畫的那一幀，把分段矩陣還原成「圖畫出來時」的矩陣（雲與地面雲影都讀這一份），圖和位置永遠一致。雲的外觀不變
+        const sm = (c as any).shadowMaps;
+        const snap: THREE.Matrix4[] = [], snapI: THREE.Matrix4[] = [];
+        let snapN = 0;
+        sp.update = (r: any, frame: number, dt: number) => {
+          const run = this.shadowEvery <= 1 || (this.shadowSkip++ % this.shadowEvery) === 0;
+          const cs = sm && sm.cascades, n = cs ? cs.length : 0;
+          if (run) {
+            orig(r, frame, dt);      // 45.65：強制模式也照「幾幀算一次」（原本強制模式每幀都算，第三關量到雲影每幀約 5 毫秒；隔幀算畫面差異量不出來）
+            for (let i = 0; i < n; i++) { (snap[i] ??= new THREE.Matrix4()).copy(cs[i].matrix); (snapI[i] ??= new THREE.Matrix4()).copy(cs[i].inverseMatrix); }
+            snapN = n;
+          } else if (NK_SHSNAP.value > 0.5 && snapN === n && n > 0) {
+            for (let i = 0; i < n; i++) { cs[i].matrix.copy(snap[i]); cs[i].inverseMatrix.copy(snapI[i]); }
+          }
+        };
       }
     } catch { /* 沒有雲影 */ }
     // 第 41.12 版：遠處、高空的雲一直閃。原因是遠處雲的細節小於一個像素，每幀的取樣抖動讓它忽明忽暗，
@@ -1840,7 +1898,7 @@ void main() {
       FX_CLOUD.uCloudOn.value = FX_CLOUD.tCloudOv.value ? 1 : 0;
       try { FX_CLOUD.tCloudDV.value = this.clouds.cloudsPass.currentRenderTarget.depthVelocity || null; } catch { FX_CLOUD.tCloudDV.value = null; }
       FX_CLOUD.uCloudDepthReady.value = FX_CLOUD.tCloudDV.value ? 1 : 0;
-      FX_CLOUD.uFxOccStable.value = AZR_FIX.occ ? 1 : 0; NK_UP.value = AZR_FIX.up ? 1 : 0; NK_HIST.value = AZR_FIX.hist ? 1 : 0;      // 46.82：A/B 開關
+      FX_CLOUD.uFxOccStable.value = AZR_FIX.occ ? 1 : 0; NK_UP.value = AZR_FIX.up ? 1 : 0; NK_HIST.value = AZR_FIX.hist ? 1 : 0; NK_SHSNAP.value = AZR_FIX.shSnap ? 1 : 0; NK_BIL.value = AZR_FIX.bil ? 1 : 0; NK_PROJ.value.set(cam.projectionMatrix.elements[0], cam.projectionMatrix.elements[5]);      // 46.82：A/B 開關
       const projection = cam.projectionMatrix.elements;
       FX_CLOUD.uFxRayScale.value.set(1 / projection[0], 1 / projection[5]);
       r.getDrawingBufferSize(FX_CLOUD.uCloudRes.value);

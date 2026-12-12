@@ -8,9 +8,13 @@
  *   pool ：粒子池滿了改覆蓋快結束的粒子（原本隨機蓋掉一顆，可能是正濃的煙）
  *   upd  ：粒子從透明度 0 平滑淡入（原本煙一出生就是 25%、逐格動畫 40%：每顆新粒子都是一次跳變）；池滿覆蓋後補上傳那一格
  *   aaSplit：TAA 不作用在體積雲蓋住的像素（不混歷史、不抖動重新取樣、不銳化）
+ *   bil  ：46.85 場景表面旁有後方的雲時，雲改用依深度的雙邊加權（只用表面前方的格子）＋不透明度上限（背景有雲時山的輪廓不再成方塊）
+ *   shSnap：46.85 雲影圖沒重畫的那一幀，沿用圖畫出來時的分段矩陣（快速轉鏡頭時整片雲不再亮暗閃）
  */
-export type AzrFix = { up: boolean; hist: boolean; occ: boolean; sort: boolean; pool: boolean; upd: boolean; aaSplit: boolean };
+export type AzrFix = { up: boolean; hist: boolean; occ: boolean; sort: boolean; pool: boolean; upd: boolean; aaSplit: boolean; shSnap: boolean; bil: boolean };
 const g: any = typeof globalThis !== 'undefined' ? globalThis : {};
-export const AZR_FIX: AzrFix = g.__azrFix || (g.__azrFix = { up: true, hist: true, occ: true, sort: true, pool: true, upd: true, aaSplit: true });
+export const AZR_FIX: AzrFix = g.__azrFix || (g.__azrFix = { up: true, hist: true, occ: true, sort: true, pool: true, upd: true, aaSplit: true, shSnap: true, bil: true });
+if (AZR_FIX.shSnap === undefined) AZR_FIX.shSnap = true;
+if (AZR_FIX.bil === undefined) AZR_FIX.bil = true;
 /** 46.82 診斷：最近 240 次 Effects.update 的 dt（看相鄰幀的 dt 有沒有交替：0／兩倍） */
 export const FX_DT_LOG: number[] = g.__azrFxDt || (g.__azrFxDt = []);
