@@ -1718,7 +1718,10 @@ void main() {
       // 量測用的圓片：放在機體中心、面向鏡頭。近處半徑約 0.7 公尺（任何角度都藏在機身的輪廓裡）；遠處放大到畫面上約兩個像素，才量得到
       o.getWorldPosition(sl.p);
       sl.d0 = sl.p.distanceTo(cam.position); sl.rad = Math.min(6, Math.max(0.7, sl.d0 * 0.0018));
-      sl.probe.position.copy(sl.p); sl.probe.quaternion.copy(cam.quaternion); sl.probe.scale.setScalar(sl.rad); sl.probe.visible = true;
+      sl.probe.position.copy(sl.p); sl.probe.quaternion.copy(cam.quaternion); sl.probe.scale.setScalar(sl.rad); // 46.86（導演：抬頭看雲時機頭上方的雲被擦成一條直柱）：這片圓片在雲的後製裡寫深度，圓片後面的雲被切掉；
+      //   鏡頭一轉，這塊「沒有雲」的歷史被雲的時間重建沿著移動方向拖成一條直柱（機身只蓋得住圓片本身）。
+      //   圓片只給「距離 1000 公尺以上」的飛機量雲霧用（下面 near 在 1000 公尺內是 0，近的飛機根本不讀這個量測），近的飛機不放圓片
+      sl.probe.visible = sl.d0 > 1000;
       sl.probe.updateMatrixWorld(true);
     }
     scene.userData.mirrorShow = list;                    // 海面的鏡像反射裡仍然要有這些飛機
