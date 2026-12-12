@@ -87,7 +87,7 @@ for (let i = 0; i < NB; i++) {
 const SPEC: [RegExp, number, string][] = [
   [/^center$/, 10, '45.44 導演：會議中心 10 發（Sim.registerCenter、destruct.ts 表頭）'],
   [/^t101$/, 10, '46.58 導演：101 10 發普通飛彈（Port03.ts）'],
-  [/^t101pod$/, 5, '46.xx 導演：101 的裙樓自己的耐久（Port03.T101_POD_HP【提案】5 發）'],
+  [/^t101pod$/, 5, '46.79 導演：101 的裙樓自己的耐久（Port03.T101_POD_HP【提案】5 發）'],
   [/^lovers$/, 1, '45.44 導演指定：情人橋 1 發（Port03.loversBridge、destruct.ts 表頭）'],
   [/^hotel$/, 5, '45.44 導演指定：福容大飯店 5 發（Viaducts.registerDestructibles、destruct.ts 表頭）'],
   [/^lungteng$/, 5, '45.44 導演指定：龍騰文化 5 發（同上）'],

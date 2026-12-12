@@ -1,4 +1,4 @@
-// 46.xx：台北 101 的倒塌（導演指定倒法，取代 46.77 的漸進式壓垮）。無畫面模擬（t101Fall.ts、CollapseFx 替身記錄）：
+// 46.79：台北 101 的倒塌（導演指定倒法，取代 46.77 的漸進式壓垮）。無畫面模擬（t101Fall.ts、CollapseFx 替身記錄）：
 //   每種打法（不同方向、高度、核爆、空拍機模式的核爆）都跑完整個倒塌（到粉塵散完），每 1/30 秒：
 //   1. 斷在塔高 1/3（±3%）；上段往被打的那一面傾斜；傾角到 25°（±1°）才開始往下掉
 //   2. 下段的頂只降不升（壓垮時越來越矮），最後留下殘段（幾十 m，不是全部不見）
@@ -63,7 +63,7 @@ function inLower(lx: number, lz: number) { let c = false; for (let i = 0, j = OL
 const fxLog: Record<string, number> = { explosion: 0, smoke: 0, skirt: 0, fire: 0 };
 const col = { n: 0, light: 0, mid: 0, other: 0, min: 1 };
 let skirtR = 0, skirtLast = -1, curEl = 0;
-// 46.xx：粒子的替身模擬（和 Effects 的 ParticlePool.update 同樣的運動、大小、透明度）：算地面粉塵的覆蓋率、估算效能
+// 46.79：粒子的替身模擬（和 Effects 的 ParticlePool.update 同樣的運動、大小、透明度）：算地面粉塵的覆蓋率、估算效能
 interface Pt { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; s0: number; s1: number; a: number; drag: number; rise: number; sk: boolean }
 const pts: Pt[] = [];
 function stepPts(dt: number) {

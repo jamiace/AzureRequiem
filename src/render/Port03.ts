@@ -129,7 +129,7 @@ function taipei101Geometry(): THREE.BufferGeometry {
   const OL = t101Outline(), SQ: [number, number][] = [[1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, z]) => [x, z] as [number, number]);
   const OCT: [number, number][] = []; for (let k = 0; k < 8; k++) OCT.push([Math.cos(k * Math.PI / 4 + Math.PI / 8), Math.sin(k * Math.PI / 4 + Math.PI / 8)]);
   const add = (g: THREE.BufferGeometry, i: number) => parts.push(t101Sec(g, i));
-  // 46.xx：裙樓（購物中心）拆成自己的網格（t101PodiumGeometry）、自己的槽與耐久，不跟塔一起倒
+  // 46.79：裙樓（購物中心）拆成自己的網格（t101PodiumGeometry）、自己的槽與耐久，不跟塔一起倒
   // 基座：1–26 樓（0–110 m），底 62 m、頂 50 m 見方；46.68：拆成上下兩節（節 0、1，外形不變）
   add(t101Prism(OL, 31 * K, 28 * K, 0, 55 * K, GD, 1), 0);
   add(t101Prism(OL, 28 * K, 25 * K, 55 * K, 55 * K, GD, 1), 1); add(t101Bottom(OL, 28 * K, 55 * K), 1);
@@ -140,7 +140,7 @@ function taipei101Geometry(): THREE.BufferGeometry {
     d.setAttribute('color', new THREE.BufferAttribute(a, 3)); const dg = t101Plain(d), ga = dg.getAttribute('aG') as THREE.BufferAttribute; for (let i = 0; i < ga.count; i++) ga.setY(i, 3); add(dg, 1);
   }
   // 八節（27–90 樓）：每節 33.6 m，底 23 m、頂 27.1 m 半寬（往外 7°），節頂一圈突出的燈帶（節 2、3＋4、5–10）
-  //   46.xx：斷口在塔高 1/3（T101_YB，第 2 節中間）：第 2 節的外牆在斷口切成兩段（下段的頂 = 節 3、上段的底 = 節 4，各補斷面）
+  //   46.79：斷口在塔高 1/3（T101_YB，第 2 節中間）：第 2 節的外牆在斷口切成兩段（下段的頂 = 節 3、上段的底 = 節 4，各補斷面）
   for (let i = 0; i < 8; i++) {
     const y0 = (110 + i * 33.6) * K, hw = 33.6 * K - 1.4 * K, s = i === 0 ? 2 : i === 1 ? 4 : 3 + i;
     if (i === 1) {
@@ -191,19 +191,19 @@ export function t101HalfW(y: number): number {
   if (yy < 456) return 8 * K;
   return 2.2 * K * Math.max(0.2, 1 - (yy - 456) / 52);
 }
-/** 101 的外形（局部座標）：塔身（外接正方形）。46.xx：裙樓不算（自己一個槽，見 t101PodInside） */
+/** 101 的外形（局部座標）：塔身（外接正方形）。46.79：裙樓不算（自己一個槽，見 t101PodInside） */
 export function t101Inside(lx: number, lz: number): boolean {
   const K = T101_K;
   return Math.abs(lx) <= 31 * K + 1 && Math.abs(lz) <= 31 * K + 1;
 }
-/** 46.xx：裙樓（購物中心）的外形（局部座標）：南側 150K × 90K 的方塊，扣掉塔身 */
+/** 46.79：裙樓（購物中心）的外形（局部座標）：南側 150K × 90K 的方塊，扣掉塔身 */
 export function t101PodInside(lx: number, lz: number): boolean {
   const K = T101_K;
   return Math.abs(lx) <= 75 * K + 1 && lz >= -5 * K - 1 && lz <= 85 * K + 1 && !t101Inside(lx, lz);
 }
-/** 46.xx：裙樓的耐久（普通飛彈發數）【提案】：和福容大飯店、龍騰文化一樣 5 發 */
+/** 46.79：裙樓的耐久（普通飛彈發數）【提案】：和福容大飯店、龍騰文化一樣 5 發 */
 export const T101_POD_HP = 5;
-/** 46.xx：裙樓網格（局部座標，地面 y = 0）：原本 101 的節 0（兩個方塊），頂點帶 aDes = (槽 + 2, 離地高度)，照一般建築倒塌往下壓 */
+/** 46.79：裙樓網格（局部座標，地面 y = 0）：原本 101 的節 0（兩個方塊），頂點帶 aDes = (槽 + 2, 離地高度)，照一般建築倒塌往下壓 */
 function t101PodiumGeometry(slot: number): THREE.BufferGeometry {
   const K = T101_K, g = mergeGeometries([box(150 * K, 36 * K, 90 * K, 0, 18 * K, 40 * K, 0x8e9896), box(120 * K, 4 * K, 70 * K, 0, 38 * K, 40 * K, 0x7f8a88)])!;
   const pa = g.getAttribute('position'), a = new Float32Array(pa.count * 2);
@@ -223,7 +223,7 @@ export const T101_SC = {
   n: 0,
   /** 機砲、遠處的小傷害累積到 0.5 發才留一塊斑 */
   small: 0, sx: 0, sy: 0, sz: 0, sw: 0,
-  /** 46.xx：倒塌後下段殘段燒黑的程度（0～1） */
+  /** 46.79：倒塌後下段殘段燒黑的程度（0～1） */
   uT101Char: { value: 0 },
   /** 46.68：最後一下的爆點（局部座標；核爆 = 爆心）：倒向用 */
   lx: 0, ly: 0, lz: 0,
@@ -269,7 +269,7 @@ export const T101_SC = {
     const P = this.uSpotP.value, E = this.uSpotE.value, T = DESTRUCT.time;
     for (let i = 0; i < this.n; i++) { const a = Math.max(0, T - this.t0[i]); P[i].w = Math.max(0.001, Math.min(1, a / 1.5)); E[i] = Math.exp(-a / 4) * 0.8 + 0.2 * Math.exp(-a / 25); }
     const el = T101F.elapsed(); this.uT101Off.value = el >= 0 ? Math.min(1, el / 1.5) : 0;      // 46.68：倒塌開始 1.5 秒內燈全滅（倒塌時間變長了，不再跟 K）
-    this.uT101Char.value = el >= 0 ? Math.min(1, el / Math.max(1, T101F.tC)) : 0;      // 46.xx：下段被壓垮的過程中燒黑（壓到殘段時全黑）
+    this.uT101Char.value = el >= 0 ? Math.min(1, el / Math.max(1, T101F.tC)) : 0;      // 46.79：下段被壓垮的過程中燒黑（壓到殘段時全黑）
   },
   /**
    * 46.68：倒塌開始時：倒向、斷裂高度。普通武器：往「焦黑斑最多的那一側」倒（每塊斑依半徑加權的水平方向），斷裂在斑的平均高度；
@@ -430,7 +430,7 @@ export class Port03 {
           onHit: (_s: number, h: number, hx: number, hy: number, hz: number) => T101_SC.hit(h, hx - X, hy - base, hz - Z),      // 46.58（導演指定）：10 發普通飛彈
           onCollapse: (s: number) => { const [dx, dz, y] = T101_SC.fallDir(s); T101F.start(dx, dz, y); } }, 10);      // 46.68：往受損的一側倒（t101Fall.ts）
       }
-      // 46.xx（導演：裙樓不能跟塔一起倒，要有自己的耐久，被打才倒）：裙樓自己一個槽，照一般建築倒塌（bldCollapse：灰煙、碎片、粉塵）
+      // 46.79（導演：裙樓不能跟塔一起倒，要有自己的耐久，被打才倒）：裙樓自己一個槽，照一般建築倒塌（bldCollapse：灰煙、碎片、粉塵）
       if (D.t101PodSlot === undefined) {
         D.t101PodSlot = DESTRUCT.register({ name: 't101pod', bb: [X - 76 * K, Z - 6 * K, X + 76 * K, Z + 86 * K], inside: (x: number, z: number) => t101PodInside(x - X, z - Z),
           floor: base, cx: X, cz: Z + 55 * K, r: 60 * K, top: base + 40 * K, noClassify: true }, T101_POD_HP);
@@ -473,7 +473,7 @@ float t1N(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   diffuseColor.rgb = mix(diffuseColor.rgb, t101Char, t101K);      // 46.58：局部焦黑斑（在樓層線、豎框之後蓋上去）
   totalEmissiveRadiance *= 1.0 - 0.85 * t101K;
   totalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * t101Hot * 1.6;      // 剛燒開的斑中心：餘燼的暗紅光（約 10 秒內退掉）
-  if (uT101Char > 0.0 && vT101Y < ${T101_YB.toFixed(1)}) {      // 46.xx：下段（殘段）被壓垮的過程中燒黑：斑駁的煙燻、焦黑
+  if (uT101Char > 0.0 && vT101Y < ${T101_YB.toFixed(1)}) {      // 46.79：下段（殘段）被壓垮的過程中燒黑：斑駁的煙燻、焦黑
     float cn = t1N(vT101L * 0.05 + 3.3) * 0.6 + t1N(vT101L * 0.21) * 0.4, ck = uT101Char * smoothstep(0.3, 0.55, cn + 0.3 * uT101Char);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.046, 0.042) * (0.6 + 0.8 * cn), ck * 0.92);
     totalEmissiveRadiance *= 1.0 - ck;

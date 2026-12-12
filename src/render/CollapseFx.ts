@@ -156,7 +156,7 @@ export class CollapseFx {
   }
 
   /**
-   * 46.xx：台北 101 的倒塌特效（導演指定倒法；時間照 T101F（DESTRUCT.time），和畫面上每一節的姿態同步）：
+   * 46.79：台北 101 的倒塌特效（導演指定倒法；時間照 T101F（DESTRUCT.time），和畫面上每一節的姿態同步）：
    *   - 斷口（離地 1/3）一開始就一整圈噴出粉塵、碎塊、帷幕牆板；之後斷口（下段被壓的頂）持續冒粉塵、掉碎塊，越來越多、越來越大
    *   - 上段往下壓的時候：粉塵包住整個下段（從地面到下段的頂），往外翻滾、往下沉
    *   - 地面：貼地往外擴散的粉塵雲（skirt），半徑照 T101F.info.dustR：落地前約 80～140 m，落地後擴散到約 457 m（1,500 ft），停一下再慢慢散掉
@@ -207,14 +207,14 @@ export class CollapseFx {
     }
     // ---- 往下壓的時候：粉塵包住整個下段（地面 → 下段的頂），往外翻滾、往下沉
     if (el > T101F.tDrop * 0.5 && el < tG + 4) {
-      S.aV += dts * 44 * Math.min(1, (el - T101F.tDrop * 0.5) / 3);      // 46.xx：加厚（下段被煙塵土石瀰漫覆蓋）
+      S.aV += dts * 44 * Math.min(1, (el - T101F.tDrop * 0.5) / 3);      // 46.79：加厚（下段被煙塵土石瀰漫覆蓋）
       while (S.aV >= 1) {
         S.aV -= 1; const y = gy0 + 10 + (I.hTop - gy0 - 10) * Math.random(); this.t1Ring(ox, oz, W * rand(1.0, 1.6), y, _p, _dir);
         const d = bldSmoke();
         fx.smoke.emit(_p, _dir.x * rand(3, 9), rand(-10, -2), _dir.z * rand(3, 9), rand(11, 15), rand(50, 70), rand(170, 260), d[0], d[1], d[2], rand(0.34, 0.48), 0.8, -1.2);
       }
     }
-    // ---- 地面的粉塵（46.xx 實機：落地後只有一小片淡淡的薄霧）：
+    // ---- 地面的粉塵（46.79 實機：落地後只有一小片淡淡的薄霧）：
     //   落地前：塔腳四周 80～140 m 的粉塵（中心抬高到地面上 0.45 倍大小，點精靈的下半不會被地面切掉）
     //   落地後：貼地往外推的濃密粉塵牆（外緣 = dustR，24 m/s 推到 457 m）＋ 牆內補滿的粉塵；落地後 45 秒內持續補充，之後停止、22 秒內淡掉
     //   skirt 池的 uScale 固定 600（不跟視窗）：大小乘上 skirtK，畫面上才是這裡寫的公尺數
@@ -260,7 +260,7 @@ export class CollapseFx {
           const s = rand(0, L), side = rand(-1, 1), x = I.px + dx * s - dz * side * 70, z = I.pz + dz * s + dx * side * 70, sp = rand(10, 26), d = bldSmoke();
           fx.smoke.emit(_p.set(x, groundHeight(x, z) + rand(10, 40), z), -dz * Math.sign(side) * sp, rand(4, 16), dx * Math.sign(side) * sp, rand(10, 14), rand(40, 60), rand(160, 240), d[0], d[1], d[2], rand(0.3, 0.42), 0.9, 0.8);
         }
-        // 46.xx：觸地瞬間一圈貼地往外衝的濃密粉塵（粉塵牆的起點）＋ 往上翻的粉塵柱
+        // 46.79：觸地瞬間一圈貼地往外衝的濃密粉塵（粉塵牆的起點）＋ 往上翻的粉塵柱
         for (let n = 0; n < 48; n++) {
           const a = n / 48 * 6.283 + rand(-0.06, 0.06), ca = Math.cos(a), sa = Math.sin(a), r = rand(90, 160), x = ox + ca * r, z = oz + sa * r, sp = rand(24, 34), d = bldSmoke();
           fx.skirt.emit(_p.set(x, groundHeight(x, z) + rand(35, 60), z), ca * sp, rand(1, 4), sa * sp, rand(19, 23), rand(130, 170) * sk, rand(290, 340) * sk, d[0], d[1], d[2], rand(0.82, 0.94), 0.5, 0.2);
