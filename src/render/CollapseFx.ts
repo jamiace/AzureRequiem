@@ -3,7 +3,7 @@ import type { Effects } from './Effects';
 import { rand } from '../core/math';
 import { surfaceBelow, terrainHeightSigned, TERRAIN, groundHeight } from '../world/terrain';
 import { DESTRUCT, DES_FALL, DES_RUBBLE, type DesFoot } from '../world/destruct';
-import { T101F, T101_SECS, T101_STOREY } from '../world/t101Fall';
+import { T101F, T101_YB, T101_H } from '../world/t101Fall';
 import { bldSmoke } from './bldSmoke';
 
 /**
@@ -156,115 +156,99 @@ export class CollapseFx {
   }
 
   /**
-   * 46.77：台北 101 的倒塌特效（漸進式壓垮；時間照 T101F（DESTRUCT.time），和畫面上每一節的姿態同步）：
-   *   - 開始的第一刻：受損的樓層（第 f 節）一整圈往外、往下噴出大量粉塵、碎塊、帷幕牆板（導演：一開始倒就要有煙霧土石，不是等落地）
-   *   - 每壓垮一層樓（T101_STOREY）：壓垮區一整圈往外噴出的粉塵氣流（WTC 影片裡每層被壓時噴出的白色氣流）＋碎塊＋一兩片帷幕牆板
-   *   - 壓垮區持續：一圈濃密的灰白粉塵包住塔身，往外翻滾、往下沉（粉塵比空氣重）；外牆往下掉的碎塊、牆板
-   *   - 壓垮區下面：沿外牆往下流的粉塵（掉落的碎屑拖出來的），塔身被一路往下包覆
-   *   - 地面：碎塊落地後，貼地往外翻滾擴散的粉塵雲（半徑隨時間變大，最遠約 650 m）；上段碰到底時一大圈往外衝的粉塵
-   *   - 塔尖斜下來：底部噴一團粉塵；倒完後瓦礫堆上慢慢往上飄的粉塵（14 秒）
-   *   顏色全部走 bldSmoke（2 淺灰：1 中灰）；粒子都用 Effects 既有的粒子池（特效圖層、依距離分層、雲遮擋照 patchFxMaterial），碎塊用同一個 InstancedMesh
+   * 46.xx：台北 101 的倒塌特效（導演指定倒法；時間照 T101F（DESTRUCT.time），和畫面上每一節的姿態同步）：
+   *   - 斷口（離地 1/3）一開始就一整圈噴出粉塵、碎塊、帷幕牆板；之後斷口（下段被壓的頂）持續冒粉塵、掉碎塊，越來越多、越來越大
+   *   - 上段往下壓的時候：粉塵包住整個下段（從地面到下段的頂），往外翻滾、往下沉
+   *   - 地面：貼地往外擴散的粉塵雲（skirt），半徑照 T101F.info.dustR：落地前約 80～140 m，落地後擴散到約 457 m（1,500 ft），停一下再慢慢散掉
+   *   - 上段落地：沿著倒下的上段一長條往上翻的粉塵、碎塊；沉進地面的過程中沿著它持續冒粉塵
+   *   - 殘段頂：壓完之後慢慢往上飄的粉塵
+   *   顏色全部走 bldSmoke（2 淺灰：1 中灰）；粒子都用 Effects 既有的粒子池，碎塊用同一個 InstancedMesh
    */
-  private t1 = { t0: -1, last: -1, st: 0, aE: 0, aC: 0, aF: 0, aB: 0, aL: 0, tg: -1, hit: 0, lean: 0 };
+  private t1 = { t0: -1, last: -1, aE: 0, aC: 0, aV: 0, aB: 0, aU: 0, aS: 0, drop: 0, hit: 0 };
   private t101() {
     const el = T101F.elapsed(), S = this.t1;
     if (el < 0) { S.t0 = -1; return; }
     const t0 = DESTRUCT.t0[T101F.slot];
-    if (S.t0 !== t0) { S.t0 = t0; S.last = -1; S.st = 0; S.aE = S.aC = S.aF = S.aB = S.aL = 0; S.tg = -1; S.hit = 0; S.lean = 0; }
+    if (S.t0 !== t0) { S.t0 = t0; S.last = -1; S.aE = S.aC = S.aV = S.aB = S.aU = S.aS = 0; S.drop = 0; S.hit = 0; }
     T101F.ensure();
-    const fx = this.fx, I = T101F.info, f = T101F.b, prev = S.last, dts = prev < 0 ? 0 : Math.max(0, Math.min(0.25, el - prev));
+    const fx = this.fx, I = T101F.info, prev = S.last, dts = prev < 0 ? 0 : Math.max(0, Math.min(0.25, el - prev));
     S.last = el;
-    const ox = T101F.ox, oz = T101F.oz, gy0 = T101F.oy, W = 60, end = T101F.end;
-    const going = I.d < I.D - 0.5;
-    // ---- 開始的第一刻：受損樓層一整圈噴出
+    const ox = T101F.ox, oz = T101F.oz, gy0 = T101F.oy, W = 56, tC = T101F.tC, tG = T101F.tG;
+    const yb0 = gy0 + T101_YB;
+    // ---- 斷開的第一刻：斷口一整圈噴出
     if (prev < 0 && el < 3) {
-      const q = T101_SECS[f], yc = gy0 + q.y0 + q.h * 0.5;
-      for (let k = 0; k < 6; k++) { this.t1Ring(ox, oz, W, yc + rand(-0.4, 0.4) * q.h, _p, _dir); fx.fire.emit(_p, _dir.x * 20, rand(-4, 6), _dir.z * 20, rand(0.5, 0.9), rand(20, 30), rand(60, 90), 1, 0.62, 0.3, 0.75, 1); }
-      for (let k = 0; k < 120; k++) {
-        this.t1Ring(ox, oz, W, yc + rand(-0.5, 0.5) * q.h, _p, _dir); const sp = rand(14, 42), d = bldSmoke();
-        fx.smoke.emit(_p, _dir.x * sp, rand(-12, 3), _dir.z * sp, rand(7, 11), rand(14, 26), rand(70, 130), d[0], d[1], d[2], rand(0.34, 0.46), 1.3, -1.5);
+      for (let k = 0; k < 5; k++) { this.t1Ring(ox, oz, W, yb0 + rand(-8, 8), _p, _dir); fx.fire.emit(_p, _dir.x * 20, rand(-4, 6), _dir.z * 20, rand(0.5, 0.9), rand(20, 30), rand(60, 90), 1, 0.62, 0.3, 0.75, 1); }
+      for (let k = 0; k < 100; k++) {
+        this.t1Ring(ox, oz, W, yb0 + rand(-12, 12), _p, _dir); const sp = rand(12, 36), d = bldSmoke();
+        fx.smoke.emit(_p, _dir.x * sp, rand(-10, 3), _dir.z * sp, rand(7, 11), rand(14, 24), rand(60, 110), d[0], d[1], d[2], rand(0.34, 0.46), 1.3, -1.5);
       }
-      for (let k = 0; k < 90; k++) { this.t1Ring(ox, oz, W, yc + rand(-0.5, 0.5) * q.h, _p, _dir); const sp = rand(14, 40); this.t1Chunk(_p, _dir.x * sp + rand(-4, 4), rand(-10, 8), _dir.z * sp + rand(-4, 4), rand(2.5, 8)); }
-      for (let k = 0; k < 14; k++) { this.t1Ring(ox, oz, W, yc + rand(-0.5, 0.5) * q.h, _p, _dir); this.t1Panel(_p, _dir, rand(12, 26)); }
+      for (let k = 0; k < 70; k++) { this.t1Ring(ox, oz, W, yb0 + rand(-10, 10), _p, _dir); const sp = rand(12, 34); this.t1Chunk(_p, _dir.x * sp + rand(-4, 4), rand(-8, 8), _dir.z * sp + rand(-4, 4), rand(2.5, 7)); }
+      for (let k = 0; k < 10; k++) { this.t1Ring(ox, oz, W, yb0 + rand(-10, 10), _p, _dir); this.t1Panel(_p, _dir, rand(10, 22)); }
     }
-    // ---- 每壓垮一層樓：壓垮區一整圈往外噴
-    const nSt = Math.floor((I.crLo + I.crUp) / T101_STOREY), z0 = I.zone0, z1 = Math.max(I.zone0 + 4, I.zone1);
-    for (let guard = 0; S.st < nSt && guard < 6; guard++) {
-      S.st++;
-      const y = z0 + (z1 - z0) * rand(0.15, 0.85), sp0 = 26 + Math.min(30, I.v * 0.4);
-      for (let k = 0; k < 9; k++) {
-        this.t1Ring(ox, oz, W * 1.05, y + rand(-4, 4), _p, _dir); const sp = sp0 * rand(0.75, 1.3), d = bldSmoke();
-        fx.smoke.emit(_p, _dir.x * sp, rand(-5, 2), _dir.z * sp, rand(5.5, 8.5), rand(10, 18), rand(60, 110), d[0], d[1], d[2], rand(0.32, 0.44), 1.6, -1);
-      }
-      for (let k = 0; k < 3; k++) { this.t1Ring(ox, oz, W, y, _p, _dir); const sp = rand(10, 30); this.t1Chunk(_p, _dir.x * sp, rand(-6, 6), _dir.z * sp, rand(2, 6)); }
-      if (S.st % 2 === 0) { this.t1Ring(ox, oz, W, y, _p, _dir); this.t1Panel(_p, _dir, rand(10, 22)); }
+    // ---- 開始往下壓（傾角 25°）：斷口再噴一圈
+    if (!S.drop && el >= T101F.tDrop) {
+      S.drop = 1;
+      if (el < tC) for (let k = 0; k < 40; k++) { this.t1Ring(ox, oz, W * 1.05, I.hTop + rand(-10, 10), _p, _dir); const sp = rand(16, 34), d = bldSmoke(); fx.smoke.emit(_p, _dir.x * sp, rand(-8, 2), _dir.z * sp, rand(7, 10), rand(18, 28), rand(80, 130), d[0], d[1], d[2], rand(0.32, 0.44), 1.4, -1.2); }
     }
-    if (S.st < nSt) S.st = nSt;      // 跳太多（暫停、低幀率）就不補
-    // ---- 壓垮區持續：灰白粉塵包住塔身（往外翻滾、往下沉）；往下掉的碎塊、牆板
-    if (going || el < 1) {
-      S.aE += dts * 40;
+    // ---- 斷口（下段被壓的頂）：持續冒粉塵、掉碎塊（越來越多、越來越大）
+    if (el < tC + 1) {
+      const pr = Math.min(1, el / tC);
+      S.aE += dts * (16 + 30 * pr);
       while (S.aE >= 1) {
-        S.aE -= 1; const y = z0 + (z1 - z0 + 30) * rand(-0.2, 1); this.t1Ring(ox, oz, W * rand(1, 1.4), y, _p, _dir);
-        const sp = rand(5, 14), d = bldSmoke();
-        fx.smoke.emit(_p, _dir.x * sp, rand(-9, -2), _dir.z * sp, rand(10, 14), rand(40, 60), rand(150, 230), d[0], d[1], d[2], rand(0.28, 0.4), 0.9, -1.2);
+        S.aE -= 1; this.t1Ring(ox, oz, W * rand(1, 1.3), I.hTop + rand(-12, 20), _p, _dir);
+        const sp = rand(8, 22), d = bldSmoke();
+        fx.smoke.emit(_p, _dir.x * sp, rand(-8, 1), _dir.z * sp, rand(8, 12), rand(16, 26) + 22 * pr, rand(70, 110) + 110 * pr, d[0], d[1], d[2], rand(0.28, 0.4), 1.0, -1.2);
       }
-      S.aC += dts * 22;
+      S.aC += dts * 14;
       while (S.aC >= 1) {
-        S.aC -= 1; this.t1Ring(ox, oz, W, z0 + (z1 - z0) * rand(0, 1), _p, _dir); const sp = rand(8, 26);
-        if (Math.random() < 0.15) this.t1Panel(_p, _dir, sp); else this.t1Chunk(_p, _dir.x * sp, rand(-8, 4), _dir.z * sp, rand(2, 7));
-      }
-      // 壓垮區下面：沿外牆往下流的粉塵（塔身被一路往下包覆）
-      S.aF += dts * 18;
-      while (S.aF >= 1) {
-        S.aF -= 1; const y = gy0 + 20 + (z0 - gy0 - 20) * Math.sqrt(Math.random()); this.t1Ring(ox, oz, W * rand(1.15, 1.6), y, _p, _dir);
-        const d = bldSmoke();
-        fx.smoke.emit(_p, _dir.x * rand(2, 6), rand(-14, -5), _dir.z * rand(2, 6), rand(9, 13), rand(35, 55), rand(120, 190), d[0], d[1], d[2], rand(0.22, 0.32), 0.8, -1.5);
+        S.aC -= 1; this.t1Ring(ox, oz, W, I.hTop + rand(-6, 10), _p, _dir); const sp = rand(8, 24);
+        if (Math.random() < 0.15) this.t1Panel(_p, _dir, sp); else this.t1Chunk(_p, _dir.x * sp, rand(-6, 4), _dir.z * sp, rand(2, 6));
       }
     }
-    // ---- 地面：碎塊落地後（從受損樓層自由落下的時間），貼地往外翻滾擴散的粉塵雲
-    if (S.tg < 0) S.tg = Math.min(6, Math.sqrt(2 * Math.max(50, z0 - gy0) / 9.8) * 0.8);
-    if (el > S.tg && el < end + 4) {
-      S.aB += dts * 15;
-      const R = Math.min(650, 90 + 30 * (el - S.tg));
+    // ---- 往下壓的時候：粉塵包住整個下段（地面 → 下段的頂），往外翻滾、往下沉
+    if (el > T101F.tDrop * 0.5 && el < tG + 4) {
+      S.aV += dts * 26 * Math.min(1, (el - T101F.tDrop * 0.5) / 3);
+      while (S.aV >= 1) {
+        S.aV -= 1; const y = gy0 + 10 + (I.hTop - gy0 - 10) * Math.random(); this.t1Ring(ox, oz, W * rand(1.1, 1.7), y, _p, _dir);
+        const d = bldSmoke();
+        fx.smoke.emit(_p, _dir.x * rand(3, 9), rand(-10, -2), _dir.z * rand(3, 9), rand(10, 14), rand(40, 60), rand(150, 230), d[0], d[1], d[2], rand(0.26, 0.38), 0.8, -1.2);
+      }
+    }
+    // ---- 地面的粉塵雲：半徑 dustR（落地後擴散到約 457 m），濃度 dustK（最後慢慢散掉）
+    if (el > 1.5 && I.dustK > 0) {
+      S.aB += dts * 16 * I.dustK;
       while (S.aB >= 1) {
         S.aB -= 1;
-        const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = R * rand(0.45, 1), x = ox + ca * r, z = oz + sa * r, s0 = rand(28, 42), sp = rand(10, 24), d = bldSmoke();
-        fx.skirt.emit(_p.set(x, groundHeight(x, z) + s0 * 0.3, z), ca * sp, rand(0.5, 3), sa * sp, rand(9, 13), s0, rand(130, 210), d[0], d[1], d[2], rand(0.4, 0.52), 0.8, 0.3);
+        const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), r = I.dustR * Math.sqrt(rand(0.12, 1)), x = ox + ca * r, z = oz + sa * r, s0 = rand(28, 42), sp = rand(3, 8), d = bldSmoke();
+        fx.skirt.emit(_p.set(x, groundHeight(x, z) + s0 * 0.3, z), ca * sp, rand(0.5, 2.5), sa * sp, rand(10, 14), s0, rand(130, 210), d[0], d[1], d[2], rand(0.4, 0.52) * (0.5 + 0.5 * I.dustK), 0.8, 0.3);
       }
     }
-    // ---- 上段碰到底：一大圈往外衝的粉塵、往上翻的粉塵、碎塊
-    if (!S.hit && I.d >= I.D * 0.985) {
+    // ---- 上段落地：沿著倒下的上段一長條往上翻的粉塵、碎塊（用 smoke 池；地面的粉塵雲半徑照 dustR）
+    const dx = T101F.dx, dz = T101F.dz, L = T101_H - T101_YB;
+    if (!S.hit && el >= tG) {
       S.hit = 1;
-      if (el < end + 3) {
-        const yb = gy0 + 30;
-        for (let n = 0; n < 44; n++) {
-          const a = n / 44 * 6.283 + rand(-0.07, 0.07), ca = Math.cos(a), sa = Math.sin(a), sp = rand(32, 60), s0 = rand(30, 44), d = bldSmoke();
-          fx.skirt.emit(_p.set(ox + ca * 90, yb + s0 * 0.3, oz + sa * 90), ca * sp, rand(0.5, 4), sa * sp, rand(10, 14), s0, rand(180, 260), d[0], d[1], d[2], rand(0.44, 0.56), 0.7, 0.3);
+      if (el < tG + 3) {
+        for (let n = 0; n < 60; n++) {
+          const s = rand(0, L), side = rand(-1, 1), x = I.px + dx * s - dz * side * 70, z = I.pz + dz * s + dx * side * 70, sp = rand(10, 26), d = bldSmoke();
+          fx.smoke.emit(_p.set(x, groundHeight(x, z) + rand(10, 40), z), -dz * Math.sign(side) * sp, rand(4, 16), dx * Math.sign(side) * sp, rand(10, 14), rand(40, 60), rand(160, 240), d[0], d[1], d[2], rand(0.3, 0.42), 0.9, 0.8);
         }
-        for (let n = 0; n < 30; n++) { const a = rand(0, 6.283), sp = rand(6, 16), d = bldSmoke(); fx.smoke.emit(_p.set(ox + Math.cos(a) * rand(20, 90), yb + rand(10, 60), oz + Math.sin(a) * rand(20, 90)), Math.cos(a) * sp, rand(10, 26), Math.sin(a) * sp, rand(9, 13), rand(40, 60), rand(150, 240), d[0], d[1], d[2], rand(0.24, 0.34), 1.0, 1.2); }
-        for (let n = 0; n < 36; n++) { const a = rand(0, 6.283), sp = rand(10, 34); this.t1Chunk(_p.set(ox + Math.cos(a) * 60, yb + rand(5, 40), oz + Math.sin(a) * 60), Math.cos(a) * sp, rand(6, 24), Math.sin(a) * sp, rand(2.5, 8)); }
+        for (let n = 0; n < 40; n++) { const s = rand(0, L), x = I.px + dx * s, z = I.pz + dz * s, a = rand(0, 6.283), sp = rand(8, 26); this.t1Chunk(_p.set(x, groundHeight(x, z) + rand(10, 40), z), Math.cos(a) * sp, rand(6, 20), Math.sin(a) * sp, rand(2.5, 8)); }
       }
     }
-    // ---- 塔尖斜下來：底部一團粉塵
-    if (!S.lean && I.lean > 0.05) {
-      S.lean = 1;
-      if (el < end + 3) { T101F.local(13, 0, -T101_SECS[13].h / 2, 0, _c); for (let n = 0; n < 22; n++) { const a = rand(0, 6.283), sp = rand(6, 18), d = bldSmoke(); fx.smoke.emit(_p.set(_c.x + Math.cos(a) * 10, _c.y + rand(0, 15), _c.z + Math.sin(a) * 10), Math.cos(a) * sp, rand(-2, 6), Math.sin(a) * sp, rand(8, 12), rand(20, 32), rand(90, 150), d[0], d[1], d[2], rand(0.3, 0.4), 1.1, 0.4); } }
+    // ---- 上段沉進地面：沿著它持續冒粉塵
+    if (el >= tG && el < T101F.end) {
+      S.aU += dts * 10;
+      while (S.aU >= 1) {
+        S.aU -= 1; const s = rand(0, L), side = rand(-1, 1), x = I.px + dx * s - dz * side * 60, z = I.pz + dz * s + dx * side * 60, d = bldSmoke();
+        fx.smoke.emit(_p.set(x, groundHeight(x, z) + rand(5, 30), z), rand(-3, 3), rand(2, 6), rand(-3, 3), rand(10, 14), rand(36, 54), rand(140, 210), d[0], d[1], d[2], rand(0.2, 0.3), 0.7, 1.0);
+      }
     }
-    // ---- 倒完前後：瓦礫堆上慢慢往上飄、往外擴散的粉塵（到倒完後 14 秒；最後 5 秒漸少）
-    if (el > end - 3 && el < end + 14) {
-      S.aL += dts * 16 * Math.min(1, (end + 14 - el) / 5);
-      while (S.aL >= 1) {
-        S.aL -= 1;
-        const i = Math.random() < 0.15 ? 0 : 1 + Math.floor(rand(0, 12.999)), bx = T101F.box(i), x = rand(bx[0], bx[1]), z = rand(bx[4], bx[5]);
-        let dx = x - ox, dz = z - oz; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-        const d = bldSmoke();
-        if (Math.random() < 0.6) {
-          const s0 = rand(26, 40), sp = rand(5, 12);
-          fx.skirt.emit(_p.set(x, bx[2] + s0 * 0.3, z), dx * sp + rand(-2, 2), rand(0.3, 1.5), dz * sp + rand(-2, 2), rand(10, 14), s0, rand(130, 200), d[0], d[1], d[2], rand(0.34, 0.46), 0.6, 0.3);
-        } else {
-          const sp = rand(2, 6);
-          fx.smoke.emit(_p.set(x, bx[3] + rand(2, 10), z), dx * sp + rand(-2, 2), rand(2, 5), dz * sp + rand(-2, 2), rand(9, 13), rand(30, 50), rand(120, 190), d[0], d[1], d[2], rand(0.14, 0.22), 0.6, 2.2);
-        }
+    // ---- 殘段頂：壓完之後慢慢往上飄的粉塵（到粉塵散完前 10 秒）
+    if (el > tC && el < T101F.tDustEnd - 10) {
+      S.aS += dts * 6;
+      while (S.aS >= 1) {
+        S.aS -= 1; this.t1Ring(ox, oz, W * rand(0.2, 1), I.hTop + rand(0, 10), _p, _dir); const d = bldSmoke();
+        fx.smoke.emit(_p, _dir.x * rand(1, 4), rand(3, 7), _dir.z * rand(1, 4), rand(10, 14), rand(30, 46), rand(120, 190), d[0], d[1], d[2], rand(0.16, 0.24), 0.6, 2.0);
       }
     }
   }
@@ -335,4 +319,4 @@ export class CollapseFx {
     if (n || m.count) { m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
   }
 }
-const _dir = new THREE.Vector3(), _c = new THREE.Vector3();
+const _dir = new THREE.Vector3();

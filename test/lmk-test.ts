@@ -87,17 +87,18 @@ for (let i = 0; i < NB; i++) {
 const SPEC: [RegExp, number, string][] = [
   [/^center$/, 10, '45.44 導演：會議中心 10 發（Sim.registerCenter、destruct.ts 表頭）'],
   [/^t101$/, 10, '46.58 導演：101 10 發普通飛彈（Port03.ts）'],
+  [/^t101pod$/, 5, '46.xx 導演：101 的裙樓自己的耐久（Port03.T101_POD_HP【提案】5 發）'],
   [/^lovers$/, 1, '45.44 導演指定：情人橋 1 發（Port03.loversBridge、destruct.ts 表頭）'],
   [/^hotel$/, 5, '45.44 導演指定：福容大飯店 5 發（Viaducts.registerDestructibles、destruct.ts 表頭）'],
   [/^lungteng$/, 5, '45.44 導演指定：龍騰文化 5 發（同上）'],
   [/^danjiang:/, 2, '45.44 導演指定：淡江大橋每段 2 發（同上）'],
   [/^guandu:/, 2, '45.44 導演指定：關渡大橋每段 2 發（同上）'],
 ];
-const NAMES: Record<string, string> = { center: '國際會議中心', t101: '台北 101', lovers: '情人橋', hotel: '福容大飯店', lungteng: '龍騰文化' };
+const NAMES: Record<string, string> = { center: '國際會議中心', t101: '台北 101', t101pod: '台北 101 裙樓', lovers: '情人橋', hotel: '福容大飯店', lungteng: '龍騰文化' };
 const nameOf = (n: string) => NAMES[n] || (n.startsWith('danjiang') ? '淡江大橋 段 ' + n.split(':')[1] : n.startsWith('guandu') ? '關渡大橋 段 ' + n.split(':')[1] : n);
 const regions = DESTRUCT.regions.slice();
 console.log('登記：' + regions.map((q) => q.name + '#' + q.slot).join(' '));
-ok(regions.length === 30, `登記的地標／橋段 ${regions.length} 個（會議中心、101、情人橋、福容、龍騰、淡江 17 段、關渡 8 段 = 30）`);
+ok(regions.length === 31, `登記的地標／橋段 ${regions.length} 個（會議中心、101、101 裙樓、情人橋、福容、龍騰、淡江 17 段、關渡 8 段 = 31）`);
 const table: string[] = [];
 const insideQ = (q: any, x: number, z: number) => x >= q.bb[0] && x <= q.bb[2] && z >= q.bb[1] && z <= q.bb[3] && (!q.inside || q.inside(x, z));
 for (const q of regions) {
