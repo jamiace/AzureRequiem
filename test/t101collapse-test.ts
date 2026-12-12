@@ -1,6 +1,6 @@
 // 46.79：台北 101 的倒塌（導演指定倒法，取代 46.77 的漸進式壓垮）。無畫面模擬（t101Fall.ts、CollapseFx 替身記錄）：
 //   每種打法（不同方向、高度、核爆、空拍機模式的核爆）都跑完整個倒塌（到粉塵散完），每 1/30 秒：
-//   1. 斷在塔高 1/3（±3%）；上段往被打的那一面傾斜；傾角到 25°（±1°）才開始往下掉
+//   1. 斷在塔高 1/3（±3%）；上段往被打的那一面傾斜；46.81：一開始傾斜就同時往下掉（t≈0），傾斜期間往下的速度只增不減（先慢後快）
 //   2. 下段的頂只降不升（壓垮時越來越矮），最後留下殘段（幾十 m，不是全部不見）
 //   3. 不穿模：上段的頂點落在下段外形（平面）裡的，都不低於下段目前的頂 2 m 以上
 //   4. 上段落地後沉進地面、消失；碰撞包住畫面（每 0.5 秒）
@@ -201,7 +201,7 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
   crushed.clear();
   const t0s = DESTRUCT.t0.slice(), cand = candidates(), gapOf = new Map<number, number>();
   let fpMesh: number[] | null = null;
-  let nan = 0, rise = 0, prevTop = Infinity, clip = 0, clipAt = '', thDrop = -1, tDrop = -1, tipToward = -Infinity, collMiss = 0, collN = 0, step = 0, fx05 = '', fxOk05 = false;
+  let nan = 0, rise = 0, prevTop = Infinity, clip = 0, clipAt = '', thDrop = -1, tDrop = -1, t25 = -1, el0 = -1, pyPrev = NaN, vPrev = 0, vDec = 0, vN = 0, vAt25 = 0, tipToward = -Infinity, collMiss = 0, collN = 0, step = 0, fx05 = '', fxOk05 = false;
   let maxR = 0, dustZero = -1, stubEnd = 0, upGone = -1, chunkMax = 0, missAt = '';
   const tEnd = T101F.tDustEnd + T101F_T.DUST_LIFE + 3;
   let covFront = 1, covFull = 1, covEnd = -1, perfMs = 0, perfN = 0, skMax = 0; const covAt: string[] = [];
@@ -225,7 +225,12 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
     if (loTop > prevTop + 0.01) rise = Math.max(rise, loTop - prevTop);
     prevTop = loTop;
     // 開始往下掉的那一刻：傾角
-    if (tDrop < 0 && I.py < base + T101_YB - 0.05) { tDrop = el; thDrop = tiltOf(12); }
+    if (el0 < 0) el0 = el;      // 打中後第一次看到（飛彈打法：打中到這一幀已經過了一點時間）
+    if (tDrop < 0 && I.py < T101F.oy + T101_YB - 1e-6) { tDrop = el; thDrop = tiltOf(12); }
+    if (t25 < 0 && tiltOf(12) >= 25 * Math.PI / 180 - 1e-6) t25 = el;
+    // 46.81：傾斜期間（0 → 25°）往下的速度只增不減
+    if (I.phase <= 1 && !Number.isNaN(pyPrev)) { const v = (pyPrev - I.py) / dt; if (el <= T101F.t25) { vN++; if (v < vPrev - 1e-3) vDec = Math.max(vDec, vPrev - v); vAt25 = v; } vPrev = v; }
+    pyPrev = I.py;
     // 不穿模：上段落在下段外形裡的頂點，不低於下段的頂 − 2 m
     if (I.phase < 4) for (let i = T101_BRK; i < T101_NSEC; i++) eachV(i, (x, y, z) => { if (inLower(x - X, z - Z) && y < loTop - 2) { const d = loTop - y; if (d > clip) { clip = d; clipAt = `${el.toFixed(2)} s 節 ${i}`; } } });
     // 上段的頂端往倒向
@@ -246,7 +251,8 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
     stubEnd = loTop - base;
   }
   ok(nan === 0, `${name}：矩陣沒有 NaN／Infinity（${nan} 幀）`);
-  ok(Math.abs(thDrop * 180 / Math.PI - 25) <= 1, `${name}：傾角 ${(thDrop * 180 / Math.PI).toFixed(2)}° 時開始往下掉（${tDrop.toFixed(2)} s）`);
+  ok(T101F.tDrop === 0 && tDrop >= 0 && tDrop <= el0 + 0.001 && tDrop <= 0.4 && thDrop * 180 / Math.PI < 1 && vN > 100 && vDec === 0 && vAt25 > 5 && Math.abs(t25 - T101F_T.TILT) < 0.1,
+    `${name}：一開始傾斜就往下掉：計畫 ${T101F.tDrop} s；第一次看到（${el0.toFixed(3)} s）就已經在往下（傾角 ${(thDrop * 180 / Math.PI).toFixed(2)}°）開始掉；傾斜期間 ${vN} 幀往下速度只增不減（最多減 ${vDec.toFixed(4)} m/s），到 25°（${t25.toFixed(2)} s）時 ${vAt25.toFixed(1)} m/s`);
   ok(rise === 0, `${name}：下段的頂只降不升（最多升 ${rise.toFixed(3)} m）`);
   ok(stubEnd > 40 && stubEnd < 100, `${name}：最後留下殘段 ${stubEnd.toFixed(1)} m（不是全部不見）`);
   ok(clip <= 2, `${name}：不穿模：上段頂點低於下段的頂最多 ${clip.toFixed(2)} m（容許 2）${clipAt ? '（' + clipAt + '）' : ''}`);
@@ -300,7 +306,7 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
     let all = -1; for (const st of seg.values()) all = Math.max(all, st.gone); console.log(`全部散完 ${all.toFixed(1)} s`);
   }
   const T = T101F;
-  rows.push(`| ${name} | (${dir[0].toFixed(2)}, ${dir[1].toFixed(2)}) | ${tDrop.toFixed(1)} | ${T.tC.toFixed(1)} | ${T.tG.toFixed(1)} | ${(T.thG * 180 / Math.PI).toFixed(0)}° | ${upGone.toFixed(1)} | ${T.tDustMax.toFixed(1)} | ${dustZero.toFixed(1)} | ${stubEnd.toFixed(0)} | ${clip.toFixed(2)} |`);
+  rows.push(`| ${name} | (${dir[0].toFixed(2)}, ${dir[1].toFixed(2)}) | ${T.tDrop.toFixed(2)} | ${t25.toFixed(1)} | ${T.tC.toFixed(1)} | ${T.tFirst.toFixed(1)} | ${T.tG.toFixed(1)} | ${(T.thG * 180 / Math.PI).toFixed(0)}° | ${upGone.toFixed(1)} | ${T.tDustMax.toFixed(1)} | ${dustZero.toFixed(1)} | ${(T.tDustEnd + T101F_T.DUST_LIFE).toFixed(1)} | ${stubEnd.toFixed(0)} | ${clip.toFixed(2)} |`);
   return true;
 }
 
@@ -350,7 +356,7 @@ ok(!T101F.active() && T101F.mats.every((m) => m.equals(new THREE.Matrix4())) && 
   DESTRUCT.reset();
 }
 console.log(`\n時間（秒）：傾斜 0 → 25° 用 ${T101F_T.TILT} s；殘段 ${T101F_T.STUB} m；粉塵最遠 ${T101F_T.DUST_R} m`);
-console.log('| 打法 | 倒向 | 25° 開始掉 | 壓到殘段 | 上段落地 | 落地角 | 上段消失 | 粉塵最大 | 粉塵散完 | 殘段 m | 最大穿模 m |');
+console.log('斷開 = 0 s。| 打法 | 倒向 | 開始往下掉 | 傾角到 25° | 壓到殘段 | 第一次觸地 | 整根落地 | 落地角 | 沉完消失 | 粉塵最大 | 停止補粉塵 | 粉塵散完 | 殘段 m | 最大穿模 m |');
 for (const t of rows) console.log(t);
 console.log(`\n46.80 被 101 上段壓垮的建築（落地範圍外擴 ${T101_FP.MARGIN} m；倒的那一幀上段底面離建築頂 ${gapMin.toFixed(1)}～${gapMax.toFixed(1)} m）：` + crushRows.join('\n'));
 console.log(fails ? `FAIL ${fails} 項` : 'ALL PASS');
