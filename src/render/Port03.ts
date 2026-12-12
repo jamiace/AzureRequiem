@@ -227,7 +227,7 @@ export const T101_SC = {
   uT101Char: { value: 0 },
   /** 46.68：最後一下的爆點（局部座標；核爆 = 爆心）：倒向用 */
   lx: 0, ly: 0, lz: 0,
-  /** 46.xx：最後一下是核爆（DESTRUCT.nuking）：倒向 = 離開爆心（不管爆心在 2 km 全毀範圍內外） */
+  /** 46.80：最後一下是核爆（DESTRUCT.nuking）：倒向 = 離開爆心（不管爆心在 2 km 全毀範圍內外） */
   nk: false,
   slot: -1,
   reset() { this.nk = false; this.n = 0; this.small = this.sw = 0; this.uSpotN.value = 0; this.uT101Off.value = 0; this.uT101Char.value = 0; for (const p of this.uSpotP.value) p.set(0, 0, 0, 0); this.uSpotE.value.fill(0); },

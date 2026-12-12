@@ -205,7 +205,7 @@ function pdFinish(S: D03Struct, slot: Int32Array) {
     for (let k = 0; k < c; k++) { const x = P[o + k * 2], z = P[o + k * 2 + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     return { bb: [x0, z0, x1, z1], h: S.bH[i], r: B_R[i], floor: S.bBase[i], inside: (x: number, z: number) => inside(S, i, x, z), poly: Array.from(P.subarray(o, o + c * 2)) };
   };
-  DESTRUCT.cityIn = (x0, z0, x1, z1) => {      // 46.xx：101 倒下的上段壓到哪些建築（t101Fall.ts）
+  DESTRUCT.cityIn = (x0, z0, x1, z1) => {      // 46.80：101 倒下的上段壓到哪些建築（t101Fall.ts）
     const out: number[] = []; if (!IDX) return out;
     const seen = new Set<number>();
     for (let a = Math.floor(x0 / CELL); a <= Math.floor(x1 / CELL); a++) for (let b = Math.floor(z0 / CELL); b <= Math.floor(z1 / CELL); b++) {

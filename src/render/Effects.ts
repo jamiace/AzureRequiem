@@ -430,7 +430,7 @@ export class Effects {
   get poolObjects(): THREE.Object3D[] { return [this.smoke, this.skirt, this.stingraySpray, this.fire, this.exBig, this.exA, this.exB, this.fball, this.flame, this.wisp, this.treeFlame].flatMap((p) => p.objects); }
   smoke = new ParticlePool(18000, false);
   /** 第 44.16 版（使用者指定）：地面／海面爆炸貼地的一圈小煙塵、水霧。畫在爆炸動畫之後，蓋住爆炸看板被地面、海面切出的那條直線 */
-  skirt = new ParticlePool(4000, false);      // 46.xx：1500 → 4000（101 倒塌的大顆粉塵改用 skirt 池：上限 1100 px，不會在中距離被 smoke 池的 320 px 夾小）
+  skirt = new ParticlePool(4000, false);      // 46.80：1500 → 4000（101 倒塌的大顆粉塵改用 skirt 池：上限 1100 px，不會在中距離被 smoke 池的 320 px 夾小）
   /** 46.79：skirt 池畫面大小的修正（實際的 uScale ÷ skirt 的 uScale）；setViewport 更新 */
   skirtK = 1;
   stingraySpray = new ParticlePool(32768, false);

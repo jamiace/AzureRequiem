@@ -6,7 +6,7 @@
 //   4. 上段落地後沉進地面、消失；碰撞包住畫面（每 0.5 秒）
 //   5. 粉塵：地面粉塵雲的半徑擴散到約 457 m（1,500 ft，±15%），之後濃度降到 0、不再發粉塵；顏色 2 淺灰：1 中灰、不黑
 //   6. 裙樓：自己的耐久，被打到耐久歸零才倒（一般建築倒塌：bldCollapse），101 不受影響
-//   7. 46.xx 壓垮：上段落地的地面範圍（由畫面頂點實測：倒向 × 上段長 × 上段寬，加 T101_FP.MARGIN）碰到的城市建築、地標（含裙樓）全部倒，
+//   7. 46.80 壓垮：上段落地的地面範圍（由畫面頂點實測：倒向 × 上段長 × 上段寬，加 T101_FP.MARGIN）碰到的城市建築、地標（含裙樓）全部倒，
 //      範圍外的一棟都不因 101 倒；每一棟在上段的底面降到它的頂（± 容許）那一刻倒；核爆：倒向 = 離開爆心（±5°）
 //   用法：和 t101-test 一樣用 esbuild 打包後 node 執行。
 declare const process: any;
@@ -67,7 +67,7 @@ const col = { n: 0, light: 0, mid: 0, other: 0, min: 1 };
 let skirtR = 0, skirtLast = -1, curEl = 0;
 // 46.79：粒子的替身模擬（和 Effects 的 ParticlePool.update 同樣的運動、大小、透明度）：算地面粉塵的覆蓋率、估算效能
 interface Pt { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; s0: number; s1: number; a: number; drag: number; rise: number; sk: boolean; tag: string }
-/** 46.xx：各段煙塵（CollapseFx 的 t1Tag）：開始／停止發射、最後一顆消失（秒）、最高（m，離地）、最遠（m，離塔中心；粒子半徑取大小 × 0.4）、最多同時幾顆 */
+/** 46.80：各段煙塵（CollapseFx 的 t1Tag）：開始／停止發射、最後一顆消失（秒）、最高（m，離地）、最遠（m，離塔中心；粒子半徑取大小 × 0.4）、最多同時幾顆 */
 interface SegSt { e0: number; e1: number; gone: number; top: number; r: number; n: number; nMax: number }
 const seg = new Map<string, SegSt>();
 const segOf = (t: string) => { let q = seg.get(t); if (!q) seg.set(t, (q = { e0: Infinity, e1: -1, gone: -1, top: 0, r: 0, n: 0, nMax: 0 })); return q; };
@@ -129,7 +129,7 @@ function shoot(dirs: [number, number][], hts: number[]) {
 }
 function tiltOf(i: number) { const e = T101F.mats[i].elements, L = Math.hypot(e[4], e[5], e[6]); return Math.acos(Math.max(-1, Math.min(1, e[5] / L))); }
 const rows: string[] = [];
-// ---- 46.xx：壓垮的檢查（獨立於 t101Fall 的計算：落地範圍取畫面頂點、建築外形和長方形的交集用頂點／邊相交判斷）
+// ---- 46.80：壓垮的檢查（獨立於 t101Fall 的計算：落地範圍取畫面頂點、建築外形和長方形的交集用頂點／邊相交判斷）
 /** 101 附近 1.2 km 內的槽（城市建築：外形；地標：外框內取樣） */
 interface Cand { s: number; name: string; poly: number[] | null; q: any; top: number }
 let cands: Cand[] | null = null;
@@ -215,7 +215,7 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
     if (el > T101F.tG && el < T101F.tDustEnd) { perfMs += performance.now() - tp0; perfN++; }
     T101F.ensure();
     const I = T101F.info;
-    // 46.xx：剛被 101 壓垮的（這一幀倒的）：上段在它上方最低的點離它的頂多遠
+    // 46.80：剛被 101 壓垮的（這一幀倒的）：上段在它上方最低的點離它的頂多遠
     for (const c of T101F.crush) if (c.by101 && !gapOf.has(c.slot)) { const cd = cand.find((q) => q.s === c.slot); const m = cd ? undersideOver(cd, dir) : NaN; gapOf.set(c.slot, m - c.top); }
     // 落地那一刻：上段畫面頂點投影到地面的範圍
     if (!fpMesh && I.phase >= 3) { let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity; for (let i = T101_BRK; i < T101_NSEC; i++) eachV(i, (x, _y, z) => { const u = (x - X) * dir[0] + (z - Z) * dir[1], v = (z - Z) * dir[0] - (x - X) * dir[1]; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }); fpMesh = [u0, u1, v0, v1]; }
@@ -263,7 +263,7 @@ function run(name: string, trigger: () => boolean, wantDir: [number, number] | n
   { _a.set(X + 400, base + 600, Z); _b.set(X - 400, base + 600, Z); ok(sim.sweepSolid(_a, _b, _o) < 0, `${name}：倒完 600 m 高飛彈穿過原本塔身`); }
   let pile = -Infinity; for (let x = -60; x <= 60; x += 5) for (let z = -60; z <= 60; z += 5) pile = Math.max(pile, T101F.top(X + x, Z + z) - base);
   ok(pile > 40 && pile < 100, `${name}：原址殘段的碰撞 ${pile.toFixed(0)} m`);
-  // ---- 46.xx：壓垮的建築
+  // ---- 46.80：壓垮的建築
   {
     const M = T101_FP.MARGIN, TOL = 3, f = fpMesh!, fp = T101F.fp;
     ok(!!f && Math.abs(fp.u0 - (f[0] - M)) < TOL && Math.abs(fp.u1 - (f[1] + M)) < TOL && Math.abs(fp.v0 - (f[2] - M)) < TOL && Math.abs(fp.v1 - (f[3] + M)) < TOL,
@@ -352,6 +352,6 @@ ok(!T101F.active() && T101F.mats.every((m) => m.equals(new THREE.Matrix4())) && 
 console.log(`\n時間（秒）：傾斜 0 → 25° 用 ${T101F_T.TILT} s；殘段 ${T101F_T.STUB} m；粉塵最遠 ${T101F_T.DUST_R} m`);
 console.log('| 打法 | 倒向 | 25° 開始掉 | 壓到殘段 | 上段落地 | 落地角 | 上段消失 | 粉塵最大 | 粉塵散完 | 殘段 m | 最大穿模 m |');
 for (const t of rows) console.log(t);
-console.log(`\n46.xx 被 101 上段壓垮的建築（落地範圍外擴 ${T101_FP.MARGIN} m；倒的那一幀上段底面離建築頂 ${gapMin.toFixed(1)}～${gapMax.toFixed(1)} m）：` + crushRows.join('\n'));
+console.log(`\n46.80 被 101 上段壓垮的建築（落地範圍外擴 ${T101_FP.MARGIN} m；倒的那一幀上段底面離建築頂 ${gapMin.toFixed(1)}～${gapMax.toFixed(1)} m）：` + crushRows.join('\n'));
 console.log(fails ? `FAIL ${fails} 項` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

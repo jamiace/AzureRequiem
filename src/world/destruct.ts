@@ -53,7 +53,7 @@ export const HIT_DMG = 72;
 
 /** 45.79：倒塌特效用的外形 */
 export interface DesFoot { bb: number[]; h: number; r: number; floor: number; inside: ((x: number, z: number) => boolean) | null;
-  /** 46.xx：城市建築的外形（x, z 交錯；101 倒下的上段壓到哪些建築用） */
+  /** 46.80：城市建築的外形（x, z 交錯；101 倒下的上段壓到哪些建築用） */
   poly?: number[] }
 
 /** 45.97（使用者指定）：核爆對建築的範圍（見 nukeRing） */
@@ -82,9 +82,9 @@ class DestructState {
   onCollapse: ((slot: number, x: number, y: number, z: number, size: number) => void) | null = null;
   /** 45.79：倒塌特效用（Buildings.ts 設定）：城市建築索引 → 外框 [x0, z0, x1, z1]、牆高、等面積半徑、點在不在外形內 */
   cityFoot: ((i: number) => DesFoot) | null = null;
-  /** 46.xx：外框 [x0, z0, x1, z1] 碰到的城市建築索引（有槽的；Buildings.ts 設定） */
+  /** 46.80：外框 [x0, z0, x1, z1] 碰到的城市建築索引（有槽的；Buildings.ts 設定） */
   cityIn: ((x0: number, z0: number, x1: number, z1: number) => number[]) | null = null;
-  /** 46.xx：nukeRing 進行中（地標的 onHit 分辨這一下是不是核爆：101 往爆心的反方向倒） */
+  /** 46.80：nukeRing 進行中（地標的 onHit 分辨這一下是不是核爆：101 往爆心的反方向倒） */
   nuking = false;
   time = 0;
   private _hitIn: DesRegion[] = [];
@@ -117,7 +117,7 @@ class DestructState {
     try { this.blast(x, y, z, r, 1e4, 0, skip); } finally { this.fxBudget = fb; this.crushing = false; }
   }
   /**
-   * 46.xx（導演：101 倒下的上段壓到的建築都要倒）：壓垮一個槽（城市建築或地標）：照一般倒塌（DES_FALL、瓦礫、bldCollapse 帶 crush 旗標：灰煙、粉塵），
+   * 46.80（導演：101 倒下的上段壓到的建築都要倒）：壓垮一個槽（城市建築或地標）：照一般倒塌（DES_FALL、瓦礫、bldCollapse 帶 crush 旗標：灰煙、粉塵），
    *   每一棟各自發事件（不受 fxBudget 限制）。已經倒了的不算。回傳有沒有倒
    */
   crushSlot(slot: number): boolean {

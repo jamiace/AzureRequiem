@@ -5,7 +5,7 @@ import { surfaceBelow, terrainHeightSigned, TERRAIN, groundHeight } from '../wor
 import { DESTRUCT, DES_FALL, DES_RUBBLE, type DesFoot } from '../world/destruct';
 import { T101F, T101_YB, T101_H } from '../world/t101Fall';
 import { bldSmoke } from './bldSmoke';
-/** 46.xx（導演，以 46.79 為準）：101 倒塌煙塵的倍數：整體高度 HS、廣度 WS；下節（斷口、壓垮期間、殘段頂）高度 LH、廣度 LW、多持續 LX 秒 */
+/** 46.80（導演，以 46.79 為準）：101 倒塌煙塵的倍數：整體高度 HS、廣度 WS；下節（斷口、壓垮期間、殘段頂）高度 LH、廣度 LW、多持續 LX 秒 */
 export const T101_FX = { HS: 2, WS: 2, LH: 1.5, LW: 2.5, LX: 10 };
 
 /**
@@ -165,7 +165,7 @@ export class CollapseFx {
    *   - 上段落地：沿著倒下的上段一長條往上翻的粉塵、碎塊；沉進地面的過程中沿著它持續冒粉塵
    *   - 殘段頂：壓完之後慢慢往上飄的粉塵
    *   顏色全部走 bldSmoke（2 淺灰：1 中灰）；粒子都用 Effects 既有的粒子池，碎塊用同一個 InstancedMesh
-   * 46.xx（導演，以 46.79 為準）：
+   * 46.80（導演，以 46.79 為準）：
    *   - 整體煙塵：高度 ×2（HS）、廣度 ×2（WS）（粉塵牆外緣 914 m、中心柱、落地、沉沒）
    *   - 下節（斷口、壓垮期間包住下段、殘段頂）：多持續 LX = 10 秒；高度 ×1.5（LH）、廣度 ×2.5（LW）
    *   - 上節第一次碰到（T101F.tFirst）就開始沿著觸地線噴巨大的粉塵，觸地線隨上段倒下往塔頂落點延伸（T101F.frontAt），落地再接粉塵牆
@@ -185,7 +185,7 @@ export class CollapseFx {
     const HS = T101_FX.HS, WS = T101_FX.WS, LH = T101_FX.LH, LW = T101_FX.LW, LX = T101_FX.LX;
     //   skirt 池的 uScale 固定 600（不跟視窗）：大小乘上 skirtK，畫面上才是這裡寫的公尺數
     const sk = (fx as any).skirtK || 1;
-    const tg = fx as any;      // 46.xx：粒子分段的標籤（t101collapse-test 量各段煙塵的高度、範圍、時間用；畫面不受影響）
+    const tg = fx as any;      // 46.80：粒子分段的標籤（t101collapse-test 量各段煙塵的高度、範圍、時間用；畫面不受影響）
     // ---- 斷開的第一刻：斷口一整圈噴出
     tg.t1Tag = 'break';
     if (prev < 0 && el < 3) {
@@ -202,7 +202,7 @@ export class CollapseFx {
       S.drop = 1;
       if (el < tC) for (let k = 0; k < 40; k++) { this.t1Ring(ox, oz, W * 1.05, I.hTop + rand(-10, 10) * LH, _p, _dir); const sp = rand(16, 34) * LW, d = bldSmoke(); fx.smoke.emit(_p, _dir.x * sp, rand(-8, 2), _dir.z * sp, rand(7, 10), rand(18, 28) * LH, rand(80, 130) * LH, d[0], d[1], d[2], rand(0.32, 0.44), 1.4, -1.2); }
     }
-    // ---- 斷口（下段被壓的頂）：持續冒粉塵、掉碎塊（越來越多、越來越大）；46.xx：多 LX 秒
+    // ---- 斷口（下段被壓的頂）：持續冒粉塵、掉碎塊（越來越多、越來越大）；46.80：多 LX 秒
     if (el < tC + 1 + LX) {
       const pr = Math.min(1, el / tC);
       S.aE += dts * (16 + 30 * pr);
@@ -219,7 +219,7 @@ export class CollapseFx {
         }
       }
     }
-    // ---- 往下壓的時候：粉塵包住整個下段（地面 → 下段的頂），往外翻滾、往下沉；46.xx：多 LX 秒、高 ×1.5、廣 ×2.5（skirt 池）
+    // ---- 往下壓的時候：粉塵包住整個下段（地面 → 下段的頂），往外翻滾、往下沉；46.80：多 LX 秒、高 ×1.5、廣 ×2.5（skirt 池）
     tg.t1Tag = 'lower';
     if (el > T101F.tDrop * 0.5 && el < tG + 4 + LX) {
       S.aV += dts * 44 * Math.min(1, (el - T101F.tDrop * 0.5) / 3);      // 46.79：加厚（下段被煙塵土石瀰漫覆蓋）
@@ -257,7 +257,7 @@ export class CollapseFx {
           const a = rand(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), u = Math.sqrt(rand(0, 0.8)), r = I.dustR * u, x = ox + ca * r, z = oz + sa * r, sp = rand(2, 6) * WS, d = bldSmoke();
           fx.skirt.emit(_p.set(x, groundHeight(x, z) + (rand(45, 80) + 50 * (1 - u)) * HS, z), ca * sp, rand(0.3, 1.5), sa * sp, rand(19, 23), rand(180, 240) * HS * sk, rand(300, 360) * HS * sk, d[0], d[1], d[2], rand(0.62, 0.8), 0.6, 0.1);
         }
-        // 中心的粉塵柱（殘段、落點）：往上翻到 400～600 m（46.xx：×2，skirt 池）
+        // 中心的粉塵柱（殘段、落點）：往上翻到 400～600 m（46.80：×2，skirt 池）
         tg.t1Tag = 'col';
         S.aP += dts * 6 * I.dustK;
         while (S.aP >= 1) {
@@ -267,7 +267,7 @@ export class CollapseFx {
         }
       }
     }
-    // ---- 46.xx 觸地線：上段第一次碰到就開始噴，沿著碰到的範圍往塔頂落點延伸（新碰到的那一段一口氣噴出、已經碰到的持續冒）
+    // ---- 46.80 觸地線：上段第一次碰到就開始噴，沿著碰到的範圍往塔頂落點延伸（新碰到的那一段一口氣噴出、已經碰到的持續冒）
     tg.t1Tag = 'contact';
     if (el >= T101F.tFirst && el < tG + 1) {
       const f = T101F.frontAt(el), uA = T101F.peS + 10;
@@ -283,7 +283,7 @@ export class CollapseFx {
       }
       if (S.cF > uA) { S.aK += dts * 24; while (S.aK >= 1) { S.aK -= 1; line(uA + (S.cF - uA) * Math.random(), false); } }
     }
-    // ---- 上段落地：沿著倒下的上段一長條往上翻的粉塵、碎塊；地面的粉塵雲半徑照 dustR（46.xx：×2，skirt 池）
+    // ---- 上段落地：沿著倒下的上段一長條往上翻的粉塵、碎塊；地面的粉塵雲半徑照 dustR（46.80：×2，skirt 池）
     tg.t1Tag = 'land';
     if (!S.hit && el >= tG) {
       S.hit = 1;
@@ -301,7 +301,7 @@ export class CollapseFx {
         for (let n = 0; n < 40; n++) { const s = rand(0, L), x = I.px + dx * s, z = I.pz + dz * s, a = rand(0, 6.283), sp = rand(8, 26); this.t1Chunk(_p.set(x, groundHeight(x, z) + rand(10, 40), z), Math.cos(a) * sp, rand(6, 20), Math.sin(a) * sp, rand(2.5, 8)); }
       }
     }
-    // ---- 上段沉進地面：沿著它持續冒粉塵（46.xx：×2，skirt 池）
+    // ---- 上段沉進地面：沿著它持續冒粉塵（46.80：×2，skirt 池）
     tg.t1Tag = 'sink';
     if (el >= tG && el < T101F.end) {
       S.aU += dts * 10;
@@ -310,7 +310,7 @@ export class CollapseFx {
         fx.skirt.emit(_p.set(x, groundHeight(x, z) + rand(5, 30) * HS, z), rand(-3, 3) * WS, rand(2, 6) * HS, rand(-3, 3) * WS, rand(10, 14), rand(36, 54) * HS * sk, rand(140, 210) * HS * sk, d[0], d[1], d[2], rand(0.2, 0.3), 0.7, 1.0);
       }
     }
-    // ---- 殘段頂：壓完之後慢慢往上飄的粉塵（到粉塵散完前 10 秒；46.xx：下節，多 LX 秒、高 ×1.5、廣 ×2.5）
+    // ---- 殘段頂：壓完之後慢慢往上飄的粉塵（到粉塵散完前 10 秒；46.80：下節，多 LX 秒、高 ×1.5、廣 ×2.5）
     tg.t1Tag = 'stub';
     if (el > tC && el < T101F.tDustEnd - 10 + LX) {
       S.aS += dts * 6;
