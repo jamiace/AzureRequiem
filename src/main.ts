@@ -340,21 +340,7 @@ class Game implements GameApi {
     if (this.renderer) this.world.attachRenderer(this.renderer);
     // 體積雲：在背景準備（要先算大氣查表），好了才切換；失敗就維持一般立體雲
     // 第 45.67 版：體積雲只看「雲」的設定（原本畫質「低」時不建，設定頁看不出來；舊設定在 loadSettings 換算過）
-    if (this.settings.clouds !== 'classic' || this.benchPlan) {
-      this.vol = new VolumetricSky(this.renderer, this.world.scene, this.camCtl.camera);
-      this.vol.setForce(!!this.settings.cloudForce); this.vol.setHalf(!!this.settings.cloudHalf);
-      this.vol.setQuality(this.settings.cloudQuality || 'high');
-      this.vol.setPerf(this.settings.cloudRes ?? 0.75, this.settings.cloudShadowEvery ?? 2);
-      this.vol.setWeather(this.roster.settings.weather, this.world.sunDir, this.roster.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
-      const volumetric = this.vol;
-      window.setTimeout(() => {
-        void volumetric.init(forceVol || !!this.settings.cloudForce).then(() => {
-          if (volumetric.failed) { this.volDisabled = volumetric.failed; console.warn(volumetric.failed); }
-          // 45.97（開機時驅動第一次畫雲卡 16 秒）：體積雲一準備好就在背景平行編譯（不等出擊預熱），讓顯示卡驅動有最多的時間在背景編好
-          else if (this.bootWarmNeeded() && !/[?&]earlyvol=0/.test(location.search)) void volumetric.compileAsync();
-        });
-      }, 250);
-    }
+    if (this.settings.clouds !== 'classic' || this.benchPlan) this.ensureVol(forceVol, 250);
     this.post = new PostFX(this.renderer);
     this.gpuCapture = new GpuCapture(this.renderer);
     this.fx = new Effects(this.world.scene);
@@ -709,11 +695,39 @@ class Game implements GameApi {
   // ================================================================= 第 45.67 版：效能測試（說明見 core/Bench.ts）
   /** 設定頁按「開始測試」：記下來、重新載入（乾淨的記憶體，而且一般立體雲的玩家也要先建好體積雲才能測） */
   get volAvailable() { return !!this.vol && !this.vol.failed; }
+  /** 體積雲：建立並在背景準備（要先算大氣查表），好了才切換；失敗就維持一般立體雲。開機時建，或一般立體雲的玩家按效能測試時才建 */
+  private ensureVol(force = false, delay = 0) {
+    if (this.vol || !this.renderer) return;
+    this.vol = new VolumetricSky(this.renderer, this.world.scene, this.camCtl.camera);
+    this.vol.setForce(!!this.settings.cloudForce); this.vol.setHalf(!!this.settings.cloudHalf);
+    this.vol.setQuality(this.settings.cloudQuality || 'high');
+    this.vol.setPerf(this.settings.cloudRes ?? 0.75, this.settings.cloudShadowEvery ?? 2);
+    this.vol.setAA(this.settings.aa === 'fxaa' ? 'fxaa' : 'taa', this.settings.aaSharp ?? 0.5);
+    if (this.w && this.h) this.vol.setSize(this.w, this.h);
+    this.vol.setWeather(this.roster.settings.weather, this.world.sunDir, this.roster.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
+    const volumetric = this.vol;
+    window.setTimeout(() => {
+      void volumetric.init(force || !!this.settings.cloudForce).then(() => {
+        if (volumetric.failed) { this.volDisabled = volumetric.failed; console.warn(volumetric.failed); }
+        // 45.97（開機時驅動第一次畫雲卡 16 秒）：體積雲一準備好就在背景平行編譯（不等出擊預熱），讓顯示卡驅動有最多的時間在背景編好
+        else if (this.bootWarmNeeded() && !/[?&]earlyvol=0/.test(location.search)) void volumetric.compileAsync();
+      });
+    }, delay);
+  }
   requestBench(back: string, mode: BenchMode = 'quick') {
-    // 45.96（使用者：先開全螢幕再按效能測試，會自己跳出全螢幕）：重新載入頁面時瀏覽器一定會結束網頁的全螢幕，載入後也不能自動再進入（要玩家點一下）。
-    //   記下原本是全螢幕，載入完先顯示「點一下開始」，點的那一下同時回到全螢幕再開始測試
-    try { sessionStorage.setItem('azr.bench', JSON.stringify({ back, mode, fs: !!document.fullscreenElement })); } catch { /* 無痕模式也能用 sessionStorage；失敗就不測 */ return; }
-    location.reload();
+    // 46.84（導演：效能測試要保持原本的全螢幕狀態）：原本（45.67～46.83）記下要測、location.reload() 重新載入，
+    //   重新載入時瀏覽器一定會結束全螢幕（45.96 只補了「點一下回全螢幕」）。改成不重新載入、在原頁直接開始：
+    //   ・任務中不能測（按鈕本來就停用）；保險起見若還有任務就先結束、釋放
+    //   ・原本靠重載做的準備照樣做：這次測試期間的設定只改記憶體（雲最高、地形與效果高，不存檔，結束時照存檔還原）；
+    //     一般立體雲的玩家沒有體積雲 → 現在建（startBench 會等它準備好，最多 60 秒）
+    //   ・全螢幕狀態完全不動：本來全螢幕就保持全螢幕，本來不是也不會進入
+    if (this.bench || this.bootWarming) return;
+    if (this.sim) this.endMission();
+    this.benchPlan = { back, mode, fs: !!document.fullscreenElement };
+    setTier(this.settings, 'max'); this.settings.cloudQuality = 'high'; this.settings.quality = 'high';
+    this.ensureVol();
+    this.screens.hide();
+    void this.startBench();
   }
   private async startBench() {
     const wait = (ok: () => boolean, ms: number) => new Promise<boolean>((res) => { const s0 = performance.now(); const f = () => { if (ok()) res(true); else if (performance.now() - s0 > ms) res(false); else requestAnimationFrame(f); }; f(); });
@@ -857,7 +871,9 @@ class Game implements GameApi {
     }
     if (this.sim) this.endMission();
     this.music.play(7);
-    this.screens.benchDone(reason, res, this.benchPlan ? this.benchPlan.back : 'menu', rep);
+    const back = this.benchPlan ? this.benchPlan.back : 'menu';
+    this.benchPlan = null;      // 46.84：不重新載入了，測完要清掉（否則下次啟動流程以外的地方會以為還在測）
+    this.screens.benchDone(reason, res, back, rep);
   }
 
   /** 第 45.67 版：3D 繪製解析度 = 螢幕像素（最多 1 倍 CSS 像素）× 設定的比例。只在值變了時重設大小（雲的時間重建會重來一次） */

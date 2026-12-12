@@ -856,8 +856,8 @@ export class Screens {
           this.btn(`建議畫質測試（${mins('quick')}）`, () => this.g.requestBench('menu', 'quick'), r ? '' : 'primary', false, playing),
           this.btn(`完整測試（${mins('full')}）`, () => this.g.requestBench('menu', 'full'), '', false, playing),
           rp ? this.btn('查看圖表', () => { this.report = rp; this.show('benchReport'); }, '', false) : null),
-          h('p', { class: 'onote' }, playing ? '測試會重新載入遊戲，請先結束任務、回到標題畫面再測。'
-            : '兩種都會測完給建議設定和圖表。完整測試五段全測、每段量 30 秒，數據比較穩，適合拿來對照。測試會重新載入遊戲，期間請不要切換視窗，也最好關掉其他吃顯示卡的程式；筆電請插電並用效能模式。用 local_server.bat 開遊戲時，圖表會多一條 GPU 溫度（NVIDIA 顯示卡）。'));
+          h('p', { class: 'onote' }, playing ? '任務進行中不能測：請先結束任務、回到標題畫面再測。'
+            : '兩種都會測完給建議設定和圖表。完整測試五段全測、每段量 30 秒，數據比較穩，適合拿來對照。測試不會重新載入頁面，全螢幕狀態維持不變；期間請不要切換視窗，也最好關掉其他吃顯示卡的程式；筆電請插電並用效能模式。用 local_server.bat 開遊戲時，圖表會多一條 GPU 溫度（NVIDIA 顯示卡）。'));
         return card('效能測試與建議畫質', null, ...kids);
       })();
       return [benchCard,
