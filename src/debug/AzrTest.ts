@@ -588,7 +588,17 @@ async function flickTest(g: any, W: any, out: any) {
     const s0 = sim.time;
     for (const s2 of P.slots) D.damage(s2, 1e5, D.at[s2 * 3], D.at[s2 * 3 + 1], D.at[s2 * 3 + 2], 1.5);
     for (let k = 0; k < 200 && sim.time - s0 < 3; k++) await sleep(50);
-    const row: any = { dist: nm, m: dist, at: [Math.round(cx), Math.round(cz)], crop: [crop.x, crop.y, CW, CH], buf: [bw, bh], vars: {} as any };
+    // 46.87：鏡頭改對準粒子實際所在（不是建築位置），確認畫面那一塊裡真的有煙塵才量；否則這一格不算
+    const dust = (): { x: number; y: number; z: number; n: number } => { let x = 0, y = 0, z = 0, n = 0; for (const [, p] of pools) { const Pp = p.pos as Float32Array; for (let i = 0; i < p.n; i++) { const px = Pp[i * 3], pz = Pp[i * 3 + 2]; if (Math.hypot(px - cx, pz - cz) > 1500) continue; x += px; y += Pp[i * 3 + 1]; z += pz; n++; } } return n ? { x: x / n, y: y / n, z: z / n, n } : { x: cx, y: gy, z: cz, n: 0 }; };
+    const dc = dust();
+    camT.set(dc.x, dc.y, dc.z); camP.set(dc.x - dist * 0.94, dc.y + Math.max(60, dist * 0.18), dc.z - dist * 0.34);
+    await frames(3);
+    { const v2 = camT.clone().project(c.camera); crop.x = Math.max(0, Math.min(bw - CW, Math.round((v2.x * 0.5 + 0.5) * bw - CW / 2))); crop.y = Math.max(0, Math.min(bh - CH, Math.round((v2.y * 0.5 + 0.5) * bh - CH / 2))); }
+    const inCrop = () => { const cam = c.camera, e = new THREE.Vector3(); let k2 = 0; for (const [, p] of pools) { const Pp = p.pos as Float32Array; for (let i = 0; i < p.n; i++) { e.set(Pp[i * 3], Pp[i * 3 + 1], Pp[i * 3 + 2]).project(cam); const sx = (e.x * 0.5 + 0.5) * bw, sy = (e.y * 0.5 + 0.5) * bh; if (e.z < 1 && sx >= crop.x && sx < crop.x + CW && sy >= crop.y && sy < crop.y + CH) k2++; } } return k2; };
+    const row: any = { dist: nm, m: dist, at: [Math.round(cx), Math.round(cz)], crop: [crop.x, crop.y, CW, CH], buf: [bw, bh], dustN: dc.n, inCrop: inCrop(), vars: {} as any };
+    // 對照底圖：同一個鏡頭、粒子暫時不畫（世界停住一格），用來找出煙塵蓋住的像素
+    { const ts1 = g.debug.timeScale; g.debug.timeScale = 0; const vis = pools.map(([, p]) => { const o = p.points; const v0 = o.visible; o.visible = false; return [o, v0]; }); await frames(3); base.set((await frames(1)).L[0]); for (const [o, v0] of vis as any) o.visible = v0; g.debug.timeScale = ts1; }
+    if (row.inCrop < 20) { row.skip = '畫面那一塊裡煙塵粒子少於 20 顆'; out.flick.push(row); console.info('[flick]', nm, 'skip', row.inCrop); continue; }
     // 給導演看的 16 張連續畫面（base）
     setVar({}); await frames(4); { const shots: string[] = []; await frames(16, () => shots.push(toJpeg())); row.strip = shots; }
     const order = [...VARS, ...[...VARS].reverse()];
