@@ -13,6 +13,7 @@ import { terrainHeight, groundHeight } from '../world/terrain';
 import { CLOUD_SH } from '../render/linear';
 import { SMOKE_AB, FX_FLK } from '../render/Effects';
 import { PERF } from '../core/Perf';
+import { T101F } from '../world/t101Fall';
 
 const Q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 export const AZR_TEST = (typeof location !== 'undefined' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')) ? (Q.get('azrtest') || '') : '';
@@ -573,31 +574,39 @@ async function flickTest(g: any, W: any, out: any) {
   const statAvg = (list: any[]) => { const o: any = {}; for (const [k] of pools) { const a = list.map((x) => x[k]).filter(Boolean); if (!a.length) continue; const m = (j: number) => +(a.reduce((s3: number, x: number[]) => s3 + x[j], 0) / a.length).toFixed(1); o[k] = { n: m(0), born: m(1), capped: m(2), subPx: m(3), orderChg: m(4) }; } return o; };
   const WIN = Number(Q.get('win') || 90);
   out.flick = [];
-  const dists: [string, number][] = [['near', 350], ['mid', 1100], ['far', 3000]];
-  for (let di = 0; di < dists.length && di < picked.length; di++) {
-    const [nm, dist] = dists[di], P = picked[di];
-    let cx = 0, cz = 0, top = 0; for (const s2 of P.slots) { cx += D.at[s2 * 3]; cz += D.at[s2 * 3 + 2]; top = Math.max(top, D.at[s2 * 3 + 1]); } cx /= P.slots.length; cz /= P.slots.length;
-    const gy = terrainHeight(cx, cz);
-    camP.set(cx - dist * 0.94, gy + Math.max(60, dist * 0.18), cz - dist * 0.34); camT.set(cx, gy + Math.max(40, top - gy) * 0.8, cz);
-    pl.pos.set(camP.x - 300, camP.y + 400, camP.z);
+  // 46.87（導演指定）：打爆台北 101，量它倒地後的粉塵；一次倒塌，三個距離輪流量，換位置時世界停住不耗掉粉塵的時間
+  const dists: [string, number][] = [['near', 700], ['mid', 1600], ['far', 3500]];
+  const s101 = T101F.slot;
+  if (s101 < 0) { out.flick.push({ error: '找不到台北 101 的 slot' }); post.render = orig; c.update = u0; return; }
+  const ax = D.at[s101 * 3], az = D.at[s101 * 3 + 2];
+  {
+    const gy1 = terrainHeight(ax, az);
+    camP.set(ax - 2500 * 0.94, gy1 + 450, az - 2500 * 0.34); camT.set(ax, gy1 + 200, az); pl.pos.set(camP.x - 300, camP.y + 400, camP.z);
     setVar({}); await sleep(3500);
-    // 粉塵中心投到畫面上，決定讀回的那一塊（繪製緩衝座標，原點在左下）
-    const v = camT.clone().project(c.camera), bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
-    crop.x = Math.max(0, Math.min(bw - CW, Math.round((v.x * 0.5 + 0.5) * bw - CW / 2))); crop.y = Math.max(0, Math.min(bh - CH, Math.round((v.y * 0.5 + 0.5) * bh - CH / 2)));
-    const base = (await frames(1)).L[0];
+    D.damage(s101, 1e9, ax, D.at[s101 * 3 + 1], az, 1.5);
+    T101F.ensure();
+    out.t101 = { tG: +T101F.tG.toFixed(1), tDustEnd: +T101F.tDustEnd.toFixed(1) };
+    for (let k = 0; k < 2400 && !(T101F.active() && T101F.elapsed() >= T101F.tG + 4); k++) await sleep(50);      // 落地後 4 秒，粉塵牆起來
+    out.t101.startEl = +T101F.elapsed().toFixed(1);
+  }
+  const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
+  for (let di = 0; di < dists.length; di++) {
+    const [nm, dist] = dists[di];
+    g.debug.timeScale = 0;      // 換位置期間世界停住
+    const cx = ax + T101F.dx * 250, cz = az + T101F.dz * 250, gy = terrainHeight(cx, cz);
+    const base = new Float32Array(CW * CH);
     const s0 = sim.time;
-    for (const s2 of P.slots) D.damage(s2, 1e5, D.at[s2 * 3], D.at[s2 * 3 + 1], D.at[s2 * 3 + 2], 1.5);
-    for (let k = 0; k < 200 && sim.time - s0 < 3; k++) await sleep(50);
     // 46.87：鏡頭改對準粒子實際所在（不是建築位置），確認畫面那一塊裡真的有煙塵才量；否則這一格不算
     const dust = (): { x: number; y: number; z: number; n: number } => { let x = 0, y = 0, z = 0, n = 0; for (const [, p] of pools) { const Pp = p.pos as Float32Array; for (let i = 0; i < p.n; i++) { const px = Pp[i * 3], pz = Pp[i * 3 + 2]; if (Math.hypot(px - cx, pz - cz) > 1500) continue; x += px; y += Pp[i * 3 + 1]; z += pz; n++; } } return n ? { x: x / n, y: y / n, z: z / n, n } : { x: cx, y: gy, z: cz, n: 0 }; };
     const dc = dust();
-    camT.set(dc.x, dc.y, dc.z); camP.set(dc.x - dist * 0.94, dc.y + Math.max(60, dist * 0.18), dc.z - dist * 0.34);
-    await frames(3);
+    camT.set(dc.x, dc.y, dc.z); camP.set(dc.x - dist * 0.94, dc.y + Math.max(60, dist * 0.18), dc.z - dist * 0.34); pl.pos.set(camP.x - 300, camP.y + 400, camP.z);
+    await frames(6);
     { const v2 = camT.clone().project(c.camera); crop.x = Math.max(0, Math.min(bw - CW, Math.round((v2.x * 0.5 + 0.5) * bw - CW / 2))); crop.y = Math.max(0, Math.min(bh - CH, Math.round((v2.y * 0.5 + 0.5) * bh - CH / 2))); }
     const inCrop = () => { const cam = c.camera, e = new THREE.Vector3(); let k2 = 0; for (const [, p] of pools) { const Pp = p.pos as Float32Array; for (let i = 0; i < p.n; i++) { e.set(Pp[i * 3], Pp[i * 3 + 1], Pp[i * 3 + 2]).project(cam); const sx = (e.x * 0.5 + 0.5) * bw, sy = (e.y * 0.5 + 0.5) * bh; if (e.z < 1 && sx >= crop.x && sx < crop.x + CW && sy >= crop.y && sy < crop.y + CH) k2++; } } return k2; };
     const row: any = { dist: nm, m: dist, at: [Math.round(cx), Math.round(cz)], crop: [crop.x, crop.y, CW, CH], buf: [bw, bh], dustN: dc.n, inCrop: inCrop(), vars: {} as any };
     // 對照底圖：同一個鏡頭、粒子暫時不畫（世界停住一格），用來找出煙塵蓋住的像素
     { const ts1 = g.debug.timeScale; g.debug.timeScale = 0; const vis = pools.map(([, p]) => { const o = p.points; const v0 = o.visible; o.visible = false; return [o, v0]; }); await frames(3); base.set((await frames(1)).L[0]); for (const [o, v0] of vis as any) o.visible = v0; g.debug.timeScale = ts1; }
+    row.el = +T101F.elapsed().toFixed(1);
     if (row.inCrop < 20) { row.skip = '畫面那一塊裡煙塵粒子少於 20 顆'; out.flick.push(row); console.info('[flick]', nm, 'skip', row.inCrop); continue; }
     // 給導演看的 16 張連續畫面（base）
     setVar({}); await frames(4); { const shots: string[] = []; await frames(16, () => shots.push(toJpeg())); row.strip = shots; }
