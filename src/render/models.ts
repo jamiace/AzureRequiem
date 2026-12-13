@@ -1211,7 +1211,7 @@ function buildFromGltf(def: AircraftDefinition, paintId?: string): AircraftModel
  * 第 44.07 版：粗略外形——把整架（看得到的網格）的頂點吸附到格子上合併（格子 = 機身最長尺寸的 1/70，至少 0.2 m），
  *   只留幾百～幾千個面。命中判定（彈孔焦痕的位置）與電漿殼都用它，不再讀原本的模型頂點
  */
-function buildProxy(inst: THREE.Object3D): THREE.Mesh | null {
+export function buildProxy(inst: THREE.Object3D): THREE.Mesh | null {
   const inv = new THREE.Matrix4().copy(inst.matrixWorld).invert(), mtx = new THREE.Matrix4();
   const box = new THREE.Box3(), v = new THREE.Vector3();
   const meshes: THREE.Mesh[] = [];

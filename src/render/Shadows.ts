@@ -21,6 +21,23 @@ interface Item { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; rt: THREE.WebGL
 const _c = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _col = new THREE.Color();
 
+/**
+ * 46.87（導演：F-14 在地面、水面的影子同時有張翼與收翼兩種外型，已錯幾十次；正確性優先於效能）：
+ *   剪影攝影機開全部圖層、用覆蓋材質畫白色，會把「看不到的東西」也畫進去。原因是碰撞／命中判定用的粗略外形 __proxy
+ *   （models.ts buildProxy，在 setSweep(0) 全展開時合併，不跟著機翼轉，圖層 31、colorWrite:false）被覆蓋材質畫成白色，
+ *   剪影 = 真機翼＋永遠張開的 proxy。凡是畫面上本來就看不到的物件（proxy、只寫深度／不寫顏色、只在命中判定圖層 31、
+ *   本身 visible=false）和半透明特效，一律不畫進剪影
+ */
+export function shadowExcluded(o: any): boolean {
+  if (!o) return false;
+  if (o.userData?.proxy || o.name === '__proxy') return true;
+  if (o.layers && o.layers.mask === (1 << 31)) return true;      // 只在命中判定圖層
+  const m = o.material; if (!m) return false;
+  const list = Array.isArray(m) ? m : [m];
+  if (list.every((x: any) => x && x.colorWrite === false)) return true;      // 不寫顏色（只寫深度、遮罩用）
+  return list.some((x: any) => x && x.transparent);      // 尾焰、凝結雲、電漿殼等半透明
+}
+
 export class PlanarShadows {
   group = new THREE.Group();
   private items = new Map<number, Item>();
@@ -94,11 +111,11 @@ export class PlanarShadows {
     const r = this.renderer!;
     let R = this.radius.get(ac.def.id);
     if (R === undefined) { const b = new THREE.Box3().setFromObject(group); R = Math.max(3, b.getSize(_p).length() * 0.5); this.radius.set(ac.def.id, R); }
+    // 尾焰、凝結雲等半透明的東西，以及碰撞用的粗略外形（__proxy）不投影。46.87：每次重新找（之後才掛上去的物件也要排除；每架只有幾十個節點）
     let fx = this.fxParts.get(ac.id);
-    if (!fx) {      // 尾焰、凝結雲等半透明的東西不投影
-      fx = []; group.traverse((o: any) => { const m = o.material; if (o !== group && m && (Array.isArray(m) ? m.some((x: any) => x.transparent) : m.transparent)) fx!.push(o); });
-      this.fxParts.set(ac.id, fx);
-    }
+    if (!fx) { fx = []; this.fxParts.set(ac.id, fx); }
+    fx.length = 0;
+    group.traverse((o: any) => { if (o !== group && shadowExcluded(o)) fx!.push(o); });
     const cam = this.rtCam;
     cam.left = -R; cam.right = R; cam.top = R; cam.bottom = -R; cam.near = 0.1; cam.far = R * 8;
     cam.position.copy(ac.pos).addScaledVector(L, R * 4);
