@@ -90,6 +90,8 @@ export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
  *   subPx ：小於 1.5 像素的粒子依面積降透明度（看遠處次像素粒子閃爍是不是主因）
  *   idCol ：每顆粒子依產生序號上色（看是個別粒子跳動，還是整批換層）
  */
+/** 46.87：鏡頭的焦距（像素）：粒子的球面深度要把畫面上的大小換回世界尺寸 */
+export const FX_FOCAL = { value: 600 };
 export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false, noUpd: false, noOcc: false, frz: '', noDepth: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean; noUpd: boolean; noOcc: boolean; frz: string; noDepth: boolean }; })();
 
 export class ParticlePool {
@@ -103,7 +105,8 @@ export class ParticlePool {
   private s0: Float32Array; private s1: Float32Array; private a0: Float32Array; private drag: Float32Array; private rise: Float32Array;
   private geo = new THREE.BufferGeometry();
   uniforms = { uScale: { value: 600 }, uMin: { value: 1 }, uMax: { value: 320 }, uNearFade: NEAR_FADE, uFlk: { value: new THREE.Vector2(0, 0) }, tPuff: { value: null as THREE.Texture | null },
-    uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.6, 0.6, 0.6) } };
+    uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.6, 0.6, 0.6) },
+    uFocal: FX_FOCAL, uPz: { value: new THREE.Vector2(-1, -1) } };
   /** 火：顏色隨時間由白熱 → 橘 → 暗紅（冷卻） */
   cools = false;
   private anchors = new Map<number, { source: THREE.Vector3; previous: THREE.Vector3 }>();
@@ -138,9 +141,9 @@ export class ParticlePool {
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      defines: flip ? { FLIP: '', 'FLIP_NEXT(c)': flip.loop ? `mod((c) + 1.0, ${flip.frames.toFixed(1)})` : `min((c) + 1.0, ${(flip.frames - 1).toFixed(1)})`, GRID: flip.grid.toFixed(1), GRIDY: (flip.gridY || flip.grid).toFixed(1), ...(flip.aspect ? { ASPECT: flip.aspect.toFixed(3) } : {}), ...(additive ? { FLIP_ADD: '' } : {}) } : additive ? { ADDITIVE: '' } : {},
-      vertexShader: `attribute vec4 aColor; attribute float aSize; attribute vec2 aRot; uniform float uScale; uniform float uMin; uniform float uMax; uniform vec2 uNearFade; uniform vec2 uFlk;
-        varying vec4 vColor; varying vec2 vRot; varying float vCell;
+      defines: flip ? { FLIP: '', 'FLIP_NEXT(c)': flip.loop ? `mod((c) + 1.0, ${flip.frames.toFixed(1)})` : `min((c) + 1.0, ${(flip.frames - 1).toFixed(1)})`, GRID: flip.grid.toFixed(1), GRIDY: (flip.gridY || flip.grid).toFixed(1), ...(flip.aspect ? { ASPECT: flip.aspect.toFixed(3) } : {}), ...(additive ? { FLIP_ADD: '' } : {}) } : additive ? { ADDITIVE: '' } : { SPHERE_DEPTH: '' },      // 46.87：一般混色的煙、粉塵、水花寫球面深度
+      vertexShader: `attribute vec4 aColor; attribute float aSize; attribute vec2 aRot; uniform float uScale; uniform float uMin; uniform float uMax; uniform vec2 uNearFade; uniform vec2 uFlk; uniform float uFocal;
+        varying vec4 vColor; varying vec2 vRot; varying float vCell; varying float vVZ; varying float vRW;
         ${CURV_GLSL}
         void main(){ vColor = aColor; vRot = vec2(cos(aRot.x), sin(aRot.x)); vCell = aRot.y; vec4 mv = curveMV(modelViewMatrix * vec4(position, 1.0));
           float want = aSize * uScale / max(-mv.z, 1.0);
@@ -152,10 +155,19 @@ export class ParticlePool {
           // 第 41.86 版：貼近鏡頭的煙、火淡掉。機鼻鏡頭（鏡頭在機頭前 6 m）：12～30 m 內淡掉——發射飛彈時尾煙與尾焰從鏡頭正前方掠過，
           //   整個畫面被一團白煙蓋住，看起來像飛彈一射出就爆炸；追擊鏡頭（離自機只有 15～22 m）只淡掉 2～6 m 內的，自己的後燃器與冒煙照常看得到
           vColor.a *= smoothstep(uNearFade.x, uNearFade.y, -mv.z);
+          vVZ = mv.z; vRW = 0.5 * gl_PointSize * max(-mv.z, 1.0) / uFocal;      // 46.87：畫出來的這顆在世界裡的半徑（球面深度用）
           gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform sampler2D tPuff; uniform vec3 uSunV; uniform vec3 uSunCol; uniform vec3 uAmb;
-        varying vec4 vColor; varying vec2 vRot; varying float vCell;
+      fragmentShader: `uniform sampler2D tPuff; uniform vec3 uSunV; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec2 uPz;
+        varying vec4 vColor; varying vec2 vRot; varying float vCell; varying float vVZ; varying float vRW;
         void main(){
+          #ifdef SPHERE_DEPTH
+            // 46.87（導演回報：建築倒塌的煙塵一直閃，核爆的地面煙塵不會）：點精靈整顆只有中心一個深度，
+            //   上百公尺的粉塵團在地面、建築旁移動時，中心深度一越過前後關係，整片上千像素就一次出現或消失（量測：凍住移動閃爍降九成）。
+            //   改成每個像素寫球面的深度（中心最靠前、邊緣到中心深度）：和地面、建築的交界跟著移動連續滑過，不再整片跳
+            vec2 sp = gl_PointCoord * 2.0 - 1.0;
+            float zf = min(vVZ + vRW * sqrt(max(0.0, 1.0 - dot(sp, sp))), -0.05);
+            gl_FragDepth = 0.5 + 0.5 * (uPz.x * zf + uPz.y) / -zf;
+          #endif
           vec2 q = gl_PointCoord - 0.5;
           q = vec2(q.x * vRot.x - q.y * vRot.y, q.x * vRot.y + q.y * vRot.x);      // 每顆粒子各自旋轉
           if (abs(q.x) > 0.5 || abs(q.y) > 0.5) discard;
@@ -226,6 +238,7 @@ export class ParticlePool {
       { const m = this.points.material as THREE.Material, want = !FX_FLK.noDepth; if (m.depthTest !== want) m.depthTest = want; for (const b of this.bands) { const mb = b.material as THREE.Material; if (mb.depthTest !== want) mb.depthTest = want; } }      // 46.87 診斷 noDepth
       this.sortFor(r, cam);
       this.uniforms.uSunV.value.copy(SMOKE_LIGHT.sunW).transformDirection(cam.matrixWorldInverse);
+      { const pe = (cam as THREE.PerspectiveCamera).projectionMatrix.elements; this.uniforms.uPz.value.set(pe[10], pe[14]); }
       this.uniforms.uSunCol.value.copy(SMOKE_LIGHT.sun); this.uniforms.uAmb.value.copy(SMOKE_LIGHT.amb);
     };
   }
@@ -614,7 +627,7 @@ export class Effects {
   }
   setViewport(heightPx: number, fovDeg: number) {
     const s = heightPx / (2 * Math.tan((fovDeg * Math.PI) / 360));
-    this.skirtK = s / this.skirt.uniforms.uScale.value;      // 46.79：skirt 池的 uScale 固定 600（沒跟著視窗）：要照世界尺寸畫的（101 的粉塵牆）乘上這個
+    this.skirtK = s / this.skirt.uniforms.uScale.value; FX_FOCAL.value = s;      // 46.79：skirt 池的 uScale 固定 600（沒跟著視窗）：要照世界尺寸畫的（101 的粉塵牆）乘上這個
     this.smoke.uniforms.uScale.value = s; this.stingraySpray.uniforms.uScale.value = s; this.fire.uniforms.uScale.value = s; for (const pl of this.flipPools) pl.uniforms.uScale.value = s;
   }
   update(dt: number, cam?: THREE.Vector3) {
