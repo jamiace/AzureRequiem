@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 
 /**
- * 第 46.65 版（導演：「F14的機翼凝結雲能不能只有這兩塊....你為什麼不整片機翼的迎風面都做好呢?」）：
- *   機翼上方的凝結雲改成「貼著機翼上表面的一整片」，不再是沿前緣幾個點噴出的煙團。
+ * 機翼凝結雲（46.xx 恢復粒子煙團，導演：「要改回原本的煙霧效果，只加大覆蓋範圍，不要半透明模型的新做法」）
  *
- *   以前：每側 7 個噴發點（半翼展 30%～88%），每點每幀噴一顆 2～5.4 m 的圓形煙團；量不到上表面的段就跳過，
- *         F-14 量得到的常只剩外翼一兩點和翼套一點 → 畫面上就是每側一兩團圓霧。
- *   現在：從模型本身量出整片機翼（翼根到翼尖、前緣到後緣、上表面高度），做成貼著上表面的網格（兩層：貼皮的一層＋稍微浮起的一層），
- *         掛在機翼所屬的零件上：F-14 的可動外翼一片（跟著後掠轉）、翼套一片（固定在機身上）。
- *         濃淡在著色器裡算：前緣、翼根最濃，往後緣淡掉；強度越大，凝結的範圍從翼根前緣往翼尖、往後緣擴大；氣流方向的條紋往後流動。
+ *   46.64 以前：每側沿前緣 7 個噴發點（半翼展 30%～88%），每點每幀噴一顆 2～5.4 m 的白色煙團（smoke 粒子池）；
+ *         量不到上表面的段就跳過，F-14 常只剩一兩團。
+ *   46.65～46.86：改成貼在翼面上的半透明網格（buildVaporSheets）。導演不要，這一版整個拿掉。
+ *   現在：煙團的質感（大小、壽命、速度、顏色、不透明度、強度公式）照 46.64 原樣；只把噴發點改成沿 measureWings 量出的
+ *         整片前緣與上表面分布（F-14 外翼的點掛在可動主翼上，跟著後掠；水平尾翼、鴨翼的點掛在舵面上，跟著偏轉），
+ *         再加機身中線幾點；強度越大，噴的點越多（前緣 → 中段 → 後段、機身）、煙團越大。
  *
  *   量法（俯視的高度場）：所有機翼可見三角形（不含尾翼、鴨翼）放進 xz 格子，從上往下打垂直射線取最上面的表面。
  *   從翼尖往內一段一段量：同一段沿弦向取樣，表面高度在機翼高度附近（不是座艙、機背）的連續一段就是這一段的翼弦；
@@ -17,20 +17,9 @@ import * as THREE from 'three';
 
 export interface WingStation { x: number; le: number; te: number; y: number[]; holder: number }
 export interface WingSide { side: number; tipX: number; stations: WingStation[] }
-export interface VaporSheetPart { holder: THREE.Object3D; side: number; geo: THREE.BufferGeometry }
-/** 尾翼、鴨翼的凝結雲比主翼淡一點（aK 倍率） */
-export const VAPOR_K = { wing: 1, elev: 0.7, canard: 0.9 };
 
 /** 沿弦向取樣的比例（0 = 前緣、1 = 後緣） */
 const CH = [0, 0.04, 0.1, 0.18, 0.28, 0.4, 0.54, 0.7, 0.85, 1];
-/** 網格涵蓋的弦向範圍：前緣前方一點到後緣（濃淡由著色器決定，強度小時只到前段） */
-const SHEET_U = [-0.035, 0, 0.05, 0.12, 0.2, 0.3, 0.42, 0.56, 0.72, 0.88, 1.0];
-/** 46.71：浮起的兩層再往後拖出後緣（凝結的水氣被氣流帶離翼面） */
-const SHEET_U_AFT = [...SHEET_U, 1.15, 1.35];
-/** 46.71：三層（0 貼皮、1 中層、2 頂層）各自的不透明度份量：三層疊起來 = 1 - (1 - C·形狀)，見 vaporAlpha */
-const LAYER_W = [0.45, 0.35, 0.2];
-/** 太陽方向（世界座標，所有凝結雲材質共用；WorldView 換天氣、時間時更新）：浮起的雲上面受光、下面和厚的地方是灰藍色的陰影 */
-export const VAPOR_SUN = { value: new THREE.Vector3(0.3, 0.9, 0.2).normalize() };
 
 const EXCL = /^(stab|rud|canard)_/;
 const TAIL_EXCL = (o: THREE.Object3D, root: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q && q !== root; q = q.parent) if (EXCL.test(q.name)) return true; return false; };
@@ -75,19 +64,16 @@ class HeightField {
   }
 }
 
-/**
- * 量出左右機翼的平面形狀與上表面。root 的座標 = 飛機座標（-Z 機頭、+X 右、+Y 上）；wings = 可動主翼零件（沒有就空陣列）。
- * 回傳每側的翼段（翼根 → 翼尖），holder = 0 表示機身（root），1..n 表示 wings[holder - 1]。
- * only = 只量這個零件底下的網格（水平尾翼、鴨翼各自量）。
- */
-export function measureWings(root: THREE.Object3D, wings: THREE.Object3D[], only?: THREE.Object3D): WingSide[] {
+
+/** 要量的三角形（模型座標）與所屬零件（0 = 機身，k = wings[k - 1]）；only = 只取這個零件底下的 */
+function collectTris(root: THREE.Object3D, wings: THREE.Object3D[], only?: THREE.Object3D) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4();
   const tris: number[] = [], hold: number[] = [];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || mesh.userData.proxy || mesh.userData.vaporSheet || !mesh.geometry?.attributes?.position) return;
+    if (!mesh.isMesh || mesh.userData.proxy || !mesh.geometry?.attributes?.position) return;
     for (let q: THREE.Object3D | null = mesh; q && q !== root.parent; q = q.parent) if (!q.visible) return;
     if (only) { let under = false; for (let q: THREE.Object3D | null = mesh; q; q = q.parent) if (q === only) { under = true; break; } if (!under) return; }
     else if (TAIL_EXCL(mesh, root)) return;
@@ -100,6 +86,16 @@ export function measureWings(root: THREE.Object3D, wings: THREE.Object3D[], only
       tris.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); hold.push(h);
     }
   });
+  return { tris, hold };
+}
+
+/**
+ * 量出左右機翼的平面形狀與上表面。root 的座標 = 飛機座標（-Z 機頭、+X 右、+Y 上）；wings = 可動主翼零件（沒有就空陣列）。
+ * 回傳每側的翼段（翼根 → 翼尖），holder = 0 表示機身（root），1..n 表示 wings[holder - 1]。
+ * only = 只量這個零件底下的網格（水平尾翼、鴨翼各自量）。
+ */
+export function measureWings(root: THREE.Object3D, wings: THREE.Object3D[], only?: THREE.Object3D): WingSide[] {
+  const { tris, hold } = collectTris(root, wings, only);
   if (!tris.length) return [];
   const hf = new HeightField(tris, hold);
   const out: WingSide[] = [];
@@ -194,184 +190,140 @@ function yAt(s: WingStation, f: number) {
   return s.y[s.y.length - 1];
 }
 
+/** 機身中線（x = 0）上表面的高度：沿 z 取 n 點，回傳 (z, y)；打不到、或比 yMax 高（座艙罩、垂直尾翼）的點略過 */
+export function measureSpine(root: THREE.Object3D, wings: THREE.Object3D[], z0: number, z1: number, n: number, yMax: number): { z: number; y: number }[] {
+  const { tris, hold } = collectTris(root, wings);
+  if (!tris.length) return [];
+  const hf = new HeightField(tris, hold), H: { y: number; h: number }[] = [], out: { z: number; y: number }[] = [];
+  for (let k = 0; k < n; k++) {
+    const z = z0 + (z1 - z0) * (n > 1 ? k / (n - 1) : 0.5);
+    hf.hits(0, z, H);
+    if (H.length && H[0].y <= yMax) out.push({ z, y: H[0].y });
+  }
+  return out;
+}
+
+// ======================================================================================================
+// 粒子煙團（46.64 以前的做法，46.xx 恢復；導演：「要改回原本的煙霧效果，只加大覆蓋範圍」）
+// ======================================================================================================
+
 /**
- * 由量好的翼段做凝結雲網格（每側依所屬零件分成幾片）。位置換到各零件自己的座標，掛上去之後就跟著零件動（F-14 外翼跟著後掠）。
- * 頂點屬性 aVap = (u 弦向 0 前緣～1 後緣, v 翼展 0 翼根～1 翼尖, 層 0 貼皮／1 浮起)
+ * 煙團的參數，全部取自 46.64（commit 12dbad1，GameView.ts 的 puff()；8eba779 起被網格取代）：
+ *   主翼：每點每幀一顆（60 fps 時 = 每秒 60 顆），速度 = 機體速度 × 0.93 ＋ (±1, 0～2.5, ±1) m/s，壽命 0.2～0.36 s，
+ *         大小 2.0 → 5.4 m，白色，不透明度 min(0.9, 0.62 × 強度)，阻力 0.6；位置在 x、z 加 ±0.25 m 的抖動；噴發點在表面上方 0.12（模型單位）
+ *   水平尾翼／鴨翼（41.28 的 vapor2）：每幀出現機率 0.35 + 0.65 × min(1, 強度)，速度 ×0.93 ＋ (±1, 0～2, ±1)，壽命 0.18～0.3 s，
+ *         大小 1.5 → 4.2 m，不透明度 min(0.85, 0.58 × 強度 × kk)，kk：水平尾翼 0.75、鴨翼 0.95
  */
-export function buildVaporSheets(root: THREE.Object3D, wings: THREE.Object3D[], sides: WingSide[], kMul = 1): VaporSheetPart[] {
+export const VAPOR_PUFF = {
+  wing: { rate: 60, vJit: [1, 2.5, 1], life: [0.2, 0.36], s0: 2.0, s1: 5.4, aK: 0.62, aMax: 0.9, drag: 0.6, kk: 1 },
+  elev: { rate: 60, vJit: [1, 2, 1], life: [0.18, 0.3], s0: 1.5, s1: 4.2, aK: 0.58, aMax: 0.85, drag: 0.6, kk: 0.75 },
+  canard: { rate: 60, vJit: [1, 2, 1], life: [0.18, 0.3], s0: 1.5, s1: 4.2, aK: 0.58, aMax: 0.85, drag: 0.6, kk: 0.95 },
+  /** 位置抖動（m，世界座標的 x、z）與噴發點離表面的高度（模型單位） */
+  jitter: 0.25, lift: 0.12,
+};
+export type VaporKind = 'wing' | 'elev' | 'canard' | 'body';
+
+/**
+ * 【提案】覆蓋範圍（46.xx 新增，數值是這次自己定的，要在導演電腦上看過再調）：
+ *   ROW_M：沿翼展每隔多少公尺一列噴發點（46.64 是固定 7 點、半翼展 30%～88%）；MIN_ROWS：主翼至少 7 列（不少於 46.64），F-14 每側 8 列
+ *   U_WING：主翼沿弦向的三排（0.15 = 46.64 的前緣排；0.45、0.75 = 上表面中段、後段）
+ *   U_TAIL：水平尾翼、鴨翼兩排
+ *   U_BODY：機身中線（翼根前緣到後緣之間）三點
+ *   ON：各排開始噴的強度（強度越大，往後排、往機身擴大；前緣排從 0.05 起，和 46.64 的門檻相同）
+ *   RATE_AFT：前緣排以外每點每秒的顆數（前緣排維持 46.64 的每秒 60 顆）
+ *   SIZE：煙團大小倍率 = SIZE[0] + SIZE[1] × min(1, 強度)（強度 0.5 時 = 1，也就是 46.64 的 2～5.4 m）
+ */
+export const VAPOR_COVER = {
+  ROW_M: 1.1, ROW_M_TAIL: 0.9, MIN_ROWS: 7,
+  U_WING: [0.15, 0.45, 0.75], U_TAIL: [0.2, 0.6], U_BODY: [0.2, 0.5, 0.8],
+  ON: { le: 0.05, mid: 0.3, aft: 0.55, tail2: 0.4, body: 0.45 },
+  RATE_AFT: 45,
+  SIZE: [0.85, 0.3],
+};
+/** 煙團大小倍率（【提案】，隨強度增加） */
+export const vaporPuffScale = (wk: number) => VAPOR_COVER.SIZE[0] + VAPOR_COVER.SIZE[1] * Math.min(1, Math.max(0, wk));
+
+/**
+ * 噴發點：掛在所屬零件上（F-14 外翼掛在 wing_L/R、翼套掛在機身；水平尾翼、鴨翼掛在舵面上），local = 在該零件座標裡的位置。
+ *   u = 弦向（0 前緣～1 後緣），v = 翼展（0 翼根～1 翼尖），on = 強度到多少才開始噴，rate = 每秒顆數。
+ */
+export interface VaporEmitter { holder: THREE.Object3D; side: number; local: THREE.Vector3; kind: VaporKind; u: number; v: number; on: number; rate: number }
+
+/** 在量好的翼段上，翼展 |x| = ax 的位置內插出前緣、後緣與弦向的高度 */
+function stationAt(S: WingStation[], ax: number) {
+  let j = 0; while (j < S.length - 2 && Math.abs(S[j + 1].x) < ax) j++;
+  const A = S[j], B = S[Math.min(S.length - 1, j + 1)];
+  const dxs = Math.abs(B.x) - Math.abs(A.x), f = dxs > 1e-6 ? Math.min(1, Math.max(0, (ax - Math.abs(A.x)) / dxs)) : 0;
+  const near = f < 0.5 ? A : B;
+  return { le: lerp(A.le, B.le, f), te: lerp(A.te, B.te, f), yAt: (u: number) => lerp(yAt(A, u), yAt(B, u), f), holder: near.holder };
+}
+
+/**
+ * 沿量好的翼面撒噴發點（模型座標 → 各零件座標）。unit = 一個模型單位是幾公尺（def.scale）。
+ *   每側：翼根到翼尖每 ROW_M 公尺一列（主翼至少 7 列、尾翼鴨翼至少 3 列），每列沿弦向 U 排；強度門檻依排（前緣最先）。
+ */
+export function buildVaporEmitters(root: THREE.Object3D, holders: THREE.Object3D[], sides: WingSide[], kind: Exclude<VaporKind, 'body'>, unit = 1): VaporEmitter[] {
   root.updateMatrixWorld(true);
-  const parts: VaporSheetPart[] = [];
+  const out: VaporEmitter[] = [];
+  const isWing = kind === 'wing', U = isWing ? VAPOR_COVER.U_WING : VAPOR_COVER.U_TAIL;
+  const on = isWing ? [VAPOR_COVER.ON.le, VAPOR_COVER.ON.mid, VAPOR_COVER.ON.aft] : [VAPOR_COVER.ON.le, VAPOR_COVER.ON.tail2];
+  const base = VAPOR_PUFF[kind].rate;
+  const p = new THREE.Vector3();
   for (const sd of sides) {
     const S = sd.stations; if (S.length < 2) continue;
-    const x0 = Math.abs(S[0].x), x1 = Math.abs(S[S.length - 1].x), span = Math.max(1e-3, x1 - x0);
-    // 依所屬零件切成連續的幾段（接縫兩邊各多一段，免得中間露出縫）
-    const segs: { h: number; i0: number; i1: number }[] = [];
-    for (let i = 0; i < S.length; i++) { const l = segs[segs.length - 1]; if (l && l.h === S[i].holder) l.i1 = i; else segs.push({ h: S[i].holder, i0: i, i1: i }); }
-    // 太短的段（少於 3 段）併到旁邊
-    for (let k = 0; k < segs.length; k++) if (segs.length > 1 && segs[k].i1 - segs[k].i0 < 2) { const nb = k > 0 ? segs[k - 1] : segs[k + 1]; nb.i0 = Math.min(nb.i0, segs[k].i0); nb.i1 = Math.max(nb.i1, segs[k].i1); segs.splice(k, 1); k--; }
-    for (const sg of segs) {
-      const holderObj = sg.h ? wings[sg.h - 1] : root;
-      const toLocal = new THREE.Matrix4().copy(holderObj.matrixWorld).invert().multiply(root.matrixWorld);
-      const i0 = Math.max(0, sg.i0 - 1), i1 = Math.min(S.length - 1, sg.i1 + 1);
-      // 直接用量到的每一段（約翼展的 1/60；前緣在翼套、邊條接機翼的地方轉折很急，重新取樣會把前緣內插到翼面中間）
-      const rows: WingStation[] = S.slice(i0, i1 + 1);
-      const pos: number[] = [], vap: number[] = [], idx: number[] = [];
-      const p = new THREE.Vector3();
-      for (const layer of [0, 1, 2]) {
-        const base = pos.length / 3, UU = layer ? SHEET_U_AFT : SHEET_U;
-        for (const row of rows) {
-          const v = (Math.abs(row.x) - x0) / span, ch = row.te - row.le, uu = (u: number) => Math.max(0, u);
-          for (const u of UU) {
-            const z = row.le + ch * u;
-            // 46.71：雲要有厚度（以前浮起的一層最多 0.6 m、又淡，白色機翼上看不見）。依翼弦長算：
-            //   貼皮的一層離表面 4～12 cm；中層前緣約弦長 2.5%、往後到後緣約弦長 13%；頂層前緣約弦長 5%、後緣約弦長 35%（F-14 外翼後緣約 1 m，最高 1.6 m）
-            //   翼根比翼尖厚；拖出後緣的部分繼續往上飄
-            const lift = layer === 0 ? 0.04 + 0.08 * uu(u)
-              : layer === 1 ? Math.min(0.8, 0.06 + ch * (0.025 + 0.11 * uu(u)) * (1 - 0.25 * v))
-                : Math.min(1.6, 0.08 + ch * (0.05 + 0.3 * uu(u)) * (1 - 0.25 * v));
-            const yy = yAt(row, u) + lift - (u < 0 ? 0.02 : 0);
-            p.set(row.x, yy, z).applyMatrix4(toLocal);
-            pos.push(p.x, p.y, p.z); vap.push(u, v, layer);
-          }
-        }
-        const W = UU.length;
-        for (let r = 0; r + 1 < rows.length; r++) for (let c = 0; c + 1 < W; c++) {
-          const A = base + r * W + c, B = A + 1, C = A + W, D = C + 1;
-          idx.push(A, C, B, B, C, D);
-        }
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      geo.setAttribute('aVap', new THREE.Float32BufferAttribute(vap, 3));
-      geo.setAttribute('aK', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill(kMul), 1));
-      geo.setIndex(idx);
-      geo.userData.n0 = rows.length * SHEET_U.length;      // 貼皮那一層的頂點數（排在最前面；GameView 只從這一層放水氣）
-      geo.computeBoundingSphere(); geo.computeBoundingBox();
-      parts.push({ holder: holderObj, side: sd.side, geo });
+    const r0 = Math.abs(S[0].x), r1 = Math.abs(S[S.length - 1].x), span = Math.max(1e-3, r1 - r0);
+    const rows = Math.max(isWing ? VAPOR_COVER.MIN_ROWS : 3, Math.round(span * unit / (isWing ? VAPOR_COVER.ROW_M : VAPOR_COVER.ROW_M_TAIL)));
+    for (let r = 0; r < rows; r++) {
+      const v = (r + 0.5) / rows, ax = r0 + span * v, st = stationAt(S, ax);
+      U.forEach((u, ui) => {
+        const holder = st.holder ? holders[st.holder - 1] : root;
+        const toLocal = new THREE.Matrix4().copy(holder.matrixWorld).invert().multiply(root.matrixWorld);
+        p.set(sd.side * ax, st.yAt(u) + VAPOR_PUFF.lift, st.le + (st.te - st.le) * u).applyMatrix4(toLocal);
+        out.push({ holder, side: sd.side, local: p.clone(), kind, u, v, on: on[ui], rate: ui === 0 ? base : VAPOR_COVER.RATE_AFT });
+      });
     }
   }
-  return parts;
+  return out;
 }
 
 /**
- * 濃度與不透明度（著色器裡的同一套公式；這裡的 JS 版給測試用，n = 雜訊 0～1，0.5 = 平均；np = 頂層、中層的雲團雜訊）。
- *   u = 弦向（0 前緣～1 後緣，> 1 = 拖出後緣），v = 翼展（0 翼根～1 翼尖），I = 強度，layer = 0 貼皮／1 中層／2 頂層。
- *   濃度場：前緣最濃、往後緣遞減；翼根比翼尖濃。強度越大，凝結的範圍越往後（reach）、越往翼尖擴大（sR）。
- *   46.71（實機量到 46.70 前 40% 弦長的不透明度只有約 0.2、顏色接近白色，白色的 F-14 上看不見）：
- *     核心的不透明度 C = 0.9·smoothstep(0, 0.9, I)（I = 0.6 約 0.67，I = 1 約 0.9），三層分攤：每層 1 - (1 - C·形狀)^w，疊起來剛好 C·形狀。
+ * 整架的噴發點：主翼（必須是全展開的姿勢）、水平尾翼與鴨翼（各自量，掛在舵面上）、機身中線。
+ *   surfaces = 舵面（group、kind、side）；回傳 tailMissing = 量不到的水平尾翼／鴨翼（照 41.28 在中央掛一個點）。
  */
-const ssJ = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-function vaporShape(u: number, v: number, I: number, layer: number, n: number, np: number) {
-  const ss = ssJ;
-  I = Math.min(1.4, Math.max(0, I));
-  const reach = 0.3 + 0.75 * ss(0, 1.1, I) + layer * 0.3 * ss(0.4, 1.2, I);
-  let chord = ss(-0.035, 0.02, u) * (1 - ss(reach * (layer > 0.5 ? 0.6 : 0.45), reach, u + (n - 0.5) * 0.22));
-  chord *= 1 - ss(1.1, 1.45, u);      // 拖出後緣的尾流（著色器裡再乘上條紋，平均不變）
-  const q = (u - 0.05) / 0.07, lePeak = Math.exp(-q * q);
-  const sR = 0.35 + 0.9 * ss(0.05, 0.8, I);
-  const span = (1 - 0.3 * v) * (1 - ss(sR - 0.15, sR + 0.1, v)) * (1 - 0.7 * ss(0.94, 1, v));
-  const dens = (chord * (0.6 + 0.4 * n) + lePeak * 0.4) * span;
-  let sh = ss(0.08, 0.5, dens);
-  if (layer > 0.5) sh *= 1 + (1.3 * np - 0.65) * 0.6;      // 雲團：np = 0.5 時不變
-  return { sh: Math.min(1, sh), dens };
-}
-const coreC = (I: number) => 0.9 * ssJ(0, 0.9, Math.min(1.4, Math.max(0, I)));
-export function vaporAlpha(u: number, v: number, I: number, layer = 0, n = 0.5, np = 0.5) {
-  const L = Math.round(Math.min(2, Math.max(0, layer)));
-  const { sh } = vaporShape(u, v, I, L, n, np);
-  return Math.min(0.95, 1 - Math.pow(Math.max(0, 1 - coreC(I) * sh), LAYER_W[L]));
-}
-/** 三層疊起來的不透明度 */
-export function vaporAlphaTotal(u: number, v: number, I: number, n = 0.5, np = 0.5) {
-  let t = 1; for (let L = 0; L < 3; L++) t *= 1 - vaporAlpha(u, v, I, L, n, np);
-  return 1 - t;
-}
-/**
- * 顏色（sRGB 0～1，著色器同一套公式）。sunFace = 機翼上表面朝太陽的程度（0 背光～1 正對），sunY = 太陽高度（夜裡變暗）。
- *   正面受光時：頂層亮白、中層淺灰、貼皮那一層在上面兩層的陰影裡（灰藍）；越厚（C·形狀越大）陰影越深；薄的邊緣比較亮（透光）。
- *   飛機翻過來（上表面背光）時反過來：貼皮那一層最亮。
- */
-export function vaporColor(u: number, v: number, I: number, layer = 0, n = 0.5, np = 0.5, sunFace = 1, sunY = 0.8): [number, number, number] {
-  const L = Math.round(Math.min(2, Math.max(0, layer)));
-  const { sh } = vaporShape(u, v, I, L, n, np);
-  const thick = coreC(I) * sh;
-  const layerLit = sunFace * (L / 2) + (1 - sunFace) * (1 - L / 2);
-  let lit = (0.22 + 0.78 * layerLit) * (1 - 0.55 * thick) + 0.3 * (1 - sh);
-  if (L > 0) lit *= 0.8 + 0.4 * np;
-  lit = Math.min(1, Math.max(0, lit));
-  const night = 0.25 + 0.75 * ssJ(-0.08, 0.2, sunY);
-  return [(0.46 + 0.54 * lit) * night, (0.52 + 0.48 * lit) * night, (0.63 + 0.37 * lit) * night];
+export function vaporEmittersFor(root: THREE.Object3D, wings: THREE.Object3D[], surfaces: { group: THREE.Object3D; kind: string; side: number }[], unit = 1) {
+  const sides = measureWings(root, wings);
+  const list = buildVaporEmitters(root, wings, sides, 'wing', unit);
+  const tailMissing: { group: THREE.Object3D; kind: string; side: number }[] = [];
+  for (const sf of surfaces) {
+    if (sf.kind !== 'elev' && sf.kind !== 'canard') continue;
+    const sd = measureWings(root, [sf.group], sf.group).filter((x) => x.side === sf.side);
+    const e = buildVaporEmitters(root, [sf.group], sd, sf.kind as 'elev' | 'canard', unit);
+    if (e.length) list.push(...e); else tailMissing.push(sf);
+  }
+  // 機身：左右最內側一段的前緣到後緣之間，沿中線放幾點（煙團 2～5.4 m，蓋住兩翼根之間的機背）
+  const inner = sides.map((s) => s.stations[0]).filter(Boolean);
+  if (inner.length) {
+    const le = Math.min(...inner.map((s) => s.le)), te = Math.max(...inner.map((s) => s.te));
+    const rootY = Math.max(...inner.map((s) => s.y[2]));
+    const pts = measureSpine(root, wings, le, te, 9, rootY + 1.2 / Math.max(0.1, unit));
+    for (const u of VAPOR_COVER.U_BODY) {
+      const z = le + (te - le) * u;
+      let best: { z: number; y: number } | null = null;
+      for (const q of pts) if (!best || Math.abs(q.z - z) < Math.abs(best.z - z)) best = q;
+      if (!best || Math.abs(best.z - z) > (te - le) * 0.2) continue;
+      list.push({ holder: root, side: 0, local: new THREE.Vector3(0, best.y + VAPOR_PUFF.lift, z), kind: 'body', u, v: 0, on: VAPOR_COVER.ON.body, rate: VAPOR_COVER.RATE_AFT });
+    }
+  }
+  return { list, tailMissing };
 }
 
 /**
- * 凝結雲的材質（每架飛機、每一側一個：左右翼的負荷不同）。uI = 強度（0 不畫），uT = 條紋流動的相位，uSeed = 每架不同的雜訊，uVSun = 太陽方向（共用）。
- *   公式同 vaporAlpha／vaporColor；條紋沿氣流（往後）流動，前緣有一條細的白線（前緣的低壓區最先凝結）；拖出後緣的部分變成一條一條的尾流。
- *   遠處（網格在畫面上很小）高頻的條紋、雲團依 fwidth 淡掉，不閃。
+ * 強度（46.64 原式，GameView.ts；照原樣恢復）：空速、攻角、過載（動壓大時門檻降低）、High-G、濕度。
+ *   0.05 以下不噴。
  */
-export function vaporSheetMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { uI: { value: 0 }, uT: { value: 0 }, uSeed: { value: 0 }, uVSun: VAPOR_SUN },
-    vertexShader: `attribute vec3 aVap; attribute float aK; varying vec3 vVap; varying float vK; varying vec3 vN; varying vec3 vV; varying vec3 vWN;
-      void main(){ vVap = aVap; vK = aK; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; vN = normalMatrix * vec3(0.0, 1.0, 0.0);
-        vWN = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0)); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uI; uniform float uT; uniform float uSeed; uniform vec3 uVSun; varying vec3 vVap; varying float vK; varying vec3 vN; varying vec3 vV; varying vec3 vWN;
-      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
-      void main(){
-        float u = vVap.x, v = vVap.y, L = vVap.z;
-        float I = clamp(uI * vK, 0.0, 1.4);
-        float flow = u * 3.0 - uT;
-        // 條紋：翼展方向細、弦向長。高頻那一層依畫面上的頻寬淡掉（遠處不閃）
-        float bw = fwidth(v * 61.0), k2 = 1.0 - smoothstep(0.35, 0.9, bw), k1 = 1.0 - smoothstep(0.35, 0.9, fwidth(v * 26.0));
-        float n = 0.5 + (n2(vec2(v * 26.0 + uSeed, flow * 1.3)) - 0.5) * 0.55 * k1 + (n2(vec2(v * 61.0 + 7.0 + uSeed, flow * 2.7 + 3.0)) - 0.5) * 0.3 * k2
-                + (n2(vec2(v * 9.0 + uSeed, flow * 0.6 + 1.7)) - 0.5) * 0.15;
-        // 雲團（中層、頂層）：比條紋粗的團塊，往後流動
-        float kp = 1.0 - smoothstep(0.35, 0.9, fwidth(v * 14.0));
-        float np = 0.5 + (n2(vec2(v * 14.0 + uSeed * 1.3 + L * 5.1, flow * 0.9 + L * 2.3)) * 0.7 + n2(vec2(v * 31.0 + uSeed + L * 3.7, flow * 1.9 + 5.0)) * 0.3 - 0.5) * 1.6 * kp;
-        np = clamp(np, 0.0, 1.0);
-        float reach = 0.3 + 0.75 * smoothstep(0.0, 1.1, I) + L * 0.3 * smoothstep(0.4, 1.2, I);
-        float chord = smoothstep(-0.035, 0.02, u) * (1.0 - smoothstep(reach * (L > 0.5 ? 0.6 : 0.45), reach, u + (n - 0.5) * 0.22));
-        // 拖出後緣：一條一條的尾流，往後淡掉
-        float st = 0.5 + (n2(vec2(v * 40.0 + uSeed + 3.1, flow * 0.5)) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fwidth(v * 40.0)));
-        chord *= mix(1.0, 0.2 + 1.6 * st, smoothstep(0.92, 1.05, u)) * (1.0 - smoothstep(1.1, 1.45, u));
-        float q = (u - 0.05) / 0.07, lePeak = exp(-q * q);      // 前緣的白線（不用 pow：負的底數在部分顯示卡上是 NaN）
-        float sR = 0.35 + 0.9 * smoothstep(0.05, 0.8, I);      // 強度越大越往翼尖擴大
-        float span = (1.0 - 0.3 * v) * (1.0 - smoothstep(sR - 0.15, sR + 0.1, v)) * (1.0 - 0.7 * smoothstep(0.94, 1.0, v));
-        float dens = (chord * (0.6 + 0.4 * n) + lePeak * 0.4) * span;
-        float sh = smoothstep(0.08, 0.5, dens);
-        if (L > 0.5) sh *= 1.0 + (1.3 * np - 0.65) * 0.6;
-        sh = min(sh, 1.0);
-        float C = 0.9 * smoothstep(0.0, 0.9, I), thick = C * sh;
-        float w = L < 0.5 ? 0.45 : (L < 1.5 ? 0.35 : 0.2);
-        float a = 1.0 - pow(max(1.0 - thick, 0.0001), w);
-        // 從側面平視（視線貼著翼面）會描出一條硬邊：淡一點（浮起的兩層淡得少：側面看雲本來就厚）
-        float facing = abs(dot(normalize(vN), normalize(vV)));
-        a *= L < 0.5 ? 0.35 + 0.65 * smoothstep(0.0, 0.35, facing) : 0.55 + 0.45 * smoothstep(0.0, 0.35, facing);
-        // 自身陰影：上表面朝太陽時頂層亮、下層在陰影裡（灰藍），越厚越暗，薄的邊緣透光比較亮
-        float sunFace = clamp(dot(vWN, uVSun) * 0.5 + 0.5, 0.0, 1.0), lv = L * 0.5;
-        float layerLit = sunFace * lv + (1.0 - sunFace) * (1.0 - lv);
-        float lit = (0.22 + 0.78 * layerLit) * (1.0 - 0.55 * thick) + 0.3 * (1.0 - sh);
-        if (L > 0.5) lit *= 0.8 + 0.4 * np;
-        lit = clamp(lit, 0.0, 1.0);
-        vec3 col = vec3(0.46, 0.52, 0.63) + vec3(0.54, 0.48, 0.37) * lit;
-        col *= 0.25 + 0.75 * smoothstep(-0.08, 0.2, uVSun.y);      // 夜裡不發亮
-        gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
-      }`,
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  });
-}
-
-/**
- * 凝結雲的強度（0～1.3），連續地隨過載、攻角、濕度、空速變化。
- *   nG = 這一側機翼的等效過載（含滾轉造成的單側升力差）；alphaDeg = 攻角；hum = 濕度（約 0.8～1.25）；speed = 空速 m/s；maxG = 機型最大過載；
- *   qn = 動壓（海平面 450 kt 為 1）；highG = High-G 機動中
- */
-export function wingVaporIntensity(p: { nG: number; alphaDeg: number; hum: number; speed: number; maxG: number; qn: number; highG: boolean; alt: number }) {
-  const spK = Math.min(1, Math.max(0, (p.speed - 125) / 110));
-  const ld = Math.min(1, Math.max(0, (p.nG - p.maxG * 0.42 * (1 - 0.25 * Math.min(1, Math.max(0, p.qn - 0.6)))) / (p.maxG * 0.45)));
-  const aoa = Math.min(1, Math.max(0, (p.alphaDeg - 6) / 12));
-  const dry = Math.min(0.5, Math.max(0, (p.alt - 6000) / 6000));      // 高空空氣乾
-  const wet = Math.min(1.25, Math.max(0.6, p.hum - dry));
-  const drive = Math.max(aoa, ld * 0.9) * (p.highG ? 1.3 : 1) + (p.highG ? 0.2 : 0);
-  return spK * Math.min(1.3, drive) * Math.min(1.25, Math.max(0, (wet - 0.55) / 0.45));
+export function vaporStrength(p: { speed: number; alphaDeg: number; nG: number; maxG: number; qn: number; highG: boolean; hum: number }) {
+  const cl = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+  const spK = cl((p.speed - 125) / 110, 0, 1);
+  const ldV = cl((p.nG - p.maxG * 0.45 * (1 - 0.25 * cl(p.qn - 0.6, 0, 1))) / (p.maxG * 0.4), 0, 1);
+  return spK * Math.min(1.3, Math.max(cl((p.alphaDeg - 7) / 11, 0, 1), ldV * 0.85) * (p.highG ? 1.35 : 1) + (p.highG ? 0.25 : 0)) * cl(p.hum, 0.8, 1.25);
 }
