@@ -90,7 +90,7 @@ export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
  *   subPx ：小於 1.5 像素的粒子依面積降透明度（看遠處次像素粒子閃爍是不是主因）
  *   idCol ：每顆粒子依產生序號上色（看是個別粒子跳動，還是整批換層）
  */
-export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false, noUpd: false, noOcc: false, frz: '' }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean; noUpd: boolean; noOcc: boolean; frz: string }; })();
+export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false, noUpd: false, noOcc: false, frz: '', noDepth: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean; noUpd: boolean; noOcc: boolean; frz: string; noDepth: boolean }; })();
 
 export class ParticlePool {
   private tag: Uint8Array;
@@ -223,6 +223,7 @@ export class ParticlePool {
     for (const pt of this.bands) pt.onBeforeRender = sortHook as any;
     this.points.onBeforeRender = (r, _s, cam) => {
       this.uniforms.uFlk.value.set(FX_FLK.subPx ? 1 : 0, FX_FLK.noCap ? 1 : 0);
+      { const m = this.points.material as THREE.Material, want = !FX_FLK.noDepth; if (m.depthTest !== want) m.depthTest = want; for (const b of this.bands) { const mb = b.material as THREE.Material; if (mb.depthTest !== want) mb.depthTest = want; } }      // 46.87 診斷 noDepth
       this.sortFor(r, cam);
       this.uniforms.uSunV.value.copy(SMOKE_LIGHT.sunW).transformDirection(cam.matrixWorldInverse);
       this.uniforms.uSunCol.value.copy(SMOKE_LIGHT.sun); this.uniforms.uAmb.value.copy(SMOKE_LIGHT.amb);
