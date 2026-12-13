@@ -5,6 +5,7 @@ import { OUTER } from '../world/d03Outer';
 import { d03GroundY } from './d03Ground';
 import { U_D3LAMP } from './d03Tex';
 import { perfRun } from '../world/perfLog';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 46.13（導演：機場要做出來——桃園、松山、新竹、軍機場；夜間要有燈）：第三關機場鋪面。
@@ -91,6 +92,7 @@ export class Airports03 {
             c = mix(c, mc, clamp(mark, 0.0, 1.0));
             diffuseColor.rgb *= c;
           }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += aLampE;');
+      burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
     };
     mat.toneMapped = false; mat.side = THREE.DoubleSide;
     prep(mat);

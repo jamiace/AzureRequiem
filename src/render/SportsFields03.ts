@@ -4,6 +4,7 @@ import { d03GroundY } from './d03Ground';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
 import { setSportsMask } from '../world/d03SportsMask';
 import { perfRun } from '../world/perfLog';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 46.14（導演：福和國中、永和國中的建築跟操場要做出來）：大台北本體所有運動場的地面。
@@ -214,6 +215,7 @@ export class SportsFields03 {
       mat.onBeforeCompile = (sh) => {
         sh.vertexShader = 'attribute vec4 aS; attribute vec4 aK; varying vec4 vS; varying vec4 vK; varying vec3 vSW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vS = aS; vK = aK; vSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
         sh.fragmentShader = FRAG_HEAD + sh.fragmentShader.replace('#include <map_fragment>', FRAG_BODY);
+        burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
       };
       mat.customProgramCacheKey = () => 'sports03';
       prep(mat);

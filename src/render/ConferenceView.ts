@@ -7,6 +7,7 @@ import { DESTRUCT, DES_SCORCH_GLSL } from '../world/destruct';
 import { U_D3LAMP } from './d03Tex';
 import { CITY_SHADE } from './Buildings';
 import { M3_CENTER, M3_CENTER_YAW, M3_PODIUM, M3_WINGS, m3WingThick, m3WingXZ, type M3Wing } from '../game/m3Geo';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 國際會議中心（虛構：新北高譚市國際會議中心 NEW GOTHAM INTERNATIONAL CONVENTION CENTER，位於三重；45.36 導演指定名稱）
@@ -289,10 +290,10 @@ export class ConferenceView {
   /**
    * 46.52：材質（Lambert；alb = 反射率，sRGB 色碼，乘在貼圖上；flood = 夜間從地面往上打燈的強度；glass = 鍍膜玻璃的天空反射；sign = 夜間內照）
    */
-  private mat(o: THREE.MeshLambertMaterialParameters & { alb?: number; flood?: number; glass?: number; sign?: number }) {
-    const { alb = 0xffffff, flood = 0, glass = 0, sign = 0, ...rest } = o;
+  private mat(o: THREE.MeshLambertMaterialParameters & { alb?: number; flood?: number; glass?: number; sign?: number; burn?: boolean }) {
+    const { alb = 0xffffff, flood = 0, glass = 0, sign = 0, burn = false, ...rest } = o;
     const m = new THREE.MeshLambertMaterial({ ...rest, color: 0xffffff });
-    m.defines = { CONF_CENTER: 1 };      // 識別字串和其他 Lambert 地面材質分開（雲影的 onBeforeCompile 外殼相同）
+    m.defines = burn ? { CONF_CENTER: 1, CONF_BURN: 1 } : { CONF_CENTER: 1 };      // 識別字串和其他 Lambert 地面材質分開（雲影的 onBeforeCompile 外殼相同）；46.xx：貼地的前廣場多一個 CONF_BURN（核爆焦土），程式和其他部位分開
     const uSc = this.uSc, uDim = this.uDim, uBaseY = this.uBaseY;
     const uAlb = { value: new THREE.Color(alb).convertSRGBToLinear() }, uFlood = { value: flood }, uGlass = { value: glass }, uSign = { value: sign };
     m.onBeforeCompile = (sh) => {
@@ -324,6 +325,7 @@ export class ConferenceView {
           }
           #endif
         }`);
+      if (burn) burnGroundPatch(sh);      // 46.xx：前廣場套核爆焦土（world/treeBurn.ts）
     };
     this.prep?.(m);      // 雲影會串接 onBeforeCompile：要在設好之後才 prep
     return m;
@@ -345,7 +347,7 @@ export class ConferenceView {
     const fascia = this.mat({ map: fasciaTex(), flood: 0.6 });
     const white = this.mat({ alb: 0xcbcbc6, flood: 1 });
     const terrace = this.mat({ alb: 0xaaa79f });
-    const plaza = this.mat({ alb: 0x8e8a82, flood: 0.25, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const plaza = this.mat({ alb: 0x8e8a82, flood: 0.25, burn: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     const dark = this.mat({ alb: 0x80878c });
 
     // 前廣場（貼地，略高於地面避免閃爍）

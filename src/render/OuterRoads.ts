@@ -14,6 +14,7 @@ import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
 import { perfRun } from '../world/perfLog';
 import { structAnchorY } from './roadJoin';
 import { applyMainRoads, TAIL, profAt, profEnd, profFade, type MProf } from '../world/d03MainProfile';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 46.09（導演：全國 10 m 以上的道路都要做出來、要有標線、要連續）：第三關外圈（本體 ±64.8 km 以外）的立體路面。
@@ -308,6 +309,7 @@ export class OuterRoads {
               rLampE = vec3(1.0, 0.6, 0.28) * pool * 1.2 * uD3Lamp;
             }
           }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += rLampE * diffuseColor.rgb * 9.0;\n if (uD3Lamp > 0.0) totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.74) * d3PortLt(vRW.xz) * 0.85 * uD3Lamp;');      // 46.28：港區光圈
+      burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
     };
     m.toneMapped = false;
     prep(m);

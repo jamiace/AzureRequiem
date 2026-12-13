@@ -8,6 +8,7 @@ import { AIController } from '../src/ai/AIController';
 import { toKmh, DEG } from '../src/core/math';
 import { aircraftAssetTests, releaseExclusionTests, fpsGateTests } from './aircraft-assets-test';
 import { shadowProxyTests } from './shadowproxy-test';
+import { burnGroundTests } from './burnground-test';
 
 const DT = 1 / 60;
 const OUT: Record<string, number> = {};
@@ -89,6 +90,7 @@ function battle(seedInfo: string, mod?: (r: any) => void) {
 
 aircraftAssetTests(check); releaseExclusionTests(check); fpsGateTests(check);      // 46.70
 shadowProxyTests(check);      // 46.87
+burnGroundTests(check);      // 46.xx：核爆焦土套到所有地面類材質
 flightTests();
 console.log('--- 完整交戰（AI 對 AI）---');
 let nanAny = false, finished = 0, crashes = 0, collisions = 0;

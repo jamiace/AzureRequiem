@@ -20,7 +20,7 @@ import { CityBuildings, PORT_TOP, VIADUCT_TOP, VIADUCT_NEAR } from './Buildings'
 import { Port03 } from './Port03';
 import { Viaducts } from './Viaducts';
 import { TreeField, TREE_PIX } from './TreeField';
-import { TREE_BURN, BURN_GROUND_GLSL } from '../world/treeBurn';
+import { TREE_BURN, BURN_GROUND_GLSL, burnGroundPatch } from '../world/treeBurn';
 import { D03_LAYER_MEAN, D03_LAYER_SIZE } from '../world/d03Layers';
 import d03AlbedoJpg from '../../assets/terrain/d03/albedo.jpg';
 import d03NormalJpg from '../../assets/terrain/d03/normal.jpg';
@@ -2197,6 +2197,7 @@ export class WorldView {
       sh.vertexShader = 'varying vec2 vFarUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFarUv = uv;');
       sh.fragmentShader = 'uniform sampler2D tD3FC; varying vec2 vFarUv;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>',
         '#include <clipping_planes_fragment>\n if (texture2D(tD3FC, vFarUv).r * 255.0 < 128.0) discard;');
+      burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
     };
     addCloudShadow(m); this.groundMats.push(m);
     const mesh = new THREE.Mesh(g, m); mesh.name = 'farRing03'; mesh.layers.enable(2); mesh.visible = false;

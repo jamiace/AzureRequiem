@@ -139,3 +139,28 @@ vec3 treeBurnGround(vec3 col, vec2 p) {
   return col;
 }
 `;
+
+/**
+ * 46.xx（導演：核爆後學校操場、運動場仍然雪亮，要跟周圍一樣焦黑）：同一段地面焦痕接到所有「疊在地面上」的材質
+ *   （運動場、機場、外圈與本體街道、外圈地形、細部區、遠景環、護岸、壩頂路、會議中心前廣場）。
+ *   在各材質自己的 onBeforeCompile 最後呼叫（呼叫寫在各自的原始碼裡，雲影外殼用原始碼雜湊當識別字串，程式不會互相共用）。
+ *   uniform 和本體地形共用同一組（uTBz／uTBk／uTBt），衝擊波掃過才燒焦的時間和地形一致；範圍不變（樹 1.6 km 燒光、5.8 km 焦黑那一套）。
+ *   不加取樣器、不加 define（沒有新的著色器變體，原本的預熱網格照樣預熱到）。
+ *   套在 normal_fragment_begin 之前：材質自己的顏色（map_fragment、color_fragment 的替換）都算完之後、光照之前，和地形套在 color_fragment 之後同一個位置。
+ *   水面（海、河、湖）不套：本體地形的焦痕畫在地形上，海面與大河（海面著色器）本來就沒有焦痕。
+ */
+export function burnGroundPatch(sh: { uniforms: { [k: string]: THREE.IUniform }; vertexShader: string; fragmentShader: string }) {
+  sh.uniforms.uTBz = TREE_BURN.uBigZ; sh.uniforms.uTBk = TREE_BURN.uBigK; sh.uniforms.uTBt = TREE_BURN.uT;
+  if (!sh.vertexShader.includes('#include <project_vertex>') || !sh.fragmentShader.includes('#include <normal_fragment_begin>')) {
+    console.warn('[burnGround] 著色器裡找不到接點，地面焦痕沒有接上');
+    return;
+  }
+  sh.vertexShader = 'varying vec3 vTBW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+  { vec4 tbP = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+    tbP = instanceMatrix * tbP;
+    #endif
+    vTBW = (modelMatrix * tbP).xyz; }`);
+  sh.fragmentShader = 'varying vec3 vTBW;\n' + BURN_GROUND_GLSL + sh.fragmentShader.replace('#include <normal_fragment_begin>',
+    'diffuseColor.rgb = treeBurnGround(diffuseColor.rgb, vTBW.xz);\n#include <normal_fragment_begin>');
+}

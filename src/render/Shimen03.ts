@@ -9,6 +9,7 @@ import { terrainHeightSigned, visualHeight } from '../world/terrain';
 import { U_D3LAMP } from './d03Tex';
 import { loadKtx2Raw } from './ktx2Tex';
 import { SH_PHOTO, SH_OV } from './d03ShimenPhotos';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 46.22（導演：石門水庫那邊太粗糙）：石門水庫細部區的地形畫面。
@@ -129,6 +130,7 @@ export class Shimen03 {
             float fp = length(fwidth(vSW)); float k1 = 1.0 - smoothstep(0.6, 2.0, fp), k2 = 1.0 - smoothstep(2.0, 7.0, fp);
             c *= 1.0 + (sNz(vSW / 2.0) - 0.5) * 0.16 * k1 + (sNz(vSW / 7.0 + 3.1) - 0.5) * 0.14 * k2;
             diffuseColor.rgb *= c; }`);
+      burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
     };
     const nm = this.R.name; m.customProgramCacheKey = () => 'detail03_' + nm;      // 46.27：各區的範圍常數寫在著色器裡，不能共用程式
     m.toneMapped = false;
