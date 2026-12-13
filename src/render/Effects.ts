@@ -90,7 +90,7 @@ export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
  *   subPx ：小於 1.5 像素的粒子依面積降透明度（看遠處次像素粒子閃爍是不是主因）
  *   idCol ：每顆粒子依產生序號上色（看是個別粒子跳動，還是整批換層）
  */
-export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean }; })();
+export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean }; })();
 
 export class ParticlePool {
   private tag: Uint8Array;
@@ -278,6 +278,12 @@ export class ParticlePool {
     if (this.additive) {
       const at = this.bandAt; at.set(start);
       for (let i = 0; i < n; i++) order[at[keys[i]]++] = i;
+    } else if (stable && FX_FLK.noSort) {
+      // 46.87 診斷 noSort：不依距離排，改成固定照產生序號（每幀順序不變；前後關係會錯，只用來判斷閃爍是不是排序造成的）
+      for (let i = 0; i < n; i++) fk[i] = this.serial[i] * 32768 + i;
+      const sorted = fk.subarray(0, n); sorted.sort();
+      for (let i = 0; i < n; i++) order[i] = sorted[i] % 32768;
+      cnt.fill(0); cnt[0] = n;
     } else if (stable) {
       const sorted = fk.subarray(0, n);
       sorted.sort();
@@ -293,6 +299,7 @@ export class ParticlePool {
   }
 
   emit(p: THREE.Vector3, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, r: number, g: number, b: number, a: number, drag = 1.5, rise = 0, anchor?: THREE.Vector3) {
+    if (FX_FLK.noBirth) return;      // 46.87 診斷 noBirth：不產生新粒子
     let i = this.n;
     if (i >= this.cap) {
       // 46.82：池滿時覆蓋快淡出的那一顆（原本隨機：正濃的煙突然消失／換成新的一顆 → 閃）
