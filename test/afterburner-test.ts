@@ -1,3 +1,4 @@
+// 46.87：正後方多層圓盤（噴口內部＋激波鑽石環）：各層沿軸的位置與半徑、內部亮度隨推力與後燃器單調增加、側面著色器／參數／網格和 46.86 完全相同。
 // 46.66：後燃器尾焰（Blender 烘的貼圖＋軸向看板）。檢查：每種機型的噴口數、位置、大小；參數對推力、後燃器、高度連續；
 //   材質旗標（加色、不寫深度、會被 VolumetricSky.adopt() 移到 FX_LAYER、patchFxMaterial 用得到的世界座標、regFx 距離分層）。
 //   用法：node bundle.mjs test/afterburner-test.ts <out.cjs>，在工作目錄根目錄 node <out.cjs>
@@ -7,7 +8,7 @@ declare const process: any;
 import * as THREE from 'three';
 import { AIRCRAFT, AircraftDefinition } from '../src/data/aircraft';
 import { UAV_DEF, RAVEN_DEF } from '../src/data/stingray';
-import { NOZZLES, nozzlesFor, afterburnerParams, AbParams } from '../src/render/Afterburner';
+import { NOZZLES, nozzlesFor, afterburnerParams, AbParams, afterburnerMaterial, rearLayerLayout, REAR_RINGS, REAR_INNER_Z, REAR_RING_R0, REAR_RING_SHRINK, REAR_RING_FADE } from '../src/render/Afterburner';
 import { AB_POS, AB_PART, AB_INDEX, AB_UV } from '../src/render/afterburnerMesh';
 import { buildAircraftModel } from '../src/render/models';
 import { fxObjects } from '../src/render/fxOrder';
@@ -67,6 +68,7 @@ for (const def of defs) {
   st.throttle = 1; st.abVis = 1; model.update(st, 1 / 60, 2);
   const u = (meshes[0].material as THREE.ShaderMaterial).uniforms;
   ok(meshes.every((m) => m.visible) && u.uMantle.value > 0.5 && u.uDiaGain.value > 0.2 && u.uLen.value > 6, `${def.id}：全後燃器時尾焰應該顯示（len=${u.uLen.value.toFixed(2)}）`);
+  ok(u.uInner.value > 0.5 && u.uHeat.value > 0.5, `${def.id}：全後燃器時正後方噴口內部要亮（uInner=${u.uInner.value}）`);
 }
 const reg = new Set(fxObjects([]));
 ok([...fxSet].every((m) => reg.has(m)), '尾焰網格都有 regFx（依距離分層）');
@@ -115,7 +117,111 @@ for (const r of [0.34, 0.5, 0.6]) for (const alt of [0, 3000, 10000]) for (const
   ok(Math.max(...AB_INDEX) < n && AB_INDEX.length % 3 === 0, '索引有效');
   let zmin = 1, zmax = 0; for (let i = 0; i < n; i++) if (AB_PART[i] === 0) { zmin = Math.min(zmin, AB_POS[i * 3 + 2]); zmax = Math.max(zmax, AB_POS[i * 3 + 2]); }
   ok(zmin === 0 && zmax === 1, '長條沿軸 0→1');
-  ok(n < 64, `頂點數 ${n}（每具引擎一次繪製）`);
+  ok(n < 96, `頂點數 ${n}（每具引擎一次繪製）`);
+  // 46.87：正後方的層：part 1、z = 層號（0 烘焙圓盤、1 噴口內部、2… 激波鑽石環），每層一個 ±1 的四邊形
+  const lays = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) if (AB_PART[i] === 1) { const z = AB_POS[i * 3 + 2]; if (!lays.has(z)) lays.set(z, []); lays.get(z)!.push(i); }
+  ok(lays.size === 2 + REAR_RINGS && [...Array(2 + REAR_RINGS).keys()].every((z) => lays.get(z)?.length === 4), `正後方的層 ${[...lays.keys()]}，應為 0～${1 + REAR_RINGS} 各一個四邊形`);
+  ok([...lays.values()].every((vs) => vs.every((i) => Math.abs(Math.abs(AB_POS[i * 3]) - 1) < 1e-6 && Math.abs(Math.abs(AB_POS[i * 3 + 1]) - 1) < 1e-6)), '正後方各層是 ±1 的四邊形');
+}
+
+const sstep2 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---- 46.87：側面完全沒變（著色器的側面段落、烘焙圓盤、光暈、共用開頭與結尾；網格前 42 個頂點；參數）----
+{
+  const fnv = (s: string) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+  const cut = (s: string, a: string, b: string) => { const i = s.indexOf(a), j = s.indexOf(b, i); return i < 0 || j < 0 ? '' : s.slice(i, j + b.length); };
+  const mat = afterburnerMaterial(0.5, false), VS = mat.vertexShader, FS = mat.fragmentShader;
+  // 雜湊取自 46.86（23c5ffc）Afterburner.ts 的同一段原始碼
+  const SIDE: [string, string, string, string, string][] = [
+    ['側面長條（頂點）', VS, '  if (part < 0.5) {', '    abW = c + sd * position.x * hw;\n', 'f184dcb6'],
+    ['烘焙圓盤與光暈（頂點）', VS, '    vec3 camR = vec3(viewMatrix[0][0]', '  gl_Position = projectionMatrix * viewMatrix * vec4(abW, 1.0);\n}', '33d1cef2'],
+    ['共用開頭（頂點：軸、vAx、橫向寬度）', VS, '  float sc = length(modelMatrix[0].xyz);', '  float hw = 2.5 * uRad * uWide * sc;', 'ee08af0a'],
+    ['側面長條（片段，含切換角度 0.62～0.97）', FS, '  if (vPart < 0.5) {', '    col *= smoothstep(0.0, 0.025, t);\n', 'f7471563'],
+    ['烘焙圓盤（片段）', FS, '    vec3 r = texture2D(tRear, vUv).rgb;', '    col *= smoothstep(0.62, 0.97, vAx) * 0.8;                           // 只有鏡頭在後方\n', 'a4e5be9f'],
+    ['光暈與結尾（片段：亮度、閃爍、柔和上限）', FS, '    vec2 q = vUv * 2.0 - 1.0; float d2 = dot(q, q);', '  gl_FragColor = vec4(col, 1.0);\n}', '9080ef9a'],
+    ['外焰顏色、閃爍（片段）', FS, 'vec3 mantleCol(float t) {', '  float flick = 0.92 + 0.08 * sin(tm * 53.0) * sin(tm * 31.7 + 1.3);\n', '13dbc986'],
+  ];
+  for (const [name, src, a, b, h] of SIDE) ok(fnv(cut(src, a, b)) === h, `${name}：著色器和 46.86 不同（${fnv(cut(src, a, b))}）`);
+  const f5 = (a: ArrayLike<number>, k: number) => Array.from(a).slice(0, k).map((v) => +v.toFixed(5));
+  ok(fnv(JSON.stringify([f5(AB_POS, 126), f5(AB_UV, 84), f5(AB_PART, 42), f5(AB_INDEX, 108)])) === 'ef9ca9d5', '網格前 42 個頂點（長條、烘焙圓盤、光暈）和 46.86 不同');
+  // 側面的參數：46.86 的 afterburnerParams 原樣凍結在這裡，所有舊欄位逐一完全相等
+  const cl = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const old = (r: number, i: { throttle: number; ab: number; alt: number; night?: number }) => {
+    const thr = cl(i.throttle), ab = cl(i.ab), fl = 1, fa = 1, night = cl(i.night ?? 0);
+    const altK = cl(1 - Math.exp(-Math.max(0, i.alt) / 8500));
+    const abE = Math.pow(ab, 1.25), ign = Math.sin(Math.PI * ab);
+    const dryLen = r * (2.4 + 5.0 * thr);
+    const abLen = r * 20 * fl * (1 + 0.25 * altK);
+    const len = dryLen + Math.max(0, abLen - dryLen) * abE;
+    const wide = (1 + 0.12 * ab + 0.35 * altK * ab) * (1 + 0.2 * ign);
+    const dry = fa * 0.4 * sstep2(0.12, 1, thr) * (1 - ab);
+    const core = fa * (0.22 * sstep2(0.5, 1, thr) * (1 - ab) + ab * (0.85 + 0.15 * thr));
+    const mantle = fa * Math.pow(ab, 0.8) * (0.75 + 0.25 * thr);
+    const diaSpace = r * 2 * (0.75 + 0.6 * thr + 0.25 * ab) * (1 + 0.9 * altK);
+    const diaCount = (1.5 + 3.5 * thr * ab) * (1 - 0.35 * altK);
+    const diaGain = fa * ab * (0.45 + 0.55 * thr) * (1 - 0.4 * altK);
+    const flow = 60 + 140 * thr + 220 * ab;
+    const gain = 0.62 + 0.38 * night;
+    const halo = fa * ab * (0.1 + 0.9 * night);
+    const haloR = r * 7;
+    return { len, wide, core, mantle, dry, diaGain, diaSpace, diaCount, flow, gain, halo, haloR, visible: core + mantle + dry + halo > 0.003 } as Record<string, number | boolean>;
+  };
+  let diff = 0, cnt = 0;
+  for (const r of [0.34, 0.5, 0.6]) for (const alt of [0, 4000, 12000]) for (const night of [0, 0.5, 1]) for (let t = 0; t <= 1.0001; t += 0.05) for (let a = 0; a <= 1.0001; a += 0.05) {
+    const o = old(r, { throttle: t, ab: a, alt, night }), p = afterburnerParams(r, { throttle: t, ab: a, alt, night }) as unknown as Record<string, number | boolean>;
+    for (const k of Object.keys(o)) { cnt++; if (o[k] !== p[k]) diff++; }
+  }
+  ok(diff === 0, `側面參數和 46.86 不同：${diff}／${cnt} 項`);
+  console.log(`側面不變：著色器 ${SIDE.length} 段雜湊相同、網格前 42 頂點相同、參數 ${cnt} 項逐一相等（差 ${diff}）`);
+}
+
+// ---- 46.87：正後方各層沿軸的位置與半徑 ----
+{
+  const VS = afterburnerMaterial(0.5, false).vertexShader;
+  ok(afterburnerMaterial(0.5, false).fragmentShader.includes(`smoothstep(${REAR_RING_FADE[0].toFixed(1)}, ${REAR_RING_FADE[1].toFixed(1)}, vRz`) && VS.includes(`zc = ${REAR_INNER_Z} * uRad`) && VS.includes('zc = (k + 0.5) * uDiaSpace') && VS.includes(`R = uRad * ${REAR_RING_R0} * (1.0 - ${REAR_RING_SHRINK} * k)`), '頂點著色器的層排法要和 rearLayerLayout 同一組常數');
+  for (const r of [0.34, 0.5, 0.6]) for (const alt of [0, 10000]) for (const t of [0.6, 1]) {
+    const p = afterburnerParams(r, { throttle: t, ab: 1, alt }), L = rearLayerLayout(r, p);
+    const rings = L.filter((l) => l.kind === 'ring'), inner = L[0];
+    ok(L.length === 1 + REAR_RINGS && inner.kind === 'inner' && inner.R === r && inner.z >= 0 && inner.z < 0.1 * r, `r=${r}：噴口內部在出口面、半徑 = 噴流半徑`);
+    ok(rings.every((g, i) => i === 0 || g.z > rings[i - 1].z), `r=${r}：激波鑽石環沿軸往後排`);
+    ok(rings.every((g, i) => Math.abs(g.z - (i + 0.5) * p.diaSpace) < 1e-9), `r=${r}：環在每格鑽石的中央（和側面的馬赫盤同位置）`);
+    ok(rings.every((g, i) => i === 0 || g.R < rings[i - 1].R) && rings.every((g) => g.R > 0.8 * r && g.R < 1.3 * r), `r=${r}：環的半徑各不相同、往後略收（${rings.map((g) => (g.R / r).toFixed(2)).join('、')} 倍噴口半徑）`);
+    ok(rings[0].z - inner.z > 0.5 * r, `r=${r}：第一個環和噴口內部之間要有縱深（視差）`);
+    // 看得到的環：衰減和側面激波鑽石相同，超出焰體尾端的淡掉（和著色器同一條式子）
+    const wOf = (g: { k: number; z: number }) => Math.exp(-(g.k + 0.5) / p.diaCount) * (1 - sstep2(p.diaCount, p.diaCount + 1.2, g.k + 0.5)) * (1 - sstep2(REAR_RING_FADE[0], REAR_RING_FADE[1], g.z / p.len));
+    const lit = rings.filter((g) => wOf(g) > 0.05);
+    ok(lit.length >= 2 && rings.every((g) => g.z < p.len || wOf(g) === 0), `r=${r} alt=${alt} t=${t}：看得到的環 ${lit.length} 個（至少 2 個才有縱深），焰體外的環要全暗`);
+    if (r === 0.5 && t === 1) console.log(`正後方各層（r=0.5、全後燃器、高度 ${alt}）：` + L.map((l) => `${l.kind === 'inner' ? '內部' : '環' + l.k} z=${l.z.toFixed(2)} R=${l.R.toFixed(2)}`).join('、') + `；看得到 ${lit.length} 環，焰長 ${p.len.toFixed(1)} m`);
+  }
+  const p0 = afterburnerParams(0.5, { throttle: 1, ab: 1, alt: 0 }), p1 = afterburnerParams(0.5, { throttle: 1, ab: 1, alt: 10000 });
+  ok(rearLayerLayout(0.5, p1)[1].z > rearLayerLayout(0.5, p0)[1].z * 1.4, '高空時環的間距變大（和側面鑽石一致）');
+}
+
+// ---- 46.87：噴口內部亮度、熱擾動：隨推力、後燃器單調增加，對高度、夜晚連續；慢車為 0 ----
+{
+  let mono = 0, monoAb = 0, jump = 0, visBad = 0;
+  for (const r of [0.34, 0.5]) for (const alt of [0, 5000, 12000]) for (const night of [0, 1]) for (let a = 0; a <= 1.0001; a += 0.05) for (let t = 0; t < 1; t += 0.01) {
+    const P = (tt: number, aa: number) => afterburnerParams(r, { throttle: tt, ab: aa, alt, night });
+    const p = P(t, a), pt = P(t + 0.01, a), pa = P(t, Math.min(1, a + 0.01));
+    if (pt.inner < p.inner - 1e-12 || pt.heat < p.heat - 1e-12) mono++;
+    if (pa.inner < p.inner - 1e-12 || pa.heat < p.heat - 1e-12) monoAb++;
+    if (Math.abs(pt.inner - p.inner) > 0.05 || Math.abs(pa.inner - p.inner) > 0.05) jump++;
+    if (p.inner > 0.01 && !p.visible) visBad++;
+  }
+  ok(mono === 0, `噴口內部亮度要隨推力單調增加（${mono} 處下降）`);
+  ok(monoAb === 0, `噴口內部亮度要隨後燃器單調增加（${monoAb} 處下降）`);
+  ok(jump === 0, `噴口內部亮度要連續（${jump} 處跳動）`);
+  ok(visBad === 0, `噴口內部有亮度時尾焰一定要顯示（${visBad} 處）`);
+  const P = (t: number, a: number, alt = 0, night = 0) => afterburnerParams(0.5, { throttle: t, ab: a, alt, night });
+  ok(P(0, 0).inner === 0 && P(0.1, 0).inner === 0 && P(0, 0).heat === 0, '慢車：噴口內部不亮');
+  ok(P(0.5, 0).inner > 0.05 && P(1, 0).inner > P(0.5, 0).inner && P(1, 1).inner > 2 * P(1, 0).inner, '軍用推力有暗光、後燃器白熱明顯更亮');
+  ok(P(1, 1, 0, 1).inner > P(1, 1, 0, 0).inner && P(1, 1, 10000).inner > P(1, 1, 0).inner, '夜間、高空的噴口內部較顯眼');
+  let wa = 0; for (let y = 0; y < 15000; y += 50) wa = Math.max(wa, Math.abs(P(0.9, 1, y + 1).inner - P(0.9, 1, y).inner) / P(0.9, 1, y).inner);
+  ok(wa < 0.01, `噴口內部亮度對高度連續（每公尺 ${wa}）`);
+  const fa0 = afterburnerParams(0.5, { throttle: 1, ab: 1, alt: 0, flameAlpha: 0 });
+  ok(fa0.inner === 0 && fa0.heat === 0, 'flameAlpha = 0：噴口內部也一起淡掉');
+  console.log(`噴口內部亮度 inner：慢車 ${P(0.1, 0).inner}、半推力 ${P(0.5, 0).inner.toFixed(3)}、軍用 ${P(1, 0).inner.toFixed(3)}、後燃器 ${P(1, 1).inner.toFixed(3)}、夜間後燃器 ${P(1, 1, 0, 1).inner.toFixed(3)}`);
 }
 
 console.log(`後燃器測試：${pass} 項通過，${fail} 項失敗`);
