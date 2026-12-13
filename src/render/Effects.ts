@@ -90,7 +90,7 @@ export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
  *   subPx ：小於 1.5 像素的粒子依面積降透明度（看遠處次像素粒子閃爍是不是主因）
  *   idCol ：每顆粒子依產生序號上色（看是個別粒子跳動，還是整批換層）
  */
-export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false, noUpd: false, noOcc: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean; noUpd: boolean; noOcc: boolean }; })();
+export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false, noUpd: false, noOcc: false, frz: '' }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean; noUpd: boolean; noOcc: boolean; frz: string }; })();
 
 export class ParticlePool {
   private tag: Uint8Array;
@@ -363,11 +363,11 @@ export class ParticlePool {
       const t = 1 - this.life[i] / this.maxLife[i];
       const k = Math.exp(-this.drag[i] * dt);
       this.vel[i * 3] *= k; this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * k + this.rise[i] * dt; this.vel[i * 3 + 2] *= k;
-      this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+      if (!FX_FLK.frz.includes('m')) { this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt; }      // 46.87 診斷 frz m：不移動
       // 擴散：一開始長得快、之後變慢（像真的煙），不是等速變大
       const tg = 1 - (1 - t) * (1 - t);
-      this.size[i] = this.s0[i] + (this.s1[i] - this.s0[i]) * tg;
-      if (!this.flip) this.rot[i * 2] += this.spin[i] * dt;
+      if (!FX_FLK.frz.includes('g')) this.size[i] = this.s0[i] + (this.s1[i] - this.s0[i]) * tg;      // 46.87 診斷 frz g：不變大
+      if (!this.flip && !FX_FLK.frz.includes('r')) this.rot[i * 2] += this.spin[i] * dt;      // 46.87 診斷 frz r：不旋轉
       if (this.flip && this.loopFps) {
         this.rot[i * 2 + 1] = (this.spin[i] + (this.maxLife[i] - this.life[i]) * this.loopFps) % this.frames;
         this.col[i * 4 + 3] = this.a0[i] * Math.min(1, t * 8) * Math.min(1, (1 - t) * 2.5); continue;
@@ -378,7 +378,7 @@ export class ParticlePool {
         const c = Math.min(1, t * 1.4), cr = 1 - c * 0.35, cg = 1 - c * 0.75, cb = 1 - c * 0.92;
         this.col[i * 4] = this.c0[i * 3] * cr; this.col[i * 4 + 1] = this.c0[i * 3 + 1] * cg; this.col[i * 4 + 2] = this.c0[i * 3 + 2] * cb;
         this.col[i * 4 + 3] = this.a0[i] * (1 - t) * (1 - t);
-      } else this.col[i * 4 + 3] = this.a0[i] * (1 - t) * (1 - t * 0.3) * (AZR_FIX.upd ? fadeIn(t * 12) : Math.min(1, t * 12 + 0.25));      // 煙：剛冒出來時淡入一下，不會一出現就是一顆實心的球
+      } else if (FX_FLK.frz.includes('a')) { /* 46.87 診斷 frz a：透明度不變 */ } else this.col[i * 4 + 3] = this.a0[i] * (1 - t) * (1 - t * 0.3) * (AZR_FIX.upd ? fadeIn(t * 12) : Math.min(1, t * 12 + 0.25));      // 煙：剛冒出來時淡入一下，不會一出現就是一顆實心的球
     }
     if (hideAny) for (let i = 0; i < this.n; i++) if (this.tag[i] === 1) this.col[i * 4 + 3] *= ta[1];      // 迷彩漸漸開啟：ANZU 的粒子跟著變淡
     if (FX_FLK.idCol) for (let i = 0; i < this.n; i++) { let h = Math.imul(this.serial[i] ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; this.col[i * 4] = ((h & 255) / 255) * 1.5; this.col[i * 4 + 1] = (((h >>> 8) & 255) / 255) * 1.5; this.col[i * 4 + 2] = Math.min(1.4, (((h >>> 16) & 255) / 255) * 1.5); }      // 46.87 診斷：依產生序號上色（藍色上限 1.4，避開逐格動畫 b > 1.5 的藍白爆炸旗標）
