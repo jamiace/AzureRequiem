@@ -17,7 +17,7 @@ Azure Requiem 後燃器尾焰素材（Blender 5.3，背景模式）
   assets/fx/afterburner_side.webp   512×128  R=核心 G=外焰 B=0（側視積分，u=沿軸 0→1、v=橫向 -2.5R→+2.5R）
   assets/fx/afterburner_noise.webp  256×128  R、G=兩組沿軸可無縫重複的亂流 B=一格激波鑽石（u 可重複）
   assets/fx/afterburner_rear.webp   128×128  R=核心 G=外焰 B=雜訊（從正後方看的積分，範圍 ±2.5R）
-  src/render/afterburnerMesh.ts     看板網格（沿軸的長條＋正後方的圓盤＋機尾光暈），含 UV 與 part 屬性
+  src/render/afterburnerMesh.ts     看板網格（沿軸的長條＋正後方的圓盤＋機尾光暈＋正後方的多層圓盤），含 UV 與 part 屬性
   tools/blender/afterburner/afterburner.blend   原始檔（體積、材質、鏡頭、網格）
   tools/blender/afterburner/preview/*.png       素材預覽（側面、正後方、後方斜角 × 兩種推力）
 長度單位：噴口半徑 R = 1；尾焰長 L = 20（遊戲裡依推力伸縮）。
@@ -29,6 +29,8 @@ argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 ROOT = argv[0] if argv and not argv[0].startswith('--') else os.getcwd()
 DO_PREVIEW = '--no-preview' not in argv
 DO_MAPS = '--no-maps' not in argv
+MESH_ONLY = '--mesh-only' in argv          # 46.87：只重新匯出看板網格（不烘貼圖、不做預覽、不覆寫 .blend）
+if MESH_ONLY: DO_PREVIEW = DO_MAPS = False
 HERE = os.path.join(ROOT, 'tools', 'blender', 'afterburner')
 TMP = os.path.join(HERE, '_tmp')
 os.makedirs(TMP, exist_ok=True)
@@ -320,6 +322,9 @@ if DO_MAPS:
 
 
 # ---------------------------------------------------------------- 看板網格（匯出給遊戲）
+REAR_RINGS = 5      # 【提案】正後方的激波鑽石環層數（全後燃器、海平面約 5 格鑽石；更多格已淡到看不見）
+
+
 def build_billboard_mesh():
     """part 0：沿軸的長條（x = 橫向 -1→1、z = 沿軸 0→1），在頂點著色器裡繞著軸轉向鏡頭
        part 1：正後方的圓盤（四邊形，著色器裡面向鏡頭）；part 2：機尾光暈（四邊形）"""
@@ -336,6 +341,14 @@ def build_billboard_mesh():
         b = len(verts)
         for (qx, qy) in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
             verts.append((qx, qy, 0.0)); uvs.append(((qx + 1) / 2, (qy + 1) / 2)); parts.append(p)
+        faces.append((b, b + 1, b + 2, b + 3))
+    # 46.87：正後方的多層圓盤（part 1，z = 層號；接在最後面，原本的長條、圓盤、光暈頂點編號不變）
+    #   層 1 = 噴口內部（火焰穩定器、渦輪輪廓）；層 2～2+REAR_RINGS-1 = 激波鑽石環（第 0、1、2… 格的馬赫盤）。
+    #   位置、半徑、朝向都在遊戲的頂點著色器裡依推力、高度排（Afterburner.ts）。
+    for lay in range(1, 2 + REAR_RINGS):
+        b = len(verts)
+        for (qx, qy) in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            verts.append((qx, qy, float(lay))); uvs.append(((qx + 1) / 2, (qy + 1) / 2)); parts.append(1)
         faces.append((b, b + 1, b + 2, b + 3))
     me = bpy.data.meshes.new('afterburner_billboard')
     me.from_pydata(verts, [], faces)
@@ -368,7 +381,7 @@ def export_mesh_ts(ob, path):
     for tri in me.loop_triangles: idx += list(tri.vertices)
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write('// 自動產生：tools/blender/afterburner/build_afterburner.py（Blender 的 afterburner_billboard 網格）。不要手改。\n')
-        f.write('// part 0 = 沿軸長條（x 橫向 -1→1、z 沿軸 0→1）；1 = 正後方圓盤；2 = 機尾光暈。\n')
+        f.write('// part 0 = 沿軸長條（x 橫向 -1→1、z 沿軸 0→1）；1 = 正後方圓盤（z = 層號：0 烘焙圓盤、1 噴口內部、2 起激波鑽石環）；2 = 機尾光暈。\n')
         f.write(f'export const AB_POS = new Float32Array({pos});\n')
         f.write(f'export const AB_UV = new Float32Array({uv});\n')
         f.write(f'export const AB_PART = new Float32Array({part});\n')
@@ -377,6 +390,8 @@ def export_mesh_ts(ob, path):
 
 
 export_mesh_ts(bb, os.path.join(ROOT, 'src/render/afterburnerMesh.ts'))
+if MESH_ONLY:
+    print('DONE (mesh only)'); sys.exit(0)
 
 
 # ---------------------------------------------------------------- 預覽（素材本身的樣子，不是遊戲截圖）
