@@ -82,6 +82,16 @@ export const NEAR_FADE = { value: new THREE.Vector2(2, 6) };
  */
 export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
 
+/**
+ * 46.87 診斷（煙塵閃爍，主因未找到）：候選原因的開關，只給 ?azrtest=flick 的量測逐一切換用。預設全關 = 目前的畫法。
+ *   fixDt ：粒子更新改用固定 1/60 秒（看幀時間不均是不是主因）
+ *   noCap ：點精靈大小不夾上限（看近距離大小被夾住、跳變是不是主因）
+ *   oneBand：粒子不依距離切層（看 400／900 m 等分層邊界整批換層是不是主因）
+ *   subPx ：小於 1.5 像素的粒子依面積降透明度（看遠處次像素粒子閃爍是不是主因）
+ *   idCol ：每顆粒子依產生序號上色（看是個別粒子跳動，還是整批換層）
+ */
+export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean }; })();
+
 export class ParticlePool {
   private tag: Uint8Array;
   /** 46.82：產生序號（排序同分時的穩定次序；粒子死亡被搬動時跟著搬） */
@@ -92,7 +102,7 @@ export class ParticlePool {
   private vel: Float32Array; private life: Float32Array; private maxLife: Float32Array; private c0: Float32Array;
   private s0: Float32Array; private s1: Float32Array; private a0: Float32Array; private drag: Float32Array; private rise: Float32Array;
   private geo = new THREE.BufferGeometry();
-  uniforms = { uScale: { value: 600 }, uMin: { value: 1 }, uMax: { value: 320 }, uNearFade: NEAR_FADE, tPuff: { value: null as THREE.Texture | null },
+  uniforms = { uScale: { value: 600 }, uMin: { value: 1 }, uMax: { value: 320 }, uNearFade: NEAR_FADE, uFlk: { value: new THREE.Vector2(0, 0) }, tPuff: { value: null as THREE.Texture | null },
     uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.6, 0.6, 0.6) } };
   /** 火：顏色隨時間由白熱 → 橘 → 暗紅（冷卻） */
   cools = false;
@@ -129,14 +139,16 @@ export class ParticlePool {
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       defines: flip ? { FLIP: '', 'FLIP_NEXT(c)': flip.loop ? `mod((c) + 1.0, ${flip.frames.toFixed(1)})` : `min((c) + 1.0, ${(flip.frames - 1).toFixed(1)})`, GRID: flip.grid.toFixed(1), GRIDY: (flip.gridY || flip.grid).toFixed(1), ...(flip.aspect ? { ASPECT: flip.aspect.toFixed(3) } : {}), ...(additive ? { FLIP_ADD: '' } : {}) } : additive ? { ADDITIVE: '' } : {},
-      vertexShader: `attribute vec4 aColor; attribute float aSize; attribute vec2 aRot; uniform float uScale; uniform float uMin; uniform float uMax; uniform vec2 uNearFade;
+      vertexShader: `attribute vec4 aColor; attribute float aSize; attribute vec2 aRot; uniform float uScale; uniform float uMin; uniform float uMax; uniform vec2 uNearFade; uniform vec2 uFlk;
         varying vec4 vColor; varying vec2 vRot; varying float vCell;
         ${CURV_GLSL}
         void main(){ vColor = aColor; vRot = vec2(cos(aRot.x), sin(aRot.x)); vCell = aRot.y; vec4 mv = curveMV(modelViewMatrix * vec4(position, 1.0));
           float want = aSize * uScale / max(-mv.z, 1.0);
-          gl_PointSize = clamp(want, uMin, uMax);
+          float capPx = uFlk.y > 0.5 ? 8192.0 : uMax;      // 46.87 診斷 noCap
+          gl_PointSize = clamp(want, uMin, capPx);
           // 貼近鏡頭的煙霧／水花：畫面上的大小有上限，超過上限的部分改成變淡（不然鏡頭前會疊出一塊塊不透明的方塊）
-          if (want > uMax) vColor.a *= max(0.2, uMax / want);
+          if (want > capPx) vColor.a *= max(0.2, capPx / want);
+          if (uFlk.x > 0.5 && want < 1.5) vColor.a *= (want * want) / 2.25;      // 46.87 診斷 subPx：次像素粒子依面積變淡
           // 第 41.86 版：貼近鏡頭的煙、火淡掉。機鼻鏡頭（鏡頭在機頭前 6 m）：12～30 m 內淡掉——發射飛彈時尾煙與尾焰從鏡頭正前方掠過，
           //   整個畫面被一團白煙蓋住，看起來像飛彈一射出就爆炸；追擊鏡頭（離自機只有 15～22 m）只淡掉 2～6 m 內的，自己的後燃器與冒煙照常看得到
           vColor.a *= smoothstep(uNearFade.x, uNearFade.y, -mv.z);
@@ -210,6 +222,7 @@ export class ParticlePool {
     const sortHook = (r: THREE.WebGLRenderer, _s: THREE.Scene, cam: THREE.Camera) => { this.sortFor(r, cam); };
     for (const pt of this.bands) pt.onBeforeRender = sortHook as any;
     this.points.onBeforeRender = (r, _s, cam) => {
+      this.uniforms.uFlk.value.set(FX_FLK.subPx ? 1 : 0, FX_FLK.noCap ? 1 : 0);
       this.sortFor(r, cam);
       this.uniforms.uSunV.value.copy(SMOKE_LIGHT.sunW).transformDirection(cam.matrixWorldInverse);
       this.uniforms.uSunCol.value.copy(SMOKE_LIGHT.sun); this.uniforms.uAmb.value.copy(SMOKE_LIGHT.amb);
@@ -244,7 +257,7 @@ export class ParticlePool {
     for (let i = 0; i < n; i++) {
       const x = P[i * 3] - cx, y = P[i * 3 + 1] - cy, z = P[i * 3 + 2] - cz;
       const horizontal = x * x + z * z;
-      const band = fxBand2(horizontal + y * y);
+      const band = FX_FLK.oneBand ? 0 : fxBand2(horizontal + y * y);
       cnt[band]++;
       if (this.additive) {
         keys[i] = band;
@@ -311,6 +324,7 @@ export class ParticlePool {
   }
 
   update(dt: number) {
+    if (FX_FLK.fixDt && dt > 0) dt = 1 / 60;      // 46.87 診斷
     const ta = FX_TAG.alpha, hideAny = ta[1] < 1;
     if (ta[1] <= 0) for (let i = 0; i < this.n; i++) if (this.tag[i] === 1) this.life[i] = 0;      // ANZU 完全隱形：它的煙、火、爆炸全部清掉
     for (let i = 0; i < this.n; i++) {
@@ -359,6 +373,7 @@ export class ParticlePool {
       } else this.col[i * 4 + 3] = this.a0[i] * (1 - t) * (1 - t * 0.3) * (AZR_FIX.upd ? fadeIn(t * 12) : Math.min(1, t * 12 + 0.25));      // 煙：剛冒出來時淡入一下，不會一出現就是一顆實心的球
     }
     if (hideAny) for (let i = 0; i < this.n; i++) if (this.tag[i] === 1) this.col[i * 4 + 3] *= ta[1];      // 迷彩漸漸開啟：ANZU 的粒子跟著變淡
+    if (FX_FLK.idCol) for (let i = 0; i < this.n; i++) { let h = Math.imul(this.serial[i] ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; this.col[i * 4] = ((h & 255) / 255) * 1.5; this.col[i * 4 + 1] = (((h >>> 8) & 255) / 255) * 1.5; this.col[i * 4 + 2] = Math.min(1.4, (((h >>> 16) & 255) / 255) * 1.5); }      // 46.87 診斷：依產生序號上色（藍色上限 1.4，避開逐格動畫 b > 1.5 的藍白爆炸旗標）
     this.geo.setDrawRange(0, this.n); for (const b of this.bands) b.geometry.setDrawRange(0, 0);      // 排序前的預設（排序時再切成三段）
     this.upN = this.n;
     // 第 41.28 版：只上傳用到的那一段（原本每幀把整個容量的緩衝區全部重傳，幾千個粒子 × 四種資料，大部分是空的）
