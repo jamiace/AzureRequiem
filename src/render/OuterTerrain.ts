@@ -14,6 +14,7 @@ import { U_OC } from './seaMask';
 import { freeTexAfterUpload } from './freeCpu';
 import builtPng from '../../assets/terrain/d03/outer_built.png';
 import { SHIMEN, inShimen, SH_X0, SH_Z0, SH_X1, SH_Z1 } from '../world/d03Shimen';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 46.07（導演：整張地圖都要細部）：第三關外圈（本體 ±64.8 km 以外、到 ±194.4 km）的細部地形畫面。
@@ -203,6 +204,7 @@ export class OuterTerrain {
             // 46.28：港區高桿燈、岸橋的地面光圈（照亮地面本身的顏色）
             totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.74) * d3PortLt(vOW) * 0.85 * uD3Lamp;
           }`);
+      burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
     };
     m.toneMapped = false;
     this.prep(m);

@@ -3,6 +3,7 @@ import { F32 } from './f32';
 import { OCOAST, outerCoastDist } from '../world/d03OuterCoast';
 import { OWAT, outerInlandDist, owatAt } from '../world/d03OuterWater';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 46.19：外圈（本體 ±64.8 km 以外）的護岸。外圈地形在真實海岸線（d03OuterCoast）逐像素切掉海側，切口下面是空的；
@@ -57,6 +58,7 @@ export class OuterCoastWalls {
         { vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz); reflectedLight.indirectDiffuse += 1.6 * getHemisphereLightIrradiance(hemisphereLights[0], upV) * BRDF_Lambert(material.diffuseColor); }
         #endif`).replace('#include <color_fragment>',
         '#include <color_fragment>\n { float sN = fract(sin(dot(floor(vWallXZ / 3.0), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= vec3(0.5, 0.49, 0.47) * (0.9 + 0.18 * sN) * mix(0.55, 1.0, smoothstep(0.2, 2.2, vWallY)); }');
+      burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
     };
     m.toneMapped = false; prep(m);
     this.mesh = new THREE.Mesh(g, m); this.mesh.name = inland ? 'outerInlandWall03' : 'outerCoastWall03'; this.mesh.layers.enable(2);

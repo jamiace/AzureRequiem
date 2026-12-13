@@ -7,6 +7,7 @@ import { D03_RES, D03_DAMS, D03Dam } from '../world/d03Reservoirs';
 import { EXTRA_TOP } from './Buildings';
 import { fillDamLine } from '../world/d03ResFlat';
 import { U_D3LAMP } from './d03Tex';
+import { burnGroundPatch } from '../world/treeBurn';
 
 /**
  * 46.18（使用者：石門、翡翠水庫要有壩、溢洪道、水面）：
@@ -221,7 +222,7 @@ export class Reservoirs03 {
       }
       if (!pos.length) continue;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
-      const rm = new THREE.MeshLambertMaterial({ color: 0x55575a, side: THREE.DoubleSide }); prep(rm);
+      const rm = new THREE.MeshLambertMaterial({ color: 0x55575a, side: THREE.DoubleSide }); rm.onBeforeCompile = (sh) => { burnGroundPatch(sh); }; prep(rm);      // 46.xx：壩頂道路也套核爆焦土
       const mesh = new THREE.Mesh(g, rm); mesh.name = 'damRoad_' + D.name; this.group.add(mesh);
     }
     for (const D of D03_DAMS) { if (D.kind === 'fill') continue; const g = damGeometry(D); if (!g) continue; g.computeVertexNormals(); geos.push(g); const mesh = new THREE.Mesh(g, dm); mesh.name = 'dam_' + D.name; this.group.add(mesh); }
