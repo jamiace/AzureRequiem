@@ -5,6 +5,8 @@ import { Q_CELL, Q_T, Q_G, Q_I0, Q_J0, Q_NI, Q_NJ, Q_BOX, Q_GAIN } from '../worl
 import { Q_URLS, Q_TIER } from './d03Photo17Urls';
 import { PHOTO_CELLS, PHOTO_T, PHOTO_G } from '../world/d03PhotoMeta';
 import { PHOTO_URLS } from './d03PhotoUrls';
+import { AZR_FIX } from './azrFix';
+import { photoUploadPlan, fillRows, mipKindOf } from './photoMipFill';
 import { F_I0, F_J0, F_NI, F_NJ, F_URLS } from './d03PhotoFarUrls';
 
 /**
@@ -18,7 +20,8 @@ import { F_I0, F_J0, F_NI, F_NJ, F_URLS } from './d03PhotoFarUrls';
  *       範圍＝分區規劃（tools/d03_tiers/z18.py）。塊內 0.5 m 範圍以外已換成底下那一級的 z17 內容、交界往內 40 m 漸變，
  *       色彩對齊 z17（畫面上乘同一個 Q_GAIN），所以著色器不用再知道範圍：有載入的塊直接蓋上去。外圈的塊在 assets_local/photo_tiers（p_*）。
  *   - 1.1 m 市區（z17 q_*，4,032 m 一塊 2048²）、2.2 m 郊區（同一塊只留 mip 1 以下＝1024² 的 r_*，資料和 z17 的 mip 1 完全相同）：
- *       同一個 5×5 視窗。郊區塊放進陣列層的 mip 1 以下，著色器把取樣的最細層夾在 mip 1（mip 0 是舊資料，不會被讀到）。
+ *       同一個 5×5 視窗。郊區塊放進陣列層的 mip 1 以下，著色器把取樣的最細層夾在 mip 1。
+ *       （46.87：原本以為這樣讀不到 mip 0 的舊資料，但非等向過濾仍會讀到；現在 mip 0 也寫成同一塊放大的內容，見 place）
  *       相鄰格等級不同時，較細的一側在靠近交界 400 m 內逐漸夾到對面的等級（交界兩側同一份資料、同樣清晰度，看不到硬邊）。
  *   - 4 m 山區、農地（以及所有陸地的遠景）：遠景層 f_*，16,128 m（4×4 個 z17 格）一塊 2048²，另一個 5×5 視窗；
  *       z17 視窗外（8 km 外）不再直接淡回 10 m 衛星底色，到約 30 km 才淡出。資料是 z17 的 mip 2（同一份顏色）。
@@ -239,10 +242,17 @@ function syncBits(S: Stream) {
  * 46.57（記憶體）：陣列第一次上傳只傳全 0（d03Tex 各層共用同一塊全 0 的記憶體，傳完就丟），不再在 CPU 端留 66 層的鏡像；
  *   在那之前讀到的塊先排隊，第一次上傳後那一幀全部傳完（讀取畫面），之後照舊每幀 4 MB。
  *   2.2 m 郊區塊（1024²）的第 l 層放到陣列的第 l + 1 層。
+ * 46.87（導演 ⑧：斜看山體顯示成城鎮航照）：陣列層是環形重用的，郊區塊原本不寫 mip 0，留著上一塊（常是市區）的舊內容；
+ *   非等向過濾時 GPU 的 LOD 會比著色器 d3TexMin 夾住的低將近 1 級，斜看就混到舊 mip 0。
+ *   現在放新塊時該層所有 mip 都寫：缺的 mip 0 用同一塊 mip 1 在壓縮區塊上直接 2 倍最近鄰放大（photoMipFill），
+ *   分條在 pumpJobs 裡才產生（每幀最多 FILL_PER_FRAME 條，BC7 一條 256 列＝512 KB、約 3 ms），和其他條一樣計入每幀 4 MB。
+ *   主控台 window.__azrFix.mipfill = false 回到舊行為（之後放的塊才生效）。
  */
 let rdr: THREE.WebGLRenderer | null = null, glFmt = 0, mirrorFreed = false, burst = false;
 const STRIP_ROWS = 256;
-type Job = { S: Stream; k: number; key: number; L: number; gen: number; level: number; y0: number; rows: number; data: Uint8Array; last: boolean };
+/** 46.87【提案】：每幀最多產生幾條補出來的 mip（CPU 約 3 ms／條）；讀取畫面（burst）不限 */
+const FILL_PER_FRAME = 1;
+type Job = { S: Stream; k: number; key: number; L: number; gen: number; level: number; y0: number; rows: number; data: Uint8Array | null; make: (() => Uint8Array) | null; last: boolean };
 const jobs: Job[] = [];
 const slotGen = new Int32Array(128);
 export function photoStreamRenderer(r: THREE.WebGLRenderer) {
@@ -265,15 +275,22 @@ function place(S: Stream, key: number, t: THREE.CompressedTexture) {
   S.slotKey[k] = -1; syncBits(S);      // 這層原本那塊一定已在視窗外（著色器不會用到），先清再寫
   const gen = ++slotGen[L];
   for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].L === L) jobs.splice(i, 1);
-  // 4×4 區塊格式：一列區塊的位元組 = 該層大小 ÷ 區塊列數
+  // 4×4 區塊格式：一列區塊的位元組 = 該層大小 ÷ 區塊列數。46.87：lo > 0 的塊，陣列 0…lo−1 層也排進去（由第 lo 層放大補滿）
   const H0 = (arr.image as any).height, q: Job[] = [];
-  for (let l = lo; l < nMip; l++) {
-    const h = Math.max(1, H0 >> l), br = Math.ceil(h / 4), rowB = mipLen[l] / br, src = mm[l - lo].data as Uint8Array;
-    if (rowB !== Math.floor(rowB)) { q.length = 0; break; }
-    for (let y = 0; y < h; y += STRIP_ROWS) {
-      const rows = Math.min(STRIP_ROWS, h - y), b0 = (y / 4) * rowB, b1 = Math.ceil((y + rows) / 4) * rowB;
-      q.push({ S, k, key, L, gen, level: l, y0: y, rows, data: src.subarray(b0, b1), last: false });
-    }
+  const plan = photoUploadPlan(lo, nMip, H0, mipLen, STRIP_ROWS, AZR_FIX.mipfill !== false) || [];
+  const kind = mipKindOf(fmt), full = new Map<number, Uint8Array>();
+  /** 陣列第 l 層的整層資料：塊檔有的直接用，沒有的由第 l + 1 層放大（只有 lo ≥ 2 才會整層產生中間層） */
+  const levelData = (l: number): Uint8Array => {
+    if (l >= lo) return mm[l - lo].data as Uint8Array;
+    let d = full.get(l);
+    if (!d) { const pw = Math.max(1, H0 >> (l + 1)), pb = Math.ceil(pw / 4); d = fillRows(levelData(l + 1), pb, pb, mipLen[l + 1] / (pb * pb), kind, 0, 2 * pb); full.set(l, d); }
+    return d;
+  };
+  for (const s of plan) {
+    if (!s.fill) { q.push({ S, k, key, L, gen, level: s.level, y0: s.y0, rows: s.rows, data: levelData(s.level).subarray(s.b0, s.b1), make: null, last: false }); continue; }
+    const pw = Math.max(1, H0 >> (s.level + 1)), pb = Math.ceil(pw / 4), l1 = s.level + 1;
+    const make = () => fillRows(levelData(l1), pb, pb, mipLen[l1] / (pb * pb), kind, s.y0 / 4, Math.ceil((s.y0 + s.rows) / 4));
+    q.push({ S, k, key, L, gen, level: s.level, y0: s.y0, rows: s.rows, data: null, make, last: false });
   }
   if (q.length) { q[q.length - 1].last = true; jobs.push(...q); }
   t.dispose();      // 只放掉 three.js 這邊的記錄；分條資料留在 jobs 裡，傳完就沒人引用
@@ -286,14 +303,16 @@ function pumpJobs() {
   const gl = rdr.getContext() as WebGL2RenderingContext, st: any = rdr.state;
   const W0 = (arr.image as any).width;
   st.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-  let bytes = 0;
+  let bytes = 0, fills = 0;
   const cap = burst ? Infinity : 4 << 20;
   while (jobs.length && bytes < cap) {
+    if (slotGen[jobs[0].L] !== jobs[0].gen) { jobs.shift(); continue; }      // 這層已換別的塊
+    if (jobs[0].make && !burst && fills >= FILL_PER_FRAME) break;      // 46.87：補 mip 的 CPU 時間另外節流，留到下一幀（不跳過：「最後一條」才打開位元，順序不能亂）
     const j = jobs.shift()!;
-    if (slotGen[j.L] !== j.gen) continue;
+    if (j.make) { j.data = j.make(); j.make = null; fills++; }
     const w = Math.max(1, W0 >> j.level);
-    gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, j.level, 0, j.y0, j.L, w, j.rows, 1, glFmt, j.data);
-    bytes += j.data.length;
+    gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, j.level, 0, j.y0, j.L, w, j.rows, 1, glFmt, j.data!);
+    bytes += j.data!.length;
     if (j.last && inWin(j.S, j.key)) { j.S.slotKey[j.k] = j.key; syncBits(j.S); }
   }
   if (!jobs.length) burst = false;

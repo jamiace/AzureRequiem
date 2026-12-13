@@ -10,11 +10,14 @@
  *   aaSplit：TAA 不作用在體積雲蓋住的像素（不混歷史、不抖動重新取樣、不銳化）
  *   bil  ：46.85 場景表面旁有後方的雲時，雲改用依深度的雙邊加權（只用表面前方的格子）＋不透明度上限（背景有雲時山的輪廓不再成方塊）
  *   shSnap：46.85 雲影圖沒重畫的那一幀，沿用圖畫出來時的分段矩陣（快速轉鏡頭時整片雲不再亮暗閃）
+ *   mipfill：46.87 航照陣列放新塊時該層所有 mip 都寫（2.2 m 郊區塊的 mip 0 用 mip 1 放大補滿，不留上一塊的城鎮航照）；
+ *            false＝舊行為（只傳 mip 1 以下）。只影響之後放進陣列的塊：切換後飛離再飛回、或重新進關比較
  */
-export type AzrFix = { up: boolean; hist: boolean; occ: boolean; sort: boolean; pool: boolean; upd: boolean; aaSplit: boolean; shSnap: boolean; bil: boolean };
+export type AzrFix = { up: boolean; hist: boolean; occ: boolean; sort: boolean; pool: boolean; upd: boolean; aaSplit: boolean; shSnap: boolean; bil: boolean; mipfill: boolean };
 const g: any = typeof globalThis !== 'undefined' ? globalThis : {};
-export const AZR_FIX: AzrFix = g.__azrFix || (g.__azrFix = { up: true, hist: true, occ: true, sort: true, pool: true, upd: true, aaSplit: true, shSnap: true, bil: true });
+export const AZR_FIX: AzrFix = g.__azrFix || (g.__azrFix = { up: true, hist: true, occ: true, sort: true, pool: true, upd: true, aaSplit: true, shSnap: true, bil: true, mipfill: true });
 if (AZR_FIX.shSnap === undefined) AZR_FIX.shSnap = true;
 if (AZR_FIX.bil === undefined) AZR_FIX.bil = true;
+if (AZR_FIX.mipfill === undefined) AZR_FIX.mipfill = true;
 /** 46.82 診斷：最近 240 次 Effects.update 的 dt（看相鄰幀的 dt 有沒有交替：0／兩倍） */
 export const FX_DT_LOG: number[] = g.__azrFxDt || (g.__azrFxDt = []);
