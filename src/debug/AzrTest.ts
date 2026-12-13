@@ -550,8 +550,27 @@ async function flickTest(g: any, W: any, out: any) {
     picked.push({ x, z, slots: v.sort((a, b) => Math.hypot(D.at[a * 3] - x, D.at[a * 3 + 2] - z) - Math.hypot(D.at[b * 3] - x, D.at[b * 3 + 2] - z)).slice(0, 3) });
     if (picked.length === 3) break;
   }
-  const VARS: [string, Partial<typeof FX_FLK>][] = [['base', {}], ['fixDt', { fixDt: true }], ['noCap', { noCap: true }], ['oneBand', { oneBand: true }], ['subPx', { subPx: true }]];
-  const setVar = (v: Partial<typeof FX_FLK>) => { FX_FLK.fixDt = !!v.fixDt; FX_FLK.noCap = !!v.noCap; FX_FLK.oneBand = !!v.oneBand; FX_FLK.subPx = !!v.subPx; FX_FLK.idCol = !!v.idCol; };
+  // 46.87：still = 世界時間停住（粒子、模擬都不動，鏡頭固定）只重畫同一個狀態（審查文件 §14.2 P0）：這時還量得到的閃爍來自繪製端（雲遮擋取樣、抖動、排序），不是模擬或 dt
+  type Var = Partial<typeof FX_FLK> & { still?: boolean };
+  const VARS: [string, Var][] = [['base', {}], ['still', { still: true }], ['fixDt', { fixDt: true }], ['noCap', { noCap: true }], ['oneBand', { oneBand: true }], ['subPx', { subPx: true }]];
+  const ts0 = g.debug.timeScale;
+  const setVar = (v: Var) => { FX_FLK.fixDt = !!v.fixDt; FX_FLK.noCap = !!v.noCap; FX_FLK.oneBand = !!v.oneBand; FX_FLK.subPx = !!v.subPx; FX_FLK.idCol = !!v.idCol; g.debug.timeScale = v.still ? 0 : ts0; };
+  // 每幀的粒子統計（審查文件 §14.3）：活躍數、出生數、被夾到上限／小於 1.5 像素的顆數、和上一幀相比畫的順序變了幾格
+  const pools = ['smoke', 'skirt', 'wisp'].map((k) => [k, g.fx[k]] as [string, any]).filter(([, p]) => p);
+  const prevOrder = new Map<string, Uint32Array>(), prevSerial = new Map<string, number>();
+  const poolStat = () => {
+    const cam = c.camera as THREE.PerspectiveCamera, e = cam.matrixWorldInverse.elements, res: any = {};
+    for (const [k, p] of pools) {
+      const n = p.n, P = p.pos as Float32Array, S = p.size as Float32Array, sc = p.uniforms.uScale.value, mx = p.uniforms.uMax.value; let cap = 0, sub = 0;
+      for (let i = 0; i < n; i++) { const z = -(e[2] * P[i * 3] + e[6] * P[i * 3 + 1] + e[10] * P[i * 3 + 2] + e[14]); const want = S[i] * sc / Math.max(z, 1); if (want > mx) cap++; else if (want < 1.5) sub++; }
+      const ord = p.order as Uint32Array, po = prevOrder.get(k); let chg = 0; if (po) for (let i = 0; i < n; i++) if (ord[i] !== po[i]) chg++;
+      prevOrder.set(k, ord.slice(0, n));
+      const sn = p.serialN as number, born = sn - (prevSerial.get(k) ?? sn); prevSerial.set(k, sn);
+      res[k] = [n, born, cap, sub, chg];
+    }
+    return res;
+  };
+  const statAvg = (list: any[]) => { const o: any = {}; for (const [k] of pools) { const a = list.map((x) => x[k]).filter(Boolean); if (!a.length) continue; const m = (j: number) => +(a.reduce((s3: number, x: number[]) => s3 + x[j], 0) / a.length).toFixed(1); o[k] = { n: m(0), born: m(1), capped: m(2), subPx: m(3), orderChg: m(4) }; } return o; };
   const WIN = Number(Q.get('win') || 90);
   out.flick = [];
   const dists: [string, number][] = [['near', 350], ['mid', 1100], ['far', 3000]];
@@ -575,9 +594,9 @@ async function flickTest(g: any, W: any, out: any) {
     const order = [...VARS, ...[...VARS].reverse()];
     for (const [vn, vv] of order) {
       setVar(vv); await frames(3);      // 切換後先讓 3 格過去（排序、上傳都換成新的）
-      const r = await frames(WIN), m = metric(r.L, base);
+      const st: any[] = []; const r = await frames(WIN, () => st.push(poolStat())), m = metric(r.L, base);
       const dtA = r.dt.slice(1), dtMean = dtA.reduce((a, b) => a + b, 0) / Math.max(1, dtA.length), dtSd = Math.sqrt(dtA.reduce((a, b) => a + (b - dtMean) ** 2, 0) / Math.max(1, dtA.length));
-      (row.vars[vn] ||= []).push({ ...m, t: +(sim.time - s0).toFixed(1), dtMean: +dtMean.toFixed(1), dtSd: +dtSd.toFixed(1), dtMax: Math.max(...dtA) });
+      (row.vars[vn] ||= []).push({ ...m, pools: statAvg(st.slice(1)), t: +(sim.time - s0).toFixed(1), dtMean: +dtMean.toFixed(1), dtSd: +dtSd.toFixed(1), dtMax: Math.max(...dtA) });
     }
     if (nm === 'mid') {      // 依序號上色：個別粒子跳動，還是整批換層
       setVar({ idCol: true }); await frames(3);
@@ -589,5 +608,5 @@ async function flickTest(g: any, W: any, out: any) {
     out.flick.push(row);
     console.info('[flick]', nm, row.summary);
   }
-  setVar({}); post.render = orig; c.update = u0;
+  setVar({}); g.debug.timeScale = ts0; post.render = orig; c.update = u0;
 }

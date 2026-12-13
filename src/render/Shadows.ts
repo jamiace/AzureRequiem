@@ -122,14 +122,18 @@ export class PlanarShadows {
     cam.up.set(0, 1, 0); if (Math.abs(L.y) > 0.98) cam.up.set(0, 0, -1);
     cam.lookAt(ac.pos); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     const parent = group.parent, vis = fx.map((o) => o.visible);
-    for (const o of fx) o.visible = false;
-    this.rtScene.add(group);
-    const prevT = r.getRenderTarget(), prevC = r.getClearColor(_col), prevA = r.getClearAlpha(), prevAuto = r.autoClear;
-    r.setRenderTarget(it.rt); r.setClearColor(0x000000, 0); r.autoClear = true; r.clear();
-    r.render(this.rtScene, cam);
-    r.setRenderTarget(prevT); r.setClearColor(prevC, prevA); r.autoClear = prevAuto;
-    if (parent) parent.add(group); else this.rtScene.remove(group);
-    fx.forEach((o, i) => { o.visible = vis[i]; });
+    const prevT = r.getRenderTarget(), prevC = r.getClearColor(_col).clone(), prevA = r.getClearAlpha(), prevAuto = r.autoClear;
+    // 46.87：改過的狀態（隱藏的物件、父節點、繪製目標、清除色）一定還原，中途出錯也一樣（否則飛機永久少一塊或掛在剪影場景）
+    try {
+      for (const o of fx) o.visible = false;
+      this.rtScene.add(group);
+      r.setRenderTarget(it.rt); r.setClearColor(0x000000, 0); r.autoClear = true; r.clear();
+      r.render(this.rtScene, cam);
+    } finally {
+      r.setRenderTarget(prevT); r.setClearColor(prevC, prevA); r.autoClear = prevAuto;
+      if (parent) parent.add(group); else this.rtScene.remove(group);
+      fx.forEach((o, i) => { o.visible = vis[i]; });
+    }
     return R;
   }
 
