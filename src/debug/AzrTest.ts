@@ -554,9 +554,10 @@ async function flickTest(g: any, W: any, out: any) {
   // 46.87：still = 世界時間停住（粒子、模擬都不動，鏡頭固定）只重畫同一個狀態（審查文件 §14.2 P0）：這時還量得到的閃爍來自繪製端（雲遮擋取樣、抖動、排序），不是模擬或 dt
   type Var = Partial<typeof FX_FLK> & { still?: boolean };
   const VARS: [string, Var][] = Q.get('vars') === 'all' ? [['base', {}], ['still', { still: true }], ['fixDt', { fixDt: true }], ['noCap', { noCap: true }], ['oneBand', { oneBand: true }], ['subPx', { subPx: true }]]
-    : [['base', {}], ['still', { still: true }], ['noSort', { noSort: true }], ['noBirth', { noBirth: true }], ['both', { noSort: true, noBirth: true }]];
+    : Q.get('vars') === 'sb' ? [['base', {}], ['still', { still: true }], ['noSort', { noSort: true }], ['noBirth', { noBirth: true }], ['both', { noSort: true, noBirth: true }]]
+    : [['base', {}], ['still', { still: true }], ['noUpd', { noUpd: true }], ['noOcc', { noOcc: true }], ['updOcc', { noUpd: true, noOcc: true }]];
   const ts0 = g.debug.timeScale;
-  const setVar = (v: Var) => { FX_FLK.fixDt = !!v.fixDt; FX_FLK.noCap = !!v.noCap; FX_FLK.oneBand = !!v.oneBand; FX_FLK.subPx = !!v.subPx; FX_FLK.idCol = !!v.idCol; FX_FLK.noSort = !!v.noSort; FX_FLK.noBirth = !!v.noBirth; g.debug.timeScale = v.still ? 0 : ts0; };
+  const setVar = (v: Var) => { FX_FLK.fixDt = !!v.fixDt; FX_FLK.noCap = !!v.noCap; FX_FLK.oneBand = !!v.oneBand; FX_FLK.subPx = !!v.subPx; FX_FLK.idCol = !!v.idCol; FX_FLK.noSort = !!v.noSort; FX_FLK.noBirth = !!v.noBirth; FX_FLK.noUpd = !!v.noUpd; FX_FLK.noOcc = !!v.noOcc; g.debug.timeScale = v.still ? 0 : ts0; };
   // 每幀的粒子統計（審查文件 §14.3）：活躍數、出生數、被夾到上限／小於 1.5 像素的顆數、和上一幀相比畫的順序變了幾格
   const pools = ['smoke', 'skirt', 'wisp'].map((k) => [k, g.fx[k]] as [string, any]).filter(([, p]) => p);
   const prevOrder = new Map<string, Uint32Array>(), prevSerial = new Map<string, number>();

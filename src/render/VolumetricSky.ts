@@ -1898,7 +1898,7 @@ void main() {
     {
       const ov = this.clouds ? this.clouds.atmosphereOverlay : null;
       FX_CLOUD.tCloudOv.value = ov && ov.map ? ov.map : null;
-      FX_CLOUD.uCloudOn.value = FX_CLOUD.tCloudOv.value ? 1 : 0;
+      FX_CLOUD.uCloudOn.value = FX_CLOUD.tCloudOv.value && !(globalThis as any).__azrFlk?.noOcc ? 1 : 0;      // 46.87 診斷 noOcc：特效不做雲遮擋
       try { FX_CLOUD.tCloudDV.value = this.clouds.cloudsPass.currentRenderTarget.depthVelocity || null; } catch { FX_CLOUD.tCloudDV.value = null; }
       FX_CLOUD.uCloudDepthReady.value = FX_CLOUD.tCloudDV.value ? 1 : 0;
       FX_CLOUD.uFxOccStable.value = AZR_FIX.occ ? 1 : 0; NK_UP.value = AZR_FIX.up ? 1 : 0; NK_HIST.value = AZR_FIX.hist ? 1 : 0; NK_SHSNAP.value = AZR_FIX.shSnap ? 1 : 0; NK_BIL.value = AZR_FIX.bil ? 1 : 0; NK_PROJ.value.set(cam.projectionMatrix.elements[0], cam.projectionMatrix.elements[5]);      // 46.82：A/B 開關

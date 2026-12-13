@@ -90,7 +90,7 @@ export const FX_TAG = { cur: 0, alpha: new Float32Array([1, 1]) };
  *   subPx ：小於 1.5 像素的粒子依面積降透明度（看遠處次像素粒子閃爍是不是主因）
  *   idCol ：每顆粒子依產生序號上色（看是個別粒子跳動，還是整批換層）
  */
-export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean }; })();
+export const FX_FLK = (() => { const g: any = typeof globalThis !== 'undefined' ? globalThis : {}; return (g.__azrFlk ||= { fixDt: false, noCap: false, oneBand: false, subPx: false, idCol: false, noSort: false, noBirth: false, noUpd: false, noOcc: false }) as { fixDt: boolean; noCap: boolean; oneBand: boolean; subPx: boolean; idCol: boolean; noSort: boolean; noBirth: boolean; noUpd: boolean; noOcc: boolean }; })();
 
 export class ParticlePool {
   private tag: Uint8Array;
@@ -332,6 +332,7 @@ export class ParticlePool {
 
   update(dt: number) {
     if (FX_FLK.fixDt && dt > 0) dt = 1 / 60;      // 46.87 診斷
+    if (FX_FLK.noUpd) dt = 0;      // 46.87 診斷 noUpd：粒子整個停住（位置、大小、透明度都不變），世界其他部分照常跑
     const ta = FX_TAG.alpha, hideAny = ta[1] < 1;
     if (ta[1] <= 0) for (let i = 0; i < this.n; i++) if (this.tag[i] === 1) this.life[i] = 0;      // ANZU 完全隱形：它的煙、火、爆炸全部清掉
     for (let i = 0; i < this.n; i++) {
