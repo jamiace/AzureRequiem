@@ -1,0 +1,4212 @@
+{
+  "CMD-A01L": {
+    "w": "J1",
+    "en": "Lumen Flight, attack my target!",
+    "zh": "Lumen 小隊，攻擊我指定的目標！"
+  },
+  "CMD-A02L": {
+    "w": "J1",
+    "en": "Lumen Flight, concentrate your fire!",
+    "zh": "Lumen 全機，集中火力！"
+  },
+  "CMD-A03": {
+    "w": "J1",
+    "en": "Focus on the lead bandit!",
+    "zh": "集中攻擊領頭敵機！"
+  },
+  "CMD-A04": {
+    "w": "J1",
+    "en": "New target. Engage the next bandit!",
+    "zh": "更換目標，攻擊下一架！"
+  },
+  "CMD-A05": {
+    "w": "J1",
+    "en": "Stay on that target!",
+    "zh": "持續咬住那個目標！"
+  },
+  "CMD-C01L": {
+    "w": "J1",
+    "en": "Lumen Flight, cover me!",
+    "zh": "Lumen 小隊，掩護我！"
+  },
+  "CMD-C02": {
+    "w": "J1",
+    "en": "I've got one on my six! Cover!",
+    "zh": "有敵機咬住我的六點鐘！掩護！"
+  },
+  "CMD-C03": {
+    "w": "J1",
+    "en": "Keep my tail clear!",
+    "zh": "保護我的後方！"
+  },
+  "CMD-C04": {
+    "w": "J1",
+    "en": "Defensive formation. On me!",
+    "zh": "轉防禦編隊，跟緊我！"
+  },
+  "CMD-C05": {
+    "w": "J1",
+    "en": "Get those bandits off me!",
+    "zh": "幫我甩掉那些敵機！"
+  },
+  "CMD-D01L": {
+    "w": "J1",
+    "en": "Lumen Flight, disperse!",
+    "zh": "Lumen 小隊，散開！"
+  },
+  "CMD-D02": {
+    "w": "J1",
+    "en": "Break formation. Engage at will!",
+    "zh": "解散編隊，自由攻擊！"
+  },
+  "CMD-D03": {
+    "w": "J1",
+    "en": "Pick your own targets!",
+    "zh": "各自選擇目標！"
+  },
+  "CMD-D04": {
+    "w": "J1",
+    "en": "Split up and keep them busy!",
+    "zh": "分頭行動，牽制敵人！"
+  },
+  "CMD-D05": {
+    "w": "J1",
+    "en": "Free attack. Don't let them regroup!",
+    "zh": "自由攻擊，別讓敵人重整！"
+  },
+  "CMD-S01L": {
+    "w": "J1",
+    "en": "Lumen Flight, special weapons authorized.",
+    "zh": "Lumen 小隊，允許使用特殊兵裝。"
+  },
+  "CMD-S02": {
+    "w": "J1",
+    "en": "Use your special weapons. Weapons free!",
+    "zh": "特殊兵裝解禁，自由開火！"
+  },
+  "CMD-S03": {
+    "w": "J1",
+    "en": "Hold special weapons.",
+    "zh": "暫停使用特殊兵裝。"
+  },
+  "CMD-S04": {
+    "w": "J1",
+    "en": "Save the special weapons for later.",
+    "zh": "特殊兵裝留到後面使用。"
+  },
+  "ACK-A01L": {
+    "w": "J2",
+    "en": "Lumen Two, wilco. Moving on your target.",
+    "zh": "Lumen 2 收到，前往指定目標。"
+  },
+  "ACK-A02": {
+    "w": "J3",
+    "en": "Copy! I'll get on his tail!",
+    "zh": "收到！我去咬住他！"
+  },
+  "ACK-A03": {
+    "w": "J4",
+    "en": "Target copied. Engaging.",
+    "zh": "收到目標，開始攻擊。"
+  },
+  "ACK-A04": {
+    "w": "J2",
+    "en": "Switching targets. New contact acquired.",
+    "zh": "正在更換目標，已取得新敵機。"
+  },
+  "ACK-A05": {
+    "w": "J4",
+    "en": "No target designated.",
+    "zh": "尚未指定目標。"
+  },
+  "ACK-A06": {
+    "w": "J2",
+    "en": "Target's already down. Looking for another.",
+    "zh": "目標已被擊落，正在尋找下一架。"
+  },
+  "ACK-C01L": {
+    "w": "J2",
+    "en": "Copy, Lumen One. We have your six.",
+    "zh": "收到，Lumen 1。我們守住你的後方。"
+  },
+  "ACK-C02": {
+    "w": "J3",
+    "en": "Coming in! I'll get them off you!",
+    "zh": "我來了！我把他們趕走！"
+  },
+  "ACK-C03": {
+    "w": "J4",
+    "en": "Cover acknowledged. Moving to your rear.",
+    "zh": "收到掩護指令，移往你後方。"
+  },
+  "ACK-C04": {
+    "w": "J2",
+    "en": "Stay on your heading. We're intercepting.",
+    "zh": "保持航向，我們正在攔截。"
+  },
+  "ACK-C05": {
+    "w": "J4",
+    "en": "No immediate threats on your six.",
+    "zh": "你後方目前沒有立即威脅。"
+  },
+  "ACK-D01": {
+    "w": "J2",
+    "en": "Roger. Splitting up to engage.",
+    "zh": "收到，分頭接敵。"
+  },
+  "ACK-D02": {
+    "w": "J3",
+    "en": "Finally! My pick, then!",
+    "zh": "終於！那我自己選對手啦！"
+  },
+  "ACK-D03": {
+    "w": "J4",
+    "en": "Dispersing. Targets acquired.",
+    "zh": "散開中，已取得目標。"
+  },
+  "ACK-D04": {
+    "w": "J2",
+    "en": "I'll draw the leader away.",
+    "zh": "我會把敵方領隊引開。"
+  },
+  "ACK-D05": {
+    "w": "J4",
+    "en": "No contacts. Holding patrol pattern.",
+    "zh": "沒有敵情，維持巡邏航線。"
+  },
+  "ACK-S01": {
+    "w": "J2",
+    "en": "Special weapons authorized. Understood.",
+    "zh": "特殊兵裝許可，明白。"
+  },
+  "ACK-S02": {
+    "w": "J3",
+    "en": "Oh, I've been saving these!",
+    "zh": "喔，我一直在等這個！"
+  },
+  "ACK-S03": {
+    "w": "J4",
+    "en": "Special weapons on hold.",
+    "zh": "特殊兵裝暫停使用。"
+  },
+  "ACK-S04": {
+    "w": "J2",
+    "en": "Copy. Switching to standard weapons.",
+    "zh": "收到，改用一般兵裝。"
+  },
+  "ACK-S05": {
+    "w": "J4",
+    "en": "Winchester on specials.",
+    "zh": "特殊兵裝彈藥耗盡。"
+  },
+  "ACT-A01": {
+    "w": "J2",
+    "en": "I'm moving into firing position.",
+    "zh": "正在進入射擊位置。"
+  },
+  "ACT-A02": {
+    "w": "J3",
+    "en": "I've got the same target!",
+    "zh": "我也鎖定同一個目標了！"
+  },
+  "ACT-A03": {
+    "w": "J4",
+    "en": "Target locked. Fox Two.",
+    "zh": "已鎖定，Fox Two。"
+  },
+  "ACT-A04": {
+    "w": "J2",
+    "en": "He's turning defensive. Keep the pressure on.",
+    "zh": "他開始防禦機動，繼續施壓。"
+  },
+  "ACT-A05": {
+    "w": "J4",
+    "en": "Primary target destroyed.",
+    "zh": "主要目標已擊毀。"
+  },
+  "ACT-C01": {
+    "w": "J2",
+    "en": "Bandit on your six. I'm taking him.",
+    "zh": "有敵機在你六點鐘，我來處理。"
+  },
+  "ACT-C02": {
+    "w": "J3",
+    "en": "He's off your tail!",
+    "zh": "他不再咬住你了！"
+  },
+  "ACT-C03": {
+    "w": "J4",
+    "en": "Your six is clear.",
+    "zh": "你的後方已安全。"
+  },
+  "ACT-C04": {
+    "w": "J2",
+    "en": "Deploying countermeasures for you.",
+    "zh": "正在替你施放干擾措施。"
+  },
+  "ACT-C05": {
+    "w": "J4",
+    "en": "Missile diverted. You're clear.",
+    "zh": "飛彈已被引開，你安全了。"
+  },
+  "ACT-D01": {
+    "w": "J2",
+    "en": "I'll take the high contact.",
+    "zh": "我攻擊高處那架。"
+  },
+  "ACT-D02": {
+    "w": "J3",
+    "en": "I've got the one breaking right!",
+    "zh": "我追右轉脫離的那架！"
+  },
+  "ACT-D03": {
+    "w": "J4",
+    "en": "Engaging separate target.",
+    "zh": "正在攻擊獨立目標。"
+  },
+  "ACT-D04": {
+    "w": "J3",
+    "en": "He's following me! Take the shot, Ace!",
+    "zh": "他跟著我！Ace，趁現在開火！"
+  },
+  "ACT-D05": {
+    "w": "J2",
+    "en": "Formation disrupted. They're split.",
+    "zh": "對方編隊被拆散了。"
+  },
+  "DET-01L": {
+    "w": "AW",
+    "en": "Lumen Flight, multiple bandits detected.",
+    "zh": "Lumen 小隊，偵測到多架敵機。"
+  },
+  "DET-02": {
+    "w": "AW",
+    "en": "New contacts, bearing zero-nine-zero.",
+    "zh": "新目標，方位 090。"
+  },
+  "DET-03": {
+    "w": "J2",
+    "en": "Tally two. They're closing fast.",
+    "zh": "目視兩架，正在快速逼近。"
+  },
+  "DET-04": {
+    "w": "J3",
+    "en": "More bandits? Let's go!",
+    "zh": "還有敵機？來吧！"
+  },
+  "DET-05": {
+    "w": "J4",
+    "en": "Two contacts. High and fast.",
+    "zh": "兩個目標，位置高、速度快。"
+  },
+  "DET-06": {
+    "w": "AW",
+    "en": "Unknown contacts. Hold fire until identified.",
+    "zh": "不明目標，確認身分前不要開火。"
+  },
+  "DET-07": {
+    "w": "AW",
+    "en": "Hostiles confirmed. Weapons free.",
+    "zh": "確認為敵機，允許開火。"
+  },
+  "DET-08": {
+    "w": "J2",
+    "en": "They're trying to get behind us.",
+    "zh": "他們正試圖繞到我們後面。"
+  },
+  "LCK-01L": {
+    "w": "J2",
+    "en": "Lumen Two, target locked.",
+    "zh": "Lumen 2，目標鎖定。"
+  },
+  "LCK-02": {
+    "w": "J3",
+    "en": "I've got tone!",
+    "zh": "我聽到鎖定提示了！"
+  },
+  "LCK-03": {
+    "w": "J4",
+    "en": "Good lock.",
+    "zh": "鎖定完成。"
+  },
+  "LCK-04": {
+    "w": "J2",
+    "en": "Lost lock. Target's maneuvering.",
+    "zh": "鎖定丟失，目標正在機動。"
+  },
+  "LCK-05L": {
+    "w": "AW",
+    "en": "Lumen One, you've got a shot.",
+    "zh": "Lumen 1，你有射擊機會。"
+  },
+  "LCK-06": {
+    "w": "J3",
+    "en": "He's right in front of you, Ace!",
+    "zh": "Ace，他就在你正前方！"
+  },
+  "FIR-01L": {
+    "w": "J1",
+    "en": "Lumen One, Fox Two!",
+    "zh": "Lumen 1，Fox Two！"
+  },
+  "FIR-02L": {
+    "w": "J1",
+    "en": "Lumen One, Fox Three!",
+    "zh": "Lumen 1，Fox Three！"
+  },
+  "FIR-03": {
+    "w": "J1",
+    "en": "Guns, guns, guns!",
+    "zh": "機砲射擊！"
+  },
+  "FIR-04L": {
+    "w": "J2",
+    "en": "Lumen Two, Fox Two.",
+    "zh": "Lumen 2，紅外線飛彈發射。"
+  },
+  "FIR-05": {
+    "w": "J3",
+    "en": "Fox Three! Going after the lead!",
+    "zh": "Fox Three！正在攻擊領頭機！"
+  },
+  "FIR-06": {
+    "w": "J4",
+    "en": "Guns.",
+    "zh": "機砲開火。"
+  },
+  "FIR-07": {
+    "w": "J2",
+    "en": "Missile away.",
+    "zh": "飛彈發射。"
+  },
+  "FIR-08": {
+    "w": "J4",
+    "en": "Rifle.",
+    "zh": "導引對地飛彈發射。"
+  },
+  "FIR-09": {
+    "w": "J3",
+    "en": "Pickle!",
+    "zh": "炸彈投放！"
+  },
+  "FIR-10": {
+    "w": "J2",
+    "en": "Magnum. Radar site engaged.",
+    "zh": "反輻射武器發射，攻擊雷達陣地。"
+  },
+  "HIT-01L": {
+    "w": "AW",
+    "en": "Direct hit, Lumen One.",
+    "zh": "直接命中，Lumen 1。"
+  },
+  "HIT-02": {
+    "w": "J2",
+    "en": "He's smoking! Keep at it.",
+    "zh": "他開始冒煙了！繼續！"
+  },
+  "HIT-03": {
+    "w": "J3",
+    "en": "Nice hit, Ace!",
+    "zh": "打得好，Ace！"
+  },
+  "HIT-04": {
+    "w": "J4",
+    "en": "Target damaged.",
+    "zh": "目標受損。"
+  },
+  "HIT-05": {
+    "w": "J2",
+    "en": "That wasn't enough. He's still flying.",
+    "zh": "還不夠，他還能飛。"
+  },
+  "KIL-01L": {
+    "w": "AW",
+    "en": "Lumen One, bandit down.",
+    "zh": "Lumen 1，敵機已擊落。"
+  },
+  "KIL-02": {
+    "w": "AW",
+    "en": "Splash one. Confirmed kill.",
+    "zh": "擊落一架，戰果確認。"
+  },
+  "KIL-03L": {
+    "w": "J2",
+    "en": "Clean shot, Lumen One.",
+    "zh": "漂亮的一擊，Lumen 1。"
+  },
+  "KIL-04": {
+    "w": "J3",
+    "en": "That's one more for you!",
+    "zh": "你又擊落一架啦！"
+  },
+  "KIL-05": {
+    "w": "J4",
+    "en": "One bandit down.",
+    "zh": "一架敵機被擊落。"
+  },
+  "KIL-06L": {
+    "w": "AW",
+    "en": "Lumen Flight, hostile fighter destroyed.",
+    "zh": "Lumen 小隊，敵方戰機已摧毀。"
+  },
+  "KIL-07": {
+    "w": "J2",
+    "en": "Your target's gone. Pick another.",
+    "zh": "你的目標沒了，換下一個。"
+  },
+  "KIL-08": {
+    "w": "J3",
+    "en": "Two in a row! You're on fire!",
+    "zh": "連續兩架！你太猛了！"
+  },
+  "KIL-09": {
+    "w": "J4",
+    "en": "Three confirmed.",
+    "zh": "確認三架。"
+  },
+  "KIL-10L": {
+    "w": "AW",
+    "en": "Lumen One, ace pilot down.",
+    "zh": "Lumen 1，敵方王牌已擊落。"
+  },
+  "KIL-11": {
+    "w": "J2",
+    "en": "Their leader's gone. They're losing cohesion.",
+    "zh": "領隊被擊落，敵人編隊開始瓦解。"
+  },
+  "KIL-12": {
+    "w": "J3",
+    "en": "You saved me back there!",
+    "zh": "剛才是你救了我！"
+  },
+  "KIL-13": {
+    "w": "J4",
+    "en": "My kill. Moving to the next.",
+    "zh": "我擊落的，轉向下一個。"
+  },
+  "KIL-14L": {
+    "w": "J2",
+    "en": "Lumen Two, splash one.",
+    "zh": "Lumen 2，擊落一架。"
+  },
+  "KIL-15": {
+    "w": "J3",
+    "en": "Got him! He's going down!",
+    "zh": "打中了！他墜下去了！"
+  },
+  "KIL-16": {
+    "w": "AW",
+    "en": "All hostile aircraft in this group eliminated.",
+    "zh": "本波敵機全數殲滅。"
+  },
+  "THR-01L": {
+    "w": "AW",
+    "en": "Lumen One, bandit on your six!",
+    "zh": "Lumen 1，敵機在你六點鐘！"
+  },
+  "THR-02": {
+    "w": "J2",
+    "en": "He's lining up a shot on you!",
+    "zh": "他正在對你瞄準！"
+  },
+  "THR-03": {
+    "w": "J3",
+    "en": "Ace, break right! Now!",
+    "zh": "Ace，立刻往右閃！"
+  },
+  "THR-04": {
+    "w": "J4",
+    "en": "Break left. Missile inbound.",
+    "zh": "往左閃，飛彈來襲。"
+  },
+  "THR-05L": {
+    "w": "AW",
+    "en": "Missile warning! Lumen One, evade!",
+    "zh": "飛彈警報！Lumen 1，閃避！"
+  },
+  "THR-06": {
+    "w": "J2",
+    "en": "Two missiles tracking you!",
+    "zh": "兩枚飛彈正在追你！"
+  },
+  "THR-07": {
+    "w": "J3",
+    "en": "They're all over your tail!",
+    "zh": "他們全咬住你後方了！"
+  },
+  "THR-08": {
+    "w": "J4",
+    "en": "You're spiked.",
+    "zh": "你被雷達照射了。"
+  },
+  "THR-09L": {
+    "w": "AW",
+    "en": "Lumen One, deploy countermeasures!",
+    "zh": "Lumen 1，施放反制措施！"
+  },
+  "THR-10": {
+    "w": "J2",
+    "en": "Stay calm. I'll pull him off you.",
+    "zh": "穩住，我會把他引開。"
+  },
+  "THR-11": {
+    "w": "J3",
+    "en": "I can't get to you in time! Break!",
+    "zh": "我趕不到！快閃！"
+  },
+  "THR-12": {
+    "w": "AW",
+    "en": "Missile defeated. Threat cleared.",
+    "zh": "飛彈已脫鎖，威脅解除。"
+  },
+  "THR-13": {
+    "w": "J4",
+    "en": "You're clear. Keep flying.",
+    "zh": "安全了，繼續飛。"
+  },
+  "THR-14": {
+    "w": "J2",
+    "en": "That was close. Check your aircraft.",
+    "zh": "剛才真險，檢查機體狀況。"
+  },
+  "ALL-01": {
+    "w": "J2",
+    "en": "Bandit on my six. Need assistance.",
+    "zh": "有敵機咬住我，請求支援。"
+  },
+  "ALL-02": {
+    "w": "J3",
+    "en": "Ace! I've got someone on my tail!",
+    "zh": "Ace！有人咬住我了！"
+  },
+  "ALL-03": {
+    "w": "J4",
+    "en": "Defensive. One bandit on me.",
+    "zh": "正在防禦，一架敵機追我。"
+  },
+  "ALL-04L": {
+    "w": "J2",
+    "en": "Lumen Three, break left!",
+    "zh": "Lumen 3，往左閃！"
+  },
+  "ALL-05": {
+    "w": "J3",
+    "en": "Vesper, watch your six!",
+    "zh": "Vesper，小心後方！"
+  },
+  "ALL-06": {
+    "w": "J4",
+    "en": "Copy. Evading.",
+    "zh": "收到，正在閃避。"
+  },
+  "ALL-07": {
+    "w": "J2",
+    "en": "I have your attacker. Hold steady.",
+    "zh": "我咬住追你的人了，穩住。"
+  },
+  "ALL-08": {
+    "w": "J3",
+    "en": "He's off me! Thanks!",
+    "zh": "他不再追我了！謝啦！"
+  },
+  "ALL-09": {
+    "w": "J4",
+    "en": "Threat neutralized.",
+    "zh": "威脅已排除。"
+  },
+  "ALL-10L": {
+    "w": "AW",
+    "en": "Lumen Two is taking damage!",
+    "zh": "Lumen 2 正在受損！"
+  },
+  "ALL-11L": {
+    "w": "AW",
+    "en": "Lumen Three, critical damage!",
+    "zh": "Lumen 3，嚴重受損！"
+  },
+  "ALL-12": {
+    "w": "J2",
+    "en": "I can't stay in the fight like this.",
+    "zh": "這樣我沒辦法繼續作戰。"
+  },
+  "ALL-13": {
+    "w": "J3",
+    "en": "I'm hit! Still flying!",
+    "zh": "我中彈了！但還能飛！"
+  },
+  "ALL-14": {
+    "w": "J4",
+    "en": "Flight controls damaged.",
+    "zh": "飛控受損。"
+  },
+  "ALL-15": {
+    "w": "AW",
+    "en": "Friendly down. Pilot ejected.",
+    "zh": "友機墜落，飛行員已彈射。"
+  },
+  "ALL-16": {
+    "w": "J2",
+    "en": "We're not leaving anyone behind.",
+    "zh": "我們不會丟下任何人。"
+  },
+  "FLT-01L": {
+    "w": "AW",
+    "en": "Lumen One, you're taking heavy damage.",
+    "zh": "Lumen 1，你的機體嚴重受損。"
+  },
+  "FLT-02": {
+    "w": "J2",
+    "en": "You're losing speed. Watch the stall.",
+    "zh": "你的速度正在下降，小心失速。"
+  },
+  "FLT-03": {
+    "w": "AW",
+    "en": "Stall warning! Recover your airspeed!",
+    "zh": "失速警報！恢復空速！"
+  },
+  "FLT-04": {
+    "w": "J3",
+    "en": "Pull up, Ace! You're too low!",
+    "zh": "拉起來，Ace！高度太低了！"
+  },
+  "FLT-05": {
+    "w": "J4",
+    "en": "Terrain. Pull up.",
+    "zh": "地形警告，拉起來。"
+  },
+  "FLT-06": {
+    "w": "J2",
+    "en": "Don't bleed all your speed in the turn.",
+    "zh": "別在轉彎時把速度耗光。"
+  },
+  "FLT-07": {
+    "w": "J3",
+    "en": "Whoa! That was one hell of a turn!",
+    "zh": "哇！那個轉彎真誇張！"
+  },
+  "FLT-08L": {
+    "w": "AW",
+    "en": "Warning, Lumen One. Airframe damage critical.",
+    "zh": "警告，Lumen 1，機體損傷已達危急程度。"
+  },
+  "FLT-09": {
+    "w": "J4",
+    "en": "Fuel's fine. Controls responsive.",
+    "zh": "燃油正常，操縱反應正常。"
+  },
+  "FLT-10": {
+    "w": "J2",
+    "en": "You've recovered. Get your speed back.",
+    "zh": "你恢復了，先把速度拉回來。"
+  },
+  "MIS-01L": {
+    "w": "AW",
+    "en": "Lumen Flight, cleared to engage.",
+    "zh": "Lumen 小隊，准許接戰。"
+  },
+  "MIS-02": {
+    "w": "AW",
+    "en": "Eight hostiles inbound. Intercept immediately.",
+    "zh": "八架敵機來襲，立即攔截。"
+  },
+  "MIS-03": {
+    "w": "J2",
+    "en": "We'll take the first group. Stay together.",
+    "zh": "第一波交給我們，保持隊形。"
+  },
+  "MIS-04": {
+    "w": "AW",
+    "en": "First wave eliminated. New contacts approaching.",
+    "zh": "第一波已清除，新敵機接近中。"
+  },
+  "MIS-05": {
+    "w": "J3",
+    "en": "More Su-fifty-sevens? Seriously?!",
+    "zh": "又是 Su-57？認真的嗎？！"
+  },
+  "MIS-06": {
+    "w": "J4",
+    "en": "Su-forty-seven. Forward-swept wings.",
+    "zh": "Su-47，前掠翼機。"
+  },
+  "MIS-07": {
+    "w": "J2",
+    "en": "Su-thirty-S-M pair, closing from the east.",
+    "zh": "一對 Su-30SM，從東方逼近。"
+  },
+  "MIS-08": {
+    "w": "AW",
+    "en": "Enemy formation broken. Press the attack.",
+    "zh": "敵編隊已被打散，持續攻擊。"
+  },
+  "MIS-09": {
+    "w": "J2",
+    "en": "Airspace is almost clear.",
+    "zh": "空域快清乾淨了。"
+  },
+  "MIS-10L": {
+    "w": "AW",
+    "en": "All bandits down. Lumen Flight, mission complete.",
+    "zh": "敵機全數擊落，Lumen 小隊，任務完成。"
+  },
+  "MIS-11": {
+    "w": "J3",
+    "en": "We actually did it! Nice flying, everyone!",
+    "zh": "我們真的成功了！大家飛得漂亮！"
+  },
+  "MIS-12": {
+    "w": "J4",
+    "en": "Returning to base.",
+    "zh": "準備返航。"
+  },
+  "MIS-13L": {
+    "w": "AW",
+    "en": "Lumen One lost. Mission failed.",
+    "zh": "Lumen 1 遭擊落，任務失敗。"
+  },
+  "MIS-14L": {
+    "w": "J2",
+    "en": "Lumen One, respond! Lumen One!",
+    "zh": "Lumen 1，回答！Lumen 1！"
+  },
+  "AWX-STARTL": {
+    "w": "AW",
+    "en": "Lumen Flight, this is Spoiler. Hostile fighters detected at long range, dead ahead. Close the distance and prepare to engage.",
+    "zh": "Lumen 小隊，這裡是 Spoiler。遠距離發現敵方戰機，正前方。拉近距離，準備接戰。"
+  },
+  "AWX-CERB": {
+    "w": "AW",
+    "en": "Warning. Cerberus squadron confirmed. Their lead is the ace known as Tyrant. Stay sharp.",
+    "zh": "警告。確認為 Cerberus 中隊，長機是王牌「暴君」。提高警覺。"
+  },
+  "AWX-OUTL": {
+    "w": "AW",
+    "en": "Lumen One, you are leaving the combat zone. Turn back now.",
+    "zh": "Lumen 1，你正在離開作戰區。立刻折返。"
+  },
+  "AWX-LAST": {
+    "w": "AW",
+    "en": "That was the last group. Finish them.",
+    "zh": "這是最後一批了。解決他們。"
+  },
+  "FOXP-J2-2L": {
+    "w": "J2",
+    "en": "Lumen One, Fox Two!",
+    "zh": "Lumen 1，Fox Two！"
+  },
+  "FOXP-J3-2L": {
+    "w": "J3",
+    "en": "Lumen One! Fox Two!",
+    "zh": "Lumen 1！Fox Two！"
+  },
+  "FOXP-J4-2L": {
+    "w": "J4",
+    "en": "Lumen One, Fox Two.",
+    "zh": "Lumen 1，Fox Two。"
+  },
+  "FOXP-J2-3L": {
+    "w": "J2",
+    "en": "Lumen One, Fox Three!",
+    "zh": "Lumen 1，Fox Three！"
+  },
+  "FOXP-J3-3L": {
+    "w": "J3",
+    "en": "Lumen One! Fox Three!",
+    "zh": "Lumen 1！Fox Three！"
+  },
+  "FOXP-J4-3L": {
+    "w": "J4",
+    "en": "Lumen One, Fox Three.",
+    "zh": "Lumen 1，Fox Three。"
+  },
+  "FOXW-J3-2L": {
+    "w": "J3",
+    "en": "Lumen Three, Fox Two!",
+    "zh": "Lumen 3，Fox Two！"
+  },
+  "FOXW-J4-2L": {
+    "w": "J4",
+    "en": "Lumen Four, Fox Two.",
+    "zh": "Lumen 4，Fox Two。"
+  },
+  "FOXW-J2-3L": {
+    "w": "J2",
+    "en": "Lumen Two, Fox Three.",
+    "zh": "Lumen 2，Fox Three。"
+  },
+  "FOXW-J4-3": {
+    "w": "J4",
+    "en": "Fox Three.",
+    "zh": "Fox Three。"
+  },
+  "TYR-IN1L": {
+    "w": "TY",
+    "en": "Lumen One. I have heard that name. Today, I erase it.",
+    "zh": "Lumen 1。我聽過這個名字。今天，我要把它抹去。"
+  },
+  "TYR-IN2": {
+    "w": "TY",
+    "en": "This sky belongs to Cerberus. You are trespassing.",
+    "zh": "這片天空屬於 Cerberus。你們越界了。"
+  },
+  "TYR-LK1": {
+    "w": "TY",
+    "en": "I see you.",
+    "zh": "我看見你了。"
+  },
+  "TYR-LK2": {
+    "w": "TY",
+    "en": "Run. It changes nothing.",
+    "zh": "逃吧。什麼也改變不了。"
+  },
+  "TYR-LK3": {
+    "w": "TY",
+    "en": "Your turn is too wide. Predictable.",
+    "zh": "你的轉彎太大了。一眼就看穿。"
+  },
+  "TYR-FIRE1": {
+    "w": "TY",
+    "en": "Fall.",
+    "zh": "墜落吧。"
+  },
+  "TYR-FIRE2": {
+    "w": "TY",
+    "en": "Let us see you dodge this one.",
+    "zh": "看你怎麼躲這一發。"
+  },
+  "TYR-HIT1": {
+    "w": "TY",
+    "en": "A scratch. Is that all you have?",
+    "zh": "擦傷而已。你只有這點本事？"
+  },
+  "TYR-HIT2": {
+    "w": "TY",
+    "en": "Good. Finally, someone worth the fuel.",
+    "zh": "很好。總算有個值得我耗油的對手。"
+  },
+  "TYR-HURT": {
+    "w": "TY",
+    "en": "Interesting. You can make me bleed.",
+    "zh": "有意思。你竟然能傷到我。"
+  },
+  "TYR-KILLWL": {
+    "w": "TY",
+    "en": "One light goes out. Who is next?",
+    "zh": "少了一道光。下一個是誰？"
+  },
+  "TYR-PCRIT": {
+    "w": "TY",
+    "en": "Your aircraft is dying. Listen to it.",
+    "zh": "你的機體正在死去。聽聽它的聲音。"
+  },
+  "TYR-EVADE": {
+    "w": "TY",
+    "en": "Too slow.",
+    "zh": "太慢了。"
+  },
+  "TYR-TAUNT1": {
+    "w": "TY",
+    "en": "No orders. No mercy. Only the hunt.",
+    "zh": "沒有命令，沒有慈悲。只有狩獵。"
+  },
+  "TYR-TAUNT2": {
+    "w": "TY",
+    "en": "The sky is always silent before it takes you.",
+    "zh": "天空在帶走你之前，總是寂靜的。"
+  },
+  "TYR-TAUNT3": {
+    "w": "TY",
+    "en": "Three heads, one will. Cerberus does not let go.",
+    "zh": "三個頭，一個意志。Cerberus 從不鬆口。"
+  },
+  "TYR-DEAD1": {
+    "w": "TY",
+    "en": "So this is how the silence sounds.",
+    "zh": "原來，寂靜是這樣的聲音。"
+  },
+  "TYR-DEAD2": {
+    "w": "TY",
+    "en": "Interesting, see you again next time.",
+    "zh": "有意思，下次會再見的。"
+  },
+  "AWX-OPENL": {
+    "w": "AW",
+    "en": "Lumen Flight, this is Spoiler. The airspace is quiet for now. Stay on course and keep your eyes open.",
+    "zh": "Lumen 小隊，這裡是 Spoiler。空域目前平靜。保持航向，提高警覺。"
+  },
+  "AWX-ENGAGE": {
+    "w": "AW",
+    "en": "Close the distance and prepare to engage.",
+    "zh": "拉近距離，準備接戰。"
+  },
+  "AWX-REINF": {
+    "w": "AW",
+    "en": "Expect reinforcements.",
+    "zh": "預期還有增援。"
+  },
+  "TYR-HEADFALLS": {
+    "w": "TY",
+    "en": "One head falls. The beast does not notice.",
+    "zh": "掉了一顆頭。野獸不會在意。"
+  },
+  "CB-LEADDOWN": {
+    "w": "CB",
+    "en": "Lead is down?! That is impossible!",
+    "zh": "長機被擊墜了？！不可能！"
+  },
+  "AWX-CONTACT-N": {
+    "w": "AW",
+    "en": "Radar contact to the north!",
+    "zh": "雷達接觸，北方！"
+  },
+  "AWX-NEW-N": {
+    "w": "AW",
+    "en": "New contacts entering the combat zone from the north edge.",
+    "zh": "新目標由北側邊界進入作戰區。"
+  },
+  "AWX-CONTACT-E": {
+    "w": "AW",
+    "en": "Radar contact to the east!",
+    "zh": "雷達接觸，東方！"
+  },
+  "AWX-NEW-E": {
+    "w": "AW",
+    "en": "New contacts entering the combat zone from the east edge.",
+    "zh": "新目標由東側邊界進入作戰區。"
+  },
+  "AWX-CONTACT-S": {
+    "w": "AW",
+    "en": "Radar contact to the south!",
+    "zh": "雷達接觸，南方！"
+  },
+  "AWX-NEW-S": {
+    "w": "AW",
+    "en": "New contacts entering the combat zone from the south edge.",
+    "zh": "新目標由南側邊界進入作戰區。"
+  },
+  "AWX-CONTACT-W": {
+    "w": "AW",
+    "en": "Radar contact to the west!",
+    "zh": "雷達接觸，西方！"
+  },
+  "AWX-NEW-W": {
+    "w": "AW",
+    "en": "New contacts entering the combat zone from the west edge.",
+    "zh": "新目標由西側邊界進入作戰區。"
+  },
+  "AWX-NUM-04": {
+    "w": "AW",
+    "en": "Four bandits.",
+    "zh": "共 4 架敵機。"
+  },
+  "AWX-NUM-05": {
+    "w": "AW",
+    "en": "Five bandits.",
+    "zh": "共 5 架敵機。"
+  },
+  "AWX-NUM-06": {
+    "w": "AW",
+    "en": "Six bandits.",
+    "zh": "共 6 架敵機。"
+  },
+  "AWX-NUM-07": {
+    "w": "AW",
+    "en": "Seven bandits.",
+    "zh": "共 7 架敵機。"
+  },
+  "AWX-NUM-08": {
+    "w": "AW",
+    "en": "Eight bandits.",
+    "zh": "共 8 架敵機。"
+  },
+  "AWX-NUM-09": {
+    "w": "AW",
+    "en": "Nine bandits.",
+    "zh": "共 9 架敵機。"
+  },
+  "AWX-NUM-10": {
+    "w": "AW",
+    "en": "Ten bandits.",
+    "zh": "共 10 架敵機。"
+  },
+  "AWX-NUM-11": {
+    "w": "AW",
+    "en": "Eleven bandits.",
+    "zh": "共 11 架敵機。"
+  },
+  "AWX-NUM-12": {
+    "w": "AW",
+    "en": "Twelve bandits.",
+    "zh": "共 12 架敵機。"
+  },
+  "CB-PLEA1": {
+    "w": "CB",
+    "en": "Cerberus Lead, he's on my six! I can't shake him!",
+    "zh": "Cerberus 長機，他咬住我六點鐘了！我甩不掉！"
+  },
+  "TYR-REPLY1": {
+    "w": "TY",
+    "en": "Then you were never worthy of the name.",
+    "zh": "那你從來就配不上這個名字。"
+  },
+  "CB-PLEA2": {
+    "w": "CB",
+    "en": "Lead, I'm hit! Requesting cover!",
+    "zh": "長機，我中彈了！請求掩護！"
+  },
+  "TYR-REPLY2": {
+    "w": "TY",
+    "en": "Cover? Cerberus does not carry the weak.",
+    "zh": "掩護？Cerberus 不背負弱者。"
+  },
+  "CB-PLEA3": {
+    "w": "CB",
+    "en": "Tyrant! Missile on me! Help!",
+    "zh": "暴君！飛彈追著我！救我！"
+  },
+  "TYR-REPLY3": {
+    "w": "TY",
+    "en": "Do not beg on my frequency.",
+    "zh": "別在我的頻道上乞求。"
+  },
+  "CB-PLEA4": {
+    "w": "CB",
+    "en": "Lead, please! I can't hold him off!",
+    "zh": "長機，拜託！我擋不住他！"
+  },
+  "TYR-REPLY4": {
+    "w": "TY",
+    "en": "Good. Hold him still. You make fine bait.",
+    "zh": "很好。把他拖住。你是不錯的誘餌。"
+  },
+  "CB-PLEA5": {
+    "w": "CB",
+    "en": "I'm losing control! Tyrant, respond!",
+    "zh": "我快失控了！暴君，請回答！"
+  },
+  "TYR-REPLY5": {
+    "w": "TY",
+    "en": "Die quietly. You are disturbing the hunt.",
+    "zh": "安靜地死。你打擾到狩獵了。"
+  },
+  "SCN-0004L": {
+    "w": "J2",
+    "en": "Lumen One, keep the formation loose. Let's identify them before we commit.",
+    "zh": "Lumen 1，編隊保持彈性。先確認目標，再決定怎麼接戰。"
+  },
+  "SCN-0101": {
+    "w": "AW",
+    "en": "Radar contact. Four aircraft ahead. Two Su-30s, two Su-35s. Identity unconfirmed.",
+    "zh": "雷達接觸。正前方四架戰機，兩架 Su-30、兩架 Su-35，身分尚未確認。"
+  },
+  "SCN-0102": {
+    "w": "J4",
+    "en": "They're turning in. This isn't an identification pass.",
+    "zh": "他們轉向接近了。這不是單純識別飛行。"
+  },
+  "SCN-0103L": {
+    "w": "AW",
+    "en": "Hostile intent confirmed. Lumen Flight, weapons free.",
+    "zh": "確認敵意。Lumen 小隊，允許自由開火。"
+  },
+  "SCN-0104": {
+    "w": "J3",
+    "en": "Splash one. Now that's more like it.",
+    "zh": "擊落一架。這才像樣嘛。"
+  },
+  "SCN-0104B": {
+    "w": "J3",
+    "en": "Got one. Keep moving!",
+    "zh": "我打下一架了。別停！"
+  },
+  "SCN-0105": {
+    "w": "J2",
+    "en": "The Flankers are cutting across our turns. Don't stay on a single target too long.",
+    "zh": "側衛正在切進我們的轉向路線。別死追同一架太久。"
+  },
+  "SCN-0106": {
+    "w": "J4",
+    "en": "One left. He's losing speed.",
+    "zh": "剩一架。他的速度正在下降。"
+  },
+  "SCN-0106B": {
+    "w": "J4",
+    "en": "One left. Still maneuvering.",
+    "zh": "剩一架。仍在機動。"
+  },
+  "SCN-0107": {
+    "w": "AW",
+    "en": "First group eliminated. Hold the airspace.",
+    "zh": "第一批敵機全數擊落。守住這片空域。"
+  },
+  "SCN-0201": {
+    "w": "AW",
+    "en": "Four more aircraft approaching. Same types as the first group.",
+    "zh": "又有四架戰機接近。機型和第一批相同。"
+  },
+  "SCN-0201G": {
+    "w": "AW",
+    "en": "Additional hostiles approaching. Stay sharp.",
+    "zh": "又有敵機接近。保持警戒。"
+  },
+  "SCN-0202": {
+    "w": "J3",
+    "en": "Same aircraft again? Are they trying to wear us down?",
+    "zh": "連機種都一模一樣？他們想用車輪戰把我們磨死嗎？"
+  },
+  "SCN-0203": {
+    "w": "J2",
+    "en": "Look at the timing. One pair holds us in the turn while the other moves for our six.",
+    "zh": "注意他們的時機。一組讓我們持續轉向，另一組往我們後方移動。"
+  },
+  "SCN-0203B": {
+    "w": "J2",
+    "en": "They're not rushing us. Watch the second pair.",
+    "zh": "他們沒有一股腦衝上來。留意第二組。"
+  },
+  "SCN-0204": {
+    "w": "J4",
+    "en": "Two angles. One of them is waiting for you to commit.",
+    "zh": "兩個攻擊角度。其中一架就在等你把機頭轉過去。"
+  },
+  "SCN-0207L": {
+    "w": "AW",
+    "en": "Second group neutralized. Stand by. Something's coming in fast.",
+    "zh": "第二批敵機已解除威脅。稍等。有東西正在高速接近。"
+  },
+  "SCN-0207G": {
+    "w": "AW",
+    "en": "Group neutralized. Stand by for further contacts.",
+    "zh": "這批敵機已解除威脅。留意後續接觸點。"
+  },
+  "SCN-0304L": {
+    "w": "TY",
+    "en": "Two. Three. Keep the escorts occupied. Four, drive Lumen One away from them.",
+    "zh": "二號，三號。纏住護航機。四號，把 Lumen 1 從他們身邊逼開。"
+  },
+  "SCN-0305": {
+    "w": "CB",
+    "en": "Two. Engaging.",
+    "zh": "二號，開始接戰。"
+  },
+  "SCN-0306": {
+    "w": "J3",
+    "en": "They want to split us? Fine. Let's see who gets caught alone.",
+    "zh": "想把我們拆開？行啊。看看誰會落單。"
+  },
+  "SCN-0307": {
+    "w": "J4",
+    "en": "They're ignoring the easy shots. It's deliberate.",
+    "zh": "有些明明能打的目標，他們卻放過了。是刻意的。"
+  },
+  "SCN-0403": {
+    "w": "TY",
+    "en": "Impact registered. Your timing has improved.",
+    "zh": "命中紀錄。你的出手時機，比剛才準確。"
+  },
+  "SCN-0404": {
+    "w": "TY",
+    "en": "You bought the angle. Now you've lost the speed.",
+    "zh": "你換到了角度。也把速度賠進去了。"
+  },
+  "SCN-0405": {
+    "w": "TY",
+    "en": "Behind me. Not yet a firing solution.",
+    "zh": "你在我後面。但還不是射擊位置。"
+  },
+  "SCN-0406": {
+    "w": "TY",
+    "en": "That wasn't the expected response.",
+    "zh": "這不是預期中的反應。"
+  },
+  "SCN-0407": {
+    "w": "J2",
+    "en": "Ace, he's not chasing your position. He's closing the space you'll need to turn.",
+    "zh": "Ace，他不是只追你現在的位置。他在封死你下一次轉彎需要的空間。"
+  },
+  "SCN-0407B": {
+    "w": "J2",
+    "en": "Ace, don't give him a long, steady turn. Change your energy state.",
+    "zh": "Ace，別讓他有機會跟著你的固定轉彎跑。改變你的速度狀態。"
+  },
+  "SCN-0408": {
+    "w": "J4",
+    "en": "Two threats on Ace. I'm taking the outer one.",
+    "zh": "Ace 有兩個方向的威脅。我處理外側那架。"
+  },
+  "SCN-0409L": {
+    "w": "J3",
+    "en": "What was that turn?! All right, he's good.",
+    "zh": "那是什麼轉彎？！好吧，他確實有一套。"
+  },
+  "SCN-0414": {
+    "w": "J2",
+    "en": "He's damaged. Don't throw away your speed trying to finish it.",
+    "zh": "他受傷了。別為了急著收掉他，把速度也丟掉。"
+  },
+  "SCN-0500": {
+    "w": "J2",
+    "en": "Two left. The wingman is still screening Tyrant.",
+    "zh": "剩兩架。那架僚機還在替 Tyrant 掩護。"
+  },
+  "SCN-0500B": {
+    "w": "J4",
+    "en": "Two contacts. Tyrant and one Su-47.",
+    "zh": "剩兩個訊號。Tyrant 和一架 Su-47。"
+  },
+  "SCN-0501": {
+    "w": "AW",
+    "en": "Cerberus escorts are down. One aircraft remains. Su-57, callsign Tyrant.",
+    "zh": "Cerberus 護衛機全數擊墜。只剩一架，Su-57，呼號 Tyrant。"
+  },
+  "SCN-0502": {
+    "w": "J4",
+    "en": "Ace. His last turn was slower. You can reach him.",
+    "zh": "Ace，他剛才那個轉彎慢了。你追得上。"
+  },
+  "SCN-0502B": {
+    "w": "J4",
+    "en": "Ace. He's alone now.",
+    "zh": "Ace，他現在落單了。"
+  },
+  "SCN-0503": {
+    "w": "TY",
+    "en": "You've removed the interference. Now there is only the result.",
+    "zh": "你排除了干擾。現在只剩結果。"
+  },
+  "SCN-0504": {
+    "w": "J3",
+    "en": "Ace, we're still here. Don't let that bastard isolate you.",
+    "zh": "Ace，我們還在。別讓那混蛋把你孤立起來。"
+  },
+  "SCN-0602L": {
+    "w": "AW",
+    "en": "Tyrant is down. Lumen Flight, confirm remaining contacts.",
+    "zh": "Tyrant 已被擊墜。Lumen 小隊，確認其餘接觸點。"
+  },
+  "SCN-0603L": {
+    "w": "CB",
+    "en": "Lead is down? Break! Break formation!",
+    "zh": "長機被擊墜了？脫離！解散隊形！"
+  },
+  "SCN-0605L": {
+    "w": "AW",
+    "en": "Airspace secure. Lumen Flight, return to base.",
+    "zh": "空域已確保安全。Lumen 小隊，返回基地。"
+  },
+  "SCN-0610L": {
+    "w": "J3",
+    "en": "We got him. I don't think I'll forget that aircraft.",
+    "zh": "我們贏了。那架飛機，我大概忘不了。"
+  },
+  "SCN-0611": {
+    "w": "J4",
+    "en": "Neither will I.",
+    "zh": "我也不會。"
+  },
+  "SCN-0611BL": {
+    "w": "J4",
+    "en": "Airspace clear. But not everyone is coming back.",
+    "zh": "空域清空了。但不是所有人都能回去。"
+  },
+  "SCN-0612L": {
+    "w": "J2",
+    "en": "Lumen One, good work. Check fuel and damage. We're going home.",
+    "zh": "Lumen 1，做得好。確認油量和損傷，我們返航。"
+  },
+  "SCN-0613L": {
+    "w": "AW",
+    "en": "Lumen One, yours is the only signal heading home. Cleared to exit the combat zone.",
+    "zh": "Lumen 1，只有你的訊號在返航。准許脫離戰鬥空域。"
+  },
+  "SCN-0690L": {
+    "w": "AW",
+    "en": "Lumen One has disappeared from radar. Lumen One, respond!",
+    "zh": "Lumen 1 從雷達上消失。Lumen 1，請回答！"
+  },
+  "SCN-0691L": {
+    "w": "AW",
+    "en": "Lumen One, you've left the operational area. Mission terminated.",
+    "zh": "Lumen 1，你已離開作戰空域。任務終止。"
+  },
+  "R-02": {
+    "w": "J2",
+    "en": "He defeated the shot. Change your approach.",
+    "zh": "他把飛彈甩掉了。換個攻擊方向。"
+  },
+  "R-05": {
+    "w": "TY",
+    "en": "An acceptable response.",
+    "zh": "反應合格。"
+  },
+  "R-12": {
+    "w": "AW",
+    "en": "All hostiles eliminated.",
+    "zh": "敵方戰機全部擊落。"
+  },
+  "TYR-ASSIST": {
+    "w": "TY",
+    "en": "Break off. I only do this once.",
+    "zh": "閃開，我只幫這一次。"
+  },
+  "PHIT-J2L": {
+    "w": "J2",
+    "en": "Lumen One, you're hit! Check your damage!",
+    "zh": "Lumen 1，你中彈了！檢查損傷！"
+  },
+  "PHIT-J3": {
+    "w": "J3",
+    "en": "Ace, you took a hit! You still with us?!",
+    "zh": "Ace，你被打中了！還撐得住嗎？！"
+  },
+  "PHIT-J4": {
+    "w": "J4",
+    "en": "You're hit. Damage check.",
+    "zh": "你中彈了，確認損傷。"
+  },
+  "PHIT-AWL": {
+    "w": "AW",
+    "en": "Lumen One, you are hit. Report status.",
+    "zh": "Lumen 1，你已中彈，回報狀況。"
+  },
+  "GND-KILL1": {
+    "w": "AW",
+    "en": "Ground target destroyed.",
+    "zh": "地面目標已摧毀。"
+  },
+  "GND-KILL2": {
+    "w": "J2",
+    "en": "AA site down. Good work.",
+    "zh": "防空陣地已清除，幹得好。"
+  },
+  "GND-KILL3": {
+    "w": "J4",
+    "en": "SAM site neutralized.",
+    "zh": "地對空飛彈陣地已摧毀。"
+  },
+  "GND-SAML": {
+    "w": "AW",
+    "en": "SAM launch! Break, Lumen One!",
+    "zh": "地對空飛彈發射！Lumen 1，快閃！"
+  },
+  "GND-AA": {
+    "w": "J3",
+    "en": "Flak! Watch the ground fire!",
+    "zh": "防空砲火！小心地面火力！"
+  },
+  "SHIP-ECML": {
+    "w": "AW",
+    "en": "Lumen Flight, the fleet's ECM is up. Your missiles will track better inside the umbrella.",
+    "zh": "Lumen 小隊，艦隊已開啟 ECM。在掩護範圍內，你們的飛彈追蹤會更穩。"
+  },
+  "SCN-L01": {
+    "w": "AW",
+    "en": "Lumen Flight, this is Spoiler. Entering the designated airspace. Maintain course.",
+    "zh": "Lumen 小隊，這裡是 Spoiler。即將進入指定空域。維持航向。"
+  },
+  "SCN-L02": {
+    "w": "J3",
+    "en": "Spoiler, anything you can spoil for us today?",
+    "zh": "Spoiler，今天有什麼可以先劇透的嗎？"
+  },
+  "SCN-L03": {
+    "w": "AW",
+    "en": "No confirmed hostiles. That's all I can tell you.",
+    "zh": "目前沒有確認的敵機。能說的就這些。"
+  },
+  "SCN-L04": {
+    "w": "J3",
+    "en": "So, nothing. We'll make it back for dinner.",
+    "zh": "那就是沒事。回去還趕得上晚餐。"
+  },
+  "SCN-L05": {
+    "w": "J2",
+    "en": "Unconfirmed doesn't mean nothing's there. Stay sharp, King.",
+    "zh": "沒有確認，不等於沒有。King，別鬆懈。"
+  },
+  "SCN-L07": {
+    "w": "J4",
+    "en": "He said that last time too. Something on the radar ahead.",
+    "zh": "上次他也這麼說。前方雷達有些不明訊號。"
+  },
+  "SCN-L06": {
+    "w": "J4",
+    "en": "Something on the radar ahead.",
+    "zh": "前方雷達有些不明訊號。"
+  },
+  "SCN-L08": {
+    "w": "J3",
+    "en": "Dinner can wait. I've got Ace's six again today.",
+    "zh": "晚餐要延後了。今天 Ace 的六點鐘一樣交給我。"
+  },
+  "SCN-L09": {
+    "w": "J4",
+    "en": "Watch your own, too.",
+    "zh": "也顧好你自己的。"
+  },
+  "SCN-L12": {
+    "w": "AW",
+    "en": "Four fast movers, higher than the last group.",
+    "zh": "四個高速接觸點，高度比上一批高。"
+  },
+  "SCN-L13": {
+    "w": "J4",
+    "en": "Their spacing hasn't changed once. They turn together.",
+    "zh": "他們的間隔一直沒變。轉彎也一起轉。"
+  },
+  "SCN-L14": {
+    "w": "AW",
+    "en": "Type match: three Su-47s, one Su-57.",
+    "zh": "機型比對：三架 Su-47，一架 Su-57。"
+  },
+  "SCN-L15": {
+    "w": "J2",
+    "en": "Forward-swept wings escorting a Su-57. I've heard of that formation.",
+    "zh": "前掠翼護著一架 Su-57。我聽過這種編隊。"
+  },
+  "SCN-L16": {
+    "w": "J3",
+    "en": "Heard of it? Go on.",
+    "zh": "聽過？說來聽聽。"
+  },
+  "SCN-L17": {
+    "w": "J2",
+    "en": "Cerberus. Just a rumor, though.",
+    "zh": "Cerberus。不過只是傳聞。"
+  },
+  "SCN-L18": {
+    "w": "AW",
+    "en": "There's a Cerberus Squadron entry on file. Weak match. Can't confirm yet.",
+    "zh": "資料庫有一筆 Cerberus 中隊的紀錄。吻合度不高，還不能確定。"
+  },
+  "SCN-L10": {
+    "w": "J4",
+    "en": "He keeps forcing me into the turn. I'm losing speed.",
+    "zh": "他一直逼我轉彎。速度在掉。"
+  },
+  "SCN-L11": {
+    "w": "J3",
+    "en": "Vesper, get your speed back. He's mine.",
+    "zh": "Vesper，把速度拉回來。他交給我。"
+  },
+  "SCN-L19": {
+    "w": "AW",
+    "en": "Intercepted their comms. Lead's callsign is Tyrant. Cerberus confirmed.",
+    "zh": "截到他們的通訊。長機呼號 Tyrant。確認是 Cerberus。"
+  },
+  "SCN-L20": {
+    "w": "J2",
+    "en": "Treat all four as aces. Lumen, don't let them split us.",
+    "zh": "四架都當王牌看待。Lumen，別被拆散。"
+  },
+  "SCN-L21": {
+    "w": "AW",
+    "en": "Lost Tyrant on radar.",
+    "zh": "雷達失去 Tyrant。"
+  },
+  "SCN-L22": {
+    "w": "J4",
+    "en": "There's a glow around his airframe.",
+    "zh": "他機身周圍有一層光。"
+  },
+  "SCN-L23": {
+    "w": "AW",
+    "en": "Very high heat around the airframe. Could be a plasma layer. I have no data on it.",
+    "zh": "機身周圍溫度很高。可能是電漿層，我沒有相關資料。"
+  },
+  "SCN-L24": {
+    "w": "J3",
+    "en": "Can't get a lock on him!",
+    "zh": "飛彈鎖不到他！"
+  },
+  "SCN-L25": {
+    "w": "J2",
+    "en": "Don't force it. Wait for the glow to fade, then hit him.",
+    "zh": "先別硬拚。等光消失再打。"
+  },
+  "CMD-A01": {
+    "w": "J1",
+    "en": "Joker Flight, attack my target!",
+    "zh": "Joker 小隊，攻擊我指定的目標！"
+  },
+  "CMD-A02": {
+    "w": "J1",
+    "en": "All Jokers, concentrate your fire!",
+    "zh": "Joker 全機，集中火力！"
+  },
+  "CMD-C01": {
+    "w": "J1",
+    "en": "Joker Flight, cover me!",
+    "zh": "Joker 小隊，掩護我！"
+  },
+  "CMD-D01": {
+    "w": "J1",
+    "en": "Joker Flight, disperse!",
+    "zh": "Joker 小隊，散開！"
+  },
+  "CMD-S01": {
+    "w": "J1",
+    "en": "Joker Flight, special weapons authorized.",
+    "zh": "Joker 小隊，允許使用特殊兵裝。"
+  },
+  "ACK-A01": {
+    "w": "J2",
+    "en": "Joker Two, wilco. Moving on your target.",
+    "zh": "Joker 2 收到，前往指定目標。"
+  },
+  "ACK-C01": {
+    "w": "J2",
+    "en": "Copy, Joker One. We have your six.",
+    "zh": "收到，Joker 1。我們守住你的後方。"
+  },
+  "DET-01": {
+    "w": "AW",
+    "en": "Joker Flight, multiple bandits detected.",
+    "zh": "Joker 小隊，偵測到多架敵機。"
+  },
+  "LCK-01": {
+    "w": "J2",
+    "en": "Joker Two, target locked.",
+    "zh": "Joker 2，目標鎖定。"
+  },
+  "LCK-05": {
+    "w": "AW",
+    "en": "Joker One, you've got a shot.",
+    "zh": "Joker 1，你有射擊機會。"
+  },
+  "FIR-01": {
+    "w": "J1",
+    "en": "Joker One, Fox Two!",
+    "zh": "Joker 1，Fox Two！"
+  },
+  "FIR-02": {
+    "w": "J1",
+    "en": "Joker One, Fox Three!",
+    "zh": "Joker 1，Fox Three！"
+  },
+  "FIR-04": {
+    "w": "J2",
+    "en": "Joker Two, Fox Two.",
+    "zh": "Joker 2，紅外線飛彈發射。"
+  },
+  "HIT-01": {
+    "w": "AW",
+    "en": "Direct hit, Joker One.",
+    "zh": "直接命中，Joker 1。"
+  },
+  "KIL-01": {
+    "w": "AW",
+    "en": "Joker One, bandit down.",
+    "zh": "Joker 1，敵機已擊落。"
+  },
+  "KIL-03": {
+    "w": "J2",
+    "en": "Clean shot, Joker One.",
+    "zh": "漂亮的一擊，Joker 1。"
+  },
+  "KIL-06": {
+    "w": "AW",
+    "en": "Joker Flight, hostile fighter destroyed.",
+    "zh": "Joker 小隊，敵方戰機已摧毀。"
+  },
+  "KIL-10": {
+    "w": "AW",
+    "en": "Joker One, ace pilot down.",
+    "zh": "Joker 1，敵方王牌已擊落。"
+  },
+  "KIL-14": {
+    "w": "J2",
+    "en": "Joker Two, splash one.",
+    "zh": "Joker 2，擊落一架。"
+  },
+  "THR-01": {
+    "w": "AW",
+    "en": "Joker One, bandit on your six!",
+    "zh": "Joker 1，敵機在你六點鐘！"
+  },
+  "THR-05": {
+    "w": "AW",
+    "en": "Missile warning! Joker One, evade!",
+    "zh": "飛彈警報！Joker 1，閃避！"
+  },
+  "THR-09": {
+    "w": "AW",
+    "en": "Joker One, deploy countermeasures!",
+    "zh": "Joker 1，施放反制措施！"
+  },
+  "ALL-04": {
+    "w": "J2",
+    "en": "Joker Three, break left!",
+    "zh": "Joker 3，往左閃！"
+  },
+  "ALL-10": {
+    "w": "AW",
+    "en": "Joker Two is taking damage!",
+    "zh": "Joker 2 正在受損！"
+  },
+  "ALL-11": {
+    "w": "AW",
+    "en": "Joker Three, critical damage!",
+    "zh": "Joker 3，嚴重受損！"
+  },
+  "FLT-01": {
+    "w": "AW",
+    "en": "Joker One, you're taking heavy damage.",
+    "zh": "Joker 1，你的機體嚴重受損。"
+  },
+  "FLT-08": {
+    "w": "AW",
+    "en": "Warning, Joker One. Airframe damage critical.",
+    "zh": "警告，Joker 1，機體損傷已達危急程度。"
+  },
+  "MIS-01": {
+    "w": "AW",
+    "en": "Joker Flight, cleared to engage.",
+    "zh": "Joker 小隊，准許接戰。"
+  },
+  "MIS-10": {
+    "w": "AW",
+    "en": "All bandits down. Joker Flight, mission complete.",
+    "zh": "敵機全數擊落，Joker 小隊，任務完成。"
+  },
+  "MIS-13": {
+    "w": "AW",
+    "en": "Joker One lost. Mission failed.",
+    "zh": "Joker 1 遭擊落，任務失敗。"
+  },
+  "MIS-14": {
+    "w": "J2",
+    "en": "Joker One, respond! Joker One!",
+    "zh": "Joker 1，回答！Joker 1！"
+  },
+  "AWX-START": {
+    "w": "AW",
+    "en": "Joker Flight, this is AWACS. Hostile fighters detected at long range, dead ahead. Close the distance and prepare to engage.",
+    "zh": "Joker 小隊，這裡是 AWACS。遠距離發現敵方戰機，正前方。拉近距離，準備接戰。"
+  },
+  "AWX-OUT": {
+    "w": "AW",
+    "en": "Joker One, you are leaving the combat zone. Turn back now.",
+    "zh": "Joker 1，你正在離開作戰區。立刻折返。"
+  },
+  "FOXP-J2-2": {
+    "w": "J2",
+    "en": "Joker One, Fox Two!",
+    "zh": "Joker 1，Fox Two！"
+  },
+  "FOXP-J3-2": {
+    "w": "J3",
+    "en": "Joker One! Fox Two!",
+    "zh": "Joker 1！Fox Two！"
+  },
+  "FOXP-J4-2": {
+    "w": "J4",
+    "en": "Joker One, Fox Two.",
+    "zh": "Joker 1，Fox Two。"
+  },
+  "FOXP-J2-3": {
+    "w": "J2",
+    "en": "Joker One, Fox Three!",
+    "zh": "Joker 1，Fox Three！"
+  },
+  "FOXP-J3-3": {
+    "w": "J3",
+    "en": "Joker One! Fox Three!",
+    "zh": "Joker 1！Fox Three！"
+  },
+  "FOXP-J4-3": {
+    "w": "J4",
+    "en": "Joker One, Fox Three.",
+    "zh": "Joker 1，Fox Three。"
+  },
+  "FOXW-J3-2": {
+    "w": "J3",
+    "en": "Joker Three, Fox Two!",
+    "zh": "Joker 3，Fox Two！"
+  },
+  "FOXW-J4-2": {
+    "w": "J4",
+    "en": "Joker Four, Fox Two.",
+    "zh": "Joker 4，Fox Two。"
+  },
+  "FOXW-J2-3": {
+    "w": "J2",
+    "en": "Joker Two, Fox Three.",
+    "zh": "Joker 2，Fox Three。"
+  },
+  "TYR-IN1": {
+    "w": "TY",
+    "en": "Joker One. I have heard that name. Today, I erase it.",
+    "zh": "Joker 1。我聽過這個名字。今天，我要把它抹去。"
+  },
+  "TYR-KILLW": {
+    "w": "TY",
+    "en": "One less Joker. Who is next?",
+    "zh": "少了一張 Joker。下一個是誰？"
+  },
+  "AWX-OPEN": {
+    "w": "AW",
+    "en": "Joker Flight, this is AWACS. The airspace is quiet for now. Stay on course and keep your eyes open.",
+    "zh": "Joker 小隊，這裡是 AWACS。空域目前平靜。保持航向，提高警覺。"
+  },
+  "SCN-0001": {
+    "w": "AW",
+    "en": "Joker Flight, AWACS. You're approaching the designated airspace. No confirmed hostiles. Maintain your course.",
+    "zh": "Joker 小隊，這裡是 AWACS。你們正接近指定空域，目前尚無確認敵機。維持航向。"
+  },
+  "SCN-0004": {
+    "w": "J2",
+    "en": "Joker One, keep the formation loose. Let's identify them before we commit.",
+    "zh": "Joker 1，編隊保持彈性。先確認目標，再決定怎麼接戰。"
+  },
+  "SCN-0103": {
+    "w": "AW",
+    "en": "Hostile intent confirmed. Joker Flight, weapons free.",
+    "zh": "確認敵意。Joker 小隊，允許自由開火。"
+  },
+  "SCN-0207": {
+    "w": "AW",
+    "en": "Second group neutralized. Stand by... something's coming in fast.",
+    "zh": "第二批敵機已解除威脅。稍等……有東西正在高速接近。"
+  },
+  "SCN-0304": {
+    "w": "TY",
+    "en": "Two. Three. Keep the escorts occupied. Four, drive Joker One away from them.",
+    "zh": "二號，三號。纏住護航機。四號，把 Joker 1 從他們身邊逼開。"
+  },
+  "SCN-0409": {
+    "w": "J3",
+    "en": "What was that turn?! ...All right. He's good.",
+    "zh": "那個轉彎是怎麼回事？！……好吧，他確實厲害。"
+  },
+  "SCN-0602": {
+    "w": "AW",
+    "en": "Tyrant is down. Joker Flight, confirm remaining contacts.",
+    "zh": "Tyrant 已被擊墜。Joker 小隊，確認其餘接觸點。"
+  },
+  "SCN-0603": {
+    "w": "CB",
+    "en": "Lead is down...? Break! Break formation!",
+    "zh": "長機被擊墜了……？脫離！解散隊形！"
+  },
+  "SCN-0605": {
+    "w": "AW",
+    "en": "Airspace secure. Joker Flight, return to base.",
+    "zh": "空域已確保安全。Joker 小隊，返回基地。"
+  },
+  "SCN-0610": {
+    "w": "J3",
+    "en": "...We got him. I don't think I'll forget that aircraft.",
+    "zh": "……我們贏了。那架飛機，我大概忘不了。"
+  },
+  "SCN-0611B": {
+    "w": "J4",
+    "en": "Airspace clear... But not everyone is coming back.",
+    "zh": "空域清空了……但不是所有人都能回去。"
+  },
+  "SCN-0612": {
+    "w": "J2",
+    "en": "Joker One, good work. Check fuel and damage. We're going home.",
+    "zh": "Joker 1，做得好。確認油量和損傷，我們返航。"
+  },
+  "SCN-0613": {
+    "w": "AW",
+    "en": "Joker One... you're the only contact returning. Cleared to exit the combat zone.",
+    "zh": "Joker 1……只有你的訊號正在返航。准許離開戰鬥空域。"
+  },
+  "SCN-0690": {
+    "w": "AW",
+    "en": "Joker One has disappeared from radar. Joker One, respond!",
+    "zh": "Joker 1 從雷達上消失。Joker 1，請回答！"
+  },
+  "SCN-0691": {
+    "w": "AW",
+    "en": "Joker One, you've left the operational area. Mission terminated.",
+    "zh": "Joker 1，你已離開作戰空域。任務終止。"
+  },
+  "PHIT-J2": {
+    "w": "J2",
+    "en": "Joker One, you're hit! Check your damage!",
+    "zh": "Joker 1，你中彈了！檢查損傷！"
+  },
+  "PHIT-AW": {
+    "w": "AW",
+    "en": "Joker One, you are hit. Report status.",
+    "zh": "Joker 1，你已中彈，回報狀況。"
+  },
+  "GND-SAM": {
+    "w": "AW",
+    "en": "SAM launch! Break, Joker One!",
+    "zh": "地對空飛彈發射！Joker 1，快閃！"
+  },
+  "SHIP-ECM": {
+    "w": "AW",
+    "en": "Joker Flight, the fleet's ECM is up. Your missiles will track better inside the umbrella.",
+    "zh": "Joker 小隊，艦隊已開啟 ECM。在掩護範圍內，你們的飛彈追蹤會更穩。"
+  },
+  "M2-01001": {
+    "w": "AW",
+    "en": "Lumen Flight, this is Spoiler. Your tasking: patrol the eastern strait airspace.",
+    "zh": "Lumen 小隊，這裡是 Spoiler。本次任務：東部海峽空域巡邏。"
+  },
+  "M2-01002": {
+    "w": "J2",
+    "en": "Lumen Two, copy.",
+    "zh": "Lumen 2，收到。"
+  },
+  "M2-01003": {
+    "w": "AW",
+    "en": "Three forward radar sites have gone dark in three days.",
+    "zh": "三天內，前線三座雷達站失聯。"
+  },
+  "M2-01004": {
+    "w": "J2",
+    "en": "Destroyed?",
+    "zh": "被打掉的？"
+  },
+  "M2-01005": {
+    "w": "AW",
+    "en": "Unknown. All three reported strange noise first.",
+    "zh": "不確定。三座失聯前都回報過不明雜訊。"
+  },
+  "M2-01006": {
+    "w": "J3",
+    "en": "What's that got to do with our patrol?",
+    "zh": "那跟我們巡邏有什麼關係？"
+  },
+  "M2-01007": {
+    "w": "AW",
+    "en": "Draw a line through the three sites. It runs through here.",
+    "zh": "三個點連成線往外延伸，會經過這裡。"
+  },
+  "M2-01008": {
+    "w": "J3",
+    "en": "So we wait for it to come to us.",
+    "zh": "所以在這裡等它自己送上門。"
+  },
+  "M2-01009": {
+    "w": "AW",
+    "en": "More or less. Intercept if you can. Report if you can't.",
+    "zh": "差不多。發現就攔截，攔不了就回報。"
+  },
+  "M2-01010": {
+    "w": "J2",
+    "en": "Three in three days, and nobody saw who. Not a normal raid.",
+    "zh": "三天三座，沒人看到是誰。不像一般空襲。"
+  },
+  "M2-01011": {
+    "w": "J4",
+    "en": "Then let's go see what it is.",
+    "zh": "那就去看看是什麼。"
+  },
+  "M2-02001C": {
+    "w": "AW",
+    "en": "Radar contact. Near the southwest boundary. Six, heading north.",
+    "zh": "雷達接觸。西南邊界附近，六架，向北。"
+  },
+  "M2-02002": {
+    "w": "J2",
+    "en": "Spoiler, ID?",
+    "zh": "Spoiler，識別？"
+  },
+  "M2-02003": {
+    "w": "AW",
+    "en": "Four Su-30s, two Su-35s. Hostile. Weapons free.",
+    "zh": "Su-30 四、Su-35 二。敵機。允許自由開火。"
+  },
+  "M2-02004": {
+    "w": "J3",
+    "en": "One minute into the patrol and somebody's already saying hello.",
+    "zh": "巡邏才一分鐘，就有人來打招呼了。"
+  },
+  "M2-02005": {
+    "w": "J2",
+    "en": "Spread out. Vesper, on me. King, stay with Ace.",
+    "zh": "散開。Vesper 跟我，King 跟 Ace。"
+  },
+  "M2-02006": {
+    "w": "AW",
+    "en": "Fifteen kilometers. They've probably seen you by now.",
+    "zh": "距離 15 公里。對方應該也看到各位了。"
+  },
+  "M2-02007": {
+    "w": "J2",
+    "en": "Two left. Don't chase them too far.",
+    "zh": "剩兩架。別追太遠。"
+  },
+  "M2-02008": {
+    "w": "AW",
+    "en": "All six destroyed.",
+    "zh": "第一批敵機，全數擊落。"
+  },
+  "M2-02009": {
+    "w": "J2",
+    "en": "Something feels off. Six fighters. Could they really take out three radar sites?",
+    "zh": "總覺得哪裡不對。六架戰機，打得掉三座雷達站嗎？"
+  },
+  "M2-02010": {
+    "w": "J3",
+    "en": "Radar sites don't dodge. Isn't six enough?",
+    "zh": "雷達站又不會閃。六架不夠嗎？"
+  },
+  "M2-02011": {
+    "w": "J2",
+    "en": "All three are inside the air defense net. Getting that deep unseen? Hard to believe.",
+    "zh": "三座都在防空網裡。飛那麼深沒被看到，很難吧。"
+  },
+  "M2-02012": {
+    "w": "J4",
+    "en": "Maybe they were covering for something else.",
+    "zh": "也許他們是在掩護別的東西。"
+  },
+  "M2-02013B": {
+    "w": "AW",
+    "en": "Could be. Lumen, continue the patrol.",
+    "zh": "有可能。Lumen，維持巡邏。"
+  },
+  "M2-02014": {
+    "w": "J3",
+    "en": "Spoiler, nothing you can spoil for us this time?",
+    "zh": "Spoiler，這次沒有什麼可以先劇透給我們的嗎？"
+  },
+  "M2-02015": {
+    "w": "AW",
+    "en": "My spoilers require intelligence. Current intelligence: insufficient.",
+    "zh": "本機的預告需要情報。目前情報量尚不足。"
+  },
+  "M2-03001": {
+    "w": "RV",
+    "en": "Spoiler, Raven One, checking in. Northern sector, angels thirty, continuing recon.",
+    "zh": "Spoiler，RAVEN 1。北部空域報到，高度三萬呎，偵察持續中。"
+  },
+  "M2-03002": {
+    "w": "AW",
+    "en": "Raven One, Spoiler. Anything?",
+    "zh": "RAVEN 1，Spoiler。有發現嗎？"
+  },
+  "M2-03003": {
+    "w": "RV",
+    "en": "No bandits. Some interference on radar, though.",
+    "zh": "沒看到敵機。雷達倒是一直有點干擾。"
+  },
+  "M2-03004": {
+    "w": "AW",
+    "en": "What kind?",
+    "zh": "什麼樣的干擾？"
+  },
+  "M2-03005": {
+    "w": "RV",
+    "en": "Faint, like someone whispering in my ear.",
+    "zh": "很細，像有人在耳邊講悄悄話。"
+  },
+  "M2-03006": {
+    "w": "J4",
+    "en": "I think the first radar site reported something like that before it went dark.",
+    "zh": "第一座雷達站失聯前，好像也是這樣回報的。"
+  },
+  "M2-03007": {
+    "w": "RV",
+    "en": "Thanks. Now I'm really listening.",
+    "zh": "謝了，這下我聽得更仔細了。"
+  },
+  "M2-03008": {
+    "w": "RV",
+    "en": "Contact! East, small and fast, closing—looks like drones!",
+    "zh": "接觸！東邊，小目標，很快，朝我來——像是無人機！"
+  },
+  "M2-03009": {
+    "w": "AW",
+    "en": "Raven One, how many?",
+    "zh": "RAVEN 1，數量？"
+  },
+  "M2-03010B": {
+    "w": "RV",
+    "en": "More than six! Breaking away, heading southwest!",
+    "zh": "六架以上！加速脫離，往西南！"
+  },
+  "M2-03011": {
+    "w": "AW",
+    "en": "Copy. Raven One is on your radar.",
+    "zh": "收到。RAVEN 1 已標在各機雷達上。"
+  },
+  "M2-03012": {
+    "w": "J2",
+    "en": "Distance?",
+    "zh": "距離？"
+  },
+  "M2-03013D": {
+    "w": "AW",
+    "en": "Past the eastern boundary, running for the center. Lumen, go cover her.",
+    "zh": "東邊界外，正往地圖中央逃。Lumen，去掩護她。"
+  },
+  "M2-03014": {
+    "w": "J3",
+    "en": "Finally, some real work.",
+    "zh": "終於有正事了。"
+  },
+  "M2-03015": {
+    "w": "J2",
+    "en": "Lumen Flight, burners. Keep formation.",
+    "zh": "全機加力，保持隊形。"
+  },
+  "M2-03016": {
+    "w": "RV",
+    "en": "They're faster than me. Eight kilometers. Now six.",
+    "zh": "它們比我快。距離八公里。現在六公里。"
+  },
+  "M2-03017": {
+    "w": "AW",
+    "en": "Raven One, down to the cloud tops, left thirty.",
+    "zh": "RAVEN 1，下到雲頂高度，左轉 30。"
+  },
+  "M2-03017B": {
+    "w": "AW",
+    "en": "Raven One, descend, left thirty.",
+    "zh": "RAVEN 1，降低高度，左轉 30。"
+  },
+  "M2-03018": {
+    "w": "RV",
+    "en": "Wilco.",
+    "zh": "照辦。"
+  },
+  "M2-03019": {
+    "w": "J2",
+    "en": "Raven One, we'll pass you head-on.",
+    "zh": "RAVEN 1，我們從你正前方過去。"
+  },
+  "M2-03020": {
+    "w": "RV",
+    "en": "Hurry. I've got nothing that shoots.",
+    "zh": "拜託快一點，我沒帶能打的東西。"
+  },
+  "M2-04001": {
+    "w": "AW",
+    "en": "Lumen, drones up front, about eight.",
+    "zh": "Lumen，前方無人機，八架左右。"
+  },
+  "M2-04002": {
+    "w": "J3",
+    "en": "And behind them?",
+    "zh": "後面呢？"
+  },
+  "M2-04003": {
+    "w": "AW",
+    "en": "Eight fighters. Four Su-30s, four Su-35s.",
+    "zh": "戰機八架，Su-30、Su-35 各四。"
+  },
+  "M2-04004B": {
+    "w": "J4",
+    "en": "Drones in front, fighters behind. Like they're herding her.",
+    "zh": "無人機在前、戰機在後。像在趕她。"
+  },
+  "M2-04005": {
+    "w": "J2",
+    "en": "Drones first. Don't let them catch Raven One.",
+    "zh": "先清無人機，別讓 RAVEN 1 被追上。"
+  },
+  "M2-04006": {
+    "w": "RV",
+    "en": "I see you! Thanks, Lumen. They're all yours!",
+    "zh": "看到你們了！Lumen，謝了，後面交給你們！"
+  },
+  "M2-04007": {
+    "w": "AW",
+    "en": "Raven One, once clear, head north and hold.",
+    "zh": "RAVEN 1，脫離後往北，在北方待命。"
+  },
+  "M2-04008": {
+    "w": "RV",
+    "en": "Copy, holding north. Drinks are on me when you get back.",
+    "zh": "收到，往北待命。回去我請喝一杯。"
+  },
+  "M2-04009B": {
+    "w": "J3",
+    "en": "You heard her. Everybody heard that.",
+    "zh": "她說的喔，大家都聽到了。"
+  },
+  "M2-04010": {
+    "w": "J4",
+    "en": "The fighters aren't going after Raven One. They're all coming for us.",
+    "zh": "戰機沒去追 RAVEN 1，全衝著我們來了。"
+  },
+  "M2-04011": {
+    "w": "J2",
+    "en": "Like they want to keep us pinned here, that's my guess.",
+    "zh": "像是要把我們拖在這裡，我猜的。"
+  },
+  "M2-04012": {
+    "w": "J3",
+    "en": "Then let's not let them.",
+    "zh": "那就別讓他們拖太久。"
+  },
+  "M2-04013": {
+    "w": "J4",
+    "en": "They're not really pushing. Feels more like they're stalling.",
+    "zh": "他們打得不太積極。比較像在拖時間。"
+  },
+  "M2-04014": {
+    "w": "J2",
+    "en": "Stalling? For who?",
+    "zh": "拖時間？拖給誰？"
+  },
+  "M2-04015": {
+    "w": "AW",
+    "en": "Second group, all destroyed.",
+    "zh": "第二批，全數擊落。"
+  },
+  "M2-04016": {
+    "w": "J3",
+    "en": "And we never saw who they were waiting for.",
+    "zh": "結果到最後也沒看到他們在等誰。"
+  },
+  "M2-05001": {
+    "w": "RV",
+    "en": "Spoiler, Raven One. Two trails on the cloud tops to the north. Look like wakes.",
+    "zh": "Spoiler，RAVEN 1。北邊雲頂上有兩條痕跡，看起來像航跡。"
+  },
+  "M2-05002": {
+    "w": "AW",
+    "en": "Raven One, no aircraft on radar in that area.",
+    "zh": "RAVEN 1，雷達上那一帶沒有飛機。"
+  },
+  "M2-05003": {
+    "w": "RV",
+    "en": "I don't see any either. Going to see who left them.",
+    "zh": "我也沒看到飛機。過去看看是誰留的。"
+  },
+  "M2-05004": {
+    "w": "J2",
+    "en": "Careful.",
+    "zh": "小心點。"
+  },
+  "M2-05005": {
+    "w": "RV",
+    "en": "I'm on it. Still curling, it's fresh. But there's no aircraft at the head of it.",
+    "zh": "到了。航跡還在捲，很新。可是前頭沒有飛機。"
+  },
+  "M2-05006": {
+    "w": "J3",
+    "en": "Too fast for you?",
+    "zh": "飛太快，你跟丟了？"
+  },
+  "M2-05007": {
+    "w": "RV",
+    "en": "No. Checking the other one.",
+    "zh": "不是。我看一下另一條。"
+  },
+  "M2-05008": {
+    "w": "AW",
+    "en": "Raven One, still no returns in that area.",
+    "zh": "RAVEN 1，那一帶還是沒有回波。"
+  },
+  "M2-05009": {
+    "w": "RV",
+    "en": "Same with the other. Nothing at the head.",
+    "zh": "另一條也一樣，前頭什麼都沒有。"
+  },
+  "M2-05010": {
+    "w": "J4",
+    "en": "Both of them?",
+    "zh": "兩條都是？"
+  },
+  "M2-05011": {
+    "w": "RV",
+    "en": "Both. And they're turning together. Exact same arc.",
+    "zh": "兩條都是。而且它們在一起轉彎，弧度一模一樣。"
+  },
+  "M2-05012": {
+    "w": "J2",
+    "en": "Raven One, open the distance.",
+    "zh": "RAVEN 1，先拉開距離。"
+  },
+  "M2-05013": {
+    "w": "RV",
+    "en": "One more look. Descending to fourteen thousand.",
+    "zh": "再看一眼。下降到一萬四千呎。"
+  },
+  "M2-05013B": {
+    "w": "RV",
+    "en": "One more look. Descending to eleven thousand five hundred.",
+    "zh": "再看一眼。下降到一萬一千五百呎。"
+  },
+  "M2-05014": {
+    "w": "AW",
+    "en": "Raven One, say altitude.",
+    "zh": "RAVEN 1，回報高度。"
+  },
+  "M2-05015B": {
+    "w": "RV",
+    "en": "Fourteen thousand. Something strange in the cloud layer. I can't explain it.",
+    "zh": "一萬四千。雲層有一塊奇特的現象，難以解釋。"
+  },
+  "M2-05015C": {
+    "w": "RV",
+    "en": "Eleven thousand five hundred. Something strange in the cloud layer. I can't explain it.",
+    "zh": "一萬一千五百。雲層有一塊奇特的現象，難以解釋。"
+  },
+  "M2-05016": {
+    "w": "AW",
+    "en": "Raven One, what are you seeing?",
+    "zh": "RAVEN 1，你看到什麼？"
+  },
+  "M2-05017": {
+    "w": "AW",
+    "en": "Raven One? Raven One, respond.",
+    "zh": "RAVEN 1？RAVEN 1，回答。"
+  },
+  "M2-05018": {
+    "w": "J2",
+    "en": "Raven One, Lumen Two. Respond.",
+    "zh": "RAVEN 1，這裡是 Lumen 2。聽到請回答。"
+  },
+  "M2-05019B": {
+    "w": "AW",
+    "en": "Her signal's gone.",
+    "zh": "訊號消失了。"
+  },
+  "M2-05020": {
+    "w": "J3",
+    "en": "Damn it.",
+    "zh": "可惡。"
+  },
+  "M2-05021C": {
+    "w": "AW",
+    "en": "Last position: northern sector, fourteen thousand feet. Marked on your radar.",
+    "zh": "最後位置：北部空域，一萬四千呎。已標在雷達上。"
+  },
+  "M2-05021D": {
+    "w": "AW",
+    "en": "Last reported position: northern sector, eleven thousand five hundred feet. Marked on your radar.",
+    "zh": "最後回報的位置：北部空域，一萬一千五百呎。已標在雷達上。"
+  },
+  "M2-05022": {
+    "w": "J2",
+    "en": "Lumen's going.",
+    "zh": "Lumen 過去看。"
+  },
+  "M2-05023": {
+    "w": "AW",
+    "en": "Copy. Careful on approach.",
+    "zh": "收到。接近時小心。"
+  },
+  "M2-05024B": {
+    "w": "J2",
+    "en": "Radar saw nothing, and she went down. I don't like this.",
+    "zh": "雷達什麼都沒看到，她卻出事了。我不喜歡這樣。"
+  },
+  "M2-05025C": {
+    "w": "J4",
+    "en": "Last thing she said. Something strange out there.",
+    "zh": "她最後說，那裡有異常現象。"
+  },
+  "M2-05026B": {
+    "w": "J2",
+    "en": "When we get there, take a good look around.",
+    "zh": "到了那裡，多觀察看看吧。"
+  },
+  "M2-05027B": {
+    "w": "RV",
+    "en": "Can't see its edges... the light's wrong. That patch of sky is paler, like looking through water. If I get a little closer, I should be able to see how big it really—",
+    "zh": "看不到它的邊……光線不對，那一塊天空比較淡，像隔著水在看。我再靠近一點，應該就能看清楚它有多#@$%...."
+  },
+  "M2-05028": {
+    "w": "AW",
+    "en": "Interference on radar. Low intensity.",
+    "zh": "雷達有干擾，強度不高。"
+  },
+  "M2-05029B": {
+    "w": "J3",
+    "en": "Is this the \"whispering\" Raven One was talking about?",
+    "zh": "這是不是就是 RAVEN 1 說的「悄悄話」？"
+  },
+  "M2-06001": {
+    "w": "AW",
+    "en": "You're at Raven One's last position. No returns in the area.",
+    "zh": "已抵達 RAVEN 1 最後位置。附近沒有回波。"
+  },
+  "M2-06001B": {
+    "w": "AW",
+    "en": "You're at Raven One's last reported position. No returns in the area.",
+    "zh": "已抵達 RAVEN 1 最後回報的位置。附近沒有回波。"
+  },
+  "M2-06003": {
+    "w": "AW",
+    "en": "Raven One was at fourteen thousand. Five hundred above the tops.",
+    "zh": "RAVEN 1 失聯時在一萬四千呎，雲頂上方五百。"
+  },
+  "M2-06003B": {
+    "w": "AW",
+    "en": "Raven One was at eleven thousand five hundred. Five hundred above the tops.",
+    "zh": "RAVEN 1 失聯時在一萬一千五百呎，雲頂上方五百。"
+  },
+  "M2-06004B": {
+    "w": "J2",
+    "en": "It might be at that altitude too. Hold fourteen thousand, spread out.",
+    "zh": "它可能也在那個高度。維持一萬四，散開找。"
+  },
+  "M2-06004C": {
+    "w": "J2",
+    "en": "It might be at that altitude too. Hold eleven thousand five hundred, spread out.",
+    "zh": "它可能也在那個高度。維持一萬一千五百，散開找。"
+  },
+  "M2-06006": {
+    "w": "J4",
+    "en": "The jamming doesn't feel even. Is one direction lighter?",
+    "zh": "干擾好像不是到處都一樣。某個方向比較淡？"
+  },
+  "M2-06007": {
+    "w": "J2",
+    "en": "Maybe it needs to see too, so there's less jamming around itself. Just a guess.",
+    "zh": "也許它自己也要看得見，所以它身邊的干擾比較少。我猜的。"
+  },
+  "M2-06009B": {
+    "w": "J3",
+    "en": "Here it comes again. The weak spot in the jamming isn't where it was. Is it moving?",
+    "zh": "又來了，干擾比較淡的地方跟剛才不一樣。它在移動？"
+  },
+  "M2-07007": {
+    "w": "J4",
+    "en": "Over there. On the cloud tops. Two trails, parallel.",
+    "zh": "那邊。雲頂上，兩條航跡。平行的。"
+  },
+  "M2-07008": {
+    "w": "J3",
+    "en": "That far apart and nothing between them? What is that, two planes holding hands?",
+    "zh": "兩條隔那麼開，中間沒有飛機？那是什麼，兩架飛機手牽手飛？"
+  },
+  "M2-07011": {
+    "w": "AW",
+    "en": "Radar still shows nothing there.",
+    "zh": "雷達上那裡還是什麼都沒有。"
+  },
+  "M2-07013B": {
+    "w": "J2",
+    "en": "It's a laser! The missile got shot down in midair!",
+    "zh": "是雷射！飛彈在半空中被打掉了！"
+  },
+  "M2-07017": {
+    "w": "J3",
+    "en": "Shot down again!",
+    "zh": "又被打掉了！"
+  },
+  "M2-08006": {
+    "w": "J4",
+    "en": "Wait. That patch off Ace's right nose. Look.",
+    "zh": "等一下。Ace 右前方那一塊，你們看。"
+  },
+  "M2-08006B": {
+    "w": "J4",
+    "en": "Wait. That patch off Ace's left nose. Look.",
+    "zh": "等一下。Ace 左前方那一塊，你們看。"
+  },
+  "M2-08006C": {
+    "w": "J4",
+    "en": "Wait. That patch dead ahead of Ace. Look.",
+    "zh": "等一下。Ace 正前方那一塊，你們看。"
+  },
+  "M2-08006D": {
+    "w": "J4",
+    "en": "Wait. That patch over there. Look.",
+    "zh": "等一下。那邊那一塊，你們看。"
+  },
+  "M2-08007": {
+    "w": "J3",
+    "en": "What's with that patch of sky? The clouds behind it are warped, like through glass.",
+    "zh": "那塊天空怎麼回事？後面的雲是歪的，像隔著玻璃。"
+  },
+  "M2-08008": {
+    "w": "J4",
+    "en": "Thick glass. The edges are shimmering. It's big.",
+    "zh": "很厚的玻璃。邊緣在晃。它很大。"
+  },
+  "M2-08015": {
+    "w": "AW",
+    "en": "I might pull something out of the sensor data. No promises.",
+    "zh": "也許能從感測器資料抓到一點東西。不保證。"
+  },
+  "M2-08016": {
+    "w": "J3",
+    "en": "A thousand feet? From something we can't see?",
+    "zh": "一千呎？對一個看不見的東西？"
+  },
+  "M2-08017": {
+    "w": "J2",
+    "en": "So far it's only shot at missiles, not at us. I'd like it to stay that way.",
+    "zh": "它到現在只打飛彈，沒有打人。我希望它繼續這樣。"
+  },
+  "M2-08019": {
+    "w": "J4",
+    "en": "This close, and still no reaction.",
+    "zh": "這麼近，它還是沒有反應。"
+  },
+  "M2-08020": {
+    "w": "AW",
+    "en": "Data's coming in, it's messy, but there's something. Hold it.",
+    "zh": "資料進來了，很亂，但有東西。保持。"
+  },
+  "M2-08021": {
+    "w": "AW",
+    "en": "Lost it. Close in again.",
+    "zh": "斷了。再靠近一次。"
+  },
+  "M2-08022": {
+    "w": "AW",
+    "en": "Signal lost.",
+    "zh": "訊號中斷。"
+  },
+  "M2-08023": {
+    "w": "J3",
+    "en": "This thing's too big. I can't tell where to point.",
+    "zh": "這東西太大了，根本不知道該對哪裡。"
+  },
+  "M2-08024": {
+    "w": "AW",
+    "en": "Got it. Give me a moment.",
+    "zh": "收到了。給我一點時間。"
+  },
+  "M2-08025": {
+    "w": "AW",
+    "en": "I've got a match. Not a strong one.",
+    "zh": "找到一筆比對。相似度不高。"
+  },
+  "M2-08026": {
+    "w": "J2",
+    "en": "What is it?",
+    "zh": "是什麼？"
+  },
+  "M2-08027A": {
+    "w": "AW",
+    "en": "SISP-01, designation Anzu. Stealth intercontinental strike platform.",
+    "zh": "SISP-01，代號 ANZU。匿蹤洲際打擊平台。"
+  },
+  "M2-08028": {
+    "w": "J4",
+    "en": "Specs?",
+    "zh": "規格呢？"
+  },
+  "M2-08029": {
+    "w": "AW",
+    "en": "Six-month-old file: ultra-large flying wing, twelve-hundred-foot span.",
+    "zh": "半年前的檔案：超大型飛翼，翼展 1,200 呎。"
+  },
+  "M2-08030": {
+    "w": "J3",
+    "en": "Twelve hundred? Did you see those trails? It's over three thousand!",
+    "zh": "一千兩百？那兩條航跡你沒看到嗎？我看超過三千呎了吧！"
+  },
+  "M2-08038": {
+    "w": "AW",
+    "en": "Primary weapon, codename \"Shock Wave Beam.\" No details. Estimated range, a hundred thousand feet.",
+    "zh": "主武器代號「震盪束」。細節不明，估計射程十萬呎。"
+  },
+  "M2-08039": {
+    "w": "J4",
+    "en": "That bang Raven One heard at the end. Could that be it?",
+    "zh": "RAVEN 1 最後那一聲巨響，會不會就是那個？"
+  },
+  "M2-08042": {
+    "w": "J2",
+    "en": "How far from the base?",
+    "zh": "距離基地多遠？"
+  },
+  "M2-08043": {
+    "w": "AW",
+    "en": "Five hundred thirty kilometers. A hundred thousand feet is about thirty, so five hundred more and it can fire.",
+    "zh": "530 公里。十萬呎是三十公里左右，所以它再飛 500 公里就能開火。"
+  },
+  "M2-09007": {
+    "w": "AW",
+    "en": "The intercepts are coming from at least three locations.",
+    "zh": "攔截光束的來源，至少三個位置。"
+  },
+  "M2-09008": {
+    "w": "AW",
+    "en": "At least four. No, maybe five.",
+    "zh": "至少四個。不，可能是五個。"
+  },
+  "M2-09009": {
+    "w": "J3",
+    "en": "Five lasers?",
+    "zh": "五座雷射？"
+  },
+  "M2-09010": {
+    "w": "AW",
+    "en": "Possibly. Give me a few more.",
+    "zh": "可能。再多打幾發。"
+  },
+  "M2-09011": {
+    "w": "J4",
+    "en": "Same spot fired again, about half a minute later.",
+    "zh": "同一個位置，隔了大概半分鐘才又開火。"
+  },
+  "M2-09054": {
+    "w": "AW",
+    "en": "Bigger heat spike. Maybe the lasers recharge on the camouflage's power.",
+    "zh": "熱源跳得比較高。也許雷射充電用的是迷彩的電力。"
+  },
+  "M2-09012": {
+    "w": "AW",
+    "en": "I think I've got the rhythm. About thirty seconds between shots, each one.",
+    "zh": "抓到節奏了，應該是。每座攔截後大約三十秒才再開火。"
+  },
+  "M2-09013": {
+    "w": "J3",
+    "en": "How accurate?",
+    "zh": "多準？"
+  },
+  "M2-09014": {
+    "w": "AW",
+    "en": "Within five seconds, I think.",
+    "zh": "誤差應該在五秒內。"
+  },
+  "M2-09058": {
+    "w": "J2",
+    "en": "One makes no difference. Two, and we see its outline. What if all five are recharging?",
+    "zh": "一座沒差，兩座就露出輪廓。那五座一起充電呢？"
+  },
+  "M2-09016": {
+    "w": "AW",
+    "en": "Don't know. Worth a try. I'll call it out, but they're estimates.",
+    "zh": "不知道，值得一試。我會報給你們，但只是估計。"
+  },
+  "M2-09017": {
+    "w": "J3",
+    "en": "Spoiler's spoilers, now with a disclaimer.",
+    "zh": "Spoiler 的預告，附帶免責聲明。"
+  },
+  "M2-09018": {
+    "w": "AW",
+    "en": "My spoilers always come with a disclaimer.",
+    "zh": "我的預告一向附帶免責聲明。"
+  },
+  "M2-09019": {
+    "w": "J2",
+    "en": "Different directions, all in a short window. Ace, you lead.",
+    "zh": "從不同方向，短時間內一起打。Ace，你帶頭。"
+  },
+  "M2-09020": {
+    "w": "AW",
+    "en": "Not enough data yet. Keep firing.",
+    "zh": "資料還不夠，繼續打。"
+  },
+  "M2-09021": {
+    "w": "J2",
+    "en": "Ace, keep firing. If we don't, we'll never know how it works.",
+    "zh": "Ace，繼續打。不打，我們永遠不知道它怎麼運作。"
+  },
+  "M2-09022": {
+    "w": "AW",
+    "en": "I estimate two cooling.",
+    "zh": "估計兩座在冷卻。"
+  },
+  "M2-09023": {
+    "w": "AW",
+    "en": "Should be three.",
+    "zh": "應該是三座。"
+  },
+  "M2-09024": {
+    "w": "AW",
+    "en": "Four. One more.",
+    "zh": "四座。再一座。"
+  },
+  "M2-09025": {
+    "w": "AW",
+    "en": "The first one's about to come back. Five seconds, give or take.",
+    "zh": "第一座快恢復了，大概五秒內。"
+  },
+  "M2-09026": {
+    "w": "AW",
+    "en": "That one came back about four seconds early. Sorry, correcting.",
+    "zh": "那座比我估的早恢復，差了四秒左右。抱歉，修正中。"
+  },
+  "M2-09027": {
+    "w": "AW",
+    "en": "That one's not back yet. I called it too early.",
+    "zh": "那座還沒恢復，我估得太早。"
+  },
+  "M2-09028": {
+    "w": "AW",
+    "en": "The first one's back. Start over.",
+    "zh": "第一座恢復了。重來。"
+  },
+  "M2-09029": {
+    "w": "J2",
+    "en": "Too much time between shots. Bunch them up.",
+    "zh": "間隔太長了。飛彈要再集中一點。"
+  },
+  "M2-09030": {
+    "w": "J3",
+    "en": "So close. Next round I'll come from right underneath.",
+    "zh": "差一點。下一輪我從它正下方打。"
+  },
+  "M2-09031": {
+    "w": "J4",
+    "en": "Again.",
+    "zh": "再一次。"
+  },
+  "M2-09032": {
+    "w": "AW",
+    "en": "Wait—I've got something on radar!",
+    "zh": "等等——雷達上有東西了！"
+  },
+  "M2-09034": {
+    "w": "J4",
+    "en": "It's bigger than I thought.",
+    "zh": "比我想的還大。"
+  },
+  "M2-09035": {
+    "w": "J3",
+    "en": "Told you. Over three thousand.",
+    "zh": "我就說超過三千吧。"
+  },
+  "M2-09036": {
+    "w": "AW",
+    "en": "Updating the data.",
+    "zh": "資料更新中。"
+  },
+  "M2-09061": {
+    "w": "LG",
+    "en": "Lumen Flight. I am Lugal, captain of this ship.",
+    "zh": "Lumen 小隊。我是 LUGAL，這艘艦的艦長。"
+  },
+  "M2-09062": {
+    "w": "J4",
+    "en": "Open channel. He knows our callsign.",
+    "zh": "公開頻道。他知道我們的呼號。"
+  },
+  "M2-09063": {
+    "w": "LG",
+    "en": "My crew calls her Lugalbanda's steed. Take a good look at her.",
+    "zh": "我的部下叫她「Lugalbanda 的坐騎」。看清楚她。"
+  },
+  "M2-09064": {
+    "w": "AW",
+    "en": "Lugal. Sumerian for \"king.\" No file on the man.",
+    "zh": "LUGAL，蘇美語是「王」。沒有這個人的資料。"
+  },
+  "M2-09065": {
+    "w": "J3",
+    "en": "A king? What a coincidence. So am I.",
+    "zh": "王？巧了，我也是 King。"
+  },
+  "M2-09066": {
+    "w": "LG",
+    "en": "Then you understand. There is only one king.",
+    "zh": "那你應該懂。王只有一個。"
+  },
+  "M2-09067": {
+    "w": "J3",
+    "en": "King meets king? Then it's check!",
+    "zh": "王見王？那現在就是將軍的時候了！"
+  },
+  "M2-09068": {
+    "w": "J2",
+    "en": "Spoiler, can you get their internal comms too?",
+    "zh": "Spoiler，他們艦內的通訊也聽得到嗎？"
+  },
+  "M2-09039": {
+    "w": "AW",
+    "en": "I'll try. Lumen, weapons free.",
+    "zh": "盡量。Lumen，允許自由開火。"
+  },
+  "M2-10001": {
+    "w": "FC",
+    "en": "Core power restored. Camouflage re-engaging.",
+    "zh": "核心電力恢復，迷彩重新啟動。"
+  },
+  "M2-10002": {
+    "w": "J3",
+    "en": "It's gone again!",
+    "zh": "又不見了！"
+  },
+  "M2-10003": {
+    "w": "J2",
+    "en": "The guns got hits in. Maybe it takes damage cloaked, too.",
+    "zh": "剛才機砲有打進去。也許隱形時也打得動。"
+  },
+  "M2-10003B": {
+    "w": "J2",
+    "en": "It wasn't out long enough. Next time it shows, hit it right away.",
+    "zh": "它現身的時間太短了。下次一出來，就馬上打。"
+  },
+  "M2-10004": {
+    "w": "J3",
+    "en": "Just can't lock it.",
+    "zh": "只是鎖不到。"
+  },
+  "M2-10005": {
+    "w": "J4",
+    "en": "Watch the clouds. The trails will show us where it is.",
+    "zh": "先看雲。航跡會告訴我們它在哪。"
+  },
+  "M2-10006": {
+    "w": "J4",
+    "en": "The guns on its back are firing.",
+    "zh": "機背上的砲在開火。"
+  },
+  "M2-10007A": {
+    "w": "AW",
+    "en": "Anzu, missile launch! Smoke trails. This one's real!",
+    "zh": "ANZU 發射飛彈！有尾煙，這是真的！"
+  },
+  "M2-10007B": {
+    "w": "AW",
+    "en": "Anzu, missile launch! Smoke trails. All flights, evade!",
+    "zh": "ANZU 發射飛彈！有尾煙，全機注意閃避！"
+  },
+  "M2-10008": {
+    "w": "J3",
+    "en": "It's using the lasers on us now!",
+    "zh": "它開始拿雷射打人了！"
+  },
+  "M2-10009": {
+    "w": "J2",
+    "en": "Don't fly straight. Looks like the laser needs a moment to burn through.",
+    "zh": "別直線飛。雷射好像要照一下才燒得穿。"
+  },
+  "M2-10010": {
+    "w": "J2",
+    "en": "Save your missiles. Maybe we should take out the lasers first.",
+    "zh": "飛彈先留著。也許該先拆掉它的雷射。"
+  },
+  "M2-10011": {
+    "w": "J3",
+    "en": "Lasers, launchers, guns. One at a time, huh.",
+    "zh": "雷射、飛彈、砲塔——一座一座拆是吧。"
+  },
+  "M2-10012": {
+    "w": "J4",
+    "en": "Before it shows itself, the clouds around it get pushed aside.",
+    "zh": "現身之前，周圍的雲會先被推開。"
+  },
+  "M2-10013": {
+    "w": "FC",
+    "en": "Four hostiles, above and behind. Lasers one and three tracking.",
+    "zh": "敵機四架，在本艦後上方。第一、第三雷射追蹤中。"
+  },
+  "M2-10013B": {
+    "w": "FC",
+    "en": "Hostiles closing on the ship. Lasers tracking.",
+    "zh": "敵機貼近本艦。雷射追蹤中。"
+  },
+  "M2-10014": {
+    "w": "LG",
+    "en": "They think getting close gives them a chance. Let them come.",
+    "zh": "他們以為貼近就有機會。讓他們貼近。"
+  },
+  "M2-10015": {
+    "w": "J3",
+    "en": "Happy to oblige.",
+    "zh": "那就如你所願。"
+  },
+  "M2-10016": {
+    "w": "J2",
+    "en": "One laser down.",
+    "zh": "雷射，擊毀一座。"
+  },
+  "M2-10017": {
+    "w": "AW",
+    "en": "Confirmed. One less laser.",
+    "zh": "確認，雷射防禦少一座。"
+  },
+  "M2-10018": {
+    "w": "J3",
+    "en": "That laser's done.",
+    "zh": "那座雷射，拆掉了。"
+  },
+  "M2-10019": {
+    "w": "FC",
+    "en": "Laser two, no response!",
+    "zh": "第二雷射無回應！"
+  },
+  "M2-10020": {
+    "w": "AW",
+    "en": "Laser defenses, I can't see any still operating.",
+    "zh": "雷射防禦，看不到還有在運作的了。"
+  },
+  "M2-10021": {
+    "w": "J4",
+    "en": "Launcher, silenced.",
+    "zh": "發射器，沉默。"
+  },
+  "M2-10022": {
+    "w": "J2",
+    "en": "One launcher down.",
+    "zh": "一座發射器，擊毀。"
+  },
+  "M2-10023": {
+    "w": "AW",
+    "en": "Missile launchers—that should be all of them.",
+    "zh": "飛彈發射器，應該全部擊毀了。"
+  },
+  "M2-10024": {
+    "w": "J3",
+    "en": "Gun on the spine, destroyed.",
+    "zh": "機背砲塔，擊毀。"
+  },
+  "M2-10025": {
+    "w": "J4",
+    "en": "One turret.",
+    "zh": "一座砲塔。"
+  },
+  "M2-10026": {
+    "w": "J2",
+    "en": "Turret down. Next one.",
+    "zh": "砲塔擊毀。下一座。"
+  },
+  "M2-10027": {
+    "w": "AW",
+    "en": "All gun turrets destroyed.",
+    "zh": "防空砲塔，全部擊毀。"
+  },
+  "M2-10028": {
+    "w": "J4",
+    "en": "One engine down. Speed doesn't seem to change.",
+    "zh": "引擎擊毀一具。速度好像沒變。"
+  },
+  "M2-10029": {
+    "w": "J2",
+    "en": "Data says six auxiliary, two main, if it's right this time.",
+    "zh": "照資料，副引擎六、主引擎二，如果這次是對的。"
+  },
+  "M2-10030": {
+    "w": "AW",
+    "en": "I just updated that part myself.",
+    "zh": "這部分是我剛更新的。"
+  },
+  "M2-10031": {
+    "w": "J3",
+    "en": "Another engine!",
+    "zh": "又一具引擎！"
+  },
+  "M2-10032": {
+    "w": "AW",
+    "en": "Confirmed, engine stopped.",
+    "zh": "確認，引擎停止。"
+  },
+  "M2-10033": {
+    "w": "AW",
+    "en": "One main engine down!",
+    "zh": "主引擎擊毀一具！"
+  },
+  "M2-10034": {
+    "w": "FC",
+    "en": "Main engine two lost, thrust dropping!",
+    "zh": "二號主引擎失效，推力下降！"
+  },
+  "M2-10035": {
+    "w": "LG",
+    "en": "Hold course.",
+    "zh": "維持航向。"
+  },
+  "M2-10038": {
+    "w": "J2",
+    "en": "Two on my tail. Can't quite shake them.",
+    "zh": "後面有兩架，甩不太掉。"
+  },
+  "M2-10039": {
+    "w": "J3",
+    "en": "Bishop, break left. I've got them.",
+    "zh": "Bishop，左轉，交給我。"
+  },
+  "M2-10040": {
+    "w": "J2",
+    "en": "Thanks, King.",
+    "zh": "謝了，King。"
+  },
+  "M2-10041": {
+    "w": "J3",
+    "en": "I'll put it on your tab.",
+    "zh": "記在帳上。"
+  },
+  "M2-10042": {
+    "w": "J4",
+    "en": "Something's following me.",
+    "zh": "後面有東西跟著我。"
+  },
+  "M2-10043": {
+    "w": "J3",
+    "en": "I see them. Vesper, hold your turn. Three seconds.",
+    "zh": "看到了。Vesper，保持轉彎，三秒。"
+  },
+  "M2-10044": {
+    "w": "J3",
+    "en": "Done.",
+    "zh": "好了。"
+  },
+  "M2-10045": {
+    "w": "J4",
+    "en": "Thanks.",
+    "zh": "謝謝。"
+  },
+  "M2-10046": {
+    "w": "J4",
+    "en": "Handled it.",
+    "zh": "處理掉了。"
+  },
+  "M2-10047": {
+    "w": "J3",
+    "en": "Guess you didn't need me.",
+    "zh": "好吧，看來不用我。"
+  },
+  "M2-10048": {
+    "w": "J4",
+    "en": "Three of them. Can't shake them.",
+    "zh": "三架。甩不掉。"
+  },
+  "M2-10049": {
+    "w": "J3",
+    "en": "Vesper, break right on three. One, two—done.",
+    "zh": "Vesper，右轉，數到三。一、二——好了。"
+  },
+  "M2-10050": {
+    "w": "J4",
+    "en": "Did you actually count to three?",
+    "zh": "你剛剛真的有數到三嗎。"
+  },
+  "M2-10051": {
+    "w": "J3",
+    "en": "I just count fast.",
+    "zh": "數得比較快而已。"
+  },
+  "M2-10052": {
+    "w": "J3",
+    "en": "Couple of them want my tail. Let them try.",
+    "zh": "有兩架想咬我尾巴。讓它們試試。"
+  },
+  "M2-10053": {
+    "w": "J3",
+    "en": "Shook them. Next.",
+    "zh": "甩掉了。下一個。"
+  },
+  "M2-10054": {
+    "w": "J2",
+    "en": "Quit showing off.",
+    "zh": "別炫技。"
+  },
+  "M2-10055": {
+    "w": "J3",
+    "en": "It's not showing off. It's fundamentals.",
+    "zh": "這不是炫技，是基本功。"
+  },
+  "M2-10056": {
+    "w": "J3",
+    "en": "These ones are sticky. Ace, give me a hand if you're free?",
+    "zh": "這幾架有點黏。Ace，有空的話幫個忙？"
+  },
+  "M2-10057": {
+    "w": "J3",
+    "en": "I owe you one. Don't tell anyone.",
+    "zh": "欠你一次。別說出去。"
+  },
+  "M2-10058": {
+    "w": "J3",
+    "en": "Ace, I'm tied up here. Help Bishop!",
+    "zh": "Ace，我這邊走不開，幫一下 Bishop！"
+  },
+  "M2-10059": {
+    "w": "J3",
+    "en": "Ace, I'm tied up here. Help Vesper!",
+    "zh": "Ace，我這邊走不開，幫一下 Vesper！"
+  },
+  "M2-10060": {
+    "w": "LG",
+    "en": "Launch the drones. Keep them busy.",
+    "zh": "放出無人機。讓他們忙一點。"
+  },
+  "M2-10061": {
+    "w": "FC",
+    "en": "First drone group, launching.",
+    "zh": "第一群無人機，發射。"
+  },
+  "M2-10062A": {
+    "w": "AW",
+    "en": "Anzu's belly is open—drone launch!",
+    "zh": "ANZU 機腹打開——無人機群發射！"
+  },
+  "M2-10063": {
+    "w": "J2",
+    "en": "King, with me on the drones. Ace, keep pressure on the big one.",
+    "zh": "King 跟我處理無人機。Ace，壓住本體，別讓它喘氣。"
+  },
+  "M2-10064": {
+    "w": "J3",
+    "en": "Drones again. I'm starting to miss those Su-30s.",
+    "zh": "又是無人機。我開始懷念那些 Su-30 了。"
+  },
+  "M2-10065": {
+    "w": "FC",
+    "en": "Second group, launching.",
+    "zh": "第二群，發射。"
+  },
+  "M2-10066": {
+    "w": "J3",
+    "en": "How many of these is it carrying?",
+    "zh": "它到底帶了多少？"
+  },
+  "M2-10067": {
+    "w": "AW",
+    "en": "No idea. Judging by the size of the bay, a lot more.",
+    "zh": "不知道。看機腹的大小，應該還有很多。"
+  },
+  "M2-10068": {
+    "w": "LG",
+    "en": "Third group. Their ammunition won't last.",
+    "zh": "第三群。他們的彈藥撐不了多久。"
+  },
+  "M2-10069": {
+    "w": "J2",
+    "en": "Looks like he's draining our ammo. Use guns on the drones.",
+    "zh": "他好像在消耗我們的彈藥。打無人機改用機砲。"
+  },
+  "M2-10070": {
+    "w": "J4",
+    "en": "The pattern's changed. It didn't cloak right away.",
+    "zh": "模式變了。它沒有馬上隱形。"
+  },
+  "M2-10071": {
+    "w": "LG",
+    "en": "Accelerator Core, switch to weapons mode.",
+    "zh": "加速器核心，切換到武器模式。"
+  },
+  "M2-10072": {
+    "w": "J2",
+    "en": "The last batch of drones is acting strange. Keep your distance.",
+    "zh": "上一批無人機動作怪怪的。先離遠一點。"
+  },
+  "M2-10073": {
+    "w": "FC",
+    "en": "Previous drone batch, self-destruct executed.",
+    "zh": "舊批次無人機，自毀程序執行。"
+  },
+  "M2-10074": {
+    "w": "J3",
+    "en": "Self-destruct? Use them and throw them away.",
+    "zh": "自爆？用完就丟。"
+  },
+  "M2-10075": {
+    "w": "J4",
+    "en": "The jamming stopped.",
+    "zh": "干擾停了。"
+  },
+  "M2-10076": {
+    "w": "J3",
+    "en": "Finally, a clear picture—",
+    "zh": "終於看清楚了——"
+  },
+  "M2-10077": {
+    "w": "J2",
+    "en": "Wait, the camouflage is off too.",
+    "zh": "等等，迷彩也關了。"
+  },
+  "M2-10078": {
+    "w": "J4",
+    "en": "It's moving power somewhere?",
+    "zh": "電力轉去別的地方了？"
+  },
+  "M2-10079": {
+    "w": "J2",
+    "en": "Bad feeling. Lumen Flight, get off its nose!",
+    "zh": "不好的預感。全機，離開它的機首正面！"
+  },
+  "M2-10080": {
+    "w": "FC",
+    "en": "Shock Wave Beam charging. Targeting sequence engaged.",
+    "zh": "震盪束充能。目標鎖定程序啟動。"
+  },
+  "M2-10081": {
+    "w": "J2",
+    "en": "Vesper!",
+    "zh": "Vesper！"
+  },
+  "M2-10082": {
+    "w": "J4",
+    "en": "I'm fine. Just grazed.",
+    "zh": "沒事。擦過而已。"
+  },
+  "M2-10083": {
+    "w": "J3",
+    "en": "What the hell was that white light? It blew rings into the air!",
+    "zh": "那道白光是什麼鬼東西？連空氣都被炸出圓環了！"
+  },
+  "M2-10084": {
+    "w": "J4",
+    "en": "That sound. It's what Raven One heard last.",
+    "zh": "就是那個聲音。RAVEN 1 最後聽到的。"
+  },
+  "M2-10085": {
+    "w": "J2",
+    "en": "Same both times. Jamming stops, camouflage drops, then it fires.",
+    "zh": "兩次都一樣——干擾停、迷彩關，然後發射。"
+  },
+  "M2-10086": {
+    "w": "J3",
+    "en": "And it can't hide while it charges. That time's ours!",
+    "zh": "而且充能的時候它躲不了。那段時間歸我們！"
+  },
+  "M2-10087": {
+    "w": "J2",
+    "en": "The beam looks wide. Break sideways. Don't try to outrun it.",
+    "zh": "光束看起來很寬。往側面拉開，別跟它比直線速度。"
+  },
+  "M2-10088": {
+    "w": "AW",
+    "en": "I've caught its charging signature.",
+    "zh": "截到它充能的訊號了。"
+  },
+  "M2-10089": {
+    "w": "J2",
+    "en": "Can we get warning?",
+    "zh": "能提早知道嗎？"
+  },
+  "M2-10090": {
+    "w": "AW",
+    "en": "I've uploaded the charge signature to your onboard systems. From here on, your computers will warn you directly.",
+    "zh": "我已經把充能訊號的識別特徵上傳給各位的機載系統。接下來，電腦會直接提供預警。"
+  },
+  "M2-10091": {
+    "w": "J3",
+    "en": "Finally, a spoiler worth hearing.",
+    "zh": "這次的預告總算派得上用場。"
+  },
+  "M2-10092": {
+    "w": "AW",
+    "en": "My spoilers have always been worth hearing.",
+    "zh": "我的預告一直都派得上用場。"
+  },
+  "M2-10093": {
+    "w": "J3",
+    "en": "Except the six-month-old file.",
+    "zh": "半年前的檔案那次除外。"
+  },
+  "M2-10094": {
+    "w": "LG",
+    "en": "Missed. Correct for the next shot.",
+    "zh": "偏了。下一發修正。"
+  },
+  "M2-10095": {
+    "w": "WN",
+    "en": "Shock warning! Shock warning!",
+    "zh": "衝擊警告！衝擊警告！"
+  },
+  "M2-10096": {
+    "w": "WN",
+    "en": "Ten.",
+    "zh": "十"
+  },
+  "M2-10097": {
+    "w": "WN",
+    "en": "Nine.",
+    "zh": "九"
+  },
+  "M2-10098": {
+    "w": "WN",
+    "en": "Eight.",
+    "zh": "八"
+  },
+  "M2-10099": {
+    "w": "WN",
+    "en": "Seven.",
+    "zh": "七"
+  },
+  "M2-10100": {
+    "w": "WN",
+    "en": "Six.",
+    "zh": "六"
+  },
+  "M2-10101": {
+    "w": "WN",
+    "en": "Five.",
+    "zh": "五"
+  },
+  "M2-10102": {
+    "w": "WN",
+    "en": "Four.",
+    "zh": "四"
+  },
+  "M2-10103": {
+    "w": "WN",
+    "en": "Three.",
+    "zh": "三"
+  },
+  "M2-10104": {
+    "w": "WN",
+    "en": "Two.",
+    "zh": "二"
+  },
+  "M2-10105": {
+    "w": "WN",
+    "en": "One.",
+    "zh": "一"
+  },
+  "M2-10106": {
+    "w": "WN",
+    "en": "Incoming!",
+    "zh": "衝擊！"
+  },
+  "M2-10107": {
+    "w": "LG",
+    "en": "Disengage camouflage. All power to weapons. We no longer need to hide.",
+    "zh": "解除迷彩。所有電力轉往武器。本艦不需要再躲了。"
+  },
+  "M2-10109": {
+    "w": "J3",
+    "en": "You've got to be kidding. Everything we took out was for nothing?",
+    "zh": "開什麼玩笑，剛才拆掉的全部白費了？"
+  },
+  "M2-10110B": {
+    "w": "J2",
+    "en": "You heard him. No more hiding. This is our chance.",
+    "zh": "它自己說的，不躲了。現在是機會。"
+  },
+  "M2-10111": {
+    "w": "LG",
+    "en": "Damage control, engines first. As long as we're flying, the mission hasn't failed.",
+    "zh": "損管組，引擎優先。只要還在飛，任務就沒有失敗。"
+  },
+  "M2-10112B": {
+    "w": "J4",
+    "en": "When it charges, the middle of the hull lights up. Is the emitter there? Can we take it out?",
+    "zh": "充能的時候，機身中間那塊會發光。發射器在那裡？打得掉嗎？"
+  },
+  "M2-10113": {
+    "w": "J2",
+    "en": "Heavy armor, only one way to find out. Ace, your call.",
+    "zh": "裝甲很厚，不試不知道。Ace，你決定。"
+  },
+  "M2-10114": {
+    "w": "AW",
+    "en": "The emitter reading is gone!",
+    "zh": "發射器的讀數消失了！"
+  },
+  "M2-10115": {
+    "w": "FC",
+    "en": "Emitter not responding! The beam is offline!",
+    "zh": "發射器無回應！震盪束無法使用！"
+  },
+  "M2-10116": {
+    "w": "J3",
+    "en": "Nice work, Ace!",
+    "zh": "漂亮，Ace！"
+  },
+  "M2-10117": {
+    "w": "LG",
+    "en": "Impossible.",
+    "zh": "不可能。"
+  },
+  "M2-10118": {
+    "w": "FC",
+    "en": "Structural damage past limits! Captain—",
+    "zh": "結構損傷超過極限！艦長——"
+  },
+  "M2-10119": {
+    "w": "LG",
+    "en": "Keep thrust.",
+    "zh": "維持推力。"
+  },
+  "M2-10120": {
+    "w": "J2",
+    "en": "It's coming apart, but the engines are still pushing. Take out the rest!",
+    "zh": "它快散了，但引擎還在推。打掉剩下的引擎！"
+  },
+  "M2-10121": {
+    "w": "J4",
+    "en": "Main engines, center of the tail.",
+    "zh": "主引擎在機尾中央。"
+  },
+  "M2-10122": {
+    "w": "J3",
+    "en": "Last one! Ace, it's yours!",
+    "zh": "最後一具！Ace，交給你了！"
+  },
+  "M2-10123A": {
+    "w": "AW",
+    "en": "Anzu is about four hundred kilometers from firing range.",
+    "zh": "ANZU 距離射擊位置，大約 400 公里。"
+  },
+  "M2-10124A": {
+    "w": "AW",
+    "en": "Anzu is about three hundred kilometers from firing range.",
+    "zh": "ANZU 距離射擊位置，大約 300 公里。"
+  },
+  "M2-10125A": {
+    "w": "AW",
+    "en": "Anzu is about two hundred kilometers from firing range.",
+    "zh": "ANZU 距離射擊位置，大約 200 公里。"
+  },
+  "M2-10126A": {
+    "w": "AW",
+    "en": "Anzu is about one hundred kilometers from firing range.",
+    "zh": "ANZU 距離射擊位置，大約 100 公里。"
+  },
+  "M2-10127A": {
+    "w": "AW",
+    "en": "Anzu is fifty kilometers from firing range.",
+    "zh": "ANZU 距離射擊位置，50 公里。"
+  },
+  "M2-10128": {
+    "w": "J2",
+    "en": "Ace, we're running out of time.",
+    "zh": "Ace，時間不多了。"
+  },
+  "M2-10129": {
+    "w": "AW",
+    "en": "Forty kilometers from firing range.",
+    "zh": "距離射擊位置 40 公里。"
+  },
+  "M2-10130": {
+    "w": "AW",
+    "en": "Thirty kilometers from firing range.",
+    "zh": "距離射擊位置 30 公里。"
+  },
+  "M2-10131": {
+    "w": "AW",
+    "en": "Twenty kilometers from firing range.",
+    "zh": "距離射擊位置 20 公里。"
+  },
+  "M2-10132": {
+    "w": "AW",
+    "en": "Ten kilometers! If we got the range right, the base is about to be in range!",
+    "zh": "十公里！如果射程沒估錯，基地馬上就會進入射程！"
+  },
+  "M2-10133": {
+    "w": "AW",
+    "en": "Five kilometers!",
+    "zh": "五公里！"
+  },
+  "M2-10134": {
+    "w": "LG",
+    "en": "Base in range. Fire.",
+    "zh": "基地進入射程。開火。"
+  },
+  "M2-11001": {
+    "w": "LG",
+    "en": "All hands, abandon ship.",
+    "zh": "全員，棄艦。"
+  },
+  "M2-11002": {
+    "w": "FC",
+    "en": "Captain, you too—",
+    "zh": "艦長，您也——"
+  },
+  "M2-11003": {
+    "w": "LG",
+    "en": "This sky was supposed to be ours.",
+    "zh": "這片天空，本來應該屬於我們。"
+  },
+  "M2-11004": {
+    "w": "J4",
+    "en": "The noise is gone. It's quiet.",
+    "zh": "雜訊消失了。很安靜。"
+  },
+  "M2-11005A": {
+    "w": "AW",
+    "en": "Anzu down, confirmed. The base is safe.",
+    "zh": "ANZU 擊墜確認。基地安全。"
+  },
+  "M2-11006": {
+    "w": "J3",
+    "en": "Raven One, you hear that? We brought it down for you.",
+    "zh": "RAVEN 1，聽到了嗎。我們替你把它打下來了。"
+  },
+  "M2-11007": {
+    "w": "J2",
+    "en": "Spoiler, send us Raven One's last position. We'll pass over it on the way back.",
+    "zh": "Spoiler，RAVEN 1 最後的位置給我們。回程經過那裡。"
+  },
+  "M2-11008": {
+    "w": "J4",
+    "en": "I'm going too.",
+    "zh": "我也去。"
+  },
+  "M2-11009": {
+    "w": "AW",
+    "en": "Copy, coordinates sent. Wait—",
+    "zh": "收到，座標已傳送。等一下——"
+  },
+  "M2-11010": {
+    "w": "J3",
+    "en": "What?",
+    "zh": "怎麼了？"
+  },
+  "M2-11011": {
+    "w": "AW",
+    "en": "On the water near there, an emergency beacon. It just came up.",
+    "zh": "那附近海面上，有緊急定位信標。剛出現的。"
+  },
+  "M2-11012B": {
+    "w": "J3",
+    "en": "That girl.",
+    "zh": "那傢伙。"
+  },
+  "M2-11013B": {
+    "w": "J2",
+    "en": "Don't celebrate yet. We don't know it's her.",
+    "zh": "先別高興。還不知道是不是她。"
+  },
+  "M2-11014B": {
+    "w": "J3",
+    "en": "It's her. She still owes us those drinks.",
+    "zh": "是她。欠我們的那一杯還沒請。"
+  },
+  "M2-11015": {
+    "w": "AW",
+    "en": "Search and rescue is on the way. Lumen Flight, return to base.",
+    "zh": "搜救直升機已出發。Lumen 小隊，返航。"
+  },
+  "M2-12001": {
+    "w": "AW",
+    "en": "Lumen One, leaving the combat area. Resupply approved.",
+    "zh": "Lumen 1 脫離戰鬥空域。批准補給。"
+  },
+  "M2-12002": {
+    "w": "J2",
+    "en": "Go, Ace. We'll hold here.",
+    "zh": "去吧，Ace。這裡我們撐著。"
+  },
+  "M2-12003": {
+    "w": "J3",
+    "en": "Welcome back, Ace. You're topped off. Let's go.",
+    "zh": "歡迎歸隊，Ace。補滿了就上。"
+  },
+  "M2-12004": {
+    "w": "J4",
+    "en": "Welcome back.",
+    "zh": "歡迎回來。"
+  },
+  "M2-12005": {
+    "w": "AW",
+    "en": "Lumen One, re-entering the combat area. Target should still be in the airspace.",
+    "zh": "Lumen 1 重新進入戰區。目標應該還在空域內。"
+  },
+  "M2-07020": {
+    "w": "J2",
+    "en": "That's what Raven One saw last. Let's get a closer look.",
+    "zh": "RAVEN 1 最後看到的就是這個。靠過去看清楚。"
+  },
+  "M2-07021": {
+    "w": "J2",
+    "en": "Something huge that we can't see. Spoiler, anything on radar?",
+    "zh": "一個看不見的巨大物體。Spoiler，雷達上有嗎？"
+  },
+  "M2-07022": {
+    "w": "AW",
+    "en": "Negative. That area is empty on radar.",
+    "zh": "沒有。那一帶在雷達上是空的。"
+  },
+  "M2-07023": {
+    "w": "J3",
+    "en": "Then I'll knock. Missile away, right at the glass!",
+    "zh": "那我來敲敲門。對準玻璃，飛彈發射！"
+  },
+  "M2-07024": {
+    "w": "J4",
+    "en": "The beam came from inside the glass.",
+    "zh": "光是從玻璃裡面射出來的。"
+  },
+  "M2-07025": {
+    "w": "J2",
+    "en": "I'll confirm from the other side. Missile away.",
+    "zh": "我從另一側再確認一次。飛彈發射。"
+  },
+  "M2-07026": {
+    "w": "J4",
+    "en": "Wait, the glass is fading. I can see part of an outline inside.",
+    "zh": "等一下，玻璃變淡了。裡面看得到一點輪廓。"
+  },
+  "M2-07027": {
+    "w": "J2",
+    "en": "Spoiler, its camouflage weakened after the intercept.",
+    "zh": "Spoiler，攔截之後，它的迷彩變弱了。"
+  },
+  "M2-07028": {
+    "w": "AW",
+    "en": "Copy. Ace, get inside a thousand feet and keep it in your HUD for ten seconds.",
+    "zh": "收到。Ace，貼到一千呎內，讓它留在 HUD 裡十秒。"
+  },
+  "M2-08047": {
+    "w": "AW",
+    "en": "We can't leave Anzu unchecked. Lumen, stop it.",
+    "zh": "ANZU 不能放著不管。Lumen，阻止它。"
+  },
+  "M2-09070": {
+    "w": "J3",
+    "en": "Stop it how? Every missile gets swatted, and we don't even know where to aim the guns.",
+    "zh": "怎麼阻止？飛彈全被打掉，機砲連要瞄哪裡都不知道。"
+  },
+  "M2-09071": {
+    "w": "J2",
+    "en": "When those two shots got intercepted, its camouflage weakened.",
+    "zh": "剛才兩發被攔下來，它的迷彩就變弱了。"
+  },
+  "M2-09072": {
+    "w": "J3",
+    "en": "Then we keep firing until it can't hide anymore.",
+    "zh": "那就繼續打，讓它攔到藏不住為止。"
+  },
+  "M2-09073": {
+    "w": "J2",
+    "en": "Hit it from different directions. Ace, with us.",
+    "zh": "從不同方向打。Ace，跟上。"
+  },
+  "M2-09074": {
+    "w": "AW",
+    "en": "Copy. I'll log every intercept.",
+    "zh": "收到。我會記錄每一次攔截。"
+  },
+  "M2-09075": {
+    "w": "J3",
+    "en": "It actually worked! It's showing itself!",
+    "zh": "真的有效！它現形了！"
+  },
+  "M2-09076": {
+    "w": "LG",
+    "en": "This ship is bound for your eastern base. Stop us, if you can.",
+    "zh": "本艦將直取你們的東岸基地。攔得住，就來攔。"
+  },
+  "M2-09077": {
+    "w": "AW",
+    "en": "Anzu, heading zero-nine-five, straight for our eastern naval base. Mission update: shoot down Anzu.",
+    "zh": "ANZU 航向 095，正對東岸海軍基地。任務變更：擊落 ANZU。"
+  },
+  "M2-10135": {
+    "w": "LG",
+    "en": "Damage past sixty percent. Initiate nanite repair.",
+    "zh": "損傷超過六成。啟動奈米修復措施。"
+  },
+  "M2-10136": {
+    "w": "FC",
+    "en": "Nanite repair, ship-wide. Weapons on standby, all power to repair.",
+    "zh": "奈米修復，全艦啟動。武器系統待命，電力全數轉往修復。"
+  },
+  "M2-10137": {
+    "w": "FC",
+    "en": "Repair cycle starting. Ten seconds.",
+    "zh": "修復程序開始，預計十秒。"
+  },
+  "M2-10138": {
+    "w": "J4",
+    "en": "Wait... everything we just knocked out, it's all back?",
+    "zh": "等等……剛剛打掉的部位，全都恢復了？"
+  },
+  "M2-10139": {
+    "w": "J2",
+    "en": "If it can fix it, we break it again. Until it can't.",
+    "zh": "修得好，就再拆一次。拆到它修不起來為止。"
+  },
+  "M2-10140": {
+    "w": "AW",
+    "en": "All units, mission objective: shoot down ANZU.",
+    "zh": "全機注意，任務目標：擊墜 ANZU。"
+  },
+  "M2-10108": {
+    "w": "AW",
+    "en": "Warning! The air defenses you destroyed are reading again! Mass drone launch!",
+    "zh": "警告！剛才擊毀的防空武器又有讀數了！無人機大量發射！"
+  },
+  "M3-R001": {
+    "w": "AW",
+    "en": "Lumen Squadron, cleared for takeoff. Estuary defenses are in position.",
+    "zh": "Lumen 中隊，可以起飛。河口的防空已經就位了。"
+  },
+  "M3-R002": {
+    "w": "J3",
+    "en": "Looks like dinner's getting cold again.",
+    "zh": "今天的晚餐大概又要涼了。"
+  },
+  "M3-R003": {
+    "w": "J4",
+    "en": "At least the sunset's nice. Let's hope it stays quiet.",
+    "zh": "夕陽倒是很漂亮。拜託今天平平安安收工。"
+  },
+  "M3-R004": {
+    "w": "AW",
+    "en": "Lumen, one contact to the northwest... just one.",
+    "zh": "Lumen，西北方有個訊號……就一個。"
+  },
+  "M3-R005": {
+    "w": "J2",
+    "en": "Type?",
+    "zh": "機型？"
+  },
+  "M3-R006": {
+    "w": "AW",
+    "en": "Unknown. It just dropped off... wait, it's back.",
+    "zh": "識別不出來。訊號斷了……等一下，又出來了。"
+  },
+  "M3-R007": {
+    "w": "J3",
+    "en": "Coming in alone? Gutsy.",
+    "zh": "單機就敢闖進來？膽子不小。"
+  },
+  "M3-R008": {
+    "w": "DF",
+    "en": "Estuary Defense, tracking the unknown. Awaiting confirmation.",
+    "zh": "河口防衛，雷達抓到不明目標。等你們確認。"
+  },
+  "M3-R009": {
+    "w": "J4",
+    "en": "I've got eyes on it. That thing... has no cockpit.",
+    "zh": "看到了。那東西……沒有座艙。"
+  },
+  "M3-R010": {
+    "w": "AW",
+    "en": "Database match. UFO-NULL, designation Hastur. All units, heads up.",
+    "zh": "比對出來了。UFO-NULL，代號 Hastur。全員提高警戒。"
+  },
+  "M3-R011": {
+    "w": "J3",
+    "en": "That's it? The one from the rumors?",
+    "zh": "就是它？傳說中那架？"
+  },
+  "M3-R012": {
+    "w": "HS",
+    "en": "Your identification is correct.",
+    "zh": "識別正確。"
+  },
+  "M3-R013": {
+    "w": "J4",
+    "en": "Is it... talking to us?",
+    "zh": "它……在跟我們講話？"
+  },
+  "M3-R014": {
+    "w": "HS",
+    "en": "Call me Hastur. Your presence changes nothing about my mission.",
+    "zh": "叫我 Hastur。你們在不在這裡，都不影響我的任務。"
+  },
+  "M3-R015": {
+    "w": "AW",
+    "en": "Lumen One, keep it away from the city.",
+    "zh": "Lumen 1，別讓它靠近市區。"
+  },
+  "M3-R016": {
+    "w": "HS",
+    "en": "Yellow Sigh.",
+    "zh": "Yellow Sigh。"
+  },
+  "M3-R017": {
+    "w": "DF",
+    "en": "Wait! Fire control's locked on a friendly!",
+    "zh": "等等！火控鎖到自己人了！"
+  },
+  "M3-R018": {
+    "w": "J3",
+    "en": "Ace! The ground's shooting at you!",
+    "zh": "Ace！地面在打你！"
+  },
+  "M3-R019": {
+    "w": "AW",
+    "en": "All units, cease fire! Cease fire now!",
+    "zh": "全部停火！停火！"
+  },
+  "M3-R020": {
+    "w": "DF",
+    "en": "We can't! The system won't take commands!",
+    "zh": "停不下來！系統不聽指令！"
+  },
+  "M3-R021": {
+    "w": "J2",
+    "en": "Ace, IFF's no good anymore. If you can't see it, it doesn't count.",
+    "zh": "Ace，敵我識別不能信了。你眼睛看到的才算數。"
+  },
+  "M3-R022": {
+    "w": "HS",
+    "en": "Your defense network is very thorough.",
+    "zh": "你們的防空，做得很好。"
+  },
+  "M3-R023": {
+    "w": "HS",
+    "en": "Thank you.",
+    "zh": "謝謝。"
+  },
+  "M3-R024": {
+    "w": "J3",
+    "en": "You bastard...!",
+    "zh": "你這混帳……！"
+  },
+  "M3-R025": {
+    "w": "DF",
+    "en": "That wasn't us! Say again, that wasn't us!",
+    "zh": "不是我們開的火！重複，不是我們！"
+  },
+  "M3-R026": {
+    "w": "J4",
+    "en": "That's our people down there. Don't fire back.",
+    "zh": "地面是自己人，別還手。"
+  },
+  "M3-R027": {
+    "w": "HS",
+    "en": "You tell friend from foe by information.",
+    "zh": "你們分辨敵我，靠的是資訊。"
+  },
+  "M3-R028": {
+    "w": "HS",
+    "en": "And if the information is wrong?",
+    "zh": "資訊錯了呢？"
+  },
+  "M3-R029": {
+    "w": "J3",
+    "en": "I don't need radar to know who the enemy is.",
+    "zh": "我不用雷達也認得出誰是敵人。"
+  },
+  "M3-R030": {
+    "w": "AW",
+    "en": "Defenses are coming back. Hang on, Lumen One!",
+    "zh": "防空系統在恢復了。Lumen 1，再撐一下！"
+  },
+  "M3-R031": {
+    "w": "DF",
+    "en": "Ceasefire confirmed! We have control!",
+    "zh": "停火了！控制權回來了！"
+  },
+  "M3-R032": {
+    "w": "AW",
+    "en": "The contact's breaking off to the south. It's leaving!",
+    "zh": "不明機脫離，往南。它要跑了！"
+  },
+  "M3-R114": {
+    "w": "J2",
+    "en": "Stay on it. Don't lose sight.",
+    "zh": "跟緊，別讓它跑出視線。"
+  },
+  "M3-R033": {
+    "w": "J4",
+    "en": "Where is it going?",
+    "zh": "它到底要去哪？"
+  },
+  "M3-R034": {
+    "w": "J3",
+    "en": "Wait... did it just go in there?",
+    "zh": "等等……它鑽進山裡了？"
+  },
+  "M3-R035": {
+    "w": "J4",
+    "en": "That's a tunnel, not a runway!",
+    "zh": "那是隧道！不是跑道！"
+  },
+  "M3-R036": {
+    "w": "J2",
+    "en": "Your call, Ace. We'll go over the ridge and meet you.",
+    "zh": "Ace，追不追你決定。我們從山上繞過去接應。"
+  },
+  "M3-R037": {
+    "w": "HS",
+    "en": "You followed me after all.",
+    "zh": "你還是跟來了。"
+  },
+  "M3-R038": {
+    "w": "HS",
+    "en": "You call it courage. I count it as error.",
+    "zh": "你們把這叫勇氣。我只當它是誤差。"
+  },
+  "M3-R039": {
+    "w": "AW",
+    "en": "Lumen One, I've lost you. Do you copy?",
+    "zh": "Lumen 1，訊號斷了。聽得到嗎？"
+  },
+  "M3-R040": {
+    "w": "J4",
+    "en": "Ace, can you hear me?",
+    "zh": "Ace，有聽到嗎？"
+  },
+  "M3-R041": {
+    "w": "J4",
+    "en": "...can... you... hear...?",
+    "zh": "……聽得……到……嗎……"
+  },
+  "M3-R042": {
+    "w": "HS",
+    "en": "What you are chasing is a signal I left behind.",
+    "zh": "你追的，只是我留下的訊號。"
+  },
+  "M3-R043": {
+    "w": "J3",
+    "en": "Ace! If you can hear me, answer!",
+    "zh": "Ace！聽到就回話！"
+  },
+  "M3-R044": {
+    "w": "AW",
+    "en": "Contact restored. Wait, Hastur isn't ahead of you.",
+    "zh": "聯絡恢復。等等，Hastur 不在你前面。"
+  },
+  "M3-R045": {
+    "w": "J4",
+    "en": "Ace, your right!",
+    "zh": "Ace，右邊！"
+  },
+  "M3-R045L": {
+    "w": "J4",
+    "en": "Ace, your left!",
+    "zh": "Ace，左邊！"
+  },
+  "M3-R046": {
+    "w": "HS",
+    "en": "You always assume what is ahead will stay ahead.",
+    "zh": "你們總以為，在前面的東西會一直在前面。"
+  },
+  "M3-R047": {
+    "w": "J3",
+    "en": "Spare me the lecture!",
+    "zh": "少在那邊講道理！"
+  },
+  "M3-R048": {
+    "w": "AW",
+    "en": "Heading confirmed. It's going for the international conference center!",
+    "zh": "航向出來了，它要去國際會議中心！"
+  },
+  "M3-R049": {
+    "w": "J2",
+    "en": "It was never after us.",
+    "zh": "它根本不是衝著我們來的。"
+  },
+  "M3-R050": {
+    "w": "CT",
+    "en": "Conference center here. Evacuation's still underway. We need time.",
+    "zh": "這裡是會議中心，人還在疏散，我們需要時間！"
+  },
+  "M3-R051": {
+    "w": "AW",
+    "en": "Copy. Lumen will hold the line for you.",
+    "zh": "收到。Lumen 會擋住它。"
+  },
+  "M3-R052": {
+    "w": "DF",
+    "en": "No hits! It's too fast!",
+    "zh": "打不到！太快了！"
+  },
+  "M3-R053": {
+    "w": "HS",
+    "en": "You still aim your weapons at me.",
+    "zh": "你們還在把武器對著我。"
+  },
+  "M3-R054": {
+    "w": "HS",
+    "en": "Yellow Sigh.",
+    "zh": "Yellow Sigh。"
+  },
+  "M3-R055": {
+    "w": "DF",
+    "en": "Not again! The system's been taken over!",
+    "zh": "又來了！系統又被搶走了！"
+  },
+  "M3-R056": {
+    "w": "AW",
+    "en": "All units, hold the conference center! People inside come first!",
+    "zh": "所有單位，守住會議中心！先顧裡面的人！"
+  },
+  "M3-R057": {
+    "w": "J4",
+    "en": "There are still people in there!",
+    "zh": "裡面還有人啊！"
+  },
+  "M3-R058": {
+    "w": "J3",
+    "en": "It doesn't get to say how this ends.",
+    "zh": "這場仗怎麼結束，輪不到它說了算。"
+  },
+  "M3-R059": {
+    "w": "CT",
+    "en": "The whole building shook! People are trapped! We're not done!",
+    "zh": "整棟在晃！有人困在裡面，還沒疏散完！"
+  },
+  "M3-R060": {
+    "w": "AW",
+    "en": "The conference center is in critical condition!",
+    "zh": "會議中心快撐不住了！"
+  },
+  "M3-R061": {
+    "w": "J4",
+    "en": "Hit! Its shielding's weakening!",
+    "zh": "打中了！它外面那層在變弱！"
+  },
+  "M3-R062": {
+    "w": "HS",
+    "en": "Damage confirmed. Recalculating.",
+    "zh": "損傷確認。重新計算。"
+  },
+  "M3-R063": {
+    "w": "HS",
+    "en": "Your responses remain predictable.",
+    "zh": "你們的反應，還是很好預測。"
+  },
+  "M3-R064": {
+    "w": "J3",
+    "en": "Oh yeah? Then why haven't you won?",
+    "zh": "是喔？那你怎麼還沒贏？"
+  },
+  "M3-R065": {
+    "w": "CT",
+    "en": "Another group is out. Just a little more time.",
+    "zh": "又一批人出來了，再撐一下！"
+  },
+  "M3-R066": {
+    "w": "NS",
+    "en": "Breaking news: skies over New Gotham remain completely normal...",
+    "zh": "本台最新消息，新北高譚市上空目前一切正常……"
+  },
+  "M3-R067": {
+    "w": "J4",
+    "en": "The news? Now?",
+    "zh": "新聞？現在？"
+  },
+  "M3-R068": {
+    "w": "HS",
+    "en": "There is no need for concern. Everyone is safe.",
+    "zh": "不必擔心。所有人都很安全。"
+  },
+  "M3-R069": {
+    "w": "J4",
+    "en": "My displays are glitching!",
+    "zh": "我的螢幕在亂跳！"
+  },
+  "M3-R070": {
+    "w": "AW",
+    "en": "Display interference confirmed. Go visual.",
+    "zh": "顯示被干擾了，用眼睛看。"
+  },
+  "M3-R071": {
+    "w": "AW",
+    "en": "Five returns all of a sudden... no, it's still just one!",
+    "zh": "雷達上突然變五架……不對，還是只有一架！"
+  },
+  "M3-R072": {
+    "w": "J3",
+    "en": "One's plenty.",
+    "zh": "一架就夠煩了。"
+  },
+  "M3-R073": {
+    "w": "J4",
+    "en": "The gauges don't match outside! Watch the ground, not the numbers!",
+    "zh": "儀表跟外面對不上！看地面，不要看數字！"
+  },
+  "M3-R074": {
+    "w": "HS",
+    "en": "You believe you know how high you are.",
+    "zh": "你以為你知道自己飛多高。"
+  },
+  "M3-R075": {
+    "w": "J3",
+    "en": "One flash and Ace's sensors are down!",
+    "zh": "它才照一下，Ace 的感測器就掛了！"
+  },
+  "M3-R076": {
+    "w": "AW",
+    "en": "Lumen One, partial system damage. Get the aircraft stable.",
+    "zh": "Lumen 1，部分系統損壞，先把飛機穩住。"
+  },
+  "M3-R077": {
+    "w": "J4",
+    "en": "Can you hear me? The engines... they've gone quiet.",
+    "zh": "你們聽得到嗎？引擎聲……沒了。"
+  },
+  "M3-R078": {
+    "w": "HS",
+    "en": "Sound is unnecessary.",
+    "zh": "聲音不是必要的。"
+  },
+  "M3-R079": {
+    "w": "J3",
+    "en": "The colors are off... is the sky yellow?",
+    "zh": "顏色怪怪的……天空怎麼是黃的？"
+  },
+  "M3-R080": {
+    "w": "J2",
+    "en": "Don't yank it. Nobody can see right now. Easy.",
+    "zh": "別急著拉。大家都看不清楚，慢慢來。"
+  },
+  "M3-R081": {
+    "w": "AW",
+    "en": "Severe sensory interference! Wings level!",
+    "zh": "感知干擾很強！保持水平！"
+  },
+  "M3-R082": {
+    "w": "J4",
+    "en": "Everything just went black...",
+    "zh": "剛剛整個黑掉……"
+  },
+  "M3-R083": {
+    "w": "AW",
+    "en": "It jumped! That's no decoy, that's the real thing!",
+    "zh": "位置跳了！那不是假目標，是它本體！"
+  },
+  "M3-R084": {
+    "w": "J3",
+    "en": "Acceleration like that... there really is no one inside.",
+    "zh": "那種加速……裡面真的沒有人。"
+  },
+  "M3-R085": {
+    "w": "HS",
+    "en": "Voiceprint samples complete.",
+    "zh": "聲紋樣本，收集完成。"
+  },
+  "M3-R086": {
+    "w": "J4",
+    "en": "It's learning how we talk.",
+    "zh": "它在學我們講話。"
+  },
+  "M3-R115": {
+    "w": "J2",
+    "en": "From here on, ignore any voice that tells you to stand down.",
+    "zh": "從現在開始，叫你收手的聲音一律不要理。"
+  },
+  "M3-R087": {
+    "w": "J4",
+    "en": "Ace, threat's down. We can call it.",
+    "zh": "Ace，威脅解除了，可以收工了。"
+  },
+  "M3-R088": {
+    "w": "J4",
+    "en": "That wasn't me! It's still flying!",
+    "zh": "那不是我！它還在飛！"
+  },
+  "M3-R089": {
+    "w": "AW",
+    "en": "Mission complete. Lumen Squadron, disengage.",
+    "zh": "任務完成。Lumen 中隊，脫離戰區。"
+  },
+  "M3-R090": {
+    "w": "AW",
+    "en": "The mission's not over! That last call wasn't me!",
+    "zh": "任務還沒結束！剛剛那段不是我！"
+  },
+  "M3-R091": {
+    "w": "J3",
+    "en": "Ace, what are you doing? Let's go home already.",
+    "zh": "Ace，還在幹嘛？回家了啦。"
+  },
+  "M3-R092": {
+    "w": "J3",
+    "en": "I'm right here. Listen: Raven still owes us a round. It can't fake that.",
+    "zh": "我在這。聽好，Raven 還欠我們一杯，這它學不來。"
+  },
+  "M3-R093": {
+    "w": "CT",
+    "en": "Evacuation complete. We no longer need protection.",
+    "zh": "疏散都完成了，不用再保護我們。"
+  },
+  "M3-R094": {
+    "w": "CT",
+    "en": "No! We're still inside!",
+    "zh": "不對！我們還在裡面！"
+  },
+  "M3-R095": {
+    "w": "HS",
+    "en": "Safe. Complete. Confirmed. Safe.",
+    "zh": "安全。完成。確認。安全。"
+  },
+  "M3-R096": {
+    "w": "HS",
+    "en": "Humanity... has been... confirmed...",
+    "zh": "人類……已經……確認……"
+  },
+  "M3-R097": {
+    "w": "HS",
+    "en": "Eliminate... humanity... complete...",
+    "zh": "消滅……人類……完成……"
+  },
+  "M3-R098": {
+    "w": "J4",
+    "en": "What is it even saying?",
+    "zh": "它到底在講什麼？"
+  },
+  "M3-R099": {
+    "w": "J2",
+    "en": "Don't know. But we're still flying.",
+    "zh": "不知道。反正我們還在飛。"
+  },
+  "M3-R100": {
+    "w": "HS",
+    "en": "Mission... re... recalculating...",
+    "zh": "任務……重新……重新……"
+  },
+  "M3-R102": {
+    "w": "AW",
+    "en": "Target signal's gone. For real this time.",
+    "zh": "目標訊號消失了。這次是真的。"
+  },
+  "M3-R103": {
+    "w": "CT",
+    "en": "This is the conference center. We're still here. Thank you.",
+    "zh": "這裡是會議中心，我們都還在。謝謝你們。"
+  },
+  "M3-R104": {
+    "w": "J4",
+    "en": "Ace... now we can go home.",
+    "zh": "Ace……可以回家了。"
+  },
+  "M3-R113": {
+    "w": "RV",
+    "en": "Heard you're keeping my tab. Come home. Drinks are on me.",
+    "zh": "聽說你們幫我記著那一杯？回來吧，我請。"
+  },
+  "M3-R116": {
+    "w": "J3",
+    "en": "Now that's the real Raven.",
+    "zh": "這才是真的 Raven。"
+  },
+  "M3-R105": {
+    "w": "AW",
+    "en": "We've lost contact with the conference center... mission failed.",
+    "zh": "會議中心失聯……任務失敗。"
+  },
+  "M3-R106": {
+    "w": "J4",
+    "en": "Ace! Ace, respond!",
+    "zh": "Ace！Ace，回話！"
+  },
+  "M3-R107": {
+    "w": "J3",
+    "en": "No...!",
+    "zh": "不……！"
+  },
+  "M3-R108": {
+    "w": "AW",
+    "en": "Lumen One, return to the mission area.",
+    "zh": "Lumen 1，回到任務區。"
+  },
+  "M3-R109": {
+    "w": "AW",
+    "en": "Lumen One, you've lost it. Follow the marker and reacquire.",
+    "zh": "Lumen 1，你跟丟了。照標記追回去。"
+  },
+  "M3-R110": {
+    "w": "DF",
+    "en": "Defenses restored!",
+    "zh": "防空系統恢復了！"
+  },
+  "M3-R111": {
+    "w": "CT",
+    "en": "The last group is out.",
+    "zh": "最後一批人出來了！"
+  },
+  "M3-R112": {
+    "w": "AW",
+    "en": "Lumen Squadron, mission complete. RTB.",
+    "zh": "Lumen 中隊，任務完成，返航。"
+  },
+  "M3-R117": {
+    "w": "AW",
+    "en": "Lumen One, you have to follow it through the tunnel. If we lose it in there, we lose it for good.",
+    "zh": "Lumen 1，你必須跟著它鑽過隧道。在裡面跟丟，就再也找不到了。"
+  },
+  "M3-R118": {
+    "w": "AW",
+    "en": "Lumen One, Hastur's gone. We've lost it... mission failed.",
+    "zh": "Lumen 1，Hastur 不見了。我們跟丟了……任務失敗。"
+  },
+  "M3-R119": {
+    "w": "DF",
+    "en": "Lumen One, that's a friendly unit! Hold your fire!",
+    "zh": "Lumen 1，那是友軍！停止射擊！"
+  },
+  "M3-R120": {
+    "w": "AW",
+    "en": "Lumen One, check your fire! One more and you're pulled from this operation!",
+    "zh": "Lumen 1，注意射擊！再打到一次，你就退出這次行動！"
+  },
+  "M3-R121": {
+    "w": "AW",
+    "en": "Lumen One, you're relieved. Break off now. Mission failed.",
+    "zh": "Lumen 1，解除你的任務，立刻脫離。任務失敗。"
+  }
+}
