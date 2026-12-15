@@ -122,10 +122,31 @@ export const VOL_TUNE: Record<string, Partial<Record<VolTuneKey, number>>> = (()
   try { const o = JSON.parse(localStorage.getItem(VOL_TUNE_STORE) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
 })();
 export function saveVolTune() { try { localStorage.setItem(VOL_TUNE_STORE, JSON.stringify(VOL_TUNE)); } catch { /* 無法儲存 */ } }
+/**
+ * 雲型 v2（導演 12-15：參考 GTA6 的天空，雲的高低延展要大、型態要多）【提案】：雲型第二版。
+ *   ① 雲塔不再是「八成雲原、兩成同一種高塔」，改成每格抽雲屬、高度連續分布（淡積雲→中度積雲→濃積雲→積雨雲）；
+ *   ② 不隆起的雲原依區域分高低層（只往上抬，雲底不會比原本低，不影響下方戰場）；
+ *   ③ 細節侵蝕照每朵雲自己的高度（底部絲狀、頂部花椰菜）；
+ *   ④ 雲塔最高高度提高、高積雲層加厚、卷雲變得看得見（數值見 VOL_V2）。
+ *   網址加 ?cloudv2=0 回到舊的雲（比較用）。
+ */
+export const CLOUD_V2 = typeof location === 'undefined' || !/[?&]cloudv2=0(?:&|$)/.test(location.search);
+export const CLOUD_V2_U = { value: CLOUD_V2 ? 1 : 0 };
+/** 雲型第二版各天氣的高度【提案】：雲底（baseFt）與一般雲頂（topFt）不動，只把最高的雲塔拉高（熱帶積雨雲頂 12～15 km） */
+const VOL_V2: Record<string, Partial<VolWeather>> = {
+  clear:  { towerFt: 38000 },
+  cloudy: { towerFt: 30000 },
+  dusk:   { towerFt: 38000 },
+  storm:  { towerFt: 42000 },
+};
+/** 雲型第二版：高積雲層厚度（公尺）與卷雲濃度倍率【提案】 */
+const ALTO_H_V2 = 1200, CIRRUS_K_V2 = 3;
+/** takram 細節侵蝕用的高度比例（被改成每朵雲自己的高度比例） */
+const DETAIL_HF = 'remapClamped(weather.heightFraction, vec4(0.2), vec4(0.4))';
 /** 某種天氣的實際參數：預設值＋面板的調整 */
 export function volWeatherOf(id: string): VolWeather {
   const base = VOL_WEATHER[id] || VOL_WEATHER.clear;
-  return { ...base, ...(VOL_TUNE[id] || {}) } as VolWeather;
+  return { ...base, ...(CLOUD_V2 ? VOL_V2[id] || {} : {}), ...(VOL_TUNE[id] || {}) } as VolWeather;
 }
 /** 某個參數在某種天氣的「程式預設值」（面板的重設用） */
 export function volTuneBase(id: string, k: VolTuneKey): number {
@@ -830,6 +851,13 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   vec3 maskSeed = fract(vec3(id.yxx + vec3(53.0, 19.0, 71.0)) * vec3(0.11369, 0.13787, 0.09987));
   maskSeed += dot(maskSeed, maskSeed.yzx + 19.19);
   float keepTower = step(0.8, fract((maskSeed.x + maskSeed.y) * maskSeed.z));
+  // 雲型 v2（導演 12-15：參考 GTA6，雲的高低延展要大、型態要多）【提案】：
+  //   原本每格只有「兩種」：80% 只有雲原、20% 長成同一種高塔 → 天上的雲幾乎都在同一個高度。
+  //   改成每格各抽一個「雲屬」，高度連續分布（多數小、少數大）：淡積雲（不隆起）→ 中度積雲 → 濃積雲 → 積雨雲（最高、可能有砧狀頂）。
+  //   uCloudV2 = 0 時完全是舊的樣子（?cloudv2=0 可比較）
+  float genus = fract((maskSeed.y + maskSeed.z) * 1.37 + maskSeed.x * 0.61);
+  float gH = clamp((genus - 0.33) / 0.67, 0.0, 1.0);
+  keepTower = mix(keepTower, smoothstep(0.30, 0.36, genus), uCloudV2);
   vec2 cellCenter = transpose(mat2(0.83, -0.56, 0.56, 0.83)) *
     (id + 0.5 + center - localWeatherOffset * 1.5) / (6.3 * (0.83 * 0.83 + 0.56 * 0.56));
   float parentDeck = textureLod(localWeatherTexture, cellCenter + localWeatherOffset, 5.0).r;
@@ -837,6 +865,7 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   float activation = smoothstep(0.66 - uCloudTowerForm.x * 0.26, 0.78 - uCloudTowerForm.x * 0.26, kind.z)
     * mix(0.72, 1.0, smoothstep(uTowerTh - 0.19, uTowerTh, twN));
   float summit = mix(0.56, 1.0, kind.x) * mix(0.87, 1.0, twH);
+  summit = mix(summit, mix(0.07, 1.0, pow(gH, 2.3)) * mix(0.9, 1.0, twH), uCloudV2);
   float lift = clamp((weather.heightFraction.x - uTopFrac * 0.76) / max(0.06, 1.0 - uTopFrac), 0.0, 1.0);
   float climb = clamp(lift / max(summit, 0.1), 0.0, 1.0);
 
@@ -852,12 +881,15 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   float radius = mix(0.074, 0.173, kind.y) + foot * mix(0.056, 0.14, lobes.x)
     + crown * mix(0.016, 0.085, lobes.y);
   radius *= uCloudTowerForm.y * mix(0.84, 1.15, swell.g);
+  radius *= mix(1.0, mix(0.82, 1.3, gH), uCloudV2);      // 越高的雲塔底越寬，不會變成細針（41.28 的教訓）
   vec2 shear = axis * climb * climb * mix(-0.075, 0.14, lobes.z)
     + crossAxis * climb * (1.0 - climb * 0.4) * (lobes.x - 0.5) * 0.19;
   vec2 rel = p - center - shear;
   vec2 shape = vec2(dot(rel, axis), dot(rel, crossAxis));
-  float anvil = smoothstep(0.78, 0.98, lobes.z) * smoothstep(0.58, 0.82, climb)
-    * (1.0 - smoothstep(0.88, 1.09, climb)) * uCloudTowerForm.z;
+  float anvilSel = mix(smoothstep(0.78, 0.98, lobes.z), max(smoothstep(0.78, 0.98, lobes.z), smoothstep(0.84, 0.97, gH)), uCloudV2);
+  float anvilAmt = max(uCloudTowerForm.z, uCloudV2 * smoothstep(0.84, 0.97, gH) * 0.75);      // 晴天最高的少數積雨雲也有砧狀頂
+  float anvil = anvilSel * smoothstep(0.58, 0.82, climb)
+    * (1.0 - smoothstep(0.88, 1.09, climb)) * anvilAmt;
   shape.x /= 1.0 + 0.78 * anvil;
   shape.y /= mix(0.74, 1.22, lobes.x);
   float erosion = (swell.r - 0.49) * 0.073 + (twR - 0.5) * 0.042;
@@ -881,13 +913,17 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
     * smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, localWeather.x);
   float tower = pow(towerCell, 0.68) * summit;
+  // 雲型 v2【提案】：不隆起的雲原也分高低層：用很低頻、平滑的雜訊把整片區域的雲往上抬（最多主雲層厚度的 55%），
+  //   於是同一片天空裡有低一層、高一層的積雲，不再全部同一個雲底高度。只往上抬，不會比原本的雲底更低（不影響下方戰場）
+  float tierN = smoothstep(0.42, 0.78, twH * 0.55 + (1.0 - twA) * 0.45);
+  float tierLift = uCloudV2 * tierN * (1.0 - smoothstep(0.02, 0.2, tower)) * uTopFrac * 0.55;
   vec4 topF = uTopFrac * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop);
-  topF.x += (1.0 - uTopFrac) * tower + uTopFrac * mound * 0.25;
+  topF.x += (1.0 - uTopFrac) * tower + uTopFrac * mound * 0.25 + tierLift;
   vec4 botF = (1.0 - lwTop) * 0.14 * max(0.0, uTopFrac - uCloudBasePad);
   // The underside hangs lower under wet, thick patches, with smaller relief than the towers above.
   float belly = smoothstep(0.26, 0.79, 0.44 * twR + 0.28 * lwBlur.x + 0.28 * twH)
     * smoothstep(0.26, 0.73, localWeather.x);
-  botF.x += uCloudBasePad * (1.0 - 0.87 * belly * uCloudTowerForm.w);
+  botF.x += uCloudBasePad * (1.0 - 0.87 * belly * uCloudTowerForm.w) + tierLift;
   float lowerFade = smoothstep(botF.x, botF.x + uCloudBasePad * mix(0.28, 0.56, belly), weather.heightFraction.x);
 
   // Leave room below the marching boundary and erode the top instead of ending dense clouds at one height.
@@ -900,6 +936,7 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   vec4 hfAdj = clamp((weather.heightFraction - botF) / max(topF - botF, vec4(0.05)), 0.0, 1.0);
   hfAdj.yzw = weather.heightFraction.yzw;
   float updraftDensity = towerCell * mix(0.64, 0.84, twH) * smoothstep(0.04, 0.32, hfAdj.x);
+  gCloudHF = hfAdj.x;
   vec4 heightScale = shapeAlteringFunction(hfAdj, shapeAlteringBiases);`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
     //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
@@ -957,8 +994,12 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
       }
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
-        m.fragmentShader = m.fragmentShader.replace(h, h2).replace('return weather;', 'weather.density.x = max(weather.density.x, updraftDensity) * towerCap * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nWeatherSample sampleWeather(');
-        m.uniforms.uTopFrac = this.topFrac; m.uniforms.uCloudBasePad = this.cloudBasePad; m.uniforms.uCloudTowerForm = this.cloudTowerForm; m.uniforms.uTowerTh = this.towerTh; m.needsUpdate = true; n++;
+        m.fragmentShader = m.fragmentShader.replace(h, h2).replace('return weather;', 'weather.density.x = max(weather.density.x, updraftDensity) * towerCap * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
+        // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
+        //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
+        if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(mix(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw), uCloudV2), vec4(0.2), vec4(0.4))');
+        else console.warn('雲的細節侵蝕改用每朵雲的高度：找不到目標程式碼');
+        m.uniforms.uTopFrac = this.topFrac; m.uniforms.uCloudBasePad = this.cloudBasePad; m.uniforms.uCloudTowerForm = this.cloudTowerForm; m.uniforms.uTowerTh = this.towerTh; m.uniforms.uCloudV2 = CLOUD_V2_U; m.needsUpdate = true; n++;
       }
     }
     if (n < 2) console.warn('雲的高度輪廓修改：只改到 ' + n + ' 個著色器');
@@ -1237,8 +1278,8 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
       // 第 41.28 版：雲的上面還有雲（參考實景照片）：
       //   g：主雲層之上一層零星、較厚的高積雲（約比一般雲頂高 1.5 公里，厚約 600 公尺，天氣圖 g 通道本身就很稀疏，一塊一塊的）；
       //   b：最高處一層很薄、像紗一樣的卷雲（約 10.5 公里，厚 400 公尺，幾乎沒有立體形狀，只是一片片的薄紗）。都不投影、不參與雲山
-      { channel: 'g', altitude: (w.topFt * FT) + 1500, height: 600, densityScale: w.density * 0.55 * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
-      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + 900), height: 400, densityScale: 0.004 * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'g', altitude: (w.topFt * FT) + 1500, height: CLOUD_V2 ? ALTO_H_V2 : 600, densityScale: w.density * 0.55 * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + 900), height: 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
       { channel: 'a', altitude: 0, height: 0 },
     ]);
     c.coverage = w.coverage;
