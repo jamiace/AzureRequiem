@@ -6,9 +6,10 @@ import { seaAttr } from '../world/d03Mouth';
 import { SHIMEN_R } from '../world/d03Shimen';
 import type { DetailRegion } from '../world/d03Detail';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
-import { U_D3LAMP } from './d03Tex';
+import { U_D3LAMP, U_D3P } from './d03Tex';
+import { D03_PHOTO_STREAM_GLSL, photoStreamUniforms } from './d03PhotoStream';
 import { loadKtx2Raw } from './ktx2Tex';
-import { SH_PHOTO, SH_OV } from './d03ShimenPhotos';
+import { SH_OV } from './d03ShimenPhotos';
 import { burnGroundPatch } from '../world/treeBurn';
 
 /**
@@ -18,9 +19,11 @@ import { burnGroundPatch } from '../world/treeBurn';
  *   - 外圈地形（OuterTerrain）在這個範圍內不畫（discard），高度由同一份資料（terrainHeightSigned）給，碰撞一致。
  */
 const SEG0 = 256;      // 2048 m ÷ 8 m
-interface STile { tx: number; tz: number; cx: number; cz: number; mesh: THREE.Mesh | null; seg: number; want: number; mat: THREE.MeshLambertMaterial; ph: 0 | 1 | 2; tex: THREE.Texture | null; d: number }
-/** 46.31（導演：要動態讀取）：每塊航照只在鏡頭 PH_IN 內才讀，超過 PH_OUT 就釋放（顯示卡記憶體不隨細部區數量一直加），中間用整區縮圖 */
-const PH_IN = 9000, PH_OUT = 13000, PH_MAXQ = 4;
+interface STile { tx: number; tz: number; cx: number; cz: number; mesh: THREE.Mesh | null; seg: number; want: number; mat: THREE.MeshLambertMaterial; d: number }
+/**
+ * ⑦階段 a（導演 12-15：全圖一套分區，細部區只保留 8 m 地形）：細部區的逐塊航照（46.31 起依距離讀放）拿掉，
+ *   底色改由全圖航照串流（d03PhotoStream 的 d3PhotoAll，和外圈、本體同一套、照分區等級）畫；整區縮圖當沒有串流時的底色。
+ */
 
 export class Shimen03 {
   group = new THREE.Group();
@@ -29,8 +32,8 @@ export class Shimen03 {
   private uOvOn = { value: 0 };
   private ph = new THREE.DataTexture(new Uint8Array([96, 104, 82, 255]), 1, 1);
   built = false;
-  /** 46.27：區域、每塊照片、整區縮圖改成參數（翡翠細部區共用） */
-  constructor(private prep: (m: THREE.Material) => void, private low: boolean, private R: DetailRegion = SHIMEN_R, private photos: string[] = SH_PHOTO, private ov: string = SH_OV, private waterMat: THREE.Material | null = null) {
+  /** 46.27：區域、整區縮圖改成參數（翡翠細部區共用） */
+  constructor(private prep: (m: THREE.Material) => void, private low: boolean, private R: DetailRegion = SHIMEN_R, private ov: string = SH_OV, private waterMat: THREE.Material | null = null) {
     this.group.name = R.name + '03';
     this.ph.needsUpdate = true; this.uOv.value = this.ph;
   }
@@ -39,7 +42,7 @@ export class Shimen03 {
     this.built = true;
     const R = this.R;
     for (let tz = 0; tz < R.ntz; tz++) for (let tx = 0; tx < R.ntx; tx++) {
-      const t: STile = { tx, tz, cx: R.x0 + (tx + 0.5) * R.tile, cz: R.z0 + (tz + 0.5) * R.tile, mesh: null, seg: 0, want: 32, mat: this.material(tx, tz), ph: 0, tex: null, d: 1e9 };
+      const t: STile = { tx, tz, cx: R.x0 + (tx + 0.5) * R.tile, cz: R.z0 + (tz + 0.5) * R.tile, mesh: null, seg: 0, want: 32, mat: this.material(tx, tz), d: 1e9 };
       this.tiles.push(t); this.rebuild(t, 32);
     }
     if (this.waterMat && R.d.wat) this.buildWater();
@@ -50,37 +53,10 @@ export class Shimen03 {
     });
     if (!ok) onDone?.();
   }
-  private loading = 0;
   private texSet(t: THREE.Texture) {
     t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; freeTexAfterUpload(t);      // 46.51：航照塊上傳後丟掉 CPU 端的 mipmap（heap snapshot：這類約 140 MB）
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; freeTexAfterUpload(t);      // 46.51：上傳後丟掉 CPU 端的 mipmap
   }
-  /** 依距離讀/放每塊航照；all＝黑幕預熱時把範圍內的一次全部發出去 */
-  private photoStep(all: boolean, done?: () => void) {
-    if (this.low) { done?.(); return; }
-    let wait = 0; const fin = () => { if (--wait === 0) done?.(); };
-    this.tiles.forEach((t, k) => {
-      const u = this.photos[k]; if (!u) return;
-      if (t.ph === 2 && t.d > PH_OUT) {
-        const mu = t.mat.userData.u; mu.tPh.value = this.ph; mu.uPhOn.value = 0;
-        t.tex?.dispose(); t.tex = null; t.ph = 0; return;
-      }
-      if (t.ph !== 0 || t.d > PH_IN || (!all && this.loading >= PH_MAXQ)) return;
-      t.ph = 1; this.loading++; if (done) wait++;
-      const ok = loadKtx2Raw([u], (_n, tx) => {
-        this.loading--;
-        if (tx && this.built && t.d <= PH_OUT) {
-          this.texSet(tx); t.tex = tx; t.ph = 2;
-          const mu = t.mat.userData.u; mu.tPh.value = tx; mu.uPhOn.value = 1;
-        } else { tx?.dispose(); t.ph = 0; }
-        if (done) fin();
-      });
-      if (!ok) { this.loading--; t.ph = 0; if (done) fin(); }
-    });
-    if (done && wait === 0) done();
-  }
-  /** 目前常駐的航照塊數（量測用） */
-  photosLoaded() { return this.tiles.filter((t) => t.ph === 2).length; }
   /** 46.27：河道水面（細部資料的 WAT1 層）：16 m 一格，四角取水面高度（缺的角用其他角平均），一整片網格 */
   private buildWater() {
     const R = this.R, { nx, nz, wat } = R.d; if (!wat) return;
@@ -113,19 +89,21 @@ export class Shimen03 {
   private material(tx: number, tz: number) {
     const { x0: SH_X0, z0: SH_Z0, tile: SH_TILE, ntx: SH_NTX, ntz: SH_NTZ } = this.R;
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    const u = { tPh: { value: this.ph as THREE.Texture }, uPhOn: { value: 0 }, uT0: { value: new THREE.Vector2(SH_X0 + tx * SH_TILE, SH_Z0 + tz * SH_TILE) } };
+    const u = { uT0: { value: new THREE.Vector2(SH_X0 + tx * SH_TILE, SH_Z0 + tz * SH_TILE) } };
     m.userData.u = u;
     const uOv = this.uOv, uOvOn = this.uOvOn;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, u, { tOv: uOv, uOvOn, uD3Lamp: U_D3LAMP });
+      Object.assign(sh.uniforms, u, { tOv: uOv, uOvOn, uD3Lamp: U_D3LAMP, tD3P: U_D3P, ...photoStreamUniforms() });
       sh.vertexShader = 'uniform vec2 uT0; varying vec2 vSUv; varying vec2 vSOv; varying vec2 vSW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec2 w = (modelMatrix * vec4(transformed, 1.0)).xz; vSW = w;
           vSUv = (w - uT0) / ${SH_TILE.toFixed(1)};
           vSOv = (w - vec2(${SH_X0.toFixed(1)}, ${SH_Z0.toFixed(1)})) / vec2(${(SH_TILE * SH_NTX).toFixed(1)}, ${(SH_TILE * SH_NTZ).toFixed(1)}); }`);
-      sh.fragmentShader = 'uniform sampler2D tPh; uniform sampler2D tOv; uniform float uPhOn; uniform float uOvOn; uniform float uD3Lamp; varying vec2 vSUv; varying vec2 vSOv; varying vec2 vSW;\n' +
+      sh.fragmentShader = 'uniform sampler2D tOv; uniform float uOvOn; uniform float uD3Lamp; varying vec2 vSUv; varying vec2 vSOv; varying vec2 vSW;\n' +
+        'uniform highp sampler2DArray tD3P; float d3PhK = 0.0;\n' + D03_PHOTO_STREAM_GLSL +
         'float sNz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\n' +
         sh.fragmentShader.replace('#include <map_fragment>', `
-          { vec3 c = uPhOn > 0.5 ? texture2D(tPh, vSUv).rgb : texture2D(tOv, vSOv).rgb;
+          { vec3 c = texture2D(tOv, vSOv).rgb;
+            c = d3PhotoAll(vSW, c);      // ⑦：全圖航照串流（照分區等級）；沒有串流時就是整區縮圖
             // 近看細節（照片 1 px ＝ 1～2 m）：2 m／7 m 兩層雜訊，像素大於雜訊時淡掉
             float fp = length(fwidth(vSW)); float k1 = 1.0 - smoothstep(0.6, 2.0, fp), k2 = 1.0 - smoothstep(2.0, 7.0, fp);
             c *= 1.0 + (sNz(vSW / 2.0) - 0.5) * 0.16 * k1 + (sNz(vSW / 7.0 + 3.1) - 0.5) * 0.14 * k2;
@@ -198,11 +176,10 @@ export class Shimen03 {
       if (w < t.seg) w = Math.min(t.seg, pick(d / 1.08));
       t.want = Math.min(w, maxSeg); t.d = d;
     }
-    this.photoStep(false);
     const t0 = performance.now();
     const todo = this.tiles.filter((t) => t.want !== t.seg).sort((a, b) => b.want - a.want);
     for (const t of todo) { this.rebuild(t, t.want); if (performance.now() - t0 > 3) break; }
   }
-  prebuild(cam: THREE.Vector3, done?: () => void) { if (!this.built) { done?.(); return; } this.update(cam); for (const t of this.tiles) if (t.want !== t.seg) this.rebuild(t, t.want); this.photoStep(true, done); }
-  dispose() { this.built = false; for (const t of this.tiles) { t.mesh?.geometry.dispose(); t.mat.dispose(); t.tex?.dispose(); t.tex = null; } }
+  prebuild(cam: THREE.Vector3, done?: () => void) { if (!this.built) { done?.(); return; } this.update(cam); for (const t of this.tiles) if (t.want !== t.seg) this.rebuild(t, t.want); done?.(); }
+  dispose() { this.built = false; for (const t of this.tiles) { t.mesh?.geometry.dispose(); t.mat.dispose(); } }
 }

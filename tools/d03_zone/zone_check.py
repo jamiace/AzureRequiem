@@ -8,7 +8,9 @@
   C5 0.5 m 九處：PHOTO05_RUNS 和 zones05_ref.json（12-11 定案、46.56 產出）完全相同、每格落在所屬那一處的外框內、不碰二重疏洪道【提案：用 D03.ts 的疏洪道圓形近似】；
      每格都有 z18 塊（p_）蓋到（不是靠細部區航照）。
   C6 遠景層：有陸地的 z17 格所在的遠景塊都有檔案。
-用法：python -I zone_check.py <zone_grid.json>"""
+用法：python -I zone_check.py <zone_grid.json>
+  環境變數 TIERS_DIR：要檢查的 photo_tiers 資料夾（預設＝目前部署的；階段 a 產出的鏡像在 .tmp/deploy/assets_local/photo_tiers）；
+  ZONE_MINPX：小於這麼多陸地像素（1 像素約 77 m²）的交集不要求航照（預設 100，外海礁岩）。"""
 import os, sys, json, re, math, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.normpath(os.path.join(HERE, '..', '..'))
 GAME = os.environ.get('AZR_GAME', 'D:/GitHub/AzureRequiem')
@@ -53,7 +55,8 @@ def main():
     m17 = open(os.path.join(SRC, 'src/world/d03Photo17Meta.ts'), encoding='utf-8').read()
     gi = lambda k: int(m17.split(f'{k} = ')[1].split(',')[0].split(';')[0])
     QI0, QJ0, QNI, QNJ = gi('Q_I0'), gi('Q_J0'), gi('Q_NI'), gi('Q_NJ')
-    qt = re.search(r"Q_TIER = '(\d+)'", open(os.path.join(SRC, 'src/render/d03Photo17Urls.ts'), encoding='utf-8').read())
+    u17 = os.path.join(SRC, 'src/render/d03Photo17Urls.ts')      # 46.57 的打包清單（⑦階段 a 起刪掉，全部在 list.json）
+    qt = re.search(r"Q_TIER = '(\d+)'", open(u17, encoding='utf-8').read()) if os.path.exists(u17) else None
     data = {}
     if qt:
         qt = qt.group(1)
@@ -64,9 +67,9 @@ def main():
     LT = json.load(open(os.path.join(TIERS, 'list.json'), encoding='utf-8'))
     for n_ in LT.get('q', []): data[ij(n_[2:])] = 1
     for n_ in LT.get('r', []): data[ij(n_[2:])] = 2
-    need = {}; cellt = {}
+    need = {}; cellt = {}; MINPX = int(os.environ.get('ZONE_MINPX', '100'))
     for r, c, i, j, px in Z['z17_pairs']:
-        if not code[r][c]: continue
+        if not code[r][c] or px < MINPX: continue
         need[(i, j)] = min(need.get((i, j), 9), code[r][c]); cellt.setdefault((r, c), []).append((i, j))
     coarse = [k for k, t in need.items() if data.get(k, 3) > t]
     rep('C4a z17 資料夠細', not coarse, f'{len(need)} 塊有陸地；比所需粗的 {len(coarse)} 塊（2.2→1.1 或 4→更細）')
@@ -76,7 +79,7 @@ def main():
         return any(a <= x < c and b <= z < d for a, b, c, d in det_box)
     exact = finer = coarser = mixed = det = 0
     for (r, c), ks in cellt.items():
-        if any(in_det(i, j) for i, j in ks): det += 1; continue
+        if qt and any(in_det(i, j) for i, j in ks): det += 1; continue      # 階段 a 前：細部區用自己的航照
         if zcodes is not None: shown = {min(code[r][c], 3) if data.get(k, 3) <= code[r][c] else data.get(k, 3) for k in ks}
         else: shown = {data.get(k, 3) for k in ks}
         if shown == {code[r][c]}: exact += 1
@@ -88,7 +91,7 @@ def main():
     # C5：0.5 m
     s = open(os.path.join(SRC, 'src/world/d03PhotoMeta.ts'), encoding='utf-8').read()
     R = list(map(int, re.search(r'PHOTO05_RUNS: number\[\] = \[([^\]]*)\]', s).group(1).split(',')))
-    P = list(map(int, re.search(r'PHOTO_CELLS: number\[\] = \[([^\]]*)\]', s).group(1).split(',')))
+    mP = re.search(r'PHOTO_CELLS: number\[\] = \[([^\]]*)\]', s); P = list(map(int, mP.group(1).split(','))) if mP else []
     Z5 = json.load(open(os.path.join(HERE, 'zones05_ref.json'), encoding='utf-8'))
     same = hashlib.sha1(','.join(map(str, R)).encode()).hexdigest() == Z5['runs_sha']
     cells = [(r, c) for k in range(0, len(R), 3) for r, c in ((R[k], cc) for cc in range(R[k + 1], R[k + 2] + 1))]
@@ -107,8 +110,15 @@ def main():
     fhave = set()
     for d in (BODY_F, TIERS):
         if os.path.isdir(d): fhave |= {ij(f[2:-5]) for f in os.listdir(d) if f.startswith('f_') and f.endswith('.ktx2')}
+    lst_f = {ij(n[2:]) for n in LT.get('f', [])}
+    if not qt: fhave = lst_f
     fneed = {(math.floor(i * QC / FC), math.floor(j * QC / FC)) for (i, j) in need}
     rep('C6 遠景層覆蓋', fneed <= fhave, f'需要 {len(fneed)} 塊、有 {len(fhave)}、缺 {sorted(fneed - fhave)}')
+    # C7：清單裡的檔都在、資料夾裡沒有清單外的 ktx2
+    names = [n for k in ('q', 'r', 'f', 'p') for n in LT.get(k, [])]
+    miss = [n for n in names if not os.path.exists(os.path.join(TIERS, n + '.ktx2'))]
+    extra = [f for f in os.listdir(TIERS) if f.endswith('.ktx2') and f[:-5] not in set(names)]
+    rep('C7 清單與檔案一致', not miss and not extra, f'{TIERS}：清單 {len(names)} 檔，缺 {len(miss)} {miss[:5]}、清單外 {len(extra)} {extra[:5]}')
     print('FAIL 項數', bad)
     return 1 if bad else 0
 if __name__ == '__main__':

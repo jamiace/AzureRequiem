@@ -356,7 +356,7 @@ export async function azrTest() {
       if (Q.get('legs')) {
         out.legs = [];
         const wv = g.world;
-        const phInfo = () => ({ shimen: wv.shimen3?.photosLoaded?.() ?? null, feitsui: wv.feitsui3?.photosLoaded?.() ?? null, keelung: wv.klDet3?.photosLoaded?.() ?? null, stream: photoStreamLoaded() });
+        const phInfo = () => ({ stream: photoStreamLoaded() });      // ⑦：細部區不再有自己的航照
         for (const lg of (Q.get('legs') || '').split(';')) {
           const [nm, q] = lg.split(':'); const a = (q || '').split(',').map(Number); if (a.length < 6) continue;
           const A2 = new THREE.Vector3(a[0], a[1], a[2]), B2 = new THREE.Vector3(a[3], a[4], a[5]), V2 = a[6] || 250, L2 = A2.distanceTo(B2), d2 = B2.clone().sub(A2).normalize();

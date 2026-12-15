@@ -49,11 +49,11 @@ import { Shimen03 } from './Shimen03';
 import { FEITSUI_R } from '../world/d03Feitsui';
 import { KEELUNG_R } from '../world/d03Keelung';
 import { HSINCHU_R } from '../world/d03Hsinchu';
-import { HC_PHOTO, HC_OV } from './d03HsinchuPhotos';
-import { KL_PHOTO, KL_OV } from './d03KeelungPhotos';
-import { SH_PHOTO, SH_OV } from './d03ShimenPhotos';
+import { HC_OV } from './d03HsinchuPhotos';
+import { KL_OV } from './d03KeelungPhotos';
+import { SH_OV } from './d03ShimenPhotos';
 import { SHIMEN_R } from '../world/d03Shimen';
-import { FT_PHOTO, FT_OV } from './d03FeitsuiPhotos';
+import { FT_OV } from './d03FeitsuiPhotos';
 import { ShimenStructs03 } from './ShimenStructs03';
 import { photoStreamUpdate } from './d03PhotoStream';
 /** 第 45.20 版：海面月光的倍率（可在主控台調） */
@@ -2226,16 +2226,16 @@ export class WorldView {
       // 46.18：水庫水面與壩（地形在水面內壓低了，手機也要畫水面）
       if (terrainMap() === 'D03' && !this.res3) { this.res3 = new Reservoirs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.res3.group); }
       // 46.22：石門水庫細部區（8 m 地形＋正射影像）：建好後外圈在那個範圍內不畫
-      if (terrainMap() === 'D03' && !this.shimen3) { const sd = tr('shimen'); this.shimen3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, SHIMEN_R, SH_PHOTO, SH_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.shimen3.group); this.shimen3.build(sd); if (this.shimen3.built) outer.uShOn.value = 1; }
+      if (terrainMap() === 'D03' && !this.shimen3) { const sd = tr('shimen'); this.shimen3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, SHIMEN_R, SH_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.shimen3.group); this.shimen3.build(sd); if (this.shimen3.built) outer.uShOn.value = 1; }
       if (terrainMap() === 'D03' && !this.shimenSt3) { this.shimenSt3 = new ShimenStructs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.shimenSt3.group); }
       // 46.42：主地圖的河（各自水位，河口接海面）、湖、池、埤塘的水面
       if (terrainMap() === 'D03' && !this.bodyWater3) { const wd = tr('bodywater'); loadD03Wlev().then(() => { if (!this.bodyWater3 && this.res3) { this.bodyWater3 = new BodyWater03(this.res3.lakeMat); this.scene.add(this.bodyWater3.group); console.info('[d03] 內陸水面', this.bodyWater3.quads, '片'); } wd(); }, wd); }
       // 46.27：翡翠細部區（本體裡）：建好後本體地面在那個範圍內不畫；河道水面用水庫的水面材質
-      if (terrainMap() === 'D03' && !this.feitsui3 && FEITSUI_R.d.ready) { const fd = tr('feitsui'); this.feitsui3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, FEITSUI_R, FT_PHOTO, FT_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.feitsui3.group); this.feitsui3.build(fd); if (this.feitsui3.built) U_D3DB.value.set(FEITSUI_R.x0, FEITSUI_R.z0, FEITSUI_R.x1, FEITSUI_R.z1); }
+      if (terrainMap() === 'D03' && !this.feitsui3 && FEITSUI_R.d.ready) { const fd = tr('feitsui'); this.feitsui3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, FEITSUI_R, FT_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.feitsui3.group); this.feitsui3.build(fd); if (this.feitsui3.built) U_D3DB.value.set(FEITSUI_R.x0, FEITSUI_R.z0, FEITSUI_R.x1, FEITSUI_R.z1); }
       // 46.29：基隆細部區（外圈）：建好後外圈地面在框內不畫
-      if (terrainMap() === 'D03' && !this.klDet3 && KEELUNG_R.d.ready) { const kd = tr('kldetail'); this.klDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, KEELUNG_R, KL_PHOTO, KL_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.klDet3.group); this.klDet3.build(kd); if (this.klDet3.built) outer.uKlOn.value = 1; }
+      if (terrainMap() === 'D03' && !this.klDet3 && KEELUNG_R.d.ready) { const kd = tr('kldetail'); this.klDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, KEELUNG_R, KL_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.klDet3.group); this.klDet3.build(kd); if (this.klDet3.built) outer.uKlOn.value = 1; }
       // 46.40：新竹細部區（清大、交大、園區）；水面（真實水體，WAT1 層）用水庫的湖面材質
-      if (terrainMap() === 'D03' && !this.hcDet3 && HSINCHU_R.d.ready) { const hd = tr('hcdetail'); this.hcDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, HSINCHU_R, HC_PHOTO, HC_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.hcDet3.group); this.hcDet3.build(hd); if (this.hcDet3.built) outer.uHcOn.value = 1; }
+      if (terrainMap() === 'D03' && !this.hcDet3 && HSINCHU_R.d.ready) { const hd = tr('hcdetail'); this.hcDet3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, HSINCHU_R, HC_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.hcDet3.group); this.hcDet3.build(hd); if (this.hcDet3.built) outer.uHcOn.value = 1; }
       // 46.19：外圈真實海岸線的護岸（外圈地形在岸線切掉海側）
       if (terrainMap() === 'D03' && !this.oWalls3) { this.oWalls3 = new OuterCoastWalls((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.oWalls3.group); }
       // 46.44：外圈的河、湖、池（各自水位）：水面網格＋護岸（外圈地形在水面範圍逐像素切掉）

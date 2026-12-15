@@ -19,8 +19,7 @@ import roadMarkPng from '../../assets/terrain/d03/roadmark.png';
 import aroadsBin from '../../assets/terrain/lazy/d03_aroads.bin';
 import { D03_ROADS } from '../world/d03RoadsMeta';
 import { PHOTO_T } from '../world/d03PhotoMeta';
-import { PHOTO_URLS } from './d03PhotoUrls';
-import { D03_PHOTO_STREAM_GLSL, photoStreamEnable, photoStreamSlots, photoStreamAttach, photoStreamFail, photoStreamRenderer, photoStreamUniforms } from './d03PhotoStream';
+import { D03_PHOTO_STREAM_GLSL, photoStreamEnable, photoStreamSlots, photoStreamAttach, photoStreamFail, photoStreamRenderer, photoStreamUniforms, photoStreamList } from './d03PhotoStream';
 
 /**
  * 第三關的衛星底色與海岸距離場（第 45.26 版，tools/build_d03_geo.py 產生）。地形、岸壁、浪花、建築共用。
@@ -75,8 +74,8 @@ export function loadD03GeoTextures() {
   const single = () => loadPhotoTex(satKtx as unknown as string, satJpg as unknown as string, { srgb: true, aniso: 16 }, (t) => { const a = asArray1(t); if (a) { U_D3S.value = a; U_D3SM.value = 0; U_D3G.value.y = 1; } satDone(); }, satDone);
   if (texLimit < 8192 || !loadSatTiles((a) => { if (a) { U_D3S.value = a; U_D3SM.value = 1; U_D3G.value.y = 1; satDone(); } else single(); })) single();
   loadD03Roads();
-  photoStreamEnable(texLimit >= 8192 && PHOTO_URLS.length > 0);      // 46.24：z17 分塊串流航照（手機不開；和 z18 共用貼圖陣列）
-  if (texLimit >= 8192 && PHOTO_URLS.length) loadPhotos(); else photoStreamFail();
+  photoStreamEnable(texLimit >= 8192);      // 46.24：z17 分塊串流航照（手機不開；和 z18 共用貼圖陣列）
+  if (texLimit >= 8192) loadPhotos(); else photoStreamFail();
 }
 /**
  * 46.16（使用者：國土測繪中心 0.5 m 航照可以用）：重點區（永和、五股…）的高解析地面底色。每層 2048²（1 遊戲公尺一像素＝真實 0.5 m），
@@ -90,7 +89,10 @@ export const U_D3P = { value: (() => { const t = new THREE.DataArrayTexture(new 
 function loadPhotos() {
   const ns = photoStreamSlots(), done = track();
   if (!ns) { photoStreamFail(); done(); return; }
-  if (!loadKtx2Raw([PHOTO_URLS[0]], (_q, t) => {
+  // ⑦階段 a：塊都在 assets_local/photo_tiers（不打包）；先讀清單，用清單裡的一塊當樣本。讀不到（本機沒有 assets_local）就維持衛星底色
+  void photoStreamList().then((u) => {
+  if (!u) { console.info('[d03] 沒有航照清單（assets_local/photo_tiers），維持衛星底色'); photoStreamFail(); done(); return; }
+  if (!loadKtx2Raw([u], (_q, t) => {
     const t0 = t as THREE.CompressedTexture | null;
     if (!t0 || !t0.mipmaps || (t0.image as any).width !== PHOTO_T) { console.warn('[d03] 航照讀取失敗，維持衛星底色'); t0?.dispose(); photoStreamFail(); done(); return; }
     // 46.57（記憶體）：第一次上傳只傳全 0（各層共用同一塊全 0 的記憶體，傳完 d03PhotoStream 就丟掉）；航照塊之後由 d03PhotoStream 分條上傳
@@ -102,6 +104,7 @@ function loadPhotos() {
     t0.dispose();
     U_D3P.value = a; photoStreamAttach(a); done();
   })) { photoStreamFail(); done(); }
+  });
 }
 /** 45.98：衛星底色是 2×2 塊（1：陣列 4 層，依象限取；0：單張 1 層） */
 export const U_D3SM = { value: 0 };
