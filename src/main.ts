@@ -676,7 +676,7 @@ class Game implements GameApi {
         const st = this.roster.settings as any; st.mission = m; if (m === 'D02') st.d02Search = false; if (m === 'D03') st.d03Mission = true;
         this.roster.waves = m === 'D02' ? mission2Waves() : defaultRoster().waves;
         this.launch(false);
-        const ok = await wait(() => this.mode === 'playing' && !this.loadShown && !this.launchPending && !this.waitingModels && this.compilingSortie === null && this.fxWarm === 0, m === 'D03' ? 900000 : 180000);      // 第三關要先載入大量資料：放寬
+        const ok = await wait(() => this.mode === 'playing' && !this.loadShown && !this.launchPending && !this.waitingModels && this.compilingSortie === null && this.fxWarm === 0, 900000);      // 第三關要先載入大量資料：放寬。46.90【提案】：第一、二關也放寬到 900 秒——顯示卡快取是空的時，第一關的預熱繪製實測要 200 秒以上（RTX 4080 筆電），180 秒逾時就不算完成、下次開啟整段重跑（「第一次開新版卡住」的原因之一）
         await wait(() => false, 300);      // 再多畫幾格（淡入中的近處繪製）
         this.endMission(); this.screens.hide();
         if (!ok) { console.warn('[boot warm] 逾時', m); allOk = false; break; }

@@ -23,7 +23,7 @@ const TEST = process.env.AZR_DESKTOP_TEST === '1';   // 測試：開發者工具
 
 fs.mkdirSync(ROOT, { recursive: true });
 app.setPath('userData', path.join(ROOT, 'data'));    // 設定、存檔、GPU 程式快取都在固定位置
-app.commandLine.appendSwitch('gpu-disk-cache-size-kb', String(4 * 1024 * 1024)); // 著色器快取上限 4 GB（預設太小，放不下全部）
+app.commandLine.appendSwitch('gpu-disk-cache-size-kb', String(1000 * 1000)); // 著色器快取上限約 1 GB（預設太小；換算成位元組不能超過 2^31，否則快取會整個失效）
 app.commandLine.appendSwitch('disable-gpu-watchdog');                            // 編譯久一點不會被判定當機而重啟 GPU
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 app.commandLine.appendSwitch('force_high_performance_gpu');                      // 筆電：用獨立顯示卡
@@ -73,7 +73,8 @@ async function downloadOne(e, onBytes) {
     try {
       if (have < e.s) {
         const headers = have > 0 ? { Range: `bytes=${have}-` } : {};
-        const r = await net.fetch(urlOf(e.p) + '?h=' + e.h.slice(0, 12), { headers, cache: 'no-store', bypassCustomProtocolHandlers: true });
+        const r = await net.fetch(urlOf(e.u || e.p) + '?h=' + e.h.slice(0, 12),      // e.u：另存的下載位置（index.html 另存成非 HTML，避免 Cloudflare 在網頁裡插入統計程式、雜湊對不上）
+        { headers, cache: 'no-store', bypassCustomProtocolHandlers: true });
         if (r.status === 200 && have > 0) { await fsp.rm(part, { force: true }); onBytes(-have); have = 0; }    // 伺服器不支援續傳：重頭下載
         else if (!(r.status === 200 || r.status === 206)) throw new Error('HTTP ' + r.status);
         const fh = await fsp.open(part, have > 0 ? 'a' : 'w');
