@@ -662,13 +662,17 @@ ${D03_CRANE_GLSL}
 ${D03_TUNNEL_CUT_GLSL}
 float d3PhK = 0.0;      // 46.16：剛才那一點有多少是航照（0～1；地形著色器用來減掉程序鋪面）
 ${D03_PHOTO_STREAM_GLSL}
-vec3 d3Sat(vec2 xz) {
+/** ⑦階段 b2：衛星底色本身（不含航照；gx、gy＝世界座標的導數，由呼叫端在一致的流程裡先算好） */
+vec3 d3SatRaw(vec2 xz, vec2 gx, vec2 gy) {
   // 45.98：2×2 塊（各塊多 16 像素重疊邊）；用世界座標的導數取 mipmap，跨塊的接縫不會跳到最模糊的那層。單張（手機）時 uD3SM = 0
   vec2 q = step(vec2(0.0), xz) * uD3SM;
   vec2 o = mix(vec2(-${D03_HALF.toFixed(1)}), q * ${D03_HALF.toFixed(1)} - ${(D03_HALF + SAT_G * SAT_PX).toFixed(3)}, uD3SM);
   float span = mix(${(2 * D03_HALF).toFixed(1)}, ${(SAT_T * SAT_PX).toFixed(3)}, uD3SM);
   vec2 uv = (xz - o) / span;
-  vec3 s = textureGrad(tD3S, vec3(uv, q.x + 2.0 * q.y), dFdx(xz) / span, dFdy(xz) / span).rgb;
+  return textureGrad(tD3S, vec3(uv, q.x + 2.0 * q.y), gx / span, gy / span).rgb;
+}
+vec3 d3Sat(vec2 xz) {
+  vec3 s = d3SatRaw(xz, dFdx(xz), dFdy(xz));
   // 46.16／46.24／46.57：國土測繪中心航照（遠景 4 m、z17 1.1／2.2 m、z18 0.5 m 分塊串流，見 d03PhotoStream）
   s = d3PhotoAll(xz, s);
   return s * uD3G.z;

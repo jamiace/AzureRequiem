@@ -36,6 +36,7 @@ import { SportsFields03, loadSports } from './SportsFields03';
 import { traceMark } from '../debug/FrameTrace';
 import { perfRun } from '../world/perfLog';
 import { loadD03Outer } from '../world/d03Outer';
+import { ZB2 } from '../world/zoneFlags';
 import { OuterCoastWalls } from './OuterCoastWalls';
 import { SEA_MASK_GLSL, seaMaskUniforms, U_SEAMASK, RIVER_TINT_GLSL, riverTintUniforms } from './seaMask';
 import { freeGroupAfterUpload, freeOnFirstRender, freeGeoAfterUpload } from './freeCpu';
@@ -1909,7 +1910,7 @@ export class WorldView {
             if (v !== undefined && pos.getY(i) > v) pos.setY(i, v);
             if (gv !== undefined) pos.setY(i, gv); } }      // 整平優先（畫在地形上的路面＝設計高；接到高架端點的地方剛好在橋面下 0.05 m）
         const yy = new Float32Array(pos.count); for (let i = 0; i < pos.count; i++) yy[i] = pos.getY(i);
-        d03GroundRegister(fine, pos.getX(0) + isl.x, pos.getZ(0) + isl.z, ext / seg, seg, yy);
+        if (!(fine && ZB2 && !this.low)) d03GroundRegister(fine, pos.getX(0) + isl.x, pos.getZ(0) + isl.z, ext / seg, seg, yy);      // ⑦階段 b2：港口細格不畫，「畫出來的」高度用 72 m 那一層
       }
       g.setAttribute('aH', new THREE.BufferAttribute(hs.slice(), 1));      // 實際高度（含海面下），著色器用：遠處把海岸抬高、沖上沙灘的浪
       // 完全在海面下的三角形不繪製
@@ -2155,7 +2156,10 @@ export class WorldView {
         this.scene.add(surf); this.mirrorHide.push(surf);
       }
       // 46.48（記憶體）：這塊建完了，畫過一次之後丟掉 CPU 端的頂點陣列（原本只在出擊預熱時釋放一次，之後才建好的塊一直留著）
-      if (D3) for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; freeOnFirstRender(gm, (gm.userData.lods as GroundLods | undefined)?.idx); }
+      // ⑦階段 b2（?zb2，桌機）：本體地面改由 OuterTerrain 畫（同一個網格產生器、同一個材質）；這裡只留下登記的頂點高度（d03Ground）、樹、岸邊淺水，
+      //   本體的地面網格不放進場景（頂點高度和 OuterTerrain 用的是同一份登記資料）
+      if (D3 && ZB2 && !this.low) { for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; this.scene.remove(gm); gm.geometry.dispose(); } this.gndMeshes.length = gm0; }
+      else if (D3) for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; freeOnFirstRender(gm, (gm.userData.lods as GroundLods | undefined)?.idx); }
     };
     const finish = () => { if (D3 && !this.low) { const wb = () => this.buildCoastWalls(); loadD03Wlev().then(wb, wb); } if (D3) this.buildFarRing(); };      // 46.42：岸壁的牆腳要內陸水面的高度
     if (!D3) { for (const P of patches) { const it = doPatch.call(this, P); while (!it.next().done); } finish(); return; }

@@ -15,7 +15,10 @@ import { freeTexAfterUpload } from './freeCpu';
 import builtPng from '../../assets/terrain/d03/outer_built.png';
 import { SHIMEN, inShimen, SH_X0, SH_Z0, SH_X1, SH_Z1 } from '../world/d03Shimen';
 import { burnGroundPatch } from '../world/treeBurn';
-import { d03GroundOuter } from './d03Ground';
+import { d03GroundOuter, d03GroundTile } from './d03Ground';
+import { ZB2 } from '../world/zoneFlags';
+import { ISLAND_HM_D03 } from '../world/islandData_d03';
+import { D03_GEO_GLSL, d03GeoUniforms } from './d03Tex';
 import { FEITSUI_R } from '../world/d03Feitsui';
 
 /**
@@ -29,7 +32,7 @@ import { FEITSUI_R } from '../world/d03Feitsui';
  */
 const TILE = 14400, TSEG = 200, LODS = [200, 100, 50, 25];
 const BODY = 64800;
-interface OTile { key: number; tx: number; tz: number; cx: number; cz: number; mesh: THREE.Mesh | null; seg: number; want: number }
+interface OTile { key: number; tx: number; tz: number; cx: number; cz: number; mesh: THREE.Mesh | null; seg: number; want: number; body?: boolean }
 
 /** 全圖 72 m 格點 (GX, GZ)（0～5400）的原始高度：本體範圍內（含邊上）用本體的高度（接縫一致），外圈用外圈資料，沒有資料是海底 */
 function hAt(GX: number, GZ: number): number {
@@ -85,7 +88,10 @@ export class OuterTerrain {
   uHcOn = { value: 0 };      // 46.40：新竹細部區
   private placeholder = new THREE.DataTexture(new Uint8Array([90, 110, 80, 255]), 1, 1);
   built = false;
+  /** ⑦階段 b2：?zb2（桌機）＝本體也由這裡畫 */
+  readonly zb: number;
   constructor(private prep: (m: THREE.Material) => void, private low: boolean) {
+    this.zb = low ? 0 : ZB2;
     this.group.name = 'outer03';
     this.placeholder.needsUpdate = true;
     this.uFar.value = U_D3FS.value || this.placeholder;
@@ -146,6 +152,12 @@ export class OuterTerrain {
         this.tiles.push({ key, tx, tz, cx: -OUTER_HALF + (tx + 0.5) * TILE, cz: -OUTER_HALF + (tz + 0.5) * TILE, mesh: null, seg: 0, want: LODS[LODS.length - 1] });
       }
     }
+    // ⑦階段 b2（?zb2）：本體 9×9 塊也由這裡畫（頂點高度直接取本體網格登記的高度：海岸抬高、路壓、翡翠壓低等修正都相同）
+    if (this.zb) for (const m of ISLAND_HM_D03) {
+      const tx = m.tx + 9, tz = m.tz + 9, i = Math.floor(tx / 3), j = Math.floor(tz / 3), key = outerKey(i, j);
+      if (!this.mats.has(key)) this.material(key, i, j);
+      this.tiles.push({ key, tx, tz, cx: -OUTER_HALF + (tx + 0.5) * TILE, cz: -OUTER_HALF + (tz + 0.5) * TILE, mesh: null, seg: 0, want: LODS[LODS.length - 1], body: true });
+    }
     for (const t of this.tiles) this.rebuild(t, LODS[LODS.length - 1]);
     // 衛星底色：一次全部讀（手機版不讀，用遠景圖）
     const keys = this.low ? [] : OUTER.keys.filter((k) => OUTER_SAT[k]);
@@ -167,19 +179,31 @@ export class OuterTerrain {
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const u = { tSat: { value: this.placeholder as THREE.Texture }, uSatOn: { value: 0 }, uSb0: { value: new THREE.Vector2(-OUTER_HALF + i * OUTER_SB, -OUTER_HALF + j * OUTER_SB) } };
     this.uniforms.set(key, u);
-    const uFar = this.uFar, uBuilt = this.uBuilt, uCIdx = this.uCIdx, uCLay = this.uCLay, uCOn = this.uCOn, uShOn = this.uShOn;
+    const uFar = this.uFar, uBuilt = this.uBuilt, uCIdx = this.uCIdx, uCLay = this.uCLay, uCOn = this.uCOn, uShOn = this.uShOn, zb = this.zb;
     m.onBeforeCompile = (sh) => {
+      if (zb) d03GeoUniforms(sh.uniforms);      // ⑦階段 b2：本體的海岸距離場、衛星底色、隧道洞口、（zb2=2）道路
       Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, tWIdx: this.uWIdx, tWLay: this.uWLay, uWOn: this.uWOn, uWAC: this.uWAC, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, ...photoStreamUniforms() }); portLightUniforms(sh.uniforms);
-      sh.vertexShader = 'uniform vec2 uSb0; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        { vec2 w = (modelMatrix * vec4(transformed, 1.0)).xz; vOW = w;
+      sh.vertexShader = 'uniform vec2 uSb0; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW; varying float vOY;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec4 w4 = modelMatrix * vec4(transformed, 1.0); vec2 w = w4.xz; vOW = w; vOY = w4.y;
           vOUv = (w - uSb0) / ${OUTER_SB.toFixed(1)} * (2047.0 / 2048.0) + 0.5 / 2048.0;
           vOFv = (w + ${OUTER_HALF.toFixed(1)}) / ${(2 * OUTER_HALF).toFixed(1)}; }`);
-      sh.fragmentShader = 'uniform sampler2D tSat; uniform sampler2D tFar; uniform sampler2D tBuilt; uniform float uSatOn; uniform float uD3Lamp; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW;\n' +
+      sh.fragmentShader = (zb ? '#define ZB2 ' + zb + '\n' : '') + 'uniform sampler2D tSat; uniform sampler2D tFar; uniform sampler2D tBuilt; uniform float uSatOn; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW; varying float vOY;\n' +
         'uniform sampler2D tCIdx; uniform highp sampler2DArray tCLay; uniform float uCOn; uniform sampler2D tWIdx; uniform sampler2D tWLay; uniform float uWOn; uniform float uWAC; uniform float uShOn; uniform float uKlOn; uniform float uHcOn;\n' + PORTLIGHT_GLSL +
-        // 46.39：外圈 z17 航照（本機 assets_local，和本體共用串流貼圖陣列）
-        'uniform highp sampler2DArray tD3P; float d3PhK = 0.0;\n' + D03_PHOTO_STREAM_GLSL +
+        // 46.39：外圈 z17 航照（本機 assets_local，和本體共用串流貼圖陣列）。⑦階段 b2：改帶本體的整套（D03_GEO_GLSL 裡已含航照串流與 uD3Lamp）
+        (zb ? D03_GEO_GLSL : 'uniform float uD3Lamp; uniform highp sampler2DArray tD3P; float d3PhK = 0.0;\n' + D03_PHOTO_STREAM_GLSL) +
+        'float zbSpan(float c, float c0, float c1, float fw) { fw = max(fw, 1e-3); return clamp((min(c + fw * 0.5, c1) - max(c - fw * 0.5, c0)) / fw, 0.0, 1.0); }\n' +
         'float oNz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\n' +
         sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          bool zbBody = false;
+          #ifdef ZB2
+          // ⑦階段 b2：本體範圍：照本體地面的裁切（20 m 海岸距離場、隧道洞口、翡翠細部區）；外圈的裁切只在本體外
+          zbBody = abs(vOW.x) < ${BODY.toFixed(1)} && abs(vOW.y) < ${BODY.toFixed(1)};
+          if (zbBody) {
+            if (d3CoastAll(vOW).x < 0.0) discard;
+            if (d3TunnelCut(vec3(vOW.x, vOY, vOW.y), 0.0)) discard;
+            if (vOW.x > uD3DB.x && vOW.x < uD3DB.z && vOW.y > uD3DB.y && vOW.y < uD3DB.w) discard;
+          } else {
+          #endif
           if (uShOn > 0.5 && vOW.x > ${SH_X0.toFixed(1)} && vOW.x < ${SH_X1.toFixed(1)} && vOW.y > ${SH_Z0.toFixed(1)} && vOW.y < ${SH_Z1.toFixed(1)}) discard;      // 46.22：石門細部區由 Shimen03 畫
           if (uKlOn > 0.5 && vOW.x > ${KEELUNG_R.x0.toFixed(1)} && vOW.x < ${KEELUNG_R.x1.toFixed(1)} && vOW.y > ${KEELUNG_R.z0.toFixed(1)} && vOW.y < ${KEELUNG_R.z1.toFixed(1)}) discard;      // 46.29：基隆細部區由 Shimen03 畫
           if (uHcOn > 0.5 && vOW.x > ${HSINCHU_R.x0.toFixed(1)} && vOW.x < ${HSINCHU_R.x1.toFixed(1)} && vOW.y > ${HSINCHU_R.z0.toFixed(1)} && vOW.y < ${HSINCHU_R.z1.toFixed(1)}) discard;      // 46.40：新竹細部區由 Shimen03 畫
@@ -195,14 +219,43 @@ export class OuterTerrain {
             if (wi.x >= 0 && wi.y >= 0 && wi.x < wn && wi.y < wn) { vec4 wc = texelFetch(tWIdx, wi, 0); int wcode = int(wc.r * 255.0 + 0.5) + 256 * int(wc.g * 255.0 + 0.5);
               if (wcode >= 1) { float wl = float(wcode - 1); vec2 wp = vec2(mod(wl, uWAC), floor(wl / uWAC)) * ${OWAT.PX.toFixed(1)} + clamp(fract(wf) * ${OWAT.PX.toFixed(1)}, 0.5, ${(OWAT.PX - 0.5).toFixed(1)});
                 if (texture(tWLay, wp / (uWAC * ${OWAT.PX.toFixed(1)})).r * 255.0 - 128.0 < 0.0) discard; } } }
+          #ifdef ZB2
+          }
+          #endif
           `).replace('#include <map_fragment>', `
+          #ifdef ZB2
+          // ⑦階段 b2：本體用本體的衛星底色（sat_t*，和外圈 sb_* 同來源同編碼），外圈照舊；航照串流兩邊一樣（取樣在一致的流程裡做）
+          { vec2 zgx = dFdx(vOW), zgy = dFdy(vOW);
+            vec3 zbS = d3SatRaw(vOW, zgx, zgy) * uD3G.z;
+            vec3 zoS = uSatOn > 0.5 ? texture2D(tSat, vOUv).rgb : vec3(0.16, 0.19, 0.13);
+            diffuseColor.rgb *= zbBody ? (uD3G.y > 0.5 ? zbS : vec3(0.16, 0.19, 0.13)) : zoS;
+            vec3 zph = d3PhotoAll(vOW, diffuseColor.rgb);
+            if (zbBody || uSatOn > 0.5) diffuseColor.rgb = zph; }
+          #if ZB2 >= 2
+          // 本體畫在地面上的道路（同 WorldView 地面材質的柏油、標線；路燈在下面的自發光）
+          float zRd = d3Road(vOW), zRdFw = max(fwidth(zRd), 0.04);
+          float zRk = (1.0 - smoothstep(-zRdFw, zRdFw, zRd)) * (zbBody ? 1.0 : 0.0);
+          float zMl; vec4 zMd = d3MarkData(vOW, zMl); vec4 zMk = d3Mark(zMd, zRd, vOW); zMk.a *= zMl; vec4 zLp = d3Lamp(zMd, zRd, zMl) * (zbBody ? 1.0 : 0.0);
+          { vec3 asph = vec3(0.075, 0.076, 0.08) * (0.84 + 0.26 * oNz(vOW / 55.0) + 0.12 * (oNz(vOW / 9.0 + 3.7) - 0.5));
+            float curb = zbSpan(zRd, 0.0, 1.2, zRdFw * 2.0) * (1.0 - d3RdArena) * (zbBody ? 1.0 : 0.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.62, 0.6), curb * 0.45);
+            diffuseColor.rgb = mix(diffuseColor.rgb, asph, zRk);
+            diffuseColor.rgb = mix(diffuseColor.rgb, zMk.rgb, zMk.a * zRk); }
+          #endif
+          #else
           diffuseColor.rgb *= uSatOn > 0.5 ? texture2D(tSat, vOUv).rgb : texture2D(tFar, vOFv).rgb;
           if (uSatOn > 0.5) diffuseColor.rgb = d3PhotoAll(vOW, diffuseColor.rgb);      // 46.57：遠景 4 m＋z17／郊區＋z18（新竹基地）
+          #endif
           // 近看的細節（衛星圖一像素 21 m，低空只剩色塊）：6 m／24 m 兩層平滑雜訊讓地面有顆粒，一個像素蓋住的範圍大於雜訊時淡掉（遠處不閃）
           { float fp = length(fwidth(vOW)); float k1 = 1.0 - smoothstep(2.0, 6.0, fp), k2 = 1.0 - smoothstep(8.0, 24.0, fp);
             diffuseColor.rgb *= 1.0 + ((oNz(vOW / 6.0) - 0.5) * 0.22 * k1 + (oNz(vOW / 24.0 + 3.1) - 0.5) * 0.26 * k2) * (1.0 - d3PhK); }`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          if (uD3Lamp > 0.0) {
+          #ifdef ZB2
+          #if ZB2 >= 2
+          if (uD3Lamp > 0.0) totalEmissiveRadiance += diffuseColor.rgb * zLp.xyz + vec3(1.0, 0.86, 0.66) * zLp.w * 3.0;      // ⑦階段 b2：本體的路燈
+          #endif
+          #endif
+          if (uD3Lamp > 0.0 && !zbBody) {
             // 46.07（ROG 實拍：整片乳白色的斑塊）：改成一點一點的燈：18 m 一格，建成區越密亮的格子越多；
             //   一個像素蓋住好幾格時改用平均亮度（遠處不閃），整體亮度壓低
             float bt = texture2D(tBuilt, vOFv).r, fp = length(fwidth(vOW));
@@ -231,11 +284,21 @@ export class OuterTerrain {
   /** 重建一塊（seg = 每邊幾格）：頂點高度直接取資料的格點（72 m 的整數倍），法線用相鄰格點的高度差 */
   private rebuild(t: OTile, seg: number) {
     const st = TSEG / seg, W1 = seg + 1, nv = W1 * W1, ne = seg * 4;
+    // ⑦階段 b2：本體的塊要等本體網格登記好高度；還沒好時放一個空的網格（材質照樣在預熱時編譯），之後每幀再試
+    const bp = t.body ? d03GroundTile(t.tx - 9, t.tz - 9) : null;
+    if (t.body && (!bp || bp.seg !== TSEG)) {
+      if (!t.mesh) { const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g0.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3)); g0.setIndex([0, 1, 2]);
+        t.mesh = new THREE.Mesh(g0, this.mats.get(t.key)!); t.mesh.receiveShadow = true; t.mesh.position.set(t.cx, 0, t.cz); t.mesh.name = 'outerTile'; t.mesh.layers.enable(2); t.mesh.matrixAutoUpdate = false; t.mesh.updateMatrix(); this.group.add(t.mesh); }
+      return;
+    }
     const pos = new Float32Array((nv + ne) * 3), nor = new Float32Array((nv + ne) * 3);
     const GX0 = t.tx * TSEG, GZ0 = t.tz * TSEG, cell = OUTER_GRID * st;
     const Y = new Float32Array(nv);
-    for (let iz = 0; iz < W1; iz++) for (let ix = 0; ix < W1; ix++) Y[iz * W1 + ix] = visualHeight(hAt(GX0 + ix * st, GZ0 + iz * st));
-    const vy = (ix: number, iz: number) => (ix >= 0 && iz >= 0 && ix < W1 && iz < W1) ? Y[iz * W1 + ix] : visualHeight(hAt(GX0 + ix * st, GZ0 + iz * st));
+    if (bp) for (let iz = 0; iz < W1; iz++) for (let ix = 0; ix < W1; ix++) Y[iz * W1 + ix] = bp.y[iz * st * (TSEG + 1) + ix * st];
+    else for (let iz = 0; iz < W1; iz++) for (let ix = 0; ix < W1; ix++) Y[iz * W1 + ix] = visualHeight(hAt(GX0 + ix * st, GZ0 + iz * st));
+    const vy = (ix: number, iz: number) => (ix >= 0 && iz >= 0 && ix < W1 && iz < W1) ? Y[iz * W1 + ix]
+      : bp ? Y[Math.min(W1 - 1, Math.max(0, iz)) * W1 + Math.min(W1 - 1, Math.max(0, ix))]      // ⑦階段 b2：本體塊的邊用塊內的值（外圈資料在本體範圍沒有）
+      : visualHeight(hAt(GX0 + ix * st, GZ0 + iz * st));
     for (let iz = 0; iz < W1; iz++) for (let ix = 0; ix < W1; ix++) {
       const k = iz * W1 + ix;
       pos[k * 3] = (ix - seg / 2) * cell; pos[k * 3 + 1] = Y[k]; pos[k * 3 + 2] = (iz - seg / 2) * cell;
@@ -253,7 +316,7 @@ export class OuterTerrain {
     const ix: number[] = [];
     for (let iz = 0; iz < seg; iz++) for (let x = 0; x < seg; x++) {
       const a = iz * W1 + x, b = a + 1, c = a + W1, d = c + 1;
-      if (Y[a] <= 0 && Y[b] <= 0 && Y[c] <= 0 && Y[d] <= 0) continue;      // 整格在海面下：不畫
+      if (!bp && Y[a] <= 0 && Y[b] <= 0 && Y[c] <= 0 && Y[d] <= 0) continue;      // 整格在海面下：不畫（⑦階段 b2：本體塊照本體網格全畫，海岸由距離場裁）
       ix.push(a, c, b, b, c, d);
     }
     for (let e = 0; e < ne; e++) {
@@ -272,6 +335,7 @@ export class OuterTerrain {
     else {
       t.mesh = new THREE.Mesh(g, this.mats.get(t.key)!);
       t.mesh.position.set(t.cx, 0, t.cz); t.mesh.name = 'outerTile'; t.mesh.layers.enable(2);
+      if (t.body) t.mesh.receiveShadow = true;      // ⑦階段 b2：同本體地面（附近飛機的影子）
       t.mesh.matrixAutoUpdate = false; t.mesh.updateMatrix();
       this.group.add(t.mesh);
     }
