@@ -99,4 +99,4 @@ tools/build_islands.py       下載真實地形資料並產生 assets/terrain/is
 ## 聲明
 
 機體性能、兵裝數值與 AI 風格都是為了遊戲辨識度與平衡設定的原型預設值，不代表真實軍機性能，也不是任何遊戲原作的數值。
-驗收狀態見 `ACCEPTANCE.md`。
+技術筆記見 `docs/技術筆記.md`；舊的逐版驗收紀錄（到 42.97）壓縮在 `docs/archive/`。

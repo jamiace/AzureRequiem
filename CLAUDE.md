@@ -1,86 +1,122 @@
-# Azure Requiem 原始碼（本機）— Claude 先讀
+# Azure Requiem 原始碼 — Claude 先讀（2026-12-15 整理）
 
-對導演一律用繁體中文。**完全不用 GitHub**：原始碼只在這台電腦，本機 git 沒有遠端，不要加遠端、不要推送。
+這份是**唯一的規則清單**。技術細節在 `docs/技術筆記.md`，繪製合成在 `docs/render-compositing.md`。
+標〔待導演選〕的是規則彼此衝突、還沒定案的地方，見第 7 節；定案前照各節現在寫的做法。
 
-## 位置
-- 原始碼：`D:\GitHub\AzureRequiem\source`（本機 git，無遠端）
-- 已部署的遊戲：`D:\GitHub\AzureRequiem`（`index.html`、`assets\`、`assets_local\photo17o\` 外圈航照）
-- 舊版 html 存檔：`D:\GitHub\AzureRequiem\versions\<版號>.html`（只是存檔，放在子資料夾裡無法直接玩）
-- **正式網址：https://acehighlander.com/azure_requiem/**（2026-12-11 起）。舊網址 https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/index.html 保留可用，兩個讀的是同一個 R2 bucket `azure-requiem`。
-  - 掛法：Cloudflare zone acehighlander.com（名稱伺服器 perla／stanley.ns.cloudflare.com）＋ Worker `azr-site`（原始碼 `worker\azr-site\`），路由只有 `acehighlander.com/azure_requiem*`，網域其他路徑不經過它。根網域的 DNS 是導演在後台設的，不要動。
+## 1. 決策與回報（導演規則，違反會被退件）
+
+1. **決策權屬於導演**。Claude 有實作權與提案權，沒有決策權。不得自行加入會改變節奏、劇情順序、戰場狀態、手感的規則（例如「時間到就跳過」「等不到就強制觸發」），理由再合理也不行。
+2. 需求有兩種讀法、或和現有規則衝突，或做法和導演說的不同、要改他已認可的東西：先停那一項、提出選項問導演，不要自己補解釋或換新做法。
+3. 自己決定的數值或做法標【提案】，並在回報裡明說；只寫在程式註解裡不算告知。
+4. 不做惡、不說謊。只說實際測過的；沒驗到的寫「未實測」，不確定就說不確定。
+5. 對導演一律繁體中文（回覆、遊戲內文字、註解、文件）；距離對導演用 ft（括號附公尺）。回報白話、簡短。
+6. 不要亂改飛行速度、手感、數值；數值照導演給的。改過文字的台詞一定換新編號。
+7. 改共用的東西（著色器、材質、地形）要檢查所有受影響的地方（D01／D02／D03、兩種雲），不要猜。
+8. 需要導演回答、選擇或按許可的事：立刻在專案聊天室說，並發通知到他的手機／Claude App。
+9. 不要用 Claude Code 額度做大量工作而不先問：開子代理、多輪量測、長時間追查之前先問導演（2026-12-13）。〔待導演選 C〕
+
+## 2. 位置與發布
+
+〔待導演選 A：發布目的地與原始碼位置〕下面是 12-11 定的流程；2026-12-15 查到的現況和它不符，見第 7 節。
+
+- 正式網址：https://acehighlander.com/azure_requiem/（Cloudflare Worker `azr-site` 讀 R2 bucket `azure-requiem`；舊網址 https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/index.html 讀同一個 bucket）。根網域 DNS 是導演設的，不要動。
   - Worker 規則：`/azure_requiem` 301 → `/azure_requiem/`；`/azure_requiem/` → `index.html`；其他去掉前綴讀 R2 同名檔；沿用物件的 Content-Type、Cache-Control，index.html 一律 no-cache；支援 HEAD、Range（單一範圍）、If-None-Match；找不到 404。
-  - 改 Worker 後重新部署：在 `worker\azr-site` 執行 `node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js deploy`，部署前先 `node worker\azr-site\test.mjs` 對本機 `wrangler dev --local --persist-to <暫存>` 測（用完關掉 wrangler／workerd）。平常發布遊戲不用重新部署 Worker：傳上 R2 就生效。
-  - Cloudflare 會在 HTML 回應裡插入 Web Analytics 的 beacon 指令碼（約 367 bytes，有時有、有時沒有），HTML 也就沒有 Content-Length。所以 HTML 的大小要用 `Range: bytes=0-0` 回應的 Content-Range 總長來比對，不是 bug。
-  - 遊戲裡的路徑全部是相對路徑（`./assets/...`、`sound/...`），掛在子路徑下不用改；新增程式時不要用 `/` 開頭的路徑（只有本機測試用的 `/__hw`、`/__azr_report` 例外）。
-- `assets\` 不進本機 git（太大）；`azr-src-46.39.zip` 是原始素材的備份，要保留
+  - 改 Worker：先 `node worker\azr-site\test.mjs` 對本機 `wrangler dev --local --persist-to <暫存>` 測（用完關掉 wrangler／workerd），再在 `worker\azr-site` 執行 `node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js deploy`。平常發布遊戲不用重新部署 Worker。
+  - Cloudflare 會在 HTML 插入約 367 bytes 的 Web Analytics 指令碼（有時有、有時沒有），HTML 沒有 Content-Length：大小用 `Range: bytes=0-0` 回應的 Content-Range 總長比對。
+  - 遊戲裡的路徑一律相對路徑；新程式不要用 `/` 開頭的路徑（只有本機測試的 `/__hw`、`/__azr_report` 例外）。
+- `azr-src-46.39.zip` 是原始素材備份，要保留。
 
-## 發布流程
-1. 改程式，跑測試：`npm test`。colaudit-test 每次都要跑。「多數戰鬥在 15 分鐘內分出勝負」從 45.68 起就失敗，不算回歸。
-2. 改 `src\version.ts` 的版號，然後 `node build.mjs`。
-3. 先把舊的 `D:\GitHub\AzureRequiem\index.html` 存成 `versions\<舊版號>.html`（還沒存才存）。
-4. 把 `dist\index.html` 和新的 `dist\assets` 複製到 `D:\GitHub\AzureRequiem`。
-5. 用 `%TEMP%\r2up` 裡的 wrangler（`node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js`，已登入，不要登出）把有變動的檔和 `versions\<新版號>.html` 傳到 R2 bucket `azure-requiem`：
+發布流程（每一版）：
+1. 改程式，`npm test`；colaudit-test 每次都跑。「多數戰鬥在 15 分鐘內分出勝負」從 45.68 起就失敗，不算回歸。
+2. `src\version.ts` 版號 +0.01（不管改多小；同一次交付內重建不再加），`node build.mjs`。
+3. 舊的部署 `index.html` 先存成 `versions\<舊版號>.html`（還沒存才存）。
+4. `dist\index.html` 和新的 `dist\assets` 複製到部署資料夾。
+5. 用 `%TEMP%\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`versions\<新版號>.html`、`assets_local\` 底下新加的檔傳到 R2：
    `r2 object put azure-requiem/<相對路徑> --file <檔> --remote --content-type <類型>`
-   類型依副檔名：html→`text/html; charset=utf-8`、js→`text/javascript`、json→`application/json`、wasm→`application/wasm`、ktx2→`image/ktx2`、png→`image/png`、jpg→`image/jpeg`、webp→`image/webp`、glb→`model/gltf-binary`、mp3→`audio/mpeg`、ico→`image/x-icon`、其他→`application/octet-stream`。`index.html` 加 `--cache-control "no-cache"`。
-   傳完驗證：`python -I tools\deploy-check.py`，會對所有部署檔（index.html、assets、assets_local、versions、models、music、sound、voice、head、icon、favicon）到正式網址打 HEAD，比對狀態碼、Content-Type、大小，要全部通過（`models/CREDITS.md` 沒上傳、404 可以）。另外要確認 `https://acehighlander.com/azure_requiem/` 回 200、Cache-Control 是 no-cache，而且版號是新的。
-   `assets_local\` 底下新加的檔也要傳（46.57 的 `photo_tiers\` 曾經漏傳，2026-12-11 補上）。
-6. 本機 git commit，訊息寫版本號。
-7. 不要印出或存下任何 token。
+   類型：html→`text/html; charset=utf-8`、js→`text/javascript`、json→`application/json`、wasm→`application/wasm`、ktx2→`image/ktx2`、png→`image/png`、jpg→`image/jpeg`、webp→`image/webp`、glb→`model/gltf-binary`、mp3→`audio/mpeg`、ico→`image/x-icon`、其他→`application/octet-stream`。`index.html` 加 `--cache-control "no-cache"`。
+6. 驗證：`python -I tools\deploy-check.py` 全部通過（`models/CREDITS.md` 404 可以）；`https://acehighlander.com/azure_requiem/` 回 200、no-cache、版號是新的。
+7. 本機 git commit（訊息寫版號）。不要印出或存下任何 token。
+8. 做好、測過的改動直接上線，不用再問要不要合併。Google Drive 只有導演叫才上傳（「APP開發／蒼藍鎮魂曲」資料夾）。
+9. 每版上線用白話簡短回報：改了什麼、怎麼實測的、沒驗到什麼、哪些是【提案】。
 
-## 瀏覽器、伺服器：先問、用完就關（導演 2026-12-11）
+## 3. 測試、截圖、效能
 
-導演原話：「沒事不要開chrome，要開之前跟我說，我沒回應就跳通知跟我說」「不要大家都在那邊開chrome又不關掉，你這問題發生很多次了」「你要寫進規範裡面啊」。
+〔待導演選 B：開瀏覽器前要不要等導演同意〕
 
-- 沒有必要不開任何瀏覽器（Chrome 分頁、測試用 Chrome、Playwright、Claude in Chrome）。要開之前先在專案聊天室跟導演說：測什麼、為什麼、大約多久。導演沒回應就發通知到他的手機／Claude App，等他同意才開。
-- 能用程式檢查的一律用程式（航照覆蓋、道路斷點、水體接海、三角形數等），不要為了確認而開瀏覽器。
-- 子代理一律不開瀏覽器、不開伺服器；截圖和效能測試由主工作排隊，一次一個。
-- 自己開的瀏覽器、分頁、本機伺服器、暫存設定檔，用完當下就關、就刪；為測試縮小的視窗要還原。
-- 每次回報前檢查有沒有殘留：Chrome 程序命令列帶暫存 `--user-data-dir`、`--remote-debugging-port`、`ms-playwright` 的，以及自己開的 node／python 伺服器。導演自己的 Chrome 和分頁不准動。
+- 能用程式檢查的一律用程式（航照覆蓋、道路斷點、水體接海、接縫高度、三角形數…），不開遊戲。
+- 只驗導演回報的那一點，驗到就停；不重驗他已認可的東西；不跑整段效能測試。
+- 視覺項目動態驗證：照導演描述的動作實際飛（劇烈俯仰、30000 ft 高空、開火、投彈），錄 ≥10 秒連續畫面或 60 fps 逐幀；不可只看靜態截圖或讀參數。
+- 給導演看的截圖一律用遊戲預設的體積雲；不可改用一般雲（`clouds=classic`），也不要調雲量或時間避開雲。被雲擋就換角度、高度或位置。內部診斷可比較兩種雲，但那些圖不給導演。
+- 截圖、跑遊戲、效能等用顯示卡的工作在導演的電腦上做，不用雲端無頭瀏覽器、不用 Claude 桌面版內建瀏覽器窗格量效能。一次只跑一個，輪流用顯示卡。
+- 開測試 Chrome 前：先查有沒有其他遊戲視窗或 Chrome 開著，有就關掉或至少縮到系統列，不可疊開；測試視窗盡量全螢幕。導演自己的 Chrome 和分頁不准動。
+- 效能數字只在單一測試獨占電腦、真全螢幕時量；有其他測試或 Chrome 在跑時的數字不得當結論、不得拿來當修改理由。不要拿導演的電源模式（例如 Silent）當效能問題的理由。
+- 手機版測試一律跑第三關（最重、最新），不跑第一關。
+- 自己開的東西自己收：測試頁、暫存資料夾、本機伺服器、Chrome 視窗／分頁、Playwright、模擬器、`_autolook*.json`（改回 `on: false`）用完當下關掉或刪除；縮小的視窗要還原。回報前檢查殘留：Chrome 命令列帶暫存 `--user-data-dir`、`--remote-debugging-port`、`ms-playwright` 的程序，以及自己開的 node／python 伺服器。
+- 子代理一律不開瀏覽器、不開伺服器。
 
-## 能平行的工作同時做（導演 2026-12-11）
+## 4. 平行工作
 
-導演原話：「明明能一起做的東西，你為啥要慢慢等啊？」
-- 互不相干的項目，用 git worktree（放在 `D:\azr_wt\<名稱>`，分支 `wt-<名稱>`，`assets` 用 robocopy 複製一份、`node_modules` 用 junction）各開一個子代理同時做。
-- 資料處理、建置、npm test 可以同時跑；只有截圖、效能測試要排隊用顯示卡。
-- 主工作負責依完成順序合併進 main、版號 +0.01、跑 npm test 和 colaudit、上線 R2、回報。
+〔待導演選 C：平行與子代理 vs. Claude Code 額度〕
 
-## 「高精度」的意思（導演 2026-12-10）
+- 互不相干的項目用 git worktree（`D:\azr_wt\<名稱>`，分支 `wt-<名稱>`，`assets` 用 robocopy 複製、`node_modules` 用 junction）同時做；資料處理、建置、npm test 可同時跑；只有用顯示卡的截圖與效能測試要輪流。
+- 改程式由一個主工作統一整合：依完成順序合併、版號 +0.01、跑測試、上線、回報，避免版本互相覆蓋。
 
-導演說某一帶要「高精度」時，代表下面兩項都要做，缺一項就不算完成：
-1. 高精度地面：8 m 細部地形、0.5 m 航照（國土測繪中心），水體各有自己的水位，道路含巷弄。
-2. 照現實造型的建築，不能是火柴盒（只有遠處的 LOD 可以簡化）：
-   - 外形分段：building:part、min_height、退縮、塔樓。
-   - 屋頂：照 roof:shape 做；平頂加女兒牆和屋頂設備；廠房加風機、排氣塔等設備帶。
-   - 立面依類型換材質與窗型，加樓層線和夜間窗光。
-   - 地標個別建模。
-   - 回報時把實際高度和推估高度的棟數分開列出。
+## 5. 畫面與內容規則
 
-## 給導演看的截圖一律用體積雲（導演 2026-12-10）
+### 讀取與預熱（導演 2026-11-28）
+- 讀取畫面要把這一關會用到的所有東西載入，並把這一關**會呈現的所有東西**預熱（不管現在有沒有觸發）。遊戲開始後不能有任何東西「第一次出現才建立、才編譯」。
+- 不能用「清單上有的才預熱」，也不能等卡頓被發現才補；新增任何會畫在畫面上的東西，同時決定它在讀取時怎麼先建好。
+- 這一關所有劇情語音在讀取時解碼完、整場留著（換關才釋放）。
+- 驗收：`window.__lateCompiles` 為零。實作見 `docs/技術筆記.md` 第 4 章。
 
-- 一律用遊戲預設的體積雲。不可以改用一般雲（`clouds=classic`），也不要調雲量或時間來避開雲。
-- 被雲擋住時，只能換鏡頭的角度、高度或位置，直到找到不會被擋的視角。
-- 內部診斷時可以比較兩種雲，但那些圖不給導演當成截圖。
+### 繪製
+- 新增或修改會畫在畫面上的東西（特效、看板、粒子、半透明材質、自訂著色器）先看 `docs/render-compositing.md` 的規則（與 azr-render-order 技能同內容）。
+- 雲的外觀（形狀、密度、光照）凍結在 45.67：只能改合成、升頻、遮擋。
+- 抗鋸齒不作用在雲、霧、煙塵（含爆炸煙）；碎石、建築、地形、飛機、爆炸火光照舊（導演 2026-12-12）。
+- 光線參數由導演用 F8 面板調好後貼回預設值，不要自己改。
 
-## 建築 LOD 依區域精緻度分層（導演 2026-12-10）
+### 精細度分區與「高精度」〔待導演選 D：12-10 與 12-12 兩版的差異〕
+12-10 版（目前寫在這裡）：
+- 「高精度」= ① 8 m 細部地形、0.5 m 航照（國土測繪中心）、水體各有水位、道路含巷弄；② 照現實造型的建築（building:part、min_height、退縮、塔樓；roof:shape；平頂加女兒牆與屋頂設備、廠房加設備帶；立面依類型換材質與窗型、樓層線、夜間窗光；地標個別建模；回報時實際高度與推估高度棟數分開列）。缺一項不算完成。
+- 建築 LOD 依區域：0.5 m 區 LOD1→2→3；1.1 m 市區（桃園、基隆、新竹其餘）LOD2→3；更低解析度的郊區、山區只有 LOD3，或 LOD2→LOD3 的遠段，依建築數量決定。再依距離逐級降。
+  - LOD1 完整造型含屋頂設備；LOD2 擠出＋屋頂形狀＋類型立面；LOD3 簡化盒子或街廓大塊，高度正確、屋頂顏色對、夜間有窗光。
+  - 不可一刀切淡出：2,500 m、6 km 高空看市區，建築都要在（遠處 LOD3）。換層用淡入淡出或抖動過渡。每次改動用 `?ab=tri` 比較前後三角形數與 draw call。
+- 高精度區建築貼圖不能是大眾臉：屋頂用該棟位置的 0.5 m 航照（對準外形、修正高樓傾斜偏移）；立面依 building:colour、material、樓層、用途、年代組合，加以棟為單位的種子，同街廓相鄰建築不可一樣（程式檢查相同比例，目標接近 0）；遠處 LOD3 可用平均色，但取自該棟航照或屬性，不可整片同色。
 
-先依區域精緻度決定 LOD 層數，再依距離逐級往下降。區域等級對應航照分區：
-- 0.5 m 的高精度區：三層，近到遠依序是 LOD1 → LOD2 → LOD3。
-- 1.1 m 的市區（桃園、基隆、新竹其餘）：兩層，LOD2 → LOD3。
-- 更低解析度的郊區、山區：只有 LOD3，或 LOD2 → LOD3 的遠段，依建築數量決定。
+12-12 版（協調者轉述導演原話，見第 7 節 D）：全圖只有一套規則，不分內圈、外圈、細部區。
 
-各層的意思：
-- LOD1：完整造型，含分段、屋頂、立面細節、屋頂設備。
-- LOD2：外形擠出，加屋頂形狀，立面貼圖依類型（窗格、樓層線）。
-- LOD3：簡化盒子或合併成街廓大塊。高度要正確，屋頂顏色要對，夜間有窗光。
+## 6. 用量與交接
 
-距離：
-- 不可以一刀切淡出：2,500 m、6 km 高空看市區時，建築都要在（遠處是 LOD3）。
-- 換層時用淡入淡出或抖動過渡，不能跳。
-- 每次改動都用 `?ab=tri` 比較修改前後的三角形數和 draw call。
+- 每週用量到 90% 就停，停前更新 STATUS.md 與交接資料（協調者 12-15 轉述的導演規則）。
 
-## 高精度區的建築貼圖不能是大眾臉（導演 2026-12-10）
+---
 
-- 屋頂：用該棟位置的國土測繪中心 0.5 m 航照，要對準外形，並修正高樓在航照上的傾斜偏移。
-- 立面：依每棟的實際屬性組合，再加上以棟為單位的種子來變化。屬性包括 building:colour、material、樓層、用途、年代。同街廓相鄰的建築不可以一樣，用程式檢查相鄰立面參數完全相同的比例（目標接近 0）。
-- 地標個別建模。
-- 遠處 LOD3 可以用平均色，但顏色要取自該棟屋頂航照或屬性，不可整片同色。
+## 7. 規則衝突，待導演選（2026-12-15 整理時找到）
+
+**A. 發布到哪裡、原始碼放哪裡**
+- 專案設定：「每次發布新版（推上 GitHub Pages）後，把本機 `D:\Dropbox\Github\html\game\Azure_Requiem\` 更新到同一版（jamiace/html 的 clone，git pull）」。
+- CLAUDE.md（12-11）：「完全不用 GitHub」，發布到 R2／acehighlander.com，原始碼在 `D:\GitHub\AzureRequiem\source`（本機 git 無遠端）。
+- 協調者 12-15 轉述：導演 12-10 說「完全不用 GitHub」「都搬到 R2 了」→ 先照 R2 做。專案設定裡 GitHub Pages／Dropbox 那句還沒改，請導演確認後刪掉其中一邊。
+- 12-15 的狀況（已處理）：原始碼 repo 曾被搬到 `C:\Users\Jami\Downloads\Azure_Temp\飛機模型\source`（那份沒動），我複製回 `D:\GitHub\AzureRequiem\source` 並 `git worktree repair`；部署資料夾切回本機 `main`（46.87）。`D:\GitHub\AzureRequiem` 另有接 GitHub 遠端的 `batch-push` 分支（12-14 的推送嘗試，沒推上），沒有刪。
+- 要選：①照 CLAUDE.md（R2，不用 GitHub）②改用 GitHub（哪個 repo、Pages 還是只存原始碼）③其他。也要定原始碼正本放哪個資料夾。
+
+**B. 開瀏覽器測試前要不要等導演同意**
+- CLAUDE.md（12-11 導演原話）：「沒事不要開chrome，要開之前跟我說，我沒回應就跳通知跟我說」→ 等同意才開。
+- 專案設定：「不要為了截圖、測試或驗證去發權限請求或許可卡，也不要因此找使用者…不要等他回來；無法實測就照實說明沒測到，直接上線」。
+- 協調者 12-15 的工作說明：開測試視窗前說一聲，不必等回覆。
+- 舊交接文件：畫面相關的改動交付前一定要截圖看過。
+- 要選：①先說、等同意 ②先說、不等 ③不說、能測就測、不能測就寫未實測。
+
+**C. 平行／子代理 vs. 額度**（協調者 12-15 說查無這條原話；記憶檔裡有導演 12-13 原話，待導演確認）
+- CLAUDE.md 與專案設定：能平行的一律平行，用子代理＋worktree。
+- 記憶（12-13 導演原話）：「我不是說不要用到code的額度嗎？」→ 開子代理、多輪量測前先問。
+- 要選：①子代理照開 ②開子代理前先問 ③不開子代理，單線做。
+
+**D. 精細度規則（12-10 vs 12-12）**
+- 12-10（第 5 節）：「高精度」含 8 m 細部地形；1.1 m 市區是列舉（桃園、基隆、新竹其餘）；郊區 LOD3「或 LOD2→LOD3 遠段，依建築數量決定」。
+- 12-12（協調者轉述）：全圖一套規則、不分內外圈與細部區；每 2 km 建成區比例 ≥25% 為市區 1.1 m、≥6% 為郊區 2 m，其餘 4 m 以上；0.5 m 只在九處指定區與三座機場；1.1 m 市區 LOD2→3、更郊外 LOD3；高精度區 = 0.5 m 航照＋實際造型建築＋樹木模型＋全部巷弄；航照粗於約 2 m 不種樹木模型；航照 4 m 以上不另建水體（夠大的河湖照樣挖）。
+- 要選：12-12 版取代 12-10 版的哪些條（8 m 細部地形還要不要、市區用列舉還是比例規則）。
+
+**E. 文件放哪裡**（協調者 12-15：只放原始碼 docs，不同步 claude.ai；待導演確認）
+- 舊交接文件：專案相關 md 放進 claude.ai 專案（`claude/` 開頭），也放一份到部署資料夾 `docs\`。
+- 現在實際上只放在原始碼的 `docs\`。要選：①只放原始碼 docs ②也同步到 claude.ai 專案。
