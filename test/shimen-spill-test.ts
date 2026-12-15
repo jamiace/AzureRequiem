@@ -1,7 +1,7 @@
 // 46.xx 回歸檢查（導演：石門溢洪道的洩槽斜面被挖空）：
 //   1. 石門洩槽（兩道導牆之間）沿中線每 8 m、橫向 −40～+40 m：細部地形高度要貼著 shape.py 的底板縱斷面（prof − 1），不能有看得到的水面
-//   2. 沒修正前（直接解檔、不跑 repairSunkWater）同一處要測得到窄溝，證明這個檢查抓得到原本的問題
-//   3. 四個細部區：修正後「兩岸都比水面高 24 m 以上」的窄溝水格要接近 0；列出各區補回的格數與分群（給導演看影響範圍）
+//   2. 在洩槽人工挖一條窄溝，檢查要測得到、repairSunkWater（讀入時的保險）要補得回
+//   3. 四個細部區（tools/d03_water/slope_water.ts 重算後的資料）：資料裡「兩岸都比水面高 24 m 以上」的窄溝水格≈0、保險修正幾乎不用動、看得到的水格不少於 46.45 原本的 99%
 //   用法：esbuild 打包（--loader:.bin=binary）後 node 執行；任何一項不過 → exit 1
 declare const process: any;
 declare const require: any;
@@ -62,11 +62,21 @@ function chute(R: DetailRegion, g: Grid) {
   const a = chute(SHIMEN_R, SHIMEN_R.d);
   console.log(`石門洩槽（修正後）：樣點 ${a.n}，地面低於底板最多 ${a.worst.toFixed(1)} m（原始高度）@(${a.wx.toFixed(0)}, ${a.wz.toFixed(0)})，看得到水 ${a.wet} 點`);
   if (a.worst > 4 || a.wet > 0) { console.log('  ✗ 洩槽仍有凹溝或水面'); fail++; } else console.log('  ✓');
-  // 2. 修正前（證明抓得到）
-  const raw = decodeRaw(regs[0][1]);
-  const b = chute(SHIMEN_R, raw);
-  console.log(`石門洩槽（未修正的資料）：地面低於底板最多 ${b.worst.toFixed(1)} m @(${b.wx.toFixed(0)}, ${b.wz.toFixed(0)})，看得到水 ${b.wet} 點`);
-  if (b.worst < 40) { console.log('  ✗ 未修正的資料測不到窄溝（檢查失效？）'); fail++; } else console.log('  ✓ 抓得到原本的窄溝');
+  // 2. 證明抓得到：在洩槽中線人工挖一條 2 格寬的窄溝（46.45 資料的樣子：水面從 326 往下游每 8 m 降 0.4、地面在水面下 3 m，到底板只比水面高 8 m 的地方為止），檢查要測得到；再跑 repairSunkWater 要補回
+  {
+    const d = SHIMEN_R.d, g = { nx: d.nx, nz: d.nz, h: d.h.slice(), wat: (d.wat || new Float32Array(d.nx * d.nz).fill(NaN)).slice() };
+    const sp = SHIMEN_ST.spill, [ax, az] = sp.axis0, [bx, bz] = sp.axis1, L = Math.hypot(bx - ax, bz - az);
+    for (let t = 40; t <= L - 40; t += 4) { const x = ax + (bx - ax) * t / L, z = az + (bz - az) * t / L, i = Math.round((x - SHIMEN_R.x0) / 8), j = Math.round((z - SHIMEN_R.z0) / 8);
+      const w = 326 - (t - 40) * 0.05, k0 = t / sp.profStep, i0 = Math.min(sp.prof.length - 2, Math.floor(k0)), fl = sp.prof[i0] + (sp.prof[i0 + 1] - sp.prof[i0]) * (k0 - i0);
+      if (fl - w < 8) break;
+      for (const di of [0, 1]) { const k = j * g.nx + i + di; g.h[k] = w - 3; g.wat[k] = w; } }
+    const b = chute(SHIMEN_R, g);
+    console.log(`人工窄溝：地面低於底板最多 ${b.worst.toFixed(1)} m，看得到水 ${b.wet} 點`);
+    if (b.worst < 40 || b.wet === 0) { console.log('  ✗ 測不到人工窄溝（檢查失效？）'); fail++; } else console.log('  ✓ 抓得到');
+    repairSunkWater(g.nx, g.nz, g.h, g.wat); const c2 = chute(SHIMEN_R, g);
+    console.log(`  repairSunkWater 之後：低於底板最多 ${c2.worst.toFixed(1)} m，看得到水 ${c2.wet} 點`);
+    if (c2.worst > b.worst * 0.15 || c2.wet > b.wet * 0.05) { console.log('  ✗ 保險修正沒補回'); fail++; } else console.log('  ✓ 保險修正補回大部分（人工溝尾端兩岸只高 6～8 m 的幾格會留著）');
+  }
   // 3. 各區：修正前後的深窄溝水格、補回的格
   const DIRS = (nx: number) => [1, nx, nx + 1, nx - 1];
   const deep = (g: Grid) => {
@@ -79,22 +89,17 @@ function chute(R: DetailRegion, g: Grid) {
     }
     return c;
   };
+  // 修正前（46.45 資料）各區看得到的水格（給「水回到原本」對照；同 slope_water.ts 的算法、不含框邊 1 格）
+  const VIS0: Record<string, number> = { shimen: 120707, feitsui: 55688, keelung: 82212, hsinchu: 139754 };
   for (const [R, bin] of regs) {
     const g0 = decodeRaw(bin); if (!g0.wat) { console.log(R.name, '沒有水面層'); continue; }
-    const d0 = deep(g0), d1 = deep(R.d);
-    const g1 = { nx: g0.nx, nz: g0.nz, h: g0.h.slice(), wat: g0.wat.slice() }; const nfix = repairSunkWater(g1.nx, g1.nz, g1.h, g1.wat);
-    // 補回的格：分群（256 m），每群的格數、最大補高、平均地面高（原始高度）
-    const cl = new Map<string, { n: number; x: number; z: number; up: number; hs: number }>();
-    for (let k = 0; k < g0.h.length; k++) {
-      const up = g1.h[k] - g0.h[k]; if (!(up > 0.01)) continue;
-      const i = k % g0.nx, j = (k - i) / g0.nx, key = (i >> 5) + ',' + (j >> 5), c = cl.get(key) || { n: 0, x: R.x0 + i * 8, z: R.z0 + j * 8, up: 0, hs: 0 };
-      c.n++; c.up = Math.max(c.up, up); c.hs += g1.h[k]; cl.set(key, c);
-    }
-    const top = [...cl.values()].sort((p, q) => q.up - p.up);
-    console.log(`${R.name}：深窄溝水格（兩岸都高出水面 24 m 以上）修正前 ${d0} → 修正後 ${d1}；補回 ${nfix} 格、${cl.size} 群；補高最大 ${top[0] ? top[0].up.toFixed(0) : 0} m`);
-    console.log('  補高前 8 群：' + top.slice(0, 8).map((c) => `(${c.x}, ${c.z}) ${c.n} 格 +${c.up.toFixed(0)} 地面 ${(c.hs / c.n).toFixed(0)}`).join('｜'));
-    if (d1 > Math.max(5, d0 * 0.01)) { console.log('  ✗ 修正後仍有深窄溝'); fail++; }
-    if (R.d.sunk !== nfix) { console.log('  ✗ 讀入時的修正格數和直接呼叫不同', R.d.sunk, nfix); fail++; }
+    const d0 = deep(g0);
+    let vis = 0; for (let k = 0; k < g0.h.length; k++) { const w = g0.wat[k]; if (w === w && g0.h[k] < w) vis++; }
+    let vis1 = 0; const wt = R.d.wat!; for (let k = 0; k < R.d.h.length; k++) { const w = wt[k]; if (w === w && R.d.h[k] < w) vis1++; }
+    console.log(`${R.name}：資料的深窄溝水格 ${d0}；讀入時保險修正補回 ${R.d.sunk} 格；看得到的水格 資料 ${vis}（46.45 原本 ${VIS0[R.name]}）→ 讀入後 ${vis1}`);
+    if (d0 > 5) { console.log('  ✗ 資料仍有深窄溝（slope_water.ts 沒重算？）'); fail++; }
+    if ((R.d.sunk || 0) > vis * 0.002) { console.log('  ✗ 保險修正還補了不少格'); fail++; }
+    if (vis1 < VIS0[R.name] * 0.99) { console.log('  ✗ 水面比 46.45 原本少超過 1%'); fail++; }
   }
   console.log(fail ? `✗ ${fail} 項失敗` : '✓ 全部通過');
   process.exit(fail ? 1 : 0);
