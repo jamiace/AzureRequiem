@@ -13,11 +13,11 @@
 6. 不要亂改飛行速度、手感、數值；數值照導演給的。改過文字的台詞一定換新編號。
 7. 改共用的東西（著色器、材質、地形）要檢查所有受影響的地方（D01／D02／D03、兩種雲），不要猜。
 8. 需要導演回答、選擇或按許可的事：立刻在專案聊天室說，並發通知到他的手機／Claude App。
-9. 不要用 Claude Code 額度做大量工作而不先問：開子代理、多輪量測、長時間追查之前先問導演（2026-12-13）。〔待導演選 C〕
+9. Claude Code 額度：可以照常平行開子代理＋worktree，週用量到 90% 停（停前收尾、交接）。導演 2026-12-15 選定，取代 12-13 的「先問」。
 
 ## 2. 位置與發布
 
-〔待導演選 A：發布目的地與原始碼位置〕下面是 12-11 定的流程；2026-12-15 查到的現況和它不符，見第 7 節。
+發布規則（導演 2026-12-15 19:30，取代 12-11 的「完全不用 GitHub」）：原始碼做好後自己推上 GitHub `jamiace/AzureRequiem`（**公開 repo**；只放原始碼，不放 assets 大檔、航照、建置產物）；完整遊戲推 Cloudflare R2；完整遊戲不用留備份（不再存 `versions\`）。
 
 - 正式網址：https://acehighlander.com/azure_requiem/（Cloudflare Worker `azr-site` 讀 R2 bucket `azure-requiem`；舊網址 https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/index.html 讀同一個 bucket）。根網域 DNS 是導演設的，不要動。
   - Worker 規則：`/azure_requiem` 301 → `/azure_requiem/`；`/azure_requiem/` → `index.html`；其他去掉前綴讀 R2 同名檔；沿用物件的 Content-Type、Cache-Control，index.html 一律 no-cache；支援 HEAD、Range（單一範圍）、If-None-Match；找不到 404。
@@ -29,13 +29,12 @@
 發布流程（每一版）：
 1. 改程式，`npm test`；colaudit-test 每次都跑。「多數戰鬥在 15 分鐘內分出勝負」從 45.68 起就失敗，不算回歸。
 2. `src\version.ts` 版號 +0.01（不管改多小；同一次交付內重建不再加），`node build.mjs`。
-3. 舊的部署 `index.html` 先存成 `versions\<舊版號>.html`（還沒存才存）。
 4. `dist\index.html` 和新的 `dist\assets` 複製到部署資料夾。
-5. 用 `%TEMP%\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`versions\<新版號>.html`、`assets_local\` 底下新加的檔傳到 R2：
+5. 用 `%TEMP%\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`assets_local\` 底下新加的檔傳到 R2：
    `r2 object put azure-requiem/<相對路徑> --file <檔> --remote --content-type <類型>`
    類型：html→`text/html; charset=utf-8`、js→`text/javascript`、json→`application/json`、wasm→`application/wasm`、ktx2→`image/ktx2`、png→`image/png`、jpg→`image/jpeg`、webp→`image/webp`、glb→`model/gltf-binary`、mp3→`audio/mpeg`、ico→`image/x-icon`、其他→`application/octet-stream`。`index.html` 加 `--cache-control "no-cache"`。
 6. 驗證：`python -I tools\deploy-check.py` 全部通過（`models/CREDITS.md` 404 可以）；`https://acehighlander.com/azure_requiem/` 回 200、no-cache、版號是新的。
-7. 本機 git commit（訊息寫版號）。不要印出或存下任何 token。
+7. 原始碼 commit（訊息寫版號），推上 GitHub `jamiace/AzureRequiem`（不 force push；推前確認沒有 >50 MB 的檔、token、金鑰、導演私人地址）。不要印出或存下任何 token。
 8. 做好、測過的改動直接上線，不用再問要不要合併。Google Drive 只有導演叫才上傳（「APP開發／蒼藍鎮魂曲」資料夾）。
 9. 每版上線用白話簡短回報：改了什麼、怎麼實測的、沒驗到什麼、哪些是【提案】。
 
@@ -48,6 +47,7 @@
 - 視覺項目動態驗證：照導演描述的動作實際飛（劇烈俯仰、30000 ft 高空、開火、投彈），錄 ≥10 秒連續畫面或 60 fps 逐幀；不可只看靜態截圖或讀參數。
 - 給導演看的截圖一律用遊戲預設的體積雲；不可改用一般雲（`clouds=classic`），也不要調雲量或時間避開雲。被雲擋就換角度、高度或位置。內部診斷可比較兩種雲，但那些圖不給導演。
 - 截圖、跑遊戲、效能等用顯示卡的工作在導演的電腦上做，不用雲端無頭瀏覽器、不用 Claude 桌面版內建瀏覽器窗格量效能。一次只跑一個，輪流用顯示卡。
+- 導演在用電腦時（2026-12-15）：不能開任何全螢幕的東西干擾他；測試視窗一律小視窗、不搶焦點，開之前在報告說一聲；效能量測先不做。
 - 開測試 Chrome 前：先查有沒有其他遊戲視窗或 Chrome 開著，有就關掉或至少縮到系統列，不可疊開；測試視窗盡量全螢幕。導演自己的 Chrome 和分頁不准動。
 - 效能數字只在單一測試獨占電腦、真全螢幕時量；有其他測試或 Chrome 在跑時的數字不得當結論、不得拿來當修改理由。不要拿導演的電源模式（例如 Silent）當效能問題的理由。
 - 手機版測試一律跑第三關（最重、最新），不跑第一關。
@@ -55,8 +55,6 @@
 - 子代理一律不開瀏覽器、不開伺服器。
 
 ## 4. 平行工作
-
-〔待導演選 C：平行與子代理 vs. Claude Code 額度〕
 
 - 互不相干的項目用 git worktree（`D:\azr_wt\<名稱>`，分支 `wt-<名稱>`，`assets` 用 robocopy 複製、`node_modules` 用 junction）同時做；資料處理、建置、npm test 可同時跑；只有用顯示卡的截圖與效能測試要輪流。
 - 改程式由一個主工作統一整合：依完成順序合併、版號 +0.01、跑測試、上線、回報，避免版本互相覆蓋。
@@ -93,12 +91,7 @@
 
 ## 7. 規則衝突，待導演選（2026-12-15 整理時找到）
 
-**A. 發布到哪裡、原始碼放哪裡**
-- 專案設定：「每次發布新版（推上 GitHub Pages）後，把本機 `D:\Dropbox\Github\html\game\Azure_Requiem\` 更新到同一版（jamiace/html 的 clone，git pull）」。
-- CLAUDE.md（12-11）：「完全不用 GitHub」，發布到 R2／acehighlander.com，原始碼在 `D:\GitHub\AzureRequiem\source`（本機 git 無遠端）。
-- 協調者 12-15 轉述：導演 12-10 說「完全不用 GitHub」「都搬到 R2 了」→ 先照 R2 做。專案設定裡 GitHub Pages／Dropbox 那句還沒改，請導演確認後刪掉其中一邊。
-- 12-15 的狀況（已處理）：原始碼 repo 曾被搬到 `C:\Users\Jami\Downloads\Azure_Temp\飛機模型\source`（那份沒動），我複製回 `D:\GitHub\AzureRequiem\source` 並 `git worktree repair`；部署資料夾切回本機 `main`（46.87）。`D:\GitHub\AzureRequiem` 另有接 GitHub 遠端的 `batch-push` 分支（12-14 的推送嘗試，沒推上），沒有刪。
-- 要選：①照 CLAUDE.md（R2，不用 GitHub）②改用 GitHub（哪個 repo、Pages 還是只存原始碼）③其他。也要定原始碼正本放哪個資料夾。
+**A. 已定案（12-15）**：原始碼推 GitHub、完整遊戲推 R2，見第 2 節。專案設定裡「GitHub Pages／Dropbox」那句只有導演能改。
 
 **B. 開瀏覽器測試前要不要等導演同意**
 - CLAUDE.md（12-11 導演原話）：「沒事不要開chrome，要開之前跟我說，我沒回應就跳通知跟我說」→ 等同意才開。
@@ -107,10 +100,7 @@
 - 舊交接文件：畫面相關的改動交付前一定要截圖看過。
 - 要選：①先說、等同意 ②先說、不等 ③不說、能測就測、不能測就寫未實測。
 
-**C. 平行／子代理 vs. 額度**（協調者 12-15 說查無這條原話；記憶檔裡有導演 12-13 原話，待導演確認）
-- CLAUDE.md 與專案設定：能平行的一律平行，用子代理＋worktree。
-- 記憶（12-13 導演原話）：「我不是說不要用到code的額度嗎？」→ 開子代理、多輪量測前先問。
-- 要選：①子代理照開 ②開子代理前先問 ③不開子代理，單線做。
+**C. 已定案（12-15）**：可以用額度平行做，見第 1 節第 9 條。
 
 **D. 精細度規則（12-10 vs 12-12）**
 - 12-10（第 5 節）：「高精度」含 8 m 細部地形；1.1 m 市區是列舉（桃園、基隆、新竹其餘）；郊區 LOD3「或 LOD2→LOD3 遠段，依建築數量決定」。
