@@ -7,7 +7,7 @@ import { D03_RES, D03_DAMS, D03Dam } from '../world/d03Reservoirs';
 import { EXTRA_TOP } from './Buildings';
 import { fillDamLine } from '../world/d03ResFlat';
 import { U_D3LAMP } from './d03Tex';
-import { burnGroundPatch } from '../world/treeBurn';
+import { burnGroundPatch, burnUniforms, BURN_GROUND_GLSL, BURN_WATER_GLSL } from '../world/treeBurn';
 
 /**
  * 46.18（使用者：石門、翡翠水庫要有壩、溢洪道、水面）：
@@ -39,9 +39,9 @@ function lakeMaterial(prep: (m: THREE.MeshStandardMaterial) => void) {
   const bed = bedTexture();
   const uBed = { value: bed ? bed.tex : null }, uBedOn = { value: bed ? 1 : 0 }, uBedBox = { value: new THREE.Vector4(bed?.x0 ?? 0, bed?.z0 ?? 0, bed?.sx ?? 1, bed?.sz ?? 1) };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uLT = uT; sh.uniforms.uD3Lamp = U_D3LAMP; sh.uniforms.tBed = uBed; sh.uniforms.uBedOn = uBedOn; sh.uniforms.uBedBox = uBedBox; sh.uniforms.uSeaC = U_SEA_COL; riverTintUniforms(sh.uniforms);
+    sh.uniforms.uLT = uT; sh.uniforms.uD3Lamp = U_D3LAMP; sh.uniforms.tBed = uBed; sh.uniforms.uBedOn = uBedOn; sh.uniforms.uBedBox = uBedBox; sh.uniforms.uSeaC = U_SEA_COL; riverTintUniforms(sh.uniforms); burnUniforms(sh.uniforms);      // 46.xx：核爆焦痕（水面版，world/treeBurn.ts BURN_WATER_GLSL）
     sh.vertexShader = 'attribute float aSea; varying float vSea; varying vec3 vLW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vLW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSea = aSea;');
-    sh.fragmentShader = 'uniform float uLT; uniform float uD3Lamp; uniform sampler2D tBed; uniform float uBedOn; uniform vec4 uBedBox; uniform vec3 uSeaC; varying float vSea; varying vec3 vLW;\n' + RIV_GLSL + RIVER_TINT_GLSL +
+    sh.fragmentShader = 'uniform float uLT; uniform float uD3Lamp; uniform sampler2D tBed; uniform float uBedOn; uniform vec4 uBedBox; uniform vec3 uSeaC; varying float vSea; varying vec3 vLW;\n' + RIV_GLSL + RIVER_TINT_GLSL + BURN_GROUND_GLSL + BURN_WATER_GLSL +
       'float lNz(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5); return mix(mix(a, b, u.x), mix(c, d, u.x), u.y); }\n' +
       'vec2 lGrad(vec2 p) { float e = 0.15; return vec2(lNz(p + vec2(e, 0.0)) - lNz(p - vec2(e, 0.0)), lNz(p + vec2(0.0, e)) - lNz(p - vec2(0.0, e))) / (2.0 * e); }\n' +
       sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -70,6 +70,7 @@ function lakeMaterial(prep: (m: THREE.MeshStandardMaterial) => void) {
         float sh = 1.0 - smoothstep(0.6, 10.0, lDep);
         base = mix(base, irr * vec3(0.105, 0.098, 0.066), sh * 0.75);
         base += irr * vec3(0.09, 0.088, 0.08) * (1.0 - smoothstep(0.0, 0.9, lDep)) * 0.6;
+        base = treeBurnWater(base, vLW.xz, 1.0);
         outgoingLight = base * (1.0 - 0.55 * uD3Lamp) + reflectedLight.directSpecular * 0.55; }      // 46.18d（ROG：夜間遠處湖面比夜空還亮）
       #include <opaque_fragment>`);
   };

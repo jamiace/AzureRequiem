@@ -142,15 +142,17 @@ vec3 treeBurnGround(vec3 col, vec2 p) {
 
 /**
  * 46.xx（導演：核爆後學校操場、運動場仍然雪亮，要跟周圍一樣焦黑）：同一段地面焦痕接到所有「疊在地面上」的材質
- *   （運動場、機場、外圈與本體街道、外圈地形、細部區、遠景環、護岸、壩頂路、會議中心前廣場）。
+ *   （運動場、機場、外圈與本體街道、外圈地形、細部區、遠景環、護岸、壩頂路、會議中心前廣場、高架橋與引道路面）。
  *   在各材質自己的 onBeforeCompile 最後呼叫（呼叫寫在各自的原始碼裡，雲影外殼用原始碼雜湊當識別字串，程式不會互相共用）。
  *   uniform 和本體地形共用同一組（uTBz／uTBk／uTBt），衝擊波掃過才燒焦的時間和地形一致；範圍不變（樹 1.6 km 燒光、5.8 km 焦黑那一套）。
  *   不加取樣器、不加 define（沒有新的著色器變體，原本的預熱網格照樣預熱到）。
  *   套在 normal_fragment_begin 之前：材質自己的顏色（map_fragment、color_fragment 的替換）都算完之後、光照之前，和地形套在 color_fragment 之後同一個位置。
- *   水面（海、河、湖）不套：本體地形的焦痕畫在地形上，海面與大河（海面著色器）本來就沒有焦痕。
+ *   水面（河、湖、池）不用這個（不變成黑色地面）：改用 BURN_WATER_GLSL 的 treeBurnWater（壓暗、偏灰褐，保留反光），見下面。
+ *   46.xx（導演 2026-12-13：高架橋、引道路面也要變黑）：cond 是 GLSL 的條件式（例如只有路面的部位），只有條件成立的像素才燒焦；
+ *     不給就整個材質都套。橋墩、大梁等結構物照舊由雲影外殼的 nukeApply 燻黑。
  */
-export function burnGroundPatch(sh: { uniforms: { [k: string]: THREE.IUniform }; vertexShader: string; fragmentShader: string }) {
-  sh.uniforms.uTBz = TREE_BURN.uBigZ; sh.uniforms.uTBk = TREE_BURN.uBigK; sh.uniforms.uTBt = TREE_BURN.uT;
+export function burnGroundPatch(sh: { uniforms: { [k: string]: THREE.IUniform }; vertexShader: string; fragmentShader: string }, cond?: string) {
+  burnUniforms(sh.uniforms);
   if (!sh.vertexShader.includes('#include <project_vertex>') || !sh.fragmentShader.includes('#include <normal_fragment_begin>')) {
     console.warn('[burnGround] 著色器裡找不到接點，地面焦痕沒有接上');
     return;
@@ -162,5 +164,29 @@ export function burnGroundPatch(sh: { uniforms: { [k: string]: THREE.IUniform };
     #endif
     vTBW = (modelMatrix * tbP).xyz; }`);
   sh.fragmentShader = 'varying vec3 vTBW;\n' + BURN_GROUND_GLSL + sh.fragmentShader.replace('#include <normal_fragment_begin>',
-    'diffuseColor.rgb = treeBurnGround(diffuseColor.rgb, vTBW.xz);\n#include <normal_fragment_begin>');
+    (cond ? 'if (' + cond + ') ' : '') + 'diffuseColor.rgb = treeBurnGround(diffuseColor.rgb, vTBW.xz);\n#include <normal_fragment_begin>');
 }
+
+/** 焦痕的 uniform（和本體地形同一組物件：衝擊波時間軸一致） */
+export function burnUniforms(u: { [k: string]: THREE.IUniform }) {
+  u.uTBz = TREE_BURN.uBigZ; u.uTBk = TREE_BURN.uBigK; u.uTBt = TREE_BURN.uT;
+}
+
+/**
+ * 46.xx（導演 2026-12-13：核爆時河、湖、水池也要變暗）：水面的焦痕。和地面同一個範圍、同一條衝擊波時間軸（用 treeBurnGround 算出「燒焦程度」），
+ *   但不是變成黑色地面：水的顏色壓暗、降低彩度、偏灰褐（像浮著灰燼的濁水），太陽的直接反光照舊（保留水面反光的感覺）。
+ *   w：這個像素算水的比例（內陸水面 1；海面著色器畫的大河用河水色比例 riverTint，海那一側是 0，所以海不變）。
+ *   要先接 BURN_GROUND_GLSL（treeBurnGround 與 uniform）。不加取樣器、不加 define。
+ *   壓暗到 0.42 倍、彩度留 30%、灰褐色調 (1.12, 0.98, 0.80) 都是【提案】。
+ */
+export const BURN_WATER_GLSL = `
+vec3 treeBurnWater(vec3 col, vec2 p, float w) {
+  if (w <= 0.0) return col;
+  vec3 f = treeBurnGround(vec3(1.0), p);
+  float k = clamp((1.0 - dot(f, vec3(0.299, 0.587, 0.114))) / 0.62, 0.0, 1.0) * clamp(w, 0.0, 1.0);
+  if (k <= 0.0) return col;
+  float l = dot(col, vec3(0.299, 0.587, 0.114));
+  vec3 murk = mix(col, vec3(l) * vec3(1.12, 0.98, 0.80), 0.7) * 0.42;
+  return mix(col, murk, k);
+}
+`;
