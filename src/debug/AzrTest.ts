@@ -29,7 +29,7 @@ if (AZR_TEST) {
 }
 // 46.88：記下主控台的警告與錯誤（雲 v2 的「找不到目標程式碼」、Shader Error）
 const conLog: string[] = [];
-if (AZR_TEST) for (const k of ['warn', 'error'] as const) { const o = console[k].bind(console); console[k] = (...a: any[]) => { try { conLog.push(k + ': ' + a.map((x) => String(x)).join(' ').slice(0, 300)); } catch { /* */ } o(...a); }; }
+if (AZR_TEST) for (const k of ['warn', 'error'] as const) { const o = console[k].bind(console); console[k] = (...a: any[]) => { try { const s0 = String(a[0]); if (!s0.startsWith('[stall]')) conLog.push(k + ': ' + a.map((x) => String(x)).join(' ').slice(0, 300)); } catch { /* */ } o(...a); }; }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function report(name: string, data: any) {
   try { await fetch('/__azr_report?name=' + encodeURIComponent(name), { method: 'POST', body: JSON.stringify(data) }); } catch (e) { console.warn('[azrtest] report', e); }
