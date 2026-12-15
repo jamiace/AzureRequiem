@@ -347,7 +347,9 @@ export function stepFlight(s: AircraftState, def: AircraftDefinition, input: Con
   else s.diveMul = damp(s.diveMul, 1, 2.5, dt);
   const grav = -G * _vdir.y * (_vdir.y < 0 ? s.diveMul : 1);
   const overspeed = Math.max(0, speed - vTop) * 0.8;      // 超過極速：阻力急增（AC8 的 SpeedBreak 約比極速高 10%）
-  let accel = thrust - drag - brake - turnDrag - aoaDrag - hgDrag - climbCost - overspeed + grav;
+  // 46.xx（導演：加減速性能 120%，最高最低速度不變）：推力、阻力、減速板、超速阻力的淨值乘 COMMON.longK（平衡點不動，極速不變）；
+  // 轉彎／攻角／High-G 耗能、高空爬升代價、重力不乘（轉彎性能不變）
+  let accel = COMMON.longK * (thrust - drag - brake - overspeed) - turnDrag - aoaDrag - hgDrag - climbCost + grav;
   if (s.psm === 'active') accel = thrust * Math.cos(s.aoa) - drag - (pd!.drag * Math.sin(Math.min(s.aoa, Math.PI / 2)) + 6) - G * _vdir.y;
   speed = Math.max(4, speed + accel * dt);
   s.vel.copy(_vdir).multiplyScalar(speed);
