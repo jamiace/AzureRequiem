@@ -3,7 +3,7 @@
  *   資料格式（tools/d03_shimen/pack.py）：gzip（'AZS1'、nx、nz、x0、z0、step，每列差分 int16 ×0.25）＋選用 'COV1' 地表覆蓋。
  *   範圍是 tile m 方塊 ntx × ntz 塊（遊戲座標），邊上 feather 內漸變回底下那一層（外圈或本體）的高度。
  */
-export interface DetailData { ready: boolean; nx: number; nz: number; step: number; h: Float32Array; cw: number; ch: number; cg: number; cov: Uint8Array | null; /** 46.27：河道水面（原始高度，同格點；NaN＝沒有水） */ wat: Float32Array | null }
+export interface DetailData { ready: boolean; nx: number; nz: number; step: number; h: Float32Array; cw: number; ch: number; cg: number; cov: Uint8Array | null; /** 46.27：河道水面（原始高度，同格點；NaN＝沒有水） */ wat: Float32Array | null; /** 46.xx：讀入時補回的「水被壓到地下」窄溝格數（repairSunkWater） */ sunk?: number }
 export interface DetailRegion {
   name: string; x0: number; z0: number; tile: number; ntx: number; ntz: number; x1: number; z1: number; feather: number;
   d: DetailData;
@@ -44,7 +44,8 @@ export function makeDetailRegion(name: string, x0: number, z0: number, tile: num
           wat = new Float32Array(wn);
           for (let j = 0; j < c[1]; j++) { let a = 0; for (let i = 0; i < c[0]; i++) { const k = j * c[0] + i; a += v[k]; wat[k] = (mb[k >> 3] >> (7 - (k & 7))) & 1 ? a * 0.25 : NaN; } }
         }
-        Object.assign(d, { nx, nz, step, h, cw, ch, cg, cov, wat, ready: true });
+        const sunk = wat ? repairSunkWater(nx, nz, h, wat) : 0;
+        Object.assign(d, { nx, nz, step, h, cw, ch, cg, cov, wat, sunk, ready: true });
       })().catch((e) => { console.warn('[d03] ' + name + ' 細部地形讀取失敗', e); });
       return loading;
     },
@@ -70,4 +71,64 @@ export function makeDetailRegion(name: string, x0: number, z0: number, tile: num
     },
   };
   return R;
+}
+
+/**
+ * 46.xx（導演：石門溢洪道的洩槽斜面被挖空）：水面層（WAT1，tools/d03_water/detail_water.py）的河道沿線把地面挖到「水位 − 2.5 m」，
+ *   但水位有「每 8 m 最多升 0.4 m」的坡度上限：陡的山溪、穿過溢洪道洩槽的 OSM 河線，水位被壓在地面下幾十到幾百公尺，
+ *   挖出來就是一條 1～3 格寬、很深的窄溝（石門洩槽中線：底板 441 → 水面 326，地面挖到 323；原始高度）。
+ *   讀入時修正（四個細部區共用同一段）：每個看得到的水格，找兩岸最近（往外走遇到第一個不是水的格、兩岸相距 ≤ SUNK_SPAN 格）的斷面，
+ *   兩岸都比水面高出多少＝rise。rise > SUNK_SEED 的水格是「水被壓到地下」的起點，沿相連的水格擴到 rise > SUNK_RISE 為止（磁滯：
+ *   一般市區排水溝、有堤的河不會有 SUNK_SEED 那麼深，不會被動到）。這些格：地面補回兩岸的內插高度、拿掉水面；
+ *   補過的格旁邊 2 格內已經沒有水的岸格（水面層外擴的部分）也一起拿掉。
+ *   【提案】SUNK_SEED 16、SUNK_RISE 6（原始高度，約真實 8 m、3 m）、SUNK_SPAN 10 格（80 m）
+ */
+export const SUNK_SEED = 16, SUNK_RISE = 6, SUNK_SPAN = 10;
+export function repairSunkWater(nx: number, nz: number, h: Float32Array, wat: Float32Array): number {
+  const isW = (k: number) => wat[k] === wat[k] && h[k] < wat[k];
+  const DIRS = [1, nx, nx + 1, nx - 1];
+  const cand = new Map<number, [number, number]>();      // 水格 → [rise, 兩岸內插高度]
+  for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const k = j * nx + i; if (!isW(k)) continue;
+    let bestSpan = Infinity, bestRise = -Infinity, bestH = 0;
+    for (let q = 0; q < 4; q++) {
+      const dk = DIRS[q], di = q === 1 ? 0 : q === 3 ? -1 : 1, dj = q === 0 ? 0 : 1;
+      let sa = 0, sb = 0, ha = NaN, hb = NaN;
+      for (let s = 1; s < SUNK_SPAN; s++) {
+        const ii = i + di * s, jj = j + dj * s; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) break;
+        const p = k + dk * s; if (!isW(p)) { sa = s; ha = h[p]; break; }
+      }
+      for (let s = 1; s < SUNK_SPAN; s++) {
+        const ii = i - di * s, jj = j - dj * s; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) break;
+        const p = k - dk * s; if (!isW(p)) { sb = s; hb = h[p]; break; }
+      }
+      if (!sa || !sb || sa + sb > SUNK_SPAN) continue;
+      const span = (sa + sb) * (q < 2 ? 1 : Math.SQRT2);
+      if (span < bestSpan) { bestSpan = span; bestRise = Math.min(ha, hb) - wat[k]; bestH = hb + (ha - hb) * sb / (sa + sb); }
+    }
+    if (bestSpan < Infinity && bestRise > SUNK_RISE) cand.set(k, [bestRise, bestH]);
+  }
+  // 從夠深的起點沿相連（8 鄰）的候選格擴散
+  const fix: number[] = [], stack: number[] = [];
+  for (const [k, [r]] of cand) if (r > SUNK_SEED) { stack.push(k); }
+  const done = new Set<number>(stack);
+  while (stack.length) {
+    const k = stack.pop()!; fix.push(k);
+    for (const o of [-nx - 1, -nx, -nx + 1, -1, 1, nx - 1, nx, nx + 1]) { const p = k + o; if (!done.has(p) && cand.has(p)) { done.add(p); stack.push(p); } }
+  }
+  if (!fix.length) return 0;
+  const near = new Uint8Array(nx * nz);
+  for (const k of fix) {
+    h[k] = Math.max(h[k], cand.get(k)![1]); wat[k] = NaN;
+    const i = k % nx, j = (k - i) / nx;
+    for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < nx && jj < nz) near[jj * nx + ii] = 1; }
+  }
+  // 岸格（水面層外擴、地面高於水面）：2 格內已經沒有水格就拿掉
+  for (let k = 0; k < near.length; k++) {
+    if (!near[k] || wat[k] !== wat[k] || h[k] < wat[k]) continue;
+    const i = k % nx, j = (k - i) / nx; let any = false;
+    for (let dj = -2; dj <= 2 && !any; dj++) for (let di = -2; di <= 2 && !any; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < nx && jj < nz && isW(jj * nx + ii)) any = true; }
+    if (!any) wat[k] = NaN;
+  }
+  return fix.length;
 }
