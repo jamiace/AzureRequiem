@@ -10,7 +10,7 @@ import { regFx } from './fxOrder';
 import type { Sim, SimEvent } from '../game/Sim';
 import type { Aircraft } from '../game/Aircraft';
 import { buildAircraftModel, AircraftModel } from './models';
-import { vaporStrength, vaporPuffScale, VAPOR_PUFF } from './wingVapor';
+import { vaporStrength, vaporPuffScale, VAPOR_PUFF, VAPOR_AMOUNT } from './wingVapor';
 import { Effects, FX_TAG } from './Effects';
 import { GroundView } from './GroundView';
 import { StingrayView } from './StingrayView';
@@ -681,7 +681,7 @@ export class GameView {
             if (wk < e.on) { vp.acc[i] = 0; continue; }
             const P = VAPOR_PUFF[e.kind === 'body' ? 'wing' : e.kind];
             // 尾翼、鴨翼：41.28 是每幀以 0.35 + 0.65 × 強度 的機率噴一顆 → 每秒顆數乘上同一個比例
-            const rate = e.rate * (e.kind === 'elev' || e.kind === 'canard' ? 0.35 + 0.65 * Math.min(1, wk) : 1);
+            const rate = VAPOR_AMOUNT * e.rate * (e.kind === 'elev' || e.kind === 'canard' ? 0.35 + 0.65 * Math.min(1, wk) : 1);
             let c = vp.acc[i] + rate * dA;
             const n = Math.min(2, Math.floor(c)); c -= Math.floor(c); vp.acc[i] = c;
             if (!n) continue;
@@ -694,6 +694,7 @@ export class GameView {
           }
         } else for (const w of an.wingtips) {      // 量不到機翼：46.64 的備用做法（翼尖連線的內側 5 點）
           for (const f of [0.2, 0.32, 0.44, 0.56, 0.68]) {
+            if (Math.random() >= VAPOR_AMOUNT) continue;
             _p.set(w[0] * f + rand(-0.3, 0.3), w[1] + 0.5, w[2] * 0.3 + rand(-0.9, 1.0)).multiplyScalar(sc).applyQuaternion(_vq).add(ac.pos);
             fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2.5), s.vel.z * 0.93 + rand(-1, 1), rand(0.2, 0.36), 2.0, 5.4, 1, 1, 1, Math.min(0.9, 0.62 * wk), 0.6);
           }
@@ -705,7 +706,7 @@ export class GameView {
         m.group.updateMatrixWorld(true);
         for (const vv of m.vapor2) {
           const kk = vv.kind === 'rud' ? 0.55 : vv.kind === 'canard' ? 0.95 : 0.75;
-          if (Math.random() > 0.35 + 0.65 * Math.min(1, wk)) continue;
+          if (Math.random() > VAPOR_AMOUNT * (0.35 + 0.65 * Math.min(1, wk))) continue;
           vv.o.getWorldPosition(_p); _p.x += rand(-0.2, 0.2); _p.z += rand(-0.2, 0.2);
           fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2), s.vel.z * 0.93 + rand(-1, 1), rand(0.18, 0.3), 1.5, 4.2, 1, 1, 1, Math.min(0.85, 0.58 * wk * kk), 0.6);
         }
@@ -715,7 +716,7 @@ export class GameView {
         const a0 = 340 - 0.004 * Math.max(0, ac.pos.y), M = s.speed / a0;
         const ck = clamp(1 - Math.abs(M - 0.99) / 0.065, 0, 1) * clamp((wet - 0.7) / 0.4, 0, 1) * clamp(1.4 - ac.pos.y / 6000, 0, 1);
         if (ck > 0.05) {
-          const n = Math.round(4 + 6 * ck);
+          const n = Math.round((4 + 6 * ck) * VAPOR_AMOUNT);
           for (let i = 0; i < n; i++) {
             const ang = Math.random() * Math.PI * 2, rr = rand(0.85, 1.25) * (an.wingtips.length ? Math.abs(an.wingtips[0][0]) * sc * 0.42 : 4);      // 半徑約機身最粗處到半翼展的四成
             _p.copy(s.right).multiplyScalar(Math.cos(ang) * rr).addScaledVector(s.up, Math.sin(ang) * rr).add(ac.pos).addScaledVector(s.fwd, rand(-3, 0) * sc);

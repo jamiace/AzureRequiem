@@ -221,6 +221,9 @@ export const VAPOR_PUFF = {
   /** 位置抖動（m，世界座標的 x、z）與噴發點離表面的高度（模型單位） */
   jitter: 0.25, lift: 0.12,
 };
+/** 導演 2026-12-15：「機身、機翼的凝結雲 (包括high-g)現在太多了，減少50%」→ 所有機身、機翼凝結雲（含 High-G、垂直尾翼、穿音速凝結錐）的顆數 × 0.5；
+ *  每顆的大小、不透明度、位置、壽命不變（樣子一樣，只是量減半）。 */
+export const VAPOR_AMOUNT = 0.5;
 export type VaporKind = 'wing' | 'elev' | 'canard' | 'body';
 
 /**
