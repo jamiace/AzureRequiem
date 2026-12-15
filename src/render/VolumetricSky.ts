@@ -134,6 +134,14 @@ export function saveVolTune() { try { localStorage.setItem(VOL_TUNE_STORE, JSON.
  */
 export const CLOUD_V2 = typeof location === 'undefined' || !/[?&]cloudv2=0(?:&|$)/.test(location.search);
 export const CLOUD_V2_U = { value: CLOUD_V2 ? 1 : 0 };
+/**
+ * 46.89（導演 12-15：30,000 ft 劇烈俯仰時遠處雲邊出現方格；新雲、舊雲都有）：
+ *   雲是低解析度算、靠前幾幀補細節（temporal upscale）。快速轉動時畫面邊緣剛轉進來的像素在上一幀是畫面外、沒有歷史，
+ *   three-clouds 這時直接拿這個像素所在的低解析度格子的值（texelFetch）→ 整個 4×4 區塊同一個顏色，就是方格。
+ *   改成：沒有歷史的像素用相鄰 2×2 個低解析度格子、依每個格子這一幀實際取樣的位置做雙線性內插（平滑升頻）。
+ *   只動「沒有歷史」的那些像素的升頻方式；雲的形狀、密度、光照都沒動。網址加 ?cloudedge=0 回到原本的做法（比較用）
+ */
+export const CLOUD_EDGE_U = { value: typeof location !== 'undefined' && /[?&]cloudedge=0(?:&|$)/.test(location.search) ? 0 : 1 };
 /** 雲型第二版各天氣的高度【提案】：雲底（baseFt）與一般雲頂（topFt）不動，只把最高的雲塔拉高（熱帶積雨雲頂 12～15 km） */
 // 導演 12-15 選「加稀疏低積雲層」：晴天、黃昏 3,000 ft（914 m）、多雲 2,500 ft（762 m）起；雨天雲底本來就低（2,700 ft），不另外降
 // 導演 12-15 補充「雲塔還不夠誇張」：雲塔再拉高
@@ -801,6 +809,36 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   if (currentFrame) {`);
       } else console.warn('雲的時間累積修改：找不到目標程式碼');
     } catch (e) { console.warn('雲的時間累積修改失敗', e); }
+    // 46.89：沒有歷史的像素（畫面邊緣剛轉進來）不再露出 4×4 方格，見 CLOUD_EDGE_U
+    try {
+      const rm = clouds.cloudsPass.resolveMaterial;
+      const rj = `  if (prevUv.x < 0.0 || prevUv.x > 1.0 || prevUv.y < 0.0 || prevUv.y > 1.0) {
+    outputColor = currentColor;`;
+      const at = rm.fragmentShader.indexOf(rj), tu = rm.fragmentShader.indexOf('void temporalUpscale(');
+      if (at > tu && tu >= 0 && rm.fragmentShader.includes('uniform vec2 jitterOffset;')) {
+        // 格子 c 這一幀的取樣點（全解析度像素座標）= c × 4 + 2 + jitterOffset；依這個位置對相鄰 2×2 格子做雙線性內插
+        // 雙邊重建（nkBil）已經處理過的像素（山、建築邊上有表面後方的雲）照它的結果，不再內插，避免後方的雲蓋到表面上
+        const capOk = this.nkResolve ? 'gNkCap > 1e3' : 'true';
+        rm.fragmentShader = rm.fragmentShader
+          .replace('uniform vec2 jitterOffset;', `uniform vec2 jitterOffset;
+uniform float uNkEdge;
+vec4 nkSmoothLow(const ivec2 coord) {
+  vec2 q = (vec2(coord) + 0.5 - 2.0 - jitterOffset) * 0.25;
+  ivec2 c0 = ivec2(floor(q)); vec2 f = q - floor(q);
+  ivec2 hi = textureSize(colorBuffer, 0) - 1;
+  vec4 a = texelFetch(colorBuffer, clamp(c0, ivec2(0), hi), 0);
+  vec4 b = texelFetch(colorBuffer, clamp(c0 + ivec2(1,0), ivec2(0), hi), 0);      // 注意：後面擋 NaN 的取代用「, 0)」找結尾，這裡不能寫「ivec2(1, 0)」
+  vec4 c = texelFetch(colorBuffer, clamp(c0 + ivec2(0,1), ivec2(0), hi), 0);
+  vec4 d = texelFetch(colorBuffer, clamp(c0 + ivec2(1,1), ivec2(0), hi), 0);
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}`)
+          // 歷史位置剛好落在上一幀畫面最邊上 4 個像素內的，也當作沒有歷史（那幾行在上一幀本身就是剛轉進來、還沒累積的，讀過來會拉成直條紋）
+          .replace(rj, `  vec2 nkM = uNkEdge > 0.5 ? texelSize * 4.0 : vec2(0.0);
+  if (prevUv.x < nkM.x || prevUv.x > 1.0 - nkM.x || prevUv.y < nkM.y || prevUv.y > 1.0 - nkM.y) {
+    outputColor = (uNkEdge > 0.5 && ${capOk}) ? nkSmoothLow(coord) : currentColor;`);
+        rm.uniforms.uNkEdge = CLOUD_EDGE_U; rm.needsUpdate = true;
+      } else console.warn('雲的邊緣平滑升頻：找不到目標程式碼');
+    } catch (e) { console.warn('雲的邊緣平滑升頻失敗', e); }
     // 第 41.73 版：雲影（分三段距離的陰影圖，各自做時間累積）也擋掉 NaN／無限大。
     //   原本雲影的累積沒有檢查：只要一幀出現 NaN（例如核爆雲洞在手機上算出 atan(0,0)），那一段距離的陰影圖就永遠是 NaN，
     //   這段距離裡所有的雲都算不出來 → 畫面上一整圈沒有雲（近的、遠的都有，中間一道空白）
