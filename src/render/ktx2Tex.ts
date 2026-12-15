@@ -17,6 +17,8 @@ export function initKtx2(renderer: THREE.WebGLRenderer) {
     loader = new KTX2Loader().setTranscoderPath('assets/').setWorkerLimit(2).detectSupport(renderer);
   } catch (e) { broken = true; loader = null; console.warn('KTX2 停用：', e); }
 }
+/** 46.xx：給 GLTFLoader 用（模型裡的 KHR_texture_basisu 貼圖）。轉碼器不能用時回傳 null：模型改用同一張圖的 WebP 備用版 */
+export function ktx2Loader(): KTX2Loader | null { return loader && !broken ? loader : null; }
 /** KTX2 讀成功就用它，否則退回原本的圖檔。opt 的設定兩種都會套用（KTX2 的 mipmap 用檔案裡的，不重新產生） */
 export function loadPhotoTex(ktx2Url: string, fallbackUrl: string, opt: { srgb: boolean; flipY?: boolean; wrap?: THREE.Wrapping; aniso?: number; mip?: boolean }, onLoad: (t: THREE.Texture, ktx: boolean) => void, onError?: () => void) {
   const apply = (t: THREE.Texture) => {

@@ -17,6 +17,7 @@ import mTarget from '../../assets/models/target.glb';      // 第 41.45 版：�
 import { COMMON } from '../data/common';
 import { STINGRAY_MODEL } from '../data/stingray';
 import { markKeepCpu } from './ReleaseImages';
+import { ktx2Loader } from './ktx2Tex';
 
 /**
  * 外部 3D 模型（GLB）。內嵌在遊戲檔案裡；若部署資料夾的 models/ 有同名檔案，會優先使用（方便替換）。
@@ -37,7 +38,28 @@ const GLASS = /glass|canopy/i;
 const HIDE = /plume|flame|exhaust|afterburn/i;      // 模型自帶的尾焰幾何：遊戲有自己的尾焰效果，隱藏
 
 function parse(buf: ArrayBuffer): Promise<THREE.Group> {
-  return new Promise((res, rej) => new GLTFLoader().parse(buf, '', (g) => res(g.scene), rej));
+  // 46.xx：F-14、F-22、F-35 的貼圖是 KTX2（KHR_texture_basisu，顯示卡直接用壓縮格式），每張另附一張 WebP 備用：
+  //   有 KTX2 轉碼器就用 KTX2；沒有（單檔版、轉碼器載入失敗）GLTFLoader 會自動改用備用圖
+  //   KTX2 轉碼失敗時 GLTFLoader 只會少掉那張貼圖（不會報錯中止）：數一下有貼圖的材質，少了就不用 KTX2 重讀一次
+  const k2 = location.protocol === 'file:' ? null : ktx2Loader();
+  const once = (useK2: boolean) => new Promise<THREE.Group>((res, rej) => { const gl = new GLTFLoader(); if (useK2 && k2) gl.setKTX2Loader(k2); gl.parse(buf, '', (g) => res(g.scene), rej); });
+  if (!k2 || !usesBasisu(buf)) return once(false);
+  return once(true).then((g) => {
+    const want = mapsWanted(buf), got = new Set<THREE.Material>();
+    g.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of (Array.isArray(m) ? m : m ? [m] : []) as THREE.MeshStandardMaterial[]) if (x.map) got.add(x); });
+    if (got.size >= want) return g;
+    console.warn(`KTX2 貼圖讀取失敗（${got.size}/${want}），模型改用 WebP 備用貼圖`);
+    return once(false);
+  });
+}
+/** GLB 的 JSON 區塊 */
+function glbJson(buf: ArrayBuffer): any { try { const v = new DataView(buf); const n = v.getUint32(12, true); return JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))); } catch { return {}; } }
+const usesBasisu = (buf: ArrayBuffer) => (glbJson(buf).extensionsUsed || []).includes('KHR_texture_basisu');
+/** 有顏色貼圖、而且有網格用到的材質數 */
+function mapsWanted(buf: ArrayBuffer) {
+  const j = glbJson(buf), used = new Set<number>();
+  for (const me of j.meshes || []) for (const p of me.primitives || []) if (p.material !== undefined) used.add(p.material);
+  return [...used].filter((i) => j.materials?.[i]?.pbrMetallicRoughness?.baseColorTexture).length;
 }
 
 /**

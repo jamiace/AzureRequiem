@@ -21,7 +21,7 @@ export interface WingSide { side: number; tipX: number; stations: WingStation[] 
 /** 沿弦向取樣的比例（0 = 前緣、1 = 後緣） */
 const CH = [0, 0.04, 0.1, 0.18, 0.28, 0.4, 0.54, 0.7, 0.85, 1];
 
-const EXCL = /^(stab|rud|canard)_/;
+const EXCL = /^(stab|rud|canard)_|^(Tail_Horizontal|Tail_Fin_Panel|Stabilator|Rudder)_/;      // 46.xx：可動模型（F-14／F-22／F-35）的尾翼零件名稱
 const TAIL_EXCL = (o: THREE.Object3D, root: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q && q !== root; q = q.parent) if (EXCL.test(q.name)) return true; return false; };
 
 class HeightField {

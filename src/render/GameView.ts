@@ -508,6 +508,7 @@ export class GameView {
       }
       case 'splash': this.fx.splash(e.pos); break;
       case 'launch': {
+        const om = this.models.get((e.owner as any)?.id); if (om?.onLaunch && (e.owner as any)?.def?.gltf) om.onLaunch();      // 46.xx：F-35 打開彈艙門
         const mesh = this.buildMissileMesh(!!(e.owner as any).ground);
         this.root.add(mesh); this.missiles.set(e.missile.id, mesh);
         break;

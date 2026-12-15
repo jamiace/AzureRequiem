@@ -48,6 +48,8 @@ for (const key of KEYS) {
   setSweep(0);
   const surfaces: { group: THREE.Object3D; kind: string; side: number }[] = [];
   for (const sf of (meta.surfaces || []) as { name: string; kind: string; side: number }[]) { const o = inst.getObjectByName(sf.name); if (o) surfaces.push({ group: o, kind: sf.kind, side: sf.side }); }
+  // 46.xx：可動模型（models.json 的 rig）的水平尾翼、方向舵，同 models.ts prepareGltf
+  for (const p of (meta.rig?.parts || []) as { name: string; role: string; side: number }[]) { if (p.role !== 'stab' && p.role !== 'rud') continue; const o = inst.getObjectByName(p.name); if (o) surfaces.push({ group: o, kind: p.role === 'stab' ? 'elev' : 'rud', side: p.side }); }
   const t0 = Date.now();
   const { list, tailMissing } = vaporEmittersFor(inst, wings, surfaces, 1);
   const ms = Date.now() - t0;

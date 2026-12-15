@@ -28,10 +28,12 @@ function texRefs(o: any, out: Set<number>) {
     else texRefs(v, out);
   }
 }
-function texSource(t: any): number | undefined {
-  const e = t.extensions || {};
-  for (const x of ['EXT_texture_webp', 'KHR_texture_basisu', 'EXT_texture_avif']) if (e[x] && typeof e[x].source === 'number') return e[x].source;
-  return t.source;
+/** 貼圖用到的圖：擴充格式（KTX2／WebP／AVIF）的圖，加上 source（46.xx：KTX2 的貼圖另附一張 WebP 備用圖，沒有轉碼器時用它，兩張都算用到） */
+function texSources(t: any): number[] {
+  const e = t.extensions || {}, out: number[] = [];
+  for (const x of ['EXT_texture_webp', 'KHR_texture_basisu', 'EXT_texture_avif']) if (e[x] && typeof e[x].source === 'number') out.push(e[x].source);
+  if (typeof t.source === 'number') out.push(t.source);
+  return out;
 }
 
 export function aircraftAssetTests(check: Check) {
@@ -63,7 +65,7 @@ export function aircraftAssetTests(check: Check) {
     const usedMesh = new Set<number>(); for (const n of nodes) if (typeof n.mesh === 'number') usedMesh.add(n.mesh);
     const usedMat = new Set<number>(); for (const mi of usedMesh) for (const p of meshes[mi]?.primitives || []) if (typeof p.material === 'number') usedMat.add(p.material);
     const usedTex = new Set<number>(); for (const mi of usedMat) texRefs(materials[mi], usedTex);
-    const usedImg = new Set<number>(); for (const ti of usedTex) { const s = texSource(textures[ti] || {}); if (typeof s === 'number') usedImg.add(s); }
+    const usedImg = new Set<number>(); for (const ti of usedTex) for (const s of texSources(textures[ti] || {})) usedImg.add(s);
     const lines: string[] = []; let extOk = true, refOk = true;
     images.forEach((im, i) => {
       let where: string;
@@ -76,6 +78,11 @@ export function aircraftAssetTests(check: Check) {
     check(`${def.id} 塗裝貼圖的外部檔都存在`, extOk);
     check(`${def.id} 內嵌貼圖的資料段都存在`, refOk);
     check(`${def.id} 至少有一張塗裝貼圖被機體網格用到`, usedImg.size > 0, `${usedImg.size}/${images.length}`);
+    const k2 = textures.filter((t) => t.extensions?.KHR_texture_basisu);
+    if (k2.length) {
+      check(`${def.id} KTX2 貼圖都附備用圖（沒有轉碼器時用，例如單檔版）`, k2.every((t) => typeof t.source === 'number' && /image\/(webp|png|jpeg)/.test(images[t.source]?.mimeType || '')) && !(j.extensionsRequired || []).includes('KHR_texture_basisu'), `${k2.length} 張`);
+      check(`${def.id} KTX2 貼圖的圖是 image/ktx2`, k2.every((t) => images[t.extensions.KHR_texture_basisu.source]?.mimeType === 'image/ktx2'));
+    }
     check(`${def.id} 每張貼圖都被機體網格用到`, images.every((_, i) => usedImg.has(i)), images.map((_, i) => i).filter((i: number) => !usedImg.has(i)).join(',') || '');
   }
 }
