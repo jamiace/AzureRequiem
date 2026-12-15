@@ -1,6 +1,7 @@
 // ⑦階段 a：分區視窗 uniform 的編碼（d03PhotoStream.syncZone）和著色器 d3ZTier 的解碼一致：
 //   在全圖抽樣的鏡頭位置，著色器版解出來的 9×9 格等級＝d03ZoneMeta 的代碼（1→0、2→1、3→2、0→0）。
 // 跑法：npx esbuild test/zone-test.ts --bundle --platform=node --outfile=<暫存>/z.cjs && node <暫存>/z.cjs
+declare const process: any;
 import * as THREE from 'three';
 import { photoStreamEnable, photoStreamUpdate, U_D3ZW, U_D3ZA, U_D3ZB, Z_WIN, zoneCodeAt } from '../src/render/d03PhotoStream';
 import { ZONE_X0, ZONE_Z0, ZONE_W, ZONE_H, ZONE_NC, ZONE_NR, ZONE_CODES } from '../src/world/d03ZoneMeta';

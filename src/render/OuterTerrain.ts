@@ -15,6 +15,8 @@ import { freeTexAfterUpload } from './freeCpu';
 import builtPng from '../../assets/terrain/d03/outer_built.png';
 import { SHIMEN, inShimen, SH_X0, SH_Z0, SH_X1, SH_Z1 } from '../world/d03Shimen';
 import { burnGroundPatch } from '../world/treeBurn';
+import { d03GroundOuter } from './d03Ground';
+import { FEITSUI_R } from '../world/d03Feitsui';
 
 /**
  * 46.07（導演：整張地圖都要細部）：第三關外圈（本體 ±64.8 km 以外、到 ±194.4 km）的細部地形畫面。
@@ -46,6 +48,20 @@ function hAt(GX: number, GZ: number): number {
   const i = Math.min(OUTER_NSB - 1, (cx / 600) | 0), j = Math.min(OUTER_NSB - 1, (cz / 600) | 0);
   const d = OUTER.sb.get(outerKey(i, j)); if (!d) return -60;
   return d[(cz - j * 600) * OUTER_N + (cx - i * 600)] * 0.5;
+}
+
+/**
+ * ⑦階段 b：外圈「畫出來的」地面高度（最細一級：72 m 一格，三角形切法同 rebuild：(GX+1, GZ)–(GX, GZ+1) 對角線），給 d03Ground 用
+ *   （樹、建築、機場、運動場貼地，和本體一樣照網格）。四個細部區裡（那裡由 Shimen03 畫）、整格在海面下（不畫）回傳 null
+ */
+export function outerDrawnY(x: number, z: number): number | null {
+  if ((SHIMEN.ready && inShimen(x, z)) || (KEELUNG_R.d.ready && KEELUNG_R.inside(x, z)) || (HSINCHU_R.d.ready && HSINCHU_R.inside(x, z)) || (FEITSUI_R.d.ready && FEITSUI_R.inside(x, z))) return null;
+  const fx = (x + OUTER_HALF) / OUTER_GRID, fz = (z + OUTER_HALF) / OUTER_GRID;
+  if (!(fx >= 0 && fz >= 0 && fx < 5400 && fz < 5400)) return null;
+  const GX = Math.floor(fx), GZ = Math.floor(fz), u = fx - GX, v = fz - GZ;
+  const ha = visualHeight(hAt(GX, GZ)), hd = visualHeight(hAt(GX + 1, GZ)), hb = visualHeight(hAt(GX, GZ + 1)), hc = visualHeight(hAt(GX + 1, GZ + 1));
+  if (ha <= 0 && hb <= 0 && hc <= 0 && hd <= 0) return null;
+  return u + v <= 1 ? ha + u * (hd - ha) + v * (hb - ha) : hc + (1 - u) * (hb - hc) + (1 - v) * (hd - hc);
 }
 
 export class OuterTerrain {
@@ -115,6 +131,7 @@ export class OuterTerrain {
   build(onSatDone?: () => void) {
     if (this.built || !OUTER.ready) return;
     this.built = true;
+    d03GroundOuter(outerDrawnY);      // ⑦階段 b：全圖都有「畫出來的」地面高度
     this.coastTex();
     if (U_D3FS.value) this.uFar.value = U_D3FS.value;
     for (const key of OUTER.keys) {

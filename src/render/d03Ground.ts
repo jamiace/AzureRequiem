@@ -7,7 +7,10 @@ import { D03, D03_FINE_BOX } from '../world/terrain';
 interface Patch { x0: number; z0: number; step: number; seg: number; y: Float32Array }
 const TILES = new Map<number, Patch>();
 let FINE: Patch | null = null;
-export function d03GroundReset() { TILES.clear(); FINE = null; }
+/** ⑦階段 b：外圈（本體以外）畫出來的地面（OuterTerrain 最細那一級的 72 m 網格，三角形內插；細部區、海上回傳 null）。外圈建好時登記 */
+let OUTER_Y: ((x: number, z: number) => number | null) | null = null;
+export function d03GroundOuter(f: ((x: number, z: number) => number | null) | null) { OUTER_Y = f; }
+export function d03GroundReset() { TILES.clear(); FINE = null; }      // OUTER_Y 不清：外圈資料只讀一次（本體重建時外圈不會重登記）
 /** WorldView 建好一塊地形時登記：x0、z0 是第 0 個頂點的世界座標，step 格距，seg 格數，y 是每個頂點的畫面高度（(seg+1)² 個，列優先：z 一列） */
 export function d03GroundRegister(fine: boolean, x0: number, z0: number, step: number, seg: number, y: Float32Array) {
   const p = { x0, z0, step, seg, y };
@@ -26,5 +29,7 @@ export function d03GroundY(x: number, z: number): number | null {
   if (FINE && x >= fb[0] && x <= fb[2] && z >= fb[1] && z <= fb[3]) return sample(FINE, x, z);
   const S = D03.tile * D03.grid, tx = Math.floor((x + D03.half) / S), tz = Math.floor((z + D03.half) / S);
   const p = TILES.get(tx * 100 + tz);
-  return p ? sample(p, x, z) : null;
+  if (p) return sample(p, x, z);
+  if (OUTER_Y && (Math.abs(x) > D03.half || Math.abs(z) > D03.half)) return OUTER_Y(x, z);
+  return null;
 }

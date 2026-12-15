@@ -49,6 +49,12 @@ def orig17():
             if m:
                 k = (int(m.group(1).replace('m', '-')), int(m.group(2).replace('m', '-')))
                 o.setdefault(k, os.path.join(d, f))
+    # 46.88 補圖：AZR_PATCH（同遊戲資料夾相對路徑的鏡像）裡有補好的版本就用它
+    P = os.environ.get('AZR_PATCH', '')
+    if P:
+        for k, v in o.items():
+            c = os.path.join(P, os.path.relpath(v, GAME))
+            if os.path.exists(c): o[k] = c
     return o
 
 def enc(lst, wk):
