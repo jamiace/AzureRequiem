@@ -5,6 +5,7 @@ import { Q_CELL, Q_T, Q_G, Q_GAIN } from '../world/d03Photo17Meta';
 import { PHOTO_T, PHOTO_G } from '../world/d03PhotoMeta';
 import { ZONE_X0, ZONE_Z0, ZONE_W, ZONE_H, ZONE_NC, ZONE_NR, ZONE_CODES } from '../world/d03ZoneMeta';
 import { AZR_FIX } from './azrFix';
+import { in05 } from '../world/d03Photo05';
 import { photoUploadPlan, fillRows, mipKindOf } from './photoMipFill';
 
 /**
@@ -217,6 +218,43 @@ function syncZone(cam: THREE.Vector3) {
 export function zoneCodeAt(x: number, z: number): number {
   const c = Math.floor((x - ZONE_X0) / ZONE_W), r = Math.floor((z - ZONE_Z0) / ZONE_H);
   return c >= 0 && r >= 0 && c < ZONE_NC && r < ZONE_NR ? ZONE_CODES.charCodeAt(r * ZONE_NC + c) - 48 : 0;
+}
+/** ⑦：分區格 (col, row) 的等級（0＝1.1 m、1＝2 m、2＝4 m 以上；沒有陸地、圖外＝0），和 syncZone 寫進 uniform 的一樣 */
+function zoneTierCR(c: number, r: number): number {
+  const z = c >= 0 && r >= 0 && c < ZONE_NC && r < ZONE_NR ? ZONE_CODES.charCodeAt(r * ZONE_NC + c) - 48 : 0;
+  return z === 2 ? 1 : z === 3 ? 2 : 0;
+}
+const smooth01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/**
+ * 46.89（運動場）移植到⑦：(x, z) 這一點 z17 層實際畫出來的最細 mip（可有小數），照著色器 d3Photo17 算：
+ *   max(塊的資料等級 q17Tier, 這一點所在 2 km 分區格的等級；較細的一側離交界 400 m 內逐漸夾到鄰格較粗的等級)。
+ *   著色器的分區表只有鏡頭附近 9×9 格，這裡查整張表（鏡頭附近兩者相同）。
+ */
+function photo17Lm(x: number, z: number): number {
+  const t0 = q17Tier(Math.floor(x / Q_CELL), Math.floor(z / Q_CELL));
+  const zqx = (x - ZONE_X0) / ZONE_W, zqz = (z - ZONE_Z0) / ZONE_H, zc = Math.floor(zqx), zr = Math.floor(zqz);
+  const rx = (zqx - zc) * ZONE_W, rz = (zqz - zr) * ZONE_H;
+  const z0 = zoneTierCR(zc, zr);
+  let zl = z0;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    if (di === 0 && dj === 0) continue;
+    const tn = zoneTierCR(zc + di, zr + dj);
+    if (tn <= z0) continue;
+    const ex = di < 0 ? rx : di > 0 ? ZONE_W - rx : 0, ez = dj < 0 ? rz : dj > 0 ? ZONE_H - rz : 0;
+    zl = Math.max(zl, tn + (z0 - tn) * smooth01(0, 400, Math.max(ex, ez)));
+  }
+  return Math.max(t0, zl);
+}
+/**
+ * 46.89（導演：運動場從空中看太清晰、和航照的品質差很多）：(x, z) 這一點航照的像素大小（真實公尺）。
+ *   0.5 m 區（in05，⑦仍以 PHOTO05_RUNS 凍結的九處為準）0.5；其他照 z17 層的最細 mip（photo17Lm）：等級 0／1／2 → 約 1／2／4 m
+ *   （z17 一個像素約 2 遊戲單位 ≈ 1 m；等級 2＝沒有 z17 資料或 4 m 以上分區，遠景層同樣 4 倍）。
+ *   回傳 [這一點最細的、z18 淡出後（z17 那一層）]；z18 只在鏡頭 R_FADE 內、z17 只在 Q_FADE 內（著色器依距離再換）。
+ *   清單（list.json）還沒讀到時 q17Tier 一律 2，回傳 4 m（那時著色器也還沒有航照，運動場用 SAT_RES）。
+ */
+export function photoTexelAt(x: number, z: number): [number, number] {
+  const r17 = (Q_CELL / (Q_T - 2 * Q_G)) * 2 ** photo17Lm(x, z) / 2;
+  return [in05(x, z) ? R_CELL / (PHOTO_T - 2 * PHOTO_G) / 2 : r17, r17];
 }
 
 let arr: THREE.CompressedArrayTexture | null = null, fmt = 0, nMip = 0, mipLen: number[] = [];

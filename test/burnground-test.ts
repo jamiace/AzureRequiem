@@ -23,7 +23,7 @@ interface Item { file: string; at: string; name: string; burn: boolean; why: str
 export const BURN_GROUND_INVENTORY: Item[] = [
   { file: 'render/WorldView.ts', at: "if (d3) sh.fragmentShader = (URB_DBG", name: '本體地形（第三關）', burn: true, why: '原本就有（color_fragment 之後）' },
   { file: 'render/WorldView.ts', at: "sh.uniforms.tD3FC = U_D3FC;", name: '遠景環 farRing03', burn: true, why: '地面' },
-  { file: 'render/SportsFields03.ts', at: 'const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2 - layer', name: '運動場（3 層）', burn: true, why: '貼地' },
+  { file: 'render/SportsFields03.ts', at: 'const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -2 - layer', name: '運動場（3 層）', burn: true, why: '貼地' },
   { file: 'render/Airports03.ts', at: 'const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3', name: '機場跑道、滑行道、停機坪', burn: true, why: '貼地' },
   { file: 'render/OuterRoads.ts', at: 'const m = this.mat = new THREE.MeshLambertMaterial(', name: '外圈道路／本體街道（含立體道路路面）', burn: true, why: '路面' },
   { file: 'render/OuterRoads.ts', at: 'this.matB = new THREE.MeshLambertMaterial(', name: '外圈道路的橋樑結構（大梁側面、橋墩）', burn: false, why: '結構物（和建築一樣只有核爆燻黑 nukeApply）' },
@@ -81,7 +81,11 @@ export function burnGroundTests(check: Check) {
     check(`${nm}：project_vertex 只出現一次（雲影外殼再接一次不會重複）`, (vs1.match(/#include <project_vertex>/g) || []).length === 1);
   };
   const sp = new SportsFields03(() => {});
-  (sp as any).mats.forEach((m: THREE.Material, i: number) => tryMat(`運動場第 ${i + 1} 層`, m, 'diffuseColor.rgb *= c;'));
+  (sp as any).mats.forEach((m: THREE.Material, i: number) => tryMat(`運動場第 ${i + 1} 層`, m, 'diffuseColor.rgb *= col;'));
+  // 46.89：運動場改成航照底色＋邊緣淡入（半透明），但要仍寫深度：VolumetricSky.adopt 只搬「半透明且不寫深度」的到特效圖層（雲之後才畫）
+  check('運動場：半透明但寫深度（留在一般圖層、雲之前畫）', (sp as any).mats.every((m: THREE.Material) => m.transparent && m.depthWrite && m.blending !== THREE.AdditiveBlending));
+  { const sh = lam(); ((sp as any).mats[0].onBeforeCompile as any)(sh, null);
+    check('運動場：底色取 d3Sat（和地形同一個航照）、有 tD3P／tD3S uniform', /d3Sat\(vSW\.xz\)/.test(sh.fragmentShader) && !!sh.uniforms.tD3P && !!sh.uniforms.tD3S && !!sh.uniforms.uD3QI); }
   const ap = new Airports03(() => {});
   tryMat('機場', (ap as any).mat, 'diffuseColor.rgb *= c;');
   check('焦土段沒有取樣器（各材質的取樣器數不變）', !/sampler/.test(BURN_GROUND_GLSL));

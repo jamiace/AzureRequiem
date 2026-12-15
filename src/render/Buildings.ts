@@ -25,7 +25,7 @@ import { outerInlandDist } from '../world/d03OuterWater';
 import { tunApproachDist } from '../world/d03TunApproach';
 import { d03GroundY } from './d03Ground';
 import { LOD_T, LOD_GLSL } from './lodFade';
-import { PHOTO05_RUNS } from '../world/d03PhotoMeta';
+import { in05 } from '../world/d03Photo05';
 import { Q_BOX } from '../world/d03Photo17Meta';
 import { structAdd } from '../world/meshCollider';
 import { DESTRUCT, DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS, DES_SCORCH_GLSL, HIT_DMG } from '../world/destruct';
@@ -69,15 +69,6 @@ const RDY_N = 256, RDY_O = 128;      // tLodRdy：建築塊格號 −128～127
 /** 基隆、新竹細部區（d03Keelung.ts、d03Hsinchu.ts 的 X0、Z0、TILE × NTX、NTZ）：國土測繪中心航照的市區，算等級 1 */
 const TIER1_EXTRA = [[64800, 2048, 64800 + 2048 * 7, 2048 + 2048 * 9], [-91136, 76800, -91136 + 2048 * 9, 76800 + 2048 * 9]];
 /** 46.53：(x, z) 的區域精緻度等級（0 = 0.5 m 高精度區、1 = 1.1 m 市區、2 = 其他） */
-/** 46.57：0.5 m 格的查表（列 → 該列各段 [起欄, 迄欄]），第一次用到時由 PHOTO05_RUNS 建 */
-let P05: Map<number, number[]> | null = null;
-function in05(x: number, z: number): boolean {
-  if (!P05) { P05 = new Map(); for (let k = 0; k < PHOTO05_RUNS.length; k += 3) { const a = P05.get(PHOTO05_RUNS[k]); if (a) a.push(PHOTO05_RUNS[k + 1], PHOTO05_RUNS[k + 2]); else P05.set(PHOTO05_RUNS[k], [PHOTO05_RUNS[k + 1], PHOTO05_RUNS[k + 2]]); } }
-  const a = P05.get(Math.floor((z + 194400) / 100)); if (!a) return false;
-  const c = Math.floor((x + 194400) / 100);
-  for (let k = 0; k < a.length; k += 2) if (c >= a[k] && c <= a[k + 1]) return true;
-  return false;
-}
 export function regionTier(x: number, z: number): number {
   if (in05(x, z)) return 0;
   if (x > Q_BOX[0] && x < Q_BOX[2] && z > Q_BOX[1] && z < Q_BOX[3]) return 1;
