@@ -835,7 +835,25 @@ vec4 nkSmoothLow(const ivec2 coord) {
           // 歷史位置剛好落在上一幀畫面最邊上 4 個像素內的，也當作沒有歷史（那幾行在上一幀本身就是剛轉進來、還沒累積的，讀過來會拉成直條紋）
           .replace(rj, `  vec2 nkM = uNkEdge > 0.5 ? texelSize * 4.0 : vec2(0.0);
   if (prevUv.x < nkM.x || prevUv.x > 1.0 - nkM.x || prevUv.y < nkM.y || prevUv.y > 1.0 - nkM.y) {
-    outputColor = (uNkEdge > 0.5 && ${capOk}) ? nkSmoothLow(coord) : currentColor;`);
+    outputColor = (uNkEdge > 0.5 && ${capOk}) ? nkSmoothLow(coord) : currentColor; gNkDbg = (uNkEdge > 0.5 && ${capOk}) ? 1.0 : 2.0;`)
+          // 46.90（導演：剛轉進畫面的雲仍有方格）：歷史的修剪範圍原本以「單一低解析度格子」為中心（整個 4×4 同值），
+          //   快速轉動時歷史常被修剪到範圍邊上 → 一格一格的方塊。修剪範圍的中心改用同樣的雙線性內插值（逐像素平滑）；
+          //   表面後方有雲的像素（雙邊重建處理過的）照舊用原本的格子，避免後方的雲滲到山或建築上
+          .replace(/varianceClipping\(colorBuffer, vUv, currentColor,/g, 'varianceClipping(colorBuffer, vUv, nkClipC(coord, currentColor),')
+          // 快速轉動時（每幀移動超過 8 個像素）歷史還沒累積好的雲會一顆顆的：依移動速度混入雙線性內插值（最多 60%），靜止時完全不影響
+          .replace('  outputColor = clippedColor;', `  outputColor = clippedColor;
+  if (uNkEdge > 0.5 && ${capOk}) outputColor = mix(outputColor, nkSmoothLow(coord), 0.6 * smoothstep(8.0, 48.0, length(velocity / texelSize)));`)
+          .replace('void temporalUpscale(', `vec4 nkClipC(const ivec2 coord, const vec4 c) { return (uNkEdge > 0.5 && ${capOk}) ? nkSmoothLow(coord) : c; }
+void temporalUpscale(`);
+        // 除錯（?clouddbg=1，只在本機測試用）：把每個像素走的路徑上色：綠＝沒歷史、平滑升頻；紅＝沒歷史、單格放大；藍＝歷史被大幅修剪（接近單格值）
+        if (/[?&]clouddbg=1(?:&|$)/.test(location.search)) {
+          const oc = '  outputColor = clippedColor;';
+          rm.fragmentShader = rm.fragmentShader.replace('uniform float uNkEdge;', 'uniform float uNkEdge;\nfloat gNkDbg = 0.0;')
+            .replace(oc, '  outputColor = clippedColor; if (length(clippedColor - historyColor) > 0.2 * length(historyColor) + 1e-3) gNkDbg = 3.0;');
+          const m0 = '  temporalUpscale(coord, lowResCoord, currentFrame, outputColor, outputShadowLength);';
+          rm.fragmentShader = rm.fragmentShader.replace(m0, m0 + '\n  if (gNkDbg > 0.5) outputColor = vec4(gNkDbg < 1.5 ? vec3(0.0, 1.0, 0.0) : gNkDbg < 2.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0), 1.0);');
+          console.log('[clouddbg]', rm.fragmentShader.includes(oc), rm.fragmentShader.includes('gNkDbg > 0.5'));
+        } else rm.fragmentShader = rm.fragmentShader.replace('uniform float uNkEdge;', 'uniform float uNkEdge;\nfloat gNkDbg = 0.0;');
         rm.uniforms.uNkEdge = CLOUD_EDGE_U; rm.needsUpdate = true;
       } else console.warn('雲的邊緣平滑升頻：找不到目標程式碼');
     } catch (e) { console.warn('雲的邊緣平滑升頻失敗', e); }

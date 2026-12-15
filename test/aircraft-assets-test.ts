@@ -43,7 +43,7 @@ export function aircraftAssetTests(check: Check) {
   const extraKeys = new Set([...(gm.match(/const EXTRA = \[([^\]]*)\]/)?.[1] || '').matchAll(/'(\w+)'/g)].map((m) => m[1]));
   const embedImports = new Set([...gm.matchAll(/assets\/models\/(\w+)\.glb'/g)].map((m) => m[1]));
   check('GltfModels 讀得到 EMBED／EXTRA 清單', embedKeys.size > 0 && extraKeys.size > 0, `EMBED ${[...embedKeys].join(',')}；EXTRA ${[...extraKeys].join(',')}`);
-  check('模型檔讀取路徑是 models/<key>.glb', /cachedBuffer\(`models\/\$\{k\}\.glb`\)/.test(gm));
+  check('模型檔讀取路徑是 models/<key>.glb（46.90 起拆檔版帶雜湊：models/<key>-<雜湊>.glb）', /cachedBuffer\(modelUrl\(k\)\)/.test(gm) && /'models\/' \+ \(MODEL_FILES\[k\] \|\| k \+ '\.glb'\)/.test(gm));
   check('模型檔讀取沒有會中止下載的逾時（cachedBuffer 不帶第二個參數）', !/cachedBuffer\(`[^`]*`\s*,/.test(gm));
   check('build.mjs 會把 assets/models 的 .glb 複製到 dist/models', /\.glb\$\/i\.test\(name\)/.test(fs.readFileSync(path.join(ROOT, 'build.mjs'), 'utf8')));
   const defs = [...AircraftRegistry.all(), UAV_DEF, RAVEN_DEF];

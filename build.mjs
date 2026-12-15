@@ -119,13 +119,23 @@ async function bundleSplit() {
   const modelSource = path.join(root, 'assets', 'models');
   const modelOutput = path.join(splitOut, 'models');
   fs.mkdirSync(modelOutput, { recursive: true });
+  // 46.90（導演：上線過程中玩家不能看到新舊混在一起）：模型檔名帶內容雜湊（models/f22-1a2b3c4d.glb），
+  //   上傳新版時舊的 index.html 仍讀舊檔名，換上新 index.html 才讀新檔
+  const modelFiles = {};
+  for (const name of fs.readdirSync(modelOutput)) if (/\.glb$/i.test(name)) fs.rmSync(path.join(modelOutput, name));   // 清掉上一次建置的舊模型檔
   for (const name of fs.readdirSync(modelSource)) {
-    if (/\.glb$/i.test(name) || name === 'CREDITS.md') fs.copyFileSync(path.join(modelSource, name), path.join(modelOutput, name));
+    if (name === 'CREDITS.md') fs.copyFileSync(path.join(modelSource, name), path.join(modelOutput, name));
+    else if (/\.glb$/i.test(name)) {
+      const buf = fs.readFileSync(path.join(modelSource, name));
+      const h = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10);
+      const out = name.replace(/\.glb$/i, '-' + h + '.glb');
+      fs.writeFileSync(path.join(modelOutput, out), buf); modelFiles[name.replace(/\.glb$/i, '')] = out;
+    }
   }
   const r = await esbuild.build({
     entryPoints: [path.join(root, 'src/main.ts')],
     bundle: true, format: 'iife', target: 'es2020', minify: !args.includes('--no-minify'),
-    write: false, plugins: [threeTargetFix, cloudNearFade, splitAssets], legalComments: 'none', outdir: splitOut, entryNames: 'bundle', assetNames: 'assets/[name]-[hash]', publicPath: '.',
+    write: false, plugins: [threeTargetFix, cloudNearFade, splitAssets], legalComments: 'none', outdir: splitOut, define: { __AZR_MODEL_FILES__: JSON.stringify(modelFiles) }, entryNames: 'bundle', assetNames: 'assets/[name]-[hash]', publicPath: '.',
     loader: { '.json': 'json', '.mp3': 'base64', '.jpg': 'file', '.png': 'file', '.webp': 'file', '.ktx2': 'file' },
   });
   // 45.32：KTX2 貼圖的轉碼器（three 附的 Basis 轉碼器），放在 assets/ 跟貼圖一起部署

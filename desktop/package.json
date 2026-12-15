@@ -1,0 +1,48 @@
+{
+  "name": "azure-requiem-desktop",
+  "productName": "Azure Requiem",
+  "version": "47.0.0",
+  "description": "Azure Requiem desktop shell",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.acehighlander.azurerequiem",
+    "productName": "Azure Requiem",
+    "files": [
+      "main.js",
+      "preload.js",
+      "loader.html",
+      "icon.png"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "icon.png",
+      "artifactName": "AzureRequiem-Setup-${version}.exe",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Azure Requiem",
+      "artifactName": "AzureRequiem-Setup.exe"
+    },
+    "compression": "maximum",
+    "electronLanguages": [
+      "zh-TW",
+      "en-US"
+    ],
+    "asar": true
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -321,6 +321,10 @@ export class Screens {
     ui.append(press, mwrap);      // 第 43.31 版：標題文字已經畫在背景圖裡，不再另外疊
     if (this.titleStage === 'press') { menuLayer.style.opacity = '0'; menuLayer.style.pointerEvents = 'none'; ui.append(catcher); }
     else { press.style.opacity = '0'; press.style.animation = 'none'; place(); }
+    // 47.00（導演：改成桌面程式）：網頁版在 Windows 電腦上顯示「下載桌面版」；手機、桌面程式裡不顯示
+    if (!coarseT && /Windows/.test(navigator.userAgent) && !/AzureRequiemDesktop/.test(navigator.userAgent) && location.protocol === 'https:') {
+      ui.append(h('a', { href: 'desktop/AzureRequiem-Setup.exe', download: '', style: 'position:absolute;top:2.2%;right:1.6%;z-index:5;padding:.5em 1.1em;font-size:clamp(12px,1.1vw,17px);letter-spacing:.12em;color:#e8f2ff;background:rgba(10,24,44,.72);border:1px solid rgba(120,190,255,.6);border-radius:3px;text-decoration:none;', onclick: (e: Event) => e.stopPropagation() }, '下載桌面版（Windows）'));
+    }
     // 鍵盤
     const onKey = (e: KeyboardEvent) => {
       if (this.current !== 'menu') return;

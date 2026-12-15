@@ -242,11 +242,15 @@ function prepare(root: THREE.Group, aircraft: boolean, keepTex = aircraft) {
  *   瀏覽器快取是空的（第一次開、改版後）又網路慢時，13 個模型同時下載很容易超過 12 秒。
  *   現在不設逾時、一直等到讀完；失敗（網路錯誤）就隔一下重讀，拆檔版最多 6 次，有內嵌的版本讀不到就直接用內嵌的。
  */
+// 46.90：拆檔版的模型檔名帶內容雜湊（build.mjs 產生對照表）；沒有對照表（單檔版、測試）時用原檔名
+declare const __AZR_MODEL_FILES__: Record<string, string> | undefined;
+const MODEL_FILES: Record<string, string> = typeof __AZR_MODEL_FILES__ !== 'undefined' ? __AZR_MODEL_FILES__ : {};
+export const modelUrl = (k: string) => 'models/' + (MODEL_FILES[k] || k + '.glb');
 export const MODEL_RETRY_MS = [1000, 2000, 4000, 8000, 15000];
 async function loadModelBuffer(k: string, mustLoad: boolean): Promise<ArrayBuffer | null> {
   const tries = mustLoad ? MODEL_RETRY_MS.length + 1 : 1;
   for (let i = 0; i < tries; i++) {
-    try { const b = await cachedBuffer(`models/${k}.glb`); if (b && b.byteLength) return b; } catch { /* 網路錯誤：重讀 */ }      // 第 42.13 版：本機有同一版就不重新下載
+    try { const b = await cachedBuffer(modelUrl(k)); if (b && b.byteLength) return b; } catch { /* 網路錯誤：重讀 */ }      // 第 42.13 版：本機有同一版就不重新下載
     if (i + 1 < tries) { console.warn(`模型 models/${k}.glb 讀取失敗，${MODEL_RETRY_MS[i] / 1000} 秒後重讀（第 ${i + 2} 次）`); await new Promise((r) => setTimeout(r, MODEL_RETRY_MS[i])); }
   }
   if (mustLoad) console.error('模型 models/' + k + '.glb 多次讀取失敗：這架飛機只能用備用外形');
@@ -305,7 +309,7 @@ export function loadExtraModels(): Promise<void> {
     if (extraState[k] === 'ok' || extraState[k] === 'loading') return;
     extraState[k] = 'loading';
     try {
-      const ab = await cachedBuffer(`models/${k}.glb`);      // 第 42.13 版：本機有同一版就不重新下載（Stingray 10 MB）
+      const ab = await cachedBuffer(modelUrl(k));      // 第 42.13 版：本機有同一版就不重新下載（Stingray 10 MB）
       if (!ab) throw new Error('找不到 models/' + k + '.glb');
       const g = await parse(ab);
       prepare(g, k === 'uav', k !== 'stingray'); applySkin();      // 46.70：UAV、RAVEN 1 也是機體，貼圖保留原圖
