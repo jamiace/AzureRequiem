@@ -29,14 +29,14 @@
 發布流程（每一版）：
 1. 改程式，`npm test`；colaudit-test 每次都跑。「多數戰鬥在 15 分鐘內分出勝負」從 45.68 起就失敗，不算回歸。
 2. `src\version.ts` 版號 +0.01（不管改多小；同一次交付內重建不再加），`node build.mjs`。
-4. `dist\index.html` 和新的 `dist\assets` 複製到部署資料夾。
-5. 用 `%TEMP%\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`assets_local\` 底下新加的檔傳到 R2：
+3. `dist\index.html` 和新的 `dist\assets` 複製到部署資料夾。
+4. 用 `%TEMP%\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`assets_local\` 底下新加的檔傳到 R2：
    `r2 object put azure-requiem/<相對路徑> --file <檔> --remote --content-type <類型>`
    類型：html→`text/html; charset=utf-8`、js→`text/javascript`、json→`application/json`、wasm→`application/wasm`、ktx2→`image/ktx2`、png→`image/png`、jpg→`image/jpeg`、webp→`image/webp`、glb→`model/gltf-binary`、mp3→`audio/mpeg`、ico→`image/x-icon`、其他→`application/octet-stream`。`index.html` 加 `--cache-control "no-cache"`。
-6. 驗證：`python -I tools\deploy-check.py` 全部通過（`models/CREDITS.md` 404 可以）；`https://acehighlander.com/azure_requiem/` 回 200、no-cache、版號是新的。
-7. 原始碼 commit（訊息寫版號），推上 GitHub `jamiace/AzureRequiem`（不 force push；推前確認沒有 >50 MB 的檔、token、金鑰、導演私人地址）。不要印出或存下任何 token。
-8. 做好、測過的改動直接上線，不用再問要不要合併。Google Drive 只有導演叫才上傳（「APP開發／蒼藍鎮魂曲」資料夾）。
-9. 每版上線用白話簡短回報：改了什麼、怎麼實測的、沒驗到什麼、哪些是【提案】。
+5. 驗證：`python -I tools\deploy-check.py` 全部通過（`models/CREDITS.md` 404 可以）；`https://acehighlander.com/azure_requiem/` 回 200、no-cache、版號是新的。
+6. 原始碼 commit（訊息寫版號），推上 GitHub `jamiace/AzureRequiem`（不 force push；推前確認沒有 >50 MB 的檔、token、金鑰、導演私人地址）。不要印出或存下任何 token。
+7. 做好、測過的改動直接上線，不用再問要不要合併。Google Drive 只有導演叫才上傳（「APP開發／蒼藍鎮魂曲」資料夾）。
+8. 每版上線用白話簡短回報：改了什麼、怎麼實測的、沒驗到什麼、哪些是【提案】。
 
 ## 3. 測試、截圖、效能
 
