@@ -498,6 +498,28 @@ bool d3TunnelCut(vec3 w, float sh) {
   return false;
 }
 `;
+/**
+ * d3Sat(世界 xz)：衛星底色＋國土測繪中心航照（線性），地形用的就是這個。
+ *   需要 tD3S、uD3SM、uD3G、tD3P、d3PhK 與 D03_PHOTO_STREAM_GLSL 在前面。46.89：運動場（SportsFields03）也用，和底下的地形取同一個顏色。
+ */
+export const D03_SAT_GLSL = `vec3 d3Sat(vec2 xz) {
+  // 45.98：2×2 塊（各塊多 16 像素重疊邊）；用世界座標的導數取 mipmap，跨塊的接縫不會跳到最模糊的那層。單張（手機）時 uD3SM = 0
+  vec2 q = step(vec2(0.0), xz) * uD3SM;
+  vec2 o = mix(vec2(-${D03_HALF.toFixed(1)}), q * ${D03_HALF.toFixed(1)} - ${(D03_HALF + SAT_G * SAT_PX).toFixed(3)}, uD3SM);
+  float span = mix(${(2 * D03_HALF).toFixed(1)}, ${(SAT_T * SAT_PX).toFixed(3)}, uD3SM);
+  vec2 uv = (xz - o) / span;
+  vec3 s = textureGrad(tD3S, vec3(uv, q.x + 2.0 * q.y), dFdx(xz) / span, dFdy(xz) / span).rgb;
+  // 46.16／46.24／46.57：國土測繪中心航照（遠景 4 m、z17 1.1／2.2 m、z18 0.5 m 分塊串流，見 d03PhotoStream）
+  s = d3PhotoAll(xz, s);
+  return s * uD3G.z;
+}
+`;
+/** 46.89：只要 d3Sat 的材質（運動場）：宣告＋航照串流＋d3Sat，搭配 d03SatUniforms */
+export const D03_SAT_ONLY_GLSL = `uniform highp sampler2DArray tD3S; uniform float uD3SM; uniform vec4 uD3G; uniform highp sampler2DArray tD3P;
+float d3PhK = 0.0;
+${D03_PHOTO_STREAM_GLSL}
+${D03_SAT_GLSL}`;
+export function d03SatUniforms(u: Record<string, THREE.IUniform>) { Object.assign(u, photoStreamUniforms()); u.tD3P = U_D3P; u.tD3S = U_D3S; u.uD3SM = U_D3SM; u.uD3G = U_D3G; }
 /** 46.27：本體裡的細部地形區（翡翠）範圍 [x0, z0, x1, z1]：細部網格建好後，本體地面在這個範圍內不畫（Shimen03 畫） */
 export const U_D3DB = { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) };
 export const D03_GEO_GLSL = `uniform vec4 uD3DB; uniform sampler2DArray tD3S; uniform float uD3SM; uniform sampler2DArray tD3P; uniform sampler2D tD3C; uniform vec4 uD3G;
@@ -659,18 +681,7 @@ ${D03_CRANE_GLSL}
 ${D03_TUNNEL_CUT_GLSL}
 float d3PhK = 0.0;      // 46.16：剛才那一點有多少是航照（0～1；地形著色器用來減掉程序鋪面）
 ${D03_PHOTO_STREAM_GLSL}
-vec3 d3Sat(vec2 xz) {
-  // 45.98：2×2 塊（各塊多 16 像素重疊邊）；用世界座標的導數取 mipmap，跨塊的接縫不會跳到最模糊的那層。單張（手機）時 uD3SM = 0
-  vec2 q = step(vec2(0.0), xz) * uD3SM;
-  vec2 o = mix(vec2(-${D03_HALF.toFixed(1)}), q * ${D03_HALF.toFixed(1)} - ${(D03_HALF + SAT_G * SAT_PX).toFixed(3)}, uD3SM);
-  float span = mix(${(2 * D03_HALF).toFixed(1)}, ${(SAT_T * SAT_PX).toFixed(3)}, uD3SM);
-  vec2 uv = (xz - o) / span;
-  vec3 s = textureGrad(tD3S, vec3(uv, q.x + 2.0 * q.y), dFdx(xz) / span, dFdy(xz) / span).rgb;
-  // 46.16／46.24／46.57：國土測繪中心航照（遠景 4 m、z17 1.1／2.2 m、z18 0.5 m 分塊串流，見 d03PhotoStream）
-  s = d3PhotoAll(xz, s);
-  return s * uD3G.z;
-}
-`;
+${D03_SAT_GLSL}`;
 export function d03GeoUniforms(u: Record<string, THREE.IUniform>) { u.uD3DB = U_D3DB; Object.assign(u, photoStreamUniforms()); u.tD3P = U_D3P; u.tD3S = U_D3S; u.uD3SM = U_D3SM; u.tD3C = U_D3C; u.uD3G = U_D3G; u.tD3R = U_D3R; u.tD3RT = U_D3RT; u.uD3MK = U_D3MK; u.uD3Lamp = U_D3LAMP; u.uD3CR = U_D3CR; u.uD3CRN = U_D3CRN; u.uD3CRB = U_D3CRB; u.uD3TA = U_D3TA; u.uD3TB = U_D3TB; u.uD3TC = U_D3TC; u.uD3TD = U_D3TD; }
 
 /** 第 45.26 版：遠景地形（±194.4 km）的底色與海岸距離場（每單位 48 m） */

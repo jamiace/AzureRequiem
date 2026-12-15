@@ -5,6 +5,8 @@ import { terrainHeightSigned, visualHeight } from '../world/terrain';
 import { setSportsMask } from '../world/d03SportsMask';
 import { perfRun } from '../world/perfLog';
 import { burnGroundPatch } from '../world/treeBurn';
+import { D03_SAT_ONLY_GLSL, d03SatUniforms } from './d03Tex';
+import { photoTexelAt, R_FADE, Q_FADE } from './d03PhotoStream';
 
 /**
  * 46.14（導演：福和國中、永和國中的建築跟操場要做出來）：大台北本體所有運動場的地面。
@@ -16,6 +18,7 @@ import { burnGroundPatch } from '../world/treeBurn';
  *   2.4 km 一塊，鏡頭 7 km 內分幀建立。
  */
 const CH = 2400, R_VIS = 7000, R_DROP = 9000, SUB = 20;
+const EDGE_CAP = 40;      // 46.89：邊界距離只需要到淡入寬度（真實公尺）
 interface SF { kind: number; cx: number; cz: number; ca: number; sa: number; hl: number; hw: number; p: [number, number, number]; layer: number; rings: Float32Array[] }
 let LOAD: Promise<SF[] | null> | null = null;
 export function loadSports(): Promise<SF[] | null> {
@@ -43,10 +46,10 @@ export function loadSports(): Promise<SF[] | null> {
   return LOAD;
 }
 
-const FRAG_HEAD = `varying vec4 vS; varying vec4 vK; varying vec3 vSW;
+const FRAG_HEAD = `varying vec4 vS; varying vec4 vK; varying vec3 vSW; varying vec3 vSE;
 float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(sHash(i), sHash(i + vec2(1.0, 0.0)), f.x), mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), f.x), f.y); }
-float sPx;
+float sPx; float sLineK = 0.92;
 // 距離 d 處、寬 w（真實公尺）的線；比像素細時變淡而不是閃
 float sL(float d, float w) { float fw = max(sPx, 1e-4); return clamp((max(w, fw) * 0.5 - abs(d)) / fw + 0.5, 0.0, 1.0) * min(1.0, w / fw); }
 float sBox(vec2 p, vec2 h) { vec2 q = abs(p) - h; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
@@ -55,10 +58,11 @@ float sIn(float d) { return clamp(0.5 - d / max(sPx, 1e-4), 0.0, 1.0); }
 vec2 sTile(vec2 p, vec2 h, vec2 c) { vec2 n = max(vec2(1.0), floor(h * 2.0 / c + 0.3)); vec2 t = h * 2.0 / n; return mod(p + h, t) - t * 0.5; }
 `;
 
-const FRAG_BODY = `
-{
+/** 46.89：程序花樣改成函式：px＝濾波寬度（真實公尺）。同一點用螢幕像素與航照像素各算一次，兩者的比值就是「比航照更細的細節」 */
+const FRAG_COL = `
+vec3 sportsCol(float px) {
   vec2 p = vS.xy; vec2 h = vS.zw; float kind = vK.x;
-  sPx = max(fwidth(p.x), fwidth(p.y));
+  sPx = px;
   float n1 = sNoise(vSW.xz * 0.3) * 0.5 + sNoise(vSW.xz * 0.05) * 0.5;
   vec3 c = vec3(0.4); vec3 W = vec3(0.92, 0.92, 0.9); float m = 0.0;
   if (kind < 0.5) {
@@ -197,8 +201,52 @@ const FRAG_BODY = `
     c = mix(c, vec3(0.45, 0.45, 0.43) * (0.9 + 0.15 * n1), aisle);
     c = mix(vec3(0.5, 0.5, 0.48), c, sIn(sBox(p, h - 1.0)));
   }
-  c = mix(c, W, clamp(m, 0.0, 1.0) * 0.92);
-  diffuseColor.rgb *= c;
+  c = mix(c, W, clamp(m, 0.0, 1.0) * sLineK);
+  return c;
+}
+`;
+
+/**
+ * 46.89（導演：空中看下來，操場類的東西太清晰，質感和周圍的航拍貼圖差很大，要修整、避免明顯看見品質與風格的差異）：
+ *   底色改成「這一點的航照」（d3Sat：和底下的地形取同一個顏色、同一級清晰度、同一個 mipmap），程序花樣只用來加「比航照更細」的細節：
+ *     cF＝依螢幕像素濾波的花樣、cC＝依航照像素（× RES_K）濾波的花樣，顏色 = 航照 × clamp(cF ÷ cC)。
+ *     螢幕像素比航照像素粗時 cF＝cC，比值 1：畫出來就是航照本身（高空看不到任何差別），這時整塊也淡成透明，直接看到底下的地形。
+ *     近看（像素比航照細）才多出白線、球場邊界等航照裡模糊掉的東西，亮度、彩度、色調都跟著航照（白線只是航照亮一點，不是純白）。
+ *   航照的清晰度：0.5 m 區／z17 等級來自每個頂點的 aE.yz（photoTexelAt），再依鏡頭距離換成較粗的一級（同 d3Photo18／d3Photo17 的淡出）；
+ *     這一點只有 10 m 衛星底色（航照還沒讀到、範圍外）時用 SAT_RES。
+ *   邊緣：aE.x＝離多邊形邊界的距離（真實公尺），在 max(FE_MIN, 清晰度 × FE_K) 內淡入，沒有硬邊（材質改成半透明、仍寫深度，留在一般圖層）。
+ *   近看加一層很細的顆粒（GR_AMP），航照放大後是平滑的，避免近處一片太乾淨。
+ *   沒有衛星底色（uD3G.y = 0，只在讀取前）：照舊畫程序顏色，但降彩度、白線淡一些。
+ *   核爆焦土（burnGroundPatch）照樣接在後面，作用在這個顏色上；底下的地形也一樣燒焦，淡入的邊緣看不出差別。
+ */
+const RES_K = 1.5;          // 【提案】航照實際清晰度 ≈ 像素 × 1.5（雙線性內插、壓縮）
+const SAT_RES = 12;         // 【提案】只有衛星底色時當作 12 m（Sentinel-2 10 m，遊戲裡一個像素約 8 m）
+const DET_K = 0.85;         // 【提案】細節比值的強度
+const RAT_LO = 0.6, RAT_HI = 1.5;      // 【提案】細節比值的上下限（白線最多比航照亮 1.5 倍）
+const FE_MIN = 1.5, FE_K = 1.5;        // 【提案】邊緣淡入寬度：至少 1.5 m，或航照清晰度 × 1.5
+const GR_AMP = 0.07;        // 【提案】近看顆粒的強度（±7%），像素小於 0.25 m 才有
+const f1 = (v: number) => v.toFixed(2);
+const FRAG_BODY = `
+{
+  float pxS = max(max(fwidth(vS.x), fwidth(vS.y)), 1e-4);
+  float dcS = length(vSW.xz - cameraPosition.xz);
+  float rP = mix(vSE.y, vSE.z, smoothstep(${f1(R_FADE - 700)}, ${f1(R_FADE)}, dcS));
+  rP = mix(rP, max(rP, 4.0), smoothstep(${f1(Q_FADE - 2000)}, ${f1(Q_FADE)}, dcS));
+  d3PhK = 0.0;
+  bool hasSat = uD3G.y > 0.5;
+  vec3 base = hasSat ? d3Sat(vSW.xz) : vec3(0.0);
+  float rE = mix(${f1(SAT_RES)}, rP, d3PhK) * ${f1(RES_K)};
+  sLineK = hasSat ? 0.92 : 0.55;
+  vec3 cF = sportsCol(pxS);
+  vec3 cC = sportsCol(max(pxS, rE));
+  float gr = (sNoise(vSW.xz * 1.37) + sNoise(vSW.xz * 2.71 + 17.3) - 1.0) * ${f1(GR_AMP)} * (1.0 - smoothstep(0.1, 0.25, pxS));
+  vec3 rat = mix(vec3(1.0), clamp((cF + 0.02) / (cC + 0.02), vec3(${f1(RAT_LO)}), vec3(${f1(RAT_HI)})), ${f1(DET_K)}) * (1.0 + gr);
+  vec3 col; float aS;
+  if (hasSat) { col = base * rat; aS = 1.0 - smoothstep(0.5, 1.0, pxS / rE); }
+  else { float lu = dot(cF, vec3(0.3, 0.55, 0.15)); col = mix(vec3(lu), cF, 0.7) * (1.0 + gr); aS = 1.0; }
+  aS *= smoothstep(0.0, max(${f1(FE_MIN)}, rE * ${f1(FE_K)}), vSE.x);
+  diffuseColor.rgb *= col;
+  diffuseColor.a *= aS;
 }`;
 
 export class SportsFields03 {
@@ -211,10 +259,12 @@ export class SportsFields03 {
   constructor(prep: (m: THREE.Material) => void) {
     this.group.name = 'sports03';
     for (let layer = 0; layer < 3; layer++) {
-      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2 - layer, polygonOffsetUnits: -4 - layer * 3 });
+      // 46.89：半透明（邊緣、高空淡成底下的地形）但仍寫深度：不會被 VolumetricSky.adopt 搬到特效圖層，照舊在雲之前畫
+      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -2 - layer, polygonOffsetUnits: -4 - layer * 3 });
       mat.onBeforeCompile = (sh) => {
-        sh.vertexShader = 'attribute vec4 aS; attribute vec4 aK; varying vec4 vS; varying vec4 vK; varying vec3 vSW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vS = aS; vK = aK; vSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = FRAG_HEAD + sh.fragmentShader.replace('#include <map_fragment>', FRAG_BODY);
+        d03SatUniforms(sh.uniforms);
+        sh.vertexShader = 'attribute vec4 aS; attribute vec4 aK; attribute vec3 aE; varying vec4 vS; varying vec4 vK; varying vec3 vSW; varying vec3 vSE;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vS = aS; vK = aK; vSE = aE; vSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = D03_SAT_ONLY_GLSL + FRAG_HEAD + FRAG_COL + sh.fragmentShader.replace('#include <map_fragment>', FRAG_BODY);
         burnGroundPatch(sh);      // 46.xx：核爆焦土（world/treeBurn.ts）
       };
       mat.customProgramCacheKey = () => 'sports03';
@@ -227,6 +277,7 @@ export class SportsFields03 {
     g0.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
     g0.setAttribute('aS', new THREE.Float32BufferAttribute(new Array(12).fill(0), 4));
     g0.setAttribute('aK', new THREE.Float32BufferAttribute(new Array(12).fill(0), 4));
+    g0.setAttribute('aE', new THREE.Float32BufferAttribute(new Array(9).fill(0), 3));
     for (const m of this.mats) { const w = new THREE.Mesh(g0, m); w.frustumCulled = false; w.name = 'sportsWarm'; this.group.add(w); }
   }
   private ensure() {
@@ -269,7 +320,7 @@ export class SportsFields03 {
     const gy = (x: number, z: number) => { const b = d03GroundY(x, z); return b !== null ? b : visualHeight(terrainHeightSigned(x, z)); };
     const grp = new THREE.Group();
     for (let layer = 0; layer < 3; layer++) {
-      const pos: number[] = [], S: number[] = [], K: number[] = [], idx: number[] = [];
+      const pos: number[] = [], S: number[] = [], K: number[] = [], E: number[] = [], idx: number[] = [];
       for (const f of list) {
         if (f.layer !== layer) continue;
         const lift = 0.5 + layer * 0.12;
@@ -278,6 +329,7 @@ export class SportsFields03 {
           pos.push(x, f.kind === 14 ? f.p[0] + 0.25 : gy(x, z) + lift, z);      // 14：屋頂（屋頂高由資料給）
           S.push(dx * f.ca + dz * f.sa, -dx * f.sa + dz * f.ca, f.hl, f.hw);
           K.push(f.kind, f.p[0], f.p[1], f.p[2]);
+          const tx = photoTexelAt(x, z); E.push(0, tx[0], tx[1]);      // 46.89：x（離邊界距離）等這一塊的頂點都建好再算
           return pos.length / 3 - 1;
         };
         const toV = (r: Float32Array) => { const a: THREE.Vector2[] = []; for (let k = 0; k < r.length; k += 2) a.push(new THREE.Vector2(r[k], r[k + 1])); if (THREE.ShapeUtils.isClockWise(a)) a.reverse(); return a; };
@@ -299,6 +351,21 @@ export class SportsFields03 {
           sub(a, ab, ca, d + 1); sub(ab, b, bc, d + 1); sub(ca, bc, c, d + 1); sub(ab, bc, ca, d + 1);
         };
         for (const t of tris) sub(base + t[0], base + t[1], base + t[2], 0);
+        // 46.89：每個頂點離多邊形邊界（外框與內洞）的距離（真實公尺，最多 EDGE_CAP），著色器邊緣淡入用。
+        //   大塊校園有上萬個頂點、幾百段邊：每段先用外擴 EDGE_CAP 的方框篩掉（離得遠的段不用算）
+        const C2 = EDGE_CAP * 2, seg: number[] = [];
+        for (const r of f.rings) { const n = r.length / 2; for (let a = 0, b = n - 1; a < n; b = a++) seg.push(r[b * 2], r[b * 2 + 1], r[a * 2], r[a * 2 + 1]); }
+        for (let v = base; v < pos.length / 3; v++) {
+          const px = pos[v * 3], pz = pos[v * 3 + 2]; let d2 = C2 * C2;
+          for (let k = 0; k < seg.length; k += 4) {
+            const ax = seg[k], az = seg[k + 1], bx = seg[k + 2], bz = seg[k + 3];
+            if (px < Math.min(ax, bx) - C2 || px > Math.max(ax, bx) + C2 || pz < Math.min(az, bz) - C2 || pz > Math.max(az, bz) + C2) continue;
+            const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
+            const t = L2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * ex + (pz - az) * ez) / L2)) : 0;
+            const dx = px - ax - ex * t, dz = pz - az - ez * t; d2 = Math.min(d2, dx * dx + dz * dz);
+          }
+          E[v * 3] = Math.sqrt(d2) / 2;
+        }
       }
       if (!idx.length) continue;
       for (let t = 0; t < idx.length; t += 3) {
@@ -310,6 +377,7 @@ export class SportsFields03 {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 4));
       g.setAttribute('aK', new THREE.Float32BufferAttribute(K, 4));
+      g.setAttribute('aE', new THREE.Float32BufferAttribute(E, 3));
       const nor = new Float32Array(pos.length); for (let i = 1; i < nor.length; i += 3) nor[i] = 1;
       g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       g.setIndex(idx); g.computeBoundingSphere();

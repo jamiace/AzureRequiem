@@ -8,6 +8,7 @@ import { PHOTO_URLS } from './d03PhotoUrls';
 import { AZR_FIX } from './azrFix';
 import { photoUploadPlan, fillRows, mipKindOf } from './photoMipFill';
 import { F_I0, F_J0, F_NI, F_NJ, F_URLS } from './d03PhotoFarUrls';
+import { in05 } from '../world/d03Photo05';
 
 /**
  * 46.24（導演：航照擴大到整張可見地圖，目標模擬飛行等級）：國土測繪中心正射影像分塊串流。
@@ -149,10 +150,19 @@ const OQ = new Map<string, string>(), OF = new Map<string, string>(), OP = new M
 export const outer17Count = () => OQ.size;
 
 /** z17 格 (i, j) 的等級：0＝1.1 m、1＝2.2 m、2＝4 m（只有遠景層）或沒有資料 */
-function q17Tier(i: number, j: number): number {
+export function q17Tier(i: number, j: number): number {
   const a = i - Q_I0, b = j - Q_J0;
   if (a >= 0 && b >= 0 && a < Q_NI && b < Q_NJ) { const t = Q_TIER.charCodeAt(b * Q_NI + a) - 48; return t === 1 ? 0 : t === 2 ? 1 : 2; }
   return OTIER.get(nm('q', i, j)) ?? 2;
+}
+/**
+ * 46.89（導演：運動場從空中看太清晰、和航照的品質差很多）：(x, z) 這一點航照的像素大小（真實公尺）。
+ *   0.5 m 區（in05）0.5；z17 等級 0／1／2 → 1／2／4（z17 一個像素 = 2 遊戲單位 = 1 m，郊區夾在 mip 1，遠景層 8 遊戲單位）。
+ *   回傳 [這一點最細的、z18 淡出後（z17 的等級）]；z18 只在鏡頭 R_FADE 內、z17 只在 Q_FADE 內（著色器依距離再換）。
+ */
+export function photoTexelAt(x: number, z: number): [number, number] {
+  const t = q17Tier(Math.floor(x / Q_CELL), Math.floor(z / Q_CELL)), r17 = (Q_CELL / (Q_T - 2 * Q_G)) * 2 ** t / 2;
+  return [in05(x, z) ? R_CELL / (PHOTO_T - 2 * PHOTO_G) / 2 : r17, r17];
 }
 const Z17 = mkStream(Q_W, Q_CELL, Q_T, 3, (i, j) => {
   const a = i - Q_I0, b = j - Q_J0;
