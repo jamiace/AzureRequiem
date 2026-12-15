@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 import { loadKtx2Raw } from './ktx2Tex';
 import { perfRun } from '../world/perfLog';
-import { Q_CELL, Q_T, Q_G, Q_I0, Q_J0, Q_NI, Q_NJ, Q_BOX, Q_GAIN } from '../world/d03Photo17Meta';
-import { Q_URLS, Q_TIER } from './d03Photo17Urls';
-import { PHOTO_CELLS, PHOTO_T, PHOTO_G } from '../world/d03PhotoMeta';
-import { PHOTO_URLS } from './d03PhotoUrls';
+import { Q_CELL, Q_T, Q_G, Q_GAIN } from '../world/d03Photo17Meta';
+import { PHOTO_T, PHOTO_G } from '../world/d03PhotoMeta';
+import { ZONE_X0, ZONE_Z0, ZONE_W, ZONE_H, ZONE_NC, ZONE_NR, ZONE_CODES } from '../world/d03ZoneMeta';
 import { AZR_FIX } from './azrFix';
 import { photoUploadPlan, fillRows, mipKindOf } from './photoMipFill';
-import { F_I0, F_J0, F_NI, F_NJ, F_URLS } from './d03PhotoFarUrls';
 
 /**
  * 46.24（導演：航照擴大到整張可見地圖，目標模擬飛行等級）：國土測繪中心正射影像分塊串流。
@@ -26,12 +24,23 @@ import { F_I0, F_J0, F_NI, F_NJ, F_URLS } from './d03PhotoFarUrls';
  *   - 4 m 山區、農地（以及所有陸地的遠景）：遠景層 f_*，16,128 m（4×4 個 z17 格）一塊 2048²，另一個 5×5 視窗；
  *       z17 視窗外（8 km 外）不再直接淡回 10 m 衛星底色，到約 30 km 才淡出。資料是 z17 的 mip 2（同一份顏色）。
  *   顯示卡記憶體：陣列 16＋25＋25＝66 層（原本 41 層），每層 2048² BC7 含 mip 約 5.6 MB → 多約 140 MB。
+ *
+ * ⑦階段 a（導演 2026-12-15「A 純門檻規則」：全圖一套分區，不分本體／外圈／細部區）：
+ *   - 分區：每 2 km 一格（src/world/d03ZoneMeta.ts，tools/d03_zone/zone_grid.py 由 ESA WorldCover 算）：建成區比例 ≥0.25 市區 1.1 m、≥0.06 郊區 2 m、其他陸地 4 m 以上。
+ *   - 所有塊（不分本體、外圈）只從 assets_local/photo_tiers/list.json 讀（tools/d03_zone/zone_tiers.py 產生），不再打包進遊戲；
+ *     讀不到清單（本機沒有 assets_local）就不開航照、維持衛星底色（不報錯、不黑地）。
+ *   - 每塊 z17 的資料等級＝它蓋到的陸地格最細的一級（資料夠細）；著色器再依「這一點所在的 2 km 格」的分區等級夾住最細的 mip
+ *     （鏡頭附近 9×9 格的等級放在 uniform，不多用取樣器），交界往較細的一側 400 m 漸變。所以每格畫出來的解析度＝分區。
+ *   - 原本本體的淡出框（Q_BOX）拿掉。細部區（石門、翡翠、基隆、新竹）的底色也由這裡畫（Shimen03 呼叫 d3PhotoAll）。
  */
 export const Q_W = 5, Q_SLOTS = Q_W * Q_W, Q_FADE = 8000;
 /** 46.57：x＝遠景層第一層、y＝遠景開關、z＝z17 開關 */
 export const U_D3QA = { value: new THREE.Vector4(0, 0, 0, 0) };
-/** 資料範圍 [x0, z0, x1, z1]（邊上淡出） */
-export const U_D3QB = { value: new THREE.Vector4(Q_BOX[0], Q_BOX[1], Q_BOX[2], Q_BOX[3]) };
+/** ⑦：分區視窗原點 (col, row)、開關 */
+export const U_D3ZW = { value: new THREE.Vector4(-99, -99, 0, 0) };
+/** ⑦：分區視窗 9×9 格的等級（每格 2 位元：0＝1.1 m、1＝2 m、2＝4 m 以上；沒有陸地＝0）。x、y、z、w、x、y、z、w 依序各 12 格 */
+export const U_D3ZA = { value: new THREE.Vector4(0, 0, 0, 0) };
+export const U_D3ZB = { value: new THREE.Vector4(0, 0, 0, 0) };
 /** 增益 rgb、z17 第一層 */
 export const U_D3QG = { value: new THREE.Vector4(Q_GAIN[0], Q_GAIN[1], Q_GAIN[2], 0) };
 /** z17 視窗原點 (i0, j0)、已載入位元（0–12、13–24） */
@@ -43,7 +52,8 @@ export const U_D3RI = { value: new THREE.Vector4(-99, -99, 0, 0) };
 /** 46.57：遠景視窗原點 (i0, j0)、已載入位元（0–12、13–24） */
 export const U_D3FI = { value: new THREE.Vector4(-99, -99, 0, 0) };
 /** 地形材質要掛的 uniform（本體 d03GeoUniforms、外圈 OuterTerrain 共用） */
-export const photoStreamUniforms = () => ({ uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QB: U_D3QB, uD3QG: U_D3QG, uD3QT: U_D3QT, uD3RI: U_D3RI, uD3FI: U_D3FI });
+export const photoStreamUniforms = () => ({ uD3QI: U_D3QI, uD3QA: U_D3QA, uD3QG: U_D3QG, uD3QT: U_D3QT, uD3RI: U_D3RI, uD3FI: U_D3FI, uD3ZW: U_D3ZW, uD3ZA: U_D3ZA, uD3ZB: U_D3ZB });
+export const Z_WIN = 9;
 
 export const R_W = 4, R_SLOTS = R_W * R_W, R_CELL = PHOTO_T - 2 * PHOTO_G, R_FADE = 3000;
 export const F_W = 5, F_SLOTS = F_W * F_W, F_CELL = Q_CELL * 4, F_FADE = 31000;
@@ -53,7 +63,7 @@ const QG_ = Q_G * Q_CELL / (Q_T - 2 * Q_G), QSPAN = Q_T * Q_CELL / (Q_T - 2 * Q_
 const FG_ = Q_G * F_CELL / (Q_T - 2 * Q_G), FSPAN = Q_T * F_CELL / (Q_T - 2 * Q_G);
 /** 放在 d3Sat 前（需要 tD3P、d3PhK）。d3PhotoAll(xz, s)：遠景 4 m → z17／郊區 → z18，依序蓋上去 */
 export const D03_PHOTO_STREAM_GLSL = `
-uniform vec4 uD3QI; uniform vec4 uD3QA; uniform vec4 uD3QB; uniform vec4 uD3QG; uniform vec4 uD3QT; uniform vec4 uD3RI; uniform vec4 uD3FI;
+uniform vec4 uD3QI; uniform vec4 uD3QA; uniform vec4 uD3QG; uniform vec4 uD3QT; uniform vec4 uD3RI; uniform vec4 uD3FI; uniform vec4 uD3ZW; uniform vec4 uD3ZA; uniform vec4 uD3ZB;
 float d3Bit(vec4 U, float sl) { float bits = sl < 12.5 ? U.z : U.w, b = sl < 12.5 ? sl : sl - 13.0; return mod(floor(bits / exp2(b)), 2.0); }
 // 46.57：z17 視窗內某格的等級（0、1、2）；視窗外回傳 -1
 float d3QTier(vec2 c) {
@@ -61,6 +71,15 @@ float d3QTier(vec2 c) {
   if (w.x < 0.0 || w.y < 0.0 || w.x > ${f1(Q_W - 0.5)} || w.y > ${f1(Q_W - 0.5)}) return -1.0;
   vec2 m = mod(c, ${f1(Q_W)}); float sl = m.x + ${f1(Q_W)} * m.y;
   float v = sl < 11.5 ? uD3QT.x : (sl < 23.5 ? uD3QT.y : uD3QT.z), b = sl < 11.5 ? sl : (sl < 23.5 ? sl - 12.0 : 0.0);
+  return mod(floor(v / exp2(2.0 * b)), 4.0);
+}
+// ⑦：分區格 zc（整數 col、row）的等級（0、1、2）；視窗外或沒開回傳 -1
+float d3ZTier(vec2 zc) {
+  vec2 w = zc - uD3ZW.xy;
+  if (uD3ZW.z < 0.5 || w.x < 0.0 || w.y < 0.0 || w.x > ${f1(Z_WIN - 0.5)} || w.y > ${f1(Z_WIN - 0.5)}) return -1.0;
+  float k = w.x + ${f1(Z_WIN)} * w.y, sq = floor(k / 12.0), b = k - 12.0 * sq;
+  vec4 U = sq < 3.5 ? uD3ZA : uD3ZB; float s4 = sq < 3.5 ? sq : sq - 4.0;
+  float v = s4 < 0.5 ? U.x : (s4 < 1.5 ? U.y : (s4 < 2.5 ? U.z : U.w));
   return mod(floor(v / exp2(2.0 * b)), 4.0);
 }
 // 46.57：取樣最細只到 exp2(lm) 個像素（兩個方向的導數各自放大到至少這麼長，非等向過濾也不會讀到更細的層）
@@ -82,7 +101,6 @@ vec3 d3PhotoFar(vec2 xz, vec3 s, float dc) {
 }
 vec3 d3Photo17(vec2 xz, vec3 s, float dc) {
   if (uD3QA.z < 0.5 || dc > ${f1(Q_FADE)}) return s;
-  if (xz.x < uD3QB.x || xz.y < uD3QB.y || xz.x > uD3QB.z || xz.y > uD3QB.w) return s;
   vec2 c = floor(xz / ${f1(Q_CELL)});
   float t0 = d3QTier(c);
   if (t0 < 0.0) return s;
@@ -90,18 +108,25 @@ vec3 d3Photo17(vec2 xz, vec3 s, float dc) {
   float sl = m.x + ${f1(Q_W)} * m.y;
   if (d3Bit(uD3QI, sl) < 0.5) return s;
   vec2 r = xz - c * ${f1(Q_CELL)};
-  // 46.57：等級交界：較細的一側在 400 m 內逐漸夾到鄰格的等級（鄰格看視窗裡的等級表，不管有沒有載入）
+  // ⑦：最細的 mip 由這一點所在的 2 km 分區格決定；等級交界：較細的一側在 400 m 內逐漸夾到鄰格的等級。
+  //   塊本身的資料等級 t0 只當下限（資料不會比分區粗；萬一缺資料仍照資料）
   float lm = t0;
-  for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) {
-    if (di == 0 && dj == 0) continue;
-    float tn = d3QTier(c + vec2(float(di), float(dj)));
-    if (tn <= t0) continue;
-    float ex = di < 0 ? r.x : (di > 0 ? ${f1(Q_CELL)} - r.x : 0.0), ez = dj < 0 ? r.y : (dj > 0 ? ${f1(Q_CELL)} - r.y : 0.0);
-    lm = max(lm, mix(tn, t0, smoothstep(0.0, 400.0, max(ex, ez))));
+  vec2 zq = (xz - vec2(${ZONE_X0.toFixed(3)}, ${ZONE_Z0.toFixed(3)})) / vec2(${ZONE_W.toFixed(4)}, ${ZONE_H.toFixed(4)}), zc = floor(zq);
+  float z0 = d3ZTier(zc);
+  if (z0 >= 0.0) {
+    vec2 zr = (zq - zc) * vec2(${ZONE_W.toFixed(4)}, ${ZONE_H.toFixed(4)});
+    float zl = z0;
+    for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) {
+      if (di == 0 && dj == 0) continue;
+      float tn = d3ZTier(zc + vec2(float(di), float(dj)));
+      if (tn <= z0) continue;
+      float ex = di < 0 ? zr.x : (di > 0 ? ${ZONE_W.toFixed(4)} - zr.x : 0.0), ez = dj < 0 ? zr.y : (dj > 0 ? ${ZONE_H.toFixed(4)} - zr.y : 0.0);
+      zl = max(zl, mix(tn, z0, smoothstep(0.0, 400.0, max(ex, ez))));
+    }
+    lm = max(lm, zl);
   }
   vec3 p = d3TexMin(vec3((r + ${QG_.toFixed(3)}) / ${QSPAN.toFixed(3)}, uD3QG.w + sl), dFdx(xz) / ${QSPAN.toFixed(3)}, dFdy(xz) / ${QSPAN.toFixed(3)}, lm);
-  float e = min(min(xz.x - uD3QB.x, uD3QB.z - xz.x), min(xz.y - uD3QB.y, uD3QB.w - xz.y));
-  float f = smoothstep(0.0, 450.0, e) * (1.0 - smoothstep(${f1(Q_FADE - 2000)}, ${f1(Q_FADE)}, dc)) * smoothstep(0.0004, 0.002, p.r + p.g + p.b);
+  float f = (1.0 - smoothstep(${f1(Q_FADE - 2000)}, ${f1(Q_FADE)}, dc)) * smoothstep(0.0004, 0.002, p.r + p.g + p.b);
   d3PhK += f * (1.0 - d3PhK);
   return mix(s, p * uD3QG.rgb, f);
 }
@@ -140,67 +165,66 @@ const pmod = (a: number, w: number) => ((a % w) + w) % w;      // 負格號（�
 const nm = (p: string, i: number, j: number) => `${p}_${i}_${j}`.replace(/-/g, 'm');
 
 /**
- * 46.39：外圈（本體格子以外）的航照放在遊戲資料夾的 assets_local/（不進 git，只在導演本機）；有 list.json 才用，讀不到就只有本體。
- * 46.57：分級後的外圈航照在 assets_local/photo_tiers/：list.json 的 q（1.1 m）、r（2.2 m）、f（遠景 4 m）、p（0.5 m z18）。
- *   沒有這個資料夾時退回舊的 photo17o（全部當 1.1 m）。
+ * ⑦階段 a：全圖的航照塊（不分本體、外圈）都在 assets_local/photo_tiers/：list.json 的 q（1.1 m）、r（2 m）、f（遠景 4 m）、p（0.5 m z18）。
+ *   （46.39～46.57 本體的塊打包進遊戲、外圈的放這裡、讀到外圈清單才把淡出框放大到全圖；46.39 的 photo17o 退回路徑也拿掉）
  */
-export const OUTER_TIERS_DIR = './assets_local/photo_tiers/', OUTER17_DIR = './assets_local/photo17o/';
-const OQ = new Map<string, string>(), OF = new Map<string, string>(), OP = new Map<string, string>(), OTIER = new Map<string, number>();
-export const outer17Count = () => OQ.size;
+export const PHOTO_DIR = './assets_local/photo_tiers/';
+const QU = new Map<number, string>(), QTIER = new Map<number, number>(), FU = new Map<number, string>(), PU = new Map<number, string>();
+const ijOf = (n: string) => { const a = n.slice(2).replace(/m/g, '-').split('_'); return KEY(+a[0], +a[1]); };
 
-/** z17 格 (i, j) 的等級：0＝1.1 m、1＝2.2 m、2＝4 m（只有遠景層）或沒有資料 */
-function q17Tier(i: number, j: number): number {
-  const a = i - Q_I0, b = j - Q_J0;
-  if (a >= 0 && b >= 0 && a < Q_NI && b < Q_NJ) { const t = Q_TIER.charCodeAt(b * Q_NI + a) - 48; return t === 1 ? 0 : t === 2 ? 1 : 2; }
-  return OTIER.get(nm('q', i, j)) ?? 2;
-}
-const Z17 = mkStream(Q_W, Q_CELL, Q_T, 3, (i, j) => {
-  const a = i - Q_I0, b = j - Q_J0;
-  if (a >= 0 && b >= 0 && a < Q_NI && b < Q_NJ) return Q_URLS[b * Q_NI + a] || undefined;
-  return OQ.get(nm('q', i, j));
-}, U_D3QI);
-
+/** z17 格 (i, j) 的資料等級：0＝1.1 m、1＝2 m、2＝沒有（只有遠景層） */
+function q17Tier(i: number, j: number): number { return QTIER.get(KEY(i, j)) ?? 2; }
+const Z17 = mkStream(Q_W, Q_CELL, Q_T, 3, (i, j) => QU.get(KEY(i, j)), U_D3QI);
 /** z18（0.5 m）：塊 (i, j) 左上角 = (i × 2016 − 16, j × 2016 − 16) */
-const R_MAP = new Map<number, string>();
-PHOTO_URLS.forEach((u, k) => { if (u) R_MAP.set(KEY(PHOTO_CELLS[2 * k], PHOTO_CELLS[2 * k + 1]), u); });
-const Z18 = mkStream(R_W, R_CELL, PHOTO_T, 3, (i, j) => R_MAP.get(KEY(i, j)) ?? OP.get(nm('p', i, j)), U_D3RI);
-
+const Z18 = mkStream(R_W, R_CELL, PHOTO_T, 3, (i, j) => PU.get(KEY(i, j)), U_D3RI);
 /** 46.57：遠景（4 m）：塊 (i, j) 管 [i × 16128, (i + 1) × 16128) */
-const ZF = mkStream(F_W, F_CELL, Q_T, 2, (i, j) => {
-  const a = i - F_I0, b = j - F_J0;
-  if (a >= 0 && b >= 0 && a < F_NI && b < F_NJ && F_URLS[b * F_NI + a]) return F_URLS[b * F_NI + a];
-  return OF.get(nm('f', i, j));
-}, U_D3FI);
+const ZF = mkStream(F_W, F_CELL, Q_T, 2, (i, j) => FU.get(KEY(i, j)), U_D3FI);
 const ALL = [Z18, Z17, ZF];
 
-let outerAsked = false;
-function loadOuterList() {
-  if (outerAsked || typeof fetch === 'undefined') return; outerAsked = true;
-  const wide = () => { U_D3QB.value.set(-194400, -194400, 194400, 194400); for (const S of ALL) { S.lastT = 0; if (S.wi0 > -99) syncBits(S); } };
-  const old = () => fetch(OUTER17_DIR + 'list.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
-    const c: string[] = j && Array.isArray(j.cells) ? j.cells : [];
-    if (!c.length) return;
-    for (const n of c) { OQ.set(n, OUTER17_DIR + n + '.ktx2'); OTIER.set(n, 0); }
-    wide();
-  }).catch(() => { /* 沒有本機外圈航照：照舊 */ });
-  fetch(OUTER_TIERS_DIR + 'list.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
-    if (!j || !Array.isArray(j.q)) { void old(); return; }
-    for (const n of j.q as string[]) { OQ.set(n, OUTER_TIERS_DIR + n + '.ktx2'); OTIER.set(n, 0); }
-    for (const n of (j.r || []) as string[]) { const q = 'q' + n.slice(1); OQ.set(q, OUTER_TIERS_DIR + n + '.ktx2'); OTIER.set(q, 1); }
-    for (const n of (j.f || []) as string[]) OF.set(n, OUTER_TIERS_DIR + n + '.ktx2');
-    for (const n of (j.p || []) as string[]) OP.set(n, OUTER_TIERS_DIR + n + '.ktx2');
-    wide();
-  }).catch(() => { void old(); });
+let listP: Promise<string | null> | null = null;
+/** 讀 list.json（只讀一次）；回傳一塊 2048² 樣本的網址（d03Tex 用來決定壓縮格式、建貼圖陣列），讀不到回傳 null（維持衛星底色） */
+export function photoStreamList(): Promise<string | null> {
+  if (listP) return listP;
+  if (typeof fetch === 'undefined') return (listP = Promise.resolve(null));
+  listP = fetch(PHOTO_DIR + 'list.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (!j || !Array.isArray(j.q)) return null;
+    for (const n of j.q as string[]) { const k = ijOf(n); QU.set(k, PHOTO_DIR + n + '.ktx2'); QTIER.set(k, 0); }
+    for (const n of (j.r || []) as string[]) { const k = ijOf(n); QU.set(k, PHOTO_DIR + n + '.ktx2'); QTIER.set(k, 1); }
+    for (const n of (j.f || []) as string[]) FU.set(ijOf(n), PHOTO_DIR + n + '.ktx2');
+    for (const n of (j.p || []) as string[]) PU.set(ijOf(n), PHOTO_DIR + n + '.ktx2');
+    for (const S of ALL) { S.lastT = 0; if (S.wi0 > -99) syncBits(S); }
+    const s = (j.q as string[])[0] ?? (j.p || [])[0] ?? (j.f || [])[0];
+    return s ? PHOTO_DIR + s + '.ktx2' : null;
+  }).catch(() => null);
+  return listP;
+}
+
+/** ⑦：鏡頭附近 9×9 個 2 km 分區格的等級 → uniform（著色器 d3ZTier） */
+let zc0 = -999, zr0 = -999;
+function syncZone(cam: THREE.Vector3) {
+  const c0 = Math.floor((cam.x - ZONE_X0) / ZONE_W) - (Z_WIN >> 1), r0 = Math.floor((cam.z - ZONE_Z0) / ZONE_H) - (Z_WIN >> 1);
+  if (c0 === zc0 && r0 === zr0) return;
+  zc0 = c0; zr0 = r0;
+  const v = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let k = 0; k < Z_WIN * Z_WIN; k++) {
+    const c = c0 + (k % Z_WIN), r = r0 + Math.floor(k / Z_WIN);
+    const z = c >= 0 && r >= 0 && c < ZONE_NC && r < ZONE_NR ? ZONE_CODES.charCodeAt(r * ZONE_NC + c) - 48 : 0;
+    v[Math.floor(k / 12)] += (z === 2 ? 1 : z === 3 ? 2 : 0) * 4 ** (k % 12);
+  }
+  U_D3ZA.value.set(v[0], v[1], v[2], v[3]); U_D3ZB.value.set(v[4], v[5], v[6], v[7]); U_D3ZW.value.set(c0, r0, 1, 0);
+}
+/** 測試用：(x, z) 所在分區格的代碼（0 沒有陸地、1 市區、2 郊區、3 4 m 以上） */
+export function zoneCodeAt(x: number, z: number): number {
+  const c = Math.floor((x - ZONE_X0) / ZONE_W), r = Math.floor((z - ZONE_Z0) / ZONE_H);
+  return c >= 0 && r >= 0 && c < ZONE_NC && r < ZONE_NR ? ZONE_CODES.charCodeAt(r * ZONE_NC + c) - 48 : 0;
 }
 
 let arr: THREE.CompressedArrayTexture | null = null, fmt = 0, nMip = 0, mipLen: number[] = [];
 
 /** 第三關電腦版才開（手機貼圖記憶體不夠） */
 export function photoStreamEnable(ok: boolean) {
-  Z17.on = ok && Q_NI * Q_NJ > 0;
-  Z18.on = ZF.on = ok;
-  if (ok) loadOuterList();
-  return Z17.on || Z18.on || ZF.on;
+  Z17.on = Z18.on = ZF.on = ok;
+  return ok;
 }
 /** 共用陣列總層數：z18 視窗＋z17 視窗＋遠景視窗 */
 export const photoStreamSlots = () => (Z18.on ? R_SLOTS : 0) + (Z17.on ? Q_SLOTS : 0) + (ZF.on ? F_SLOTS : 0);
@@ -355,6 +379,7 @@ function update(S: Stream, cam: THREE.Vector3, force = false, done?: () => void)
 
 /** 每幀呼叫（WorldView）；force＋done：出擊前讀取畫面等 z18、z17、遠景視窗都到齊 */
 export function photoStreamUpdate(cam: THREE.Vector3, force = false, done?: () => void) {
+  if (Z17.on) syncZone(cam);
   if (!done) { perfRun('photo.pump', pumpJobs); for (const S of ALL) update(S, cam, force); return; }
   let n = ALL.length; const one = () => { if (--n === 0) done(); };
   for (const S of ALL) update(S, cam, force, one);

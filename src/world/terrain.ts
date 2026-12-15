@@ -4,12 +4,14 @@ import { flattenReservoirs } from './d03ResFlat';
 import { perfRun } from './perfLog';
 import { COMMON } from '../data/common';
 import { tunnelAt, tunnelCeil, tunnelOnBore, tunnelOpenLen } from './tunnel';
-import { outerHeightSigned } from './d03Outer';
+import { outerBase72 } from './d03Outer';
+import { SHIMEN_R } from './d03Shimen';
 import { shimenCover } from './d03Shimen';
 import { FEITSUI_R } from './d03Feitsui';
 import { KEELUNG_R } from './d03Keelung';
 import { HSINCHU_R } from './d03Hsinchu';
-const FEITSUI_D = FEITSUI_R.d;
+/** ⑦階段 b：四個 8 m 細部區（不重疊；各自邊上 400 m 漸變回 72 m 底圖）。翡翠在本體裡、其他三個在外圈，查法相同 */
+const DETAIL_REGIONS = [FEITSUI_R, SHIMEN_R, KEELUNG_R, HSINCHU_R];
 import { clamp, smooth } from '../core/math';
 import { ISLAND_HM, IslandHM } from './islandData';
 import islandsBin from '../../assets/terrain/islands.bin';
@@ -202,19 +204,26 @@ export function visualHeight(h: number): number {
   return h + 1.5 + 12.5 * s;
 }
 
+/**
+ * ⑦階段 b：第三關全圖 72 m 底圖（含海面下）：本體 ±64.8 km 查本體方塊（islands_d03.bin），外面查外圈大塊（d03_outer.bin 第 2 版，已離線修正）。
+ *   兩份都在同一套 72 m 格點上（−194,400 + 72·k），內插方法相同，所以交界上沒有落差。外圈還沒讀好或沒有資料回傳 NaN
+ */
+export function d03Base72(x: number, z: number): number {
+  const M = D03_META, S = M.tile * M.grid, tx = Math.floor((x + M.half) / S), tz = Math.floor((z + M.half) / S);
+  if (tx < 0 || tz < 0 || tx >= M.nt || tz >= M.nt) return outerBase72(x, z);
+  const i = D03_TILE![tz * M.nt + tx];
+  return i < 0 ? SEA_FLOOR : sampleIsland(i, x - ISLANDS[i].x, z - ISLANDS[i].z);
+}
 /** 世界座標 (x,z) 含海面下的高度（負值 = 海底），只給畫面網格用 */
 export function terrainHeightSigned(x: number, z: number): number {
   if (D03_TILE) {
     // 第 45.25 版：第三關直接查方塊（相鄰方塊共用邊上的格點，落在哪一塊都一樣）；港口一帶用 18 m 的細格
     const fb = D03_FINE_BOX;
     if (D03_FINE && x >= fb[0] && x <= fb[2] && z >= fb[1] && z <= fb[3]) return sampleFine(x, z);
-    const M = D03_META, S = M.tile * M.grid, tx = Math.floor((x + M.half) / S), tz = Math.floor((z + M.half) / S);
-    // 46.07：本體以外是外圈的細部地形（d03Outer.ts，讀好之前、沒有陸地的大塊仍是海底）
-    if (tx < 0 || tz < 0 || tx >= M.nt || tz >= M.nt) { const o = outerHeightSigned(x, z); return o === o ? o : SEA_FLOOR; }
-    const i = D03_TILE[tz * M.nt + tx];
-    const hb = i < 0 ? SEA_FLOOR : sampleIsland(i, x - ISLANDS[i].x, z - ISLANDS[i].z);
-    // 46.27：翡翠細部區（8 m，內政部 DTM）：邊上 400 m 漸變回本體
-    if (FEITSUI_D.ready && FEITSUI_R.inside(x, z)) { const w = FEITSUI_R.weight(x, z); if (w > 0) return hb + (FEITSUI_R.raw(x, z) - hb) * w; }
+    // ⑦階段 b：一條路：全圖 72 m 底圖（本體方塊或外圈大塊，同一套格點、同樣雙線性內插）→ 8 m 細部區（邊上漸變）
+    const hb = d03Base72(x, z);
+    if (hb !== hb) return SEA_FLOOR;      // 外圈還沒讀好、沒有陸地的大塊：海底（細部區也等外圈讀好）
+    for (const R of DETAIL_REGIONS) if (R.d.ready && R.inside(x, z)) { const w = R.weight(x, z); if (w > 0) return hb + (R.raw(x, z) - hb) * w; }
     return hb;
   }
   let h = SEA_FLOOR;
