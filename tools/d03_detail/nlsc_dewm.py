@@ -4,7 +4,8 @@
   （來源標示保留在 CREDITS 與遊戲內的資料來源頁；政府資料開放授權條款允許修改。）
 用法：python3 nlsc_dewm.py in.jpg out.jpg tpl.npy [縮放：z17＝0.5]
 """
-import sys
+import sys, site
+sys.path.append(site.getusersitepackages())      # ⑦：python -I 也找得到使用者層的 numpy／scipy／scikit-image
 import numpy as np
 from PIL import Image
 from skimage.feature import match_template, peak_local_max
