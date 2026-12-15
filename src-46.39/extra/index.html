@@ -1,0 +1,110 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+// 樹的替身貼圖：8 個方位 × 3 個仰角，每張 F×F；顏色（未打光的反照率＋透明度）與法線（世界座標，0～1 編碼）各一張圖
+const F = 384, AZ = 8, EL = [0, 35, 70];
+// 程序產生的樹（Poly Haven 沒有的台灣常見樹種）
+function rnd(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function leafQuad(arr, p, dir, side, len, wid) {      // 一片葉子：從 p 沿 dir 長 len，寬 wid（side = 葉面的橫向）
+  const a = p, b = p.clone().addScaledVector(dir, len);
+  const s1 = side.clone().multiplyScalar(wid / 2), m = p.clone().addScaledVector(dir, len * 0.45);
+  const v = [a, m.clone().add(s1), b, m.clone().sub(s1)];
+  for (const t of [[0, 1, 2], [0, 2, 3]]) for (const i of t) arr.push(v[i].x, v[i].y, v[i].z);
+}
+function geoOf(arr) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); return g; }
+function procTree(kind) {
+  const root = new THREE.Group(), R = rnd(kind === 'betel_palm' ? 7 : 11);
+  const trunkM = new THREE.MeshStandardMaterial({ color: kind === 'betel_palm' ? 0x8a877c : 0x6f7a3c });
+  const leafM = new THREE.MeshStandardMaterial({ color: kind === 'betel_palm' ? 0x4d6b26 : 0x5f7a2a, side: THREE.DoubleSide });
+  const up = new THREE.Vector3(0, 1, 0);
+  if (kind === 'betel_palm') {
+    // 檳榔：細直的灰色樹幹（約 14 m）、頂端綠色的冠莖，約 9 片羽狀葉向四周垂下
+    const H = 14, tr = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, H, 8), trunkM); tr.position.y = H / 2; root.add(tr);
+    const cs = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 1.4, 8), new THREE.MeshStandardMaterial({ color: 0x5f7d2c })); cs.position.y = H + 0.7; root.add(cs);
+    const lv = [];
+    const top = new THREE.Vector3(0, H + 1.3, 0);
+    for (let f = 0; f < 9; f++) {
+      const az = f / 9 * Math.PI * 2 + R() * 0.4, droop = 0.25 + R() * 0.9, L = 3.2 + R() * 0.8;
+      const out = new THREE.Vector3(Math.sin(az), 0, Math.cos(az)), sideV = new THREE.Vector3().crossVectors(up, out);
+      for (let k = 0; k < 26; k++) {
+        const t = k / 26, t2 = (k + 1) / 26;
+        const P = (tt) => top.clone().addScaledVector(out, L * tt * Math.cos(droop * tt)).add(new THREE.Vector3(0, L * (0.55 * tt - (0.4 + droop) * tt * tt), 0));
+        const p0 = P(t), p1 = P(t2), dir = p1.clone().sub(p0).normalize();
+        const ll = 0.9 * Math.sin(Math.PI * (0.15 + 0.85 * t)) + 0.25;
+        for (const sgn of [-1, 1]) {
+          const ld = sideV.clone().multiplyScalar(sgn).addScaledVector(dir, 0.5).addScaledVector(up, -0.35).normalize();
+          const lside = new THREE.Vector3().crossVectors(ld, up).normalize();
+          leafQuad(lv, p0, ld, lside, ll, 0.12);
+        }
+        leafQuad(lv, p0, dir, sideV, p0.distanceTo(p1) * 1.05, 0.05);
+      }
+    }
+    root.add(new THREE.Mesh(geoOf(lv), leafM));
+  } else {
+    // 竹叢：約 34 支竹稈從同一處長出、向外彎；上半段一節一節長出細長的竹葉
+    const cv = [], lv = [];
+    for (let c = 0; c < 34; c++) {
+      const az = R() * Math.PI * 2, r0 = R() * 1.2, H = 9 + R() * 6, lean = 0.12 + R() * 0.35;
+      const base = new THREE.Vector3(Math.sin(az) * r0, 0, Math.cos(az) * r0), out = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
+      const P = (t) => base.clone().addScaledVector(out, H * lean * t * t * 1.4).add(new THREE.Vector3(0, H * (t - 0.18 * lean * t * t * 2), 0));
+      const N = 16;
+      for (let k = 0; k < N; k++) {
+        const a = P(k / N), b = P((k + 1) / N), d = b.clone().sub(a).normalize(), sd = new THREE.Vector3().crossVectors(d, up).normalize();
+        const w = 0.06 * (1 - 0.6 * k / N);
+        // 竹稈：細長的兩片交叉帶子
+        for (const s2 of [sd, new THREE.Vector3().crossVectors(d, sd).normalize()]) {
+          const q = [a.clone().addScaledVector(s2, w), a.clone().addScaledVector(s2, -w), b.clone().addScaledVector(s2, -w), b.clone().addScaledVector(s2, w)];
+          for (const t of [[0, 1, 2], [0, 2, 3]]) for (const i of t) cv.push(q[i].x, q[i].y, q[i].z);
+        }
+        if (k > N * 0.38) for (let l = 0; l < 7; l++) {
+          const la = R() * Math.PI * 2, ld = new THREE.Vector3(Math.sin(la), -0.25 - R() * 0.5, Math.cos(la)).normalize();
+          const ls = new THREE.Vector3().crossVectors(ld, up).normalize();
+          leafQuad(lv, a.clone().addScaledVector(ld, 0.05), ld, ls, 0.9 + R() * 0.6, 0.14);
+          leafQuad(lv, a.clone().addScaledVector(ld, 0.4), ld.clone().add(new THREE.Vector3(R() - 0.5, 0.2, R() - 0.5)).normalize(), ls, 0.8, 0.13);
+        }
+      }
+    }
+    root.add(new THREE.Mesh(geoOf(cv), trunkM)); root.add(new THREE.Mesh(geoOf(lv), leafM));
+  }
+  return root;
+}
+window.bake = async (url) => {
+  const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, alpha: true });
+  r.setPixelRatio(1); r.setSize(F * AZ, F * EL.length); r.setClearColor(0x000000, 0); r.outputColorSpace = THREE.SRGBColorSpace;
+  document.body.appendChild(r.domElement);
+  const root = url.startsWith('proc:') ? procTree(url.slice(5)) : (await new GLTFLoader().loadAsync(url)).scene; root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  root.position.sub(new THREE.Vector3(c.x, box.min.y, c.z)); root.updateMatrixWorld(true);
+  const H = size.y, Rr = Math.max(size.x, size.z) / 2, half = Math.max(H / 2, Rr) * 1.04;
+  const colMats = [], norMats = [], meshes = [];
+  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  for (const m of meshes) {
+    const src = m.material, map = src.map || null;
+    colMats.push(new THREE.MeshBasicMaterial({ map, color: src.color, alphaTest: 0.5, side: THREE.DoubleSide, transparent: false }));
+    norMats.push(new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { map: { value: map }, uvT: { value: map ? map.matrix : new THREE.Matrix3() } },
+      vertexShader: 'varying vec3 vN; varying vec2 vUv; uniform mat3 uvT; void main(){ vN = normalize(mat3(modelMatrix) * normal); vUv = (uvT * vec3(uv, 1.0)).xy; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec3 vN; varying vec2 vUv; uniform sampler2D map; void main(){ float a = 1.0; ' + (map ? 'a = texture2D(map, vUv).a;' : '') + ' if (a < 0.5) discard; vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; gl_FragColor = vec4(n * 0.5 + 0.5, 1.0); }' }));
+  }
+  const scene = new THREE.Scene(); scene.add(root);
+  const cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.01, half * 8);
+  const out = {};
+  for (const pass of ['col', 'nor']) {
+    meshes.forEach((m, i) => { m.material = pass === 'col' ? colMats[i] : norMats[i]; });
+    r.setScissorTest(true); r.clear();
+    for (let ei = 0; ei < EL.length; ei++) for (let ai = 0; ai < AZ; ai++) {
+      const az = ai / AZ * Math.PI * 2, el = EL[ei] * Math.PI / 180, d = half * 4, cy = H / 2;
+      cam.position.set(Math.sin(az) * Math.cos(el) * d, cy + Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
+      cam.lookAt(0, cy, 0); cam.updateMatrixWorld();
+      const y = (EL.length - 1 - ei) * F;      // 畫布 y 往上：第 0 列（仰角 0）放在最上面
+      r.setViewport(ai * F, y, F, F); r.setScissor(ai * F, y, F, F);
+      r.render(scene, cam);
+    }
+    out[pass] = r.domElement.toDataURL('image/png');
+  }
+  r.dispose();
+  return { ...out, H, R: Rr, half, tris: meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count / 3 : m.geometry.attributes.position.count / 3), 0) };
+};
+window.ready = true;
+</script></body></html>
