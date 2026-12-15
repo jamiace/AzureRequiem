@@ -91,13 +91,15 @@ export async function azrTest() {
     out.programs = (g.renderer.info.programs || []).length;
   } else {
     g.pause = () => { /* 測試中不自動暫停 */ };
-    const map = Q.get('map') || (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' ? 'D03' : 'D01');
+    const map = Q.get('map') || (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? 'D03' : 'D01');
+    // 46.89：?ac= 指定玩家機種（models 測試用）
+    if (Q.get('ac')) { const pu = (g.roster.allies || []).find((u: any) => u.slot === 'player'); if (pu) pu.aircraft = Q.get('ac'); out.acReq = Q.get('ac'); }
     const st = g.roster.settings; st.mission = map === 'D03M' ? 'D03' : map; st.story = false; if (st.mission === 'D03') st.d03Mission = map === 'D03M';
     const soakFree = AZR_TEST === 'soak' && Q.get('free') === '1';
-    g.launch(AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' ? true : AZR_TEST === 'soak' ? soakFree : undefined);
+    g.launch(AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? true : AZR_TEST === 'soak' ? soakFree : undefined);
     for (let i = 0; i < 800 && (g.compilingSortie !== null || g.fxWarm > 0 || g.mode !== 'playing'); i++) await sleep(250);
     // 45.97：核爆／煙的畫面測試固定在白天（關卡時間會走，第三關 18:00 後每 30 秒 1 小時，拍到後面全黑）
-    if (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick') { const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr; /* 45.97：時間幾乎不動但照常更新光線（autoHour = false 時光線根本不會套用，停在出擊時的 17:00） */ }
+    if (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports') { const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr; /* 45.97：時間幾乎不動但照常更新光線（autoHour = false 時光線根本不會套用，停在出擊時的 17:00） */ }
     const tIn = performance.now(); gaps.length = 0;
     if (AZR_TEST === 'debrief') {
       // 45.97：戰果報告畫面的實機截圖：打一場（自動擊墜、發射飛彈），勝利結束，戰果報告出現後分三個階段各停 8 秒，
@@ -232,6 +234,49 @@ export async function azrTest() {
       out.shots = shots; out.altEnd = Math.round(pl.pos.y);
       out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
       out.gaps = gaps.filter((x) => x.ms > 100).map((x) => ({ ...x, t: +(x.t - (tIn - T0) / 1000).toFixed(2) }));
+    } else if (AZR_TEST === 'models') {
+      // 46.89：新 F-14／F-22／F-35 可動模型：照 ?ac=（預設當前機種）出擊後做 12 秒動作（拉桿、左右滾、左右偏航、減速板、後燃器），每 1 秒拍一張追尾視角
+      const sim = g.sim, inp = g.input;
+      Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
+      const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7);
+      sim.player.pos.y = +(Q.get('alt') || 2500); await sleep(3000);
+      const shots: string[] = [], t0 = performance.now();
+      const SEQ: [string[], number][] = [[['KeyS'], 2000], [['KeyA'], 1500], [['KeyD'], 1500], [['KeyQ'], 1000], [['KeyE'], 1000], [['KeyX'], 2000], [['ShiftLeft'], 3000]];
+      for (const [keys, ms] of SEQ) { keys.forEach((k) => inp.keys.add(k)); const e = performance.now() + ms; while (performance.now() < e) { if (performance.now() - t0 > shots.length * 1000) shots.push(await snap(g, 'm_' + String(shots.length).padStart(2, '0') + '_' + keys.join('+'))); else await sleep(30); } keys.forEach((k) => inp.keys.delete(k)); }
+      out.shots = shots; out.ac = sim.player.def?.id || sim.player.type;
+      out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
+    } else if (AZR_TEST === 'sports') {
+      // 46.89：運動場改用航照底色：台北本體最大的幾塊運動場，各在 3,000 ft、10,000 ft 斜看一張（鏡頭固定）
+      const { loadSports } = await import('../render/SportsFields03');
+      const all = (await loadSports()) || [];
+      const pick: any[] = [];
+      for (const s of all.slice().sort((a: any, b: any) => b.hl * b.hw - a.hl * a.hw)) { if (Math.hypot(s.cx - 18000, s.cz - 32000) > 14000) continue; if (pick.some((p) => Math.hypot(p.cx - s.cx, p.cz - s.cz) < 3000)) continue; pick.push(s); if (pick.length === 3) break; }
+      const sim = g.sim, pl = sim.player, c = g.camCtl; sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+      const camP = new THREE.Vector3(), camT = new THREE.Vector3(); const u0 = c.update.bind(c);
+      c.update = (...a: any[]) => { const r = u0(...a); (sim as any).outOfAreaTimer = 0; c.camera.position.copy(camP); c.camera.lookAt(camT); c.camera.updateMatrixWorld(true); return r; };
+      const shots: string[] = []; out.fields = [];
+      for (const [i, s] of pick.entries()) {
+        const gy = terrainHeight(s.cx, s.cz);
+        for (const ft of [3000, 10000]) {
+          const h = ft * 0.3048;      // 遊戲單位＝公尺（HUD 用 ×3.28084 換英尺）
+          camP.set(s.cx - h * 0.55, gy + h, s.cz - h * 0.2); camT.set(s.cx, gy, s.cz); pl.pos.set(camP.x, camP.y + 300, camP.z);
+          await sleep(+(Q.get('wait') || 12000)); shots.push(await snap(g, `sports${i}_${ft}ft`));
+        }
+        out.fields.push({ kind: s.kind, cx: Math.round(s.cx), cz: Math.round(s.cz), size: [Math.round(s.hl * 2), Math.round(s.hw * 2)] });
+      }
+      out.shots = shots;
+    } else if (AZR_TEST === 'ridgesweep') {
+      // 46.89：低空山稜線＋快速甩鏡頭（方格修正的副作用確認）：台北上空 ~600 m 朝陽明山稜線，左右上下快速擺動，每 1 秒拍一張
+      const sim = g.sim, pl = sim.player, c = g.camCtl; sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+      const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr;
+      const P = new THREE.Vector3(24500, terrainHeight(24500, 26000) + 600, 26000), D = new THREE.Vector3();
+      const t0s = performance.now(); const u0 = c.update.bind(c);
+      c.update = (...a: any[]) => { const r = u0(...a); (sim as any).outOfAreaTimer = 0; const t = (performance.now() - t0s) / 1000; const yaw = Math.sin(t * 2.4) * 0.45, pit = 0.12 + Math.sin(t * 3.1) * 0.18; D.set(Math.sin(yaw), Math.sin(pit), -Math.cos(yaw)); c.camera.position.copy(P); c.camera.lookAt(P.clone().addScaledVector(D, 1000)); c.camera.updateMatrixWorld(true); return r; };
+      pl.pos.set(P.x, P.y + 300, P.z + 200);
+      await sleep(+(Q.get('wait') || 8000));
+      const shots: string[] = [];
+      for (let i = 0; i < 12; i++) { shots.push(await snap(g, 'sweep_' + String(i).padStart(2, '0'))); await sleep(700); }
+      out.shots = shots;
     } else if (AZR_TEST === 'flick') {
       await flickTest(g, W, out);
     } else if (AZR_TEST === 'cityfly') {
