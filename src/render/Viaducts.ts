@@ -18,6 +18,7 @@ import { TREE_PIX } from './TreeField';
 import { NIGHT_SKY } from './NightSky';
 import { BUILD_MS, finishJob, runJob, type BuildJob } from './buildBudget';
 import { CURV_GLSL } from '../core/three-setup';
+import { burnGroundPatch } from '../world/treeBurn';
 import { mainApproachY } from '../world/d03MainProfile';
 
 /**
@@ -615,6 +616,9 @@ export class Viaducts {
         }
         #endif
         #include <opaque_fragment>`);
+      // 46.xx（導演 2026-12-13：核爆範圍內的高架橋、引道路面也要變黑）：只有路面的部位（車道、淡江大橋中央分隔帶鋪面、橋上人行道、螺旋引道）套地面焦痕，
+      //   和地面同一組 uniform、同一條衝擊波時間軸；橋墩、大梁、護欄、地標建築等結構物照舊由雲影外殼的 nukeApply 燻黑。隧道內的路面（P_TROAD）不套
+      burnGroundPatch(sh, `(floor(vPart + 0.5) == ${P_ROAD}.0 || floor(vPart + 0.5) == ${P_MEDIAN}.0 || floor(vPart + 0.5) == ${P_WALK}.0 || floor(vPart + 0.5) == ${P_RAMP}.0)`);
     };
     // 45.61（實機：冷啟動編譯太久、顯示卡逾時）：隧道的燈光、材質只編進隧道自己的材質（VTUNNEL），高架橋、地標的著色器維持原樣
     const tmat = new THREE.MeshLambertMaterial({ color: 0xffffff });

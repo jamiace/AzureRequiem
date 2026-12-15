@@ -20,7 +20,7 @@ import { CityBuildings, PORT_TOP, VIADUCT_TOP, VIADUCT_NEAR } from './Buildings'
 import { Port03 } from './Port03';
 import { Viaducts } from './Viaducts';
 import { TreeField, TREE_PIX } from './TreeField';
-import { TREE_BURN, BURN_GROUND_GLSL, burnGroundPatch } from '../world/treeBurn';
+import { TREE_BURN, BURN_GROUND_GLSL, BURN_WATER_GLSL, burnGroundPatch, burnUniforms } from '../world/treeBurn';
 import { D03_LAYER_MEAN, D03_LAYER_SIZE } from '../world/d03Layers';
 import d03AlbedoJpg from '../../assets/terrain/d03/albedo.jpg';
 import d03NormalJpg from '../../assets/terrain/d03/normal.jpg';
@@ -724,7 +724,7 @@ export class WorldView {
       // 凹凸貼圖在某些視角（貼近海面、鏡頭正對座標軸方向）會算出無效的法線，整片海面變黑：算壞時退回平面的法線
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (!(dot(normal, normal) > 0.25)) normal = normalize(vNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() {\n if ((uNkCr.w > 0.0 || uNkCr2.w > 0.0) && nkCraterH(vSeaW.xz) < -0.2) discard;\n if (seaIsLand(vSeaW.xz)) discard;');      // 45.97：彈坑裡不畫海面；46.46：第三關陸地上不畫海面
-      seaMaskUniforms(sh.uniforms); sh.fragmentShader = SEA_MASK_GLSL + RIVER_TINT_GLSL + 'uniform vec3 uRivC;\n' + sh.fragmentShader; riverTintUniforms(sh.uniforms); sh.uniforms.uRivC = U_RIV_COL;
+      seaMaskUniforms(sh.uniforms); sh.fragmentShader = SEA_MASK_GLSL + RIVER_TINT_GLSL + BURN_GROUND_GLSL + BURN_WATER_GLSL + 'uniform vec3 uRivC;\n' + sh.fragmentShader; riverTintUniforms(sh.uniforms); sh.uniforms.uRivC = U_RIV_COL; burnUniforms(sh.uniforms);      // 46.xx：大河的核爆焦痕（只在河水色比例 > 0 的像素）
       sh.fragmentShader = 'uniform vec4 uNkCr; uniform vec4 uNkCr2;\n' + CRATER_GLSL + BLAST_LIGHT_GLSL + HORIZON_GLSL + 'uniform float uNightAmount, uSeaVolumetric; uniform sampler2D tRefl; uniform mat4 uReflMatrix; uniform float uReflStrength; uniform float uReflTime; varying vec3 vSeaW;\n' + sh.fragmentShader.replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
@@ -739,7 +739,7 @@ export class WorldView {
          }`).replace('#include <colorspace_fragment>', `
           vec3 seaRay = vSeaW - cameraPosition;
           float seaDistance = max(1.0, length(seaRay));
-          { float rv = riverTint(vSeaW.xz); if (rv > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, uRivC + gl_FragColor.rgb * 0.12, rv); }      // 46.50：海面畫的大河（淡水河、基隆河…）離外海越遠越接近河水色（和內陸水面同一張比例圖）
+          { float rv = riverTint(vSeaW.xz); if (rv > 0.0) { gl_FragColor.rgb = mix(gl_FragColor.rgb, uRivC + gl_FragColor.rgb * 0.12, rv); gl_FragColor.rgb = treeBurnWater(gl_FragColor.rgb, vSeaW.xz, rv); } }      // 46.xx：核爆範圍內的河段變暗（rv：河水色比例，海那一側是 0，海不變）；46.50：海面畫的大河（淡水河、基隆河…）離外海越遠越接近河水色（和內陸水面同一張比例圖）
           if (uSeaVolumetric < 0.5) {
             float veil = horizonBlend(seaRay.y / seaDistance, cameraPosition.y, uNightAmount) * smoothstep(3500.0, 34000.0, seaDistance);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, horizonColor(uNightAmount), veil);
@@ -976,7 +976,7 @@ export class WorldView {
           gl_FragColor.rgb += vec3(0.42, 0.52, 0.68) * uMoonSea * (0.30 * pow(moonGlint, 160.0) + 0.07 * pow(moonGlint, 26.0) + 0.012 * pow(moonGlint, 6.0)) *      // 第 45.20 版：月光在海面的銀色光帶加強
             moonRise * uNightAmount * (0.06 + 0.94 * uNightClarity.x) * SEA_MOON_K;      // 第 45.24 版：雲影裡沒有月光的反光
         }
-        { float rv = riverTint(worldPosition.xz); if (rv > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, uRivC + gl_FragColor.rgb * 0.12, rv); }      // 46.50：海面畫的大河（淡水河、基隆河…）離外海越遠越接近河水色（和內陸水面同一張比例圖）
+        { float rv = riverTint(worldPosition.xz); if (rv > 0.0) { gl_FragColor.rgb = mix(gl_FragColor.rgb, uRivC + gl_FragColor.rgb * 0.12, rv); gl_FragColor.rgb = treeBurnWater(gl_FragColor.rgb, worldPosition.xz, rv); } }      // 46.xx：核爆範圍內的河段變暗（rv：河水色比例，海那一側是 0，海不變）；46.50：海面畫的大河（淡水河、基隆河…）離外海越遠越接近河水色（和內陸水面同一張比例圖）
         if (uSeaVolumetric < 0.5) {
           vec3 seaRay = worldPosition.xyz - eye;
           float seaDistance = max(1.0, length(seaRay));
@@ -994,9 +994,9 @@ export class WorldView {
     mat.uniforms.uNightClarity = NIGHT_SKY.uNightClarity;
     mat.uniforms.uNightMoon = NIGHT_SKY.uNightMoon; mat.uniforms.uMoonSea = MOON_SEA;
     // 45.97（使用者：地面往下挖不要出現水體，坑可以低於海平面）：彈坑範圍內（地面被壓低的地方）不畫海面
-    if (fs.includes('uniform vec4 uNkCr;')) fs = fs.replace('void main() {', CRATER_GLSL + SEA_MASK_GLSL + RIVER_TINT_GLSL + 'uniform vec3 uRivC;\nvoid main() {\n if ((uNkCr.w > 0.0 || uNkCr2.w > 0.0) && nkCraterH(worldPosition.xz) < -0.2) discard;\n if (seaIsLand(worldPosition.xz)) discard;');      // 46.46：第三關海面只畫在海上
+    if (fs.includes('uniform vec4 uNkCr;')) fs = fs.replace('void main() {', CRATER_GLSL + SEA_MASK_GLSL + RIVER_TINT_GLSL + BURN_GROUND_GLSL + BURN_WATER_GLSL + 'uniform vec3 uRivC;\nvoid main() {\n if ((uNkCr.w > 0.0 || uNkCr2.w > 0.0) && nkCraterH(worldPosition.xz) < -0.2) discard;\n if (seaIsLand(worldPosition.xz)) discard;');      // 46.46：第三關海面只畫在海上
     else console.warn('海面的彈坑挖空：找不到 uNkCr');
-    seaMaskUniforms(mat.uniforms); riverTintUniforms(mat.uniforms); mat.uniforms.uRivC = U_RIV_COL;
+    seaMaskUniforms(mat.uniforms); riverTintUniforms(mat.uniforms); mat.uniforms.uRivC = U_RIV_COL; burnUniforms(mat.uniforms);      // 46.xx：大河的核爆焦痕
     mat.fragmentShader = fs;
     water.rotation.x = -Math.PI / 2; water.renderOrder = -5; water.frustumCulled = false;
     const viewCorner = new THREE.Vector3();
