@@ -5,7 +5,7 @@ import { STINGRAY } from '../data/stingray';
 import type { Aircraft } from '../game/Aircraft';
 import type { Sim } from '../game/Sim';
 import { AIStyle, ENEMY_STYLES, WINGMAN_STYLES, SKILLS, SkillLevel, DIFFICULTIES, WingOrder, AI_GROUPS, AIGroup, TYRANT_SKILL } from '../data/aiProfiles';
-import { cornerSpeed, vmaxAt, dragAt, milThrustAt } from '../flight/FlightPhysics';
+import { cornerSpeed, vmaxAt, dragAt, milThrustAt, longKOf } from '../flight/FlightPhysics';
 import { gunLeadPoint, gunSolution, predictDisp, Missile, laserOrigin, laserHitRadius } from '../combat/WeaponSystem';
 import { GUN } from '../data/weapons';
 import { clamp, rand, randSign, UP, DEG, G, rotateToward } from '../core/math';
@@ -117,7 +117,7 @@ export class AIController {
     const turn = Math.acos(clamp(away.dot(s.fwd), -1, 1));        // 要轉多少才背對飛彈
     const tTurn = turn / 0.35;                                      // 約 20°/s
     let ms = m.speed, age = m.age, gap = dist, v = s.speed;
-    const acc = (ac.def.acceleration + ac.def.afterburnerThrust) * 0.5 * COMMON.accelK * COMMON.longK,      // 46.xx：加減速倍率
+    const acc = (ac.def.acceleration + ac.def.afterburnerThrust) * 0.5 * COMMON.accelK * longKOf(ac.def),      // 46.xx：加減速倍率
       vTop = vmaxAt(ac.def, ac.pos.y);
     for (let t = 0; t < 30; t += 0.1) {
       if (age < d.burnTime) ms = Math.min(Math.max(d.speed, ms), ms + d.accel * 0.1); else ms -= (18 + 0.00004 * ms * ms) * 0.1;
@@ -1388,7 +1388,7 @@ export class AIController {
           const af = -acc.z;
           this.formThrI = clamp(this.formThrI + af * 0.6 * dt, -25, 25);
           const vdy = s.vel.y / V;
-          const treq = dragAt(d, V, ac.pos.y) + (G * vdy + af) / COMMON.longK + this.formThrI,      // 46.xx：物理裡淨推力會乘 longK，要的量先除回來
+          const treq = dragAt(d, V, ac.pos.y) + (G * vdy + af) / longKOf(ac.def) + this.formThrI,      // 46.xx：物理裡淨推力會乘 longK，要的量先除回來
             mil = milThrustAt(d, ac.pos.y);
           let thr = 0, brake = 0;
           if (this.formAB ? treq > mil * 0.92 : treq > mil * 1.08) { thr = 1; this.formAB = true; }
