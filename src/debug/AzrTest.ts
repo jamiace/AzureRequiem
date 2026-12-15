@@ -27,6 +27,9 @@ if (AZR_TEST) {
   const f = () => { const n = performance.now(); frames++; if (n - lastF > 50) gaps.push({ t: +((lastF - T0) / 1000).toFixed(2), ms: Math.round(n - lastF), msg: msgNow() + (document.hidden || hidSeen ? ' [HIDDEN]' : '') + (document.hasFocus() ? '' : ' [nofocus]') }); hidSeen = false; lastF = n; requestAnimationFrame(f); };
   requestAnimationFrame(f);
 }
+// 46.88：記下主控台的警告與錯誤（雲 v2 的「找不到目標程式碼」、Shader Error）
+const conLog: string[] = [];
+if (AZR_TEST) for (const k of ['warn', 'error'] as const) { const o = console[k].bind(console); console[k] = (...a: any[]) => { try { conLog.push(k + ': ' + a.map((x) => String(x)).join(' ').slice(0, 300)); } catch { /* */ } o(...a); }; }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function report(name: string, data: any) {
   try { await fetch('/__azr_report?name=' + encodeURIComponent(name), { method: 'POST', body: JSON.stringify(data) }); } catch (e) { console.warn('[azrtest] report', e); }
@@ -215,6 +218,19 @@ export async function azrTest() {
       const cc = (D.regions || []).find((q: any) => /center|會議/.test(q.name));
       if (cc) await shoot('center', cc.cx, cc.cz, [cc.slot]); else out.noCenter = (D.regions || []).map((q: any) => q.name);
       out.shots = shots;
+      out.gaps = gaps.filter((x) => x.ms > 100).map((x) => ({ ...x, t: +(x.t - (tIn - T0) / 1000).toFixed(2) }));
+    } else if (AZR_TEST === 'cloudpitch') {
+      // 46.88：雲型 v2 與凝結雲減半的檢查：在指定高度（&alt= 公尺）劇烈俯仰 12 秒（拉 2 秒、推 1 秒交替，High-G 拉），每 1.5 秒拍一張追尾視角
+      const sim = g.sim, pl = sim.player, inp = g.input, alt = +(Q.get('alt') || 3000);
+      Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
+      const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr;
+      if (Q.get('vapor')) { const { VAPOR_CFG } = await import('../render/wingVapor'); VAPOR_CFG.amount = +Q.get('vapor')!; out.vapor = VAPOR_CFG.amount; }
+      pl.pos.y = alt; await sleep(4000);
+      const shots: string[] = [], t0 = performance.now();
+      const hold = async (keys: string[], ms: number) => { keys.forEach((k) => inp.keys.add(k)); const e = performance.now() + ms; while (performance.now() < e) { if (performance.now() - t0 > shots.length * 1500) shots.push(await snap(g, 'pitch_' + shots.length)); else await sleep(30); } keys.forEach((k) => inp.keys.delete(k)); };
+      for (let i = 0; i < 4; i++) { await hold(['KeyC', 'KeyS'], 2000); await hold(['KeyW'], 1000); }
+      out.shots = shots; out.altEnd = Math.round(pl.pos.y);
+      out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
       out.gaps = gaps.filter((x) => x.ms > 100).map((x) => ({ ...x, t: +(x.t - (tIn - T0) / 1000).toFixed(2) }));
     } else if (AZR_TEST === 'flick') {
       await flickTest(g, W, out);
@@ -492,6 +508,7 @@ export async function azrTest() {
       out.gaps = gaps.filter((x) => x.ms > 100).map((x) => ({ ...x, t: +(x.t - (tIn - T0) / 1000).toFixed(2) }));
     }
   }
+  out.console = conLog.slice(-60);
   W.__azrTestOut = out; console.info('[azrtest] 結果', AZR_TEST, out);
   await report(AZR_TEST, out);
   await sleep(500);
