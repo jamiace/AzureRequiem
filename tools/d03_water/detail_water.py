@@ -8,7 +8,8 @@
    水位（同主地圖 body_water.py）：和海相連的水系從海面 0 m 往上游漫水（priority flood，入海前 1% 坡度上限）；不和海相連的從自己最低點；
      湖、池是平的（岸邊一圈地形的第 10 百分位 −0.4 m），河道裡的湖取湖裡最低水位。水面每 8 m 最多升 0.4 m（不會有台階）。
    水面畫面高度 y＝visualHeight(水位) − 1.5（水位 0＝海面 0 m）；WAT1 存原始高度（Shimen03 畫成 visualHeight(v) + 0.3）。
-   挖：水面下池從岸邊往內加深（最深 6）、河 2.5；水面層外擴 2 格藏在岸下，外擴那兩格的地面至少高出水面 0.6。"""
+   挖：水面下池從岸邊往內加深（最深 6）、河 2.5；水面層外擴 2 格藏在岸下，外擴那兩格的地面至少高出水面 0.6。
+   46.xx：跑完這支之後一定要跑 tools/d03_water/slope_water.ts（陡溪被坡度上限壓到地下的水改成順坡水帶、溢洪道等構造物不放水不挖）。"""
 import os, re, sys, json, gzip, struct, shutil, numpy as np, scipy.ndimage as nd, shapely, pyarrow.parquet as pq
 from shapely.geometry import box, Polygon, LineString
 from shapely import STRtree

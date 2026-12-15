@@ -13,7 +13,8 @@
     "test:story": "esbuild test/story-test.ts --bundle --platform=node --format=cjs --outfile=dist/story-test.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --log-level=warning && node dist/story-test.cjs",
     "voice-lines": "esbuild tools/export-voice-lines.ts --bundle --platform=node --format=esm --outfile=.tmp/export-voice-lines.mjs --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --loader:.jpg=dataurl --loader:.mp3=empty --loader:.wav=empty --log-level=error && node .tmp/export-voice-lines.mjs",
     "test:sw": "esbuild test/sw-hit-test.ts --bundle --platform=node --format=cjs --outfile=dist/sw-hit-test.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --log-level=warning && node dist/sw-hit-test.cjs",
-    "test:perf": "esbuild test/real-perf-test.ts --bundle --platform=node --format=cjs --outfile=dist/real-perf-test.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --log-level=warning && node dist/real-perf-test.cjs"
+    "test:perf": "esbuild test/real-perf-test.ts --bundle --platform=node --format=cjs --outfile=dist/real-perf-test.cjs --loader:.json=json --loader:.mp3=base64 --loader:.jpg=dataurl --loader:.glb=binary --loader:.bin=binary --loader:.png=dataurl --loader:.webp=dataurl --log-level=warning && node dist/real-perf-test.cjs",
+    "test:spill": "esbuild test/shimen-spill-test.ts --bundle --platform=node --format=cjs --outfile=dist/shimen-spill-test.cjs --loader:.bin=binary --log-level=warning && node dist/shimen-spill-test.cjs"
   },
   "dependencies": {
     "@takram/three-clouds": "^0.7.6",
