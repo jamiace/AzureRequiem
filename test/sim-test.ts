@@ -8,6 +8,7 @@ import { AIController } from '../src/ai/AIController';
 import { toKmh, DEG } from '../src/core/math';
 import { aircraftAssetTests, releaseExclusionTests, fpsGateTests } from './aircraft-assets-test';
 import { shadowProxyTests } from './shadowproxy-test';
+import { riggedModelTests } from './rigged-models-test';
 import { burnGroundTests } from './burnground-test';
 
 const DT = 1 / 60;
@@ -90,6 +91,7 @@ function battle(seedInfo: string, mod?: (r: any) => void) {
 
 aircraftAssetTests(check); releaseExclusionTests(check); fpsGateTests(check);      // 46.70
 shadowProxyTests(check);      // 46.87
+riggedModelTests(check);      // 46.xx：F-14／F-22／F-35 可動模型（零件、行程、驅動、F-14 襟翼鎖定與機身間隙）
 burnGroundTests(check);      // 46.xx：核爆焦土套到所有地面類材質
 flightTests();
 console.log('--- 完整交戰（AI 對 AI）---');

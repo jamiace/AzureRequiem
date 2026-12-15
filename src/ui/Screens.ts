@@ -367,7 +367,7 @@ export class Screens {
     return h('div', { class: 'overlay' }, h('div', { class: 'dialog' },
       h('h2', {}, '版權與素材來源'),
       h('p', { class: 'sub' }, 'Azure Requiem - Ballad of the Silent Sky'),
-      row('機體模型', 'SIpriv、andertan、manilov.ap（CC BY 4.0）與 bohmerang（CC BY-NC-SA 4.0）。'),
+      row('機體模型', 'SIpriv、andertan（CC BY 4.0）與 bohmerang（CC BY-NC-SA 4.0）。F-14、F-22、F-35 的可動模型由導演提供（模型檔內未標示作者與授權）。'),
       row('Stingray（ANZU）', '改作自 cakcibor3315 的「Arkbird」（CC BY 4.0）。'),
       row('RAVEN 1（SF 37）', '改作自 manilov.ap 的 JA37（CC BY 4.0）。'),
       row('飛彈、艦艇與防空武器', 'RickSlash、yakudami、seangorman、Muhamad Mirza Arrafi（CC BY 4.0）。'),

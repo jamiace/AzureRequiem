@@ -7,6 +7,7 @@ import { gltfInstance, tintMaterial, addAircraftNight } from './GltfModels';
 import { AircraftDefinition, Faction } from '../data/aircraft';
 import { AircraftState } from '../flight/FlightPhysics';
 import { DEG, clamp, lerp } from '../core/math';
+import { rigAngle, bayOpen, nozzleClose, type RigMeta, type RigPart, type RigInput } from './aircraftRig';
 
 /**
  * 程序化低多邊形機體模型（全部自製，不使用任何外部素材）。
@@ -33,6 +34,8 @@ export interface AircraftModel {
   vapor?: { list: VaporEmitter[]; acc: Float32Array };
   /** 第 41.28 版：垂直尾翼（以及量不到的水平尾翼／鴨翼）上的凝結雲噴發點（每個舵面中央上方一點） */
   vapor2?: { o: THREE.Object3D; kind: string }[];
+  /** 46.xx：這架飛機發射飛彈（GameView 的 launch 事件）。F-35 打開彈艙門 */
+  onLaunch?(): void;
 }
 
 interface Paint { body: number; dark: number; accent: number; mark: number; canopy: number }
@@ -641,6 +644,8 @@ export function buildAircraftModel(def: AircraftDefinition, _faction?: Faction, 
 const PROC_VAPOR = new Map<string, { wi: number; e: VaporEmitter }[]>();
 
 const TINTS: Record<string, THREE.Color> = { red: new THREE.Color(0.9, 0.1, 0.12), black: new THREE.Color(0.055, 0.055, 0.065) };
+/** 尾翼零件的名稱（舊模型 stab_／rud_／canard_；46.xx 的可動模型 Tail_Horizontal_、Tail_Fin_Panel_、Stabilator_、Rudder_） */
+export const TAIL_NAME = /^(stab|rud|canard)_|^(Tail_Horizontal|Tail_Fin_Panel|Stabilator|Rudder)_/;
 /** 每個模型的翼尖位置（快取）：左右最外側的頂點，以及它所屬的節點（F-14 為 wing_L／wing_R）與在該節點中的位置 */
 const TIP_CACHE = new Map<string, { node: string; local: THREE.Vector3 }[]>();
 function wingtipSpots(key: string, root: THREE.Object3D) {
@@ -653,7 +658,7 @@ function wingtipSpots(key: string, root: THREE.Object3D) {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || !mesh.visible) return;
-    if (/^(stab|rud|canard)_/.test(mesh.name) || (mesh.parent && /^(stab|rud|canard)_/.test(mesh.parent.name))) return;      // 尾翼不算
+    if (TAIL_NAME.test(mesh.name) || (mesh.parent && TAIL_NAME.test(mesh.parent.name)) || (mesh.parent?.parent && TAIL_NAME.test(mesh.parent.parent.name))) return;      // 尾翼不算
     m.multiplyMatrices(inv, mesh.matrixWorld);
     const pos = mesh.geometry.getAttribute('position');
     for (let i = 0; i < pos.count; i++) {
@@ -767,7 +772,7 @@ const TVC_CFG: Record<string, { mode: 'pitch' | '3d'; rx: number; ry: number; L:
   //   每具多切了 76 個機身（尾段邊緣、尾桁內側）、4 個垂直尾翼根部的三角形，又漏掉 24 個噴嘴內側壁與前緣——噴嘴裂成幾塊、機身出現方形的洞。
   //   改成依「相連的網格島」選：噴嘴（側壁＋上下調節片，120 個三角形）與引擎面（16 個）在模型裡各自是獨立的島，和機身不共用頂點；
   //   整個島的範圍落在方框內才算（x 取絕對值）。轉軸在噴嘴與機身鋸齒接縫的中間（z 6.19 = 噴口 7.34 往前 1.15）
-  f22: { mode: 'pitch', rx: 0.62, ry: 0.45, L: 1.15, island: { x: [0.15, 1.24], y: [-0.46, 0.57], z: [6.07, 7.35] } },      // 第 41.45 版：噴口後段 1.1 公尺改用「剪切」變形（見 update），整段連續彎上彎下，不會露出破洞
+  // 46.xx：F-22 換成自帶噴嘴零件的模型（Nozzle_Upper／Lower，見 aircraftRig.ts），不再從機身切噴嘴
   su57: { mode: '3d', rx: 0.66, ry: 0.66, L: 1.25 },
 };
 interface TvcNozzle { pivot: THREE.Object3D; side: number; L: number }
@@ -1014,6 +1019,39 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
   }
   if (def.gltf === 'su57') removeNoseBoom(inst, -8.5);      // 第 41.47 版：拿掉機鼻那根空速管（細長的針）
   if (def.gltf === 'su57') for (const sf of surfaces) if (sf.kind === 'canard') levconHinge(sf);      // 第 41.50 版：LEVCON 改繞後緣轉
+  // 46.xx：自帶可動部位的模型（models.json 的 rig，見 aircraftRig.ts）：每個零件記下靜止姿勢與轉軸；水平尾翼、方向舵另外當成「舵面」給凝結雲、翼尖量測用（不經舊的舵面驅動）
+  const rigMeta = meta.rig as RigMeta | undefined;
+  const rigParts: { o: THREE.Object3D; q0: THREE.Quaternion; axis: THREE.Vector3; p: RigPart }[] = [];
+  const rigMorphs: THREE.Mesh[] = [];
+  const rigFlames: THREE.Object3D[] = [];
+  const vsurf: Surface[] = [];
+  if (rigMeta) {
+    for (const p of rigMeta.parts) {
+      const o = inst.getObjectByName(p.name);
+      if (!o) { console.warn('[rig] 模型裡找不到零件', def.gltf, p.name); continue; }
+      rigParts.push({ o, q0: o.quaternion.clone(), axis: new THREE.Vector3(p.axis[0], p.axis[1], p.axis[2]).normalize(), p });
+      if (p.role === 'stab') vsurf.push({ group: o as THREE.Group, kind: 'elev', side: p.side, axis: new THREE.Vector3(1, 0, 0) });
+      else if (p.role === 'rud') vsurf.push({ group: o as THREE.Group, kind: 'rud', side: p.side, axis: new THREE.Vector3(0, 1, 0) });
+    }
+    for (const mm of rigMeta.morphs || []) {
+      const o = inst.getObjectByName(mm.name); if (!o) { console.warn('[rig] 模型裡找不到形變零件', def.gltf, mm.name); continue; }
+      o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.morphTargetInfluences && m.morphTargetInfluences.length) { m.userData.morphOpen = mm.one === 'open'; rigMorphs.push(m); } });      // weight 1 = 張開的話反過來用
+    }
+    // F-22：尾焰掛在噴嘴上下片轉軸的中點，跟著推力向量轉（噴口在轉軸後方 L 公尺）
+    const engines = def.visualEffectsAnchors.engines;
+    for (let ei = 0; ei < engines.length; ei++) {
+      const sd = engines[ei][0] < 0 ? 'L' : 'R';
+      const up = rigParts.find((r) => r.p.role === 'nozzle' && r.p.pos === 'upper' && r.p.name.endsWith('_' + sd)), lo = rigParts.find((r) => r.p.role === 'nozzle' && r.p.pos === 'lower' && r.p.name.endsWith('_' + sd));
+      if (!up || !lo) break;
+      inst.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(inst.matrixWorld).invert();
+      const a = new THREE.Vector3().setFromMatrixPosition(up.o.matrixWorld).applyMatrix4(inv), b = new THREE.Vector3().setFromMatrixPosition(lo.o.matrixWorld).applyMatrix4(inv);
+      const pv = new THREE.Object3D(); pv.name = 'flamePivot_' + sd;
+      pv.position.set((a.x + b.x) / 2, engines[ei][1], (a.z + b.z) / 2);
+      pv.userData.L = engines[ei][2] - pv.position.z;
+      inst.add(pv); rigFlames.push(pv);
+    }
+  }
   const tvcCfg = TVC_CFG[def.gltf!];
   const tvc = tvcCfg ? carveNozzles(inst, def.visualEffectsAnchors.engines as any, tvcCfg, new Set(surfaces.map((x) => x.group as THREE.Object3D))) : null;
   group.scale.setScalar(def.scale);
@@ -1025,10 +1063,10 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
   // 46.xx：凝結雲噴發點——主翼（全展開時量，外翼的點掛在可動主翼上）、水平尾翼與鴨翼（各自量，掛在舵面上）、機身中線
   group.updateMatrixWorld(true);
   let vem: ReturnType<typeof vaporEmittersFor> = { list: [], tailMissing: [] };
-  try { vem = vaporEmittersFor(inst, wings, surfaces, def.scale); } catch (e) { console.warn('[vapor] 量不到機翼', def.gltf, e); }
+  try { vem = vaporEmittersFor(inst, wings, rigMeta ? vsurf : surfaces, def.scale); } catch (e) { console.warn('[vapor] 量不到機翼', def.gltf, e); }
   // 第 41.28 版：垂直尾翼泡在邊條渦流裡的凝結雲——中央掛一個噴發點（跟著方向舵轉）；量不到的水平尾翼、鴨翼也照 41.28 掛在中央
   const v2: { o: THREE.Object3D; kind: string }[] = [];
-  for (const sf of surfaces) {
+  for (const sf of rigMeta ? vsurf : surfaces) {
     if (sf.kind !== 'rud' && !vem.tailMissing.some((x) => x.group === sf.group)) continue;
     const bb = new THREE.Box3().setFromObject(sf.group);
     if (bb.isEmpty()) continue;
@@ -1039,7 +1077,7 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
   }
   if (v2.length) fm.vapor2 = v2;
   // 第 44.00 版（效能錄製：UAV 每架 23 個子網格，40 架就 900 多次繪圖呼叫）：不會動的子網格依材質合併成一個
-  const dyn = new Set<THREE.Object3D>([...wings, ...surfaces.map((x) => x.group as THREE.Object3D), ...(tvc || []).map((n) => n.pivot)]);
+  const dyn = new Set<THREE.Object3D>([...wings, ...surfaces.map((x) => x.group as THREE.Object3D), ...(tvc || []).map((n) => n.pivot), ...rigParts.map((r) => r.o), ...rigMorphs, ...rigFlames]);
   mergeStatic(def.gltf!, inst, dyn);
   // 粗略外形：命中判定（彈孔焦痕）與電漿殼用；不畫出來（只在圖層 31）
   inst.updateMatrixWorld(true);
@@ -1061,6 +1099,12 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
     tvc: tvc && tvc.length === def.visualEffectsAnchors.engines.length ? tvc.map((n) => ({ path: P(n.pivot), side: n.side, L: n.L })) : null,
     wingtips: fm.wingtips ? fm.wingtips.map(P) : null, vapor2: fm.vapor2 ? fm.vapor2.map((x) => ({ path: P(x.o), kind: x.kind })) : null,
     vapor: vem.list.map((e) => ({ ...e, path: P(e.holder) })),
+    rig: rigMeta ? {
+      key: def.gltf!, meta: rigMeta,
+      parts: rigParts.map((r) => ({ path: P(r.o), q0: r.q0, axis: r.axis, p: r.p })),
+      morphs: rigMorphs.map((m) => ({ path: P(m), i: 0 })),
+      flames: rigFlames.map((f) => ({ path: P(f), L: f.userData.L as number })),
+    } : null,
   };
 }
 
@@ -1126,7 +1170,12 @@ interface Proto {
   tvc: { path: number[]; side: number; L: number }[] | null;
   wingtips: number[][] | null; vapor2: { path: number[]; kind: string }[] | null;
   vapor: (VaporEmitter & { path: number[] })[];
+  rig: ProtoRig | null;
 }
+/** 46.xx：自帶可動部位的模型（aircraftRig.ts）：零件的路徑、靜止姿勢、轉軸；形變網格；F-22 的尾焰轉軸 */
+interface ProtoRig { key: string; meta: RigMeta; parts: { path: number[]; q0: THREE.Quaternion; axis: THREE.Vector3; p: RigPart }[]; morphs: { path: number[]; i: number }[]; flames: { path: number[]; L: number }[] }
+/** finishModel 用的實例版本 */
+export interface ModelRig { key: string; meta: RigMeta; parts: { o: THREE.Object3D; q0: THREE.Quaternion; axis: THREE.Vector3; p: RigPart }[]; morphs: THREE.Mesh[]; flames: { o: THREE.Object3D; L: number }[] }
 const PROTO = new Map<string, Proto | null>();
 /** 第 44.07 版：已經處理好的機型原型（main 在黑畫面上傳顯示卡後釋放頂點資料用） */
 export function gltfProtos(): THREE.Object3D[] { return [...PROTO.values()].filter((p): p is Proto => !!p).map((p) => p.inst); }
@@ -1176,7 +1225,13 @@ function buildFromGltf(def: AircraftDefinition, paintId?: string): AircraftModel
   const surfaces: Surface[] = pr.surfaces.map((x) => { const sf: Surface = { group: atPath(inst, x.path) as THREE.Group, kind: x.kind, side: x.side, axis: x.axis }; if (x.levcon) (sf as any).levcon = true; return sf; });
   const tvc = pr.tvc ? pr.tvc.map((n) => ({ pivot: atPath(inst, n.path), side: n.side, L: n.L })) : null;
   group.scale.setScalar(def.scale);
-  const fm = finishModel(def, group, wings, setSweep, surfaces, null, tvc ? { nozzles: tvc, mode: pr.mode } : null);
+  const rig: ModelRig | null = pr.rig ? {
+    key: pr.rig.key, meta: pr.rig.meta,
+    parts: pr.rig.parts.map((r) => ({ o: atPath(inst, r.path), q0: r.q0, axis: r.axis, p: r.p })),
+    morphs: pr.rig.morphs.map((m) => atPath(inst, m.path) as THREE.Mesh),
+    flames: pr.rig.flames.map((f) => ({ o: atPath(inst, f.path), L: f.L })),
+  } : null;
+  const fm = finishModel(def, group, wings, setSweep, surfaces, null, tvc ? { nozzles: tvc, mode: pr.mode } : null, rig);
   if (pr.wingtips) fm.wingtips = pr.wingtips.map((p) => atPath(inst, p));
   if (pr.vapor.length) fm.vapor = { list: pr.vapor.map(({ path, ...e }) => ({ ...e, holder: atPath(inst, path) })), acc: new Float32Array(pr.vapor.length) };
   if (pr.vapor2) fm.vapor2 = pr.vapor2.map((x) => ({ o: atPath(inst, x.path), kind: x.kind }));
@@ -1216,26 +1271,47 @@ export function buildProxy(inst: THREE.Object3D): THREE.Mesh | null {
   return mesh;
 }
 /** 共用收尾：尾焰、氣動面與可變後掠翼的動畫（程式建構的模型與外部模型都用這個） */
-function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.Object3D[], setSweep: (t: number) => void, surfaces: Surface[], glowMat: THREE.MeshBasicMaterial | null, tvc: { nozzles: TvcNozzle[]; mode: string } | null = null): AircraftModel {
+function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.Object3D[], setSweep: (t: number) => void, surfaces: Surface[], glowMat: THREE.MeshBasicMaterial | null, tvc: { nozzles: TvcNozzle[]; mode: string } | null = null, rig: ModelRig | null = null): AircraftModel {
   // ---- 尾焰（46.66）：Blender 烘的尾焰貼圖＋軸向看板（見 Afterburner.ts）。每具引擎一個網格，同一架共用一個材質 ----
   const noz = nozzlesFor(def), abMat = afterburnerMaterial(noz[0]?.r ?? 0.5, !!noz[0]?.flat);
   const abMeshes: THREE.Mesh[] = noz.map((n, ei) => {
     const m = afterburnerMesh(abMat);
-    const nz = tvc ? tvc.nozzles[ei] : null;
+    const nz = tvc ? tvc.nozzles[ei] : null, fp = rig ? rig.flames[ei] : null;
     // 推力向量：尾焰掛在噴嘴的轉軸上（噴口在轉軸後方 L 公尺），跟著噴嘴轉
     if (nz) { m.position.set(0, 0, nz.L + 0.05); nz.pivot.add(m); }
+    else if (fp) { m.position.set(0, 0, fp.L + 0.05); fp.o.add(m); }
     else { m.position.set(n.pos[0], n.pos[1], n.pos[2] + 0.05); group.add(m); }
     return m;
   });
   let tvP = 0, tvR = 0, tvY = 0;
+  // 46.xx：可動模型的驅動（aircraftRig.ts）
+  let bayAt = -1e9, nozV = 0, lastT = 0;
+  const _rq = new THREE.Quaternion(), RI: RigInput = { pitch: 0, roll: 0, yaw: 0, tvc: 0, throttle: 0, ab: 0, brake: 0, alphaDeg: 0, sweepDeg: 0, bay: 0, };
+  const sweepFull = ((MODEL_META as any)[def.gltf || '']?.sweepDeg || 0);
+  const vecPart = rig ? rig.parts.find((r) => r.p.role === 'nozzle') : undefined;
 
   return {
     group,
     setSweep: wings.length ? setSweep : undefined,
     flameLen: 1, flameAlpha: 1,
+    onLaunch: rig && rig.parts.some((r) => r.p.role === 'bay') ? () => { if (lastT - bayAt > 1.25) bayAt = lastT; } : undefined,
     update(s, _dt, time) {
       if (!s) return;
       if (wings.length) setSweep(s.sweep);
+      lastT = time;
+      if (rig) {
+        const k = Math.min(1, _dt * 9);
+        tvP += (s.ctlPitch - tvP) * k;
+        RI.pitch = s.ctlPitch; RI.roll = s.ctlRoll; RI.yaw = s.ctlYaw; RI.tvc = tvP; RI.throttle = s.throttle; RI.ab = s.abVis; RI.brake = s.airbrake;
+        RI.alphaDeg = s.alpha / DEG; RI.sweepDeg = clamp(s.sweep, 0, 1) * sweepFull; RI.bay = bayOpen(time - bayAt);
+        for (const r of rig.parts) r.o.quaternion.copy(r.q0).multiply(_rq.setFromAxisAngle(r.axis, rigAngle(rig.key, r.p, RI, rig.meta.lockout) * DEG));
+        if (rig.morphs.length) { const c = nozzleClose(RI); for (const m of rig.morphs) m.morphTargetInfluences![0] = m.userData.morphOpen ? 1 - c : c; }
+        // F-22 尾焰：跟著噴嘴（上下片的平均角度）轉；正角度 = 噴口往上
+        if (vecPart && rig.flames.length) {
+          nozV = clamp(RI.tvc * 1.5, -1, 1) * Math.min(-vecPart.p.min, vecPart.p.max);
+          for (const f of rig.flames) f.o.rotation.x = -nozV * DEG;
+        }
+      }
       // 氣動面依操縱輸入偏轉：拉桿 → 尾翼後緣上翹；滾轉 → 副翼與尾翼差動；偏航 → 垂尾轉動；鴨翼與尾翼反向
       for (const sf of surfaces) {
         let ang = 0;
