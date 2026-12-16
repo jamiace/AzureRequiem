@@ -999,7 +999,11 @@ void temporalUpscale(`);
   float tuA = textureLod(localWeatherTexture, mat2(0.64, 0.77, -0.77, 0.64) * tw0 * 1.9 + localWeatherOffset * 1.1 + vec2(0.43, 0.08), 3.0).r;
   float tuB = textureLod(localWeatherTexture, mat2(0.17, -0.99, 0.99, 0.17) * tw0 * 3.3 + localWeatherOffset * 1.3 + vec2(0.66, 0.35), 2.5).g;
   float turret = smoothstep(0.35, 0.8, tuA * 0.6 + tuB * 0.4);
-  localWeather.x = max(localWeather.x, uCloudV2 * smoothstep(0.35, 0.8, dev) * mix(0.45, 0.7, turret));
+  // 第八輪（v2r7 圖：大塊雲看得到雲底，但沒有一朵長高）：原因是密度門檻＝1 − 覆蓋率 × 外形，晴天覆蓋率只有 0.4，
+  //   外形往上收窄後，雲的上半部門檻變成 0.7～0.9，第七輪補的 0.45～0.7 根本過不了 → 雲頂被吃掉，長高只是空的。
+  //   改成：大塊雲核心補到 0.6～0.92（山頭越高越實），外形收窄也依大塊程度減弱（見下面 hsV2）
+  float massK = uCloudV2 * smoothstep(0.3, 0.75, dev);
+  localWeather.x = max(localWeather.x, massK * mix(0.6, 0.92, turret));
   vec4 lwTop = smoothstep(vec4(0.12), vec4(0.8), localWeather);
   float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
     * smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, localWeather.x);
@@ -1066,7 +1070,7 @@ void temporalUpscale(`);
   //   原本的半圓外形在雲柱的下段與上段都接近 0 → 高的雲下段被吃掉、浮在半空，矮的雲上下對稱像棉花球
   float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
   float hsV2 = smoothstep(-0.035, 0.06, dB) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
-    smoothstep(0.0, 0.02 + 0.14 * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6));
+    smoothstep(0.0, 0.02 + 0.14 * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
   heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
     //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
