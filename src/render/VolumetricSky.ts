@@ -1020,25 +1020,26 @@ void temporalUpscale(`);
   vec3 lT = fract((sT.yzx + 0.37) * (sT.zxy * 7.31 + 1.13));
   vec2 cT = (kT.xy - 0.5) * 0.2;
   vec2 ccT = transpose(mat2(0.6, 0.8, -0.8, 0.6)) * (idT + 0.5 + cT - localWeatherOffset * 3.6) / 3.6;      // 這座雲塔中心的 tw0 座標（不含 0.15 的扭曲）
-  float devC = smoothstep(0.2, 0.34, textureLod(localWeatherTexture, ccT + localWeatherOffset, 5.0).r);      // 雲比較多的區域（約佔六成）才長雲塔
-  float keepT = smoothstep(0.3, 0.4, kT.z) * devC;
+  float devC = smoothstep(0.17, 0.3, textureLod(localWeatherTexture, ccT + localWeatherOffset, 5.0).r);      // 雲比較多的區域（約佔六成）才長雲塔
+  float keepT = smoothstep(0.15, 0.25, kT.z) * devC;      // 第十七輪：雲塔多一些（導演：大塊雲塔要多）
   float gHT = lT.y;
   vec2 relKm = (transpose(mat2(0.6, 0.8, -0.8, 0.6)) * (pT - cT)) / 3.6 * vec2(9941.0, 8457.0) / localWeatherRepeat;
   vec2 axKm = normalize(lT.xz - 0.5 + vec2(0.0001, 0.0));
   float layerKm = (maxLayerHeights.x - minLayerHeights.x) * 0.001;
   float tBaseF = uBaseFrac - max(0.0, uBaseFrac - uCloudBasePad) * mix(0.15, 0.55, kT.x);
-  float tTopF = tBaseF + (0.96 - tBaseF) * mix(0.35, 1.0, pow(gHT, 1.2)) * min(1.0, uCloudTowerForm.x * 1.4);
+  float tTopF = tBaseF + (0.96 - tBaseF) * mix(0.5, 1.0, pow(gHT, 1.2)) * min(1.0, uCloudTowerForm.x * 1.5);      // 第十七輪：整體更高
   float tHt = max(1.0, (tTopF - tBaseF) * layerKm);
-  float tW = clamp(tHt * 0.45, 2.0, 5.0);
+  float tW = clamp(tHt * 0.45, 1.6, 4.5);
   float tZ = (weather.heightFraction.x - tBaseF) * layerKm;
   vec3 tq = vec3(dot(relKm, axKm), dot(relKm, vec2(-axKm.y, axKm.x)), tZ);
   tq.x -= tW * 0.35 * (lT.z - 0.25) * pow(clamp(tZ / tHt, 0.0, 1.0), 2.0);      // 越高越往下風偏（第十五輪減半，v2r14 上下段脫節）
   float tsA = lT.x * 2.0 - 1.0, tsB = kT.y * 2.0 - 1.0, tsC = sT.z * 2.0 - 1.0;
-  float bub = AZR_BUB(tq, vec3(0.0, 0.0, 0.2 * tHt), vec3(tW, tW * 0.85, max(0.25 * tHt, 0.6 * tW)));
-  bub = max(bub, AZR_BUB(tq, vec3(-0.3 * tW, 0.35 * tW * tsA, 0.38 * tHt), vec3(0.75 * tW, 0.7 * tW, max(0.2 * tHt, 0.5 * tW))));
-  bub = max(bub, AZR_BUB(tq, vec3(0.1 * tW, -0.15 * tW * tsB, 0.54 * tHt), vec3(0.68 * tW, 0.65 * tW, max(0.2 * tHt, 0.45 * tW))));
-  bub = max(bub, AZR_BUB(tq, vec3(0.18 * tW, 0.1 * tW * tsC, 0.7 * tHt), vec3(0.58 * tW, 0.55 * tW, max(0.17 * tHt, 0.4 * tW))));
-  bub = max(bub, AZR_BUB(tq, vec3(0.25 * tW, -0.05 * tW * tsA, 0.84 * tHt), vec3(0.48 * tW, 0.45 * tW, max(0.14 * tHt, 0.32 * tW))));
+  // 第十七輪（SwiftShader 側面圖：泡泡是扁的，疊起來像一疊鬆餅）：泡泡改成接近圓球（垂直半徑＝水平的 0.9），由下往上 5 顆、越上面越小、左右交錯，彼此重疊一半以上
+  float bub = AZR_BUB(tq, vec3(0.0, 0.0, 0.15 * tHt), vec3(tW, tW * 0.9, tW * 0.9));
+  bub = max(bub, AZR_BUB(tq, vec3(-0.25 * tW, 0.3 * tW * tsA, 0.35 * tHt), vec3(0.8 * tW, 0.75 * tW, 0.72 * tW)));
+  bub = max(bub, AZR_BUB(tq, vec3(0.15 * tW, -0.25 * tW * tsB, 0.55 * tHt), vec3(0.66 * tW, 0.62 * tW, 0.6 * tW)));
+  bub = max(bub, AZR_BUB(tq, vec3(0.2 * tW, 0.15 * tW * tsC, 0.72 * tHt), vec3(0.52 * tW, 0.5 * tW, 0.48 * tW)));
+  bub = max(bub, AZR_BUB(tq, vec3(0.28 * tW, -0.1 * tW * tsA, 0.86 * tHt), vec3(0.4 * tW, 0.38 * tW, 0.37 * tW)));
   bub = max(bub, AZR_BUB(tq, vec3(-1.35 * tW, 0.4 * tW * tsB, 0.2 * tHt), vec3(0.5 * tW, 0.45 * tW, max(0.13 * tHt, 0.4 * tW))) * step(0.3, lT.z));
   bub = max(bub, AZR_BUB(tq, vec3(-2.0 * tW, -0.3 * tW * tsC, 0.1 * tHt), vec3(0.35 * tW, 0.32 * tW, max(0.08 * tHt, 0.3 * tW))) * step(0.5, lT.z));
   bub = max(bub, AZR_BUB(tq, vec3(0.1 * tW, 1.1 * tW * sign(tsA + 0.01), 0.3 * tHt), vec3(0.45 * tW, 0.4 * tW, max(0.12 * tHt, 0.35 * tW))) * step(0.4, sT.y));
@@ -1047,7 +1048,7 @@ void temporalUpscale(`);
   //   泡泡表面再加約 1 km 一團的起伏（用天氣圖在兩個斜切面上取樣，近似 3D 雜訊），上下約 ±0.2 半徑
   float n3 = textureLod(localWeatherTexture, (tq.xz + tq.y * 0.37) * 0.035 + kT.xy, 0.0).r * 0.5
     + textureLod(localWeatherTexture, (tq.yz - tq.x * 0.41) * 0.06 + lT.xy, 0.0).g * 0.5;
-  bub -= (1.0 - n3) * 0.35 * smoothstep(-0.02, 0.25, bub);      // 第十六輪：只往內凹，不往外長（v2r16：往外長的部分在高空變成滿天的小碎雲）      // 只在泡泡表面附近起伏（否則整片天空長出零星碎點）
+  bub += (smoothstep(0.03, 0.45, n3) - 0.5) * 0.35 * smoothstep(-0.02, 0.25, bub);      // 第十七輪：n3 中位數只有約 0.13，原本「1 − n3」幾乎整顆往內縮、雲塔小到看不見 → 改成依實際分布正負各半；泡泡外面不動（不會長出碎雲）      // 第十六輪：只往內凹，不往外長（v2r16：往外長的部分在高空變成滿天的小碎雲）      // 只在泡泡表面附近起伏（否則整片天空長出零星碎點）
   float towerSel = keepT * (1.0 - smoothstep(0.44, 0.5, max(abs(pT.x), abs(pT.y))));
   // 第十三輪：泡泡核心密度為 1（密度低於 1 會被 Takram 的 3D 雜訊門檻切光）；第十四輪：外圍約 45% 半徑漸變，讓 3D 雜訊切出一團團花椰菜，不是光滑的球
   float updV2 = smoothstep(-0.05, 0.45, bub) * towerSel;
