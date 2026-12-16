@@ -934,7 +934,8 @@ void temporalUpscale(`);
   // 第五輪（導演 12-16 看 cloudlab：中間那根孤立雲塔很差；右邊那團有陰影、大塊起伏的大雲「不錯、做得很棒」，以它為方向）：
   //   雲塔只從大雲（發展程度高的地方）裡長出來，不再在空曠處單獨立一根
   float devE = smoothstep(0.28, 0.72, textureLod(localWeatherTexture, tw0 + localWeatherOffset, 5.0).r) * smoothstep(0.3, 0.66, twN * 0.6 + twH * 0.4);
-  keepTower *= mix(1.0, smoothstep(0.2, 0.45, devE), uCloudV2);
+  // 第七輪（導演 12-16：「你少了大塊雲塔……不是要你直接拿掉」）：第五輪的門檻太嚴，雲塔幾乎消失 → 放寬，只排除完全空曠處
+  keepTower *= mix(1.0, smoothstep(0.06, 0.25, devE), uCloudV2);
   vec2 cellCenter = transpose(mat2(0.83, -0.56, 0.56, 0.83)) *
     (id + 0.5 + center - localWeatherOffset * 1.5) / (6.3 * (0.83 * 0.83 + 0.56 * 0.56));
   float parentDeck = textureLod(localWeatherTexture, cellCenter + localWeatherOffset, 5.0).r;
@@ -989,6 +990,16 @@ void temporalUpscale(`);
   float bank = (1.0 - smoothstep(0.08, 0.36, length(bankShape) + erosion * 0.7)) * activation * border;
   float baseCloud = max(bank * mix(0.63, 0.78, coverage), towerCell * 0.82);
   localWeather.x = max(localWeather.x, baseCloud);
+  // 第七輪【提案】（導演 12-16：雲塔只是稱呼，泛指所有較大塊、較立體、高度高、覆蓋廣的體積雲；不要都是一根往上長）：
+  //   「大塊雲」＝很模糊的天氣圖（第 5 階 mip，約 6 公里一塊）裡發展程度高的地方，門檻比第五輪寬（大塊雲更多）。
+  //   它的頂不是一個平滑圓頂：再疊兩張中尺度（約 1.5～3 公里）的起伏圖當成「好幾座高低不同的山頭」（turret），
+  //   於是一大塊雲上面有幾座不同高度的雲峰，像一整座雲山，不是一根柱子。核心再補一點覆蓋率，讓大塊雲本體是實心一整團，邊緣仍由雜訊決定（保留絲狀邊）
+  float devW = textureLod(localWeatherTexture, tw0 + localWeatherOffset, 5.0).r;
+  float dev = smoothstep(0.22, 0.62, devW) * smoothstep(0.25, 0.6, twN * 0.6 + twH * 0.4);
+  float tuA = textureLod(localWeatherTexture, mat2(0.64, 0.77, -0.77, 0.64) * tw0 * 1.9 + localWeatherOffset * 1.1 + vec2(0.43, 0.08), 3.0).r;
+  float tuB = textureLod(localWeatherTexture, mat2(0.17, -0.99, 0.99, 0.17) * tw0 * 3.3 + localWeatherOffset * 1.3 + vec2(0.66, 0.35), 2.5).g;
+  float turret = smoothstep(0.35, 0.8, tuA * 0.6 + tuB * 0.4);
+  localWeather.x = max(localWeather.x, uCloudV2 * smoothstep(0.35, 0.8, dev) * mix(0.45, 0.7, turret));
   vec4 lwTop = smoothstep(vec4(0.12), vec4(0.8), localWeather);
   float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
     * smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, localWeather.x);
@@ -997,9 +1008,8 @@ void temporalUpscale(`);
   //   每朵雲的雲頂高度跟著「這朵雲有多大」走：用很模糊的天氣圖（第 5 階 mip，約 6 公里寬的細節）當這朵雲的「發展程度」，
   //   大而濃的雲中心一路長高（最多再往上主雲層以上空間的 75%），邊緣漸低 → 一整朵連續的圓頂積雲（雲底往下垂見下面 hang）。
   //   雲塔（tower）另外照舊再往上長
-  float devW = textureLod(localWeatherTexture, tw0 + localWeatherOffset, 5.0).r;
-  float dev = smoothstep(0.28, 0.72, devW) * smoothstep(0.3, 0.66, twN * 0.6 + twH * 0.4);
-  float devLift = uCloudV2 * pow(dev, 1.4) * mix(0.4, 0.75, twH) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
+  // 第七輪：大塊雲最高可長到雲層頂（晴天約 42,000 ft），每塊高度依 twH 不同（45%～100%），塊上的山頭再高低不一（55%～100%）
+  float devLift = uCloudV2 * pow(dev, 1.2) * mix(0.45, 1.0, twH) * mix(0.55, 1.0, turret) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
   vec4 topF = uTopFrac * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop);
   // 雲型 v2：雲層往下延伸到 lowFt 之後，一般雲的厚度從「一般雲底」（uBaseFrac）起算，不是從雲層最底下
   topF = mix(topF, uBaseFrac + (uTopFrac - uBaseFrac) * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop), uCloudV2);
