@@ -3,3 +3,21 @@ dist/
 assets/
 azr-src-*.zip
 _audit/
+# 47.01（導演：GitHub 只放原始碼）：素材、建置輸出、大檔一律不進 repo（另由 tools/hooks 的 pre-commit／pre-push 強制）
+*.ktx
+*.ktx2
+*.glb
+*.gltf
+*.bin
+*.zip
+*.exe
+*.msi
+*.npy
+*.tif
+*.mp4
+*.webm
+assets_local/
+deploy/
+release/
+desktop/release/
+desktop/node_modules/
