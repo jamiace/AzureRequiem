@@ -13,6 +13,7 @@ import { WEAPONS } from '../data/weapons';
 import { terrainHeight, groundHeight } from '../world/terrain';
 import { CLOUD_SH } from '../render/linear';
 import { SMOKE_AB, FX_FLK, FX_FOCAL } from '../render/Effects';
+import { COL_FX } from '../render/CollapseFx';
 import { PERF } from '../core/Perf';
 import { T101F } from '../world/t101Fall';
 
@@ -818,7 +819,7 @@ async function bldFlickTest(g: any, W: any, out: any) {
   const post = g.post, orig = post.render;
   let onFrame: ((dt: number) => void) | null = null, lastT = performance.now();
   post.render = function (...a: any[]) { const r = orig.apply(this, a); const n = performance.now(), dt = n - lastT; lastT = n; if (onFrame) try { onFrame(dt); } catch (e) { console.warn('[bldflick]', e); } return r; };
-  const CW = 384, CH = 256, crop = { x: 0, y: 0 }, buf = new Uint8Array(CW * CH * 4);
+  const CW = Number(Q.get('cw') || 384), CH = Number(Q.get('ch') || 256), crop = { x: 0, y: 0 }, buf = new Uint8Array(CW * CH * 4);
   const readLum = (): Float32Array => {
     R.setRenderTarget(null); gl.readPixels(crop.x, crop.y, CW, CH, gl.RGBA, gl.UNSIGNED_BYTE, buf);
     const L = new Float32Array(CW * CH); for (let i = 0; i < L.length; i++) L[i] = 0.2126 * buf[i * 4] + 0.7152 * buf[i * 4 + 1] + 0.0722 * buf[i * 4 + 2];
@@ -883,7 +884,7 @@ async function bldFlickTest(g: any, W: any, out: any) {
   const vol = g.vol, aa0: 'taa' | 'fxaa' = vol ? vol.aaMode : 'taa';
   const hidden: [THREE.Object3D, boolean][] = [];
   const unhide = () => { for (const [o, v] of hidden) o.visible = v; hidden.length = 0; };
-  const hidePools = (keys: string[]) => { for (const k of keys) for (const o of pk(k).objects as THREE.Object3D[]) { hidden.push([o, o.visible]); o.visible = false; } };
+  const hidePools = (keys: string[]) => { for (const k of keys) for (const o of (k === 'spark' ? [fx.sparkMesh] : k === 'flash' ? fx.flashes.map((q: any) => q.l) : pk(k).objects) as THREE.Object3D[]) { hidden.push([o, o.visible]); o.visible = false; } };
   const setVar = (v: BV): number => {
     FX_FLK.fixDt = !!v.fixDt; FX_FLK.noCap = !!v.noCap; FX_FLK.oneBand = !!v.oneBand; FX_FLK.subPx = !!v.subPx; FX_FLK.idCol = !!v.idCol; FX_FLK.noSort = !!v.noSort; FX_FLK.noBirth = !!v.noBirth;
     FX_FLK.noUpd = !!v.noUpd; FX_FLK.noOcc = !!v.noOcc; FX_FLK.frz = v.frz || ''; FX_FLK.noDepth = !!v.noDepth;
@@ -936,6 +937,45 @@ async function bldFlickTest(g: any, W: any, out: any) {
       cx2.putImageData(id, 0, 0);
       return { maskPx: mN, flicker: +(fl / Math.max(1, nf)).toFixed(3), change: +(mv / Math.max(1, nm)).toFixed(3), spike: +(100 * sp / Math.max(1, nf)).toFixed(4), heat: cv.toDataURL('image/jpeg', 0.85) };
     };
+    // 47.04（導演：倒塌煙塵閃動要找出原因修好）：&lab=1：同一棟建築反覆倒塌（量完把這一棟救回來、清掉所有特效再倒），鏡頭、建築、時間點都一樣，
+    //   只換開關；每個開關跑 &reps= 次（各開關輪流，抵銷時間漂移）。量的是倒塌後 &wait= 毫秒起 &win= 幀（剛倒塌那一團）。
+    if (Q.get('lab')) {
+      const view = g.view, cls = Q.get('cls') || 'mid', ci = CLS.findIndex((q) => q.name === cls), k = ci >= 0 && plan[ci].got.length ? plan[ci].got[0] : -1;
+      if (k < 0) { out.lab = { error: '找不到建築 ' + cls }; return; }
+      const VX: Record<string, BV> = { ...VMAP, frzG: { frz: 'g' }, frzR: { frz: 'r' }, frzA: { frz: 'a' }, frzAll: { frz: 'mgra' }, noSmoke: { hide: ['smoke'] }, noSpark: { hide: ['spark'] }, noFlash: { hide: ['flash'] }, noBoom: { hide: [...FLIPP, 'wisp', 'spark', 'flash'] }, onlyDust2: { hide: [...ALLP.filter((q) => q !== 'smoke' && q !== 'skirt'), 'spark', 'flash'] } };
+      const DR0 = COL_FX.DR, vk = (v: string) => v.replace(/_old$/, '');      // 47.04：名稱加 _old = 用 47.03 的粉塵阻力（修之前）
+      const LV = (Q.get('vars2') || 'base,noDust,frzM,frzG,frzR,frzA,noSort,oneBand,noCap,noDepth,noOcc,fxaa,noSkirt,noSmoke,noFlip,noWisp,fixDt').split(',').filter((v) => VX[vk(v)]);
+      const reps = Number(Q.get('reps') || 4), WT3 = Number(Q.get('wait') || 300), W3 = Number(Q.get('win') || 90);
+      const A = aim(k), f = A.f;
+      const revive = () => { D.hp[k] = D.hp0[k]; D.t0[k] = -1; D.k[k] = 0; D.data[k * 2] = 0; D.data[k * 2 + 1] = 0; const li = D.live.indexOf(k); if (li >= 0) D.live.splice(li, 1); D.tex.needsUpdate = true; };
+      const clearFx = () => { for (const p of ALLP) pk(p).clear(); view.collapseFx.clear(); view.collapses.length = 0; };
+      setVar({}); await sleep(SETTLE); g.debug.fixedDt = Q.get('fix60') === '0' ? 0 : 1 / 60;      // 每幀固定 1/60 秒：量到的就是 60 fps 時每幀的變化
+      const ctr = new THREE.Vector3(A.cx, f.floor + f.h * 0.4, A.cz).project(c.camera);
+      crop.x = Math.max(0, Math.min(bw - CW, Math.round((ctr.x * 0.5 + 0.5) * bw - CW / 2))); crop.y = Math.max(0, Math.min(bh - CH, Math.round((ctr.y * 0.5 + 0.5) * bh - CH / 2)));
+      clearFx(); await frames(6); const base = (await frames(1)).L[0];
+      out.lab = { cls, slot: k, r: +f.r.toFixed(1), h: +f.h.toFixed(1), dist: Math.round(A.dist), wait: WT3, win: W3, reps, runs: [] as any[], heat: {} as Record<string, string> };
+      try {
+        for (let rp = 0; rp < reps; rp++) for (const vn of (rp % 2 ? [...LV].reverse() : LV)) {
+          clearFx(); revive(); setVar({}); await frames(4);
+          await frames(setVar(VX[vk(vn)])); COL_FX.DR = vn.endsWith('_old') ? 0 : DR0;
+          hit(k, f); const tH = performance.now(); await frames(Math.round(WT3 / 1000 * 60));
+          const r = await frames(W3), m = met2(r.L, base), dtA = r.dt.slice(1);
+          if (rp === 0) out.lab.heat[vn] = m.heat;
+          out.lab.runs.push({ v: vn, rep: rp, t0: +((performance.now() - tH) / 1000).toFixed(2), dtMean: +(dtA.reduce((a, b) => a + b, 0) / Math.max(1, dtA.length)).toFixed(1), dtMax: Math.max(...dtA), maskPx: m.maskPx, flicker: m.flicker, change: m.change, spike: m.spike });
+          console.info('[dustlab]', vn, rp, m.flicker, m.spike);
+        }
+        const S: Record<string, any> = {};
+        for (const vn of LV) { const R = out.lab.runs.filter((x: any) => x.v === vn), av = (key: string) => R.reduce((a: number, x: any) => a + x[key], 0) / R.length, sd = (key: string) => { const m0 = av(key); return Math.sqrt(R.reduce((a: number, x: any) => a + (x[key] - m0) ** 2, 0) / Math.max(1, R.length - 1)); };
+          S[vn] = { flicker: +av('flicker').toFixed(3), flickerSd: +sd('flicker').toFixed(3), spike: +av('spike').toFixed(3), spikeSd: +sd('spike').toFixed(3), maskPx: Math.round(av('maskPx')), dtMean: +av('dtMean').toFixed(1) }; }
+        out.lab.summary = S;
+        // 連續畫面：修前（_old）、修後各一段，從倒塌起 &seq= 秒、每幀（模擬 1/60 秒）一張
+        const SEQ = Number(Q.get('seq') || 0);
+        if (SEQ > 0) { out.lab.seq = {} as Record<string, string[]>;
+          for (const vn of (Q.get('seqv') || 'base_old,base').split(',')) { clearFx(); revive(); setVar({}); await frames(4); await frames(setVar(VX[vk(vn)] || {})); COL_FX.DR = vn.endsWith('_old') ? 0 : DR0;
+            hit(k, f); const J: string[] = []; await frames(Math.round(SEQ * 60), () => J.push(toJpeg())); out.lab.seq[vn] = J; } }
+      } finally { COL_FX.DR = DR0; g.debug.fixedDt = 0; setVar({}); unhide(); if (vol && vol.aaMode !== aa0) vol.setAA(aa0); clearFx(); revive(); onFrame = null; post.render = orig; c.update = u0; }
+      return;
+    }
     out.bld2 = [];
     const used = new Set<number>(chosen);
     try {

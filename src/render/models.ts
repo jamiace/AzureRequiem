@@ -3,6 +3,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { vaporEmittersFor, type VaporEmitter } from './wingVapor';
 import { afterburnerMaterial, afterburnerMesh, afterburnerParams, applyAfterburner, nightAmount, nozzlesFor } from './Afterburner';
 import MODEL_META from '../../assets/models/models.json';
+/**
+ * 47.04（導演在決定卡選「改成真機 68°」）：F-14 全後掠 = 前緣後掠 68°（真機飛行時的全後掠，主翼和尾翼之間留一點縫）。
+ *   models.json 的 55° 是模型停機收翼（oversweep，前緣 71.2°）的極限；從模型幾何量（平面圖凸包的前緣）：
+ *   模型原本的前緣 16.2°，主翼節點轉 48° → 64.2°、轉 55° → 71.2°，前緣 68° 要轉 51.75°（仍在模型的行程內，只轉模型自己的節點）。
+ */
+const SWEEP_FULL_OVERRIDE: Record<string, number> = { f14: 51.75 };
+export const sweepFullDeg = (key: string) => SWEEP_FULL_OVERRIDE[key] ?? ((MODEL_META as any)[key]?.sweepDeg || 0);
 import { gltfInstance, tintMaterial, addAircraftNight } from './GltfModels';
 import { AircraftDefinition, Faction } from '../data/aircraft';
 import { AircraftState } from '../flight/FlightPhysics';
@@ -1003,7 +1010,7 @@ function prepareGltf(def: AircraftDefinition): Proto | null {
   const wings: THREE.Object3D[] = [];
   for (const n of ['wing_L', 'wing_R']) { const o = inst.getObjectByName(n); if (o) { o.userData.sign = n === 'wing_R' ? 1 : -1; o.userData.q0 = o.quaternion.clone(); wings.push(o); } }
   // sweepDeg = 全後掠時比模型原本的姿勢再往後多少度；spreadDeg = 全展開時比原本的姿勢再往前張開多少度（第 41 版：F-14 兩端都加大）
-  const maxSweep = (meta.sweepDeg || 0) * DEG, minSweep = -((meta as any).spreadDeg || 0) * DEG, _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
+  const maxSweep = sweepFullDeg(def.gltf!) * DEG, minSweep = -((meta as any).spreadDeg || 0) * DEG, _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
   const setSweep = (t: number) => { for (const w of wings) w.quaternion.copy(w.userData.q0).multiply(_q.setFromAxisAngle(_Y, -(minSweep + (maxSweep - minSweep) * clamp(t, 0, 1)) * w.userData.sign)); };
   setSweep(0);
   // 舵面：模型裡的水平尾翼、方向舵、副翼、鴨翼是獨立零件，原點在轉軸上；轉軸方向記在 models.json
@@ -1287,7 +1294,7 @@ function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.O
   // 46.xx：可動模型的驅動（aircraftRig.ts）
   let bayAt = -1e9, nozV = 0, lastT = 0;
   const _rq = new THREE.Quaternion(), RI: RigInput = { pitch: 0, roll: 0, yaw: 0, tvc: 0, throttle: 0, ab: 0, brake: 0, alphaDeg: 0, sweepDeg: 0, bay: 0, speed: 200, };
-  const sweepFull = ((MODEL_META as any)[def.gltf || '']?.sweepDeg || 0);
+  const sweepFull = sweepFullDeg(def.gltf || '');
   const vecPart = rig ? rig.parts.find((r) => r.p.role === 'nozzle') : undefined;
 
   return {

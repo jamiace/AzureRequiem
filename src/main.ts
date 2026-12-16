@@ -2154,7 +2154,7 @@ class Game implements GameApi {
       if (f.pause && !this.camDir.active) this.pause();      // 第 44.93 版：鏡頭導演使用中，Esc 只解除滑鼠鎖定
       else {
         PERF.pb('control'); this.control(f); PERF.pe('control');
-        dt = Math.min(real, 0.05) * this.debug.timeScale * this.hsScale; this.hitStopT = Math.max(0, this.hitStopT - real);      // 第 45.20 版：頓格
+        dt = (this.debug.fixedDt > 0 ? this.debug.fixedDt : Math.min(real, 0.05)) * this.debug.timeScale * this.hsScale; this.hitStopT = Math.max(0, this.hitStopT - real);      // 第 45.20 版：頓格
         if (this.camDir.active) { if (sim.s2?.sinking) dt = this.camDir.worldDt(real); else this.camDir.close(); }      // 第 44.93 版：鏡頭導演控制世界時間
         // 第 43.55 版（使用者回報：第一關開場演出，玩到一半重開時鏡頭角度不同）：出擊後黑畫面還在預熱、編譯的那幾格，模擬原本照常前進，
         //   演出也跟著播——每次編譯的時間不同，畫面亮起時演出播到的位置就不同。預熱、編譯完成之前模擬不前進，演出一律從 0 秒開始

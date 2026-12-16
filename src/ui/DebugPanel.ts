@@ -14,6 +14,8 @@ export class DebugPanel {
   private acc = 0;
   visible = false;
   timeScale = 1;
+  /** 47.04 測試用：> 0 時每幀固定前進這麼多秒（截圖讀像素讓幀變慢時，模擬與特效仍照 60 fps 的每幀步長） */
+  fixedDt = 0;
   onKillTarget: (() => void) | null = null;
   onAutopilot: (() => boolean) | null = null;
   /** 第 44.04 版：記憶體統計 */

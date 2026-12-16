@@ -54,6 +54,8 @@ export const COL_FX = {
   SH: [0.3, 6] as const, SV: [0.2, 8] as const, SZ: [0.35, 6] as const, NK: [0.3, 8] as const, LK: [0.8, 1.6] as const, RK: [0.35, 4.5] as const,
   /** 參考建築（nk = 1）每秒噴出的顆數：崩落面、貼地、倒完往上飄（原本 r = 14 時的 16 + 2.2r、9 + 1.1r、4 + 0.45r） */
   RF: 47, RG: 24, RL: 10.3,
+  /** 47.04：粉塵的水平阻力（0 = 用 47.03 原本各自的阻力）。阻力越大，起步越快（同樣走到 2 倍外形，阻力 1.1 時第一秒就衝完大半）；見 update 的說明 */
+  DR: 0,
   /** 最後直徑（公尺）超過這個改用 skirt 池：1080p、60° 視角的焦距約 935 px，70 m 在約 220 m 外就超過 300 px（smoke 池的上限 320） */
   BIG: 70,
   /** 每棟最多放幾顆（smoke 池、skirt 池）；skirt 池全場超過 SKIRT_SOFT 就改放 smoke 池（容量 4000，101 也用） */
@@ -158,6 +160,12 @@ export class CollapseFx {
         let rx = _p.x - c.cx, rz = _p.z - c.cz; const L = Math.hypot(rx, rz) || 1, m = Math.max(0, 1 - 0.5 * s1 / L), g = drag / (1 - Math.exp(-drag * life));
         _v.set(rx * m * g, 0, rz * m * g);
       };
+      // 47.04（導演：剛倒塌約一秒內整團煙塵閃動）：同一棟反覆倒塌、逐一關掉各粒子池／排序／深度／雲遮擋／大小上限量逐幀亮度變化，
+      //   只有「凍結粉塵移動」大幅降低（其餘開關都在誤差內）：47.03 把粉塵擴到 2 倍外形，又用大阻力（1.1）讓它「壽命內走完」，
+      //   初速 = 距離 × 阻力 / (1 − e^(−阻力×壽命)) ≈ 1.1 × 距離，大樓的粉塵一出生就以 50～100 m/s 往外衝、同時快速長大，
+      //   一顆顆有紋理的半透明煙團每幀滑過幾公尺，整團看起來在閃。改成小阻力 DR：最後的範圍不變（同樣是 2 倍外形），
+      //   初速只剩約三分之一、擴散平均分到整個壽命；往上的浮力照比例縮小（最終上升速度 = 浮力 / 阻力 不變）。
+      const DR = COL_FX.DR, dg = (d0: number) => DR > 0 ? DR : d0, rs = (r0: number, d0: number) => r0 * dg(d0) / d0;
       const riseTo = (life: number, drag: number, dy: number) => Math.max(0, dy) * drag / Math.max(0.05, life - (1 - Math.exp(-drag * life)) / drag);      // 初速 0、靠浮力在壽命內升 dy
       // 崩落面的粉塵：沿外牆一圈往外噴（崩落中才有）
       if (c.t < T + 0.3) {
@@ -166,8 +174,8 @@ export class CollapseFx {
           c.aF -= 1; this.edgePt(c, _p, _dir);
           _p.y = Math.max(f.floor + 2, front + rand(-0.04, 0.12) * f.h);
           const d = bldSmoke(), life = rand(4, 7.5) * lk, s1 = Math.min(sMax, rand(20, 36) * sz), s0 = Math.min(s1, rand(5, 9) * sz);
-          out2(life, 1.1, s1);
-          this.put(c, _p, _v.x, rand(-5, 2), _v.z, life, s0, s1, d[0], d[1], d[2], c.dust ? rand(0.3, 0.42) : rand(0.42, 0.58), 1.1, 0.9);
+          out2(life, dg(1.1), s1);
+          this.put(c, _p, _v.x, rand(-5, 2) * dg(1.1) / 1.1, _v.z, life, s0, s1, d[0], d[1], d[2], c.dust ? rand(0.3, 0.42) : rand(0.42, 0.58), dg(1.1), rs(0.9, 1.1));
         }
       }
       // 底部的瓦礫粉塵雲：往外貼地翻滾擴散（崩落開始一下之後，到倒完再一秒半）
@@ -176,10 +184,10 @@ export class CollapseFx {
         while (c.aG >= 1) {
           c.aG -= 1; this.edgePt(c, _p, _dir);
           const life = rand(5, 9) * lk, s1 = Math.min(sMax, rand(40, 70) * sz), s0 = Math.min(s1, rand(8, 14) * sz);
-          out2(life, 0.9, s1);
+          out2(life, dg(0.9), s1);
           _p.y = f.floor + s0 * 0.3;
           const cc = rand(0.86, 0.95), d = c.sea ? null : bldSmoke();      // 海面：白色水霧（不是煙）
-          this.put(c, _p, _v.x, rand(0.5, 3), _v.z, life, s0, s1, d ? d[0] : cc, d ? d[1] : cc * 0.99, d ? d[2] : cc * 1.03, d ? rand(0.45, 0.6) : rand(0.55, 0.72), 0.9, 0.35, true);
+          this.put(c, _p, _v.x, rand(0.5, 3) * dg(0.9) / 0.9, _v.z, life, s0, s1, d ? d[0] : cc, d ? d[1] : cc * 0.99, d ? d[2] : cc * 1.03, d ? rand(0.45, 0.6) : rand(0.55, 0.72), dg(0.9), rs(0.35, 0.9), true);
         }
       }
       // 倒完後：一團慢慢往上飄、散開的粉塵（最高到建築高度）
@@ -188,7 +196,7 @@ export class CollapseFx {
         while (c.aL >= 1) {
           c.aL -= 1; this.inPt(c, _p);
           const cc = rand(0.82, 0.92), dusty = c.dust && !c.sea;      // 46.73：米灰粉塵
-          const life = (dusty ? rand(9, 13) : rand(7, 11)) * lk, drag = dusty ? 0.7 : 0.8;
+          const life = (dusty ? rand(9, 13) : rand(7, 11)) * lk, drag = dg(dusty ? 0.7 : 0.8);
           const s1 = Math.min(sMax, (dusty ? rand(60, 95) : rand(55, 85)) * sz), s0 = Math.min(s1, rand(14, 22) * sz);
           _p.y = f.floor + Math.min(rand(0.02, 0.25) * f.h + 4, Math.max(s0 * 0.5, f.h - s1 * 0.5));
           const top = f.floor + Math.max(s1 * 0.5, rand(0.45, 1) * f.h - s1 * 0.5);      // 這一顆最後的中心高度：頂端不超過屋頂
