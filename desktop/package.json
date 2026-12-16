@@ -1,7 +1,7 @@
 {
   "name": "azure-requiem-desktop",
   "productName": "Azure Requiem",
-  "version": "47.0.0",
+  "version": "47.0.1",
   "description": "Azure Requiem desktop shell",
   "main": "main.js",
   "private": true,

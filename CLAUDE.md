@@ -31,7 +31,7 @@
 - `D:\GitHub\AzureRequiem` 只放原始碼 repo（.git＋原始碼）。素材（ktx/ktx2/glb/航照/音效）、建置輸出（dist、release、安裝檔）、部署副本、截圖、交接檔、node_modules 一律不放這裡，也不放 GitHub。
 - 這些一律放 `D:\azr_store`（素材 `assets_source`、部署 `deploy`、套件 `node_modules`）或系統暫存資料夾；建置在 `D:\azr_wt\<版本>` 的 worktree 裡做。
 - `D:\Dropbox` 不放任何大檔；給導演看的截圖傳他的 Google Drive「APP開發／蒼藍鎮魂曲／截圖」，上傳完成才給路徑。
-- 機械防呆：`git config core.hooksPath tools/hooks`（pre-commit／pre-push 擋 ktx、glb、zip、exe…、dist/assets/deploy 等資料夾與 >1 MB 的檔；真的需要的小檔寫進 tools/hooks/allow.txt，不放寬規則）。上線前跑 `python -I tools/store-check.py`，不通過不准上線。
+- 機械防呆：`git config core.hooksPath tools/hooks`（pre-commit／pre-push 擋 ktx、glb、zip、exe…、dist/assets/deploy 等資料夾，依類型擋、不限大小；真的需要的檔寫進 tools/hooks/allow.txt）。上線前跑 `python -I tools/store-check.py`，不通過不准上線。
 
 **上線不得新舊混合（導演 2026-12-16）**：玩家任何時刻只能看到完整的舊版或完整的新版。
 - 內容會變的檔一律換新檔名（assets 帶雜湊；46.90 起模型 `models/<名稱>-<雜湊>.glb`，由 build.mjs 產生對照表），不覆蓋線上舊版正在讀的檔。

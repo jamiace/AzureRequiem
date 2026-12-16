@@ -363,9 +363,11 @@ export class TemporalAAPass extends Pass {
       }
       for (let i = 0; i < this.proxies.length; i++) {
         const px = this.proxies[i];
-        if (i < list.length) { const o = list[i]; px.visible = true; px.geometry = o.geometry; px.matrixWorld.copy(o.matrixWorld); px.userData.src = o; px.layers.mask = 0xffffffff; }
+        if (i < list.length) { const o = list[i]; px.visible = true; px.geometry = o.geometry; (px as any).morphTargetInfluences = (o as any).morphTargetInfluences; (px as any).morphTargetDictionary = (o as any).morphTargetDictionary; px.matrixWorld.copy(o.matrixWorld); px.userData.src = o; px.layers.mask = 0xffffffff; }
         else { px.visible = false; px.userData.src = null; }
       }
+      // 47.01：代理網格換成有形變的幾何（F-14 噴口、F-35 噴嘴片…）時，也要帶上原網格的形變權重；
+      //   沒帶的話 three.js 在畫的時候讀 morphTargetInfluences.length 出錯，整幀中斷（截圖讀不到畫面就是這個）
       // 46.81：101（先畫上一幀的位置 b = 1，再畫這一幀的移動量蓋上去）
       while (this.secPx.length < secList.length * 2) {
         const k = this.secPx.length, px = new THREE.Mesh(undefined, k % 2 ? vs : this.prevSecMat!); px.matrixAutoUpdate = false; px.matrixWorldAutoUpdate = false; px.frustumCulled = false; px.renderOrder = k % 2 ? 1 : -1;
@@ -373,7 +375,7 @@ export class TemporalAAPass extends Pass {
       }
       for (let i = 0; i < this.secPx.length; i++) {
         const px = this.secPx[i], o = secList[i >> 1];
-        if (o) { px.visible = true; px.geometry = o.geometry; px.matrixWorld.copy(o.matrixWorld); px.layers.mask = 0xffffffff; (px.material as THREE.ShaderMaterial).uniforms.uPrevModel?.value.copy(o.matrixWorld); }
+        if (o) { px.visible = true; px.geometry = o.geometry; (px as any).morphTargetInfluences = (o as any).morphTargetInfluences; (px as any).morphTargetDictionary = (o as any).morphTargetDictionary; px.matrixWorld.copy(o.matrixWorld); px.layers.mask = 0xffffffff; (px.material as THREE.ShaderMaterial).uniforms.uPrevModel?.value.copy(o.matrixWorld); }
         else px.visible = false;
       }
       const prevRT = renderer.getRenderTarget(), cc = renderer.getClearColor(_c), ca = renderer.getClearAlpha(), ac = renderer.autoClear, cm = cam.layers.mask;

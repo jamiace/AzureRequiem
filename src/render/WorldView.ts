@@ -1100,6 +1100,9 @@ export class WorldView {
     // 每幀會變的值跟著原材質（透明度、顏色、發光）
     m.opacity = s.opacity; m.visible = s.visible; if (s.color && m.color) m.color.copy(s.color); if (s.emissive && m.emissive) { m.emissive.copy(s.emissive); m.emissiveIntensity = s.emissiveIntensity; }
     if (s.uniforms && m.uniforms) m.uniforms = s.uniforms;      // ShaderMaterial：共用同一組 uniform（數值即時同步）
+    // 47.01（海面白色長條、奶油色硬邊色塊）：後燃器尾焰是沿噴流軸、朝鏡頭撐開的加亮面片；在倒影（翻轉＋斜切近平面的鏡像投影）裡
+    //   頂點會被撐到整個畫面，變成從一點放射的長白條，再乘上海面反光就飽和成奶油色。倒影裡不畫尾焰（海面上那一點亮光看不出差別）
+    if (s.name === 'afterburner' && !(window as any).__mirrorAB) m.visible = false;
     return e.m;
   }
   private _wc = new THREE.Color();

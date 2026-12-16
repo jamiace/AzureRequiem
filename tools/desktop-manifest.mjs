@@ -36,7 +36,7 @@ for (const [p, f] of [...files].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
   if (p === 'index.html') e.u = 'desktop/index-' + e.h.slice(0, 12) + '.bin';      // 桌面版另存（不是 text/html，Cloudflare 不會改內容）
   list.push(e); total += buf.length;
 }
-const man = { version, built: new Date().toISOString(), minShell: '47.0.0', installer: 'desktop/AzureRequiem-Setup.exe', count: list.length, bytes: total, files: list };
+const man = { version, built: new Date().toISOString(), minShell: '47.0.1', installer: 'desktop/AzureRequiem-Setup.exe', count: list.length, bytes: total, files: list };
 fs.writeFileSync(out, JSON.stringify(man));
 const src = {}; for (const [p, f] of files) src[p] = path.resolve(f);
 for (const e of list) if (e.u) src[e.u] = path.resolve(files.get(e.p));

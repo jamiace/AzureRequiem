@@ -1286,7 +1286,7 @@ function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.O
   let tvP = 0, tvR = 0, tvY = 0;
   // 46.xx：可動模型的驅動（aircraftRig.ts）
   let bayAt = -1e9, nozV = 0, lastT = 0;
-  const _rq = new THREE.Quaternion(), RI: RigInput = { pitch: 0, roll: 0, yaw: 0, tvc: 0, throttle: 0, ab: 0, brake: 0, alphaDeg: 0, sweepDeg: 0, bay: 0, };
+  const _rq = new THREE.Quaternion(), RI: RigInput = { pitch: 0, roll: 0, yaw: 0, tvc: 0, throttle: 0, ab: 0, brake: 0, alphaDeg: 0, sweepDeg: 0, bay: 0, speed: 200, };
   const sweepFull = ((MODEL_META as any)[def.gltf || '']?.sweepDeg || 0);
   const vecPart = rig ? rig.parts.find((r) => r.p.role === 'nozzle') : undefined;
 
@@ -1303,7 +1303,7 @@ function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.O
         const k = Math.min(1, _dt * 9);
         tvP += (s.ctlPitch - tvP) * k;
         RI.pitch = s.ctlPitch; RI.roll = s.ctlRoll; RI.yaw = s.ctlYaw; RI.tvc = tvP; RI.throttle = s.throttle; RI.ab = s.abVis; RI.brake = s.airbrake;
-        RI.alphaDeg = s.alpha / DEG; RI.sweepDeg = clamp(s.sweep, 0, 1) * sweepFull; RI.bay = bayOpen(time - bayAt);
+        RI.alphaDeg = s.alpha / DEG; RI.sweepDeg = clamp(s.sweep, 0, 1) * sweepFull; RI.bay = bayOpen(time - bayAt); RI.speed = s.speed;
         for (const r of rig.parts) r.o.quaternion.copy(r.q0).multiply(_rq.setFromAxisAngle(r.axis, rigAngle(rig.key, r.p, RI, rig.meta.lockout) * DEG));
         if (rig.morphs.length) { const c = nozzleClose(RI); for (const m of rig.morphs) m.morphTargetInfluences![0] = m.userData.morphOpen ? 1 - c : c; }
         // F-22 尾焰：跟著噴嘴（上下片的平均角度）轉；正角度 = 噴口往上

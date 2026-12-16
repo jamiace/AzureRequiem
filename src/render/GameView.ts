@@ -690,14 +690,14 @@ export class GameView {
             for (let j = 0; j < n; j++) {
               _p.copy(e.local).applyMatrix4(e.holder.matrixWorld); _p.x += rand(-J, J); _p.z += rand(-J, J);
               fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-P.vJit[0], P.vJit[0]), s.vel.y * 0.93 + rand(0, P.vJit[1]), s.vel.z * 0.93 + rand(-P.vJit[2], P.vJit[2]),
-                rand(P.life[0], P.life[1]), P.s0 * scl, P.s1 * scl, 1, 1, 1, a, P.drag);
+                rand(P.life[0], P.life[1]), P.s0 * scl, P.s1 * scl, 1, 1, 1, a * VAPOR_CFG.alpha, P.drag);
             }
           }
         } else for (const w of an.wingtips) {      // 量不到機翼：46.64 的備用做法（翼尖連線的內側 5 點）
           for (const f of [0.2, 0.32, 0.44, 0.56, 0.68]) {
             if (Math.random() >= VAPOR_CFG.amount) continue;
             _p.set(w[0] * f + rand(-0.3, 0.3), w[1] + 0.5, w[2] * 0.3 + rand(-0.9, 1.0)).multiplyScalar(sc).applyQuaternion(_vq).add(ac.pos);
-            fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2.5), s.vel.z * 0.93 + rand(-1, 1), rand(0.2, 0.36), 2.0, 5.4, 1, 1, 1, Math.min(0.9, 0.62 * wk), 0.6);
+            fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2.5), s.vel.z * 0.93 + rand(-1, 1), rand(0.2, 0.36), 2.0, 5.4, 1, 1, 1, Math.min(0.9, 0.62 * wk) * VAPOR_CFG.alpha, 0.6);
           }
         }
       }
@@ -709,7 +709,7 @@ export class GameView {
           const kk = vv.kind === 'rud' ? 0.55 : vv.kind === 'canard' ? 0.95 : 0.75;
           if (Math.random() > VAPOR_CFG.amount * (0.35 + 0.65 * Math.min(1, wk))) continue;
           vv.o.getWorldPosition(_p); _p.x += rand(-0.2, 0.2); _p.z += rand(-0.2, 0.2);
-          fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2), s.vel.z * 0.93 + rand(-1, 1), rand(0.18, 0.3), 1.5, 4.2, 1, 1, 1, Math.min(0.85, 0.58 * wk * kk), 0.6);
+          fx.smoke.emit(_p, s.vel.x * 0.93 + rand(-1, 1), s.vel.y * 0.93 + rand(0, 2), s.vel.z * 0.93 + rand(-1, 1), rand(0.18, 0.3), 1.5, 4.2, 1, 1, 1, Math.min(0.85, 0.58 * wk * kk) * VAPOR_CFG.alpha, 0.6);
         }
       }
       // 第 41.28 版：穿音速的凝結錐（Prandtl–Glauert 雲）：約 0.93～1.05 馬赫、空氣夠潮濕時，機身中段一圈白色的錐形雲（不需要拉桿）
@@ -721,7 +721,7 @@ export class GameView {
           for (let i = 0; i < n; i++) {
             const ang = Math.random() * Math.PI * 2, rr = rand(0.85, 1.25) * (an.wingtips.length ? Math.abs(an.wingtips[0][0]) * sc * 0.42 : 4);      // 半徑約機身最粗處到半翼展的四成
             _p.copy(s.right).multiplyScalar(Math.cos(ang) * rr).addScaledVector(s.up, Math.sin(ang) * rr).add(ac.pos).addScaledVector(s.fwd, rand(-3, 0) * sc);
-            fx.smoke.emit(_p, s.vel.x * 0.97, s.vel.y * 0.97, s.vel.z * 0.97, rand(0.1, 0.18), 2.2, 4.5, 1, 1, 1, 0.5 * ck, 0.4);
+            fx.smoke.emit(_p, s.vel.x * 0.97, s.vel.y * 0.97, s.vel.z * 0.97, rand(0.1, 0.18), 2.2, 4.5, 1, 1, 1, 0.5 * ck * VAPOR_CFG.alpha, 0.4);
           }
         }
       }

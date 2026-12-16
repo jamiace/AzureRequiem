@@ -30,10 +30,14 @@ if (AZR_TEST) {
 // 46.88：記下主控台的警告與錯誤（雲 v2 的「找不到目標程式碼」、Shader Error）
 const conLog: string[] = [];
 if (AZR_TEST) for (const k of ['warn', 'error'] as const) { const o = console[k].bind(console); console[k] = (...a: any[]) => { try { const s0 = String(a[0]); if (!s0.startsWith('[stall]')) conLog.push(k + ': ' + a.map((x) => String(x)).join(' ').slice(0, 300)); } catch { /* */ } o(...a); }; }
+if (AZR_TEST) { let hooked = false; setInterval(() => { const g = (window as any).__game; const r = g?.renderer; if (!r || hooked) return; hooked = true; const o = r.renderBufferDirect.bind(r); let n = 0; r.renderBufferDirect = (cam: any, sc: any, geo: any, mat: any, obj: any, grp: any) => { try { return o(cam, sc, geo, mat, obj, grp); } catch (e: any) { if (n++ < 3) conLog.push('rbd: ' + e.message + ' obj=' + obj?.type + ':' + obj?.name + ' parent=' + obj?.parent?.name + '/' + obj?.parent?.parent?.name + ' mat=' + mat?.name + ' morphAttr=' + Object.keys(geo?.morphAttributes || {}).join(',') + ' infl=' + (obj?.morphTargetInfluences ? obj.morphTargetInfluences.length : 'none') + ' inst=' + !!obj?.isInstancedMesh + ' sc=' + sc?.type + ' cam=' + cam?.type); } }; }, 300); }      // 47.01 診斷
+if (AZR_TEST) window.addEventListener('error', (e) => { if (conLog.length < 60) conLog.push('uncaught: ' + (e.message || '') + ' :' + e.lineno + ':' + e.colno + ' ' + String(e.error && e.error.stack || '').slice(0, 600)); });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function report(name: string, data: any) {
+  try { if (Array.isArray(data?.shots)) data.shotHead = data.shots.map((s: string) => String(s).slice(String(s).indexOf('|') + 1, String(s).indexOf('|') + 24)); } catch { /* 忽略 */ }
   try { await fetch('/__azr_report?name=' + encodeURIComponent(name), { method: 'POST', body: JSON.stringify(data) }); } catch (e) { console.warn('[azrtest] report', e); }
 }
+const DEG_T = Math.PI / 180;
 async function snap(g: any, label: string, pre?: () => void, post2?: () => void): Promise<string> {
   // 45.97：在遊戲把這一幀畫到畫布之後（包住 post.render）立刻讀畫布；畫布沒有保留繪製緩衝，晚一點讀會是全黑
   return new Promise((res) => {
@@ -94,6 +98,7 @@ export async function azrTest() {
     const map = Q.get('map') || (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? 'D03' : 'D01');
     // 46.89：?ac= 指定玩家機種（models 測試用）
     if (Q.get('ac')) { const pu = (g.roster.allies || []).find((u: any) => u.slot === 'player'); if (pu) pu.aircraft = Q.get('ac'); out.acReq = Q.get('ac'); }
+    if (Q.get('weather')) { (g.roster.settings as any).weather = Q.get('weather'); out.weather = Q.get('weather'); }      // 46.91：指定天氣（cloudtour 用）
     const st = g.roster.settings; st.mission = map === 'D03M' ? 'D03' : map; st.story = false; if (st.mission === 'D03') st.d03Mission = map === 'D03M';
     const soakFree = AZR_TEST === 'soak' && Q.get('free') === '1';
     g.launch(AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? true : AZR_TEST === 'soak' ? soakFree : undefined);
@@ -226,7 +231,7 @@ export async function azrTest() {
       const sim = g.sim, pl = sim.player, inp = g.input, alt = +(Q.get('alt') || 3000);
       Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
       const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr;
-      if (Q.get('vapor')) { const { VAPOR_CFG } = await import('../render/wingVapor'); VAPOR_CFG.amount = +Q.get('vapor')!; out.vapor = VAPOR_CFG.amount; }
+      if (Q.get('vapor')) { const { VAPOR_CFG } = await import('../render/wingVapor'); VAPOR_CFG.amount = +Q.get('vapor')!; if (Q.get('vapa')) VAPOR_CFG.alpha = +Q.get('vapa')!; out.vapa = VAPOR_CFG.alpha; out.vapor = VAPOR_CFG.amount; }
       pl.pos.y = alt; await sleep(4000);
       const shots: string[] = [], t0 = performance.now();
       const hold = async (keys: string[], ms: number) => { keys.forEach((k) => inp.keys.add(k)); const e = performance.now() + ms; while (performance.now() < e) { if (performance.now() - t0 > shots.length * 1500) shots.push(await snap(g, 'pitch_' + shots.length)); else await sleep(30); } keys.forEach((k) => inp.keys.delete(k)); };
@@ -239,12 +244,53 @@ export async function azrTest() {
       const sim = g.sim, inp = g.input;
       Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
       const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7);
+      if (Q.get('vapor')) { const { VAPOR_CFG } = await import('../render/wingVapor'); VAPOR_CFG.amount = +Q.get('vapor')!; if (Q.get('vapa')) VAPOR_CFG.alpha = +Q.get('vapa')!; }
+      { const { VAPOR_CFG } = await import('../render/wingVapor'); out.vapor = VAPOR_CFG.amount; out.vapa = VAPOR_CFG.alpha; }
       sim.player.pos.y = +(Q.get('alt') || 2500); await sleep(3000);
       const shots: string[] = [], t0 = performance.now();
       const SEQ: [string[], number][] = [[['KeyS'], 2000], [['KeyA'], 1500], [['KeyD'], 1500], [['KeyQ'], 1000], [['KeyE'], 1000], [['KeyX'], 2000], [['ShiftLeft'], 3000]];
-      for (const [keys, ms] of SEQ) { keys.forEach((k) => inp.keys.add(k)); const e = performance.now() + ms; while (performance.now() < e) { if (performance.now() - t0 > shots.length * 1000) shots.push(await snap(g, 'm_' + String(shots.length).padStart(2, '0') + '_' + keys.join('+'))); else await sleep(30); } keys.forEach((k) => inp.keys.delete(k)); }
+      for (const [keys, ms] of SEQ) { if (keys[0] === 'KeyQ' && !W.__mirrorDump) setTimeout(() => { W.__mirrorDumpReq = true; }, 400); keys.forEach((k) => inp.keys.add(k)); const e = performance.now() + ms; while (performance.now() < e) { if (performance.now() - t0 > shots.length * 1000) shots.push(await snap(g, 'm_' + String(shots.length).padStart(2, '0') + '_' + keys.join('+'))); else await sleep(30); } keys.forEach((k) => inp.keys.delete(k)); }
       out.shots = shots; out.ac = sim.player.def?.id || sim.player.type;
+      out.mirrorDump = W.__mirrorDump || null;
       out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
+    } else if (AZR_TEST === 'rigshow') {
+      // 46.91（導演：截圖要所有舵面都在動）：飛機定住，直接把舵面輸入設成滿舵，每個姿勢從正後上方、側後方、正側面各拍一張
+      const sim = g.sim, pl = sim.player, c = g.camCtl; sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+      Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
+      const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7);
+      pl.pos.y = +(Q.get('alt') || 2500); await sleep(3000);
+      const ctl = { p: 0, r: 0, y: 0, b: 0, ab: 0, a: 0, t: 0.6, sw: 0, v: 150 };
+      const camP = new THREE.Vector3(); let view = 0; const u0 = c.update.bind(c);
+      const S: any = pl.state; const setCtl = () => { S.ctlPitch = ctl.p; S.ctlRoll = ctl.r; S.ctlYaw = ctl.y; S.airbrake = ctl.b; S.abVis = ctl.ab; S.afterburner = ctl.ab > 0.5; S.throttle = ctl.t; S.alpha = ctl.a * DEG_T; S.sweep = ctl.sw; S.speed = ctl.v; };
+      c.update = (...a: any[]) => {
+        const r = u0(...a); (sim as any).outOfAreaTimer = 0; setCtl();
+        const V = [[-24, 9, 0], [-15, 4, 13], [-2, 0.5, 17], [-15, 4, -13], [-14, 0.6, 0]][view];      // 正後上方、右後方、右側面、左後方、正後方噴嘴特寫（機身座標：前、上、右）
+        camP.copy(pl.pos).addScaledVector(S.fwd, V[0]).addScaledVector(S.up, V[1]).addScaledVector(S.right, V[2]);
+        c.camera.position.copy(camP); c.camera.up.copy(S.up); c.camera.lookAt(pl.pos.x - S.fwd.x * 3, pl.pos.y - S.fwd.y * 3, pl.pos.z - S.fwd.z * 3); c.camera.updateMatrixWorld(true); return r;
+      };
+      const POSES: [string, Partial<typeof ctl>][] = [['neutral', {}], ['pitch_up', { p: 1 }], ['pitch_down', { p: -1 }], ['roll_right', { r: 1 }], ['roll_left', { r: -1 }], ['yaw_right', { y: 1 }], ['brake', { b: 1 }], ['highAoA', { a: 16 }], ['flaps_low_speed', { v: 60 }], ['flaps_sweep_10deg', { v: 60, sw: 0.2 }], ['flaps_sweep_mid', { v: 60, sw: 0.5 }], ['flaps_sweep_full', { v: 60, sw: 1 }], ['nozzle_idle', { t: 0.05 }], ['nozzle_military', { t: 1 }], ['nozzle_afterburner', { t: 1, ab: 1 }], ['combo_roll_pitch_yaw_brake', { p: 1, r: 1, y: 1, b: 1 }]];
+      const shots: string[] = []; out.poses = [];
+      for (const [name, v] of POSES) {
+        Object.assign(ctl, { p: 0, r: 0, y: 0, b: 0, ab: 0, a: 0, t: 0.6, sw: 0, v: 150 }, v);
+        for (const vw of (name.startsWith('nozzle') ? [4, 0] : [0, 1, 2, 3])) { view = vw; await sleep(vw === 0 || vw === 4 ? 1500 : 600); shots.push(await snap(g, `rig_${name}_${['rear_above', 'right_rear', 'right_side', 'left_rear', 'rear_nozzle'][vw]}`)); }
+        out.poses.push(name);
+      }
+      out.shots = shots; out.ac = pl.def?.id || pl.type;
+      out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
+    } else if (AZR_TEST === 'cloudtour') {
+      // 46.91（導演：新版的雲多截幾張）：飛機定住在遠處，鏡頭固定在各高度、各方向，每個位置等 9 秒（時間累積穩定）再拍，畫面上沒有飛機
+      const sim = g.sim, pl = sim.player, c = g.camCtl; sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+      if (Q.get('hour')) { g.atmosphere.startClock(+Q.get('hour')!, 1e7); out.hour = +Q.get('hour')!; }
+      const camP = new THREE.Vector3(), dir = new THREE.Vector3(); const u0 = c.update.bind(c);
+      c.update = (...a: any[]) => { const r = u0(...a); (sim as any).outOfAreaTimer = 0; c.camera.position.copy(camP); c.camera.up.set(0, 1, 0); c.camera.lookAt(camP.x + dir.x, camP.y + dir.y, camP.z + dir.z); c.camera.updateMatrixWorld(true); return r; };
+      const SPOTS: [string, number, number, number][] = [['1000m_horizon', 1000, 0, 0.02], ['1000m_look_up_cloud_base', 1000, 0.8, 0.45], ['3000m_horizon', 3000, 1.6, 0.0], ['3000m_look_down', 3000, 2.4, -0.35], ['9000m_30000ft_horizon', 9144, 3.2, -0.02], ['9000m_30000ft_look_down', 9144, 4.0, -0.5], ['12000m_horizon', 12000, 4.8, -0.03]];
+      const shots: string[] = []; const x0 = pl.pos.x, z0 = pl.pos.z;
+      for (const [name, h, yaw, pitch] of SPOTS) {
+        camP.set(x0 + 3000, h, z0 + 3000); dir.set(Math.sin(yaw) * Math.cos(Math.atan(pitch)), Math.sin(Math.atan(pitch)), -Math.cos(yaw) * Math.cos(Math.atan(pitch)));
+        pl.pos.set(x0, h + 2000, z0 - 6000);
+        await sleep(+(Q.get('wait') || 9000)); shots.push(await snap(g, `cloud_${Q.get('weather') || 'clear'}_${name}`));
+      }
+      out.shots = shots;
     } else if (AZR_TEST === 'sports') {
       // 46.89：運動場改用航照底色：台北本體最大的幾塊運動場，各在 3,000 ft、10,000 ft 斜看一張（鏡頭固定）
       const { loadSports } = await import('../render/SportsFields03');

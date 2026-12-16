@@ -190,6 +190,8 @@ export function applySkin() {
     // 透明亮漆：消光塗裝（k < 1）幾乎沒有
     m.clearcoat = k < 1 ? 0.12 : Math.min(1, 0.85 * Math.max(0, COMMON.skinReflect));
     m.clearcoatRoughness = 0.07;
+    // 46.91（導演：微弱金屬反光＋太陽紋）：底層金屬加各向異性（沿貼圖 U 方向拉長的高光）。消光塗裝只留一點
+    m.anisotropy = Math.min(1, Math.max(0, COMMON.skinAniso * (k < 1 ? 0.4 : 1))); m.anisotropyRotation = 0;
     if (m.userData.skinMicro) m.normalScale.setScalar(Math.max(0, COMMON.skinBump) * 1.2);
   }
 }

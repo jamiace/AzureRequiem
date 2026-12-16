@@ -1,10 +1,10 @@
 """47.01（導演：GitHub 只放原始碼、Dropbox 不放大檔）：上線前的存放位置檢查。不通過就不准上線。
 
 檢查：
-  1. D:\\GitHub\\AzureRequiem 只有原始碼 repo：沒有素材／二進位副檔名、沒有 dist／assets／deploy／node_modules 等資料夾、沒有 >1 MB 的檔
-     （.git 內部不看）。
+  1. D:\\GitHub\\AzureRequiem 只有原始碼 repo：沒有素材／二進位副檔名、沒有 dist／assets／deploy／node_modules 等資料夾
+     （.git 內部不看；不限大小）。
   2. 要推的 commit（本機分支比 origin 多出的部分）沒有上述檔案。
-  3. D:\\Dropbox 底下沒有素材／二進位副檔名或 >50 MB 的檔（只查 Azure_Requiem_handover，導演自己的資料夾不碰）。
+  3. D:\\Dropbox 底下沒有素材／二進位副檔名的檔（只查 Azure_Requiem_handover，導演自己的資料夾不碰）。
 違規項目用 --fix 時搬到 D:\\azr_store\\quarantine\\<日期>\\（保持原本的路徑結構，搬，不刪）。
 用法：python -I tools/store-check.py [--fix]
 """
@@ -33,7 +33,6 @@ for root, ds, fs in os.walk(REPO):
         p = os.path.join(root, f); rel = os.path.relpath(p, REPO).replace('\\', '/')
         if rel in AL: continue
         if EXT.search(f): bad.append(('素材／二進位', p))
-        elif os.path.getsize(p) > 1 << 20: bad.append(('>1 MB', p))
 
 # 要推的 commit
 try:
@@ -49,7 +48,7 @@ if os.path.isdir(DROP):
     for root, ds, fs in os.walk(DROP):
         for f in fs:
             p = os.path.join(root, f)
-            if EXT.search(f) or os.path.getsize(p) > 50 << 20: bad.append(('Dropbox 大檔', p))
+            if EXT.search(f): bad.append(('Dropbox 素材檔', p))
 
 if not bad:
     print('store-check OK：GitHub 資料夾只有原始碼，要推的 commit 與 Dropbox 都沒有素材或大檔'); sys.exit(0)

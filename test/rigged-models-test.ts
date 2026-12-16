@@ -55,7 +55,7 @@ function clipAngles(g: ReturnType<typeof readGlb>, node: number, axis: number[])
   }
   return { out, off };
 }
-const ZERO: RigInput = { pitch: 0, roll: 0, yaw: 0, tvc: 0, throttle: 0, ab: 0, brake: 0, alphaDeg: 0, sweepDeg: 0, bay: 0 };
+const ZERO: RigInput = { pitch: 0, roll: 0, yaw: 0, tvc: 0, throttle: 0, ab: 0, brake: 0, alphaDeg: 0, sweepDeg: 0, bay: 0, speed: 200 };
 
 export function riggedModelTests(check: Check) {
   const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/models/models.json'), 'utf8'));
@@ -88,7 +88,7 @@ export function riggedModelTests(check: Check) {
     // 3. 驅動：每個零件都動得到、不超出行程
     const inputs: RigInput[] = [];
     for (const pitch of [-1, 0, 1]) for (const roll of [-1, 0, 1]) for (const yaw of [-1, 1]) for (const brake of [0, 1]) for (const ab of [0, 1]) for (const alphaDeg of [-10, 0, 25]) for (const sweepDeg of [0, 20, 48])
-      inputs.push({ pitch, roll, yaw, tvc: pitch, throttle: ab ? 1 : 0.6, ab, brake, alphaDeg, sweepDeg, bay: brake });
+      inputs.push({ pitch, roll, yaw, tvc: pitch, throttle: ab ? 1 : 0.6, ab, brake, alphaDeg, sweepDeg, bay: brake, speed: sweepDeg === 0 ? 60 : 200 });
     const dead: string[] = [], over: string[] = [];
     for (const p of rig.parts) {
       let moved = false;

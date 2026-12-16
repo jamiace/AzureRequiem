@@ -10,7 +10,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 
-const SHELL_VERSION = '47.0.0';
+const SHELL_VERSION = '47.0.1';
 const BASE = 'https://acehighlander.com/azure_requiem/';
 const SRC = process.env.AZR_DESKTOP_SRC || BASE;    // 下載來源（測試時可指到本機伺服器）
 const MANIFEST_URL = SRC + 'desktop/manifest.json';
@@ -220,6 +220,8 @@ app.on('window-all-closed', () => app.quit());
 app.on('child-process-gone', (_e, d) => log('child gone', JSON.stringify(d)));
 
 ipcMain.handle('azr:retry', () => run());
+// 47.01（導演：標題畫面的 Quit 做回去，exe 才能關閉）：先把設定、存檔（localStorage 等）寫回硬碟再結束
+ipcMain.handle('azr:quit', async () => { try { await session.defaultSession.flushStorageData(); } catch {} app.quit(); });
 ipcMain.handle('azr:open', (_e, url) => { if (typeof url === 'string' && url.startsWith(BASE)) shell.openExternal(url); });
 
 let running = false;
@@ -238,7 +240,36 @@ async function run() {
   } finally { running = false; }
 }
 
+// 47.01（導演：exe 版不能連搖桿）：
+//   一般手把、搖桿（Xbox、Logitech、Thrustmaster、VKB、飛行搖桿、油門、踏板…）走瀏覽器的 Gamepad API，Electron 本來就支援，不需要授權，多支同時接都讀得到。
+//   DualSense 另外用 WebHID 讀（藍牙完整模式下 Windows 的一般手把驅動看不懂輸入，Gamepad API 會停住）；Electron 預設不給網頁任何 HID 裝置，
+//   所以 DualSense 在 exe 版完全沒反應。這裡對遊戲網址開放「遊戲控制器」類的 HID 裝置（usage page 0x01 的 Joystick 0x04、Gamepad 0x05、
+//   Multi-axis 0x08，不限廠牌），鍵盤、滑鼠等其他 HID 裝置不給。只授權遊戲本身的來源
+const gameOrigin = (o) => { try { return new URL(o).origin === new URL(BASE).origin; } catch { return false; } };
+const isController = (d) => {
+  if (!d) return false;
+  const cols = d.collections;
+  if (!Array.isArray(cols) || !cols.length) return d.vendorId === 0x054c;      // 拿不到用途資訊時：只認 Sony（遊戲的 WebHID 只讀 DualSense）
+  return cols.some((c) => c.usagePage === 0x01 && (c.usage === 0x04 || c.usage === 0x05 || c.usage === 0x08));
+};
+function installDevicePermissions() {
+  const s = session.defaultSession;
+  s.setPermissionCheckHandler((_wc, perm, origin) => {
+    if (perm === 'hid') return gameOrigin(origin);
+    return true;
+  });
+  s.setDevicePermissionHandler((d) => d.deviceType === 'hid' && gameOrigin(d.origin) && isController(d.device));
+  s.on('select-hid-device', (ev, details, cb) => {
+    ev.preventDefault();
+    const list = (details.deviceList || []).filter(isController);
+    log('select-hid-device', (details.deviceList || []).length, list.map((d) => d.name || d.productName).join(', ') || '-');
+    cb(list.length ? list[0].deviceId : '');      // 一次只能回一支；其餘同類裝置由上面的授權規則讓 getDevices() 一併拿到
+  });
+  s.on('hid-device-added', (_e, d) => log('hid added', d && d.device && (d.device.name || d.device.productName)));
+}
+
 app.whenReady().then(() => {
+  installDevicePermissions();
   createWindow();
   win.webContents.once('did-finish-load', () => run());
 });

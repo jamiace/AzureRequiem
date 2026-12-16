@@ -27,6 +27,7 @@ export interface RigInput {
   alphaDeg: number;     // 攻角（度，機鼻在速度向量上方為正）
   sweepDeg: number;     // F-14 主翼後掠角（度，0 = 全展開）
   bay: number;          // F-35 彈艙門 0～1
+  speed: number;        // 空速（公尺／秒）：F-14 低速時放下後緣襟翼
 }
 
 /**
@@ -82,7 +83,14 @@ export function rigAngle(key: string, p: RigPart, i: RigInput, lockout?: RigLock
     }
     case 'ail': a = -sd * i.roll * Math.min(-p.min, p.max) + (d.brakeAil ?? 0) * i.brake; break;
     case 'flap':
-      if (key === 'f14') a = man * d.maneuverFlap * flapEnvelope(lockout, p.idx, i.sweepDeg);      // F-14：機動襟翼，依主翼後掠鎖定
+      if (key === 'f14') {
+        // 47.01（導演：F-14 主翼後面那三片襟翼根本沒動）：原本只在攻角 4°～14° 放機動襟翼（最多 10°），而且主翼一後掠就鎖住，平常幾乎看不到。
+        //   改成：機動襟翼由攻角或拉桿驅動（模型 Display_Flap_Small_Motion 的 10°）；低速（約 190 kt 以下）放下襟翼到模型的全行程
+        //   （Display_Wing_Rear_Panel_* 的 35°）。兩者取大的，仍照模型的後掠鎖定規則（Display_Wing_Sweep_Flap_Lockout）由內到外鎖住
+        const manF = Math.max(man, smooth(0.1, 0.8, i.pitch)) * d.maneuverFlap;
+        const lowF = (1 - smooth(70, 100, i.speed)) * p.max;
+        a = Math.max(manF, lowF) * flapEnvelope(lockout, p.idx, i.sweepDeg);
+      }
       else a = -sd * i.roll * d.flapRoll + man * d.maneuverFlap + (p.poses?.brake ?? d.brakeFlap ?? 0) * i.brake;
       break;
     case 'lef': a = man * p.max * d.maneuverSlat; break;

@@ -21,8 +21,9 @@ import titleBar from '../../assets/title/select_bar.webp';
 import titleStart from '../../assets/title/choice_start.webp';
 import titleOption from '../../assets/title/choice_option.webp';
 import titleExit from '../../assets/title/choice_credits.webp';      // 第 45.03 版（使用者提供新圖）：Exit 改成 Credits
+import titleQuit from '../../assets/title/choice_exit.webp';      // 47.01（導演：標題畫面之前有一個 Quit，要做回去，exe 版才能關閉）：原本的 Exit 圖，只在桌面版顯示
 import titleArrow from '../../assets/title/select_arrow.webp';
-const TITLE = { bg: titleBg, panel: titlePanel, press: titlePress, bar: titleBar, start: titleStart, option: titleOption, exit: titleExit, arrow: titleArrow };
+const TITLE = { quit: titleQuit, bg: titleBg, panel: titlePanel, press: titlePress, bar: titleBar, start: titleStart, option: titleOption, exit: titleExit, arrow: titleArrow };
 /**
  * 第 43.39 版：載入畫面期間先把標題畫面的圖下載並解碼好（留著參照，瀏覽器才不會丟掉解碼結果），
  *   切到標題畫面時就是完整的，不會先出現只有底色與左下角文字的空畫面。最多等 timeoutMs
@@ -271,12 +272,17 @@ export class Screens {
     const W = 1672, H = 941;
     const box = (x: number, y: number, w: number, hh: number) => `position:absolute;left:${(x / W) * 100}%;top:${(y / H) * 100}%;width:${(w / W) * 100}%;height:${(hh / H) * 100}%;`;
     const img = (src: string, rect: [number, number, number, number], extra = '') => h('img', { src, alt: '', draggable: 'false', style: box(...rect) + 'pointer-events:none;user-select:none;' + extra });
-    const ROW = [-56.5, 0, 58];                       // 各選項相對於 Options 那一列的垂直位移（範本座標）
+    const ROW = [-56.5, 0, 58, 115];                       // 各選項相對於 Options 那一列的垂直位移（範本座標）
     const items = [
       { label: 'Start', go: () => this.show('preflight') },
       { label: 'Options', go: () => this.show('settings', 'menu') },
       { label: 'Credits', go: () => { this.creditsBack = 'menu'; this.show('credits'); } },
     ];
+    // 47.01：桌面版（exe）多一列 Exit，按了關閉程式；網頁版關不了分頁，不顯示
+    const shell = (window as any).azrShell;
+    const canQuit = !!(shell && typeof shell.quit === 'function');
+    if (canQuit) items.push({ label: 'Exit', go: () => { void shell.quit(); } });
+    const NI = items.length;
     const ui = h('div', { style: 'position:absolute;left:50%;top:50%;width:min(100vw, calc(100vh * 1672 / 941));aspect-ratio:1672/941;transform:translate(-50%,-50%);' });
     const bar = img(TITLE.bar, [1193, 692, 479, 185], 'transition:transform .16s ease-out;');
     const arrow = img(TITLE.arrow, [1287, 751, 63, 64], 'transition:transform .16s ease-out;animation:arNudge 1.1s ease-in-out infinite;');
@@ -284,9 +290,10 @@ export class Screens {
     // 第 45.05 版（使用者：字塞得太滿、很醜）：字高從 54 降到 30（一列 56 的一半多一點），和箭頭之間多留一點空
     const CH = 30, cy = [725.5, 782, 840], cw = [CH * 455 / 160, CH * 627 / 160, CH * 612 / 160];
     const choices = [TITLE.start, TITLE.option, TITLE.exit].map((src, i) => img(src, [1362, cy[i] - CH / 2, cw[i], CH]));
+    if (canQuit) { const QH = 26; choices.push(img(TITLE.quit, [1362, 897 - QH / 2, QH * 111 / 74, QH])); }
     // 第 43.31 版（使用者指定）：選項後面墊一塊深色的底（左邊與上下淡出）＋背景模糊，選項不被背景圖干擾
     // 第 43.33 版：四邊都柔和淡出（左右用水平漸層、上下用垂直漸層，兩者取交集），右邊不再有硬切邊
-    const panel = img(TITLE.panel, [1120, 640, 560, 280], '-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);-webkit-mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.55) 16%,#000 34%,#000 70%,rgba(0,0,0,.5) 84%,transparent 100%),linear-gradient(180deg,transparent 0%,#000 22%,#000 78%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.55) 16%,#000 34%,#000 70%,rgba(0,0,0,.5) 84%,transparent 100%),linear-gradient(180deg,transparent 0%,#000 22%,#000 78%,transparent 100%);-webkit-mask-composite:source-in;mask-composite:intersect;');
+    const panel = img(TITLE.panel, [1120, 640, 560, canQuit ? 300 : 280], '-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);-webkit-mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.55) 16%,#000 34%,#000 70%,rgba(0,0,0,.5) 84%,transparent 100%),linear-gradient(180deg,transparent 0%,#000 22%,#000 78%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.55) 16%,#000 34%,#000 70%,rgba(0,0,0,.5) 84%,transparent 100%),linear-gradient(180deg,transparent 0%,#000 22%,#000 78%,transparent 100%);-webkit-mask-composite:source-in;mask-composite:intersect;');
     const menuLayer = h('div', { style: 'position:absolute;inset:0;transition:opacity .45s;' }, panel, bar, ...choices, arrow);
     // 第 45.92 版（手機實測：觸控螢幕上還寫「Press Any Key」）：觸控螢幕改成文字「TAP TO START」
     const coarseT = matchMedia('(pointer: coarse)').matches && !this.g.input.padConnected;
@@ -329,8 +336,8 @@ export class Screens {
     const onKey = (e: KeyboardEvent) => {
       if (this.current !== 'menu') return;
       if (this.titleStage === 'press') { if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) { e.preventDefault(); reveal(); } return; }
-      if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); this.titleSel = (this.titleSel + 2) % 3; this.g.click(); place(); }
-      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); this.titleSel = (this.titleSel + 1) % 3; this.g.click(); place(); }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); this.titleSel = (this.titleSel + NI - 1) % NI; this.g.click(); place(); }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); this.titleSel = (this.titleSel + 1) % NI; this.g.click(); place(); }
       else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') { e.preventDefault(); this.g.click(); items[this.titleSel].go(); }
     };
     window.addEventListener('keydown', onKey);
@@ -348,8 +355,8 @@ export class Screens {
       if (this.titleStage === 'press') { if (any && !this.titlePadHeld) reveal(); this.titlePadHeld = any; return; }
       this.titlePadHeld = any;
       if (!dir) { held = 0; wait = 0; return; }
-      if (held !== dir) { held = dir; wait = 0.38; this.titleSel = (this.titleSel + 3 + dir) % 3; this.g.click(); place(); }
-      else if ((wait -= dt) <= 0) { wait = 0.16; this.titleSel = (this.titleSel + 3 + dir) % 3; this.g.click(); place(); }
+      if (held !== dir) { held = dir; wait = 0.38; this.titleSel = (this.titleSel + NI + dir) % NI; this.g.click(); place(); }
+      else if ((wait -= dt) <= 0) { wait = 0.16; this.titleSel = (this.titleSel + NI + dir) % NI; this.g.click(); place(); }
     };
     // 版本、顯示卡、素材來源：左下角的小字
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && !this.g.input.padConnected;

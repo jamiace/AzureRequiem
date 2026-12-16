@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 from zone_photos import Dec, srgb2lin, lin2srgb, enc
 from p75_tiles import p75, cells05
 Image.MAX_IMAGE_PIXELS = None
-DEWM = os.path.join(SRC, 'tools/d03_detail/nlsc_dewm.py'); TPL = os.path.join(HERE, 'nlsc_tpl18.npy')
+DEWM = os.path.join(SRC, 'tools/d03_detail/nlsc_dewm.py'); TPL = os.environ.get('AZR_NLSC_TPL', r'D:\azr_store\from_repo\tools\d03_zone\nlsc_tpl18.npy')      # 47.01：資料檔不放 repo
 LAT0, LON0 = 25.178, 121.410; KX = 111320 * math.cos(math.radians(LAT0)) * 2; KZ = 222640
 T, G, IN18, M = 2048, 16, 2016, 200
 QC, FC = 4032, 16128
