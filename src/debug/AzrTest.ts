@@ -234,6 +234,44 @@ export async function azrTest() {
       out.shots = shots; out.altEnd = Math.round(pl.pos.y);
       out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
       out.gaps = gaps.filter((x) => x.ms > 100).map((x) => ({ ...x, t: +(x.t - (tIn - T0) / 1000).toFixed(2) }));
+    } else if (AZR_TEST === 'cloudlab') {
+      // 46.91（導演 12-16：「你單獨做出體積雲，然後給我看圖片，不用場景不用飛機，就看雲」）：
+      //   出擊後把場景裡所有東西（地形、海、建築、飛機、特效）藏起來、HUD 與畫面上的介面也藏起來，只剩天空與體積雲。
+      //   鏡頭固定在幾個高度與方向，每個視角等 ?wait=（預設 10 秒，讓雲的時間累積收斂）再拍。
+      //   ?weather=clear|cloudy|dusk|storm（預設 clear）、?hour=（預設 13）、?views=名稱:px,py,pz,tx,ty,tz;…（公尺）換視角。
+      //   比較舊雲：網址加 &cloudv2=0
+      const sim = g.sim, pl = sim.player, c = g.camCtl; sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+      Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
+      const wx = Q.get('weather') || 'clear'; try { g.atmosphere.autoWeather = false; g.atmosphere.setWeather(wx); g.atmosphere.weatherAge = 1e6; /* 直接換好，不要 120 秒後自己隨機換天氣 */ } catch (e) { out.weatherErr = String(e); }
+      const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr; out.weather = wx;
+      out.cloudV2 = !/[?&]cloudv2=0(?:&|$)/.test(location.search);
+      const hideScene = () => { for (const o of g.world.scene.children as THREE.Object3D[]) { if ((o as any).isLight || (o as any).isCamera) continue; o.visible = false; } };
+      hideScene();
+      const cv = g.renderer.domElement as HTMLCanvasElement;
+      for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el !== cv && !el.contains(cv)) el.style.visibility = 'hidden'; }
+      const camP = new THREE.Vector3(), camT = new THREE.Vector3(); const u0 = c.update.bind(c);
+      c.update = (...a: any[]) => { const r = u0(...a); (sim as any).outOfAreaTimer = 0; hideScene(); c.camera.position.copy(camP); c.camera.lookAt(camT); c.camera.updateMatrixWorld(true); return r; };
+      const FT2M = 0.3048;
+      const V: [string, number[], number[]][] = [
+        ['01_由下往上看_3000ft', [0, 3000 * FT2M, 0], [0, 4200, -30000]],
+        ['02_平視_10000ft', [0, 10000 * FT2M, 0], [0, 3600, -40000]],
+        ['03_平視_20000ft', [0, 20000 * FT2M, 0], [0, 6096, -40000]],
+        ['04_俯看雲海_30000ft', [0, 30000 * FT2M, 0], [0, 4500, -30000]],
+        ['05_45000ft_平視', [0, 45000 * FT2M, 0], [0, 13716, -40000]],
+        ['06_45000ft_俯看', [0, 45000 * FT2M, 0], [0, 6000, -25000]],
+        ['07_遠看雲塔_8000ft', [0, 8000 * FT2M, 0], [0, 7000, -80000]],
+        ['08_往東平視_15000ft', [0, 15000 * FT2M, 0], [40000, 4572, 0]],
+        ['09_往南由下往上_5000ft', [0, 5000 * FT2M, 0], [0, 5500, 30000]],
+      ];
+      if (Q.get('views')) { V.length = 0; for (const v of (Q.get('views') || '').split(';')) { const [nm, q] = v.split(':'); const a = (q || '').split(',').map(Number); if (a.length === 6) V.push([nm, a.slice(0, 3), a.slice(3)]); } }
+      const shots: string[] = [], wait = +(Q.get('wait') || 10000);
+      for (const [nm, p, t] of V) {
+        camP.set(p[0], p[1], p[2]); camT.set(t[0], t[1], t[2]); pl.pos.set(p[0], p[1] + 500, p[2] + 500);
+        try { g.vol?.resetHistory?.(); } catch { /* */ }
+        await sleep(wait); shots.push(await snap(g, nm));
+      }
+      out.shots = shots;
+      out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
     } else if (AZR_TEST === 'models') {
       // 46.89：新 F-14／F-22／F-35 可動模型：照 ?ac=（預設當前機種）出擊後做 12 秒動作（拉桿、左右滾、左右偏航、減速板、後燃器），每 1 秒拍一張追尾視角
       const sim = g.sim, inp = g.input;

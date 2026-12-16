@@ -154,7 +154,8 @@ const VOL_V2: Record<string, Partial<VolWeather>> = {
 /** 雲層（主雲層）的最低高度（公尺）：雲型 v2 可往下到 lowFt */
 function cloudLowerEdge(w: VolWeather) { return Math.min(w.baseFt, CLOUD_V2 && w.lowFt ? w.lowFt : w.baseFt) * FT - CLOUD_BASE_ROOM; }
 /** 雲型第二版：高積雲層厚度（公尺）與卷雲濃度倍率【提案】 */
-const ALTO_H_V2 = 1200, CIRRUS_K_V2 = 3;
+// 12-16 導演：「45000ft 高度那片雲造型太差勁」＝晴天卷雲層（towerFt＋900 m ≈ 45,000 ft）。第一輪濃度 ×3 讓這片薄層變成看得見的平板 → 改回 ×1，等 cloudlab 圖再決定怎麼改造型
+const ALTO_H_V2 = 1200, CIRRUS_K_V2 = 1;
 /** 雲型 v2：主雲層的垂直外形【提案】：0.72 → 0.55（最厚處從每朵雲高度的 38% 降到 28%：雲底較平、身體寬、往上收成圓頂，像參考圖的大積雲） */
 const SHAPE_BIAS_V2 = 0.55;
 /** takram 細節侵蝕用的高度比例（被改成每朵雲自己的高度比例） */
@@ -997,13 +998,23 @@ void temporalUpscale(`);
   // 雲型 v2【提案】（導演 12-15：往下的延伸變形太保守，遠看還是一整個平面）：
   //   大雲（dev）與雲塔的雲底往下垂，最多垂到雲層最底下（lowFt）→ 一朵大雲是從低空一路連到高空的一整塊；小雲維持一般雲底。
   //   另外約一成的格子（genus < 0.1）是零星的低空積雲：整朵在 lowFt 到一般雲底之間（導演 12-15 選「加稀疏低積雲層」）
-  float hang = max(max(belly * uCloudTowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8);
+  // 雲型 v2 第三輪（導演 12-16：雲的下面為啥還是那麼平）：第二輪的大雲雲底一律往下垂到雲層最底下（lowFt），
+  //   很多朵雲的底停在同一個高度 → 遠看是一條水平直線。改成：
+  //   ① 每朵雲垂多少各自不同（baseVar，約 1～2 公里一塊），最多只垂到「一般雲底到雲層底」的 75%，不會碰到雲層底；
+  //   ② 雲底再加約 400 公尺一塊的起伏（bump，上下各約 10%），雲底不是平滑的一張面
+  float gap = max(0.0, uBaseFrac - uCloudBasePad);
+  float baseVar = textureLod(localWeatherTexture, tw0 * 3.1 + localWeatherOffset * 0.9 + vec2(0.71, 0.13), 1.5).g;
+  float bump = textureLod(localWeatherTexture, mat2(0.6, -0.8, 0.8, 0.6) * tw0 * 9.0 + localWeatherOffset + vec2(0.37, 0.52), 0.5).r;
+  float hang = max(max(belly * uCloudTowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8)
+    * mix(0.3, 0.75, baseVar);
   float botV2 = (1.0 - lwTop.x) * 0.14 * max(0.0, uTopFrac - uBaseFrac) + uBaseFrac
-    - (uBaseFrac - uCloudBasePad) * hang - uCloudBasePad * 0.87 * belly * uCloudTowerForm.w;
+    - gap * hang + (bump - 0.5) * 0.2 * gap * mix(0.5, 1.0, smoothstep(0.0, 0.2, hang + belly * 0.3)) - uCloudBasePad * 0.87 * belly * uCloudTowerForm.w;
   botF.x = mix(botF.x, max(uCloudBasePad, botV2), uCloudV2);
+  // 零星低空積雲（導演 12-15 選）：雲底也各自不同（雲層底往上 5%～35%），不和其他朵對齊
   float lowK = uCloudV2 * (1.0 - step(0.1, genus)) * bank * step(uCloudBasePad + 0.02, uBaseFrac);
-  botF.x = mix(botF.x, uCloudBasePad, lowK);
-  topF.x = mix(topF.x, uCloudBasePad + (uBaseFrac - uCloudBasePad) * mix(0.45, 0.8, kind.x), lowK);
+  float lowBot = uCloudBasePad + gap * (mix(0.05, 0.35, kind.y) + (bump - 0.5) * 0.08);
+  botF.x = mix(botF.x, lowBot, lowK);
+  topF.x = mix(topF.x, lowBot + gap * mix(0.35, 0.6, kind.x), lowK);
   float lowerFade = smoothstep(botF.x, botF.x + uCloudBasePad * mix(0.28, 0.56, belly), weather.heightFraction.x);
 
   // Leave room below the marching boundary and erode the top instead of ending dense clouds at one height.
