@@ -1030,7 +1030,9 @@ void temporalUpscale(`);
   bub = max(bub, AZR_BUB(tq, vec3(0.1 * tW, 1.1 * tW * sign(tsA + 0.01), 0.3 * tHt), vec3(0.45 * tW, 0.4 * tW, max(0.12 * tHt, 0.35 * tW))) * step(0.4, kind.x));
   bub = max(bub, AZR_BUB(tq, vec3(0.8 * tW, 0.0, 0.95 * tHt), vec3(1.6 * tW, 1.3 * tW, max(0.05 * tHt, 0.3))) * step(0.84, gH));      // 砧狀頂
   float towerSel = keepTower * activation * towerParent * (1.0 - smoothstep(0.42, 0.5, max(abs(p.x), abs(p.y))));
-  float updV2 = smoothstep(0.0, 0.3, bub) * mix(0.75, 0.95, twH) * towerSel;
+  // 第十三輪（診斷圖：每格都強制長雲塔，畫面上還是幾乎看不到）：原因是雲塔密度最多只有 0.75～0.95，之後 Takram 用 3D 雜訊門檻（1 − 雜訊）再切一次，
+  //   一般的雲本體密度是 1 才撐得住，雲塔大部分被切光，只剩零星斑點。改成泡泡內部密度為 1，只有表面約 12% 半徑的薄殼由雜訊切出花椰菜邊
+  float updV2 = smoothstep(0.0, 0.12, bub) * towerSel;
   towerCell = mix(towerCell, towerSel * (1.0 - smoothstep(0.6, 1.0, length(relKm) / (2.4 * tW))), uCloudV2);
   vec2 bankShape = vec2(dot(p - center, axis) * 0.87, dot(p - center, crossAxis) * 1.12);
   float bank = (1.0 - smoothstep(0.08, 0.36, length(bankShape) + erosion * 0.7)) * activation * border;
@@ -1094,6 +1096,16 @@ void temporalUpscale(`);
   float lowBot = uCloudBasePad + gap * (mix(0.05, 0.35, kind.y) + (bump - 0.5) * 0.08);
   botF.x = mix(botF.x, lowBot, lowK);
   topF.x = mix(topF.x, lowBot + gap * mix(0.35, 0.6, kind.x), lowK);
+  // 第十三輪（v2r12 由下往上看：大塊雲的雲底仍是一條直線，兩端圓角，像切齊的麵包）：
+  //   真正的原因：3D 雜訊只會在雲底漸變裡「挖洞」，不會讓雲往下長；從側面看到的是所有洞之下的最低包絡面，而那個包絡面就是 botF 這張高度面。
+  //   botF 自己的起伏（bump）只有上下約 180 m，雲頂卻有好幾公里的起伏 → 雲底看起來是平的。
+  //   改成：雲底加上兩種尺度（約 2～4 km 與 1 km）的往下鼓出的團塊，上下約 1.2 km（大塊雲）／0.5 km（一般雲）【提案】，雲底變成一團一團往下垂的鼓包
+  float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 0.5).r;
+  float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 0.0).g;
+  float lobeAmp = mix(0.5, 1.2, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
+  float lobe = smoothstep(0.15, 0.7, lobeA) * 0.75 + smoothstep(0.05, 0.6, lobeB) * 0.35 - 0.55;      // 約 −0.55～+0.55
+  lobe *= lobe > 0.0 ? smoothstep(0.03, 0.03 + lobeAmp, botF.x) : 1.0;      // 已經貼近雲層下邊界的地方不再往下推（否則又會在下邊界切成平面），改往上收
+  botF.x = max(0.02, botF.x - uCloudV2 * lobeAmp * lobe);
   // 第六輪（導演 12-16：同一個高度的雲，上面有各種形狀，底下卻還是一片平，仔細查原因）：
   //   真正的原因：雲的上半部是「3D 雜訊 × 覆蓋率門檻」切出來的，所以有立體起伏；雲底卻是用一個只看水平位置（2D）的高度面
   //   botF 直接切掉，切面下方密度一律是 0，而且漸變只有約 150～270 m（cloudBasePad × 0.28～0.56）。2D 高度面再怎麼起伏都是一張平滑的面，
