@@ -933,7 +933,10 @@ void temporalUpscale(`);
   keepTower = mix(keepTower, smoothstep(0.22, 0.28, genus), uCloudV2);
   // 第五輪（導演 12-16 看 cloudlab：中間那根孤立雲塔很差；右邊那團有陰影、大塊起伏的大雲「不錯、做得很棒」，以它為方向）：
   //   雲塔只從大雲（發展程度高的地方）裡長出來，不再在空曠處單獨立一根
-  float devE = smoothstep(0.28, 0.72, textureLod(localWeatherTexture, tw0 + localWeatherOffset, 5.0).r) * smoothstep(0.3, 0.66, twN * 0.6 + twH * 0.4);
+  // 第九輪（v2r8 圖和 v2r7 幾乎沒差）：用實際的天氣圖（Takram local_weather.png）算過：模糊到第 5 階後 r 的中位數 0.28、九成位 0.39、最大 0.54，
+  //   twN×0.6＋twH×0.4 中位數 0.30、九成位 0.44；舊門檻（0.28～0.72、0.3～0.66）幾乎碰不到 → 「大塊雲」只佔全天 0.06%，等於沒有。
+  //   門檻改照實際分布：大塊雲約佔 13%、有發展的約佔 26%【提案】
+  float devE = smoothstep(0.24, 0.38, textureLod(localWeatherTexture, tw0 + localWeatherOffset, 5.0).r) * smoothstep(0.22, 0.40, twN * 0.6 + twH * 0.4);
   // 第七輪（導演 12-16：「你少了大塊雲塔……不是要你直接拿掉」）：第五輪的門檻太嚴，雲塔幾乎消失 → 放寬，只排除完全空曠處
   keepTower *= mix(1.0, smoothstep(0.06, 0.25, devE), uCloudV2);
   vec2 cellCenter = transpose(mat2(0.83, -0.56, 0.56, 0.83)) *
@@ -994,8 +997,7 @@ void temporalUpscale(`);
   //   「大塊雲」＝很模糊的天氣圖（第 5 階 mip，約 6 公里一塊）裡發展程度高的地方，門檻比第五輪寬（大塊雲更多）。
   //   它的頂不是一個平滑圓頂：再疊兩張中尺度（約 1.5～3 公里）的起伏圖當成「好幾座高低不同的山頭」（turret），
   //   於是一大塊雲上面有幾座不同高度的雲峰，像一整座雲山，不是一根柱子。核心再補一點覆蓋率，讓大塊雲本體是實心一整團，邊緣仍由雜訊決定（保留絲狀邊）
-  float devW = textureLod(localWeatherTexture, tw0 + localWeatherOffset, 5.0).r;
-  float dev = smoothstep(0.22, 0.62, devW) * smoothstep(0.25, 0.6, twN * 0.6 + twH * 0.4);
+  float dev = devE;      // 第九輪：和雲塔用同一個門檻（見上面 devE）
   float tuA = textureLod(localWeatherTexture, mat2(0.64, 0.77, -0.77, 0.64) * tw0 * 1.9 + localWeatherOffset * 1.1 + vec2(0.43, 0.08), 3.0).r;
   float tuB = textureLod(localWeatherTexture, mat2(0.17, -0.99, 0.99, 0.17) * tw0 * 3.3 + localWeatherOffset * 1.3 + vec2(0.66, 0.35), 2.5).g;
   float turret = smoothstep(0.35, 0.8, tuA * 0.6 + tuB * 0.4);
