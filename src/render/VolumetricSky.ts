@@ -989,6 +989,38 @@ void temporalUpscale(`);
   float border = 1.0 - smoothstep(0.38, 0.499, max(abs(p.x), abs(p.y)));
   float cellK = max(profile, bud * 0.83) * activation * border;
   float towerCell = cellK * keepTower * towerParent;
+  // 第十輪【提案】雲塔重做（導演 12-16：「雲塔的造型真的好醜」；雲塔＝所有較大塊、較立體、高、覆蓋廣的體積雲，不要都是一根往上長）。
+  //   舊做法醜的根本原因：雲塔是「一個 2D 圓形剖面 × 高度」擠出來的旋轉體 → 側面是光滑直立的牆、像柱子或圓錐；
+  //   頂部被一個高度面切掉；而且整座只有 2～6 km 寬卻 10 km 高，比例像一根管子；還被方形格子的邊界切直。
+  //   真實的濃積雲／積雨雲：底寬好幾公里，由許多大小不一、各自圓頂的「泡泡」（上升氣泡）往上一層層疊起，
+  //   泡泡之間有凹縫與陰影；旁邊有一排越往外越矮的小塔（像階梯）；最高的會在頂上往下風處攤成砧狀。
+  //   改成：每座雲塔用 3D 的一群橢球泡泡組成（主體 5 個由下往上、往下風偏；上風側 2 個階梯小塔；側邊 1 個；最高的加砧），
+  //   泡泡的大小用公里算（天氣圖 1 單位約東西 142 km、南北 121 km，由 Takram 的立方體球面 UV 在經度 25° 赤道上算出）；寬度約為高度的 1/3，最寬 2.8 km 半徑，
+  //   表面再由原本的 3D 雜訊切出花椰菜狀細節。雲塔不再被雲頂高度面切平（只有 v2）
+  #define AZR_BUB(q, c, r) (1.0 - length(((q) - (c)) / (r)))
+  vec2 relKm = (transpose(mat2(0.83, -0.56, 0.56, 0.83)) * (p - center * 0.4)) / 6.3 * vec2(9941.0, 8457.0) / localWeatherRepeat;
+  vec2 axKm = normalize(transpose(mat2(0.83, -0.56, 0.56, 0.83)) * axis);
+  float layerKm = (maxLayerHeights.x - minLayerHeights.x) * 0.001;
+  float tBaseF = uBaseFrac - max(0.0, uBaseFrac - uCloudBasePad) * mix(0.15, 0.55, kind.y);
+  float tTopF = tBaseF + (0.96 - tBaseF) * mix(0.3, 1.0, pow(gH, 1.3)) * mix(0.9, 1.0, twH);
+  float tHt = max(0.5, (tTopF - tBaseF) * layerKm);
+  float tW = clamp(tHt * 0.32, 1.2, 2.8);
+  float tZ = (weather.heightFraction.x - tBaseF) * layerKm;
+  vec3 tq = vec3(dot(relKm, axKm), dot(relKm, vec2(-axKm.y, axKm.x)), tZ);
+  tq.x -= tW * 0.6 * (lobes.z - 0.25) * pow(clamp(tZ / tHt, 0.0, 1.0), 2.0);      // 越高越往下風偏
+  float tsA = lobes.x * 2.0 - 1.0, tsB = lobes.y * 2.0 - 1.0, tsC = kind.x * 2.0 - 1.0;
+  float bub = AZR_BUB(tq, vec3(0.0, 0.0, 0.2 * tHt), vec3(tW, tW * 0.85, max(0.25 * tHt, 0.6 * tW)));
+  bub = max(bub, AZR_BUB(tq, vec3(-0.3 * tW, 0.35 * tW * tsA, 0.38 * tHt), vec3(0.75 * tW, 0.7 * tW, max(0.2 * tHt, 0.5 * tW))));
+  bub = max(bub, AZR_BUB(tq, vec3(0.2 * tW, -0.3 * tW * tsB, 0.54 * tHt), vec3(0.62 * tW, 0.6 * tW, max(0.17 * tHt, 0.45 * tW))));
+  bub = max(bub, AZR_BUB(tq, vec3(0.35 * tW, 0.2 * tW * tsC, 0.7 * tHt), vec3(0.5 * tW, 0.48 * tW, max(0.14 * tHt, 0.4 * tW))));
+  bub = max(bub, AZR_BUB(tq, vec3(0.5 * tW, -0.1 * tW * tsA, 0.85 * tHt), vec3(0.38 * tW, 0.36 * tW, max(0.11 * tHt, 0.32 * tW))));
+  bub = max(bub, AZR_BUB(tq, vec3(-1.35 * tW, 0.4 * tW * tsB, 0.2 * tHt), vec3(0.5 * tW, 0.45 * tW, max(0.13 * tHt, 0.4 * tW))) * step(0.3, lobes.y));
+  bub = max(bub, AZR_BUB(tq, vec3(-2.0 * tW, -0.3 * tW * tsC, 0.1 * tHt), vec3(0.35 * tW, 0.32 * tW, max(0.08 * tHt, 0.3 * tW))) * step(0.5, lobes.y));
+  bub = max(bub, AZR_BUB(tq, vec3(0.1 * tW, 1.1 * tW * sign(tsA + 0.01), 0.3 * tHt), vec3(0.45 * tW, 0.4 * tW, max(0.12 * tHt, 0.35 * tW))) * step(0.4, kind.x));
+  bub = max(bub, AZR_BUB(tq, vec3(0.8 * tW, 0.0, 0.95 * tHt), vec3(1.6 * tW, 1.3 * tW, max(0.05 * tHt, 0.3))) * step(0.84, gH));      // 砧狀頂
+  float towerSel = keepTower * activation * towerParent * (1.0 - smoothstep(0.42, 0.5, max(abs(p.x), abs(p.y))));
+  float updV2 = smoothstep(0.0, 0.3, bub) * mix(0.75, 0.95, twH) * towerSel;
+  towerCell = mix(towerCell, towerSel * (1.0 - smoothstep(0.6, 1.0, length(relKm) / (2.4 * tW))), uCloudV2);
   vec2 bankShape = vec2(dot(p - center, axis) * 0.87, dot(p - center, crossAxis) * 1.12);
   float bank = (1.0 - smoothstep(0.08, 0.36, length(bankShape) + erosion * 0.7)) * activation * border;
   float baseCloud = max(bank * mix(0.63, 0.78, coverage), towerCell * 0.82);
@@ -1019,7 +1051,7 @@ void temporalUpscale(`);
   vec4 topF = uTopFrac * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop);
   // 雲型 v2：雲層往下延伸到 lowFt 之後，一般雲的厚度從「一般雲底」（uBaseFrac）起算，不是從雲層最底下
   topF = mix(topF, uBaseFrac + (uTopFrac - uBaseFrac) * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop), uCloudV2);
-  topF.x += max((1.0 - uTopFrac) * tower, devLift) + uTopFrac * mound * 0.25;
+  topF.x += max((1.0 - uTopFrac) * tower * (1.0 - uCloudV2), devLift) + uTopFrac * mound * 0.25;      // 第十輪：v2 雲塔由泡泡群自己長高，一般雲不再跟著被拉成柱子
   vec4 botF = (1.0 - lwTop) * 0.14 * max(0.0, uTopFrac - uCloudBasePad);
   // The underside hangs lower under wet, thick patches, with smaller relief than the towers above.
   float belly = smoothstep(0.26, 0.79, 0.44 * twR + 0.28 * lwBlur.x + 0.28 * twH)
@@ -1065,7 +1097,8 @@ void temporalUpscale(`);
   topF.x = capHeight;
   vec4 hfAdj = clamp((weather.heightFraction - botF) / max(topF - botF, vec4(0.05)), 0.0, 1.0);
   hfAdj.yzw = weather.heightFraction.yzw;
-  float updraftDensity = towerCell * mix(0.64, 0.84, twH) * mix(smoothstep(0.04, 0.32, hfAdj.x), smoothstep(0.0, 0.05, hfAdj.x), uCloudV2);      // 第四輪：雲塔下段不再淡掉（原本下 30% 變薄 → 看起來浮在半空）
+  float updraftDensity = towerCell * mix(0.64, 0.84, twH) * mix(smoothstep(0.04, 0.32, hfAdj.x), smoothstep(0.0, 0.05, hfAdj.x), uCloudV2);
+  updraftDensity = mix(updraftDensity, updV2, uCloudV2);      // 第十輪：v2 雲塔改用 3D 泡泡群      // 第四輪：雲塔下段不再淡掉（原本下 30% 變薄 → 看起來浮在半空）
   gCloudHF = hfAdj.x;
   vec4 heightScale = shapeAlteringFunction(hfAdj, shapeAlteringBiases);
   // 雲型 v2 第四輪【提案】：每朵雲的垂直外形改成「雲底附近最寬、往上逐漸收窄、頂部圓」的錐形（積雲、濃積雲的樣子）。
@@ -1130,7 +1163,7 @@ void temporalUpscale(`);
       }
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
-        m.fragmentShader = m.fragmentShader.replace(h, h2).replace('return weather;', 'weather.density.x = max(weather.density.x, updraftDensity) * towerCap * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
+        m.fragmentShader = m.fragmentShader.replace(h, h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
         // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
         //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
         if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(mix(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw), uCloudV2), vec4(mix(0.2, 0.45, uCloudV2)), vec4(mix(0.4, 0.85, uCloudV2)))');
