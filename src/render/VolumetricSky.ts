@@ -1163,6 +1163,9 @@ void temporalUpscale(`);
     float b3 = textureLod(localWeatherTexture, mat2(0.8, 0.6, -0.6, 0.8) * bq + vec2(0.05, -0.03) * bz + vec2(0.23, 0.61), 2.5).r * 0.5
       + textureLod(localWeatherTexture, mat2(0.28, -0.96, 0.96, 0.28) * bq * 1.7 + vec2(-0.04, 0.07) * bz + vec2(0.77, 0.35), 2.0).g * 0.5;
     float b3n = smoothstep(0.03, 0.45, b3) * 2.0 - 1.0;      // 依實際分布約正負各半（同 n3）
+    // 第二十輪（v2r19 sky1：雲底大起伏有了，但近看表面糊糊的、沒有小細節）：再疊一層約 300～700 m 的小團塊（隨高度斜移，像雲頂的花椰菜），佔起伏的約三成【提案】
+    float b3s = textureLod(localWeatherTexture, mat2(-0.6, 0.8, -0.8, -0.6) * bq * 5.5 + vec2(0.11, 0.08) * bz + vec2(0.49, 0.17), 0.0).r;
+    b3n = b3n * 0.75 + (smoothstep(0.05, 0.5, b3s) * 2.0 - 1.0) * 0.4;
     float b3Amp = uCloudMood.y * mix(0.9, 1.6, max(massK, smoothstep(0.05, 0.5, tower))) / layerKm;
     float b3d = b3Amp * b3n;      // 正＝雲底往下凸，負＝往上縮（缺口）
     b3d *= b3d > 0.0 ? smoothstep(0.03, 0.03 + b3Amp, botF.x) : 1.0;      // 貼近雲層下邊界不再往下（同第十三輪）
