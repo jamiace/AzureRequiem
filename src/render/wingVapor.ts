@@ -227,15 +227,18 @@ export const VAPOR_PUFF = {
  *    畫面上同一點疊了好幾顆，早就蓋滿（不透明度飽和），顆數減半疊起來還是滿的。47.01 改成同時降低每顆的不透明度（alpha），
  *    畫面上看得到的濃度才會真的下降；顆數維持 46.88 的一半。
  */
-/** 47.02：兩組可切換的凝結雲（導演選定後改 VAPOR_PRESET 即可）。
- *    ridge：沿紅線、單顆加濃（47.02 上線用；以 46.87 為 100%，總量約 44～69%、濃度 63～77%）
- *    third：同樣沿紅線、單顆濃度不變，只減顆數與大小，總量約 1/3（數字見 47.02 回報） */
-export const VAPOR_PRESETS = {
-  ridge: { amount: 1, alpha: 0.85, layout: 2, size: 0.5 },
-  third: { amount: 1, alpha: 0.85, layout: 2, size: 0.28 },      // 47.02 實測（三架 × 三視角，對 46.87）：總量 28–42%（平均 34%），每顆透明度同 ridge（0.85），只縮小每顆面積
-} as const;
-export const VAPOR_PRESET: keyof typeof VAPOR_PRESETS = 'ridge';
-export const VAPOR_CFG = { ...VAPOR_PRESETS[VAPOR_PRESET], force: 0 } as { amount: number; alpha: number; layout: number; size: number; force: number };
+/** 47.03（導演 12-16：「凝結雲不要亂搞，我沒叫你加濃也沒叫你縮小，大小面積濃度都不變，只是粒子減少就好，變成原來的1/3」）：
+ *    每顆粒子的大小、不透明度、壽命、速度、強度公式全部回到 46.87（size 1、alpha 1；撤掉 47.01 的調淡、47.02 的加濃與縮小、35% 常數），
+ *    噴發位置照導演的紅線（layout 2：翼尖 → 前緣 → 邊條 → 機背 → 另一側翼尖），唯一的改動是顆數：
+ *    每架飛機每秒噴出的顆數 = 46.87（layout 1 整片）同強度下的 1/3（amount 1/3 × vaporLineK：紅線與整片的噴發點總顆數比，在模型載入時算）。
+ *    垂直尾翼、穿音速凝結錐、量不到機翼的備用點：顆數 × 1/3。 */
+export const VAPOR_CFG = { amount: 1 / 3, alpha: 1, layout: 2, size: 1, force: 0 } as { amount: number; alpha: number; layout: number; size: number; force: number };
+/** 紅線（layout 2）要乘多少，每秒總顆數才等於 46.87 整片（layout 1）：同一強度 wk 下（只算已經開始噴的點，e.on ≤ wk）的總顆數比；layout 1 時 = 1 */
+export function vaporLineK(list: { lay?: number; rate: number; on: number }[], wk: number, layout = VAPOR_CFG.layout) {
+  if (layout !== 2) return 1;
+  let r1 = 0, r2 = 0; for (const e of list) { if (wk < e.on) continue; const l = e.lay ?? 3; if (l & 1) r1 += e.rate; if (l & 2) r2 += e.rate; }
+  return r2 > 0 ? r1 / r2 : 1;
+}
 /*  47.02（導演：「紅色位置都要有凝結雲」＋「為啥我覺得不是原本的1/3，變得很少的感覺」）：
  *    layout 2 = 只沿一條連續的線噴：左翼尖 → 主翼前緣 → 翼根邊條（F-14 翼套）→ 座艙後方機背 → 右側對稱到右翼尖，再加水平尾翼、鴨翼；
  *    不再整片鋪在上表面（46.xx 的前緣、中段、後段三排＋機身中線 = layout 1，保留給測試頁對照）。

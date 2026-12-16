@@ -265,16 +265,17 @@ export async function azrTest() {
       const S: any = pl.state; const setCtl = () => { S.ctlPitch = ctl.p; S.ctlRoll = ctl.r; S.ctlYaw = ctl.y; S.airbrake = ctl.b; S.abVis = ctl.ab; S.afterburner = ctl.ab > 0.5; S.throttle = ctl.t; S.alpha = ctl.a * DEG_T; S.sweep = ctl.sw; S.speed = ctl.v; S.rigApproach = ctl.ap; S.rigGround = ctl.gd; };
       c.update = (...a: any[]) => {
         const r = u0(...a); (sim as any).outOfAreaTimer = 0; setCtl();
-        const V = [[-24, 9, 0], [-15, 4, 13], [-2, 0.5, 17], [-15, 4, -13], [-14, 0.6, 0], [-9, 15, 0]][view];      // 正後上方、右後方、右側面、左後方、正後方噴嘴特寫（機身座標：前、上、右）
+        const V = [[-24, 9, 0], [-15, 4, 13], [-2, 0.5, 17], [-15, 4, -13], [-14, 0.6, 0], [-9, 15, 0], [0, 34, 0]][view];      // 6 = 47.03 正上方俯視（量後掠角）      // 正後上方、右後方、右側面、左後方、正後方噴嘴特寫（機身座標：前、上、右）
         camP.copy(pl.pos).addScaledVector(S.fwd, V[0]).addScaledVector(S.up, V[1]).addScaledVector(S.right, V[2]);
+        if (view === 6) { c.camera.position.copy(camP); c.camera.up.copy(S.fwd); c.camera.lookAt(pl.pos); c.camera.updateMatrixWorld(true); return r; }
         c.camera.position.copy(camP); c.camera.up.copy(S.up); c.camera.lookAt(pl.pos.x - S.fwd.x * 3, pl.pos.y - S.fwd.y * 3, pl.pos.z - S.fwd.z * 3); c.camera.updateMatrixWorld(true); return r;
       };
-      const POSES: [string, Partial<typeof ctl>][] = [['neutral', {}], ['pitch_up', { p: 1 }], ['pitch_down', { p: -1 }], ['roll_right', { r: 1 }], ['roll_left', { r: -1 }], ['yaw_right', { y: 1 }], ['brake', { b: 1 }], ['highAoA', { a: 16 }], ['flaps_low_speed', { v: 60 }], ['flaps_sweep_10deg', { v: 60, sw: 0.2 }], ['flaps_sweep_mid', { v: 60, sw: 0.5 }], ['flaps_sweep_full', { v: 60, sw: 1 }], ['f14_roll_right_spread', { r: 1, sw: 0 }], ['f14_sweep_full', { sw: 1, v: 250 }], ['f14_roll_right_sweep_full', { r: 1, sw: 1, v: 250 }], ['f14_takeoff_landing', { v: 60 }], ['f14_maneuver', { a: 14 }], ['f14_dlc_approach', { ap: 1, v: 60 }], ['f14_ground_brake', { gd: 1, t: 0.05, v: 60 }], ['nozzle_idle', { t: 0.05 }], ['nozzle_military', { t: 1 }], ['nozzle_afterburner', { t: 1, ab: 1 }], ['combo_roll_pitch_yaw_brake', { p: 1, r: 1, y: 1, b: 1 }]];
+      const POSES: [string, Partial<typeof ctl>][] = [['neutral', {}], ['pitch_up', { p: 1 }], ['pitch_down', { p: -1 }], ['roll_right', { r: 1 }], ['roll_left', { r: -1 }], ['yaw_right', { y: 1 }], ['brake', { b: 1 }], ['highAoA', { a: 16 }], ['flaps_low_speed', { v: 60 }], ['flaps_sweep_10deg', { v: 60, sw: 0.2 }], ['flaps_sweep_mid', { v: 60, sw: 0.5 }], ['flaps_sweep_full', { v: 60, sw: 1 }], ['f14_roll_right_spread', { r: 1, sw: 0 }], ['f14_sweep_full', { sw: 1, v: 250 }], ['plan_f14_spread', { sw: 0, v: 250 }], ['plan_f14_le68', { sw: +(Q.get('sw68') || 0.9409), v: 250 }], ['plan_f14_full', { sw: 1, v: 250 }], ['f14_roll_right_sweep_full', { r: 1, sw: 1, v: 250 }], ['f14_takeoff_landing', { v: 60 }], ['f14_maneuver', { a: 14 }], ['f14_dlc_approach', { ap: 1, v: 60 }], ['f14_ground_brake', { gd: 1, t: 0.05, v: 60 }], ['nozzle_idle', { t: 0.05 }], ['nozzle_military', { t: 1 }], ['nozzle_afterburner', { t: 1, ab: 1 }], ['combo_roll_pitch_yaw_brake', { p: 1, r: 1, y: 1, b: 1 }]];
       const shots: string[] = []; out.poses = []; const only = Q.get('poses') ? Q.get('poses')!.split(',') : null;
       for (const [name, v] of POSES) {
         if (only ? !only.some((o) => name.startsWith(o)) : name.startsWith('f14_')) continue;
         Object.assign(ctl, { p: 0, r: 0, y: 0, b: 0, ab: 0, a: 0, t: 0.6, sw: 0, v: 150, ap: 0, gd: 0 }, v);
-        for (const vw of (name.startsWith('nozzle') ? [4, 0] : name.startsWith('f14_') ? [5, 0, 1, 3] : [0, 1, 2, 3])) { view = vw; await sleep(vw === 0 || vw === 4 || vw === 5 ? 1500 : 600); shots.push(await snap(g, `rig_${name}_${['rear_above', 'right_rear', 'right_side', 'left_rear', 'rear_nozzle', 'top'][vw]}`)); }
+        for (const vw of (name.startsWith('plan_') ? [6] : name.startsWith('nozzle') ? [4, 0] : name.startsWith('f14_') ? [5, 0, 1, 3] : [0, 1, 2, 3])) { view = vw; await sleep(vw === 0 || vw === 4 || vw === 5 ? 1500 : 600); shots.push(await snap(g, `rig_${name}_${['rear_above', 'right_rear', 'right_side', 'left_rear', 'rear_nozzle', 'top', 'plan'][vw]}`)); }
         out.poses.push(name);
       }
       out.shots = shots; out.ac = pl.def?.id || pl.type;
@@ -304,6 +305,7 @@ export async function azrTest() {
         for (const [name, lay, am, al, sz] of cfgs) {
           Object.assign(VAPOR_CFG, { layout: +lay, amount: +am, alpha: +al, size: sz ? +sz : 1 });
           await sleep(1200);
+          if (vw === 0) { const W2 = window as any, n0 = W2.__vapN || 0, t0 = performance.now(); await sleep(3000); (out.vapRate ??= {})[name] = Math.round(((W2.__vapN || 0) - n0) / ((performance.now() - t0) / 1000)); }      // 47.03：每秒噴出的顆數（主翼、機身、尾翼的噴發點）
           for (let k = 0; k < n; k++) { shots.push(await snap(g, `vs_${VN[vw]}_${name}_${k}`)); await sleep(250); }
         }
       }
@@ -877,7 +879,7 @@ async function bldFlickTest(g: any, W: any, out: any) {
   type BV = Partial<typeof FX_FLK> & { aa?: 'fxaa'; hide?: string[] };
   const VDEF: [string, BV][] = [['base', {}], ['noDepth', { noDepth: true }], ['frzM', { frz: 'm' }], ['noUpd', { noUpd: true }], ['noSort', { noSort: true }], ['noOcc', { noOcc: true }], ['noCap', { noCap: true }], ['oneBand', { oneBand: true }], ['fxaa', { aa: 'fxaa' }]];
   const VSRC: [string, BV][] = [['base', {}], ['noWisp', { hide: ['wisp'] }], ['noFlip', { hide: FLIPP }], ['onlyDust', { hide: ALLP.filter((k) => k !== 'smoke' && k !== 'skirt') }], ['noSkirt', { hide: ['skirt'] }]];
-  const VARS: [string, BV][] = Q.get('vars') === 'src' ? VSRC : Q.get('vars') === 'all' ? [...VDEF, ...VSRC.slice(1)] : VDEF;
+  const VARS: [string, BV][] = Q.get('vars') === 'base' ? [['base', {}]] : Q.get('vars') === 'src' ? VSRC : Q.get('vars') === 'all' ? [...VDEF, ...VSRC.slice(1)] : VDEF;
   const vol = g.vol, aa0: 'taa' | 'fxaa' = vol ? vol.aaMode : 'taa';
   const hidden: [THREE.Object3D, boolean][] = [];
   const unhide = () => { for (const [o, v] of hidden) o.visible = v; hidden.length = 0; };
@@ -892,20 +894,20 @@ async function bldFlickTest(g: any, W: any, out: any) {
   };
   // 這一棟的粉塵粒子（smoke、skirt、wisp；中心水平 R 以內）
   const dustOf = (cx: number, cz: number, floor: number, R2: number) => {
-    const sk = fx.skirtK || 1, sizes: number[] = [], dh: number[] = [], n: any = {}; let top = -1e9, x = 0, y = 0, z = 0, m = 0;
+    const sk = fx.skirtK || 1, sizes: number[] = [], dh: number[] = [], ex: number[] = [], ez: number[] = [], n: any = {}; let top = -1e9, x = 0, y = 0, z = 0, m = 0;
     for (const k of ['smoke', 'skirt', 'wisp']) {
       const p = pk(k); if (!p) continue; const P = p.pos as Float32Array, S = p.size as Float32Array; let c2 = 0;
       for (let i = 0; i < p.n; i++) {
         const d = Math.hypot(P[i * 3] - cx, P[i * 3 + 2] - cz); if (d > R2) continue;
         c2++; x += P[i * 3]; y += P[i * 3 + 1]; z += P[i * 3 + 2]; m++;
-        const s3 = S[i] * (k === 'skirt' ? 1 / sk : (p.uniforms.uScale.value / (FX_FOCAL.value || 1))); sizes.push(s3); dh.push(d);
+        const s3 = S[i] * (k === 'skirt' ? 1 / sk : (p.uniforms.uScale.value / (FX_FOCAL.value || 1))); sizes.push(s3); dh.push(d); ex.push(Math.abs(P[i * 3] - cx) + s3 * 0.5); ez.push(Math.abs(P[i * 3 + 2] - cz) + s3 * 0.5);
         top = Math.max(top, P[i * 3 + 1] + s3 * 0.5);
       }
       n[k] = c2;
     }
-    sizes.sort((a, b) => a - b); dh.sort((a, b) => a - b);
+    sizes.sort((a, b) => a - b); dh.sort((a, b) => a - b); ex.sort((a, b) => a - b); ez.sort((a, b) => a - b);      // 47.03：粉塵雲東西、南北的半寬（90% 的顆粒在這以內，含顆粒半徑）
     return { n, sizeMed: sizes.length ? +sizes[sizes.length >> 1].toFixed(1) : 0, sizeMax: sizes.length ? +sizes[sizes.length - 1].toFixed(1) : 0,
-      topAbove: m ? +(top - floor).toFixed(1) : 0, r90: dh.length ? +dh[Math.floor(dh.length * 0.9)].toFixed(1) : 0, c: m ? [x / m, y / m, z / m] : null as number[] | null };
+      topAbove: m ? +(top - floor).toFixed(1) : 0, r90: dh.length ? +dh[Math.floor(dh.length * 0.9)].toFixed(1) : 0, hx90: ex.length ? +ex[Math.floor(ex.length * 0.9)].toFixed(1) : 0, hz90: ez.length ? +ez[Math.floor(ez.length * 0.9)].toFixed(1) : 0, c: m ? [x / m, y / m, z / m] : null as number[] | null };
   };
   const WIN = Number(Q.get('win') || 120), WAIT = Number(Q.get('wait') || 3000), SETTLE = Number(Q.get('settle') || 4000);
   const ts0 = g.debug.timeScale, shots: string[] = [];
@@ -998,8 +1000,9 @@ async function bldFlickTest(g: any, W: any, out: any) {
         await sleep(SETTLE);
         hit(k2, B.f); const t2 = performance.now();
         for (let i = 0; i < 20; i++) { await sleep(Math.max(0, t2 + i * 500 - performance.now())); shots.push(await snap(g, `bf_${q.name}_${i}`)); }
-        row.snapSlot = k2; row.snapR = +B.f.r.toFixed(1); row.snapH = +B.f.h.toFixed(1); row.snapDist = Math.round(B.dist);
+        row.snapSlot = k2; row.snapR = +B.f.r.toFixed(1); row.snapH = +B.f.h.toFixed(1); row.snapDist = Math.round(B.dist); row.snapHalf = [+((B.f.bb[2] - B.f.bb[0]) / 2).toFixed(1), +((B.f.bb[3] - B.f.bb[1]) / 2).toFixed(1)];
         row.snapDust = { ...dustOf(B.cx, B.cz, B.f.floor, Math.max(400, 3 * Math.max(B.f.h, 2 * B.f.r))), c: undefined };
+        if (Q.get('late2')) { await sleep(8000); shots.push(await snap(g, `bf_${q.name}_late18s`)); row.snapDust18 = { ...dustOf(B.cx, B.cz, B.f.floor, Math.max(400, 3 * Math.max(B.f.h, 2 * B.f.r))), c: undefined }; }      // 47.03：倒塌後 18 秒再量一次（粉塵擴散到最大）
       }
     }
   } finally {

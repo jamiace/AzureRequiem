@@ -117,9 +117,9 @@ WEAPONS.NUKE = {
   id: 'NUKE', name: 'NUKE', label: 'NUKE 戰術核彈', category: 'special', nuke: true,
   lockRange: 9144, lockCone: 18, lockTime: 1.6, multiLock: 1,      // 第 41.74 版：鎖定與 MPBM 相同（30,000 ft）
   speed: 820, accel: 280, burnTime: 60, turnRate: 17, seekerFov: 50,
-  life: 60, maxRange: 30480, damage: 1000, fuseRadius: 24, rails: 1, reload: 30, ammo: 2, flareResist: 0.55,      // 最大飛行距離 100,000 ft，飛到就引爆
+  life: 60, damage: 1000, fuseRadius: 24, rails: 1, reload: 30, ammo: 2, flareResist: 0.55,      // 47.03（導演：「核彈改成60秒」）：拿掉 100,000 ft 射程，飛滿 60 秒才引爆（約 49 km）
   burstRadius: 4572, burstDmg: [1000, 100],      // 15,000 ft
-  description: '戰術核彈：鎖定和 MPBM 相同（30,000 ft），最大飛行距離 100,000 ft（飛到就引爆）；空中、地面、海上目標都能鎖定。引爆後衝擊波往外擴張，15,000 ft 內的敵人在衝擊波掃過時受傷：爆心 1,000，越遠越晚、越弱（邊緣 100）。引爆時會有完整的核爆演出（白光、蕈狀雲、推開雲層、電磁干擾）。共 2 發，冷卻 30 秒。',
+  description: '戰術核彈：鎖定和 MPBM 相同（30,000 ft），沒命中時飛滿 60 秒引爆；空中、地面、海上目標都能鎖定。引爆後衝擊波往外擴張，15,000 ft 內的敵人在衝擊波掃過時受傷：爆心 1,000，越遠越晚、越弱（邊緣 100）。引爆時會有完整的核爆演出（白光、蕈狀雲、推開雲層、電磁干擾）。共 2 發，冷卻 30 秒。',
 };
 
 // 第 41.24 版：TLS（Tactical Laser System）依 Ace Combat 7 的 ADF-01 FALKEN 重做：

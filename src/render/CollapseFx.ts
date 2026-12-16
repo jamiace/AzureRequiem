@@ -28,7 +28,7 @@ const CAP = 1200;
  */
 //   46.77（導演：建築不要再冒黑煙，灰煙 2：1、淺灰跟中灰）：建築的煙、粉塵一律走 bldSmoke（2 份淺灰：1 份中灰）；dust() 留著名字，參數不再用
 function dust(_v: number, _hi: number) { return bldSmoke(); }
-const _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
+const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 /**
  * 47.02（導演：「建築物的煙塵似乎是固定大小? 要依照建築物的大小去配給他合適大小的煙塵」）：一般建築倒塌的粉塵依外形與高度配大小。
@@ -136,7 +136,7 @@ export class CollapseFx {
       const u = Math.min(1, c.t / T), e = u * u * (3 - 2 * u);
       const front = f.floor + f.h * (1 - (1 - DES_RUBBLE) * e);      // 正在崩落的那一層（和 destruct 的著色器一樣：頂點往下壓 0.88 × 進度）
       const sq = Math.sqrt(c.cs), load = Math.min(1, 2.5 / this.cols.length);
-      const sqH = Math.sqrt(c.sH), sz = c.sz, lk = c.lk, rk = c.rk;      // 47.02：粉塵用（碎片照舊用 cs）
+      const sz = c.sz, lk = c.lk;      // 47.02：粉塵用（碎片照舊用 cs）
       // 碎片：倒塌過程的前九成平均剝落；一開始的兩成是被炸飛的（快）
       const want = Math.min(c.chunks, Math.round(c.chunks * Math.min(1, c.t / (T * 0.9))));
       for (; c.made < want; c.made++) {
@@ -150,43 +150,51 @@ export class CollapseFx {
         this.addChunk(_p, _dir.x * sp + rand(-3, 3), (blast ? rand(6, 18) : rand(-2, 7)) * sq, _dir.z * sp + rand(-3, 3),
           k, slab ? k * rand(0.25, 0.4) : k * rand(0.55, 1.0), k * rand(0.6, 1.3), g, g * warm * 0.97, g * warm * 0.9);
       }
+      // 47.03（導演：「建築的煙塵，不只高度隨著建築物上去，長寬也要比建築物更大兩倍」）：粉塵雲的長、寬 = 建築外形的 2 倍，高度 = 建築高度。
+      //   每顆從外形上的一點 p 出發（離中心 rel），壽命結束時剛好走到「中心 + 2 × rel」減去自己的半徑（外形放大一倍的那一圈裡面，邊緣貼齊）；
+      //   每顆最後的直徑不超過外形的短邊與建築高度（不會一顆就跑出 2 倍範圍或高過建築）；往上飄的粉塵最高到建築高度（中心 + 半徑 ≤ 屋頂）。
+      const hx = (f.bb[2] - f.bb[0]) / 2, hz = (f.bb[3] - f.bb[1]) / 2, sMax = Math.max(6, Math.min(2 * Math.min(hx, hz), f.h));
+      const out2 = (life: number, drag: number, s1: number) => {      // 水平初速（_v），壽命 life、阻力 drag 下走到 2 × rel 減去半徑
+        let rx = _p.x - c.cx, rz = _p.z - c.cz; const L = Math.hypot(rx, rz) || 1, m = Math.max(0, 1 - 0.5 * s1 / L), g = drag / (1 - Math.exp(-drag * life));
+        _v.set(rx * m * g, 0, rz * m * g);
+      };
+      const riseTo = (life: number, drag: number, dy: number) => Math.max(0, dy) * drag / Math.max(0.05, life - (1 - Math.exp(-drag * life)) / drag);      // 初速 0、靠浮力在壽命內升 dy
       // 崩落面的粉塵：沿外牆一圈往外噴（崩落中才有）
       if (c.t < T + 0.3) {
         c.aF += dt * COL_FX.RF * c.nk * load;      // 47.02：原本 min(110, 16 + 2.2r)
         while (c.aF >= 1) {
           c.aF -= 1; this.edgePt(c, _p, _dir);
           _p.y = Math.max(f.floor + 2, front + rand(-0.04, 0.12) * f.h);
-          const sp = rand(5, 15) * sqH, d = bldSmoke();
-          this.put(c, _p, _dir.x * sp, rand(-5, 2), _dir.z * sp, rand(4, 7.5) * lk, rand(5, 9) * sz, rand(20, 36) * sz, d[0], d[1], d[2], c.dust ? rand(0.3, 0.42) : rand(0.42, 0.58), 1.1, 0.9);
+          const d = bldSmoke(), life = rand(4, 7.5) * lk, s1 = Math.min(sMax, rand(20, 36) * sz), s0 = Math.min(s1, rand(5, 9) * sz);
+          out2(life, 1.1, s1);
+          this.put(c, _p, _v.x, rand(-5, 2), _v.z, life, s0, s1, d[0], d[1], d[2], c.dust ? rand(0.3, 0.42) : rand(0.42, 0.58), 1.1, 0.9);
         }
       }
       // 底部的瓦礫粉塵雲：往外貼地翻滾擴散（崩落開始一下之後，到倒完再一秒半）
       if (c.t > 0.25 && c.t < T + 1.5) {
-        const fall = 1 - 0.55 * Math.min(1, c.t / (T + 1.5));
         c.aG += dt * COL_FX.RG * c.nk * load;      // 47.02：原本 min(55, 9 + 1.1r)
         while (c.aG >= 1) {
           c.aG -= 1; this.edgePt(c, _p, _dir);
-          const s0 = rand(8, 14) * sz, sp = rand(9, 24) * sqH * fall;
-          _p.set(_p.x - _dir.x * s0 * 0.3, f.floor + s0 * 0.3, _p.z - _dir.z * s0 * 0.3);
+          const life = rand(5, 9) * lk, s1 = Math.min(sMax, rand(40, 70) * sz), s0 = Math.min(s1, rand(8, 14) * sz);
+          out2(life, 0.9, s1);
+          _p.y = f.floor + s0 * 0.3;
           const cc = rand(0.86, 0.95), d = c.sea ? null : bldSmoke();      // 海面：白色水霧（不是煙）
-          this.put(c, _p, _dir.x * sp, rand(0.5, 3), _dir.z * sp, rand(5, 9) * lk, s0, rand(40, 70) * sz, d ? d[0] : cc, d ? d[1] : cc * 0.99, d ? d[2] : cc * 1.03, d ? rand(0.45, 0.6) : rand(0.55, 0.72), 0.9, 0.35, true);
+          this.put(c, _p, _v.x, rand(0.5, 3), _v.z, life, s0, s1, d ? d[0] : cc, d ? d[1] : cc * 0.99, d ? d[2] : cc * 1.03, d ? rand(0.45, 0.6) : rand(0.55, 0.72), 0.9, 0.35, true);
         }
       }
-      // 倒完後：一團慢慢往上飄、散開的粉塵
+      // 倒完後：一團慢慢往上飄、散開的粉塵（最高到建築高度）
       if (c.t > T * 0.7 && c.t < T + LT) {
         c.aL += dt * COL_FX.RL * c.nk * load * (1 - Math.max(0, c.t - T) / (LT + 0.5));      // 47.02：原本 min(26, 4 + 0.45r)
         while (c.aL >= 1) {
           c.aL -= 1; this.inPt(c, _p);
-          _p.y = f.floor + rand(0.02, 0.25) * f.h + 4;
-          const cc = rand(0.82, 0.92);
-          if (c.dust && !c.sea) {      // 46.73：米灰粉塵，往外擴散
-            let dx = _p.x - c.cx, dz = _p.z - c.cz; const L = Math.hypot(dx, dz) || 1, sp = rand(3, 8) * sqH; dx /= L; dz /= L;
-            const d = dust(rand(0.9, 1.04), 0.6);
-            this.put(c, _p, dx * sp, rand(1, 3) * rk, dz * sp, rand(9, 13) * lk, rand(14, 22) * sz, rand(60, 95) * sz, d[0], d[1], d[2], rand(0.22, 0.32), 0.7, 1.6 * rk);
-            continue;
-          }
-          const d = c.sea ? null : bldSmoke();
-          this.put(c, _p, rand(-3, 3) * sqH, rand(1, 4) * rk, rand(-3, 3) * sqH, rand(7, 11) * lk, rand(14, 22) * sz, rand(55, 85) * sz, d ? d[0] : cc, d ? d[1] : cc * 0.97, d ? d[2] : cc * 0.97, rand(0.3, 0.42), 0.8, 2.2 * rk);
+          const cc = rand(0.82, 0.92), dusty = c.dust && !c.sea;      // 46.73：米灰粉塵
+          const life = (dusty ? rand(9, 13) : rand(7, 11)) * lk, drag = dusty ? 0.7 : 0.8;
+          const s1 = Math.min(sMax, (dusty ? rand(60, 95) : rand(55, 85)) * sz), s0 = Math.min(s1, rand(14, 22) * sz);
+          _p.y = f.floor + Math.min(rand(0.02, 0.25) * f.h + 4, Math.max(s0 * 0.5, f.h - s1 * 0.5));
+          const top = f.floor + Math.max(s1 * 0.5, rand(0.45, 1) * f.h - s1 * 0.5);      // 這一顆最後的中心高度：頂端不超過屋頂
+          out2(life, drag, s1);
+          const d = dusty ? dust(rand(0.9, 1.04), 0.6) : c.sea ? null : bldSmoke();
+          this.put(c, _p, _v.x, 0, _v.z, life, s0, s1, d ? d[0] : cc, d ? d[1] : cc * 0.97, d ? d[2] : cc * 0.97, dusty ? rand(0.22, 0.32) : rand(0.3, 0.42), drag, riseTo(life, drag, top - _p.y));
         }
       }
     }

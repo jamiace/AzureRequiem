@@ -10,7 +10,7 @@ import { regFx } from './fxOrder';
 import type { Sim, SimEvent } from '../game/Sim';
 import type { Aircraft } from '../game/Aircraft';
 import { buildAircraftModel, AircraftModel } from './models';
-import { vaporStrength, vaporPuffScale, VAPOR_PUFF, VAPOR_CFG } from './wingVapor';
+import { vaporStrength, vaporPuffScale, VAPOR_PUFF, VAPOR_CFG, vaporLineK } from './wingVapor';
 import { Effects, FX_TAG } from './Effects';
 import { GroundView } from './GroundView';
 import { StingrayView } from './StingrayView';
@@ -677,15 +677,21 @@ export class GameView {
         if (vp) {
           m.group.updateMatrixWorld(true);
           const scl = vaporPuffScale(wk), J = VAPOR_PUFF.jitter;
+          // 47.03：紅線總顆數 = 46.87 整片在同一強度下的 1/3（強度越大整片開的排越多；只有幾個門檻，依「已開的門檻」快取）
+          const lc = ((vp as any).lk ??= { L: -1, on: [...new Set(vp.list.map((e) => e.on))].sort((a, b) => a - b), k: [] as number[] });
+          if (lc.L !== VAPOR_CFG.layout) { lc.L = VAPOR_CFG.layout; lc.k = lc.on.map((o: number) => vaporLineK(vp.list, o)); }
+          let li = -1; while (li + 1 < lc.on.length && lc.on[li + 1] <= wk) li++;
+          const lineK = li >= 0 ? lc.k[li] : 1;
           for (let i = 0; i < vp.list.length; i++) {
             const e = vp.list[i];
             if (wk < e.on || !((e.lay ?? 3) & VAPOR_CFG.layout)) { vp.acc[i] = 0; continue; }
             const P = VAPOR_PUFF[e.kind === 'body' ? 'wing' : e.kind];
             // 尾翼、鴨翼：41.28 是每幀以 0.35 + 0.65 × 強度 的機率噴一顆 → 每秒顆數乘上同一個比例
-            const rate = VAPOR_CFG.amount * e.rate * (e.kind === 'elev' || e.kind === 'canard' ? 0.35 + 0.65 * Math.min(1, wk) : 1);
+            const rate = VAPOR_CFG.amount * lineK * e.rate * (e.kind === 'elev' || e.kind === 'canard' ? 0.35 + 0.65 * Math.min(1, wk) : 1);
             let c = vp.acc[i] + rate * dA;
             const n = Math.min(2, Math.floor(c)); c -= Math.floor(c); vp.acc[i] = c;
             if (!n) continue;
+            if (ac === sim.player) (window as any).__vapN = ((window as any).__vapN || 0) + n;      // 47.03 測試頁量每秒顆數用
             const a = Math.min(P.aMax, P.aK * wk * P.kk);
             for (let j = 0; j < n; j++) {
               _p.copy(e.local).applyMatrix4(e.holder.matrixWorld); _p.x += rand(-J, J); _p.z += rand(-J, J);

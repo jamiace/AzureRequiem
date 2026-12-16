@@ -59,7 +59,7 @@ export async function nukeRangeTest(g: any, W: any, out: any, Q: URLSearchParams
   const headDir = (deg: number) => new THREE.Vector3(Math.sin(deg * Math.PI / 180), 0, -Math.cos(deg * Math.PI / 180));
   const liveEnemies = (testUav = false) => (sim.enemies as any[]).filter((e) => e.active && e.alive !== false && !e.hidden && (testUav || e.wave !== 999));
 
-  /** a/b 的航向：前方 32 km 地形都在 (高度 − 150 m) 以下，而且航線離所有敵機（含地面單位）最遠 */
+  /** a/b 的航向：前方 52 km 地形（47.03：飛滿 60 秒約 49 km）都在 (高度 − 150 m) 以下，而且航線離所有敵機（含地面單位）最遠 */
   const pickHeading = (p: THREE.Vector3) => {
     const fix = Q.get('nrhead'); if (fix !== null && fix !== '') return { head: +fix, clear: true, minEnemyDist: -1 };
     const units = [...liveEnemies(true), ...((sim.ground || []) as any[]).filter((u) => u.active && u.faction !== pl.faction)];
@@ -67,8 +67,8 @@ export async function nukeRangeTest(g: any, W: any, out: any, Q: URLSearchParams
     for (let k = 0; k < 72; k++) {
       const h = k * 5, d = headDir(h);
       let clear = true;
-      for (let s = 250; s <= 32000; s += 250) if (terrainHeight(p.x + d.x * s, p.z + d.z * s) > p.y - 150) { clear = false; break; }
-      const end = p.clone().addScaledVector(d, ND.maxRange || 30480);
+      for (let s = 250; s <= 52000; s += 250) if (terrainHeight(p.x + d.x * s, p.z + d.z * s) > p.y - 150) { clear = false; break; }
+      const end = p.clone().addScaledVector(d, ND.maxRange || 50000);
       let md = 1e9; for (const u of units) md = Math.min(md, segDist(p, end, u.pos));
       const score = (clear ? 1e10 : 0) + Math.min(md, 1e9);
       if (score > bestScore) { bestScore = score; best = { head: h, clear, minEnemyDist: md >= 1e9 ? -1 : Math.round(md) }; }
