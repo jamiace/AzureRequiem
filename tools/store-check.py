@@ -36,7 +36,7 @@ for root, ds, fs in os.walk(REPO):
 
 # 要推的 commit
 try:
-    out = subprocess.run(['git', '-C', REPO, '-c', 'core.quotepath=off', 'log', '--branches', '--not', '--remotes', '--name-only', '--format='],
+    out = subprocess.run(['git', '-C', REPO, '-c', 'core.quotepath=off', 'log', '--branches', '--not', '--remotes', '--name-only', '--diff-filter=ACMR', '--format='],
                          capture_output=True, text=True, encoding='utf-8').stdout
     for rel in sorted(set(l.strip() for l in out.splitlines() if l.strip())):
         if rel in AL: continue
