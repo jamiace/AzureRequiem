@@ -2342,6 +2342,7 @@ class Game implements GameApi {
       this.syncVol();
       this.world.shadowAt = sim && sim.player.alive ? sim.player.pos : null;
       this.world.seaPaused = this.mode === 'paused';
+      if (this.vol && this.mode === 'playing' && sim && !sim.cheats.freezeAll) this.vol.tickSky(real, this.atmosphere.displayHour);      // 雲型 v2 第十九輪：晴天樣貌隨時間變換
       if (this.mode === 'playing' && sim && !sim.cheats.freezeAll && this.atmosphere.update(real)) {
         const air = this.atmosphere;
         this.world.transitionWeather(air.weatherFrom, air.weather, air.weatherMix, air.displayHour, air.solarMix);

@@ -1,4 +1,5 @@
 import { gpuPass } from './GpuCapture';
+import { SKY_MOODS, SKY_MOOD, MOOD_HOLD_MIN, MOOD_HOLD_MAX, MOOD_BLEND, skyMoodFromUrl, pickMood } from './skyMood';
 import { DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS } from '../world/destruct';
 import { T101F, T101_VERT_HEAD, T101_VERT_BODY } from '../world/t101Fall';
 import { TemporalAAPass } from './TemporalAA';
@@ -107,6 +108,8 @@ export interface VolWeather {
   towerForm: [activity: number, breadth: number, anvil: number, underside: number];
   /** 雲型 v2：雲層最低可以往下長到幾 ft（大雲的雲腹、零星低空積雲）；沒有就是 baseFt */
   lowFt?: number;
+  /** 第十九輪（晴天樣貌，見 skyMood.ts）：雲塔多寡（1＝預設）、雲底立體起伏倍率（1＝預設）、場景日光倍率、卷雲稀疏度（天氣圖指數，預設 2.2） */
+  tower?: number; b3?: number; sunK?: number; cirrusExp?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
 // 第 41.14 版：雲層加厚（雲頂高度依各朵雲的強弱變化，見 patchCloudShaders），積雲才會像山丘一樣隆起
@@ -182,6 +185,22 @@ const DETAIL_HF = 'remapClamped(weather.heightFraction, vec4(0.2), vec4(0.4))';
 export function volWeatherOf(id: string): VolWeather {
   const base = VOL_WEATHER[id] || VOL_WEATHER.clear;
   return { ...base, ...(CLOUD_V2 ? VOL_V2[id] || {} : {}), ...(VOL_TUNE[id] || {}) } as VolWeather;
+}
+/** 兩組天氣參數之間的漸變（換天氣、晴天換樣貌共用）。第十九輪：補上 lowFt（原本換天氣過程中掉了，雲型 v2 的低空雲與雲底預留會不見）與晴天樣貌的欄位 */
+export function lerpWeather(a: VolWeather, b: VolWeather, mix: number): VolWeather {
+  const lerp = (x: number, y: number) => x + (y - x) * mix;
+  return {
+    baseFt: lerp(a.baseFt, b.baseFt), topFt: lerp(a.topFt, b.topFt), towerFt: lerp(a.towerFt, b.towerFt),
+    cirrus: lerp(a.cirrus ?? 1, b.cirrus ?? 1), alto: lerp(a.alto ?? 1, b.alto ?? 1),
+    coverage: lerp(a.coverage, b.coverage), density: lerp(a.density, b.density), haze: lerp(a.haze, b.haze),
+    aerial: lerp(a.aerial, b.aerial), skyLight: lerp(a.skyLight, b.skyLight),
+    cloudSun: lerp(a.cloudSun ?? 1, b.cloudSun ?? 1), skyGrey: lerp(a.skyGrey ?? 0, b.skyGrey ?? 0), exp: lerp(a.exp ?? 1, b.exp ?? 1),
+    groundBounce: lerp(a.groundBounce ?? 0.45, b.groundBounce ?? 0.45), powderScale: lerp(a.powderScale ?? 0.8, b.powderScale ?? 0.8),
+    powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
+    towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
+    ...(a.lowFt !== undefined || b.lowFt !== undefined ? { lowFt: lerp(a.lowFt ?? a.baseFt, b.lowFt ?? b.baseFt) } : {}),
+    tower: lerp(a.tower ?? 1, b.tower ?? 1), b3: lerp(a.b3 ?? 1, b.b3 ?? 1), sunK: lerp(a.sunK ?? 1, b.sunK ?? 1), cirrusExp: lerp(a.cirrusExp ?? 2.2, b.cirrusExp ?? 2.2),
+  };
 }
 /** 某個參數在某種天氣的「程式預設值」（面板的重設用） */
 export function volTuneBase(id: string, k: VolTuneKey): number {
@@ -466,6 +485,8 @@ export class VolumetricSky {
   private skyGrey = { value: 0 };
   private cloudBasePad = { value: 0 };
   private baseFrac = { value: 0 };
+  /** 第十九輪：x＝雲塔多寡、y＝雲底立體起伏倍率（晴天樣貌用） */
+  private cloudMood = { value: new THREE.Vector4(1, 1, 0, 0) };
   private cloudTowerForm = { value: new THREE.Vector4() };
   /** 第 41.28 版：雲塔的門檻（天氣圖模糊後的值，越高越少）；除錯時可直接改 */
   towerTh = { value: 0.47 };
@@ -1021,7 +1042,7 @@ void temporalUpscale(`);
   vec2 cT = (kT.xy - 0.5) * 0.2;
   vec2 ccT = transpose(mat2(0.6, 0.8, -0.8, 0.6)) * (idT + 0.5 + cT - localWeatherOffset * 3.6) / 3.6;      // 這座雲塔中心的 tw0 座標（不含 0.15 的扭曲）
   float devC = smoothstep(0.12, 0.26, textureLod(localWeatherTexture, ccT + localWeatherOffset, 5.0).r);      // 雲比較多的區域（約佔六成）才長雲塔
-  float keepT = smoothstep(0.15, 0.25, kT.z) * devC;      // 第十七輪：雲塔多一些（導演：大塊雲塔要多）
+  float keepT = smoothstep(1.05 - 0.9 * uCloudMood.x, 1.15 - 0.9 * uCloudMood.x, kT.z) * devC;      // 第十九輪：uCloudMood.x＝晴天樣貌的雲塔多寡（1＝第十七輪的量，0＝沒有）      // 第十七輪：雲塔多一些（導演：大塊雲塔要多）
   float gHT = lT.y;
   vec2 relKm = (transpose(mat2(0.6, 0.8, -0.8, 0.6)) * (pT - cT)) / 3.6 * vec2(9941.0, 8457.0) / localWeatherRepeat;
   vec2 axKm = normalize(lT.xz - 0.5 + vec2(0.0001, 0.0));
@@ -1127,6 +1148,22 @@ void temporalUpscale(`);
   float lobe = smoothstep(0.15, 0.7, lobeA) * 0.75 + smoothstep(0.05, 0.6, lobeB) * 0.35 - 0.55;      // 約 −0.55～+0.55
   lobe *= lobe > 0.0 ? smoothstep(0.03, 0.03 + lobeAmp, botF.x) : 1.0;      // 已經貼近雲層下邊界的地方不再往下推（否則又會在下邊界切成平面），改往上收
   botF.x = max(0.02, botF.x - uCloudV2 * lobeAmp * lobe);
+  // 第十九輪【提案】（導演 12-16 15:43：雲底雖然有凹凸了，但要更不規則，像雲的上層那樣千變萬化，不因為是底部而受限）：
+  //   到第十八輪為止，雲底再怎麼起伏都是「一張高度面」（每個水平位置只有一個雲底高度）→ 只會是一塊塊往下的圓肚，不會有凸出的層架、斜掛的團塊、底下的缺口。
+  //   雲頂的千變萬化來自 3D 雜訊。這裡讓雲底的高度本身也隨「離雲底多高」而變：用兩張斜切面上的天氣圖（近似 3D 雜訊，約 1～3 km 一團）
+  //   決定雲底在每個高度往上縮或往下凸多少，而且越往上取樣位置越往旁邊偏 → 雲底變成立體的團塊、層架、懸垂與缺口，不再是單一曲面。
+  //   起伏大塊雲約 ±1.6 km、一般雲約 ±0.9 km【提案】，uCloudMood.y 是倍率
+  {
+    float bz = clamp((weather.heightFraction.x - botF.x) * layerKm, -2.0, 4.0);      // 離 2D 雲底多高（km）
+    vec2 bq = tw0 * 4.0 + localWeatherOffset * 4.0;      // 天氣圖一個週期約 35 km，用模糊一點的層級 → 團塊約 1.5～4 km（不是細碎的顆粒）
+    float b3 = textureLod(localWeatherTexture, mat2(0.8, 0.6, -0.6, 0.8) * bq + vec2(0.05, -0.03) * bz + vec2(0.23, 0.61), 2.5).r * 0.5
+      + textureLod(localWeatherTexture, mat2(0.28, -0.96, 0.96, 0.28) * bq * 1.7 + vec2(-0.04, 0.07) * bz + vec2(0.77, 0.35), 2.0).g * 0.5;
+    float b3n = smoothstep(0.03, 0.45, b3) * 2.0 - 1.0;      // 依實際分布約正負各半（同 n3）
+    float b3Amp = uCloudMood.y * mix(0.9, 1.6, max(massK, smoothstep(0.05, 0.5, tower))) / layerKm;
+    float b3d = b3Amp * b3n;      // 正＝雲底往下凸，負＝往上縮（缺口）
+    b3d *= b3d > 0.0 ? smoothstep(0.03, 0.03 + b3Amp, botF.x) : 1.0;      // 貼近雲層下邊界不再往下（同第十三輪）
+    botF.x = max(0.02, botF.x - uCloudV2 * b3d);
+  }
   // 第六輪（導演 12-16：同一個高度的雲，上面有各種形狀，底下卻還是一片平，仔細查原因）：
   //   真正的原因：雲的上半部是「3D 雜訊 × 覆蓋率門檻」切出來的，所以有立體起伏；雲底卻是用一個只看水平位置（2D）的高度面
   //   botF 直接切掉，切面下方密度一律是 0，而且漸變只有約 150～270 m（cloudBasePad × 0.28～0.56）。2D 高度面再怎麼起伏都是一張平滑的面，
@@ -1153,7 +1190,9 @@ void temporalUpscale(`);
   //   原本的半圓外形在雲柱的下段與上段都接近 0 → 高的雲下段被吃掉、浮在半空，矮的雲上下對稱像棉花球
   float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
   // 第十六輪：外形不再是「雲底最寬」的錐形（雲底最寬＝底部一大片平面）；改成約下方 30% 處最寬、往下收成圓弧，只有濃的核心垂得下來 → 雲底是往下鼓的圓肚，不是平板
-  float hsV2 = smoothstep(-0.035, 0.06, dB) * mix(0.55, 1.0, smoothstep(0.0, 0.3, hfAdj.x)) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
+  // 第十九輪：雲底的收窄每朵不同（有的圓肚收得緊、有的寬底下垂、有的上下一樣寬），不再全部同一個外形
+  float tpV = textureLod(localWeatherTexture, tw0 * 2.3 + vec2(0.41, 0.83), 1.0).b;
+  float hsV2 = smoothstep(-0.035, 0.06, dB) * mix(mix(0.25, 0.9, smoothstep(0.1, 0.6, tpV)), 1.0, smoothstep(0.0, mix(0.12, 0.45, baseVar), hfAdj.x)) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
     smoothstep(0.0, 0.02 + mix(0.14, 0.35, massK) * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
   hsV2 *= smoothstep(0.0, 0.01, weather.heightFraction.x);      // 第十二輪：同上，雲層下邊界的外形為 0
   heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
@@ -1213,12 +1252,12 @@ void temporalUpscale(`);
       }
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
-        m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
+        m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nuniform vec4 uCloudMood;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
         // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
         //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
         if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(mix(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw), uCloudV2), vec4(mix(0.2, 0.45, uCloudV2)), vec4(mix(0.4, 0.85, uCloudV2)))');
         else console.warn('雲的細節侵蝕改用每朵雲的高度：找不到目標程式碼');
-        m.uniforms.uTopFrac = this.topFrac; m.uniforms.uCloudBasePad = this.cloudBasePad; m.uniforms.uCloudTowerForm = this.cloudTowerForm; m.uniforms.uTowerTh = this.towerTh; m.uniforms.uCloudV2 = CLOUD_V2_U; m.uniforms.uBaseFrac = this.baseFrac; m.needsUpdate = true; n++;
+        m.uniforms.uTopFrac = this.topFrac; m.uniforms.uCloudBasePad = this.cloudBasePad; m.uniforms.uCloudTowerForm = this.cloudTowerForm; m.uniforms.uTowerTh = this.towerTh; m.uniforms.uCloudV2 = CLOUD_V2_U; m.uniforms.uBaseFrac = this.baseFrac; m.uniforms.uCloudMood = this.cloudMood; m.needsUpdate = true; n++;
       }
     }
     if (n < 2) console.warn('雲的高度輪廓修改：只改到 ' + n + ' 個著色器');
@@ -1460,7 +1499,7 @@ void temporalUpscale(`);
   };
   setWeather(id: string, sunDir: THREE.Vector3, deck = false) {
     this.weatherId = id; this.weatherFrom = id; this.weatherMix = 1;
-    this.weather = volWeatherOf(id);
+    this.weather = this.wOf(id);
     // 第 42.16 版（使用者指定）：第二關和第一關一樣，天氣就是選的那個天氣，不再另外改雲層（原本的「雲海」覆寫是我自己加的參數）
     void deck;
     this.sun.copy(sunDir);
@@ -1469,22 +1508,49 @@ void temporalUpscale(`);
   }
   transitionWeather(from: string, to: string, mix: number, sunDir: THREE.Vector3) {
     this.weatherId = to; this.weatherFrom = from; this.weatherMix = mix;
-    const a = volWeatherOf(from), b = volWeatherOf(to);
-    const lerp = (x: number, y: number) => x + (y - x) * mix;
-    this.weather = {
-      baseFt: lerp(a.baseFt, b.baseFt), topFt: lerp(a.topFt, b.topFt), towerFt: lerp(a.towerFt, b.towerFt),
-      cirrus: lerp(a.cirrus ?? 1, b.cirrus ?? 1), alto: lerp(a.alto ?? 1, b.alto ?? 1),
-      coverage: lerp(a.coverage, b.coverage), density: lerp(a.density, b.density), haze: lerp(a.haze, b.haze),
-      aerial: lerp(a.aerial, b.aerial), skyLight: lerp(a.skyLight, b.skyLight),
-      cloudSun: lerp(a.cloudSun ?? 1, b.cloudSun ?? 1), skyGrey: lerp(a.skyGrey ?? 0, b.skyGrey ?? 0), exp: lerp(a.exp ?? 1, b.exp ?? 1),
-      groundBounce: lerp(a.groundBounce ?? 0.45, b.groundBounce ?? 0.45), powderScale: lerp(a.powderScale ?? 0.8, b.powderScale ?? 0.8),
-      powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
-      towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
-    };
+    this.weather = lerpWeather(this.wOf(from), this.wOf(to), mix);
     this.sun.copy(sunDir);
     this.setExposure(EXPOSURE * (this.weather.exp ?? 1));
     if (this.clouds) this.applyWeather();
     return this.weather.topFt * FT;
+  }
+  /** 第十九輪：晴天的多種樣貌（skyMood.ts）。目前樣貌 moodA；換樣貌時往 moodB 漸變 */
+  private moodA = 0; private moodB = 0; private moodT = 0; private moodHold = MOOD_HOLD_MIN; private moodMix = 0;
+  private moodUrl = skyMoodFromUrl();
+  private moodInit = false;
+  /** 目前的晴天樣貌名稱（除錯、cloudlab 顯示用） */
+  get skyMood() { const a = SKY_MOODS[this.moodA], b = SKY_MOODS[this.moodB]; return this.moodMix > 0 ? `${a.key}→${b.key} ${(this.moodMix * 100).toFixed(0)}%` : a.key; }
+  private moodStart(hour: number) {
+    this.moodInit = true;
+    const f = this.moodUrl.fixed;
+    this.moodA = this.moodB = f >= 0 ? f : pickMood(-1, hour);
+    this.moodT = 0; this.moodMix = 0; this.moodHold = this.holdTime();
+  }
+  private holdTime() { const d = this.moodUrl.drift; return d > 0 ? d : MOOD_HOLD_MIN + Math.random() * (MOOD_HOLD_MAX - MOOD_HOLD_MIN); }
+  /** 某種天氣現在的參數：晴天＝依目前樣貌（雲型 v2 才有） */
+  private wOf(id: string): VolWeather {
+    if (!CLOUD_V2 || id !== 'clear') return volWeatherOf(id);
+    if (!this.moodInit) this.moodStart(12);
+    const base = volWeatherOf('clear');
+    const a = { ...base, ...SKY_MOODS[this.moodA].w } as VolWeather;
+    if (this.moodMix <= 0) return a;
+    const b = { ...base, ...SKY_MOODS[this.moodB].w } as VolWeather;
+    return lerpWeather(a, b, this.moodMix * this.moodMix * (3 - 2 * this.moodMix));
+  }
+  /** 第十九輪：每幀（遊戲進行中）推進晴天樣貌；正在漸變時重新套用雲的參數。hour＝遊戲時刻（挑樣貌時參考：午後雲塔多、清晨較乾淨） */
+  tickSky(dt: number, hour: number) {
+    if (!CLOUD_V2) return;
+    if (!this.moodInit) this.moodStart(hour);
+    if (this.moodUrl.fixed >= 0 && !this.moodUrl.drift) return;
+    dt = Math.min(Math.max(dt, 0), 0.25);
+    this.moodT += dt;
+    if (this.moodMix <= 0 && this.moodT >= this.moodHold) { this.moodB = pickMood(this.moodA, hour); this.moodMix = 1e-4; this.moodT = 0; }
+    if (this.moodMix > 0) {
+      const blend = this.moodUrl.drift > 0 ? Math.max(5, this.moodUrl.drift * 0.5) : MOOD_BLEND;
+      this.moodMix = Math.min(1, this.moodMix + dt / blend);
+      if (this.moodMix >= 1) { this.moodA = this.moodB; this.moodMix = 0; this.moodT = 0; this.moodHold = this.holdTime(); }
+      if (this.weatherId === 'clear' || this.weatherFrom === 'clear') this.retune();
+    }
   }
   private applyWeather() {
     const c = this.clouds, w = this.weather;
@@ -1498,10 +1564,12 @@ void temporalUpscale(`);
       //   g：主雲層之上一層零星、較厚的高積雲（約比一般雲頂高 1.5 公里，厚約 600 公尺，天氣圖 g 通道本身就很稀疏，一塊一塊的）；
       //   b：最高處一層很薄、像紗一樣的卷雲（約 10.5 公里，厚 400 公尺，幾乎沒有立體形狀，只是一片片的薄紗）。都不投影、不參與雲山
       { channel: 'g', altitude: (w.topFt * FT) + 1500, height: CLOUD_V2 ? ALTO_H_V2 : 600, densityScale: w.density * 0.55 * (CLOUD_V2 ? ALTO_K_V2 : 1) * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
-      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + (CLOUD_V2 ? CIRRUS_ABOVE_V2 : 900)), height: 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + (CLOUD_V2 ? CIRRUS_ABOVE_V2 : 900)), height: 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: w.cirrusExp ?? 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
       { channel: 'a', altitude: 0, height: 0 },
     ]);
     c.coverage = w.coverage;
+    this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, 0, 0);
+    SKY_MOOD.sunK = w.sunK ?? 1;
     if (CLOUD_V2) { try { c.localWeatherRepeat.setScalar(LW_REPEAT_V2); c.shapeRepeat.setScalar(SHAPE_REPEAT_V2); c.turbulenceDisplacement = TURB_V2; } catch { /* 這個版本沒有此參數 */ } }
     this.topFrac.value = (w.topFt * FT - lowerEdge) / cloudHeight;
     this.cloudBasePad.value = (CLOUD_V2 ? Math.min(w.baseFt, w.lowFt ?? w.baseFt) * FT - lowerEdge : CLOUD_BASE_ROOM) / cloudHeight;      // 第十二輪：v2 的預留＝最低雲底到雲層下邊界的實際距離
