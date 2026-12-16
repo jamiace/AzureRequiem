@@ -1047,7 +1047,7 @@ void temporalUpscale(`);
   //   泡泡表面再加約 1 km 一團的起伏（用天氣圖在兩個斜切面上取樣，近似 3D 雜訊），上下約 ±0.2 半徑
   float n3 = textureLod(localWeatherTexture, (tq.xz + tq.y * 0.37) * 0.035 + kT.xy, 0.0).r * 0.5
     + textureLod(localWeatherTexture, (tq.yz - tq.x * 0.41) * 0.06 + lT.xy, 0.0).g * 0.5;
-  bub += (n3 - 0.25) * 0.45;
+  bub += (n3 - 0.35) * 0.4 * smoothstep(-0.1, 0.12, bub);      // 只在泡泡表面附近起伏（否則整片天空長出零星碎點）
   float towerSel = keepT * (1.0 - smoothstep(0.44, 0.5, max(abs(pT.x), abs(pT.y))));
   // 第十三輪：泡泡核心密度為 1（密度低於 1 會被 Takram 的 3D 雜訊門檻切光）；第十四輪：外圍約 45% 半徑漸變，讓 3D 雜訊切出一團團花椰菜，不是光滑的球
   float updV2 = smoothstep(-0.05, 0.45, bub) * towerSel;
