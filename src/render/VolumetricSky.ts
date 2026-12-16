@@ -133,6 +133,8 @@ export function saveVolTune() { try { localStorage.setItem(VOL_TUNE_STORE, JSON.
  *   網址加 ?cloudv2=0 回到舊的雲（比較用）。
  */
 export const CLOUD_V2 = typeof location === 'undefined' || !/[?&]cloudv2=0(?:&|$)/.test(location.search);
+/** 診斷用（第十二輪）：?towerdbg=1 每一格都長雲塔，用來確認雲塔外形本身畫得出來（只給 cloudlab 用，不給導演看） */
+const TOWER_DBG = (() => { try { return new URLSearchParams(location.search).get('towerdbg') === '1'; } catch { return false; } })();
 export const CLOUD_V2_U = { value: CLOUD_V2 ? 1 : 0 };
 /**
  * 46.89（導演 12-15：30,000 ft 劇烈俯仰時遠處雲邊出現方格；新雲、舊雲都有）：
@@ -153,7 +155,16 @@ const VOL_V2: Record<string, Partial<VolWeather>> = {
   storm:  { towerFt: 45000 },
 };
 /** 雲層（主雲層）的最低高度（公尺）：雲型 v2 可往下到 lowFt */
-function cloudLowerEdge(w: VolWeather) { return Math.min(w.baseFt, CLOUD_V2 && w.lowFt ? w.lowFt : w.baseFt) * FT - CLOUD_BASE_ROOM; }
+// 第十二輪（v2r11 圖：由下往上看，大塊雲的雲底仍是一刀切齊的水平線）：真正切平的是「雲層的下邊界」本身。
+//   大塊雲的雲底往下垂到雲層最底下時，第六輪加寬的雲底漸變有一半在雲層下邊界之外，光線步進只算到下邊界 → 雲在那個高度被一刀切掉。
+//   v2 的雲層下邊界改成在最低雲底（lowFt）再往下 1,500 m（最低 150 m），讓雲底漸變整段都在雲層裡
+const CLOUD_BASE_ROOM_V2 = 1500;
+function cloudLowerEdge(w: VolWeather) {
+  const lowest = Math.min(w.baseFt, CLOUD_V2 && w.lowFt ? w.lowFt : w.baseFt) * FT;
+  return CLOUD_V2 ? Math.max(150, lowest - CLOUD_BASE_ROOM_V2) : lowest - CLOUD_BASE_ROOM;
+}
+/** 看得到雲的最低高度（特效被雲遮的估算、雲中霧用；不含第十二輪多留的 1,500 m 空間） */
+function cloudFxLowerEdge(w: VolWeather) { return Math.min(w.baseFt, CLOUD_V2 && w.lowFt ? w.lowFt : w.baseFt) * FT - CLOUD_BASE_ROOM; }
 /** 雲型第二版：高積雲層厚度（公尺）與卷雲濃度倍率【提案】 */
 // 12-16 導演：「45000ft 高度那片雲造型太差勁」＝晴天卷雲層（towerFt＋900 m ≈ 45,000 ft）。第一輪濃度 ×3 讓這片薄層變成看得見的平板 → 改回 ×1，等 cloudlab 圖再決定怎麼改造型
 // 第四輪（cloudlab 圖）：從低空往上看，高積雲層是幾大片糊糊的污漬 → 改回 600 m 厚、濃度 ×0.5；
@@ -1089,7 +1100,8 @@ void temporalUpscale(`);
   //   由下往上看就是一片平板。改成：雲底的漸變加寬到約 0.9～1.5 km，而且往雲底下方也延伸一半，
   //   這段漸變放在 3D 雜訊門檻之前（weather.density），於是雜訊強的地方往下凸、弱的地方縮上去 → 雲底變成一團一團立體的鼓包
   float fadeW = mix(uCloudBasePad * mix(0.28, 0.56, belly), 0.07 + 0.05 * belly, uCloudV2);
-  float lowerFade = smoothstep(botF.x - fadeW * 0.5 * uCloudV2, botF.x + fadeW, weather.heightFraction.x);
+  // 第十二輪：漸變的起點不低於雲層下邊界之上一點點，雲層下邊界的密度一定是 0（不會被下邊界切出一個平面）
+  float lowerFade = smoothstep(max(botF.x - fadeW * 0.5 * uCloudV2, 0.01 * uCloudV2), botF.x + fadeW, weather.heightFraction.x);
 
   // Leave room below the marching boundary and erode the top instead of ending dense clouds at one height.
   float towerInfluence = smoothstep(0.05, 0.5, tower);
@@ -1109,6 +1121,7 @@ void temporalUpscale(`);
   float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
   float hsV2 = smoothstep(-0.035, 0.06, dB) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
     smoothstep(0.0, 0.02 + mix(0.14, 0.35, massK) * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
+  hsV2 *= smoothstep(0.0, 0.01, weather.heightFraction.x);      // 第十二輪：同上，雲層下邊界的外形為 0
   heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
     //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
@@ -1166,7 +1179,7 @@ void temporalUpscale(`);
       }
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
-        m.fragmentShader = m.fragmentShader.replace(h, h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
+        m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepTower * activation * towerParent *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
         // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
         //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
         if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(mix(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw), uCloudV2), vec4(mix(0.2, 0.45, uCloudV2)), vec4(mix(0.4, 0.85, uCloudV2)))');
@@ -1443,7 +1456,7 @@ void temporalUpscale(`);
     const c = this.clouds, w = this.weather;
     // 只用一層主雲層，其餘三層關閉（Takram 預設的低雲會破壞雲層下方清晰的戰場）
     const lowerEdge = cloudLowerEdge(w);
-    this.cloudLo = lowerEdge;
+    this.cloudLo = cloudFxLowerEdge(w);      // 第十二輪：步數切換仍以看得到雲的最低高度為準
     const cloudHeight = w.towerFt * FT - lowerEdge;
     c.cloudLayers.set([
       { channel: 'r', altitude: lowerEdge, height: cloudHeight, densityScale: w.density, shapeAmount: 1, shapeDetailAmount: CLOUD_V2 ? DETAIL_V2 : 1, weatherExponent: 1, shapeAlteringBias: CLOUD_V2 ? SHAPE_BIAS_V2 : CLOUD_SHAPE_BIAS, coverageFilterWidth: 0.6, shadow: true },
@@ -1457,7 +1470,7 @@ void temporalUpscale(`);
     c.coverage = w.coverage;
     if (CLOUD_V2) { try { c.localWeatherRepeat.setScalar(LW_REPEAT_V2); c.shapeRepeat.setScalar(SHAPE_REPEAT_V2); c.turbulenceDisplacement = TURB_V2; } catch { /* 這個版本沒有此參數 */ } }
     this.topFrac.value = (w.topFt * FT - lowerEdge) / cloudHeight;
-    this.cloudBasePad.value = CLOUD_BASE_ROOM / cloudHeight;
+    this.cloudBasePad.value = (CLOUD_V2 ? Math.min(w.baseFt, w.lowFt ?? w.baseFt) * FT - lowerEdge : CLOUD_BASE_ROOM) / cloudHeight;      // 第十二輪：v2 的預留＝最低雲底到雲層下邊界的實際距離
     this.baseFrac.value = (w.baseFt * FT - lowerEdge) / cloudHeight;      // 雲型 v2：一般雲的雲底在雲層裡的高度比例（沒有往下長時＝cloudBasePad）
     this.cloudTowerForm.value.set(...w.towerForm);
     try { c.clouds.hazeDensityScale = 3e-5 * w.haze; } catch { /* 這個版本沒有此參數 */ }
@@ -2020,7 +2033,7 @@ void main() {
       const ov = this.clouds.atmosphereOverlay, map = ov ? ov.map : null;
       if (map && this.fogMat && this.fogAccMat) {
         const au = this.fogAccMat.uniforms, tan = Math.tan((cam.fov * Math.PI) / 360);
-        const base = cloudLowerEdge(this.weather), top = this.weather.towerFt * FT;
+        const base = cloudFxLowerEdge(this.weather), top = this.weather.towerFt * FT;
         const blend = Math.min(0.1, 1 - Math.exp(-Math.min(dt, 0.1) * 2.5));
         const weights: Float32Array = au.uWeights.value;
         weights.fill(-1);
@@ -2120,7 +2133,7 @@ void main() {
       const projection = cam.projectionMatrix.elements;
       FX_CLOUD.uFxRayScale.value.set(1 / projection[0], 1 / projection[5]);
       r.getDrawingBufferSize(FX_CLOUD.uCloudRes.value);
-      FX_CLOUD.uCloudBand.value.set(cloudLowerEdge(this.weather), this.weather.towerFt * FT);
+      FX_CLOUD.uCloudBand.value.set(cloudFxLowerEdge(this.weather), this.weather.towerFt * FT);
     }
     // 2b. 第 44.43 版：ANZU 用自己的材質、全解析度畫上去（深度在上面「自己的材質只寫深度」那一次已經寫好；這次用同樣的深度測試）。
     //   遠處的大氣霧化和飛機一樣；在雲後面的像素依雲的距離圖蓋上雲（從雲層底下往上看時，雲在它前面就被雲遮住）
