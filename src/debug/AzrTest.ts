@@ -250,7 +250,7 @@ export async function azrTest() {
       const cv = g.renderer.domElement as HTMLCanvasElement;
       for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el !== cv && !el.contains(cv)) el.style.visibility = 'hidden'; }
       const camP = new THREE.Vector3(), camT = new THREE.Vector3(); const u0 = c.update.bind(c);
-      c.update = (...a: any[]) => { const r = u0(...a); (sim as any).outOfAreaTimer = 0; hideScene(); c.camera.position.copy(camP); c.camera.lookAt(camT); c.camera.updateMatrixWorld(true); return r; };
+      c.update = (...a: any[]) => { const r = u0(...a); (sim as any).outOfAreaTimer = 0; hideScene(); c.camera.layers.set(31); /* 第五輪：海面上一串黑點＝島上的樹（每幀被重新設成看得見），改用鏡頭圖層整個不畫場景 */ c.camera.position.copy(camP); c.camera.lookAt(camT); c.camera.updateMatrixWorld(true); return r; };
       const FT2M = 0.3048;
       const V: [string, number[], number[]][] = [
         ['01_由下往上看_3000ft', [0, 3000 * FT2M, 0], [0, 4200, -30000]],
