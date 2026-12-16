@@ -1121,7 +1121,8 @@ void temporalUpscale(`);
   //   改成：雲底加上兩種尺度（約 2～4 km 與 1 km）的往下鼓出的團塊，上下約 1.2 km（大塊雲）／0.5 km（一般雲）【提案】，雲底變成一團一團往下垂的鼓包
   float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 0.5).r;
   float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 0.0).g;
-  float lobeAmp = mix(0.9, 2.0, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
+  // 第十六輪（導演 12-16 13:40：雲底有凹凸了，但要更激進；雲本來各種形狀，沒道理上面起伏大、底部起伏小）：雲底起伏加到和雲頂同一個量級——大塊雲上下約 ±2 km、一般雲 ±1 km【提案】
+  float lobeAmp = mix(1.8, 3.6, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
   float lobe = smoothstep(0.15, 0.7, lobeA) * 0.75 + smoothstep(0.05, 0.6, lobeB) * 0.35 - 0.55;      // 約 −0.55～+0.55
   lobe *= lobe > 0.0 ? smoothstep(0.03, 0.03 + lobeAmp, botF.x) : 1.0;      // 已經貼近雲層下邊界的地方不再往下推（否則又會在下邊界切成平面），改往上收
   botF.x = max(0.02, botF.x - uCloudV2 * lobeAmp * lobe);
@@ -1150,7 +1151,8 @@ void temporalUpscale(`);
   // 雲型 v2 第四輪【提案】：每朵雲的垂直外形改成「雲底附近最寬、往上逐漸收窄、頂部圓」的錐形（積雲、濃積雲的樣子）。
   //   原本的半圓外形在雲柱的下段與上段都接近 0 → 高的雲下段被吃掉、浮在半空，矮的雲上下對稱像棉花球
   float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
-  float hsV2 = smoothstep(-0.035, 0.06, dB) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
+  // 第十六輪：外形不再是「雲底最寬」的錐形（雲底最寬＝底部一大片平面）；改成約下方 30% 處最寬、往下收成圓弧，只有濃的核心垂得下來 → 雲底是往下鼓的圓肚，不是平板
+  float hsV2 = smoothstep(-0.035, 0.06, dB) * mix(0.55, 1.0, smoothstep(0.0, 0.3, hfAdj.x)) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
     smoothstep(0.0, 0.02 + mix(0.14, 0.35, massK) * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
   hsV2 *= smoothstep(0.0, 0.01, weather.heightFraction.x);      // 第十二輪：同上，雲層下邊界的外形為 0
   heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
