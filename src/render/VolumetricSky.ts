@@ -1032,7 +1032,13 @@ void temporalUpscale(`);
   float lowBot = uCloudBasePad + gap * (mix(0.05, 0.35, kind.y) + (bump - 0.5) * 0.08);
   botF.x = mix(botF.x, lowBot, lowK);
   topF.x = mix(topF.x, lowBot + gap * mix(0.35, 0.6, kind.x), lowK);
-  float lowerFade = smoothstep(botF.x, botF.x + uCloudBasePad * mix(0.28, 0.56, belly), weather.heightFraction.x);
+  // 第六輪（導演 12-16：同一個高度的雲，上面有各種形狀，底下卻還是一片平，仔細查原因）：
+  //   真正的原因：雲的上半部是「3D 雜訊 × 覆蓋率門檻」切出來的，所以有立體起伏；雲底卻是用一個只看水平位置（2D）的高度面
+  //   botF 直接切掉，切面下方密度一律是 0，而且漸變只有約 150～270 m（cloudBasePad × 0.28～0.56）。2D 高度面再怎麼起伏都是一張平滑的面，
+  //   由下往上看就是一片平板。改成：雲底的漸變加寬到約 0.9～1.5 km，而且往雲底下方也延伸一半，
+  //   這段漸變放在 3D 雜訊門檻之前（weather.density），於是雜訊強的地方往下凸、弱的地方縮上去 → 雲底變成一團一團立體的鼓包
+  float fadeW = mix(uCloudBasePad * mix(0.28, 0.56, belly), 0.07 + 0.05 * belly, uCloudV2);
+  float lowerFade = smoothstep(botF.x - fadeW * 0.5 * uCloudV2, botF.x + fadeW, weather.heightFraction.x);
 
   // Leave room below the marching boundary and erode the top instead of ending dense clouds at one height.
   float towerInfluence = smoothstep(0.05, 0.5, tower);
@@ -1049,7 +1055,8 @@ void temporalUpscale(`);
   // 雲型 v2 第四輪【提案】：每朵雲的垂直外形改成「雲底附近最寬、往上逐漸收窄、頂部圓」的錐形（積雲、濃積雲的樣子）。
   //   原本的半圓外形在雲柱的下段與上段都接近 0 → 高的雲下段被吃掉、浮在半空，矮的雲上下對稱像棉花球
   float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
-  float hsV2 = smoothstep(0.0, 0.035, dB) * smoothstep(0.0, 0.02 + 0.14 * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6));
+  float hsV2 = smoothstep(-0.035, 0.06, dB) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
+    smoothstep(0.0, 0.02 + 0.14 * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6));
   heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
     //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
