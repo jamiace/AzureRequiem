@@ -145,8 +145,9 @@ export const CLOUD_EDGE_U = { value: typeof location !== 'undefined' && /[?&]clo
 /** 雲型第二版各天氣的高度【提案】：雲底（baseFt）與一般雲頂（topFt）不動，只把最高的雲塔拉高（熱帶積雨雲頂 12～15 km） */
 // 導演 12-15 選「加稀疏低積雲層」：晴天、黃昏 3,000 ft（914 m）、多雲 2,500 ft（762 m）起；雨天雲底本來就低（2,700 ft），不另外降
 // 導演 12-15 補充「雲塔還不夠誇張」：雲塔再拉高
+// 第四輪：晴天雲量 0.30 → 0.36（cloudlab 圖上晴天的雲太稀、太小）【提案】
 const VOL_V2: Record<string, Partial<VolWeather>> = {
-  clear:  { towerFt: 42000, lowFt: 3000 },
+  clear:  { towerFt: 42000, lowFt: 3000, coverage: 0.36 },
   cloudy: { towerFt: 32000, lowFt: 2500 },
   dusk:   { towerFt: 42000, lowFt: 3000 },
   storm:  { towerFt: 45000 },
@@ -155,7 +156,11 @@ const VOL_V2: Record<string, Partial<VolWeather>> = {
 function cloudLowerEdge(w: VolWeather) { return Math.min(w.baseFt, CLOUD_V2 && w.lowFt ? w.lowFt : w.baseFt) * FT - CLOUD_BASE_ROOM; }
 /** 雲型第二版：高積雲層厚度（公尺）與卷雲濃度倍率【提案】 */
 // 12-16 導演：「45000ft 高度那片雲造型太差勁」＝晴天卷雲層（towerFt＋900 m ≈ 45,000 ft）。第一輪濃度 ×3 讓這片薄層變成看得見的平板 → 改回 ×1，等 cloudlab 圖再決定怎麼改造型
-const ALTO_H_V2 = 1200, CIRRUS_K_V2 = 1;
+// 第四輪（cloudlab 圖）：從低空往上看，高積雲層是幾大片糊糊的污漬 → 改回 600 m 厚、濃度 ×0.5；
+//   45,000 ft 平視時鏡頭正好在卷雲層裡（42,000 ft 雲塔＋900 m ≈ 45,000 ft），這片 400 m 的薄層側看成一條硬亮線 → 卷雲移到雲塔頂上 2,500 m（約 50,000 ft／15.3 km）
+const ALTO_H_V2 = 600, ALTO_K_V2 = 0.5, CIRRUS_K_V2 = 1, CIRRUS_ABOVE_V2 = 2500;
+/** 第四輪：主雲層細節侵蝕強度 1 → 0.7（cloudlab 圖上雲塔表面是一顆顆棉花球的顆粒格紋）【提案】 */
+const DETAIL_V2 = 0.7;
 /** 雲型 v2：主雲層的垂直外形【提案】：0.72 → 0.55（最厚處從每朵雲高度的 38% 降到 28%：雲底較平、身體寬、往上收成圓頂，像參考圖的大積雲） */
 const SHAPE_BIAS_V2 = 0.55;
 /** takram 細節侵蝕用的高度比例（被改成每朵雲自己的高度比例） */
@@ -932,7 +937,9 @@ void temporalUpscale(`);
     * mix(0.72, 1.0, smoothstep(uTowerTh - 0.19, uTowerTh, twN));
   float summit = mix(0.56, 1.0, kind.x) * mix(0.87, 1.0, twH);
   summit = mix(summit, mix(0.1, 1.0, pow(gH, 1.6)) * mix(0.9, 1.0, twH), uCloudV2);
-  float lift = clamp((weather.heightFraction.x - uTopFrac * 0.76) / max(0.06, 1.0 - uTopFrac), 0.0, 1.0);
+  // 雲型 v2 第四輪（12-16 cloudlab 圖：雲塔是一根浮在半空、底部切平的方柱）：雲塔從這朵雲的雲底附近就開始長（原本從一般雲頂的 76% 才開始）
+  float liftStart = mix(uTopFrac * 0.76, uBaseFrac + (uTopFrac - uBaseFrac) * 0.3, uCloudV2);
+  float lift = clamp((weather.heightFraction.x - liftStart) / max(0.06, 1.0 - liftStart), 0.0, 1.0);
   float climb = clamp(lift / max(summit, 0.1), 0.0, 1.0);
 
   // Separate seeds for tower width, wind shear, and lobe layout keep a cluster from reading as a repeated stamp.
@@ -948,6 +955,7 @@ void temporalUpscale(`);
     + crown * mix(0.016, 0.085, lobes.y);
   radius *= uCloudTowerForm.y * mix(0.84, 1.15, swell.g);
   radius *= mix(1.0, mix(0.9, 1.45, gH), uCloudV2);      // 越高的雲塔底越寬，不會變成細針（41.28 的教訓）
+  radius *= mix(1.0, mix(1.4, 0.7, smoothstep(0.0, 1.0, climb)), uCloudV2);      // 第四輪：下寬上窄的錐形（積雲塔），不是上下一樣粗的柱子
   vec2 shear = axis * climb * climb * mix(-0.075, 0.14, lobes.z)
     + crossAxis * climb * (1.0 - climb * 0.4) * (lobes.x - 0.5) * 0.19;
   vec2 rel = p - center - shear;
@@ -1026,9 +1034,14 @@ void temporalUpscale(`);
   topF.x = capHeight;
   vec4 hfAdj = clamp((weather.heightFraction - botF) / max(topF - botF, vec4(0.05)), 0.0, 1.0);
   hfAdj.yzw = weather.heightFraction.yzw;
-  float updraftDensity = towerCell * mix(0.64, 0.84, twH) * smoothstep(0.04, 0.32, hfAdj.x);
+  float updraftDensity = towerCell * mix(0.64, 0.84, twH) * mix(smoothstep(0.04, 0.32, hfAdj.x), smoothstep(0.0, 0.05, hfAdj.x), uCloudV2);      // 第四輪：雲塔下段不再淡掉（原本下 30% 變薄 → 看起來浮在半空）
   gCloudHF = hfAdj.x;
-  vec4 heightScale = shapeAlteringFunction(hfAdj, shapeAlteringBiases);`;
+  vec4 heightScale = shapeAlteringFunction(hfAdj, shapeAlteringBiases);
+  // 雲型 v2 第四輪【提案】：每朵雲的垂直外形改成「雲底附近最寬、往上逐漸收窄、頂部圓」的錐形（積雲、濃積雲的樣子）。
+  //   原本的半圓外形在雲柱的下段與上段都接近 0 → 高的雲下段被吃掉、浮在半空，矮的雲上下對稱像棉花球
+  float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
+  float hsV2 = smoothstep(0.0, 0.035, dB) * smoothstep(0.0, 0.02 + 0.14 * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6));
+  heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
     //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
     const lwA = `textureLod(
@@ -1365,12 +1378,12 @@ void temporalUpscale(`);
     this.cloudLo = lowerEdge;
     const cloudHeight = w.towerFt * FT - lowerEdge;
     c.cloudLayers.set([
-      { channel: 'r', altitude: lowerEdge, height: cloudHeight, densityScale: w.density, shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 1, shapeAlteringBias: CLOUD_V2 ? SHAPE_BIAS_V2 : CLOUD_SHAPE_BIAS, coverageFilterWidth: 0.6, shadow: true },
+      { channel: 'r', altitude: lowerEdge, height: cloudHeight, densityScale: w.density, shapeAmount: 1, shapeDetailAmount: CLOUD_V2 ? DETAIL_V2 : 1, weatherExponent: 1, shapeAlteringBias: CLOUD_V2 ? SHAPE_BIAS_V2 : CLOUD_SHAPE_BIAS, coverageFilterWidth: 0.6, shadow: true },
       // 第 41.28 版：雲的上面還有雲（參考實景照片）：
       //   g：主雲層之上一層零星、較厚的高積雲（約比一般雲頂高 1.5 公里，厚約 600 公尺，天氣圖 g 通道本身就很稀疏，一塊一塊的）；
       //   b：最高處一層很薄、像紗一樣的卷雲（約 10.5 公里，厚 400 公尺，幾乎沒有立體形狀，只是一片片的薄紗）。都不投影、不參與雲山
-      { channel: 'g', altitude: (w.topFt * FT) + 1500, height: CLOUD_V2 ? ALTO_H_V2 : 600, densityScale: w.density * 0.55 * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
-      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + 900), height: 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'g', altitude: (w.topFt * FT) + 1500, height: CLOUD_V2 ? ALTO_H_V2 : 600, densityScale: w.density * 0.55 * (CLOUD_V2 ? ALTO_K_V2 : 1) * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + (CLOUD_V2 ? CIRRUS_ABOVE_V2 : 900)), height: 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
       { channel: 'a', altitude: 0, height: 0 },
     ]);
     c.coverage = w.coverage;
