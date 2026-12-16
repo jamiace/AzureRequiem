@@ -366,7 +366,7 @@ export class Screens {
       ...(this.g.gpuName ? [h('div', { style: warnGpu ? 'color:#ffc56a' : '' }, `顯示卡：${this.g.gpuName}` + (this.g.gpuKind === 'integrated'
         ? '　⚠ 瀏覽器目前用的是內建顯示卡。若這台電腦有獨立顯示卡：Windows 設定 → 系統 → 顯示器 → 圖形 → 找到（或新增）這個瀏覽器 → 選項 →「高效能」→ 儲存，然後把瀏覽器完全關掉再開。'
         : this.g.gpuKind === 'software' ? '　⚠ 瀏覽器沒有使用顯示卡加速（軟體繪製），畫面會非常慢。請到瀏覽器設定開啟「使用圖形加速」。' : ''))] : []),
-      h('div', {}, coarse ? '觸控螢幕：飛行中用畫面上的虛擬搖桿與按鈕操作，右上角 Ⅱ 暫停；也可以接手把。' : this.g.input.padConnected ? `已偵測到手把：${this.g.input.padId.slice(0, 48)}` : '未偵測到手把，可用鍵盤操作；接上 DualSense 後按任一鍵即可啟用。'));      // 第 45.03 版：版權資訊在標題畫面的 Credits
+      h('div', {}, coarse ? '觸控螢幕：飛行中用畫面上的虛擬搖桿與按鈕操作，右上角 Ⅱ 暫停；也可以接手把。' : this.g.input.padConnected ? `已偵測到手把：${this.g.input.padId.slice(0, 48)}` : '未偵測到手把，可用鍵盤操作；接上手把（任何廠牌）後按任一鍵即可啟用。'));      // 第 45.03 版：版權資訊在標題畫面的 Credits
     ensureTitleStyle();
     return h('div', { class: 'title-screen', style: 'position:fixed;inset:0;overflow:hidden;background:#06101e;z-index:3;' },
       h('div', { style: `position:absolute;inset:0;background:url(${TITLE.bg}) center/cover no-repeat;animation:bgIn 1.4s ease-out both;` }),
@@ -974,8 +974,8 @@ export class Screens {
       const pad = this.keyDev === 'pad';
       return [card(pad ? '手把按鍵' : '鍵盤按鍵', null,
         h('div', { class: 'oact top' }, seg('裝置', [['pad', '手把'], ['kb', '鍵盤']] as ['pad' | 'kb', string][], this.keyDev, (v) => { this.keyDev = v; redraw(); }),
-          h('span', { class: 'onote' }, pad ? '預設是 DualSense 的標準配置。某個按鍵沒反應時，先到「操作 → 手把測試」看它的編號，再回來變更。' : '黃色框是你改過的按鍵。')),
-        pad ? h('table', { class: 'tbl ktbl pad' }, h('thead', {}, h('tr', {}, h('th', {}, '功能'), h('th', {}, 'DualSense'), h('th', {}, '目前'), h('th', {}))), h('tbody', {}, ...padRows))
+          h('span', { class: 'onote' }, pad ? '預設是標準手把配置（Xbox、DualSense、Switch Pro 等任何廠牌都適用）。某個按鍵沒反應時，先到「操作 → 手把測試」看它的編號，再回來變更。' : '黃色框是你改過的按鍵。')),
+        pad ? h('table', { class: 'tbl ktbl pad' }, h('thead', {}, h('tr', {}, h('th', {}, '功能'), h('th', {}, '標準配置'), h('th', {}, '目前'), h('th', {}))), h('tbody', {}, ...padRows))
           : h('table', { class: 'tbl ktbl' }, h('thead', {}, h('tr', {}, h('th', {}, '功能'), h('th', {}, '按鍵'), h('th', {}))), h('tbody', {}, ...keyRows)),
         h('div', { class: 'oact' }, this.btn(pad ? '手把按鍵還原預設' : '鍵盤按鍵還原預設', () => { if (pad) s.gamepadBindings = {}; else s.keyBindings = {}; this.optStatus = pad ? '手把按鍵已還原預設' : '鍵盤按鍵已還原預設'; re(); }, 'small ghost')))];
     };

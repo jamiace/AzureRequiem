@@ -259,20 +259,21 @@ export async function azrTest() {
       Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
       const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7);
       pl.pos.y = +(Q.get('alt') || 2500); await sleep(3000);
-      const ctl = { p: 0, r: 0, y: 0, b: 0, ab: 0, a: 0, t: 0.6, sw: 0, v: 150 };
+      const ctl = { p: 0, r: 0, y: 0, b: 0, ab: 0, a: 0, t: 0.6, sw: 0, v: 150, ap: 0, gd: 0 };
       const camP = new THREE.Vector3(); let view = 0; const u0 = c.update.bind(c);
-      const S: any = pl.state; const setCtl = () => { S.ctlPitch = ctl.p; S.ctlRoll = ctl.r; S.ctlYaw = ctl.y; S.airbrake = ctl.b; S.abVis = ctl.ab; S.afterburner = ctl.ab > 0.5; S.throttle = ctl.t; S.alpha = ctl.a * DEG_T; S.sweep = ctl.sw; S.speed = ctl.v; };
+      const S: any = pl.state; const setCtl = () => { S.ctlPitch = ctl.p; S.ctlRoll = ctl.r; S.ctlYaw = ctl.y; S.airbrake = ctl.b; S.abVis = ctl.ab; S.afterburner = ctl.ab > 0.5; S.throttle = ctl.t; S.alpha = ctl.a * DEG_T; S.sweep = ctl.sw; S.speed = ctl.v; S.rigApproach = ctl.ap; S.rigGround = ctl.gd; };
       c.update = (...a: any[]) => {
         const r = u0(...a); (sim as any).outOfAreaTimer = 0; setCtl();
-        const V = [[-24, 9, 0], [-15, 4, 13], [-2, 0.5, 17], [-15, 4, -13], [-14, 0.6, 0]][view];      // 正後上方、右後方、右側面、左後方、正後方噴嘴特寫（機身座標：前、上、右）
+        const V = [[-24, 9, 0], [-15, 4, 13], [-2, 0.5, 17], [-15, 4, -13], [-14, 0.6, 0], [-9, 15, 0]][view];      // 正後上方、右後方、右側面、左後方、正後方噴嘴特寫（機身座標：前、上、右）
         camP.copy(pl.pos).addScaledVector(S.fwd, V[0]).addScaledVector(S.up, V[1]).addScaledVector(S.right, V[2]);
         c.camera.position.copy(camP); c.camera.up.copy(S.up); c.camera.lookAt(pl.pos.x - S.fwd.x * 3, pl.pos.y - S.fwd.y * 3, pl.pos.z - S.fwd.z * 3); c.camera.updateMatrixWorld(true); return r;
       };
-      const POSES: [string, Partial<typeof ctl>][] = [['neutral', {}], ['pitch_up', { p: 1 }], ['pitch_down', { p: -1 }], ['roll_right', { r: 1 }], ['roll_left', { r: -1 }], ['yaw_right', { y: 1 }], ['brake', { b: 1 }], ['highAoA', { a: 16 }], ['flaps_low_speed', { v: 60 }], ['flaps_sweep_10deg', { v: 60, sw: 0.2 }], ['flaps_sweep_mid', { v: 60, sw: 0.5 }], ['flaps_sweep_full', { v: 60, sw: 1 }], ['nozzle_idle', { t: 0.05 }], ['nozzle_military', { t: 1 }], ['nozzle_afterburner', { t: 1, ab: 1 }], ['combo_roll_pitch_yaw_brake', { p: 1, r: 1, y: 1, b: 1 }]];
-      const shots: string[] = []; out.poses = [];
+      const POSES: [string, Partial<typeof ctl>][] = [['neutral', {}], ['pitch_up', { p: 1 }], ['pitch_down', { p: -1 }], ['roll_right', { r: 1 }], ['roll_left', { r: -1 }], ['yaw_right', { y: 1 }], ['brake', { b: 1 }], ['highAoA', { a: 16 }], ['flaps_low_speed', { v: 60 }], ['flaps_sweep_10deg', { v: 60, sw: 0.2 }], ['flaps_sweep_mid', { v: 60, sw: 0.5 }], ['flaps_sweep_full', { v: 60, sw: 1 }], ['f14_roll_right_spread', { r: 1, sw: 0 }], ['f14_roll_right_sweep_full', { r: 1, sw: 1, v: 250 }], ['f14_takeoff_landing', { v: 60 }], ['f14_maneuver', { a: 14 }], ['f14_dlc_approach', { ap: 1, v: 60 }], ['f14_ground_brake', { gd: 1, t: 0.05, v: 60 }], ['nozzle_idle', { t: 0.05 }], ['nozzle_military', { t: 1 }], ['nozzle_afterburner', { t: 1, ab: 1 }], ['combo_roll_pitch_yaw_brake', { p: 1, r: 1, y: 1, b: 1 }]];
+      const shots: string[] = []; out.poses = []; const only = Q.get('poses') ? Q.get('poses')!.split(',') : null;
       for (const [name, v] of POSES) {
-        Object.assign(ctl, { p: 0, r: 0, y: 0, b: 0, ab: 0, a: 0, t: 0.6, sw: 0, v: 150 }, v);
-        for (const vw of (name.startsWith('nozzle') ? [4, 0] : [0, 1, 2, 3])) { view = vw; await sleep(vw === 0 || vw === 4 ? 1500 : 600); shots.push(await snap(g, `rig_${name}_${['rear_above', 'right_rear', 'right_side', 'left_rear', 'rear_nozzle'][vw]}`)); }
+        if (only ? !only.some((o) => name.startsWith(o)) : name.startsWith('f14_')) continue;
+        Object.assign(ctl, { p: 0, r: 0, y: 0, b: 0, ab: 0, a: 0, t: 0.6, sw: 0, v: 150, ap: 0, gd: 0 }, v);
+        for (const vw of (name.startsWith('nozzle') ? [4, 0] : name.startsWith('f14_') ? [5, 0, 1, 3] : [0, 1, 2, 3])) { view = vw; await sleep(vw === 0 || vw === 4 || vw === 5 ? 1500 : 600); shots.push(await snap(g, `rig_${name}_${['rear_above', 'right_rear', 'right_side', 'left_rear', 'rear_nozzle', 'top'][vw]}`)); }
         out.poses.push(name);
       }
       out.shots = shots; out.ac = pl.def?.id || pl.type;

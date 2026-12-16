@@ -1303,7 +1303,7 @@ function finishModel(def: AircraftDefinition, group: THREE.Group, wings: THREE.O
         const k = Math.min(1, _dt * 9);
         tvP += (s.ctlPitch - tvP) * k;
         RI.pitch = s.ctlPitch; RI.roll = s.ctlRoll; RI.yaw = s.ctlYaw; RI.tvc = tvP; RI.throttle = s.throttle; RI.ab = s.abVis; RI.brake = s.airbrake;
-        RI.alphaDeg = s.alpha / DEG; RI.sweepDeg = clamp(s.sweep, 0, 1) * sweepFull; RI.bay = bayOpen(time - bayAt); RI.speed = s.speed;
+        RI.alphaDeg = s.alpha / DEG; RI.sweepDeg = clamp(s.sweep, 0, 1) * sweepFull; RI.bay = bayOpen(time - bayAt); RI.speed = s.speed; RI.approach = (s as any).rigApproach || 0; RI.ground = (s as any).rigGround || 0;      // 47.01：降落狀態目前只有測試會設
         for (const r of rig.parts) r.o.quaternion.copy(r.q0).multiply(_rq.setFromAxisAngle(r.axis, rigAngle(rig.key, r.p, RI, rig.meta.lockout) * DEG));
         if (rig.morphs.length) { const c = nozzleClose(RI); for (const m of rig.morphs) m.morphTargetInfluences![0] = m.userData.morphOpen ? 1 - c : c; }
         // F-22 尾焰：跟著噴嘴（上下片的平均角度）轉；正角度 = 噴口往上

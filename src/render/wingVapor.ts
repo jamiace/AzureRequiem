@@ -227,7 +227,7 @@ export const VAPOR_PUFF = {
  *    畫面上同一點疊了好幾顆，早就蓋滿（不透明度飽和），顆數減半疊起來還是滿的。47.01 改成同時降低每顆的不透明度（alpha），
  *    畫面上看得到的濃度才會真的下降；顆數維持 46.88 的一半。
  */
-export const VAPOR_CFG = { amount: 0.5, alpha: 0.3 };      // 測試頁可改（AzrTest 的 cloudpitch 用 &vapor=1 比較改前）
+export const VAPOR_CFG = { amount: 0.5, alpha: 0.18 };      // 測試頁可改（AzrTest 的 cloudpitch 用 &vapor=1 比較改前）
 export type VaporKind = 'wing' | 'elev' | 'canard' | 'body';
 
 /**

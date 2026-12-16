@@ -28,6 +28,8 @@ export interface RigInput {
   sweepDeg: number;     // F-14 主翼後掠角（度，0 = 全展開）
   bay: number;          // F-35 彈艙門 0～1
   speed: number;        // 空速（公尺／秒）：F-14 低速時放下後緣襟翼
+  approach?: number;    // 著艦進場 0～1（F-14 直接升力控制：內側兩片擾流板預開 15°）。遊戲目前沒有降落，恆為 0
+  ground?: number;      // 觸地且油門慢車 0～1（F-14 八片擾流板全開）。遊戲目前沒有降落，恆為 0
 }
 
 /**
@@ -66,6 +68,10 @@ export function flapEnvelope(lockout: RigLock[] | undefined, idx: number | undef
   return 1 - smooth(l.free, l.lock, sweepDeg);
 }
 
+/** F-14 機動襟翼量 0～1（攻角或拉桿）、起降襟翼量 0～1（低速約 190 kt 以下，或著艦進場）【提案：觸發條件】 */
+const f14Man = (i: RigInput, man: number) => Math.max(man, smooth(0.1, 0.8, i.pitch));
+const f14Low = (i: RigInput) => Math.max(1 - smooth(70, 100, i.speed), clamp(i.approach ?? 0, 0, 1));
+
 /** 噴口收縮量 0～1（F-14 噴口形變、F-35 噴嘴片）：慢車張開、軍用推力收縮、後燃器再張開【提案】 */
 export function nozzleClose(i: RigInput) { return smooth(0.25, 0.85, i.throttle) * (1 - clamp(i.ab, 0, 1)); }
 
@@ -84,19 +90,24 @@ export function rigAngle(key: string, p: RigPart, i: RigInput, lockout?: RigLock
     case 'ail': a = -sd * i.roll * Math.min(-p.min, p.max) + (d.brakeAil ?? 0) * i.brake; break;
     case 'flap':
       if (key === 'f14') {
-        // 47.01（導演：F-14 主翼後面那三片襟翼根本沒動）：原本只在攻角 4°～14° 放機動襟翼（最多 10°），而且主翼一後掠就鎖住，平常幾乎看不到。
-        //   改成：機動襟翼由攻角或拉桿驅動（模型 Display_Flap_Small_Motion 的 10°）；低速（約 190 kt 以下）放下襟翼到模型的全行程
-        //   （Display_Wing_Rear_Panel_* 的 35°）。兩者取大的，仍照模型的後掠鎖定規則（Display_Wing_Sweep_Flap_Lockout）由內到外鎖住
-        const manF = Math.max(man, smooth(0.1, 0.8, i.pitch)) * d.maneuverFlap;
-        const lowF = (1 - smooth(70, 100, i.speed)) * p.max;
-        a = Math.max(manF, lowF) * flapEnvelope(lockout, p.idx, i.sweepDeg);
+        // 47.01（導演 12-16 給的 F-14 真機規格）：後緣單縫襟翼 外側主段＋內側輔助段（idx 1，只在主翼完全展開時用，由模型的後掠鎖定規則處理）
+        //   起降：下偏 35°（模型全行程）＋前緣縫翼 17°；格鬥機動：下偏 10°＋縫翼 7°（模型 Display_Flap_Small_Motion／Display_Slat_Small_Motion）
+        a = Math.max(f14Man(i, man) * d.maneuverFlap, f14Low(i) * p.max) * flapEnvelope(lockout, p.idx, i.sweepDeg);
       }
       else a = -sd * i.roll * d.flapRoll + man * d.maneuverFlap + (p.poses?.brake ?? d.brakeFlap ?? 0) * i.brake;
       break;
     case 'lef': a = man * p.max * d.maneuverSlat; break;
-    case 'slat': a = man * d.maneuverSlat; break;
+    case 'slat': a = key === 'f14' ? Math.max(f14Man(i, man) * d.maneuverSlat, f14Low(i) * p.max) : man * d.maneuverSlat; break;
     case 'rud': a = i.yaw * Math.min(-p.min, p.max) + (p.poses?.brake ?? (d.brakeRud ? sd * d.brakeRud : 0)) * i.brake; break;
-    case 'spoiler': a = Math.max(0, sd * i.roll) * p.max; break;      // F-14：滾轉方向那一側的擾流板升起
+    case 'spoiler': {
+      // 47.01（導演 12-16 F-14 真機規格）：主翼沒有副翼，擾流板（每側 4 片，idx 1 最內側）負責
+      //   滾轉：真機後掠 < 62°（模型後掠行程 42°）時，轉彎內側的擾流板上掀；更大後掠時鎖定，只靠水平尾翼差動
+      //   直接升力控制：著艦進場時內側兩片（idx 1、2）預開約 15°；觸地煞車：觸地且油門慢車時八片全部最大角度
+      const roll = Math.max(0, sd * i.roll) * p.max * (1 - smooth(38, 42, i.sweepDeg));
+      const dlc = (p.idx ?? 9) <= 2 ? clamp(i.approach ?? 0, 0, 1) * 15 : 0;
+      a = Math.max(roll, dlc, clamp(i.ground ?? 0, 0, 1) * p.max);
+      break;
+    }
     case 'brake': a = i.brake * p.max; break;
     case 'nozzle': {
       // 推力向量：拉桿 → 噴口往上（同舊版：拉一半就有約 15°）；後燃器時上下片張開
