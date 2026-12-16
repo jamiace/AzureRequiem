@@ -1000,7 +1000,7 @@ void temporalUpscale(`);
   float dev = devE;      // 第九輪：和雲塔用同一個門檻（見上面 devE）
   float tuA = textureLod(localWeatherTexture, mat2(0.64, 0.77, -0.77, 0.64) * tw0 * 1.9 + localWeatherOffset * 1.1 + vec2(0.43, 0.08), 3.0).r;
   float tuB = textureLod(localWeatherTexture, mat2(0.17, -0.99, 0.99, 0.17) * tw0 * 3.3 + localWeatherOffset * 1.3 + vec2(0.66, 0.35), 2.5).g;
-  float turret = smoothstep(0.35, 0.8, tuA * 0.6 + tuB * 0.4);
+  float turret = smoothstep(0.12, 0.5, tuA * 0.6 + tuB * 0.4);      // 第九輪：門檻照實際分布（中位數約 0.18、九成位約 0.5）
   // 第八輪（v2r7 圖：大塊雲看得到雲底，但沒有一朵長高）：原因是密度門檻＝1 − 覆蓋率 × 外形，晴天覆蓋率只有 0.4，
   //   外形往上收窄後，雲的上半部門檻變成 0.7～0.9，第七輪補的 0.45～0.7 根本過不了 → 雲頂被吃掉，長高只是空的。
   //   改成：大塊雲核心補到 0.6～0.92（山頭越高越實），外形收窄也依大塊程度減弱（見下面 hsV2）
