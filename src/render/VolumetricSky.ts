@@ -1032,17 +1032,22 @@ void temporalUpscale(`);
   float tW = clamp(tHt * 0.45, 2.0, 5.0);
   float tZ = (weather.heightFraction.x - tBaseF) * layerKm;
   vec3 tq = vec3(dot(relKm, axKm), dot(relKm, vec2(-axKm.y, axKm.x)), tZ);
-  tq.x -= tW * 0.6 * (lT.z - 0.25) * pow(clamp(tZ / tHt, 0.0, 1.0), 2.0);      // 越高越往下風偏
+  tq.x -= tW * 0.35 * (lT.z - 0.25) * pow(clamp(tZ / tHt, 0.0, 1.0), 2.0);      // 越高越往下風偏（第十五輪減半，v2r14 上下段脫節）
   float tsA = lT.x * 2.0 - 1.0, tsB = kT.y * 2.0 - 1.0, tsC = sT.z * 2.0 - 1.0;
   float bub = AZR_BUB(tq, vec3(0.0, 0.0, 0.2 * tHt), vec3(tW, tW * 0.85, max(0.25 * tHt, 0.6 * tW)));
   bub = max(bub, AZR_BUB(tq, vec3(-0.3 * tW, 0.35 * tW * tsA, 0.38 * tHt), vec3(0.75 * tW, 0.7 * tW, max(0.2 * tHt, 0.5 * tW))));
-  bub = max(bub, AZR_BUB(tq, vec3(0.2 * tW, -0.3 * tW * tsB, 0.54 * tHt), vec3(0.62 * tW, 0.6 * tW, max(0.17 * tHt, 0.45 * tW))));
-  bub = max(bub, AZR_BUB(tq, vec3(0.35 * tW, 0.2 * tW * tsC, 0.7 * tHt), vec3(0.5 * tW, 0.48 * tW, max(0.14 * tHt, 0.4 * tW))));
-  bub = max(bub, AZR_BUB(tq, vec3(0.5 * tW, -0.1 * tW * tsA, 0.85 * tHt), vec3(0.38 * tW, 0.36 * tW, max(0.11 * tHt, 0.32 * tW))));
+  bub = max(bub, AZR_BUB(tq, vec3(0.1 * tW, -0.15 * tW * tsB, 0.54 * tHt), vec3(0.68 * tW, 0.65 * tW, max(0.2 * tHt, 0.45 * tW))));
+  bub = max(bub, AZR_BUB(tq, vec3(0.18 * tW, 0.1 * tW * tsC, 0.7 * tHt), vec3(0.58 * tW, 0.55 * tW, max(0.17 * tHt, 0.4 * tW))));
+  bub = max(bub, AZR_BUB(tq, vec3(0.25 * tW, -0.05 * tW * tsA, 0.84 * tHt), vec3(0.48 * tW, 0.45 * tW, max(0.14 * tHt, 0.32 * tW))));
   bub = max(bub, AZR_BUB(tq, vec3(-1.35 * tW, 0.4 * tW * tsB, 0.2 * tHt), vec3(0.5 * tW, 0.45 * tW, max(0.13 * tHt, 0.4 * tW))) * step(0.3, lT.z));
   bub = max(bub, AZR_BUB(tq, vec3(-2.0 * tW, -0.3 * tW * tsC, 0.1 * tHt), vec3(0.35 * tW, 0.32 * tW, max(0.08 * tHt, 0.3 * tW))) * step(0.5, lT.z));
   bub = max(bub, AZR_BUB(tq, vec3(0.1 * tW, 1.1 * tW * sign(tsA + 0.01), 0.3 * tHt), vec3(0.45 * tW, 0.4 * tW, max(0.12 * tHt, 0.35 * tW))) * step(0.4, sT.y));
-  bub = max(bub, AZR_BUB(tq, vec3(0.8 * tW, 0.0, 0.95 * tHt), vec3(1.6 * tW, 1.3 * tW, max(0.05 * tHt, 0.3))) * step(0.82, gHT));      // 砧狀頂
+  bub = max(bub, AZR_BUB(tq, vec3(0.5 * tW, 0.0, 0.92 * tHt), vec3(1.5 * tW, 1.2 * tW, max(0.07 * tHt, 0.4))) * step(0.82, gHT));      // 砧狀頂
+  // 第十五輪（v2r14：雲塔出現了，但泡泡是光滑的球、像飛碟）：Takram 的 3D 雜訊一個週期約 5 km，比泡泡還大，切不出細節 →
+  //   泡泡表面再加約 1 km 一團的起伏（用天氣圖在兩個斜切面上取樣，近似 3D 雜訊），上下約 ±0.2 半徑
+  float n3 = textureLod(localWeatherTexture, (tq.xz + tq.y * 0.37) * 0.035 + kT.xy, 0.0).r * 0.5
+    + textureLod(localWeatherTexture, (tq.yz - tq.x * 0.41) * 0.06 + lT.xy, 0.0).g * 0.5;
+  bub += (n3 - 0.25) * 0.45;
   float towerSel = keepT * (1.0 - smoothstep(0.44, 0.5, max(abs(pT.x), abs(pT.y))));
   // 第十三輪：泡泡核心密度為 1（密度低於 1 會被 Takram 的 3D 雜訊門檻切光）；第十四輪：外圍約 45% 半徑漸變，讓 3D 雜訊切出一團團花椰菜，不是光滑的球
   float updV2 = smoothstep(-0.05, 0.45, bub) * towerSel;
@@ -1099,7 +1104,8 @@ void temporalUpscale(`);
   float spread = smoothstep(0.25, 0.8, textureLod(localWeatherTexture, mat2(0.31, 0.95, -0.95, 0.31) * tw0 * 1.7 + localWeatherOffset * 0.7 + vec2(0.19, 0.64), 3.0).b);
   // 第十一輪（v2r9 圖：大塊雲的雲底還是一條水平線）：原因之一是 hang 被 min(0.85) 截頂，大塊雲很多格都頂到 0.85 → 雲底停在同一個高度；
   //   而且 botV2 被 max(雲層底) 截住，垂到底的雲底全部切在同一個平面。改成平滑飽和（不截頂）＋雲層底也依位置起伏
-  float hang = 0.85 * (1.0 - exp(-1.6 * (max(max(belly * uCloudTowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8)
+  // 第十五輪：最多垂 60%（原 85%），大塊雲不再全部貼到雲層底部同一高度；雲底鼓包加大到大塊雲 ±約 1 km、一般雲 ±0.5 km【提案】
+  float hang = 0.6 * (1.0 - exp(-1.6 * (max(max(belly * uCloudTowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8)
     * mix(0.3, 0.75, baseVar) + 0.55 * spread)));
   float botV2 = (1.0 - lwTop.x) * 0.14 * max(0.0, uTopFrac - uBaseFrac) + uBaseFrac
     - gap * hang + (bump - 0.5) * 0.2 * gap * mix(0.5, 1.0, smoothstep(0.0, 0.2, hang + belly * 0.3)) - uCloudBasePad * 0.87 * belly * uCloudTowerForm.w;
@@ -1115,7 +1121,7 @@ void temporalUpscale(`);
   //   改成：雲底加上兩種尺度（約 2～4 km 與 1 km）的往下鼓出的團塊，上下約 1.2 km（大塊雲）／0.5 km（一般雲）【提案】，雲底變成一團一團往下垂的鼓包
   float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 0.5).r;
   float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 0.0).g;
-  float lobeAmp = mix(0.5, 1.2, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
+  float lobeAmp = mix(0.9, 2.0, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
   float lobe = smoothstep(0.15, 0.7, lobeA) * 0.75 + smoothstep(0.05, 0.6, lobeB) * 0.35 - 0.55;      // 約 −0.55～+0.55
   lobe *= lobe > 0.0 ? smoothstep(0.03, 0.03 + lobeAmp, botF.x) : 1.0;      // 已經貼近雲層下邊界的地方不再往下推（否則又會在下邊界切成平面），改往上收
   botF.x = max(0.02, botF.x - uCloudV2 * lobeAmp * lobe);
