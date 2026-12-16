@@ -6,12 +6,13 @@
  *   nuke：第三關自由飛行，在 ?x=&z= 的地面引爆核彈，30 秒後統計爆心周圍的建築（各距離帶的總數、倒塌、還站著）＋幾張畫面
  * 參數 nonce=1：雲的著色器加一個隨機定義，讓瀏覽器與驅動的著色器快取都失效（重現「第一次」的編譯）
  */
+import { nukeRangeTest } from './NukeRange';
 import * as THREE from 'three';
 import { photoStreamLoaded, U_D3QA, U_D3RI } from '../render/d03PhotoStream';
 import { WEAPONS } from '../data/weapons';
 import { terrainHeight, groundHeight } from '../world/terrain';
 import { CLOUD_SH } from '../render/linear';
-import { SMOKE_AB, FX_FLK } from '../render/Effects';
+import { SMOKE_AB, FX_FLK, FX_FOCAL } from '../render/Effects';
 import { PERF } from '../core/Perf';
 import { T101F } from '../world/t101Fall';
 
@@ -95,16 +96,16 @@ export async function azrTest() {
     out.programs = (g.renderer.info.programs || []).length;
   } else {
     g.pause = () => { /* 測試中不自動暫停 */ };
-    const map = Q.get('map') || (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? 'D03' : 'D01');
+    const map = Q.get('map') || (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'bldflick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? 'D03' : 'D01');
     // 46.89：?ac= 指定玩家機種（models 測試用）
     if (Q.get('ac')) { const pu = (g.roster.allies || []).find((u: any) => u.slot === 'player'); if (pu) pu.aircraft = Q.get('ac'); out.acReq = Q.get('ac'); }
     if (Q.get('weather')) { (g.roster.settings as any).weather = Q.get('weather'); out.weather = Q.get('weather'); }      // 46.91：指定天氣（cloudtour 用）
     const st = g.roster.settings; st.mission = map === 'D03M' ? 'D03' : map; st.story = false; if (st.mission === 'D03') st.d03Mission = map === 'D03M';
     const soakFree = AZR_TEST === 'soak' && Q.get('free') === '1';
-    g.launch(AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? true : AZR_TEST === 'soak' ? soakFree : undefined);
+    g.launch(AZR_TEST === 'nukerange' || AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'bldflick' || AZR_TEST === 'sports' || AZR_TEST === 'ridgesweep' ? true : AZR_TEST === 'soak' ? soakFree : undefined);
     for (let i = 0; i < 800 && (g.compilingSortie !== null || g.fxWarm > 0 || g.mode !== 'playing'); i++) await sleep(250);
     // 45.97：核爆／煙的畫面測試固定在白天（關卡時間會走，第三關 18:00 後每 30 秒 1 小時，拍到後面全黑）
-    if (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'sports') { const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr; /* 45.97：時間幾乎不動但照常更新光線（autoHour = false 時光線根本不會套用，停在出擊時的 17:00） */ }
+    if (AZR_TEST === 'nuke' || AZR_TEST === 'smoke' || AZR_TEST === 'cityfly' || AZR_TEST === 'flick' || AZR_TEST === 'bldflick' || AZR_TEST === 'sports') { const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr; /* 45.97：時間幾乎不動但照常更新光線（autoHour = false 時光線根本不會套用，停在出擊時的 17:00） */ }
     const tIn = performance.now(); gaps.length = 0;
     if (AZR_TEST === 'debrief') {
       // 45.97：戰果報告畫面的實機截圖：打一場（自動擊墜、發射飛彈），勝利結束，戰果報告出現後分三個階段各停 8 秒，
@@ -268,7 +269,7 @@ export async function azrTest() {
         camP.copy(pl.pos).addScaledVector(S.fwd, V[0]).addScaledVector(S.up, V[1]).addScaledVector(S.right, V[2]);
         c.camera.position.copy(camP); c.camera.up.copy(S.up); c.camera.lookAt(pl.pos.x - S.fwd.x * 3, pl.pos.y - S.fwd.y * 3, pl.pos.z - S.fwd.z * 3); c.camera.updateMatrixWorld(true); return r;
       };
-      const POSES: [string, Partial<typeof ctl>][] = [['neutral', {}], ['pitch_up', { p: 1 }], ['pitch_down', { p: -1 }], ['roll_right', { r: 1 }], ['roll_left', { r: -1 }], ['yaw_right', { y: 1 }], ['brake', { b: 1 }], ['highAoA', { a: 16 }], ['flaps_low_speed', { v: 60 }], ['flaps_sweep_10deg', { v: 60, sw: 0.2 }], ['flaps_sweep_mid', { v: 60, sw: 0.5 }], ['flaps_sweep_full', { v: 60, sw: 1 }], ['f14_roll_right_spread', { r: 1, sw: 0 }], ['f14_roll_right_sweep_full', { r: 1, sw: 1, v: 250 }], ['f14_takeoff_landing', { v: 60 }], ['f14_maneuver', { a: 14 }], ['f14_dlc_approach', { ap: 1, v: 60 }], ['f14_ground_brake', { gd: 1, t: 0.05, v: 60 }], ['nozzle_idle', { t: 0.05 }], ['nozzle_military', { t: 1 }], ['nozzle_afterburner', { t: 1, ab: 1 }], ['combo_roll_pitch_yaw_brake', { p: 1, r: 1, y: 1, b: 1 }]];
+      const POSES: [string, Partial<typeof ctl>][] = [['neutral', {}], ['pitch_up', { p: 1 }], ['pitch_down', { p: -1 }], ['roll_right', { r: 1 }], ['roll_left', { r: -1 }], ['yaw_right', { y: 1 }], ['brake', { b: 1 }], ['highAoA', { a: 16 }], ['flaps_low_speed', { v: 60 }], ['flaps_sweep_10deg', { v: 60, sw: 0.2 }], ['flaps_sweep_mid', { v: 60, sw: 0.5 }], ['flaps_sweep_full', { v: 60, sw: 1 }], ['f14_roll_right_spread', { r: 1, sw: 0 }], ['f14_sweep_full', { sw: 1, v: 250 }], ['f14_roll_right_sweep_full', { r: 1, sw: 1, v: 250 }], ['f14_takeoff_landing', { v: 60 }], ['f14_maneuver', { a: 14 }], ['f14_dlc_approach', { ap: 1, v: 60 }], ['f14_ground_brake', { gd: 1, t: 0.05, v: 60 }], ['nozzle_idle', { t: 0.05 }], ['nozzle_military', { t: 1 }], ['nozzle_afterburner', { t: 1, ab: 1 }], ['combo_roll_pitch_yaw_brake', { p: 1, r: 1, y: 1, b: 1 }]];
       const shots: string[] = []; out.poses = []; const only = Q.get('poses') ? Q.get('poses')!.split(',') : null;
       for (const [name, v] of POSES) {
         if (only ? !only.some((o) => name.startsWith(o)) : name.startsWith('f14_')) continue;
@@ -277,6 +278,36 @@ export async function azrTest() {
         out.poses.push(name);
       }
       out.shots = shots; out.ac = pl.def?.id || pl.type;
+      out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
+    } else if (AZR_TEST === 'vapshot') {
+      // 47.02 凝結雲量測：飛機定住、強制凝結雲強度（&wk=），依序換分布與濃度（&cfgs=名稱:layout:amount:alpha;…，第一組放 zero:1:0:0 當底圖），
+      //   每組從正後方略上、右後方、正側面各拍 &n= 張（煙團是隨機的，平均才準）
+      const sim = g.sim, pl = sim.player, c = g.camCtl; sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+      Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
+      const { VAPOR_CFG } = await import('../render/wingVapor');
+      const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7);
+      pl.pos.y = +(Q.get('alt') || 2500); await sleep(3000);
+      const S: any = pl.state; const camP = new THREE.Vector3(); let view = 0; const u0 = c.update.bind(c);
+      const V = [[-24, 9, 0], [-15, 4, 13], [-2, 0.5, 17]], VN = ['rear_above', 'right_rear', 'right_side'];
+      c.update = (...a: any[]) => {
+        const r = u0(...a); (sim as any).outOfAreaTimer = 0;
+        S.ctlPitch = 0; S.ctlRoll = 0; S.ctlYaw = 0; S.airbrake = 0; S.speed = 260; S.alpha = 0;
+        S.vel.copy(S.fwd).multiplyScalar(-0.07 * 260 / 0.93);      // 煙團相對飛機往後飄（實際飛行：飛機 260 m/s、煙團 0.93 倍）
+        const v = V[view]; camP.copy(pl.pos).addScaledVector(S.fwd, v[0]).addScaledVector(S.up, v[1]).addScaledVector(S.right, v[2]);
+        c.camera.position.copy(camP); c.camera.up.copy(S.up); c.camera.lookAt(pl.pos.x - S.fwd.x * 3, pl.pos.y - S.fwd.y * 3, pl.pos.z - S.fwd.z * 3); c.camera.updateMatrixWorld(true); return r;
+      };
+      const cfgs = (Q.get('cfgs') || 'zero:1:0:0;v4687:1:1:1;v4701:1:0.5:0.18;new:2:0.5:0.6').split(';').map((x) => x.split(':'));
+      const n = +(Q.get('n') || 4), shots: string[] = [];
+      VAPOR_CFG.force = +(Q.get('wk') || 1.2);
+      for (const vw of [0, 1, 2]) {
+        view = vw;
+        for (const [name, lay, am, al, sz] of cfgs) {
+          Object.assign(VAPOR_CFG, { layout: +lay, amount: +am, alpha: +al, size: sz ? +sz : 1 });
+          await sleep(1200);
+          for (let k = 0; k < n; k++) { shots.push(await snap(g, `vs_${VN[vw]}_${name}_${k}`)); await sleep(250); }
+        }
+      }
+      out.shots = shots; out.ac = pl.def?.id || pl.type; out.cfgs = cfgs;
       out.late = (W.__lateCompiles || []).map((r: any) => ({ t: r.t, name: r.name, key: r.key }));
     } else if (AZR_TEST === 'cloudtour') {
       // 46.91（導演：新版的雲多截幾張）：飛機定住在遠處，鏡頭固定在各高度、各方向，每個位置等 9 秒（時間累積穩定）再拍，畫面上沒有飛機
@@ -324,8 +355,14 @@ export async function azrTest() {
       const shots: string[] = [];
       for (let i = 0; i < 12; i++) { shots.push(await snap(g, 'sweep_' + String(i).padStart(2, '0'))); await sleep(700); }
       out.shots = shots;
+    } else if (AZR_TEST === 'nukerange') {
+      await nukeRangeTest(g, W, out, Q);
     } else if (AZR_TEST === 'flick') {
       await flickTest(g, W, out);
+    } else if (AZR_TEST === 'bldflick') {
+      await bldFlickTest(g, W, out);      // 47.02
+    } else if (AZR_TEST === 'abflick') {
+      await abFlickTest(g, W, out);      // 47.02 後燃器噴口內部閃爍
     } else if (AZR_TEST === 'cityfly') {
       // 45.98（使用者：第三關整張地圖高精細）：全戰區建築。各地拍照，再沿台北市區低空直線飛過，記錄建築分塊建置造成的卡頓
       const sim = g.sim, pl = sim.player, c = g.camCtl, city = g.world.city; sim.cheats.freezePlayer = true;
@@ -741,4 +778,432 @@ async function flickTest(g: any, W: any, out: any) {
     console.info('[flick]', nm, row.summary);
   }
   setVar({}); g.debug.timeScale = ts0; post.render = orig; c.update = u0;
+}
+
+/**
+ * 47.02（導演：「建築倒塌的煙塵還是閃動，要徹底修好」、「建築物的煙塵要依照建築物的大小去配給他合適大小的煙塵」）：
+ *   一般建築倒塌粉塵的閃爍量測（?azrtest=bldflick）。第三關自由飛行、白天。
+ *   從可破壞的城市建築（W.__des，不含 101 的槽）依外形（DESTRUCT.foot 的 r、h）挑 4 種大小，各兩棟（量測、拍照各一，彼此相距 > 2 km）：
+ *     house 透天厝（h 4～14、r 3.5～9）、mid 中層（h 20～50、r 9～22）、tall 高樓（h ≥ 80、r ≥ 14）、wide 大面積低矮（r ≥ 35、h ≤ 35：廠房、賣場）
+ *   每一種：
+ *     ① 量測那一棟：鏡頭固定，離 max(300, 3.5 × max(h, 2r)) m、仰角 20° 看建築（打倒前先停 settle 毫秒讓附近的建築分塊建好）；
+ *        打倒，倒塌開始後 wait（預設 3000）毫秒粉塵起來；世界停住、粒子暫時不畫拍一張底圖（找出粉塵蓋住的像素）；
+ *        存 16 張連續的粉塵區畫面（base），之後每個開關連續 WIN 幀（預設 120），正序一輪、倒序一輪（抵銷粉塵本身隨時間變淡）。
+ *        量法和 flick 一樣：粉塵區（和底圖亮度差 > 6）裡 |L(t) − (L(t−1) + L(t+1)) / 2| 的平均（flicker）、|L(t) − L(t−1)|（change）。
+ *     ② 拍照那一棟：同樣的鏡頭擺法，打倒後 10 秒每 0.5 秒拍一張整個畫面（bf_<種類>_<k>）：看粉塵大小、升起高度是不是跟著建築大小
+ *   開關（預設）：
+ *     base   ：目前的畫法
+ *     noDepth：粒子不做深度測試（和建築、地面的前後判斷：球面深度 gl_FragDepth）
+ *     frzM   ：粒子不移動（大小、透明度照常變）
+ *     noUpd  ：粒子整個停住（位置、大小、透明度都不變；世界、鏡頭照常）
+ *     noSort ：粒子不依距離排序、不分層（固定照產生序號畫）
+ *     noOcc  ：特效不做雲遮擋（tCloudDV 距離圖）
+ *     noCap  ：點精靈不夾畫面上限（smoke 池 320 px 夾住時的變淡）
+ *     oneBand：粒子不依距離分 10 層（400／900 m 等分層邊界：smoke、skirt、wisp 池的粒子跨層時，和別池粒子的先後整批換）
+ *     fxaa   ：反鋸齒換成 FXAA（不透明場景不再每幀次像素抖動、LOD 淡出不再每幀換抖動圖樣；粒子本身本來就不進 TAA）
+ *   ?vars=src：base、noWisp（爆炸的煙 wisp 池不畫）、noFlip（逐格動畫的池全部不畫）、onlyDust（只畫 smoke、skirt）、noSkirt（skirt 不畫）；?vars=all：全部
+ *   ?cls=house,tall：只跑這幾種。結果 out.bld = [{ class, slot, r, h, dist, rows: { 開關: { flicker, change, maskPx } }, raw, dust, strip }]，
+ *   rows 是正倒序兩次的平均（raw 是各次，t = 倒塌開始後幾秒）；dust = 量測開始時這一棟的粉塵粒子統計（顆數、世界直徑中位數／最大、最高離地、水平 90% 半徑）
+ */
+async function bldFlickTest(g: any, W: any, out: any) {
+  const D = W.__des, sim = g.sim, pl = sim.player, c = g.camCtl, R = g.renderer as THREE.WebGLRenderer, gl = R.getContext(), fx = g.fx;
+  out.bld = [];
+  if (!D || !D.cityFoot) { out.bld.push({ error: '找不到 W.__des 或城市建築外形' }); return; }
+  sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+  const camP = new THREE.Vector3(), camT = new THREE.Vector3();
+  const u0 = c.update.bind(c);
+  c.update = (...a: any[]) => { const r = u0(...a); (sim as any).outOfAreaTimer = 0; c.camera.position.copy(camP); c.camera.lookAt(camT); c.camera.updateMatrixWorld(true); return r; };
+  const post = g.post, orig = post.render;
+  let onFrame: ((dt: number) => void) | null = null, lastT = performance.now();
+  post.render = function (...a: any[]) { const r = orig.apply(this, a); const n = performance.now(), dt = n - lastT; lastT = n; if (onFrame) try { onFrame(dt); } catch (e) { console.warn('[bldflick]', e); } return r; };
+  const CW = 384, CH = 256, crop = { x: 0, y: 0 }, buf = new Uint8Array(CW * CH * 4);
+  const readLum = (): Float32Array => {
+    R.setRenderTarget(null); gl.readPixels(crop.x, crop.y, CW, CH, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    const L = new Float32Array(CW * CH); for (let i = 0; i < L.length; i++) L[i] = 0.2126 * buf[i * 4] + 0.7152 * buf[i * 4 + 1] + 0.0722 * buf[i * 4 + 2];
+    return L;
+  };
+  const toJpeg = (): string => { const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH; const cx = cv.getContext('2d')!; const im = cx.createImageData(CW, CH); for (let y = 0; y < CH; y++) for (let x = 0; x < CW * 4; x++) im.data[y * CW * 4 + x] = buf[(CH - 1 - y) * CW * 4 + x]; cx.putImageData(im, 0, 0); return cv.toDataURL('image/jpeg', 0.85); };
+  const frames = (n: number, each?: (L: Float32Array, i: number) => void) => new Promise<{ L: Float32Array[]; dt: number[] }>((res) => {
+    const L: Float32Array[] = [], dts: number[] = [];
+    onFrame = (dt) => { const l = readLum(); L.push(l); dts.push(+dt.toFixed(1)); each?.(l, L.length - 1); if (L.length >= n) { onFrame = null; res({ L, dt: dts }); } };
+  });
+  const metric = (L: Float32Array[], base: Float32Array) => {
+    const N = base.length, mask = new Uint8Array(N); let mN = 0;
+    for (let i = 0; i < N; i++) { let d = 0; for (const f of L) d += Math.abs(f[i] - base[i]); if (d / L.length > 6) { mask[i] = 1; mN++; } }
+    let fl = 0, mv = 0, nf = 0, nm = 0;
+    for (let t = 1; t < L.length; t++) for (let i = 0; i < N; i++) if (mask[i]) { mv += Math.abs(L[t][i] - L[t - 1][i]); nm++; if (t < L.length - 1) { fl += Math.abs(L[t][i] - 0.5 * (L[t - 1][i] + L[t + 1][i])); nf++; } }
+    return { maskPx: mN, flicker: +(fl / Math.max(1, nf)).toFixed(3), change: +(mv / Math.max(1, nm)).toFixed(3) };
+  };
+  // ---- 挑建築：依外形分 4 種，每種取最接近代表值的兩棟（彼此、和其他種類相距 > 2 km）
+  const CLS = [
+    { name: 'house', ok: (r: number, h: number) => h >= 4 && h <= 14 && r >= 3.5 && r <= 9, r: 6, h: 9 },
+    { name: 'mid', ok: (r: number, h: number) => h >= 20 && h <= 50 && r >= 9 && r <= 22, r: 14, h: 32 },
+    { name: 'tall', ok: (r: number, h: number) => h >= 80 && r >= 14, r: 24, h: 140 },
+    { name: 'wide', ok: (r: number, h: number) => r >= 35 && h <= 35, r: 50, h: 20 },
+  ].filter((k) => !Q.get('cls') || Q.get('cls')!.split(',').includes(k.name));
+  const cand = CLS.map(() => [] as { k: number; s: number; r: number; h: number }[]);
+  const stride = Math.max(1, Math.floor(D.n / 200000)), s101 = T101F.slot;
+  for (let k = (Math.random() * stride) | 0; k < D.n; k += stride) {
+    if (D.slotB[k] < 0 || D.t0[k] >= 0 || k === s101) continue;
+    const f = D.foot(k); if (!f || f.floor < 1) continue;      // 海邊、水面的不要（粉塵會變成白色水霧）
+    for (let ci = 0; ci < CLS.length; ci++) {
+      const q = CLS[ci]; if (!q.ok(f.r, f.h)) continue;
+      const L2 = cand[ci]; L2.push({ k, s: Math.abs(Math.log(f.r / q.r)) + Math.abs(Math.log(f.h / q.h)), r: f.r, h: f.h });
+      if (L2.length > 400) { L2.sort((a, b) => a.s - b.s); L2.length = 200; }
+    }
+  }
+  const chosen: number[] = [], far = (k: number) => chosen.every((j) => Math.hypot(D.at[j * 3] - D.at[k * 3], D.at[j * 3 + 2] - D.at[k * 3 + 2]) > 2000);
+  const plan = CLS.map((q, ci) => {
+    const L2 = cand[ci].sort((a, b) => a.s - b.s), got: number[] = [];
+    for (const e of L2) { if (got.length >= 2) break; if (far(e.k)) { got.push(e.k); chosen.push(e.k); } }
+    return { q, got, nCand: L2.length };
+  });
+  out.bldPick = plan.map((p) => ({ class: p.q.name, nCand: p.nCand, slots: p.got }));
+  // ---- 鏡頭：建築中心、0.35 倍高；仰角 20°、離 max(300, 3.5 × max(h, 2r))
+  const EL = 20 * Math.PI / 180, AZ = new THREE.Vector2(-0.94, -0.34).normalize();
+  const aim = (k: number) => {
+    const f = D.foot(k), cx = (f.bb[0] + f.bb[2]) / 2, cz = (f.bb[1] + f.bb[3]) / 2, dist = Math.max(300, 3.5 * Math.max(f.h, 2 * f.r));
+    camT.set(cx, f.floor + f.h * 0.35, cz);
+    camP.set(cx + AZ.x * dist * Math.cos(EL), camT.y + dist * Math.sin(EL), cz + AZ.y * dist * Math.cos(EL));
+    camP.y = Math.max(camP.y, groundHeight(camP.x, camP.z) + 25);
+    pl.pos.set(camP.x - 300, camP.y + 400, camP.z);
+    return { f, cx, cz, dist };
+  };
+  const hit = (k: number, f: any) => D.damage(k, 1e9, D.at[k * 3], D.at[k * 3 + 1], D.at[k * 3 + 2], Math.min(3, 0.6 + f.r / 18));
+  // ---- 開關
+  const pk = (k: string) => fx[k] as any;
+  const ALLP = ['smoke', 'skirt', 'stingraySpray', 'fire', 'exBig', 'exA', 'exB', 'fball', 'flame', 'wisp', 'treeFlame'].filter((k) => pk(k));
+  const FLIPP = ['exBig', 'exA', 'exB', 'fball', 'flame', 'wisp', 'treeFlame'].filter((k) => pk(k));
+  type BV = Partial<typeof FX_FLK> & { aa?: 'fxaa'; hide?: string[] };
+  const VDEF: [string, BV][] = [['base', {}], ['noDepth', { noDepth: true }], ['frzM', { frz: 'm' }], ['noUpd', { noUpd: true }], ['noSort', { noSort: true }], ['noOcc', { noOcc: true }], ['noCap', { noCap: true }], ['oneBand', { oneBand: true }], ['fxaa', { aa: 'fxaa' }]];
+  const VSRC: [string, BV][] = [['base', {}], ['noWisp', { hide: ['wisp'] }], ['noFlip', { hide: FLIPP }], ['onlyDust', { hide: ALLP.filter((k) => k !== 'smoke' && k !== 'skirt') }], ['noSkirt', { hide: ['skirt'] }]];
+  const VARS: [string, BV][] = Q.get('vars') === 'src' ? VSRC : Q.get('vars') === 'all' ? [...VDEF, ...VSRC.slice(1)] : VDEF;
+  const vol = g.vol, aa0: 'taa' | 'fxaa' = vol ? vol.aaMode : 'taa';
+  const hidden: [THREE.Object3D, boolean][] = [];
+  const unhide = () => { for (const [o, v] of hidden) o.visible = v; hidden.length = 0; };
+  const hidePools = (keys: string[]) => { for (const k of keys) for (const o of pk(k).objects as THREE.Object3D[]) { hidden.push([o, o.visible]); o.visible = false; } };
+  const setVar = (v: BV): number => {
+    FX_FLK.fixDt = !!v.fixDt; FX_FLK.noCap = !!v.noCap; FX_FLK.oneBand = !!v.oneBand; FX_FLK.subPx = !!v.subPx; FX_FLK.idCol = !!v.idCol; FX_FLK.noSort = !!v.noSort; FX_FLK.noBirth = !!v.noBirth;
+    FX_FLK.noUpd = !!v.noUpd; FX_FLK.noOcc = !!v.noOcc; FX_FLK.frz = v.frz || ''; FX_FLK.noDepth = !!v.noDepth;
+    unhide(); if (v.hide) hidePools(v.hide);
+    const want = v.aa || aa0;
+    if (vol && vol.aaMode !== want) { vol.setAA(want); return 12; }      // 換反鋸齒：TAA 的歷史重來，多等幾幀
+    return 3;
+  };
+  // 這一棟的粉塵粒子（smoke、skirt、wisp；中心水平 R 以內）
+  const dustOf = (cx: number, cz: number, floor: number, R2: number) => {
+    const sk = fx.skirtK || 1, sizes: number[] = [], dh: number[] = [], n: any = {}; let top = -1e9, x = 0, y = 0, z = 0, m = 0;
+    for (const k of ['smoke', 'skirt', 'wisp']) {
+      const p = pk(k); if (!p) continue; const P = p.pos as Float32Array, S = p.size as Float32Array; let c2 = 0;
+      for (let i = 0; i < p.n; i++) {
+        const d = Math.hypot(P[i * 3] - cx, P[i * 3 + 2] - cz); if (d > R2) continue;
+        c2++; x += P[i * 3]; y += P[i * 3 + 1]; z += P[i * 3 + 2]; m++;
+        const s3 = S[i] * (k === 'skirt' ? 1 / sk : (p.uniforms.uScale.value / (FX_FOCAL.value || 1))); sizes.push(s3); dh.push(d);
+        top = Math.max(top, P[i * 3 + 1] + s3 * 0.5);
+      }
+      n[k] = c2;
+    }
+    sizes.sort((a, b) => a - b); dh.sort((a, b) => a - b);
+    return { n, sizeMed: sizes.length ? +sizes[sizes.length >> 1].toFixed(1) : 0, sizeMax: sizes.length ? +sizes[sizes.length - 1].toFixed(1) : 0,
+      topAbove: m ? +(top - floor).toFixed(1) : 0, r90: dh.length ? +dh[Math.floor(dh.length * 0.9)].toFixed(1) : 0, c: m ? [x / m, y / m, z / m] : null as number[] | null };
+  };
+  const WIN = Number(Q.get('win') || 120), WAIT = Number(Q.get('wait') || 3000), SETTLE = Number(Q.get('settle') || 4000);
+  const ts0 = g.debug.timeScale, shots: string[] = [];
+  const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
+  // 47.02 v2（&v2=1）：第一版的開關是在同一次倒塌裡依序量，粉塵 25 秒內就散了，後面的開關量到的是沒有粉塵的畫面（不能比）。
+  //   改成每個開關各打倒一棟同類的建築、都量倒塌後 WAIT 毫秒開始的 WIN 幀；&orbit=度/秒 時鏡頭繞建築慢慢轉（實際飛行時鏡頭在動，粒子排序會換）。
+  //   spike = 二階時間差 > 12 的像素比例（%）：平順的移動二階差很小，忽明忽暗的「閃」才會超過；orbit 時對整塊量（底圖會動，不用遮罩）。
+  if (Q.get('v2')) {
+    const ORB = Number(Q.get('orbit') || 0) * Math.PI / 180, W2 = Number(Q.get('win') || 90), WT2 = Number(Q.get('wait') || 2500);
+    const VMAP: Record<string, BV> = Object.fromEntries([...VDEF, ...VSRC, ['base2', {}], ['noDust', { hide: ALLP }], ['fixDt', { fixDt: true }], ['fixDtNoDepth', { fixDt: true, noDepth: true }], ['fixDtOneBand', { fixDt: true, oneBand: true }],
+      // 47.02：fixDt（每幀模擬 1/60 秒 = 實際遊戲每幀的移動量）下，年輕粉塵（&wait=300）裡閃的是哪一池、哪個機制
+      ['fdOnlyDust', { fixDt: true, hide: ALLP.filter((k) => k !== 'smoke' && k !== 'skirt') }], ['fdNoSkirt', { fixDt: true, hide: ['skirt'] }], ['fdNoSmoke', { fixDt: true, hide: ['smoke'] }],
+      ['fdNoFire', { fixDt: true, hide: ['fire', 'exBig', 'exA', 'exB', 'fball', 'flame', 'treeFlame'] }], ['fdNoSort', { fixDt: true, noSort: true }], ['fdNoCap', { fixDt: true, noCap: true }], ['fdFrzM', { fixDt: true, frz: 'm' }], ['fdNoDepth', { fixDt: true, noDepth: true }]] as [string, BV][]);
+    const VL = (Q.get('vars2') || 'base,noSort,oneBand,noCap,noDepth,frzM,noWisp,onlyDust,fxaa,base2').split(',').filter((v) => VMAP[v]);
+    const met2 = (L: Float32Array[], base: Float32Array | null) => {
+      const N = L[0].length, mask = new Uint8Array(N); let mN = 0;
+      for (let i = 0; i < N; i++) { if (!base) { mask[i] = 1; mN++; continue; } let d = 0; for (const f of L) d += Math.abs(f[i] - base[i]); if (d / L.length > 6) { mask[i] = 1; mN++; } }
+      let fl = 0, mv = 0, nf = 0, nm = 0, sp = 0;
+      for (let t = 1; t < L.length; t++) for (let i = 0; i < N; i++) if (mask[i]) { mv += Math.abs(L[t][i] - L[t - 1][i]); nm++; if (t < L.length - 1) { const d2 = Math.abs(L[t][i] - 0.5 * (L[t - 1][i] + L[t + 1][i])); fl += d2; nf++; if (d2 > 12) sp++; } }
+      // 每個像素的「閃」次數做成熱圖（灰階 = 中間那幀，紅 = 這個像素二階差 > 12 的比例），看閃的是粉塵邊緣、樹冠交界還是整團裡面
+      const cnt = new Float32Array(N);
+      for (let t = 1; t < L.length - 1; t++) for (let i = 0; i < N; i++) if (Math.abs(L[t][i] - 0.5 * (L[t - 1][i] + L[t + 1][i])) > 12) cnt[i]++;
+      const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH; const cx2 = cv.getContext('2d')!; const id = cx2.createImageData(CW, CH), mid = L[L.length >> 1];
+      for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) { const i = (CH - 1 - y) * CW + x, o = (y * CW + x) * 4, g0 = mid[i] * 0.6, h = Math.min(1, cnt[i] / Math.max(1, L.length - 2) * 8);
+        id.data[o] = g0 + (255 - g0) * h; id.data[o + 1] = g0 * (1 - h); id.data[o + 2] = g0 * (1 - h); id.data[o + 3] = 255; }
+      cx2.putImageData(id, 0, 0);
+      return { maskPx: mN, flicker: +(fl / Math.max(1, nf)).toFixed(3), change: +(mv / Math.max(1, nm)).toFixed(3), spike: +(100 * sp / Math.max(1, nf)).toFixed(4), heat: cv.toDataURL('image/jpeg', 0.85) };
+    };
+    out.bld2 = [];
+    const used = new Set<number>(chosen);
+    try {
+      for (let ci = 0; ci < CLS.length; ci++) {
+        const q = CLS[ci], L2 = cand[ci].sort((a, b) => a.s - b.s), pool: number[] = [];
+        for (const e of L2) { if (pool.length >= VL.length) break; if (used.has(e.k)) continue; if ([...used].every((j) => Math.hypot(D.at[j * 3] - D.at[e.k * 3], D.at[j * 3 + 2] - D.at[e.k * 3 + 2]) > 900)) { pool.push(e.k); used.add(e.k); } }
+        for (let vi = 0; vi < VL.length && vi < pool.length; vi++) {
+          const vn = VL[vi], k = pool[vi], A = aim(k), f = A.f;
+          setVar({}); await sleep(SETTLE);
+          await frames(setVar(VMAP[vn]));
+          hit(k, f); const tH = performance.now(); await sleep(WT2);
+          const dust = dustOf(A.cx, A.cz, f.floor, Math.max(400, 3 * Math.max(f.h, 2 * f.r)));
+          const ctr = dust.c ? new THREE.Vector3(dust.c[0], dust.c[1], dust.c[2]) : camT.clone();
+          { const v2 = ctr.clone().project(c.camera); crop.x = Math.max(0, Math.min(bw - CW, Math.round((v2.x * 0.5 + 0.5) * bw - CW / 2))); crop.y = Math.max(0, Math.min(bh - CH, Math.round((v2.y * 0.5 + 0.5) * bh - CH / 2))); }
+          let base: Float32Array | null = null;
+          if (!ORB) { const hv = VMAP[vn].hide; g.debug.timeScale = 0; hidePools(ALLP); await frames(3); base = (await frames(1)).L[0]; unhide(); if (hv) hidePools(hv); g.debug.timeScale = ts0; await frames(3); }
+          const r0 = new THREE.Vector3().subVectors(camP, camT);
+          const r = await frames(W2, () => { if (ORB) { r0.applyAxisAngle(new THREE.Vector3(0, 1, 0), ORB / 60); camP.copy(camT).add(r0); } });
+          const m = met2(r.L, base), dtA = r.dt.slice(1);
+          const st: string[] = []; if (vi === 0) await frames(12, () => st.push(toJpeg()));
+          out.bld2.push({ class: q.name, v: vn, slot: k, r: +f.r.toFixed(1), h: +f.h.toFixed(1), dist: Math.round(A.dist), t: +((performance.now() - tH) / 1000).toFixed(1), orbit: Number(Q.get('orbit') || 0), dtMean: +(dtA.reduce((a, b) => a + b, 0) / Math.max(1, dtA.length)).toFixed(1), ...m, dustN: dust.n, strip: st.length ? st : undefined });
+          console.info('[bldflick2]', q.name, vn, m);
+        }
+      }
+    } finally { setVar({}); unhide(); if (vol && vol.aaMode !== aa0) vol.setAA(aa0); g.debug.timeScale = ts0; onFrame = null; post.render = orig; c.update = u0; }
+    return;
+  }
+  try {
+    for (const { q, got } of plan) {
+      if (!got.length) { out.bld.push({ class: q.name, skip: '找不到這種大小的建築' }); continue; }
+      // ---- ① 量測
+      const k = got[0], A = aim(k), f = A.f;
+      setVar({}); await sleep(SETTLE);
+      hit(k, f); const tHit = performance.now();
+      await sleep(WAIT);
+      const R2 = Math.max(400, 3 * Math.max(f.h, 2 * f.r));
+      const dust = dustOf(A.cx, A.cz, f.floor, R2);
+      const ctr = dust.c ? new THREE.Vector3(dust.c[0], dust.c[1], dust.c[2]) : camT.clone();
+      await frames(2);
+      { const v2 = ctr.clone().project(c.camera); crop.x = Math.max(0, Math.min(bw - CW, Math.round((v2.x * 0.5 + 0.5) * bw - CW / 2))); crop.y = Math.max(0, Math.min(bh - CH, Math.round((v2.y * 0.5 + 0.5) * bh - CH / 2))); }
+      const row: any = { class: q.name, slot: k, r: +f.r.toFixed(1), h: +f.h.toFixed(1), bb: [+(f.bb[2] - f.bb[0]).toFixed(0), +(f.bb[3] - f.bb[1]).toFixed(0)], dist: Math.round(A.dist), at: [Math.round(A.cx), Math.round(A.cz)],
+        crop: [crop.x, crop.y, CW, CH], buf: [bw, bh], dust: { ...dust, c: undefined }, rows: {} as any, raw: {} as any };
+      // 底圖：世界停住一下、所有特效粒子不畫
+      g.debug.timeScale = 0; hidePools(ALLP); await frames(3); const base = (await frames(1)).L[0]; unhide(); g.debug.timeScale = ts0;
+      await frames(4); { const st: string[] = []; await frames(16, () => st.push(toJpeg())); row.strip = st; }
+      for (const [vn, vv] of [...VARS, ...[...VARS].reverse()]) {
+        await frames(setVar(vv));
+        const r = await frames(WIN), m = metric(r.L, base);
+        const dtA = r.dt.slice(1), dtMean = dtA.reduce((a, b) => a + b, 0) / Math.max(1, dtA.length);
+        (row.raw[vn] ||= []).push({ ...m, t: +((performance.now() - tHit) / 1000).toFixed(1), dtMean: +dtMean.toFixed(1), dtMax: Math.max(...dtA) });
+      }
+      setVar({});
+      for (const [vn, a] of Object.entries(row.raw) as [string, any[]][]) {
+        const avg = (key: string) => +(a.reduce((s3, x) => s3 + x[key], 0) / a.length).toFixed(3);
+        row.rows[vn] = { flicker: avg('flicker'), change: avg('change'), maskPx: Math.round(avg('maskPx')) };
+      }
+      out.bld.push(row);
+      console.info('[bldflick]', q.name, k, 'r', row.r, 'h', row.h, row.rows, row.dust);
+      // ---- ② 拍照：同一種大小的另一棟，打倒後 10 秒每 0.5 秒一張整個畫面
+      if (got[1] !== undefined) {
+        const k2 = got[1], B = aim(k2);
+        await sleep(SETTLE);
+        hit(k2, B.f); const t2 = performance.now();
+        for (let i = 0; i < 20; i++) { await sleep(Math.max(0, t2 + i * 500 - performance.now())); shots.push(await snap(g, `bf_${q.name}_${i}`)); }
+        row.snapSlot = k2; row.snapR = +B.f.r.toFixed(1); row.snapH = +B.f.h.toFixed(1); row.snapDist = Math.round(B.dist);
+        row.snapDust = { ...dustOf(B.cx, B.cz, B.f.floor, Math.max(400, 3 * Math.max(B.f.h, 2 * B.f.r))), c: undefined };
+      }
+    }
+  } finally {
+    setVar({}); unhide(); if (vol && vol.aaMode !== aa0) vol.setAA(aa0);
+    g.debug.timeScale = ts0; onFrame = null; post.render = orig; c.update = u0;
+  }
+  out.shots = shots;
+}
+
+/**
+ * 47.02（導演：「f22後燃器內部會閃爍，把它修好」，F-14、F-35 也要看）：後燃器噴口內部的閃爍量測（?azrtest=abflick&ac=F-22）。
+ *   照 ?ac= 出擊（預設 D01、白天 &hour=13、高度 &alt=2500），飛機定住、後燃器全開（abVis 1、推力 1），鏡頭鎖在噴口中點（visualEffectsAnchors.engines 的平均）的機身座標偏移上：
+ *     rear  ：正後方（前 −14、上 0.6、右 0）　quarter：右後方（前 −12、上 2、右 5），都對準噴口中點。
+ *   每幀畫完讀回噴口附近 256×192 一塊（畫面座標以噴口中點為中心），量法和 flick／bldflick 一樣：
+ *     flicker = |L(t) − (L(t−1)+L(t+1))/2| 的平均（二階時間差），change = |L(t) − L(t−1)| 的平均；
+ *     遮罩 = 和「後燃器關閉」的對照幀（同鏡頭、推力 1、8 幀平均）亮度差 > 6 的像素（maskPx）；另外整塊不遮罩的 flickerAll／changeAll；
+ *     p95 = 遮罩內每個像素自己的平均閃爍量的第 95 百分位（細環、細線這種只佔少數像素的閃爍，平均會被稀釋）。
+ *   開關（正序一輪、倒序一輪，各 &win= 幀，預設 120；名稱可用 + 組合，&vars=a,b+c 自訂）：
+ *     base    ：目前的畫法
+ *     fxaa    ：反鋸齒換成 FXAA（自機本來就在 TAA 之後才畫；確認 TAA 無關）
+ *     still   ：世界時間停住（g.debug.timeScale = 0）：尾焰的 uTime、相位停住；畫面熱擾動（PostFX 用真實時間）照常
+ *     stillAll：still＋post.frozen（熱擾動也停）＝只剩繪製端的變化
+ *     noHeat  ：不加後燃器噴嘴後方的熱擾動（PostFX.addHeat kind 1；main.ts 的 fx.plumes）
+ *     abFrz   ：只把尾焰材質的 uTime、uPh1、uPh2 固定（flick 的 8.4 Hz 明暗、正後方層的熱擾動旋轉、亂流捲動都停）
+ *     noAb    ：尾焰網格不畫（每幀在 view.update 之後藏、畫完還原）
+ *     noOcc   ：特效不做雲遮擋（FX_FLK.noOcc）
+ *     capPO   ：噴嘴零件（名稱 Nozzle_*／Exhaust_* 底下的網格）換成 polygonOffset(1,1) 的材質複本：
+ *               F-22 噴嘴與機身在切口（glTF z 6.479）各有一片雙面、共面的 Rig_cut_interior 封口，從正後方看得進去 → 深度互搶
+ *     hideNoz ：噴嘴零件整個不畫
+ *     move    ：飛機（連同鏡頭）以 250 m/s 往前平移：世界座標每幀在變（尾焰頂點在著色器裡用世界座標 abW 計算，float32 精度約 |pos|×6e-8）
+ *     org／far：這個開關開始時把飛機移到世界原點附近（x、z = 500）／往 +x、+z 各 80 km（和 move 組合：move+org、move+far 比較座標大小的影響）
+ *   另外每個鏡頭存 16 張連續的噴口畫面（base，row.strip），並每 0.5 秒拍 20 張整個畫面（ab_<鏡頭>_<k>）。
+ *   結果 out.ab = [{ ac, view, crop, pos, rows: { 開關: { flicker, change, maskPx, p95, flickerAll, changeAll } }, raw, strip }]
+ */
+async function abFlickTest(g: any, W: any, out: any) {
+  void W;
+  const sim = g.sim, pl = sim.player, c = g.camCtl, R = g.renderer as THREE.WebGLRenderer, gl = R.getContext(), post = g.post;
+  sim.cheats.freezePlayer = true; (sim as any).finish = () => {};
+  Object.assign(g.cheats, { noDamage: true }); g.applyCheats();
+  const hr = +(Q.get('hour') || 13); g.atmosphere.startClock(hr, 1e7); out.hour = hr;
+  pl.pos.y = +(Q.get('alt') || 2500); await sleep(3000);
+  out.ab = []; out.ac = pl.def?.id || pl.type;
+  const S: any = pl.state, def = pl.def, sc = def.scale || 1;
+  const model = g.view?.models?.get(pl.id);
+  if (!model) { out.ab.push({ error: '找不到自機模型' }); return; }
+  const grp = model.group as THREE.Object3D;
+  // 尾焰網格、噴嘴零件
+  const abMeshes: THREE.Mesh[] = []; grp.traverse((o: any) => { if (o.isMesh && o.name === 'afterburner') abMeshes.push(o); });
+  const abMat = abMeshes[0]?.material as THREE.ShaderMaterial | undefined;
+  const nozMeshes: THREE.Mesh[] = [];
+  grp.traverse((o: any) => { if (!o.isMesh || o.name === 'afterburner') return; for (let p: THREE.Object3D | null = o; p && p !== grp; p = p.parent) if (/^(Nozzle_|Exhaust_)/.test(p.name)) { nozMeshes.push(o); return; } });
+  out.abMeshes = abMeshes.length; out.nozMeshes = nozMeshes.length;
+  const engines: number[][] = def.visualEffectsAnchors?.engines || [];
+  // 控制：後燃器全開、其他舵面中立（rigshow 的 setCtl）
+  const ctl = { ab: 1, t: 1, v: 250 };
+  const setCtl = () => { S.ctlPitch = 0; S.ctlRoll = 0; S.ctlYaw = 0; S.airbrake = 0; S.abVis = ctl.ab; S.afterburner = ctl.ab > 0.5; S.throttle = ctl.t; S.alpha = 0; S.sweep = 0; S.speed = ctl.v; };
+  type AV = { aa?: 'fxaa'; still?: boolean; stillAll?: boolean; noHeat?: boolean; abFrz?: boolean; noAb?: boolean; noOcc?: boolean; capPO?: boolean; hideNoz?: boolean; move?: boolean; org?: boolean; far?: boolean };
+  const F: AV = {};
+  const VIEWS: [string, number[]][] = [['rear', [-14, 0.6, 0]], ['quarter', [-12, 2, 5]]];
+  let view = VIEWS[0][1];
+  const N = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const nozMid = () => {
+    N.set(0, 0, 0); for (const e of engines) N.add(tmp.set(e[0], e[1], e[2]));
+    if (engines.length) N.multiplyScalar(sc / engines.length);
+    return N.applyQuaternion(S.quat).add(pl.pos);
+  };
+  let lastMove = performance.now();
+  const u0 = c.update.bind(c);
+  c.update = (...a: any[]) => {
+    const r = u0(...a); (sim as any).outOfAreaTimer = 0;
+    const now = performance.now(), mdt = Math.min(0.05, (now - lastMove) / 1000); lastMove = now;
+    if (F.move) pl.pos.addScaledVector(S.fwd, 250 * mdt);      // 在 view.update 之前：模型、熱擾動都用新的位置
+    setCtl();
+    const n = nozMid();
+    c.camera.position.copy(n).addScaledVector(S.fwd, view[0]).addScaledVector(S.up, view[1]).addScaledVector(S.right, view[2]);
+    c.camera.up.copy(S.up); c.camera.lookAt(n); c.camera.updateMatrixWorld(true);
+    return r;
+  };
+  // 熱擾動開關
+  const ah0 = post.addHeat;
+  post.addHeat = function (...a: any[]) { if (F.noHeat && a[6] === 1) return; return ah0.apply(this, a); };
+  // 每幀：view.update 之後、畫之前套開關；畫完讀回
+  const orig = post.render;
+  let onFrame: ((dt: number) => void) | null = null, lastT = performance.now();
+  const frz = { t: 0, p1: 0, p2: 0 };
+  const hidAb: boolean[] = [], hidNoz: boolean[] = [];
+  post.render = function (...a: any[]) {
+    if (F.noAb) abMeshes.forEach((m, i) => { hidAb[i] = m.visible; m.visible = false; });
+    if (F.hideNoz) nozMeshes.forEach((m, i) => { hidNoz[i] = m.visible; m.visible = false; });
+    if (F.abFrz && abMat) { const u = abMat.uniforms; u.uTime.value = frz.t; u.uPh1.value = frz.p1; u.uPh2.value = frz.p2; }
+    let r: any;
+    try { r = orig.apply(this, a); }
+    finally {
+      if (F.noAb) abMeshes.forEach((m, i) => { m.visible = hidAb[i]; });
+      if (F.hideNoz) nozMeshes.forEach((m, i) => { m.visible = hidNoz[i]; });
+    }
+    const n2 = performance.now(), dt = n2 - lastT; lastT = n2;
+    if (onFrame) try { onFrame(dt); } catch (e) { console.warn('[abflick]', e); }
+    return r;
+  };
+  // capPO：噴嘴零件換成 polygonOffset 的材質複本（保留 onBeforeCompile、userData：著色器識別相同，不重新編譯）
+  const poMat = new Map<THREE.Material, THREE.Material>(), nozOrig = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const po = (m: THREE.Material) => {
+    let cpy = poMat.get(m);
+    if (!cpy) {
+      const ud = m.userData; m.userData = {};
+      try { cpy = m.clone(); } finally { m.userData = ud; }
+      cpy.userData = ud; (cpy as any).onBeforeCompile = (m as any).onBeforeCompile; (cpy as any).customProgramCacheKey = (m as any).customProgramCacheKey;
+      cpy.polygonOffset = true; cpy.polygonOffsetFactor = 1; cpy.polygonOffsetUnits = 1;
+      poMat.set(m, cpy);
+    }
+    return cpy;
+  };
+  const setCapPO = (on: boolean) => {
+    if (on && !nozOrig.size) for (const m of nozMeshes) { nozOrig.set(m, m.material); m.material = Array.isArray(m.material) ? m.material.map(po) : po(m.material); }
+    else if (!on && nozOrig.size) { for (const [m, mt] of nozOrig) m.material = mt; nozOrig.clear(); }
+  };
+  // 讀回
+  const CW = 256, CH = 192, crop = { x: 0, y: 0 }, buf = new Uint8Array(CW * CH * 4);
+  const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
+  const readLum = (): Float32Array => {
+    R.setRenderTarget(null); gl.readPixels(crop.x, crop.y, CW, CH, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    const L = new Float32Array(CW * CH); for (let i = 0; i < L.length; i++) L[i] = 0.2126 * buf[i * 4] + 0.7152 * buf[i * 4 + 1] + 0.0722 * buf[i * 4 + 2];
+    return L;
+  };
+  const toJpeg = (): string => { const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH; const cx = cv.getContext('2d')!; const im = cx.createImageData(CW, CH); for (let y = 0; y < CH; y++) for (let x = 0; x < CW * 4; x++) im.data[y * CW * 4 + x] = buf[(CH - 1 - y) * CW * 4 + x]; cx.putImageData(im, 0, 0); return cv.toDataURL('image/jpeg', 0.85); };
+  const frames = (n: number, each?: (L: Float32Array, i: number) => void) => new Promise<{ L: Float32Array[]; dt: number[] }>((res) => {
+    if (n <= 0) { res({ L: [], dt: [] }); return; }
+    const L: Float32Array[] = [], dts: number[] = [];
+    onFrame = (dt) => { const l = readLum(); L.push(l); dts.push(+dt.toFixed(1)); each?.(l, L.length - 1); if (L.length >= n) { onFrame = null; res({ L, dt: dts }); } };
+  });
+  const metric = (L: Float32Array[], base: Float32Array) => {
+    const NP = base.length, mask = new Uint8Array(NP); let mN = 0;
+    for (let i = 0; i < NP; i++) { let d = 0; for (const f of L) d += Math.abs(f[i] - base[i]); if (d / L.length > 6) { mask[i] = 1; mN++; } }
+    const pf = new Float32Array(NP);
+    let fl = 0, mv = 0, nf = 0, nm = 0, flA = 0, mvA = 0;
+    for (let t = 1; t < L.length; t++) for (let i = 0; i < NP; i++) {
+      const d1 = Math.abs(L[t][i] - L[t - 1][i]); mvA += d1; if (mask[i]) { mv += d1; nm++; }
+      if (t < L.length - 1) { const d2 = Math.abs(L[t][i] - 0.5 * (L[t - 1][i] + L[t + 1][i])); flA += d2; pf[i] += d2; if (mask[i]) { fl += d2; nf++; } }
+    }
+    const vals: number[] = []; for (let i = 0; i < NP; i++) if (mask[i]) vals.push(pf[i] / Math.max(1, L.length - 2)); vals.sort((a, b) => a - b);
+    const T = Math.max(1, L.length - 1), T2 = Math.max(1, L.length - 2);
+    return { maskPx: mN, flicker: +(fl / Math.max(1, nf)).toFixed(3), change: +(mv / Math.max(1, nm)).toFixed(3), p95: vals.length ? +vals[Math.floor(vals.length * 0.95)].toFixed(3) : 0,
+      flickerAll: +(flA / (NP * T2)).toFixed(3), changeAll: +(mvA / (NP * T)).toFixed(3) };
+  };
+  // 開關
+  const vol = g.vol, aa0: 'taa' | 'fxaa' = vol ? vol.aaMode : 'taa', ts0 = g.debug.timeScale, pf0 = !!post.frozen;
+  const home = pl.pos.clone(); out.home = [Math.round(home.x), Math.round(home.y), Math.round(home.z)];
+  const parse = (name: string): AV => { const v: any = {}; for (const k of name.split('+')) { if (k === 'base') continue; if (k === 'fxaa') v.aa = 'fxaa'; else v[k] = true; } return v; };
+  const setVar = (v: AV): number => {
+    let wait = 3;
+    const wasMoved = F.org || F.far || F.move;
+    for (const k of Object.keys(F)) delete (F as any)[k];
+    Object.assign(F, v);
+    if (F.abFrz && abMat) { const u = abMat.uniforms; frz.t = u.uTime.value; frz.p1 = u.uPh1.value; frz.p2 = u.uPh2.value; }
+    g.debug.timeScale = F.still || F.stillAll ? 0 : ts0; post.frozen = F.stillAll ? true : pf0;
+    FX_FLK.noOcc = !!F.noOcc;
+    setCapPO(!!F.capPO);
+    if (F.org) { pl.pos.set(500, home.y, 500); wait = 20; }
+    else if (F.far) { pl.pos.set(home.x + 80000, home.y, home.z + 80000); wait = 20; }
+    else if (wasMoved || F.move) { pl.pos.copy(home); if (wasMoved) wait = 20; }      // 平移過的開關結束：回到原位（離開 800 m 以上時 TAA 歷史作廢，多等幾幀）
+    const want = v.aa || aa0;
+    if (vol && vol.aaMode !== want) { vol.setAA(want); wait = Math.max(wait, 12); }
+    return wait;
+  };
+  const DEF = ['base', 'fxaa', 'still', 'stillAll', 'noHeat', 'abFrz', 'noAb', 'noOcc', 'capPO', 'hideNoz', 'move', 'move+noHeat', 'move+org', 'move+far'];
+  const VN = Q.get('vars') ? Q.get('vars')!.split(',').filter(Boolean) : DEF;
+  const WIN = Number(Q.get('win') || 120);
+  const only = Q.get('views') ? Q.get('views')!.split(',') : null;
+  const shots: string[] = [];
+  try {
+    for (const [vname, off] of VIEWS) {
+      if (only && !only.includes(vname)) continue;
+      view = off; setVar({}); pl.pos.copy(home);
+      // 對照：後燃器關（推力 1），8 幀平均
+      ctl.ab = 0; await frames(40);
+      { const n = nozMid().clone().project(c.camera); crop.x = Math.max(0, Math.min(bw - CW, Math.round((n.x * 0.5 + 0.5) * bw - CW / 2))); crop.y = Math.max(0, Math.min(bh - CH, Math.round((n.y * 0.5 + 0.5) * bh - CH / 2))); }
+      await frames(4);
+      const ref = new Float32Array(CW * CH); { const r = await frames(8); for (const l of r.L) for (let i = 0; i < l.length; i++) ref[i] += l[i] / r.L.length; }
+      ctl.ab = 1; await frames(60);
+      const row: any = { ac: out.ac, view: vname, off, crop: [crop.x, crop.y, CW, CH], buf: [bw, bh], pos: [Math.round(pl.pos.x), Math.round(pl.pos.y), Math.round(pl.pos.z)], rows: {} as any, raw: {} as any };
+      { const st: string[] = []; await frames(16, () => st.push(toJpeg())); row.strip = st; }
+      for (const vn of [...VN, ...[...VN].reverse()]) {
+        await frames(setVar(parse(vn)));
+        const r = await frames(WIN), m = metric(r.L, ref);
+        const dtA = r.dt.slice(1), dtMean = dtA.reduce((a, b) => a + b, 0) / Math.max(1, dtA.length);
+        (row.raw[vn] ||= []).push({ ...m, dtMean: +dtMean.toFixed(1), dtMax: dtA.length ? Math.max(...dtA) : 0, pos: [Math.round(pl.pos.x), Math.round(pl.pos.z)] });
+      }
+      setVar({}); pl.pos.copy(home);
+      for (const [vn, a] of Object.entries(row.raw) as [string, any[]][]) {
+        const avg = (key: string) => +(a.reduce((s3, x) => s3 + x[key], 0) / a.length).toFixed(3);
+        row.rows[vn] = { flicker: avg('flicker'), change: avg('change'), maskPx: Math.round(avg('maskPx')), p95: avg('p95'), flickerAll: avg('flickerAll'), changeAll: avg('changeAll') };
+      }
+      out.ab.push(row);
+      console.info('[abflick]', out.ac, vname, row.rows);
+      // 整個畫面：每 0.5 秒一張，20 張（base）
+      await frames(10);
+      const t2 = performance.now();
+      for (let k = 0; k < 20; k++) { await sleep(Math.max(0, t2 + k * 500 - performance.now())); shots.push(await snap(g, `ab_${vname}_${k}`)); }
+    }
+  } finally {
+    setVar({}); pl.pos.copy(home); FX_FLK.noOcc = false; setCapPO(false);
+    if (vol && vol.aaMode !== aa0) vol.setAA(aa0);
+    g.debug.timeScale = ts0; post.frozen = pf0; onFrame = null; post.render = orig; post.addHeat = ah0; c.update = u0;
+  }
+  out.shots = shots;
 }

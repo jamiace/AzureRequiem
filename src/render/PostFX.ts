@@ -113,6 +113,10 @@ export class PostFX {
             amp *= fgOcc(vUv, hd);
             vec2 dsp = vec2(disp.x / uAspect, disp.y) * amp;
             amp *= fgOcc(vUv + dsp, hd);      // 被拉過來的那個像素也不能比熱擾動近（不會把前面亮的雲拖進來）
+            // 47.02（導演：「f22後燃器內部會閃爍」；實測 ?azrtest=abflick：關掉這段熱擾動，噴口區閃爍 5.06 → 1.47）：
+            //   熱氣從噴嘴口就開始，距離判斷又扣掉半寬，從後方看時整個噴口內部（環紋、葉片）都在熱氣「前面」而被扭曲，細紋每幀左右晃 → 看起來在閃。
+            //   尾焰熱氣改成不扭曲飛機本身（前景距離圖有東西的像素，自己或被拉過來的那個都算）：熱氣只晃尾焰後面的背景
+            if (plume && uFgOn > 0.5 && (texture2D(tFg, vUv).r > 0.0 || texture2D(tFg, vUv + dsp).r > 0.0)) amp = 0.0;
             uv0 += vec2(disp.x / uAspect, disp.y) * amp;
           }
           // 第 42.1 版：光學迷彩——Stingray 隱形時，整架的外型由「被擠壓的空氣」構成：

@@ -30,7 +30,39 @@ const CAP = 1200;
 function dust(_v: number, _hi: number) { return bldSmoke(); }
 const _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
-interface Col { foot: DesFoot; cx: number; cz: number; sz: number; t: number; sea: boolean; chunks: number; made: number; aF: number; aG: number; aL: number; dust: boolean }
+/**
+ * 47.02（導演：「建築物的煙塵似乎是固定大小? 要依照建築物的大小去配給他合適大小的煙塵」）：一般建築倒塌的粉塵依外形與高度配大小。
+ *   原本只看等面積半徑：sz = r / 14（夾在 0.6～3.5），和高度無關；噴出的速率也各有上限（110／55／26 顆每秒），
+ *   而且大顆的都在 smoke 池（畫面上限 320 px）：近一點看，大樓和中型建築的粉塵被夾成一樣大，只是變淡 → 看起來是固定大小。
+ *   改成：
+ *     水平倍率 sH = rh / R0，rh = √(r × 外框半對角線)（方正的建築 ≈ r，長條的建築照長邊放大）；
+ *     高度倍率 sV = h / H0；體積倍率 vol = sH² × sV；
+ *     顆粒大小 sz = vol^(1/3)（三個方向的幾何平均：體積 ×8 → 每顆 ×2）；
+ *     顆數 nk = vol^0.4（亞線性：體積 ×8 → 顆數 ×2.3，畫面覆蓋 ≈ 顆數 × 大小² 和建築在畫面上的面積同步長）；
+ *     壽命 lk = sz^0.25（大的散得慢一點：sz 2 → 壽命 ×1.19）；
+ *     往上飄的速度、浮力 rk = sV^0.7（粉塵團升起的高度約和建築高度成比例）；水平擴散速度 √sH（貼地的粉塵蓋住整個外形再往外）。
+ *   參考建築（sz = 1，和原本 r = 14 的那一棟一樣）：等面積半徑 R0 = 14 m、牆高 H0 = 30 m（約 10 層）。
+ *   城市建築（Buildings.ts 的 cityFoot：r = 外形的等面積半徑，h = 牆高）大約：透天厝 r 4～8、h 6～14 → sz 0.35～0.6；
+ *     中層 r 10～20、h 20～50 → sz 0.8～1.6；高樓 r 18～35、h 80～250 → sz 2～4.5；地標、橋（register 的 r）可到上限 6。
+ *   最後直徑超過 BIG 的那幾顆改用 skirt 池（上限 1100 px，大小乘 skirtK 照世界尺寸畫；46.80 101 的做法），不被 smoke 池的 320 px 夾住；
+ *   47.02 起 skirt 池的倒塌粉塵一律乘 skirtK（原本貼地的那一份沒乘：畫面上只有 600 ÷ 焦距 ≈ 1080p 時的 0.64 倍，隨視窗解析度變）。
+ *   效能：顆數倍率夾在 NK（最多 ×8）、每棟各池有上限（BUD_S／BUD_K），全場 skirt 池超過 SKIRT_SOFT 就不再往 skirt 放（改回 smoke 池）；
+ *     同時倒塌的棟數多 → 每棟少一點（load，照舊）。101 走 t101()，不受這些影響。數值都是【提案】
+ */
+export const COL_FX = {
+  R0: 14, H0: 30,
+  SH: [0.3, 6] as const, SV: [0.2, 8] as const, SZ: [0.35, 6] as const, NK: [0.3, 8] as const, LK: [0.8, 1.6] as const, RK: [0.35, 4.5] as const,
+  /** 參考建築（nk = 1）每秒噴出的顆數：崩落面、貼地、倒完往上飄（原本 r = 14 時的 16 + 2.2r、9 + 1.1r、4 + 0.45r） */
+  RF: 47, RG: 24, RL: 10.3,
+  /** 最後直徑（公尺）超過這個改用 skirt 池：1080p、60° 視角的焦距約 935 px，70 m 在約 220 m 外就超過 300 px（smoke 池的上限 320） */
+  BIG: 70,
+  /** 每棟最多放幾顆（smoke 池、skirt 池）；skirt 池全場超過 SKIRT_SOFT 就改放 smoke 池（容量 4000，101 也用） */
+  BUD_S: 1800, BUD_K: 900, SKIRT_SOFT: 3200,
+};
+const clampR = (v: number, r: readonly [number, number]) => Math.min(r[1], Math.max(r[0], v));
+interface Col { foot: DesFoot; cx: number; cz: number; sz: number; t: number; sea: boolean; chunks: number; made: number; aF: number; aG: number; aL: number; dust: boolean;
+  /** 47.02：碎片用的舊倍率（r / 14，0.6～3.5：碎片不變）；sH 水平、sV 高度、nk 顆數、lk 壽命、rk 上升倍率；nS／nK 這一棟放進 smoke／skirt 池的顆數 */
+  cs: number; sH: number; sV: number; nk: number; lk: number; rk: number; nS: number; nK: number }
 interface Chunk { p: THREE.Vector3; v: THREE.Vector3; rot: THREE.Euler; w: THREE.Vector3; s: THREE.Vector3; age: number; rest: boolean; hops: number; acc: number; trail: boolean; col: THREE.Color }
 
 export class CollapseFx {
@@ -62,11 +94,15 @@ export class CollapseFx {
   start(foot: DesFoot | null, pos: THREE.Vector3, size: number, dust = false) {
     const f: DesFoot = foot || { bb: [pos.x - 15 * size, pos.z - 15 * size, pos.x + 15 * size, pos.z + 15 * size], h: 30 * size, r: 15 * size, floor: pos.y, inside: null };
     const cx = (f.bb[0] + f.bb[2]) / 2, cz = (f.bb[1] + f.bb[3]) / 2;
-    const sz = Math.min(3.5, Math.max(0.6, f.r / 14));
+    // 47.02：依外形（水平）與高度配粉塵的大小、顆數、壽命（見 COL_FX）
+    const cs = Math.min(3.5, Math.max(0.6, f.r / 14));
+    const hd = 0.5 * Math.hypot(f.bb[2] - f.bb[0], f.bb[3] - f.bb[1]), rh = Math.sqrt(Math.max(1, f.r) * Math.max(f.r, hd));
+    const sH = clampR(rh / COL_FX.R0, COL_FX.SH), sV = clampR(f.h / COL_FX.H0, COL_FX.SV), vol = sH * sH * sV;
+    const sz = clampR(Math.cbrt(vol), COL_FX.SZ), nk = clampR(Math.pow(vol, 0.4), COL_FX.NK), lk = clampR(Math.pow(sz, 0.25), COL_FX.LK), rk = clampR(Math.pow(sV, 0.7), COL_FX.RK);
     const sea = f.floor <= 0.5 && !TERRAIN.flat;
     const load = Math.min(1, 2.5 / (this.cols.length + 1));      // 同時倒塌的棟數多 → 每棟少一點
     const chunks = Math.round(Math.min(90, Math.max(18, 14 + f.r * 1.3 + f.h * 0.3)) * load);
-    this.cols.push({ foot: f, cx, cz, sz, t: 0, sea, chunks, made: 0, aF: 0, aG: 0, aL: 0, dust });
+    this.cols.push({ foot: f, cx, cz, sz, t: 0, sea, chunks, made: 0, aF: 0, aG: 0, aL: 0, dust, cs, sH, sV, nk, lk, rk, nS: 0, nK: 0 });
   }
 
   /** 外形內的隨機一點（最多試 8 次；橋這種斜放的長條外框大半是空的） */
@@ -99,7 +135,8 @@ export class CollapseFx {
       if (c.t > T + LT + 2) { this.cols.splice(i, 1); continue; }
       const u = Math.min(1, c.t / T), e = u * u * (3 - 2 * u);
       const front = f.floor + f.h * (1 - (1 - DES_RUBBLE) * e);      // 正在崩落的那一層（和 destruct 的著色器一樣：頂點往下壓 0.88 × 進度）
-      const sq = Math.sqrt(c.sz), load = Math.min(1, 2.5 / this.cols.length);
+      const sq = Math.sqrt(c.cs), load = Math.min(1, 2.5 / this.cols.length);
+      const sqH = Math.sqrt(c.sH), sz = c.sz, lk = c.lk, rk = c.rk;      // 47.02：粉塵用（碎片照舊用 cs）
       // 碎片：倒塌過程的前九成平均剝落；一開始的兩成是被炸飛的（快）
       const want = Math.min(c.chunks, Math.round(c.chunks * Math.min(1, c.t / (T * 0.9))));
       for (; c.made < want; c.made++) {
@@ -108,53 +145,67 @@ export class CollapseFx {
         if (facade) this.edgePt(c, _p, _dir); else { this.inPt(c, _p); _dir.set(_p.x - c.cx, 0, _p.z - c.cz); if (_dir.lengthSq() < 0.01) _dir.set(1, 0, 0); _dir.normalize(); }
         _p.y = Math.min(f.floor + f.h, Math.max(f.floor + 1, front + rand(-0.08, 0.22) * f.h));
         const sp = (blast ? rand(18, 38) : rand(3, 14)) * sq;
-        const slab = Math.random() < 0.14, k = rand(0.8, 2.3) * Math.pow(c.sz, 0.75) * (slab ? 2.6 : 1);
+        const slab = Math.random() < 0.14, k = rand(0.8, 2.3) * Math.pow(c.cs, 0.75) * (slab ? 2.6 : 1);
         const g = rand(0.42, 0.66), warm = rand(0.92, 1.0);
         this.addChunk(_p, _dir.x * sp + rand(-3, 3), (blast ? rand(6, 18) : rand(-2, 7)) * sq, _dir.z * sp + rand(-3, 3),
           k, slab ? k * rand(0.25, 0.4) : k * rand(0.55, 1.0), k * rand(0.6, 1.3), g, g * warm * 0.97, g * warm * 0.9);
       }
       // 崩落面的粉塵：沿外牆一圈往外噴（崩落中才有）
       if (c.t < T + 0.3) {
-        c.aF += dt * Math.min(110, 16 + 2.2 * f.r) * load;
+        c.aF += dt * COL_FX.RF * c.nk * load;      // 47.02：原本 min(110, 16 + 2.2r)
         while (c.aF >= 1) {
           c.aF -= 1; this.edgePt(c, _p, _dir);
           _p.y = Math.max(f.floor + 2, front + rand(-0.04, 0.12) * f.h);
-          const sp = rand(5, 15) * sq, d = bldSmoke();
-          fx.smoke.emit(_p, _dir.x * sp, rand(-5, 2), _dir.z * sp, rand(4, 7.5), rand(5, 9) * c.sz, rand(20, 36) * c.sz, d[0], d[1], d[2], c.dust ? rand(0.3, 0.42) : rand(0.42, 0.58), 1.1, 0.9);
+          const sp = rand(5, 15) * sqH, d = bldSmoke();
+          this.put(c, _p, _dir.x * sp, rand(-5, 2), _dir.z * sp, rand(4, 7.5) * lk, rand(5, 9) * sz, rand(20, 36) * sz, d[0], d[1], d[2], c.dust ? rand(0.3, 0.42) : rand(0.42, 0.58), 1.1, 0.9);
         }
       }
       // 底部的瓦礫粉塵雲：往外貼地翻滾擴散（崩落開始一下之後，到倒完再一秒半）
       if (c.t > 0.25 && c.t < T + 1.5) {
         const fall = 1 - 0.55 * Math.min(1, c.t / (T + 1.5));
-        c.aG += dt * Math.min(55, 9 + 1.1 * f.r) * load;
+        c.aG += dt * COL_FX.RG * c.nk * load;      // 47.02：原本 min(55, 9 + 1.1r)
         while (c.aG >= 1) {
           c.aG -= 1; this.edgePt(c, _p, _dir);
-          const s0 = rand(8, 14) * c.sz, sp = rand(9, 24) * sq * fall;
+          const s0 = rand(8, 14) * sz, sp = rand(9, 24) * sqH * fall;
           _p.set(_p.x - _dir.x * s0 * 0.3, f.floor + s0 * 0.3, _p.z - _dir.z * s0 * 0.3);
           const cc = rand(0.86, 0.95), d = c.sea ? null : bldSmoke();      // 海面：白色水霧（不是煙）
-          fx.skirt.emit(_p, _dir.x * sp, rand(0.5, 3), _dir.z * sp, rand(5, 9), s0, rand(40, 70) * c.sz, d ? d[0] : cc, d ? d[1] : cc * 0.99, d ? d[2] : cc * 1.03, d ? rand(0.45, 0.6) : rand(0.55, 0.72), 0.9, 0.35);
+          this.put(c, _p, _dir.x * sp, rand(0.5, 3), _dir.z * sp, rand(5, 9) * lk, s0, rand(40, 70) * sz, d ? d[0] : cc, d ? d[1] : cc * 0.99, d ? d[2] : cc * 1.03, d ? rand(0.45, 0.6) : rand(0.55, 0.72), 0.9, 0.35, true);
         }
       }
       // 倒完後：一團慢慢往上飄、散開的粉塵
       if (c.t > T * 0.7 && c.t < T + LT) {
-        c.aL += dt * Math.min(26, 4 + 0.45 * f.r) * load * (1 - Math.max(0, c.t - T) / (LT + 0.5));
+        c.aL += dt * COL_FX.RL * c.nk * load * (1 - Math.max(0, c.t - T) / (LT + 0.5));      // 47.02：原本 min(26, 4 + 0.45r)
         while (c.aL >= 1) {
           c.aL -= 1; this.inPt(c, _p);
           _p.y = f.floor + rand(0.02, 0.25) * f.h + 4;
           const cc = rand(0.82, 0.92);
           if (c.dust && !c.sea) {      // 46.73：米灰粉塵，往外擴散
-            let dx = _p.x - c.cx, dz = _p.z - c.cz; const L = Math.hypot(dx, dz) || 1, sp = rand(3, 8); dx /= L; dz /= L;
+            let dx = _p.x - c.cx, dz = _p.z - c.cz; const L = Math.hypot(dx, dz) || 1, sp = rand(3, 8) * sqH; dx /= L; dz /= L;
             const d = dust(rand(0.9, 1.04), 0.6);
-            fx.smoke.emit(_p, dx * sp, rand(1, 3), dz * sp, rand(9, 13), rand(14, 22) * c.sz, rand(60, 95) * c.sz, d[0], d[1], d[2], rand(0.22, 0.32), 0.7, 1.6);
+            this.put(c, _p, dx * sp, rand(1, 3) * rk, dz * sp, rand(9, 13) * lk, rand(14, 22) * sz, rand(60, 95) * sz, d[0], d[1], d[2], rand(0.22, 0.32), 0.7, 1.6 * rk);
             continue;
           }
           const d = c.sea ? null : bldSmoke();
-          fx.smoke.emit(_p, rand(-3, 3), rand(1, 4), rand(-3, 3), rand(7, 11), rand(14, 22) * c.sz, rand(55, 85) * c.sz, d ? d[0] : cc, d ? d[1] : cc * 0.97, d ? d[2] : cc * 0.97, rand(0.3, 0.42), 0.8, 2.2);
+          this.put(c, _p, rand(-3, 3) * sqH, rand(1, 4) * rk, rand(-3, 3) * sqH, rand(7, 11) * lk, rand(14, 22) * sz, rand(55, 85) * sz, d ? d[0] : cc, d ? d[1] : cc * 0.97, d ? d[2] : cc * 0.97, rand(0.3, 0.42), 0.8, 2.2 * rk);
         }
       }
     }
     this.stepChunks(dt);
     this.draw();
+  }
+
+  /**
+   * 47.02：一般建築倒塌的一顆粉塵：最後直徑超過 COL_FX.BIG（或 toSkirt：貼地的那一份）放 skirt 池（大小乘 skirtK，照世界尺寸畫、上限 1100 px），
+   *   其他放 smoke 池；每棟各池有上限，skirt 池全場快滿時改放 smoke 池（照樣會被 320 px 夾住、變淡，但不會擠掉 101 與爆炸的粉塵）
+   */
+  private put(c: Col, p: THREE.Vector3, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, r: number, g: number, b: number, a: number, drag: number, rise: number, toSkirt = false) {
+    const fx = this.fx;
+    if ((toSkirt || s1 > COL_FX.BIG) && c.nK < COL_FX.BUD_K && fx.skirt.n < COL_FX.SKIRT_SOFT) {
+      const k = (fx as any).skirtK || 1; c.nK++;
+      fx.skirt.emit(p, vx, vy, vz, life, s0 * k, s1 * k, r, g, b, a, drag, rise); return;
+    }
+    if (c.nS >= COL_FX.BUD_S) return;
+    c.nS++; fx.smoke.emit(p, vx, vy, vz, life, s0, s1, r, g, b, a, drag, rise);
   }
 
   /**

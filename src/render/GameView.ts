@@ -671,7 +671,7 @@ export class GameView {
       //   （強度公式、煙團大小 2～5.4 m、壽命、速度、顏色、不透明度照原樣，見 wingVapor.ts 的 VAPOR_PUFF／vaporStrength）。
       //   噴發點改成沿量出的整片前緣與上表面、水平尾翼、鴨翼、機身中線（models.ts 的 vapor；F-14 外翼的點掛在可動主翼上跟著後掠），
       //   強度越大噴的點越多、煙團越大（【提案】VAPOR_COVER）。顆數依每秒顆數累積（46.64 是每幀一顆，60 fps 時相同）
-      const wk = vaporStrength({ speed: s.speed, alphaDeg: s.alpha / DEG, nG, maxG: ac.def.maxG, qn, highG: !!s.highG, hum });
+      const wk = VAPOR_CFG.force > 0 ? VAPOR_CFG.force : vaporStrength({ speed: s.speed, alphaDeg: s.alpha / DEG, nG, maxG: ac.def.maxG, qn, highG: !!s.highG, hum });
       if (wk > 0.05) {
         const vp = m.vapor;
         if (vp) {
@@ -679,7 +679,7 @@ export class GameView {
           const scl = vaporPuffScale(wk), J = VAPOR_PUFF.jitter;
           for (let i = 0; i < vp.list.length; i++) {
             const e = vp.list[i];
-            if (wk < e.on) { vp.acc[i] = 0; continue; }
+            if (wk < e.on || !((e.lay ?? 3) & VAPOR_CFG.layout)) { vp.acc[i] = 0; continue; }
             const P = VAPOR_PUFF[e.kind === 'body' ? 'wing' : e.kind];
             // 尾翼、鴨翼：41.28 是每幀以 0.35 + 0.65 × 強度 的機率噴一顆 → 每秒顆數乘上同一個比例
             const rate = VAPOR_CFG.amount * e.rate * (e.kind === 'elev' || e.kind === 'canard' ? 0.35 + 0.65 * Math.min(1, wk) : 1);

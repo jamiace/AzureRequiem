@@ -29,6 +29,11 @@ window.azrShell.onStatus((s)=>{
     const sp=(s.done-d0)/Math.max(1,(now-t0)/1000);
     const left=sp>1e4?Math.round((s.total-s.done)/sp):0;
     m.textContent='下載 '+s.version+' 素材　'+gb(s.done)+' / '+gb(s.total)+'　（'+s.files+' / '+s.count+' 個檔）'+(left?'　約 '+(left>90?Math.round(left/60)+' 分鐘':left+' 秒'):'');
+  } else if(s.phase==='migrate'){
+    // 47.02：舊版的素材搬到安裝資料夾（同一顆硬碟瞬間完成，不同硬碟要複製）
+    if(!s.total){m.textContent='搬移已下載的遊戲素材到安裝資料夾…';f.style.width='0%';return;}
+    f.style.width=(s.done/s.total*100).toFixed(1)+'%';
+    m.textContent='搬移已下載的遊戲素材到安裝資料夾　'+gb(s.done)+' / '+gb(s.total)+'　（'+s.files+' / '+s.count+' 個檔）';
   } else if(s.phase==='offline'){m.textContent='沒有網路：使用已下載的版本 '+s.version;f.style.width='100%';}
   else if(s.phase==='start'){f.style.width='100%';m.textContent='啟動遊戲 '+s.version+'…';}
   else if(s.phase==='shell-outdated'){m.textContent='這一版需要新的桌面程式（'+s.need+'），請到網頁下載安裝。';b.textContent='開啟下載網頁';b.style.display='inline-block';b.onclick=()=>window.azrShell.open(s.url);}

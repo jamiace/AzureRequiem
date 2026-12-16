@@ -42,7 +42,8 @@ const MODELS = [
     skin: /^f14\.2$/, nozzles: [['Exhaust_Rim_L'], ['Exhaust_Rim_R']], engineY: -0.33,
   },
   {
-    key: 'f22', src: 'F22_Visual_Animation_Complete.glb', ref: 'F22_Visual_Model_Gear_Down', length: 18.92,
+    // 47.02：導演新給的 F22_Visual_Animation_Baked.glb（襟副翼延伸到翼根、噴嘴／方向舵的殘片歸回機身、烘焙 AO 用 TEXCOORD_1）
+    key: 'f22', src: 'F22_Visual_Animation_Baked.glb', ref: 'F22_Visual_Model_Gear_Down', length: 18.92,
     wg: [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],      // 參考：x 前、y 上、z 左
     bake: [], rename: {}, skin: /^F-22-airframe$/, nozzles: [['Nozzle_Upper_L', 'Nozzle_Lower_L'], ['Nozzle_Upper_R', 'Nozzle_Lower_R']], engineY: 0.06,
   },
@@ -286,9 +287,10 @@ for (const M of MODELS) {
   for (const i of keep) {
     const n = nodes[i]; if (n.mesh === undefined) continue;
     for (const p of J.meshes[n.mesh].primitives) {
-      const key = p.material ?? -1, a = p.attributes.TEXCOORD_0;
+      const key = p.material ?? -1;
       let ok = true;
-      if (a !== undefined) { const d = readAcc(g, a).data; for (const v of d) if (v < 0 || v > 1) { ok = false; break; } }
+      // 47.02：每一組 UV 都要在 0～1 才量化（新的 F-22 有第二組 UV 給 AO 貼圖）
+      for (const [an, a] of Object.entries(p.attributes)) { if (!/^TEXCOORD_/.test(an)) continue; const d = readAcc(g, a).data; for (const v of d) if (v < 0 || v > 1) { ok = false; break; } }
       uvFitMap.set(key, (uvFitMap.get(key) ?? true) && ok);
     }
   }
@@ -438,7 +440,8 @@ for (const M of MODELS) {
     if (r.png !== undefined) nt.source = r.png; else { nt.source = r.webp; nt.extensions = { KHR_texture_basisu: { source: r.ktx2 } }; }
     out.textures.push(nt); texMap.set(ti, out.textures.length - 1); return out.textures.length - 1;
   };
-  const fixTex = async (o) => { if (o && o.index !== undefined) { o.index = await texOutIdx(o.index); if (o.texCoord) o.texCoord = 0; } };
+  // 47.02：texCoord 照原檔（網格保留了材質用到的每一組 UV，原本一律改成 0 會讓 F-22 的 AO（TEXCOORD_1）用錯 UV）
+  const fixTex = async (o) => { if (o && o.index !== undefined) o.index = await texOutIdx(o.index); };
   for (const mi of [...matUsed].sort((a, b) => a - b)) {
     const m = JSON.parse(JSON.stringify(J.materials[mi])), pb = m.pbrMetallicRoughness || {};
     await fixTex(pb.baseColorTexture); await fixTex(pb.metallicRoughnessTexture); await fixTex(m.normalTexture); await fixTex(m.occlusionTexture); await fixTex(m.emissiveTexture);

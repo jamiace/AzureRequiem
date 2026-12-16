@@ -181,8 +181,11 @@ function analyse(key) {
   if (key === 'f14') {
     meta.sweepDeg = parts.length ? null : null;
     const wl = byName.get('wing_L'), wr = byName.get('wing_R');
-    const wclip = (chans.get(wl) || []).find((c) => c.clip === 'Display_Wing_L');
-    let full = 0, wax = null; for (let f = 0; f < wclip.T.length; f++) { const aa = relAA(wl, wclip.O.slice(f * 4, f * 4 + 4)); if (aa && aa.deg > full) { full = aa.deg; wax = aa.axis; } }
+    // 47.02（導演：「完全後掠角度還不夠後掠，要跟尾翼閉合」）：模型的 Display_Wing_L 只擺到 48°，Display_Wing_Parking_Pose 擺到 55°（主翼與水平尾翼閉合）；
+    //   完全後掠取模型裡所有主翼動畫的最大角度（= 模型自己的關節上限）
+    let full = 0, wax = null;
+    for (const wclip of (chans.get(wl) || []).filter((c) => c.clip === 'Display_Wing_L' || c.clip === 'Display_Wing_Parking_Pose'))
+      for (let f = 0; f < wclip.T.length; f++) { const aa = relAA(wl, wclip.O.slice(f * 4, f * 4 + 4)); if (aa && aa.deg > full) { full = aa.deg; wax = aa.axis; } }
     meta.sweepDeg = r2(full); meta.spreadDeg = 0;
     const over = new Map([[wl, qMul(N[wl].rotation || [0, 0, 0, 1], qAxis(wax, full))], [wr, qMul(N[wr].rotation || [0, 0, 0, 1], qAxis([wax[0], -wax[1], wax[2]], full))]]);
     tipPts = []; for (const r of J.scenes[0].nodes) for (const p of pts(r, over, 1)) tipPts.push(p);

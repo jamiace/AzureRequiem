@@ -227,7 +227,22 @@ export const VAPOR_PUFF = {
  *    畫面上同一點疊了好幾顆，早就蓋滿（不透明度飽和），顆數減半疊起來還是滿的。47.01 改成同時降低每顆的不透明度（alpha），
  *    畫面上看得到的濃度才會真的下降；顆數維持 46.88 的一半。
  */
-export const VAPOR_CFG = { amount: 0.5, alpha: 0.18 };      // 測試頁可改（AzrTest 的 cloudpitch 用 &vapor=1 比較改前）
+/** 47.02：兩組可切換的凝結雲（導演選定後改 VAPOR_PRESET 即可）。
+ *    ridge：沿紅線、單顆加濃（47.02 上線用；以 46.87 為 100%，總量約 44～69%、濃度 63～77%）
+ *    third：同樣沿紅線、單顆濃度不變，只減顆數與大小，總量約 1/3（數字見 47.02 回報） */
+export const VAPOR_PRESETS = {
+  ridge: { amount: 1, alpha: 0.85, layout: 2, size: 0.5 },
+  third: { amount: 1, alpha: 0.85, layout: 2, size: 0.28 },      // 47.02 實測（三架 × 三視角，對 46.87）：總量 28–42%（平均 34%），每顆透明度同 ridge（0.85），只縮小每顆面積
+} as const;
+export const VAPOR_PRESET: keyof typeof VAPOR_PRESETS = 'ridge';
+export const VAPOR_CFG = { ...VAPOR_PRESETS[VAPOR_PRESET], force: 0 } as { amount: number; alpha: number; layout: number; size: number; force: number };
+/*  47.02（導演：「紅色位置都要有凝結雲」＋「為啥我覺得不是原本的1/3，變得很少的感覺」）：
+ *    layout 2 = 只沿一條連續的線噴：左翼尖 → 主翼前緣 → 翼根邊條（F-14 翼套）→ 座艙後方機背 → 右側對稱到右翼尖，再加水平尾翼、鴨翼；
+ *    不再整片鋪在上表面（46.xx 的前緣、中段、後段三排＋機身中線 = layout 1，保留給測試頁對照）。
+ *    47.01 是每顆都調淡（alpha 0.18），整片變成淡淡一層，看起來比 1/3 少；47.02 改回接近原本每顆的濃度，靠縮小範圍（只剩那條線）把量降到約 1/3。
+ *    實拍量測（F-22，正後方略上，畫面上凝結雲的面積 × 濃度，以 46.87 為 100%）：47.01 高 G 50%、中等 36%，但每顆濃度只剩約 45%（薄紗）；
+ *    47.02 取 amount 1、alpha 0.85、size 0.5（煙團縮成一半大小，沿線排）：濃度約七成、總量約 1/3～1/2。
+ *  force：測試頁用，> 0 時強制凝結雲強度（不用飛出高 G 也能拍同一個狀態） */      // 測試頁可改（AzrTest 的 cloudpitch 用 &vapor=1 比較改前）
 export type VaporKind = 'wing' | 'elev' | 'canard' | 'body';
 
 /**
@@ -248,13 +263,13 @@ export const VAPOR_COVER = {
   SIZE: [0.85, 0.3],
 };
 /** 煙團大小倍率（【提案】，隨強度增加） */
-export const vaporPuffScale = (wk: number) => VAPOR_COVER.SIZE[0] + VAPOR_COVER.SIZE[1] * Math.min(1, Math.max(0, wk));
+export const vaporPuffScale = (wk: number) => VAPOR_CFG.size * (VAPOR_COVER.SIZE[0] + VAPOR_COVER.SIZE[1] * Math.min(1, Math.max(0, wk)));
 
 /**
  * 噴發點：掛在所屬零件上（F-14 外翼掛在 wing_L/R、翼套掛在機身；水平尾翼、鴨翼掛在舵面上），local = 在該零件座標裡的位置。
  *   u = 弦向（0 前緣～1 後緣），v = 翼展（0 翼根～1 翼尖），on = 強度到多少才開始噴，rate = 每秒顆數。
  */
-export interface VaporEmitter { holder: THREE.Object3D; side: number; local: THREE.Vector3; kind: VaporKind; u: number; v: number; on: number; rate: number }
+export interface VaporEmitter { holder: THREE.Object3D; side: number; local: THREE.Vector3; kind: VaporKind; u: number; v: number; on: number; rate: number; /** 47.02：屬於哪種分布（1 = 46.xx 整片、2 = 47.02 前緣到機背的線、3 = 兩者都有） */ lay?: number }
 
 /** 在量好的翼段上，翼展 |x| = ax 的位置內插出前緣、後緣與弦向的高度 */
 function stationAt(S: WingStation[], ax: number) {
@@ -286,7 +301,7 @@ export function buildVaporEmitters(root: THREE.Object3D, holders: THREE.Object3D
         const holder = st.holder ? holders[st.holder - 1] : root;
         const toLocal = new THREE.Matrix4().copy(holder.matrixWorld).invert().multiply(root.matrixWorld);
         p.set(sd.side * ax, st.yAt(u) + VAPOR_PUFF.lift, st.le + (st.te - st.le) * u).applyMatrix4(toLocal);
-        out.push({ holder, side: sd.side, local: p.clone(), kind, u, v, on: on[ui], rate: ui === 0 ? base : VAPOR_COVER.RATE_AFT });
+        out.push({ holder, side: sd.side, local: p.clone(), kind, u, v, on: on[ui], rate: ui === 0 ? base : VAPOR_COVER.RATE_AFT, lay: isWing ? 1 : 3 });
       });
     }
   }
@@ -318,9 +333,10 @@ export function vaporEmittersFor(root: THREE.Object3D, wings: THREE.Object3D[], 
       let best: { z: number; y: number } | null = null;
       for (const q of pts) if (!best || Math.abs(q.z - z) < Math.abs(best.z - z)) best = q;
       if (!best || Math.abs(best.z - z) > (te - le) * 0.2) continue;
-      list.push({ holder: root, side: 0, local: new THREE.Vector3(0, best.y + VAPOR_PUFF.lift, z), kind: 'body', u, v: 0, on: VAPOR_COVER.ON.body, rate: VAPOR_COVER.RATE_AFT });
+      list.push({ holder: root, side: 0, local: new THREE.Vector3(0, best.y + VAPOR_PUFF.lift, z), kind: 'body', u, v: 0, on: VAPOR_COVER.ON.body, rate: VAPOR_COVER.RATE_AFT, lay: 1 });
     }
   }
+  try { list.push(...ridgeEmitters(root, wings, sides, unit)); } catch (e) { console.warn('[vapor] 前緣到機背的線量不到', e); }
   return { list, tailMissing };
 }
 
@@ -333,4 +349,63 @@ export function vaporStrength(p: { speed: number; alphaDeg: number; nG: number; 
   const spK = cl((p.speed - 125) / 110, 0, 1);
   const ldV = cl((p.nG - p.maxG * 0.45 * (1 - 0.25 * cl(p.qn - 0.6, 0, 1))) / (p.maxG * 0.4), 0, 1);
   return spK * Math.min(1.3, Math.max(cl((p.alphaDeg - 7) / 11, 0, 1), ldV * 0.85) * (p.highG ? 1.35 : 1) + (p.highG ? 0.25 : 0)) * cl(p.hum, 0.8, 1.25);
+}
+
+/** 47.02 前緣線：每列間距（公尺）、弦向位置（前緣上表面）、翼根到機背那一段的間距 */
+export const VAPOR_RIDGE = { ROW_M: 0.8, U: 0.06, BRIDGE_M: 0.7 };
+
+/**
+ * 47.02（導演附圖：紅線從左翼尖沿主翼前緣、經翼根邊條上到座艙後方的機背，再對稱下到右翼尖，整條連續）
+ *   1. 主翼前緣：量好的翼段從翼根到翼尖，每 ROW_M 公尺一點（前緣上表面 U），掛在所屬零件上（F-14 外翼跟著後掠）。
+ *   2. 翼根 → 機背：最內側翼段的前緣，直線接到座艙罩後緣的機背中線，沿途取機體最上面的表面（邊條、翼套、進氣道頂）。
+ *   3. 機背頂點：座艙罩後緣（機身中線上，座艙罩高起來那段剛落回機背的位置）。
+ */
+function ridgeEmitters(root: THREE.Object3D, wings: THREE.Object3D[], sides: WingSide[], unit: number): VaporEmitter[] {
+  const out: VaporEmitter[] = [];
+  if (!sides.length) return out;
+  root.updateMatrixWorld(true);
+  const { tris, hold } = collectTris(root, wings);
+  const hf = new HeightField(tris, hold), H: { y: number; h: number }[] = [];
+  const top = (x: number, z: number) => { hf.hits(x, z, H); return H.length ? H[0] : null; };
+  const base = VAPOR_PUFF.wing.rate, on = VAPOR_COVER.ON.le, p = new THREE.Vector3();
+  const add = (holder: THREE.Object3D, side: number, x: number, y: number, z: number, v: number) => {
+    const toLocal = new THREE.Matrix4().copy(holder.matrixWorld).invert().multiply(root.matrixWorld);
+    p.set(x, y + VAPOR_PUFF.lift, z).applyMatrix4(toLocal);
+    out.push({ holder, side, local: p.clone(), kind: 'wing', u: VAPOR_RIDGE.U, v, on, rate: base, lay: 2 });
+  };
+  // 機背頂點：機身中線從機頭到翼根前緣 30% 弦長處，找座艙罩（最高點）後方剛落回機背的位置
+  let zMin = Infinity; for (let i = 2; i < tris.length; i += 3) zMin = Math.min(zMin, tris[i]);
+  const in0 = sides.map((s) => s.stations[0]);
+  const le0 = Math.min(...in0.map((s) => s.le)), te0 = Math.max(...in0.map((s) => s.te));
+  const zEnd = le0 + (te0 - le0) * 0.3, prof: { z: number; y: number }[] = [];
+  for (let k = 0; k <= 80; k++) { const z = zMin + (zEnd - zMin) * k / 80, h = top(0, z); if (h) prof.push({ z, y: h.y }); }
+  let apex: { z: number; y: number } | null = null;
+  if (prof.length > 4) {
+    let pk = 0; for (let k = 1; k < prof.length; k++) if (prof[k].y > prof[pk].y) pk = k;
+    const yb = prof[prof.length - 1].y, yp = prof[pk].y;
+    apex = prof[prof.length - 1];
+    for (let k = pk + 1; k < prof.length; k++) if (prof[k].y < yb + 0.35 * (yp - yb)) { apex = prof[k]; break; }
+  }
+  for (const sd of sides) {
+    const S = sd.stations; if (S.length < 2) continue;
+    const r0 = Math.abs(S[0].x), r1 = Math.abs(S[S.length - 1].x), span = Math.max(1e-3, r1 - r0);
+    const rows = Math.max(VAPOR_COVER.MIN_ROWS + 2, Math.round(span * unit / VAPOR_RIDGE.ROW_M));
+    for (let r = 0; r <= rows; r++) {
+      const v = r / rows, ax = r0 + span * Math.min(0.97, v), st = stationAt(S, ax);
+      const holder = st.holder ? wings[st.holder - 1] : root;
+      add(holder, sd.side, sd.side * ax, st.yAt(VAPOR_RIDGE.U), st.le + (st.te - st.le) * VAPOR_RIDGE.U, v);
+    }
+    if (!apex) continue;
+    const s0 = S[0], ax0 = Math.abs(s0.x), z0 = s0.le + (s0.te - s0.le) * VAPOR_RIDGE.U;
+    const L = Math.hypot(ax0, apex.z - z0) * unit, n = Math.max(3, Math.round(L / VAPOR_RIDGE.BRIDGE_M));
+    for (let k = 1; k < n; k++) {
+      const t = k / n, x = sd.side * ax0 * (1 - t), z = z0 + (apex.z - z0) * t, h = top(x, z);
+      const yLine = yAt(s0, VAPOR_RIDGE.U) + (apex.y - yAt(s0, VAPOR_RIDGE.U)) * t;
+      // 打到座艙罩、垂直尾翼這類高出直線很多的東西就用直線的高度
+      const y = h && h.y < yLine + 0.4 / Math.max(0.1, unit) ? h.y : yLine;
+      add(root, sd.side, x, y, z, -t);
+    }
+  }
+  if (apex) add(root, 0, 0, apex.y, apex.z, -1);
+  return out;
 }

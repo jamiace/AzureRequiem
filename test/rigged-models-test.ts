@@ -124,7 +124,8 @@ export function riggedModelTests(check: Check) {
       check('f35 彈艙門：發射後打開到模型的最大角度、之後關上', bayOpen(0.5) === 1 && bayOpen(3) === 0 && rig.parts.filter((p) => p.role === 'bay').every((p) => Math.abs(rigAngle(key, p, { ...ZERO, bay: 1 }) - p.max) < 1e-6));
     }
     // 尺寸：和舊模型一致（長度相同；翼展差 ≤ 5%）
-    const old = { f14: { length: 19.1, span: 11.98 }, f22: { length: 18.92, span: 13.73 }, f35: { length: 15.7, span: 13.13 } }[key]!;
+    // 47.02（導演：F-14 全後掠要和尾翼閉合）：全後掠改用模型 Parking_Pose 的極限 55°，翼展 10.64 m（原本 48° 時 11.98）
+    const old = { f14: { length: 19.1, span: 10.64 }, f22: { length: 18.92, span: 13.73 }, f35: { length: 15.7, span: 13.13 } }[key]!;
     const span = key === 'f14' ? m.spanSwept : m.span;
     check(`${key} 機身長度和舊模型相同`, Math.abs(m.length - old.length) < 0.02, `${m.length} m`);
     check(`${key} 翼展和舊模型差 ≤ 5%${key === 'f14' ? '（全後掠，舊模型的靜止姿勢）' : ''}`, Math.abs(span - old.span) / old.span <= 0.05, `${span} m（舊 ${old.span}）`);

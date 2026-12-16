@@ -1,7 +1,7 @@
 {
   "name": "azure-requiem-desktop",
   "productName": "Azure Requiem",
-  "version": "47.0.1",
+  "version": "47.0.2",
   "description": "Azure Requiem desktop shell",
   "main": "main.js",
   "private": true,
@@ -16,23 +16,32 @@
       "main.js",
       "preload.js",
       "loader.html",
-      "icon.png"
+      "icon.png",
+      "icon.ico"
     ],
     "directories": {
       "output": "release"
     },
     "win": {
       "target": "nsis",
-      "icon": "icon.png",
+      "icon": "icon.ico",
       "artifactName": "AzureRequiem-Setup-${version}.exe",
       "signExecutable": false
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
       "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
       "shortcutName": "Azure Requiem",
-      "artifactName": "AzureRequiem-Setup.exe"
+      "artifactName": "AzureRequiem-Setup.exe",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "installerHeaderIcon": "icon.ico",
+      "runAfterFinish": true
     },
     "compression": "maximum",
     "electronLanguages": [
