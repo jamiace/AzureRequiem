@@ -1047,7 +1047,8 @@ void temporalUpscale(`);
   //   大而濃的雲中心一路長高（最多再往上主雲層以上空間的 75%），邊緣漸低 → 一整朵連續的圓頂積雲（雲底往下垂見下面 hang）。
   //   雲塔（tower）另外照舊再往上長
   // 第七輪：大塊雲最高可長到雲層頂（晴天約 42,000 ft），每塊高度依 twH 不同（45%～100%），塊上的山頭再高低不一（55%～100%）
-  float devLift = uCloudV2 * pow(dev, 1.2) * mix(0.45, 1.0, twH) * mix(0.55, 1.0, turret) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
+  // 第十一輪（v2r9 圖：大塊雲頂上一根根尖峰、像白色岩山）：山頭起伏從 55%～100% 收小到 82%～100%，頂部圓弧加寬（見 hsV2），大塊雲是圓鼓的一整團；高聳的部分交給第十輪的泡泡雲塔
+  float devLift = uCloudV2 * pow(dev, 1.2) * mix(0.45, 1.0, twH) * mix(0.82, 1.0, turret) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
   vec4 topF = uTopFrac * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop);
   // 雲型 v2：雲層往下延伸到 lowFt 之後，一般雲的厚度從「一般雲底」（uBaseFrac）起算，不是從雲層最底下
   topF = mix(topF, uBaseFrac + (uTopFrac - uBaseFrac) * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop), uCloudV2);
@@ -1070,11 +1071,13 @@ void temporalUpscale(`);
   // 第五輪（導演：雲層底部還是一片平，查出原因）：原因是一般的雲（不是大雲、不是雲塔）雲底全都在同一個高度（晴天 9,000 ft），
   //   遠看時同高度的雲底連成一條水平線。改成一般的雲雲底也依區域分布在 9,000 ft 往下約一半的範圍（約 5,500～9,000 ft）
   float spread = smoothstep(0.25, 0.8, textureLod(localWeatherTexture, mat2(0.31, 0.95, -0.95, 0.31) * tw0 * 1.7 + localWeatherOffset * 0.7 + vec2(0.19, 0.64), 3.0).b);
-  float hang = min(0.85, max(max(belly * uCloudTowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8)
-    * mix(0.3, 0.75, baseVar) + 0.55 * spread);
+  // 第十一輪（v2r9 圖：大塊雲的雲底還是一條水平線）：原因之一是 hang 被 min(0.85) 截頂，大塊雲很多格都頂到 0.85 → 雲底停在同一個高度；
+  //   而且 botV2 被 max(雲層底) 截住，垂到底的雲底全部切在同一個平面。改成平滑飽和（不截頂）＋雲層底也依位置起伏
+  float hang = 0.85 * (1.0 - exp(-1.6 * (max(max(belly * uCloudTowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8)
+    * mix(0.3, 0.75, baseVar) + 0.55 * spread)));
   float botV2 = (1.0 - lwTop.x) * 0.14 * max(0.0, uTopFrac - uBaseFrac) + uBaseFrac
     - gap * hang + (bump - 0.5) * 0.2 * gap * mix(0.5, 1.0, smoothstep(0.0, 0.2, hang + belly * 0.3)) - uCloudBasePad * 0.87 * belly * uCloudTowerForm.w;
-  botF.x = mix(botF.x, max(uCloudBasePad, botV2), uCloudV2);
+  botF.x = mix(botF.x, max(uCloudBasePad + gap * 0.15 * bump, botV2), uCloudV2);
   // 零星低空積雲（導演 12-15 選）：雲底也各自不同（雲層底往上 5%～35%），不和其他朵對齊
   float lowK = uCloudV2 * (1.0 - step(0.1, genus)) * bank * step(uCloudBasePad + 0.02, uBaseFrac);
   float lowBot = uCloudBasePad + gap * (mix(0.05, 0.35, kind.y) + (bump - 0.5) * 0.08);
@@ -1105,7 +1108,7 @@ void temporalUpscale(`);
   //   原本的半圓外形在雲柱的下段與上段都接近 0 → 高的雲下段被吃掉、浮在半空，矮的雲上下對稱像棉花球
   float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
   float hsV2 = smoothstep(-0.035, 0.06, dB) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
-    smoothstep(0.0, 0.02 + 0.14 * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
+    smoothstep(0.0, 0.02 + mix(0.14, 0.35, massK) * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
   heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
     //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
