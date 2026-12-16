@@ -199,7 +199,11 @@ export class ParticlePool {
               gl_FragColor = vec4(tx.rgb * vc, a);
             #endif
           #else
-          vec2 cell = vec2(mod(vCell, 2.0), floor(vCell / 2.0)) * 0.5;
+          // 47.05（導演回報：101 倒塌的粉塵閃動很嚴重）：貼圖種類 vCell 是整數，但點精靈在顯示卡上被展開成方塊後內插，會變成 1.9999999 之類的值；
+          //   原本直接 mod／floor，2 → 1.9999999 時取到圖集右緣外（被夾成邊上那一排）、整顆換樣子。粒子在畫面上移動不到一個像素，內插的誤差就在 2 與 1.9999999 之間跳
+          //   → 一整顆粉塵一幀出現、一幀消失。先四捨五入成整數再查圖集（101 粉塵、同一份粒子快照實測：一幀跳動像素 0.43% → 0.049%，和粒子完全不動時相同；貼圖、外觀不變）
+          float cid = floor(vCell + 0.5);
+          vec2 cell = vec2(mod(cid, 2.0), floor(cid / 2.0)) * 0.5;
           vec4 tx = texture2D(tPuff, cell + (q + 0.5) * 0.5);
           float a = tx.a * vColor.a; if (a < 0.004) discard;
           #ifdef ADDITIVE

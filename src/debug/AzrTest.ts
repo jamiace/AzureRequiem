@@ -16,6 +16,7 @@ import { SMOKE_AB, FX_FLK, FX_FOCAL } from '../render/Effects';
 import { COL_FX } from '../render/CollapseFx';
 import { PERF } from '../core/Perf';
 import { T101F } from '../world/t101Fall';
+import { DESTRUCT } from '../world/destruct';
 
 const Q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 export const AZR_TEST = (typeof location !== 'undefined' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')) ? (Q.get('azrtest') || '') : '';
@@ -937,6 +938,153 @@ async function bldFlickTest(g: any, W: any, out: any) {
       cx2.putImageData(id, 0, 0);
       return { maskPx: mN, flicker: +(fl / Math.max(1, nf)).toFixed(3), change: +(mv / Math.max(1, nm)).toFixed(3), spike: +(100 * sp / Math.max(1, nf)).toFixed(4), heat: cv.toDataURL('image/jpeg', 0.85) };
     };
+    // 47.05（導演：「你搞錯了，是101的倒塌粉塵閃動很嚴重」）：&t101=1：打倒台北 101，鏡頭固定在倒向的側面，每幀固定 1/60 秒，
+    //   從倒塌起到粉塵散完（&secs= 秒）逐幀讀回整個畫面（半解析度亮度），量 101 粉塵／灰煙區的閃動：
+    //     區域 = 和倒塌前那一幀亮度差 > 6 的像素；閃動 = |L(t) − (L(t−1) + L(t+1)) / 2| 的平均；spike = 二階差 > 12 的比例（%）
+    //   每幀記錄：倒塌後秒數、閃動、spike、區域像素、smoke／skirt 池的顆數與這一幀新生的顆數；每 5 秒一張熱圖。
+    //   &v= 開關（同 lab 的名稱）；&dump=1 每幀存一張 JPEG（給導演看的連續畫面）
+    if (Q.get('t101')) {
+      const sl = T101F.slot; if (sl < 0) { out.t101lab = { error: '找不到台北 101 的 slot' }; return; }
+      const VX: Record<string, BV> = { ...VMAP, idCol: { idCol: true }, noBirth: { noBirth: true }, noUpd: { noUpd: true }, noOcc: { noOcc: true }, frzG: { frz: 'g' }, frzR: { frz: 'r' }, frzA: { frz: 'a' }, noSmoke: { hide: ['smoke'] }, noSpark: { hide: ['spark'] }, noFlash: { hide: ['flash'] }, noBoom: { hide: [...FLIPP, 'wisp', 'spark', 'flash'] }, onlyDust2: { hide: [...ALLP.filter((q) => q !== 'smoke' && q !== 'skirt'), 'spark', 'flash'] } };
+      const VL = (Q.get('vl') || Q.get('v') || 'base').split(','), SECS = Number(Q.get('secs') || 95), CD = Number(Q.get('cd') || 4200), CE = Number(Q.get('ce') || 6) * Math.PI / 180, DUMP = Q.get('dump') || '';
+      const PRB = (Q.get('probe') || '').split(';').filter(Boolean).map((q) => q.split(',').map(Number)); const T0M = Number(Q.get('t0') || 0), PDT = Number(Q.get('pdt') || 12), CR = (Q.get('crop') || '').split(',').map(Number);
+      const ax = D.at[sl * 3], az = D.at[sl * 3 + 2];
+      const RX = CR.length === 4 ? CR[0] : 0, RY = CR.length === 4 ? CR[1] : 0, RW = CR.length === 4 ? CR[2] : bw, RH = CR.length === 4 ? CR[3] : bh;      // &crop=x,y,w,h（繪製緩衝像素，左下原點）：只讀這一塊
+      const HW = RW >> 1, HH = RH >> 1, full = new Uint8Array(RW * RH * 4);
+      const half = (): Float32Array => { R.setRenderTarget(null); gl.readPixels(RX, RY, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, full); const L = new Float32Array(HW * HH);
+        for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) { let s3 = 0; for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const o = ((y * 2 + oy) * RW + x * 2 + ox) * 4; s3 += 0.2126 * full[o] + 0.7152 * full[o + 1] + 0.0722 * full[o + 2]; } L[y * HW + x] = s3 * 0.25; }
+        return L; };
+      const halfJpeg = (): Promise<Blob | null> => { const cv = document.createElement('canvas'); cv.width = HW; cv.height = HH; const cx2 = cv.getContext('2d')!; const im = cx2.createImageData(HW, HH);
+        for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) { const o = ((RH - 1 - y * 2) * RW + x * 2) * 4, q = (y * HW + x) * 4; im.data[q] = full[o]; im.data[q + 1] = full[o + 1]; im.data[q + 2] = full[o + 2]; im.data[q + 3] = 255; }
+        cx2.putImageData(im, 0, 0); return new Promise((r2) => cv.toBlob(r2, 'image/jpeg', 0.9)); };
+      const heatJpeg = (cnt: Uint16Array, n: number, mid: Float32Array): string => { const cv = document.createElement('canvas'); cv.width = HW; cv.height = HH; const cx2 = cv.getContext('2d')!; const id = cx2.createImageData(HW, HH);
+        for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) { const i = (HH - 1 - y) * HW + x, o = (y * HW + x) * 4, g0 = mid[i] * 0.6, h = Math.min(1, cnt[i] / Math.max(1, n) * 8); id.data[o] = g0 + (255 - g0) * h; id.data[o + 1] = g0 * (1 - h); id.data[o + 2] = g0 * (1 - h); id.data[o + 3] = 255; }
+        cx2.putImageData(id, 0, 0); return cv.toDataURL('image/jpeg', 0.85); };
+      const P2 = ['smoke', 'skirt', 'wisp'].map((k2) => pk(k2)).filter(Boolean);
+      const probeRow = (L: Float32Array) => { const cam = c.camera as THREE.PerspectiveCamera, vi = cam.matrixWorldInverse.elements, pr = cam.projectionMatrix.elements; const row: any[] = [];
+                for (const [qx, qy] of PRB) { const bx = RX + qx * 2 + 1, by = RY + RH - qy * 2 - 1, lum = L[(HH - 1 - qy) * HW + qx]; const hits: any[] = [];
+                  for (const pn of ['skirt', 'smoke', 'wisp']) { const p: any = pk(pn); if (!p) continue; const P = p.pos as Float32Array, S = p.size as Float32Array, C = p.col as Float32Array, O = p.order as Uint32Array, st = p.bandStart as Uint32Array, sc = p.uniforms.uScale.value, mn = p.uniforms.uMin.value, mx2 = p.uniforms.uMax.value;
+                    for (let r2 = 0; r2 < p.n; r2++) { const i = O[r2]; const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+                      const vx = vi[0] * x + vi[4] * y + vi[8] * z + vi[12], vy = vi[1] * x + vi[5] * y + vi[9] * z + vi[13], vz = vi[2] * x + vi[6] * y + vi[10] * z + vi[14]; if (vz > -1) continue;
+                      const sx = (pr[0] * vx / -vz * 0.5 + 0.5) * bw, sy = (pr[5] * vy / -vz * 0.5 + 0.5) * bh, ps = Math.min(mx2, Math.max(mn, S[i] * sc / -vz));
+                      if (Math.abs(sx - bx) > ps / 2 || Math.abs(sy - by) > ps / 2) continue;
+                      let band = 0; for (let k = 1; k < st.length; k++) if (r2 >= st[k] && st[k] > 0) band = k;
+                      hits.push([pn === 'skirt' ? 1 : pn === 'wisp' ? 2 : 0, r2, p.serial[i], band, Math.round(C[i * 4 + 3] * 1000), Math.round(ps), Math.round(-vz), +(1 - p.life[i] / p.maxLife[i]).toFixed(3), Math.round(C[i * 4] * 100), +sx.toFixed(1), +sy.toFixed(1), +(p.rot[i * 2] as number).toFixed(3), p.rot[i * 2 + 1], i]); } }
+                  hits.sort((u, v) => (v[0] - u[0]) * 1e6 + (v[1] - u[1])); row.push([+lum.toFixed(1), hits.length, hits.slice(0, Number(Q.get('pmax') || 30))]); }
+        return row; };
+
+      const view = g.view;
+      const clearAll = () => { for (const p of ALLP) pk(p).clear(); view.collapseFx.clear(); view.collapses.length = 0; };
+      // 倒向：打在中心時（沒有其他受損點）每次都一樣；第一次打完才知道，之後的鏡頭照它擺
+      let dirX = Number(Q.get('fdx') || -0.697), dirZ = Number(Q.get('fdz') || -0.717);
+      const place = () => { const px = -dirZ, pz = dirX, mx = ax + dirX * 300, mz = az + dirZ * 300, gm = groundHeight(mx, mz);
+        camT.set(mx, gm + 260, mz); camP.set(mx + px * CD * Math.cos(CE), gm + 260 + CD * Math.sin(CE), mz + pz * CD * Math.cos(CE)); camP.y = Math.max(camP.y, groundHeight(camP.x, camP.z) + 40); pl.pos.set(camP.x - 300, camP.y + 400, camP.z); };
+      const res: any = out.t101lab = { vl: VL, buf: [bw, bh], crop: [RX, RY, RW, RH], cd: CD, t0: T0M, secs: SECS, runs: {} as Record<string, any> };
+      let pend = 0; const mr0 = Math.random;
+      setVar({}); await sleep(SETTLE);
+      try {
+        for (let ri = 0; ri < VL.length; ri++) {
+          const vn = VL[ri];
+          // 每一次：整個破壞狀態重來（101、被壓垮的建築都救回來）、清掉所有特效，同一個鏡頭、同一個倒向
+          // 每一次用同一個亂數種子（&seed=）：粒子的位置、大小、出生時刻每次都一樣，開關之間的差別才不會被隨機性蓋掉
+          if (Q.get('seed')) { let sd = Number(Q.get('seed')) >>> 0; Math.random = () => { sd = (sd + 0x6D2B79F5) >>> 0; let t = sd; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+          g.debug.fixedDt = 1 / 60; DESTRUCT.reset(); clearAll(); place();
+          await frames(setVar(VX[vn] || {}) + 40);
+          const refL = await new Promise<Float32Array>((r2) => { onFrame = () => { onFrame = null; r2(half()); }; });
+          D.damage(sl, 1e9, ax, D.at[sl * 3 + 1], az, 1.5); T101F.ensure();
+          if (Math.hypot(T101F.dx - dirX, T101F.dz - dirZ) > 0.01) { T101F.start(dirX, dirZ, T101F.yBreak); T101F.ensure(); }      // 重倒時受損點不同、倒向會變：固定成同一個倒向（鏡頭、被壓垮的建築都一樣）
+          const run: any = res.runs[vn + (res.runs[vn] ? '_' + ri : '')] = { t101: { dx: +T101F.dx.toFixed(3), dz: +T101F.dz.toFixed(3), tC: +T101F.tC.toFixed(1), tG: +T101F.tG.toFixed(1), tDustEnd: +T101F.tDustEnd.toFixed(1) }, frames: [] as number[][] };
+          if (Math.hypot(T101F.dx - dirX, T101F.dz - dirZ) > 0.05) { dirX = T101F.dx; dirZ = T101F.dz; run.recam = true; }
+          // &t0= 之前快轉（每幀 1/PDT 秒），最後 1 秒照 1/60
+          if (T0M > 0) { g.debug.fixedDt = 1 / PDT; await new Promise<void>((r2) => { onFrame = () => { if (T101F.elapsed() >= T0M - 1) { onFrame = null; r2(); } }; }); g.debug.fixedDt = 1 / 60; await new Promise<void>((r2) => { onFrame = () => { if (T101F.elapsed() >= T0M) { onFrame = null; r2(); } }; }); }
+          // &still=v1,v2,…：世界停住（dt = 0，粒子、101、鏡頭都不動），同一個畫面每個開關各畫 &sw= 幀：這時量到的閃動全部來自繪製端
+          if (Q.get('still')) {
+            const SW = Number(Q.get('sw') || 120), ts1 = g.debug.timeScale; g.debug.timeScale = 0; res.still = res.still || {};
+            const tmark = Q.get('st') ? Q.get('st')!.split(',').map(Number) : [T0M];
+            for (const tm of tmark) {
+              if (T101F.elapsed() < tm) { g.debug.timeScale = ts1; await new Promise<void>((r2) => { onFrame = () => { if (T101F.elapsed() >= tm) { onFrame = null; r2(); } }; }); g.debug.timeScale = 0; }
+              for (const sv of [...Q.get('still')!.split(','), ...Q.get('still')!.split(',').reverse()]) {
+                await frames(setVar(VX[sv] || {}) + 8);
+                const Ls: Float32Array[] = []; await new Promise<void>((r2) => { onFrame = () => { Ls.push(half()); if (Ls.length >= SW) { onFrame = null; r2(); } }; });
+                let fl = 0, nf = 0, sp = 0, sp2 = 0; const cnt = new Uint16Array(HW * HH);
+                for (let t = 1; t < Ls.length - 1; t++) for (let i = 0; i < Ls[t].length; i++) { if (Math.abs(Ls[t][i] - refL[i]) <= 6) continue; const d2 = Math.abs(Ls[t][i] - 0.5 * (Ls[t - 1][i] + Ls[t + 1][i])); fl += d2; nf++; if (d2 > 12) { sp++; cnt[i]++; if (d2 > 25) sp2++; } }
+                const key = tm + 's_' + sv, prev = res.still[key];
+                const m = { flicker: +(fl / Math.max(1, nf)).toFixed(4), spike: +(100 * sp / Math.max(1, nf)).toFixed(4), spike25: +(100 * sp2 / Math.max(1, nf)).toFixed(4), maskPx: Math.round(nf / Math.max(1, Ls.length - 2)) };
+                if (prev) res.still[key] = { a: prev, b: m }; else { res.still[key] = m; (res.stillHeat ||= {})[key] = heatJpeg(cnt, Ls.length - 2, Ls[Ls.length >> 1]); }
+                console.info('[t101still]', key, m);
+              }
+              setVar(VX[vn] || {});
+            }
+            g.debug.timeScale = ts1;
+            if (Q.get('stillOnly')) break;
+          }
+          // &pstill=v1,v2,…：世界（鏡頭、雲、101、模擬）停住，只有 smoke、skirt 兩池的粒子每幀照 1/60 秒前進（不再生新的）。
+          //   每個開關都從同一份粒子快照開始跑 &pw= 幀 → 粒子的移動每次完全相同，開關之間的差別不受隨機性影響
+          if (Q.get('pstill')) {
+            // &glog=1：記下每幀實際送給顯示卡的點精靈繪製（數量、起點、程式、深度寫入／測試、混合）
+            let glFrame: any[] | null = null; const glAll: any[] = [];
+            if (Q.get('glog') && !(gl as any).__azrWrap) { (gl as any).__azrWrap = 1; const de = gl.drawElements.bind(gl), da = gl.drawArrays.bind(gl); const progId = new Map<any, number>();
+              const st = () => { const pg = gl.getParameter(gl.CURRENT_PROGRAM); if (!progId.has(pg)) progId.set(pg, progId.size); return [progId.get(pg), gl.getParameter(gl.DEPTH_WRITEMASK) ? 1 : 0, gl.isEnabled(gl.DEPTH_TEST) ? 1 : 0, gl.getParameter(gl.DEPTH_FUNC), gl.isEnabled(gl.BLEND) ? 1 : 0, gl.getParameter(gl.BLEND_SRC_RGB), gl.getParameter(gl.BLEND_DST_RGB), gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) ? 1 : 0]; };
+              const g2 = gl as WebGL2RenderingContext;
+              (gl as any).drawElements = (m: number, c: number, t: number, o: number) => { if (glFrame && m === gl.POINTS) { const e: any[] = ['E', c, o / 4, ...st()];
+                  if (c > 0 && t === gl.UNSIGNED_INT) { const ix = new Uint32Array(c); g2.getBufferSubData(gl.ELEMENT_ARRAY_BUFFER, o, ix); const pg = gl.getParameter(gl.CURRENT_PROGRAM), loc = gl.getAttribLocation(pg, 'position');
+                    const pb = gl.getVertexAttrib(loc, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING); const prev = gl.getParameter(gl.ARRAY_BUFFER_BINDING); gl.bindBuffer(gl.ARRAY_BUFFER, pb); const sz = gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE); const pp = new Float32Array(sz / 4); g2.getBufferSubData(gl.ARRAY_BUFFER, 0, pp); gl.bindBuffer(gl.ARRAY_BUFFER, prev); e.push(ix, pp); }
+                  glFrame.push(e); } return de(m, c, t, o); };
+              (gl as any).drawArrays = (m: number, f: number, c: number) => { if (glFrame && m === gl.POINTS) glFrame.push(['A', c, f, ...st()]); return da(m, f, c); }; }
+            const PSTEP = Number(Q.get('pstep') || 1), PW = Number(Q.get('pw') || 180), ts1 = g.debug.timeScale; g.debug.timeScale = 0; res.pstill = res.pstill || {};
+            const KEYS = ['pos', 'col', 'size', 'rot', 'spin', 'vel', 'life', 'maxLife', 'c0', 's0', 's1', 'a0', 'drag', 'rise', 'tag', 'serial', 'qb'];
+            const pools = ['skirt', 'smoke'].map((k2) => pk(k2));
+            const snap = pools.map((p: any) => ({ n: p.n, arr: KEYS.map((k2) => (p[k2] as any).slice()) }));
+            const restore = () => pools.forEach((p: any, j: number) => { KEYS.forEach((k2, m) => (p[k2] as any).set(snap[j].arr[m])); p.n = snap[j].n; p.anchors.clear(); p.dirty = true; p.upN = -1; p.update(0); });
+            for (const sv of [...Q.get('pstill')!.split(','), ...Q.get('pstill')!.split(',').reverse()]) {
+              restore(); await frames(setVar(VX[sv] || {}) + 4); restore();
+              const Ls: Float32Array[] = []; const prb: any[] = []; await new Promise<void>((r2) => { onFrame = () => { Ls.push(half()); if (PRB.length && sv === (Q.get('pdump') || 'base') && !res.pprobe) prb.push(probeRow(Ls[Ls.length - 1])); if (DUMP && sv === (Q.get('pdump') || 'base') && !res.pprobe) { const name = String(Ls.length).padStart(5, '0'); pend++; halfJpeg().then((b) => b && fetch('/__azr_frame?name=pst_' + name, { method: 'POST', body: b })).finally(() => pend--); } if (glFrame) { const cmp: any[] = [];
+                for (const e of glFrame) { if (!e[11]) continue; const ix = e[11] as Uint32Array, pp = e[12] as Float32Array, off = e[2]; let best: any = null;
+                  for (const p of pools as any[]) { if (pp.length !== p.pos.length) continue; let bad = 0, dpos = 0, badRef = 0; const O = p.order as Uint32Array;
+                    for (let k = 0; k < ix.length; k++) { if (ix[k] !== O[off + k]) bad++; const i = ix[k]; if (i >= p.n) badRef++; for (let a2 = 0; a2 < 3; a2++) dpos = Math.max(dpos, Math.abs(pp[i * 3 + a2] - p.pos[i * 3 + a2])); }
+                    best = [p === pools[0] ? 'skirt' : 'smoke', e[1], off, bad, badRef, +dpos.toFixed(3)]; }
+                  cmp.push(best); }
+                if (sv === (Q.get('pdump') || 'base') && glAll.length < PW) glAll.push(cmp); }
+              glFrame = Q.get('glog') ? [] : null; if (Ls.length % PSTEP === 0) for (const p of pools) p.update(1 / 60); (res.pinfo ||= []).push([R.info.render.frame, ...pools.map((p: any) => [p.n, p.sortFrame, p.upN, Array.from(p.bandCnt as Uint32Array).join('.')])]); if (Ls.length >= PW) { onFrame = null; r2(); } }; });
+              let fl = 0, nf = 0, sp = 0, sp2 = 0; const cnt = new Uint16Array(HW * HH);
+              for (let t = 1; t < Ls.length - 1; t++) for (let i = 0; i < Ls[t].length; i++) { if (Math.abs(Ls[t][i] - refL[i]) <= 6) continue; const d2 = Math.abs(Ls[t][i] - 0.5 * (Ls[t - 1][i] + Ls[t + 1][i])); fl += d2; nf++; if (d2 > 12) { sp++; cnt[i]++; if (d2 > 25) sp2++; } }
+              const m = { flicker: +(fl / Math.max(1, nf)).toFixed(4), spike: +(100 * sp / Math.max(1, nf)).toFixed(4), spike25: +(100 * sp2 / Math.max(1, nf)).toFixed(4), maskPx: Math.round(nf / Math.max(1, Ls.length - 2)) };
+              if (prb.length) res.pprobe = prb; if (glAll.length) res.glog = glAll; glFrame = null;
+              const prev = res.pstill[sv]; if (prev) res.pstill[sv] = { a: prev, b: m }; else { res.pstill[sv] = m; (res.pstillHeat ||= {})[sv] = heatJpeg(cnt, Ls.length - 2, Ls[Ls.length >> 1]); }
+              console.info('[t101pstill]', sv, m);
+            }
+            setVar(VX[vn] || {}); restore(); g.debug.timeScale = ts1;
+            if (Q.get('stillOnly')) break;
+          }
+          const sn = P2.map((p: any) => p.serialN as number);
+          let A0: Float32Array | null = null, B0: Float32Array | null = null, fi = 0; const heat = new Uint16Array(HW * HH); let hN = 0; let mid: Float32Array | null = null;
+          const ref = run.recam ? null : refL; let rf: Float32Array | null = ref;
+          await new Promise<void>((done) => {
+            onFrame = (dt) => {
+              const L = half(), el = T101F.elapsed();
+              if (!rf) rf = L;
+              const born = P2.map((p: any, j: number) => { const b = (p.serialN as number) - sn[j]; sn[j] = p.serialN; return b; });
+              let fl = 0, nf = 0, sp = 0, sp2 = 0;
+              if (A0 && B0) { for (let i = 0; i < L.length; i++) { if (Math.abs(B0[i] - rf[i]) <= 6) continue; const d2 = Math.abs(B0[i] - 0.5 * (A0[i] + L[i])); fl += d2; nf++; if (d2 > 12) { sp++; heat[i]++; if (d2 > 25) sp2++; } } hN++; if (hN === 300) mid = B0; }
+              // &probe=x,y;x,y（半解析度裁切畫面的像素，左上原點）：每幀記下蓋到這幾個點的粒子（池、畫的順序、序號、層、透明度、畫面大小、距離、年齡）與該點亮度
+              if (PRB.length) (run.probe ||= []).push([+el.toFixed(3), probeRow(L)]);
+              run.frames.push([+el.toFixed(3), +(fl / Math.max(1, nf)).toFixed(3), +(100 * sp / Math.max(1, nf)).toFixed(3), +(100 * sp2 / Math.max(1, nf)).toFixed(4), nf, +dt.toFixed(1), ...P2.map((p: any) => p.n), ...born]);
+              A0 = B0; B0 = L;
+              if (DUMP && (DUMP === '1' || DUMP.split(',').includes(vn))) { const name = String(fi).padStart(5, '0'); pend++; halfJpeg().then((b) => b && fetch('/__azr_frame?name=' + vn + '_' + name, { method: 'POST', body: b })).finally(() => pend--); }
+              fi++;
+              if (el - T0M >= SECS) { onFrame = null; done(); }
+            };
+          });
+          run.heat = heatJpeg(heat, hN, mid || B0!);
+          const F = run.frames.slice(1), av = (j: number) => +(F.reduce((a: number, x: number[]) => a + x[j], 0) / Math.max(1, F.length)).toFixed(4);
+          run.summary = { flicker: av(1), spike: av(2), spike25: av(3), maskPx: av(4) };
+          console.info('[t101lab]', vn, run.summary);
+          for (let k2 = 0; k2 < 600 && pend > 0; k2++) await sleep(100);
+        }
+        res.cols = ['el', 'flicker', 'spike%', 'spike25%', 'maskPx', 'dtMs', 'smokeN', 'skirtN', 'wispN', 'smokeBorn', 'skirtBorn', 'wispBorn'];
+      } finally { Math.random = mr0; g.debug.fixedDt = 0; setVar({}); unhide(); onFrame = null; post.render = orig; c.update = u0; }
+      return;
+    }
     // 47.04（導演：倒塌煙塵閃動要找出原因修好）：&lab=1：同一棟建築反覆倒塌（量完把這一棟救回來、清掉所有特效再倒），鏡頭、建築、時間點都一樣，
     //   只換開關；每個開關跑 &reps= 次（各開關輪流，抵銷時間漂移）。量的是倒塌後 &wait= 毫秒起 &win= 幀（剛倒塌那一團）。
     if (Q.get('lab')) {
