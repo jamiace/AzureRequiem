@@ -1136,6 +1136,11 @@ void temporalUpscale(`);
   // 第十五輪：最多垂 60%（原 85%），大塊雲不再全部貼到雲層底部同一高度；雲底鼓包加大到大塊雲 ±約 1 km、一般雲 ±0.5 km【提案】
   float hang = 0.6 * (1.0 - exp(-1.6 * (max(max(belly * uCloudTowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8)
     * mix(0.3, 0.75, baseVar) + 0.55 * spread)));
+  // 第二十九輪（導演 12-17：「回頭檢查跟雲有關的規則是不是造成雲都擠在那個高度、排排站」）：
+  //   密度切片的高度分布（晴天）：6,000 ft 以下幾乎沒有雲，到 6,000 ft 突然出現（0.6% → 2.8%），雲底整排停在同一個高度。
+  //   原因是這裡的規則：一般的雲雲底＝9,000 ft 往下「垂」，垂的量 hang 被做成平滑飽和、最多 60%，而且大多數的雲 hang 都在差不多的值 → 雲底擠在約 6,000 ft。
+  //   改成：每一區的雲底在雲層底（3,000 ft）到一般雲底（9,000 ft）之間「平均分布」（天氣圖 b 通道，中位數約 0.5），不再擠在同一高度【提案】
+  hang = max(hang, 0.95 * smoothstep(0.15, 0.85, textureLod(localWeatherTexture, mat2(0.74, 0.67, -0.67, 0.74) * tw0 * 2.2 + localWeatherOffset * 2.2 + vec2(0.58, 0.27), 2.0).b));
   float botV2 = (1.0 - lwTop.x) * 0.14 * max(0.0, uTopFrac - uBaseFrac) + uBaseFrac
     - gap * hang + (bump - 0.5) * 0.2 * gap * mix(0.5, 1.0, smoothstep(0.0, 0.2, hang + belly * 0.3)) - uCloudBasePad * 0.87 * belly * uCloudTowerForm.w;
   botF.x = mix(botF.x, max(uCloudBasePad + gap * 0.15 * bump, botV2), uCloudV2);
@@ -1182,7 +1187,13 @@ void temporalUpscale(`);
     topF.x = botF.x + (topF.x - botF.x) * mix(1.0, thk, uCloudV2 * (1.0 - smoothstep(0.05, 0.5, tower)));
     float altS = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * uCloudMood.z * 2.5 / layerKm;
     altS *= 1.0 - smoothstep(0.05, 0.5, tower);      // 雲塔本身由泡泡群決定高度，不平移
-    altS = clamp(altS, uCloudBasePad + 0.01 - botF.x, 0.9 - topF.x);
+    // 第二十九輪（導演 12-17：檢查是不是規則讓雲擠在同一高度、排排站）：密度切片統計，雲底有 28% 剛好停在約 3,400 ft（1,040 m）——
+    //   就是這裡原本的「夾住」：往下移超過雲層底的雲全部被夾在同一個高度，等於整排雲底對齊。改成「反彈」：超出多少就往回彈多少，不會堆在邊界上
+    float azLo = uCloudBasePad + 0.01, azB = botF.x + altS;
+    if (azB < azLo) altS += 2.0 * (azLo - azB);
+    float azT = topF.x + altS;
+    if (azT > 0.9) altS -= 2.0 * (azT - 0.9);
+    altS = max(altS, azLo - botF.x);      // 反彈後仍超出（極少數很厚的雲）才夾住
     botF.x += uCloudV2 * altS; topF.x += uCloudV2 * altS;
   }
   // 第六輪（導演 12-16：同一個高度的雲，上面有各種形狀，底下卻還是一片平，仔細查原因）：
