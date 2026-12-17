@@ -194,6 +194,23 @@ export function gpuFailure(renderer: THREE.WebGLRenderer | null | undefined): st
 export function markGpuFailure(renderer: THREE.WebGLRenderer, why: string) {
   if (!GPU_FAIL.has(renderer)) { GPU_FAIL.set(renderer, why); console.warn('[gpu] 放棄等待：', why); }
 }
+/**
+ * 47.11（ROG 實測 47.10 本機建置、沒有顯示卡重啟：aircraftMistProbe 已連結成功（LINK_STATUS true、getProgramInfoLog 正常），
+ *   但 KHR 的「編譯完成」狀態 6 分鐘以上一直是 false，three 的 isReady() 永遠等不到，開機預編停在第 1／3 關 28%）。
+ *   空等超過 2 分鐘時，對還沒回報完成的程式改問一次連結狀態（同步查詢：若真的還在編，會等它編完才回來），
+ *   連結成功就當成已完成。正常情況 2 分鐘內都會完成，不會走到這裡【提案】
+ */
+export const LINK_CHECK_MS = 120000;
+export function settleByLinkStatus(renderer: THREE.WebGLRenderer) {
+  const gl = renderer.getContext(); if (gl.isContextLost()) return;
+  const ps: any[] = (renderer.info as any).programs || [];
+  for (const p of ps) {
+    try {
+      if (!p || !p.program || p.isReady()) continue;
+      if (gl.getProgramParameter(p.program, gl.LINK_STATUS)) { p.isReady = () => true; console.warn('[gpu] 編譯完成狀態一直沒變，改用連結狀態確認：', p.name || p.id); }
+    } catch { /* 已釋放 */ }
+  }
+}
 export function guardCompileAsync(renderer: THREE.WebGLRenderer) {
   const anyR = renderer as any;
   if (anyR.__azrGuarded || typeof anyR.compileAsync !== 'function') return;
@@ -205,12 +222,13 @@ export function guardCompileAsync(renderer: THREE.WebGLRenderer) {
     if (gpuFailure(renderer)) { void p.catch(() => undefined); return Promise.reject(new Error('[gpu] ' + gpuFailure(renderer))); }
     return new Promise((resolve, reject) => {
       // 只算主執行緒真的空著在等的時間：同一頁其他地方的同步編譯把整頁卡住幾十秒時（冷快取常見），那段不算，避免誤判逾時
-      let waited = 0, last = performance.now(), done = false;
+      let waited = 0, last = performance.now(), done = false, linkChecked = false;
       const tick = () => {
         if (done) return;
         const now = performance.now(), d = now - last; last = now; if (d < 2000) waited += d;
         const why = gpuFailure(renderer) || (renderer.getContext().isContextLost() ? 'lost' : null);
         if (why) { done = true; markGpuFailure(renderer, why); reject(new Error('[gpu] ' + why)); return; }
+        if (waited > LINK_CHECK_MS && !linkChecked) { linkChecked = true; settleByLinkStatus(renderer); }
         if (waited > COMPILE_TIMEOUT_MS) { done = true; markGpuFailure(renderer, 'timeout'); reject(new Error('[gpu] compileAsync timeout')); return; }
         setTimeout(tick, 250);
       };
