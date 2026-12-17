@@ -1856,14 +1856,28 @@ void temporalUpscale(`);
           if (!m || !target || !mats.has(m)) continue;
           const sc1 = new THREE.Scene(), me = new THREE.Mesh(geo, m); me.frustumCulled = false; sc1.add(me);
           this.renderer.setRenderTarget(target); ps.push(r.compileAsync(sc1, cam));
+          if (SEQ_COMPILE) { this.renderer.setRenderTarget(prev); await Promise.all(ps); ps.length = 0; await waitAllPrograms(this.renderer, 900000); }
           scene.children.filter((o: any) => o.material === m).forEach((o) => scene.remove(o));
         }
       }
-      this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
-      if (screenMats) { scene.clear(); for (const m of screenMats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); } }
-      this.renderer.setRenderTarget(null); ps.push(r.compileAsync(scene, cam));
-      this.renderer.setRenderTarget(prev);
-      await Promise.all(ps);
+      if (SEQ_COMPILE) {
+        // 診斷 ?seqcompile=1（12-18 整合 thread 建議）：一次只送一支程式給驅動，等它回報編完才送下一支（不讓幾支大著色器同時在驅動裡編）
+        await Promise.all(ps); ps.length = 0;
+        const jobs: [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] = [];
+        for (const o of scene.children as any[]) jobs.push([o.material, rt]);
+        if (screenMats) for (const m of screenMats) jobs.push([m, null]); else for (const o of scene.children as any[]) jobs.push([o.material, null]);
+        for (const [m, target] of jobs) {
+          const sc1 = new THREE.Scene(), me = new THREE.Mesh(geo, m); me.frustumCulled = false; sc1.add(me);
+          this.renderer.setRenderTarget(target); const p1 = r.compileAsync(sc1, cam); this.renderer.setRenderTarget(prev);
+          await p1; await waitAllPrograms(this.renderer, lean ? 900000 : 60000);
+        }
+      } else {
+        this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
+        if (screenMats) { scene.clear(); for (const m of screenMats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); } }
+        this.renderer.setRenderTarget(null); ps.push(r.compileAsync(scene, cam));
+        this.renderer.setRenderTarget(prev);
+        await Promise.all(ps);
+      }
     } catch (e) { console.warn('[vol compileAsync]', e); }
     finally { this.renderer.setRenderTarget(prev); rt.dispose(); geo.dispose(); }
     // 46.27：three 的 compileAsync 只等「材質最後一次編的那個版本」：同一個材質先編畫到暫存畫面、再編畫到螢幕，
@@ -2474,6 +2488,7 @@ function cloudGate(c: THREE.Vector3, p: THREE.Vector3, base: number, top: number
 }
 
 const TRACE_ON = typeof location !== 'undefined' && /[?&]trace=1/.test(location.search);
+const SEQ_COMPILE = typeof location !== 'undefined' && /[?&]seqcompile=1(?:&|$)/.test(location.search);
 /** 程式版本簽章：three 的 cacheKey（define 等）＋原始碼長度與雜湊 */
 function progSig(r: THREE.WebGLRenderer, m: any): string {
   try {
