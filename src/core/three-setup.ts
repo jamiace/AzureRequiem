@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import '../debug/shaderSalt';      // 診斷 ?shadersalt=N：量真正的冷開（見該檔）
 /**
  * Three.js r170 的相容設定。必須是 main.ts 的第一個匯入，在任何顏色被建立之前執行。
  * 這個專案的顏色、霧與光源一直是自己做 sRGB → 線性的換算（convertSRGBToLinear），
