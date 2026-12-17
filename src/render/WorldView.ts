@@ -4,6 +4,7 @@ import { gpuPass } from './GpuCapture';
 import { BLAST_BRIGHTNESS, BLAST_LIGHT, BLAST_LIGHT_GLSL, HORIZON_GLSL } from './BlastLight';
 import { loadNightGalaxy, NIGHT_SKY, NIGHT_SKY_GLSL } from './NightSky';
 import { solarLighting } from './AtmosphereCycle';
+import { SKY_MOOD } from './skyMood';
 import { skyBlend, sceneLights, moonLight, skinFill, envParams, aircraftNight, AMB_K, SUN_K, type SkyPreset } from './skyLight';
 import type { WeatherId } from './AtmosphereCycle';
 import * as THREE from 'three';
@@ -2455,8 +2456,10 @@ export class WorldView {
     // 光源與霧的顏色以線性色彩設定（畫面輸出為 sRGB）
     // 46.64：日光、天光的值由 skyLight.sceneLights 算（測試用同一個函式）；天光的顏色帶地平線暖色（和環境反射圖同一個）
     const L = sceneLights(w, this.sunDir.y, this.skyGlow), dim = L.dim;
-    this.sun.color.copy(L.sunCol); this.sun.intensity = L.sunI; this.sunBaseI = this.sun.intensity; this.sunBaseCol.copy(this.sun.color);
-    this.hemi.intensity = L.hemiI; this.hemi.color.copy(L.hemiSky); this.hemi.groundColor.copy(L.hemiGround);
+    // 雲型 v2 第十九輪【提案】：晴天樣貌（skyMood.ts）的日光倍率——薄雲舒適晴天、霾晴的陽光較弱，散射到天空光補回一部分
+    const mk = SKY_MOOD.sunK;
+    this.sun.color.copy(L.sunCol); this.sun.intensity = L.sunI * mk; this.sunBaseI = this.sun.intensity; this.sunBaseCol.copy(this.sun.color);
+    this.hemi.intensity = L.hemiI * (1 + 0.6 * (1 - mk)); this.hemi.color.copy(L.hemiSky); this.hemi.groundColor.copy(L.hemiGround);
     this.lightDir.copy(this.sunDir);      // 第 45.22 版：直射光的方向（夜裡改成月亮，見 transitionWeather）
     for (const k of ['top', 'horizon', 'bottom'] as const) (this.skyUniforms[k].value as THREE.Color).multiplyScalar(dim);      // 一般立體雲模式的天空也暗一些
     // 地形與海面不經過色調對應：直射光加強、環境光減弱後，用材質亮度補償，讓「平地在陽光下」的亮度與原本相同，
