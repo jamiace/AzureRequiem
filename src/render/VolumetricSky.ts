@@ -1160,7 +1160,7 @@ void temporalUpscale(`);
   vec4 botF = (1.0 - lwTop) * 0.14 * max(0.0, uTopFrac - uCloudBasePad);
   // The underside hangs lower under wet, thick patches, with smaller relief than the towers above.
   float belly = smoothstep(0.26, 0.79, 0.44 * twR + 0.28 * lwBlur.x + 0.28 * twH)
-    * smoothstep(0.26, 0.73, localWeather.x);
+    * smoothstep(0.26, 0.73, mix(localWeather.x, max(lwTopB.x * 0.8, localWeather.x * 0.5), uCloudV2));
   botF.x += uCloudBasePad * (1.0 - 0.87 * belly * uCloudTowerForm.w);
   // 雲型 v2【提案】（導演 12-15：往下的延伸變形太保守，遠看還是一整個平面）：
   //   大雲（dev）與雲塔的雲底往下垂，最多垂到雲層最底下（lowFt）→ 一朵大雲是從低空一路連到高空的一整塊；小雲維持一般雲底。
@@ -1171,7 +1171,7 @@ void temporalUpscale(`);
   //   ② 雲底再加約 400 公尺一塊的起伏（bump，上下各約 10%），雲底不是平滑的一張面
   float gap = max(0.0, uBaseFrac - uCloudBasePad);
   float baseVar = textureLod(localWeatherTexture, tw0 * 3.1 + localWeatherOffset * 0.9 + vec2(0.71, 0.13), 1.5).g;
-  float bump = textureLod(localWeatherTexture, mat2(0.6, -0.8, 0.8, 0.6) * tw0 * 9.0 + localWeatherOffset + vec2(0.37, 0.52), 0.5).r;
+  float bump = textureLod(localWeatherTexture, mat2(0.6, -0.8, 0.8, 0.6) * tw0 * 9.0 + localWeatherOffset + vec2(0.37, 0.52), 2.5).r;
   // 第五輪（導演：雲層底部還是一片平，查出原因）：原因是一般的雲（不是大雲、不是雲塔）雲底全都在同一個高度（晴天 9,000 ft），
   //   遠看時同高度的雲底連成一條水平線。改成一般的雲雲底也依區域分布在 9,000 ft 往下約一半的範圍（約 5,500～9,000 ft）
   float spread = smoothstep(0.25, 0.8, textureLod(localWeatherTexture, mat2(0.31, 0.95, -0.95, 0.31) * tw0 * 1.7 + localWeatherOffset * 0.7 + vec2(0.19, 0.64), 3.0).b);
@@ -1184,8 +1184,8 @@ void temporalUpscale(`);
   //   密度切片的高度分布（晴天）：6,000 ft 以下幾乎沒有雲，到 6,000 ft 突然出現（0.6% → 2.8%），雲底整排停在同一個高度。
   //   原因是這裡的規則：一般的雲雲底＝9,000 ft 往下「垂」，垂的量 hang 被做成平滑飽和、最多 60%，而且大多數的雲 hang 都在差不多的值 → 雲底擠在約 6,000 ft。
   //   改成：每一區的雲底在雲層底（3,000 ft）到一般雲底（9,000 ft）之間「平均分布」（天氣圖 b 通道，中位數約 0.5），不再擠在同一高度【提案】
-  hang = max(hang, 0.95 * smoothstep(0.15, 0.85, textureLod(localWeatherTexture, mat2(0.74, 0.67, -0.67, 0.74) * tw0 * 2.2 + localWeatherOffset * 2.2 + vec2(0.58, 0.27), 2.0).b));
-  float botV2 = (1.0 - lwTop.x) * 0.14 * max(0.0, uTopFrac - uBaseFrac) + uBaseFrac
+  hang = max(hang, 0.95 * smoothstep(0.15, 0.85, textureLod(localWeatherTexture, mat2(0.74, 0.67, -0.67, 0.74) * tw0 * 2.2 + localWeatherOffset * 2.2 + vec2(0.58, 0.27), 3.5).b));
+  float botV2 = (1.0 - lwTopB.x) * 0.14 * max(0.0, uTopFrac - uBaseFrac) + uBaseFrac
     - gap * hang + (bump - 0.5) * 0.2 * gap * mix(0.5, 1.0, smoothstep(0.0, 0.2, hang + belly * 0.3)) - uCloudBasePad * 0.87 * belly * uCloudTowerForm.w;
   botF.x = mix(botF.x, max(uCloudBasePad + gap * 0.15 * bump, botV2), uCloudV2);
   // 零星低空積雲（導演 12-15 選）：雲底也各自不同（雲層底往上 5%～35%），不和其他朵對齊
@@ -1203,8 +1203,11 @@ void temporalUpscale(`);
   //   改成：雲頂高度只用平滑的量（厚度以一般雲底為基準、覆蓋率用模糊 3.5 階的圖、拿掉 turret 與雲頂起伏），雲頂細節只交給 3D 雜訊切；
   //   雲底的細碎起伏照舊（只影響雲底），但 lobeB 從第 0 階改第 2 階（第 0 階拉成垂下的細鬚）。botSm＝加雲底起伏之前的雲底，給雲頂外形用
   float botSm = botF.x;
-  float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 0.5).r;
-  float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 2.0).g;
+  // 第三十二輪（1aec8e7 實拍：雲底往下垂一條條細長觸手，斜下看最明顯）：同第三十一輪的道理用在雲底——雲底高度被約 0.2～1 km 的細圖帶著上下 1～2 km，
+  //   就是一根根往下的細柱。雲底的各種起伏（lobeA/lobeB、hang 分布、b3 斜切、bump、belly、雲底基準的覆蓋率）改用模糊 1.5～2.5 階的圖：
+  //   起伏的量不變，但每團寬度約大 3～6 倍，變成往下鼓的圓肚，不是觸手。雲底高度分布仍分散（切片 10/50/90%：1.7/2.7/4.1 km）
+  float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 3.0).r;
+  float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 4.0).g;
   // 第十六輪（導演 12-16 13:40：雲底有凹凸了，但要更激進；雲本來各種形狀，沒道理上面起伏大、底部起伏小）：雲底起伏加到和雲頂同一個量級——大塊雲上下約 ±2 km、一般雲 ±1 km【提案】
   float lobeAmp = mix(1.8, 3.6, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
   float lobe = smoothstep(0.15, 0.7, lobeA) * 0.75 + smoothstep(0.05, 0.6, lobeB) * 0.35 - 0.55;      // 約 −0.55～+0.55
@@ -1218,8 +1221,8 @@ void temporalUpscale(`);
   {
     float bz = clamp((weather.heightFraction.x - botF.x) * layerKm, -2.0, 4.0);      // 離 2D 雲底多高（km）
     vec2 bq = tw0 * 4.0 + localWeatherOffset * 4.0;      // 天氣圖一個週期約 35 km，用模糊一點的層級 → 團塊約 1.5～4 km（不是細碎的顆粒）
-    float b3 = textureLod(localWeatherTexture, mat2(0.8, 0.6, -0.6, 0.8) * bq + vec2(0.05, -0.03) * bz + vec2(0.23, 0.61), 2.5).r * 0.5
-      + textureLod(localWeatherTexture, mat2(0.28, -0.96, 0.96, 0.28) * bq * 1.7 + vec2(-0.04, 0.07) * bz + vec2(0.77, 0.35), 2.0).g * 0.5;
+    float b3 = textureLod(localWeatherTexture, mat2(0.8, 0.6, -0.6, 0.8) * bq + vec2(0.05, -0.03) * bz + vec2(0.23, 0.61), 3.5).r * 0.5
+      + textureLod(localWeatherTexture, mat2(0.28, -0.96, 0.96, 0.28) * bq * 1.7 + vec2(-0.04, 0.07) * bz + vec2(0.77, 0.35), 3.0).g * 0.5;
     float b3n = smoothstep(0.03, 0.45, b3) * 2.0 - 1.0;      // 依實際分布約正負各半（同 n3）
     float b3Amp = uCloudMood.y * mix(0.9, 1.6, max(massK, smoothstep(0.05, 0.5, tower))) / layerKm;
     float b3d = b3Amp * b3n;      // 正＝雲底往下凸，負＝往上縮（缺口）
