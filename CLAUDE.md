@@ -48,6 +48,12 @@
 1. 改程式，`npm test`；colaudit-test 每次都跑。「多數戰鬥在 15 分鐘內分出勝負」從 45.68 起就失敗，不算回歸。
 2. `src\version.ts` 版號 +0.01（不管改多小；同一次交付內重建不再加），`node build.mjs`。
 3. 從 worktree 的 `dist` 直接上傳（不再複製到 `D:\GitHub` 底下）；`python -I tools/store-check.py` 必須通過。
+3.5 **冷快取首開關卡（導演 2026-12-17，47.11 起每一版，沒通過不准上線）**：在 ROG 用全新的 Chrome 設定檔（沒有著色器快取），開一般可見的前景視窗（不是 headless），用 `?trace=1` 從開頁面一路跑到雲畫出來；預覽器（`?cloudview=1`）與一般遊戲都要跑。
+   - 全程最長那一幀必須 **15 秒以下**（Chrome GPU 看門狗約 40 秒就會重啟顯示卡；47.10 第一格 36 秒，在導演電腦上被重啟）。
+   - 不得有 `RESULT_CODE_HUNG`、`webglcontextlost`，也不得有 GPU 程序重啟紀錄（看 chrome://gpu 的 log 與 console）。
+   - 回報時寫出最長那一幀的秒數、它算在哪個材質，以及測試條件（視窗大小、設定檔是新的）。
+   - 畫面上的等待說明必須跟這次實測的數字一致，不能留舊數字。
+   - 冷開一律在網址加 `&shadersalt=rand`（每次開頁換一個鹽值，Chrome 與顯示卡驅動兩層著色器快取都不命中）：只換新設定檔時，驅動的全域快取還在，量到的不是玩家第一次開新版的冷開（ROG 實測 47.11 候選：驅動冷 64 秒＋被殺，驅動有快取 13 秒）。salt 模式下的 FPS 不能當效能數據。
 3.6 **畫面關卡（導演 2026-12-18：「你能不能再也不要犯這種低級問題?」；畫面看得到的改動每一版都要，沒通過不准上線）**：本機建置用 `node tools/visual-gate.mjs <dist> D:/Azure_Requiem`（版號從建置讀） 在 ROG 拍低空（約 1,000 ft）、中空（約 10,000 ft）、高空（約 30,000 ft）各一張近景（往下 35°）與一張往地平線看的遠景，預覽器（`?cloudview=1`）與一般遊戲各一組共 12 張，存在 `D:\azr_store\visual_gate\<版號>\`。逐張照第 1、5 節的導演規則與常識看，至少查：接縫、斷層、空白帶、疏密不一、虛線斷點、黑色或全白、新舊混雜；夜間關卡有夜景的也要拍。把 `checklist.md` 每一列的「結果」填「通過」或「不通過」、說明欄寫看到什麼（不能空）。`python -I tools/visual-gate-check.py <版號>` 全部通過才放行；回報逐張寫結果。
 3.7 **回歸對照關卡（導演 2026-12-18：「我只解決新問題，不想看見舊的東西也冒出問題」；每一版都要，沒通過不准上線）**：`tools/regress-cams.json` 是固定機位（D01、D02、D03 A／B、低中高空、白天與夜間、各關自己的天氣時刻、預覽器；每個機位記位置、方向、時刻、亂數種子，天氣與雲的樣貌固定）。上線前用同一個 Chrome 設定檔各拍一次線上版與新版：`node tools/regress-shoot.mjs https://acehighlander.com/azure_requiem/ D:/azr_store/regress/<新版號>/old`、`node tools/regress-shoot.mjs <dist> D:/azr_store/regress/<新版號>/new D:/Azure_Requiem`。先寫好這版刻意改的清單 `D:\azr_store\regress\<新版號>\expected.json`（哪幾張、畫面哪一區、預期怎麼變），再 `python -I tools/regress-compare.py <old> <new> D:/azr_store/regress/<新版號>/cmp --expected <expected.json>` 產生並排圖、差異熱圖與 `report.md`。清單外有差異一律「不通過」，先查清楚；清單內的「待檢查」要人看並排圖改成「通過」或「不通過」並寫說明。`python -I tools/regress-check.py <cmp>` 全部通過才放行；回報逐張寫結果。
 3.8 上傳前一律跑總關卡 `python -I tools/predeploy-gate.py <版號> --cold <預覽器冷開紀錄> <一般遊戲冷開紀錄>`（store-check、冷開、畫面、回歸四道），結束碼不是 0 就不准上傳。目前上傳是手動（r2put），這一步靠流程，不是上傳腳本自動擋。
