@@ -279,6 +279,29 @@ export function lodifyTextures(src0: string, lod0: string[], extra: Record<strin
   return { src: out, count };
 }
 
+/** 12-17：大氣函式把查表當參數傳（sampler 參數）。ANGLE 的 D3D 轉譯會把它變成「取樣器陣列＋索引」，在步進迴圈裡索引不是常數，
+ *  D3D 編譯器只好把整個迴圈展開（X3577 警告），雲著色器因此要編一兩分鐘。傳進去的一律就是同名的全域查表，
+ *  所以把這些參數拿掉、函式直接讀全域查表，計算結果完全相同。回傳 { src, count }，count＝拿掉的參數加引數個數 */
+export function deparamSamplers(src0: string) {
+  let s = src0, count = 0;
+  const rep = (re: RegExp, to: string) => { count += (s.match(re) || []).length; s = s.replace(re, to); };
+  // 只給 higher_order 用的單一查表 GetScattering：參數拿掉，函式內改讀 higher_order_scattering_texture
+  const hk = '#ifdef HAS_HIGHER_ORDER_SCATTERING_TEXTURE\nIrradianceSpectrum GetScattering(';
+  const hi = s.indexOf(hk);
+  if (hi >= 0) {
+    const he = s.indexOf('#endif', hi);
+    let blk = s.slice(hi, he);
+    const b2 = blk.replace(/const ReducedScatteringTexture scattering_texture,\s*/, '').replace(/\btexture\(scattering_texture,|\btextureLod\(scattering_texture,/g, (m) => m.replace('scattering_texture', 'higher_order_scattering_texture'));
+    if (b2 !== blk) { count++; s = s.slice(0, hi) + b2 + s.slice(he); }
+    rep(/(GetScattering\(\s*atmosphere,\s*)higher_order_scattering_texture,\s*/g, '$1');
+  }
+  rep(/const ReducedScatteringTexture scattering_texture,\s*const ReducedScatteringTexture single_mie_scattering_texture,\s*/g, '');
+  rep(/const TransmittanceTexture transmittance_texture,\s*/g, '');
+  rep(/const IrradianceTexture irradiance_texture,\s*/g, '');
+  rep(/(?<![(\w])scattering_texture,\s*single_mie_scattering_texture,\s*/g, '');
+  rep(/(?<![(\w])(transmittance_texture|irradiance_texture),\s*/g, '');
+  return { src: s, count };
+}
 function tex3d(bin: Uint8Array, w: number, h: number, d: number, linear: boolean) {
   const t = new THREE.Data3DTexture(bin, w, h, d);
   t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType;
@@ -1348,8 +1371,9 @@ void temporalUpscale(`);
       for (const m of [clouds.cloudsPass && clouds.cloudsPass.currentMaterial, clouds.shadowPass && clouds.shadowPass.currentMaterial]) {
         if (!m || typeof m.fragmentShader !== 'string') continue;
         const r = lodifyTextures(m.fragmentShader, lod0);
-        m.fragmentShader = r.src; m.needsUpdate = true;
-        console.log('[vol] textureLod ' + r.count + ' 處');
+        const d = deparamSamplers(r.src);
+        m.fragmentShader = d.src; m.needsUpdate = true;
+        console.log('[vol] textureLod ' + r.count + ' 處，查表參數拿掉 ' + d.count + ' 處');
       }
     }
     // 第 43.25 版：天候決定雲的日光與漫射光（只改雲本身的著色器；雲影不受影響）

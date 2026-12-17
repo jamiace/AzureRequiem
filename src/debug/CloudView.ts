@@ -114,27 +114,29 @@ export function installCloudView(g: any) {
   let ready = false, okRun = 0, lastNow = performance.now(), regen = 0, regenBusy = false, blackRuns = 0;
   const px = new Uint8Array(4);
   // 天空亮度要在遊戲把這一格畫到螢幕「之後」立刻讀（畫面緩衝不保留，換到下一個 requestAnimationFrame 讀到的可能是清空的黑）
-  let lastLum = -1;
+  let lastLum = -1, wantLum = false;      // 只在需要檢查時才讀（readPixels 會同步等顯示卡，平常每格讀會卡）
   const origRender = R.render.bind(R);
   R.render = (sc: any, cam: any) => {
     origRender(sc, cam);
-    if (ready || R.getRenderTarget() !== null) return;
+    if (ready || !wantLum || R.getRenderTarget() !== null) return;
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight; let sum = 0;
     for (let i = 0; i < 5; i++) { gl.readPixels(Math.floor(W * (0.1 + 0.2 * i)), Math.floor(H * 0.92), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sum += px[0] + px[1] + px[2]; }
     lastLum = sum / 15;      // 同一格裡最後一次畫到螢幕的結果
   };
-  const skyLum = () => lastLum;
+  const skyLum = () => { const v = lastLum; lastLum = -1; return v; };
   // 顯示卡當掉（Chrome 的 GPU 看門狗把卡太久的顯示卡程序重啟）：畫面會變黑且救不回來，直接講清楚
   let lost = false;
-  R.domElement.addEventListener('webglcontextlost', () => { lost = true; console.warn('[cloudview] webgl context lost'); }, false);
+  R.domElement.addEventListener('webglcontextlost', () => { lost = true; g.cloudViewDead = true; console.warn('[cloudview] webgl context lost'); }, false);
   const checkReady = (v: any) => {
     const now = performance.now(), dt = now - lastNow; lastNow = now;
     fc.vel.set(0, 0, 0); fc.pos.set(0, 3048, 0); fc.pitch = 0;      // 檢查期間鏡頭固定平視（畫面上方是天空）
     const sec = Math.floor((now - t0) / 1000);
     okRun = dt < 200 ? okRun + 1 : 0;
     let msg = `體積雲預覽器：顯示卡正在編譯雲、天空與海面的著色器　${sec} 秒\n這段畫面可能會停住幾分鐘（只有換版本後第一次開才會），請不要關掉`;
+    wantLum = okRun >= 89 && !regenBusy;
     if (okRun >= 90 && !regenBusy) {
       const lum = skyLum();
+      if (lum < 0) { box.textContent = `體積雲預覽器：檢查畫面　${sec} 秒`; return; }
       if (lum > 25) { ready = true; R.render = origRender; cover.remove(); bar.remove(); console.info('[cloudview] ready', sec, 's sky', lum.toFixed(0)); return; }
       if (++blackRuns > 60) {
         blackRuns = 0;
@@ -154,7 +156,7 @@ export function installCloudView(g: any) {
     grid.position.set(Math.round(fc.pos.x / 10000) * 10000, 0, Math.round(fc.pos.z / 10000) * 10000);
     const v = g.vol;
     if (lost || gl.isContextLost()) {
-      lost = true;
+      lost = true; g.cloudViewDead = true;
       if (cover.isConnected === false) document.body.appendChild(cover);
       bar.style.display = 'none';
       box.textContent = `體積雲預覽器：顯示卡當掉了（瀏覽器判定顯示卡卡太久，把它重新啟動），畫面已經無法恢復。\n請重新整理頁面。若一直發生請截這個畫面給我`;

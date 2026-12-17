@@ -705,6 +705,7 @@ class Game implements GameApi {
   cloudView = false; private cloudAdopted = false;
   /** 預覽器：雲的著色器在背景平行編譯完（CloudView 顯示進度）才開始畫雲；先畫的話第一格要當場編譯，整個頁面停住沒有反應 */
   cloudVolGo = false;
+  cloudViewDead = false;
   private startCloudView() {
     this.cloudView = true;
     this.settings.clouds = 'volumetric';
@@ -2056,6 +2057,7 @@ class Game implements GameApi {
   private paceRaf = 0; private paceEnd = 0; private paceSince = 1e9; private paceWin = 1e9; private paceWinPrev = 1e9; private paceWinN = 0;
   private loop = (tms: number) => {
     requestAnimationFrame(this.loop);
+    if (this.cloudViewDead) return;      // 體積雲預覽器：顯示卡被重啟過就不再畫（恢復後 three 會把所有大著色器重編一次，又卡兩三分鐘、常再被殺），請使用者重新整理
     // 螢幕更新間隔：取最近看到的最小值（偶爾慢慢往上漂，換螢幕後能重新量）
     //   每 240 次回呼取一次最小間隔；兩段取小的（約 1～8 秒的範圍）。整段都沒有「沒畫、直接跳過」的回呼時量不到，估計值會變大，節拍器就暫時不作用
     if (this.paceRaf) { const d = tms - this.paceRaf; if (d > 2 && d < this.paceWin) this.paceWin = d; if (++this.paceWinN >= 240) { this.paceTick = Math.min(this.paceWin, this.paceWinPrev); this.paceWinPrev = this.paceWin; this.paceWin = 1e9; this.paceWinN = 0; } else if (d > 2 && d < this.paceTick) this.paceTick = d; }
