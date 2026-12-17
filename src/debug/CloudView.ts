@@ -76,7 +76,7 @@ export function installCloudView(g: any) {
 
   // ---- 載入進度：實際完成的量，不是時間動畫
   const t0 = performance.now(), R = g.renderer, gl = R.getContext(), khr = !!R.extensions.get('KHR_parallel_shader_compile');
-  let stage: 'init' | 'compile' | 'draw' = 'init', p0 = ((R.info as any).programs || []).length, compileDone = false, drawT = 0, shown = 0;
+  let goT = 1e9; let stage: 'init' | 'compile' | 'draw' = 'init', p0 = ((R.info as any).programs || []).length, compileDone = false, drawT = 0, shown = 0;
   const setPct = (p: number) => { shown = Math.max(shown, Math.min(100, p)); fill.style.width = shown.toFixed(1) + '%'; bar.style.top = (box.offsetTop + box.offsetHeight + 8) + 'px'; };      // 進度條放在文字下面（不壓到第二行）
   const progs = () => { const list: any[] = (R.info as any).programs || []; let total = 0, done = 0; for (let k = p0; k < list.length; k++) { const pr = list[k]; if (!pr || !pr.program) continue; total++; if (!khr || gl.getProgramParameter(pr.program, 0x91B1)) done++; } return { total, done }; };
   const loading = (v: any) => {
@@ -103,7 +103,7 @@ export function installCloudView(g: any) {
     }
     setPct(97);
     box.textContent = `體積雲預覽器：顯示卡正在編譯雲本身的著色器　${sec} 秒\n這一步畫面會完全停住，ROG 實測約 3 分鐘，請不要關掉；只有換版本後第一次開才會`;
-    if (t - drawT >= 45) { setPct(100); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
+    if (t - drawT >= 45) { setPct(99); g.cloudVolGo = true; goT = t; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
   };
 
   const moodKeys = SKY_MOODS.map((m, i) => `${i < 9 ? i + 1 : i === 9 ? 0 : '-'} ${m.label}`).join('\n');
@@ -114,6 +114,8 @@ export function installCloudView(g: any) {
     grid.position.set(Math.round(fc.pos.x / 10000) * 10000, 0, Math.round(fc.pos.z / 10000) * 10000);
     const v = g.vol;
     if (!g.cloudVolGo) { loading(v); return; }
+    // 開始畫雲的那一格會整個停住（顯示卡在編譯）：說明文字留到雲真的畫出來、之後又順利跑了幾格才換成飛行資訊（原本一開始就換掉，導演看到的是網格加黑天空，以為壞了）
+    if (t - goT < 20) return;
     bar.style.display = 'none';
     const altM = fc.pos.y, sp = fc.vel.length();
     const fixed = (v as any).moodUrl ? (v as any).moodUrl.fixed : -1;
