@@ -10,17 +10,19 @@ if len(sys.argv) < 2 or not os.path.isfile(os.path.join(sys.argv[1], 'index.html
     sys.exit('用法：python -I tools/deploy-check.py <建置輸出資料夾（裡面要有 index.html）> [線上前綴=本機資料夾 ...]')
 NEW = 'https://acehighlander.com/azure_requiem/'
 OLD = 'https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/'
-CT = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript', 'json': 'application/json', 'wasm': 'application/wasm', 'ktx2': 'image/ktx2', 'png': 'image/png', 'jpg': 'image/jpeg', 'webp': 'image/webp', 'glb': 'model/gltf-binary', 'mp3': 'audio/mpeg', 'ico': 'image/x-icon'}
+CT = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript', 'json': 'application/json', 'wasm': 'application/wasm', 'ktx2': 'image/ktx2', 'png': 'image/png', 'jpg': 'image/jpeg', 'webp': 'image/webp', 'glb': 'model/gltf-binary', 'mp3': 'audio/mpeg', 'ico': 'image/x-icon', 'md': 'text/markdown; charset=utf-8'}
 IMG = ('png', 'jpg', 'jpeg', 'webp')
+SKIP = {'sim-test.cjs'}      # dist 裡給 npm test 用的檔，不上線
 roots = [('', sys.argv[1])] + [tuple(a.split('=', 1)) for a in sys.argv[2:]]
 files = {}      # 線上相對路徑 → 本機檔
 for pfx, root in roots:
     if os.path.isfile(root):
-        files[pfx] = root; continue
+        files.setdefault(pfx, root); continue
     for dp, _, fs in os.walk(root):
         for f in fs:
             rel = os.path.relpath(os.path.join(dp, f), root).replace('\\', '/')
-            files[(pfx.rstrip('/') + '/' + rel) if pfx else rel] = os.path.join(dp, f)
+            key = (pfx.rstrip('/') + '/' + rel) if pfx else rel
+            if key not in files and not (not pfx and rel in SKIP): files[key] = os.path.join(dp, f)      # 同一個線上路徑給了好幾個資料夾：前面的優先（和 desktop-manifest 一樣）
 
 def head(base, rel):
     url = base + '/'.join(urllib.parse.quote(s) for s in rel.split('/'))
