@@ -18,7 +18,7 @@ const NK_UP = { value: 1 }, NK_HIST = { value: 1 };
 const NK_SHSNAP = { value: 1 };
 /** 46.85：場景表面邊緣的雲改用依深度的雙邊加權＋不透明度上限（window.__azrFix.bil）；uNkProj = 投影矩陣的 [0][0]、[1][1] */
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
-import { patchPrimaryCloudMarch } from './cloudMarch';
+import { patchPrimaryCloudMarch, mergeOpticalDepthMarches } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
 import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
@@ -1452,6 +1452,13 @@ void temporalUpscale(`);
           if (kind === 'clouds') m.vertexShader = flattenCloudsVertex(m.vertexShader);
           Object.assign(m.uniforms, FLAT_UNIFORMS); m.needsUpdate = true;
         } catch (e) { console.error('平面世界：' + kind + ' 改不了', e); }
+      }
+      // 12-18（預覽器冷開第一格 26 秒、一般遊戲 12 秒，ROG 實測都算在雲第一次畫的那一格）：往太陽、核爆、月亮的三次光線步進合成一個迴圈，
+      //   D3D 編譯器展開的天氣取樣＋雲密度從四份變兩份。結果照原本（雲端逐像素比對）。?odm=0 回原本寫法比較
+      if (cm && typeof cm.fragmentShader === 'string' && !/[?&]odm=0(?:&|$)/.test(location.search)) {
+        const mo = mergeOpticalDepthMarches(cm.fragmentShader);
+        if (mo) { cm.fragmentShader = mo; cm.uniforms.uOdN = { value: 3 }; cm.needsUpdate = true; }
+        else console.warn('合併光線步進：找不到預期的結構，照原本寫法');
       }
     }
   }
