@@ -48,6 +48,11 @@
 1. 改程式，`npm test`；colaudit-test 每次都跑。「多數戰鬥在 15 分鐘內分出勝負」從 45.68 起就失敗，不算回歸。
 2. `src\version.ts` 版號 +0.01（不管改多小；同一次交付內重建不再加），`node build.mjs`。
 3. 從 worktree 的 `dist` 直接上傳（不再複製到 `D:\GitHub` 底下）；`python -I tools/store-check.py` 必須通過。
+3.5 **冷快取首開關卡（導演 2026-12-17，47.11 起每一版，沒通過不准上線）**：在 ROG 用全新的 Chrome 設定檔（沒有著色器快取），開一般可見的前景視窗（不是 headless），用 `?trace=1` 從開頁面一路跑到雲畫出來；預覽器（`?cloudview=1`）與一般遊戲都要跑。
+   - 全程最長那一幀必須 **15 秒以下**（Chrome GPU 看門狗約 40 秒就會重啟顯示卡；47.10 第一格 36 秒，在導演電腦上被重啟）。
+   - 不得有 `RESULT_CODE_HUNG`、`webglcontextlost`，也不得有 GPU 程序重啟紀錄（看 chrome://gpu 的 log 與 console）。
+   - 回報時寫出最長那一幀的秒數、它算在哪個材質，以及測試條件（視窗大小、設定檔是新的）。
+   - 畫面上的等待說明必須跟這次實測的數字一致，不能留舊數字。
 4. 用 `%TEMP%\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`assets_local\` 底下新加的檔傳到 R2：
    `r2 object put azure-requiem/<相對路徑> --file <檔> --remote --content-type <類型>`
    類型：html→`text/html; charset=utf-8`、js→`text/javascript`、json→`application/json`、wasm→`application/wasm`、ktx2→`image/ktx2`、png→`image/png`、jpg→`image/jpeg`、webp→`image/webp`、glb→`model/gltf-binary`、mp3→`audio/mpeg`、ico→`image/x-icon`、其他→`application/octet-stream`。`index.html` 加 `--cache-control "no-cache"`。
