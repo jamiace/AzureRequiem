@@ -1257,6 +1257,17 @@ void temporalUpscale(`);
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
         m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nuniform vec4 uCloudMood;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
+        // 12-17 導演：「為啥遠方的雲有些會變成黑色？（距離很遠才會這樣，拉近就不會了）」【推測，未實測】：
+        //   雲的大氣透視用 Bruneton 的 GetSkyRadianceToPoint（＝鏡頭到天頂的散射 − 透射 × 雲那點到天頂的散射）。
+        //   一百多公里外、高出地平線霧帶的雲塔頂，兩項幾乎相等，相減的誤差讓散射光掉到接近 0，但透射照樣把雲本身的亮度壓暗 → 一顆黑點。
+        //   距離 40 km 起，散射光至少保留「同方向天空亮度 ×（1 − 透射）」，近處完全不變
+        if (CLOUD_V2) {
+          const ap = 'color.rgb = color.rgb * transmittance + inscatter * color.a;';
+          if (m.fragmentShader.includes(ap)) m.fragmentShader = m.fragmentShader.replace(ap, `{ vec3 azT; vec3 azSky = GetSkyRadiance(cameraPosition * METER_TO_LENGTH_UNIT, normalize(frontPosition - cameraPosition), shadowLength * METER_TO_LENGTH_UNIT, sunDirection, azT);
+    inscatter = max(inscatter, azSky * (1.0 - transmittance) * smoothstep(40e3, 90e3, distance(frontPosition, cameraPosition))); }
+  ` + ap);
+          else console.warn('遠方雲變黑修正：找不到目標程式碼');
+        }
         // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
         //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
         if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(mix(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw), uCloudV2), vec4(mix(0.2, 0.45, uCloudV2)), vec4(mix(0.4, 0.85, uCloudV2)))');

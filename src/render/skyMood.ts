@@ -21,7 +21,8 @@ export const SKY_MOODS: SkyMood[] = [
   { key: 'veil',     label: '薄雲舒適晴天：高空一層薄紗，陽光柔和', w: { coverage: 0.22, tower: 0.2, cirrus: 8, cirrusExp: 0.8, sunK: 0.72, cloudSun: 0.8, haze: 0.55, skyLight: 0.58, skyGrey: 0.15 }, weight: 2 },
   { key: 'cirrus',   label: '卷雲晴天：低空幾乎沒雲、高空一絲絲卷雲', w: { coverage: 0.18, tower: 0.2, cirrus: 5, cirrusExp: 1.4 }, weight: 1.5 },
   { key: 'alto',     label: '高積雲晴天：中高空一片片魚鱗狀小雲', w: { coverage: 0.24, tower: 0.2, alto: 1.4 }, weight: 1.2 },
-  { key: 'clear',    label: '萬里無雲', w: { coverage: 0.13, tower: 0, cirrus: 0.2, haze: 0.25, aerial: 0.24 }, weight: 1.5, morning: 1.5 },
+  { key: 'clear',    label: '萬里無雲（近乎）：零星小朵淡積雲，任何方向幾十公里內都看得到幾朵',  // 12-17 導演：sky07 雲太少，萬里無雲也不可能幾十公里都沒雲 → 雲量 0.13 → 0.21、雲頂壓低成小朵
+    w: { coverage: 0.21, tower: 0, topFt: 11000, b3: 0.6, cirrus: 0.2, haze: 0.25, aerial: 0.24, towerForm: [0.35, 0.7, 0.0, 0.3] }, weight: 1.5, morning: 1.5 },
   { key: 'crisp',    label: '雨後清透：空氣很乾淨、遠處清楚、雲的輪廓銳利', w: { coverage: 0.36, tower: 0.8, haze: 0.15, aerial: 0.2 }, weight: 1.2 },
   { key: 'hazy',     label: '悶熱霾晴：遠處白茫茫、陽光稍弱', w: { coverage: 0.3, tower: 0.6, haze: 0.85, aerial: 0.42, sunK: 0.88, skyGrey: 0.1 }, weight: 1.2, afternoon: 1.3 },
   { key: 'broken',   label: '多雲時晴：雲很多、陽光從雲縫照下來', w: { coverage: 0.52, tower: 0.7, sunK: 0.95, towerForm: [0.7, 0.85, 0.02, 0.7] }, weight: 1.2 },
