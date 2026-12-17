@@ -1287,6 +1287,13 @@ void temporalUpscale(`);
           const key = 'MediaSample media = sampleMedia(weather, position, uv, mipLevel, jitter, sampleCount);';
           if (mv > 0 && m.fragmentShader.includes(key)) m.fragmentShader = m.fragmentShader.replace(key, key + ` { float azV = 1.0 - smoothstep(${(mv * 500).toFixed(1)}, ${(mv * 1000).toFixed(1)}, rayNearFar.x + rayDistance); media.extinction *= azV; media.scattering *= azV; }`);
         }
+        // 12-17 導演：「先把海整個拿掉，只看雲」。cloudlab 本來就不畫場景（海、島）；剩下的「海」是大氣裡的地球球面。
+        //   診斷用 ?noground=1：雲的光線不再停在地球表面（等於地球不擋雲），用來確認遠方切線是不是地球擋的（不給一般遊戲用）
+        if (/[?&]noground=1(?:&|$)/.test(location.search)) {
+          const gk = 'intersections.ground = rayIntersectsGround(cameraPosition, rayDirection);';
+          if (m.fragmentShader.includes(gk)) m.fragmentShader = m.fragmentShader.replace(gk, 'intersections.ground = false;');
+          else console.warn('noground：找不到目標程式碼');
+        }
         if (CLOUD_SCENE_OFF) {
           const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
           if (m.fragmentShader.includes(rs)) m.fragmentShader = m.fragmentShader.replace(rs, rs + '\n  rayDistanceToScene = 0.0;');
