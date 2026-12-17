@@ -739,7 +739,7 @@ class Game implements GameApi {
       void volumetric.init(force || !!this.settings.cloudForce).then(() => {
         if (volumetric.failed) { this.volDisabled = volumetric.failed; console.warn(volumetric.failed); }
         // 45.97（開機時驅動第一次畫雲卡 16 秒）：體積雲一準備好就在背景平行編譯（不等出擊預熱），讓顯示卡驅動有最多的時間在背景編好
-        else if (this.bootWarmNeeded() && !/[?&]earlyvol=0/.test(location.search)) void volumetric.compileAsync();
+        else if (this.bootWarmNeeded() && !this.cloudView && !/[?&]earlyvol=0/.test(location.search)) void volumetric.compileAsync();      // 預覽器自己照實際狀態預編（CloudView）
       });
     }, delay);
   }

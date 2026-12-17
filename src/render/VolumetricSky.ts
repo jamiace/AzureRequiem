@@ -1680,7 +1680,11 @@ void temporalUpscale(`);
    *   warmScene 的平行編譯編不到，第一次畫的那一格才同步編譯。這裡把雲物件身上找得到的所有 ShaderMaterial
    *   各掛在一個全螢幕三角形上，用 compileAsync（KHR_parallel_shader_compile）平行編譯：畫到暫存畫面、畫到螢幕兩種都編
    */
-  async compileAsync() {
+  /**
+   * lean（體積雲預覽器用）：ROG 冷快取實測，雲的著色器在 D3D 編一次約 95 秒。原本每個材質都編「畫到暫存畫面」與「畫到螢幕」兩種（色調對應的 define 不同＝兩個程式），
+   *   再加機身雲霧探針，等於把雲的大著色器編三次。lean 時只有最後畫到螢幕的後製步驟編螢幕版、沒有飛機就不編探針。一般遊戲照舊（不改預熱範圍）
+   */
+  async compileAsync(lean = false) {
     const r = this.renderer as any; if (!this.composer || typeof r.compileAsync !== 'function') return;
     // 46.25（ROG ?trace=1：讀取時 3～15 秒的凍結是後製合成的 EffectMaterial：雲第一次畫完才把 overlay、shadow 交給大氣效果，
     //   合成著色器多了 HAS_OVERLAY／HAS_SHADOW 又同步重編一次）：預編前先讓雲把這兩個交出去，編到的就是實際會用的版本
@@ -1707,6 +1711,14 @@ void temporalUpscale(`);
       for (const k of Object.keys(o)) { let v: any; try { v = o[k]; } catch { continue; } if (v && typeof v === 'object') walk(v, d + 1); }
     };
     walk(this.composer, 0); walk(this.clouds, 0); walk(this.aerial, 0); walk(this, 0);
+    let screenMats: Set<THREE.ShaderMaterial> | null = null;
+    if (lean) {
+      const all = new Set(mats); mats.clear(); seen.clear();
+      for (const p of ((this.composer as any)?.passes || []) as any[]) if (p && p.enabled !== false && p.renderToScreen) walk(p, 0);
+      for (const fp of [this.taa, this.fxaaPass] as any[]) if (fp && fp.enabled !== false && fp.renderToScreen) walk(fp, 0);
+      screenMats = new Set(mats); mats.clear(); for (const m of all) mats.add(m);
+      if (!screenMats.size) screenMats = null;      // 找不到畫到螢幕的步驟：照舊全部編兩種
+    }
     // 雲的材質有幾個 define 是畫的當下（onBeforeRender、copyCameraSettings）才依設定與攝影機打開（POWDER、GROUND_BOUNCE、PERSPECTIVE_CAMERA）：
     //   先照實際的狀態套好，編出來的才是實際會用的版本（ROG 實測：沒套時預編的版本用不到，第一格又同步重編一次）
     for (const m of mats as Set<any>) {
@@ -1716,7 +1728,7 @@ void temporalUpscale(`);
       try { m.copyCameraSettings(this.camera); if (typeof m.onBeforeRender === 'function') m.onBeforeRender(this.renderer, this.scene, this.camera, null, null, null); } catch (e) { console.warn('[vol compileAsync] prep', m.name, e); }
     }
     // 機身雲霧的位置探針是照雲的材質（含上面那些 define）產生的：也在這裡先建好、一起編
-    try { const cm: any = this.clouds?.cloudsPass?.currentMaterial; if (cm && this.mist.probe && this.buildProbe(cm) && this.mistProbeMat) mats.add(this.mistProbeMat as any); } catch (e) { console.warn('[vol compileAsync] probe', e); }
+    if (!lean) try { const cm: any = this.clouds?.cloudsPass?.currentMaterial; if (cm && this.mist.probe && this.buildProbe(cm) && this.mistProbeMat) mats.add(this.mistProbeMat as any); } catch (e) { console.warn('[vol compileAsync] probe', e); }
     if (!mats.size) return;
     const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), geo = new THREE.PlaneGeometry(2, 2);
     for (const m of mats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); }
@@ -1724,6 +1736,7 @@ void temporalUpscale(`);
     try {
       const ps: Promise<unknown>[] = [];
       this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
+      if (screenMats) { scene.clear(); for (const m of screenMats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); } }
       this.renderer.setRenderTarget(null); ps.push(r.compileAsync(scene, cam));
       this.renderer.setRenderTarget(prev);
       await Promise.all(ps);
@@ -1731,8 +1744,8 @@ void temporalUpscale(`);
     finally { this.renderer.setRenderTarget(prev); rt.dispose(); geo.dispose(); }
     // 46.27：three 的 compileAsync 只等「材質最後一次編的那個版本」：同一個材質先編畫到暫存畫面、再編畫到螢幕，
     //   第一個 promise 等到的其實是第二個版本，第一個版本可能還在驅動裡編。這裡把所有已建立的程式都等到編完（不阻塞，每 10 ms 問一次）
-    try { await waitAllPrograms(this.renderer, 60000); } catch (e) { console.warn('[vol compileAsync] wait', e); }
-    console.info('[vol compileAsync]', mats.size, 'materials', [...mats].map((m) => m.name || m.type).join(','));
+    try { await waitAllPrograms(this.renderer, lean ? 900000 : 60000); } catch (e) { console.warn('[vol compileAsync] wait', e); }
+    console.info('[vol compileAsync]', lean ? 'lean, screen ' + (screenMats ? screenMats.size : 'all') : '', mats.size, 'materials', [...mats].map((m) => m.name || m.type).join(','));
     if (TRACE_ON) { this.varSnap = new Map(); for (const m of mats) this.varSnap.set(m, progSig(this.renderer, m)); this.varFrames = 0; }
   }
   /** 46.27（?trace=1）：預編之後雲的材質又換成別的著色器版本（define 或原始碼變了）→ 印出差在哪 */

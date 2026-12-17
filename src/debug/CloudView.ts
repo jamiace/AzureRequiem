@@ -76,7 +76,7 @@ export function installCloudView(g: any) {
 
   // ---- 載入進度：實際完成的量，不是時間動畫
   const t0 = performance.now(), R = g.renderer, gl = R.getContext(), khr = !!R.extensions.get('KHR_parallel_shader_compile');
-  let stage: 'init' | 'compile' | 'draw' = 'init', p0 = 0, compileDone = false, drawT = 0, shown = 0;
+  let stage: 'init' | 'compile' | 'draw' = 'init', p0 = ((R.info as any).programs || []).length, compileDone = false, drawT = 0, shown = 0;
   const setPct = (p: number) => { shown = Math.max(shown, Math.min(100, p)); fill.style.width = shown.toFixed(1) + '%'; };
   const progs = () => { const list: any[] = (R.info as any).programs || []; let total = 0, done = 0; for (let k = p0; k < list.length; k++) { const pr = list[k]; if (!pr || !pr.program) continue; total++; if (!khr || gl.getProgramParameter(pr.program, 0x91B1)) done++; } return { total, done }; };
   const loading = (v: any) => {
@@ -87,8 +87,10 @@ export function installCloudView(g: any) {
       setPct(/載入雲/.test(st) ? 12 : /大氣/.test(st) ? 5 : 2);
       box.textContent = `體積雲預覽器：準備體積雲（${st.replace(/^體積雲：/, '') || '建立中'}）　${sec} 秒`;
       if (v?.ready) {
-        stage = 'compile'; p0 = ((R.info as any).programs || []).length;
-        void Promise.resolve(v.compileAsync()).catch((e: any) => console.warn('[cloudview] compile', e)).then(() => { compileDone = true; });
+        stage = 'compile';
+        // 先照實際畫雲時的狀態套好（地球曲率、線性輸出、合成步驟），預編的才是第一格會用的版本（47.06 冷快取：預編的版本用不到，第一格又同步編 96 秒）
+        try { v.setActive(true); } catch (e) { console.warn('[cloudview] setActive', e); }
+        void Promise.resolve(v.compileAsync(true)).catch((e: any) => console.warn('[cloudview] compile', e)).then(() => { compileDone = true; });
       }
       return;
     }
