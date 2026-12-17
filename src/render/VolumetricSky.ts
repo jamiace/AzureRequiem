@@ -924,6 +924,25 @@ void temporalUpscale(`);
         rm.needsUpdate = true;
       }
     } catch (e) { console.warn('雲影的 NaN 防護失敗', e); }
+    // 47.07（體積雲預覽器冷快取：Windows Chrome 第一次編雲的時間累積著色器要約 3 分鐘）：時間累積（雲、雲影的 resolve）讀的都是沒有 mipmap 的畫面，
+    //   texture() 和 textureLod(…, 0.0) 取到的值完全相同；但 texture() 要算導數，放在分支、迴圈裡時 D3D 的編譯器（FXC）得把分支攤平、迴圈展開才能編，
+    //   推測（未證實）這是編那麼久的原因。全部改成 textureLod(…, 0.0)，畫面不變
+    try {
+      const toLod = (src: string) => {
+        let out = '', i = 0;
+        for (;;) {
+          const j = src.indexOf('texture(', i);
+          if (j < 0) { out += src.slice(i); break; }
+          if (j > 0 && /[\w]/.test(src[j - 1])) { out += src.slice(i, j + 8); i = j + 8; continue; }
+          let k = j + 8, depth = 1;
+          for (; k < src.length && depth > 0; k++) { if (src[k] === '(') depth++; else if (src[k] === ')') depth--; }
+          out += src.slice(i, j) + 'textureLod(' + src.slice(j + 8, k - 1) + ', 0.0)'; i = k;
+        }
+        return out;
+      };
+      const sm2 = clouds.shadowPass && clouds.shadowPass.resolveMaterial;
+      for (const m of [clouds.cloudsPass.resolveMaterial, sm2]) if (m) { const n0 = (m.fragmentShader.match(/[^\w]texture\(/g) || []).length; m.fragmentShader = toLod(m.fragmentShader); m.needsUpdate = true; if (CLOUD_V2) console.info('[resolve textureLod]', m.name, n0); }
+    } catch (e) { console.warn('時間累積改 textureLod 失敗', e); }
     const h = 'vec4 heightScale = shapeAlteringFunction(weather.heightFraction, shapeAlteringBiases);';
     // 第 41.26 版：雲山。雲層的範圍往上延伸到 towerFt；一般的雲頂只到其中的 uTopFrac（原本的 topFt），
     //   另外用同一張天氣圖換一個大小與位置再取一次（幾公里到十幾公里一座），值高而且本來就有雲的地方往上隆起成山，
