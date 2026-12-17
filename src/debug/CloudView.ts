@@ -113,11 +113,20 @@ export function installCloudView(g: any) {
   // ---- 開始畫雲之後的檢查：連續 90 格每格都不到 0.2 秒（沒有還在編的著色器）＋畫面上方的天空不是黑的，才拿掉載入畫面、放行飛行
   let ready = false, okRun = 0, lastNow = performance.now(), regen = 0, regenBusy = false, blackRuns = 0;
   const px = new Uint8Array(4);
-  const skyLum = () => {
-    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight; let sum = 0; const prevRT = R.getRenderTarget(); R.setRenderTarget(null);      // 讀畫面本身（照 three 的狀態切換，不直接動 GL 綁定）
+  // 天空亮度要在遊戲把這一格畫到螢幕「之後」立刻讀（畫面緩衝不保留，換到下一個 requestAnimationFrame 讀到的可能是清空的黑）
+  let lastLum = -1;
+  const origRender = R.render.bind(R);
+  R.render = (sc: any, cam: any) => {
+    origRender(sc, cam);
+    if (ready || R.getRenderTarget() !== null) return;
+    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight; let sum = 0;
     for (let i = 0; i < 5; i++) { gl.readPixels(Math.floor(W * (0.1 + 0.2 * i)), Math.floor(H * 0.92), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sum += px[0] + px[1] + px[2]; }
-    R.setRenderTarget(prevRT); return sum / 15;
+    lastLum = sum / 15;      // 同一格裡最後一次畫到螢幕的結果
   };
+  const skyLum = () => lastLum;
+  // 顯示卡當掉（Chrome 的 GPU 看門狗把卡太久的顯示卡程序重啟）：畫面會變黑且救不回來，直接講清楚
+  let lost = false;
+  R.domElement.addEventListener('webglcontextlost', () => { lost = true; console.warn('[cloudview] webgl context lost'); }, false);
   const checkReady = (v: any) => {
     const now = performance.now(), dt = now - lastNow; lastNow = now;
     fc.vel.set(0, 0, 0); fc.pos.set(0, 3048, 0); fc.pitch = 0;      // 檢查期間鏡頭固定平視（畫面上方是天空）
@@ -126,7 +135,7 @@ export function installCloudView(g: any) {
     let msg = `體積雲預覽器：顯示卡正在編譯雲、天空與海面的著色器　${sec} 秒\n這段畫面可能會停住幾分鐘（只有換版本後第一次開才會），請不要關掉`;
     if (okRun >= 90 && !regenBusy) {
       const lum = skyLum();
-      if (lum > 25) { ready = true; cover.remove(); bar.remove(); console.info('[cloudview] ready', sec, 's sky', lum.toFixed(0)); return; }
+      if (lum > 25) { ready = true; R.render = origRender; cover.remove(); bar.remove(); console.info('[cloudview] ready', sec, 's sky', lum.toFixed(0)); return; }
       if (++blackRuns > 60) {
         blackRuns = 0;
         if (regen < 2) { regen++; regenBusy = true; okRun = 0; console.warn('[cloudview] sky black, regen atmosphere', regen); void v.regenAtmosphere().catch((e: any) => console.warn('[cloudview] regen', e)).finally(() => { regenBusy = false; }); }
@@ -144,6 +153,13 @@ export function installCloudView(g: any) {
     if (++t % 60 === 0) hideUi();
     grid.position.set(Math.round(fc.pos.x / 10000) * 10000, 0, Math.round(fc.pos.z / 10000) * 10000);
     const v = g.vol;
+    if (lost || gl.isContextLost()) {
+      lost = true;
+      if (cover.isConnected === false) document.body.appendChild(cover);
+      bar.style.display = 'none';
+      box.textContent = `體積雲預覽器：顯示卡當掉了（瀏覽器判定顯示卡卡太久，把它重新啟動），畫面已經無法恢復。\n請重新整理頁面。若一直發生請截這個畫面給我`;
+      return;
+    }
     if (!g.cloudVolGo) { loading(v); return; }
     if (!ready) { checkReady(v); return; }
     bar.style.display = 'none';

@@ -262,6 +262,23 @@ class ExposeToneEffect extends Effect {
   }
 }
 
+/** 12-17：雲／雲影著色器裡指定取樣器的 texture(name, …) 改成 textureLod(name, …, lod)（見呼叫處說明） */
+export const LOD0_SAMPLERS = ['stbnTexture', 'shapeTexture', 'shapeDetailTexture', 'shadowBuffer', 'transmittance_texture', 'scattering_texture', 'single_mie_scattering_texture', 'higher_order_scattering_texture', 'irradiance_texture'];
+export function lodifyTextures(src0: string, lod0: string[], extra: Record<string, string> = { turbulenceTexture: 'mipLevel' }) {
+  const src = src0.replace(/\btexture\(/g, '\u0001');
+  let out = '', count = 0;
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] !== '\u0001') { out += src[i]; continue; }
+    const nm = /^\s*(\w+)\s*,/.exec(src.slice(i + 1, i + 80));
+    const lod = nm ? (lod0.includes(nm[1]) ? '0.0' : extra[nm[1]] || '') : '';
+    if (!lod) { out += 'texture('; continue; }
+    let d = 1, j = i + 1;      // 找對應的右括號（巢狀的 texture( 也算一層）
+    for (; j < src.length && d > 0; j++) { if (src[j] === '(' || src[j] === '\u0001') d++; else if (src[j] === ')') d--; }
+    out += 'textureLod(' + lodifyTextures(src.slice(i + 1, j - 1).split('\u0001').join('texture('), lod0, extra).src + ', ' + lod + ')'; count++; i = j - 1;
+  }
+  return { src: out, count };
+}
+
 function tex3d(bin: Uint8Array, w: number, h: number, d: number, linear: boolean) {
   const t = new THREE.Data3DTexture(bin, w, h, d);
   t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType;
@@ -1319,6 +1336,19 @@ void temporalUpscale(`);
       }
     }
     if (n < 2) console.warn('雲的高度輪廓修改：只改到 ' + n + ' 個著色器');
+    // 12-17 編譯時間（雲型 v2）：Windows Chrome 的 D3D 編譯器遇到「迴圈裡用 texture()（自動算 mip）」會試著把整個步進迴圈展開（X3570 警告），
+    //   雲著色器冷編要 110～190 秒，前景視窗被 GPU 看門狗判定當掉 → 畫面黑掉（導演看到的黑天空、黑雲）。
+    //   改成明確指定 mip 的 textureLod：雲形狀、細節、雲影圖、大氣查表都沒有 mip，指定第 0 層結果完全相同；
+    //   亂流貼圖有 mip，改用該點原本就有的 mipLevel（與天氣圖同一層）【提案，畫面可能有極細微差異】。?lodfix=0 回原本寫法比較
+    if (CLOUD_V2 && !/[?&]lodfix=0(?:&|$)/.test(location.search)) {
+      const lod0 = LOD0_SAMPLERS;
+      for (const m of [clouds.cloudsPass && clouds.cloudsPass.currentMaterial, clouds.shadowPass && clouds.shadowPass.currentMaterial]) {
+        if (!m || typeof m.fragmentShader !== 'string') continue;
+        const r = lodifyTextures(m.fragmentShader, lod0);
+        m.fragmentShader = r.src; m.needsUpdate = true;
+        console.log('[vol] textureLod ' + r.count + ' 處');
+      }
+    }
     // 第 43.25 版：天候決定雲的日光與漫射光（只改雲本身的著色器；雲影不受影響）
     {
       const m = clouds.cloudsPass?.currentMaterial, sA = 'vec3 sunIrradiance = getCloudsSunSkyIrradiance(position, height, skyIrradiance);';
