@@ -703,6 +703,8 @@ class Game implements GameApi {
    *   時刻固定 13:00、晴天（晴天樣貌照遊戲輪換）；鏡頭是空拍機（FreeCamera）。畫面上的資訊與按鍵見 debug/CloudView.ts
    */
   cloudView = false; private cloudAdopted = false;
+  /** 預覽器：雲的著色器在背景平行編譯完（CloudView 顯示進度）才開始畫雲；先畫的話第一格要當場編譯，整個頁面停住沒有反應 */
+  cloudVolGo = false;
   private startCloudView() {
     this.cloudView = true;
     this.settings.clouds = 'volumetric';
@@ -1375,7 +1377,7 @@ class Game implements GameApi {
   private cloudsAtLaunch: string | null = null;
   private syncVol() {
     const clouds = this.sim && this.cloudsAtLaunch ? this.cloudsAtLaunch : this.settings.clouds;
-    const useVol = !!this.vol && this.vol.ready && !this.volDisabled && clouds !== 'classic';
+    const useVol = !!this.vol && this.vol.ready && !this.volDisabled && clouds !== 'classic' && (!this.cloudView || this.cloudVolGo);
     if (useVol !== this.volOn) { this.volOn = useVol; this.world.volumetric = useVol; this.vol!.setActive(useVol); }
   }
   private _fxw = new THREE.Vector3();

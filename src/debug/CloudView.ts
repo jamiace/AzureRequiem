@@ -8,11 +8,14 @@
  *   - 時刻固定 13:00、天氣晴（晴天 11 種樣貌照遊戲每 5～9 分鐘自動輪換，也可以用數字鍵固定一種）。
  *   - 畫面左上：高度（ft／公尺）、速度（km/h／節）、速度段、目前的雲樣貌。
  * 操作（空拍機原本的操作）：W／S 前後（沿視線）、A／D 平移、E／Q 升降、方向鍵或滑鼠轉視角（點畫面鎖定滑鼠）、V 切速度段、Shift ×4。
+ *   - 載入時顯示實際進度：體積雲準備（大氣查表、雲的貼圖）→ 雲的著色器在背景平行編譯（已編好／總數，KHR_parallel_shader_compile 查，頁面不會卡住）→ 第一次畫雲。
+ *   - 海平面畫網格（細線 1 km、粗線 10 km，跟著鏡頭移動，套地球曲率），看得出高度。
  *   預覽器另外加：N 在正前方引爆核彈、1～9／0／- 固定晴天樣貌、= 回到自動輪換、H 顯示／隱藏說明。
  */
 import * as THREE from 'three';
 import { SKY_MOODS } from '../render/skyMood';
 import { SPEED_STEPS, BASE_SPEED } from '../render/FreeCamera';
+import { setEarthCurve } from '../core/three-setup';
 
 const Q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 export const CLOUD_VIEW = Q.get('cloudview') === '1';
@@ -24,11 +27,28 @@ export function installCloudView(g: any) {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:12px;top:10px;z-index:99999;color:#fff;font:15px/1.45 "Noto Sans TC","Microsoft JhengHei",sans-serif;text-shadow:0 0 3px #000,0 0 6px #000;pointer-events:none;white-space:pre;visibility:visible';
   document.body.appendChild(box);
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;left:12px;top:40px;width:min(480px,70vw);height:6px;background:#1c2b3a;border-radius:3px;overflow:hidden;z-index:99999;visibility:visible';
+  const fill = document.createElement('div'); fill.style.cssText = 'height:100%;width:0;background:#f7c948;transition:width .2s'; bar.appendChild(fill);
+  document.body.appendChild(bar);
+
+  // 海平面網格（導演 12-17：要有線框或網格顯示海平面，才知道高度）：細線每 1 km（±20 km）、粗線每 10 km（±100 km）【提案】
+  const grid = new THREE.Group(); grid.name = 'cloudViewSeaGrid';
+  const mkLines = (step: number, half: number, color: number) => {
+    const pts: number[] = [];
+    for (let x = -half; x <= half; x += step) { pts.push(x, 0, -half, x, 0, half, -half, 0, x, half, 0, x); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const mat = new THREE.LineBasicMaterial({ color, fog: false }); setEarthCurve(mat, true);
+    const l = new THREE.LineSegments(geo, mat); l.frustumCulled = false; return l;
+  };
+  grid.add(mkLines(1000, 20000, 0x6f8fa8), mkLines(10000, 100000, 0xd8e8f4));
+  g.world.scene.add(grid);
 
   // 只留光源、鏡頭與核爆；其餘（地形、海、島、樹）每次繪製前藏起來
   const scene: THREE.Scene = g.world.scene;
   const keep = new Set<THREE.Object3D>();
   for (const n of g.nukes || []) if ((n as any).group) keep.add((n as any).group);
+  keep.add(grid);
   const prev = scene.onBeforeRender;
   scene.onBeforeRender = function (this: THREE.Scene, ...a: any[]) {
     for (const o of scene.children as THREE.Object3D[]) { if ((o as any).isLight || (o as any).isCamera || keep.has(o)) continue; o.visible = false; }
@@ -37,7 +57,7 @@ export function installCloudView(g: any) {
 
   // 遊戲的介面（開機畫面、選單、HUD 文字）藏起來
   const cv = g.renderer.domElement as HTMLCanvasElement;
-  const hideUi = () => { for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el === box || el === cv || el.contains(cv) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; el.style.visibility = 'hidden'; } };
+  const hideUi = () => { for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el === box || el === bar || el === cv || el.contains(cv) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; el.style.visibility = 'hidden'; } };
   hideUi();
 
   const fc = g.fc;
@@ -54,13 +74,45 @@ export function installCloudView(g: any) {
     if (d >= 1 && d <= SKY_MOODS.length) g.vol?.setSkyMood?.(d - 1);
   }, true);
 
+  // ---- 載入進度：實際完成的量，不是時間動畫
+  const t0 = performance.now(), R = g.renderer, gl = R.getContext(), khr = !!R.extensions.get('KHR_parallel_shader_compile');
+  let stage: 'init' | 'compile' | 'draw' = 'init', p0 = 0, compileDone = false, drawT = 0, shown = 0;
+  const setPct = (p: number) => { shown = Math.max(shown, Math.min(100, p)); fill.style.width = shown.toFixed(1) + '%'; };
+  const progs = () => { const list: any[] = (R.info as any).programs || []; let total = 0, done = 0; for (let k = p0; k < list.length; k++) { const pr = list[k]; if (!pr || !pr.program) continue; total++; if (!khr || gl.getProgramParameter(pr.program, 0x91B1)) done++; } return { total, done }; };
+  const loading = (v: any) => {
+    const sec = Math.floor((performance.now() - t0) / 1000);
+    if (v?.failed) { box.textContent = '體積雲無法在這台電腦上使用：' + v.failed; return; }
+    if (stage === 'init') {
+      const st = String(v?.status || '');
+      setPct(/載入雲/.test(st) ? 12 : /大氣/.test(st) ? 5 : 2);
+      box.textContent = `體積雲預覽器：準備體積雲（${st.replace(/^體積雲：/, '') || '建立中'}）　${sec} 秒`;
+      if (v?.ready) {
+        stage = 'compile'; p0 = ((R.info as any).programs || []).length;
+        void Promise.resolve(v.compileAsync()).catch((e: any) => console.warn('[cloudview] compile', e)).then(() => { compileDone = true; });
+      }
+      return;
+    }
+    if (stage === 'compile') {
+      const { total, done } = progs();
+      setPct(15 + 80 * (total ? done / total : 0));
+      box.textContent = `體積雲預覽器：顯示卡正在編譯雲的著色器 ${khr ? done : '?'}／${total}　${sec} 秒\n（換版本或第一次開才會編，可能要幾分鐘；之後再開就快）`;
+      if (compileDone && (!khr || done >= total)) { stage = 'draw'; drawT = t; }
+      return;
+    }
+    setPct(97);
+    box.textContent = `體積雲預覽器：第一次畫雲（畫面可能停住十幾秒）　${sec} 秒`;
+    if (t - drawT >= 3) { setPct(100); g.cloudVolGo = true; }      // 先讓這行字畫出來再開始畫雲
+  };
+
   const moodKeys = SKY_MOODS.map((m, i) => `${i < 9 ? i + 1 : i === 9 ? 0 : '-'} ${m.label}`).join('\n');
   let t = 0;
   const tick = () => {
     requestAnimationFrame(tick);
     if (++t % 60 === 0) hideUi();
+    grid.position.set(Math.round(fc.pos.x / 10000) * 10000, 0, Math.round(fc.pos.z / 10000) * 10000);
     const v = g.vol;
-    if (!v || !v.ready) { box.textContent = v?.failed ? '體積雲無法在這台電腦上使用：' + v.failed : '體積雲預覽器：正在準備體積雲（計算大氣、編譯雲的著色器）…'; return; }
+    if (!g.cloudVolGo) { loading(v); return; }
+    bar.style.display = 'none';
     const altM = fc.pos.y, sp = fc.vel.length();
     const fixed = (v as any).moodUrl ? (v as any).moodUrl.fixed : -1;
     const mi = v.skyMoodIndex ?? 0;
