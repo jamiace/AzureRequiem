@@ -1209,8 +1209,8 @@ void temporalUpscale(`);
   float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 3.0).r;
   float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 4.0).g;
   // 第十六輪（導演 12-16 13:40：雲底有凹凸了，但要更激進；雲本來各種形狀，沒道理上面起伏大、底部起伏小）：雲底起伏加到和雲頂同一個量級——大塊雲上下約 ±2 km、一般雲 ±1 km【提案】
-  float lobeAmp = mix(1.8, 3.6, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
-  float lobe = smoothstep(0.15, 0.7, lobeA) * 0.75 + smoothstep(0.05, 0.6, lobeB) * 0.35 - 0.55;      // 約 −0.55～+0.55
+  float lobeAmp = mix(1.8, 2.4, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
+  float lobe = smoothstep(0.15, 0.7, lobeA) * 0.95 + smoothstep(0.05, 0.6, lobeB) * 0.15 - 0.55;      // 約 −0.55～+0.55
   lobe *= lobe > 0.0 ? smoothstep(0.03, 0.03 + lobeAmp, botF.x) : 1.0;      // 已經貼近雲層下邊界的地方不再往下推（否則又會在下邊界切成平面），改往上收
   botF.x = max(0.02, botF.x - uCloudV2 * lobeAmp * lobe);
   // 第十九輪【提案】（導演 12-16 15:43：雲底雖然有凹凸了，但要更不規則，像雲的上層那樣千變萬化，不因為是底部而受限）：
@@ -1225,7 +1225,8 @@ void temporalUpscale(`);
       + textureLod(localWeatherTexture, mat2(0.28, -0.96, 0.96, 0.28) * bq * 1.7 + vec2(-0.04, 0.07) * bz + vec2(0.77, 0.35), 3.0).g * 0.5;
     float b3n = smoothstep(0.03, 0.45, b3) * 2.0 - 1.0;      // 依實際分布約正負各半（同 n3）
     float b3Amp = uCloudMood.y * mix(0.9, 1.6, max(massK, smoothstep(0.05, 0.5, tower))) / layerKm;
-    float b3d = b3Amp * b3n;      // 正＝雲底往下凸，負＝往上縮（缺口）
+    float b3d = b3Amp * b3n * (b3n > 0.0 ? 0.35 : 1.0);      // 第三十三輪【提案】（47.09 實拍 8,000 ft 平視：雲塔下面吊著兩團約 1 km 寬、垂到 3,000 ft 以下的袋子）：
+      //   往下凸的量減為 35%（往上縮的缺口照舊），雲底仍是立體團塊，但不再吊出袋子；同時雲底起伏改以大團（lobeA）為主、雲塔下方的起伏 3.6 → 2.4 km
     b3d *= b3d > 0.0 ? smoothstep(0.03, 0.03 + b3Amp, botF.x) : 1.0;      // 貼近雲層下邊界不再往下（同第十三輪）
     botF.x = max(0.02, botF.x - uCloudV2 * b3d);
   }
