@@ -9,7 +9,7 @@
  *   - 畫面左上：高度（ft／公尺）、速度（km/h／節）、速度段、目前的雲樣貌。
  * 操作（空拍機原本的操作）：W／S 前後（沿視線）、A／D 平移、E／Q 升降、方向鍵或滑鼠轉視角（點畫面鎖定滑鼠）、V 切速度段、Shift ×4。
  *   - 載入時顯示實際進度：體積雲準備（大氣查表、雲的貼圖）→ 雲的著色器在背景平行編譯（已編好／總數，KHR_parallel_shader_compile 查，頁面不會卡住）→ 第一次畫雲。
- *   - 海平面畫網格（細線 1 km、粗線 10 km，跟著鏡頭移動，套地球曲率），看得出高度。
+ *   - 海平面畫網格（細線 1 km、粗線 10 km，都畫到 ±300 km，跟著鏡頭移動，套地球曲率；細線只在擠到看不清時逐漸變淡），看得出高度。
  *   預覽器另外加：N 在正前方引爆核彈、1～9／0／- 固定晴天樣貌、= 回到自動輪換、H 顯示／隱藏說明。
  */
 import * as THREE from 'three';
@@ -40,14 +40,31 @@ export function installCloudView(g: any) {
 
   // 海平面網格（導演 12-17：要有線框或網格顯示海平面，才知道高度）：細線每 1 km、粗線每 10 km【提案】
   const grid = new THREE.Group(); grid.name = 'cloudViewSeaGrid';
-  const mkLines = (step: number, half: number, color: number) => {
+  // 導演 12-17 18:08「地上格子怎麼有疏有密?」：原本細線只畫到 ±80 km、外面只剩 10 km 粗線 → 有一條疏密分界。
+  //   改成細線、粗線都畫滿 ±300 km；細線只在畫面上「相鄰兩條擠到幾個像素以內」時才逐漸變淡（依鏡頭高度與距離算，沒有固定的切換距離）
+  const gridPx = new THREE.Uniform(800);      // 每弧度幾個像素（每格更新）
+  const mkLines = (step: number, half: number, color: number, fade: boolean) => {
     const pts: number[] = [];
-    for (let x = -half; x <= half; x += step) { pts.push(x, 0, -half, x, 0, half, -half, 0, x, half, 0, x); }
+    // 地球曲率是在頂點上往下壓（下沉量＝水平距離²÷2R），一條線只有兩端點的話中間是直的弦：±300 km 的線兩端各沉約 7 km，
+    //   中段就整條掉到海平面下好幾公里（原本粗線就是這樣，和細線不在同一個高度上）。每 10 km 切一段，誤差約 2 m
+    const SEG = 10000;
+    for (let x = -half; x <= half; x += step) for (let a = -half; a < half; a += SEG) { const b = Math.min(half, a + SEG); pts.push(x, 0, a, x, 0, b, a, 0, x, b, 0, x); }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const mat = new THREE.LineBasicMaterial({ color, fog: false }); setEarthCurve(mat, true);
+    const mat = new THREE.LineBasicMaterial({ color, fog: false, transparent: fade }); setEarthCurve(mat, true);
+    if (fade) {
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uGridPx = gridPx;
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vGridW;\nvoid main() {\n  vGridW = (modelMatrix * vec4(position, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vGridW;\nuniform float uGridPx;\nvoid main() {`)
+          .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( diffuse, opacity );
+  { float gd = length(vGridW.xz - cameraPosition.xz); float gh = max(abs(cameraPosition.y), 1.0);
+    float gPx = ${step.toFixed(1)} * gh / max(gd * gd + gh * gh, 1.0) * uGridPx;      // 相鄰兩條線在畫面上隔幾個像素（往遠處的方向最擠）
+    diffuseColor.a *= smoothstep(2.0, 6.0, gPx); if (diffuseColor.a < 0.02) discard; }`);
+      };
+    }
     const l = new THREE.LineSegments(geo, mat); l.frustumCulled = false; return l;
   };
-  grid.add(mkLines(1000, 80000, 0x6f8fa8), mkLines(10000, 300000, 0xd8e8f4));      // 導演 12-17：細格切換太近 → 細線 ±80 km、粗線 ±300 km【提案】
+  grid.add(mkLines(1000, 300000, 0x6f8fa8, true), mkLines(10000, 300000, 0xd8e8f4, false));      // 細線每 1 km、粗線每 10 km，都到 ±300 km【提案】
   g.world.scene.add(grid);
 
   // 只留光源、鏡頭與核爆；其餘（地形、海、島、樹）每次繪製前藏起來
@@ -163,6 +180,7 @@ export function installCloudView(g: any) {
     requestAnimationFrame(tick);
     if (++t % 60 === 0) hideUi();
     grid.position.set(Math.round(fc.pos.x / 10000) * 10000, 0, Math.round(fc.pos.z / 10000) * 10000);
+    { const cam: any = g.camCtl?.camera; const hPx = g.renderer?.domElement?.height || innerHeight; if (cam && cam.fov) gridPx.value = hPx / (cam.fov * Math.PI / 180); }
     const v = g.vol;
     if (lost || gl.isContextLost()) {
       lost = true; g.cloudViewDead = true;

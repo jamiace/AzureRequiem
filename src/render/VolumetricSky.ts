@@ -1979,7 +1979,8 @@ void temporalUpscale(`);
   private colInit = false;
   private probeFailed = false;
   /** 第 45.03 版：碗狀雲的虛擬地球半徑（公尺；0 = 關閉，照真實地球） */
-  bowlR = { value: 3.0e6 };
+  //   診斷 ?bowl=<km>：改虛擬地球半徑比較（0 = 照真實地球，不做碗狀）。12-17 導演問雲預覽器地平線上方那條沒有雲的空白帶，用來對照是不是碗狀雲造成的
+  bowlR = { value: (() => { try { const q = new URLSearchParams(location.search).get('bowl'); return q === null ? 3.0e6 : Math.max(0, Number(q) || 0) * 1000; } catch { return 3.0e6; } })() };
   private buildProbe(cm: any): boolean {
     if (this.probeFailed) return false;
     if (this.mistProbeMat && this.probeVer === cm.version) return true;
