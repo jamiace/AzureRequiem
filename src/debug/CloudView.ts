@@ -23,6 +23,9 @@ const FT = 0.3048;
 const NUKE_KM = 25;              // 【提案】核彈在正前方 25 km、離海面 500 m（和暫停選單的核爆測試一樣的高度）
 
 /** 起始位置（main.ts）：高度 10,000 ft（3,048 m）、速度段 ×100（時速 2,000 公里）【提案】 */
+const CV_DELAY = (() => { try { return Math.max(0, Number(new URLSearchParams(location.search).get('cvdelay')) || 0); } catch { return 0; } })();
+const CV_RELOAD_KEY = 'azr.cloudview.reloaded';
+
 export function installCloudView(g: any) {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:12px;top:10px;z-index:99999;color:#fff;font:15px/1.45 "Noto Sans TC","Microsoft JhengHei",sans-serif;text-shadow:0 0 3px #000,0 0 6px #000;pointer-events:none;white-space:pre;visibility:visible';
@@ -101,13 +104,16 @@ export function installCloudView(g: any) {
     if (stage === 'compile') {
       const { total, done } = progs();
       setPct(15 + 80 * (total ? done / total : 0));
-      box.textContent = `體積雲預覽器：顯示卡正在編譯雲的著色器 ${khr ? done : '?'}／${total}　${sec} 秒\n（換版本或第一次開才會編，可能要幾分鐘；之後再開就快）`;
+      box.textContent = `體積雲預覽器：顯示卡正在編譯雲的著色器 ${khr ? done : '?'}／${total}　${sec} 秒\n（換版本或第一次開才會編，ROG 實測約 1 分鐘，畫面不會停；之後再開就快）`;
       if (compileDone && (!khr || done >= total)) { stage = 'draw'; drawT = t; }
       return;
     }
     setPct(97);
-    box.textContent = `體積雲預覽器：顯示卡正在編譯最後一個著色器（雲的時間累積）　${sec} 秒\n這一步畫面會完全停住，ROG 實測約 3 分鐘，請不要關掉；只有換版本後第一次開才會`;
-    if (t - drawT >= 45) { setPct(99); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
+    // 診斷 ?cvdelay=秒：編完後先等幾秒才畫第一格（推測第一格那 35～40 秒是顯示卡驅動程式在背景把雲的著色器轉成顯示卡指令，等夠久就不必在第一格硬等；未證實）
+    const wait = Math.max(0, CV_DELAY - (t - drawT) / 60);
+    box.textContent = wait > 0 ? `體積雲預覽器：等顯示卡驅動程式準備著色器　還有 ${Math.ceil(wait)} 秒（${sec} 秒）`
+      : `體積雲預覽器：開始畫第一格　${sec} 秒\n換版本後第一次開，畫面會停住約 35～40 秒（ROG 實測），請不要關掉`;
+    if (wait <= 0 && t - drawT >= 45 + CV_DELAY * 60) { setPct(99); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
   };
 
   // ---- 開始畫雲之後的檢查：連續 90 格每格都不到 0.2 秒（沒有還在編的著色器）＋畫面上方的天空不是黑的，才拿掉載入畫面、放行飛行
@@ -125,19 +131,19 @@ export function installCloudView(g: any) {
   };
   const skyLum = () => { const v = lastLum; lastLum = -1; return v; };
   // 顯示卡當掉（Chrome 的 GPU 看門狗把卡太久的顯示卡程序重啟）：畫面會變黑且救不回來，直接講清楚
-  let lost = false;
+  let lost = false, lostAt = 0, reloading = false, autoReload = false;
   R.domElement.addEventListener('webglcontextlost', () => { lost = true; g.cloudViewDead = true; console.warn('[cloudview] webgl context lost'); }, false);
   const checkReady = (v: any) => {
     const now = performance.now(), dt = now - lastNow; lastNow = now;
     fc.vel.set(0, 0, 0); fc.pos.set(0, 3048, 0); fc.pitch = 0;      // 檢查期間鏡頭固定平視（畫面上方是天空）
     const sec = Math.floor((now - t0) / 1000);
     okRun = dt < 200 ? okRun + 1 : 0;
-    let msg = `體積雲預覽器：顯示卡正在編譯雲、天空與海面的著色器　${sec} 秒\n這段畫面可能會停住幾分鐘（只有換版本後第一次開才會），請不要關掉`;
+    let msg = `體積雲預覽器：顯示卡正在編譯雲、天空與海面的著色器　${sec} 秒\n換版本後第一次開，這段畫面會停住約 35～40 秒（ROG 實測），請不要關掉`;
     wantLum = okRun >= 89 && !regenBusy;
     if (okRun >= 90 && !regenBusy) {
       const lum = skyLum();
       if (lum < 0) { box.textContent = `體積雲預覽器：檢查畫面　${sec} 秒`; return; }
-      if (lum > 25) { ready = true; R.render = origRender; cover.remove(); bar.remove(); console.info('[cloudview] ready', sec, 's sky', lum.toFixed(0)); return; }
+      if (lum > 25) { ready = true; try { sessionStorage.removeItem(CV_RELOAD_KEY); } catch { /* 無法存取 */ } R.render = origRender; cover.remove(); bar.remove(); console.info('[cloudview] ready', sec, 's sky', lum.toFixed(0)); return; }
       if (++blackRuns > 60) {
         blackRuns = 0;
         if (regen < 2) { regen++; regenBusy = true; okRun = 0; console.warn('[cloudview] sky black, regen atmosphere', regen); void v.regenAtmosphere().catch((e: any) => console.warn('[cloudview] regen', e)).finally(() => { regenBusy = false; }); }
@@ -159,7 +165,19 @@ export function installCloudView(g: any) {
       lost = true; g.cloudViewDead = true;
       if (cover.isConnected === false) document.body.appendChild(cover);
       bar.style.display = 'none';
-      box.textContent = `體積雲預覽器：顯示卡當掉了（瀏覽器判定顯示卡卡太久，把它重新啟動），畫面已經無法恢復。\n請重新整理頁面。若一直發生請截這個畫面給我`;
+      // 第一次被重啟：自動重新載入一次（已經編好的著色器多半已存進瀏覽器的快取，第二次通常比較快；未實測）。同一個分頁第二次再被重啟才請使用者處理
+      if (!lostAt) {
+        lostAt = performance.now();
+        let n = 0; try { n = Number(sessionStorage.getItem(CV_RELOAD_KEY)) || 0; sessionStorage.setItem(CV_RELOAD_KEY, String(n + 1)); } catch { n = 1; }
+        autoReload = n < 1;
+      }
+      if (autoReload) {
+        const left = Math.max(0, 3 - (performance.now() - lostAt) / 1000);
+        box.textContent = `體積雲預覽器：顯示卡卡太久，被瀏覽器重新啟動了（瀏覽器的保護機制）。\n${Math.ceil(left)} 秒後自動重新載入`;
+        if (left <= 0 && !reloading) { reloading = true; location.reload(); }
+        return;
+      }
+      box.textContent = `體積雲預覽器：顯示卡卡太久，又被瀏覽器重新啟動了（自動重新載入後仍然發生）。\n請截這個畫面給我，我會再縮短第一次的準備時間。可以再重新整理試一次`;
       return;
     }
     if (!g.cloudVolGo) { loading(v); return; }
