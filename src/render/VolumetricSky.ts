@@ -180,7 +180,8 @@ function cloudFxLowerEdge(w: VolWeather) { return Math.min(w.baseFt, CLOUD_V2 &&
 // 12-16 導演：「45000ft 高度那片雲造型太差勁」＝晴天卷雲層（towerFt＋900 m ≈ 45,000 ft）。第一輪濃度 ×3 讓這片薄層變成看得見的平板 → 改回 ×1，等 cloudlab 圖再決定怎麼改造型
 // 第四輪（cloudlab 圖）：從低空往上看，高積雲層是幾大片糊糊的污漬 → 改回 600 m 厚、濃度 ×0.5；
 //   45,000 ft 平視時鏡頭正好在卷雲層裡（42,000 ft 雲塔＋900 m ≈ 45,000 ft），這片 400 m 的薄層側看成一條硬亮線 → 卷雲移到雲塔頂上 2,500 m（約 50,000 ft／15.3 km）
-const ALTO_H_V2 = 600, ALTO_K_V2 = 0.5, CIRRUS_K_V2 = 1, CIRRUS_ABOVE_V2 = 2500;
+const ALTO_H_V2 = 1000,      // 導演 12-17：高積雲層 600 → 1000 m
+  ALTO_K_V2 = 0.5, CIRRUS_K_V2 = 1, CIRRUS_ABOVE_V2 = 2500;
 /** 第四輪：主雲層細節侵蝕強度 1 → 0.7（cloudlab 圖上雲塔表面是一顆顆棉花球的顆粒格紋）【提案】 */
 const DETAIL_V2 = 0.5;      // 第五輪（導演：太破碎、邊緣一塊一塊棉花）0.7 → 0.5，而且「底部絲狀」的範圍從每朵雲下 20～40% 擴大到下 45～85%（邊緣絲絮狀、只有頂端是花椰菜）
 /** 第五輪（導演：雲不要這麼散、這麼小塊，應該是很多大塊的）：天氣圖重複 100 → 70（每朵雲約大 1.4 倍）、雲形雜訊 3e-4 → 2e-4（大塊起伏）、亂流位移 350 → 600 m（絲絮邊）【提案】 */
@@ -470,7 +471,7 @@ export class VolumetricSky {
   private distHazeK = new THREE.Uniform(3.5);
   private distHazeP = new THREE.Uniform(new THREE.Vector3(0.375, 1.9, 0.45));
   /** 鏡頭周圍的雲要不要畫（見 build.mjs 的 cloud-near-fade）：1 = 進雲時畫面不會整片變白 */
-  nearFadeCut = new THREE.Uniform(0.5);
+  nearFadeCut = new THREE.Uniform(0);      // 導演 12-17：鏡頭附近的雲不要淡出
   private weather: VolWeather = VOL_WEATHER.clear;
   /** 第 44.90 版：畫面上看得到的雲底（ft）：著色器把雲底往上抬（最多 14% 的雲腹＋底部預留），再加上淡入的厚度——沒有雲腹的地方雲從這個高度才變濃
    *  （陰雨：名目雲底 2,700 ft，實際約 4,700 ft）。墜機動畫從這裡再往上 500 ft 開始，ANZU 才會從雲裡出來 */
@@ -1064,7 +1065,7 @@ void temporalUpscale(`);
   tq.x -= tW * 0.35 * (lT.z - 0.25) * pow(clamp(tZ / tHt, 0.0, 1.0), 2.0);      // 越高越往下風偏（第十五輪減半，v2r14 上下段脫節）
   float tsA = lT.x * 2.0 - 1.0, tsB = kT.y * 2.0 - 1.0, tsC = sT.z * 2.0 - 1.0;
   // 第十七輪（SwiftShader 側面圖：泡泡是扁的，疊起來像一疊鬆餅）：泡泡改成接近圓球（垂直半徑＝水平的 0.9），由下往上 5 顆、越上面越小、左右交錯，彼此重疊一半以上
-  float towerSel = keepT * (1.0 - smoothstep(0.44, 0.5, max(abs(pT.x), abs(pT.y))));
+  float towerSel = keepT * (1.0 - smoothstep(0.35, 0.5, max(abs(pT.x), abs(pT.y))));      // 導演 12-17：格子邊緣淡出 6% → 15%
   // 第十九輪：只有雲塔格子裡才算泡泡群與表面起伏（約佔天空的 1～2%）；其他地方跳過，省下每個取樣點約 10 次運算與 2 次貼圖讀取
   float bub = -1.0;
   if (towerSel > 0.0) {
@@ -1605,7 +1606,7 @@ void temporalUpscale(`);
       //   g：主雲層之上一層零星、較厚的高積雲（約比一般雲頂高 1.5 公里，厚約 600 公尺，天氣圖 g 通道本身就很稀疏，一塊一塊的）；
       //   b：最高處一層很薄、像紗一樣的卷雲（約 10.5 公里，厚 400 公尺，幾乎沒有立體形狀，只是一片片的薄紗）。都不投影、不參與雲山
       { channel: 'g', altitude: (w.topFt * FT) + 1500, height: CLOUD_V2 ? ALTO_H_V2 : 600, densityScale: w.density * 0.55 * (CLOUD_V2 ? ALTO_K_V2 : 1) * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
-      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + (CLOUD_V2 ? CIRRUS_ABOVE_V2 : 900)), height: 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: w.cirrusExp ?? 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + (CLOUD_V2 ? CIRRUS_ABOVE_V2 : 900)), height: CLOUD_V2 ? 700 : 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: w.cirrusExp ?? 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
       { channel: 'a', altitude: 0, height: 0 },
     ]);
     c.coverage = w.coverage;

@@ -511,7 +511,7 @@ class Game implements GameApi {
     // 進雲時的白霧：開關＋濃度。濃度 0.5 = 第 40.7 版的效果（近處的雲減半）；1 = 照雲實際的濃度（幾乎全白）
     const wa = this.settings.cloudWhiteout ? clamp(this.settings.cloudWhiteoutAmount ?? 0.5, 0, 1) : 0;
     if (this.world) this.world.whiteout = Math.min(1, wa * 2);
-    if (this.vol) this.vol.nearFadeCut.value = 1 - wa;
+    if (this.vol) this.vol.nearFadeCut.value = 0;      // 導演 12-17：「鏡頭附近的雲會淡出…不要淡出」→ 鏡頭附近的雲一律照實際濃度畫（原本 1 − 白霧濃度）
     if (this.world) this.world.setSeaMode(this.settings.sea === 'legacy' ? 'legacy' : 'water');
   }
   /** 啟動時的載入畫面：頭像與所有音效都先下載、解碼完成，才讓玩家進入選單 */
