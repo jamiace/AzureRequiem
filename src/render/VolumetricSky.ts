@@ -879,9 +879,10 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
       vec4 hc = varianceClipping(colorBuffer, vUv, currentColor, texture(colorHistoryBuffer, pv), varianceGamma);
       outputColor = nkSafe(mix(hc, currentColor, upAlpha));
     } else outputColor = currentColor;`);
+        // 12-17：D3D 編譯器會把 isnan() 當成「不可能是 NaN」直接拿掉（X3577 警告），擋不住；改用位元判斷（指數全 1＝NaN 或無限大）
         // 第 41.60 版：歷史畫面裡一旦出現無效的數值（NaN／無限大，例如畫面大小切換的那一幀），會一直留在累積裡，整片天空與雲變黑。
         //   讀歷史時先檢查，無效的當作沒有歷史
-        rm.fragmentShader = rm.fragmentShader.replace('uniform float upAlpha;', 'uniform float upAlpha;\nvec4 nkSafe(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }')
+        rm.fragmentShader = rm.fragmentShader.replace('uniform float upAlpha;', 'uniform float upAlpha;\nvec4 nkSafe(vec4 v) { return any(greaterThanEqual(floatBitsToUint(v) & uvec4(0x7fffffffu), uvec4(0x7f800000u))) ? vec4(0.0) : v; }')
           .replace(/texture\(colorHistoryBuffer, (\w+)\)/g, 'nkSafe(texture(colorHistoryBuffer, $1))');
         rm.uniforms.upAlpha = this.upAlpha; rm.needsUpdate = true;
         if (this.nkResolve) rm.fragmentShader = rm.fragmentShader.replace('  if (currentFrame) {', `  if (nkRej) {      // 46.82：雲前面的物體邊緣：不用歷史（歷史裡可能是上一幀在這裡的雲）
@@ -951,7 +952,7 @@ void temporalUpscale(`);
       const c2 = 'vec4 history = texture(historyBuffer, vec3(prevUv, float(cascadeIndex)));';
       if (sm && sm.fragmentShader.includes(c1) && sm.fragmentShader.includes(c2)) {
         sm.fragmentShader = sm.fragmentShader
-          .replace('void cascade(', 'vec4 nkSafeS(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }\nvoid cascade(')
+          .replace('void cascade(', 'vec4 nkSafeS(vec4 v) { return any(greaterThanEqual(floatBitsToUint(v) & uvec4(0x7fffffffu), uvec4(0x7f800000u))) ? vec4(0.0) : v; }\nvoid cascade(')
           .replace(c1, 'vec4 current = nkSafeS(texelFetch(inputBuffer, coord, 0));')
           .replace(c2, 'vec4 history = nkSafeS(texture(historyBuffer, vec3(prevUv, float(cascadeIndex))));')
           .replace('outputColor = mix(clippedHistory, current, temporalAlpha);', 'outputColor = nkSafeS(mix(clippedHistory, current, temporalAlpha));');
