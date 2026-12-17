@@ -77,8 +77,11 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
   float mu_s = dot(sun_direction, up);
   float nu = dot(view, sun_direction);
   bool g = mu < 0.0;
-  transmittance = exp(-flatOpticalDepth(hc, mu, d));
-  float dp = max(d - shadow_length, 0.0);
+  // 海平面以下沒有空氣：往下的視線最多算到海平面（和 Takram 原本把終點高度夾在地面一樣）。
+  //   深度重建有誤差時終點可能落在海平面下好幾公里，不夾的話解析積分會一路積進越來越濃的「地下空氣」，近處地面變成一片灰（1,000 ft 雲端實測）
+  float dd = g ? min(d, hc / max(-mu, 1e-7)) : d;
+  transmittance = exp(-flatOpticalDepth(hc, mu, dd));
+  float dp = max(dd - shadow_length, 0.0);
   float r_p = clamp(r + dp * mu, R, atmosphere.top_radius);
   float m0 = flatLutMu(r, mu, g), m1 = flatLutMu(r_p, mu, g);
   IrradianceSpectrum single_mie_scattering;
@@ -244,8 +247,14 @@ float flatHA(const vec3 pLen) { return dot((pLen - vGeometryAltitudeCorrection) 
   // 鏡頭高度（平面）：遊戲世界的 y
   must(s, 'void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {', 'mainImage');
   s = s.replace('void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {', 'void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {\n  gFlatCamH = max(inverseViewMatrix[3].y, 0.0) * METER_TO_LENGTH_UNIT;');
-  // 球面幾何修正（把物體貼回球面）不用
-  s = s.split('correctGeometricError(positionECEF, normalECEF);').join('');
+  // 低空時的深度誤差修正：原本（Takram correctGeometricError）是把重建出來的位置貼回球面，鏡頭越低貼得越多（geometricErrorCorrectionAmount）。
+  //   平面版照同一個比例貼回海平面（垂直往下），法線往上方向靠。不做的話 1,000 ft 低空時近處地面的距離會被算長好幾倍，多蓋一層灰霧（雲端實測）。
+  //   CORRECT_GEOMETRIC_ERROR 仍關掉（開著的話頂點著色器會把高度修正縮小，平面高度就對不上），改成在這裡無條件做
+  const geo = /#ifdef CORRECT_GEOMETRIC_ERROR\s*correctGeometricError\(positionECEF, normalECEF\);\s*#endif[^\n]*/;
+  if (!geo.test(s)) throw new Error('平面世界：找不到幾何誤差修正');
+  s = s.replace(geo, `{ float gA = geometricErrorCorrectionAmount; vec3 gU = flatUpDir();
+    positionECEF -= gU * (flatHA(positionECEF) * METER_TO_LENGTH_UNIT * gA);
+    normalECEF = mix(normalECEF, gU, gA); }`);
   return s;
 }
 
