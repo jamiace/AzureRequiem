@@ -1739,11 +1739,18 @@ void temporalUpscale(`);
       //   推測（未證實）：Windows 的 Chrome（ANGLE→D3D）連結時只照「第一個輸出」編像素著色器，第一次畫到多輸出畫面時又同步重編一次
       //   （ROG 冷快取：CloudsResolveMaterial 每次都編兩次，第二次在第一格卡 96～184 秒）
       if (lean) {
-        // ROG 冷快取實測（47.07）：雲本身（CloudsMaterial 181KB）背景預編約 110～190 秒，第一格又同步卡 150～187 秒；在遊戲裡另外編一份 resolve 只要約 1 秒。
-        //   推測（未證實）：Windows Chrome 的 ANGLE（D3D11）連結時只照「第一個輸出」編像素著色器，雲與雲影都是多輸出（顏色＋深度速度／多段陰影），
-        //   第一次畫到多輸出畫面時整支在 GPU 程序裡同步重編；預編那次等於白編。預覽器先不預編雲、雲影本身與它們的 resolve，第一格一次編完（CloudView 先說明會停住）
+        // ROG 冷快取兩次實測：雲的時間累積（resolve）預編了也用不到（綁實際畫面也一樣），第一格照樣同步重編 172～184 秒，預編那次白花 100 秒以上。
+        //   原因未查明（tools/resolve-shader-bench.js 量測中）；預覽器先不預編這兩個 resolve，第一格再編（畫面會停住，CloudView 先說明）
         const c0: any = this.clouds;
-        for (const pass of [c0?.cloudsPass, c0?.shadowPass]) if (pass) for (const m of [pass.currentMaterial, pass.resolveMaterial]) if (m) for (const o of scene.children.filter((x: any) => x.material === m)) scene.remove(o);
+        for (const pass of [c0?.cloudsPass, c0?.shadowPass]) if (pass?.resolveMaterial) for (const o of scene.children.filter((x: any) => x.material === pass.resolveMaterial)) scene.remove(o);
+        const c: any = this.clouds, pairs: [any, any][] = [];
+        for (const pass of [c?.cloudsPass, c?.shadowPass]) if (pass) pairs.push([pass.currentMaterial, pass.currentRenderTarget]);
+        for (const [m, target] of pairs) {
+          if (!m || !target || !mats.has(m)) continue;
+          const sc1 = new THREE.Scene(), me = new THREE.Mesh(geo, m); me.frustumCulled = false; sc1.add(me);
+          this.renderer.setRenderTarget(target); ps.push(r.compileAsync(sc1, cam));
+          scene.children.filter((o: any) => o.material === m).forEach((o) => scene.remove(o));
+        }
       }
       this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
       if (screenMats) { scene.clear(); for (const m of screenMats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); } }
