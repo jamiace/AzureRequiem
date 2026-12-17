@@ -1584,6 +1584,14 @@ void temporalUpscale(`);
     this.moodA = this.moodB = f >= 0 ? f : pickMood(-1, hour);
     this.moodT = 0; this.moodMix = 0; this.moodHold = this.holdTime();
   }
+  /** 體積雲預覽器：天空檢查失敗（全黑）時重算大氣查表貼圖再套上（推測查表在長時間停住時沒算好；未證實） */
+  async regenAtmosphere() {
+    const gen = new PrecomputedTexturesGenerator(this.renderer);
+    const textures = await prepareAtmosphere(this.renderer, () => gen.update());
+    if (this.aerial) Object.assign(this.aerial, textures);
+    if (this.clouds) Object.assign(this.clouds, textures);
+    this.resetHistory();
+  }
   /** 體積雲預覽器（?cloudview=1）：i ≥ 0 固定成第 i 種樣貌（3 秒換過去），-1 回到和遊戲一樣的自動輪換 */
   private moodQuick = 0;
   setSkyMood(i: number) {

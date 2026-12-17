@@ -31,8 +31,12 @@ export function installCloudView(g: any) {
   bar.style.cssText = 'position:fixed;left:12px;top:40px;width:min(480px,70vw);height:6px;background:#1c2b3a;border-radius:3px;overflow:hidden;z-index:99999;visibility:visible';
   const fill = document.createElement('div'); fill.style.cssText = 'height:100%;width:0;background:#f7c948;transition:width .2s'; bar.appendChild(fill);
   document.body.appendChild(bar);
+  // 載入畫面：整個蓋住，直到雲、天空、海面全部編完、畫面檢查正常才拿掉（導演 12-17：沒編完就放我飛）
+  const cover = document.createElement('div');
+  cover.style.cssText = 'position:fixed;inset:0;background:#070d14;z-index:99998;visibility:visible';
+  document.body.appendChild(cover);
 
-  // 海平面網格（導演 12-17：要有線框或網格顯示海平面，才知道高度）：細線每 1 km（±20 km）、粗線每 10 km（±100 km）【提案】
+  // 海平面網格（導演 12-17：要有線框或網格顯示海平面，才知道高度）：細線每 1 km、粗線每 10 km【提案】
   const grid = new THREE.Group(); grid.name = 'cloudViewSeaGrid';
   const mkLines = (step: number, half: number, color: number) => {
     const pts: number[] = [];
@@ -41,7 +45,7 @@ export function installCloudView(g: any) {
     const mat = new THREE.LineBasicMaterial({ color, fog: false }); setEarthCurve(mat, true);
     const l = new THREE.LineSegments(geo, mat); l.frustumCulled = false; return l;
   };
-  grid.add(mkLines(1000, 20000, 0x6f8fa8), mkLines(10000, 100000, 0xd8e8f4));
+  grid.add(mkLines(1000, 80000, 0x6f8fa8), mkLines(10000, 300000, 0xd8e8f4));      // 導演 12-17：細格切換太近 → 細線 ±80 km、粗線 ±300 km【提案】
   g.world.scene.add(grid);
 
   // 只留光源、鏡頭與核爆；其餘（地形、海、島、樹）每次繪製前藏起來
@@ -57,7 +61,7 @@ export function installCloudView(g: any) {
 
   // 遊戲的介面（開機畫面、選單、HUD 文字）藏起來
   const cv = g.renderer.domElement as HTMLCanvasElement;
-  const hideUi = () => { for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el === box || el === bar || el === cv || el.contains(cv) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; el.style.visibility = 'hidden'; } };
+  const hideUi = () => { for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el === box || el === bar || el === cover || el === cv || el.contains(cv) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; el.style.visibility = 'hidden'; } };
   hideUi();
 
   const fc = g.fc;
@@ -76,7 +80,7 @@ export function installCloudView(g: any) {
 
   // ---- 載入進度：實際完成的量，不是時間動畫
   const t0 = performance.now(), R = g.renderer, gl = R.getContext(), khr = !!R.extensions.get('KHR_parallel_shader_compile');
-  let goT = 1e9; let stage: 'init' | 'compile' | 'draw' = 'init', p0 = ((R.info as any).programs || []).length, compileDone = false, drawT = 0, shown = 0;
+  let stage: 'init' | 'compile' | 'draw' = 'init', p0 = ((R.info as any).programs || []).length, compileDone = false, drawT = 0, shown = 0;
   const setPct = (p: number) => { shown = Math.max(shown, Math.min(100, p)); fill.style.width = shown.toFixed(1) + '%'; bar.style.top = (box.offsetTop + box.offsetHeight + 8) + 'px'; };      // 進度條放在文字下面（不壓到第二行）
   const progs = () => { const list: any[] = (R.info as any).programs || []; let total = 0, done = 0; for (let k = p0; k < list.length; k++) { const pr = list[k]; if (!pr || !pr.program) continue; total++; if (!khr || gl.getProgramParameter(pr.program, 0x91B1)) done++; } return { total, done }; };
   const loading = (v: any) => {
@@ -103,7 +107,34 @@ export function installCloudView(g: any) {
     }
     setPct(97);
     box.textContent = `體積雲預覽器：顯示卡正在編譯最後一個著色器（雲的時間累積）　${sec} 秒\n這一步畫面會完全停住，ROG 實測約 3 分鐘，請不要關掉；只有換版本後第一次開才會`;
-    if (t - drawT >= 45) { setPct(99); g.cloudVolGo = true; goT = t; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
+    if (t - drawT >= 45) { setPct(99); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
+  };
+
+  // ---- 開始畫雲之後的檢查：連續 90 格每格都不到 0.2 秒（沒有還在編的著色器）＋畫面上方的天空不是黑的，才拿掉載入畫面、放行飛行
+  let ready = false, okRun = 0, lastNow = performance.now(), regen = 0, regenBusy = false, blackRuns = 0;
+  const px = new Uint8Array(4);
+  const skyLum = () => {
+    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight; let sum = 0; const prevRT = R.getRenderTarget(); R.setRenderTarget(null);      // 讀畫面本身（照 three 的狀態切換，不直接動 GL 綁定）
+    for (let i = 0; i < 5; i++) { gl.readPixels(Math.floor(W * (0.1 + 0.2 * i)), Math.floor(H * 0.92), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sum += px[0] + px[1] + px[2]; }
+    R.setRenderTarget(prevRT); return sum / 15;
+  };
+  const checkReady = (v: any) => {
+    const now = performance.now(), dt = now - lastNow; lastNow = now;
+    fc.vel.set(0, 0, 0); fc.pos.set(0, 3048, 0); fc.pitch = 0;      // 檢查期間鏡頭固定平視（畫面上方是天空）
+    const sec = Math.floor((now - t0) / 1000);
+    okRun = dt < 200 ? okRun + 1 : 0;
+    let msg = `體積雲預覽器：顯示卡正在編譯雲、天空與海面的著色器　${sec} 秒\n這段畫面可能會停住幾分鐘（只有換版本後第一次開才會），請不要關掉`;
+    if (okRun >= 90 && !regenBusy) {
+      const lum = skyLum();
+      if (lum > 25) { ready = true; cover.remove(); bar.remove(); console.info('[cloudview] ready', sec, 's sky', lum.toFixed(0)); return; }
+      if (++blackRuns > 60) {
+        blackRuns = 0;
+        if (regen < 2) { regen++; regenBusy = true; okRun = 0; console.warn('[cloudview] sky black, regen atmosphere', regen); void v.regenAtmosphere().catch((e: any) => console.warn('[cloudview] regen', e)).finally(() => { regenBusy = false; }); }
+      }
+      msg = regen >= 2 ? `體積雲預覽器：畫面檢查失敗（天空全黑，亮度 ${lum.toFixed(0)}），重算大氣兩次仍不正常。請重新整理頁面，若一直這樣請截這個畫面給我` : `體積雲預覽器：檢查畫面（天空亮度 ${lum.toFixed(0)}）${regen ? `，重算大氣第 ${regen} 次` : ''}　${sec} 秒`;
+    } else if (okRun > 0) msg = `體積雲預覽器：畫面已開始，確認穩定中 ${okRun}／90 格　${sec} 秒`;
+    setPct(97 + 3 * Math.min(1, okRun / 90));
+    box.textContent = msg;
   };
 
   const moodKeys = SKY_MOODS.map((m, i) => `${i < 9 ? i + 1 : i === 9 ? 0 : '-'} ${m.label}`).join('\n');
@@ -114,8 +145,7 @@ export function installCloudView(g: any) {
     grid.position.set(Math.round(fc.pos.x / 10000) * 10000, 0, Math.round(fc.pos.z / 10000) * 10000);
     const v = g.vol;
     if (!g.cloudVolGo) { loading(v); return; }
-    // 開始畫雲的那一格會整個停住（顯示卡在編譯）：說明文字留到雲真的畫出來、之後又順利跑了幾格才換成飛行資訊（原本一開始就換掉，導演看到的是網格加黑天空，以為壞了）
-    if (t - goT < 20) return;
+    if (!ready) { checkReady(v); return; }
     bar.style.display = 'none';
     const altM = fc.pos.y, sp = fc.vel.length();
     const fixed = (v as any).moodUrl ? (v as any).moodUrl.fixed : -1;
