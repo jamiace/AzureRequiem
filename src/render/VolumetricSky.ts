@@ -1200,8 +1200,11 @@ void temporalUpscale(`);
   //   改成：整朵雲（雲底、雲頂一起）依區域上下平移，約 10～20 km 一區，最多約 ±8,200 ft（2.5 km）；另外每區的厚度也不同（0.55～1.6 倍）。
   //   結果雲分散在約 3,000～25,000 ft 的不同高度：有的低低一排碎積雲、有的高掛在中空。uCloudMood.z 是平移量的倍率（晴天樣貌用）
   {
-    float altN = textureLod(localWeatherTexture, mat2(0.92, -0.39, 0.39, 0.92) * tw0 * 2.6 + localWeatherOffset * 2.6 + vec2(0.31, 0.57), 1.5).b;
-    float thkN = textureLod(localWeatherTexture, mat2(-0.53, 0.85, -0.85, -0.53) * tw0 * 3.4 + localWeatherOffset * 3.4 + vec2(0.66, 0.12), 1.5).b;
+    // 第三十輪（導演 12-17「針山怪雲、觸手怪雲」）：查明是這兩張圖的取樣太細——原本寫「約 10～20 km 一區」，實際只有約 1～2 km 一區，
+    //   一朵大雲內部每隔一兩公里就整段上下平移 2.5 km、厚度變 0.55～1.6 倍 → 雲頂變成一排細高尖錐、雲底變成垂下的觸手（SwiftShader 側面切片證實，兩項拿掉就是圓頂）。
+    //   改成真的以約 10～20 km 為一區（頻率降 10 倍），整朵雲一起上下、一起變厚薄
+    float altN = textureLod(localWeatherTexture, mat2(0.92, -0.39, 0.39, 0.92) * tw0 * 0.26 + localWeatherOffset * 0.26 + vec2(0.31, 0.57), 1.5).b;
+    float thkN = textureLod(localWeatherTexture, mat2(-0.53, 0.85, -0.85, -0.53) * tw0 * 0.34 + localWeatherOffset * 0.34 + vec2(0.66, 0.12), 1.5).b;
     float thk = mix(0.55, 1.6, smoothstep(0.25, 0.75, thkN));      // b 通道中位數約 0.5
     topF.x = botF.x + (topF.x - botF.x) * mix(1.0, thk, uCloudV2 * (1.0 - smoothstep(0.05, 0.5, tower)));
     float altS = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * uCloudMood.z * 2.5 / layerKm;
