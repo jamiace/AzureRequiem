@@ -1279,17 +1279,13 @@ void temporalUpscale(`);
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
         m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nuniform vec4 uCloudMood;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
         // 12-17 導演：「遠方的雲被切掉、空中一直線」。實拍查證（v2r26 08、cloudscene=0 仍切）：切線是地球真正的地平線——
-        //   一兩百公里外的雲，雲底低（大塊雲雲底垂到 1 km 上下）時正好落在地平線附近，被地球擋住下半；那些雲在畫面上仍是清楚的亮白色，
-        //   所以地平線看起來像一把尺切過去。真實的空氣一兩百公里外會把雲融進地平線的亮霧裡，不會有清楚的切口。
-        //   【提案】遠處的雲依距離往「同方向的天空顏色」混：30 km 起漸增，150 km 約五成、300 km 約七成（不改雲的形狀，只是空氣）。?cloudhaze=0 關掉比較
-        if (CLOUD_V2 && !/[?&]cloudhaze=0(?:&|$)/.test(location.search)) {
-          const ap = 'color.rgb = color.rgb * transmittance + inscatter * color.a;';
-          if (m.fragmentShader.includes(ap)) m.fragmentShader = m.fragmentShader.replace(ap, ap + `
-  { vec3 azT; vec3 azSky = GetSkyRadiance(cameraPosition * METER_TO_LENGTH_UNIT, normalize(frontPosition - cameraPosition), shadowLength * METER_TO_LENGTH_UNIT, sunDirection, azT);
-    float azD = distance(frontPosition, cameraPosition);
-    float azF = (1.0 - exp(-max(0.0, azD - 30e3) / 180e3)) * 0.9;
-    color.rgb = mix(color.rgb, azSky * color.a, azF); }`);
-          else console.warn('遠方雲融入地平線霧：找不到目標程式碼');
+        //   畫雲的光線最遠算到 300 km，兩三百公里外的雲雲底剛好落在地平線上、下半被地球擋住，而且還很清楚 → 地平線像尺切過。
+        //   （第 27 輪試過把遠雲混成天空色：地平線附近天空本來就接近白色，實拍看不出差別，已撤回）
+        //   比較用【未定案，等導演選】：?cloudvis=<km> 讓雲的濃度在 <km>×0.5 到 <km> 之間逐漸變淡（像真實空氣的能見度），地平線附近就不會有一整排雲
+        {
+          const mv = (() => { try { return Number(new URLSearchParams(location.search).get('cloudvis')) || 0; } catch { return 0; } })();
+          const key = 'MediaSample media = sampleMedia(weather, position, uv, mipLevel, jitter, sampleCount);';
+          if (mv > 0 && m.fragmentShader.includes(key)) m.fragmentShader = m.fragmentShader.replace(key, key + ` { float azV = 1.0 - smoothstep(${(mv * 500).toFixed(1)}, ${(mv * 1000).toFixed(1)}, rayNearFar.x + rayDistance); media.extinction *= azV; media.scattering *= azV; }`);
         }
         if (CLOUD_SCENE_OFF) {
           const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
