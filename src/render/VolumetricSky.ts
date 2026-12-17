@@ -19,6 +19,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -71,9 +72,9 @@ const DIST_HAZE_GLSL = `
   { vec3 hzT = clamp(transmittance, vec3(0.0), vec3(1.0));
     float hzOd = -log(max(dot(hzT, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
     float hzF = (1.0 - exp(-hzOd * distHazeK)) * distHazeP.x;
-    vec3 hzUp = normalize(vCameraPosition), hzD = normalize(positionECEF - vCameraPosition);
+    vec3 hzUp = flatUpDir(), hzD = normalize(positionECEF - vCameraPosition);      // 12-17 平面世界：上方向全世界一樣
     vec3 hzDh = normalize(normalize(hzD - hzUp * dot(hzD, hzUp) + hzUp * 1e-4) + hzUp * 0.035), hzTs;
-    vec3 hzC = GetSkyRadiance(vCameraPosition, hzDh, shadowLength, sunDirection, hzTs);
+    vec3 hzC = FlatSkyRadiance(gFlatCamH, hzDh, shadowLength, sunDirection, hzTs);
     float hzL = max(dot(hzC, vec3(0.2126, 0.7152, 0.0722)), 1e-6), rdL = dot(radiance, vec3(0.2126, 0.7152, 0.0722));
     vec3 hzH = max(mix(vec3(1.0), hzC / hzL, distHazeP.y), vec3(0.0));
     hzH /= max(dot(hzH, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
@@ -614,7 +615,7 @@ export class VolumetricSky {
               .replace(skyEnd, `
     vec3 worldRay = normalize(transpose(mat3(worldToECEFMatrix)) * rayDirection);
     vec3 gameEye = inverseViewMatrix[3].xyz;
-    float dip = sqrt(2.0 * max(0.0, gameEye.y) / 6371000.0);
+    float dip = 0.0;      // 12-17 平面世界：地平線就在水平方向
     if (uNightAmount > 0.001) {
       outputColor.rgb = mix(outputColor.rgb, renderNightSky(worldRay, fragmentAngle) / uNightExposure, uNightAmount);
     }
@@ -625,12 +626,12 @@ ${skyEnd}`)
               .replace('outputColor = vec4(radiance, inputColor.a);', `
   vec3 gameEye = inverseViewMatrix[3].xyz;
   float altitude = max(0.0, gameEye.y);
-  float tangent = sqrt(2.0 * altitude * 6371000.0);
+  float tangent = 0.0;      // 12-17 平面世界：沒有球面的地平線距離（核爆照亮天空的淡入距離改用固定值）
   vec3 gameRay = normalize(worldPosition - gameEye);
   float farDistance = length(viewPosition);
   float distanceFade = smoothstep(max(7500.0, tangent * 0.36), max(18000.0, tangent * 0.86), farDistance);
   float horizonDistance = smoothstep(max(1800.0, tangent * 0.20), max(4300.0, tangent * 0.68), farDistance);
-  float horizon = horizonBlend(gameRay.y + tangent / 6371000.0, altitude, uNightAmount) * horizonDistance;
+  float horizon = horizonBlend(gameRay.y, altitude, uNightAmount) * horizonDistance;
   radiance = mix(radiance, horizonColor(uNightAmount) / uNightExposure, horizon);
   radiance += blastSky(gameEye, gameRay) * distanceFade * 0.32 / uNightExposure;
   outputColor = vec4(radiance, inputColor.a);`));
@@ -638,6 +639,9 @@ ${skyEnd}`)
           }
         }
       } catch { /* 改不了就維持原本的量 */ }
+      // 導演 12-17 18:13「把所有球面的設計都給我拿掉」：天空、遠處霧化改成平面大氣（render/flatWorld.ts）
+      try { aerial.correctGeometricError = false; } catch { /* 這個版本沒有 */ }
+      try { aerial.setFragmentShader(flattenAerialShader(aerial.getFragmentShader())); } catch (e) { console.error('平面世界：天空／大氣透視改不了', e); }
       // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
       const sync = () => { aerial.overlay = clouds.atmosphereOverlay; aerial.shadow = clouds.atmosphereShadow; aerial.shadowLength = clouds.atmosphereShadowLength;
         if (/[?&]trace=1/.test(location.search)) console.info('[trace] aerial sync overlay', !!aerial.overlay, 'shadow', !!aerial.shadow, 'shadowLength', !!aerial.shadowLength, 'defines', JSON.stringify(aerial.defines ? [...aerial.defines.keys()] : null)); };
@@ -1406,30 +1410,20 @@ void temporalUpscale(`);
       m.uniforms.uNk = this.nkA; m.uniforms.uNkB = this.nkB; m.uniforms.uNk2 = this.nkA2; m.uniforms.uNkB2 = this.nkB2; m.needsUpdate = true; nk++;
     }
     if (nk < 2) console.warn('核爆的雲洞：只改到 ' + nk + ' 個著色器');
-    // 第 45.06 版修正：碗狀雲必須在核爆的雲洞修改之後才套（45.04 放在前面，改掉了核爆要找的那一行，核爆就不再推動雲層）。
-    //   核爆推開後的取樣高度（nkHeight）也改用同一顆虛擬地球
-    // 第 45.03 版（使用者指定：雲是碗狀的，越往地平線越低，直到海平面；做法選「讓雲層比地球彎得更快」）：
-    //   雲本身的著色器改用一顆比較小的「虛擬地球」（半徑 uBowlR），和真實地球相切在鏡頭正下方——鏡頭附近的雲高度不變，
-    //   越遠越往下沉（下沉量 = 距離² ÷ 2R′）。半徑 3,000 km：2 km 高的雲底大約在 110 km 外碰到海平面。
-    //   雲層的進出範圍（射線和雲層球殼的交點）、取樣的高度、碰到地面的判斷都改用同一顆虛擬地球，彼此一致。
-    //   只改雲本身；雲投在雲上的陰影圖、海面上的雲影仍照真實地球（遠處的雲影位置會差一點）
+    // 導演 12-17 18:13「把所有球面的設計都給我拿掉」：碗狀雲（45.03 的虛擬小地球）拿掉；雲、雲影的高度、雲層進出、天氣圖座標、
+    //   雲本身的大氣透視全部改成平面（render/flatWorld.ts）。要在核爆、雲影、編譯修正等所有修改之後才套
     {
-      const m = clouds.cloudsPass?.currentMaterial;
-      const hA = 'float height = length(position) - bottomRadius;', iA = 'intersections.ground = rayIntersectsGround(cameraPosition, rayDirection);';
-      const sA = 'bottomRadius + vec4(0.0, minHeight, maxHeight, shadowTopHeight),', cA = 'IntersectionResult intersections = getIntersections(cameraPosition, rayDirection);';
-      const fs = m && typeof m.fragmentShader === 'string' ? m.fragmentShader as string : '';
-      const at = fs.indexOf('uniform float bottomRadius;');
-      if (m && at >= 0 && fs.includes(hA) && fs.includes(iA) && fs.includes(sA) && fs.includes(cA)) {
-        m.fragmentShader = (fs.slice(0, at) + 'uniform float bottomRadius;\nuniform float uBowlR;\nvec3 gBowlC = vec3(0.0); bool gBowlOn = false;\n' +
-          'float bowlR0() { return gBowlOn ? uBowlR : bottomRadius; }\nfloat bowlHeight(vec3 p) { return gBowlOn ? length(p - gBowlC) - uBowlR : length(p) - bottomRadius; }\n' +
-          fs.slice(at + 'uniform float bottomRadius;'.length))
-          .split(hA).join('float height = bowlHeight(position);').split('length(nkPos) - bottomRadius').join('bowlHeight(nkPos)')
-          .replace(iA, '{ vec3 bcp = cameraPosition - gBowlC; float br0 = bowlR0(), bcr = length(bcp), bmu = dot(bcp, rayDirection) / bcr; intersections.ground = bmu < 0.0 && bcr * bcr * (bmu * bmu - 1.0) + br0 * br0 >= 0.0; }')
-          .replace('raySphereIntersections(\n    cameraPosition,\n    rayDirection,\n    ' + sA, 'raySphereIntersections(\n    cameraPosition - gBowlC,\n    rayDirection,\n    bowlR0() + vec4(0.0, minHeight, maxHeight, shadowTopHeight),')
-          .replace(cA, 'gBowlOn = uBowlR > 1000.0; gBowlC = gBowlOn ? normalize(cameraPosition) * (bottomRadius - uBowlR) : vec3(0.0);\n  ' + cA);
-        if (!(m.fragmentShader as string).includes('cameraPosition - gBowlC,')) console.warn('碗狀的雲：找不到雲層交點的程式碼（只改了高度）');
-        m.uniforms.uBowlR = this.bowlR; m.needsUpdate = true;
-      } else console.warn('碗狀的雲：找不到目標程式碼');
+      const cm = clouds.cloudsPass?.currentMaterial, sm = clouds.shadowPass?.currentMaterial;
+      const dep = (g: string) => (CLOUD_V2 && !/[?&]lodfix=0(?:&|$)/.test(location.search) ? deparamSamplers(g).src.split('GetScattering(atmosphere, higher_order_scattering_texture, ').join('GetScattering(atmosphere, ') : g);      // 和上面的編譯修正同一個條件
+      setFlatUv(this.toECEF);
+      for (const [m, kind] of [[cm, 'clouds'], [sm, 'shadow']] as const) {
+        if (!m || typeof m.fragmentShader !== 'string') { console.warn('平面世界：找不到' + kind + '材質'); continue; }
+        try {
+          m.fragmentShader = kind === 'clouds' ? flattenCloudsShader(m.fragmentShader, dep) : flattenShadowShader(m.fragmentShader);
+          if (kind === 'clouds') m.vertexShader = flattenCloudsVertex(m.vertexShader);
+          Object.assign(m.uniforms, FLAT_UNIFORMS); m.needsUpdate = true;
+        } catch (e) { console.error('平面世界：' + kind + ' 改不了', e); }
+      }
     }
   }
   /**
@@ -1978,9 +1972,6 @@ void temporalUpscale(`);
   }
   private colInit = false;
   private probeFailed = false;
-  /** 第 45.03 版：碗狀雲的虛擬地球半徑（公尺；0 = 關閉，照真實地球） */
-  //   診斷 ?bowl=<km>：改虛擬地球半徑比較（0 = 照真實地球，不做碗狀）。12-17 導演問雲預覽器地平線上方那條沒有雲的空白帶，用來對照是不是碗狀雲造成的
-  bowlR = { value: (() => { try { const q = new URLSearchParams(location.search).get('bowl'); return q === null ? 3.0e6 : Math.max(0, Number(q) || 0) * 1000; } catch { return 3.0e6; } })() };
   private buildProbe(cm: any): boolean {
     if (this.probeFailed) return false;
     if (this.mistProbeMat && this.probeVer === cm.version) return true;
@@ -1988,7 +1979,7 @@ void temporalUpscale(`);
     if (at < 0 || !/sampleMedia/.test(fs0)) { this.probeFailed = true; return false; }
     const main = `
 uniform vec3 uProbeP; uniform sampler2D tProbePrev; uniform sampler2D tProbeLook; uniform float uProbeK, uProbeDensK, uProbeDark, uProbeDarkK;
-float probeExt0(vec3 p) { vec2 uv = getGlobeUv(p); float h = length(p) - bottomRadius; WeatherSample w = sampleWeather(uv, h, 0.0); MediaSample m = sampleMedia(w, p, uv, 0.0, 0.5); return m.extinction; }
+float probeExt0(vec3 p) { vec2 uv = getGlobeUv(p); float h = flatH(p); WeatherSample w = sampleWeather(uv, h, 0.0); MediaSample m = sampleMedia(w, p, uv, 0.0, 0.5); return m.extinction; }
 // 第 45.03 版（使用者回報：核爆炸出雲洞後，機身雲霧仍在沒有雲的地方流動）：探針也要套核爆雲洞（和雲本體相同的位移、挖空與恢復）
 float probeExt(vec3 p) {
 #ifdef NK_PROBE

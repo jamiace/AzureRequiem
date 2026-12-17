@@ -1,0 +1,276 @@
+/**
+ * 平面世界（導演 2026-12-17 18:13「不要用球面做……把所有球面的設計都給我拿掉」、18:14「把球面相關設計全部改掉」）。
+ *
+ * 遊戲本身一直是平的（海平面 y = 0，+Y 朝上）；但 Takram 的體積雲與大氣是畫在一顆圓的地球上（地心座標、半徑 6,360 km），
+ * 原本為了對齊又把場景往下彎（EARTH_CURVE）、雲另外用一顆更小的虛擬地球（碗狀雲）。這裡把它們全部改成同一個平面：
+ *   - 高度一律＝遊戲世界的 y（ecefToWorld(p).y），「上」一律是遊戲世界的 +Y（整個世界同一個方向）。
+ *   - 雲層進出、碰到地面、雲影頂端：都改成和水平面相交（不再是和球殼相交）。
+ *   - 雲的天氣圖座標：照遊戲世界的東西、南北座標線性對應（取原本鏡頭附近的對應比例，雲的大小不變）。
+ *   - 大氣：天空顏色、遠處霧化、日光都照「平行平板」的大氣算——高度＝y、天頂角＝視線和 +Y 的夾角、整條視線的上方向不變；
+ *     穿透率直接依大氣的密度分布沿直線積分（不再用球面的弦長）；往下看一定會碰到海平面（地面不畫，只算中間的空氣）。
+ *   仍沿用的部分：Takram 預先算好的散射查表（某個高度、某個角度看出去的散射光量）照原本產生；平面算法只拿它來查值。
+ */
+import * as THREE from 'three';
+
+/** 雲、雲影共用（單位公尺，雲的地心座標＝ECEF＋altitudeCorrection） */
+export const FLAT_GEOM_GLSL = `
+uniform vec2 uFlatUv0;
+uniform vec2 uFlatJe;
+uniform vec2 uFlatJn;
+float gCamH = 0.0;
+vec3 flatW(const vec3 p) { return (ecefToWorldMatrix * vec4(p - altitudeCorrection, 1.0)).xyz; }
+float flatH(const vec3 p) { return flatW(p).y; }
+vec3 flatUpDir() { return normalize(worldToECEFMatrix[1].xyz); }
+vec3 flatAtm(const vec3 p) { return flatUpDir() * (bottomRadius + max(flatH(p), 0.0)); }
+vec2 flatUv(const vec3 p) { vec3 w = flatW(p); return uFlatUv0 + uFlatJe * w.x - uFlatJn * w.z; }
+// 射線和各高度水平面的交點（取代和球殼的交點）。first＝從上方往下穿過、second＝從下方往上穿過；碰不到是 -1，永遠走不出去是很遠
+void flatPlanes(const vec3 o, const vec3 d, const vec4 H, out vec4 first, out vec4 second) {
+  float hc = flatH(o), du = dot(d, flatUpDir());
+  float s = du >= 0.0 ? max(du, 1e-9) : min(du, -1e-9);
+  vec4 t = (H - vec4(hc)) / s;
+  vec4 above = vec4(greaterThan(vec4(hc), H));
+  vec4 fA = du < 0.0 ? t : vec4(-1.0), sA = du < 0.0 ? vec4(1e6) : vec4(-1.0), sB = du > 0.0 ? min(t, vec4(1e6)) : vec4(1e6);
+  first = mix(vec4(-1.0), fA, above);
+  second = mix(sB, sA, above);
+}
+vec4 flatFirst(const vec3 o, const vec3 d, const vec4 H) {
+  float hc = flatH(o), du = dot(d, flatUpDir());
+  return du < 0.0 ? (H - vec4(hc)) / min(du, -1e-9) : vec4(-1.0);
+}
+`;
+
+/** 平面大氣（Bruneton 查表＋平行平板幾何）。長度單位＝大氣的長度單位（METER_TO_LENGTH_UNIT）。需要 flatUpDir() */
+export const FLAT_ATM_GLSL = `
+float flatLayerInt(const DensityProfileLayer L, const float h0, const float mu, const float d) {
+  float k = L.exp_scale * mu * d, e;
+  if (abs(k) < 1e-4) e = exp(L.exp_scale * h0) * d * (1.0 + 0.5 * k);
+  else e = exp(L.exp_scale * h0) * (exp(k) - 1.0) / (L.exp_scale * mu);
+  return L.exp_term * e + L.linear_term * (h0 * d + 0.5 * mu * d * d) + L.constant_term * d;
+}
+float flatProfileDensity(const DensityProfile P, const float h) {
+  float v;
+  if (h < P.layers[0].width) v = P.layers[0].exp_term * exp(P.layers[0].exp_scale * h) + P.layers[0].linear_term * h + P.layers[0].constant_term;
+  else v = P.layers[1].exp_term * exp(P.layers[1].exp_scale * h) + P.layers[1].linear_term * h + P.layers[1].constant_term;
+  return clamp(v, 0.0, 1.0);
+}
+// 從高度 h0 沿天頂角餘弦 mu 走 d 的光學厚度（平行平板：整條直線上「上」的方向不變）
+vec3 flatOpticalDepth(const float h0, const float mu, const float d) {
+  vec3 od = ATMOSPHERE.rayleigh_scattering * flatLayerInt(ATMOSPHERE.rayleigh_density.layers[1], h0, mu, d)
+          + ATMOSPHERE.mie_extinction * flatLayerInt(ATMOSPHERE.mie_density.layers[1], h0, mu, d);
+  float oz = 0.0;
+  for (int i = 0; i < 8; ++i) oz += flatProfileDensity(ATMOSPHERE.absorption_density, max(h0 + mu * (float(i) + 0.5) * 0.125 * d, 0.0));
+  return od + ATMOSPHERE.absorption_extinction * oz * 0.125 * d;
+}
+// 查表的角度座標：往下的視線用查表裡「碰到地面」那一半（不超過查表自己的地平線），往上的用另一半
+float flatLutMu(const float r, const float mu, const bool g) {
+  float R = ATMOSPHERE.bottom_radius;
+  return g ? min(mu, -sqrt(max(0.0, 1.0 - R * R / (r * r))) - 0.002) : max(mu, 0.0);
+}
+RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const float d, const float shadow_length,
+    const vec3 sun_direction, out DimensionlessSpectrum transmittance) {
+  AtmosphereParameters atmosphere = ATMOSPHERE;
+  vec3 up = flatUpDir();
+  float R = atmosphere.bottom_radius;
+  float hc = clamp(h, 0.0, atmosphere.top_radius - R - 1e-3);
+  float r = R + hc;
+  float mu = clamp(dot(view, up), -1.0, 1.0);
+  float mu_s = dot(sun_direction, up);
+  float nu = dot(view, sun_direction);
+  bool g = mu < 0.0;
+  transmittance = exp(-flatOpticalDepth(hc, mu, d));
+  float dp = max(d - shadow_length, 0.0);
+  float r_p = clamp(r + dp * mu, R, atmosphere.top_radius);
+  float m0 = flatLutMu(r, mu, g), m1 = flatLutMu(r_p, mu, g);
+  IrradianceSpectrum single_mie_scattering;
+  IrradianceSpectrum scattering = GetCombinedScattering(atmosphere, scattering_texture, single_mie_scattering_texture,
+      r, m0, mu_s, nu, g, single_mie_scattering);
+  IrradianceSpectrum single_mie_scattering_p;
+  IrradianceSpectrum scattering_p = GetCombinedScattering(atmosphere, scattering_texture, single_mie_scattering_texture,
+      r_p, m1, mu_s, nu, g, single_mie_scattering_p);
+  DimensionlessSpectrum shadow_transmittance = transmittance;
+  if (shadow_length > 0.0) shadow_transmittance = exp(-flatOpticalDepth(hc, mu, dp));
+#ifdef HAS_HIGHER_ORDER_SCATTERING_TEXTURE
+  IrradianceSpectrum higher_order_scattering = GetScattering(atmosphere, higher_order_scattering_texture, r, m0, mu_s, nu, g);
+  IrradianceSpectrum single_scattering = scattering - higher_order_scattering;
+  IrradianceSpectrum higher_order_scattering_p = GetScattering(atmosphere, higher_order_scattering_texture, r_p, m1, mu_s, nu, g);
+  IrradianceSpectrum single_scattering_p = scattering_p - higher_order_scattering_p;
+  scattering = single_scattering - shadow_transmittance * single_scattering_p + higher_order_scattering - transmittance * higher_order_scattering_p;
+#else
+  scattering = scattering - shadow_transmittance * scattering_p;
+#endif
+  single_mie_scattering = single_mie_scattering - shadow_transmittance * single_mie_scattering_p;
+#ifdef COMBINED_SCATTERING_TEXTURES
+  single_mie_scattering = GetExtrapolatedSingleMieScattering(atmosphere, vec4(scattering, single_mie_scattering.r));
+#endif
+  single_mie_scattering = single_mie_scattering * smoothstep(0.0, 0.01, mu_s);
+  // 和 Takram 的 GetSkyLuminanceToPoint 一樣換成亮度單位
+  return max(scattering * RayleighPhaseFunction(nu) + single_mie_scattering * MiePhaseFunction(atmosphere.mie_phase_function_g, nu), vec3(0.0)) * SKY_SPECTRAL_RADIANCE_TO_LUMINANCE;
+}
+// 天空（視線走到無限遠）：往上照查表；往下一定碰到海平面，算到海平面為止的空氣（地面本身不畫）
+RadianceSpectrum FlatSkyRadiance(const float h, const vec3 view, const float shadow_length, const vec3 sun_direction,
+    out DimensionlessSpectrum transmittance) {
+  vec3 up = flatUpDir();
+  float mu = dot(view, up), hc = max(h, 0.0);
+  if (mu < 0.0) {
+    vec3 T;
+    vec3 L = FlatSkyRadianceToPoint(hc, view, hc / max(-mu, 1e-7), shadow_length, sun_direction, T);
+    transmittance = vec3(0.0);
+    return L;
+  }
+  return GetSkyRadiance(up * (ATMOSPHERE.bottom_radius + hc), view, shadow_length, sun_direction, transmittance);
+}
+`;
+
+function must(src: string, key: string | RegExp, what: string) {
+  if (typeof key === 'string' ? !src.includes(key) : !key.test(src)) throw new Error('平面世界：找不到' + what);
+}
+/** 函式整段換掉（從簽名到配對的大括號） */
+function replaceFunctionBody(src: string, signature: string, body: string): string {
+  const a = src.indexOf(signature);
+  if (a < 0) throw new Error('平面世界：找不到 ' + signature);
+  const open = src.indexOf('{', a);
+  let depth = 0, i = open;
+  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
+  return src.slice(0, open + 1) + '\n' + body + '\n' + src.slice(i);
+}
+/** 呼叫整段換掉（從 head 起到配對的右括號） */
+function replaceCall(src: string, head: string, to: string, from = 0): string {
+  const a = src.indexOf(head, from);
+  if (a < 0) throw new Error('平面世界：找不到 ' + head);
+  let depth = 0, i = src.indexOf('(', a);
+  for (; i < src.length; i++) { if (src[i] === '(') depth++; else if (src[i] === ')') { depth--; if (depth === 0) break; } }
+  return src.slice(0, a) + to + src.slice(i + 1);
+}
+
+/** 只給高度、天氣圖座標共用的替換（雲、雲影、取樣探針都要） */
+function flattenCommon(s: string): string {
+  s = s.replace(/length\((\w+)\) - bottomRadius/g, 'flatH($1)');
+  s = s.split('vec3 surfaceNormal = normalize(position);').join('vec3 surfaceNormal = flatUpDir();');
+  s = replaceFunctionBody(s, 'vec2 getGlobeUv(const vec3 position)', '  return flatUv(position);');
+  return s;
+}
+
+/**
+ * 主雲著色器。deparam＝大氣函式的查表參數已被拿掉（雲型 v2 的編譯修正），平面大氣的程式也要照同樣方式改。
+ * 要在所有其他修改（核爆、雲影、碗狀雲已移除）之後套。
+ */
+export function flattenCloudsShader(src: string, deparam: (s: string) => string): string {
+  let s = src;
+  must(s, 'uniform float bottomRadius;', 'bottomRadius');
+  const atAtm = s.indexOf('float getSTBN()');
+  if (atAtm < 0) throw new Error('平面世界：找不到 getSTBN');
+  s = s.slice(0, atAtm) + FLAT_GEOM_GLSL + deparam(FLAT_ATM_GLSL) + s.slice(atAtm);
+  s = flattenCommon(s);
+  // 鏡頭高度：Takram 在 CPU 端用球面算的 cameraHeight → 平面高度
+  s = s.replace(/uniform float cameraHeight;/, 'uniform float cameraHeight_unused;');
+  s = s.replace(/\bcameraHeight\b(?!_unused)/g, 'gCamH');
+  must(s, 'vec3 cameraPosition = vCameraPosition + altitudeCorrection;', '鏡頭位置');
+  s = s.replace('vec3 cameraPosition = vCameraPosition + altitudeCorrection;', 'vec3 cameraPosition = vCameraPosition + altitudeCorrection;\n  gCamH = flatH(cameraPosition);');
+  // 碰到地面、雲層進出
+  s = replaceFunctionBody(s, 'bool rayIntersectsGround(const vec3 cameraPosition, const vec3 rayDirection)',
+    '  float du = dot(rayDirection, flatUpDir());\n  return flatH(cameraPosition) >= 0.0 ? du < 0.0 : du > 0.0;');
+  {
+    const a = s.indexOf('IntersectionResult getIntersections(');
+    if (a < 0) throw new Error('平面世界：找不到 getIntersections');
+    s = replaceCall(s, 'raySphereIntersections(', 'flatPlanes(cameraPosition, rayDirection, vec4(0.0, minHeight, maxHeight, shadowTopHeight), intersections.first, intersections.second)', a);
+  }
+  // 雲影頂端的距離
+  s = replaceFunctionBody(s, 'float getDistanceToShadowTop(const vec3 rayPosition)',
+    '  return (shadowTopHeight - flatH(rayPosition)) / max(dot(sunDirection, flatUpDir()), 1e-4);');
+  // 薄霧（haze）：指數霧照平面高度算，法線＝整個世界同一個「上」
+  if (s.includes('vec3 normalAtOrigin = normalize(rayOrigin);')) {
+    const a = s.indexOf('vec3 normalAtOrigin = normalize(rayOrigin);'), b = s.indexOf('vec3 normal = mix(normalAtOrigin, normalAtHorizon, alpha);', a);
+    if (b < 0) throw new Error('平面世界：找不到 haze 法線');
+    s = s.slice(0, a) + 'vec3 normal = flatUpDir();' + s.slice(b + 'vec3 normal = mix(normalAtOrigin, normalAtHorizon, alpha);'.length);
+    must(s, 'float angle = max(dot(normal, rayDirection), 1e-5);', 'haze 角度');
+    s = s.replace('float angle = max(dot(normal, rayDirection), 1e-5);', 'float angle = dot(normal, rayDirection); angle = abs(angle) < 1e-5 ? 1e-5 : angle;');
+  }
+  // 日光、天光、地面反光：在「這個高度的平面大氣」裡查
+  s = s.split('GetSunAndSkyScalarIrradiance(position * METER_TO_LENGTH_UNIT,').join('GetSunAndSkyScalarIrradiance(flatAtm(position) * METER_TO_LENGTH_UNIT,');
+  s = s.split('(position - surfaceNormal * height) * METER_TO_LENGTH_UNIT').join('flatUpDir() * bottomRadius * METER_TO_LENGTH_UNIT');
+  // 雲本身的大氣透視
+  {
+    const a = s.indexOf('void applyAerialPerspective(');
+    if (a < 0) throw new Error('平面世界：找不到 applyAerialPerspective');
+    s = replaceCall(s, 'GetSkyRadianceToPoint(', 'FlatSkyRadianceToPoint(gCamH * METER_TO_LENGTH_UNIT, normalize(frontPosition - cameraPosition), length(frontPosition - cameraPosition) * METER_TO_LENGTH_UNIT, shadowLength * METER_TO_LENGTH_UNIT, sunDirection, transmittance)', a);
+  }
+  // 主光線的取樣範圍：原本用球面的地平線距離封頂 → 平面沒有地平線，用光線最遠距離封頂
+  s = s.split('2.0 * sqrt(maxHeight * (2.0 * bottomRadius + maxHeight))').join('maxRayDistance');
+  { const tail = s.slice(s.indexOf('vec2 getGlobeUv('));      // 方塊球面對應的函式本身留著（不再被呼叫），從 getGlobeUv 之後檢查
+    const left = tail.match(/.*(?:raySphere\w*Intersection\w*\(|bottomRadius \+ vec4|normalize\(position\)|length\(\w+\) - bottomRadius).*/g);
+    if (left) console.warn('平面世界：雲著色器裡還有球面的程式碼', left); }
+  return s;
+}
+
+/** 主雲的頂點著色器：鏡頭所在處的日光、天光（薄霧與簡化光照用）改在「平面上同一高度」查 */
+export function flattenCloudsVertex(src: string): string {
+  const k = 'sampleSunSkyIrradiance(vCameraPosition + altitudeCorrection);';
+  if (!src.includes(k)) throw new Error('平面世界：找不到雲頂點著色器的日光取樣');
+  return src.replace(k, 'sampleSunSkyIrradiance(normalize(worldToECEFMatrix[1].xyz) * (bottomRadius + max(cameraPosition.y, 0.0)));');
+}
+
+/** 雲影（BSM）著色器 */
+export function flattenShadowShader(src: string): string {
+  let s = src;
+  const at = s.indexOf('float getSTBN()');
+  if (at < 0) throw new Error('平面世界：雲影找不到 getSTBN');
+  s = s.slice(0, at) + FLAT_GEOM_GLSL + s.slice(at);
+  s = flattenCommon(s);
+  s = replaceCall(s, 'raySphereFirstIntersection(\n    sunPosition,', 'flatFirst(sunPosition, rayDirection, vec4(shadowTopHeight, shadowBottomHeight, 0.0, 0.0))');
+  return s;
+}
+
+/** 大氣透視／天空（Takram AerialPerspectiveEffect） */
+export function flattenAerialShader(src: string): string {
+  let s = src;
+  const vary = 'varying vec3 vCameraPosition;\nvarying vec3 vRayDirection;\nvarying vec3 vGeometryAltitudeCorrection;\nvarying vec3 vEllipsoidRadiiSquared;';
+  must(s, vary, '大氣的 varying');
+  must(s, 'vec3 getSkyRadiance(', '天空函式');
+  const helpers = vary + `
+float gFlatCamH = 0.0;
+vec3 flatUpDir() { return normalize(worldToECEFMatrix[1].xyz); }
+float flatHA(const vec3 pLen) { return dot((pLen - vGeometryAltitudeCorrection) / METER_TO_LENGTH_UNIT - worldToECEFMatrix[3].xyz, flatUpDir()); }
+` + FLAT_ATM_GLSL;
+  // 天空函式（sky）在 varying 宣告之前：把 varying 搬到最前面，平面大氣的程式放在天空函式之前
+  s = s.replace(vary, '');
+  s = s.replace('vec3 getSkyRadiance(', helpers + '\nvec3 getSkyRadiance(');
+  // 天空：sky.glsl 的 getSkyRadiance 裡呼叫的 GetSkyRadiance
+  s = replaceCall(s, 'vec3 radiance = GetSkyRadiance(', 'vec3 radiance = FlatSkyRadiance(gFlatCamH, rayDirection, shadowLength, sunDirection, transmittance)', s.indexOf('vec3 getSkyRadiance('));
+  // 物體：鏡頭到那一點之間的空氣
+  s = replaceCall(s, 'vec3 inscatter = GetSkyRadianceToPoint(', 'vec3 inscatter = FlatSkyRadianceToPoint(gFlatCamH, normalize(positionECEF - vCameraPosition), length(positionECEF - vCameraPosition), shadowLength, sunDirection, transmittance)', s.indexOf('void applyTransmittanceInscatter('));
+  // 雲影頂端的距離（地面上的雲影）
+  if (s.includes('float getDistanceToShadowTop(const vec3 positionECEF)'))
+    s = replaceFunctionBody(s, 'float getDistanceToShadowTop(const vec3 positionECEF)', '  return (shadowTopHeight - flatHA(positionECEF)) / max(dot(sunDirection, flatUpDir()), 1e-4);');
+  // 鏡頭高度（平面）：遊戲世界的 y
+  must(s, 'void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {', 'mainImage');
+  s = s.replace('void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {', 'void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {\n  gFlatCamH = max(inverseViewMatrix[3].y, 0.0) * METER_TO_LENGTH_UNIT;');
+  // 球面幾何修正（把物體貼回球面）不用
+  s = s.split('correctGeometricError(positionECEF, normalECEF);').join('');
+  return s;
+}
+
+/** 雲的天氣圖座標：原本是方塊球面對應，平面版在遊戲原點取同樣的位置與局部比例（雲的大小、位置在原點附近不變） */
+function cubeSphereUv(n: THREE.Vector3): [number, number] {
+  const f = new THREE.Vector3(Math.abs(n.x), Math.abs(n.y), Math.abs(n.z));
+  const mx = Math.max(f.x, f.y, f.z), c = n.clone().divideScalar(mx);
+  let m: [number, number];
+  if (f.y > f.x && f.y > f.z) m = c.y > 0 ? [-n.x, n.z] : [n.x, n.z];
+  else if (f.x > f.y && f.x > f.z) m = c.x > 0 ? [n.y, n.z] : [-n.y, n.z];
+  else m = c.z > 0 ? [n.x, n.y] : [n.x, -n.y];
+  const m2 = [m[0] * m[0], m[1] * m[1]];
+  const q = -2 * m2[0] + 2 * m2[1] - 3, q2 = q * q;
+  const ux = Math.sqrt(Math.max(0, 1.5 + m2[0] - m2[1] - 0.5 * Math.sqrt(Math.max(0, -24 * m2[0] + q2)))) * (m[0] > 0 ? 1 : -1);
+  const uy = Math.sqrt(6 / (3 - ux * ux)) * m[1];
+  return [ux * 0.5 + 0.5, uy * 0.5 + 0.5];
+}
+export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() } };
+/** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
+export function setFlatUv(toECEF: THREE.Matrix4) {
+  const o = new THREE.Vector3().setFromMatrixPosition(toECEF);
+  const e = new THREE.Vector3(1, 0, 0).transformDirection(toECEF), n = new THREE.Vector3(0, 0, -1).transformDirection(toECEF);
+  const at = (de: number, dn: number) => cubeSphereUv(o.clone().addScaledVector(e, de).addScaledVector(n, dn).normalize());
+  const u0 = at(0, 0), ue = at(1000, 0), un = at(0, 1000);
+  FLAT_UNIFORMS.uFlatUv0.value.set(u0[0], u0[1]);
+  FLAT_UNIFORMS.uFlatJe.value.set((ue[0] - u0[0]) / 1000, (ue[1] - u0[1]) / 1000);
+  FLAT_UNIFORMS.uFlatJn.value.set((un[0] - u0[0]) / 1000, (un[1] - u0[1]) / 1000);
+}

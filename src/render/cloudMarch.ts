@@ -75,3 +75,63 @@ float msApprox(const float opticalDepth) {
       min((cameraHeight < minHeight ? min(intersections.second.z, maxRayDistance) : intersections.second.z) - rayNearFar.x,
           2.0 * sqrt(maxHeight * (2.0 * bottomRadius + maxHeight))),$2`);
 }
+
+/** 從 s[open] 的 '(' 起找到對應的 ')'，回傳引數字串陣列與結尾位置 */
+function parseCall(s: string, open: number): { args: string[]; end: number } {
+  let depth = 0, last = open + 1; const args: string[] = [];
+  for (let i = open; i < s.length; i++) {
+    const c = s[i];
+    if (c === '(') depth++;
+    else if (c === ')') { depth--; if (depth === 0) { args.push(s.slice(last, i).trim()); return { args, end: i + 1 }; } }
+    else if (c === ',' && depth === 1) { args.push(s.slice(last, i).trim()); last = i + 1; }
+  }
+  throw new Error('括號不成對');
+}
+
+/**
+ * 12-17（雲第一次畫出來時卡 34～37 秒，Chrome 約 40 秒就會重啟顯示卡）：Windows 的 D3D 編譯器會把每個函式呼叫整段展開。
+ *   雲的主光線步進裡呼叫了三次 marchOpticalDepth（往太陽、往核爆、往月亮），每一次都把整個天氣取樣＋雲密度取樣（雲著色器最大的兩段）
+ *   各展開一份，加上主步進本身共四份。這裡把三次合成一個小迴圈、只呼叫一次（迴圈次數用 uniform uOdN＝3，編譯器不能把它展開回三份），
+ *   展開的份數從四份變兩份。每個方向的步數、方向、結果完全照原本，畫面不變；核爆、月光沒開時照原本跳過。?odm=0 回原本寫法比較。
+ *   要在 cloudBlast（改步數）之後套；只改主雲著色器。回傳 null 表示找不到預期的結構（不套用）。
+ */
+export function mergeOpticalDepthMarches(shader: string): string | null {
+  const start = shader.indexOf('vec4 marchClouds(');
+  const stop = start < 0 ? -1 : shader.indexOf('frontDepth =', start);
+  if (start < 0 || stop < 0) return null;
+  let body = shader.slice(start, stop);
+  type Call = { stmt0: number; stmt1: number; lhs: string; args: string[] };
+  const calls: Call[] = [];
+  const re = /float (\w+) = marchOpticalDepth\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(body))) {
+    const p = parseCall(body, m.index + m[0].length - 1);
+    if (body[p.end] !== ';' || p.args.length !== 6 || p.args[0] !== 'position') return null;
+    calls.push({ stmt0: m.index, stmt1: p.end + 1, lhs: m[1], args: p.args });
+  }
+  const sun = calls.find((c) => c.args[1] === 'sunDirection'), blast = calls.find((c) => c.args[1] === 'blastDir'), moon = calls.find((c) => c.args[1] === 'uMoonDirE');
+  if (calls.length !== 3 || !sun || !blast || !moon || sun.lhs !== 'opticalDepth') return null;
+  const bk = 'vec3 blastDir = transpose(mat3(ecefToWorldMatrix)) * toBlast * inversesqrt(max(1.0, d2));';
+  if (!body.includes('if (uBlastEnergy.x + uBlastEnergy.y > 0.001) {') || !body.includes('if (uMoonCol.b > 0.0001) {') || !body.includes(bk)) return null;
+  if (!(sun.stmt0 < blast.stmt0 && blast.stmt0 < moon.stmt0)) return null;
+  const merged = `float ${sun.lhs} = 0.0; float gOdBlast = 0.0, gOdMoon = 0.0;
+      {
+        bool odB = uBlastEnergy.x + uBlastEnergy.y > 0.001, odM = uMoonCol.b > 0.0001;
+        vec3 odBD = vec3(0.0);
+        if (odB) { vec3 toBlast = uBlastPosition - ecefToWorld(position); float d2 = dot(toBlast, toBlast); ${bk.replace('vec3 blastDir', 'odBD')} }
+        for (int k = 0; k < uOdN; ++k) {
+          if ((k == 1 && !odB) || (k == 2 && !odM)) continue;
+          vec3 odDir = k == 0 ? ${sun.args[1]} : k == 1 ? odBD : ${moon.args[1]};
+          int odCount = k == 0 ? (${sun.args[2]}) : k == 1 ? (${blast.args[2]}) : (${moon.args[2]});
+          float odDist = 0.0;
+          float odVal = marchOpticalDepth(position, odDir, odCount, ${sun.args[3]}, ${sun.args[4]}, odDist);
+          if (k == 0) { ${sun.lhs} = odVal; ${sun.args[5]} = odDist; } else if (k == 1) gOdBlast = odVal; else gOdMoon = odVal;
+        }
+      }`;
+  // 由後往前換，位置才不會跑掉
+  body = body.slice(0, moon.stmt0) + `float ${moon.lhs} = gOdMoon;` + body.slice(moon.stmt1);
+  body = body.slice(0, blast.stmt0) + `float ${blast.lhs} = gOdBlast;` + body.slice(blast.stmt1);
+  body = body.slice(0, sun.stmt0) + merged + body.slice(sun.stmt1);
+  const out = shader.slice(0, start) + 'uniform int uOdN;\n' + body + shader.slice(stop);
+  return (out.match(/marchOpticalDepth\(/g) || []).length === (shader.match(/marchOpticalDepth\(/g) || []).length - 2 ? out : null;
+}
