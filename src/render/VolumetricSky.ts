@@ -139,14 +139,8 @@ export const CLOUD_V2 = typeof location === 'undefined' || !/[?&]cloudv2=0(?:&|$
 /** 診斷用（第十二輪）：?towerdbg=1 每一格都長雲塔，用來確認雲塔外形本身畫得出來（只給 cloudlab 用，不給導演看） */
 const TOWER_DBG = (() => { try { return new URLSearchParams(location.search).get('towerdbg') === '1'; } catch { return false; } })();
 export const CLOUD_V2_U = { value: CLOUD_V2 ? 1 : 0 };
-/**
- * 12-17 導演截圖「為啥還是有這種空中一直線？」：遠方的雲在空中被切成一條直線（略隨機身滾轉傾斜），不在海平線、在海平線上方。
- *   原因【推論，未實測】：遊戲裡的海面是一張平的大平面，平面的「地平線」在鏡頭的視線高度（仰角 0°），比真正（地球是圓的）的海平線高。
- *   雲的光線步進遇到場景深度就停 → 視線往下、打到這張平海面的光線，平面後面的雲全部不畫 → 雲在鏡頭視線高度被切成一條水平直線。
- *   改成：打到的是遠處（20 km 外）的平海面時，不把它當成擋住雲的東西（真正的海面由 Takram 的地球球面處理），雲就照實際位置畫在海面上方。
- *   x：鏡頭在遊戲世界的高度（公尺）；yzw 不用。方向在著色器裡用 uSeaUpE（遊戲世界的上方，ECEF）。網址 ?seacut=0 關掉比較
- */
-export const SEA_CUT_U = { uCamY: { value: 0 }, uSeaUpE: { value: new THREE.Vector3(0, 1, 0) }, on: typeof location === 'undefined' || !/[?&]seacut=0(?:&|$)/.test(location.search) };
+/** 12-17 診斷（不給導演看）：?cloudscene=0 讓雲完全不被場景物體（海、地形）擋住，用來判斷遠方雲底的直線切口是不是場景深度造成的 */
+const CLOUD_SCENE_OFF = typeof location !== 'undefined' && /[?&]cloudscene=0(?:&|$)/.test(location.search);
 /**
  * 46.89（導演 12-15：30,000 ft 劇烈俯仰時遠處雲邊出現方格；新雲、舊雲都有）：
  *   雲是低解析度算、靠前幾幀補細節（temporal upscale）。快速轉動時畫面邊緣剛轉進來的像素在上一幀是畫面外、沒有歷史，
@@ -1284,16 +1278,9 @@ void temporalUpscale(`);
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
         m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nuniform vec4 uCloudMood;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
-        {
+        if (CLOUD_SCENE_OFF) {
           const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
-          if (SEA_CUT_U.on && m.fragmentShader.includes(rs)) {
-            m.fragmentShader = m.fragmentShader.replace(rs, rs + `
-  { float azDn = -dot(rayDirection, uSeaUpE);      // 往下的程度
-    float azDp = azDn > 1e-5 ? uCamY / azDn : -1.0;      // 打到平海面的距離
-    if (rayDistanceToScene > 20e3 && azDp > 0.0 && abs(rayDistanceToScene - azDp) < 0.03 * azDp + 60.0) rayDistanceToScene = 0.0; }`)
-              .replace('void main() {', 'uniform float uCamY;\nuniform vec3 uSeaUpE;\nvoid main() {');
-            m.uniforms.uCamY = SEA_CUT_U.uCamY; m.uniforms.uSeaUpE = SEA_CUT_U.uSeaUpE;
-          } else if (SEA_CUT_U.on) console.warn('遠方平海面不擋雲：找不到目標程式碼');
+          if (m.fragmentShader.includes(rs)) m.fragmentShader = m.fragmentShader.replace(rs, rs + '\n  rayDistanceToScene = 0.0;');
         }
         // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
         //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
@@ -2060,7 +2047,6 @@ void main() {
   render(dt: number, overlays: THREE.Object3D[] | THREE.Object3D | null = null) {
     if (this.varSnap) this.traceVariants();
     const r = this.renderer, cam = this.camera, scene = this.scene;
-    SEA_CUT_U.uCamY.value = cam.position.y; SEA_CUT_U.uSeaUpE.value.set(0, 1, 0).transformDirection(this.toECEF);
     // 45.58：隧道裡的明暗適應（出口過曝、出洞後慢慢恢復）：全畫面曝光乘上適應倍數
     if (this.toneFx) this.toneFx.uniforms.get('exposure')!.value = this.exposure * TUN_ADAPT.k;      // 倍數由主迴圈依真實時間更新（遊戲暫停、空拍機也會適應）
     this.forceIterations();
