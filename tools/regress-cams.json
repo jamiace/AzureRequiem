@@ -1,0 +1,52 @@
+{
+  "_說明": "回歸對照的固定機位（CLAUDE.md 發布流程 3.7，導演 2026-12-18「我只解決新問題，不想看見舊的東西也冒出問題」）。tools/regress-shoot.mjs 讀這份。每組（group）開一次頁面：page=game 從主選單出擊 mission；page=cloudview 開雲預覽器。能固定的都固定：網址 sky=樣貌（雲的樣貌固定）、Math.random 用 seed 固定、天氣用 weather 直接換好不過渡、時刻用 hour 並把時鐘停住、玩家飛機凍結、鏡頭由腳本放。shots 的 pos 是相對玩家出生點（game）或原點（cloudview）的 [x, 高度(公尺), z]；yaw 0 = 往 -z（北），pitch 負的是往下（度）。",
+  "settle_ms": 8000,
+  "viewport": [960, 600],
+  "groups": [
+    { "id": "D01", "page": "game", "mission": "D01", "weather": "clear", "hour": 8.5333, "seed": 101, "sky": 1,
+      "shots": [
+        { "id": "D01_low_near", "pos": [0, 305, 0], "yaw": 0, "pitch": -35 },
+        { "id": "D01_low_far", "pos": [0, 305, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D01_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D01_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D01_high_down", "pos": [0, 9144, 0], "yaw": 90, "pitch": -35 }
+      ] },
+    { "id": "D02", "page": "game", "mission": "D02", "weather": "storm", "hour": 14.75, "seed": 102, "sky": 1,
+      "shots": [
+        { "id": "D02_low_near", "pos": [0, 305, 0], "yaw": 0, "pitch": -35 },
+        { "id": "D02_low_far", "pos": [0, 305, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D02_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D02_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 }
+      ] },
+    { "id": "D03A_day", "page": "game", "mission": "D03", "d03Mission": true, "weather": "clear", "hour": 17, "seed": 103, "sky": 1,
+      "shots": [
+        { "id": "D03A_day_low_near", "pos": [0, 305, 0], "yaw": 0, "pitch": -35 },
+        { "id": "D03A_day_low_far", "pos": [0, 305, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D03A_day_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D03A_day_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D03A_day_mid_down", "pos": [0, 3048, 0], "yaw": 180, "pitch": -35 }
+      ] },
+    { "id": "D03A_night", "page": "game", "mission": "D03", "d03Mission": true, "weather": "clear", "hour": 21, "seed": 104, "sky": 1,
+      "shots": [
+        { "id": "D03A_night_low_near", "pos": [0, 305, 0], "yaw": 0, "pitch": -35 },
+        { "id": "D03A_night_low_far", "pos": [0, 305, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D03A_night_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D03A_night_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 }
+      ] },
+    { "id": "D03B", "page": "game", "mission": "D03", "d03Mission": false, "weather": "clear", "hour": 17, "seed": 105, "sky": 1,
+      "shots": [
+        { "id": "D03B_low_near", "pos": [0, 305, 0], "yaw": 0, "pitch": -35 },
+        { "id": "D03B_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D03B_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 }
+      ] },
+    { "id": "cloudview", "page": "cloudview", "seed": 106, "sky": 1,
+      "shots": [
+        { "id": "CV_low_near", "pos": [0, 305, 0], "yaw": 0, "pitch": -35 },
+        { "id": "CV_low_far", "pos": [0, 305, 0], "yaw": 0, "pitch": 0 },
+        { "id": "CV_mid_near", "pos": [0, 3048, 0], "yaw": 0, "pitch": -30 },
+        { "id": "CV_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
+        { "id": "CV_high_near", "pos": [0, 9144, 0], "yaw": 0, "pitch": -35 },
+        { "id": "CV_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 }
+      ] }
+  ]
+}

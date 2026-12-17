@@ -177,3 +177,45 @@ export async function preUploadTextures(renderer: THREE.WebGLRenderer, scene: TH
   }
   console.info(`[preUpload] ${n}/${list.size} 張貼圖分幀上傳 ${Math.round(performance.now() - tAll)} ms`);
 }
+
+/**
+ * 47.11（開機預編卡死，ROG 實測線上 47.10：顯示卡被瀏覽器重啟兩次後停在「第 2／3 關 35%」15 分鐘以上）：
+ *   three 的 compileAsync 只靠 KHR 的「編譯完成」狀態等，沒有逾時；顯示卡重啟（webglcontextlost）之後舊的程式永遠不會回報完成，
+ *   等它的 promise 永遠不結束，出擊準備鏈的 finally 不跑，compilingSortie 一直不清。
+ *   這裡把 renderer.compileAsync 包起來：顯示卡重啟過（lost 事件，之後恢復也算）或單一次等了 600 秒（主執行緒空著等的時間）還沒完成，就改成失敗（reject），
+ *   並記下原因（gpuFailure）；出擊準備與開機預編看到失敗就放棄，畫面說明請重新整理。其他情況行為不變（照樣回傳原本的 promise 結果）
+ */
+const GPU_FAIL = new WeakMap<THREE.WebGLRenderer, string>();
+export const COMPILE_TIMEOUT_MS = 600000;      // 【提案】排程要求 120 秒；ROG 冷快取實測正常開機時 CloudsMaterial 的平行編譯就要空等 100 秒以上，120 秒會把正常開機誤判成失敗
+export function gpuFailure(renderer: THREE.WebGLRenderer | null | undefined): string | null {
+  if (!renderer) return null;
+  return GPU_FAIL.get(renderer) || null;
+}
+export function markGpuFailure(renderer: THREE.WebGLRenderer, why: string) {
+  if (!GPU_FAIL.has(renderer)) { GPU_FAIL.set(renderer, why); console.warn('[gpu] 放棄等待：', why); }
+}
+export function guardCompileAsync(renderer: THREE.WebGLRenderer) {
+  const anyR = renderer as any;
+  if (anyR.__azrGuarded || typeof anyR.compileAsync !== 'function') return;
+  anyR.__azrGuarded = true;
+  renderer.domElement.addEventListener('webglcontextlost', () => markGpuFailure(renderer, 'lost'), false);
+  const orig = anyR.compileAsync.bind(renderer);
+  anyR.compileAsync = (...args: unknown[]) => {
+    const p: Promise<unknown> = orig(...args);
+    if (gpuFailure(renderer)) { void p.catch(() => undefined); return Promise.reject(new Error('[gpu] ' + gpuFailure(renderer))); }
+    return new Promise((resolve, reject) => {
+      // 只算主執行緒真的空著在等的時間：同一頁其他地方的同步編譯把整頁卡住幾十秒時（冷快取常見），那段不算，避免誤判逾時
+      let waited = 0, last = performance.now(), done = false;
+      const tick = () => {
+        if (done) return;
+        const now = performance.now(), d = now - last; last = now; if (d < 2000) waited += d;
+        const why = gpuFailure(renderer) || (renderer.getContext().isContextLost() ? 'lost' : null);
+        if (why) { done = true; markGpuFailure(renderer, why); reject(new Error('[gpu] ' + why)); return; }
+        if (waited > COMPILE_TIMEOUT_MS) { done = true; markGpuFailure(renderer, 'timeout'); reject(new Error('[gpu] compileAsync timeout')); return; }
+        setTimeout(tick, 250);
+      };
+      p.then((v) => { if (!done) { done = true; resolve(v); } }, (e) => { if (!done) { done = true; reject(e); } });
+      setTimeout(tick, 250);
+    });
+  };
+}

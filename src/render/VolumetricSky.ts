@@ -1,4 +1,5 @@
 import { gpuPass } from './GpuCapture';
+import { gpuFailure } from './Warmup';
 import { SKY_MOODS, SKY_MOOD, MOOD_HOLD_MIN, MOOD_HOLD_MAX, MOOD_BLEND, skyMoodFromUrl, pickMood } from './skyMood';
 import { DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS } from '../world/destruct';
 import { T101F, T101_VERT_HEAD, T101_VERT_BODY } from '../world/t101Fall';
@@ -2481,6 +2482,7 @@ export function waitAllPrograms(r: THREE.WebGLRenderer, maxMs: number): Promise<
   return new Promise((res) => {
     const tick = () => {
       const ps: any[] = (r.info as any).programs || [];
+      if (gl.isContextLost() || gpuFailure(r)) { console.warn('[vol compileAsync] 顯示卡失敗，不再等'); res(); return; }      // 47.11：顯示卡重啟後舊程式永遠不會回報完成
       let left = 0; for (const p of ps) { try { if (!p.isReady()) left++; } catch { /* 已釋放 */ } }
       if (!left || performance.now() - t0 > maxMs) { if (left) console.warn('[vol compileAsync] programs still compiling', left); res(); return; }
       setTimeout(tick, 10);

@@ -45,7 +45,7 @@ import { CameraController } from './render/CameraController';
 import { PostFX } from './render/PostFX';
 import { PlanarShadows } from './render/Shadows';
 import { TouchControls } from './ui/TouchControls';
-import { emitAllFx, warmScene, warmContent, jitCompile, gpuSignature } from './render/Warmup';
+import { emitAllFx, warmScene, warmContent, jitCompile, gpuSignature, guardCompileAsync, gpuFailure } from './render/Warmup';
 import { setEarthCurve } from './core/three-setup';
 import { FreeCamera } from './render/FreeCamera';
 import { preloadModels, loadExtraModels, gltfInstance, extraModelState } from './render/GltfModels';
@@ -280,6 +280,7 @@ class Game implements GameApi {
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
       traceRenderer(this.renderer as any);
+      guardCompileAsync(this.renderer);      // 47.11：顯示卡重啟或單次編譯等超過 10 分鐘就算失敗，不再永遠等（見 Warmup.ts）
       initKtx2(this.renderer);      // 45.32：照片類貼圖用 KTX2 壓縮格式（偵測顯示卡支援的格式）
       ModelPreview.shared = this.renderer;      // 第 44.06 版：編成畫面的機體預覽共用主繪製器（貼圖只上傳在這裡）
       // 這裡已經要求「高效能顯示卡」，但 Windows 上的瀏覽器不理會這個要求（由 Windows 的圖形設定決定）。
@@ -678,9 +679,10 @@ class Game implements GameApi {
         const st = this.roster.settings as any; st.mission = m; if (m === 'D02') st.d02Search = false; if (m === 'D03') st.d03Mission = true;
         this.roster.waves = m === 'D02' ? mission2Waves() : defaultRoster().waves;
         this.launch(false);
-        const ok = await wait(() => this.mode === 'playing' && !this.loadShown && !this.launchPending && !this.waitingModels && this.compilingSortie === null && this.fxWarm === 0, 900000);      // 第三關要先載入大量資料：放寬。46.90【提案】：第一、二關也放寬到 900 秒——顯示卡快取是空的時，第一關的預熱繪製實測要 200 秒以上（RTX 4080 筆電），180 秒逾時就不算完成、下次開啟整段重跑（「第一次開新版卡住」的原因之一）
+        const ok = await wait(() => this.mode === 'playing' && !this.loadShown && !this.launchPending && !this.waitingModels && this.compilingSortie === null && this.fxWarm === 0 || !!gpuFailure(this.renderer), 900000);      // 第三關要先載入大量資料：放寬。46.90【提案】：第一、二關也放寬到 900 秒——顯示卡快取是空的時，第一關的預熱繪製實測要 200 秒以上（RTX 4080 筆電），180 秒逾時就不算完成、下次開啟整段重跑（「第一次開新版卡住」的原因之一）
         await wait(() => false, 300);      // 再多畫幾格（淡入中的近處繪製）
         this.endMission(); this.screens.hide();
+        if (gpuFailure(this.renderer)) { console.warn('[boot warm] 顯示卡失敗', gpuFailure(this.renderer), m); allOk = false; this.showGpuDead(); break; }      // 47.11
         if (!ok) { console.warn('[boot warm] 逾時', m); allOk = false; break; }
       }
       cancelAnimationFrame(raf); setBar?.(100);
@@ -706,6 +708,22 @@ class Game implements GameApi {
   /** 預覽器：雲的著色器在背景平行編譯完（CloudView 顯示進度）才開始畫雲；先畫的話第一格要當場編譯，整個頁面停住沒有反應 */
   cloudVolGo = false;
   cloudViewDead = false;
+  /** 47.11：預編時顯示卡被瀏覽器重啟（或單次編譯等超過 10 分鐘）：不再畫（恢復後 three 會把所有大著色器重編，又卡又可能再被殺），畫面說明請重新整理 */
+  gpuDead = false;
+  showGpuDead() {
+    if (this.gpuDead) return;
+    this.gpuDead = true;
+    const why = gpuFailure(this.renderer);
+    const box = document.createElement('div');
+    box.id = 'azr-gpu-dead';
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.92);color:#fff;font:16px/1.7 system-ui,sans-serif;text-align:center;padding:24px;white-space:pre-line';
+    box.textContent = (why === 'timeout'
+      ? '著色器編譯超過 10 分鐘沒有完成，畫面無法繼續。'
+      : '顯示卡被瀏覽器重新啟動了（瀏覽器判定顯示卡卡太久），畫面無法繼續。') +
+      '\n請重新整理頁面（已經編好的部分會保留，下次會比較快）。若一直發生，請截這個畫面。';
+    document.body.appendChild(box);
+  }
   private startCloudView() {
     this.cloudView = true;
     this.settings.clouds = 'volumetric';
@@ -1097,14 +1115,15 @@ class Game implements GameApi {
       .then(() => { traceMark('sortie.waitD03', 'end'); if (this.sim === sortie) this.premistWarm(sortie); })
       .then(() => { if (this.sim === sortie && this.vol && this.volOn) this.vol.adopt(); })      // 45.96：先套好體積雲模式的材質設定（地球曲率等），平行編譯的就是實際會用的版本
       .then(() => { traceMark('sortie.warmScene+volCompile', 'start'); return this.sim === sortie ? Promise.all([warmScene(this.renderer, this.world.scene, sortie.player.pos), this.vol && this.volOn ? this.vol.compileAsync() : undefined]) : undefined; })
-      .then(() => { traceMark('sortie.warmScene+volCompile', 'end'); })
+      .then(() => { traceMark('sortie.warmScene+volCompile', 'end'); const why = gpuFailure(this.renderer); if (why && this.sim === sortie) throw new Error('[gpu] ' + why); })
       // 45.70：場景都建好、編譯過之後，才用實際的繪製管線畫那幾格（fxWarm），畫完才釋放原始資料
       // 45.96：體積雲第一次真正畫到它自己的多重輸出目標時，顯示卡驅動還要再編一次（ROG 實測約 12 秒，JS 這邊無法分段）。
       //   先把提示文字畫出來（等兩格），讓玩家知道接下來會停一下，再開始用實際管線畫
       .then(() => { if (this.sim === sortie) this.warmDrawSoon = true; })
       .then(() => new Promise<void>((res) => requestAnimationFrame(() => requestAnimationFrame(() => res()))))
       .then(() => { traceMark('sortie.fxWarm', 'start'); if (this.sim === sortie) this.fxWarmGo = true; })
-      .then(() => this.sim === sortie ? waitUntil(() => this.sim !== sortie || this.fxWarm === 0, 600000) : undefined)
+      .then(() => this.sim === sortie ? waitUntil(() => this.sim !== sortie || this.fxWarm === 0 || !!gpuFailure(this.renderer), 600000) : undefined)
+      .then(() => { const why = gpuFailure(this.renderer); if (why && this.sim === sortie) throw new Error('[gpu] ' + why); })
       .then(() => {
         traceMark('sortie.fxWarm', 'end');
         if (this.sim !== sortie) return;
@@ -1121,7 +1140,7 @@ class Game implements GameApi {
       .then(() => { if (this.sim === sortie) this.audio.prepareSynth(); })      // 第 45.03 版：合成音效也在讀取畫面算好
       // 第 44.43 版（使用者指定）：這一關的劇情語音全部在讀取畫面解碼完（解完才結束讀取畫面）
       .then(() => this.sim === sortie && this.settings.voice && !this.freeFlight && (sortie.roster.settings.mission !== 'D03' || missionKey(sortie.roster.settings) === 'D03M') ? this.radio.prepareMission(sortie.roster.settings.mission === 'D02' ? ['M2-'] : sortie.roster.settings.mission === 'D03' ? ['M3-'] : ['SCN-', 'M1-']) : undefined)
-      .catch((err) => console.warn('[sortie-prepare]', err))
+      .catch((err) => { console.warn('[sortie-prepare]', err); if (this.sim === sortie && gpuFailure(this.renderer)) this.showGpuDead(); })
       .finally(() => {
         if (this.sim === sortie) this.fxWarmGo = true;
         if (this.compilingSortie === sortie) this.compilingSortie = null;
@@ -2057,7 +2076,7 @@ class Game implements GameApi {
   private paceRaf = 0; private paceEnd = 0; private paceSince = 1e9; private paceWin = 1e9; private paceWinPrev = 1e9; private paceWinN = 0;
   private loop = (tms: number) => {
     requestAnimationFrame(this.loop);
-    if (this.cloudViewDead) return;      // 體積雲預覽器：顯示卡被重啟過就不再畫（恢復後 three 會把所有大著色器重編一次，又卡兩三分鐘、常再被殺），請使用者重新整理
+    if (this.cloudViewDead || this.gpuDead) return;      // 體積雲預覽器：顯示卡被重啟過就不再畫（恢復後 three 會把所有大著色器重編一次，又卡兩三分鐘、常再被殺），請使用者重新整理
     // 螢幕更新間隔：取最近看到的最小值（偶爾慢慢往上漂，換螢幕後能重新量）
     //   每 240 次回呼取一次最小間隔；兩段取小的（約 1～8 秒的範圍）。整段都沒有「沒畫、直接跳過」的回呼時量不到，估計值會變大，節拍器就暫時不作用
     if (this.paceRaf) { const d = tms - this.paceRaf; if (d > 2 && d < this.paceWin) this.paceWin = d; if (++this.paceWinN >= 240) { this.paceTick = Math.min(this.paceWin, this.paceWinPrev); this.paceWinPrev = this.paceWin; this.paceWin = 1e9; this.paceWinN = 0; } else if (d > 2 && d < this.paceTick) this.paceTick = d; }
