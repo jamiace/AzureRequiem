@@ -103,7 +103,7 @@ export function installCloudView(g: any) {
     }
     setPct(97);
     box.textContent = `體積雲預覽器：顯示卡正在編譯最後一個著色器（雲的時間累積）　${sec} 秒\n這一步畫面會完全停住，ROG 實測約 3 分鐘，請不要關掉；只有換版本後第一次開才會`;
-    if (t - drawT >= 3) { setPct(100); g.cloudVolGo = true; }      // 先讓這行字畫出來再開始畫雲
+    if (t - drawT >= 45) { setPct(100); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
   };
 
   const moodKeys = SKY_MOODS.map((m, i) => `${i < 9 ? i + 1 : i === 9 ? 0 : '-'} ${m.label}`).join('\n');
