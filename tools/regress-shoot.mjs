@@ -67,9 +67,11 @@ for (const grp of CAMS.groups) {
   seedScript = (await send('Page.addScriptToEvaluateOnNewDocument', { source: NOSEED ? `document.addEventListener('webglcontextlost',()=>console.warn('webglcontextlost'),true)` : `(()=>{let s=${sd}>>>0;Math.random=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296};document.addEventListener('webglcontextlost',()=>console.warn('webglcontextlost'),true);})()` })).result?.identifier;
   st.ready = false;
   const q = grp.page === 'cloudview' ? `?cloudview=1&sky=${grp.sky}` : `?sky=${grp.sky}`;
+  // 開機預編偶爾會卡住（47.10 實測：某個程式的編譯完成狀態永遠不變）：每次最多等 8 分鐘，沒好就重開頁面，最多 3 次
+  for (let attempt = 1; attempt <= 3 && !st.ready; attempt++) {
   await send('Page.navigate', { url: base + 'index.html' + q });
-  log(grp.id, '開頁', q);
-  const tEnd = Date.now() + 900000; let launched = false;
+  log(grp.id, '開頁', q, attempt > 1 ? '（重開第 ' + attempt + ' 次）' : '');
+  const tEnd = Date.now() + 480000; let launched = false;
   while (Date.now() < tEnd && !st.ready) {
     await sleep(1000);
     if (grp.page === 'cloudview') continue;
@@ -78,6 +80,7 @@ for (const grp of CAMS.groups) {
     const o = JSON.parse(s);
     if (!launched && o.scr === 'menu' && !o.boot) { await ev(`(()=>{const g=window.__game;g.pause=()=>{};const st=g.roster.settings;st.mission=${JSON.stringify(grp.mission)};st.story=false;st.d02Search=false;st.d03Mission=${!!grp.d03Mission};g.launch(undefined);return 1})()`); launched = true; log(grp.id, '出擊', grp.mission); }
     if (launched && o.mode === 'playing' && o.comp === null && !o.fx) st.ready = true;
+  }
   }
   meta.groups[grp.id] = { ready: st.ready, loadSec: +tt() };
   if (!st.ready) { log(grp.id, '逾時：沒進到可以拍的狀態'); for (const sh of grp.shots) meta.shots[sh.id] = { file: null, err: 'not ready' }; continue; }

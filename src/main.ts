@@ -669,7 +669,7 @@ class Game implements GameApi {
       setBar?.(shown);
       msg.textContent = `第一次啟動這個版本：正在預先編譯出擊用的著色器（第 ${mi + 1}／${missions.length} 關` +
         (started && total > 0 ? `，著色器 ${khr ? done : '?'}／${total}` : '') + `，${Math.floor(shown)}%，之後出擊就不用再等）` +
-        (this.warmDrawSoon && this.fxWarm > 0 ? '\n正在第一次實際繪製體積雲：顯示卡驅動要再編譯一次，畫面可能停住十幾秒，屬正常' : '');
+        (this.warmDrawSoon && this.fxWarm > 0 ? '\n正在第一次實際繪製體積雲：顯示卡驅動要再編譯一次，畫面可能停住約 10 秒（ROG 實測 8 秒），屬正常' : '');
     };
     try {
       this.fxWarmGo = false; setBar?.(0); tick();

@@ -107,6 +107,28 @@ for (const mode of MODES) {
       else { run.shots.push({ mode, alt: an, ft, view: vn, file: null }); log('拍不到', name); }
     }
   }
+  // 額外機位（47.11 起）：雲往太陽、月亮、核爆的光線都要看。預覽器：10,000 ft 平視正前方引爆核彈（N 鍵），引爆後 5 秒、15 秒各一張；
+  //   一般遊戲：時刻改成 21:00（夜間月光），低中高空各一張平視遠景
+  if (st.ready) {
+    const shoot = async (name, extra) => {
+      try { await ev(`(()=>{try{__game.vol&&__game.vol.resetHistory&&__game.vol.resetHistory()}catch(e){}})()`); } catch { /* */ }
+      const d = await Promise.race([send('Page.captureScreenshot', { format: 'png' }), sleep(20000).then(() => null)]);
+      if (d?.result?.data) { fs.writeFileSync(path.join(OUT, name), Buffer.from(d.result.data, 'base64')); run.shots.push({ mode, ...extra, file: name }); log('拍', name); }
+      else { run.shots.push({ mode, ...extra, file: null }); log('拍不到', name); }
+    };
+    if (mode === 'cloud') {
+      await ev(`(()=>{const f=__game.fc;f.pos.set(0,${10000 * FT},0);f.vel.set(0,0,0);f.yaw=0;f.pitch=0;})()`); await sleep(8000);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'KeyN', key: 'n', windowsVirtualKeyCode: 78 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyN', key: 'n', windowsVirtualKeyCode: 78 });
+      await sleep(5000); await shoot('cloud_nuke_10000ft_t5.png', { alt: 'nuke5', ft: 10000, view: 'far' });
+      await sleep(10000); await shoot('cloud_nuke_10000ft_t15.png', { alt: 'nuke15', ft: 10000, view: 'far' });
+    } else {
+      const r = await ev(`(()=>{try{const a=__game.atmosphere;a.autoWeather=false;a.startClock(21,1e9);return 'ok'}catch(e){return String(e)}})()`); log('夜間', r); await sleep(8000);
+      for (const [an, ft] of ALTS) {
+        await ev(`(()=>{const g=__game,pl=g.sim.player;const x=pl.pos.x,z=pl.pos.z;pl.pos.y=${ft * FT}+400;window.__vgP.set(x,${ft * FT},z);window.__vgT.set(x,${ft * FT},z-10000);})()`);
+        await sleep(8000); await shoot(`game_night_${an}_${ft}ft_far.png`, { alt: 'night_' + an, ft, view: 'far' });
+      }
+    }
+  }
   run.modes[mode].errors = st.errors; run.modes[mode].lost = st.lost;
   run.modes[mode].contextLostAtEnd = await ev(`(()=>{try{return __game.renderer.getContext().isContextLost()}catch(e){return null}})()`);
   await closeChrome();
@@ -124,6 +146,8 @@ for (const m of MODES) for (const [an, ft] of ALTS) for (const [vn] of VIEWS) {
   const s = run.shots.find((x) => x.mode === m && x.alt === an && x.view === vn);
   rows.push(`| ${MODE_NAME[m] || m} | ${ft.toLocaleString()} ft ${vn === 'near' ? '近景（往下 35°）' : '遠景（平視地平線）'} | ${s?.file || '（沒拍到）'} |  |  |`);
 }
+const EXTRA = { nuke5: '核爆引爆後 5 秒（10,000 ft 平視）', nuke15: '核爆引爆後 15 秒（10,000 ft 平視）', night_low: '夜間 21:00 1,000 ft 遠景', night_mid: '夜間 21:00 10,000 ft 遠景', night_high: '夜間 21:00 30,000 ft 遠景' };
+for (const s of run.shots) if (EXTRA[s.alt]) rows.push(`| ${MODE_NAME[s.mode] || s.mode} | ${EXTRA[s.alt]} | ${s.file || '（沒拍到）'} |  |  |`);
 const md = `# 畫面關卡 ${VER}（${run.start}）
 
 逐張查：${ITEMS}。
