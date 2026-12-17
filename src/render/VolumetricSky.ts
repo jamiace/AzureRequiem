@@ -1735,6 +1735,19 @@ void temporalUpscale(`);
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), prev = this.renderer.getRenderTarget();
     try {
       const ps: Promise<unknown>[] = [];
+      // lean：雲、雲影本身與它們的時間累積（resolve）照實際要畫進去的那張多輸出畫面編。
+      //   推測（未證實）：Windows 的 Chrome（ANGLE→D3D）連結時只照「第一個輸出」編像素著色器，第一次畫到多輸出畫面時又同步重編一次
+      //   （ROG 冷快取：CloudsResolveMaterial 每次都編兩次，第二次在第一格卡 96～184 秒）
+      if (lean) {
+        const c: any = this.clouds, pairs: [any, any][] = [];
+        for (const pass of [c?.cloudsPass, c?.shadowPass]) if (pass) { pairs.push([pass.currentMaterial, pass.currentRenderTarget], [pass.resolveMaterial, pass.resolveRenderTarget]); }
+        for (const [m, target] of pairs) {
+          if (!m || !target || !mats.has(m)) continue;
+          const sc1 = new THREE.Scene(), me = new THREE.Mesh(geo, m); me.frustumCulled = false; sc1.add(me);
+          this.renderer.setRenderTarget(target); ps.push(r.compileAsync(sc1, cam));
+          scene.children.filter((o: any) => o.material === m).forEach((o) => scene.remove(o));
+        }
+      }
       this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
       if (screenMats) { scene.clear(); for (const m of screenMats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); } }
       this.renderer.setRenderTarget(null); ps.push(r.compileAsync(scene, cam));

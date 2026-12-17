@@ -77,7 +77,7 @@ export function installCloudView(g: any) {
   // ---- 載入進度：實際完成的量，不是時間動畫
   const t0 = performance.now(), R = g.renderer, gl = R.getContext(), khr = !!R.extensions.get('KHR_parallel_shader_compile');
   let stage: 'init' | 'compile' | 'draw' = 'init', p0 = ((R.info as any).programs || []).length, compileDone = false, drawT = 0, shown = 0;
-  const setPct = (p: number) => { shown = Math.max(shown, Math.min(100, p)); fill.style.width = shown.toFixed(1) + '%'; };
+  const setPct = (p: number) => { shown = Math.max(shown, Math.min(100, p)); fill.style.width = shown.toFixed(1) + '%'; bar.style.top = (box.offsetTop + box.offsetHeight + 8) + 'px'; };      // 進度條放在文字下面（不壓到第二行）
   const progs = () => { const list: any[] = (R.info as any).programs || []; let total = 0, done = 0; for (let k = p0; k < list.length; k++) { const pr = list[k]; if (!pr || !pr.program) continue; total++; if (!khr || gl.getProgramParameter(pr.program, 0x91B1)) done++; } return { total, done }; };
   const loading = (v: any) => {
     const sec = Math.floor((performance.now() - t0) / 1000);
