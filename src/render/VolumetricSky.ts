@@ -1278,6 +1278,19 @@ void temporalUpscale(`);
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
         m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nuniform vec4 uCloudMood;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
+        // 12-17 導演：「遠方的雲被切掉、空中一直線」。實拍查證（v2r26 08、cloudscene=0 仍切）：切線是地球真正的地平線——
+        //   一兩百公里外的雲，雲底低（大塊雲雲底垂到 1 km 上下）時正好落在地平線附近，被地球擋住下半；那些雲在畫面上仍是清楚的亮白色，
+        //   所以地平線看起來像一把尺切過去。真實的空氣一兩百公里外會把雲融進地平線的亮霧裡，不會有清楚的切口。
+        //   【提案】遠處的雲依距離往「同方向的天空顏色」混：30 km 起漸增，150 km 約五成、300 km 約七成（不改雲的形狀，只是空氣）。?cloudhaze=0 關掉比較
+        if (CLOUD_V2 && !/[?&]cloudhaze=0(?:&|$)/.test(location.search)) {
+          const ap = 'color.rgb = color.rgb * transmittance + inscatter * color.a;';
+          if (m.fragmentShader.includes(ap)) m.fragmentShader = m.fragmentShader.replace(ap, ap + `
+  { vec3 azT; vec3 azSky = GetSkyRadiance(cameraPosition * METER_TO_LENGTH_UNIT, normalize(frontPosition - cameraPosition), shadowLength * METER_TO_LENGTH_UNIT, sunDirection, azT);
+    float azD = distance(frontPosition, cameraPosition);
+    float azF = (1.0 - exp(-max(0.0, azD - 30e3) / 180e3)) * 0.9;
+    color.rgb = mix(color.rgb, azSky * color.a, azF); }`);
+          else console.warn('遠方雲融入地平線霧：找不到目標程式碼');
+        }
         if (CLOUD_SCENE_OFF) {
           const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
           if (m.fragmentShader.includes(rs)) m.fragmentShader = m.fragmentShader.replace(rs, rs + '\n  rayDistanceToScene = 0.0;');
