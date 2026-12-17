@@ -59,7 +59,7 @@ import { DebugPanel } from './ui/DebugPanel';
 import { FxViewer } from './ui/FxViewer';
 import { ANZU_CINE_SEC, BURN_SEC, BURN_FADE } from './game/Stingray';
 import { azrTest } from './debug/AzrTest';
-import { cloudView } from './debug/CloudView';
+import { CLOUD_VIEW, installCloudView } from './debug/CloudView';
 import { autoLook } from './debug/AutoLook';
 import { VOL_WEATHER, CLOUD_PL_GAIN, MOON_LIGHT, MOON_CLOUD, SHADOW_DIR } from './render/VolumetricSky';
 import { FRAMELOG, Phase } from './core/FrameLog';
@@ -127,7 +127,7 @@ const CRASH_FRAME = [[0, 0.16, 0.08], [6.5, 0.11, 0.07], [15.5, -0.14, 0.06], [2
 
 
 
-type Mode = 'menu' | 'playing' | 'paused' | 'result';
+type Mode = 'menu' | 'playing' | 'paused' | 'result' | 'cloud';      // cloud：體積雲預覽器（?cloudview=1）
 
 /** Game：把輸入、模擬、繪圖、HUD、音效與畫面流程接在一起 */
 class Game implements GameApi {
@@ -517,6 +517,7 @@ class Game implements GameApi {
   }
   /** 啟動時的載入畫面：頭像與所有音效都先下載、解碼完成，才讓玩家進入選單 */
   private boot() {
+    if (CLOUD_VIEW) { this.startCloudView(); return; }      // 體積雲預覽器：不載入機體、音效、語音，不做出擊預熱，不出擊
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;inset:0;z-index:50;background:#070d14;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#dfe9f2;font:16px/1.5 "Saira","Noto Sans TC",system-ui,sans-serif';
     el.setAttribute('role', 'status');
@@ -697,6 +698,31 @@ class Game implements GameApi {
   /** 設定頁按「開始測試」：記下來、重新載入（乾淨的記憶體，而且一般立體雲的玩家也要先建好體積雲才能測） */
   get volAvailable() { return !!this.vol && !this.vol.failed; }
   /** 體積雲：建立並在背景準備（要先算大氣查表），好了才切換；失敗就維持一般立體雲。開機時建，或一般立體雲的玩家按效能測試時才建 */
+  /**
+   * 體積雲預覽器（導演 12-17）：開機直接進入，只建體積雲（遊戲同一個 VolumetricSky）、天空、陽光、核爆；不載入機體與關卡。
+   *   時刻固定 13:00、晴天（晴天樣貌照遊戲輪換）；鏡頭是空拍機（FreeCamera）。畫面上的資訊與按鍵見 debug/CloudView.ts
+   */
+  cloudView = false; private cloudAdopted = false;
+  private startCloudView() {
+    this.cloudView = true;
+    this.settings.clouds = 'volumetric';
+    this.ensureVol(true, 0);
+    const air = this.atmosphere; air.reset('clear'); air.startClock(13, 1e7);
+    this.roster.settings.weather = 'clear';
+    this.world.setWeather('clear', false);
+    if (this.renderer) this.world.attachRenderer(this.renderer);
+    if (this.vol) this.vol.setWeather('clear', this.world.sunDir, false);
+    this.world.transitionWeather(air.weatherFrom, air.weather, 1, air.displayHour, air.solarMix);
+    this.fx.humidity = 0.8;
+    this.screens.hide();
+    this.mode = 'cloud'; this.input.preventKeys = true;
+    installCloudView(this);
+  }
+  /** 預覽器裡在指定位置引爆核彈（同遊戲的核爆演出） */
+  cloudNuke(pos: THREE.Vector3) {
+    let n = this.nukes.find((x) => !x.active); if (!n) n = this.nukes.reduce((a, b) => (a.born < b.born ? a : b));
+    n.detonate(pos); n.born = ++this.nukeBorn; (n as any).heard = false;
+  }
   private ensureVol(force = false, delay = 0) {
     if (this.vol || !this.renderer) return;
     this.vol = new VolumetricSky(this.renderer, this.world.scene, this.camCtl.camera);
@@ -2330,6 +2356,14 @@ class Game implements GameApi {
         for (const m of this.view.models.values()) m.group.updateMatrixWorld();
         this.shadows.update(sim, this.world.sunDir, cam.position, this.view.models);
       } else this.shadows.group.visible = false;
+    } else if (!covered && this.cloudView) {
+      // 體積雲預覽器：空拍機鏡頭
+      const fc = this.fc;
+      if (!fc.active) { fc.begin(cam); fc.pos.set(0, 3048, 0); fc.vel.set(0, 0, 0); fc.yaw = 0; fc.pitch = 0; fc.step = 3; }
+      fc.update(real, this.input); fc.apply(cam, this.w / this.h);
+      if (this.vol && this.volOn && !this.cloudAdopted) { this.cloudAdopted = true; this.vol.adopt(); this.vol.resetHistory(); }
+      this.updateNuke(real, cam as THREE.PerspectiveCamera);
+      this.fx.update(real, cam.position);
     } else if (!covered) {
       // 主選單背景：繞著島嶼緩慢盤旋
       this.menuT += real;
@@ -2343,8 +2377,8 @@ class Game implements GameApi {
       this.syncVol();
       this.world.shadowAt = sim && sim.player.alive ? sim.player.pos : null;
       this.world.seaPaused = this.mode === 'paused';
-      if (this.vol && this.mode === 'playing' && sim && !sim.cheats.freezeAll) this.vol.tickSky(real, this.atmosphere.displayHour);      // 雲型 v2 第十九輪：晴天樣貌隨時間變換
-      if (this.mode === 'playing' && sim && !sim.cheats.freezeAll && this.atmosphere.update(real)) {
+      if (this.vol && ((this.mode === 'playing' && sim && !sim.cheats.freezeAll) || this.mode === 'cloud')) this.vol.tickSky(real, this.atmosphere.displayHour);      // 雲型 v2 第十九輪：晴天樣貌隨時間變換
+      if (((this.mode === 'playing' && sim && !sim.cheats.freezeAll) || this.mode === 'cloud') && this.atmosphere.update(real)) {
         const air = this.atmosphere;
         this.world.transitionWeather(air.weatherFrom, air.weather, air.weatherMix, air.displayHour, air.solarMix);
         if (this.vol) this.world.volTop = this.vol.transitionWeather(air.weatherFrom, air.weather, air.weatherMix, this.world.sunDir);
@@ -2675,5 +2709,5 @@ function waitUntil(ok: () => boolean, ms: number) { return new Promise<boolean>(
 (window as any).__fxTag = FX_TAG; (window as any).__acReg = AircraftRegistry;      // 45.63：速度測試用（主控台換機種）
 (window as any).__buildModel = buildAircraftModel; (window as any).__uavDef = UAV_DEF;      // 第 44.00 版：測試用（比對子網格合併前後）      // 第 43.39 版：除錯用
 (window as any).__look = { CLOUD_PL_GAIN, MOON_LIGHT, MOON_CLOUD, MOON_SEA, MOON_GROUND, CLOUD_SH, SHADOW_DIR };      // 第 45.20 版：畫面調整用（主控台）
-(window as any).__game = new Game(); void autoLook(); void azrTest(); void cloudView(); (window as any).__th = terrainHeight; (window as any).__tha = terrainHeightAt; (window as any).__gd = groundDanger; (window as any).__isl = ISLANDS; (window as any).__des = DESTRUCT;
+(window as any).__game = new Game(); void autoLook(); void azrTest(); (window as any).__th = terrainHeight; (window as any).__tha = terrainHeightAt; (window as any).__gd = groundDanger; (window as any).__isl = ISLANDS; (window as any).__des = DESTRUCT;
 (window as any).__tun = { D03_TUNNELS, tunnelOnBore, tunnelInside, TUN_ADAPT };      // 45.58：本機測試用（隧道資料、明暗適應）
