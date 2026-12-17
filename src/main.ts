@@ -59,6 +59,7 @@ import { DebugPanel } from './ui/DebugPanel';
 import { FxViewer } from './ui/FxViewer';
 import { ANZU_CINE_SEC, BURN_SEC, BURN_FADE } from './game/Stingray';
 import { azrTest } from './debug/AzrTest';
+import { cloudView } from './debug/CloudView';
 import { autoLook } from './debug/AutoLook';
 import { VOL_WEATHER, CLOUD_PL_GAIN, MOON_LIGHT, MOON_CLOUD, SHADOW_DIR } from './render/VolumetricSky';
 import { FRAMELOG, Phase } from './core/FrameLog';
@@ -2674,5 +2675,5 @@ function waitUntil(ok: () => boolean, ms: number) { return new Promise<boolean>(
 (window as any).__fxTag = FX_TAG; (window as any).__acReg = AircraftRegistry;      // 45.63：速度測試用（主控台換機種）
 (window as any).__buildModel = buildAircraftModel; (window as any).__uavDef = UAV_DEF;      // 第 44.00 版：測試用（比對子網格合併前後）      // 第 43.39 版：除錯用
 (window as any).__look = { CLOUD_PL_GAIN, MOON_LIGHT, MOON_CLOUD, MOON_SEA, MOON_GROUND, CLOUD_SH, SHADOW_DIR };      // 第 45.20 版：畫面調整用（主控台）
-(window as any).__game = new Game(); void autoLook(); void azrTest(); (window as any).__th = terrainHeight; (window as any).__tha = terrainHeightAt; (window as any).__gd = groundDanger; (window as any).__isl = ISLANDS; (window as any).__des = DESTRUCT;
+(window as any).__game = new Game(); void autoLook(); void azrTest(); void cloudView(); (window as any).__th = terrainHeight; (window as any).__tha = terrainHeightAt; (window as any).__gd = groundDanger; (window as any).__isl = ISLANDS; (window as any).__des = DESTRUCT;
 (window as any).__tun = { D03_TUNNELS, tunnelOnBore, tunnelInside, TUN_ADAPT };      // 45.58：本機測試用（隧道資料、明暗適應）

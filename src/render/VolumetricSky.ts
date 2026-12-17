@@ -1582,6 +1582,16 @@ void temporalUpscale(`);
     this.moodA = this.moodB = f >= 0 ? f : pickMood(-1, hour);
     this.moodT = 0; this.moodMix = 0; this.moodHold = this.holdTime();
   }
+  /** 體積雲預覽器（?cloudview=1）：i ≥ 0 固定成第 i 種樣貌（3 秒換過去），-1 回到和遊戲一樣的自動輪換 */
+  private moodQuick = 0;
+  setSkyMood(i: number) {
+    if (!CLOUD_V2) return;
+    if (!this.moodInit) this.moodStart(12);
+    this.moodUrl.fixed = i;
+    if (i >= 0 && (i !== this.moodA || this.moodMix > 0)) { if (this.moodMix > 0) this.moodA = this.moodB; this.moodB = i; this.moodMix = i === this.moodA ? 0 : 1e-4; this.moodT = 0; this.moodQuick = 3; this.retune(); }
+    else if (i < 0) { this.moodT = 0; this.moodHold = this.holdTime(); }
+  }
+  get skyMoodIndex() { return this.moodMix > 0 ? this.moodB : this.moodA; }
   private holdTime() { const d = this.moodUrl.drift; return d > 0 ? d : MOOD_HOLD_MIN + Math.random() * (MOOD_HOLD_MAX - MOOD_HOLD_MIN); }
   /** 某種天氣現在的參數：晴天＝依目前樣貌（雲型 v2 才有） */
   private wOf(id: string): VolWeather {
@@ -1597,14 +1607,14 @@ void temporalUpscale(`);
   tickSky(dt: number, hour: number) {
     if (!CLOUD_V2) return;
     if (!this.moodInit) this.moodStart(hour);
-    if (this.moodUrl.fixed >= 0 && !this.moodUrl.drift) return;
+    if (this.moodUrl.fixed >= 0 && !this.moodUrl.drift && this.moodMix <= 0) return;
     dt = Math.min(Math.max(dt, 0), 0.25);
     this.moodT += dt;
     if (this.moodMix <= 0 && this.moodT >= this.moodHold) { this.moodB = pickMood(this.moodA, hour); this.moodMix = 1e-4; this.moodT = 0; }
     if (this.moodMix > 0) {
-      const blend = this.moodUrl.drift > 0 ? Math.max(5, this.moodUrl.drift * 0.5) : MOOD_BLEND;
+      const blend = this.moodQuick > 0 ? this.moodQuick : this.moodUrl.drift > 0 ? Math.max(5, this.moodUrl.drift * 0.5) : MOOD_BLEND;
       this.moodMix = Math.min(1, this.moodMix + dt / blend);
-      if (this.moodMix >= 1) { this.moodA = this.moodB; this.moodMix = 0; this.moodT = 0; this.moodHold = this.holdTime(); }
+      if (this.moodMix >= 1) { this.moodA = this.moodB; this.moodMix = 0; this.moodT = 0; this.moodQuick = 0; this.moodHold = this.holdTime(); }
       if (this.weatherId === 'clear' || this.weatherFrom === 'clear') this.retune();
     }
   }
