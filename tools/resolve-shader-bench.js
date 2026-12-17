@@ -16,7 +16,6 @@
     noVar9: fs.replace(/#define VARIANCE_9_SAMPLES.*\n/, ''),
     noNaN: fs.replace(/vec4 nkSafe\(vec4 v\) \{[^\n]*\}/, 'vec4 nkSafe(vec4 v) { return v; }'),
     noSmooth: fs.replace(/vec4 nkSmoothLow\(const ivec2 coord\) \{/, 'vec4 nkSmoothLow(const ivec2 coord) { if (true) return texelFetch(colorBuffer, coord / 4, 0);'),
-    unrollGCF: unrollGCF(fs),
   };
   const cv = document.createElement('canvas'); cv.width = cv.height = 8;
   const gl = cv.getContext('webgl2'); const khr = gl.getExtension('KHR_parallel_shader_compile');
@@ -33,6 +32,15 @@
     for (const j of jobs) if (!j.t && (!khr || gl.getProgramParameter(j.p, 0x91B1))) { j.t = +((performance.now() - t0) / 1000).toFixed(1); console.info('[resolve bench]', j.k, j.t); }
     await new Promise((r) => setTimeout(r, 200));
   }
-  for (const j of jobs) out[j.k] = { sec: j.t, ok: gl.getProgramParameter(j.p, gl.LINK_STATUS), unchanged: j.same, log: (gl.getProgramInfoLog(j.p) || '').slice(0, 160) };
+  // 47.07 實測：連結只要約 1 秒，卡住的 150 秒在第一次畫（推測是顯示卡驅動把 D3D 位元碼編成 GPU 程式）。每個版本依序畫一次 8×8（RGBA16F），量同步卡住的秒數
+  gl.getExtension('EXT_color_buffer_float');
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, 8, 8);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); gl.viewport(0, 0, 8, 8);
+  for (const j of jobs) {
+    const d0 = performance.now(); gl.useProgram(j.p); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(4));
+    j.draw = +((performance.now() - d0) / 1000).toFixed(1); console.info('[resolve bench] draw', j.k, j.draw);
+  }
+  for (const j of jobs) out[j.k] = { draw: j.draw, sec: j.t, ok: gl.getProgramParameter(j.p, gl.LINK_STATUS), unchanged: j.same, log: (gl.getProgramInfoLog(j.p) || '').slice(0, 160) };
   return JSON.stringify(out);
 })();

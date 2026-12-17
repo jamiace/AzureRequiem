@@ -262,6 +262,46 @@ class ExposeToneEffect extends Effect {
   }
 }
 
+/** 12-17：雲／雲影著色器裡指定取樣器的 texture(name, …) 改成 textureLod(name, …, lod)（見呼叫處說明） */
+export const LOD0_SAMPLERS = ['stbnTexture', 'shapeTexture', 'shapeDetailTexture', 'shadowBuffer', 'transmittance_texture', 'scattering_texture', 'single_mie_scattering_texture', 'higher_order_scattering_texture', 'irradiance_texture'];
+export function lodifyTextures(src0: string, lod0: string[], extra: Record<string, string> = { turbulenceTexture: 'mipLevel' }) {
+  const src = src0.replace(/\btexture\(/g, '\u0001');
+  let out = '', count = 0;
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] !== '\u0001') { out += src[i]; continue; }
+    const nm = /^\s*(\w+)\s*,/.exec(src.slice(i + 1, i + 80));
+    const lod = nm ? (lod0.includes(nm[1]) ? '0.0' : extra[nm[1]] || '') : '';
+    if (!lod) { out += 'texture('; continue; }
+    let d = 1, j = i + 1;      // 找對應的右括號（巢狀的 texture( 也算一層）
+    for (; j < src.length && d > 0; j++) { if (src[j] === '(' || src[j] === '\u0001') d++; else if (src[j] === ')') d--; }
+    out += 'textureLod(' + lodifyTextures(src.slice(i + 1, j - 1).split('\u0001').join('texture('), lod0, extra).src + ', ' + lod + ')'; count++; i = j - 1;
+  }
+  return { src: out, count };
+}
+
+/** 12-17：大氣函式把查表當參數傳（sampler 參數）。ANGLE 的 D3D 轉譯會把它變成「取樣器陣列＋索引」，在步進迴圈裡索引不是常數，
+ *  D3D 編譯器只好把整個迴圈展開（X3577 警告），雲著色器因此要編一兩分鐘。傳進去的一律就是同名的全域查表，
+ *  所以把這些參數拿掉、函式直接讀全域查表，計算結果完全相同。回傳 { src, count }，count＝拿掉的參數加引數個數 */
+export function deparamSamplers(src0: string) {
+  let s = src0, count = 0;
+  const rep = (re: RegExp, to: string) => { count += (s.match(re) || []).length; s = s.replace(re, to); };
+  // 只給 higher_order 用的單一查表 GetScattering：參數拿掉，函式內改讀 higher_order_scattering_texture
+  const hk = '#ifdef HAS_HIGHER_ORDER_SCATTERING_TEXTURE\nIrradianceSpectrum GetScattering(';
+  const hi = s.indexOf(hk);
+  if (hi >= 0) {
+    const he = s.indexOf('#endif', hi);
+    let blk = s.slice(hi, he);
+    const b2 = blk.replace(/const ReducedScatteringTexture scattering_texture,\s*/, '').replace(/\btexture\(scattering_texture,|\btextureLod\(scattering_texture,/g, (m) => m.replace('scattering_texture', 'higher_order_scattering_texture'));
+    if (b2 !== blk) { count++; s = s.slice(0, hi) + b2 + s.slice(he); }
+    rep(/(GetScattering\(\s*atmosphere,\s*)higher_order_scattering_texture,\s*/g, '$1');
+  }
+  rep(/const ReducedScatteringTexture scattering_texture,\s*const ReducedScatteringTexture single_mie_scattering_texture,\s*/g, '');
+  rep(/const TransmittanceTexture transmittance_texture,\s*/g, '');
+  rep(/const IrradianceTexture irradiance_texture,\s*/g, '');
+  rep(/(?<![(\w])scattering_texture,\s*single_mie_scattering_texture,\s*/g, '');
+  rep(/(?<![(\w])(transmittance_texture|irradiance_texture),\s*/g, '');
+  return { src: s, count };
+}
 function tex3d(bin: Uint8Array, w: number, h: number, d: number, linear: boolean) {
   const t = new THREE.Data3DTexture(bin, w, h, d);
   t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType;
@@ -839,9 +879,10 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
       vec4 hc = varianceClipping(colorBuffer, vUv, currentColor, texture(colorHistoryBuffer, pv), varianceGamma);
       outputColor = nkSafe(mix(hc, currentColor, upAlpha));
     } else outputColor = currentColor;`);
+        // 12-17：D3D 編譯器會把 isnan() 當成「不可能是 NaN」直接拿掉（X3577 警告），擋不住；改用位元判斷（指數全 1＝NaN 或無限大）
         // 第 41.60 版：歷史畫面裡一旦出現無效的數值（NaN／無限大，例如畫面大小切換的那一幀），會一直留在累積裡，整片天空與雲變黑。
         //   讀歷史時先檢查，無效的當作沒有歷史
-        rm.fragmentShader = rm.fragmentShader.replace('uniform float upAlpha;', 'uniform float upAlpha;\nvec4 nkSafe(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }')
+        rm.fragmentShader = rm.fragmentShader.replace('uniform float upAlpha;', 'uniform float upAlpha;\nvec4 nkSafe(vec4 v) { return any(greaterThanEqual(floatBitsToUint(v) & uvec4(0x7fffffffu), uvec4(0x7f800000u))) ? vec4(0.0) : v; }')
           .replace(/texture\(colorHistoryBuffer, (\w+)\)/g, 'nkSafe(texture(colorHistoryBuffer, $1))');
         rm.uniforms.upAlpha = this.upAlpha; rm.needsUpdate = true;
         if (this.nkResolve) rm.fragmentShader = rm.fragmentShader.replace('  if (currentFrame) {', `  if (nkRej) {      // 46.82：雲前面的物體邊緣：不用歷史（歷史裡可能是上一幀在這裡的雲）
@@ -911,7 +952,7 @@ void temporalUpscale(`);
       const c2 = 'vec4 history = texture(historyBuffer, vec3(prevUv, float(cascadeIndex)));';
       if (sm && sm.fragmentShader.includes(c1) && sm.fragmentShader.includes(c2)) {
         sm.fragmentShader = sm.fragmentShader
-          .replace('void cascade(', 'vec4 nkSafeS(vec4 v) { return (any(isnan(v)) || any(isinf(v))) ? vec4(0.0) : v; }\nvoid cascade(')
+          .replace('void cascade(', 'vec4 nkSafeS(vec4 v) { return any(greaterThanEqual(floatBitsToUint(v) & uvec4(0x7fffffffu), uvec4(0x7f800000u))) ? vec4(0.0) : v; }\nvoid cascade(')
           .replace(c1, 'vec4 current = nkSafeS(texelFetch(inputBuffer, coord, 0));')
           .replace(c2, 'vec4 history = nkSafeS(texture(historyBuffer, vec3(prevUv, float(cascadeIndex))));')
           .replace('outputColor = mix(clippedHistory, current, temporalAlpha);', 'outputColor = nkSafeS(mix(clippedHistory, current, temporalAlpha));');
@@ -1099,7 +1140,7 @@ void temporalUpscale(`);
   //   外形往上收窄後，雲的上半部門檻變成 0.7～0.9，第七輪補的 0.45～0.7 根本過不了 → 雲頂被吃掉，長高只是空的。
   //   改成：大塊雲核心補到 0.6～0.92（山頭越高越實），外形收窄也依大塊程度減弱（見下面 hsV2）
   float massK = uCloudV2 * smoothstep(0.3, 0.75, dev);
-  localWeather.x = max(localWeather.x, massK * mix(0.6, 0.92, turret));
+  localWeather.x = mix(localWeather.x, 0.8, massK);
   vec4 lwTop = smoothstep(vec4(0.12), vec4(0.8), localWeather);
   float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
     * smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, localWeather.x);
@@ -1110,10 +1151,11 @@ void temporalUpscale(`);
   //   雲塔（tower）另外照舊再往上長
   // 第七輪：大塊雲最高可長到雲層頂（晴天約 42,000 ft），每塊高度依 twH 不同（45%～100%），塊上的山頭再高低不一（55%～100%）
   // 第十一輪（v2r9 圖：大塊雲頂上一根根尖峰、像白色岩山）：山頭起伏從 55%～100% 收小到 82%～100%，頂部圓弧加寬（見 hsV2），大塊雲是圓鼓的一整團；高聳的部分交給第十輪的泡泡雲塔
-  float devLift = uCloudV2 * pow(dev, 1.2) * mix(0.45, 1.0, twH) * mix(0.82, 1.0, turret) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
+  float devLift = uCloudV2 * pow(dev, 1.2) * mix(0.45, 1.0, twH) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
+  vec4 lwTopB = vec4(max(smoothstep(0.12, 0.8, textureLod(localWeatherTexture, tw0 + localWeatherOffset, 3.5).r), massK), lwTop.yzw);
   vec4 topF = uTopFrac * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop);
   // 雲型 v2：雲層往下延伸到 lowFt 之後，一般雲的厚度從「一般雲底」（uBaseFrac）起算，不是從雲層最底下
-  topF = mix(topF, uBaseFrac + (uTopFrac - uBaseFrac) * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop), uCloudV2);
+  topF = mix(topF, uBaseFrac + (uTopFrac - uBaseFrac) * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTopB), uCloudV2);
   topF.x += max((1.0 - uTopFrac) * tower * (1.0 - uCloudV2), devLift) + uTopFrac * mound * 0.25;      // 第十輪：v2 雲塔由泡泡群自己長高，一般雲不再跟著被拉成柱子
   vec4 botF = (1.0 - lwTop) * 0.14 * max(0.0, uTopFrac - uCloudBasePad);
   // The underside hangs lower under wet, thick patches, with smaller relief than the towers above.
@@ -1155,8 +1197,14 @@ void temporalUpscale(`);
   //   真正的原因：3D 雜訊只會在雲底漸變裡「挖洞」，不會讓雲往下長；從側面看到的是所有洞之下的最低包絡面，而那個包絡面就是 botF 這張高度面。
   //   botF 自己的起伏（bump）只有上下約 180 m，雲頂卻有好幾公里的起伏 → 雲底看起來是平的。
   //   改成：雲底加上兩種尺度（約 2～4 km 與 1 km）的往下鼓出的團塊，上下約 1.2 km（大塊雲）／0.5 km（一般雲）【提案】，雲底變成一團一團往下垂的鼓包
+  // 第三十一輪（導演 12-17「針山怪雲、觸手怪雲」，6b02368 實拍仍有一排排細高直柱，像梳子）：SwiftShader 切片逐項查證，
+  //   直柱來自「雲頂高度」被細碎（約 1 km）的 2D 圖帶著走：①雲頂厚度縮放以 botF 為基準，botF 含雲底的細碎起伏與隨高度變的 b3 → 雲頂跟著碎；
+  //   ②一般雲頂用細的覆蓋率圖；③大塊雲上的山頭（turret）、雲塔旁的雲頂起伏、核心補覆蓋率都用 1.5～3 km 的圖。2D 細節往上直直延伸，就成了一根根直柱。
+  //   改成：雲頂高度只用平滑的量（厚度以一般雲底為基準、覆蓋率用模糊 3.5 階的圖、拿掉 turret 與雲頂起伏），雲頂細節只交給 3D 雜訊切；
+  //   雲底的細碎起伏照舊（只影響雲底），但 lobeB 從第 0 階改第 2 階（第 0 階拉成垂下的細鬚）。botSm＝加雲底起伏之前的雲底，給雲頂外形用
+  float botSm = botF.x;
   float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 0.5).r;
-  float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 0.0).g;
+  float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 2.0).g;
   // 第十六輪（導演 12-16 13:40：雲底有凹凸了，但要更激進；雲本來各種形狀，沒道理上面起伏大、底部起伏小）：雲底起伏加到和雲頂同一個量級——大塊雲上下約 ±2 km、一般雲 ±1 km【提案】
   float lobeAmp = mix(1.8, 3.6, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
   float lobe = smoothstep(0.15, 0.7, lobeA) * 0.75 + smoothstep(0.05, 0.6, lobeB) * 0.35 - 0.55;      // 約 −0.55～+0.55
@@ -1183,19 +1231,22 @@ void temporalUpscale(`);
   //   改成：整朵雲（雲底、雲頂一起）依區域上下平移，約 10～20 km 一區，最多約 ±8,200 ft（2.5 km）；另外每區的厚度也不同（0.55～1.6 倍）。
   //   結果雲分散在約 3,000～25,000 ft 的不同高度：有的低低一排碎積雲、有的高掛在中空。uCloudMood.z 是平移量的倍率（晴天樣貌用）
   {
-    float altN = textureLod(localWeatherTexture, mat2(0.92, -0.39, 0.39, 0.92) * tw0 * 2.6 + localWeatherOffset * 2.6 + vec2(0.31, 0.57), 1.5).b;
-    float thkN = textureLod(localWeatherTexture, mat2(-0.53, 0.85, -0.85, -0.53) * tw0 * 3.4 + localWeatherOffset * 3.4 + vec2(0.66, 0.12), 1.5).b;
+    // 第三十輪（導演 12-17「針山怪雲、觸手怪雲」）：查明是這兩張圖的取樣太細——原本寫「約 10～20 km 一區」，實際只有約 1～2 km 一區，
+    //   一朵大雲內部每隔一兩公里就整段上下平移 2.5 km、厚度變 0.55～1.6 倍 → 雲頂變成一排細高尖錐、雲底變成垂下的觸手（SwiftShader 側面切片證實，兩項拿掉就是圓頂）。
+    //   改成真的以約 10～20 km 為一區（頻率降 10 倍），整朵雲一起上下、一起變厚薄
+    float altN = textureLod(localWeatherTexture, mat2(0.92, -0.39, 0.39, 0.92) * tw0 * 0.26 + localWeatherOffset * 0.26 + vec2(0.31, 0.57), 1.5).b;
+    float thkN = textureLod(localWeatherTexture, mat2(-0.53, 0.85, -0.85, -0.53) * tw0 * 0.34 + localWeatherOffset * 0.34 + vec2(0.66, 0.12), 1.5).b;
     float thk = mix(0.55, 1.6, smoothstep(0.25, 0.75, thkN));      // b 通道中位數約 0.5
-    topF.x = botF.x + (topF.x - botF.x) * mix(1.0, thk, uCloudV2 * (1.0 - smoothstep(0.05, 0.5, tower)));
+    topF.x = uBaseFrac + (topF.x - uBaseFrac) * mix(1.0, thk, uCloudV2 * (1.0 - smoothstep(0.05, 0.5, tower)));
     float altS = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * uCloudMood.z * 2.5 / layerKm;
     altS *= 1.0 - smoothstep(0.05, 0.5, tower);      // 雲塔本身由泡泡群決定高度，不平移
     // 第二十九輪（導演 12-17：檢查是不是規則讓雲擠在同一高度、排排站）：密度切片統計，雲底有 28% 剛好停在約 3,400 ft（1,040 m）——
     //   就是這裡原本的「夾住」：往下移超過雲層底的雲全部被夾在同一個高度，等於整排雲底對齊。改成「反彈」：超出多少就往回彈多少，不會堆在邊界上
-    float azLo = uCloudBasePad + 0.01, azB = botF.x + altS;
+    float azLo = uCloudBasePad + 0.01, azB = botSm + altS;
     if (azB < azLo) altS += 2.0 * (azLo - azB);
     float azT = topF.x + altS;
     if (azT > 0.9) altS -= 2.0 * (azT - 0.9);
-    altS = max(altS, azLo - botF.x);      // 反彈後仍超出（極少數很厚的雲）才夾住
+    altS = max(altS, azLo - botSm);      // 反彈後仍超出（極少數很厚的雲）才夾住
     botF.x += uCloudV2 * altS; topF.x += uCloudV2 * altS;
   }
   // 第六輪（導演 12-16：同一個高度的雲，上面有各種形狀，底下卻還是一片平，仔細查原因）：
@@ -1210,7 +1261,7 @@ void temporalUpscale(`);
   // Leave room below the marching boundary and erode the top instead of ending dense clouds at one height.
   float towerInfluence = smoothstep(0.05, 0.5, tower);
   float relief = (twR - 0.5) * 0.065 + (twH - twB) * 0.05 + (swell.a - 0.5) * 0.115;
-  float capHeight = min(0.965, topF.x + relief * towerInfluence);
+  float capHeight = min(0.965, topF.x + relief * towerInfluence * (1.0 - uCloudV2));
   float capDepth = mix(0.035, mix(0.095, 0.17, swell.b), towerInfluence);
   float towerCap = 1.0 - smoothstep(capHeight - capDepth, capHeight, weather.heightFraction.x);
   topF.x = capHeight;
@@ -1227,7 +1278,7 @@ void temporalUpscale(`);
   // 第十九輪：雲底的收窄每朵不同（有的圓肚收得緊、有的寬底下垂、有的上下一樣寬），不再全部同一個外形
   float tpV = textureLod(localWeatherTexture, tw0 * 2.3 + vec2(0.41, 0.83), 1.0).b;
   float hsV2 = smoothstep(-0.035, 0.06, dB) * mix(mix(0.25, 0.9, smoothstep(0.1, 0.6, tpV)), 1.0, smoothstep(0.0, mix(0.12, 0.45, baseVar), hfAdj.x)) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
-    smoothstep(0.0, 0.02 + mix(0.14, 0.35, massK) * max(topF.x - botF.x, 0.0), dT) * (1.0 - 0.8 * pow(hfAdj.x, 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
+    smoothstep(0.0, 0.02 + mix(0.14, 0.35, massK) * max(topF.x - botSm, 0.0), dT) * (1.0 - 0.8 * pow(clamp((weather.heightFraction.x - botSm) / max(topF.x - botSm, 0.05), 0.0, 1.0), 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
   hsV2 *= smoothstep(0.0, 0.01, weather.heightFraction.x);      // 第十二輪：同上，雲層下邊界的外形為 0
   heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
@@ -1319,6 +1370,20 @@ void temporalUpscale(`);
       }
     }
     if (n < 2) console.warn('雲的高度輪廓修改：只改到 ' + n + ' 個著色器');
+    // 12-17 編譯時間（雲型 v2）：Windows Chrome 的 D3D 編譯器遇到「迴圈裡用 texture()（自動算 mip）」會試著把整個步進迴圈展開（X3570 警告），
+    //   雲著色器冷編要 110～190 秒，前景視窗被 GPU 看門狗判定當掉 → 畫面黑掉（導演看到的黑天空、黑雲）。
+    //   改成明確指定 mip 的 textureLod：雲形狀、細節、雲影圖、大氣查表都沒有 mip，指定第 0 層結果完全相同；
+    //   亂流貼圖有 mip，改用該點原本就有的 mipLevel（與天氣圖同一層）【提案，畫面可能有極細微差異】。?lodfix=0 回原本寫法比較
+    if (CLOUD_V2 && !/[?&]lodfix=0(?:&|$)/.test(location.search)) {
+      const lod0 = LOD0_SAMPLERS;
+      for (const m of [clouds.cloudsPass && clouds.cloudsPass.currentMaterial, clouds.shadowPass && clouds.shadowPass.currentMaterial]) {
+        if (!m || typeof m.fragmentShader !== 'string') continue;
+        const r = lodifyTextures(m.fragmentShader, lod0);
+        const d = deparamSamplers(r.src);
+        m.fragmentShader = d.src; m.needsUpdate = true;
+        console.log('[vol] textureLod ' + r.count + ' 處，查表參數拿掉 ' + d.count + ' 處');
+      }
+    }
     // 第 43.25 版：天候決定雲的日光與漫射光（只改雲本身的著色器；雲影不受影響）
     {
       const m = clouds.cloudsPass?.currentMaterial, sA = 'vec3 sunIrradiance = getCloudsSunSkyIrradiance(position, height, skyIrradiance);';
@@ -1583,6 +1648,14 @@ void temporalUpscale(`);
     const f = this.moodUrl.fixed;
     this.moodA = this.moodB = f >= 0 ? f : pickMood(-1, hour);
     this.moodT = 0; this.moodMix = 0; this.moodHold = this.holdTime();
+  }
+  /** 體積雲預覽器：天空檢查失敗（全黑）時重算大氣查表貼圖再套上（推測查表在長時間停住時沒算好；未證實） */
+  async regenAtmosphere() {
+    const gen = new PrecomputedTexturesGenerator(this.renderer);
+    const textures = await prepareAtmosphere(this.renderer, () => gen.update());
+    if (this.aerial) Object.assign(this.aerial, textures);
+    if (this.clouds) Object.assign(this.clouds, textures);
+    this.resetHistory();
   }
   /** 體積雲預覽器（?cloudview=1）：i ≥ 0 固定成第 i 種樣貌（3 秒換過去），-1 回到和遊戲一樣的自動輪換 */
   private moodQuick = 0;

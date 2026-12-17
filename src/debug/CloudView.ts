@@ -31,8 +31,12 @@ export function installCloudView(g: any) {
   bar.style.cssText = 'position:fixed;left:12px;top:40px;width:min(480px,70vw);height:6px;background:#1c2b3a;border-radius:3px;overflow:hidden;z-index:99999;visibility:visible';
   const fill = document.createElement('div'); fill.style.cssText = 'height:100%;width:0;background:#f7c948;transition:width .2s'; bar.appendChild(fill);
   document.body.appendChild(bar);
+  // 載入畫面：整個蓋住，直到雲、天空、海面全部編完、畫面檢查正常才拿掉（導演 12-17：沒編完就放我飛）
+  const cover = document.createElement('div');
+  cover.style.cssText = 'position:fixed;inset:0;background:#070d14;z-index:99998;visibility:visible';
+  document.body.appendChild(cover);
 
-  // 海平面網格（導演 12-17：要有線框或網格顯示海平面，才知道高度）：細線每 1 km（±20 km）、粗線每 10 km（±100 km）【提案】
+  // 海平面網格（導演 12-17：要有線框或網格顯示海平面，才知道高度）：細線每 1 km、粗線每 10 km【提案】
   const grid = new THREE.Group(); grid.name = 'cloudViewSeaGrid';
   const mkLines = (step: number, half: number, color: number) => {
     const pts: number[] = [];
@@ -41,7 +45,7 @@ export function installCloudView(g: any) {
     const mat = new THREE.LineBasicMaterial({ color, fog: false }); setEarthCurve(mat, true);
     const l = new THREE.LineSegments(geo, mat); l.frustumCulled = false; return l;
   };
-  grid.add(mkLines(1000, 20000, 0x6f8fa8), mkLines(10000, 100000, 0xd8e8f4));
+  grid.add(mkLines(1000, 80000, 0x6f8fa8), mkLines(10000, 300000, 0xd8e8f4));      // 導演 12-17：細格切換太近 → 細線 ±80 km、粗線 ±300 km【提案】
   g.world.scene.add(grid);
 
   // 只留光源、鏡頭與核爆；其餘（地形、海、島、樹）每次繪製前藏起來
@@ -57,7 +61,7 @@ export function installCloudView(g: any) {
 
   // 遊戲的介面（開機畫面、選單、HUD 文字）藏起來
   const cv = g.renderer.domElement as HTMLCanvasElement;
-  const hideUi = () => { for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el === box || el === bar || el === cv || el.contains(cv) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; el.style.visibility = 'hidden'; } };
+  const hideUi = () => { for (const el of Array.from(document.body.children) as HTMLElement[]) { if (el === box || el === bar || el === cover || el === cv || el.contains(cv) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue; el.style.visibility = 'hidden'; } };
   hideUi();
 
   const fc = g.fc;
@@ -103,7 +107,45 @@ export function installCloudView(g: any) {
     }
     setPct(97);
     box.textContent = `體積雲預覽器：顯示卡正在編譯最後一個著色器（雲的時間累積）　${sec} 秒\n這一步畫面會完全停住，ROG 實測約 3 分鐘，請不要關掉；只有換版本後第一次開才會`;
-    if (t - drawT >= 45) { setPct(100); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
+    if (t - drawT >= 45) { setPct(99); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
+  };
+
+  // ---- 開始畫雲之後的檢查：連續 90 格每格都不到 0.2 秒（沒有還在編的著色器）＋畫面上方的天空不是黑的，才拿掉載入畫面、放行飛行
+  let ready = false, okRun = 0, lastNow = performance.now(), regen = 0, regenBusy = false, blackRuns = 0;
+  const px = new Uint8Array(4);
+  // 天空亮度要在遊戲把這一格畫到螢幕「之後」立刻讀（畫面緩衝不保留，換到下一個 requestAnimationFrame 讀到的可能是清空的黑）
+  let lastLum = -1, wantLum = false;      // 只在需要檢查時才讀（readPixels 會同步等顯示卡，平常每格讀會卡）
+  const origRender = R.render.bind(R);
+  R.render = (sc: any, cam: any) => {
+    origRender(sc, cam);
+    if (ready || !wantLum || R.getRenderTarget() !== null) return;
+    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight; let sum = 0;
+    for (let i = 0; i < 5; i++) { gl.readPixels(Math.floor(W * (0.1 + 0.2 * i)), Math.floor(H * 0.92), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sum += px[0] + px[1] + px[2]; }
+    lastLum = sum / 15;      // 同一格裡最後一次畫到螢幕的結果
+  };
+  const skyLum = () => { const v = lastLum; lastLum = -1; return v; };
+  // 顯示卡當掉（Chrome 的 GPU 看門狗把卡太久的顯示卡程序重啟）：畫面會變黑且救不回來，直接講清楚
+  let lost = false;
+  R.domElement.addEventListener('webglcontextlost', () => { lost = true; g.cloudViewDead = true; console.warn('[cloudview] webgl context lost'); }, false);
+  const checkReady = (v: any) => {
+    const now = performance.now(), dt = now - lastNow; lastNow = now;
+    fc.vel.set(0, 0, 0); fc.pos.set(0, 3048, 0); fc.pitch = 0;      // 檢查期間鏡頭固定平視（畫面上方是天空）
+    const sec = Math.floor((now - t0) / 1000);
+    okRun = dt < 200 ? okRun + 1 : 0;
+    let msg = `體積雲預覽器：顯示卡正在編譯雲、天空與海面的著色器　${sec} 秒\n這段畫面可能會停住幾分鐘（只有換版本後第一次開才會），請不要關掉`;
+    wantLum = okRun >= 89 && !regenBusy;
+    if (okRun >= 90 && !regenBusy) {
+      const lum = skyLum();
+      if (lum < 0) { box.textContent = `體積雲預覽器：檢查畫面　${sec} 秒`; return; }
+      if (lum > 25) { ready = true; R.render = origRender; cover.remove(); bar.remove(); console.info('[cloudview] ready', sec, 's sky', lum.toFixed(0)); return; }
+      if (++blackRuns > 60) {
+        blackRuns = 0;
+        if (regen < 2) { regen++; regenBusy = true; okRun = 0; console.warn('[cloudview] sky black, regen atmosphere', regen); void v.regenAtmosphere().catch((e: any) => console.warn('[cloudview] regen', e)).finally(() => { regenBusy = false; }); }
+      }
+      msg = regen >= 2 ? `體積雲預覽器：畫面檢查失敗（天空全黑，亮度 ${lum.toFixed(0)}），重算大氣兩次仍不正常。請重新整理頁面，若一直這樣請截這個畫面給我` : `體積雲預覽器：檢查畫面（天空亮度 ${lum.toFixed(0)}）${regen ? `，重算大氣第 ${regen} 次` : ''}　${sec} 秒`;
+    } else if (okRun > 0) msg = `體積雲預覽器：畫面已開始，確認穩定中 ${okRun}／90 格　${sec} 秒`;
+    setPct(97 + 3 * Math.min(1, okRun / 90));
+    box.textContent = msg;
   };
 
   const moodKeys = SKY_MOODS.map((m, i) => `${i < 9 ? i + 1 : i === 9 ? 0 : '-'} ${m.label}`).join('\n');
@@ -113,7 +155,15 @@ export function installCloudView(g: any) {
     if (++t % 60 === 0) hideUi();
     grid.position.set(Math.round(fc.pos.x / 10000) * 10000, 0, Math.round(fc.pos.z / 10000) * 10000);
     const v = g.vol;
+    if (lost || gl.isContextLost()) {
+      lost = true; g.cloudViewDead = true;
+      if (cover.isConnected === false) document.body.appendChild(cover);
+      bar.style.display = 'none';
+      box.textContent = `體積雲預覽器：顯示卡當掉了（瀏覽器判定顯示卡卡太久，把它重新啟動），畫面已經無法恢復。\n請重新整理頁面。若一直發生請截這個畫面給我`;
+      return;
+    }
     if (!g.cloudVolGo) { loading(v); return; }
+    if (!ready) { checkReady(v); return; }
     bar.style.display = 'none';
     const altM = fc.pos.y, sp = fc.vel.length();
     const fixed = (v as any).moodUrl ? (v as any).moodUrl.fixed : -1;
