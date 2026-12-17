@@ -109,7 +109,7 @@ export interface VolWeather {
   /** 雲型 v2：雲層最低可以往下長到幾 ft（大雲的雲腹、零星低空積雲）；沒有就是 baseFt */
   lowFt?: number;
   /** 第十九輪（晴天樣貌，見 skyMood.ts）：雲塔多寡（1＝預設）、雲底立體起伏倍率（1＝預設）、場景日光倍率、卷雲稀疏度（天氣圖指數，預設 2.2） */
-  tower?: number; b3?: number; sunK?: number; cirrusExp?: number;
+  tower?: number; b3?: number; sunK?: number; cirrusExp?: number; alt?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
 // 第 41.14 版：雲層加厚（雲頂高度依各朵雲的強弱變化，見 patchCloudShaders），積雲才會像山丘一樣隆起
@@ -199,7 +199,7 @@ export function lerpWeather(a: VolWeather, b: VolWeather, mix: number): VolWeath
     powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
     towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
     ...(a.lowFt !== undefined || b.lowFt !== undefined ? { lowFt: lerp(a.lowFt ?? a.baseFt, b.lowFt ?? b.baseFt) } : {}),
-    tower: lerp(a.tower ?? 1, b.tower ?? 1), b3: lerp(a.b3 ?? 1, b.b3 ?? 1), sunK: lerp(a.sunK ?? 1, b.sunK ?? 1), cirrusExp: lerp(a.cirrusExp ?? 2.2, b.cirrusExp ?? 2.2),
+    tower: lerp(a.tower ?? 1, b.tower ?? 1), b3: lerp(a.b3 ?? 1, b.b3 ?? 1), sunK: lerp(a.sunK ?? 1, b.sunK ?? 1), cirrusExp: lerp(a.cirrusExp ?? 2.2, b.cirrusExp ?? 2.2), alt: lerp(a.alt ?? 1, b.alt ?? 1),
   };
 }
 /** 某個參數在某種天氣的「程式預設值」（面板的重設用） */
@@ -486,7 +486,7 @@ export class VolumetricSky {
   private cloudBasePad = { value: 0 };
   private baseFrac = { value: 0 };
   /** 第十九輪：x＝雲塔多寡、y＝雲底立體起伏倍率（晴天樣貌用） */
-  private cloudMood = { value: new THREE.Vector4(1, 1, 0, 0) };
+  private cloudMood = { value: new THREE.Vector4(1, 1, 1, 0) };
   private cloudTowerForm = { value: new THREE.Vector4() };
   /** 第 41.28 版：雲塔的門檻（天氣圖模糊後的值，越高越少）；除錯時可直接改 */
   towerTh = { value: 0.47 };
@@ -1168,6 +1168,20 @@ void temporalUpscale(`);
     b3d *= b3d > 0.0 ? smoothstep(0.03, 0.03 + b3Amp, botF.x) : 1.0;      // 貼近雲層下邊界不再往下（同第十三輪）
     botF.x = max(0.02, botF.x - uCloudV2 * b3d);
   }
+  // 第二十三輪【提案】（導演 12-17：「能不能不要都在同一個高度上面？」，遠看所有雲的雲頂、雲底排在同一條水平帶，11 種晴天都要改）：
+  //   原因：一般的雲雲底約 9,000 ft、雲頂約 16,000 ft 附近，只有大塊雲與雲塔才長高；遠看就是一整排同高度的雲。
+  //   改成：整朵雲（雲底、雲頂一起）依區域上下平移，約 10～20 km 一區，最多約 ±8,200 ft（2.5 km）；另外每區的厚度也不同（0.55～1.6 倍）。
+  //   結果雲分散在約 3,000～25,000 ft 的不同高度：有的低低一排碎積雲、有的高掛在中空。uCloudMood.z 是平移量的倍率（晴天樣貌用）
+  {
+    float altN = textureLod(localWeatherTexture, mat2(0.92, -0.39, 0.39, 0.92) * tw0 * 2.6 + localWeatherOffset * 2.6 + vec2(0.31, 0.57), 1.5).b;
+    float thkN = textureLod(localWeatherTexture, mat2(-0.53, 0.85, -0.85, -0.53) * tw0 * 3.4 + localWeatherOffset * 3.4 + vec2(0.66, 0.12), 1.5).b;
+    float thk = mix(0.55, 1.6, smoothstep(0.25, 0.75, thkN));      // b 通道中位數約 0.5
+    topF.x = botF.x + (topF.x - botF.x) * mix(1.0, thk, uCloudV2 * (1.0 - smoothstep(0.05, 0.5, tower)));
+    float altS = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * uCloudMood.z * 2.5 / layerKm;
+    altS *= 1.0 - smoothstep(0.05, 0.5, tower);      // 雲塔本身由泡泡群決定高度，不平移
+    altS = clamp(altS, uCloudBasePad + 0.01 - botF.x, 0.9 - topF.x);
+    botF.x += uCloudV2 * altS; topF.x += uCloudV2 * altS;
+  }
   // 第六輪（導演 12-16：同一個高度的雲，上面有各種形狀，底下卻還是一片平，仔細查原因）：
   //   真正的原因：雲的上半部是「3D 雜訊 × 覆蓋率門檻」切出來的，所以有立體起伏；雲底卻是用一個只看水平位置（2D）的高度面
   //   botF 直接切掉，切面下方密度一律是 0，而且漸變只有約 150～270 m（cloudBasePad × 0.28～0.56）。2D 高度面再怎麼起伏都是一張平滑的面，
@@ -1576,7 +1590,7 @@ void temporalUpscale(`);
       { channel: 'a', altitude: 0, height: 0 },
     ]);
     c.coverage = w.coverage;
-    this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, 0, 0);
+    this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;
     if (CLOUD_V2) { try { c.localWeatherRepeat.setScalar(LW_REPEAT_V2); c.shapeRepeat.setScalar(SHAPE_REPEAT_V2); c.turbulenceDisplacement = TURB_V2; } catch { /* 這個版本沒有此參數 */ } }
     this.topFrac.value = (w.topFt * FT - lowerEdge) / cloudHeight;
