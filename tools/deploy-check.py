@@ -1,19 +1,26 @@
-# 部署檢查：對 D:\Azure_Requiem 的每個部署檔，到正式網址打 HEAD，比對狀態碼、Content-Type、大小；不是 200 的再查 r2.dev（也 404＝沒傳上 R2）。
+# 部署檢查：對建置輸出（dist）與素材資料夾裡的每個檔，到正式網址打 HEAD，比對狀態碼、Content-Type、大小；不是 200 的再查 r2.dev（也 404＝沒傳上 R2）。
 # HTML 的大小用 Range: bytes=0-0 的 Content-Range 總長比對（Cloudflare 會在 HTML 插入 Web Analytics 指令碼、拿掉 Content-Length）。
-# 用法：python -I tools\deploy-check.py
+# 圖片（png/jpg/webp）大小不同只列為「可能是 Cloudflare 加的 C2PA」，不算失敗。
+# 用法：python -I tools\deploy-check.py <建置輸出資料夾，例如 D:\azr_wt\<版本>\dist> [線上前綴=本機資料夾 ...]
+#   例：python -I tools\deploy-check.py D:\azr_wt\v4689\dist music=D:\Azure_Requiem\music voice=D:\Azure_Requiem\voice
+#   （47.07 起：原本寫死 D:/GitHub/AzureRequiem，但那裡只放原始碼、沒有 index.html → 改成檢查建置輸出）
 import os, sys, json, urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor
-ROOT = 'D:/GitHub/AzureRequiem'
+if len(sys.argv) < 2 or not os.path.isfile(os.path.join(sys.argv[1], 'index.html')):
+    sys.exit('用法：python -I tools/deploy-check.py <建置輸出資料夾（裡面要有 index.html）> [線上前綴=本機資料夾 ...]')
 NEW = 'https://acehighlander.com/azure_requiem/'
 OLD = 'https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/'
-DIRS = ['assets', 'assets_local', 'head', 'icon', 'models', 'music', 'sound', 'voice', 'versions']
-TOP = ['index.html', 'favicon.ico']
 CT = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript', 'json': 'application/json', 'wasm': 'application/wasm', 'ktx2': 'image/ktx2', 'png': 'image/png', 'jpg': 'image/jpeg', 'webp': 'image/webp', 'glb': 'model/gltf-binary', 'mp3': 'audio/mpeg', 'ico': 'image/x-icon'}
-files = list(TOP)
-for d in DIRS:
-    for dp, _, fs in os.walk(os.path.join(ROOT, d)):
+IMG = ('png', 'jpg', 'jpeg', 'webp')
+roots = [('', sys.argv[1])] + [tuple(a.split('=', 1)) for a in sys.argv[2:]]
+files = {}      # 線上相對路徑 → 本機檔
+for pfx, root in roots:
+    if os.path.isfile(root):
+        files[pfx] = root; continue
+    for dp, _, fs in os.walk(root):
         for f in fs:
-            files.append(os.path.relpath(os.path.join(dp, f), ROOT).replace('\\', '/'))
+            rel = os.path.relpath(os.path.join(dp, f), root).replace('\\', '/')
+            files[(pfx.rstrip('/') + '/' + rel) if pfx else rel] = os.path.join(dp, f)
 
 def head(base, rel):
     url = base + '/'.join(urllib.parse.quote(s) for s in rel.split('/'))
@@ -39,7 +46,7 @@ def rng(base, rel):
         return None
 
 def check(rel):
-    size = os.path.getsize(os.path.join(ROOT, rel))
+    size = os.path.getsize(files[rel])
     n = head(NEW, rel)
     if rel.endswith('.html') and n[0] == 200:
         r = rng(NEW, rel)
@@ -59,13 +66,17 @@ with ThreadPoolExecutor(32) as ex:
     out = list(ex.map(check, files))
 ok = [r for r in out if r['new'][0] == 200 and r['ok_ct'] and r['ok_size']]
 bad_ct = [r for r in out if r['new'][0] == 200 and not r['ok_ct']]
-bad_size = [r for r in out if r['new'][0] == 200 and not r['ok_size']]
+bad_size = [r for r in out if r['new'][0] == 200 and not r['ok_size'] and r['f'].rsplit('.', 1)[-1].lower() not in IMG]
+img_size = [r for r in out if r['new'][0] == 200 and not r['ok_size'] and r['f'].rsplit('.', 1)[-1].lower() in IMG]
 non200 = [r for r in out if r['new'][0] != 200]
 not_on_r2 = [r for r in non200 if r['old'][0] == 404]
-print('files', len(files), 'all-ok', len(ok), 'ct-mismatch', len(bad_ct), 'size-mismatch', len(bad_size), 'non200', len(non200), '(of which also 404 on r2.dev)', len(not_on_r2))
+print('files', len(files), 'all-ok', len(ok), 'ct-mismatch', len(bad_ct), 'size-mismatch', len(bad_size), 'image-size（可能是 C2PA，不算失敗）', len(img_size), 'non200', len(non200), '(of which also 404 on r2.dev)', len(not_on_r2))
 from collections import Counter
 print('non200 by dir', Counter(r['f'].split('/')[0] for r in non200))
 print('non200 old status', Counter(str(r['old'][0]) for r in non200))
 print('ct mismatch kinds', Counter((r['f'].rsplit('.', 1)[-1], r['new'][1], r['exp_ct']) for r in bad_ct).most_common(10))
 for r in bad_size[:10]: print('SIZE', r)
 for r in non200[:15]: print('NON200', r['f'], r['new'][0], r['old'][0])
+fail = bad_ct or bad_size or non200
+print('結果：' + ('失敗' if fail else '全部通過'))
+sys.exit(1 if fail else 0)
