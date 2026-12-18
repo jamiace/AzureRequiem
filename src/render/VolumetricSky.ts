@@ -20,7 +20,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
-import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, patchCloudDebug } from './flatWorld';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, patchCloudDebug } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -116,6 +116,8 @@ export interface VolWeather {
   limbSky?: number;
   /** 47.17（導演 12-18 第二關雲海上方白線）：1＝雲的大氣透視查表用等長等高的射線與它自己的透射率（見 flatWorld CHORD_ATM）。【診斷中，預設全關；ROG 12-18 實測白線變寬變亮】只用 ?azchord=1 試 */
   chordAtm?: number;
+  /** 47.17（導演 12-18 第二關雲海上方白線）：1＝大氣在查表結果上補「平面與球面的單次散射差」，地平線上下照平面連續（見 flatWorld azFlatSSCorr）。只有陰雨天開（各關互不影響） */
+  flatSS?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
 // 第 41.14 版：雲層加厚（雲頂高度依各朵雲的強弱變化，見 patchCloudShaders），積雲才會像山丘一樣隆起
@@ -217,7 +219,7 @@ export function lerpWeather(a: VolWeather, b: VolWeather, mix: number): VolWeath
     powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
     towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
     ...(a.lowFt !== undefined || b.lowFt !== undefined ? { lowFt: lerp(a.lowFt ?? a.baseFt, b.lowFt ?? b.baseFt) } : {}),
-    limbSky: lerp(a.limbSky ?? 0, b.limbSky ?? 0), chordAtm: lerp(a.chordAtm ?? 0, b.chordAtm ?? 0),
+    limbSky: lerp(a.limbSky ?? 0, b.limbSky ?? 0), chordAtm: lerp(a.chordAtm ?? 0, b.chordAtm ?? 0), flatSS: lerp(a.flatSS ?? 0, b.flatSS ?? 0),
     tower: lerp(a.tower ?? 1, b.tower ?? 1), b3: lerp(a.b3 ?? 1, b.b3 ?? 1), sunK: lerp(a.sunK ?? 1, b.sunK ?? 1), cirrusExp: lerp(a.cirrusExp ?? 2.2, b.cirrusExp ?? 2.2), alt: lerp(a.alt ?? 1, b.alt ?? 1),
   };
 }
@@ -231,7 +233,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0] },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], flatSS: 1 },
 };
 
 /**
@@ -656,6 +658,7 @@ ${skyEnd}`)
       try { aerial.correctGeometricError = false; } catch { /* 這個版本沒有 */ }
       try { aerial.setFragmentShader(flattenAerialShader(aerial.getFragmentShader())); } catch (e) { console.error('平面世界：天空／大氣透視改不了', e); }
       try { aerial.uniforms.set('uAzLimb', LIMB_ATM.uAzLimb); } catch { /* 47.17 */ }
+      try { aerial.uniforms.set('uAzFlatSS', FLATSS_ATM.uAzFlatSS); } catch { /* 47.17 */ }
       try { aerial.uniforms.set('uFarSeaHz', FX_CLOUD.uHazeCol); } catch { /* 沒有遠方海面就不用 */ }      // 遠方海面的霧色（和遊戲海面同一個，依天氣）
       // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
       const noApShadow = /[?&]apshadow=0(?:&|$)/.test(location.search);      // 診斷 ?apshadow=0：場景上不畫雲的影子（查第二關島嶼牆面、海面長條影子用）
@@ -1778,6 +1781,8 @@ void temporalUpscale(`);
       LIMB_ATM.uAzLimb.value = q ? +q[1] : (w.limbSky ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
     { const q = /[?&]azchord=([01])(?:&|$)/.exec(location.search);      // 診斷 ?azchord=0／1（新舊對照）
       CHORD_ATM.uAzChord.value = q ? +q[1] : (w.chordAtm ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
+    { const q = /[?&]azflat=([01])(?:&|$)/.exec(location.search);      // ?azflat=0／1（開關對照）
+      FLATSS_ATM.uAzFlatSS.value = q ? +q[1] : (w.flatSS ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;
     if (CLOUD_V2) { try { c.localWeatherRepeat.setScalar(LW_REPEAT_V2); c.shapeRepeat.setScalar(SHAPE_REPEAT_V2); c.turbulenceDisplacement = TURB_V2; } catch { /* 這個版本沒有此參數 */ } }

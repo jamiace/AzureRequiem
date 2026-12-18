@@ -75,6 +75,33 @@ float flatLutMu(const float r, const float mu, const bool g) {
   if (!g && uAzLimb > 0.5) return mix(limb + AZ_LIMB_EPS, 1.0, max(mu, 0.0));
   return g ? min(mu, limb - 0.002) : max(mu, 0.0);
 }
+// 47.17（導演 12-18 10:14 第二關雲海上方白線；ROG 9e7d0e9 確認）：查表是球面的。平面世界裡貼著地平線的視線，空氣一直停在同一個高度，
+//   地平線上下應該是一圈連續、偏白的亮光；球面查表往上那一半在地平線附近卻是「越走越高、空氣越稀」的值，天空那側偏暗偏藍，和雲海接不起來＝白線。
+//   uAzFlatSS 開時，在查表結果上加「同一條視線在平面上和在球面上的單次散射差」（兩者用同一套逐段積分，太陽方向的透射率用平面解析式）：
+//   陡的視線、短的視線兩者幾乎一樣（差≈0，近處的雲、高處的天空不變），貼地平線的長視線才補上平面多出來的空氣。多次散射照查表
+uniform float uAzFlatSS;
+vec3 azFlatSSCorr(const float h, const float mu, const float nu, const float mu_s, const float d) {
+  AtmosphereParameters A = ATMOSPHERE;
+  float R = A.bottom_radius, r = R + h, ms = max(mu_s, 0.02);
+  float kR = A.rayleigh_density.layers[1].exp_scale, kM = A.mie_density.layers[1].exp_scale;
+  vec3 eR = A.rayleigh_scattering, eM = A.mie_extinction;
+  float D = min(d, 2.0e6 * METER_TO_LENGTH_UNIT);      // 最多算 2,000 km（平面上更遠的空氣對亮度已沒有影響）
+  vec3 tF = vec3(0.0), tS = vec3(0.0), rF = vec3(0.0), mF = vec3(0.0), rS = vec3(0.0), mS = vec3(0.0);
+  float prev = 0.0;
+  for (int i = 1; i <= 24; ++i) {
+    float t = float(i) / 24.0, sx = D * t * t, ds = sx - prev, sm = 0.5 * (sx + prev);
+    prev = sx;
+    float hf = max(h + mu * sm, 0.0), hs = max(sqrt(r * r + sm * sm + 2.0 * r * mu * sm) - R, 0.0);
+    float aRf = exp(kR * hf), aMf = exp(kM * hf), aRs = exp(kR * hs), aMs = exp(kM * hs);
+    vec3 xF = eR * aRf + eM * aMf, xS = eR * aRs + eM * aMs;
+    vec3 wF = exp(-(tF + 0.5 * xF * ds) - (eR * (aRf / -kR) + eM * (aMf / -kM)) / ms) * ds;
+    vec3 wS = exp(-(tS + 0.5 * xS * ds) - (eR * (aRs / -kR) + eM * (aMs / -kM)) / ms) * ds;
+    tF += xF * ds; tS += xS * ds;
+    rF += wF * aRf; mF += wF * aMf; rS += wS * aRs; mS += wS * aMs;
+  }
+  return A.solar_irradiance * ((rF - rS) * A.rayleigh_scattering * RayleighPhaseFunction(nu)
+    + (mF - mS) * A.mie_scattering * MiePhaseFunction(A.mie_phase_function_g, nu)) * SKY_SPECTRAL_RADIANCE_TO_LUMINANCE;
+}
 RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const float d, const float shadow_length,
     const vec3 sun_direction, out DimensionlessSpectrum transmittance) {
   AtmosphereParameters atmosphere = ATMOSPHERE;
@@ -136,7 +163,9 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
 #endif
   single_mie_scattering = single_mie_scattering * smoothstep(0.0, 0.01, mu_s);
   // 和 Takram 的 GetSkyLuminanceToPoint 一樣換成亮度單位
-  return max(scattering * RayleighPhaseFunction(nu) + single_mie_scattering * MiePhaseFunction(atmosphere.mie_phase_function_g, nu), vec3(0.0)) * SKY_SPECTRAL_RADIANCE_TO_LUMINANCE;
+  vec3 azL = (scattering * RayleighPhaseFunction(nu) + single_mie_scattering * MiePhaseFunction(atmosphere.mie_phase_function_g, nu)) * SKY_SPECTRAL_RADIANCE_TO_LUMINANCE;
+  if (uAzFlatSS > 0.5) azL += azFlatSSCorr(hc, mu, nu, mu_s, dd);      // 47.17
+  return max(azL, vec3(0.0));
 }
 // 天空（視線走到無限遠）：往上照查表；往下一定碰到海平面，算到海平面為止的空氣（地面本身不畫）
 RadianceSpectrum FlatSkyRadiance(const float h, const vec3 view, const float shadow_length, const vec3 sun_direction,
@@ -155,7 +184,9 @@ RadianceSpectrum FlatSkyRadiance(const float h, const vec3 view, const float sha
     vec3 hz = view - up * mu; float hl = length(hz);
     if (hl > 1e-6) v = up * m + hz / hl * sqrt(max(0.0, 1.0 - m * m));
   }
-  return GetSkyRadiance(up * (ATMOSPHERE.bottom_radius + hc), v, shadow_length, sun_direction, transmittance);
+  vec3 azSky = GetSkyRadiance(up * (ATMOSPHERE.bottom_radius + hc), v, shadow_length, sun_direction, transmittance);
+  if (uAzFlatSS > 0.5) azSky += azFlatSSCorr(hc, mu, dot(view, sun_direction), dot(sun_direction, up), 1e9);      // 47.17：往上的天空也照平面
+  return max(azSky, vec3(0.0));
 }
 `;
 
@@ -376,7 +407,9 @@ function cubeSphereUv(n: THREE.Vector3): [number, number] {
 export const LIMB_ATM = { uAzLimb: { value: 0 } };
 /** 47.17：雲的大氣透視改用一致的查表射線（天氣參數 chordAtm，只有陰雨天開；第二關雲海上方白線）。只加在雲的材質（天空、海面的大氣透視不變） */
 export const CHORD_ATM = { uAzChord: { value: 0 } };
-export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM };
+/** 47.17：平面單次散射補正（天氣參數 flatSS，只有陰雨天開；第二關雲海上方白線）。雲、天空、大氣透視共用同一個 */
+export const FLATSS_ATM = { uAzFlatSS: { value: 0 } };
+export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {
   const o = new THREE.Vector3().setFromMatrixPosition(toECEF);
