@@ -554,6 +554,9 @@ function addCloudShadow(mat: THREE.Material) {
 
 /** 46.50：海面畫的大河的河水色亮度（對照內陸水面網格的河水色在畫面上調） */
 const RIV_SEA_K = 1.6;
+/** 47.13 診斷（海面明暗交界查證用）：?seacs=0、?csdbg=N */
+const CS_URL = (() => { const q = typeof location !== 'undefined' ? location.search : ''; const m = /[?&]csdbg=(\d)/.exec(q); return { k0: /[?&]seacs=0(?:&|$)/.test(q), dbg: m ? +m[1] : -1 }; })();
+
 export class WorldView {
   scene = new THREE.Scene();
   // 第 41.35 版：three.js 每次 render() 都會把整個場景（一千五百多個物件）的世界矩陣重算一遍；體積雲模式一幀畫十幾次，
@@ -2629,6 +2632,8 @@ export class WorldView {
     // 第 41.25 版：雲影。體積雲模式的天氣圖由 VolumetricSky 每一格填入；一般立體雲用烘焙的覆蓋圖
     CLOUD_SH.uCsSun.value.copy(this.csDir);      // 第 45.24 版：夜裡沿月亮方向（見 transitionWeather）
     CLOUD_SH.uCsK.value = this.low || !this.weather ? 0 : this.weatherValue(CS_K, 0.6) * this.csK;
+    if (CS_URL.k0) CLOUD_SH.uCsK.value = 0;      // 47.13 診斷：?seacs=0 地面與海面不畫雲影
+    if (CS_URL.dbg >= 0) CLOUD_SH.uCsDbg.value = CS_URL.dbg;      // 47.13 診斷：?csdbg=1 雲影係數、2 陰影圖範圍（紅＝在範圍內）
     if (!this.volumetric) {
       const cl = preview && this.weatherMix >= 0.5 ? preview : this.clouds, h = cl.shadowHalf;
       if (preview) CLOUD_SH.uCsK.value *= Math.abs(1 - 2 * this.weatherMix);
