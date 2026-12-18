@@ -43,6 +43,7 @@ vec4 flatFirst(const vec3 o, const vec3 d, const vec4 H) {
 export const FLAT_ATM_GLSL = `
 #define FLAT_LUT_H ${typeof location !== 'undefined' && /[?&]flatlut=h(?:&|$)/.test(location.search) ? 'true' : 'false'}
 #define AZ_LIMB_EPS ${(() => { const m = typeof location !== 'undefined' ? /[?&]limbeps=([\d.]+)/.exec(location.search) : null; return m ? (+m[1]).toFixed(4) : '0.0120'; })()}
+uniform float uAzChord;      // 47.17：1＝散射查表用等長等高的射線與它自己的透射率（只給雲的大氣透視；見 FlatSkyRadianceToPoint、CHORD_ATM）
 uniform float uAzLimb;      // 47.17：1＝往上的天空從球面地平線開始查（見 flatLutMu、LIMB_ATM）
 float flatLayerInt(const DensityProfileLayer L, const float h0, const float mu, const float d) {
   float k = L.exp_scale * mu * d, e;
@@ -92,6 +93,22 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
   float r_p = clamp(r + dp * mu, R, atmosphere.top_radius);
   float m0 = flatLutMu(r, mu, g), m1 = flatLutMu(r_p, mu, g);
   if (FLAT_LUT_H && g) { m0 = 0.0; m1 = 0.0; g = false; }      // 診斷 ?flatlut=h：往下的視線改查往上那一半的水平角（雲端：白線消失但附近變暗）
+  // 47.17（導演 12-18 10:14 第二關雲海上方白線；ROG 拆解：白線的顏色 70～98% 是 280～320 km 外雲海前面的空氣散射）：
+  //   散射＝起點查表值 − 透射率 × 終點查表值，這個減法只有在兩個查表點是「同一條查表射線」的頭尾、透射率也是那一段的透射率時才對。
+  //   上面的做法往下貼地平線時起點查的是球面地平線那條射線（一路斜到海平面的濃空氣），終點卻是另一條，減掉的透射率又是平面 300 km 的（藍光只剩 13%），
+  //   幾乎整條到海平面的散射都沒被扣掉＝遠方雲海前多一層亮光。uAzChord 開時改用查表裡長度相同、起點與終點高度相同的那條射線，
+  //   減法用那一段自己的透射率（畫面上雲本身被遮掉多少仍用平面的 transmittance）。近處的短視線兩者幾乎一樣
+  DimensionlessSpectrum lutT = transmittance, lutTs = transmittance;
+  bool azChord = uAzChord > 0.5 && dd > 1e-3;
+  if (azChord) {
+    float dh = clamp(hc + dd * mu, 0.0, atmosphere.top_radius - R) - hc;
+    float mc = clamp(dh / dd + (dh * dh - dd * dd) / (2.0 * r * dd), -1.0, 1.0);
+    g = RayIntersectsGround(atmosphere, r, mc);
+    r_p = clamp(sqrt(dp * dp + 2.0 * r * mc * dp + r * r), R, atmosphere.top_radius);
+    m0 = mc; m1 = clamp((r * mc + dp) / r_p, -1.0, 1.0);
+    lutT = GetTransmittance(atmosphere, transmittance_texture, r, mc, dd, g);
+    lutTs = GetTransmittance(atmosphere, transmittance_texture, r, mc, dp, g);
+  }
   IrradianceSpectrum single_mie_scattering;
   IrradianceSpectrum scattering = GetCombinedScattering(atmosphere, scattering_texture, single_mie_scattering_texture,
       r, m0, mu_s, nu, g, single_mie_scattering);
@@ -100,12 +117,14 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
       r_p, m1, mu_s, nu, g, single_mie_scattering_p);
   DimensionlessSpectrum shadow_transmittance = transmittance;
   if (shadow_length > 0.0) shadow_transmittance = exp(-flatOpticalDepth(hc, mu, dp));
+  DimensionlessSpectrum scat_transmittance = transmittance;
+  if (azChord) { shadow_transmittance = lutTs; scat_transmittance = lutT; }
 #ifdef HAS_HIGHER_ORDER_SCATTERING_TEXTURE
   IrradianceSpectrum higher_order_scattering = GetScattering(atmosphere, higher_order_scattering_texture, r, m0, mu_s, nu, g);
   IrradianceSpectrum single_scattering = scattering - higher_order_scattering;
   IrradianceSpectrum higher_order_scattering_p = GetScattering(atmosphere, higher_order_scattering_texture, r_p, m1, mu_s, nu, g);
   IrradianceSpectrum single_scattering_p = scattering_p - higher_order_scattering_p;
-  scattering = single_scattering - shadow_transmittance * single_scattering_p + higher_order_scattering - transmittance * higher_order_scattering_p;
+  scattering = single_scattering - shadow_transmittance * single_scattering_p + higher_order_scattering - scat_transmittance * higher_order_scattering_p;
 #else
   scattering = scattering - shadow_transmittance * scattering_p;
 #endif
@@ -353,7 +372,9 @@ function cubeSphereUv(n: THREE.Vector3): [number, number] {
 }
 /** 47.17：往上的天空從球面地平線開始查，和往下貼地平線的視線接起來（天氣參數 limbSky；第二關白線）。雲與天空／大氣透視共用同一個 */
 export const LIMB_ATM = { uAzLimb: { value: 0 } };
-export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM };
+/** 47.17：雲的大氣透視改用一致的查表射線（天氣參數 chordAtm，只有陰雨天開；第二關雲海上方白線）。只加在雲的材質（天空、海面的大氣透視不變） */
+export const CHORD_ATM = { uAzChord: { value: 0 } };
+export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {
   const o = new THREE.Vector3().setFromMatrixPosition(toECEF);
