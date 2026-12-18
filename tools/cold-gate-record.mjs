@@ -26,6 +26,7 @@ ws.addEventListener('message', (m) => {
     if (/\[trace\]/.test(txt)) { R.trace.push(tt() + ' ' + txt.slice(0, 700)); lw('TRACE ' + tt() + ' ' + txt.slice(0, 400)); }
     else if (/\[ctx\]|context lost|contextlost/i.test(txt)) { R.ctx.push(tt() + ' ' + txt); lw('CTX ' + tt() + ' ' + txt); }
     else if (/\[cloudview\]/.test(txt)) { R.events.push(tt() + ' ' + txt); lw('CV ' + tt() + ' ' + txt); if (/ready/.test(txt) && !R.readyAt) R.readyAt = tt(); }
+    else if (/\[gpu\]|\[glerr\]/.test(txt)) { R.events.push(tt() + ' ' + txt); lw('GPU ' + tt() + ' ' + txt.slice(0, 3000)); }
     else if (t === 'error') { R.errors.push(tt() + ' ' + txt.slice(0, 300)); lw('ERR ' + tt() + ' ' + txt.slice(0, 300)); }
   }
   if (d.method === 'Runtime.exceptionThrown') { R.errors.push(tt() + ' EXC ' + JSON.stringify(d.params.exceptionDetails).slice(0, 300)); lw('EXC ' + tt()); }

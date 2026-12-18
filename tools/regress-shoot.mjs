@@ -45,7 +45,9 @@ else {
 
 // ---- Chrome（一般可見的前景小視窗）
 fs.mkdirSync(PROFILE, { recursive: true });
-const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${DBG}`, '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--window-size=${VW},${VH}`, `--window-position=${WX},${WY}`, '--new-window', 'about:blank'], { stdio: 'ignore' });
+// 用 PowerShell Start-Process 開，視窗才會到前景（node 直接 spawn 的 Chrome 從沒到過前景；ROG 實測這種狀況 47.10、47.11 冷開都會被 GPU 看門狗殺，不是玩家的狀況）
+const CARGS = [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${DBG}`, '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--window-size=${VW},${VH}`, `--window-position=${WX},${WY}`, '--new-window', 'about:blank'];
+const chrome = spawn('powershell', ['-NoProfile', '-Command', `Start-Process 'C:/Program Files/Google/Chrome/Application/chrome.exe' -ArgumentList ${CARGS.map((a) => `'${a}'`).join(',')}`], { stdio: 'ignore' });
 let pg; for (let i = 0; i < 120 && !pg; i++) { try { const L = await (await fetch(`http://127.0.0.1:${DBG}/json`)).json(); pg = L.find((x) => x.type === 'page'); } catch { /* */ } if (!pg) await sleep(250); }
 if (!pg) { console.error('Chrome 沒開起來'); process.exit(1); }
 const ws = new WebSocket(pg.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener('open', r));

@@ -19,12 +19,15 @@ const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf('--' + k); if (i < 0) return d; const v = argv[i + 1]; argv.splice(i, 2); return v; };
 const MODES = opt('modes', 'cloud,game').split(',');
 const PROFILE = opt('profile', '');
+const XQ = opt('q', '');  // 額外網址參數（例：odm=0），預覽器與一般遊戲都加
+const TAG = opt('tag', '');  // 輸出資料夾加後綴（對照組用）
+const DIAG = argv.includes('--diag') ? (argv.splice(argv.indexOf('--diag'), 1), true) : false;  // 診斷：伺服器每檔耗時、rAF 最長間隔、狀態文字、chrome://gpu log
 const WX = +opt('x', 740), WY = +opt('y', 460);
 const PORT = 8124, DBG = 9335;
 const [dist, ...rootArgs] = argv;
 if (!dist || !fs.existsSync(path.join(dist, 'index.html'))) { console.error('用法：node tools/visual-gate.mjs <dist> [前綴=資料夾 ...]'); process.exit(2); }
 const VER = (fs.readFileSync(path.join(dist, 'index.html'), 'utf8').match(/"(4\d\.\d\d)"/) || [])[1] || 'unknown';
-const OUT = path.join('D:/azr_store/visual_gate', VER);
+const OUT = path.join('D:/azr_store/visual_gate', VER + (TAG ? '_' + TAG : ''));
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const T0 = Date.now(); const tt = () => ((Date.now() - T0) / 1000).toFixed(1);
@@ -39,7 +42,10 @@ const srv = http.createServer((q, s) => {
   const f = rel.includes('..') ? null : find(rel);
   if (!f) { s.writeHead(404); s.end(); return; }
   s.writeHead(200, { 'Content-Type': CT[f.split('.').pop().toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-  fs.createReadStream(f).pipe(s);
+  const t0 = Date.now(); let n = 0; const rs = fs.createReadStream(f); rs.on('data', (c) => { n += c.length; });
+  // 每個檔案回應花多久（--diag 才寫）
+  if (DIAG) s.on('finish', () => fs.appendFileSync(path.join(OUT, 'srv_times.txt'), `${tt()} ${Date.now() - t0}ms ${n}B ${rel}\n`));
+  rs.pipe(s);
 });
 await new Promise((r) => srv.listen(PORT, '127.0.0.1', r));
 
@@ -47,7 +53,12 @@ await new Promise((r) => srv.listen(PORT, '127.0.0.1', r));
 const prof = PROFILE || fs.mkdtempSync(path.join(os.tmpdir(), 'azr_vgate_'));
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 let chrome = null;
-const launch = (q) => { chrome = spawn(CHROME, [`--user-data-dir=${prof}`, `--remote-debugging-port=${DBG}`, '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--window-size=960,600', `--window-position=${WX},${WY}`, '--new-window', `http://127.0.0.1:${PORT}/index.html${q}`], { stdio: 'ignore' }); };
+// 用 PowerShell Start-Process 開，視窗才會是前景（node 直接 spawn 的視窗在別的視窗後面；ROG 實測背景視窗的預覽器冷開，
+// 背景編譯慢約 5 倍、顯示卡被看門狗殺掉，和玩家實際前景開的狀況不同）
+const launch = (q) => {
+  const args = [`--user-data-dir=${prof}`, `--remote-debugging-port=${DBG}`, '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--window-size=960,600', `--window-position=${WX},${WY}`, '--new-window', `http://127.0.0.1:${PORT}/index.html${q}`];
+  chrome = spawn('powershell', ['-NoProfile', '-Command', `Start-Process '${CHROME}' -ArgumentList ${args.map((a) => `'${a}'`).join(',')}`], { stdio: 'ignore' });
+};
 const closeChrome = async () => { try { const L = await (await fetch(`http://127.0.0.1:${DBG}/json/version`)).json(); const ws = new WebSocket(L.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener('open', r)); ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })); } catch { /* 已關 */ } await sleep(2500); try { chrome?.kill(); } catch { /* */ } };
 
 const FT = 0.3048;
@@ -71,10 +82,16 @@ async function connect() {
 }
 
 for (const mode of MODES) {
-  launch(mode === 'cloud' ? '?cloudview=1' : '');
+  launch(mode === 'cloud' ? '?cloudview=1' + (XQ ? '&' + XQ : '') : (XQ ? '?' + XQ : ''));
   const { send, ev, st } = await connect();
   log(mode, '開頁');
   const tEnd = Date.now() + 900000;
+  let diagTimer = null;
+  if (DIAG) {
+    await ev(`(()=>{window.__vgGap={max:0,at:0,big:[]};let p=performance.now();const f=(t)=>{const d=t-p;if(d>window.__vgGap.max){window.__vgGap.max=d;window.__vgGap.at=p/1000}if(d>2000)window.__vgGap.big.push([+(p/1000).toFixed(1),Math.round(d)]);p=t;requestAnimationFrame(f)};requestAnimationFrame(f);return 1})()`);
+    let last = '';
+    diagTimer = setInterval(async () => { const t = await ev(`(document.body.innerText||'').split('\\n')[0].slice(0,80)`, 1500); if (t && t !== last && t !== '__TIMEOUT__') { last = t; fs.appendFileSync(path.join(OUT, 'status.txt'), `${tt()} ${t}\n`); } }, 1000);
+  }
   if (mode === 'cloud') {
     while (!st.ready && Date.now() < tEnd) await sleep(1000);
   } else {
@@ -128,6 +145,22 @@ for (const mode of MODES) {
         await sleep(8000); await shoot(`game_night_${an}_${ft}ft_far.png`, { alt: 'night_' + an, ft, view: 'far' });
       }
     }
+  }
+  if (DIAG) {
+    clearInterval(diagTimer);
+    run.modes[mode].rafGap = await ev(`JSON.stringify(window.__vgGap)`);
+    log(mode, 'rAF 最長間隔', run.modes[mode].rafGap);
+    try {
+      const L = await (await fetch(`http://127.0.0.1:${DBG}/json/version`)).json(); const bw = new WebSocket(L.webSocketDebuggerUrl); await new Promise((r) => bw.addEventListener('open', r));
+      let bi = 0; const bp = new Map(); bw.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.id && bp.has(d.id)) { bp.get(d.id)(d); bp.delete(d.id); } });
+      const bs = (method, params = {}, sessionId) => new Promise((r) => { const i = ++bi; bp.set(i, r); bw.send(JSON.stringify({ id: i, method, params, sessionId })); });
+      const t = await bs('Target.createTarget', { url: 'chrome://gpu', background: true }); const a2 = await bs('Target.attachToTarget', { targetId: t.result.targetId, flatten: true });
+      await sleep(4000);
+      const r = await bs('Runtime.evaluate', { expression: `document.querySelector('info-view')?.shadowRoot?.textContent||document.body.innerText`, returnByValue: true }, a2.result.sessionId);
+      const txt = r.result?.result?.value || ''; fs.writeFileSync(path.join(OUT, `gpulog_${mode}.txt`), txt.slice(Math.max(0, txt.indexOf('Log Messages'))));
+      run.modes[mode].hung = (txt.match(/RESULT_CODE_HUNG/g) || []).length; log(mode, 'HUNG 次數', run.modes[mode].hung);
+      await bs('Target.closeTarget', { targetId: t.result.targetId }); bw.close();
+    } catch (e) { log('gpulog 讀不到', String(e)); }
   }
   run.modes[mode].errors = st.errors; run.modes[mode].lost = st.lost;
   run.modes[mode].contextLostAtEnd = await ev(`(()=>{try{return __game.renderer.getContext().isContextLost()}catch(e){return null}})()`);
