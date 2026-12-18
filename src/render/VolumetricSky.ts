@@ -20,7 +20,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
-import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS } from './flatWorld';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -112,6 +112,8 @@ export interface VolWeather {
   lowFt?: number;
   /** 第十九輪（晴天樣貌，見 skyMood.ts）：雲塔多寡（1＝預設）、雲底立體起伏倍率（1＝預設）、場景日光倍率、卷雲稀疏度（天氣圖指數，預設 2.2） */
   tower?: number; b3?: number; sunK?: number; cirrusExp?: number; alt?: number;
+  /** 47.17（導演 12-18 第二關雲海上方地平線白線）：1＝往上的天空從球面地平線（＋AZ_LIMB_EPS）開始查，和往下貼地平線的雲海接起來（見 flatWorld LIMB_ATM）。【診斷中，預設全關】只用 ?azlimb=1 試 */
+  limbSky?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
 // 第 41.14 版：雲層加厚（雲頂高度依各朵雲的強弱變化，見 patchCloudShaders），積雲才會像山丘一樣隆起
@@ -213,6 +215,7 @@ export function lerpWeather(a: VolWeather, b: VolWeather, mix: number): VolWeath
     powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
     towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
     ...(a.lowFt !== undefined || b.lowFt !== undefined ? { lowFt: lerp(a.lowFt ?? a.baseFt, b.lowFt ?? b.baseFt) } : {}),
+    limbSky: lerp(a.limbSky ?? 0, b.limbSky ?? 0),
     tower: lerp(a.tower ?? 1, b.tower ?? 1), b3: lerp(a.b3 ?? 1, b.b3 ?? 1), sunK: lerp(a.sunK ?? 1, b.sunK ?? 1), cirrusExp: lerp(a.cirrusExp ?? 2.2, b.cirrusExp ?? 2.2), alt: lerp(a.alt ?? 1, b.alt ?? 1),
   };
 }
@@ -650,6 +653,7 @@ ${skyEnd}`)
       // 導演 12-17 18:13「把所有球面的設計都給我拿掉」：天空、遠處霧化改成平面大氣（render/flatWorld.ts）
       try { aerial.correctGeometricError = false; } catch { /* 這個版本沒有 */ }
       try { aerial.setFragmentShader(flattenAerialShader(aerial.getFragmentShader())); } catch (e) { console.error('平面世界：天空／大氣透視改不了', e); }
+      try { aerial.uniforms.set('uAzLimb', LIMB_ATM.uAzLimb); } catch { /* 47.17 */ }
       try { aerial.uniforms.set('uFarSeaHz', FX_CLOUD.uHazeCol); } catch { /* 沒有遠方海面就不用 */ }      // 遠方海面的霧色（和遊戲海面同一個，依天氣）
       // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
       const noApShadow = /[?&]apshadow=0(?:&|$)/.test(location.search);      // 診斷 ?apshadow=0：場景上不畫雲的影子（查第二關島嶼牆面、海面長條影子用）
@@ -1766,6 +1770,8 @@ void temporalUpscale(`);
       { channel: 'a', altitude: 0, height: 0 },
     ]);
     c.coverage = w.coverage;
+    { const q = /[?&]azlimb=([01])(?:&|$)/.exec(location.search);      // 診斷 ?azlimb=0／1（新舊對照）
+      LIMB_ATM.uAzLimb.value = q ? +q[1] : (w.limbSky ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;
     if (CLOUD_V2) { try { c.localWeatherRepeat.setScalar(LW_REPEAT_V2); c.shapeRepeat.setScalar(SHAPE_REPEAT_V2); c.turbulenceDisplacement = TURB_V2; } catch { /* 這個版本沒有此參數 */ } }

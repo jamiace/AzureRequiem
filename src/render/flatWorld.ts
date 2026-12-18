@@ -41,6 +41,9 @@ vec4 flatFirst(const vec3 o, const vec3 d, const vec4 H) {
 
 /** 平面大氣（Bruneton 查表＋平行平板幾何）。長度單位＝大氣的長度單位（METER_TO_LENGTH_UNIT）。需要 flatUpDir() */
 export const FLAT_ATM_GLSL = `
+#define FLAT_LUT_H ${typeof location !== 'undefined' && /[?&]flatlut=h(?:&|$)/.test(location.search) ? 'true' : 'false'}
+#define AZ_LIMB_EPS ${(() => { const m = typeof location !== 'undefined' ? /[?&]limbeps=([\d.]+)/.exec(location.search) : null; return m ? (+m[1]).toFixed(4) : '0.0120'; })()}
+uniform float uAzLimb;      // 47.17：1＝往上的天空從球面地平線開始查（見 flatLutMu、LIMB_ATM）
 float flatLayerInt(const DensityProfileLayer L, const float h0, const float mu, const float d) {
   float k = L.exp_scale * mu * d, e;
   if (abs(k) < 1e-4) e = exp(L.exp_scale * h0) * d * (1.0 + 0.5 * k);
@@ -64,7 +67,11 @@ vec3 flatOpticalDepth(const float h0, const float mu, const float d) {
 // 查表的角度座標：往下的視線用查表裡「碰到地面」那一半（不超過查表自己的地平線），往上的用另一半
 float flatLutMu(const float r, const float mu, const bool g) {
   float R = ATMOSPHERE.bottom_radius;
-  return g ? min(mu, -sqrt(max(0.0, 1.0 - R * R / (r * r))) - 0.002) : max(mu, 0.0);
+  float limb = -sqrt(max(0.0, 1.0 - R * R / (r * r)));
+  // 47.17（導演 12-18 10:14 第二關雲海上方的地平線白線）：往下的視線貼著地平線時查的是查表裡的球面地平線（上面那行），
+  //   往上的天空卻從地平線再往上約 3 度（8,400 ft 時）才開始查，兩邊亮度接不起來＝白線。uAzLimb 開時往上也從同一條球面地平線開始查（天頂不變）
+  if (!g && uAzLimb > 0.5) return mix(limb + AZ_LIMB_EPS, 1.0, max(mu, 0.0));
+  return g ? min(mu, limb - 0.002) : max(mu, 0.0);
 }
 RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const float d, const float shadow_length,
     const vec3 sun_direction, out DimensionlessSpectrum transmittance) {
@@ -84,6 +91,7 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
   float dp = max(dd - shadow_length, 0.0);
   float r_p = clamp(r + dp * mu, R, atmosphere.top_radius);
   float m0 = flatLutMu(r, mu, g), m1 = flatLutMu(r_p, mu, g);
+  if (FLAT_LUT_H && g) { m0 = 0.0; m1 = 0.0; g = false; }      // 診斷 ?flatlut=h：往下的視線改查往上那一半的水平角（雲端：白線消失但附近變暗）
   IrradianceSpectrum single_mie_scattering;
   IrradianceSpectrum scattering = GetCombinedScattering(atmosphere, scattering_texture, single_mie_scattering_texture,
       r, m0, mu_s, nu, g, single_mie_scattering);
@@ -120,7 +128,13 @@ RadianceSpectrum FlatSkyRadiance(const float h, const vec3 view, const float sha
     transmittance = vec3(0.0);
     return L;
   }
-  return GetSkyRadiance(up * (ATMOSPHERE.bottom_radius + hc), view, shadow_length, sun_direction, transmittance);
+  vec3 v = view;
+  if (uAzLimb > 0.5) {      // 47.17：和 flatLutMu 一樣，天空從球面地平線開始（方位不變）
+    float r = ATMOSPHERE.bottom_radius + hc, m = flatLutMu(r, mu, false);
+    vec3 hz = view - up * mu; float hl = length(hz);
+    if (hl > 1e-6) v = up * m + hz / hl * sqrt(max(0.0, 1.0 - m * m));
+  }
+  return GetSkyRadiance(up * (ATMOSPHERE.bottom_radius + hc), v, shadow_length, sun_direction, transmittance);
 }
 `;
 
@@ -337,7 +351,9 @@ function cubeSphereUv(n: THREE.Vector3): [number, number] {
   const uy = Math.sqrt(6 / (3 - ux * ux)) * m[1];
   return [ux * 0.5 + 0.5, uy * 0.5 + 0.5];
 }
-export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() } };
+/** 47.17：往上的天空從球面地平線開始查，和往下貼地平線的視線接起來（天氣參數 limbSky；第二關白線）。雲與天空／大氣透視共用同一個 */
+export const LIMB_ATM = { uAzLimb: { value: 0 } };
+export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {
   const o = new THREE.Vector3().setFromMatrixPosition(toECEF);
