@@ -1750,6 +1750,8 @@ export class WorldView {
   /** 46.39：本體地形網格（粗格有 userData.lods 的每幀換精細度） */
   private gndMeshes: THREE.Mesh[] = [];
   private islandsMap = '';
+  /** 47.12：每次換地圖重建島嶼 +1；非同步建的東西（岸壁）回來時比對，不是同一次就丟掉 */
+  private islandGen = 0;
   private syncIslands() {
     if (this.islandsBuilt && this.islandsMap === terrainMap()) return;
     if (this.patchQ) { this.patchQ = null; D03_LOADING.n--; }      // 46.15：分幀建到一半換地圖
@@ -1769,6 +1771,7 @@ export class WorldView {
       hmTexCache.clear();
       this.islandsBuilt = false;
     }
+    this.islandGen++;
     const before = new Set(this.scene.children);
     this.buildIslands();
     this.islandObjs = this.scene.children.filter((o) => !before.has(o));
@@ -2165,7 +2168,7 @@ export class WorldView {
       if (D3 && ZB2 && !this.low) { for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; this.scene.remove(gm); gm.geometry.dispose(); } this.gndMeshes.length = gm0; }
       else if (D3) for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; freeOnFirstRender(gm, (gm.userData.lods as GroundLods | undefined)?.idx); }
     };
-    const finish = () => { if (D3 && !this.low) { const wb = () => this.buildCoastWalls(); loadD03Wlev().then(wb, wb); } if (D3) this.buildFarRing(); };      // 46.42：岸壁的牆腳要內陸水面的高度
+    const finish = () => { if (D3 && !this.low) { const gen = this.islandGen; const wb = () => { if (gen === this.islandGen && terrainMap() === 'D03') this.buildCoastWalls(); }; loadD03Wlev().then(wb, wb); }      /* 47.12：等資料回來時已換關（或又重建）就不建（原本第三關的岸壁會被加進第二關的場景） */ if (D3) this.buildFarRing(); };      // 46.42：岸壁的牆腳要內陸水面的高度
     if (!D3) { for (const P of patches) { const it = doPatch.call(this, P); while (!it.next().done); } finish(); return; }
     this.patchQ = { list: patches, i: 0, it: null, doPatch: (P: any) => doPatch.call(this, P), finish }; D03_LOADING.n++; traceMark('d03.islands', 'start');
   }
@@ -2237,7 +2240,7 @@ export class WorldView {
       if (terrainMap() === 'D03' && !this.shimen3) { const sd = tr('shimen'); this.shimen3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, SHIMEN_R, SH_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.shimen3.group); this.shimen3.build(sd); if (this.shimen3.built) outer.uShOn.value = 1; }
       if (terrainMap() === 'D03' && !this.shimenSt3) { this.shimenSt3 = new ShimenStructs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.shimenSt3.group); }
       // 46.42：主地圖的河（各自水位，河口接海面）、湖、池、埤塘的水面
-      if (terrainMap() === 'D03' && !this.bodyWater3) { const wd = tr('bodywater'); loadD03Wlev().then(() => { if (!this.bodyWater3 && this.res3) { this.bodyWater3 = new BodyWater03(this.res3.lakeMat); this.scene.add(this.bodyWater3.group); console.info('[d03] 內陸水面', this.bodyWater3.quads, '片'); } wd(); }, wd); }
+      if (terrainMap() === 'D03' && !this.bodyWater3) { const wd = tr('bodywater'); loadD03Wlev().then(() => { if (!this.bodyWater3 && this.res3 && terrainMap() === 'D03') {      /* 47.12：回來時已換關就不加 */ this.bodyWater3 = new BodyWater03(this.res3.lakeMat); this.scene.add(this.bodyWater3.group); console.info('[d03] 內陸水面', this.bodyWater3.quads, '片'); } wd(); }, wd); }
       // 46.27：翡翠細部區（本體裡）：建好後本體地面在那個範圍內不畫；河道水面用水庫的水面材質
       if (terrainMap() === 'D03' && !this.feitsui3 && FEITSUI_R.d.ready) { const fd = tr('feitsui'); this.feitsui3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, FEITSUI_R, FT_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.feitsui3.group); this.feitsui3.build(fd); if (this.feitsui3.built) U_D3DB.value.set(FEITSUI_R.x0, FEITSUI_R.z0, FEITSUI_R.x1, FEITSUI_R.z1); }
       // 46.29：基隆細部區（外圈）：建好後外圈地面在框內不畫
@@ -2317,7 +2320,7 @@ export class WorldView {
         '#include <color_fragment>\n { float sN = fract(sin(dot(floor(vWallXZ / 3.0), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= vec3(0.5, 0.49, 0.47) * (0.9 + 0.18 * sN) * mix(0.55, 1.0, smoothstep(0.2, 2.2, vWallY)); }');
     };
     m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m);
-    const mesh = new THREE.Mesh(g, m); mesh.name = 'coastWall03'; mesh.layers.enable(2);
+    const mesh = new THREE.Mesh(g, m); mesh.name = 'coastWall03'; mesh.layers.enable(2); this.islandObjs.push(mesh);      // 47.12：非同步建好才加入場景，原本不在 islandObjs，換關時收不到
     this.scene.add(mesh);
   }
 
@@ -2554,6 +2557,18 @@ export class WorldView {
     for (const m of this.gndMeshes) one(m);
   }
   private _gv = new THREE.Vector3();
+  /**
+   * 47.12（導演回報第二關海上有牆、綠色平地）：離開第三關時原本漏收這幾組（開機預編最後一關是第三關，換新版第一次開進第二關就看得到）：
+   *   主地圖／外圈內陸水面、外圈內陸護岸、翡翠／基隆／新竹細部區。移除、釋放幾何（水面材質是 res3 的湖面材質，res3.dispose 已釋放），翡翠框歸零
+   */
+  private dropD03Leftovers() {
+    const geoOnly = (grp: THREE.Object3D) => { this.scene.remove(grp); grp.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry) m.geometry.dispose(); }); };
+    if (this.bodyWater3) { geoOnly(this.bodyWater3.group); this.bodyWater3 = null; }
+    if (this.oWater3) { geoOnly(this.oWater3.group); this.oWater3 = null; }
+    if (this.oIWalls3) { this.scene.remove(this.oIWalls3.group); this.oIWalls3.dispose(); this.oIWalls3 = null; }
+    for (const k of ['feitsui3', 'klDet3', 'hcDet3'] as const) { const r = this[k]; if (r) { this.scene.remove(r.group); r.dispose(); this[k] = null; } }
+    U_D3DB.value.set(1e9, 1e9, -1e9, -1e9);      // 翡翠細部區的框（初值同 d03Tex.ts）；uKlOn／uHcOn 在 outer3 裡，outer3 已整個丟掉，重建時是 0
+  }
   private _d3v: boolean[] = []; private _d3x: THREE.Object3D[] = []; private _d3named: THREE.Object3D[] = [];
   /** 46.39：第三關水面倒影裡不畫的陸地類物件（外圈地形、細部區、海岸牆、港口、101、水庫…） */
   private d3ReflHide(): THREE.Object3D[] {
@@ -2600,7 +2615,7 @@ export class WorldView {
     if (this.via3 && terrainMap() !== 'D03') { this.scene.remove(this.via3.group); this.via3 = null; VIADUCT_TOP.fn = null; VIADUCT_NEAR.fn = null; }
     if (this.via3) { perfRun('via3.update', () => this.via3!.update(cam.position)); this.via3.group.updateMatrixWorld(true); }
     perfRun('gnd.lod', () => this.orderGround(cam.position));
-    if (this.outer3) { if (terrainMap() === 'D03') { perfRun('outer3.update', () => this.outer3!.update(cam.position)); perfRun('detail.update', () => { this.shimen3?.update(cam.position); this.feitsui3?.update(cam.position); this.klDet3?.update(cam.position); this.hcDet3?.update(cam.position); }); perfRun('photo.update', () => photoStreamUpdate(cam.position)); perfRun('oroads.update', () => this.outerRoads3?.update(cam.position)); perfRun('bstreets.update', () => this.bodyStreets3?.update(cam.position)); perfRun('sports.update', () => this.sports3?.update(cam.position)); this.airports3?.update(); } else { if (this.sports3) { this.scene.remove(this.sports3.group); this.sports3 = null; } this.scene.remove(this.outer3.group); this.outer3 = null; if (this.outerRoads3) { this.scene.remove(this.outerRoads3.group); this.outerRoads3 = null; } if (this.airports3) { this.scene.remove(this.airports3.group); this.airports3 = null; } if (this.keelung3) { this.scene.remove(this.keelung3.group); this.keelung3.dispose(); this.keelung3 = null; } if (this.hsDome3) { this.scene.remove(this.hsDome3.group); this.hsDome3.dispose(); this.hsDome3 = null; } if (this.res3) { this.scene.remove(this.res3.group); this.res3.dispose(); this.res3 = null; } if (this.shimen3) { this.scene.remove(this.shimen3.group); this.shimen3.dispose(); this.shimen3 = null; } if (this.shimenSt3) { this.scene.remove(this.shimenSt3.group); this.shimenSt3.dispose(); this.shimenSt3 = null; } if (this.oWalls3) { this.scene.remove(this.oWalls3.group); this.oWalls3.dispose(); this.oWalls3 = null; } if (this.ports3) { this.scene.remove(this.ports3.group); this.ports3.dispose(); this.ports3 = null; } if (this.bodyStreets3) { this.scene.remove(this.bodyStreets3.group); this.bodyStreets3 = null; } } }
+    if (this.outer3) { if (terrainMap() === 'D03') { perfRun('outer3.update', () => this.outer3!.update(cam.position)); perfRun('detail.update', () => { this.shimen3?.update(cam.position); this.feitsui3?.update(cam.position); this.klDet3?.update(cam.position); this.hcDet3?.update(cam.position); }); perfRun('photo.update', () => photoStreamUpdate(cam.position)); perfRun('oroads.update', () => this.outerRoads3?.update(cam.position)); perfRun('bstreets.update', () => this.bodyStreets3?.update(cam.position)); perfRun('sports.update', () => this.sports3?.update(cam.position)); this.airports3?.update(); } else { if (this.sports3) { this.scene.remove(this.sports3.group); this.sports3 = null; } this.scene.remove(this.outer3.group); this.outer3 = null; if (this.outerRoads3) { this.scene.remove(this.outerRoads3.group); this.outerRoads3 = null; } if (this.airports3) { this.scene.remove(this.airports3.group); this.airports3 = null; } if (this.keelung3) { this.scene.remove(this.keelung3.group); this.keelung3.dispose(); this.keelung3 = null; } if (this.hsDome3) { this.scene.remove(this.hsDome3.group); this.hsDome3.dispose(); this.hsDome3 = null; } if (this.res3) { this.scene.remove(this.res3.group); this.res3.dispose(); this.res3 = null; } if (this.shimen3) { this.scene.remove(this.shimen3.group); this.shimen3.dispose(); this.shimen3 = null; } if (this.shimenSt3) { this.scene.remove(this.shimenSt3.group); this.shimenSt3.dispose(); this.shimenSt3 = null; } if (this.oWalls3) { this.scene.remove(this.oWalls3.group); this.oWalls3.dispose(); this.oWalls3 = null; } if (this.ports3) { this.scene.remove(this.ports3.group); this.ports3.dispose(); this.ports3 = null; } if (this.bodyStreets3) { this.scene.remove(this.bodyStreets3.group); this.bodyStreets3 = null; } this.dropD03Leftovers(); } }
     TREE_PX.value = (cam as THREE.PerspectiveCamera).projectionMatrix.elements[5] * this.viewHeight * 0.5; TREE_PIX.value = TREE_PX.value;
     this.seaVolumetric.value = this.volumetric ? 1 : 0;
     this.updateTreeLod(cam.position);

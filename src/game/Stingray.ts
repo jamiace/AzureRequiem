@@ -2275,6 +2275,7 @@ export class StingrayDirector {
   /** 藍光跑完：防空武器、CIWS、副引擎、主引擎全部恢復（冒煙、燒痕一起恢復） */
   private p3Restore() {
     const sim = this.sim;
+    { const mx = this.hull.maxHp || C.hp; this.hull.hp = Math.min(mx, Math.max(0, this.hull.hp) + mx * C.repairHeal); }      // 47.12（導演指定）：奈米修復回復 20% HP，只有這一次（phase 已是 3，再打到 40% 不會再進修復）
     this.say(['10138', '10108#1-2', '10109', '10139', 1, '10140', 2, () => { this.p3Open(); return true; }], { lane: 'phase', pr: 0, keep: true });      // 10140 講完 2 秒離開動畫
     for (const p of this.parts) {
       if (p.part !== 'sam' && p.part !== 'aagun' && p.part !== 'engine' && p.part !== 'mainEngine' && p.part !== 'ciws') continue;      // 第 43.35 版（使用者補充）：CIWS 也恢復
