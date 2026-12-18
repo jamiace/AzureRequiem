@@ -34,6 +34,9 @@ export const U_D3S = { value: null as THREE.Texture | null };
 export const U_D3C = { value: null as THREE.Texture | null };
 /** x：距離場已讀好、y：衛星圖已讀好、z：衛星底色的亮度倍率 */
 export const U_D3G = { value: new THREE.Vector4(0, 0, 1.0, 0) };
+/** 47.16：U_D3G.x／.y／.w 的「讀好了沒」。實際的 U_D3G 由 WorldView 每幀依關卡設（只有第三關是讀好的值，其他關一律 0），
+ *  開機預熱跑過第三關之後，第一關、第二關的共用材質（只寫深度的補畫：觀音山隧道洞口挖洞）不會再照第三關的資料 */
+export const D3G_READY = new THREE.Vector4(0, 0, 0, 0);
 let started = false;
 /**
  * 45.62：第三關還在讀的貼圖數（距離場、衛星底色、遠景兩張）。出擊的讀取畫面等它歸零才預熱：
@@ -50,6 +53,8 @@ export function offThreadDecode(t: THREE.Texture, done: () => void) {
 const track = () => { D03_LOADING.n++; let once = false; return () => { if (!once) { once = true; D03_LOADING.n--; } }; };
 /** 46.50：本體每 120 m 的「海色比例」（255＝外海、0＝河水色；tools/d03_water/river_tint.py）：海面畫的大河和內陸水面都讀這張 */
 export const U_RTINT = { value: null as THREE.Texture | null }, U_RTON = { value: 0 };
+/** 47.16：河水色貼圖讀好了沒有。U_RTON 由 WorldView 每幀依關卡設（只有第三關開），不再讀好就一直開著 */
+export const RT_READY = { v: false };
 export function loadD03GeoTextures() {
   if (started) return; started = true;
   const L = new THREE.TextureLoader();
@@ -57,7 +62,7 @@ export function loadD03GeoTextures() {
   L.load(rtPng as unknown as string, (t) => {
     t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
-    U_RTINT.value = t; U_RTON.value = 1;
+    U_RTINT.value = t; RT_READY.v = true;      // 47.16：開關改由 WorldView 每幀依關卡設
   });
   L.load(sdfPng as unknown as string, (t) => {
     // 第 45.30 版：海岸距離場 6480 × 6480（RGBA 約 168 MB）。手機（上限 4096）先縮小再上傳，省顯示卡記憶體
@@ -66,13 +71,13 @@ export function loadD03GeoTextures() {
     t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
     // 46.34（ROG soak：讀取黑幕裡一幀 1.8 秒，最慢是這張 6480² 的 texSubImage2D 376 ms）：先在背景解碼成 ImageBitmap，上傳時只剩搬資料
-    offThreadDecode(t, () => { t.needsUpdate = true; U_D3C.value = t; U_D3G.value.x = 1; sdfDone(); });
+    offThreadDecode(t, () => { t.needsUpdate = true; U_D3C.value = t; D3G_READY.x = 1; sdfDone(); });
   }, undefined, sdfDone);
   // 45.32：衛星底色改讀 KTX2 壓縮版（顯示記憶體約 89 MB → 22 MB 以下），讀不到退回 JPEG
   // 45.98（導演：整張地圖高精緻）：電腦版改讀 8192² 的衛星底色（2×2 塊 KTX2，每塊 4096 含 16 像素重疊邊，組成貼圖陣列）；
   //   手機（貼圖上限 4096）或讀不到時退回原本的 4096² 單張（包成一層的貼圖陣列，著色器只有一種取樣器，不會多編一次）
-  const single = () => loadPhotoTex(satKtx as unknown as string, satJpg as unknown as string, { srgb: true, aniso: 16 }, (t) => { const a = asArray1(t); if (a) { U_D3S.value = a; U_D3SM.value = 0; U_D3G.value.y = 1; } satDone(); }, satDone);
-  if (texLimit < 8192 || !loadSatTiles((a) => { if (a) { U_D3S.value = a; U_D3SM.value = 1; U_D3G.value.y = 1; satDone(); } else single(); })) single();
+  const single = () => loadPhotoTex(satKtx as unknown as string, satJpg as unknown as string, { srgb: true, aniso: 16 }, (t) => { const a = asArray1(t); if (a) { U_D3S.value = a; U_D3SM.value = 0; D3G_READY.y = 1; } satDone(); }, satDone);
+  if (texLimit < 8192 || !loadSatTiles((a) => { if (a) { U_D3S.value = a; U_D3SM.value = 1; D3G_READY.y = 1; satDone(); } else single(); })) single();
   loadD03Roads();
   photoStreamEnable(texLimit >= 8192);      // 46.24：z17 分塊串流航照（手機不開；和 z18 共用貼圖陣列）
   if (texLimit >= 8192) loadPhotos(); else photoStreamFail();
@@ -408,7 +413,7 @@ function loadD03Roads() {
       ot.colorSpace = THREE.NoColorSpace; ot.flipY = false; ot.wrapS = ot.wrapT = THREE.ClampToEdgeWrapping; ot.unpackAlignment = 1;
       ot.minFilter = THREE.LinearMipmapLinearFilter; ot.magFilter = THREE.LinearFilter; ot.generateMipmaps = true; ot.anisotropy = 16; ot.needsUpdate = true;
       if (!uploadOk(ot) || !uploadOk(arr)) { ot.dispose(); arr.dispose(); ROADS.failed = true; return; }      // 上傳失敗：不畫道路，地面照衛星底色
-      U_D3R.value = ot; U_D3RT.value = arr; U_D3G.value.w = 1; if (mp) U_D3MK.value = 1;
+      U_D3R.value = ot; U_D3RT.value = arr; D3G_READY.w = 1; if (mp) U_D3MK.value = 1;
       // 46.48（記憶體）：上面 uploadOk 已經上傳到顯示卡，這兩張之後不會再更新：馬上丟掉 CPU 端資料（原本留到出擊預熱後才釋放，進關時多占約 190 MB）
       if (texRenderer) for (const t of [arr, ot] as any[]) { const p: any = texRenderer.properties.get(t); if (p && p.__webglInit && p.__version === t.version) { t.image.data = new Uint8Array(0); t.userData.released = true; } }
       const mb = (n: number) => (n / 1048576).toFixed(0);
