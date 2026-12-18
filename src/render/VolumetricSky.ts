@@ -116,7 +116,7 @@ export interface VolWeather {
   limbSky?: number;
   /** 47.17（導演 12-18 第二關雲海上方白線）：1＝雲的大氣透視查表用等長等高的射線與它自己的透射率（見 flatWorld CHORD_ATM）。【診斷中，預設全關；ROG 12-18 實測白線變寬變亮】只用 ?azchord=1 試 */
   chordAtm?: number;
-  /** 47.17（導演 12-18 第二關雲海上方白線）：1＝大氣在查表結果上補「平面與球面的單次散射差」，地平線上下照平面連續（見 flatWorld azFlatSSCorr）。只有陰雨天開（各關互不影響） */
+  /** 47.17（導演 12-18 第二關雲海上方白線）：1＝大氣在查表結果上補「平面與球面的單次散射差」，地平線上下照平面連續（見 flatWorld azFlatSSCorr）。【ROG 12-18 實測白線更亮更寬，預設關】只用 ?azflat=1 試 */
   flatSS?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
@@ -233,7 +233,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], flatSS: 1 },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0] },
 };
 
 /**
