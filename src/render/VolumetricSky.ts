@@ -652,7 +652,8 @@ ${skyEnd}`)
       try { aerial.setFragmentShader(flattenAerialShader(aerial.getFragmentShader())); } catch (e) { console.error('平面世界：天空／大氣透視改不了', e); }
       try { aerial.uniforms.set('uFarSeaHz', FX_CLOUD.uHazeCol); } catch { /* 沒有遠方海面就不用 */ }      // 遠方海面的霧色（和遊戲海面同一個，依天氣）
       // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
-      const sync = () => { aerial.overlay = clouds.atmosphereOverlay; aerial.shadow = clouds.atmosphereShadow; aerial.shadowLength = clouds.atmosphereShadowLength;
+      const noApShadow = /[?&]apshadow=0(?:&|$)/.test(location.search);      // 診斷 ?apshadow=0：場景上不畫雲的影子（查第二關島嶼牆面、海面長條影子用）
+      const sync = () => { aerial.overlay = clouds.atmosphereOverlay; aerial.shadow = noApShadow ? null : clouds.atmosphereShadow; aerial.shadowLength = clouds.atmosphereShadowLength;
         if (/[?&]trace=1/.test(location.search)) console.info('[trace] aerial sync overlay', !!aerial.overlay, 'shadow', !!aerial.shadow, 'shadowLength', !!aerial.shadowLength, 'defines', JSON.stringify(aerial.defines ? [...aerial.defines.keys()] : null)); };
       clouds.events.addEventListener('change', sync); sync();
       // 風：雲很慢地移動
