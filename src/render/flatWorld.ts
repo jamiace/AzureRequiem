@@ -280,6 +280,13 @@ function addFarSea(src: string): string {
 uniform vec3 uFarSeaHz;
 #define FAR_SEA_NIGHT ${night}
 // 遠方海面（見 flatWorld.ts addFarSea）
+vec3 gFarSeaDy;      // 這個像素到下一列像素的視線差（在 mainImage 開頭、分支之外先算，導數才有定義）
+// 視線碰到海平面時離鏡頭的「前後深度」（和鏡頭可畫範圍 far 同一種量法）；碰不到海平面回傳很大的數
+float flatSeaViewDepth(const vec3 rayDirection, const float camY) {
+  vec3 r = normalize(transpose(mat3(worldToECEFMatrix)) * rayDirection);
+  if (r.y > -1e-7) return 1e30;
+  return min(camY / -r.y, 1e9) * dot(r, -inverseViewMatrix[2].xyz);
+}
 bool flatFarSea(const vec2 uv, const vec3 rayDirection, const float shadowLength, out vec3 radiance) {
   vec3 ray = normalize(transpose(mat3(worldToECEFMatrix)) * rayDirection);
   float camY = inverseViewMatrix[3].y;
@@ -287,7 +294,12 @@ bool flatFarSea(const vec2 uv, const vec3 rayDirection, const float shadowLength
   // 可畫範圍用每幀更新的投影矩陣算（後製效果的 cameraFar 只在建立時抄一次，自由視角改 far 之後不會跟著變）
   float pfar = projectionMatrix[3][2] / (projectionMatrix[2][2] + 1.0);
   float t = min(camY / -ray.y, 1e9);
-  if (t * dot(ray, -inverseViewMatrix[2].xyz) < pfar) return false;      // 海平面在可畫範圍內：那是真的沒畫到東西（洞），不補
+  // 要補的像素：①視線碰到海平面的地方在可畫範圍外；②海面網格被可畫範圍裁掉的最後那一列——這一列自己的中心還在範圍內，
+  //   但上下相鄰的像素有一個已經在範圍外，海面三角形在這一列畫不到（47.12 ROG：D01 8,200 ft 地平線下 1 px 亮線）。
+  //   不再用「距離超過可畫範圍 95%」這種門檻：一百公里外深度精度只剩幾十公里，那一段真的島也會被當成沒畫到而被蓋掉。
+  //   其餘在範圍內、深度又是「沒畫到」的像素（深度精度不足的遠島、遠山）照原本畫面，不補。
+  if (t * dot(ray, -inverseViewMatrix[2].xyz) < pfar
+    && max(flatSeaViewDepth(rayDirection + gFarSeaDy, camY), flatSeaViewDepth(rayDirection - gFarSeaDy, camY)) < pfar) return false;
   // 海面本身的顏色：照遊戲海面著色器（WorldView buildWater）在遠處的算法。海面在 0.75 × 霧化距離（最大的晴天 110 km → 82.5 km）以外，
   //   已經是 90% 霧色＋10% 海面自己的顏色，夜裡再整體乘暗。這裡那 10% 也用霧色代替（130 km 處兩邊最多差那 10% 裡海面和霧色的差）。
   //   不讀畫面上的像素，所以島、山、飛機不會被往上拉成直條
@@ -298,7 +310,7 @@ bool flatFarSea(const vec2 uv, const vec3 rayDirection, const float shadowLength
   return true;
 }
 `;
-  s = s.replace(head, '#if defined(TRANSMITTANCE) || defined(INSCATTER)\n' + fn + '#endif\n' + head);
+  s = s.replace(head, '#if defined(TRANSMITTANCE) || defined(INSCATTER)\n' + fn + '#endif\n' + head + '\n#if defined(TRANSMITTANCE) || defined(INSCATTER)\n  gFarSeaDy = dFdy(vRayDirection);\n#endif\n');
   s = s.replace(sky, (m) => m.replace('{', `{
     #if defined(TRANSMITTANCE) || defined(INSCATTER)
     { vec3 fsL; if (flatFarSea(uv, normalize(vRayDirection), shadowLength, fsL)) { outputColor = vec4(fsL, 1.0);
