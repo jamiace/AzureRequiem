@@ -18,8 +18,9 @@ const NK_UP = { value: 1 }, NK_HIST = { value: 1 };
 const NK_SHSNAP = { value: 1 };
 /** 46.85：場景表面邊緣的雲改用依深度的雙邊加權＋不透明度上限（window.__azrFix.bil）；uNkProj = 投影矩陣的 [0][0]、[1][1] */
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
-import { patchPrimaryCloudMarch } from './cloudMarch';
+import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -72,9 +73,9 @@ const DIST_HAZE_GLSL = `
   { vec3 hzT = clamp(transmittance, vec3(0.0), vec3(1.0));
     float hzOd = -log(max(dot(hzT, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
     float hzF = (1.0 - exp(-hzOd * distHazeK)) * distHazeP.x;
-    vec3 hzUp = normalize(vCameraPosition), hzD = normalize(positionECEF - vCameraPosition);
+    vec3 hzUp = flatUpDir(), hzD = normalize(positionECEF - vCameraPosition);      // 12-17 平面世界：上方向全世界一樣
     vec3 hzDh = normalize(normalize(hzD - hzUp * dot(hzD, hzUp) + hzUp * 1e-4) + hzUp * 0.035), hzTs;
-    vec3 hzC = GetSkyRadiance(vCameraPosition, hzDh, shadowLength, sunDirection, hzTs);
+    vec3 hzC = FlatSkyRadiance(gFlatCamH, hzDh, shadowLength, sunDirection, hzTs);
     float hzL = max(dot(hzC, vec3(0.2126, 0.7152, 0.0722)), 1e-6), rdL = dot(radiance, vec3(0.2126, 0.7152, 0.0722));
     vec3 hzH = max(mix(vec3(1.0), hzC / hzL, distHazeP.y), vec3(0.0));
     hzH /= max(dot(hzH, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
@@ -142,6 +143,12 @@ export const CLOUD_V2 = typeof location !== 'undefined' && !/[?&]cloudv2=0(?:&|$
 /** 診斷用（第十二輪）：?towerdbg=1 每一格都長雲塔，用來確認雲塔外形本身畫得出來（只給 cloudlab 用，不給導演看） */
 const TOWER_DBG = (() => { try { return new URLSearchParams(location.search).get('towerdbg') === '1'; } catch { return false; } })();
 export const CLOUD_V2_U = { value: CLOUD_V2 ? 1 : 0 };
+/**
+ * 47.11（整合 thread 實測：47.06 起一般遊戲 v2 關著，雲著色器仍含 v2 的程式，冷編從 15 秒變 34 秒）：
+ *   v2 專屬的程式碼用前處理器整段排除。AZR_V2＝0 時那些程式不會出現在送給顯示卡驅動的原始碼裡；
+ *   V2SEL(舊, 新) 取代原本的 mix(舊, 新, uCloudV2)。v2 開著時結果和原本完全一樣
+ */
+const V2_DEFS = `#define AZR_V2 ${CLOUD_V2 ? 1 : 0}\n#define V2SEL(a, b) ${CLOUD_V2 ? '(b)' : '(a)'}\n`;
 /** 12-17 診斷（不給導演看）：?cloudscene=0 讓雲完全不被場景物體（海、地形）擋住，用來判斷遠方雲底的直線切口是不是場景深度造成的 */
 const CLOUD_SCENE_OFF = typeof location !== 'undefined' && /[?&]cloudscene=0(?:&|$)/.test(location.search);
 /**
@@ -615,7 +622,7 @@ export class VolumetricSky {
               .replace(skyEnd, `
     vec3 worldRay = normalize(transpose(mat3(worldToECEFMatrix)) * rayDirection);
     vec3 gameEye = inverseViewMatrix[3].xyz;
-    float dip = sqrt(2.0 * max(0.0, gameEye.y) / 6371000.0);
+    float dip = 0.0;      // 12-17 平面世界：地平線就在水平方向
     if (uNightAmount > 0.001) {
       outputColor.rgb = mix(outputColor.rgb, renderNightSky(worldRay, fragmentAngle) / uNightExposure, uNightAmount);
     }
@@ -626,12 +633,12 @@ ${skyEnd}`)
               .replace('outputColor = vec4(radiance, inputColor.a);', `
   vec3 gameEye = inverseViewMatrix[3].xyz;
   float altitude = max(0.0, gameEye.y);
-  float tangent = sqrt(2.0 * altitude * 6371000.0);
+  float tangent = 0.0;      // 12-17 平面世界：沒有球面的地平線距離（核爆照亮天空的淡入距離改用固定值）
   vec3 gameRay = normalize(worldPosition - gameEye);
   float farDistance = length(viewPosition);
   float distanceFade = smoothstep(max(7500.0, tangent * 0.36), max(18000.0, tangent * 0.86), farDistance);
   float horizonDistance = smoothstep(max(1800.0, tangent * 0.20), max(4300.0, tangent * 0.68), farDistance);
-  float horizon = horizonBlend(gameRay.y + tangent / 6371000.0, altitude, uNightAmount) * horizonDistance;
+  float horizon = horizonBlend(gameRay.y, altitude, uNightAmount) * horizonDistance;
   radiance = mix(radiance, horizonColor(uNightAmount) / uNightExposure, horizon);
   radiance += blastSky(gameEye, gameRay) * distanceFade * 0.32 / uNightExposure;
   outputColor = vec4(radiance, inputColor.a);`));
@@ -639,6 +646,9 @@ ${skyEnd}`)
           }
         }
       } catch { /* 改不了就維持原本的量 */ }
+      // 導演 12-17 18:13「把所有球面的設計都給我拿掉」：天空、遠處霧化改成平面大氣（render/flatWorld.ts）
+      try { aerial.correctGeometricError = false; } catch { /* 這個版本沒有 */ }
+      try { aerial.setFragmentShader(flattenAerialShader(aerial.getFragmentShader())); } catch (e) { console.error('平面世界：天空／大氣透視改不了', e); }
       // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
       const sync = () => { aerial.overlay = clouds.atmosphereOverlay; aerial.shadow = clouds.atmosphereShadow; aerial.shadowLength = clouds.atmosphereShadowLength;
         if (/[?&]trace=1/.test(location.search)) console.info('[trace] aerial sync overlay', !!aerial.overlay, 'shadow', !!aerial.shadow, 'shadowLength', !!aerial.shadowLength, 'defines', JSON.stringify(aerial.defines ? [...aerial.defines.keys()] : null)); };
@@ -1007,17 +1017,21 @@ void temporalUpscale(`);
   //   原本每格只有「兩種」：80% 只有雲原、20% 長成同一種高塔 → 天上的雲幾乎都在同一個高度。
   //   改成每格各抽一個「雲屬」，高度連續分布（多數小、少數大）：淡積雲（不隆起）→ 中度積雲 → 濃積雲 → 積雨雲（最高、可能有砧狀頂）。
   //   uCloudV2 = 0 時完全是舊的樣子（?cloudv2=0 可比較）
+#if AZR_V2
   float genus = fract((maskSeed.y + maskSeed.z) * 1.37 + maskSeed.x * 0.61);
   float gH = clamp((genus - 0.25) / 0.75, 0.0, 1.0);
-  keepTower = mix(keepTower, smoothstep(0.22, 0.28, genus), uCloudV2);
+#endif
+  keepTower = V2SEL(keepTower, smoothstep(0.22, 0.28, genus));
   // 第五輪（導演 12-16 看 cloudlab：中間那根孤立雲塔很差；右邊那團有陰影、大塊起伏的大雲「不錯、做得很棒」，以它為方向）：
   //   雲塔只從大雲（發展程度高的地方）裡長出來，不再在空曠處單獨立一根
   // 第九輪（v2r8 圖和 v2r7 幾乎沒差）：用實際的天氣圖（Takram local_weather.png）算過：模糊到第 5 階後 r 的中位數 0.28、九成位 0.39、最大 0.54，
   //   twN×0.6＋twH×0.4 中位數 0.30、九成位 0.44；舊門檻（0.28～0.72、0.3～0.66）幾乎碰不到 → 「大塊雲」只佔全天 0.06%，等於沒有。
   //   門檻改照實際分布：大塊雲約佔 13%、有發展的約佔 26%【提案】
+#if AZR_V2
   float devE = smoothstep(0.24, 0.38, textureLod(localWeatherTexture, tw0 + localWeatherOffset, 5.0).r) * smoothstep(0.22, 0.40, twN * 0.6 + twH * 0.4);
+#endif
   // 第七輪（導演 12-16：「你少了大塊雲塔……不是要你直接拿掉」）：第五輪的門檻太嚴，雲塔幾乎消失 → 放寬，只排除完全空曠處
-  keepTower *= mix(1.0, smoothstep(0.06, 0.25, devE), uCloudV2);
+  keepTower *= V2SEL(1.0, smoothstep(0.06, 0.25, devE));
   vec2 cellCenter = transpose(mat2(0.83, -0.56, 0.56, 0.83)) *
     (id + 0.5 + center - localWeatherOffset * 1.5) / (6.3 * (0.83 * 0.83 + 0.56 * 0.56));
   float parentDeck = textureLod(localWeatherTexture, cellCenter + localWeatherOffset, 5.0).r;
@@ -1025,9 +1039,9 @@ void temporalUpscale(`);
   float activation = smoothstep(0.66 - uCloudTowerForm.x * 0.26, 0.78 - uCloudTowerForm.x * 0.26, kind.z)
     * mix(0.72, 1.0, smoothstep(uTowerTh - 0.19, uTowerTh, twN));
   float summit = mix(0.56, 1.0, kind.x) * mix(0.87, 1.0, twH);
-  summit = mix(summit, mix(0.1, 1.0, pow(gH, 1.6)) * mix(0.9, 1.0, twH), uCloudV2);
+  summit = V2SEL(summit, mix(0.1, 1.0, pow(gH, 1.6)) * mix(0.9, 1.0, twH));
   // 雲型 v2 第四輪（12-16 cloudlab 圖：雲塔是一根浮在半空、底部切平的方柱）：雲塔從這朵雲的雲底附近就開始長（原本從一般雲頂的 76% 才開始）
-  float liftStart = mix(uTopFrac * 0.76, uBaseFrac + (uTopFrac - uBaseFrac) * 0.3, uCloudV2);
+  float liftStart = V2SEL(uTopFrac * 0.76, uBaseFrac + (uTopFrac - uBaseFrac) * 0.3);
   float lift = clamp((weather.heightFraction.x - liftStart) / max(0.06, 1.0 - liftStart), 0.0, 1.0);
   float climb = clamp(lift / max(summit, 0.1), 0.0, 1.0);
 
@@ -1043,14 +1057,14 @@ void temporalUpscale(`);
   float radius = mix(0.074, 0.173, kind.y) + foot * mix(0.056, 0.14, lobes.x)
     + crown * mix(0.016, 0.085, lobes.y);
   radius *= uCloudTowerForm.y * mix(0.84, 1.15, swell.g);
-  radius *= mix(1.0, mix(0.9, 1.45, gH), uCloudV2);      // 越高的雲塔底越寬，不會變成細針（41.28 的教訓）
-  radius *= mix(1.0, mix(1.4, 0.7, smoothstep(0.0, 1.0, climb)), uCloudV2);      // 第四輪：下寬上窄的錐形（積雲塔），不是上下一樣粗的柱子
+  radius *= V2SEL(1.0, mix(0.9, 1.45, gH));      // 越高的雲塔底越寬，不會變成細針（41.28 的教訓）
+  radius *= V2SEL(1.0, mix(1.4, 0.7, smoothstep(0.0, 1.0, climb)));      // 第四輪：下寬上窄的錐形（積雲塔），不是上下一樣粗的柱子
   vec2 shear = axis * climb * climb * mix(-0.075, 0.14, lobes.z)
     + crossAxis * climb * (1.0 - climb * 0.4) * (lobes.x - 0.5) * 0.19;
   vec2 rel = p - center - shear;
   vec2 shape = vec2(dot(rel, axis), dot(rel, crossAxis));
-  float anvilSel = mix(smoothstep(0.78, 0.98, lobes.z), max(smoothstep(0.78, 0.98, lobes.z), smoothstep(0.84, 0.97, gH)), uCloudV2);
-  float anvilAmt = max(uCloudTowerForm.z, uCloudV2 * smoothstep(0.84, 0.97, gH) * 0.75);      // 晴天最高的少數積雨雲也有砧狀頂
+  float anvilSel = V2SEL(smoothstep(0.78, 0.98, lobes.z), max(smoothstep(0.78, 0.98, lobes.z), smoothstep(0.84, 0.97, gH)));
+  float anvilAmt = V2SEL(uCloudTowerForm.z, max(uCloudTowerForm.z, smoothstep(0.84, 0.97, gH) * 0.75));      // 晴天最高的少數積雨雲也有砧狀頂
   float anvil = anvilSel * smoothstep(0.58, 0.82, climb)
     * (1.0 - smoothstep(0.88, 1.09, climb)) * anvilAmt;
   shape.x /= 1.0 + 0.78 * anvil;
@@ -1079,6 +1093,7 @@ void temporalUpscale(`);
   #define AZR_BUB(q, c, r) (1.0 - length(((q) - (c)) / (r)))
   // 第十四輪（在雲端用 SwiftShader 直接跑 sampleWeather 量密度：第十輪的雲塔每座只有 2～3 km 寬、上層泡泡不到 1 km，等於看不到）：
   //   雲塔改用自己一套較大的格子（約 39×34 km 一格，舊格子約 22 km 塞不下大雲塔），寬度約為高度的 45%（半徑 2～5 km，積雨雲底寬約 10 km）【提案】
+#if AZR_V2
   vec2 gT = mat2(0.6, 0.8, -0.8, 0.6) * (tw0 * 3.6) + localWeatherOffset * 3.6 + vec2(twA - twH, twR - twB) * 0.15;
   vec2 idT = floor(gT);
   vec2 pT = fract(gT) - 0.5;
@@ -1124,7 +1139,8 @@ void temporalUpscale(`);
   }
   // 第十三輪：泡泡核心密度為 1（密度低於 1 會被 Takram 的 3D 雜訊門檻切光）；第十四輪：外圍約 45% 半徑漸變，讓 3D 雜訊切出一團團花椰菜，不是光滑的球
   float updV2 = smoothstep(-0.05, 0.25, bub) * towerSel * 0.93;      // 第十九輪：核心 1 → 0.93（v2r18 20,000 ft：近處雲塔核心密度 1 不受 3D 雜訊侵蝕，是一顆光滑的大白圓盤）【提案】
-  towerCell = mix(towerCell, towerSel * (1.0 - smoothstep(0.6, 1.0, length(relKm) / (2.4 * tW))), uCloudV2);
+#endif
+  towerCell = V2SEL(towerCell, towerSel * (1.0 - smoothstep(0.6, 1.0, length(relKm) / (2.4 * tW))));
   vec2 bankShape = vec2(dot(p - center, axis) * 0.87, dot(p - center, crossAxis) * 1.12);
   float bank = (1.0 - smoothstep(0.08, 0.36, length(bankShape) + erosion * 0.7)) * activation * border;
   float baseCloud = max(bank * mix(0.63, 0.78, coverage), towerCell * 0.82);
@@ -1133,15 +1149,17 @@ void temporalUpscale(`);
   //   「大塊雲」＝很模糊的天氣圖（第 5 階 mip，約 6 公里一塊）裡發展程度高的地方，門檻比第五輪寬（大塊雲更多）。
   //   它的頂不是一個平滑圓頂：再疊兩張中尺度（約 1.5～3 公里）的起伏圖當成「好幾座高低不同的山頭」（turret），
   //   於是一大塊雲上面有幾座不同高度的雲峰，像一整座雲山，不是一根柱子。核心再補一點覆蓋率，讓大塊雲本體是實心一整團，邊緣仍由雜訊決定（保留絲狀邊）
-  float dev = devE;      // 第九輪：和雲塔用同一個門檻（見上面 devE）
-  float tuA = textureLod(localWeatherTexture, mat2(0.64, 0.77, -0.77, 0.64) * tw0 * 1.9 + localWeatherOffset * 1.1 + vec2(0.43, 0.08), 3.0).r;
-  float tuB = textureLod(localWeatherTexture, mat2(0.17, -0.99, 0.99, 0.17) * tw0 * 3.3 + localWeatherOffset * 1.3 + vec2(0.66, 0.35), 2.5).g;
-  float turret = smoothstep(0.12, 0.5, tuA * 0.6 + tuB * 0.4);      // 第九輪：門檻照實際分布（中位數約 0.18、九成位約 0.5）
+#if AZR_V2
+  float dev = devE;
+#endif      // 第九輪：和雲塔用同一個門檻（見上面 devE）
+  // （第三十一輪起 turret 已不用；47.11 連同 tuA/tuB 的兩次天氣圖取樣一起刪掉，結果不變）
   // 第八輪（v2r7 圖：大塊雲看得到雲底，但沒有一朵長高）：原因是密度門檻＝1 − 覆蓋率 × 外形，晴天覆蓋率只有 0.4，
   //   外形往上收窄後，雲的上半部門檻變成 0.7～0.9，第七輪補的 0.45～0.7 根本過不了 → 雲頂被吃掉，長高只是空的。
   //   改成：大塊雲核心補到 0.6～0.92（山頭越高越實），外形收窄也依大塊程度減弱（見下面 hsV2）
-  float massK = uCloudV2 * smoothstep(0.3, 0.75, dev);
+  #if AZR_V2
+  float massK = smoothstep(0.3, 0.75, dev);
   localWeather.x = mix(localWeather.x, 0.8, massK);
+#endif
   vec4 lwTop = smoothstep(vec4(0.12), vec4(0.8), localWeather);
   float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
     * smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, localWeather.x);
@@ -1152,16 +1170,18 @@ void temporalUpscale(`);
   //   雲塔（tower）另外照舊再往上長
   // 第七輪：大塊雲最高可長到雲層頂（晴天約 42,000 ft），每塊高度依 twH 不同（45%～100%），塊上的山頭再高低不一（55%～100%）
   // 第十一輪（v2r9 圖：大塊雲頂上一根根尖峰、像白色岩山）：山頭起伏從 55%～100% 收小到 82%～100%，頂部圓弧加寬（見 hsV2），大塊雲是圓鼓的一整團；高聳的部分交給第十輪的泡泡雲塔
-  float devLift = uCloudV2 * pow(dev, 1.2) * mix(0.45, 1.0, twH) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
+  #if AZR_V2
+  float devLift = pow(dev, 1.2) * mix(0.45, 1.0, twH) * min(1.0, uCloudTowerForm.x * 1.25) * (1.0 - uTopFrac);
   vec4 lwTopB = vec4(max(smoothstep(0.12, 0.8, textureLod(localWeatherTexture, tw0 + localWeatherOffset, 3.5).r), massK), lwTop.yzw);
+#endif
   vec4 topF = uTopFrac * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTop);
   // 雲型 v2：雲層往下延伸到 lowFt 之後，一般雲的厚度從「一般雲底」（uBaseFrac）起算，不是從雲層最底下
-  topF = mix(topF, uBaseFrac + (uTopFrac - uBaseFrac) * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTopB), uCloudV2);
-  topF.x += max((1.0 - uTopFrac) * tower * (1.0 - uCloudV2), devLift) + uTopFrac * mound * 0.25;      // 第十輪：v2 雲塔由泡泡群自己長高，一般雲不再跟著被拉成柱子
+  topF = V2SEL(topF, uBaseFrac + (uTopFrac - uBaseFrac) * mix(vec4(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage)), vec4(1.0), lwTopB));
+  topF.x += V2SEL((1.0 - uTopFrac) * tower, max(0.0, devLift)) + uTopFrac * mound * 0.25;      // 第十輪：v2 雲塔由泡泡群自己長高，一般雲不再跟著被拉成柱子
   vec4 botF = (1.0 - lwTop) * 0.14 * max(0.0, uTopFrac - uCloudBasePad);
   // The underside hangs lower under wet, thick patches, with smaller relief than the towers above.
   float belly = smoothstep(0.26, 0.79, 0.44 * twR + 0.28 * lwBlur.x + 0.28 * twH)
-    * smoothstep(0.26, 0.73, mix(localWeather.x, max(lwTopB.x * 0.8, localWeather.x * 0.5), uCloudV2));
+    * smoothstep(0.26, 0.73, V2SEL(localWeather.x, max(lwTopB.x * 0.8, localWeather.x * 0.5)));
   botF.x += uCloudBasePad * (1.0 - 0.87 * belly * uCloudTowerForm.w);
   // 雲型 v2【提案】（導演 12-15：往下的延伸變形太保守，遠看還是一整個平面）：
   //   大雲（dev）與雲塔的雲底往下垂，最多垂到雲層最底下（lowFt）→ 一朵大雲是從低空一路連到高空的一整塊；小雲維持一般雲底。
@@ -1170,6 +1190,7 @@ void temporalUpscale(`);
   //   很多朵雲的底停在同一個高度 → 遠看是一條水平直線。改成：
   //   ① 每朵雲垂多少各自不同（baseVar，約 1～2 公里一塊），最多只垂到「一般雲底到雲層底」的 75%，不會碰到雲層底；
   //   ② 雲底再加約 400 公尺一塊的起伏（bump，上下各約 10%），雲底不是平滑的一張面
+#if AZR_V2
   float gap = max(0.0, uBaseFrac - uCloudBasePad);
   float baseVar = textureLod(localWeatherTexture, tw0 * 3.1 + localWeatherOffset * 0.9 + vec2(0.71, 0.13), 1.5).g;
   float bump = textureLod(localWeatherTexture, mat2(0.6, -0.8, 0.8, 0.6) * tw0 * 9.0 + localWeatherOffset + vec2(0.37, 0.52), 2.5).r;
@@ -1188,12 +1209,13 @@ void temporalUpscale(`);
   hang = max(hang, 0.95 * smoothstep(0.15, 0.85, textureLod(localWeatherTexture, mat2(0.74, 0.67, -0.67, 0.74) * tw0 * 2.2 + localWeatherOffset * 2.2 + vec2(0.58, 0.27), 3.5).b));
   float botV2 = (1.0 - lwTopB.x) * 0.14 * max(0.0, uTopFrac - uBaseFrac) + uBaseFrac
     - gap * hang + (bump - 0.5) * 0.2 * gap * mix(0.5, 1.0, smoothstep(0.0, 0.2, hang + belly * 0.3)) - uCloudBasePad * 0.87 * belly * uCloudTowerForm.w;
-  botF.x = mix(botF.x, max(uCloudBasePad + gap * 0.15 * bump, botV2), uCloudV2);
+  botF.x = max(uCloudBasePad + gap * 0.15 * bump, botV2);
   // 零星低空積雲（導演 12-15 選）：雲底也各自不同（雲層底往上 5%～35%），不和其他朵對齊
-  float lowK = uCloudV2 * (1.0 - step(0.1, genus)) * bank * step(uCloudBasePad + 0.02, uBaseFrac);
+  float lowK = (1.0 - step(0.1, genus)) * bank * step(uCloudBasePad + 0.02, uBaseFrac);
   float lowBot = uCloudBasePad + gap * (mix(0.05, 0.35, kind.y) + (bump - 0.5) * 0.08);
   botF.x = mix(botF.x, lowBot, lowK);
   topF.x = mix(topF.x, lowBot + gap * mix(0.35, 0.6, kind.x), lowK);
+#endif
   // 第十三輪（v2r12 由下往上看：大塊雲的雲底仍是一條直線，兩端圓角，像切齊的麵包）：
   //   真正的原因：3D 雜訊只會在雲底漸變裡「挖洞」，不會讓雲往下長；從側面看到的是所有洞之下的最低包絡面，而那個包絡面就是 botF 這張高度面。
   //   botF 自己的起伏（bump）只有上下約 180 m，雲頂卻有好幾公里的起伏 → 雲底看起來是平的。
@@ -1207,18 +1229,23 @@ void temporalUpscale(`);
   // 第三十二輪（1aec8e7 實拍：雲底往下垂一條條細長觸手，斜下看最明顯）：同第三十一輪的道理用在雲底——雲底高度被約 0.2～1 km 的細圖帶著上下 1～2 km，
   //   就是一根根往下的細柱。雲底的各種起伏（lobeA/lobeB、hang 分布、b3 斜切、bump、belly、雲底基準的覆蓋率）改用模糊 1.5～2.5 階的圖：
   //   起伏的量不變，但每團寬度約大 3～6 倍，變成往下鼓的圓肚，不是觸手。雲底高度分布仍分散（切片 10/50/90%：1.7/2.7/4.1 km）
+#if AZR_V2
   float lobeA = textureLod(localWeatherTexture, mat2(0.88, 0.47, -0.47, 0.88) * tw0 * 1.7 + localWeatherOffset * 1.7 + vec2(0.17, 0.71), 3.0).r;
   float lobeB = textureLod(localWeatherTexture, mat2(0.2, -0.98, 0.98, 0.2) * tw0 * 5.3 + localWeatherOffset * 5.3 + vec2(0.53, 0.09), 4.0).g;
   // 第十六輪（導演 12-16 13:40：雲底有凹凸了，但要更激進；雲本來各種形狀，沒道理上面起伏大、底部起伏小）：雲底起伏加到和雲頂同一個量級——大塊雲上下約 ±2 km、一般雲 ±1 km【提案】
   float lobeAmp = mix(1.8, 2.4, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (maxLayerHeights.x - minLayerHeights.x) * 0.001);
   float lobe = smoothstep(0.15, 0.7, lobeA) * 0.95 + smoothstep(0.05, 0.6, lobeB) * 0.15 - 0.55;      // 約 −0.55～+0.55
   lobe *= lobe > 0.0 ? smoothstep(0.03, 0.03 + lobeAmp, botF.x) : 1.0;      // 已經貼近雲層下邊界的地方不再往下推（否則又會在下邊界切成平面），改往上收
-  botF.x = max(0.02, botF.x - uCloudV2 * lobeAmp * lobe);
+  botF.x = max(0.02, botF.x - lobeAmp * lobe);
+#else
+  botF.x = max(0.02, botF.x);
+#endif
   // 第十九輪【提案】（導演 12-16 15:43：雲底雖然有凹凸了，但要更不規則，像雲的上層那樣千變萬化，不因為是底部而受限）：
   //   到第十八輪為止，雲底再怎麼起伏都是「一張高度面」（每個水平位置只有一個雲底高度）→ 只會是一塊塊往下的圓肚，不會有凸出的層架、斜掛的團塊、底下的缺口。
   //   雲頂的千變萬化來自 3D 雜訊。這裡讓雲底的高度本身也隨「離雲底多高」而變：用兩張斜切面上的天氣圖（近似 3D 雜訊，約 1～3 km 一團）
   //   決定雲底在每個高度往上縮或往下凸多少，而且越往上取樣位置越往旁邊偏 → 雲底變成立體的團塊、層架、懸垂與缺口，不再是單一曲面。
   //   起伏大塊雲約 ±1.6 km、一般雲約 ±0.9 km【提案】，uCloudMood.y 是倍率
+#if AZR_V2
   {
     float bz = clamp((weather.heightFraction.x - botF.x) * layerKm, -2.0, 4.0);      // 離 2D 雲底多高（km）
     vec2 bq = tw0 * 4.0 + localWeatherOffset * 4.0;      // 天氣圖一個週期約 35 km，用模糊一點的層級 → 團塊約 1.5～4 km（不是細碎的顆粒）
@@ -1229,12 +1256,14 @@ void temporalUpscale(`);
     float b3d = b3Amp * b3n * (b3n > 0.0 ? 0.35 : 1.0);      // 第三十三輪【提案】（47.09 實拍 8,000 ft 平視：雲塔下面吊著兩團約 1 km 寬、垂到 3,000 ft 以下的袋子）：
       //   往下凸的量減為 35%（往上縮的缺口照舊），雲底仍是立體團塊，但不再吊出袋子；同時雲底起伏改以大團（lobeA）為主、雲塔下方的起伏 3.6 → 2.4 km
     b3d *= b3d > 0.0 ? smoothstep(0.03, 0.03 + b3Amp, botF.x) : 1.0;      // 貼近雲層下邊界不再往下（同第十三輪）
-    botF.x = max(0.02, botF.x - uCloudV2 * b3d);
+    botF.x = max(0.02, botF.x - b3d);
   }
+#endif
   // 第二十三輪【提案】（導演 12-17：「能不能不要都在同一個高度上面？」，遠看所有雲的雲頂、雲底排在同一條水平帶，11 種晴天都要改）：
   //   原因：一般的雲雲底約 9,000 ft、雲頂約 16,000 ft 附近，只有大塊雲與雲塔才長高；遠看就是一整排同高度的雲。
   //   改成：整朵雲（雲底、雲頂一起）依區域上下平移，約 10～20 km 一區，最多約 ±8,200 ft（2.5 km）；另外每區的厚度也不同（0.55～1.6 倍）。
   //   結果雲分散在約 3,000～25,000 ft 的不同高度：有的低低一排碎積雲、有的高掛在中空。uCloudMood.z 是平移量的倍率（晴天樣貌用）
+#if AZR_V2
   {
     // 第三十輪（導演 12-17「針山怪雲、觸手怪雲」）：查明是這兩張圖的取樣太細——原本寫「約 10～20 km 一區」，實際只有約 1～2 km 一區，
     //   一朵大雲內部每隔一兩公里就整段上下平移 2.5 km、厚度變 0.55～1.6 倍 → 雲頂變成一排細高尖錐、雲底變成垂下的觸手（SwiftShader 側面切片證實，兩項拿掉就是圓頂）。
@@ -1242,7 +1271,7 @@ void temporalUpscale(`);
     float altN = textureLod(localWeatherTexture, mat2(0.92, -0.39, 0.39, 0.92) * tw0 * 0.26 + localWeatherOffset * 0.26 + vec2(0.31, 0.57), 1.5).b;
     float thkN = textureLod(localWeatherTexture, mat2(-0.53, 0.85, -0.85, -0.53) * tw0 * 0.34 + localWeatherOffset * 0.34 + vec2(0.66, 0.12), 1.5).b;
     float thk = mix(0.55, 1.6, smoothstep(0.25, 0.75, thkN));      // b 通道中位數約 0.5
-    topF.x = uBaseFrac + (topF.x - uBaseFrac) * mix(1.0, thk, uCloudV2 * (1.0 - smoothstep(0.05, 0.5, tower)));
+    topF.x = uBaseFrac + (topF.x - uBaseFrac) * mix(1.0, thk, 1.0 - smoothstep(0.05, 0.5, tower));
     float altS = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * uCloudMood.z * 2.5 / layerKm;
     altS *= 1.0 - smoothstep(0.05, 0.5, tower);      // 雲塔本身由泡泡群決定高度，不平移
     // 第二十九輪（導演 12-17：檢查是不是規則讓雲擠在同一高度、排排站）：密度切片統計，雲底有 28% 剛好停在約 3,400 ft（1,040 m）——
@@ -1252,32 +1281,34 @@ void temporalUpscale(`);
     float azT = topF.x + altS;
     if (azT > 0.9) altS -= 2.0 * (azT - 0.9);
     altS = max(altS, azLo - botSm);      // 反彈後仍超出（極少數很厚的雲）才夾住
-    botF.x += uCloudV2 * altS; topF.x += uCloudV2 * altS;
+    botF.x += altS; topF.x += altS;
   }
+#endif
   // 第六輪（導演 12-16：同一個高度的雲，上面有各種形狀，底下卻還是一片平，仔細查原因）：
   //   真正的原因：雲的上半部是「3D 雜訊 × 覆蓋率門檻」切出來的，所以有立體起伏；雲底卻是用一個只看水平位置（2D）的高度面
   //   botF 直接切掉，切面下方密度一律是 0，而且漸變只有約 150～270 m（cloudBasePad × 0.28～0.56）。2D 高度面再怎麼起伏都是一張平滑的面，
   //   由下往上看就是一片平板。改成：雲底的漸變加寬到約 0.9～1.5 km，而且往雲底下方也延伸一半，
   //   這段漸變放在 3D 雜訊門檻之前（weather.density），於是雜訊強的地方往下凸、弱的地方縮上去 → 雲底變成一團一團立體的鼓包
-  float fadeW = mix(uCloudBasePad * mix(0.28, 0.56, belly), 0.07 + 0.05 * belly, uCloudV2);
+  float fadeW = V2SEL(uCloudBasePad * mix(0.28, 0.56, belly), 0.07 + 0.05 * belly);
   // 第十二輪：漸變的起點不低於雲層下邊界之上一點點，雲層下邊界的密度一定是 0（不會被下邊界切出一個平面）
-  float lowerFade = smoothstep(max(botF.x - fadeW * 0.5 * uCloudV2, 0.01 * uCloudV2), botF.x + fadeW, weather.heightFraction.x);
+  float lowerFade = smoothstep(V2SEL(max(botF.x, 0.0), max(botF.x - fadeW * 0.5, 0.01)), botF.x + fadeW, weather.heightFraction.x);
 
   // Leave room below the marching boundary and erode the top instead of ending dense clouds at one height.
   float towerInfluence = smoothstep(0.05, 0.5, tower);
   float relief = (twR - 0.5) * 0.065 + (twH - twB) * 0.05 + (swell.a - 0.5) * 0.115;
-  float capHeight = min(0.965, topF.x + relief * towerInfluence * (1.0 - uCloudV2));
+  float capHeight = min(0.965, topF.x + V2SEL(relief * towerInfluence, 0.0));
   float capDepth = mix(0.035, mix(0.095, 0.17, swell.b), towerInfluence);
   float towerCap = 1.0 - smoothstep(capHeight - capDepth, capHeight, weather.heightFraction.x);
   topF.x = capHeight;
   vec4 hfAdj = clamp((weather.heightFraction - botF) / max(topF - botF, vec4(0.05)), 0.0, 1.0);
   hfAdj.yzw = weather.heightFraction.yzw;
-  float updraftDensity = towerCell * mix(0.64, 0.84, twH) * mix(smoothstep(0.04, 0.32, hfAdj.x), smoothstep(0.0, 0.05, hfAdj.x), uCloudV2);
-  updraftDensity = mix(updraftDensity, updV2, uCloudV2);      // 第十輪：v2 雲塔改用 3D 泡泡群      // 第四輪：雲塔下段不再淡掉（原本下 30% 變薄 → 看起來浮在半空）
+  float updraftDensity = towerCell * mix(0.64, 0.84, twH) * V2SEL(smoothstep(0.04, 0.32, hfAdj.x), smoothstep(0.0, 0.05, hfAdj.x));
+  updraftDensity = V2SEL(updraftDensity, updV2);      // 第十輪：v2 雲塔改用 3D 泡泡群      // 第四輪：雲塔下段不再淡掉（原本下 30% 變薄 → 看起來浮在半空）
   gCloudHF = hfAdj.x;
   vec4 heightScale = shapeAlteringFunction(hfAdj, shapeAlteringBiases);
   // 雲型 v2 第四輪【提案】：每朵雲的垂直外形改成「雲底附近最寬、往上逐漸收窄、頂部圓」的錐形（積雲、濃積雲的樣子）。
   //   原本的半圓外形在雲柱的下段與上段都接近 0 → 高的雲下段被吃掉、浮在半空，矮的雲上下對稱像棉花球
+#if AZR_V2
   float dB = weather.heightFraction.x - botF.x, dT = topF.x - weather.heightFraction.x;
   // 第十六輪：外形不再是「雲底最寬」的錐形（雲底最寬＝底部一大片平面）；改成約下方 30% 處最寬、往下收成圓弧，只有濃的核心垂得下來 → 雲底是往下鼓的圓肚，不是平板
   // 第十九輪：雲底的收窄每朵不同（有的圓肚收得緊、有的寬底下垂、有的上下一樣寬），不再全部同一個外形
@@ -1285,7 +1316,8 @@ void temporalUpscale(`);
   float hsV2 = smoothstep(-0.035, 0.06, dB) * mix(mix(0.25, 0.9, smoothstep(0.1, 0.6, tpV)), 1.0, smoothstep(0.0, mix(0.12, 0.45, baseVar), hfAdj.x)) *      // 第六輪：雲底的外形漸變也加寬並往下延伸，和 lowerFade 一致
     smoothstep(0.0, 0.02 + mix(0.14, 0.35, massK) * max(topF.x - botSm, 0.0), dT) * (1.0 - 0.8 * pow(clamp((weather.heightFraction.x - botSm) / max(topF.x - botSm, 0.05), 0.0, 1.0), 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
   hsV2 *= smoothstep(0.0, 0.01, weather.heightFraction.x);      // 第十二輪：同上，雲層下邊界的外形為 0
-  heightScale.x = mix(heightScale.x, hsV2, uCloudV2);`;
+  heightScale.x = hsV2;
+#endif`;
     // 第 41.27 版：雲層本身的天氣圖也打散。原本同一張 512×512 的圖約每 100 公里重複一次：
     //   改成在「原本的取樣」和「另一個旋轉、縮放、平移過的取樣」之間，依約 600 公里一塊的雜訊漸變（相鄰的地方長得不一樣）
     const lwA = `textureLod(
@@ -1346,7 +1378,7 @@ void temporalUpscale(`);
       }
       else console.warn('雲的天氣圖打散：找不到目標程式碼');
       if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(h) && m.fragmentShader.includes('WeatherSample sampleWeather(')) {
-        m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * mix(towerCap, 1.0, uCloudV2)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nuniform vec4 uCloudMood;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
+        m.fragmentShader = m.fragmentShader.replace(h, TOWER_DBG ? h2.replace('float towerSel = keepT *', 'float towerSel = 1.0 *') : h2).replace('return weather;', 'weather.density.x = max(weather.density.x * towerCap, updraftDensity * V2SEL(towerCap, 1.0)) * lowerFade;\n  return weather;').replace('WeatherSample sampleWeather(', V2_DEFS + 'uniform float uTopFrac;\nuniform float uCloudBasePad;\nuniform vec4 uCloudTowerForm;\nuniform float uTowerTh;\nuniform float uCloudV2;\nuniform float uBaseFrac;\nuniform vec4 uCloudMood;\nfloat gCloudHF = 0.0;\nWeatherSample sampleWeather(');
         // 12-17 導演：「遠方的雲被切掉、空中一直線」。實拍查證（v2r26 08、cloudscene=0 仍切）：切線是地球真正的地平線——
         //   畫雲的光線最遠算到 300 km，兩三百公里外的雲雲底剛好落在地平線上、下半被地球擋住，而且還很清楚 → 地平線像尺切過。
         //   （第 27 輪試過把遠雲混成天空色：地平線附近天空本來就接近白色，實拍看不出差別，已撤回）
@@ -1367,9 +1399,23 @@ void temporalUpscale(`);
           const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
           if (m.fragmentShader.includes(rs)) m.fragmentShader = m.fragmentShader.replace(rs, rs + '\n  rayDistanceToScene = 0.0;');
         }
+        // 12-18 診斷 ?cloudscenedbg=1（不給導演看）：夜間 30,000 ft 雲面的方塊格紋在 ?cloudscene=0 時消失，表示雲的光線被「場景深度」提早截斷。
+        //   這裡把「場景深度換算回來的那一點」的高度畫出來：高於海平面 30 m 以上的像素整格塗成紅（低）→黃（約 10 km），
+        //   雲沒被截斷、或截在海面上的照常畫。用來分辨是場景裡真的有東西擋在雲前面，還是深度換算錯了
+        if (/[?&]cloudscenedbg=[12](?:&|$)/.test(location.search)) {      // =2：所有被場景截斷的像素都畫（紅＝高於 30 m；綠＝高度/10 km；藍＝低於海平面的深度/10 km）
+          const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
+          if (m.fragmentShader.includes(rs)) m.fragmentShader = m.fragmentShader.replace(rs, rs + `
+  if (rayDistanceToScene > 0.0) { const bool AZ_SDBG_ALL = ${/[?&]cloudscenedbg=2(?:&|$)/.test(location.search)}; float azSH = flatH(cameraPosition + rayDirection * rayDistanceToScene);
+    if (azSH > 30.0 || AZ_SDBG_ALL) { outputColor = vec4(azSH > 30.0 ? 1.0 : 0.0, clamp(azSH / 10000.0, 0.0, 1.0), clamp(-azSH / 10000.0, 0.0, 1.0), 1.0); outputDepthVelocity = vec4(0.0);
+#ifdef SHADOW_LENGTH
+      outputShadowLength = 0.0;
+#endif
+      return; } }`);
+          // 雲影的著色器沒有這一行，不用警告
+        }
         // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
         //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
-        if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(mix(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw), uCloudV2), vec4(mix(0.2, 0.45, uCloudV2)), vec4(mix(0.4, 0.85, uCloudV2)))');
+        if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(V2SEL(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw)), vec4(V2SEL(0.2, 0.45)), vec4(V2SEL(0.4, 0.85)))');
         else console.warn('雲的細節侵蝕改用每朵雲的高度：找不到目標程式碼');
         m.uniforms.uTopFrac = this.topFrac; m.uniforms.uCloudBasePad = this.cloudBasePad; m.uniforms.uCloudTowerForm = this.cloudTowerForm; m.uniforms.uTowerTh = this.towerTh; m.uniforms.uCloudV2 = CLOUD_V2_U; m.uniforms.uBaseFrac = this.baseFrac; m.uniforms.uCloudMood = this.cloudMood; m.needsUpdate = true; n++;
       }
@@ -1407,30 +1453,33 @@ void temporalUpscale(`);
       m.uniforms.uNk = this.nkA; m.uniforms.uNkB = this.nkB; m.uniforms.uNk2 = this.nkA2; m.uniforms.uNkB2 = this.nkB2; m.needsUpdate = true; nk++;
     }
     if (nk < 2) console.warn('核爆的雲洞：只改到 ' + nk + ' 個著色器');
-    // 第 45.06 版修正：碗狀雲必須在核爆的雲洞修改之後才套（45.04 放在前面，改掉了核爆要找的那一行，核爆就不再推動雲層）。
-    //   核爆推開後的取樣高度（nkHeight）也改用同一顆虛擬地球
-    // 第 45.03 版（使用者指定：雲是碗狀的，越往地平線越低，直到海平面；做法選「讓雲層比地球彎得更快」）：
-    //   雲本身的著色器改用一顆比較小的「虛擬地球」（半徑 uBowlR），和真實地球相切在鏡頭正下方——鏡頭附近的雲高度不變，
-    //   越遠越往下沉（下沉量 = 距離² ÷ 2R′）。半徑 3,000 km：2 km 高的雲底大約在 110 km 外碰到海平面。
-    //   雲層的進出範圍（射線和雲層球殼的交點）、取樣的高度、碰到地面的判斷都改用同一顆虛擬地球，彼此一致。
-    //   只改雲本身；雲投在雲上的陰影圖、海面上的雲影仍照真實地球（遠處的雲影位置會差一點）
+    // 導演 12-17 18:13「把所有球面的設計都給我拿掉」：碗狀雲（45.03 的虛擬小地球）拿掉；雲、雲影的高度、雲層進出、天氣圖座標、
+    //   雲本身的大氣透視全部改成平面（render/flatWorld.ts）。要在核爆、雲影、編譯修正等所有修改之後才套
     {
-      const m = clouds.cloudsPass?.currentMaterial;
-      const hA = 'float height = length(position) - bottomRadius;', iA = 'intersections.ground = rayIntersectsGround(cameraPosition, rayDirection);';
-      const sA = 'bottomRadius + vec4(0.0, minHeight, maxHeight, shadowTopHeight),', cA = 'IntersectionResult intersections = getIntersections(cameraPosition, rayDirection);';
-      const fs = m && typeof m.fragmentShader === 'string' ? m.fragmentShader as string : '';
-      const at = fs.indexOf('uniform float bottomRadius;');
-      if (m && at >= 0 && fs.includes(hA) && fs.includes(iA) && fs.includes(sA) && fs.includes(cA)) {
-        m.fragmentShader = (fs.slice(0, at) + 'uniform float bottomRadius;\nuniform float uBowlR;\nvec3 gBowlC = vec3(0.0); bool gBowlOn = false;\n' +
-          'float bowlR0() { return gBowlOn ? uBowlR : bottomRadius; }\nfloat bowlHeight(vec3 p) { return gBowlOn ? length(p - gBowlC) - uBowlR : length(p) - bottomRadius; }\n' +
-          fs.slice(at + 'uniform float bottomRadius;'.length))
-          .split(hA).join('float height = bowlHeight(position);').split('length(nkPos) - bottomRadius').join('bowlHeight(nkPos)')
-          .replace(iA, '{ vec3 bcp = cameraPosition - gBowlC; float br0 = bowlR0(), bcr = length(bcp), bmu = dot(bcp, rayDirection) / bcr; intersections.ground = bmu < 0.0 && bcr * bcr * (bmu * bmu - 1.0) + br0 * br0 >= 0.0; }')
-          .replace('raySphereIntersections(\n    cameraPosition,\n    rayDirection,\n    ' + sA, 'raySphereIntersections(\n    cameraPosition - gBowlC,\n    rayDirection,\n    bowlR0() + vec4(0.0, minHeight, maxHeight, shadowTopHeight),')
-          .replace(cA, 'gBowlOn = uBowlR > 1000.0; gBowlC = gBowlOn ? normalize(cameraPosition) * (bottomRadius - uBowlR) : vec3(0.0);\n  ' + cA);
-        if (!(m.fragmentShader as string).includes('cameraPosition - gBowlC,')) console.warn('碗狀的雲：找不到雲層交點的程式碼（只改了高度）');
-        m.uniforms.uBowlR = this.bowlR; m.needsUpdate = true;
-      } else console.warn('碗狀的雲：找不到目標程式碼');
+      const cm = clouds.cloudsPass?.currentMaterial, sm = clouds.shadowPass?.currentMaterial;
+      const dep = (g: string) => (CLOUD_V2 && !/[?&]lodfix=0(?:&|$)/.test(location.search) ? deparamSamplers(g).src.split('GetScattering(atmosphere, higher_order_scattering_texture, ').join('GetScattering(atmosphere, ') : g);      // 和上面的編譯修正同一個條件
+      setFlatUv(this.toECEF);
+      for (const [m, kind] of [[cm, 'clouds'], [sm, 'shadow']] as const) {
+        if (!m || typeof m.fragmentShader !== 'string') { console.warn('平面世界：找不到' + kind + '材質'); continue; }
+        try {
+          m.fragmentShader = kind === 'clouds' ? flattenCloudsShader(m.fragmentShader, dep) : flattenShadowShader(m.fragmentShader);
+          if (kind === 'clouds') m.vertexShader = flattenCloudsVertex(m.vertexShader);
+          Object.assign(m.uniforms, FLAT_UNIFORMS); m.needsUpdate = true;
+        } catch (e) { console.error('平面世界：' + kind + ' 改不了', e); }
+      }
+      // 12-18（預覽器冷開第一格 26 秒、一般遊戲 12 秒，ROG 實測都算在雲第一次畫的那一格）：往太陽、核爆、月亮的三次光線步進合成一個迴圈，
+      //   D3D 編譯器展開的天氣取樣＋雲密度從四份變兩份。結果照原本（雲端逐像素比對）。?odm=0 回原本寫法比較
+      if (cm && typeof cm.fragmentShader === 'string' && !/[?&]odm=0(?:&|$)/.test(location.search)) {
+        const mo = mergeOpticalDepthMarches(cm.fragmentShader);
+        if (mo) {
+          cm.fragmentShader = mo; cm.uniforms.uOdN = { value: 3 }; cm.needsUpdate = true;
+          // 12-18：地面反光那次往下步進也併進同一個迴圈（?odg=0 回原本）
+          const mg = /[?&]odg=0(?:&|$)/.test(location.search) ? null : mergeGroundMarch(mo);
+          if (mg) { cm.fragmentShader = mg; cm.uniforms.uOdN.value = 4; }
+          else if (!/[?&]odg=0(?:&|$)/.test(location.search)) console.warn('地面反光合併：找不到預期的結構，照原本寫法');
+        }
+        else console.warn('合併光線步進：找不到預期的結構，照原本寫法');
+      }
     }
   }
   /**
@@ -1827,14 +1876,28 @@ void temporalUpscale(`);
           if (!m || !target || !mats.has(m)) continue;
           const sc1 = new THREE.Scene(), me = new THREE.Mesh(geo, m); me.frustumCulled = false; sc1.add(me);
           this.renderer.setRenderTarget(target); ps.push(r.compileAsync(sc1, cam));
+          if (SEQ_COMPILE) { this.renderer.setRenderTarget(prev); await Promise.all(ps); ps.length = 0; await waitAllPrograms(this.renderer, 900000); }
           scene.children.filter((o: any) => o.material === m).forEach((o) => scene.remove(o));
         }
       }
-      this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
-      if (screenMats) { scene.clear(); for (const m of screenMats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); } }
-      this.renderer.setRenderTarget(null); ps.push(r.compileAsync(scene, cam));
-      this.renderer.setRenderTarget(prev);
-      await Promise.all(ps);
+      if (SEQ_COMPILE) {
+        // 診斷 ?seqcompile=1（12-18 整合 thread 建議）：一次只送一支程式給驅動，等它回報編完才送下一支（不讓幾支大著色器同時在驅動裡編）
+        await Promise.all(ps); ps.length = 0;
+        const jobs: [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] = [];
+        for (const o of scene.children as any[]) jobs.push([o.material, rt]);
+        if (screenMats) for (const m of screenMats) jobs.push([m, null]); else for (const o of scene.children as any[]) jobs.push([o.material, null]);
+        for (const [m, target] of jobs) {
+          const sc1 = new THREE.Scene(), me = new THREE.Mesh(geo, m); me.frustumCulled = false; sc1.add(me);
+          this.renderer.setRenderTarget(target); const p1 = r.compileAsync(sc1, cam); this.renderer.setRenderTarget(prev);
+          await p1; await waitAllPrograms(this.renderer, lean ? 900000 : 60000);
+        }
+      } else {
+        this.renderer.setRenderTarget(rt); ps.push(r.compileAsync(scene, cam));
+        if (screenMats) { scene.clear(); for (const m of screenMats) { const me = new THREE.Mesh(geo, m); me.frustumCulled = false; scene.add(me); } }
+        this.renderer.setRenderTarget(null); ps.push(r.compileAsync(scene, cam));
+        this.renderer.setRenderTarget(prev);
+        await Promise.all(ps);
+      }
     } catch (e) { console.warn('[vol compileAsync]', e); }
     finally { this.renderer.setRenderTarget(prev); rt.dispose(); geo.dispose(); }
     // 46.27：three 的 compileAsync 只等「材質最後一次編的那個版本」：同一個材質先編畫到暫存畫面、再編畫到螢幕，
@@ -1979,8 +2042,6 @@ void temporalUpscale(`);
   }
   private colInit = false;
   private probeFailed = false;
-  /** 第 45.03 版：碗狀雲的虛擬地球半徑（公尺；0 = 關閉，照真實地球） */
-  bowlR = { value: 3.0e6 };
   private buildProbe(cm: any): boolean {
     if (this.probeFailed) return false;
     if (this.mistProbeMat && this.probeVer === cm.version) return true;
@@ -1988,7 +2049,7 @@ void temporalUpscale(`);
     if (at < 0 || !/sampleMedia/.test(fs0)) { this.probeFailed = true; return false; }
     const main = `
 uniform vec3 uProbeP; uniform sampler2D tProbePrev; uniform sampler2D tProbeLook; uniform float uProbeK, uProbeDensK, uProbeDark, uProbeDarkK;
-float probeExt0(vec3 p) { vec2 uv = getGlobeUv(p); float h = length(p) - bottomRadius; WeatherSample w = sampleWeather(uv, h, 0.0); MediaSample m = sampleMedia(w, p, uv, 0.0, 0.5); return m.extinction; }
+float probeExt0(vec3 p) { vec2 uv = getGlobeUv(p); float h = flatH(p); WeatherSample w = sampleWeather(uv, h, 0.0); MediaSample m = sampleMedia(w, p, uv, 0.0, 0.5); return m.extinction; }
 // 第 45.03 版（使用者回報：核爆炸出雲洞後，機身雲霧仍在沒有雲的地方流動）：探針也要套核爆雲洞（和雲本體相同的位移、挖空與恢復）
 float probeExt(vec3 p) {
 #ifdef NK_PROBE
@@ -2447,6 +2508,7 @@ function cloudGate(c: THREE.Vector3, p: THREE.Vector3, base: number, top: number
 }
 
 const TRACE_ON = typeof location !== 'undefined' && /[?&]trace=1/.test(location.search);
+const SEQ_COMPILE = typeof location !== 'undefined' && /[?&]seqcompile=1(?:&|$)/.test(location.search);
 /** 程式版本簽章：three 的 cacheKey（define 等）＋原始碼長度與雜湊 */
 function progSig(r: THREE.WebGLRenderer, m: any): string {
   try {
@@ -2462,7 +2524,7 @@ export function waitAllPrograms(r: THREE.WebGLRenderer, maxMs: number): Promise<
   return new Promise((res) => {
     const tick = () => {
       const ps: any[] = (r.info as any).programs || [];
-      if (!linkChecked && performance.now() - t0 > LINK_CHECK_MS) { linkChecked = true; settleByLinkStatus(r); }      // 47.11：完成狀態一直沒變的程式改用連結狀態確認（見 Warmup.ts）
+      if (!linkChecked && performance.now() - t0 > LINK_CHECK_MS) linkChecked = settleByLinkStatus(r);      // 47.11：完成狀態一直沒變的程式改用連結狀態確認（見 Warmup.ts）
       if (gl.isContextLost() || gpuFailure(r)) { console.warn('[vol compileAsync] 顯示卡失敗，不再等'); res(); return; }      // 47.11：顯示卡重啟後舊程式永遠不會回報完成
       let left = 0; for (const p of ps) { try { if (!p.isReady()) left++; } catch { /* 已釋放 */ } }
       if (!left || performance.now() - t0 > maxMs) { if (left) console.warn('[vol compileAsync] programs still compiling', left); res(); return; }

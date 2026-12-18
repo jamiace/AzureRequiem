@@ -201,8 +201,14 @@ export function markGpuFailure(renderer: THREE.WebGLRenderer, why: string) {
  *   連結成功就當成已完成。正常情況 2 分鐘內都會完成，不會走到這裡【提案】
  */
 export const LINK_CHECK_MS = 120000;
-export function settleByLinkStatus(renderer: THREE.WebGLRenderer) {
-  const gl = renderer.getContext(); if (gl.isContextLost()) return;
+/**
+ * 12-18（ROG：預覽器在背景被別的視窗蓋住時，背景編譯停在 22／23，約 2 分鐘後被 GPU 看門狗殺，前景 16 次都正常）：
+ *   視窗被蓋住時驅動不一定繼續編，這時同步問連結狀態會讓 GPU 程序等到編完，可能超過看門狗門檻。
+ *   所以頁面看不見時先不問，回傳 false，等下一次再試（呼叫端照回傳值決定問過了沒）
+ */
+export function settleByLinkStatus(renderer: THREE.WebGLRenderer): boolean {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+  const gl = renderer.getContext(); if (gl.isContextLost()) return true;
   const ps: any[] = (renderer.info as any).programs || [];
   for (const p of ps) {
     try {
@@ -210,6 +216,7 @@ export function settleByLinkStatus(renderer: THREE.WebGLRenderer) {
       if (gl.getProgramParameter(p.program, gl.LINK_STATUS)) { p.isReady = () => true; console.warn('[gpu] 編譯完成狀態一直沒變，改用連結狀態確認：', p.name || p.id); }
     } catch { /* 已釋放 */ }
   }
+  return true;
 }
 export function guardCompileAsync(renderer: THREE.WebGLRenderer) {
   const anyR = renderer as any;
@@ -228,7 +235,7 @@ export function guardCompileAsync(renderer: THREE.WebGLRenderer) {
         const now = performance.now(), d = now - last; last = now; if (d < 2000) waited += d;
         const why = gpuFailure(renderer) || (renderer.getContext().isContextLost() ? 'lost' : null);
         if (why) { done = true; markGpuFailure(renderer, why); reject(new Error('[gpu] ' + why)); return; }
-        if (waited > LINK_CHECK_MS && !linkChecked) { linkChecked = true; settleByLinkStatus(renderer); }
+        if (waited > LINK_CHECK_MS && !linkChecked) linkChecked = settleByLinkStatus(renderer);
         if (waited > COMPILE_TIMEOUT_MS) { done = true; markGpuFailure(renderer, 'timeout'); reject(new Error('[gpu] compileAsync timeout')); return; }
         setTimeout(tick, 250);
       };

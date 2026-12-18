@@ -25,7 +25,7 @@ const now = () => performance.now();
 const rel = (t: number) => +((t - T0) / 1000).toFixed(2);
 
 const KIND: Record<string, string> = {
-  compileShader: 'shader', linkProgram: 'shader', getProgramParameter: 'shader', getShaderParameter: 'shader', getProgramInfoLog: 'shader', getShaderInfoLog: 'shader',
+  compileShader: 'shader', shaderSource: 'shader', linkProgram: 'shader', getProgramParameter: 'shader', getShaderParameter: 'shader', getProgramInfoLog: 'shader', getShaderInfoLog: 'shader',
   texImage2D: 'tex', texImage3D: 'tex', texSubImage2D: 'tex', texSubImage3D: 'tex', compressedTexImage2D: 'tex', compressedTexSubImage2D: 'tex', compressedTexImage3D: 'tex', compressedTexSubImage3D: 'tex', texStorage2D: 'tex', texStorage3D: 'tex', generateMipmap: 'tex', copyTexSubImage2D: 'tex',
   bufferData: 'buf', bufferSubData: 'buf',
   drawElements: 'draw', drawArrays: 'draw', drawElementsInstanced: 'draw', drawArraysInstanced: 'draw', drawBuffers: 'draw', clear: 'draw', blitFramebuffer: 'draw',
@@ -43,6 +43,16 @@ function describe(n: string, a: IArguments, gl?: any): string {
     if (n === 'texStorage2D') return `${a[3]}x${a[4]} lv${a[1]}`;
     if (n === 'bufferData' || n === 'bufferSubData') { const d = a[n === 'bufferData' ? 1 : 2] as ArrayBufferView | number; return typeof d === 'number' ? Math.round(d / 1024) + 'KB' : d && d.byteLength ? Math.round(d.byteLength / 1024) + 'KB' : ''; }
     if (n.startsWith('draw') || n === 'getProgramParameter' || n === 'linkProgram') return progName(n === 'linkProgram' || n === 'getProgramParameter' ? a[0] : lastProg);
+    // 12-18：單一著色器的查詢（getShaderParameter 等）慢的時候是哪一支：SHADER_NAME、頂點／像素、大小、查的是什麼；另附最近 useProgram 的程式
+    if ((n === 'getShaderParameter' || n === 'getShaderInfoLog' || n === 'compileShader' || n === 'shaderSource') && gl) {
+      const sh = a[0] as WebGLShader; let src = '';
+      try { src = n === 'shaderSource' ? String(a[1] || '') : (gl.getShaderSource(sh) || ''); } catch { /* */ }
+      const m = /#define SHADER_NAME (\S+)/.exec(src);
+      const kind = /gl_Position\s*=/.test(src) ? 'VS' : 'FS';
+      const pn = n === 'getShaderParameter' ? ({ 0x8B81: 'COMPILE_STATUS', 0x91B1: 'COMPLETION_STATUS_KHR', 0x8B4F: 'SHADER_TYPE', 0x8B80: 'DELETE_STATUS' } as Record<number, string>)[a[1] as number] || String(a[1]) : '';
+      const lp = progName(lastProg);
+      return `${m ? m[1] : '?'} ${kind} ${Math.round(src.length / 1024)}KB${pn ? ' ' + pn : ''}${lp ? ' 最近程式=' + lp : ''}`;
+    }
     // 46.25：著色器編譯慢的時候是哪一個程式（three.js 名稱；查不到就讀片段著色器的 SHADER_NAME 與長度）
     if (n === 'getProgramInfoLog' && gl) {
       let nm = progName(a[0]);

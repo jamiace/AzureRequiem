@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import '../debug/shaderSalt';      // 診斷 ?shadersalt=N：量真正的冷開（見該檔）
+import '../debug/glErrCheck';      // 診斷 ?glerr=1：copyTexSubImage2D 錯誤是哪一處（見該檔）
 /**
  * Three.js r170 的相容設定。必須是 main.ts 的第一個匯入，在任何顏色被建立之前執行。
  * 這個專案的顏色、霧與光源一直是自己做 sRGB → 線性的換算（convertSRGBToLinear），
@@ -26,8 +28,14 @@ export const CURV_GLSL = `vec4 curveMV(vec4 mv) {
   return mv;
 }
 `;
-/** 開關一個材質的地球曲率（改了才重新編譯） */
+/**
+ * 導演 2026-12-17 18:13「把所有球面的設計都給我拿掉」：世界一律是平面。地球曲率不再加到任何材質上（EARTH_CURVE 永遠不定義），
+ *   CURV_GLSL／project_vertex 裡的彎曲因此全部不作用；雲、雲影、大氣也改成平面（見 render/flatWorld.ts）。
+ */
+export const FLAT_WORLD = true;
+/** 開關一個材質的地球曲率（改了才重新編譯）。FLAT_WORLD 時一律關 */
 export function setEarthCurve(m: any, on: boolean) {
+  if (FLAT_WORLD) on = false;
   if (!m || m.isRawShaderMaterial) return;
   const has = !!(m.defines && 'EARTH_CURVE' in m.defines);
   if (has === on) return;

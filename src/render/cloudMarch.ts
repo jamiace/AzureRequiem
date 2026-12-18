@@ -75,3 +75,112 @@ float msApprox(const float opticalDepth) {
       min((cameraHeight < minHeight ? min(intersections.second.z, maxRayDistance) : intersections.second.z) - rayNearFar.x,
           2.0 * sqrt(maxHeight * (2.0 * bottomRadius + maxHeight))),$2`);
 }
+
+/** 從 s[open] 的 '(' 起找到對應的 ')'，回傳引數字串陣列與結尾位置 */
+function parseCall(s: string, open: number): { args: string[]; end: number } {
+  let depth = 0, last = open + 1; const args: string[] = [];
+  for (let i = open; i < s.length; i++) {
+    const c = s[i];
+    if (c === '(') depth++;
+    else if (c === ')') { depth--; if (depth === 0) { args.push(s.slice(last, i).trim()); return { args, end: i + 1 }; } }
+    else if (c === ',' && depth === 1) { args.push(s.slice(last, i).trim()); last = i + 1; }
+  }
+  throw new Error('括號不成對');
+}
+
+/**
+ * 12-17（雲第一次畫出來時卡 34～37 秒，Chrome 約 40 秒就會重啟顯示卡）：Windows 的 D3D 編譯器會把每個函式呼叫整段展開。
+ *   雲的主光線步進裡呼叫了三次 marchOpticalDepth（往太陽、往核爆、往月亮），每一次都把整個天氣取樣＋雲密度取樣（雲著色器最大的兩段）
+ *   各展開一份，加上主步進本身共四份。這裡把三次合成一個小迴圈、只呼叫一次（迴圈次數用 uniform uOdN＝3，編譯器不能把它展開回三份），
+ *   展開的份數從四份變兩份。每個方向的步數、方向、結果完全照原本，畫面不變；核爆、月光沒開時照原本跳過。?odm=0 回原本寫法比較。
+ *   要在 cloudBlast（改步數）之後套；只改主雲著色器。回傳 null 表示找不到預期的結構（不套用）。
+ */
+export function mergeOpticalDepthMarches(shader: string): string | null {
+  const start = shader.indexOf('vec4 marchClouds(');
+  const stop = start < 0 ? -1 : shader.indexOf('frontDepth =', start);
+  if (start < 0 || stop < 0) return null;
+  let body = shader.slice(start, stop);
+  type Call = { stmt0: number; stmt1: number; lhs: string; args: string[] };
+  const calls: Call[] = [];
+  const re = /float (\w+) = marchOpticalDepth\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(body))) {
+    const p = parseCall(body, m.index + m[0].length - 1);
+    if (body[p.end] !== ';' || p.args.length !== 6 || p.args[0] !== 'position') return null;
+    calls.push({ stmt0: m.index, stmt1: p.end + 1, lhs: m[1], args: p.args });
+  }
+  const sun = calls.find((c) => c.args[1] === 'sunDirection'), blast = calls.find((c) => c.args[1] === 'blastDir'), moon = calls.find((c) => c.args[1] === 'uMoonDirE');
+  if (calls.length !== 3 || !sun || !blast || !moon || sun.lhs !== 'opticalDepth') return null;
+  const bk = 'vec3 blastDir = transpose(mat3(ecefToWorldMatrix)) * toBlast * inversesqrt(max(1.0, d2));';
+  if (!body.includes('if (uBlastEnergy.x + uBlastEnergy.y > 0.001) {') || !body.includes('if (uMoonCol.b > 0.0001) {') || !body.includes(bk)) return null;
+  if (!(sun.stmt0 < blast.stmt0 && blast.stmt0 < moon.stmt0)) return null;
+  const merged = `float ${sun.lhs} = 0.0; float gOdBlast = 0.0, gOdMoon = 0.0;
+      {
+        bool odB = uBlastEnergy.x + uBlastEnergy.y > 0.001, odM = uMoonCol.b > 0.0001;
+        vec3 odBD = vec3(0.0);
+        if (odB) { vec3 toBlast = uBlastPosition - ecefToWorld(position); float d2 = dot(toBlast, toBlast); ${bk.replace('vec3 blastDir', 'odBD')} }
+        for (int k = 0; k < uOdN; ++k) {
+          if ((k == 1 && !odB) || (k == 2 && !odM)) continue;
+          vec3 odDir = k == 0 ? ${sun.args[1]} : k == 1 ? odBD : ${moon.args[1]};
+          int odCount = k == 0 ? (${sun.args[2]}) : k == 1 ? (${blast.args[2]}) : (${moon.args[2]});
+          float odDist = 0.0;
+          float odVal = marchOpticalDepth(position, odDir, odCount, ${sun.args[3]}, ${sun.args[4]}, odDist);
+          if (k == 0) { ${sun.lhs} = odVal; ${sun.args[5]} = odDist; } else if (k == 1) gOdBlast = odVal; else gOdMoon = odVal;
+        }
+      }`;
+  // 由後往前換，位置才不會跑掉
+  body = body.slice(0, moon.stmt0) + `float ${moon.lhs} = gOdMoon;` + body.slice(moon.stmt1);
+  body = body.slice(0, blast.stmt0) + `float ${blast.lhs} = gOdBlast;` + body.slice(blast.stmt1);
+  body = body.slice(0, sun.stmt0) + merged + body.slice(sun.stmt1);
+  const out = shader.slice(0, start) + 'uniform int uOdN;\n' + body + shader.slice(stop);
+  return (out.match(/marchOpticalDepth\(/g) || []).length === (shader.match(/marchOpticalDepth\(/g) || []).length - 2 ? out : null;
+}
+
+/**
+ * 12-18（ROG：Chrome 從沒到過前景時第一格同步編譯慢好幾倍會被殺；導演要第一格越短越好）：mergeOpticalDepthMarches 之後，
+ *   雲著色器裡還有一份完整的 marchOpticalDepth 展開在 approximateRadianceFromGround（地面反光，往下步進到地面）。
+ *   這裡把它也併進同一個迴圈（k＝3，方向往下、步數 maxIterationCountToGround），uOdN 改 4，地面反光改用迴圈算好的光學深度。
+ *   條件（雲高度低於 shadowTopHeight、mipLevel < 0.5）、方向、步數、抖動完全照原本；迴圈裡地面那次排在最後，
+ *   marchOpticalDepth 留下的 nkFadeW 和原本一樣是最後一次呼叫的值。?odg=0 回原本寫法。回傳 null 表示找不到預期結構（不套用）。
+ */
+export function mergeGroundMarch(shader: string): string | null {
+  const fn = shader.indexOf('vec3 approximateRadianceFromGround(');
+  const mc = shader.indexOf('vec4 marchClouds(');
+  if (fn < 0 || mc < 0 || fn > mc || !/#ifdef GROUND_BOUNCE\s*$/.test(shader.slice(Math.max(0, fn - 40), fn))) return null;      // 新函式插在原本那個的 #ifdef GROUND_BOUNCE 裡面
+  const callRe = /vec3 groundRadiance = approximateRadianceFromGround\(\s*position,\s*surfaceNormal,\s*height,\s*mipLevel,\s*jitter\s*\);/;
+  const loopHead = 'for (int k = 0; k < uOdN; ++k) {\n          if ((k == 1 && !odB) || (k == 2 && !odM)) continue;';
+  const dirRe = /vec3 odDir = k == 0 \? ([^:]+) : k == 1 \? odBD : ([^;]+);/;
+  const cntRe = /int odCount = k == 0 \? (.+) : k == 1 \? (.+) : (\(.+\));\n/;
+  const asgn = 'else if (k == 1) gOdBlast = odVal; else gOdMoon = odVal;';
+  const decl = 'float gOdBlast = 0.0, gOdMoon = 0.0;';
+  const cond = 'if (height < shadowTopHeight && mipLevel < 0.5) {\n        vec3 groundRadiance';
+  let s = shader.slice(mc);
+  if (!callRe.test(s) || !s.includes(loopHead) || !dirRe.test(s) || !cntRe.test(s) || !s.includes(asgn) || !s.includes(decl) || !s.includes(cond)) return null;
+  if (s.indexOf(loopHead) > s.search(callRe)) return null;
+  s = s.replace(decl, 'float gOdBlast = 0.0, gOdMoon = 0.0, gOdGround = 0.0;')
+    .replace(loopHead, '\n#ifdef GROUND_BOUNCE\n        bool odG = height < shadowTopHeight && mipLevel < 0.5;\n#else\n        bool odG = false;\n#endif\n        for (int k = 0; k < uOdN; ++k) {\n          if ((k == 1 && !odB) || (k == 2 && !odM) || (k == 3 && !odG)) continue;')
+    .replace(dirRe, (_m, a, b) => `vec3 odDir = k == 0 ? ${a} : k == 1 ? odBD : k == 2 ? ${b} : -surfaceNormal;`)
+    .replace(cntRe, (_m, a, b, c) => `int odCount = k == 0 ? ${a} : k == 1 ? ${b} : k == 2 ? ${c} : maxIterationCountToGround;\n`)
+    .replace(asgn, 'else if (k == 1) gOdBlast = odVal; else if (k == 2) gOdMoon = odVal; else gOdGround = odVal;')
+    .replace(callRe, 'vec3 groundRadiance = approximateRadianceFromGroundOD(position, surfaceNormal, height, gOdGround);');
+  // 地面反光的光學深度改由參數傳入的版本（其餘照原本）
+  const od = `vec3 approximateRadianceFromGroundOD(
+  const vec3 position,
+  const vec3 surfaceNormal,
+  const float height,
+  const float opticalDepthToGround
+) {
+  vec3 skyIrradiance;
+  vec3 sunIrradiance = getGroundSunSkyIrradiance(position, surfaceNormal, height, skyIrradiance);
+  const float groundAlbedo = 0.3;
+  vec3 groundIrradiance = skyIrradiance + (1.0 - coverage) * sunIrradiance;
+  vec3 bouncedRadiance = groundAlbedo * RECIPROCAL_PI * groundIrradiance;
+  return bouncedRadiance * exp(-opticalDepthToGround);
+}
+`;
+  // 原本那段要和這裡的寫法一樣，才保證結果相同
+  const orig = shader.slice(fn, shader.indexOf('\n}\n', fn) + 3).replace(/\s+/g, ' ');
+  const want = 'vec3 approximateRadianceFromGround( const vec3 position, const vec3 surfaceNormal, const float height, const float mipLevel, const float jitter ) { float opticalDepthToGround = marchOpticalDepth( position, -surfaceNormal, maxIterationCountToGround, mipLevel, jitter ); vec3 skyIrradiance; vec3 sunIrradiance = getGroundSunSkyIrradiance(position, surfaceNormal, height, skyIrradiance); const float groundAlbedo = 0.3; vec3 groundIrradiance = skyIrradiance + (1.0 - coverage) * sunIrradiance; vec3 bouncedRadiance = groundAlbedo * RECIPROCAL_PI * groundIrradiance; return bouncedRadiance * exp(-opticalDepthToGround); } ';
+  if (orig !== want) { console.warn('地面反光合併：原本的寫法和預期不同', orig); return null; }
+  return shader.slice(0, fn) + od + shader.slice(fn, mc) + s;
+}
