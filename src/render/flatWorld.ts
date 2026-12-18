@@ -43,6 +43,7 @@ vec4 flatFirst(const vec3 o, const vec3 d, const vec4 H) {
 export const FLAT_ATM_GLSL = `
 #define FLAT_LUT_H ${typeof location !== 'undefined' && /[?&]flatlut=h(?:&|$)/.test(location.search) ? 'true' : 'false'}
 #define AZ_LIMB_EPS ${(() => { const m = typeof location !== 'undefined' ? /[?&]limbeps=([\d.]+)/.exec(location.search) : null; return m ? (+m[1]).toFixed(4) : '0.0120'; })()}
+vec3 gAzLutMS = vec3(0.0);      // 診斷 cldbg=10/11：最近一次 FlatSkyRadianceToPoint 裡多次散射那一部分（亮度單位）
 uniform float uAzChord;      // 47.17：1＝散射查表用等長等高的射線與它自己的透射率（只給雲的大氣透視；見 FlatSkyRadianceToPoint、CHORD_ATM）
 uniform float uAzLimb;      // 47.17：1＝往上的天空從球面地平線開始查（見 flatLutMu、LIMB_ATM）
 float flatLayerInt(const DensityProfileLayer L, const float h0, const float mu, const float d) {
@@ -125,6 +126,7 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
   IrradianceSpectrum higher_order_scattering_p = GetScattering(atmosphere, higher_order_scattering_texture, r_p, m1, mu_s, nu, g);
   IrradianceSpectrum single_scattering_p = scattering_p - higher_order_scattering_p;
   scattering = single_scattering - shadow_transmittance * single_scattering_p + higher_order_scattering - scat_transmittance * higher_order_scattering_p;
+  gAzLutMS = max((higher_order_scattering - scat_transmittance * higher_order_scattering_p) * RayleighPhaseFunction(nu), vec3(0.0)) * SKY_SPECTRAL_RADIANCE_TO_LUMINANCE;
 #else
   scattering = scattering - shadow_transmittance * scattering_p;
 #endif
@@ -391,6 +393,8 @@ export function setFlatUv(toECEF: THREE.Matrix4) {
  *   1 雲本身受光（大氣透視之前，已乘覆蓋率）　2 鏡頭到雲之間空氣散射加上的量（inscatter×alpha）　3 雲本身受光×透射率（大氣透視後雲自己剩下的）
  *   4 鏡頭到雲的透射率　5 薄霧混入的量（haze.rgb×haze.a）　6 r＝雲距離／300 km、g＝雲取樣點高度／10 km、b＝alpha
  *   7 完整流程但雲只受太陽光（天光＝0）　8 完整流程但雲只受天光（太陽＝0）
+ *   9 平面真值：沿平面直線逐段積分的單次散射，到雲（×alpha）；沒雲的像素算到無限遠　10 查表算的散射裡單次散射那部分（×alpha）　11 查表的多次散射部分（×alpha）
+ *   12 現在天空／雲海下方用的大氣值（FlatSkyRadiance，這條視線不管雲）　13 平面真值單次散射，這條視線不管雲、算到無限遠（往下到海平面）
  *   1～5、7、8 和平常的雲緩衝同一個單位（可直接和 0.133／0.096 比）。找不到要改的地方會在主控台警告，畫面照原本
  */
 export function patchCloudDebug(src: string, mode: number): string {
@@ -400,16 +404,17 @@ export function patchCloudDebug(src: string, mode: number): string {
     if (!re.test(s)) { miss.push(what); return; }
     s = s.replace(re2, fn);
   };
-  const glob = `vec4 gAzDbgRaw = vec4(0.0); vec3 gAzDbgIns = vec3(0.0); vec3 gAzDbgT = vec3(1.0); vec4 gAzDbgHaze = vec4(0.0); float gAzDbgD = -1.0; float gAzDbgH = 0.0;
+  const glob = `vec3 gAzDbgMS = vec3(0.0);
+vec4 gAzDbgRaw = vec4(0.0); vec3 gAzDbgIns = vec3(0.0); vec3 gAzDbgT = vec3(1.0); vec4 gAzDbgHaze = vec4(0.0); float gAzDbgD = -1.0; float gAzDbgH = 0.0;
 #define AZ_DBG_SUN ${mode === 8 ? '0.0' : '1.0'}
 #define AZ_DBG_SKY ${mode === 7 ? '0.0' : '1.0'}
 `;
-  if (!(mode >= 1 && mode <= 8)) return src;
+  if (!(mode >= 1 && mode <= 13)) return src;
   const at = s.search(/(vec4|void)\s+marchClouds\s*\(/);
   if (at < 0 || !s.includes('void applyAerialPerspective(')) { console.warn('雲除錯：找不到 marchClouds／applyAerialPerspective'); return src; }
   s = s.slice(0, at) + glob + s.slice(at);
   sub(/color\.rgb\s*=\s*color\.rgb\s*\*\s*transmittance\s*\+\s*inscatter\s*\*\s*color\.a\s*;/, (m) =>
-    `gAzDbgRaw = color; gAzDbgIns = inscatter * color.a; gAzDbgT = transmittance; gAzDbgD = length(frontPosition - cameraPosition); gAzDbgH = flatH(frontPosition);\n  ${m}`, '大氣透視');
+    `gAzDbgRaw = color; gAzDbgIns = inscatter * color.a; gAzDbgT = transmittance; gAzDbgD = length(frontPosition - cameraPosition); gAzDbgH = flatH(frontPosition); gAzDbgMS = gAzLutMS * color.a;\n  ${m}`, '大氣透視');
   sub(/color\.rgb\s*=\s*mix\(\s*color\.rgb\s*,\s*haze\.rgb\s*,\s*haze\.a\s*\)\s*;/, (m) => `gAzDbgHaze = haze;\n  ${m}`, '薄霧');
   sub(/vec3\s+radiance\s*=\s*sunIrradiance\b/, () => 'vec3 radiance = AZ_DBG_SUN * sunIrradiance', '太陽光', true);
   sub(/radiance\s*\+=\s*skyIrradiance\b/, () => 'radiance += AZ_DBG_SKY * skyIrradiance', '天光', true);
@@ -417,7 +422,42 @@ export function patchCloudDebug(src: string, mode: number): string {
     1: 'vec4(gAzDbgRaw.rgb, 1.0)', 2: 'vec4(gAzDbgIns, 1.0)', 3: 'vec4(gAzDbgRaw.rgb * gAzDbgT, 1.0)', 4: 'vec4(gAzDbgT, 1.0)',
     5: 'vec4(gAzDbgHaze.rgb * gAzDbgHaze.a, 1.0)', 6: 'vec4(gAzDbgD / 300000.0, gAzDbgH / 10000.0, color.a, 1.0)',
   };
-  if (out[mode]) sub(/outputColor\s*=\s*color\s*;/, () => `outputColor = ${out[mode]};`, '輸出');
+  if (mode >= 9) {
+    // 9～13：比較用的「平面大氣真值」＝沿平面直線逐段積分的單次散射（太陽透射率查表、鏡頭到該點的透射率用平面解析式），和查表算出來的分開看
+    const dep = !/GetTransmittanceToSun\(\s*const AtmosphereParameters atmosphere,\s*const TransmittanceTexture/.test(s);
+    const tsun = dep ? 'GetTransmittanceToSun(A, R + hx, mus)' : 'GetTransmittanceToSun(A, transmittance_texture, R + hx, mus)';
+    const fn = `
+vec3 azNumSS(const float hM, const vec3 view, const float dM) {
+  AtmosphereParameters A = ATMOSPHERE;
+  float R = A.bottom_radius, h = max(hM, 0.0) * METER_TO_LENGTH_UNIT, d = dM * METER_TO_LENGTH_UNIT;
+  vec3 up = flatUpDir();
+  float mu = dot(view, up), mus = dot(sunDirection, up), nu = dot(view, sunDirection);
+  if (mu < 0.0) d = min(d, h / max(-mu, 1e-7));
+  vec3 ray = vec3(0.0), mie = vec3(0.0);
+  float prev = 0.0;
+  for (int i = 1; i <= 256; ++i) {
+    float t = float(i) / 256.0, sx = d * t * t, ds = sx - prev, sm = 0.5 * (sx + prev);
+    prev = sx;
+    float hx = max(h + mu * sm, 0.0);
+    if (hx > A.top_radius - R) break;
+    vec3 w = exp(-flatOpticalDepth(h, mu, sm)) * ${tsun} * ds;
+    ray += w * flatProfileDensity(A.rayleigh_density, hx);
+    mie += w * flatProfileDensity(A.mie_density, hx);
+  }
+  return A.solar_irradiance * (ray * A.rayleigh_scattering * RayleighPhaseFunction(nu) + mie * A.mie_scattering * MiePhaseFunction(A.mie_phase_function_g, nu)) * SKY_SPECTRAL_RADIANCE_TO_LUMINANCE;
+}
+`;
+    const mi = s.search(/void\s+main\s*\(\s*\)/);
+    if (mi < 0) miss.push('main'); else s = s.slice(0, mi) + fn + s.slice(mi);
+    const o2: Record<number, string> = {
+      9: 'vec4(gAzDbgD > 0.0 ? azNumSS(gCamH, rayDirection, gAzDbgD) * gAzDbgRaw.a : azNumSS(gCamH, rayDirection, 4.0e6), 1.0)',
+      10: 'vec4(gAzDbgIns - gAzDbgMS, 1.0)', 11: 'vec4(gAzDbgMS, 1.0)',
+      12: 'vec4(azSkyNow, 1.0)', 13: 'vec4(azNumSS(gCamH, rayDirection, 4.0e6), 1.0)',
+    };
+    const pre = mode === 12 ? 'vec3 azSkyT; vec3 azSkyNow = FlatSkyRadiance(gCamH * METER_TO_LENGTH_UNIT, rayDirection, 0.0, sunDirection, azSkyT);\n  ' : '';
+    sub(/outputColor\s*=\s*color\s*;/, () => `${pre}outputColor = ${o2[mode]};`, '輸出');
+  }
+  else if (out[mode]) sub(/outputColor\s*=\s*color\s*;/, () => `outputColor = ${out[mode]};`, '輸出');
   if (miss.length) console.warn('雲除錯 cldbg=' + mode + '：找不到 ' + miss.join('、'));
   else console.info('雲除錯 cldbg=' + mode + ' 已套用');
   return s;

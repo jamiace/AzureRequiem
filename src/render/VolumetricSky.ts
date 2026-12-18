@@ -1489,7 +1489,7 @@ void temporalUpscale(`);
         }
         else console.warn('合併光線步進：找不到預期的結構，照原本寫法');
       }
-      { const q = /[?&]cldbg=(\d)(?:&|$)/.exec(location.search);      // 診斷 ?cldbg=1～8（第二關白線，拆雲緩衝的顏色；見 flatWorld patchCloudDebug）
+      { const q = /[?&]cldbg=(\d+)(?:&|$)/.exec(location.search);      // 診斷 ?cldbg=1～13（第二關白線，拆雲緩衝的顏色；見 flatWorld patchCloudDebug）
         if (q && cm && typeof cm.fragmentShader === 'string') { cm.fragmentShader = patchCloudDebug(cm.fragmentShader, +q[1]); cm.needsUpdate = true; } }
     }
   }
