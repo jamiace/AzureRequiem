@@ -496,6 +496,9 @@ export class PostFX {
       this.mat.uniforms.tDiffuse.value = this.fb;
     }
     r.setRenderTarget(null);
+    // 12-18（ROG ?glerr=1：預覽器每次複製都 INVALID_VALUE，顯示卡上當時作用中的貼圖單元 5 綁的是 1×1 的貼圖）：three r170 的 copyFramebufferToTexture
+    //   先 setTexture2D(貼圖, 0)，但這張貼圖上一幀已經當 tDiffuse 綁在單元 0，快取認為不用重綁，就連「切到單元 0」也省掉了，複製跑到別的單元上的貼圖。先切到單元 0 再複製
+    r.state.activeTexture(r.getContext().TEXTURE0);
     gpuPass(r, "postFramebufferCopy", () => r.copyFramebufferToTexture(this.fb!));
     this.mat.uniforms.uStrength.value = this.strength * this.travelK; this.mat.uniforms.uTime.value = this.time; this.mat.uniforms.uDensity.value = COMMON.speedLines;
     const ac = r.autoClear; r.autoClear = false;

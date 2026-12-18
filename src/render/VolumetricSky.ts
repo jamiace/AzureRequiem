@@ -2031,6 +2031,7 @@ void temporalUpscale(`);
     for (let i = 0; i < 9; i++) {
       const ix = i % 3, iy = (i / 3) | 0;
       this._fbp.set(Math.round(W * (0.3 + 0.2 * ix)) - 4, Math.round(H * (0.25 + 0.2 * iy)) - 4);      // 畫面中央偏下（機體通常在那裡）
+      r.state.activeTexture(r.getContext().TEXTURE0);      // 見 PostFX.ts 複製畫面前的說明
       r.copyFramebufferToTexture(this.scrTex[i], this._fbp);
     }
     const u = this.colMat.uniforms, nx = this.colRT[1 - this.colCur];
@@ -2329,6 +2330,7 @@ void main() {
       r.getDrawingBufferSize(this._crSz);
       const w = Math.max(1, this._crSz.x | 0), h = Math.max(1, this._crSz.y | 0);
       if (!this.crispBg || this.crispBg.image.width !== w || this.crispBg.image.height !== h) { this.crispBg?.dispose(); this.crispBg = new THREE.FramebufferTexture(w, h); this.crispBg.colorSpace = THREE.NoColorSpace; }
+      r.state.activeTexture(r.getContext().TEXTURE0);      // 見 PostFX.ts 複製畫面前的說明（three 快取省掉切換貼圖單元）
       gpuPass(r, "crispBgCopy", () => r.copyFramebufferToTexture(this.crispBg!));
       CRISP.tCrispBg.value = this.crispBg;
     }
