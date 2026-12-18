@@ -554,6 +554,10 @@ function addCloudShadow(mat: THREE.Material) {
 
 /** 46.50：海面畫的大河的河水色亮度（對照內陸水面網格的河水色在畫面上調） */
 const RIV_SEA_K = 1.6;
+/** 47.16 診斷：?seadbg=1／2（-1＝不作用） */
+const SEA_DBG = (() => { const m = typeof location !== 'undefined' ? /[?&]seadbg=(\d)/.exec(location.search) : null; return m ? +m[1] : -1; })();
+/** 47.16 診斷：?seafloor=0／2（-1＝不作用） */
+const SEAFLOOR_DBG = (() => { const m = typeof location !== 'undefined' ? /[?&]seafloor=(\d)/.exec(location.search) : null; return m ? +m[1] : -1; })();
 /** 47.13 診斷（海面明暗交界查證用）：?seacs=0、?csdbg=N */
 const CS_URL = (() => { const q = typeof location !== 'undefined' ? location.search : ''; const m = /[?&]csdbg=(\d)/.exec(q); return { k0: /[?&]seacs=0(?:&|$)/.test(q), dbg: m ? +m[1] : -1 }; })();
 
@@ -964,6 +968,7 @@ export class WorldView {
           #ifdef SEA_FAR_GLINT
           gl_FragColor.rgb += seaFarGlint * (1.0 - 0.55 * hz);
           #endif
+          ${SEA_DBG === 1 ? 'gl_FragColor.rgb = reflectionSample;' : SEA_DBG === 2 ? 'gl_FragColor.rgb = vec3(seaSunK, seaCs, 0.0);' : ''}      // 47.16 診斷 ?seadbg=1 只畫倒影貼圖、=2 紅＝seaSunK 綠＝雲影係數
         }
         #include <fog_fragment>`);
       mat.uniforms.uHzCol = FX_CLOUD.uHazeCol; mat.uniforms.uHzRange = FX_CLOUD.uHazeRange;
@@ -1395,6 +1400,7 @@ export class WorldView {
           if (uD3Lamp > 0.0) d3Lp.xyz += vec3(1.0, 0.92, 0.8) * d3CranePool(vTerW.xz) * 0.8 * uD3Lamp;      // 45.45（導演：港口吊車也有很大的光源）
           #else
           if (uHMx.w > 0.0 && length(vViewPosition) < ${COAST_NEAR.toFixed(1)} && hmVis(hmRaw(vTerW.xz)) < 0.5) discard;      // 逐像素的海岸線：這裡是海
+          ${SEAFLOOR_DBG === 0 ? 'if (vTerW.y < 0.0) discard;' : SEAFLOOR_DBG === 2 ? 'if (vTerW.y < 0.0) { gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0); return; }' : ''}      // 47.16 診斷 ?seafloor=0 海平面以下的地形不畫、=2 塗洋紅（查第一關海面綠灰色塊）
           #endif
         `).replace('#include <map_fragment>', `#include <map_fragment>
         {
