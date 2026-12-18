@@ -423,7 +423,7 @@ export class Screens {
     const r = this.g.roster, d = defaultRoster();
     const m2 = r.settings.mission === 'D02';      // 第 42 版：第二關（Stingray）用自己的兩波護航機與出發高度 26,000 ft
     r.waves = m2 ? mission2Waves() : d.waves; r.settings.story = true;
-    r.settings.altitude = m2 ? Math.round(12500 * 0.3048) : d.settings.altitude; r.settings.startDistanceKm = d.settings.startDistanceKm;      // 第 44.58 版：第二關出發高度 12,500 ft（陰雨雲頂 11,000 ft 之上；原本 15,000 ft）（44.23 修正：註解吃掉了後面的出發距離）
+    r.settings.altitude = m2 ? Math.round(20000 * 0.3048) : d.settings.altitude;      /* 47.15（導演：「敵機跟raven 1也在 20000ft」）：第二關 12,500 → 20,000 ft */ r.settings.startDistanceKm = d.settings.startDistanceKm;      // 第 44.58 版：第二關出發高度 12,500 ft（陰雨雲頂 11,000 ft 之上；原本 15,000 ft）（44.23 修正：註解吃掉了後面的出發距離）
     r.settings.nextWaveRemain = d.settings.nextWaveRemain; r.settings.waveInterval = d.settings.waveInterval;
     if (!r.allies.some((a) => a.slot === this.pfSel)) this.pfSel = 'player';
   }

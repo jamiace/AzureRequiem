@@ -118,8 +118,8 @@ const _q2 = new THREE.Quaternion();
 const _tq = new THREE.Quaternion(), _tq2 = new THREE.Quaternion(), _tv = new THREE.Vector3(), _TZ = new THREE.Vector3(0, 0, 1);
 /** 第 44.58 版（使用者指定：第二關就用陰雨天氣本身，不另外假設雲海）：尾流貼在目前天氣實際的雲頂（公尺，主程式每幀填入：
  *   體積雲模式＝體積雲主雲層的雲頂，陰雨 20,000 ft（47.12 前 11,000 ft）；一般立體雲模式＝立體雲的雲層頂）。原本固定 13,500／14,000 ft */
-/** 47.14（導演指定）：ANZU 尾流高度維持 11,000 ft，不跟雲頂（47.12 把陰雨雲頂拉到 20,000 ft 時尾流被一起抬高） */
-export const WAKE_TOP_FIXED = 11000 * 0.3048;
+/** 47.15（導演 12-18：「主角，anzu，anzu尾流，都在20000ft」）：ANZU 尾流高度固定 20,000 ft，不跟雲頂（陰雨雲頂 25,000 ft）。47.14 是 11,000 ft */
+export const WAKE_TOP_FIXED = 20000 * 0.3048;
 export const WAKE_TOP = { value: WAKE_TOP_FIXED };
 const wakeY = () => WAKE_TOP.value + 12;
 

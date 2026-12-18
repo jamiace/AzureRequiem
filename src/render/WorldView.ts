@@ -554,6 +554,8 @@ function addCloudShadow(mat: THREE.Material) {
 
 /** 46.50：海面畫的大河的河水色亮度（對照內陸水面網格的河水色在畫面上調） */
 const RIV_SEA_K = 1.6;
+/** 47.15：體積雲模式下雨的顯示上限用的雲頂高度（公尺）＝47.11 的陰雨雲頂 11,000 ft（47.12 雲頂拉到 20,000 ft，雨不跟） */
+const RAIN_TOP_VOL = 11000 * 0.3048;
 export class WorldView {
   scene = new THREE.Scene();
   // 第 41.35 版：three.js 每次 render() 都會把整個場景（一千五百多個物件）的世界矩陣重算一遍；體積雲模式一幀畫十幾次，
@@ -2639,7 +2641,7 @@ export class WorldView {
       // 體積雲：雲與大氣透視在後製管線裡算，這裡不加霧
       const fog = this.scene.fog as THREE.Fog; fog.near = 9e8; fog.far = 1e9; this.cloudDens = 0;
       const wv = this.weather;
-      if (wv) this.rain.amount = wv.rain * (1 - clamp((cam.position.y - ((this.volTop || this.clouds.layerTop) - 100)) / 150, 0, 1));      // 第 42.16 版（審查）：體積雲的雲頂和一般雲不同，雨在體積雲的雲頂以上停（原本雲上 300 m 還有雨）
+      if (wv) this.rain.amount = wv.rain * (1 - clamp((cam.position.y - ((this.volumetric ? RAIN_TOP_VOL : (this.volTop || this.clouds.layerTop)) - 100)) / 150, 0, 1));      // 47.15（導演：47.12 只搬雲，其他不動）：體積雲模式雨的上限固定在 47.11 的陰雨雲頂 11,000 ft（減 100 m），不跟 20,000 ft 的雲頂；一般立體雲照舊      // 第 42.16 版（審查）：體積雲的雲頂和一般雲不同，雨在體積雲的雲頂以上停（原本雲上 300 m 還有雨）
       this.rain.update(cam, vel, dt);
       const tile0 = 900000 / 3214;
       this.sea.position.set(Math.round(cam.position.x / tile0) * tile0, 0, Math.round(cam.position.z / tile0) * tile0);
