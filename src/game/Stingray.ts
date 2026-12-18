@@ -201,7 +201,8 @@ export class StingrayDirector {
   tyrantWave = -1;
   assistChance = 0;
   get firstWaveAt() { return 9999; }
-  get startAltitude() { return 12500 * 0.3048; }      // 第 44.58 版（使用者指定）：出發高度 12,500 ft（陰雨雲頂 11,000 ft 上方 1,500 ft；原本 15,000 ft）
+  get startAltitude() { return 20000 * 0.3048; }      // 47.14（導演指定）：主角們的起始位置 20,000 ft，其他不變（settings.altitude 12,500 ft、打 Boss 的搬位都不動）
+  // 原本：get startAltitude() { return 12500 * 0.3048; }      // 第 44.58 版（使用者指定）：出發高度 12,500 ft（陰雨雲頂 11,000 ft 上方 1,500 ft；原本 15,000 ft）
   /** 第 42.12 版（使用者指定）：進入最後階段時先鎖血，至少 10 秒本體 HP 不會降低 */
   p4LockUntil = -1;
   /**
