@@ -19,7 +19,9 @@ uniform vec2 uFlatJe;
 uniform vec2 uFlatJn;
 float gCamH = 0.0;
 vec3 flatW(const vec3 p) { return (ecefToWorldMatrix * vec4(p - altitudeCorrection, 1.0)).xyz; }
-float flatH(const vec3 p) { return flatW(p).y; }
+uniform float uAzBend;      // 診斷 ?azbend=1（12-18 第二關白線，預設關）：雲的高度照「離鏡頭的水平距離」往下彎（d²／2R，和真實地球一樣），近處幾乎不變
+uniform vec3 uAzCamW;       // 鏡頭的遊戲世界座標（azbend 用）
+float flatH(const vec3 p) { vec3 w = flatW(p); vec2 q = w.xz - uAzCamW.xz; return w.y + uAzBend * dot(q, q) / (2.0 * bottomRadius); }
 vec3 flatUpDir() { return normalize(worldToECEFMatrix[1].xyz); }
 vec3 flatAtm(const vec3 p) { return flatUpDir() * (bottomRadius + max(flatH(p), 0.0)); }
 vec2 flatUv(const vec3 p) { vec3 w = flatW(p); return uFlatUv0 + uFlatJe * w.x - uFlatJn * w.z; }
@@ -417,7 +419,9 @@ export const LIMB_ATM = { uAzLimb: { value: 0 } };
 export const CHORD_ATM = { uAzChord: { value: 0 } };
 /** 47.17：平面單次散射補正（天氣參數 flatSS，只有陰雨天開；第二關雲海上方白線）。雲、天空、大氣透視共用同一個 */
 export const FLATSS_ATM = { uAzFlatSS: { value: 0 } };
-export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM };
+/** 診斷 ?azbend=1：雲層照離鏡頭的水平距離往下彎（預設關；第二關白線選項）。uAzCamW 每格更新 */
+export const BEND_GEOM = { uAzBend: { value: typeof location !== 'undefined' && /[?&]azbend=1(?:&|$)/.test(location.search) ? 1 : 0 }, uAzCamW: { value: new THREE.Vector3() } };
+export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM, ...BEND_GEOM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {
   const o = new THREE.Vector3().setFromMatrixPosition(toECEF);

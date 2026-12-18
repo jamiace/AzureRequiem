@@ -20,7 +20,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
-import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, patchCloudDebug } from './flatWorld';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, BEND_GEOM, patchCloudDebug } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -2279,6 +2279,7 @@ void main() {
     // 45.58：隧道裡的明暗適應（出口過曝、出洞後慢慢恢復）：全畫面曝光乘上適應倍數
     if (this.toneFx) this.toneFx.uniforms.get('exposure')!.value = this.exposure * TUN_ADAPT.k;      // 倍數由主迴圈依真實時間更新（遊戲暫停、空拍機也會適應）
     this.forceIterations();
+    if (BEND_GEOM.uAzBend.value) cam.getWorldPosition(BEND_GEOM.uAzCamW.value);      // 診斷 ?azbend=1
     if (this.frame++ % 2 === 0) this.adopt();      // 戰鬥中才出現的東西（新一波敵機的尾焰等）也要歸到特效圖層
     // 第 41.25 版：雲影。地面與海面的著色器直接讀體積雲算好的陰影圖（上一格的圖配上一格的矩陣）
     SHADOW_DIR.world.copy(SHADOW_DIR.on ? CLOUD_SH.uCsSun.value : this.sun); SHADOW_DIR.uShadowDirE.value.copy(SHADOW_DIR.world).transformDirection(this.toECEF);      // 第 45.24 版
