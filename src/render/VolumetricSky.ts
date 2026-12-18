@@ -1399,6 +1399,20 @@ void temporalUpscale(`);
           const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
           if (m.fragmentShader.includes(rs)) m.fragmentShader = m.fragmentShader.replace(rs, rs + '\n  rayDistanceToScene = 0.0;');
         }
+        // 12-18 診斷 ?cloudscenedbg=1（不給導演看）：夜間 30,000 ft 雲面的方塊格紋在 ?cloudscene=0 時消失，表示雲的光線被「場景深度」提早截斷。
+        //   這裡把「場景深度換算回來的那一點」的高度畫出來：高於海平面 30 m 以上的像素整格塗成紅（低）→黃（約 10 km），
+        //   雲沒被截斷、或截在海面上的照常畫。用來分辨是場景裡真的有東西擋在雲前面，還是深度換算錯了
+        if (/[?&]cloudscenedbg=[12](?:&|$)/.test(location.search)) {      // =2：所有被場景截斷的像素都畫（紅＝高於 30 m；綠＝高度/10 km；藍＝低於海平面的深度/10 km）
+          const rs = '  float rayDistanceToScene = getRayDistanceToScene(rayDirection, sceneViewZ);';
+          if (m.fragmentShader.includes(rs)) m.fragmentShader = m.fragmentShader.replace(rs, rs + `
+  if (rayDistanceToScene > 0.0) { const bool AZ_SDBG_ALL = ${/[?&]cloudscenedbg=2(?:&|$)/.test(location.search)}; float azSH = flatH(cameraPosition + rayDirection * rayDistanceToScene);
+    if (azSH > 30.0 || AZ_SDBG_ALL) { outputColor = vec4(azSH > 30.0 ? 1.0 : 0.0, clamp(azSH / 10000.0, 0.0, 1.0), clamp(-azSH / 10000.0, 0.0, 1.0), 1.0); outputDepthVelocity = vec4(0.0);
+#ifdef SHADOW_LENGTH
+      outputShadowLength = 0.0;
+#endif
+      return; } }`);
+          // 雲影的著色器沒有這一行，不用警告
+        }
         // 雲型 v2【提案】：細節侵蝕（「頂部蓬鬆、底部絲狀」）原本照整個雲層（雲底到 towerFt）的高度比例算，
         //   一般高度的積雲全落在下面 40%，整朵都是同一種質感。改照「這朵雲自己」的高度比例算：每朵雲都是底部絲狀、頂部花椰菜
         if (m.fragmentShader.includes(DETAIL_HF)) m.fragmentShader = m.fragmentShader.replace(DETAIL_HF, 'remapClamped(V2SEL(weather.heightFraction, vec4(gCloudHF, weather.heightFraction.yzw)), vec4(V2SEL(0.2, 0.45)), vec4(V2SEL(0.4, 0.85)))');
