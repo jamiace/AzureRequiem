@@ -139,7 +139,7 @@ export function installCloudView(g: any) {
     if (stage === 'compile') {
       const { total, done } = progs();
       setPct(15 + 80 * (total ? done / total : 0));
-      status = `雲準備中：背景編譯雲的著色器 ${khr ? done : '?'}／${total}　${sec} 秒（ROG 實測約 1 分鐘，可以先飛）`;
+      status = `雲準備中：背景編譯雲的著色器 ${khr ? done : '?'}／${total}　${sec} 秒（ROG 實測約 13 秒，可以先飛）`;
       if (compileDone && (!khr || done >= total)) { stage = 'draw'; drawT = performance.now(); }
       return;
     }
@@ -147,7 +147,7 @@ export function installCloudView(g: any) {
     // 診斷 ?cvdelay=秒：編完後先等幾秒才畫第一格（推測第一格那 35～40 秒是顯示卡驅動程式在背景把雲的著色器轉成顯示卡指令，等夠久就不必在第一格硬等；未證實）
     const el = (performance.now() - drawT) / 1000, wait = Math.max(0, CV_DELAY - el);
     status = wait > 0 ? `雲準備中：等顯示卡驅動程式準備著色器，還有 ${Math.ceil(wait)} 秒（${sec} 秒）`
-      : `雲準備好了，馬上換上：換版本後第一次開，畫面可能會停住一段時間，請不要關掉　${sec} 秒`;
+      : `雲準備好了，馬上換上：換版本後第一次開，畫面會停住約 10 秒（ROG 實測 8 秒），請不要關掉　${sec} 秒`;
     if (wait <= 0 && el >= CV_DELAY + 0.75) { setPct(99); g.cloudVolGo = true; }      // 先讓這行字確實畫出來（約 0.75 秒）再開始畫雲
   };
 
@@ -228,7 +228,8 @@ export function installCloudView(g: any) {
     ];
     if (help) lines.push('', 'W/S 前後　A/D 平移　E/Q 升降　方向鍵或滑鼠轉視角（點畫面鎖定，Esc 解除）　V 速度段　Shift ×4',
       `N 正前方 ${NUKE_KM} km 引爆核彈　= 樣貌自動輪換　H 隱藏說明`, '固定樣貌：', moodKeys);
-    if (status) lines.unshift(status, '');
+    // 12-18 ROG：編譯中視窗被蓋住在背景，預覽器 2 次都被 GPU 看門狗殺（前景 16 次都正常）
+    if (status) lines.unshift(status, '', ...(/^雲準備/.test(status) ? ['編譯時請保持這個視窗在前景（被蓋住或切走會讓顯示卡卡住）', ''] : []));
     box.textContent = lines.join('\n');
     if (!ready) bar.style.top = (box.offsetTop + box.offsetHeight + 8) + 'px';
   };
