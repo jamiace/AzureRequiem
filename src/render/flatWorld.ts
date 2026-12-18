@@ -255,6 +255,65 @@ float flatHA(const vec3 pLen) { return dot((pLen - vGeometryAltitudeCorrection) 
   s = s.replace(geo, `{ float gA = geometricErrorCorrectionAmount; vec3 gU = flatUpDir();
     positionECEF -= gU * (flatHA(positionECEF) * METER_TO_LENGTH_UNIT * gA);
     normalECEF = mix(normalECEF, gU, gA); }`);
+  if (!/[?&]farsea=0(?:&|$)/.test(typeof location !== 'undefined' ? location.search : '')) s = addFarSea(s);
+  return s;
+}
+
+/**
+ * 47.12（3.7 回歸對照 D03B／D03A 地平線褐色帶、30,000 ft 雲帶下緣硬邊）：海面接到地平線。
+ *   原因：遊戲鏡頭只畫到 130 公里（CameraController 的 far），130 公里外的海面被裁掉。那裡沒有東西，大氣只算「空氣、地面是黑的」，
+ *   所以 130 公里處到地平線之間是一條只有空氣顏色的帶子（往下約 atan(高度 / 130 km)：10,000 ft 約 1.3°、30,000 ft 約 4°）。
+ *   球面時地平線本來就在 130 公里左右（10,000 ft 約 197 km），中間只剩一兩個像素；平面之後地平線在無限遠，帶子就露出來了。
+ *   做法：往下看、沒有畫到任何東西、而且視線碰到海平面的距離超過鏡頭可畫範圍的這些像素，
+ *   拿同一直行裡「海面被裁掉之前最後一段」（鏡頭可畫範圍的 95%）的海面顏色，當作更遠的海面，
+ *   再照這一點真正的距離算空氣（和畫到的物體同一個函式），所以 130 公里處前後接得起來，越遠越融進地平線的天色。
+ *   那一點沒畫到東西就維持原本。限制：那一點若剛好是島、山或飛機，這一直行往上會延續它的顏色。?farsea=0 回原本。
+ */
+function addFarSea(src: string): string {
+  let s = src;
+  const head = 'void mainImage(const vec4 inputColor, const vec2 uv, out vec4 outputColor) {';
+  const sky = /if \(depth >= 1\.0 - 1e-8\) \{\s*#ifdef SKY/;
+  if (!s.includes(head) || !sky.test(s) || !s.includes('void applyTransmittanceInscatter(')) { console.warn('平面世界：找不到天空分支，遠方海面不接到地平線'); return src; }
+  const blast = s.includes('vec3 blastSky(') ? 'radiance += blastSky(inverseViewMatrix[3].xyz, ray) * 0.32 / uNightExposure;' : '';
+  const fn = `
+// 遠方海面（見 flatWorld.ts addFarSea）
+bool flatFarSea(const vec2 uv, const vec3 rayDirection, const float shadowLength, out vec3 radiance) {
+  vec3 ray = normalize(transpose(mat3(worldToECEFMatrix)) * rayDirection);
+  float camY = inverseViewMatrix[3].y;
+  if (ray.y > -1e-7 || camY <= 0.0) return false;
+  // 可畫範圍用每幀更新的投影矩陣算（後製效果的 cameraFar 只在建立時抄一次，自由視角改 far 之後不會跟著變）
+  float pfar = projectionMatrix[3][2] / (projectionMatrix[2][2] + 1.0);
+  float zf = pfar * 0.95;
+  float t = min(camY / -ray.y, 1e9);
+  if (t * dot(ray, -inverseViewMatrix[2].xyz) < zf) return false;      // 海平面在可畫範圍內：那是真的沒畫到東西（洞），不補
+  // 同一直行（螢幕 x 相同）裡，海平面上深度＝zf 的那一點的螢幕位置
+  vec2 ndc = uv * 2.0 - 1.0;
+  float sx = (ndc.x + projectionMatrix[2][0]) / projectionMatrix[0][0];
+  float a = inverseViewMatrix[0].y, b = inverseViewMatrix[1].y, c = inverseViewMatrix[2].y;
+  if (abs(b) < 1e-3) return false;
+  float sy = (-camY / zf - a * sx + c) / b;
+  vec2 e = vec2(uv.x, (sy * projectionMatrix[1][1] - projectionMatrix[2][1]) * 0.5 + 0.5);
+  e = (floor(e * resolution) + 0.5) / resolution;
+  if (e.y < 0.0 || e.y > 1.0) return false;
+  // 那一點要有畫到東西（深度緩衝在一百公里外的精度只剩幾十公里，不能再用深度判斷是不是海平面）
+  if (readDepthValue(depthBuffer, e) >= 1.0 - 1e-8) return false;
+  radiance = texture(inputBuffer, e).rgb * sceneRadianceScale;
+  vec3 positionECEF = (worldToECEFMatrix * vec4(inverseViewMatrix[3].xyz + ray * t, 1.0)).xyz * METER_TO_LENGTH_UNIT + vGeometryAltitudeCorrection;
+  applyTransmittanceInscatter(positionECEF, shadowLength, radiance);
+  ${blast}
+  return true;
+}
+`;
+  s = s.replace(head, '#if defined(TRANSMITTANCE) || defined(INSCATTER)\n' + fn + '#endif\n' + head);
+  s = s.replace(sky, (m) => m.replace('{', `{
+    #if defined(TRANSMITTANCE) || defined(INSCATTER)
+    { vec3 fsL; if (flatFarSea(uv, normalize(vRayDirection), shadowLength, fsL)) { outputColor = vec4(fsL, 1.0);
+      #ifdef HAS_OVERLAY
+      outputColor.rgb = outputColor.rgb * (1.0 - overlay.a) + overlay.rgb;
+      #endif
+      return; } }
+    #endif
+`));
   return s;
 }
 

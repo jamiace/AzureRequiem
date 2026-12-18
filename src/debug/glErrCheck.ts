@@ -17,12 +17,16 @@ if (ON && typeof window !== 'undefined') {
     const oTi = P.texImage2D; P.texImage2D = function (this: any, ...a: any[]) { const tx = bound.get(this); if (tx && a[0] === 0x0DE1 && a[1] === 0 && typeof a[3] === 'number' && typeof a[4] === 'number' && a.length >= 8) sizes.set(tx, `image ${a[3]}x${a[4]} fmt0x${(+a[2]).toString(16)}`); return oTi.apply(this, a); };
     const oCp = P.copyTexSubImage2D;
     P.copyTexSubImage2D = function (this: any, ...a: any[]) {
+      // 12-18 第二版：先把之前別的呼叫留下的錯誤清掉並分開印（getError 會回報「上次查詢以後」任何呼叫的錯誤，第一版分不出來）；
+      //   目的貼圖改用 getParameter(TEXTURE_BINDING_2D) 問顯示卡「現在這個貼圖單元真正綁的是哪張」（three 有綁定快取，第一版記的最後一次 bindTexture 可能不是它）
+      const e0 = this.getError();
+      if (e0 && n < 8) { n++; console.warn(`[glerr] copyTexSubImage2D 之前就有錯誤 0x${e0.toString(16)}（不是這次複製造成的）`, new Error().stack); }
       const r = oCp.apply(this, a);
       const e = this.getError();
       if (e && n < 8) {
         n++;
-        const tx = bound.get(this);
-        console.warn(`[glerr] copyTexSubImage2D 錯誤 0x${e.toString(16)}：level ${a[1]} 目的偏移 ${a[2]},${a[3]} 來源 ${a[4]},${a[5]} 大小 ${a[6]}x${a[7]}；畫面緩衝 ${this.drawingBufferWidth}x${this.drawingBufferHeight}；目的貼圖 ${tx ? sizes.get(tx) || '沒看到配置' : '沒綁'}；讀取畫面 ${this.getParameter(0x8CAA) ? '暫存畫面' : '螢幕'}`, new Error().stack);
+        const tx = this.getParameter(0x8069), unit = this.getParameter(0x84E0) - 0x84C0;
+        console.warn(`[glerr] copyTexSubImage2D 錯誤 0x${e.toString(16)}：level ${a[1]} 目的偏移 ${a[2]},${a[3]} 來源 ${a[4]},${a[5]} 大小 ${a[6]}x${a[7]}；畫面緩衝 ${this.drawingBufferWidth}x${this.drawingBufferHeight}；貼圖單元 ${unit} 真正綁的貼圖 ${tx ? sizes.get(tx) || '沒看到配置' : '沒綁'}；讀取畫面 ${this.getParameter(0x8CAA) ? '暫存畫面' : '螢幕'}`, new Error().stack);
       }
       return r;
     };
