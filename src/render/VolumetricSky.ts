@@ -114,7 +114,7 @@ export interface VolWeather {
   tower?: number; b3?: number; sunK?: number; cirrusExp?: number; alt?: number;
   /** 47.17（導演 12-18 第二關雲海上方地平線白線）：1＝往上的天空從球面地平線（＋AZ_LIMB_EPS）開始查，和往下貼地平線的雲海接起來（見 flatWorld LIMB_ATM）。【診斷中，預設全關】只用 ?azlimb=1 試 */
   limbSky?: number;
-  /** 47.17（導演 12-18 第二關雲海上方白線）：1＝雲的大氣透視查表用等長等高的射線與它自己的透射率（見 flatWorld CHORD_ATM）。只有陰雨天開（各關互不影響） */
+  /** 47.17（導演 12-18 第二關雲海上方白線）：1＝雲的大氣透視查表用等長等高的射線與它自己的透射率（見 flatWorld CHORD_ATM）。【診斷中，預設全關；ROG 12-18 實測白線變寬變亮】只用 ?azchord=1 試 */
   chordAtm?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
@@ -231,7 +231,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], chordAtm: 1 },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0] },
 };
 
 /**
@@ -1770,7 +1770,7 @@ void temporalUpscale(`);
       //   g：主雲層之上一層零星、較厚的高積雲（約比一般雲頂高 1.5 公里，厚約 600 公尺，天氣圖 g 通道本身就很稀疏，一塊一塊的）；
       //   b：最高處一層很薄、像紗一樣的卷雲（約 10.5 公里，厚 400 公尺，幾乎沒有立體形狀，只是一片片的薄紗）。都不投影、不參與雲山
       { channel: 'g', altitude: (w.topFt * FT) + 1500, height: CLOUD_V2 ? ALTO_H_V2 : 600, densityScale: w.density * 0.55 * (CLOUD_V2 ? ALTO_K_V2 : 1) * (w.alto ?? 1), shapeAmount: 1, shapeDetailAmount: 1, weatherExponent: 2.4, shapeAlteringBias: 0.35, coverageFilterWidth: 0.5, shadow: false },
-      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + (CLOUD_V2 ? CIRRUS_ABOVE_V2 : 900)), height: CLOUD_V2 ? 700 : 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1), shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: w.cirrusExp ?? 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
+      { channel: 'b', altitude: Math.max(10500, w.towerFt * FT + (CLOUD_V2 ? CIRRUS_ABOVE_V2 : 900)), height: CLOUD_V2 ? 700 : 400, densityScale: 0.004 * (CLOUD_V2 ? CIRRUS_K_V2 : 1) * (w.cirrus ?? 1) * (/[?&]nocirrus=1(?:&|$)/.test(location.search) ? 0 : 1),      /* 診斷 ?nocirrus=1：卷雲層關掉（第二關白線） */ shapeAmount: 0.4, shapeDetailAmount: 0, weatherExponent: w.cirrusExp ?? 2.2, shapeAlteringBias: 0.5, coverageFilterWidth: 0.5, shadow: false },
       { channel: 'a', altitude: 0, height: 0 },
     ]);
     c.coverage = w.coverage;
