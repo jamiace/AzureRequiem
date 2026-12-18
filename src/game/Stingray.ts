@@ -201,7 +201,8 @@ export class StingrayDirector {
   tyrantWave = -1;
   assistChance = 0;
   get firstWaveAt() { return 9999; }
-  get startAltitude() { return 12500 * 0.3048; }      // 第 44.58 版（使用者指定）：出發高度 12,500 ft（陰雨雲頂 11,000 ft 上方 1,500 ft；原本 15,000 ft）
+  get startAltitude() { return 20000 * 0.3048; }      // 47.14（導演指定）：主角們的起始位置 20,000 ft，其他不變（settings.altitude 12,500 ft、打 Boss 的搬位都不動）
+  // 原本：get startAltitude() { return 12500 * 0.3048; }      // 第 44.58 版（使用者指定）：出發高度 12,500 ft（陰雨雲頂 11,000 ft 上方 1,500 ft；原本 15,000 ft）
   /** 第 42.12 版（使用者指定）：進入最後階段時先鎖血，至少 10 秒本體 HP 不會降低 */
   p4LockUntil = -1;
   /**
@@ -524,7 +525,7 @@ export class StingrayDirector {
       // 叉畫在劇情裡雷達標出「最後位置」的那一點（lossPoint，見 markLost），不是她飛出地圖的地方（使用者指定）
       sim.rec.kill(sim, this.ravenLast, null, 'LOST'); this.ravenLast = null;
       const k = sim.rec.kills[sim.rec.kills.length - 1], L = this.lossPoint;
-      if (k && L) { k.x = L.x; k.y = 11500 * 0.3048; k.z = L.z; }
+      if (k && L) { k.x = L.x; k.y = 20000 * 0.3048; k.z = L.z; }      // 47.15：11,500 → 20,000 ft
       if (k) (k as any).hold = 360;      // 使用者指定：她的叉留 360 秒（其他擊墜 60 秒）
     }
   }
@@ -1033,7 +1034,7 @@ export class StingrayDirector {
         const gap = rv && drones.length ? Math.min(...drones.map((d) => d.pos.distanceTo(rv.pos))) : 1e9;
         if (rv && rv.active && !this.f.ravenPass && (gap < 6500 || t - T0.wave > 45) && this.once('rvCl')) {
           this.say('ravenClose', { ok: () => !this.f.ravenPass && !!this.raven && this.nearAlly(this.raven.pos) > 9000 && !this.engaged(w2Live(), 8000) });
-          this.ravenTo(0, 0, 14500, 300, () => pl.pos);
+          this.ravenTo(0, 0, 20000, 300, () => pl.pos);      // 47.15：14,500 → 20,000 ft
         }
         // 「前方無人機，八架左右」：我方離無人機 22 公里內才報；已經打起來（7 公里內）就略過
         if (drones.length && dronesNear() < 22000 && this.once('w2f')) {
@@ -1087,7 +1088,7 @@ export class StingrayDirector {
   /** 第 43.35 版：Spoiler 報出 RAVEN 1 的最後位置：標記失聯點、任務提示；ANZU 從這時才進地圖（在失聯點，之後慢慢轉向航向 095） */
   private markLost() {
     const L = this.lossPoint;
-    this.lostMark = new THREE.Vector3(L.x, 11500 * 0.3048, L.z);
+    this.lostMark = new THREE.Vector3(L.x, 20000 * 0.3048, L.z);      // 47.15：11,500 → 20,000 ft
     this.objective('INVESTIGATE', '前往 RAVEN 1 最後回報的位置');
     const W = this.wd, h = Math.atan2(Math.sin(160 * DEG), -Math.cos(160 * DEG));
     if (this.anzuScript === 'hold') { W.h = h; W.x = L.x; W.z = L.z; W.init = true; W.tw = 0; W.guard = 0; this.anzuScript = 'east'; }
@@ -1107,8 +1108,8 @@ export class StingrayDirector {
     const pl = this.sim.player;
     const x = D02_POS.chase.x, z = D02_POS.chase.z;
     const head = (Math.atan2(pl.pos.x - x, -(pl.pos.z - z)) / DEG + 360) % 360;
-    this.spawnRaven(x, z, 30000, head);
-    this.ravenTo(0, 0, 30000, 300, () => pl.pos);      // 加速脫離（300 m/s；無人機 330 m/s，慢慢追上）
+    this.spawnRaven(x, z, 20000, head);      // 47.15（導演：raven 1 在 20000ft）：30,000 → 20,000 ft
+    this.ravenTo(0, 0, 20000, 300, () => pl.pos);      // 加速脫離（300 m/s；無人機 330 m/s，慢慢追上）
     this.startWave(1);
   }
   /** 第 43.29 版：RAVEN 1 的失聯點（使用者在地圖上標的位置 4）與 ANZU 從北方飛進來的航線 */
@@ -1307,13 +1308,13 @@ export class StingrayDirector {
       case 'raven': return { mode: 'go', pos: { x: this.lossPoint.x - 15000, y: alt, z: this.lossPoint.z + 22000 }, radius: 5000, note: 'HOLD NORTH' };      // 失聯點西南方 27 km（不在 ANZU 飛進來的航線上）
       case 'search': {
         const lm = this.lostMark;
-        if (this.sub === 'travel' && lm) { const k = Math.max(0, 1 - 1500 / Math.max(1, Math.hypot(lm.x, lm.z))); return { mode: 'go', pos: { x: lm.x * k, y: 11500 * 0.3048, z: lm.z * k }, radius: 1500, note: 'TO RAVEN 1 LAST POSITION' }; }      // 第 43.28 版：失聯點靠近邊界，目標點往中央收 1.5 km
+        if (this.sub === 'travel' && lm) { const k = Math.max(0, 1 - 1500 / Math.max(1, Math.hypot(lm.x, lm.z))); return { mode: 'go', pos: { x: lm.x * k, y: 20000 * 0.3048, z: lm.z * k }, radius: 1500, note: 'TO RAVEN 1 LAST POSITION' }; }      // 第 43.28 版：失聯點靠近邊界，目標點往中央收 1.5 km
         if (this.sub === 'search' && lm) {
           // 以失聯點為中心、半徑逐漸放大的螺旋搜索；30 秒後順著 Spoiler 給的線索（雷達漣漪、航跡）往 ANZU 那邊靠
           const st = t - (this.t0.search ?? t);
           if (st > 30) return { mode: 'shadow', pos: behind(4500, 400), vel, note: 'SEARCH: FOLLOW SPOILER CUE' };
           const a = st * 0.12, r = 2000 + st * 120;
-          return { mode: 'go', pos: { x: lm.x + Math.sin(a) * r, y: 11500 * 0.3048, z: lm.z - Math.cos(a) * r }, radius: 400, note: 'SEARCH PATTERN' };
+          return { mode: 'go', pos: { x: lm.x + Math.sin(a) * r, y: 20000 * 0.3048, z: lm.z - Math.cos(a) * r }, radius: 400, note: 'SEARCH PATTERN' };
         }
         if (this.sub === 'trails' || this.sub === 'ident') return { mode: 'shadow', pos: behind(this.sub === 'ident' ? 1800 : this.f.trailsSaid ? 3000 : 8000, 400), vel, note: this.sub === 'ident' ? 'STAND BY' : this.f.trailsSaid ? 'APPROACH TRAILS' : 'OBSERVE TRAILS' };      // 第 44.31 版：尾雲那段講完 → 接近到 3 km（看見玻璃）
         if (this.sub === 'approach') return { mode: 'shadow', pos: behind(this.f.g3 ? 1100 : 2400, 250), vel, note: 'APPROACH' };
@@ -1467,7 +1468,7 @@ export class StingrayDirector {
     let c: THREE.Vector3, head: number;
     // 第 43.29 版（使用者在地圖上標的位置 1）：第一波在西南角（-43.5, +43） km；航向朝玩家（往北）。對應台詞 02001C「西南邊界附近」
     if (i === 0) {
-      c = new THREE.Vector3(D02_POS.wave1.x, pl.pos.y + 200, D02_POS.wave1.z);
+      c = new THREE.Vector3(D02_POS.wave1.x, 20000 * 0.3048, D02_POS.wave1.z);      // 47.15（導演：敵機在 20000ft）：原本玩家高度 +200 m
       head = (Math.atan2(pl.pos.x - c.x, -(pl.pos.z - c.z)) / DEG + 360) % 360;
       this.w1c.copy(c);
     }
@@ -1476,10 +1477,10 @@ export class StingrayDirector {
       const rv = this.raven ? this.raven.pos : new THREE.Vector3(30000, pl.pos.y, -58000);
       head = (Math.atan2(pl.pos.x - rv.x, -(pl.pos.z - rv.z)) / DEG + 360) % 360;
       const back = _v.set(-Math.sin(head * DEG), 0, Math.cos(head * DEG));      // 往後（離我方更遠）
-      const ud = rv.clone().addScaledVector(back, 8000); ud.y = Math.max(4600, rv.y - 600);
+      const ud = rv.clone().addScaledVector(back, 8000); ud.y = 20000 * 0.3048;      // 47.15：原本 RAVEN 1 高度 -600 m
       this.spawnUavs(8, ud, head, 90);
       // 第 45.03 版（使用者指定）：無人機在前；Su-35／Su-30 在無人機群後方 50,000 ft（15.24 km）待命，我方跟無人機接戰之後才加入
-      c = ud.clone().addScaledVector(back, HOLD_BACK); c.y = pl.pos.y + 300;
+      c = ud.clone().addScaledVector(back, HOLD_BACK); c.y = 20000 * 0.3048;      // 47.15：原本玩家高度 +300 m
     }
     const list = sim.spawnWave(i, c, head);
     if (i === 1) for (const a of list) { (a as any).holdBack = true; a.target = null; }

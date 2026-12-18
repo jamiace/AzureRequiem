@@ -297,6 +297,11 @@ export const TuningStore = {
           for (const k of Object.keys(o.aircraft || {})) if (k !== 'UAV') for (const f of ['maxSpeed', 'maxSpeedSL', 'milSpeed', 'milSpeedSL', 'cruiseSpeed', 'minControllableSpeed', 'acceleration', 'afterburnerThrust']) delete o.aircraft[k][f];
           localStorage.setItem(KEY, JSON.stringify(o)); localStorage.setItem('azr.tuning.s2ver', '17');
         }
+        if (+(localStorage.getItem('azr.tuning.s2ver') || 0) < 18) {
+          const bd = o.stingray && o.stingray.body;
+          if (bd) { delete bd['path.alt']; delete bd['path.bossAlt']; }      // 47.15（導演指定）：ANZU 搜索、Boss 戰都 20,000 ft，蓋過瀏覽器裡存的舊值（只升級一次）
+          localStorage.setItem(KEY, JSON.stringify(o)); localStorage.setItem('azr.tuning.s2ver', '18');
+        }
         applyTuning(settings, o);
       }
     } catch { /* 忽略 */ }

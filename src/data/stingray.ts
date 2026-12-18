@@ -119,7 +119,8 @@ export const STINGRAY = {
   search: { rippleGap: [6, 8], rippleLife: 1.5, jitter: 1500 * FT, relay: [0.4, 0.6], resync: [0, 0.8], jamGap: [22, 34], jamSec: 4, eyeR: 10000 * FT, confirmDist: 6000 * FT, confirmDeg: 4.5, confirmSec: 2, nearFt: 20000 },
   base: { startKm: 500, stepKm: 5 },      // 距基地防空區：搜索開始時 90 公里，以巡航速度逼近；每 5 公里播報一次
   /** 航線：戰場東北方的一個大圓（故事上它一路飛向基地；距離另外計算） */
-  path: { cx: 24000, cz: -24000, r: 14000, alt: 10800 * 0.3048, bossAlt: 13900 * 0.3048 },      // 第 44.58 版（使用者指定）：陰雨雲頂 11,000 ft，搜索 10,800 ft、Boss 戰 13,900 ft（原本 13,300／16,400 ft，配合舊的 13,500 ft 雲海）      // 第 42.14 版：航線改成漫遊（見 Stingray.ts 的 WANDER）；cx、cz、r 已不使用
+  path: { cx: 24000, cz: -24000, r: 14000, alt: 20000 * 0.3048, bossAlt: 20000 * 0.3048 },      // 47.15（導演 12-18：「主角，anzu，anzu尾流，都在20000ft」「敵機跟raven 1也在 20000ft」）：ANZU 搜索與 Boss 戰都 20,000 ft（原本 10,800／13,900 ft）
+       // 第 44.58 版（使用者指定）：陰雨雲頂 11,000 ft，搜索 10,800 ft、Boss 戰 13,900 ft（原本 13,300／16,400 ft，配合舊的 13,500 ft 雲海）      // 第 42.14 版：航線改成漫遊（見 Stingray.ts 的 WANDER）；cx、cz、r 已不使用
 };
 
 /** UAV（KITE 07）：小型無人戰鬥機。不在機體清單裡（編成畫面選不到），由第二關的導演直接生成 */

@@ -1,7 +1,7 @@
 import { NUKE_SCARS } from './world/nukeCrater';
 import { initKtx2 } from './render/ktx2Tex';
 import { ModelPreview } from './ui/ModelPreview';
-import { WAKE_TOP } from './render/StingrayView';
+import { WAKE_TOP, WAKE_TOP_FIXED } from './render/StingrayView';
 import { PERF } from './core/Perf';
 import { STALL } from './core/StallWatch';
 import { perfRun } from './world/perfLog';
@@ -2425,7 +2425,9 @@ class Game implements GameApi {
       }
       const cineCam = !!sim && (!!sim.cine || !!sim.s2?.crashCameraActive);
       const rainVel = cineCam && this.mode === 'playing' ? this._camVel : sim && this.mode === 'playing' && sim.player.alive ? sim.player.state.vel : null;
-      WAKE_TOP.value = this.world.cloudTop || WAKE_TOP.value;      // 第 44.58 版：ANZU 的雲頂尾流貼在實際的雲頂
+      // 47.14（導演 12-18：「你怎麼把anzu的軌跡也拉到20000ft高度了????」）：47.12 只搬雲（陰雨雲頂 11,000 → 20,000 ft），ANZU 尾流不跟。
+      //   體積雲模式固定 WAKE_TOP_FIXED（47.15 起 20,000 ft，導演指定）；一般立體雲模式照舊貼立體雲的雲層頂（47.12 沒改那邊）
+      WAKE_TOP.value = this.world.volumetric ? WAKE_TOP_FIXED : (this.world.clouds.layerTop || WAKE_TOP.value);      // 原本（44.58）：this.world.cloudTop || WAKE_TOP.value
       PERF.pb('world'); this.world.update(cam, sim && sim.cheats.freezeAll ? 0 : real * (this.mode === 'playing' ? this.debug.timeScale * this.hsScale : 1), rainVel); PERF.pe('world');      // 第 44.18 版：世界速度也套到海浪、雨（44.23 修正：註解吃掉了後面的 PERF.pe）
       this.fx.setViewport(this.h * this.renderer.getPixelRatio(), cam.fov);
       // 加速感：後燃器全開最強，高速巡航次之
