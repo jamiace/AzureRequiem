@@ -364,3 +364,40 @@ export function setFlatUv(toECEF: THREE.Matrix4) {
   FLAT_UNIFORMS.uFlatJe.value.set((ue[0] - u0[0]) / 1000, (ue[1] - u0[1]) / 1000);
   FLAT_UNIFORMS.uFlatJn.value.set((un[0] - u0[0]) / 1000, (un[1] - u0[1]) / 1000);
 }
+
+/**
+ * 診斷 ?cldbg=N（預設關；第二關雲海上方白線，整合 thread 12-18 要求把雲緩衝的顏色拆開看）。雲緩衝直接輸出下面的量（alpha＝1）：
+ *   1 雲本身受光（大氣透視之前，已乘覆蓋率）　2 鏡頭到雲之間空氣散射加上的量（inscatter×alpha）　3 雲本身受光×透射率（大氣透視後雲自己剩下的）
+ *   4 鏡頭到雲的透射率　5 薄霧混入的量（haze.rgb×haze.a）　6 r＝雲距離／300 km、g＝雲取樣點高度／10 km、b＝alpha
+ *   7 完整流程但雲只受太陽光（天光＝0）　8 完整流程但雲只受天光（太陽＝0）
+ *   1～5、7、8 和平常的雲緩衝同一個單位（可直接和 0.133／0.096 比）。找不到要改的地方會在主控台警告，畫面照原本
+ */
+export function patchCloudDebug(src: string, mode: number): string {
+  let s = src, miss: string[] = [];
+  const sub = (re: RegExp, fn: (m: string) => string, what: string, all = false) => {
+    const re2 = all ? new RegExp(re.source, 'g') : re;
+    if (!re.test(s)) { miss.push(what); return; }
+    s = s.replace(re2, fn);
+  };
+  const glob = `vec4 gAzDbgRaw = vec4(0.0); vec3 gAzDbgIns = vec3(0.0); vec3 gAzDbgT = vec3(1.0); vec4 gAzDbgHaze = vec4(0.0); float gAzDbgD = -1.0; float gAzDbgH = 0.0;
+#define AZ_DBG_SUN ${mode === 8 ? '0.0' : '1.0'}
+#define AZ_DBG_SKY ${mode === 7 ? '0.0' : '1.0'}
+`;
+  if (!(mode >= 1 && mode <= 8)) return src;
+  const at = s.search(/(vec4|void)\s+marchClouds\s*\(/);
+  if (at < 0 || !s.includes('void applyAerialPerspective(')) { console.warn('雲除錯：找不到 marchClouds／applyAerialPerspective'); return src; }
+  s = s.slice(0, at) + glob + s.slice(at);
+  sub(/color\.rgb\s*=\s*color\.rgb\s*\*\s*transmittance\s*\+\s*inscatter\s*\*\s*color\.a\s*;/, (m) =>
+    `gAzDbgRaw = color; gAzDbgIns = inscatter * color.a; gAzDbgT = transmittance; gAzDbgD = length(frontPosition - cameraPosition); gAzDbgH = flatH(frontPosition);\n  ${m}`, '大氣透視');
+  sub(/color\.rgb\s*=\s*mix\(\s*color\.rgb\s*,\s*haze\.rgb\s*,\s*haze\.a\s*\)\s*;/, (m) => `gAzDbgHaze = haze;\n  ${m}`, '薄霧');
+  sub(/vec3\s+radiance\s*=\s*sunIrradiance\b/, () => 'vec3 radiance = AZ_DBG_SUN * sunIrradiance', '太陽光', true);
+  sub(/radiance\s*\+=\s*skyIrradiance\b/, () => 'radiance += AZ_DBG_SKY * skyIrradiance', '天光', true);
+  const out: Record<number, string> = {
+    1: 'vec4(gAzDbgRaw.rgb, 1.0)', 2: 'vec4(gAzDbgIns, 1.0)', 3: 'vec4(gAzDbgRaw.rgb * gAzDbgT, 1.0)', 4: 'vec4(gAzDbgT, 1.0)',
+    5: 'vec4(gAzDbgHaze.rgb * gAzDbgHaze.a, 1.0)', 6: 'vec4(gAzDbgD / 300000.0, gAzDbgH / 10000.0, color.a, 1.0)',
+  };
+  if (out[mode]) sub(/outputColor\s*=\s*color\s*;/, () => `outputColor = ${out[mode]};`, '輸出');
+  if (miss.length) console.warn('雲除錯 cldbg=' + mode + '：找不到 ' + miss.join('、'));
+  else console.info('雲除錯 cldbg=' + mode + ' 已套用');
+  return s;
+}

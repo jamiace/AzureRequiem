@@ -20,7 +20,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
-import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM } from './flatWorld';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, patchCloudDebug } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -1487,6 +1487,8 @@ void temporalUpscale(`);
         }
         else console.warn('合併光線步進：找不到預期的結構，照原本寫法');
       }
+      { const q = /[?&]cldbg=(\d)(?:&|$)/.exec(location.search);      // 診斷 ?cldbg=1～8（第二關白線，拆雲緩衝的顏色；見 flatWorld patchCloudDebug）
+        if (q && cm && typeof cm.fragmentShader === 'string') { cm.fragmentShader = patchCloudDebug(cm.fragmentShader, +q[1]); cm.needsUpdate = true; } }
     }
   }
   /**
