@@ -1208,6 +1208,9 @@ class Game implements GameApi {
     this.hud.showToast('RESUPPLY COMPLETE｜補給完成，返回戰場', 5);
   }
   pause() {
+    // 47.13（導演：首開卡在「第 1／3 關 著色器 203/203」，按 Esc 才往下一關）：開機預熱（bootWarmSortie）在背後出擊一次，
+    //   中途切走視窗、手把斷線或按 Esc 會把它暫停，而預熱要等 mode === 'playing' 才往下走，就永遠停住。預熱期間不暫停
+    if (this.bootWarming) return;
     if (this.bench) { this.endBench('效能測試已中止（按了暫停，或切換到別的視窗）。結果不完整，所以沒有建議'); return; }
     this.audio.crashAudio(false, null as any);      // 第 44.98 版：墜機動畫的循環音一起停（繼續後下一格自動接上）
     if (document.pointerLockElement) document.exitPointerLock();      // 第 41.28 版：空拍機鎖定的滑鼠，暫停時放開（才能點選單）
