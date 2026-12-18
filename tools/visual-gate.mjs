@@ -131,6 +131,8 @@ for (const mode of MODES) {
   if (st.ready) {
     const shoot = async (name, extra) => {
       try { await ev(`(()=>{try{__game.vol&&__game.vol.resetHistory&&__game.vol.resetHistory()}catch(e){}})()`); } catch { /* */ }
+      // 清掉雲的歷史後要等畫面收斂再拍（至少 3 秒、至少 60 格）：清完立刻拍會拍到只有一格的雲（夜間雲面方塊格紋就是這樣來的，12-18 查出），玩家看不到
+      await Promise.race([send('Runtime.evaluate', { expression: `new Promise((r)=>{const t0=performance.now();let n=0;const f=()=>{if(++n>=60&&performance.now()-t0>=3000)r(n);else requestAnimationFrame(f)};requestAnimationFrame(f)})`, awaitPromise: true }), sleep(20000)]);
       const d = await Promise.race([send('Page.captureScreenshot', { format: 'png' }), sleep(20000).then(() => null)]);
       if (d?.result?.data) { fs.writeFileSync(path.join(OUT, name), Buffer.from(d.result.data, 'base64')); run.shots.push({ mode, ...extra, file: name }); log('拍', name); }
       else { run.shots.push({ mode, ...extra, file: null }); log('拍不到', name); }
@@ -138,8 +140,8 @@ for (const mode of MODES) {
     if (mode === 'cloud') {
       await ev(`(()=>{const f=__game.fc;f.pos.set(0,${10000 * FT},0);f.vel.set(0,0,0);f.yaw=0;f.pitch=0;})()`); await sleep(8000);
       await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'KeyN', key: 'n', windowsVirtualKeyCode: 78 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyN', key: 'n', windowsVirtualKeyCode: 78 });
-      await sleep(5000); await shoot('cloud_nuke_10000ft_t5.png', { alt: 'nuke5', ft: 10000, view: 'far' });
-      await sleep(10000); await shoot('cloud_nuke_10000ft_t15.png', { alt: 'nuke15', ft: 10000, view: 'far' });
+      await sleep(2000); await shoot('cloud_nuke_10000ft_t5.png', { alt: 'nuke5', ft: 10000, view: 'far' });
+      await sleep(7000); await shoot('cloud_nuke_10000ft_t15.png', { alt: 'nuke15', ft: 10000, view: 'far' });
     } else {
       const r = await ev(`(()=>{try{const a=__game.atmosphere;a.autoWeather=false;a.startClock(21,1e9);return 'ok'}catch(e){return String(e)}})()`); log('夜間', r); await sleep(8000);
       for (const [an, ft] of ALTS) {

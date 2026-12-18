@@ -102,7 +102,8 @@ for (const grp of CAMS.groups) {
       const dx=Math.sin(${y})*Math.cos(${p}),dy=Math.sin(${p}),dz=-Math.cos(${y})*Math.cos(${p});
       window.__rgP.set(px,py,pz);window.__rgT.set(px+dx*1000,py+dy*1000,pz+dz*1000);pl.pos.set(px-dx*3000,py+800,pz-dz*3000);})()`);
     await ev(`(()=>{try{__game.vol&&__game.vol.resetHistory&&__game.vol.resetHistory()}catch(e){}})()`);
-    await sleep(CAMS.settle_ms || 8000);
+    // 清掉雲的歷史後要等畫面收斂再拍：settle_ms，且至少 3 秒、至少 60 格（清完立刻拍會拍到只有一格的雲，12-18 查出）
+    await Promise.all([sleep(CAMS.settle_ms || 8000), Promise.race([send('Runtime.evaluate', { expression: `new Promise((r)=>{const t0=performance.now();let n=0;const f=()=>{if(++n>=60&&performance.now()-t0>=3000)r(n);else requestAnimationFrame(f)};requestAnimationFrame(f)})`, awaitPromise: true }), sleep(20000)])]);
     const d = await Promise.race([send('Page.captureScreenshot', { format: 'png' }), sleep(20000).then(() => null)]);
     if (d?.result?.data) { fs.writeFileSync(path.join(outDir, sh.id + '.png'), Buffer.from(d.result.data, 'base64')); meta.shots[sh.id] = { file: sh.id + '.png', t: +tt(), group: grp.id }; log('拍', sh.id); }
     else { meta.shots[sh.id] = { file: null, err: 'screenshot timeout' }; log('拍不到', sh.id); }
