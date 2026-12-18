@@ -287,7 +287,7 @@ bool flatFarSea(const vec2 uv, const vec3 rayDirection, const float shadowLength
   // 可畫範圍用每幀更新的投影矩陣算（後製效果的 cameraFar 只在建立時抄一次，自由視角改 far 之後不會跟著變）
   float pfar = projectionMatrix[3][2] / (projectionMatrix[2][2] + 1.0);
   float t = min(camY / -ray.y, 1e9);
-  if (t * dot(ray, -inverseViewMatrix[2].xyz) < pfar) return false;      // 海平面在可畫範圍內：那是真的沒畫到東西（洞），不補
+  if (t * dot(ray, -inverseViewMatrix[2].xyz) < pfar * 0.95) return false;      // 47.12 ROG：從 100% 起會在海面網格裁切邊留一列 1 px 亮線，改回 95%      // 海平面在可畫範圍內：那是真的沒畫到東西（洞），不補
   // 海面本身的顏色：照遊戲海面著色器（WorldView buildWater）在遠處的算法。海面在 0.75 × 霧化距離（最大的晴天 110 km → 82.5 km）以外，
   //   已經是 90% 霧色＋10% 海面自己的顏色，夜裡再整體乘暗。這裡那 10% 也用霧色代替（130 km 處兩邊最多差那 10% 裡海面和霧色的差）。
   //   不讀畫面上的像素，所以島、山、飛機不會被往上拉成直條
