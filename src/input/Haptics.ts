@@ -55,7 +55,7 @@ function crc32(bytes: Uint8Array, seed = 0xffffffff) { let c = seed; for (let i 
 
 interface Pulse { weak: number; strong: number; t0: number; dur: number; decay: boolean; used?: boolean }
 
-interface Dev { d: any; bt: boolean; seq: number; lastIn: number; fails: number; busyAt: number; modeAt: number }
+interface Dev { d: any; bt: boolean; seq: number; lastIn: number; fails: number; busyAt: number; modeAt: number; usbLen: number }
 
 export class Haptics {
   /**
@@ -168,12 +168,18 @@ export class Haptics {
     if (this.devs.some((x) => x.d === d)) return;
     try { if (!d.opened) await d.open(); } catch (e: any) { this.lastError = '無法開啟裝置（可能被其他程式占用，例如 Steam 或 DS4Windows）：' + (e && e.message ? e.message : e); if (this.onChange) this.onChange(); return; }
     // 先依裝置描述判斷：藍牙的主要輸出報告是 0x31，USB 是 0x02。之後收到輸入報告時會再依實際格式修正
-    let bt = false;
-    for (const c of d.collections || []) for (const r of c.outputReports || []) if (r.reportId === 0x31) bt = true;
+    let bt = false, usbLen = 47;
+    for (const c of d.collections || []) for (const r of c.outputReports || []) {
+      if (r.reportId === 0x31) bt = true;
+      if (r.reportId === 0x02) {      // 從裝置描述算 USB 輸出報告的實際長度（位元組）
+        let bits = 0; for (const it of r.items || []) bits += (it.reportSize || 0) * (it.reportCount || 0);
+        if (bits >= 8 * 11) usbLen = Math.floor(bits / 8);
+      }
+    }
     // 藍牙剛連上時手把在「精簡模式」，不接受震動與扳機指令；讀一次功能報告 0x05 會讓它切換成完整模式
     try { await d.receiveFeatureReport(0x05); } catch (e: any) { if (bt) this.lastError = '切換藍牙完整模式失敗：' + (e && e.message ? e.message : e); }
     if (this.devs.some((x) => x.d === d)) return;
-    this.devs.push({ d, bt, seq: 0, lastIn: 0, fails: 0, busyAt: 0, modeAt: performance.now() });
+    this.devs.push({ d, bt, seq: 0, lastIn: 0, fails: 0, busyAt: 0, modeAt: performance.now(), usbLen });
     this.sent = { weak: -1, strong: -1, l: '', r: '', t: 0 }; this.lastError = '';
     d.addEventListener('inputreport', this.onInput);
     if (this.onChange) this.onChange();
@@ -252,7 +258,9 @@ export class Haptics {
         const c = (crc32(crcBuf) ^ 0xffffffff) >>> 0;
         data[73] = c & 0xff; data[74] = (c >>> 8) & 0xff; data[75] = (c >>> 16) & 0xff; data[76] = (c >>> 24) & 0xff;
       } else {
-        id = 0x02; data = new Uint8Array(62); data.set(common, 0);
+        // USB 輸出報告 0x02 依手把的裝置描述是 47 位元組（Report Count 47）。瀏覽器會拒絕比描述長的報告
+        // （「Failed to write the report」），所以長度照描述，不用 Linux 驅動補到 63 的長度
+        id = 0x02; data = new Uint8Array(dev.usbLen); data.set(common.subarray(0, dev.usbLen), 0);
       }
       any = true; dev.busyAt = now;
       let pr: Promise<void>;
