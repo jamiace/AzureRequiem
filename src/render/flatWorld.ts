@@ -230,6 +230,14 @@ export function flattenCloudsShader(src: string, deparam: (s: string) => string)
   if (atAtm < 0) throw new Error('平面世界：找不到 getSTBN');
   s = s.slice(0, atAtm) + FLAT_GEOM_GLSL + deparam(FLAT_ATM_GLSL) + s.slice(atAtm);
   s = flattenCommon(s);
+  // 診斷 ?azcap=1（12-18 第二關白線，選項 A，預設關）：鏡頭在雲層裡或雲層上方時，雲也只算到 maxRayDistance（300 km），
+  //   和 Takram 鏡頭在雲層下方時原本的做法一樣；更遠的地方照原本的天空／海面畫。沒有淡出
+  if (typeof location !== 'undefined' && /[?&]azcap=1(?:&|$)/.test(location.search)) {
+    const fa = s.indexOf('vec2 getRayNearFar(');
+    const ra = fa < 0 ? -1 : s.indexOf('return nearFar;', fa);
+    if (ra < 0) console.warn('azcap：找不到 getRayNearFar');
+    else { s = s.slice(0, ra) + 'if (nearFar.y > 0.0) nearFar.y = min(nearFar.y, maxRayDistance);\n  ' + s.slice(ra); console.info('azcap：雲只算到 maxRayDistance'); }
+  }
   // 鏡頭高度：Takram 在 CPU 端用球面算的 cameraHeight → 平面高度
   s = s.replace(/uniform float cameraHeight;/, 'uniform float cameraHeight_unused;');
   s = s.replace(/\bcameraHeight\b(?!_unused)/g, 'gCamH');
