@@ -27,7 +27,7 @@ vec3 flatAtm(const vec3 p) { return flatUpDir() * (bottomRadius + max(flatH(p), 
 vec2 flatUv(const vec3 p) { vec3 w = flatW(p); return uFlatUv0 + uFlatJe * w.x - uFlatJn * w.z; }
 // 射線和各高度水平面的交點（取代和球殼的交點）。first＝從上方往下穿過、second＝從下方往上穿過；碰不到是 -1，永遠走不出去是很遠
 void flatPlanes(const vec3 o, const vec3 d, const vec4 H, out vec4 first, out vec4 second) {
-  float hc = flatH(o), du = dot(d, flatUpDir());
+  float hc = flatW(o).y, du = dot(d, flatUpDir());      // 平面交點用真的世界高度（azbend 的下彎只用在雲的密度高度）
   float s = du >= 0.0 ? max(du, 1e-9) : min(du, -1e-9);
   vec4 t = (H - vec4(hc)) / s;
   vec4 above = vec4(greaterThan(vec4(hc), H));
@@ -36,7 +36,7 @@ void flatPlanes(const vec3 o, const vec3 d, const vec4 H, out vec4 first, out ve
   second = mix(sB, sA, above);
 }
 vec4 flatFirst(const vec3 o, const vec3 d, const vec4 H) {
-  float hc = flatH(o), du = dot(d, flatUpDir());
+  float hc = flatW(o).y, du = dot(d, flatUpDir());      // 平面交點用真的世界高度（azbend 的下彎只用在雲的密度高度）
   return du < 0.0 ? (H - vec4(hc)) / min(du, -1e-9) : vec4(-1.0);
 }
 `;
@@ -255,7 +255,7 @@ export function flattenCloudsShader(src: string, deparam: (s: string) => string)
   }
   // 雲影頂端的距離
   s = replaceFunctionBody(s, 'float getDistanceToShadowTop(const vec3 rayPosition)',
-    '  return (shadowTopHeight - flatH(rayPosition)) / max(dot(sunDirection, flatUpDir()), 1e-4);');
+    '  return (shadowTopHeight - flatW(rayPosition).y) / max(dot(sunDirection, flatUpDir()), 1e-4);');      // 雲影圖的深度從平面的雲影頂端量起（azbend 開時也一樣）
   // 薄霧（haze）：指數霧照平面高度算，法線＝整個世界同一個「上」
   if (s.includes('vec3 normalAtOrigin = normalize(rayOrigin);')) {
     const a = s.indexOf('vec3 normalAtOrigin = normalize(rayOrigin);'), b = s.indexOf('vec3 normal = mix(normalAtOrigin, normalAtHorizon, alpha);', a);
