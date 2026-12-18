@@ -264,10 +264,10 @@ float flatHA(const vec3 pLen) { return dot((pLen - vGeometryAltitudeCorrection) 
  *   原因：遊戲鏡頭只畫到 130 公里（CameraController 的 far），130 公里外的海面被裁掉。那裡沒有東西，大氣只算「空氣、地面是黑的」，
  *   所以 130 公里處到地平線之間是一條只有空氣顏色的帶子（往下約 atan(高度 / 130 km)：10,000 ft 約 1.3°、30,000 ft 約 4°）。
  *   球面時地平線本來就在 130 公里左右（10,000 ft 約 197 km），中間只剩一兩個像素；平面之後地平線在無限遠，帶子就露出來了。
- *   做法：往下看、沒有畫到任何東西、而且視線碰到海平面的距離超過鏡頭可畫範圍的這些像素，
- *   拿同一直行裡「海面被裁掉之前最後一段」（鏡頭可畫範圍的 95%）的海面顏色，當作更遠的海面，
- *   再照這一點真正的距離算空氣（和畫到的物體同一個函式），所以 130 公里處前後接得起來，越遠越融進地平線的天色。
- *   那一點沒畫到東西就維持原本。限制：那一點若剛好是島、山或飛機，這一直行往上會延續它的顏色。?farsea=0 回原本。
+ *   做法：往下看、沒有畫到任何東西、而且視線碰到海平面的距離超過鏡頭可畫範圍的這些像素，當作更遠的海面：
+ *   海面顏色照遊戲海面著色器在遠處的算法（霧色為主，夜裡乘暗），再照這一點真正的距離算空氣（和畫到的物體同一個函式）。
+ *   47.12：原本（4e45ca7）是讀同一直行可畫範圍 95% 處畫面上的像素，碰到島、山、飛機時會往上拉成灰白直條（47.11 D01 8,200 ft 退步），改成不讀畫面。
+ *   ?farsea=0 回原本（不補）。
  */
 function addFarSea(src: string): string {
   let s = src;
@@ -275,7 +275,10 @@ function addFarSea(src: string): string {
   const sky = /if \(depth >= 1\.0 - 1e-8\) \{\s*#ifdef SKY/;
   if (!s.includes(head) || !sky.test(s) || !s.includes('void applyTransmittanceInscatter(')) { console.warn('平面世界：找不到天空分支，遠方海面不接到地平線'); return src; }
   const blast = s.includes('vec3 blastSky(') ? 'radiance += blastSky(inverseViewMatrix[3].xyz, ray) * 0.32 / uNightExposure;' : '';
+  const night = s.includes('uniform float uNightAmount') ? 'mix(1.0, 0.255, uNightAmount)' : '1.0';
   const fn = `
+uniform vec3 uFarSeaHz;
+#define FAR_SEA_NIGHT ${night}
 // 遠方海面（見 flatWorld.ts addFarSea）
 bool flatFarSea(const vec2 uv, const vec3 rayDirection, const float shadowLength, out vec3 radiance) {
   vec3 ray = normalize(transpose(mat3(worldToECEFMatrix)) * rayDirection);
@@ -283,21 +286,12 @@ bool flatFarSea(const vec2 uv, const vec3 rayDirection, const float shadowLength
   if (ray.y > -1e-7 || camY <= 0.0) return false;
   // 可畫範圍用每幀更新的投影矩陣算（後製效果的 cameraFar 只在建立時抄一次，自由視角改 far 之後不會跟著變）
   float pfar = projectionMatrix[3][2] / (projectionMatrix[2][2] + 1.0);
-  float zf = pfar * 0.95;
   float t = min(camY / -ray.y, 1e9);
-  if (t * dot(ray, -inverseViewMatrix[2].xyz) < zf) return false;      // 海平面在可畫範圍內：那是真的沒畫到東西（洞），不補
-  // 同一直行（螢幕 x 相同）裡，海平面上深度＝zf 的那一點的螢幕位置
-  vec2 ndc = uv * 2.0 - 1.0;
-  float sx = (ndc.x + projectionMatrix[2][0]) / projectionMatrix[0][0];
-  float a = inverseViewMatrix[0].y, b = inverseViewMatrix[1].y, c = inverseViewMatrix[2].y;
-  if (abs(b) < 1e-3) return false;
-  float sy = (-camY / zf - a * sx + c) / b;
-  vec2 e = vec2(uv.x, (sy * projectionMatrix[1][1] - projectionMatrix[2][1]) * 0.5 + 0.5);
-  e = (floor(e * resolution) + 0.5) / resolution;
-  if (e.y < 0.0 || e.y > 1.0) return false;
-  // 那一點要有畫到東西（深度緩衝在一百公里外的精度只剩幾十公里，不能再用深度判斷是不是海平面）
-  if (readDepthValue(depthBuffer, e) >= 1.0 - 1e-8) return false;
-  radiance = texture(inputBuffer, e).rgb * sceneRadianceScale;
+  if (t * dot(ray, -inverseViewMatrix[2].xyz) < pfar) return false;      // 海平面在可畫範圍內：那是真的沒畫到東西（洞），不補
+  // 海面本身的顏色：照遊戲海面著色器（WorldView buildWater）在遠處的算法。海面在 0.75 × 霧化距離（最大的晴天 110 km → 82.5 km）以外，
+  //   已經是 90% 霧色＋10% 海面自己的顏色，夜裡再整體乘暗。這裡那 10% 也用霧色代替（130 km 處兩邊最多差那 10% 裡海面和霧色的差）。
+  //   不讀畫面上的像素，所以島、山、飛機不會被往上拉成直條
+  radiance = pow(uFarSeaHz, vec3(2.2)) * FAR_SEA_NIGHT * sceneRadianceScale;
   vec3 positionECEF = (worldToECEFMatrix * vec4(inverseViewMatrix[3].xyz + ray * t, 1.0)).xyz * METER_TO_LENGTH_UNIT + vGeometryAltitudeCorrection;
   applyTransmittanceInscatter(positionECEF, shadowLength, radiance);
   ${blast}
