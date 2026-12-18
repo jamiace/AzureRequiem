@@ -163,6 +163,7 @@ export const CLOUD_EDGE_U = { value: typeof location !== 'undefined' && /[?&]clo
 // 導演 12-15 選「加稀疏低積雲層」：晴天、黃昏 3,000 ft（914 m）、多雲 2,500 ft（762 m）起；雨天雲底本來就低（2,700 ft），不另外降
 // 導演 12-15 補充「雲塔還不夠誇張」：雲塔再拉高
 // 第四輪：晴天雲量 0.30 → 0.36；第五輪（導演：要很多大塊的）→ 0.40；晴天、黃昏關掉高積雲層（導演：高空雲有明顯馬賽克、低解析度感）【提案】
+// 47.12（導演 12-18 06:16「拉到20000ft」）：陰雨主雲海雲頂 11,000 → 20,000 ft（鏡頭在雲上時看起來像一層薄雲的那層）
 const VOL_V2: Record<string, Partial<VolWeather>> = {
   clear:  { towerFt: 42000, lowFt: 3000, coverage: 0.4, alto: 0 },
   cloudy: { towerFt: 32000, lowFt: 2500 },
@@ -225,7 +226,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 11000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0] },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 20000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0] },
 };
 
 /**
