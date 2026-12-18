@@ -2504,7 +2504,7 @@ export function waitAllPrograms(r: THREE.WebGLRenderer, maxMs: number): Promise<
   return new Promise((res) => {
     const tick = () => {
       const ps: any[] = (r.info as any).programs || [];
-      if (!linkChecked && performance.now() - t0 > LINK_CHECK_MS) { linkChecked = true; settleByLinkStatus(r); }      // 47.11：完成狀態一直沒變的程式改用連結狀態確認（見 Warmup.ts）
+      if (!linkChecked && performance.now() - t0 > LINK_CHECK_MS) linkChecked = settleByLinkStatus(r);      // 47.11：完成狀態一直沒變的程式改用連結狀態確認（見 Warmup.ts）
       if (gl.isContextLost() || gpuFailure(r)) { console.warn('[vol compileAsync] 顯示卡失敗，不再等'); res(); return; }      // 47.11：顯示卡重啟後舊程式永遠不會回報完成
       let left = 0; for (const p of ps) { try { if (!p.isReady()) left++; } catch { /* 已釋放 */ } }
       if (!left || performance.now() - t0 > maxMs) { if (left) console.warn('[vol compileAsync] programs still compiling', left); res(); return; }
