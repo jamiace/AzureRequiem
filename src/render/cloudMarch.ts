@@ -135,3 +135,52 @@ export function mergeOpticalDepthMarches(shader: string): string | null {
   const out = shader.slice(0, start) + 'uniform int uOdN;\n' + body + shader.slice(stop);
   return (out.match(/marchOpticalDepth\(/g) || []).length === (shader.match(/marchOpticalDepth\(/g) || []).length - 2 ? out : null;
 }
+
+/**
+ * 12-18（ROG：Chrome 從沒到過前景時第一格同步編譯慢好幾倍會被殺；導演要第一格越短越好）：mergeOpticalDepthMarches 之後，
+ *   雲著色器裡還有一份完整的 marchOpticalDepth 展開在 approximateRadianceFromGround（地面反光，往下步進到地面）。
+ *   這裡把它也併進同一個迴圈（k＝3，方向往下、步數 maxIterationCountToGround），uOdN 改 4，地面反光改用迴圈算好的光學深度。
+ *   條件（雲高度低於 shadowTopHeight、mipLevel < 0.5）、方向、步數、抖動完全照原本；迴圈裡地面那次排在最後，
+ *   marchOpticalDepth 留下的 nkFadeW 和原本一樣是最後一次呼叫的值。?odg=0 回原本寫法。回傳 null 表示找不到預期結構（不套用）。
+ */
+export function mergeGroundMarch(shader: string): string | null {
+  const fn = shader.indexOf('vec3 approximateRadianceFromGround(');
+  const mc = shader.indexOf('vec4 marchClouds(');
+  if (fn < 0 || mc < 0 || fn > mc || !/#ifdef GROUND_BOUNCE\s*$/.test(shader.slice(Math.max(0, fn - 40), fn))) return null;      // 新函式插在原本那個的 #ifdef GROUND_BOUNCE 裡面
+  const callRe = /vec3 groundRadiance = approximateRadianceFromGround\(\s*position,\s*surfaceNormal,\s*height,\s*mipLevel,\s*jitter\s*\);/;
+  const loopHead = 'for (int k = 0; k < uOdN; ++k) {\n          if ((k == 1 && !odB) || (k == 2 && !odM)) continue;';
+  const dirRe = /vec3 odDir = k == 0 \? ([^:]+) : k == 1 \? odBD : ([^;]+);/;
+  const cntRe = /int odCount = k == 0 \? (.+) : k == 1 \? (.+) : (\(.+\));\n/;
+  const asgn = 'else if (k == 1) gOdBlast = odVal; else gOdMoon = odVal;';
+  const decl = 'float gOdBlast = 0.0, gOdMoon = 0.0;';
+  const cond = 'if (height < shadowTopHeight && mipLevel < 0.5) {\n        vec3 groundRadiance';
+  let s = shader.slice(mc);
+  if (!callRe.test(s) || !s.includes(loopHead) || !dirRe.test(s) || !cntRe.test(s) || !s.includes(asgn) || !s.includes(decl) || !s.includes(cond)) return null;
+  if (s.indexOf(loopHead) > s.search(callRe)) return null;
+  s = s.replace(decl, 'float gOdBlast = 0.0, gOdMoon = 0.0, gOdGround = 0.0;')
+    .replace(loopHead, '\n#ifdef GROUND_BOUNCE\n        bool odG = height < shadowTopHeight && mipLevel < 0.5;\n#else\n        bool odG = false;\n#endif\n        for (int k = 0; k < uOdN; ++k) {\n          if ((k == 1 && !odB) || (k == 2 && !odM) || (k == 3 && !odG)) continue;')
+    .replace(dirRe, (_m, a, b) => `vec3 odDir = k == 0 ? ${a} : k == 1 ? odBD : k == 2 ? ${b} : -surfaceNormal;`)
+    .replace(cntRe, (_m, a, b, c) => `int odCount = k == 0 ? ${a} : k == 1 ? ${b} : k == 2 ? ${c} : maxIterationCountToGround;\n`)
+    .replace(asgn, 'else if (k == 1) gOdBlast = odVal; else if (k == 2) gOdMoon = odVal; else gOdGround = odVal;')
+    .replace(callRe, 'vec3 groundRadiance = approximateRadianceFromGroundOD(position, surfaceNormal, height, gOdGround);');
+  // 地面反光的光學深度改由參數傳入的版本（其餘照原本）
+  const od = `vec3 approximateRadianceFromGroundOD(
+  const vec3 position,
+  const vec3 surfaceNormal,
+  const float height,
+  const float opticalDepthToGround
+) {
+  vec3 skyIrradiance;
+  vec3 sunIrradiance = getGroundSunSkyIrradiance(position, surfaceNormal, height, skyIrradiance);
+  const float groundAlbedo = 0.3;
+  vec3 groundIrradiance = skyIrradiance + (1.0 - coverage) * sunIrradiance;
+  vec3 bouncedRadiance = groundAlbedo * RECIPROCAL_PI * groundIrradiance;
+  return bouncedRadiance * exp(-opticalDepthToGround);
+}
+`;
+  // 原本那段要和這裡的寫法一樣，才保證結果相同
+  const orig = shader.slice(fn, shader.indexOf('\n}\n', fn) + 3).replace(/\s+/g, ' ');
+  const want = 'vec3 approximateRadianceFromGround( const vec3 position, const vec3 surfaceNormal, const float height, const float mipLevel, const float jitter ) { float opticalDepthToGround = marchOpticalDepth( position, -surfaceNormal, maxIterationCountToGround, mipLevel, jitter ); vec3 skyIrradiance; vec3 sunIrradiance = getGroundSunSkyIrradiance(position, surfaceNormal, height, skyIrradiance); const float groundAlbedo = 0.3; vec3 groundIrradiance = skyIrradiance + (1.0 - coverage) * sunIrradiance; vec3 bouncedRadiance = groundAlbedo * RECIPROCAL_PI * groundIrradiance; return bouncedRadiance * exp(-opticalDepthToGround); } ';
+  if (orig !== want) { console.warn('地面反光合併：原本的寫法和預期不同', orig); return null; }
+  return shader.slice(0, fn) + od + shader.slice(fn, mc) + s;
+}

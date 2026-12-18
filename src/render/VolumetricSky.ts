@@ -18,7 +18,7 @@ const NK_UP = { value: 1 }, NK_HIST = { value: 1 };
 const NK_SHSNAP = { value: 1 };
 /** 46.85：場景表面邊緣的雲改用依深度的雙邊加權＋不透明度上限（window.__azrFix.bil）；uNkProj = 投影矩陣的 [0][0]、[1][1] */
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
-import { patchPrimaryCloudMarch, mergeOpticalDepthMarches } from './cloudMarch';
+import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
 import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
@@ -1457,7 +1457,13 @@ void temporalUpscale(`);
       //   D3D 編譯器展開的天氣取樣＋雲密度從四份變兩份。結果照原本（雲端逐像素比對）。?odm=0 回原本寫法比較
       if (cm && typeof cm.fragmentShader === 'string' && !/[?&]odm=0(?:&|$)/.test(location.search)) {
         const mo = mergeOpticalDepthMarches(cm.fragmentShader);
-        if (mo) { cm.fragmentShader = mo; cm.uniforms.uOdN = { value: 3 }; cm.needsUpdate = true; }
+        if (mo) {
+          cm.fragmentShader = mo; cm.uniforms.uOdN = { value: 3 }; cm.needsUpdate = true;
+          // 12-18：地面反光那次往下步進也併進同一個迴圈（?odg=0 回原本）
+          const mg = /[?&]odg=0(?:&|$)/.test(location.search) ? null : mergeGroundMarch(mo);
+          if (mg) { cm.fragmentShader = mg; cm.uniforms.uOdN.value = 4; }
+          else if (!/[?&]odg=0(?:&|$)/.test(location.search)) console.warn('地面反光合併：找不到預期的結構，照原本寫法');
+        }
         else console.warn('合併光線步進：找不到預期的結構，照原本寫法');
       }
     }
