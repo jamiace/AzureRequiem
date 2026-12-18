@@ -25,7 +25,7 @@ import { TREE_BURN, BURN_GROUND_GLSL, BURN_WATER_GLSL, burnGroundPatch, burnUnif
 import { D03_LAYER_MEAN, D03_LAYER_SIZE } from '../world/d03Layers';
 import d03AlbedoJpg from '../../assets/terrain/d03/albedo.jpg';
 import d03NormalJpg from '../../assets/terrain/d03/normal.jpg';
-import { D03_GEO_GLSL, d03GeoUniforms, U_D3LAMP, d03LampForHour, loadD03GeoTextures, loadD03FarTextures, U_D3FS, U_D3FC, D03_FAR_HALF, D03_LOADING, U_D3DB } from './d03Tex';
+import { D03_GEO_GLSL, d03GeoUniforms, U_D3LAMP, d03LampForHour, loadD03GeoTextures, loadD03FarTextures, U_D3FS, U_D3FC, D03_FAR_HALF, D03_LOADING, U_D3DB, U_RTON, RT_READY, U_D3G, D3G_READY } from './d03Tex';
 import { d03GroundRegister, d03GroundReset, d03GroundY } from './d03Ground';
 import { D03_LMK } from '../world/d03Landmarks';
 import { d03Far, d03Coast, d03Struct } from '../world/d03Geo';
@@ -2591,6 +2591,10 @@ export class WorldView {
   }
   update(cam: THREE.Camera, dt = 1 / 60, vel: THREE.Vector3 | null = null) {
     U_SEAMASK.value = terrainMap() === 'D03' ? 1 : 0;      // 46.46：海面遮罩只在第三關
+    // 47.16（導演：第一關海面「有島跟沒島」都有一塊顏色不一樣）：第三關的河水色貼圖（淡水河、基隆河的形狀）讀好之後一直開著，
+    //   開機預熱跑過第三關、再出擊第一關／第二關時，海面中央 ±64.8 km 照那張貼圖塗上河水的綠灰色，倒影的天空也被蓋掉。只在第三關開
+    U_RTON.value = terrainMap() === 'D03' && RT_READY.v ? 1 : 0;
+    { const on = terrainMap() === 'D03' ? 1 : 0; U_D3G.value.x = D3G_READY.x * on; U_D3G.value.y = D3G_READY.y * on; U_D3G.value.w = D3G_READY.w * on; }      // 47.16：同上，第三關的資料只在第三關生效
     // 46.48（記憶體）：只用來畫的大網格（建築、高架、內陸水面、護岸），上傳到顯示卡後丟掉 CPU 端的頂點陣列（每秒檢查一次新建的）
     if (++this.freeTick % 60 === 0) for (const o of [this.bodyWater3?.group, this.oWater3?.group, this.oWalls3?.group, this.oIWalls3?.group]) freeGroupAfterUpload(o);
     this.sky.position.copy(cam.position);
