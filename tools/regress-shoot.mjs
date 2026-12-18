@@ -45,7 +45,9 @@ else {
 
 // ---- Chrome（一般可見的前景小視窗）
 fs.mkdirSync(PROFILE, { recursive: true });
-const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${DBG}`, '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--window-size=${VW},${VH}`, `--window-position=${WX},${WY}`, '--new-window', 'about:blank'], { stdio: 'ignore' });
+// 用 PowerShell Start-Process 開，視窗才會到前景（node 直接 spawn 的 Chrome 從沒到過前景；ROG 實測這種狀況 47.10、47.11 冷開都會被 GPU 看門狗殺，不是玩家的狀況）
+const CARGS = [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${DBG}`, '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--window-size=${VW},${VH}`, `--window-position=${WX},${WY}`, '--new-window', 'about:blank'];
+const chrome = spawn('powershell', ['-NoProfile', '-Command', `Start-Process 'C:/Program Files/Google/Chrome/Application/chrome.exe' -ArgumentList ${CARGS.map((a) => `'${a}'`).join(',')}`], { stdio: 'ignore' });
 let pg; for (let i = 0; i < 120 && !pg; i++) { try { const L = await (await fetch(`http://127.0.0.1:${DBG}/json`)).json(); pg = L.find((x) => x.type === 'page'); } catch { /* */ } if (!pg) await sleep(250); }
 if (!pg) { console.error('Chrome 沒開起來'); process.exit(1); }
 const ws = new WebSocket(pg.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener('open', r));
@@ -67,9 +69,11 @@ for (const grp of CAMS.groups) {
   seedScript = (await send('Page.addScriptToEvaluateOnNewDocument', { source: NOSEED ? `document.addEventListener('webglcontextlost',()=>console.warn('webglcontextlost'),true)` : `(()=>{let s=${sd}>>>0;Math.random=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296};document.addEventListener('webglcontextlost',()=>console.warn('webglcontextlost'),true);})()` })).result?.identifier;
   st.ready = false;
   const q = grp.page === 'cloudview' ? `?cloudview=1&sky=${grp.sky}` : `?sky=${grp.sky}`;
+  // 開機預編偶爾會卡住（47.10 實測：某個程式的編譯完成狀態永遠不變）：每次最多等 8 分鐘，沒好就重開頁面，最多 3 次
+  for (let attempt = 1; attempt <= 3 && !st.ready; attempt++) {
   await send('Page.navigate', { url: base + 'index.html' + q });
-  log(grp.id, '開頁', q);
-  const tEnd = Date.now() + 900000; let launched = false;
+  log(grp.id, '開頁', q, attempt > 1 ? '（重開第 ' + attempt + ' 次）' : '');
+  const tEnd = Date.now() + 480000; let launched = false;
   while (Date.now() < tEnd && !st.ready) {
     await sleep(1000);
     if (grp.page === 'cloudview') continue;
@@ -78,6 +82,7 @@ for (const grp of CAMS.groups) {
     const o = JSON.parse(s);
     if (!launched && o.scr === 'menu' && !o.boot) { await ev(`(()=>{const g=window.__game;g.pause=()=>{};const st=g.roster.settings;st.mission=${JSON.stringify(grp.mission)};st.story=false;st.d02Search=false;st.d03Mission=${!!grp.d03Mission};g.launch(undefined);return 1})()`); launched = true; log(grp.id, '出擊', grp.mission); }
     if (launched && o.mode === 'playing' && o.comp === null && !o.fx) st.ready = true;
+  }
   }
   meta.groups[grp.id] = { ready: st.ready, loadSec: +tt() };
   if (!st.ready) { log(grp.id, '逾時：沒進到可以拍的狀態'); for (const sh of grp.shots) meta.shots[sh.id] = { file: null, err: 'not ready' }; continue; }
@@ -97,7 +102,8 @@ for (const grp of CAMS.groups) {
       const dx=Math.sin(${y})*Math.cos(${p}),dy=Math.sin(${p}),dz=-Math.cos(${y})*Math.cos(${p});
       window.__rgP.set(px,py,pz);window.__rgT.set(px+dx*1000,py+dy*1000,pz+dz*1000);pl.pos.set(px-dx*3000,py+800,pz-dz*3000);})()`);
     await ev(`(()=>{try{__game.vol&&__game.vol.resetHistory&&__game.vol.resetHistory()}catch(e){}})()`);
-    await sleep(CAMS.settle_ms || 8000);
+    // 清掉雲的歷史後要等畫面收斂再拍：settle_ms，且至少 3 秒、至少 60 格（清完立刻拍會拍到只有一格的雲，12-18 查出）
+    await Promise.all([sleep(CAMS.settle_ms || 8000), Promise.race([send('Runtime.evaluate', { expression: `new Promise((r)=>{const t0=performance.now();let n=0;const f=()=>{if(++n>=60&&performance.now()-t0>=3000)r(n);else requestAnimationFrame(f)};requestAnimationFrame(f)})`, awaitPromise: true }), sleep(20000)])]);
     const d = await Promise.race([send('Page.captureScreenshot', { format: 'png' }), sleep(20000).then(() => null)]);
     if (d?.result?.data) { fs.writeFileSync(path.join(outDir, sh.id + '.png'), Buffer.from(d.result.data, 'base64')); meta.shots[sh.id] = { file: sh.id + '.png', t: +tt(), group: grp.id }; log('拍', sh.id); }
     else { meta.shots[sh.id] = { file: null, err: 'screenshot timeout' }; log('拍不到', sh.id); }
