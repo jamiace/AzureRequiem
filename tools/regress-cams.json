@@ -9,7 +9,9 @@
         { "id": "D01_low_far", "pos": [0, 305, 0], "yaw": 0, "pitch": 0 },
         { "id": "D01_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
         { "id": "D01_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 },
-        { "id": "D01_high_down", "pos": [0, 9144, 0], "yaw": 90, "pitch": -35 }
+        { "id": "D01_high_down", "pos": [0, 9144, 0], "yaw": 90, "pitch": -35 },
+        { "id": "D01_mid_east", "pos": [0, 2500, 0], "yaw": 90, "pitch": -2, "_說明": "12-18 47.11 漏抓：8,200 ft 往東（出生方向）看地平線、遠方有島，島後面一整排灰白直條紋" },
+        { "id": "D01_high_east", "pos": [0, 9144, 0], "yaw": 90, "pitch": 0, "_說明": "30,000 ft 往有陸地（島嶼）的方向看地平線" }
       ] },
     { "id": "D02", "page": "game", "mission": "D02", "weather": "storm", "hour": 14.75, "seed": 102, "sky": 1,
       "shots": [

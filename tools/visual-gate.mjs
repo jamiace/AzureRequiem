@@ -143,6 +143,11 @@ for (const mode of MODES) {
       await sleep(2000); await shoot('cloud_nuke_10000ft_t5.png', { alt: 'nuke5', ft: 10000, view: 'far' });
       await sleep(7000); await shoot('cloud_nuke_10000ft_t15.png', { alt: 'nuke15', ft: 10000, view: 'far' });
     } else {
+      // 12-18（47.11 漏抓地平線直條紋）：D01 往出生方向（東，遠方有島嶼）看地平線，8,200 ft 與 30,000 ft 各一張
+      for (const [an, ft, deg] of [['mid', 8200, -2], ['high', 30000, 0]]) {
+        await ev(`(()=>{const g=__game,pl=g.sim.player;const x=pl.pos.x,z=pl.pos.z;pl.pos.y=${ft * FT}+400;window.__vgP.set(x,${ft * FT},z);window.__vgT.set(x+10000,${ft * FT}+Math.tan(${deg * Math.PI / 180})*10000,z);})()`);
+        await sleep(8000); await shoot(`game_${an}_${ft}ft_east_land.png`, { alt: an + '_east', ft, view: 'far' });
+      }
       const r = await ev(`(()=>{try{const a=__game.atmosphere;a.autoWeather=false;a.startClock(21,1e9);return 'ok'}catch(e){return String(e)}})()`); log('夜間', r); await sleep(8000);
       for (const [an, ft] of ALTS) {
         await ev(`(()=>{const g=__game,pl=g.sim.player;const x=pl.pos.x,z=pl.pos.z;pl.pos.y=${ft * FT}+400;window.__vgP.set(x,${ft * FT},z);window.__vgT.set(x,${ft * FT},z-10000);})()`);
@@ -189,7 +194,7 @@ for (const m of MODES) for (const [an, ft] of ALTS) for (const [vn] of VIEWS) {
   const s = run.shots.find((x) => x.mode === m && x.alt === an && x.view === vn);
   rows.push(`| ${MODE_NAME[m] || m} | ${ft.toLocaleString()} ft ${vn === 'near' ? '近景（往下 35°）' : '遠景（平視地平線）'} | ${s?.file || '（沒拍到）'} |  |  |`);
 }
-const EXTRA = { nuke5: '核爆引爆後 5 秒（10,000 ft 平視）', nuke15: '核爆引爆後 15 秒（10,000 ft 平視）', night_low: '夜間 21:00 1,000 ft 遠景', night_mid: '夜間 21:00 10,000 ft 遠景', night_high: '夜間 21:00 30,000 ft 遠景' };
+const EXTRA = { nuke5: '核爆引爆後 5 秒（10,000 ft 平視）', nuke15: '核爆引爆後 15 秒（10,000 ft 平視）', night_low: '夜間 21:00 1,000 ft 遠景', night_mid: '夜間 21:00 10,000 ft 遠景', night_high: '夜間 21:00 30,000 ft 遠景', mid_east: 'D01 8,200 ft 往東看地平線（遠方有島，查島後直條紋）', high_east: 'D01 30,000 ft 往東看有陸地的地平線' };
 for (const s of run.shots) if (EXTRA[s.alt]) rows.push(`| ${MODE_NAME[s.mode] || s.mode} | ${EXTRA[s.alt]} | ${s.file || '（沒拍到）'} |  |  |`);
 const md = `# 畫面關卡 ${VER}（${run.start}）
 
