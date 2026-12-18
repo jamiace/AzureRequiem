@@ -21,6 +21,7 @@ const MODES = opt('modes', 'cloud,game').split(',');
 const PROFILE = opt('profile', '');
 const XQ = opt('q', '');  // 額外網址參數（例：odm=0），預覽器與一般遊戲都加
 const TAG = opt('tag', '');  // 輸出資料夾加後綴（對照組用）
+const SEQF = opt('seqfile', null);  // 一般遊戲夜間拍完後，依序執行 JSON 陣列 [{name, expr, wait}] 的每一組，等 wait 毫秒（預設 3000）直接拍（不重設雲的歷史）
 const EVALF = opt('evalfile', null);  // 一般遊戲夜間拍完後，在同一頁執行這個檔裡的唯讀運算式，輸出原文存成 eval_game.txt
 const DIAG = argv.includes('--diag') ? (argv.splice(argv.indexOf('--diag'), 1), true) : false;  // 診斷：伺服器每檔耗時、rAF 最長間隔、狀態文字、chrome://gpu log
 const WX = +opt('x', 740), WY = +opt('y', 460);
@@ -144,6 +145,11 @@ for (const mode of MODES) {
       for (const [an, ft] of ALTS) {
         await ev(`(()=>{const g=__game,pl=g.sim.player;const x=pl.pos.x,z=pl.pos.z;pl.pos.y=${ft * FT}+400;window.__vgP.set(x,${ft * FT},z);window.__vgT.set(x,${ft * FT},z-10000);})()`);
         await sleep(8000); await shoot(`game_night_${an}_${ft}ft_far.png`, { alt: 'night_' + an, ft, view: 'far' });
+      }
+      if (SEQF) for (const it of JSON.parse(fs.readFileSync(SEQF, 'utf8'))) {
+        const r = await ev(`(()=>{try{${it.expr};return 'ok'}catch(e){return String(e)}})()`); log('組', it.name, r); await sleep(it.wait || 3000);
+        const d = await Promise.race([send('Page.captureScreenshot', { format: 'png' }), sleep(20000).then(() => null)]);
+        if (d?.result?.data) { fs.writeFileSync(path.join(OUT, it.name + '.png'), Buffer.from(d.result.data, 'base64')); log('拍', it.name); } else log('拍不到', it.name);
       }
       if (EVALF) { const v = await ev(fs.readFileSync(EVALF, 'utf8')); const k = await ev(`Object.keys(window.__game||{}).join(',')`); fs.writeFileSync(path.join(OUT, 'eval_game.txt'), String(v) + '\n\n__game keys: ' + k); log('eval 完成'); }
     }
