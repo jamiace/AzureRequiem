@@ -125,7 +125,7 @@ export interface VolWeather {
   apPair?: number;
   /** 47.17（導演 12-19 04:45「33000ft那個你想辦法把它fade掉」）：雲往下彎時主雲海最遠邊緣淡出的範圍 [起, 迄]（d_h 的倍數，見 flatWorld azEdgeFade）。【提案】 */
   edgeFade?: [number, number];
-  /** 47.17（第二關 33,000 ft 雲海最遠邊）：1＝雲往下彎時，水平線下、比球面地平線平、沒碰到場景的視線，雲沒蓋滿的部分補同一條射線的空氣（見 flatWorld uAzGapSky）。?azgap=0 關 */
+  /** 47.17（第二關 33,000 ft 雲海最遠邊暗縫）：3＝雲往下彎時，水平線下 1.1～1.4° 以下、雲沒蓋滿的部分補 0.75×同射線空氣（見 flatWorld uAzGapSky；陰雨天預設 3）。?azgap=0 關，?azgapk=k,起,迄 調 */
   gapSky?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
@@ -242,7 +242,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1, cloudBend: 1 },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1, cloudBend: 1, gapSky: 3 },
 };
 
 /**
@@ -1797,7 +1797,7 @@ void temporalUpscale(`);
       const f = /[?&]azedge=0(?:&|$)/.test(location.search) || !BEND_GEOM.uAzBend.value || !w.edgeFade ? null : q ? [+q[1], +q[2]] : w.edgeFade;
       BEND_GEOM.uAzEdge.value.set(w.topFt * FT, f ? f[0] : 0, f ? f[1] : 0); }      // 47.17
     { const q = /[?&]azgap=([0123])(?:&|$)/.exec(location.search);      // 診斷 ?azgap=1（補鏡頭到雲之間的空氣）／2（補到無限遠）／3（只補雲海切線角以下，見 flatWorld）；只在下彎開著（第二關）時有效，預設關
-      BEND_GEOM.uAzGapSky.value = BEND_GEOM.uAzBend.value ? (q ? +q[1] : Math.round(w.gapSky ?? 0)) : 0;
+      BEND_GEOM.uAzGapSky.value = BEND_GEOM.uAzBend.value ? (q ? +q[1] : (w.gapSky ?? 0) >= 1.5 ? 3 : 0) : 0;      // 天氣漸變中途不會落到診斷 1／2
       const k = /[?&]azgapk=([\d.]+),([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // ?azgapk=k,開始補(度),全補(度)：在 ROG 調 3 的數值用【提案 0.75,1.1,1.4】
       if (k) BEND_GEOM.uAzGapK.value.set(+k[1], +k[2], +k[3]); }      // 47.17
     { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 只有天氣參數能開（陰雨天），?azpair=0 關掉對照
