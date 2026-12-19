@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { F32 } from './f32';
+import { SLICE } from './slice';
 import { OCOAST, outerCoastDist } from '../world/d03OuterCoast';
 import { OWAT, outerInlandDist, owatAt } from '../world/d03OuterWater';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
@@ -14,9 +15,28 @@ import { burnGroundPatch } from '../world/treeBurn';
 export class OuterCoastWalls {
   group = new THREE.Group();
   private mesh: THREE.Mesh | null = null;
+  /** 47.18：分段建的進度 0～1 */
+  prog = 0;
   /** inland：46.44 外圈內陸水（河、湖、池）的岸壁，牆腳在該處水面下 4 m（沒有水面網格的地方是海面 0 m） */
-  constructor(prep: (m: THREE.Material) => void, inland = false) {
+  private prep: (m: THREE.Material) => void; private inland: boolean;
+  /** 47.18：defer＝true 時建構子不建，改由 buildSliced 分段建（見 BodyWater03.buildSliced）；結果和一次建完一樣 */
+  constructor(prep: (m: THREE.Material) => void, inland = false, defer = false) {
     this.group.name = inland ? 'outerInlandWalls03' : 'outerCoastWalls03';
+    this.prep = prep; this.inland = inland;
+    if (defer) return;
+    for (const _ of this.steps()) { /* 一次建完 */ }
+  }
+  async buildSliced(alive: () => boolean): Promise<void> {
+    let t0 = performance.now();
+    for (const _ of this.steps()) {
+      if (performance.now() - t0 < SLICE.ms) continue;
+      await new Promise<void>((r) => setTimeout(r, 0)); t0 = performance.now();
+      if (!alive()) return;      // 還沒建網格：沒有東西要釋放
+    }
+  }
+  /** 每 32 條岸線一步，最後一步建網格 */
+  private *steps(): Generator<void> {
+    const prep = this.prep, inland = this.inland;
     if (inland ? !OWAT.ready : !OCOAST.ready) return;
     const SRC = inland ? OWAT.lines : OCOAST.lines, DIST = inland ? outerInlandDist : outerCoastDist;
     const wy = (x: number, z: number, nx: number, nz: number) => { if (!inland) return 0; let m = Infinity;
@@ -25,7 +45,9 @@ export class OuterCoastWalls {
     const pos = new F32(), nor = new F32(), col = new F32();      // 46.48（記憶體）
     let rock = false;
     const push = (x: number, y: number, z: number, nx: number, nz: number, c: number) => { pos.push(x, y, z); nor.push(nx * kh, ny, nz * kh); if (rock) { if (inland) col.push(c * 0.78, c * 0.92, c * 0.6); else col.push(c * 0.46, c * 0.46, c * 0.38); } else col.push(c, c, c); };      // 46.50：河谷的高岸是長滿植物的土坡，不是黑色岩壁（46.49 接河後外圈水位降低，黑帶露出更多）
+    let nLine = 0;
     for (const L of SRC) {
+      if (++nLine % 32 === 0) { this.prog = nLine / SRC.length; yield; }
       const n = L.length / 2; if (n < 2) continue;
       const Y = new Float32Array(n);
       for (let k = 0; k < n; k++) Y[k] = visualHeight(terrainHeightSigned(L[k * 2], L[k * 2 + 1]));
@@ -44,6 +66,7 @@ export class OuterCoastWalls {
         push(x, y + 0.05, z, nx, nz, 0.95); push(ax + nx * e0, BOT, az + nz * e0, nx, nz, 0.75); push(x + nx * e1, BOT, z + nz * e1, nx, nz, 0.75);
       }
     }
+    this.prog = 1;
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos.done(), 3));

@@ -42,7 +42,8 @@ let started = false;
  * 45.62：第三關還在讀的貼圖數（距離場、衛星底色、遠景兩張）。出擊的讀取畫面等它歸零才預熱：
  *   以前遠景與衛星圖常在讀取畫面結束後才讀好，第一次畫的那一格要現場上傳 4096² 的壓縮貼圖、重新編譯材質（實測開場 0.2～0.3 秒的長幀）
  */
-export const D03_LOADING = { n: 0 };
+/** 47.18：core＝第三關外圈這一批（外圈地形、細部區、內陸水面、岸壁、編譯）還在讀／建的數量（開機預熱等這些，不等衛星航照） */
+export const D03_LOADING = { n: 0, core: 0 };
 /** 46.34：大張 PNG 資料貼圖改在背景解碼（createImageBitmap），避免上傳那一幀在主執行緒同步解碼；不支援時照舊 */
 export function offThreadDecode(t: THREE.Texture, done: () => void) {
   const im = t.image as any;
