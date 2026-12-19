@@ -18,7 +18,10 @@
       "shots": [
         { "id": "D02_low_near", "pos": [0, 305, 0], "yaw": 0, "pitch": -35 },
         { "id": "D02_low_far", "pos": [0, 305, 0], "yaw": 0, "pitch": 0 },
-        { "id": "D02_mid_far", "pos": [0, 3048, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D02_27k_n", "pos": [0, 8382, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D02_27k_e", "pos": [0, 8382, 0], "yaw": 90, "pitch": 0 },
+        { "id": "D02_33k_n", "pos": [0, 10058, 0], "yaw": 0, "pitch": 0 },
+        { "id": "D02_33k_e", "pos": [0, 10058, 0], "yaw": 90, "pitch": 0 },
         { "id": "D02_high_far", "pos": [0, 9144, 0], "yaw": 0, "pitch": 0 }
       ] },
     { "id": "D03A_day", "page": "game", "mission": "D03", "d03Mission": true, "weather": "clear", "hour": 17, "seed": 103, "sky": 1,

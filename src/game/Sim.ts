@@ -27,6 +27,7 @@ import { GroundUnit, islandDefenses, ships, updateGround, placeShip } from './Gr
 import { d03Ground } from './D03';
 import { HasturDirector } from './D03Mission';
 import { M3_CENTER, m3CenterTop } from './m3Geo';
+import { BLD_HK } from '../world/bldScale';
 import { GROUND } from '../data/ground';
 import { insideMushroom, nukeShockR } from './nukeShape';
 import { AIR_BLAST, AIR_BLAST_DEFAULT, AIR_TUMBLE_GAIN, GROUND_BLAST, blastImpulse } from '../data/blast';
@@ -166,7 +167,7 @@ export class Sim {
     this.destructOn = mapId === 'D03';
     TREE_BURN.reset();      // 45.82：燒掉的樹每一局恢復
     resetNukeScars();      // 45.97：核爆彈坑、焦土每一局恢復
-    if (mapId === 'D03') perfRun('sim.d03struct', () => { structAdd(M3_CENTER.x - 200, M3_CENTER.z - 200, M3_CENTER.x + 200, M3_CENTER.z + 200, groundHeight(M3_CENTER.x, M3_CENTER.z) + 90); this.registerCenter(); DESTRUCT.reset(); DESTRUCT.onCollapse = (slot, x, y, z, size) => this.emit({ type: 'bldCollapse', pos: new THREE.Vector3(x, y, z), size, slot, crush: DESTRUCT.crushing } as any); });
+    if (mapId === 'D03') perfRun('sim.d03struct', () => { structAdd(M3_CENTER.x - 200, M3_CENTER.z - 200, M3_CENTER.x + 200, M3_CENTER.z + 200, groundHeight(M3_CENTER.x, M3_CENTER.z) + 90 * BLD_HK); this.registerCenter(); DESTRUCT.reset(); DESTRUCT.onCollapse = (slot, x, y, z, size) => this.emit({ type: 'bldCollapse', pos: new THREE.Vector3(x, y, z), size, slot, crush: DESTRUCT.crushing } as any); });
     const diff = DIFFICULTIES[st.difficulty] || DIFFICULTIES.normal;
     this.diff = diff;
     this.missileCapOnPlayer = diff.missileCap;

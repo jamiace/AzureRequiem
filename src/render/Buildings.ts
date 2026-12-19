@@ -36,7 +36,7 @@ import roofPng from '../../assets/buildings/roofs.png';
 
 /**
  * 第三關的建築（第 45.26 版重做）：淡水、八里、林口、關渡一帶的真實建築外形（Overture Maps：OpenStreetMap 與 Shi et al. 2023 東亞建築資料）。
- *   導演決定：外形與位置跟著地圖放大 2 倍（和衛星底色、道路、河岸對齊），高度照真實（有樓層／高度資料的照資料，沒有的依外形大小與種類推估）。
+ *   導演決定：外形與位置跟著地圖放大 2 倍（和衛星底色、道路、河岸對齊），高度是真實的 2 倍、配合地形倍率（47.20，導演：「全都配合地形的倍率好嗎?」；world/bldScale.ts 的 BLD_HK；有樓層／高度資料的照資料，沒有的依外形大小與種類推估）。
  *   其他地區不放建築（只有衛星底色）；台北 101 是地標，另外畫（Port03）。
  *
  * 繪圖：建築依外形中心分到 2 km 的塊，鏡頭附近動態建立（每一格最多建一塊，不卡頓）。46.53 起依區域精緻度分三層 LOD（見下方「LOD」）。
@@ -112,7 +112,7 @@ function idxBuild(deadline: number): boolean {
     if (!tun) tun = footprintOnRunway(S.bPts, o, c);      // 46.13：壓到跑道、滑行道的 OSM 建築不放（46.21：整個外形沿邊取樣）
     if (!tun) tun = inReservoir(cx / c, cz / c, S.bBase[i] + 1);      // 46.18b（ROG：翡翠水庫水面上立著一棟 7 層樓）：水庫水面內的 OSM 建築不放
     // 46.60（導演：石門水庫的洩洪道那邊有房屋在正中央）：壓到水庫構造物（溢洪道、靜水池、後池堰、壩體、翡翠大壩與拱形堰）或外形 30% 以上在水面裡（水庫、河、湖、池）的不放（整個外形取樣，見 d03DamMask）
-    if (!tun) tun = buildingWaterSkip(S.bPts, o, c, S.bBase[i], S.bH[i]) !== '';
+    if (!tun) tun = buildingWaterSkip(S.bPts, o, c, S.bBase[i], S.bH[i] / BLD_HK) !== '';
     // 46.19：外圈真實海岸線（d03OuterCoast）的海側（港池、海灣：外圈地形在那裡切掉了）的建築不放（海岸距離場沒讀好時照舊放）
     // 46.19：外圈港區整平（d03Outer.ts ports.flatten.outer）把地面往下壓了：範圍內的建築底部跟著降到新的地面（建築資料的底部是整平前算的，不然會浮在半空）
     if (!tun && OUTER.ready && (Math.abs(cx / c) > 64800 || Math.abs(cz / c) > 64800) && inPortFlat(cx / c, cz / c)) {

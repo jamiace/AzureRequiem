@@ -11,7 +11,7 @@ import structBin from '../../assets/terrain/lazy/d03_struct.bin';
  * 第三關的真實地理資料（第 45.26 版，tools/build_d03_geo.py、build_d03_struct.py 產生）：
  *   - 海岸（d03_coast.bin）：成像用的網格高度修正（海岸外一圈抬到水面上，著色器再依海岸距離場裁掉）、岸壁的折線。
  *     碰撞仍然用原本的低解析度高度（terrain.ts）。
- *   - 結構（d03_struct.bin）：淡水、八里、林口、關渡一帶的真實建築外形（Overture Maps／OpenStreetMap，外形與位置照地圖放大 2 倍，高度真實）、
+ *   - 結構（d03_struct.bin）：淡水、八里、林口、關渡一帶的真實建築外形（Overture Maps／OpenStreetMap，外形、位置與高度都照地圖放大 2 倍；高度倍率見 bldScale.ts）、
  *     高架道路與橋梁的中心線與橋面高度（Overture Maps 道路的 is_bridge／level）。
  * 只在進第三關時讀一次。
  */

@@ -5,7 +5,9 @@
 #   預期變更.json：這版刻意改的地方，上線前先寫好：
 #     [{"id": "CV_mid_far", "region": "地平線上方 y 380–460", "expect": "空白帶消失，網格接到雲底"}, ...]
 #     id 可用 * 結尾比對前綴（例如 "CV_*"）。
+# --all：比舊版資料夾裡所有 png（不只 regress-cams.json 的機位）。
 # 判定（每張）：
+#   - 線：逐列／逐欄平均亮度差突出超過 max(2 級, 雜訊 ×3) 也算有差異（抓接縫、細線）。
 #   - 兩邊都有圖、尺寸一樣，否則「不通過（缺圖）」。
 #   - 差異：每個像素取 RGB 三色差的最大值；超過 PIX_T 的像素比例 = changed%。
 #     沒給 --noise 時門檻 CHG_T = 0.5%；給了同一版拍兩次的兩個資料夾，就用那兩次每張的 changed% ×2 ＋0.2% 當該張門檻（海浪、雲的時間動畫會動）。
@@ -29,6 +31,20 @@ def changed_pct(a, b):
     mean = sum(i * c for i, c in enumerate(hist)) / max(1, tot)
     return 100.0 * over / max(1, tot), mean, m
 
+def line_diff(a, b):
+    # 逐列、逐欄平均亮度差的最大值（47.20，驗證者要求）：地平線接縫、整條細線只佔 0.1% 像素，changed% 抓不到；一整列平均差幾級就是一條看得見的線
+    d = [ImageChops.difference(x.convert('L'), y.convert('L')) for x, y in ((a, b),)][0]
+    w, h = d.size
+    rows, cols = list(d.resize((1, h), Image.BOX).getdata()), list(d.resize((w, 1), Image.BOX).getdata())
+    # 扣掉附近的平均：整片一起變（雲、海在動）不算線，突出的單列才算
+    def peak(v):
+        o = 0
+        for i in range(len(v)):
+            q = v[max(0, i - 12):max(0, i - 2)] + v[i + 3:i + 13]
+            o = max(o, v[i] - sum(q) / max(1, len(q)))
+        return o
+    return round(max(peak(rows), peak(cols)), 2)
+
 def heat(m):
     # 差異熱圖：0 黑 → 藍 → 黃 → 白，放大 4 倍
     lut_r = [min(255, max(0, (i * 4 - 128) * 2)) for i in range(256)]
@@ -39,6 +55,7 @@ def heat(m):
 def main():
     args = sys.argv[1:]
     exp_path, noise = None, None
+    args = [a for a in args if a != '--all']
     if '--expected' in args:
         i = args.index('--expected'); exp_path = args[i + 1]; del args[i:i + 2]
     if '--noise' in args:
@@ -50,13 +67,14 @@ def main():
     expected = json.load(open(exp_path, encoding='utf-8')) if exp_path else []
     cams = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'regress-cams.json'), encoding='utf-8'))
     ids = [s['id'] for g in cams['groups'] for s in g['shots']]
-    thr = {}
+    if '--all' in sys.argv: ids = sorted(f[:-4] for f in os.listdir(old) if f.endswith('.png'))      # 資料夾裡有的全部比（固定機位工具另外加的機位）
+    thr, lthr = {}, {}
     if noise:
         for k in ids:
             a, b = os.path.join(noise[0], k + '.png'), os.path.join(noise[1], k + '.png')
             if os.path.isfile(a) and os.path.isfile(b):
                 ia, ib = Image.open(a), Image.open(b)
-                if ia.size == ib.size: thr[k] = changed_pct(ia, ib)[0] * 2 + 0.2
+                if ia.size == ib.size: thr[k] = changed_pct(ia, ib)[0] * 2 + 0.2; lthr[k] = max(2.0, 3 * line_diff(ia, ib))
     rows, res = [], []
     for k in ids:
         exp = next((e for e in expected if fnmatch.fnmatch(k, e['id'])), None)
@@ -70,20 +88,20 @@ def main():
                 r['result'] = f'不通過（尺寸不同 {ia.size} vs {ib.size}）'
             else:
                 pct, mean, m = changed_pct(ia, ib)
-                t = thr.get(k, CHG_T)
-                r.update(changed=round(pct, 3), mean=round(mean, 2), thresh=round(t, 3))
+                t = thr.get(k, CHG_T); ld, lt = line_diff(ia, ib), lthr.get(k, 2.0)
+                r.update(changed=round(pct, 3), mean=round(mean, 2), thresh=round(t, 3), line=ld, line_thresh=round(lt, 2))
                 w, h = ia.size
                 cmp = Image.new('RGB', (w * 3, h + 28), (20, 20, 20))
                 cmp.paste(ia, (0, 28)); cmp.paste(ib, (w, 28)); cmp.paste(heat(m), (w * 2, 28))
                 ImageDraw.Draw(cmp).text((8, 6), f'{k}   old | new | diff x4   changed {pct:.2f}% (thresh {t:.2f}%)  mean {mean:.1f}', fill=(255, 255, 255))
                 cmp.save(os.path.join(out, k + '_cmp.png'))
                 r['cmp'] = k + '_cmp.png'
-                if pct <= t: r['result'] = '通過（無差異）'
+                if pct <= t and ld <= lt: r['result'] = '通過（無差異）'
                 elif exp: r['result'] = '待檢查'
                 else: r['result'] = '不通過（清單外差異）'
         res.append(r)
         e = r['expected']
-        rows.append(f"| {k} | {r.get('changed', '-')}% | {r.get('thresh', '-')}% | {(e['region'] + '：' + e['expect']) if e else '（不在清單）'} | {r['result']} |  |")
+        rows.append(f"| {k} | {r.get('changed', '-')}% | {r.get('thresh', '-')}%（線 {r.get('line', '-')}／{r.get('line_thresh', '-')}） | {(e['region'] + '：' + e['expect']) if e else '（不在清單）'} | {r['result']} |  |")
     unused = [e['id'] for e in expected if not any(fnmatch.fnmatch(k, e['id']) for k in ids)]
     md = f"""# 回歸對照 {os.path.basename(os.path.normpath(out))}（{datetime.datetime.now().isoformat(timespec='seconds')}）
 
