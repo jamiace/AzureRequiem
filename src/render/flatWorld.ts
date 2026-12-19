@@ -22,6 +22,21 @@ vec3 flatW(const vec3 p) { return (ecefToWorldMatrix * vec4(p - altitudeCorrecti
 uniform float uAzBend;      // 47.17（第二關白線；天氣參數 cloudBend）：雲的高度照「離鏡頭的水平距離」往下彎（d²／2R，和真實地球一樣），近處幾乎不變
 uniform vec3 uAzCamW;       // 鏡頭的遊戲世界座標（azbend 用）
 float flatH(const vec3 p) { vec3 w = flatW(p); vec2 q = w.xz - uAzCamW.xz; return w.y + uAzBend * dot(q, q) / (2.0 * bottomRadius); }
+// 47.17（導演 12-19 04:45「33000ft那個你想辦法把它fade掉」；第二關，雲往下彎時）：主雲海最遠那段邊緣淡出。
+//   d_h＝雲往下彎後，鏡頭看得到的雲海頂（uAzEdge.x，世界高度）最遠距離＝√(2R×鏡頭高出雲頂的高度)；水平距離在 uAzEdge.y～z 倍 d_h 之間，主雲海（第 0 層）密度平滑降到 0。
+//   uAzEdge.z ≤ 0 時不作用；鏡頭在雲頂以下也不作用
+#define AZ_GAP_DH 1500.0
+uniform float uAzGapSky;      // 47.17（第二關 33,000 ft；雲往下彎時）：往下、沒碰到場景、又比鏡頭高度的球面地平線平的視線，雲沒蓋滿的部分（1−alpha）
+uniform vec3 uAzGapK;      // ?azgap=3 用：x＝補的空氣倍數 k、y／z＝水平線下幾度開始補／全補（見 flattenCloudsShader）
+                              //   主雲海（雲頂以上 1.5 km 內）沒蓋滿的部分（1−alpha）不再透出後面的遠海，改補「鏡頭到這片雲之間」同一條射線的空氣：雲海最遠邊和縫接得起來，又不會比雲海本身亮
+uniform vec3 uAzEdge;
+float azEdgeFade(const vec3 p) {
+  if (uAzEdge.z <= 0.0) return 1.0;
+  float dh2 = 2.0 * bottomRadius * max(uAzCamW.y - uAzEdge.x, 0.0);
+  if (dh2 <= 0.0) return 1.0;
+  vec2 q = flatW(p).xz - uAzCamW.xz;
+  return 1.0 - smoothstep(uAzEdge.y, uAzEdge.z, sqrt(dot(q, q) / dh2));
+}
 vec3 flatUpDir() { return normalize(worldToECEFMatrix[1].xyz); }
 vec3 flatAtm(const vec3 p) { return flatUpDir() * (bottomRadius + max(flatH(p), 0.0)); }
 vec2 flatUv(const vec3 p) { vec3 w = flatW(p); return uFlatUv0 + uFlatJe * w.x - uFlatJn * w.z; }
@@ -259,6 +274,34 @@ export function flattenCloudsShader(src: string, deparam: (s: string) => string)
   if (atAtm < 0) throw new Error('平面世界：找不到 getSTBN');
   s = s.slice(0, atAtm) + FLAT_GEOM_GLSL + deparam(FLAT_ATM_GLSL) + s.slice(atAtm);
   s = flattenCommon(s);
+  {      // 47.17 雲海最遠邊緣淡出（見 azEdgeFade；只改雲的材質，雲影不變）。核爆補丁（cloudBlast）先改過取樣那一行，兩種寫法都接
+    const ks = ['weather.density *= nkK;', 'WeatherSample weather = sampleWeather(uv, height, mipLevel);'];
+    const k = ks.find((x) => s.includes(x));
+    if (!k) console.warn('雲海邊緣淡出：找不到 sampleWeather 呼叫'); else s = s.split(k).join(k + ' weather.density.x *= azEdgeFade(position);'); }
+  {      // 47.17（第二關 33,000 ft 雲海最遠邊／縫裡背景接不平）：見 uAzGapSky
+    const k = '  outputColor = color;\n  outputDepthVelocity = ';      // cloudMarch 會改後半行，只認開頭
+    if (!s.includes(k)) console.warn('縫裡背景：找不到雲的輸出');
+    else s = s.replace(k, `  if (uAzGapSky > 0.5 && rayDistanceToScene <= 0.0 && color.a < 1.0 && hitClouds && dot(rayDirection, flatUpDir()) < 0.0) {
+    vec3 azFront = cameraPosition + frontDepth * rayDirection;
+    if (uAzGapSky > 2.5) {
+      // 3（12-19 照 ROG 雲緩衝逐列數字設計）：雲沒蓋滿的地方，縫後露出的遠海在「水平線下約 1.2° 以下」比雲海暗約 3～4 成
+      //   （ROG 33,000 ft：第 325～334 列 alpha 0.61～0.94，推回去的遠海亮度 0.07～0.10，雲海 0.13）＝暗縫。27,500 ft 雲海在 1.1° 前就蓋滿，看不到。
+      //   這段縫改補「k×同一條射線到無限遠的空氣」：水平線下 uAzGapK.y～z 度之間漸進【提案 1.1～1.4°】，k＝uAzGapK.x【提案 0.75】
+      //   （照 ROG 數字推算：33k 暗縫 211.6→約 220、和上下接平；27.5k 各列變化 ≤0.3）。
+      //   比鏡頭高度的球面地平線角 √(2h/R) 更往下的視線本來就看得到海，不補（從 0.8 倍角開始收掉）
+      float azDeg = degrees(asin(clamp(-dot(rayDirection, flatUpDir()), 0.0, 1.0)));
+      float azG = degrees(sqrt(2.0 * max(flatW(cameraPosition).y, 1.0) / bottomRadius));
+      float azW = smoothstep(uAzGapK.y, uAzGapK.z, azDeg) * (1.0 - smoothstep(0.8 * azG, azG, azDeg));
+      vec3 azT3; vec3 azSky = FlatSkyRadiance(gCamH * METER_TO_LENGTH_UNIT, rayDirection, 0.0, sunDirection, azT3);
+      color.rgb += azW * (1.0 - color.a) * uAzGapK.x * azSky; color.a = mix(color.a, 1.0, azW);
+    } else if (flatW(azFront).y < uAzEdge.x + AZ_GAP_DH) {      // 只有主雲海（雲頂以上 AZ_GAP_DH 以內；卷雲不補）
+      vec3 azT; vec3 azAir = FlatSkyRadianceToPoint(gCamH * METER_TO_LENGTH_UNIT, rayDirection, frontDepth * METER_TO_LENGTH_UNIT, 0.0, sunDirection, azT);
+      if (uAzGapSky > 1.5) { vec3 azT2; azAir = FlatSkyRadiance(gCamH * METER_TO_LENGTH_UNIT, rayDirection, 0.0, sunDirection, azT2); }      // 診斷 2：補到無限遠的空氣
+      color.rgb += (1.0 - color.a) * azAir; color.a = 1.0;
+    }
+  }
+` + k);
+  }
   // 診斷 ?azcap=1（12-18 第二關白線，選項 A，預設關）：鏡頭在雲層裡或雲層上方時，雲也只算到 maxRayDistance（300 km），
   //   和 Takram 鏡頭在雲層下方時原本的做法一樣；更遠的地方照原本的天空／海面畫。沒有淡出
   if (typeof location !== 'undefined' && /[?&]azcap=1(?:&|$)/.test(location.search)) {
@@ -449,7 +492,7 @@ export const FLATSS_ATM = { uAzFlatSS: { value: 0 } };
 /** 47.17（導演 12-19 02:39 第二關地平線下方微亮白線）：雲的大氣透視，往下的視線起點與終點用同一條查表射線（天氣參數 apPair，只有陰雨天開；?azpair=0 關）。只加在雲的材質 */
 export const PAIR_ATM = { uAzPair: { value: 0 } };
 /** 47.17（導演 12-18 第二關雲海上方白線）：雲層照離鏡頭的水平距離往下彎（天氣參數 cloudBend，只有陰雨天開；?azbend=0 關掉）。uAzCamW 每格更新 */
-export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Vector3() } };
+export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Vector3() }, uAzEdge: { value: new THREE.Vector3() }, uAzGapSky: { value: 0 }, uAzGapK: { value: new THREE.Vector3(0.75, 1.1, 1.4) } };
 export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM, ...PAIR_ATM, ...BEND_GEOM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {
