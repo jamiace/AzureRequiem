@@ -22,6 +22,17 @@ vec3 flatW(const vec3 p) { return (ecefToWorldMatrix * vec4(p - altitudeCorrecti
 uniform float uAzBend;      // 47.17（第二關白線；天氣參數 cloudBend）：雲的高度照「離鏡頭的水平距離」往下彎（d²／2R，和真實地球一樣），近處幾乎不變
 uniform vec3 uAzCamW;       // 鏡頭的遊戲世界座標（azbend 用）
 float flatH(const vec3 p) { vec3 w = flatW(p); vec2 q = w.xz - uAzCamW.xz; return w.y + uAzBend * dot(q, q) / (2.0 * bottomRadius); }
+// 47.17（導演 12-19 04:45「33000ft那個你想辦法把它fade掉」；第二關，雲往下彎時）：主雲海最遠那段邊緣淡出。
+//   d_h＝雲往下彎後，鏡頭看得到的雲海頂（uAzEdge.x，世界高度）最遠距離＝√(2R×鏡頭高出雲頂的高度)；水平距離在 uAzEdge.y～z 倍 d_h 之間，主雲海（第 0 層）密度平滑降到 0。
+//   uAzEdge.z ≤ 0 時不作用；鏡頭在雲頂以下也不作用
+uniform vec3 uAzEdge;
+float azEdgeFade(const vec3 p) {
+  if (uAzEdge.z <= 0.0) return 1.0;
+  float dh2 = 2.0 * bottomRadius * max(uAzCamW.y - uAzEdge.x, 0.0);
+  if (dh2 <= 0.0) return 1.0;
+  vec2 q = flatW(p).xz - uAzCamW.xz;
+  return 1.0 - smoothstep(uAzEdge.y, uAzEdge.z, sqrt(dot(q, q) / dh2));
+}
 vec3 flatUpDir() { return normalize(worldToECEFMatrix[1].xyz); }
 vec3 flatAtm(const vec3 p) { return flatUpDir() * (bottomRadius + max(flatH(p), 0.0)); }
 vec2 flatUv(const vec3 p) { vec3 w = flatW(p); return uFlatUv0 + uFlatJe * w.x - uFlatJn * w.z; }
@@ -259,6 +270,10 @@ export function flattenCloudsShader(src: string, deparam: (s: string) => string)
   if (atAtm < 0) throw new Error('平面世界：找不到 getSTBN');
   s = s.slice(0, atAtm) + FLAT_GEOM_GLSL + deparam(FLAT_ATM_GLSL) + s.slice(atAtm);
   s = flattenCommon(s);
+  {      // 47.17 雲海最遠邊緣淡出（見 azEdgeFade；只改雲的材質，雲影不變）。核爆補丁（cloudBlast）先改過取樣那一行，兩種寫法都接
+    const ks = ['weather.density *= nkK;', 'WeatherSample weather = sampleWeather(uv, height, mipLevel);'];
+    const k = ks.find((x) => s.includes(x));
+    if (!k) console.warn('雲海邊緣淡出：找不到 sampleWeather 呼叫'); else s = s.split(k).join(k + ' weather.density.x *= azEdgeFade(position);'); }
   // 診斷 ?azcap=1（12-18 第二關白線，選項 A，預設關）：鏡頭在雲層裡或雲層上方時，雲也只算到 maxRayDistance（300 km），
   //   和 Takram 鏡頭在雲層下方時原本的做法一樣；更遠的地方照原本的天空／海面畫。沒有淡出
   if (typeof location !== 'undefined' && /[?&]azcap=1(?:&|$)/.test(location.search)) {
@@ -449,7 +464,7 @@ export const FLATSS_ATM = { uAzFlatSS: { value: 0 } };
 /** 47.17（導演 12-19 02:39 第二關地平線下方微亮白線）：雲的大氣透視，往下的視線起點與終點用同一條查表射線（天氣參數 apPair，只有陰雨天開；?azpair=0 關）。只加在雲的材質 */
 export const PAIR_ATM = { uAzPair: { value: 0 } };
 /** 47.17（導演 12-18 第二關雲海上方白線）：雲層照離鏡頭的水平距離往下彎（天氣參數 cloudBend，只有陰雨天開；?azbend=0 關掉）。uAzCamW 每格更新 */
-export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Vector3() } };
+export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Vector3() }, uAzEdge: { value: new THREE.Vector3() } };
 export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM, ...PAIR_ATM, ...BEND_GEOM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {
