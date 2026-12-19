@@ -6,6 +6,7 @@ import { groundHeight, terrainMap } from '../world/terrain';
 import { DESTRUCT, DES_SCORCH_GLSL } from '../world/destruct';
 import { U_D3LAMP } from './d03Tex';
 import { CITY_SHADE } from './Buildings';
+import { BLD_HK } from '../world/bldScale';
 import { M3_CENTER, M3_CENTER_YAW, M3_PODIUM, M3_WINGS, m3WingThick, m3WingXZ, type M3Wing } from '../game/m3Geo';
 import { burnGroundPatch } from '../world/treeBurn';
 
@@ -514,7 +515,7 @@ export class ConferenceView {
     if (!this.root.children.length) this.build();
     const gy = groundHeight(M3_CENTER.x, M3_CENTER.z);
     this.root.position.set(M3_CENTER.x, gy, M3_CENTER.z);
-    this.root.rotation.y = -M3_CENTER_YAW; this.root.rotation.x = this.root.rotation.z = 0; this.root.scale.set(1, 1, 1);
+    this.root.rotation.y = -M3_CENTER_YAW; this.root.rotation.x = this.root.rotation.z = 0; this.root.scale.set(1, BLD_HK, 1);      // 47.20（導演：建築高度全都配合地形倍率）：整棟高度 × BLD_HK（m3CenterTop 的碰撞同一個倍率）
     this.uDim.value = 1; this.uBaseY.value = gy;
     this.slot = sim.centerSlot; this.uSc.value = 0;
   }
@@ -532,7 +533,7 @@ export class ConferenceView {
     const sc = this.slot >= 0 ? DESTRUCT.data[this.slot * 2 + 1] / 255 : 0, ck = this.slot >= 0 ? DESTRUCT.K(this.slot) : 0;
     const dmg = Math.max(sim.m3 ? 1 - sim.m3.centerFrac : 0, sc, ck);
     this.uSc.value = Math.min(1, Math.max(sc, ck, sim.m3 ? (1 - sim.m3.centerFrac) * 0.8 : 0));
-    this.root.scale.y = 1 - 0.86 * ck;
+    this.root.scale.y = BLD_HK * (1 - 0.86 * ck);
     this.root.rotation.z = 0.035 * ck; this.root.rotation.x = -0.02 * ck;
     // 受損：整體變暗一點（煙燻）；依損傷比例逐一冒煙起火
     this.uDim.value = 1 - 0.4 * Math.min(1, dmg * 1.2);

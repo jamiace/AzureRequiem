@@ -3,16 +3,17 @@ import { groundHeight } from '../world/terrain';
 import { MeshCollider, structAdd } from '../world/meshCollider';
 import { U_D3LAMP } from './d03Tex';
 import { EXTRA_TOP } from './Buildings';
+import { BLD_HK } from '../world/bldScale';
 
 /**
  * 46.17（使用者：新竹巨蛋要做）：竹北「新竹縣立體育館」（俗稱竹北巨蛋，2005 年啟用，室內 8,000 席）。
  *   新竹市的「新竹小巨蛋」仍在規劃、還沒有場址，所以「新竹巨蛋」做的是這一座。
  *   位置與外形：Overture Maps（OSM，ODbL）建築外形 aa7cd25c（class stadium）的最小外接矩形 → 遊戲座標中心 (-78557, 79654)、
  *     長軸 230 m × 短軸 194 m（遊戲；真實約 115 × 97 m），長軸方位 -17°。
- *   高度查不到公開數據：【提案】外牆 11 m、屋頂中央 38 m（高度不 ×2）。外形：橢圓平面＋圓頂狀金屬屋頂、外牆深色玻璃帶，夜間玻璃帶亮燈。
+ *   高度查不到公開數據：【提案】外牆 11 m、屋頂中央 38 m（47.20 起 × BLD_HK＝22、76 m）。外形：橢圓平面＋圓頂狀金屬屋頂、外牆深色玻璃帶，夜間玻璃帶亮燈。
  *   原本 Overture 的同一棟方塊建築由 Buildings.LANDMARK_SKIP 跳過（座標同上）。
  */
-export const HSINCHU_DOME = { cx: -78557.4, cz: 79654.3, a: 230.2 / 2, b: 194.3 / 2, ang: -16.99 * Math.PI / 180, wallH: 11, peak: 38 };
+export const HSINCHU_DOME = { cx: -78557.4, cz: 79654.3, a: 230.2 / 2, b: 194.3 / 2, ang: -16.99 * Math.PI / 180, wallH: 11 * BLD_HK, peak: 38 * BLD_HK };      // 47.20（導演：建築高度全都配合地形倍率）：× BLD_HK
 
 export class HsinchuDome03 {
   readonly group = new THREE.Group();

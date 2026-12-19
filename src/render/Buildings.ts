@@ -24,6 +24,7 @@ import { outerCoastDist } from '../world/d03OuterCoast';
 import { outerInlandDist } from '../world/d03OuterWater';
 import { tunApproachDist } from '../world/d03TunApproach';
 import { d03GroundY } from './d03Ground';
+import { BLD_HK } from '../world/bldScale';
 import { LOD_T, LOD_GLSL } from './lodFade';
 import { in05 } from '../world/d03Photo05';
 import { Q_BOX } from '../world/d03Photo17Meta';
@@ -120,6 +121,7 @@ function idxBuild(deadline: number): boolean {
     }
     if (!tun && (Math.abs(cx / c) > 64800 || Math.abs(cz / c) > 64800) && (outerCoastDist(cx / c, cz / c) < -5 || outerInlandDist(cx / c, cz / c) < -5)) tun = true;      // 46.44：外圈河、湖裡也不放
     // 46.13（ROG：新竹基地一排 8～10 層的「大樓」站在跑道旁）：機場範圍內的 OSM 建築高度上限 24 m（遊戲；真實 12 m，機庫、機堡）
+    //   47.20：建築高度 × BLD_HK 之後 24 m 正好是真實 12 m 的 2 倍，上限不動
     if (!tun && S.bH[i] > 24 && inAirfield(cx / c, cz / c)) S.bH[i] = 24;
     if (tun) { TUN_SKIP[i] = 1; continue; }
     for (let a = Math.floor(x0 / CELL); a <= Math.floor(x1 / CELL); a++) for (let b = Math.floor(z0 / CELL); b <= Math.floor(z1 / CELL); b++) {
@@ -184,7 +186,7 @@ function pdAlloc(S: D03Struct, l: number[], slot: Int32Array) {
   l.forEach((i) => {
     if (TUN_SKIP[i]) return;
     if (LANDMARK_SKIP.some((q) => inside(S, i, q[0], q[1]))) { LMK_SKIPPED[i] = 1; return; }
-    const vol = Math.PI * B_R[i] * B_R[i] * S.bH[i];
+    const vol = Math.PI * B_R[i] * B_R[i] * S.bH[i] / BLD_HK;      // 47.20：高度 × BLD_HK 之後耐久照舊（用原本的高度算體積，飛彈發數不變）
     slot[i] = DESTRUCT.alloc(HIT_DMG * (vol < 15000 ? 1 : vol < 80000 ? 2 : 3), i, B_CX[i], S.bBase[i], B_CZ[i]);
   });
 }

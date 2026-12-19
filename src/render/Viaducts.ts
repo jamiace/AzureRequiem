@@ -20,6 +20,7 @@ import { BUILD_MS, finishJob, runJob, type BuildJob } from './buildBudget';
 import { CURV_GLSL } from '../core/three-setup';
 import { burnGroundPatch } from '../world/treeBurn';
 import { mainApproachY } from '../world/d03MainProfile';
+import { BLD_HK } from '../world/bldScale';
 
 /**
  * 第三關的淡江大橋與高架道路（第 45.26 版；45.27 版重做主橋）。
@@ -1107,6 +1108,23 @@ export class Viaducts {
     return { gr, walls, roof, grounds, coll };
   }
   /**
+   * 47.20（導演 2026-12-19：建築高度「全都配合地形的倍率」）：地標建築畫好之後整棟往上拉 BLD_HK 倍（地面 F 以上；F 以下的基座不動）。
+   *   G 從第 v0 個頂點起（skip0～skip1 是植栽，不拉）、this.lmk（手寫的碰撞高度）從第 l0 筆起一起換；法線照縮放換算（斜面才會變），倒塌用的離地高度跟著頂點重算。
+   *   貼圖的 v（離地高度）不變：和 101 一樣整棟等比拉高，每層、窗、翼板都變成 2 倍高（照片重做的細部才對得上）【提案】
+   */
+  private stretchUp(G: Geo, v0: number, l0: number, F: number, skip0 = 0, skip1 = 0) {
+    const K = BLD_HK, s = (y: number) => (y > F ? F + (y - F) * K : y), n = G.pos.length / 3;
+    for (let i = v0; i < n; i++) {
+      if (i >= skip0 && i < skip1) continue;      // 綠籬、棕櫚這些植栽不拉高
+      const yo = G.pos[i * 3 + 1], yn = s(yo);
+      G.pos[i * 3 + 1] = yn; G.ctr[i * 3 + 1] = s(G.ctr[i * 3 + 1]);
+      const nx = G.nor[i * 3], ny = G.nor[i * 3 + 1] / K, nz = G.nor[i * 3 + 2], l = Math.hypot(nx, ny, nz) || 1;
+      G.nor[i * 3] = nx / l; G.nor[i * 3 + 1] = ny / l; G.nor[i * 3 + 2] = nz / l;
+      if (G.des[i * 2] > 0 && G.des[i * 2 + 1] > 0) G.des[i * 2 + 1] = Math.max(0, yn - (yo - G.des[i * 2 + 1]));
+    }
+    for (let k = l0; k < this.lmk.length; k++) this.lmk[k].y = s(this.lmk[k].y);
+  }
+  /**
    * 45.31（導演：淡江大橋、關渡大橋、情人橋、福容飯店、龍騰文化可以破壞）：在建網格之前登記可破壞的區域（DESTRUCT）。
    *   福容大飯店、龍騰文化大樓：整棟一區。淡江大橋、關渡大橋：沿橋每 144 m 一段（打到哪裡斷哪裡），倒塌後掉到水面（岸上那段到地面），碰撞整段拿掉。
    *   45.44（導演指定）耐久改成飛彈發數：飯店 5、龍騰 5、橋每段 2（原 45.31 提案：飯店 400、龍騰 350、橋每段 260）
@@ -1119,8 +1137,8 @@ export class Viaducts {
       const bb = bbOf(polys, m), cx = (bb[0] + bb[2]) / 2, cz = (bb[1] + bb[3]) / 2, fl = gy(cx, cz, 2) - 1;
       DESTRUCT.register({ name, bb, floor: fl, parts, cx, cz, r: Math.hypot(bb[2] - bb[0], bb[3] - bb[1]) / 2 - m, top: fl + top }, hp);
     };
-    area('hotel', [...D03_LMK.hotel, D03_LMK.hotelTowers.flat()], 12, 60, 5, [P_HOTEL, P_HROOF, P_ROOFM]);
-    area('lungteng', [D03_LMK.lungteng], 14, 45, 5);
+    area('hotel', [...D03_LMK.hotel, D03_LMK.hotelTowers.flat()], 12, 60 * BLD_HK, 5, [P_HOTEL, P_HROOF, P_ROOFM]);      // 47.20：頂高 × BLD_HK
+    area('lungteng', [D03_LMK.lungteng], 14, 45 * BLD_HK, 5);
     // 橋：沿中心線（點 i 的 x = X[i], z = Z[i]）每 SP 公尺一段；判斷 = 離最近的中心線點橫向 LAT 以內、落在這一段的點的範圍
     const spans = (name: string, X: number[], Z: number[], step: number, LAT: number, top: number) => {
       const n = X.length, per = Math.max(2, Math.round(144 / step));
@@ -1152,6 +1170,7 @@ export class Viaducts {
     const { gr, walls, roof, grounds, coll } = this.kit(G);
     // ---- 防波堤商店街
     {
+      const v0 = G.pos.length / 3, l0 = this.lmk.length;
       // 地面高度：取防波堤內部（屋頂三角形的重心）地形的低百分位，夾在 2.5～6 m（防波堤頂離海面約 3 m；端點有的落在岸上的高處）
       const P = D03_LMK.wharf, v2: THREE.Vector2[] = [];
       for (let i = 0; i < P.length; i += 2) v2.push(new THREE.Vector2(P[i], P[i + 1]));
@@ -1163,9 +1182,11 @@ export class Viaducts {
       roof(P, deck, P_DECK, ax);
       walls(P, deck, deck + 1.1, deck, P_RAILING, true);
       coll(P, deck + 1.1);
+      this.stretchUp(G, v0, l0, top);      // 47.20：高度 × BLD_HK
     }
     // ---- 福容大飯店
     {
+      const v0 = G.pos.length / 3, l0 = this.lmk.length;
       const [T0, T1, T2] = D03_LMK.hotel, g = grounds(T0, 5).sort((a, b) => a - b);
       const g0 = g[Math.floor(g.length / 2)], base = g[0] - 1, y1 = g0 + 7.5, y2 = g0 + 30.6, y3 = g0 + 37.2;
       walls(T0, base, y1, g0, P_HOTEL); roof(T0, y1, P_ROOFM);
@@ -1186,6 +1207,7 @@ export class Viaducts {
         }
         coll(sq, y3 + 18.5);
       }
+      this.stretchUp(G, v0, l0, g0);      // 47.20：高度 × BLD_HK
     }
     const geo = G.build(); if (!geo) return;
     const m = new THREE.Mesh(geo, this.mat); m.name = 'fishermansWharf'; m.receiveShadow = true; m.castShadow = true; m.matrixAutoUpdate = false; this.group.add(m);
@@ -1205,7 +1227,7 @@ export class Viaducts {
   private buildLungteng() {
     const G = new Geo();
     const { walls, roof, grounds, coll } = this.kit(G);
-    const P = D03_LMK.lungteng, g = grounds(P, 5).sort((a, b) => a - b);
+    const P = D03_LMK.lungteng, g = grounds(P, 5).sort((a, b) => a - b), l0 = this.lmk.length;
     const g0 = g[Math.floor(g.length / 2)], base = g[0] - 1;
     // 區域座標系：原點 = 外形的西南角（OSM 第 5 點），A = 長邊方向，B = 短邊方向（往五權七路）
     const ox = 7350.75, oz = 25093.8, A = [0.61614, -0.78764], B = [0.78764, 0.61614];
@@ -1266,7 +1288,8 @@ export class Viaducts {
       lbox(-3.1, b, Y(1.45), 0.6, 0.55, 0.55, P_WHITE);         // 身體（坐姿）
       lbox(-3.45, b, Y(2.4), 0.5, 0.5, 0.45, P_WHITE);          // 頭與鬃毛
     }
-    // 綠籬：路口端前方、五權七路那一側
+    // 綠籬：路口端前方、五權七路那一側（47.20：綠籬、棕櫚是植栽，高度不 × BLD_HK）
+    const vPlant0 = G.pos.length / 3;
     const hedge = (a0: number, b0: number, a1: number, b1: number, h: number) => { const q = gAt((a0 + a1) / 2, (b0 + b1) / 2); block(rect(a0, b0, a1, b1), q - 1.2, q + h, P_GREEN, P_GREEN); };
     hedge(-12, 0, -10, 19, 0.9); hedge(-12, 35.5, -10, 44, 0.9);
     for (let a = 16; a < 62; a += 11.5) hedge(a, 50.5, a + 11.5, 52, 0.8);
@@ -1285,6 +1308,7 @@ export class Viaducts {
       }
     }
 
+    const vPlant1 = G.pos.length / 3;
     // ---- 尾端（a = 81）：懸挑的凸窗（b 18～28，每層一個）、角落圓柱；卸貨口（b 1～15）的鐵捲門與長雨庇
     for (let k = 0; k < 6; k++) {
       const y0 = Y(5.9 + k * 4.0);
@@ -1304,6 +1328,7 @@ export class Viaducts {
     coll(rect(-2.5, 0, 6.5, 9), Y(39));
     coll(mainP, Y(Ht + 1.5));
     coll(rect(50, 10, 64, 22), Y(Ht + 6));
+    this.stretchUp(G, 0, l0, F, vPlant0, vPlant1);      // 47.20：整棟高度 × BLD_HK（F = 一樓地坪；入口那端的地面比背面高，背面基座照舊）
     const geo = G.build(); if (!geo) return;
     const m = new THREE.Mesh(geo, this.mat); m.name = 'lungteng'; m.receiveShadow = true; m.castShadow = true; m.matrixAutoUpdate = false; this.group.add(m);
   }
@@ -1727,13 +1752,14 @@ export class Viaducts {
     roof(L.grass, h0 + 1.1, P_TURF, A);
     roof(L.pitch, h0 + 1.1, P_COURT);
     // 司令台
-    const S = L.stand, g = grounds(S, h0).sort((a, b) => a - b), base = Math.min(g[0], h0) - 1, gs = h0 + 0.3;
+    const S = L.stand, g = grounds(S, h0).sort((a, b) => a - b), base = Math.min(g[0], h0) - 1, gs = h0 + 0.3, v0 = G.pos.length / 3, l0 = this.lmk.length;
     walls(S, base, gs + 3.5, gs, P_STAND); roof(S, gs + 3.5, P_PAVE);
     let cx = 0, cz = 0; for (let i = 0; i < S.length; i += 2) { cx += S[i]; cz += S[i + 1]; } cx /= S.length / 2; cz /= S.length / 2;
     const C = S.map((v, i) => (i % 2 ? cz + (v - cz) * 1.06 : cx + (v - cx) * 1.03));
     walls(C, gs + 8.5, gs + 9.3, gs, P_WHITE); roof(C, gs + 9.3, P_ROOFM);
     for (let i = 0; i < S.length; i += 2) { const px = cx + (S[i] - cx) * 0.9, pz = cz + (S[i + 1] - cz) * 0.8; this.cyl(G, px, pz, 0.7, gs + 3.5, gs + 8.5, P_WHITE, 10); }
     coll(S, gs + 9.3);
+    this.stretchUp(G, v0, l0, gs);      // 47.20：司令台高度 × BLD_HK
     const geo = G.build(); if (!geo) return;
     const m = new THREE.Mesh(geo, this.mat); m.name = 'sanchongPark'; m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false; this.group.add(m);
   }
