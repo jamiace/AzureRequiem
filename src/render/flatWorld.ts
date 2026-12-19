@@ -26,7 +26,9 @@ float flatH(const vec3 p) { vec3 w = flatW(p); vec2 q = w.xz - uAzCamW.xz; retur
 //   d_h＝雲往下彎後，鏡頭看得到的雲海頂（uAzEdge.x，世界高度）最遠距離＝√(2R×鏡頭高出雲頂的高度)；水平距離在 uAzEdge.y～z 倍 d_h 之間，主雲海（第 0 層）密度平滑降到 0。
 //   uAzEdge.z ≤ 0 時不作用；鏡頭在雲頂以下也不作用
 #define AZ_GAP_DH 1500.0
+#define AZ_FADE uAzFade      // 12-19 ROG 實測版：見 flattenCloudsShader 的淡出
 uniform float uAzGapSky;      // 47.17（第二關 33,000 ft；雲往下彎時）：往下、沒碰到場景、又比鏡頭高度的球面地平線平的視線，雲沒蓋滿的部分（1−alpha）
+uniform vec4 uAzFade;      // 雲海最遠段顏色淡向同射線空氣：x／y＝d_h 的比例（起,迄）、z＝強度 0～1（天氣漸變）、w＝空氣倍數 k
 uniform vec3 uAzGapK;      // ?azgap=3 用：x＝補的空氣倍數 k、y／z＝水平線下幾度開始補／全補（見 flattenCloudsShader）
                               //   主雲海（雲頂以上 1.5 km 內）沒蓋滿的部分（1−alpha）不再透出後面的遠海，改補「鏡頭到這片雲之間」同一條射線的空氣：雲海最遠邊和縫接得起來，又不會比雲海本身亮
 uniform vec3 uAzEdge;
@@ -281,7 +283,25 @@ export function flattenCloudsShader(src: string, deparam: (s: string) => string)
   {      // 47.17（第二關 33,000 ft 雲海最遠邊／縫裡背景接不平）：見 uAzGapSky
     const k = '  outputColor = color;\n  outputDepthVelocity = ';      // cloudMarch 會改後半行，只認開頭
     if (!s.includes(k)) console.warn('縫裡背景：找不到雲的輸出');
-    else s = s.replace(k, `  if (uAzGapSky > 2.5) {
+    else s = s.replace(k, `  // 12-19（導演 04:45「33000ft那個你想辦法把它fade掉」；ROG 實測）：第二關 33,000 ft 雲海最遠邊和遠海之間的暗縫。
+  //   不降 alpha（降了後面較暗的遠海會透出來＝27,500 ft 藍縫）：雲海最遠段依「離鏡頭的水平距離 ／ 看得到的雲海頂最遠距離 d_h」
+  //   平滑地把顏色混向 k×同一條射線到無限遠的空氣，alpha 一起補到 1，到最遠處雲和空氣同色，縫就看不出來。
+  //   沒碰到雲的像素（擦過雲海頂、整條視線都沒算到雲）用視線最低點的水平距離 R·|μ|，不然會留一排點。
+  //   ROG 實測（k 0.72、0.45～0.85 d_h）：33,000 ft 縫深 7.0→看不出；27,500 ft 原本第 311 列那條邊也沒了，雲海遠邊淡成霧（第 320 列 +4）
+  if (AZ_FADE.y > 0.0 && AZ_FADE.z > 0.0 && uAzBend > 0.5 && dot(rayDirection, flatUpDir()) < 0.0) {
+    vec3 azFr = cameraPosition + frontDepth * rayDirection;
+    float azDh2 = 2.0 * bottomRadius * max(uAzCamW.y - uAzEdge.x, 0.0);
+    float azMuF = dot(rayDirection, flatUpDir());
+    bool azDeckF = hitClouds && color.a > 0.0 ? flatW(azFr).y < uAzEdge.x + AZ_GAP_DH : uAzCamW.y - 0.5 * bottomRadius * azMuF * azMuF > uAzEdge.x - AZ_GAP_DH;      // 沒碰到雲的像素：視線最低點在雲頂附近以上＝擦過雲海頂
+    if (azDh2 > 0.0 && azDeckF) {
+      vec2 azQ = flatW(azFr).xz - uAzCamW.xz;
+      float azD2 = hitClouds && color.a > 0.0 ? dot(azQ, azQ) : pow(bottomRadius * azMuF, 2.0);      // 沒碰到雲：用視線最低點的水平距離 R·|μ|
+      float azF = AZ_FADE.z * smoothstep(AZ_FADE.x, AZ_FADE.y, sqrt(azD2 / azDh2));
+      vec3 azTf; vec3 azAirF = AZ_FADE.w * FlatSkyRadiance(gCamH * METER_TO_LENGTH_UNIT, rayDirection, 0.0, sunDirection, azTf);
+      color.rgb = mix(color.rgb, azAirF, azF); color.a = mix(color.a, 1.0, azF);
+    }
+  }
+  if (uAzGapSky > 2.5) {
     // 3（12-19 照 ROG 雲緩衝逐列數字設計）：雲沒蓋滿的地方，縫後露出的遠海在「水平線下約 1.2° 以下」比雲海暗約 3～4 成
     //   （ROG 33,000 ft：第 325～334 列 alpha 0.61～0.94，推回去的遠海亮度 0.07～0.10，雲海 0.13）＝暗縫。27,500 ft 雲海在 1.1° 前就蓋滿，看不到。
     //   水平線下 uAzGapK.y～z 度之間漸進【提案 1.1～1.4°】補：切線角以上補 k×同一條射線到無限遠的空氣（k＝uAzGapK.x【提案 0.75】）；
@@ -504,7 +524,7 @@ export const FLATSS_ATM = { uAzFlatSS: { value: 0 } };
 /** 47.17（導演 12-19 02:39 第二關地平線下方微亮白線）：雲的大氣透視，往下的視線起點與終點用同一條查表射線（天氣參數 apPair，只有陰雨天開；?azpair=0 關）。只加在雲的材質 */
 export const PAIR_ATM = { uAzPair: { value: 0 } };
 /** 47.17（導演 12-18 第二關雲海上方白線）：雲層照離鏡頭的水平距離往下彎（天氣參數 cloudBend，只有陰雨天開；?azbend=0 關掉）。uAzCamW 每格更新 */
-export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Vector3() }, uAzEdge: { value: new THREE.Vector3() }, uAzGapSky: { value: 0 }, uAzGapK: { value: new THREE.Vector3(0.75, 1.1, 1.4) } };
+export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Vector3() }, uAzEdge: { value: new THREE.Vector3() }, uAzGapSky: { value: 0 }, uAzFade: { value: new THREE.Vector4() }, uAzGapK: { value: new THREE.Vector3(0.75, 1.1, 1.4) } };
 export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM, ...PAIR_ATM, ...BEND_GEOM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {
