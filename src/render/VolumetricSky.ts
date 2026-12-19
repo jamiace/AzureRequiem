@@ -1796,8 +1796,10 @@ void temporalUpscale(`);
     { const q = /[?&]azedge=([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // 診斷 ?azedge=起,迄（調範圍用；只在已經開著時有效）；?azedge=0 關掉
       const f = /[?&]azedge=0(?:&|$)/.test(location.search) || !BEND_GEOM.uAzBend.value || !w.edgeFade ? null : q ? [+q[1], +q[2]] : w.edgeFade;
       BEND_GEOM.uAzEdge.value.set(w.topFt * FT, f ? f[0] : 0, f ? f[1] : 0); }      // 47.17
-    { const q = /[?&]azgap=([012])(?:&|$)/.exec(location.search);      // 診斷 ?azgap=1（補鏡頭到雲之間的空氣）／2（補到無限遠）；只在下彎開著（第二關）時有效，預設關
-      BEND_GEOM.uAzGapSky.value = BEND_GEOM.uAzBend.value ? (q ? +q[1] : (w.gapSky ?? 0) >= 0.5 ? 1 : 0) : 0; }      // 47.17
+    { const q = /[?&]azgap=([0123])(?:&|$)/.exec(location.search);      // 診斷 ?azgap=1（補鏡頭到雲之間的空氣）／2（補到無限遠）／3（只補雲海切線角以下，見 flatWorld）；只在下彎開著（第二關）時有效，預設關
+      BEND_GEOM.uAzGapSky.value = BEND_GEOM.uAzBend.value ? (q ? +q[1] : Math.round(w.gapSky ?? 0)) : 0;
+      const k = /[?&]azgapk=([\d.]+),([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // ?azgapk=k,開始補(度),全補(度)：在 ROG 調 3 的數值用【提案 0.75,1.1,1.4】
+      if (k) BEND_GEOM.uAzGapK.value.set(+k[1], +k[2], +k[3]); }      // 47.17
     { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 只有天氣參數能開（陰雨天），?azpair=0 關掉對照
       PAIR_ATM.uAzPair.value = on ? (BEND_GEOM.uAzBend.value ? 2 : 1) : 0; }      // 47.17：雲往下彎時大氣透視整條照球面射線（2），不彎時只把兩端對齊（1）
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
