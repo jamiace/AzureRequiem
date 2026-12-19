@@ -1796,7 +1796,7 @@ void temporalUpscale(`);
     { const q = /[?&]azedge=([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // 診斷 ?azedge=起,迄（調範圍用；只在已經開著時有效）；?azedge=0 關掉
       const f = /[?&]azedge=0(?:&|$)/.test(location.search) || !BEND_GEOM.uAzBend.value || !w.edgeFade ? null : q ? [+q[1], +q[2]] : w.edgeFade;
       BEND_GEOM.uAzEdge.value.set(w.topFt * FT, f ? f[0] : 0, f ? f[1] : 0); }      // 47.17
-    { const q = /[?&]azgap=([0123])(?:&|$)/.exec(location.search);      // 診斷 ?azgap=1（補鏡頭到雲之間的空氣）／2（補到無限遠）／3（只補雲海切線角以下，見 flatWorld）；只在下彎開著（第二關）時有效，預設關
+    { const q = /[?&]azgap=([01234])(?:&|$)/.exec(location.search);      // 診斷 ?azgap=1（補鏡頭到雲之間的空氣）／2（補到無限遠）／3（只補雲海切線角以下，見 flatWorld）；只在下彎開著（第二關）時有效，預設關
       BEND_GEOM.uAzGapSky.value = BEND_GEOM.uAzBend.value ? (q ? +q[1] : (w.gapSky ?? 0) >= 1.5 ? 3 : 0) : 0;      // 天氣漸變中途不會落到診斷 1／2
       const k = /[?&]azgapk=([\d.]+),([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // ?azgapk=k,開始補(度),全補(度)：在 ROG 調 3 的數值用【提案 0.75,1.1,1.4】
       if (k) BEND_GEOM.uAzGapK.value.set(+k[1], +k[2], +k[3]); }      // 47.17

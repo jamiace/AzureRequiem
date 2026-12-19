@@ -281,20 +281,32 @@ export function flattenCloudsShader(src: string, deparam: (s: string) => string)
   {      // 47.17（第二關 33,000 ft 雲海最遠邊／縫裡背景接不平）：見 uAzGapSky
     const k = '  outputColor = color;\n  outputDepthVelocity = ';      // cloudMarch 會改後半行，只認開頭
     if (!s.includes(k)) console.warn('縫裡背景：找不到雲的輸出');
-    else s = s.replace(k, `  if (uAzGapSky > 0.5 && rayDistanceToScene <= 0.0 && color.a < 1.0 && hitClouds && dot(rayDirection, flatUpDir()) < 0.0) {
+    else s = s.replace(k, `  if (uAzGapSky > 2.5) {
+    // 3（12-19 照 ROG 雲緩衝逐列數字設計）：雲沒蓋滿的地方，縫後露出的遠海在「水平線下約 1.2° 以下」比雲海暗約 3～4 成
+    //   （ROG 33,000 ft：第 325～334 列 alpha 0.61～0.94，推回去的遠海亮度 0.07～0.10，雲海 0.13）＝暗縫。27,500 ft 雲海在 1.1° 前就蓋滿，看不到。
+    //   水平線下 uAzGapK.y～z 度之間漸進【提案 1.1～1.4°】補：切線角以上補 k×同一條射線到無限遠的空氣（k＝uAzGapK.x【提案 0.75】）；
+    //   「下彎雲海頂的切線角」以下（視線最低點 hMin 低於雲頂＝這條視線真的鑽進雲海頂；ROG f0d0b91 實拍縫本身在這裡，雲已蓋 6～9 成）
+    //   雲沒算滿是因為擦過雲頂、後面還是雲海：補雲自己的平均顏色（color／alpha；ROG 數字 0.125～0.135，雲海 0.128），切線角以上 300 m 漸進。
+    //   比鏡頭高度的球面地平線角 √(2h/R) 更往下的視線本來就看得到海，不補（從 0.8 倍角開始收掉）。
+    //   場景：沒碰到，或碰到的地方在 60 km 外【提案】也補。?azgap=4 輸出各條件（診斷）
+    float azMu = dot(rayDirection, flatUpDir());
+    float azDeg = degrees(asin(clamp(-azMu, 0.0, 1.0)));
+    float azCamY = flatW(cameraPosition).y;
+    float azG = degrees(sqrt(2.0 * max(azCamY, 1.0) / bottomRadius));
+    float azW = smoothstep(uAzGapK.y, uAzGapK.z, azDeg) * (1.0 - smoothstep(0.8 * azG, azG, azDeg));
+    float azHMin = azCamY - 0.5 * bottomRadius * azMu * azMu;
+    float azIn = 1.0 - smoothstep(0.0, 300.0, azHMin - uAzEdge.x);
+    bool azScene = rayDistanceToScene > 0.0 && rayDistanceToScene < 60000.0;
+    if (uAzGapSky > 3.5) {      // 診斷 4：r＝角度權重 azW、g＝切線角以下 azIn、b＝場景擋住(1)／碰到場景但在 60 km 外(0.5)／沒碰到(0)；a＝1（雲有算到才有值：沒碰到雲 r 加 2）
+      color = vec4(azW + (hitClouds ? 0.0 : 2.0), azIn, azScene ? 1.0 : rayDistanceToScene > 0.0 ? 0.5 : 0.0, 1.0);
+    } else if (!azScene && color.a < 1.0 && azMu < 0.0) {      // 沒碰到雲的像素也補（12-19 雲端 ?azgap=4 實測：縫裡有些像素整條視線都沒碰到雲，只補有雲的像素時縫裡只補到約一半＝ROG f0d0b91 的情形）
+      vec3 azT3; vec3 azFill = uAzGapK.x * FlatSkyRadiance(gCamH * METER_TO_LENGTH_UNIT, rayDirection, 0.0, sunDirection, azT3);
+      azFill = mix(azFill, max(azFill, color.rgb / max(color.a, 0.05)), azIn);
+      color.rgb += azW * (1.0 - color.a) * azFill; color.a = mix(color.a, 1.0, azW);
+    }
+  } else if (uAzGapSky > 0.5 && rayDistanceToScene <= 0.0 && color.a < 1.0 && hitClouds && dot(rayDirection, flatUpDir()) < 0.0) {
     vec3 azFront = cameraPosition + frontDepth * rayDirection;
-    if (uAzGapSky > 2.5) {
-      // 3（12-19 照 ROG 雲緩衝逐列數字設計）：雲沒蓋滿的地方，縫後露出的遠海在「水平線下約 1.2° 以下」比雲海暗約 3～4 成
-      //   （ROG 33,000 ft：第 325～334 列 alpha 0.61～0.94，推回去的遠海亮度 0.07～0.10，雲海 0.13）＝暗縫。27,500 ft 雲海在 1.1° 前就蓋滿，看不到。
-      //   這段縫改補「k×同一條射線到無限遠的空氣」：水平線下 uAzGapK.y～z 度之間漸進【提案 1.1～1.4°】，k＝uAzGapK.x【提案 0.75】
-      //   （照 ROG 數字推算：33k 暗縫 211.6→約 220、和上下接平；27.5k 各列變化 ≤0.3）。
-      //   比鏡頭高度的球面地平線角 √(2h/R) 更往下的視線本來就看得到海，不補（從 0.8 倍角開始收掉）
-      float azDeg = degrees(asin(clamp(-dot(rayDirection, flatUpDir()), 0.0, 1.0)));
-      float azG = degrees(sqrt(2.0 * max(flatW(cameraPosition).y, 1.0) / bottomRadius));
-      float azW = smoothstep(uAzGapK.y, uAzGapK.z, azDeg) * (1.0 - smoothstep(0.8 * azG, azG, azDeg));
-      vec3 azT3; vec3 azSky = FlatSkyRadiance(gCamH * METER_TO_LENGTH_UNIT, rayDirection, 0.0, sunDirection, azT3);
-      color.rgb += azW * (1.0 - color.a) * uAzGapK.x * azSky; color.a = mix(color.a, 1.0, azW);
-    } else if (flatW(azFront).y < uAzEdge.x + AZ_GAP_DH) {      // 只有主雲海（雲頂以上 AZ_GAP_DH 以內；卷雲不補）
+    if (flatW(azFront).y < uAzEdge.x + AZ_GAP_DH) {      // 只有主雲海（雲頂以上 AZ_GAP_DH 以內；卷雲不補）
       vec3 azT; vec3 azAir = FlatSkyRadianceToPoint(gCamH * METER_TO_LENGTH_UNIT, rayDirection, frontDepth * METER_TO_LENGTH_UNIT, 0.0, sunDirection, azT);
       if (uAzGapSky > 1.5) { vec3 azT2; azAir = FlatSkyRadiance(gCamH * METER_TO_LENGTH_UNIT, rayDirection, 0.0, sunDirection, azT2); }      // 診斷 2：補到無限遠的空氣
       color.rgb += (1.0 - color.a) * azAir; color.a = 1.0;
