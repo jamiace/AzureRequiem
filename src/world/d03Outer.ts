@@ -26,6 +26,8 @@ export const OUTER = { ready: false, sb: new Map<number, Int16Array>(), keys: []
  *   讀到第 2 版就不再做（省掉載入時的運算，全圖只有一份處理好的高度）。第 1 版（'AZO1'）照舊在這裡修正。
  */
 export const OUTER_BAKED = { v: 0 };
+/** 47.18：外圈讀取的進度（開機預熱等待時的進度條）：已完成的項目數／總數 */
+export const OUTER_LOAD = { done: 0, total: 7 };
 /** 大塊 (i, j) 的鍵：j × 9 + i */
 export const outerKey = (i: number, j: number) => j * OUTER_NSB + i;
 let loading: Promise<void> | null = null;
@@ -33,15 +35,16 @@ let loading: Promise<void> | null = null;
 export function loadD03Outer(srcOverride?: Uint8Array): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
-    const shP = loadShimen();      // 46.22：石門細部區（和外圈一起讀）
-    const ftP = FEITSUI_R.load();      // 46.27：翡翠細部區（本體裡，也和外圈一起讀）
-    const klP = KEELUNG_R.load();      // 46.29：基隆細部區
-    const hcP = HSINCHU_R.load();      // 46.40：新竹細部區
+    const step = <T>(p: Promise<T>) => { void p.then(() => { OUTER_LOAD.done++; }, () => { OUTER_LOAD.done++; }); return p; };
+    const shP = step(loadShimen());      // 46.22：石門細部區（和外圈一起讀）
+    const ftP = step(FEITSUI_R.load());      // 46.27：翡翠細部區（本體裡，也和外圈一起讀）
+    const klP = step(KEELUNG_R.load());      // 46.29：基隆細部區
+    const hcP = step(HSINCHU_R.load());      // 46.40：新竹細部區
     const src = (srcOverride ?? outerBin) as unknown;
     if (typeof DecompressionStream !== 'function') return;
     const st = src instanceof Uint8Array ? new Blob([src]).stream() : (await fetch(String(src))).body;
     if (!st) return;
-    const b = await new Response(st.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const b = await new Response(st.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); OUTER_LOAD.done++;
     const h = new Int32Array(b, 0, 2);
     if (h[0] !== 0x314f5a41 && h[0] !== 0x324f5a41) throw new Error('d03_outer 格式不符');
     const baked = h[0] === 0x324f5a41; OUTER_BAKED.v = baked ? 2 : 1;
@@ -70,7 +73,7 @@ export function loadD03Outer(srcOverride?: Uint8Array): Promise<void> {
     // 46.19（ROG：基隆港池整片是陸地、蘇澳／南寮／烏石的海岸是 72 m 方格鋸齒）：依真實海岸線（d03OuterCoast）挖海、墊岸：
     //   岸線 110 m 內（含海側；72 m 格子對角 102 m）的格點墊到海面上 1 m 以上，岸上的地面三角形就不會沉到海面下；
     //   離岸 110 m 以外的海側格點壓到 -8 m。岸線本身由 OuterTerrain 逐像素切（海側 discard），垂直面由岸壁補。
-    await Promise.all([loadOuterCoast(), loadPortLight(), loadOuterWater()]);      // 46.28：港口光圈一起讀；46.44：外圈內陸水
+    await Promise.all([step(loadOuterCoast()), loadPortLight(), step(loadOuterWater())]);      // 46.28：港口光圈一起讀；46.44：外圈內陸水
     if (!baked && OCOAST.ready) perfRun('outer.coast', () => { const N = OUTER_N;
       for (const key of OUTER.keys) { const i = key % OUTER_NSB, j = (key - i) / OUTER_NSB, d = OUTER.sb.get(key)!, x0 = -OUTER_HALF + i * OUTER_SB, z0 = -OUTER_HALF + j * OUTER_SB;
         for (let gz = 0; gz < N; gz++) for (let gx = 0; gx < N; gx++) { const k = gz * N + gx, h = d[k];

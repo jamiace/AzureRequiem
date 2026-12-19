@@ -65,6 +65,9 @@ import { VOL_WEATHER, CLOUD_PL_GAIN, MOON_LIGHT, MOON_CLOUD, SHADOW_DIR, CLOUD_V
 import { FRAMELOG, Phase } from './core/FrameLog';
 import { CamDirector, fromRel, toRel, keyStates, buildSmooth, CamKey } from './ui/CamDirector';
 import { CRASH_CAM_KEYS, CRASH_CAM_SHIFT } from './data/crashCameraKeys';
+import { SLICE } from './render/slice';
+/** 47.18：開機預熱等第三關外圈的上限（暫定，量測後依實測定） */
+const BOOT_D03_WAIT_MS = 300000;
 const CRASH_PAN_MS = 400 / 3.6;      // 第 44.92 版（使用者指定）：墜機鏡頭的平移與追趕速度 400 km/h
 
 import { CloudLightPanel } from './ui/CloudLightPanel';
@@ -621,6 +624,8 @@ class Game implements GameApi {
    *   同一個版本、同一張顯示卡、同樣的畫質與雲的設定只做一次（記在 localStorage）；換版本或換硬體才再做。自動測試（?autorun）照做。
    */
   private bootWarming = false;
+  /** 47.18：開機預熱正在等第三關外圈（進度條、文字用） */
+  private warmCoreWait = false;
   /** 46.15：背景建建築索引（見 bootWarm 結尾） */
   bgIndex: Promise<void> | null = null;
   private bootWarmKey() { return [VERSION, gpuSignature(this.renderer), this.settings.quality, this.settings.clouds, (this.settings as any).cloudQuality, (this.settings as any).sea].join('|'); }
@@ -662,13 +667,14 @@ class Game implements GameApi {
       const started = this.compilingSortie !== null || this.fxWarmGo;
       let f = started ? 0.05 : 0;
       if (this.fxWarmGo || (this.compilingSortie === null && this.mode === 'playing' && !this.launchPending)) f = 0.85;
-      else if (started && total > 0) f = 0.05 + 0.8 * (khr ? done / total : 0);
+      else if (this.warmCoreWait) f = 0.05 + 0.3 * this.world.d03CoreProgress();      // 47.18：等第三關外圈
+      else if (started && total > 0) f = missions[mi] === 'D03' ? 0.35 + 0.5 * (khr ? done / total : 0) : 0.05 + 0.8 * (khr ? done / total : 0);
       if (this.fxWarmGo && this.fxWarmN > 0) f = 0.85 + 0.15 * (this.fxWarmN - this.fxWarm) / this.fxWarmN;
       const pct = Math.min(100, (mi + Math.min(1, f)) / missions.length * 100);
       if (pct > shown) shown = pct;
       setBar?.(shown);
       msg.textContent = `第一次啟動這個版本：正在預先編譯出擊用的著色器（第 ${mi + 1}／${missions.length} 關` +
-        (started && total > 0 ? `，著色器 ${khr ? done : '?'}／${total}` : '') + `，${Math.floor(shown)}%，之後出擊就不用再等）` +
+        (this.warmCoreWait ? `，讀取第三關外圈（地形、內陸水面、岸壁）${Math.floor(this.world.d03CoreProgress() * 100)}%` : started && total > 0 ? `，著色器 ${khr ? done : '?'}／${total}` : '') + `，${Math.floor(shown)}%，之後出擊就不用再等）` +
         '\n編譯時請保持這個視窗在前景（被蓋住或切走會讓顯示卡卡住）' +
         (this.warmDrawSoon && this.fxWarm > 0 ? '\n正在第一次實際繪製體積雲：顯示卡驅動要再編譯一次，畫面可能停住約 8 秒（ROG 實測 6 秒），屬正常' : '');
     };
@@ -1112,7 +1118,11 @@ class Game implements GameApi {
     this.setLoading(true);      // 第 44.08 版：當下就蓋上（等兩格再開始預熱，讀取畫面一定先畫出來）
     void new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       // 45.62：第三關先等鏡頭附近的建築、高架橋、樹全部建好（主迴圈的 world.update 在讀取畫面裡照常跑），預熱才畫得到它們
-      .then(() => { traceMark('sortie.waitD03', 'start'); return this.sim === sortie ? waitUntil(() => this.sim !== sortie || !this.world.d03Pending(), 30000) : undefined; })
+      .then(() => { traceMark('sortie.waitD03', 'start'); if (this.sim !== sortie) return undefined;
+        // 47.18（ROG 冷開逐幀紀錄）：開機預熱的第三關原本 30 秒就逾時，外圈還在讀、建，預熱照樣開始；外圈之後才加進場景，落在預熱繪製裡就一格同步編十幾個著色器（實測 24 秒），
+        //   落在預熱之後就是 20 秒的同步建置。開機預熱改成等外圈這一批讀好、分段建好、編好（d03CorePending；不等衛星航照），進度條照實際完成的量走
+        if (this.bootWarming) { this.warmCoreWait = true; SLICE.ms = 40; const t0 = performance.now(); return waitUntil(() => this.sim !== sortie || !this.world.d03CorePending(), BOOT_D03_WAIT_MS).then(() => { this.warmCoreWait = false; SLICE.ms = 8; console.info('[boot warm] 第三關外圈等待', Math.round(performance.now() - t0), 'ms'); }); }
+        return waitUntil(() => this.sim !== sortie || !this.world.d03Pending(), 30000).then(() => undefined); })
       .then(() => { traceMark('sortie.waitD03', 'end'); if (this.sim === sortie) this.premistWarm(sortie); })
       .then(() => { if (this.sim === sortie && this.vol && this.volOn) this.vol.adopt(); })      // 45.96：先套好體積雲模式的材質設定（地球曲率等），平行編譯的就是實際會用的版本
       .then(() => { traceMark('sortie.warmScene+volCompile', 'start'); return this.sim === sortie ? Promise.all([warmScene(this.renderer, this.world.scene, sortie.player.pos), this.vol && this.volOn ? this.vol.compileAsync() : undefined]) : undefined; })

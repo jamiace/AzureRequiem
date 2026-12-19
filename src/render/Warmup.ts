@@ -45,6 +45,17 @@ function target() { return _rt.t || (_rt.t = new THREE.WebGLRenderTarget(128, 12
  *   用的是當下真實的場景（光源數量、霧、地球曲率、機身雲霧的修補都和實際一樣）；編好之前模型不畫（userData.jit = true）。
  *   新出場的飛機都在很遠的地方（HUD 距離外），晚幾格出現看不出來。不支援平行編譯的瀏覽器照舊（compileAsync 會退回同步）
  */
+/** 47.18：物件（可以還不在場景裡）用 scene 的光源、霧平行編譯「畫到畫面」與「畫到離屏緩衝」兩種；不支援平行編譯時同步編 */
+export function compileBoth(renderer: THREE.WebGLRenderer, obj: THREE.Object3D, cam: THREE.Camera, scene: THREE.Scene): Promise<unknown> {
+  const anyR = renderer as any;
+  const prev = renderer.getRenderTarget();
+  try {
+    if (typeof anyR.compileAsync !== 'function') { renderer.setRenderTarget(null); renderer.compile(obj, cam, scene); renderer.setRenderTarget(target()); renderer.compile(obj, cam, scene); return Promise.resolve(); }
+    renderer.setRenderTarget(null); const a = anyR.compileAsync(obj, cam, scene);
+    renderer.setRenderTarget(target()); const b = anyR.compileAsync(obj, cam, scene);
+    return Promise.all([a, b]);
+  } finally { renderer.setRenderTarget(prev); }
+}
 export function jitCompile(renderer: THREE.WebGLRenderer, obj: THREE.Object3D, scene: THREE.Scene, cam: THREE.Camera) {
   const anyR = renderer as any;
   if (typeof anyR.compileAsync !== 'function') return;

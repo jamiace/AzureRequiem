@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { F32 } from './f32';
+import { SLICE } from './slice';
 import { WLEV, WLEV_HALF, WLEV_CG, wlevCell } from '../world/d03Wlev';
 import { OWAT, OWAT_HALF, owatCell } from '../world/d03OuterWater';
 import { mouthIn, seaAttr } from '../world/d03Mouth';
@@ -16,6 +17,8 @@ interface WaterGrid { nt: number; T: number; cg: number; half: number; has: (ti:
 export class BodyWater03 {
   group = new THREE.Group();
   quads = 0;
+  /** 47.18：分段建的進度 0～1 */
+  prog = 0;
   private wg: WaterGrid;
   /** which：'body' 主地圖（d03_wlev.bin，20 m 格、40 格一塊）、'outer' 外圈（d03_owat.bin，24 m 格、96 格一塊） */
   private mat: THREE.Material; private which: 'body' | 'outer';
@@ -33,10 +36,10 @@ export class BodyWater03 {
     for (const _ of this.steps()) { /* 一次建完 */ }
   }
   /** 分段建：alive() 為 false（已離開第三關、這組被丟掉）就停下、釋放已建的幾何 */
-  async buildSliced(alive: () => boolean, budget = 8): Promise<void> {
+  async buildSliced(alive: () => boolean): Promise<void> {
     let t0 = performance.now();
     for (const _ of this.steps()) {
-      if (performance.now() - t0 < budget) continue;
+      if (performance.now() - t0 < SLICE.ms) continue;
       await new Promise<void>((r) => setTimeout(r, 0)); t0 = performance.now();
       if (!alive()) { this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry) m.geometry.dispose(); }); this.group.clear(); return; }
     }
@@ -47,6 +50,7 @@ export class BodyWater03 {
     if (which === 'body' ? !WLEV.ready : !OWAT.ready) return;
     const W = this.wg, T = W.T, G = which === 'body' ? 16 : 6, nc = Math.ceil(W.nt / G);
     for (let cj = 0; cj < nc; cj++) for (let ci = 0; ci < nc; ci++) {
+      this.prog = (cj * nc + ci) / (nc * nc);
       const pos = new F32();      // 46.48（記憶體）
       for (let tj = cj * G; tj < Math.min(W.nt, (cj + 1) * G); tj++) for (let ti = ci * G; ti < Math.min(W.nt, (ci + 1) * G); ti++) {
         if (!W.has(ti, tj)) continue;
@@ -59,6 +63,7 @@ export class BodyWater03 {
       const m = new THREE.Mesh(g, mat); m.name = which === 'body' ? 'bodyWater' : 'outerWater'; m.layers.enable(2); m.matrixAutoUpdate = false; this.group.add(m);
       yield;
     }
+    this.prog = 1;
   }
   /** (i0, j0) 起、nw × nh 格的方塊 */
   private node(pos: F32, i0: number, j0: number, nw: number, nh: number) {
