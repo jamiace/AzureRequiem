@@ -3,6 +3,7 @@ import { applyT64Lines } from './d03T64Ends';
 import { applyMainStruct } from './d03MainProfile';
 import { d03ShoreDist } from './d03Water';
 import { loadLazyBin, prefetchLazyBin } from './terrain';
+import { BLD_HK } from './bldScale';
 import coastBin from '../../assets/terrain/lazy/d03_coast.bin';
 import structBin from '../../assets/terrain/lazy/d03_struct.bin';
 
@@ -71,8 +72,9 @@ export function d03Struct(): D03Struct {
     for (let i = 0, s = 0; i < nb; s += bCount[i], i++) { const x0 = org[i * 2], z0 = org[i * 2 + 1]; for (let k = s; k < s + bCount[i]; k++) { bPts[k * 2] = x0 + q[k * 2] * 0.25; bPts[k * 2 + 1] = z0 + q[k * 2 + 1] * 0.25; } }
   } else { bPts = new Float32Array(b, o, nbp * 2); o += nbp * 8; }
   const bStart = new Int32Array(nb), bBase = new Float32Array(nb), bH = new Float32Array(nb), bKind = new Uint8Array(nb), bSeed = new Float32Array(nb);
+  // 47.20（導演：建築高度全都配合地形倍率）：高度 × BLD_HK（資料是真實高度＋坡地落差＋1 m）
   let s = 0;
-  for (let i = 0; i < nb; i++) { bStart[i] = s; s += bCount[i]; bBase[i] = info[i * 4]; bH[i] = info[i * 4 + 1]; bKind[i] = info[i * 4 + 2]; bSeed[i] = info[i * 4 + 3]; }
+  for (let i = 0; i < nb; i++) { bStart[i] = s; s += bCount[i]; bBase[i] = info[i * 4]; bH[i] = info[i * 4 + 1] * BLD_HK; bKind[i] = info[i * 4 + 2]; bSeed[i] = info[i * 4 + 3]; }
   const li = new Float32Array(b, o, nl * 4); o += nl * 16;
   const lines: D03Struct['lines'] = [];
   // 46.01（ROG 實測 G1、G3：45.99 補的缺口線有幾段像孤立的路面板、斷頭）：高精緻度範圍內、兩端都貼地的補線，兩側的地面道路（roads.png）本身沒有畫，

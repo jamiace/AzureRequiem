@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { D03_TUNNELS } from '../world/d03Tunnels';
+import { BLD_HK } from '../world/bldScale';
 /**
  * 第 45.29 版：淡水河口保衛戰用到的地理位置（遊戲座標：x 東、z 南，公尺；原點 = 淡水河口）。
  *
@@ -47,7 +48,7 @@ export function m3TunnelInside(p: THREE.Vector3): { s: number } | null {
  *   正面入口再一片低矮的雨遮翼。畫面（ConferenceView）與玩家撞建築的判定共用這一份。【提案】尺寸見下。
  */
 export const M3_CENTER_YAW = 0;      // 建築方向（弧度，0 = 正面朝北）
-/** 基座（白色石材，圓角矩形）：寬 w（東西）、深 d（南北）、高 h、圓角半徑 r【提案】236×160 m、高 12 m */
+/** 基座（白色石材，圓角矩形）：寬 w（東西）、深 d（南北）、高 h、圓角半徑 r【提案】236×160 m、高 12 m（47.20 起畫面與碰撞的高度再 × BLD_HK；這裡的數字都是拉高前的） */
 export const M3_PODIUM = { w: 236, d: 160, h: 12, r: 22 };
 /**
  * 翼形屋頂：平面是橢圓（中心 cx,cz；東西半軸 ax；北側半軸 azN、南側半軸 azS），
@@ -93,16 +94,16 @@ function inPodium(lx: number, lz: number): boolean {
   if (ex > P.r || ez > P.r) return false;
   return ex <= 0 || ez <= 0 || ex * ex + ez * ez <= P.r * P.r;
 }
-/** 這一點的建築頂高（含地面）；不在建築範圍內 = -Infinity */
+/** 這一點的建築頂高（含地面）；不在建築範圍內 = -Infinity。47.20：高度 × BLD_HK（ConferenceView 的整棟 scale.y 同一個倍率） */
 export function m3CenterTop(x: number, z: number, ground: number): number {
   const c = Math.cos(M3_CENTER_YAW), s = Math.sin(M3_CENTER_YAW);
   const dx = x - M3_CENTER.x, dz = z - M3_CENTER.z;
   if (dx * dx + dz * dz > 200 * 200) return -Infinity;
   const lx = dx * c + dz * s, lz = -dx * s + dz * c;
-  let top = inPodium(lx, lz) ? ground + M3_PODIUM.h : -Infinity;
+  let top = inPodium(lx, lz) ? ground + M3_PODIUM.h * BLD_HK : -Infinity;
   for (const w of M3_WINGS) {
     const q = m3WingAt(w, lx, lz);
-    if (q) top = Math.max(top, ground + w.top(q.nx, q.nz));
+    if (q) top = Math.max(top, ground + w.top(q.nx, q.nz) * BLD_HK);
   }
   return top;
 }
