@@ -2179,7 +2179,7 @@ export class WorldView {
       if (D3 && ZB2 && !this.low) { for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; this.scene.remove(gm); gm.geometry.dispose(); } this.gndMeshes.length = gm0; }
       else if (D3) for (let q = gm0; q < this.gndMeshes.length; q++) { const gm = this.gndMeshes[q] as THREE.Mesh; freeOnFirstRender(gm, (gm.userData.lods as GroundLods | undefined)?.idx); }
     };
-    const finish = () => { if (D3 && !this.low) { const gen = this.islandGen; const wb = () => { if (gen === this.islandGen && terrainMap() === 'D03') this.buildCoastWalls(); }; loadD03Wlev().then(wb, wb); }      /* 47.12：等資料回來時已換關（或又重建）就不建（原本第三關的岸壁會被加進第二關的場景） */ if (D3) this.buildFarRing(); };      // 46.42：岸壁的牆腳要內陸水面的高度
+    const finish = () => { if (D3 && !this.low) { const gen = this.islandGen; const alive = () => gen === this.islandGen && terrainMap() === 'D03'; const wb = () => { if (alive()) { traceMark('d03.coastWalls', 'start'); const done = () => traceMark('d03.coastWalls', 'end'); this.buildCoastWalls(alive).then(done, done); } }; loadD03Wlev().then(wb, wb); }      /* 47.12：等資料回來時已換關（或又重建）就不建（原本第三關的岸壁會被加進第二關的場景） */ if (D3) this.buildFarRing(); };      // 46.42：岸壁的牆腳要內陸水面的高度
     if (!D3) { for (const P of patches) { const it = doPatch.call(this, P); while (!it.next().done); } finish(); return; }
     this.patchQ = { list: patches, i: 0, it: null, doPatch: (P: any) => doPatch.call(this, P), finish }; D03_LOADING.n++; traceMark('d03.islands', 'start');
   }
@@ -2251,7 +2251,8 @@ export class WorldView {
       if (terrainMap() === 'D03' && !this.shimen3) { const sd = tr('shimen'); this.shimen3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, SHIMEN_R, SH_OV, this.res3 ? this.res3.lakeMat : null /* 46.45：河、池水面（WAT1） */); this.scene.add(this.shimen3.group); this.shimen3.build(sd); if (this.shimen3.built) outer.uShOn.value = 1; }
       if (terrainMap() === 'D03' && !this.shimenSt3) { this.shimenSt3 = new ShimenStructs03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.shimenSt3.group); }
       // 46.42：主地圖的河（各自水位，河口接海面）、湖、池、埤塘的水面
-      if (terrainMap() === 'D03' && !this.bodyWater3) { const wd = tr('bodywater'); loadD03Wlev().then(() => { if (!this.bodyWater3 && this.res3 && terrainMap() === 'D03') {      /* 47.12：回來時已換關就不加 */ this.bodyWater3 = new BodyWater03(this.res3.lakeMat); this.scene.add(this.bodyWater3.group); console.info('[d03] 內陸水面', this.bodyWater3.quads, '片'); } wd(); }, wd); }
+      if (terrainMap() === 'D03' && !this.bodyWater3) { const wd = tr('bodywater'); loadD03Wlev().then(() => { if (!this.bodyWater3 && this.res3 && terrainMap() === 'D03') {      /* 47.12：回來時已換關就不加 */ const bw = this.bodyWater3 = new BodyWater03(this.res3.lakeMat, 'body', true); this.scene.add(bw.group);      /* 47.18：分段建（原本同步約 5 秒） */
+        void bw.buildSliced(() => this.bodyWater3 === bw).then(() => { if (this.bodyWater3 === bw) console.info('[d03] 內陸水面', bw.quads, '片'); wd(); }, wd); return; } wd(); }, wd); }
       // 46.27：翡翠細部區（本體裡）：建好後本體地面在那個範圍內不畫；河道水面用水庫的水面材質
       if (terrainMap() === 'D03' && !this.feitsui3 && FEITSUI_R.d.ready) { const fd = tr('feitsui'); this.feitsui3 = new Shimen03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low, FEITSUI_R, FT_OV, this.res3 ? this.res3.lakeMat : null); this.scene.add(this.feitsui3.group); this.feitsui3.build(fd); if (this.feitsui3.built) U_D3DB.value.set(FEITSUI_R.x0, FEITSUI_R.z0, FEITSUI_R.x1, FEITSUI_R.z1); }
       // 46.29：基隆細部區（外圈）：建好後外圈地面在框內不畫
@@ -2261,21 +2262,28 @@ export class WorldView {
       // 46.19：外圈真實海岸線的護岸（外圈地形在岸線切掉海側）
       if (terrainMap() === 'D03' && !this.oWalls3) { this.oWalls3 = new OuterCoastWalls((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }); this.scene.add(this.oWalls3.group); }
       // 46.44：外圈的河、湖、池（各自水位）：水面網格＋護岸（外圈地形在水面範圍逐像素切掉）
-      if (terrainMap() === 'D03' && !this.oWater3 && this.res3) { this.oWater3 = new BodyWater03(this.res3.lakeMat, 'outer'); this.scene.add(this.oWater3.group); console.info('[d03] 外圈內陸水面', this.oWater3.quads, '片');
-        if (!this.low) { this.oIWalls3 = new OuterCoastWalls((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, true); this.scene.add(this.oIWalls3.group); } }
+      if (terrainMap() === 'D03' && !this.oWater3 && this.res3) { // 47.18（ROG 冷開逐幀紀錄：這兩項同步建約 11 秒，開機預熱第三關收尾時整個主執行緒停住）：分段建，結果一樣
+        const ow = this.oWater3 = new BodyWater03(this.res3.lakeMat, 'outer', true); this.scene.add(ow.group); const owd = tr('outerwater');
+        const iw = this.low ? null : (this.oIWalls3 = new OuterCoastWalls((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, true, true)); if (iw) this.scene.add(iw.group);
+        void (async () => { await ow.buildSliced(() => this.oWater3 === ow); if (this.oWater3 === ow) console.info('[d03] 外圈內陸水面', ow.quads, '片');
+          if (iw) await iw.buildSliced(() => this.oIWalls3 === iw); })().then(owd, owd); }
       // 46.19：外圈港口（防波堤、棧橋、基隆貨櫃場、岸橋）
       if (terrainMap() === 'D03' && !this.ports3) { this.ports3 = new Ports03((mt) => { addCloudShadow(mt); this.groundMats.push(mt); }, this.low); this.scene.add(this.ports3.group); console.info('[d03] 外圈港口', JSON.stringify(this.ports3.counts)); }
     }, outerDone);
     void pend;
   }
-  private buildCoastWalls() {
+  /** 47.18（ROG 冷開逐幀紀錄：資料讀好時同步建約 5 秒，接在第三關預熱的著色器編譯後面，合起來一幀 16.7 秒）：分段建（每段約 8 毫秒、讓出主執行緒），網格和一次建完一樣；alive() 為 false（已換關）就不建 */
+  private async buildCoastWalls(alive: () => boolean) {
+    let t0 = performance.now();
     const C = d03Coast(), pos = new F32(), col = new F32(), nor = new F32();      // 46.48（記憶體）
     const fb = D03_FINE_BOX, BOT = -4, STEP = 9;
     const push = (x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number) => { pos.push(x, y, z); nor.push(nx, ny, nz); col.push(r, g, b); };
     for (const pl of C.polys) {
+      if (performance.now() - t0 > 8) { await new Promise<void>((r) => setTimeout(r, 0)); t0 = performance.now(); if (!alive()) return; }
       const n = pl.length / 2;
       let px = pl[0], pz = pl[1], py = d03GroundY(px, pz) ?? 0;
       for (let k = 1; k < n; k++) {
+        if ((k & 255) === 0 && performance.now() - t0 > 8) { await new Promise<void>((r) => setTimeout(r, 0)); t0 = performance.now(); if (!alive()) return; }
         const qx = pl[k * 2], qz = pl[k * 2 + 1], L = Math.hypot(qx - px, qz - pz), m = Math.max(1, Math.ceil(L / STEP));
         for (let j = 1; j <= m; j++) {
           const x = px + (qx - px) * j / m, z = pz + (qz - pz) * j / m, y = d03GroundY(x, z) ?? 0;
@@ -2333,6 +2341,7 @@ export class WorldView {
     m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m);
     const mesh = new THREE.Mesh(g, m); mesh.name = 'coastWall03'; mesh.layers.enable(2); this.islandObjs.push(mesh);      // 47.12：非同步建好才加入場景，原本不在 islandObjs，換關時收不到
     this.scene.add(mesh);
+    this._d3named.length = 0;      // 47.18：分段建好的時間更晚，倒影要隱藏的名單（d3ReflHide）重新找一次，岸壁才會在裡面
   }
 
   /** 第 42.16 版：體積雲主雲層的雲頂（公尺，由 main 在設定天氣時填入；0 = 未知） */
