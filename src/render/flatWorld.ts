@@ -129,8 +129,21 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
   //   終點卻照實際角度查，兩端不是同一條射線，在換段的角度多出一條亮帶（雲本身受光是平的，亮的是雲前面的空氣散射）；比地平線陡的視線兩端也是平面的點，整片偏亮。
   //   uAzPair 開時，終點改成同一條查表射線（起點、角度 m0）走到同樣距離的位置，相減的透射率也用那一段的（最多走到這條射線碰到查表地面為止）。
   //   雲端第二關機位對照平面逐段積分的單次散射（cldbg 9）：雲海各列誤差約 1%（原本亮帶處多 70%）。只加在雲的材質（天空、海面的大氣透視不變）
-  DimensionlessSpectrum pairT = transmittance; bool azPair = uAzPair > 0.5 && g && uAzChord < 0.5;
-  if (azPair) {
+  //   uAzPair＝2（雲層往下彎 cloudBend 開著時由程式設定）：雲已照球面往下彎，大氣透視就整條照同一條球面射線算（不夾地平線、往上往下同一套），
+  //   起點角度＝實際角度、終點＝那條射線走到同樣距離的位置、透射率（含雲本身被遮掉的量）也用那條射線的。往上碰到彎下去的遠方卷雲時不會在水平線換段
+  DimensionlessSpectrum pairT = transmittance; bool azSph = uAzPair > 1.5 && uAzChord < 0.5 && !FLAT_LUT_H;
+  if (azSph) {
+    g = RayIntersectsGround(atmosphere, r, mu);
+    float dG = g ? 0.999 * DistanceToBottomAtmosphereBoundary(atmosphere, r, mu) : 1e30;
+    float dS = min(dp, dG);
+    m0 = mu;
+    r_p = clamp(sqrt(dS * dS + 2.0 * r * mu * dS + r * r), R, atmosphere.top_radius);
+    m1 = clamp((r * mu + dS) / r_p, -1.0, 1.0);
+    pairT = GetTransmittance(atmosphere, transmittance_texture, r, mu, dS, g);
+    transmittance = GetTransmittance(atmosphere, transmittance_texture, r, mu, min(d, dG), g);
+  }
+  bool azPair = azSph || (uAzPair > 0.5 && g && uAzChord < 0.5);
+  if (azPair && !azSph) {
     float dq = min(dp, 0.999 * DistanceToBottomAtmosphereBoundary(atmosphere, r, m0));
     r_p = clamp(sqrt(dq * dq + 2.0 * r * m0 * dq + r * r), R, atmosphere.top_radius);
     m1 = clamp((r * m0 + dq) / r_p, -1.0, 1.0);

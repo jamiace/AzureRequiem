@@ -1788,10 +1788,11 @@ void temporalUpscale(`);
       CHORD_ATM.uAzChord.value = q ? +q[1] : (w.chordAtm ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
     { const q = /[?&]azflat=([01])(?:&|$)/.exec(location.search);      // ?azflat=0／1（開關對照）
       FLATSS_ATM.uAzFlatSS.value = q ? +q[1] : (w.flatSS ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
-    { const q = /[?&]azpair=([01])(?:&|$)/.exec(location.search);      // ?azpair=0／1（開關對照）
-      PAIR_ATM.uAzPair.value = q ? +q[1] : (w.apPair ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
-    { const q = /[?&]azbend=([01])(?:&|$)/.exec(location.search);      // 診斷 ?azbend=0／1（12-19 導演說白線指的是地平線下方那條，雲層下彎不再預設開）
+    { const q = /[?&]azbend=([01])(?:&|$)/.exec(location.search);      // 診斷 ?azbend=0／1
       BEND_GEOM.uAzBend.value = q ? +q[1] : (w.cloudBend ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
+    { const q = /[?&]azpair=([01])(?:&|$)/.exec(location.search);      // ?azpair=0／1（開關對照）
+      const on = q ? +q[1] === 1 : (w.apPair ?? 0) >= 0.5;
+      PAIR_ATM.uAzPair.value = on ? (BEND_GEOM.uAzBend.value ? 2 : 1) : 0; }      // 47.17：雲往下彎時大氣透視整條照球面射線（2），不彎時只把兩端對齊（1）
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;
     if (CLOUD_V2) { try { c.localWeatherRepeat.setScalar(LW_REPEAT_V2); c.shapeRepeat.setScalar(SHAPE_REPEAT_V2); c.turbulenceDisplacement = TURB_V2; } catch { /* 這個版本沒有此參數 */ } }
