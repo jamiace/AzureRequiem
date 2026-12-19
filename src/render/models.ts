@@ -604,19 +604,7 @@ export function buildAircraftModel(def: AircraftDefinition, _faction?: Faction, 
     }
   }
   const group = b.build(paint);
-  // ---- 翼尖航行燈：左紅右綠 ----
-  {
-    const pos: number[] = [], col: number[] = [];
-    for (const w of def.visualEffectsAnchors.wingtips) {
-      const sg = new THREE.SphereGeometry(0.11, 6, 4).toNonIndexed(); sg.translate(w[0], w[1], w[2]);
-      const arr = sg.getAttribute('position').array as Float32Array;
-      for (let q = 0; q < arr.length; q += 3) { pos.push(arr[q], arr[q + 1], arr[q + 2]); if (w[0] < 0) col.push(1, 0.15, 0.12); else col.push(0.15, 1, 0.3); }
-      sg.dispose();
-    }
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    if (def.wingAnimationType !== 'variableSweep') group.add(new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ vertexColors: true })));
-  }
+  // 47.17（導演 12-19「把紅綠燈拿掉，好醜」）：翼尖航行燈（左紅右綠）拿掉，不建立網格
   group.scale.setScalar(def.scale);
 
   // ---- F-14A：可變後掠翼（獨立可動部件）----
@@ -1192,7 +1180,6 @@ function pathOf(o: THREE.Object3D, root: THREE.Object3D): number[] {
   return out;
 }
 function atPath(root: THREE.Object3D, path: number[]): THREE.Object3D { let o = root; for (const i of path) o = o.children[i]; return o; }
-const NAV_GEO = new THREE.SphereGeometry(0.1, 6, 4), NAV_MAT = { L: new THREE.MeshBasicMaterial({ color: 0xff2a20 }), R: new THREE.MeshBasicMaterial({ color: 0x30ff60 }) };
 const TINT_MATS = new Map<string, Map<THREE.Material, THREE.Material>>();
 /** 外部 GLB 模型：機體來自模型檔，尾焰與航行燈沿用遊戲的效果；F-14 的左右主翼是獨立零件，可依速度後掠 */
 function buildFromGltf(def: AircraftDefinition, paintId?: string): AircraftModel | null {
@@ -1219,12 +1206,7 @@ function buildFromGltf(def: AircraftDefinition, paintId?: string): AircraftModel
   }
   const group = new THREE.Group();
   group.add(inst);
-  // 翼尖航行燈
-  for (const w of def.visualEffectsAnchors.wingtips) {
-    if (def.wingAnimationType === 'variableSweep') break;
-    const l = new THREE.Mesh(NAV_GEO, w[0] < 0 ? NAV_MAT.L : NAV_MAT.R);
-    l.position.set(w[0], w[1], w[2]); group.add(l);
-  }
+  // 47.17（導演 12-19「把紅綠燈拿掉，好醜」）：翼尖航行燈拿掉
   const wings = pr.wings.map((w) => atPath(inst, w.path));
   const _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0), wd = pr.wings, maxSweep = pr.maxSweep, minSweep = pr.minSweep;
   const setSweep = (t: number) => { for (let i = 0; i < wings.length; i++) wings[i].quaternion.copy(wd[i].q0).multiply(_q.setFromAxisAngle(_Y, -(minSweep + (maxSweep - minSweep) * clamp(t, 0, 1)) * wd[i].sign)); };
