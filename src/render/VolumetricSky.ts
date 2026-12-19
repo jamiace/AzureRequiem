@@ -20,7 +20,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
-import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, BEND_GEOM, patchCloudDebug } from './flatWorld';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, PAIR_ATM, BEND_GEOM, patchCloudDebug } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -121,6 +121,8 @@ export interface VolWeather {
   /** 47.17（導演 12-18 第二關雲海上方白線，ROG 9ca8f2c 驗過）：1＝雲層照離鏡頭的水平距離往下彎 d²／2R（只彎雲，大氣、天空、海面仍是平面）。
    *   鏡頭夾在卷雲與雲海兩層無限平面中間時，貼地平線那幾列的視線會在濃空氣裡走好幾百公里＝白線；雲往下彎後遠處雲層自然沉到地平線下。只有陰雨天開（各關互不影響） */
   cloudBend?: number;
+  /** 47.17（導演 12-19 02:39 第二關地平線下方微亮白線）：1＝雲的大氣透視，往下的視線起點與終點用同一條查表射線（見 flatWorld PAIR_ATM；雲端對照平面真值誤差約 1%）。?azpair=0 關 */
+  apPair?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
 // 第 41.14 版：雲層加厚（雲頂高度依各朵雲的強弱變化，見 patchCloudShaders），積雲才會像山丘一樣隆起
@@ -222,7 +224,7 @@ export function lerpWeather(a: VolWeather, b: VolWeather, mix: number): VolWeath
     powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
     towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
     ...(a.lowFt !== undefined || b.lowFt !== undefined ? { lowFt: lerp(a.lowFt ?? a.baseFt, b.lowFt ?? b.baseFt) } : {}),
-    limbSky: lerp(a.limbSky ?? 0, b.limbSky ?? 0), chordAtm: lerp(a.chordAtm ?? 0, b.chordAtm ?? 0), flatSS: lerp(a.flatSS ?? 0, b.flatSS ?? 0), cloudBend: lerp(a.cloudBend ?? 0, b.cloudBend ?? 0),
+    limbSky: lerp(a.limbSky ?? 0, b.limbSky ?? 0), chordAtm: lerp(a.chordAtm ?? 0, b.chordAtm ?? 0), flatSS: lerp(a.flatSS ?? 0, b.flatSS ?? 0), cloudBend: lerp(a.cloudBend ?? 0, b.cloudBend ?? 0), apPair: lerp(a.apPair ?? 0, b.apPair ?? 0),
     tower: lerp(a.tower ?? 1, b.tower ?? 1), b3: lerp(a.b3 ?? 1, b.b3 ?? 1), sunK: lerp(a.sunK ?? 1, b.sunK ?? 1), cirrusExp: lerp(a.cirrusExp ?? 2.2, b.cirrusExp ?? 2.2), alt: lerp(a.alt ?? 1, b.alt ?? 1),
   };
 }
@@ -236,7 +238,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], cloudBend: 1 },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1 },
 };
 
 /**
@@ -1786,7 +1788,10 @@ void temporalUpscale(`);
       CHORD_ATM.uAzChord.value = q ? +q[1] : (w.chordAtm ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
     { const q = /[?&]azflat=([01])(?:&|$)/.exec(location.search);      // ?azflat=0／1（開關對照）
       FLATSS_ATM.uAzFlatSS.value = q ? +q[1] : (w.flatSS ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
-    BEND_GEOM.uAzBend.value = (w.cloudBend ?? 0) >= 0.5 && !/[?&]azbend=0(?:&|$)/.test(location.search) ? 1 : 0;      // 47.17：只有天氣參數能開，?azbend=0 關掉對照
+    { const q = /[?&]azpair=([01])(?:&|$)/.exec(location.search);      // ?azpair=0／1（開關對照）
+      PAIR_ATM.uAzPair.value = q ? +q[1] : (w.apPair ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
+    { const q = /[?&]azbend=([01])(?:&|$)/.exec(location.search);      // 診斷 ?azbend=0／1（12-19 導演說白線指的是地平線下方那條，雲層下彎不再預設開）
+      BEND_GEOM.uAzBend.value = q ? +q[1] : (w.cloudBend ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;
     if (CLOUD_V2) { try { c.localWeatherRepeat.setScalar(LW_REPEAT_V2); c.shapeRepeat.setScalar(SHAPE_REPEAT_V2); c.turbulenceDisplacement = TURB_V2; } catch { /* 這個版本沒有此參數 */ } }
