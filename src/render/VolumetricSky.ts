@@ -238,7 +238,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1 },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1, cloudBend: 1 },
 };
 
 /**
@@ -1788,10 +1788,8 @@ void temporalUpscale(`);
       CHORD_ATM.uAzChord.value = q ? +q[1] : (w.chordAtm ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
     { const q = /[?&]azflat=([01])(?:&|$)/.exec(location.search);      // ?azflat=0／1（開關對照）
       FLATSS_ATM.uAzFlatSS.value = q ? +q[1] : (w.flatSS ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
-    { const q = /[?&]azbend=([01])(?:&|$)/.exec(location.search);      // 診斷 ?azbend=0／1
-      BEND_GEOM.uAzBend.value = q ? +q[1] : (w.cloudBend ?? 0) >= 0.5 ? 1 : 0; }      // 47.17
-    { const q = /[?&]azpair=([01])(?:&|$)/.exec(location.search);      // ?azpair=0／1（開關對照）
-      const on = q ? +q[1] === 1 : (w.apPair ?? 0) >= 0.5;
+    BEND_GEOM.uAzBend.value = (w.cloudBend ?? 0) >= 0.5 && !/[?&]azbend=0(?:&|$)/.test(location.search) ? 1 : 0;      // 47.17：只有天氣參數能開（陰雨天），?azbend=0 關掉對照
+    { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 只有天氣參數能開（陰雨天），?azpair=0 關掉對照
       PAIR_ATM.uAzPair.value = on ? (BEND_GEOM.uAzBend.value ? 2 : 1) : 0; }      // 47.17：雲往下彎時大氣透視整條照球面射線（2），不彎時只把兩端對齊（1）
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;
