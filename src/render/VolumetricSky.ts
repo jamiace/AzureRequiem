@@ -18,6 +18,7 @@ const NK_UP = { value: 1 }, NK_HIST = { value: 1 };
 const NK_SHSNAP = { value: 1 };
 /** 46.85：場景表面邊緣的雲改用依深度的雙邊加權＋不透明度上限（window.__azrFix.bil）；uNkProj = 投影矩陣的 [0][0]、[1][1] */
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
+import { installCloudPack, installShadowPack } from './cloudPack';
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
 import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, PAIR_ATM, BEND_GEOM, patchCloudDebug } from './flatWorld';
@@ -1505,6 +1506,8 @@ void temporalUpscale(`);
       }
       { const q = /[?&]cldbg=(\d+)(?:&|$)/.exec(location.search);      // 診斷 ?cldbg=1～13（第二關白線，拆雲緩衝的顏色；見 flatWorld patchCloudDebug）
         if (q && cm && typeof cm.fragmentShader === 'string') { cm.fragmentShader = patchCloudDebug(cm.fragmentShader, +q[1]); cm.needsUpdate = true; } }
+      if (installShadowPack(clouds.shadowPass, this.renderer)) console.info('[cloudPack] 雲影改成單一輸出');
+      if (installCloudPack(clouds.cloudsPass, this.renderer)) console.info('[cloudPack] 雲本體改成單一輸出');      // 47.21：要在雲的原始碼都改完之後
     }
   }
   /**

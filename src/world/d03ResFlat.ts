@@ -15,15 +15,20 @@ export function flattenReservoirs(x0: number, z0: number, step: number, nx: numb
     if (bx1 < x0 || bx0 > x1 || bz1 < z0 || bz0 > z1) continue;
     const lim = R.level - 14 - DEPTH;
     const j0 = Math.max(0, Math.ceil((bz0 - z0) / step)), j1 = Math.min(nz - 1, Math.floor((bz1 - z0) / step));
-    const xs: number[] = [];
     // 46.18：比格距窄的水道（山谷裡的水庫支流）格點會落在水面外、地形整片蓋住水面：
     //   每一列用 z、z ± 半格三條掃描線，水面區間再往兩側放寬半格（格點所在的格子碰到水面就壓低）
     const j0e = Math.max(0, j0 - 1), j1e = Math.min(nz - 1, j1 + 1);
+    // 47.21：每條邊只放進它真的穿過的那幾條掃描線（原本每條掃描線都把整圈海岸的每條邊試一遍，第三關出擊當下要 8 秒）；交點的算式與條件不變，結果相同
+    const rows = Math.max(0, (j1e - j0e + 1) * 3), cross: (number[] | undefined)[] = new Array(rows), zs = new Float64Array(rows);
+    for (let s = 0; s < rows; s++) zs[s] = z0 + (j0e + ((s / 3) | 0) + (s % 3 - 1) * 0.5) * step;
+    for (const P of rings) { const n = P.length / 2; for (let a = 0, b = n - 1; a < n; b = a++) {
+      const za = P[a * 2 + 1], zb = P[b * 2 + 1]; if (za === zb) continue;
+      const jl = Math.max(j0e, Math.floor((Math.min(za, zb) - z0) / step) - 1), jh = Math.min(j1e, Math.ceil((Math.max(za, zb) - z0) / step) + 1);
+      for (let s = (jl - j0e) * 3, e = (jh - j0e) * 3 + 2; s <= e; s++) { const z = zs[s]; if ((za > z) !== (zb > z)) (cross[s] || (cross[s] = [])).push(P[a * 2] + (z - za) / (zb - za) * (P[b * 2] - P[a * 2])); }
+    } }
     for (let j = j0e; j <= j1e; j++) {
-      for (const dz of [-0.5, 0, 0.5]) {
-        const z = z0 + (j + dz) * step; xs.length = 0;
-        // 掃描線：這一列和所有邊（外圈＋島）的交點，奇偶規則
-        for (const P of rings) { const n = P.length / 2; for (let a = 0, b = n - 1; a < n; b = a++) { const za = P[a * 2 + 1], zb = P[b * 2 + 1]; if ((za > z) !== (zb > z)) xs.push(P[a * 2] + (z - za) / (zb - za) * (P[b * 2] - P[a * 2])); } }
+      for (let t = 0; t < 3; t++) {
+        const xs = cross[(j - j0e) * 3 + t]; if (!xs) continue;
         xs.sort((p, q) => p - q);
         for (let q = 0; q + 1 < xs.length; q += 2) {
           const i0 = Math.max(0, Math.ceil((xs[q] - x0) / step - 0.5)), i1 = Math.min(nx - 1, Math.floor((xs[q + 1] - x0) / step + 0.5));
@@ -90,11 +95,22 @@ export function inReservoir(x: number, z: number, base = Infinity): boolean {
   return false;
 }
 /** (x, z) 是否在水庫水面內：回傳水面的畫面高度，不在水面內回傳 NaN */
+/** 47.21：每座水庫的邊依 z 分段（每段 100 m）：只試可能穿過的邊（原本每次都把整圈試一遍，61 萬棟建築逐棟查）。條件與結果不變 */
+const RZ = 100;
+const RBIN = D03_RES.map((R, i) => {
+  const b = RBB[i], n0 = Math.floor((b[3] - b[1]) / RZ) + 1, bins: number[][] = Array.from({ length: n0 }, () => []);
+  for (const P of [R.p, ...R.holes]) { const n = P.length / 2; for (let a = 0, c = n - 1; a < n; c = a++) {
+    const xa = P[a * 2], za = P[a * 2 + 1], xb = P[c * 2], zb = P[c * 2 + 1]; if (za === zb) continue;
+    for (let k = Math.max(0, Math.floor((Math.min(za, zb) - b[1]) / RZ)), e = Math.min(n0 - 1, Math.floor((Math.max(za, zb) - b[1]) / RZ)); k <= e; k++) bins[k].push(xa, za, xb, zb);
+  } }
+  return bins.map((q) => Float64Array.from(q));
+});
 export function reservoirLevelAt(x: number, z: number): number {
-  for (const R of D03_RES) {
-    let inside = false;
-    for (const P of [R.p, ...R.holes]) { const n = P.length / 2; for (let a = 0, b = n - 1; a < n; b = a++) { const xa = P[a * 2], za = P[a * 2 + 1], xb = P[b * 2], zb = P[b * 2 + 1]; if ((za > z) !== (zb > z) && x < xa + (z - za) / (zb - za) * (xb - xa)) inside = !inside; } }
-    if (inside) return R.level;
+  for (let i = 0; i < D03_RES.length; i++) {
+    const b = RBB[i]; if (!(z >= b[1] && z <= b[3] && x <= b[2])) continue;      // 寫成「在範圍內」：NaN 也會跳過
+    const E = RBIN[i][Math.floor((z - b[1]) / RZ)]; let inside = false;
+    for (let k = 0; k < E.length; k += 4) { const xa = E[k], za = E[k + 1], xb = E[k + 2], zb = E[k + 3]; if ((za > z) !== (zb > z) && x < xa + (z - za) / (zb - za) * (xb - xa)) inside = !inside; }
+    if (inside) return D03_RES[i].level;
   }
   return NaN;
 }

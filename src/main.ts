@@ -45,7 +45,7 @@ import { CameraController } from './render/CameraController';
 import { PostFX } from './render/PostFX';
 import { PlanarShadows } from './render/Shadows';
 import { TouchControls } from './ui/TouchControls';
-import { emitAllFx, warmScene, warmContent, jitCompile, gpuSignature, guardCompileAsync, gpuFailure } from './render/Warmup';
+import { emitAllFx, warmScene, warmContent, jitCompile, gpuSignature, guardCompileAsync, gpuFailure, warmFail, WARM_FAILS } from './render/Warmup';
 import { setEarthCurve } from './core/three-setup';
 import { FreeCamera } from './render/FreeCamera';
 import { preloadModels, loadExtraModels, gltfInstance, extraModelState } from './render/GltfModels';
@@ -631,7 +631,7 @@ class Game implements GameApi {
   private warmCoreWait = false;
   /** 46.15：背景建建築索引（見 bootWarm 結尾） */
   bgIndex: Promise<void> | null = null;
-  private bootWarmKey() { return [VERSION, gpuSignature(this.renderer), this.settings.quality, this.settings.clouds, (this.settings as any).cloudQuality, (this.settings as any).sea].join('|'); }
+  private bootWarmKey() { return [VERSION + (/[?&](cloudpack=[01])/.exec(location.search)?.[1] || ''), gpuSignature(this.renderer), this.settings.quality, this.settings.clouds, (this.settings as any).cloudQuality, (this.settings as any).sea].join('|'); }
   /** 這次開機要不要做出擊預熱（同版本、同顯示卡、同設定做過就不用） */
   private bootWarmNeeded() {
     if (!this.renderer) return false;
@@ -657,6 +657,9 @@ class Game implements GameApi {
     const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const missions = [...(D02_ENABLED ? ['D01', 'D02'] : ['D01']), ...(coarse ? [] : ['D03'])];
     let allOk = true;
+    // 47.21：建築資料檔（31 MB）趁第一關在背景編譯、主執行緒空著的時候先抓好，第三關出擊那一格不用同步讀檔
+    let d03Pre: Promise<void> | null = null;
+    const fails0 = WARM_FAILS.n;
     let mi = 0, p0 = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
@@ -668,6 +671,7 @@ class Game implements GameApi {
         if (khr && gl.getProgramParameter(pr.program, 0x91B1)) { doneSet.add(pr); done++; }
       }
       const started = this.compilingSortie !== null || this.fxWarmGo;
+      if (!d03Pre && done > 0 && missions.includes('D03')) d03Pre = prefetchD03Struct();
       let f = started ? 0.05 : 0;
       if (this.fxWarmGo || (this.compilingSortie === null && this.mode === 'playing' && !this.launchPending)) f = 0.85;
       else if (this.warmCoreWait) f = 0.05 + 0.3 * this.world.d03CoreProgress();      // 47.18：等第三關外圈
@@ -679,13 +683,14 @@ class Game implements GameApi {
       msg.textContent = `第一次啟動這個版本：正在預先編譯出擊用的著色器（第 ${mi + 1}／${missions.length} 關` +
         (this.warmCoreWait ? `，讀取第三關外圈（地形、內陸水面、岸壁）${Math.floor(this.world.d03CoreProgress() * 100)}%` : started && total > 0 ? `，著色器 ${khr ? done : '?'}／${total}` : '') + `，${Math.floor(shown)}%，之後出擊就不用再等）` +
         '\n編譯時請保持這個視窗在前景（被蓋住或切走會讓顯示卡卡住）' +
-        (this.warmDrawSoon && this.fxWarm > 0 ? '\n正在第一次實際繪製體積雲：顯示卡驅動要再編譯一次，畫面可能停住約 8 秒（ROG 實測 6 秒），屬正常' : '');
+        (this.warmDrawSoon && this.fxWarm > 0 ? '\n正在第一次實際繪製畫面，可能停住幾秒，屬正常' : '');
     };
     try {
       this.fxWarmGo = false; setBar?.(0); tick();
       for (let i = 0; i < missions.length; i++) {
         const m = missions[i];
         mi = i; p0 = (info.programs || []).length; this.fxWarmGo = false;      // 上一關留下的 true 不能算進這一關
+        if (m === 'D03') { await (d03Pre || prefetchD03Struct()); await prebuildBuildingIndex(40); }      // 47.21：61 萬棟的索引分段建（原本在出擊那一格一口氣建完；內容相同：外圈資料這時同樣還沒讀）
         const st = this.roster.settings as any; st.mission = m; if (m === 'D02') st.d02Search = false; if (m === 'D03') st.d03Mission = true;
         this.roster.waves = m === 'D02' ? mission2Waves() : defaultRoster().waves;
         this.launch(false);
@@ -696,7 +701,10 @@ class Game implements GameApi {
         if (!ok) { console.warn('[boot warm] 逾時', m); allOk = false; break; }
       }
       cancelAnimationFrame(raf); setBar?.(100);
-      if (allOk) { try { localStorage.setItem('azr.bootWarm', key); } catch { /* 無法儲存 */ } }      // 逾時中斷不算完成：下次開啟再編
+      // 逾時中斷、途中有失敗都不算完成：下次開啟再編。同一個版本連續失敗 2 次就照樣記下（不讓玩家每次開都重跑）
+      const failed = WARM_FAILS.n - fails0;
+      if (allOk) { try { const n = failed ? (Number(localStorage.getItem('azr.bootWarmFail:' + key)) || 0) + 1 : 0; if (failed) localStorage.setItem('azr.bootWarmFail:' + key, String(n)); else localStorage.removeItem('azr.bootWarmFail:' + key); if (!failed || n >= 2) localStorage.setItem('azr.bootWarm', key); } catch { /* 無法儲存 */ } }
+      if (failed) console.warn('[boot warm] 途中有失敗', failed);
       console.info('[boot warm] 完成', Math.round(performance.now() - t0), 'ms');
     } finally {
       cancelAnimationFrame(raf);
@@ -1024,9 +1032,10 @@ class Game implements GameApi {
       if (this._warmGrp) for (const g of this._warmGrp.children) if (vol || (g.userData.warmKey === plKey)) patch(g);
       for (const g of this._warmFuture) if (vol || (g.userData.warmKey === plKey)) patch(g);
       if (vol) for (const g of this._warmPool) patch(g);
+      if (vol) patch(this.view.stingray.root);      // 47.21：第二關的 ANZU：原本第一次靠近鏡頭才套雲霧，三種材質在一格裡現場重編（ROG 實測 2.4 秒）
       // 第 45.02 版：預熱用的機體是在 adopt() 之後才放進場景的，預先編譯時還沒套上地球曲率等體積雲模式的設定 → 再套一次
       if (vol) this.vol!.adopt();
-    } catch (e) { console.warn('[premist]', e); }
+    } catch (e) { warmFail('[premist]', e); }
   }
   launch(free?: boolean) {
     if (this.launchPending) return;      // 讀取畫面等待中：重複按出擊不再排一次
@@ -1138,7 +1147,7 @@ class Game implements GameApi {
       .then(() => { traceMark('sortie.fxWarm', 'start'); if (this.sim === sortie) this.fxWarmGo = true; })
       .then(() => this.sim === sortie ? waitUntil(() => this.sim !== sortie || this.fxWarm === 0 || !!gpuFailure(this.renderer), 600000) : undefined)
       .then(() => { const why = gpuFailure(this.renderer); if (why && this.sim === sortie) throw new Error('[gpu] ' + why); })
-      .then(() => {
+      .then(async () => {
         traceMark('sortie.fxWarm', 'end');
         if (this.sim !== sortie) return;
         releaseUploadedImages(this.renderer, [this.world.scene, ...Object.values(__modelTemplates)], true);      // 第 44.06 版（使用者指定）：黑畫面裡把貼圖全部上傳顯示卡、釋放原圖
@@ -1147,14 +1156,14 @@ class Game implements GameApi {
         for (const a of sortie.aircraft) defs.add(a.def);
         for (const w of sortie.roster.waves || []) for (const u of w.units || []) { try { defs.add(AircraftRegistry.get(u.aircraft)); } catch { /* 略過 */ } }
         if (sortie.roster.settings.mission === 'D02') { defs.add(UAV_DEF); defs.add(RAVEN_DEF); }
-        for (const d of defs) { try { prepareMask(d); } catch { /* 略過 */ } }
+        for (const d of defs) { try { prepareMask(d); } catch { /* 略過 */ } await new Promise<void>((r) => requestAnimationFrame(() => r())); if (this.sim !== sortie) return; }      // 47.21：一格算一架，不再一口氣算完
         releaseGeometries(this.world.scene);
         releaseD03GeoData(this.renderer); releaseTextures(this.renderer, shaderOnlyTerrainTextures(this.world as any));      // 第 44.07 版（使用者指定）：只給著色器用的資料貼圖也釋放（天氣相關的不動）
       })
       .then(() => { if (this.sim === sortie) this.audio.prepareSynth(); })      // 第 45.03 版：合成音效也在讀取畫面算好
       // 第 44.43 版（使用者指定）：這一關的劇情語音全部在讀取畫面解碼完（解完才結束讀取畫面）
       .then(() => this.sim === sortie && this.settings.voice && !this.freeFlight && (sortie.roster.settings.mission !== 'D03' || missionKey(sortie.roster.settings) === 'D03M') ? this.radio.prepareMission(sortie.roster.settings.mission === 'D02' ? ['M2-'] : sortie.roster.settings.mission === 'D03' ? ['M3-'] : ['SCN-', 'M1-']) : undefined)
-      .catch((err) => { console.warn('[sortie-prepare]', err); if (this.sim === sortie && gpuFailure(this.renderer)) this.showGpuDead(); })
+      .catch((err) => { warmFail('[sortie-prepare]', err); if (this.sim === sortie && gpuFailure(this.renderer)) this.showGpuDead(); })
       .finally(() => {
         if (this.sim === sortie) this.fxWarmGo = true;
         if (this.compilingSortie === sortie) this.compilingSortie = null;

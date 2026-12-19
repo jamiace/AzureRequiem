@@ -103,6 +103,22 @@ export async function warmScene(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     // 46.35：真的畫之前，先把場景用到的貼圖分好幾格送上顯示卡（每格約 30 ms）。
     //   原本全部擠在下面那一次 render 裡：第三關 924 次上傳、海岸距離場 6480²、外圈建成區 4608²、航照陣列，一幀約 1.9 秒，讀取畫面整個停住
     await preUploadTextures(renderer, scene, 30);
+    // 47.21：等編譯、等上傳的那幾秒，主迴圈還在建第三關的東西（運動場、護岸、外圈地面…），有些這時才加進場景；直接畫就會在一格裡同步編好幾支（ROG 實測 5 支共 10.2 秒）。
+    //   畫之前再補編：沒有新程式、場景用到的都編完、也沒有待上傳的貼圖，才在同一個工作裡接著畫。最多等 120 秒【提案】，超過照舊直接畫並寫警告
+    const until = performance.now() + 120000; let tex0 = Infinity;
+    for (let k = 0; typeof anyR.compileAsync === 'function'; k++) {
+      const n0 = renderer.info.programs?.length || 0;
+      showAll();
+      try { for (const t of [null, target()]) { renderer.setRenderTarget(t); renderer.compile(scene, cam); } }
+      finally { renderer.setRenderTarget(prevT); restore(); }
+      const added = (renderer.info.programs?.length || 0) - n0, busy = sceneBusy(renderer, scene), tex = pendingTextures(renderer, scene).length;
+      if (!added && !busy && (!tex || tex >= tex0)) break;
+      if (k >= 12 || performance.now() > until || gpuFailure(renderer)) { warmFail('[warmScene] 補編沒有收斂', added, busy, tex); break; }
+      if (added) console.info('[warmScene] 補編', added, '支');
+      tex0 = tex;
+      while (sceneBusy(renderer, scene) && performance.now() < until && !gpuFailure(renderer)) await new Promise<void>((r) => setTimeout(r, 20));
+      if (tex) await preUploadTextures(renderer, scene, 30);
+    }
     // 真的畫一次（上傳貼圖、頂點資料；也讓瀏覽器完成著色器的連結）
     showAll();
     const previous = renderer.getRenderTarget();
@@ -114,7 +130,23 @@ export async function warmScene(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       renderer.setRenderTarget(previous);
       restore();
     }
-  } catch (e) { console.warn('著色器預熱失敗（不影響遊戲）', e); }
+  } catch (e) { warmFail('著色器預熱失敗（不影響遊戲）', e); }
+}
+
+/** 47.21：預熱途中的失敗次數。開機預熱看它決定能不能記成「這個版本已經編好」（原本出錯也照樣記成完成，之後出擊才卡） */
+export const WARM_FAILS = { n: 0 };
+export function warmFail(...a: unknown[]) { WARM_FAILS.n++; console.warn(...a); }
+/** 場景裡的材質還有沒有在背景編譯中的程式 */
+function sceneBusy(renderer: THREE.WebGLRenderer, scene: THREE.Object3D): boolean {
+  const props: any = (renderer as any).properties, seen = new Set<any>(); let busy = false;
+  scene.traverse((o: any) => {
+    if (busy || !o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!m || seen.has(m)) continue; seen.add(m);
+      const ps = props.get(m)?.programs; if (ps) for (const p of ps.values()) { try { if (!p.isReady()) { busy = true; return; } } catch { /* 已釋放 */ } }
+    }
+  });
+  return busy;
 }
 
 /** 每一種機體（我方與敵方塗裝）＋每一種特效，各在畫面外放一個，預熱後移除 */
@@ -163,7 +195,9 @@ export function emitAllFx(fx: Effects, p: THREE.Vector3) {
  *   貼圖要從編譯後的 uniforms 找（renderer.properties 的 uniforms 含 onBeforeCompile 加進去的，例如第三關地面的距離場、航照陣列），
  *   所以要在 compile／compileAsync 之後呼叫。已上傳且沒有更新的略過；每格至少傳一張，超過 budgetMs 就等下一格
  */
-export async function preUploadTextures(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, budgetMs = 30) {
+const texNeed = (renderer: THREE.WebGLRenderer, t: any) => { if (t.version <= 0 || !t.source || !t.source.data) return false; const p = (renderer as any).properties.get(t); return !p || p.__version !== t.version; };
+/** 場景用到、還沒上傳的貼圖 */
+function pendingTextures(renderer: THREE.WebGLRenderer, scene: THREE.Object3D): THREE.Texture[] {
   const props: any = (renderer as any).properties;
   const list = new Set<THREE.Texture>();
   const add = (v: any) => { if (!v) return; if (Array.isArray(v)) { for (const x of v) add(x); return; } if (v.isTexture && !v.isRenderTargetTexture) list.add(v); };
@@ -177,16 +211,18 @@ export async function preUploadTextures(renderer: THREE.WebGLRenderer, scene: TH
       const pu = props.get(mt)?.uniforms; if (pu) for (const u of Object.values(pu) as any[]) if (u) add(u.value);
     }
   });
-  const need = (t: any) => { if (t.version <= 0 || !t.source || !t.source.data) return false; const p = props.get(t); return !p || p.__version !== t.version; };
-  const todo = [...list].filter(need);
+  return [...list].filter((t) => texNeed(renderer, t));
+}
+export async function preUploadTextures(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, budgetMs = 30) {
+  const todo = pendingTextures(renderer, scene);
   let n = 0, t0 = performance.now();
   const tAll = t0;
   for (const t of todo) {
-    if (!need(t)) continue;
+    if (!texNeed(renderer, t)) continue;
     try { renderer.initTexture(t); n++; } catch (e) { console.warn('[preUpload]', e); }
     if (performance.now() - t0 > budgetMs) { await new Promise<void>((r) => requestAnimationFrame(() => r())); t0 = performance.now(); }
   }
-  console.info(`[preUpload] ${n}/${list.size} 張貼圖分幀上傳 ${Math.round(performance.now() - tAll)} ms`);
+  console.info(`[preUpload] ${n}/${todo.length} 張貼圖分幀上傳 ${Math.round(performance.now() - tAll)} ms`);
 }
 
 /**

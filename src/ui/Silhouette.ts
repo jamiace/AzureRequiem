@@ -48,22 +48,43 @@ function buildMask(def: AircraftDefinition): HTMLCanvasElement | null {
     const cv = document.createElement('canvas');
     cv.width = Math.ceil(half * 2 * sc) + pad * 2; cv.height = LEN + pad * 2;
     const c = cv.getContext('2d')!;
-    c.fillStyle = '#fff'; c.strokeStyle = '#fff'; c.lineWidth = 1.2; c.lineJoin = 'round';
     const X = (x: number) => cv.width / 2 + x * sc, Y = (z: number) => pad + (z - minZ) * sc;
     maskExtent.set(def.id, { x0: -cv.width / 2 / sc, x1: cv.width / 2 / sc, z0: minZ - pad / sc, z1: minZ + (cv.height - pad) / sc });
+    // 47.21：自己把三角形塗到 4 倍密度的點陣上，再縮回來。原本用 Canvas 的路徑逐三角形填色、描邊：F-14 有 18 萬個三角形，
+    //   光這一架就要 8 秒多（ROG 實測），開機第一關因此停住 11.6 秒。圖只有 300 像素長，逐點塗只要幾十毫秒
+    const K = 4, w = cv.width * K, h = cv.height * K, bits = new Uint8Array(w * h);
+    const dot = (x: number, y: number) => { const ix = x | 0, iy = y | 0; if (ix >= 0 && iy >= 0 && ix < w && iy < h) bits[iy * w + ix] = 1; };
+    const line = (x0: number, y0: number, x1: number, y1: number) => { const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) || 1; for (let i = 0; i <= n; i++) dot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n); };
     meshes.forEach((m, mi) => {
       const p = proj[mi], idx = m.geometry.getIndex(), n = idx ? idx.count : p.length / 2;
-      c.beginPath();
       for (let i = 0; i + 2 < n; i += 3) {
         const a = idx ? idx.getX(i) : i, b = idx ? idx.getX(i + 1) : i + 1, d = idx ? idx.getX(i + 2) : i + 2;
-        const ax = X(p[a * 2]), ay = Y(p[a * 2 + 1]), bx = X(p[b * 2]), by = Y(p[b * 2 + 1]), dx = X(p[d * 2]), dy = Y(p[d * 2 + 1]);
-        // 上表面與下表面的三角形繞行方向相反，疊在一起會互相抵銷成破洞：一律改成同一個方向再填色
-        const ccw = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax) > 0;
-        c.moveTo(ax, ay); if (ccw) { c.lineTo(bx, by); c.lineTo(dx, dy); } else { c.lineTo(dx, dy); c.lineTo(bx, by); } c.closePath();
-        if ((i / 3) % 4000 === 3999) { c.fill('nonzero'); c.stroke(); c.beginPath(); }      // 分批畫，路徑不會太大
+        const ax = X(p[a * 2]) * K, ay = Y(p[a * 2 + 1]) * K, bx = X(p[b * 2]) * K, by = Y(p[b * 2 + 1]) * K, dx = X(p[d * 2]) * K, dy = Y(p[d * 2 + 1]) * K;
+        line(ax, ay, bx, by); line(bx, by, dx, dy); line(dx, dy, ax, ay);      // 三邊：極細的三角形也不會漏
+        const s = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax); if (!s) continue;
+        const g = s > 0 ? 1 : -1;      // 上、下表面繞行方向相反：一律當同一個方向
+        const y0 = Math.max(0, Math.floor(Math.min(ay, by, dy))), y1 = Math.min(h - 1, Math.ceil(Math.max(ay, by, dy))), x0 = Math.max(0, Math.floor(Math.min(ax, bx, dx))), x1 = Math.min(w - 1, Math.ceil(Math.max(ax, bx, dx)));
+        for (let y = y0; y <= y1; y++) for (let x = x0, k = y * w + x0; x <= x1; x++, k++) {
+          if (bits[k]) continue;
+          const qx = x + 0.5, qy = y + 0.5;
+          if (g * ((bx - ax) * (qy - ay) - (by - ay) * (qx - ax)) >= 0 && g * ((dx - bx) * (qy - by) - (dy - by) * (qx - bx)) >= 0 && g * ((ax - dx) * (qy - dy) - (ay - dy) * (qx - dx)) >= 0) bits[k] = 1;
+        }
       }
-      c.fill('nonzero'); c.stroke();      // 描一圈細線把三角形之間的縫補起來
     });
+    // 往外擴 0.6 像素（原本描邊的半寬），再把 4×4 點平均成一個像素的不透明度
+    const R = 0.6 * K, off: [number, number][] = [];
+    for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if ((x || y) && x * x + y * y <= R * R) off.push([x, y]);
+    const grown = bits.slice();
+    for (let y = 0; y < h; y++) for (let x = 0, k = y * w; x < w; x++, k++) {
+      if (!bits[k] || (x > 0 && x < w - 1 && y > 0 && y < h - 1 && bits[k - 1] && bits[k + 1] && bits[k - w] && bits[k + w])) continue;      // 只有邊緣的點要往外擴
+      for (const [ox, oy] of off) { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < w && ny < h) grown[ny * w + nx] = 1; }
+    }
+    const img = c.createImageData(cv.width, cv.height);
+    for (let y = 0, o = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++, o += 4) {
+      let n = 0; for (let j = 0; j < K; j++) for (let i = 0, k = (y * K + j) * w + x * K; i < K; i++, k++) n += grown[k];
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = 255; img.data[o + 3] = Math.round(255 * n / (K * K));
+    }
+    c.putImageData(img, 0, 0);
     return cv;
   } catch { return null; }
 }
