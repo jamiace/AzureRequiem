@@ -125,6 +125,8 @@ export interface VolWeather {
   apPair?: number;
   /** 47.17（導演 12-19 04:45「33000ft那個你想辦法把它fade掉」）：雲往下彎時主雲海最遠邊緣淡出的範圍 [起, 迄]（d_h 的倍數，見 flatWorld azEdgeFade）。【提案】 */
   edgeFade?: [number, number];
+  /** 47.17（第二關 33,000 ft 雲海最遠邊）：1＝雲往下彎時，水平線下、比球面地平線平、沒碰到場景的視線，雲沒蓋滿的部分補同一條射線的空氣（見 flatWorld uAzGapSky）。?azgap=0 關 */
+  gapSky?: number;
 }
 /** 各天候的主雲層（高度與第 39 版相同）：晴天、黃昏 9,000～12,000 ft；陰天 5,000～8,000 ft；雨天 2,700～6,000 ft */
 // 第 41.14 版：雲層加厚（雲頂高度依各朵雲的強弱變化，見 patchCloudShaders），積雲才會像山丘一樣隆起
@@ -226,7 +228,7 @@ export function lerpWeather(a: VolWeather, b: VolWeather, mix: number): VolWeath
     powderExponent: lerp(a.powderExponent ?? 150, b.powderExponent ?? 150), scattering: lerp(a.scattering ?? 1, b.scattering ?? 1), absorption: lerp(a.absorption ?? 0, b.absorption ?? 0),
     towerForm: a.towerForm.map((x, i) => lerp(x, b.towerForm[i])) as VolWeather['towerForm'],
     ...(a.lowFt !== undefined || b.lowFt !== undefined ? { lowFt: lerp(a.lowFt ?? a.baseFt, b.lowFt ?? b.baseFt) } : {}),
-    limbSky: lerp(a.limbSky ?? 0, b.limbSky ?? 0), chordAtm: lerp(a.chordAtm ?? 0, b.chordAtm ?? 0), flatSS: lerp(a.flatSS ?? 0, b.flatSS ?? 0), cloudBend: lerp(a.cloudBend ?? 0, b.cloudBend ?? 0), apPair: lerp(a.apPair ?? 0, b.apPair ?? 0), edgeFade: (mix < 0.5 ? a : b).edgeFade,
+    limbSky: lerp(a.limbSky ?? 0, b.limbSky ?? 0), chordAtm: lerp(a.chordAtm ?? 0, b.chordAtm ?? 0), flatSS: lerp(a.flatSS ?? 0, b.flatSS ?? 0), cloudBend: lerp(a.cloudBend ?? 0, b.cloudBend ?? 0), apPair: lerp(a.apPair ?? 0, b.apPair ?? 0), edgeFade: (mix < 0.5 ? a : b).edgeFade, gapSky: lerp(a.gapSky ?? 0, b.gapSky ?? 0),
     tower: lerp(a.tower ?? 1, b.tower ?? 1), b3: lerp(a.b3 ?? 1, b.b3 ?? 1), sunK: lerp(a.sunK ?? 1, b.sunK ?? 1), cirrusExp: lerp(a.cirrusExp ?? 2.2, b.cirrusExp ?? 2.2), alt: lerp(a.alt ?? 1, b.alt ?? 1),
   };
 }
@@ -240,7 +242,7 @@ export const VOL_WEATHER: Record<string, VolWeather> = {
   clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
   cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
   dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
-  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1, cloudBend: 1, edgeFade: [0.45, 0.85] },
+  storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1, cloudBend: 1 },
 };
 
 /**
@@ -1794,6 +1796,8 @@ void temporalUpscale(`);
     { const q = /[?&]azedge=([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // 診斷 ?azedge=起,迄（調範圍用；只在已經開著時有效）；?azedge=0 關掉
       const f = /[?&]azedge=0(?:&|$)/.test(location.search) || !BEND_GEOM.uAzBend.value || !w.edgeFade ? null : q ? [+q[1], +q[2]] : w.edgeFade;
       BEND_GEOM.uAzEdge.value.set(w.topFt * FT, f ? f[0] : 0, f ? f[1] : 0); }      // 47.17
+    { const q = /[?&]azgap=([012])(?:&|$)/.exec(location.search);      // 診斷 ?azgap=1（補鏡頭到雲之間的空氣）／2（補到無限遠）；只在下彎開著（第二關）時有效，預設關
+      BEND_GEOM.uAzGapSky.value = BEND_GEOM.uAzBend.value ? (q ? +q[1] : (w.gapSky ?? 0) >= 0.5 ? 1 : 0) : 0; }      // 47.17
     { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 只有天氣參數能開（陰雨天），?azpair=0 關掉對照
       PAIR_ATM.uAzPair.value = on ? (BEND_GEOM.uAzBend.value ? 2 : 1) : 0; }      // 47.17：雲往下彎時大氣透視整條照球面射線（2），不彎時只把兩端對齊（1）
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
