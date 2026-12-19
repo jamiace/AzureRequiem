@@ -66,8 +66,11 @@ import { FRAMELOG, Phase } from './core/FrameLog';
 import { CamDirector, fromRel, toRel, keyStates, buildSmooth, CamKey } from './ui/CamDirector';
 import { CRASH_CAM_KEYS, CRASH_CAM_SHIFT } from './data/crashCameraKeys';
 import { SLICE } from './render/slice';
-/** 47.18：開機預熱等第三關外圈的上限（暫定，量測後依實測定） */
-const BOOT_D03_WAIT_MS = 300000;
+/**
+ * 47.18：開機預熱等第三關外圈的上限。ROG 冷開實測：外圈這一批（島嶼分幀＋外圈讀取＋分段建置＋編譯）要等到 85～95 秒，預熱總時間變成約 200 秒（47.17 約 136 秒）。
+ *   外圈晚到的物件現在會先 compileAsync 編好才加進場景、建置也分段，不會再卡一整幀，所以只等和原本一樣的 30 秒，總時間維持 47.17 的水準
+ */
+const BOOT_D03_WAIT_MS = 30000;
 const CRASH_PAN_MS = 400 / 3.6;      // 第 44.92 版（使用者指定）：墜機鏡頭的平移與追趕速度 400 km/h
 
 import { CloudLightPanel } from './ui/CloudLightPanel';
