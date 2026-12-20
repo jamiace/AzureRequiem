@@ -176,6 +176,8 @@ const CLOUD_SCENE_OFF = typeof location !== 'undefined' && /[?&]cloudscene=0(?:&
  *   只動「沒有歷史」的那些像素的升頻方式；雲的形狀、密度、光照都沒動。網址加 ?cloudedge=0 回到原本的做法（比較用）
  */
 export const CLOUD_EDGE_U = { value: typeof location !== 'undefined' && /[?&]cloudedge=0(?:&|$)/.test(location.search) ? 0 : 1 };
+/** 47.21【提案】（導演 12-20 螢幕四邊的雲閃動）：畫面最外圈的雲（讀鄰格不出界、靜止時不丟歷史），見 resolve 的修改；?cloudrim=0 回到 47.20 的做法（比較用） */
+export const CLOUD_RIM_U = { value: typeof location !== 'undefined' && /[?&]cloudrim=0(?:&|$)/.test(location.search) ? 0 : 1 };
 /** 雲型第二版各天氣的高度【提案】：雲底（baseFt）與一般雲頂（topFt）不動，只把最高的雲塔拉高（熱帶積雨雲頂 12～15 km） */
 // 導演 12-15 選「加稀疏低積雲層」：晴天、黃昏 3,000 ft（914 m）、多雲 2,500 ft（762 m）起；雨天雲底本來就低（2,700 ft），不另外降
 // 導演 12-15 補充「雲塔還不夠誇張」：雲塔再拉高
@@ -940,8 +942,13 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
         // 雙邊重建（nkBil）已經處理過的像素（山、建築邊上有表面後方的雲）照它的結果，不再內插，避免後方的雲蓋到表面上
         const capOk = this.nkResolve ? 'gNkCap > 1e3' : 'true';
         rm.fragmentShader = rm.fragmentShader
+          // 47.21【提案】：three-clouds 找最近深度時用 texelFetchOffset 讀 3×3 鄰格，在低解析度畫面最外圈會讀到畫面外（WebGL 未定義，D3D 讀到 0）
+          //   → 深度 0 被當成最近、移動量變 0 → 最外圈的雲轉動時不跟著鏡頭對回上一幀，一格格亂跳。改成夾在畫面內（?cloudrim=0 回到原本，比較用）
+          //   （迴圈在 three-clouds 裡已經展開成 neighborOffsets[0]～[8]）
+          .replace(/texelFetchOffset\(depthVelocityBuffer, coord, 0, neighborOffsets\[(\d)\]\)/g, '(uNkRim > 0.5 ? texelFetch(depthVelocityBuffer, clamp(coord + neighborOffsets[$1], ivec2(0), textureSize(depthVelocityBuffer, 0) - 1), 0) : texelFetchOffset(depthVelocityBuffer, coord, 0, neighborOffsets[$1]))')
           .replace('uniform vec2 jitterOffset;', `uniform vec2 jitterOffset;
 uniform float uNkEdge;
+uniform float uNkRim;
 vec4 nkSmoothLow(const ivec2 coord) {
   vec2 q = (vec2(coord) + 0.5 - 2.0 - jitterOffset) * 0.25;
   ivec2 c0 = ivec2(floor(q)); vec2 f = q - floor(q);
@@ -953,7 +960,9 @@ vec4 nkSmoothLow(const ivec2 coord) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }`)
           // 歷史位置剛好落在上一幀畫面最邊上 4 個像素內的，也當作沒有歷史（那幾行在上一幀本身就是剛轉進來、還沒累積的，讀過來會拉成直條紋）
-          .replace(rj, `  vec2 nkM = uNkEdge > 0.5 ? texelSize * 4.0 : vec2(0.0);
+          // 47.21【提案】（導演 12-20「雲出現在螢幕邊緣的時候會閃動」）：原本這 4 個像素的邊界不管有沒有在動都成立 → 畫面最外圈 4 個像素（×1/resolutionScale）
+          //   的雲永遠沒有歷史、每幀只用這一幀的一個取樣，四個邊一直閃。改成只在畫面真的在動時才留邊界，寬度＝這一幀的移動量（最多 4 像素）；靜止時邊緣照常累積
+          .replace(rj, `  vec2 nkM = uNkEdge > 0.5 ? texelSize * (uNkRim > 0.5 ? min(4.0, length(velocity / texelSize)) : 4.0) : vec2(0.0);
   if (prevUv.x < nkM.x || prevUv.x > 1.0 - nkM.x || prevUv.y < nkM.y || prevUv.y > 1.0 - nkM.y) {
     outputColor = (uNkEdge > 0.5 && ${capOk}) ? nkSmoothLow(coord) : currentColor; gNkDbg = (uNkEdge > 0.5 && ${capOk}) ? 1.0 : 2.0;`)
           // 46.90（導演：剛轉進畫面的雲仍有方格）：歷史的修剪範圍原本以「單一低解析度格子」為中心（整個 4×4 同值），
@@ -974,7 +983,7 @@ void temporalUpscale(`);
           rm.fragmentShader = rm.fragmentShader.replace(m0, m0 + '\n  if (gNkDbg > 0.5) outputColor = vec4(gNkDbg < 1.5 ? vec3(0.0, 1.0, 0.0) : gNkDbg < 2.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0), 1.0);');
           console.log('[clouddbg]', rm.fragmentShader.includes(oc), rm.fragmentShader.includes('gNkDbg > 0.5'));
         } else rm.fragmentShader = rm.fragmentShader.replace('uniform float uNkEdge;', 'uniform float uNkEdge;\nfloat gNkDbg = 0.0;');
-        rm.uniforms.uNkEdge = CLOUD_EDGE_U; rm.needsUpdate = true;
+        rm.uniforms.uNkEdge = CLOUD_EDGE_U; rm.uniforms.uNkRim = CLOUD_RIM_U; rm.needsUpdate = true;
       } else console.warn('雲的邊緣平滑升頻：找不到目標程式碼');
     } catch (e) { console.warn('雲的邊緣平滑升頻失敗', e); }
     // 第 41.73 版：雲影（分三段距離的陰影圖，各自做時間累積）也擋掉 NaN／無限大。
