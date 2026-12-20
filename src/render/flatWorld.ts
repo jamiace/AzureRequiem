@@ -532,12 +532,12 @@ export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Ve
  * 12-20（導演截圖：第三關約 3,000 ft 平飛看山，山坡上一條和 HUD 0° 同一列的橫線，上亮下暗）：
  *   地面／建築的大氣透視原本沒有 uAzPair，往下的視線起點被夾到球面地平線、往上的不夾，剛好在水平視線換到查表的另一半＝跳一階。
  *   2＝和第二關雲一樣（PAIR_ATM 的 2），起點用實際角度、終點與透射率都在同一條球面射線上，水平線上下連續。
- *   各關獨立：只有第三關（D03／D03M）開，其他關維持 0（原本的算法）；?apground=0／1／2 強制（對照用）。
+ *   導演 12-20 17:51：第一、二關島比飛機高時同樣有這條線，也要修 → 三關都開；只有雲預覽器（沒有地形）維持 0。?apground=0／1／2 強制（對照用）。
  */
 export const AP_GROUND = { uApGround: { value: 0 } };
 export function setApGround(mission: string) {
   const q = typeof location !== 'undefined' ? /[?&]apground=([012])(?:&|$)/.exec(location.search) : null;
-  AP_GROUND.uApGround.value = q ? +q[1] : /^D03/.test(mission || '') ? 2 : 0;
+  AP_GROUND.uApGround.value = q ? +q[1] : mission ? 2 : 0;
 }
 export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM, ...PAIR_ATM, ...BEND_GEOM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
