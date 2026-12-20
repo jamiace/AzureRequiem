@@ -175,7 +175,7 @@ const V2_DEFS = `#define AZR_V2 ${CLOUD_V2 ? 1 : 0}\n#define V2SEL(a, b) ${CLOUD
  */
 export const CLOUD_VEL_U = { value: typeof location !== 'undefined' && /[?&]cloudvel=0(?:&|$)/.test(location.search) ? 0 : 1 };
 /** 47.21【提案】：近處薄雲的歷史柔化。x = 像素 × 公里（柔化半徑 = x ÷ 雲前緣距離），y = 半徑上限（像素） */
-export const CLOUD_SOFT_U = { value: new THREE.Vector2(0.17, 1.0) };
+export const CLOUD_SOFT_U = { value: new THREE.Vector2(0.05, 0.3) };
 /** 12-17 診斷（不給導演看）：?cloudscene=0 讓雲完全不被場景物體（海、地形）擋住，用來判斷遠方雲底的直線切口是不是場景深度造成的 */
 const CLOUD_SCENE_OFF = typeof location !== 'undefined' && /[?&]cloudscene=0(?:&|$)/.test(location.search);
 /**
@@ -946,10 +946,10 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
     try {
       const rm = clouds.cloudsPass.resolveMaterial, hk = 'vec4 getClosestFragment(const ivec2 coord) {';
       if (this.nkResolve && rm.fragmentShader.includes(hk) && /nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/.test(rm.fragmentShader)) {
-        rm.fragmentShader = rm.fragmentShader.replace(/nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/g, 'azHist($1, lowResCoord)')
-          .replace('void temporalUpscale(', `vec4 azHist(const vec2 uv, const ivec2 cell) {
+        rm.fragmentShader = rm.fragmentShader.replace(/nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/g, 'azHist($1)')
+          .replace('void temporalUpscale(', `vec4 azHist(const vec2 uv) {
   vec4 c = nkSafe(texture(colorHistoryBuffer, uv));
-  float r = min(uAzSoft.y, uAzSoft.x / max(getClosestFragment(cell).r, 1e-3));
+  float r = min(uAzSoft.y, uAzSoft.x / max(getClosestFragment(ivec2(vUv * vec2(textureSize(depthVelocityBuffer, 0)))).r, 1e-3));
   if (uAzVelV < 0.5 || r < 0.01) return c;
   float own = texture(depthBuffer, vUv).r; bool sky = own >= 1.0 - 1e-7; float ok = nkSceneKm();
   vec2 px = r / vec2(textureSize(colorHistoryBuffer, 0));
