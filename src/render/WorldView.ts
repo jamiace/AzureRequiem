@@ -20,7 +20,7 @@ import { SEA_PL, SEA_PL_GLSL, packSeaLights } from './SeaLights';
 import { CityBuildings, PORT_TOP, VIADUCT_TOP, VIADUCT_NEAR } from './Buildings';
 import { Port03 } from './Port03';
 import { Viaducts } from './Viaducts';
-import { TreeField, TREE_PIX } from './TreeField';
+import { TreeField, TREE_PIX, TREE_FAR, TREE_SPECIES, treeImpostor, islandTreeKind, islandTreeAttrs, TREE_RANGE_D03, type TreeImpostor } from './TreeField';
 import { TREE_BURN, BURN_GROUND_GLSL, BURN_WATER_GLSL, burnGroundPatch, burnUniforms } from '../world/treeBurn';
 import { D03_LAYER_MEAN, D03_LAYER_SIZE } from '../world/d03Layers';
 import d03AlbedoJpg from '../../assets/terrain/d03/albedo.jpg';
@@ -279,8 +279,7 @@ function islandHMTexture(i: number): { tex: THREE.DataTexture; x: THREE.Vector4 
   return { tex: t, x: new THREE.Vector4(ISLANDS[i].x, ISLANDS[i].z, g.b, g.n) };
 }
 
-// ---------------------------------------------------------------- 樹的外形（第 41.12 版）
-const TREE_TILE = 2500, TREE_NEAR = 2800, TREE_NEAR_ALT = 4000;
+// ---------------------------------------------------------------- 樹（47.xx 起第一、二關也用第三關的替身樹，見 TreeField.ts）
 /**
  * 第 42.97 版：中遠距離的樹閃爍（使用者回報）。遠處的樹是 7～15 公尺寬的錐體，十公里外在 1080p 畫面上不到一個像素，
  *   每棵畫不畫得出來取決於落在像素的哪個位置，鏡頭一動就一閃一閃。改成：樹在畫面上小於 2 像素寬時（1080p 約 4.6 公里外，細緻樹的範圍之外），錐體逐漸縮小消失，
@@ -295,129 +294,7 @@ const TREE_PX = { value: 900.0 };
 /** 第三關的沙洲、河灘：淡水河口的沙是灰褐色，不是沙灘材質原本的橘黃（頂點色用這個，近看的貼圖紋理照舊） */
 const D03_SAND_TINT = [0.3, 0.27, 0.21];
 /** 樹冠在地表上的顏色比樹本身暗一點：錐體側面受光比朝上的地面少，林子裡彼此也有陰影 */
-const CANOPY_SHADE = 0.78;      // 樹的細緻度區塊大小、細緻樹的範圍、鏡頭高度上限
-// 單位大小：高 1、寬約 1（實例化時再縮放）。頂點色：樹冠下緣與內側暗、尖端與外側亮（自我遮蔽），樹幹是褐色。
-// 樹葉的法線往「從樹冠中心往外」偏：受光柔和，不會一面一面的。
-function treeHash(i: number) { const h = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return h - Math.floor(h); }
-function finishTree(parts: { pos: number[]; nor: number[]; col: number[]; uv: number[] }) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(parts.pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(parts.nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(parts.col, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(parts.uv, 2));
-  g.computeBoundingSphere();
-  return g;
-}
-type TreeParts = { pos: number[]; nor: number[]; col: number[]; uv: number[] };
-// 葉片貼圖集（第 41.14 版）：左 = 冷杉的枝條（一根枝幹兩側長滿針葉），右 = 闊葉的葉叢（一群卵形葉片），下方一條 = 樹皮。
-// 貼圖是淺灰綠的明暗，實際的綠色由每棵樹的顏色相乘（同一張貼圖可以有深淺不同的樹）。
-const ATLAS_LEAF_V = 0.875;      // 葉片區域的上界（v = 0～0.875），樹皮在 0.875～1
-let foliageTex: THREE.Texture | null = null;
-function foliageTexture(): THREE.Texture {
-  if (foliageTex) return foliageTex;
-  const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d')!, r = mulberry32(4242);
-  const LH = H * ATLAS_LEAF_V;
-  // ---- 冷杉枝條：從左（樹幹）往右（枝尖）；兩側斜長的細針葉，越往枝尖越短
-  const branch = (y0: number, len: number, wid: number) => {
-    for (let k = 0; k < 2200; k++) {
-      const t = r(), bx = 8 + t * len, by = y0 + Math.sin(t * 3) * 4;
-      const side = r() < 0.5 ? -1 : 1, nl = wid * (1 - 0.75 * t) * (0.5 + 0.5 * r());
-      const ang = side * (0.6 + 0.5 * r()), ex = bx + Math.cos(ang) * nl * 0.6 + nl * 0.4, ey = by + Math.sin(ang) * nl;
-      const v = 150 + Math.floor(r() * 105);
-      x.strokeStyle = `rgb(${v * 0.82 | 0},${v},${v * 0.8 | 0})`; x.lineWidth = 1.8 + r() * 2.2;
-      x.beginPath(); x.moveTo(bx, by); x.lineTo(ex, ey); x.stroke();
-    }
-    x.strokeStyle = 'rgb(90,80,60)'; x.lineWidth = 3; x.beginPath(); x.moveTo(4, y0); x.lineTo(8 + len, y0); x.stroke();
-  };
-  branch(LH * 0.5, 470, LH * 0.42);
-  // ---- 闊葉葉叢：圓形範圍裡上百片卵形葉片，外圈較稀疏；上面亮、下面暗
-  const cx = 768, cy = LH / 2, R = LH * 0.46;
-  for (let k = 0; k < 1400; k++) {
-    const a = r() * 6.283, d = Math.sqrt(r()) * R;
-    if (d > R * 0.8 && r() < 0.5) continue;
-    const lx = cx + Math.cos(a) * d, ly = cy + Math.sin(a) * d;
-    const sh = 0.55 + 0.45 * (1 - (ly - (cy - R)) / (2 * R)), v = (120 + r() * 135) * sh;
-    x.fillStyle = `rgb(${v * 0.85 | 0},${v | 0},${v * 0.72 | 0})`;
-    x.save(); x.translate(lx, ly); x.rotate(r() * 6.283); x.beginPath(); x.ellipse(0, 0, 9 + r() * 7, 4 + r() * 3, 0, 0, 6.283); x.fill(); x.restore();
-  }
-  // ---- 樹皮
-  for (let i = 0; i < W; i += 2) { const v = 70 + r() * 50; x.fillStyle = `rgb(${v | 0},${v * 0.8 | 0},${v * 0.6 | 0})`; x.fillRect(i, LH, 2, H - LH); }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.flipY = false;
-  t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-  return (foliageTex = t);
-}
-// 卡片：中心 o、兩個邊向量 a（u 方向）、b（v 方向）；uv 範圍 [u0,u1]×[v0,v1]；法線用 nfn(頂點位置)
-function card(P: TreeParts, o: number[], a: number[], b: number[], u0: number, u1: number, v0: number, v1: number, nfn: (p: number[]) => number[], shade: (p: number[]) => number) {
-  const q = [[-0.5, -0.5, u0, v0], [0.5, -0.5, u1, v0], [0.5, 0.5, u1, v1], [-0.5, 0.5, u0, v1]];
-  const vs = q.map(([s, t, u, v]) => ({ p: [o[0] + a[0] * s + b[0] * t, o[1] + a[1] * s + b[1] * t, o[2] + a[2] * s + b[2] * t], u, v }));
-  for (const k of [0, 1, 2, 0, 2, 3]) {
-    const V = vs[k]; P.pos.push(V.p[0], V.p[1], V.p[2]); const n = nfn(V.p); P.nor.push(n[0], n[1], n[2]);
-    const c = shade(V.p); P.col.push(c, c, c); P.uv.push(V.u, V.v);
-  }
-}
-function addTrunk(P: TreeParts, h: number, r: number) {
-  const seg = 3;
-  for (let i = 0; i < seg; i++) {
-    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
-    const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-    const v = [[c0 * r, 0, s0 * r, 0, 1], [c1 * r, 0, s1 * r, 0.1, 1], [c1 * r * 0.6, h, s1 * r * 0.6, 0.1, ATLAS_LEAF_V + 0.01], [c0 * r, 0, s0 * r, 0, 1], [c1 * r * 0.6, h, s1 * r * 0.6, 0.1, ATLAS_LEAF_V + 0.01], [c0 * r * 0.6, h, s0 * r * 0.6, 0, ATLAS_LEAF_V + 0.01]];
-    for (const q of v) { P.pos.push(q[0], q[1], q[2]); const l = Math.hypot(q[0], q[2]) || 1; P.nor.push(q[0] / l, 0, q[2] / l); P.col.push(1.6, 1.4, 1.2); P.uv.push(q[3], q[4]); }
-  }
-}
-/** 冷杉（第 41.14 版改成貼圖枝條）：七層、每層 7 根往外下垂的枝條卡片，越往上越短；頂端兩片交叉的直立卡片 */
-function coniferGeometry(): THREE.BufferGeometry {
-  const P: TreeParts = { pos: [], nor: [], col: [], uv: [] };
-  addTrunk(P, 0.35, 0.03);
-  const tiers = 8, per = 8;
-  const nfn = (p: number[]) => { const l = Math.hypot(p[0], (p[1] - 0.45) * 0.5, p[2]) || 1; return [p[0] / l, 0.35 + (p[1] - 0.45) * 0.5 / l, p[2] / l]; };
-  const shade = (p: number[]) => 0.55 + 0.6 * Math.min(1, Math.hypot(p[0], p[2]) / 0.3) * 0.5 + 0.35 * p[1];
-  for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 1), y = 0.14 + f * 0.72, R = 0.46 * (1 - f * 0.82) + 0.04;
-    for (let i = 0; i < per; i++) {
-      const a = (i / per) * Math.PI * 2 + t * 0.9 + treeHash(t * 11 + i) * 0.5;
-      const dx = Math.cos(a), dz = Math.sin(a), droop = 0.1 + 0.08 * (1 - f);
-      // 枝條：從樹幹（u 0）往外到枝尖（u 0.47），中間微微下垂；寬度方向水平、略為上翹
-      const len = R * (0.85 + 0.3 * treeHash(t * 7 + i * 3));
-      const o = [dx * len * 0.5, y - droop * 0.5, dz * len * 0.5];
-      card(P, o, [dx * len, -droop, dz * len], [-dz * len * 0.95, len * 0.15, dx * len * 0.95], 0.0, 0.47, 0.0, ATLAS_LEAF_V, nfn, shade);
-    }
-  }
-  for (const a of [0, Math.PI / 2]) {      // 頂端
-    const dx = Math.cos(a), dz = Math.sin(a);
-    card(P, [0, 0.9, 0], [0, 0.22, 0], [dx * 0.14, 0, dz * 0.14], 0.0, 0.47, 0.0, ATLAS_LEAF_V, nfn, () => 1.1);
-  }
-  return finishTree(P);
-}
-/** 闊葉樹（第 41.14 版改成貼圖葉叢）：樹冠是幾十片朝各方向的葉叢卡片，分布在幾個重疊的球殼上 */
-function broadleafGeometry(): THREE.BufferGeometry {
-  const P: TreeParts = { pos: [], nor: [], col: [], uv: [] };
-  addTrunk(P, 0.45, 0.04);
-  const blobs = [[0, 0.66, 0, 0.3], [0.16, 0.54, 0.05, 0.22], [-0.14, 0.56, 0.09, 0.22], [0.03, 0.52, -0.16, 0.22], [-0.04, 0.8, -0.03, 0.2]];
-  const C = [0, 0.62, 0];
-  const nfn = (p: number[]) => { const d = [p[0] - C[0], (p[1] - C[1]) * 1.2 + 0.1, p[2] - C[2]]; const l = Math.hypot(d[0], d[1], d[2]) || 1; return [d[0] / l, d[1] / l, d[2] / l]; };
-  const shade = (p: number[]) => 0.5 + 0.9 * Math.max(0, (p[1] - 0.35) / 0.6);
-  let k = 0;
-  for (const [bx, by, bz, R] of blobs) {
-    const n = Math.round(10 * R / 0.22);
-    for (let i = 0; i < n; i++, k++) {
-      // 球殼上的位置；卡片大致面向外側、再隨機轉一點
-      const u = treeHash(k * 3.1), v = treeHash(k * 7.7 + 1), th = u * 6.283, ph = Math.acos(2 * v - 1);
-      const dir = [Math.sin(ph) * Math.cos(th), Math.cos(ph) * 0.85, Math.sin(ph) * Math.sin(th)];
-      const o = [bx + dir[0] * R * 0.6, by + dir[1] * R * 0.6, bz + dir[2] * R * 0.6];
-      const up = Math.abs(dir[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-      let ax = [up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]];
-      let l = Math.hypot(ax[0], ax[1], ax[2]) || 1; ax = ax.map((q) => q / l);
-      let bxv = [dir[1] * ax[2] - dir[2] * ax[1], dir[2] * ax[0] - dir[0] * ax[2], dir[0] * ax[1] - dir[1] * ax[0]];
-      const rot = (treeHash(k * 5.3) - 0.5) * 2.5, cr = Math.cos(rot), sr = Math.sin(rot);
-      const A = ax.map((q, j) => (q * cr + bxv[j] * sr) * R * 1.25), B = ax.map((q, j) => (-q * sr + bxv[j] * cr) * R * 1.25);
-      card(P, o, A, B, 0.5, 1.0, 0.0, ATLAS_LEAF_V, nfn, shade);
-    }
-  }
-  return finishTree(P);
-}
-
+const CANOPY_SHADE = 0.78;
 const _glowCol = new THREE.Color(1.0, 0.42, 0.12);
 const _flashCol = new THREE.Color(1, 0.93, 0.82);
 /** 雲影最深處擋掉多少直射陽光（依天氣；陰天、雨天本來就沒什麼直射光，影子淡） */
@@ -425,30 +302,6 @@ const CS_K: Record<string, number> = { clear: 0.78, dusk: 0.7, cloudy: 0.4, stor
 /**
  * 替 Lambert 材質（樹、地面物件）加上雲影：只減少直射的陽光，天空的環境光不變。保留材質原本的 onBeforeCompile。
  */
-/**
- * 第 41.31 版：樹葉閃動。樹葉是「透明裁切」的貼圖卡片：遠處降到小張的貼圖時，透明度被平均掉、低於門檻，葉子整片被挖空，
- *   密集的林子裡每片葉子在「有／沒有」之間跳，飛機一動就一閃一閃。
- *   依這個像素用到的貼圖縮小倍數（mip 階數）把透明度補回去（每降一階約 ×1.3）：遠處的樹冠保持實心、穩定，近處的葉形不變。
- *   做法參考 Ben Golus〈Anti-aliased Alpha Test: The Esoteric Alpha To Coverage〉的 mip 透明度修正
- */
-function addFoliageAA(mat: THREE.Material) {
-  const inner = mat.onBeforeCompile;
-  mat.onBeforeCompile = (sh, r) => {
-    inner.call(mat, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `
-      #ifdef USE_MAP
-      {
-        vec2 fTs = vec2(textureSize(map, 0));
-        vec2 fDx = dFdx(vMapUv * fTs), fDy = dFdy(vMapUv * fTs);
-        float fLod = max(0.0, 0.5 * log2(max(dot(fDx, fDx), dot(fDy, fDy))));
-        diffuseColor.a *= 1.0 + fLod * 0.3;
-      }
-      #endif
-      #include <alphatest_fragment>`);
-  };
-  const pk = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
-  mat.customProgramCacheKey = () => pk() + '|foliageAA';
-}
 const NO_OBJ: THREE.Object3D[] = [];
 /** 平滑的值雜訊（0～1），格點用整數雜湊、五次曲線內插：沒有沿著網格的方塊感 */
 function nHash(x: number, z: number) { let h = (x * 374761393 + z * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -1642,7 +1495,7 @@ export class WorldView {
     return mat;
   }
   /**
-   * 樹：每座島一批實例化的針葉樹（四面的錐體，一棵 4 個三角形）。只是畫面上的東西，不影響碰撞與地形高度。
+   * 樹（第一、二關的島）：47.xx 起和第三關同一套替身樹（見 TreeField.ts），每 2.5 km 一批實例化。只是畫面上的東西，不影響碰撞與地形高度。
    * 長在 30 公尺以上、半山腰以下、坡度不陡的地方，成片分布（用雜訊決定哪裡是樹林、哪裡是空地）；位置由島的種子決定，每次都一樣。
    * 每座島最多 36,000 棵（第 41.1 版由 16,000 提高，樹幹改六面）。
    */
@@ -1665,93 +1518,40 @@ export class WorldView {
     }
     const n = xs.length / 4;
     if (!n) return;
-    // 第 41.12 版：兩種樹。低處（畫面高度 150 公尺以下）多半是闊葉樹，高處是針葉樹，林子看起來是混合林，不是一片尖錐
-    if (!this.treeGeo) {
-      this.treeGeo = coniferGeometry(); this.broadGeo = broadleafGeometry();
-      // 第 41.14 版：樹葉用貼圖卡片（枝條、葉叢），透明的部分以 alpha 測試挖掉；樹幹用同一張貼圖的樹皮區域
-      this.treeMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, map: foliageTexture(), alphaTest: 0.42 });
-      this.treeMat.toneMapped = false; this.groundMats.push(this.treeMat); addCloudShadow(this.treeMat); addFoliageAA(this.treeMat);
-    }
-    const isBroad = (i: number) => { const h = xs[i * 4 + 1], k = xs[i * 4 + 3]; return h < 150 ? ((k * 13.1) % 1) < 0.7 : h < 260 ? ((k * 13.1) % 1) < 0.25 : false; };
-    // 遠處用簡單的錐體（一棵 6 個三角形）：幾公里外看不出差別，畫面上的三角形數量才不會暴增
-    if (!this.farTreeGeo) {
-      const g = new THREE.ConeGeometry(0.5, 1, 6, 1, true); g.translate(0, 0.5, 0); this.farTreeGeo = g;
-      const m = new THREE.MeshLambertMaterial({ color: 0xffffff }); m.toneMapped = false; this.groundMats.push(m);
-      // 一座島的簡單樹是一次繪製；正在用細緻樹的區塊，在著色器裡把那些錐體縮成一點（和 updateTreeLod 用同一套區塊判斷，不會有缺口）
-      m.onBeforeCompile = (sh) => {
-        sh.uniforms.uTreeCam = this.uTreeCam; sh.uniforms.uTreePx = TREE_PX;
-        sh.vertexShader = 'uniform vec3 uTreeCam;\n' + TREE_FADE_GLSL + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-          {
-            vec2 tp = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
-            vec2 tc = (floor(tp / ${TREE_TILE.toFixed(1)}) + 0.5) * ${TREE_TILE.toFixed(1)};
-            if (uTreeCam.y < ${TREE_NEAR_ALT.toFixed(1)} && distance(tc, uTreeCam.xz) < ${(TREE_TILE * 0.71 + TREE_NEAR).toFixed(1)}) transformed = vec3(0.0);
-            // 42.97：太小的樹（次像素）縮掉，由地表的樹冠色接手
-            transformed *= 1.0 - treeFade(distance((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz, cameraPosition));
-          }`);
-      };
-      addCloudShadow(m);
-      this.farTreeMat = m;
-    }
-    // 依 2.5 公里的區塊分組：每一塊各自決定用細緻的樹或簡單的錐體（鏡頭附近幾公里才用細緻的）
-    const TILE = TREE_TILE, tiles = new Map<string, number[]>();
-    const far = new THREE.InstancedMesh(this.farTreeGeo!, this.farTreeMat!, n);
-    let fi = 0;
+    // 47.xx（導演：第一關跟第二關海島上面的樹木，也要用第三關的種類）：原本是程序做的針葉錐體與闊葉葉叢（近處細緻、遠處簡單錐體），
+    //   改成和第三關同一套替身樹（Poly Haven 樹木模型烘焙的 8 方位 × 3 仰角貼圖、同一個材質與著色器）。樹種、高度、色調照第三關林地的選法（islandTreeKind）；
+    //   分布、數量照舊（上面的候選點與上限沒改）。替身樹依畫面上的大小一棵一棵淡出，交給地表的樹冠色，不再分近處／遠處兩套
+    const T = treeImpostor((m) => { m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m); });
+    this.treeImp = T;
+    const TILE = 2500, tiles = new Map<string, number[]>();
     for (let i = 0; i < n; i++) { const key = Math.floor(xs[i * 4] / TILE) + ',' + Math.floor(xs[i * 4 + 2] / TILE); let a = tiles.get(key); if (!a) tiles.set(key, (a = [])); a.push(i); }
-    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-    const tilt = new THREE.Quaternion(), ax = new THREE.Vector3();
-    for (const [key, ids] of tiles) {
-      let nb = 0; for (const i of ids) if (isBroad(i)) nb++;
-      const meshC = new THREE.InstancedMesh(this.treeGeo, this.treeMat!, Math.max(1, ids.length - nb));
-      const meshB = new THREE.InstancedMesh(this.broadGeo!, this.treeMat!, Math.max(1, nb));
-      let ic = 0, ib = 0;
-      for (const i of ids) {
-        const k = xs[i * 4 + 3], broad = isBroad(i);
-        const ht = broad ? 13 + 9 * k : 18 + 18 * k, w = ht * (broad ? 0.8 + 0.25 * ((k * 7.3) % 1) : 0.42 + 0.14 * ((k * 7.3) % 1));
-        p.set(xs[i * 4], xs[i * 4 + 1] - 1.0, xs[i * 4 + 2]);      // 樹放在畫出來的網格表面；再往下埋一點，斜坡上不會懸空
-        q.setFromAxisAngle(up, k * 6.283);
-        ax.set(Math.cos(k * 40), 0, Math.sin(k * 40)); tilt.setFromAxisAngle(ax, (((k * 91.7) % 1) - 0.5) * 0.1); q.premultiply(tilt);      // 每棵稍微歪一點
-        sc.set(w, ht, w * (0.9 + 0.2 * ((k * 5.1) % 1)));
-        M.compose(p, q, sc);
-        const v = 0.78 + 0.44 * ((k * 3.7) % 1), hue = ((k * 17.3) % 1);
-        // 第 41.14 版：深綠（原本偏黃綠，黃昏的光一照整片變成黃色）
-        if (broad) col.setRGB((0.17 + 0.06 * hue) * v, (0.3 + 0.05 * hue) * v, (0.1 - 0.02 * hue) * v);
-        else col.setRGB((0.09 + 0.03 * hue) * v, (0.21 + 0.04 * hue) * v, (0.12 + 0.03 * hue) * v);
-        col.convertSRGBToLinear();
-        if (broad) { meshB.setMatrixAt(ib, M); meshB.setColorAt(ib, col); ib++; }
-        else { meshC.setMatrixAt(ic, M); meshC.setColorAt(ic, col); ic++; }
-        far.setMatrixAt(fi, M); far.setColorAt(fi, col.multiplyScalar(broad ? 0.85 : 0.8)); fi++;
-        if (onTree) onTree(xs[i * 4], xs[i * 4 + 2], col);
-      }
-      meshC.count = ic; meshB.count = ib;
-      for (const mesh of [meshC, meshB]) {
-        mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        mesh.frustumCulled = false; mesh.visible = false;
-        if (mesh.count) { this.scene.add(mesh); (this.scene.userData.depthSkip ||= []).push(mesh); }
-      }
-      const [tx, tz] = key.split(',').map(Number);
-      this.treeLod.push({ x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE, r: TILE * 0.71, near: [meshC, meshB] });
+    const M = new THREE.Matrix4(), col = new THREE.Color(), canopy = new THREE.Color();
+    for (const ids of tiles.values()) {
+      const cnt = ids.length, g = T.geo.clone(), mesh = new THREE.InstancedMesh(g, T.mat, cnt);
+      const sps = new Float32Array(cnt), yaws = new Float32Array(cnt);
+      ids.forEach((i, k) => {
+        const x = xs[i * 4], h = xs[i * 4 + 1], z = xs[i * 4 + 2], kr = xs[i * 4 + 3];
+        // 一片林子的樹種：160 m 一片，邊界用平滑的座標扭曲打散（同第三關 46.33）
+        const wx = x + 46 * Math.sin(z * 0.019 + 1.3) + 23 * Math.sin(z * 0.061 + x * 0.013), wz = z + 46 * Math.sin(x * 0.021 + 0.7) + 23 * Math.sin(x * 0.057 - z * 0.011);
+        const patch = nHash(Math.floor(wx / 160) + isl.seed * 31, Math.floor(wz / 160));
+        const pv = nHash(Math.floor(x / 90) + 7777, Math.floor(z / 90));
+        const { sp, hgt } = islandTreeKind(h, kr, (kr * 3.7) % 1, patch, pv, (kr * 7.3) % 1, col);
+        const S = TREE_SPECIES[sp], sc = hgt / S.H;
+        M.makeScale(sc, sc, sc); M.setPosition(x, h - 0.5, z); mesh.setMatrixAt(k, M); mesh.setColorAt(k, col);
+        sps[k] = sp; yaws[k] = (kr * 13.1 % 1) * Math.PI * 2;
+        // 遠處地表的樹冠色：和第三關同一個顏色（第三關的地表樹冠色是固定的 (0.1, 0.165, 0.055)，見 d3for）
+        if (onTree) onTree(x, z, canopy.setRGB(0.1, 0.165, 0.055));
+      });
+      islandTreeAttrs(g, sps, yaws, cnt);
+      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere(); if (mesh.boundingSphere) mesh.boundingSphere.radius += 40;      // 卡片在著色器裡面向鏡頭轉、放大到樹冠的範圍：包圍球放寬
+      mesh.matrixAutoUpdate = false; mesh.name = 'islandTrees';
+      this.scene.add(mesh); (this.scene.userData.depthSkip ||= []).push(mesh);      // 透明裁切的卡片：不用統一材質補深度（見 azr-render-order）
     }
-    far.instanceMatrix.needsUpdate = true; if (far.instanceColor) far.instanceColor.needsUpdate = true;
-    far.frustumCulled = false; this.scene.add(far);
-    // 第 41.37 版：遠處的簡單樹也不參加「只寫深度」的補畫：那一次的統一材質在實例化與一般網格之間切換，three.js 每幀重算兩次著色器參數
-    (this.scene.userData.depthSkip ||= []).push(far);
     this.treeCount += n;
   }
-  private broadGeo: THREE.BufferGeometry | null = null;
-  private farTreeGeo: THREE.BufferGeometry | null = null;
-  private farTreeMat: THREE.MeshLambertMaterial | null = null;
-  private treeLod: { x: number; z: number; r: number; near: THREE.InstancedMesh[] }[] = [];
-  private uTreeCam = { value: new THREE.Vector3(0, 1e9, 0) };
-  /** 樹的細緻度：每 2.5 公里一塊，鏡頭附近 3.5 公里內（而且高度 4 公里以下）用細緻的樹，其餘用簡單的錐體 */
-  private updateTreeLod(cam: THREE.Vector3) {
-    for (const t of this.treeLod) {
-      const near = Math.hypot(cam.x - t.x, cam.z - t.z) < t.r + TREE_NEAR && cam.y < TREE_NEAR_ALT;
-      for (const m of t.near) m.visible = near && m.count > 0;
-    }
-    this.uTreeCam.value.copy(cam);
-  }
-  private treeGeo: THREE.BufferGeometry | null = null;
-  private treeMat: THREE.MeshLambertMaterial | null = null;
+  /** 47.xx：第一、二關島上的樹用的替身樹材質（和第三關共用；換地圖時不丟掉） */
+  private treeImp: TreeImpostor | null = null;
   /** 樹的總數（除錯與驗收用） */
   treeCount = 0;
 
@@ -1769,7 +1569,7 @@ export class WorldView {
     if (this.islandsBuilt && this.islandsMap === terrainMap()) return;
     if (this.patchQ) { this.patchQ = null; D03_LOADING.n--; }      // 46.15：分幀建到一半換地圖
     if (this.islandsBuilt) {
-      const gone = new Set(this.islandObjs), keep = new Set<any>([this.treeMat, this.farTreeMat]), shared = new Set<any>([this.treeGeo, this.broadGeo, this.farTreeGeo]);
+      const gone = new Set(this.islandObjs), keep = new Set<any>([this.treeImp?.mat]), shared = new Set<any>([this.treeImp?.geo]);
       for (const o of this.islandObjs) {
         this.scene.remove(o);
         const m = o as THREE.Mesh;
@@ -1779,7 +1579,7 @@ export class WorldView {
       }
       this.mirrorHide = this.mirrorHide.filter((o) => !gone.has(o));
       if (this.scene.userData.depthSkip) this.scene.userData.depthSkip = (this.scene.userData.depthSkip as THREE.Object3D[]).filter((o) => !gone.has(o));
-      this.treeLod.length = 0; this.treeCount = 0; this.islandObjs = []; this.gndMeshes.length = 0;
+      this.treeCount = 0; this.islandObjs = []; this.gndMeshes.length = 0;
       for (const t of hmTexCache.values()) t.dispose();
       hmTexCache.clear();
       this.islandsBuilt = false;
@@ -2419,7 +2219,7 @@ export class WorldView {
     return Math.min(1, 0.35 * isl + 0.3 * ld + 0.35 * bd);
   }
   d03Pending(): boolean {
-    if (terrainMap() !== 'D03') return false;
+    if (terrainMap() !== 'D03') return !!this.treeImp && !this.treeImp.ready;      // 47.xx：第一、二關島上的替身樹：樹種貼圖解碼好才預熱（預熱時才上傳得到貼圖、畫得到樹）
     if (this.patchQ || !this.city || !this.via3 || !this.port3 || this.d3Sync || D03_LOADING.n > 0) return true;      // 地面、遠景的貼圖也要讀好（讀好時材質會換版本）
     return !!this.trees3 && this.trees3.pending;
   }
@@ -2692,7 +2492,7 @@ export class WorldView {
     if (this.outer3) { if (terrainMap() === 'D03') { perfRun('outer3.update', () => this.outer3!.update(cam.position)); perfRun('detail.update', () => { this.shimen3?.update(cam.position); this.feitsui3?.update(cam.position); this.klDet3?.update(cam.position); this.hcDet3?.update(cam.position); }); perfRun('photo.update', () => photoStreamUpdate(cam.position)); perfRun('oroads.update', () => this.outerRoads3?.update(cam.position)); perfRun('bstreets.update', () => this.bodyStreets3?.update(cam.position)); perfRun('sports.update', () => this.sports3?.update(cam.position)); this.airports3?.update(); } else { if (this.sports3) { this.scene.remove(this.sports3.group); this.sports3 = null; } this.scene.remove(this.outer3.group); this.outer3 = null; if (this.outerRoads3) { this.scene.remove(this.outerRoads3.group); this.outerRoads3 = null; } if (this.airports3) { this.scene.remove(this.airports3.group); this.airports3 = null; } if (this.keelung3) { this.scene.remove(this.keelung3.group); this.keelung3.dispose(); this.keelung3 = null; } if (this.hsDome3) { this.scene.remove(this.hsDome3.group); this.hsDome3.dispose(); this.hsDome3 = null; } if (this.res3) { this.scene.remove(this.res3.group); this.res3.dispose(); this.res3 = null; } if (this.shimen3) { this.scene.remove(this.shimen3.group); this.shimen3.dispose(); this.shimen3 = null; } if (this.shimenSt3) { this.scene.remove(this.shimenSt3.group); this.shimenSt3.dispose(); this.shimenSt3 = null; } if (this.oWalls3) { this.scene.remove(this.oWalls3.group); this.oWalls3.dispose(); this.oWalls3 = null; } if (this.ports3) { this.scene.remove(this.ports3.group); this.ports3.dispose(); this.ports3 = null; } if (this.bodyStreets3) { this.scene.remove(this.bodyStreets3.group); this.bodyStreets3 = null; } this.dropD03Leftovers(); } }
     TREE_PX.value = (cam as THREE.PerspectiveCamera).projectionMatrix.elements[5] * this.viewHeight * 0.5; TREE_PIX.value = TREE_PX.value;
     this.seaVolumetric.value = this.volumetric ? 1 : 0;
-    this.updateTreeLod(cam.position);
+    TREE_FAR.value = terrainMap() === 'D03' ? TREE_RANGE_D03 : 1e7;      // 47.xx：第三關的樹只建在鏡頭 7 km 內（依距離淡出）；第一、二關島上的樹整座建好，只依畫面大小淡出
     this.sky.visible = !this.volumetric; this.clouds.group.visible = !this.volumetric;      // 第 41.80 版：體積雲與立體雲不並存（41.75 的疊加功能移除）
     const preview = this.secondaryClouds;
     this.clouds.uniforms.uMix.value = preview ? 1 - this.weatherMix : 1;

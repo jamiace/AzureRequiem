@@ -90,25 +90,26 @@ function noTree(x: number, z: number): boolean {
   return false;
 }
 
-export class TreeField {
-  group = new THREE.Group();
-  private mat: THREE.MeshLambertMaterial;
-  private geo: THREE.BufferGeometry;
-  private chunks = new Map<string, { mesh: THREE.InstancedMesh | null; cx: number; cz: number; lod: number }>();
-  private uTex = { col: { value: null as THREE.DataArrayTexture | null }, nor: { value: null as THREE.DataArrayTexture | null } };
-  /** 樹的貼圖讀好、可以開始建（45.62：讀取畫面等它） */
-  ready = false;
-  constructor(prepMat: (m: THREE.Material) => void) {
-    this.group.name = 'trees03';
-    const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);      // 四邊形：寬 1、高 1，底邊中心在原點
-    this.geo = g;
-    this.loadTextures();
+/** 47.xx：樹依水平距離淡出的範圍（第三關 7 km，鏡頭附近才建；第一、二關的島一次整座建好，不依距離，只依畫面上的大小淡出）。WorldView 依地圖每幀設定 */
+export const TREE_FAR = { value: R_TREE };
+export const TREE_RANGE_D03 = R_TREE;
+/** 47.xx：替身樹的材質、四邊形與貼圖（第三關 TreeField 與第一、二關島上的樹共用同一份：同一個著色器、同一組樹種貼圖） */
+export interface TreeImpostor { mat: THREE.MeshLambertMaterial; geo: THREE.BufferGeometry; ready: boolean }
+let SHARED: TreeImpostor | null = null;
+export function treeImpostor(prepMat: (m: THREE.Material) => void): TreeImpostor {
+  if (SHARED) return SHARED;
+  const uTex = { col: { value: null as THREE.DataArrayTexture | null }, nor: { value: null as THREE.DataArrayTexture | null } };
+  const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);      // 四邊形：寬 1、高 1，底邊中心在原點
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const S: TreeImpostor = { mat, geo: g, ready: false };
+  SHARED = S;
+  loadTextures(uTex, () => { S.ready = true; });
+  {
     const fw = IMPOSTOR.frame, nAz = IMPOSTOR.az, nEl = IMPOSTOR.el.length;
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     mat.defines = { TREE_IMPOSTOR: 1 };
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.tTC = this.uTex.col; sh.uniforms.tTN = this.uTex.nor; sh.uniforms.uTreePix = TREE_PIX; sh.uniforms.uBurnT = TREE_BURN.uT;
-      sh.vertexShader = `uniform float uTreePix; uniform float uBurnT; attribute vec4 aTree; attribute vec4 aBurn; varying vec4 vBurn; varying vec4 vTree; varying vec4 vFr; varying vec2 vTuv; varying float vYaw; varying float vFade;
+      sh.uniforms.tTC = uTex.col; sh.uniforms.tTN = uTex.nor; sh.uniforms.uTreePix = TREE_PIX; sh.uniforms.uBurnT = TREE_BURN.uT; sh.uniforms.uTreeFar = TREE_FAR;
+      sh.vertexShader = `uniform float uTreePix; uniform float uBurnT; uniform float uTreeFar; attribute vec4 aTree; attribute vec4 aBurn; varying vec4 vBurn; varying vec4 vTree; varying vec4 vFr; varying vec2 vTuv; varying float vYaw; varying float vFade;
 \n` + sh.vertexShader.replace('#include <begin_vertex>', `
         // 面向鏡頭的四邊形：中心在樹的半高，大小 = 拍攝範圍（2 × half）× 這棵樹的倍率
         vec3 tPos = instanceMatrix[3].xyz; float tS = length(instanceMatrix[0].xyz); vYaw = aTree.y;
@@ -136,7 +137,7 @@ export class TreeField {
         float px = 2.0 * tHalf * uTreePix / max(dl, 1.0);
         // 第 45.28 版：再乘上水平距離的淡出（範圍最後 1.5 km 一棵一棵變稀），不會在塊的邊上整排消失
         float dh = length(tPos.xz - cameraPosition.xz);
-        vFade = smoothstep(2.0, 5.0, px) * (1.0 - smoothstep(${(R_TREE - 1700).toFixed(1)}, ${(R_TREE - 200).toFixed(1)}, dh));
+        vFade = smoothstep(2.0, 5.0, px) * (1.0 - smoothstep(uTreeFar - 1700.0, uTreeFar - 200.0, dh));
         if (vFade < fract(aTree.y * 7.131) || (bK > 2.5 && bAge > 0.7)) transformed = vec3(0.0, -1e5, 0.0);`);
       sh.fragmentShader = `precision highp sampler2DArray; uniform sampler2DArray tTC; uniform sampler2DArray tTN; uniform float uBurnT; varying vec4 vBurn;
         float tbGlow = 0.0;
@@ -193,21 +194,10 @@ export class TreeField {
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.36, 0.07) * tbGlow * 2.2;');      // 45.82：燃燒的火光
     };
     prepMat(mat);
-    this.mat = mat;
-    // 45.96（使用者：第三關自由飛行從起點飛向台北港，第一次看到樹時停頓 2～5 秒）：起點在海上，出擊預熱時場景裡一棵樹都沒有，
-    //   樹的著色器（含地球曲率、畫到畫面／畫到暫存畫面的各版本）要等第一次畫到樹才現場編譯。這裡常駐一個隱藏的一棵樹，
-    //   出擊預熱（warmScene、黑畫面的實際管線繪製）會把它打開畫一次，所有版本就在讀取畫面裡編好。平常是隱藏的，不會畫出來
-    {
-      const g = this.geo.clone(), wm = new THREE.InstancedMesh(g, mat, 1);
-      wm.setMatrixAt(0, new THREE.Matrix4()); wm.setColorAt(0, new THREE.Color(1, 1, 1));
-      g.setAttribute('aTree', new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 1, 1]), 4));
-      g.setAttribute('aBurn', new THREE.InstancedBufferAttribute(new Float32Array([TB_NEVER, 0, 0, 0]), 4));
-      wm.visible = false; wm.frustumCulled = false; wm.name = 'treeWarm';
-      this.group.add(wm);
-    }
-    TREE_BURN.listeners.push(this.onBurn);
   }
-  private loadTextures() {
+  return S;
+}
+function loadTextures(uTex: { col: { value: THREE.DataArrayTexture | null }; nor: { value: THREE.DataArrayTexture | null } }, onReady: () => void) {
     const imgs: HTMLImageElement[] = [];
     let n = 0;
     const done = () => {
@@ -224,12 +214,71 @@ export class TreeField {
         t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; freeTexAfterUpload(t);      // 46.48
         return t;
       };
-      this.uTex.col.value = mk(c, true); this.uTex.nor.value = mk(nr, false);
-      this.ready = true;
+      uTex.col.value = mk(c, true); uTex.nor.value = mk(nr, false);
+      onReady();
     };
     for (const u of [colJpg, norJpg, alphaPng] as unknown as string[]) { const im = new Image(); im.onload = done; im.src = u; imgs.push(im); }
-  }
+}
 
+/**
+ * 47.xx（導演：第一關跟第二關海島上面的樹木，也要用第三關的種類）：第一、二關島上一棵樹的樹種、高度（公尺）與色調，照第三關的選法。
+ *   h = 畫面上的地面高度（公尺）；r、v、patch = 0～1 的亂數（v 是每棵深淺，patch 是這一片林子的亂數，pv 是 90 m 一片的整體色差）
+ */
+export function islandTreeKind(h: number, r: number, v: number, patch: number, pv: number, rh: number, col: THREE.Color): { sp: number; hgt: number } {
+  let sp: number;
+  // 和第三關林地同一套：低處成片的竹林、高處成片的針葉造林，其餘是兩種闊葉大樹為主、混入小喬木（高處小喬木多一些）
+  if (h < 380 && patch < 0.12) sp = r < 0.8 ? 5 : 1;
+  else if (h > 650 && patch > 0.62) sp = r < 0.85 ? 6 : 2;
+  else { sp = r < 0.45 ? 0 : r < 0.85 ? 1 : 2; if (h > 500 && r > 0.6) sp = 2; }
+  const hgt = sp === 5 ? 8 + rh * 6 : sp === 6 ? 15 + rh * 8 : 10 + rh * 8;
+  treeTint(sp, v, pv, col);
+  return { sp, hgt };
+}
+/** 每棵樹的色調（乘在替身貼圖上）：第三關與第一、二關共用 */
+function treeTint(sp: number, v: number, pv: number, col: THREE.Color) {
+  const b = 0.88 + 0.24 * v;
+  // 46.33（ROG：一片竹子是螢光綠）：竹子、檳榔的貼圖平均亮度（線性綠）是闊葉樹的 2.4、2.0 倍。調到闊葉樹預設色調的約 1.3 倍亮、同樣色相
+  if (sp === 5) col.setRGB(0.66 * b, 0.58 * b, 0.9 * b);
+  else if (sp === 4) col.setRGB(0.73 * b, 0.68 * b, 0.45 * b);
+  else if (pv < 0.18) col.setRGB(0.95 * b, 1.18 * b, 0.62 * b);
+  else if (pv < 0.4) col.setRGB(0.62 * b, 0.92 * b, 0.78 * b);
+  else col.setRGB(0.78 * b, 1.06 * b, 0.7 * b);
+}
+/** 一批替身樹的實例資料（位置、樹種、倍率、方向）：aTree、aBurn 屬性（第一、二關的樹不會被燒，aBurn 全部是「沒燒過」） */
+export function islandTreeAttrs(g: THREE.BufferGeometry, sp: ArrayLike<number>, yaw: ArrayLike<number>, n: number) {
+  const info = new Float32Array(n * 4), burn = new Float32Array(n * 4);
+  for (let k = 0; k < n; k++) { const S = SPECIES[sp[k]]; info[k * 4] = sp[k]; info[k * 4 + 1] = yaw[k]; info[k * 4 + 2] = S.half; info[k * 4 + 3] = S.H / 2; burn[k * 4] = TB_NEVER; }
+  g.setAttribute('aTree', new THREE.InstancedBufferAttribute(info, 4));
+  g.setAttribute('aBurn', new THREE.InstancedBufferAttribute(burn, 4));
+}
+export const TREE_SPECIES = SPECIES;
+
+export class TreeField {
+  group = new THREE.Group();
+  private mat: THREE.MeshLambertMaterial;
+  private geo: THREE.BufferGeometry;
+  private shared: TreeImpostor;
+  private chunks = new Map<string, { mesh: THREE.InstancedMesh | null; cx: number; cz: number; lod: number }>();
+  /** 樹的貼圖讀好、可以開始建（45.62：讀取畫面等它） */
+  get ready() { return this.shared.ready; }
+  constructor(prepMat: (m: THREE.Material) => void) {
+    this.group.name = 'trees03';
+    this.shared = treeImpostor(prepMat);
+    this.mat = this.shared.mat; this.geo = this.shared.geo;
+    const mat = this.mat;
+    // 45.96（使用者：第三關自由飛行從起點飛向台北港，第一次看到樹時停頓 2～5 秒）：起點在海上，出擊預熱時場景裡一棵樹都沒有，
+    //   樹的著色器（含地球曲率、畫到畫面／畫到暫存畫面的各版本）要等第一次畫到樹才現場編譯。這裡常駐一個隱藏的一棵樹，
+    //   出擊預熱（warmScene、黑畫面的實際管線繪製）會把它打開畫一次，所有版本就在讀取畫面裡編好。平常是隱藏的，不會畫出來
+    {
+      const g = this.geo.clone(), wm = new THREE.InstancedMesh(g, mat, 1);
+      wm.setMatrixAt(0, new THREE.Matrix4()); wm.setColorAt(0, new THREE.Color(1, 1, 1));
+      g.setAttribute('aTree', new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 1, 1]), 4));
+      g.setAttribute('aBurn', new THREE.InstancedBufferAttribute(new Float32Array([TB_NEVER, 0, 0, 0]), 4));
+      wm.visible = false; wm.frustumCulled = false; wm.name = 'treeWarm';
+      this.group.add(wm);
+    }
+    TREE_BURN.listeners.push(this.onBurn);
+  }
   /** 45.62：讀取時鏡頭附近的樹還沒一次建完（貼圖或道路資料還在讀） */
   get pending() { return this.syncNext || !this.ready || (!ROADS.data && !ROADS.failed); }
   update(cam: THREE.Vector3) {
@@ -372,13 +421,7 @@ export class TreeField {
         M.makeScale(s, s, s); M.setPosition(xs[o], xs[o + 1], xs[o + 2]); mesh.setMatrixAt(k, M);
         // 色調：台灣常綠闊葉林偏翠綠，每棵深淺不一
         // 每棵深淺不一，另外每 90 m 一片有整體的色差（新葉偏黃綠、老林偏深的藍綠），遠看不會是一整片同樣的綠
-        const v = xs[o + 6], pv = hash2(Math.floor(xs[o] / 90), Math.floor(xs[o + 2] / 90), 13), b = 0.88 + 0.24 * v;
-        // 46.33（ROG：一片竹子是螢光綠）：竹子、檳榔的貼圖平均亮度（線性綠）是闊葉樹的 2.4、2.0 倍。調到闊葉樹預設色調的約 1.3 倍亮、同樣色相
-        if (sp === 5) col.setRGB(0.66 * b, 0.58 * b, 0.9 * b);
-        else if (sp === 4) col.setRGB(0.73 * b, 0.68 * b, 0.45 * b);
-        else if (pv < 0.18) col.setRGB(0.95 * b, 1.18 * b, 0.62 * b);
-        else if (pv < 0.4) col.setRGB(0.62 * b, 0.92 * b, 0.78 * b);
-        else col.setRGB(0.78 * b, 1.06 * b, 0.7 * b);
+        treeTint(sp, xs[o + 6], hash2(Math.floor(xs[o] / 90), Math.floor(xs[o + 2] / 90), 13), col);
         mesh.setColorAt(k, col);
         info[k * 4] = sp; info[k * 4 + 1] = xs[o + 5]; info[k * 4 + 2] = S.half; info[k * 4 + 3] = S.H / 2;
       }
