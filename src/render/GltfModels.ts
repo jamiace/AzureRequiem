@@ -143,7 +143,7 @@ const AC_NIGHT_GLSL = `
 export const AC_TUN_U = {
   uAcTunK: { value: 0 }, uAcTunO: { value: new THREE.Vector3() }, uAcTunD: { value: new THREE.Vector2(1, 0) },
   uAcTunS: { value: new THREE.Vector4(0, 1, 18.75, 22.5) }, uAcTunE: { value: new THREE.Vector2(0, 0) },
-  uAcTunInv: { value: 1 } as THREE.IUniform<number>, uAcTunG: { value: 3 }, uAcTunNight: { value: 0 } as THREE.IUniform<number>,
+  uAcTunInv: { value: 1 } as THREE.IUniform<number>, uAcTunG: { value: 1.8 }, uAcTunNight: { value: 0 } as THREE.IUniform<number>,
 };
 const AC_TUN_DECL = 'uniform float uAcTunK; uniform vec3 uAcTunO; uniform vec2 uAcTunD; uniform vec4 uAcTunS; uniform vec2 uAcTunE; uniform float uAcTunInv; uniform float uAcTunNight; uniform float uAcTunG;\n';
 const AC_TUN_GLSL = `
@@ -153,7 +153,7 @@ const AC_TUN_GLSL = `
           float ds = dot(rq, eS), to = dot(rq, eO), th = rq.y, ts = uAcTunS.x + ds, THW = uAcTunS.z, TH = uAcTunS.w;
           float dep = min(ts - uAcTunE.x, uAcTunS.y - uAcTunE.y - ts);
           float inB = step(abs(ds), 80.0) * step(abs(to), THW + 2.0) * step(-4.0, th) * step(th, TH + 2.0) * uAcTunK;
-          float tk = smoothstep(4.0, 60.0, dep) * inB, lk = smoothstep(-10.0, 4.0, dep) * inB;
+          float tk = smoothstep(4.0, 60.0, dep) * inB, lk = smoothstep(-10.0, 60.0, dep) * inB;
           if (lk > 0.0) {
             vec3 nt = mix(vec3(1.0), vec3(0.62, 0.55, 0.45), clamp(uAcTunNight, 0.0, 1.0)) * uAcTunInv * uAcTunG;      // uAcTunG【提案】：機體塗裝反照率低，照牆面的亮度算會比路面還黑
             vec3 wN = (vec4(normal, 0.0) * viewMatrix).xyz;
