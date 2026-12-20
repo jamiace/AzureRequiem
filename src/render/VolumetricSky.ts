@@ -950,20 +950,19 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
       if (this.nkResolve && rm.fragmentShader.includes(hk) && /nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/.test(rm.fragmentShader)) {
         rm.fragmentShader = rm.fragmentShader.replace(/nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/g, 'azHist($1)')
           .replace('void temporalUpscale(', `vec4 azHist(const vec2 uv) {
-  vec4 c = nkSafe(texture(colorHistoryBuffer, uv));
-  float r = min(uAzSoft.y, uAzSoft.x / max(getClosestFragment(ivec2(vUv * vec2(textureSize(depthVelocityBuffer, 0)))).r, 1e-3));
-  if (uAzVelV < 0.5 || r < 0.01) return c;
-  float own = texture(depthBuffer, vUv).r; bool sky = own >= 1.0 - 1e-7; float ok = nkSceneKm();
-  vec2 px = r / vec2(textureSize(colorHistoryBuffer, 0));
-  vec4 sum = c; float n = 1.0;
-  for (int i = 0; i < 4; ++i) {
-    vec2 o = vec2(i < 2 ? -1.0 : 1.0, (i & 1) == 0 ? -1.0 : 1.0);
-    float d = texture(depthBuffer, vUv + o * max(px, 1.0 / vec2(textureSize(colorHistoryBuffer, 0)))).r; bool s = d >= 1.0 - 1e-7;
-    float k = s ? cameraFar * 0.001 : cameraNear * cameraFar / (cameraFar - (cameraFar - cameraNear) * d) * 0.001;
-    if (s != sky || (!sky && abs(log2(k / ok)) > 0.6)) continue;
-    sum += nkSafe(texture(colorHistoryBuffer, uv + o * px)); n += 1.0;
-  }
-  return sum / n;
+  vec4 c = nkSafe(textureLod(colorHistoryBuffer, uv, 0.0));
+  float r = uAzVelV * min(uAzSoft.y, uAzSoft.x / max(getClosestFragment(ivec2(vUv * vec2(textureSize(depthVelocityBuffer, 0)))).r, 1e-3));
+  vec2 t = 1.0 / vec2(textureSize(colorHistoryBuffer, 0));
+  // 四個斜對角：深度（看向該鄰點的表面）與歷史一次取齊，全部明確指定 mip，不用迴圈與分支（D3D 編譯器會把迴圈裡的 texture() 整個展開，冷編很慢）
+  vec4 d = vec4(textureLod(depthBuffer, vUv + vec2(-t.x, -t.y), 0.0).r, textureLod(depthBuffer, vUv + vec2(-t.x, t.y), 0.0).r, textureLod(depthBuffer, vUv + vec2(t.x, -t.y), 0.0).r, textureLod(depthBuffer, vUv + t, 0.0).r);
+  float own = textureLod(depthBuffer, vUv, 0.0).r;
+  // 同一個表面：距離比在 1.5 倍以內（透視深度 1−d 與距離成反比；天空 1−d＝0，只和天空算同一個）
+  vec4 a = max(1.0 - d, 1e-7); float b = max(1.0 - own, 1e-7);
+  vec4 w = step(0.66, min(a / b, b / a)) * step(0.01, r);
+  vec2 px = r * t;
+  vec4 sum = c + w.x * nkSafe(textureLod(colorHistoryBuffer, uv + vec2(-px.x, -px.y), 0.0)) + w.y * nkSafe(textureLod(colorHistoryBuffer, uv + vec2(-px.x, px.y), 0.0))
+    + w.z * nkSafe(textureLod(colorHistoryBuffer, uv + vec2(px.x, -px.y), 0.0)) + w.w * nkSafe(textureLod(colorHistoryBuffer, uv + px, 0.0));
+  return sum / (1.0 + w.x + w.y + w.z + w.w);
 }
 void temporalUpscale(`).replace('uniform float varianceGamma;', 'uniform float varianceGamma;\nuniform float uAzVelV;\nuniform vec2 uAzSoft;');
         rm.uniforms.uAzVelV = CLOUD_VEL_U; rm.uniforms.uAzSoft = CLOUD_SOFT_U; rm.needsUpdate = true;
@@ -1041,7 +1040,7 @@ void temporalUpscale(`);
       } else console.warn('雲影的 NaN 防護：找不到目標程式碼');
       // 雲本身這一幀算到的值也擋掉（原本只擋歷史）
       const rm = clouds.cloudsPass.resolveMaterial;
-      if (rm.fragmentShader.includes('nkSafe(texture(colorHistoryBuffer')) {
+      if (/nkSafe\(texture(Lod)?\(colorHistoryBuffer/.test(rm.fragmentShader)) {
         rm.fragmentShader = rm.fragmentShader.replace(/texture\(colorBuffer, ([\w.]+)\)/g, 'nkSafe(texture(colorBuffer, $1))').replace(/texelFetch\(colorBuffer, ([^;]+?), 0\)/g, 'nkSafe(texelFetch(colorBuffer, $1, 0))');
         rm.needsUpdate = true;
       }
