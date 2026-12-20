@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OUTER, OUTER_HALF, OUTER_SB, OUTER_GRID, OUTER_N, OUTER_NSB, outerKey } from '../world/d03Outer';
 import { terrainHeightSigned, visualHeight } from '../world/terrain';
-import { U_D3FS, U_D3LAMP, U_D3P, offThreadDecode } from './d03Tex';
+import { U_D3FS, U_D3LAMP, U_D3P, offThreadDecode, U_D3BLD, d03CityTex, D03_BLD_LIGHT_GLSL } from './d03Tex';
 import { D03_PHOTO_STREAM_GLSL, photoStreamUniforms } from './d03PhotoStream';
 import { PORTLIGHT_GLSL, portLightUniforms } from '../world/d03PortLight';
 import { KEELUNG_R } from '../world/d03Keelung';
@@ -182,12 +182,12 @@ export class OuterTerrain {
     const uFar = this.uFar, uBuilt = this.uBuilt, uCIdx = this.uCIdx, uCLay = this.uCLay, uCOn = this.uCOn, uShOn = this.uShOn, zb = this.zb;
     m.onBeforeCompile = (sh) => {
       if (zb) d03GeoUniforms(sh.uniforms);      // ⑦階段 b2：本體的海岸距離場、衛星底色、隧道洞口、（zb2=2）道路
-      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, tCIdx: uCIdx, tCLay: uCLay, uCOn, tWIdx: this.uWIdx, tWLay: this.uWLay, uWOn: this.uWOn, uWAC: this.uWAC, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, ...photoStreamUniforms() }); portLightUniforms(sh.uniforms);
+      Object.assign(sh.uniforms, u, { tFar: uFar, tBuilt: uBuilt, uD3Lamp: U_D3LAMP, uD3Bld: U_D3BLD, tD3ZCity: { value: d03CityTex() }, tCIdx: uCIdx, tCLay: uCLay, uCOn, tWIdx: this.uWIdx, tWLay: this.uWLay, uWOn: this.uWOn, uWAC: this.uWAC, uShOn, uKlOn: this.uKlOn, uHcOn: this.uHcOn, tD3P: U_D3P, ...photoStreamUniforms() }); portLightUniforms(sh.uniforms);
       sh.vertexShader = 'uniform vec2 uSb0; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW; varying float vOY;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec4 w4 = modelMatrix * vec4(transformed, 1.0); vec2 w = w4.xz; vOW = w; vOY = w4.y;
           vOUv = (w - uSb0) / ${OUTER_SB.toFixed(1)} * (2047.0 / 2048.0) + 0.5 / 2048.0;
           vOFv = (w + ${OUTER_HALF.toFixed(1)}) / ${(2 * OUTER_HALF).toFixed(1)}; }`);
-      sh.fragmentShader = (zb ? '#define ZB2 ' + zb + '\n' : '') + 'uniform sampler2D tSat; uniform sampler2D tFar; uniform sampler2D tBuilt; uniform float uSatOn; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW; varying float vOY;\n' +
+      sh.fragmentShader = (zb ? '#define ZB2 ' + zb + '\n' : '') + D03_BLD_LIGHT_GLSL + 'uniform sampler2D tSat; uniform sampler2D tFar; uniform sampler2D tBuilt; uniform float uSatOn; varying vec2 vOUv; varying vec2 vOFv; varying vec2 vOW; varying float vOY;\n' +
         'uniform sampler2D tCIdx; uniform highp sampler2DArray tCLay; uniform float uCOn; uniform sampler2D tWIdx; uniform sampler2D tWLay; uniform float uWOn; uniform float uWAC; uniform float uShOn; uniform float uKlOn; uniform float uHcOn;\n' + PORTLIGHT_GLSL +
         // 46.39：外圈 z17 航照（本機 assets_local，和本體共用串流貼圖陣列）。⑦階段 b2：改帶本體的整套（D03_GEO_GLSL 裡已含航照串流與 uD3Lamp）
         (zb ? D03_GEO_GLSL : 'uniform float uD3Lamp; uniform highp sampler2DArray tD3P; float d3PhK = 0.0;\n' + D03_PHOTO_STREAM_GLSL) +
@@ -264,11 +264,14 @@ export class OuterTerrain {
             // 46.11（ROG 夜間：低空時空地上滿是大顆橢圓光點，很假；路燈已改由道路畫）：近看時燈點變小、變少、變暗
             float nk = 1.0 - smoothstep(2.0, 8.0, fp);
             float hs = fract(sin(dot(cl, vec2(12.9898, 78.233))) * 43758.5453), on = step(1.0 - bt * mix(0.55, 0.22, nk), hs);
+            // 導演 12-20：外圈燈點代表建築燈光，照市郊熄燈（城市 22:30→02:30、郊區 21:00→24:00，依 2 km 分區格內插）；每個燈點有自己的熄燈門檻，遠處的平均亮度乘上還亮著的比例
+            float bLtK = d3BldLightK(vOW);
+            on *= bLtK >= 1.0 ? 1.0 : step(fract(hs * 57.31 + 0.27), bLtK - 1e-4);
             vec2 jt = vec2(fract(hs * 13.7), fract(hs * 31.3)) * 0.5 - 0.25, fr = fract(vOW / 18.0) - 0.5 - jt;
             float rr = mix(1.0, 0.35, nk);
             float dotK = on * (1.0 - smoothstep(0.08 * rr, 0.22 * rr, length(fr))) * mix(5.0, 3.0, nk);
             float blk = oNz(vOW / 140.0) * 0.7 + oNz(vOW / 47.0 + 2.7) * 0.6;
-            float avg = bt * 0.55 * 0.12 * 5.0 * blk * blk;
+            float avg = bt * 0.55 * 0.12 * 5.0 * blk * blk * bLtK;
             float lt = mix(dotK, avg, smoothstep(5.0, 28.0, fp));
             totalEmissiveRadiance += mix(vec3(1.0, 0.62, 0.3), vec3(0.95, 0.9, 0.82), step(0.8, fract(hs * 7.0))) * lt * 0.26 * uD3Lamp;
             // 46.28：港區高桿燈、岸橋的地面光圈（照亮地面本身的顏色）
