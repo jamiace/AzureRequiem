@@ -143,9 +143,9 @@ const AC_NIGHT_GLSL = `
 export const AC_TUN_U = {
   uAcTunK: { value: 0 }, uAcTunO: { value: new THREE.Vector3() }, uAcTunD: { value: new THREE.Vector2(1, 0) },
   uAcTunS: { value: new THREE.Vector4(0, 1, 18.75, 22.5) }, uAcTunE: { value: new THREE.Vector2(0, 0) },
-  uAcTunInv: { value: 1 } as THREE.IUniform<number>, uAcTunNight: { value: 0 } as THREE.IUniform<number>,
+  uAcTunInv: { value: 1 } as THREE.IUniform<number>, uAcTunG: { value: 3 }, uAcTunNight: { value: 0 } as THREE.IUniform<number>,
 };
-const AC_TUN_DECL = 'uniform float uAcTunK; uniform vec3 uAcTunO; uniform vec2 uAcTunD; uniform vec4 uAcTunS; uniform vec2 uAcTunE; uniform float uAcTunInv; uniform float uAcTunNight;\n';
+const AC_TUN_DECL = 'uniform float uAcTunK; uniform vec3 uAcTunO; uniform vec2 uAcTunD; uniform vec4 uAcTunS; uniform vec2 uAcTunE; uniform float uAcTunInv; uniform float uAcTunNight; uniform float uAcTunG;\n';
 const AC_TUN_GLSL = `
         if (uAcTunK > 0.0) {
           vec3 acW = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition;
@@ -155,7 +155,7 @@ const AC_TUN_GLSL = `
           float inB = step(abs(ds), 80.0) * step(abs(to), THW + 2.0) * step(-4.0, th) * step(th, TH + 2.0) * uAcTunK;
           float tk = smoothstep(4.0, 60.0, dep) * inB, lk = smoothstep(-10.0, 4.0, dep) * inB;
           if (lk > 0.0) {
-            vec3 nt = mix(vec3(1.0), vec3(0.62, 0.55, 0.45), clamp(uAcTunNight, 0.0, 1.0)) * uAcTunInv;
+            vec3 nt = mix(vec3(1.0), vec3(0.62, 0.55, 0.45), clamp(uAcTunNight, 0.0, 1.0)) * uAcTunInv * uAcTunG;      // uAcTunG【提案】：機體塗裝反照率低，照牆面的亮度算會比路面還黑
             vec3 wN = (vec4(normal, 0.0) * viewMatrix).xyz;
             // 太陽（直射光）與天空（環境光、環境反射、亮漆的天空反光）照不進來
             reflectedLight.directDiffuse *= 1.0 - tk; reflectedLight.directSpecular *= 1.0 - tk;
@@ -163,7 +163,11 @@ const AC_TUN_GLSL = `
             clearcoatSpecularDirect *= 1.0 - tk; clearcoatSpecularIndirect *= mix(1.0, 0.12 * uAcTunInv, tk);
             #endif
             reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, diffuseColor.rgb * vec3(0.95, 0.9, 0.82) * (0.16 + 0.06 * wN.y) * nt, tk);
-            reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, reflectedLight.indirectSpecular * vec3(0.12, 0.11, 0.1) * uAcTunInv, tk);
+            // 47.21【提案】（ROG 實測：機體是金屬，漫射幾乎沒有，只剩壓暗的天空反射 → 比路面還黑）：環境反射換成隧道自己的牆、拱頂、路面、遠處的燈霧
+            //   （沿路／橫向／上下三個方向的平均亮度，照反射方向的平方混合）
+            vec3 acR = reflect(normalize(acW - cameraPosition), normalize(wN)); float rS = dot(acR, eS), rO = dot(acR, eO);
+            vec3 acEnv = vec3(0.3, 0.285, 0.26) * rS * rS + vec3(0.55, 0.47, 0.35) * rO * rO + (acR.y > 0.0 ? vec3(0.3, 0.26, 0.2) : vec3(0.1, 0.09, 0.08)) * acR.y * acR.y;
+            reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, material.specularColor * acEnv * nt, tk);
             // 隧道燈（同牆面：亮度 / 距離衰減；RE_Direct 的漫射會除以 PI，所以乘回 PI 才跟牆面一樣亮）
             vec3 cStrip = vec3(1.0, 0.94, 0.84) * 11.0 * PI * nt * lk, cFix = vec3(1.0, 0.88, 0.7) * 26.0 * PI * nt * lk;
             IncidentLight tl; tl.visible = true;
