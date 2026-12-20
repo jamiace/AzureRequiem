@@ -20,7 +20,7 @@ import { SEA_PL, SEA_PL_GLSL, packSeaLights } from './SeaLights';
 import { CityBuildings, PORT_TOP, VIADUCT_TOP, VIADUCT_NEAR } from './Buildings';
 import { Port03 } from './Port03';
 import { Viaducts } from './Viaducts';
-import { TreeField, TREE_PIX, TREE_FAR, TREE_SPECIES, treeImpostor, islandTreeKind, islandTreeAttrs, TREE_RANGE_D03, type TreeImpostor } from './TreeField';
+import { TreeField, TREE_PIX, TREE_FAR, TREE_SPECIES, treeImpostor, islandTreeKind, islandTreeTint, islandTreeAttrs, TREE_RANGE_D03, type TreeImpostor } from './TreeField';
 import { TREE_BURN, BURN_GROUND_GLSL, BURN_WATER_GLSL, burnGroundPatch, burnUniforms } from '../world/treeBurn';
 import { D03_LAYER_MEAN, D03_LAYER_SIZE } from '../world/d03Layers';
 import d03AlbedoJpg from '../../assets/terrain/d03/albedo.jpg';
@@ -1499,7 +1499,7 @@ export class WorldView {
    * 長在 30 公尺以上、半山腰以下、坡度不陡的地方，成片分布（用雜訊決定哪裡是樹林、哪裡是空地）；位置由島的種子決定，每次都一樣。
    * 每座島最多 36,000 棵（第 41.1 版由 16,000 提高，樹幹改六面）。
    */
-  private addTrees(isl: Island, cand: number[], cell: number, meshH: (x: number, z: number) => number, treeCap?: number, onTree?: (x: number, z: number, c: THREE.Color) => void) {
+  private addTrees(isl: Island, cand: number[], cell: number, meshH: (x: number, z: number) => number, groundAt: (x: number, z: number, out: Float32Array, o: number) => void, treeCap?: number, onTree?: (x: number, z: number, c: THREE.Color) => void) {
     const r = mulberry32(isl.seed * 7919 + 13), cap = treeCap ?? 36000;
     const xs: number[] = [];
     // cand = 地形網格上適合長樹的格點（高度、坡度已經篩過）；每一格依樹林的分布放 0～3 棵，位置在格子裡隨機錯開
@@ -1519,7 +1519,7 @@ export class WorldView {
     const n = xs.length / 4;
     if (!n) return;
     // 47.xx（導演：第一關跟第二關海島上面的樹木，也要用第三關的種類）：原本是程序做的針葉錐體與闊葉葉叢（近處細緻、遠處簡單錐體），
-    //   改成和第三關同一套替身樹（Poly Haven 樹木模型烘焙的 8 方位 × 3 仰角貼圖、同一個材質與著色器）。樹種、高度、色調照第三關林地的選法（islandTreeKind）；
+    //   改成和第三關同一套替身樹（Poly Haven 樹木模型烘焙的 8 方位 × 3 仰角貼圖、同一個材質與著色器）。樹種、高度照第三關林地的選法（islandTreeKind）；顏色照樹底下地表的綠色（islandTreeTint，導演看 47.21 後指定）；
     //   分布、數量照舊（上面的候選點與上限沒改）。替身樹依畫面上的大小一棵一棵淡出，交給地表的樹冠色，不再分近處／遠處兩套
     const T = treeImpostor((m) => { m.toneMapped = false; addCloudShadow(m); this.groundMats.push(m); });
     this.treeImp = T;
@@ -1528,21 +1528,22 @@ export class WorldView {
     const M = new THREE.Matrix4(), col = new THREE.Color(), canopy = new THREE.Color();
     for (const ids of tiles.values()) {
       const cnt = ids.length, g = T.geo.clone(), mesh = new THREE.InstancedMesh(g, T.mat, cnt);
-      const sps = new Float32Array(cnt), yaws = new Float32Array(cnt);
+      const sps = new Float32Array(cnt), yaws = new Float32Array(cnt), gnd = new Float32Array(cnt * 3), vv = new Float32Array(cnt);
       ids.forEach((i, k) => {
         const x = xs[i * 4], h = xs[i * 4 + 1], z = xs[i * 4 + 2], kr = xs[i * 4 + 3];
         // 一片林子的樹種：160 m 一片，邊界用平滑的座標扭曲打散（同第三關 46.33）
         const wx = x + 46 * Math.sin(z * 0.019 + 1.3) + 23 * Math.sin(z * 0.061 + x * 0.013), wz = z + 46 * Math.sin(x * 0.021 + 0.7) + 23 * Math.sin(x * 0.057 - z * 0.011);
         const patch = nHash(Math.floor(wx / 160) + isl.seed * 31, Math.floor(wz / 160));
-        const pv = nHash(Math.floor(x / 90) + 7777, Math.floor(z / 90));
-        const { sp, hgt } = islandTreeKind(h, kr, (kr * 3.7) % 1, patch, pv, (kr * 7.3) % 1, col);
+        const { sp, hgt } = islandTreeKind(h, kr, patch, (kr * 7.3) % 1);
         const S = TREE_SPECIES[sp], sc = hgt / S.H;
-        M.makeScale(sc, sc, sc); M.setPosition(x, h - 0.5, z); mesh.setMatrixAt(k, M); mesh.setColorAt(k, col);
+        groundAt(x, z, gnd, k * 3); vv[k] = (kr * 3.7) % 1;
+        M.makeScale(sc, sc, sc); M.setPosition(x, h - 0.5, z); mesh.setMatrixAt(k, M); mesh.setColorAt(k, col.setRGB(1, 1, 1));      // 色調等樹種貼圖讀好再算（下面 whenReady）
         sps[k] = sp; yaws[k] = (kr * 13.1 % 1) * Math.PI * 2;
-        // 遠處地表的樹冠色：和第三關同一個顏色（第三關的地表樹冠色是固定的 (0.1, 0.165, 0.055)，見 d3for）
-        if (onTree) onTree(x, z, canopy.setRGB(0.1, 0.165, 0.055));
+        // 遠處地表的樹冠色：樹的顏色就是地表的綠色
+        if (onTree) onTree(x, z, canopy.setRGB(gnd[k * 3], gnd[k * 3 + 1], gnd[k * 3 + 2]));
       });
       islandTreeAttrs(g, sps, yaws, cnt);
+      T.whenReady(() => { for (let k = 0; k < cnt; k++) { islandTreeTint(sps[k], gnd, k * 3, vv[k], T.mean, col); mesh.setColorAt(k, col); } if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; });      // 出擊前等貼圖讀好（d03Pending）才預熱，第一次畫出來時已經是這個顏色
       mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere(); if (mesh.boundingSphere) mesh.boundingSphere.radius += 40;      // 卡片在著色器裡面向鏡頭轉、放大到樹冠的範圍：包圍球放寬
       mesh.matrixAutoUpdate = false; mesh.name = 'islandTrees';
@@ -1871,7 +1872,12 @@ export class WorldView {
         };
         // 42.97：記下每個地形頂點附近實際種了幾棵樹、平均什麼顏色（遠處由地形畫出樹冠色，見 TREE_FADE_GLSL）
         const fc = new Float32Array(pos.count * 4);
-        this.addTrees(isl, treeCand, ext / seg, meshH, P.treeCap, (wx, wz, tc) => {
+        // 47.xx：樹底下的地表顏色（最近的地形頂點色，線性）：樹照這個綠色上色
+        const groundAt = (wx: number, wz: number, out: Float32Array, o: number) => {
+          const ix = Math.min(seg, Math.max(0, Math.round((wx - isl.x - x0) / dxg))), iz = Math.min(seg, Math.max(0, Math.round((wz - isl.z - z0) / dzg))), k = (iz * W1 + ix) * 3;
+          out[o] = col[k]; out[o + 1] = col[k + 1]; out[o + 2] = col[k + 2];
+        };
+        this.addTrees(isl, treeCand, ext / seg, meshH, groundAt, P.treeCap, (wx, wz, tc) => {
           const ix = Math.round((wx - isl.x - x0) / dxg), iz = Math.round((wz - isl.z - z0) / dzg);
           if (ix < 0 || iz < 0 || ix > seg || iz > seg) return;
           const k = (iz * W1 + ix) * 4; fc[k] += tc.r; fc[k + 1] += tc.g; fc[k + 2] += tc.b; fc[k + 3] += 1;

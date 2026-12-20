@@ -94,16 +94,23 @@ function noTree(x: number, z: number): boolean {
 export const TREE_FAR = { value: R_TREE };
 export const TREE_RANGE_D03 = R_TREE;
 /** 47.xx：替身樹的材質、四邊形與貼圖（第三關 TreeField 與第一、二關島上的樹共用同一份：同一個著色器、同一組樹種貼圖） */
-export interface TreeImpostor { mat: THREE.MeshLambertMaterial; geo: THREE.BufferGeometry; ready: boolean }
+export interface TreeImpostor {
+  mat: THREE.MeshLambertMaterial; geo: THREE.BufferGeometry; ready: boolean;
+  /** 47.xx：每個樹種貼圖的平均顏色（線性、依不透明度加權；7 種 × rgb）。貼圖讀好才有 */
+  mean: Float32Array;
+  /** 貼圖讀好時呼叫（已經讀好的話 whenReady 當下就呼叫） */
+  whenReady(fn: () => void): void;
+}
 let SHARED: TreeImpostor | null = null;
 export function treeImpostor(prepMat: (m: THREE.Material) => void): TreeImpostor {
   if (SHARED) return SHARED;
   const uTex = { col: { value: null as THREE.DataArrayTexture | null }, nor: { value: null as THREE.DataArrayTexture | null } };
   const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);      // 四邊形：寬 1、高 1，底邊中心在原點
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-  const S: TreeImpostor = { mat, geo: g, ready: false };
+  const waits: (() => void)[] = [];
+  const S: TreeImpostor = { mat, geo: g, ready: false, mean: new Float32Array(SPECIES.length * 3), whenReady: (fn) => { if (S.ready) fn(); else waits.push(fn); } };
   SHARED = S;
-  loadTextures(uTex, () => { S.ready = true; });
+  loadTextures(uTex, S.mean, () => { S.ready = true; for (const fn of waits.splice(0)) fn(); });
   {
     const fw = IMPOSTOR.frame, nAz = IMPOSTOR.az, nEl = IMPOSTOR.el.length;
     mat.defines = { TREE_IMPOSTOR: 1 };
@@ -197,7 +204,7 @@ export function treeImpostor(prepMat: (m: THREE.Material) => void): TreeImpostor
   }
   return S;
 }
-function loadTextures(uTex: { col: { value: THREE.DataArrayTexture | null }; nor: { value: THREE.DataArrayTexture | null } }, onReady: () => void) {
+function loadTextures(uTex: { col: { value: THREE.DataArrayTexture | null }; nor: { value: THREE.DataArrayTexture | null } }, mean: Float32Array, onReady: () => void) {
     const imgs: HTMLImageElement[] = [];
     let n = 0;
     const done = () => {
@@ -208,6 +215,11 @@ function loadTextures(uTex: { col: { value: THREE.DataArrayTexture | null }; nor
       const read = (im: HTMLImageElement) => { cx.clearRect(0, 0, W, H); cx.drawImage(im, 0, 0); return cx.getImageData(0, 0, W, H).data; };
       const c = read(ic), nr = read(inr), a = read(ia);
       for (let i = 0; i < W * H; i++) { c[i * 4 + 3] = a[i * 4]; }
+      // 47.xx：每個樹種的平均顏色（線性，依不透明度加權）：第一、二關的樹照地表的綠色上色時，用來換算每種樹要乘多少
+      { const lin = (v: number) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        for (let L0 = 0; L0 < L; L0++) { let r = 0, gg = 0, b = 0, w = 0;
+          for (let i = L0 * W * fh; i < (L0 + 1) * W * fh; i += 3) { const al = c[i * 4 + 3] / 255; if (al < 0.5) continue; r += lin(c[i * 4]) * al; gg += lin(c[i * 4 + 1]) * al; b += lin(c[i * 4 + 2]) * al; w += al; }
+          w = Math.max(w, 1e-6); mean[L0 * 3] = r / w; mean[L0 * 3 + 1] = gg / w; mean[L0 * 3 + 2] = b / w; } }
       const mk = (d: Uint8ClampedArray, srgb: boolean) => {
         const t = new THREE.DataArrayTexture(new Uint8Array(d.buffer.slice(0)), W, fh, L);
         t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
@@ -221,18 +233,26 @@ function loadTextures(uTex: { col: { value: THREE.DataArrayTexture | null }; nor
 }
 
 /**
- * 47.xx（導演：第一關跟第二關海島上面的樹木，也要用第三關的種類）：第一、二關島上一棵樹的樹種、高度（公尺）與色調，照第三關的選法。
- *   h = 畫面上的地面高度（公尺）；r、v、patch = 0～1 的亂數（v 是每棵深淺，patch 是這一片林子的亂數，pv 是 90 m 一片的整體色差）
+ * 47.xx（導演：第一關跟第二關海島上面的樹木，也要用第三關的種類）：第一、二關島上一棵樹的樹種與高度（公尺），照第三關的選法。
+ *   h = 畫面上的地面高度（公尺）；r、patch、rh = 0～1 的亂數（patch 是這一片林子的亂數）。顏色另外照地表的綠色上（islandTreeTint）
  */
-export function islandTreeKind(h: number, r: number, v: number, patch: number, pv: number, rh: number, col: THREE.Color): { sp: number; hgt: number } {
+export function islandTreeKind(h: number, r: number, patch: number, rh: number): { sp: number; hgt: number } {
   let sp: number;
   // 和第三關林地同一套：低處成片的竹林、高處成片的針葉造林，其餘是兩種闊葉大樹為主、混入小喬木（高處小喬木多一些）
   if (h < 380 && patch < 0.12) sp = r < 0.8 ? 5 : 1;
   else if (h > 650 && patch > 0.62) sp = r < 0.85 ? 6 : 2;
   else { sp = r < 0.45 ? 0 : r < 0.85 ? 1 : 2; if (h > 500 && r > 0.6) sp = 2; }
   const hgt = sp === 5 ? 8 + rh * 6 : sp === 6 ? 15 + rh * 8 : 10 + rh * 8;
-  treeTint(sp, v, pv, col);
   return { sp, hgt };
+}
+/**
+ * 47.xx（導演看 47.21：新樹在草地上偏褐像枯樹；「調顏色不調高度，舊版的樹也太深綠，請用地表的綠色去做成樹木綠色」）：
+ *   第一、二關的樹，畫出來的平均顏色 = 樹底下地表的顏色（地形頂點色，線性）× 每棵的深淺 v（0.88～1.12）。
+ *   做法：每棵的色調 = 地表色 ÷ 這個樹種貼圖的平均色（貼圖的明暗與葉形保留，整體色相與亮度換成地表的綠）
+ */
+export function islandTreeTint(sp: number, ground: ArrayLike<number>, o: number, v: number, mean: Float32Array, col: THREE.Color) {
+  const b = 0.88 + 0.24 * v, m = sp * 3;
+  col.setRGB(Math.min(4, ground[o] / Math.max(mean[m], 1e-3)) * b, Math.min(4, ground[o + 1] / Math.max(mean[m + 1], 1e-3)) * b, Math.min(4, ground[o + 2] / Math.max(mean[m + 2], 1e-3)) * b);
 }
 /** 每棵樹的色調（乘在替身貼圖上）：第三關與第一、二關共用 */
 function treeTint(sp: number, v: number, pv: number, col: THREE.Color) {
