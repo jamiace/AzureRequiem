@@ -40,6 +40,11 @@ inline FlightCommon MakeFlightCommon() {
   c.hgUpDeg = 20.000000000000000;
   c.hgDownDeg = 8.0000000000000000;
   c.hgRecover = 0.75000000000000000;
+  c.camVelWeight = 0.50000000000000000;
+  c.camVelWeightHG = 0.80000000000000004;
+  c.camDirTau = 0.14000000000000001;
+  c.camRollTau = 0.20000000000000001;
+  c.hgShake = 0.10000000000000001;
   return c;
 }
 inline int AircraftCount() { return 8; }

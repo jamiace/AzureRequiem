@@ -26,7 +26,7 @@ const num = (v: number) => {
 };
 const COMMON_KEYS = ['pitchMul', 'rollMul', 'yawMul', 'alphaSoft', 'alphaHard', 'alphaSoftHG', 'alphaHardHG', 'noseLead', 'noseLeadHG', 'kAlign',
   'coastPitch', 'coastRoll', 'coastYaw', 'altClimbCost', 'altPlateauFt', 'altBandFt', 'longK', 'accelK', 'altBandThrust', 'stallPitch', 'stallRoll', 'stallYaw',
-  'diveRamp', 'diveMax', 'altBandPull', 'hgFullTime', 'hgSustain', 'hgRelease', 'turnDrag', 'aoaDrag', 'hgDrag', 'stallLoss', 'hgUpDeg', 'hgDownDeg', 'hgRecover'] as const;
+  'diveRamp', 'diveMax', 'altBandPull', 'hgFullTime', 'hgSustain', 'hgRelease', 'turnDrag', 'aoaDrag', 'hgDrag', 'stallLoss', 'hgUpDeg', 'hgDownDeg', 'hgRecover', 'camVelWeight', 'camVelWeightHG', 'camDirTau', 'camRollTau', 'hgShake'] as const;
 
 function header(): string {
   const L: string[] = [];

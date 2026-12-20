@@ -28,6 +28,7 @@ struct FlightCommon {
   double pitchMul, rollMul, yawMul, alphaSoft, alphaHard, alphaSoftHG, alphaHardHG, noseLead, noseLeadHG, kAlign;
   double coastPitch, coastRoll, coastYaw, altClimbCost, altPlateauFt, altBandFt, longK, accelK, altBandThrust, stallPitch, stallRoll, stallYaw;
   double diveRamp, diveMax, altBandPull, hgFullTime, hgSustain, hgRelease, turnDrag, aoaDrag, hgDrag, stallLoss, hgUpDeg, hgDownDeg, hgRecover;
+  double camVelWeight, camVelWeightHG, camDirTau, camRollTau, hgShake;   // 鏡頭用（AzrCameraCore）
 };
 
 struct AircraftDef {

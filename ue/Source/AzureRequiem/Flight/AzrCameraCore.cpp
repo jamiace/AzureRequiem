@@ -1,0 +1,80 @@
+// 逐行移植自 src/render/CameraController.ts（47.20）的 chase／nose 部分
+#include "AzrCameraCore.h"
+#include "AzrMath.h"
+#include <algorithm>
+
+namespace azr {
+using namespace m;
+
+void ChaseCamera::Reset() { first2 = true; psmCam = 0; first = true; lookYaw = lookPitch = 0; shake = 0; abPrev = 0; abKick = 0; }
+void ChaseCamera::AddShake(double a) { shake = std::min(1.6, shake + a); }
+double ChaseCamera::Rand(double a, double b) { return a + std::uniform_real_distribution<double>(0, 1)(rng) * (b - a); }
+
+CameraOut ChaseCamera::Update(double dt, const AircraftState& s, const AircraftDef& def, const FlightCommon& C, const CameraDef& cd,
+                              double lookX, double lookY, const std::function<double(double, double)>& groundHeight) {
+  if (first) { smoothQ = s.quat; first = false; }
+  const double ab = s.abVis;
+  abKick = damp(abKick, clamp(((ab - abPrev) / std::max(dt, 1e-3)) * 0.1, -0.11, 0.2), 4.5, dt);
+  abPrev = ab;
+  hg = damp(hg, s.highG || s.psm == PsmPhase::Active ? 1 : 0, 6, dt);
+  if (!noseView) {
+    V3 vd = s.fwd;
+    if (s.speed > 1) {
+      V3 v = s.vel;
+      if (s.vel.x == s.climbVelocitySample.x && s.vel.y == s.climbVelocitySample.y && s.vel.z == s.climbVelocitySample.z) v = sub(v, s.climbVelocityOffset);
+      vd = normalize(v);
+    }
+    const double psmK = s.psm == PsmPhase::Active ? 1 : s.psm == PsmPhase::Recover ? 1 - clamp(s.psmTimer, 0, 1) : 0;
+    psmCam = damp(psmCam, psmK, 5, dt);
+    const double climbAlign = s.psm == PsmPhase::None ? clamp((std::fabs(s.PitchAngle()) / DEG - 8) / 22, 0, 1) : 0;
+    const double w = std::max(lerp(C.camVelWeight, C.camVelWeightHG, s.hgGain), 0.95 * psmCam) * (1 - climbAlign);
+    const V3 tf = normalize(addScaled(scale(s.fwd, 1 - w), vd, w));
+    if (s.psm == PsmPhase::Active && !psmUpSet) { psmUp = camUp; psmUpSet = true; }
+    if (s.psm == PsmPhase::None) psmUpSet = false;
+    V3 tu = lerpV(s.up, psmUp, psmUpSet ? psmCam : 0);
+    tu = addScaled(tu, tf, -dot(tu, tf));
+    if (lenSq(tu) < 1e-6) tu = camUp;
+    tu = normalize(tu);
+    if (first2) { camFwd = tf; camUp = tu; first2 = false; }
+    camFwd = normalize(lerpV(camFwd, tf, 1 - std::exp(-dt / std::max(0.01, lerp(C.camDirTau, 0.035, climbAlign)))));
+    camUp = lerpV(camUp, tu, 1 - std::exp(-dt / std::max(0.01, C.camRollTau)));
+    camUp = normalize(addScaled(camUp, camFwd, -dot(camUp, camFwd)));
+    smoothQ = lookQ(camFwd, camUp);
+  } else smoothQ = slerp(smoothQ, s.quat, 1 - std::exp(-40 * dt));
+  lookYaw = damp(lookYaw, -clamp(lookX / 0.95, -1, 1) * 180 * DEG, 9, dt);
+  lookPitch = damp(lookPitch, -lookY * (!noseView ? 75 : 60) * DEG, 9, dt);
+  const Q4 look = eulerQ(lookPitch, lookYaw, 0, true);
+
+  const double sc = cd.scale;
+  const double spd = clamp(s.speed / VmaxAt(def, s.pos.y), 0, 1);
+  V3 pos; Q4 q;
+  if (!noseView) {
+    const V3& o = cd.chase;
+    q = mul(smoothQ, look);
+    const double Z = 1 / 2.1;
+    const double back = o.z * Z * (1 + 0.12 * spd + 0.1 * ab + abKick + 0.16 * hg + 0.3 * psmCam) * sc;
+    const V3 off = applyQuat(V3(o.x, (o.y * Z * 1.35 + 1.2 * hg + 1.5 * psmCam) * sc, back), q);
+    pos = add(s.pos, off);
+    q = mul(q, eulerQ(-3.0 * DEG, 0, 0, false));
+  } else {
+    const V3& o = cd.nose;
+    pos = add(applyQuat(scale(o, sc), s.quat), s.pos);
+    q = mul(s.quat, look);
+  }
+  shake = std::max(0.0, shake - dt * 2.2);
+  const double flightShake = 0.025 * ab + 0.3 * std::max(0.0, abKick) + C.hgShake * hg + 0.08 * s.buffet + (s.stalled ? 0.1 : 0);
+  double amp = shake + flightShake;
+  if (!shakeEnabled || dt < 0.001) amp = 0;
+  if (amp > 0) {
+    const double k = !noseView ? 0.9 : 0.25;
+    pos.x += Rand(-1, 1) * amp * k; pos.y += Rand(-1, 1) * amp * k; pos.z += Rand(-1, 1) * amp * k;
+    q = mul(q, eulerQ(Rand(-1, 1) * amp * 0.006, Rand(-1, 1) * amp * 0.006, Rand(-1, 1) * amp * 0.01, false));
+  }
+  const double ground = (groundHeight ? groundHeight(pos.x, pos.z) : -1e9) + 3;
+  if (pos.y < ground) pos.y = ground;
+  fov = damp(fov, 58 + 8 * spd + 4 * ab + 14 * std::max(0.0, abKick) + 9 * hg, 4, dt);
+  CameraOut out; out.pos = pos; out.quat = q; out.fovDeg = fov;
+  return out;
+}
+
+} // namespace azr

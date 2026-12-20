@@ -1,0 +1,33 @@
+// Azure Requiem UE5 驗證：機後／機鼻鏡頭（移植自 src/render/CameraController.ts，只取 chase、nose 與右搖桿觀察）
+//   沒移植：目標追蹤（△長按）、觀音山隧道內的鏡頭限制（驗證範圍沒有戰鬥與隧道）
+//   地面高度由呼叫端提供（UE 那一層用地形做射線）
+#pragma once
+#include "AzrFlightCore.h"
+#include <functional>
+#include <random>
+
+namespace azr {
+
+struct CameraDef { V3 chase, nose; double scale = 1; };
+struct CameraOut { V3 pos; Q4 quat; double fovDeg = 62; };   // quat：鏡頭看 -Z、上方 +Y（同 three.js）；fovDeg 是垂直視野
+
+class ChaseCamera {
+public:
+  bool noseView = false;
+  bool shakeEnabled = true;
+  void Reset();
+  CameraOut Update(double dt, const AircraftState& s, const AircraftDef& def, const FlightCommon& C, const CameraDef& cd,
+                   double lookX, double lookY, const std::function<double(double, double)>& groundHeight);
+  void AddShake(double a);
+private:
+  Q4 smoothQ;
+  double lookYaw = 0, lookPitch = 0, shake = 0, fov = 62, hg = 0, psmCam = 0;
+  V3 psmUp{0, 1, 0}; bool psmUpSet = false;
+  V3 camFwd{0, 0, -1}, camUp{0, 1, 0};
+  bool first = true, first2 = true;
+  double abPrev = 0, abKick = 0;
+  std::mt19937 rng{12345};
+  double Rand(double a, double b);
+};
+
+} // namespace azr
