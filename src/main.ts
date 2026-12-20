@@ -77,7 +77,7 @@ import { CloudLightPanel } from './ui/CloudLightPanel';
 import { CloudPerfPanel } from './ui/CloudPerfPanel';
 import { updateTestUavs } from './game/DebugUav';
 import { terrainHeight, terrainHeightAt, ISLANDS, groundDanger, arenaLimits } from './world/terrain';
-import { updateTunnelAdapt, resetTunnelAdapt, TUN_ADAPT } from './render/tunnelAdapt';
+import { updateTunnelAdapt, resetTunnelAdapt, TUN_ADAPT, updateAircraftTunnel } from './render/tunnelAdapt';
 import { D03_TUNNELS } from './world/d03Tunnels';
 import { tunnelOnBore, tunnelInside } from './world/tunnel';
 import { AIController } from './ai/AIController';
@@ -2540,6 +2540,7 @@ class Game implements GameApi {
       PERF.pb('render');
       try {
         if (this.volOn) updateTunnelAdapt(cam.position, real); else resetTunnelAdapt();      // 45.58：隧道出口的明暗適應
+        updateAircraftTunnel(sim && sim.player.alive ? sim.player.pos : cam.position);      // 47.21：機體在隧道裡改用隧道燈
         // 45.96（開機預熱的 41 秒卡住）：出擊後、預熱（warmScene 的平行編譯）開始之前，讀取畫面蓋著時不畫場景。
         //   原本這幾格照常畫，第一格就把整個場景的著色器「同步」編譯（主執行緒卡 40 秒、進度條不會動）；
         //   不畫的話這些著色器改由 warmScene 的 compileAsync 平行編譯（進度條照已編好的數量走），之後的預熱格再用實際管線畫
