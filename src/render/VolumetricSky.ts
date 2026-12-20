@@ -68,6 +68,11 @@ const EXPOSURE = 10;
 //   【提案】晴天濃度（導演：太濃，降一半）：2 km 約 9%、5 km 約 18%、10 km 約 27%、14 km 約 32%、最多 37.5%
 //   【提案】飽和度 × 1.9、亮度往天空亮度抬 45%（照片遠山 B/R 約 1.3，這組約 1.2～1.3）
 export const DIST_HAZE = { k: 11.4, max: 0.375, sat: 1.9, lift: 0.45 };
+/**
+ * 診斷（導演 12-20 17:51：1,000～3,000 ft 地面霧好幾層、穿越時霧突然出現／消失）：?fogdbg=nohaze,nodist,noap 分別關掉
+ *   雲那一趟的貼地薄霧（Takram haze，密度隨高度指數遞減）、遠景薄霧（45.28 DIST_HAZE）、大氣透視的漫射，用 tools/fog-sweep.mjs 錄爬升／下降找是哪一層在跳。預設全開（不影響遊戲）
+ */
+const FOG_DBG = (() => { try { const m = /[?&]fogdbg=([\w,]+)/.exec(location.search); return m ? m[1].split(',') : []; } catch { return []; } })();
 (globalThis as any).__distHaze = DIST_HAZE;
 const DIST_HAZE_GLSL = `
   { vec3 hzT = clamp(transmittance, vec3(0.0), vec3(1.0));
@@ -1814,7 +1819,7 @@ void temporalUpscale(`);
     this.cloudBasePad.value = (CLOUD_V2 ? Math.min(w.baseFt, w.lowFt ?? w.baseFt) * FT - lowerEdge : CLOUD_BASE_ROOM) / cloudHeight;      // 第十二輪：v2 的預留＝最低雲底到雲層下邊界的實際距離
     this.baseFrac.value = (w.baseFt * FT - lowerEdge) / cloudHeight;      // 雲型 v2：一般雲的雲底在雲層裡的高度比例（沒有往下長時＝cloudBasePad）
     this.cloudTowerForm.value.set(...w.towerForm);
-    try { c.clouds.hazeDensityScale = 3e-5 * w.haze; } catch { /* 這個版本沒有此參數 */ }
+    try { c.clouds.hazeDensityScale = FOG_DBG.includes('nohaze') ? 0 : 3e-5 * w.haze; } catch { /* 這個版本沒有此參數 */ }
     // 雲的明暗：天空補光與地面反光調低，受光面和背光面才分得出來（預設值會把陰影補平）
     // 第 43.24 版（使用者回報：遠處雲塔發黑、雲的陰影太強；要所有的雲同一套陰影規則，不能局部變白或加黑）：
     //   在使用者的 RTX 3070 上實測：雲塔的陰影並沒有比一般雲更深（最暗處 48～52 vs 雲海裂縫 42），是雲塔大片背光面整片朝向鏡頭才顯得黑；
@@ -1828,8 +1833,8 @@ void temporalUpscale(`);
     //   3070 實測（雨天、雲塔）：日光 0.5＋天空光 1.5 倍 → 平均亮度不變（124），受光／背光比 2.64→1.98，所有雲同一套規則
     this.cloudSun.value = w.cloudSun ?? 1;
     this.skyGrey.value = w.skyGrey ?? 0;
-    this.aerialGain.value = w.aerial * 0.85;      // 第 41.21 版：大氣漫射（遠處的藍灰色）降低一成五
-    this.distHazeK.value = DIST_HAZE.k * w.haze / 0.4; this.distHazeP.value.set(DIST_HAZE.max, DIST_HAZE.sat, DIST_HAZE.lift);      // 第 45.28 版：晴天 1.5，陰天、暴風雨更濃
+    this.aerialGain.value = FOG_DBG.includes('noap') ? 0 : w.aerial * 0.85;      // 第 41.21 版：大氣漫射（遠處的藍灰色）降低一成五
+    this.distHazeK.value = DIST_HAZE.k * w.haze / 0.4; this.distHazeP.value.set(FOG_DBG.includes('nodist') ? 0 : DIST_HAZE.max, DIST_HAZE.sat, DIST_HAZE.lift);      // 第 45.28 版：晴天 1.5，陰天、暴風雨更濃
     const s = _v.copy(this.sun).transformDirection(this.toECEF);
     this.aerial.sunDirection.copy(s);
     c.sunDirection.copy(s);

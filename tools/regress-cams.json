@@ -2,6 +2,7 @@
   "_說明": "回歸對照的固定機位（CLAUDE.md 發布流程 3.7，導演 2026-12-18「我只解決新問題，不想看見舊的東西也冒出問題」）。tools/regress-shoot.mjs 讀這份。每組（group）開一次頁面：page=game 從主選單出擊 mission；page=cloudview 開雲預覽器。能固定的都固定：網址 sky=樣貌（雲的樣貌固定）、Math.random 用 seed 固定、天氣用 weather 直接換好不過渡、時刻用 hour 並把時鐘停住、玩家飛機凍結、鏡頭由腳本放。shots 的 pos 是相對玩家出生點（game）或原點（cloudview）的 [x, 高度(公尺), z]；yaw 0 = 往 -z（北），pitch 負的是往下（度）。",
   "settle_ms": 8000,
   "viewport": [960, 600],
+  "fogsweep": { "_說明": "地面霧分層／穿越高度時突然出現消失（導演 2026-12-20 17:51）。tools/fog-sweep.mjs：第三關、鏡頭水平位置固定（世界座標 start=[x,z]），方向 yaw 度（0＝北、90＝東）、俯角 pitch 度；高度從 alt0 公尺以 vs m/s 爬到 alt1 再以同速降回 alt0（只有高度在變），全程連續錄影；frames.json 每格附鏡頭高度。量測用 tools/fog-sweep-measure.py", "mission": "D03", "d03Mission": true, "weather": "clear", "hour": 17, "seed": 105, "sky": 1, "start": [15500, 31500], "yaw": -60, "pitch": -3, "alt0": 150, "alt1": 1250, "vs": 15, "warm_s": 8 },
   "flicker": { "_說明": "動態閃爍檢查（導演 2026-12-18 線上 47.11：地平線遠方海面、陸地、連山都會不停小閃動）。tools/flicker-shoot.mjs：第三關板橋上空、往西北海岸（左海右山），世界座標 start=[x,z]、高度 alt 公尺、yaw0 度（0＝北、90＝東）每秒轉 yawRate 度、速度 speed m/s，先飛 warm_s 秒再連續錄 record_s 秒。不清雲的歷史", "mission": "D03", "d03Mission": true, "weather": "clear", "hour": 15, "seed": 105, "sky": 1, "start": [15500, 31500], "alt": 1400, "yaw0": -60, "yawRate": 2, "pitch": -1, "speed": 180, "warm_s": 6, "record_s": 10 },
   "groups": [
     { "id": "D01", "page": "game", "mission": "D01", "weather": "clear", "hour": 8.5333, "seed": 101, "sky": 1,
