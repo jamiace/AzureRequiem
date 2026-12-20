@@ -25,7 +25,7 @@ import { TREE_BURN, BURN_GROUND_GLSL, BURN_WATER_GLSL, burnGroundPatch, burnUnif
 import { D03_LAYER_MEAN, D03_LAYER_SIZE } from '../world/d03Layers';
 import d03AlbedoJpg from '../../assets/terrain/d03/albedo.jpg';
 import d03NormalJpg from '../../assets/terrain/d03/normal.jpg';
-import { D03_GEO_GLSL, d03GeoUniforms, U_D3LAMP, d03LampForHour, loadD03GeoTextures, loadD03FarTextures, U_D3FS, U_D3FC, D03_FAR_HALF, D03_LOADING, U_D3DB, U_RTON, RT_READY, U_D3G, D3G_READY } from './d03Tex';
+import { D03_GEO_GLSL, d03GeoUniforms, U_D3LAMP, d03LampForHour, d03BldLightsForHour, loadD03GeoTextures, loadD03FarTextures, U_D3FS, U_D3FC, D03_FAR_HALF, D03_LOADING, U_D3DB, U_RTON, RT_READY, U_D3G, D3G_READY } from './d03Tex';
 import { d03GroundRegister, d03GroundReset, d03GroundY } from './d03Ground';
 import { D03_LMK } from '../world/d03Landmarks';
 import { d03Far, d03Coast, d03Struct } from '../world/d03Geo';
@@ -2443,6 +2443,7 @@ export class WorldView {
 
   transitionWeather(from: WeatherId, to: WeatherId, mix: number, hour: number, solarMix: number) {
     U_D3LAMP.value = d03LampForHour(hour);      // 45.28：路燈 18:00 亮、06:00 熄
+    d03BldLightsForHour(hour);      // 導演 12-20：建築燈光 郊區 21:00→24:00、城市 22:30→02:30 逐漸熄滅
     const a = WEATHER[from], b = WEATHER[to];
     this.weatherFrom = from; this.weatherTo = to; this.weatherMix = mix;
     // 46.64（導演：「日出跟黃昏，飛機還在用夜晚的光線，有夠不搭」）：天色、日光、天光、環境反射全部由 skyLight.skyBlend 依太陽仰角連續算出

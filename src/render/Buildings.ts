@@ -27,6 +27,8 @@ import { d03GroundY } from './d03Ground';
 import { BLD_HK } from '../world/bldScale';
 import { LOD_T, LOD_GLSL } from './lodFade';
 import { in05 } from '../world/d03Photo05';
+import { ZONE_X0, ZONE_Z0, ZONE_W, ZONE_H, ZONE_NC, ZONE_NR, ZONE_CODES } from '../world/d03ZoneMeta';
+import { U_D3BLD } from './d03Tex';
 import { Q_BOX } from '../world/d03Photo17Meta';
 import { structAdd } from '../world/meshCollider';
 import { DESTRUCT, DES_VERT_HEAD, DES_VERT_BODY, DES_UNIFORMS, DES_SCORCH_GLSL, HIT_DMG } from '../world/destruct';
@@ -397,6 +399,24 @@ function tierOf(S: D03Struct, i: number): number {
   const t = regionTier(x / c, z / c); TIER[i] = t + 1; return t;
 }
 /**
+ * 夜間熄燈的分類（導演 2026-12-20）：0 = 郊區（含建成區 <6% 的鄉村）、1 = 城市（2 km 分區格建成區 ≥25%）、2 = 24 小時亮（機場圍界內的航廈、機庫）。
+ *   位置取外形點的平均（同 tierOf），第一次用到時算
+ */
+let LCLS: Uint8Array | null = null;
+function lightClass(S: D03Struct, i: number): number {
+  if (!LCLS || LCLS.length !== S.bCount.length) LCLS = new Uint8Array(S.bCount.length);
+  const v = LCLS[i]; if (v) return v - 1;
+  const o = S.bStart[i] * 2, c = S.bCount[i]; let x = 0, z = 0;
+  for (let k = 0; k < c; k++) { x += S.bPts[o + k * 2]; z += S.bPts[o + k * 2 + 1]; }
+  x /= c; z /= c;
+  let t = 0;
+  if (inAirfield(x, z)) t = 2;
+  else { const zc = Math.floor((x - ZONE_X0) / ZONE_W), zr = Math.floor((z - ZONE_Z0) / ZONE_H); if (zc >= 0 && zr >= 0 && zc < ZONE_NC && zr < ZONE_NR && ZONE_CODES.charCodeAt(zr * ZONE_NC + zc) === 49) t = 1; }
+  LCLS[i] = t + 1; return t;
+}
+/** 測試用：第 i 棟的熄燈分類（見 lightClass） */
+export function buildingLightClass(S: D03Struct, i: number) { return lightClass(S, i); }
+/**
  * 46.53：LOD3 長方體的實例幾何：單位幾何是長方體的一角（+x、+z 兩面牆＋屋頂，x、z ∈ [−1, 1]、y ∈ [0, 1]；6 個三角形），
  *   著色器依鏡頭所在象限把它轉到面向鏡頭的那一角。iA、iB、iC、iCol 是每棟的參數（見 CityBuildings.makeMat）
  */
@@ -469,14 +489,14 @@ export class CityBuildings {
     mat.defines = box ? { CITY_REAL: 1, CITY_BOX: 1 } : { CITY_REAL: 1 };
     // 46.53：頂點著色器：合併網格照舊讀每個頂點的屬性；LOD3 長方體從每棟的參數（iA：中心 x z、底、頂；iB：半長、半寬、角度、資料地面；iC：種子、種類、破壞槽、旗標；iCol：牆色）組出來
     const vHead = box
-      ? DES_VERT_HEAD.replace('attribute vec2 aDes;', '') + 'attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec3 iCol; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp; flat varying float vSm; flat varying float vDv; uniform vec4 uLodA; uniform vec4 uLodB; uniform sampler2D tLodRdy;\n' +
+      ? DES_VERT_HEAD.replace('attribute vec2 aDes;', '') + 'attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec3 iCol; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp; flat varying float vLtC; flat varying float vSm; flat varying float vDv; uniform vec4 uLodA; uniform vec4 uLodB; uniform sampler2D tLodRdy;\n' +
         // 選面向鏡頭的那一角（兩面牆＋屋頂）：單位幾何是 +x、+z 兩面牆，依鏡頭在長方體的哪一象限轉 0／90／180／270 度（不鏡射，三角形方向不變）
         'vec2 bRot(vec2 p, vec2 q) { return q.x >= 0.0 ? (q.y >= 0.0 ? p : vec2(p.y, -p.x)) : (q.y < 0.0 ? -p : vec2(-p.y, p.x)); }\n'
-      : DES_VERT_HEAD + 'attribute vec2 aLoc; attribute vec4 aInfo; attribute float aSm; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp; flat varying float vSm; flat varying float vDv;\n';
+      : DES_VERT_HEAD + 'attribute vec2 aLoc; attribute vec4 aInfo; attribute float aSm; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp; flat varying float vLtC; flat varying float vSm; flat varying float vDv;\n';
     const vBody = box ? `
         transformed = bPos;
         { float bWallH = iA.w - iB.w, bRoof = step(0.5, normal.y);
-          vInfo = vec4(iC.x, iC.y, bRoof, bWallH);
+          vLtC = floor(iC.y / 4.0 + 0.01); vInfo = vec4(iC.x, iC.y - 4.0 * vLtC, bRoof, bWallH);      // iC.y = 種類 + 4 × 熄燈分類
           vec2 bT = vec2(-bNW.y, bNW.x);
           vLoc = bRoof > 0.5 ? vec2(iB.z, bWallH) : vec2(dot(bW - iA.xy, bT) + 64.0, bPos.y - iB.w);
           vSm = iC.w; vDv = max(2.0 * sqrt(iB.x * iB.y), bWallH) * ${SIZE_K.toFixed(1)}; }
@@ -489,9 +509,9 @@ export class CityBuildings {
           bCull = bD - bRad > uLodB.x || bD - bRad > vDv || (r2 && bD + bRad < lR - uLodB.z) || (!r2 && r1 && tier < 0.5 && bD + bRad < uLodA.x - uLodB.z); }
         vec2 aDes = vec2(iC.z, transformed.y - iA.z);${DES_VERT_BODY}`
       : `
-        vInfo = aInfo; vLoc = aLoc; vSm = aSm; vDv = 1e9;${DES_VERT_BODY}`;
+        vLtC = floor(aInfo.z / 2.0 + 0.01); vInfo = vec4(aInfo.xy, aInfo.z - 2.0 * vLtC, aInfo.w); vLoc = aLoc; vSm = aSm; vDv = 1e9;      // aInfo.z = 屋頂 + 2 × 熄燈分類${DES_VERT_BODY}`;
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uNight = this.uNight; sh.uniforms.uLodA = this.uLodA; sh.uniforms.uLodB = this.uLodB; sh.uniforms.tLodRdy = this.uLodRdy; sh.uniforms.uLodT = this.uLodT; sh.uniforms.tFac = U_FAC; sh.uniforms.tFacM = U_FACM; sh.uniforms.tRoof = U_ROOF; sh.uniforms.uShade = CITY_SHADE; sh.uniforms.tDes = DES_UNIFORMS.tDes;
+      sh.uniforms.uNight = this.uNight; sh.uniforms.uD3Bld = U_D3BLD; sh.uniforms.uLodA = this.uLodA; sh.uniforms.uLodB = this.uLodB; sh.uniforms.tLodRdy = this.uLodRdy; sh.uniforms.uLodT = this.uLodT; sh.uniforms.tFac = U_FAC; sh.uniforms.tFacM = U_FACM; sh.uniforms.tRoof = U_ROOF; sh.uniforms.uShade = CITY_SHADE; sh.uniforms.tDes = DES_UNIFORMS.tDes;
       // aLoc：牆面上的（沿著外牆的距離, 離地高度）；aInfo：亂數、種類（0 一般、1 高樓、2 廠房、3 油槽）、是不是屋頂、牆高
       let vs = sh.vertexShader;
       if (box) vs = vs.replace('#include <color_vertex>', '#include <color_vertex>\n vColor = iCol;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -503,7 +523,7 @@ export class CityBuildings {
         objectNormal = vec3(bNW.x, normal.y, bNW.y);
         vec3 bPos = vec3(bW.x, mix(iA.z, iA.w, position.y), bW.y);`);
       sh.vertexShader = vHead + vs.replace('#include <begin_vertex>', '#include <begin_vertex>' + vBody).replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;' + (box ? '\n if (bCull) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);' : ''));
-      sh.fragmentShader = 'precision highp sampler2DArray;\nvarying float vDesK; varying float vDesS; flat varying float vSm; flat varying float vDv; uniform vec4 uLodA; uniform vec4 uLodB; uniform sampler2D tLodRdy;\n' + DES_SCORCH_GLSL + '\nconst float FAC_LOW[8] = float[8](0.0, 1.0, 2.0, 7.0, 8.0, 9.0, 13.0, 12.0);\nconst float FAC_TALL[8] = float[8](3.0, 4.0, 5.0, 10.0, 11.0, 12.0, 0.0, 8.0);\nconst float FAC_SHOPOK[16] = float[16](1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);\nuniform sampler2DArray tFac; uniform sampler2DArray tFacM; uniform sampler2DArray tRoof; uniform float uShade; uniform float uNight; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp;\n' + LOD_GLSL +
+      sh.fragmentShader = 'precision highp sampler2DArray;\nvarying float vDesK; varying float vDesS; flat varying float vLtC; uniform vec2 uD3Bld; flat varying float vSm; flat varying float vDv; uniform vec4 uLodA; uniform vec4 uLodB; uniform sampler2D tLodRdy;\n' + DES_SCORCH_GLSL + '\nconst float FAC_LOW[8] = float[8](0.0, 1.0, 2.0, 7.0, 8.0, 9.0, 13.0, 12.0);\nconst float FAC_TALL[8] = float[8](3.0, 4.0, 5.0, 10.0, 11.0, 12.0, 0.0, 8.0);\nconst float FAC_SHOPOK[16] = float[16](1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);\nuniform sampler2DArray tFac; uniform sampler2DArray tFacM; uniform sampler2DArray tRoof; uniform float uShade; uniform float uNight; varying vec4 vInfo; varying vec2 vLoc; varying vec3 vWp;\n' + LOD_GLSL +
         'float bHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }\n' +
         sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         // 46.53：LOD 換層：vSm = 區域等級 ＋ 4 × 層 ＋ 16 × 建築塊編號。同一個像素位置的抖動門檻，細的一層留 [k, 1)、粗的一層留 [0, k)，交叉淡入淡出；
@@ -596,6 +616,9 @@ export class CityBuildings {
           float fmB = textureGrad(tFacM, vec3(tuv, lay), gx * 4.0 + vec2(8.0 / 128.0, 0.0), gy * 4.0 + vec2(0.0, 8.0 / 128.0)).r;
           float litK = smoothstep(0.22, 0.55, fmB);
           bLit = on * litK * bri * cell;
+          // 導演 12-20 夜間熄燈：每一戶（一個開間 × 一層）有自己的熄燈門檻，還亮著的比例（uD3Bld：x 郊區、y 城市）往下掉時一戶一戶熄；機場內的建築 24 小時亮
+          { float ltK = vLtC > 1.5 ? 1.0 : vLtC > 0.5 ? uD3Bld.y : uD3Bld.x;
+            bLit *= ltK >= 1.0 ? 1.0 : step(bHash(vec2(bxI * 1.37 + 5.1, flI * 0.71 + 2.3) + bId * 0.113), ltK - 1e-4); }
           diffuseColor.rgb *= mix(0.85, 1.0, smoothstep(0.0, 2.5, v));      // 牆腳髒污
         }
         // 45.31：倒塌的建築：瓦礫的灰褐色、燒黑，窗戶不亮
@@ -799,7 +822,7 @@ export class CityBuildings {
         col.setHex(kind === 2 ? SHEDS[Math.floor(seed * 977) % SHEDS.length] : kind === 3 ? [0xc9c9c2, 0xb8bdb9, 0xd2cbbd, 0xa9b4b8][Math.floor(seed * 911) % 4] : WALLS[Math.floor(seed * 997) % WALLS.length]).convertSRGBToLinear();
         A[m * 4] = cx; A[m * 4 + 1] = cz; A[m * 4 + 2] = base; A[m * 4 + 3] = top;
         B[m * 4] = hu; B[m * 4 + 1] = hw; B[m * 4 + 2] = ang; B[m * 4 + 3] = g0;
-        C[m * 4] = seed; C[m * 4 + 1] = kind; C[m * 4 + 2] = ds >= 0 ? ds + 2 : 0; C[m * 4 + 3] = tierOf(S, i) + 4 * 3 + 16 * code;
+        C[m * 4] = seed; C[m * 4 + 1] = kind + 4 * lightClass(S, i); C[m * 4 + 2] = ds >= 0 ? ds + 2 : 0; C[m * 4 + 3] = tierOf(S, i) + 4 * 3 + 16 * code;
         K[m * 3] = col.r; K[m * 3 + 1] = col.g; K[m * 3 + 2] = col.b;
         // 和著色器的 vDv 同一個公式（f32 存，比較時一致）
         DV[m] = Math.fround(Math.max(2 * Math.sqrt(Math.fround(hu) * Math.fround(hw)), Math.fround(top) - Math.fround(g0)) * SIZE_K);
@@ -840,7 +863,7 @@ export class CityBuildings {
       for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(S.bPts[o + k * 2], S.bPts[o + k * 2 + 1]));
       if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
       if (lvl >= 2 && pts.length > 4) { const sp = simplifyPoly(pts, L2_TOL); if (sp !== pts) { pts.length = 0; pts.push(...sp); } }      // 46.53：LOD2：拿掉 L2_TOL 以內的小轉折（45.81 的遠景版本是 6 m）
-      const small = tierOf(S, i) + 4 * lvl + 16 * code;      // 46.53：aSm 改成 LOD 旗標（區域等級、層、建築塊編號；見著色器）
+      const small = tierOf(S, i) + 4 * lvl + 16 * code, lc2 = 2 * lightClass(S, i);      // lc2：熄燈分類，和「是不是屋頂」一起放在 aInfo.z（屋頂 + 2 × 分類）      // 46.53：aSm 改成 LOD 旗標（區域等級、層、建築塊編號；見著色器）
       // 底部：畫出來的地面（網格內插）和資料的地面取低的，埋進地裡一點（斜坡上不會懸空）
       const g0 = S.bBase[i] + 1;      // 資料的地面（窗戶的樓層從這裡算）
       let base = S.bBase[i];
@@ -853,14 +876,14 @@ export class CityBuildings {
         if (L < 0.01) continue;
         const nx = (b.y - a.y) / L, nz = -(b.x - a.x) / L;      // 外法線（外形在 x 東、z 南的平面上是逆時針）
         const q = [[a.x, base, a.y, along], [b.x, base, b.y, along + L], [b.x, top, b.y, along + L], [a.x, top, a.y, along]];
-        for (const t of [0, 2, 1, 0, 3, 2]) { const v = q[t]; pos.push(v[0], v[1], v[2]); nor.push(nx, 0, nz); col.push(c.r, c.g, c.b); loc.push(v[3], v[1] - g0); inf.push(seed, kind, 0, wallH); sm.push(small); des.push(ds >= 0 ? ds + 2 : 0, ds >= 0 ? Math.max(0, v[1] - base) : 0); }
+        for (const t of [0, 2, 1, 0, 3, 2]) { const v = q[t]; pos.push(v[0], v[1], v[2]); nor.push(nx, 0, nz); col.push(c.r, c.g, c.b); loc.push(v[3], v[1] - g0); inf.push(seed, kind, lc2, wallH); sm.push(small); des.push(ds >= 0 ? ds + 2 : 0, ds >= 0 ? Math.max(0, v[1] - base) : 0); }
         along += L;
       }
       // 第 45.28 版：屋頂貼圖沿最長的一邊擺正
       let ang = 0, best = 0;
       for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length], L2 = a.distanceToSquared(b); if (L2 > best) { best = L2; ang = Math.atan2(b.y - a.y, b.x - a.x); } }
       const tri = THREE.ShapeUtils.triangulateShape(pts, []);
-      for (const t of tri) for (const k of [t[0], t[2], t[1]]) { pos.push(pts[k].x, top, pts[k].y); nor.push(0, 1, 0); col.push(c.r, c.g, c.b); loc.push(ang, wallH); inf.push(seed, kind, 1, wallH); sm.push(small); des.push(ds >= 0 ? ds + 2 : 0, ds >= 0 ? top - base : 0); }
+      for (const t of tri) for (const k of [t[0], t[2], t[1]]) { pos.push(pts[k].x, top, pts[k].y); nor.push(0, 1, 0); col.push(c.r, c.g, c.b); loc.push(ang, wallH); inf.push(seed, kind, 1 + lc2, wallH); sm.push(small); des.push(ds >= 0 ? ds + 2 : 0, ds >= 0 ? top - base : 0); }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos.done(), 3)); yield;
