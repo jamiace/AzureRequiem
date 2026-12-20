@@ -85,6 +85,7 @@ import { TuningStore } from './core/Tuning';
 import { Radio } from './game/Radio';
 import { MusicPlayer } from './audio/Music';
 import { VolumetricSky } from './render/VolumetricSky';
+import { setApGround } from './render/flatWorld';
 import { LensFlare } from './render/LensFlare';
 import { applySkin } from './render/GltfModels';
 import { trigWall, trigOff } from './input/Haptics';
@@ -742,6 +743,7 @@ class Game implements GameApi {
     this.roster.settings.weather = 'clear';
     this.world.setWeather('clear', false);
     if (this.renderer) this.world.attachRenderer(this.renderer);
+    setApGround('');      // 預覽器沒有地形，維持原本的大氣透視
     if (this.vol) this.vol.setWeather('clear', this.world.sunDir, false);
     this.world.transitionWeather(air.weatherFrom, air.weather, 1, air.displayHour, air.solarMix);
     this.fx.humidity = 0.8;
@@ -762,7 +764,7 @@ class Game implements GameApi {
     this.vol.setPerf(this.settings.cloudRes ?? 0.75, this.settings.cloudShadowEvery ?? 2);
     this.vol.setAA(this.settings.aa === 'fxaa' ? 'fxaa' : 'taa', this.settings.aaSharp ?? 0.5);
     if (this.w && this.h) this.vol.setSize(this.w, this.h);
-    this.vol.setWeather(this.roster.settings.weather, this.world.sunDir, this.roster.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
+    setApGround(this.roster.settings.mission); this.vol.setWeather(this.roster.settings.weather, this.world.sunDir, this.roster.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
     const volumetric = this.vol;
     window.setTimeout(() => {
       void volumetric.init(force || !!this.settings.cloudForce).then(() => {
@@ -1071,7 +1073,7 @@ class Game implements GameApi {
     if (fixedEnv) this.atmosphere.startClock(fixedEnv.hour, fixedEnv.secPerHour(fixedEnv.hour), fixedEnv.secPerHour);
     perfRun('launch.world.setWeather', () => this.world.setWeather(r.settings.weather, r.settings.mission === 'D02'));
     if (this.renderer) this.world.attachRenderer(this.renderer);
-    if (this.vol) this.vol.setWeather(r.settings.weather, this.world.sunDir, r.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
+    setApGround(r.settings.mission); if (this.vol) this.vol.setWeather(r.settings.weather, this.world.sunDir, r.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
     if (fixedEnv) { const air = this.atmosphere; this.world.transitionWeather(air.weatherFrom, air.weather, 1, air.displayHour, air.solarMix); }      // 第一格就是那個時刻的光線
     this.fx.humidity = ({ clear: 0.8, cloudy: 1, dusk: 0.8, storm: 1.25 } as Record<string, number>)[r.settings.weather] ?? 1;      // 空氣濕度：影響翼尖與機翼上方的凝結水氣
     this.cheats.freezePlayer = false;

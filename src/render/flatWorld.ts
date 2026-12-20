@@ -66,6 +66,7 @@ vec3 gAzLutMS = vec3(0.0);      // 診斷 cldbg=10/11：最近一次 FlatSkyRadi
 uniform float uAzChord;      // 47.17：1＝散射查表用等長等高的射線與它自己的透射率（只給雲的大氣透視；見 FlatSkyRadianceToPoint、CHORD_ATM）
 uniform float uAzPair;      // 47.17：往下的視線，大氣透視的起點與終點用同一條查表射線（見 FlatSkyRadianceToPoint、PAIR_ATM）
 uniform float uAzLimb;      // 47.17：1＝往上的天空從球面地平線開始查（見 flatLutMu、LIMB_ATM）
+float gAzPairMode = -1.0;      // 12-20：≥0 時蓋過 uAzPair（只在地面／建築的大氣透視那一次呼叫設定，見 flattenAerialShader、AP_GROUND）
 float flatLayerInt(const DensityProfileLayer L, const float h0, const float mu, const float d) {
   float k = L.exp_scale * mu * d, e;
   if (abs(k) < 1e-4) e = exp(L.exp_scale * h0) * d * (1.0 + 0.5 * k);
@@ -148,7 +149,8 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
   //   雲端第二關機位對照平面逐段積分的單次散射（cldbg 9）：雲海各列誤差約 1%（原本亮帶處多 70%）。只加在雲的材質（天空、海面的大氣透視不變）
   //   uAzPair＝2（雲層往下彎 cloudBend 開著時由程式設定）：雲已照球面往下彎，大氣透視就整條照同一條球面射線算（不夾地平線、往上往下同一套），
   //   起點角度＝實際角度、終點＝那條射線走到同樣距離的位置、透射率（含雲本身被遮掉的量）也用那條射線的。往上碰到彎下去的遠方卷雲時不會在水平線換段
-  DimensionlessSpectrum pairT = transmittance; bool azSph = uAzPair > 1.5 && uAzChord < 0.5 && !FLAT_LUT_H;
+  float azPm = gAzPairMode >= 0.0 ? gAzPairMode : uAzPair;
+  DimensionlessSpectrum pairT = transmittance; bool azSph = azPm > 1.5 && uAzChord < 0.5 && !FLAT_LUT_H;
   if (azSph) {
     g = RayIntersectsGround(atmosphere, r, mu);
     float dG = g ? 0.999 * DistanceToBottomAtmosphereBoundary(atmosphere, r, mu) : 1e30;
@@ -159,7 +161,7 @@ RadianceSpectrum FlatSkyRadianceToPoint(const float h, const vec3 view, const fl
     pairT = GetTransmittance(atmosphere, transmittance_texture, r, mu, dS, g);
     transmittance = GetTransmittance(atmosphere, transmittance_texture, r, mu, min(d, dG), g);
   }
-  bool azPair = azSph || (uAzPair > 0.5 && g && uAzChord < 0.5);
+  bool azPair = azSph || (azPm > 0.5 && g && uAzChord < 0.5);
   if (azPair && !azSph) {
     float dq = min(dp, 0.999 * DistanceToBottomAtmosphereBoundary(atmosphere, r, m0));
     r_p = clamp(sqrt(dq * dq + 2.0 * r * m0 * dq + r * r), R, atmosphere.top_radius);
@@ -410,6 +412,7 @@ export function flattenAerialShader(src: string): string {
   const helpers = vary + `
 float gFlatCamH = 0.0;
 vec3 flatUpDir() { return normalize(worldToECEFMatrix[1].xyz); }
+uniform float uApGround;      // 12-20 地面／建築的大氣透視：2＝整條照同一條球面射線（見 AP_GROUND）
 float flatHA(const vec3 pLen) { return dot((pLen - vGeometryAltitudeCorrection) / METER_TO_LENGTH_UNIT - worldToECEFMatrix[3].xyz, flatUpDir()); }
 ` + FLAT_ATM_GLSL;
   // 天空函式（sky）在 varying 宣告之前：把 varying 搬到最前面，平面大氣的程式放在天空函式之前
@@ -418,7 +421,7 @@ float flatHA(const vec3 pLen) { return dot((pLen - vGeometryAltitudeCorrection) 
   // 天空：sky.glsl 的 getSkyRadiance 裡呼叫的 GetSkyRadiance
   s = replaceCall(s, 'vec3 radiance = GetSkyRadiance(', 'vec3 radiance = FlatSkyRadiance(gFlatCamH, rayDirection, shadowLength, sunDirection, transmittance)', s.indexOf('vec3 getSkyRadiance('));
   // 物體：鏡頭到那一點之間的空氣
-  s = replaceCall(s, 'vec3 inscatter = GetSkyRadianceToPoint(', 'vec3 inscatter = FlatSkyRadianceToPoint(gFlatCamH, normalize(positionECEF - vCameraPosition), length(positionECEF - vCameraPosition), shadowLength, sunDirection, transmittance)', s.indexOf('void applyTransmittanceInscatter('));
+  s = replaceCall(s, 'vec3 inscatter = GetSkyRadianceToPoint(', 'gAzPairMode = uApGround; vec3 inscatter = FlatSkyRadianceToPoint(gFlatCamH, normalize(positionECEF - vCameraPosition), length(positionECEF - vCameraPosition), shadowLength, sunDirection, transmittance); gAzPairMode = -1.0', s.indexOf('void applyTransmittanceInscatter('));
   // 雲影頂端的距離（地面上的雲影）
   if (s.includes('float getDistanceToShadowTop(const vec3 positionECEF)'))
     s = replaceFunctionBody(s, 'float getDistanceToShadowTop(const vec3 positionECEF)', '  return (shadowTopHeight - flatHA(positionECEF)) / max(dot(sunDirection, flatUpDir()), 1e-4);');
@@ -525,6 +528,17 @@ export const FLATSS_ATM = { uAzFlatSS: { value: 0 } };
 export const PAIR_ATM = { uAzPair: { value: 0 } };
 /** 47.17（導演 12-18 第二關雲海上方白線）：雲層照離鏡頭的水平距離往下彎（天氣參數 cloudBend，只有陰雨天開；?azbend=0 關掉）。uAzCamW 每格更新 */
 export const BEND_GEOM = { uAzBend: { value: 0 }, uAzCamW: { value: new THREE.Vector3() }, uAzEdge: { value: new THREE.Vector3() }, uAzGapSky: { value: 0 }, uAzFade: { value: new THREE.Vector4() }, uAzGapK: { value: new THREE.Vector3(0.75, 1.1, 1.4) } };
+/**
+ * 12-20（導演截圖：第三關約 3,000 ft 平飛看山，山坡上一條和 HUD 0° 同一列的橫線，上亮下暗）：
+ *   地面／建築的大氣透視原本沒有 uAzPair，往下的視線起點被夾到球面地平線、往上的不夾，剛好在水平視線換到查表的另一半＝跳一階。
+ *   2＝和第二關雲一樣（PAIR_ATM 的 2），起點用實際角度、終點與透射率都在同一條球面射線上，水平線上下連續。
+ *   各關獨立：只有第三關（D03／D03M）開，其他關維持 0（原本的算法）；?apground=0／1／2 強制（對照用）。
+ */
+export const AP_GROUND = { uApGround: { value: 0 } };
+export function setApGround(mission: string) {
+  const q = typeof location !== 'undefined' ? /[?&]apground=([012])(?:&|$)/.exec(location.search) : null;
+  AP_GROUND.uApGround.value = q ? +q[1] : /^D03/.test(mission || '') ? 2 : 0;
+}
 export const FLAT_UNIFORMS = { uFlatUv0: { value: new THREE.Vector2() }, uFlatJe: { value: new THREE.Vector2() }, uFlatJn: { value: new THREE.Vector2() }, ...LIMB_ATM, ...CHORD_ATM, ...FLATSS_ATM, ...PAIR_ATM, ...BEND_GEOM };
 /** toECEF：遊戲世界 → 地心座標（VolumetricSky 的 toECEF） */
 export function setFlatUv(toECEF: THREE.Matrix4) {

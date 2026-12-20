@@ -20,7 +20,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
-import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, PAIR_ATM, BEND_GEOM, patchCloudDebug } from './flatWorld';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, PAIR_ATM, BEND_GEOM, AP_GROUND, patchCloudDebug } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -670,6 +670,7 @@ ${skyEnd}`)
       try { aerial.setFragmentShader(flattenAerialShader(aerial.getFragmentShader())); } catch (e) { console.error('平面世界：天空／大氣透視改不了', e); }
       try { aerial.uniforms.set('uAzLimb', LIMB_ATM.uAzLimb); } catch { /* 47.17 */ }
       try { aerial.uniforms.set('uAzFlatSS', FLATSS_ATM.uAzFlatSS); } catch { /* 47.17 */ }
+      try { aerial.uniforms.set('uApGround', AP_GROUND.uApGround); } catch { /* 12-20 */ }
       try { aerial.uniforms.set('uFarSeaHz', FX_CLOUD.uHazeCol); } catch { /* 沒有遠方海面就不用 */ }      // 遠方海面的霧色（和遊戲海面同一個，依天氣）
       // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
       const noApShadow = /[?&]apshadow=0(?:&|$)/.test(location.search);      // 診斷 ?apshadow=0：場景上不畫雲的影子（查第二關島嶼牆面、海面長條影子用）
