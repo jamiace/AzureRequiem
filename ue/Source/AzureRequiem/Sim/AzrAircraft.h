@@ -87,6 +87,7 @@ public:
   bool holdBack = false;          // Stingray：留在後方待命的 UAV
   bool leftRaven = false;         // Stingray：放掉 RAVEN 1 的那一批
   bool swUnit = false;            // SpecialWeapons：特殊兵裝放出來的單元（SERAPH、SIREN）
+  Missile* swM = nullptr;         // SpecialWeapons.w_SERAPH：這個單元正在攔截的敵彈
   bool noTerrain = false;         // 關卡導演自己避地形（第三關 Hastur；第一、二關不用）
   Sim* __sim = nullptr;           // 玩家：HUD 讀特殊兵裝的狀態用
   std::optional<Vector3> frozenVel; std::optional<double> frozenSpeed;      // Sim.step：作弊凍結時保存的速度

@@ -125,8 +125,8 @@ void dumpVal(std::string& o, const Value& v) {
     case Type::Bool: o += v.asBool() ? "true" : "false"; break;
     case Type::Number: o += std::isfinite(v.asNumber()) ? numberToString(v.asNumber()) : "null"; break;
     case Type::String: dumpStr(o, v.asString()); break;
-    case Type::Array: { o += '['; bool first = true; for (const auto& x : v.asArray()) { if (!first) o += ','; first = false; dumpVal(o, x); } o += ']'; break; }
-    case Type::Object: { o += '{'; bool first = true; const Object& ob = v.asObject();
+    case Type::ArrayT: { o += '['; bool first = true; for (const auto& x : v.asArray()) { if (!first) o += ','; first = false; dumpVal(o, x); } o += ']'; break; }
+    case Type::ObjectT: { o += '{'; bool first = true; const Object& ob = v.asObject();
       for (const auto& k : ob.keys()) { if (!first) o += ','; first = false; dumpStr(o, k); o += ':'; dumpVal(o, *ob.find(k)); } o += '}'; break; }
   }
 }
@@ -155,14 +155,14 @@ Value& Value::operator=(const Value& v) {
   return *this;
 }
 const std::string& Value::asString() const { return t == Type::String ? *s_ : kEmpty; }
-const Array& Value::asArray() const { return t == Type::Array ? *a_ : kEmptyArr; }
-Array& Value::asArray() { if (t != Type::Array) { *this = Value(Array{}); } return *a_; }
-const Object& Value::asObject() const { return t == Type::Object ? *o_ : kEmptyObj; }
-Object& Value::asObject() { if (t != Type::Object) { *this = Value(Object{}); } return *o_; }
-const Value& Value::operator[](const std::string& k) const { if (t != Type::Object) return kNull; const Value* v = o_->find(k); return v ? *v : kNull; }
-const Value& Value::operator[](size_t i) const { if (t != Type::Array || i >= a_->size()) return kNull; return (*a_)[i]; }
+const Array& Value::asArray() const { return t == Type::ArrayT ? *a_ : kEmptyArr; }
+Array& Value::asArray() { if (t != Type::ArrayT) { *this = Value(Array{}); } return *a_; }
+const Object& Value::asObject() const { return t == Type::ObjectT ? *o_ : kEmptyObj; }
+Object& Value::asObject() { if (t != Type::ObjectT) { *this = Value(Object{}); } return *o_; }
+const Value& Value::operator[](const std::string& k) const { if (t != Type::ObjectT) return kNull; const Value* v = o_->find(k); return v ? *v : kNull; }
+const Value& Value::operator[](size_t i) const { if (t != Type::ArrayT || i >= a_->size()) return kNull; return (*a_)[i]; }
 Value& Value::at(const std::string& k) { return asObject()[k]; }
-size_t Value::size() const { return t == Type::Array ? a_->size() : t == Type::Object ? o_->size() : 0; }
+size_t Value::size() const { return t == Type::ArrayT ? a_->size() : t == Type::ObjectT ? o_->size() : 0; }
 bool Value::truthy() const {
   switch (t) { case Type::Null: return false; case Type::Bool: return b_; case Type::Number: return d_ != 0 && d_ == d_; case Type::String: return !s_->empty(); default: return true; }
 }
@@ -183,7 +183,7 @@ double Value::toNumber() const {
       for (char c : x) if (!(std::isdigit((unsigned char)c) || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-')) return NAN;
       char* e = nullptr; const double v = std::strtod(x.c_str(), &e); return *e ? NAN : v;
     }
-    case Type::Array: { if (a_->empty()) return 0; if (a_->size() == 1) return (*a_)[0].toNumber(); return NAN; }
+    case Type::ArrayT: { if (a_->empty()) return 0; if (a_->size() == 1) return (*a_)[0].toNumber(); return NAN; }
     default: return NAN;
   }
 }
@@ -193,7 +193,7 @@ std::string Value::toString() const {
     case Type::Bool: return b_ ? "true" : "false";
     case Type::Number: return numberToString(d_);
     case Type::String: return *s_;
-    case Type::Array: { std::string o; bool first = true; for (const auto& x : *a_) { if (!first) o += ','; first = false; if (!x.isNull()) o += x.toString(); } return o; }
+    case Type::ArrayT: { std::string o; bool first = true; for (const auto& x : *a_) { if (!first) o += ','; first = false; if (!x.isNull()) o += x.toString(); } return o; }
     default: return "[object Object]";
   }
 }

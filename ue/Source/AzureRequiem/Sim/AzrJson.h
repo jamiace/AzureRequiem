@@ -29,7 +29,7 @@ public:
   size_t size() const { return items.size(); }
 };
 
-enum class Type { Null, Bool, Number, String, Array, Object };
+enum class Type { Null, Bool, Number, String, ArrayT, ObjectT };      // ArrayT／ObjectT：避免和型別別名 Array／Object 同名
 
 class Value {
 public:
@@ -40,8 +40,8 @@ public:
   Value(int d) : t(Type::Number), d_(d) {}
   Value(const char* s) : t(Type::String), s_(std::make_shared<std::string>(s)) {}
   Value(std::string s) : t(Type::String), s_(std::make_shared<std::string>(std::move(s))) {}
-  Value(Array a) : t(Type::Array), a_(std::make_shared<Array>(std::move(a))) {}
-  Value(Object o) : t(Type::Object), o_(std::make_shared<Object>(std::move(o))) {}
+  Value(Array a) : t(Type::ArrayT), a_(std::make_shared<Array>(std::move(a))) {}
+  Value(Object o) : t(Type::ObjectT), o_(std::make_shared<Object>(std::move(o))) {}
   Value(const Value& v) { *this = v; }
   Value& operator=(const Value& v);                 // 深拷貝（JS 的 clone = JSON.parse(JSON.stringify)）
   Value(Value&&) = default;
@@ -52,8 +52,8 @@ public:
   bool isBool() const { return t == Type::Bool; }
   bool isNumber() const { return t == Type::Number; }
   bool isString() const { return t == Type::String; }
-  bool isArray() const { return t == Type::Array; }
-  bool isObject() const { return t == Type::Object; }   // 網頁版的 isObj（不含陣列）
+  bool isArray() const { return t == Type::ArrayT; }
+  bool isObject() const { return t == Type::ObjectT; }   // 網頁版的 isObj（不含陣列）
 
   bool asBool() const { return b_; }
   double asNumber() const { return d_; }
