@@ -13,6 +13,7 @@ if (!entry) { console.error('用法：node tools/ue/run-ts.mjs <入口.ts> [參�
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azr-ue-'));
 const out = path.join(tmp, 'entry.cjs');
 const synth = fs.readFileSync(path.resolve('tools/ue/synthBin.js'), 'utf8');
+try {
 await build({
   entryPoints: [path.resolve(entry)], bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'warning',
   loader: { '.json': 'json' },
@@ -27,5 +28,5 @@ await build({
     },
   }],
 });
-try { execFileSync(process.execPath, [out, ...process.argv.slice(3)], { stdio: 'inherit', env: { ...process.env, AZR_REPO: process.cwd() } }); }
-finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+execFileSync(process.execPath, [out, ...process.argv.slice(3)], { stdio: 'inherit', env: { ...process.env, AZR_REPO: process.cwd() } });
+} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
