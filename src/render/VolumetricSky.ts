@@ -166,6 +166,16 @@ export const CLOUD_V2_U = { value: CLOUD_V2 ? 1 : 0 };
  *   V2SEL(舊, 新) 取代原本的 mix(舊, 新, uCloudV2)。v2 開著時結果和原本完全一樣
  */
 const V2_DEFS = `#define AZR_V2 ${CLOUD_V2 ? 1 : 0}\n#define V2SEL(a, b) ${CLOUD_V2 ? '(b)' : '(a)'}\n`;
+/**
+ * 47.21（導演：先修好雲底鋸齒）：第一關 10,000 ft 地平線下的雲底是一塊塊方塊。實拍讀出緩衝確認的原因：
+ *   鏡頭完全不動時，打到雲的格子的「移動量」仍有最多 15 個像素，大小＝約 0.5～0.9 m ÷ 雲前緣距離。three-clouds 用地心座標
+ *   （六百多萬公尺，單精度只分得出 0.5 m）算雲前緣的世界座標再投影，鏡頭在薄雲裡、前緣只有幾十公尺時誤差就放大成好幾個像素，
+ *   時間重建拿錯地方的歷史，把地平線上方的雲拖到下面。沒打到雲的那一支原廠本來就用鏡頭座標避開這個誤差，這裡讓打到雲的也用同一種算法。
+ *   只改移動量；雲的形狀、密度、光照沒動。?cloudvel=0 回到原本算法（比較用）
+ */
+export const CLOUD_VEL_U = { value: typeof location !== 'undefined' && /[?&]cloudvel=0(?:&|$)/.test(location.search) ? 0 : 1 };
+/** 47.21【提案】：近處薄雲的歷史柔化。x = 像素 × 公里（柔化半徑 = x ÷ 雲前緣距離），y = 半徑上限（像素） */
+export const CLOUD_SOFT_U = { value: new THREE.Vector2(0.17, 1.0) };
 /** 12-17 診斷（不給導演看）：?cloudscene=0 讓雲完全不被場景物體（海、地形）擋住，用來判斷遠方雲底的直線切口是不是場景深度造成的 */
 const CLOUD_SCENE_OFF = typeof location !== 'undefined' && /[?&]cloudscene=0(?:&|$)/.test(location.search);
 /**
@@ -930,6 +940,33 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   if (currentFrame) {`);
       } else console.warn('雲的時間累積修改：找不到目標程式碼');
     } catch (e) { console.warn('雲的時間累積修改失敗', e); }
+    // 47.21：移動量算準之後，近處薄雲的光線步進雜點就不再被錯誤的位移順便抹掉（實測顆粒 0.7% → 3.5%），雲會看起來一粒一粒。
+    //   改成明確的柔化：讀歷史時取四個對稱的小偏移平均，偏移量照原本誤差的大小（和雲前緣距離成反比、有上限），
+    //   跟這個像素不在同一個表面（天空／海／山）的不取 → 外觀維持原本的柔和，雲不會被拖過地平線
+    try {
+      const rm = clouds.cloudsPass.resolveMaterial, hk = 'vec4 getClosestFragment(const ivec2 coord) {';
+      if (this.nkResolve && rm.fragmentShader.includes(hk) && /nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/.test(rm.fragmentShader)) {
+        rm.fragmentShader = rm.fragmentShader.replace(/nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/g, 'azHist($1, lowResCoord)')
+          .replace('void temporalUpscale(', `vec4 azHist(const vec2 uv, const ivec2 cell) {
+  vec4 c = nkSafe(texture(colorHistoryBuffer, uv));
+  float r = min(uAzSoft.y, uAzSoft.x / max(getClosestFragment(cell).r, 1e-3));
+  if (uAzVelV < 0.5 || r < 0.01) return c;
+  float own = texture(depthBuffer, vUv).r; bool sky = own >= 1.0 - 1e-7; float ok = nkSceneKm();
+  vec2 px = r / vec2(textureSize(colorHistoryBuffer, 0));
+  vec4 sum = c; float n = 1.0;
+  for (int i = 0; i < 4; ++i) {
+    vec2 o = vec2(i < 2 ? -1.0 : 1.0, (i & 1) == 0 ? -1.0 : 1.0);
+    float d = texture(depthBuffer, vUv + o * max(px, 1.0 / vec2(textureSize(colorHistoryBuffer, 0)))).r; bool s = d >= 1.0 - 1e-7;
+    float k = s ? cameraFar * 0.001 : cameraNear * cameraFar / (cameraFar - (cameraFar - cameraNear) * d) * 0.001;
+    if (s != sky || (!sky && abs(log2(k / ok)) > 0.6)) continue;
+    sum += nkSafe(texture(colorHistoryBuffer, uv + o * px)); n += 1.0;
+  }
+  return sum / n;
+}
+void temporalUpscale(`).replace('uniform float varianceGamma;', 'uniform float varianceGamma;\nuniform float uAzVelV;\nuniform vec2 uAzSoft;');
+        rm.uniforms.uAzVelV = CLOUD_VEL_U; rm.uniforms.uAzSoft = CLOUD_SOFT_U; rm.needsUpdate = true;
+      } else console.warn('雲的歷史柔化：找不到目標程式碼');
+    } catch (e) { console.warn('雲的歷史柔化失敗', e); }
     // 46.89：沒有歷史的像素（畫面邊緣剛轉進來）不再露出 4×4 方格，見 CLOUD_EDGE_U
     try {
       const rm = clouds.cloudsPass.resolveMaterial;
@@ -1352,6 +1389,15 @@ void temporalUpscale(`);
     const lwB = `mix(textureLod(localWeatherTexture, uv * localWeatherRepeat + localWeatherOffset, dbMip(mipLevel)),
       textureLod(localWeatherTexture, mat2(0.416, -0.909, 0.909, 0.416) * (uv * localWeatherRepeat) * 0.83 + localWeatherOffset * 0.83 + vec2(0.31, 0.77), dbMip(mipLevel)),
       smoothstep(0.3, 0.7, textureLod(localWeatherTexture, mat2(-0.2, 0.98, -0.98, -0.2) * (uv * localWeatherRepeat) * 0.165 + vec2(0.66, 0.41), dbMip(mipLevel)).b)).LOCAL_WEATHER_CHANNELS`;
+    // 47.21：打到雲的移動量改用鏡頭座標算（見 CLOUD_VEL_U）
+    {
+      const m = clouds.cloudsPass && clouds.cloudsPass.currentMaterial, vA = 'vec4 prevClip = reprojectionMatrix * vec4(frontPositionWorld, 1.0);';
+      if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(vA) && m.fragmentShader.includes('uniform mat4 viewReprojectionMatrix;')) {
+        m.fragmentShader = m.fragmentShader.replace(vA, 'vec4 prevClip = uAzVelV > 0.5 ? viewReprojectionMatrix * vec4(normalize(vViewPosition) * frontDepth, 1.0) : reprojectionMatrix * vec4(frontPositionWorld, 1.0);')
+          .replace('uniform mat4 viewReprojectionMatrix;', 'uniform mat4 viewReprojectionMatrix;\nuniform float uAzVelV;');
+        m.uniforms.uAzVelV = CLOUD_VEL_U; m.needsUpdate = true;
+      } else console.warn('雲的移動量改用鏡頭座標：找不到目標程式碼');
+    }
     // 第 41.84 版：手機中遠距離少一塊雲的原因（推測，電腦重現不出來）：雲的距離圖是半精度浮點（最大約 65,504），
     //   距離用公尺存，65 公里外的雲在手機（Adreno）上溢位成無限大 → 時間重建挑「最近的鄰點」時挑不到、速度變成 0 →
     //   鏡頭一動歷史就對不上被丟掉，那一段只剩每幀 1/16 的稀疏樣本（4×4 的方塊、或幾乎透明）。電腦（D3D）溢位時夾在最大值，所以正常。
