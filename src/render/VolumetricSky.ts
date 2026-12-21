@@ -251,11 +251,12 @@ export function volTuneBase(id: string, k: VolTuneKey): number {
   const v = (VOL_WEATHER[id] || VOL_WEATHER.clear) as any;
   return typeof v[k] === 'number' ? v[k] : VOL_TUNE_DEFAULT[k];
 }
+// 47.22（導演 12-21：第三關多雲 14:30 雲裡的水平線，「去修好」）：晴天、多雲、黃昏也開 apPair（雲的大氣透視起點終點同一條查表射線，原本只有陰雨天開）
 // 第 43.27 版：使用者在「雲的光線」面板調好的數值寫進預設（晴天、黃昏濃度 0.1；多雲 0.2；陰雨濃度 0.43、散射 0.2、天空光 1.12；黃昏曝光 0.75）
 export const VOL_WEATHER: Record<string, VolWeather> = {
-  clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
-  cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
-  dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
+  clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48], apPair: 1 },
+  cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76], apPair: 1 },
+  dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63], apPair: 1 },
   storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1, cloudBend: 1, airFade: 1 },
 };
 
@@ -1860,7 +1861,7 @@ void temporalUpscale(`);
     { const q = /[?&]azfade=([\d.]+),([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // 12-19：?azfade=起,迄,k（d_h 比例、空氣倍數）調；?azfade=0 關（對照）
       const on = BEND_GEOM.uAzBend.value && !/[?&]azfade=0(?:&|$)/.test(location.search);
       BEND_GEOM.uAzFade.value.set(q ? +q[1] : 0.45, q ? +q[2] : 0.85, on ? Math.min(1, Math.max(0, w.airFade ?? 0)) : 0, q ? +q[3] : 0.72); }
-    { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 只有天氣參數能開（陰雨天），?azpair=0 關掉對照
+    { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 天氣參數開（47.22 起四種天氣都開），?azpair=0 關掉對照
       PAIR_ATM.uAzPair.value = on ? (BEND_GEOM.uAzBend.value ? 2 : 1) : 0; }      // 47.17：雲往下彎時大氣透視整條照球面射線（2），不彎時只把兩端對齊（1）
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;
