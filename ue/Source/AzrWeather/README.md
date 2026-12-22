@@ -362,7 +362,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - 著色器路徑拆成 `AzrWeatherShaders` 小模組是【提案】（理由見上），沒有在 UE 試過兩種做法。
 - 這一輪（審查修正）全部未實測：相機下方的星球、平地補償、逐樣本透射、地面反照率、遠景大氣 ×0.85、固定曝光、月亮白天不投影、截圖等待三項歸零與 PNG 完整檢查、HUD／面板的 GPU 警告、中文字預熱、`DefaultEngine.ini` 的 `r.VolumetricCloud.*` 設定（數值都是【提案】）。
 - 陰影追蹤 50 km、`ShadowMap.MaxResolution=2048` 等設定會讓雲的 GPU 時間變多多少未實測；照導演規則不降畫質，只在 HUD 警告。
-- 第六輪（2026-12-23）全部未實測：`SkySpectralFix`（天空光譜換算，`SkyAndAerialPerspectiveLuminanceFactor` 是否也作用到 Sky Atmosphere View Luminance 節點）、`SkyHazeDebug`、`CloudTracingHighKm`（高空時的時間、換模式那一格、低空是否逐像素不變）、`AZR_CLOUD_EXT_ONLY` 診斷材質。對照清單 `ue/docs/rog-round6-ab.md`。
+- 第六輪（2026-12-23）ROG 已實測，結果見 `ue/docs/web-to-ue-sky-mapping.md`「第六輪 ROG 實測」。還沒做：夜晚（固定曝光下全黑，網頁的夜空、月光還沒搬）。
 
 ## 下一輪（這一輪刻意沒做）
 

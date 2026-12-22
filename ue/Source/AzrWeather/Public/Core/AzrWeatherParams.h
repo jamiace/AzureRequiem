@@ -146,7 +146,7 @@ CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm = kDefaultP
  *   步長不變粗：UE 的步數＝min(96 × ViewSampleCountScale, ViewRaySampleMaxCount) × saturate(光線長 ÷ DistanceToSampleMaxCount)（ROG 讀 5.9 原始碼），
  *   三者一起乘 k＝高空距離 ÷ CloudTracingMaxKm：50 km 以內的光線步長和原本一樣，比較長的光線更細，300 km 的光線＝原本 150 km 的步長。代價：長光線的步數 × k。
  *   球殼（CloudLayerExtent 傳高空距離）只在雲海頂放不下時加厚：雲影圖與雲自身陰影是固定步數攤在球殼上，加厚會讓它們的步長變粗。
- *   天光擷取（反射）的雲步數沒有跟著乘（r.VolumetricCloud.ReflectionRaySampleMaxCount 另有 A/B），高空的反射裡遠雲較粗【未實測】。
+ *   天光擷取（反射）的雲步數也一起乘 k（和主畫面共用 DistanceToSampleMaxCount；第六輪 ROG 實拍：不乘的話換模式時海面倒影會跳一下）。
  */
 bool CloudTraceHigh(const Params& p, double camZM, bool wasHigh);
 double CloudTraceKm(const Params& p, bool high);

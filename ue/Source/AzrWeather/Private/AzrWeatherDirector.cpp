@@ -502,11 +502,6 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const int32 M = A.I(P::SkyLightCaptureTimeSlice);
 		ApplyCVarAB(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), M == 2 ? 1 : 0, M != 0, OrigTimeSlice);
 	}
-	if (Changed({P::CloudReflectionRayMax}))
-	{
-		const int32 M = A.I(P::CloudReflectionRayMax);
-		ApplyCVarAB(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"), FMath::Max(M, 1), M > 0, OrigReflRayMax);
-	}
 	// 天光擷取要不要包含雲（2026-12-22 第四輪：預設改回開＝UE 預設）：雲的天光走網頁天光表（CloudSkyIrradiance 1），不受這個開關影響；
 	//   開＝海面、地面的天光與反射有雲（雲的倒影）。CloudSkyIrradiance 0（UE 天光）時雲的 Emissive 天光才會讀到含雲的天光（見 AzrCloud.ush）
 	if (CloudComp && Changed({P::SkyLightCaptureClouds}))
@@ -589,7 +584,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
 			CloudComp->SetLayerHeight(F(L.heightKm));
 		}
-		if (bTraceModeChanged || Changed({P::CloudViewSamples, P::CloudShadowSamples, P::CloudReflectionSamples, P::CloudTracingMaxKm, P::CloudTracingHighKm,
+		if (bTraceModeChanged || Changed({P::CloudViewSamples, P::CloudShadowSamples, P::CloudReflectionSamples, P::CloudReflectionRayMax, P::CloudTracingMaxKm, P::CloudTracingHighKm,
 		                                  P::CloudTracingStartKm, P::CloudShadowTracingKm}))
 		{
 			// 高空：步數上限、到滿步數的距離、步數倍率一起乘 k，步長不變粗（見 AzrWeatherParams.h CloudTraceHigh）。k＝1 時還原原本的 CVar
@@ -601,7 +596,13 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			ApplyCVarFloatAB(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"), F(DistBase * SampleK), SampleK > 1.0001, OrigDistToSampleMax);
 			CloudComp->SetViewSampleCountScale(F(A[P::CloudViewSamples] * SampleK));
 			CloudComp->SetShadowViewSampleCountScale(F(A[P::CloudShadowSamples]));
-			CloudComp->SetReflectionViewSampleCountScale(F(A[P::CloudReflectionSamples]));
+			// 天光擷取（海面倒影）和主畫面共用 DistanceToSampleMaxCount（VolumetricCloudRendering.cpp:1782），步數要一起乘 k：
+			//   只改距離的話高空的倒影步長變粗一倍，換模式時海面倒影會跳一下（第六輪 ROG 實拍）
+			static IConsoleVariable* ReflCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"));
+			const int32 ReflM = A.I(P::CloudReflectionRayMax);
+			const int32 ReflBase = ReflM > 0 ? ReflM : (OrigReflRayMax >= 0 ? OrigReflRayMax : (ReflCVar ? ReflCVar->GetInt() : 80));
+			ApplyCVarAB(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"), FMath::RoundToInt(ReflBase * SampleK), ReflM > 0 || SampleK > 1.0001, OrigReflRayMax);
+			CloudComp->SetReflectionViewSampleCountScale(F(A[P::CloudReflectionSamples] * SampleK));
 			CloudComp->SetTracingMaxDistance(F(azrw::CloudTraceKm(A, bHigh)));
 			CloudComp->SetTracingStartMaxDistance(F(A[P::CloudTracingStartKm]));
 			CloudComp->SetShadowTracingDistance(F(A[P::CloudShadowTracingKm]));

@@ -1,5 +1,7 @@
 # ROG 第六輪 A/B 拍攝清單（2026-12-23）
 
+> **2026-12-23：ROG 已拍完**，結果在 `web-to-ue-sky-mapping.md`「第六輪 ROG 實測」。以下是拍之前的清單，原文保留。
+
 第六輪改的東西全部**未實測**（雲端沒有 UE，連編譯都沒做；C++、Python 只驗了數學）。拍法、`params`／`cvars`／`exec` 的寫法見 `rog-round4-ab.md` 第 0 節；
 可重現拍攝照第五輪（`-AzrAlign=192`、固定時間步、風 0、`"exposure": "fixed"`，見 `web-to-ue-sky-mapping.md`「第五輪 ROG 實測」）。一次只改一項、背景拍、不碰導演的 Chrome。
 
