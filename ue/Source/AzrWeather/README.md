@@ -231,7 +231,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudAbsorption` | 吸收係數（越大越灰暗） |  | 連續 | 0～1 | 0 | ✓ | ✓ | absorption 0 |
 | `CloudExposure` | 雲與天空曝光倍率 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | exp（晴 1、雨 0.7）：網頁整個畫面的曝光 EXPOSURE 10×exp → UE 曝光補償 ＋log2(exp) EV |
 | `CloudWebAmbient` | 雲的天光與地面反光照網頁算 | 開關 | 開關 | 0～1 | 1 |  | ✓ | 開＝takram clouds.frag 的天光（skyIrradiance/4π×skyGradient×skyLightScale，不夾 1）與地面反光移植成 Emissive，UE 內建天光 AO＝0；關＝UE 內建天光×AO（夾 0～1） |
-| `CloudMsContribution` | 多重散射：每階貢獻 |  | 連續 | 0～1 | 0.38【提案】 |  | ✓ | 【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%） |
+| `CloudMsContribution` | 多重散射：每階貢獻 |  | 連續 | 0～1 | 0.38【提案】 |  | ✓ | 【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%）。ROG 12-22 在舊天光（UE 內建天光未遮蔽）下看圖選過 0.6；改成網頁天光後要重新 A/B 0.38 對 0.6 |
 | `CloudMsOcclusion` | 多重散射：每階遮蔽 |  | 連續 | 0～1 | 0.204【提案】 |  | ✓ | 【提案】同上擬合（RMS 5.4%） |
 | `CloudMsEccentricity` | 多重散射：每階相位衰減 |  | 連續 | 0～1 | 0.5 |  | ✓ | 網頁 phase attenuation 0.5（clouds.frag approximateMultipleScattering） |
 
@@ -261,10 +261,10 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
 |---|---|---|---|---|---|---|---|---|
-| `CloudViewSamples` | 畫面取樣倍率 | 倍 | 連續 | 0.05～8 | 2【提案】 |  |  | UE 預設 1；【提案】2（畫質優先） |
+| `CloudViewSamples` | 畫面取樣倍率 | 倍 | 連續 | 0.05～32 | 21.35 |  |  | ROG 對照拍攝：引擎步數＝96×本值、上限 2048；2 倍只有 192 步，是雲面保麗龍顆粒的主因。21.35＝用滿 2048 步，再高沒有作用 |
 | `CloudShadowSamples` | 陰影取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
 | `CloudReflectionSamples` | 反射取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
-| `CloudTracingMaxKm` | 最遠追蹤距離 | km | 連續 | 1～1000 | 300 |  |  | maxRayDistance 300 km |
+| `CloudTracingMaxKm` | 最遠追蹤距離 | km | 連續 | 1～1000 | 150 |  |  | ROG 對照拍攝：300 km 時每步太長，地平線高度會切出一條橫線，150 km 消失；網頁 maxRayDistance 300 km |
 | `CloudTracingStartKm` | 追蹤起點最遠距離 | km | 連續 | 1～1000 | 350 |  |  | UE 預設 350 km |
 | `CloudShadowTracingKm` | 雲陰影追蹤距離 | km | 連續 | 1～100 | 50【提案】 |  |  | UE 預設 15 km；【提案】50 km：雲塔厚 12 km，斜陽時往太陽方向要走 40～60 km 才穿出雲層（網頁雲影圖蓋到雲層頂） |
 

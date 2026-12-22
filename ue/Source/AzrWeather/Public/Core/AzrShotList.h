@@ -4,7 +4,7 @@
 // {
 //   "out_dir": "D:/Azure_Unreal/ue_shots/auto",      // 選填；命令列 -AzrShotDir= 優先；都沒有用預設 D:/Azure_Unreal/ue_shots/
 //   "settle_frames": 120, "settle_seconds": 4,     // 選填：每張至少等幾格、幾秒讓雲與光線穩定【提案】預設 120 格且 4 秒
-//   "res": [1920, 1080],                           // 選填：視窗解析度（r.SetRes）
+//   "res": [1920, 1080],                           // 選填：算圖與截圖的解析度（視窗大小不變，用 -WinX／-WinY／-ResX／-ResY 放位置）
 //   "exposure": "fixed",                           // 選填：fixed＝固定 EV100（PostManualEV，預設；並排比較用）、auto＝面板的曝光設定
 //   "max_wait_seconds": 600,                       // 選填：每張等著色器編譯／PSO／貼圖串流最多幾秒【提案】預設 600
 //   "shots": [
@@ -17,12 +17,18 @@
 //       "cloud_time": 0,                           // 選填：雲的演變時鐘（秒），預設 0（每次拍的雲一樣）
 //       "ocean_time": 0,                           // 選填：海面時間（秒），預設 0（每次拍的浪一樣）
 //       "exposure": "auto",                        // 選填：這張自己的曝光模式
-//       "settle_frames": 200 }                     // 選填：這張自己的等待格數
+//       "settle_frames": 200,                     // 選填：這張自己的等待格數
+//       "params": { "CloudMsContribution": 0.5 },  // 選填：這張另外改的天氣參數（識別名；下一張自動還原）—— 對照實驗用
+//       "cvars": { "r.VolumetricRenderTarget.Mode": 3 }, // 選填：這張另外改的主控台變數（下一張自動還原）
+//       "per_sample_transmittance": 0,            // 選填：雲逐點大氣透射開／關（預設開）
+//       "seq_frames": 180,                        // 選填：靜態圖之後連續存幾格 JPG（<名>_seq/；搭配 -UseFixedTimeStep -FPS=60）
+//       "seq_speed": 200 }                        // 選填：連續存圖時往視線方向前進的速度（m/s，預設 0＝不動）
 //   ]
 // }
 // 特例："-AzrShots=bookmarks" ＝ 六個固定機位書籤各拍一張（晴、13:00）。
 #pragma once
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace azrw {
@@ -38,13 +44,18 @@ struct ShotSpec {
   double oceanTimeSec = 0;
   int settleFrames = -1;             // < 0：用清單的
   int fixedExposure = -1;            // < 0：用清單的；1 固定 EV100、0 面板設定
+  std::vector<std::pair<std::string, double>> params;   // 這張另外改的天氣參數（下一張還原）
+  std::vector<std::pair<std::string, double>> cvars;    // 這張另外改的主控台變數（下一張還原）
+  int perSampleTransmittance = -1;   // < 0：預設（開）
+  int seqFrames = 0;                 // 靜態圖之後連續存幾格
+  double seqSpeed = 0;               // 連續存圖時前進的速度（m/s）
 };
 
 struct ShotList {
   std::string outDir;                // 空：用預設
   int settleFrames = 120;            // 【提案】
   double settleSeconds = 4.0;        // 【提案】
-  int resX = 0, resY = 0;            // 0：不改
+  int resX = 0, resY = 0;            // 0：不改（算圖解析度，視窗不變）
   bool fixedExposure = true;         // 預設固定 EV100（自動截圖、並排比較）
   double maxWaitSeconds = 600.0;     // 【提案】著色器編譯等的等待上限（逾時照拍並記在 shots_result.json）
   std::vector<ShotSpec> shots;

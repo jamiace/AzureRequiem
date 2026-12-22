@@ -101,7 +101,7 @@
   X(CloudAbsorption, Cloud, Float, FW|FM, 0, 1, 0, 0.01,     "吸收係數（越大越灰暗）", "", "absorption 0") \
   X(CloudExposure,   Cloud, Float, FW|FM, 0, 2, 1, 0.01,     "雲與天空曝光倍率", "倍", "exp（晴 1、雨 0.7）：網頁整個畫面的曝光 EXPOSURE 10×exp → UE 曝光補償 ＋log2(exp) EV") \
   X(CloudWebAmbient, Cloud, Bool,  FM, 0, 1, 1, 1,            "雲的天光與地面反光照網頁算", "開關", "開＝takram clouds.frag 的天光（skyIrradiance/4π×skyGradient×skyLightScale，不夾 1）與地面反光移植成 Emissive，UE 內建天光 AO＝0；關＝UE 內建天光×AO（夾 0～1）") \
-  X(CloudMsContribution, Cloud, Float, FM|FP, 0, 1, 0.38, 0.001, "多重散射：每階貢獻", "", "【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%）") \
+  X(CloudMsContribution, Cloud, Float, FM|FP, 0, 1, 0.38, 0.001, "多重散射：每階貢獻", "", "【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%）。ROG 12-22 在舊天光（UE 內建天光未遮蔽）下看圖選過 0.6；改成網頁天光後要重新 A/B 0.38 對 0.6") \
   X(CloudMsOcclusion, Cloud, Float, FM|FP, 0, 1, 0.204, 0.001, "多重散射：每階遮蔽", "", "【提案】同上擬合（RMS 5.4%）") \
   X(CloudMsEccentricity, Cloud, Float, FM, 0, 1, 0.5, 0.01,  "多重散射：每階相位衰減", "", "網頁 phase attenuation 0.5（clouds.frag approximateMultipleScattering）") \
   /* ---------------- 高積雲與卷雲 ---------------- */ \
@@ -119,10 +119,10 @@
   X(CloudEvolution,  CloudWind, Float, FW|FM|FP, 0, 10, 1, 0.01, "雲的變化速度", "倍", "【提案】1＝真實時間") \
   X(CloudSeed,       CloudWind, Int,   FM, 0, 9999, 0, 1,       "雲的亂數種子", "", "回歸機位用固定種子（tools/regress-cams.json）") \
   /* ---------------- 雲的取樣品質（UE Volumetric Cloud 元件；不准用降畫質換效能） ---------------- */ \
-  X(CloudViewSamples,  CloudQuality, Float, FP, 0.05, 8, 2, 0.05, "畫面取樣倍率", "倍", "UE 預設 1；【提案】2（畫質優先）") \
+  X(CloudViewSamples,  CloudQuality, Float, 0, 0.05, 32, 21.35, 0.05, "畫面取樣倍率", "倍", "ROG 對照拍攝：引擎步數＝96×本值、上限 2048；2 倍只有 192 步，是雲面保麗龍顆粒的主因。21.35＝用滿 2048 步，再高沒有作用") \
   X(CloudShadowSamples,CloudQuality, Float, 0, 0.05, 8, 1, 0.05,  "陰影取樣倍率", "倍", "UE 預設 1") \
   X(CloudReflectionSamples, CloudQuality, Float, 0, 0.05, 8, 1, 0.05, "反射取樣倍率", "倍", "UE 預設 1") \
-  X(CloudTracingMaxKm, CloudQuality, Float, 0, 1, 1000, 300, 1,  "最遠追蹤距離", "km", "maxRayDistance 300 km") \
+  X(CloudTracingMaxKm, CloudQuality, Float, 0, 1, 1000, 150, 1,  "最遠追蹤距離", "km", "ROG 對照拍攝：300 km 時每步太長，地平線高度會切出一條橫線，150 km 消失；網頁 maxRayDistance 300 km") \
   X(CloudTracingStartKm, CloudQuality, Float, 0, 1, 1000, 350, 1,"追蹤起點最遠距離", "km", "UE 預設 350 km") \
   X(CloudShadowTracingKm, CloudQuality, Float, FP, 1, 100, 50, 0.1, "雲陰影追蹤距離", "km", "UE 預設 15 km；【提案】50 km：雲塔厚 12 km，斜陽時往太陽方向要走 40～60 km 才穿出雲層（網頁雲影圖蓋到雲層頂）") \
   /* ---------------- 天氣 ---------------- */ \

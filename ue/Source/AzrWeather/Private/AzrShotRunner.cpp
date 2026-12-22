@@ -23,6 +23,14 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
+#include "Async/Async.h"
+#include "Engine/GameViewportClient.h"
+#include "HAL/IConsoleManager.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
+#include "RHI.h"
+#include <atomic>
+#include "Slate/SceneViewport.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrShots, Log, All);
 
@@ -34,6 +42,7 @@ std::string ToUtf8(const FString& S)
 	return std::string(C.Get(), C.Length());
 }
 FString FromUtf8(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
+std::atomic<int32> GJpgPending{0};      // 還沒寫完的 JPG
 }  // namespace
 
 AAzrShotRunner::AAzrShotRunner()
@@ -74,16 +83,79 @@ bool AAzrShotRunner::InitFromCommandLine()
 	else OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto");
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
 	IFileManager::Get().MakeDirectory(*OutDir, true);
-	if (List.resX > 0 && List.resY > 0 && GEngine)
-		GEngine->Exec(GetWorld(), *FString::Printf(TEXT("r.SetRes %dx%dw"), List.resX, List.resY));
 	UE_LOG(LogAzrShots, Log, TEXT("自動截圖：%d 張 → %s"), static_cast<int32>(List.shots.size()), *OutDir);
 	SetActorTickEnabled(true);
 	return true;
 }
 
+void AAzrShotRunner::SetRenderSize(int32 X, int32 Y)
+{
+	FSceneViewport* V = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameViewport() : nullptr;
+	if (!V || X <= 0 || Y <= 0) return;
+	V->SetViewportSize(X, Y);
+	V->SetFixedViewportSize(X, Y);
+}
+
+void AAzrShotRunner::ApplyOverrides(const azrw::ShotSpec& S)
+{
+	for (const TPair<FString, FString>& C : SavedCvars)
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*C.Key)) V->Set(*C.Value, ECVF_SetByConsole);
+	SavedCvars.Reset();
+	for (const auto& C : S.cvars)
+	{
+		const FString Name = FromUtf8(C.first);
+		IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*Name);
+		if (!V) { UE_LOG(LogAzrShots, Error, TEXT("沒有主控台變數 %s"), *Name); continue; }
+		SavedCvars.Add(Name, V->GetString());
+		V->Set(*FString::SanitizeFloat(C.second, 0), ECVF_SetByConsole);
+		UE_LOG(LogAzrShots, Log, TEXT("%s：%s → %s（原值 %s）"), *FromUtf8(S.name), *Name, *V->GetString(), *SavedCvars[Name]);
+	}
+	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))
+	{
+		if (bParamsDirty) Dir->ResetToDefaults();
+		bParamsDirty = !S.params.empty();
+		Dir->SetCloudPerSampleTransmittance(S.perSampleTransmittance != 0);
+	}
+}
+
+void AAzrShotRunner::RequestJpg(const FString& Path)
+{
+	if (!JpgHandle.IsValid())
+	{
+		JpgHandle = UGameViewportClient::OnScreenshotCaptured().AddLambda([this](int32 W, int32 H, const TArray<FColor>& Px)
+		{
+			TArray<FColor> Copy = Px;
+			++GJpgPending;
+			Async(EAsyncExecution::ThreadPool, [Copy = MoveTemp(Copy), W, H, File = CurrentPath]()
+			{
+				TArray64<uint8> Out;
+				if (FImageUtils::CompressImage(Out, TEXT("jpg"), FImageView(Copy.GetData(), W, H), 95)) FFileHelper::SaveArrayToFile(Out, *File);
+				--GJpgPending;
+			});
+		});
+	}
+	CurrentPath = Path;
+	FScreenshotRequest::RequestScreenshot(Path, false, false);
+}
+
+void AAzrShotRunner::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (JpgHandle.IsValid()) UGameViewportClient::OnScreenshotCaptured().Remove(JpgHandle);
+	Super::EndPlay(Reason);
+}
+
+void AAzrShotRunner::NextShot()
+{
+	Index++;
+	Stage = EStage::Start;
+}
+
 void AAzrShotRunner::BeginShot()
 {
 	const azrw::ShotSpec& S = List.shots[Index];
+	if (Index == 0) SetRenderSize(List.resX, List.resY);
+	ApplyOverrides(S);
+	GpuMsSum = 0; GpuMsCount = 0;
 	AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	AAzrDronePawn* Pawn = PC ? Cast<AAzrDronePawn>(PC->GetPawn()) : nullptr;
@@ -106,6 +178,12 @@ void AAzrShotRunner::BeginShot()
 		const bool bFixed = S.fixedExposure >= 0 ? S.fixedExposure == 1 : List.fixedExposure;
 		if (bFixed && Dir->Applied().I(azrw::P::PostExposureMode) == 0) Dir->SetParam(azrw::P::PostExposureMode, 1.0);      // 2（網頁）本來就是固定的
 		Dir->SetCloudClock(S.cloudTimeSec, true);
+		for (const auto& C : S.params)
+		{
+			const int I = azrw::FindParam(C.first);
+			if (I < 0) { UE_LOG(LogAzrShots, Error, TEXT("沒有參數 %s"), *FromUtf8(C.first)); }
+			else Dir->SetParam(static_cast<azrw::P>(I), C.second);
+		}
 	}
 	// 海面時間固定（每次拍的浪一樣）
 	for (TActorIterator<AAzrOceanActor> It(GetWorld()); It; ++It) It->SetOceanTime(S.oceanTimeSec, true);
@@ -180,6 +258,7 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 			}
 			const int32 Need = S.settleFrames >= 0 ? S.settleFrames : List.settleFrames;
 			++Frames;
+			if (ReadyFrames > 5) { GpuMsSum += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()); ++GpuMsCount; }
 			// 著色器編譯、PSO 預編譯、貼圖串流都做完才算準備好；做完之後再等 kAfterReadyFrames 格（新編好的材質、天光即時擷取要幾格才到位）【提案】
 			constexpr int32 kAfterReadyFrames = 30;
 			int32 Sh = 0, Pso = 0, Str = 0;
@@ -219,15 +298,39 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 			Results.Add(FString::Printf(
 				TEXT("    { \"name\": \"%s\", \"file\": \"%s\", \"ok\": %s, \"bytes\": %lld, \"settle_frames\": %d, \"wait_total_s\": %.2f, ")
 				TEXT("\"ready_after_s\": %.2f, \"write_s\": %.2f, \"shaders_pending_at_start\": %d, \"pso_pending_at_start\": %d, ")
-				TEXT("\"streaming_pending_at_start\": %d, \"wait_timed_out\": %s, \"exposure_fixed\": %s, \"ocean_time\": %g, \"cloud_time\": %g }"),
+				TEXT("\"streaming_pending_at_start\": %d, \"wait_timed_out\": %s, \"exposure_fixed\": %s, \"ocean_time\": %g, \"cloud_time\": %g, \"gpu_ms\": %.2f }"),
 				*FromUtf8(azrw::json::Escape(S.name)), *FromUtf8(azrw::json::Escape(ToUtf8(CurrentPath))), bDone && !bWaitTimedOut ? TEXT("true") : TEXT("false"),
 				static_cast<long long>(FMath::Max<int64>(LastFileSize, 0)), SettleFramesDone, CaptureAt - ShotStart, ReadyAt > 0 ? ReadyAt - ShotStart : -1.0,
 				Now - CaptureAt, ShadersAtStart, PsoAtStart, StreamingAtStart, bWaitTimedOut ? TEXT("true") : TEXT("false"),
-				A && A->I(azrw::P::PostExposureMode) >= 1 ? TEXT("true") : TEXT("false"), S.oceanTimeSec, S.cloudTimeSec));
-			Index++;
-			Stage = EStage::Start;
+				A && A->I(azrw::P::PostExposureMode) >= 1 ? TEXT("true") : TEXT("false"), S.oceanTimeSec, S.cloudTimeSec, GpuMsCount > 0 ? GpuMsSum / GpuMsCount : 0.0));
+			if (S.seqFrames > 0)
+			{
+				SeqFrame = 0;
+				Stage = EStage::Sequence;
+				return;
+			}
+			NextShot();
 			return;
 		}
+		case EStage::Sequence:
+		{
+			const azrw::ShotSpec& S = List.shots[Index];
+			if (GJpgPending > 24) return;      // 寫檔跟不上就等（固定時間步長，畫面內容不受影響；時間性的歷史會多疊幾格）
+			if (SeqFrame >= S.seqFrames) { StageStart = Now; Stage = EStage::SequenceFlush; return; }
+			if (S.seqSpeed != 0)
+			{
+				const double D = S.seqSpeed * (SeqFrame + 1) / 60.0, Yaw = FMath::DegreesToRadians(S.yawDeg), Pitch = FMath::DegreesToRadians(S.pitchDeg);
+				if (AAzrDronePawn* Pawn = FindDrone())
+					Pawn->Teleport(S.posM[0] + D * FMath::Cos(Pitch) * FMath::Cos(Yaw), S.posM[1] + D * FMath::Cos(Pitch) * FMath::Sin(Yaw), S.posM[2] + D * FMath::Sin(Pitch), S.yawDeg, S.pitchDeg);
+			}
+			RequestJpg(FPaths::Combine(OutDir, FromUtf8(S.name) + TEXT("_seq"), FString::Printf(TEXT("%04d.jpg"), SeqFrame++)));
+			return;
+		}
+		case EStage::SequenceFlush:
+			if (FScreenshotRequest::IsScreenshotRequested() || GJpgPending > 0) return;
+			if (JpgHandle.IsValid()) { UGameViewportClient::OnScreenshotCaptured().Remove(JpgHandle); JpgHandle.Reset(); }
+			NextShot();
+			return;
 		case EStage::FlySettle:
 		case EStage::Fly:
 		case EStage::FlyFlush:
@@ -298,6 +401,10 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 			APlayerController* PC = GetWorld()->GetFirstPlayerController();
 			if (PC && PC->GetHUD()) PC->GetHUD()->bShowHUD = false;
 			StageStart = Now;
+			int32 RX = 0, RY = 0;
+			FParse::Value(FCommandLine::Get(), TEXT("AzrRenderX="), RX);
+			FParse::Value(FCommandLine::Get(), TEXT("AzrRenderY="), RY);
+			SetRenderSize(RX, RY);
 		}
 		PlaceFly(0.0);
 		if (Frames < 240 || Now - StageStart < 6.0) return;      // 起飛前讓曝光、雲的歷史穩定
@@ -308,12 +415,13 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 	}
 	if (Stage == EStage::Fly)
 	{
+		if (bFlyDump && GJpgPending > 24) return;
 		FlyTime += DeltaSeconds;
 		PlaceFly(FlyTime);
 		FlyCsv += FString::Printf(TEXT("%d,%.4f,%.0f,%.3f\n"), Frames, FlyTime,
 		                          FMath::Lerp(FlyArgs[0], FlyArgs[1], FMath::Clamp(FlyTime / FlyArgs[2], 0.0, 1.0)), (Now - FlyLastReal) * 1000.0);
 		FlyLastReal = Now;
-		if (bFlyDump) FScreenshotRequest::RequestScreenshot(FPaths::Combine(OutDir, FString::Printf(TEXT("fly_%05d.png"), Frames)), false, false);
+		if (bFlyDump) RequestJpg(FPaths::Combine(OutDir, FString::Printf(TEXT("fly_%05d.jpg"), Frames)));
 		Frames++;
 		if (FlyTime < FlyArgs[2]) return;
 		FFileHelper::SaveStringToFile(FlyCsv, *FPaths::Combine(OutDir, TEXT("fly_frames.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
@@ -322,7 +430,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		Stage = EStage::FlyFlush;
 		return;
 	}
-	if (Now - StageStart < 3.0) return;      // 等最後幾張截圖寫完
+	if (Now - StageStart < 3.0 || GJpgPending > 0) return;      // 等最後幾張截圖寫完
 	Stage = EStage::Done;
 	FPlatformMisc::RequestExit(false, TEXT("AzrFly"));
 }

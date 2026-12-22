@@ -134,7 +134,7 @@ VAO_SETTINGS = [
     ("const_phase_g2", -0.25),
     ("const_phase_blend", 0.58),
     ("multi_scattering_approximation_octave_count", 2),      # UE 最多 2（網頁 8 個八度）
-    ("const_multi_scattering_contribution", 0.38),
+    ("const_multi_scattering_contribution", 0.6),
     ("const_multi_scattering_occlusion", 0.204),
     ("const_multi_scattering_eccentricity", 0.5),
     ("ray_march_volume_shadow", True),
@@ -149,8 +149,8 @@ VAO_SETTINGS = [
 #   平面世界：雲的高度用世界 Z，但 UE 的雲層是繞著星球的球殼，距離 d 處平面上高度 h 的點在球殼裡的高度是 h＋d²／2R。
 #   雲層頂要多留 d²／2R 才不會把遠處雲頂切掉【提案】d＝200 km → 3.1 km（見 README「平面與 UE 的球殼」）
 EARTH_R_KM = 6360.0
-CLOUD_TRACING_MAX_KM = 300.0      # 網頁 maxRayDistance 300 km
-FLAT_MARGIN_DIST_KM = CLOUD_TRACING_MAX_KM      # 和導演程式 CloudLayerExtent 相同：d＝追蹤距離 → 300²／(2×6360)＝7.08 km
+CLOUD_TRACING_MAX_KM = 150.0      # 和總表 CloudTracingMaxKm 相同（2026-12-22 ROG 對照拍攝選定；網頁 maxRayDistance 300 km）
+FLAT_MARGIN_DIST_KM = CLOUD_TRACING_MAX_KM      # 和導演程式 CloudLayerExtent 相同：d＝追蹤距離 → 150²／(2×6360)＝1.77 km
 CLOUD_SHADOW_TRACING_KM = 50.0    # 【提案】和總表 CloudShadowTracingKm 預設相同
 
 

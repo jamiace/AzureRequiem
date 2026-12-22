@@ -105,7 +105,7 @@ UE 這邊的入口函式：
 | `CLOUD_EXTINCTION_SCALE` | 1 | UE 的 Extinction 單位**未實測**。若第一次看到雲時太淡或太濃，只改這個數字 |
 | Phase G／G2／Blend | 0.84／−0.25／0.58 | 網頁的散射異向性【提案：光線最後由導演調】 |
 | 多重散射八度 | 2 | UE 最多 2；網頁是 8 |
-| 多重散射 貢獻／遮蔽／相位衰減 | 0.38／0.204／0.5【提案】 | MPC `CloudMsContribution`／`CloudMsOcclusion`／`CloudMsEccentricity`，接到節點輸入（接不上時用這組固定值）。擬合方法見下 |
+| 多重散射 貢獻／遮蔽／相位衰減 | 0.6／0.204／0.5（0.6 為 ROG 對照拍攝選定，2026-12-22） | MPC `CloudMsContribution`／`CloudMsOcclusion`／`CloudMsEccentricity`，接到節點輸入（接不上時用這組固定值）。擬合方法見下 |
 | Ray March Volume Shadow | 開 | 雲的自身陰影用 ray march |
 | Ground Contribution | **關**（2026-12-22） | 網頁的地面反光移植成 Emissive（算法見 `AzrCloud_UE_WebAmbient`），UE 內建的關掉免得算兩次 |
 | Gray Scale Material | **關**（2026-12-22） | Emissive 是彩色（天光偏藍），灰階模式下 UE 會不會保留彩色 Emissive 未實測，關掉保證對 |
@@ -164,7 +164,7 @@ UE 的雲層是繞著星球的球殼，我們的高度卻用平面的世界 Z。
 | 200 km | 3.1 km |
 | 300 km | 7.1 km |
 
-- 已和 C++ 對齊：腳本與導演程式 `CloudLayerExtent` 都用 d＝追蹤最遠距離（預設 300 km）→ 7.08 km；導演程式隨 `CloudTracingMaxKm` 即時重算。
+- 已和 C++ 對齊：腳本與導演程式 `CloudLayerExtent` 都用 d＝追蹤最遠距離（預設 150 km）→ 1.77 km；導演程式隨 `CloudTracingMaxKm` 即時重算。
 - 另外，導演程式每格把 Sky Atmosphere 的星球中心放在相機正下方（`PlanetCenterAtComponentTransform`），所以「d」永遠是從相機量起，飛多遠都一樣。
 
 ## 4. 怎麼跑
@@ -271,7 +271,7 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 7.2 AO：UE 是否把 Ambient Occlusion 夾在 0～1；舊做法先自己夾（雨天 CloudSkyLight 1.12 時 1.52 會變 1）。2026-12-22 起預設改走 Emissive，不夾。
 7.2.1 Emissive：體積雲材質的 Emissive 是否當「每公尺的光源項」和日光一起積分（Emissive＝消光×反照率×入射亮度是照這個假設）；若 UE 是別的定義（例如再乘一次消光或步長），雲的暗面會整片太亮或太暗，ROG 第一次看就看得出來。`MaterialExpressionSkyLightEnvMapSample` 在 Volume domain 是否可用。
 7.2.2 `M_AzrWebTonemap`：`BL_REPLACING_TONEMAPPER`、`PostProcessInput0` 是否已乘預曝光（材質乘 `View.OneOverPreExposure`）、`EyeAdaptation` 節點、輸出要不要自己做 sRGB（這裡做）。畫面若整片太亮／太暗或發白，先看這三項。
-7.3 `r.VolumetricCloud.*`（`ue/Config/DefaultEngine.ini` 的 [SystemSettings]）：ViewRaySampleMaxCount 2048、SampleMinCount 16、DistanceToSampleMaxCount 50、ReflectionRaySampleMaxCount 160、Shadow.ViewRaySampleMaxCount 256、Shadow.ReflectionRaySampleMaxCount 64、ShadowMap.MaxResolution 2048、ShadowMap.RaySampleMaxCount 256，全部【提案】：只放寬上限讓 300 km 追蹤與 50 km 陰影的取樣夠，不降任何設定；取樣步長怎麼算、GPU 時間增加多少未實測。
+7.3 `r.VolumetricCloud.*`（`ue/Config/DefaultEngine.ini` 的 [SystemSettings]）：ViewRaySampleMaxCount 2048、SampleMinCount 16、DistanceToSampleMaxCount 50、ReflectionRaySampleMaxCount 160、Shadow.ViewRaySampleMaxCount 256、Shadow.ReflectionRaySampleMaxCount 64、ShadowMap.MaxResolution 2048、ShadowMap.RaySampleMaxCount 256、StepSizeOnZeroConservativeDensity 2。2026-12-22 ROG 對照拍攝：畫面最多步數＝min(96×CloudViewSamples, ViewRaySampleMaxCount)，只調高上限沒有作用（CloudViewSamples 2 倍時仍是 192 步，和引擎預設看不出差別）；CloudViewSamples 改 21.35 才真的用到 2,048 步。空處跳步 4 會在雲緣留下橫條紋，2 看不出差別。
 8. TGA 匯入後的壓縮格式（TC_VectorDisplacementmap = BGRA8 不失真）、灰階切片圖用 TC_Grayscale（G8），以及 never_stream 是否生效。
 9. 腳本裡的 `EditorLoadingAndSavingUtils.new_blank_map`／`save_map`、各元件屬性名稱：
    - `atmosphere_sun_light_index`
