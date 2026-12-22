@@ -81,6 +81,8 @@ bool AAzrShotRunner::InitFromCommandLine()
 	if (FParse::Value(FCommandLine::Get(), TEXT("AzrShotDir="), Dir)) OutDir = Dir;
 	else if (!List.outDir.empty()) OutDir = FromUtf8(List.outDir);
 	else OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto");
+	FParse::Value(FCommandLine::Get(), TEXT("AzrAlign="), AlignFrames);
+	FParse::Value(FCommandLine::Get(), TEXT("AzrAlignHold="), AlignHold);
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
 	IFileManager::Get().MakeDirectory(*OutDir, true);
 	UE_LOG(LogAzrShots, Log, TEXT("自動截圖：%d 張 → %s"), static_cast<int32>(List.shots.size()), *OutDir);
@@ -201,6 +203,7 @@ void AAzrShotRunner::BeginShot()
 	ShotStart = StageStart;
 	ReadyAt = CaptureAt = 0;
 	ReadyFrames = 0;
+	AlignCount = -1;
 	bWaitTimedOut = false;
 	LastFileSize = -1;
 	PendingWork(ShadersAtStart, PsoAtStart, StreamingAtStart);
@@ -277,6 +280,18 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 			{
 				bWaitTimedOut = true;
 				UE_LOG(LogAzrShots, Warning, TEXT("等待逾時（%.0f 秒）：著色器 %d、PSO %d、串流 %d 還沒做完，照樣拍：%s"), List.maxWaitSeconds, Sh, Pso, Str, *FromUtf8(S.name));
+			}
+			if (AlignFrames > 0 && !bTimeout)
+			{
+				if (AlignCount < 0)
+				{
+					if (GFrameCounter % static_cast<uint64>(AlignFrames) != 0) return;
+					APlayerController* PC = GetWorld()->GetFirstPlayerController();
+					if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+					AlignCount = 0;
+					return;
+				}
+				if (++AlignCount < AlignHold) return;
 			}
 			SettleFramesDone = Frames;
 			// 清單的 exec：穩定之後、拍之前執行一次（例如 profilegpu：這一格的顯示卡分項時間寫進記錄檔）

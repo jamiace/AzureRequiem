@@ -107,10 +107,17 @@ double WebHazeFogDensity(double haze, double coverage)
   return 3e-4 * std::max(0.0, haze) * mod / kLn2;
 }
 double WebHazeFogHeightFalloff() { return 0.01 / kLn2; }
+double WebHazeCutoff(double haze, double coverage, double camHeightM)
+{
+  const double m = std::min(1.0, std::max(0.0, (coverage - 0.2) / 0.2));
+  const double d = m * 3e-5 * haze * std::exp(-std::max(0.0, camHeightM) * 1e-3);
+  const double t = std::min(1.0, std::max(0.0, (d - 1e-7) / 1e-7));
+  return t * t * (3 - 2 * t);
+}
 double WebHazeAlbedo() { return 0.9 / (0.5 + 0.9); }
 double WebPhaseMeanCosine(double g1, double g2, double mix) { return (1.0 - mix) * g1 + mix * g2; }
 
-FogInscatterUE WebHazeFogInscatter(const Rgb& sun, double skyLightScale, double g1, double g2, double mix)
+FogInscatterUE WebHazeFogInscatter(const Rgb& sun, double skyLightScale, double g1, double g2, double mix, const Rgb* sky)
 {
   FogInscatterUE o;
   const double a = WebHazeAlbedo();
@@ -122,6 +129,12 @@ FogInscatterUE WebHazeFogInscatter(const Rgb& sun, double skyLightScale, double 
   o.directional = {sun.r * kd, sun.g * kd, sun.b * kd};
   o.isotropic = {sun.r * ki, sun.g * ki, sun.b * ki};
   o.skyAmbientScale = a * skyLightScale / 4.0;
+  if (sky)
+  {
+    const double ks = a * skyLightScale / (4.0 * kPi);      // 網頁：skyIrradiance × 1/(4π) × skyLightScale × 反照率
+    o.isotropic = {o.isotropic.r + sky->r * ks, o.isotropic.g + sky->g * ks, o.isotropic.b + sky->b * ks};
+    o.skyAmbientScale = 0.0;
+  }
   return o;
 }
 
@@ -131,5 +144,26 @@ double WebFixedEV100(double sunTopLux)
   return std::log2(S / 10.0);
 }
 double WebExposureBiasEV(double cloudExposure) { return std::log2(std::max(1e-3, cloudExposure)); }
+
+WebLook WebLookInputs(double el, double storm)
+{
+  const auto C = [](double x) { return std::min(1.0, std::max(0.0, x)); };
+  const double st = C(storm), golden = C((20 - el) / 16) * C((el + 7) / 7) * (1 - st * 0.85), night = C((-2 - el) / 9);
+  static const double S0[4] = {0.96, 1.0, 1.05, 1.14}, H0[4] = {1.05, 1.01, 0.94, 1.16};
+  static const double SG[4] = {0.86, 0.86, 1.10, 1.22}, HG[4] = {1.30, 1.00, 0.66, 1.28};
+  static const double SS[4] = {0.90, 0.98, 1.05, 1.24}, HS[4] = {0.94, 1.00, 1.05, 0.66};
+  static const double SN[4] = {0.76, 0.90, 1.20, 1.12}, HN[4] = {0.90, 0.98, 1.12, 0.80};
+  WebLook L;
+  for (int i = 0; i < 4; i++)
+  {
+    double s = S0[i], h = H0[i];
+    s += (SG[i] - s) * golden; h += (HG[i] - h) * golden;
+    s += (SS[i] - s) * st;     h += (HS[i] - h) * st;
+    s += (SN[i] - s) * night;  h += (HN[i] - h) * night;
+    L.s[i] = s; L.h[i] = h;
+  }
+  L.vignette = 0.22 + st * 0.08 + night * 0.08;
+  return L;
+}
 
 }  // namespace azrw

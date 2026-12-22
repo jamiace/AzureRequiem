@@ -64,7 +64,7 @@
   X(SkyAerial,       Atmos, Float, FW, 0, 3, 0.28, 0.01,     "遠景大氣透視", "倍", "aerial（晴 0.28、多雲 0.42、雨 0.6）＝網頁單位。導演程式換算 UE AerialPerspectiveViewDistanceScale＝值×0.85（網頁 aerialGain＝aerial×0.85，一階相同；推導見 README）【提案，未實測，要並排校正】") \
   X(SkyAerialMode,   Atmos, Enum,  FP, 0, 2, 2, 1,         "雲的大氣透視做法", "", "網頁：雲吃整份大氣透視（clouds.frag applyAerialPerspective，不乘 aerialGain），場景只吃 aerial×0.85（VolumetricSky.ts:644、1887；晴 0.238）。UE 的 AerialPerspectiveViewDistanceScale 整個畫面共用：0＝第三輪（雲與場景都 aerial×0.85，雲的大氣透視比網頁少）；1＝模式 A（全畫面 1：雲＝網頁，場景比網頁濃，材質無法扣回）；2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁，雲材質自己補上 s·d→d 那一段，見 AzrCloud.ush AzrCloud_UE_AerialSeg；材質接不上大氣透視節點時等於 0）") \
   X(SkyDistHaze,     Atmos, Bool,  0, 0, 1, 1, 1,           "遠景薄霧（場景）", "開關", "網頁 DIST_HAZE（VolumetricSky.ts:57–82，第 45.28 版）：k 11.4×haze/0.4、最多 37.5%、飽和度 ×1.9、亮度往天空抬 45%，顏色＝同方位地平線上 2° 的天空色；只畫在海面與島（不畫雲）。UE 做法見 ue/Shaders/AzrHaze.ush（光學厚度用平面大氣解析積分、天空色用 UE 大氣的天空亮度節點，近似見該檔）") \
-  X(SkyHazeMode,     Atmos, Enum,  FP, 0, 1, 0, 1,          "takram 薄霧的做法", "", "網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。【提案】預設 0，等 ROG 確認") \
+  X(SkyHazeMode,     Atmos, Enum,  0, 0, 1, 0, 1,          "takram 薄霧的做法", "", "網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。第五輪 ROG 實拍：1 讀不到雲的距離，會把海面遠處的霧蓋在雲上、在地平線切出橫線 → 預設 0；高空的淡褐線改由網頁的密度門檻（WebHazeCutoff）解決") \
   X(SkyAerialLinearFix, Atmos, Bool, FM|FP, 0, 1, 0, 1,     "場景大氣透視照網頁的線性混合", "開關", "網頁場景：L·mix(1, T, g)＋S·g（VolumetricSky.ts:644，g＝aerial×0.85）；UE：L·T^s＋S(s)。開＝海面、島材質補償成網頁的式子（AzrHaze.ush AzrHaze_UE_MulFix／AddFix；海水本體的顏色乘不到）。【提案】預設關，等 ROG 確認") \
   X(SkyHeightFogContribution, Atmos, Float, 0, 0, 1, 1, 0.01, "高度霧參與大氣", "", "UE 預設 1") \
   X(SkyGroundAlbedo, Atmos, Float, 0, 0, 1, 0.1, 0.01,       "大氣的地面反照率", "", "three-atmosphere ground_albedo 0.1（UE 預設約 0.4）") \
@@ -170,11 +170,13 @@
   X(PostAdaptUp,     Post, Float, 0, 0.02, 20, 3, 0.01,       "變亮適應速度", "", "UE 預設 3") \
   X(PostAdaptDown,   Post, Float, 0, 0.02, 20, 1, 0.01,       "變暗適應速度", "", "UE 預設 1") \
   X(PostWebTonemap,  Post, Bool,  0, 0, 1, 1, 1,             "色調映射照網頁（PBR Neutral）", "開關", "網頁 ExposeToneEffect：Khronos PBR Neutral（0.76／0.15）→ sRGB；UE 用後製材質 M_AzrWebTonemap 取代 UE 的色調映射（Bloom、調色、白平衡在取代後不作用）。關＝UE 的 Filmic") \
+  X(PostWebLook,     Post, Bool,  0, 0, 1, 1, 1,             "網頁的電影調色與暗角", "開關", "網頁 PostFX.ts setLook（main.ts:2540；畫質低以外都開）：色調映射、sRGB 之後做飽和度（白天 1.16）、陰影／亮部分色、對比（1.14，支點 0.42）、暗角（0.22）；依太陽仰角混晨昏、夜晚，依 PostWebStorm 混陰雨。要 PostWebTonemap 開") \
+  X(PostWebStorm,    Post, Float, 0, 0, 1, 0, 0.01,          "電影調色的陰雨份量", "", "網頁 cgStorm（WorldView.ts:2273）：晴 0、多雲 0.45、雨 1；陰 0.7、霧 0.3 是【提案】（網頁沒有這兩種天氣）") \
   X(PostBloom,       Post, Float, 0, 0, 8, 0, 0.005,          "Bloom 強度", "", "網頁沒有 bloom → 0（UE 預設 0.675）") \
   X(PostBloomThreshold, Post, Float, 0, -1, 8, -1, 0.01,      "Bloom 門檻", "", "UE 預設 −1（不設門檻）") \
   X(PostLensFlare,   Post, Float, 0, 0, 8, 0, 0.01,           "鏡頭光暈強度", "", "網頁沒有鏡頭光暈 → 0（UE 預設 1）") \
   X(PostLensFlareThreshold, Post, Float, 0, 0, 64, 8, 0.1,    "鏡頭光暈門檻", "", "UE 預設 8") \
-  X(PostVignette,    Post, Float, 0, 0, 1, 0, 0.01,           "暗角", "", "網頁沒有暗角 → 0（UE 預設 0.4）") \
+  X(PostVignette,    Post, Float, 0, 0, 1, 0, 0.01,           "暗角", "", "UE 自己的暗角：0（色調映射換成網頁的之後不作用；網頁的暗角在 PostWebLook）") \
   X(PostSaturation,  Post, Float, 0, 0, 2, 1, 0.01,           "飽和度", "倍", "UE 預設 1") \
   X(PostContrast,    Post, Float, 0, 0, 2, 1, 0.01,           "對比", "倍", "UE 預設 1") \
   X(PostGamma,       Post, Float, 0, 0.2, 3, 1, 0.01,         "Gamma", "", "UE 預設 1") \

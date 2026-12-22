@@ -57,6 +57,9 @@ private:
 	// 這一張的等待紀錄（寫進 shots_result.json）
 	double ShotStart = 0, ReadyAt = 0, CaptureAt = 0;
 	int32 SettleFramesDone = 0, ShadersAtStart = 0, PsoAtStart = 0, StreamingAtStart = 0, ReadyFrames = 0;
+	int32 AlignFrames = 0;       // -AzrAlign=N：可重現拍攝。穩定後等到格數是 N 的倍數才清掉畫面歷史，再固定 AlignHold 格後拍（抖動、雜訊的相位每次一樣）；0＝關
+	int32 AlignHold = 128;       // -AzrAlignHold=
+	int32 AlignCount = -1;       // ≥ 0：對齊之後過了幾格
 	bool bWaitTimedOut = false;
 	int64 LastFileSize = -1;
 

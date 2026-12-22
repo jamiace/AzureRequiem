@@ -263,22 +263,16 @@ def haze_nodes(g, wp, cam, camrel):
     else:
         note.append("大氣透視＝Sky Atmosphere Aerial Perspective")
     # 第五輪 SkyAerialLinearFix（AzrHaze.ush AzrHaze_UE_MulFix／AddFix）：關＝和第四輪的 AzrHaze_UE_Mul／Add 逐位元相同。
-    #   開＝把 UE 的 L·T^s＋S(s) 補成網頁的 L·mix(1, T, g)＋S·g；要扣掉多出來的散射光時 Emissive 是負的 → 材質要允許負的 Emissive
+    #   開＝把 UE 的 L·T^s＋S(s) 補成網頁的 L·mix(1, T, g)＋S·g；要扣掉多出來的散射光時 Emissive 是負的，受光材質做不到 → 夾 0（只修正透射那一半）
+    #   UE 5.9（MaterialShared.cpp:6676）：受光材質開「允許負的 Emissive」是編譯錯誤（只有 Unlit 可以），整個材質會變成預設材質 → 一律關
     allow_neg = 0.0
     for prop in ("allow_negative_emissive_color", "b_allow_negative_emissive_color"):
         try:
-            g.mat.get_editor_property(prop)
+            if g.mat.get_editor_property(prop):
+                setp(g.mat, prop, False)
         except Exception:
             continue
-        try:
-            setp(g.mat, prop, True)
-            allow_neg = 1.0 if g.mat.get_editor_property(prop) else 0.0
-        except Exception:
-            pass
         break
-    if allow_neg == 0.0:
-        fail("材質沒有「允許負的 Emissive」屬性：SkyAerialLinearFix 開時只修正透射，多出來的大氣散射光扣不掉")
-        note.append("負 Emissive 不允許")
     fix = [("Ap", ap), ("On", g.param("SkyAerialLinearFix")), ("Sc", g.param("SkyAerialScaleUE")), ("Gn", g.param("SkyAerialWebGain"))]
     ins = [("CamRelCm", camrel), ("CamCm", cam), ("SkyC", sky), ("Prm", prm), ("Ray", ray), ("Mie", mie)]
     mul = g.custom("薄霧：底色倍率 m（含大氣透視線性補償）", "return AzrHaze_UE_MulFix(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap, On, Sc, Gn);", ins + fix, F3, include=HAZE_USH)

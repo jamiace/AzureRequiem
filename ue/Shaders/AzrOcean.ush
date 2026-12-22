@@ -34,6 +34,8 @@ static const float AZR_RIPPLE_DIR[16] = {-65.0000, 15.3444, -34.3112, 46.0333, -
 static const float AZR_RIPPLE_PH[16] = {0.0000, 4.7430, 3.2029, 1.6627, 0.1226, 4.8656, 3.3255, 1.7853, 0.2452, 4.9882, 3.4481, 1.9079, 0.3678, 5.1108, 3.5707, 2.0305};
 // 短波紋代表 Cox–Munk 斜率變異數的幾成（其餘一律當成看不到的細浪 → 粗糙度）【提案】
 static const float AZR_RIPPLE_SHARE = 0.6;
+static const float AZR_RIPPLE_WARP_L = 3.0;       // 波紋相位擾動的尺度（幾個波長）
+static const float AZR_RIPPLE_WARP_PH = 9.0;      // 相位最多推多少（弧度）
 
 // ---- 雜訊（網頁版 wHash／wNoise）
 float AzrOcean_Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -160,12 +162,19 @@ AzrOceanSurf AzrOcean_Surface(float3 PosCm, float3 CamRelCm, float T, float Hs, 
 		float L = AZR_RIPPLE_L[j], k = AZR_TWO_PI / L;
 		float w = sqrt(AZR_G * k + 7.4e-5 * k * k * k);                           // 重力–毛細波（σ/ρ ≈ 7.4e-5 m³/s²）
 		float2 d = AzrOcean_Bearing(down + AZR_RIPPLE_DIR[j]);
-		float dph = k * (abs(dot(gDx, d)) + abs(dot(gDy, d)));
+		// 第五輪（ROG 實拍）：固定方向的波紋在幾百公尺內完全同步，幾道長的疊起來變成整齊的格子，倒映雲時就是海面的網點紋。
+		//   每道波紋各用一份雜訊慢慢推相位（每 3 個波長最多推約 1.4 圈），再各用一份雜訊讓它一片一片地強弱變化（平均的平方＝1），排列就不規則。
+		//   實際的陡度（含推相位多出來的梯度）算進 resolved，粗糙度補剩下的，總變異數不變。
+		float2 gPh;
+		float phN = AzrOcean_NoiseD(Wp / (AZR_RIPPLE_WARP_L * L) + float2(float(j) * 17.31, float(j) * -9.73), gPh);
+		float2 dK = k * d + gPh * (AZR_RIPPLE_WARP_PH / (AZR_RIPPLE_WARP_L * L));      // 這一點實際的波數向量（相位的梯度）
+		float dph = abs(dot(gDx, dK)) + abs(dot(gDy, dK));
 		float fade = 1.0 - smoothstep(0.5, 1.4, dph);
-		float th = k * dot(d, Wp) - w * T + AZR_RIPPLE_PH[j];
-		float kA = rippleKA * fade;
-		gRp += kA * cos(th) * d;
-		resolved += 0.5 * kA * kA;
+		float th = k * dot(d, Wp) - w * T + AZR_RIPPLE_PH[j] + AZR_RIPPLE_WARP_PH * phN;
+		float grpN = AzrOcean_Noise(Wp / (AZR_RIPPLE_WARP_L * 1.7 * L) + float2(float(j) * -5.17, float(j) * 23.71));
+		float kA = rippleKA * fade * 1.65 * smoothstep(0.15, 0.85, grpN);      // 1.65：平方平均約 1
+		gRp += (kA / k) * cos(th) * dK;
+		resolved += 0.5 * kA * kA * dot(dK, dK) / (k * k);
 	}
 	// 高度 = Grp(P) × Σ A sin(θ(Wp(P))) ＋ 波紋 → 對 P 的梯度：Jᵀ（浪座標空間的梯度）＋（浪高和）× ∇Grp
 	float2 gw = gSw * Grp + gRp;

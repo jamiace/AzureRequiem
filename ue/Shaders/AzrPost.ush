@@ -46,3 +46,19 @@ float3 AzrPost_WebTonemap(float3 sceneLinear, float exposure, float srgb)
 	c = saturate(c);
 	return srgb > 0.5 ? AzrPost_SrgbOetf(c) : c;
 }
+
+// 網頁最後一道電影調色與暗角（src/render/PostFX.ts:187–201，逐行相同；輸入、輸出都是 sRGB 顯示值）。第五輪 ROG 比對時發現 UE 一直漏了這一步：
+//   對比 1.14（支點 0.42）讓暗部更暗、飽和度 1.16 讓藍更濃、暗角 0.22。S＝(陰影色, 對比)、H＝(亮部色, 飽和度)、V＝(暗角, -, 開關, -)
+//   uv＝畫面 0～1、aspect＝寬÷高
+float3 AzrPost_WebLook(float3 col, float2 uv, float aspect, float4 S, float4 H, float4 V)
+{
+	if (V.z <= 0.0) return col;
+	float cL = dot(col, float3(0.2126, 0.7152, 0.0722));
+	float3 cg = lerp(float3(cL, cL, cL), col, H.w);
+	cg = cg * lerp(float3(S.x, S.y, S.z), float3(H.x, H.y, H.z), smoothstep(0.02, 0.6, cL));
+	cg = max((cg - 0.42) * S.w + 0.42, float3(0.0, 0.0, 0.0));
+	float3 o = lerp(col, cg, V.z);
+	float qx = (uv.x - 0.5) * aspect * 0.62, qy = uv.y - 0.5;
+	float vg = smoothstep(0.06, 0.42, qx * qx + qy * qy);
+	return saturate(o * (1.0 - vg * V.x));
+}

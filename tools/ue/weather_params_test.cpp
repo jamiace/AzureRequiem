@@ -154,6 +154,11 @@ int main(int argc, char** argv) {
     Params cl; ApplyWeatherType(cl, 1);
     Near("cloudy cloud shadow = web CS_K.cloudy .4", cl[P::SunCloudShadowStrength], 0.4, 0);
     // 第五輪：takram 薄霧後製的輸入（鏡頭在海平面時日光＝SunGroundIlluminance ÷ sin 仰角、天光＝水平照度 × 2π）
+    Ok("web haze cutoff: full at 10,000 ft, none at 30,000 ft (clear)", WebHazeCutoff(0.4, 0.4, 3048) == 1 && WebHazeCutoff(0.4, 0.4, 9144) == 0);
+    const WebLook lk = WebLookInputs(60, 0), lks = WebLookInputs(60, 1), lkn = WebLookInputs(-20, 0);
+    Ok("web look: day clear = PostFX.ts base", lk.s[3] == 1.14 && lk.h[3] == 1.16 && lk.s[0] == 0.96 && lk.vignette == 0.22);
+    Ok("web look: storm", std::fabs(lks.h[3] - 0.66) < 1e-9 && std::fabs(lks.vignette - 0.30) < 1e-9);
+    Ok("web look: night", std::fabs(lkn.s[3] - 1.12) < 1e-9 && std::fabs(lkn.h[3] - 0.80) < 1e-9);
     const WebHazePost hp = WebHazePostInputs(120000, 30, 0, 0.4, 0.4, 0.46, 12802);
     const Rgb sg = SunGroundIlluminance(120000, 30), se = WebSkyIrradianceLux(120000, 0, 30);
     Near("haze post sun scalar at sea level = ground illuminance / sin(30)", hp.sun.g, sg.g / 0.5, 1e-6 * sg.g);
@@ -164,6 +169,8 @@ int main(int argc, char** argv) {
     const WebHazePost hp9 = WebHazePostInputs(120000, 30, 9144, 0.4, 0.4, 0.46, 12802);
     Ok("haze post sun brighter at 30,000 ft than sea level", hp9.sun.b > hp.sun.b && hp9.sun.r > hp.sun.r);
     Ok("haze post sun 0 below horizon", WebHazePostInputs(120000, -2, 0, 0.4, 0.4, 0.46, 1).sun.g == 0);
+    const FogInscatterUE fw = WebHazeFogInscatter(hp.sun, hp.skyLightScale, 0.84, -0.25, 0.58, &hp.sky);
+    Ok("fog inscatter: web sky term folded in, UE ambient off", fw.skyAmbientScale == 0 && fw.isotropic.b > WebHazeFogInscatter(hp.sun, hp.skyLightScale).isotropic.b * 1.2);
     // 第五輪新開關的預設值：不改畫面（E1 例外：結果逐位元相同，見 cloud_parity_test）
     Ok("round 5 defaults: haze mode 0, aerial fix off, ocean web preview off, sky light / reflection knobs untouched",
        p.I(P::SkyHazeMode) == 0 && !p.B(P::SkyAerialLinearFix) && !p.B(P::OceanWebPreview) && p.I(P::SkyLightCubemapRes) == 0 &&

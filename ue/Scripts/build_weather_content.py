@@ -686,7 +686,7 @@ def build_cloud_material(mpc, tex):
 
 
 # ------------------------------------------------------------------ 3b. 網頁色調映射 / web tone mapping
-def build_tonemap_material():
+def build_tonemap_material(mpc):
     """M_AzrWebTonemap：Post Process domain、取代 UE 的色調映射（Blendable Location＝Replacing the Tonemapper）。
     網頁 ExposeToneEffect（PBR Neutral）→ sRGB，算式在 ue/Shaders/AzrPost.ush。導演程式依 PostWebTonemap 加進後製的 Blendables。
     UE 5.9（HLSLMaterialTranslator.cpp SceneTextureLookup）：PostProcessInput0 在這個位置已經自動乘了 View.OneOverPreExposure，不可以再乘一次（乘兩次整片白，ROG 實拍確認）；
@@ -706,7 +706,7 @@ def build_tonemap_material():
         fail("找不到 BlendableLocation.BL_REPLACING_TONEMAPPER：網頁色調映射沒有建 / no replacing-tonemapper location")
         return None
     setp(mat, "blendable_location", loc)
-    g = Graph(mat, None)
+    g = Graph(mat, mpc)
     st = g.node(unreal.MaterialExpressionSceneTexture, -900)
     sid = enum("SceneTextureId", "PPI_POST_PROCESS_INPUT0", "PPI_PostProcessInput0")
     if sid is not None:
@@ -714,9 +714,12 @@ def build_tonemap_material():
     else:
         fail("找不到 SceneTextureId.PPI_POST_PROCESS_INPUT0")
     eye = g.node(unreal.MaterialExpressionEyeAdaptation, -900)
+    sp = g.node(unreal.MaterialExpressionScreenPosition, -900)
     code = ("float3 c = Scene.rgb;\n"
-            "return AzrPost_WebTonemap(c, Exposure, 1.0);")
-    tm = g.custom("Azr 網頁色調映射 PBR Neutral / web tonemap", code, [("Scene", (st, "Color")), ("Exposure", eye)],
+            "c = AzrPost_WebTonemap(c, Exposure, 1.0);\n"
+            "return AzrPost_WebLook(c, Uv, View.ViewSizeAndInvSize.x * View.ViewSizeAndInvSize.w, LookS, LookH, LookV);")
+    tm = g.custom("Azr 網頁色調映射 PBR Neutral / web tonemap", code, [("Scene", (st, "Color")), ("Exposure", eye), ("Uv", (sp, "ViewportUV")),
+                   ("LookS", g.param("PostWebLookS")), ("LookH", g.param("PostWebLookH")), ("LookV", g.param("PostWebLookV"))],
                   unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=POST_USH)
     g.prop(tm, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
@@ -728,11 +731,11 @@ def build_tonemap_material():
 
 # ------------------------------------------------------------------ 3c. takram 薄霧後製 / web haze post
 def build_web_haze_material(mpc):
-    """M_AzrWebHaze（第五輪，SkyHazeMode 1【提案，預設 0，ROG 未實測】）：Post Process domain、色調映射之前
+    """M_AzrWebHaze（第五輪，SkyHazeMode 1；ROG 實拍：雲上會有橫線，預設不用）：Post Process domain、色調映射之前
     （Blendable Location＝Scene Color After DOF，和網頁 three-clouds 在色調映射前合成相同）。
     算式＝網頁 clouds.frag approximateHaze 平面世界版（ue/Shaders/AzrHaze.ush AzrHaze_UE_TakramPost，cloud_parity_test 和網頁比對）。
     場景距離＝SceneDepth ÷ dot(視線, View.ViewForward)；深度 > 1,000 km 當天空（沒有場景）。鏡頭高＝CameraPositionWS.z（海平面＝Z 0）。
-    PostProcessInput0 在這個位置是否已除 PreExposure、輸出是否要再乘：照 M_AzrWebTonemap 的經驗是已除；輸出乘回 View.PreExposure【未實測，ROG 要讀 PostProcessMaterial.usf 確認】"""
+    色調映射前的位置，引擎自己把 PostProcessInput0 除掉 PreExposure、輸出再乘回去（UE 5.9 MaterialTemplate.ush SceneTextureLookup、PostProcessMaterialShaders.usf:389）→ 這裡都不要再乘"""
     if mpc is None:
         return None
     mat = load_or_create(WEB_HAZE_PATH, unreal.Material, unreal.MaterialFactoryNew())
@@ -769,7 +772,7 @@ def build_web_haze_material(mpc):
             "float dz = SceneDepth.r;\n"
             "float SceneM = dz > 1e8 ? -1.0 : dz / max(dot(Dir, View.ViewForward), 1e-4) * 0.01;\n"
             "float3 c = AzrHaze_UE_TakramPost(Scene.rgb, Dir, SceneM, CamCm.z * 0.01, SunDirection.xyz, SkyHazePost, SkyHazePostSun, SkyHazePostSky);\n"
-            "return c * View.PreExposure;")
+            "return c;")
     hz = g.custom("Azr takram 薄霧 / web haze", code,
                   [("Scene", (st, "Color")), ("SceneDepth", (sd, "Color")), ("CamVec", cv), ("CamCm", cam),
                    ("SunDirection", g.param("SunDirection")), ("SkyHazePost", g.param("SkyHazePost")),
@@ -995,7 +998,7 @@ def main():
     tex = build_textures()
     mpc = ensure_mpc()
     mat = build_cloud_material(mpc, tex) if mpc is not None else None
-    build_tonemap_material()
+    build_tonemap_material(mpc)
     build_web_haze_material(mpc)
     build_level(mat)
     set_default_map()

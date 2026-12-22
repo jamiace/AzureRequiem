@@ -140,6 +140,7 @@ private:
 	bool bLoggedNoMpc = false;
 	float LastCloudShadowOnSurface = -1.f;
 	double FogAnchorM = -1.0;         // 網頁霧的基準高度（m，跟著鏡頭換；−1＝要重算）
+	double FogCutK = -1.0;      // 網頁薄霧門檻的淡出（azrw::WebHazeCutoff）
 	FLinearColor LastFogIso = FLinearColor(-1, -1, -1, -1), LastFogDir = FLinearColor(-1, -1, -1, -1);
 	bool bTonemapApplied = false;
 	bool bWebHazeApplied = false;

@@ -42,6 +42,9 @@ constexpr double kWebSkyIrrRowKm = 4.0;
  *  → FogDensity＝3e-4 × haze × modulation ÷ ln2、FogHeightFalloff＝0.01 ÷ ln2（＝0.014427）。 */
 double WebHazeFogDensity(double haze, double coverage);
 double WebHazeFogHeightFalloff();
+/** 網頁 approximateHaze 的門檻：鏡頭高度的密度 < 1e-7 就完全不畫薄霧（晴天約 4,800 m＝15,700 ft 以上）。回傳 0～1，2e-7 → 1e-7 之間平滑淡出
+ *  （網頁是直接切掉；淡出是為了爬升時不會突然跳一下【提案】）。UE 高度霧沒有這個門檻，高空的海天交界會多一條淡褐線（ROG 第五輪實拍） */
+double WebHazeCutoff(double haze, double coverage, double camHeightM);
 /** 網頁霧的單次散射反照率：hazeScatteringCoefficient 0.9 ÷ (hazeAbsorptionCoefficient 0.5 ＋ 0.9)＝0.643（takram 預設值） */
 double WebHazeAlbedo();
 /** 網頁雙瓣 HG 相位（clouds.frag：dot(HG(g1, g2), (1 − mix, mix))）的平均餘弦＝(1 − mix)·g1 ＋ mix·g2。網頁 0.84／−0.25／0.58 → 0.2078 */
@@ -52,10 +55,11 @@ double WebPhaseMeanCosine(double g1, double g2, double mix);
  *  相位的前向瓣（權重 1 − mix、g1 0.84）→ UE Directional Inscattering：UE 的方向項是「顏色 × max(0, cosθ)^指數」（沒有正規化），
  *    指數 n 取平均餘弦相同：(n＋1)/(n＋2)＝g1 → n＝(2g1−1)/(1−g1)＝4.25；顏色＝照度 × 0.643 × (1 − mix) × (n＋1)/(2π)。
  *  後向瓣（權重 mix、g2 −0.25）近似各向同性 1/(4π) → 併入 Fog Inscattering Luminance：照度 × 0.643 × mix/(4π)。
- *  天光那一項交給 UE 高度霧的「大氣天光貢獻」（SkyAtmosphereAmbientContributionColorScale，倍率＝0.643 × skyLightScale/4）（UE 5.9：HeightFogCommon.ush:191）。
+ *  第五輪：給了 skyScalar（鏡頭高度的天光 scalar 照度，WebHazePostInputs().sky）時，天光項照網頁直接算進各向同性的顏色、skyAmbientScale 0；
+ *    不給時（舊做法，ROG 實拍天光太少，1,000 ft 地平線變成褐色帶）天光那一項交給 UE 高度霧的「大氣天光貢獻」（SkyAtmosphereAmbientContributionColorScale，倍率＝0.643 × skyLightScale/4）（UE 5.9：HeightFogCommon.ush:191）。
  *  【提案】這是相位函式的近似（UE 高度霧沒有 HG），只在體積霧範圍以外用。 */
 struct FogInscatterUE { Rgb isotropic, directional; double directionalExponent = 4.25; double skyAmbientScale = 0; };
-FogInscatterUE WebHazeFogInscatter(const Rgb& sunGroundLux, double skyLightScale, double g1 = 0.84, double g2 = -0.25, double mix = 0.58);
+FogInscatterUE WebHazeFogInscatter(const Rgb& sunGroundLux, double skyLightScale, double g1 = 0.84, double g2 = -0.25, double mix = 0.58, const Rgb* skyScalar = nullptr);
 
 /** takram 薄霧後製（SkyHazeMode 1，ue/Shaders/AzrHaze.ush AzrHaze_UE_TakramPost）的輸入，給 MPC 向量 SkyHazePost／SkyHazePostSun／SkyHazePostSky：
  *  網頁 clouds.vert sampleSunSkyIrradiance(鏡頭) → GetSunAndSkyScalarIrradiance：日光＝大氣頂 × 大氣透射（不乘 cos）、天光＝水平天光照度 × 2π（three-atmosphere runtime.glsl:394）；
@@ -73,5 +77,10 @@ WebHazePost WebHazePostInputs(double topLux, double elevationDeg, double camHeig
 double WebFixedEV100(double sunTopLux);
 /** 雲曝光倍率 exp → 曝光補償（EV）＝log2(exp)；exp ≤ 0 時當 1e-3 */
 double WebExposureBiasEV(double cloudExposure);
+
+/** 網頁最後一道電影調色（PostFX.ts:241 setLook、WorldView.ts:2273 權重、main.ts:2540 暗角）：白天 → 晨昏 → 陰雨 → 夜晚依序混合。
+ *  s＝陰影色 rgb＋對比、h＝亮部色 rgb＋飽和度、vignette＝0.22＋陰雨 0.08＋夜晚 0.08（飛彈來襲、紅色脈動、閃光不在這裡） */
+struct WebLook { double s[4], h[4], vignette = 0.22; };
+WebLook WebLookInputs(double elevationDeg, double storm);
 
 }  // namespace azrw

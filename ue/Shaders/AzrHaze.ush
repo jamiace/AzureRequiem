@@ -120,7 +120,7 @@ float3 AzrHaze_UE_Add(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, float
 //   兩者不同：T^s ≤ 1 − s ＋ s·T（凹函數在切線下方）→ UE 遠處的地面比網頁暗；Sᵤ ≥ g·S → UE 遠處多一層散射光。
 //   換算（和雲的 AzrCloud_UE_AerialSegRGB 同一套假設）：整份光學厚度 od＝−ln(Tᵤ)/s、分色用地面大氣的消光比例（紅 0.42、綠 0.80、藍 1.78）；
 //   單一光源函數時 S(1)＝S(s)·(1 − T)/(1 − T^s)。補償：底色（受光那一份）× Tw/Tᵤ、Emissive＋(Sw − Sᵤ)/Tᵤ（Tw＝1 − g ＋ g·T、Sw＝g·S）。
-//   Sw < Sᵤ 時 Emissive 是負的：材質開了「允許負的 Emissive」（build_ground_content.py）才扣得掉，否則夾 0（只修正透射那一半）。
+//   Sw < Sᵤ 時 Emissive 是負的：UE 5.9 只有 Unlit 材質可以（受光材質開了會編譯錯誤），海面、島一律夾 0（只修正透射那一半）。
 //   On ≤ 0.5（關）時回傳 UE 自己的值（Tw＝Tᵤ、Sw＝Sᵤ）→ 下面兩個函式和第四輪的 AzrHaze_UE_Mul／AzrHaze_UE_Add 逐位元相同。
 // =====================================================================================================
 struct AzrAerialWeb { float3 T; float3 S; };

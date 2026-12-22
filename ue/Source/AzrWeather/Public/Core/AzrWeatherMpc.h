@@ -52,7 +52,10 @@
   X(SkyHazeMie, "遠景薄霧的光學厚度：(米氏消光 1/km＝(0.003996＋0.000444)×霾倍率, 高度尺度 km（SkyMieHeight）, 0, 0)，和導演設給 UE 大氣的米氏相同") \
   X(SkyHazePost, "takram 薄霧後製（SkyHazeMode 1，M_AzrWebHaze）：(hazeDensityScale＝3e-5×haze, hazeExponent 1e-3, 雲量 coverage, skyLightScale＝雲天光×1.36)") \
   X(SkyHazePostSun, "takram 薄霧後製：鏡頭高度的日光 scalar 照度 (R, G, B，lux，不乘 cos；azrw::WebHazePostInputs)，W＝雲層頂 maxHeight（m）") \
-  X(SkyHazePostSky, "takram 薄霧後製：鏡頭高度的天光 scalar 照度＝水平天光照度 × 2π (R, G, B，lux)，W＝cameraNear（m）")
+  X(SkyHazePostSky, "takram 薄霧後製：鏡頭高度的天光 scalar 照度＝水平天光照度 × 2π (R, G, B，lux)，W＝cameraNear（m）") \
+  X(PostWebLookS, "網頁電影調色（PostFX.ts setLook，M_AzrWebTonemap）：陰影色 (R, G, B)，W＝對比") \
+  X(PostWebLookH, "網頁電影調色：亮部色 (R, G, B)，W＝飽和度") \
+  X(PostWebLookV, "網頁電影調色：(暗角強度, 0, 開關（PostWebLook）, 0)")
 // clang-format on
 
 namespace azrw {

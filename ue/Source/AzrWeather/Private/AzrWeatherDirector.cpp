@@ -54,6 +54,9 @@ const FName NameSkyHazeMie(AzrMpcName::SkyHazeMie);
 const FName NameSkyHazePost(AzrMpcName::SkyHazePost);
 const FName NameSkyHazePostSun(AzrMpcName::SkyHazePostSun);
 const FName NameSkyHazePostSky(AzrMpcName::SkyHazePostSky);
+const FName NamePostWebLookS(AzrMpcName::PostWebLookS);
+const FName NamePostWebLookH(AzrMpcName::PostWebLookH);
+const FName NamePostWebLookV(AzrMpcName::PostWebLookV);
 const FName NameCloudSkyIrr[azrw::kWebSkyIrrRows] = {FName(AzrMpcName::CloudSkyIrr0), FName(AzrMpcName::CloudSkyIrr1), FName(AzrMpcName::CloudSkyIrr2),
                                                      FName(AzrMpcName::CloudSkyIrr3), FName(AzrMpcName::CloudSkyIrr4), FName(AzrMpcName::CloudSkyIrr5),
                                                      FName(AzrMpcName::CloudSkyIrr6)};
@@ -535,8 +538,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SetBoolByName(FogComp, TEXT("bVisibleInRealTimeSkyCaptures"), !bWebFog);
 		FogComp->MarkRenderStateDirty();
 		const double Phase = azrw::WebPhaseMeanCosine(0.84, -0.25, 0.58);
-		// SkyHazeMode 1：薄霧改由後製 M_AzrWebHaze 照網頁算（a²），UE 高度霧濃度 0（不重複加）
-		if (!bWebFog) FogComp->SetFogDensity(A.I(P::SkyHazeMode) == 1 ? 0.f : F(A[P::FogDensity]));      // 網頁霧的濃度與基準高度在 ApplySunDependent（跟鏡頭高度換算）
+		// SkyHazeMode 1：網頁的薄霧改由後製 M_AzrWebHaze 算（a²），UE 高度霧濃度 0（ApplySunDependent）。FogFromWebHaze 關的天氣（陰、雷雨、霧）照用 UE 的霧
+		if (!bWebFog) FogComp->SetFogDensity(F(A[P::FogDensity]));      // 網頁霧的濃度與基準高度在 ApplySunDependent（跟鏡頭高度換算）
 		FogComp->SetFogHeightFalloff(F(bWebFog ? azrw::WebHazeFogHeightFalloff() : A[P::FogHeightFalloff]));
 		FogComp->SetStartDistance(F(A[P::FogStartDistance] * 100.0));
 		FogComp->SetFogMaxOpacity(F(A[P::FogMaxOpacity]));
@@ -638,8 +641,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			}
 			bTonemapApplied = bWebTone;
 		}
-		// takram 薄霧後製（SkyHazeMode 1，第五輪【提案，預設 0，ROG 未實測】）：色調映射之前加，輸入在 PushMPC（SkyHazePost*）
-		const bool bWebHaze = A.I(P::SkyHazeMode) == 1;
+		// takram 薄霧後製（SkyHazeMode 1，第五輪；ROG 實拍：雲上會有橫線，預設不用）：色調映射之前加，輸入在 PushMPC（SkyHazePost*）
+		const bool bWebHaze = A.I(P::SkyHazeMode) == 1 && A.B(P::FogFromWebHaze);
 		if (bForce || bWebHaze != bWebHazeApplied)
 		{
 			if (!WebHazeMat && WebHazeMaterialPath.IsValid()) WebHazeMat = Cast<UMaterialInterface>(WebHazeMaterialPath.TryLoad());
@@ -676,7 +679,11 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 	// 霧的入射光（網頁 haze 的日光與天光項；體積霧範圍以外的 UE 高度霧）
 	if (FogComp && A.B(P::FogFromWebHaze))
 	{
-		const azrw::FogInscatterUE In = azrw::WebHazeFogInscatter(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg), A[P::CloudSkyLight] * 1.36);
+		// 日光（不乘 sin 仰角）、天光都用網頁在鏡頭高度取的 scalar 照度（和 takram 後製同一組）；高度每 250 m 才換一次，不必每格重設霧
+		const APlayerCameraManager* LightCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		const double LightH = LightCam ? FMath::RoundToDouble(FMath::Max(0.0, LightCam->GetCameraLocation().Z * 0.01) / 250.0) * 250.0 : 0.0;
+		const azrw::WebHazePost Lt = azrw::WebHazePostInputs(A[P::SunIntensity], SunState.elevationDeg, LightH, A[P::SkyHaze], A[P::CloudCoverage], A[P::CloudSkyLight], 0.0);
+		const azrw::FogInscatterUE In = azrw::WebHazeFogInscatter(Lt.sun, Lt.skyLightScale, 0.84, -0.25, 0.58, &Lt.sky);
 		// UE 5.9 FogRendering.cpp:459：View.DirectionalInscatteringColor＝這個顏色 × 太陽燈顏色的亮度（＝lux），所以這裡要先除掉，
 		//   不除會亮約 12 萬倍（ROG 實拍：太陽那一側的雲、海面、被天光拍到的地面整片白）
 		const double SunLum = FMath::Max(A[P::SunIntensity] * A[P::SunWeatherScale], 1e-3);
@@ -686,14 +693,17 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 		{
 			const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 			const double CamM = Cam ? Cam->GetCameraLocation().Z * 0.01 : 0.0;
-			if (FogAnchorM < 0.0 || FMath::Abs(CamM - (FogAnchorM + 300.0)) > 300.0)
+			// 網頁的門檻：鏡頭高度的密度太低就不畫薄霧（晴天約 15,700 ft 以上）
+			const double CutK = azrw::WebHazeCutoff(A[P::SkyHaze], A[P::CloudCoverage], CamM);
+			if (FogAnchorM < 0.0 || FMath::Abs(CamM - (FogAnchorM + 300.0)) > 300.0 || FMath::Abs(CutK - FogCutK) > 0.004 || (CutK != FogCutK && (CutK == 0.0 || CutK == 1.0)))
 			{
 				const double NewM = FMath::Clamp(CamM - 300.0, 0.0, 9500.0);
-				if (NewM != FogAnchorM)
+				if (NewM != FogAnchorM || CutK != FogCutK)
 				{
+					FogCutK = CutK;
 					FogAnchorM = NewM;
 					const double ModeK = A.I(P::SkyHazeMode) == 1 ? 0.0 : 1.0;      // SkyHazeMode 1：後製算薄霧，UE 高度霧 0
-					FogComp->SetFogDensity(F(ModeK * azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) * FMath::Pow(2.0, -azrw::WebHazeFogHeightFalloff() / 1000.0 * FogAnchorM * 100.0)));
+					FogComp->SetFogDensity(F(ModeK * CutK * azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) * FMath::Pow(2.0, -azrw::WebHazeFogHeightFalloff() / 1000.0 * FogAnchorM * 100.0)));
 					if (FogActor) FogActor->SetActorLocation(FVector(0.0, 0.0, FogAnchorM * 100.0));
 				}
 			}
@@ -770,6 +780,7 @@ void AAzrWeatherDirector::PushMPC()
 	const APlayerCameraManager* HazeCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const azrw::WebHazePost HazePost = azrw::WebHazePostInputs(A[P::SunIntensity], SunState.elevationDeg, HazeCam ? FMath::Max(0.0, HazeCam->GetCameraLocation().Z * 0.01) : 0.0,
 	                                                           A[P::SkyHaze], A[P::CloudCoverage], A[P::CloudSkyLight], WebCloudMaxHeightM(A, GetPlanetRadiusKm()));
+	const azrw::WebLook Look = azrw::WebLookInputs(SunState.elevationDeg, A[P::PostWebStorm]);
 	const TPair<FName, FLinearColor> Vecs[] = {
 		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(SunState.elevationDeg))},
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
@@ -785,6 +796,10 @@ void AAzrWeatherDirector::PushMPC()
 		{NameSkyHazePost, FLinearColor(F(HazePost.densityScale), F(HazePost.exponent), F(HazePost.coverage), F(HazePost.skyLightScale))},
 		{NameSkyHazePostSun, FLinearColor(F(HazePost.sun.r), F(HazePost.sun.g), F(HazePost.sun.b), F(HazePost.maxHeightM))},
 		{NameSkyHazePostSky, FLinearColor(F(HazePost.sky.r), F(HazePost.sky.g), F(HazePost.sky.b), F(HazePost.cameraNearM))},
+		// 網頁最後一道電影調色與暗角（M_AzrWebTonemap，AzrPost.ush AzrPost_WebLook）
+		{NamePostWebLookS, FLinearColor(F(Look.s[0]), F(Look.s[1]), F(Look.s[2]), F(Look.s[3]))},
+		{NamePostWebLookH, FLinearColor(F(Look.h[0]), F(Look.h[1]), F(Look.h[2]), F(Look.h[3]))},
+		{NamePostWebLookV, FLinearColor(F(Look.vignette), 0.f, A.B(P::PostWebLook) ? 1.f : 0.f, 0.f)},
 	};
 	auto SetVec = [&](const FName& Name, const FLinearColor& Value)
 	{
