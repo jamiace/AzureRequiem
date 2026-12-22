@@ -182,8 +182,8 @@ int main(int argc, char** argv) {
        p.I(P::SkyLightCaptureTimeSlice) == 0 && p.I(P::CloudReflectionRayMax) == 0);
     Ok("round 5 default: cloud top early-out on (proved image-identical)", p.B(P::CloudTopEarlyOut));
     // 第七輪：網頁的夜晚（NightSky.ts、skyLight.ts、WorldView.ts transitionWeather、VolumetricSky.ts 月光照雲）
-    Ok("round 7 defaults: web moon, night dome on, moon march 1, web moon k (ground .24, cloud .1)",
-       p.B(P::MoonWebSchedule) && p.B(P::SkyNightDome) && p.I(P::CloudMoonMarch) == 1 && p[P::MoonWebGround] == 0.24 && p[P::MoonWebCloud] == 0.1);
+    Ok("round 7 defaults: web moon, night dome on, moon march 2 (web), web moon k (ground .24, cloud .1)",
+       p.B(P::MoonWebSchedule) && p.B(P::SkyNightDome) && p.I(P::CloudMoonMarch) == 2 && p[P::MoonWebGround] == 0.24 && p[P::MoonWebCloud] == 0.1);
     Ok("night clarity: clear 1/1, cloudy .24/0 (web), rain 0/0 (web storm)",
        p[P::SkyNightStars] == 1 && p[P::SkyNightGalaxy] == 1 && cl[P::SkyNightStars] == 0.24 && cl[P::SkyNightGalaxy] == 0 &&
        r[P::SkyNightStars] == 0 && r[P::SkyNightGalaxy] == 0);

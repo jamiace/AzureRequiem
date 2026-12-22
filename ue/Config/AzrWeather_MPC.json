@@ -33,7 +33,7 @@
     { "name": "CloudSkyIrradiance", "default": 1, "note": "雲受的天光來源" },
     { "name": "CloudDetailDither", "default": 1, "note": "細節侵蝕分界每像素抖動（開關）" },
     { "name": "CloudSkipEmptyLayers", "default": 1, "note": "濃度 0 的層不取樣（O1）（開關）" },
-    { "name": "CloudMoonMarch", "default": 1, "note": "月光照雲的光學深度" },
+    { "name": "CloudMoonMarch", "default": 2, "note": "月光照雲的光學深度" },
     { "name": "CloudPreciseNearKm", "default": 4, "note": "近處天氣圖全精度距離（km）" },
     { "name": "CloudTopEarlyOut", "default": 1, "note": "雲頂以上提早結束（E1）（開關）" },
     { "name": "CloudDebugNoiseSwap", "default": 0, "note": "診斷：3D 雜訊換軸（pos.xzy）（開關）" },

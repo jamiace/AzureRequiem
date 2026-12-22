@@ -94,7 +94,7 @@ struct AzrCloudParams
 	// 第七輪（夜晚）：網頁 VolumetricSky.ts 第 45.20 版的月光照雲（uMoonCol／uMoonDirE）與 aerial 合成時加在雲上的夜間環境光（AzrCloud_UE_Night）
 	float3 MoonDir;                                 // 指向月亮的單位向量（east, north, 上；MPC MoonDirection 換軸）
 	float3 MoonCol;                                 // 網頁 uMoonCol × S（UE 單位；MPC 向量 MoonCloudLight，導演程式算；0＝不算月光）
-	float MoonMarch, MoonSteps;                     // CloudMoonMarch（0＝光學深度固定 0.5、1＝往月亮 3 步只取粗密度【提案】、2＝往月亮 3 步完整介質＝網頁）、網頁 min(maxIterationCountToSun, 3)＝3
+	float MoonMarch, MoonSteps;                     // CloudMoonMarch（0＝光學深度固定 0.5、1＝往月亮 3 步只取粗密度、2＝往月亮 3 步完整介質＝網頁，預設）、網頁 min(maxIterationCountToSun, 3)＝3
 	float3 NightAmb;                                // 網頁夜間雲的環境光 (0.012, 0.021, 0.034) × 夜晚程度 × 畫面值→亮度（MPC 向量 CloudNightAmbient；0＝不加）
 };
 
@@ -128,7 +128,7 @@ AzrCloudParams AzrCloud_DefaultParams()
 	P.SkipEmptyLayers = 1.0; P.DebugNoiseSwap = 0.0; P.DebugWeatherOnly = 0.0;
 	P.PreciseNearKm = 0.0; P.PreciseW = 0.0; P.WeatherTexN = 512.0; P.WeatherLoad = 1.0; P.TopEarlyOut = 1.0;
 	P.AerialExtra = 0.0; P.ApNear = float4(0.0, 0.0, 0.0, 1.0); P.ApFar = float4(0.0, 0.0, 0.0, 1.0);
-	P.MoonDir = float3(0.0, 0.0, 1.0); P.MoonCol = float3(0.0, 0.0, 0.0); P.MoonMarch = 1.0; P.MoonSteps = 3.0; P.NightAmb = float3(0.0, 0.0, 0.0);
+	P.MoonDir = float3(0.0, 0.0, 1.0); P.MoonCol = float3(0.0, 0.0, 0.0); P.MoonMarch = 2.0; P.MoonSteps = 3.0; P.NightAmb = float3(0.0, 0.0, 0.0);
 	return P;
 }
 
@@ -938,7 +938,7 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 			float depth = AzrCloud_MoonDepth(P, L, Weather, WeatherSampler, Shape, ShapeSampler, Detail, DetailSampler, Turb, TurbSampler, m, mip);
 			moon = AzrCloud_WebMoonRadiance(P.MoonCol, depth, dot(P.MoonDir, rayDir), length(RelCm) * 0.01);
 		}
-		O.Emissive += moon * (O.Extinction * O.Albedo * fix) + P.NightAmb * (O.Extinction * fix);
+		O.Emissive += moon * (O.Extinction * O.Albedo * fix);
 	}
 	AZR_BRANCH if (P.AerialExtra > 0.5)
 	{
@@ -947,6 +947,10 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 		O.AlbedoRGB = O.AlbedoRGB * seg.T;
 		O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix);
 	}
+	// 夜間環境光：網頁是在雲已經吃完大氣透視之後才加（VolumetricSky.ts:653，aerial 合成那一步），遠處不會變淡。
+	//   所以不乘 T段，並先除掉 UE 之後還會對雲套的那一份透射 T(s)（ROG 第七輪實拍：沒除時遠處的雲變成全黑，網頁最暗也有 (0, 12, 38)）
+	if (P.NightAmb.z > 1e-6)
+		O.Emissive += P.NightAmb * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
 	return O;
 }
 
