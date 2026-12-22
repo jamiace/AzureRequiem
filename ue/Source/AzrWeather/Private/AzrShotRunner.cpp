@@ -46,6 +46,7 @@ AAzrShotRunner::AAzrShotRunner()
 bool AAzrShotRunner::InitFromCommandLine()
 {
 	FString Arg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AzrFly="), Arg, false)) return InitFly(Arg);
 	if (!FParse::Value(FCommandLine::Get(), TEXT("AzrShots="), Arg, false)) return false;
 	Arg.TrimStartAndEndInline();
 	std::string Err;
@@ -70,7 +71,7 @@ bool AAzrShotRunner::InitFromCommandLine()
 	FString Dir;
 	if (FParse::Value(FCommandLine::Get(), TEXT("AzrShotDir="), Dir)) OutDir = Dir;
 	else if (!List.outDir.empty()) OutDir = FromUtf8(List.outDir);
-	else OutDir = TEXT("D:/azr_store/ue_shots/auto");
+	else OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto");
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
 	IFileManager::Get().MakeDirectory(*OutDir, true);
 	if (List.resX > 0 && List.resY > 0 && GEngine)
@@ -227,10 +228,103 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 			Stage = EStage::Start;
 			return;
 		}
+		case EStage::FlySettle:
+		case EStage::Fly:
+		case EStage::FlyFlush:
+			TickFly(DeltaSeconds);
+			return;
 		case EStage::Done:
 		default:
 			return;
 	}
+}
+
+AAzrDronePawn* AAzrShotRunner::FindDrone() const
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	return PC ? Cast<AAzrDronePawn>(PC->GetPawn()) : nullptr;
+}
+
+bool AAzrShotRunner::InitFly(const FString& Arg)
+{
+	TArray<FString> Parts;
+	Arg.TrimQuotes().ParseIntoArray(Parts, TEXT(","));
+	for (const FString& S : Parts) FlyArgs.Add(FCString::Atod(*S));
+	if (FlyArgs.Num() < 6 || FlyArgs[2] <= 0)
+	{
+		UE_LOG(LogAzrShots, Error, TEXT("-AzrFly 要 6 或 8 個數字：%s"), *Arg);
+		FPlatformMisc::RequestExit(false, TEXT("AzrFly"));
+		return true;
+	}
+	FlyArgs.SetNumZeroed(8);
+	FlyPreset = TEXT("clear");
+	FParse::Value(FCommandLine::Get(), TEXT("AzrPreset="), FlyPreset);
+	bFlyDump = FParse::Param(FCommandLine::Get(), TEXT("AzrFlyDump"));
+	OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto");
+	FParse::Value(FCommandLine::Get(), TEXT("AzrShotDir="), OutDir);
+	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
+	IFileManager::Get().MakeDirectory(*OutDir, true);
+	FlyCsv = TEXT("frame,sim_s,alt_ft,real_ms\n");
+	Stage = EStage::FlySettle;
+	SetActorTickEnabled(true);
+	return true;
+}
+
+void AAzrShotRunner::PlaceFly(double T)
+{
+	const double K = FMath::Clamp(T / FlyArgs[2], 0.0, 1.0);
+	const double Yaw = FMath::DegreesToRadians(FlyArgs[4]), Dist = FlyArgs[5] * K * FlyArgs[2];
+	if (AAzrDronePawn* Pawn = FindDrone())
+		Pawn->Teleport(FlyArgs[6] * 0.3048 + FMath::Cos(Yaw) * Dist, FlyArgs[7] * 0.3048 + FMath::Sin(Yaw) * Dist,
+		               FMath::Lerp(FlyArgs[0], FlyArgs[1], K) * 0.3048, FlyArgs[4], FlyArgs[3]);
+}
+
+void AAzrShotRunner::TickFly(float DeltaSeconds)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Stage == EStage::FlySettle)
+	{
+		AAzrDronePawn* Pawn = FindDrone();
+		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
+		if (!Pawn || !Dir) return;
+		if (Frames++ == 0)
+		{
+			FString Msg;
+			if (!Dir->ApplyPresetByName(FlyPreset, true, Msg)) UE_LOG(LogAzrShots, Warning, TEXT("%s"), *Msg);
+			Dir->SetParam(azrw::P::TimeRate, 0.0);
+			Dir->SetParam(azrw::P::TimeHour, 13.0);
+			Dir->SetCloudClock(0.0, false);
+			Pawn->bInputLocked = true;
+			APlayerController* PC = GetWorld()->GetFirstPlayerController();
+			if (PC && PC->GetHUD()) PC->GetHUD()->bShowHUD = false;
+			StageStart = Now;
+		}
+		PlaceFly(0.0);
+		if (Frames < 240 || Now - StageStart < 6.0) return;      // 起飛前讓曝光、雲的歷史穩定
+		Frames = 0;
+		FlyLastReal = Now;
+		Stage = EStage::Fly;
+		return;
+	}
+	if (Stage == EStage::Fly)
+	{
+		FlyTime += DeltaSeconds;
+		PlaceFly(FlyTime);
+		FlyCsv += FString::Printf(TEXT("%d,%.4f,%.0f,%.3f\n"), Frames, FlyTime,
+		                          FMath::Lerp(FlyArgs[0], FlyArgs[1], FMath::Clamp(FlyTime / FlyArgs[2], 0.0, 1.0)), (Now - FlyLastReal) * 1000.0);
+		FlyLastReal = Now;
+		if (bFlyDump) FScreenshotRequest::RequestScreenshot(FPaths::Combine(OutDir, FString::Printf(TEXT("fly_%05d.png"), Frames)), false, false);
+		Frames++;
+		if (FlyTime < FlyArgs[2]) return;
+		FFileHelper::SaveStringToFile(FlyCsv, *FPaths::Combine(OutDir, TEXT("fly_frames.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		UE_LOG(LogAzrShots, Log, TEXT("自動飛行完成：%d 格 → %s"), Frames, *OutDir);
+		StageStart = Now;
+		Stage = EStage::FlyFlush;
+		return;
+	}
+	if (Now - StageStart < 3.0) return;      // 等最後幾張截圖寫完
+	Stage = EStage::Done;
+	FPlatformMisc::RequestExit(false, TEXT("AzrFly"));
 }
 
 void AAzrShotRunner::Finish()

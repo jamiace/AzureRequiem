@@ -9,7 +9,7 @@
 
 namespace azr3 {
 
-constexpr double PI = 3.141592653589793;
+constexpr double kPi = 3.141592653589793;
 constexpr double EPSILON = 2.220446049250313e-16;   // Number.EPSILON
 inline double clampd(double v, double a, double b) { return std::max(a, std::min(b, v)); }   // MathUtils.clamp
 
@@ -66,7 +66,7 @@ public:
   Vector3& reflect(const Vector3& n) { Vector3 t(n); return sub(t.multiplyScalar(2 * dot(n))); }
   double angleTo(const Vector3& v) const {
     const double den = std::sqrt(lengthSq() * v.lengthSq());
-    if (den == 0) return PI / 2;
+    if (den == 0) return kPi / 2;
     return std::acos(clampd(dot(v) / den, -1, 1));
   }
   double distanceToSquared(const Vector3& v) const { const double dx = x - v.x, dy = y - v.y, dz = z - v.z; return dx * dx + dy * dy + dz * dz; }

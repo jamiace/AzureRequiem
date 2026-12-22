@@ -2,7 +2,7 @@
 //
 // 格式（物件或直接是陣列都可以）：
 // {
-//   "out_dir": "D:/azr_store/ue_shots/auto",      // 選填；命令列 -AzrShotDir= 優先；都沒有用預設 D:/azr_store/ue_shots/
+//   "out_dir": "D:/Azure_Unreal/ue_shots/auto",      // 選填；命令列 -AzrShotDir= 優先；都沒有用預設 D:/Azure_Unreal/ue_shots/
 //   "settle_frames": 120, "settle_seconds": 4,     // 選填：每張至少等幾格、幾秒讓雲與光線穩定【提案】預設 120 格且 4 秒
 //   "res": [1920, 1080],                           // 選填：視窗解析度（r.SetRes）
 //   "exposure": "fixed",                           // 選填：fixed＝固定 EV100（PostManualEV，預設；並排比較用）、auto＝面板的曝光設定

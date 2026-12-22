@@ -229,7 +229,7 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   thrust *= altFactor;
   const double eb = def.energyBleed;
   const double turnDrag = eb * C.turnDrag * speed * s.pathRate * s.pathRate;
-  const double sa = std::sin(std::min(s.aoa, PI / 2));
+  const double sa = std::sin(std::min(s.aoa, kPi / 2));
   const double aoaDrag = s.psm == PsmPhase::Active ? 0 : eb * C.aoaDrag * speed * speed * sa * sa;
   const double hgDrag = eb * C.hgDrag * hg * (0.35 + 0.65 * std::max(0.0, p));
   const double climbK = s.pos.y <= hA ? 0 : std::min(1.4, (s.pos.y - hA) / std::max(1.0, hFull - hA));
@@ -239,7 +239,7 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   const double grav = -G * vdir.y * (vdir.y < 0 ? s.diveMul : 1);
   const double overspeed = std::max(0.0, speed - vTop) * 0.8;
   double accel = longKOf(def, C) * (thrust - drag - brake - overspeed) - turnDrag - aoaDrag - hgDrag - climbCost + grav;
-  if (s.psm == PsmPhase::Active) accel = thrust * std::cos(s.aoa) - drag - (def.psmDrag * std::sin(std::min(s.aoa, PI / 2)) + 6) - G * vdir.y;
+  if (s.psm == PsmPhase::Active) accel = thrust * std::cos(s.aoa) - drag - (def.psmDrag * std::sin(std::min(s.aoa, kPi / 2)) + 6) - G * vdir.y;
   speed = std::max(4.0, speed + accel * dt);
   s.vel = scale(vdir, speed);
 

@@ -166,7 +166,7 @@ UE 的雲層是繞著星球的球殼，我們的高度卻用平面的世界 Z。
 ### 4.1 轉貼圖（任何有 Python＋numpy＋Pillow 的電腦）
 
 ```
-python -I tools/ue/convert_cloud_textures.py D:/azr_store/ue_import/clouds [<takram assets 資料夾>]
+python -I tools/ue/convert_cloud_textures.py D:/Azure_Unreal/ue_import/clouds [<takram assets 資料夾>]
 ```
 
 - takram 的 assets 資料夾預設是 `node_modules/@takram/three-clouds/assets`。
@@ -203,11 +203,11 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 
 ```
 "C:\Users\sugas\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" ^
-  D:\GitHub\AzureRequiem\ue\AzureRequiem.uproject -run=pythonscript ^
-  -script="D:/GitHub/AzureRequiem/ue/Scripts/build_weather_content.py"
+  D:\Azure_Unreal\AzureRequiem\ue\AzureRequiem.uproject -run=pythonscript ^
+  -script="D:/Azure_Unreal/AzureRequiem/ue/Scripts/build_weather_content.py"
 ```
 
-- 貼圖不在 `D:/azr_store/ue_import/clouds` 時，先設 `AZR_CLOUD_TEX_DIR`。
+- 貼圖不在 `D:/Azure_Unreal/ue_import/clouds` 時，先設 `AZR_CLOUD_TEX_DIR`。
 - 需要先編譯 AzrWeather 和 AzrWeatherShaders 模組：
   - 沒有 AzrWeatherShaders，`/Project/AzrWeather/AzrCloud.ush` 找不到。
   - 沒有 AzrWeather，關卡裡不會放 AzrWeatherDirector。

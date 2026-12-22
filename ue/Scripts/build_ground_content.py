@@ -264,7 +264,8 @@ def build_ocean(mpc):
     else:
         fail("這個版本沒有 Single Layer Water（或 Python 找不到它）：改用 Default Lit，海水底色 = OceanDeepColor")
     MEL.layout_material_expressions(mat)
-    MEL.recompile_material(mat)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
     EAL.save_loaded_asset(mat)
     log("海面材質：%s（%s）" % (OCEAN_MAT, "Single Layer Water" if has_slw else "Default Lit"))
     return mat
@@ -286,7 +287,8 @@ def build_terrain():
     g.prop(g.const(0.92), unreal.MaterialProperty.MP_ROUGHNESS)     # 【提案】
     g.prop(g.const(0.35), unreal.MaterialProperty.MP_SPECULAR)      # 【提案】
     MEL.layout_material_expressions(mat)
-    MEL.recompile_material(mat)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
     EAL.save_loaded_asset(mat)
     log("地形材質：" + TERRAIN_MAT)
     return mat

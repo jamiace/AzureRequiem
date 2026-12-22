@@ -289,7 +289,7 @@ const std::vector<float>& islandCoast(const Island& isl) {
   for (double a = -B; a <= B; a += B / 14) for (double b = -B; b <= B; b += B / 14) if (islandHeight(isl, isl.x + a, isl.z + b) > 0) { cx += a; cz += b; cn++; }
   cx = isl.x + (cn ? cx / cn : 0); cz = isl.z + (cn ? cz / cn : 0);
   for (int i = 0; i < N; i++) {
-    const double a = (double(i) / N) * PI * 2, ca = jsm::cos(a), sa = jsm::sin(a);
+    const double a = (double(i) / N) * kPi * 2, ca = jsm::cos(a), sa = jsm::sin(a);
     double r = B * 1.6;
     for (; r > 60; r -= 120) if (islandHeight(isl, cx + ca * r, cz + sa * r) > 0) break;
     c[size_t(i) * 2] = float(cx + ca * (r + 60)); c[size_t(i) * 2 + 1] = float(cz + sa * (r + 60));

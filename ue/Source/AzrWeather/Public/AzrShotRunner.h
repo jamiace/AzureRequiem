@@ -2,12 +2,16 @@
 //   雲時鐘與海面時間固定、機位（鏡頭切換：不沿用上一張的 TSR 歷史）→ 等雲與光線穩定（格數＋秒數都要到）且著色器編譯、PSO 預編譯、
 //   貼圖串流都做完（最多 max_wait_seconds）→ 截圖 → 等檔案完整寫出（PNG 結尾 IEND、大小連續兩次不變）→ 下一張；
 //   全部拍完寫 shots_result.json（每張實際等了多久、等了什麼）並結束程式。
+// 自動飛行 -AzrFly=<起始 ft>,<結束 ft>,<秒>,<俯仰>,<方位>,<水平 m/s>[,<起點北 ft>,<起點東 ft>]：空拍機等速爬升，每格時間寫 fly_frames.csv；
+//   加 -AzrFlyDump 每格存一張 fly_00000.png（要搭配 -UseFixedTimeStep -FPS=60，存檔再慢動作也是 60 fps）；-AzrPreset=<預設> 選天氣（沒寫＝clear）。
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/AzrShotList.h"
 #include "AzrShotRunner.generated.h"
+
+class AAzrDronePawn;
 
 UCLASS()
 class AZRWEATHER_API AAzrShotRunner : public AActor
@@ -21,13 +25,17 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	enum class EStage : uint8 { Start, Settle, WaitFile, Done };
+	enum class EStage : uint8 { Start, Settle, WaitFile, FlySettle, Fly, FlyFlush, Done };
 	void BeginShot();
 	void Finish();
 	/** 還在進行的著色器編譯工作數、PSO 預編譯數、想串流的貼圖數 */
 	void PendingWork(int32& OutShaders, int32& OutPso, int32& OutStreaming) const;
 	/** 檔案寫完了嗎（PNG 結尾 IEND，且大小和上次查的一樣） */
 	bool FileComplete();
+	bool InitFly(const FString& Arg);
+	void TickFly(float DeltaSeconds);
+	void PlaceFly(double T);
+	AAzrDronePawn* FindDrone() const;
 
 	azrw::ShotList List;
 	FString OutDir;
@@ -43,4 +51,11 @@ private:
 	int32 SettleFramesDone = 0, ShadersAtStart = 0, PsoAtStart = 0, StreamingAtStart = 0, ReadyFrames = 0;
 	bool bWaitTimedOut = false;
 	int64 LastFileSize = -1;
+
+	TArray<double> FlyArgs;      // 順序同 -AzrFly
+	FString FlyPreset;
+	bool bFlyDump = false;
+	double FlyTime = 0;
+	double FlyLastReal = 0;
+	FString FlyCsv;
 };

@@ -2,9 +2,9 @@
 """天氣實驗室的雲與天空資產：雲的噪聲貼圖、體積貼圖、MPC_AzrWeather、體積雲材質 M_AzrCloud、關卡 WeatherLab。
 
 用法（ROG，無介面；先跑 tools/ue/convert_cloud_textures.py 產生貼圖）：
-  python -I tools/ue/convert_cloud_textures.py D:/azr_store/ue_import/clouds
+  python -I tools/ue/convert_cloud_textures.py D:/Azure_Unreal/ue_import/clouds
   UnrealEditor-Cmd.exe <repo>/ue/AzureRequiem.uproject -run=pythonscript -script="<repo>/ue/Scripts/build_weather_content.py"
-  貼圖資料夾不是 D:/azr_store/ue_import/clouds 時：設環境變數 AZR_CLOUD_TEX_DIR=<資料夾>（或在 -script="... <資料夾>" 後面加參數）
+  貼圖資料夾不是 D:/Azure_Unreal/ue_import/clouds 時：設環境變數 AZR_CLOUD_TEX_DIR=<資料夾>（或在 -script="... <資料夾>" 後面加參數）
   也可以在編輯器的 Python 主控台執行同一個檔案。之後再跑 build_ground_content.py（海面、島嶼會放進這裡建的關卡）。
 
 執行順序（一定要照這個順序）：
@@ -43,7 +43,7 @@ MPC_PATH = ROOT + "/MPC_AzrWeather"
 MAT_PATH = ROOT + "/Materials/M_AzrCloud"
 MAP_PATH = ROOT + "/Maps/WeatherLab"
 CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
-DEFAULT_TEX_SRC = "D:/azr_store/ue_import/clouds"
+DEFAULT_TEX_SRC = "D:/Azure_Unreal/ue_import/clouds"
 
 MEL = unreal.MaterialEditingLibrary
 EAL = unreal.EditorAssetLibrary
@@ -294,10 +294,11 @@ def build_volume(src2d, name, tile):
     if vt is None:
         fail("建不出體積貼圖 / cannot create VolumeTexture " + path)
         return None
-    # 先給切片大小、再給來源圖：UE 在 PostEditChange 依「先往右、再往下」把切片排成 Z 軸（UpdateSourceFromSourceTexture）
+    # 先給來源圖、再給切片大小：UE 5.9 指定來源圖時會用 SetDefaultSource2DTileSize 重設切片大小（16×8 張的圖會算成 186×93），
+    # 所以切片大小要最後設；UE 在 PostEditChange 依「先往右、再往下」把切片排成 Z 軸（UpdateSourceFromSourceTexture）
+    setp(vt, "source2d_texture", src2d)
     setp(vt, "source2d_tile_size_x", tile)
     setp(vt, "source2d_tile_size_y", tile)
-    setp(vt, "source2d_texture", src2d)
     set_texture_settings(vt, gray=True, mips=False)
     log("體積貼圖 / volume texture %s（切片 %d×%d，來源 %s）" % (path, tile, tile, src2d.get_name()))
     return vt
@@ -424,8 +425,9 @@ class Graph(object):
             ins.append(ci)
         setp(c, "inputs", ins)
         setp(c, "include_file_paths", [CLOUD_USH])
-        for n, src in inputs:
-            self.connect(src, "", c, n)
+        for n, src in inputs:      # src 可以是 (節點, 輸出名稱)
+            node, out = src if isinstance(src, tuple) else (src, "")
+            self.connect(node, out, c, n)
         return c
 
     def prop(self, e, prop, out=""):
@@ -448,13 +450,15 @@ def build_cloud_material(mpc, tex):
         fail("建不出 / cannot create " + MAT_PATH)
         return None
     MEL.delete_all_material_expressions(mat)
+    setp(mat, "blend_mode", unreal.BlendMode.BLEND_ADDITIVE)      # Volume domain 要 Additive；先設它，不然改 domain 的瞬間會報編譯失敗
     dom = enum("MaterialDomain", "MD_VOLUME", "MD_Volume")
     if dom is None:
         fail("找不到 MaterialDomain.MD_VOLUME")
     else:
         setp(mat, "material_domain", dom)
-    setp(mat, "blend_mode", unreal.BlendMode.BLEND_ADDITIVE)      # Volume domain 要 Additive（引擎範例雲材質同）
     setp(mat, "shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    # UE 5.9 要這個用途旗標，體積雲才會用這個材質；沒開時 -game 會退回引擎預設材質（整片均勻的霧）
+    setp(mat, "used_with_volumetric_cloud", True)
     g = Graph(mat, mpc)
     F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
     F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
@@ -541,7 +545,8 @@ def build_cloud_material(mpc, tex):
         MEL.layout_material_expressions(mat)
     except Exception:
         pass
-    MEL.recompile_material(mat)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("雲材質編譯錯誤 / material error: %s" % err)
     EAL.save_loaded_asset(mat)
     log("雲材質 / cloud material: %s（保守密度讀回 %s）" % (MAT_PATH, "開 / on" if use_cd else "關 / off"))
     return mat
@@ -662,7 +667,7 @@ def build_level(cloud_mat):
         try_set(comp_of(sl, "SkyLightComponent"), [("real_time_capture", True)], "天光 / sky light")
     fog = find(unreal.ExponentialHeightFog) or spawn(unreal.ExponentialHeightFog, "AzrHeightFog")
     if fog is not None:
-        try_set(comp_of(fog, "ExponentialHeightFogComponent"), [("volumetric_fog", True)], "高度霧 / height fog")
+        try_set(comp_of(fog, "ExponentialHeightFogComponent"), [("enable_volumetric_fog", True)], "高度霧 / height fog")
     cloud = find(unreal.VolumetricCloud) or spawn(unreal.VolumetricCloud, "AzrVolumetricCloud")
     if cloud is not None:
         bottom, height = layer_extent_km()

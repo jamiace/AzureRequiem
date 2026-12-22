@@ -44,7 +44,7 @@ struct MissionStore {
   static std::vector<std::string> save(const json::Value& obj);
   static void reset();
   /** 找出腳本裡引用、但台詞表裡沒有的台詞編號 */
-  static std::vector<std::string> check(const json::Value& script);
+  static std::vector<std::string> checkScript(const json::Value& script);
 };
 inline const json::Value& missionScript() { return MissionStore::get(); }
 

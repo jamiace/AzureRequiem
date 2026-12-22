@@ -21,13 +21,13 @@
 ## 專案位置
 - UE 專案：`ue/AzureRequiem.uproject`（已存在，模組 `AzureRequiem`，EngineAssociation 5.9）。新增一個 Runtime 模組 `AzrWeather`（`ue/Source/AzrWeather/`），之後遊戲也用它。著色器目錄 `ue/Shaders/`，在 AzrWeather 模組 StartupModule 用 `AddShaderSourceDirectoryMapping(TEXT("/Project/AzrWeather"), ...)` 對應（模組 LoadingPhase = PostConfigInit）。
 - 編輯器自動化 Python：`ue/Scripts/`（用 `UnrealEditor-Cmd.exe <uproject> -run=pythonscript -script=<py>` 無介面執行）產生材質、關卡、資產。
-- 素材轉換工具（雲端或 ROG 上跑的 Python/Node）：`tools/ue/`；產物放 ROG `D:\azr_store\ue_import\`。
+- 素材轉換工具（雲端或 ROG 上跑的 Python/Node）：`tools/ue/`；產物放 ROG `D:\Azure_Unreal\ue_import\`。
 
 ## 架構
 1. **AWeatherDirector（C++ Actor）**：持有 `FAzrWeatherParams`（全部可調參數），每幀套到場景：Sky Atmosphere、太陽與月亮兩盞 Directional Light（Atmosphere Sun Light index 0/1）、Sky Light（即時擷取）、Exponential Height Fog（含 Volumetric Fog）、Volumetric Cloud（材質參數走 Material Parameter Collection `MPC_AzrWeather`）、Post Process Volume（曝光、白平衡/色溫、Bloom、Lens Flare、調色）、雨與閃電（Niagara，之後）、海面材質參數。
 2. **時間與日月**：依日期、時刻、經緯度（預設北台灣 25.03N 121.56E，時區 UTC+8）算太陽與月亮方位角/仰角（NOAA／Meeus 公式，純 C++，g++ 測試對照已知值），月相。時間流速可調。
 3. **參數**：`FAzrWeatherParams` 分類：時間、光照、色溫、打光、大氣、雲層（雲量、雲型分布、雲底/雲頂、雲塔、低積雲層、高積雲/卷雲層、密度、風向風速、演變速度）、天氣（晴/多雲/陰/雨/雷雨/霧，及轉換）、海面。JSON 存讀（`Saved/AzrWeatherPresets/*.json`，也可匯出到 repo 的 `ue/Config/WeatherPresets/`），A/B 兩組即時切換比較，天氣之間可隨時間平滑轉換。
-4. **空拍機 Pawn（C++）**：照網頁預覽器操作：W/S 前後（沿視線）、A/D 平移、E/Q 升降、滑鼠/方向鍵轉視角、V 切速度段、Shift ×4；手把也能飛。高度 0～50,000 ft。畫面左上顯示高度（ft／m）、速度（km/h／節）、時刻、天氣。固定機位書籤（低 1,000 ft、中 10,000 ft、高 30,000 ft；各一張往下 35° 近景與一張往地平線遠景），數字鍵切換；F9 截圖存 D:\azr_store\ue_shots\。
+4. **空拍機 Pawn（C++）**：照網頁預覽器操作：W/S 前後（沿視線）、A/D 平移、E/Q 升降、滑鼠/方向鍵轉視角、V 切速度段、Shift ×4；手把也能飛。高度 0～50,000 ft。畫面左上顯示高度（ft／m）、速度（km/h／節）、時刻、天氣。固定機位書籤（低 1,000 ft、中 10,000 ft、高 30,000 ft；各一張往下 35° 近景與一張往地平線遠景），數字鍵切換；F9 截圖存 D:\Azure_Unreal\ue_shots\。
 5. **調整面板（C++ Slate，F1 開關）**：每個參數一條滑桿或下拉，分類摺疊，中文標籤＋單位；按鈕：存檔、讀檔、A/B 切換、重設為預設。
 6. **體積雲材質**：UE Volumetric Cloud 元件＋自訂雲材質；密度與雲型的邏輯寫在 `ue/Shaders/AzrCloud.ush`（材質只有一個 Custom 節點呼叫它），移植網頁版雲型 v2（weather map、雲屬、雲塔、下垂雲底、低積雲、高積雲/卷雲、細節侵蝕照每朵雲的高度比例）。噪聲貼圖用網頁版同一套（takram three-clouds 的 shape.bin、shape_detail.bin、local_weather.png、turbulence.png，轉成 UE 可匯入格式）。光照交給 UE 的體積雲（多重散射近似、陰影、與大氣結合），以「只能變好」為標準調。
 7. **地面參考**：平面海（海面材質，浪與反光可調）＋第一關一座島（真實地形 islands.bin，以 C++ 執行時建網格；資料檔在 ROG D:\azr_store\assets_source\terrain\islands.bin）。海平面網格（1 km 細線、10 km 粗線）可開關。

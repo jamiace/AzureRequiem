@@ -29,7 +29,7 @@ AAzrDronePawn::AAzrDronePawn()
 	Camera->SetupAttachment(Root);
 	Camera->bUsePawnControlRotation = false;
 	Camera->bConstrainAspectRatio = false;
-	ScreenshotDir = TEXT("D:/azr_store/ue_shots/");
+	ScreenshotDir = TEXT("D:/Azure_Unreal/ue_shots/");
 	AutoPossessPlayer = EAutoReceiveInput::Disabled;      // 由 GameMode 的 DefaultPawnClass 生成並附身
 	SetCanBeDamaged(false);
 }
