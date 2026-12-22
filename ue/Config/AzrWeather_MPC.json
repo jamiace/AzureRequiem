@@ -3,6 +3,7 @@
   "asset": "/Game/AzrWeather/MPC_AzrWeather",
   "scalars": [
     { "name": "SkyAerialLinearFix", "default": 0, "note": "場景大氣透視照網頁的線性混合（開關）" },
+    { "name": "SkyHazeDebug", "default": 0, "note": "薄霧診斷" },
     { "name": "CloudCoverage", "default": 0.4, "note": "雲量（0～1）" },
     { "name": "CloudDensity", "default": 0.1, "note": "雲密度（網頁單位）" },
     { "name": "CloudLowFt", "default": 3000, "note": "雲最低（低積雲、雲腹）（ft）" },

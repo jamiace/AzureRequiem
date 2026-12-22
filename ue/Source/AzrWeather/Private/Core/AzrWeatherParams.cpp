@@ -304,7 +304,7 @@ Params WeatherBlender::Applied(const Params& target) const {
   return Lerp(from_, target, Ease(Progress()), FW);
 }
 
-CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm) {
+CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double traceKm) {
   const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
   double bottom = lowest - 1500.0;
   if (bottom < 150.0) bottom = 150.0;
@@ -314,14 +314,41 @@ CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm) {
   if (p[P::CloudCirrusAmount] > 0) { const double c = p[P::CloudCirrusBaseFt] + p[P::CloudCirrusThickFt]; if (c > top) top = c; }
   // 平面世界放在 UE 的球殼大氣裡：雲層頂要多留 d²/2R（追蹤距離 d＝300 km、R＝6,360 km → 7.075 km），否則遠處卷雲、塔頂會被切平
   const double R = planetRadiusKm > 1.0 ? planetRadiusKm : kDefaultPlanetRadiusKm;
-  const double d = p[P::CloudTracingMaxKm];
+  const double dLow = p[P::CloudTracingMaxKm];
+  const double d = traceKm >= 0.0 ? traceKm : dLow;
   CloudLayerKm r;
   r.flatMarginKm = d * d / (2.0 * R);
+  // 第六輪：比 CloudTracingMaxKm 長的追蹤（高空模式）不整層加厚，只保證「一般雲頂（雲海）」在追蹤距離處還在球殼裡：
+  //   球殼加厚會讓雲影圖、雲自身陰影的固定步數攤到更厚的一層（步長變粗、雲在雲頂以下的樣子跟著變）。
+  //   餘裕＝max(CloudTracingMaxKm²/2R, 雲海頂＋300 m＋d²/2R − 最高層頂 − 300 m)；最高層（卷雲、雲塔）在 CloudTracingMaxKm 以外的頂端可能被切掉一點
+  //   （晴天 300 km 處的雲塔頂最多 1.8 km；第五輪是那麼遠根本畫不到）
+  if (traceKm > dLow && dLow >= 0.0)
+  {
+    const double lowM = dLow * dLow / (2.0 * R) * 1000.0;
+    const double deckNeedM = p[P::CloudTopFt] * kFt + d * d / (2.0 * R) * 1000.0 - top * kFt;
+    r.flatMarginKm = (lowM > deckNeedM ? lowM : deckNeedM) / 1000.0;
+  }
   const double topM = top * kFt + 300.0 + r.flatMarginKm * 1000.0;
   r.bottomKm = bottom / 1000.0;
   r.heightKm = (topM - bottom) / 1000.0;
   if (r.heightKm < 0.1) r.heightKm = 0.1;
   return r;
+}
+
+bool CloudTraceHigh(const Params& p, double camZM, bool wasHigh) {
+  if (!(p[P::CloudTracingHighKm] > p[P::CloudTracingMaxKm])) return false;
+  const double top = p[P::CloudTopFt] * kFt;
+  return camZM > top + (wasHigh ? 100.0 : 300.0);
+}
+
+double CloudTraceKm(const Params& p, bool high) {
+  const double lo = p[P::CloudTracingMaxKm], hi = p[P::CloudTracingHighKm];
+  return high && hi > lo ? hi : lo;
+}
+
+double CloudTraceSampleK(const Params& p, bool high) {
+  const double lo = p[P::CloudTracingMaxKm];
+  return lo > 0.0 ? CloudTraceKm(p, high) / lo : 1.0;
 }
 
 double WrapPeriod(double v, double period) {

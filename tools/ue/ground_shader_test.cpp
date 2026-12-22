@@ -202,6 +202,19 @@ int main() {
     check(offDiff == 0, "SkyAerialLinearFix 關：海面、島的薄霧節點和第四輪逐位元相同");
     check(dOn.mx < 2e-4, "SkyAerialLinearFix 開：UE 套完大氣透視後＝網頁 L·mix(1, T, g)＋S·g（合成大氣，分色比例的假設下）");
   }
+  // 第六輪 SkyHazeDebug 1（AzrHaze_UE_DebugSky）：UE 套完大氣透視後畫面＝天空色節點的值
+  {
+    double mx = 0;
+    for (int i = 0; i < 40; ++i) {
+      const float Tu = 0.2f + 0.02f * i;
+      const float3 Su(0.01f * i, 0.012f * i, 0.02f * i), sky(1.2f, 1.5f, 2.0f);
+      const float3 e = AzrHaze_UE_DebugSky(sky, float4(Su.x, Su.y, Su.z, Tu));
+      const float3 r = e * Tu + Su;
+      mx = std::max(mx, (double)std::max({std::fabs(r.x - sky.x), std::fabs(r.y - sky.y), std::fabs(r.z - sky.z)}));
+    }
+    std::printf("  薄霧診斷（天空色節點）：E·T＋S 和節點值最大差 %.2e\n", mx);
+    check(mx < 1e-5, "SkyHazeDebug 1：UE 套完大氣透視後＝天空色節點的值");
+  }
   std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);
   return g_fail ? 1 : 0;
 }

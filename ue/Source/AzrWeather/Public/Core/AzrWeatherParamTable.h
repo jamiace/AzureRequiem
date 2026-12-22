@@ -66,6 +66,8 @@
   X(SkyDistHaze,     Atmos, Bool,  0, 0, 1, 1, 1,           "遠景薄霧（場景）", "開關", "網頁 DIST_HAZE（VolumetricSky.ts:57–82，第 45.28 版）：k 11.4×haze/0.4、最多 37.5%、飽和度 ×1.9、亮度往天空抬 45%，顏色＝同方位地平線上 2° 的天空色；只畫在海面與島（不畫雲）。UE 做法見 ue/Shaders/AzrHaze.ush（光學厚度用平面大氣解析積分、天空色用 UE 大氣的天空亮度節點，近似見該檔）") \
   X(SkyHazeMode,     Atmos, Enum,  0, 0, 1, 0, 1,          "takram 薄霧的做法", "", "網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。第五輪 ROG 實拍：1 讀不到雲的距離，會把海面遠處的霧蓋在雲上、在地平線切出橫線 → 預設 0；高空的淡褐線改由網頁的密度門檻（WebHazeCutoff）解決") \
   X(SkyAerialLinearFix, Atmos, Bool, FM|FP, 0, 1, 0, 1,     "場景大氣透視照網頁的線性混合", "開關", "網頁場景：L·mix(1, T, g)＋S·g（VolumetricSky.ts:644，g＝aerial×0.85）；UE：L·T^s＋S(s)。開＝海面、島材質補償成網頁的式子（AzrHaze.ush AzrHaze_UE_MulFix／AddFix；海水本體的顏色乘不到）。【提案】預設關，等 ROG 確認") \
+  X(SkySpectralFix,  Atmos, Bool,  FP, 0, 1, 1, 1,           "天空散射光照網頁的光譜換算", "開關", "網頁天空與大氣透視的散射光乘 SKY_SPECTRAL_RADIANCE_TO_LUMINANCE、日光乘 SUN_…（three-atmosphere runtime.glsl:424、flatWorld.ts:214）；UE 只有日光色 → 網頁÷UE＝(1.1703, 1.0193, 0.9825)（AzrWebSky.h WebSkySpectralFactor）。開＝SkyAndAerialPerspectiveLuminanceFactor 乘這個（天空、大氣透視、薄霧的天空色一起變）；關＝第五輪。第六輪數值重現（tools/ue/sea_colour_check.py）：黑海偏青綠主要就是這一項。【提案】預設開，ROG 未實測") \
+  X(SkyHazeDebug,    Atmos, Enum,  FM, 0, 1, 0, 1,           "薄霧診斷", "", "0＝正常；1＝海面、島整片改畫「薄霧用的天空色」（UE Sky Atmosphere View Luminance 節點往地平線上 2° 取樣，Emissive 扣掉 UE 之後會加的大氣透視，畫面上＝節點值）。和同一張圖地平線上 2° 的天空比：一樣＝節點的方向與單位對；偏暗很多＝節點值有預曝光或單位不同。第六輪 ROG 對照用") \
   X(SkyHeightFogContribution, Atmos, Float, 0, 0, 1, 1, 0.01, "高度霧參與大氣", "", "UE 預設 1") \
   X(SkyGroundAlbedo, Atmos, Float, 0, 0, 1, 0.1, 0.01,       "大氣的地面反照率", "", "three-atmosphere ground_albedo 0.1（UE 預設約 0.4）") \
   /* ---------------- 霧（UE Exponential Height Fog） ---------------- */ \
@@ -139,6 +141,7 @@
   X(CloudReflectionSamples, CloudQuality, Float, 0, 0.05, 8, 1, 0.05, "反射取樣倍率", "倍", "UE 預設 1") \
   X(CloudReflectionRayMax, CloudQuality, Int, 0, 0, 1024, 0, 1, "反射（天光擷取）光線最多步數", "步", "第五輪 ROG A/B 用：r.VolumetricCloud.ReflectionRaySampleMaxCount。0＝不改（UE 預設）；離開 0 時還原") \
   X(CloudTracingMaxKm, CloudQuality, Float, 0, 1, 1000, 150, 1,  "最遠追蹤距離", "km", "ROG 對照拍攝：300 km 時每步太長，地平線高度會切出一條橫線，150 km 消失；網頁 maxRayDistance 300 km") \
+  X(CloudTracingHighKm, CloudQuality, Float, FP, 0, 1000, 300, 1, "高空時的最遠追蹤距離", "km", "第六輪：鏡頭在一般雲頂（CloudTopFt）以上 300 m 時，追蹤距離改用這個（0＝不改）。平面世界的雲頂在距離 D 以外畫不到，俯角小於 asin(高差/D) 的地方雲海斷掉（陰 30,000 ft：150 km 斷在水平線下 2.1°、約 38 像素；300 km＝網頁 maxRayDistance，1.05°）。雲頂以下照 CloudTracingMaxKm（低空、中空畫面不變）。步數上限、到滿步數的距離、步數倍率一起乘 D/CloudTracingMaxKm（步長不變粗，長光線較貴）；球殼只在雲海頂放不下時才加厚（雲影圖、雲自身陰影的步長不變）。【提案】ROG 未實測（第二輪低空用 300 km 時地平線有橫線，所以只在雲頂以上用）") \
   X(CloudTracingStartKm, CloudQuality, Float, 0, 1, 1000, 350, 1,"追蹤起點最遠距離", "km", "UE 預設 350 km") \
   X(CloudShadowTracingKm, CloudQuality, Float, FP, 1, 100, 50, 0.1, "雲陰影追蹤距離", "km", "UE 預設 15 km；【提案】50 km：雲塔厚 12 km，斜陽時往太陽方向要走 40～60 km 才穿出雲層（網頁雲影圖蓋到雲層頂）") \
   /* ---------------- 天氣 ---------------- */ \

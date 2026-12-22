@@ -274,9 +274,12 @@ def haze_nodes(g, wp, cam, camrel):
             continue
         break
     fix = [("Ap", ap), ("On", g.param("SkyAerialLinearFix")), ("Sc", g.param("SkyAerialScaleUE")), ("Gn", g.param("SkyAerialWebGain"))]
-    ins = [("CamRelCm", camrel), ("CamCm", cam), ("SkyC", sky), ("Prm", prm), ("Ray", ray), ("Mie", mie)]
-    mul = g.custom("薄霧：底色倍率 m（含大氣透視線性補償）", "return AzrHaze_UE_MulFix(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap, On, Sc, Gn);", ins + fix, F3, include=HAZE_USH)
-    add = g.custom("薄霧：Emissive（含大氣透視線性補償）", "return AzrHaze_UE_AddFix(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap, On, Sc, Gn, %.1f);" % allow_neg,
+    # 第六輪 SkyHazeDebug 1（診斷）：底色倍率 0、Emissive＝天空色節點（AzrHaze_UE_DebugSky，畫面上＝節點值）；0＝和第五輪相同
+    ins = [("CamRelCm", camrel), ("CamCm", cam), ("SkyC", sky), ("Prm", prm), ("Ray", ray), ("Mie", mie), ("Dbg", g.param("SkyHazeDebug"))]
+    mul = g.custom("薄霧：底色倍率 m（含大氣透視線性補償）",
+                   "return Dbg > 0.5 ? float3(0.0, 0.0, 0.0) : AzrHaze_UE_MulFix(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap, On, Sc, Gn);", ins + fix, F3, include=HAZE_USH)
+    add = g.custom("薄霧：Emissive（含大氣透視線性補償）",
+                   "return Dbg > 0.5 ? AzrHaze_UE_DebugSky(SkyC.rgb, Ap) : AzrHaze_UE_AddFix(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap, On, Sc, Gn, %.1f);" % allow_neg,
                    ins + fix, F3, include=HAZE_USH)
     return mul, add, "、".join(note)
 

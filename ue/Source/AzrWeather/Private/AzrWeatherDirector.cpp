@@ -130,6 +130,22 @@ void ApplyCVarAB(const TCHAR* Name, int32 Want, bool bOn, int32& Orig)
 		Orig = -1;
 	}
 }
+/** 第六輪：浮點 CVar 版（高空追蹤距離改 DistanceToSampleMaxCount 用）。bOn＝false 時還原 */
+void ApplyCVarFloatAB(const TCHAR* Name, float Want, bool bOn, float& Orig)
+{
+	IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name);
+	if (!V) { UE_LOG(LogAzrWeather, Warning, TEXT("找不到 CVar %s（UE 版本不同？）"), Name); return; }
+	if (bOn)
+	{
+		if (Orig < 0.f) Orig = V->GetFloat();
+		V->Set(Want, ECVF_SetByCode);
+	}
+	else if (Orig >= 0.f)
+	{
+		V->Set(Orig, ECVF_SetByCode);
+		Orig = -1.f;
+	}
+}
 /** 網頁 takram 雲層的最高點（m）：CloudLayerExtent 的雲層頂扣掉平面世界的餘裕與 300 m（＝主雲層塔頂、高積雲、卷雲頂取最高） */
 double WebCloudMaxHeightM(const azrw::Params& A, double PlanetRadiusKm)
 {
@@ -501,7 +517,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 大氣
 	if (SkyComp && Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
 	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
-	                        P::FogFromWebHaze, P::SkyAerialMode}))
+	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix}))
 	{
 		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
 		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）
@@ -522,7 +538,10 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SetStructByName<FColor>(SkyComp, {TEXT("GroundAlbedo")}, FLinearColor(Ga, Ga, Ga, 1.f).ToFColor(true));
 		// sunK 不影響網頁的天空 → UE 的天空與大氣透視亮度除回 sunK
 		const float Inv = F(1.0 / SunKSafe(A));
-		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor(Inv, Inv, Inv, 1.f));
+		// 第六輪 SkySpectralFix：網頁的散射光多乘 sky2lum ÷ sun2lum（(1.1703, 1.0193, 0.9825)，AzrWebSky.h WebSkySpectralFactor）；關＝第五輪（灰色 Inv）
+		const azrw::Rgb Sf = A.B(P::SkySpectralFix) ? azrw::WebSkySpectralFactor() : azrw::Rgb{1.0, 1.0, 1.0};
+		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")},
+		                              FLinearColor(Inv * F(Sf.r), Inv * F(Sf.g), Inv * F(Sf.b), 1.f));
 		SkyComp->MarkRenderStateDirty();
 	}
 
@@ -556,19 +575,34 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 體積雲：層的上下界（km）與取樣品質
 	if (CloudComp)
 	{
-		if (Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
-		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm}))
+		// 第六輪：鏡頭在一般雲頂以上時加長追蹤距離（CloudTracingHighKm，azrw::CloudTraceHigh；雲頂以下和第五輪相同）。讀上一格的鏡頭位置
+		const APlayerCameraManager* TraceCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		const bool bHigh = azrw::CloudTraceHigh(A, TraceCam ? TraceCam->GetCameraLocation().Z * 0.01 : 0.0, bCloudTraceHigh);
+		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh;
+		bCloudTraceHigh = bHigh;
+		bHaveCloudTraceMode = true;
+		const double SampleK = azrw::CloudTraceSampleK(A, bHigh);
+		if (bTraceModeChanged || Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
+		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm}))
 		{
-			const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm());
+			const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
 			CloudComp->SetLayerHeight(F(L.heightKm));
 		}
-		if (Changed({P::CloudViewSamples, P::CloudShadowSamples, P::CloudReflectionSamples, P::CloudTracingMaxKm, P::CloudTracingStartKm, P::CloudShadowTracingKm}))
+		if (bTraceModeChanged || Changed({P::CloudViewSamples, P::CloudShadowSamples, P::CloudReflectionSamples, P::CloudTracingMaxKm, P::CloudTracingHighKm,
+		                                  P::CloudTracingStartKm, P::CloudShadowTracingKm}))
 		{
-			CloudComp->SetViewSampleCountScale(F(A[P::CloudViewSamples]));
+			// 高空：步數上限、到滿步數的距離、步數倍率一起乘 k，步長不變粗（見 AzrWeatherParams.h CloudTraceHigh）。k＝1 時還原原本的 CVar
+			static IConsoleVariable* CapCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
+			static IConsoleVariable* DistCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
+			const int32 CapBase = OrigViewRayMax >= 0 ? OrigViewRayMax : (CapCVar ? CapCVar->GetInt() : 2048);
+			const float DistBase = OrigDistToSampleMax >= 0.f ? OrigDistToSampleMax : (DistCVar ? DistCVar->GetFloat() : 50.f);
+			ApplyCVarAB(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"), FMath::RoundToInt(CapBase * SampleK), SampleK > 1.0001, OrigViewRayMax);
+			ApplyCVarFloatAB(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"), F(DistBase * SampleK), SampleK > 1.0001, OrigDistToSampleMax);
+			CloudComp->SetViewSampleCountScale(F(A[P::CloudViewSamples] * SampleK));
 			CloudComp->SetShadowViewSampleCountScale(F(A[P::CloudShadowSamples]));
 			CloudComp->SetReflectionViewSampleCountScale(F(A[P::CloudReflectionSamples]));
-			CloudComp->SetTracingMaxDistance(F(A[P::CloudTracingMaxKm]));
+			CloudComp->SetTracingMaxDistance(F(azrw::CloudTraceKm(A, bHigh)));
 			CloudComp->SetTracingStartMaxDistance(F(A[P::CloudTracingStartKm]));
 			CloudComp->SetShadowTracingDistance(F(A[P::CloudShadowTracingKm]));
 		}
@@ -740,7 +774,7 @@ void AAzrWeatherDirector::PushMPC()
 	UMaterialParameterCollectionInstance* Inst = W ? W->GetParameterCollectionInstance(MPC) : nullptr;
 	if (!Inst) { if (!bLoggedNoMpc) { UE_LOG(LogAzrWeather, Warning, TEXT("MPC 實例取不到")); bLoggedNoMpc = true; } return; }
 	const azrw::Params& A = AppliedParams;
-	const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm());
+	const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bCloudTraceHigh));
 	const double Night = azrw::Ease(FMath::Clamp(-SunState.elevationDeg / 12.0, 0.0, 1.0));
 
 	// 純量：先總表 FM 參數（順序同 MpcScalars），再算出來的（順序同 AZR_MPC_DERIVED_SCALARS）
@@ -752,11 +786,11 @@ void AAzrWeatherDirector::PushMPC()
 	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
 	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
 	const double StepFullKm = DistVar ? FMath::Max(1.0, double(DistVar->GetFloat())) : 50.0;
-	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples], CapVar ? double(CapVar->GetInt()) : 768.0));
+	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples] * azrw::CloudTraceSampleK(A, bCloudTraceHigh), CapVar ? double(CapVar->GetInt()) : 768.0));
 	const double StepM = CVarAzrCloudEmissiveFix.GetValueOnGameThread() != 0 ? StepFullKm * 1000.0 / Steps : 0.0;
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
-	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, A[P::CloudTracingMaxKm],
+	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, azrw::CloudTraceKm(A, bCloudTraceHigh),
 	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A), A[P::SkyAerial] * kWebAerialToUE};
 	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 23, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
 	for (double D : Derived) Values.Add(F(D));

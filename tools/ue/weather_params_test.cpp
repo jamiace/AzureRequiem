@@ -106,6 +106,11 @@ int main(int argc, char** argv) {
     Near("web sun colour G/R 0.8939", c.g, 1.709565 / 1.912507, 1e-6);
     Near("web sun colour B/R 0.8777", c.b, 1.678597 / 1.912507, 1e-6);
     Near("web sun colour luminance 0.9153", WebSunColorLuminance(), 1.750474 / 1.912507, 1e-6);
+    // 第六輪：網頁天空散射光 ÷ UE（sky2lum ÷ sun2lum；tools/ue/sea_colour_check.py 同一組數）
+    const Rgb sf = WebSkySpectralFactor();
+    Near("web sky spectral factor R 1.17031", sf.r, 1.1703141, 1e-6);
+    Near("web sky spectral factor G 1.01932", sf.g, 1.0193205, 1e-6);
+    Near("web sky spectral factor B 0.98248", sf.b, 0.9824827, 1e-6);
     const Rgb t = WebAtmTransmittance(1.0, 0.5);      // AtmosphereCycle.ts atmTransmittance(1)（H0 0.5 km）
     Near("web atm transmittance zenith R", t.r, 0.9446513, 1e-6);
     Near("web atm transmittance zenith G", t.g, 0.8748642, 1e-6);
@@ -355,6 +360,26 @@ int main(int argc, char** argv) {
     Params t; t[P::CloudTracingMaxKm] = 100;
     Near("cloud layer margin follows CloudTracingMaxKm (100 km -> 0.786 km)", CloudLayerExtent(t).flatMarginKm, 100.0 * 100.0 / 12720.0, 1e-12);
     Near("cloud layer margin follows planet radius (R 3000 km)", CloudLayerExtent(p, 3000.0).flatMarginKm, 150.0 * 150.0 / 6000.0, 1e-12);
+    // 第六輪：高空追蹤距離（CloudTracingHighKm）
+    // 高空 300 km：晴天卷雲頂 52,500 ft 遠高於雲海頂 16,000 ft ＋ 7.08 km → 球殼不加厚（和 150 km 相同）
+    Near("cloud layer high trace 300 km keeps the shell when the deck fits (clear)", CloudLayerExtent(p, 6360.0, 300.0).flatMarginKm, m150, 1e-12);
+    Params nc; nc[P::CloudCirrusAmount] = 0; nc[P::CloudAltoAmount] = 0; nc[P::CloudTowerFt] = 16000;      // 最高層＝雲海頂：要整整 d²/2R
+    Near("cloud layer high trace 300 km grows the margin when the deck needs it", CloudLayerExtent(nc, 6360.0, 300.0).flatMarginKm, 300.0 * 300.0 / 12720.0, 1e-9);
+    {
+      const CloudLayerKm hi = CloudLayerExtent(nc, 6360.0, 300.0);
+      Ok("cloud layer high trace: deck top at 300 km inside the shell", nc[P::CloudTopFt] * 0.3048 / 1000.0 + 300.0 * 300.0 / 12720.0 <= hi.bottomKm + hi.heightKm + 1e-9);
+    }
+    Near("cloud layer explicit trace < 0 = table value", CloudLayerExtent(p, 6360.0, -1.0).flatMarginKm, m150, 1e-12);
+    const double topM = p[P::CloudTopFt] * 0.3048;
+    Ok("trace high: below top+300 m stays low", !CloudTraceHigh(p, topM + 299.0, false));
+    Ok("trace high: above top+300 m goes high", CloudTraceHigh(p, topM + 301.0, false));
+    Ok("trace high: hysteresis keeps high above top+100 m", CloudTraceHigh(p, topM + 101.0, true) && !CloudTraceHigh(p, topM + 99.0, true));
+    Near("trace km low = CloudTracingMaxKm", CloudTraceKm(p, false), 150.0, 1e-12);
+    Near("trace km high = CloudTracingHighKm", CloudTraceKm(p, true), 300.0, 1e-12);
+    Near("trace sample k high = 2", CloudTraceSampleK(p, true), 2.0, 1e-12);
+    Near("trace sample k low = 1", CloudTraceSampleK(p, false), 1.0, 1e-12);
+    Params h0; h0[P::CloudTracingHighKm] = 0;
+    Ok("trace high off (0) never high", !CloudTraceHigh(h0, 20000.0, true) && CloudTraceKm(h0, true) == 150.0 && CloudTraceSampleK(h0, true) == 1.0);
   }
 
   // ---- 雜訊位移、演變時鐘的折回；雲的成本估計

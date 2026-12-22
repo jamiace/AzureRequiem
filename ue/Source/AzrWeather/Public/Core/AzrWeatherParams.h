@@ -135,7 +135,23 @@ private:
  */
 struct CloudLayerKm { double bottomKm = 0, heightKm = 0, flatMarginKm = 0; };
 constexpr double kDefaultPlanetRadiusKm = 6360.0;      // UE SkyAtmosphere 預設 BottomRadius
-CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm = kDefaultPlanetRadiusKm);
+/** traceKm ＜ 0＝用總表的 CloudTracingMaxKm；導演程式在高空時傳 CloudTraceKm(p, true)（第六輪，球殼餘裕要跟著實際追蹤距離） */
+CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm = kDefaultPlanetRadiusKm, double traceKm = -1.0);
+
+/**
+ * 第六輪（2026-12-23）：高空時加長雲的追蹤距離（CloudTracingHighKm）。
+ *   平面世界的雲頂在距離 D 以外畫不到：鏡頭高出雲頂 Δ 時，俯角小於 asin(Δ/D) 的視線看不到雲海（陰 30,000 ft、D 150 km：水平線下 2.1°）。
+ *   鏡頭在一般雲頂（CloudTopFt）以上 300 m 才換成高空距離，降回雲頂以上 100 m 以下才換回（遲滯【提案】，避免在邊界每格來回切）。
+ *   雲頂以下一律 CloudTracingMaxKm → 低空、中空的畫面和第五輪逐位元相同。
+ *   步長不變粗：UE 的步數＝min(96 × ViewSampleCountScale, ViewRaySampleMaxCount) × saturate(光線長 ÷ DistanceToSampleMaxCount)（ROG 讀 5.9 原始碼），
+ *   三者一起乘 k＝高空距離 ÷ CloudTracingMaxKm：50 km 以內的光線步長和原本一樣，比較長的光線更細，300 km 的光線＝原本 150 km 的步長。代價：長光線的步數 × k。
+ *   球殼（CloudLayerExtent 傳高空距離）只在雲海頂放不下時加厚：雲影圖與雲自身陰影是固定步數攤在球殼上，加厚會讓它們的步長變粗。
+ *   天光擷取（反射）的雲步數沒有跟著乘（r.VolumetricCloud.ReflectionRaySampleMaxCount 另有 A/B），高空的反射裡遠雲較粗【未實測】。
+ */
+bool CloudTraceHigh(const Params& p, double camZM, bool wasHigh);
+double CloudTraceKm(const Params& p, bool high);
+/** 高空時步數要乘的倍率 k（≥ 1；低空 1） */
+double CloudTraceSampleK(const Params& p, bool high);
 
 /** 3D 雲雜訊的共同週期（m）：形狀 1/2e-4＝5,000 m、細節 1/0.006＝166.7 m（×30＝5,000 m）。和 AzrCloud.ush 的 AZR_NOISE_PERIOD_M 相同 */
 constexpr double kCloudNoisePeriodM = 5000.0;

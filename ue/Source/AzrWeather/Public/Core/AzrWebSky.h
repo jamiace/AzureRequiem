@@ -14,6 +14,11 @@ double WebSunTopLuminanceRel();
 /** 網頁日光的顏色（最大分量＝1）＝(1, 0.8939, 0.8777)，與它的亮度 0.9153。UE 平行光：顏色＝這個、強度＝照度 ÷ 亮度（亮度不變） */
 Rgb WebSunColor();
 double WebSunColorLuminance();
+/** 第六輪（2026-12-23）：網頁天空與大氣透視的散射光 ÷ UE 的（同一個日光照度、同一份大氣）＝skyRadianceToLuminance ÷ sunRadianceToLuminance（逐色）
+ *  ＝(1.17031, 1.01932, 0.98248)，亮度 1.0488。網頁的散射光乘 SKY_SPECTRAL_RADIANCE_TO_LUMINANCE（runtime.glsl:424、flatWorld.ts:214），
+ *  日光乘 SUN_…（＝WebSunColor）；UE 的大氣被平行光（顏色＝WebSunColor）照亮，散射光不另外換算 → UE 的天空、遠景、海面的薄霧色偏青（紅少 10%、藍多 7%），
+ *  薄霧的飽和度 ×1.9 再放大（tools/ue/sea_colour_check.py：黑海像素色相平均差 −10.6°）。UE 補法：SkyAndAerialPerspectiveLuminanceFactor 乘這個（SkySpectralFix） */
+Rgb WebSkySpectralFactor();
 
 /** 網頁 AtmosphereCycle.ts atmTransmittance（瑞利 (5.802, 13.558, 33.1)e-3／km 高度尺度 8 km、米氏消光 4.44e-3／km 1.2 km、
  *  臭氧 (0.65, 1.881, 0.085)e-3／km 中心 25 km 帳篷形；地球 6,360 km、大氣頂 6,420 km；96 段梯形積分）。

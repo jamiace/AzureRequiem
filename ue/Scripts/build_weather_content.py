@@ -661,7 +661,19 @@ def build_cloud_material(mpc, tex):
         fail("找不到 unreal.CustomOutput：Custom 節點沒有附加輸出 / no CustomOutput class")
     # Volume domain：Extinction 用的是 Subsurface Color 那一格（MP_SUBSURFACE_COLOR），Albedo＝Base Color、天光＝Ambient Occlusion
     g.prop(ext, unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    if extra_ok and MEL.connect_material_property(ext, "AzrAlbedo", unreal.MaterialProperty.MP_BASE_COLOR) \
+    # 第六輪診斷（只給 ROG 量雲影圖成本，畫面不對）：AZR_CLOUD_EXT_ONLY=1 時只接消光，反照率、AO、Emissive 用常數。
+    #   雲影圖只讀消光；這個材質和正式材質的「雲影圖」時間一樣＝編譯器已經把反照率、Emissive、大氣透視節點從雲影圖那一份刪掉（沒有可省的）；
+    #   比較快＝沒刪掉 → 下一輪把消光拆成獨立的 Custom 節點。量完要不設這個變數重跑腳本，換回正式材質
+    ext_only = os.environ.get("AZR_CLOUD_EXT_ONLY", "0") == "1"
+    if ext_only:
+        log("AZR_CLOUD_EXT_ONLY=1：診斷用雲材質（只有消光，反照率 1、AO 0、沒有 Emissive）——量完雲影圖時間要換回正式材質 / diagnostic extinction-only material")
+        extra_ok = False
+        ext.set_editor_property("code", ext.get_editor_property("code").replace("AzrAlbedo = O.AlbedoRGB;\nAzrAO = O.AO;\nAzrEmissive = O.Emissive;\n", ""))
+        for v, mp in ((1.0, unreal.MaterialProperty.MP_BASE_COLOR), (0.0, unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)):
+            c = g.node(unreal.MaterialExpressionConstant, -400)
+            c.set_editor_property("r", v)
+            g.prop(c, mp)
+    elif extra_ok and MEL.connect_material_property(ext, "AzrAlbedo", unreal.MaterialProperty.MP_BASE_COLOR) \
             and MEL.connect_material_property(ext, "AzrAO", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION):
         log("反照率（含 powder）與天光 AO 從介質節點接出 / albedo with powder and sky AO connected")
         if not MEL.connect_material_property(ext, "AzrEmissive", unreal.MaterialProperty.MP_EMISSIVE_COLOR):

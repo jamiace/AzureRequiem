@@ -148,4 +148,9 @@ private:
 	int32 OrigCubemapRes = -1;
 	int32 OrigTimeSlice = -1;
 	int32 OrigReflRayMax = -1;
+	// 第六輪：高空追蹤距離（azrw::CloudTraceHigh）。換模式時改的兩個 CVar 原本的值（−1＝沒改過）
+	bool bCloudTraceHigh = false;
+	bool bHaveCloudTraceMode = false;
+	int32 OrigViewRayMax = -1;
+	float OrigDistToSampleMax = -1.f;
 };

@@ -162,6 +162,14 @@ float3 AzrHaze_UE_AddFix(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, fl
 	return e / max(Ap.w, 1e-4);
 }
 
+/** 第六輪（2026-12-23）診斷 SkyHazeDebug 1：海面、島改畫「薄霧用的天空色」SkyC（UE Sky Atmosphere View Luminance 往地平線上 2°）。
+ *  UE 之後會套 R＝E·Tᵤ＋Sᵤ → E＝(SkyC − Sᵤ)/Tᵤ（夾 ≥ 0），畫面上＝SkyC（SkyC ≥ Sᵤ 時精確）；底色倍率由材質設 0。
+ *  拿來和同一張圖地平線上 2° 的天空直接比：節點的方向、單位（有沒有預曝光）、光譜一看就知道 */
+float3 AzrHaze_UE_DebugSky(float3 SkyC, float4 Ap)
+{
+	return max(SkyC - float3(Ap.x, Ap.y, Ap.z), float3(0.0, 0.0, 0.0)) / max(Ap.w, 1e-4);
+}
+
 // =====================================================================================================
 // 第五輪（2026-12-22）：takram 薄霧（three-clouds clouds.frag approximateHaze，平面世界版）當後製（SkyHazeMode 1）【預設 0；ROG 第五輪實拍：會蓋在雲上切出橫線，不採用】
 //   網頁（clouds.frag:654–697、987–995，flatWorld.ts:363–370 把法線換成「上」、角度保留正負號）：

@@ -116,7 +116,7 @@ UnrealEditor.exe D:\Azure_Unreal\AzureRequiem\ue\AzureRequiem.uproject /Game/Azr
 「天氣」欄打勾＝天氣預設會改、換天氣時平滑轉換；「MPC」欄打勾＝每格寫進 MPC。預設值後面有【提案】的是我定的（網頁沒有對應值，或單位不同無法直接換算），等導演用面板調好再貼回。
 此表由 `weather_params_test --dump-md` 從總表產生。
 
-UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低、一般雲底取低者）往下 1,500 m（4,921 ft），至少 150 m（網頁 `cloudLowerEdge` 同一做法，雲底漸變不會被切平）；上界＝雲塔、高積雲頂（量 > 0）、卷雲頂（量 > 0）取最高，再加 300 m（984 ft）【提案】，再加「平地補償」＝`CloudTracingMaxKm`²／(2×地球半徑)＝300²／12,720 ≈ 7.08 km（23,200 ft）：UE 的雲層是跟著地球彎的球殼，我們的地面是平的；視線往地平線走 300 km 時，球殼比平面低了這麼多，不補的話遠方雲頂會被切掉（網頁是平的，沒有這個問題）。補償隨 `CloudTracingMaxKm` 即時重算（原本寫死 7,100 m）。晴天預設：150 m 到約 23,380 m（約 76,700 ft；其中 7.08 km 是平地補償，補償帶裡沒有雲，只是讓追蹤不被切）。
+UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低、一般雲底取低者）往下 1,500 m（4,921 ft），至少 150 m（網頁 `cloudLowerEdge` 同一做法，雲底漸變不會被切平）；上界＝雲塔、高積雲頂（量 > 0）、卷雲頂（量 > 0）取最高，再加 300 m（984 ft）【提案】，再加「平地補償」＝追蹤距離²／(2×地球半徑)（追蹤距離＝`CloudTracingMaxKm` 150 km → 1.77 km；第六輪起鏡頭在一般雲頂以上時用 `CloudTracingHighKm` 300 km → 7.08 km，見 `azrw::CloudTraceHigh`）：UE 的雲層是跟著地球彎的球殼，我們的地面是平的；視線往地平線走 300 km 時，球殼比平面低了這麼多，不補的話遠方雲頂會被切掉（網頁是平的，沒有這個問題）。補償隨 `CloudTracingMaxKm` 即時重算（原本寫死 7,100 m）。晴天預設：150 m 到約 18,070 m（約 59,300 ft；其中 1.77 km 是平地補償，補償帶裡沒有雲，只是讓追蹤不被切；高空模式約 23,380 m）。
 
 #### 時間
 
@@ -188,6 +188,8 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SkyDistHaze` | 遠景薄霧（場景） | 開關 | 開關 | 0～1 | 1 |  |  | 網頁 DIST_HAZE（VolumetricSky.ts:57–82，第 45.28 版）：k 11.4×haze/0.4、最多 37.5%、飽和度 ×1.9、亮度往天空抬 45%，顏色＝同方位地平線上 2° 的天空色；只畫在海面與島（不畫雲）。UE 做法見 ue/Shaders/AzrHaze.ush（光學厚度用平面大氣解析積分、天空色用 UE 大氣的天空亮度節點，近似見該檔） |
 | `SkyHazeMode` | takram 薄霧的做法 |  | 選項 | 0～1 | 0 |  |  | 網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。第五輪 ROG 實拍：1 讀不到雲的距離，會把海面遠處的霧蓋在雲上、在地平線切出橫線 → 預設 0；高空的淡褐線改由網頁的密度門檻（WebHazeCutoff）解決 |
 | `SkyAerialLinearFix` | 場景大氣透視照網頁的線性混合 | 開關 | 開關 | 0～1 | 0【提案】 |  | ✓ | 網頁場景：L·mix(1, T, g)＋S·g（VolumetricSky.ts:644，g＝aerial×0.85）；UE：L·T^s＋S(s)。開＝海面、島材質補償成網頁的式子（AzrHaze.ush AzrHaze_UE_MulFix／AddFix；海水本體的顏色乘不到）。【提案】預設關，等 ROG 確認 |
+| `SkySpectralFix` | 天空散射光照網頁的光譜換算 | 開關 | 開關 | 0～1 | 1【提案】 |  |  | 網頁天空與大氣透視的散射光乘 SKY_SPECTRAL_RADIANCE_TO_LUMINANCE、日光乘 SUN_…（three-atmosphere runtime.glsl:424、flatWorld.ts:214）；UE 只有日光色 → 網頁÷UE＝(1.1703, 1.0193, 0.9825)（AzrWebSky.h WebSkySpectralFactor）。開＝SkyAndAerialPerspectiveLuminanceFactor 乘這個（天空、大氣透視、薄霧的天空色一起變）；關＝第五輪。第六輪數值重現（tools/ue/sea_colour_check.py）：黑海偏青綠主要就是這一項。【提案】預設開，ROG 未實測 |
+| `SkyHazeDebug` | 薄霧診斷 |  | 選項 | 0～1 | 0 |  | ✓ | 0＝正常；1＝海面、島整片改畫「薄霧用的天空色」（UE Sky Atmosphere View Luminance 節點往地平線上 2° 取樣，Emissive 扣掉 UE 之後會加的大氣透視，畫面上＝節點值）。和同一張圖地平線上 2° 的天空比：一樣＝節點的方向與單位對；偏暗很多＝節點值有預曝光或單位不同。第六輪 ROG 對照用 |
 | `SkyHeightFogContribution` | 高度霧參與大氣 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
 | `SkyGroundAlbedo` | 大氣的地面反照率 |  | 連續 | 0～1 | 0.1 |  |  | three-atmosphere ground_albedo 0.1（UE 預設約 0.4） |
 
@@ -281,6 +283,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudReflectionSamples` | 反射取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
 | `CloudReflectionRayMax` | 反射（天光擷取）光線最多步數 | 步 | 整數 | 0～1024 | 0 |  |  | 第五輪 ROG A/B 用：r.VolumetricCloud.ReflectionRaySampleMaxCount。0＝不改（UE 預設）；離開 0 時還原 |
 | `CloudTracingMaxKm` | 最遠追蹤距離 | km | 連續 | 1～1000 | 150 |  |  | ROG 對照拍攝：300 km 時每步太長，地平線高度會切出一條橫線，150 km 消失；網頁 maxRayDistance 300 km |
+| `CloudTracingHighKm` | 高空時的最遠追蹤距離 | km | 連續 | 0～1000 | 300【提案】 |  |  | 第六輪：鏡頭在一般雲頂（CloudTopFt）以上 300 m 時，追蹤距離改用這個（0＝不改）。平面世界的雲頂在距離 D 以外畫不到，俯角小於 asin(高差/D) 的地方雲海斷掉（陰 30,000 ft：150 km 斷在水平線下 2.1°、約 38 像素；300 km＝網頁 maxRayDistance，1.05°）。雲頂以下照 CloudTracingMaxKm（低空、中空畫面不變）。球殼餘裕跟著用實際的距離（D²/2R）。【提案】ROG 未實測（第二輪低空用 300 km 時地平線有橫線，所以只在雲頂以上用） |
 | `CloudTracingStartKm` | 追蹤起點最遠距離 | km | 連續 | 1～1000 | 350 |  |  | UE 預設 350 km |
 | `CloudShadowTracingKm` | 雲陰影追蹤距離 | km | 連續 | 1～100 | 50【提案】 |  |  | UE 預設 15 km；【提案】50 km：雲塔厚 12 km，斜陽時往太陽方向要走 40～60 km 才穿出雲層（網頁雲影圖蓋到雲層頂） |
 
@@ -359,6 +362,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - 著色器路徑拆成 `AzrWeatherShaders` 小模組是【提案】（理由見上），沒有在 UE 試過兩種做法。
 - 這一輪（審查修正）全部未實測：相機下方的星球、平地補償、逐樣本透射、地面反照率、遠景大氣 ×0.85、固定曝光、月亮白天不投影、截圖等待三項歸零與 PNG 完整檢查、HUD／面板的 GPU 警告、中文字預熱、`DefaultEngine.ini` 的 `r.VolumetricCloud.*` 設定（數值都是【提案】）。
 - 陰影追蹤 50 km、`ShadowMap.MaxResolution=2048` 等設定會讓雲的 GPU 時間變多多少未實測；照導演規則不降畫質，只在 HUD 警告。
+- 第六輪（2026-12-23）全部未實測：`SkySpectralFix`（天空光譜換算，`SkyAndAerialPerspectiveLuminanceFactor` 是否也作用到 Sky Atmosphere View Luminance 節點）、`SkyHazeDebug`、`CloudTracingHighKm`（高空時的時間、換模式那一格、低空是否逐像素不變）、`AZR_CLOUD_EXT_ONLY` 診斷材質。對照清單 `ue/docs/rog-round6-ab.md`。
 
 ## 下一輪（這一輪刻意沒做）
 

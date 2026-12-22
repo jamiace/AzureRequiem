@@ -13,8 +13,8 @@
 | 狀態 | 這一輪之前（R1） | 這一輪之後 |
 |---|---|---|
 | 已搬一樣 | 18 | 27 |
-| 已搬換算 | 6 | 21 |
-| UE 做不到 | 13 | 11 |
+| 已搬換算 | 6 | 22 |
+| UE 做不到 | 13 | 10 |
 | 未搬 | 27 | 5 |
 | 合計 | 64 | 64 |
 
@@ -62,7 +62,7 @@
 | 大氣的地面反照率 | ground_albedo 0.1 | three-atmosphere AtmosphereParameters | SkyGroundAlbedo 0.1 → GroundAlbedo | AzrWeatherParamTable.h:64、AzrWeatherDirector.cpp:425 | 未搬 | 已搬一樣 | UE 預設約 0.4 |
 | 多重散射 | Bruneton 高階散射表 | three-atmosphere | MultiScatteringFactor 1 | AzrWeatherParamTable.h:61 | 已搬一樣 | 已搬一樣 | 方法不同但都是物理全量 |
 | 平面世界的大氣 | flatWorld.ts 平板大氣（上方向全世界一樣） | flatWorld.ts | 球殼大氣、星球中心每格移到鏡頭正下方 | AzrWeatherDirector.cpp | UE 做不到 | UE 做不到 | 遠方地平線附近的天空顏色會有差 |
-| 光譜與亮度換算 | RGB＋sunRadianceToLuminance、luminanceScale 1/75717 | three-atmosphere:122 | UE RGB | — | UE 做不到 | UE 做不到 | 只影響天空顏色的細節 |
+| 光譜與亮度換算 | RGB＋sunRadianceToLuminance、luminanceScale 1/75717；天空與大氣透視另乘 skyRadianceToLuminance | three-atmosphere:122、runtime.glsl:424 | `SkySpectralFix`：SkyAndAerialPerspectiveLuminanceFactor ×(1.1703, 1.0193, 0.9825)（sky2lum ÷ sun2lum） | AzrWebSky.h WebSkySpectralFactor、AzrWeatherDirector.cpp | UE 做不到 | 已搬換算 | 第六輪：之前寫「只影響細節」是錯的——黑海偏青綠主要就是這一項（tools/ue/sea_colour_check.py：色相平均差 −10.6°，補正後 +0.4°）。ROG 未實測 |
 | 天空亮度不受 sunK 影響 | sunK 只乘場景日光 | WorldView.ts:2339、skyMood.ts | SkyAndAerialPerspectiveLuminanceFactor＝1/sunK | AzrWeatherDirector.cpp:428 | 未搬 | 已搬換算 | 屬性名稱未實測（找不到會警告）；只有 veil／hazy／broken 三種樣貌的 sunK ≠ 1 |
 | 大氣透視強度 | aerial×0.85，只乘場景；雲是完整大氣透視 | src/render/VolumetricSky.ts:644–645、1887；flatWorld.ts:376–379 | `SkyAerialMode`：2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁；雲材質用一個 Sky Atmosphere Aerial Perspective 節點補 s·d→d 那一段）；1＝模式 A（全畫面 1）；0＝第三輪 | AzrCloud.ush AzrCloud_UE_AerialSeg、AzrWeatherDirector.cpp AerialScaleUE／CloudAerialK、build_weather_content.py | UE 做不到 | 已搬換算 | 第四輪。模式 A 的場景多出來的大氣透視在材質裡扣不回來（要負的 Emissive），所以預設 B。ROG 實拍過；倍率的算式已照引擎原始碼改正（見「第四輪 ROG 實拍」）；節點接不上時 B＝0 |
 | 大氣透視距離 | 沒有上限（每像素查表） | three-atmosphere | r.SkyAtmosphere.AerialPerspectiveLUT.Depth 300、DepthResolution 64 | DefaultEngine.ini:41–42 | 未搬 | 已搬換算 | UE 預設 96 km；成本未實測 |
@@ -250,3 +250,10 @@
 - 未實測：天光擷取時間切片 2；晨昏、夜晚的電影調色；`tools/ue/cloud_parity.py`（這台沒有 g++，著色器有改，要在雲端跑）。
 
 ROG 要拍的對照組與 GPU 時間量法：`ue/docs/rog-round4-ab.md`。
+
+## 第六輪（2026-12-23，雲端；ROG 未實測）
+
+- 黑海偏青綠：數值重現兩條管線（`tools/ue/sea_colour_check.py`），確認是網頁天空散射光的光譜換算（sky2lum ÷ sun2lum）UE 沒有 → `SkySpectralFix`。其他候選（米氏相位、大氣透視倍率、起點 0.1 km、薄霧拆法）都 < 1°、偏藍方向。
+- 陰天 30,000 ft 雲海斷在地平線前：追蹤 150 km 時斷在水平線下 2.1° → `CloudTracingHighKm` 300（只在雲頂以上，步長不變粗、球殼不加厚）。
+- 雲影圖：沒有找到能證明「畫面不變」的省法；`AZR_CLOUD_EXT_ONLY` 診斷材質量編譯器有沒有把反照率、Emissive 從雲影圖刪掉。
+- ROG 要拍的對照組：`ue/docs/rog-round6-ab.md`。

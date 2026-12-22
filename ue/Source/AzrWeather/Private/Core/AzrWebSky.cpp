@@ -26,6 +26,11 @@ Rgb WebSunColor()
   return {s.r / m, s.g / m, s.b / m};
 }
 double WebSunColorLuminance() { return Lum(WebSunColor()); }
+Rgb WebSkySpectralFactor()
+{
+  // three-atmosphere AtmosphereParameters skyRadianceToLuminance ÷ sunRadianceToLuminance（兩者除同一個 luminanceScale，比例不變）
+  return {114974.916437 / 98242.786222, 71305.954816 / 69954.398112, 65310.548555 / 66475.012354};
+}
 
 Rgb WebAtmTransmittance(double mu, double heightKm)
 {
