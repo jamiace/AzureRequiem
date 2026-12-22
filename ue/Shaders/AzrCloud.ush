@@ -77,6 +77,7 @@ struct AzrCloudParams
 	float3 SkyUp;                                   // 天光的天頂方向漫射亮度（UE SkyLight 往正上方取樣；水平面照度 E＝π × SkyUp）
 	float3 SunGround;                               // 地面（海平面）水平面上的日光照度（lux，含大氣透射與 sin 仰角；MPC 向量 SunGroundIlluminance，導演程式算）
 	float SkyIrrMode;                               // CloudSkyIrradiance：0＝SkyUp（UE 天光，每一步一樣）；1＝網頁天光表依每一步的高度內插（網頁 accurateSunSkyLight）；2＝takram 省略版（雲層底、頂兩點內插）
+	float StepM, StepFullKm, TraceMaxKm, MsOcclusion;   // Emissive 校正用：視線每步長度（m，0＝不校正）、步數到上限的光線長度（km）、最長追蹤（km）、多重散射每階遮蔽
 	float3 SkyE[7];                                 // 網頁天光表在高度 0、4、8…24 km 的水平面天光照度（lux；MPC 向量 CloudSkyIrr0～6，導演程式用 azrw::WebSkyIrradianceLux 算）
 };
 
@@ -104,6 +105,7 @@ AzrCloudParams AzrCloud_DefaultParams()
 	P.SkyGrey = 0.0; P.GroundBounce = 0.45; P.WebAmbient = 1.0;
 	P.SkyUp = float3(0.0, 0.0, 0.0); P.SunGround = float3(0.0, 0.0, 0.0);
 	P.SkyIrrMode = 0.0;
+	P.StepM = 0.0; P.StepFullKm = 50.0; P.TraceMaxKm = 150.0; P.MsOcclusion = 0.4;
 	for (int k = 0; k < 7; k++) P.SkyE[k] = float3(0.0, 0.0, 0.0);
 	return P;
 }
@@ -561,6 +563,38 @@ float3 AzrCloud_UE_WebAmbient(AzrCloudParams P, AzrCloudLayers L, float3 hf, flo
 	return radiance;
 }
 
+// 視線在雲層裡會走多長（km）：和 VolumetricCloud.usf 一樣，從進雲層（或鏡頭）到出雲層，最長 TraceMaxKm。地球半徑 6,360 km
+float AzrCloud_UE_RayLenKm(AzrCloudParams P, float loKm, float hiKm, float camKm, float mu)
+{
+	const float R = 6360.0;
+	float r = R + camKm, b = r * mu;
+	float dHi = b * b - (camKm - hiKm) * (camKm + hiKm + 2.0 * R);
+	if (dHi <= 0.0) return P.TraceMaxKm;
+	float sHi = sqrt(dHi);
+	float t0 = max(-b - sHi, 0.0), t1 = -b + sHi;                  // 上界球的進、出
+	float dLo = b * b - (camKm - loKm) * (camKm + loKm + 2.0 * R);
+	if (dLo > 0.0)
+	{
+		float sLo = sqrt(dLo);
+		if (camKm < loKm) t0 = max(t0, -b + sLo);                  // 鏡頭在雲層下：從下界出去的地方開始
+		else if (-b - sLo > 0.0) t1 = min(t1, -b - sLo);           // 往下看：打到下界為止
+	}
+	return clamp(t1 - t0, 0.0, P.TraceMaxKm);
+}
+
+// Emissive 校正倍率。UE 5.9 VolumetricCloud.usf 的積分對每一階多重散射（ms＝0、1、2）都加一次 Emissive，而且各用自己的消光（σ、σO、σO³）：
+//   一步的亮度＝Emissive × Σ (1 − e^(−σ_ms·dt)) ÷ σ_ms；網頁只有一次、用真的消光。這裡乘上「一次 ÷ 三次之和」，加總後剛好等於網頁
+float AzrCloud_UE_EmissiveFix(AzrCloudParams P, AzrCloudLayers L, float3 RelCm, float camM, float extinction)
+{
+	if (P.StepM <= 0.0) return 1.0;
+	float lo = min(L.MinH.x, min(L.MinH.y, L.MinH.z)) * 0.001, hi = max(L.MaxH.x, max(L.MaxH.y, L.MaxH.z)) * 0.001;
+	float len = AzrCloud_UE_RayLenKm(P, lo, hi, camM * 0.001, RelCm.z / max(length(RelCm), 1.0));
+	float x = max(extinction * P.StepM * max(1.0, len / P.StepFullKm), 1e-4);
+	float x1 = max(x * P.MsOcclusion, 1e-4), x2 = max(x * P.MsOcclusion * P.MsOcclusion * P.MsOcclusion, 1e-4);
+	float f0 = (1.0 - exp(-x)) / x, f1 = (1.0 - exp(-x1)) / x1, f2 = (1.0 - exp(-x2)) / x2;
+	return f0 / (f0 + f1 + f2);
+}
+
 // 介質：消光＋反照率＋天光遮蔽＋Emissive
 //   CD＝Volumetric Advanced Input 讀回的保守密度；UseCD＝0 時不用 CD、整個天氣重算（找不到該節點時的退路，較慢）
 AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, float3 CD, float UseCD,
@@ -607,7 +641,7 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 	AZR_BRANCH if (P.WebAmbient > 0.5)
 	{
 		O.AO = 0.0;
-		O.Emissive = AzrCloud_UE_WebAmbient(P, L, W.HF, M.Density, M.Extinction, m.z, mip) * (O.Extinction * O.Albedo);
+		O.Emissive = AzrCloud_UE_WebAmbient(P, L, W.HF, M.Density, M.Extinction, m.z, mip) * (O.Extinction * O.Albedo * AzrCloud_UE_EmissiveFix(P, L, RelCm, CamCm.z * 0.01, O.Extinction));
 	}
 	else
 	{

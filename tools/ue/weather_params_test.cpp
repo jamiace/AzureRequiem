@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
     Near("fog directional colour per lux = .643*.42*5.25/2pi", fi.directional.r, 0.9 / 1.4 * 0.42 * 5.25 / (2 * 3.14159265358979), 1e-9);
     Near("fog isotropic colour per lux = .643*.58/4pi", fi.isotropic.g, 0.9 / 1.4 * 0.58 / (4 * 3.14159265358979), 1e-9);
     Near("fog sky ambient scale = .643*K/4", fi.skyAmbientScale, 0.9 / 1.4 * 0.46 * 1.36 / 4, 1e-12);
-    Near("web fixed EV100 (120000 lux) = log2(120000/1.7505/12) = 12.48", WebFixedEV100(120000), 12.4799664, 1e-6);
+    Near("web fixed EV100 (120000 lux) = log2(120000/1.7505/10) = 12.74", WebFixedEV100(120000), 12.7430008, 1e-6);
     Near("web exposure bias exp 0.7 = log2(.7)", WebExposureBiasEV(0.7), std::log2(0.7), 1e-12);
     Near("default SunDiskAngle = web 2 x 0.004675 x 3 rad (deg)", p[P::SunDiskAngle], 2 * 0.004675 * 3 * 180 / 3.14159265358979, 1e-4);
     Near("default OceanDeepR = linear(#1d)", p[P::OceanDeepR], 0.0122865, 1e-4);

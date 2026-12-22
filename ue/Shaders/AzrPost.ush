@@ -39,7 +39,7 @@ float3 AzrPost_SrgbOetf(float3 c)
 }
 
 // 整個網頁的最後一步：sceneLinear＝UE 的場景顏色（已除掉 UE 的預曝光）、exposure＝UE 的曝光值（EyeAdaptation）、
-//   srgb＝1 時輸出 sRGB 編碼（取代色調映射的材質要自己輸出顯示用的值【未實測：UE 5.9 取代色調映射時輸出是否要自己做 sRGB】）
+//   srgb＝1 時輸出 sRGB 編碼（取代色調映射的材質要自己輸出顯示用的值；ROG 2026-12-22 實拍確認）
 float3 AzrPost_WebTonemap(float3 sceneLinear, float exposure, float srgb)
 {
 	float3 c = AzrPost_PbrNeutral(max(sceneLinear, float3(0.0, 0.0, 0.0)) * exposure);

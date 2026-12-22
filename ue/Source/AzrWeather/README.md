@@ -233,8 +233,8 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudWebAmbient` | 雲的天光與地面反光照網頁算 | 開關 | 開關 | 0～1 | 1 |  | ✓ | 開＝takram clouds.frag 的天光（skyIrradiance/4π×skyGradient×skyLightScale，不夾 1）與地面反光移植成 Emissive，UE 內建天光 AO＝0；關＝UE 內建天光×AO（夾 0～1） |
 | `CloudSkyIrradiance` | 雲受的天光來源 |  | 選項 | 0～2 | 1【提案】 |  | ✓ | 0＝UE 天光（Sky Light 在鏡頭高度往上取樣，每一步都一樣）；1＝網頁算式（three-atmosphere 天光照度表 irradiance.bin 依每一步的高度內插，網頁 accurateSunSkyLight 開＝每一步查表，VolumetricSky.ts PERF_BASE）；2＝takram 省略版（只算雲層底與頂兩點、中間線性內插，網頁沒用）。【提案】預設 1。開關 CloudWebAmbient 關掉時不作用 |
 | `CloudDetailDither` | 細節侵蝕分界每像素抖動 | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 網頁 takram 的 jitter 是每像素 STBN（clouds.frag getSTBN），細節侵蝕在約 41～183 km 之間逐像素漸少；UE 原本固定 0.5，約 100 km 切出一圈硬邊（遠雲橫線）。開＝每像素每格的 interleaved gradient noise【提案】；關＝固定 0.5（舊做法） |
-| `CloudMsContribution` | 多重散射：每階貢獻 |  | 連續 | 0～1 | 0.46【提案】 |  | ✓ | 【提案】網頁 8 階（各階 ×0.5）的能量曲線用 UE 3 項擬合，光學深度 0～40、薄雲（0～5）加權 3 倍（tools/ue/cloud_ms_fit.py 假設 A：加權 RMS 11.2%、最大誤差 τ0～5 16%、τ5～40 33%）。舊值 0.38 只擬合 5～40（薄雲少 25%）。若 UE 每階另有往鏡頭的透射（假設 B，未實測）應改 0.134／0.25。ROG 12-22 在舊天光下看圖選過 0.6（深處約網頁 2.3 倍） |
-| `CloudMsOcclusion` | 多重散射：每階遮蔽 |  | 連續 | 0～1 | 0.244【提案】 |  | ✓ | 【提案】同上擬合（假設 A）；舊值 0.204 |
+| `CloudMsContribution` | 多重散射：每階貢獻 |  | 連續 | 0～1 | 0.53【提案】 |  | ✓ | 【提案】網頁 8 階（各階 ×0.5）的能量曲線用 UE 3 項擬合，照 UE 5.9 VolumetricCloud.usf 的實際算式（第 2 個額外階是 C³、O³；每步積分用該階變小的消光），每步光學厚度 1 時加權 RMS 5%（tools/ue/cloud_ms_fit.py 的 C）。舊值 0.46／0.244 是用 C²、O² 擬合的，在引擎實際算式下誤差約 52% |
+| `CloudMsOcclusion` | 多重散射：每階遮蔽 |  | 連續 | 0～1 | 0.386【提案】 |  | ✓ | 【提案】同上擬合；舊值 0.244 |
 | `CloudMsEccentricity` | 多重散射：每階相位衰減 |  | 連續 | 0～1 | 0.5 |  | ✓ | 網頁 phase attenuation 0.5（clouds.frag approximateMultipleScattering） |
 
 #### 高積雲與卷雲
@@ -264,9 +264,9 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
 |---|---|---|---|---|---|---|---|---|
 | `CloudViewSamples` | 畫面取樣倍率 | 倍 | 連續 | 0.05～32 | 21.35 |  |  | ROG 對照拍攝：引擎步數＝96×本值、上限 2048；2 倍只有 192 步，是雲面保麗龍顆粒的主因。21.35＝用滿 2048 步，再高沒有作用 |
-| `CloudShadowSamples` | 雲自身陰影取樣倍率 | 倍 | 連續 | 0.05～64 | 25.6【提案】 |  |  | 【提案】UE 預設 1。雲端推測（約七成把握，未讀到 UE 5.9 原始碼）：往太陽的步數＝min(10 × 本值, r.VolumetricCloud.Shadow.ViewRaySampleMaxCount 256)；1 倍只有約 10 步走 50 km（每步 5 km）。25.6＝256 步、每步約 200 m（CloudShadowTracingKm 50 km）。ROG 要 A/B 1 對 25.6 並看 GPU 時間 |
+| `CloudShadowSamples` | 雲自身陰影取樣倍率 | 倍 | 連續 | 0.05～64 | 6.4【提案】 |  |  | 【提案】UE 5.9 原始碼確認（VolumetricCloudRendering.cpp:1780）：往太陽的步數＝min(10 × 本值, r.VolumetricCloud.Shadow.ViewRaySampleMaxCount 256)，間距照 x² 分布（近密遠疏）。25.6＝256 步 |
 | `CloudShadowMapResolution` | 雲影圖解析度倍率 | 倍 | 連續 | 0.25～8 | 2【提案】 |  |  | 【提案】UE 平行光 CloudShadowMapResolutionScale（預設 1＝1,024？未實測）；2＝2,048（DefaultEngine.ini ShadowMap.MaxResolution 2048 是上限）。網頁雲影圖 128×3 層（shadow.mapSize），UE 是地面／海面的雲影 |
-| `CloudShadowMapRaySamples` | 雲影圖取樣倍率 | 倍 | 連續 | 0.25～16 | 4【提案】 |  |  | 【提案】UE 平行光 CloudShadowRaySampleCountScale（預設 1；上限 r.VolumetricCloud.ShadowMap.RaySampleMaxCount 256）。基本步數未實測：4 倍是假設基本約 64 步時剛好到 256 |
+| `CloudShadowMapRaySamples` | 雲影圖取樣倍率 | 倍 | 連續 | 0.25～16 | 4【提案】 |  |  | 【提案】UE 5.9 原始碼確認：基本步數 16（VolumetricCloudRendering.cpp:1897），步數＝16 × 本值，上限 r.VolumetricCloud.ShadowMap.RaySampleMaxCount 256。4＝64 步（要到 256 步得設 16） |
 | `CloudReflectionSamples` | 反射取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
 | `CloudTracingMaxKm` | 最遠追蹤距離 | km | 連續 | 1～1000 | 150 |  |  | ROG 對照拍攝：300 km 時每步太長，地平線高度會切出一條橫線，150 km 消失；網頁 maxRayDistance 300 km |
 | `CloudTracingStartKm` | 追蹤起點最遠距離 | km | 連續 | 1～1000 | 350 |  |  | UE 預設 350 km |

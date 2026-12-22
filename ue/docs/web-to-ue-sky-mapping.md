@@ -6,7 +6,7 @@
 - 網頁出處：`src/render/VolumetricSky.ts`（簡寫 VolumetricSky.ts）、`node_modules/@takram/three-clouds/src/shaders/clouds.frag`（takram clouds.frag，0.7.6）、`node_modules/@takram/three-atmosphere`（0.19.1）、`src/render/AtmosphereCycle.ts`、`WorldView.ts`、`linear.ts`、`skyMood.ts`、`src/debug/CloudView.ts`、`src/main.ts`。
 - UE 出處：`ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h`（參數總表）、`ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp`（套到 UE 元件）、`ue/Source/AzrWeather/Private/Core/AzrWebSky.cpp`（換算公式，g++ 測過）、`ue/Shaders/AzrCloud.ush`、`ue/Shaders/AzrPost.ush`、`ue/Scripts/build_weather_content.py`、`ue/Config/DefaultEngine.ini`。行號是 2026-12-22 這一版。
 - 狀態：**已搬一樣**（同一個值或同一個算式）、**已搬換算**（單位或做法不同，給了換算公式）、**UE 做不到**（寫了原因與補法）、**未搬**。
-- **UE 那一半全部未實測**（雲端沒有 UE）：數字與算式在雲端用 g++ 比對過，畫面沒看過。
+- UE 那一半第三輪在 ROG 讀了 5.9 原始碼並實拍，結果見下面「UE 5.9 原始碼確認結果」；表格裡仍寫「未實測」的，以那一節為準。
 
 ## 統計
 
@@ -25,7 +25,7 @@
 | 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
 |---|---|---|---|---|---|---|---|
 | 相位函式（雙瓣 HG） | g1 0.84、g2 −0.25、mix 0.58（g2 那瓣的權重） | src/render/VolumetricSky.ts:619、takram clouds.frag:332 | VAO const_phase_g／g2／blend | build_weather_content.py:133 | 已搬一樣 | 已搬一樣 | UE 的 blend 是否也是「g2 那瓣的權重」未實測（文件寫 lerp(G, G2, Blend)） |
-| 多重散射八度 | 8 階，每階散射、消光、相位 ×0.5 | src/render/VolumetricSky.ts:1754（PERF_BASE）、takram clouds.frag approximateMultipleScattering | VAO 2 階（UE 上限）＋貢獻 0.46／遮蔽 0.244／相位 0.5【提案】 | AzrWeatherParamTable.h（CloudMs*）、build_weather_content.py VAO_SETTINGS | 已搬換算 | 已搬換算 | 2026-12-22 第二版：擬合網頁 8 階在光學深度 0～40 的能量曲線、薄雲加權（假設 A：加權 RMS 11.2%）；若 UE 每階另有往鏡頭透射（假設 B）應為 0.134／0.25（tools/ue/cloud_ms_fit.py，ue/Shaders/README.md 第 2 節）。未實測 |
+| 多重散射八度 | 8 階，每階散射、消光、相位 ×0.5 | src/render/VolumetricSky.ts:1754（PERF_BASE）、takram clouds.frag approximateMultipleScattering | VAO 2 階（UE 上限）＋貢獻 0.53／遮蔽 0.386／相位 0.5【提案】 | AzrWeatherParamTable.h（CloudMs*）、build_weather_content.py VAO_SETTINGS | 已搬換算 | 已搬換算 | 2026-12-22 第二版：擬合網頁 8 階在光學深度 0～40 的能量曲線、薄雲加權（假設 A：加權 RMS 11.2%）；若 UE 每階另有往鏡頭透射（假設 B）應為 0.134／0.25（tools/ue/cloud_ms_fit.py，ue/Shaders/README.md 第 2 節）。未實測 |
 | powder | 1 − 0.8·exp(−消光×150 m)，乘在整個 radiance | src/render/VolumetricSky.ts:1881、takram clouds.frag:580 | 反照率×powder | AzrCloud.ush:480 | 已搬一樣 | 已搬一樣 | 比對 0 不符點 |
 | 散射／吸收係數 | 晴 1／0，雨 0.2／0 | src/render/VolumetricSky.ts:1881、257–260 | CloudScattering／CloudAbsorption → 反照率、消光 | AzrWeatherParamTable.h:100–101 | 已搬一樣 | 已搬一樣 | — |
 | 密度倍率、消光單位 | density（晴 0.1、多雲 0.2、雨 0.43）；1/m | src/render/VolumetricSky.ts:1838 | AzrCloud_Layers、CLOUD_EXTINCTION_SCALE 1 | AzrCloud.ush、build_weather_content.py:126 | 已搬一樣 | 已搬一樣 | 密度逐點比對 0 不符；UE Extinction 單位未實測 |
@@ -106,7 +106,7 @@
 
 | 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
 |---|---|---|---|---|---|---|---|
-| 曝光 | EXPOSURE 10 × 天氣 exp | src/render/VolumetricSky.ts:55、300 | PostExposureMode 2：EV100＝log2(照度÷1.7505÷12)＝12.48；曝光補償＋log2(exp) | AzrWeatherParamTable.h:148、AzrWeatherDirector.cpp:489–492 | 未搬 | 已搬換算 | 之前自動曝光、exp 沒接。UE 曝光值＝1/(1.2·2^EV) 是假設，未實測 |
+| 曝光 | EXPOSURE 10 × 天氣 exp | src/render/VolumetricSky.ts:55、300 | PostExposureMode 2：EV100＝log2(照度÷1.7505÷10)＝12.74；曝光補償＋log2(exp) | AzrWeatherParamTable.h:148、AzrWeatherDirector.cpp:489–492 | 未搬 | 已搬換算 | 之前自動曝光、exp 沒接。UE 曝光值＝1/2^EV，原始碼確認 |
 | 色調映射 | PBR Neutral（0.76／0.15） | src/render/VolumetricSky.ts:284–300 | M_AzrWebTonemap（AzrPost.ush，取代 UE 色調映射） | AzrPost.ush:15、build_weather_content.py:584 | 未搬 | 已搬一樣 | 算式比對 0 差；材質接法（預曝光、sRGB）未實測 |
 | renderer ACES 1.05 | 體積雲管線裡不作用（後製材質 toneMapped false） | main.ts:304–305 | UE 也不用 ACES（PBR Neutral 取代） | — | 未搬 | 已搬一樣 | — |
 | 輸出色彩空間 | sRGB | main.ts:303 | AzrPost_SrgbOetf | AzrPost.ush:36 | 已搬一樣 | 已搬一樣 | — |
@@ -135,13 +135,13 @@
 - 雲的地面反光：(π·SkyUp＋(1−雲量)·SunGround)·0.3/π·exp(−消光·100 m)·1/(4π)·groundBounce，只在主雲層高度內、mip＜0.5。SunGround＝大氣頂照度÷0.9153×(1, 0.8939, 0.8777)×T(sin 仰角)×sin 仰角（T＝AtmosphereCycle.ts 的 `atmTransmittance`，海平面）。
 - 霧：UE 消光（1/cm）＝FogDensity/1000·2^(−FogHeightFalloff/1000·高度 cm)、透射 2^(−∫) → FogDensity＝3e-4·haze·remap(雲量, 0.2, 0.4)/ln2、FogHeightFalloff＝0.01/ln2。
 - 霧的入射光：前向瓣（權重 0.42、g 0.84）→ Directional Inscattering，指數 n＝(2g−1)/(1−g)＝4.25（平均餘弦相同），顏色＝照度·0.643·0.42·(n＋1)/(2π)；後向瓣（權重 0.58）→ 各向同性 照度·0.643·0.58/(4π)；天光 → SkyAtmosphereAmbientContributionColorScale＝0.643·K/4。
-- 曝光：網頁畫面值＝10·exp·L網頁；UE 的 L＝L網頁·S（S＝UE 太陽照度÷1.7505）；UE 曝光值＝1/(1.2·2^EV100) → EV100＝log2(S/12)（120,000 lux → 12.48），exp 走曝光補償 log2(exp)。
+- 曝光：網頁畫面值＝10·exp·L網頁；UE 的 L＝L網頁·S（S＝UE 太陽照度÷1.7505）；UE 曝光值＝1/2^EV100（5.9 原始碼確認） → EV100＝log2(S/10)（120,000 lux → 12.74），exp 走曝光補償 log2(exp)。
 - 色調映射：Khronos PBR Neutral（startCompression 0.76、desaturation 0.15）→ 夾 0～1 → sRGB OETF（three.js）。
 
 ## 還不一樣的地方（原因與補法）
 
 1. **雲的自身陰影**：網頁 BSM 雲影圖（128²×3 層、35～70 km 淡出）＋往太陽 4 步；UE 用逐步往太陽取樣。UE 沒有 BSM，背光面的暗度不會逐點一樣。補法：只能在 ROG 並排調 CloudMs*（多重散射）與陰影取樣倍率。
-2. **多重散射**：UE 最多 2 階，網頁 8 階；擬合誤差最大 7.3%。
+2. **多重散射**：UE 最多 2 階，網頁 8 階；照引擎實際算式擬合的加權誤差 5%（tools/ue/cloud_ms_fit.py 的 C）。
 3. **時間重建與抖動**：網頁 0.8 倍解析度＋自己的時間濾波（保留 96%、5 個標準差、9 點）；UE 用自己的 Volumetric Render Target 重建。R1 看到的顆粒、方塊馬賽克最可能在這裡；`r.VolumetricRenderTarget.*` 的定義不確定，這一輪沒改，要在 ROG 一個一個試。
 4. **大氣透視倍率雲和場景共用**：網頁只乘場景（aerial×0.85），雲是完整的；UE 一個倍率同時管兩者。要選：①1（雲和網頁一樣）②0.238（遠島和網頁一樣），待導演。
 5. **米氏相位**（Cornette-Shanks vs HG）、**光譜換算**、**平面大氣 vs 球殼**：太陽附近光暈、地平線天空顏色會有小差。
@@ -150,6 +150,47 @@
 8. **雲的天光入射**：網頁用雲所在高度的大氣照度（Bruneton 表）。2026-12-22 第二輪起 UE 預設也用同一張表（附帶的 irradiance.bin；網頁開機時在 GPU 用同一組預設參數重算，兩者是否逐位元相同未驗證），依每一步高度內插；舊做法（SkyLight 擷取點往上取樣）留在 `CloudSkyIrradiance` 0 做 A/B。地面反光的往下透射仍用這一點的消光近似。
 9. **海面**：UE Single Layer Water 和 three Water 是不同的模型，只有退路底色照搬。
 10. **場景光照**：網頁場景用自己的非物理燈；UE 只有物理的日光與天光。
+
+## UE 5.9 原始碼確認結果（ROG 2026-12-22 第三輪）
+
+引擎路徑：`Engine/Shaders/Private/`、`Engine/Source/Runtime/Renderer/Private/`。「實拍」＝也用畫面確認過；沒寫的只讀了原始碼。
+
+| 項目 | 結論 | 依據 |
+|---|---|---|
+| 雲自身陰影步數 | 是，min(10 × ShadowViewSampleCountScale, Shadow.ViewRaySampleMaxCount)；步距照 x² 分布，不是等距 | VolumetricCloudRendering.cpp:1780、VolumetricCloudComponent.h:237 |
+| 太陽雲影圖兩個屬性 | 名稱都對（CloudShadowMapResolutionScale、CloudShadowRaySampleCountScale）。解析度＝512 × 倍率；**基本步數 16**，4 倍＝64 步，不是 256 | VolumetricCloudRendering.cpp:430、1896–1898 |
+| 多重散射往鏡頭的透射 | **只有一條**（只在 ms＝0 更新），所以是 A 不是 B。但第 2 個額外階是 C³、O³，且每步積分用該階變小的消光 → 重新擬合成 0.53／0.386 | VolumetricCloud.usf SetupParticipatingMediaContext、積分迴圈 |
+| Emissive 怎麼積分 | 是每公尺光源項、解析積分；但**每一階多重散射都各加一次**（共 3 次、消光各不同）→ 材質乘 AzrCloud_UE_EmissiveFix 抵銷（`azr.CloudEmissiveFix 0` 可關） | VolumetricCloud.usf 積分迴圈 `ScatteredLuminance = … + EmissiveLuminance` |
+| SvPosition | 是像素座標，但是**雲自己的低解析度算圖目標**的像素，不是全螢幕像素；Mode 0 時一格約等於畫面 4×4 | VolumetricCloud.usf MainCS、TracingCoordToFullResPixelCoordScaleBias |
+| 保守密度 | 只看 x（`.x <= 0`），y、z 不影響 | VolumetricCloud.usf |
+| 相位混合 | lerp(G, G2, Blend)，Blend 是 g2 那瓣的權重，和網頁相同 | VolumetricCloud.usf SamplePhaseFunction |
+| 消光單位 | 1/m（步長先換成公尺再乘） | VolumetricCloud.usf dtMeters |
+| r.VolumetricRenderTarget.Mode | 預設 0 | VolumetricRenderTarget.cpp:34 |
+| SkyLightEnvMapSample | **不能用**：只准 Surface 材質，Volume 編譯失敗（實拍）→ 改讀 View.SkyIrradianceEnvironmentMap | 內容腳本記錄檔 |
+| 曝光換算 | UE 曝光＝**1/2^EV100**（鏡頭衰減預設 0.78，沒有 1.2）→ EV100＝**12.74**，不是 12.48 | PostProcessEyeAdaptation.cpp:107、378–392 |
+| 色調映射材質預曝光 | PostProcessInput0 **已經**除回預曝光；材質再除一次就整片白（實拍）→ 拿掉。sRGB 要自己做 | HLSLMaterialTranslator.cpp:8322 |
+| 霧 /1000 與 exp2 | 對 | SceneCore.cpp:405、HeightFogCommon.ush |
+| 霧屬性、SkyAtmosphereAmbientContributionColorScale | 名稱都在；後者＝倍率 × SkyAtmosphereHeightFogContribution × 遠方天空平均亮度 | HeightFogCommon.ush:191 |
+| 霧的方向光顏色 | UE 會**再乘太陽燈的亮度（lux）**；原本已經用 lux 算，等於亮了約 12 萬倍，太陽那側的雲、海面、地面整片白（實拍）→ 先除掉 | FogRendering.cpp:459 |
+| 霧的鏡頭高度 | UE 把鏡頭夾在「霧基準＋655 m」內，高空時網頁霧多算十幾倍 → 基準高度跟著鏡頭換、濃度等價換算 | FogRendering.cpp MaxObserverHeightDifference |
+| 霧與天光擷取 | 網頁的天光是沒有霧的大氣 → 霧不進天光擷取 | bVisibleInRealTimeSkyCaptures |
+| SkyAndAerialPerspectiveLuminanceFactor | 屬性名稱對，乘在大氣光源照度上 | SkyAtmosphereComponent.h:153、SkyAtmosphere.usf |
+| FastSkyLUT 0 | **不能和 0.238 的大氣透視一起用**：天空像素會走大氣透視表、一起被 0.238 壓暗約 4 倍（實拍）→ 改回 1 | SkyAtmosphere.usf FASTAERIALPERSPECTIVE_ENABLED |
+
+## 一次改一項的實拍對照（ROG 2026-12-22 第三輪，晴天為主；顯示卡時間不是獨占量測）
+
+| 項目 | 看到的 | 選用 |
+|---|---|---|
+| 多重散射 0.46/0.244、0.38/0.204、0.6/0.204、0.53/0.386 | 0.6 最亮最平、明暗對比最小；0.38 和 0.46 接近；0.53/0.386 受光面和 0.46 差不多、暗面最深、立體感最好 | 0.53/0.386 |
+| Emissive 修正（步數 5.33 對 21.35 倍） | 沒修正時暗面整片亮藍，換步數暗面亮度差約 9～13%；修正後雲塔暗面差約 2～3%。雲裡鏡頭修正後仍差約 15～22%（日光的多重散射也跟步長有關） | 修正開 |
+| CloudSkyIrradiance 0/1/2 | 0 暗面偏青灰；1 偏藍、最深；2 偏藍、比 1 亮一點（雲塔暗面 RGB 79,98,137 對 65,87,129） | 維持預設 |
+| CloudShadowSamples 1／6.4／25.6 | 1 倍雲面像挖空的白斑；6.4 和 25.6 幾乎看不出差別。雲塔 43／58／121 ms，10,000 ft 平視 48／62／104 ms | 6.4 |
+| CloudDetailDither 開關 | 這兩個機位看不出差別（遠雲橫紋兩邊都沒看到） | 維持預設 |
+| DistanceToSampleMaxCount 50／150 | 50：雲裡有一條水平亮帶、顆粒少；150：亮帶消失、顆粒明顯變多 | 50 |
+| VolumetricRenderTarget.Mode 0／1 | 進雲直條紋兩邊都有；1 顆粒較少，但連拍相鄰張的變動較大，61 → 127 ms | 0 |
+| 曝光模式 2（網頁）／上一輪固定曝光 | 舊的整體偏暗；網頁曝光亮度較接近網頁圖 | 2 |
+| 多雲暗面偏藍 | 天光造成：`CloudSkyGrey` 1 就變中性、`CloudSkyLight` 0 就不藍；地面反光、多重散射不是原因。網頁晴天圖的雲暗面也是藍的（多雲沒有網頁圖可比） | 不改 |
+| 高空薄雲太灰 | powder 造成：`CloudPowder` 0 就變白；雲量、天光、大氣透視不是主因。算式和網頁相同，網頁 30,000 ft 圖裡近處的薄雲也偏灰 | 不改 |
 
 ## 這一輪改的檔
 

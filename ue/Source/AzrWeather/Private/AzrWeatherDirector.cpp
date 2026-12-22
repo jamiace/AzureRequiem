@@ -25,6 +25,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UObject/UnrealType.h"
+#include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrWeather, Log, All);
 
@@ -56,6 +57,8 @@ static_assert(azrw::kWebSkyIrrRows == 7, "CloudSkyIrr0～6 的名稱要跟著改
 constexpr double kWebAerialToUE = 0.85;
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
+
+TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
 
 // ---- 用屬性名稱設值（UE 5.9 的屬性名稱或設定函式不確定的地方用這個：找不到就記一次警告、不會編譯失敗）
 void WarnMissingOnce(const UObject* O, const TCHAR* Name)
@@ -391,7 +394,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const double Lux = A[P::MoonIntensity] * MoonState.illumination;
 		// 太陽在地平線上（仰角 > 0°【提案】）時整盞月光關掉：月光比日光弱 5 個數量級看不出來，關掉省下第二盞大氣光源（天空、雲每一步多算一次透射與散射）。
 		//   月盤也一起不畫：網頁的月盤畫在夜空（NightSky.ts，依夜晚程度出現），白天本來就沒有
-		const bVisible = MoonState.elevationDeg > -10.0 && Lux > 1e-5 && SunState.elevationDeg <= 0.0;
+		const bool bVisible = MoonState.elevationDeg > -10.0 && Lux > 1e-5 && SunState.elevationDeg <= 0.0;
 		if (MoonLight->IsVisible() != bVisible) MoonLight->SetVisibility(bVisible);
 		MoonLight->SetIntensity(F(Lux));      // SetIntensity 內部值沒變就不做事
 		if (Changed({P::MoonTemperature, P::MoonDiskAngle, P::MoonDiskBrightness}))
@@ -447,8 +450,11 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 霧照網頁 takram 的 haze：濃度＝3e-4 × haze × remap(coverage, 0.2, 0.4) ÷ ln2、高度衰減 0.01 ÷ ln2、反照率 0.643、
 		//   方向性＝雲的雙瓣相位的平均餘弦 0.208（見 AzrWebSky.h）。入射光在 ApplySunDependent（跟太陽高度變）
 		const bool bWebFog = A.B(P::FogFromWebHaze);
+		// 天光擷取不拍霧：網頁的天光是沒有霧的大氣照度；網頁霧的入射光很亮，不該讓即時天光拍進去照亮地面、海面
+		SetBoolByName(FogComp, TEXT("bVisibleInRealTimeSkyCaptures"), !bWebFog);
+		FogComp->MarkRenderStateDirty();
 		const double Phase = azrw::WebPhaseMeanCosine(0.84, -0.25, 0.58);
-		FogComp->SetFogDensity(F(bWebFog ? azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) : A[P::FogDensity]));
+		if (!bWebFog) FogComp->SetFogDensity(F(A[P::FogDensity]));      // 網頁霧的濃度與基準高度在 ApplySunDependent（跟鏡頭高度換算）
 		FogComp->SetFogHeightFalloff(F(bWebFog ? azrw::WebHazeFogHeightFalloff() : A[P::FogHeightFalloff]));
 		FogComp->SetStartDistance(F(A[P::FogStartDistance] * 100.0));
 		FogComp->SetFogMaxOpacity(F(A[P::FogMaxOpacity]));
@@ -458,7 +464,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		FogComp->SetVolumetricFogExtinctionScale(F(A[P::FogVolumetricExtinction]));
 		FogComp->SetVolumetricFogDistance(F(A[P::FogVolumetricDistance] * 100.0));
 		FogComp->SetVolumetricFogScatteringDistribution(F(bWebFog ? Phase : A[P::FogScatterDistribution]));
-		if (FogActor) FogActor->SetActorLocation(FVector(0.0, 0.0, bWebFog ? 0.0 : A[P::FogBaseFt] * 30.48));      // 網頁 haze 從海平面算
+		if (FogActor && !bWebFog) FogActor->SetActorLocation(FVector(0.0, 0.0, A[P::FogBaseFt] * 30.48));
+		FogAnchorM = -1.0;      // 重算網頁霧的基準高度
 	}
 
 	// ---- 體積雲：層的上下界（km）與取樣品質
@@ -575,7 +582,26 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 	if (FogComp && A.B(P::FogFromWebHaze))
 	{
 		const azrw::FogInscatterUE In = azrw::WebHazeFogInscatter(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg), A[P::CloudSkyLight] * 1.36);
-		const FLinearColor Iso = Lin(In.isotropic), Dir = Lin(In.directional);
+		// UE 5.9 FogRendering.cpp:459：View.DirectionalInscatteringColor＝這個顏色 × 太陽燈顏色的亮度（＝lux），所以這裡要先除掉，
+		//   不除會亮約 12 萬倍（ROG 實拍：太陽那一側的雲、海面、被天光拍到的地面整片白）
+		const double SunLum = FMath::Max(A[P::SunIntensity] * A[P::SunWeatherScale], 1e-3);
+		const FLinearColor Iso = Lin(In.isotropic), Dir = Lin(In.directional) * FLinearColor(F(1.0 / SunLum), F(1.0 / SunLum), F(1.0 / SunLum), 1.f);
+		// UE 把鏡頭高度夾在「霧基準高度＋655 m」以內（FogRendering.cpp MaxObserverHeightDifference），網頁霧的高度尺度是 1 km，鏡頭在高空時會多算十幾倍。
+		//   指數霧換基準高度是同一個場：基準移到鏡頭附近、濃度乘 2^(−衰減×基準高度) → 完全等價。基準最高 9.5 km（再高濃度低於 UE 的門檻、霧會整個關掉）
+		{
+			const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+			const double CamM = Cam ? Cam->GetCameraLocation().Z * 0.01 : 0.0;
+			if (FogAnchorM < 0.0 || FMath::Abs(CamM - (FogAnchorM + 300.0)) > 300.0)
+			{
+				const double NewM = FMath::Clamp(CamM - 300.0, 0.0, 9500.0);
+				if (NewM != FogAnchorM)
+				{
+					FogAnchorM = NewM;
+					FogComp->SetFogDensity(F(azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) * FMath::Pow(2.0, -azrw::WebHazeFogHeightFalloff() / 1000.0 * FogAnchorM * 100.0)));
+					if (FogActor) FogActor->SetActorLocation(FVector(0.0, 0.0, FogAnchorM * 100.0));
+				}
+			}
+		}
 		if (bForce || !NearColor(Iso, LastFogIso) || !NearColor(Dir, LastFogDir))
 		{
 			SetStructByName<FLinearColor>(FogComp, {TEXT("FogInscatteringLuminance"), TEXT("FogInscatteringColor")}, Iso);
@@ -616,10 +642,16 @@ void AAzrWeatherDirector::PushMPC()
 	Values.Reset(ScalarNames.Num());      // 保留上一格的配置
 	for (int32 I = 0; I < azrw::kParamCount; I++)
 		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(A.v[I]));
+	// 雲視線每一步的長度：材質用它把 Emissive 校正成「只算一次」（UE 5.9 VolumetricCloud.usf 每一階多重散射都各加一次 Emissive，見 AzrCloud.ush AzrCloud_UE_EmissiveFix）
+	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
+	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
+	const double StepFullKm = DistVar ? FMath::Max(1.0, double(DistVar->GetFloat())) : 50.0;
+	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples], CapVar ? double(CapVar->GetInt()) : 768.0));
+	const double StepM = CVarAzrCloudEmissiveFix.GetValueOnGameThread() != 0 ? StepFullKm * 1000.0 / Steps : 0.0;
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
-	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex)};
-	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 16, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
+	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, A[P::CloudTracingMaxKm]};
+	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 19, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
 	for (double D : Derived) Values.Add(F(D));
 	check(Values.Num() == ScalarNames.Num());
 	for (int32 I = 0; I < ScalarNames.Num(); I++)

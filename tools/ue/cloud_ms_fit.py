@@ -13,7 +13,13 @@
       第 k 階：散射 × C^k、往太陽的消光 × O^k、相位 g × E^k（k＝0, 1, 2；Wrenninge 2013 的寫法）
     相位項不擬合（E 直接用網頁的 0.5；兩邊第 0、1、2 階的相位相同，網頁第 3～7 階接近各向同性）。
 
-  兩個假設（UE 5.9 原始碼沒有在雲端讀到，ROG 要對原始碼確認）：
+  【結論，ROG 2026-12-22 讀 UE 5.9 VolumetricCloud.usf】正確的是下面的「C：引擎實際算式」，A、B 只留作紀錄：
+    C：往鏡頭的透射只有一條（TransmittanceToView 只在 ms＝0 更新，同 A），但是
+       (1) 第 2 個額外階的倍率是 C³、O³，不是 C²、O²（SetupParticipatingMediaContext：每階乘完後倍率自己平方）；
+       (2) 每一步的解析積分 (1 − e^(−σ_k·dt)) ÷ σ_k 用的是「那一階變小的消光」，步長的光學厚度 x＝σ·dt 越大，高階光越亮。
+       x 用晴天典型值 1（消光最多 0.1/m、每步 24.4 m）；x→0 的擬合是 C 0.636、O 0.400。
+
+  原本的兩個假設：
     A：UE 只把「往太陽」的消光 × O^k，往鏡頭的透射每一階都用真的消光（和網頁一樣只有一條）。
        → 每個取樣點的 S_ue(τ) = Σ_k C^k · exp(−τ · O^k) 直接和 S_web(τ) 比。
     B：UE 每一階另外有自己的「往鏡頭透射」，也用 消光 × O^k 算（若 ParticipatingMedia 的 TransmittanceToView 是每階一條）。
@@ -129,7 +135,31 @@ def report_b(name, c, o, view_scaled):
     print("  %s：C=%.3f、O=%.3f → 加權 RMS %.1f%%、最大 %.1f%%（%s）" % (name, c, o, rms * 100, mx * 100, per))
 
 
+# ---- C：引擎實際算式（x＝一步的光學厚度）
+def s_engine(tau, c, o, x):
+    f = lambda y: (1.0 - np.exp(-y)) / y
+    return np.exp(-tau) + c * np.exp(-tau * o) * f(o * x) / f(x) + c ** 3 * np.exp(-tau * o ** 3) * f(o ** 3 * x) / f(x)
+
+
+def fit_c(x):
+    best = None
+    for c in C_GRID:
+        rel = s_engine(TAU[None, :], c, O_GRID[:, None], x) / WEB_A[None, :] - 1.0
+        e = np.sqrt(np.sum(W_TAU * rel * rel, axis=1) / W_TAU.sum())
+        j = int(np.argmin(e))
+        if best is None or e[j] < best[0]:
+            best = (e[j], c, O_GRID[j])
+    return best
+
+
 def main():
+    print("== C 引擎實際算式（UE 5.9 原始碼）")
+    for x in (1e-3, 0.5, 1.0, 2.0, 5.0):
+        e, c, o = fit_c(x)
+        print("  每步光學厚度 %.3g：C=%.3f、O=%.3f → 加權 RMS %.1f%%" % (x, c, o, e * 100))
+    for name, c, o in (("0.46／0.244", 0.46, 0.244), ("0.6／0.204", 0.6, 0.204), ("0.38／0.204", 0.38, 0.204)):
+        rel = s_engine(TAU, c, o, 1.0) / WEB_A - 1.0
+        print("  對照 %s（x＝1）：加權 RMS %.1f%%" % (name, np.sqrt(np.sum(W_TAU * rel * rel) / W_TAU.sum()) * 100))
     print("== 假設 A（往鏡頭透射只有一條，和網頁相同）：比每個取樣點的 S(τ)，τ 0～40")
     ca, oa = fit_a()
     report_a("A 新擬合（τ 0～40、薄雲加權 RMS 最小）【提案，預設】", ca, oa)

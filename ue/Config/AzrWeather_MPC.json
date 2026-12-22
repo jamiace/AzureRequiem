@@ -30,8 +30,8 @@
     { "name": "CloudWebAmbient", "default": 1, "note": "雲的天光與地面反光照網頁算（開關）" },
     { "name": "CloudSkyIrradiance", "default": 1, "note": "雲受的天光來源" },
     { "name": "CloudDetailDither", "default": 1, "note": "細節侵蝕分界每像素抖動（開關）" },
-    { "name": "CloudMsContribution", "default": 0.46, "note": "多重散射：每階貢獻" },
-    { "name": "CloudMsOcclusion", "default": 0.244, "note": "多重散射：每階遮蔽" },
+    { "name": "CloudMsContribution", "default": 0.53, "note": "多重散射：每階貢獻" },
+    { "name": "CloudMsOcclusion", "default": 0.386, "note": "多重散射：每階遮蔽" },
     { "name": "CloudMsEccentricity", "default": 0.5, "note": "多重散射：每階相位衰減" },
     { "name": "CloudAltoAmount", "default": 0, "note": "高積雲量（倍）" },
     { "name": "CloudAltoBaseFt", "default": 20900, "note": "高積雲底（ft）" },
@@ -73,7 +73,10 @@
     { "name": "MoonIllumination", "default": 0, "note": "月亮受光比例 0～1" },
     { "name": "SkyNight", "default": 0, "note": "夜晚程度 0（白天）～1（太陽在地平線下 12° 以下）" },
     { "name": "SkyWeatherBlend", "default": 1, "note": "天氣轉換進度 0～1（沒有轉換時 1）" },
-    { "name": "CloudFrameIndex", "default": 0, "note": "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）" }
+    { "name": "CloudFrameIndex", "default": 0, "note": "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）" },
+    { "name": "CloudStepM", "default": 24.4, "note": "雲視線每一步的長度（m；光線不超過 CloudStepFullKm 時）＝DistanceToSampleMaxCount ÷ min(96×CloudViewSamples, ViewRaySampleMaxCount)。0＝不校正 Emissive（azr.CloudEmissiveFix 0）" },
+    { "name": "CloudStepFullKm", "default": 50, "note": "光線比這個長（km）時步數已到上限、每一步按比例變長（r.VolumetricCloud.DistanceToSampleMaxCount）" },
+    { "name": "CloudTraceMaxKm", "default": 150, "note": "雲視線最長追蹤距離（km）＝CloudTracingMaxKm" }
   ],
   "vectors": [
     { "name": "SunDirection", "note": "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）" },

@@ -128,15 +128,15 @@ CLOUD_EXTINCTION_SCALE = 1.0
 # Volumetric Advanced Output 的固定值（網頁版：scatterAnisotropy1 0.84、2 −0.25、mix 0.58；GROUND_BOUNCE 開）【提案：光線最後由導演調】
 #   多重散射：網頁 8 階（每階貢獻、遮蔽、相位都 ×0.5，takram clouds.frag approximateMultipleScattering），UE 最多 2 階額外（共 3 項）。
 #   UE 的三項用 tools/ue/cloud_ms_fit.py 擬合網頁 8 項在光學深度 0～40 的能量曲線（薄雲 0～5 加權 3 倍，假設 A＝UE 往鏡頭的透射只有一條）：
-#   貢獻 0.46、遮蔽 0.244（加權 RMS 11.2%）【提案，未實測】。和總表 CloudMsContribution／CloudMsOcclusion 的預設值相同（兩邊要一起改）。
+#   貢獻 0.53、遮蔽 0.386（照引擎實際算式擬合，加權 RMS 5%）【提案】。和總表 CloudMsContribution／CloudMsOcclusion 的預設值相同（兩邊要一起改）。
 #   面板可調（MPC CloudMsContribution／CloudMsOcclusion／CloudMsEccentricity 接到節點的輸入）；接不上時用下面的 const 值
 VAO_SETTINGS = [
     ("const_phase_g", 0.84),
     ("const_phase_g2", -0.25),
     ("const_phase_blend", 0.58),
     ("multi_scattering_approximation_octave_count", 2),      # UE 最多 2（網頁 8 個八度）
-    ("const_multi_scattering_contribution", 0.46),
-    ("const_multi_scattering_occlusion", 0.244),
+    ("const_multi_scattering_contribution", 0.53),
+    ("const_multi_scattering_occlusion", 0.386),
     ("const_multi_scattering_eccentricity", 0.5),
     ("ray_march_volume_shadow", True),
     # 地面反光：網頁的算法（天光＋(1−雲量)×日光、×0.3/π、×1/4π、×groundBounce，只在主雲層內）移植成 Emissive（AzrCloud.ush
@@ -509,7 +509,7 @@ def build_cloud_material(mpc, tex):
     media_inputs = common + [("AzrWeatherTex", tw), ("AzrShapeTex", g.texobj(tex.get("shape"))),
                              ("AzrDetailTex", g.texobj(tex.get("detail"))), ("AzrTurbTex", g.texobj(tex.get("turb")))]
     # 網頁的天光與地面反光（Emissive）要的兩個入射光：
-    #   天光＝SkyLight 往正上方取樣（Sky Light Env Map Sample，粗糙度 1＝最模糊的那一層，當作漫射亮度 E/π）【未實測：和 UE 的 SH 漫射差多少】
+    #   天光＝UE SkyLight 的球諧漫射亮度（正上方，E/π；見下面 AzrSh）
     #   地面日光照度＝MPC 向量 SunGroundIlluminance（導演程式用網頁的大氣透射算）
     #   網頁天光表（CloudSkyIrradiance 1、2）：MPC 向量 CloudSkyIrr0～6（導演程式用網頁 three-atmosphere 的照度表算，高度 0～24 km 每 4 km 一格）
     #   細節侵蝕的抖動（CloudDetailDither）：每像素（SvPosition）每格（MPC CloudFrameIndex）不同，網頁是每像素 STBN【未實測：體積雲的著色器裡 SvPosition 是不是像素座標】
@@ -517,22 +517,18 @@ def build_cloud_material(mpc, tex):
                      ("CloudFrameIndex", g.param("CloudFrameIndex"))]
     media_inputs += [("CloudSkyIrr%d" % k, g.param("CloudSkyIrr%d" % k)) for k in range(SKY_IRR_ROWS)]
     ambient_code = "P.SkyIrrMode = CloudSkyIrradiance;\n" + "".join("P.SkyE[%d] = CloudSkyIrr%d.rgb;\n" % (k, k) for k in range(SKY_IRR_ROWS))
+    # Emissive 校正（UE 每階多重散射各加一次 Emissive）要的步長與每階遮蔽
+    for n in ("CloudStepM", "CloudStepFullKm", "CloudTraceMaxKm", "CloudMsOcclusion"):
+        media_inputs.append((n, g.param(n)))
+    ambient_code += "P.StepM = CloudStepM; P.StepFullKm = CloudStepFullKm; P.TraceMaxKm = CloudTraceMaxKm; P.MsOcclusion = CloudMsOcclusion;\n"
     ambient_code += "P.Jitter = CloudDetailDither > 0.5 ? AzrCloud_PixelJitter(Parameters.SvPosition.xy, CloudFrameIndex) : 0.5;\n"
-    sky_cls = getattr(unreal, "MaterialExpressionSkyLightEnvMapSample", None)
-    if sky_cls is None:
-        fail("找不到 Sky Light Env Map Sample 節點：雲的天光固定用網頁天光表（CloudSkyIrradiance 0 不能用）/ no SkyLightEnvMapSample, forcing web sky table")
-        ambient_code += "P.SkyIrrMode = max(P.SkyIrrMode, 1.0);\nP.SunGround = AzrSunGround.rgb;\n"
-        media_inputs += [("AzrSunGround", g.param("SunGroundIlluminance"))]
-    else:
-        sky = g.node(sky_cls, -1900)
-        up = g.node(unreal.MaterialExpressionConstant3Vector, -2050)
-        setp(up, "constant", unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
-        rough = g.node(unreal.MaterialExpressionConstant, -2050)
-        setp(rough, "r", 1.0)
-        g.connect(up, "", sky, ["Direction", "direction"])
-        g.connect(rough, "", sky, ["Roughness", "roughness"])
-        media_inputs += [("AzrSkyUp", sky), ("AzrSunGround", g.param("SunGroundIlluminance"))]
-        ambient_code += "P.SkyUp = max(AzrSkyUp.rgb, float3(0.0, 0.0, 0.0));\nP.SunGround = AzrSunGround.rgb;\n"
+    # UE 天光（CloudSkyIrradiance 0）：Sky Light Env Map Sample 節點只准用在 Surface 材質（UE 5.9 實測：Volume 材質編譯失敗），
+    #   改直接讀 UE 天光的球諧係數，方向 (0,0,1)＝ReflectionEnvironmentShared.ush GetSkySHDiffuse 代入正上方（漫射亮度 E/π）
+    ambient_code += ("float3 AzrSh = float3(View.SkyIrradianceEnvironmentMap[0].z + View.SkyIrradianceEnvironmentMap[0].w + View.SkyIrradianceEnvironmentMap[3].z,\n"
+                     "  View.SkyIrradianceEnvironmentMap[1].z + View.SkyIrradianceEnvironmentMap[1].w + View.SkyIrradianceEnvironmentMap[4].z,\n"
+                     "  View.SkyIrradianceEnvironmentMap[2].z + View.SkyIrradianceEnvironmentMap[2].w + View.SkyIrradianceEnvironmentMap[5].z);\n"
+                     "P.SkyUp = max(AzrSh, float3(0.0, 0.0, 0.0)) * View.SkyLightColor.rgb;\nP.SunGround = AzrSunGround.rgb;\n")
+    media_inputs += [("AzrSunGround", g.param("SunGroundIlluminance"))]
     cd_arg = "float3(0.0, 0.0, 0.0)"
     if use_cd and vai_cls is not None:
         vai = g.node(vai_cls, -1900)
@@ -593,8 +589,8 @@ def build_cloud_material(mpc, tex):
 def build_tonemap_material():
     """M_AzrWebTonemap：Post Process domain、取代 UE 的色調映射（Blendable Location＝Replacing the Tonemapper）。
     網頁 ExposeToneEffect（PBR Neutral）→ sRGB，算式在 ue/Shaders/AzrPost.ush。導演程式依 PostWebTonemap 加進後製的 Blendables。
-    【未實測】UE 5.9：PostProcessInput0 在取代色調映射的位置是否已乘預曝光（這裡乘 View.OneOverPreExposure 除回）、
-    EyeAdaptation 節點是否就是曝光值、輸出是否要自己做 sRGB（這裡做）。ROG 上第一次跑時看畫面亮度是否和網頁一致"""
+    UE 5.9（HLSLMaterialTranslator.cpp SceneTextureLookup）：PostProcessInput0 在這個位置已經自動乘了 View.OneOverPreExposure，不可以再乘一次（乘兩次整片白，ROG 實拍確認）；
+    EyeAdaptation 節點就是曝光倍率；輸出要自己做 sRGB"""
     mat = load_or_create(TONEMAP_PATH, unreal.Material, unreal.MaterialFactoryNew())
     if mat is None:
         fail("建不出 / cannot create " + TONEMAP_PATH)
@@ -618,7 +614,7 @@ def build_tonemap_material():
     else:
         fail("找不到 SceneTextureId.PPI_POST_PROCESS_INPUT0")
     eye = g.node(unreal.MaterialExpressionEyeAdaptation, -900)
-    code = ("float3 c = Scene.rgb * View.OneOverPreExposure;\n"
+    code = ("float3 c = Scene.rgb;\n"
             "return AzrPost_WebTonemap(c, Exposure, 1.0);")
     tm = g.custom("Azr 網頁色調映射 PBR Neutral / web tonemap", code, [("Scene", (st, "Color")), ("Exposure", eye)],
                   unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=POST_USH)

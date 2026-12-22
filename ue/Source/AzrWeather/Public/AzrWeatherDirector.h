@@ -134,6 +134,7 @@ private:
 	TSet<FName> MissingMpcNames;      // MPC 資產裡沒有的名稱（只記錄一次）
 	bool bLoggedNoMpc = false;
 	float LastCloudShadowOnSurface = -1.f;
+	double FogAnchorM = -1.0;         // 網頁霧的基準高度（m，跟著鏡頭換；−1＝要重算）
 	FLinearColor LastFogIso = FLinearColor(-1, -1, -1, -1), LastFogDir = FLinearColor(-1, -1, -1, -1);
 	bool bTonemapApplied = false;
 };

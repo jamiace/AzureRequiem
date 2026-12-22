@@ -25,7 +25,10 @@
   X(MoonIllumination, 0, "月亮受光比例 0～1") \
   X(SkyNight, 0, "夜晚程度 0（白天）～1（太陽在地平線下 12° 以下）") \
   X(SkyWeatherBlend, 1, "天氣轉換進度 0～1（沒有轉換時 1）") \
-  X(CloudFrameIndex, 0, "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）")
+  X(CloudFrameIndex, 0, "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）") \
+  X(CloudStepM, 24.4, "雲視線每一步的長度（m；光線不超過 CloudStepFullKm 時）＝DistanceToSampleMaxCount ÷ min(96×CloudViewSamples, ViewRaySampleMaxCount)。0＝不校正 Emissive（azr.CloudEmissiveFix 0）") \
+  X(CloudStepFullKm, 50, "光線比這個長（km）時步數已到上限、每一步按比例變長（r.VolumetricCloud.DistanceToSampleMaxCount）") \
+  X(CloudTraceMaxKm, 150, "雲視線最長追蹤距離（km）＝CloudTracingMaxKm")
 /** 向量：X(名稱, "說明") */
 #define AZR_MPC_VECTORS(X) \
   X(SunDirection, "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）") \

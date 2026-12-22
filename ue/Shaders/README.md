@@ -273,7 +273,7 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 7. LWC：`WorldPosition − CameraPositionWS` 在材質圖裡相減後是否真的保留 LWC 精度（應該是，未實測）。
 7.1 多重散射：VAO 節點的輸入接腳名稱（`MultiScatteringContribution` 等，腳本試兩種寫法）、UE 每階遮蔽的次方（見第 2 節）。
 7.2 AO：UE 是否把 Ambient Occlusion 夾在 0～1；舊做法先自己夾（雨天 CloudSkyLight 1.12 時 1.52 會變 1）。2026-12-22 起預設改走 Emissive，不夾。
-7.2.1 Emissive：體積雲材質的 Emissive 是否當「每公尺的光源項」和日光一起積分（Emissive＝消光×反照率×入射亮度是照這個假設）；若 UE 是別的定義（例如再乘一次消光或步長），雲的暗面會整片太亮或太暗，ROG 第一次看就看得出來。`MaterialExpressionSkyLightEnvMapSample` 在 Volume domain 是否可用。
+7.2.1 （已確認，見 `ue/docs/web-to-ue-sky-mapping.md`「UE 5.9 原始碼確認結果」；7.2.2、7.4 也是。以下是當時的疑問）Emissive：體積雲材質的 Emissive 是否當「每公尺的光源項」和日光一起積分（Emissive＝消光×反照率×入射亮度是照這個假設）；若 UE 是別的定義（例如再乘一次消光或步長），雲的暗面會整片太亮或太暗，ROG 第一次看就看得出來。`MaterialExpressionSkyLightEnvMapSample` 在 Volume domain 是否可用。
 7.2.2 `M_AzrWebTonemap`：`BL_REPLACING_TONEMAPPER`、`PostProcessInput0` 是否已乘預曝光（材質乘 `View.OneOverPreExposure`）、`EyeAdaptation` 節點、輸出要不要自己做 sRGB（這裡做）。畫面若整片太亮／太暗或發白，先看這三項。
 7.3 `r.VolumetricCloud.*`（`ue/Config/DefaultEngine.ini` 的 [SystemSettings]）：ViewRaySampleMaxCount 2048、SampleMinCount 16、DistanceToSampleMaxCount 50、ReflectionRaySampleMaxCount 160、Shadow.ViewRaySampleMaxCount 256、Shadow.ReflectionRaySampleMaxCount 64、ShadowMap.MaxResolution 2048、ShadowMap.RaySampleMaxCount 256、StepSizeOnZeroConservativeDensity 2。2026-12-22 ROG 對照拍攝：畫面最多步數＝min(96×CloudViewSamples, ViewRaySampleMaxCount)，只調高上限沒有作用（CloudViewSamples 2 倍時仍是 192 步，和引擎預設看不出差別）；CloudViewSamples 改 21.35 才真的用到 2,048 步。空處跳步 4 會在雲緣留下橫條紋，2 看不出差別。
 7.4 2026-12-22 第二輪審查新加、要在 ROG 確認的：

@@ -38,7 +38,7 @@ constexpr double kWebSkyIrrRowKm = 4.0;
 
 /** 網頁 takram 霧（approximateHaze）：密度＝remapClamped(coverage, 0.2, 0.4) × hazeDensityScale（3e-5 × haze，VolumetricSky.ts）
  *  × exp(−高度 m × 1e-3)，消光單位 1/m、底數 e。UE Exponential Height Fog：消光（1/cm）＝FogDensity/1000 × 2^(−FogHeightFalloff/1000 × 高度 cm)，
- *  透射＝2^(−∫)（UE FogRendering 的寫法【未實測：UE 5.9 原始碼裡的 /1000 與 exp2】）。
+ *  透射＝2^(−∫)（UE FogRendering 的寫法（UE 5.9 原始碼確認：SceneCore.cpp:405、HeightFogCommon.ush））。
  *  → FogDensity＝3e-4 × haze × modulation ÷ ln2、FogHeightFalloff＝0.01 ÷ ln2（＝0.014427）。 */
 double WebHazeFogDensity(double haze, double coverage);
 double WebHazeFogHeightFalloff();
@@ -52,15 +52,15 @@ double WebPhaseMeanCosine(double g1, double g2, double mix);
  *  相位的前向瓣（權重 1 − mix、g1 0.84）→ UE Directional Inscattering：UE 的方向項是「顏色 × max(0, cosθ)^指數」（沒有正規化），
  *    指數 n 取平均餘弦相同：(n＋1)/(n＋2)＝g1 → n＝(2g1−1)/(1−g1)＝4.25；顏色＝照度 × 0.643 × (1 − mix) × (n＋1)/(2π)。
  *  後向瓣（權重 mix、g2 −0.25）近似各向同性 1/(4π) → 併入 Fog Inscattering Luminance：照度 × 0.643 × mix/(4π)。
- *  天光那一項交給 UE 高度霧的「大氣天光貢獻」（SkyAtmosphereAmbientContributionColorScale，倍率＝0.643 × skyLightScale/4）【未實測：UE 的天光貢獻定義】。
+ *  天光那一項交給 UE 高度霧的「大氣天光貢獻」（SkyAtmosphereAmbientContributionColorScale，倍率＝0.643 × skyLightScale/4）（UE 5.9：HeightFogCommon.ush:191）。
  *  【提案】這是相位函式的近似（UE 高度霧沒有 HG），只在體積霧範圍以外用。 */
 struct FogInscatterUE { Rgb isotropic, directional; double directionalExponent = 4.25; double skyAmbientScale = 0; };
 FogInscatterUE WebHazeFogInscatter(const Rgb& sunGroundLux, double skyLightScale, double g1 = 0.84, double g2 = -0.25, double mix = 0.58);
 
 /** 網頁的曝光（EXPOSURE 10 × 天氣 exp）換成 UE 固定 EV100：
- *  網頁畫面值＝10 × L網頁；UE 的 L＝L網頁 × S（S＝UE 太陽照度 ÷ 網頁大氣頂照度 1.7505），UE 的曝光值＝1/(1.2 × 2^EV100)
- *  【未實測：UE 5.9 直方圖模式 min＝max 時的曝光值是否就是 1/(1.2 × 2^EV)】→ EV100＝log2(S ÷ (1.2 × 10))。
- *  天氣的 exp 另外走曝光補償 log2(exp)（AutoExposureBias）。SunIntensity 120,000 lux → 12.48 */
+ *  網頁畫面值＝10 × L網頁；UE 的 L＝L網頁 × S（S＝UE 太陽照度 ÷ 網頁大氣頂照度 1.7505），UE 的曝光值＝1/2^EV100
+ *  （UE 5.9 原始碼：PostProcessEyeAdaptation.cpp r.EyeAdaptation.LensAttenuation 預設 0.78 → LuminanceMax＝0.78÷0.78＝1，不是舊版的 1.2）→ EV100＝log2(S ÷ 10)。
+ *  天氣的 exp 另外走曝光補償 log2(exp)（AutoExposureBias）。SunIntensity 120,000 lux → 12.74 */
 double WebFixedEV100(double sunTopLux);
 /** 雲曝光倍率 exp → 曝光補償（EV）＝log2(exp)；exp ≤ 0 時當 1e-3 */
 double WebExposureBiasEV(double cloudExposure);

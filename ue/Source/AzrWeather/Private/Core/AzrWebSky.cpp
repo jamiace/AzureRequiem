@@ -109,7 +109,7 @@ FogInscatterUE WebHazeFogInscatter(const Rgb& sun, double skyLightScale, double 
 double WebFixedEV100(double sunTopLux)
 {
   const double S = std::max(1e-6, sunTopLux) / WebSunTopLuminanceRel();
-  return std::log2(S / (1.2 * 10.0));
+  return std::log2(S / 10.0);
 }
 double WebExposureBiasEV(double cloudExposure) { return std::log2(std::max(1e-3, cloudExposure)); }
 
