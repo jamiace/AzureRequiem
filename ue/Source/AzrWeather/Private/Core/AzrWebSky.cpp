@@ -82,6 +82,25 @@ Rgb SunGroundIlluminance(double topLux, double elevationDeg)
   return {c.r * t.r * k, c.g * t.g * k, c.b * t.b * k};
 }
 
+WebHazePost WebHazePostInputs(double topLux, double elevationDeg, double camHeightM, double haze, double coverage, double cloudSkyLight, double maxHeightM)
+{
+  WebHazePost o;
+  o.densityScale = 3e-5 * std::max(0.0, haze);
+  o.coverage = coverage;
+  o.skyLightScale = cloudSkyLight * 1.36;
+  o.maxHeightM = maxHeightM;
+  const double hKm = std::max(0.0, camHeightM) / 1000.0, mu = std::sin(elevationDeg * kPi / 180.0);
+  if (mu > 0.0 && topLux > 0.0)
+  {
+    const Rgb c = WebSunColor(), t = WebAtmTransmittance(mu, hKm);
+    const double k = topLux / WebSunColorLuminance();
+    o.sun = {c.r * t.r * k, c.g * t.g * k, c.b * t.b * k};
+  }
+  const Rgb e = WebSkyIrradianceLux(topLux, hKm, elevationDeg);
+  o.sky = {e.r * 2.0 * kPi, e.g * 2.0 * kPi, e.b * 2.0 * kPi};
+  return o;
+}
+
 double WebHazeFogDensity(double haze, double coverage)
 {
   const double mod = std::clamp((coverage - 0.2) / 0.2, 0.0, 1.0);

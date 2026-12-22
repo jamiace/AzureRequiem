@@ -38,6 +38,7 @@ OP2(+) OP2(-) OP2(*) OP2(/)
 inline float2 operator-(float2 a) { return float2(-a.x, -a.y); }
 inline float3 operator-(float3 a) { return float3(-a.x, -a.y, -a.z); }
 inline float2& operator+=(float2& a, float2 b) { a.x += b.x; a.y += b.y; return a; }
+inline float3& operator*=(float3& a, float b) { a.x *= b; a.y *= b; a.z *= b; return a; }
 #define F1(name, expr) inline float name(float v) { return expr; } inline float2 name(float2 v) { return float2(name(v.x), name(v.y)); } inline float3 name(float3 v) { return float3(name(v.x), name(v.y), name(v.z)); }
 F1(frac, v - std::floor(v)) F1(saturate, std::min(1.f, std::max(0.f, v)))
 using std::sin; using std::cos; using std::sqrt; using std::floor; using std::abs; using std::pow;

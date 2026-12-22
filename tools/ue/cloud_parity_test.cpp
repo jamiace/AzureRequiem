@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,14 @@ using namespace sl;
 namespace uepost {
 using namespace sl;
 #include "ue_post.gen.h"
+}
+namespace webhaze {
+using namespace sl;
+#include "web_haze.gen.h"
+}
+namespace uehaze {
+using namespace sl;
+#include "ue_haze.gen.h"
 }
 using sl::vec2; using sl::vec3; using sl::vec4;
 
@@ -486,6 +495,215 @@ int main(int argc, char** argv) {
       st.maxAbs, st.maxRel, st.mism, n, st.mism ? "不通過" : "通過");
     if (st.mism) g_fail++;
   }
+  // ================= 第五輪（2026-12-22）=================
+  // 1. 天氣圖邊長：材質的 WeatherTexN 要等於天氣圖實際的大小（正方形、2 的次方）。build_weather_content.py 讀匯入後的實際大小寫成材質常數；
+  //    這裡確認轉檔工具產生的圖就是 AzrCloud_DefaultParams 的預設值（雲端用的是同一張 takram local_weather.png）
+  {
+    const int W0 = gWeatherU.W[0], H0 = gWeatherU.H[0];
+    const bool pow2 = W0 > 0 && (W0 & (W0 - 1)) == 0;
+    const float N = ue::AzrCloud_DefaultParams().WeatherTexN;
+    bool mipOk = true;
+    for (size_t k = 0; k < gWeatherU.W.size(); ++k) mipOk = mipOk && gWeatherU.W[k] == std::max(1, W0 >> k) && gWeatherU.H[k] == std::max(1, H0 >> k);
+    const bool ok = W0 == H0 && pow2 && float(W0) == N && mipOk;
+    std::printf("\n== 天氣圖邊長：轉檔後 %d×%d（%s、mip 每層減半 %s）；AzrCloud.ush 預設 WeatherTexN %.0f %s\n", W0, H0, pow2 ? "2 的次方" : "不是 2 的次方",
+                mipOk ? "是" : "否", N, ok ? "通過" : "不通過");
+    if (!ok) g_fail++;
+  }
+
+  struct Rng { uint64_t s; explicit Rng(uint64_t v) : s(v * 2654435761ull + 12345) {} uint32_t u() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return uint32_t(s >> 11); }
+               float f(float a, float b) { return a + (b - a) * float(u() % 16777216u) / 16777216.0f; } };
+  auto weatherAt = [&](const ue::AzrCloudParams& P, float e, float n, float h, float mip) {
+    ue::AzrCloudLayers L = ue::AzrCloud_Layers(P);
+    return ue::AzrCloud_SampleWeather(P, L, UW(), sl::SamplerState(), ue::AzrCloud_Uv(P, e, n), h, mip);
+  };
+  // 隨機天氣參數（E1、E4 用；範圍涵蓋總表的範圍與所有預設天氣）
+  auto randomParams = [&](Rng& r, int k) {
+    Preset P = PRESETS[k % (sizeof(PRESETS) / sizeof(PRESETS[0]))];
+    P.baseFt = r.f(1500, 15000); P.topFt = P.baseFt + r.f(500, 20000); P.towerFt = std::max(P.topFt + 100.0f, r.f(P.topFt, 50000));
+    P.lowFt = r.f(500, P.baseFt); P.coverage = r.f(0.05f, 1.0f); P.density = r.f(0.02f, 0.6f);
+    P.alto = (r.u() & 1) ? 0.0f : r.f(0, 2); P.cirrus = (r.u() & 3) == 0 ? 0.0f : r.f(0, 3);
+    P.tf[0] = r.f(0, 1.5f); P.tf[1] = r.f(0.4f, 1.3f); P.tf[2] = r.f(0, 1.2f); P.tf[3] = r.f(0, 1.2f);
+    P.mood[0] = r.f(0, 2); P.mood[1] = r.f(0, 2); P.mood[2] = r.f(0, 2);
+    P.offX = r.f(-60, 60); P.offY = r.f(-60, 60);
+    ue::AzrCloudParams U = ueParams(P);
+    U.LowCumulus = r.f(0, 1); U.WeatherRepeat = 70.0f / r.f(0.5f, 2.0f);
+    return U;
+  };
+
+  // 2. E1：沒有雲塔時，高度比例 ≥ 雲頂上界 → 主雲層一定是 0（保守密度不算完整天氣）。
+  //    ① 上界 ≥ 實際的 capHeight（所有 towerSel ≤ 0 的點，不管高度）；② 跳過的點：完整計算的主雲層 == 0、高積雲／卷雲逐位元相同；
+  //    ③ 沒跳過的點：和關掉時逐位元相同；④ 材質兩個節點的輸出（消光、反照率×消光、Emissive、要不要算主材質）逐位元相同
+  {
+    long tot = 0, noTower = 0, boundBad = 0, skipped = 0, zeroBad = 0, upperBad = 0, diffBad = 0, mediaTot = 0, mediaBad = 0;
+    double minMargin = 1e9;
+    auto checkPoint = [&](const ue::AzrCloudParams& Pon, float e, float n, float h, float mip, bool media, float mipDist) {
+      ue::AzrCloudParams Poff = Pon; Poff.TopEarlyOut = 0.0f;
+      ue::AzrCloudWeather a = weatherAt(Pon, e, n, h, mip), b = weatherAt(Poff, e, n, h, mip);
+      tot++;
+      if (b.TowerSel <= 0.0f) {
+        noTower++;
+        double m = double(b.TopBound) - 0.002 - double(b.CapH);
+        minMargin = std::min(minMargin, m);
+        // 推導出來的上界（不含 0.002 餘裕）在很多點剛好等於 capHeight（雲頂沒被夾、上界很緊），float 進位會差 1e-7 左右：
+        // 容許 1e-5（是 0.002 餘裕的 1/200），超過才算推導錯
+        if (m < -1e-5) { if (boundBad < 5) std::printf("  E1 上界比 capHeight 低：東 %.0f 北 %.0f 高 %.0f 上界 %.6f cap %.6f\n", e, n, h, b.TopBound, b.CapH); boundBad++; }
+      }
+      if (a.EarlyOut > 0.5f) {
+        skipped++;
+        if (b.Density.x != 0.0f) { if (zeroBad < 5) std::printf("  E1 跳過但主雲層不是 0：東 %.0f 北 %.0f 高 %.0f 主雲層 %.9g\n", e, n, h, b.Density.x); zeroBad++; }
+        if (a.Density.y != b.Density.y || a.Density.z != b.Density.z) upperBad++;
+      } else if (a.Density.x != b.Density.x || a.Density.y != b.Density.y || a.Density.z != b.Density.z || a.CloudHF != b.CloudHF) diffBad++;
+      if (media) {
+        ue::AzrCloudParams Mon = Pon, Moff = Poff;
+        Mon.SkyUp = Moff.SkyUp = vec3(0.3f, 0.5f, 0.9f); Mon.SunGround = Moff.SunGround = vec3(3.0f, 2.7f, 2.6f);
+        for (int path = 0; path < 2; ++path) {
+          vec3 ca, cb;
+          ue::AzrCloudUEOut x = ueMedia(Mon, e, n, h, mipDist, path ? 0.0f : 1.0f, &ca), y = ueMedia(Moff, e, n, h, mipDist, path ? 0.0f : 1.0f, &cb);
+          mediaTot++;
+          if (x.Extinction != y.Extinction || x.Albedo * x.Extinction != y.Albedo * y.Extinction || x.Emissive.x != y.Emissive.x || x.Emissive.y != y.Emissive.y ||
+              x.Emissive.z != y.Emissive.z || (ca.x > 0.0f) != (cb.x > 0.0f)) mediaBad++;
+        }
+      }
+    };
+    // 格點：7 種預設天氣，東西南北 ±60 km（每 4 km）、高度 0～18 km（每 150 m）、mip 0／150 km／230 km 輪流；近處的點也走全精度
+    for (const Preset& P : PRESETS) {
+      ue::AzrCloudParams U = ueParams(P);
+      int col = 0;
+      for (int j = 0; j <= 30; ++j) for (int i = 0; i <= 30; ++i, ++col) {
+        float e = -60000.0f + 4000.0f * i + 137.0f, n = -60000.0f + 4000.0f * j - 71.0f;
+        int mi = col % 5; float mip = std::log2(std::max(1.0f, 1.0f + MIPD[mi] * 1e-5f));
+        ue::AzrCloudParams Uc = U; Uc.PreciseW = (col % 3 == 0) ? 1.0f : 0.0f;
+        for (int k = 0; k <= 120; ++k) checkPoint(Uc, e, n, 150.0f * k + 23.0f, mip, (k + col) % 9 == 0, MIPD[mi]);
+      }
+    }
+    long gridTot = tot;
+    // 隨機：120 組隨機天氣參數 × 2 萬個隨機點（±300 km、0～20 km、隨機 mip、隨機全精度）
+    Rng r(20261222);
+    for (int v = 0; v < 120; ++v) {
+      ue::AzrCloudParams U = randomParams(r, v);
+      for (int q = 0; q < 20000; ++q) {
+        ue::AzrCloudParams Uc = U; Uc.PreciseW = (r.u() & 1) ? 1.0f : 0.0f;
+        float e = r.f(-300000, 300000), n = r.f(-300000, 300000), h = r.f(0, 20000), md = r.f(0, 2.3e5f);
+        checkPoint(Uc, e, n, h, std::log2(std::max(1.0f, 1.0f + md * 1e-5f)), q % 13 == 0, md);
+      }
+    }
+    std::printf("\n== E1 雲頂提早結束（格點 %ld 點＋隨機 %ld 點，120 組隨機天氣）：沒有雲塔的點 %ld，上界（不含 0.002 餘裕）比實際 capHeight 低超過 1e-5 的 %ld 點（最小餘裕 %.4g，高度比例；負的是 float 進位）；"
+                "跳過 %ld 點（%.1f%%），其中完整計算主雲層不是 0：%ld、高積雲／卷雲不同：%ld；沒跳過的點和關掉時不同：%ld；材質輸出比對 %ld 次不同 %ld %s\n",
+      gridTot, tot - gridTot, noTower, boundBad, minMargin, skipped, 100.0 * skipped / std::max(1L, tot), zeroBad, upperBad, diffBad, mediaTot, mediaBad,
+      boundBad || zeroBad || upperBad || diffBad || mediaBad ? "不通過" : "通過");
+    if (boundBad || zeroBad || upperBad || diffBad || mediaBad || skipped == 0) g_fail++;
+
+    // 跳過比例（保守密度在雲層範圍內要算的點裡，有幾成走了提早結束）：視線（10,000／30,000 ft 平視）、往太陽 65° 的光線、垂直光線
+    std::printf("  跳過比例（保守密度要算的點裡提早結束的比例）：\n");
+    for (const Preset& P : PRESETS) {
+      ue::AzrCloudParams U = ueParams(P);
+      ue::AzrCloudLayers L = ue::AzrCloud_Layers(U);
+      float top = std::max(L.MaxH.x, std::max(L.MaxH.y, L.MaxH.z));
+      auto count = [&](float e, float n, float h, float mip, long& ev, long& sk) {
+        if (!ue::AzrCloud_InsideActiveLayer(U, L, h)) return;
+        ev++; if (weatherAt(U, e, n, h, mip).EarlyOut > 0.5f) sk++;
+      };
+      long ev[4] = { 0, 0, 0, 0 }, sk[4] = { 0, 0, 0, 0 };
+      Rng rr(7);
+      for (int ray = 0; ray < 60; ++ray) {
+        float e0 = rr.f(-80000, 80000), n0 = rr.f(-80000, 80000), az = rr.f(0, 6.2831853f);
+        for (int c = 0; c < 2; ++c) {
+          float camH = c ? 9144.0f : 3048.0f;
+          for (float d = 0; d <= 150000.0f; d += 250.0f) count(e0 + std::cos(az) * d, n0 + std::sin(az) * d, camH, ue::AzrCloud_MipLevel(U, d), ev[c], sk[c]);
+        }
+      }
+      for (int ray = 0; ray < 300; ++ray) {
+        float e0 = rr.f(-80000, 80000), n0 = rr.f(-80000, 80000), az = rr.f(0, 6.2831853f), h0 = rr.f(L.MinH.x, L.MaxH.x);
+        const float ce = std::cos(65.0f * 3.14159265f / 180.0f), se = std::sin(65.0f * 3.14159265f / 180.0f);
+        for (float d = 0; h0 + d * se <= top; d += 100.0f) count(e0 + std::cos(az) * ce * d, n0 + std::sin(az) * ce * d, h0 + d * se, 0.0f, ev[2], sk[2]);
+        for (float h = 0; h <= top; h += 100.0f) count(e0, n0, h, 0.0f, ev[3], sk[3]);
+      }
+      auto pc = [](long s1, long e1) { return 100.0 * s1 / std::max(1L, e1); };
+      std::printf("    %-15s 視線 10,000 ft %5.1f%%（%ld 點）、30,000 ft %5.1f%%（%ld）；往太陽 65° %5.1f%%（%ld）；垂直 %5.1f%%（%ld）\n", P.name,
+                  pc(sk[0], ev[0]), ev[0], pc(sk[1], ev[1]), ev[1], pc(sk[2], ev[2]), ev[2], pc(sk[3], ev[3]), ev[3]);
+    }
+  }
+
+  // 3. E4：全精度內插的格子中心改用 Load（自己做重複）。和 SampleLevel 在格子中心逐位元相同；另外看全精度 vs 硬體過濾、全精度 vs 網頁差多少（參考）
+  {
+    long tot = 0, bad = 0;
+    Rng r(4242);
+    for (int v = 0; v < 160; ++v) {
+      ue::AzrCloudParams U = v < 7 ? ueParams(PRESETS[v]) : randomParams(r, v);
+      U.PreciseW = 1.0f;
+      ue::AzrCloudParams S = U; S.WeatherLoad = 0.0f;
+      for (int q = 0; q < 6000; ++q) {
+        float e = r.f(-400000, 400000), n = r.f(-400000, 400000), h = r.f(0, 16000), mip = (q % 4) == 0 ? 0.0f : r.f(0, 1.5f);
+        ue::AzrCloudWeather a = weatherAt(U, e, n, h, mip), b = weatherAt(S, e, n, h, mip);
+        tot++;
+        if (a.Density.x != b.Density.x || a.Density.y != b.Density.y || a.Density.z != b.Density.z || a.CloudHF != b.CloudHF) {
+          if (bad < 5) std::printf("  E4 不同：東 %.0f 北 %.0f 高 %.0f：%.9g vs %.9g\n", e, n, h, a.Density.x, b.Density.x);
+          bad++;
+        }
+      }
+    }
+    // 參考：全精度 vs 網頁（CPU 上兩者都是精確的雙線性；差別只在 mip 小數 ≤ 0.001 時不內插）、全精度 vs 硬體過濾（CPU 上相同）
+    Stat sw, sh;
+    for (const Preset& P : PRESETS) {
+      setWeb(P);
+      ue::AzrCloudParams A = ueParams(P); A.PreciseNearKm = 1000.0f;
+      ue::AzrCloudParams B = ueParams(P); B.PreciseNearKm = 0.0f;
+      for (int j = 0; j <= 20; ++j) for (int i = 0; i <= 20; ++i) for (int k = 0; k <= 60; ++k) {
+        float e = -60000.0f + 6000.0f * i + 11.0f, n = -60000.0f + 6000.0f * j + 7.0f, h = 250.0f * k + 37.0f;
+        if (!webInside(h)) continue;
+        float a = uePoint(A, e, n, h, 0, 1, nullptr), b = uePoint(B, e, n, h, 0, 1, nullptr), w = webPoint(e, n, h, 0).ext;
+        sw.add(w, a); sh.add(b, a);
+      }
+    }
+    std::printf("\n== E4 全精度內插改用 Load：%ld 點（160 組天氣、±400 km）和 SampleLevel 不同 %ld 點 %s；參考：全精度 vs 網頁 消光最大差 %.3g（不符 %ld 點）、全精度 vs 硬體過濾 最大差 %.3g\n",
+      tot, bad, bad ? "不通過" : "通過", sw.maxAbs, sw.mism, sh.maxAbs);
+    if (bad) g_fail++;
+  }
+
+  // 4. takram 薄霧（SkyHazeMode 1）：網頁 clouds.frag approximateHaze＋getHazeRayNearFar（flatWorld 平面版，機械式取出）vs AzrHaze_UE_TakramPost
+  {
+    Stat st; long n = 0, nHaze = 0; double maxA = 0;
+    Rng r(99);
+    for (int q = 0; q < 400000; ++q) {
+      float camH = (q % 7 == 0) ? r.f(-50, 0) : r.f(0, 22000);
+      float du = (q % 11 == 0) ? r.f(-2e-5f, 2e-5f) : r.f(-1, 1);
+      float hz = std::sqrt(std::max(0.0f, 1.0f - du * du));
+      vec3 dir(hz * 0.6f, hz * 0.8f, du);
+      vec3 sun = sl::normalize(vec3(r.f(-1, 1), r.f(-1, 1), r.f(-0.2f, 1)));
+      float scene = (q % 3 == 0) ? -1.0f : r.f(1, 400000);
+      float cover = r.f(0, 1), haze = r.f(0, 1.5f), skl = r.f(0.2f, 2.0f), maxH = r.f(8000, 18000), nearM = r.f(0, 2);
+      vec3 sunI(r.f(1e3f, 1.3e5f), r.f(1e3f, 1.2e5f), r.f(1e3f, 1.1e5f)), skyI(r.f(1e3f, 9e4f), r.f(1e3f, 9e4f), r.f(1e3f, 1.2e5f));
+      vec3 col(r.f(0, 5e4f), r.f(0, 5e4f), r.f(0, 5e4f));
+      // 網頁
+      webhaze::gCamH = camH; webhaze::coverage = cover; webhaze::hazeDensityScale = 3e-5f * haze; webhaze::hazeExponent = 1e-3f;
+      webhaze::hazeScatteringCoefficient = 0.9f; webhaze::hazeAbsorptionCoefficient = 0.5f; webhaze::skyLightScale = skl;
+      webhaze::minHeight = 150.0f; webhaze::maxHeight = maxH; webhaze::shadowTopHeight = maxH; webhaze::cameraNear = nearM;
+      webhaze::scatterAnisotropy = vec2(0.84f, -0.25f); webhaze::scatterAnisotropyMix = 0.58f;
+      webhaze::vGroundIrradiance.sun = sunI; webhaze::vGroundIrradiance.sky = skyI;
+      vec3 cam(0.0f, 0.0f, camH);
+      webhaze::IntersectionResult ir = webhaze::getIntersections(cam, dir);
+      vec2 nf = webhaze::getHazeRayNearFar(ir);
+      if (scene > 0.0f) nf.y = std::min(nf.y, scene);
+      vec4 hw = webhaze::approximateHaze(cam + dir * nearM, dir, nf.y - nf.x, sl::dot(sun, dir), 0.0f);
+      vec3 web = sl::mix(col, vec3(hw.x, hw.y, hw.z), hw.w);
+      // UE
+      vec3 uo = uehaze::AzrHaze_UE_TakramPost(col, dir, scene, camH, sun, vec4(3e-5f * haze, 1e-3f, cover, skl), vec4(sunI.x, sunI.y, sunI.z, maxH),
+                                              vec4(skyI.x, skyI.y, skyI.z, nearM));
+      for (int c = 0; c < 3; ++c) st.add(web[c] / 1e4, uo[c] / 1e4);      // 1e4：亮度量級 → 相對差
+      n++; if (hw.w > 0.0f) nHaze++; maxA = std::max(maxA, double(hw.w));
+    }
+    // a² 的說明數字：同一條視線，網頁加上去的光是 inscatter·a（inscatter 本身已乘 a），UE 高度霧的形狀是 ·a
+    float aMid; {
+      webhaze::gCamH = 300.0f; webhaze::coverage = 0.4f; webhaze::hazeDensityScale = 3e-5f * 0.4f;
+      vec3 cam(0, 0, 300.0f), dir(1, 0, 0);
+      vec4 hw = webhaze::approximateHaze(cam, dir, 50000.0f, 0.0f, 0.0f); aMid = hw.w;
+    }
+    std::printf("\n== takram 薄霧後製（SkyHazeMode 1）：網頁 approximateHaze 平面版 vs UE AzrHaze_UE_TakramPost %ld 組（有霧 %ld、最濃 a %.3f）：最大差 %.3g（×1e4 亮度），不符 %ld %s；"
+                "晴天鏡頭 300 m、水平 50 km：a＝%.4f → 網頁合成加上 a²＝%.4f 倍的單位亮度（高度霧的形狀是 a）\n",
+      n, nHaze, maxA, st.maxAbs, st.mism, st.mism ? "不通過" : "通過", aMid, aMid * aMid);
+    if (st.mism || nHaze == 0) g_fail++;
+  }
+
   // 色調映射：網頁 neutralTone（PBR Neutral，startCompression 0.76）vs UE AzrPost_PbrNeutral，0～64 的亮度、各種顏色
   {
     Stat st; long n = 0;

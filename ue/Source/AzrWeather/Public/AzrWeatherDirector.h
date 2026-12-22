@@ -92,6 +92,10 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
 	FSoftObjectPath WebTonemapMaterialPath;
 
+	/** takram 薄霧的後製材質（SkyHazeMode 1 時加進後製的 Blendables）；DefaultGame.ini WebHazeMaterialPath= */
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath WebHazeMaterialPath;
+
 private:
 	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
 	void ApplySunDependent(bool bForce);
@@ -113,6 +117,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<APostProcessVolume> PostVolume;
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> MPC;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebTonemapMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebHazeMat;
 
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;
@@ -137,4 +142,9 @@ private:
 	double FogAnchorM = -1.0;         // 網頁霧的基準高度（m，跟著鏡頭換；−1＝要重算）
 	FLinearColor LastFogIso = FLinearColor(-1, -1, -1, -1), LastFogDir = FLinearColor(-1, -1, -1, -1);
 	bool bTonemapApplied = false;
+	bool bWebHazeApplied = false;
+	// 第五輪 A/B 開關改過的引擎設定：第一次改之前記下原本的值（−1＝沒改過），開關回 0 時還原
+	int32 OrigCubemapRes = -1;
+	int32 OrigTimeSlice = -1;
+	int32 OrigReflRayMax = -1;
 };

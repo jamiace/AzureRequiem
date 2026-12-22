@@ -112,6 +112,7 @@ def gen_vec_header():
     w("inline float exp(float x) { return std::exp(x); }")
     w("inline float exp2(float x) { return std::exp2(x); }")
     w("inline float log2(float x) { return std::log2(x); }")
+    w("inline float log(float x) { return std::log(x); }")
     w("inline float sqrt(float x) { return std::sqrt(x); }")
     w("inline float sign(float x) { return x > 0.0f ? 1.0f : (x < 0.0f ? -1.0f : 0.0f); }")
     w("inline float min(float a, float b) { return a < b ? a : b; }")
@@ -129,7 +130,7 @@ def gen_vec_header():
 
         def cw(expr):
             return "%s r; %s return r;" % (T, " ".join("r.v[%d] = %s;" % (i, expr.replace("$", str(i))) for i in rng))
-        for f in ("abs", "floor", "fract", "exp", "sqrt", "sign", "saturate"):
+        for f in ("abs", "floor", "fract", "exp", "log", "sqrt", "sign", "saturate"):
             w("inline %s %s(const %s& a) { %s }" % (T, f, T, cw("%s(a.v[$])" % f)))
         for f in ("min", "max", "step", "pow"):
             w("inline %s %s(const %s& a, const %s& b) { %s }" % (T, f, T, T, cw("%s(a.v[$], b.v[$])" % f)))
@@ -200,7 +201,10 @@ inline float frac(float x) { return fract(x); }
 inline vec2 frac(const vec2& x) { return fract(x); }
 inline vec3 frac(const vec3& x) { return fract(x); }
 struct SamplerState {};
-struct Texture2D { sampler2D t = nullptr; vec4 SampleLevel(SamplerState, vec2 uv, float lod) const { return t->sampleLod(uv, lod); } };
+struct int3 { int x, y, z; int3(int a, int b, int c) : x(a), y(b), z(c) {} };
+// HLSL Texture2D.Load(int3(x, y, mip))：不過濾、不重複（超出範圍回傳 0，和 D3D 一樣；用來抓重複算錯的地方）
+struct Texture2D { sampler2D t = nullptr; vec4 SampleLevel(SamplerState, vec2 uv, float lod) const { return t->sampleLod(uv, lod); }
+  vec4 Load(int3 c) const { if (c.z < 0 || c.z >= int(t->mips.size()) || c.x < 0 || c.y < 0 || c.x >= t->W[c.z] || c.y >= t->H[c.z]) return vec4(0.0f); return t->texel(c.z, c.x, c.y); } };
 struct Texture3D { sampler3D t = nullptr; vec4 SampleLevel(SamplerState, vec3 p, float) const { return t->sample(p); } };
 }  // namespace sl""")
     return "\n".join(L) + "\n"
@@ -262,6 +266,90 @@ def build_web_glsl():
     math_ = open(os.path.join(GEOSPATIAL, "src", "shaders", "math.glsl"), encoding="utf-8").read()
     pre = "#define SHAPE_DETAIL\n#define TURBULENCE\n#define LOCAL_WEATHER_CHANNELS rgba\n"
     return pre + math_ + "\n" + types + "\n" + params + "\nvec3 flatUpDir() { return vec3(0.0, 0.0, 1.0); }\n" + g
+
+
+def c_function(src, head, what):
+    """從 src 取出以 head 開頭的整個函式（大括號配對）"""
+    a = src.find(head)
+    if a < 0:
+        raise SystemExit("找不到 %s（takram／flatWorld 改過了？請更新 cloud_parity.py）" % what)
+    i = src.index("{", a)
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[a:j + 1]
+    raise SystemExit("%s 的大括號不成對" % what)
+
+
+def replace_call(src, head, to):
+    """flatWorld.ts replaceCall 的 Python 版：把 head(...) 整個呼叫換成 to"""
+    a = src.index(head)
+    i = src.index("(", a)
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "(":
+            depth += 1
+        elif src[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return src[:a] + to + src[j + 1:]
+    raise SystemExit("replace_call：括號不成對")
+
+
+def build_web_haze_glsl():
+    """takram clouds.frag 的薄霧（approximateHaze、getHazeRayNearFar、相位函式）＋ flatWorld.ts 的平面世界替換（機械式取出，不手抄）"""
+    fr = open(os.path.join(TAKRAM, "src", "shaders", "clouds.frag"), encoding="utf-8").read()
+    fw = open(os.path.join(ROOT, "src", "render", "flatWorld.ts"), encoding="utf-8").read()
+    hg = c_function(fr, "vec2 henyeyGreenstein(", "henyeyGreenstein")
+    a = fr.index("#else // ACCURATE_PHASE_FUNCTION")
+    ph = c_function(fr[a:], "float phaseFunction(const float cosTheta, const float attenuation)", "phaseFunction（非精確版）")
+    ph1 = c_function(fr, "float phaseFunction(const float cosTheta) {", "phaseFunction(cosTheta)")
+    ig = c_function(fr, "bool rayIntersectsGround(", "rayIntersectsGround")
+    b = fr.index("struct IntersectionResult {")
+    st = fr[b:fr.index("};", b) + 2]
+    gi = c_function(fr, "IntersectionResult getIntersections(", "getIntersections")
+    hn = c_function(fr, "vec2 getHazeRayNearFar(", "getHazeRayNearFar")
+    ah = c_function(fr, "vec4 approximateHaze(", "approximateHaze")
+    # flatWorld.ts 的替換字串（從 TS 原始碼取，flatWorld 改了這裡就會失敗）
+    m = re.search(r"replaceFunctionBody\(s, 'bool rayIntersectsGround\(const vec3 cameraPosition, const vec3 rayDirection\)',\s*'([^']*)'\)", fw)
+    if not m:
+        raise SystemExit("flatWorld.ts 裡找不到 rayIntersectsGround 的替換")
+    ig = ig[:ig.index("{") + 1] + "\n" + unescape_ts_single(m.group(1)) + "\n}"
+    m = re.search(r"replaceCall\(s, 'raySphereIntersections\(', '([^']*)', a\)", fw)
+    if not m:
+        raise SystemExit("flatWorld.ts 裡找不到 getIntersections 的 flatPlanes 替換")
+    gi = replace_call(gi, "raySphereIntersections(", m.group(1))
+    for need in ("'vec3 normal = flatUpDir();'", "'float angle = max(dot(normal, rayDirection), 1e-5);'",
+                 "'float angle = dot(normal, rayDirection); angle = abs(angle) < 1e-5 ? 1e-5 : angle;'"):
+        if need not in fw:
+            raise SystemExit("flatWorld.ts 的薄霧替換改過了（找不到 %s），請更新 cloud_parity.py" % need)
+    b0, b1 = "vec3 normalAtOrigin = normalize(rayOrigin);", "vec3 normal = mix(normalAtOrigin, normalAtHorizon, alpha);"
+    if b0 not in ah or b1 not in ah:
+        raise SystemExit("takram approximateHaze 的法線段改過了")
+    ah = ah[:ah.index(b0)] + "vec3 normal = flatUpDir();" + ah[ah.index(b1) + len(b1):]
+    ah = ah.replace("float angle = max(dot(normal, rayDirection), 1e-5);", "float angle = dot(normal, rayDirection); angle = abs(angle) < 1e-5 ? 1e-5 : angle;")
+    fp = c_function(fw, "void flatPlanes(", "flatWorld flatPlanes")
+    math_ = open(os.path.join(GEOSPATIAL, "src", "shaders", "math.glsl"), encoding="utf-8").read()
+    types = open(os.path.join(TAKRAM, "src", "shaders", "types.glsl"), encoding="utf-8").read()
+    # 平面世界的小工具（比對座標：x 東、y 北、z 上；flatWorld 的 flatW(o).y＝高度）與 uniform（cloud_parity_test.cpp 設值）
+    pre = """#define RECIPROCAL_PI4 0.07957747154594767
+vec3 flatUpDir() { return vec3(0.0, 0.0, 1.0); }
+vec3 flatW(const vec3 o) { return vec3(o.x, o.z, o.y); }
+float flatH(const vec3 o) { return o.z; }
+vec4 greaterThan(const vec4 a, const vec4 b) { return vec4(a.x > b.x ? 1.0 : 0.0, a.y > b.y ? 1.0 : 0.0, a.z > b.z ? 1.0 : 0.0, a.w > b.w ? 1.0 : 0.0); }
+uniform float gCamH; uniform float coverage; uniform float hazeDensityScale; uniform float hazeExponent;
+uniform float hazeScatteringCoefficient; uniform float hazeAbsorptionCoefficient; uniform float skyLightScale; uniform float bottomRadius;
+uniform float minHeight; uniform float maxHeight; uniform float shadowTopHeight; uniform float cameraNear;
+uniform vec2 scatterAnisotropy; uniform float scatterAnisotropyMix;
+"""
+    g = "\n\n".join([math_, types, "GroundIrradiance vGroundIrradiance;", pre, hg, ph, ph1, ig, st, fp, gi, hn, ah])
+    g = re.sub(r"\bcameraHeight\b", "gCamH", g)      # flatWorld：鏡頭高度改用平面高度
+    g = re.sub(r"\bout (vec[234]|float) ", r"\1& ", g)
+    return g
 
 
 SWZ = re.compile(r"\.([xyzw]{2,4}|[rgba]{2,4})\b")
@@ -445,6 +533,12 @@ def main(argv):
     post = open(os.path.join(ROOT, "ue", "Shaders", "AzrPost.ush"), encoding="utf-8").read()
     open(os.path.join(out, "ue_post.gen.h"), "w", encoding="utf-8").write(
         "// 自動產生：ue/Shaders/AzrPost.ush → C++（tools/ue/cloud_parity.py）\n" + hlsl_to_cpp(post) + "\n")
+    # 薄霧（第五輪 SkyHazeMode 1）：takram approximateHaze 平面版 vs ue/Shaders/AzrHaze.ush AzrHaze_UE_TakramPost
+    open(os.path.join(out, "web_haze.gen.h"), "w", encoding="utf-8").write(
+        "// 自動產生：takram clouds.frag 薄霧＋flatWorld.ts 平面替換 → C++（tools/ue/cloud_parity.py）\n" + glsl_to_cpp(build_web_haze_glsl()) + "\n")
+    hz = open(os.path.join(ROOT, "ue", "Shaders", "AzrHaze.ush"), encoding="utf-8").read()
+    open(os.path.join(out, "ue_haze.gen.h"), "w", encoding="utf-8").write(
+        "// 自動產生：ue/Shaders/AzrHaze.ush → C++（tools/ue/cloud_parity.py）\n" + hlsl_to_cpp(hz) + "\n")
     u0, ue_, un = flat_uv_map()
     open(os.path.join(out, "uvmap.txt"), "w").write("%.12g %.12g %.12g %.12g %.12g %.12g\n" % (u0[0], u0[1], ue_[0], ue_[1], un[0], un[1]))
     prepare_textures(out)

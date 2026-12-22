@@ -153,6 +153,22 @@ int main(int argc, char** argv) {
     Near("rain cloud shadow = web CS_K.storm .2", r[P::SunCloudShadowStrength], 0.2, 0);
     Params cl; ApplyWeatherType(cl, 1);
     Near("cloudy cloud shadow = web CS_K.cloudy .4", cl[P::SunCloudShadowStrength], 0.4, 0);
+    // 第五輪：takram 薄霧後製的輸入（鏡頭在海平面時日光＝SunGroundIlluminance ÷ sin 仰角、天光＝水平照度 × 2π）
+    const WebHazePost hp = WebHazePostInputs(120000, 30, 0, 0.4, 0.4, 0.46, 12802);
+    const Rgb sg = SunGroundIlluminance(120000, 30), se = WebSkyIrradianceLux(120000, 0, 30);
+    Near("haze post sun scalar at sea level = ground illuminance / sin(30)", hp.sun.g, sg.g / 0.5, 1e-6 * sg.g);
+    Near("haze post sky scalar = 2 pi E", hp.sky.b, se.b * 2 * 3.14159265358979, 1e-6 * se.b);
+    Near("haze post density scale 3e-5 x haze", hp.densityScale, 1.2e-5, 1e-15);
+    Near("haze post sky light scale = 0.46 x 1.36", hp.skyLightScale, 0.46 * 1.36, 1e-12);
+    Near("haze post camera near = web 4 m", hp.cameraNearM, 4.0, 0);
+    const WebHazePost hp9 = WebHazePostInputs(120000, 30, 9144, 0.4, 0.4, 0.46, 12802);
+    Ok("haze post sun brighter at 30,000 ft than sea level", hp9.sun.b > hp.sun.b && hp9.sun.r > hp.sun.r);
+    Ok("haze post sun 0 below horizon", WebHazePostInputs(120000, -2, 0, 0.4, 0.4, 0.46, 1).sun.g == 0);
+    // 第五輪新開關的預設值：不改畫面（E1 例外：結果逐位元相同，見 cloud_parity_test）
+    Ok("round 5 defaults: haze mode 0, aerial fix off, ocean web preview off, sky light / reflection knobs untouched",
+       p.I(P::SkyHazeMode) == 0 && !p.B(P::SkyAerialLinearFix) && !p.B(P::OceanWebPreview) && p.I(P::SkyLightCubemapRes) == 0 &&
+       p.I(P::SkyLightCaptureTimeSlice) == 0 && p.I(P::CloudReflectionRayMax) == 0);
+    Ok("round 5 default: cloud top early-out on (proved image-identical)", p.B(P::CloudTopEarlyOut));
   }
 
   // ---- 夾範圍

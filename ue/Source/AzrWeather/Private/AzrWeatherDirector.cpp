@@ -51,6 +51,9 @@ const FName NameSunGroundIlluminance(AzrMpcName::SunGroundIlluminance);
 const FName NameSkyHazeParams(AzrMpcName::SkyHazeParams);
 const FName NameSkyHazeRayleigh(AzrMpcName::SkyHazeRayleigh);
 const FName NameSkyHazeMie(AzrMpcName::SkyHazeMie);
+const FName NameSkyHazePost(AzrMpcName::SkyHazePost);
+const FName NameSkyHazePostSun(AzrMpcName::SkyHazePostSun);
+const FName NameSkyHazePostSky(AzrMpcName::SkyHazePostSky);
 const FName NameCloudSkyIrr[azrw::kWebSkyIrrRows] = {FName(AzrMpcName::CloudSkyIrr0), FName(AzrMpcName::CloudSkyIrr1), FName(AzrMpcName::CloudSkyIrr2),
                                                      FName(AzrMpcName::CloudSkyIrr3), FName(AzrMpcName::CloudSkyIrr4), FName(AzrMpcName::CloudSkyIrr5),
                                                      FName(AzrMpcName::CloudSkyIrr6)};
@@ -96,6 +99,40 @@ bool SetFloatByName(UObject* O, const TCHAR* Name, double V)
 	WarnMissingOnce(O, Name);
 	return false;
 }
+bool SetIntByName(UObject* O, const TCHAR* Name, int32 V, int32* Old = nullptr)
+{
+	if (!O) return false;
+	if (FIntProperty* IP = FindFProperty<FIntProperty>(O->GetClass(), Name))
+	{
+		if (Old) *Old = IP->GetPropertyValue_InContainer(O);
+		IP->SetPropertyValue_InContainer(O, V);
+		return true;
+	}
+	WarnMissingOnce(O, Name);
+	return false;
+}
+/** 第五輪 A/B 用的引擎 CVar：Want＝0 不改（改過就還原原本的值）；其他＝設成 Want。Orig 記第一次改之前的值 */
+void ApplyCVarAB(const TCHAR* Name, int32 Want, bool bOn, int32& Orig)
+{
+	IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name);
+	if (!V) { UE_LOG(LogAzrWeather, Warning, TEXT("找不到 CVar %s（UE 版本不同？）：這個 A/B 開關沒有作用"), Name); return; }
+	if (bOn)
+	{
+		if (Orig < 0) Orig = V->GetInt();
+		V->Set(Want, ECVF_SetByCode);
+	}
+	else if (Orig >= 0)
+	{
+		V->Set(Orig, ECVF_SetByCode);
+		Orig = -1;
+	}
+}
+/** 網頁 takram 雲層的最高點（m）：CloudLayerExtent 的雲層頂扣掉平面世界的餘裕與 300 m（＝主雲層塔頂、高積雲、卷雲頂取最高） */
+double WebCloudMaxHeightM(const azrw::Params& A, double PlanetRadiusKm)
+{
+	const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, PlanetRadiusKm);
+	return (L.bottomKm + L.heightKm - L.flatMarginKm) * 1000.0 - 300.0;
+}
 bool SetBoolByName(UObject* O, const TCHAR* Name, bool V)
 {
 	if (!O) return false;
@@ -119,6 +156,7 @@ AAzrWeatherDirector::AAzrWeatherDirector()
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
 	WeatherMPCPath = FSoftObjectPath(TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather"));
 	WebTonemapMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrWebTonemap.M_AzrWebTonemap"));
+	WebHazeMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrWebHaze.M_AzrWebHaze"));
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -417,6 +455,39 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 
 	// ---- 天光
 	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity]));
+	// 第五輪 A/B（海面倒影的網點紋）：天光擷取解析度。0＝不改（改過就還原）；改了要重新擷取
+	if (SkyLightComp && Changed({P::SkyLightCubemapRes}))
+	{
+		const int32 Want = A.I(P::SkyLightCubemapRes);
+		int32 Old = 0;
+		bool bDid = false;
+		if (Want > 0)
+		{
+			bDid = SetIntByName(SkyLightComp, TEXT("CubemapResolution"), static_cast<int32>(FMath::RoundUpToPowerOfTwo(static_cast<uint32>(FMath::Max(Want, 16)))), &Old);
+			if (bDid && OrigCubemapRes < 0) OrigCubemapRes = Old;
+		}
+		else if (OrigCubemapRes >= 0)
+		{
+			bDid = SetIntByName(SkyLightComp, TEXT("CubemapResolution"), OrigCubemapRes);
+			OrigCubemapRes = -1;
+		}
+		if (bDid)
+		{
+			SkyLightComp->SetCaptureIsDirty();
+			SkyLightComp->RecaptureSky();
+			SkyLightComp->MarkRenderStateDirty();
+		}
+	}
+	if (Changed({P::SkyLightCaptureTimeSlice}))
+	{
+		const int32 M = A.I(P::SkyLightCaptureTimeSlice);
+		ApplyCVarAB(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), M == 2 ? 1 : 0, M != 0, OrigTimeSlice);
+	}
+	if (Changed({P::CloudReflectionRayMax}))
+	{
+		const int32 M = A.I(P::CloudReflectionRayMax);
+		ApplyCVarAB(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"), FMath::Max(M, 1), M > 0, OrigReflRayMax);
+	}
 	// 天光擷取要不要包含雲（2026-12-22 第四輪：預設改回開＝UE 預設）：雲的天光走網頁天光表（CloudSkyIrradiance 1），不受這個開關影響；
 	//   開＝海面、地面的天光與反射有雲（雲的倒影）。CloudSkyIrradiance 0（UE 天光）時雲的 Emissive 天光才會讀到含雲的天光（見 AzrCloud.ush）
 	if (CloudComp && Changed({P::SkyLightCaptureClouds}))
@@ -455,7 +526,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 霧
 	if (FogComp && Changed({P::FogDensity, P::FogHeightFalloff, P::FogBaseFt, P::FogStartDistance, P::FogMaxOpacity, P::FogVolumetric,
 	                        P::FogVolumetricAlbedo, P::FogVolumetricExtinction, P::FogVolumetricDistance, P::FogScatterDistribution,
-	                        P::FogFromWebHaze, P::SkyHaze, P::CloudCoverage}))
+	                        P::FogFromWebHaze, P::SkyHaze, P::CloudCoverage, P::SkyHazeMode}))
 	{
 		// 霧照網頁 takram 的 haze：濃度＝3e-4 × haze × remap(coverage, 0.2, 0.4) ÷ ln2、高度衰減 0.01 ÷ ln2、反照率 0.643、
 		//   方向性＝雲的雙瓣相位的平均餘弦 0.208（見 AzrWebSky.h）。入射光在 ApplySunDependent（跟太陽高度變）
@@ -464,7 +535,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SetBoolByName(FogComp, TEXT("bVisibleInRealTimeSkyCaptures"), !bWebFog);
 		FogComp->MarkRenderStateDirty();
 		const double Phase = azrw::WebPhaseMeanCosine(0.84, -0.25, 0.58);
-		if (!bWebFog) FogComp->SetFogDensity(F(A[P::FogDensity]));      // 網頁霧的濃度與基準高度在 ApplySunDependent（跟鏡頭高度換算）
+		// SkyHazeMode 1：薄霧改由後製 M_AzrWebHaze 照網頁算（a²），UE 高度霧濃度 0（不重複加）
+		if (!bWebFog) FogComp->SetFogDensity(A.I(P::SkyHazeMode) == 1 ? 0.f : F(A[P::FogDensity]));      // 網頁霧的濃度與基準高度在 ApplySunDependent（跟鏡頭高度換算）
 		FogComp->SetFogHeightFalloff(F(bWebFog ? azrw::WebHazeFogHeightFalloff() : A[P::FogHeightFalloff]));
 		FogComp->SetStartDistance(F(A[P::FogStartDistance] * 100.0));
 		FogComp->SetFogMaxOpacity(F(A[P::FogMaxOpacity]));
@@ -566,6 +638,19 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			}
 			bTonemapApplied = bWebTone;
 		}
+		// takram 薄霧後製（SkyHazeMode 1，第五輪【提案，預設 0，ROG 未實測】）：色調映射之前加，輸入在 PushMPC（SkyHazePost*）
+		const bool bWebHaze = A.I(P::SkyHazeMode) == 1;
+		if (bForce || bWebHaze != bWebHazeApplied)
+		{
+			if (!WebHazeMat && WebHazeMaterialPath.IsValid()) WebHazeMat = Cast<UMaterialInterface>(WebHazeMaterialPath.TryLoad());
+			S.WeightedBlendables.Array.RemoveAll([this](const FWeightedBlendable& B) { return WebHazeMat && B.Object == WebHazeMat; });
+			if (bWebHaze)
+			{
+				if (WebHazeMat) S.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, WebHazeMat));
+				else UE_LOG(LogAzrWeather, Warning, TEXT("找不到 takram 薄霧後製材質 %s（先跑 ue/Scripts/build_weather_content.py）：SkyHazeMode 1 沒有薄霧"), *WebHazeMaterialPath.ToString());
+			}
+			bWebHazeApplied = bWebHaze;
+		}
 	}
 	ApplySunDependent(bForce);
 
@@ -607,7 +692,8 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 				if (NewM != FogAnchorM)
 				{
 					FogAnchorM = NewM;
-					FogComp->SetFogDensity(F(azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) * FMath::Pow(2.0, -azrw::WebHazeFogHeightFalloff() / 1000.0 * FogAnchorM * 100.0)));
+					const double ModeK = A.I(P::SkyHazeMode) == 1 ? 0.0 : 1.0;      // SkyHazeMode 1：後製算薄霧，UE 高度霧 0
+					FogComp->SetFogDensity(F(ModeK * azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) * FMath::Pow(2.0, -azrw::WebHazeFogHeightFalloff() / 1000.0 * FogAnchorM * 100.0)));
 					if (FogActor) FogActor->SetActorLocation(FVector(0.0, 0.0, FogAnchorM * 100.0));
 				}
 			}
@@ -661,8 +747,8 @@ void AAzrWeatherDirector::PushMPC()
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
 	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, A[P::CloudTracingMaxKm],
-	                          GetPlanetRadiusKm(), CloudAerialK(A)};
-	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 21, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
+	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A), A[P::SkyAerial] * kWebAerialToUE};
+	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 23, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
 	for (double D : Derived) Values.Add(F(D));
 	check(Values.Num() == ScalarNames.Num());
 	for (int32 I = 0; I < ScalarNames.Num(); I++)
@@ -681,6 +767,9 @@ void AAzrWeatherDirector::PushMPC()
 	azrw::DirectionFromAzEl(SunState.azimuthDeg, SunState.elevationDeg, Sx, Sy, Sz);
 	azrw::DirectionFromAzEl(MoonState.azimuthDeg, MoonState.elevationDeg, Mx, My, Mz);
 	const double To = FMath::DegreesToRadians(A[P::CloudWindDir] + 180.0);
+	const APlayerCameraManager* HazeCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const azrw::WebHazePost HazePost = azrw::WebHazePostInputs(A[P::SunIntensity], SunState.elevationDeg, HazeCam ? FMath::Max(0.0, HazeCam->GetCameraLocation().Z * 0.01) : 0.0,
+	                                                           A[P::SkyHaze], A[P::CloudCoverage], A[P::CloudSkyLight], WebCloudMaxHeightM(A, GetPlanetRadiusKm()));
 	const TPair<FName, FLinearColor> Vecs[] = {
 		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(SunState.elevationDeg))},
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
@@ -692,6 +781,10 @@ void AAzrWeatherDirector::PushMPC()
 		{NameSkyHazeParams, FLinearColor(A.B(P::SkyDistHaze) ? F(11.4 * A[P::SkyHaze] / 0.4) : 0.f, 0.375f, 1.9f, 0.45f)},
 		{NameSkyHazeRayleigh, FLinearColor(F(A[P::SkyRayleighScale] * 0.175287), F(A[P::SkyRayleighScale] * 0.409607), F(A[P::SkyRayleighScale]), F(A[P::SkyRayleighHeight]))},
 		{NameSkyHazeMie, FLinearColor(F((0.003996 + 0.000444) * MieHazeFactor(A)), F(A[P::SkyMieHeight]), 0.f, 0.f)},
+		// takram 薄霧後製（SkyHazeMode 1）：網頁的係數＋鏡頭高度的日光／天光（azrw::WebHazePostInputs），W 分量放雲層頂與 cameraNear
+		{NameSkyHazePost, FLinearColor(F(HazePost.densityScale), F(HazePost.exponent), F(HazePost.coverage), F(HazePost.skyLightScale))},
+		{NameSkyHazePostSun, FLinearColor(F(HazePost.sun.r), F(HazePost.sun.g), F(HazePost.sun.b), F(HazePost.maxHeightM))},
+		{NameSkyHazePostSky, FLinearColor(F(HazePost.sky.r), F(HazePost.sky.g), F(HazePost.sky.b), F(HazePost.cameraNearM))},
 	};
 	auto SetVec = [&](const FName& Name, const FLinearColor& Value)
 	{

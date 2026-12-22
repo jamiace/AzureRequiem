@@ -42,9 +42,11 @@ TEX_DIR = ROOT + "/Textures/Clouds"
 MPC_PATH = ROOT + "/MPC_AzrWeather"
 MAT_PATH = ROOT + "/Materials/M_AzrCloud"
 TONEMAP_PATH = ROOT + "/Materials/M_AzrWebTonemap"
+WEB_HAZE_PATH = ROOT + "/Materials/M_AzrWebHaze"   # 第五輪：takram 薄霧後製（SkyHazeMode 1）
 MAP_PATH = ROOT + "/Maps/WeatherLab"
 CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
 POST_USH = "/Project/AzrWeather/AzrPost.ush"
+HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 DEFAULT_TEX_SRC = "D:/Azure_Unreal/ue_import/clouds"
 
 MEL = unreal.MaterialEditingLibrary
@@ -119,6 +121,7 @@ CLOUD_MPC_FIELDS = [
     ("CloudWebAmbient", "P.WebAmbient = CloudWebAmbient;"),            # 1＝天光與地面反光照網頁算式（Emissive）
     ("CloudSkipEmptyLayers", "P.SkipEmptyLayers = CloudSkipEmptyLayers;"),   # O1：濃度 0 的層不取樣（結果逐位元相同）
     ("CloudPreciseNearKm", "P.PreciseNearKm = CloudPreciseNearKm;"),         # 近處天氣圖全精度過濾（進雲直條紋）
+    ("CloudTopEarlyOut", "P.TopEarlyOut = CloudTopEarlyOut;"),               # E1：確定在雲頂上界以上就不算主密度（結果逐位元相同，cloud_parity_test 證明）
     ("CloudDebugNoiseSwap", "P.DebugNoiseSwap = CloudDebugNoiseSwap;"),      # 診斷：3D 雜訊換軸
     ("CloudDebugWeatherOnly", "P.DebugWeatherOnly = CloudDebugWeatherOnly;"),  # 診斷：只用天氣圖粗密度
     ("CloudLayerBottomKm", "P.LayerBottomKm = CloudLayerBottomKm;"),   # Emissive 校正：UE 雲層元件實際的下界、厚度（km）
@@ -164,6 +167,7 @@ EARTH_R_KM = 6360.0
 CLOUD_TRACING_MAX_KM = 150.0      # 和總表 CloudTracingMaxKm 相同（2026-12-22 ROG 對照拍攝選定；網頁 maxRayDistance 300 km）
 FLAT_MARGIN_DIST_KM = CLOUD_TRACING_MAX_KM      # 和導演程式 CloudLayerExtent 相同：d＝追蹤距離 → 150²／(2×6360)＝1.77 km
 CLOUD_SHADOW_TRACING_KM = 50.0    # 【提案】和總表 CloudShadowTracingKm 預設相同
+WEATHER_TEX_N = 512               # 天氣圖邊長（像素）：build_textures 讀實際匯入的大小後覆寫，寫進雲材質的 P.WeatherTexN
 SKY_IRR_ROWS = 7                  # 網頁天光表的高度格數（0～24 km，每 4 km；和 C++ azrw::kWebSkyIrrRows、AzrCloud.ush SkyE[7] 相同）
 
 
@@ -294,6 +298,7 @@ def build_textures():
     out = {}
     out["weather"] = import_texture(src, "T_AzrCloudWeather.tga", "T_AzrCloudWeather")
     set_texture_settings(out["weather"], gray=False, mips=True)
+    weather_tex_size(out["weather"], os.path.join(src, "T_AzrCloudWeather.tga"))
     out["turb"] = import_texture(src, "T_AzrCloudTurbulence.tga", "T_AzrCloudTurbulence")
     set_texture_settings(out["turb"], gray=False, mips=True)
     for key, file_name, asset, vt_name, n in (
@@ -304,6 +309,62 @@ def build_textures():
         size = int(tiles.get(file_name, {}).get("tileSizeX", n))
         out[key] = build_volume(t2, vt_name, size)
     return out
+
+
+def _tga_size(path):
+    """TGA 檔頭第 12～15 位元組＝寬、高（little endian）"""
+    try:
+        with open(path, "rb") as f:
+            h = f.read(18)
+        if len(h) < 18:
+            return None
+        return h[12] | (h[13] << 8), h[14] | (h[15] << 8)
+    except Exception:
+        return None
+
+
+def weather_tex_size(tex, src_path):
+    """第五輪：天氣圖邊長不再寫死 512。讀來源 TGA 檔頭與匯入後的貼圖大小，兩者要一致、正方形、2 的次方，
+    否則【失敗】（雲材質的 Load 折回、雙線性的格心都靠這個數字）。另外鎖住 LOD 偏移 0、不串流：顯示卡上的第 0 層一定是原尺寸"""
+    global WEATHER_TEX_N
+    if tex is None:
+        return
+    for prop, val in (("lod_bias", 0), ("never_stream", True)):
+        try:
+            tex.get_editor_property(prop)
+        except Exception:
+            fail("天氣圖沒有屬性 %s：可能被縮小或串流，P.WeatherTexN 會和顯示卡上的大小不同 / no property" % prop)
+            continue
+        setp(tex, prop, val)
+    try:
+        if int(tex.get_editor_property("lod_bias")) != 0 or not tex.get_editor_property("never_stream"):
+            fail("天氣圖的 LOD 偏移／不串流設不上去 / lod_bias or never_stream not applied")
+    except Exception:
+        pass
+    src_wh = _tga_size(src_path)
+    asset_wh = None
+    try:
+        asset_wh = (int(tex.blueprint_get_size_x()), int(tex.blueprint_get_size_y()))
+    except Exception:
+        try:
+            src_info = tex.get_editor_property("source")
+            asset_wh = (int(src_info.get_size_x()), int(src_info.get_size_y()))
+        except Exception:
+            pass
+    wh = asset_wh or src_wh
+    if wh is None:
+        fail("讀不到天氣圖的大小：雲材質沿用 %d / weather size unknown" % WEATHER_TEX_N)
+        EAL.save_loaded_asset(tex)
+        return
+    if src_wh is not None and asset_wh is not None and src_wh != asset_wh:
+        fail("天氣圖的來源 %s 和匯入後 %s 大小不同（被縮小？）/ source vs asset size mismatch" % (src_wh, asset_wh))
+    w, h = wh
+    if w != h or w <= 0 or (w & (w - 1)) != 0:
+        fail("天氣圖 %d×%d 不是正方形或不是 2 的次方：雲材質的折回取樣會錯，請重轉貼圖 / weather texture must be square power of two" % (w, h))
+    else:
+        WEATHER_TEX_N = w
+        log("天氣圖 / weather texture: %d×%d → P.WeatherTexN" % (w, h))
+    EAL.save_loaded_asset(tex)
 
 
 def build_volume(src2d, name, tile):
@@ -469,6 +530,7 @@ def params_code():
     """Custom 節點裡組 AzrCloudParams 的程式碼（從 MPC 純量填欄位）"""
     lines = ["AzrCloudParams P = AzrCloud_DefaultParams();"]
     lines += [c for _, c in CLOUD_MPC_FIELDS if c]
+    lines.append("P.WeatherTexN = %d.0;" % WEATHER_TEX_N)
     lines.append("P.ExtinctionScale = %r;" % CLOUD_EXTINCTION_SCALE)
     lines.append("P = AzrCloud_ApplyWind(P, CloudWindOffsetYM, CloudWindOffsetXM, CloudNoiseShiftYM, CloudNoiseShiftXM, CloudTimeSec, CloudSeed, %r);" % CLOUD_NOISE_ADVECT)
     return "\n".join(lines) + "\n"
@@ -661,6 +723,63 @@ def build_tonemap_material():
         fail("網頁色調映射材質編譯錯誤 / tonemap material error: %s" % err)
     EAL.save_loaded_asset(mat)
     log("網頁色調映射材質 / web tonemap material: " + TONEMAP_PATH)
+    return mat
+
+
+# ------------------------------------------------------------------ 3c. takram 薄霧後製 / web haze post
+def build_web_haze_material(mpc):
+    """M_AzrWebHaze（第五輪，SkyHazeMode 1【提案，預設 0，ROG 未實測】）：Post Process domain、色調映射之前
+    （Blendable Location＝Scene Color After DOF，和網頁 three-clouds 在色調映射前合成相同）。
+    算式＝網頁 clouds.frag approximateHaze 平面世界版（ue/Shaders/AzrHaze.ush AzrHaze_UE_TakramPost，cloud_parity_test 和網頁比對）。
+    場景距離＝SceneDepth ÷ dot(視線, View.ViewForward)；深度 > 1,000 km 當天空（沒有場景）。鏡頭高＝CameraPositionWS.z（海平面＝Z 0）。
+    PostProcessInput0 在這個位置是否已除 PreExposure、輸出是否要再乘：照 M_AzrWebTonemap 的經驗是已除；輸出乘回 View.PreExposure【未實測，ROG 要讀 PostProcessMaterial.usf 確認】"""
+    if mpc is None:
+        return None
+    mat = load_or_create(WEB_HAZE_PATH, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        fail("建不出 / cannot create " + WEB_HAZE_PATH)
+        return None
+    MEL.delete_all_material_expressions(mat)
+    dom = enum("MaterialDomain", "MD_POST_PROCESS", "MD_PostProcess")
+    if dom is None:
+        fail("找不到 MaterialDomain.MD_POST_PROCESS：takram 薄霧後製沒有建")
+        return None
+    setp(mat, "material_domain", dom)
+    loc = enum("BlendableLocation", "BL_SCENE_COLOR_AFTER_DOF", "BL_SceneColorAfterDOF", "BL_AFTER_DOF", "BL_BEFORE_TONEMAPPING", "BL_BeforeTonemapping")
+    if loc is None:
+        fail("找不到色調映射前的 BlendableLocation：takram 薄霧後製沒有建 / no before-tonemap location")
+        return None
+    setp(mat, "blendable_location", loc)
+    g = Graph(mat, mpc)
+    st = g.node(unreal.MaterialExpressionSceneTexture, -900)
+    sid = enum("SceneTextureId", "PPI_POST_PROCESS_INPUT0", "PPI_PostProcessInput0")
+    if sid is not None:
+        setp(st, "scene_texture_id", sid)
+    else:
+        fail("找不到 SceneTextureId.PPI_POST_PROCESS_INPUT0")
+    sd = g.node(unreal.MaterialExpressionSceneTexture, -900)
+    did = enum("SceneTextureId", "PPI_SCENE_DEPTH", "PPI_SceneDepth")
+    if did is not None:
+        setp(sd, "scene_texture_id", did)
+    else:
+        fail("找不到 SceneTextureId.PPI_SCENE_DEPTH")
+    cv = g.node(unreal.MaterialExpressionCameraVectorWS, -900)
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS, -900)
+    code = ("float3 Dir = -normalize(CamVec);\n"
+            "float dz = SceneDepth.r;\n"
+            "float SceneM = dz > 1e8 ? -1.0 : dz / max(dot(Dir, View.ViewForward), 1e-4) * 0.01;\n"
+            "float3 c = AzrHaze_UE_TakramPost(Scene.rgb, Dir, SceneM, CamCm.z * 0.01, SunDirection.xyz, SkyHazePost, SkyHazePostSun, SkyHazePostSky);\n"
+            "return c * View.PreExposure;")
+    hz = g.custom("Azr takram 薄霧 / web haze", code,
+                  [("Scene", (st, "Color")), ("SceneDepth", (sd, "Color")), ("CamVec", cv), ("CamCm", cam),
+                   ("SunDirection", g.param("SunDirection")), ("SkyHazePost", g.param("SkyHazePost")),
+                   ("SkyHazePostSun", g.param("SkyHazePostSun")), ("SkyHazePostSky", g.param("SkyHazePostSky"))],
+                  unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=HAZE_USH)
+    g.prop(hz, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("takram 薄霧後製材質編譯錯誤 / web haze material error: %s" % err)
+    EAL.save_loaded_asset(mat)
+    log("takram 薄霧後製材質 / web haze material: " + WEB_HAZE_PATH)
     return mat
 
 
@@ -877,6 +996,7 @@ def main():
     mpc = ensure_mpc()
     mat = build_cloud_material(mpc, tex) if mpc is not None else None
     build_tonemap_material()
+    build_web_haze_material(mpc)
     build_level(mat)
     set_default_map()
     if FAILS:

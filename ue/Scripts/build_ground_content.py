@@ -37,6 +37,9 @@ OCEAN_SCALARS = [
     ("OceanNormalStrength", 1.0), ("OceanGridBrightness", 1.0), ("OceanPhaseG", 0.3),
     # 2026-12-22 第四輪：網格照網頁畫（只走 Emissive、顏色 hex/255 原樣、亮度 1）；0＝第三輪的舊畫法（進底色與 Opacity、線性色、亮度 0.5）
     ("OceanGridWeb", 1.0),
+    # 2026-12-22 第五輪（總表／導演算的也有，這裡列出來是讓只跑海面腳本時 MPC 也補得到）：
+    #   海面照網頁雲預覽器（黑海）、場景大氣透視照網頁的線性混合與它要的 s、g
+    ("OceanWebPreview", 0.0), ("SkyAerialLinearFix", 0.0), ("SkyAerialScaleUE", 0.238), ("SkyAerialWebGain", 0.238),
 ]
 # 已經建好的 MPC 裡預設值要換新的參數：(名稱, 舊預設, 新預設)。只在目前的預設值還是舊值時才換（導演自己改過的不動）。
 #   build_weather_content.py 先跑、會照這份清單換（它從這個檔讀，見那邊的 _ground_mpc_lists），這裡再檢查一次
@@ -259,9 +262,28 @@ def haze_nodes(g, wp, cam, camrel):
         note.append("大氣透視＝退路（S 0、T 1）")
     else:
         note.append("大氣透視＝Sky Atmosphere Aerial Perspective")
+    # 第五輪 SkyAerialLinearFix（AzrHaze.ush AzrHaze_UE_MulFix／AddFix）：關＝和第四輪的 AzrHaze_UE_Mul／Add 逐位元相同。
+    #   開＝把 UE 的 L·T^s＋S(s) 補成網頁的 L·mix(1, T, g)＋S·g；要扣掉多出來的散射光時 Emissive 是負的 → 材質要允許負的 Emissive
+    allow_neg = 0.0
+    for prop in ("allow_negative_emissive_color", "b_allow_negative_emissive_color"):
+        try:
+            g.mat.get_editor_property(prop)
+        except Exception:
+            continue
+        try:
+            setp(g.mat, prop, True)
+            allow_neg = 1.0 if g.mat.get_editor_property(prop) else 0.0
+        except Exception:
+            pass
+        break
+    if allow_neg == 0.0:
+        fail("材質沒有「允許負的 Emissive」屬性：SkyAerialLinearFix 開時只修正透射，多出來的大氣散射光扣不掉")
+        note.append("負 Emissive 不允許")
+    fix = [("Ap", ap), ("On", g.param("SkyAerialLinearFix")), ("Sc", g.param("SkyAerialScaleUE")), ("Gn", g.param("SkyAerialWebGain"))]
     ins = [("CamRelCm", camrel), ("CamCm", cam), ("SkyC", sky), ("Prm", prm), ("Ray", ray), ("Mie", mie)]
-    mul = g.custom("薄霧：底色倍率 m", "float4 r = AzrHaze_UE_Mul(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie);\nreturn r.rgb;", ins, F3, include=HAZE_USH)
-    add = g.custom("薄霧：Emissive", "return AzrHaze_UE_Add(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap);", ins + [("Ap", ap)], F3, include=HAZE_USH)
+    mul = g.custom("薄霧：底色倍率 m（含大氣透視線性補償）", "return AzrHaze_UE_MulFix(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap, On, Sc, Gn);", ins + fix, F3, include=HAZE_USH)
+    add = g.custom("薄霧：Emissive（含大氣透視線性補償）", "return AzrHaze_UE_AddFix(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap, On, Sc, Gn, %.1f);" % allow_neg,
+                   ins + fix, F3, include=HAZE_USH)
     return mul, add, "、".join(note)
 
 
@@ -341,10 +363,14 @@ def build_ocean(mpc):
     hz_mul, hz_add, hz_note = haze_nodes(g, wp, cam, camrel)
     base = g.custom("海面表層顏色", "return AzrOcean_BaseColor(PosCm, CamRelCm, GridQCm, T, W, C, G, FoamCol.rgb, DeepCol.rgb, %s, GridWeb);" % use_deep,
                     common + [("GridQCm", gridq), ("G", G), ("FoamCol", g.param("OceanFoamColor")), ("DeepCol", g.param("OceanDeepColor")), ("GridWeb", gweb)], F3)
-    g.prop(mul_node(g, base, hz_mul), unreal.MaterialProperty.MP_BASE_COLOR)
+    # 第五輪 OceanWebPreview（網頁 ?cloudview=1 的黑海，CloudView.ts gridMat）：開＝表層顏色、高光、水體散射 × 0、Opacity 1，
+    #   只剩網格 Emissive＋薄霧＋大氣透視。關（0）＝× 1、Opacity 不變（結果和第四輪相同）
+    pv = g.param("OceanWebPreview")
+    keep = g.custom("預覽器黑海：保留比例 1 − pv", "return 1.0 - saturate(Pv);", [("Pv", pv)], F1, include=None)
+    g.prop(mul_node(g, mul_node(g, base, hz_mul), keep), unreal.MaterialProperty.MP_BASE_COLOR)
     spec = g.node(unreal.MaterialExpressionMultiply, -700)          # 水的 F0 ≈ 0.02 → UE Specular 0.25；× 反光倍率
     g.connect(g.const(0.25), "", spec, "A"); g.connect(g.param("OceanReflection"), "", spec, "B")
-    g.prop(mul_node(g, spec, lum_node(g, hz_mul)), unreal.MaterialProperty.MP_SPECULAR)
+    g.prop(mul_node(g, mul_node(g, spec, lum_node(g, hz_mul)), keep), unreal.MaterialProperty.MP_SPECULAR)
     emis = g.custom("網格自發光", "return AzrOcean_GridEmissive(GridQCm, G, GridWeb);", [("GridQCm", gridq), ("G", G), ("GridWeb", gweb)], F3)
     emis_out = emis
     if hasattr(unreal, "MaterialExpressionEyeAdaptationInverse"):    # 亮度不隨自動曝光變（UE5 的 EyeAdaptationInverse 節點）＝網頁「場景值」（網頁場景 ×1/曝光再 ×曝光）
@@ -357,9 +383,10 @@ def build_ocean(mpc):
     log("海面薄霧：" + hz_note)
     if has_slw:
         op = g.custom("白浪與網格覆蓋率", "return AzrOcean_Opacity(PosCm, CamRelCm, GridQCm, T, W, C, G, GridWeb);", common + [("GridQCm", gridq), ("G", G), ("GridWeb", gweb)], F1)
-        g.prop(op, unreal.MaterialProperty.MP_OPACITY)
+        op2 = g.custom("預覽器黑海：Opacity → 1", "return lerp(Op, 1.0, saturate(Pv));", [("Op", op), ("Pv", pv)], F1, include=None)
+        g.prop(op2, unreal.MaterialProperty.MP_OPACITY)
         out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
-        g.connect(g.param("OceanScattering", True), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
+        g.connect(mul_node(g, g.param("OceanScattering", True), keep), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
         g.connect(g.param("OceanAbsorption", True), "", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
         g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])
         g.connect(g.const(1.0), "", out, ["ColorScaleBehindWater", "Color Scale Behind Water"])

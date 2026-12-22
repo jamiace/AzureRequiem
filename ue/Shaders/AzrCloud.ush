@@ -84,7 +84,11 @@ struct AzrCloudParams
 	float SkipEmptyLayers;                          // 1＝濃度倍率為 0 的層（高積雲量／卷雲量 0）不取樣（O1，結果逐位元相同，見 AzrCloud_LayerOn）；0＝舊做法（每層都取樣）【提案】預設 1
 	float DebugNoiseSwap;                           // 診斷：1＝3D 雜訊座標換軸（pos.xzy：東、上、北），查直條紋是不是跟著雜訊的軸（MPC CloudDebugNoiseSwap，預設 0）
 	float DebugWeatherOnly;                         // 診斷：1＝消光只用主雲層的粗密度（保守密度讀回的 CD.y，不乘 3D 雜訊），查直條紋是不是天氣圖造成的（MPC CloudDebugWeatherOnly，預設 0）
-	float PreciseNearKm, PreciseW, WeatherTexN;     // 天氣圖全精度過濾：離鏡頭幾 km 內用（MPC CloudPreciseNearKm，0＝關）、這一點用不用（算出來的）、天氣圖邊長（格）
+	float PreciseNearKm, PreciseW, WeatherTexN;     // 天氣圖全精度過濾：離鏡頭幾 km 內用（MPC CloudPreciseNearKm，0＝關）、這一點用不用（算出來的）、
+	                                                //   天氣圖邊長（格；第五輪起由 build_weather_content.py 讀 T_AzrCloudWeather 的實際大小寫成材質常數，不是 2 的次方就【失敗】）
+	float WeatherLoad;                              // E4（第五輪）：1＝全精度內插的 4 個格子中心用 Weather.Load 直接讀（和 SampleLevel 在格子中心逐位元相同，cloud_parity_test E4 段落）；0＝舊做法 SampleLevel
+	float TopEarlyOut;                              // E1（第五輪）：1＝這一格沒有雲塔（towerSel＝0）且高度比例在「雲頂上界」以上時，主雲層一定是 0，
+	                                                //   保守密度不算完整天氣（MPC CloudTopEarlyOut；證明與跳過比例見 cloud_parity_test E1 段落）；0＝舊做法
 	float AerialExtra;                              // 大氣透視補足（模式 B，見 AzrCloud_UE_AerialSegRGB）：K＝1/s（> 1 才補）；0＝不補
 	float4 ApNear, ApFar;                           // UE 大氣透視節點在這一點、在「鏡頭＋相對位置×K」的值（rgb 散射光、a 透射）
 };
@@ -117,7 +121,7 @@ AzrCloudParams AzrCloud_DefaultParams()
 	for (int k = 0; k < 7; k++) P.SkyE[k] = float3(0.0, 0.0, 0.0);
 	P.LayerBottomKm = 0.0; P.LayerHeightKm = 0.0; P.PlanetRadiusKm = 6360.0;
 	P.SkipEmptyLayers = 1.0; P.DebugNoiseSwap = 0.0; P.DebugWeatherOnly = 0.0;
-	P.PreciseNearKm = 0.0; P.PreciseW = 0.0; P.WeatherTexN = 512.0;
+	P.PreciseNearKm = 0.0; P.PreciseW = 0.0; P.WeatherTexN = 512.0; P.WeatherLoad = 1.0; P.TopEarlyOut = 1.0;
 	P.AerialExtra = 0.0; P.ApNear = float4(0.0, 0.0, 0.0, 1.0); P.ApFar = float4(0.0, 0.0, 0.0, 1.0);
 	return P;
 }
@@ -244,9 +248,25 @@ float4 AzrCloud_WBilinear(AzrCloudParams P, Texture2D Weather, SamplerState Weat
 	float n = max(P.WeatherTexN / exp2(mip), 1.0);
 	float2 t = uv * n - 0.5;
 	float2 b = floor(t), w = t - b;
-	float2 c0 = (b + 0.5) / n, c1 = (b + 1.5) / n;
-	return lerp(lerp(Weather.SampleLevel(WeatherSampler, float2(c0.x, c0.y), mip), Weather.SampleLevel(WeatherSampler, float2(c1.x, c0.y), mip), w.x),
-		lerp(Weather.SampleLevel(WeatherSampler, float2(c0.x, c1.y), mip), Weather.SampleLevel(WeatherSampler, float2(c1.x, c1.y), mip), w.x), w.y);
+	float4 s00, s10, s01, s11;
+	AZR_BRANCH if (P.WeatherLoad > 0.5)
+	{
+		// E4（第五輪）：格子中心的 SampleLevel 就是那一格本身（雙線性權重剛好 0），改用 Load 直接讀：少 4 次過濾、大 uv 也不受硬體座標精度影響。
+		//   重複（wrap）自己做：n 是 2 的次方，b − n·floor(b/n) 在 float 裡是精確的（|b| < 2²⁴）。mip 是整數（AzrCloud_W 只用 floor 後的層）
+		float2 bw = b - n * floor(b / n);
+		int ni = int(n), im = int(mip);
+		int x0 = int(bw.x), y0 = int(bw.y);
+		int x1 = x0 + 1 < ni ? x0 + 1 : 0, y1 = y0 + 1 < ni ? y0 + 1 : 0;
+		s00 = Weather.Load(int3(x0, y0, im)); s10 = Weather.Load(int3(x1, y0, im));
+		s01 = Weather.Load(int3(x0, y1, im)); s11 = Weather.Load(int3(x1, y1, im));
+	}
+	else
+	{
+		float2 c0 = (b + 0.5) / n, c1 = (b + 1.5) / n;
+		s00 = Weather.SampleLevel(WeatherSampler, float2(c0.x, c0.y), mip); s10 = Weather.SampleLevel(WeatherSampler, float2(c1.x, c0.y), mip);
+		s01 = Weather.SampleLevel(WeatherSampler, float2(c0.x, c1.y), mip); s11 = Weather.SampleLevel(WeatherSampler, float2(c1.x, c1.y), mip);
+	}
+	return lerp(lerp(s00, s10, w.x), lerp(s01, s11, w.x), w.y);
 }
 float4 AzrCloud_W(AzrCloudParams P, Texture2D Weather, SamplerState WeatherSampler, float2 uv, float mip)
 {
@@ -285,12 +305,21 @@ struct AzrCloudWeather
 	float3 HF;        // 各層的高度比例
 	float3 Density;   // 各層的粗密度（3D 雜訊侵蝕之前）
 	float CloudHF;    // 主雲層「這朵雲自己」的高度比例（網頁 gCloudHF；細節侵蝕用）
+	// 以下只給比對工具看（GPU 上沒人讀，編譯器會刪掉）：E1 有沒有提早結束、雲頂上界、實際的雲頂（capHeight）、雲塔權重
+	float EarlyOut, TopBound, CapH, TowerSel;
 };
+AzrCloudWeather AzrCloud_EmptyWeather()
+{
+	AzrCloudWeather W;
+	W.HF = float3(0.0, 0.0, 0.0); W.Density = float3(0.0, 0.0, 0.0); W.CloudHF = 0.0;
+	W.EarlyOut = 0.0; W.TopBound = 2.0; W.CapH = -1.0; W.TowerSel = 0.0;
+	return W;
+}
 
 AzrCloudWeather AzrCloud_SampleWeatherT(AzrCloudParams P, AzrCloudLayers L, Texture2D Weather, SamplerState WeatherSampler,
 	float2 uv, float height, float mipLevel)
 {
-	AzrCloudWeather W;
+	AzrCloudWeather W = AzrCloud_EmptyWeather();
 	W.HF = AzrRemapClamped3(float3(height, height, height), L.MinH, L.MaxH);
 	const float2 O = P.WeatherOffset;
 	const float R = P.WeatherRepeat;
@@ -306,7 +335,6 @@ AzrCloudWeather AzrCloud_SampleWeatherT(AzrCloudParams P, AzrCloudLayers L, Text
 	float twB = AzrCloud_W(P, Weather, WeatherSampler, AzrM2(0.276, 0.961, -0.961, 0.276, tw0) * 0.8 + O * 0.8 + float2(0.13, 0.29), tml).g;
 	float twR = AzrCloud_W(P, Weather, WeatherSampler, AzrM2(0.951, 0.309, -0.309, 0.951, tw0) * 0.61 + O * 0.61 + float2(0.52, 0.18), 2.0).b;
 	float twH = AzrCloud_W(P, Weather, WeatherSampler, AzrM2(0.5, -0.866, 0.866, 0.5, tw0) * 0.39 + O * 0.39 + float2(0.24, 0.83), 2.0).a;
-	float4 lwBlur = AzrCloud_W(P, Weather, WeatherSampler, tw0 + O, tml);
 	float twN = twA * 0.6 + twB * 0.4;
 	// 每一格（約 22 km）一組亂數：雲屬、方向、偏移
 	float2 grid = AzrM2(0.83, -0.56, 0.56, 0.83, tw0 * 6.3) + O * 1.5 + float2(twA - twH, twR - twB) * 0.24;
@@ -325,12 +353,6 @@ AzrCloudWeather AzrCloud_SampleWeatherT(AzrCloudParams P, AzrCloudLayers L, Text
 	float gH = clamp((genus - 0.25) / 0.75, 0.0, 1.0);
 	// 大塊雲的發展程度（很模糊的天氣圖，約 6 km 一塊）
 	float devE = smoothstep(0.24, 0.38, AzrCloud_W(P, Weather, WeatherSampler, tw0 + O, 5.0).r) * smoothstep(0.22, 0.40, twN * 0.6 + twH * 0.4);
-	float activation = smoothstep(0.66 - P.TowerForm.x * 0.26, 0.78 - P.TowerForm.x * 0.26, kind.z)
-		* lerp(0.72, 1.0, smoothstep(P.TowerTh - 0.19, P.TowerTh, twN));
-	float summit = lerp(0.1, 1.0, pow(gH, 1.6)) * lerp(0.9, 1.0, twH);
-	float4 swell = AzrCloud_W(P, Weather, WeatherSampler, tw0 * 2.2 + O * 0.8 + float2(0.18, -0.27) * hfx + float2(0.29, 0.41), 0.9);
-	float erosion = (swell.r - 0.49) * 0.073 + (twR - 0.5) * 0.042;
-	float border = 1.0 - smoothstep(0.38, 0.499, max(abs(p.x), abs(p.y)));
 
 	// 雲塔：自己一套約 39×34 km 的格子，每座由 3D 橢球泡泡群組成（主體 5 顆、階梯小塔、側塔、砧狀頂）
 	float2 gT = AzrM2(0.6, 0.8, -0.8, 0.6, tw0 * 3.6) + O * 3.6 + float2(twA - twH, twR - twB) * 0.15;
@@ -357,6 +379,57 @@ AzrCloudWeather AzrCloud_SampleWeatherT(AzrCloudParams P, AzrCloudLayers L, Text
 	float3 tq = float3(tqx, dot(relKm, float2(-axKm.y, axKm.x)), tZ);
 	float tsA = lT.x * 2.0 - 1.0, tsB = kT.y * 2.0 - 1.0, tsC = sT.z * 2.0 - 1.0;
 	float towerSel = keepT * (1.0 - smoothstep(0.35, 0.5, max(abs(pT.x), abs(pT.y))));
+	W.TowerSel = towerSel;
+
+	// 下面雲頂會用到、和雲塔無關的量先算（只是從後面搬上來，算式與結果不變）：大塊雲、雲頂的模糊天氣圖、整朵雲的厚薄與上下平移
+	float dev = devE;
+	float massK = smoothstep(0.3, 0.75, dev);
+	float devLift = pow(dev, 1.2) * lerp(0.45, 1.0, twH) * min(1.0, P.TowerForm.x * 1.25) * (1.0 - L.TopFrac);
+	float lwTopBx = max(smoothstep(0.12, 0.8, AzrCloud_W(P, Weather, WeatherSampler, tw0 + O, 3.5).r), massK);
+	float altN = AzrCloud_W(P, Weather, WeatherSampler, AzrM2(0.92, -0.39, 0.39, 0.92, tw0) * 0.26 + O * 0.26 + float2(0.31, 0.57), 1.5).b;
+	float thkN = AzrCloud_W(P, Weather, WeatherSampler, AzrM2(-0.53, 0.85, -0.85, -0.53, tw0) * 0.34 + O * 0.34 + float2(0.66, 0.12), 1.5).b;
+
+	// E1（第五輪）：雲頂上界。沒有雲塔（towerSel ≤ 0）時 updraft、tower、towerInfluence 都是 0，主雲層＝dens.x × towerCap × lowerFade，
+	//   高度比例 hfx ≥ capHeight（＝min(0.965, 最後的 topF)）時 towerCap＝0 → 主雲層一定是 0。上界只用「單調、往大估」的區間推理
+	//   （每一步對應下面的算式；tools/ue/cloud_parity_test.cpp E1 段落在所有預設天氣與隨機參數上驗證「上界 ≥ 實際的 capHeight」與「跳過的點全算＝0」）：
+	//   ① topF＝BaseFrac＋(TopFrac−BaseFrac)·λ（λ 照算）＋max(0, devLift)（照算）＋TopFrac·mound·0.25，mound ≤ 0.18·smoothstep(twN)·smoothstep(twR)（另兩個因子 ≤ 1）
+	//   ② 零星低積雲（genus < LowCumulus 且 BaseFrac ≥ BasePad＋0.02 才可能）：lerp(topF, 低積雲頂, lowK) ≤ max(兩者)，
+	//      低積雲頂 ≤ BasePad＋gap·(lerp(0.05, 0.35, kind.y)＋0.04＋lerp(0.35, 0.6, kind.x))（bump ≤ 1）
+	//   ③ 厚薄：tower＝0 → 倍率＝thk（照算），topF 對它單調
+	//   ④ 上下平移 altS（a0 照算）與反彈：botSm ≥ BasePad → azLo − botSm ≤ 0.01；第一次反彈後 a1 ≤ max(a0, 0.02 − a0)；
+	//      第二次反彈後 topF＋a2 ≤ min(0.9, topF＋a1)；最後 max(…, azLo − botSm) → 最後的 topF ≤ max(min(0.9, t＋a1), t＋0.01)
+	//   ⑤ capHeight＝min(0.965, topF)。再加 0.002 的餘裕（float 進位；GPU 的 smoothstep 用倒數近似時，邊界上 towerCap 不一定剛好是 0）
+	float topUB = 2.0;
+	if (towerSel <= 0.0)
+	{
+		float t0 = L.BaseFrac + (L.TopFrac - L.BaseFrac) * lerp(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage), 1.0, lwTopBx);
+		t0 += max(0.0, devLift) + max(L.TopFrac, 0.0) * 0.25 * 0.18 * smoothstep(0.38, 0.58, twN) * smoothstep(0.3, 0.55, twR);
+		if (genus < P.LowCumulus && L.BaseFrac >= L.BasePad + 0.02)
+			t0 = max(t0, L.BasePad + max(0.0, L.BaseFrac - L.BasePad) * (lerp(0.05, 0.35, kind.y) + 0.04 + lerp(0.35, 0.6, kind.x)));
+		float t1 = L.BaseFrac + (t0 - L.BaseFrac) * lerp(0.55, 1.6, smoothstep(0.25, 0.75, thkN));
+		float a0 = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * P.AltShift * 2.5 / layerKm;
+		float a1 = max(a0, 0.02 - a0);
+		topUB = min(0.965, max(min(0.9, t1 + a1), t1 + 0.01)) + 0.002;
+	}
+	W.TopBound = topUB;
+	AZR_BRANCH if (P.TopEarlyOut > 0.5 && towerSel <= 0.0 && hfx >= topUB)
+	{
+		// 主雲層＝0；高積雲、卷雲照算（和下面同一組逐分量的算式，結果逐位元相同）。這朵雲的高度比例只用在主雲層的細節侵蝕（主雲層 0 時不影響）→ 填 0
+		float3 hsE = AzrShapeAltering(float3(0.0, W.HF.y, W.HF.z), L.Bias);
+		float3 dE = AzrCloud_CoverageDensity(P, L, float3(0.0, localWeather.y, localWeather.z), float3(0.0, hsE.y, hsE.z));
+		W.Density = float3(0.0, dE.y, dE.z);
+		W.CloudHF = 0.0;
+		W.EarlyOut = 1.0;
+		return W;
+	}
+
+	float4 lwBlur = AzrCloud_W(P, Weather, WeatherSampler, tw0 + O, tml);
+	float activation = smoothstep(0.66 - P.TowerForm.x * 0.26, 0.78 - P.TowerForm.x * 0.26, kind.z)
+		* lerp(0.72, 1.0, smoothstep(P.TowerTh - 0.19, P.TowerTh, twN));
+	float summit = lerp(0.1, 1.0, pow(gH, 1.6)) * lerp(0.9, 1.0, twH);
+	float4 swell = AzrCloud_W(P, Weather, WeatherSampler, tw0 * 2.2 + O * 0.8 + float2(0.18, -0.27) * hfx + float2(0.29, 0.41), 0.9);
+	float erosion = (swell.r - 0.49) * 0.073 + (twR - 0.5) * 0.042;
+	float border = 1.0 - smoothstep(0.38, 0.499, max(abs(p.x), abs(p.y)));
 	float bub = -1.0;
 	AZR_BRANCH if (towerSel > 0.0)
 	{
@@ -382,14 +455,10 @@ AzrCloudWeather AzrCloud_SampleWeatherT(AzrCloudParams P, AzrCloudLayers L, Text
 	float bank = (1.0 - smoothstep(0.08, 0.36, length(bankShape) + erosion * 0.7)) * activation * border;
 	float baseCloud = max(bank * lerp(0.63, 0.78, coverage), towerCell * 0.82);
 	float lwX = max(localWeather.x, baseCloud);
-	float dev = devE;
-	float massK = smoothstep(0.3, 0.75, dev);
 	lwX = lerp(lwX, 0.8, massK);
 	float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
 		* smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, lwX);
 	float tower = pow(towerCell, 0.68) * summit;
-	float devLift = pow(dev, 1.2) * lerp(0.45, 1.0, twH) * min(1.0, P.TowerForm.x * 1.25) * (1.0 - L.TopFrac);
-	float lwTopBx = max(smoothstep(0.12, 0.8, AzrCloud_W(P, Weather, WeatherSampler, tw0 + O, 3.5).r), massK);
 
 	// 雲頂：一般雲頂依覆蓋率；大塊雲往上長
 	float topF = L.BaseFrac + (L.TopFrac - L.BaseFrac) * lerp(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage), 1.0, lwTopBx);
@@ -435,8 +504,6 @@ AzrCloudWeather AzrCloud_SampleWeatherT(AzrCloudParams P, AzrCloudLayers L, Text
 	}
 	// 整朵雲依區域（約 10～20 km）上下平移、厚薄不同；超出邊界用「反彈」不堆在邊界上
 	{
-		float altN = AzrCloud_W(P, Weather, WeatherSampler, AzrM2(0.92, -0.39, 0.39, 0.92, tw0) * 0.26 + O * 0.26 + float2(0.31, 0.57), 1.5).b;
-		float thkN = AzrCloud_W(P, Weather, WeatherSampler, AzrM2(-0.53, 0.85, -0.85, -0.53, tw0) * 0.34 + O * 0.34 + float2(0.66, 0.12), 1.5).b;
 		float thk = lerp(0.55, 1.6, smoothstep(0.25, 0.75, thkN));
 		topF = L.BaseFrac + (topF - L.BaseFrac) * lerp(1.0, thk, 1.0 - smoothstep(0.05, 0.5, tower));
 		float altS = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * P.AltShift * 2.5 / layerKm;
@@ -455,6 +522,7 @@ AzrCloudWeather AzrCloud_SampleWeatherT(AzrCloudParams P, AzrCloudLayers L, Text
 	float capDepth = lerp(0.035, lerp(0.095, 0.17, swell.b), towerInfluence);
 	float towerCap = 1.0 - smoothstep(capHeight - capDepth, capHeight, hfx);
 	topF = capHeight;
+	W.CapH = capHeight;
 	float hfAdjX = clamp((hfx - botF) / max(topF - botF, 0.05), 0.0, 1.0);
 	float updraftDensity = updV2;
 	W.CloudHF = hfAdjX;
@@ -726,7 +794,7 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 	float mip = AzrCloud_MipLevel(P, length(RelCm) * 0.01);
 	P.PreciseW = length(RelCm) * 1e-5 < P.PreciseNearKm ? 1.0 : 0.0;
 	float2 uv = AzrCloud_Uv(P, m.x, m.y);
-	AzrCloudWeather W;
+	AzrCloudWeather W = AzrCloud_EmptyWeather();
 	AZR_BRANCH if (UseCD > 0.5)
 	{
 		if (CD.x <= 0.0) return O;

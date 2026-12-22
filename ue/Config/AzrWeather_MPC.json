@@ -2,6 +2,7 @@
   "_說明": "MPC_AzrWeather 的參數清單（由 ue/Source/AzrWeather/Public/Core/AzrWeatherMpc.h 與 AzrWeatherParamTable.h 產生，不要手改；重新產生：tools/ue/run-weather-tests.sh 會檢查，不一致時用 weather_params_test --dump-mpc 輸出）",
   "asset": "/Game/AzrWeather/MPC_AzrWeather",
   "scalars": [
+    { "name": "SkyAerialLinearFix", "default": 0, "note": "場景大氣透視照網頁的線性混合（開關）" },
     { "name": "CloudCoverage", "default": 0.4, "note": "雲量（0～1）" },
     { "name": "CloudDensity", "default": 0.1, "note": "雲密度（網頁單位）" },
     { "name": "CloudLowFt", "default": 3000, "note": "雲最低（低積雲、雲腹）（ft）" },
@@ -32,6 +33,7 @@
     { "name": "CloudDetailDither", "default": 1, "note": "細節侵蝕分界每像素抖動（開關）" },
     { "name": "CloudSkipEmptyLayers", "default": 1, "note": "濃度 0 的層不取樣（O1）（開關）" },
     { "name": "CloudPreciseNearKm", "default": 4, "note": "近處天氣圖全精度距離（km）" },
+    { "name": "CloudTopEarlyOut", "default": 1, "note": "雲頂以上提早結束（E1）（開關）" },
     { "name": "CloudDebugNoiseSwap", "default": 0, "note": "診斷：3D 雜訊換軸（pos.xzy）（開關）" },
     { "name": "CloudDebugWeatherOnly", "default": 0, "note": "診斷：只用天氣圖粗密度（開關）" },
     { "name": "CloudMsContribution", "default": 0.53, "note": "多重散射：每階貢獻" },
@@ -62,6 +64,7 @@
     { "name": "OceanGrid", "default": 1, "note": "海平面網格（開關）" },
     { "name": "OceanGridFineKm", "default": 1, "note": "細格線間距（km）" },
     { "name": "OceanGridCoarseKm", "default": 10, "note": "粗格線間距（km）" },
+    { "name": "OceanWebPreview", "default": 0, "note": "海面照網頁雲預覽器（黑海）（開關）" },
     { "name": "CloudLayerBottomKm", "default": 0.15, "note": "UE 雲層下界（km，海平面起算）＝CloudLayerExtent" },
     { "name": "CloudLayerHeightKm", "default": 15.85, "note": "UE 雲層厚度（km）" },
     { "name": "CloudTimeSec", "default": 0, "note": "雲的演變時鐘（秒；乘過 CloudEvolution，以 12,500 s 折回＝雜訊週期，自動截圖時固定）" },
@@ -82,7 +85,9 @@
     { "name": "CloudStepFullKm", "default": 50, "note": "光線比這個長（km）時步數已到上限、每一步按比例變長（r.VolumetricCloud.DistanceToSampleMaxCount）" },
     { "name": "CloudTraceMaxKm", "default": 150, "note": "雲視線最長追蹤距離（km）＝CloudTracingMaxKm" },
     { "name": "SkyPlanetRadiusKm", "default": 6360, "note": "UE 大氣的星球半徑（km，SkyAtmosphere BottomRadius）。雲的 Emissive 校正算光線長度用" },
-    { "name": "CloudAerialK", "default": 0, "note": "雲的大氣透視補足（SkyAerialMode 2）：遠點距離倍率 K＝1 ÷ (aerial×0.85)；0＝不補（模式 0、1）" }
+    { "name": "CloudAerialK", "default": 0, "note": "雲的大氣透視補足（SkyAerialMode 2）：遠點距離倍率 K＝1 ÷ (aerial×0.85)；0＝不補（模式 0、1）" },
+    { "name": "SkyAerialScaleUE", "default": 0.238, "note": "UE 大氣實際用的 AerialPerspectiveViewDistanceScale s（SkyAerialMode 1＝1；0、2＝aerial×0.85）。海面、島的 SkyAerialLinearFix 用" },
+    { "name": "SkyAerialWebGain", "default": 0.238, "note": "網頁場景的大氣透視倍率 g＝aerial×0.85（VolumetricSky.ts:1887）。海面、島的 SkyAerialLinearFix 用" }
   ],
   "vectors": [
     { "name": "SunDirection", "note": "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）" },
@@ -99,6 +104,9 @@
     { "name": "CloudSkyIrr6", "note": "同上，高度 24 km" },
     { "name": "SkyHazeParams", "note": "遠景薄霧（網頁 DIST_HAZE）：(k＝11.4×haze/0.4（SkyDistHaze 關＝0）, 最大濃度 0.375, 飽和度 1.9, 亮度抬升 0.45)。海面、島材質用（ue/Shaders/AzrHaze.ush）" },
     { "name": "SkyHazeRayleigh", "note": "遠景薄霧的光學厚度：瑞利散射 (R, G, B，1/km＝SkyRayleighScale × UE 預設顏色 (0.175287, 0.409607, 1))，W＝高度尺度 km（SkyRayleighHeight）" },
-    { "name": "SkyHazeMie", "note": "遠景薄霧的光學厚度：(米氏消光 1/km＝(0.003996＋0.000444)×霾倍率, 高度尺度 km（SkyMieHeight）, 0, 0)，和導演設給 UE 大氣的米氏相同" }
+    { "name": "SkyHazeMie", "note": "遠景薄霧的光學厚度：(米氏消光 1/km＝(0.003996＋0.000444)×霾倍率, 高度尺度 km（SkyMieHeight）, 0, 0)，和導演設給 UE 大氣的米氏相同" },
+    { "name": "SkyHazePost", "note": "takram 薄霧後製（SkyHazeMode 1，M_AzrWebHaze）：(hazeDensityScale＝3e-5×haze, hazeExponent 1e-3, 雲量 coverage, skyLightScale＝雲天光×1.36)" },
+    { "name": "SkyHazePostSun", "note": "takram 薄霧後製：鏡頭高度的日光 scalar 照度 (R, G, B，lux，不乘 cos；azrw::WebHazePostInputs)，W＝雲層頂 maxHeight（m）" },
+    { "name": "SkyHazePostSky", "note": "takram 薄霧後製：鏡頭高度的天光 scalar 照度＝水平天光照度 × 2π (R, G, B，lux)，W＝cameraNear（m）" }
   ]
 }

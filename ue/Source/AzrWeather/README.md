@@ -164,6 +164,8 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 |---|---|---|---|---|---|---|---|---|
 | `SkyLightIntensity` | 天光強度 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1（即時擷取天空） |
 | `SkyLightCaptureClouds` | 天光擷取包含雲 | 開關 | 開關 | 0～1 | 1【提案】 |  |  | 【提案】開（UE 預設，2026-12-22 第四輪改回）：雲的天光已改走網頁天光表（CloudSkyIrradiance 1，不讀 UE 天光），開關不影響雲的光照；開＝海面、地面的天光與反射裡有雲（海面看得到雲的倒影、陰雨天地面被雲擋暗；網頁沒有這兩項＝只會更好）。關＝第三輪的做法（天光是沒有雲的大氣，海面沒有雲的倒影） |
+| `SkyLightCubemapRes` | 天光擷取解析度 | px | 整數 | 0～2048 | 0 |  |  | 第五輪 ROG A/B 用（海面倒影的網點紋）：0＝不改（UE 天光元件的 CubemapResolution 預設）；其他值＝每面的像素數（要 2 的次方，例如 128、256、512），改了會重新擷取。網頁沒有（網頁海面不反射雲） |
+| `SkyLightCaptureTimeSlice` | 天光即時擷取分格做 |  | 選項 | 0～2 | 0 |  |  | 第五輪 ROG A/B 用：r.SkyLight.RealTimeReflectionCapture.TimeSlice。0＝不改（UE 預設）、1＝關（每格整張重拍）、2＝開；離開 0 時還原成原本的值 |
 | `SunIndirect` | 日光間接光倍率 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
 | `SunSpecular` | 日光高光倍率 | 倍 | 連續 | 0～5 | 1 |  |  | UE 預設 1 |
 | `SunVolumetricScatter` | 日光體積霧散射 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
@@ -184,6 +186,8 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SkyAerial` | 遠景大氣透視 | 倍 | 連續 | 0～3 | 0.28 | ✓ |  | aerial（晴 0.28、多雲 0.42、雨 0.6）＝網頁單位。導演程式換算 UE AerialPerspectiveViewDistanceScale＝值×0.85（網頁 aerialGain＝aerial×0.85，一階相同；推導見 README）【提案，未實測，要並排校正】 |
 | `SkyAerialMode` | 雲的大氣透視做法 |  | 選項 | 0～2 | 2【提案】 |  |  | 網頁：雲吃整份大氣透視（clouds.frag applyAerialPerspective，不乘 aerialGain），場景只吃 aerial×0.85（VolumetricSky.ts:644、1887；晴 0.238）。UE 的 AerialPerspectiveViewDistanceScale 整個畫面共用：0＝第三輪（雲與場景都 aerial×0.85，雲的大氣透視比網頁少）；1＝模式 A（全畫面 1：雲＝網頁，場景比網頁濃，材質無法扣回）；2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁，雲材質自己補上 s·d→d 那一段，見 AzrCloud.ush AzrCloud_UE_AerialSeg；材質接不上大氣透視節點時等於 0） |
 | `SkyDistHaze` | 遠景薄霧（場景） | 開關 | 開關 | 0～1 | 1 |  |  | 網頁 DIST_HAZE（VolumetricSky.ts:57–82，第 45.28 版）：k 11.4×haze/0.4、最多 37.5%、飽和度 ×1.9、亮度往天空抬 45%，顏色＝同方位地平線上 2° 的天空色；只畫在海面與島（不畫雲）。UE 做法見 ue/Shaders/AzrHaze.ush（光學厚度用平面大氣解析積分、天空色用 UE 大氣的天空亮度節點，近似見該檔） |
+| `SkyHazeMode` | takram 薄霧的做法 |  | 選項 | 0～1 | 0【提案】 |  |  | 網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。【提案】預設 0，等 ROG 確認 |
+| `SkyAerialLinearFix` | 場景大氣透視照網頁的線性混合 | 開關 | 開關 | 0～1 | 0【提案】 |  | ✓ | 網頁場景：L·mix(1, T, g)＋S·g（VolumetricSky.ts:644，g＝aerial×0.85）；UE：L·T^s＋S(s)。開＝海面、島材質補償成網頁的式子（AzrHaze.ush AzrHaze_UE_MulFix／AddFix；海水本體的顏色乘不到）。【提案】預設關，等 ROG 確認 |
 | `SkyHeightFogContribution` | 高度霧參與大氣 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
 | `SkyGroundAlbedo` | 大氣的地面反照率 |  | 連續 | 0～1 | 0.1 |  |  | three-atmosphere ground_albedo 0.1（UE 預設約 0.4） |
 
@@ -237,6 +241,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudDetailDither` | 細節侵蝕分界每像素抖動 | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 網頁 takram 的 jitter 是每像素 STBN（clouds.frag getSTBN），細節侵蝕在約 41～183 km 之間逐像素漸少；UE 原本固定 0.5，約 100 km 切出一圈硬邊（遠雲橫線）。開＝每像素每格的 interleaved gradient noise【提案】；關＝固定 0.5（舊做法） |
 | `CloudSkipEmptyLayers` | 濃度 0 的層不取樣（O1） | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 【提案】開：高積雲量／卷雲量（或雲密度）0 的層不取樣，結果逐位元相同（tools/ue/cloud_parity_test O1 段落），晴天主材質要算的點少約三成；關＝第三輪（每層都取樣），A/B 量顯示卡時間用 |
 | `CloudPreciseNearKm` | 近處天氣圖全精度距離 | km | 連續 | 0～50 | 4【提案】 |  | ✓ | 【提案】GPU 過濾天氣圖的精度只有 1/256 格，模糊層 1 格 4～9 km → 每階 17～35 m，近看是直條紋。這個距離以內改用全精度內插；0＝關（舊做法） |
+| `CloudTopEarlyOut` | 雲頂以上提早結束（E1） | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 【提案】開：沒有雲塔（towerSel＝0）而且高度比例在雲頂上界（單調區間推理，見 AzrCloud.ush）以上時，主雲層一定是 0，保守密度不算完整天氣。tools/ue/cloud_parity_test E1 段落：所有預設天氣＋隨機參數，跳過的點完整計算都是 0、材質輸出逐位元相同；關＝第四輪 |
 | `CloudDebugNoiseSwap` | 診斷：3D 雜訊換軸（pos.xzy） | 開關 | 開關 | 0～1 | 0 |  | ✓ | 診斷進雲直條紋用（ue/docs/rog-round4-ab.md）：開＝3D 雜訊的北與上對調；條紋跟著轉＝雜訊造成。平常關 |
 | `CloudDebugWeatherOnly` | 診斷：只用天氣圖粗密度 | 開關 | 開關 | 0～1 | 0 |  | ✓ | 診斷進雲直條紋用：開＝消光只用主雲層粗密度（保守密度讀回 CD.y，不經 3D 雜訊）；條紋還在＝天氣圖或引擎的步進造成。平常關 |
 | `CloudMsContribution` | 多重散射：每階貢獻 |  | 連續 | 0～1 | 0.53【提案】 |  | ✓ | 【提案】網頁 8 階（各階 ×0.5）的能量曲線用 UE 3 項擬合，照 UE 5.9 VolumetricCloud.usf 的實際算式（第 2 個額外階是 C³、O³；每步積分用該階變小的消光），每步光學厚度 1 時加權 RMS 5%（tools/ue/cloud_ms_fit.py 的 C）。舊值 0.46／0.244 是用 C²、O² 擬合的，在引擎實際算式下誤差約 52% |
@@ -274,6 +279,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudShadowMapResolution` | 雲影圖解析度倍率 | 倍 | 連續 | 0.25～8 | 2【提案】 |  |  | 【提案】UE 平行光 CloudShadowMapResolutionScale（預設 1＝1,024？未實測）；2＝2,048（DefaultEngine.ini ShadowMap.MaxResolution 2048 是上限）。網頁雲影圖 128×3 層（shadow.mapSize），UE 是地面／海面的雲影 |
 | `CloudShadowMapRaySamples` | 雲影圖取樣倍率 | 倍 | 連續 | 0.25～16 | 4【提案】 |  |  | 【提案】UE 5.9 原始碼確認：基本步數 16（VolumetricCloudRendering.cpp:1897），步數＝16 × 本值，上限 r.VolumetricCloud.ShadowMap.RaySampleMaxCount 256。4＝64 步（要到 256 步得設 16） |
 | `CloudReflectionSamples` | 反射取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
+| `CloudReflectionRayMax` | 反射（天光擷取）光線最多步數 | 步 | 整數 | 0～1024 | 0 |  |  | 第五輪 ROG A/B 用：r.VolumetricCloud.ReflectionRaySampleMaxCount。0＝不改（UE 預設）；離開 0 時還原 |
 | `CloudTracingMaxKm` | 最遠追蹤距離 | km | 連續 | 1～1000 | 150 |  |  | ROG 對照拍攝：300 km 時每步太長，地平線高度會切出一條橫線，150 km 消失；網頁 maxRayDistance 300 km |
 | `CloudTracingStartKm` | 追蹤起點最遠距離 | km | 連續 | 1～1000 | 350 |  |  | UE 預設 350 km |
 | `CloudShadowTracingKm` | 雲陰影追蹤距離 | km | 連續 | 1～100 | 50【提案】 |  |  | UE 預設 15 km；【提案】50 km：雲塔厚 12 km，斜陽時往太陽方向要走 40～60 km 才穿出雲層（網頁雲影圖蓋到雲層頂） |
@@ -304,6 +310,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `OceanGrid` | 海平面網格 | 開關 | 開關 | 0～1 | 1 |  | ✓ | 預覽器網格（開） |
 | `OceanGridFineKm` | 細格線間距 | km | 連續 | 0.1～10 | 1 |  | ✓ | 1 km |
 | `OceanGridCoarseKm` | 粗格線間距 | km | 連續 | 1～100 | 10 |  | ✓ | 10 km |
+| `OceanWebPreview` | 海面照網頁雲預覽器（黑海） | 開關 | 開關 | 0～1 | 0 |  | ✓ | 網頁 ?cloudview=1 的海是黑的、只有網格（CloudView.ts gridMat）：開＝海水散射、高光、白浪 0、表層不透明（Opacity 1），只剩網格 Emissive＋遠景薄霧＋大氣透視。和網頁預覽器並排比對用；預設關 |
 
 #### 曝光與調色
 

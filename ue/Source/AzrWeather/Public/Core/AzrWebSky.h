@@ -57,6 +57,15 @@ double WebPhaseMeanCosine(double g1, double g2, double mix);
 struct FogInscatterUE { Rgb isotropic, directional; double directionalExponent = 4.25; double skyAmbientScale = 0; };
 FogInscatterUE WebHazeFogInscatter(const Rgb& sunGroundLux, double skyLightScale, double g1 = 0.84, double g2 = -0.25, double mix = 0.58);
 
+/** takram 薄霧後製（SkyHazeMode 1，ue/Shaders/AzrHaze.ush AzrHaze_UE_TakramPost）的輸入，給 MPC 向量 SkyHazePost／SkyHazePostSun／SkyHazePostSky：
+ *  網頁 clouds.vert sampleSunSkyIrradiance(鏡頭) → GetSunAndSkyScalarIrradiance：日光＝大氣頂 × 大氣透射（不乘 cos）、天光＝水平天光照度 × 2π（three-atmosphere runtime.glsl:394）；
+ *  flatWorld.ts:392 平面世界用「鏡頭高度 max(0, h)」查。大氣透射用 WebAtmTransmittance（網頁 AtmosphereCycle 的同一組係數，96 段積分；
+ *  three-atmosphere 的透射表沒有匯出【近似】）。hazeDensityScale＝3e-5×haze（VolumetricSky.ts:1873）、hazeExponent 1e-3（takram 預設）、
+ *  skyLightScale＝雲天光×1.36（VolumetricSky.ts:1880）、雲層頂＝三層頂的最大值（takram updateCloudLayerUniforms，高度 > 0 的層都算）、
+ *  cameraNear＝網頁主鏡頭 4 m（CameraController.ts:20） */
+struct WebHazePost { double densityScale = 0, exponent = 1e-3, coverage = 0, skyLightScale = 0; Rgb sun, sky; double maxHeightM = 0, cameraNearM = 4.0; };
+WebHazePost WebHazePostInputs(double topLux, double elevationDeg, double camHeightM, double haze, double coverage, double cloudSkyLight, double maxHeightM);
+
 /** 網頁的曝光（EXPOSURE 10 × 天氣 exp）換成 UE 固定 EV100：
  *  網頁畫面值＝10 × L網頁；UE 的 L＝L網頁 × S（S＝UE 太陽照度 ÷ 網頁大氣頂照度 1.7505），UE 的曝光值＝1/2^EV100
  *  （UE 5.9 原始碼：PostProcessEyeAdaptation.cpp r.EyeAdaptation.LensAttenuation 預設 0.78 → LuminanceMax＝0.78÷0.78＝1，不是舊版的 1.2）→ EV100＝log2(S ÷ 10)。

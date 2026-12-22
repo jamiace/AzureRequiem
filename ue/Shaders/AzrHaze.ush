@@ -112,3 +112,122 @@ float3 AzrHaze_UE_Add(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, float
 	float F = AzrHaze_Factor(AzrHaze_OpticalDepth(CamCm.z * 0.01, (CamCm.z + RelCm.z) * 0.01, d, Ray, Mie), Prm);
 	return AzrHaze_Add(F, SkyC, Prm, float3(Ap.x, Ap.y, Ap.z), Ap.w);
 }
+
+// =====================================================================================================
+// 第五輪（2026-12-22）：場景大氣透視的線性補償（SkyAerialLinearFix）【提案，預設關，ROG 未實測】
+//   網頁場景（VolumetricSky.ts:644 aerial shader 補丁）：R ＝ L·mix(1, T, g) ＋ S·g，T、S＝鏡頭到這一點「整份」的大氣透射與散射光，g＝aerial×0.85（晴 0.238）。
+//   UE（AerialPerspectiveViewDistanceScale＝s，UE 5.9 SkyAtmosphere.usf:651：把路徑上的光學厚度乘 s）：R ＝ L·Tᵤ ＋ Sᵤ，Tᵤ＝T^s（三色平均）、Sᵤ＝S(s)。
+//   兩者不同：T^s ≤ 1 − s ＋ s·T（凹函數在切線下方）→ UE 遠處的地面比網頁暗；Sᵤ ≥ g·S → UE 遠處多一層散射光。
+//   換算（和雲的 AzrCloud_UE_AerialSegRGB 同一套假設）：整份光學厚度 od＝−ln(Tᵤ)/s、分色用地面大氣的消光比例（紅 0.42、綠 0.80、藍 1.78）；
+//   單一光源函數時 S(1)＝S(s)·(1 − T)/(1 − T^s)。補償：底色（受光那一份）× Tw/Tᵤ、Emissive＋(Sw − Sᵤ)/Tᵤ（Tw＝1 − g ＋ g·T、Sw＝g·S）。
+//   Sw < Sᵤ 時 Emissive 是負的：材質開了「允許負的 Emissive」（build_ground_content.py）才扣得掉，否則夾 0（只修正透射那一半）。
+//   On ≤ 0.5（關）時回傳 UE 自己的值（Tw＝Tᵤ、Sw＝Sᵤ）→ 下面兩個函式和第四輪的 AzrHaze_UE_Mul／AzrHaze_UE_Add 逐位元相同。
+// =====================================================================================================
+struct AzrAerialWeb { float3 T; float3 S; };
+AzrAerialWeb AzrHaze_AerialWeb(float3 ApS, float ApT, float s, float g, float On)
+{
+	AzrAerialWeb A;
+	A.T = float3(ApT, ApT, ApT); A.S = ApS;
+	if (On <= 0.5) return A;
+	float t = clamp(ApT, 1e-4, 1.0), sc = max(s, 1e-3);
+	float od = -log(t) / sc;
+	float3 odc = float3(0.42, 0.80, 1.78) * od;
+	float3 T1 = exp(-odc), Ts = exp(-odc * sc);
+	float3 grow = od * sc > 1e-5 ? (float3(1.0, 1.0, 1.0) - T1) / max(float3(1.0, 1.0, 1.0) - Ts, float3(1e-6, 1e-6, 1e-6)) : float3(1.0 / sc, 1.0 / sc, 1.0 / sc);
+	A.T = float3(1.0, 1.0, 1.0) * (1.0 - g) + T1 * g;
+	A.S = ApS * grow * g;
+	return A;
+}
+/** 底色倍率：薄霧的 m × 網頁透射 ÷ UE 透射（關＝AzrHaze_UE_Mul 的 m） */
+float3 AzrHaze_UE_MulFix(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, float4 Ray, float4 Mie, float4 Ap, float On, float s, float g)
+{
+	float4 r = AzrHaze_UE_Mul(RelCm, CamCm, SkyC, Prm, Ray, Mie);
+	float3 m = float3(r.x, r.y, r.z);
+	if (On <= 0.5) return m;
+	AzrAerialWeb A = AzrHaze_AerialWeb(float3(Ap.x, Ap.y, Ap.z), Ap.w, s, g, On);
+	return m * A.T / max(Ap.w, 1e-4);
+}
+/** Emissive：(m∘Sw ＋ 薄霧加上去的那一份 − Sᵤ) ÷ Tᵤ；AllowNeg ≤ 0.5 時夾 ≥ 0（關＝AzrHaze_UE_Add） */
+float3 AzrHaze_UE_AddFix(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, float4 Ray, float4 Mie, float4 Ap, float On, float s, float g, float AllowNeg)
+{
+	if (On <= 0.5) return AzrHaze_UE_Add(RelCm, CamCm, SkyC, Prm, Ray, Mie, Ap);
+	float d = length(RelCm) * 0.01;
+	float F = AzrHaze_Factor(AzrHaze_OpticalDepth(CamCm.z * 0.01, (CamCm.z + RelCm.z) * 0.01, d, Ray, Mie), Prm);
+	float3 hzH = AzrHaze_Hue(SkyC, Prm.z);
+	float hzL = max(dot(SkyC, AZR_HAZE_LUM), 1e-6);
+	float3 m = AzrHaze_Mul(F, SkyC, Prm);
+	AzrAerialWeb A = AzrHaze_AerialWeb(float3(Ap.x, Ap.y, Ap.z), Ap.w, s, g, On);
+	float3 e = m * A.S + hzH * (F * Prm.w * hzL) - float3(Ap.x, Ap.y, Ap.z);
+	if (AllowNeg <= 0.5) e = max(e, float3(0.0, 0.0, 0.0));
+	return e / max(Ap.w, 1e-4);
+}
+
+// =====================================================================================================
+// 第五輪（2026-12-22）：takram 薄霧（three-clouds clouds.frag approximateHaze，平面世界版）當後製（SkyHazeMode 1）【提案，預設 0，ROG 未實測】
+//   網頁（clouds.frag:654–697、987–995，flatWorld.ts:363–370 把法線換成「上」、角度保留正負號）：
+//     密度 ρ0＝remapClamped(coverage, 0.2, 0.4) × hazeDensityScale（3e-5 × haze）× e^(−鏡頭高 × hazeExponent 1e-3)
+//     光學厚度＝ρ0/(k·μ) × (1 − e^(−D·k·μ))（μ＝視線和「上」的夾角餘弦，|μ| < 1e-5 時 1e-5；D＝視線長度）
+//     a＝saturate(1 − e^(−光學厚度))；inscatter＝(日光 × 雙瓣 HG 相位 × a ＋ 天光/(4π) × skyLightScale × a) × 0.9/(0.5＋0.9)
+//     合成：color ＝ mix(color, inscatter, a) → 加上去的光＝(單位亮度)·a²（inscatter 已經乘過一次 a）。UE 的高度霧是 ·a，所以兩者不同
+//   視線長度 D（getHazeRayNearFar ＋ flatPlanes）：鏡頭在雲層頂（maxHeight）以下：往下看到地面（海平面）、否則到雲層頂平面（最多 1,000 km）；
+//     鏡頭在雲層頂以上：往下看到地面、往上 0（沒有霧）；有場景深度時取較近的；減掉 cameraNear。
+//   網頁的 D 還會被雲的前緣夾住（照雲的 alpha 內插）：UE 的後製讀不到雲的前緣深度，這裡不夾 → 雲前面的霧算到地面／雲層頂【近似】。
+//   日光、天光＝鏡頭高度的 GetSunAndSkyScalarIrradiance（日光不乘 cos、天光＝水平照度 × 2π），導演程式算好放 MPC（azrw::WebHazePostInputs）。
+// =====================================================================================================
+float AzrHaze_HG(float g, float cosTheta)
+{
+	float g2 = g * g;
+	return 0.07957747154594767 * ((1.0 - g2) / max(1e-7, pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5)));
+}
+/** takram phaseFunction（accuratePhaseFunction 關）：dot(HG(g1, g2), (1 − mix, mix))。G＝(g1, g2, mix) */
+float AzrHaze_TakramPhase(float cosTheta, float3 G)
+{
+	return AzrHaze_HG(G.x, cosTheta) * (1.0 - G.z) + AzrHaze_HG(G.y, cosTheta) * G.z;
+}
+/** 視線長度（m）：camH＝鏡頭高（m）、du＝視線往上的分量、sceneM＝場景深度換成的距離（≤ 0＝沒有，天空）、maxH＝雲層頂（m）、nearM＝cameraNear */
+float AzrHaze_TakramRayLen(float camH, float du, float sceneM, float maxH, float nearM)
+{
+	float s = du >= 0.0 ? max(du, 1e-9) : min(du, -1e-9);
+	bool ground = camH >= 0.0 ? du < 0.0 : du > 0.0;
+	float firstX = camH > 0.0 ? (du < 0.0 ? (0.0 - camH) / s : -1.0) : -1.0;
+	float secondZ = camH > maxH ? (du < 0.0 ? 1e6 : -1.0) : (du > 0.0 ? min((maxH - camH) / s, 1e6) : 1e6);
+	float farD = secondZ;
+	if (camH < maxH) farD = ground ? firstX : secondZ;
+	else if (ground) farD = firstX;
+	if (sceneM > 0.0) farD = min(farD, sceneM);
+	return farD - nearM;
+}
+/** approximateHaze（shadowLength＝0：網頁沒開光束）。Hz＝(hazeDensityScale, hazeExponent, coverage, skyLightScale)、
+ *  回傳 (inscatter rgb, a)。Sun／Sky＝鏡頭高度的日光／天光（scalar）、G＝相位 (g1, g2, mix)、Sc＝(散射 0.9, 吸收 0.5) */
+float4 AzrHaze_Takram(float camH, float du, float maxDist, float cosTheta, float4 Hz, float3 Sun, float3 Sky, float3 G, float2 Sc)
+{
+	const float shadowLength = 0.0;
+	float modulation = saturate((Hz.z - 0.2) / (0.4 - 0.2));
+	if (camH * modulation < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+	float density = modulation * Hz.x * exp(-camH * Hz.y);
+	if (density < 1e-7) return float4(0.0, 0.0, 0.0, 0.0);
+	float angle = du; angle = abs(angle) < 1e-5 ? 1e-5 : angle;
+	float exponent = angle * Hz.y;
+	float linearTerm = density / Hz.y / angle;
+	float expTerm = 1.0 - exp(-maxDist * exponent);
+	float shadowExpTerm = 1.0 - exp(-min(maxDist, shadowLength) * exponent);
+	float opticalDepth = expTerm * linearTerm;
+	float shadowOpticalDepth = max((expTerm - shadowExpTerm) * linearTerm, 0.0);
+	float transmittance = saturate(1.0 - exp(-opticalDepth));
+	float shadowTransmittance = saturate(1.0 - exp(-shadowOpticalDepth));
+	float3 inscatter = Sun * AzrHaze_TakramPhase(cosTheta, G) * shadowTransmittance;
+	inscatter += Sky * 0.07957747154594767 * Hz.w * transmittance;
+	inscatter *= Sc.x / (Sc.y + Sc.x);
+	return float4(inscatter.x, inscatter.y, inscatter.z, transmittance);
+}
+/** 網頁的合成：color.rgb ＝ mix(color.rgb, haze.rgb, haze.a) */
+float3 AzrHaze_TakramApply(float3 Color, float4 Haze) { return lerp(Color, float3(Haze.x, Haze.y, Haze.z), Haze.w); }
+/** 後製材質的入口：Color＝場景（已除 PreExposure）、Dir＝視線（UE 世界軸，單位向量）、SceneM＝距離（m，≤ 0＝天空）、CamZM＝鏡頭高（m）、
+ *  SunDir＝MPC SunDirection、Hz＝MPC SkyHazePost、SunI＝MPC SkyHazePostSun（w＝雲層頂 m）、SkyI＝MPC SkyHazePostSky（w＝cameraNear m） */
+float3 AzrHaze_UE_TakramPost(float3 Color, float3 Dir, float SceneM, float CamZM, float3 SunDir, float4 Hz, float4 SunI, float4 SkyI)
+{
+	float maxDist = AzrHaze_TakramRayLen(CamZM, Dir.z, SceneM, SunI.w, SkyI.w);
+	float4 hz = AzrHaze_Takram(CamZM, Dir.z, maxDist, dot(SunDir, Dir), Hz, float3(SunI.x, SunI.y, SunI.z), float3(SkyI.x, SkyI.y, SkyI.z),
+		float3(0.84, -0.25, 0.58), float2(0.9, 0.5));
+	return AzrHaze_TakramApply(Color, hz);
+}

@@ -157,6 +157,51 @@ int main() {
     float3 dir = AzrHaze_SkyDir(normalize(float3(0.3f, 0.8f, -0.4f)));
     check(std::fabs(dir.z - 0.035f / std::sqrt(1 + 0.035f * 0.035f)) < 3e-4f, "薄霧取天空色的方向＝水平方位往上約 2°（網頁 0.035）");
   }
+  // 第五輪 SkyAerialLinearFix（AzrHaze.ush AzrHaze_UE_MulFix／AddFix）
+  //   合成大氣：灰色光學厚度 od、分色 (0.42, 0.80, 1.78)·od、每色單一光源 J（S(d)＝J·(1 − T(d))）。UE 拿到的是 Tᵤ＝e^(−od·s)、Sᵤ＝J·(1 − e^(−c·od·s))；
+  //   網頁要的是 m∘(L·mix(1, T, g) ＋ S·g) ＋ 薄霧抬升。UE 最後算 (L·MulFix ＋ AddFix)·Tᵤ ＋ Sᵤ，在這個假設下要相等。
+  {
+    const float4 Prm(11.4f, 0.375f, 1.9f, 0.45f), Ray(0.0331f * 0.175287f, 0.0331f * 0.409607f, 0.0331f, 8.f), Mie(0.00444f, 1.2f, 0, 0);
+    const float3 sky(0.55f, 0.75f, 1.2f), J(0.9f, 1.1f, 1.6f), rc(0.42f, 0.80f, 1.78f);
+    Stat2 dOn, dClamp; double offDiff = 0; int nNeg = 0, nT = 0;
+    for (int i = 0; i < 60; ++i) for (int k = 0; k < 6; ++k) {
+      const float dist = 500.f + 2500.f * i, camZ = 30.f + 2000.f * k;
+      const float3 rel(dist * 100.f * 0.97f, 0.f, -camZ * 100.f * 0.97f / std::max(1.f, dist / 2000.f)), cam(0.f, 0.f, camZ * 100.f);
+      const float od = 0.012f * dist / 1000.f;
+      for (int sv = 0; sv < 3; ++sv) {
+        const float s = sv == 0 ? 0.238f : (sv == 1 ? 1.0f : 0.5f), g = 0.238f;
+        const float Tu = std::exp(-od * s);
+        float3 Tc(std::exp(-rc.x * od), std::exp(-rc.y * od), std::exp(-rc.z * od));
+        float3 Su(J.x * (1 - std::exp(-rc.x * od * s)), J.y * (1 - std::exp(-rc.y * od * s)), J.z * (1 - std::exp(-rc.z * od * s)));
+        const float4 Ap(Su.x, Su.y, Su.z, Tu);
+        for (int lv = 0; lv < 3; ++lv) {
+          const float3 Lc = lv == 0 ? float3(0.02f, 0.03f, 0.05f) : (lv == 1 ? float3(0.3f, 0.5f, 0.2f) : float3(2.f, 2.f, 2.f));
+          // 關：和第四輪 Mul／Add 逐位元相同
+          float4 r0 = AzrHaze_UE_Mul(rel, cam, sky, Prm, Ray, Mie);
+          float3 m0(r0.x, r0.y, r0.z), e0 = AzrHaze_UE_Add(rel, cam, sky, Prm, Ray, Mie, Ap);
+          float3 m1 = AzrHaze_UE_MulFix(rel, cam, sky, Prm, Ray, Mie, Ap, 0.f, s, g), e1 = AzrHaze_UE_AddFix(rel, cam, sky, Prm, Ray, Mie, Ap, 0.f, s, g, 1.f);
+          offDiff = std::max(offDiff, (double)std::max({std::fabs(m1.x - m0.x), std::fabs(m1.y - m0.y), std::fabs(m1.z - m0.z), std::fabs(e1.x - e0.x), std::fabs(e1.y - e0.y), std::fabs(e1.z - e0.z)}));
+          // 開：網頁的式子
+          const float F = r0.w;
+          const float3 hzH = AzrHaze_Hue(sky, Prm.z);
+          const float hzL = std::max(dot(sky, AZR_HAZE_LUM), 1e-6f);
+          const float3 Tw(1 - g + g * Tc.x, 1 - g + g * Tc.y, 1 - g + g * Tc.z), Sw(g * J.x * (1 - Tc.x), g * J.y * (1 - Tc.y), g * J.z * (1 - Tc.z));
+          const float3 web = m0 * (Lc * Tw + Sw) + hzH * (F * Prm.w * hzL);
+          for (int an = 0; an < 2; ++an) {
+            float3 mf = AzrHaze_UE_MulFix(rel, cam, sky, Prm, Ray, Mie, Ap, 1.f, s, g), ef = AzrHaze_UE_AddFix(rel, cam, sky, Prm, Ray, Mie, Ap, 1.f, s, g, an ? 1.f : 0.f);
+            float3 ue = (Lc * mf + ef) * Tu + Su;
+            const double d = std::max({std::fabs(web.x - ue.x), std::fabs(web.y - ue.y), std::fabs(web.z - ue.z)}) / std::max(1e-4, (double)dot(web, AZR_HAZE_LUM));
+            if (an) { dOn.add(d); nT++; float3 raw = AzrHaze_UE_AddFix(rel, cam, sky, Prm, Ray, Mie, Ap, 1.f, s, g, 1.f); if (raw.x < 0 || raw.y < 0 || raw.z < 0) nNeg++; }
+            else dClamp.add(d);
+          }
+        }
+      }
+    }
+    std::printf("  大氣透視線性補償：關時和第四輪最大差 %.3g；開（允許負 Emissive）vs 網頁式子 最大相對差 %.2e（%d 組，其中 Emissive 為負 %d 組）；不允許負值時最大相對差 %.3f\n",
+                offDiff, dOn.mx, nT, nNeg, dClamp.mx);
+    check(offDiff == 0, "SkyAerialLinearFix 關：海面、島的薄霧節點和第四輪逐位元相同");
+    check(dOn.mx < 2e-4, "SkyAerialLinearFix 開：UE 套完大氣透視後＝網頁 L·mix(1, T, g)＋S·g（合成大氣，分色比例的假設下）");
+  }
   std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);
   return g_fail ? 1 : 0;
 }
