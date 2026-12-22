@@ -23,3 +23,14 @@ desktop/release/
 desktop/node_modules/
 __pycache__/
 *.pyc
+# UE 專案（ue/）：內容與建置產物一律不進 repo（Content 放 D:\azr_store 或建置工作樹）
+ue/Content/
+ue/Binaries/
+ue/Intermediate/
+ue/Saved/
+ue/DerivedDataCache/
+ue/Build/
+ue/.vs/
+ue/*.sln
+*.uasset
+*.umap
