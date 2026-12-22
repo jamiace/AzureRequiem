@@ -41,6 +41,7 @@ OCEAN_VECTORS = [
     ("OceanPackShape", (0.6, 1.0, 0.05, 0.2)),                 # 演員每格寫：尖銳度、法線強度、最小粗糙度、白浪
     ("OceanPackGrid", (1.0, 1.0, 10.0, 0.5)),                  # 演員每格寫：網格開關、細線 km、粗線 km、亮度
     ("OceanGridOrigin", (0.0, 0.0, 0.0, 0.0)),                 # 演員每格寫：網格原點（公分）
+    ("OceanSnapDeltaCm", (0.0, 0.0, 0.0, 0.0)),                # 演員每格寫：這一格海面跟著鏡頭跳了多少（公分；沒跳＝0），給 Previous Frame Switch
     ("OceanAbsorption", (0.0033, 0.0016, 0.0011, 0.0)),        # UE 文件的範例值（單位見 README）
     ("OceanScattering", (0.00004, 0.000164, 0.000316, 0.0)),   # 依網頁版海水色反推（見 README）
     ("OceanFoamColor", (0.8, 0.84, 0.88, 1.0)),                # 網頁版 uFoamCol
@@ -212,7 +213,28 @@ def build_ocean(mpc):
 
     wpo = g.custom("海面位移", "return AzrOcean_WPO(PosCm, CamRelCm, T, W.x, W.y, W.z, C.x, RangeM);",
                    common + [("RangeM", g.param("OceanDisplaceRangeM"))], F3)
-    g.prop(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    # 海面跟著鏡頭每 8 m 跳一格：跳的那一格，UE 算速度時用「上一格的演員位置」，整片海面看起來瞬移 8 m，TSR 的歷史會被丟掉／拖影。
+    #   Previous Frame Switch 的「上一格」輸入加上跳格位移 OceanSnapDeltaCm → 上一格的世界位置＝這一格的頂點位置（只剩浪本身的動作）。
+    #   （UPrimitiveComponent::ResetSceneVelocity 在同一格移動時無效，UE 論壇 Epic 人員的說法；所以改在材質裡做）。未實測
+    pfs_cls = getattr(unreal, "MaterialExpressionPreviousFrameSwitch", None)
+    wpo_out = wpo
+    if pfs_cls is not None:
+        # 上一格：在「這一格的頂點位置」（上一格位置＋跳格位移）算浪，再加上跳格位移
+        snap = g.param("OceanSnapDeltaCm", True)
+        wp_prev = g.node(unreal.MaterialExpressionAdd, -1500)
+        g.connect(wp, "", wp_prev, "A"); g.connect(snap, "", wp_prev, "B")
+        rel_prev = g.node(unreal.MaterialExpressionAdd, -1500)
+        g.connect(camrel, "", rel_prev, "A"); g.connect(snap, "", rel_prev, "B")
+        wpo_p = g.custom("海面位移（上一格，給速度）", "return AzrOcean_WPO(PosCm, CamRelCm, T, W.x, W.y, W.z, C.x, RangeM);",
+                         [("PosCm", wp_prev), ("CamRelCm", rel_prev), ("T", T), ("W", W), ("C", C), ("RangeM", g.param("OceanDisplaceRangeM"))], F3)
+        prev = g.node(unreal.MaterialExpressionAdd, -400)
+        g.connect(wpo_p, "", prev, "A"); g.connect(snap, "", prev, "B")
+        pfs = g.node(pfs_cls, -250)
+        if g.connect(wpo, "", pfs, ["CurrentFrame", "Current Frame"]) and g.connect(prev, "", pfs, ["PreviousFrame", "Previous Frame"]):
+            wpo_out = pfs
+    else:
+        fail("找不到 Previous Frame Switch 節點：海面跳格的那一格速度會錯（TSR 可能拖影）")
+    g.prop(wpo_out, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     nrm = g.custom("海面法線", "return AzrOcean_Normal(PosCm, CamRelCm, T, W, C);", common, F3)
     g.prop(nrm, unreal.MaterialProperty.MP_NORMAL)
     rough = g.custom("海面粗糙度", "return AzrOcean_Roughness(PosCm, CamRelCm, T, W, C);", common, F1)

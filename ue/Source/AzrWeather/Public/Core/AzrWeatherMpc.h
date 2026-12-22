@@ -12,9 +12,11 @@
 #define AZR_MPC_DERIVED_SCALARS(X) \
   X(CloudLayerBottomKm, 0.15, "UE 雲層下界（km，海平面起算）＝CloudLayerExtent") \
   X(CloudLayerHeightKm, 15.85, "UE 雲層厚度（km）") \
-  X(CloudTimeSec, 0, "雲的演變時鐘（秒；乘過 CloudEvolution，自動截圖時固定）") \
-  X(CloudWindOffsetXM, 0, "風把天氣圖吹走的累積位移 X（m，UE +X＝北）") \
-  X(CloudWindOffsetYM, 0, "風把天氣圖吹走的累積位移 Y（m，UE +Y＝東）") \
+  X(CloudTimeSec, 0, "雲的演變時鐘（秒；乘過 CloudEvolution，以 12,500 s 折回＝雜訊週期，自動截圖時固定）") \
+  X(CloudWindOffsetXM, 0, "風把天氣圖吹走的累積位移 X（m，UE +X＝北；不折回）") \
+  X(CloudWindOffsetYM, 0, "風把天氣圖吹走的累積位移 Y（m，UE +Y＝東；不折回）") \
+  X(CloudNoiseShiftXM, 0, "同一段風的位移，以 3D 雜訊週期 5,000 m 折回 X（m，北）") \
+  X(CloudNoiseShiftYM, 0, "同一段風的位移，以 3D 雜訊週期 5,000 m 折回 Y（m，東）") \
   X(CloudWindSpeedMS, 10.29, "風速（m/s）") \
   X(SunElevationDeg, 60, "太陽仰角（度，含折射）") \
   X(SunAzimuthDeg, 180, "太陽方位角（度，0＝北、90＝東）") \

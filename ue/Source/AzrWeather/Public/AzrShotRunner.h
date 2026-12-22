@@ -1,5 +1,7 @@
-// AAzrShotRunner：命令列 -AzrShots=<清單> 的自動截圖（格式見 Core/AzrShotList.h）。逐張：套預設、時刻、雲時鐘固定、機位
-//   → 等雲與光線穩定（格數＋秒數都要到）→ 截圖 → 等檔案寫出 → 下一張；全部拍完寫 shots_result.json 並結束程式。
+// AAzrShotRunner：命令列 -AzrShots=<清單> 的自動截圖（格式見 Core/AzrShotList.h）。逐張：套預設、時刻、曝光（預設固定 EV100）、
+//   雲時鐘與海面時間固定、機位（鏡頭切換：不沿用上一張的 TSR 歷史）→ 等雲與光線穩定（格數＋秒數都要到）且著色器編譯、PSO 預編譯、
+//   貼圖串流都做完（最多 max_wait_seconds）→ 截圖 → 等檔案完整寫出（PNG 結尾 IEND、大小連續兩次不變）→ 下一張；
+//   全部拍完寫 shots_result.json（每張實際等了多久、等了什麼）並結束程式。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -22,6 +24,10 @@ private:
 	enum class EStage : uint8 { Start, Settle, WaitFile, Done };
 	void BeginShot();
 	void Finish();
+	/** 還在進行的著色器編譯工作數、PSO 預編譯數、想串流的貼圖數 */
+	void PendingWork(int32& OutShaders, int32& OutPso, int32& OutStreaming) const;
+	/** 檔案寫完了嗎（PNG 結尾 IEND，且大小和上次查的一樣） */
+	bool FileComplete();
 
 	azrw::ShotList List;
 	FString OutDir;
@@ -32,4 +38,9 @@ private:
 	FString CurrentPath;
 	TArray<FString> Results;      // 每張的結果（JSON 片段）
 	int32 Failed = 0;
+	// 這一張的等待紀錄（寫進 shots_result.json）
+	double ShotStart = 0, ReadyAt = 0, CaptureAt = 0;
+	int32 SettleFramesDone = 0, ShadersAtStart = 0, PsoAtStart = 0, StreamingAtStart = 0, ReadyFrames = 0;
+	bool bWaitTimedOut = false;
+	int64 LastFileSize = -1;
 };

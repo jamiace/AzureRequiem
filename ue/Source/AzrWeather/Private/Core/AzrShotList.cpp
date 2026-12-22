@@ -18,6 +18,13 @@ std::string SafeShotName(const std::string& s) {
 }
 
 namespace {
+/** "fixed"／"auto" → 1／0；其他 → -1 */
+int ExposureMode(const json::Value* v) {
+  if (!v || !v->IsString()) return -1;
+  if (v->str == "fixed") return 1;
+  if (v->str == "auto") return 0;
+  return -1;
+}
 bool ReadVec(const json::Value* v, int n, double* out) {
   if (!v || !v->IsArray() || static_cast<int>(v->arr.size()) != n) return false;
   for (int i = 0; i < n; i++) { if (!v->arr[i].IsNumber()) return false; out[i] = v->arr[i].num; }
@@ -38,6 +45,12 @@ bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
     if (const json::Value* v = root.Find("settle_seconds")) { if (v->IsNumber() && v->num >= 0) out.settleSeconds = v->num; }
     double res[2] = {0, 0};
     if (ReadVec(root.Find("res"), 2, res)) { out.resX = static_cast<int>(res[0]); out.resY = static_cast<int>(res[1]); }
+    if (const json::Value* v = root.Find("exposure")) {
+      const int m = ExposureMode(v);
+      if (m < 0) { err = "exposure 要是 \"fixed\" 或 \"auto\""; return false; }
+      out.fixedExposure = m == 1;
+    }
+    if (const json::Value* v = root.Find("max_wait_seconds")) { if (v->IsNumber() && v->num > 0) out.maxWaitSeconds = v->num; }
   }
   if (!shots || !shots->IsArray()) { err = "找不到 shots 陣列"; return false; }
   for (size_t i = 0; i < shots->arr.size(); i++) {
@@ -64,6 +77,11 @@ bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
     if (ReadVec(s.Find("date"), 3, d)) { for (int k = 0; k < 3; k++) sp.date[k] = static_cast<int>(d[k]); }
     if (const json::Value* v = s.Find("preset")) { if (v->IsString()) sp.preset = v->str; }
     if (const json::Value* v = s.Find("cloud_time")) { if (v->IsNumber()) sp.cloudTimeSec = v->num; }
+    if (const json::Value* v = s.Find("ocean_time")) { if (v->IsNumber()) sp.oceanTimeSec = v->num; }
+    if (const json::Value* v = s.Find("exposure")) {
+      sp.fixedExposure = ExposureMode(v);
+      if (sp.fixedExposure < 0) { err = where + "exposure 要是 \"fixed\" 或 \"auto\""; return false; }
+    }
     if (const json::Value* v = s.Find("settle_frames")) { if (v->IsNumber() && v->num >= 0) sp.settleFrames = static_cast<int>(v->num); }
     for (const ShotSpec& o : out.shots) {
       if (o.name == sp.name) { err = where + "名稱和前面重複：" + sp.name; return false; }

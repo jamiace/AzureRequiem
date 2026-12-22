@@ -302,7 +302,7 @@ Params WeatherBlender::Applied(const Params& target) const {
   return Lerp(from_, target, Ease(Progress()), FW);
 }
 
-CloudLayerKm CloudLayerExtent(const Params& p) {
+CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm) {
   const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
   double bottom = lowest - 1500.0;
   if (bottom < 150.0) bottom = 150.0;
@@ -310,13 +310,32 @@ CloudLayerKm CloudLayerExtent(const Params& p) {
   if (p[P::CloudTopFt] > top) top = p[P::CloudTopFt];
   if (p[P::CloudAltoAmount] > 0) { const double a = p[P::CloudAltoBaseFt] + p[P::CloudAltoThickFt]; if (a > top) top = a; }
   if (p[P::CloudCirrusAmount] > 0) { const double c = p[P::CloudCirrusBaseFt] + p[P::CloudCirrusThickFt]; if (c > top) top = c; }
-  // 平面世界放在 UE 的球殼大氣裡：雲層頂要多留 d²/2R（追蹤距離 300 km → 約 7.1 km），否則遠處卷雲、塔頂會被切平。
-  const double topM = top * kFt + 300.0 + 7100.0;
+  // 平面世界放在 UE 的球殼大氣裡：雲層頂要多留 d²/2R（追蹤距離 d＝300 km、R＝6,360 km → 7.075 km），否則遠處卷雲、塔頂會被切平
+  const double R = planetRadiusKm > 1.0 ? planetRadiusKm : kDefaultPlanetRadiusKm;
+  const double d = p[P::CloudTracingMaxKm];
   CloudLayerKm r;
+  r.flatMarginKm = d * d / (2.0 * R);
+  const double topM = top * kFt + 300.0 + r.flatMarginKm * 1000.0;
   r.bottomKm = bottom / 1000.0;
   r.heightKm = (topM - bottom) / 1000.0;
   if (r.heightKm < 0.1) r.heightKm = 0.1;
   return r;
+}
+
+double WrapPeriod(double v, double period) {
+  if (!(period > 0)) return v;
+  double r = std::fmod(v, period);
+  if (r < 0) r += period;
+  if (r >= period) r = 0;      // fmod 的進位邊界
+  return r;
+}
+
+double CloudCostEstimate(const Params& p) {
+  const Params d;
+  const double view = p[P::CloudViewSamples] / d[P::CloudViewSamples];
+  const double shadow = (p[P::CloudShadowSamples] / d[P::CloudShadowSamples]) * (p[P::CloudShadowTracingKm] / d[P::CloudShadowTracingKm]);
+  const double dist = std::sqrt(p[P::CloudTracingMaxKm] / d[P::CloudTracingMaxKm]);
+  return view * (0.5 + 0.5 * shadow) * dist;
 }
 
 }  // namespace azrw

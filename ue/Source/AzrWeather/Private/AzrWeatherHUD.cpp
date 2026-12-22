@@ -2,8 +2,11 @@
 #include "AzrWeatherHUD.h"
 
 #include "AzrDronePawn.h"
+#include "AzrUiText.h"
 #include "AzrWeatherDirector.h"
 #include "CanvasItem.h"
+#include "Misc/App.h"
+#include "RHI.h"
 #include "Core/AzrWeatherParams.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/PlayerController.h"
@@ -21,13 +24,32 @@ FString Grouped(double V)
 }
 }  // namespace
 
+void AAzrWeatherHUD::PrewarmGlyphs(float K)
+{
+	if (PrewarmText.IsEmpty()) PrewarmText = AzrUiText::All();
+	// 左上資訊的字級，與面板用的 9～12 級（面板是 Slate，同一個字型快取；Slate 的 DPI 縮放不同時那幾級仍會第一次才點陣化）
+	const int32 Sizes[] = {FMath::Max(8, FMath::RoundToInt(15.f * K)), 9, 10, 11, 12};
+	const FLinearColor Faint(1.f, 1.f, 1.f, 0.004f);
+	for (int32 Sz : Sizes)
+	{
+		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", Sz);
+		for (int32 I = 0; I < PrewarmText.Len(); I += 96)
+		{
+			FCanvasTextItem Item(FVector2D(4.f, 4.f), FText::FromString(PrewarmText.Mid(I, 96)), Font, Faint);
+			Canvas->DrawItem(Item);
+		}
+	}
+}
+
 void AAzrWeatherHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (!Canvas) return;
+	if (PrewarmFramesLeft > 0) { PrewarmFramesLeft--; PrewarmGlyphs(Canvas->ClipY / 1080.f); }
 	const AAzrDronePawn* Pawn = PlayerOwner ? Cast<AAzrDronePawn>(PlayerOwner->GetPawn()) : nullptr;
 	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
-	TArray<FString> Lines;
+	TArray<FString>& Lines = LineBuffer;
+	Lines.Reset();      // 重用上一格的配置
 	if (Pawn)
 	{
 		const azrw::DroneState& D = Pawn->GetDrone();
@@ -53,6 +75,13 @@ void AAzrWeatherHUD::DrawHUD()
 		                          A.B(azrw::P::SunManual) ? TEXT("（手動）") : TEXT(""), M.elevationDeg, M.illumination * 100.0,
 		                          M.waxing ? TEXT("漸盈") : TEXT("漸虧")));
 	}
+	// 效能：GPU 一格（整張畫面，不是只有雲；UE 沒有不開 stat GPU 就能讀的單項時間）與畫面一格；極端面板值的警告（不會自動降任何設定）
+	const double GpuMs = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+	const double FrameMs = FApp::GetDeltaTime() * 1000.0;
+	const double Cost = Dir ? Dir->GetCloudCostEstimate() : 1.0;
+	const bool bWarn = GpuMs > azrw::kGpuFrameWarnMs || Cost > azrw::kCloudCostWarn;
+	Lines.Add(FString::Printf(TEXT("GPU 一格 %.1f ms　畫面一格 %.1f ms　雲的成本估計為預設的 %.1f 倍"), GpuMs, FrameMs, Cost));
+	if (bWarn) Lines.Add(TEXT("警告：可能讓顯示卡逾時（不會自動降低設定，請自行調低取樣倍率或追蹤距離）"));
 	if (Pawn && Pawn->bShowHelp)
 	{
 		Lines.Add(FString());
@@ -72,7 +101,8 @@ void AAzrWeatherHUD::DrawHUD()
 	{
 		if (!L.IsEmpty())
 		{
-			FCanvasTextItem Item(FVector2D(12.f * K, Y), FText::FromString(L), Font, FLinearColor::White);
+			const bool bWarnLine = L.StartsWith(TEXT("警告"));
+			FCanvasTextItem Item(FVector2D(12.f * K, Y), FText::FromString(L), Font, bWarnLine ? FLinearColor(1.f, 0.35f, 0.25f) : FLinearColor::White);
 			Item.EnableShadow(FLinearColor::Black);
 			Canvas->DrawItem(Item);
 		}

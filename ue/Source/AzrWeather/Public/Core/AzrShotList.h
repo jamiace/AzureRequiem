@@ -5,6 +5,8 @@
 //   "out_dir": "D:/azr_store/ue_shots/auto",      // 選填；命令列 -AzrShotDir= 優先；都沒有用預設 D:/azr_store/ue_shots/
 //   "settle_frames": 120, "settle_seconds": 4,     // 選填：每張至少等幾格、幾秒讓雲與光線穩定【提案】預設 120 格且 4 秒
 //   "res": [1920, 1080],                           // 選填：視窗解析度（r.SetRes）
+//   "exposure": "fixed",                           // 選填：fixed＝固定 EV100（PostManualEV，預設；並排比較用）、auto＝面板的曝光設定
+//   "max_wait_seconds": 600,                       // 選填：每張等著色器編譯／PSO／貼圖串流最多幾秒【提案】預設 600
 //   "shots": [
 //     { "name": "mid_down",                        // 檔名（只留英數、-、_；其他換成 _）
 //       "pos_ft": [0, 0, 10000],                   // [X 北, Y 東, 高度]，ft；也可以用 "pos_m"
@@ -13,6 +15,8 @@
 //       "date": [2026, 3, 20],                     // 選填
 //       "preset": "clear",                         // 選填：內建鍵（clear、cloudy、rain、mood_towering…）或 Saved/AzrWeatherPresets/<名>.json
 //       "cloud_time": 0,                           // 選填：雲的演變時鐘（秒），預設 0（每次拍的雲一樣）
+//       "ocean_time": 0,                           // 選填：海面時間（秒），預設 0（每次拍的浪一樣）
+//       "exposure": "auto",                        // 選填：這張自己的曝光模式
 //       "settle_frames": 200 }                     // 選填：這張自己的等待格數
 //   ]
 // }
@@ -31,7 +35,9 @@ struct ShotSpec {
   int date[3] = {0, 0, 0};           // 0：不改
   std::string preset;                // 空：不改
   double cloudTimeSec = 0;
+  double oceanTimeSec = 0;
   int settleFrames = -1;             // < 0：用清單的
+  int fixedExposure = -1;            // < 0：用清單的；1 固定 EV100、0 面板設定
 };
 
 struct ShotList {
@@ -39,6 +45,8 @@ struct ShotList {
   int settleFrames = 120;            // 【提案】
   double settleSeconds = 4.0;        // 【提案】
   int resX = 0, resY = 0;            // 0：不改
+  bool fixedExposure = true;         // 預設固定 EV100（自動截圖、並排比較）
+  double maxWaitSeconds = 600.0;     // 【提案】著色器編譯等的等待上限（逾時照拍並記在 shots_result.json）
   std::vector<ShotSpec> shots;
   std::vector<std::string> warnings;
 };

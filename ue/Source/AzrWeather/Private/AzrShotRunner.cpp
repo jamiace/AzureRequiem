@@ -3,7 +3,14 @@
 
 #include "AzrDronePawn.h"
 #include "AzrWeatherDirector.h"
+#include "Camera/PlayerCameraManager.h"
+#include "ContentStreaming.h"
 #include "Core/AzrJsonLite.h"
+#include "EngineUtils.h"
+#include "Ground/AzrOceanActor.h"
+#include "PipelineStateCache.h"
+#include "ShaderCompiler.h"
+#include "ShaderPipelineCache.h"
 #include "Core/AzrWeatherParams.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -94,18 +101,52 @@ void AAzrShotRunner::BeginShot()
 			Dir->SetParam(azrw::P::TimeMonth, S.date[1]);
 			Dir->SetParam(azrw::P::TimeDay, S.date[2]);
 		}
+		// 曝光：預設固定 EV100（並排比較、回歸對照時兩張的亮度才可以比）；清單或這一張寫 "auto" 才用面板的曝光設定
+		const bool bFixed = S.fixedExposure >= 0 ? S.fixedExposure == 1 : List.fixedExposure;
+		if (bFixed) Dir->SetParam(azrw::P::PostExposureMode, 1.0);
 		Dir->SetCloudClock(S.cloudTimeSec, true);
 	}
+	// 海面時間固定（每次拍的浪一樣）
+	for (TActorIterator<AAzrOceanActor> It(GetWorld()); It; ++It) It->SetOceanTime(S.oceanTimeSec, true);
 	if (Pawn)
 	{
 		Pawn->bInputLocked = true;
 		if (Pawn->IsPanelOpen()) Pawn->TogglePanel();
 		Pawn->Teleport(S.posM[0], S.posM[1], S.posM[2], S.yawDeg, S.pitchDeg);
 	}
+	// 鏡頭瞬移：告訴 TSR／動態模糊這一格是鏡頭切換，不沿用上一張的歷史（Settle 第一格再設一次）
+	if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 	if (PC && PC->GetHUD()) PC->GetHUD()->bShowHUD = false;
 	Frames = 0;
 	StageStart = FPlatformTime::Seconds();
+	ShotStart = StageStart;
+	ReadyAt = CaptureAt = 0;
+	ReadyFrames = 0;
+	bWaitTimedOut = false;
+	LastFileSize = -1;
+	PendingWork(ShadersAtStart, PsoAtStart, StreamingAtStart);
 	Stage = EStage::Settle;
+}
+
+void AAzrShotRunner::PendingWork(int32& OutShaders, int32& OutPso, int32& OutStreaming) const
+{
+	OutShaders = GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0;
+	// PSO：舊的 PSO 快取預編譯（FShaderPipelineCache）＋ UE5 的 PSO 預先快取請求（未實測兩者在 5.9 的名稱）
+	OutPso = static_cast<int32>(FShaderPipelineCache::NumPrecompilesRemaining()) + static_cast<int32>(PipelineStateCache::NumActivePrecacheRequests());
+	OutStreaming = IStreamingManager::Get().GetNumWantingResources();
+}
+
+bool AAzrShotRunner::FileComplete()
+{
+	const int64 Size = IFileManager::Get().FileSize(*CurrentPath);
+	const bool bStable = Size > 0 && Size == LastFileSize;
+	LastFileSize = Size;
+	if (!bStable || FScreenshotRequest::IsScreenshotRequested()) return false;
+	// PNG 最後 12 位元組是 IEND 區塊（長度 0、"IEND"、CRC）：看到才算整個檔寫完
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *CurrentPath) || Bytes.Num() < 12) return false;
+	const uint8* T = Bytes.GetData() + Bytes.Num() - 8;
+	return T[0] == 'I' && T[1] == 'E' && T[2] == 'N' && T[3] == 'D';
 }
 
 void AAzrShotRunner::Tick(float DeltaSeconds)
@@ -131,25 +172,57 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 		case EStage::Settle:
 		{
 			const azrw::ShotSpec& S = List.shots[Index];
+			if (Frames == 0)
+			{
+				APlayerController* PC = GetWorld()->GetFirstPlayerController();
+				if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+			}
 			const int32 Need = S.settleFrames >= 0 ? S.settleFrames : List.settleFrames;
-			if (++Frames < Need || Now - StageStart < List.settleSeconds) return;
+			++Frames;
+			// 著色器編譯、PSO 預編譯、貼圖串流都做完才算準備好；做完之後再等 kAfterReadyFrames 格（新編好的材質、天光即時擷取要幾格才到位）【提案】
+			constexpr int32 kAfterReadyFrames = 30;
+			int32 Sh = 0, Pso = 0, Str = 0;
+			PendingWork(Sh, Pso, Str);
+			const bool bReadyNow = Sh == 0 && Pso == 0 && Str == 0;
+			if (bReadyNow) { if (ReadyAt == 0) ReadyAt = Now; ++ReadyFrames; }
+			else { ReadyAt = 0; ReadyFrames = 0; }
+			const bool bTimeout = Now - ShotStart > List.maxWaitSeconds;
+			const bool bSettled = Frames >= Need && Now - StageStart >= List.settleSeconds;
+			if (!(bSettled && ReadyFrames >= kAfterReadyFrames) && !bTimeout) return;
+			if (!(bSettled && ReadyFrames >= kAfterReadyFrames))
+			{
+				bWaitTimedOut = true;
+				UE_LOG(LogAzrShots, Warning, TEXT("等待逾時（%.0f 秒）：著色器 %d、PSO %d、串流 %d 還沒做完，照樣拍：%s"), List.maxWaitSeconds, Sh, Pso, Str, *FromUtf8(S.name));
+			}
+			SettleFramesDone = Frames;
 			CurrentPath = FPaths::Combine(OutDir, FromUtf8(S.name) + TEXT(".png"));
 			IFileManager::Get().Delete(*CurrentPath, false, true, true);
 			FScreenshotRequest::RequestScreenshot(CurrentPath, false, false);
+			CaptureAt = Now;
 			StageStart = Now;
+			LastFileSize = -1;
 			Stage = EStage::WaitFile;
 			return;
 		}
 		case EStage::WaitFile:
 		{
-			const bool bDone = !FScreenshotRequest::IsScreenshotRequested() && IFileManager::Get().FileSize(*CurrentPath) > 0;
+			const bool bDone = FileComplete();
 			const bool bTimeout = Now - StageStart > 30.0;
 			if (!bDone && !bTimeout) return;
 			const azrw::ShotSpec& S = List.shots[Index];
-			if (!bDone) { Failed++; UE_LOG(LogAzrShots, Error, TEXT("截圖逾時（30 秒）：%s"), *CurrentPath); }
+			if (!bDone) { Failed++; UE_LOG(LogAzrShots, Error, TEXT("截圖逾時（30 秒，檔案沒有完整寫出）：%s"), *CurrentPath); }
 			else UE_LOG(LogAzrShots, Log, TEXT("已拍 %d/%d：%s"), Index + 1, static_cast<int32>(List.shots.size()), *CurrentPath);
-			Results.Add(FString::Printf(TEXT("    { \"name\": \"%s\", \"file\": \"%s\", \"ok\": %s }"), *FromUtf8(azrw::json::Escape(S.name)),
-			                            *FromUtf8(azrw::json::Escape(ToUtf8(CurrentPath))), bDone ? TEXT("true") : TEXT("false")));
+			if (bWaitTimedOut) Failed++;
+			const azrw::Params* A = nullptr;
+			if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) A = &Dir->Applied();
+			Results.Add(FString::Printf(
+				TEXT("    { \"name\": \"%s\", \"file\": \"%s\", \"ok\": %s, \"bytes\": %lld, \"settle_frames\": %d, \"wait_total_s\": %.2f, ")
+				TEXT("\"ready_after_s\": %.2f, \"write_s\": %.2f, \"shaders_pending_at_start\": %d, \"pso_pending_at_start\": %d, ")
+				TEXT("\"streaming_pending_at_start\": %d, \"wait_timed_out\": %s, \"exposure_fixed\": %s, \"ocean_time\": %g, \"cloud_time\": %g }"),
+				*FromUtf8(azrw::json::Escape(S.name)), *FromUtf8(azrw::json::Escape(ToUtf8(CurrentPath))), bDone && !bWaitTimedOut ? TEXT("true") : TEXT("false"),
+				static_cast<long long>(FMath::Max<int64>(LastFileSize, 0)), SettleFramesDone, CaptureAt - ShotStart, ReadyAt > 0 ? ReadyAt - ShotStart : -1.0,
+				Now - CaptureAt, ShadersAtStart, PsoAtStart, StreamingAtStart, bWaitTimedOut ? TEXT("true") : TEXT("false"),
+				A && A->I(azrw::P::PostExposureMode) == 1 ? TEXT("true") : TEXT("false"), S.oceanTimeSec, S.cloudTimeSec));
 			Index++;
 			Stage = EStage::Start;
 			return;

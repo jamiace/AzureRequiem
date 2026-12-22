@@ -12,4 +12,11 @@ class AZRWEATHER_API AAzrWeatherHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+private:
+	/** 前幾格把介面上全部的字用幾乎透明的顏色畫一次：中日韓後備字型的載入與字形點陣化在開始時做完，第一次開面板不卡（未實測） */
+	void PrewarmGlyphs(float K);
+	int32 PrewarmFramesLeft = 3;
+	FString PrewarmText;
+	TArray<FString> LineBuffer;
 };

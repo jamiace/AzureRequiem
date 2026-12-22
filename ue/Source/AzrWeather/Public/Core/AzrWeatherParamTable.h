@@ -55,7 +55,7 @@
   X(SkyOzone,        Atmos, Float, 0,  0, 0.01, 0.001881, 0.00001, "臭氧吸收", "1/km", "ATM_OZ 綠 1.881e-3／km（與 UE 預設相同）") \
   X(SkyAtmosphereHeight, Atmos, Float, 0, 1, 200, 60, 1,     "大氣厚度", "km", "6420−6360＝60 km") \
   X(SkyMultiScatter, Atmos, Float, 0,  0, 2, 1, 0.01,        "多重散射", "倍", "UE 預設 1") \
-  X(SkyAerial,       Atmos, Float, FW, 0, 3, 0.28, 0.01,     "遠景大氣透視", "倍", "aerial（晴 0.28、多雲 0.42、雨 0.6）；UE 的 AerialPerspectiveViewDistanceScale，換算關係未實測") \
+  X(SkyAerial,       Atmos, Float, FW, 0, 3, 0.28, 0.01,     "遠景大氣透視", "倍", "aerial（晴 0.28、多雲 0.42、雨 0.6）＝網頁單位。導演程式換算 UE AerialPerspectiveViewDistanceScale＝值×0.85（網頁 aerialGain＝aerial×0.85，一階相同；推導見 README）【提案，未實測，要並排校正】") \
   X(SkyHeightFogContribution, Atmos, Float, 0, 0, 1, 1, 0.01, "高度霧參與大氣", "", "UE 預設 1") \
   /* ---------------- 霧（UE Exponential Height Fog） ---------------- */ \
   X(FogDensity,      Fog, Float, FW|FP, 0, 0.5, 0.002, 0.0001, "霧濃度", "UE 單位", "網頁沒有高度霧（只有遠景薄霧）；【提案】") \
@@ -94,6 +94,9 @@
   X(CloudScattering, Cloud, Float, FW|FM, 0, 2, 1, 0.01,     "散射係數", "倍", "scattering（晴 1、雨 0.2）") \
   X(CloudAbsorption, Cloud, Float, FW|FM, 0, 1, 0, 0.01,     "吸收係數（越大越灰暗）", "", "absorption 0") \
   X(CloudExposure,   Cloud, Float, FW|FM, 0, 2, 1, 0.01,     "雲與天空曝光倍率", "倍", "exp（晴 1、雨 0.7）") \
+  X(CloudMsContribution, Cloud, Float, FM|FP, 0, 1, 0.38, 0.001, "多重散射：每階貢獻", "", "【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%）") \
+  X(CloudMsOcclusion, Cloud, Float, FM|FP, 0, 1, 0.204, 0.001, "多重散射：每階遮蔽", "", "【提案】同上擬合（RMS 5.4%）") \
+  X(CloudMsEccentricity, Cloud, Float, FM, 0, 1, 0.5, 0.01,  "多重散射：每階相位衰減", "", "網頁 phase attenuation 0.5（clouds.frag approximateMultipleScattering）") \
   /* ---------------- 高積雲與卷雲 ---------------- */ \
   X(CloudAltoAmount, CloudHigh, Float, FW|FM, 0, 3, 0, 0.01, "高積雲量", "倍", "alto（v2 晴天關 0、多雲 0.7、雨 0）") \
   X(CloudAltoBaseFt, CloudHigh, Float, FW|FM, 5000, 45000, 20900, 10, "高積雲底", "ft", "一般雲頂＋1,500 m（晴 16,000 ft → 約 20,900 ft）") \
@@ -114,7 +117,7 @@
   X(CloudReflectionSamples, CloudQuality, Float, 0, 0.05, 8, 1, 0.05, "反射取樣倍率", "倍", "UE 預設 1") \
   X(CloudTracingMaxKm, CloudQuality, Float, 0, 1, 1000, 300, 1,  "最遠追蹤距離", "km", "maxRayDistance 300 km") \
   X(CloudTracingStartKm, CloudQuality, Float, 0, 1, 1000, 350, 1,"追蹤起點最遠距離", "km", "UE 預設 350 km") \
-  X(CloudShadowTracingKm, CloudQuality, Float, 0, 1, 100, 15, 0.1, "雲陰影追蹤距離", "km", "UE 預設 15 km") \
+  X(CloudShadowTracingKm, CloudQuality, Float, FP, 1, 100, 50, 0.1, "雲陰影追蹤距離", "km", "UE 預設 15 km；【提案】50 km：雲塔厚 12 km，斜陽時往太陽方向要走 40～60 km 才穿出雲層（網頁雲影圖蓋到雲層頂）") \
   /* ---------------- 天氣 ---------------- */ \
   X(WeatherType,     Weather, Enum,  0, 0, 5, 0, 1,          "天氣", "", "網頁 clear／cloudy／storm（＋黃昏是時刻、不是天氣）；陰、雷雨、霧是新的") \
   X(WeatherTransitionSec, Weather, Float, 0, 0, 1800, 120, 1, "天氣轉換時間", "秒", "晴天樣貌換場 MOOD_BLEND 120 秒（網頁換天氣 30 秒）") \

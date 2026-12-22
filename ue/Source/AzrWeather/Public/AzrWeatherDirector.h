@@ -1,7 +1,9 @@
 // AAzrWeatherDirector：持有全部天氣參數（A、B 兩組），每格套到場景裡的天空、日月、天光、霧、體積雲、後製，並寫進 MPC_AzrWeather。
 //   關卡裡已經有的 Sky Atmosphere／Directional Light／Sky Light／Exponential Height Fog／Volumetric Cloud／Post Process Volume 會沿用，
 //   沒有的自己生成（太陽、月亮兩盞平行光用 Actor 標籤 AzrSun／AzrMoon 認；沒有標籤時第一盞當太陽、第二盞當月亮）。
-//   座標：UE +X＝北、+Y＝東、+Z＝上；海平面 Z＝0；大氣（Sky Atmosphere）的地面在 Z＝0。
+//   座標：UE +X＝北、+Y＝東、+Z＝上；海平面 Z＝0。
+//   大氣（Sky Atmosphere）用「星球中心在元件位置」模式，導演每格把元件放在鏡頭正下方 (鏡頭X, 鏡頭Y, −R)：
+//   星球頂端（地面 Z＝0）永遠在鏡頭正下方，飛多遠球殼都不會偏（平面世界放進 UE 球殼大氣的做法，見 README）。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -69,6 +71,10 @@ public:
 	float GetTransitionProgress() const { return static_cast<float>(Blender.Progress()); }
 
 	const azrw::SunState& GetSun() const { return SunState; }
+	/** SkyAtmosphere 的星球半徑（km；沒有大氣元件時 6,360） */
+	double GetPlanetRadiusKm() const;
+	/** 雲的 GPU 成本估計（相對預設值；見 azrw::CloudCostEstimate） */
+	double GetCloudCostEstimate() const { return azrw::CloudCostEstimate(AppliedParams); }
 	const azrw::MoonState& GetMoon() const { return MoonState; }
 
 	/** MPC 資產路徑（DefaultGame.ini [/Script/AzrWeather.AzrWeatherDirector] WeatherMPCPath=） */
@@ -84,6 +90,8 @@ private:
 	void UpdateSunMoon();
 	void ApplyToScene(bool bForce);
 	void PushMPC();
+	/** 大氣的星球中心放在鏡頭正下方 R 處（星球頂端＝鏡頭正下方的海平面） */
+	void UpdatePlanetUnderCamera();
 	bool Changed(std::initializer_list<azrw::P> List) const;
 
 	UPROPERTY(Transient) TObjectPtr<USkyAtmosphereComponent> SkyComp;
@@ -105,7 +113,10 @@ private:
 	azrw::SunState SunState;
 	azrw::MoonState MoonState;
 	double CloudTimeSec = 0;
-	double WindOffsetXM = 0, WindOffsetYM = 0;
+	double WindOffsetXM = 0, WindOffsetYM = 0;      // 天氣圖的風位移（m，不折回；見 README「風」）
+	double NoiseShiftXM = 0, NoiseShiftYM = 0;      // 同一段位移，以 3D 雜訊週期 5,000 m 折回
+	FRotator LastSunRot = FRotator(1e9, 0, 0), LastMoonRot = FRotator(1e9, 0, 0);      // 方向沒變就不呼叫 SetWorldRotation（時間停住時不讓陰影快取失效）
+	TArray<float> MpcValues;          // PushMPC 每格重用（不每格配置）
 	bool bCloudClockFrozen = false;
 	TArray<FName> ScalarNames;        // MPC 純量（總表 FM 參數＋算出來的）
 	TArray<float> LastScalarValues;

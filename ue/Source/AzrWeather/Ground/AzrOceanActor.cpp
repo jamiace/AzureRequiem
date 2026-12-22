@@ -16,6 +16,13 @@ namespace
 {
 	const TCHAR* DefaultOceanMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrOcean.M_AzrOcean");
 	const TCHAR* DefaultMPC = TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather");
+	// MPC 名稱（先建好 FName，不每格查名稱表）
+	const FName NWaveHeight(TEXT("OceanWaveHeightM")), NWaveLength(TEXT("OceanWaveLengthM")), NWaveDir(TEXT("OceanWaveDir")),
+		NWind(TEXT("CloudWindSpeedMS")), NChop(TEXT("OceanChoppiness")), NNormalK(TEXT("OceanNormalStrength")), NRough(TEXT("OceanRoughness")),
+		NFoam(TEXT("OceanFoam")), NGrid(TEXT("OceanGrid")), NFine(TEXT("OceanGridFineKm")), NCoarse(TEXT("OceanGridCoarseKm")),
+		NGridBright(TEXT("OceanGridBrightness")), NTimeScale(TEXT("OceanTimeScale")), NTimeSec(TEXT("OceanTimeSec")),
+		NDisplace(TEXT("OceanDisplaceRangeM")), NPackWave(TEXT("OceanPackWave")), NPackShape(TEXT("OceanPackShape")),
+		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm"));
 }
 
 AAzrOceanActor::AAzrOceanActor()
@@ -80,7 +87,10 @@ void AAzrOceanActor::FollowCamera()
 	if (!Cam) return;
 	const FVector C = Cam->GetCameraLocation();      // 這一格讀到的是上一格的鏡頭（鏡頭在所有 Tick 之後才更新）：中間方格比位移範圍大兩格，落後一格看不出來
 	const double S = double(StepM) * azr::ground::kMToCm;
-	SetActorLocation(FVector(azr::ground::SnapToStep(C.X, S), azr::ground::SnapToStep(C.Y, S), SeaLevelCm));
+	const FVector Old = GetActorLocation();
+	const FVector New(azr::ground::SnapToStep(C.X, S), azr::ground::SnapToStep(C.Y, S), SeaLevelCm);
+	SnapDeltaCm = New - Old;
+	if (!SnapDeltaCm.IsZero()) SetActorLocation(New);
 }
 
 void AAzrOceanActor::Tick(float DeltaSeconds)
@@ -108,28 +118,30 @@ void AAzrOceanActor::PushParams(float DeltaSeconds)
 {
 	if (!WeatherMPC) return;
 	// 面板的值（導演程式每格寫進 MPC；沒有導演程式時就是 MPC 的預設值）
-	const float Hs = GetScalar(TEXT("OceanWaveHeightM"), 1.f);
-	const float Lmax = GetScalar(TEXT("OceanWaveLengthM"), 263.f);
-	const float Dir = GetScalar(TEXT("OceanWaveDir"), 270.f);
-	const float Wind = GetScalar(TEXT("CloudWindSpeedMS"), 7.f);
-	const float Chop = GetScalar(TEXT("OceanChoppiness"), 0.6f);
-	const float NormalK = GetScalar(TEXT("OceanNormalStrength"), 1.f);
-	const float MinRough = GetScalar(TEXT("OceanRoughness"), 0.05f);
-	const float Foam = GetScalar(TEXT("OceanFoam"), 0.35f);
-	const float GridOn = GetScalar(TEXT("OceanGrid"), 1.f);
-	const float FineKm = GetScalar(TEXT("OceanGridFineKm"), 1.f);
-	const float CoarseKm = GetScalar(TEXT("OceanGridCoarseKm"), 10.f);
-	const float GridBright = GetScalar(TEXT("OceanGridBrightness"), 0.5f);
-	const float TimeScale = GetScalar(TEXT("OceanTimeScale"), 1.f);
+	const float Hs = GetScalar(NWaveHeight, 1.f);
+	const float Lmax = GetScalar(NWaveLength, 263.f);
+	const float Dir = GetScalar(NWaveDir, 270.f);
+	const float Wind = GetScalar(NWind, 7.f);
+	const float Chop = GetScalar(NChop, 0.6f);
+	const float NormalK = GetScalar(NNormalK, 1.f);
+	const float MinRough = GetScalar(NRough, 0.05f);
+	const float Foam = GetScalar(NFoam, 0.35f);
+	const float GridOn = GetScalar(NGrid, 1.f);
+	const float FineKm = GetScalar(NFine, 1.f);
+	const float CoarseKm = GetScalar(NCoarse, 10.f);
+	const float GridBright = GetScalar(NGridBright, 0.5f);
+	const float TimeScale = GetScalar(NTimeScale, 1.f);
 
-	OceanTime += double(FMath::Max(DeltaSeconds, 0.f)) * double(TimeScale);
-	SetScalar(TEXT("OceanTimeSec"), float(OceanTime));
-	SetScalar(TEXT("OceanDisplaceRangeM"), FMath::Max(InnerHalfM - 2.f * StepM, 0.f));
-	SetVector(TEXT("OceanPackWave"), FLinearColor(Hs, Lmax, Dir, Wind));
-	SetVector(TEXT("OceanPackShape"), FLinearColor(Chop, NormalK, MinRough, Foam));
-	SetVector(TEXT("OceanPackGrid"), FLinearColor(GridOn, FineKm, CoarseKm, GridBright));
+	if (!bTimeFrozen) OceanTime += double(FMath::Max(DeltaSeconds, 0.f)) * double(TimeScale);
+	SetScalar(NTimeSec, float(OceanTime));
+	SetScalar(NDisplace, FMath::Max(InnerHalfM - 2.f * StepM, 0.f));
+	SetVector(NPackWave, FLinearColor(Hs, Lmax, Dir, Wind));
+	SetVector(NPackShape, FLinearColor(Chop, NormalK, MinRough, Foam));
+	SetVector(NPackGrid, FLinearColor(GridOn, FineKm, CoarseKm, GridBright));
+	// 這一格的跳格位移（材質 Previous Frame Switch 的「上一格」加上它，速度只剩浪的動作）；下一格沒跳就歸零
+	SetVector(NSnapDelta, FLinearColor(float(SnapDeltaCm.X), float(SnapDeltaCm.Y), 0.f, 0.f));
 	// 網格原點：鏡頭所在、邊長＝兩種間距公倍數的格子角（公分）。材質用 世界座標 − 原點（LWC 相減，精度夠）
 	const double Q = azr::ground::GridQuantumCm(FineKm, CoarseKm);
 	const FVector L = GetActorLocation();
-	SetVector(TEXT("OceanGridOrigin"), FLinearColor(float(azr::ground::GridOrigin(L.X, Q)), float(azr::ground::GridOrigin(L.Y, Q)), 0.f, 0.f));
+	SetVector(NGridOrigin, FLinearColor(float(azr::ground::GridOrigin(L.X, Q)), float(azr::ground::GridOrigin(L.Y, Q)), 0.f, 0.f));
 }

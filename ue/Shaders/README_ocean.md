@@ -41,7 +41,7 @@
 | 名稱 | 單位 | 範圍 | 預設 | 誰寫 | 網頁版對應 |
 |---|---|---|---|---|---|
 | OceanWaveHeightM | m（示性波高 Hs） | 0～15 | 1【提案，總表】 | 總表 | 網頁版沒有物理浪高（只有法線強度 uSwell 0.9～2.0） |
-| OceanWaveLengthM | m（最長那道浪的波長，其餘 13 道等比） | 1～500 | 60【提案，總表】 | 總表 | 網頁版最長 263 m（**建議預設改成 263，跟網頁版一樣**） |
+| OceanWaveLengthM | m（最長那道浪的波長，其餘 13 道等比） | 1～500 | 263【提案，總表】 | 總表 | 網頁版最長 263 m（總表已改成 263） |
 | OceanWaveDir | °（浪從哪個方位來，北 0、東 90） | 0～360 | 270【提案，總表】 | 總表 | 網頁版浪往東走 ＝ 從 270° 來 |
 | OceanChoppiness | 倍（Gerstner 水平位移比例，自動夾到不翻成迴圈） | 0～2 | 0.6【提案，總表】 | 總表 | 無 |
 | OceanRoughness | 最小粗糙度 | 0～1 | 0.05【提案，總表】 | 總表 | 無（網頁版是反射率 rf0 0.2） |
@@ -62,10 +62,24 @@
 | OceanDisplaceRangeM | m | | 1,584 | 海面演員 | 無 |
 | OceanPackWave／OceanPackShape／OceanPackGrid（向量） | 打包 | | | 海面演員 | 材質只讀這三個，少接很多線 |
 | OceanGridOrigin（向量） | cm | | | 海面演員 | 網頁版 uCamMod |
+| OceanSnapDeltaCm（向量） | cm（這一格海面跟著鏡頭跳了多少，沒跳＝0） | | 0 | 海面演員 | 無（給 TSR 的速度用，見下） |
 
 吸收／散射的單位：UE 文件寫「倒數公尺」，但範例值 0.0033（紅）若當每公尺，水幾乎是透明的；當每公分則是 0.33/m，跟純水紅光吸收（約 0.34/m）一致。**實際單位不確定，要到 ROG 上看**。
 
 其他【提案】的值（在演員或材質裡，不是 MPC）：海面中間方格半邊 1,600 m、格距 8 m、外圈每格放大 1.08 倍、鋪到 ±10,000 km（50,000 ft 看邊緣在地平線下 0.087°）；短波紋代表 Cox–Munk 斜率變異數的 6 成；島細分 2、每塊 128 格、容許誤差 0.5 像素、遲滯 0.75、裙邊餘量 2 m；地形粗糙度 0.92、Specular 0.35。
+
+### 跳格與 TSR 的速度（審查修正，未實測）
+
+- 海面演員跟著鏡頭以 8 m 為單位跳格。跳的那一格，引擎會以為整片海往回移了 8 m，TSR／運動模糊會在海面上拖出殘影。`ResetSceneVelocity` 在同一格移動時沒用（UE 論壇），所以改在材質裡處理：
+  - 演員在 `FollowCamera` 算出這一格的跳格位移 `SnapDeltaCm`（只有真的跳才移動演員），每格寫進 MPC `OceanSnapDeltaCm`。
+  - 世界位置位移（WPO）經過 **Previous Frame Switch**：「這一格」接原本的 WPO；「上一格」接第二個 WPO 節點，用（世界位置＋跳格位移、鏡頭相對位置＋跳格位移）算，再加上跳格位移。結果是上一格的頂點位置＝這一格同一點的位置，只剩浪本身的動作進速度。
+  - 找不到 `MaterialExpressionPreviousFrameSwitch` 或接腳名稱（`CurrentFrame`／`PreviousFrame`，各試兩種寫法）時印【失敗】，退回直接接 WPO（跳格那一格會有一格殘影）。
+- **海浪時鐘固定**：`AAzrOceanActor::SetOceanTime(秒, bFreeze=true)`，自動截圖用清單的 `ocean_time`（預設 0）把浪停在同一個時刻，同一機位每次拍都一樣。
+- **LWC**：`CamRelCm`（頂點相對鏡頭）在材質圖裡用 LWC 精度相減後才送進 Custom 節點；`PosCm` 刻意用絕對世界座標（浪的相位要跟世界固定，不能跟鏡頭走），float 在 1,000 km 外約 8 cm 精度，對 1 m 以上的浪看不出來，但在幾千公里外短波紋（0.5 m）的相位會開始不準【未實測】。
+
+## 執行順序
+
+①編譯模組 → ②`build_weather_content.py`（建 MPC 時就把這個腳本的 `EXTRA_MPC_SCALARS`／`EXTRA_MPC_VECTORS`，含 `OceanSnapDeltaCm`，一起加進去）→ ③`build_ground_content.py`（海面、島材質，放進 WeatherLab）。新增海面要的 MPC 參數時，加在這個腳本的 EXTRA 清單，再重跑 ②。
 
 ## 未實測（全部要到 ROG 才知道）
 

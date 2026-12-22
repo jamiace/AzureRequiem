@@ -1,7 +1,8 @@
 // 天氣實驗室的海：一整片平的海面（不用球面），跟著鏡頭水平移動，對齊到中間方格的格距（浪的頂點在世界上固定，不會「游動」）。
 //   浪、顏色、粗糙度、白浪、海平面網格都在 ue/Shaders/AzrOcean.ush（M_AzrOcean 材質）；參數走 MPC_AzrWeather 的 Ocean*（見 ue/Shaders/README_ocean.md）。
 //   這個演員每格：
-//     1. 把海面移到鏡頭正下方（對齊格距）
+//     1. 把海面移到鏡頭正下方（對齊格距）。跳一格時把位移寫進 OceanSnapDeltaCm，材質的 Previous Frame Switch 用它把「上一格的位置」
+//        補回來，TSR 看到的速度只剩浪本身的動作，不會整片海面每 8 m 跳一次（未實測：UE 的速度通道是否走 Previous Frame Switch）
 //     2. 累加海面時間 OceanTimeSec（× OceanTimeScale；自動截圖可用 SetOceanTime 固定）
 //     3. 把面板的純量（OceanWaveHeightM…）打包成材質用的向量（OceanPackWave／OceanPackShape／OceanPackGrid），寫入網格原點 OceanGridOrigin、位移範圍 OceanDisplaceRangeM
 //   未實測：整批還沒在 ROG 編譯過。
@@ -57,9 +58,13 @@ public:
 	UPROPERTY(VisibleInstanceOnly, Category = "Azr|海", meta = (DisplayName = "海面時間（秒）"))
 	double OceanTime = 0.0;
 
-	/** 固定海面時間（自動截圖、並排比較用） */
+	/** 固定海面時間（自動截圖、並排比較用）：bFreeze＝true 時之後不再走，直到再呼叫一次 bFreeze＝false */
 	UFUNCTION(BlueprintCallable, Category = "Azr|海")
-	void SetOceanTime(double Seconds) { OceanTime = Seconds; PushParams(0.f); }
+	void SetOceanTime(double Seconds, bool bFreeze = true) { OceanTime = Seconds; bTimeFrozen = bFreeze; PushParams(0.f); }
+
+	/** 海面時間是否停住 */
+	UPROPERTY(VisibleInstanceOnly, Category = "Azr|海", meta = (DisplayName = "海面時間停住"))
+	bool bTimeFrozen = false;
 
 	/** 重建海面網格 */
 	UFUNCTION(BlueprintCallable, Category = "Azr|海")
@@ -77,4 +82,6 @@ private:
 	float GetScalar(FName Name, float Fallback) const;
 	void SetScalar(FName Name, float Value) const;
 	void SetVector(FName Name, const FLinearColor& Value) const;
+	/** 這一格海面跳了多少（cm；沒跳＝0），給材質的 Previous Frame Switch */
+	FVector SnapDeltaCm = FVector::ZeroVector;
 };

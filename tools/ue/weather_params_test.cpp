@@ -258,13 +258,33 @@ int main(int argc, char** argv) {
   {
     const Params p;
     const CloudLayerKm c = CloudLayerExtent(p);
-    // 下界 = 3000 ft − 1500 m = 914.4 − 1500 → 夾到 150 m；上界 = 卷雲 50,200＋2,300 ft ＝ 52,500 ft ＝ 16,002 m ＋ 300 m
+    const double m300 = 300.0 * 300.0 / (2 * 6360.0);      // 追蹤 300 km、R 6,360 km 的球殼餘裕 7.0755 km
+    // 下界 = 3000 ft − 1500 m = 914.4 − 1500 → 夾到 150 m；上界 = 卷雲 50,200＋2,300 ft ＝ 52,500 ft ＝ 16,002 m ＋ 300 m ＋ d²/2R
     Near("cloud layer bottom (km) clear", c.bottomKm, 0.15, 1e-12);
-    Near("cloud layer top (km) clear incl. cirrus", c.bottomKm + c.heightKm, (52500 * 0.3048 + 300 + 7100) / 1000, 1e-9);
+    Near("cloud layer flat-world margin = 300^2/(2*6360) km", c.flatMarginKm, m300, 1e-12);
+    Near("cloud layer top (km) clear incl. cirrus", c.bottomKm + c.heightKm, (52500 * 0.3048 + 300) / 1000 + m300, 1e-9);
     Params q; q[P::CloudCirrusAmount] = 0; q[P::CloudLowFt] = 9000;
     const CloudLayerKm d = CloudLayerExtent(q);
     Near("cloud layer bottom = low 9000 ft - 1500 m", d.bottomKm, (9000 * 0.3048 - 1500) / 1000, 1e-12);
-    Near("cloud layer top = tower 42000 ft + 300 m + 7.1 km 球殼餘裕 (no cirrus)", d.bottomKm + d.heightKm, (42000 * 0.3048 + 300 + 7100) / 1000, 1e-9);
+    Near("cloud layer top = tower 42000 ft + 300 m + d^2/2R (no cirrus)", d.bottomKm + d.heightKm, (42000 * 0.3048 + 300) / 1000 + m300, 1e-9);
+    Params t; t[P::CloudTracingMaxKm] = 100;
+    Near("cloud layer margin follows CloudTracingMaxKm (100 km -> 0.786 km)", CloudLayerExtent(t).flatMarginKm, 100.0 * 100.0 / 12720.0, 1e-12);
+    Near("cloud layer margin follows planet radius (R 3000 km)", CloudLayerExtent(p, 3000.0).flatMarginKm, 300.0 * 300.0 / 6000.0, 1e-12);
+  }
+
+  // ---- 雜訊位移、演變時鐘的折回；雲的成本估計
+  {
+    Near("wrap 5000 m: 12345 -> 2345", WrapPeriod(12345.0, kCloudNoisePeriodM), 2345.0, 1e-9);
+    Near("wrap 5000 m: -1 -> 4999", WrapPeriod(-1.0, kCloudNoisePeriodM), 4999.0, 1e-9);
+    Near("wrap 5000 m: -5000 -> 0", WrapPeriod(-5000.0, kCloudNoisePeriodM), 0.0, 0);
+    bool inRange = true;
+    for (double v = -1e9; v < 1e9; v += 7.77e6) { const double w = WrapPeriod(v, kCloudNoisePeriodM); if (!(w >= 0 && w < kCloudNoisePeriodM)) inRange = false; }
+    Ok("wrap always in [0, period)", inRange);
+    Near("evolution period x 0.4 m/s = noise period", kCloudEvolutionPeriodSec * 0.4, kCloudNoisePeriodM, 1e-12);
+    const Params p;
+    Near("cloud cost estimate default = 1", CloudCostEstimate(p), 1.0, 1e-12);
+    Params h; h[P::CloudViewSamples] = 8; h[P::CloudShadowSamples] = 8; h[P::CloudShadowTracingKm] = 100; h[P::CloudTracingMaxKm] = 1000;
+    Ok("cloud cost estimate extreme panel values > warn level", CloudCostEstimate(h) > kCloudCostWarn, std::to_string(CloudCostEstimate(h)));
   }
 
   // ---- MPC 清單
@@ -316,6 +336,10 @@ int main(int argc, char** argv) {
     Ok("shots: altitude > 50,000 ft rejected", !ParseShotList(R"([{"pos_ft":[0,0,60000]}])", l, err));
     Ok("shots: duplicate names rejected", !ParseShotList(R"([{"name":"a","pos_ft":[0,0,1]},{"name":"a","pos_ft":[0,0,2]}])", l, err));
     Ok("shots: bad time rejected", !ParseShotList(R"([{"pos_ft":[0,0,1],"time":25}])", l, err));
+    Ok("shots: exposure defaults to fixed, ocean_time 0", ParseShotList(R"([{"pos_ft":[0,0,1]}])", l, err) && l.fixedExposure && l.shots[0].fixedExposure < 0 && l.shots[0].oceanTimeSec == 0, err);
+    Ok("shots: exposure auto + per-shot fixed + ocean_time + max wait", ParseShotList(R"({"exposure":"auto","max_wait_seconds":90,"shots":[{"pos_ft":[0,0,1],"exposure":"fixed","ocean_time":12.5}]})", l, err)
+       && !l.fixedExposure && l.maxWaitSeconds == 90 && l.shots[0].fixedExposure == 1 && l.shots[0].oceanTimeSec == 12.5, err);
+    Ok("shots: bad exposure rejected", !ParseShotList(R"({"exposure":"manual","shots":[{"pos_ft":[0,0,1]}]})", l, err));
     const ShotList bm = BookmarkShotList();
     Ok("bookmark shot list = 6", bm.shots.size() == 6 && bm.shots[2].name == "mid_down");
   }

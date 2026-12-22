@@ -48,6 +48,8 @@ void SAzrWeatherPanel::Construct(const FArguments& InArgs)
 	OnScreenshot = InArgs._OnScreenshot;
 	for (const std::string& K : azrw::BuiltinPresetKeys()) BuiltinKeys.Add(MakeShared<FString>(UTF8_TO_TCHAR(K.c_str())));
 	SelectedBuiltin = BuiltinKeys.Num() ? BuiltinKeys[0] : nullptr;
+	CachedValue.Init(TNumericLimits<double>::Max(), azrw::kParamCount);
+	CachedText.SetNum(azrw::kParamCount);
 
 	// ---- 分類（照總表順序）
 	TSharedRef<SVerticalBox> Cats = SNew(SVerticalBox);
@@ -117,6 +119,11 @@ void SAzrWeatherPanel::Construct(const FArguments& InArgs)
 	                    + SVerticalBox::Slot().AutoHeight()[Row3]
 	                    + SVerticalBox::Slot().AutoHeight().Padding(2.f, 4.f)
 	                          [SNew(STextBlock).Font(PanelFont(9)).AutoWrapText(true).Text_Lambda([this]() { return FText::FromString(Status); })]
+	                    // 成本警告：滑桿上限不改、也不自動降任何設定，只提醒（極端值可能讓顯示卡逾時、驅動重啟）
+	                    + SVerticalBox::Slot().AutoHeight().Padding(2.f, 2.f)
+	                          [SNew(STextBlock).Font(PanelFont(9)).AutoWrapText(true)
+	                               .ColorAndOpacity_Lambda([this]() { return FSlateColor(Dir() && Dir()->GetCloudCostEstimate() > azrw::kCloudCostWarn ? FLinearColor(1.f, 0.35f, 0.25f) : FLinearColor(0.7f, 0.7f, 0.7f)); })
+	                               .Text_Lambda([this]() { return CostText(); })]
 	                    + SVerticalBox::Slot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Cats]]]]]];
 }
 
@@ -141,11 +148,31 @@ TSharedRef<SWidget> SAzrWeatherPanel::MakeRow(int32 I)
 	             [SNew(SBox).WidthOverride(180.f)[SNew(STextBlock).Font(PanelFont()).Text_Lambda([this, I]() { return ValueText(I); })]];
 }
 
+FText SAzrWeatherPanel::CostText() const
+{
+	if (!Dir()) return FText::GetEmpty();
+	const double C = Dir()->GetCloudCostEstimate();
+	if (C == CachedCost) return CachedCostText;
+	CachedCost = C;
+	FString S = FString::Printf(TEXT("雲的成本估計為預設的 %.1f 倍"), C);
+	if (C > azrw::kCloudCostWarn) S += TEXT("，警告：可能讓顯示卡逾時（不會自動降低設定，請自行調低取樣倍率或追蹤距離）");
+	CachedCostText = FText::FromString(S);
+	return CachedCostText;
+}
+
 FText SAzrWeatherPanel::ValueText(int32 I) const
 {
 	if (!Dir()) return FText::GetEmpty();
-	const azrw::ParamDesc& D = azrw::DescAt(I);
 	const double V = Dir()->Target().v[I];
+	if (CachedValue.IsValidIndex(I) && CachedValue[I] == V) return CachedText[I];
+	const FText T = FormatValue(I, V);
+	if (CachedValue.IsValidIndex(I)) { CachedValue[I] = V; CachedText[I] = T; }
+	return T;
+}
+
+FText SAzrWeatherPanel::FormatValue(int32 I, double V) const
+{
+	const azrw::ParamDesc& D = azrw::DescAt(I);
 	if (D.kind == azrw::EKind::Enum)
 	{
 		const std::vector<const char*> L = azrw::EnumLabels(static_cast<azrw::P>(I));

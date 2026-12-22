@@ -44,12 +44,15 @@ UE 這邊的入口函式：
 
 | 函式 | 用途 | 接到 |
 |---|---|---|
-| `AzrCloud_UE_ConservativeDensity` | 只算天氣，傳回 float4（是否有雲、主層粗密度、這朵雲的高度比例、高積雲＋卷雲） | Volumetric Advanced Output 的 Conservative Density |
-| `AzrCloud_UE_Extinction` | 完整密度×消光。`UseCD=1` 時讀回上一步的值、不重算天氣；`=0` 時自己重算，結果一樣但比較慢 | Extinction（Volume domain 的 Subsurface Color 格） |
-| `AzrCloud_UE_Albedo` | 散射 ÷（散射＋吸收） | Albedo（Base Color 格） |
-| `AzrCloud_ApplyWind` | 風、時間、種子換算成天氣圖位移、雲的演變和噪聲平移【提案】 | 在 Custom 節點裡呼叫 |
+| `AzrCloud_UE_ConservativeDensity(P, RelCm, CamCm, …)` | 只算主雲層的天氣，傳回 **float3**（是否有雲、主層粗密度、這朵雲的高度比例 CloudHF）。高積雲、卷雲不放進去（UE 文件只保證 3 個分量） | Volumetric Advanced Output 的 Conservative Density |
+| `AzrCloud_UE_Media(P, RelCm, CamCm, CD, UseCD, …)` | 一次算出 `AzrCloudUEOut {Extinction, Albedo, AO}`。`UseCD=1` 時主雲層讀回上一步的值、不重算；高積雲、卷雲只在取樣點落在那兩層的高度裡才重算（兩層很薄，多數取樣點不用算）；`=0` 時全部重算，結果一樣但比較慢 | 回傳值 → Extinction（Subsurface Color 格）；附加輸出 `AzrAlbedo` → Albedo（Base Color 格）、`AzrAO` → Ambient Occlusion |
+| `AzrCloud_UE_Extinction` | 只要消光的包裝（呼叫上面那個） | 備用 |
+| `AzrCloud_UE_Albedo(P, 消光)` | 散射 ÷（散射＋吸收）×（1 − PowderScale·exp(−消光×150 m)）：網頁的 powder（雲邊薄處較暗、雲心亮），放進反照率 | （在 Media 裡用） |
+| `AzrCloud_UE_SkyAO(P, hf, 密度)` | saturate(SkyLightK × dot(hf×0.5＋0.5, 各層權重))：網頁 skyGradient（雲底比雲頂少天光）×`CloudSkyLight`×1.36 | （在 Media 裡用） |
+| `AzrCloud_ApplyWind(P, 天氣東, 天氣北, 雜訊東, 雜訊北, 時間, 種子, advect)` | 風、時間、種子換算成天氣圖位移、雲的演變和噪聲平移【提案】。天氣圖位移與雜訊位移分開給：雜訊位移由 C++ 在 5,000 m（雜訊貼圖的週期）繞回，時間在 12,500 s 繞回，float 精度不會隨時間變差 | 在 Custom 節點裡呼叫 |
 
 座標換算（`AzrCloud_WorldM`）：UE 的 +X 是北、+Y 是東、+Z 是上，單位 cm（照 `AzrCoords.h`）。換成公尺：東 = Y/100、北 = X/100、高 = Z/100。
+**大世界座標（LWC）**：材質圖裡先用 LWC 精度算 `RelCm = WorldPosition − CameraPositionWS`，Custom 節點收 `RelCm` 與 `CamCm` 兩個一般 float3，著色器裡再加回 `CamCm + RelCm`。鏡頭附近（雲最近、最看得出來的地方）的取樣點精度不會因為飛遠而變差。
 **平面世界**：雲的高度直接用世界 Z，不算地球曲率。
 
 ## 2. 參數（MPC_AzrWeather 的 Cloud* 純量）
@@ -99,13 +102,21 @@ UE 這邊的入口函式：
 | `CLOUD_EXTINCTION_SCALE` | 1 | UE 的 Extinction 單位**未實測**。若第一次看到雲時太淡或太濃，只改這個數字 |
 | Phase G／G2／Blend | 0.84／−0.25／0.58 | 網頁的散射異向性【提案：光線最後由導演調】 |
 | 多重散射八度 | 2 | UE 最多 2；網頁是 8 |
+| 多重散射 貢獻／遮蔽／相位衰減 | 0.38／0.204／0.5【提案】 | MPC `CloudMsContribution`／`CloudMsOcclusion`／`CloudMsEccentricity`，接到節點輸入（接不上時用這組固定值）。擬合方法見下 |
 | Ray March Volume Shadow | 開 | 雲的自身陰影用 ray march |
 | Ground Contribution | 開 | 網頁有開 GROUND_BOUNCE |
 
 **MPC 裡有、但這個著色器沒用到的參數**：
 
 - `CloudStratiform`、`CloudShear`：網頁沒有這些效果。我沒有自己發明實作，要做請導演決定。現在改它們不會有任何變化。
-- `CloudSkyLight`、`CloudSkyGrey`、`CloudGroundBounce`、`CloudPowder`、`CloudExposure`：屬於光照，UE 的光照不走這個著色器。
+- `CloudSkyGrey`：網頁把天光往灰色拉，UE 的天光是 SkyLight 擷取的真實天空顏色，沒有等價的地方，沒接。`CloudExposure`：UE 用後製曝光。
+- （已接上）`CloudPowder` → 反照率的 powder；`CloudSkyLight` → AO 的天光倍率；`CloudGroundBounce` → C++ 設雲元件的地面反照率（0.3×值）。
+
+**多重散射擬合**（`tools/ue/cloud_ms_fit.py`）：網頁是 8 階、每階散射、消光、相位都 ×0.5（takram `approximateMultipleScattering`）。UE 只有 3 項（八度 0、1、2），每階乘「貢獻」、消光乘「遮蔽」。在光學深度 τ＝5～40（雲的主體）比兩邊的總能量曲線：
+- 採用：貢獻 0.380、遮蔽 0.204，最大相對誤差 7.3%、RMS 5.4%；τ＝5／10／20／40 時 UE÷網頁＝0.930／1.059／1.070／0.946。
+- 直接用網頁的 0.5／0.5 不行：雲深處 UE 只剩網頁的約 0（τ＝40）。
+- 審查建議的 0.39／0.21：RMS 5.46%、最大 9.87%，比採用值差一點。
+- 不確定：UE 實際每階的遮蔽是 0、1、2 次方（採用的假設），還是 0、1、3（若引擎把係數平方）；後者的最佳值是 0.578／0.368（最大誤差 11.3%）。要在 ROG 並排看。
 - 網頁 mood 的 `altShift` 永遠是 1，所以沒有開成參數，HLSL 裡固定 `AltShift = 1`。
 
 ## 3. UE 體積雲的事實（查 Epic 文件，2026-12）
@@ -118,7 +129,7 @@ UE 這邊的入口函式：
   - 多重散射近似八度數（0–2）。
   - 來源：https://dev.epicgames.com/documentation/unreal-engine/volumetric-cloud-material-in-unreal-engine?lang=en-US
 - **Conservative Density** 的 x > 0 才會算主材質，否則跳過這個取樣點。算出的值可以在主材質裡用 **Volumetric Advanced Material Input** 讀回。
-  - 文件寫法不一致：屬性頁寫 Vector4，元件頁寫 Vector3。所以讀回的格式未實測。我們的 w（高積雲＋卷雲）若讀不回來，要改成重算。
+  - 文件寫法不一致：屬性頁寫 Vector4，元件頁寫 Vector3。所以這一版只用 3 個分量（float3），高積雲、卷雲在介質節點裡重算，兩種讀法都能用。
 - 元件的 **Layer Bottom Altitude**、**Layer Height**、**Tracing Max Distance** 都以 km 為單位。
   - **Planet Radius** 只在關卡裡沒有 SkyAtmosphere 時才有用。
   - **View Sample Count Scale** 受 `r.VolumetricCloud.ViewRaySampleMaxCount` 限制。相關 cvar 還有 `r.VolumetricCloud.SampleMinCount`、`r.VolumetricCloud.DistanceToSampleMaxCount`。
@@ -147,8 +158,8 @@ UE 的雲層是繞著星球的球殼，我們的高度卻用平面的世界 Z。
 | 200 km | 3.1 km |
 | 300 km | 7.1 km |
 
-- `build_weather_content.py` 先用 200 km 的餘裕【提案】。
-- **要和 C++ 對齊**：導演程式 `CloudLayerExtent`（AzrWeatherParams.cpp）現在每格寫的是「雲頂 + 300 m」，沒有加這個餘裕。實際跑起來會蓋掉這裡的值，遠處的卷雲和塔頂會被切掉。建議那邊也加上 `d_max²/(2·6360 km)`。
+- 已和 C++ 對齊：腳本與導演程式 `CloudLayerExtent` 都用 d＝追蹤最遠距離（預設 300 km）→ 7.08 km；導演程式隨 `CloudTracingMaxKm` 即時重算。
+- 另外，導演程式每格把 Sky Atmosphere 的星球中心放在相機正下方（`PlanetCenterAtComponentTransform`），所以「d」永遠是從相機量起，飛多遠都一樣。
 
 ## 4. 怎麼跑
 
@@ -185,6 +196,7 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
   - 5 種距離（mip）；
   - 7 種天氣：clear_cumulus、clear_towering、clear_fair、clear_isolated、cloudy、storm、clear_wind。
 - `--images` 會輸出東西向剖面圖：網頁｜UE｜差×1000。
+- 另外比對：powder 反照率、天光 AO 與網頁同一公式的值；保守密度讀回與整個重算；`ApplyWind` 在風 0／種子 0 時與網頁相同；雜訊位移加 5,000 m、時間加 12,500 s 後結果相同（週期繞回）。
 - 改了 `AzrCloud.ush` 或網頁的雲，都要重跑這個比對。
 
 ### 4.3 建 UE 資產（ROG）
@@ -199,7 +211,10 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 - 需要先編譯 AzrWeather 和 AzrWeatherShaders 模組：
   - 沒有 AzrWeatherShaders，`/Project/AzrWeather/AzrCloud.ush` 找不到。
   - 沒有 AzrWeather，關卡裡不會放 AzrWeatherDirector。
-- 之後再跑 `build_ground_content.py`，海面和島嶼會放進 WeatherLab。
+- **執行順序**：①編譯模組 → ②`build_weather_content.py`（貼圖、MPC、雲材質、關卡）→ ③`build_ground_content.py`（海面、島嶼放進 WeatherLab）。
+  - MPC 一次建齊：先加 `ue/Config/AzrWeather_MPC.json` 的清單，再加 `build_ground_content.py` 裡的 `EXTRA_MPC_SCALARS`／`EXTRA_MPC_VECTORS`（腳本用 ast 讀那兩個清單，不執行那個檔）。第 ③ 步不必再改 MPC，雲材質不會被重新編譯。讀不到那兩個清單時印【失敗】。
+- 貼圖：群組改 `TEXTUREGROUP_Effects`（原本的 EffectsNotFiltered 是點取樣，會一格一格），過濾方式明確指定：有 mip 的 2D 圖三線性、體積貼圖雙線性（＝3D 線性內插，和網頁 WebGL LINEAR 相同），設完讀回檢查；三軸都 Wrap。
+- 關卡：Sky Atmosphere 設 `PlanetCenterAtComponentTransform`、放在 (0, 0, −地球半徑)；雲的陰影追蹤 50 km【提案】、開逐樣本大氣透射、地面反照率 0.135（＝0.3×0.45，sRGB 顏色）。
 - 腳本可以重跑：
   - MPC 只補缺的參數；
   - 材質圖整張重建；
@@ -219,6 +234,9 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 | storm | 約 59 萬 | 23.2% | 0 | 0 |
 | clear_wind | 約 59 萬 | 6.3% | 0 | 0 |
 
+- 這一輪（審查修正後）重跑：上表全部相同。消光總和網頁＝UE：clear_cumulus 853.689、clear_towering 1426.67、clear_fair 171.559、clear_isolated 70.9092、cloudy 2303.14、storm 4616.69、clear_wind 866.195。
+- powder 反照率最大差 0（cloudy 1.13e-6）；天光 AO 最大差 5.96e-8（cloudy 8.34e-7）；不符點 0。
+- 雜訊位移＋5,000 m、時間＋12,500 s：最大差 1.62e-6（cloudy 3,280 個有雲點），不符點 0。
 - 三層的粗密度、這朵雲的高度比例都相同。
 - 保守密度讀回和整個重算的結果相同，跳過判斷的不一致是 0 點，雲層外的值都是 0。
 - 雲底和雲頂的百分位，網頁和 UE 完全相同。例如 clear_cumulus：
@@ -240,8 +258,11 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 3. Custom 節點接貼圖物件時，HLSL 裡是 `Texture3D 名稱` 加上 `名稱Sampler`。
 4. 切片圖排成體積的順序（z%欄、z//欄），以及 `set_editor_property` 是否會觸發 `UpdateSourceFromSourceTexture`。不會的話，體積貼圖是空的。
 5. 兩個 Python 類別名稱 `MaterialExpressionVolumetricAdvancedMaterialOutput`／`...Input`，以及它們的接腳名稱（`ConservativeDensity`）和屬性名稱（`const_phase_g` 等）。找不到時腳本會印【失敗】，並退回「不讀回、重算」的做法。
-6. Conservative Density 讀回的是 Vector3 還是 Vector4（見第 3 節）。
-7. 在 Large World Coordinates 下，WorldPosition 和 CameraPositionWS 送進 Custom 節點時的精度。我們的範圍 ±數百 km 換成 cm 在 float 的範圍內，但遠處的精度未實測。
+6. Conservative Density 讀回的分量數（這一版只用 3 個，見第 3 節）；Custom 節點的 `additional_outputs`（`CustomOutput`、輸出型別 F3／F1）的 Python 寫法。接不上時腳本退回「反照率節點不含 powder、沒有 AO」並印【失敗】。
+7. LWC：`WorldPosition − CameraPositionWS` 在材質圖裡相減後是否真的保留 LWC 精度（應該是，未實測）。
+7.1 多重散射：VAO 節點的輸入接腳名稱（`MultiScatteringContribution` 等，腳本試兩種寫法）、UE 每階遮蔽的次方（見第 2 節）。
+7.2 AO：UE 是否把 Ambient Occlusion 夾在 0～1；我們先自己夾（雨天 CloudSkyLight 1.12 時 1.52 會變 1，雲底天光比網頁少）。
+7.3 `r.VolumetricCloud.*`（`ue/Config/DefaultEngine.ini` 的 [SystemSettings]）：ViewRaySampleMaxCount 2048、SampleMinCount 16、DistanceToSampleMaxCount 50、ReflectionRaySampleMaxCount 160、Shadow.ViewRaySampleMaxCount 256、Shadow.ReflectionRaySampleMaxCount 64、ShadowMap.MaxResolution 2048、ShadowMap.RaySampleMaxCount 256，全部【提案】：只放寬上限讓 300 km 追蹤與 50 km 陰影的取樣夠，不降任何設定；取樣步長怎麼算、GPU 時間增加多少未實測。
 8. TGA 匯入後的壓縮格式（TC_VectorDisplacementmap = BGRA8 不失真）、灰階切片圖用 TC_Grayscale（G8），以及 never_stream 是否生效。
 9. 腳本裡的 `EditorLoadingAndSavingUtils.new_blank_map`／`save_map`、各元件屬性名稱：
    - `atmosphere_sun_light_index`
@@ -257,15 +278,17 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 
 ## 7. 風險
 
+- **下一輪（這一輪刻意沒做）**：天氣場烘成貼圖（省每點約 30 次天氣圖讀取，但面板即時調雲、風吹天氣圖要重烘，解析度與精度可能變差，違反「只能變好」的風險要先量再決定）；島嶼改 Nanite 靜態網格（見 `ue/Source/AzrWeather/README.md`）。
+
 - **效能**：
   - 每個取樣點大約讀 30 次天氣圖（h2 的雲塔、breakup、低積雲都要讀），還有 3D 形狀、細節和亂流圖。
   - 讀不回保守密度時，天氣要算兩次。
-  - 網頁的 300 km 追蹤距離放到 UE，取樣數可能不夠或太貴，要在 ROG 上量。
+  - 網頁的 300 km 追蹤距離放到 UE，取樣數可能不夠或太貴，要在 ROG 上量。HUD 與面板有 GPU 時間與成本估計，超過警告值變紅字；**照導演規則只警告、不自動降畫質**。
   - 量效能要照 CLAUDE.md 第 3 節（獨占、全螢幕）。
 - **條紋（banding）**：UE 的取樣步長和抖動跟網頁不同，雲邊可能出現層狀條紋。要調的是 `View Sample Count Scale`、`r.VolumetricCloud.*`，不改密度。
-- **球殼切雲**：見第 3 節。導演程式沒加餘裕前，遠處的卷雲和塔頂會被切平。
+- **球殼切雲**：見第 3 節，已加餘裕並和 C++ 對齊；實際遠方有沒有被切未實測。
 - **畫質可能比網頁差的地方**：
-  - 多重散射八度 2 對上網頁的 8，雲的亮部可能比較暗、比較平。
+  - 多重散射八度 2 對上網頁的 8：已用擬合把總能量拉到 ±7.3% 內，但各角度的分佈仍不同，雲的亮部可能比較平。
   - 雲邊在低精度過濾下可能出現階梯。
   - 這兩項都要在 ROG 上和網頁版並排看。違反「不能變差」時，要先回報導演。
 - **天氣圖格子的直線切口**：網頁原本就有，見第 5 節。

@@ -7,13 +7,18 @@
   貼圖資料夾不是 D:/azr_store/ue_import/clouds 時：設環境變數 AZR_CLOUD_TEX_DIR=<資料夾>（或在 -script="... <資料夾>" 後面加參數）
   也可以在編輯器的 Python 主控台執行同一個檔案。之後再跑 build_ground_content.py（海面、島嶼會放進這裡建的關卡）。
 
+執行順序（一定要照這個順序）：
+  1. 編譯 AzrWeather、AzrWeatherShaders 模組（ROG Build.bat）
+  2. build_weather_content.py（這個檔）：貼圖、MPC（含海面腳本要用的 Ocean* 參數，見 EXTRA_MPC_*）、雲材質、關卡
+  3. build_ground_content.py：海面、島材質，放海與島。MPC 這時已經有它要的參數，不會再改 MPC，所以雲材質不會被重新編譯
+
 做的事（重跑安全 / idempotent）：
   1. /Game/AzrWeather/Textures/Clouds：匯入 4 張圖（重跑時覆蓋），設成線性、不壓縮失真的格式
   2. VT_AzrCloudShape（128³）、VT_AzrCloudShapeDetail（32³）：VolumeTexture，從切片圖建（Source2DTexture＋切片大小）
   3. /Game/AzrWeather/MPC_AzrWeather：沒有就建；照 ue/Config/AzrWeather_MPC.json（參數總表產生的清單，含 Sky*／Sun*／Moon*／
      Fog*／Cloud*／Ocean*／Post*）補上缺的純量與向量（已存在的不動、不刪）。其他人要加的參數：寫進總表（會進 json），
      或加在下面 EXTRA_MPC_SCALARS／EXTRA_MPC_VECTORS
-  4. /Game/AzrWeather/Materials/M_AzrCloud：Volume domain、Additive、三個 Custom 節點（保守密度、消光、反照率）
+  4. /Game/AzrWeather/Materials/M_AzrCloud：Volume domain、Additive、兩個 Custom 節點（保守密度；介質＝消光＋附加輸出反照率、AO），附加輸出接不上時加一個不含 powder 的反照率節點
      #include /Project/AzrWeather/AzrCloud.ush（ue/Shaders/AzrCloud.ush；AzrWeather 模組啟動時對應虛擬路徑）；整張圖每次重建
   5. /Game/AzrWeather/Maps/WeatherLab：沒有就建空白關卡；確保有 SkyAtmosphere、太陽（大氣光 0）、月亮（大氣光 1）、
      SkyLight（即時擷取）、ExponentialHeightFog（體積霧）、VolumetricCloud（M_AzrCloud）、無邊界 PostProcessVolume、
@@ -23,6 +28,7 @@
 未實測：整個腳本還沒在 UE 5.9 跑過（雲端沒有 UE）。不確定的 API 都有防護，失敗會印「【失敗】/ FAILED」並繼續；
   最後印出失敗清單。不確定的地方見 ue/Shaders/README.md「未實測與不確定的 UE API」。
 """
+import ast
 import json
 import math
 import os
@@ -45,9 +51,31 @@ AT = unreal.AssetToolsHelpers.get_asset_tools()
 ALWAYS = getattr(unreal, "PropertyAccessChangeNotifyMode", None)
 FAILS = []
 
-# 其他人要補進 MPC、但總表（ue/Config/AzrWeather_MPC.json）還沒有的參數：(名稱, 預設值)。雲這邊目前沒有
-EXTRA_MPC_SCALARS = []
-EXTRA_MPC_VECTORS = []      # (名稱, (r, g, b, a))
+# 其他人要補進 MPC、但總表（ue/Config/AzrWeather_MPC.json）還沒有的參數：(名稱, 預設值)。
+#   海面腳本 build_ground_content.py 的 OCEAN_SCALARS／OCEAN_VECTORS 在這裡先補（從那個檔直接讀，不手抄）：
+#   MPC 在建雲材質之前就有全部參數，之後跑海面腳本時不會再改 MPC → 雲材質不會因為 MPC 變動被重新編譯
+def _ground_mpc_lists():
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        return [], []
+    path = os.path.join(here, "build_ground_content.py")
+    try:
+        tree = ast.parse(open(path, encoding="utf-8").read())
+    except Exception:
+        return [], []
+    got = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and node.targets[0].id in ("OCEAN_SCALARS", "OCEAN_VECTORS"):
+            try:
+                got[node.targets[0].id] = ast.literal_eval(node.value)
+            except Exception:
+                pass
+    return list(got.get("OCEAN_SCALARS", [])), list(got.get("OCEAN_VECTORS", []))
+
+
+EXTRA_MPC_SCALARS, EXTRA_MPC_VECTORS = _ground_mpc_lists()      # 向量：(名稱, (r, g, b, a))
 
 # 雲材質讀的 MPC 純量 → AzrCloud.ush 的 AzrCloudParams 欄位（HLSL 運算式；左邊同時是 Custom 節點的輸入名稱）
 #   名稱來自 ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h（FM 旗標）與 AzrWeatherMpc.h（導演程式算出來的）
@@ -78,8 +106,12 @@ CLOUD_MPC_FIELDS = [
     ("CloudTurbulence", "P.TurbDisp = CloudTurbulence;"),
     ("CloudScattering", "P.Scattering = CloudScattering;"),
     ("CloudAbsorption", "P.Absorption = CloudAbsorption;"),
+    ("CloudPowder", "P.PowderScale = CloudPowder;"),                  # 網頁 powderScale（powderExponent 150 固定）
+    ("CloudSkyLight", "P.SkyLightK = CloudSkyLight * 1.36;"),         # 網頁 skyLightScale＝skyLight × 1.36（VolumetricSky.ts）
     ("CloudWindOffsetXM", ""),      # 下面 AzrCloud_ApplyWind 用（UE +X＝北）
     ("CloudWindOffsetYM", ""),      # （UE +Y＝東）
+    ("CloudNoiseShiftXM", ""),      # 同一段風位移、以 5,000 m 折回（3D 雜訊用）
+    ("CloudNoiseShiftYM", ""),
     ("CloudTimeSec", ""),
     ("CloudSeed", ""),
 ]
@@ -89,11 +121,17 @@ CLOUD_NOISE_ADVECT = 1.0
 CLOUD_EXTINCTION_SCALE = 1.0
 
 # Volumetric Advanced Output 的固定值（網頁版：scatterAnisotropy1 0.84、2 −0.25、mix 0.58；GROUND_BOUNCE 開）【提案：光線最後由導演調】
+#   多重散射：網頁 8 階（每階貢獻、遮蔽、相位都 ×0.5，takram clouds.frag approximateMultipleScattering），UE 最多 2 階額外（共 3 項）。
+#   UE 的三項用 tools/ue/cloud_ms_fit.py 擬合網頁 8 項在光學深度 5～40 的能量曲線：貢獻 0.38、遮蔽 0.204（最大相對誤差 7.3%、RMS 5.4%）【提案，未實測】。
+#   面板可調（MPC CloudMsContribution／CloudMsOcclusion／CloudMsEccentricity 接到節點的輸入）；接不上時用下面的 const 值
 VAO_SETTINGS = [
     ("const_phase_g", 0.84),
     ("const_phase_g2", -0.25),
     ("const_phase_blend", 0.58),
     ("multi_scattering_approximation_octave_count", 2),      # UE 最多 2（網頁 8 個八度）
+    ("const_multi_scattering_contribution", 0.38),
+    ("const_multi_scattering_occlusion", 0.204),
+    ("const_multi_scattering_eccentricity", 0.5),
     ("ray_march_volume_shadow", True),
     ("ground_contribution", True),
     ("gray_scale_material", True),      # 雲的參數只有灰階（消光、反照率），光照仍是彩色
@@ -103,8 +141,9 @@ VAO_SETTINGS = [
 #   平面世界：雲的高度用世界 Z，但 UE 的雲層是繞著星球的球殼，距離 d 處平面上高度 h 的點在球殼裡的高度是 h＋d²／2R。
 #   雲層頂要多留 d²／2R 才不會把遠處雲頂切掉【提案】d＝200 km → 3.1 km（見 README「平面與 UE 的球殼」）
 EARTH_R_KM = 6360.0
-FLAT_MARGIN_DIST_KM = 200.0
-CLOUD_TRACING_MAX_KM = 300.0      # 網頁 maxRayDistance 300 km【提案】
+CLOUD_TRACING_MAX_KM = 300.0      # 網頁 maxRayDistance 300 km
+FLAT_MARGIN_DIST_KM = CLOUD_TRACING_MAX_KM      # 和導演程式 CloudLayerExtent 相同：d＝追蹤距離 → 300²／(2×6360)＝7.08 km
+CLOUD_SHADOW_TRACING_KM = 50.0    # 【提案】和總表 CloudShadowTracingKm 預設相同
 
 
 def log(msg):
@@ -191,17 +230,15 @@ def set_texture_settings(tex, gray, mips):
         enum("TextureMipGenSettings", "TMGS_NO_MIPMAPS", "TMGS_NoMipmaps")
     if mg is not None:
         setp(tex, "mip_gen_settings", mg)
-    flt = enum("TextureFilter", "TF_TRILINEAR", "TF_Trilinear") if mips else enum("TextureFilter", "TF_BILINEAR", "TF_Bilinear")
-    if flt is not None:
-        setp(tex, "filter", flt)
     wrap = enum("TextureAddress", "TA_WRAP", "TA_Wrap")
-    for prop in ("address_x", "address_y", "address_mode"):
+    for prop in ("address_x", "address_y", "address_z", "address_mode"):
         try:
             tex.get_editor_property(prop)
         except Exception:
             continue
         setp(tex, prop, wrap)
-    for prop, val in (("never_stream", True), ("lod_group", enum("TextureGroup", "TEXTUREGROUP_EFFECTS_NOT_FILTERED", "TEXTUREGROUP_EffectsNotFiltered"))):
+    # 貼圖群組用 Effects（有過濾）：原本的 EffectsNotFiltered 預設是點取樣（point），群組沒被覆寫時天氣圖與雜訊會變成一格一格的
+    for prop, val in (("never_stream", True), ("lod_group", enum("TextureGroup", "TEXTUREGROUP_EFFECTS", "TEXTUREGROUP_Effects"))):
         if val is None:
             continue
         try:
@@ -209,6 +246,17 @@ def set_texture_settings(tex, gray, mips):
         except Exception:
             continue
         setp(tex, prop, val)
+    # 過濾方式明確指定（不跟群組）：有 mip 的 2D 圖三線性、體積貼圖（無 mip）雙線性＝3D 線性內插（和網頁 WebGL LINEAR 相同）
+    flt = enum("TextureFilter", "TF_TRILINEAR", "TF_Trilinear") if mips else enum("TextureFilter", "TF_BILINEAR", "TF_Bilinear")
+    if flt is not None:
+        setp(tex, "filter", flt)
+        try:
+            if tex.get_editor_property("filter") != flt:
+                fail("%s 的過濾方式設不上去 / filter not applied" % tex.get_name())
+        except Exception:
+            pass
+    else:
+        fail("找不到 TextureFilter 列舉：%s 的過濾方式沒設 / filter enum missing" % tex.get_name())
     EAL.save_loaded_asset(tex)
 
 
@@ -279,8 +327,7 @@ def ensure_mpc():
         fail("建不出 / cannot create " + MPC_PATH)
         return None
     man, mpath = mpc_manifest()
-    want_s = list(EXTRA_MPC_SCALARS)
-    want_v = list(EXTRA_MPC_VECTORS)
+    want_s, want_v = [], []
     if man is None:
         fail("找不到 ue/Config/AzrWeather_MPC.json：只補雲材質要用的參數 / manifest missing, adding cloud params only")
         want_s += [(n, 0.0) for n, _ in CLOUD_MPC_FIELDS]
@@ -288,6 +335,11 @@ def ensure_mpc():
         log("MPC 清單 / manifest: " + mpath)
         want_s += [(s["name"], float(s.get("default", 0.0))) for s in man.get("scalars", [])]
         want_v += [(v["name"], tuple(v.get("default", (0.0, 0.0, 0.0, 0.0)))) for v in man.get("vectors", [])]
+    # 總表優先（同名時用總表的預設值），再補海面腳本要的
+    if not EXTRA_MPC_SCALARS and not EXTRA_MPC_VECTORS:
+        fail("讀不到 build_ground_content.py 的 OCEAN_SCALARS／OCEAN_VECTORS：之後跑海面腳本會改 MPC、雲材質會重新編譯 / ocean MPC lists missing")
+    want_s += list(EXTRA_MPC_SCALARS)
+    want_v += list(EXTRA_MPC_VECTORS)
     scal = list(mpc.get_editor_property("scalar_parameters"))
     vec = list(mpc.get_editor_property("vector_parameters"))
     have_s = set(str(p.get_editor_property("parameter_name")) for p in scal)
@@ -386,7 +438,7 @@ def params_code():
     lines = ["AzrCloudParams P = AzrCloud_DefaultParams();"]
     lines += [c for _, c in CLOUD_MPC_FIELDS if c]
     lines.append("P.ExtinctionScale = %r;" % CLOUD_EXTINCTION_SCALE)
-    lines.append("P = AzrCloud_ApplyWind(P, CloudWindOffsetYM, CloudWindOffsetXM, CloudTimeSec, CloudSeed, %r);" % CLOUD_NOISE_ADVECT)
+    lines.append("P = AzrCloud_ApplyWind(P, CloudWindOffsetYM, CloudWindOffsetXM, CloudNoiseShiftYM, CloudNoiseShiftXM, CloudTimeSec, CloudSeed, %r);" % CLOUD_NOISE_ADVECT)
     return "\n".join(lines) + "\n"
 
 
@@ -405,22 +457,26 @@ def build_cloud_material(mpc, tex):
     setp(mat, "shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     g = Graph(mat, mpc)
     F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
-    F4 = unreal.CustomMaterialOutputType.CMOT_FLOAT4
+    F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
+    # 大世界座標（LWC）：「世界座標 − 鏡頭」在材質圖裡（LWC 精度）先相減，Custom 節點只收一般 float（RelCm、CamCm）
     wp = g.node(unreal.MaterialExpressionWorldPosition, -1900)
     cam = g.node(unreal.MaterialExpressionCameraPositionWS, -1900)
-    common = [("WorldPosCm", wp), ("CameraPosCm", cam)] + [(n, g.param(n)) for n, _ in CLOUD_MPC_FIELDS]
+    rel = g.node(unreal.MaterialExpressionSubtract, -1750)
+    g.connect(wp, "", rel, "A")
+    g.connect(cam, "", rel, "B")
+    common = [("RelCm", rel), ("CamCm", cam)] + [(n, g.param(n)) for n, _ in CLOUD_MPC_FIELDS]
     tw = g.texobj(tex.get("weather"))
     pc = params_code()
 
-    # 保守密度：天氣圖決定的粗密度（x＞0 才算主材質）
+    # 保守密度（float3）：天氣圖決定的粗密度（x＞0 才算主材質）
     cd = g.custom("Azr 雲：保守密度 / conservative density",
-                  pc + "return AzrCloud_UE_ConservativeDensity(P, WorldPosCm, CameraPosCm, AzrWeatherTex, AzrWeatherTexSampler);",
-                  common + [("AzrWeatherTex", tw)], F4)
+                  pc + "return AzrCloud_UE_ConservativeDensity(P, RelCm, CamCm, AzrWeatherTex, AzrWeatherTexSampler);",
+                  common + [("AzrWeatherTex", tw)], F3)
     vao_cls = getattr(unreal, "MaterialExpressionVolumetricAdvancedMaterialOutput", None)
     vai_cls = getattr(unreal, "MaterialExpressionVolumetricAdvancedMaterialInput", None)
     use_cd = False
     if vao_cls is None:
-        fail("找不到 Volumetric Advanced Output 節點類別：保守密度與相位設定沒接 / VAO class missing")
+        fail("找不到 Volumetric Advanced Output 節點類別：保守密度與相位、多重散射設定沒接 / VAO class missing")
     else:
         vao = g.node(vao_cls, -200, 400)
         for k, v in VAO_SETTINGS:
@@ -431,27 +487,56 @@ def build_cloud_material(mpc, tex):
                 continue
             setp(vao, k, v)
         use_cd = g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
+        # 多重散射三個值接 MPC（面板可調）；接不上就用上面的 const
+        for mpc_name, pins in (("CloudMsContribution", ["MultiScatteringContribution", "Multi Scattering Contribution"]),
+                               ("CloudMsOcclusion", ["MultiScatteringOcclusion", "Multi Scattering Occlusion"]),
+                               ("CloudMsEccentricity", ["MultiScatteringEccentricity", "Multi Scattering Eccentricity"])):
+            g.connect(g.param(mpc_name), "", vao, pins)
     media_inputs = common + [("AzrWeatherTex", tw), ("AzrShapeTex", g.texobj(tex.get("shape"))),
                              ("AzrDetailTex", g.texobj(tex.get("detail"))), ("AzrTurbTex", g.texobj(tex.get("turb")))]
-    cd_arg = "float4(0.0, 0.0, 0.0, 0.0)"
+    cd_arg = "float3(0.0, 0.0, 0.0)"
     if use_cd and vai_cls is not None:
         vai = g.node(vai_cls, -1900)
         media_inputs.append(("AzrCD", vai))
-        cd_arg = "AzrCD"
+        cd_arg = "AzrCD.xyz"
     else:
         use_cd = False
         fail("讀不回保守密度（沒有 Volumetric Advanced Input）：消光節點改成整個天氣重算（結果相同、較慢）/ recomputing weather")
-    ext = g.custom("Azr 雲：消光 / extinction",
-                   pc + "return AzrCloud_UE_Extinction(P, WorldPosCm, CameraPosCm, %s, %s, AzrWeatherTex, AzrWeatherTexSampler, "
-                        "AzrShapeTex, AzrShapeTexSampler, AzrDetailTex, AzrDetailTexSampler, AzrTurbTex, AzrTurbTexSampler);"
+    # 介質節點：回傳消光；附加輸出 AzrAlbedo（反照率，含 powder）、AzrAO（天光，網頁 skyGradient）
+    ext = g.custom("Azr 雲：消光＋反照率＋天光 / extinction, albedo, sky AO",
+                   pc + "AzrCloudUEOut O = AzrCloud_UE_Media(P, RelCm, CamCm, %s, %s, AzrWeatherTex, AzrWeatherTexSampler, "
+                        "AzrShapeTex, AzrShapeTexSampler, AzrDetailTex, AzrDetailTexSampler, AzrTurbTex, AzrTurbTexSampler);\n"
+                        "AzrAlbedo = O.Albedo;\nAzrAO = O.AO;\nreturn O.Extinction;"
                    % (cd_arg, "1.0" if use_cd else "0.0"),
                    media_inputs, F1)
-    # Volume domain：Extinction 用的是 Subsurface Color 那一格（MP_SUBSURFACE_COLOR），Albedo＝Base Color
+    extra_ok = False
+    co_cls = getattr(unreal, "CustomOutput", None)
+    if co_cls is not None:
+        outs = []
+        for n in ("AzrAlbedo", "AzrAO"):
+            o = co_cls()
+            try:
+                o.set_editor_property("output_name", n)
+                o.set_editor_property("output_type", F1)
+                outs.append(o)
+            except Exception as e:
+                fail("Custom 節點附加輸出設不了（%s）/ cannot set additional output" % e)
+        extra_ok = len(outs) == 2 and setp(ext, "additional_outputs", outs)
+    else:
+        fail("找不到 unreal.CustomOutput：Custom 節點沒有附加輸出 / no CustomOutput class")
+    # Volume domain：Extinction 用的是 Subsurface Color 那一格（MP_SUBSURFACE_COLOR），Albedo＝Base Color、天光＝Ambient Occlusion
     g.prop(ext, unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    alb = g.custom("Azr 雲：反照率 / albedo",
-                   "AzrCloudParams P = AzrCloud_DefaultParams();\nP.Scattering = CloudScattering;\nP.Absorption = CloudAbsorption;\nreturn AzrCloud_UE_Albedo(P);",
-                   [("CloudScattering", g.param("CloudScattering")), ("CloudAbsorption", g.param("CloudAbsorption"))], F1)
-    g.prop(alb, unreal.MaterialProperty.MP_BASE_COLOR)
+    if extra_ok and MEL.connect_material_property(ext, "AzrAlbedo", unreal.MaterialProperty.MP_BASE_COLOR) \
+            and MEL.connect_material_property(ext, "AzrAO", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION):
+        log("反照率（含 powder）與天光 AO 從介質節點接出 / albedo with powder and sky AO connected")
+    else:
+        # 退路：反照率＝散射 ÷ 消光（沒有 powder）、天光不接（UE 預設 AO＝1，天光比網頁亮）。這兩項和網頁不同，要回報
+        fail("介質節點的附加輸出接不上：反照率改成沒有 powder 的固定值、天光 AO 沒接（和網頁不同）/ albedo without powder, no sky AO")
+        ext.set_editor_property("code", ext.get_editor_property("code").replace("AzrAlbedo = O.Albedo;\nAzrAO = O.AO;\n", ""))
+        alb = g.custom("Azr 雲：反照率（沒有 powder 的退路）/ albedo fallback",
+                       "return CloudScattering / max(CloudScattering + CloudAbsorption, 1e-6);",
+                       [("CloudScattering", g.param("CloudScattering")), ("CloudAbsorption", g.param("CloudAbsorption"))], F1)
+        g.prop(alb, unreal.MaterialProperty.MP_BASE_COLOR)
     try:
         MEL.layout_material_expressions(mat)
     except Exception:
@@ -550,6 +635,15 @@ def build_level(cloud_mat):
             pass
 
     sky = find(unreal.SkyAtmosphere) or spawn(unreal.SkyAtmosphere, "AzrSkyAtmosphere")
+    # 星球中心在元件位置：元件放在 (0, 0, −R)，星球頂端＝世界原點的海平面；執行時導演每格把它移到鏡頭正下方（見 ue/Source/AzrWeather/README.md）
+    if sky is not None:
+        make_movable(sky)
+        tm = enum("SkyAtmosphereTransformMode", "PLANET_CENTER_AT_COMPONENT_TRANSFORM", "PlanetCenterAtComponentTransform")
+        try_set(comp_of(sky, "SkyAtmosphereComponent"), [("transform_mode", tm)], "大氣 / sky atmosphere")
+        try:
+            sky.set_actor_location(unreal.Vector(0.0, 0.0, -EARTH_R_KM * 100000.0), False, False)
+        except Exception as e:
+            fail("大氣的位置設不了（%s）/ cannot place sky atmosphere" % e)
     # 太陽（大氣光 0）、月亮（大氣光 1）。方向由 AAzrWeatherDirector 每格算；這裡只是初始值（預覽器 13:00 的大概方向）
     sun = find(unreal.DirectionalLight, "AzrSun") or spawn(unreal.DirectionalLight, "AzrSun", (0, 0, 1000), (-60, 180, 0), "AzrSun")
     moon = find(unreal.DirectionalLight, "AzrMoon") or spawn(unreal.DirectionalLight, "AzrMoon", (0, 0, 1000), (30, 0, 0), "AzrMoon")
@@ -572,9 +666,14 @@ def build_level(cloud_mat):
     cloud = find(unreal.VolumetricCloud) or spawn(unreal.VolumetricCloud, "AzrVolumetricCloud")
     if cloud is not None:
         bottom, height = layer_extent_km()
+        g_alb = 0.3 * 0.45      # 網頁地面反照率 0.3 × groundBounce 0.45（導演程式每格依 CloudGroundBounce 覆寫）【提案】
+        g_srgb = int(round(255.0 * (12.92 * g_alb if g_alb <= 0.0031308 else 1.055 * g_alb ** (1 / 2.4) - 0.055)))
         try_set(comp_of(cloud, "VolumetricCloudComponent"), [
             ("material", cloud_mat), ("layer_bottom_altitude", bottom), ("layer_height", height),
-            ("tracing_max_distance", CLOUD_TRACING_MAX_KM), ("tracing_start_max_distance", 350.0)], "體積雲 / volumetric cloud")
+            ("tracing_max_distance", CLOUD_TRACING_MAX_KM), ("tracing_start_max_distance", 350.0),
+            ("shadow_tracing_distance", CLOUD_SHADOW_TRACING_KM),
+            ("use_per_sample_atmospheric_light_transmittance", True),      # 日落時雲塔頂紅、雲底暗（網頁每一步依高度查日光）
+            ("ground_albedo", unreal.Color(g_srgb, g_srgb, g_srgb, 255))], "體積雲 / volumetric cloud")
         log("雲層 / cloud layer：下界 %.3f km、厚 %.3f km（含平面餘裕 %.2f km）" % (bottom, height, FLAT_MARGIN_DIST_KM ** 2 / (2 * EARTH_R_KM)))
     ppv = find(unreal.PostProcessVolume) or spawn(unreal.PostProcessVolume, "AzrPostProcess")
     if ppv is not None:

@@ -129,10 +129,31 @@ private:
 
 /**
  * UE Volumetric Cloud 只有一層：下界＝最低雲底（雲最低、一般雲底取低者）再往下 1,500 m（至少 150 m）——網頁 cloudLowerEdge 的做法，
- *   雲底漸變整段都在層內、不會被切平；上界＝雲塔、高積雲頂、卷雲頂（量 > 0 才算）取最高，再加 300 m 餘裕【提案】。單位 km。
+ *   雲底漸變整段都在層內、不會被切平；上界＝雲塔、高積雲頂、卷雲頂（量 > 0 才算）取最高，再加 300 m 餘裕【提案】，
+ *   再加平面世界放進 UE 球殼的餘裕 d²／2R（d＝CloudTracingMaxKm、R＝SkyAtmosphere 的星球半徑 bottomRadiusKm）：
+ *   水平距離 d、平面高度 h 的點在球殼裡的高度是 h＋d²／2R，不加的話遠處的卷雲、塔頂會被切平。單位 km。
  */
-struct CloudLayerKm { double bottomKm = 0, heightKm = 0; };
-CloudLayerKm CloudLayerExtent(const Params& p);
+struct CloudLayerKm { double bottomKm = 0, heightKm = 0, flatMarginKm = 0; };
+constexpr double kDefaultPlanetRadiusKm = 6360.0;      // UE SkyAtmosphere 預設 BottomRadius
+CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm = kDefaultPlanetRadiusKm);
+
+/** 3D 雲雜訊的共同週期（m）：形狀 1/2e-4＝5,000 m、細節 1/0.006＝166.7 m（×30＝5,000 m）。和 AzrCloud.ush 的 AZR_NOISE_PERIOD_M 相同 */
+constexpr double kCloudNoisePeriodM = 5000.0;
+/** 雲的演變時鐘週期（秒）：演變位移 0.4 m/s（AzrCloud_ApplyWind）× 12,500 s ＝ 5,000 m＝雜訊週期 */
+constexpr double kCloudEvolutionPeriodSec = 12500.0;
+/** 折回到 [0, period)（period > 0）。折回前後雲的樣子完全相同（tools/ue/cloud_parity_test 驗證） */
+double WrapPeriod(double v, double period);
+
+/**
+ * 雲的 GPU 成本估計（相對於預設值＝1）【提案：粗略模型，未在 ROG 量過】：
+ *   畫面取樣倍率 ×（0.5＋0.5×陰影取樣倍率×陰影追蹤距離／50 km）× 追蹤距離／300 km 的 0.5 次方。
+ *   只拿來在面板上提醒（不會自動降任何設定）。
+ */
+double CloudCostEstimate(const Params& p);
+/** 成本估計超過這個倍數就在面板與左上顯示警告【提案】 */
+constexpr double kCloudCostWarn = 3.0;
+/** GPU 一格超過這個毫秒數就顯示「接近顯示卡逾時」警告【提案】（Windows TDR 預設 2 秒） */
+constexpr double kGpuFrameWarnMs = 250.0;
 
 constexpr double kFt = 0.3048;      // 1 ft＝0.3048 m
 

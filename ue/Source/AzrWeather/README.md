@@ -22,12 +22,17 @@
 - **AAzrWeatherDirector**（天氣導演）：持有 A、B 兩組參數；每格：時間流動 → 天氣轉換內插 → 算日月位置 → 套到場景 → 寫 MPC。
   - 找關卡裡現有的 Sky Atmosphere、Directional Light（標籤 `AzrSun`／`AzrMoon`；沒標籤時第一盞當太陽、第二盞當月亮）、Sky Light、Exponential Height Fog、Volumetric Cloud、Post Process Volume（無邊界的那個）；沒有就自己生成。
   - 太陽：Atmosphere Sun Light index 0；月亮：index 1，照度 = 月光照度 × 月亮受光比例。日月在地平線下 10° 以下關燈【提案】（大氣透射本來就是 0，只省陰影計算）。
-  - Sky Light 開即時擷取（天空＋雲）。霧含體積霧。體積雲：層的上下界由 `CloudLayerExtent` 算（見參數表下方），取樣品質由面板控制。
+  - Sky Light 開即時擷取（天空＋雲）。霧含體積霧。體積雲：層的上下界由 `CloudLayerExtent` 算（見參數表下方），取樣品質由面板控制；開「逐樣本大氣透射」（`SetbUsePerSampleAtmosphericLightTransmittance(true)`：雲塔高處與低處照到的太陽顏色不同，斜陽時才對）；地面反照率＝0.3（網頁 `GROUND_ALBEDO`）×`CloudGroundBounce`，以 sRGB 的 FColor 設給雲（`SetGroundAlbedo`）。
+  - **平地放在球形大氣裡**：Sky Atmosphere 改成「星球中心在元件位置」（`PlanetCenterAtComponentTransform`），每格把元件放在相機正下方 (相機 X, 相機 Y, −地球半徑)（移動超過 100 cm 才更新）。這樣不管飛多遠，腳下永遠是球頂、天空與地平線和原點一樣，不會飛到幾百公里外看到大氣「斜掉」。
+  - 遠景大氣透視：UE `AerialPerspectiveViewDistanceScale`＝`SkyAerial`×0.85。網頁是 mix(1, 透射, g)＋散射×g，g＝aerial×0.85；UE 是把距離乘 s；兩者一階展開相同，s＝g。光學深度大時（遠山、雨天）兩者會分開，要並排校正【提案】。（直接設 1 約是網頁 4 倍的霧，是外觀改動，要導演決定，沒做。）
+  - 月亮：太陽仰角 > 0 時月亮不投影（白天月光被日光蓋過，省一盞陰影燈的計算）；日月方向只在有變時才設（時間流動為 0 時不會每格讓虛擬陰影貼圖失效）。
+  - 曝光：`PostExposureMode` 固定時，直方圖上下限都設同一個 EV100、適應速度 20（等於鎖死）；自動時照原本範圍。
   - 後製：自動曝光（直方圖，EV100 範圍）或固定 EV100、白平衡、Bloom、鏡頭光暈、暗角、飽和度／對比／Gamma／增益、底片顆粒。
-  - 只有參數有變的元件才呼叫設定函式（避免每格重建渲染狀態）；日月方向每格更新。
+  - 只有參數有變的元件才呼叫設定函式（避免每格重建渲染狀態）；日月方向只在變了才設。
 - **AAzrDronePawn**（空拍機）：飛行邏輯逐行移植網頁 `src/render/FreeCamera.ts`（純 C++ `AzrDroneCore`）。高度 0～50,000 ft（15,240 m）；地板 = 腳下地面（往下打一條線，沒打到就是海面 0）＋2 m（網頁也是 +2 m）。相機的水平視角每格由網頁的垂直 60° 依畫面比例換算。
-- **AAzrWeatherHUD**：左上文字（Canvas＋Slate 預設字型，含中文後備字型）。
-- **SAzrWeatherPanel**（F1）：Slate 面板，從總表自動產生（新增參數只要改總表一行）。
+- **AAzrWeatherHUD**：左上文字（Canvas＋Slate 預設字型，含中文後備字型）。開場前 3 格用幾乎透明的字（alpha 0.004）把所有會出現的中文字（`Private/AzrUiText.h`：總表的名稱、單位、網頁對應、分類、選項、預設、天氣，加上面板與 HUD 固定字）在 HUD 與面板用的字級各畫一次，讓字型快取先建好，之後第一次出現的字不會卡一下。另顯示 GPU 時間、整格時間與雲的成本估計；GPU 時間 > 250 ms【提案】或成本估計 > 3【提案】時加一行紅字警告。**只警告，不自動降任何設定**（導演規則：不為效能降畫質）。
+- **SAzrWeatherPanel**（F1）：Slate 面板，從總表自動產生（新增參數只要改總表一行）。數值文字有快取（值沒變就不重排字串）；上方一行顯示雲的成本估計，超過警告值變紅。滑桿上限沒動。
+  - 成本估計（`CloudCostEstimate`，【提案】）＝畫面取樣倍數 ×（0.5＋0.5×陰影取樣倍數×陰影追蹤 km／50）×√(追蹤最遠 km／300)，預設值＝1。只是相對值，跟 ROG 實際 GPU 時間的關係未實測。
 - **AAzrShotRunner**：命令列自動截圖。
 - **AAzrWeatherGameMode**：空拍機＋HUD；開始時找或生成天氣導演；有 `-AzrShots` 時生成自動截圖。
 
@@ -76,8 +81,11 @@
 UnrealEditor.exe D:\GitHub\AzureRequiem\ue\AzureRequiem.uproject /Game/AzrWeather/Maps/WeatherLab -game -windowed -ResX=1920 -ResY=1080 -AzrShots=D:/azr_store/ue_shots/list.json -AzrShotDir=D:/azr_store/ue_shots/run1
 ```
 - `-AzrShots=` 給清單檔路徑（相對路徑從 `ue/` 算起），或 `bookmarks`（六個固定機位，晴、13:00），也可以直接給 JSON（命令列裡的引號、空白麻煩，建議用檔案）。
-- 清單格式見 `Public/Core/AzrShotList.h` 開頭的註解：每張 `name`、`pos_ft` [X 北, Y 東, 高度]、`yaw`（羅盤方位）、`pitch`（往下為負）、選填 `time`、`date`、`preset`、`cloud_time`、`settle_frames`。
-- 每張：套預設（立即）、時間停住、雲的演變時鐘固定在 `cloud_time`（預設 0，每次拍的雲一樣）、機位 → 等至少 120 格且 4 秒【提案】→ 截圖（不含 HUD、面板）→ 等檔案寫出（最多 30 秒）→ 下一張。全部拍完寫 `shots_result.json`（每張檔名與成功與否）並結束程式。
+- 清單格式見 `Public/Core/AzrShotList.h` 開頭的註解：每張 `name`、`pos_ft` [X 北, Y 東, 高度]、`yaw`（羅盤方位）、`pitch`（往下為負）、選填 `time`、`date`、`preset`、`cloud_time`、`ocean_time`（海浪時鐘，秒，預設 0）、`settle_frames`、`exposure`（`"fixed"`／`"auto"`）。清單最外層可寫 `"exposure"`（預設 `"fixed"`）與 `"max_wait_seconds"`（預設 600）。
+- 每張：套預設（立即）、時間停住、雲的演變時鐘固定在 `cloud_time`、海浪時鐘固定在 `ocean_time`（兩者預設 0，每次拍的雲和浪一樣）、曝光預設固定（`PostExposureMode`＝固定 EV100；自動曝光會因為上一張的亮度而不同，同一機位兩次拍的不一樣）、機位，並在瞬移那一格和第一個等待格各下一次 `SetGameCameraCutThisFrame`（TSR、運動模糊、自動曝光的歷史不帶到下一張）。
+- 等待：至少 `settle_frames`（預設 120 格）且 4 秒【提案】，之後還要等「著色器編譯、PSO 預快取、貼圖串流」三項都是 0，再連續 30 格都是 0【提案】才拍；最多等 `max_wait_seconds`，超時照拍但記 `wait_timed_out`。
+- 截圖（不含 HUD、面板）→ 檔案大小連續不變、而且 PNG 結尾是 `IEND` 才算寫完（最多 30 秒）→ 下一張。
+- 全部拍完寫 `shots_result.json` 並結束程式。每張記：檔名、成功與否、`bytes`、`settle_frames`、`wait_total_s`、`ready_after_s`（三項歸零花了幾秒）、`write_s`、開始等待時的 `pending_shaders`／`pending_pso`／`pending_streaming`、`wait_timed_out`、`exposure_fixed`、`ocean_time`、`cloud_time`。
 
 ## MPC_AzrWeather 參數
 
@@ -85,9 +93,9 @@ UnrealEditor.exe D:\GitHub\AzureRequiem\ue\AzureRequiem.uproject /Game/AzrWeathe
 導演每格寫入；MPC 資產裡少了哪個名稱會在記錄檔警告一次。
 
 - **純量（總表 MPC 欄打勾的，名稱＝識別名、值＝面板的值、單位照表）**：全部 `Cloud*`（主雲層、高積雲、卷雲、風、演變、種子）與 `Ocean*`。
-- **純量（導演算出來的）**：`CloudLayerBottomKm`、`CloudLayerHeightKm`（UE 雲層上下界，km）、`CloudTimeSec`（演變時鐘，秒，已乘 `CloudEvolution`）、`CloudWindOffsetXM`／`CloudWindOffsetYM`（風把天氣圖吹走的累積位移，m，X 北 Y 東）、`CloudWindSpeedMS`、`SunElevationDeg`、`SunAzimuthDeg`、`MoonElevationDeg`、`MoonAzimuthDeg`、`MoonIllumination`、`SkyNight`（0 白天～1 太陽在地平線下 12° 以下）、`SkyWeatherBlend`（天氣轉換進度）。
+- **純量（導演算出來的）**：`CloudLayerBottomKm`、`CloudLayerHeightKm`（UE 雲層上下界，km）、`CloudTimeSec`（演變時鐘，秒，已乘 `CloudEvolution`；在演變的週期 12,500 秒繞回）、`CloudWindOffsetXM`／`CloudWindOffsetYM`（風把天氣圖吹走的累積位移，m，X 北 Y 東；不繞回：天氣圖的雜湊週期約 2.8×10¹⁰ m，沒有實用的週期可繞，用 double 累加，float 到 1×10⁷ m 才差 1 m，20 kt 要吹約 6 天）、`CloudNoiseShiftXM`／`CloudNoiseShiftYM`（3D 雜訊貼圖跟風走的位移，m；在雜訊貼圖的週期 5,000 m 繞回，畫面完全相同）、`CloudWindSpeedMS`、`SunElevationDeg`、`SunAzimuthDeg`、`MoonElevationDeg`、`MoonAzimuthDeg`、`MoonIllumination`、`SkyNight`（0 白天～1 太陽在地平線下 12° 以下）、`SkyWeatherBlend`（天氣轉換進度）。
 - **向量**：`SunDirection`（指向太陽的單位向量 X 北 Y 東 Z 上，W＝仰角）、`MoonDirection`（W＝受光比例）、`CloudWindDirection`（風往哪裡吹的水平單位向量，Z＝風速 m/s）、`OceanDeepColor`。
-- 雲材質（`AzrCloud.ush`）與海面材質（`AzrOcean.ush`）另外兩位寫，名稱要和這份對齊（目前**還沒對過**）。高度一律 ft（…Ft）。
+- 雲材質（`AzrCloud.ush`）與海面材質（`AzrOcean.ush`）用的名稱由 `ue/Scripts/build_weather_content.py` 建 MPC 時一起加（先加這份清單，再加 `build_ground_content.py` 的 `EXTRA_MPC_SCALARS`／`EXTRA_MPC_VECTORS`，例如海面的 `OceanSnapDeltaCm`）；腳本執行順序見 `ue/Shaders/README.md`。高度一律 ft（…Ft）。
 - `Sun*`、`Moon*`、`Sky*`、`Fog*`、`Post*` 的面板參數直接套到 UE 元件，不進 MPC。
 
 ## 座標與單位
@@ -107,7 +115,7 @@ UnrealEditor.exe D:\GitHub\AzureRequiem\ue\AzureRequiem.uproject /Game/AzrWeathe
 「天氣」欄打勾＝天氣預設會改、換天氣時平滑轉換；「MPC」欄打勾＝每格寫進 MPC。預設值後面有【提案】的是我定的（網頁沒有對應值，或單位不同無法直接換算），等導演用面板調好再貼回。
 此表由 `weather_params_test --dump-md` 從總表產生。
 
-UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低、一般雲底取低者）往下 1,500 m（4,921 ft），至少 150 m（網頁 `cloudLowerEdge` 同一做法，雲底漸變不會被切平）；上界＝雲塔、高積雲頂（量 > 0）、卷雲頂（量 > 0）取最高，再加 300 m（984 ft）【提案】。晴天預設：150 m 到 16,302 m（約 53,480 ft）。
+UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低、一般雲底取低者）往下 1,500 m（4,921 ft），至少 150 m（網頁 `cloudLowerEdge` 同一做法，雲底漸變不會被切平）；上界＝雲塔、高積雲頂（量 > 0）、卷雲頂（量 > 0）取最高，再加 300 m（984 ft）【提案】，再加「平地補償」＝`CloudTracingMaxKm`²／(2×地球半徑)＝300²／12,720 ≈ 7.08 km（23,200 ft）：UE 的雲層是跟著地球彎的球殼，我們的地面是平的；視線往地平線走 300 km 時，球殼比平面低了這麼多，不補的話遠方雲頂會被切掉（網頁是平的，沒有這個問題）。補償隨 `CloudTracingMaxKm` 即時重算（原本寫死 7,100 m）。晴天預設：150 m 到約 23,380 m（約 76,700 ft；其中 7.08 km 是平地補償，補償帶裡沒有雲，只是讓追蹤不被切）。
 
 #### 時間
 
@@ -168,7 +176,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SkyOzone` | 臭氧吸收 | 1/km | 連續 | 0～0.01 | 0.001881 |  |  | ATM_OZ 綠 1.881e-3／km（與 UE 預設相同） |
 | `SkyAtmosphereHeight` | 大氣厚度 | km | 連續 | 1～200 | 60 |  |  | 6420−6360＝60 km |
 | `SkyMultiScatter` | 多重散射 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
-| `SkyAerial` | 遠景大氣透視 | 倍 | 連續 | 0～3 | 0.28 | ✓ |  | aerial（晴 0.28、多雲 0.42、雨 0.6）；UE 的 AerialPerspectiveViewDistanceScale，換算關係未實測 |
+| `SkyAerial` | 遠景大氣透視 | 倍 | 連續 | 0～3 | 0.28 | ✓ |  | aerial（晴 0.28、多雲 0.42、雨 0.6）＝網頁單位。導演程式換算 UE AerialPerspectiveViewDistanceScale＝值×0.85（網頁 aerialGain＝aerial×0.85，一階相同；推導見 README）【提案，未實測，要並排校正】 |
 | `SkyHeightFogContribution` | 高度霧參與大氣 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
 
 #### 霧
@@ -215,6 +223,9 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudScattering` | 散射係數 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | scattering（晴 1、雨 0.2） |
 | `CloudAbsorption` | 吸收係數（越大越灰暗） |  | 連續 | 0～1 | 0 | ✓ | ✓ | absorption 0 |
 | `CloudExposure` | 雲與天空曝光倍率 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | exp（晴 1、雨 0.7） |
+| `CloudMsContribution` | 多重散射：每階貢獻 |  | 連續 | 0～1 | 0.38【提案】 |  | ✓ | 【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%） |
+| `CloudMsOcclusion` | 多重散射：每階遮蔽 |  | 連續 | 0～1 | 0.204【提案】 |  | ✓ | 【提案】同上擬合（RMS 5.4%） |
+| `CloudMsEccentricity` | 多重散射：每階相位衰減 |  | 連續 | 0～1 | 0.5 |  | ✓ | 網頁 phase attenuation 0.5（clouds.frag approximateMultipleScattering） |
 
 #### 高積雲與卷雲
 
@@ -247,7 +258,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudReflectionSamples` | 反射取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
 | `CloudTracingMaxKm` | 最遠追蹤距離 | km | 連續 | 1～1000 | 300 |  |  | maxRayDistance 300 km |
 | `CloudTracingStartKm` | 追蹤起點最遠距離 | km | 連續 | 1～1000 | 350 |  |  | UE 預設 350 km |
-| `CloudShadowTracingKm` | 雲陰影追蹤距離 | km | 連續 | 1～100 | 15 |  |  | UE 預設 15 km |
+| `CloudShadowTracingKm` | 雲陰影追蹤距離 | km | 連續 | 1～100 | 50【提案】 |  |  | UE 預設 15 km；【提案】50 km：雲塔厚 12 km，斜陽時往太陽方向要走 40～60 km 才穿出雲層（網頁雲影圖蓋到雲層頂） |
 
 #### 天氣
 
@@ -263,7 +274,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
 |---|---|---|---|---|---|---|---|---|
 | `OceanWaveHeightM` | 浪高 | m | 連續 | 0～15 | 1【提案】 | ✓ | ✓ | 【提案】 |
-| `OceanWaveLengthM` | 波長 | m | 連續 | 1～500 | 60【提案】 | ✓ | ✓ | 【提案】 |
+| `OceanWaveLengthM` | 最長波的波長 | m | 連續 | 1～500 | 263【提案】 | ✓ | ✓ | 網頁版最長波 263 m |
 | `OceanWaveDir` | 浪的方向（從哪裡來） | ° | 角度 | 0～360 | 270【提案】 | ✓ | ✓ | 【提案】同風向 |
 | `OceanChoppiness` | 浪的尖銳度 |  | 連續 | 0～2 | 0.6【提案】 | ✓ | ✓ | 【提案】 |
 | `OceanRoughness` | 海面粗糙度 |  | 連續 | 0～1 | 0.05【提案】 |  | ✓ | 【提案】 |
@@ -306,7 +317,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
   - 月亮書上例題 47.a：黃經、黃緯誤差 < 1e-6°，距離誤差 0.015 km；視赤經赤緯誤差 < 4e-5°；受光比例 0.67857（書 0.6786）。
   - 不確定：time.now 的月出一律比這裡晚 1～2 分、月落早 1.5～2.5 分（整個 12 月都是，系統性，約月亮 0.3° 的高度差），推測是月出定義不同（月心或月面上緣、折射值），網站沒寫定義，無法確認；測試容許 ±3 分。
 - `weather_drone_test`：33 項全過（速度段、沿視線飛、手把水平飛、升降 0.7 倍、Shift ×4、放開懸停、V 只在按下那一刻換段、方向鍵轉向與網頁離散公式誤差 3e-14°、滑鼠係數、地板＋2 m、50,000 ft 上限、死區、視角換算、書籤）。期望值是從網頁公式手算，**沒有和網頁逐格比對**（網頁 FreeCamera 依賴 three 與地形）。
-- `weather_params_test`：113 項全過（總表自我檢查、預設＝網頁值、夾範圍、內插含角度最短弧、JSON 往返逐位元相同（含全部 17 個內建預設）、JSON 容錯、內建預設對照網頁數值、只換天氣欄位、時間跨日跨月跨年與閏年、天氣轉換與轉換中改目標、雲層上下界、MPC 名稱前綴與唯一、`AzrWeather_MPC.json` 和程式一致、截圖清單解析）。
+- `weather_params_test`：126 項全過（總表自我檢查、預設＝網頁值、夾範圍、內插含角度最短弧、JSON 往返逐位元相同（含全部 17 個內建預設）、JSON 容錯、內建預設對照網頁數值、只換天氣欄位、時間跨日跨月跨年與閏年、天氣轉換與轉換中改目標、雲層上下界（含平地補償 300²／12,720 km）、雜訊位移與時間的週期繞回、成本估計、MPC 名稱前綴與唯一、`AzrWeather_MPC.json` 和程式一致、截圖清單解析（含 `exposure`、`ocean_time`、`max_wait_seconds`、錯的 `exposure` 會被拒絕））。
 
 ## 未實測（全部要到 ROG 驗）
 
@@ -318,9 +329,22 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - 雨、閃電：只有參數，還沒有特效（之後 Niagara）。月相只影響月光強度，月盤本身的盈虧外觀沒做（UE 的大氣日盤是整圓）。
 - 預設地圖 `WeatherLab` 和 MPC、雲材質資產由 `ue/Scripts` 產生；資產還沒建時：MPC 找不到會警告、雲用 UE 預設材質。
 - 著色器路徑拆成 `AzrWeatherShaders` 小模組是【提案】（理由見上），沒有在 UE 試過兩種做法。
+- 這一輪（審查修正）全部未實測：相機下方的星球、平地補償、逐樣本透射、地面反照率、遠景大氣 ×0.85、固定曝光、月亮白天不投影、截圖等待三項歸零與 PNG 完整檢查、HUD／面板的 GPU 警告、中文字預熱、`DefaultEngine.ini` 的 `r.VolumetricCloud.*` 設定（數值都是【提案】）。
+- 陰影追蹤 50 km、`ShadowMap.MaxResolution=2048` 等設定會讓雲的 GPU 時間變多多少未實測；照導演規則不降畫質，只在 HUD 警告。
+
+## 下一輪（這一輪刻意沒做）
+
+- **島嶼地形改 Nanite 靜態網格**（現在是 ProceduralMeshComponent）：審查認為 Nanite 的三角形與 LOD 效率會好很多，也能投虛擬陰影貼圖的細節；但要先建一條「產生靜態網格資產」的流程（編輯器腳本把地形存成 .uasset、開 Nanite、重新匯入），改動大、要在 ROG 上做，這一輪不碰。
+- **天氣場烘成貼圖**（現在每個取樣點即時算天氣圖，每點約 30 次貼圖讀取）：烘成貼圖能省很多 GPU 時間；但烘了之後面板即時調雲量、雲型、風吹天氣圖就要重烘，解析度與精度（遠方、細碎晴天積雲）也可能變差，可能違反「只能變好」；要先在 ROG 量現在的成本、比較烘前烘後畫面再決定。
 
 ## 要先查的 UE API（ROG 編譯時先看這些）
 
+- 這一輪新加、最可能出錯的：
+  - `USkyAtmosphereComponent::TransformMode`（直接改屬性＋`MarkRenderStateDirty`）、每格移動 Sky Atmosphere 元件的成本。
+  - `UVolumetricCloudComponent::SetbUsePerSampleAtmosphericLightTransmittance(bool)`、`SetGroundAlbedo(FColor)` 的簽名。
+  - `PipelineStateCache::NumActivePrecacheRequests()`、`FShaderPipelineCache::NumPrecompilesRemaining()`、`IStreamingManager::Get().GetNumWantingResources()`、`GShaderCompilingManager->GetNumRemainingJobs()`、`RHIGetGPUFrameCycles()`（Build.cs 已加 RHI）。
+  - `APlayerCameraManager::SetGameCameraCutThisFrame()`。
+  - `FCanvasTextItem` 預熱是否真的把字放進 Slate 面板用的字型快取（面板的 DPI 縮放後字級可能不同）。
 - `UDirectionalLightComponent::bCastCloudShadows`、`CloudScatteredLuminanceScale`：沒有 Blueprint 設定函式，程式直接改屬性再 `MarkRenderStateDirty()`；要確認是 public、而且改了會生效。
 - `ASkyAtmosphere` 宣告在 `Components/SkyAtmosphereComponent.h`、`AVolumetricCloud` 宣告在 `Components/VolumetricCloudComponent.h`（以為是，沒查到原始碼）。
 - `USkyLightComponent::SetRealTimeCapture(bool)`、`UVolumetricCloudComponent::SetReflectionViewSampleCountScale`、`SetShadowTracingDistance`、`USkyAtmosphereComponent::SetAerialPespectiveViewDistanceScale`（UE 拼字）、`UExponentialHeightFogComponent::SetVolumetricFogScatteringDistribution`：從 UE Python API 文件反推 C++ 名稱（Python 有 `set_…`），C++ 簽名未直接看到。

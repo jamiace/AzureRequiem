@@ -118,28 +118,34 @@ static bool webInside(float h) {
   return false;
 }
 // 網頁版的一個取樣點（＝takram 主光線步進裡的一步：沒雲就跳過、否則 sampleMedia；jitter 固定 0.5）
-struct WebOut { vec4 dens; float hf; float ext; bool any; };
+struct WebOut { vec4 dens; float hf; float ext; bool any; float scat; vec4 weight; vec4 layerHF; };
 static WebOut webPoint(float e, float n, float h, float mip) {
   WebOut o{};
   vec2 uv = uvAt(e, n);
   web::WeatherSample w = web::sampleWeather(uv, h, mip);
   o.dens = w.density; o.hf = web::gCloudHF;
   o.any = w.density.x > 1e-5f || w.density.y > 1e-5f || w.density.z > 1e-5f || w.density.w > 1e-5f;
-  if (o.any) { web::MediaSample m = web::sampleMedia(w, vec3(e, n, h), uv, mip, 0.5f); o.ext = m.extinction; }
+  o.layerHF = w.heightFraction;
+  if (o.any) { web::MediaSample m = web::sampleMedia(w, vec3(e, n, h), uv, mip, 0.5f); o.ext = m.extinction; o.scat = m.scattering; o.weight = m.weight; }
   return o;
 }
 static ue::Texture2D UW() { ue::Texture2D t; t.t = &gWeatherU; return t; }
 static ue::Texture2D UT() { ue::Texture2D t; t.t = &gTurbU; return t; }
 static ue::Texture3D US() { ue::Texture3D t; t.t = &gShapeU; return t; }
 static ue::Texture3D UD() { ue::Texture3D t; t.t = &gDetailU; return t; }
-// UE 版：材質實際的兩個 Custom 節點（保守密度 → 讀回 → 介質）。世界座標 cm：X 北、Y 東、Z 上；鏡頭放在同一點正上方 mip＝0 的距離
-static float uePoint(const ue::AzrCloudParams& P, float e, float n, float h, float mipDistM, float useCD, vec4* cdOut) {
+// UE 版：材質實際的兩個 Custom 節點（保守密度 float3 → 讀回 → 介質）。世界座標 cm：X 北、Y 東、Z 上；鏡頭放在同一點正上方 mipDistM 處。
+//   材質圖傳的是「世界 − 鏡頭」（RelCm）與鏡頭（CamCm）；這裡的數字都是整數公分、小於 2²⁴，cam + rel 在 float 裡剛好等於原本的世界座標
+static ue::AzrCloudUEOut ueMedia(const ue::AzrCloudParams& P, float e, float n, float h, float mipDistM, float useCD, vec3* cdOut) {
   vec3 wp(n * 100.0f, e * 100.0f, h * 100.0f), cam(n * 100.0f, e * 100.0f, h * 100.0f + mipDistM * 100.0f);
+  vec3 rel(wp.x - cam.x, wp.y - cam.y, wp.z - cam.z);
   sl::SamplerState s;
-  vec4 cd = ue::AzrCloud_UE_ConservativeDensity(P, wp, cam, UW(), s);
+  vec3 cd = ue::AzrCloud_UE_ConservativeDensity(P, rel, cam, UW(), s);
   if (cdOut) *cdOut = cd;
-  if (useCD > 0.5f && !(cd.x > 0.0f)) return 0.0f;      // UE：保守密度 x ≤ 0 → 不算主材質
-  return ue::AzrCloud_UE_Extinction(P, wp, cam, cd, useCD, UW(), s, US(), s, UD(), s, UT(), s);
+  if (useCD > 0.5f && !(cd.x > 0.0f)) { ue::AzrCloudUEOut z{}; return z; }      // UE：保守密度 x ≤ 0 → 不算主材質
+  return ue::AzrCloud_UE_Media(P, rel, cam, cd, useCD, UW(), s, US(), s, UD(), s, UT(), s);
+}
+static float uePoint(const ue::AzrCloudParams& P, float e, float n, float h, float mipDistM, float useCD, vec3* cdOut) {
+  return ueMedia(P, e, n, h, mipDistM, useCD, cdOut).Extinction;
 }
 
 struct Stat { double maxAbs = 0, maxRel = 0, sumAbs = 0; long n = 0, mism = 0; void add(double a, double b) {
@@ -187,7 +193,7 @@ int main(int argc, char** argv) {
     setWeb(P);
     ue::AzrCloudParams UP = ueParams(P);
     ue::AzrCloudLayers UL = ue::AzrCloud_Layers(UP);
-    Stat sD[4], sHF, sExt, sCD, sExtRe;
+    Stat sD[4], sHF, sExt, sCD, sExtRe, sPowder, sAO;
     long nIn = 0, nCloud = 0, gateMis = 0, outsideNonZero = 0, webW = 0;
     double sumW = 0, sumU = 0;
     // 格點：東西、南北 −60～+60 km（每 1.5 km），高度 0～16 km（每 150 m）
@@ -211,6 +217,15 @@ int main(int argc, char** argv) {
         bool ueAny = std::max(uw.Density.x, std::max(uw.Density.y, uw.Density.z)) > 1e-5f;
         if (ueAny != w.any) gateMis++;
         float eRe = uePoint(UP, e, n, h, MIPD[mi], 0.0f, nullptr);
+        if (w.ext > 0) {
+          // 光照的兩項（網頁 clouds.frag）：powder＝radiance *= 1 − powderScale·exp(−extinction·powderExponent)（乘在 scattering 之後）；
+          //   天光＝skyGradient＝dot(weather.heightFraction×0.5＋0.5, media.weight) × skyLightScale（VolumetricSky.ts：skyLight × 1.36）。UE：Albedo×Extinction、AO
+          ue::AzrCloudUEOut uo = ueMedia(UP, e, n, h, MIPD[mi], 1.0f, nullptr);
+          float webPowder = w.scat * (1.0f - 0.8f * std::exp(-w.ext * 150.0f));
+          sPowder.add(webPowder, uo.Albedo * uo.Extinction);
+          float g = 0; for (int c = 0; c < 4; ++c) g += (w.layerHF[c] * 0.5f + 0.5f) * w.weight[c];
+          sAO.add(std::min(1.0f, std::max(0.0f, g * 0.46f * 1.36f)), uo.AO);
+        }
         sExt.add(w.ext, eU); sExtRe.add(eU, eRe);
         sumW += w.ext; sumU += eU;
         if (w.ext > 0) nCloud++;
@@ -229,12 +244,14 @@ int main(int argc, char** argv) {
     for (int c = 0; c < 3; ++c) std::printf("  粗密度 %-6s 最大差 %.3g（相對 %.3g），不符 %ld 點\n", LN[c], sD[c].maxAbs, sD[c].maxRel, sD[c].mism);
     std::printf("  這朵雲的高度比例 最大差 %.3g，不符 %ld 點；網頁第四層密度不為 0：%ld 點\n", sHF.maxAbs, sHF.mism, webW);
     std::printf("  消光（網頁 vs UE 材質路徑）最大差 %.3g（相對 %.3g），不符 %ld 點；總和 網頁 %.6g、UE %.6g\n", sExt.maxAbs, sExt.maxRel, sExt.mism, sumW, sumU);
+    std::printf("  powder（散射×powder：網頁 vs UE 反照率×消光）最大差 %.3g，不符 %ld 點；天光 skyGradient（網頁 vs UE AO）最大差 %.3g，不符 %ld 點\n",
+      sPowder.maxAbs, sPowder.mism, sAO.maxAbs, sAO.mism);
     std::printf("  UE 保守密度讀回 vs 整個重算：最大差 %.3g，不符 %ld 點；跳過判斷不一致 %ld 點；雲層外 UE 不為 0：%ld 點\n", sExtRe.maxAbs, sExtRe.mism, gateMis, outsideNonZero);
     auto pct = [](std::vector<float> v, double q) { if (v.empty()) return 0.0f; std::sort(v.begin(), v.end()); return v[std::min(v.size() - 1, size_t(q * (v.size() - 1)))]; };
     std::printf("  有雲的柱子 網頁 %zu／UE %zu；雲底 10/50/90%% 網頁 %.0f/%.0f/%.0f ft、UE %.0f/%.0f/%.0f ft；雲頂 10/50/90/最高 網頁 %.0f/%.0f/%.0f/%.0f ft、UE %.0f/%.0f/%.0f/%.0f ft\n",
       baseFt.size(), baseFtU.size(), pct(baseFt, .1), pct(baseFt, .5), pct(baseFt, .9), pct(baseFtU, .1), pct(baseFtU, .5), pct(baseFtU, .9),
       pct(topFt, .1), pct(topFt, .5), pct(topFt, .9), pct(topFt, 1), pct(topFtU, .1), pct(topFtU, .5), pct(topFtU, .9), pct(topFtU, 1));
-    bool ok = sExt.mism == 0 && sExtRe.mism == 0 && gateMis == 0 && outsideNonZero == 0 && webW == 0 && sHF.mism == 0;
+    bool ok = sExt.mism == 0 && sExtRe.mism == 0 && sPowder.mism == 0 && sAO.mism == 0 && gateMis == 0 && outsideNonZero == 0 && webW == 0 && sHF.mism == 0;
     for (int c = 0; c < 3; ++c) ok = ok && sD[c].mism == 0;
     std::printf("  結果：%s\n", ok ? "通過" : "不通過");
     if (!ok) g_fail++;
@@ -288,9 +305,9 @@ int main(int argc, char** argv) {
   {
     const Preset& P = PRESETS[0];
     setWeb(P);
-    ue::AzrCloudParams A = ue::AzrCloud_ApplyWind(ueParams(P), 0, 0, 0, 0, 1);
-    ue::AzrCloudParams B = ue::AzrCloud_ApplyWind(ueParams(P), 25000.0f, -8000.0f, 3600.0f, 0, 1);
-    ue::AzrCloudParams C = ue::AzrCloud_ApplyWind(ueParams(P), 0, 0, 0, 17, 1);
+    ue::AzrCloudParams A = ue::AzrCloud_ApplyWind(ueParams(P), 0, 0, 0, 0, 0, 0, 1);
+    ue::AzrCloudParams B = ue::AzrCloud_ApplyWind(ueParams(P), 25000.0f, -8000.0f, 25000.0f - 5 * 5000.0f, -8000.0f + 2 * 5000.0f, 3600.0f, 0, 1);
+    ue::AzrCloudParams C = ue::AzrCloud_ApplyWind(ueParams(P), 0, 0, 0, 0, 0, 17, 1);
     Stat s0; long nan = 0; double sumW = 0, sumB = 0, sumC = 0;
     for (int j = 0; j <= 40; ++j) for (int i = 0; i <= 40; ++i) for (int k = 0; k <= 53; ++k) {
       float e = -60000.0f + 3000.0f * i, n = -60000.0f + 3000.0f * j, h = 300.0f * k + 37.0f;
@@ -302,6 +319,24 @@ int main(int argc, char** argv) {
     std::printf("\n== AzrCloud_ApplyWind：風 0／種子 0 vs 網頁 最大差 %.3g（不符 %ld 點）；NaN %ld 點；消光總和 網頁 %.4g、有風 1 小時 %.4g、種子 17 %.4g\n",
       s0.maxAbs, s0.mism, nan, sumW, sumB, sumC);
     if (s0.mism || nan) g_fail++;
+  }
+  // 雜訊位移的折回（導演程式每 5,000 m 折回 CloudNoiseShiftXM／YM）：折回前後畫面必須完全一樣（5,000 m 是 3D 雜訊的真週期）。
+  //   同時測時間：演變位移 0.4 m/s × 12,500 s ＝ 5,000 m（導演程式把 CloudTimeSec 以 12,500 s 折回）
+  {
+    const Preset& P = PRESETS[0];
+    setWeb(P);
+    const float We = 1234.0f, Wn = -777.0f;
+    ue::AzrCloudParams A = ue::AzrCloud_ApplyWind(ueParams(P), We, Wn, We, Wn, 100.0f, 0, 1);
+    ue::AzrCloudParams B = ue::AzrCloud_ApplyWind(ueParams(P), We, Wn, We + 5000.0f, Wn - 10000.0f, 100.0f + 12500.0f, 0, 1);
+    Stat sw; long n = 0;
+    for (int j = 0; j <= 30; ++j) for (int i = 0; i <= 30; ++i) for (int k = 0; k <= 53; ++k) {
+      float e = -45000.0f + 3000.0f * i, nn = -45000.0f + 3000.0f * j, h = 300.0f * k + 37.0f;
+      if (!webInside(h)) continue;
+      float a = uePoint(A, e, nn, h, 0, 1, nullptr), b = uePoint(B, e, nn, h, 0, 1, nullptr);
+      sw.add(a, b); if (a > 0) n++;
+    }
+    std::printf("\n== 雜訊位移折回 5,000 m／演變時鐘折回 12,500 s：最大差 %.3g（相對 %.3g），不符 %ld 點（有雲 %ld 點）\n", sw.maxAbs, sw.maxRel, sw.mism, n);
+    if (sw.mism || n == 0) g_fail++;
   }
   std::printf("\n%s\n", g_fail ? "== 有項目不通過" : "== 全部通過");
   return g_fail ? 1 : 0;
