@@ -247,6 +247,12 @@ def haze_nodes(g, wp, cam, camrel):
                        "return max(float3(0.0, 0.0, 0.0), i0 + i1 + i2) * View.SkyLightColor.rgb;",
                        [("Dir", sdir)], F3, include=None)
         note.append("天空色＝天光球諧（退路）")
+    # 第八輪 SkyHazeSkySource（AzrHaze.ush AzrHaze_WebSkyC）：1＝天空色改用網頁 hzC 查表（MPC SkyHazeWeb0～8，導演程式依鏡頭高度、太陽仰角算好，
+    #   和網頁同一套 Bruneton 表，第八輪 tools/ue/sky_horizon_check.py 驗過）；0＝上面的 UE 節點（和第七輪相同）
+    wins = [("SkyC", sky), ("Dir", sdir), ("SunDirection", g.param("SunDirection"))] + [("W%d" % i, g.param("SkyHazeWeb%d" % i)) for i in range(9)]
+    sky = g.custom("薄霧：天空色（網頁查表／UE 節點）",
+                   "return AzrHaze_WebSkyC(SkyC.rgb, Dir, SunDirection.xyz, W0, W1, W2, W3, W4, W5, W6, W7, W8);", wins, F3, include=HAZE_USH)
+    note.append("天空色可切網頁查表（SkyHazeSkySource）")
     ap = None
     ap_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereAerialPerspective", None)
     if ap_cls is not None:
@@ -418,8 +424,15 @@ def build_terrain(mpc):
         hz_mul, hz_add, hz_note = haze_nodes(g, wp, cam, camrel)
         g.prop(mul_node(g, lin, hz_mul), unreal.MaterialProperty.MP_BASE_COLOR)
         g.prop(mul_node(g, g.const(0.35), lum_node(g, hz_mul)), unreal.MaterialProperty.MP_SPECULAR)      # 【提案】0.35
-        g.prop(hz_add, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-        log("島薄霧：" + hz_note)
+        # 第八輪 SkyGroundNightAmbient（AzrHaze.ush AzrHaze_WebGroundAmbient）：網頁黃昏到夜裡的半球環境光（skyLight.ts sceneLights），
+        #   UE 的天光在這段幾乎是 0，島才會在日落後、月光開始前全黑。白天 MPC 是 0（網頁白天的環境光 UE 天光已經有），加 0。
+        nrm = g.node(unreal.MaterialExpressionVertexNormalWS, -1400)
+        amb = g.custom("網頁夜間環境光",
+                       "return AzrHaze_WebGroundAmbient(Base, N, Sky, Ground);",
+                       [("Base", mul_node(g, lin, hz_mul)), ("N", nrm), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))],
+                       unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=HAZE_USH)
+        g.prop(add_node(g, hz_add, amb), unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        log("島薄霧：" + hz_note + "；夜間環境光＝網頁半球光（SkyGroundNightAmbient）")
     else:
         fail("沒有 MPC：島材質沒有遠景薄霧")
         g.prop(lin, unreal.MaterialProperty.MP_BASE_COLOR)

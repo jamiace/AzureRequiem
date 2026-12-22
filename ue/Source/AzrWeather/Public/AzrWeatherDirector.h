@@ -101,9 +101,15 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
 	FSoftObjectPath NightSkyMaterialPath;
 
+	/** 第八輪：月光雲影的 Light Function 材質（MoonCloudShadow 開、網頁月光有雲影時掛在月光上）；DefaultGame.ini MoonCloudShadowMaterialPath= */
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath MoonCloudShadowMaterialPath;
+
 private:
 	/** 第七輪：網頁夜空球（跟著鏡頭、Is Sky 材質）。夜晚程度 ≤ 1e-3 或 SkyNightDome 關時隱藏 */
 	void UpdateNightDome();
+	/** 第八輪：月光雲影（Light Function）。MoonCloudShadowK > 0 才掛材質，其他時候拿掉（白天、沒有月光時和第七輪相同） */
+	void UpdateMoonCloudShadow(double ShadowK);
 	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
 	void ApplySunDependent(bool bForce);
 	void FindOrCreateSceneActors();
@@ -126,6 +132,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebTonemapMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebHazeMat;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
 
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;
@@ -164,4 +171,8 @@ private:
 	// 第七輪：網頁夜空與月亮
 	bool bNightDomeTried = false;     // 夜空球建過了（建不出來也只試一次）
 	int32 MoonModeApplied = -1;       // 月光目前的做法（0 真實、1 網頁；−1＝還沒設）
+	// 第八輪
+	bool bMoonShadowTried = false;    // 月光雲影材質載過了（找不到也只試一次、只警告一次）
+	bool bMoonShadowOn = false;       // 月光上目前掛著雲影材質
+	float OrigFogCutoff = -1.f;       // FogSkyCutoffKm 改之前的 FogCutoffDistance（−1＝沒改過）
 };

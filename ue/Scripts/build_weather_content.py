@@ -45,6 +45,7 @@ MPC_PATH = ROOT + "/MPC_AzrWeather"
 MAT_PATH = ROOT + "/Materials/M_AzrCloud"
 TONEMAP_PATH = ROOT + "/Materials/M_AzrWebTonemap"
 WEB_HAZE_PATH = ROOT + "/Materials/M_AzrWebHaze"   # 第五輪：takram 薄霧後製（SkyHazeMode 1）
+MOON_SHADOW_PATH = ROOT + "/Materials/M_AzrMoonCloudShadow"   # 第八輪：月光的雲影（Light Function，MoonCloudShadow 1；導演程式 MoonCloudShadowMaterialPath）
 MAP_PATH = ROOT + "/Maps/WeatherLab"
 CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
 POST_USH = "/Project/AzrWeather/AzrPost.ush"
@@ -906,6 +907,43 @@ def build_web_haze_material(mpc):
     return mat
 
 
+def build_moon_shadow_material(mpc, tex):
+    """M_AzrMoonCloudShadow（第八輪，MoonCloudShadow 1）：Light Function domain，掛在月光（AzrWeatherDirector UpdateMoonCloudShadow）。
+    網頁 45.24 的夜間雲影（WorldView.ts:2296、linear.ts cloudShadow）：亮度倍率＝1 − MoonCloudShadowK × smoothstep(0.07, 0.3, 月亮 sin 仰角) × (1 − e^(−光學深度))，
+    光學深度＝從這一點往月亮走 16 步、只取天氣圖粗密度（AzrCloud.ush AzrCloud_UE_MoonShadow）【提案】。
+    UE 的 Light Function 輸出 Emissive 的灰階當亮度倍率；World Position 節點在 Light Function 裡是被照的那一點【未實測：UE 5.9 ROG 上編譯與畫面】"""
+    if mpc is None:
+        return None
+    mat = load_or_create(MOON_SHADOW_PATH, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        fail("建不出 / cannot create " + MOON_SHADOW_PATH)
+        return None
+    MEL.delete_all_material_expressions(mat)
+    dom = enum("MaterialDomain", "MD_LIGHT_FUNCTION", "MD_LightFunction")
+    if dom is None:
+        fail("找不到 MaterialDomain.MD_LIGHT_FUNCTION：月光沒有雲影")
+        return None
+    setp(mat, "material_domain", dom)
+    g = Graph(mat, mpc)
+    wp = g.node(unreal.MaterialExpressionWorldPosition, -1900)
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS, -1900)
+    rel = g.node(unreal.MaterialExpressionSubtract, -1750)
+    g.connect(wp, "", rel, "A")
+    g.connect(cam, "", rel, "B")
+    ins = [("RelCm", rel), ("CamCm", cam)] + [(n, g.param(n)) for n, _ in CLOUD_MPC_FIELDS]
+    ins += [("AzrWeatherTex", g.texobj(tex.get("weather"))), ("MoonDirection", g.param("MoonDirection")), ("MoonCloudShadowK", g.param("MoonCloudShadowK"))]
+    sh = g.custom("Azr 月光雲影 / moon cloud shadow",
+                  params_code() + "float s = AzrCloud_UE_MoonShadow(P, RelCm, CamCm, MoonDirection.xyz, MoonCloudShadowK, AzrWeatherTex, AzrWeatherTexSampler);\n"
+                  "return float3(s, s, s);",
+                  ins, unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    g.prop(sh, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("月光雲影材質編譯錯誤 / moon shadow material error: %s" % err)
+    EAL.save_loaded_asset(mat)
+    log("月光雲影材質 / moon cloud shadow material: " + MOON_SHADOW_PATH)
+    return mat
+
+
 # ------------------------------------------------------------------ 4. 關卡 / level
 def layer_extent_km():
     """AzrCloud.ush 預設參數（網頁晴天 v2）的雲層範圍＋平面世界的球殼餘裕"""
@@ -1121,6 +1159,7 @@ def main():
     build_tonemap_material(mpc)
     build_web_haze_material(mpc)
     build_night_sky_material(mpc)
+    build_moon_shadow_material(mpc, tex)
     build_level(mat)
     set_default_map()
     if FAILS:

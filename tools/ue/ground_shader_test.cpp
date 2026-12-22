@@ -215,6 +215,39 @@ int main() {
     std::printf("  薄霧診斷（天空色節點）：E·T＋S 和節點值最大差 %.2e\n", mx);
     check(mx < 1e-5, "SkyHazeDebug 1：UE 套完大氣透視後＝天空色節點的值");
   }
+  // 第八輪 SkyHazeSkySource（AzrHaze_WebSkyC）：關＝UE 節點原樣；開＝依天空色方向和太陽的水平夾角在 9 格（0、22.5、…、180°）之間線性內插
+  {
+    float4 W[9];
+    for (int k = 0; k < 9; ++k) W[k] = float4(1.0f + k, 10.0f + 2.0f * k, 100.0f + 3.0f * k, 1.0f);
+    const float3 node(7.f, 8.f, 9.f), sun(0.8f, 0.0f, 0.6f);      // 太陽在 X（北）方向
+    auto at = [&](float azDeg, float on) {
+      float4 w0 = W[0]; w0.w = on;
+      const float a = azDeg * 3.14159265f / 180.f;
+      const float3 d = AzrHaze_SkyDir(normalize(float3(std::cos(a), std::sin(a), -0.3f)));
+      return AzrHaze_WebSkyC(node, d, sun, w0, W[1], W[2], W[3], W[4], W[5], W[6], W[7], W[8]);
+    };
+    const float3 off = at(40.f, 0.f), z = at(0.f, 1.f), h = at(180.f, 1.f), m = at(-33.75f, 1.f), q = at(100.f, 1.f);
+    std::printf("  網頁天空色查表：0° (%.3f) 180° (%.3f) −33.75° (%.3f) 100° (%.3f)\n", z.x, h.x, m.x, q.x);
+    check(off.x == 7.f && off.y == 8.f && off.z == 9.f, "SkyHazeSkySource 0：天空色＝UE 節點原樣");
+    check(std::fabs(z.x - 1.f) < 1e-3f && std::fabs(h.x - 9.f) < 1e-3f, "SkyHazeSkySource 1：朝太陽＝第 0 格、背太陽＝第 8 格");
+    check(std::fabs(m.x - 2.5f) < 2e-3f && std::fabs(m.z - 104.5f) < 6e-3f, "SkyHazeSkySource 1：−33.75°＝第 1、2 格中間（左右對稱）");
+    check(std::fabs(q.y - (10.f + 2.f * (100.f / 22.5f))) < 1e-2f, "SkyHazeSkySource 1：100° 線性內插");
+    const float3 top = AzrHaze_WebSkyC(node, AzrHaze_SkyDir(float3(0.5f, 0.5f, -0.7f)), float3(0.f, 0.f, 1.f), W[0], W[1], W[2], W[3], W[4], W[5], W[6], W[7], W[8]);
+    check(std::fabs(top.x - 1.f) < 1e-6f, "太陽在正上方：夾角當 0（不除以 0）");
+  }
+  // 第八輪 SkyGroundNightAmbient（AzrHaze_WebGroundAmbient）：three.js HemisphereLight，朝上＝天空色、朝下＝地面色、側面＝平均，× 底色 ÷ π
+  {
+    const float4 sky(300.f, 400.f, 600.f, 0.f), gr(100.f, 150.f, 200.f, 0.f);
+    const float3 base(0.2f, 0.3f, 0.1f);
+    const float3 up = AzrHaze_WebGroundAmbient(base, float3(0.f, 0.f, 1.f), sky, gr), dn = AzrHaze_WebGroundAmbient(base, float3(0.f, 0.f, -1.f), sky, gr),
+                 sd = AzrHaze_WebGroundAmbient(base, float3(1.f, 0.f, 0.f), sky, gr);
+    const float ip = 0.31830988f;
+    check(std::fabs(up.x - 0.2f * 300.f * ip) < 1e-3f && std::fabs(up.z - 0.1f * 600.f * ip) < 1e-3f, "夜間環境光：朝上＝底色 × 天空色 ÷ π");
+    check(std::fabs(dn.y - 0.3f * 150.f * ip) < 1e-3f, "夜間環境光：朝下＝底色 × 地面色 ÷ π");
+    check(std::fabs(sd.x - 0.2f * 200.f * ip) < 1e-3f, "夜間環境光：側面＝平均");
+    const float3 zero = AzrHaze_WebGroundAmbient(base, float3(0.f, 0.f, 1.f), float4(0.f, 0.f, 0.f, 0.f), float4(0.f, 0.f, 0.f, 0.f));
+    check(zero.x == 0.f && zero.y == 0.f && zero.z == 0.f, "夜間環境光：白天（MPC 0）＝加 0，和第七輪相同");
+  }
   std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);
   return g_fail ? 1 : 0;
 }

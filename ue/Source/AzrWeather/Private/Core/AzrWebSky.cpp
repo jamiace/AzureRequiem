@@ -10,6 +10,7 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kLn2 = 0.69314718055994530942;
 double Lum(const Rgb& c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 #include "AzrWebSkyIrradianceTable.inc"
+#include "AzrWebSkyHazeTable.inc"
 }  // namespace
 
 Rgb WebSunTopIrradianceRel()
@@ -204,5 +205,98 @@ double WebMoonGroundLux(double topLux, double sunEl, double moonEl, double groun
          std::max(0.0, topLux) * tLum;
 }
 double WebDisplayToLuminance(double ev100, double biasEV) { return std::exp2(ev100 - biasEV); }
+
+// ---------------------------------------------------------------- 第八輪
+Rgb WebHazeSkyRel(double camHeightKm, double sunElevationDeg, double relAzimuthDeg)
+{
+  constexpr int NH = sizeof(kWebHazeSkyHKm) / sizeof(kWebHazeSkyHKm[0]);
+  constexpr int NE = sizeof(kWebHazeSky[0]) / sizeof(kWebHazeSky[0][0]);
+  constexpr int NA = sizeof(kWebHazeSky[0][0]) / sizeof(kWebHazeSky[0][0][0]);
+  static_assert(NA == kWebHazeSkyAz, "方位格數要和 kWebHazeSkyAz 一致");
+  const double h = std::clamp(camHeightKm, kWebHazeSkyHKm[0], kWebHazeSkyHKm[NH - 1]);
+  int i0 = 0;
+  while (i0 < NH - 2 && h > kWebHazeSkyHKm[i0 + 1]) i0++;
+  const double th = (h - kWebHazeSkyHKm[i0]) / (kWebHazeSkyHKm[i0 + 1] - kWebHazeSkyHKm[i0]);
+  const double fe = std::clamp((sunElevationDeg + 30.0) / 2.0, 0.0, double(NE - 1));
+  const int j0 = std::min(static_cast<int>(fe), NE - 2);
+  const double te = fe - j0;
+  double az = std::fmod(std::fabs(relAzimuthDeg), 360.0);
+  if (az > 180.0) az = 360.0 - az;
+  const double fa = az / (180.0 / (NA - 1));
+  const int k0 = std::min(static_cast<int>(fa), NA - 2);
+  const double ta = fa - k0;
+  double o[3];
+  for (int c = 0; c < 3; c++)
+  {
+    double v = 0;
+    for (int di = 0; di < 2; di++)
+      for (int dj = 0; dj < 2; dj++)
+        for (int dk = 0; dk < 2; dk++)
+          v += kWebHazeSky[i0 + di][j0 + dj][k0 + dk][c] * (di ? th : 1 - th) * (dj ? te : 1 - te) * (dk ? ta : 1 - ta);
+    o[c] = v;
+  }
+  return {o[0], o[1], o[2]};
+}
+Rgb WebHazeSkyLux(double topLux, double camHeightKm, double sunElevationDeg, double relAzimuthDeg)
+{
+  const Rgb r = WebHazeSkyRel(camHeightKm, sunElevationDeg, relAzimuthDeg);
+  const double k = std::max(0.0, topLux) / WebSunTopLuminanceRel();
+  return {r.r * k, r.g * k, r.b * k};
+}
+
+namespace
+{
+struct GaSrgb { double r, g, b; };
+GaSrgb GaHex(unsigned h) { return {((h >> 16) & 255) / 255.0, ((h >> 8) & 255) / 255.0, (h & 255) / 255.0}; }
+GaSrgb GaMix(const GaSrgb& a, const GaSrgb& b, double t) { return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; }
+GaSrgb GaClamp01(const GaSrgb& a) { return {std::clamp(a.r, 0.0, 1.0), std::clamp(a.g, 0.0, 1.0), std::clamp(a.b, 0.0, 1.0)}; }
+double GaToLin(double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); }
+double GaEase01(double t) { t = std::clamp(t, 0.0, 1.0); return t * t * (3 - 2 * t); }
+double GaSstep(double a, double b, double x) { return GaEase01((x - a) / (b - a)); }
+}  // namespace
+
+WebGroundAmbient WebGroundAmbientLux(double topLux, double sunElevationDeg, double storm, double sunK, bool nightOnly)
+{
+  WebGroundAmbient o;
+  const double el = sunElevationDeg, y = std::sin(el * kPi / 180.0), rain = std::clamp(storm, 0.0, 1.0);
+  // AtmosphereCycle.solarLighting
+  const double ambDay = GaSstep(-6, 8, el), glow = GaSstep(-6, 0, el);
+  const double warm = GaEase01(y / 0.38) * (1 - GaEase01((y - 0.1) / 0.54));
+  // sunTransmit(max(el, 0.5))：網頁大氣透射（0.5 km）÷ 25° 的透射，每色最多 1；tint＝÷ 最大分量
+  const Rgb tr0 = WebAtmTransmittance(std::sin(std::max(el, 0.5) * kPi / 180.0), 0.5), ref = WebAtmTransmittance(std::sin(25.0 * kPi / 180.0), 0.5);
+  const double tr[3] = {std::min(1.0, tr0.r / ref.r), std::min(1.0, tr0.g / ref.g), std::min(1.0, tr0.b / ref.b)};
+  const double peak = std::max(tr[0], std::max(tr[1], tr[2]));
+  // 天氣（晴 ↔ 陰雨，WorldView.ts:159、165）
+  const GaSrgb horizonD = GaMix(GaHex(0xb9d6ee), GaHex(0x8c969e), rain), seaD = GaMix(GaHex(0x1d5682), GaHex(0x2b3c47), rain), sunD = GaMix(GaHex(0xfff4e0), GaHex(0xcfd6dc), rain);
+  const double ambientD = 0.215 + (0.677 - 0.215) * rain;
+  // skyBlend：日光色（往 #ff995e 混 warm×0.85，× tint）；地平線、海往夜色混 1 − ambDay；環境光 lerp(0.36, ambient, ambDay)
+  GaSrgb sunC = GaMix(sunD, GaHex(0xff995e), warm * 0.85);
+  sunC = GaClamp01({sunC.r * tr[0] / peak, sunC.g * tr[1] / peak, sunC.b * tr[2] / peak});
+  const GaSrgb horizon = GaMix(horizonD, GaHex(0x192a46), 1 - ambDay), sea = GaMix(seaD, GaHex(0x142437), 1 - ambDay);
+  const double ambient = 0.36 + (ambientD - 0.36) * ambDay;
+  // skyHorizon(w, sunY, glow, 0.45 × HEMI_GLOW 0.6)、lowSunScatter、scatterColor
+  const double low = std::clamp(1 - y / 0.5, 0.0, 1.0) * glow * (1 - 0.8 * rain);
+  const double sc = std::clamp(glow * (1 - GaSstep(-6, 8, el)), 0.0, 1.0) * (1 - 0.8 * rain);
+  const GaSrgb scat = GaMix(GaHex(0xc6aca2), sunC, 0.45);
+  const GaSrgb hemiSky = GaMix(GaMix(horizon, sunC, 0.27 * low * low), scat, sc);
+  const GaSrgb hemiGround = GaMix(sea, {scat.r * 0.55, scat.g * 0.55, scat.b * 0.55}, 0.7 * sc);
+  const double dim = 1 - 0.3 * rain;
+  o.hemiI = ambient * 0.8 * kPi * dim * (1 + 0.6 * (1 - std::clamp(sunK, 0.0, 2.0)));
+  o.ambDay = ambDay;
+  // 換 UE 照度：÷ 網頁晴天日光（1.78 × 1.2 × π × 0.9134）× UE 太陽 25° 的地面照度（WebMoonGroundLux 同一套）
+  const Rgb T = WebAtmTransmittance(std::sin(25.0 * kPi / 180.0), 0.5), C = WebSunColor();
+  const double tLum = (0.2126 * C.r * T.r + 0.7152 * C.g * T.g + 0.0722 * C.b * T.b) / WebSunColorLuminance();
+  const double sunColLum = 0.2126 * GaToLin(1.0) + 0.7152 * GaToLin(0xf4 / 255.0) + 0.0722 * GaToLin(0xe0 / 255.0);
+  const double k = o.hemiI / (1.78 * 1.2 * kPi * sunColLum) * std::max(0.0, topLux) * tLum * (nightOnly ? 1 - ambDay : 1.0);
+  o.sky = {GaToLin(hemiSky.r) * k, GaToLin(hemiSky.g) * k, GaToLin(hemiSky.b) * k};
+  o.ground = {GaToLin(hemiGround.r) * k, GaToLin(hemiGround.g) * k, GaToLin(hemiGround.b) * k};
+  return o;
+}
+
+double WebMoonCloudShadowK(double cloudShadowStrength, double sunElevationDeg, double moonElevationDeg)
+{
+  if (!(sunElevationDeg < -4.0) || !(SinDeg(moonElevationDeg) > 0.01)) return 0.0;
+  return std::clamp(cloudShadowStrength, 0.0, 1.0) * WebMoonWeight(sunElevationDeg, moonElevationDeg);
+}
 
 }  // namespace azrw

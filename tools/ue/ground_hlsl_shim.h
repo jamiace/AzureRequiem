@@ -43,7 +43,7 @@ inline float3& operator*=(float3& a, float b) { a.x *= b; a.y *= b; a.z *= b; re
 F1(frac, v - std::floor(v)) F1(saturate, std::min(1.f, std::max(0.f, v)))
 using std::sin; using std::cos; using std::sqrt; using std::floor; using std::abs; using std::pow;
 inline float2 floor(float2 v) { return float2(std::floor(v.x), std::floor(v.y)); }
-using std::exp; using std::log;
+using std::exp; using std::log; using std::acos;
 inline float3 exp(float3 v) { return float3(std::exp(v.x), std::exp(v.y), std::exp(v.z)); }
 inline float3 max(float3 a, float3 b) { return float3(a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z); }
 inline float2 abs(float2 v) { return float2(std::fabs(v.x), std::fabs(v.y)); }

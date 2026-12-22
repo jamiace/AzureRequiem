@@ -239,3 +239,41 @@ float3 AzrHaze_UE_TakramPost(float3 Color, float3 Dir, float SceneM, float CamZM
 		float3(0.84, -0.25, 0.58), float2(0.9, 0.5));
 	return AzrHaze_TakramApply(Color, hz);
 }
+
+// =====================================================================================================
+// 第八輪（2026-12-22）
+// =====================================================================================================
+/** SkyHazeSkySource 1：網頁薄霧的天空色 hzC 改用網頁查表（MPC SkyHazeWeb0～8＝相對太陽方位 0°、22.5°、…、180°，導演程式依鏡頭高度、太陽仰角算好，
+ *  azrw::WebHazeSkyLux）。這裡依「天空色方向」和太陽的水平夾角線性內插（網頁 hzC 也只和這個夾角有關：同一個仰角 2.0045°）。
+ *  SkyDir＝AzrHaze_SkyDir 的結果、SunDir＝MPC SunDirection（X 北、Y 東、Z 上；太陽在正上方時夾角當 0）。W0.w＝SkyHazeSkySource（< 0.5＝用 UE 節點 NodeC） */
+float AzrHaze_WebSkyAzF(float3 SkyDir, float3 SunDir)
+{
+	float la = length(float2(SkyDir.x, SkyDir.y)), lb = length(float2(SunDir.x, SunDir.y));
+	if (la < 1e-6 || lb < 1e-6) return 0.0;
+	float c = clamp((SkyDir.x * SunDir.x + SkyDir.y * SunDir.y) / (la * lb), -1.0, 1.0);
+	return clamp(acos(c) * (8.0 / 3.14159265358979), 0.0, 8.0);
+}
+float3 AzrHaze_WebSkyC(float3 NodeC, float3 SkyDir, float3 SunDir, float4 W0, float4 W1, float4 W2, float4 W3, float4 W4, float4 W5, float4 W6, float4 W7, float4 W8)
+{
+	if (W0.w < 0.5) return NodeC;
+	float f = AzrHaze_WebSkyAzF(SkyDir, SunDir);
+	float3 a = W0.rgb, b = W1.rgb;
+	float t = f;
+	if (f >= 1.0) { a = W1.rgb; b = W2.rgb; t = f - 1.0; }
+	if (f >= 2.0) { a = W2.rgb; b = W3.rgb; t = f - 2.0; }
+	if (f >= 3.0) { a = W3.rgb; b = W4.rgb; t = f - 3.0; }
+	if (f >= 4.0) { a = W4.rgb; b = W5.rgb; t = f - 4.0; }
+	if (f >= 5.0) { a = W5.rgb; b = W6.rgb; t = f - 5.0; }
+	if (f >= 6.0) { a = W6.rgb; b = W7.rgb; t = f - 6.0; }
+	if (f >= 7.0) { a = W7.rgb; b = W8.rgb; t = f - 7.0; }
+	return lerp(a, b, t);
+}
+
+/** 網頁夜間環境光（skyLight.ts sceneLights 的 HemisphereLight，three.js：照度＝mix(地面色, 天空色, 0.5·n.y＋0.5)，漫射亮度＝底色 × 照度 ÷ π）。
+ *  Sky／Ground＝MPC GroundWebAmbientSky／GroundWebAmbientGround（lux，已乘 1 − ambDay 與 SkyGroundNightAmbient；白天 0）、N＝世界法線（Z 上）、
+ *  BaseLin＝島的底色（線性，已乘薄霧的 m）。回傳加到 Emissive 的亮度（cd/m²；UE 之後照樣套大氣透視＝網頁在大氣透視之前打光） */
+float3 AzrHaze_WebGroundAmbient(float3 BaseLin, float3 N, float4 Sky, float4 Ground)
+{
+	float w = saturate(0.5 + 0.5 * N.z);
+	return BaseLin * lerp(Ground.rgb, Sky.rgb, w) * 0.3183098861837907;
+}

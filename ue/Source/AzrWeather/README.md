@@ -153,6 +153,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `MoonWebSchedule` | 月亮照網頁（位置、亮度、顏色） | 開關 | 開關 | 0～1 | 1 |  |  | 第七輪：開＝月亮位置＝太陽 11.1 小時後的位置（網頁 uNightMoon＝solarLighting(時刻＋11.1)，整夜都在、不分月相），月光照地面、照雲照網頁的倍率（MoonWebGround、MoonWebCloud），月光顏色 (0.55, 0.68, 1.0)，月光不進 UE 大氣（不把夜空照亮，月盤由夜空球畫）；關＝真實月亮（星曆、月相 × MoonIntensity、色溫 MoonTemperature、進 UE 大氣）＝第六輪 |
 | `MoonWebGround` | 月光照地面（網頁倍率） | 倍 | 連續 | 0～2 | 0.24 |  |  | 網頁 MOON_GROUND 0.24（WorldView.ts:72）＝白天直射光（晴天 sunIntensity 1.78）的 0.24 倍 × 月光權重（太陽 −6°～−12°、月亮高度、陰雨 ×(1−0.8×PostWebStorm)，skyLight.ts moonLight）。換成 UE 照度【提案】：× UE 太陽在 25° 的地面照度（azrw::WebMoonGroundLux），太陽 120,000 lux 時約 9,000 lux（真實滿月 0.1～0.3 lux；網頁曝光固定，月光要這麼亮畫面才和網頁一樣） |
 | `MoonWebCloud` | 月光照雲（網頁倍率） | 倍 | 連續 | 0～4 | 0.1 |  |  | 網頁 MOON_LIGHT.k 0.1（VolumetricSky.ts:138，上限 4）：雲的月光 uMoonCol＝(0.70, 0.84, 1.15) × k × 權重，UE＝× 太陽照度 ÷ 1.7505（azrw::WebMoonCloudColor）；只在 MoonWebSchedule 開時用（關＝UE 的月光照雲） |
+| `MoonCloudShadow` | 月光的雲影（地面、海面） |  | 選項 | 0～1 | 1【提案】 |  | ✓ | 第八輪：網頁 45.24 版夜裡雲影沿月亮方向投影（WorldView.ts:2296 csDir＝月亮、csK＝月光權重 k；linear.ts cloudShadow：1 − CS_K×csK×smoothstep(0.07, 0.3, 月亮 sin 仰角)×(1 − e^(−光學深度))）。UE 的雲影圖只給大氣光源，網頁的月光不進大氣（MoonWebSchedule）→ 改用月光的 Light Function 材質 M_AzrMoonCloudShadow（AzrCloud.ush AzrCloud_UE_MoonShadow：地面點往月亮走 16 步、只取天氣圖粗密度×密度剖面，【提案】網頁是完整介質的雲影圖）。0＝第七輪（沒有月光雲影）；1＝開。MoonWebSchedule 關時不作用。【提案】預設開，ROG 未實測 |
 
 #### 色溫
 
@@ -175,6 +176,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SunSpecular` | 日光高光倍率 | 倍 | 連續 | 0～5 | 1 |  |  | UE 預設 1 |
 | `SunVolumetricScatter` | 日光體積霧散射 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
 | `SunCloudLight` | 雲受日光倍率 | 倍 | 連續 | 0～4 | 1 | ✓ |  | cloudSun（晴 1、多雲 0.72、雨 0.5） |
+| `SkyGroundNightAmbient` | 網頁夜間環境光（島） | 倍 | 連續 | 0～4 | 1【提案】 |  |  | 第八輪：網頁地形整夜有 HemisphereLight 環境光（skyLight.ts sceneLights：強度 lerp(NIGHT_AMBIENT 0.36, 天氣 ambient, ambDay)×AMB_K 0.8×π，顏色往 NIGHT_TINT 深藍混），UE 夜裡只有很弱的天光擷取 → 島在月光開始前（18:24、18:48、05:42）幾乎全黑。UE 做法：島材質 Emissive 加「網頁天光 ×（1 − ambDay）× 本值」（azrw::WebGroundAmbientLux，白天 ambDay＝1 → 0，太陽 8° 以上和第七輪相同；天光的白天那一份交給 UE 天光擷取【提案】）。換成 UE 照度和月光同一套（÷ 網頁日光 1.78×1.2×π×0.9134 × UE 太陽 25° 的地面照度）。0＝第七輪 |
 
 #### 大氣
 
@@ -198,6 +200,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SkyAerialLinearFix` | 場景大氣透視照網頁的線性混合 | 開關 | 開關 | 0～1 | 0【提案】 |  | ✓ | 網頁場景：L·mix(1, T, g)＋S·g（VolumetricSky.ts:644，g＝aerial×0.85）；UE：L·T^s＋S(s)。開＝海面、島材質補償成網頁的式子（AzrHaze.ush AzrHaze_UE_MulFix／AddFix；海水本體的顏色乘不到）。【提案】預設關，等 ROG 確認 |
 | `SkySpectralFix` | 天空散射光照網頁的光譜換算 | 開關 | 開關 | 0～1 | 1【提案】 |  |  | 網頁天空與大氣透視的散射光乘 SKY_SPECTRAL_RADIANCE_TO_LUMINANCE、日光乘 SUN_…（three-atmosphere runtime.glsl:424、flatWorld.ts:214）；UE 只有日光色 → 網頁÷UE＝(1.1703, 1.0193, 0.9825)（AzrWebSky.h WebSkySpectralFactor）。開＝SkyAndAerialPerspectiveLuminanceFactor 乘這個（天空、大氣透視、薄霧的天空色一起變）；關＝第五輪。第六輪數值重現（tools/ue/sea_colour_check.py）：黑海偏青綠主要就是這一項。【提案】預設開，ROG 未實測 |
 | `SkyHazeDebug` | 薄霧診斷 |  | 選項 | 0～1 | 0 |  | ✓ | 0＝正常；1＝海面、島整片改畫「薄霧用的天空色」（UE Sky Atmosphere View Luminance 節點往地平線上 2° 取樣，Emissive 扣掉 UE 之後會加的大氣透視，畫面上＝節點值）。和同一張圖地平線上 2° 的天空比：一樣＝節點的方向與單位對；偏暗很多＝節點值有預曝光或單位不同。第六輪 ROG 對照用 |
+| `SkyHazeSkySource` | 薄霧的天空色來源 |  | 選項 | 0～1 | 1【提案】 |  | ✓ | 第八輪：網頁 DIST_HAZE 的 hzC＝FlatSkyRadiance(鏡頭高度, 地平線上 2.005°)（球面 Bruneton 查表、米氏從 scattering.a 外插，three-atmosphere 執行時的預設）。0＝UE Sky Atmosphere View Luminance 節點（第七輪；ROG 第七輪 SkyHazeDebug：節點值 (237,239,224) 偏黃、網頁天空 (231,244,253) 偏藍）；1＝網頁查表（tools/ue/sky_horizon_check.py 從 assets/*.bin 算好的表 AzrWebSkyHazeTable.inc，導演程式依鏡頭高度、太陽仰角每格算 9 個方位放 MPC SkyHazeWeb0～8，材質依方位內插）。【提案】預設 1，ROG 未實測 |
 | `SkyHeightFogContribution` | 高度霧參與大氣 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
 | `SkyGroundAlbedo` | 大氣的地面反照率 |  | 連續 | 0～1 | 0.1 |  |  | three-atmosphere ground_albedo 0.1（UE 預設約 0.4） |
 
@@ -216,6 +219,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `FogVolumetricExtinction` | 體積霧消光倍率 | 倍 | 連續 | 0～10 | 1 | ✓ |  | UE 預設 1 |
 | `FogVolumetricDistance` | 體積霧範圍 | m | 連續 | 1000～50000 | 6000 |  |  | UE 預設 6000 m |
 | `FogScatterDistribution` | 體積霧散射方向性 |  | 連續 | 0～0.9 | 0.2 |  |  | UE 預設 0.2 |
+| `FogSkyCutoffKm` | 霧不畫在比這更遠的地方（天空） | km | 連續 | 0～20000 | 0【提案】 |  |  | 第八輪 A/B：UE 高度霧 FogCutoffDistance（屬性名稱照 UE 5.x，5.9 未實測）。0＝不設（UE 預設：天空像素也吃霧）；例如 15000＝天空不吃霧、海面（最遠 14,142 km）照吃。網頁的 takram 薄霧畫在天空上是 a²（clouds.frag:994），UE 高度霧是 a；ROG 第七輪「關雲」對照時網頁沒有薄霧、UE 的霧還在，這個開關拿來拆 |
 
 #### 主雲層
 
@@ -250,7 +254,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudSkyIrradiance` | 雲受的天光來源 |  | 選項 | 0～2 | 1【提案】 |  | ✓ | 0＝UE 天光（Sky Light 球諧往正上方的漫射，每一步都一樣）；1＝網頁算式（three-atmosphere 天光照度表 irradiance.bin 依每一步的高度內插，網頁 accurateSunSkyLight 開＝每一步查表，VolumetricSky.ts PERF_BASE）；2＝takram 省略版（只算雲層底與頂兩點、中間線性內插，網頁沒用）。【提案】預設 1。開關 CloudWebAmbient 關掉時不作用 |
 | `CloudDetailDither` | 細節侵蝕分界每像素抖動 | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 網頁 takram 的 jitter 是每像素 STBN（clouds.frag getSTBN），細節侵蝕在約 41～183 km 之間逐像素漸少；UE 原本固定 0.5，約 100 km 切出一圈硬邊（遠雲橫線）。開＝每像素每格的 interleaved gradient noise【提案】；關＝固定 0.5（舊做法） |
 | `CloudSkipEmptyLayers` | 濃度 0 的層不取樣（O1） | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 【提案】開：高積雲量／卷雲量（或雲密度）0 的層不取樣，結果逐位元相同（tools/ue/cloud_parity_test O1 段落），晴天主材質要算的點少約三成；關＝第三輪（每層都取樣），A/B 量顯示卡時間用 |
-| `CloudMoonMarch` | 月光照雲的光學深度 |  | 選項 | 0～2 | 2 |  | ✓ | 網頁（VolumetricSky.ts 第 45.20 版）每一步往月亮走 3 步（takram marchOpticalDepth，每步完整介質）。0＝一律 0.5（takram 步數 0 時的固定值，最省）；1＝往月亮 3 步、只取天氣圖粗密度（不取 3D 雜訊）；2＝往月亮 3 步完整介質＝網頁，預設（ROG 第七輪 22:00 晴 10,000 ft：整格 0＝39.4、1＝47.9、2＝49.1 ms，非獨占量測，參考） |
+| `CloudMoonMarch` | 月光照雲的光學深度 |  | 選項 | 0～2 | 2【提案】 |  | ✓ | 網頁（VolumetricSky.ts 第 45.20 版）每一步往月亮走 3 步（takram marchOpticalDepth，每步完整介質）。0＝一律 0.5（takram 步數 0 時的固定值，最省）；1＝往月亮 3 步、只取天氣圖粗密度（不取 3D 雜訊）；2＝往月亮 3 步完整介質＝網頁，預設（ROG 第七輪 22:00 晴 10,000 ft：整格 0＝39.4、1＝47.9、2＝49.1 ms，非獨占量測，參考） |
 | `CloudPreciseNearKm` | 近處天氣圖全精度距離 | km | 連續 | 0～50 | 4【提案】 |  | ✓ | 【提案】GPU 過濾天氣圖的精度只有 1/256 格，模糊層 1 格 4～9 km → 每階 17～35 m，近看是直條紋。這個距離以內改用全精度內插；0＝關（舊做法） |
 | `CloudTopEarlyOut` | 雲頂以上提早結束（E1） | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 【提案】開：沒有雲塔（towerSel＝0）而且高度比例在雲頂上界（單調區間推理，見 AzrCloud.ush）以上時，主雲層一定是 0，保守密度不算完整天氣。tools/ue/cloud_parity_test E1 段落：所有預設天氣＋隨機參數，跳過的點完整計算都是 0、材質輸出逐位元相同；關＝第四輪 |
 | `CloudDebugNoiseSwap` | 診斷：3D 雜訊換軸（pos.xzy） | 開關 | 開關 | 0～1 | 0 |  | ✓ | 診斷進雲直條紋用（ue/docs/rog-round4-ab.md）：開＝3D 雜訊的北與上對調；條紋跟著轉＝雜訊造成。平常關 |
@@ -374,6 +378,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - 陰影追蹤 50 km、`ShadowMap.MaxResolution=2048` 等設定會讓雲的 GPU 時間變多多少未實測；照導演規則不降畫質，只在 HUD 警告。
 - 第六輪（2026-12-23）ROG 已實測，結果見 `ue/docs/web-to-ue-sky-mapping.md`「第六輪 ROG 實測」。
 - 第七輪（夜晚）：ROG 2026-12-23 已實拍晴天 9 個時刻，結果見 `ue/docs/web-to-ue-sky-mapping.md`「第七輪 ROG 實測」。還沒實測：雨、陰、霧、雷雨的夜晚，多雲夜晚和網頁並排，獨占顯示卡的效能。月亮沒有雲影投到地面（UE 的雲影只給大氣光源；網頁 45.24 版有）。月光照地面的 9,000 lux【提案】等導演決定。
+- 第八輪（2026-12-22，全部未實測、沒編譯）：薄霧天空色改網頁查表（`SkyHazeSkySource`）、島的網頁夜間環境光（`SkyGroundNightAmbient`）、月光雲影 Light Function（`MoonCloudShadow`、材質 `M_AzrMoonCloudShadow`）、霧不畫天空的 A/B（`FogSkyCutoffKm`）。要拍的見 `ue/docs/rog-round8-ab.md`。
 
 ## 下一輪（這一輪刻意沒做）
 

@@ -856,6 +856,51 @@ float AzrCloud_MoonDepth(AzrCloudParams P, AzrCloudLayers L, Texture2D Weather, 
 	return od;
 }
 
+// ---------------------------------------------------------------------------------------------------
+// 第八輪（2026-12-22）：月光的雲影（Light Function 材質 M_AzrMoonCloudShadow，掛在月光上；MoonCloudShadow 1）
+//   網頁 45.24 版（WorldView.ts:2296、linear.ts cloudShadow）：夜裡雲影沿月亮方向投影，
+//     亮度倍率＝1 − uCsK × smoothstep(0.07, 0.3, 月亮 sin 仰角) × (1 − e^(−光學深度))，uCsK＝CS_K × 月光權重 k（導演程式算好放 MPC MoonCloudShadowK）。
+//   網頁的光學深度來自 takram 的雲影圖（BSM：沿光線走完整介質）。UE 的雲影圖只給大氣光源，網頁的月光不進 UE 大氣 → 這裡從地面點往月亮走（每步 ≤ 200 m、最多 64 步），
+//     每步只取天氣圖的粗密度 × 密度剖面（和 CloudMoonMarch 1 同一種近似，不取 3D 雜訊）【提案】：雲影比網頁略濃、邊緣較圓，形狀跟雲的大塊分布一致。
+//   WorldCm、CamCm＝像素與鏡頭的世界座標（cm）、MoonDirUE＝MPC MoonDirection（X 北、Y 東、Z 上）、K＝MPC MoonCloudShadowK（0＝回傳 1，不取樣）
+// ---------------------------------------------------------------------------------------------------
+#ifndef AZR_MOON_SHADOW_STEP_M
+#define AZR_MOON_SHADOW_STEP_M 200.0
+#endif
+#ifndef AZR_MOON_SHADOW_MAX_STEPS
+#define AZR_MOON_SHADOW_MAX_STEPS 64.0
+#endif
+float AzrCloud_UE_MoonShadow(AzrCloudParams P, float3 RelCm, float3 CamCm, float3 MoonDirUE, float K, Texture2D Weather, SamplerState WeatherSampler)
+{
+	if (!(K > 1e-4)) return 1.0;
+	float3 d = normalize(float3(MoonDirUE.y, MoonDirUE.x, MoonDirUE.z) + float3(0.0, 0.0, 1e-6));      // (east, north, 上)
+	float lowK = smoothstep(0.07, 0.3, d.z);
+	if (lowK < 1e-3) return 1.0;
+	AzrCloudLayers L = AzrCloud_Layers(P);
+	float3 on = AzrCloud_LayerOn(P, L);
+	float zLo = L.MinH.x, zHi = L.MaxH.x;
+	if (on.y > 0.5) { zLo = min(zLo, L.MinH.y); zHi = max(zHi, L.MaxH.y); }
+	if (on.z > 0.5) { zLo = min(zLo, L.MinH.z); zHi = max(zHi, L.MaxH.z); }
+	float3 m = AzrCloud_WorldM(CamCm + RelCm);
+	if (m.z >= zHi) return 1.0;
+	float t0 = max(0.0, (zLo - m.z) / d.z), t1 = (zHi - m.z) / d.z;
+	float mip = AzrCloud_MipLevel(P, length(RelCm) * 0.01);
+	P.PreciseW = 0.0;
+	// 步數：每步最長 AZR_MOON_SHADOW_STEP_M，4～AZR_MOON_SHADOW_MAX_STEPS 步【提案】（cloud_parity_test 第 7 項和 512 步細算比）
+	int N = int(clamp(ceil((t1 - t0) / AZR_MOON_SHADOW_STEP_M), 4.0, AZR_MOON_SHADOW_MAX_STEPS));
+	float dt = (t1 - t0) / float(N);
+	float od = 0.0;
+	for (int i = 0; i < int(AZR_MOON_SHADOW_MAX_STEPS); i++)
+	{
+		if (i >= N) break;
+		float3 q = m + d * (t0 + (float(i) + 0.5) * dt);
+		AzrCloudWeather W = AzrCloud_SampleWeather(P, L, Weather, WeatherSampler, AzrCloud_Uv(P, q.x, q.y), q.z, mip);
+		float3 dd = saturate(W.Density * L.DensityScale * (0.75 * W.HF + 0.25));
+		od += (dd.x + dd.y + dd.z) * (P.Scattering + P.Absorption) * dt;
+	}
+	return 1.0 - K * lowK * (1.0 - exp(-od));
+}
+
 // 介質：消光＋反照率＋天光遮蔽＋Emissive
 //   CD＝Volumetric Advanced Input 讀回的保守密度；UseCD＝0 時不用 CD、整個天氣重算（找不到該節點時的退路，較慢）
 AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, float3 CD, float UseCD,

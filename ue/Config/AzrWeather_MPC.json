@@ -2,8 +2,10 @@
   "_說明": "MPC_AzrWeather 的參數清單（由 ue/Source/AzrWeather/Public/Core/AzrWeatherMpc.h 與 AzrWeatherParamTable.h 產生，不要手改；重新產生：tools/ue/run-weather-tests.sh 會檢查，不一致時用 weather_params_test --dump-mpc 輸出）",
   "asset": "/Game/AzrWeather/MPC_AzrWeather",
   "scalars": [
+    { "name": "MoonCloudShadow", "default": 1, "note": "月光的雲影（地面、海面）" },
     { "name": "SkyAerialLinearFix", "default": 0, "note": "場景大氣透視照網頁的線性混合（開關）" },
     { "name": "SkyHazeDebug", "default": 0, "note": "薄霧診斷" },
+    { "name": "SkyHazeSkySource", "default": 1, "note": "薄霧的天空色來源" },
     { "name": "CloudCoverage", "default": 0.4, "note": "雲量（0～1）" },
     { "name": "CloudDensity", "default": 0.1, "note": "雲密度（網頁單位）" },
     { "name": "CloudLowFt", "default": 3000, "note": "雲最低（低積雲、雲腹）（ft）" },
@@ -94,7 +96,8 @@
     { "name": "SkyNightToLum", "default": 6855, "note": "網頁畫面值 → UE 亮度（cd/m²）＝2^(EV100 − 曝光補償)（網頁的夜空直接寫畫面值；UE 之後乘曝光 → 畫面上一樣）" },
     { "name": "SkyNightSpin", "default": 3.4, "note": "星空繞北天極轉的角度（弧度）＝時刻 × π/12（網頁 uNightSpin）" },
     { "name": "SkyNightStarK", "default": 0, "note": "星星強度＝SkyNightStars × 暮光 smoothstep(太陽 −3°～−8°)（網頁 uNightClarity.x）" },
-    { "name": "SkyNightGalaxyK", "default": 0, "note": "銀河強度＝SkyNightGalaxy × 暮光 smoothstep(太陽 −12°～−18°)（網頁 uNightClarity.y）" }
+    { "name": "SkyNightGalaxyK", "default": 0, "note": "銀河強度＝SkyNightGalaxy × 暮光 smoothstep(太陽 −12°～−18°)（網頁 uNightClarity.y）" },
+    { "name": "MoonCloudShadowK", "default": 0, "note": "第八輪：月光雲影強度＝CS_K（SunCloudShadowStrength）× 月光權重 k（太陽 −4° 以下、月亮在地平線上；azrw::WebMoonCloudShadowK）。MoonCloudShadow 關、MoonWebSchedule 關＝0（M_AzrMoonCloudShadow 回傳 1）" }
   ],
   "vectors": [
     { "name": "SunDirection", "note": "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）" },
@@ -119,6 +122,17 @@
     { "name": "PostWebLookH", "note": "網頁電影調色：亮部色 (R, G, B)，W＝飽和度" },
     { "name": "PostWebLookV", "note": "網頁電影調色：(暗角強度, 0, 開關（PostWebLook）, 0)" },
     { "name": "MoonCloudLight", "note": "網頁月光照雲 uMoonCol × S（R, G, B；S＝太陽照度 ÷ 1.7505，azrw::WebMoonCloudColor），W＝往月亮的步數上限 3（網頁 min(maxIterationCountToSun, 3)）。MoonWebSchedule 關＝0" },
-    { "name": "CloudNightAmbient", "note": "網頁夜間雲的環境光（R, G, B，cd/m²）＝(0.012, 0.021, 0.034) × 夜晚程度 × SkyNightToLum（VolumetricSky.ts aerial 合成補丁），W＝0。SkyNightDome 關＝0" }
+    { "name": "CloudNightAmbient", "note": "網頁夜間雲的環境光（R, G, B，cd/m²）＝(0.012, 0.021, 0.034) × 夜晚程度 × SkyNightToLum（VolumetricSky.ts aerial 合成補丁），W＝0。SkyNightDome 關＝0" },
+    { "name": "SkyHazeWeb0", "note": "第八輪 SkyHazeSkySource 1：網頁薄霧的天空色 hzC（cd/m²，azrw::WebHazeSkyLux：鏡頭高度、太陽仰角、相對太陽方位 0°），W＝SkyHazeSkySource（0＝材質用 UE 節點）" },
+    { "name": "SkyHazeWeb1", "note": "同上，相對太陽方位 22.5°" },
+    { "name": "SkyHazeWeb2", "note": "同上，45°" },
+    { "name": "SkyHazeWeb3", "note": "同上，67.5°" },
+    { "name": "SkyHazeWeb4", "note": "同上，90°" },
+    { "name": "SkyHazeWeb5", "note": "同上，112.5°" },
+    { "name": "SkyHazeWeb6", "note": "同上，135°" },
+    { "name": "SkyHazeWeb7", "note": "同上，157.5°" },
+    { "name": "SkyHazeWeb8", "note": "同上，180°（背對太陽）" },
+    { "name": "GroundWebAmbientSky", "note": "第八輪：網頁夜間環境光（HemisphereLight）的天空色照度 (R, G, B，lux，azrw::WebGroundAmbientLux × (1 − ambDay) × SkyGroundNightAmbient)，W＝0。島材質 Emissive＝底色 × lerp(地面色, 天空色, 0.5＋0.5 法線.z) ÷ π" },
+    { "name": "GroundWebAmbientGround", "note": "第八輪：同上的地面色照度 (R, G, B，lux)，W＝0" }
   ]
 }

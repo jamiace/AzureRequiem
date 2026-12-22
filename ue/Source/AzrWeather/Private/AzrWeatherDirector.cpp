@@ -61,6 +61,12 @@ const FName NamePostWebLookH(AzrMpcName::PostWebLookH);
 const FName NamePostWebLookV(AzrMpcName::PostWebLookV);
 const FName NameMoonCloudLight(AzrMpcName::MoonCloudLight);
 const FName NameCloudNightAmbient(AzrMpcName::CloudNightAmbient);
+const FName NameGroundWebAmbientSky(AzrMpcName::GroundWebAmbientSky);
+const FName NameGroundWebAmbientGround(AzrMpcName::GroundWebAmbientGround);
+const FName NameSkyHazeWeb[azrw::kWebHazeSkyAz] = {FName(AzrMpcName::SkyHazeWeb0), FName(AzrMpcName::SkyHazeWeb1), FName(AzrMpcName::SkyHazeWeb2),
+                                                   FName(AzrMpcName::SkyHazeWeb3), FName(AzrMpcName::SkyHazeWeb4), FName(AzrMpcName::SkyHazeWeb5),
+                                                   FName(AzrMpcName::SkyHazeWeb6), FName(AzrMpcName::SkyHazeWeb7), FName(AzrMpcName::SkyHazeWeb8)};
+static_assert(azrw::kWebHazeSkyAz == 9, "SkyHazeWeb0～8 的名稱要跟著改（AzrWeatherMpc.h、build_ground_content.py、AzrHaze.ush AzrHaze_WebSkyC）");
 const FName NameCloudSkyIrr[azrw::kWebSkyIrrRows] = {FName(AzrMpcName::CloudSkyIrr0), FName(AzrMpcName::CloudSkyIrr1), FName(AzrMpcName::CloudSkyIrr2),
                                                      FName(AzrMpcName::CloudSkyIrr3), FName(AzrMpcName::CloudSkyIrr4), FName(AzrMpcName::CloudSkyIrr5),
                                                      FName(AzrMpcName::CloudSkyIrr6)};
@@ -187,6 +193,7 @@ AAzrWeatherDirector::AAzrWeatherDirector()
 	WebTonemapMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrWebTonemap.M_AzrWebTonemap"));
 	WebHazeMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrWebHaze.M_AzrWebHaze"));
 	NightSkyMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrNightSky.M_AzrNightSky"));
+	MoonCloudShadowMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrMoonCloudShadow.M_AzrMoonCloudShadow"));
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -604,6 +611,26 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (FogActor && !bWebFog) FogActor->SetActorLocation(FVector(0.0, 0.0, A[P::FogBaseFt] * 30.48));
 		FogAnchorM = -1.0;      // 重算網頁霧的基準高度
 	}
+	// 第八輪 A/B：霧不畫在比 FogSkyCutoffKm 更遠的地方（UE FogCutoffDistance，cm；天空像素的深度是無限遠 → 不吃霧）。0＝還原成原本的值
+	if (FogComp && Changed({P::FogSkyCutoffKm}))
+	{
+		const double Km = AppliedParams[P::FogSkyCutoffKm];
+		if (FFloatProperty* CutProp = FindFProperty<FFloatProperty>(FogComp->GetClass(), TEXT("FogCutoffDistance")))
+		{
+			if (Km > 0.0)
+			{
+				if (OrigFogCutoff < 0.f) OrigFogCutoff = CutProp->GetPropertyValue_InContainer(FogComp);
+				CutProp->SetPropertyValue_InContainer(FogComp, F(Km * 1e5));
+			}
+			else if (OrigFogCutoff >= 0.f)
+			{
+				CutProp->SetPropertyValue_InContainer(FogComp, OrigFogCutoff);
+				OrigFogCutoff = -1.f;
+			}
+			FogComp->MarkRenderStateDirty();
+		}
+		else if (Km > 0.0) WarnMissingOnce(FogComp, TEXT("FogCutoffDistance"));
+	}
 
 	// ---- 體積雲：層的上下界（km）與取樣品質
 	if (CloudComp)
@@ -853,6 +880,28 @@ void AAzrWeatherDirector::UpdateNightDome()
 	if (NightDome->IsVisible() != bWant) NightDome->SetVisibility(bWant);
 }
 
+void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)
+{
+	if (!MoonLight) return;
+	const bool bWant = ShadowK > 1e-4;
+	if (bWant && !MoonShadowMat && !bMoonShadowTried)
+	{
+		bMoonShadowTried = true;
+		MoonShadowMat = MoonCloudShadowMaterialPath.IsValid() ? Cast<UMaterialInterface>(MoonCloudShadowMaterialPath.TryLoad()) : nullptr;
+		if (!MoonShadowMat)
+			UE_LOG(LogAzrWeather, Warning, TEXT("找不到月光雲影材質 %s（先跑 ue/Scripts/build_weather_content.py）：月光沒有雲影（＝第七輪）"), *MoonCloudShadowMaterialPath.ToString());
+	}
+	const bool bOn = bWant && MoonShadowMat;
+	if (bOn == bMoonShadowOn) return;
+	// Light Function：材質的 Emissive（0～1）乘在月光上（網頁 cloudShadow 只乘直射光）。淡出距離 300 km【提案】（UE 預設 1 km 以外就淡成 DisabledBrightness）；
+	//   DisabledBrightness 1（淡出後＝沒有雲影）。強度、月亮低時的淡出在材質裡讀 MPC MoonCloudShadowK、MoonDirection（K＝0 時材質回傳 1）
+	MoonLight->SetLightFunctionMaterial(bOn ? MoonShadowMat.Get() : nullptr);
+	MoonLight->SetLightFunctionFadeDistance(3e7f);
+	MoonLight->SetLightFunctionDisabledBrightness(1.f);
+	MoonLight->MarkRenderStateDirty();
+	bMoonShadowOn = bOn;
+}
+
 void AAzrWeatherDirector::PushMPC()
 {
 	if (!MPC) return;
@@ -877,14 +926,20 @@ void AAzrWeatherDirector::PushMPC()
 	// 第七輪：網頁夜空（NightSky.ts）的輸入
 	const double NightN = A.B(P::SkyNightDome) ? azrw::WebNightAmount(SunState.elevationDeg) : 0.0;
 	const double NightToLum = NightDisplayToLum(A);
+	// 第八輪：月光雲影強度（月光沒亮、真實月亮模式、開關關＝0）
+	const bool bMoonLit = MoonLight && MoonLight->IsVisible();
+	const double MoonShadowK = (A.B(P::MoonCloudShadow) && A.B(P::MoonWebSchedule) && bMoonLit)
+	                               ? azrw::WebMoonCloudShadowK(A[P::SunCloudShadowStrength], SunState.elevationDeg, MoonState.elevationDeg) : 0.0;
+	UpdateMoonCloudShadow(MoonShadowK);
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
 	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, azrw::CloudTraceKm(A, bCloudTraceHigh),
 	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A), A[P::SkyAerial] * kWebAerialToUE,
 	                          NightN, NightToLum, A[P::TimeHour] * UE_DOUBLE_PI / 12.0,
 	                          A[P::SkyNightStars] * azrw::WebTwilight(SunState.elevationDeg, -3.0, -8.0),
-	                          A[P::SkyNightGalaxy] * azrw::WebTwilight(SunState.elevationDeg, -12.0, -18.0)};
-	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 28, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
+	                          A[P::SkyNightGalaxy] * azrw::WebTwilight(SunState.elevationDeg, -12.0, -18.0),
+	                          MoonShadowK};
+	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 29, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
 	for (double D : Derived) Values.Add(F(D));
 	check(Values.Num() == ScalarNames.Num());
 	for (int32 I = 0; I < ScalarNames.Num(); I++)
@@ -947,6 +1002,25 @@ void AAzrWeatherDirector::PushMPC()
 		const double Hkm = K * azrw::kWebSkyIrrRowKm;
 		SetVec(NameCloudSkyIrr[K], Lin(azrw::WebSkyIrradianceLux(A[P::SunIntensity], Hkm, SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) +
 		                               FLinearColor(0.f, 0.f, 0.f, F(Hkm)));
+	}
+	// 第八輪 SkyHazeSkySource 1：網頁薄霧的天空色（鏡頭高度、太陽仰角，相對太陽方位每 22.5° 一格；材質依方位內插，見 AzrHaze.ush AzrHaze_WebSkyC）。
+	//   鏡頭高度每 50 m 才換一次（表的高度格最密 250 m）
+	{
+		const double CamKm = HazeCam ? FMath::RoundToDouble(FMath::Max(0.0, HazeCam->GetCameraLocation().Z * 0.01) / 50.0) * 0.05 : 0.0;
+		const float Src = F(A.I(P::SkyHazeSkySource));
+		for (int32 K = 0; K < azrw::kWebHazeSkyAz; K++)
+		{
+			const FLinearColor C = Src > 0.5f ? Lin(azrw::WebHazeSkyLux(A[P::SunIntensity], CamKm, SunState.elevationDeg, K * 180.0 / (azrw::kWebHazeSkyAz - 1))) : FLinearColor::Black;
+			SetVec(NameSkyHazeWeb[K], FLinearColor(C.R, C.G, C.B, Src));
+		}
+	}
+	// 第八輪：網頁夜間環境光（島材質 Emissive；SkyGroundNightAmbient 0＝0）
+	{
+		const double Gk = A[P::SkyGroundNightAmbient];
+		const azrw::WebGroundAmbient Ga = Gk > 0.0 ? azrw::WebGroundAmbientLux(A[P::SunIntensity], SunState.elevationDeg, A[P::PostWebStorm], A[P::SunWeatherScale], true)
+		                                           : azrw::WebGroundAmbient{};
+		SetVec(NameGroundWebAmbientSky, FLinearColor(F(Ga.sky.r * Gk), F(Ga.sky.g * Gk), F(Ga.sky.b * Gk), 0.f));
+		SetVec(NameGroundWebAmbientGround, FLinearColor(F(Ga.ground.r * Gk), F(Ga.ground.g * Gk), F(Ga.ground.b * Gk), 0.f));
 	}
 }
 

@@ -41,6 +41,7 @@
   X(MoonWebSchedule, Light, Bool,  0,  0, 1, 1, 1,          "月亮照網頁（位置、亮度、顏色）", "開關", "第七輪：開＝月亮位置＝太陽 11.1 小時後的位置（網頁 uNightMoon＝solarLighting(時刻＋11.1)，整夜都在、不分月相），月光照地面、照雲照網頁的倍率（MoonWebGround、MoonWebCloud），月光顏色 (0.55, 0.68, 1.0)，月光不進 UE 大氣（不把夜空照亮，月盤由夜空球畫）；關＝真實月亮（星曆、月相 × MoonIntensity、色溫 MoonTemperature、進 UE 大氣）＝第六輪") \
   X(MoonWebGround,   Light, Float, 0,  0, 2, 0.24, 0.01,    "月光照地面（網頁倍率）", "倍", "網頁 MOON_GROUND 0.24（WorldView.ts:72）＝白天直射光（晴天 sunIntensity 1.78）的 0.24 倍 × 月光權重（太陽 −6°～−12°、月亮高度、陰雨 ×(1−0.8×PostWebStorm)，skyLight.ts moonLight）。換成 UE 照度【提案】：× UE 太陽在 25° 的地面照度（azrw::WebMoonGroundLux），太陽 120,000 lux 時約 9,000 lux（真實滿月 0.1～0.3 lux；網頁曝光固定，月光要這麼亮畫面才和網頁一樣）") \
   X(MoonWebCloud,    Light, Float, 0,  0, 4, 0.1, 0.01,     "月光照雲（網頁倍率）", "倍", "網頁 MOON_LIGHT.k 0.1（VolumetricSky.ts:138，上限 4）：雲的月光 uMoonCol＝(0.70, 0.84, 1.15) × k × 權重，UE＝× 太陽照度 ÷ 1.7505（azrw::WebMoonCloudColor）；只在 MoonWebSchedule 開時用（關＝UE 的月光照雲）") \
+  X(MoonCloudShadow, Light, Enum,  FM|FP, 0, 1, 1, 1,       "月光的雲影（地面、海面）", "", "第八輪：網頁 45.24 版夜裡雲影沿月亮方向投影（WorldView.ts:2296 csDir＝月亮、csK＝月光權重 k；linear.ts cloudShadow：1 − CS_K×csK×smoothstep(0.07, 0.3, 月亮 sin 仰角)×(1 − e^(−光學深度))）。UE 的雲影圖只給大氣光源，網頁的月光不進大氣（MoonWebSchedule）→ 改用月光的 Light Function 材質 M_AzrMoonCloudShadow（AzrCloud.ush AzrCloud_UE_MoonShadow：地面點往月亮走 16 步、只取天氣圖粗密度×密度剖面，【提案】網頁是完整介質的雲影圖）。0＝第七輪（沒有月光雲影）；1＝開。MoonWebSchedule 關時不作用。【提案】預設開，ROG 未實測") \
   /* ---------------- 色溫 ---------------- */ \
   X(SunTemperature,  ColorTemp, Float, FP, 1700, 12000, 6500, 10, "日光色溫", "K", "【提案】6500 K＝中性白，日出日落的紅化交給 UE 大氣（網頁 sunTransmit 也是由大氣算）") \
   X(MoonTemperature, ColorTemp, Float, FP, 1700, 12000, 4500, 10, "月光色溫", "K", "【提案】") \
@@ -55,6 +56,7 @@
   X(SunSpecular,     Fill, Float, 0,  0, 5, 1, 0.01,        "日光高光倍率", "倍", "UE 預設 1") \
   X(SunVolumetricScatter, Fill, Float, 0, 0, 10, 1, 0.01,   "日光體積霧散射", "倍", "UE 預設 1") \
   X(SunCloudLight,   Fill, Float, FW, 0, 4, 1, 0.01,        "雲受日光倍率", "倍", "cloudSun（晴 1、多雲 0.72、雨 0.5）") \
+  X(SkyGroundNightAmbient, Fill, Float, FP, 0, 4, 1, 0.01, "網頁夜間環境光（島）", "倍", "第八輪：網頁地形整夜有 HemisphereLight 環境光（skyLight.ts sceneLights：強度 lerp(NIGHT_AMBIENT 0.36, 天氣 ambient, ambDay)×AMB_K 0.8×π，顏色往 NIGHT_TINT 深藍混），UE 夜裡只有很弱的天光擷取 → 島在月光開始前（18:24、18:48、05:42）幾乎全黑。UE 做法：島材質 Emissive 加「網頁天光 ×（1 − ambDay）× 本值」（azrw::WebGroundAmbientLux，白天 ambDay＝1 → 0，太陽 8° 以上和第七輪相同；天光的白天那一份交給 UE 天光擷取【提案】）。換成 UE 照度和月光同一套（÷ 網頁日光 1.78×1.2×π×0.9134 × UE 太陽 25° 的地面照度）。0＝第七輪") \
   /* ---------------- 大氣（UE Sky Atmosphere） ---------------- */ \
   X(SkyRayleighScale,  Atmos, Float, 0, 0, 0.2, 0.0331, 0.0001, "瑞利散射", "1/km", "ATM_RAY 藍 33.1e-3／km（與 UE 預設相同）") \
   X(SkyRayleighHeight, Atmos, Float, 0, 0.1, 20, 8, 0.1,     "瑞利高度尺度", "km", "8 km") \
@@ -74,6 +76,7 @@
   X(SkyAerialLinearFix, Atmos, Bool, FM|FP, 0, 1, 0, 1,     "場景大氣透視照網頁的線性混合", "開關", "網頁場景：L·mix(1, T, g)＋S·g（VolumetricSky.ts:644，g＝aerial×0.85）；UE：L·T^s＋S(s)。開＝海面、島材質補償成網頁的式子（AzrHaze.ush AzrHaze_UE_MulFix／AddFix；海水本體的顏色乘不到）。【提案】預設關，等 ROG 確認") \
   X(SkySpectralFix,  Atmos, Bool,  FP, 0, 1, 1, 1,           "天空散射光照網頁的光譜換算", "開關", "網頁天空與大氣透視的散射光乘 SKY_SPECTRAL_RADIANCE_TO_LUMINANCE、日光乘 SUN_…（three-atmosphere runtime.glsl:424、flatWorld.ts:214）；UE 只有日光色 → 網頁÷UE＝(1.1703, 1.0193, 0.9825)（AzrWebSky.h WebSkySpectralFactor）。開＝SkyAndAerialPerspectiveLuminanceFactor 乘這個（天空、大氣透視、薄霧的天空色一起變）；關＝第五輪。第六輪數值重現（tools/ue/sea_colour_check.py）：黑海偏青綠主要就是這一項。【提案】預設開，ROG 未實測") \
   X(SkyHazeDebug,    Atmos, Enum,  FM, 0, 1, 0, 1,           "薄霧診斷", "", "0＝正常；1＝海面、島整片改畫「薄霧用的天空色」（UE Sky Atmosphere View Luminance 節點往地平線上 2° 取樣，Emissive 扣掉 UE 之後會加的大氣透視，畫面上＝節點值）。和同一張圖地平線上 2° 的天空比：一樣＝節點的方向與單位對；偏暗很多＝節點值有預曝光或單位不同。第六輪 ROG 對照用") \
+  X(SkyHazeSkySource, Atmos, Enum, FM|FP, 0, 1, 1, 1,       "薄霧的天空色來源", "", "第八輪：網頁 DIST_HAZE 的 hzC＝FlatSkyRadiance(鏡頭高度, 地平線上 2.005°)（球面 Bruneton 查表、米氏從 scattering.a 外插，three-atmosphere 執行時的預設）。0＝UE Sky Atmosphere View Luminance 節點（第七輪；ROG 第七輪 SkyHazeDebug：節點值 (237,239,224) 偏黃、網頁天空 (231,244,253) 偏藍）；1＝網頁查表（tools/ue/sky_horizon_check.py 從 assets/*.bin 算好的表 AzrWebSkyHazeTable.inc，導演程式依鏡頭高度、太陽仰角每格算 9 個方位放 MPC SkyHazeWeb0～8，材質依方位內插）。【提案】預設 1，ROG 未實測") \
   X(SkyHeightFogContribution, Atmos, Float, 0, 0, 1, 1, 0.01, "高度霧參與大氣", "", "UE 預設 1") \
   X(SkyGroundAlbedo, Atmos, Float, 0, 0, 1, 0.1, 0.01,       "大氣的地面反照率", "", "three-atmosphere ground_albedo 0.1（UE 預設約 0.4）") \
   /* ---------------- 霧（UE Exponential Height Fog） ---------------- */ \
@@ -88,6 +91,7 @@
   X(FogVolumetricExtinction, Fog, Float, FW, 0, 10, 1, 0.01, "體積霧消光倍率", "倍", "UE 預設 1") \
   X(FogVolumetricDistance, Fog, Float, 0, 1000, 50000, 6000, 100, "體積霧範圍", "m", "UE 預設 6000 m") \
   X(FogScatterDistribution, Fog, Float, 0, 0, 0.9, 0.2, 0.01, "體積霧散射方向性", "", "UE 預設 0.2") \
+  X(FogSkyCutoffKm,  Fog, Float, FP, 0, 20000, 0, 100,       "霧不畫在比這更遠的地方（天空）", "km", "第八輪 A/B：UE 高度霧 FogCutoffDistance（屬性名稱照 UE 5.x，5.9 未實測）。0＝不設（UE 預設：天空像素也吃霧）；例如 15000＝天空不吃霧、海面（最遠 14,142 km）照吃。網頁的 takram 薄霧畫在天空上是 a²（clouds.frag:994），UE 高度霧是 a；ROG 第七輪「關雲」對照時網頁沒有薄霧、UE 的霧還在，這個開關拿來拆") \
   /* ---------------- 主雲層（雲型 v2） ---------------- */ \
   X(CloudCoverage,   Cloud, Float, FW|FM, 0, 1, 0.4, 0.001,  "雲量", "0～1", "coverage（v2 晴 0.40、多雲 0.52、雨 0.78）") \
   X(CloudDensity,    Cloud, Float, FW|FM, 0, 1, 0.1, 0.001,  "雲密度", "網頁單位", "density（晴 0.1、多雲 0.2、雨 0.43）") \

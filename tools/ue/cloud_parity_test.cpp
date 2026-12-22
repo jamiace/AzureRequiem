@@ -800,6 +800,60 @@ int main(int argc, char** argv) {
       n, maxV, st.maxAbs, st.mism, st.mism ? "不通過" : "通過");
     if (st.mism) g_fail++;
   }
+  // 7. 第八輪：月光的雲影（AzrCloud_UE_MoonShadow，Light Function）：
+  //    K 0／月亮低／點在雲頂以上 → 1；值在 [1 − K, 1]；每步 ≤ 200 m、最多 64 步 vs 同一個粗密度 512 步細算（光學深度的離散誤差）；多雲時地面真的有影子
+  {
+    Stat st; long n = 0, shaded = 0; bool okTriv = true, okRange = true;
+    double worst = 0, worstEl = 0; std::vector<double> diffs;
+    Rng r(23);
+    for (const Preset& P : PRESETS) {
+      ue::AzrCloudParams UP = ueParams(P);
+      ue::AzrCloudLayers UL = ue::AzrCloud_Layers(UP);
+      for (int q = 0; q < 400; ++q) {
+        const float e = r.f(-40000, 40000), nn = r.f(-40000, 40000), hM = r.f(0, 600);
+        const float el = r.f(8, 80) * 3.14159265f / 180.f, az = r.f(0, 6.2831853f);
+        const vec3 moonUE(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el));      // MPC MoonDirection：X 北、Y 東、Z 上
+        const vec3 cam(nn * 100.f, e * 100.f, hM * 100.f + 30000.f), rel(0.f, 0.f, -30000.f);
+        const float K = r.f(0.1f, 1.0f);
+        sl::SamplerState s;
+        const float v = ue::AzrCloud_UE_MoonShadow(UP, rel, cam, moonUE, K, UW(), s);
+        if (!(v >= 1.f - K - 1e-5f && v <= 1.f + 1e-6f)) okRange = false;
+        if (ue::AzrCloud_UE_MoonShadow(UP, rel, cam, moonUE, 0.f, UW(), s) != 1.f) okTriv = false;
+        const vec3 lowMoon(std::cos(0.05f), 0.f, std::sin(0.05f));      // sin 仰角 0.05 < 0.07
+        if (ue::AzrCloud_UE_MoonShadow(UP, rel, cam, lowMoon, K, UW(), s) != 1.f) okTriv = false;
+        const vec3 above(cam.x, cam.y, (std::max({UL.MaxH.x, UL.MaxH.y, UL.MaxH.z}) + 10.f) * 100.f);
+        if (ue::AzrCloud_UE_MoonShadow(UP, vec3(0.f, 0.f, 0.f), above, moonUE, K, UW(), s) != 1.f) okTriv = false;
+        // 細算：同一個粗密度、512 步
+        const vec3 d(moonUE.y, moonUE.x, moonUE.z);
+        float zLo = UL.MinH.x, zHi = UL.MaxH.x;
+        const vec3 on = ue::AzrCloud_LayerOn(UP, UL);
+        if (on.y > 0.5f) { zLo = std::min(zLo, UL.MinH.y); zHi = std::max(zHi, UL.MaxH.y); }
+        if (on.z > 0.5f) { zLo = std::min(zLo, UL.MinH.z); zHi = std::max(zHi, UL.MaxH.z); }
+        const float t0 = std::max(0.f, (zLo - hM) / d.z), t1 = (zHi - hM) / d.z;
+        ue::AzrCloudParams Pc = UP; Pc.PreciseW = 0.f;
+        const float mip = ue::AzrCloud_MipLevel(Pc, 300.f);
+        double od = 0; const int N = 512; const double dt = (t1 - t0) / N;
+        for (int i = 0; i < N; ++i) {
+          const float t = float(t0 + (i + 0.5) * dt);
+          const float qe = e + d.x * t, qn = nn + d.y * t, qz = hM + d.z * t;
+          ue::AzrCloudWeather W = ue::AzrCloud_SampleWeather(Pc, UL, UW(), s, ue::AzrCloud_Uv(Pc, qe, qn), qz, mip);
+          for (int k = 0; k < 3; ++k) od += std::min(1.f, std::max(0.f, W.Density[k] * UL.DensityScale[k] * (0.75f * W.HF[k] + 0.25f))) * (Pc.Scattering + Pc.Absorption) * dt;
+        }
+        const float lowK = sl::smoothstep(0.07f, 0.3f, d.z);
+        const double ref = 1.0 - K * lowK * (1.0 - std::exp(-od));
+        st.add(ref, v); diffs.push_back(std::fabs(ref - v)); n++;
+        if (std::fabs(ref - v) > worst) { worst = std::fabs(ref - v); worstEl = el * 180.0 / 3.14159265; }
+        if (v < 0.9f) shaded++;
+      }
+    }
+    std::sort(diffs.begin(), diffs.end());
+    const double p99 = diffs.empty() ? 0 : diffs[size_t(0.99 * (diffs.size() - 1))];
+    std::printf("\n== 月光雲影（AzrCloud_UE_MoonShadow，每步 ≤ 200 m、最多 64 步）vs 同一粗密度 512 步細算：%ld 點，平均差 %.4f、99%% 的點差 ≤ %.3f、最大差 %.3f（月亮仰角 %.0f°）；"
+                "亮度 < 0.9 的點 %ld；K 0／月亮低／雲頂以上＝1 %s；範圍 [1 − K, 1] %s\n",
+                n, st.sumAbs / std::max(1L, st.n), p99, worst, worstEl, shaded, okTriv ? "通過" : "不通過", okRange ? "通過" : "不通過");
+    // 【提案】門檻：平均差 0.01、99% 的點 0.2（影子濃淡；位置由同一個天氣圖決定。最大差只列出，不當門檻：雲邊上擦過的光線少數點差很多）
+    if (!okTriv || !okRange || p99 > 0.2 || st.sumAbs / std::max(1L, st.n) > 0.01 || shaded == 0) g_fail++;
+  }
   std::printf("\n%s\n", g_fail ? "== 有項目不通過" : "== 全部通過");
   return g_fail ? 1 : 0;
 }

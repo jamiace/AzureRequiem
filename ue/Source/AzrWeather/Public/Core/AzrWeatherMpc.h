@@ -37,7 +37,8 @@
   X(SkyNightToLum, 6855, "網頁畫面值 → UE 亮度（cd/m²）＝2^(EV100 − 曝光補償)（網頁的夜空直接寫畫面值；UE 之後乘曝光 → 畫面上一樣）") \
   X(SkyNightSpin, 3.40, "星空繞北天極轉的角度（弧度）＝時刻 × π/12（網頁 uNightSpin）") \
   X(SkyNightStarK, 0, "星星強度＝SkyNightStars × 暮光 smoothstep(太陽 −3°～−8°)（網頁 uNightClarity.x）") \
-  X(SkyNightGalaxyK, 0, "銀河強度＝SkyNightGalaxy × 暮光 smoothstep(太陽 −12°～−18°)（網頁 uNightClarity.y）")
+  X(SkyNightGalaxyK, 0, "銀河強度＝SkyNightGalaxy × 暮光 smoothstep(太陽 −12°～−18°)（網頁 uNightClarity.y）") \
+  X(MoonCloudShadowK, 0, "第八輪：月光雲影強度＝CS_K（SunCloudShadowStrength）× 月光權重 k（太陽 −4° 以下、月亮在地平線上；azrw::WebMoonCloudShadowK）。MoonCloudShadow 關、MoonWebSchedule 關＝0（M_AzrMoonCloudShadow 回傳 1）")
 /** 向量：X(名稱, "說明") */
 #define AZR_MPC_VECTORS(X) \
   X(SunDirection, "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）") \
@@ -62,7 +63,18 @@
   X(PostWebLookH, "網頁電影調色：亮部色 (R, G, B)，W＝飽和度") \
   X(PostWebLookV, "網頁電影調色：(暗角強度, 0, 開關（PostWebLook）, 0)") \
   X(MoonCloudLight, "網頁月光照雲 uMoonCol × S（R, G, B；S＝太陽照度 ÷ 1.7505，azrw::WebMoonCloudColor），W＝往月亮的步數上限 3（網頁 min(maxIterationCountToSun, 3)）。MoonWebSchedule 關＝0") \
-  X(CloudNightAmbient, "網頁夜間雲的環境光（R, G, B，cd/m²）＝(0.012, 0.021, 0.034) × 夜晚程度 × SkyNightToLum（VolumetricSky.ts aerial 合成補丁），W＝0。SkyNightDome 關＝0")
+  X(CloudNightAmbient, "網頁夜間雲的環境光（R, G, B，cd/m²）＝(0.012, 0.021, 0.034) × 夜晚程度 × SkyNightToLum（VolumetricSky.ts aerial 合成補丁），W＝0。SkyNightDome 關＝0") \
+  X(SkyHazeWeb0, "第八輪 SkyHazeSkySource 1：網頁薄霧的天空色 hzC（cd/m²，azrw::WebHazeSkyLux：鏡頭高度、太陽仰角、相對太陽方位 0°），W＝SkyHazeSkySource（0＝材質用 UE 節點）") \
+  X(SkyHazeWeb1, "同上，相對太陽方位 22.5°") \
+  X(SkyHazeWeb2, "同上，45°") \
+  X(SkyHazeWeb3, "同上，67.5°") \
+  X(SkyHazeWeb4, "同上，90°") \
+  X(SkyHazeWeb5, "同上，112.5°") \
+  X(SkyHazeWeb6, "同上，135°") \
+  X(SkyHazeWeb7, "同上，157.5°") \
+  X(SkyHazeWeb8, "同上，180°（背對太陽）") \
+  X(GroundWebAmbientSky, "第八輪：網頁夜間環境光（HemisphereLight）的天空色照度 (R, G, B，lux，azrw::WebGroundAmbientLux × (1 − ambDay) × SkyGroundNightAmbient)，W＝0。島材質 Emissive＝底色 × lerp(地面色, 天空色, 0.5＋0.5 法線.z) ÷ π") \
+  X(GroundWebAmbientGround, "第八輪：同上的地面色照度 (R, G, B，lux)，W＝0")
 // clang-format on
 
 namespace azrw {

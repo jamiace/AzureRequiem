@@ -113,4 +113,32 @@ double WebMoonGroundLux(double topLux, double sunElevationDeg, double moonElevat
 /** 網頁畫面值（色調映射前、已乘曝光）→ UE 亮度（cd/m²）＝2^(EV100 − 曝光補償)：UE 的曝光值＝2^補償 ÷ 2^EV100（WebFixedEV100 的同一套） */
 double WebDisplayToLuminance(double ev100, double biasEV);
 
+// ---------------------------------------------------------------------------------------------------------------
+// 第八輪（2026-12-24）：薄霧的天空色照網頁查表、網頁夜間環境光（島）、月光的雲影
+// ---------------------------------------------------------------------------------------------------------------
+/** 網頁 DIST_HAZE 的天空色 hzC（VolumetricSky.ts:72 DIST_HAZE_GLSL：FlatSkyRadiance(gFlatCamH, 地平線上 atan 0.035＝2.0045°)）
+ *  ＝three-atmosphere GetSkyRadiance（球面查表、鏡頭高度；米氏單次散射從 scattering.a 外插＝網頁執行時 combinedScattering 預設）× SKY_SPECTRAL_RADIANCE_TO_LUMINANCE。
+ *  表＝AzrWebSkyHazeTable.inc（tools/ue/sky_horizon_check.py --export 從 assets 的 Bruneton .bin 表 算；網頁執行時是 GPU 用同一組預設參數重算，兩者逐位元相同未驗證）。
+ *  回傳相對亮度（大氣頂日光 1.7505，和 WebSkyIrradianceRel 同一套）；高度 0～16 km、太陽仰角 −30°～90°、相對太陽方位 0～180°（超出夾在邊上），三線性內插 */
+Rgb WebHazeSkyRel(double camHeightKm, double sunElevationDeg, double relAzimuthDeg);
+/** 上面那個換 UE 亮度（cd/m²）：× 大氣頂照度 topLux ÷ 1.7505（不乘 sunK：網頁的天空不受 sunK 影響） */
+Rgb WebHazeSkyLux(double topLux, double camHeightKm, double sunElevationDeg, double relAzimuthDeg);
+/** MPC 向量 SkyHazeWeb0～8 的方位格數（相對太陽 0、22.5、…、180°） */
+constexpr int kWebHazeSkyAz = 9;
+
+/** 網頁場景的天光（skyLight.ts skyBlend＋sceneLights 的 HemisphereLight，WorldView.ts:2341）換成 UE 照度（lux，線性 RGB）：
+ *  強度 hemiI＝lerp(NIGHT_AMBIENT 0.36, 天氣 ambient, ambDay) × AMB_K 0.8 × π × (1 − 0.3 rain) × (1 ＋ 0.6 (1 − sunK))；
+ *  天空色＝skyHorizon(w, sunY, glow, 0.27)（地平線色往 NIGHT_TINT.horizon 混 1 − ambDay、太陽低時混日光色與散射暖灰）、地面色＝海色往暖灰×0.55 混 0.7×lowSunScatter；
+ *  ambDay＝smooth(太陽 −6°～8°)、glow＝smooth(−6°～0°)（AtmosphereCycle.solarLighting）。three.js ColorManagement 關：色碼在 sRGB 值上內插、最後才換線性（色碼 8 位元的捨入沒做）。
+ *  天氣：晴（ambient 0.215、地平線 #b9d6ee、海 #1d5682、日光 #fff4e0）和陰雨（0.677、#8c969e、#2b3c47、#cfd6dc、rain 1）照 storm 線性混合【提案】（多雲沒有用）。
+ *  換 UE：和月光同一套（WebMoonGroundLux）：÷ 網頁晴天日光 1.78 × SUN_K 1.2 × π × 顏色亮度 0.9134 × UE 太陽 25° 的地面照度。
+ *  nightOnly＝true（UE 用的）：再乘 (1 − ambDay)——白天那一份交給 UE 的天光擷取【提案】，太陽 8° 以上是 0。
+ *  網頁地形另外有「平地亮度補償」gk（WorldView.ts:2348，夜裡最多 ×1.5、白天約 ×0.69）沒有搬（月光也沒有）——未實測差多少 */
+struct WebGroundAmbient { Rgb sky, ground; double ambDay = 1, hemiI = 0; };
+WebGroundAmbient WebGroundAmbientLux(double topLux, double sunElevationDeg, double storm, double sunK, bool nightOnly = true);
+
+/** 網頁 45.24 版的月光雲影強度（WorldView.ts:2296 csK、:2512 uCsK）：太陽 −4° 以下而且月亮 sin 仰角 > 0.01 時＝CS_K × 月光權重 k（不乘陰雨），
+ *  其他時候雲影沿太陽（月光沒有雲影）→ 0。月亮低時的淡出 smoothstep(0.07, 0.3, sin 月亮仰角) 在著色器（AzrCloud_UE_MoonShadow） */
+double WebMoonCloudShadowK(double cloudShadowStrength, double sunElevationDeg, double moonElevationDeg);
+
 }  // namespace azrw

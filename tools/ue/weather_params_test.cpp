@@ -187,6 +187,33 @@ int main(int argc, char** argv) {
     Ok("night clarity: clear 1/1, cloudy .24/0 (web), rain 0/0 (web storm)",
        p[P::SkyNightStars] == 1 && p[P::SkyNightGalaxy] == 1 && cl[P::SkyNightStars] == 0.24 && cl[P::SkyNightGalaxy] == 0 &&
        r[P::SkyNightStars] == 0 && r[P::SkyNightGalaxy] == 0);
+    // 第八輪：網頁 hzC 查表、網頁夜間半球環境光、月光雲影強度
+    {
+      const Rgb hz = WebHazeSkyRel(0.3048, 61.6, 90);      // 參考值：tools/ue/sky_horizon_check.py 直接用 Bruneton 表算（不經過查表）
+      Near("web haze sky table R (1,000 ft, sun 61.6, az 90) vs python", hz.r, 0.0952585, 0.02 * 0.0952585);
+      Near("web haze sky table G", hz.g, 0.114785, 0.02 * 0.114785);
+      Near("web haze sky table B", hz.b, 0.140732, 0.02 * 0.140732);
+      const Rgb a = WebHazeSkyRel(1.0, 10, 30), b = WebHazeSkyRel(1.0, 10, -30), c2 = WebHazeSkyRel(1.0, 10, 330);
+      Ok("web haze sky table: azimuth folded (30 = -30 = 330)", a.r == b.r && a.b == b.b && a.g == c2.g);
+      const Rgb toward = WebHazeSkyRel(0.3, 5, 0), away = WebHazeSkyRel(0.3, 5, 180);
+      Ok("web haze sky table: low sun brighter toward the sun", toward.r > away.r && toward.g > away.g);
+      const Rgb lx = WebHazeSkyLux(120000, 0.3048, 61.6, 90);
+      Near("web haze sky lux = rel x topLux / sun top rel", lx.g, hz.g * 120000 / WebSunTopLuminanceRel(), 1e-9 * lx.g);
+      const WebGroundAmbient day = WebGroundAmbientLux(120000, 30, 0, 1), dusk = WebGroundAmbientLux(120000, -3, 0, 1), night = WebGroundAmbientLux(120000, -20, 0, 1);
+      Ok("web ground ambient: 0 in daytime (UE sky light covers it)", day.sky.r == 0 && day.ground.b == 0);
+      Ok("web ground ambient: dusk between 0 and night", dusk.sky.g > 0 && dusk.ambDay > 0 && dusk.ambDay < 1);
+      Near("web ground ambient: night hemi intensity = .36 x .8 x pi x 1.6 (sunK 1 -> 1)", night.hemiI, 0.36 * 0.8 * 3.14159265358979, 1e-9);
+      Ok("web ground ambient: night sky colour = 0x192a46 tint (blue > green > red)", night.sky.b > night.sky.g && night.sky.g > night.sky.r);
+      const double nlum = 0.2126 * night.sky.r + 0.7152 * night.sky.g + 0.0722 * night.sky.b;
+      char nb[96]; std::snprintf(nb, sizeof nb, "night sky lum %.4g lux", nlum);
+      Ok("web ground ambient: night magnitude 100..1000 lux (= 1..10% of UE moon ground ~9,000 lux)", nlum > 100 && nlum < 1000, nb);
+      const WebGroundAmbient storm = WebGroundAmbientLux(120000, -20, 1, 1);
+      Ok("web ground ambient: storm dimmer (x0.7)", std::fabs(storm.hemiI - night.hemiI * 0.7) < 1e-9);
+      Ok("moon cloud shadow k: 0 while sun above -4 or moon below", WebMoonCloudShadowK(0.6, -3, 40) == 0 && WebMoonCloudShadowK(0.6, -20, -1) == 0);
+      Ok("moon cloud shadow k: night = strength x moon weight", std::fabs(WebMoonCloudShadowK(0.6, -20, 40) - 0.6 * WebMoonWeight(-20, 40)) < 1e-12 && WebMoonCloudShadowK(0.6, -20, 40) > 0);
+      Ok("round 8 defaults: web haze sky on, moon cloud shadow on, web night ambient 1, fog sky cutoff 0 (off)",
+         p.I(P::SkyHazeSkySource) == 1 && p.I(P::MoonCloudShadow) == 1 && p[P::SkyGroundNightAmbient] == 1 && p[P::FogSkyCutoffKm] == 0);
+    }
     Ok("night amount: 0 above sun 19.8 deg, 1 below -8.63 deg", WebNightAmount(19.8) < 1e-4 && WebNightAmount(25) == 0 && WebNightAmount(-8.7) == 1);
     Near("night amount at sunset = 1 - ease(.15/.49)", WebNightAmount(0), 1 - (0.15 / 0.49) * (0.15 / 0.49) * (3 - 2 * 0.15 / 0.49), 1e-12);
     Near("twilight: star fade half way at sun -5.5 deg", WebTwilight(-5.5, -3, -8), 0.5, 1e-12);
