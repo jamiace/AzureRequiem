@@ -28,8 +28,10 @@
     { "name": "CloudAbsorption", "default": 0, "note": "吸收係數（越大越灰暗）" },
     { "name": "CloudExposure", "default": 1, "note": "雲與天空曝光倍率（倍）" },
     { "name": "CloudWebAmbient", "default": 1, "note": "雲的天光與地面反光照網頁算（開關）" },
-    { "name": "CloudMsContribution", "default": 0.38, "note": "多重散射：每階貢獻" },
-    { "name": "CloudMsOcclusion", "default": 0.204, "note": "多重散射：每階遮蔽" },
+    { "name": "CloudSkyIrradiance", "default": 1, "note": "雲受的天光來源" },
+    { "name": "CloudDetailDither", "default": 1, "note": "細節侵蝕分界每像素抖動（開關）" },
+    { "name": "CloudMsContribution", "default": 0.46, "note": "多重散射：每階貢獻" },
+    { "name": "CloudMsOcclusion", "default": 0.244, "note": "多重散射：每階遮蔽" },
     { "name": "CloudMsEccentricity", "default": 0.5, "note": "多重散射：每階相位衰減" },
     { "name": "CloudAltoAmount", "default": 0, "note": "高積雲量（倍）" },
     { "name": "CloudAltoBaseFt", "default": 20900, "note": "高積雲底（ft）" },
@@ -70,13 +72,21 @@
     { "name": "MoonAzimuthDeg", "default": 0, "note": "月亮方位角（度）" },
     { "name": "MoonIllumination", "default": 0, "note": "月亮受光比例 0～1" },
     { "name": "SkyNight", "default": 0, "note": "夜晚程度 0（白天）～1（太陽在地平線下 12° 以下）" },
-    { "name": "SkyWeatherBlend", "default": 1, "note": "天氣轉換進度 0～1（沒有轉換時 1）" }
+    { "name": "SkyWeatherBlend", "default": 1, "note": "天氣轉換進度 0～1（沒有轉換時 1）" },
+    { "name": "CloudFrameIndex", "default": 0, "note": "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）" }
   ],
   "vectors": [
     { "name": "SunDirection", "note": "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）" },
     { "name": "MoonDirection", "note": "指向月亮的單位向量，W＝受光比例" },
     { "name": "CloudWindDirection", "note": "風往哪裡吹的水平單位向量 (X, Y)，Z＝風速 m/s，W＝0" },
     { "name": "OceanDeepColor", "note": "深水顏色 (OceanDeepR, OceanDeepG, OceanDeepB, 1)" },
-    { "name": "SunGroundIlluminance", "note": "海平面水平面上的日光照度 (R, G, B，lux；大氣頂照度×網頁日光顏色×網頁大氣透射×sin 仰角，azrw::SunGroundIlluminance)，W＝0。雲的地面反光用" }
+    { "name": "SunGroundIlluminance", "note": "海平面水平面上的日光照度 (R, G, B，lux；大氣頂照度×網頁日光顏色×網頁大氣透射×sin 仰角，azrw::SunGroundIlluminance)，W＝0。雲的地面反光用" },
+    { "name": "CloudSkyIrr0", "note": "網頁天光表（three-atmosphere irradiance.bin）在海平面的水平面天光照度 (R, G, B，lux，azrw::WebSkyIrradianceLux)，W＝高度 km。雲的天光與地面反光用" },
+    { "name": "CloudSkyIrr1", "note": "同上，高度 4 km" },
+    { "name": "CloudSkyIrr2", "note": "同上，高度 8 km" },
+    { "name": "CloudSkyIrr3", "note": "同上，高度 12 km" },
+    { "name": "CloudSkyIrr4", "note": "同上，高度 16 km" },
+    { "name": "CloudSkyIrr5", "note": "同上，高度 20 km" },
+    { "name": "CloudSkyIrr6", "note": "同上，高度 24 km" }
   ]
 }

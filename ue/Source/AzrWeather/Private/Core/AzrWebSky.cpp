@@ -9,6 +9,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kLn2 = 0.69314718055994530942;
 double Lum(const Rgb& c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
+#include "AzrWebSkyIrradianceTable.inc"
 }  // namespace
 
 Rgb WebSunTopIrradianceRel()
@@ -42,6 +43,33 @@ Rgb WebAtmTransmittance(double mu, double heightKm)
   const double R[3] = {0.005802, 0.013558, 0.0331}, OZ[3] = {0.00065, 0.001881, 0.000085}, MIE = 0.00444;
   return {std::exp(-(R[0] * ray + MIE * mie + OZ[0] * oz)), std::exp(-(R[1] * ray + MIE * mie + OZ[1] * oz)),
           std::exp(-(R[2] * ray + MIE * mie + OZ[2] * oz))};
+}
+
+Rgb WebSkyIrradianceRel(double heightKm, double muS)
+{
+  // three-atmosphere AtmosphereParameters：skyRadianceToRelativeLuminance＝skyRadianceToLuminance ÷ dot(亮度係數, sunRadianceToLuminance)
+  const double k = 1.0 / (0.2126 * 98242.786222 + 0.7152 * 69954.398112 + 0.0722 * 66475.012354);
+  const double toLum[3] = {114974.916437 * k, 71305.954816 * k, 65310.548555 * k};
+  // GetTextureCoordFromUnitRange → 格子中心；雙線性內插（GPU LinearFilter、ClampToEdge）
+  const double fi = std::clamp(heightKm / 60.0, 0.0, 1.0) * 15.0;
+  const double fj = std::clamp(muS * 0.5 + 0.5, 0.0, 1.0) * 63.0;
+  const int i0 = std::min(static_cast<int>(fi), 14), j0 = std::min(static_cast<int>(fj), 62);
+  const double ti = fi - i0, tj = fj - j0;
+  double o[3];
+  for (int c = 0; c < 3; c++)
+  {
+    const double a = kWebSkyIrr[i0][j0][c] * (1.0 - tj) + kWebSkyIrr[i0][j0 + 1][c] * tj;
+    const double b = kWebSkyIrr[i0 + 1][j0][c] * (1.0 - tj) + kWebSkyIrr[i0 + 1][j0 + 1][c] * tj;
+    o[c] = (a * (1.0 - ti) + b * ti) * toLum[c];
+  }
+  return {o[0], o[1], o[2]};
+}
+
+Rgb WebSkyIrradianceLux(double topLux, double heightKm, double elevationDeg)
+{
+  const Rgb r = WebSkyIrradianceRel(heightKm, std::sin(elevationDeg * kPi / 180.0));
+  const double k = std::max(0.0, topLux) / WebSunTopLuminanceRel();
+  return {r.r * k, r.g * k, r.b * k};
 }
 
 Rgb SunGroundIlluminance(double topLux, double elevationDeg)

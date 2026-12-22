@@ -124,6 +124,12 @@ double SnapToStep(double vCm, double stepCm);
 double GridOrigin(double vCm, double quantumCm = 1.0e6);
 /** 細線、粗線間距（km，面板 0.1 km 一格）的最小公倍數（公分）；太大（> 1,000 km）時退回 1,000 km（線仍連續，只在原點換格時跳一次） */
 double GridQuantumCm(double fineKm, double coarseKm);
+/** 海面時間折回的週期（秒）【提案】4 小時。浪的頻率 √(gk) 彼此沒有公倍數，沒有真週期 → 折回那一格浪的樣子會換一次（每 4 小時一次）。
+ *  不折回時 float 的精度隨時間變差（1 天後 0.01 s，最短波紋相位每格跳 0.11 rad、浪會一頓一頓）；4 小時內 ≤ 0.001 s（相位 0.011 rad）。
+ *  網頁 WorldView.ts waterTime 不折回（float32 uniform，同樣會變差） */
+constexpr double kOceanTimeWrapSec = 14400.0;
+/** 海面時間累加後折回到 [0, kOceanTimeWrapSec) */
+double WrapOceanTime(double t);
 
 // ------------------------------------------------------------------ 海浪（與 ue/Shaders/AzrOcean.ush 同一份表）
 constexpr int kSwellCount = 14;

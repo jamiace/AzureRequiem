@@ -75,6 +75,7 @@
   - 世界位置位移（WPO）經過 **Previous Frame Switch**：「這一格」接原本的 WPO；「上一格」接第二個 WPO 節點，用（世界位置＋跳格位移、鏡頭相對位置＋跳格位移）算，再加上跳格位移。結果是上一格的頂點位置＝這一格同一點的位置，只剩浪本身的動作進速度。
   - 找不到 `MaterialExpressionPreviousFrameSwitch` 或接腳名稱（`CurrentFrame`／`PreviousFrame`，各試兩種寫法）時印【失敗】，退回直接接 WPO（跳格那一格會有一格殘影）。
 - **海浪時鐘固定**：`AAzrOceanActor::SetOceanTime(秒, bFreeze=true)`，自動截圖用清單的 `ocean_time`（預設 0）把浪停在同一個時刻，同一機位每次拍都一樣。
+- **海浪時鐘折回**（2026-12-22）：`OceanTime` 每 4 小時（`azr::ground::kOceanTimeWrapSec` 14,400 s【提案】）折回 0，寫進 MPC 的 float 精度保持 ≤ 0.001 s。浪的頻率沒有公倍數，折回那一格浪的樣子會換一次（每 4 小時一次，未實測看不看得出來）；網頁 `waterTime` 不折回。
 - **LWC**：`CamRelCm`（頂點相對鏡頭）在材質圖裡用 LWC 精度相減後才送進 Custom 節點；`PosCm` 刻意用絕對世界座標（浪的相位要跟世界固定，不能跟鏡頭走），float 在 1,000 km 外約 8 cm 精度，對 1 m 以上的浪看不出來，但在幾千公里外短波紋（0.5 m）的相位會開始不準【未實測】。
 
 ## 執行順序

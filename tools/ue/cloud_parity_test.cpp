@@ -208,6 +208,16 @@ int main(int argc, char** argv) {
     const float kSkyGrey = 0.3f, kGroundBounce = 0.45f;
     UP.SkyUp = kSkyUp; UP.SunGround = kSunGround; UP.SkyGrey = kSkyGrey; UP.GroundBounce = kGroundBounce;
     ue::AzrCloudParams UPold = UP; UPold.WebAmbient = 0.0f;      // 舊做法（UE 內建天光 × AO）
+    // 網頁天光表模式（SkyIrrMode 1：依每一步的高度內插；2：雲層底頂兩點內插）。表格給「隨高度線性變」的值：E(h)＝π·SkyUp·(1＋0.1·h/4 km)，
+    //   模式 1 要等於網頁算式用 E(h)、地面用 E(0)；線性的表在雲層範圍內模式 2 也剛好相同
+    ue::AzrCloudParams UP1 = UP, UP2 = UP;
+    UP1.SkyIrrMode = 1.0f; UP2.SkyIrrMode = 2.0f;
+    for (int k = 0; k < 7; ++k) {
+      vec3 v(3.14159265f * kSkyUp.x * (1.0f + 0.1f * k), 3.14159265f * kSkyUp.y * (1.0f + 0.1f * k), 3.14159265f * kSkyUp.z * (1.0f + 0.1f * k));
+      UP1.SkyE[k] = v; UP2.SkyE[k] = v;
+    }
+    Stat sEmi1, sEmi12;
+    long cdNonZeroGate = 0;
     long nIn = 0, nCloud = 0, gateMis = 0, outsideNonZero = 0, webW = 0;
     double sumW = 0, sumU = 0;
     // 格點：東西、南北 −60～+60 km（每 1.5 km），高度 0～16 km（每 150 m）
@@ -220,7 +230,9 @@ int main(int argc, char** argv) {
       for (int k = 0; k <= 106; ++k) {
         float h = 150.0f * k + 37.0f;
         bool in = webInside(h);
-        float eU = uePoint(UP, e, n, h, MIPD[mi], 1.0f, nullptr);
+        vec3 cdv;
+        float eU = uePoint(UP, e, n, h, MIPD[mi], 1.0f, &cdv);
+        if (!(cdv.x > 0.0f) && (cdv.y != 0.0f || cdv.z != 0.0f)) cdNonZeroGate++;
         if (!in) { if (eU != 0.0f) outsideNonZero++; continue; }
         nIn++;
         WebOut w = webPoint(e, n, h, mip);
@@ -256,6 +268,18 @@ int main(int argc, char** argv) {
             emiMax = std::max(emiMax, webE);
           }
           (void)emiMax;
+          ue::AzrCloudUEOut uo1 = ueMedia(UP1, e, n, h, MIPD[mi], 1.0f, nullptr);
+          ue::AzrCloudUEOut uo2 = ueMedia(UP2, e, n, h, MIPD[mi], 1.0f, nullptr);
+          for (int c = 0; c < 3; ++c) {
+            double s = 1.0 + 0.1 * std::min(6.0, std::max(0.0, double(h) / 4000.0));
+            double up = kSkyUp[c], lumS = lum * s, E = PI_ * up * s, skyScalar = 2.0 * PI_ * (up * s + (lumS - up * s) * kSkyGrey) * PI_;
+            double rad = skyScalar / (4.0 * PI_) * g * (0.46 * 1.36);
+            if (h < web::maxLayerHeights[0] && mip < 0.5f)
+              rad += (PI_ * up + (1.0 - P.coverage) * kSunGround[c]) * 0.3 / PI_ * std::exp(-w.ext * 100.0) / (4.0 * PI_) * kGroundBounce;
+            (void)E;
+            sEmi1.add(rad * webPowder, uo1.Emissive[c]);
+            sEmi12.add(uo1.Emissive[c], uo2.Emissive[c]);
+          }
         }
         sExt.add(w.ext, eU); sExtRe.add(eU, eRe);
         sumW += w.ext; sumU += eU;
@@ -279,12 +303,15 @@ int main(int argc, char** argv) {
       sPowder.maxAbs, sPowder.mism, sAO.maxAbs, sAO.mism);
     std::printf("  天光＋地面反光（網頁 clouds.frag 算式 vs UE Emissive）最大差 %.3g（相對 %.3g），不符 %ld 點；網頁算式模式下 AO 不為 0：%ld 點\n",
       sEmi.maxAbs, sEmi.maxRel, sEmi.mism, aoNonZero);
-    std::printf("  UE 保守密度讀回 vs 整個重算：最大差 %.3g，不符 %ld 點；跳過判斷不一致 %ld 點；雲層外 UE 不為 0：%ld 點\n", sExtRe.maxAbs, sExtRe.mism, gateMis, outsideNonZero);
+    std::printf("  UE 保守密度讀回 vs 整個重算：最大差 %.3g，不符 %ld 點；跳過判斷不一致 %ld 點；雲層外 UE 不為 0：%ld 點；沒雲但保守密度 y、z 不為 0：%ld 點\n", sExtRe.maxAbs, sExtRe.mism, gateMis, outsideNonZero, cdNonZeroGate);
+    std::printf("  網頁天光表模式（依高度內插）vs 網頁算式：最大差 %.3g（相對 %.3g），不符 %ld 點；底頂兩點內插 vs 依高度（線性表應相同）：最大差 %.3g，不符 %ld 點\n",
+      sEmi1.maxAbs, sEmi1.maxRel, sEmi1.mism, sEmi12.maxAbs, sEmi12.mism);
     auto pct = [](std::vector<float> v, double q) { if (v.empty()) return 0.0f; std::sort(v.begin(), v.end()); return v[std::min(v.size() - 1, size_t(q * (v.size() - 1)))]; };
     std::printf("  有雲的柱子 網頁 %zu／UE %zu；雲底 10/50/90%% 網頁 %.0f/%.0f/%.0f ft、UE %.0f/%.0f/%.0f ft；雲頂 10/50/90/最高 網頁 %.0f/%.0f/%.0f/%.0f ft、UE %.0f/%.0f/%.0f/%.0f ft\n",
       baseFt.size(), baseFtU.size(), pct(baseFt, .1), pct(baseFt, .5), pct(baseFt, .9), pct(baseFtU, .1), pct(baseFtU, .5), pct(baseFtU, .9),
       pct(topFt, .1), pct(topFt, .5), pct(topFt, .9), pct(topFt, 1), pct(topFtU, .1), pct(topFtU, .5), pct(topFtU, .9), pct(topFtU, 1));
-    bool ok = sExt.mism == 0 && sExtRe.mism == 0 && sPowder.mism == 0 && sAO.mism == 0 && sEmi.mism == 0 && aoNonZero == 0 && gateMis == 0 && outsideNonZero == 0 && webW == 0 && sHF.mism == 0;
+    bool ok = sExt.mism == 0 && sExtRe.mism == 0 && sPowder.mism == 0 && sAO.mism == 0 && sEmi.mism == 0 && aoNonZero == 0 && gateMis == 0 && outsideNonZero == 0 && webW == 0 && sHF.mism == 0 &&
+      sEmi1.mism == 0 && sEmi12.mism == 0 && cdNonZeroGate == 0;
     for (int c = 0; c < 3; ++c) ok = ok && sD[c].mism == 0;
     std::printf("  結果：%s\n", ok ? "通過" : "不通過");
     if (!ok) g_fail++;
@@ -387,6 +414,19 @@ int main(int argc, char** argv) {
     std::printf("\n== 色調映射 PBR Neutral：網頁 vs UE 最大差 %.3g，不符 %ld（%ld 組顏色）；sRGB 編碼 0／0.0031308／0.5 → %.6g／%.6g／%.6g %s\n",
       st.maxAbs, st.mism, n, s[0], s[1], s[2], srgbOk ? "通過" : "不通過");
     if (st.mism || !srgbOk) g_fail++;
+  }
+  {
+    // 細節侵蝕的每像素抖動（AzrCloud_PixelJitter，interleaved gradient noise）：值在 0～1、平均約 0.5、每格換花樣
+    double sum = 0, mn = 1, mx = 0; long n = 0, same = 0;
+    for (int f = 0; f < 64; ++f) for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) {
+      float j = ue::AzrCloud_PixelJitter(vec2(x + 0.5f, y + 0.5f), float(f));
+      float j1 = ue::AzrCloud_PixelJitter(vec2(x + 0.5f, y + 0.5f), float((f + 1) % 64));
+      if (j == j1) same++;
+      sum += j; mn = std::min(mn, double(j)); mx = std::max(mx, double(j)); n++;
+    }
+    bool ok = mn >= 0.0 && mx < 1.0 && std::fabs(sum / n - 0.5) < 0.01 && same < n / 100;
+    std::printf("\n== 細節侵蝕每像素抖動：範圍 %.4f～%.4f、平均 %.4f、和下一格相同 %ld／%ld %s\n", mn, mx, sum / n, same, n, ok ? "通過" : "不通過");
+    if (!ok) g_fail++;
   }
   std::printf("\n%s\n", g_fail ? "== 有項目不通過" : "== 全部通過");
   return g_fail ? 1 : 0;

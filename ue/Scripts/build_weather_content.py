@@ -127,15 +127,16 @@ CLOUD_EXTINCTION_SCALE = 1.0
 
 # Volumetric Advanced Output 的固定值（網頁版：scatterAnisotropy1 0.84、2 −0.25、mix 0.58；GROUND_BOUNCE 開）【提案：光線最後由導演調】
 #   多重散射：網頁 8 階（每階貢獻、遮蔽、相位都 ×0.5，takram clouds.frag approximateMultipleScattering），UE 最多 2 階額外（共 3 項）。
-#   UE 的三項用 tools/ue/cloud_ms_fit.py 擬合網頁 8 項在光學深度 5～40 的能量曲線：貢獻 0.38、遮蔽 0.204（最大相對誤差 7.3%、RMS 5.4%）【提案，未實測】。
+#   UE 的三項用 tools/ue/cloud_ms_fit.py 擬合網頁 8 項在光學深度 0～40 的能量曲線（薄雲 0～5 加權 3 倍，假設 A＝UE 往鏡頭的透射只有一條）：
+#   貢獻 0.46、遮蔽 0.244（加權 RMS 11.2%）【提案，未實測】。和總表 CloudMsContribution／CloudMsOcclusion 的預設值相同（兩邊要一起改）。
 #   面板可調（MPC CloudMsContribution／CloudMsOcclusion／CloudMsEccentricity 接到節點的輸入）；接不上時用下面的 const 值
 VAO_SETTINGS = [
     ("const_phase_g", 0.84),
     ("const_phase_g2", -0.25),
     ("const_phase_blend", 0.58),
     ("multi_scattering_approximation_octave_count", 2),      # UE 最多 2（網頁 8 個八度）
-    ("const_multi_scattering_contribution", 0.6),
-    ("const_multi_scattering_occlusion", 0.204),
+    ("const_multi_scattering_contribution", 0.46),
+    ("const_multi_scattering_occlusion", 0.244),
     ("const_multi_scattering_eccentricity", 0.5),
     ("ray_march_volume_shadow", True),
     # 地面反光：網頁的算法（天光＋(1−雲量)×日光、×0.3/π、×1/4π、×groundBounce，只在主雲層內）移植成 Emissive（AzrCloud.ush
@@ -152,6 +153,7 @@ EARTH_R_KM = 6360.0
 CLOUD_TRACING_MAX_KM = 150.0      # 和總表 CloudTracingMaxKm 相同（2026-12-22 ROG 對照拍攝選定；網頁 maxRayDistance 300 km）
 FLAT_MARGIN_DIST_KM = CLOUD_TRACING_MAX_KM      # 和導演程式 CloudLayerExtent 相同：d＝追蹤距離 → 150²／(2×6360)＝1.77 km
 CLOUD_SHADOW_TRACING_KM = 50.0    # 【提案】和總表 CloudShadowTracingKm 預設相同
+SKY_IRR_ROWS = 7                  # 網頁天光表的高度格數（0～24 km，每 4 km；和 C++ azrw::kWebSkyIrrRows、AzrCloud.ush SkyE[7] 相同）
 
 
 def log(msg):
@@ -509,11 +511,18 @@ def build_cloud_material(mpc, tex):
     # 網頁的天光與地面反光（Emissive）要的兩個入射光：
     #   天光＝SkyLight 往正上方取樣（Sky Light Env Map Sample，粗糙度 1＝最模糊的那一層，當作漫射亮度 E/π）【未實測：和 UE 的 SH 漫射差多少】
     #   地面日光照度＝MPC 向量 SunGroundIlluminance（導演程式用網頁的大氣透射算）
-    ambient_code = ""
+    #   網頁天光表（CloudSkyIrradiance 1、2）：MPC 向量 CloudSkyIrr0～6（導演程式用網頁 three-atmosphere 的照度表算，高度 0～24 km 每 4 km 一格）
+    #   細節侵蝕的抖動（CloudDetailDither）：每像素（SvPosition）每格（MPC CloudFrameIndex）不同，網頁是每像素 STBN【未實測：體積雲的著色器裡 SvPosition 是不是像素座標】
+    media_inputs += [("CloudSkyIrradiance", g.param("CloudSkyIrradiance")), ("CloudDetailDither", g.param("CloudDetailDither")),
+                     ("CloudFrameIndex", g.param("CloudFrameIndex"))]
+    media_inputs += [("CloudSkyIrr%d" % k, g.param("CloudSkyIrr%d" % k)) for k in range(SKY_IRR_ROWS)]
+    ambient_code = "P.SkyIrrMode = CloudSkyIrradiance;\n" + "".join("P.SkyE[%d] = CloudSkyIrr%d.rgb;\n" % (k, k) for k in range(SKY_IRR_ROWS))
+    ambient_code += "P.Jitter = CloudDetailDither > 0.5 ? AzrCloud_PixelJitter(Parameters.SvPosition.xy, CloudFrameIndex) : 0.5;\n"
     sky_cls = getattr(unreal, "MaterialExpressionSkyLightEnvMapSample", None)
     if sky_cls is None:
-        fail("找不到 Sky Light Env Map Sample 節點：雲的天光改回 UE 內建天光 × AO（和網頁不同）/ no SkyLightEnvMapSample, web ambient off")
-        ambient_code = "P.WebAmbient = 0.0;\n"
+        fail("找不到 Sky Light Env Map Sample 節點：雲的天光固定用網頁天光表（CloudSkyIrradiance 0 不能用）/ no SkyLightEnvMapSample, forcing web sky table")
+        ambient_code += "P.SkyIrrMode = max(P.SkyIrrMode, 1.0);\nP.SunGround = AzrSunGround.rgb;\n"
+        media_inputs += [("AzrSunGround", g.param("SunGroundIlluminance"))]
     else:
         sky = g.node(sky_cls, -1900)
         up = g.node(unreal.MaterialExpressionConstant3Vector, -2050)
@@ -523,7 +532,7 @@ def build_cloud_material(mpc, tex):
         g.connect(up, "", sky, ["Direction", "direction"])
         g.connect(rough, "", sky, ["Roughness", "roughness"])
         media_inputs += [("AzrSkyUp", sky), ("AzrSunGround", g.param("SunGroundIlluminance"))]
-        ambient_code = "P.SkyUp = max(AzrSkyUp.rgb, float3(0.0, 0.0, 0.0));\nP.SunGround = AzrSunGround.rgb;\n"
+        ambient_code += "P.SkyUp = max(AzrSkyUp.rgb, float3(0.0, 0.0, 0.0));\nP.SunGround = AzrSunGround.rgb;\n"
     cd_arg = "float3(0.0, 0.0, 0.0)"
     if use_cd and vai_cls is not None:
         vai = g.node(vai_cls, -1900)

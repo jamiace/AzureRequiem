@@ -25,7 +25,7 @@
 | 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
 |---|---|---|---|---|---|---|---|
 | 相位函式（雙瓣 HG） | g1 0.84、g2 −0.25、mix 0.58（g2 那瓣的權重） | src/render/VolumetricSky.ts:619、takram clouds.frag:332 | VAO const_phase_g／g2／blend | build_weather_content.py:133 | 已搬一樣 | 已搬一樣 | UE 的 blend 是否也是「g2 那瓣的權重」未實測（文件寫 lerp(G, G2, Blend)） |
-| 多重散射八度 | 8 階，每階散射、消光、相位 ×0.5 | src/render/VolumetricSky.ts:1754（PERF_BASE）、takram clouds.frag approximateMultipleScattering | VAO 2 階（UE 上限）＋貢獻 0.38／遮蔽 0.204／相位 0.5 | AzrWeatherParamTable.h:104–106、build_weather_content.py:136 | 已搬換算 | 已搬換算 | 擬合網頁 8 階在光學深度 5～40 的能量曲線：最大誤差 7.3%（tools/ue/cloud_ms_fit.py）。UE 每階遮蔽的次方未實測 |
+| 多重散射八度 | 8 階，每階散射、消光、相位 ×0.5 | src/render/VolumetricSky.ts:1754（PERF_BASE）、takram clouds.frag approximateMultipleScattering | VAO 2 階（UE 上限）＋貢獻 0.46／遮蔽 0.244／相位 0.5【提案】 | AzrWeatherParamTable.h（CloudMs*）、build_weather_content.py VAO_SETTINGS | 已搬換算 | 已搬換算 | 2026-12-22 第二版：擬合網頁 8 階在光學深度 0～40 的能量曲線、薄雲加權（假設 A：加權 RMS 11.2%）；若 UE 每階另有往鏡頭透射（假設 B）應為 0.134／0.25（tools/ue/cloud_ms_fit.py，ue/Shaders/README.md 第 2 節）。未實測 |
 | powder | 1 − 0.8·exp(−消光×150 m)，乘在整個 radiance | src/render/VolumetricSky.ts:1881、takram clouds.frag:580 | 反照率×powder | AzrCloud.ush:480 | 已搬一樣 | 已搬一樣 | 比對 0 不符點 |
 | 散射／吸收係數 | 晴 1／0，雨 0.2／0 | src/render/VolumetricSky.ts:1881、257–260 | CloudScattering／CloudAbsorption → 反照率、消光 | AzrWeatherParamTable.h:100–101 | 已搬一樣 | 已搬一樣 | — |
 | 密度倍率、消光單位 | density（晴 0.1、多雲 0.2、雨 0.43）；1/m | src/render/VolumetricSky.ts:1838 | AzrCloud_Layers、CLOUD_EXTINCTION_SCALE 1 | AzrCloud.ush、build_weather_content.py:126 | 已搬一樣 | 已搬一樣 | 密度逐點比對 0 不符；UE Extinction 單位未實測 |
@@ -131,7 +131,7 @@
 
 ## 換算公式（AzrWebSky.h／AzrCloud.ush）
 
-- 雲的天光：網頁 `radiance += skyIrradiance/(4π)·skyGradient·skyLightScale`，`skyIrradiance`＝`GetSunAndSkyScalarIrradiance` 的「水平照度 E × 2π」→ E·g·K/2。UE：E＝π·SkyUp（SkyLight 往正上方取樣，粗糙度 1）→ (π/2)·SkyUp·g·K。Emissive＝消光×反照率（含 powder）×入射亮度。
+- 雲的天光：網頁 `radiance += skyIrradiance/(4π)·skyGradient·skyLightScale`，`skyIrradiance`＝`GetSunAndSkyScalarIrradiance` 的「水平照度 E × 2π」→ E·g·K/2。UE（2026-12-22 第二輪起預設，`CloudSkyIrradiance` 1）：E＝網頁 three-atmosphere 的照度表（irradiance.bin 移植成 C++，`azrw::WebSkyIrradianceLux`）在 0～24 km 每 4 km 的值，寫進 MPC `CloudSkyIrr0`～`6`，材質依每一步的高度折線內插（＝網頁 `accurateSunSkyLight` 開時每一步查表、GPU 高度方向的雙線性）；地面反光用 0 km 那一格。舊做法（`CloudSkyIrradiance` 0）：E＝π·SkyUp（SkyLight 往正上方取樣，粗糙度 1）。Emissive＝消光×反照率（含 powder）×入射亮度。
 - 雲的地面反光：(π·SkyUp＋(1−雲量)·SunGround)·0.3/π·exp(−消光·100 m)·1/(4π)·groundBounce，只在主雲層高度內、mip＜0.5。SunGround＝大氣頂照度÷0.9153×(1, 0.8939, 0.8777)×T(sin 仰角)×sin 仰角（T＝AtmosphereCycle.ts 的 `atmTransmittance`，海平面）。
 - 霧：UE 消光（1/cm）＝FogDensity/1000·2^(−FogHeightFalloff/1000·高度 cm)、透射 2^(−∫) → FogDensity＝3e-4·haze·remap(雲量, 0.2, 0.4)/ln2、FogHeightFalloff＝0.01/ln2。
 - 霧的入射光：前向瓣（權重 0.42、g 0.84）→ Directional Inscattering，指數 n＝(2g−1)/(1−g)＝4.25（平均餘弦相同），顏色＝照度·0.643·0.42·(n＋1)/(2π)；後向瓣（權重 0.58）→ 各向同性 照度·0.643·0.58/(4π)；天光 → SkyAtmosphereAmbientContributionColorScale＝0.643·K/4。
@@ -147,7 +147,7 @@
 5. **米氏相位**（Cornette-Shanks vs HG）、**光譜換算**、**平面大氣 vs 球殼**：太陽附近光暈、地平線天空顏色會有小差。
 6. **霧**：高度霧沒有 HG 相位（用前向 pow 瓣＋各向同性近似）、沒有雲影（網頁 shadowLength）；體積霧範圍（6 km）以內是物理的。
 7. **遠景薄霧 DIST_HAZE**、**樣貌自動輪換**、**月光照雲**、**星星**、**爆炸照雲**：未搬（前兩項影響白天預覽器；後三項只影響夜晚或核彈）。
-8. **雲的天光入射**：網頁用雲所在高度的大氣照度（Bruneton 表）；UE 用 SkyLight 擷取點（鏡頭附近）往上的取樣，雲在高空時天光的顏色、亮度會略不同。地面反光的往下透射用這一點的消光近似。
+8. **雲的天光入射**：網頁用雲所在高度的大氣照度（Bruneton 表）。2026-12-22 第二輪起 UE 預設也用同一張表（附帶的 irradiance.bin；網頁開機時在 GPU 用同一組預設參數重算，兩者是否逐位元相同未驗證），依每一步高度內插；舊做法（SkyLight 擷取點往上取樣）留在 `CloudSkyIrradiance` 0 做 A/B。地面反光的往下透射仍用這一點的消光近似。
 9. **海面**：UE Single Layer Water 和 three Water 是不同的模型，只有退路底色照搬。
 10. **場景光照**：網頁場景用自己的非物理燈；UE 只有物理的日光與天光。
 

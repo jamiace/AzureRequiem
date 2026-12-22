@@ -120,6 +120,7 @@ const char* CategoryLabel(ECat c) {
 std::vector<const char*> EnumLabels(P p) {
   if (p == P::WeatherType) return {kWeatherLabels[0], kWeatherLabels[1], kWeatherLabels[2], kWeatherLabels[3], kWeatherLabels[4], kWeatherLabels[5]};
   if (p == P::PostExposureMode) return {"自動", "固定", "網頁"};
+  if (p == P::CloudSkyIrradiance) return {"UE 天光", "網頁（每步依高度）", "網頁省略版（底頂內插）"};
   return {};
 }
 

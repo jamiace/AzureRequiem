@@ -128,6 +128,7 @@ private:
 	FRotator LastSunRot = FRotator(1e9, 0, 0), LastMoonRot = FRotator(1e9, 0, 0);      // 方向沒變就不呼叫 SetWorldRotation（時間停住時不讓陰影快取失效）
 	TArray<float> MpcValues;          // PushMPC 每格重用（不每格配置）
 	bool bCloudClockFrozen = false;
+	int32 CloudFrameIndex = 0;        // 0～63，每格 +1（MPC CloudFrameIndex：雲的細節侵蝕每像素抖動）
 	TArray<FName> ScalarNames;        // MPC 純量（總表 FM 參數＋算出來的）
 	TArray<float> LastScalarValues;
 	TSet<FName> MissingMpcNames;      // MPC 資產裡沒有的名稱（只記錄一次）

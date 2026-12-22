@@ -51,7 +51,7 @@ UE 這邊的入口函式：
 | `AzrCloud_UE_Extinction` | 只要消光的包裝（呼叫上面那個） | 備用 |
 | `AzrCloud_UE_Albedo(P, 消光)` | 散射 ÷（散射＋吸收）×（1 − PowderScale·exp(−消光×150 m)）：網頁的 powder（雲邊薄處較暗、雲心亮），放進反照率 | （在 Media 裡用） |
 | `AzrCloud_UE_SkyAO(P, hf, 密度)` | saturate(SkyLightK × dot(hf×0.5＋0.5, 各層權重))：網頁 skyGradient（雲底比雲頂少天光）×`CloudSkyLight`×1.36。只在 `CloudWebAmbient`＝0（舊做法）時用 | （在 Media 裡用） |
-| `AzrCloud_UE_WebAmbient(P, L, hf, 密度, 消光, 高度, mip)` | 網頁 clouds.frag 的天光＋地面反光入射亮度：天光＝(π/2)×SkyUp（`CloudSkyGrey` 去飽和）×skyGradient×SkyLightK，**不夾 1**；地面反光＝(π·SkyUp＋(1−雲量)×地面日光照度)×0.3/π×exp(−消光×100 m)×1/(4π)×`CloudGroundBounce`，只在主雲層內、mip＜0.5。Emissive＝這個×消光×反照率（含 powder）。`CloudWebAmbient`＝1（預設）時 AO＝0（UE 內建天光不重複算） | （在 Media 裡用） |
+| `AzrCloud_UE_WebAmbient(P, L, hf, 密度, 消光, 高度, mip)` | 網頁 clouds.frag 的天光＋地面反光入射亮度：天光＝E/2（E＝這一步高度的水平面天光照度：網頁天光表依高度內插，或舊做法 π×SkyUp；`CloudSkyGrey` 去飽和）×skyGradient×SkyLightK，**不夾 1**；地面反光＝(地面 E＋(1−雲量)×地面日光照度)×0.3/π×exp(−消光×100 m)×1/(4π)×`CloudGroundBounce`，只在主雲層內、mip＜0.5（地面 E：網頁天光表 0 km，舊做法 π×SkyUp）。Emissive＝這個×消光×反照率（含 powder）。`CloudWebAmbient`＝1（預設）時 AO＝0（UE 內建天光不重複算） | （在 Media 裡用） |
 | `AzrCloud_ApplyWind(P, 天氣東, 天氣北, 雜訊東, 雜訊北, 時間, 種子, advect)` | 風、時間、種子換算成天氣圖位移、雲的演變和噪聲平移【提案】。天氣圖位移與雜訊位移分開給：雜訊位移由 C++ 在 5,000 m（雜訊貼圖的週期）繞回，時間在 12,500 s 繞回，float 精度不會隨時間變差 | 在 Custom 節點裡呼叫 |
 
 座標換算（`AzrCloud_WorldM`）：UE 的 +X 是北、+Y 是東、+Z 是上，單位 cm（照 `AzrCoords.h`）。換成公尺：東 = Y/100、北 = X/100、高 = Z/100。
@@ -105,11 +105,12 @@ UE 這邊的入口函式：
 | `CLOUD_EXTINCTION_SCALE` | 1 | UE 的 Extinction 單位**未實測**。若第一次看到雲時太淡或太濃，只改這個數字 |
 | Phase G／G2／Blend | 0.84／−0.25／0.58 | 網頁的散射異向性【提案：光線最後由導演調】 |
 | 多重散射八度 | 2 | UE 最多 2；網頁是 8 |
-| 多重散射 貢獻／遮蔽／相位衰減 | 0.6／0.204／0.5（0.6 為 ROG 對照拍攝選定，2026-12-22） | MPC `CloudMsContribution`／`CloudMsOcclusion`／`CloudMsEccentricity`，接到節點輸入（接不上時用這組固定值）。擬合方法見下 |
+| 多重散射 貢獻／遮蔽／相位衰減 | 0.46／0.244／0.5【提案】（2026-12-22 第二版擬合：含薄雲 τ 0～5；和總表預設相同。ROG 舊天光下看圖選過 0.6） | MPC `CloudMsContribution`／`CloudMsOcclusion`／`CloudMsEccentricity`，接到節點輸入（接不上時用這組固定值）。擬合方法見下 |
 | Ray March Volume Shadow | 開 | 雲的自身陰影用 ray march |
 | Ground Contribution | **關**（2026-12-22） | 網頁的地面反光移植成 Emissive（算法見 `AzrCloud_UE_WebAmbient`），UE 內建的關掉免得算兩次 |
 | Gray Scale Material | **關**（2026-12-22） | Emissive 是彩色（天光偏藍），灰階模式下 UE 會不會保留彩色 Emissive 未實測，關掉保證對 |
-| 天光入射（SkyUp） | Sky Light Env Map Sample（方向朝上、粗糙度 1） | 當作 E/π【未實測：和 UE 的 SH 漫射差多少】；找不到這個節點時腳本印【失敗】並改回舊做法（AO） |
+| 天光入射 | 預設＝網頁天光表（`CloudSkyIrradiance` 1）：MPC 向量 `CloudSkyIrr0`～`6`（0～24 km 每 4 km），材質依每一步的高度折線內插（`AzrCloud_SkyERow`；網頁 GPU 雙線性在高度方向就是這個） | 導演程式用 three-atmosphere `irradiance.bin` 的 C++ 版（`azrw::WebSkyIrradianceLux`）算。`CloudSkyIrradiance` 0＝舊做法 Sky Light Env Map Sample（方向朝上、粗糙度 1，當作 E/π【未實測：和 UE 的 SH 漫射差多少】）；2＝takram 省略版（雲層底、頂兩點內插，網頁沒用）。找不到 Env Map Sample 節點時腳本印【失敗】並強制用網頁天光表 |
+| 細節侵蝕抖動（Jitter） | 每像素每格 interleaved gradient noise（`CloudDetailDither` 1）：`AzrCloud_PixelJitter(Parameters.SvPosition.xy, CloudFrameIndex)` | 網頁每像素 STBN；固定 0.5 時約 100 km 有一圈硬邊。【未實測：體積雲著色器裡 `Parameters.SvPosition` 是不是像素座標；若是 0，整個畫面每格同一個值，仍會在時間上打散】 |
 | 地面日光照度（SunGround） | MPC 向量 `SunGroundIlluminance` | 導演程式用網頁 `atmTransmittance`（AtmosphereCycle.ts）的移植算（`azrw::SunGroundIlluminance`） |
 
 **MPC 裡有、但這個著色器沒用到的參數**：
@@ -118,11 +119,14 @@ UE 這邊的入口函式：
 - `CloudExposure`：UE 用後製曝光補償 log2(值)（導演程式）。
 - （已接上）`CloudPowder` → 反照率的 powder；`CloudSkyLight` → 天光倍率；`CloudSkyGrey` → 天光去飽和（2026-12-22 起，Emissive 天光）；`CloudGroundBounce` → Emissive 地面反光倍率（2026-12-22 起；`CloudWebAmbient`＝0 時才是 C++ 設的雲元件地面反照率 0.3×值，但 VAO 的 Ground Contribution 已關，這時雲底沒有地面反光）。
 
-**多重散射擬合**（`tools/ue/cloud_ms_fit.py`）：網頁是 8 階、每階散射、消光、相位都 ×0.5（takram `approximateMultipleScattering`）。UE 只有 3 項（八度 0、1、2），每階乘「貢獻」、消光乘「遮蔽」。在光學深度 τ＝5～40（雲的主體）比兩邊的總能量曲線：
-- 採用：貢獻 0.380、遮蔽 0.204，最大相對誤差 7.3%、RMS 5.4%；τ＝5／10／20／40 時 UE÷網頁＝0.930／1.059／1.070／0.946。
-- 直接用網頁的 0.5／0.5 不行：雲深處 UE 只剩網頁的約 0（τ＝40）。
-- 審查建議的 0.39／0.21：RMS 5.46%、最大 9.87%，比採用值差一點。
-- 不確定：UE 實際每階的遮蔽是 0、1、2 次方（採用的假設），還是 0、1、3（若引擎把係數平方）；後者的最佳值是 0.578／0.368（最大誤差 11.3%）。要在 ROG 並排看。
+**多重散射擬合**（`python3 -I tools/ue/cloud_ms_fit.py`，2026-12-22 第二版）：網頁是 8 階、每階散射、消光、相位都 ×0.5（takram `approximateMultipleScattering`）。UE 只有 3 項（八度 0、1、2），每階乘「貢獻」C、往太陽的消光乘「遮蔽」O。第一版只擬合 τ＝5～40，薄雲與雲邊（τ＜5）少 25%；第二版擬合 τ＝0～40、τ＜5 權重 3 倍【提案】。
+- 假設 A（UE 往鏡頭的透射只有一條，和網頁相同）——**採用**：C＝0.460、O＝0.244，加權 RMS 11.2%、最大誤差 τ0～5 16.1%、τ5～40 32.5%；UE÷網頁 τ＝0／1／5／10／20／40＝0.839／0.852／1.067／1.147／1.048／0.675。
+  - 「最大誤差最小」版：C＝0.468、O＝0.238（最大 τ0～5 15.3%、τ5～40 22.7%，RMS 12.7%）。
+  - 舊值 0.38／0.204：加權 RMS 16.4%、薄雲最大 25.0%、深處 7.3%。ROG 選過的 0.6／0.204：雲邊 τ＝0 剛好（0.984），但 τ＝10～40 是網頁的 2.3～2.6 倍。
+  - 3 項的極限：τ＝0 時網頁是 Σ0.5ⁱ≈1.99，要 C≈0.62 才對得上；深處又要 C 小。所以薄雲和深處不可能同時準。
+- 假設 B（UE 每一階另有自己的往鏡頭透射、也 ×O^k）：不能只比一個取樣點，改比整條視線積分後的亮度（往太陽光學深度＝τ0＋a·t，a＝0／0.5／1）。最佳 C＝0.134、O＝0.250（加權 RMS 23.2%、最大 58.1%）；B 底下若用 A 的值會亮 8～16 倍。
+- 哪個假設對要在 ROG 讀 UE 5.9 原始碼（`ParticipatingMedia` 的 `TransmittanceToView` 是一條還是每階一條）。若是 B，總表 `CloudMsContribution`／`CloudMsOcclusion` 改 0.134／0.25。
+- 相位項沒有擬合（E 直接用網頁的 0.5）；網頁第 3～7 階接近各向同性，UE 只有到第 2 階。
 - 網頁 mood 的 `altShift` 永遠是 1，所以沒有開成參數，HLSL 裡固定 `AltShift = 1`。
 
 ## 3. UE 體積雲的事實（查 Epic 文件，2026-12）
@@ -272,6 +276,12 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 7.2.1 Emissive：體積雲材質的 Emissive 是否當「每公尺的光源項」和日光一起積分（Emissive＝消光×反照率×入射亮度是照這個假設）；若 UE 是別的定義（例如再乘一次消光或步長），雲的暗面會整片太亮或太暗，ROG 第一次看就看得出來。`MaterialExpressionSkyLightEnvMapSample` 在 Volume domain 是否可用。
 7.2.2 `M_AzrWebTonemap`：`BL_REPLACING_TONEMAPPER`、`PostProcessInput0` 是否已乘預曝光（材質乘 `View.OneOverPreExposure`）、`EyeAdaptation` 節點、輸出要不要自己做 sRGB（這裡做）。畫面若整片太亮／太暗或發白，先看這三項。
 7.3 `r.VolumetricCloud.*`（`ue/Config/DefaultEngine.ini` 的 [SystemSettings]）：ViewRaySampleMaxCount 2048、SampleMinCount 16、DistanceToSampleMaxCount 50、ReflectionRaySampleMaxCount 160、Shadow.ViewRaySampleMaxCount 256、Shadow.ReflectionRaySampleMaxCount 64、ShadowMap.MaxResolution 2048、ShadowMap.RaySampleMaxCount 256、StepSizeOnZeroConservativeDensity 2。2026-12-22 ROG 對照拍攝：畫面最多步數＝min(96×CloudViewSamples, ViewRaySampleMaxCount)，只調高上限沒有作用（CloudViewSamples 2 倍時仍是 192 步，和引擎預設看不出差別）；CloudViewSamples 改 21.35 才真的用到 2,048 步。空處跳步 4 會在雲緣留下橫條紋，2 看不出差別。
+7.4 2026-12-22 第二輪審查新加、要在 ROG 確認的：
+   - 雲自身陰影步數＝min(10 × `ShadowViewSampleCountScale`, `r.VolumetricCloud.Shadow.ViewRaySampleMaxCount`)：基本 10 步是雲端推測（約七成把握）。總表 `CloudShadowSamples` 預設改 25.6（＝256 步、每步約 200 m）【提案】；若實際基本步數不是 10，256 步的上限仍擋著，但步長會不同。A/B：`CloudShadowSamples` 1 對 25.6，看雲的暗面與 GPU 時間。
+   - 太陽平行光 `CloudShadowMapResolutionScale`／`CloudShadowRaySampleCountScale` 兩個屬性名稱（用名稱設值，找不到記一次警告）；預設 2 倍、4 倍【提案】。
+   - 細節侵蝕抖動用的 `Parameters.SvPosition`、MPC `CloudFrameIndex` 在體積雲著色器裡是否可用、是不是像素座標。
+   - 網頁天光表：Emissive 天光的亮度改由網頁 three-atmosphere 的照度表決定（晴天正午海平面約 7,000 lux），和舊做法 Sky Light 取樣的值不同；雲的暗面亮度會變，要和網頁並排看。
+   - 保守密度沒雲時改回傳 (0, 0, 0)：若 UE 本來就只看 x，畫面與效能都不變；若 UE 看 any(>0)，沒雲的地方會少算主材質（變快、畫面不變）。
 8. TGA 匯入後的壓縮格式（TC_VectorDisplacementmap = BGRA8 不失真）、灰階切片圖用 TC_Grayscale（G8），以及 never_stream 是否生效。
 9. 腳本裡的 `EditorLoadingAndSavingUtils.new_blank_map`／`save_map`、各元件屬性名稱：
    - `atmosphere_sun_light_index`

@@ -132,7 +132,8 @@ void AAzrOceanActor::PushParams(float DeltaSeconds)
 	const float GridBright = GetScalar(NGridBright, 0.5f);
 	const float TimeScale = GetScalar(NTimeScale, 1.f);
 
-	if (!bTimeFrozen) OceanTime += double(FMath::Max(DeltaSeconds, 0.f)) * double(TimeScale);
+	// 以 4 小時折回（azr::ground::kOceanTimeWrapSec【提案】）：寫進 MPC 的 float 精度不隨時間變差；折回那一格浪的樣子會換一次（浪沒有真週期）
+	if (!bTimeFrozen) OceanTime = azr::ground::WrapOceanTime(OceanTime + double(FMath::Max(DeltaSeconds, 0.f)) * double(TimeScale));
 	SetScalar(NTimeSec, float(OceanTime));
 	SetScalar(NDisplace, FMath::Max(InnerHalfM - 2.f * StepM, 0.f));
 	SetVector(NPackWave, FLinearColor(Hs, Lmax, Dir, Wind));

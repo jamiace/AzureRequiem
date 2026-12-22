@@ -459,7 +459,10 @@ def main(argv):
     r = subprocess.run([exe, out])
     if images:
         make_images(out)
-    return r.returncode
+    # 網頁天光表（雲的天光，azrw::WebSkyIrradianceRel）：C++ 表格要和 three-atmosphere 的 irradiance.bin 一致
+    print("\n== 網頁天光表 AzrWebSkyIrradianceTable.inc vs irradiance.bin")
+    rt = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "ue", "export_sky_irradiance.py"), "--check", ROOT])
+    return r.returncode or rt.returncode
 
 
 if __name__ == "__main__":

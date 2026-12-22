@@ -24,14 +24,22 @@
   X(MoonAzimuthDeg, 0, "月亮方位角（度）") \
   X(MoonIllumination, 0, "月亮受光比例 0～1") \
   X(SkyNight, 0, "夜晚程度 0（白天）～1（太陽在地平線下 12° 以下）") \
-  X(SkyWeatherBlend, 1, "天氣轉換進度 0～1（沒有轉換時 1）")
+  X(SkyWeatherBlend, 1, "天氣轉換進度 0～1（沒有轉換時 1）") \
+  X(CloudFrameIndex, 0, "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）")
 /** 向量：X(名稱, "說明") */
 #define AZR_MPC_VECTORS(X) \
   X(SunDirection, "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）") \
   X(MoonDirection, "指向月亮的單位向量，W＝受光比例") \
   X(CloudWindDirection, "風往哪裡吹的水平單位向量 (X, Y)，Z＝風速 m/s，W＝0") \
   X(OceanDeepColor, "深水顏色 (OceanDeepR, OceanDeepG, OceanDeepB, 1)") \
-  X(SunGroundIlluminance, "海平面水平面上的日光照度 (R, G, B，lux；大氣頂照度×網頁日光顏色×網頁大氣透射×sin 仰角，azrw::SunGroundIlluminance)，W＝0。雲的地面反光用")
+  X(SunGroundIlluminance, "海平面水平面上的日光照度 (R, G, B，lux；大氣頂照度×網頁日光顏色×網頁大氣透射×sin 仰角，azrw::SunGroundIlluminance)，W＝0。雲的地面反光用") \
+  X(CloudSkyIrr0, "網頁天光表（three-atmosphere irradiance.bin）在海平面的水平面天光照度 (R, G, B，lux，azrw::WebSkyIrradianceLux)，W＝高度 km。雲的天光與地面反光用") \
+  X(CloudSkyIrr1, "同上，高度 4 km") \
+  X(CloudSkyIrr2, "同上，高度 8 km") \
+  X(CloudSkyIrr3, "同上，高度 12 km") \
+  X(CloudSkyIrr4, "同上，高度 16 km") \
+  X(CloudSkyIrr5, "同上，高度 20 km") \
+  X(CloudSkyIrr6, "同上，高度 24 km")
 // clang-format on
 
 namespace azrw {

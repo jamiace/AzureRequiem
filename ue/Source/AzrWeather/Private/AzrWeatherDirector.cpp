@@ -47,6 +47,10 @@ const FName NameMoonDirection(AzrMpcName::MoonDirection);
 const FName NameCloudWindDirection(AzrMpcName::CloudWindDirection);
 const FName NameOceanDeepColor(AzrMpcName::OceanDeepColor);
 const FName NameSunGroundIlluminance(AzrMpcName::SunGroundIlluminance);
+const FName NameCloudSkyIrr[azrw::kWebSkyIrrRows] = {FName(AzrMpcName::CloudSkyIrr0), FName(AzrMpcName::CloudSkyIrr1), FName(AzrMpcName::CloudSkyIrr2),
+                                                     FName(AzrMpcName::CloudSkyIrr3), FName(AzrMpcName::CloudSkyIrr4), FName(AzrMpcName::CloudSkyIrr5),
+                                                     FName(AzrMpcName::CloudSkyIrr6)};
+static_assert(azrw::kWebSkyIrrRows == 7, "CloudSkyIrr0～6 的名稱要跟著改（AzrWeatherMpc.h、build_weather_content.py SKY_IRR_ROWS、AzrCloud.ush SkyE[7]）");
 /** 網頁 aerial → UE AerialPerspectiveViewDistanceScale：網頁 aerialGain＝aerial×0.85，radiance×mix(1, T, g)＋inscatter×g；
  *  UE 是把距離乘 s（T^s、inscatter 約 ×s），兩者在光學深度小時一階相同（1 − gτ ＝ 1 − sτ）→ s＝aerial×0.85【提案，要並排校正】 */
 constexpr double kWebAerialToUE = 0.85;
@@ -285,6 +289,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 		NoiseShiftYM = azrw::WrapPeriod(NoiseShiftYM + DY, azrw::kCloudNoisePeriodM);
 	}
 
+	CloudFrameIndex = (CloudFrameIndex + 1) % 64;      // 雲的細節侵蝕每像素抖動：每格換花樣（IGN 平移），64 格折回（float 不會越來越大）
 	UpdatePlanetUnderCamera();
 	UpdateSunMoon();
 	ApplyToScene(false);
@@ -357,7 +362,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			SunLight->SetSpecularScale(F(A[P::SunSpecular]));
 			SunLight->SetVolumetricScatteringIntensity(F(A[P::SunVolumetricScatter]));
 		}
-		if (Changed({P::SunCastCloudShadow, P::SunCloudLight, P::SunWeatherScale, P::SunCloudShadowOnAtmosphere}))
+		if (Changed({P::SunCastCloudShadow, P::SunCloudLight, P::SunWeatherScale, P::SunCloudShadowOnAtmosphere, P::CloudShadowMapResolution, P::CloudShadowMapRaySamples}))
 		{
 			// 這兩個沒有設定函式（CloudScatteredLuminanceScale 是 BlueprintReadOnly，UE 論壇 Epic 人員證實；bCastCloudShadows 也查不到）：
 			//   直接改屬性、讓渲染狀態重建（只在值有變時做；未實測）
@@ -366,6 +371,9 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			const float K = F(A[P::SunCloudLight] / SunKSafe(A));
 			SunLight->CloudScatteredLuminanceScale = FLinearColor(K, K, K, 1.f);
 			SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), A[P::SunCloudShadowOnAtmosphere]);      // 網頁 lightShafts 關 → 0
+			// 雲影圖（投到地面、海面）的解析度與取樣數倍率：屬性名稱照 UE 5.x 的 UDirectionalLightComponent（5.9 未實測，找不到會記一次警告）
+			SetFloatByName(SunLight, TEXT("CloudShadowMapResolutionScale"), A[P::CloudShadowMapResolution]);
+			SetFloatByName(SunLight, TEXT("CloudShadowRaySampleCountScale"), A[P::CloudShadowMapRaySamples]);
 			SunLight->MarkRenderStateDirty();
 		}
 	}
@@ -381,7 +389,9 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const bool bMoonShadow = SunState.elevationDeg < 0.0;
 		if (bForce || static_cast<bool>(MoonLight->CastShadows) != bMoonShadow) MoonLight->SetCastShadows(bMoonShadow);
 		const double Lux = A[P::MoonIntensity] * MoonState.illumination;
-		const bool bVisible = MoonState.elevationDeg > -10.0 && Lux > 1e-5;
+		// 太陽在地平線上（仰角 > 0°【提案】）時整盞月光關掉：月光比日光弱 5 個數量級看不出來，關掉省下第二盞大氣光源（天空、雲每一步多算一次透射與散射）。
+		//   月盤也一起不畫：網頁的月盤畫在夜空（NightSky.ts，依夜晚程度出現），白天本來就沒有
+		const bVisible = MoonState.elevationDeg > -10.0 && Lux > 1e-5 && SunState.elevationDeg <= 0.0;
 		if (MoonLight->IsVisible() != bVisible) MoonLight->SetVisibility(bVisible);
 		MoonLight->SetIntensity(F(Lux));      // SetIntensity 內部值沒變就不做事
 		if (Changed({P::MoonTemperature, P::MoonDiskAngle, P::MoonDiskBrightness}))
@@ -608,8 +618,8 @@ void AAzrWeatherDirector::PushMPC()
 		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(A.v[I]));
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
-	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0};
-	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 15, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
+	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex)};
+	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 16, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
 	for (double D : Derived) Values.Add(F(D));
 	check(Values.Num() == ScalarNames.Num());
 	for (int32 I = 0; I < ScalarNames.Num(); I++)
@@ -635,13 +645,22 @@ void AAzrWeatherDirector::PushMPC()
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},
 		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f)},
 	};
-	for (const auto& V : Vecs)
+	auto SetVec = [&](const FName& Name, const FLinearColor& Value)
 	{
-		if (!Inst->SetVectorParameterValue(V.Key, V.Value) && !MissingMpcNames.Contains(V.Key))
+		if (!Inst->SetVectorParameterValue(Name, Value) && !MissingMpcNames.Contains(Name))
 		{
-			MissingMpcNames.Add(V.Key);
-			UE_LOG(LogAzrWeather, Warning, TEXT("MPC 裡沒有向量 %s"), *V.Key.ToString());
+			MissingMpcNames.Add(Name);
+			UE_LOG(LogAzrWeather, Warning, TEXT("MPC 裡沒有向量 %s"), *Name.ToString());
 		}
+	};
+	for (const auto& V : Vecs) SetVec(V.Key, V.Value);
+	// 雲受的天光（網頁 three-atmosphere 的照度表，高度 0～24 km 每 4 km 一格；材質依每一步的高度內插，見 AzrCloud.ush AzrCloud_SkyERow）
+	//   不乘 sunK：網頁 sunK 只乘場景日光，天空與雲的天光不受影響
+	for (int32 K = 0; K < azrw::kWebSkyIrrRows; K++)
+	{
+		const double Hkm = K * azrw::kWebSkyIrrRowKm;
+		SetVec(NameCloudSkyIrr[K], Lin(azrw::WebSkyIrradianceLux(A[P::SunIntensity], Hkm, SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) +
+		                               FLinearColor(0.f, 0.f, 0.f, F(Hkm)));
 	}
 }
 

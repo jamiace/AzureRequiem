@@ -68,7 +68,7 @@ struct AzrCloudParams
 	float3 NoiseShiftM;                             // 3D 雜訊跟著風移動的距離（m；east, north, 0）【提案】網頁沒有（＝0）
 	float2 TurbUvShift;                             // 亂流圖與天氣圖裡「網頁沒加風位移」的兩個取樣跟著風移動（天氣圖單位）【提案】網頁沒有（＝0）
 	float3 NoiseOffset;                             // 3D 雜訊座標位移（m）
-	float TowerTh, Jitter;                          // 雲塔門檻（網頁 uTowerTh 0.47）、細節取捨的抖動值（固定 0.5）
+	float TowerTh, Jitter;                          // 雲塔門檻（網頁 uTowerTh 0.47）、細節取捨的抖動值（網頁每像素 STBN；預設 0.5，材質每像素每格換：AzrCloud_PixelJitter）
 	float PowderScale, PowderExponent;              // CloudPowder（網頁 powderScale 0.8）、網頁 powderExponent 150（m）
 	float SkyLightK;                                // 天光倍率＝CloudSkyLight × 1.36（網頁 skyLightScale = skyLight × 1.36，VolumetricSky.ts）
 	float SkyGrey;                                  // CloudSkyGrey：雲受的天光去飽和（網頁 uSkyGrey：mix(sky, 亮度, skyGrey)，VolumetricSky.ts 43.25 版補丁）
@@ -76,6 +76,8 @@ struct AzrCloudParams
 	float WebAmbient;                               // CloudWebAmbient：1＝天光與地面反光走網頁算式（Emissive，AO＝0）；0＝舊做法（UE 內建天光×AO、UE 地面反光）
 	float3 SkyUp;                                   // 天光的天頂方向漫射亮度（UE SkyLight 往正上方取樣；水平面照度 E＝π × SkyUp）
 	float3 SunGround;                               // 地面（海平面）水平面上的日光照度（lux，含大氣透射與 sin 仰角；MPC 向量 SunGroundIlluminance，導演程式算）
+	float SkyIrrMode;                               // CloudSkyIrradiance：0＝SkyUp（UE 天光，每一步一樣）；1＝網頁天光表依每一步的高度內插（網頁 accurateSunSkyLight）；2＝takram 省略版（雲層底、頂兩點內插）
+	float3 SkyE[7];                                 // 網頁天光表在高度 0、4、8…24 km 的水平面天光照度（lux；MPC 向量 CloudSkyIrr0～6，導演程式用 azrw::WebSkyIrradianceLux 算）
 };
 
 // 網頁版雲型 v2 晴天（積雲晴天）的值與所有常數
@@ -101,6 +103,8 @@ AzrCloudParams AzrCloud_DefaultParams()
 	P.PowderScale = 0.8; P.PowderExponent = 150.0; P.SkyLightK = 0.46 * 1.36;
 	P.SkyGrey = 0.0; P.GroundBounce = 0.45; P.WebAmbient = 1.0;
 	P.SkyUp = float3(0.0, 0.0, 0.0); P.SunGround = float3(0.0, 0.0, 0.0);
+	P.SkyIrrMode = 0.0;
+	for (int k = 0; k < 7; k++) P.SkyE[k] = float3(0.0, 0.0, 0.0);
 	return P;
 }
 
@@ -168,6 +172,24 @@ float AzrBub(float3 q, float3 c, float3 r) { return 1.0 - length((q - c) / r); }
 
 // 鏡頭距離 → 天氣圖 mip（takram：log2(max(1, rayStartTexelsPerPixel + rayDistance × 1e-5))；MipStart 對應 rayStartTexelsPerPixel）
 float AzrCloud_MipLevel(AzrCloudParams P, float distM) { return log2(max(1.0, P.MipStart + distM * 1e-5)); }
+
+// 每像素、每格不同的抖動值 0～1（網頁 takram 用 STBN 時空藍雜訊 getSTBN()，UE 沒有那張圖 → 用 Jimenez 2014 的
+//   interleaved gradient noise，每格平移 5.588238 像素，和網頁一樣讓「細節侵蝕 100 km」的分界逐像素打散、再由時間累積平均掉）。
+//   pixel＝螢幕像素座標（材質 Parameters.SvPosition.xy），frame＝格數（MPC CloudFrameIndex，導演程式每格 +1、以 64 折回）
+float AzrCloud_PixelJitter(float2 pixel, float frame)
+{
+	float2 q = pixel + 5.588238 * frame;
+	return frac(52.9829189 * frac(dot(q, float2(0.06711056, 0.00583715))));
+}
+
+// 網頁天光表（每 4 km 一格，0～24 km）在高度 hM（公尺）的值：網頁 GPU 的雙線性內插在高度方向就是這個折線內插（超出夾在邊上）
+float3 AzrCloud_SkyERow(AzrCloudParams P, float hM)
+{
+	float fi = clamp(hM * 0.00025, 0.0, 6.0);
+	float3 e = float3(0.0, 0.0, 0.0);
+	for (int k = 0; k < 7; k++) e += P.SkyE[k] * max(0.0, 1.0 - abs(fi - float(k)));      // 折線的「帽子」權重：不用動態索引
+	return e;
+}
 
 // 世界（公尺；east, north）→ 天氣圖 uv（網頁 flatUv：uFlatUv0 + uFlatJe × 東 + uFlatJn × 北，Je／Jn 是每公尺；這裡是每公里）
 float2 AzrCloud_Uv(AzrCloudParams P, float east, float north)
@@ -425,6 +447,7 @@ AzrCloudMediaOut AzrCloud_SampleMedia(AzrCloudParams P, AzrCloudLayers L, AzrClo
 	float shape = Shape.SampleLevel(ShapeSampler, shapePos, 0.0).r;
 	density = AzrRemapClamped3(density, (1.0 - shape) * L.ShapeAmount, float3(1.0, 1.0, 1.0));
 	// 細節侵蝕：照「這朵雲自己」的高度比例：底部絲狀（1 − detail）、頂部花椰菜（detail⁶），範圍 45%～85%
+	//   網頁的 jitter 每像素不同（STBN），分界（mip 0.5～1.5，約 41～183 km）逐像素打散；固定 0.5 時會在約 100 km 切出一圈硬邊
 	if (mipLevel * 0.5 + (P.Jitter - 0.5) * 0.5 < 0.5)
 	{
 		float3 detailPos = (pos + turbulence) * P.DetailRepeat;
@@ -462,8 +485,9 @@ float3 AzrCloud_UE_ConservativeDensity(AzrCloudParams P, float3 RelCm, float3 Ca
 	float mip = AzrCloud_MipLevel(P, length(RelCm) * 0.01);
 	AzrCloudWeather W = AzrCloud_SampleWeather(P, L, Weather, WeatherSampler, AzrCloud_Uv(P, m.x, m.y), m.z, mip);
 	float dMax = max(W.Density.x, max(W.Density.y, W.Density.z));
-	float gate = dMax > AZR_MIN_DENSITY ? max(dMax, 1e-6) : 0.0;
-	return float3(gate, W.Density.x, W.CloudHF);
+	// 沒雲時三個分量都是 0（UE 若用 any(> 0) 判斷要不要算主材質，y、z 不為 0 會讓沒雲的地方也算）
+	if (!(dMax > AZR_MIN_DENSITY)) return float3(0.0, 0.0, 0.0);
+	return float3(max(dMax, 1e-6), W.Density.x, W.CloudHF);
 }
 
 // 介質節點的三個輸出
@@ -495,23 +519,42 @@ float AzrCloud_UE_SkyAO(AzrCloudParams P, float3 hf, float3 density)
 
 // 網頁 takram clouds.frag 每一步的「天光＋地面反光」入射亮度（乘上 media.scattering 與 powder 之前）：
 //   天光：radiance += skyIrradiance × 1/(4π) × skyGradient × skyLightScale。網頁的 skyIrradiance 是 GetSunAndSkyScalarIrradiance 的
-//         「水平照度 × 2π」，所以＝ E × g × K ÷ 2；UE 的 E＝π × SkyUp → (π/2) × SkyUp × g × K。skyGrey：先對 SkyUp 去飽和（網頁補丁對 skyIrradiance）。
+//         「水平照度 × 2π」，所以＝ E × g × K ÷ 2（E 的來源見 SkyIrrMode：網頁天光表依高度，或 UE 天光 E＝π × SkyUp）。skyGrey：先對 E 去飽和（網頁補丁對 skyIrradiance）。
 //         不夾 0～1：雨天 K＝1.12×1.36、g 最多 1 → 1.52 倍也照算（UE 的 AO 會被夾在 1）。
 //   地面反光（只在主雲層高度內、mip < 0.5，網頁 height < shadowTopHeight && mipLevel < 0.5）：
 //         groundIrradiance＝地面天光照度＋(1 − coverage) × 地面日光照度；×0.3/π × exp(−往下的光學深度) × 1/(4π) × groundBounceScale。
 //         往下的光學深度：網頁往下走 1 步（100 m）取樣一次；這裡用這一點的消光 × 100 m 近似【提案：UE 材質裡不能再往下取樣一次（太貴），未實測差異】。
-//         地面天光照度：網頁用海平面的大氣照度；這裡用 SkyUp（SkyLight 擷取點的天光）× π【近似】。
+//         地面天光照度：網頁用海平面的大氣照度（SkyIrrMode 1、2：天光表 0 km 那一格＝相同）；SkyIrrMode 0 用 SkyUp（SkyLight 擷取點的天光）× π【近似】。
 float3 AzrCloud_UE_WebAmbient(AzrCloudParams P, AzrCloudLayers L, float3 hf, float3 density, float extinctionPerM, float heightM, float mip)
 {
 	float sum = density.x + density.y + density.z;
 	float3 w = sum > 0.0 ? density / sum : float3(0.0, 0.0, 0.0);
 	float g = dot(hf * 0.5 + 0.5, w);
-	float skyLum = dot(P.SkyUp, float3(0.2126, 0.7152, 0.0722));
-	float3 sky = lerp(P.SkyUp, float3(skyLum, skyLum, skyLum), P.SkyGrey);
-	float3 radiance = sky * (0.5 * AZR_PI * g * P.SkyLightK);
+	// 這一步的水平面天光照度 E 與地面（海平面）的 E
+	//   0：SkyUp × π（UE Sky Light 在鏡頭處往上取樣，整條光線一樣）
+	//   1：網頁 accurateSunSkyLight（VolumetricSky.ts PERF_BASE 開）：GetSunAndSkyScalarIrradiance(這一點)、地面反光用正下方海平面的 GetSunAndSkyIrradiance
+	//   2：takram 省略版（accurateSunSkyLight 關）：雲層最低～最高兩點內插（網頁沒用，A/B 用）；地面用海平面的值【近似：takram 用鏡頭高度】
+	float3 skyE = P.SkyUp * AZR_PI;
+	float3 groundSkyE = skyE;
+	if (P.SkyIrrMode > 0.5)
+	{
+		groundSkyE = P.SkyE[0];
+		if (P.SkyIrrMode > 1.5)
+		{
+			float lo = min(L.MinH.x, min(L.MinH.y, L.MinH.z)), hi = max(L.MaxH.x, max(L.MaxH.y, L.MaxH.z));
+			skyE = lerp(AzrCloud_SkyERow(P, lo), AzrCloud_SkyERow(P, hi), saturate((heightM - lo) / max(hi - lo, 1.0)));
+		}
+		else
+		{
+			skyE = AzrCloud_SkyERow(P, heightM);
+		}
+	}
+	float skyLum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
+	float3 sky = lerp(skyE, float3(skyLum, skyLum, skyLum), P.SkyGrey);
+	float3 radiance = sky * (0.5 * g * P.SkyLightK);
 	if (heightM < L.MaxH.x && mip < 0.5)
 	{
-		float3 groundIrr = P.SkyUp * AZR_PI + P.SunGround * (1.0 - P.Coverage);
+		float3 groundIrr = groundSkyE + P.SunGround * (1.0 - P.Coverage);
 		float3 bounced = groundIrr * (AZR_WEB_GROUND_ALBEDO / AZR_PI) * exp(-extinctionPerM * AZR_WEB_GROUND_STEP_M);
 		radiance += bounced * (P.GroundBounce / (4.0 * AZR_PI));
 	}

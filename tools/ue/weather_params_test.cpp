@@ -115,6 +115,19 @@ int main(int argc, char** argv) {
     const Rgb g = SunGroundIlluminance(120000, 30);
     Near("sun ground illuminance 30 deg G = 120000/0.9153 x colourG x T x 0.5", g.g, 120000 / (1.750474 / 1.912507) * (1.709565 / 1.912507) * 0.7536911 * 0.5, 1.0);
     Ok("sun ground illuminance below horizon = 0", SunGroundIlluminance(120000, -1).r == 0);
+    {
+      // 網頁天光表（three-atmosphere irradiance.bin）：格點上＝表值 × skyRadianceToRelativeLuminance（數字由 python numpy 直接讀 bin 算）
+      const Rgb e8 = WebSkyIrradianceRel(8.0, 1.0);
+      Near("web sky irradiance table 8 km mu 1 R", e8.r, 0.02237074, 2e-7);
+      Near("web sky irradiance table 8 km mu 1 B", e8.b, 0.0946055, 5e-7);
+      const Rgb e0 = WebSkyIrradianceLux(120000, 0.0, 60.0);
+      Near("web sky illuminance sea level sun 60 deg (lux, luminance)", 0.2126 * e0.r + 0.7152 * e0.g + 0.0722 * e0.b, 7046.23, 0.05);
+      Ok("web sky illuminance sun -30 deg ~ 0", WebSkyIrradianceLux(120000, 0.0, -30.0).b < 1.0);
+      Ok("web sky illuminance falls with height (0 > 8 > 16 km)", WebSkyIrradianceRel(0, 0.8).b > WebSkyIrradianceRel(8, 0.8).b && WebSkyIrradianceRel(8, 0.8).b > WebSkyIrradianceRel(16, 0.8).b);
+      const Rgb m = WebSkyIrradianceRel(2.0, 0.8), a0 = WebSkyIrradianceRel(0.0, 0.8), a4 = WebSkyIrradianceRel(4.0, 0.8);
+      Near("web sky irradiance: height is linear between 4 km rows (= GPU bilinear)", m.g, 0.5 * (a0.g + a4.g), 1e-12);
+      Ok("web sky irradiance: rows 0..6 cover clouds to 24 km", kWebSkyIrrRows == 7 && kWebSkyIrrRowKm == 4.0);
+    }
     Near("web haze fog density clear (haze .4, cov .4) = 3e-4*.4/ln2", WebHazeFogDensity(0.4, 0.4), 3e-4 * 0.4 / std::log(2.0), 1e-12);
     Near("web haze fog density cov .3 = half", WebHazeFogDensity(0.4, 0.3), 0.5 * 3e-4 * 0.4 / std::log(2.0), 1e-12);
     Near("web haze fog density cov .2 = 0", WebHazeFogDensity(0.4, 0.2), 0, 0);

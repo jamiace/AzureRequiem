@@ -342,6 +342,15 @@ static void TestOcean() {
   check(dip < 0.1, "高空看海面邊緣離地平線 < 0.1°");
   check(G::SnapToStep(1234.0, 800) == 1600 && G::SnapToStep(-1234.0, 800) == -1600 && G::SnapToStep(399.0, 800) == 0, "對齊到 step");
   check(G::GridOrigin(1.5e6) == 1e6 && G::GridOrigin(-1.0) == -1e6 && G::GridOrigin(0) == 0, "網格原點 = 10 km 格子的角");
+  check(G::WrapOceanTime(5.0) == 5.0 && G::WrapOceanTime(G::kOceanTimeWrapSec + 5.0) == 5.0 && G::WrapOceanTime(-1.0) == G::kOceanTimeWrapSec - 1.0 &&
+        G::WrapOceanTime(1e9) >= 0.0 && G::WrapOceanTime(1e9) < G::kOceanTimeWrapSec, "海面時間折回到 0～4 小時");
+  {
+    // float 寫進 MPC 後的時間精度：最短波紋（0.5 m，ω≈11.1 rad/s）每格的相位量化 < 0.02 rad
+    const float t = float(G::kOceanTimeWrapSec * 0.999);
+    const double ulp = double(std::nextafter(t, 1e30f)) - double(t);
+    std::printf("  海面時間折回 %.0f 秒：折回前 float 精度 %.2g 秒（最短波紋相位 %.3f rad）\n", G::kOceanTimeWrapSec, ulp, ulp * 11.1);
+    check(ulp * 11.1 < 0.02, "海面時間 float 精度（折回後）");
+  }
   check(G::GridQuantumCm(1, 10) == 1e6 && G::GridQuantumCm(0.3, 10) == 3e6 && std::fabs(G::GridQuantumCm(0.7, 99) - 6.93e7) < 1 && G::GridQuantumCm(1.3, 97) == 1e8, "網格原點的格子 = 間距的最小公倍數（上限 1,000 km）");
 }
 

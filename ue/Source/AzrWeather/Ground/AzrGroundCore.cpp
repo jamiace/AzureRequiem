@@ -338,6 +338,12 @@ OceanMesh BuildOcean(const OceanGridParams& p) {
 }
 double SnapToStep(double v, double s) { return s > 0 ? std::floor(v / s + 0.5) * s : v; }
 double GridOrigin(double v, double q) { return q > 0 ? std::floor(v / q) * q : 0; }
+double WrapOceanTime(double t) {
+  if (!std::isfinite(t)) return 0.0;
+  const double r = std::fmod(t, kOceanTimeWrapSec);
+  return r < 0.0 ? r + kOceanTimeWrapSec : r;
+}
+
 double GridQuantumCm(double fineKm, double coarseKm) {
   const long long a = std::max(1LL, (long long)std::llround(fineKm * 10)), b = std::max(1LL, (long long)std::llround(coarseKm * 10));      // 0.1 km 為單位
   long long x = a, y = b; while (y) { const long long r = x % y; x = y; y = r; }

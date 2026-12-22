@@ -24,6 +24,18 @@ Rgb WebAtmTransmittance(double mu, double heightKm = 0.0);
  *  網頁 takram 的地面反光與霧都用 GetSunAndSkyIrradiance（法線朝上，含 cos）。給 MPC 向量 SunGroundIlluminance 與霧的換算用 */
 Rgb SunGroundIlluminance(double topLux, double elevationDeg);
 
+/** 網頁 three-atmosphere 的天光照度（Bruneton 間接照度，水平面；GetIrradiance(r, mu_s)）：
+ *  表格＝@takram/three-atmosphere assets/irradiance.bin（tools/ue/export_sky_irradiance.py 轉成 AzrWebSkyIrradianceTable.inc），
+ *  取值方式和網頁 GPU 一樣：高度每 4 km 一格、mu_s 64 格，雙線性內插、超出範圍夾在邊上。
+ *  回傳「相對亮度」單位（× skyRadianceToLuminance ÷ 太陽單位亮度，網頁 SKY_SPECTRAL_RADIANCE_TO_LUMINANCE）：和 WebSunTopIrradianceRel 同一套，
+ *  大氣頂太陽＝1.7505（WebSunTopLuminanceRel）。heightKm＝海平面起算；muS＝sin(太陽仰角) */
+Rgb WebSkyIrradianceRel(double heightKm, double muS);
+/** 上面那個換成 UE 的 lux（× 大氣頂太陽照度 topLux ÷ 1.7505）：水平面天光照度 E。網頁 clouds.frag 的「scalar」天光＝E × 2π */
+Rgb WebSkyIrradianceLux(double topLux, double heightKm, double elevationDeg);
+/** 雲材質用的天光表高度格數（0、4、8…24 km，MPC 向量 CloudSkyIrr0～6）與每格的高度（km） */
+constexpr int kWebSkyIrrRows = 7;
+constexpr double kWebSkyIrrRowKm = 4.0;
+
 /** 網頁 takram 霧（approximateHaze）：密度＝remapClamped(coverage, 0.2, 0.4) × hazeDensityScale（3e-5 × haze，VolumetricSky.ts）
  *  × exp(−高度 m × 1e-3)，消光單位 1/m、底數 e。UE Exponential Height Fog：消光（1/cm）＝FogDensity/1000 × 2^(−FogHeightFalloff/1000 × 高度 cm)，
  *  透射＝2^(−∫)（UE FogRendering 的寫法【未實測：UE 5.9 原始碼裡的 /1000 與 exp2】）。

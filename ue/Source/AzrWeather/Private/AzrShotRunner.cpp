@@ -221,11 +221,15 @@ bool AAzrShotRunner::FileComplete()
 	const bool bStable = Size > 0 && Size == LastFileSize;
 	LastFileSize = Size;
 	if (!bStable || FScreenshotRequest::IsScreenshotRequested()) return false;
-	// PNG 最後 12 位元組是 IEND 區塊（長度 0、"IEND"、CRC）：看到才算整個檔寫完
-	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *CurrentPath) || Bytes.Num() < 12) return false;
-	const uint8* T = Bytes.GetData() + Bytes.Num() - 8;
-	return T[0] == 'I' && T[1] == 'E' && T[2] == 'N' && T[3] == 'D';
+	// PNG 最後 12 位元組是 IEND 區塊（長度 0、"IEND"、CRC）：看到才算整個檔寫完。只讀最後 12 位元組（不把整張圖讀進記憶體）
+	if (Size < 12) return false;
+	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*CurrentPath, FILEREAD_AllowWrite | FILEREAD_Silent));
+	if (!Ar || Ar->TotalSize() < 12) return false;
+	uint8 T[12];
+	Ar->Seek(Ar->TotalSize() - 12);
+	Ar->Serialize(T, 12);
+	if (Ar->IsError()) return false;
+	return T[4] == 'I' && T[5] == 'E' && T[6] == 'N' && T[7] == 'D';
 }
 
 void AAzrShotRunner::Tick(float DeltaSeconds)
