@@ -106,6 +106,7 @@
   X(CloudSkyIrradiance, Cloud, Enum, FM|FP, 0, 2, 1, 1,      "雲受的天光來源", "", "0＝UE 天光（Sky Light 球諧往正上方的漫射，每一步都一樣）；1＝網頁算式（three-atmosphere 天光照度表 irradiance.bin 依每一步的高度內插，網頁 accurateSunSkyLight 開＝每一步查表，VolumetricSky.ts PERF_BASE）；2＝takram 省略版（只算雲層底與頂兩點、中間線性內插，網頁沒用）。【提案】預設 1。開關 CloudWebAmbient 關掉時不作用") \
   X(CloudDetailDither, Cloud, Bool, FM|FP, 0, 1, 1, 1,       "細節侵蝕分界每像素抖動", "開關", "網頁 takram 的 jitter 是每像素 STBN（clouds.frag getSTBN），細節侵蝕在約 41～183 km 之間逐像素漸少；UE 原本固定 0.5，約 100 km 切出一圈硬邊（遠雲橫線）。開＝每像素每格的 interleaved gradient noise【提案】；關＝固定 0.5（舊做法）") \
   X(CloudSkipEmptyLayers, Cloud, Bool, FM|FP, 0, 1, 1, 1,   "濃度 0 的層不取樣（O1）", "開關", "【提案】開：高積雲量／卷雲量（或雲密度）0 的層不取樣，結果逐位元相同（tools/ue/cloud_parity_test O1 段落），晴天主材質要算的點少約三成；關＝第三輪（每層都取樣），A/B 量顯示卡時間用") \
+  X(CloudPreciseNearKm, Cloud, Float, FM|FP, 0, 50, 4, 0.5, "近處天氣圖全精度距離", "km", "【提案】GPU 過濾天氣圖的精度只有 1/256 格，模糊層 1 格 4～9 km → 每階 17～35 m，近看是直條紋。這個距離以內改用全精度內插；0＝關（舊做法）") \
   X(CloudDebugNoiseSwap, Cloud, Bool, FM, 0, 1, 0, 1,        "診斷：3D 雜訊換軸（pos.xzy）", "開關", "診斷進雲直條紋用（ue/docs/rog-round4-ab.md）：開＝3D 雜訊的北與上對調；條紋跟著轉＝雜訊造成。平常關") \
   X(CloudDebugWeatherOnly, Cloud, Bool, FM, 0, 1, 0, 1,      "診斷：只用天氣圖粗密度", "開關", "診斷進雲直條紋用：開＝消光只用主雲層粗密度（保守密度讀回 CD.y，不經 3D 雜訊）；條紋還在＝天氣圖或引擎的步進造成。平常關") \
   X(CloudMsContribution, Cloud, Float, FM|FP, 0, 1, 0.53, 0.001, "多重散射：每階貢獻", "", "【提案】網頁 8 階（各階 ×0.5）的能量曲線用 UE 3 項擬合，照 UE 5.9 VolumetricCloud.usf 的實際算式（第 2 個額外階是 C³、O³；每步積分用該階變小的消光），每步光學厚度 1 時加權 RMS 5%（tools/ue/cloud_ms_fit.py 的 C）。舊值 0.46／0.244 是用 C²、O² 擬合的，在引擎實際算式下誤差約 52%") \

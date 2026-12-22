@@ -81,3 +81,5 @@ UnrealEditor.exe D:\Azure_Unreal\AzureRequiem\ue\AzureRequiem.uproject /Game/Azr
 ## 5. 回報要寫
 
 每項：A/B 圖檔名、看到的差別、選哪個、理由；GPU 中位數與量測條件（是不是獨占）。記錄檔有沒有「找不到屬性」與【失敗】。
+
+> 2026-12-22 已照這份做完，結果寫在 `ue/docs/web-to-ue-sky-mapping.md`「第四輪 ROG 實拍與引擎原始碼確認」。`OceanGridWeb` 不在參數表，拍攝清單切不了，沒有做 0／1 對照。

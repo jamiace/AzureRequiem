@@ -118,6 +118,7 @@ CLOUD_MPC_FIELDS = [
     ("CloudGroundBounce", "P.GroundBounce = CloudGroundBounce;"),      # 網頁 groundBounceScale
     ("CloudWebAmbient", "P.WebAmbient = CloudWebAmbient;"),            # 1＝天光與地面反光照網頁算式（Emissive）
     ("CloudSkipEmptyLayers", "P.SkipEmptyLayers = CloudSkipEmptyLayers;"),   # O1：濃度 0 的層不取樣（結果逐位元相同）
+    ("CloudPreciseNearKm", "P.PreciseNearKm = CloudPreciseNearKm;"),         # 近處天氣圖全精度過濾（進雲直條紋）
     ("CloudDebugNoiseSwap", "P.DebugNoiseSwap = CloudDebugNoiseSwap;"),      # 診斷：3D 雜訊換軸
     ("CloudDebugWeatherOnly", "P.DebugWeatherOnly = CloudDebugWeatherOnly;"),  # 診斷：只用天氣圖粗密度
     ("CloudLayerBottomKm", "P.LayerBottomKm = CloudLayerBottomKm;"),   # Emissive 校正：UE 雲層元件實際的下界、厚度（km）
@@ -548,8 +549,8 @@ def build_cloud_material(mpc, tex):
                      "  View.SkyIrradianceEnvironmentMap[2].z + View.SkyIrradianceEnvironmentMap[2].w + View.SkyIrradianceEnvironmentMap[5].z);\n"
                      "P.SkyUp = max(AzrSh, float3(0.0, 0.0, 0.0)) * View.SkyLightColor.rgb;\nP.SunGround = AzrSunGround.rgb;\n")
     media_inputs += [("AzrSunGround", g.param("SunGroundIlluminance"))]
-    # 大氣透視補足（SkyAerialMode 2＝模式 B，AzrCloud.ush AzrCloud_UE_AerialSeg）：兩個 Sky Atmosphere Aerial Perspective 節點，
-    #   一個在這一點、一個在「鏡頭＋(這一點−鏡頭)×CloudAerialK」。節點能不能用在 Volume domain（體積雲）材質【未實測】：
+    # 大氣透視補足（SkyAerialMode 2＝模式 B，AzrCloud.ush AzrCloud_UE_AerialSeg）：一個 Sky Atmosphere Aerial Perspective 節點（這一點），
+    #   K 倍的那一份由著色器換算。節點可以用在 Volume domain（體積雲）材質（ROG 編譯通過、實拍有作用）：
     #   ROG 上雲材質若編譯失敗（記錄檔 Failed to compile Material M_AzrCloud），設環境變數 AZR_CLOUD_AERIAL_NODE=0 重跑這個腳本（不接節點＝模式 B 等於第三輪）
     ap_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereAerialPerspective", None)
     ap_ok = False
@@ -559,16 +560,11 @@ def build_cloud_material(mpc, tex):
         fail("找不到 MaterialExpressionSkyAtmosphereAerialPerspective：雲的大氣透視補足（模式 B）不作用 / no aerial perspective node class")
     else:
         ap_near = g.node(ap_cls, -1600)
-        ap_far = g.node(ap_cls, -1600)
-        relk = g.node(unreal.MaterialExpressionMultiply, -1750)
-        farpos = g.node(unreal.MaterialExpressionAdd, -1700)
         pins = ["WorldPosition", "World Position"]
-        ap_ok = (g.connect(rel, "", relk, "A") and g.connect(g.param("CloudAerialK"), "", relk, "B") and
-                 g.connect(cam, "", farpos, "A") and g.connect(relk, "", farpos, "B") and
-                 g.connect(wp, "", ap_near, pins) and g.connect(farpos, "", ap_far, pins))
+        ap_ok = g.connect(wp, "", ap_near, pins)
         if ap_ok:
-            media_inputs += [("AzrApNear", ap_near), ("AzrApFar", ap_far), ("CloudAerialK", g.param("CloudAerialK"))]
-            ambient_code += "P.ApNear = AzrApNear; P.ApFar = AzrApFar; P.AerialExtra = CloudAerialK > 1.0001 ? 1.0 : 0.0;\n"
+            media_inputs += [("AzrApNear", ap_near), ("CloudAerialK", g.param("CloudAerialK"))]
+            ambient_code += "P.ApNear = AzrApNear; P.AerialExtra = CloudAerialK > 1.0001 ? CloudAerialK : 0.0;\n"
         else:
             fail("大氣透視節點接不上：雲的大氣透視補足（模式 B）不作用 / aerial perspective nodes not connected")
     cd_arg = "float3(0.0, 0.0, 0.0)"

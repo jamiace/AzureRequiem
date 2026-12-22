@@ -31,6 +31,7 @@
     { "name": "CloudSkyIrradiance", "default": 1, "note": "雲受的天光來源" },
     { "name": "CloudDetailDither", "default": 1, "note": "細節侵蝕分界每像素抖動（開關）" },
     { "name": "CloudSkipEmptyLayers", "default": 1, "note": "濃度 0 的層不取樣（O1）（開關）" },
+    { "name": "CloudPreciseNearKm", "default": 4, "note": "近處天氣圖全精度距離（km）" },
     { "name": "CloudDebugNoiseSwap", "default": 0, "note": "診斷：3D 雜訊換軸（pos.xzy）（開關）" },
     { "name": "CloudDebugWeatherOnly", "default": 0, "note": "診斷：只用天氣圖粗密度（開關）" },
     { "name": "CloudMsContribution", "default": 0.53, "note": "多重散射：每階貢獻" },

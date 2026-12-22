@@ -64,7 +64,7 @@
 | 平面世界的大氣 | flatWorld.ts 平板大氣（上方向全世界一樣） | flatWorld.ts | 球殼大氣、星球中心每格移到鏡頭正下方 | AzrWeatherDirector.cpp | UE 做不到 | UE 做不到 | 遠方地平線附近的天空顏色會有差 |
 | 光譜與亮度換算 | RGB＋sunRadianceToLuminance、luminanceScale 1/75717 | three-atmosphere:122 | UE RGB | — | UE 做不到 | UE 做不到 | 只影響天空顏色的細節 |
 | 天空亮度不受 sunK 影響 | sunK 只乘場景日光 | WorldView.ts:2339、skyMood.ts | SkyAndAerialPerspectiveLuminanceFactor＝1/sunK | AzrWeatherDirector.cpp:428 | 未搬 | 已搬換算 | 屬性名稱未實測（找不到會警告）；只有 veil／hazy／broken 三種樣貌的 sunK ≠ 1 |
-| 大氣透視強度 | aerial×0.85，只乘場景；雲是完整大氣透視 | src/render/VolumetricSky.ts:644–645、1887；flatWorld.ts:376–379 | `SkyAerialMode`：2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁；雲材質用兩個 Sky Atmosphere Aerial Perspective 節點補 s·d→d 那一段）；1＝模式 A（全畫面 1）；0＝第三輪 | AzrCloud.ush AzrCloud_UE_AerialSeg、AzrWeatherDirector.cpp AerialScaleUE／CloudAerialK、build_weather_content.py | UE 做不到 | 已搬換算 | 第四輪。模式 A 的場景多出來的大氣透視在材質裡扣不回來（要負的 Emissive），所以預設 B。節點能不能用在體積雲材質、UE 是不是「距離 × s 再查表」都未實測；接不上時 B＝0 |
+| 大氣透視強度 | aerial×0.85，只乘場景；雲是完整大氣透視 | src/render/VolumetricSky.ts:644–645、1887；flatWorld.ts:376–379 | `SkyAerialMode`：2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁；雲材質用一個 Sky Atmosphere Aerial Perspective 節點補 s·d→d 那一段）；1＝模式 A（全畫面 1）；0＝第三輪 | AzrCloud.ush AzrCloud_UE_AerialSeg、AzrWeatherDirector.cpp AerialScaleUE／CloudAerialK、build_weather_content.py | UE 做不到 | 已搬換算 | 第四輪。模式 A 的場景多出來的大氣透視在材質裡扣不回來（要負的 Emissive），所以預設 B。ROG 實拍過；倍率的算式已照引擎原始碼改正（見「第四輪 ROG 實拍」）；節點接不上時 B＝0 |
 | 大氣透視距離 | 沒有上限（每像素查表） | three-atmosphere | r.SkyAtmosphere.AerialPerspectiveLUT.Depth 300、DepthResolution 64 | DefaultEngine.ini:41–42 | 未搬 | 已搬換算 | UE 預設 96 km；成本未實測 |
 | 天空每像素算 | 每像素查表 | three-atmosphere sky.glsl | r.SkyAtmosphere.FastSkyLUT 0 | DefaultEngine.ini:44 | 未搬 | 已搬換算 | — |
 | 雲的大氣透視 | 照雲前緣距離 | three-clouds | r.VolumetricCloud.HighQualityAerialPerspective 1 | DefaultEngine.ini:46 | 未搬 | 已搬換算 | 【提案】未實測 |
@@ -204,7 +204,7 @@
 - `DefaultEngine.ini`：大氣透視表 300 km／64 格、每像素天空、雲的高品質大氣透視【提案】。
 - 測試：`tools/ue/cloud_parity_test.cpp`（Emissive 與網頁算式、AO＝0、PBR Neutral 與網頁機械取出的 `neutralTone`、sRGB）、`tools/ue/weather_params_test.cpp`（AzrWebSky 與新預設）。
 
-## 第四輪（2026-12-22，雲端改程式；UE 全部未實測）
+## 第四輪（2026-12-22，雲端改程式；ROG 實拍結果在本節最後）
 
 | 項目 | 做法 | 驗證 |
 |---|---|---|
@@ -217,7 +217,19 @@
 | 診斷開關 | `CloudDebugNoiseSwap`（3D 雜訊 pos.xzy）、`CloudDebugWeatherOnly`（只用粗密度 CD.y） | 只編譯；用法見 ue/docs/rog-round4-ab.md |
 | 截圖清單 | 每張可加 `exec`（例如 profilegpu）；params／cvars 原本就可以 | weather_params_test |
 
-第四輪新的 UE 不確定處：Sky Atmosphere Aerial Perspective／View Luminance 兩個節點在 Volume（體積雲）與 Surface 材質能不能用、輸出單位（有沒有預曝光）、View Luminance 的方向輸入腳位名稱；UE 的大氣透視倍率是不是「距離 × s 再查表」（模式 B 的前提）；大氣透視表深度 300 km（DefaultEngine.ini）在模式 B 下遠雲是否被夾住；MPC 改預設值會不會讓材質重新編譯。
+### 第四輪 ROG 實拍與引擎原始碼確認（2026-12-22，UE 5.9.0；速度都不是獨占量測）
+
+- Sky Atmosphere Aerial Perspective（雲材質）、View Luminance（海面、島材質）兩個節點都接得上、編譯過；輸出已除掉預曝光（MaterialTemplate.ush）。只有舊的材質翻譯器會開 MATERIAL_SKY_ATMOSPHERE，新的（MIR）不會。
+- **模式 B 原本的前提不對**：大氣透視倍率 s 乘的是實際路徑上的光學厚度（SkyAtmosphere.usf:651），不是「距離 × s 再查表」。改成只取這一點，由著色器換算 T(1)＝T(s)^K、S(1)＝S(s)(1−T^K)/(1−T)（AzrCloud.ush AzrCloud_UE_AerialSegRGB）。分色用固定比例近似（紅 0.42、綠 0.80、藍 1.78），是近似值，沒有逐項和引擎核對。
+- **進雲直條紋**：原因是顯示卡雙線性過濾的權重只有 8 位元。天氣圖的模糊層一格幾公里，每階十幾到三十幾公尺，天氣圖又是上下一樣的 2D 圖，近看就成直條。對策 `CloudPreciseNearKm`（預設 4 km）：近處的模糊層用浮點數自己內插。欄方向條紋量 0.94 → 0.27，只看天氣圖時 1.05 → 0.12；拿掉 3D 雜訊條紋還在、換畫面重建模式條紋不變。成本：雲內 43.1 → 45.3 ms、10,000 ft 平視 63.7 → 65.6 ms。
+- `CloudSkipEmptyLayers` 0／1：兩張差異和同設定重拍的雜訊一樣大（10,000 ft 平均 0.49／255，都不是 0），時間也沒差（76.2／76.1 ms）。
+- `r.VolumetricCloud.EmptySpaceSkipping`：存在，預設 0；我們的材質沒有它要的輸出，開關沒有差別。
+- `SkyLightCaptureClouds` 1：海面的雲倒影回來了。海面倒影上有規律的網點紋，還沒處理。
+- 雲影圖：解析度 1 倍時雲影位置和 2、4 倍不同（2、4 倍一致），保留 2。取樣 4 → 2 省約 13 ms，但雲影邊緣最大差 36／255（99.9% 差 10，雜訊 3），不算畫面不變，沒有採用。
+- 雲最深處的藍：UE 第 470 格約 (45,76,128)，網頁 5,000 m 雲內 36 km 處約 (51,85,149)，網頁本來就藍，不改。位置不是同一點，只能比色調。
+- GPU（profilegpu）：雲影圖 18～22 ms，主雲 15 ms（雲內）～50 ms（10,000 ft 平視）。陰影步數 6.4／3.2／1 → 76／65／54 ms。HighQualityAerialPerspective、逐點大氣透射、CloudWebAmbient、SkyAerialMode 差都在 1 ms 內。
+- 還有的差別：地平線一條淡褐色細線（追蹤距離 300 km 也還在）；30,000 ft 俯視時海和島比網頁亮、偏藍。
+- 未實測：網頁遊戲本體的海和 UE 網格亮度的比較；MPC 改預設值會不會自己重編；`tools/ue/cloud_parity.py`（這台沒有 g++）。
 
 
 ROG 要拍的對照組與 GPU 時間量法：`ue/docs/rog-round4-ab.md`。
