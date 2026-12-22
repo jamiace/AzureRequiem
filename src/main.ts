@@ -77,7 +77,7 @@ import { CloudLightPanel } from './ui/CloudLightPanel';
 import { CloudPerfPanel } from './ui/CloudPerfPanel';
 import { updateTestUavs } from './game/DebugUav';
 import { terrainHeight, terrainHeightAt, ISLANDS, groundDanger, arenaLimits } from './world/terrain';
-import { updateTunnelAdapt, resetTunnelAdapt, TUN_ADAPT } from './render/tunnelAdapt';
+import { updateTunnelAdapt, resetTunnelAdapt, TUN_ADAPT, updateAircraftTunnel } from './render/tunnelAdapt';
 import { D03_TUNNELS } from './world/d03Tunnels';
 import { tunnelOnBore, tunnelInside } from './world/tunnel';
 import { AIController } from './ai/AIController';
@@ -85,6 +85,7 @@ import { TuningStore } from './core/Tuning';
 import { Radio } from './game/Radio';
 import { MusicPlayer } from './audio/Music';
 import { VolumetricSky } from './render/VolumetricSky';
+import { setApGround } from './render/flatWorld';
 import { LensFlare } from './render/LensFlare';
 import { applySkin } from './render/GltfModels';
 import { trigWall, trigOff } from './input/Haptics';
@@ -742,6 +743,7 @@ class Game implements GameApi {
     this.roster.settings.weather = 'clear';
     this.world.setWeather('clear', false);
     if (this.renderer) this.world.attachRenderer(this.renderer);
+    setApGround('');      // 預覽器沒有地形，維持原本的大氣透視
     if (this.vol) this.vol.setWeather('clear', this.world.sunDir, false);
     this.world.transitionWeather(air.weatherFrom, air.weather, 1, air.displayHour, air.solarMix);
     this.fx.humidity = 0.8;
@@ -762,7 +764,7 @@ class Game implements GameApi {
     this.vol.setPerf(this.settings.cloudRes ?? 0.75, this.settings.cloudShadowEvery ?? 2);
     this.vol.setAA(this.settings.aa === 'fxaa' ? 'fxaa' : 'taa', this.settings.aaSharp ?? 0.5);
     if (this.w && this.h) this.vol.setSize(this.w, this.h);
-    this.vol.setWeather(this.roster.settings.weather, this.world.sunDir, this.roster.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
+    setApGround(this.roster.settings.mission); this.vol.setWeather(this.roster.settings.weather, this.world.sunDir, this.roster.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
     const volumetric = this.vol;
     window.setTimeout(() => {
       void volumetric.init(force || !!this.settings.cloudForce).then(() => {
@@ -1071,7 +1073,7 @@ class Game implements GameApi {
     if (fixedEnv) this.atmosphere.startClock(fixedEnv.hour, fixedEnv.secPerHour(fixedEnv.hour), fixedEnv.secPerHour);
     perfRun('launch.world.setWeather', () => this.world.setWeather(r.settings.weather, r.settings.mission === 'D02'));
     if (this.renderer) this.world.attachRenderer(this.renderer);
-    if (this.vol) this.vol.setWeather(r.settings.weather, this.world.sunDir, r.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
+    setApGround(r.settings.mission); if (this.vol) this.vol.setWeather(r.settings.weather, this.world.sunDir, r.settings.mission === 'D02'); this.world.volTop = ((this.vol as any)?.weather?.topFt || 0) * 0.3048;
     if (fixedEnv) { const air = this.atmosphere; this.world.transitionWeather(air.weatherFrom, air.weather, 1, air.displayHour, air.solarMix); }      // 第一格就是那個時刻的光線
     this.fx.humidity = ({ clear: 0.8, cloudy: 1, dusk: 0.8, storm: 1.25 } as Record<string, number>)[r.settings.weather] ?? 1;      // 空氣濕度：影響翼尖與機翼上方的凝結水氣
     this.cheats.freezePlayer = false;
@@ -2540,6 +2542,7 @@ class Game implements GameApi {
       PERF.pb('render');
       try {
         if (this.volOn) updateTunnelAdapt(cam.position, real); else resetTunnelAdapt();      // 45.58：隧道出口的明暗適應
+        updateAircraftTunnel(sim && sim.player.alive ? sim.player.pos : cam.position);      // 47.21：機體在隧道裡改用隧道燈
         // 45.96（開機預熱的 41 秒卡住）：出擊後、預熱（warmScene 的平行編譯）開始之前，讀取畫面蓋著時不畫場景。
         //   原本這幾格照常畫，第一格就把整個場景的著色器「同步」編譯（主執行緒卡 40 秒、進度條不會動）；
         //   不畫的話這些著色器改由 warmScene 的 compileAsync 平行編譯（進度條照已編好的數量走），之後的預熱格再用實際管線畫

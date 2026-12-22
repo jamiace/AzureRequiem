@@ -132,6 +132,66 @@ const AC_NIGHT_GLSL = `
           IncidentLight acMoon; acMoon.direction = normalize((viewMatrix * vec4(uAcMoonDir, 0.0)).xyz); acMoon.color = uAcMoonCol; acMoon.visible = true;
           RE_Direct(acMoon, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
         }`;
+/**
+ * 47.21（導演：飛機的打光，進了隧道要有隧道的打光）：機體進第三關的道路隧道時，照不到太陽與天空，改由隧道燈照亮。
+ *   燈具位置、顏色、亮度與隧道牆面著色器（Viaducts 的 VTUNNEL）同一套：拱頂兩條燈帶、兩側牆上每 12 m 一盞的投光燈（往下、往內的光錐）、
+ *   相互反射的環境光；亮度除以明暗適應倍數（uAcTunInv）、夜間調暗偏暖（uAcTunNight）。洞口往內 4～60 m 漸漸換過去（跟牆面一樣）。
+ *   main 每幀用自機的位置找所在的那一管（tunnelAdapt.updateAircraftTunnel），把那一段當成直線的局部座標給著色器；
+ *   著色器逐像素判斷這個點在不在那一管的斷面裡（沿路 ±80 m、橫向、高度），所以同一個材質的其他飛機在隧道外不受影響。
+ *   uAcTunK = 0（不在隧道附近、別的關卡、選機畫面）時整段跳過；這是 uniform 分支，不會多出新的著色器版本（不影響預熱）
+ */
+export const AC_TUN_U = {
+  uAcTunK: { value: 0 }, uAcTunO: { value: new THREE.Vector3() }, uAcTunD: { value: new THREE.Vector2(1, 0) },
+  uAcTunS: { value: new THREE.Vector4(0, 1, 18.75, 22.5) }, uAcTunE: { value: new THREE.Vector2(0, 0) },
+  uAcTunInv: { value: 1 } as THREE.IUniform<number>, uAcTunG: { value: 1.8 }, uAcTunNight: { value: 0 } as THREE.IUniform<number>,
+};
+const AC_TUN_DECL = 'uniform float uAcTunK; uniform vec3 uAcTunO; uniform vec2 uAcTunD; uniform vec4 uAcTunS; uniform vec2 uAcTunE; uniform float uAcTunInv; uniform float uAcTunNight; uniform float uAcTunG;\n';
+const AC_TUN_GLSL = `
+        if (uAcTunK > 0.0) {
+          vec3 acW = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition;
+          vec3 eS = vec3(uAcTunD.x, 0.0, uAcTunD.y), eO = vec3(-eS.z, 0.0, eS.x), rq = acW - uAcTunO;
+          float ds = dot(rq, eS), to = dot(rq, eO), th = rq.y, ts = uAcTunS.x + ds, THW = uAcTunS.z, TH = uAcTunS.w;
+          float dep = min(ts - uAcTunE.x, uAcTunS.y - uAcTunE.y - ts);
+          float inB = step(abs(ds), 80.0) * step(abs(to), THW + 2.0) * step(-4.0, th) * step(th, TH + 2.0) * uAcTunK;
+          float tk = smoothstep(4.0, 60.0, dep) * inB, lk = smoothstep(-10.0, 60.0, dep) * inB;
+          if (lk > 0.0) {
+            vec3 nt = mix(vec3(1.0), vec3(0.62, 0.55, 0.45), clamp(uAcTunNight, 0.0, 1.0)) * uAcTunInv * uAcTunG;      // uAcTunG【提案】：機體塗裝反照率低，照牆面的亮度算會比路面還黑
+            vec3 wN = (vec4(normal, 0.0) * viewMatrix).xyz;
+            // 太陽（直射光）與天空（環境光、環境反射、亮漆的天空反光）照不進來
+            reflectedLight.directDiffuse *= 1.0 - tk; reflectedLight.directSpecular *= 1.0 - tk;
+            #ifdef USE_CLEARCOAT
+            clearcoatSpecularDirect *= 1.0 - tk; clearcoatSpecularIndirect *= mix(1.0, 0.12 * uAcTunInv, tk);
+            #endif
+            reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, diffuseColor.rgb * vec3(0.95, 0.9, 0.82) * (0.16 + 0.06 * wN.y) * nt, tk);
+            // 47.21【提案】（ROG 實測：機體是金屬，漫射幾乎沒有，只剩壓暗的天空反射 → 比路面還黑）：環境反射換成隧道自己的牆、拱頂、路面、遠處的燈霧
+            //   （沿路／橫向／上下三個方向的平均亮度，照反射方向的平方混合）
+            vec3 acR = reflect(normalize(acW - cameraPosition), normalize(wN)); float rS = dot(acR, eS), rO = dot(acR, eO);
+            vec3 acEnv = vec3(0.3, 0.285, 0.26) * rS * rS + vec3(0.55, 0.47, 0.35) * rO * rO + (acR.y > 0.0 ? vec3(0.3, 0.26, 0.2) : vec3(0.1, 0.09, 0.08)) * acR.y * acR.y;
+            reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, material.specularColor * acEnv * nt, tk);
+            // 隧道燈（同牆面：亮度 / 距離衰減；RE_Direct 的漫射會除以 PI，所以乘回 PI 才跟牆面一樣亮）
+            vec3 cStrip = vec3(1.0, 0.94, 0.84) * 11.0 * PI * nt * lk, cFix = vec3(1.0, 0.88, 0.7) * 26.0 * PI * nt * lk;
+            IncidentLight tl; tl.visible = true;
+            for (int i = 0; i < 2; i++) {
+              float oL = (i == 0 ? -0.45 : 0.45) * THW, hL = TH - TH / 6.0 * 0.2025 - 0.3;
+              vec3 Lv = eO * (oL - to) + vec3(0.0, hL - th, 0.0); float d = length(Lv);
+              tl.direction = normalize((viewMatrix * vec4(Lv / max(d, 1e-3), 0.0)).xyz); tl.color = cStrip / (d + 2.0);
+              RE_Direct(tl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+            }
+            for (int sd = 0; sd < 2; sd++) {
+              float sg = sd == 0 ? 1.0 : -1.0, ph = sd == 0 ? 8.0 : 14.0, oL = sg * (THW - 0.6);
+              float base = floor((ts - ph) / 12.0 + 0.5) * 12.0 + ph;
+              vec3 aim = normalize(vec3(0.0, -1.0, 0.0) - eO * sg * 0.55);
+              for (int j = -1; j <= 1; j++) {
+                vec3 Lv = eS * (base + float(j) * 12.0 - ts) + eO * (oL - to) + vec3(0.0, 7.2 - th, 0.0);
+                float d2 = dot(Lv, Lv); vec3 Ld = Lv * inversesqrt(max(d2, 1e-6));
+                float cone = smoothstep(-0.15, 0.75, dot(-Ld, aim)) * step(0.0, 7.2 - th + 0.4);
+                if (cone <= 0.0) continue;
+                tl.direction = normalize((viewMatrix * vec4(Ld, 0.0)).xyz); tl.color = cFix * cone / (d2 + 3.0);
+                RE_Direct(tl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+              }
+            }
+          }
+        }`;
 // 已加上夜間月光的材質（不用 userData 記：clone() 會複製 userData，卻不會複製 onBeforeCompile）
 const AC_PATCHED = new WeakSet<THREE.Material>();
 /** 給不經過 toSkin 的機體材質（座艙玻璃、備用的程序模型）加上夜間月光；已加過的不重複 */
@@ -141,11 +201,11 @@ export function addAircraftNight(m: THREE.Material) {
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = function (sh, r) {
     prev.call(this, sh, r);
-    Object.assign(sh.uniforms, AC_NIGHT_U);
-    sh.fragmentShader = 'uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb; uniform float uAcDirK;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + AC_NIGHT_GLSL);
+    Object.assign(sh.uniforms, AC_NIGHT_U, AC_TUN_U);
+    sh.fragmentShader = 'uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb; uniform float uAcDirK;\n' + AC_TUN_DECL + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + AC_NIGHT_GLSL + AC_TUN_GLSL);      // 47.21：隧道燈
   };
   const ck = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => ck() + '|acNight';
+  m.customProgramCacheKey = () => ck() + '|acNight|acTun';
   m.needsUpdate = true;
 }
 /** 標準材質 → 物理材質（保留貼圖與顏色），加上蒙皮的設定 */
@@ -164,12 +224,12 @@ function toSkin(mat: THREE.MeshStandardMaterial, reflectK = 1): THREE.MeshPhysic
     const prev = pm.onBeforeCompile;
     pm.onBeforeCompile = function (sh, r) {
       prev.call(this, sh, r);
-      sh.uniforms.uSkinFill = SKIN_FILL; Object.assign(sh.uniforms, AC_NIGHT_U);
-      sh.fragmentShader = 'uniform vec3 uSkinFill; uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb; uniform float uAcDirK;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.indirectDiffuse += uSkinFill * diffuseColor.rgb * RECIPROCAL_PI * (0.35 + 0.65 * max(dot(normal, normalize(vViewPosition)), 0.0));` + AC_NIGHT_GLSL);      // 46.75：夜間機體月光（補光之後，補光也乘夜間倍率）
+      sh.uniforms.uSkinFill = SKIN_FILL; Object.assign(sh.uniforms, AC_NIGHT_U, AC_TUN_U);
+      sh.fragmentShader = 'uniform vec3 uSkinFill; uniform vec3 uAcMoonDir; uniform vec3 uAcMoonCol; uniform float uAcAmb; uniform float uAcDirK;\n' + AC_TUN_DECL + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.indirectDiffuse += uSkinFill * diffuseColor.rgb * RECIPROCAL_PI * (0.35 + 0.65 * max(dot(normal, normalize(vViewPosition)), 0.0));` + AC_NIGHT_GLSL + AC_TUN_GLSL);      // 47.21：隧道燈（補光、夜間月光之後；補光是天光，在隧道裡一起換掉）      // 46.75：夜間機體月光（補光之後，補光也乘夜間倍率）
     };
     const ck = pm.customProgramCacheKey.bind(pm);
-    pm.customProgramCacheKey = () => ck() + '|skinFill|acNight'; AC_PATCHED.add(pm);
+    pm.customProgramCacheKey = () => ck() + '|skinFill|acNight|acTun'; AC_PATCHED.add(pm);
   }
   addAircraftNight(pm);      // 46.75：特別塗裝的複製材質（clone 不帶 onBeforeCompile）也要有夜間月光；已經有的不重複
   pm.userData.skinOwnRough = !!pm.roughnessMap; pm.userData.skinOwnMetal = !!pm.metalnessMap;

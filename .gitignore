@@ -21,3 +21,5 @@ deploy/
 release/
 desktop/release/
 desktop/node_modules/
+__pycache__/
+*.pyc

@@ -20,7 +20,7 @@ const NK_SHSNAP = { value: 1 };
 const NK_BIL = { value: 1 }, NK_PROJ = { value: new THREE.Vector2(1, 1) };
 import { patchPrimaryCloudMarch, mergeOpticalDepthMarches, mergeGroundMarch } from './cloudMarch';
 import { patchCloudBlast } from './cloudBlast';
-import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, PAIR_ATM, BEND_GEOM, patchCloudDebug } from './flatWorld';
+import { flattenCloudsShader, flattenCloudsVertex, flattenShadowShader, flattenAerialShader, setFlatUv, FLAT_UNIFORMS, LIMB_ATM, CHORD_ATM, FLATSS_ATM, PAIR_ATM, BEND_GEOM, AP_GROUND, patchCloudDebug } from './flatWorld';
 import { AIRCRAFT_MIST, AIRCRAFT_MIST_DEFAULT, applyAircraftMist, MIST_STATE } from './aircraftMist';
 import { SEA_PL, SEA_PL_N } from './SeaLights';
 import { TUN_ADAPT } from './tunnelAdapt';
@@ -166,6 +166,16 @@ export const CLOUD_V2_U = { value: CLOUD_V2 ? 1 : 0 };
  *   V2SEL(舊, 新) 取代原本的 mix(舊, 新, uCloudV2)。v2 開著時結果和原本完全一樣
  */
 const V2_DEFS = `#define AZR_V2 ${CLOUD_V2 ? 1 : 0}\n#define V2SEL(a, b) ${CLOUD_V2 ? '(b)' : '(a)'}\n`;
+/**
+ * 47.21（導演：先修好雲底鋸齒）：第一關 10,000 ft 地平線下的雲底是一塊塊方塊。實拍讀出緩衝確認的原因：
+ *   鏡頭完全不動時，打到雲的格子的「移動量」仍有最多 15 個像素，大小＝約 0.5～0.9 m ÷ 雲前緣距離。three-clouds 用地心座標
+ *   （六百多萬公尺，單精度只分得出 0.5 m）算雲前緣的世界座標再投影，鏡頭在薄雲裡、前緣只有幾十公尺時誤差就放大成好幾個像素，
+ *   時間重建拿錯地方的歷史，把地平線上方的雲拖到下面。沒打到雲的那一支原廠本來就用鏡頭座標避開這個誤差，這裡讓打到雲的也用同一種算法。
+ *   只改移動量；雲的形狀、密度、光照沒動。?cloudvel=0 回到原本算法（比較用）
+ */
+export const CLOUD_VEL_U = { value: typeof location !== 'undefined' && /[?&]cloudvel=0(?:&|$)/.test(location.search) ? 0 : 1 };
+/** 47.21【提案】：近處薄雲的歷史柔化。x = 像素 × 公里（柔化半徑 = x ÷ 雲前緣距離），y = 半徑上限（像素） */
+export const CLOUD_SOFT_U = { value: new THREE.Vector2(0.05, 0.3) };
 /** 12-17 診斷（不給導演看）：?cloudscene=0 讓雲完全不被場景物體（海、地形）擋住，用來判斷遠方雲底的直線切口是不是場景深度造成的 */
 const CLOUD_SCENE_OFF = typeof location !== 'undefined' && /[?&]cloudscene=0(?:&|$)/.test(location.search);
 /**
@@ -176,6 +186,8 @@ const CLOUD_SCENE_OFF = typeof location !== 'undefined' && /[?&]cloudscene=0(?:&
  *   只動「沒有歷史」的那些像素的升頻方式；雲的形狀、密度、光照都沒動。網址加 ?cloudedge=0 回到原本的做法（比較用）
  */
 export const CLOUD_EDGE_U = { value: typeof location !== 'undefined' && /[?&]cloudedge=0(?:&|$)/.test(location.search) ? 0 : 1 };
+/** 47.21【提案】（導演 12-20 螢幕四邊的雲閃動）：畫面最外圈的雲（讀鄰格不出界、靜止時不丟歷史），見 resolve 的修改；?cloudrim=0 回到 47.20 的做法（比較用） */
+export const CLOUD_RIM_U = { value: typeof location !== 'undefined' && /[?&]cloudrim=0(?:&|$)/.test(location.search) ? 0 : 1 };
 /** 雲型第二版各天氣的高度【提案】：雲底（baseFt）與一般雲頂（topFt）不動，只把最高的雲塔拉高（熱帶積雨雲頂 12～15 km） */
 // 導演 12-15 選「加稀疏低積雲層」：晴天、黃昏 3,000 ft（914 m）、多雲 2,500 ft（762 m）起；雨天雲底本來就低（2,700 ft），不另外降
 // 導演 12-15 補充「雲塔還不夠誇張」：雲塔再拉高
@@ -239,11 +251,12 @@ export function volTuneBase(id: string, k: VolTuneKey): number {
   const v = (VOL_WEATHER[id] || VOL_WEATHER.clear) as any;
   return typeof v[k] === 'number' ? v[k] : VOL_TUNE_DEFAULT[k];
 }
+// 47.22（導演 12-21：第三關多雲 14:30 雲裡的水平線，「去修好」）：晴天、多雲、黃昏也開 apPair（雲的大氣透視起點終點同一條查表射線，原本只有陰雨天開）
 // 第 43.27 版：使用者在「雲的光線」面板調好的數值寫進預設（晴天、黃昏濃度 0.1；多雲 0.2；陰雨濃度 0.43、散射 0.2、天空光 1.12；黃昏曝光 0.75）
 export const VOL_WEATHER: Record<string, VolWeather> = {
-  clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48] },
-  cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76] },
-  dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63] },
+  clear:  { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.3,  density: 0.1, haze: 0.4,  aerial: 0.28, skyLight: 0.46, towerForm: [0.65, 0.80, 0.02, 0.48], apPair: 1 },
+  cloudy: { alto: 0.7, baseFt: 5000, topFt: 13000, towerFt: 22000, coverage: 0.52, density: 0.2,  haze: 0.6,  aerial: 0.42, skyLight: 0.75, cloudSun: 0.72, skyGrey: 0.5, towerForm: [0.94, 1.02, 0.16, 0.76], apPair: 1 },
+  dusk:   { baseFt: 9000, topFt: 16000, towerFt: 30000, coverage: 0.33, density: 0.1, haze: 0.55, aerial: 0.32, skyLight: 0.46, exp: 0.75, towerForm: [0.78, 0.91, 0.08, 0.63], apPair: 1 },
   storm:  { alto: 0, cirrus: 0.5, baseFt: 2700, topFt: 25000, towerFt: 31000, coverage: 0.78, density: 0.43, haze: 0.7,  aerial: 0.6,  skyLight: 1.12, cloudSun: 0.5, skyGrey: 0.8, exp: 0.7, scattering: 0.2, towerForm: [1.22, 1.16, 1.0, 1.0], apPair: 1, cloudBend: 1, airFade: 1 },
 };
 
@@ -670,6 +683,7 @@ ${skyEnd}`)
       try { aerial.setFragmentShader(flattenAerialShader(aerial.getFragmentShader())); } catch (e) { console.error('平面世界：天空／大氣透視改不了', e); }
       try { aerial.uniforms.set('uAzLimb', LIMB_ATM.uAzLimb); } catch { /* 47.17 */ }
       try { aerial.uniforms.set('uAzFlatSS', FLATSS_ATM.uAzFlatSS); } catch { /* 47.17 */ }
+      try { aerial.uniforms.set('uApGround', AP_GROUND.uApGround); } catch { /* 12-20 */ }
       try { aerial.uniforms.set('uFarSeaHz', FX_CLOUD.uHazeCol); } catch { /* 沒有遠方海面就不用 */ }      // 遠方海面的霧色（和遊戲海面同一個，依天氣）
       // 雲的畫面先算到緩衝區，交給大氣效果合成（雲和大氣透視才會有正確的前後關係）
       const noApShadow = /[?&]apshadow=0(?:&|$)/.test(location.search);      // 診斷 ?apshadow=0：場景上不畫雲的影子（查第二關島嶼牆面、海面長條影子用）
@@ -929,6 +943,32 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
   if (currentFrame) {`);
       } else console.warn('雲的時間累積修改：找不到目標程式碼');
     } catch (e) { console.warn('雲的時間累積修改失敗', e); }
+    // 47.21：移動量算準之後，近處薄雲的光線步進雜點就不再被錯誤的位移順便抹掉（實測顆粒 0.7% → 3.5%），雲會看起來一粒一粒。
+    //   改成明確的柔化：讀歷史時取四個對稱的小偏移平均，偏移量照原本誤差的大小（和雲前緣距離成反比、有上限），
+    //   跟這個像素不在同一個表面（天空／海／山）的不取 → 外觀維持原本的柔和，雲不會被拖過地平線
+    try {
+      const rm = clouds.cloudsPass.resolveMaterial, hk = 'vec4 getClosestFragment(const ivec2 coord) {';
+      if (this.nkResolve && rm.fragmentShader.includes(hk) && /nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/.test(rm.fragmentShader)) {
+        rm.fragmentShader = rm.fragmentShader.replace(/nkSafe\(texture\(colorHistoryBuffer, (\w+)\)\)/g, 'azHist($1)')
+          .replace('void temporalUpscale(', `vec4 azHist(const vec2 uv) {
+  vec4 c = nkSafe(textureLod(colorHistoryBuffer, uv, 0.0));
+  float r = uAzVelV * min(uAzSoft.y, uAzSoft.x / max(getClosestFragment(ivec2(vUv * vec2(textureSize(depthVelocityBuffer, 0)))).r, 1e-3));
+  vec2 t = 1.0 / vec2(textureSize(colorHistoryBuffer, 0));
+  // 四個斜對角：深度（看向該鄰點的表面）與歷史一次取齊，全部明確指定 mip，不用迴圈與分支（D3D 編譯器會把迴圈裡的 texture() 整個展開，冷編很慢）
+  vec4 d = vec4(textureLod(depthBuffer, vUv + vec2(-t.x, -t.y), 0.0).r, textureLod(depthBuffer, vUv + vec2(-t.x, t.y), 0.0).r, textureLod(depthBuffer, vUv + vec2(t.x, -t.y), 0.0).r, textureLod(depthBuffer, vUv + t, 0.0).r);
+  float own = textureLod(depthBuffer, vUv, 0.0).r;
+  // 同一個表面：距離比在 1.5 倍以內（透視深度 1−d 與距離成反比；天空 1−d＝0，只和天空算同一個）
+  vec4 a = max(1.0 - d, 1e-7); float b = max(1.0 - own, 1e-7);
+  vec4 w = step(0.66, min(a / b, b / a)) * step(0.01, r);
+  vec2 px = r * t;
+  vec4 sum = c + w.x * nkSafe(textureLod(colorHistoryBuffer, uv + vec2(-px.x, -px.y), 0.0)) + w.y * nkSafe(textureLod(colorHistoryBuffer, uv + vec2(-px.x, px.y), 0.0))
+    + w.z * nkSafe(textureLod(colorHistoryBuffer, uv + vec2(px.x, -px.y), 0.0)) + w.w * nkSafe(textureLod(colorHistoryBuffer, uv + px, 0.0));
+  return sum / (1.0 + w.x + w.y + w.z + w.w);
+}
+void temporalUpscale(`).replace('uniform float varianceGamma;', 'uniform float varianceGamma;\nuniform float uAzVelV;\nuniform vec2 uAzSoft;');
+        rm.uniforms.uAzVelV = CLOUD_VEL_U; rm.uniforms.uAzSoft = CLOUD_SOFT_U; rm.needsUpdate = true;
+      } else console.warn('雲的歷史柔化：找不到目標程式碼');
+    } catch (e) { console.warn('雲的歷史柔化失敗', e); }
     // 46.89：沒有歷史的像素（畫面邊緣剛轉進來）不再露出 4×4 方格，見 CLOUD_EDGE_U
     try {
       const rm = clouds.cloudsPass.resolveMaterial;
@@ -940,8 +980,13 @@ vec4 getClosestFragment(const ivec2 coord) {`).replace(c0, `bool nkSw, nkFront; 
         // 雙邊重建（nkBil）已經處理過的像素（山、建築邊上有表面後方的雲）照它的結果，不再內插，避免後方的雲蓋到表面上
         const capOk = this.nkResolve ? 'gNkCap > 1e3' : 'true';
         rm.fragmentShader = rm.fragmentShader
+          // 47.21【提案】：three-clouds 找最近深度時用 texelFetchOffset 讀 3×3 鄰格，在低解析度畫面最外圈會讀到畫面外（WebGL 未定義，D3D 讀到 0）
+          //   → 深度 0 被當成最近、移動量變 0 → 最外圈的雲轉動時不跟著鏡頭對回上一幀，一格格亂跳。改成夾在畫面內（?cloudrim=0 回到原本，比較用）
+          //   （迴圈在 three-clouds 裡已經展開成 neighborOffsets[0]～[8]）
+          .replace(/texelFetchOffset\(depthVelocityBuffer, coord, 0, neighborOffsets\[(\d)\]\)/g, '(uNkRim > 0.5 ? texelFetch(depthVelocityBuffer, clamp(coord + neighborOffsets[$1], ivec2(0), textureSize(depthVelocityBuffer, 0) - 1), 0) : texelFetchOffset(depthVelocityBuffer, coord, 0, neighborOffsets[$1]))')
           .replace('uniform vec2 jitterOffset;', `uniform vec2 jitterOffset;
 uniform float uNkEdge;
+uniform float uNkRim;
 vec4 nkSmoothLow(const ivec2 coord) {
   vec2 q = (vec2(coord) + 0.5 - 2.0 - jitterOffset) * 0.25;
   ivec2 c0 = ivec2(floor(q)); vec2 f = q - floor(q);
@@ -953,7 +998,9 @@ vec4 nkSmoothLow(const ivec2 coord) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }`)
           // 歷史位置剛好落在上一幀畫面最邊上 4 個像素內的，也當作沒有歷史（那幾行在上一幀本身就是剛轉進來、還沒累積的，讀過來會拉成直條紋）
-          .replace(rj, `  vec2 nkM = uNkEdge > 0.5 ? texelSize * 4.0 : vec2(0.0);
+          // 47.21【提案】（導演 12-20「雲出現在螢幕邊緣的時候會閃動」）：原本這 4 個像素的邊界不管有沒有在動都成立 → 畫面最外圈 4 個像素（×1/resolutionScale）
+          //   的雲永遠沒有歷史、每幀只用這一幀的一個取樣，四個邊一直閃。改成只在畫面真的在動時才留邊界，寬度＝這一幀的移動量（最多 4 像素）；靜止時邊緣照常累積
+          .replace(rj, `  vec2 nkM = uNkEdge > 0.5 ? texelSize * (uNkRim > 0.5 ? min(4.0, length(velocity / texelSize)) : 4.0) : vec2(0.0);
   if (prevUv.x < nkM.x || prevUv.x > 1.0 - nkM.x || prevUv.y < nkM.y || prevUv.y > 1.0 - nkM.y) {
     outputColor = (uNkEdge > 0.5 && ${capOk}) ? nkSmoothLow(coord) : currentColor; gNkDbg = (uNkEdge > 0.5 && ${capOk}) ? 1.0 : 2.0;`)
           // 46.90（導演：剛轉進畫面的雲仍有方格）：歷史的修剪範圍原本以「單一低解析度格子」為中心（整個 4×4 同值），
@@ -974,7 +1021,7 @@ void temporalUpscale(`);
           rm.fragmentShader = rm.fragmentShader.replace(m0, m0 + '\n  if (gNkDbg > 0.5) outputColor = vec4(gNkDbg < 1.5 ? vec3(0.0, 1.0, 0.0) : gNkDbg < 2.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0), 1.0);');
           console.log('[clouddbg]', rm.fragmentShader.includes(oc), rm.fragmentShader.includes('gNkDbg > 0.5'));
         } else rm.fragmentShader = rm.fragmentShader.replace('uniform float uNkEdge;', 'uniform float uNkEdge;\nfloat gNkDbg = 0.0;');
-        rm.uniforms.uNkEdge = CLOUD_EDGE_U; rm.needsUpdate = true;
+        rm.uniforms.uNkEdge = CLOUD_EDGE_U; rm.uniforms.uNkRim = CLOUD_RIM_U; rm.needsUpdate = true;
       } else console.warn('雲的邊緣平滑升頻：找不到目標程式碼');
     } catch (e) { console.warn('雲的邊緣平滑升頻失敗', e); }
     // 第 41.73 版：雲影（分三段距離的陰影圖，各自做時間累積）也擋掉 NaN／無限大。
@@ -994,7 +1041,7 @@ void temporalUpscale(`);
       } else console.warn('雲影的 NaN 防護：找不到目標程式碼');
       // 雲本身這一幀算到的值也擋掉（原本只擋歷史）
       const rm = clouds.cloudsPass.resolveMaterial;
-      if (rm.fragmentShader.includes('nkSafe(texture(colorHistoryBuffer')) {
+      if (/nkSafe\(texture(Lod)?\(colorHistoryBuffer/.test(rm.fragmentShader)) {
         rm.fragmentShader = rm.fragmentShader.replace(/texture\(colorBuffer, ([\w.]+)\)/g, 'nkSafe(texture(colorBuffer, $1))').replace(/texelFetch\(colorBuffer, ([^;]+?), 0\)/g, 'nkSafe(texelFetch(colorBuffer, $1, 0))');
         rm.needsUpdate = true;
       }
@@ -1351,6 +1398,15 @@ void temporalUpscale(`);
     const lwB = `mix(textureLod(localWeatherTexture, uv * localWeatherRepeat + localWeatherOffset, dbMip(mipLevel)),
       textureLod(localWeatherTexture, mat2(0.416, -0.909, 0.909, 0.416) * (uv * localWeatherRepeat) * 0.83 + localWeatherOffset * 0.83 + vec2(0.31, 0.77), dbMip(mipLevel)),
       smoothstep(0.3, 0.7, textureLod(localWeatherTexture, mat2(-0.2, 0.98, -0.98, -0.2) * (uv * localWeatherRepeat) * 0.165 + vec2(0.66, 0.41), dbMip(mipLevel)).b)).LOCAL_WEATHER_CHANNELS`;
+    // 47.21：打到雲的移動量改用鏡頭座標算（見 CLOUD_VEL_U）
+    {
+      const m = clouds.cloudsPass && clouds.cloudsPass.currentMaterial, vA = 'vec4 prevClip = reprojectionMatrix * vec4(frontPositionWorld, 1.0);';
+      if (m && typeof m.fragmentShader === 'string' && m.fragmentShader.includes(vA) && m.fragmentShader.includes('uniform mat4 viewReprojectionMatrix;')) {
+        m.fragmentShader = m.fragmentShader.replace(vA, 'vec4 prevClip = uAzVelV > 0.5 ? viewReprojectionMatrix * vec4(normalize(vViewPosition) * frontDepth, 1.0) : reprojectionMatrix * vec4(frontPositionWorld, 1.0);')
+          .replace('uniform mat4 viewReprojectionMatrix;', 'uniform mat4 viewReprojectionMatrix;\nuniform float uAzVelV;');
+        m.uniforms.uAzVelV = CLOUD_VEL_U; m.needsUpdate = true;
+      } else console.warn('雲的移動量改用鏡頭座標：找不到目標程式碼');
+    }
     // 第 41.84 版：手機中遠距離少一塊雲的原因（推測，電腦重現不出來）：雲的距離圖是半精度浮點（最大約 65,504），
     //   距離用公尺存，65 公里外的雲在手機（Adreno）上溢位成無限大 → 時間重建挑「最近的鄰點」時挑不到、速度變成 0 →
     //   鏡頭一動歷史就對不上被丟掉，那一段只剩每幀 1/16 的稀疏樣本（4×4 的方塊、或幾乎透明）。電腦（D3D）溢位時夾在最大值，所以正常。
@@ -1805,7 +1861,7 @@ void temporalUpscale(`);
     { const q = /[?&]azfade=([\d.]+),([\d.]+),([\d.]+)(?:&|$)/.exec(location.search);      // 12-19：?azfade=起,迄,k（d_h 比例、空氣倍數）調；?azfade=0 關（對照）
       const on = BEND_GEOM.uAzBend.value && !/[?&]azfade=0(?:&|$)/.test(location.search);
       BEND_GEOM.uAzFade.value.set(q ? +q[1] : 0.45, q ? +q[2] : 0.85, on ? Math.min(1, Math.max(0, w.airFade ?? 0)) : 0, q ? +q[3] : 0.72); }
-    { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 只有天氣參數能開（陰雨天），?azpair=0 關掉對照
+    { const on = (w.apPair ?? 0) >= 0.5 && !/[?&]azpair=0(?:&|$)/.test(location.search);      // 天氣參數開（47.22 起四種天氣都開），?azpair=0 關掉對照
       PAIR_ATM.uAzPair.value = on ? (BEND_GEOM.uAzBend.value ? 2 : 1) : 0; }      // 47.17：雲往下彎時大氣透視整條照球面射線（2），不彎時只把兩端對齊（1）
     this.cloudMood.value.set(w.tower ?? 1, w.b3 ?? 1, w.alt ?? 1, 0);
     SKY_MOOD.sunK = w.sunK ?? 1;

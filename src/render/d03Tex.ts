@@ -18,6 +18,7 @@ import roadsPng from '../../assets/terrain/d03/roads.png';
 import roadMarkPng from '../../assets/terrain/d03/roadmark.png';
 import aroadsBin from '../../assets/terrain/lazy/d03_aroads.bin';
 import { D03_ROADS } from '../world/d03RoadsMeta';
+import { ZONE_X0, ZONE_Z0, ZONE_W, ZONE_H, ZONE_NC, ZONE_NR, ZONE_CODES } from '../world/d03ZoneMeta';
 import { PHOTO_T } from '../world/d03PhotoMeta';
 import { D03_PHOTO_STREAM_GLSL, photoStreamEnable, photoStreamSlots, photoStreamAttach, photoStreamFail, photoStreamRenderer, photoStreamUniforms, photoStreamList } from './d03PhotoStream';
 
@@ -282,6 +283,39 @@ export function d03TunnelCutsNear(x: number, z: number, ready?: (bi: number) => 
   }
 }
 d03TunnelCutsNear(0, 12000);
+/**
+ * 夜間熄燈（導演 2026-12-20）：建築的燈光 郊區 21:00 開始逐漸熄滅、24:00 完全熄滅；城市 22:30 開始、02:30 完全熄滅；地標與道路不受影響。
+ *   導演同日歸類：港口、機場（含機場裡的航廈、機庫）、三座橋的打燈 24 小時亮；外圈地面燈點照市郊；低於 6% 的鄉村照郊區；廠房、倉庫、油槽維持沒有窗燈。
+ *   x = 郊區（含鄉村）還亮著的比例、y = 城市還亮著的比例（0～1）。每一戶（窗段）有自己的熄燈門檻，比例往下掉時一戶一戶熄，不是整片一起變暗。
+ *   【提案】期間內線性遞減；熄了之後一直到中午才回到 1（白天窗燈本來就不亮，不會在清晨突然全亮）。
+ *   分類：每 2 km 分區格（d03ZoneMeta，建成區 ≥25%）代碼 1 = 城市，其他陸地 = 郊區；機場圍界內的建築 = 24 小時（見 Buildings.ts lightClass）。
+ */
+export const U_D3BLD = { value: new THREE.Vector2(1, 1) };
+/** 熄燈分類用：每 2 km 分區格是不是城市（1）的資料貼圖（線性內插，格與格之間 2 km 內漸變）。外圈地面燈點用 */
+let ZCITY: THREE.DataTexture | null = null;
+export function d03CityTex(): THREE.DataTexture {
+  if (ZCITY) return ZCITY;
+  const d = new Uint8Array(ZONE_NC * ZONE_NR);
+  for (let k = 0; k < d.length; k++) d[k] = ZONE_CODES.charCodeAt(k) === 49 ? 255 : 0;
+  const t = new THREE.DataTexture(d, ZONE_NC, ZONE_NR, THREE.RedFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.needsUpdate = true;
+  return (ZCITY = t);
+}
+/** 需要 uniform vec2 uD3Bld、sampler2D tD3ZCity：(x, z) 這一點建築燈光還亮著的比例（郊區與城市之間依分區格內插） */
+export const D03_BLD_LIGHT_GLSL = `
+uniform vec2 uD3Bld; uniform sampler2D tD3ZCity;
+float d3BldLightK(vec2 xz) {
+  vec2 uv = (xz - vec2(${ZONE_X0.toFixed(3)}, ${ZONE_Z0.toFixed(3)})) / vec2(${(ZONE_W * ZONE_NC).toFixed(3)}, ${(ZONE_H * ZONE_NR).toFixed(3)});
+  return mix(uD3Bld.x, uD3Bld.y, texture2D(tD3ZCity, uv).r);
+}
+`;
+export function d03BldLightsForHour(h: number, out = U_D3BLD.value) {
+  h = ((h % 24) + 24) % 24;
+  const k = (t: number, t0: number, len: number) => Math.min(1, Math.max(0, 1 - (t - t0) / len));
+  const sub = h >= 21 ? k(h, 21, 3) : h < 12 ? 0 : 1;
+  const city = h >= 22.5 ? k(h, 22.5, 4) : h < 2.5 ? k(h + 24, 22.5, 4) : h < 12 ? 0 : 1;
+  return out.set(sub, city);
+}
 export function d03LampForHour(h: number) { const on = (a: number) => Math.min(1, Math.max(0, a)); return Math.max(on((h - 17.75) / 0.5), on((6.25 - h) / 0.5)); }
 export const ROADS = { data: null as Uint8Array | null, failed: false };
 /**
