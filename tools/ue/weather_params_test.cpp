@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
   // ---- 自動截圖清單
   {
     ShotList l; std::string err;
-    bool ok = ParseShotList(R"({"out_dir":"D:/azr_store/ue_shots/t","settle_frames":90,"res":[1920,1080],
+    bool ok = ParseShotList(R"({"out_dir":"D:/Azure_Unreal/ue_shots/t","settle_frames":90,"res":[1920,1080],
       "shots":[{"name":"mid down","pos_ft":[100,-200,10000],"yaw":90,"pitch":-35,"time":13,"preset":"clear","date":[2026,3,20]},
                {"name":"hi","pos_m":[0,0,9144],"settle_frames":10}]})", l, err);
     Ok("shots: parse ok", ok, err);
@@ -308,7 +308,7 @@ int main(int argc, char** argv) {
       Near("shots: pos_ft -> m (alt)", l.shots[0].posM[2], 3048, 1e-9);
       Near("shots: yaw", l.shots[0].yawDeg, 90, 0);
       Ok("shots: date", l.shots[0].date[0] == 2026 && l.shots[0].date[1] == 3 && l.shots[0].date[2] == 20);
-      Ok("shots: list settings", l.outDir == "D:/azr_store/ue_shots/t" && l.settleFrames == 90 && l.resX == 1920 && l.resY == 1080);
+      Ok("shots: list settings", l.outDir == "D:/Azure_Unreal/ue_shots/t" && l.settleFrames == 90 && l.resX == 1920 && l.resY == 1080);
       Ok("shots: per-shot settle & hour default", l.shots[1].settleFrames == 10 && l.shots[1].hour < 0 && l.shots[1].preset.empty());
     }
     Ok("shots: bare array accepted", ParseShotList(R"([{"pos_ft":[0,0,1000]}])", l, err) && l.shots[0].name == "shot1", err);

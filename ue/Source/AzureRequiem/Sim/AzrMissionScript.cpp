@@ -134,7 +134,7 @@ std::vector<std::string> MissionStore::save(const Value& obj) {
   const auto bad = registerLines(*g_cached);
   std::vector<std::string> out;
   for (const auto& id : bad) out.push_back("台詞 " + id + " 的格式不對（要有 w、en、zh；w 只能是 J2、J3、J4、AW、TY、CB），已略過");
-  for (auto& s : check(*g_cached)) out.push_back(s);
+  for (auto& s : checkScript(*g_cached)) out.push_back(s);
   return out;
 }
 void MissionStore::reset() {
@@ -143,7 +143,7 @@ void MissionStore::reset() {
   g_cached.reset();
   get();
 }
-std::vector<std::string> MissionStore::check(const Value& script) {
+std::vector<std::string> MissionStore::checkScript(const Value& script) {
   std::vector<std::string> missing;      // 網頁版 Set（依加入順序）
   auto addMissing = [&](const std::string& s) { for (auto& m : missing) if (m == s) return; missing.push_back(s); };
   static const std::regex LIST_KEY("^(lines|linesAlt|linesRepeat|linesBishop|linesKing|after|pairC4|pairOther)$");

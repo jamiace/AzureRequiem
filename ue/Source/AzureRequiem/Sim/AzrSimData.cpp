@@ -1,6 +1,13 @@
 // 資料表（src/data/*.ts）的存放、存取與小函式；數值來自 AzrSimData.generated.h（由 tools/ue/export-sim-data.ts 產生）
 #include "AzrSimData.h"
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4125)      // 產生的中文字串是滿 3 位的八進位跳脫，後面接數字不會被併進去；UE 把這個警告當錯誤
+#endif
 #include "AzrSimData.generated.h"
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #include "AzrSimMath.h"
 #include <algorithm>
 #include <cmath>

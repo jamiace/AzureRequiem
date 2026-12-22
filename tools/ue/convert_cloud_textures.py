@@ -5,7 +5,7 @@
 
   用法（在 repo 根目錄，雲端或 ROG 都可以；需要 numpy、Pillow）：
     python -I tools/ue/convert_cloud_textures.py <輸出資料夾> [<takram assets 資料夾>]
-      ROG：python -I tools/ue/convert_cloud_textures.py D:/azr_store/ue_import/clouds
+      ROG：python -I tools/ue/convert_cloud_textures.py D:/Azure_Unreal/ue_import/clouds
       takram assets 資料夾預設 node_modules/@takram/three-clouds/assets
 
   輸入（格式由 takram 原始碼查出）：

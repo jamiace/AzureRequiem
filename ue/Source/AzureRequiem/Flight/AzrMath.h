@@ -6,8 +6,8 @@
 namespace azr {
 namespace m {
 
-constexpr double PI = 3.141592653589793;   // 與 JS 的 Math.PI 相同
-constexpr double DEG = PI / 180;
+constexpr double kPi = 3.141592653589793;   // 與 JS 的 Math.PI 相同
+constexpr double DEG = kPi / 180;
 constexpr double G = 9.81;
 inline double kmh(double v) { return v / 3.6; }
 inline double clamp(double v, double a, double b) { return v < a ? a : v > b ? b : v; }

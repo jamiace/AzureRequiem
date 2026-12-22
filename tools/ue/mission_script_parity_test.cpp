@@ -34,11 +34,11 @@ int main(int argc, char** argv) {
   const Value G = json::parseFile(out + "/mission_script_golden.json");
   MissionStore::load(repo + "/data/mission-script.json", repo + "/data/radio-lines.json");
   const Value& def = MissionStore::get();
-  snapCmp(G["default"], "default"); same(G["default"]["check"], strs(MissionStore::check(def)), "default.check");
+  snapCmp(G["default"], "default"); same(G["default"]["check"], strs(MissionStore::checkScript(def)), "default.check");
   const Value test = json::parseFile(out + "/mission_script_test_input.json");
   const auto warn = MissionStore::save(test);
   snapCmp(G["saved"], "saved"); same(G["saved"]["warn"], strs(warn), "saved.warn");
-  same(G["saved"]["script"], MissionStore::get(), "saved.script"); same(G["saved"]["check"], strs(MissionStore::check(MissionStore::get())), "saved.check");
+  same(G["saved"]["script"], MissionStore::get(), "saved.script"); same(G["saved"]["check"], strs(MissionStore::checkScript(MissionStore::get())), "saved.check");
   MissionStore::reset();
   snapCmp(G["reset"], "reset");
   // lineIds

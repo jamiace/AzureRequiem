@@ -44,7 +44,7 @@
 | Shift | L3 | 速度 ×4 |
 | 1～6 | | 固定機位：1 低空 1,000 ft（305 m）近景（往下 35°）、2 低空遠景（地平線）、3 中空 10,000 ft（3,048 m）近景、4 中空遠景、5 高空 30,000 ft（9,144 m）近景、6 高空遠景。位置都在原點上空、朝北【提案】 |
 | F1 | | 參數面板開關（開著時滑鼠用來拖滑桿，不轉視角） |
-| F9 | | 截圖存到 `D:/azr_store/ue_shots/AzrShot_日期_時間.png`（`DefaultGame.ini` 的 `ScreenshotDir`，或命令列 `-AzrShotDir=`） |
+| F9 | | 截圖存到 `D:/Azure_Unreal/ue_shots/AzrShot_日期_時間.png`（`DefaultGame.ini` 的 `ScreenshotDir`，或命令列 `-AzrShotDir=`） |
 | H | | 顯示／隱藏說明 |
 
 輸入用 PlayerController 直接讀按鍵狀態（`IsInputKeyDown`、`GetInputAnalogKeyState`、`GetInputMouseDelta`），不建 Enhanced Input 資產：網頁 FreeCamera 本來就是每格讀按鍵狀態，這樣對照最直接、不依賴任何 .uasset【提案】。
@@ -73,7 +73,7 @@
 ## 自動截圖
 
 ```
-UnrealEditor.exe D:\GitHub\AzureRequiem\ue\AzureRequiem.uproject /Game/AzrWeather/Maps/WeatherLab -game -windowed -ResX=1920 -ResY=1080 -AzrShots=D:/azr_store/ue_shots/list.json -AzrShotDir=D:/azr_store/ue_shots/run1
+UnrealEditor.exe D:\Azure_Unreal\AzureRequiem\ue\AzureRequiem.uproject /Game/AzrWeather/Maps/WeatherLab -game -windowed -ResX=1920 -ResY=1080 -AzrShots=D:/Azure_Unreal/ue_shots/list.json -AzrShotDir=D:/Azure_Unreal/ue_shots/run1
 ```
 - `-AzrShots=` 給清單檔路徑（相對路徑從 `ue/` 算起），或 `bookmarks`（六個固定機位，晴、13:00），也可以直接給 JSON（命令列裡的引號、空白麻煩，建議用檔案）。
 - 清單格式見 `Public/Core/AzrShotList.h` 開頭的註解：每張 `name`、`pos_ft` [X 北, Y 東, 高度]、`yaw`（羅盤方位）、`pitch`（往下為負）、選填 `time`、`date`、`preset`、`cloud_time`、`settle_frames`。

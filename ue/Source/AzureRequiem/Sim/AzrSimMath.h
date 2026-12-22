@@ -38,8 +38,8 @@ inline double pow(double a, double b) { return std::pow(a, b); }
 inline double sqrt(double x) { return std::sqrt(x); }      // IEEE 正確捨入，兩邊一定相同
 } // namespace jsm
 
-constexpr double PI = 3.141592653589793;
-constexpr double DEG = PI / 180;
+constexpr double kPi = 3.141592653589793;
+constexpr double DEG = kPi / 180;
 constexpr double G = 9.81;
 constexpr double INF = std::numeric_limits<double>::infinity();
 inline double kmh(double v) { return v / 3.6; }
@@ -54,8 +54,8 @@ inline double smooth(double t) { return t * t * (3 - 2 * t); }
 inline double damp(double cur, double target, double rate, double dt) { return cur + (target - cur) * (1 - jsm::exp(-rate * dt)); }
 inline double approach(double cur, double target, double maxDelta) { return cur < target ? std::min(target, cur + maxDelta) : std::max(target, cur - maxDelta); }
 inline double wrapAngle(double a) {
-  while (a > PI) a -= PI * 2;
-  while (a < -PI) a += PI * 2;
+  while (a > kPi) a -= kPi * 2;
+  while (a < -kPi) a += kPi * 2;
   return a;
 }
 /** Math.random()：全域 azr3::Random */
