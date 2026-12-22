@@ -1,0 +1,334 @@
+# AzrWeather：雲與天氣模擬系統（UE 5.9 C++ 模組）
+
+2026-12-22 雲端盲寫（雲端沒有 UE、沒有 Windows、沒有顯示卡）。**UE 那一半全部未實測**：要到 ROG 整批編譯、開起來才知道。
+不依賴 UE 的純 C++（日月位置、參數、JSON、天氣轉換、空拍機飛行、截圖清單）在雲端用 g++ 測過，結果見最後一節。
+架構文件：[ue/docs/weather-system-design.md](../../docs/weather-system-design.md)。
+
+## 模組與檔案
+
+| 位置 | 內容 |
+|---|---|
+| `ue/Source/AzrWeatherShaders/` | 小模組（LoadingPhase **PostConfigInit**），只做一件事：`AddShaderSourceDirectoryMapping("/Project/AzrWeather", ue/Shaders)`。材質的 Custom 節點用 `#include "/Project/AzrWeather/AzrCloud.ush"` |
+| `ue/Source/AzrWeather/` | 本模組（LoadingPhase Default）：導演、空拍機、HUD、面板、自動截圖、GameMode。依賴 Slate、SlateCore、RenderCore、ProceduralMeshComponent（給 `Ground/` 用） |
+| `Public/Core/`、`Private/Core/` | 純 C++（不 include 任何 UE 標頭）：`AzrSunMoon`（日月）、`AzrWeatherParamTable.h`（**全部參數的總表**）、`AzrWeatherParams`（預設、夾範圍、內插、JSON、內建預設、時鐘、天氣轉換、雲層上下界）、`AzrWeatherMpc`（MPC 名稱）、`AzrDroneCore`（空拍機）、`AzrShotList`（截圖清單）、`AzrJsonLite`（JSON） |
+| `Public/AzrWeatherParamNames.h` | 全部參數與 MPC 參數的 TCHAR 名稱（UE 端）；名稱的唯一來源是上面兩份總表 |
+| `ue/Config/AzrWeather_MPC.json` | MPC_AzrWeather 的參數清單檔（由程式產生；`tools/ue/run-weather-tests.sh` 檢查和程式一致） |
+| `ue/Config/DefaultEngine.ini`、`DefaultInput.ini`、`DefaultGame.ini` | 預設地圖 `/Game/AzrWeather/Maps/WeatherLab`、GameMode、EV100 曝光範圍、天光即時擷取、F1／F9 不被引擎除錯鍵吃掉、截圖資料夾 |
+
+**和原本計畫不同的地方【提案】**：設計文件寫「AzrWeather 模組 LoadingPhase = PostConfigInit」。我把著色器路徑對應拆成獨立的 `AzrWeatherShaders` 小模組：PostConfigInit 時 Engine 的 UObject 類別還沒載入，放 Actor 類別的模組在這個階段載入有啟動失敗的風險；Epic 自己的外掛也是把著色器路徑放在只依賴 RenderCore 的小模組。如果要合回一個模組，把 `AzrWeatherShaders` 的 StartupModule 搬進 AzrWeather、uproject 改 PostConfigInit 即可（未實測哪一種會出問題）。
+
+## 類別
+
+- **AAzrWeatherDirector**（天氣導演）：持有 A、B 兩組參數；每格：時間流動 → 天氣轉換內插 → 算日月位置 → 套到場景 → 寫 MPC。
+  - 找關卡裡現有的 Sky Atmosphere、Directional Light（標籤 `AzrSun`／`AzrMoon`；沒標籤時第一盞當太陽、第二盞當月亮）、Sky Light、Exponential Height Fog、Volumetric Cloud、Post Process Volume（無邊界的那個）；沒有就自己生成。
+  - 太陽：Atmosphere Sun Light index 0；月亮：index 1，照度 = 月光照度 × 月亮受光比例。日月在地平線下 10° 以下關燈【提案】（大氣透射本來就是 0，只省陰影計算）。
+  - Sky Light 開即時擷取（天空＋雲）。霧含體積霧。體積雲：層的上下界由 `CloudLayerExtent` 算（見參數表下方），取樣品質由面板控制。
+  - 後製：自動曝光（直方圖，EV100 範圍）或固定 EV100、白平衡、Bloom、鏡頭光暈、暗角、飽和度／對比／Gamma／增益、底片顆粒。
+  - 只有參數有變的元件才呼叫設定函式（避免每格重建渲染狀態）；日月方向每格更新。
+- **AAzrDronePawn**（空拍機）：飛行邏輯逐行移植網頁 `src/render/FreeCamera.ts`（純 C++ `AzrDroneCore`）。高度 0～50,000 ft（15,240 m）；地板 = 腳下地面（往下打一條線，沒打到就是海面 0）＋2 m（網頁也是 +2 m）。相機的水平視角每格由網頁的垂直 60° 依畫面比例換算。
+- **AAzrWeatherHUD**：左上文字（Canvas＋Slate 預設字型，含中文後備字型）。
+- **SAzrWeatherPanel**（F1）：Slate 面板，從總表自動產生（新增參數只要改總表一行）。
+- **AAzrShotRunner**：命令列自動截圖。
+- **AAzrWeatherGameMode**：空拍機＋HUD；開始時找或生成天氣導演；有 `-AzrShots` 時生成自動截圖。
+
+## 操作
+
+| 鍵盤 | 手把 | 動作 |
+|---|---|---|
+| W／S | 左搖桿前後 | 前後（鍵盤沿視線，抬頭往前就往上；手把維持水平，和網頁相同） |
+| A／D | 左搖桿左右、L1／R1 | 平移 |
+| E／Q | 右搖桿上下 | 升降（速度 0.7 倍，和網頁相同） |
+| 滑鼠、← → | 右搖桿左右 | 轉向（方向鍵 75°/秒） |
+| 滑鼠、↑ ↓ | L2 抬頭、R2 低頭 | 仰俯（方向鍵 60°/秒，±89.5°） |
+| V | View（Back）鍵 | 速度段 ×1 → ×4 → ×20 → ×100 → ×300 → ×1500 → ×1（×1＝時速 20 公里；起始 ×100） |
+| Shift | L3 | 速度 ×4 |
+| 1～6 | | 固定機位：1 低空 1,000 ft（305 m）近景（往下 35°）、2 低空遠景（地平線）、3 中空 10,000 ft（3,048 m）近景、4 中空遠景、5 高空 30,000 ft（9,144 m）近景、6 高空遠景。位置都在原點上空、朝北【提案】 |
+| F1 | | 參數面板開關（開著時滑鼠用來拖滑桿，不轉視角） |
+| F9 | | 截圖存到 `D:/azr_store/ue_shots/AzrShot_日期_時間.png`（`DefaultGame.ini` 的 `ScreenshotDir`，或命令列 `-AzrShotDir=`） |
+| H | | 顯示／隱藏說明 |
+
+輸入用 PlayerController 直接讀按鍵狀態（`IsInputKeyDown`、`GetInputAnalogKeyState`、`GetInputMouseDelta`），不建 Enhanced Input 資產：網頁 FreeCamera 本來就是每格讀按鍵狀態，這樣對照最直接、不依賴任何 .uasset【提案】。
+
+### 面板（F1）
+
+- 每個參數一條滑桿：中文名稱、數值、單位（ft 後面括號附公尺）；名稱後面有「＊」的是【提案】預設值；滑鼠停在一列上會顯示識別名與網頁版對應。
+- 分類可摺疊（時間、天氣預設展開）。
+- 按鈕：**存檔**／**讀檔**（名稱框裡的名字，`Saved/AzrWeatherPresets/<名稱>.json`；讀檔也找 `ue/Config/WeatherPresets/<名稱>.json`）、**A/B 切換**（兩組即時切換；時間與地點兩組共用【提案】，只比較畫面設定）、**複製到另一組**、**重設為預設**、**內建預設**下拉＋套用（平滑轉換）、截圖、關閉。
+- 改「天氣」那條滑桿＝換天氣：套該天氣的預設，天氣相關參數在「天氣轉換時間」秒內平滑轉過去（轉換中照樣可以拖其他滑桿）。讀檔、重設、A/B 是立即的。
+
+### 預設檔格式（JSON）
+
+```json
+{ "format": "AzrWeatherPreset", "version": 1, "name": "我的晴天",
+  "params": { "TimeYear": 2026, "TimeHour": 13, "CloudCoverage": 0.4, "...": 0 } }
+```
+沒寫到的參數保留目前的值；不認得的鍵、不是數字的值會略過並記在記錄檔；超出範圍會被夾住。也接受直接是 `{ "CloudCoverage": 0.4 }` 的物件。
+
+### 內建預設
+
+- 天氣：`clear` 晴（＝預設值＝網頁雲型 v2 晴天）、`cloudy` 多雲（網頁 cloudy）、`overcast` 陰【提案】、`rain` 雨（網頁 storm）、`thunderstorm` 雷雨【提案】、`fog` 霧【提案】。網頁的「黃昏」是時刻不是天氣，用時間調。
+- 網頁的 11 種晴天樣貌（`src/render/skyMood.ts`，數值照抄）：`mood_cumulus`、`mood_towering`、`mood_fair`、`mood_veil`、`mood_cirrus`、`mood_alto`、`mood_clear`、`mood_crisp`、`mood_hazy`、`mood_broken`、`mood_isolated`。
+- 內建預設只改天氣相關參數（表裡「天氣」欄打勾的）；時間、地點、取樣品質、調色不動。
+
+## 自動截圖
+
+```
+UnrealEditor.exe D:\GitHub\AzureRequiem\ue\AzureRequiem.uproject /Game/AzrWeather/Maps/WeatherLab -game -windowed -ResX=1920 -ResY=1080 -AzrShots=D:/azr_store/ue_shots/list.json -AzrShotDir=D:/azr_store/ue_shots/run1
+```
+- `-AzrShots=` 給清單檔路徑（相對路徑從 `ue/` 算起），或 `bookmarks`（六個固定機位，晴、13:00），也可以直接給 JSON（命令列裡的引號、空白麻煩，建議用檔案）。
+- 清單格式見 `Public/Core/AzrShotList.h` 開頭的註解：每張 `name`、`pos_ft` [X 北, Y 東, 高度]、`yaw`（羅盤方位）、`pitch`（往下為負）、選填 `time`、`date`、`preset`、`cloud_time`、`settle_frames`。
+- 每張：套預設（立即）、時間停住、雲的演變時鐘固定在 `cloud_time`（預設 0，每次拍的雲一樣）、機位 → 等至少 120 格且 4 秒【提案】→ 截圖（不含 HUD、面板）→ 等檔案寫出（最多 30 秒）→ 下一張。全部拍完寫 `shots_result.json`（每張檔名與成功與否）並結束程式。
+
+## MPC_AzrWeather 參數
+
+資產路徑 `/Game/AzrWeather/MPC_AzrWeather`（`DefaultGame.ini` 的 `WeatherMPCPath`）。完整清單（含預設值）：`ue/Config/AzrWeather_MPC.json`。
+導演每格寫入；MPC 資產裡少了哪個名稱會在記錄檔警告一次。
+
+- **純量（總表 MPC 欄打勾的，名稱＝識別名、值＝面板的值、單位照表）**：全部 `Cloud*`（主雲層、高積雲、卷雲、風、演變、種子）與 `Ocean*`。
+- **純量（導演算出來的）**：`CloudLayerBottomKm`、`CloudLayerHeightKm`（UE 雲層上下界，km）、`CloudTimeSec`（演變時鐘，秒，已乘 `CloudEvolution`）、`CloudWindOffsetXM`／`CloudWindOffsetYM`（風把天氣圖吹走的累積位移，m，X 北 Y 東）、`CloudWindSpeedMS`、`SunElevationDeg`、`SunAzimuthDeg`、`MoonElevationDeg`、`MoonAzimuthDeg`、`MoonIllumination`、`SkyNight`（0 白天～1 太陽在地平線下 12° 以下）、`SkyWeatherBlend`（天氣轉換進度）。
+- **向量**：`SunDirection`（指向太陽的單位向量 X 北 Y 東 Z 上，W＝仰角）、`MoonDirection`（W＝受光比例）、`CloudWindDirection`（風往哪裡吹的水平單位向量，Z＝風速 m/s）、`OceanDeepColor`。
+- 雲材質（`AzrCloud.ush`）與海面材質（`AzrOcean.ush`）另外兩位寫，名稱要和這份對齊（目前**還沒對過**）。高度一律 ft（…Ft）。
+- `Sun*`、`Moon*`、`Sky*`、`Fog*`、`Post*` 的面板參數直接套到 UE 元件，不進 MPC。
+
+## 座標與單位
+
+- UE +X＝北、+Y＝東、+Z＝上；海平面 Z＝0；Sky Atmosphere 的地面在 Z＝0（平的海面、地面、網格；大氣模型本身是球，照設計文件可以用）。
+- 方位角從北順時針（0 北、90 東）；風向、浪向是「從哪裡來」。
+- 面板的高度一律 ft（括號附公尺）；UE 元件需要的 km／cm 在導演裡換算。
+
+## 日月位置
+
+- 太陽：NOAA Solar Calculator 公式（＝Meeus《Astronomical Algorithms》第 25 章低精度法）＋NOAA 大氣折射。
+- 月亮：Meeus 第 47 章（經度、距離、緯度各 60 項）＋第 22 章低精度章動＋第 40 章站心視差；受光比例 Meeus 第 48 章；ΔT 用 Espenak & Meeus 2006 多項式。
+- 預設北台灣 25.03N、121.56E、UTC+8；日期預設 3 月 20 日（春分）【提案】：網頁的太陽模型是赤緯 0°（春分），這樣 13:00 的太陽高度最接近網頁。
+
+## 參數表
+
+「天氣」欄打勾＝天氣預設會改、換天氣時平滑轉換；「MPC」欄打勾＝每格寫進 MPC。預設值後面有【提案】的是我定的（網頁沒有對應值，或單位不同無法直接換算），等導演用面板調好再貼回。
+此表由 `weather_params_test --dump-md` 從總表產生。
+
+UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低、一般雲底取低者）往下 1,500 m（4,921 ft），至少 150 m（網頁 `cloudLowerEdge` 同一做法，雲底漸變不會被切平）；上界＝雲塔、高積雲頂（量 > 0）、卷雲頂（量 > 0）取最高，再加 300 m（984 ft）【提案】。晴天預設：150 m 到 16,302 m（約 53,480 ft）。
+
+#### 時間
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `TimeYear` | 年 |  | 整數 | 1900～2100 | 2026 |  |  | 網頁：沒有日期（太陽用春分近似，見 AtmosphereCycle.solarLighting） |
+| `TimeMonth` | 月 |  | 整數 | 1～12 | 3【提案】 |  |  | 【提案】3 月 20 日＝春分，和網頁的太陽模型（赤緯 0°）最接近 |
+| `TimeDay` | 日 |  | 整數 | 1～31 | 20【提案】 |  |  | 【提案】同上 |
+| `TimeHour` | 時刻 | 時 | 連續 | 0～24 | 13 |  |  | 預覽器固定 13:00 |
+| `TimeRate` | 時間流速 | 倍 | 連續 | 0～3600 | 0 |  |  | 預覽器 0（時間停住）；一般關卡每小時 60 秒＝60 倍 |
+| `TimeLatitude` | 緯度 | ° | 連續 | -90～90 | 25.03 |  |  | 北台灣（設計文件）；網頁太陽模型用 24° |
+| `TimeLongitude` | 經度 | ° | 連續 | -180～180 | 121.56 |  |  | 北台灣（設計文件） |
+| `TimeUtcOffset` | 時區 | UTC+時 | 連續 | -12～14 | 8 |  |  | 台灣 UTC+8 |
+
+#### 光照（太陽、月亮）
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `SunIntensity` | 太陽照度（大氣頂） | lux | 連續 | 0～2e+05 | 120000【提案】 |  |  | 網頁不是物理單位（曝光 10 的相對值）；【提案】UE 物理單位 |
+| `SunWeatherScale` | 太陽強度倍率（天氣） | 倍 | 連續 | 0～2 | 1 | ✓ |  | 晴天樣貌 sunK（預設 1） |
+| `SunDiskAngle` | 太陽視直徑 | ° | 連續 | 0～5 | 0.5357 |  |  | UE 預設 0.5357°（真實約 0.53°） |
+| `SunCastCloudShadow` | 雲影 | 開關 | 開關 | 0～1 | 1 |  |  | 網頁 SHADOW_DIR.on＝開 |
+| `SunManual` | 手動太陽位置 | 開關 | 開關 | 0～1 | 0 |  |  | 網頁沒有；關＝依日期時刻經緯度計算 |
+| `SunManualAzimuth` | 手動太陽方位角 | ° | 角度 | 0～360 | 180 |  |  | 0＝北、90＝東 |
+| `SunManualElevation` | 手動太陽仰角 | ° | 連續 | -20～90 | 45 |  |  |  |
+| `MoonIntensity` | 月光照度（滿月） | lux | 連續 | 0～2 | 0.3【提案】 |  |  | 網頁 MOON_LIGHT.k 0.1 是相對值；【提案】真實滿月約 0.1～0.3 lux，乘上受光比例 |
+| `MoonDiskAngle` | 月亮視直徑 | ° | 連續 | 0～5 | 0.52 |  |  | 真實約 0.52° |
+| `MoonDiskBrightness` | 月盤亮度倍率 | 倍 | 連續 | 0～20 | 1【提案】 |  |  | 【提案】UE AtmosphereSunDiskColorScale |
+
+#### 色溫
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `SunTemperature` | 日光色溫 | K | 連續 | 1700～12000 | 6500【提案】 |  |  | 【提案】6500 K＝中性白，日出日落的紅化交給 UE 大氣（網頁 sunTransmit 也是由大氣算） |
+| `MoonTemperature` | 月光色溫 | K | 連續 | 1700～12000 | 4500【提案】 |  |  | 【提案】 |
+| `PostWhiteTemp` | 白平衡色溫 | K | 連續 | 1500～15000 | 6500 |  |  | UE 預設 6500 K；網頁沒有白平衡 |
+| `PostWhiteTint` | 白平衡色調（綠↔洋紅） |  | 連續 | -1～1 | 0 |  |  | UE 預設 0 |
+
+#### 打光
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `SkyLightIntensity` | 天光強度 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1（即時擷取天空＋雲） |
+| `SunIndirect` | 日光間接光倍率 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
+| `SunSpecular` | 日光高光倍率 | 倍 | 連續 | 0～5 | 1 |  |  | UE 預設 1 |
+| `SunVolumetricScatter` | 日光體積霧散射 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
+| `SunCloudLight` | 雲受日光倍率 | 倍 | 連續 | 0～4 | 1 | ✓ |  | cloudSun（晴 1、多雲 0.72、雨 0.5） |
+
+#### 大氣
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `SkyRayleighScale` | 瑞利散射 | 1/km | 連續 | 0～0.2 | 0.0331 |  |  | ATM_RAY 藍 33.1e-3／km（與 UE 預設相同） |
+| `SkyRayleighHeight` | 瑞利高度尺度 | km | 連續 | 0.1～20 | 8 |  |  | 8 km |
+| `SkyHaze` | 霾（米氏散射） | 網頁單位 | 連續 | 0～5 | 0.4 | ✓ |  | haze（晴 0.4、多雲 0.6、雨 0.7）；0.4 ＝ UE 預設米氏 0.003996＋吸收 0.000444（＝網頁 ATM_MIE 消光 4.44e-3／km） |
+| `SkyMieAnisotropy` | 米氏前向散射 |  | 連續 | 0～0.999 | 0.8 |  |  | UE 預設 0.8 |
+| `SkyMieHeight` | 米氏高度尺度 | km | 連續 | 0.1～20 | 1.2 |  |  | 1.2 km |
+| `SkyOzone` | 臭氧吸收 | 1/km | 連續 | 0～0.01 | 0.001881 |  |  | ATM_OZ 綠 1.881e-3／km（與 UE 預設相同） |
+| `SkyAtmosphereHeight` | 大氣厚度 | km | 連續 | 1～200 | 60 |  |  | 6420−6360＝60 km |
+| `SkyMultiScatter` | 多重散射 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
+| `SkyAerial` | 遠景大氣透視 | 倍 | 連續 | 0～3 | 0.28 | ✓ |  | aerial（晴 0.28、多雲 0.42、雨 0.6）；UE 的 AerialPerspectiveViewDistanceScale，換算關係未實測 |
+| `SkyHeightFogContribution` | 高度霧參與大氣 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
+
+#### 霧
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `FogDensity` | 霧濃度 | UE 單位 | 連續 | 0～0.5 | 0.002【提案】 | ✓ |  | 網頁沒有高度霧（只有遠景薄霧）；【提案】 |
+| `FogHeightFalloff` | 霧高度衰減 | UE 單位 | 連續 | 0.001～2 | 0.2 | ✓ |  | UE 預設 0.2 |
+| `FogBaseFt` | 霧的基準高度 | ft | 連續 | -1000～20000 | 0 | ✓ |  | 海平面 |
+| `FogStartDistance` | 霧起始距離 | m | 連續 | 0～1e+05 | 0 |  |  | UE 預設 0 |
+| `FogMaxOpacity` | 霧最大不透明度 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
+| `FogVolumetric` | 體積霧 | 開關 | 開關 | 0～1 | 1【提案】 |  |  | 【提案】開 |
+| `FogVolumetricAlbedo` | 體積霧反照率 |  | 連續 | 0～1 | 1 |  |  | UE 預設白 |
+| `FogVolumetricExtinction` | 體積霧消光倍率 | 倍 | 連續 | 0～10 | 1 | ✓ |  | UE 預設 1 |
+| `FogVolumetricDistance` | 體積霧範圍 | m | 連續 | 1000～50000 | 6000 |  |  | UE 預設 6000 m |
+| `FogScatterDistribution` | 體積霧散射方向性 |  | 連續 | 0～0.9 | 0.2 |  |  | UE 預設 0.2 |
+
+#### 主雲層
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `CloudCoverage` | 雲量 | 0～1 | 連續 | 0～1 | 0.4 | ✓ | ✓ | coverage（v2 晴 0.40、多雲 0.52、雨 0.78） |
+| `CloudDensity` | 雲密度 | 網頁單位 | 連續 | 0～1 | 0.1 | ✓ | ✓ | density（晴 0.1、多雲 0.2、雨 0.43） |
+| `CloudLowFt` | 雲最低（低積雲、雲腹） | ft | 連續 | 0～20000 | 3000 | ✓ | ✓ | lowFt（晴 3,000、多雲 2,500） |
+| `CloudBaseFt` | 一般雲底 | ft | 連續 | 500～30000 | 9000 | ✓ | ✓ | baseFt（晴 9,000、多雲 5,000、雨 2,700） |
+| `CloudTopFt` | 一般雲頂 | ft | 連續 | 1000～45000 | 16000 | ✓ | ✓ | topFt（晴 16,000、多雲 13,000、雨 25,000） |
+| `CloudTowerFt` | 雲塔最高 | ft | 連續 | 1000～60000 | 42000 | ✓ | ✓ | towerFt（v2 晴 42,000、多雲 32,000、雨 45,000） |
+| `CloudTowerAmount` | 雲塔多寡 | 倍 | 連續 | 0～3 | 1 | ✓ | ✓ | tower（晴天樣貌；預設 1） |
+| `CloudTowerActivity` | 雲塔活躍度 |  | 連續 | 0～2 | 0.65 | ✓ | ✓ | towerForm[0]（晴 0.65、多雲 0.94、雨 1.22） |
+| `CloudTowerBreadth` | 雲塔寬度 |  | 連續 | 0～2 | 0.8 | ✓ | ✓ | towerForm[1]（晴 0.80、多雲 1.02、雨 1.16） |
+| `CloudAnvil` | 砧狀雲頂 |  | 連續 | 0～1 | 0.02 | ✓ | ✓ | towerForm[2]（晴 0.02、多雲 0.16、雨 1.0） |
+| `CloudUnderside` | 雲底下垂 |  | 連續 | 0～1.5 | 0.48 | ✓ | ✓ | towerForm[3]（晴 0.48、多雲 0.76、雨 1.0） |
+| `CloudBaseRelief` | 雲底立體起伏 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | b3（預設 1） |
+| `CloudLowCumulus` | 稀疏低積雲比例 | 0～1 | 連續 | 0～0.5 | 0.1【提案】 | ✓ | ✓ | 網頁寫死約一成格子（genus < 0.1） |
+| `CloudStratiform` | 雲屬分布（積狀↔層狀） | 0～1 | 連續 | 0～1 | 0【提案】 | ✓ | ✓ | 網頁沒有直接對應；【提案】0＝全積狀、1＝整片層狀 |
+| `CloudScale` | 雲的大小 | 倍 | 連續 | 0.25～4 | 1 | ✓ | ✓ | 相對網頁 LW_REPEAT_V2＝70（數字越大每朵越大） |
+| `CloudDetailErosion` | 細節侵蝕 |  | 連續 | 0～1 | 0.5 | ✓ | ✓ | DETAIL_V2 0.5 |
+| `CloudShapeBias` | 垂直外形（最厚處高低） |  | 連續 | 0～1 | 0.55 | ✓ | ✓ | SHAPE_BIAS_V2 0.55 |
+| `CloudTurbulence` | 亂流位移（絲絮邊） | m | 連續 | 0～2000 | 600 | ✓ | ✓ | TURB_V2 600 m |
+| `CloudSkyLight` | 雲受天光 | 倍 | 連續 | 0～2 | 0.46 | ✓ | ✓ | skyLight（晴 0.46、多雲 0.75、雨 1.12） |
+| `CloudSkyGrey` | 天光去飽和（陰天灰白） | 0～1 | 連續 | 0～1 | 0 | ✓ | ✓ | skyGrey（晴 0、多雲 0.5、雨 0.8） |
+| `CloudGroundBounce` | 地面反光 |  | 連續 | 0～1 | 0.45 | ✓ | ✓ | groundBounce 0.45 |
+| `CloudPowder` | 邊緣 powder 暗化 |  | 連續 | 0～2 | 0.8 | ✓ | ✓ | powderScale 0.8 |
+| `CloudScattering` | 散射係數 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | scattering（晴 1、雨 0.2） |
+| `CloudAbsorption` | 吸收係數（越大越灰暗） |  | 連續 | 0～1 | 0 | ✓ | ✓ | absorption 0 |
+| `CloudExposure` | 雲與天空曝光倍率 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | exp（晴 1、雨 0.7） |
+
+#### 高積雲與卷雲
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `CloudAltoAmount` | 高積雲量 | 倍 | 連續 | 0～3 | 0 | ✓ | ✓ | alto（v2 晴天關 0、多雲 0.7、雨 0） |
+| `CloudAltoBaseFt` | 高積雲底 | ft | 連續 | 5000～45000 | 20900 | ✓ | ✓ | 一般雲頂＋1,500 m（晴 16,000 ft → 約 20,900 ft） |
+| `CloudAltoThickFt` | 高積雲厚度 | ft | 連續 | 100～10000 | 3280 | ✓ | ✓ | ALTO_H_V2 1,000 m |
+| `CloudCirrusAmount` | 卷雲量 | 倍 | 連續 | 0～10 | 1 | ✓ | ✓ | cirrus（預設 1、雨 0.5、晴天薄紗樣貌 8） |
+| `CloudCirrusBaseFt` | 卷雲高度 | ft | 連續 | 10000～70000 | 50200 | ✓ | ✓ | 雲塔最高＋2,500 m（42,000 ft → 約 50,200 ft） |
+| `CloudCirrusThickFt` | 卷雲厚度 | ft | 連續 | 100～10000 | 2300 | ✓ | ✓ | 700 m |
+| `CloudCirrusSparsity` | 卷雲稀疏度 |  | 連續 | 0.2～5 | 2.2 | ✓ | ✓ | cirrusExp 2.2 |
+
+#### 風與雲的演變
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `CloudWindDir` | 風向（風從哪裡來） | ° | 角度 | 0～360 | 270【提案】 | ✓ | ✓ | 網頁只有固定天氣圖漂移（localWeatherVelocity 0.00002）；【提案】西風 |
+| `CloudWindKt` | 風速 | kt | 連續 | 0～200 | 20【提案】 | ✓ | ✓ | 【提案】20 kt |
+| `CloudShear` | 風切（雲塔傾斜） | 0～1 | 連續 | 0～1 | 0.2【提案】 | ✓ | ✓ | 網頁雲塔有風切亂數；【提案】 |
+| `CloudEvolution` | 雲的變化速度 | 倍 | 連續 | 0～10 | 1【提案】 | ✓ | ✓ | 【提案】1＝真實時間 |
+| `CloudSeed` | 雲的亂數種子 |  | 整數 | 0～9999 | 0 |  | ✓ | 回歸機位用固定種子（tools/regress-cams.json） |
+
+#### 雲的取樣品質
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `CloudViewSamples` | 畫面取樣倍率 | 倍 | 連續 | 0.05～8 | 2【提案】 |  |  | UE 預設 1；【提案】2（畫質優先） |
+| `CloudShadowSamples` | 陰影取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
+| `CloudReflectionSamples` | 反射取樣倍率 | 倍 | 連續 | 0.05～8 | 1 |  |  | UE 預設 1 |
+| `CloudTracingMaxKm` | 最遠追蹤距離 | km | 連續 | 1～1000 | 300 |  |  | maxRayDistance 300 km |
+| `CloudTracingStartKm` | 追蹤起點最遠距離 | km | 連續 | 1～1000 | 350 |  |  | UE 預設 350 km |
+| `CloudShadowTracingKm` | 雲陰影追蹤距離 | km | 連續 | 1～100 | 15 |  |  | UE 預設 15 km |
+
+#### 天氣
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `WeatherType` | 天氣 |  | 選項 | 0～5 | 0 |  |  | 網頁 clear／cloudy／storm（＋黃昏是時刻、不是天氣）；陰、雷雨、霧是新的 |
+| `WeatherTransitionSec` | 天氣轉換時間 | 秒 | 連續 | 0～1800 | 120 |  |  | 晴天樣貌換場 MOOD_BLEND 120 秒（網頁換天氣 30 秒） |
+| `WeatherRain` | 雨量 | 0～1 | 連續 | 0～1 | 0【提案】 | ✓ |  | 【提案】雨的特效之後做（Niagara），目前只傳參數 |
+| `WeatherLightning` | 閃電頻率 | 次/分 | 連續 | 0～60 | 0【提案】 | ✓ |  | 【提案】之後做 |
+
+#### 海面
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `OceanWaveHeightM` | 浪高 | m | 連續 | 0～15 | 1【提案】 | ✓ | ✓ | 【提案】 |
+| `OceanWaveLengthM` | 波長 | m | 連續 | 1～500 | 60【提案】 | ✓ | ✓ | 【提案】 |
+| `OceanWaveDir` | 浪的方向（從哪裡來） | ° | 角度 | 0～360 | 270【提案】 | ✓ | ✓ | 【提案】同風向 |
+| `OceanChoppiness` | 浪的尖銳度 |  | 連續 | 0～2 | 0.6【提案】 | ✓ | ✓ | 【提案】 |
+| `OceanRoughness` | 海面粗糙度 |  | 連續 | 0～1 | 0.05【提案】 |  | ✓ | 【提案】 |
+| `OceanFoam` | 浪花 | 0～1 | 連續 | 0～1 | 0.2【提案】 | ✓ | ✓ | 【提案】 |
+| `OceanDeepR` | 深水顏色 R |  | 連續 | 0～1 | 0.01【提案】 |  | ✓ | 【提案】 |
+| `OceanDeepG` | 深水顏色 G |  | 連續 | 0～1 | 0.04【提案】 |  | ✓ | 【提案】 |
+| `OceanDeepB` | 深水顏色 B |  | 連續 | 0～1 | 0.07【提案】 |  | ✓ | 【提案】 |
+| `OceanReflection` | 反光倍率 | 倍 | 連續 | 0～2 | 1 |  | ✓ |  |
+| `OceanGrid` | 海平面網格 | 開關 | 開關 | 0～1 | 1 |  | ✓ | 預覽器網格（開） |
+| `OceanGridFineKm` | 細格線間距 | km | 連續 | 0.1～10 | 1 |  | ✓ | 1 km |
+| `OceanGridCoarseKm` | 粗格線間距 | km | 連續 | 1～100 | 10 |  | ✓ | 10 km |
+
+#### 曝光與調色
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `PostExposureMode` | 曝光模式 |  | 選項 | 0～1 | 0 |  |  | 0 自動（直方圖）、1 固定 EV100 |
+| `PostExposureBias` | 曝光補償 | EV | 連續 | -10～10 | 0 |  |  | 網頁 exp 另有雲曝光倍率；UE 預設 0 |
+| `PostEVMin` | 自動曝光最低 | EV100 | 連續 | -10～20 | -6【提案】 |  |  | 【提案】夜晚月光約 −2～−3 |
+| `PostEVMax` | 自動曝光最高 | EV100 | 連續 | -10～20 | 16【提案】 |  |  | 【提案】晴天正午約 15 |
+| `PostManualEV` | 固定曝光 | EV100 | 連續 | -10～20 | 14【提案】 |  |  | 【提案】 |
+| `PostAdaptUp` | 變亮適應速度 |  | 連續 | 0.02～20 | 3 |  |  | UE 預設 3 |
+| `PostAdaptDown` | 變暗適應速度 |  | 連續 | 0.02～20 | 1 |  |  | UE 預設 1 |
+| `PostBloom` | Bloom 強度 |  | 連續 | 0～8 | 0.675 |  |  | UE 預設 0.675 |
+| `PostBloomThreshold` | Bloom 門檻 |  | 連續 | -1～8 | -1 |  |  | UE 預設 −1（不設門檻） |
+| `PostLensFlare` | 鏡頭光暈強度 |  | 連續 | 0～8 | 1 |  |  | UE 預設 1 |
+| `PostLensFlareThreshold` | 鏡頭光暈門檻 |  | 連續 | 0～64 | 8 |  |  | UE 預設 8 |
+| `PostVignette` | 暗角 |  | 連續 | 0～1 | 0.4 |  |  | UE 預設 0.4 |
+| `PostSaturation` | 飽和度 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
+| `PostContrast` | 對比 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
+| `PostGamma` | Gamma |  | 連續 | 0.2～3 | 1 |  |  | UE 預設 1 |
+| `PostGain` | 增益 | 倍 | 連續 | 0～3 | 1 |  |  | UE 預設 1 |
+| `PostFilmGrain` | 底片顆粒 |  | 連續 | 0～1 | 0 |  |  | UE 預設 0 |
+
+## 雲端測過的（g++，純 C++）
+
+`sh tools/ue/run-weather-tests.sh <暫存資料夾>`（g++ 13.3、`-std=c++20 -Wall -Wextra -Wshadow -Wfloat-conversion -Werror`）。2026-12-22：
+
+- `weather_sunmoon_test`：52 項全過。對照 Meeus 書上例題（儒略日 7.a、恆星時 12.a/12.b、地平座標 13.b、太陽 25.a、均時差 28.b、月亮 47.a、受光比例 48.a）與 time.now 的台北表（2026-12-01、05-15、12-22 日出日落與正中，誤差 ≤ 0.9 分；日出日落方位誤差 ≤ 0.01°；2026-12-22 月出月落、2026-12-24 滿月、2027-01-08 新月；2024-04-08 日食的朔 18:21 UT 誤差 0.2 分）。
+  - 月亮書上例題 47.a：黃經、黃緯誤差 < 1e-6°，距離誤差 0.015 km；視赤經赤緯誤差 < 4e-5°；受光比例 0.67857（書 0.6786）。
+  - 不確定：time.now 的月出一律比這裡晚 1～2 分、月落早 1.5～2.5 分（整個 12 月都是，系統性，約月亮 0.3° 的高度差），推測是月出定義不同（月心或月面上緣、折射值），網站沒寫定義，無法確認；測試容許 ±3 分。
+- `weather_drone_test`：33 項全過（速度段、沿視線飛、手把水平飛、升降 0.7 倍、Shift ×4、放開懸停、V 只在按下那一刻換段、方向鍵轉向與網頁離散公式誤差 3e-14°、滑鼠係數、地板＋2 m、50,000 ft 上限、死區、視角換算、書籤）。期望值是從網頁公式手算，**沒有和網頁逐格比對**（網頁 FreeCamera 依賴 three 與地形）。
+- `weather_params_test`：113 項全過（總表自我檢查、預設＝網頁值、夾範圍、內插含角度最短弧、JSON 往返逐位元相同（含全部 17 個內建預設）、JSON 容錯、內建預設對照網頁數值、只換天氣欄位、時間跨日跨月跨年與閏年、天氣轉換與轉換中改目標、雲層上下界、MPC 名稱前綴與唯一、`AzrWeather_MPC.json` 和程式一致、截圖清單解析）。
+
+## 未實測（全部要到 ROG 驗）
+
+- **整個 UE 模組沒編譯過**（雲端沒有 UE）。下面「要先查的 API」最可能出錯。
+- 開起來會不會動：導演找／生成場景物件、日月方向、天光即時擷取、霧、體積雲層上下界、後製、MPC 寫入、面板、HUD 中文字、F1／F9、數字鍵、手把、自動截圖與結束程式。
+- 畫面：沒有任何一張 UE 截圖。和網頁版並排比較（只能變好、不能變差）完全沒做。
+- 手感：滑鼠每單位轉 0.0023 弧度是網頁「每像素」的值，UE 的滑鼠單位是否等於像素不知道（`DefaultGame.ini` 的 `MouseRadPerUnit` 可調，不改程式）；手把軸方向、View 鍵是不是 PS 觸控板也不知道。
+- 單位換算：`SkyAerial`（網頁 aerial）對 UE `AerialPerspectiveViewDistanceScale`、`SkyHaze` 對 UE 米氏散射、`CloudSunLight` 對 `CloudScatteredLuminanceScale`、日光 120,000 lux＋自動曝光，都只是起點，畫面會不會跟網頁同一個感覺未實測。
+- 雨、閃電：只有參數，還沒有特效（之後 Niagara）。月相只影響月光強度，月盤本身的盈虧外觀沒做（UE 的大氣日盤是整圓）。
+- 預設地圖 `WeatherLab` 和 MPC、雲材質資產由 `ue/Scripts` 產生；資產還沒建時：MPC 找不到會警告、雲用 UE 預設材質。
+- 著色器路徑拆成 `AzrWeatherShaders` 小模組是【提案】（理由見上），沒有在 UE 試過兩種做法。
+
+## 要先查的 UE API（ROG 編譯時先看這些）
+
+- `UDirectionalLightComponent::bCastCloudShadows`、`CloudScatteredLuminanceScale`：沒有 Blueprint 設定函式，程式直接改屬性再 `MarkRenderStateDirty()`；要確認是 public、而且改了會生效。
+- `ASkyAtmosphere` 宣告在 `Components/SkyAtmosphereComponent.h`、`AVolumetricCloud` 宣告在 `Components/VolumetricCloudComponent.h`（以為是，沒查到原始碼）。
+- `USkyLightComponent::SetRealTimeCapture(bool)`、`UVolumetricCloudComponent::SetReflectionViewSampleCountScale`、`SetShadowTracingDistance`、`USkyAtmosphereComponent::SetAerialPespectiveViewDistanceScale`（UE 拼字）、`UExponentialHeightFogComponent::SetVolumetricFogScatteringDistribution`：從 UE Python API 文件反推 C++ 名稱（Python 有 `set_…`），C++ 簽名未直接看到。
+- `FCanvasTextItem(FVector2D, FText, FSlateFontInfo, FLinearColor)` 建構子（HUD 用 Slate 字型畫中文）。
+- `SSlider` 的 `MinValue`／`MaxValue`／`StepSize`、`SComboBox<TSharedPtr<FString>>` 的 `InitiallySelectedItem`、`SExpandableArea` 的 `HeaderContent`／`BodyContent`。
+- `FScreenshotRequest::RequestScreenshot(檔名, bShowUI, bAddFilenameSuffix)`、`FScreenshotRequest::IsScreenshotRequested()`；`bShowUI=false` 時 HUD 會不會被拍進去（自動截圖另外把 HUD 關掉了，F9 沒關）。
+- `FParse::Value(..., FString&, bShouldStopOnSeparator=false)`、`FPlatformMisc::RequestExit(bool, const TCHAR*)`。
+- `APlayerController::GetInputMouseDelta` 在 Enhanced Input 的 PlayerInput 下是否照樣有值；`DefaultInput.ini` 的 `+AxisConfig`（滑鼠 Sensitivity 1）是否對 Enhanced Input 也生效。
+- 執行時把關卡裡非 Movable 的燈、霧 `SetMobility(Movable)` 會不會有警告或失效。
+- MSVC 編中文字串：UBT 是否用 `/utf-8`（論壇資料顯示 UE 用 UTF-8 原始碼，但沒在 5.9 看到原始碼）；面板、HUD 的中文字串從 UTF-8 轉成 TCHAR。
+- `PostConfigInit` 的 `AzrWeatherShaders`：`AddShaderSourceDirectoryMapping` 在 `ShaderCore.h`（RenderCore）。

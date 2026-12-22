@@ -4,10 +4,13 @@
 	"Category": "",
 	"Description": "Azure Requiem UE5 驗證",
 	"Modules": [
-		{ "Name": "AzureRequiem", "Type": "Runtime", "LoadingPhase": "Default" }
+		{ "Name": "AzureRequiem", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "AzrWeatherShaders", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
+		{ "Name": "AzrWeather", "Type": "Runtime", "LoadingPhase": "Default", "AdditionalDependencies": [ "Engine" ] }
 	],
 	"Plugins": [
 		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "ProceduralMeshComponent", "Enabled": true },
 		{ "Name": "EditorScriptingUtilities", "Enabled": true },
 		{ "Name": "Interchange", "Enabled": true },
 		{ "Name": "ModelingToolsEditorMode", "Enabled": true, "TargetAllowList": [ "Editor" ] }

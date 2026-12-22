@@ -1,0 +1,326 @@
+# -*- coding: utf-8 -*-
+"""天氣實驗室的地面參考資產（海面材質、島嶼地形材質、MPC 參數、放進 WeatherLab 關卡）。
+
+用法（ROG，無介面）：
+  UnrealEditor-Cmd.exe <repo>/ue/AzureRequiem.uproject -run=pythonscript -script=<repo>/ue/Scripts/build_ground_content.py
+也可以在編輯器的 Python 主控台執行同一個檔案（關卡那一步在無介面模式若失敗，請改在編輯器裡跑）。
+
+做的事（重跑安全：材質整張圖重建、MPC 只補缺的參數不刪任何參數、關卡裡已經有的演員不重複放）：
+  1. /Game/AzrWeather/MPC_AzrWeather：沒有就建；補上海面材質會讀的 Ocean* 參數（已存在的不動）
+  2. /Game/AzrWeather/Materials/M_AzrOcean：Single Layer Water（找不到這個著色模型就退回 Default Lit），
+     每個輸出一個 Custom 節點，呼叫 /Project/AzrWeather/AzrOcean.ush（ue/Shaders/AzrOcean.ush）
+  3. /Game/AzrWeather/Materials/M_AzrIslandTerrain：頂點色（sRGB）→ 線性 → Base Color
+  4. /Game/AzrWeather/Maps/WeatherLab 存在的話：放一個 AAzrIslandActor、一個 AAzrOceanActor（已有就只更新材質欄位）
+
+未實測：整個腳本還沒在 UE 5.9 跑過（雲端沒有 UE）。不確定的 API 都有防護，失敗會印「【失敗】」並繼續。
+"""
+import unreal
+
+MPC_DIR = "/Game/AzrWeather"
+MPC_NAME = "MPC_AzrWeather"
+MPC_PATH = MPC_DIR + "/" + MPC_NAME
+MAT_DIR = "/Game/AzrWeather/Materials"
+OCEAN_MAT = MAT_DIR + "/M_AzrOcean"
+TERRAIN_MAT = MAT_DIR + "/M_AzrIslandTerrain"
+MAP_PATH = "/Game/AzrWeather/Maps/WeatherLab"
+OCEAN_USH = "/Project/AzrWeather/AzrOcean.ush"
+
+# 海面材質會讀的 MPC 參數（缺的才補；預設值說明見 ue/Shaders/README_ocean.md）
+#   前半段是總表 AzrWeatherParamTable.h 已有的（導演程式每格寫入；這裡的預設值照總表），後半段是海面演員每格寫的／海面專用的【提案】
+OCEAN_SCALARS = [
+    ("OceanWaveHeightM", 1.0), ("OceanWaveLengthM", 60.0), ("OceanWaveDir", 270.0), ("OceanChoppiness", 0.6),
+    ("OceanRoughness", 0.05), ("OceanFoam", 0.2), ("OceanReflection", 1.0),
+    ("OceanGrid", 1.0), ("OceanGridFineKm", 1.0), ("OceanGridCoarseKm", 10.0), ("CloudWindSpeedMS", 7.0),
+    # 海面專用（總表沒有）
+    ("OceanTimeSec", 0.0), ("OceanTimeScale", 1.0), ("OceanDisplaceRangeM", 1584.0),
+    ("OceanNormalStrength", 1.0), ("OceanGridBrightness", 0.5), ("OceanPhaseG", 0.3),
+]
+OCEAN_VECTORS = [
+    ("OceanDeepColor", (0.012, 0.093, 0.223, 1.0)),            # 網頁版海水色 #1d5682 的線性值（一般材質退路用）
+    ("OceanPackWave", (1.0, 60.0, 270.0, 7.0)),                # 演員每格寫：浪高、最長波長、浪的來向、風速
+    ("OceanPackShape", (0.6, 1.0, 0.05, 0.2)),                 # 演員每格寫：尖銳度、法線強度、最小粗糙度、白浪
+    ("OceanPackGrid", (1.0, 1.0, 10.0, 0.5)),                  # 演員每格寫：網格開關、細線 km、粗線 km、亮度
+    ("OceanGridOrigin", (0.0, 0.0, 0.0, 0.0)),                 # 演員每格寫：網格原點（公分）
+    ("OceanAbsorption", (0.0033, 0.0016, 0.0011, 0.0)),        # UE 文件的範例值（單位見 README）
+    ("OceanScattering", (0.00004, 0.000164, 0.000316, 0.0)),   # 依網頁版海水色反推（見 README）
+    ("OceanFoamColor", (0.8, 0.84, 0.88, 1.0)),                # 網頁版 uFoamCol
+]
+
+MEL = unreal.MaterialEditingLibrary
+EAL = unreal.EditorAssetLibrary
+AT = unreal.AssetToolsHelpers.get_asset_tools()
+ALWAYS = getattr(unreal, "PropertyAccessChangeNotifyMode", None)
+
+
+def log(msg):
+    unreal.log("[build_ground_content] " + msg)
+
+
+def fail(msg):
+    unreal.log_warning("[build_ground_content]【失敗】" + msg)
+
+
+def setp(obj, name, value):
+    """set_editor_property 並觸發 PostEditChange（MPC、Custom 節點、Collection Parameter 需要）"""
+    if ALWAYS is not None:
+        obj.set_editor_property(name, value, ALWAYS.ALWAYS)
+    else:
+        obj.set_editor_property(name, value)
+
+
+def load_or_create(path, cls, factory):
+    if EAL.does_asset_exist(path):
+        a = EAL.load_asset(path)
+        if a is not None:
+            return a
+    d, n = path.rsplit("/", 1)
+    EAL.make_directory(d)
+    return AT.create_asset(n, d, cls, factory)
+
+
+# ------------------------------------------------------------------ 1. MPC
+def ensure_mpc():
+    mpc = load_or_create(MPC_PATH, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
+    if mpc is None:
+        fail("建不出 " + MPC_PATH)
+        return None
+    scal = list(mpc.get_editor_property("scalar_parameters"))
+    vec = list(mpc.get_editor_property("vector_parameters"))
+    have_s = set(str(p.get_editor_property("parameter_name")) for p in scal)
+    have_v = set(str(p.get_editor_property("parameter_name")) for p in vec)
+    add_s, add_v = [], []
+    for n, v in OCEAN_SCALARS:
+        if n in have_s:
+            continue
+        p = unreal.CollectionScalarParameter()
+        p.set_editor_property("parameter_name", n)
+        p.set_editor_property("default_value", float(v))
+        scal.append(p)
+        add_s.append(n)
+    for n, v in OCEAN_VECTORS:
+        if n in have_v:
+            continue
+        p = unreal.CollectionVectorParameter()
+        p.set_editor_property("parameter_name", n)
+        p.set_editor_property("default_value", unreal.LinearColor(*v))
+        vec.append(p)
+        add_v.append(n)
+    if add_s:
+        setp(mpc, "scalar_parameters", scal)
+    if add_v:
+        setp(mpc, "vector_parameters", vec)
+    EAL.save_loaded_asset(mpc)
+    log("MPC：補上純量 %s、向量 %s" % (add_s or "（無）", add_v or "（無）"))
+    return mpc
+
+
+# ------------------------------------------------------------------ 材質小工具
+class Graph(object):
+    def __init__(self, mat, mpc):
+        self.mat, self.mpc, self.y = mat, mpc, 0
+        self.params = {}
+
+    def node(self, cls, x=-1200, y=None):
+        if y is None:
+            y = self.y
+            self.y += 140
+        return MEL.create_material_expression(self.mat, cls, x, y)
+
+    def param(self, name, rgb=False):
+        """MPC 參數節點（同名只建一次）；rgb=True 再接一個只取 RGB 的遮罩"""
+        key = (name, rgb)
+        if key in self.params:
+            return self.params[key]
+        e = self.node(unreal.MaterialExpressionCollectionParameter, -1800)
+        setp(e, "collection", self.mpc)
+        setp(e, "parameter_name", name)
+        if rgb:
+            m = self.node(unreal.MaterialExpressionComponentMask, -1600)
+            for c, on in (("r", True), ("g", True), ("b", True), ("a", False)):
+                m.set_editor_property(c, on)
+            self.connect(e, "", m, "")
+            e = m
+        self.params[key] = e
+        return e
+
+    def const(self, v):
+        e = self.node(unreal.MaterialExpressionConstant, -1600)
+        e.set_editor_property("r", float(v))
+        return e
+
+    def connect(self, a, out, b, inp):
+        names = inp if isinstance(inp, (list, tuple)) else [inp]
+        for n in names:
+            if MEL.connect_material_expressions(a, out, b, n):
+                return True
+        fail("接不上 %s → %s.%s" % (a.get_name(), b.get_name(), names))
+        return False
+
+    def custom(self, desc, code, inputs, out_type, include=OCEAN_USH):
+        c = self.node(unreal.MaterialExpressionCustom, -700)
+        setp(c, "description", desc)
+        setp(c, "code", code)
+        setp(c, "output_type", out_type)
+        ins = []
+        for n, _ in inputs:
+            ci = unreal.CustomInput()
+            ci.set_editor_property("input_name", n)
+            ins.append(ci)
+        setp(c, "inputs", ins)
+        if include:
+            setp(c, "include_file_paths", [include])
+        for n, src in inputs:
+            self.connect(src, "", c, n)
+        return c
+
+    def prop(self, e, prop, out=""):
+        if not MEL.connect_material_property(e, out, prop):
+            fail("接不上材質輸出 %s" % prop)
+
+
+def fresh_material(path):
+    mat = load_or_create(path, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        fail("建不出 " + path)
+        return None
+    MEL.delete_all_material_expressions(mat)
+    return mat
+
+
+# ------------------------------------------------------------------ 2. 海面材質
+def build_ocean(mpc):
+    mat = fresh_material(OCEAN_MAT)
+    if mat is None:
+        return None
+    has_slw = hasattr(unreal.MaterialShadingModel, "MSM_SINGLE_LAYER_WATER") and hasattr(unreal, "MaterialExpressionSingleLayerWaterMaterialOutput")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER if has_slw else unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    mat.set_editor_property("tangent_space_normal", False)      # Custom 節點回傳世界座標法線
+    mat.set_editor_property("two_sided", False)
+    g = Graph(mat, mpc)
+    F1, F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
+
+    wp = g.node(unreal.MaterialExpressionWorldPosition, -1800)
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS, -1800)
+    camrel = g.node(unreal.MaterialExpressionSubtract, -1600)       # 世界座標 − 鏡頭（大座標相減在 LWC 精度下做，再降成 float）
+    g.connect(wp, "", camrel, "A"); g.connect(cam, "", camrel, "B")
+    gridq = g.node(unreal.MaterialExpressionSubtract, -1600)        # 世界座標 − 網格原點
+    g.connect(wp, "", gridq, "A"); g.connect(g.param("OceanGridOrigin", True), "", gridq, "B")
+    T = g.param("OceanTimeSec")
+    W, C, G = g.param("OceanPackWave"), g.param("OceanPackShape"), g.param("OceanPackGrid")
+    common = [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("C", C)]
+
+    wpo = g.custom("海面位移", "return AzrOcean_WPO(PosCm, CamRelCm, T, W.x, W.y, W.z, C.x, RangeM);",
+                   common + [("RangeM", g.param("OceanDisplaceRangeM"))], F3)
+    g.prop(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    nrm = g.custom("海面法線", "return AzrOcean_Normal(PosCm, CamRelCm, T, W, C);", common, F3)
+    g.prop(nrm, unreal.MaterialProperty.MP_NORMAL)
+    rough = g.custom("海面粗糙度", "return AzrOcean_Roughness(PosCm, CamRelCm, T, W, C);", common, F1)
+    g.prop(rough, unreal.MaterialProperty.MP_ROUGHNESS)
+    use_deep = "0.0" if has_slw else "1.0"
+    base = g.custom("海面表層顏色", "return AzrOcean_BaseColor(PosCm, CamRelCm, GridQCm, T, W, C, G, FoamCol.rgb, DeepCol.rgb, %s);" % use_deep,
+                    common + [("GridQCm", gridq), ("G", G), ("FoamCol", g.param("OceanFoamColor")), ("DeepCol", g.param("OceanDeepColor"))], F3)
+    g.prop(base, unreal.MaterialProperty.MP_BASE_COLOR)
+    spec = g.node(unreal.MaterialExpressionMultiply, -700)          # 水的 F0 ≈ 0.02 → UE Specular 0.25；× 反光倍率
+    g.connect(g.const(0.25), "", spec, "A"); g.connect(g.param("OceanReflection"), "", spec, "B")
+    g.prop(spec, unreal.MaterialProperty.MP_SPECULAR)
+    emis = g.custom("網格自發光", "return AzrOcean_GridEmissive(GridQCm, G);", [("GridQCm", gridq), ("G", G)], F3)
+    emis_out = emis
+    if hasattr(unreal, "MaterialExpressionEyeAdaptationInverse"):    # 亮度不隨自動曝光變（UE5 的 EyeAdaptationInverse 節點）
+        ea = g.node(unreal.MaterialExpressionEyeAdaptationInverse, -400)
+        if g.connect(emis, "", ea, ["LightValueInput", "Light Value", "LightValue"]):
+            emis_out = ea
+    g.prop(emis_out, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    if has_slw:
+        op = g.custom("白浪與網格覆蓋率", "return AzrOcean_Opacity(PosCm, CamRelCm, GridQCm, T, W, C, G);", common + [("GridQCm", gridq), ("G", G)], F1)
+        g.prop(op, unreal.MaterialProperty.MP_OPACITY)
+        out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
+        g.connect(g.param("OceanScattering", True), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
+        g.connect(g.param("OceanAbsorption", True), "", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
+        g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])
+        g.connect(g.const(1.0), "", out, ["ColorScaleBehindWater", "Color Scale Behind Water"])
+    else:
+        fail("這個版本沒有 Single Layer Water（或 Python 找不到它）：改用 Default Lit，海水底色 = OceanDeepColor")
+    MEL.layout_material_expressions(mat)
+    MEL.recompile_material(mat)
+    EAL.save_loaded_asset(mat)
+    log("海面材質：%s（%s）" % (OCEAN_MAT, "Single Layer Water" if has_slw else "Default Lit"))
+    return mat
+
+
+# ------------------------------------------------------------------ 3. 島嶼地形材質
+def build_terrain():
+    mat = fresh_material(TERRAIN_MAT)
+    if mat is None:
+        return None
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    g = Graph(mat, None)
+    vc = g.node(unreal.MaterialExpressionVertexColor, -1400)
+    lin = g.custom("頂點色 sRGB → 線性",
+                   "float3 c = saturate(Col.rgb); float3 lo = c / 12.92; float3 hi = pow((c + 0.055) / 1.055, 2.4); return lerp(hi, lo, step(c, 0.04045));",
+                   [("Col", vc)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=None)
+    g.prop(lin, unreal.MaterialProperty.MP_BASE_COLOR)
+    g.prop(g.const(0.92), unreal.MaterialProperty.MP_ROUGHNESS)     # 【提案】
+    g.prop(g.const(0.35), unreal.MaterialProperty.MP_SPECULAR)      # 【提案】
+    MEL.layout_material_expressions(mat)
+    MEL.recompile_material(mat)
+    EAL.save_loaded_asset(mat)
+    log("地形材質：" + TERRAIN_MAT)
+    return mat
+
+
+# ------------------------------------------------------------------ 4. 關卡
+def place_actors(ocean_mat, terrain_mat, mpc):
+    if not EAL.does_asset_exist(MAP_PATH):
+        log("沒有 %s，跳過放演員（關卡由別的腳本建）" % MAP_PATH)
+        return
+    island_cls = unreal.load_class(None, "/Script/AzrWeather.AzrIslandActor")
+    ocean_cls = unreal.load_class(None, "/Script/AzrWeather.AzrOceanActor")
+    if island_cls is None or ocean_cls is None:
+        fail("找不到 AzrWeather 模組的類別（模組沒有編譯或沒有載入）")
+        return
+    try:
+        unreal.EditorLoadingAndSavingUtils.load_map(MAP_PATH)
+        actors_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        actors = actors_sub.get_all_level_actors()
+    except Exception as e:      # 無介面模式可能不給載入關卡
+        fail("載入關卡失敗（%s）；請在編輯器裡再跑一次這個腳本" % e)
+        return
+
+    def find_or_spawn(cls, label):
+        for a in actors:
+            if a.get_class() == cls:
+                return a, False
+        a = actors_sub.spawn_actor_from_class(cls, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+        if a is not None:
+            a.set_actor_label(label)
+        return a, True
+
+    isl, new_i = find_or_spawn(island_cls, "AzrIsland_D01")
+    oc, new_o = find_or_spawn(ocean_cls, "AzrOcean")
+    if isl is not None and terrain_mat is not None:
+        isl.set_editor_property("terrain_material", terrain_mat)
+    if oc is not None:
+        if ocean_mat is not None:
+            oc.set_editor_property("ocean_material", ocean_mat)
+        if mpc is not None:
+            oc.set_editor_property("weather_mpc", mpc)
+    try:
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
+    except Exception:
+        unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    log("關卡 %s：參考島%s、海面%s" % (MAP_PATH, "（新放）" if new_i else "（已有）", "（新放）" if new_o else "（已有）"))
+
+
+def main():
+    mpc = ensure_mpc()
+    if mpc is None:
+        return
+    ocean = build_ocean(mpc)
+    terrain = build_terrain()
+    place_actors(ocean, terrain, mpc)
+    log("完成")
+
+
+main()

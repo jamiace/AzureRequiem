@@ -1,0 +1,244 @@
+// Azure Requiem 天氣實驗室：海面（UE 材質 Custom 節點 include 這個檔：/Project/AzrWeather/AzrOcean.ush）
+//   M_AzrOcean 由 ue/Scripts/build_ground_content.py 產生；每個 Custom 節點只有一行，呼叫這裡的函式。參數說明見 README_ocean.md。
+//
+//   座標：UE 世界座標（X 北、Y 東、Z 上）。函式的長度一律用公尺，進出材質時才換公分。平面海，不用球面。
+//   1. 長浪：網頁版 WorldView.ts 41.25 版的 14 道浪（波長、方向、相位同一份表），改成物理量：
+//        - 振幅依示性波高 Hs 正規化（4·sqrt(Σ A²/2) = Hs），各道浪的陡度 kA 相同；深水色散 ω² = g k
+//        - 頂點位移用 Gerstner（浪峰尖、浪谷寬），水平位移比例夾到 Σ Q k A ≤ 0.9，浪峰不會翻成迴圈
+//        - 浪座標的雜訊扭曲、浪群（一群一群的浪）照網頁版
+//   2. 短波紋（16 道，10 m～0.5 m，重力–毛細波色散）：只影響法線
+//   3. 粗糙度：Cox–Munk（1954）的海面總斜率變異數 σ² = 0.003 + 0.00512·U（U = 風速 m/s）；
+//        畫面上解析得出的浪（沒有被濾掉的那部分）的斜率變異數從 σ² 扣掉，剩下「一個像素裡看不到的細浪」轉成 GGX 粗糙度。
+//        近處看得到波紋 → 表面較光滑、反光銳利；遠處波紋被濾掉 → 粗糙度變大、陽光變成一大片光路（物理上就是這樣）。
+//   4. 頻寬限制：每道浪依「相鄰像素之間的相位差」淡掉（網頁版 41.12 版的做法），遠處、斜看不閃爍、不出摩爾紋
+//   5. 白浪：網頁版 41.25 版的公式（浪群大、剛好是浪峰、雜訊打散）
+//   6. 海平面網格：網頁版 CloudView.ts 的格線（1 km 細線、10 km 粗線、約 1.2 像素寬、反鋸齒、遠處平均成線的顏色）
+#pragma once
+
+static const float AZR_G = 9.81;
+static const float AZR_TWO_PI = 6.2831853;
+
+// ---- 長浪表（跟 ue/Source/AzrWeather/Ground/AzrGroundCore.cpp 的 kSwell* 相同；tools/ue/ground_test.cpp 會逐項比對）
+//   L：網頁版波長（公尺；實際波長 = L / 263 × OceanSwellLength）；DIR：相對順風方向（度）；PH：相位（弧度）
+static const float AZR_SWELL_L[14] = {263, 211, 173, 139, 113, 89, 71, 59, 47, 37, 29, 23, 17, 13};
+static const float AZR_SWELL_DIR[14] = {10.9526, 25.0813, 19.9317, -8.8585, -13.3094, -14.0932, 11.8471, -15.2772, 30.1521, 25.8885, 70.0193, 59.6347, -25.7861, -6.8976};
+static const float AZR_SWELL_PH[14] = {0.948, 0.455, 2.298, 3.188, 2.725, 0.570, 5.195, 1.403, 5.954, 2.492, 0.293, 1.820, 0.740, 5.128};
+// sqrt(0.5 × Σ (L_i / 263)²)
+static const float AZR_SWELL_NORM = 1.1950238;
+// ---- 短波紋表（波長公尺、相對順風方向度、相位弧度）
+static const float AZR_RIPPLE_L[16] = {10.0000, 8.1896, 6.7070, 5.4928, 4.4984, 3.6840, 3.0171, 2.4709, 2.0236, 1.6572, 1.3572, 1.1115, 0.9103, 0.7455, 0.6105, 0.5000};
+static const float AZR_RIPPLE_DIR[16] = {-65.0000, 15.3444, -34.3112, 46.0333, -3.6223, -53.2779, 27.0665, -22.5891, 57.7553, 8.0998, -41.5558, 38.7886, -10.8670, -60.5226, 19.8219, -29.8337};
+static const float AZR_RIPPLE_PH[16] = {0.0000, 4.7430, 3.2029, 1.6627, 0.1226, 4.8656, 3.3255, 1.7853, 0.2452, 4.9882, 3.4481, 1.9079, 0.3678, 5.1108, 3.5707, 2.0305};
+// 短波紋代表 Cox–Munk 斜率變異數的幾成（其餘一律當成看不到的細浪 → 粗糙度）【提案】
+static const float AZR_RIPPLE_SHARE = 0.6;
+
+// ---- 雜訊（網頁版 wHash／wNoise）
+float AzrOcean_Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float AzrOcean_Noise(float2 p)
+{
+	float2 i = floor(p), f = frac(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return lerp(lerp(AzrOcean_Hash(i), AzrOcean_Hash(i + float2(1, 0)), f.x), lerp(AzrOcean_Hash(i + float2(0, 1)), AzrOcean_Hash(i + float2(1, 1)), f.x), f.y);
+}
+/** 方位角（度，北 0、東 90）→ UE 水平單位向量 (X 北, Y 東) */
+float2 AzrOcean_Bearing(float Deg) { float r = radians(Deg); return float2(cos(r), sin(r)); }
+
+/** 值雜訊與它的梯度（對輸入座標） */
+float AzrOcean_NoiseD(float2 p, out float2 Grad)
+{
+	float2 i = floor(p), f = frac(p);
+	float2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+	float a = AzrOcean_Hash(i), b = AzrOcean_Hash(i + float2(1, 0)), c = AzrOcean_Hash(i + float2(0, 1)), d = AzrOcean_Hash(i + float2(1, 1));
+	float k = a - b - c + d;
+	Grad = float2(du.x * ((b - a) + k * u.y), du.y * ((c - a) + k * u.x));
+	return a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y;
+}
+
+/**
+ * 網頁版的浪座標扭曲（浪峰不是筆直的平行線）＋浪群大小（0.45～2 左右）。
+ *   另外回傳扭曲的 Jacobian（Jx = ∂Wp.x/∂P、Jy = ∂Wp.y/∂P）與浪群的梯度：像素的法線用連鎖律算，跟頂點位移的高度場一致
+ */
+void AzrOcean_Warp(float2 P, float T, out float2 Wp, out float Grp, out float2 Jx, out float2 Jy, out float2 GrpGrad)
+{
+	float2 g1, g2, g3, g4, ga, gb;
+	float n1 = AzrOcean_NoiseD(P / 310.0, g1), n2 = AzrOcean_NoiseD(P / 310.0 + 7.3, g2);
+	float n3 = AzrOcean_NoiseD(P / 1700.0 + 3.1, g3), n4 = AzrOcean_NoiseD(P / 1700.0 + 11.9, g4);
+	Wp = P + 26.0 * float2(n1, n2) + 110.0 * float2(n3, n4);
+	Jx = float2(1.0, 0.0) + g1 * (26.0 / 310.0) + g3 * (110.0 / 1700.0);
+	Jy = float2(0.0, 1.0) + g2 * (26.0 / 310.0) + g4 * (110.0 / 1700.0);
+	float na = AzrOcean_NoiseD(P / 1300.0 + float2(T * 0.004, 0.0), ga), nb = AzrOcean_NoiseD(P / 5200.0 + 4.7, gb);
+	Grp = 0.45 + 1.1 * na * (0.6 + 0.8 * nb);
+	GrpGrad = 1.1 * (ga * ((0.6 + 0.8 * nb) / 1300.0) + gb * (na * 0.8 / 5200.0));
+}
+
+/** 實際使用的水平位移比例（C++：SwellChopEff） */
+float AzrOcean_ChopEff(float Hs, float Lmax, float Chop)
+{
+	float kA = AZR_TWO_PI * max(Hs, 0.0) / (4.0 * AZR_SWELL_NORM * max(Lmax, 0.01));   // 每道浪的陡度都一樣
+	float s = kA * 14.0;
+	float c = clamp(Chop, 0.0, 2.0);
+	return s > 0.0 ? min(c, 0.9 / s) : c;
+}
+
+/**
+ * 頂點位移（World Position Offset，回傳公分）
+ *   PosCm：頂點的世界座標（公分）；CamRelCm：頂點 − 鏡頭（公分）；T：海面時間（秒，OceanTime）
+ *   RangeM：有位移的範圍（公尺；海面演員依中間方格大小寫入 OceanDisplaceRange），範圍外漸漸變平（外圈頂點稀疏，不能動）
+ */
+float3 AzrOcean_WPO(float3 PosCm, float3 CamRelCm, float T, float Hs, float Lmax, float WindFromDeg, float Chop, float RangeM)
+{
+	float2 P = PosCm.xy * 0.01;
+	float fd = length(CamRelCm) * 0.01;
+	float cheb = max(abs(CamRelCm.x), abs(CamRelCm.y)) * 0.01;
+	float edge = 1.0 - smoothstep(RangeM * 0.7, RangeM, cheb);
+	if (edge <= 0.0 || Hs <= 0.0) return float3(0, 0, 0);
+	float2 Wp, Jx, Jy, GrpGrad; float Grp; AzrOcean_Warp(P, T, Wp, Grp, Jx, Jy, GrpGrad);
+	float Q = AzrOcean_ChopEff(Hs * Grp, Lmax, Chop);      // 浪群把振幅放大時，水平位移比例跟著夾，仍不翻成迴圈
+	float down = WindFromDeg + 180.0;
+	float3 D = float3(0, 0, 0);
+	for (int i = 0; i < 14; i++)
+	{
+		float r = AZR_SWELL_L[i] / AZR_SWELL_L[0];
+		float L = r * Lmax, k = AZR_TWO_PI / L, w = sqrt(AZR_G * k), A = Hs * r / (4.0 * AZR_SWELL_NORM) * Grp;
+		float fade = 1.0 - smoothstep(L * 18.0, L * 110.0, fd);        // 跟像素那邊的距離淡出一致
+		float2 d = AzrOcean_Bearing(down + AZR_SWELL_DIR[i]);
+		float th = k * dot(d, Wp) - w * T + AZR_SWELL_PH[i];
+		D.xy += Q * A * d * cos(th) * fade;
+		D.z += A * sin(th) * fade;
+	}
+	return D * edge * 100.0;
+}
+
+struct AzrOceanSurf
+{
+	float3 Normal;      // 世界座標法線（材質 Tangent Space Normal 關閉）
+	float Roughness;
+	float Foam;         // 0～0.6
+	float CrestN;       // 浪高 / 振幅和（-1～1）
+};
+
+/**
+ * 像素：法線、粗糙度、白浪
+ *   PosCm：像素的世界座標（公分）；CamRelCm：像素 − 鏡頭（公分）
+ *   NormalK：法線強度倍數（1 = 物理）；RoughK：粗糙度倍數（1 = 物理）；Foam：白浪量（網頁版 uFoam）
+ */
+AzrOceanSurf AzrOcean_Surface(float3 PosCm, float3 CamRelCm, float T, float Hs, float Lmax, float WindFromDeg, float WindSpeed, float Chop, float NormalK, float RoughK, float Foam)
+{
+	AzrOceanSurf S;
+	float2 P = PosCm.xy * 0.01;
+	float fd = length(CamRelCm) * 0.01;
+	float2 Wp, Jx, Jy, GrpGrad; float Grp; AzrOcean_Warp(P, T, Wp, Grp, Jx, Jy, GrpGrad);
+	float2 gDx = ddx(Wp), gDy = ddy(Wp);
+	float Q = AzrOcean_ChopEff(Hs * Grp, Lmax, Chop);
+	float down = WindFromDeg + 180.0;
+
+	float2 gSw = float2(0, 0), gRp = float2(0, 0); float nz = 0.0, h = 0.0, amp = 0.0, resolved = 0.0, swellVar = 0.0;
+	for (int i = 0; i < 14; i++)
+	{
+		float r = AZR_SWELL_L[i] / AZR_SWELL_L[0];
+		float L = r * Lmax, k = AZR_TWO_PI / L, w = sqrt(AZR_G * k), A = max(Hs, 0.0) * r / (4.0 * AZR_SWELL_NORM);
+		float2 d = AzrOcean_Bearing(down + AZR_SWELL_DIR[i]);
+		float fade = 1.0 - smoothstep(L * 18.0, L * 110.0, fd);
+		float dph = k * (abs(dot(gDx, d)) + abs(dot(gDy, d)));      // 相鄰像素之間的相位差（弧度）
+		fade *= 1.0 - smoothstep(0.5, 1.4, dph);
+		float th = k * dot(d, Wp) - w * T + AZR_SWELL_PH[i];
+		float kA = k * A * Grp * fade;
+		gSw += (k * A * fade) * cos(th) * d;      // 浪座標空間的梯度（不含浪群，後面乘）
+		nz += Q * kA * sin(th);
+		h += A * Grp * sin(th) * fade; amp += A * Grp * fade;
+		resolved += 0.5 * kA * kA;
+		swellVar += 0.5 * (k * A) * (k * A);
+	}
+	float total = 0.003 + 0.00512 * max(WindSpeed, 0.0);                       // Cox–Munk
+	float rippleVar = AZR_RIPPLE_SHARE * max(total - swellVar, 0.0);
+	float rippleKA = sqrt(2.0 * rippleVar / 16.0);                              // 每道波紋的陡度（變異數平均分配）
+	for (int j = 0; j < 16; j++)
+	{
+		float L = AZR_RIPPLE_L[j], k = AZR_TWO_PI / L;
+		float w = sqrt(AZR_G * k + 7.4e-5 * k * k * k);                           // 重力–毛細波（σ/ρ ≈ 7.4e-5 m³/s²）
+		float2 d = AzrOcean_Bearing(down + AZR_RIPPLE_DIR[j]);
+		float dph = k * (abs(dot(gDx, d)) + abs(dot(gDy, d)));
+		float fade = 1.0 - smoothstep(0.5, 1.4, dph);
+		float th = k * dot(d, Wp) - w * T + AZR_RIPPLE_PH[j];
+		float kA = rippleKA * fade;
+		gRp += kA * cos(th) * d;
+		resolved += 0.5 * kA * kA;
+	}
+	// 高度 = Grp(P) × Σ A sin(θ(Wp(P))) ＋ 波紋 → 對 P 的梯度：Jᵀ（浪座標空間的梯度）＋（浪高和）× ∇Grp
+	float2 gw = gSw * Grp + gRp;
+	float2 grad = float2(Jx.x * gw.x + Jy.x * gw.y, Jx.y * gw.x + Jy.y * gw.y) + (Grp > 0.0 ? h / Grp : 0.0) * GrpGrad;
+	S.Normal = normalize(float3(-grad * NormalK, max(1.0 - nz, 0.2)));
+	float unresolved = max(total - resolved, 2.5e-4);
+	float alpha = sqrt(unresolved);                                             // GGX α ≈ Beckmann m = 斜率標準差
+	S.Roughness = clamp(sqrt(alpha) * RoughK, 0.02, 1.0);                        // UE 的 Roughness = sqrt(α)
+
+	// 白浪（網頁版 41.25 版；雜訊也做頻寬限制）
+	float hn = amp > 0.001 ? h / amp : 0.0;
+	float fpx = max(length(ddx(P)), length(ddy(P)));
+	float w13 = 1.0 - smoothstep(4.0, 11.0, fpx), w55 = 1.0 - smoothstep(1.8, 4.5, fpx);
+	float br = lerp(0.5, AzrOcean_Noise(P / 13.0 + float2(T * 0.05, 0.0)), w13) * 0.65 + lerp(0.5, AzrOcean_Noise(P / 5.5 - float2(0.0, T * 0.15)), w55) * 0.35;
+	float patchK = smoothstep(0.45, 0.8, AzrOcean_Noise(P / 60.0 + float2(T * 0.012, -T * 0.008)));
+	float cap = smoothstep(0.5, 0.85, hn * (0.55 + 0.45 * Grp) + (br - 0.5) * 0.55) * patchK * smoothstep(0.7, 1.25, Grp) * Foam * 2.2 * (1.0 - smoothstep(5000.0, 14000.0, fd));
+	S.Foam = clamp(cap, 0.0, 0.6);
+	S.CrestN = hn;
+	return S;
+}
+
+/** 網頁版 CloudView.ts 的 gridLines：每一格 1 單位；線寬約 1.2 像素、反鋸齒；格子小於像素時趨近覆蓋率平均 */
+float AzrOcean_GridLines(float2 uv)
+{
+	float2 dv = max(fwidth(uv), float2(1e-7, 1e-7));
+	float2 w = dv * 1.2;
+	float2 g = abs(frac(uv + 0.5) - 0.5);
+	float2 c = 1.0 - smoothstep(w * 0.5 - dv * 0.5, w * 0.5 + dv * 0.5, g);
+	c = lerp(c, min(w, float2(1, 1)), saturate(dv * 2.0 - 1.0));
+	return 1.0 - (1.0 - c.x) * (1.0 - c.y);
+}
+/**
+ * 海平面網格：回傳 (線的顏色 rgb, 覆蓋率 a)。GridQCm = 世界座標 − OceanGridOrigin（公分；原點是兩種間距公倍數的格子角，所以線落在世界座標的整數倍上）
+ *   FineKm／CoarseKm：細線、粗線間距（MPC OceanGridFineKm、OceanGridCoarseKm；網頁版固定 1 km、10 km）
+ *   顏色照網頁版：細線 #6f8fa8、粗線 #d8e8f4（sRGB → 這裡用線性值）
+ */
+float4 AzrOcean_Grid(float3 GridQCm, float GridOn, float FineKm, float CoarseKm)
+{
+	if (GridOn <= 0.0) return float4(0, 0, 0, 0);
+	float2 q = GridQCm.xy * 0.01;
+	float fine = AzrOcean_GridLines(q / (max(FineKm, 0.01) * 1000.0)), coarse = AzrOcean_GridLines(q / (max(CoarseKm, 0.01) * 1000.0));
+	const float3 FineCol = float3(0.1590, 0.2747, 0.3916);     // #6f8fa8 的線性值
+	const float3 BoldCol = float3(0.6867, 0.8070, 0.9047);     // #d8e8f4 的線性值
+	float3 col = lerp(lerp(float3(0, 0, 0), FineCol, fine), BoldCol, coarse);
+	float cov = 1.0 - (1.0 - fine) * (1.0 - coarse);
+	return float4(col / max(cov, 1e-4), saturate(cov * GridOn));
+}
+
+// ---- 材質 Custom 節點直接呼叫的包裝（每個節點一個輸出；輸入相同，HLSL 編譯器通常會合併重複的運算——未實測，見 README_ocean.md）
+//   W = (Hs, Lmax, 浪的來向°, 風速 m/s)；C = (尖銳度, 法線強度, 最小粗糙度, 白浪量)
+float3 AzrOcean_Normal(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 C)
+{ return AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, C.y, 1.0, C.w).Normal; }
+/** 粗糙度：物理值（Cox–Munk 扣掉看得到的浪）與面板的最小粗糙度（OceanRoughness）取大 */
+float AzrOcean_Roughness(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 C)
+{ return max(AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, C.y, 1.0, C.w).Roughness, saturate(C.z)); }
+/**
+ * 海面「表層」顏色：白浪與網格線。G = (網格開關, 細線 km, 粗線 km, 0)
+ *   UseDeep = 0（Single Layer Water：水體顏色由散射／吸收係數決定，這裡只給表層，配合 Opacity）；1（一般材質退路：底色 = DeepCol）
+ */
+float3 AzrOcean_BaseColor(float3 PosCm, float3 CamRelCm, float3 GridQCm, float T, float4 W, float4 C, float4 G, float3 FoamCol, float3 DeepCol, float UseDeep)
+{
+	AzrOceanSurf S = AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, 1.0, 1.0, C.w);
+	float4 L = AzrOcean_Grid(GridQCm, G.x, G.y, G.z);
+	float3 base = UseDeep > 0.5 ? lerp(DeepCol, FoamCol, S.Foam) : FoamCol;
+	return lerp(base, L.rgb, L.a);
+}
+/** Single Layer Water 的 Opacity：白浪與網格線蓋在水面上的比例（0 = 純水） */
+float AzrOcean_Opacity(float3 PosCm, float3 CamRelCm, float3 GridQCm, float T, float4 W, float4 C, float4 G)
+{
+	AzrOceanSurf S = AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, 1.0, 1.0, C.w);
+	float g = AzrOcean_Grid(GridQCm, G.x, G.y, G.z).a;
+	return saturate(S.Foam + g - S.Foam * g);
+}
+/** 網格線的自發光（夜裡也看得到；材質裡再乘上曝光補償 EyeAdaptationInverse，亮度不隨自動曝光變）。G.w = 亮度 */
+float3 AzrOcean_GridEmissive(float3 GridQCm, float4 G)
+{
+	float4 L = AzrOcean_Grid(GridQCm, G.x, G.y, G.z);
+	return L.rgb * L.a * max(G.w, 0.0);
+}

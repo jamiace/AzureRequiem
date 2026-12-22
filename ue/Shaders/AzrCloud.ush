@@ -1,0 +1,468 @@
+// =====================================================================================================
+// AzrCloud.ush：Azure Requiem UE5 體積雲（Volumetric Cloud）材質的雲密度模型
+//   移植自網頁版「雲型 v2」（src/render/VolumetricSky.ts 的 h2 補丁＋takram three-clouds 0.7.6 的 sampleWeather／sampleMedia）。
+//   規則（ue/docs/weather-system-design.md）：畫面可以不同，但只能變好、不能變差。所以密度的算式「逐行照搬」網頁版，
+//   每一行的數字、順序都和網頁版相同；只拿掉網頁版裡「被雲型 v2 蓋掉、結果用不到」的舊雲（v1）程式（結果不變，見 README）。
+//   光照（多重散射、陰影、大氣）交給 UE 的 Volumetric Cloud 元件，不在這裡。
+//
+// 用法：材質 M_AzrCloud（Volume domain）裡有兩個 Custom 節點，都 include 這個檔（虛擬路徑 /Project/AzrWeather/AzrCloud.ush）：
+//   1. 「保守密度」節點 → Volumetric Advanced Output 的 Conservative Density：呼叫 AzrCloud_UE_ConservativeDensity
+//      （只算天氣圖決定的粗密度；x ≤ 0 時 UE 不算主材質＝網頁版「這一步沒雲就跳過」）
+//   2. 「介質」節點 → Extinction（消光）、Albedo（反照率）：呼叫 AzrCloud_UE_Media（加上 3D 雜訊侵蝕）
+//   兩個節點的程式碼由 ue/Scripts/build_weather_content.py 產生；參數由 MPC_AzrWeather 的 Cloud* 向量參數傳進來。
+//
+// 座標：UE 世界座標（公分；X 北、Y 東、Z 上，見 ue/Source/AzureRequiem/Game/AzrCoords.h）→ 這裡一律換成公尺：
+//   east = Y/100、north = X/100、高度 h = Z/100（平面世界：高度就是世界 Z，不用球面高度。見 README「平面與 UE 的球殼」）。
+//
+// 這個檔也會在雲端用 g++ 當 C++ 編譯（tools/ue/cloud_parity.py 定義 AZR_CLOUD_CPP_TEST），和網頁版 GLSL 逐點比對密度。
+//   所以只用 HLSL 與 C++ 共通的寫法：不用矩陣（AzrM2 代替 mat2 乘法）、不寫入 swizzle、不用 out 參數、不用 (T)0 初始化。
+// =====================================================================================================
+#pragma once
+
+#ifndef AZR_CLOUD_CPP_TEST
+#define AZR_BRANCH [branch]
+#else
+#define AZR_BRANCH
+#endif
+
+// ---------------------------------------------------------------------------------------------------
+// 固定常數（網頁版的常數，同名註明出處）
+// ---------------------------------------------------------------------------------------------------
+static const float AZR_FT = 0.3048;                 // 1 ft（公尺）
+static const float AZR_BASE_ROOM_V2 = 1500.0;       // CLOUD_BASE_ROOM_V2：雲層下邊界在最低雲底再往下 1,500 m
+static const float AZR_ALTO_K = 0.5;                // ALTO_K_V2：高積雲濃度倍率
+static const float AZR_CIRRUS_K = 0.004;            // 卷雲濃度（×CIRRUS_K_V2＝1 ×天氣的卷雲倍率）
+static const float AZR_MIN_DENSITY = 1e-5;          // takram minDensity：低於這個就當沒雲
+
+// ---------------------------------------------------------------------------------------------------
+// 參數。MPC_AzrWeather 的純量（名稱見 ue/Config/AzrWeather_MPC.json，由 ue/Source/AzrWeather 的參數總表產生）由材質的 Custom 節點
+//   一個一個接進來，節點程式碼（build_weather_content.py 產生）先呼叫 AzrCloud_DefaultParams()，再把 MPC 的值填進對應欄位、
+//   最後呼叫 AzrCloud_ApplyWind 換算風與亂數種子。沒有 MPC 參數的欄位維持預設（網頁版的常數）。
+// ---------------------------------------------------------------------------------------------------
+struct AzrCloudParams
+{
+	float BaseFt, TopFt, TowerFt, LowFt;            // CloudBaseFt／CloudTopFt／CloudTowerFt／CloudLowFt（ft）
+	float Coverage, Density;                        // CloudCoverage、CloudDensity
+	float AltoAmount, AltoBaseFt, AltoThickFt;      // CloudAltoAmount、CloudAltoBaseFt、CloudAltoThickFt（ft）
+	float CirrusAmount, CirrusBaseFt, CirrusThickFt, CirrusExp; // CloudCirrusAmount、CloudCirrusBaseFt、CloudCirrusThickFt、CloudCirrusSparsity
+	float4 TowerForm;                               // CloudTowerActivity、CloudTowerBreadth、CloudAnvil、CloudUnderside（網頁 towerForm）
+	float TowerAmount, BaseRelief, AltShift;        // CloudTowerAmount、CloudBaseRelief、（整朵上下平移倍率：網頁 uCloudMood.z，MPC 沒有，固定 1）
+	float LowCumulus;                               // CloudLowCumulus：零星低積雲的格子比例（網頁寫死 0.1）
+	float WeatherRepeat;                            // 70 ÷ CloudScale（網頁 LW_REPEAT_V2＝70）
+	float ShapeRepeat, DetailRepeat, TurbRepeat;    // 網頁常數：2e-4／m、0.006／m、20
+	float TurbDisp, DetailAmount, ShapeBias, CoverageFilter;    // CloudTurbulence（m）、CloudDetailErosion、CloudShapeBias、網頁常數 0.6
+	float Scattering, Absorption;                   // CloudScattering、CloudAbsorption
+	float ExtinctionScale;                          // 消光換算成 UE 的單位（網頁是 1/m；UE 單位【未實測】，預設 1）
+	float MipStart;                                 // 天氣圖 mip 的起點（takram rayStartTexelsPerPixel，近處約 1）
+	float2 UvOrigin, UvEast, UvNorth;               // 世界原點的天氣圖 uv、每往東／往北 1 km 的 uv 變化（網頁 setFlatUv，北緯 0°、東經 25°）
+	float2 WeatherOffset;                           // 天氣圖位移（天氣圖單位；網頁 localWeatherOffset）＝風＋亂數種子（AzrCloud_ApplyWind 算）
+	float EvolutionM;                               // 3D 雜訊沿「上」的演變位移（m；網頁＝|localWeatherOffset|×2e4）
+	float3 NoiseShiftM;                             // 3D 雜訊跟著風移動的距離（m；east, north, 0）【提案】網頁沒有（＝0）
+	float2 TurbUvShift;                             // 亂流圖與天氣圖裡「網頁沒加風位移」的兩個取樣跟著風移動（天氣圖單位）【提案】網頁沒有（＝0）
+	float3 NoiseOffset;                             // 3D 雜訊座標位移（m）
+	float TowerTh, Jitter;                          // 雲塔門檻（網頁 uTowerTh 0.47）、細節取捨的抖動值（固定 0.5）
+};
+
+// 網頁版雲型 v2 晴天（積雲晴天）的值與所有常數
+AzrCloudParams AzrCloud_DefaultParams()
+{
+	AzrCloudParams P;
+	P.BaseFt = 9000.0; P.TopFt = 16000.0; P.TowerFt = 42000.0; P.LowFt = 3000.0;
+	P.Coverage = 0.4; P.Density = 0.1;
+	P.AltoAmount = 0.0; P.AltoBaseFt = (16000.0 * AZR_FT + 1500.0) / AZR_FT; P.AltoThickFt = 1000.0 / AZR_FT;
+	P.CirrusAmount = 1.0; P.CirrusBaseFt = (42000.0 * AZR_FT + 2500.0) / AZR_FT; P.CirrusThickFt = 700.0 / AZR_FT; P.CirrusExp = 2.2;
+	P.TowerForm = float4(0.65, 0.80, 0.02, 0.48);
+	P.TowerAmount = 1.0; P.BaseRelief = 1.0; P.AltShift = 1.0; P.LowCumulus = 0.1;
+	P.WeatherRepeat = 70.0; P.ShapeRepeat = 2e-4; P.DetailRepeat = 0.006; P.TurbRepeat = 20.0;
+	P.TurbDisp = 600.0; P.DetailAmount = 0.5; P.ShapeBias = 0.55; P.CoverageFilter = 0.6;
+	P.Scattering = 1.0; P.Absorption = 0.0; P.ExtinctionScale = 1.0; P.MipStart = 1.0;
+	// tools/ue/cloud_parity.py flat_uv_map() 算的（網頁 setFlatUv 的雙精度結果）
+	P.UvOrigin = float2(0.798836231, 0.5);
+	P.UvEast = float2(1.00473371e-4, 0.0);
+	P.UvNorth = float2(-8.93348173e-10, 1.18119242e-4);
+	P.WeatherOffset = float2(0.0, 0.0); P.EvolutionM = 0.0;
+	P.NoiseShiftM = float3(0.0, 0.0, 0.0); P.TurbUvShift = float2(0.0, 0.0); P.NoiseOffset = float3(0.0, 0.0, 0.0);
+	P.TowerTh = 0.47; P.Jitter = 0.5;
+	return P;
+}
+
+// 風與亂數種子 → 天氣圖位移。windEastM／windNorthM＝風把雲吹走的累積距離（m；MPC CloudWindOffsetYM＝東、CloudWindOffsetXM＝北），
+//   timeSec＝演變時鐘（MPC CloudTimeSec，已乘 CloudEvolution），seed＝CloudSeed（0＝和網頁版同一片天空），
+//   advect＝1：3D 雜訊與亂流圖也跟著風移動（整朵雲一起被吹走）【提案】；0＝網頁版的做法（只有天氣圖移動，雲在靜止的雜訊裡「變形」前進）
+AzrCloudParams AzrCloud_ApplyWind(AzrCloudParams P, float windEastM, float windNorthM, float timeSec, float seed, float advect)
+{
+	float2 windUv = -(P.UvEast * (windEastM * 0.001) + P.UvNorth * (windNorthM * 0.001)) * P.WeatherRepeat;      // 天氣圖單位
+	float2 seedUv = frac(float2(seed * 0.61803398875, seed * 0.41421356237)) * 7.0;      // 【提案】種子 → 天氣圖平移（0 時不動）
+	P.WeatherOffset = windUv + seedUv;
+	P.EvolutionM = timeSec * 0.4;      // 網頁：天氣圖每秒漂 2e-5 × 2e4 ＝ 每秒 0.4 m（與預覽器預設相同的演變速度）
+	P.NoiseShiftM = float3(windEastM, windNorthM, 0.0) * advect;
+	P.TurbUvShift = windUv * advect;
+	return P;
+}
+
+// 由參數算出的雲層幾何（網頁 applyWeather：cloudLowerEdge、topFrac、cloudBasePad、baseFrac 與三層的高度）
+struct AzrCloudLayers
+{
+	float3 MinH, MaxH;                     // 三層（主雲層、高積雲、卷雲）的下緣、上緣（m）
+	float3 DensityScale, ShapeAmount, DetailAmount, WeatherExp, Bias, Filter;
+	float TopFrac, BasePad, BaseFrac;      // 一般雲頂、最低雲底、一般雲底在主雲層裡的高度比例
+};
+
+AzrCloudLayers AzrCloud_Layers(AzrCloudParams P)
+{
+	AzrCloudLayers L;
+	float lowest = min(P.BaseFt, P.LowFt) * AZR_FT;
+	float lowerEdge = max(150.0, lowest - AZR_BASE_ROOM_V2);
+	float cloudHeight = P.TowerFt * AZR_FT - lowerEdge;
+	// 高積雲、卷雲的高度：網頁版由一般雲頂＋1,500 m、max(10,500 m, 雲塔頂＋2,500 m) 算出；UE 版由參數直接給（預設值照網頁算）
+	float altoMin = P.AltoBaseFt * AZR_FT;
+	float cirrusMin = P.CirrusBaseFt * AZR_FT;
+	L.MinH = float3(lowerEdge, altoMin, cirrusMin);
+	L.MaxH = float3(lowerEdge + cloudHeight, altoMin + P.AltoThickFt * AZR_FT, cirrusMin + P.CirrusThickFt * AZR_FT);
+	L.DensityScale = float3(P.Density, P.Density * 0.55 * AZR_ALTO_K * P.AltoAmount, AZR_CIRRUS_K * P.CirrusAmount);
+	L.ShapeAmount = float3(1.0, 1.0, 0.4);
+	L.DetailAmount = float3(P.DetailAmount, 1.0, 0.0);
+	L.WeatherExp = float3(1.0, 2.4, P.CirrusExp);
+	L.Bias = float3(P.ShapeBias, 0.35, 0.5);
+	L.Filter = float3(P.CoverageFilter, 0.5, 0.5);
+	L.TopFrac = (P.TopFt * AZR_FT - lowerEdge) / cloudHeight;
+	L.BasePad = (lowest - lowerEdge) / cloudHeight;
+	L.BaseFrac = (P.BaseFt * AZR_FT - lowerEdge) / cloudHeight;
+	return L;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 小工具
+// ---------------------------------------------------------------------------------------------------
+// GLSL 的 mat2(a, b, c, d) * v（直行優先：第一行 (a, b)、第二行 (c, d)）。transpose(mat2(a, b, c, d)) * v ＝ AzrM2(a, c, b, d, v)
+float2 AzrM2(float a, float b, float c, float d, float2 v) { return float2(a * v.x + c * v.y, b * v.x + d * v.y); }
+float3 AzrRemapClamped3(float3 x, float3 lo, float3 hi) { return saturate((x - lo) / (hi - lo)); }
+// takram shapeAlteringFunction：pow 之後的半圓
+float3 AzrShapeAltering(float3 hf, float3 bias)
+{
+	float3 x = clamp(pow(hf, bias) * 2.0 - 1.0, -1.0, 1.0);
+	return 1.0 - x * x;
+}
+float AzrBub(float3 q, float3 c, float3 r) { return 1.0 - length((q - c) / r); }    // 網頁 AZR_BUB：橢球泡泡（1＝中心、0＝表面）
+
+// 鏡頭距離 → 天氣圖 mip（takram：log2(max(1, rayStartTexelsPerPixel + rayDistance × 1e-5))；MipStart 對應 rayStartTexelsPerPixel）
+float AzrCloud_MipLevel(AzrCloudParams P, float distM) { return log2(max(1.0, P.MipStart + distM * 1e-5)); }
+
+// 世界（公尺；east, north）→ 天氣圖 uv（網頁 flatUv：uFlatUv0 + uFlatJe × 東 + uFlatJn × 北，Je／Jn 是每公尺；這裡是每公里）
+float2 AzrCloud_Uv(AzrCloudParams P, float east, float north)
+{
+	return P.UvOrigin + P.UvEast * (east * 0.001) + P.UvNorth * (north * 0.001);
+}
+
+// 高度是否在任一雲層裡（takram 主光線步進：雲層之間的空檔與雲層範圍外不取樣）
+bool AzrCloud_InsideAnyLayer(AzrCloudLayers L, float h)
+{
+	return (h >= L.MinH.x && h <= L.MaxH.x) || (h >= L.MinH.y && h <= L.MaxH.y) || (h >= L.MinH.z && h <= L.MaxH.z);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 天氣（粗密度）：takram sampleWeather ＋ 網頁版的天氣圖打散（lwB）＋ 雲型 v2（h2）。只算三層（第四層 a 在網頁版密度恆為 0）
+// ---------------------------------------------------------------------------------------------------
+struct AzrCloudWeather
+{
+	float3 HF;        // 各層的高度比例
+	float3 Density;   // 各層的粗密度（3D 雜訊侵蝕之前）
+	float CloudHF;    // 主雲層「這朵雲自己」的高度比例（網頁 gCloudHF；細節侵蝕用）
+};
+
+AzrCloudWeather AzrCloud_SampleWeather(AzrCloudParams P, AzrCloudLayers L, Texture2D Weather, SamplerState WeatherSampler,
+	float2 uv, float height, float mipLevel)
+{
+	AzrCloudWeather W;
+	W.HF = AzrRemapClamped3(float3(height, height, height), L.MinH, L.MaxH);
+	const float2 O = P.WeatherOffset;
+	const float R = P.WeatherRepeat;
+	const float coverage = P.Coverage;
+	const float hfx = W.HF.x;
+
+	// 第 41.27 版：天氣圖用兩個取樣依約 600 km 一塊的雜訊混合（打散重複）
+	float2 uvR = uv * R;
+	float4 lwMix = lerp(Weather.SampleLevel(WeatherSampler, uvR + O, mipLevel),
+		Weather.SampleLevel(WeatherSampler, AzrM2(0.416, -0.909, 0.909, 0.416, uvR) * 0.83 + O * 0.83 + float2(0.31, 0.77), mipLevel),
+		smoothstep(0.3, 0.7, Weather.SampleLevel(WeatherSampler, AzrM2(-0.2, 0.98, -0.98, -0.2, uvR + P.TurbUvShift) * 0.165 + float2(0.66, 0.41), mipLevel).b));
+	float3 localWeather = pow(float3(lwMix.r, lwMix.g, lwMix.b), L.WeatherExp);
+
+	// ---- 雲型 v2（h2）。以下每行對應網頁版同名變數 ----
+	float2 tw0 = uv * R;
+	float tml = 4.0;
+	float twA = Weather.SampleLevel(WeatherSampler, AzrM2(0.809, -0.588, 0.588, 0.809, tw0) * 0.5 + O * 0.5 + float2(0.37, 0.61), tml).r;
+	float twB = Weather.SampleLevel(WeatherSampler, AzrM2(0.276, 0.961, -0.961, 0.276, tw0) * 0.8 + O * 0.8 + float2(0.13, 0.29), tml).g;
+	float twR = Weather.SampleLevel(WeatherSampler, AzrM2(0.951, 0.309, -0.309, 0.951, tw0) * 0.61 + O * 0.61 + float2(0.52, 0.18), 2.0).b;
+	float twH = Weather.SampleLevel(WeatherSampler, AzrM2(0.5, -0.866, 0.866, 0.5, tw0) * 0.39 + O * 0.39 + float2(0.24, 0.83), 2.0).a;
+	float4 lwBlur = Weather.SampleLevel(WeatherSampler, tw0 + O, tml);
+	float twN = twA * 0.6 + twB * 0.4;
+	// 每一格（約 22 km）一組亂數：雲屬、方向、偏移
+	float2 grid = AzrM2(0.83, -0.56, 0.56, 0.83, tw0 * 6.3) + O * 1.5 + float2(twA - twH, twR - twB) * 0.24;
+	float2 id = floor(grid);
+	float2 p = frac(grid) - 0.5;
+	float3 seed = frac(float3(id.x, id.y, id.x) * float3(0.1031, 0.1030, 0.0973));
+	seed += dot(seed, seed.yzx + 33.33);
+	float3 kind = frac((seed.xxy + seed.yxx) * seed.zyx);
+	float2 axis = normalize(kind.xy - 0.5 + float2(0.0001, 0.0));
+	float2 crossAxis = float2(-axis.y, axis.x);
+	float2 center = (kind.yz - 0.5) * 0.24;
+	float3 maskSeed = frac((id.yxx + float3(53.0, 19.0, 71.0)) * float3(0.11369, 0.13787, 0.09987));
+	maskSeed += dot(maskSeed, maskSeed.yzx + 19.19);
+	// 雲屬（淡積雲 → 積雨雲，高度連續分布）
+	float genus = frac((maskSeed.y + maskSeed.z) * 1.37 + maskSeed.x * 0.61);
+	float gH = clamp((genus - 0.25) / 0.75, 0.0, 1.0);
+	// 大塊雲的發展程度（很模糊的天氣圖，約 6 km 一塊）
+	float devE = smoothstep(0.24, 0.38, Weather.SampleLevel(WeatherSampler, tw0 + O, 5.0).r) * smoothstep(0.22, 0.40, twN * 0.6 + twH * 0.4);
+	float activation = smoothstep(0.66 - P.TowerForm.x * 0.26, 0.78 - P.TowerForm.x * 0.26, kind.z)
+		* lerp(0.72, 1.0, smoothstep(P.TowerTh - 0.19, P.TowerTh, twN));
+	float summit = lerp(0.1, 1.0, pow(gH, 1.6)) * lerp(0.9, 1.0, twH);
+	float4 swell = Weather.SampleLevel(WeatherSampler, tw0 * 2.2 + O * 0.8 + float2(0.18, -0.27) * hfx + float2(0.29, 0.41), 0.9);
+	float erosion = (swell.r - 0.49) * 0.073 + (twR - 0.5) * 0.042;
+	float border = 1.0 - smoothstep(0.38, 0.499, max(abs(p.x), abs(p.y)));
+
+	// 雲塔：自己一套約 39×34 km 的格子，每座由 3D 橢球泡泡群組成（主體 5 顆、階梯小塔、側塔、砧狀頂）
+	float2 gT = AzrM2(0.6, 0.8, -0.8, 0.6, tw0 * 3.6) + O * 3.6 + float2(twA - twH, twR - twB) * 0.15;
+	float2 idT = floor(gT);
+	float2 pT = frac(gT) - 0.5;
+	float3 sT = frac(float3(idT.x, idT.y, idT.x) * float3(0.1031, 0.1030, 0.0973));
+	sT += dot(sT, sT.yzx + 33.33);
+	float3 kT = frac((sT.xxy + sT.yxx) * sT.zyx);
+	float3 lT = frac((sT.yzx + 0.37) * (sT.zxy * 7.31 + 1.13));
+	float2 cT = (kT.xy - 0.5) * 0.2;
+	float2 ccT = AzrM2(0.6, -0.8, 0.8, 0.6, idT + 0.5 + cT - O * 3.6) / 3.6;
+	float devC = smoothstep(0.12, 0.26, Weather.SampleLevel(WeatherSampler, ccT + O, 5.0).r);
+	float keepT = smoothstep(1.05 - 0.9 * P.TowerAmount, 1.15 - 0.9 * P.TowerAmount, kT.z) * devC;
+	float gHT = lT.y;
+	float2 relKm = AzrM2(0.6, -0.8, 0.8, 0.6, pT - cT) / 3.6 * float2(9941.0, 8457.0) / float2(R, R);
+	float2 axKm = normalize(lT.xz - 0.5 + float2(0.0001, 0.0));
+	float layerKm = (L.MaxH.x - L.MinH.x) * 0.001;
+	float tBaseF = L.BaseFrac - max(0.0, L.BaseFrac - L.BasePad) * lerp(0.15, 0.55, kT.x);
+	float tTopF = tBaseF + (0.96 - tBaseF) * lerp(0.5, 1.0, pow(gHT, 1.2)) * min(1.0, P.TowerForm.x * 1.5);
+	float tHt = max(1.0, (tTopF - tBaseF) * layerKm);
+	float tW = clamp(tHt * 0.55, 2.0, 5.5);
+	float tZ = (hfx - tBaseF) * layerKm;
+	float tqx = dot(relKm, axKm) - tW * 0.35 * (lT.z - 0.25) * pow(clamp(tZ / tHt, 0.0, 1.0), 2.0);
+	float3 tq = float3(tqx, dot(relKm, float2(-axKm.y, axKm.x)), tZ);
+	float tsA = lT.x * 2.0 - 1.0, tsB = kT.y * 2.0 - 1.0, tsC = sT.z * 2.0 - 1.0;
+	float towerSel = keepT * (1.0 - smoothstep(0.35, 0.5, max(abs(pT.x), abs(pT.y))));
+	float bub = -1.0;
+	AZR_BRANCH if (towerSel > 0.0)
+	{
+		bub = AzrBub(tq, float3(0.0, 0.0, 0.15 * tHt), float3(tW, tW * 0.9, tW * 0.9));
+		bub = max(bub, AzrBub(tq, float3(-0.25 * tW, 0.3 * tW * tsA, 0.35 * tHt), float3(0.8 * tW, 0.75 * tW, 0.72 * tW)));
+		bub = max(bub, AzrBub(tq, float3(0.15 * tW, -0.25 * tW * tsB, 0.55 * tHt), float3(0.66 * tW, 0.62 * tW, 0.6 * tW)));
+		bub = max(bub, AzrBub(tq, float3(0.2 * tW, 0.15 * tW * tsC, 0.72 * tHt), float3(0.52 * tW, 0.5 * tW, 0.48 * tW)));
+		bub = max(bub, AzrBub(tq, float3(0.28 * tW, -0.1 * tW * tsA, 0.86 * tHt), float3(0.4 * tW, 0.38 * tW, 0.37 * tW)));
+		bub = max(bub, lerp(-1.0, AzrBub(tq, float3(-1.35 * tW, 0.4 * tW * tsB, 0.2 * tHt), float3(0.5 * tW, 0.45 * tW, max(0.13 * tHt, 0.4 * tW))), step(0.3, lT.z)));
+		bub = max(bub, lerp(-1.0, AzrBub(tq, float3(-2.0 * tW, -0.3 * tW * tsC, 0.1 * tHt), float3(0.35 * tW, 0.32 * tW, max(0.08 * tHt, 0.3 * tW))), step(0.5, lT.z)));
+		bub = max(bub, lerp(-1.0, AzrBub(tq, float3(0.1 * tW, 1.1 * tW * sign(tsA + 0.01), 0.3 * tHt), float3(0.45 * tW, 0.4 * tW, max(0.12 * tHt, 0.35 * tW))), step(0.4, sT.y)));
+		bub = max(bub, lerp(-1.0, AzrBub(tq, float3(0.5 * tW, 0.0, 0.92 * tHt), float3(1.5 * tW, 1.2 * tW, max(0.07 * tHt, 0.4))), step(0.82, gHT) * step(0.3, P.TowerForm.z)));
+		// 泡泡表面約 1 km 一團的起伏（天氣圖在兩個斜切面上取樣，近似 3D 雜訊）
+		float n3 = Weather.SampleLevel(WeatherSampler, (tq.xz + tq.y * 0.37) * 0.035 + kT.xy, 0.0).r * 0.5
+			+ Weather.SampleLevel(WeatherSampler, (tq.yz - tq.x * 0.41) * 0.06 + lT.xy, 0.0).g * 0.5;
+		bub += (smoothstep(0.03, 0.45, n3) - 0.5) * 0.35 * smoothstep(-0.02, 0.25, bub);
+	}
+	float updV2 = smoothstep(-0.05, 0.25, bub) * towerSel * 0.93;
+	float towerCell = towerSel * (1.0 - smoothstep(0.6, 1.0, length(relKm) / (2.4 * tW)));
+
+	// 一般的雲（雲原）與大塊雲
+	float2 bankShape = float2(dot(p - center, axis) * 0.87, dot(p - center, crossAxis) * 1.12);
+	float bank = (1.0 - smoothstep(0.08, 0.36, length(bankShape) + erosion * 0.7)) * activation * border;
+	float baseCloud = max(bank * lerp(0.63, 0.78, coverage), towerCell * 0.82);
+	float lwX = max(localWeather.x, baseCloud);
+	float dev = devE;
+	float massK = smoothstep(0.3, 0.75, dev);
+	lwX = lerp(lwX, 0.8, massK);
+	float mound = smoothstep(0.38, 0.58, twN) * 0.18 * smoothstep(0.3, 0.55, twR)
+		* smoothstep(0.15, 0.4, lwBlur.x) * smoothstep(0.08, 0.3, lwX);
+	float tower = pow(towerCell, 0.68) * summit;
+	float devLift = pow(dev, 1.2) * lerp(0.45, 1.0, twH) * min(1.0, P.TowerForm.x * 1.25) * (1.0 - L.TopFrac);
+	float lwTopBx = max(smoothstep(0.12, 0.8, Weather.SampleLevel(WeatherSampler, tw0 + O, 3.5).r), massK);
+
+	// 雲頂：一般雲頂依覆蓋率；大塊雲往上長
+	float topF = L.BaseFrac + (L.TopFrac - L.BaseFrac) * lerp(0.3 + 0.55 * smoothstep(0.4, 0.8, coverage), 1.0, lwTopBx);
+	topF += max(0.0, devLift) + L.TopFrac * mound * 0.25;
+	float belly = smoothstep(0.26, 0.79, 0.44 * twR + 0.28 * lwBlur.x + 0.28 * twH)
+		* smoothstep(0.26, 0.73, max(lwTopBx * 0.8, lwX * 0.5));
+
+	// 雲底：每區平均分布在雲層底與一般雲底之間、各自下垂、加鼓包
+	float gap = max(0.0, L.BaseFrac - L.BasePad);
+	float baseVar = Weather.SampleLevel(WeatherSampler, tw0 * 3.1 + O * 0.9 + float2(0.71, 0.13), 1.5).g;
+	float bump = Weather.SampleLevel(WeatherSampler, AzrM2(0.6, -0.8, 0.8, 0.6, tw0) * 9.0 + O + float2(0.37, 0.52), 2.5).r;
+	float spread = smoothstep(0.25, 0.8, Weather.SampleLevel(WeatherSampler, AzrM2(0.31, 0.95, -0.95, 0.31, tw0) * 1.7 + O * 0.7 + float2(0.19, 0.64), 3.0).b);
+	float hang = 0.6 * (1.0 - exp(-1.6 * (max(max(belly * P.TowerForm.w * 0.3, pow(dev, 1.2) * 0.9), smoothstep(0.05, 0.5, tower) * 0.8)
+		* lerp(0.3, 0.75, baseVar) + 0.55 * spread)));
+	hang = max(hang, 0.95 * smoothstep(0.15, 0.85, Weather.SampleLevel(WeatherSampler, AzrM2(0.74, 0.67, -0.67, 0.74, tw0) * 2.2 + O * 2.2 + float2(0.58, 0.27), 3.5).b));
+	float botV2 = (1.0 - lwTopBx) * 0.14 * max(0.0, L.TopFrac - L.BaseFrac) + L.BaseFrac
+		- gap * hang + (bump - 0.5) * 0.2 * gap * lerp(0.5, 1.0, smoothstep(0.0, 0.2, hang + belly * 0.3)) - L.BasePad * 0.87 * belly * P.TowerForm.w;
+	float botF = max(L.BasePad + gap * 0.15 * bump, botV2);
+	// 零星低空積雲（約一成的格子）
+	float lowK = (1.0 - step(P.LowCumulus, genus)) * bank * step(L.BasePad + 0.02, L.BaseFrac);
+	float lowBot = L.BasePad + gap * (lerp(0.05, 0.35, kind.y) + (bump - 0.5) * 0.08);
+	botF = lerp(botF, lowBot, lowK);
+	topF = lerp(topF, lowBot + gap * lerp(0.35, 0.6, kind.x), lowK);
+	float botSm = botF;
+	// 雲底往下鼓的大團（lobe）
+	float lobeA = Weather.SampleLevel(WeatherSampler, AzrM2(0.88, 0.47, -0.47, 0.88, tw0) * 1.7 + O * 1.7 + float2(0.17, 0.71), 3.0).r;
+	float lobeB = Weather.SampleLevel(WeatherSampler, AzrM2(0.2, -0.98, 0.98, 0.2, tw0) * 5.3 + O * 5.3 + float2(0.53, 0.09), 4.0).g;
+	float lobeAmp = lerp(1.8, 2.4, max(massK, smoothstep(0.05, 0.5, tower))) / max(1.0, (L.MaxH.x - L.MinH.x) * 0.001);
+	float lobe = smoothstep(0.15, 0.7, lobeA) * 0.95 + smoothstep(0.05, 0.6, lobeB) * 0.15 - 0.55;
+	lobe *= lobe > 0.0 ? smoothstep(0.03, 0.03 + lobeAmp, botF) : 1.0;
+	botF = max(0.02, botF - lobeAmp * lobe);
+	// 雲底隨高度變的立體團塊（層架、懸垂、缺口）
+	{
+		float bz = clamp((hfx - botF) * layerKm, -2.0, 4.0);
+		float2 bq = tw0 * 4.0 + O * 4.0;
+		float b3 = Weather.SampleLevel(WeatherSampler, AzrM2(0.8, 0.6, -0.6, 0.8, bq) + float2(0.05, -0.03) * bz + float2(0.23, 0.61), 3.5).r * 0.5
+			+ Weather.SampleLevel(WeatherSampler, AzrM2(0.28, -0.96, 0.96, 0.28, bq) * 1.7 + float2(-0.04, 0.07) * bz + float2(0.77, 0.35), 3.0).g * 0.5;
+		float b3n = smoothstep(0.03, 0.45, b3) * 2.0 - 1.0;
+		float b3Amp = P.BaseRelief * lerp(0.9, 1.6, max(massK, smoothstep(0.05, 0.5, tower))) / layerKm;
+		float b3d = b3Amp * b3n * (b3n > 0.0 ? 0.35 : 1.0);
+		b3d *= b3d > 0.0 ? smoothstep(0.03, 0.03 + b3Amp, botF) : 1.0;
+		botF = max(0.02, botF - b3d);
+	}
+	// 整朵雲依區域（約 10～20 km）上下平移、厚薄不同；超出邊界用「反彈」不堆在邊界上
+	{
+		float altN = Weather.SampleLevel(WeatherSampler, AzrM2(0.92, -0.39, 0.39, 0.92, tw0) * 0.26 + O * 0.26 + float2(0.31, 0.57), 1.5).b;
+		float thkN = Weather.SampleLevel(WeatherSampler, AzrM2(-0.53, 0.85, -0.85, -0.53, tw0) * 0.34 + O * 0.34 + float2(0.66, 0.12), 1.5).b;
+		float thk = lerp(0.55, 1.6, smoothstep(0.25, 0.75, thkN));
+		topF = L.BaseFrac + (topF - L.BaseFrac) * lerp(1.0, thk, 1.0 - smoothstep(0.05, 0.5, tower));
+		float altS = (smoothstep(0.2, 0.8, altN) * 2.0 - 1.0) * P.AltShift * 2.5 / layerKm;
+		altS *= 1.0 - smoothstep(0.05, 0.5, tower);
+		float azLo = L.BasePad + 0.01, azB = botSm + altS;
+		if (azB < azLo) altS += 2.0 * (azLo - azB);
+		float azT = topF + altS;
+		if (azT > 0.9) altS -= 2.0 * (azT - 0.9);
+		altS = max(altS, azLo - botSm);
+		botF += altS; topF += altS;
+	}
+	float fadeW = 0.07 + 0.05 * belly;
+	float lowerFade = smoothstep(max(botF - fadeW * 0.5, 0.01), botF + fadeW, hfx);
+	float towerInfluence = smoothstep(0.05, 0.5, tower);
+	float capHeight = min(0.965, topF + 0.0);
+	float capDepth = lerp(0.035, lerp(0.095, 0.17, swell.b), towerInfluence);
+	float towerCap = 1.0 - smoothstep(capHeight - capDepth, capHeight, hfx);
+	topF = capHeight;
+	float hfAdjX = clamp((hfx - botF) / max(topF - botF, 0.05), 0.0, 1.0);
+	float updraftDensity = updV2;
+	W.CloudHF = hfAdjX;
+	float3 heightScale = AzrShapeAltering(float3(hfAdjX, W.HF.y, W.HF.z), L.Bias);
+	// 每朵雲的垂直外形：下方約 30% 處最寬、往下收成圓肚、往上收窄、頂部圓
+	float dB = hfx - botF, dT = topF - hfx;
+	float tpV = Weather.SampleLevel(WeatherSampler, (tw0 + P.TurbUvShift) * 2.3 + float2(0.41, 0.83), 1.0).b;      // 網頁這兩個取樣不含風位移（TurbUvShift＝0 時相同）
+	float hsV2 = smoothstep(-0.035, 0.06, dB) * lerp(lerp(0.25, 0.9, smoothstep(0.1, 0.6, tpV)), 1.0, smoothstep(0.0, lerp(0.12, 0.45, baseVar), hfAdjX)) *
+		smoothstep(0.0, 0.02 + lerp(0.14, 0.35, massK) * max(topF - botSm, 0.0), dT) * (1.0 - 0.8 * pow(clamp((hfx - botSm) / max(topF - botSm, 0.05), 0.0, 1.0), 1.6) * (1.0 - 0.75 * max(massK, towerInfluence)));
+	hsV2 *= smoothstep(0.0, 0.01, hfx);
+	heightScale = float3(hsV2, heightScale.y, heightScale.z);
+
+	// ---- takram：覆蓋率門檻（Skybolt 的做法）----
+	float3 lw3 = float3(lwX, localWeather.y, localWeather.z);
+	float3 factor = 1.0 - coverage * heightScale;
+	float3 dens = AzrRemapClamped3(lerp(lw3, float3(1.0, 1.0, 1.0), L.Filter), factor, factor + L.Filter);
+	// 網頁版 return weather 前的補丁：雲頂收邊、雲塔泡泡、雲底漸變
+	W.Density = float3(max(dens.x * towerCap, updraftDensity * 1.0) * lowerFade, dens.y, dens.z);
+	return W;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 介質（細密度）：takram sampleMedia（3D 形狀雜訊、亂流、細節侵蝕照每朵雲的高度比例、密度剖面）
+//   pos＝3D 雜訊座標（公尺：east, north, 上）。網頁版用地心座標（ECEF），這裡用世界公尺＋NoiseOffset：雜訊的「相位」不同、統計性質相同
+// ---------------------------------------------------------------------------------------------------
+struct AzrCloudMediaOut
+{
+	float DensitySum;   // 三層密度總和
+	float Scattering;   // 散射係數（1/m，乘 ExtinctionScale 之前）
+	float Extinction;   // 消光係數（1/m，乘 ExtinctionScale 之前）
+};
+
+AzrCloudMediaOut AzrCloud_SampleMedia(AzrCloudParams P, AzrCloudLayers L, AzrCloudWeather W,
+	Texture3D Shape, SamplerState ShapeSampler, Texture3D Detail, SamplerState DetailSampler, Texture2D Turb, SamplerState TurbSampler,
+	float3 pos, float2 uv, float mipLevel)
+{
+	float3 density = W.Density;
+	// 演變：3D 雜訊沿「上」方向移動（takram：-surfaceNormal × |offset| × 2e4；平面世界 surfaceNormal＝上；這裡由 EvolutionM 給）
+	float3 evolution = -float3(0.0, 0.0, 1.0) * P.EvolutionM;
+	// 亂流（底部的絲絮）
+	float2 turbUv = (uv * float2(P.WeatherRepeat, P.WeatherRepeat) + P.TurbUvShift) * float2(P.TurbRepeat, P.TurbRepeat);
+	float4 turbS = Turb.SampleLevel(TurbSampler, turbUv, mipLevel);
+	float3 turbulence = P.TurbDisp * (float3(turbS.r, turbS.g, turbS.b) * 2.0 - 1.0) *
+		dot(density, AzrRemapClamped3(W.HF, float3(0.3, 0.3, 0.3), float3(0.0, 0.0, 0.0)));
+	float3 shapePos = (pos + evolution + turbulence) * P.ShapeRepeat;
+	float shape = Shape.SampleLevel(ShapeSampler, shapePos, 0.0).r;
+	density = AzrRemapClamped3(density, (1.0 - shape) * L.ShapeAmount, float3(1.0, 1.0, 1.0));
+	// 細節侵蝕：照「這朵雲自己」的高度比例：底部絲狀（1 − detail）、頂部花椰菜（detail⁶），範圍 45%～85%
+	if (mipLevel * 0.5 + (P.Jitter - 0.5) * 0.5 < 0.5)
+	{
+		float3 detailPos = (pos + turbulence) * P.DetailRepeat;
+		float detail = Detail.SampleLevel(DetailSampler, detailPos, 0.0).r;
+		float3 modifier = lerp(float3(pow(detail, 6.0), pow(detail, 6.0), pow(detail, 6.0)), float3(1.0 - detail, 1.0 - detail, 1.0 - detail),
+			AzrRemapClamped3(float3(W.CloudHF, W.HF.y, W.HF.z), float3(0.45, 0.45, 0.45), float3(0.85, 0.85, 0.85)));
+		modifier = lerp(float3(0.0, 0.0, 0.0), modifier, L.DetailAmount);
+		density = AzrRemapClamped3(density * 2.0, modifier * 0.5, float3(1.0, 1.0, 1.0));
+	}
+	// 密度剖面（takram 預設 0.75 × 高度比例 + 0.25）
+	density = saturate(density * L.DensityScale * (0.75 * W.HF + 0.25));
+	AzrCloudMediaOut M;
+	M.DensitySum = density.x + density.y + density.z;
+	M.Scattering = M.DensitySum * P.Scattering;
+	M.Extinction = M.DensitySum * P.Absorption + M.Scattering;
+	return M;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// UE 材質入口
+// ---------------------------------------------------------------------------------------------------
+// UE 世界座標（cm）→ 公尺的 east, north, 高度
+float3 AzrCloud_WorldM(float3 WorldPosCm) { return float3(WorldPosCm.y, WorldPosCm.x, WorldPosCm.z) * 0.01; }
+
+// 保守密度（Volumetric Advanced Output 的 Conservative Density，float4）：
+//   x＞0 才算主材質（＝網頁版 any(weather.density > minDensity)，否則這一步跳過）；
+//   y＝主雲層粗密度、z＝這朵雲的高度比例（gCloudHF）、w＝高積雲＋卷雲粗密度（兩層高度不重疊，見 README）
+float4 AzrCloud_UE_ConservativeDensity(AzrCloudParams P, float3 WorldPosCm, float3 CameraPosCm, Texture2D Weather, SamplerState WeatherSampler)
+{
+	AzrCloudLayers L = AzrCloud_Layers(P);
+	float3 m = AzrCloud_WorldM(WorldPosCm);
+	if (!AzrCloud_InsideAnyLayer(L, m.z)) return float4(0.0, 0.0, 0.0, 0.0);
+	float mip = AzrCloud_MipLevel(P, length(WorldPosCm - CameraPosCm) * 0.01);
+	AzrCloudWeather W = AzrCloud_SampleWeather(P, L, Weather, WeatherSampler, AzrCloud_Uv(P, m.x, m.y), m.z, mip);
+	float dMax = max(W.Density.x, max(W.Density.y, W.Density.z));
+	float gate = dMax > AZR_MIN_DENSITY ? max(dMax, 1e-6) : 0.0;
+	return float4(gate, W.Density.x, W.CloudHF, W.Density.y + W.Density.z);
+}
+
+// 介質：回傳消光係數（接 Extinction）；Albedo 從 out 參數以外的方式取：見 AzrCloud_UE_Albedo
+//   CD＝Volumetric Advanced Input 讀回的保守密度；UseCD＝0 時不用 CD、整個天氣重算（找不到該節點時的退路，較慢）
+float AzrCloud_UE_Extinction(AzrCloudParams P, float3 WorldPosCm, float3 CameraPosCm, float4 CD, float UseCD,
+	Texture2D Weather, SamplerState WeatherSampler, Texture3D Shape, SamplerState ShapeSampler,
+	Texture3D Detail, SamplerState DetailSampler, Texture2D Turb, SamplerState TurbSampler)
+{
+	AzrCloudLayers L = AzrCloud_Layers(P);
+	float3 m = AzrCloud_WorldM(WorldPosCm);
+	if (!AzrCloud_InsideAnyLayer(L, m.z)) return 0.0;
+	float mip = AzrCloud_MipLevel(P, length(WorldPosCm - CameraPosCm) * 0.01);
+	float2 uv = AzrCloud_Uv(P, m.x, m.y);
+	AzrCloudWeather W;
+	AZR_BRANCH if (UseCD > 0.5)
+	{
+		W.HF = AzrRemapClamped3(float3(m.z, m.z, m.z), L.MinH, L.MaxH);
+		bool cirrus = m.z >= L.MinH.z;
+		W.Density = float3(CD.y, cirrus ? 0.0 : CD.w, cirrus ? CD.w : 0.0);
+		W.CloudHF = CD.z;
+		if (CD.x <= 0.0) return 0.0;
+	}
+	else
+	{
+		W = AzrCloud_SampleWeather(P, L, Weather, WeatherSampler, uv, m.z, mip);
+		float dMax = max(W.Density.x, max(W.Density.y, W.Density.z));
+		if (!(dMax > AZR_MIN_DENSITY)) return 0.0;
+	}
+	float3 noisePos = float3(m.x, m.y, m.z) - P.NoiseShiftM + P.NoiseOffset;
+	AzrCloudMediaOut M = AzrCloud_SampleMedia(P, L, W, Shape, ShapeSampler, Detail, DetailSampler, Turb, TurbSampler, noisePos, uv, mip);
+	return M.Extinction * P.ExtinctionScale;
+}
+
+// 單次散射反照率＝散射 ÷ 消光（網頁版吸收 0 時＝1）
+float AzrCloud_UE_Albedo(AzrCloudParams P)
+{
+	return P.Scattering / max(P.Scattering + P.Absorption, 1e-6);
+}

@@ -1,0 +1,325 @@
+// AzrWeather 參數組、JSON、天氣預設、時間流動、天氣轉換、雲層上下界、MPC 清單、自動截圖清單的單元測試（純 C++，雲端 g++ 跑）。
+// 編譯：見 tools/ue/run-weather-tests.sh
+// 額外用法：
+//   weather_params_test --dump-mpc   印出 ue/Config/AzrWeather_MPC.json 應有的內容
+//   weather_params_test --dump-md    印出 README 的參數表（Markdown）
+//   weather_params_test <repo 根目錄>  一般測試；有給根目錄時也檢查 ue/Config/AzrWeather_MPC.json 和程式一致
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <string>
+
+#include "Core/AzrJsonLite.h"
+#include "Core/AzrShotList.h"
+#include "Core/AzrWeatherMpc.h"
+#include "Core/AzrWeatherParams.h"
+
+using namespace azrw;
+
+static int gFail = 0, gPass = 0;
+static void Ok(const char* what, bool ok, const std::string& extra = "") {
+  std::printf("%s %s%s%s\n", ok ? "PASS" : "FAIL", what, extra.empty() ? "" : "  — ", extra.c_str());
+  (ok ? gPass : gFail)++;
+}
+static void Near(const char* what, double got, double want, double tol) {
+  char b[160];
+  std::snprintf(b, sizeof b, "got %.9g want %.9g", got, want);
+  Ok(what, std::fabs(got - want) <= tol, b);
+}
+
+static const char* KindName(EKind k) {
+  switch (k) { case EKind::Float: return "連續"; case EKind::Int: return "整數"; case EKind::Bool: return "開關"; case EKind::Enum: return "選項"; case EKind::Angle: return "角度"; }
+  return "?";
+}
+
+static void DumpMarkdown() {
+  ECat last = ECat::Count;
+  for (int i = 0; i < kParamCount; i++) {
+    const ParamDesc& d = DescAt(i);
+    if (d.cat != last) {
+      last = d.cat;
+      std::printf("\n#### %s\n\n| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |\n|---|---|---|---|---|---|---|---|---|\n", CategoryLabel(d.cat));
+    }
+    std::printf("| `%s` | %s | %s | %s | %s～%s | %s%s | %s | %s | %s |\n", d.key, d.label, d.unit, KindName(d.kind), json::NumberToString(d.minV).c_str(),
+                json::NumberToString(d.maxV).c_str(), json::NumberToString(d.def).c_str(), (d.flags & FP) ? "【提案】" : "", (d.flags & FW) ? "✓" : "",
+                (d.flags & FM) ? "✓" : "", d.web);
+  }
+}
+
+int main(int argc, char** argv) {
+  if (argc > 1 && std::strcmp(argv[1], "--dump-mpc") == 0) { std::fputs(MpcManifestJson().c_str(), stdout); return 0; }
+  if (argc > 1 && std::strcmp(argv[1], "--dump-md") == 0) { DumpMarkdown(); return 0; }
+
+  // ---- 總表自我檢查
+  {
+    std::set<std::string> keys;
+    bool okRange = true, okPrefix = true, okDup = true, okLabel = true;
+    std::string bad;
+    for (int i = 0; i < kParamCount; i++) {
+      const ParamDesc& d = DescAt(i);
+      if (!keys.insert(d.key).second) { okDup = false; bad += std::string(d.key) + " "; }
+      if (!(d.minV <= d.def && d.def <= d.maxV) || d.step <= 0) { okRange = false; bad += std::string(d.key) + " "; }
+      if (d.label[0] == 0) okLabel = false;
+      static const char* pre[] = {"Time", "Sun", "Moon", "Sky", "Fog", "Cloud", "Weather", "Ocean", "Post"};
+      bool any = false;
+      for (const char* p : pre) if (std::strncmp(d.key, p, std::strlen(p)) == 0) any = true;
+      if (!any) { okPrefix = false; bad += std::string(d.key) + " "; }
+      if ((d.flags & FM) && (std::strncmp(d.key, "Time", 4) == 0 || std::strncmp(d.key, "Weather", 7) == 0)) { okPrefix = false; bad += std::string(d.key) + "(MPC) "; }
+      if (FindParam(d.key) != i) okDup = false;
+    }
+    Ok("table: unique keys", okDup, bad);
+    Ok("table: min <= default <= max, step > 0", okRange, bad);
+    Ok("table: every key has an MPC/category prefix", okPrefix, bad);
+    Ok("table: every label non-empty", okLabel);
+    char b[64]; std::snprintf(b, sizeof b, "%d params", kParamCount);
+    Ok("table: parameter count", kParamCount > 100, b);
+    Ok("FindParam unknown -> -1", FindParam("Nope") == -1);
+  }
+
+  // ---- 預設值＝網頁版（雲型 v2 晴天）
+  {
+    const Params p;
+    Near("default CloudBaseFt = web clear 9000", p[P::CloudBaseFt], 9000, 0);
+    Near("default CloudTopFt = web clear 16000", p[P::CloudTopFt], 16000, 0);
+    Near("default CloudTowerFt = web v2 clear 42000", p[P::CloudTowerFt], 42000, 0);
+    Near("default CloudLowFt = web v2 clear 3000", p[P::CloudLowFt], 3000, 0);
+    Near("default CloudCoverage = web v2 clear 0.40", p[P::CloudCoverage], 0.4, 0);
+    Near("default CloudAltoAmount = web v2 clear 0", p[P::CloudAltoAmount], 0, 0);
+    Near("default TimeHour = cloudview 13:00", p[P::TimeHour], 13, 0);
+    Near("alto base = top + 1500 m (ft)", p[P::CloudAltoBaseFt], 16000 + 1500 / 0.3048, 25);
+    Near("cirrus base = tower + 2500 m (ft)", p[P::CloudCirrusBaseFt], 42000 + 2500 / 0.3048, 25);
+  }
+
+  // ---- 夾範圍
+  {
+    Near("clamp coverage 1.7 -> 1", ClampParam(P::CloudCoverage, 1.7), 1, 0);
+    Near("clamp coverage -3 -> 0", ClampParam(P::CloudCoverage, -3), 0, 0);
+    Near("clamp int month 12.6 -> 12 (round then clamp)", ClampParam(P::TimeMonth, 12.6), 12, 0);
+    Near("clamp int day 4.4 -> 4", ClampParam(P::TimeDay, 4.4), 4, 0);
+    Near("clamp enum weather 9 -> 5", ClampParam(P::WeatherType, 9), 5, 0);
+    Near("clamp bool 0.7 -> 1", ClampParam(P::SunManual, 0.7), 1, 0);
+    Near("angle wraps 370 -> 10", ClampParam(P::CloudWindDir, 370), 10, 1e-12);
+    Near("angle wraps -30 -> 330", ClampParam(P::CloudWindDir, -30), 330, 1e-12);
+    Near("NaN -> default", ClampParam(P::CloudDensity, NAN), 0.1, 0);
+  }
+
+  // ---- 內插
+  {
+    Params a, b;
+    a[P::CloudCoverage] = 0.2; b[P::CloudCoverage] = 0.6;
+    a[P::CloudWindDir] = 350; b[P::CloudWindDir] = 10;
+    a[P::WeatherType] = 0; b[P::WeatherType] = 3;
+    a[P::TimeHour] = 10; b[P::TimeHour] = 14;
+    Params m = Lerp(a, b, 0.25);
+    Near("lerp float 0.25", m[P::CloudCoverage], 0.3, 1e-12);
+    Near("lerp angle shortest arc 350->10 at 0.25 = 355", m[P::CloudWindDir], 355, 1e-9);
+    Near("lerp enum t<0.5 keeps a", m[P::WeatherType], 0, 0);
+    Near("lerp enum t>=0.5 takes b", Lerp(a, b, 0.5)[P::WeatherType], 3, 0);
+    Params w = Lerp(a, b, 0.25, FW);
+    Near("lerp FW-only: weather field blended", w[P::CloudCoverage], 0.3, 1e-12);
+    Near("lerp FW-only: time field = target", w[P::TimeHour], 14, 0);
+    Ok("lerp t=0 == a (all)", Lerp(a, b, 0) == a);
+    Ok("lerp t=1 == b (all)", Lerp(a, b, 1) == b);
+    Near("lerp angle 10->350 at 0.5 = 0", Lerp(b, a, 0.5)[P::CloudWindDir], 0, 1e-9);
+  }
+
+  // ---- JSON 往返
+  {
+    Params p;
+    p[P::CloudCoverage] = 0.123456789012345;
+    p[P::TimeHour] = 17.25;
+    p[P::WeatherType] = 4;
+    p[P::SunManual] = 1;
+    p[P::CloudWindDir] = 359.999;
+    p[P::PostEVMin] = -3.3;
+    const std::string js = ToJson(p, "測試\"引號\\斜線");
+    Params q;
+    const JsonLoadResult r = FromJson(js, q);
+    Ok("json roundtrip: ok", r.ok, r.error);
+    Ok("json roundtrip: identical (bit-exact)", q == p);
+    Ok("json roundtrip: name with quote/backslash/CJK", r.name == "測試\"引號\\斜線", r.name);
+    char b[64]; std::snprintf(b, sizeof b, "%d", r.applied);
+    Ok("json roundtrip: all params applied", r.applied == kParamCount, b);
+    Ok("json roundtrip: no warnings", r.warnings.empty());
+    // 每個內建預設也往返
+    bool all = true;
+    for (const std::string& k : BuiltinPresetKeys()) {
+      Params x; BuiltinPreset(k, x);
+      Params y; y[P::CloudCoverage] = 0.99;
+      if (!FromJson(ToJson(x, k), y).ok || !(y == x)) { all = false; std::printf("  roundtrip fail: %s\n", k.c_str()); }
+    }
+    Ok("json roundtrip: every builtin preset", all);
+  }
+  // ---- JSON 讀檔的容錯
+  {
+    Params p; p[P::CloudDensity] = 0.33;
+    JsonLoadResult r = FromJson(R"({"format":"AzrWeatherPreset","version":1,"name":"x","params":{"CloudCoverage":2,"Bogus":1,"SunManual":true,"CloudBaseFt":"a"}})", p);
+    Ok("json partial: ok", r.ok, r.error);
+    Near("json partial: clamped 2 -> 1", p[P::CloudCoverage], 1, 0);
+    Near("json partial: bool true -> 1", p[P::SunManual], 1, 0);
+    Near("json partial: missing key keeps old value", p[P::CloudDensity], 0.33, 0);
+    Near("json partial: non-number ignored", p[P::CloudBaseFt], 9000, 0);
+    Ok("json partial: 3 warnings (clamp, unknown, non-number)", r.warnings.size() == 3, std::to_string(r.warnings.size()));
+    Params before = p;
+    r = FromJson("{\"params\": {\"CloudCoverage\": 0.5,}}", p);
+    Ok("json syntax error rejected", !r.ok, r.error);
+    Ok("json syntax error leaves params untouched", p == before);
+    r = FromJson(R"({"format":"Other","params":{}})", p);
+    Ok("json wrong format rejected", !r.ok, r.error);
+    r = FromJson("\xEF\xBB\xBF{\"CloudCoverage\": 0.25}", p);
+    Ok("json flat object + UTF-8 BOM accepted", r.ok && p[P::CloudCoverage] == 0.25, r.error);
+    json::Value v; std::string err;
+    Ok("json \\u escapes incl. surrogate pair", json::Parse(R"(["\u6674\ud83c\udf24"])", v, err) && v.arr[0].str == "晴\xF0\x9F\x8C\xA4", err);
+    Ok("json number forms", json::Parse("[-0.5e-3, 1E2, 0]", v, err) && v.arr[0].num == -0.0005 && v.arr[1].num == 100, err);
+    Ok("json rejects leading zero / trailing garbage", !json::Parse("[01]", v, err) && !json::Parse("{} x", v, err));
+    Ok("number formatting shortest", json::NumberToString(0.1) == "0.1" && json::NumberToString(16000) == "16000" && json::NumberToString(-0.0) == "0");
+  }
+
+  // ---- 內建預設
+  {
+    Params c; Ok("preset clear exists", BuiltinPreset("clear", c));
+    Ok("preset clear == defaults", c == Params());
+    Params s; BuiltinPreset("rain", s);
+    Near("rain = web storm base 2700", s[P::CloudBaseFt], 2700, 0);
+    Near("rain = web storm top 25000", s[P::CloudTopFt], 25000, 0);
+    Near("rain = web v2 storm tower 45000", s[P::CloudTowerFt], 45000, 0);
+    Near("rain = web storm coverage 0.78", s[P::CloudCoverage], 0.78, 0);
+    Near("rain WeatherType = 3", s[P::WeatherType], 3, 0);
+    Params cl; BuiltinPreset("cloudy", cl);
+    Near("cloudy = web cloudy base 5000", cl[P::CloudBaseFt], 5000, 0);
+    Near("cloudy = web v2 cloudy low 2500", cl[P::CloudLowFt], 2500, 0);
+    Near("cloudy towerForm[3] 0.76", cl[P::CloudUnderside], 0.76, 0);
+    Params m; Ok("mood_towering exists", BuiltinPreset("mood_towering", m));
+    Near("mood_towering = web tower 1.6", m[P::CloudTowerAmount], 1.6, 0);
+    Near("mood_veil = web cirrus 8", (BuiltinPreset("mood_veil", m), m[P::CloudCirrusAmount]), 8, 0);
+    Ok("17 builtin presets (6 weather + 11 web moods)", BuiltinPresetKeys().size() == 17, std::to_string(BuiltinPresetKeys().size()));
+    Ok("unknown preset -> false", !BuiltinPreset("nope", m));
+    // ApplyWeatherType 只改天氣欄位
+    Params p; p[P::TimeHour] = 6.5; p[P::PostSaturation] = 1.3; p[P::CloudViewSamples] = 3;
+    ApplyWeatherType(p, 3);
+    Near("ApplyWeatherType keeps time", p[P::TimeHour], 6.5, 0);
+    Near("ApplyWeatherType keeps grading", p[P::PostSaturation], 1.3, 0);
+    Near("ApplyWeatherType keeps quality", p[P::CloudViewSamples], 3, 0);
+    Near("ApplyWeatherType sets weather fields", p[P::CloudBaseFt], 2700, 0);
+    bool inRange = true;
+    for (const std::string& k : BuiltinPresetKeys()) { Params x; BuiltinPreset(k, x); Params y = x; y.ClampAll(); if (!(x == y)) { inRange = false; std::printf("  out of range: %s\n", k.c_str()); } }
+    Ok("every builtin preset within ranges", inRange);
+  }
+
+  // ---- 時間流動
+  {
+    Params p; p[P::TimeRate] = 60; p[P::TimeHour] = 13;
+    AdvanceClock(p, 30);      // 30 秒 × 60 倍 ＝ 30 分
+    Near("clock 60x 30 s -> +0.5 h", p[P::TimeHour], 13.5, 1e-12);
+    p[P::TimeRate] = 3600; p[P::TimeHour] = 23.5; p[P::TimeYear] = 2026; p[P::TimeMonth] = 12; p[P::TimeDay] = 31;
+    AdvanceClock(p, 1);       // 3600 倍 × 1 秒 ＝ ＋1 小時 → 2027-01-01 00:30
+    Ok("clock new year rollover", p.I(P::TimeYear) == 2027 && p.I(P::TimeMonth) == 1 && p.I(P::TimeDay) == 1 && std::fabs(p[P::TimeHour] - 0.5) < 1e-9);
+    p[P::TimeYear] = 2028; p[P::TimeMonth] = 2; p[P::TimeDay] = 28; p[P::TimeHour] = 23;
+    AdvanceClock(p, 2);       // ＋2 小時；2028 閏年 → 2/29 01:00
+    Ok("clock leap day 2028-02-29", p.I(P::TimeMonth) == 2 && p.I(P::TimeDay) == 29 && std::fabs(p[P::TimeHour] - 1) < 1e-9);
+    p[P::TimeYear] = 2026; p[P::TimeMonth] = 2; p[P::TimeDay] = 28; p[P::TimeHour] = 23;
+    AdvanceClock(p, 2);
+    Ok("clock non-leap 2026-02-28 -> 03-01", p.I(P::TimeMonth) == 3 && p.I(P::TimeDay) == 1);
+    p[P::TimeRate] = 3600; p[P::TimeHour] = 0;
+    AdvanceClock(p, 72);      // 一次走 72 小時＝3 天
+    Ok("clock multi-day jump", p.I(P::TimeDay) == 4 && std::fabs(p[P::TimeHour]) < 1e-6);
+    Params z; z[P::TimeRate] = 0; AdvanceClock(z, 100);
+    Ok("clock rate 0 = frozen", z == Params());
+    Ok("DaysInMonth 1900-02 = 28, 2000-02 = 29", DaysInMonth(1900, 2) == 28 && DaysInMonth(2000, 2) == 29);
+    Params d; d[P::TimeMonth] = 2; d[P::TimeDay] = 31;
+    Ok("ToSkyTime clamps Feb 31 -> 28", ToSkyTime(d).day == 28);
+  }
+
+  // ---- 天氣轉換
+  {
+    Params from; Params to; ApplyWeatherType(to, 3);
+    to[P::TimeHour] = 18;
+    WeatherBlender bl;
+    bl.Begin(from, 10);
+    Ok("blender active", bl.Active());
+    Near("blender t=0 -> from coverage", bl.Applied(to)[P::CloudCoverage], 0.4, 1e-12);
+    Near("blender non-weather follows target immediately", bl.Applied(to)[P::TimeHour], 18, 0);
+    bl.Tick(5);
+    Near("blender half time -> eased 0.5 (midpoint)", bl.Applied(to)[P::CloudCoverage], 0.4 + (0.78 - 0.4) * 0.5, 1e-12);
+    bl.Tick(2.5);
+    Near("blender 75% -> ease(0.75)=0.84375", bl.Applied(to)[P::CloudCoverage], 0.4 + (0.78 - 0.4) * 0.84375, 1e-12);
+    to[P::CloudCoverage] = 0.9;      // 轉換中又改目標
+    Near("blender retarget mid-way", bl.Applied(to)[P::CloudCoverage], 0.4 + (0.9 - 0.4) * 0.84375, 1e-12);
+    bl.Tick(10);
+    Ok("blender finished", !bl.Active() && bl.Applied(to) == to);
+    WeatherBlender inst; inst.Begin(from, 0);
+    Ok("blender 0 s = instant", !inst.Active() && inst.Applied(to) == to);
+  }
+
+  // ---- 雲層上下界
+  {
+    const Params p;
+    const CloudLayerKm c = CloudLayerExtent(p);
+    // 下界 = 3000 ft − 1500 m = 914.4 − 1500 → 夾到 150 m；上界 = 卷雲 50,200＋2,300 ft ＝ 52,500 ft ＝ 16,002 m ＋ 300 m
+    Near("cloud layer bottom (km) clear", c.bottomKm, 0.15, 1e-12);
+    Near("cloud layer top (km) clear incl. cirrus", c.bottomKm + c.heightKm, (52500 * 0.3048 + 300 + 7100) / 1000, 1e-9);
+    Params q; q[P::CloudCirrusAmount] = 0; q[P::CloudLowFt] = 9000;
+    const CloudLayerKm d = CloudLayerExtent(q);
+    Near("cloud layer bottom = low 9000 ft - 1500 m", d.bottomKm, (9000 * 0.3048 - 1500) / 1000, 1e-12);
+    Near("cloud layer top = tower 42000 ft + 300 m + 7.1 km 球殼餘裕 (no cirrus)", d.bottomKm + d.heightKm, (42000 * 0.3048 + 300 + 7100) / 1000, 1e-9);
+  }
+
+  // ---- MPC 清單
+  {
+    const auto s = MpcScalars();
+    std::set<std::string> n;
+    bool uniq = true, pref = true;
+    for (const auto& e : s) {
+      if (!n.insert(e.name).second) uniq = false;
+      static const char* pre[] = {"Sky", "Sun", "Moon", "Fog", "Cloud", "Ocean", "Post"};
+      bool any = false;
+      for (const char* p : pre) if (e.name.compare(0, std::strlen(p), p) == 0) any = true;
+      if (!any) pref = false;
+    }
+    for (const auto& e : MpcVectors()) if (!n.insert(e.name).second) uniq = false;
+    Ok("MPC names unique (scalars+vectors)", uniq);
+    Ok("MPC names use Sky/Sun/Moon/Fog/Cloud/Ocean/Post prefixes", pref);
+    char b[64]; std::snprintf(b, sizeof b, "%zu scalars, %zu vectors", s.size(), MpcVectors().size());
+    Ok("MPC scalar count within UE limit (<= 1024)", s.size() <= 1024, b);
+    json::Value v; std::string err;
+    Ok("MPC manifest is valid JSON", json::Parse(MpcManifestJson(), v, err), err);
+    if (argc > 1) {
+      std::ifstream f(std::string(argv[1]) + "/ue/Config/AzrWeather_MPC.json", std::ios::binary);
+      std::stringstream ss; ss << f.rdbuf();
+      Ok("ue/Config/AzrWeather_MPC.json matches code", f.good() || !ss.str().empty() ? ss.str() == MpcManifestJson() : false,
+         "不一致時：weather_params_test --dump-mpc > ue/Config/AzrWeather_MPC.json");
+    }
+  }
+
+  // ---- 自動截圖清單
+  {
+    ShotList l; std::string err;
+    bool ok = ParseShotList(R"({"out_dir":"D:/azr_store/ue_shots/t","settle_frames":90,"res":[1920,1080],
+      "shots":[{"name":"mid down","pos_ft":[100,-200,10000],"yaw":90,"pitch":-35,"time":13,"preset":"clear","date":[2026,3,20]},
+               {"name":"hi","pos_m":[0,0,9144],"settle_frames":10}]})", l, err);
+    Ok("shots: parse ok", ok, err);
+    if (ok) {
+      Ok("shots: 2 entries", l.shots.size() == 2);
+      Ok("shots: name sanitized 'mid down' -> 'mid_down' + warning", l.shots[0].name == "mid_down" && l.warnings.size() == 1);
+      Near("shots: pos_ft -> m (x)", l.shots[0].posM[0], 30.48, 1e-12);
+      Near("shots: pos_ft -> m (alt)", l.shots[0].posM[2], 3048, 1e-9);
+      Near("shots: yaw", l.shots[0].yawDeg, 90, 0);
+      Ok("shots: date", l.shots[0].date[0] == 2026 && l.shots[0].date[1] == 3 && l.shots[0].date[2] == 20);
+      Ok("shots: list settings", l.outDir == "D:/azr_store/ue_shots/t" && l.settleFrames == 90 && l.resX == 1920 && l.resY == 1080);
+      Ok("shots: per-shot settle & hour default", l.shots[1].settleFrames == 10 && l.shots[1].hour < 0 && l.shots[1].preset.empty());
+    }
+    Ok("shots: bare array accepted", ParseShotList(R"([{"pos_ft":[0,0,1000]}])", l, err) && l.shots[0].name == "shot1", err);
+    Ok("shots: missing pos rejected", !ParseShotList(R"([{"name":"a"}])", l, err));
+    Ok("shots: altitude > 50,000 ft rejected", !ParseShotList(R"([{"pos_ft":[0,0,60000]}])", l, err));
+    Ok("shots: duplicate names rejected", !ParseShotList(R"([{"name":"a","pos_ft":[0,0,1]},{"name":"a","pos_ft":[0,0,2]}])", l, err));
+    Ok("shots: bad time rejected", !ParseShotList(R"([{"pos_ft":[0,0,1],"time":25}])", l, err));
+    const ShotList bm = BookmarkShotList();
+    Ok("bookmark shot list = 6", bm.shots.size() == 6 && bm.shots[2].name == "mid_down");
+  }
+
+  std::printf("\n%d passed, %d failed\n", gPass, gFail);
+  return gFail ? 1 : 0;
+}

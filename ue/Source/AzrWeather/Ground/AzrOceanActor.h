@@ -1,0 +1,80 @@
+// 天氣實驗室的海：一整片平的海面（不用球面），跟著鏡頭水平移動，對齊到中間方格的格距（浪的頂點在世界上固定，不會「游動」）。
+//   浪、顏色、粗糙度、白浪、海平面網格都在 ue/Shaders/AzrOcean.ush（M_AzrOcean 材質）；參數走 MPC_AzrWeather 的 Ocean*（見 ue/Shaders/README_ocean.md）。
+//   這個演員每格：
+//     1. 把海面移到鏡頭正下方（對齊格距）
+//     2. 累加海面時間 OceanTimeSec（× OceanTimeScale；自動截圖可用 SetOceanTime 固定）
+//     3. 把面板的純量（OceanWaveHeightM…）打包成材質用的向量（OceanPackWave／OceanPackShape／OceanPackGrid），寫入網格原點 OceanGridOrigin、位移範圍 OceanDisplaceRangeM
+//   未實測：整批還沒在 ROG 編譯過。
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "AzrOceanActor.generated.h"
+
+class UProceduralMeshComponent;
+class UMaterialInterface;
+class UMaterialParameterCollection;
+
+UCLASS(meta = (DisplayName = "Azr 海面"))
+class AZRWEATHER_API AAzrOceanActor : public AActor
+{
+	GENERATED_BODY()
+public:
+	AAzrOceanActor();
+
+	/** 海面材質（空白 = /Game/AzrWeather/Materials/M_AzrOcean） */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "材質"))
+	TObjectPtr<UMaterialInterface> OceanMaterial;
+
+	/** 天氣參數集（空白 = /Game/AzrWeather/MPC_AzrWeather） */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "參數集 MPC"))
+	TObjectPtr<UMaterialParameterCollection> WeatherMPC;
+
+	/** 海平面高度（公分） */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "海平面高度（cm）"))
+	float SeaLevelCm = 0.f;
+
+	/** 中間等距方格的半邊長（公尺；這個範圍內才有浪的頂點位移）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "有浪的範圍半邊（m）", ClampMin = "200", ClampMax = "10000"))
+	float InnerHalfM = 1600.f;
+
+	/** 中間方格的格距（公尺）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "格距（m）", ClampMin = "1", ClampMax = "50"))
+	float StepM = 8.f;
+
+	/** 外圈每格放大幾倍【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "外圈放大倍數", ClampMin = "1.01", ClampMax = "1.5"))
+	float Growth = 1.08f;
+
+	/** 海面鋪到多遠（公里）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "海面半邊（km）", ClampMin = "100", ClampMax = "20000"))
+	float OuterHalfKm = 10000.f;
+
+	/** 三角形繞向相反（萬一實機上海面只看得到背面才打開） */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", AdvancedDisplay, meta = (DisplayName = "反轉繞向"))
+	bool bFlipWinding = false;
+
+	/** 目前的海面時間（秒） */
+	UPROPERTY(VisibleInstanceOnly, Category = "Azr|海", meta = (DisplayName = "海面時間（秒）"))
+	double OceanTime = 0.0;
+
+	/** 固定海面時間（自動截圖、並排比較用） */
+	UFUNCTION(BlueprintCallable, Category = "Azr|海")
+	void SetOceanTime(double Seconds) { OceanTime = Seconds; PushParams(0.f); }
+
+	/** 重建海面網格 */
+	UFUNCTION(BlueprintCallable, Category = "Azr|海")
+	void RebuildOcean();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	UPROPERTY(VisibleAnywhere, Category = "Azr|海")
+	TObjectPtr<UProceduralMeshComponent> Mesh;
+
+	void FollowCamera();
+	void PushParams(float DeltaSeconds);
+	float GetScalar(FName Name, float Fallback) const;
+	void SetScalar(FName Name, float Value) const;
+	void SetVector(FName Name, const FLinearColor& Value) const;
+};

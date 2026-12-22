@@ -1,0 +1,322 @@
+// AzrWeather 參數組實作（純 C++）
+#include "Core/AzrWeatherParams.h"
+
+#include <cmath>
+#include <cstdio>
+#include <utility>
+
+#include "Core/AzrJsonLite.h"
+
+namespace azrw {
+namespace {
+
+const ParamDesc kDescs[kParamCount] = {
+#define AZRW_X_DESC(Id, Cat, Kind, Flags, Min, Max, Def, Step, Label, Unit, Web) \
+  {#Id, ECat::Cat, EKind::Kind, static_cast<unsigned>(Flags), double(Min), double(Max), double(Def), double(Step), Label, Unit, Web},
+  AZR_WEATHER_PARAMS(AZRW_X_DESC)
+#undef AZRW_X_DESC
+};
+
+double Wrap360(double d) { d = std::fmod(d, 360.0); return d < 0 ? d + 360.0 : d; }
+
+using Ov = std::pair<P, double>;
+void ApplyOverrides(Params& p, const std::vector<Ov>& ov) { for (const Ov& o : ov) p.Set(o.first, o.second); }
+
+/** 網頁版的高積雲底＝一般雲頂＋1,500 m；卷雲＝max(10,500 m, 雲塔＋2,500 m)（VolumetricSky.ts 的雲層設定） */
+double WebAltoBaseFt(double topFt) { return topFt + 1500.0 / kFt; }
+double WebCirrusBaseFt(double towerFt) { const double m = towerFt * kFt + 2500.0; return (m > 10500.0 ? m : 10500.0) / kFt; }
+
+// 各天氣相對預設值（＝網頁 v2 晴天）的改動。數值出處見每一行；沒有網頁對應的是【提案】
+std::vector<Ov> WeatherOverrides(int type) {
+  switch (static_cast<EWeather>(type)) {
+    case EWeather::Clear: return {};
+    case EWeather::Cloudy:      // 網頁 VOL_WEATHER.cloudy＋VOL_V2.cloudy
+      return {{P::CloudAltoAmount, 0.7}, {P::CloudBaseFt, 5000}, {P::CloudTopFt, 13000}, {P::CloudTowerFt, 32000}, {P::CloudLowFt, 2500},
+              {P::CloudCoverage, 0.52}, {P::CloudDensity, 0.2}, {P::SkyHaze, 0.6}, {P::SkyAerial, 0.42}, {P::CloudSkyLight, 0.75},
+              {P::SunCloudLight, 0.72}, {P::CloudSkyGrey, 0.5}, {P::CloudTowerActivity, 0.94}, {P::CloudTowerBreadth, 1.02},
+              {P::CloudAnvil, 0.16}, {P::CloudUnderside, 0.76}, {P::CloudAltoBaseFt, WebAltoBaseFt(13000)},
+              {P::CloudCirrusBaseFt, WebCirrusBaseFt(32000)}, {P::OceanWaveHeightM, 1.5}};
+    case EWeather::Overcast:    // 【提案】網頁沒有「陰」：介於多雲與雨之間、整片層狀、不下雨
+      return {{P::CloudAltoAmount, 0.5}, {P::CloudBaseFt, 3500}, {P::CloudTopFt, 12000}, {P::CloudTowerFt, 20000}, {P::CloudLowFt, 2500},
+              {P::CloudCoverage, 0.9}, {P::CloudDensity, 0.3}, {P::SkyHaze, 0.65}, {P::SkyAerial, 0.5}, {P::CloudSkyLight, 1.0},
+              {P::SunCloudLight, 0.55}, {P::CloudSkyGrey, 0.7}, {P::CloudTowerActivity, 0.5}, {P::CloudTowerBreadth, 0.9},
+              {P::CloudAnvil, 0.1}, {P::CloudUnderside, 0.9}, {P::CloudStratiform, 0.8}, {P::CloudCirrusAmount, 0.3},
+              {P::CloudAltoBaseFt, WebAltoBaseFt(12000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(20000)}, {P::CloudExposure, 0.85},
+              {P::OceanWaveHeightM, 1.8}, {P::FogDensity, 0.004}};
+    case EWeather::Rain:        // 網頁 VOL_WEATHER.storm＋VOL_V2.storm（網頁的 storm 就是陰雨）；雨量、浪、霧是【提案】
+      return {{P::CloudAltoAmount, 0}, {P::CloudCirrusAmount, 0.5}, {P::CloudBaseFt, 2700}, {P::CloudTopFt, 25000}, {P::CloudTowerFt, 45000},
+              {P::CloudLowFt, 2700}, {P::CloudCoverage, 0.78}, {P::CloudDensity, 0.43}, {P::SkyHaze, 0.7}, {P::SkyAerial, 0.6},
+              {P::CloudSkyLight, 1.12}, {P::SunCloudLight, 0.5}, {P::CloudSkyGrey, 0.8}, {P::CloudExposure, 0.7}, {P::CloudScattering, 0.2},
+              {P::CloudTowerActivity, 1.22}, {P::CloudTowerBreadth, 1.16}, {P::CloudAnvil, 1.0}, {P::CloudUnderside, 1.0},
+              {P::CloudAltoBaseFt, WebAltoBaseFt(25000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(45000)},
+              {P::WeatherRain, 0.6}, {P::OceanWaveHeightM, 2.5}, {P::OceanFoam, 0.45}, {P::FogDensity, 0.01}, {P::CloudWindKt, 30}};
+    case EWeather::Thunderstorm:      // 【提案】以雨為底：雲塔更多更活躍、砧狀頂、大雨、閃電
+      return {{P::CloudAltoAmount, 0}, {P::CloudCirrusAmount, 0.5}, {P::CloudBaseFt, 2500}, {P::CloudTopFt, 25000}, {P::CloudTowerFt, 50000},
+              {P::CloudLowFt, 2500}, {P::CloudCoverage, 0.82}, {P::CloudDensity, 0.5}, {P::SkyHaze, 0.75}, {P::SkyAerial, 0.6},
+              {P::CloudSkyLight, 1.12}, {P::SunCloudLight, 0.45}, {P::CloudSkyGrey, 0.85}, {P::CloudExposure, 0.65}, {P::CloudScattering, 0.2},
+              {P::CloudTowerAmount, 1.8}, {P::CloudTowerActivity, 1.4}, {P::CloudTowerBreadth, 1.2}, {P::CloudAnvil, 1.0},
+              {P::CloudUnderside, 1.0}, {P::CloudAltoBaseFt, WebAltoBaseFt(25000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(50000)},
+              {P::WeatherRain, 1.0}, {P::WeatherLightning, 6}, {P::OceanWaveHeightM, 3.0}, {P::OceanFoam, 0.6}, {P::FogDensity, 0.012},
+              {P::CloudWindKt, 40}, {P::CloudShear, 0.4}};
+    case EWeather::Fog:         // 【提案】網頁沒有霧天：低雲量、地面濃霧、遠景白茫茫、幾乎無風
+      return {{P::CloudCoverage, 0.25}, {P::CloudTowerAmount, 0.2}, {P::SkyHaze, 1.2}, {P::SkyAerial, 0.6}, {P::FogDensity, 0.08},
+              {P::FogHeightFalloff, 0.5}, {P::FogVolumetricExtinction, 2.0}, {P::CloudWindKt, 5}, {P::OceanWaveHeightM, 0.4},
+              {P::CloudSkyGrey, 0.3}, {P::SunWeatherScale, 0.85}};
+    default: return {};
+  }
+}
+
+struct Mood { const char* key; const char* label; std::vector<Ov> ov; };
+// 網頁 src/render/skyMood.ts 的 SKY_MOODS（數值照抄；那邊本身就是【提案】）。topFt 有改的，高積雲底跟著網頁公式算
+const std::vector<Mood>& Moods() {
+  static const std::vector<Mood> m = {
+    {"cumulus", "積雲晴天（目前的樣子）", {}},
+    {"towering", "午後對流：大塊積雲、雲塔多", {{P::CloudCoverage, 0.46}, {P::CloudTowerAmount, 1.6}, {P::CloudTowerActivity, 0.95}, {P::CloudTowerBreadth, 0.9}, {P::CloudAnvil, 0.02}, {P::CloudUnderside, 0.62}, {P::SkyHaze, 0.45}}},
+    {"fair", "淡積雲：滿天小朵平頂積雲", {{P::CloudCoverage, 0.32}, {P::CloudTowerAmount, 0}, {P::CloudTopFt, 11500}, {P::CloudAltoBaseFt, WebAltoBaseFt(11500)}, {P::CloudBaseRelief, 0.6}, {P::CloudTowerActivity, 0.4}, {P::CloudTowerBreadth, 0.75}, {P::CloudAnvil, 0}, {P::CloudUnderside, 0.35}}},
+    {"veil", "薄雲舒適晴天：高空一層薄紗，陽光柔和", {{P::CloudCoverage, 0.22}, {P::CloudTowerAmount, 0.2}, {P::CloudCirrusAmount, 8}, {P::CloudCirrusSparsity, 0.8}, {P::SunWeatherScale, 0.72}, {P::SunCloudLight, 0.8}, {P::SkyHaze, 0.55}, {P::CloudSkyLight, 0.58}, {P::CloudSkyGrey, 0.15}}},
+    {"cirrus", "卷雲晴天：低空幾乎沒雲、高空一絲絲卷雲", {{P::CloudCoverage, 0.18}, {P::CloudTowerAmount, 0.2}, {P::CloudCirrusAmount, 5}, {P::CloudCirrusSparsity, 1.4}}},
+    {"alto", "高積雲晴天：中高空一片片魚鱗狀小雲", {{P::CloudCoverage, 0.24}, {P::CloudTowerAmount, 0.2}, {P::CloudAltoAmount, 1.4}}},
+    {"clear", "萬里無雲（近乎）：零星小朵淡積雲", {{P::CloudCoverage, 0.21}, {P::CloudTowerAmount, 0}, {P::CloudTopFt, 11000}, {P::CloudAltoBaseFt, WebAltoBaseFt(11000)}, {P::CloudBaseRelief, 0.6}, {P::CloudCirrusAmount, 0.2}, {P::SkyHaze, 0.25}, {P::SkyAerial, 0.24}, {P::CloudTowerActivity, 0.35}, {P::CloudTowerBreadth, 0.7}, {P::CloudAnvil, 0}, {P::CloudUnderside, 0.3}}},
+    {"crisp", "雨後清透：空氣乾淨、遠處清楚、輪廓銳利", {{P::CloudCoverage, 0.36}, {P::CloudTowerAmount, 0.8}, {P::SkyHaze, 0.15}, {P::SkyAerial, 0.2}}},
+    {"hazy", "悶熱霾晴：遠處白茫茫、陽光稍弱", {{P::CloudCoverage, 0.3}, {P::CloudTowerAmount, 0.6}, {P::SkyHaze, 0.85}, {P::SkyAerial, 0.42}, {P::SunWeatherScale, 0.88}, {P::CloudSkyGrey, 0.1}}},
+    {"broken", "多雲時晴：雲很多、陽光從雲縫照下來", {{P::CloudCoverage, 0.52}, {P::CloudTowerAmount, 0.7}, {P::SunWeatherScale, 0.95}, {P::CloudTowerActivity, 0.7}, {P::CloudTowerBreadth, 0.85}, {P::CloudAnvil, 0.02}, {P::CloudUnderside, 0.7}}},
+    {"isolated", "孤立雲塔：天空乾淨，只有零星幾座巨大雲塔", {{P::CloudCoverage, 0.14}, {P::CloudTowerAmount, 0.55}, {P::CloudTowerActivity, 1.0}, {P::CloudTowerBreadth, 0.95}, {P::CloudAnvil, 0.02}, {P::CloudUnderside, 0.6}}},
+  };
+  return m;
+}
+
+const char* const kWeatherKeys[] = {"clear", "cloudy", "overcast", "rain", "thunderstorm", "fog"};
+const char* const kWeatherLabels[] = {"晴", "多雲", "陰", "雨", "雷雨", "霧"};
+
+}  // namespace
+
+const ParamDesc& Desc(P p) { return kDescs[static_cast<int>(p)]; }
+const ParamDesc& DescAt(int i) { return kDescs[i]; }
+
+int FindParam(const std::string& key) {
+  for (int i = 0; i < kParamCount; i++) if (key == kDescs[i].key) return i;
+  return -1;
+}
+
+const char* CategoryLabel(ECat c) {
+  switch (c) {
+    case ECat::Time: return "時間";
+    case ECat::Light: return "光照（太陽、月亮）";
+    case ECat::ColorTemp: return "色溫";
+    case ECat::Fill: return "打光";
+    case ECat::Atmos: return "大氣";
+    case ECat::Fog: return "霧";
+    case ECat::Cloud: return "主雲層";
+    case ECat::CloudHigh: return "高積雲與卷雲";
+    case ECat::CloudWind: return "風與雲的演變";
+    case ECat::CloudQuality: return "雲的取樣品質";
+    case ECat::Weather: return "天氣";
+    case ECat::Ocean: return "海面";
+    case ECat::Post: return "曝光與調色";
+    default: return "?";
+  }
+}
+
+std::vector<const char*> EnumLabels(P p) {
+  if (p == P::WeatherType) return {kWeatherLabels[0], kWeatherLabels[1], kWeatherLabels[2], kWeatherLabels[3], kWeatherLabels[4], kWeatherLabels[5]};
+  if (p == P::PostExposureMode) return {"自動", "固定"};
+  return {};
+}
+
+const char* WeatherKey(int type) { return type >= 0 && type < static_cast<int>(EWeather::Count) ? kWeatherKeys[type] : "clear"; }
+const char* WeatherLabel(int type) { return type >= 0 && type < static_cast<int>(EWeather::Count) ? kWeatherLabels[type] : "?"; }
+
+double ClampParam(P p, double x) {
+  const ParamDesc& d = Desc(p);
+  if (!std::isfinite(x)) return d.def;
+  if (d.kind == EKind::Angle) return Wrap360(x);
+  if (d.kind == EKind::Int || d.kind == EKind::Enum || d.kind == EKind::Bool) x = std::floor(x + 0.5);
+  if (x < d.minV) x = d.minV;
+  if (x > d.maxV) x = d.maxV;
+  return x;
+}
+
+Params::Params() { for (int i = 0; i < kParamCount; i++) v[i] = kDescs[i].def; }
+void Params::ClampAll() { for (int i = 0; i < kParamCount; i++) v[i] = ClampParam(static_cast<P>(i), v[i]); }
+bool Params::operator==(const Params& o) const {
+  for (int i = 0; i < kParamCount; i++) if (v[i] != o.v[i]) return false;
+  return true;
+}
+
+double Ease(double t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+
+Params Lerp(const Params& a, const Params& b, double t, unsigned onlyFlags) {
+  Params r = b;
+  for (int i = 0; i < kParamCount; i++) {
+    const ParamDesc& d = kDescs[i];
+    if (onlyFlags && !(d.flags & onlyFlags)) continue;
+    switch (d.kind) {
+      case EKind::Float: r.v[i] = a.v[i] + (b.v[i] - a.v[i]) * t; break;
+      case EKind::Angle: {
+        double dd = std::fmod(b.v[i] - a.v[i] + 540.0, 360.0) - 180.0;      // 最短弧（−180～180）
+        r.v[i] = Wrap360(a.v[i] + dd * t);
+        break;
+      }
+      default: r.v[i] = t >= 0.5 ? b.v[i] : a.v[i]; break;
+    }
+  }
+  return r;
+}
+
+void CopyFlagged(Params& dst, const Params& src, unsigned flags) {
+  for (int i = 0; i < kParamCount; i++) if (kDescs[i].flags & flags) dst.v[i] = src.v[i];
+}
+void CopyCategory(Params& dst, const Params& src, ECat c) {
+  for (int i = 0; i < kParamCount; i++) if (kDescs[i].cat == c) dst.v[i] = src.v[i];
+}
+
+std::string ToJson(const Params& p, const std::string& name) {
+  std::string o = "{\n  \"format\": \"AzrWeatherPreset\",\n  \"version\": 1,\n  \"name\": \"" + json::Escape(name) + "\",\n  \"params\": {\n";
+  for (int i = 0; i < kParamCount; i++) {
+    const ParamDesc& d = kDescs[i];
+    const double x = (d.kind == EKind::Float || d.kind == EKind::Angle) ? p.v[i] : std::floor(p.v[i] + 0.5);
+    o += "    \"";
+    o += d.key;
+    o += "\": " + json::NumberToString(x) + (i + 1 < kParamCount ? ",\n" : "\n");
+  }
+  o += "  }\n}\n";
+  return o;
+}
+
+JsonLoadResult FromJson(const std::string& text, Params& inout) {
+  JsonLoadResult r;
+  json::Value root;
+  if (!json::Parse(text, root, r.error)) return r;
+  if (!root.IsObject()) { r.error = "最外層不是物件"; return r; }
+  const json::Value* params = root.Find("params");
+  if (const json::Value* f = root.Find("format")) {
+    if (!f->IsString() || f->str != "AzrWeatherPreset") { r.error = "format 不是 AzrWeatherPreset"; return r; }
+    if (const json::Value* ver = root.Find("version")) {
+      if (!ver->IsNumber() || ver->num > 1) r.warnings.push_back("版本比這個程式新（" + json::NumberToString(ver->NumberOr(0)) + "），照第 1 版讀");
+    }
+    if (!params || !params->IsObject()) { r.error = "缺 params 物件"; return r; }
+  } else if (!params) {
+    params = &root;      // 直接是 { 識別名: 數值 }
+  }
+  if (const json::Value* n = root.Find("name")) if (n->IsString()) r.name = n->str;
+  Params tmp = inout;
+  for (const auto& kv : params->obj) {
+    const int idx = FindParam(kv.first);
+    if (idx < 0) { r.warnings.push_back("不認得的參數：" + kv.first); continue; }
+    double x;
+    if (kv.second.IsNumber()) x = kv.second.num;
+    else if (kv.second.IsBool()) x = kv.second.b ? 1 : 0;
+    else { r.warnings.push_back("不是數字：" + kv.first); continue; }
+    const double c = ClampParam(static_cast<P>(idx), x);
+    const EKind k = kDescs[idx].kind;
+    if (c != x && !(k == EKind::Angle) && !((k == EKind::Int || k == EKind::Enum || k == EKind::Bool) && std::fabs(c - x) < 0.5))
+      r.warnings.push_back("超出範圍、已夾住：" + kv.first + " " + json::NumberToString(x) + " → " + json::NumberToString(c));
+    tmp.v[idx] = c;
+    r.applied++;
+  }
+  inout = tmp;
+  r.ok = true;
+  return r;
+}
+
+std::vector<std::string> BuiltinPresetKeys() {
+  std::vector<std::string> k;
+  for (int i = 0; i < static_cast<int>(EWeather::Count); i++) k.push_back(kWeatherKeys[i]);
+  for (const Mood& m : Moods()) k.push_back(std::string("mood_") + m.key);
+  return k;
+}
+
+std::string BuiltinPresetLabel(const std::string& key) {
+  for (int i = 0; i < static_cast<int>(EWeather::Count); i++) if (key == kWeatherKeys[i]) return kWeatherLabels[i];
+  for (const Mood& m : Moods()) if (key == std::string("mood_") + m.key) return std::string("晴天樣貌：") + m.label;
+  return key;
+}
+
+void ApplyWeatherType(Params& p, int type) {
+  if (type < 0 || type >= static_cast<int>(EWeather::Count)) type = 0;
+  Params w;      // 預設值（晴）
+  ApplyOverrides(w, WeatherOverrides(type));
+  CopyFlagged(p, w, FW);
+  p[P::WeatherType] = type;
+}
+
+bool BuiltinPreset(const std::string& key, Params& out) {
+  out = Params();
+  for (int i = 0; i < static_cast<int>(EWeather::Count); i++) {
+    if (key == kWeatherKeys[i]) { ApplyWeatherType(out, i); return true; }
+  }
+  for (const Mood& m : Moods()) {
+    if (key == std::string("mood_") + m.key) { ApplyOverrides(out, m.ov); out[P::WeatherType] = 0; return true; }
+  }
+  return false;
+}
+
+int DaysInMonth(int year, int month) {
+  static const int d[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  if (month < 1 || month > 12) return 31;
+  if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0)) return 29;
+  return d[month - 1];
+}
+
+void AdvanceClock(Params& p, double realSeconds) {
+  const double rate = p[P::TimeRate];
+  if (!(rate > 0) || !(realSeconds > 0)) return;
+  double h = p[P::TimeHour] + realSeconds * rate / 3600.0;
+  int y = p.I(P::TimeYear), m = p.I(P::TimeMonth), d = p.I(P::TimeDay);
+  if (d > DaysInMonth(y, m)) d = DaysInMonth(y, m);
+  while (h >= 24.0) {
+    h -= 24.0;
+    if (++d > DaysInMonth(y, m)) { d = 1; if (++m > 12) { m = 1; y++; } }
+  }
+  if (y > static_cast<int>(Desc(P::TimeYear).maxV)) { y = static_cast<int>(Desc(P::TimeYear).maxV); m = 12; d = 31; h = 23.99; }
+  p[P::TimeYear] = y; p[P::TimeMonth] = m; p[P::TimeDay] = d; p[P::TimeHour] = h;
+}
+
+SkyTime ToSkyTime(const Params& p) {
+  SkyTime t;
+  t.year = p.I(P::TimeYear);
+  t.month = p.I(P::TimeMonth);
+  t.day = p.I(P::TimeDay);
+  const int dim = DaysInMonth(t.year, t.month);
+  if (t.day > dim) t.day = dim;      // 2 月 31 日這種面板組合 → 當月最後一天
+  t.hourLocal = p[P::TimeHour];
+  t.utcOffset = p[P::TimeUtcOffset];
+  return t;
+}
+GeoPos ToGeo(const Params& p) { return GeoPos{p[P::TimeLatitude], p[P::TimeLongitude]}; }
+
+void WeatherBlender::Begin(const Params& fromApplied, double durationSec) {
+  from_ = fromApplied;
+  t_ = 0;
+  dur_ = durationSec;
+  active_ = durationSec > 0;
+}
+void WeatherBlender::Tick(double dt) {
+  if (!active_) return;
+  t_ += dt > 0 ? dt : 0;
+  if (t_ >= dur_) active_ = false;
+}
+double WeatherBlender::Progress() const { return active_ ? (dur_ > 0 ? t_ / dur_ : 1.0) : 1.0; }
+Params WeatherBlender::Applied(const Params& target) const {
+  if (!active_) return target;
+  return Lerp(from_, target, Ease(Progress()), FW);
+}
+
+CloudLayerKm CloudLayerExtent(const Params& p) {
+  const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
+  double bottom = lowest - 1500.0;
+  if (bottom < 150.0) bottom = 150.0;
+  double top = p[P::CloudTowerFt];
+  if (p[P::CloudTopFt] > top) top = p[P::CloudTopFt];
+  if (p[P::CloudAltoAmount] > 0) { const double a = p[P::CloudAltoBaseFt] + p[P::CloudAltoThickFt]; if (a > top) top = a; }
+  if (p[P::CloudCirrusAmount] > 0) { const double c = p[P::CloudCirrusBaseFt] + p[P::CloudCirrusThickFt]; if (c > top) top = c; }
+  // 平面世界放在 UE 的球殼大氣裡：雲層頂要多留 d²/2R（追蹤距離 300 km → 約 7.1 km），否則遠處卷雲、塔頂會被切平。
+  const double topM = top * kFt + 300.0 + 7100.0;
+  CloudLayerKm r;
+  r.bottomKm = bottom / 1000.0;
+  r.heightKm = (topM - bottom) / 1000.0;
+  if (r.heightKm < 0.1) r.heightKm = 0.1;
+  return r;
+}
+
+}  // namespace azrw

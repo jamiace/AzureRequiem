@@ -1,0 +1,92 @@
+// 自動截圖清單解析（純 C++）
+#include "Core/AzrShotList.h"
+
+#include <cmath>
+
+#include "Core/AzrDroneCore.h"
+#include "Core/AzrJsonLite.h"
+
+namespace azrw {
+
+std::string SafeShotName(const std::string& s) {
+  std::string o;
+  for (const char c : s) {
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+    o += ok ? c : '_';
+  }
+  return o.empty() ? std::string("shot") : o;
+}
+
+namespace {
+bool ReadVec(const json::Value* v, int n, double* out) {
+  if (!v || !v->IsArray() || static_cast<int>(v->arr.size()) != n) return false;
+  for (int i = 0; i < n; i++) { if (!v->arr[i].IsNumber()) return false; out[i] = v->arr[i].num; }
+  return true;
+}
+}  // namespace
+
+bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
+  out = ShotList();
+  json::Value root;
+  if (!json::Parse(text, root, err)) return false;
+  const json::Value* shots = nullptr;
+  if (root.IsArray()) shots = &root;
+  else if (root.IsObject()) {
+    shots = root.Find("shots");
+    if (const json::Value* v = root.Find("out_dir")) { if (v->IsString()) out.outDir = v->str; }
+    if (const json::Value* v = root.Find("settle_frames")) { if (v->IsNumber() && v->num >= 0) out.settleFrames = static_cast<int>(v->num); }
+    if (const json::Value* v = root.Find("settle_seconds")) { if (v->IsNumber() && v->num >= 0) out.settleSeconds = v->num; }
+    double res[2] = {0, 0};
+    if (ReadVec(root.Find("res"), 2, res)) { out.resX = static_cast<int>(res[0]); out.resY = static_cast<int>(res[1]); }
+  }
+  if (!shots || !shots->IsArray()) { err = "找不到 shots 陣列"; return false; }
+  for (size_t i = 0; i < shots->arr.size(); i++) {
+    const json::Value& s = shots->arr[i];
+    const std::string where = "第 " + std::to_string(i + 1) + " 張";
+    if (!s.IsObject()) { err = where + "不是物件"; return false; }
+    ShotSpec sp;
+    const json::Value* n = s.Find("name");
+    sp.name = SafeShotName(n && n->IsString() ? n->str : "shot" + std::to_string(i + 1));
+    if (n && n->IsString() && sp.name != n->str) out.warnings.push_back(where + "名稱有不能當檔名的字元，改成 " + sp.name);
+    double p[3] = {0, 0, 0};
+    if (ReadVec(s.Find("pos_ft"), 3, p)) { for (int k = 0; k < 3; k++) sp.posM[k] = p[k] * 0.3048; }
+    else if (ReadVec(s.Find("pos_m"), 3, p)) { for (int k = 0; k < 3; k++) sp.posM[k] = p[k]; }
+    else { err = where + "缺 pos_ft（或 pos_m）三個數字"; return false; }
+    if (sp.posM[2] < 0 || sp.posM[2] > kDroneMaxAltM + 1e-6) { err = where + "高度超出 0～50,000 ft"; return false; }
+    if (const json::Value* v = s.Find("yaw")) { if (v->IsNumber()) sp.yawDeg = v->num; }
+    if (const json::Value* v = s.Find("pitch")) { if (v->IsNumber()) sp.pitchDeg = v->num; }
+    if (sp.pitchDeg < -89.5 || sp.pitchDeg > 89.5) { err = where + "pitch 要在 −89.5～89.5 度"; return false; }
+    if (const json::Value* v = s.Find("time")) {
+      if (!v->IsNumber() || v->num < 0 || v->num > 24) { err = where + "time 要是 0～24 的小時"; return false; }
+      sp.hour = v->num;
+    }
+    double d[3] = {0, 0, 0};
+    if (ReadVec(s.Find("date"), 3, d)) { for (int k = 0; k < 3; k++) sp.date[k] = static_cast<int>(d[k]); }
+    if (const json::Value* v = s.Find("preset")) { if (v->IsString()) sp.preset = v->str; }
+    if (const json::Value* v = s.Find("cloud_time")) { if (v->IsNumber()) sp.cloudTimeSec = v->num; }
+    if (const json::Value* v = s.Find("settle_frames")) { if (v->IsNumber() && v->num >= 0) sp.settleFrames = static_cast<int>(v->num); }
+    for (const ShotSpec& o : out.shots) {
+      if (o.name == sp.name) { err = where + "名稱和前面重複：" + sp.name; return false; }
+    }
+    out.shots.push_back(sp);
+  }
+  if (out.shots.empty()) { err = "shots 是空的"; return false; }
+  return true;
+}
+
+ShotList BookmarkShotList() {
+  ShotList l;
+  for (int i = 0; i < kBookmarkCount; i++) {
+    ShotSpec s;
+    s.name = kBookmarks[i].key;
+    s.posM[0] = 0; s.posM[1] = 0; s.posM[2] = kBookmarks[i].altFt * 0.3048;
+    s.yawDeg = 0;
+    s.pitchDeg = kBookmarks[i].pitchDeg;
+    s.hour = 13.0;
+    s.preset = "clear";
+    l.shots.push_back(s);
+  }
+  return l;
+}
+
+}  // namespace azrw

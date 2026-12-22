@@ -7,6 +7,6 @@ public class AzureRequiemTarget : TargetRules
 		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-		ExtraModuleNames.Add("AzureRequiem");
+		ExtraModuleNames.AddRange(new string[] { "AzureRequiem", "AzrWeatherShaders", "AzrWeather" });
 	}
 }

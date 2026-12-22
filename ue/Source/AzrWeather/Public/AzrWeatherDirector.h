@@ -1,0 +1,114 @@
+// AAzrWeatherDirector：持有全部天氣參數（A、B 兩組），每格套到場景裡的天空、日月、天光、霧、體積雲、後製，並寫進 MPC_AzrWeather。
+//   關卡裡已經有的 Sky Atmosphere／Directional Light／Sky Light／Exponential Height Fog／Volumetric Cloud／Post Process Volume 會沿用，
+//   沒有的自己生成（太陽、月亮兩盞平行光用 Actor 標籤 AzrSun／AzrMoon 認；沒有標籤時第一盞當太陽、第二盞當月亮）。
+//   座標：UE +X＝北、+Y＝東、+Z＝上；海平面 Z＝0；大氣（Sky Atmosphere）的地面在 Z＝0。
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "UObject/SoftObjectPath.h"
+#include "Core/AzrSunMoon.h"
+#include "Core/AzrWeatherParams.h"
+#include "AzrWeatherDirector.generated.h"
+
+class USkyAtmosphereComponent;
+class UDirectionalLightComponent;
+class USkyLightComponent;
+class UExponentialHeightFogComponent;
+class UVolumetricCloudComponent;
+class APostProcessVolume;
+class AExponentialHeightFog;
+class UMaterialParameterCollection;
+
+UCLASS(Config = Game)
+class AZRWEATHER_API AAzrWeatherDirector : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AAzrWeatherDirector();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** 關卡裡的導演；沒有就回傳 nullptr */
+	static AAzrWeatherDirector* Find(const UWorld* World);
+	/** 找不到就生成一個 */
+	static AAzrWeatherDirector* FindOrSpawn(UWorld* World);
+
+	// ---- 參數
+	/** 目前這一組（A 或 B）的目標值：面板改的就是它 */
+	const azrw::Params& Target() const { return Slots[ActiveSlot]; }
+	/** 這一格實際套到畫面上的值（天氣轉換中是內插後的值） */
+	const azrw::Params& Applied() const { return AppliedParams; }
+	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
+	void SetParam(azrw::P Param, double Value);
+	/** 換天氣：bInstant＝true 直接跳過去 */
+	void SetWeatherType(int32 Type, bool bInstant = false);
+	/** 整組換掉（讀檔、內建預設）；bInstant＝false 時天氣欄位平滑轉換 */
+	void SetAllParams(const azrw::Params& NewParams, bool bInstant);
+	/** 內建預設鍵（clear、cloudy、mood_towering…）或存檔名稱（Saved/AzrWeatherPresets/、ue/Config/WeatherPresets/） */
+	bool ApplyPresetByName(const FString& Name, bool bInstant, FString& OutMessage);
+	bool SavePreset(const FString& Name, FString& OutMessage) const;
+	bool LoadPreset(const FString& Name, FString& OutMessage);
+	TArray<FString> ListSavedPresets() const;
+	static FString SavedPresetDir();
+	static FString SanitizePresetName(const FString& Name);
+	/** 全部回到預設值（立即） */
+	void ResetToDefaults();
+	/** A／B 切換（立即）；時間與地點兩組共用【提案】，切換時只比較畫面設定 */
+	void ToggleAB();
+	/** 目前這一組複製到另一組 */
+	void CopyActiveToOther();
+	int32 GetActiveSlot() const { return ActiveSlot; }
+
+	// ---- 時鐘
+	/** 雲的演變時鐘與風的位移：自動截圖時固定（bFreeze＝true），回到 false 才繼續走 */
+	void SetCloudClock(double TimeSec, bool bFreeze);
+	bool IsTransitioning() const { return Blender.Active(); }
+	float GetTransitionProgress() const { return static_cast<float>(Blender.Progress()); }
+
+	const azrw::SunState& GetSun() const { return SunState; }
+	const azrw::MoonState& GetMoon() const { return MoonState; }
+
+	/** MPC 資產路徑（DefaultGame.ini [/Script/AzrWeather.AzrWeatherDirector] WeatherMPCPath=） */
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath WeatherMPCPath;
+
+	/** 體積雲材質（空＝不換，用關卡裡 Volumetric Cloud 的材質）；DefaultGame.ini CloudMaterialPath= */
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath CloudMaterialPath;
+
+private:
+	void FindOrCreateSceneActors();
+	void UpdateSunMoon();
+	void ApplyToScene(bool bForce);
+	void PushMPC();
+	bool Changed(std::initializer_list<azrw::P> List) const;
+
+	UPROPERTY(Transient) TObjectPtr<USkyAtmosphereComponent> SkyComp;
+	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> SunLight;
+	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> MoonLight;
+	UPROPERTY(Transient) TObjectPtr<USkyLightComponent> SkyLightComp;
+	UPROPERTY(Transient) TObjectPtr<UExponentialHeightFogComponent> FogComp;
+	UPROPERTY(Transient) TObjectPtr<AExponentialHeightFog> FogActor;
+	UPROPERTY(Transient) TObjectPtr<UVolumetricCloudComponent> CloudComp;
+	UPROPERTY(Transient) TObjectPtr<APostProcessVolume> PostVolume;
+	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> MPC;
+
+	azrw::Params Slots[2];
+	int32 ActiveSlot = 0;
+	azrw::Params AppliedParams;
+	azrw::Params LastApplied;
+	bool bHaveLastApplied = false;
+	azrw::WeatherBlender Blender;
+	azrw::SunState SunState;
+	azrw::MoonState MoonState;
+	double CloudTimeSec = 0;
+	double WindOffsetXM = 0, WindOffsetYM = 0;
+	bool bCloudClockFrozen = false;
+	TArray<FName> ScalarNames;        // MPC 純量（總表 FM 參數＋算出來的）
+	TArray<float> LastScalarValues;
+	TSet<FName> MissingMpcNames;      // MPC 資產裡沒有的名稱（只記錄一次）
+	bool bLoggedNoMpc = false;
+};

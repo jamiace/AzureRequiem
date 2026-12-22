@@ -1,0 +1,271 @@
+# ue/Shaders — 體積雲著色器（AzrCloud.ush）
+
+UE 5.9 天氣實驗室的體積雲。**密度模型逐行照搬網頁版的雲型 v2**（takram three-clouds 0.7.6 的 `sampleWeather`／`sampleMedia`，加上 `src/render/VolumetricSky.ts` 的 v2 修改），光照交給 UE 的 Volumetric Cloud。
+
+導演規則：UE 版的雲可以和網頁版長得不一樣，但**只能更好、不能更差**。所以這一版先做到和網頁版的密度數字完全一樣，之後的改進都從這個基準出發，每一項都要比對。
+
+`AzrOcean.ush` 是海面的檔案，不歸這份說明管。
+
+整體狀態：**未實測**。雲端環境沒有 UE、Windows 和顯示卡，UE 這邊沒有編譯過，也沒有看過畫面。只有和網頁版的數值比對實際跑過，方法是在 CPU 上把兩邊都翻成 C++ 執行，見下面「比對結果」。
+
+---
+
+## 1. 模型
+
+每一個取樣點的計算分三步：
+
+1. **天氣圖**（512²，RGBA，水平重複）
+   - 取樣位置：`uv = UvOrigin + UvEast·東(km) + UvNorth·北(km)`，再乘上 `WeatherRepeat`（網頁值 70）。
+   - 這組常數和網頁 `setFlatUv` 在經度 25°、緯度 0° 算出的值完全一樣（比對差 0）。
+   - 從天氣圖得到每一層的「覆蓋量」。這三步的計算都在 `AzrCloud_SampleWeather` 裡。
+2. **雲型 v2**（`h2`），照網頁版算：
+   - 雲塔：活動度、寬度、砧狀雲頂、底部起伏。
+   - 低積雲：用 `step(LowCumulus, 雲種)` 決定。
+   - 天氣圖 breakup（lwB）、每朵雲自己的高度比例（0.45–0.85）、塔頂上限 `towerCap`、`lowerFade`。
+3. **三層雲**（在 `AzrCloud_Layers` 裡算）
+
+   | 層 | 高度 | 密度倍率 | 形狀 | 細節 | 指數 | bias | filter |
+   |---|---|---|---|---|---|---|---|
+   | 主雲層 | max(150 m, min(BaseFt, LowFt)·ft − 1500 m) 到 TowerFt | Density | 1 | DetailAmount | 1 | ShapeBias | CoverageFilter |
+   | 高積雲 | AltoBaseFt，厚 AltoThickFt | Density×0.55×0.5×AltoAmount | 1 | 1 | 2.4 | 0.35 | 0.5 |
+   | 卷雲 | CirrusBaseFt，厚 CirrusThickFt | 0.004×CirrusAmount | 0.4 | 0 | CirrusExp | 0.5 | 0.5 |
+
+   - 網頁版的第 4 層（a）高度 0、厚度 0，密度永遠是 0，所以沒有搬過來。
+   - 高積雲和卷雲在高度上不會重疊，所以保守密度把這兩層合成一格。
+
+4. **介質**（在 `AzrCloud_SampleMedia` 裡算）
+   - 亂流圖位移：`TurbDisp`，網頁值 600 m。
+   - 3D 形狀噪聲 128³、細節噪聲 32³，都用 `SampleLevel` lod 0，和網頁的 `textureLod 0` 一樣。
+   - 遠處（mip ≥ 1）跳過細節噪聲。
+   - 密度剖面是 `0.75·hf + 0.25`。
+   - 消光 `= 密度 × (散射 + 吸收)`，網頁版的單位是 1/m。
+
+UE 這邊的入口函式：
+
+| 函式 | 用途 | 接到 |
+|---|---|---|
+| `AzrCloud_UE_ConservativeDensity` | 只算天氣，傳回 float4（是否有雲、主層粗密度、這朵雲的高度比例、高積雲＋卷雲） | Volumetric Advanced Output 的 Conservative Density |
+| `AzrCloud_UE_Extinction` | 完整密度×消光。`UseCD=1` 時讀回上一步的值、不重算天氣；`=0` 時自己重算，結果一樣但比較慢 | Extinction（Volume domain 的 Subsurface Color 格） |
+| `AzrCloud_UE_Albedo` | 散射 ÷（散射＋吸收） | Albedo（Base Color 格） |
+| `AzrCloud_ApplyWind` | 風、時間、種子換算成天氣圖位移、雲的演變和噪聲平移【提案】 | 在 Custom 節點裡呼叫 |
+
+座標換算（`AzrCloud_WorldM`）：UE 的 +X 是北、+Y 是東、+Z 是上，單位 cm（照 `AzrCoords.h`）。換成公尺：東 = Y/100、北 = X/100、高 = Z/100。
+**平面世界**：雲的高度直接用世界 Z，不算地球曲率。
+
+## 2. 參數（MPC_AzrWeather 的 Cloud* 純量）
+
+- 名稱、預設值的來源是 `ue/Config/AzrWeather_MPC.json`，由 C++ 參數總表 `AzrWeatherParamTable.h` 產生，屬於另一位負責 C++ 的人。
+- 下表「HLSL 欄位」是 `AzrCloudParams` 裡的名稱。
+- 標【提案】的是網頁版沒有、或是我自己定的值。
+
+| MPC 名稱 | 單位 | 範圍 | 預設 | HLSL 欄位 | 網頁對應 |
+|---|---|---|---|---|---|
+| CloudCoverage | 0–1 | 0–1 | 0.4 | Coverage | `coverage` |
+| CloudDensity | 倍率 | 0–1 | 0.1 | Density | VOL_WEATHER `density` |
+| CloudLowFt | ft | 0–20000 | 3000 | LowFt | `low` |
+| CloudBaseFt | ft | 0–30000 | 9000 | BaseFt | `base` |
+| CloudTopFt | ft | 0–45000 | 16000 | TopFt | `top` |
+| CloudTowerFt | ft | 0–50000 | 42000 | TowerFt | `tower` |
+| CloudTowerAmount | 0–1 | 0–1 | 1 | TowerAmount | VOL_V2 雲塔量 |
+| CloudTowerActivity | 0–1 | 0–1 | 0.65 | TowerForm.x | v2 `towerForm.x` |
+| CloudTowerBreadth | 0–1 | 0–1 | 0.8 | TowerForm.y | v2 `towerForm.y` |
+| CloudAnvil | 0–1 | 0–1 | 0.02 | TowerForm.z | v2 `towerForm.z` |
+| CloudUnderside | 0–1 | 0–1 | 0.48 | TowerForm.w | v2 `towerForm.w` |
+| CloudBaseRelief | 倍率 | 0–2 | 1 | BaseRelief | v2 雲底起伏 |
+| CloudLowCumulus | 0–1 | 0–1 | 0.1【提案】 | LowCumulus | 網頁固定值 |
+| CloudScale | 倍率 | 0.25–4 | 1【提案】 | WeatherRepeat = 70 / CloudScale | 網頁固定 70（數字越大，雲越大） |
+| CloudDetailErosion | 0–1 | 0–1 | 0.5 | DetailAmount | DETAIL_V2 0.5 |
+| CloudShapeBias | 0–1 | 0–1 | 0.55 | ShapeBias | SHAPE_BIAS_V2 0.55 |
+| CloudTurbulence | m | 0–2000 | 600 | TurbDisp | TURB_V2 600 |
+| CloudScattering | 倍率 | 0–2 | 1 | Scattering | `scatteringCoefficient` 1 |
+| CloudAbsorption | 倍率 | 0–1 | 0 | Absorption | `absorptionCoefficient` 0 |
+| CloudAltoAmount | 0–1 | 0–1 | 0 | AltoAmount | `alto` |
+| CloudAltoBaseFt | ft | — | 20900 | AltoBaseFt | 網頁：TopFt·ft + 1500 m（16000 ft 時是 20922） |
+| CloudAltoThickFt | ft | — | 3280 | AltoThickFt | 網頁固定 1000 m（3281 ft） |
+| CloudCirrusAmount | 0–1 | 0–1 | 1 | CirrusAmount | `cirrus` |
+| CloudCirrusBaseFt | ft | — | 50200 | CirrusBaseFt | 網頁：max(10500 m, TowerFt·ft + 2500 m)（42000 ft 時是 50203） |
+| CloudCirrusThickFt | ft | — | 2300 | CirrusThickFt | 網頁固定 700 m（2297 ft） |
+| CloudCirrusSparsity | 指數 | 1–4 | 2.2 | CirrusExp | `cirrusExp` |
+| CloudWindOffsetXM | m（向北） | — | 導演程式算 | ApplyWind 的 north | 網頁沒有風 |
+| CloudWindOffsetYM | m（向東） | — | 導演程式算 | ApplyWind 的 east | 網頁沒有風 |
+| CloudTimeSec | s（已乘 CloudEvolution） | — | 導演程式算 | ApplyWind 的 time → EvolutionM = t×0.4 m/s【提案】 | `localWeatherVelocity` |
+| CloudSeed | 整數 | 0–999 | 0 | ApplyWind 的 seed → 天氣圖偏移 frac(seed×黃金比)×7【提案】 | 網頁沒有種子 |
+
+**材質裡固定、不從 MPC 讀的值**（`build_weather_content.py`）：
+
+| 項目 | 值 | 說明 |
+|---|---|---|
+| `CLOUD_NOISE_ADVECT` | 1【提案】 | 3D 噪聲和亂流圖跟著風走。網頁版只有天氣圖會動，噪聲留在原地，雲看起來像在「滑」。風為 0 時兩者結果相同 |
+| `CLOUD_EXTINCTION_SCALE` | 1 | UE 的 Extinction 單位**未實測**。若第一次看到雲時太淡或太濃，只改這個數字 |
+| Phase G／G2／Blend | 0.84／−0.25／0.58 | 網頁的散射異向性【提案：光線最後由導演調】 |
+| 多重散射八度 | 2 | UE 最多 2；網頁是 8 |
+| Ray March Volume Shadow | 開 | 雲的自身陰影用 ray march |
+| Ground Contribution | 開 | 網頁有開 GROUND_BOUNCE |
+
+**MPC 裡有、但這個著色器沒用到的參數**：
+
+- `CloudStratiform`、`CloudShear`：網頁沒有這些效果。我沒有自己發明實作，要做請導演決定。現在改它們不會有任何變化。
+- `CloudSkyLight`、`CloudSkyGrey`、`CloudGroundBounce`、`CloudPowder`、`CloudExposure`：屬於光照，UE 的光照不走這個著色器。
+- 網頁 mood 的 `altShift` 永遠是 1，所以沒有開成參數，HLSL 裡固定 `AltShift = 1`。
+
+## 3. UE 體積雲的事實（查 Epic 文件，2026-12）
+
+- 雲材質的 Material Domain 是 **Volume**。輸出用 Extinction、Albedo、Emissive、Ambient Occlusion，另加 **Volumetric Advanced Material Output** 節點。這個節點提供的設定有：
+  - Phase G／G2／Blend；
+  - Multi-Scattering Contribution／Occlusion／Eccentricity；
+  - Conservative Density；
+  - Ground Contribution、Gray Scale Material、Ray March Volume Shadow；
+  - 多重散射近似八度數（0–2）。
+  - 來源：https://dev.epicgames.com/documentation/unreal-engine/volumetric-cloud-material-in-unreal-engine?lang=en-US
+- **Conservative Density** 的 x > 0 才會算主材質，否則跳過這個取樣點。算出的值可以在主材質裡用 **Volumetric Advanced Material Input** 讀回。
+  - 文件寫法不一致：屬性頁寫 Vector4，元件頁寫 Vector3。所以讀回的格式未實測。我們的 w（高積雲＋卷雲）若讀不回來，要改成重算。
+- 元件的 **Layer Bottom Altitude**、**Layer Height**、**Tracing Max Distance** 都以 km 為單位。
+  - **Planet Radius** 只在關卡裡沒有 SkyAtmosphere 時才有用。
+  - **View Sample Count Scale** 受 `r.VolumetricCloud.ViewRaySampleMaxCount` 限制。相關 cvar 還有 `r.VolumetricCloud.SampleMinCount`、`r.VolumetricCloud.DistanceToSampleMaxCount`。
+  - 來源：
+    - https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-properties-in-unreal-engine
+    - https://dev.epicgames.com/documentation/unreal-engine/volumetric-cloud-component-in-unreal-engine?lang=en-US
+- 手機（Mobile）不支援 Volumetric Cloud。手機版目前暫停，不影響。
+- 平行光的 **Atmosphere Sun Light Index**：0 是太陽、1 是月亮。
+- SkyLight 的 **Real Time Capture** 會把擷取分散到 9 格做。
+- Python 的 **VolumeTexture** 有這些屬性：`source2d_texture`、`source2d_tile_size_x/y`、`compression_settings`、`srgb`、`mip_gen_settings`。
+  - 用 2D 切片圖建體積貼圖時，切片排列是先往右、再往下。
+  - `VolumeTextureFactory` 在 C++ 裡有 `InitialTexture`，但 Python 沒有開放，所以先建空的體積貼圖，再設 `source2d_texture`。
+  - 來源：
+    - https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/VolumeTexture
+    - https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/VolumeTextureFactory
+    - https://dev.epicgames.com/documentation/unreal-engine/API/Editor/UnrealEd/UVolumeTextureFactory
+    - https://docs.unrealengine.com/4.27/en-US/RenderingAndGraphics/Textures/VolumeTextures/VolumeTextureReference
+
+### 平面世界與 UE 的球殼
+
+UE 的雲層是繞著星球的球殼，我們的高度卻用平面的世界 Z。水平距離 d 處、平面高度 h 的點，在球殼裡的高度是 **h + d²/2R**。所以雲層頂要多留 d²/2R，遠處的雲頂才不會被切掉：
+
+| d | 餘裕 |
+|---|---|
+| 100 km | 0.8 km |
+| 200 km | 3.1 km |
+| 300 km | 7.1 km |
+
+- `build_weather_content.py` 先用 200 km 的餘裕【提案】。
+- **要和 C++ 對齊**：導演程式 `CloudLayerExtent`（AzrWeatherParams.cpp）現在每格寫的是「雲頂 + 300 m」，沒有加這個餘裕。實際跑起來會蓋掉這裡的值，遠處的卷雲和塔頂會被切掉。建議那邊也加上 `d_max²/(2·6360 km)`。
+
+## 4. 怎麼跑
+
+### 4.1 轉貼圖（任何有 Python＋numpy＋Pillow 的電腦）
+
+```
+python -I tools/ue/convert_cloud_textures.py D:/azr_store/ue_import/clouds [<takram assets 資料夾>]
+```
+
+- takram 的 assets 資料夾預設是 `node_modules/@takram/three-clouds/assets`。
+- 輸出（不放進 repo）：
+
+| 檔案 | 內容 |
+|---|---|
+| `T_AzrCloudShape_Atlas.png` | 2048×1024 L8：128 張 128² 切片，16 欄 × 8 列；切片 z 在第 z%16 欄、第 z//16 列 |
+| `T_AzrCloudShapeDetail_Atlas.png` | 256×128：32 張 32² 切片，8×4 |
+| `T_AzrCloudWeather.tga` | 512² RGBA。用 TGA 是因為原始 PNG 有 836 個 alpha=0 的像素，匯入 PNG 時 UE 可能把這些像素的 RGB 填掉 |
+| `T_AzrCloudTurbulence.tga` | 128² |
+| `cloud_textures.json` | 尺寸、切片、sha256 |
+
+- 轉完會自己倒轉比對：切片圖還原成體積後，和原始 .bin 逐位元相同。
+
+### 4.2 數值比對（Linux／任何有 g++ 的電腦，不需要 UE）
+
+```
+python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
+```
+
+- 從 `VolumetricSky.ts` 和 takram 的 `clouds.glsl` 自動組出網頁版實際用的 GLSL，再和 `AzrCloud.ush` 一起翻成 C++，用同一份貼圖跑。
+- 網頁版的貼圖讀原始檔，UE 版讀轉換後的檔。
+- 比對範圍：
+  - 81×81 根柱子，範圍 ±60 km；
+  - 每 150 m 一層，0 到 16 km；
+  - 5 種距離（mip）；
+  - 7 種天氣：clear_cumulus、clear_towering、clear_fair、clear_isolated、cloudy、storm、clear_wind。
+- `--images` 會輸出東西向剖面圖：網頁｜UE｜差×1000。
+- 改了 `AzrCloud.ush` 或網頁的雲，都要重跑這個比對。
+
+### 4.3 建 UE 資產（ROG）
+
+```
+"C:\Users\sugas\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" ^
+  D:\GitHub\AzureRequiem\ue\AzureRequiem.uproject -run=pythonscript ^
+  -script="D:/GitHub/AzureRequiem/ue/Scripts/build_weather_content.py"
+```
+
+- 貼圖不在 `D:/azr_store/ue_import/clouds` 時，先設 `AZR_CLOUD_TEX_DIR`。
+- 需要先編譯 AzrWeather 和 AzrWeatherShaders 模組：
+  - 沒有 AzrWeatherShaders，`/Project/AzrWeather/AzrCloud.ush` 找不到。
+  - 沒有 AzrWeather，關卡裡不會放 AzrWeatherDirector。
+- 之後再跑 `build_ground_content.py`，海面和島嶼會放進 WeatherLab。
+- 腳本可以重跑：
+  - MPC 只補缺的參數；
+  - 材質圖整張重建；
+  - 關卡裡已有的東西不會重複放。
+- 最後會列出所有【失敗】的項目。
+- 腳本會改 `ue/Config/DefaultEngine.ini` 的 `EditorStartupMap`／`GameDefaultMap`，這兩項是原始碼，要 commit。
+
+## 5. 比對結果（2026-12-22，雲端 Linux，CPU，float32）
+
+| 天氣 | 比對點（雲層內） | 有雲 | 消光最大差 | 不符點 |
+|---|---|---|---|---|
+| clear_cumulus | 約 59 萬 | 6.1% | 0 | 0 |
+| clear_towering | 約 59 萬 | 8.5% | 0 | 0 |
+| clear_fair | 約 59 萬 | 2.4% | 0 | 0 |
+| clear_isolated | 約 59 萬 | 0.5% | 0 | 0 |
+| cloudy | 約 59 萬 | 9.8% | 1.13e-6（ft↔m 換算的進位，容許 1e-5） | 0 |
+| storm | 約 59 萬 | 23.2% | 0 | 0 |
+| clear_wind | 約 59 萬 | 6.3% | 0 | 0 |
+
+- 三層的粗密度、這朵雲的高度比例都相同。
+- 保守密度讀回和整個重算的結果相同，跳過判斷的不一致是 0 點，雲層外的值都是 0。
+- 雲底和雲頂的百分位，網頁和 UE 完全相同。例如 clear_cumulus：
+  - 雲底 10/50/90% 是 6519／10456／16362 ft；
+  - 雲頂最高 38999 ft。
+- `AzrCloud_ApplyWind` 在風 0、種子 0 時和網頁版相同（差 0），沒有 NaN。
+- 天氣圖 UV 常數和網頁 `setFlatUv` 相同（差 0）。
+
+**這只證明「同樣的數學」。** GPU 的貼圖過濾精度（UE 的雙線性過濾可能只有 8 位元小數）、UE 的取樣步長和光照，都沒有驗到。
+
+**網頁版本來就有的缺陷（照樣搬過來，沒有修）**：storm 的剖面在天氣圖的格子邊界（約每 20 km）有垂直的直線切口；clear_cumulus 也有一朵雲的側面是垂直的。要不要修、怎麼修，請導演決定。修了外觀就會和網頁不同，屬於「變好」的那種改動。
+
+## 6. 未實測與不確定的 UE API
+
+整個 UE 部分都**未實測**：沒有編譯、沒有開過編輯器、沒有看過畫面。不確定的地方：
+
+1. Extinction 的單位。我假設是 1/m，和網頁一樣，所以留了 `CLOUD_EXTINCTION_SCALE`。
+2. Volume domain 的 Blend Mode 用 Additive（引擎範例雲材質是這樣），以及 Extinction 對應 `MP_SUBSURFACE_COLOR`、Albedo 對應 `MP_BASE_COLOR`。
+3. Custom 節點接貼圖物件時，HLSL 裡是 `Texture3D 名稱` 加上 `名稱Sampler`。
+4. 切片圖排成體積的順序（z%欄、z//欄），以及 `set_editor_property` 是否會觸發 `UpdateSourceFromSourceTexture`。不會的話，體積貼圖是空的。
+5. 兩個 Python 類別名稱 `MaterialExpressionVolumetricAdvancedMaterialOutput`／`...Input`，以及它們的接腳名稱（`ConservativeDensity`）和屬性名稱（`const_phase_g` 等）。找不到時腳本會印【失敗】，並退回「不讀回、重算」的做法。
+6. Conservative Density 讀回的是 Vector3 還是 Vector4（見第 3 節）。
+7. 在 Large World Coordinates 下，WorldPosition 和 CameraPositionWS 送進 Custom 節點時的精度。我們的範圍 ±數百 km 換成 cm 在 float 的範圍內，但遠處的精度未實測。
+8. TGA 匯入後的壓縮格式（TC_VectorDisplacementmap = BGRA8 不失真）、灰階切片圖用 TC_Grayscale（G8），以及 never_stream 是否生效。
+9. 腳本裡的 `EditorLoadingAndSavingUtils.new_blank_map`／`save_map`、各元件屬性名稱：
+   - `atmosphere_sun_light_index`
+   - `cast_cloud_shadows`
+   - `real_time_capture`
+   - `volumetric_fog`
+   - `layer_height`
+   - `tracing_max_distance`
+   - `tracing_start_max_distance`
+   - `unbound`
+10. 導演程式（AzrWeatherDirector）每格寫入雲層高度、太陽方向等，會蓋掉腳本給的初始值。兩邊的實際互動未實測。
+11. 冷開時的著色器編譯時間。Custom 節點的 HLSL 不短，雲材質第一次編譯可能要幾十秒。
+
+## 7. 風險
+
+- **效能**：
+  - 每個取樣點大約讀 30 次天氣圖（h2 的雲塔、breakup、低積雲都要讀），還有 3D 形狀、細節和亂流圖。
+  - 讀不回保守密度時，天氣要算兩次。
+  - 網頁的 300 km 追蹤距離放到 UE，取樣數可能不夠或太貴，要在 ROG 上量。
+  - 量效能要照 CLAUDE.md 第 3 節（獨占、全螢幕）。
+- **條紋（banding）**：UE 的取樣步長和抖動跟網頁不同，雲邊可能出現層狀條紋。要調的是 `View Sample Count Scale`、`r.VolumetricCloud.*`，不改密度。
+- **球殼切雲**：見第 3 節。導演程式沒加餘裕前，遠處的卷雲和塔頂會被切平。
+- **畫質可能比網頁差的地方**：
+  - 多重散射八度 2 對上網頁的 8，雲的亮部可能比較暗、比較平。
+  - 雲邊在低精度過濾下可能出現階梯。
+  - 這兩項都要在 ROG 上和網頁版並排看。違反「不能變差」時，要先回報導演。
+- **天氣圖格子的直線切口**：網頁原本就有，見第 5 節。

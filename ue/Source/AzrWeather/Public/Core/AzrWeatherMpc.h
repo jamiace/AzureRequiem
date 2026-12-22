@@ -1,0 +1,43 @@
+// MPC_AzrWeather（/Game/AzrWeather/MPC_AzrWeather）的參數名稱清單（純 C++；UE 那邊的 FName 在 AzrWeatherParamNames.h）。
+//   純量 = 總表裡帶 FM 旗標的參數（名稱＝識別名、值＝面板上的值、單位照總表）＋下面這些由導演程式每格算出來的值。
+//   向量 = 下面的 AZR_MPC_VECTORS。
+//   ue/Config/AzrWeather_MPC.json 是這份清單的檔案版（給 ue/Scripts 建 MPC 資產用；tools/ue/weather_params_test.cpp 檢查兩邊一致，
+//   不一致就印出新內容：weather_params_test --dump-mpc > ue/Config/AzrWeather_MPC.json）。
+#pragma once
+#include <string>
+#include <vector>
+
+// clang-format off
+/** 導演程式算出來的純量：X(名稱, 預設值, "說明")（預設值給建 MPC 資產用） */
+#define AZR_MPC_DERIVED_SCALARS(X) \
+  X(CloudLayerBottomKm, 0.15, "UE 雲層下界（km，海平面起算）＝CloudLayerExtent") \
+  X(CloudLayerHeightKm, 15.85, "UE 雲層厚度（km）") \
+  X(CloudTimeSec, 0, "雲的演變時鐘（秒；乘過 CloudEvolution，自動截圖時固定）") \
+  X(CloudWindOffsetXM, 0, "風把天氣圖吹走的累積位移 X（m，UE +X＝北）") \
+  X(CloudWindOffsetYM, 0, "風把天氣圖吹走的累積位移 Y（m，UE +Y＝東）") \
+  X(CloudWindSpeedMS, 10.29, "風速（m/s）") \
+  X(SunElevationDeg, 60, "太陽仰角（度，含折射）") \
+  X(SunAzimuthDeg, 180, "太陽方位角（度，0＝北、90＝東）") \
+  X(MoonElevationDeg, -30, "月亮仰角（度，站心、含折射）") \
+  X(MoonAzimuthDeg, 0, "月亮方位角（度）") \
+  X(MoonIllumination, 0, "月亮受光比例 0～1") \
+  X(SkyNight, 0, "夜晚程度 0（白天）～1（太陽在地平線下 12° 以下）") \
+  X(SkyWeatherBlend, 1, "天氣轉換進度 0～1（沒有轉換時 1）")
+/** 向量：X(名稱, "說明") */
+#define AZR_MPC_VECTORS(X) \
+  X(SunDirection, "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）") \
+  X(MoonDirection, "指向月亮的單位向量，W＝受光比例") \
+  X(CloudWindDirection, "風往哪裡吹的水平單位向量 (X, Y)，Z＝風速 m/s，W＝0") \
+  X(OceanDeepColor, "深水顏色 (OceanDeepR, OceanDeepG, OceanDeepB, 1)")
+// clang-format on
+
+namespace azrw {
+
+struct MpcEntry { std::string name; std::string note; double def = 0; };
+/** 全部純量（先總表 FM 參數、再算出來的） */
+std::vector<MpcEntry> MpcScalars();
+std::vector<MpcEntry> MpcVectors();
+/** ue/Config/AzrWeather_MPC.json 的內容（含每個純量的預設值） */
+std::string MpcManifestJson();
+
+}  // namespace azrw

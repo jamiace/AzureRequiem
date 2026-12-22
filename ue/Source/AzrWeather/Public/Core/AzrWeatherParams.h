@@ -1,0 +1,139 @@
+// AzrWeather 參數組（純 C++，不依賴 UE；雲端 g++ 測過，見 tools/ue/weather_params_test.cpp）
+//   - Params：全部參數（AzrWeatherParamTable.h 的總表），預設值、夾範圍、兩組之間的內插（換天氣、A/B）
+//   - JSON 存讀（Saved/AzrWeatherPresets/*.json；格式見 ToJson 的註解）
+//   - 內建天氣預設（晴／多雲／陰／雨／雷雨／霧）與網頁版的 11 種晴天樣貌
+//   - 時間流動（含跨日、跨月、閏年）、天氣平滑轉換（WeatherBlender）、UE 雲層上下界的計算
+#pragma once
+#include <string>
+#include <vector>
+
+#include "Core/AzrSunMoon.h"
+#include "Core/AzrWeatherParamTable.h"
+
+namespace azrw {
+
+enum class ECat : unsigned char { Time, Light, ColorTemp, Fill, Atmos, Fog, Cloud, CloudHigh, CloudWind, CloudQuality, Weather, Ocean, Post, Count };
+enum class EKind : unsigned char { Float, Int, Bool, Enum, Angle };
+/** 旗標（見 AzrWeatherParamTable.h） */
+enum : unsigned { FW = 1u, FM = 2u, FP = 4u };
+
+enum class P : int {
+#define AZRW_X_ENUM(Id, Cat, Kind, Flags, Min, Max, Def, Step, Label, Unit, Web) Id,
+  AZR_WEATHER_PARAMS(AZRW_X_ENUM)
+#undef AZRW_X_ENUM
+  Count
+};
+constexpr int kParamCount = static_cast<int>(P::Count);
+
+struct ParamDesc {
+  const char* key;      // 識別名（JSON 鍵、MPC 名稱）
+  ECat cat;
+  EKind kind;
+  unsigned flags;
+  double minV, maxV, def, step;
+  const char* label;    // 中文標籤（UTF-8）
+  const char* unit;
+  const char* web;      // 網頁版對應
+};
+
+const ParamDesc& Desc(P p);
+const ParamDesc& DescAt(int i);
+/** 用識別名找；找不到回傳 -1 */
+int FindParam(const std::string& key);
+const char* CategoryLabel(ECat c);
+/** Enum 參數的選項名稱（UTF-8）；不是 Enum 的回傳空 */
+std::vector<const char*> EnumLabels(P p);
+
+/** 天氣種類（WeatherType 的值） */
+enum class EWeather : int { Clear = 0, Cloudy, Overcast, Rain, Thunderstorm, Fog, Count };
+const char* WeatherKey(int type);      // "clear"、"cloudy"、"overcast"、"rain"、"thunderstorm"、"fog"
+const char* WeatherLabel(int type);    // 晴、多雲、陰、雨、雷雨、霧
+
+/** 單一參數夾到合法範圍（整數類四捨五入、角度循環到 [0,360)） */
+double ClampParam(P p, double v);
+
+struct Params {
+  double v[kParamCount];
+  Params();      // 全部預設值
+  double& operator[](P p) { return v[static_cast<int>(p)]; }
+  double operator[](P p) const { return v[static_cast<int>(p)]; }
+  int I(P p) const { return static_cast<int>(v[static_cast<int>(p)] + (v[static_cast<int>(p)] >= 0 ? 0.5 : -0.5)); }
+  bool B(P p) const { return v[static_cast<int>(p)] >= 0.5; }
+  void Set(P p, double x) { v[static_cast<int>(p)] = ClampParam(p, x); }
+  void ClampAll();
+  bool operator==(const Params& o) const;
+  bool operator!=(const Params& o) const { return !(*this == o); }
+};
+
+/**
+ * 兩組之間內插（t 0～1，不在這裡做緩動）。onlyFlags≠0 時只內插有這些旗標的參數，其餘取 b。
+ *   連續值線性；角度走最短弧；整數、開關、選項在 t ≥ 0.5 時換成 b。
+ */
+Params Lerp(const Params& a, const Params& b, double t, unsigned onlyFlags = 0);
+/** 把 src 裡帶有 flags 旗標的參數抄到 dst */
+void CopyFlagged(Params& dst, const Params& src, unsigned flags);
+/** 把 src 某一分類抄到 dst */
+void CopyCategory(Params& dst, const Params& src, ECat c);
+/** 平滑緩動 3t²−2t³（和網頁 AtmosphereCycle.ease 相同） */
+double Ease(double t);
+
+/**
+ * 存成 JSON：
+ *   { "format": "AzrWeatherPreset", "version": 1, "name": "<名稱>", "params": { "<識別名>": 數值, ... } }
+ *   params 照總表順序、全部寫出；開關寫 0／1、整數寫整數。
+ */
+std::string ToJson(const Params& p, const std::string& name);
+struct JsonLoadResult {
+  bool ok = false;
+  std::string error;                  // ok=false 時的原因
+  std::vector<std::string> warnings;  // 不認得的鍵、不是數字、超出範圍被夾
+  std::string name;
+  int applied = 0;                    // 實際套用的參數數
+};
+/** 讀 JSON 套到 inout：檔案沒寫到的參數保留 inout 原值；也接受直接是 { "<識別名>": 數值 } 的物件 */
+JsonLoadResult FromJson(const std::string& text, Params& inout);
+
+/** 內建預設的鍵：6 種天氣（WeatherKey）＋網頁的 11 種晴天樣貌（"mood_<key>"，例如 mood_towering） */
+std::vector<std::string> BuiltinPresetKeys();
+/** 內建預設：從預設值開始、改天氣相關欄位；找不到回傳 false */
+bool BuiltinPreset(const std::string& key, Params& out);
+/** 內建預設的中文名稱 */
+std::string BuiltinPresetLabel(const std::string& key);
+/** 把某種天氣的天氣欄位（FW）套到 p，並設 WeatherType；時間、地點、品質、調色不動 */
+void ApplyWeatherType(Params& p, int type);
+
+/** 時間流動：依 TimeRate（遊戲秒／現實秒）前進 realSeconds，跨午夜會換日、換月、換年（含閏年） */
+void AdvanceClock(Params& p, double realSeconds);
+int DaysInMonth(int year, int month);
+SkyTime ToSkyTime(const Params& p);
+GeoPos ToGeo(const Params& p);
+
+/**
+ * 天氣平滑轉換：Begin(目前畫面上的參數, 秒數) 之後，Applied(目標) 回傳「天氣欄位從起點緩動到目標、其他欄位直接用目標」。
+ *   轉換中目標還可以繼續改（面板拖滑桿），畫面會平順地追上去。秒數 ≤ 0 直接跳到目標。
+ */
+class WeatherBlender {
+public:
+  void Begin(const Params& fromApplied, double durationSec);
+  void Tick(double dt);
+  bool Active() const { return active_; }
+  double Progress() const;      // 0～1（已緩動前）
+  Params Applied(const Params& target) const;
+  void Cancel() { active_ = false; }
+
+private:
+  Params from_;
+  double t_ = 0, dur_ = 0;
+  bool active_ = false;
+};
+
+/**
+ * UE Volumetric Cloud 只有一層：下界＝最低雲底（雲最低、一般雲底取低者）再往下 1,500 m（至少 150 m）——網頁 cloudLowerEdge 的做法，
+ *   雲底漸變整段都在層內、不會被切平；上界＝雲塔、高積雲頂、卷雲頂（量 > 0 才算）取最高，再加 300 m 餘裕【提案】。單位 km。
+ */
+struct CloudLayerKm { double bottomKm = 0, heightKm = 0; };
+CloudLayerKm CloudLayerExtent(const Params& p);
+
+constexpr double kFt = 0.3048;      // 1 ft＝0.3048 m
+
+}  // namespace azrw

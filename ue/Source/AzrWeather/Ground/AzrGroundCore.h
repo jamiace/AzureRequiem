@@ -1,0 +1,163 @@
+// 天氣實驗室的地面參考（海＋第一關一座島）：純 C++17，不依賴 UE（雲端用 g++ 測，見 tools/ue/ground_test.cpp）
+//
+//   1. 高度圖解碼與取樣：AzureRequiem 模組 Sim/AzrTerrain.cpp 的「最小複本」（只有第一關島嶼的解碼、sampleIsland、
+//      terrainHeightSigned、visualHeight）。為什麼複製而不直接連結 AzrTerrain.cpp：
+//        - AzrTerrain.cpp 會拉進 AzrSimData／AzrJson／AzrSimMath，而且裡面用 throw（UE 模組預設關閉例外）；
+//        - 兩個模組各編一份同名的 azr::sim 函式，遊戲打包成單一執行檔（monolithic）時會重複定義、連結失敗；
+//        - 這裡的版本放在 azr::ground 命名空間，運算順序逐行照原版，tools/ue/ground_test.cpp 把兩份編在一起逐點比對（要求逐位元相同）。
+//      島嶼高度圖索引（n、b、off、peak、z0）直接 include 原版的 AzrIslandData.generated.h（只有 inline 資料，沒有連結問題）；
+//      島嶼位置（x、z、r）在原版是 AzrTerrain.cpp 裡的私有表，這裡複製一份，測試會跟原版的 ISLANDS() 比對。
+//   2. 島嶼網格：分塊（tile）＋每塊多層精細度（LOD），每層都預先建好；換層只切換顯示，不重建（遊戲中不會「第一次出現才建立」）。
+//      每塊的每一層記錄「跟最細那層比的最大高度誤差」，執行時依螢幕上的誤差（像素）選層；塊與塊之間用裙邊（skirt）蓋住接縫。
+//   3. 海面網格：以鏡頭為中心的平面（不用球面）。中間一塊等距方格（有浪的位移），外圈格距等比放大、一路鋪到很遠。
+//   4. 海浪表：跟 ue/Shaders/AzrOcean.ush 同一份數字（測試會讀 .ush 逐項比對）。
+//
+// 座標：網頁版 x 東、y 上、z 南（公尺）→ UE X 北(-z)、Y 東(x)、Z 上（公分）。網格頂點一律輸出 UE 座標（公分，相對島中心）。
+// 三角形繞向：UE 的正面是「從正面看，(b-a)×(c-a) 跟法線反向」（引擎 UKismetProceduralMeshLibrary::GenerateBoxMesh 的 +Z 面：
+//   頂點 (-1,1)、(1,1)、(-1,-1) 為一個正面三角形，叉積 z = -4）。這裡全部照這個規則，測試逐一檢查；萬一實機相反，演員上有 bFlipWinding。
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace azr {
+namespace ground {
+
+// ------------------------------------------------------------------ 常數（照 Sim/AzrTerrain.h）
+constexpr double kIslandExtent = 1.75;   // ISLAND_EXTENT：高度圖涵蓋 [-r×1.75, r×1.75]
+constexpr double kSeaFloor = -60;        // SEA_FLOOR：高度圖範圍外的海底深度（公尺）
+constexpr double kMToCm = 100.0;
+
+/** 第一關的一座島：位置（網頁版世界座標，公尺）＋高度圖索引 */
+struct IslandInfo {
+  std::string name;
+  double x, z, r, peak;   // 中心、半徑、最高點（= 網頁版 Island.h）
+  int n; double b; int off; double z0;   // 高度圖：n×n 格、涵蓋中心 ±b 公尺、從第 off 個 uint16 開始、高度 = 值×0.1 + z0
+};
+/** 第一關（D01）七座島，順序與網頁版 ISLANDS 相同（0 = El Hierro，最大） */
+const std::vector<IslandInfo>& D01Islands();
+/** 半徑最大的那座島的索引（El Hierro = 0） */
+int LargestIsland();
+
+/** 解碼後的第一關高度圖（islands.bin：uint16 小端序） */
+class Heightfield {
+ public:
+  /** 讀入 islands.bin 的全部位元組。太小回傳 false 並寫 err */
+  bool Load(const uint8_t* bytes, size_t size, std::string* err = nullptr);
+  bool Loaded() const { return !hm_.empty(); }
+  static size_t BytesNeeded();
+  int Count() const { return int(D01Islands().size()); }
+  /** 第 i 座島、相對島中心 (dx, dz) 的高度（含海面下）：原版 sampleIsland */
+  double SampleIsland(int i, double dx, double dz) const;
+  /** 世界座標 (x, z) 含海面下的高度：onlyIsland < 0 → 原版 terrainHeightSigned（所有島取最大）；否則只看那一座島 */
+  double SignedHeight(double x, double z, int onlyIsland = -1) const;
+  /** 原版 visualHeight：畫面上的地表高度（陸地抬高 14 m、海面下用較陡的坡接下去） */
+  static double VisualHeight(double h);
+ private:
+  std::vector<std::vector<float>> hm_;
+};
+
+// ------------------------------------------------------------------ 島嶼網格
+struct TerrainBuildParams {
+  int island = 0;            // 哪一座島（D01Islands 的索引）
+  bool allIslands = false;   // true：取樣時所有島取最大（原版 terrainHeightSigned，範圍邊緣可能切到鄰島）；false：只取這一座【提案】
+  int subdiv = 2;            // 每個高度圖格子再切幾份（2 → 約 27 m 格距；網頁版約 46 m）【提案】
+  int tileCells = 128;       // 一塊幾格（2 的次方；128 格 × 27 m ≈ 3.5 km）【提案】
+  double skirtMarginM = 2;   // 裙邊在誤差之外多垂下的公尺數【提案】
+};
+
+/** 一塊的一層精細度：頂點（UE 座標，公分，相對島中心）、法線、切線（沿 +X）、顏色（sRGB 位元組 RGBA）、索引 */
+struct LodMesh {
+  int step = 1;                          // 這一層每格跨幾個最細格
+  std::vector<float> pos, nrm, tan;      // 每頂點 3 個 float
+  std::vector<uint8_t> rgba;             // 每頂點 4 個位元組（sRGB 編碼；材質裡轉回線性）
+  std::vector<uint32_t> idx;
+  uint32_t skirtFirstVertex = 0, skirtFirstIndex = 0;   // 從這裡開始是裙邊
+  double maxErrM = 0;                    // 跟最細那層比的最大高度差（整塊）
+  double edgeErrM = 0;                   // 只算四條邊上的最大高度差
+  double skirtM = 0;                     // 裙邊垂下幾公尺
+};
+struct Tile {
+  int tx = 0, tz = 0;            // 第幾塊（tx 往東、tz 往南）
+  int c0x = 0, c1x = 0, c0z = 0, c1z = 0;   // 涵蓋的最細格線範圍（含）
+  float bmin[3] = {0, 0, 0}, bmax[3] = {0, 0, 0};   // 範圍（UE 座標，公分，相對島中心；含裙邊）
+  std::vector<LodMesh> lods;
+};
+struct TerrainMesh {
+  int island = 0;
+  double centerX = 0, centerZ = 0;   // 島中心（網頁版世界座標，公尺）
+  double halfM = 0;                  // 網格涵蓋中心 ±halfM 公尺（= 高度圖的 b）
+  int cells = 0;                     // 每邊最細格數
+  int tilesPerSide = 0;
+  std::vector<Tile> tiles;           // tiles[tz * tilesPerSide + tx]
+  /** 第 i 條格線的網頁版世界座標（公尺）。頂點高度就是在這些點取樣 */
+  double WorldX(int i) const;
+  double WorldZ(int j) const;
+  size_t TotalVertices() const;
+  size_t TotalTriangles() const;
+};
+TerrainMesh BuildTerrain(const Heightfield& hf, const TerrainBuildParams& p);
+
+/** 依螢幕誤差選精細度：選「誤差投影到螢幕 ≤ maxPx 像素」的最粗那層（由細往粗找，遇到第一層不合格就停）。
+ *  往粗換要更嚴格（≤ maxPx × hysteresis）才換，避免在門檻附近來回跳；往細換立刻換（畫質優先）。
+ *  distM：鏡頭到這一塊範圍的距離（公尺）；pixelsPerRadian：(畫面寬/2) / tan(水平視角/2) */
+int SelectLod(const std::vector<double>& lodErrM, double distM, double pixelsPerRadian, double maxPx, int current, double hysteresis);
+/** 點到軸對齊方塊的距離（同單位） */
+double DistanceToBox(const float bmin[3], const float bmax[3], double px, double py, double pz);
+
+// ------------------------------------------------------------------ 海面網格
+struct OceanGridParams {
+  double innerHalfM = 1600;   // 中間等距方格的半邊長（公尺）【提案】
+  double stepM = 8;           // 中間方格的格距（公尺）；海面跟著鏡頭移動時以這個距離對齊【提案】
+  double growth = 1.08;       // 外圈每格比前一格大幾倍【提案】
+  double outerHalfM = 1.0e7;  // 一路鋪到 ±10,000 km（50,000 ft 高空看，海面邊緣在地平線下約 0.09°）【提案】
+};
+/** 一個軸上的格線座標（公尺，由小到大，對稱，包含 0） */
+std::vector<double> OceanAxis(const OceanGridParams& p);
+struct OceanMesh { std::vector<float> pos; std::vector<uint32_t> idx; int nx = 0; };   // pos：UE 座標（公分）
+OceanMesh BuildOcean(const OceanGridParams& p);
+/** 海面跟著鏡頭：對齊到 step 的倍數（公分進、公分出），中間方格的頂點在世界上固定，浪不會跟著鏡頭「游動」 */
+double SnapToStep(double vCm, double stepCm);
+/** 海平面網格的原點：鏡頭所在、邊長 quantumCm 的格子的角（公分）。著色器用「世界座標 − 原點」畫格線（精度夠，且原點晚一幀也不會讓線條移動）。
+ *  quantumCm 要是細線、粗線間距的公倍數，線才會落在世界座標的整數倍上（見 GridQuantumCm） */
+double GridOrigin(double vCm, double quantumCm = 1.0e6);
+/** 細線、粗線間距（km，面板 0.1 km 一格）的最小公倍數（公分）；太大（> 1,000 km）時退回 1,000 km（線仍連續，只在原點換格時跳一次） */
+double GridQuantumCm(double fineKm, double coarseKm);
+
+// ------------------------------------------------------------------ 海浪（與 ue/Shaders/AzrOcean.ush 同一份表）
+constexpr int kSwellCount = 14;
+constexpr int kRippleCount = 16;
+/** 長浪：網頁版 WorldView.ts 41.25 版的 14 道浪。波長（公尺，最長 263 → 依 OceanSwellLength 等比縮放）、
+ *  方向（相對順風方向的角度，度；由網頁版的方向向量換算：網頁版主方向往東 = 順風方位 90°）、相位（弧度） */
+extern const double kSwellWebL[kSwellCount];
+extern const double kSwellDirDeg[kSwellCount];
+extern const double kSwellPhase[kSwellCount];
+/** 短波紋（只影響法線與粗糙度）：波長 10 m → 0.5 m 等比、方向在順風 ±65° 內以黃金比例分散、相位 */
+extern const double kRippleL[kRippleCount];
+extern const double kRippleDirDeg[kRippleCount];
+extern const double kRipplePhase[kRippleCount];
+
+struct OceanWaveParams {
+  double hs = 1.0;            // 示性波高 Hs（公尺）＝ MPC OceanWaveHeightM
+  double swellLength = 263;   // 最長的浪的波長（公尺）＝ OceanWaveLengthM（網頁版 263）
+  double windFromDeg = 270;   // 浪從哪個方位來（度，北 0、東 90，順時針）＝ OceanWaveDir
+  double windSpeed = 7;       // 風速（m/s）＝ CloudWindSpeedMS
+  double chop = 0.6;          // 浪峰尖銳度（Gerstner 的水平位移比例 0～2）＝ OceanChoppiness
+};
+/** sqrt(0.5 × Σ(L_i / L_max)²)：讓 4 × sqrt(Σ A²/2) = Hs 的正規化常數 */
+double SwellNorm();
+/** 第 i 道長浪的振幅（公尺）、波數 k（1/m）、角頻率（rad/s，深水 ω² = g k） */
+double SwellAmp(const OceanWaveParams& w, int i);
+double SwellK(const OceanWaveParams& w, int i);
+/** 實際使用的水平位移比例：chop 夾到 Σ Q k A ≤ 0.9（浪峰不會翻成迴圈） */
+double SwellChopEff(const OceanWaveParams& w);
+/** Cox–Munk（1954，乾淨海面）總斜率變異數：σ² = 0.003 + 0.00512 U */
+double CoxMunkSlopeVar(double windSpeed);
+/** 長浪全部看得到時的斜率變異數 Σ (kA)²/2 */
+double SwellSlopeVar(const OceanWaveParams& w);
+/** 海面某一點的位移（公尺；UE 軸：X 北、Y 東、Z 上；只有長浪、不含雜訊扭曲與浪群，跟著色器 AzrOcean_WPO 的主體相同） */
+void GerstnerDisplace(const OceanWaveParams& w, double xM, double yM, double t, double out[3]);
+
+} // namespace ground
+} // namespace azr

@@ -1,0 +1,97 @@
+// 天氣實驗室的參考島：開始時讀 islands.bin，建第一關的一座島（預設最大的 El Hierro），分塊＋多層精細度＋裙邊。
+//   網格的計算全在 AzrGroundCore（純 C++，雲端 g++ 測過）；這裡只把結果交給 UProceduralMeshComponent。
+//   選 UProceduralMeshComponent 而不是 UDynamicMeshComponent：
+//     - 它在模組清單裡已有（ProceduralMeshComponent），不必多加 GeometryFramework／GeometryCore；
+//     - 每個區段（section）可以單獨開關顯示，而且開關只送一個渲染執行緒命令（SetMeshSectionVisible），不重建、不重傳頂點 →
+//       全部精細度在讀取時建好、執行中只切換顯示（不會「第一次出現才建立」）；
+//     - 每塊一個元件 → 每塊有自己的範圍，視錐剔除照常運作。
+//   未實測：整批還沒在 ROG 編譯過。
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "AzrGroundCore.h"
+#include "AzrIslandActor.generated.h"
+
+class UProceduralMeshComponent;
+class UMaterialInterface;
+
+UCLASS(meta = (DisplayName = "Azr 參考島（第一關）"))
+class AZRWEATHER_API AAzrIslandActor : public AActor
+{
+	GENERATED_BODY()
+public:
+	AAzrIslandActor();
+
+	/** 高度圖資料檔（網頁版 assets/terrain/islands.bin）；相對路徑以專案資料夾為準 */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "高度圖檔"))
+	FString IslandsBinPath = TEXT("D:/azr_store/assets_source/terrain/islands.bin");
+
+	/** 第一關第幾座島（0 El Hierro、1 Faial、2 La Gomera、3 Fogo、4 Santorini、5 Tristan da Cunha、6 Nevis）；-1 = 最大的那座 */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "島嶼編號", ClampMin = "-1", ClampMax = "6"))
+	int32 IslandIndex = -1;
+
+	/** 取樣時所有島取最大（網頁版 terrainHeightSigned；範圍邊緣可能切到半座鄰島）。關閉 = 只取這一座【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "包含鄰島"))
+	bool bAllIslandsInBox = false;
+
+	/** 放在網頁版的世界位置（El Hierro 中心在網頁版 (-6000, -4000) m）：機位、網格線和網頁版對得上。關閉 = 放在演員所在位置【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "用網頁版位置"))
+	bool bUseWebWorldPosition = true;
+
+	/** 每個高度圖格子再切幾份（高度圖約 55 m 一格；2 → 約 27 m，網頁版約 46 m）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|網格", meta = (DisplayName = "細分", ClampMin = "1", ClampMax = "4"))
+	int32 Subdivide = 2;
+
+	/** 一塊幾格（2 的次方）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|網格", meta = (DisplayName = "每塊格數", ClampMin = "16", ClampMax = "512"))
+	int32 TileCells = 128;
+
+	/** 換粗一層的條件：跟最細層的高度差投影到螢幕上不超過幾像素（0.5 = 看不出差別）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|網格", meta = (DisplayName = "容許誤差（像素）", ClampMin = "0.05", ClampMax = "8"))
+	float MaxPixelError = 0.5f;
+
+	/** 往粗換要更嚴格（× 這個倍數）才換，避免在門檻上來回跳【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|網格", meta = (DisplayName = "遲滯", ClampMin = "0.1", ClampMax = "1"))
+	float LodHysteresis = 0.75f;
+
+	/** 三角形繞向相反（萬一實機上地面只看得到背面才打開；正常不用） */
+	UPROPERTY(EditAnywhere, Category = "Azr|網格", AdvancedDisplay, meta = (DisplayName = "反轉繞向"))
+	bool bFlipWinding = false;
+
+	/** 建碰撞（用最細層；空拍機不需要，預設關）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|網格", AdvancedDisplay, meta = (DisplayName = "建碰撞"))
+	bool bCreateCollision = false;
+
+	/** 地形材質（空白 = /Game/AzrWeather/Materials/M_AzrIslandTerrain） */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "材質"))
+	TObjectPtr<UMaterialInterface> TerrainMaterial;
+
+	/** 建好之後的統計（唯讀） */
+	UPROPERTY(VisibleInstanceOnly, Category = "Azr|島", meta = (DisplayName = "建置結果"))
+	FString BuildReport;
+
+	/** 重新讀檔、重建（會花幾百毫秒到一兩秒，未實測） */
+	UFUNCTION(BlueprintCallable, Category = "Azr|島")
+	bool RebuildIsland();
+
+	/** 這一點（UE 世界座標，公分）的地表高度（公分，含海面下；網頁版 visualHeight）。沒建好回傳 0 */
+	UFUNCTION(BlueprintPure, Category = "Azr|島")
+	float GroundHeightAt(const FVector& WorldCm) const;
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	struct FTileState { int32 Current = -1; TArray<double> LodErrM; FBox LocalBox; };
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> TileComponents;
+	TArray<FTileState> TileStates;
+	TSharedPtr<azr::ground::Heightfield> Heights;      // 解碼後的高度圖（GroundHeightAt 用）
+	int32 BuiltIsland = -1;
+	int32 SampleOnly = -1;
+	double CenterX = 0, CenterZ = 0;
+
+	void ClearTiles();
+	void UpdateLods(bool bForce);
+};

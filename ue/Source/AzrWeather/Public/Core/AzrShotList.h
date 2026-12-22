@@ -1,0 +1,53 @@
+// 自動截圖清單（命令列 -AzrShots=<清單檔路徑或 JSON>；純 C++ 解析，雲端 g++ 測過）
+//
+// 格式（物件或直接是陣列都可以）：
+// {
+//   "out_dir": "D:/azr_store/ue_shots/auto",      // 選填；命令列 -AzrShotDir= 優先；都沒有用預設 D:/azr_store/ue_shots/
+//   "settle_frames": 120, "settle_seconds": 4,     // 選填：每張至少等幾格、幾秒讓雲與光線穩定【提案】預設 120 格且 4 秒
+//   "res": [1920, 1080],                           // 選填：視窗解析度（r.SetRes）
+//   "shots": [
+//     { "name": "mid_down",                        // 檔名（只留英數、-、_；其他換成 _）
+//       "pos_ft": [0, 0, 10000],                   // [X 北, Y 東, 高度]，ft；也可以用 "pos_m"
+//       "yaw": 0, "pitch": -35,                    // 度；yaw＝羅盤方位（0 北、90 東），pitch 往下為負
+//       "time": 13.0,                              // 選填：當地時刻（小時）；沒寫就不改
+//       "date": [2026, 3, 20],                     // 選填
+//       "preset": "clear",                         // 選填：內建鍵（clear、cloudy、rain、mood_towering…）或 Saved/AzrWeatherPresets/<名>.json
+//       "cloud_time": 0,                           // 選填：雲的演變時鐘（秒），預設 0（每次拍的雲一樣）
+//       "settle_frames": 200 }                     // 選填：這張自己的等待格數
+//   ]
+// }
+// 特例："-AzrShots=bookmarks" ＝ 六個固定機位書籤各拍一張（晴、13:00）。
+#pragma once
+#include <string>
+#include <vector>
+
+namespace azrw {
+
+struct ShotSpec {
+  std::string name;
+  double posM[3] = {0, 0, 3048};
+  double yawDeg = 0, pitchDeg = 0;
+  double hour = -1;                  // < 0：不改
+  int date[3] = {0, 0, 0};           // 0：不改
+  std::string preset;                // 空：不改
+  double cloudTimeSec = 0;
+  int settleFrames = -1;             // < 0：用清單的
+};
+
+struct ShotList {
+  std::string outDir;                // 空：用預設
+  int settleFrames = 120;            // 【提案】
+  double settleSeconds = 4.0;        // 【提案】
+  int resX = 0, resY = 0;            // 0：不改
+  std::vector<ShotSpec> shots;
+  std::vector<std::string> warnings;
+};
+
+/** 解析；失敗回傳 false 與原因 */
+bool ParseShotList(const std::string& text, ShotList& out, std::string& err);
+/** 六個書籤各一張 */
+ShotList BookmarkShotList();
+/** 檔名安全化：英數、-、_ 以外換成 _；空字串變成 "shot" */
+std::string SafeShotName(const std::string& s);
+
+}  // namespace azrw

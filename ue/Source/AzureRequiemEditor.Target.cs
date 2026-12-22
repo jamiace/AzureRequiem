@@ -7,6 +7,6 @@ public class AzureRequiemEditorTarget : TargetRules
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-		ExtraModuleNames.Add("AzureRequiem");
+		ExtraModuleNames.AddRange(new string[] { "AzureRequiem", "AzrWeatherShaders", "AzrWeather" });
 	}
 }
