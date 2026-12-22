@@ -30,6 +30,13 @@ bool ReadVec(const json::Value* v, int n, double* out) {
   for (int i = 0; i < n; i++) { if (!v->arr[i].IsNumber()) return false; out[i] = v->arr[i].num; }
   return true;
 }
+/** {名稱: 數字} 物件；沒有這個欄位也算成功 */
+bool ReadNumbers(const json::Value* v, std::vector<std::pair<std::string, double>>& out) {
+  if (!v) return true;
+  if (!v->IsObject()) return false;
+  for (const auto& kv : v->obj) { if (!kv.second.IsNumber()) return false; out.emplace_back(kv.first, kv.second.num); }
+  return true;
+}
 }  // namespace
 
 bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
@@ -82,6 +89,10 @@ bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
       sp.fixedExposure = ExposureMode(v);
       if (sp.fixedExposure < 0) { err = where + "exposure 要是 \"fixed\" 或 \"auto\""; return false; }
     }
+    if (!ReadNumbers(s.Find("params"), sp.params) || !ReadNumbers(s.Find("cvars"), sp.cvars)) { err = where + "params／cvars 要是 {名稱: 數字}"; return false; }
+    if (const json::Value* v = s.Find("per_sample_transmittance")) { if (v->IsNumber()) sp.perSampleTransmittance = v->num != 0 ? 1 : 0; }
+    if (const json::Value* v = s.Find("seq_frames")) { if (v->IsNumber() && v->num >= 0) sp.seqFrames = static_cast<int>(v->num); }
+    if (const json::Value* v = s.Find("seq_speed")) { if (v->IsNumber()) sp.seqSpeed = v->num; }
     if (const json::Value* v = s.Find("settle_frames")) { if (v->IsNumber() && v->num >= 0) sp.settleFrames = static_cast<int>(v->num); }
     for (const ShotSpec& o : out.shots) {
       if (o.name == sp.name) { err = where + "名稱和前面重複：" + sp.name; return false; }

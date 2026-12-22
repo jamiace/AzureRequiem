@@ -25,7 +25,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	enum class EStage : uint8 { Start, Settle, WaitFile, FlySettle, Fly, FlyFlush, Done };
+	enum class EStage : uint8 { Start, Settle, WaitFile, Sequence, SequenceFlush, FlySettle, Fly, FlyFlush, Done };
 	void BeginShot();
 	void Finish();
 	/** 還在進行的著色器編譯工作數、PSO 預編譯數、想串流的貼圖數 */
@@ -36,6 +36,14 @@ private:
 	void TickFly(float DeltaSeconds);
 	void PlaceFly(double T);
 	AAzrDronePawn* FindDrone() const;
+	/** 還原上一張改過的參數與主控台變數，再套這一張的 */
+	void ApplyOverrides(const azrw::ShotSpec& S);
+	/** 算圖解析度與視窗大小分開：視窗留在 -WinX／-WinY／-ResX／-ResY 的位置，畫面以這個解析度算 */
+	void SetRenderSize(int32 X, int32 Y);
+	/** 下一次截圖改成 JPG，壓縮與寫檔在背景執行緒做（連續存圖用） */
+	void RequestJpg(const FString& Path);
+	void NextShot();
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	azrw::ShotList List;
 	FString OutDir;
@@ -58,4 +66,11 @@ private:
 	double FlyTime = 0;
 	double FlyLastReal = 0;
 	FString FlyCsv;
+
+	TMap<FString, FString> SavedCvars;      // 這一輪改過的主控台變數的原值
+	bool bParamsDirty = false;
+	int32 SeqFrame = 0;
+	double GpuMsSum = 0;
+	int32 GpuMsCount = 0;
+	FDelegateHandle JpgHandle;
 };

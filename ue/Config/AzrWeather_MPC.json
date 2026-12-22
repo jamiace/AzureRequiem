@@ -27,7 +27,7 @@
     { "name": "CloudScattering", "default": 1, "note": "散射係數（倍）" },
     { "name": "CloudAbsorption", "default": 0, "note": "吸收係數（越大越灰暗）" },
     { "name": "CloudExposure", "default": 1, "note": "雲與天空曝光倍率（倍）" },
-    { "name": "CloudMsContribution", "default": 0.38, "note": "多重散射：每階貢獻" },
+    { "name": "CloudMsContribution", "default": 0.6, "note": "多重散射：每階貢獻" },
     { "name": "CloudMsOcclusion", "default": 0.204, "note": "多重散射：每階遮蔽" },
     { "name": "CloudMsEccentricity", "default": 0.5, "note": "多重散射：每階相位衰減" },
     { "name": "CloudAltoAmount", "default": 0, "note": "高積雲量（倍）" },

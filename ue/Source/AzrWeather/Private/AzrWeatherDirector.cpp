@@ -634,6 +634,11 @@ void AAzrWeatherDirector::ToggleAB()
 
 void AAzrWeatherDirector::CopyActiveToOther() { Slots[1 - ActiveSlot] = Slots[ActiveSlot]; }
 
+void AAzrWeatherDirector::SetCloudPerSampleTransmittance(bool bOn)
+{
+	if (CloudComp) CloudComp->SetbUsePerSampleAtmosphericLightTransmittance(bOn);
+}
+
 void AAzrWeatherDirector::SetCloudClock(double TimeSec, bool bFreeze)
 {
 	CloudTimeSec = azrw::WrapPeriod(TimeSec, azrw::kCloudEvolutionPeriodSec);
