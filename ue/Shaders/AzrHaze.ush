@@ -163,7 +163,7 @@ float3 AzrHaze_UE_AddFix(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, fl
 }
 
 // =====================================================================================================
-// 第五輪（2026-12-22）：takram 薄霧（three-clouds clouds.frag approximateHaze，平面世界版）當後製（SkyHazeMode 1）【提案，預設 0，ROG 未實測】
+// 第五輪（2026-12-22）：takram 薄霧（three-clouds clouds.frag approximateHaze，平面世界版）當後製（SkyHazeMode 1）【預設 0；ROG 第五輪實拍：會蓋在雲上切出橫線，不採用】
 //   網頁（clouds.frag:654–697、987–995，flatWorld.ts:363–370 把法線換成「上」、角度保留正負號）：
 //     密度 ρ0＝remapClamped(coverage, 0.2, 0.4) × hazeDensityScale（3e-5 × haze）× e^(−鏡頭高 × hazeExponent 1e-3)
 //     光學厚度＝ρ0/(k·μ) × (1 − e^(−D·k·μ))（μ＝視線和「上」的夾角餘弦，|μ| < 1e-5 時 1e-5；D＝視線長度）
