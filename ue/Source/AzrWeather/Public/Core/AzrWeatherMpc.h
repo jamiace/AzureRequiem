@@ -32,7 +32,12 @@
   X(SkyPlanetRadiusKm, 6360, "UE 大氣的星球半徑（km，SkyAtmosphere BottomRadius）。雲的 Emissive 校正算光線長度用") \
   X(CloudAerialK, 0, "雲的大氣透視補足（SkyAerialMode 2）：遠點距離倍率 K＝1 ÷ (aerial×0.85)；0＝不補（模式 0、1）") \
   X(SkyAerialScaleUE, 0.238, "UE 大氣實際用的 AerialPerspectiveViewDistanceScale s（SkyAerialMode 1＝1；0、2＝aerial×0.85）。海面、島的 SkyAerialLinearFix 用") \
-  X(SkyAerialWebGain, 0.238, "網頁場景的大氣透視倍率 g＝aerial×0.85（VolumetricSky.ts:1887）。海面、島的 SkyAerialLinearFix 用")
+  X(SkyAerialWebGain, 0.238, "網頁場景的大氣透視倍率 g＝aerial×0.85（VolumetricSky.ts:1887）。海面、島的 SkyAerialLinearFix 用") \
+  X(SkyNightWeb, 0, "網頁的夜晚程度 n＝1 − ease((sin 太陽仰角＋0.15)/0.49)（skyLight.skyBlend nightBase，太陽 19.8° 以下開始）。SkyNightDome 關＝0（夜空球隱藏）") \
+  X(SkyNightToLum, 6855, "網頁畫面值 → UE 亮度（cd/m²）＝2^(EV100 − 曝光補償)（網頁的夜空直接寫畫面值；UE 之後乘曝光 → 畫面上一樣）") \
+  X(SkyNightSpin, 3.40, "星空繞北天極轉的角度（弧度）＝時刻 × π/12（網頁 uNightSpin）") \
+  X(SkyNightStarK, 0, "星星強度＝SkyNightStars × 暮光 smoothstep(太陽 −3°～−8°)（網頁 uNightClarity.x）") \
+  X(SkyNightGalaxyK, 0, "銀河強度＝SkyNightGalaxy × 暮光 smoothstep(太陽 −12°～−18°)（網頁 uNightClarity.y）")
 /** 向量：X(名稱, "說明") */
 #define AZR_MPC_VECTORS(X) \
   X(SunDirection, "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）") \
@@ -55,7 +60,9 @@
   X(SkyHazePostSky, "takram 薄霧後製：鏡頭高度的天光 scalar 照度＝水平天光照度 × 2π (R, G, B，lux)，W＝cameraNear（m）") \
   X(PostWebLookS, "網頁電影調色（PostFX.ts setLook，M_AzrWebTonemap）：陰影色 (R, G, B)，W＝對比") \
   X(PostWebLookH, "網頁電影調色：亮部色 (R, G, B)，W＝飽和度") \
-  X(PostWebLookV, "網頁電影調色：(暗角強度, 0, 開關（PostWebLook）, 0)")
+  X(PostWebLookV, "網頁電影調色：(暗角強度, 0, 開關（PostWebLook）, 0)") \
+  X(MoonCloudLight, "網頁月光照雲 uMoonCol × S（R, G, B；S＝太陽照度 ÷ 1.7505，azrw::WebMoonCloudColor），W＝往月亮的步數上限 3（網頁 min(maxIterationCountToSun, 3)）。MoonWebSchedule 關＝0") \
+  X(CloudNightAmbient, "網頁夜間雲的環境光（R, G, B，cd/m²）＝(0.012, 0.021, 0.034) × 夜晚程度 × SkyNightToLum（VolumetricSky.ts aerial 合成補丁），W＝0。SkyNightDome 關＝0")
 // clang-format on
 
 namespace azrw {

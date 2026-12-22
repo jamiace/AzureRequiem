@@ -6,6 +6,8 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -57,6 +59,8 @@ const FName NameSkyHazePostSky(AzrMpcName::SkyHazePostSky);
 const FName NamePostWebLookS(AzrMpcName::PostWebLookS);
 const FName NamePostWebLookH(AzrMpcName::PostWebLookH);
 const FName NamePostWebLookV(AzrMpcName::PostWebLookV);
+const FName NameMoonCloudLight(AzrMpcName::MoonCloudLight);
+const FName NameCloudNightAmbient(AzrMpcName::CloudNightAmbient);
 const FName NameCloudSkyIrr[azrw::kWebSkyIrrRows] = {FName(AzrMpcName::CloudSkyIrr0), FName(AzrMpcName::CloudSkyIrr1), FName(AzrMpcName::CloudSkyIrr2),
                                                      FName(AzrMpcName::CloudSkyIrr3), FName(AzrMpcName::CloudSkyIrr4), FName(AzrMpcName::CloudSkyIrr5),
                                                      FName(AzrMpcName::CloudSkyIrr6)};
@@ -167,6 +171,12 @@ bool NearColor(const FLinearColor& A, const FLinearColor& B)
 }
 /** 網頁的 sunK（SunWeatherScale）只乘場景日光（WorldView.ts）；UE 的平行光同時照天空與雲，所以雲與大氣另外除回 */
 double SunKSafe(const azrw::Params& A) { return FMath::Max(A[P::SunWeatherScale], 1e-3); }
+/** 第七輪：網頁畫面值 → UE 亮度＝2^(EV100 − 曝光補償)（MPC SkyNightToLum）。固定 EV100 模式用面板的 EV100；自動模式沒有固定值，用網頁模式的 EV100【近似】 */
+double NightDisplayToLum(const azrw::Params& A)
+{
+	const double EV = A.I(P::PostExposureMode) == 1 ? A[P::PostManualEV] : azrw::WebFixedEV100(A[P::SunIntensity]);
+	return azrw::WebDisplayToLuminance(EV, A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]));
+}
 }  // namespace
 
 AAzrWeatherDirector::AAzrWeatherDirector()
@@ -176,6 +186,7 @@ AAzrWeatherDirector::AAzrWeatherDirector()
 	WeatherMPCPath = FSoftObjectPath(TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather"));
 	WebTonemapMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrWebTonemap.M_AzrWebTonemap"));
 	WebHazeMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrWebHaze.M_AzrWebHaze"));
+	NightSkyMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrNightSky.M_AzrNightSky"));
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -213,6 +224,7 @@ void AAzrWeatherDirector::BeginPlay()
 	UpdateSunMoon();
 	ApplyToScene(true);
 	PushMPC();
+	UpdateNightDome();
 }
 
 void AAzrWeatherDirector::FindOrCreateSceneActors()
@@ -363,6 +375,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	UpdateSunMoon();
 	ApplyToScene(false);
 	PushMPC();
+	UpdateNightDome();
 }
 
 double AAzrWeatherDirector::GetPlanetRadiusKm() const
@@ -393,6 +406,16 @@ void AAzrWeatherDirector::UpdateSunMoon()
 		SunState.elevationDeg = SunState.elevationGeomDeg = A[P::SunManualElevation];
 	}
 	MoonState = azrw::MoonPosition(Jd, G);
+	if (A.B(P::MoonWebSchedule))
+	{
+		// 網頁的月亮（WorldView.ts:2260 uNightMoon＝solarLighting(時刻＋11.1)）：太陽 11.1 小時後的位置、不分月相（受光比例當 1）。
+		//   用 UE 自己的太陽星曆往後推 11.1 小時（網頁的太陽模型是春分、緯度 24° 的簡化版；這裡和 UE 的太陽同一套，日期差一天時赤緯差不到 0.4°）
+		const azrw::SunState M = azrw::SunPosition(Jd + 11.1 / 24.0, G);
+		MoonState.azimuthDeg = M.azimuthDeg;
+		MoonState.elevationDeg = M.elevationDeg;
+		MoonState.elevationGeomDeg = M.elevationGeomDeg;
+		MoonState.illumination = 1.0;
+	}
 }
 
 bool AAzrWeatherDirector::Changed(std::initializer_list<P> List) const
@@ -457,12 +480,27 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 太陽在地平線上時月亮不投影（月光比日光弱 5 個數量級，影子看不到，只會多一份陰影貼圖的成本與快取失效）
 		const bool bMoonShadow = SunState.elevationDeg < 0.0;
 		if (bForce || static_cast<bool>(MoonLight->CastShadows) != bMoonShadow) MoonLight->SetCastShadows(bMoonShadow);
-		const double Lux = A[P::MoonIntensity] * MoonState.illumination;
+		const bool bWebMoon = A.B(P::MoonWebSchedule);
+		// 網頁的月光（第七輪）：照度＝網頁 MOON_GROUND × 白天日光（azrw::WebMoonGroundLux【提案】），已含「太陽 −6°～−12° 漸強、月亮越低越弱、陰雨 ×(1−0.8 storm)」；
+		//   真實月亮（第六輪）：MoonIntensity × 受光比例
+		const double Lux = bWebMoon ? azrw::WebMoonGroundLux(A[P::SunIntensity], SunState.elevationDeg, MoonState.elevationDeg, A[P::MoonWebGround], A[P::PostWebStorm])
+		                            : A[P::MoonIntensity] * MoonState.illumination;
 		// 太陽在地平線上（仰角 > 0°【提案】）時整盞月光關掉：月光比日光弱 5 個數量級看不出來，關掉省下第二盞大氣光源（天空、雲每一步多算一次透射與散射）。
 		//   月盤也一起不畫：網頁的月盤畫在夜空（NightSky.ts，依夜晚程度出現），白天本來就沒有
 		const bool bVisible = MoonState.elevationDeg > -10.0 && Lux > 1e-5 && SunState.elevationDeg <= 0.0;
 		if (MoonLight->IsVisible() != bVisible) MoonLight->SetVisibility(bVisible);
-		MoonLight->SetIntensity(F(Lux));      // SetIntensity 內部值沒變就不做事
+		// 網頁月光顏色 (0.55, 0.68, 1.0)：強度 ÷ 顏色亮度（照度的亮度不變）
+		MoonLight->SetIntensity(F(bWebMoon ? Lux / azrw::WebMoonLightColorLuminance() : Lux));      // SetIntensity 內部值沒變就不做事
+		if (bForce || MoonModeApplied != int32(bWebMoon))
+		{
+			// 網頁的月光只照場景（skyLight.moonLight），夜空與月盤另外畫（NightSky.ts）→ 不當 UE 大氣光源：不然 8,000 lux 的月光會把 UE 大氣照成藍天、
+			//   遠景的大氣透視也會被照亮。雲的月光由雲材質照網頁算（MPC MoonCloudLight）；UE 體積雲只吃大氣光源，所以月亮不會在雲上算兩次。
+			//   代價：月亮沒有雲影投到地面（UE 的雲影只給大氣光源；網頁 45.24 版有月光雲影）——未搬
+			MoonLight->SetAtmosphereSunLight(!bWebMoon);
+			MoonLight->SetUseTemperature(!bWebMoon);
+			MoonLight->SetLightColor(bWebMoon ? Lin(azrw::WebMoonLightColor()) : FLinearColor::White);
+			MoonModeApplied = int32(bWebMoon);
+		}
 		if (Changed({P::MoonTemperature, P::MoonDiskAngle, P::MoonDiskBrightness}))
 		{
 			MoonLight->SetTemperature(F(A[P::MoonTemperature]));
@@ -768,6 +806,53 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 	}
 }
 
+void AAzrWeatherDirector::UpdateNightDome()
+{
+	const azrw::Params& A = AppliedParams;
+	const bool bWant = A.B(P::SkyNightDome) && azrw::WebNightAmount(SunState.elevationDeg) > 1e-3;
+	if (!NightDome && bWant && !bNightDomeTried)
+	{
+		bNightDomeTried = true;
+		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UMaterialInterface* Mat = NightSkyMaterialPath.IsValid() ? Cast<UMaterialInterface>(NightSkyMaterialPath.TryLoad()) : nullptr;
+		if (!Sphere || !Mat)
+		{
+			UE_LOG(LogAzrWeather, Warning, TEXT("網頁夜空球建不出來（球 %s、材質 %s；先跑 ue/Scripts/build_weather_content.py）：夜晚用 UE 物理天空（幾乎全黑）"),
+			       Sphere ? TEXT("有") : TEXT("沒有"), Mat ? TEXT("有") : *NightSkyMaterialPath.ToString());
+			return;
+		}
+		NightDome = NewObject<UStaticMeshComponent>(this, TEXT("AzrNightDome"));
+		NightDome->SetMobility(EComponentMobility::Movable);
+		NightDome->SetStaticMesh(Sphere);
+		NightDome->SetMaterial(0, Mat);
+		// 半徑 20,000 km（引擎的球半徑 50 cm）：比海面外圈（OceanOuterHalfKm 預設 10,000 km）和雲（最遠 300 km）都遠，畫在所有東西後面
+		NightDome->SetWorldScale3D(FVector(2e9 / 50.0));
+		NightDome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		NightDome->SetCastShadow(false);
+		NightDome->bAffectDistanceFieldLighting = false;
+		NightDome->bNeverDistanceCull = true;
+		NightDome->SetVisibleInRayTracing(false);
+		NightDome->SetUsingAbsoluteLocation(true);
+		NightDome->SetUsingAbsoluteRotation(true);
+		NightDome->SetUsingAbsoluteScale(true);
+		NightDome->SetupAttachment(GetRootComponent());
+		NightDome->RegisterComponent();
+		NightDome->SetVisibility(false);
+		UE_LOG(LogAzrWeather, Log, TEXT("網頁夜空球已建立（%s）"), *NightSkyMaterialPath.ToString());
+	}
+	if (!NightDome) return;
+	if (bWant)
+	{
+		// 跟著鏡頭（球心在鏡頭，視線方向＝球面方向；1 m 以內不動）
+		if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			const FVector C = Cam->GetCameraLocation();
+			if (!NightDome->GetComponentLocation().Equals(C, 100.0)) NightDome->SetWorldLocation(C);
+		}
+	}
+	if (NightDome->IsVisible() != bWant) NightDome->SetVisibility(bWant);
+}
+
 void AAzrWeatherDirector::PushMPC()
 {
 	if (!MPC) return;
@@ -789,11 +874,17 @@ void AAzrWeatherDirector::PushMPC()
 	const double StepFullKm = DistVar ? FMath::Max(1.0, double(DistVar->GetFloat())) : 50.0;
 	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples] * azrw::CloudTraceSampleK(A, bCloudTraceHigh), CapVar ? double(CapVar->GetInt()) : 768.0));
 	const double StepM = CVarAzrCloudEmissiveFix.GetValueOnGameThread() != 0 ? StepFullKm * 1000.0 / Steps : 0.0;
+	// 第七輪：網頁夜空（NightSky.ts）的輸入
+	const double NightN = A.B(P::SkyNightDome) ? azrw::WebNightAmount(SunState.elevationDeg) : 0.0;
+	const double NightToLum = NightDisplayToLum(A);
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
 	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, azrw::CloudTraceKm(A, bCloudTraceHigh),
-	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A), A[P::SkyAerial] * kWebAerialToUE};
-	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 23, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
+	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A), A[P::SkyAerial] * kWebAerialToUE,
+	                          NightN, NightToLum, A[P::TimeHour] * UE_DOUBLE_PI / 12.0,
+	                          A[P::SkyNightStars] * azrw::WebTwilight(SunState.elevationDeg, -3.0, -8.0),
+	                          A[P::SkyNightGalaxy] * azrw::WebTwilight(SunState.elevationDeg, -12.0, -18.0)};
+	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 28, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
 	for (double D : Derived) Values.Add(F(D));
 	check(Values.Num() == ScalarNames.Num());
 	for (int32 I = 0; I < ScalarNames.Num(); I++)
@@ -835,6 +926,10 @@ void AAzrWeatherDirector::PushMPC()
 		{NamePostWebLookS, FLinearColor(F(Look.s[0]), F(Look.s[1]), F(Look.s[2]), F(Look.s[3]))},
 		{NamePostWebLookH, FLinearColor(F(Look.h[0]), F(Look.h[1]), F(Look.h[2]), F(Look.h[3]))},
 		{NamePostWebLookV, FLinearColor(F(Look.vignette), 0.f, A.B(P::PostWebLook) ? 1.f : 0.f, 0.f)},
+		// 第七輪：網頁的月光照雲（MoonWebSchedule 關＝0，雲材質整段不跑）與夜間雲的環境光（夜晚程度 0＝0）
+		{NameMoonCloudLight, A.B(P::MoonWebSchedule) ? Lin(azrw::WebMoonCloudColor(A[P::SunIntensity], SunState.elevationDeg, MoonState.elevationDeg, A[P::MoonWebCloud])) * FLinearColor(1.f, 1.f, 1.f, 0.f) + FLinearColor(0.f, 0.f, 0.f, 3.f)
+		                                             : FLinearColor(0.f, 0.f, 0.f, 3.f)},
+		{NameCloudNightAmbient, FLinearColor(F(0.012 * NightN * NightToLum), F(0.021 * NightN * NightToLum), F(0.034 * NightN * NightToLum), 0.f)},
 	};
 	auto SetVec = [&](const FName& Name, const FLinearColor& Value)
 	{

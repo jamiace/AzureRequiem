@@ -20,6 +20,8 @@
      或加在下面 EXTRA_MPC_SCALARS／EXTRA_MPC_VECTORS
   4. /Game/AzrWeather/Materials/M_AzrCloud：Volume domain、Additive、兩個 Custom 節點（保守密度；介質＝消光＋附加輸出反照率、AO），附加輸出接不上時加一個不含 powder 的反照率節點
      #include /Project/AzrWeather/AzrCloud.ush（ue/Shaders/AzrCloud.ush；AzrWeather 模組啟動時對應虛擬路徑）；整張圖每次重建
+  4c. /Game/AzrWeather/Materials/M_AzrNightSky（第七輪）：網頁夜空（ue/Shaders/AzrNight.ush），Unlit、Is Sky、雙面；
+     銀河照片 /Game/AzrWeather/Textures/Sky/T_AzrMilkyWay（sRGB、橫向重複、縱向夾邊；來源見 DEFAULT_NIGHT_TEX）
   5. /Game/AzrWeather/Maps/WeatherLab：沒有就建空白關卡；確保有 SkyAtmosphere、太陽（大氣光 0）、月亮（大氣光 1）、
      SkyLight（即時擷取）、ExponentialHeightFog（體積霧）、VolumetricCloud（M_AzrCloud）、無邊界 PostProcessVolume、
      AAzrWeatherDirector（模組有載入才放）。已經有的不重複放（認類別；兩盞平行光認標籤 AzrSun／AzrMoon）
@@ -47,7 +49,13 @@ MAP_PATH = ROOT + "/Maps/WeatherLab"
 CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
 POST_USH = "/Project/AzrWeather/AzrPost.ush"
 HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
+NIGHT_USH = "/Project/AzrWeather/AzrNight.ush"
+NIGHT_PATH = ROOT + "/Materials/M_AzrNightSky"      # 第七輪：網頁夜空球（AAzrWeatherDirector NightSkyMaterialPath）
+SKY_TEX_DIR = ROOT + "/Textures/Sky"
 DEFAULT_TEX_SRC = "D:/Azure_Unreal/ue_import/clouds"
+# 銀河照片（網頁 assets/sky/milky-way-eso.webp，4096×2048 等距圓柱投影）：UE 不一定能匯入 webp，先用 tools/ue/convert_night_texture.py 轉 PNG。
+#   路徑不同時設環境變數 AZR_NIGHT_TEX=<png 檔>。找不到時夜空沒有銀河（網頁照片載入前也是黑圖），其他照常
+DEFAULT_NIGHT_TEX = "D:/Azure_Unreal/ue_import/sky/milky-way-eso.png"
 
 MEL = unreal.MaterialEditingLibrary
 EAL = unreal.EditorAssetLibrary
@@ -611,6 +619,13 @@ def build_cloud_material(mpc, tex):
                      "  View.SkyIrradianceEnvironmentMap[2].z + View.SkyIrradianceEnvironmentMap[2].w + View.SkyIrradianceEnvironmentMap[5].z);\n"
                      "P.SkyUp = max(AzrSh, float3(0.0, 0.0, 0.0)) * View.SkyLightColor.rgb;\nP.SunGround = AzrSunGround.rgb;\n")
     media_inputs += [("AzrSunGround", g.param("SunGroundIlluminance"))]
+    # 第七輪（夜晚）：網頁的月光照雲與夜間環境光（AzrCloud.ush AzrCloud_UE_Media 夜晚段落）。MPC 向量 MoonDirection（UE X 北、Y 東 → east, north, 上）、
+    #   MoonCloudLight（網頁 uMoonCol × S，W＝步數上限）、CloudNightAmbient；純量 CloudMoonMarch（光學深度的做法）
+    media_inputs += [("MoonDirection", g.param("MoonDirection")), ("MoonCloudLight", g.param("MoonCloudLight")),
+                     ("CloudNightAmbient", g.param("CloudNightAmbient")), ("CloudMoonMarch", g.param("CloudMoonMarch"))]
+    ambient_code += ("P.MoonDir = normalize(float3(MoonDirection.y, MoonDirection.x, MoonDirection.z) + float3(0.0, 0.0, 1e-6));\n"
+                     "P.MoonCol = MoonCloudLight.rgb; P.MoonSteps = MoonCloudLight.a; P.MoonMarch = CloudMoonMarch;\n"
+                     "P.NightAmb = CloudNightAmbient.rgb;\n")
     # 大氣透視補足（SkyAerialMode 2＝模式 B，AzrCloud.ush AzrCloud_UE_AerialSeg）：一個 Sky Atmosphere Aerial Perspective 節點（這一點），
     #   K 倍的那一份由著色器換算。節點可以用在 Volume domain（體積雲）材質（ROG 編譯通過、實拍有作用）：
     #   ROG 上雲材質若編譯失敗（記錄檔 Failed to compile Material M_AzrCloud），設環境變數 AZR_CLOUD_AERIAL_NODE=0 重跑這個腳本（不接節點＝模式 B 等於第三輪）
@@ -738,6 +753,99 @@ def build_tonemap_material(mpc):
         fail("網頁色調映射材質編譯錯誤 / tonemap material error: %s" % err)
     EAL.save_loaded_asset(mat)
     log("網頁色調映射材質 / web tonemap material: " + TONEMAP_PATH)
+    return mat
+
+
+# ------------------------------------------------------------------ 3d. 網頁夜空 / web night sky（第七輪）
+def import_night_texture():
+    """銀河照片 → /Game/AzrWeather/Textures/Sky/T_AzrMilkyWay。網頁：sRGB、flipY、橫向重複、縱向夾邊、有 mip（NightSky.ts loadNightGalaxy）。
+    UE 貼圖的 v 由上往下（＝網頁 flipY 之後的 1 − v），材質裡取 1 − v（AzrNight.ush），所以檔案不用翻"""
+    src = os.environ.get("AZR_NIGHT_TEX", DEFAULT_NIGHT_TEX)
+    if not os.path.isfile(src):
+        fail("找不到銀河照片 %s（先跑 tools/ue/convert_night_texture.py，或設 AZR_NIGHT_TEX）：夜空沒有銀河 / no milky way texture" % src)
+        return None
+    EAL.make_directory(SKY_TEX_DIR)
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", src)
+    task.set_editor_property("destination_path", SKY_TEX_DIR)
+    task.set_editor_property("destination_name", "T_AzrMilkyWay")
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("save", False)
+    AT.import_asset_tasks([task])
+    tex = EAL.load_asset(SKY_TEX_DIR + "/T_AzrMilkyWay")
+    if tex is None:
+        fail("銀河照片匯入失敗 / import failed: " + src)
+        return None
+    setp(tex, "srgb", True)
+    for prop, val in (("address_x", enum("TextureAddress", "TA_WRAP", "TA_Wrap")), ("address_y", enum("TextureAddress", "TA_CLAMP", "TA_Clamp")),
+                      ("mip_gen_settings", enum("TextureMipGenSettings", "TMGS_FROM_TEXTURE_GROUP", "TMGS_FromTextureGroup")),
+                      ("filter", enum("TextureFilter", "TF_TRILINEAR", "TF_Trilinear")), ("never_stream", True)):
+        if val is not None:
+            setp(tex, prop, val)
+    EAL.save_loaded_asset(tex)
+    log("銀河照片 / milky way: %s → %s/T_AzrMilkyWay" % (src, SKY_TEX_DIR))
+    return tex
+
+
+def build_night_sky_material(mpc):
+    """M_AzrNightSky：Surface、Unlit、Is Sky、雙面（鏡頭在球裡面）。導演程式把它貼在跟著鏡頭的 20,000 km 球上，夜晚程度 > 0 才顯示。
+    Emissive＝mix(UE 物理天空（Sky Atmosphere View Luminance＋太陽 Light Disk Luminance）, 網頁 renderNightSky × SkyNightToLum, SkyNightWeb)。
+    未實測：① 場景裡有 Is Sky 材質時 UE 不再自己畫天空像素（bSceneHasSkyMaterial），天空就是這個球；② 兩個大氣節點的值和 UE 自己畫的天空相同（單位、預曝光）；
+    ③ 即時天光擷取會拍到這個球（夜晚的環境光、海面反射）"""
+    if mpc is None:
+        return None
+    mat = load_or_create(NIGHT_PATH, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        fail("建不出 / cannot create " + NIGHT_PATH)
+        return None
+    MEL.delete_all_material_expressions(mat)
+    setp(mat, "shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    setp(mat, "two_sided", True)
+    for prop in ("is_sky", "b_is_sky"):
+        try:
+            mat.get_editor_property(prop)
+        except Exception:
+            continue
+        setp(mat, prop, True)
+        break
+    else:
+        fail("材質沒有 Is Sky 屬性：夜空球會被當成一般物件（大氣透視、霧會蓋上去）/ no is_sky property")
+    g = Graph(mat, mpc)
+    tex = import_night_texture()
+    if tex is None:
+        tex = EAL.load_asset("/Engine/EngineResources/Black.Black")
+    cv = g.node(unreal.MaterialExpressionCameraVectorWS, -900)
+    vl_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereViewLuminance", None)
+    ld_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereLightDiskLuminance", None)
+    inputs = [("CamVec", cv), ("Galaxy", g.texobj(tex))]
+    phys = []
+    if vl_cls is None:
+        fail("找不到 Sky Atmosphere View Luminance 節點：夜空球的白天成分是黑的（暮光時天空會變暗）/ no view luminance node")
+    else:
+        inputs.append(("ViewLum", g.node(vl_cls, -900)))
+        phys.append("ViewLum.rgb")
+    if ld_cls is None:
+        fail("找不到 Sky Atmosphere Light Disk Luminance 節點：夜空球蓋住的太陽沒有日盤 / no light disk node")
+    else:
+        ld = g.node(ld_cls, -900)
+        try:
+            ld.set_editor_property("light_index", 0)
+        except Exception:
+            pass
+        inputs.append(("DiskLum", ld))
+        phys.append("DiskLum.rgb")
+    for n in ("SkyNightWeb", "SkyNightToLum", "SkyNightSpin", "SkyNightStarK", "SkyNightGalaxyK", "MoonDirection"):
+        inputs.append((n, g.param(n)))
+    code = ("float3 Phys = %s;\n"
+            "return AzrNight_UE_Sky(CamVec, float4(SkyNightWeb, SkyNightToLum, SkyNightSpin, 0.0), float2(SkyNightStarK, SkyNightGalaxyK),\n"
+            "  MoonDirection.xyz, Phys, Galaxy, GalaxySampler);") % (" + ".join(phys) if phys else "float3(0.0, 0.0, 0.0)")
+    ns = g.custom("Azr 網頁夜空 / web night sky", code, inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=NIGHT_USH)
+    g.prop(ns, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("網頁夜空材質編譯錯誤 / night sky material error: %s" % err)
+    EAL.save_loaded_asset(mat)
+    log("網頁夜空材質 / web night sky material: " + NIGHT_PATH)
     return mat
 
 
@@ -1012,6 +1120,7 @@ def main():
     mat = build_cloud_material(mpc, tex) if mpc is not None else None
     build_tonemap_material(mpc)
     build_web_haze_material(mpc)
+    build_night_sky_material(mpc)
     build_level(mat)
     set_default_map()
     if FAILS:

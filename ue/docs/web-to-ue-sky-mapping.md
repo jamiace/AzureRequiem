@@ -10,13 +10,13 @@
 
 ## 統計
 
-| 狀態 | 這一輪之前（R1） | 這一輪之後 |
-|---|---|---|
-| 已搬一樣 | 18 | 27 |
-| 已搬換算 | 6 | 22 |
-| UE 做不到 | 13 | 10 |
-| 未搬 | 27 | 5 |
-| 合計 | 64 | 64 |
+| 狀態 | 這一輪之前（R1） | 這一輪之後 | 第七輪之後（夜晚：「月亮」「星星」兩列拆成 11 列） |
+|---|---|---|---|
+| 已搬一樣 | 18 | 27 | 31 |
+| 已搬換算 | 6 | 22 | 28 |
+| UE 做不到 | 13 | 10 | 10 |
+| 未搬 | 27 | 5 | 4 |
+| 合計 | 64 | 64 | 73 |
 
 ## 對照表
 
@@ -91,8 +91,17 @@
 | 日盤亮度 | 總照度不變（÷π r²） | runtime.glsl:412–415 | UE 也是總照度不變 | — | 已搬一樣 | 已搬一樣 | — |
 | sunK（場景日光倍率） | 只乘場景日光 | skyMood.ts、WorldView.ts:2339 | 平行光×sunK，雲與天空除回 | AzrWeatherDirector.cpp:367、428 | UE 做不到 | 已搬換算 | — |
 | 太陽位置 | 緯度 24°、春分、時角 (h−12)·15° | AtmosphereCycle.ts solarLighting | NOAA、北緯 25.03°、3 月 20 日 | AzrWeatherParamTable.h:20–24 | 已搬換算 | 已搬換算 | 13:00 仰角差 < 1° |
-| 月亮 | 不畫月盤（aerial.moon false）；月光照雲 (0.70, 0.84, 1.15)×0.1、自己的多重散射 | src/render/VolumetricSky.ts:633、138–141 | 月亮平行光 0.3 lux、4500 K【提案】、大氣月盤 | AzrWeatherParamTable.h:38–40 | 未搬 | 未搬 | 只影響夜晚；網頁月光是相對值，換成 UE 會是約 5,700 lux（遠比真月亮亮），要導演決定 |
-| 星星 | （預覽器 13:00 看不到） | — | （沒有） | — | 未搬 | 未搬 | 只影響夜晚 |
+| 夜空（漸層＋和物理天空的混合） | 天空像素＝mix(物理天空, renderNightSky ÷ 曝光, n)，n＝1 − ease((sin 太陽仰角＋0.15)/0.49)；夜空 mix((0.045, 0.070, 0.115), (0.021, 0.043, 0.079), √y)，地平線下 −0.055 以下只有底色。畫面上（色調映射前）＝夜空原值 | NightSky.ts:57–60、VolumetricSky.ts:656–663、skyLight.ts:44、AtmosphereCycle.ts:162 | 夜空球 M_AzrNightSky（Is Sky、跟著鏡頭、20,000 km）：Emissive＝mix(UE 天空亮度節點＋日盤節點, 夜空 × SkyNightToLum, SkyNightWeb)；SkyNightToLum＝2^(EV100 − 曝光補償)（網頁曝光 12.74 EV → 6,855） | AzrNight.ush、build_weather_content.py build_night_sky_material、AzrWeatherDirector.cpp:809 UpdateNightDome | 未搬 | 已搬換算 | 第七輪。算式 C++ 逐點比對最大差 2.4e-7。n ≤ 0.001 時球隱藏（白天和第六輪相同）。Is Sky 的行為未實測 |
+| 星星 | 164 格、出現率 1%、依像素角大小反鋸齒；繞北天極（網頁 (0, 0.407, −0.914)）每小時 15°；清晰度 晴 1、多雲 0.24、雨 0 × 暮光 −3°～−8° | NightSky.ts:44–71、WorldView.ts:2263、2277 | AzrNight_Stars／AzrNight_StarDir 逐行照搬；SkyNightStars（天氣：陰、雷雨 0、霧 0.24【提案】）× 暮光 | AzrNight.ush、AzrWeatherParamTable.h:71 | 未搬 | 已搬一樣 | 像素角大小用 ddx＋ddy（網頁 fragmentAngle 同一式） |
+| 銀河照片 | milky-way-eso（sRGB、flipY、橫向重複、縱向夾邊），pow(max(照片 − 0.003, 0), 0.72) × 0.625；清晰度 晴 1、多雲 0、雨 0 × 暮光 −12°～−18° | NightSky.ts:19–28、72–86 | T_AzrMilkyWay（tools/ue/convert_night_texture.py 轉 PNG，取 1 − v）、SampleGrad 經度接縫修正同網頁；SkyNightGalaxy（陰、雷雨、霧 0【提案】） | AzrNight.ush AzrNight_UE_Sky、build_weather_content.py import_night_texture | 未搬 | 已搬一樣 | uv 算法逐點比對過；照片匯入與 v 方向未實測。照片找不到時沒有銀河（網頁載入前也是黑圖） |
+| 月盤與月暈 | 半徑 0.0094 弧度、亮面 lit／月海雜訊、月暈 exp(−0.34r)；月亮高度 smoothstep(−0.018, 0.12) | NightSky.ts:88–100 | 同一段照搬（畫在夜空球上）；UE 的大氣月盤不畫（月亮不是大氣光源） | AzrNight.ush | 未搬 | 已搬一樣 | 不分月相（網頁也一樣） |
+| 月亮位置 | solarLighting(時刻＋11.1)：太陽 11.1 小時後的位置，整夜都在，不分月相 | WorldView.ts:2260 | MoonWebSchedule 1：UE 太陽星曆 +11.1 小時（同經緯度），受光比例 1 | AzrWeatherDirector.cpp:409 | 未搬 | 已搬換算 | 之前用真實月亮（2026-03-20 月相 2～5%、19:40 以後在地平線下 → 夜晚全黑的原因之一） |
+| 月光照雲 | uMoonCol＝(0.70, 0.84, 1.15) × min(4, 0.1) × smooth(太陽 −6°～−12°) × smooth(月高)；每一步 (0.05＋(0.21＋0.54·多重散射(1.65τ))·e^(−0.53τ)) × 遠處 12 km 起漸弱，τ＝往月亮 3 步 | VolumetricSky.ts:813–819、1893–1898、138 | MPC MoonCloudLight（× 太陽照度 ÷ 1.7505）；AzrCloud_WebMoonRadiance（逐點比對 0 不符）＋AzrCloud_MoonDepth（CloudMoonMarch 1：3 步只取粗密度【提案】；2＝網頁完整介質） | AzrCloud.ush:815–870、AzrWebSky.cpp WebMoonCloudColor | 未搬 | 已搬換算 | UE 的月光不進大氣 → UE 體積雲不會再自己算一次月光 |
+| 月光照地面、海面 | 強度＝MOON_GROUND 0.24 × 白天日光（1.78）的比例 × 權重 × (1 − 0.8 storm)，顏色 (0.55, 0.68, 1.0) | skyLight.ts:106–111、WorldView.ts:72、2293 | 月亮平行光：WebMoonGroundLux【提案】＝0.24/1.78 × 0.6755/0.9134 × 權重 × (1 − 0.8 PostWebStorm) × UE 太陽 25° 的地面照度（120,000 lux → 約 9,000 lux）；顏色同網頁、不用色溫、不進大氣 | AzrWebSky.cpp、AzrWeatherDirector.cpp:483 | 未搬 | 已搬換算 | 【提案】真實滿月 0.1～0.3 lux；網頁曝光固定，月光要這麼亮畫面才和網頁同一個比例。要導演決定 |
+| 月光的雲影（地面） | 太陽 −4° 以下雲影改沿月亮方向投影（45.24 版） | WorldView.ts:2296 | （沒有）：UE 的雲影只給大氣光源，網頁月光不能進大氣（不然會把夜空照亮） | — | 未搬 | 未搬 | 下一輪：要不要讓月亮進大氣、再把大氣的月光散射關掉（未實測有沒有這種設定） |
+| 雲的夜間環境光 | aerial 合成：雲 ＋ (0.012, 0.021, 0.034) × 不透明度 × n ÷ 曝光（畫面上＝× 不透明度 × n） | VolumetricSky.ts:652–653 | MPC CloudNightAmbient＝同色 × n × SkyNightToLum，雲材質每一步 Emissive ＋ 這個 × 消光（積分 ≈ × 不透明度） | AzrCloud.ush:929 | 未搬 | 已搬換算 | UE 之後還會對雲套大氣透視（網頁這一份加在大氣透視之後）；夜晚大氣透視很弱，差異未實測 |
+| 地平線光 | horizonBlend 一律 0（45.06／45.08 拿掉） | BlastLight.ts HORIZON_GLSL | （沒有） | — | 已搬一樣 | 已搬一樣 | 網頁畫面上沒有，不搬 |
+| 夜晚的曝光 | 曝光一直是 10 × exp（夜空直接寫畫面值） | VolumetricSky.ts:55、651–663 | 固定 EV100 照舊（網頁模式），夜空、雲的環境光在材質裡乘 SkyNightToLum | AzrWeatherDirector.cpp NightDisplayToLum | 未搬 | 已搬換算 | 自動曝光模式 0 時用網頁模式的 EV【近似】 |
 | 爆炸、點光源照雲 | CLOUD_PL_GAIN 0.005 等 | src/render/VolumetricSky.ts:137 | （沒有） | — | 未搬 | 未搬 | 預覽器的核彈；下一輪 |
 
 ### 天光（場景）
@@ -257,6 +266,22 @@ ROG 要拍的對照組與 GPU 時間量法：`ue/docs/rog-round4-ab.md`。
 - 陰天 30,000 ft 雲海斷在地平線前：追蹤 150 km 時斷在水平線下 2.1° → `CloudTracingHighKm` 300（只在雲頂以上，步長不變粗、球殼不加厚）。
 - 雲影圖：沒有找到能證明「畫面不變」的省法；`AZR_CLOUD_EXT_ONLY` 診斷材質量編譯器有沒有把反照率、Emissive 從雲影圖刪掉。
 - ROG 要拍的對照組：`ue/docs/rog-round6-ab.md`。
+
+## 第七輪（2026-12-23，雲端：夜晚）
+
+**夜晚為什麼全黑（數值）**：
+- 網頁的夜空直接寫「畫面值」：天頂 (0.021, 0.043, 0.079)（亮度 0.040）、地平線 (0.045, 0.070, 0.115)（亮度 0.068），曝光一直是 10 × exp、不跟著變。
+- UE 的網頁曝光模式 EV100＝log2(120,000 ÷ 1.7505 ÷ 10)＝12.74 → 畫面值 1 ＝ 6,855 cd/m²。要畫出網頁的夜空，UE 的天空要有 270～470 cd/m²。
+- UE 第六輪的夜空只有物理大氣：太陽 −10° 以下關燈；月亮是真實星曆（2026-03-20 受光 2.4～4.8%，0.3 lux × 0.024 ≈ 0.007 lux，19:00 仰角 4.4°、約 19:40 以後在地平線下）。照出來的天空 ≤ 約 1e-3 cd/m² → 畫面值約 1e-7，比網頁暗 6 個數量級＝全黑。
+- 海面格線的 Emissive 乘了 EyeAdaptationInverse（和曝光無關），所以只剩格線。自動曝光也救不回來：月亮在地平線下（或月相 2%）時沒有光，而且格線本身會把直方圖拉住。
+
+**這一輪搬的**（逐項見上面「日月」表，第七輪那 11 列）：網頁夜空（漸層、星星、銀河、月盤月暈）用夜空球照網頁的混合方式畫；網頁的月亮位置；月光照雲（網頁算式）；月光照地面（【提案】換算）；雲的夜間環境光；暮光連續（夜晚程度、星星、銀河的淡入都照網頁的太陽仰角曲線，球在 n ≤ 0.001 時才隱藏）。
+
+**1,000 ft 黑海比網頁暗（UE (0,3,13)、網頁 (0,13,39)）**：`tools/ue/sea_colour_check.py` 第七輪段落。
+- 兩條管線在模型裡（天空相同時）只差 1%；UE 大氣透視的 0.1 km 起點只影響 2.4%；網頁預覽器的「海面距離算錯 ×10」假說會讓網頁亮 6.9 倍、顯示 (57,74,81)，不是實拍的網頁圖 → 排除。
+- 1,000 ft 的黑海約 89% 來自遠景薄霧「往地平線上 2° 天空色抬」的那一份（F × 0.45 × 天空亮度）。第六輪已確認 UE 的天空色節點＝UE 自己的天空，所以最可能是「UE 地平線上 2° 的天空」本身比網頁暗。雲端沒有網頁那個角度的實拍值，**沒有證明，不修**。ROG 要拍的見 `ue/docs/rog-round7-ab.md` 第 4 組。
+
+**未實測**（全部）：見 `ue/Source/AzrWeather/README.md`「未實測」第七輪那一條與 `ue/docs/rog-round7-ab.md`。
 
 ## 第六輪 ROG 實測（2026-12-23，時間都不是獨占量測）
 

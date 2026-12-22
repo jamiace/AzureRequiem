@@ -207,11 +207,13 @@ CANDIDATES = [
 ]
 
 
-def pixel(cam_ft, heading, sdir, weather, ue, diffs, fix=False):
-    """一個黑海像素的最後顯示值（sRGB 0～1）。ue＝False：網頁管線；True：UE 管線，diffs＝要開的候選差異（集合）"""
+def pixel(cam_ft, heading, sdir, weather, ue, diffs, fix=False, hzk=1.0, distk=1.0, lin=False):
+    """一個黑海像素的最後顯示值（sRGB 0～1）。ue＝False：網頁管線；True：UE 管線，diffs＝要開的候選差異（集合）。
+    第七輪（1,000 ft 亮度）：hzk＝UE 的「地平線上 2° 天空亮度」倍率（薄霧的天空色節點）；distk＝大氣透視的距離倍率（網頁 cameraNear 假說用）；
+    lin＝True 時回傳色調映射前的線性值（×曝光 10 之前）"""
     h = cam_ft * FT / 1000.0
     v = view_dir(heading, -35.0)
-    dist = h / 0.573576436       # sin 35°
+    dist = h / 0.573576436 * distk       # sin 35°
     o = (0.0, 0.0, R_BOT + h)
     g = weather["aerial"] * 0.85
     mie = "hg" if (ue and "mie" in diffs) else "cs"
@@ -231,7 +233,7 @@ def pixel(cam_ft, heading, sdir, weather, ue, diffs, fix=False):
     F = haze_factor(Tfull, weather["haze"])
     hv = norm3((v[0], v[1], 0.0))
     sd = norm3((hv[0], hv[1], 0.035))
-    skyC = mul3(sky_radiance(h, sd, sdir, {"mie": mie}), spec)
+    skyC = scl3(mul3(sky_radiance(h, sd, sdir, {"mie": mie}), spec), hzk if ue else 1.0)
     hzH, hzL = haze_hue(skyC)
     if not ue:
         R = S
@@ -242,6 +244,8 @@ def pixel(cam_ft, heading, sdir, weather, ue, diffs, fix=False):
         m = tuple((1.0 - F) + hh * F * (1.0 - HAZE["lift"]) for hh in hzH)
         e = tuple(max((mm - 1.0) * s + hh * F * HAZE["lift"] * hzL, 0.0) / max(Tm, 1e-4) for mm, s, hh in zip(m, S, hzH))
         R = add3(scl3(e, Tm), S)
+    if lin:
+        return R
     return display(R)
 
 
@@ -323,6 +327,39 @@ def main():
     for D in (150.0, 300.0):
         print("   D %d km 的球殼餘裕 D²/2R＝%.2f km" % (D, D * D / (2 * R_BOT)))
     check(abs(150.0 ** 2 / (2 * R_BOT) - 1.7689) < 1e-3, "150 km 的球殼餘裕 1.77 km（和 CloudLayerExtent 相同）")
+
+    # ---------------- 第七輪：1,000 ft 黑海比網頁暗（ROG 第六輪：UE (0,3,13)、網頁 (0,13,39)，晴、往下 35°）
+    print("\n== 第七輪：1,000 ft 黑海的亮度（晴、往下 35°、4 個方位平均；單次散射模型，絕對亮度比實際暗，只看比例）")
+    w = weathers["晴"]
+    allfix = {k for k, _ in CANDIDATES}
+
+    def lum_at(ft, ue, diffs=frozenset(), fix=False, hzk=1.0, distk=1.0):
+        return sum(dot3(pixel(ft, hd, sdir, w, ue, set(diffs), fix=fix, hzk=hzk, distk=distk, lin=True), LUM) for hd in (0, 90, 180, 270)) / 4.0
+
+    web1 = lum_at(1000, False)
+    ue1 = lum_at(1000, True, allfix, fix=True)
+    ue1_nostart = lum_at(1000, True, allfix - {"start"}, fix=True)
+    print("   線性亮度（×曝光 10 之前）：網頁 %.3g｜UE（四項候選＋光譜補正）%.3g（網頁的 %.2f 倍）｜UE 不算 0.1 km 起點 %.3g（%.2f 倍）" % (
+        web1, ue1, ue1 / web1, ue1_nostart, ue1_nostart / web1))
+    print("   顯示值：網頁 %s｜UE %s（ROG 實拍：網頁 (0,13,39)、UE (0,3,13)）" % (
+        to255(pixel(1000, 0, sdir, w, False, set())), to255(pixel(1000, 0, sdir, w, True, allfix, fix=True))))
+    start_k = abs(ue1 - ue1_nostart) / max(ue1, 1e-12)
+    print("   ① UE 大氣透視 0.1 km 起點：只改 %.1f%%（1,000 ft 斜距 531 m，起點只吃掉前 19%% 的路徑，但近處的散射本來就少）→ 不是主因" % (start_k * 100))
+    # ② 網頁 cameraNear 假說（換高度後主鏡頭 near 沒更新、距離 ×10）：網頁會更亮很多 → 用實拍的網頁值反推不成立
+    web_near = lum_at(1000, False, distk=10.0)
+    print("   ② 網頁距離算錯 ×10（第五輪預覽器的海面距離問題）：網頁會變成 %.3g（%.1f 倍）、顯示 %s，比實拍 (0,13,39) 亮太多 → 實拍那張不是這個問題" % (
+        web_near, web_near / web1, to255(pixel(1000, 0, sdir, w, False, set(), distk=10.0))))
+    # ③ 薄霧的天空色（地平線上 2°）亮度：1,000 ft 的黑海幾乎全是薄霧往天空抬的那一份（F × 0.45 × 天空亮度）
+    hz_rows = []
+    for k in (1.0, 1.25, 1.5, 2.0, 3.0):
+        hz_rows.append((k, lum_at(1000, True, allfix, fix=True, hzk=k)))
+    print("   ③ UE 的天空色節點（地平線上 2°）亮度 × k 時 UE 的線性亮度：" + "、".join("k %.3g → %.3g（網頁的 %.2f 倍）" % (k, v, v / web1) for k, v in hz_rows))
+    share = (hz_rows[1][1] - hz_rows[0][1]) / 0.25 / max(hz_rows[0][1], 1e-12)
+    print("     亮度對 k 的比例 ≈ %.2f（1＝整個像素都來自薄霧的天空色）。實拍 UE 比網頁暗很多（藍 13 vs 39）：模型裡兩條管線在天空相同時只差 1%%，所以最可能是 UE 的地平線上 2° 天空本身比網頁暗，"
+          "第六輪 SkyHazeDebug 1 已確認節點值＝UE 自己的天空，所以要比的是「UE 天空 vs 網頁天空在地平線上 2°」——雲端沒有網頁的實拍值，未實測" % share)
+    check(start_k < 0.1, "1,000 ft：0.1 km 起點的影響 < 10%（不是 3 倍的主因）")
+    check(web_near > 2.0 * web1, "網頁距離 ×10 會變亮很多（實拍網頁沒有這麼亮 → 排除）")
+    check(share > 0.5, "1,000 ft 黑海亮度主要來自薄霧的天空色（比例 > 0.5）")
 
     print("\n== %s：%d 項失敗" % ("全部通過" if fails == 0 else "有失敗", fails))
     return 0 if fails == 0 else 1

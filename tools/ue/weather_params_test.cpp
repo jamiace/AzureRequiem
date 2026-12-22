@@ -181,6 +181,34 @@ int main(int argc, char** argv) {
        p.I(P::SkyHazeMode) == 0 && !p.B(P::SkyAerialLinearFix) && !p.B(P::OceanWebPreview) && p.I(P::SkyLightCubemapRes) == 0 &&
        p.I(P::SkyLightCaptureTimeSlice) == 0 && p.I(P::CloudReflectionRayMax) == 0);
     Ok("round 5 default: cloud top early-out on (proved image-identical)", p.B(P::CloudTopEarlyOut));
+    // 第七輪：網頁的夜晚（NightSky.ts、skyLight.ts、WorldView.ts transitionWeather、VolumetricSky.ts 月光照雲）
+    Ok("round 7 defaults: web moon, night dome on, moon march 1, web moon k (ground .24, cloud .1)",
+       p.B(P::MoonWebSchedule) && p.B(P::SkyNightDome) && p.I(P::CloudMoonMarch) == 1 && p[P::MoonWebGround] == 0.24 && p[P::MoonWebCloud] == 0.1);
+    Ok("night clarity: clear 1/1, cloudy .24/0 (web), rain 0/0 (web storm)",
+       p[P::SkyNightStars] == 1 && p[P::SkyNightGalaxy] == 1 && cl[P::SkyNightStars] == 0.24 && cl[P::SkyNightGalaxy] == 0 &&
+       r[P::SkyNightStars] == 0 && r[P::SkyNightGalaxy] == 0);
+    Ok("night amount: 0 above sun 19.8 deg, 1 below -8.63 deg", WebNightAmount(19.8) < 1e-4 && WebNightAmount(25) == 0 && WebNightAmount(-8.7) == 1);
+    Near("night amount at sunset = 1 - ease(.15/.49)", WebNightAmount(0), 1 - (0.15 / 0.49) * (0.15 / 0.49) * (3 - 2 * 0.15 / 0.49), 1e-12);
+    Near("twilight: star fade half way at sun -5.5 deg", WebTwilight(-5.5, -3, -8), 0.5, 1e-12);
+    Ok("twilight: 0 above, 1 below", WebTwilight(-2, -3, -8) == 0 && WebTwilight(-9, -3, -8) == 1);
+    Near("web moon hour = hour + 11.1 (13:00 -> 0.1)", WebMoonHour(13), 0.1, 1e-9);
+    Near("web moon hour 20:00 -> 7.1", WebMoonHour(20), 7.1, 1e-9);
+    Ok("moon weight: 0 while sun above -6, 1 at sun -12 & moon high", WebMoonWeight(-5, 60) == 0 && WebMoonWeight(-12, 60) == 1 && WebMoonWeight(-20, 0) == 0);
+    {
+      const Rgb mc = WebMoonCloudColor(120000, -20, 80, 0.1);
+      const double S = 120000 / WebSunTopLuminanceRel();
+      Near("moon on clouds R = .70 x .1 x S", mc.r, 0.70 * 0.1 * S, 1e-6 * S);
+      Near("moon on clouds B = 1.15 x .1 x S", mc.b, 1.15 * 0.1 * S, 1e-6 * S);
+      Near("moon on clouds k capped at 4", WebMoonCloudColor(120000, -20, 80, 9).g, 0.84 * 4 * S, 1e-6 * S);
+      Near("moon light colour luminance (.55, .68, 1)", WebMoonLightColorLuminance(), 0.675466, 1e-6);
+      const double g0 = WebMoonGroundLux(120000, -20, 80, 0.24, 0), g1 = WebMoonGroundLux(120000, -20, 80, 0.24, 1);
+      Ok("moon ground lux: web ratio .0997 x UE sun at 25 deg (between .6 and 1 of .0997 x top)", g0 > 0.0997 * 120000 * 0.6 && g0 < 0.0997 * 120000);
+      Near("moon ground lux: storm x .2", g1, g0 * 0.2, 1e-9 * g0);
+      Ok("moon ground lux: 0 in daylight", WebMoonGroundLux(120000, 10, 80, 0.24, 0) == 0);
+      Near("display -> luminance at web EV = S / 10", WebDisplayToLuminance(WebFixedEV100(120000), 0), S / 10, 1e-6 * S);
+      Near("display -> luminance with cloud exposure .7", WebDisplayToLuminance(WebFixedEV100(120000), WebExposureBiasEV(0.7)), S / 10 / 0.7, 1e-6 * S);
+      std::printf("  （參考）網頁月光照地面 UE 照度＝%.1f lux（太陽 120,000 lux、權重 1、晴天）；雲的月光 B＝%.1f\n", g0, mc.b);
+    }
   }
 
   // ---- 夾範圍

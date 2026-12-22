@@ -1,0 +1,144 @@
+// =====================================================================================================
+// AzrNight.ush：網頁的夜空（src/render/NightSky.ts NIGHT_SKY_GLSL renderNightSky）移植到 UE 的夜空球材質 M_AzrNightSky（第七輪，2026-12-23）
+//   虛擬路徑 /Project/AzrWeather/AzrNight.ush；M_AzrNightSky（Surface、Unlit、Is Sky）的 Custom 節點 include 這個檔（ue/Scripts/build_weather_content.py）。
+//   這個檔也會在雲端用 g++ 當 C++ 編譯（tools/ue/cloud_parity.py 定義 AZR_NIGHT_CPP_TEST），和從 NightSky.ts 機械式取出的網頁 GLSL 逐點比對
+//   （cloud_parity_test.cpp「夜空」段落）。所以只用 HLSL 與 C++ 共通的寫法：不用 out 參數、不寫入 swizzle、不用矩陣。
+//
+// 網頁怎麼畫夜空（VolumetricSky.ts:651～663，takram aerialPerspectiveEffect.frag 的天空像素、雲疊上去之前）：
+//   天空 ＝ mix(物理天空（Bruneton，含日盤）, renderNightSky(視線) ÷ 曝光, 夜晚程度 n)
+//   ÷ 曝光（uNightExposure＝EXPOSURE 10 × 天氣 exp）之後再被色調映射前的 × 曝光乘回去 → 畫面上（色調映射前）就是 renderNightSky 的原值。
+//   n＝skyLight.skyBlend 的 nightBase＝1 − ease((sin 太陽仰角 ＋ 0.15) ÷ 0.49)（太陽 19.8° 以下開始、−8.6° 以下＝1）。
+//   星星、銀河的強度 uNightClarity＝天氣（晴 1／1、多雲 0.24／0、雨 0／0）× 暮光（亮星 −3°～−8°、銀河 −12°～−18°）（WorldView.ts transitionWeather）。
+//   月亮方向 uNightMoon＝solarLighting(時刻 ＋ 11.1)（太陽位置往後 11.1 小時）；星空繞北天極（仰角 24°）每小時轉 15°（uNightSpin＝時刻 × π/12）。
+//   地平線光（BlastLight.ts HORIZON_GLSL）：horizonBlend 一律回傳 0（45.06／45.08 拿掉），網頁畫面上沒有 → 不搬。
+//
+// UE 換算：
+//   ① 座標：UE（X 北、Y 東、Z 上）→ 網頁遊戲座標（x 東、y 上、z 南）＝(Y, Z, −X)。夜空的算式用網頁座標，逐行照搬。
+//   ② 亮度：網頁畫面值 v → UE 亮度 L＝v × 2^(EV100 − 曝光補償)（MPC SkyNightToLum，導演依曝光模式算；網頁曝光模式＝EV100 12.74 → 6,855 cd/m² 每單位）。
+//      UE 之後乘曝光 1/2^(EV100 − 補償) → 畫面值＝v，和網頁一樣（色調映射、電影調色照舊）。
+//   ③ 物理天空：UE Sky Atmosphere View Luminance 節點＋太陽的 Light Disk Luminance 節點（夜空球蓋住天空像素時，UE 大氣不再自己畫天空）。
+//   ④ 銀河照片：網頁 milky-way-eso.webp（sRGB、橫向重複、縱向夾邊、flipY）→ UE 貼圖 T_AzrMilkyWay（sRGB）。UE 的 v 由上往下，所以取 1 − v。
+//      經度接縫的 mip：網頁用 textureGrad 把 dFdx 的經度差折回 ±0.5（同一段做法在 AzrNight_UE_Sky）。沒有匯入照片時用黑色（網頁載入前也是 1×1 黑圖）。
+// =====================================================================================================
+#pragma once
+
+#ifndef AZR_NIGHT_CPP_TEST
+#define AZR_NIGHT_BRANCH [branch]
+#else
+#define AZR_NIGHT_BRANCH
+#endif
+
+/** UE 方向（X 北、Y 東、Z 上）→ 網頁遊戲座標（x 東、y 上、z 南） */
+float3 AzrNight_ToWeb(float3 ueDir) { return float3(ueDir.y, ueDir.z, -ueDir.x); }
+
+// ---- 網頁 nightHash／nightNoise／nightStars（NightSky.ts，逐行照搬；fract＝frac）
+float2 AzrNight_Hash(float2 x)
+{
+	float3 h = frac(float3(x.x, x.y, x.x) * float3(0.1031, 0.1030, 0.0973));
+	h = h + dot(h, float3(h.y, h.z, h.x) + 33.33);
+	return frac((float2(h.x, h.x) + float2(h.y, h.z)) * float2(h.z, h.y));
+}
+float AzrNight_Noise(float2 x)
+{
+	float2 i = floor(x), f = frac(x);
+	f = f * (f * (3.0 - 2.0 * f));
+	return lerp(lerp(AzrNight_Hash(i).x, AzrNight_Hash(i + float2(1.0, 0.0)).x, f.x),
+	            lerp(AzrNight_Hash(i + float2(0.0, 1.0)).x, AzrNight_Hash(i + float2(1.0, 1.0)).x, f.x), f.y);
+}
+float AzrNight_SmoothStep(float e0, float e1, float x) { float t = saturate((x - e0) / (e1 - e0)); return t * t * (3.0 - 2.0 * t); }
+float AzrNight_Stars(float2 uv, float grid, float chance, float angularPixel)
+{
+	float2 cell = uv * grid;
+	float2 h = AzrNight_Hash(floor(cell));
+	if (h.x < chance) return 0.0;
+	float2 p = frac(cell) - (0.22 + 0.56 * AzrNight_Hash(floor(cell) + 13.0));
+	float r = lerp(0.025, 0.088, h.y * h.y);
+	float aa = clamp(angularPixel * grid * 0.16, 0.004, 0.20);
+	float spread = max(r, aa * 0.65);
+	return (1.0 - AzrNight_SmoothStep(spread * 0.22, spread + aa, length(p))) *
+		(r * r / (spread * spread)) * lerp(0.19, 0.95, pow(h.y, 3.0))
+		+ 0.085 * (1.0 - AzrNight_SmoothStep(spread, spread * 3.8 + aa, length(p))) * h.y;
+}
+
+/** 星空座標：視線 d（網頁座標）繞北天極轉 spin（網頁 uNightSpin）。Rodrigues，和網頁同一行 */
+float3 AzrNight_StarDir(float3 d, float spin)
+{
+	const float3 pole = float3(0.0, 0.407, -0.914);
+	return d * cos(spin) + cross(pole, d) * sin(spin) + pole * dot(pole, d) * (1.0 - cos(spin));
+}
+
+/** 銀河照片的 uv（網頁座標，v＝0 在下方；UE 取樣用 1 − v） */
+float2 AzrNight_GalaxyUv(float3 d, float spin)
+{
+	float3 stars = AzrNight_StarDir(d, spin);
+	float3 galPole = normalize(float3(0.76, 0.44, 0.54));
+	float3 galCore = normalize(cross(galPole, float3(0.14, -0.90, -0.40)));
+	float3 galEast = cross(galPole, galCore);
+	return float2(atan2(dot(stars, galEast), dot(stars, galCore)) / 6.2831853 + 0.5,
+	              asin(clamp(dot(stars, galPole), -1.0, 1.0)) / 3.14159265 + 0.5);
+}
+
+/** 網頁 renderNightSky(d, angularPixel)：d＝網頁座標的視線（單位向量）、clarity＝uNightClarity（星星、銀河）、spin＝uNightSpin、
+ *  moon＝uNightMoon（網頁座標、單位向量）、galaxy＝銀河照片在 AzrNight_GalaxyUv 的取樣值（線性 rgb；呼叫端取樣，C++ 比對時用同一個函式值）。
+ *  回傳網頁的畫面值（色調映射前、曝光前的原值） */
+float3 AzrNight_Sky(float3 d, float angularPixel, float2 clarity, float spin, float3 moon, float3 galaxy)
+{
+	float above = AzrNight_SmoothStep(-0.055, 0.11, d.y);
+	float3 sky = lerp(float3(0.045, 0.070, 0.115), float3(0.021, 0.043, 0.079), sqrt(max(d.y, 0.0)));
+	if (d.y < -0.055) return sky;
+
+	if (max(clarity.x, clarity.y) > 0.001)
+	{
+		float3 stars = AzrNight_StarDir(d, spin);
+		float2 uv = float2(atan2(stars.z, stars.x) / 6.2831853 + 0.5, acos(clamp(stars.y, -1.0, 1.0)) / 3.14159265);
+		float star = AzrNight_Stars(uv, 164.0, 0.990, angularPixel);
+		sky = sky + above * star * float3(0.8, 0.87, 1.0) * clarity.x;
+		if (clarity.y > 0.001)
+		{
+			float3 photo = galaxy;
+			float3 g = max(photo - 0.003, float3(0.0, 0.0, 0.0));
+			sky = sky + above * clarity.y * float3(pow(g.x, 0.72), pow(g.y, 0.72), pow(g.z, 0.72)) * 0.625;
+		}
+	}
+	float moonAltitude = AzrNight_SmoothStep(-0.018, 0.12, moon.y);
+	float alignment = dot(d, moon);
+	if (moonAltitude > 0.0 && alignment > 0.97)
+	{
+		const float radius = 0.0094;
+		float3 axis = normalize(cross(float3(0.0, 1.0, 0.001), moon));
+		float2 p = float2(dot(d, axis), dot(d, cross(moon, axis))) / radius;
+		float r = length(p);
+		float aa = min(0.65, max(0.015, angularPixel / radius));
+		float disc = 1.0 - AzrNight_SmoothStep(1.0 - aa, 1.0 + aa, r);
+		float lit = AzrNight_SmoothStep(-0.07, 0.18, sqrt(max(0.0, 1.0 - r * r)) + p.x * 0.36);
+		float maria = 0.70 + AzrNight_Noise(p * 3.8 + 5.3) * 0.23 + AzrNight_Noise(p * 13.0) * 0.12;
+		sky = sky + moonAltitude * (float3(0.80, 0.83, 0.90) * (disc * lit * maria * 1.45)
+			+ above * float3(0.12, 0.19, 0.34) * (exp(-r * 0.34) * 0.35));
+	}
+	return sky;
+}
+
+/** 夜空球的最後顏色（UE 亮度）：mix(物理天空, 夜空 × ToLum, n)。phys＝View Luminance＋日盤（UE 亮度）、night＝AzrNight_Sky 的網頁畫面值 */
+float3 AzrNight_Compose(float3 phys, float3 night, float toLum, float n)
+{
+	return lerp(phys, night * toLum, saturate(n));
+}
+
+#ifndef AZR_NIGHT_CPP_TEST
+/** 材質入口（UE 像素著色器；Custom 節點呼叫）。CamVec＝Camera Vector（像素 → 鏡頭）、Galaxy＝銀河貼圖物件（Custom 節點給 Galaxy 與 GalaxySampler）。
+ *  Prm＝(n, ToLum, spin, 0)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度） */
+float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler)
+{
+	AZR_NIGHT_BRANCH if (Prm.x <= 1e-4) return Phys;
+	float3 d = AzrNight_ToWeb(-normalize(CamVec));
+	float3 moon = AzrNight_ToWeb(normalize(MoonUE));
+	// 網頁 fragmentAngle＝length(dFdx(視線) ＋ dFdy(視線)) ÷ length(視線)
+	float angPix = length(ddx(d) + ddy(d));
+	float2 guv = AzrNight_GalaxyUv(d, Prm.z);
+	float2 gdx = ddx(guv), gdy = ddy(guv);
+	gdx.x -= floor(gdx.x + 0.5);      // 經度接縫：mip 的經度差折回 ±0.5（網頁 textureGrad 的同一段）
+	gdy.x -= floor(gdy.x + 0.5);
+	float3 gal = Galaxy.SampleGrad(GalaxySampler, float2(guv.x, 1.0 - guv.y), float2(gdx.x, -gdx.y), float2(gdy.x, -gdy.y)).rgb;
+	return AzrNight_Compose(Phys, AzrNight_Sky(d, angPix, Clarity, Prm.z, moon, gal), Prm.y, Prm.x);
+}
+#endif

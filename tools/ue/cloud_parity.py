@@ -124,6 +124,13 @@ def gen_vec_header():
     w("inline float mix(float a, float b, float t) { return a * (1.0f - t) + b * t; }")
     w("inline float smoothstep(float e0, float e1, float x) { float t = clamp((x - e0) / (e1 - e0), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }")
     w("inline float dot(float a, float b) { return a * b; }")
+    # 第七輪（夜空）：三角函式
+    w("inline float sin(float x) { return std::sin(x); }")
+    w("inline float cos(float x) { return std::cos(x); }")
+    w("inline float asin(float x) { return std::asin(x); }")
+    w("inline float acos(float x) { return std::acos(x); }")
+    w("inline float atan(float y, float x) { return std::atan2(y, x); }")
+    w("inline float atan2(float y, float x) { return std::atan2(y, x); }")
     for n in (2, 3, 4):
         T = names[n]
         rng = range(n)
@@ -146,6 +153,7 @@ def gen_vec_header():
         w("inline float dot(const %s& a, const %s& b) { float s = 0.0f; %s return s; }" % (T, T, " ".join("s += a.v[%d] * b.v[%d];" % (i, i) for i in rng)))
         w("inline float length(const %s& a) { return std::sqrt(dot(a, a)); }" % T)
         w("inline %s normalize(const %s& a) { return a / length(a); }" % (T, T))
+    w("inline vec3 cross(const vec3& a, const vec3& b) { return vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }")
     w("struct mat2 { float m[4]; mat2(float a, float b, float c, float d) { m[0] = a; m[1] = b; m[2] = c; m[3] = d; } };")
     w("inline vec2 operator*(const mat2& M, const vec2& v) { return vec2(M.m[0] * v.x + M.m[2] * v.y, M.m[1] * v.x + M.m[3] * v.y); }")
     w("inline mat2 transpose(const mat2& M) { return mat2(M.m[0], M.m[2], M.m[1], M.m[3]); }")
@@ -352,6 +360,53 @@ uniform vec2 scatterAnisotropy; uniform float scatterAnisotropyMix;
     return g
 
 
+def build_web_night_glsl():
+    """第七輪：網頁夜空 src/render/NightSky.ts NIGHT_SKY_GLSL（機械式取出）。銀河照片的 textureGrad 換成比對用的函式 webGalaxy(uv)
+    （C++ 測試兩邊用同一個函式，比的是 uv 的算法與後面的合成；mip 的經度接縫修正是 GPU 導數，不在比對裡）"""
+    ns = open(os.path.join(ROOT, "src", "render", "NightSky.ts"), encoding="utf-8").read()
+    m = re.search(r"export const NIGHT_SKY_GLSL = `(.*?)`;", ns, re.S)
+    if not m:
+        raise SystemExit("NightSky.ts 裡找不到 NIGHT_SKY_GLSL（改過了？請更新 cloud_parity.py）")
+    g = m.group(1)
+    if "${" in g:
+        raise SystemExit("NIGHT_SKY_GLSL 含有樣板插值，cloud_parity.py 需要更新")
+    fetch = "vec3 photo = textureGrad(tNightGalaxy, galUV, dx, dy).rgb;"
+    a = g.find("vec2 dx = dFdx(galUV)")
+    b = g.find(fetch)
+    if a < 0 or b < 0:
+        raise SystemExit("NIGHT_SKY_GLSL 的銀河取樣改過了，cloud_parity.py 需要更新")
+    g = g[:a] + "vec3 photo = webGalaxy(galUV);" + g[b + len(fetch):]
+    g = g.replace("uniform sampler2D tNightGalaxy;", "")
+    return "vec3 webGalaxy(vec2 uv);\n" + g
+
+
+def build_web_moon_glsl():
+    """第七輪：網頁月光照雲（VolumetricSky.ts 第 45.20 版補丁的兩行）＋ takram clouds.frag 的 henyeyGreenstein、phaseFunction（非精確版）、
+    approximateMultipleScattering（MULTI_SCATTERING_OCTAVES＝網頁 8，VolumetricSky.ts multiScatteringOctaves）"""
+    fr = open(os.path.join(TAKRAM, "src", "shaders", "clouds.frag"), encoding="utf-8").read()
+    vs = open(os.path.join(ROOT, "src", "render", "VolumetricSky.ts"), encoding="utf-8").read()
+    if "'clouds.multiScatteringOctaves': 8" not in vs:
+        raise SystemExit("VolumetricSky.ts 的 multiScatteringOctaves 不是 8 了，cloud_parity.py 與 AzrCloud.ush 要一起改")
+    hg = c_function(fr, "vec2 henyeyGreenstein(", "henyeyGreenstein")
+    a = fr.index("#else // ACCURATE_PHASE_FUNCTION")
+    ph = c_function(fr[a:], "float phaseFunction(const float cosTheta, const float attenuation)", "phaseFunction（非精確版）")
+    ms = c_function(fr, "float approximateMultipleScattering(", "approximateMultipleScattering")
+    ms = re.sub(r"[ \t]*#pragma unroll_loop_(start|end)[^\n]*\n", "", ms)
+    if "#if UNROLLED_LOOP_INDEX < MULTI_SCATTERING_OCTAVES" not in ms:
+        raise SystemExit("takram approximateMultipleScattering 的展開寫法改過了")
+    ms = ms.replace("#if UNROLLED_LOOP_INDEX < MULTI_SCATTERING_OCTAVES", "if (i < MULTI_SCATTERING_OCTAVES) {")
+    ms = re.sub(r"#endif // UNROLLED_LOOP_INDEX < MULTI_SCATTERING_OCTAVES[^\n]*", "}", ms)
+    m1 = re.search(r"(float moonDirect = [^;]*;)", vs)
+    m2 = re.search(r"(radiance \+= uMoonCol \* [^;]*;)", vs)
+    if not m1 or not m2:
+        raise SystemExit("VolumetricSky.ts 的月光照雲補丁改過了，cloud_parity.py 需要更新")
+    pre = ("#define RECIPROCAL_PI4 0.07957747154594767\n#define MULTI_SCATTERING_OCTAVES 8\n"
+           "uniform vec2 scatterAnisotropy; uniform float scatterAnisotropyMix; uniform vec3 uMoonCol;\n")
+    fn = ("vec3 webMoon(float moonDepth, float moonPhase, vec2 rayNearFar, float rayDistance) {\n  vec3 radiance = vec3(0.0);\n  "
+          + m1.group(1) + "\n  " + m2.group(1) + "\n  return radiance;\n}\n")
+    return "\n\n".join([pre, hg, ph, ms, fn])
+
+
 SWZ = re.compile(r"\.([xyzw]{2,4}|[rgba]{2,4})\b")
 WSWZ = re.compile(r"\b([A-Za-z_]\w*)\.([xyzw]{2,4})\s*=(?!=)([^;]*);")
 FLT = re.compile(r"(?<![\w.])(\d+\.\d*|\.\d+|\d+)([eE][-+]?\d+)?(?![\w.])")
@@ -539,6 +594,14 @@ def main(argv):
     hz = open(os.path.join(ROOT, "ue", "Shaders", "AzrHaze.ush"), encoding="utf-8").read()
     open(os.path.join(out, "ue_haze.gen.h"), "w", encoding="utf-8").write(
         "// 自動產生：ue/Shaders/AzrHaze.ush → C++（tools/ue/cloud_parity.py）\n" + hlsl_to_cpp(hz) + "\n")
+    # 第七輪：網頁夜空（NightSky.ts）vs ue/Shaders/AzrNight.ush；網頁月光照雲 vs AzrCloud.ush AzrCloud_WebMoonRadiance
+    open(os.path.join(out, "web_night.gen.h"), "w", encoding="utf-8").write(
+        "// 自動產生：src/render/NightSky.ts NIGHT_SKY_GLSL → C++（tools/ue/cloud_parity.py）\n" + glsl_to_cpp(build_web_night_glsl()) + "\n")
+    nt = open(os.path.join(ROOT, "ue", "Shaders", "AzrNight.ush"), encoding="utf-8").read()
+    open(os.path.join(out, "ue_night.gen.h"), "w", encoding="utf-8").write(
+        "// 自動產生：ue/Shaders/AzrNight.ush → C++（tools/ue/cloud_parity.py）\n#define AZR_NIGHT_CPP_TEST 1\n" + hlsl_to_cpp(nt) + "\n")
+    open(os.path.join(out, "web_moon.gen.h"), "w", encoding="utf-8").write(
+        "// 自動產生：VolumetricSky.ts 月光照雲＋takram 多重散射 → C++（tools/ue/cloud_parity.py）\n" + glsl_to_cpp(build_web_moon_glsl()) + "\n")
     u0, ue_, un = flat_uv_map()
     open(os.path.join(out, "uvmap.txt"), "w").write("%.12g %.12g %.12g %.12g %.12g %.12g\n" % (u0[0], u0[1], ue_[0], ue_[1], un[0], un[1]))
     prepare_textures(out)

@@ -88,4 +88,29 @@ double WebExposureBiasEV(double cloudExposure);
 struct WebLook { double s[4], h[4], vignette = 0.22; };
 WebLook WebLookInputs(double elevationDeg, double storm);
 
+// ---------------------------------------------------------------------------------------------------------------
+// 第七輪（2026-12-23）：網頁的夜晚（NightSky.ts、skyLight.ts、WorldView.ts transitionWeather、VolumetricSky.ts 月光照雲）
+// ---------------------------------------------------------------------------------------------------------------
+/** 網頁的夜晚程度（skyLight.skyBlend nightBase＝1 − solarLighting.daylight）：1 − ease((sin 仰角 ＋ 0.15) ÷ 0.49)。太陽 19.8° 以上 0、−8.6° 以下 1 */
+double WebNightAmount(double sunElevationDeg);
+/** 網頁 transitionWeather 的暮光 twi(a, b)＝smoothstep((a − 太陽仰角) ÷ (a − b))（星星 −3°～−8°、銀河 −12°～−18°） */
+double WebTwilight(double sunElevationDeg, double aDeg, double bDeg);
+/** 網頁月亮的時刻：uNightMoon＝solarLighting((時刻＋11.1) mod 24)（WorldView.ts:2260；不分月相，整夜都在） */
+double WebMoonHour(double hour);
+/** 網頁月光的權重 k（skyLight.moonLight、VolumetricSky.ts 月光照雲同一式）：smooth(clamp((−6 − 太陽仰角)/6)) × smooth(clamp((sin 月亮仰角 − 0.01)/0.2)) */
+double WebMoonWeight(double sunElevationDeg, double moonElevationDeg);
+/** 網頁月光照雲 uMoonCol＝(0.70, 0.84, 1.15) × min(4, k雲) × 權重，換 UE 單位 × S（S＝大氣頂照度 ÷ 1.7505，和雲的日光、天光同一套） */
+Rgb WebMoonCloudColor(double topLux, double sunElevationDeg, double moonElevationDeg, double cloudK = 0.1);
+/** 網頁月光的顏色（skyLight.ts _moonCol，線性 (0.55, 0.68, 1.0)）與它的亮度 0.6754 */
+Rgb WebMoonLightColor();
+double WebMoonLightColorLuminance();
+/** 網頁月光照地面的 UE 照度（lux，亮度；垂直於月光的平面）【提案】：
+ *  網頁 moonLight 強度＝ground × SUN_K × π × k × (1 − 0.8 × storm)，白天晴天日光＝1.78 × SUN_K × π（顏色 #fff4e0 亮度 0.9134）
+ *  → 月光亮度 ÷ 晴天日光亮度＝ground ÷ 1.78 × 0.6754 ÷ 0.9134 × k × (1 − 0.8 storm)（ground 0.24 時 0.0997 × k…）。
+ *  網頁白天的日光強度不隨太陽高度變（只換顏色），UE 的日光會被大氣減弱：取 UE 太陽在 25° 時的地面照度當「網頁白天日光」
+ *  ＝topLux × 網頁大氣透射（sin 25°、0.5 km，日光顏色加權的亮度）。topLux 120,000 → 約 8,990 lux × k（雲端算的值） */
+double WebMoonGroundLux(double topLux, double sunElevationDeg, double moonElevationDeg, double ground, double storm);
+/** 網頁畫面值（色調映射前、已乘曝光）→ UE 亮度（cd/m²）＝2^(EV100 − 曝光補償)：UE 的曝光值＝2^補償 ÷ 2^EV100（WebFixedEV100 的同一套） */
+double WebDisplayToLuminance(double ev100, double biasEV);
+
 }  // namespace azrw

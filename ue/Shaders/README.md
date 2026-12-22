@@ -4,6 +4,8 @@ UE 5.9 天氣實驗室的體積雲。**密度模型逐行照搬網頁版的雲�
 
 `AzrPost.ush`：網頁 `ExposeToneEffect` 的 PBR Neutral 色調映射＋sRGB 編碼，給後製材質 `M_AzrWebTonemap`（取代 UE 的色調映射）用。
 
+`AzrNight.ush`（第七輪）：網頁夜空 `NightSky.ts renderNightSky`（夜空漸層、星星、銀河照片、月盤月暈）逐行移植，給夜空球材質 `M_AzrNightSky`（Unlit、Is Sky）用；`tools/ue/cloud_parity.py` 和網頁機械式取出的 GLSL 逐點比對。雲的月光照網頁算（`AzrCloud.ush` 夜晚段落）。
+
 導演規則：UE 版的雲可以和網頁版長得不一樣，但**只能更好、不能更差**。所以這一版先做到和網頁版的密度數字完全一樣，之後的改進都從這個基準出發，每一項都要比對。
 
 `AzrOcean.ush` 是海面的檔案，不歸這份說明管。

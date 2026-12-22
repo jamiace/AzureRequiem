@@ -91,6 +91,11 @@ struct AzrCloudParams
 	                                                //   保守密度不算完整天氣（MPC CloudTopEarlyOut；證明與跳過比例見 cloud_parity_test E1 段落）；0＝舊做法
 	float AerialExtra;                              // 大氣透視補足（模式 B，見 AzrCloud_UE_AerialSegRGB）：K＝1/s（> 1 才補）；0＝不補
 	float4 ApNear, ApFar;                           // UE 大氣透視節點在這一點、在「鏡頭＋相對位置×K」的值（rgb 散射光、a 透射）
+	// 第七輪（夜晚）：網頁 VolumetricSky.ts 第 45.20 版的月光照雲（uMoonCol／uMoonDirE）與 aerial 合成時加在雲上的夜間環境光（AzrCloud_UE_Night）
+	float3 MoonDir;                                 // 指向月亮的單位向量（east, north, 上；MPC MoonDirection 換軸）
+	float3 MoonCol;                                 // 網頁 uMoonCol × S（UE 單位；MPC 向量 MoonCloudLight，導演程式算；0＝不算月光）
+	float MoonMarch, MoonSteps;                     // CloudMoonMarch（0＝光學深度固定 0.5、1＝往月亮 3 步只取粗密度【提案】、2＝往月亮 3 步完整介質＝網頁）、網頁 min(maxIterationCountToSun, 3)＝3
+	float3 NightAmb;                                // 網頁夜間雲的環境光 (0.012, 0.021, 0.034) × 夜晚程度 × 畫面值→亮度（MPC 向量 CloudNightAmbient；0＝不加）
 };
 
 // 網頁版雲型 v2 晴天（積雲晴天）的值與所有常數
@@ -123,6 +128,7 @@ AzrCloudParams AzrCloud_DefaultParams()
 	P.SkipEmptyLayers = 1.0; P.DebugNoiseSwap = 0.0; P.DebugWeatherOnly = 0.0;
 	P.PreciseNearKm = 0.0; P.PreciseW = 0.0; P.WeatherTexN = 512.0; P.WeatherLoad = 1.0; P.TopEarlyOut = 1.0;
 	P.AerialExtra = 0.0; P.ApNear = float4(0.0, 0.0, 0.0, 1.0); P.ApFar = float4(0.0, 0.0, 0.0, 1.0);
+	P.MoonDir = float3(0.0, 0.0, 1.0); P.MoonCol = float3(0.0, 0.0, 0.0); P.MoonMarch = 1.0; P.MoonSteps = 3.0; P.NightAmb = float3(0.0, 0.0, 0.0);
 	return P;
 }
 
@@ -776,6 +782,80 @@ AzrCloudAerial AzrCloud_UE_AerialSegRGB(float4 ApNear, float K)
 	return A;
 }
 
+// ---------------------------------------------------------------------------------------------------
+// 夜晚（第七輪，2026-12-23）：網頁的月光照雲（VolumetricSky.ts 第 45.20 版補丁，接在 takram 主光線步進 radiance *= media.scattering 之前）
+//   radiance += uMoonCol × (0.05 ＋ (0.21 ＋ 0.54 × approximateMultipleScattering(τ × 1.65, cosθ)) × exp(−0.53 τ)) × exp(−max(0, 距離 − 12 km) ÷ 15 km)
+//   τ＝往月亮方向的光學深度（takram marchOpticalDepth，maxIterationCount＝min(maxIterationCountToSun, 3)＝3、minSecondaryStepSize 100 m、每步 ×2）；
+//   cosθ＝dot(月亮方向, 視線方向)；之後和日光一起 × 散射係數 × powder（UE：Emissive × 消光 × 反照率，和網頁天光同一條路，AzrCloud_UE_Media）。
+//   uMoonCol＝(0.70, 0.84, 1.15) × min(4, MOON_LIGHT.k 0.1) × smooth(太陽 −6°～−12°) × smooth(月亮高度 (y − 0.01)/0.2)（導演程式算好給 MoonCol）。
+// ---------------------------------------------------------------------------------------------------
+// takram henyeyGreenstein（單瓣）
+float AzrCloud_HG(float g, float c)
+{
+	float g2 = g * g;
+	return (1.0 / (4.0 * AZR_PI)) * ((1.0 - g2) / max(1e-7, pow(1.0 + g2 - 2.0 * g * c, 1.5)));
+}
+// takram phaseFunction（非精確版：雙瓣 HG，g × attenuation）；網頁 scatterAnisotropy 0.84／−0.25、mix 0.58（VolumetricSky.ts:619）
+float AzrCloud_WebPhase(float c, float attenuation)
+{
+	return AzrCloud_HG(0.84 * attenuation, c) * (1.0 - 0.58) + AzrCloud_HG(-0.25 * attenuation, c) * 0.58;
+}
+// takram approximateMultipleScattering（MULTI_SCATTERING_OCTAVES＝網頁 8；每階貢獻、遮蔽、相位都 ×0.5）
+float AzrCloud_WebMultiScatter(float opticalDepth, float c)
+{
+	float a = 1.0, b = 1.0, pc = 1.0, s = 0.0;
+	for (int i = 0; i < 8; i++)
+	{
+		s += a * exp(-opticalDepth * b) * AzrCloud_WebPhase(c, pc);
+		a *= 0.5; b *= 0.5; pc *= 0.5;
+	}
+	return s;
+}
+// 網頁月光的入射亮度（× 散射 × powder 之前）。depth＝往月亮的光學深度、c＝cosθ、distM＝離鏡頭的距離（m）
+float3 AzrCloud_WebMoonRadiance(float3 moonCol, float depth, float c, float distM)
+{
+	float direct = (0.21 + 0.54 * AzrCloud_WebMultiScatter(depth * 1.65, c)) * exp(-0.53 * depth);
+	return moonCol * ((0.05 + direct) * exp(-max(0.0, distM - 12000.0) / 15000.0));
+}
+
+// 往月亮的光學深度（takram marchOpticalDepth 的平面版：位置＝世界公尺 (east, north, 上)，高度＝上）。
+//   MoonMarch 0：一律 0.5（takram 步數為 0 時的固定值）；1：每一步只取天氣圖的粗密度 × 密度剖面（不取 3D 雜訊，【提案】省成本）；2：每一步完整介質（＝網頁）
+float AzrCloud_MoonDepth(AzrCloudParams P, AzrCloudLayers L, Texture2D Weather, SamplerState WeatherSampler,
+	Texture3D Shape, SamplerState ShapeSampler, Texture3D Detail, SamplerState DetailSampler, Texture2D Turb, SamplerState TurbSampler,
+	float3 posM, float mip)
+{
+	if (P.MoonMarch < 0.5) return 0.5;
+	int count = int(max(0.0, (P.MoonSteps + 1.0) - P.MoonSteps * mip - P.Jitter));      // remap(mip, 0, 1, max+1, 1) − jitter
+	if (count == 0) return 0.5;
+	float stepSize = 100.0 / float(count);
+	float t = stepSize * P.Jitter;
+	float od = 0.0;
+	for (int i = 0; i < 4; i++)
+	{
+		if (i >= count) break;
+		float3 q = posM + P.MoonDir * t;
+		float2 uv = AzrCloud_Uv(P, q.x, q.y);
+		AzrCloudWeather W = AzrCloud_SampleWeather(P, L, Weather, WeatherSampler, uv, q.z, mip);
+		float ext = 0.0;
+		AZR_BRANCH if (P.MoonMarch > 1.5)
+		{
+			float3 noisePos = q - P.NoiseShiftM + P.NoiseOffset;
+			if (P.DebugNoiseSwap > 0.5) noisePos = float3(noisePos.x, noisePos.z, noisePos.y);
+			AzrCloudMediaOut M = AzrCloud_SampleMedia(P, L, W, Shape, ShapeSampler, Detail, DetailSampler, Turb, TurbSampler, noisePos, uv, mip);
+			ext = M.Extinction;
+		}
+		else
+		{
+			float3 d = saturate(W.Density * L.DensityScale * (0.75 * W.HF + 0.25));
+			ext = (d.x + d.y + d.z) * (P.Scattering + P.Absorption);
+		}
+		od += ext * stepSize;
+		t += stepSize;
+		stepSize *= 2.0;
+	}
+	return od;
+}
+
 // 介質：消光＋反照率＋天光遮蔽＋Emissive
 //   CD＝Volumetric Advanced Input 讀回的保守密度；UseCD＝0 時不用 CD、整個天氣重算（找不到該節點時的退路，較慢）
 AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, float3 CD, float UseCD,
@@ -845,6 +925,20 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 	else
 	{
 		O.AO = AzrCloud_UE_SkyAO(P, W.HF, M.Density);
+	}
+	// 夜晚（第七輪）：網頁的月光（× 消光 × 反照率＝散射 × powder）與夜間環境光（網頁 aerial 合成：雲的顏色 ＋ (0.012, 0.021, 0.034) × 不透明度 × 夜晚程度；
+	//   每一步加「亮度 × 消光」、整條光線積分後＝亮度 × (1 − 雲的透射)＝亮度 × 不透明度）。白天 MoonCol、NightAmb 都是 0，整段不跑
+	AZR_BRANCH if (P.MoonCol.z > 1e-6 || P.NightAmb.z > 1e-6)
+	{
+		if (P.WebAmbient <= 0.5) fix = AzrCloud_UE_EmissiveFix(P, L, RelCm, CamCm.z * 0.01, O.Extinction);
+		float3 rayDir = normalize(float3(RelCm.y, RelCm.x, RelCm.z));
+		float3 moon = float3(0.0, 0.0, 0.0);
+		AZR_BRANCH if (P.MoonCol.z > 1e-6)
+		{
+			float depth = AzrCloud_MoonDepth(P, L, Weather, WeatherSampler, Shape, ShapeSampler, Detail, DetailSampler, Turb, TurbSampler, m, mip);
+			moon = AzrCloud_WebMoonRadiance(P.MoonCol, depth, dot(P.MoonDir, rayDir), length(RelCm) * 0.01);
+		}
+		O.Emissive += moon * (O.Extinction * O.Albedo * fix) + P.NightAmb * (O.Extinction * fix);
 	}
 	AZR_BRANCH if (P.AerialExtra > 0.5)
 	{

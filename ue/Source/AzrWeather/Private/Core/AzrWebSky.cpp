@@ -171,4 +171,38 @@ WebLook WebLookInputs(double el, double storm)
   return L;
 }
 
+namespace
+{
+double Smooth01(double t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+double SinDeg(double d) { return std::sin(d * 3.14159265358979323846 / 180.0); }
+}
+
+double WebNightAmount(double el) { return 1.0 - Smooth01((SinDeg(el) + 0.15) / 0.49); }
+double WebTwilight(double el, double a, double b) { return Smooth01((a - el) / (a - b)); }
+double WebMoonHour(double hour)
+{
+  double h = std::fmod(hour + 11.1, 24.0);
+  return h < 0 ? h + 24.0 : h;
+}
+double WebMoonWeight(double sunEl, double moonEl) { return Smooth01((-6.0 - sunEl) / 6.0) * Smooth01((SinDeg(moonEl) - 0.01) / 0.2); }
+Rgb WebMoonCloudColor(double topLux, double sunEl, double moonEl, double cloudK)
+{
+  const double k = std::min(4.0, std::max(0.0, cloudK)) * WebMoonWeight(sunEl, moonEl) * std::max(0.0, topLux) / WebSunTopLuminanceRel();
+  return {0.70 * k, 0.84 * k, 1.15 * k};
+}
+Rgb WebMoonLightColor() { return {0.55, 0.68, 1.0}; }
+double WebMoonLightColorLuminance() { return 0.2126 * 0.55 + 0.7152 * 0.68 + 0.0722 * 1.0; }
+double WebMoonGroundLux(double topLux, double sunEl, double moonEl, double ground, double storm)
+{
+  // 網頁晴天日光顏色 #fff4e0 → 線性 (1, 0.9047, 0.7454)，亮度 0.9134
+  const auto lin = [](double c) { c /= 255.0; return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+  const double sunColLum = 0.2126 * lin(255) + 0.7152 * lin(0xf4) + 0.0722 * lin(0xe0);
+  const Rgb T = WebAtmTransmittance(SinDeg(25.0), 0.5), C = WebSunColor();
+  const double tLum = (0.2126 * C.r * T.r + 0.7152 * C.g * T.g + 0.0722 * C.b * T.b) / WebSunColorLuminance();
+  const double st = std::min(1.0, std::max(0.0, storm));
+  return std::max(0.0, ground) / 1.78 * WebMoonLightColorLuminance() / sunColLum * WebMoonWeight(sunEl, moonEl) * (1.0 - 0.8 * st) *
+         std::max(0.0, topLux) * tLum;
+}
+double WebDisplayToLuminance(double ev100, double biasEV) { return std::exp2(ev100 - biasEV); }
+
 }  // namespace azrw

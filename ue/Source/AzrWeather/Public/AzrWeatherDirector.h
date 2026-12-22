@@ -22,6 +22,7 @@ class APostProcessVolume;
 class AExponentialHeightFog;
 class UMaterialParameterCollection;
 class UMaterialInterface;
+class UStaticMeshComponent;
 
 UCLASS(Config = Game)
 class AZRWEATHER_API AAzrWeatherDirector : public AActor
@@ -96,7 +97,13 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
 	FSoftObjectPath WebHazeMaterialPath;
 
+	/** 網頁夜空球的材質（第七輪，SkyNightDome 開、夜晚程度 > 0 時顯示）；DefaultGame.ini NightSkyMaterialPath= */
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath NightSkyMaterialPath;
+
 private:
+	/** 第七輪：網頁夜空球（跟著鏡頭、Is Sky 材質）。夜晚程度 ≤ 1e-3 或 SkyNightDome 關時隱藏 */
+	void UpdateNightDome();
 	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
 	void ApplySunDependent(bool bForce);
 	void FindOrCreateSceneActors();
@@ -118,6 +125,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> MPC;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebTonemapMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebHazeMat;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;
@@ -153,4 +161,7 @@ private:
 	bool bHaveCloudTraceMode = false;
 	int32 OrigViewRayMax = -1;
 	float OrigDistToSampleMax = -1.f;
+	// 第七輪：網頁夜空與月亮
+	bool bNightDomeTried = false;     // 夜空球建過了（建不出來也只試一次）
+	int32 MoonModeApplied = -1;       // 月光目前的做法（0 真實、1 網頁；−1＝還沒設）
 };

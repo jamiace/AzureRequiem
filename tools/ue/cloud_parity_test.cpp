@@ -35,6 +35,22 @@ namespace uehaze {
 using namespace sl;
 #include "ue_haze.gen.h"
 }
+// 第七輪：網頁夜空（NightSky.ts）vs AzrNight.ush；網頁月光照雲（VolumetricSky.ts＋takram）vs AzrCloud.ush
+//   銀河照片：兩邊都用同一個比對用函式（照片的取樣在 GPU 上，這裡比的是 uv 的算法與合成）
+static sl::vec3 testGalaxy(sl::vec2 uv) { return sl::vec3(sl::fract(uv.x * 7.31f), sl::fract(uv.y * 5.17f), 0.25f + 0.5f * uv.x * uv.y); }
+namespace webnight {
+using namespace sl;
+#include "web_night.gen.h"
+vec3 webGalaxy(vec2 uv) { return testGalaxy(uv); }
+}
+namespace uenight {
+using namespace sl;
+#include "ue_night.gen.h"
+}
+namespace webmoon {
+using namespace sl;
+#include "web_moon.gen.h"
+}
 using sl::vec2; using sl::vec3; using sl::vec4;
 
 static std::string g_dir;
@@ -733,6 +749,56 @@ int main(int argc, char** argv) {
     bool ok = mn >= 0.0 && mx < 1.0 && std::fabs(sum / n - 0.5) < 0.01 && same < n / 100;
     std::printf("\n== 細節侵蝕每像素抖動：範圍 %.4f～%.4f、平均 %.4f、和下一格相同 %ld／%ld %s\n", mn, mx, sum / n, same, n, ok ? "通過" : "不通過");
     if (!ok) g_fail++;
+  }
+  // 5. 第七輪：網頁夜空 renderNightSky（NightSky.ts，機械式取出）vs AzrNight_Sky（AzrNight.ush）
+  {
+    Stat st; long n = 0, nStar = 0, nMoon = 0, nGal = 0;
+    Rng r(7);
+    for (int q = 0; q < 400000; ++q) {
+      vec3 moon = sl::normalize(vec3(r.f(-1, 1), r.f(-0.1f, 1), r.f(-1, 1)));
+      vec3 d;
+      if (q % 4 == 0) d = sl::normalize(moon + vec3(r.f(-0.02f, 0.02f), r.f(-0.02f, 0.02f), r.f(-0.02f, 0.02f)));      // 月盤附近
+      else d = sl::normalize(vec3(r.f(-1, 1), (q % 9 == 0) ? r.f(-0.1f, 0.15f) : r.f(-1, 1), r.f(-1, 1)));
+      vec2 cl((q % 5 == 0) ? 0.0f : r.f(0, 1), (q % 3 == 0) ? 0.0f : r.f(0, 1));
+      float spin = r.f(0, 6.2831853f), ang = r.f(1e-4f, 3e-3f);
+      webnight::uNightClarity = cl; webnight::uNightSpin = spin; webnight::uNightMoon = moon;
+      vec3 w = webnight::renderNightSky(d, ang);
+      vec3 g = testGalaxy(uenight::AzrNight_GalaxyUv(d, spin));
+      vec3 u = uenight::AzrNight_Sky(d, ang, cl, spin, moon, g);
+      for (int c = 0; c < 3; ++c) st.add(w[c], u[c]);
+      n++;
+      if (webnight::nightStars(vec2(0.5f), 164.0f, 0.99f, ang) > 0.0f) nStar++;
+      if (sl::dot(d, moon) > 0.9999f && moon.y > 0.0f) nMoon++;
+      if (cl.y > 0.001f && d.y > -0.055f) nGal++;
+    }
+    // 座標換算：UE（X 北、Y 東、Z 上）→ 網頁（x 東、y 上、z 南）；北天極（網頁 (0, 0.407, −0.914)）＝UE 北方仰角 24°
+    vec3 pole = uenight::AzrNight_ToWeb(vec3(std::cos(0.41917f), 0.0f, std::sin(0.41917f)));
+    bool axisOk = std::fabs(pole.x) < 1e-6f && std::fabs(pole.y - 0.407f) < 2e-3f && std::fabs(pole.z + 0.914f) < 2e-3f;
+    vec3 mix = uenight::AzrNight_Compose(vec3(10, 20, 30), vec3(0.1f, 0.2f, 0.3f), 1000.0f, 0.25f);
+    bool mixOk = std::fabs(mix.x - (10 * 0.75f + 100 * 0.25f)) < 1e-3f && std::fabs(mix.z - (30 * 0.75f + 300 * 0.25f)) < 1e-3f;
+    std::printf("\n== 網頁夜空 renderNightSky vs UE AzrNight_Sky：%ld 方向（月盤附近 %ld、有銀河 %ld）：最大差 %.3g，不符 %ld %s；"
+                "北天極換軸 (%.4f, %.4f, %.4f) %s；mix(物理天空, 夜空×換算, n) %s\n",
+      n, nMoon, nGal, st.maxAbs, st.mism, st.mism ? "不通過" : "通過", pole.x, pole.y, pole.z, axisOk ? "通過" : "不通過", mixOk ? "通過" : "不通過");
+    (void)nStar;
+    if (st.mism || nMoon == 0 || nGal == 0 || !axisOk || !mixOk) g_fail++;
+  }
+  // 6. 第七輪：網頁月光照雲（VolumetricSky.ts 的兩行＋takram 8 階多重散射、雙瓣 HG）vs AzrCloud_WebMoonRadiance
+  {
+    Stat st; long n = 0; double maxV = 0;
+    Rng r(11);
+    webmoon::scatterAnisotropy = vec2(0.84f, -0.25f); webmoon::scatterAnisotropyMix = 0.58f;
+    for (int q = 0; q < 200000; ++q) {
+      vec3 col(r.f(0, 8000), r.f(0, 9000), r.f(0, 12000));
+      float depth = (q % 7 == 0) ? 0.5f : r.f(0, 40), c = r.f(-1, 1), dist = r.f(0, 300000);
+      webmoon::uMoonCol = col;
+      vec3 w = webmoon::webMoon(depth, c, vec2(dist * 0.3f, 0.0f), dist * 0.7f);
+      vec3 u = ue::AzrCloud_WebMoonRadiance(col, depth, c, dist);
+      for (int k = 0; k < 3; ++k) { st.add(w[k] / 1e4, u[k] / 1e4); maxV = std::max(maxV, double(w[k])); }
+      n++;
+    }
+    std::printf("\n== 網頁月光照雲（每一步的入射亮度）vs UE AzrCloud_WebMoonRadiance：%ld 組（最亮 %.0f）：最大差 %.3g（×1e4），不符 %ld %s\n",
+      n, maxV, st.maxAbs, st.mism, st.mism ? "不通過" : "通過");
+    if (st.mism) g_fail++;
   }
   std::printf("\n%s\n", g_fail ? "== 有項目不通過" : "== 全部通過");
   return g_fail ? 1 : 0;
