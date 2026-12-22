@@ -1,6 +1,8 @@
-# ue/Shaders — 體積雲著色器（AzrCloud.ush）
+# ue/Shaders — 體積雲著色器（AzrCloud.ush）與網頁色調映射（AzrPost.ush）
 
-UE 5.9 天氣實驗室的體積雲。**密度模型逐行照搬網頁版的雲型 v2**（takram three-clouds 0.7.6 的 `sampleWeather`／`sampleMedia`，加上 `src/render/VolumetricSky.ts` 的 v2 修改），光照交給 UE 的 Volumetric Cloud。
+UE 5.9 天氣實驗室的體積雲。**密度模型逐行照搬網頁版的雲型 v2**（takram three-clouds 0.7.6 的 `sampleWeather`／`sampleMedia`，加上 `src/render/VolumetricSky.ts` 的 v2 修改），光照的日光部分交給 UE 的 Volumetric Cloud（相位、多重散射照網頁設）；**天光與地面反光照網頁 takram 的算式移植成 Emissive**（2026-12-22，見下面 `AzrCloud_UE_WebAmbient`）。每一項光照、天空、霧、曝光和網頁的對照見 [ue/docs/web-to-ue-sky-mapping.md](../docs/web-to-ue-sky-mapping.md)。
+
+`AzrPost.ush`：網頁 `ExposeToneEffect` 的 PBR Neutral 色調映射＋sRGB 編碼，給後製材質 `M_AzrWebTonemap`（取代 UE 的色調映射）用。
 
 導演規則：UE 版的雲可以和網頁版長得不一樣，但**只能更好、不能更差**。所以這一版先做到和網頁版的密度數字完全一樣，之後的改進都從這個基準出發，每一項都要比對。
 
@@ -45,10 +47,11 @@ UE 這邊的入口函式：
 | 函式 | 用途 | 接到 |
 |---|---|---|
 | `AzrCloud_UE_ConservativeDensity(P, RelCm, CamCm, …)` | 只算主雲層的天氣，傳回 **float3**（是否有雲、主層粗密度、這朵雲的高度比例 CloudHF）。高積雲、卷雲不放進去（UE 文件只保證 3 個分量） | Volumetric Advanced Output 的 Conservative Density |
-| `AzrCloud_UE_Media(P, RelCm, CamCm, CD, UseCD, …)` | 一次算出 `AzrCloudUEOut {Extinction, Albedo, AO}`。`UseCD=1` 時主雲層讀回上一步的值、不重算；高積雲、卷雲只在取樣點落在那兩層的高度裡才重算（兩層很薄，多數取樣點不用算）；`=0` 時全部重算，結果一樣但比較慢 | 回傳值 → Extinction（Subsurface Color 格）；附加輸出 `AzrAlbedo` → Albedo（Base Color 格）、`AzrAO` → Ambient Occlusion |
+| `AzrCloud_UE_Media(P, RelCm, CamCm, CD, UseCD, …)` | 一次算出 `AzrCloudUEOut {Extinction, Albedo, AO, Emissive}`。`UseCD=1` 時主雲層讀回上一步的值、不重算；高積雲、卷雲只在取樣點落在那兩層的高度裡才重算（兩層很薄，多數取樣點不用算）；`=0` 時全部重算，結果一樣但比較慢 | 回傳值 → Extinction（Subsurface Color 格）；附加輸出 `AzrAlbedo` → Albedo（Base Color 格）、`AzrAO` → Ambient Occlusion、`AzrEmissive` → Emissive Color |
 | `AzrCloud_UE_Extinction` | 只要消光的包裝（呼叫上面那個） | 備用 |
 | `AzrCloud_UE_Albedo(P, 消光)` | 散射 ÷（散射＋吸收）×（1 − PowderScale·exp(−消光×150 m)）：網頁的 powder（雲邊薄處較暗、雲心亮），放進反照率 | （在 Media 裡用） |
-| `AzrCloud_UE_SkyAO(P, hf, 密度)` | saturate(SkyLightK × dot(hf×0.5＋0.5, 各層權重))：網頁 skyGradient（雲底比雲頂少天光）×`CloudSkyLight`×1.36 | （在 Media 裡用） |
+| `AzrCloud_UE_SkyAO(P, hf, 密度)` | saturate(SkyLightK × dot(hf×0.5＋0.5, 各層權重))：網頁 skyGradient（雲底比雲頂少天光）×`CloudSkyLight`×1.36。只在 `CloudWebAmbient`＝0（舊做法）時用 | （在 Media 裡用） |
+| `AzrCloud_UE_WebAmbient(P, L, hf, 密度, 消光, 高度, mip)` | 網頁 clouds.frag 的天光＋地面反光入射亮度：天光＝(π/2)×SkyUp（`CloudSkyGrey` 去飽和）×skyGradient×SkyLightK，**不夾 1**；地面反光＝(π·SkyUp＋(1−雲量)×地面日光照度)×0.3/π×exp(−消光×100 m)×1/(4π)×`CloudGroundBounce`，只在主雲層內、mip＜0.5。Emissive＝這個×消光×反照率（含 powder）。`CloudWebAmbient`＝1（預設）時 AO＝0（UE 內建天光不重複算） | （在 Media 裡用） |
 | `AzrCloud_ApplyWind(P, 天氣東, 天氣北, 雜訊東, 雜訊北, 時間, 種子, advect)` | 風、時間、種子換算成天氣圖位移、雲的演變和噪聲平移【提案】。天氣圖位移與雜訊位移分開給：雜訊位移由 C++ 在 5,000 m（雜訊貼圖的週期）繞回，時間在 12,500 s 繞回，float 精度不會隨時間變差 | 在 Custom 節點裡呼叫 |
 
 座標換算（`AzrCloud_WorldM`）：UE 的 +X 是北、+Y 是東、+Z 是上，單位 cm（照 `AzrCoords.h`）。換成公尺：東 = Y/100、北 = X/100、高 = Z/100。
@@ -104,13 +107,16 @@ UE 這邊的入口函式：
 | 多重散射八度 | 2 | UE 最多 2；網頁是 8 |
 | 多重散射 貢獻／遮蔽／相位衰減 | 0.38／0.204／0.5【提案】 | MPC `CloudMsContribution`／`CloudMsOcclusion`／`CloudMsEccentricity`，接到節點輸入（接不上時用這組固定值）。擬合方法見下 |
 | Ray March Volume Shadow | 開 | 雲的自身陰影用 ray march |
-| Ground Contribution | 開 | 網頁有開 GROUND_BOUNCE |
+| Ground Contribution | **關**（2026-12-22） | 網頁的地面反光移植成 Emissive（算法見 `AzrCloud_UE_WebAmbient`），UE 內建的關掉免得算兩次 |
+| Gray Scale Material | **關**（2026-12-22） | Emissive 是彩色（天光偏藍），灰階模式下 UE 會不會保留彩色 Emissive 未實測，關掉保證對 |
+| 天光入射（SkyUp） | Sky Light Env Map Sample（方向朝上、粗糙度 1） | 當作 E/π【未實測：和 UE 的 SH 漫射差多少】；找不到這個節點時腳本印【失敗】並改回舊做法（AO） |
+| 地面日光照度（SunGround） | MPC 向量 `SunGroundIlluminance` | 導演程式用網頁 `atmTransmittance`（AtmosphereCycle.ts）的移植算（`azrw::SunGroundIlluminance`） |
 
 **MPC 裡有、但這個著色器沒用到的參數**：
 
 - `CloudStratiform`、`CloudShear`：網頁沒有這些效果。我沒有自己發明實作，要做請導演決定。現在改它們不會有任何變化。
-- `CloudSkyGrey`：網頁把天光往灰色拉，UE 的天光是 SkyLight 擷取的真實天空顏色，沒有等價的地方，沒接。`CloudExposure`：UE 用後製曝光。
-- （已接上）`CloudPowder` → 反照率的 powder；`CloudSkyLight` → AO 的天光倍率；`CloudGroundBounce` → C++ 設雲元件的地面反照率（0.3×值）。
+- `CloudExposure`：UE 用後製曝光補償 log2(值)（導演程式）。
+- （已接上）`CloudPowder` → 反照率的 powder；`CloudSkyLight` → 天光倍率；`CloudSkyGrey` → 天光去飽和（2026-12-22 起，Emissive 天光）；`CloudGroundBounce` → Emissive 地面反光倍率（2026-12-22 起；`CloudWebAmbient`＝0 時才是 C++ 設的雲元件地面反照率 0.3×值，但 VAO 的 Ground Contribution 已關，這時雲底沒有地面反光）。
 
 **多重散射擬合**（`tools/ue/cloud_ms_fit.py`）：網頁是 8 階、每階散射、消光、相位都 ×0.5（takram `approximateMultipleScattering`）。UE 只有 3 項（八度 0、1、2），每階乘「貢獻」、消光乘「遮蔽」。在光學深度 τ＝5～40（雲的主體）比兩邊的總能量曲線：
 - 採用：貢獻 0.380、遮蔽 0.204，最大相對誤差 7.3%、RMS 5.4%；τ＝5／10／20／40 時 UE÷網頁＝0.930／1.059／1.070／0.946。
@@ -196,7 +202,7 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
   - 5 種距離（mip）；
   - 7 種天氣：clear_cumulus、clear_towering、clear_fair、clear_isolated、cloudy、storm、clear_wind。
 - `--images` 會輸出東西向剖面圖：網頁｜UE｜差×1000。
-- 另外比對：powder 反照率、天光 AO 與網頁同一公式的值；保守密度讀回與整個重算；`ApplyWind` 在風 0／種子 0 時與網頁相同；雜訊位移加 5,000 m、時間加 12,500 s 後結果相同（週期繞回）。
+- 另外比對：powder 反照率、天光 AO 與網頁同一公式的值；Emissive（天光＋地面反光）與網頁 clouds.frag 的算式（含 skyGrey、雲量、往下 100 m 的透射、主雲層與 mip 條件）；色調映射 PBR Neutral（網頁 `neutralTone` 從 VolumetricSky.ts 機械式取出）與 `AzrPost_PbrNeutral`、sRGB 編碼；保守密度讀回與整個重算；`ApplyWind` 在風 0／種子 0 時與網頁相同；雜訊位移加 5,000 m、時間加 12,500 s 後結果相同（週期繞回）。
 - 改了 `AzrCloud.ush` 或網頁的雲，都要重跑這個比對。
 
 ### 4.3 建 UE 資產（ROG）
@@ -236,6 +242,7 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 
 - 這一輪（審查修正後）重跑：上表全部相同。消光總和網頁＝UE：clear_cumulus 853.689、clear_towering 1426.67、clear_fair 171.559、clear_isolated 70.9092、cloudy 2303.14、storm 4616.69、clear_wind 866.195。
 - powder 反照率最大差 0（cloudy 1.13e-6）；天光 AO 最大差 5.96e-8（cloudy 8.34e-7）；不符點 0。
+- 2026-12-22 加：Emissive（天光＋地面反光，網頁算式 vs UE）7 種天氣全部不符 0 點（clear_wind 最大差 1.35e-8、相對 3.8e-7；入射光用測試值，不是真的天空亮度）；網頁算式模式下 AO 全部 0；色調映射 2,807 組顏色最大差 0，sRGB 編碼通過。
 - 雜訊位移＋5,000 m、時間＋12,500 s：最大差 1.62e-6（cloudy 3,280 個有雲點），不符點 0。
 - 三層的粗密度、這朵雲的高度比例都相同。
 - 保守密度讀回和整個重算的結果相同，跳過判斷的不一致是 0 點，雲層外的值都是 0。
@@ -261,7 +268,9 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 6. Conservative Density 讀回的分量數（這一版只用 3 個，見第 3 節）；Custom 節點的 `additional_outputs`（`CustomOutput`、輸出型別 F3／F1）的 Python 寫法。接不上時腳本退回「反照率節點不含 powder、沒有 AO」並印【失敗】。
 7. LWC：`WorldPosition − CameraPositionWS` 在材質圖裡相減後是否真的保留 LWC 精度（應該是，未實測）。
 7.1 多重散射：VAO 節點的輸入接腳名稱（`MultiScatteringContribution` 等，腳本試兩種寫法）、UE 每階遮蔽的次方（見第 2 節）。
-7.2 AO：UE 是否把 Ambient Occlusion 夾在 0～1；我們先自己夾（雨天 CloudSkyLight 1.12 時 1.52 會變 1，雲底天光比網頁少）。
+7.2 AO：UE 是否把 Ambient Occlusion 夾在 0～1；舊做法先自己夾（雨天 CloudSkyLight 1.12 時 1.52 會變 1）。2026-12-22 起預設改走 Emissive，不夾。
+7.2.1 Emissive：體積雲材質的 Emissive 是否當「每公尺的光源項」和日光一起積分（Emissive＝消光×反照率×入射亮度是照這個假設）；若 UE 是別的定義（例如再乘一次消光或步長），雲的暗面會整片太亮或太暗，ROG 第一次看就看得出來。`MaterialExpressionSkyLightEnvMapSample` 在 Volume domain 是否可用。
+7.2.2 `M_AzrWebTonemap`：`BL_REPLACING_TONEMAPPER`、`PostProcessInput0` 是否已乘預曝光（材質乘 `View.OneOverPreExposure`）、`EyeAdaptation` 節點、輸出要不要自己做 sRGB（這裡做）。畫面若整片太亮／太暗或發白，先看這三項。
 7.3 `r.VolumetricCloud.*`（`ue/Config/DefaultEngine.ini` 的 [SystemSettings]）：ViewRaySampleMaxCount 2048、SampleMinCount 16、DistanceToSampleMaxCount 50、ReflectionRaySampleMaxCount 160、Shadow.ViewRaySampleMaxCount 256、Shadow.ReflectionRaySampleMaxCount 64、ShadowMap.MaxResolution 2048、ShadowMap.RaySampleMaxCount 256，全部【提案】：只放寬上限讓 300 km 追蹤與 50 km 陰影的取樣夠，不降任何設定；取樣步長怎麼算、GPU 時間增加多少未實測。
 8. TGA 匯入後的壓縮格式（TC_VectorDisplacementmap = BGRA8 不失真）、灰階切片圖用 TC_Grayscale（G8），以及 never_stream 是否生效。
 9. 腳本裡的 `EditorLoadingAndSavingUtils.new_blank_map`／`save_map`、各元件屬性名稱：

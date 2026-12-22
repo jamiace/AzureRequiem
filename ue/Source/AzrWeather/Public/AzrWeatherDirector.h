@@ -21,6 +21,7 @@ class UVolumetricCloudComponent;
 class APostProcessVolume;
 class AExponentialHeightFog;
 class UMaterialParameterCollection;
+class UMaterialInterface;
 
 UCLASS(Config = Game)
 class AZRWEATHER_API AAzrWeatherDirector : public AActor
@@ -85,7 +86,13 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
 	FSoftObjectPath CloudMaterialPath;
 
+	/** 網頁色調映射的後製材質（PostWebTonemap 開時加進後製的 Blendables）；DefaultGame.ini WebTonemapMaterialPath= */
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath WebTonemapMaterialPath;
+
 private:
+	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
+	void ApplySunDependent(bool bForce);
 	void FindOrCreateSceneActors();
 	void UpdateSunMoon();
 	void ApplyToScene(bool bForce);
@@ -103,6 +110,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UVolumetricCloudComponent> CloudComp;
 	UPROPERTY(Transient) TObjectPtr<APostProcessVolume> PostVolume;
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> MPC;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebTonemapMat;
 
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;
@@ -122,4 +130,7 @@ private:
 	TArray<float> LastScalarValues;
 	TSet<FName> MissingMpcNames;      // MPC 資產裡沒有的名稱（只記錄一次）
 	bool bLoggedNoMpc = false;
+	float LastCloudShadowOnSurface = -1.f;
+	FLinearColor LastFogIso = FLinearColor(-1, -1, -1, -1), LastFogDir = FLinearColor(-1, -1, -1, -1);
+	bool bTonemapApplied = false;
 };

@@ -11,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Core/AzrJsonLite.h"
 #include "Core/AzrWeatherMpc.h"
+#include "Core/AzrWebSky.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PostProcessVolume.h"
@@ -23,6 +24,7 @@
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrWeather, Log, All);
 
@@ -44,11 +46,55 @@ const FName NameSunDirection(AzrMpcName::SunDirection);
 const FName NameMoonDirection(AzrMpcName::MoonDirection);
 const FName NameCloudWindDirection(AzrMpcName::CloudWindDirection);
 const FName NameOceanDeepColor(AzrMpcName::OceanDeepColor);
+const FName NameSunGroundIlluminance(AzrMpcName::SunGroundIlluminance);
 /** 網頁 aerial → UE AerialPerspectiveViewDistanceScale：網頁 aerialGain＝aerial×0.85，radiance×mix(1, T, g)＋inscatter×g；
  *  UE 是把距離乘 s（T^s、inscatter 約 ×s），兩者在光學深度小時一階相同（1 − gτ ＝ 1 − sτ）→ s＝aerial×0.85【提案，要並排校正】 */
 constexpr double kWebAerialToUE = 0.85;
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
+
+// ---- 用屬性名稱設值（UE 5.9 的屬性名稱或設定函式不確定的地方用這個：找不到就記一次警告、不會編譯失敗）
+void WarnMissingOnce(const UObject* O, const TCHAR* Name)
+{
+	static TSet<FString> Logged;
+	const FString Key = FString::Printf(TEXT("%s.%s"), O ? *O->GetClass()->GetName() : TEXT("null"), Name);
+	if (Logged.Contains(Key)) return;
+	Logged.Add(Key);
+	UE_LOG(LogAzrWeather, Warning, TEXT("找不到屬性 %s（UE 版本的名稱不同？這一項沒有照網頁設，見 ue/docs/web-to-ue-sky-mapping.md）"), *Key);
+}
+template <class T>
+bool SetStructByName(UObject* O, std::initializer_list<const TCHAR*> Names, const T& V)
+{
+	if (!O) return false;
+	for (const TCHAR* N : Names)
+		if (FStructProperty* SP = FindFProperty<FStructProperty>(O->GetClass(), N))
+			if (SP->Struct == TBaseStructure<T>::Get()) { *SP->ContainerPtrToValuePtr<T>(O) = V; return true; }
+	WarnMissingOnce(O, *Names.begin());
+	return false;
+}
+bool SetFloatByName(UObject* O, const TCHAR* Name, double V)
+{
+	if (!O) return false;
+	if (FFloatProperty* FP = FindFProperty<FFloatProperty>(O->GetClass(), Name)) { FP->SetPropertyValue_InContainer(O, static_cast<float>(V)); return true; }
+	if (FDoubleProperty* DP = FindFProperty<FDoubleProperty>(O->GetClass(), Name)) { DP->SetPropertyValue_InContainer(O, V); return true; }
+	WarnMissingOnce(O, Name);
+	return false;
+}
+bool SetBoolByName(UObject* O, const TCHAR* Name, bool V)
+{
+	if (!O) return false;
+	if (FBoolProperty* BP = FindFProperty<FBoolProperty>(O->GetClass(), Name)) { BP->SetPropertyValue_InContainer(O, V); return true; }
+	WarnMissingOnce(O, Name);
+	return false;
+}
+FLinearColor Lin(const azrw::Rgb& C) { return FLinearColor(F(C.r), F(C.g), F(C.b), 1.f); }
+bool NearColor(const FLinearColor& A, const FLinearColor& B)
+{
+	const float M = FMath::Max3(FMath::Abs(B.R), FMath::Abs(B.G), FMath::Abs(B.B));
+	return FMath::Abs(A.R - B.R) <= 0.01f * M + 1e-6f && FMath::Abs(A.G - B.G) <= 0.01f * M + 1e-6f && FMath::Abs(A.B - B.B) <= 0.01f * M + 1e-6f;
+}
+/** 網頁的 sunK（SunWeatherScale）只乘場景日光（WorldView.ts）；UE 的平行光同時照天空與雲，所以雲與大氣另外除回 */
+double SunKSafe(const azrw::Params& A) { return FMath::Max(A[P::SunWeatherScale], 1e-3); }
 }  // namespace
 
 AAzrWeatherDirector::AAzrWeatherDirector()
@@ -56,6 +102,7 @@ AAzrWeatherDirector::AAzrWeatherDirector()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
 	WeatherMPCPath = FSoftObjectPath(TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather"));
+	WebTonemapMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrWebTonemap.M_AzrWebTonemap"));
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -297,22 +344,28 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 太陽在地平線下 10° 以下關燈（大氣透射本來就是 0，只省掉陰影計算）【提案】
 		const bool bVisible = SunState.elevationDeg > -10.0;
 		if (SunLight->IsVisible() != bVisible) SunLight->SetVisibility(bVisible);
-		if (Changed({P::SunIntensity, P::SunWeatherScale, P::SunTemperature, P::SunDiskAngle, P::SunIndirect, P::SunSpecular, P::SunVolumetricScatter}))
+		if (Changed({P::SunIntensity, P::SunWeatherScale, P::SunTemperature, P::SunWebColor, P::SunDiskAngle, P::SunIndirect, P::SunSpecular, P::SunVolumetricScatter}))
 		{
-			SunLight->SetIntensity(F(A[P::SunIntensity] * A[P::SunWeatherScale]));
+			// 網頁日光顏色：three-atmosphere 的大氣頂光譜 (1, 0.8939, 0.8777)，不用色溫；強度 ÷ 顏色亮度 0.9153（照度不變）
+			const bool bWebColor = A.B(P::SunWebColor);
+			SunLight->SetUseTemperature(!bWebColor);
+			SunLight->SetLightColor(bWebColor ? Lin(azrw::WebSunColor()) : FLinearColor::White);
+			SunLight->SetIntensity(F(A[P::SunIntensity] * A[P::SunWeatherScale] / (bWebColor ? azrw::WebSunColorLuminance() : 1.0)));
 			SunLight->SetTemperature(F(A[P::SunTemperature]));
 			SunLight->SetLightSourceAngle(F(A[P::SunDiskAngle]));
 			SunLight->SetIndirectLightingIntensity(F(A[P::SunIndirect]));
 			SunLight->SetSpecularScale(F(A[P::SunSpecular]));
 			SunLight->SetVolumetricScatteringIntensity(F(A[P::SunVolumetricScatter]));
 		}
-		if (Changed({P::SunCastCloudShadow, P::SunCloudLight}))
+		if (Changed({P::SunCastCloudShadow, P::SunCloudLight, P::SunWeatherScale, P::SunCloudShadowOnAtmosphere}))
 		{
 			// 這兩個沒有設定函式（CloudScatteredLuminanceScale 是 BlueprintReadOnly，UE 論壇 Epic 人員證實；bCastCloudShadows 也查不到）：
 			//   直接改屬性、讓渲染狀態重建（只在值有變時做；未實測）
 			SunLight->bCastCloudShadows = A.B(P::SunCastCloudShadow);
-			const float K = F(A[P::SunCloudLight]);
+			// 網頁 cloudSun 只乘雲的日光、和 sunK 無關；UE 的平行光已經乘了 sunK → 這裡除回
+			const float K = F(A[P::SunCloudLight] / SunKSafe(A));
 			SunLight->CloudScatteredLuminanceScale = FLinearColor(K, K, K, 1.f);
+			SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), A[P::SunCloudShadowOnAtmosphere]);      // 網頁 lightShafts 關 → 0
 			SunLight->MarkRenderStateDirty();
 		}
 	}
@@ -342,12 +395,20 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 
 	// ---- 天光
 	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity]));
+	// 天光擷取要不要包含雲：網頁雲與霧的天光是沒有雲的大氣照度 → 預設不含（雲的 Emissive 天光也從這個天光取樣，見 AzrCloud.ush）
+	if (CloudComp && Changed({P::SkyLightCaptureClouds}))
+	{
+		if (SetBoolByName(CloudComp, TEXT("bVisibleInRealTimeSkyCaptures"), A.B(P::SkyLightCaptureClouds))) CloudComp->MarkRenderStateDirty();
+	}
 
 	// ---- 大氣
 	if (SkyComp && Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
-	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution}))
+	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
+	                        P::FogFromWebHaze}))
 	{
-		const double Haze = A[P::SkyHaze] / 0.4;      // 網頁 haze 0.4 ＝ UE 預設米氏
+		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
+		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）
+		const double Haze = A.B(P::FogFromWebHaze) ? 1.0 : A[P::SkyHaze] / 0.4;
 		SkyComp->SetRayleighScatteringScale(F(A[P::SkyRayleighScale]));
 		SkyComp->SetRayleighExponentialDistribution(F(A[P::SkyRayleighHeight]));
 		SkyComp->SetMieScatteringScale(F(0.003996 * Haze));
@@ -359,23 +420,35 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SkyComp->SetMultiScatteringFactor(F(A[P::SkyMultiScatter]));
 		SkyComp->SetAerialPespectiveViewDistanceScale(F(A[P::SkyAerial] * kWebAerialToUE));      // UE 的函式名就是拼成 Pespective
 		SkyComp->SetHeightFogContribution(F(A[P::SkyHeightFogContribution]));
+		// 網頁 three-atmosphere ground_albedo 0.1（UE 預設約 0.4）；FColor 是 sRGB
+		const float Ga = F(A[P::SkyGroundAlbedo]);
+		SetStructByName<FColor>(SkyComp, {TEXT("GroundAlbedo")}, FLinearColor(Ga, Ga, Ga, 1.f).ToFColor(true));
+		// sunK 不影響網頁的天空 → UE 的天空與大氣透視亮度除回 sunK
+		const float Inv = F(1.0 / SunKSafe(A));
+		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor(Inv, Inv, Inv, 1.f));
+		SkyComp->MarkRenderStateDirty();
 	}
 
 	// ---- 霧
 	if (FogComp && Changed({P::FogDensity, P::FogHeightFalloff, P::FogBaseFt, P::FogStartDistance, P::FogMaxOpacity, P::FogVolumetric,
-	                        P::FogVolumetricAlbedo, P::FogVolumetricExtinction, P::FogVolumetricDistance, P::FogScatterDistribution}))
+	                        P::FogVolumetricAlbedo, P::FogVolumetricExtinction, P::FogVolumetricDistance, P::FogScatterDistribution,
+	                        P::FogFromWebHaze, P::SkyHaze, P::CloudCoverage}))
 	{
-		FogComp->SetFogDensity(F(A[P::FogDensity]));
-		FogComp->SetFogHeightFalloff(F(A[P::FogHeightFalloff]));
+		// 霧照網頁 takram 的 haze：濃度＝3e-4 × haze × remap(coverage, 0.2, 0.4) ÷ ln2、高度衰減 0.01 ÷ ln2、反照率 0.643、
+		//   方向性＝雲的雙瓣相位的平均餘弦 0.208（見 AzrWebSky.h）。入射光在 ApplySunDependent（跟太陽高度變）
+		const bool bWebFog = A.B(P::FogFromWebHaze);
+		const double Phase = azrw::WebPhaseMeanCosine(0.84, -0.25, 0.58);
+		FogComp->SetFogDensity(F(bWebFog ? azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) : A[P::FogDensity]));
+		FogComp->SetFogHeightFalloff(F(bWebFog ? azrw::WebHazeFogHeightFalloff() : A[P::FogHeightFalloff]));
 		FogComp->SetStartDistance(F(A[P::FogStartDistance] * 100.0));
 		FogComp->SetFogMaxOpacity(F(A[P::FogMaxOpacity]));
 		FogComp->SetVolumetricFog(A.B(P::FogVolumetric));
-		const float Al = F(A[P::FogVolumetricAlbedo]);
+		const float Al = F(bWebFog ? azrw::WebHazeAlbedo() : A[P::FogVolumetricAlbedo]);
 		FogComp->SetVolumetricFogAlbedo(FLinearColor(Al, Al, Al, 1.f).ToFColor(true));
 		FogComp->SetVolumetricFogExtinctionScale(F(A[P::FogVolumetricExtinction]));
 		FogComp->SetVolumetricFogDistance(F(A[P::FogVolumetricDistance] * 100.0));
-		FogComp->SetVolumetricFogScatteringDistribution(F(A[P::FogScatterDistribution]));
-		if (FogActor) FogActor->SetActorLocation(FVector(0.0, 0.0, A[P::FogBaseFt] * 30.48));
+		FogComp->SetVolumetricFogScatteringDistribution(F(bWebFog ? Phase : A[P::FogScatterDistribution]));
+		if (FogActor) FogActor->SetActorLocation(FVector(0.0, 0.0, bWebFog ? 0.0 : A[P::FogBaseFt] * 30.48));      // 網頁 haze 從海平面算
 	}
 
 	// ---- 體積雲：層的上下界（km）與取樣品質
@@ -412,12 +485,15 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.bOverride_AutoExposureMethod = true;
 		S.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
 		S.bOverride_AutoExposureBias = true;
-		S.AutoExposureBias = F(A[P::PostExposureBias]);
-		const bool bFixed = A.I(P::PostExposureMode) == 1;      // 固定：最低＝最高＝固定 EV100
+		// 網頁整個畫面的曝光 EXPOSURE 10 × 天氣 exp：exp 走曝光補償 log2(exp)（三種模式都算）
+		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]));
+		const int32 Mode = A.I(P::PostExposureMode);
+		const bool bFixed = Mode >= 1;      // 1 固定、2 網頁：最低＝最高＝固定 EV100
+		const double FixedEV = Mode == 2 ? azrw::WebFixedEV100(A[P::SunIntensity]) : A[P::PostManualEV];
 		S.bOverride_AutoExposureMinBrightness = true;
 		S.bOverride_AutoExposureMaxBrightness = true;
-		S.AutoExposureMinBrightness = F(bFixed ? A[P::PostManualEV] : FMath::Min(A[P::PostEVMin], A[P::PostEVMax]));
-		S.AutoExposureMaxBrightness = F(bFixed ? A[P::PostManualEV] : FMath::Max(A[P::PostEVMin], A[P::PostEVMax]));
+		S.AutoExposureMinBrightness = F(bFixed ? FixedEV : FMath::Min(A[P::PostEVMin], A[P::PostEVMax]));
+		S.AutoExposureMaxBrightness = F(bFixed ? FixedEV : FMath::Max(A[P::PostEVMin], A[P::PostEVMax]));
 		// 固定模式：直方圖的最低＝最高＝固定 EV100（DefaultEngine.ini 開了 ExtendDefaultLuminanceRange，單位是 EV100），
 		//   適應速度用 UE 面板上限 20（不到 1 秒就到位）。沒有用 AEM_Manual：Manual 模式下 EV100 與曝光補償的關係文件寫法不清楚（未實測），
 		//   min＝max 是 UE 文件寫的鎖定曝光做法。自動截圖、並排比較一律用固定模式（AzrShotRunner）。
@@ -450,10 +526,69 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.ColorGain = FVector4(Gain, Gain, Gain, 1.f);
 		S.bOverride_FilmGrainIntensity = true;
 		S.FilmGrainIntensity = F(A[P::PostFilmGrain]);
+		// 網頁色調映射（PBR Neutral → sRGB）：後製材質取代 UE 的色調映射
+		const bool bWebTone = A.B(P::PostWebTonemap);
+		if (bForce || bWebTone != bTonemapApplied)
+		{
+			if (!WebTonemapMat && WebTonemapMaterialPath.IsValid()) WebTonemapMat = Cast<UMaterialInterface>(WebTonemapMaterialPath.TryLoad());
+			S.WeightedBlendables.Array.RemoveAll([this](const FWeightedBlendable& B) { return WebTonemapMat && B.Object == WebTonemapMat; });
+			if (bWebTone)
+			{
+				if (WebTonemapMat) S.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, WebTonemapMat));
+				else UE_LOG(LogAzrWeather, Warning, TEXT("找不到網頁色調映射材質 %s（先跑 ue/Scripts/build_weather_content.py）：畫面用 UE 的色調映射"), *WebTonemapMaterialPath.ToString());
+			}
+			bTonemapApplied = bWebTone;
+		}
 	}
+	ApplySunDependent(bForce);
 
 	LastApplied = AppliedParams;
 	bHaveLastApplied = true;
+}
+
+void AAzrWeatherDirector::ApplySunDependent(bool bForce)
+{
+	const azrw::Params& A = AppliedParams;
+	const double SinEl = FMath::Sin(FMath::DegreesToRadians(SunState.elevationDeg));
+	// 地面／海面雲影濃度：網頁 1 − CS_K × lowK × (1 − exp(−od))，lowK＝smoothstep(0.07, 0.3, sin 仰角)（linear.ts cloudShadow）
+	if (SunLight)
+	{
+		const float T = F(FMath::Clamp((SinEl - 0.07) / (0.3 - 0.07), 0.0, 1.0));
+		const float K = F(A[P::SunCloudShadowStrength]) * T * T * (3.f - 2.f * T);
+		if (bForce || FMath::Abs(K - LastCloudShadowOnSurface) > 0.004f)
+		{
+			if (SetFloatByName(SunLight, TEXT("CloudShadowOnSurfaceStrength"), K)) SunLight->MarkRenderStateDirty();
+			LastCloudShadowOnSurface = K;
+		}
+	}
+	// 霧的入射光（網頁 haze 的日光與天光項；體積霧範圍以外的 UE 高度霧）
+	if (FogComp && A.B(P::FogFromWebHaze))
+	{
+		const azrw::FogInscatterUE In = azrw::WebHazeFogInscatter(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg), A[P::CloudSkyLight] * 1.36);
+		const FLinearColor Iso = Lin(In.isotropic), Dir = Lin(In.directional);
+		if (bForce || !NearColor(Iso, LastFogIso) || !NearColor(Dir, LastFogDir))
+		{
+			SetStructByName<FLinearColor>(FogComp, {TEXT("FogInscatteringLuminance"), TEXT("FogInscatteringColor")}, Iso);
+			SetStructByName<FLinearColor>(FogComp, {TEXT("DirectionalInscatteringLuminance"), TEXT("DirectionalInscatteringColor")}, Dir);
+			SetFloatByName(FogComp, TEXT("DirectionalInscatteringExponent"), In.directionalExponent);
+			SetFloatByName(FogComp, TEXT("DirectionalInscatteringStartDistance"), 0.0);
+			const float Sk = F(In.skyAmbientScale);
+			SetStructByName<FLinearColor>(FogComp, {TEXT("SkyAtmosphereAmbientContributionColorScale")}, FLinearColor(Sk, Sk, Sk, 1.f));
+			FogComp->MarkRenderStateDirty();
+			LastFogIso = Iso;
+			LastFogDir = Dir;
+		}
+	}
+	else if (FogComp && LastFogIso.A >= 0.f)
+	{
+		// 從網頁霧切回 UE 霧：入射光還原成 UE 的預設值
+		SetStructByName<FLinearColor>(FogComp, {TEXT("FogInscatteringLuminance"), TEXT("FogInscatteringColor")}, FLinearColor(0.447f, 0.638f, 1.0f, 1.f));
+		SetStructByName<FLinearColor>(FogComp, {TEXT("DirectionalInscatteringLuminance"), TEXT("DirectionalInscatteringColor")}, FLinearColor(0.25f, 0.25f, 0.125f, 1.f));
+		SetFloatByName(FogComp, TEXT("DirectionalInscatteringExponent"), 4.0);
+		SetStructByName<FLinearColor>(FogComp, {TEXT("SkyAtmosphereAmbientContributionColorScale")}, FLinearColor::White);
+		FogComp->MarkRenderStateDirty();
+		LastFogIso = LastFogDir = FLinearColor(-1, -1, -1, -1);
+	}
 }
 
 void AAzrWeatherDirector::PushMPC()
@@ -498,6 +633,7 @@ void AAzrWeatherDirector::PushMPC()
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
 		{NameCloudWindDirection, FLinearColor(F(FMath::Cos(To)), F(FMath::Sin(To)), F(A[P::CloudWindKt] * 0.514444), 0.f)},
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},
+		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f)},
 	};
 	for (const auto& V : Vecs)
 	{

@@ -32,36 +32,36 @@ std::vector<Ov> WeatherOverrides(int type) {
     case EWeather::Clear: return {};
     case EWeather::Cloudy:      // 網頁 VOL_WEATHER.cloudy＋VOL_V2.cloudy
       return {{P::CloudAltoAmount, 0.7}, {P::CloudBaseFt, 5000}, {P::CloudTopFt, 13000}, {P::CloudTowerFt, 32000}, {P::CloudLowFt, 2500},
-              {P::CloudCoverage, 0.52}, {P::CloudDensity, 0.2}, {P::SkyHaze, 0.6}, {P::SkyAerial, 0.42}, {P::CloudSkyLight, 0.75},
+              {P::CloudCoverage, 0.52}, {P::CloudDensity, 0.2}, {P::SkyHaze, 0.6}, {P::SkyAerial, 0.42}, {P::CloudSkyLight, 0.75},  // 雲影 0.4＝網頁 CS_K.cloudy
               {P::SunCloudLight, 0.72}, {P::CloudSkyGrey, 0.5}, {P::CloudTowerActivity, 0.94}, {P::CloudTowerBreadth, 1.02},
               {P::CloudAnvil, 0.16}, {P::CloudUnderside, 0.76}, {P::CloudAltoBaseFt, WebAltoBaseFt(13000)},
-              {P::CloudCirrusBaseFt, WebCirrusBaseFt(32000)}, {P::OceanWaveHeightM, 1.5}};
-    case EWeather::Overcast:    // 【提案】網頁沒有「陰」：介於多雲與雨之間、整片層狀、不下雨
+              {P::CloudCirrusBaseFt, WebCirrusBaseFt(32000)}, {P::OceanWaveHeightM, 1.5}, {P::SunCloudShadowStrength, 0.4}};
+    case EWeather::Overcast:    // 【提案】網頁沒有「陰」：介於多雲與雨之間、整片層狀、不下雨；霧維持原本的 UE 霧（FogFromWebHaze 0）、雲影 0.3【提案】
       return {{P::CloudAltoAmount, 0.5}, {P::CloudBaseFt, 3500}, {P::CloudTopFt, 12000}, {P::CloudTowerFt, 20000}, {P::CloudLowFt, 2500},
               {P::CloudCoverage, 0.9}, {P::CloudDensity, 0.3}, {P::SkyHaze, 0.65}, {P::SkyAerial, 0.5}, {P::CloudSkyLight, 1.0},
               {P::SunCloudLight, 0.55}, {P::CloudSkyGrey, 0.7}, {P::CloudTowerActivity, 0.5}, {P::CloudTowerBreadth, 0.9},
               {P::CloudAnvil, 0.1}, {P::CloudUnderside, 0.9}, {P::CloudStratiform, 0.8}, {P::CloudCirrusAmount, 0.3},
               {P::CloudAltoBaseFt, WebAltoBaseFt(12000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(20000)}, {P::CloudExposure, 0.85},
-              {P::OceanWaveHeightM, 1.8}, {P::FogDensity, 0.004}};
-    case EWeather::Rain:        // 網頁 VOL_WEATHER.storm＋VOL_V2.storm（網頁的 storm 就是陰雨）；雨量、浪、霧是【提案】
+              {P::OceanWaveHeightM, 1.8}, {P::FogDensity, 0.004}, {P::FogFromWebHaze, 0}, {P::SunCloudShadowStrength, 0.3}};
+    case EWeather::Rain:        // 網頁 VOL_WEATHER.storm＋VOL_V2.storm（網頁的 storm 就是陰雨）；雨量、浪是【提案】；霧照網頁 haze 算（原本的【提案】霧濃度 0.01 拿掉：網頁雨天沒有另外的霧）；雲影 0.2＝網頁 CS_K.storm
       return {{P::CloudAltoAmount, 0}, {P::CloudCirrusAmount, 0.5}, {P::CloudBaseFt, 2700}, {P::CloudTopFt, 25000}, {P::CloudTowerFt, 45000},
               {P::CloudLowFt, 2700}, {P::CloudCoverage, 0.78}, {P::CloudDensity, 0.43}, {P::SkyHaze, 0.7}, {P::SkyAerial, 0.6},
               {P::CloudSkyLight, 1.12}, {P::SunCloudLight, 0.5}, {P::CloudSkyGrey, 0.8}, {P::CloudExposure, 0.7}, {P::CloudScattering, 0.2},
               {P::CloudTowerActivity, 1.22}, {P::CloudTowerBreadth, 1.16}, {P::CloudAnvil, 1.0}, {P::CloudUnderside, 1.0},
               {P::CloudAltoBaseFt, WebAltoBaseFt(25000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(45000)},
-              {P::WeatherRain, 0.6}, {P::OceanWaveHeightM, 2.5}, {P::OceanFoam, 0.45}, {P::FogDensity, 0.01}, {P::CloudWindKt, 30}};
-    case EWeather::Thunderstorm:      // 【提案】以雨為底：雲塔更多更活躍、砧狀頂、大雨、閃電
+              {P::WeatherRain, 0.6}, {P::OceanWaveHeightM, 2.5}, {P::OceanFoam, 0.45}, {P::CloudWindKt, 30}, {P::SunCloudShadowStrength, 0.2}};
+    case EWeather::Thunderstorm:      // 【提案】以雨為底：雲塔更多更活躍、砧狀頂、大雨、閃電；霧維持原本的 UE 霧（FogFromWebHaze 0）；雲影 0.2＝網頁 CS_K.storm
       return {{P::CloudAltoAmount, 0}, {P::CloudCirrusAmount, 0.5}, {P::CloudBaseFt, 2500}, {P::CloudTopFt, 25000}, {P::CloudTowerFt, 50000},
               {P::CloudLowFt, 2500}, {P::CloudCoverage, 0.82}, {P::CloudDensity, 0.5}, {P::SkyHaze, 0.75}, {P::SkyAerial, 0.6},
               {P::CloudSkyLight, 1.12}, {P::SunCloudLight, 0.45}, {P::CloudSkyGrey, 0.85}, {P::CloudExposure, 0.65}, {P::CloudScattering, 0.2},
               {P::CloudTowerAmount, 1.8}, {P::CloudTowerActivity, 1.4}, {P::CloudTowerBreadth, 1.2}, {P::CloudAnvil, 1.0},
               {P::CloudUnderside, 1.0}, {P::CloudAltoBaseFt, WebAltoBaseFt(25000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(50000)},
               {P::WeatherRain, 1.0}, {P::WeatherLightning, 6}, {P::OceanWaveHeightM, 3.0}, {P::OceanFoam, 0.6}, {P::FogDensity, 0.012},
-              {P::CloudWindKt, 40}, {P::CloudShear, 0.4}};
-    case EWeather::Fog:         // 【提案】網頁沒有霧天：低雲量、地面濃霧、遠景白茫茫、幾乎無風
+              {P::CloudWindKt, 40}, {P::CloudShear, 0.4}, {P::FogFromWebHaze, 0}, {P::SunCloudShadowStrength, 0.2}};
+    case EWeather::Fog:         // 【提案】網頁沒有霧天：低雲量、地面濃霧、遠景白茫茫、幾乎無風；UE 霧（FogFromWebHaze 0）；雲影 0.6＝網頁沒列的天氣的預設
       return {{P::CloudCoverage, 0.25}, {P::CloudTowerAmount, 0.2}, {P::SkyHaze, 1.2}, {P::SkyAerial, 0.6}, {P::FogDensity, 0.08},
               {P::FogHeightFalloff, 0.5}, {P::FogVolumetricExtinction, 2.0}, {P::CloudWindKt, 5}, {P::OceanWaveHeightM, 0.4},
-              {P::CloudSkyGrey, 0.3}, {P::SunWeatherScale, 0.85}};
+              {P::CloudSkyGrey, 0.3}, {P::SunWeatherScale, 0.85}, {P::FogFromWebHaze, 0}, {P::SunCloudShadowStrength, 0.6}};
     default: return {};
   }
 }
@@ -119,7 +119,7 @@ const char* CategoryLabel(ECat c) {
 
 std::vector<const char*> EnumLabels(P p) {
   if (p == P::WeatherType) return {kWeatherLabels[0], kWeatherLabels[1], kWeatherLabels[2], kWeatherLabels[3], kWeatherLabels[4], kWeatherLabels[5]};
-  if (p == P::PostExposureMode) return {"自動", "固定"};
+  if (p == P::PostExposureMode) return {"自動", "固定", "網頁"};
   return {};
 }
 

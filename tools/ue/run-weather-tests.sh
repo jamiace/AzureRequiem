@@ -11,7 +11,7 @@ FLAGS="-std=c++20 -O1 -Wall -Wextra -Wshadow -Wfloat-conversion -Werror"
 g++ $FLAGS -I"$INC" "$ROOT/tools/ue/weather_sunmoon_test.cpp" "$SRC/AzrSunMoon.cpp" -o "$OUT/weather_sunmoon_test"
 g++ $FLAGS -I"$INC" "$ROOT/tools/ue/weather_drone_test.cpp" "$SRC/AzrDroneCore.cpp" -o "$OUT/weather_drone_test"
 g++ $FLAGS -I"$INC" "$ROOT/tools/ue/weather_params_test.cpp" "$SRC/AzrWeatherParams.cpp" "$SRC/AzrJsonLite.cpp" "$SRC/AzrWeatherMpc.cpp" \
-  "$SRC/AzrShotList.cpp" "$SRC/AzrSunMoon.cpp" "$SRC/AzrDroneCore.cpp" -o "$OUT/weather_params_test"
+  "$SRC/AzrShotList.cpp" "$SRC/AzrSunMoon.cpp" "$SRC/AzrDroneCore.cpp" "$SRC/AzrWebSky.cpp" -o "$OUT/weather_params_test"
 rc=0
 for t in weather_sunmoon_test weather_drone_test weather_params_test; do
   if "$OUT/$t" "$ROOT" > "$OUT/$t.log" 2>&1; then echo "$t: $(tail -1 "$OUT/$t.log")"

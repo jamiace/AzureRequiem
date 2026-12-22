@@ -10,7 +10,7 @@
 |---|---|
 | `ue/Source/AzrWeatherShaders/` | 小模組（LoadingPhase **PostConfigInit**），只做一件事：`AddShaderSourceDirectoryMapping("/Project/AzrWeather", ue/Shaders)`。材質的 Custom 節點用 `#include "/Project/AzrWeather/AzrCloud.ush"` |
 | `ue/Source/AzrWeather/` | 本模組（LoadingPhase Default）：導演、空拍機、HUD、面板、自動截圖、GameMode。依賴 Slate、SlateCore、RenderCore、ProceduralMeshComponent（給 `Ground/` 用） |
-| `Public/Core/`、`Private/Core/` | 純 C++（不 include 任何 UE 標頭）：`AzrSunMoon`（日月）、`AzrWeatherParamTable.h`（**全部參數的總表**）、`AzrWeatherParams`（預設、夾範圍、內插、JSON、內建預設、時鐘、天氣轉換、雲層上下界）、`AzrWeatherMpc`（MPC 名稱）、`AzrDroneCore`（空拍機）、`AzrShotList`（截圖清單）、`AzrJsonLite`（JSON） |
+| `Public/Core/`、`Private/Core/` | 純 C++（不 include 任何 UE 標頭）：`AzrSunMoon`（日月）、`AzrWeatherParamTable.h`（**全部參數的總表**）、`AzrWeatherParams`（預設、夾範圍、內插、JSON、內建預設、時鐘、天氣轉換、雲層上下界）、`AzrWeatherMpc`（MPC 名稱）、`AzrDroneCore`（空拍機）、`AzrShotList`（截圖清單）、`AzrJsonLite`（JSON）、`AzrWebSky`（網頁天空與光照的換算公式：日光顏色、大氣透射、霧、曝光，2026-12-22） |
 | `Public/AzrWeatherParamNames.h` | 全部參數與 MPC 參數的 TCHAR 名稱（UE 端）；名稱的唯一來源是上面兩份總表 |
 | `ue/Config/AzrWeather_MPC.json` | MPC_AzrWeather 的參數清單檔（由程式產生；`tools/ue/run-weather-tests.sh` 檢查和程式一致） |
 | `ue/Config/DefaultEngine.ini`、`DefaultInput.ini`、`DefaultGame.ini` | 預設地圖 `/Game/AzrWeather/Maps/WeatherLab`、GameMode、EV100 曝光範圍、天光即時擷取、F1／F9 不被引擎除錯鍵吃掉、截圖資料夾 |
@@ -94,9 +94,10 @@ UnrealEditor.exe D:\Azure_Unreal\AzureRequiem\ue\AzureRequiem.uproject /Game/Azr
 
 - **純量（總表 MPC 欄打勾的，名稱＝識別名、值＝面板的值、單位照表）**：全部 `Cloud*`（主雲層、高積雲、卷雲、風、演變、種子）與 `Ocean*`。
 - **純量（導演算出來的）**：`CloudLayerBottomKm`、`CloudLayerHeightKm`（UE 雲層上下界，km）、`CloudTimeSec`（演變時鐘，秒，已乘 `CloudEvolution`；在演變的週期 12,500 秒繞回）、`CloudWindOffsetXM`／`CloudWindOffsetYM`（風把天氣圖吹走的累積位移，m，X 北 Y 東；不繞回：天氣圖的雜湊週期約 2.8×10¹⁰ m，沒有實用的週期可繞，用 double 累加，float 到 1×10⁷ m 才差 1 m，20 kt 要吹約 6 天）、`CloudNoiseShiftXM`／`CloudNoiseShiftYM`（3D 雜訊貼圖跟風走的位移，m；在雜訊貼圖的週期 5,000 m 繞回，畫面完全相同）、`CloudWindSpeedMS`、`SunElevationDeg`、`SunAzimuthDeg`、`MoonElevationDeg`、`MoonAzimuthDeg`、`MoonIllumination`、`SkyNight`（0 白天～1 太陽在地平線下 12° 以下）、`SkyWeatherBlend`（天氣轉換進度）。
-- **向量**：`SunDirection`（指向太陽的單位向量 X 北 Y 東 Z 上，W＝仰角）、`MoonDirection`（W＝受光比例）、`CloudWindDirection`（風往哪裡吹的水平單位向量，Z＝風速 m/s）、`OceanDeepColor`。
+- **向量**：`SunDirection`（指向太陽的單位向量 X 北 Y 東 Z 上，W＝仰角）、`MoonDirection`（W＝受光比例）、`CloudWindDirection`（風往哪裡吹的水平單位向量，Z＝風速 m/s）、`OceanDeepColor`、`SunGroundIlluminance`（海平面水平面的日光照度 lux，雲的地面反光用）。
 - 雲材質（`AzrCloud.ush`）與海面材質（`AzrOcean.ush`）用的名稱由 `ue/Scripts/build_weather_content.py` 建 MPC 時一起加（先加這份清單，再加 `build_ground_content.py` 的 `EXTRA_MPC_SCALARS`／`EXTRA_MPC_VECTORS`，例如海面的 `OceanSnapDeltaCm`）；腳本執行順序見 `ue/Shaders/README.md`。高度一律 ft（…Ft）。
 - `Sun*`、`Moon*`、`Sky*`、`Fog*`、`Post*` 的面板參數直接套到 UE 元件，不進 MPC。
+- **網頁照搬（2026-12-22）**：天空、日光、雲的天光與地面反光、霧、曝光、色調映射的每一項和網頁版的對照（照搬／換算公式／UE 做不到）見 [ue/docs/web-to-ue-sky-mapping.md](../../docs/web-to-ue-sky-mapping.md)。
 
 ## 座標與單位
 
@@ -136,7 +137,10 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 |---|---|---|---|---|---|---|---|---|
 | `SunIntensity` | 太陽照度（大氣頂） | lux | 連續 | 0～2e+05 | 120000【提案】 |  |  | 網頁不是物理單位（曝光 10 的相對值）；【提案】UE 物理單位 |
 | `SunWeatherScale` | 太陽強度倍率（天氣） | 倍 | 連續 | 0～2 | 1 | ✓ |  | 晴天樣貌 sunK（預設 1） |
-| `SunDiskAngle` | 太陽視直徑 | ° | 連續 | 0～5 | 0.5357 |  |  | UE 預設 0.5357°（真實約 0.53°） |
+| `SunDiskAngle` | 太陽視直徑 | ° | 連續 | 0～5 | 1.6071 |  |  | 網頁 aerial.sunAngularRadius＝0.004675×3（半徑，弧度）→ 直徑 1.6071°（40.7 版放大三倍；亮度兩邊都是總照度不變）。UE 這個值同時決定陰影的柔邊寬度 |
+| `SunWebColor` | 日光顏色用網頁的大氣頂光譜 | 開關 | 開關 | 0～1 | 1 |  |  | 開＝顏色 (1, 0.8939, 0.8777)（three-atmosphere solar_irradiance×SUN_SPECTRAL_RADIANCE_TO_LUMINANCE）、不用色溫；強度÷0.9153（亮度不變）。關＝用下面的日光色溫 |
+| `SunCloudShadowStrength` | 地面／海面雲影濃度 | 0～1 | 連續 | 0～1 | 0.78 | ✓ |  | CS_K（WorldView.ts：晴 0.78、多雲 0.4、雨 0.2；沒列的天氣 0.6）× 太陽高度 smoothstep(0.07, 0.3, sin 仰角)（linear.ts cloudShadow）→ UE CloudShadowOnSurfaceStrength |
+| `SunCloudShadowOnAtmosphere` | 雲影投在大氣（光束） | 0～1 | 連續 | 0～1 | 0 |  |  | 網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1 |
 | `SunCastCloudShadow` | 雲影 | 開關 | 開關 | 0～1 | 1 |  |  | 網頁 SHADOW_DIR.on＝開 |
 | `SunManual` | 手動太陽位置 | 開關 | 開關 | 0～1 | 0 |  |  | 網頁沒有；關＝依日期時刻經緯度計算 |
 | `SunManualAzimuth` | 手動太陽方位角 | ° | 角度 | 0～360 | 180 |  |  | 0＝北、90＝東 |
@@ -158,7 +162,8 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
 |---|---|---|---|---|---|---|---|---|
-| `SkyLightIntensity` | 天光強度 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1（即時擷取天空＋雲） |
+| `SkyLightIntensity` | 天光強度 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1（即時擷取天空） |
+| `SkyLightCaptureClouds` | 天光擷取包含雲 | 開關 | 開關 | 0～1 | 0【提案】 |  |  | 網頁雲與霧的天光是沒有雲的大氣照度（Bruneton irradiance）→ 關；UE 預設開。【提案】關掉後陰雨天地面的天光不會被雲擋暗，待導演看 |
 | `SunIndirect` | 日光間接光倍率 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
 | `SunSpecular` | 日光高光倍率 | 倍 | 連續 | 0～5 | 1 |  |  | UE 預設 1 |
 | `SunVolumetricScatter` | 日光體積霧散射 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
@@ -170,7 +175,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 |---|---|---|---|---|---|---|---|---|
 | `SkyRayleighScale` | 瑞利散射 | 1/km | 連續 | 0～0.2 | 0.0331 |  |  | ATM_RAY 藍 33.1e-3／km（與 UE 預設相同） |
 | `SkyRayleighHeight` | 瑞利高度尺度 | km | 連續 | 0.1～20 | 8 |  |  | 8 km |
-| `SkyHaze` | 霾（米氏散射） | 網頁單位 | 連續 | 0～5 | 0.4 | ✓ |  | haze（晴 0.4、多雲 0.6、雨 0.7）；0.4 ＝ UE 預設米氏 0.003996＋吸收 0.000444（＝網頁 ATM_MIE 消光 4.44e-3／km） |
+| `SkyHaze` | 霾（米氏散射） | 網頁單位 | 連續 | 0～5 | 0.4 | ✓ |  | haze（晴 0.4、多雲 0.6、雨 0.7）；0.4 ＝ UE 預設米氏 0.003996＋吸收 0.000444（＝網頁 ATM_MIE 消光 4.44e-3／km）。網頁的 haze 只進薄霧（takram hazeDensityScale＝3e-5×haze），大氣米氏固定：霧照網頁算（FogFromWebHaze）時 UE 也只拿它算霧、米氏固定；關掉時米氏×haze/0.4【提案】 |
 | `SkyMieAnisotropy` | 米氏前向散射 |  | 連續 | 0～0.999 | 0.8 |  |  | UE 預設 0.8 |
 | `SkyMieHeight` | 米氏高度尺度 | km | 連續 | 0.1～20 | 1.2 |  |  | 1.2 km |
 | `SkyOzone` | 臭氧吸收 | 1/km | 連續 | 0～0.01 | 0.001881 |  |  | ATM_OZ 綠 1.881e-3／km（與 UE 預設相同） |
@@ -178,12 +183,14 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SkyMultiScatter` | 多重散射 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
 | `SkyAerial` | 遠景大氣透視 | 倍 | 連續 | 0～3 | 0.28 | ✓ |  | aerial（晴 0.28、多雲 0.42、雨 0.6）＝網頁單位。導演程式換算 UE AerialPerspectiveViewDistanceScale＝值×0.85（網頁 aerialGain＝aerial×0.85，一階相同；推導見 README）【提案，未實測，要並排校正】 |
 | `SkyHeightFogContribution` | 高度霧參與大氣 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
+| `SkyGroundAlbedo` | 大氣的地面反照率 |  | 連續 | 0～1 | 0.1 |  |  | three-atmosphere ground_albedo 0.1（UE 預設約 0.4） |
 
 #### 霧
 
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
 |---|---|---|---|---|---|---|---|---|
-| `FogDensity` | 霧濃度 | UE 單位 | 連續 | 0～0.5 | 0.002【提案】 | ✓ |  | 網頁沒有高度霧（只有遠景薄霧）；【提案】 |
+| `FogFromWebHaze` | 霧照網頁的薄霧（haze）算 | 開關 | 開關 | 0～1 | 1 | ✓ |  | 開＝濃度、高度衰減、反照率、方向性、入射光都由網頁 takram 的 haze 算式換算（SkyHaze、CloudCoverage、CloudSkyLight，見 AzrWebSky.h），下面幾個霧參數不用；關＝用下面的值 |
+| `FogDensity` | 霧濃度 | UE 單位 | 連續 | 0～0.5 | 0.002【提案】 | ✓ |  | （霧照網頁算＝關時才用）網頁沒有高度霧；【提案】 |
 | `FogHeightFalloff` | 霧高度衰減 | UE 單位 | 連續 | 0.001～2 | 0.2 | ✓ |  | UE 預設 0.2 |
 | `FogBaseFt` | 霧的基準高度 | ft | 連續 | -1000～20000 | 0 | ✓ |  | 海平面 |
 | `FogStartDistance` | 霧起始距離 | m | 連續 | 0～1e+05 | 0 |  |  | UE 預設 0 |
@@ -222,7 +229,8 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudPowder` | 邊緣 powder 暗化 |  | 連續 | 0～2 | 0.8 | ✓ | ✓ | powderScale 0.8 |
 | `CloudScattering` | 散射係數 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | scattering（晴 1、雨 0.2） |
 | `CloudAbsorption` | 吸收係數（越大越灰暗） |  | 連續 | 0～1 | 0 | ✓ | ✓ | absorption 0 |
-| `CloudExposure` | 雲與天空曝光倍率 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | exp（晴 1、雨 0.7） |
+| `CloudExposure` | 雲與天空曝光倍率 | 倍 | 連續 | 0～2 | 1 | ✓ | ✓ | exp（晴 1、雨 0.7）：網頁整個畫面的曝光 EXPOSURE 10×exp → UE 曝光補償 ＋log2(exp) EV |
+| `CloudWebAmbient` | 雲的天光與地面反光照網頁算 | 開關 | 開關 | 0～1 | 1 |  | ✓ | 開＝takram clouds.frag 的天光（skyIrradiance/4π×skyGradient×skyLightScale，不夾 1）與地面反光移植成 Emissive，UE 內建天光 AO＝0；關＝UE 內建天光×AO（夾 0～1） |
 | `CloudMsContribution` | 多重散射：每階貢獻 |  | 連續 | 0～1 | 0.38【提案】 |  | ✓ | 【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%） |
 | `CloudMsOcclusion` | 多重散射：每階遮蔽 |  | 連續 | 0～1 | 0.204【提案】 |  | ✓ | 【提案】同上擬合（RMS 5.4%） |
 | `CloudMsEccentricity` | 多重散射：每階相位衰減 |  | 連續 | 0～1 | 0.5 |  | ✓ | 網頁 phase attenuation 0.5（clouds.frag approximateMultipleScattering） |
@@ -279,9 +287,9 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `OceanChoppiness` | 浪的尖銳度 |  | 連續 | 0～2 | 0.6【提案】 | ✓ | ✓ | 【提案】 |
 | `OceanRoughness` | 海面粗糙度 |  | 連續 | 0～1 | 0.05【提案】 |  | ✓ | 【提案】 |
 | `OceanFoam` | 浪花 | 0～1 | 連續 | 0～1 | 0.2【提案】 | ✓ | ✓ | 【提案】 |
-| `OceanDeepR` | 深水顏色 R |  | 連續 | 0～1 | 0.01【提案】 |  | ✓ | 【提案】 |
-| `OceanDeepG` | 深水顏色 G |  | 連續 | 0～1 | 0.04【提案】 |  | ✓ | 【提案】 |
-| `OceanDeepB` | 深水顏色 B |  | 連續 | 0～1 | 0.07【提案】 |  | ✓ | 【提案】 |
+| `OceanDeepR` | 深水顏色 R | 線性 | 連續 | 0～1 | 0.0123 |  | ✓ | 網頁 Water waterColor #1d5682 的線性值（WorldView.ts） |
+| `OceanDeepG` | 深水顏色 G | 線性 | 連續 | 0～1 | 0.0931 |  | ✓ | 同上 |
+| `OceanDeepB` | 深水顏色 B | 線性 | 連續 | 0～1 | 0.2232 |  | ✓ | 同上 |
 | `OceanReflection` | 反光倍率 | 倍 | 連續 | 0～2 | 1 |  | ✓ |  |
 | `OceanGrid` | 海平面網格 | 開關 | 開關 | 0～1 | 1 |  | ✓ | 預覽器網格（開） |
 | `OceanGridFineKm` | 細格線間距 | km | 連續 | 0.1～10 | 1 |  | ✓ | 1 km |
@@ -291,18 +299,19 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
 |---|---|---|---|---|---|---|---|---|
-| `PostExposureMode` | 曝光模式 |  | 選項 | 0～1 | 0 |  |  | 0 自動（直方圖）、1 固定 EV100 |
+| `PostExposureMode` | 曝光模式 |  | 選項 | 0～2 | 2 |  |  | 0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h） |
 | `PostExposureBias` | 曝光補償 | EV | 連續 | -10～10 | 0 |  |  | 網頁 exp 另有雲曝光倍率；UE 預設 0 |
 | `PostEVMin` | 自動曝光最低 | EV100 | 連續 | -10～20 | -6【提案】 |  |  | 【提案】夜晚月光約 −2～−3 |
 | `PostEVMax` | 自動曝光最高 | EV100 | 連續 | -10～20 | 16【提案】 |  |  | 【提案】晴天正午約 15 |
 | `PostManualEV` | 固定曝光 | EV100 | 連續 | -10～20 | 14【提案】 |  |  | 【提案】 |
 | `PostAdaptUp` | 變亮適應速度 |  | 連續 | 0.02～20 | 3 |  |  | UE 預設 3 |
 | `PostAdaptDown` | 變暗適應速度 |  | 連續 | 0.02～20 | 1 |  |  | UE 預設 1 |
-| `PostBloom` | Bloom 強度 |  | 連續 | 0～8 | 0.675 |  |  | UE 預設 0.675 |
+| `PostWebTonemap` | 色調映射照網頁（PBR Neutral） | 開關 | 開關 | 0～1 | 1 |  |  | 網頁 ExposeToneEffect：Khronos PBR Neutral（0.76／0.15）→ sRGB；UE 用後製材質 M_AzrWebTonemap 取代 UE 的色調映射（Bloom、調色、白平衡在取代後不作用）。關＝UE 的 Filmic |
+| `PostBloom` | Bloom 強度 |  | 連續 | 0～8 | 0 |  |  | 網頁沒有 bloom → 0（UE 預設 0.675） |
 | `PostBloomThreshold` | Bloom 門檻 |  | 連續 | -1～8 | -1 |  |  | UE 預設 −1（不設門檻） |
-| `PostLensFlare` | 鏡頭光暈強度 |  | 連續 | 0～8 | 1 |  |  | UE 預設 1 |
+| `PostLensFlare` | 鏡頭光暈強度 |  | 連續 | 0～8 | 0 |  |  | 網頁沒有鏡頭光暈 → 0（UE 預設 1） |
 | `PostLensFlareThreshold` | 鏡頭光暈門檻 |  | 連續 | 0～64 | 8 |  |  | UE 預設 8 |
-| `PostVignette` | 暗角 |  | 連續 | 0～1 | 0.4 |  |  | UE 預設 0.4 |
+| `PostVignette` | 暗角 |  | 連續 | 0～1 | 0 |  |  | 網頁沒有暗角 → 0（UE 預設 0.4） |
 | `PostSaturation` | 飽和度 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
 | `PostContrast` | 對比 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
 | `PostGamma` | Gamma |  | 連續 | 0.2～3 | 1 |  |  | UE 預設 1 |
@@ -317,7 +326,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
   - 月亮書上例題 47.a：黃經、黃緯誤差 < 1e-6°，距離誤差 0.015 km；視赤經赤緯誤差 < 4e-5°；受光比例 0.67857（書 0.6786）。
   - 不確定：time.now 的月出一律比這裡晚 1～2 分、月落早 1.5～2.5 分（整個 12 月都是，系統性，約月亮 0.3° 的高度差），推測是月出定義不同（月心或月面上緣、折射值），網站沒寫定義，無法確認；測試容許 ±3 分。
 - `weather_drone_test`：33 項全過（速度段、沿視線飛、手把水平飛、升降 0.7 倍、Shift ×4、放開懸停、V 只在按下那一刻換段、方向鍵轉向與網頁離散公式誤差 3e-14°、滑鼠係數、地板＋2 m、50,000 ft 上限、死區、視角換算、書籤）。期望值是從網頁公式手算，**沒有和網頁逐格比對**（網頁 FreeCamera 依賴 three 與地形）。
-- `weather_params_test`：126 項全過（總表自我檢查、預設＝網頁值、夾範圍、內插含角度最短弧、JSON 往返逐位元相同（含全部 17 個內建預設）、JSON 容錯、內建預設對照網頁數值、只換天氣欄位、時間跨日跨月跨年與閏年、天氣轉換與轉換中改目標、雲層上下界（含平地補償 300²／12,720 km）、雜訊位移與時間的週期繞回、成本估計、MPC 名稱前綴與唯一、`AzrWeather_MPC.json` 和程式一致、截圖清單解析（含 `exposure`、`ocean_time`、`max_wait_seconds`、錯的 `exposure` 會被拒絕））。
+- `weather_params_test`：161 項全過（2026-12-22 網頁照搬：日光顏色、大氣透射、地面日光照度、霧濃度與入射光、固定 EV100、新預設值，期望值用 Python 照網頁原始碼另外算；總表自我檢查、預設＝網頁值、夾範圍、內插含角度最短弧、JSON 往返逐位元相同（含全部 17 個內建預設）、JSON 容錯、內建預設對照網頁數值、只換天氣欄位、時間跨日跨月跨年與閏年、天氣轉換與轉換中改目標、雲層上下界（含平地補償 300²／12,720 km）、雜訊位移與時間的週期繞回、成本估計、MPC 名稱前綴與唯一、`AzrWeather_MPC.json` 和程式一致、截圖清單解析（含 `exposure`、`ocean_time`、`max_wait_seconds`、錯的 `exposure` 會被拒絕））。
 
 ## 未實測（全部要到 ROG 驗）
 
@@ -338,6 +347,13 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - **天氣場烘成貼圖**（現在每個取樣點即時算天氣圖，每點約 30 次貼圖讀取）：烘成貼圖能省很多 GPU 時間；但烘了之後面板即時調雲量、雲型、風吹天氣圖就要重烘，解析度與精度（遠方、細碎晴天積雲）也可能變差，可能違反「只能變好」；要先在 ROG 量現在的成本、比較烘前烘後畫面再決定。
 
 ## 要先查的 UE API（ROG 編譯時先看這些）
+
+- **2026-12-22 網頁照搬新加的（不確定的都用屬性名稱設值，找不到只在記錄檔警告一次「找不到屬性」，不會編譯失敗）**：
+  - 屬性名稱：太陽 `CloudShadowOnSurfaceStrength`、`CloudShadowOnAtmosphereStrength`；大氣 `GroundAlbedo`（FColor）、`SkyAndAerialPerspectiveLuminanceFactor`（或舊名 `SkyLuminanceFactor`）；霧 `FogInscatteringLuminance`（或 `FogInscatteringColor`）、`DirectionalInscatteringLuminance`（或 `…Color`）、`DirectionalInscatteringExponent`、`DirectionalInscatteringStartDistance`、`SkyAtmosphereAmbientContributionColorScale`；體積雲 `bVisibleInRealTimeSkyCaptures`。
+  - `ULightComponent::SetLightColor(FLinearColor)`、`SetUseTemperature(bool)`；`FWeightedBlendable(float, UObject*)` 加進 `FPostProcessSettings::WeightedBlendables.Array`。
+  - 雲材質：體積雲材質的 Emissive 是否當「每公尺的光源項」積分（這裡照這個假設：Emissive＝消光×反照率×入射亮度）；`MaterialExpressionSkyLightEnvMapSample`（粗糙度 1、方向朝上）在 Volume domain 能不能用、值是不是 E/π。
+  - 色調映射材質：`BlendableLocation.BL_REPLACING_TONEMAPPER`、`PostProcessInput0` 在這個位置是否已乘預曝光（材質乘 `View.OneOverPreExposure`）、`EyeAdaptation` 節點、輸出要不要自己做 sRGB（這裡做）。
+  - 曝光：直方圖 min＝max 時曝光值是否＝1/(1.2×2^EV100)（`PostExposureMode`＝2 依此算 EV 12.48）。
 
 - 這一輪新加、最可能出錯的：
   - `USkyAtmosphereComponent::TransformMode`（直接改屬性＋`MarkRenderStateDirty`）、每格移動 Sky Atmosphere 元件的成本。

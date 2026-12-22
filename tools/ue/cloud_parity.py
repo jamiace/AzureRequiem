@@ -434,6 +434,17 @@ def main(argv):
     ush = open(os.path.join(ROOT, "ue", "Shaders", "AzrCloud.ush"), encoding="utf-8").read()
     open(os.path.join(out, "ue_density.gen.h"), "w", encoding="utf-8").write(
         "// 自動產生：ue/Shaders/AzrCloud.ush → C++（tools/ue/cloud_parity.py）\n#define AZR_CLOUD_CPP_TEST 1\n" + hlsl_to_cpp(ush) + "\n")
+    # 色調映射：網頁 ExposeToneEffect 的 neutralTone（從 VolumetricSky.ts 機械式取出）vs ue/Shaders/AzrPost.ush
+    vs = open(os.path.join(ROOT, "src", "render", "VolumetricSky.ts"), encoding="utf-8").read()
+    mt = re.search(r"(vec3 neutralTone\(vec3 color\) \{.*?\n\s*\})\n\s*void mainImage", vs, re.S)
+    if not mt:
+        print("找不到網頁 neutralTone（VolumetricSky.ts ExposeToneEffect）")
+        return 1
+    open(os.path.join(out, "web_tone.gen.h"), "w", encoding="utf-8").write(
+        "// 自動產生：網頁 ExposeToneEffect neutralTone → C++（tools/ue/cloud_parity.py）\n" + glsl_to_cpp(mt.group(1)) + "\n")
+    post = open(os.path.join(ROOT, "ue", "Shaders", "AzrPost.ush"), encoding="utf-8").read()
+    open(os.path.join(out, "ue_post.gen.h"), "w", encoding="utf-8").write(
+        "// 自動產生：ue/Shaders/AzrPost.ush → C++（tools/ue/cloud_parity.py）\n" + hlsl_to_cpp(post) + "\n")
     u0, ue_, un = flat_uv_map()
     open(os.path.join(out, "uvmap.txt"), "w").write("%.12g %.12g %.12g %.12g %.12g %.12g\n" % (u0[0], u0[1], ue_[0], ue_[1], un[0], un[1]))
     prepare_textures(out)

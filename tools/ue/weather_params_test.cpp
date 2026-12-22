@@ -16,6 +16,7 @@
 #include "Core/AzrShotList.h"
 #include "Core/AzrWeatherMpc.h"
 #include "Core/AzrWeatherParams.h"
+#include "Core/AzrWebSky.h"
 
 using namespace azrw;
 
@@ -91,6 +92,54 @@ int main(int argc, char** argv) {
     Near("default TimeHour = cloudview 13:00", p[P::TimeHour], 13, 0);
     Near("alto base = top + 1500 m (ft)", p[P::CloudAltoBaseFt], 16000 + 1500 / 0.3048, 25);
     Near("cirrus base = tower + 2500 m (ft)", p[P::CloudCirrusBaseFt], 42000 + 2500 / 0.3048, 25);
+  }
+
+  // ---- 網頁天空／光照的換算（AzrWebSky；期望值用 Python 照網頁原始碼另外算的）
+  {
+    const Params p;
+    const Rgb top = WebSunTopIrradianceRel();
+    Near("web sun TOA rel R (three-atmosphere solar x sunR2L / 75717)", top.r, 1.912507, 1e-5);
+    Near("web sun TOA rel G", top.g, 1.709565, 1e-5);
+    Near("web sun TOA rel B", top.b, 1.678597, 1e-5);
+    Near("web sun TOA luminance 1.7505", WebSunTopLuminanceRel(), 1.750474, 1e-5);
+    const Rgb c = WebSunColor();
+    Near("web sun colour G/R 0.8939", c.g, 1.709565 / 1.912507, 1e-6);
+    Near("web sun colour B/R 0.8777", c.b, 1.678597 / 1.912507, 1e-6);
+    Near("web sun colour luminance 0.9153", WebSunColorLuminance(), 1.750474 / 1.912507, 1e-6);
+    const Rgb t = WebAtmTransmittance(1.0, 0.5);      // AtmosphereCycle.ts atmTransmittance(1)（H0 0.5 km）
+    Near("web atm transmittance zenith R", t.r, 0.9446513, 1e-6);
+    Near("web atm transmittance zenith G", t.g, 0.8748642, 1e-6);
+    Near("web atm transmittance zenith B", t.b, 0.7760025, 1e-6);
+    const Rgb t30 = WebAtmTransmittance(0.5, 0.0);
+    Near("web atm transmittance 30 deg sea level B", t30.b, 0.5821585, 1e-6);
+    const Rgb g = SunGroundIlluminance(120000, 30);
+    Near("sun ground illuminance 30 deg G = 120000/0.9153 x colourG x T x 0.5", g.g, 120000 / (1.750474 / 1.912507) * (1.709565 / 1.912507) * 0.7536911 * 0.5, 1.0);
+    Ok("sun ground illuminance below horizon = 0", SunGroundIlluminance(120000, -1).r == 0);
+    Near("web haze fog density clear (haze .4, cov .4) = 3e-4*.4/ln2", WebHazeFogDensity(0.4, 0.4), 3e-4 * 0.4 / std::log(2.0), 1e-12);
+    Near("web haze fog density cov .3 = half", WebHazeFogDensity(0.4, 0.3), 0.5 * 3e-4 * 0.4 / std::log(2.0), 1e-12);
+    Near("web haze fog density cov .2 = 0", WebHazeFogDensity(0.4, 0.2), 0, 0);
+    Near("web haze fog falloff 0.01/ln2", WebHazeFogHeightFalloff(), 0.0144269504, 1e-9);
+    Near("web haze albedo .9/1.4", WebHazeAlbedo(), 0.9 / 1.4, 1e-12);
+    Near("web phase mean cosine .42*.84-.58*.25 = .2078", WebPhaseMeanCosine(0.84, -0.25, 0.58), 0.2078, 1e-12);
+    const FogInscatterUE fi = WebHazeFogInscatter({1, 1, 1}, 0.46 * 1.36);
+    Near("fog directional exponent (2g-1)/(1-g) = 4.25", fi.directionalExponent, 4.25, 1e-9);
+    Near("fog directional colour per lux = .643*.42*5.25/2pi", fi.directional.r, 0.9 / 1.4 * 0.42 * 5.25 / (2 * 3.14159265358979), 1e-9);
+    Near("fog isotropic colour per lux = .643*.58/4pi", fi.isotropic.g, 0.9 / 1.4 * 0.58 / (4 * 3.14159265358979), 1e-9);
+    Near("fog sky ambient scale = .643*K/4", fi.skyAmbientScale, 0.9 / 1.4 * 0.46 * 1.36 / 4, 1e-12);
+    Near("web fixed EV100 (120000 lux) = log2(120000/1.7505/12) = 12.48", WebFixedEV100(120000), 12.4799664, 1e-6);
+    Near("web exposure bias exp 0.7 = log2(.7)", WebExposureBiasEV(0.7), std::log2(0.7), 1e-12);
+    Near("default SunDiskAngle = web 2 x 0.004675 x 3 rad (deg)", p[P::SunDiskAngle], 2 * 0.004675 * 3 * 180 / 3.14159265358979, 1e-4);
+    Near("default OceanDeepR = linear(#1d)", p[P::OceanDeepR], 0.0122865, 1e-4);
+    Near("default OceanDeepG = linear(#56)", p[P::OceanDeepG], 0.0930590, 1e-4);
+    Near("default OceanDeepB = linear(#82)", p[P::OceanDeepB], 0.2232280, 1e-4);
+    Near("default PostExposureMode = 2 (web)", p[P::PostExposureMode], 2, 0);
+    Ok("default web switches on (sun colour, cloud ambient, fog, tonemap)", p.B(P::SunWebColor) && p.B(P::CloudWebAmbient) && p.B(P::FogFromWebHaze) && p.B(P::PostWebTonemap));
+    Ok("default no bloom / lens flare / vignette (web has none)", p[P::PostBloom] == 0 && p[P::PostLensFlare] == 0 && p[P::PostVignette] == 0);
+    Near("default cloud shadow = web CS_K.clear .78", p[P::SunCloudShadowStrength], 0.78, 0);
+    Params r; ApplyWeatherType(r, 3);
+    Near("rain cloud shadow = web CS_K.storm .2", r[P::SunCloudShadowStrength], 0.2, 0);
+    Params cl; ApplyWeatherType(cl, 1);
+    Near("cloudy cloud shadow = web CS_K.cloudy .4", cl[P::SunCloudShadowStrength], 0.4, 0);
   }
 
   // ---- 夾範圍

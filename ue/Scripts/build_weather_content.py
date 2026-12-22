@@ -41,8 +41,10 @@ ROOT = "/Game/AzrWeather"
 TEX_DIR = ROOT + "/Textures/Clouds"
 MPC_PATH = ROOT + "/MPC_AzrWeather"
 MAT_PATH = ROOT + "/Materials/M_AzrCloud"
+TONEMAP_PATH = ROOT + "/Materials/M_AzrWebTonemap"
 MAP_PATH = ROOT + "/Maps/WeatherLab"
 CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
+POST_USH = "/Project/AzrWeather/AzrPost.ush"
 DEFAULT_TEX_SRC = "D:/Azure_Unreal/ue_import/clouds"
 
 MEL = unreal.MaterialEditingLibrary
@@ -108,6 +110,9 @@ CLOUD_MPC_FIELDS = [
     ("CloudAbsorption", "P.Absorption = CloudAbsorption;"),
     ("CloudPowder", "P.PowderScale = CloudPowder;"),                  # 網頁 powderScale（powderExponent 150 固定）
     ("CloudSkyLight", "P.SkyLightK = CloudSkyLight * 1.36;"),         # 網頁 skyLightScale＝skyLight × 1.36（VolumetricSky.ts）
+    ("CloudSkyGrey", "P.SkyGrey = CloudSkyGrey;"),                     # 網頁 uSkyGrey（雲受的天光去飽和）
+    ("CloudGroundBounce", "P.GroundBounce = CloudGroundBounce;"),      # 網頁 groundBounceScale
+    ("CloudWebAmbient", "P.WebAmbient = CloudWebAmbient;"),            # 1＝天光與地面反光照網頁算式（Emissive）
     ("CloudWindOffsetXM", ""),      # 下面 AzrCloud_ApplyWind 用（UE +X＝北）
     ("CloudWindOffsetYM", ""),      # （UE +Y＝東）
     ("CloudNoiseShiftXM", ""),      # 同一段風位移、以 5,000 m 折回（3D 雜訊用）
@@ -133,8 +138,11 @@ VAO_SETTINGS = [
     ("const_multi_scattering_occlusion", 0.204),
     ("const_multi_scattering_eccentricity", 0.5),
     ("ray_march_volume_shadow", True),
-    ("ground_contribution", True),
-    ("gray_scale_material", True),      # 雲的參數只有灰階（消光、反照率），光照仍是彩色
+    # 地面反光：網頁的算法（天光＋(1−雲量)×日光、×0.3/π、×1/4π、×groundBounce，只在主雲層內）移植成 Emissive（AzrCloud.ush
+    #   AzrCloud_UE_WebAmbient），UE 內建的地面反光關掉（不然算兩次）。面板 CloudWebAmbient 關掉時雲底就沒有地面反光（UE 這格不能每格切）
+    ("ground_contribution", False),
+    # Emissive 是彩色（天光是藍色）；灰階材質模式下 UE 是否還保留彩色 Emissive【未實測】→ 關掉灰階模式（成本稍高、結果一定對）
+    ("gray_scale_material", False),
 ]
 
 # 雲層（UE Volumetric Cloud 元件）的初始值；之後由 AAzrWeatherDirector 每格寫（CloudLayerBottomKm／CloudLayerHeightKm）
@@ -413,7 +421,7 @@ class Graph(object):
         fail("接不上 / cannot connect %s → %s.%s" % (a.get_name(), b.get_name(), names))
         return False
 
-    def custom(self, desc, code, inputs, out_type, x=-700):
+    def custom(self, desc, code, inputs, out_type, x=-700, include=None):
         c = self.node(unreal.MaterialExpressionCustom, x)
         setp(c, "description", desc)
         setp(c, "code", code)
@@ -424,7 +432,7 @@ class Graph(object):
             ci.set_editor_property("input_name", n)
             ins.append(ci)
         setp(c, "inputs", ins)
-        setp(c, "include_file_paths", [CLOUD_USH])
+        setp(c, "include_file_paths", [include or CLOUD_USH])
         for n, src in inputs:      # src 可以是 (節點, 輸出名稱)
             node, out = src if isinstance(src, tuple) else (src, "")
             self.connect(node, out, c, n)
@@ -498,6 +506,24 @@ def build_cloud_material(mpc, tex):
             g.connect(g.param(mpc_name), "", vao, pins)
     media_inputs = common + [("AzrWeatherTex", tw), ("AzrShapeTex", g.texobj(tex.get("shape"))),
                              ("AzrDetailTex", g.texobj(tex.get("detail"))), ("AzrTurbTex", g.texobj(tex.get("turb")))]
+    # 網頁的天光與地面反光（Emissive）要的兩個入射光：
+    #   天光＝SkyLight 往正上方取樣（Sky Light Env Map Sample，粗糙度 1＝最模糊的那一層，當作漫射亮度 E/π）【未實測：和 UE 的 SH 漫射差多少】
+    #   地面日光照度＝MPC 向量 SunGroundIlluminance（導演程式用網頁的大氣透射算）
+    ambient_code = ""
+    sky_cls = getattr(unreal, "MaterialExpressionSkyLightEnvMapSample", None)
+    if sky_cls is None:
+        fail("找不到 Sky Light Env Map Sample 節點：雲的天光改回 UE 內建天光 × AO（和網頁不同）/ no SkyLightEnvMapSample, web ambient off")
+        ambient_code = "P.WebAmbient = 0.0;\n"
+    else:
+        sky = g.node(sky_cls, -1900)
+        up = g.node(unreal.MaterialExpressionConstant3Vector, -2050)
+        setp(up, "constant", unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
+        rough = g.node(unreal.MaterialExpressionConstant, -2050)
+        setp(rough, "r", 1.0)
+        g.connect(up, "", sky, ["Direction", "direction"])
+        g.connect(rough, "", sky, ["Roughness", "roughness"])
+        media_inputs += [("AzrSkyUp", sky), ("AzrSunGround", g.param("SunGroundIlluminance"))]
+        ambient_code = "P.SkyUp = max(AzrSkyUp.rgb, float3(0.0, 0.0, 0.0));\nP.SunGround = AzrSunGround.rgb;\n"
     cd_arg = "float3(0.0, 0.0, 0.0)"
     if use_cd and vai_cls is not None:
         vai = g.node(vai_cls, -1900)
@@ -506,26 +532,26 @@ def build_cloud_material(mpc, tex):
     else:
         use_cd = False
         fail("讀不回保守密度（沒有 Volumetric Advanced Input）：消光節點改成整個天氣重算（結果相同、較慢）/ recomputing weather")
-    # 介質節點：回傳消光；附加輸出 AzrAlbedo（反照率，含 powder）、AzrAO（天光，網頁 skyGradient）
-    ext = g.custom("Azr 雲：消光＋反照率＋天光 / extinction, albedo, sky AO",
-                   pc + "AzrCloudUEOut O = AzrCloud_UE_Media(P, RelCm, CamCm, %s, %s, AzrWeatherTex, AzrWeatherTexSampler, "
+    # 介質節點：回傳消光；附加輸出 AzrAlbedo（反照率，含 powder）、AzrAO（UE 內建天光的遮蔽）、AzrEmissive（網頁的天光＋地面反光）
+    ext = g.custom("Azr 雲：消光＋反照率＋天光 / extinction, albedo, sky AO, web ambient",
+                   pc + ambient_code + "AzrCloudUEOut O = AzrCloud_UE_Media(P, RelCm, CamCm, %s, %s, AzrWeatherTex, AzrWeatherTexSampler, "
                         "AzrShapeTex, AzrShapeTexSampler, AzrDetailTex, AzrDetailTexSampler, AzrTurbTex, AzrTurbTexSampler);\n"
-                        "AzrAlbedo = O.Albedo;\nAzrAO = O.AO;\nreturn O.Extinction;"
+                        "AzrAlbedo = O.Albedo;\nAzrAO = O.AO;\nAzrEmissive = O.Emissive;\nreturn O.Extinction;"
                    % (cd_arg, "1.0" if use_cd else "0.0"),
                    media_inputs, F1)
     extra_ok = False
     co_cls = getattr(unreal, "CustomOutput", None)
     if co_cls is not None:
         outs = []
-        for n in ("AzrAlbedo", "AzrAO"):
+        for n, t in (("AzrAlbedo", F1), ("AzrAO", F1), ("AzrEmissive", F3)):
             o = co_cls()
             try:
                 o.set_editor_property("output_name", n)
-                o.set_editor_property("output_type", F1)
+                o.set_editor_property("output_type", t)
                 outs.append(o)
             except Exception as e:
                 fail("Custom 節點附加輸出設不了（%s）/ cannot set additional output" % e)
-        extra_ok = len(outs) == 2 and setp(ext, "additional_outputs", outs)
+        extra_ok = len(outs) == 3 and setp(ext, "additional_outputs", outs)
     else:
         fail("找不到 unreal.CustomOutput：Custom 節點沒有附加輸出 / no CustomOutput class")
     # Volume domain：Extinction 用的是 Subsurface Color 那一格（MP_SUBSURFACE_COLOR），Albedo＝Base Color、天光＝Ambient Occlusion
@@ -533,10 +559,12 @@ def build_cloud_material(mpc, tex):
     if extra_ok and MEL.connect_material_property(ext, "AzrAlbedo", unreal.MaterialProperty.MP_BASE_COLOR) \
             and MEL.connect_material_property(ext, "AzrAO", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION):
         log("反照率（含 powder）與天光 AO 從介質節點接出 / albedo with powder and sky AO connected")
+        if not MEL.connect_material_property(ext, "AzrEmissive", unreal.MaterialProperty.MP_EMISSIVE_COLOR):
+            fail("Emissive 接不上：雲沒有網頁的天光與地面反光（雲的暗面會比網頁暗）/ emissive not connected")
     else:
         # 退路：反照率＝散射 ÷ 消光（沒有 powder）、天光不接（UE 預設 AO＝1，天光比網頁亮）。這兩項和網頁不同，要回報
         fail("介質節點的附加輸出接不上：反照率改成沒有 powder 的固定值、天光 AO 沒接（和網頁不同）/ albedo without powder, no sky AO")
-        ext.set_editor_property("code", ext.get_editor_property("code").replace("AzrAlbedo = O.Albedo;\nAzrAO = O.AO;\n", ""))
+        ext.set_editor_property("code", ext.get_editor_property("code").replace("AzrAlbedo = O.Albedo;\nAzrAO = O.AO;\nAzrEmissive = O.Emissive;\n", ""))
         alb = g.custom("Azr 雲：反照率（沒有 powder 的退路）/ albedo fallback",
                        "return CloudScattering / max(CloudScattering + CloudAbsorption, 1e-6);",
                        [("CloudScattering", g.param("CloudScattering")), ("CloudAbsorption", g.param("CloudAbsorption"))], F1)
@@ -549,6 +577,47 @@ def build_cloud_material(mpc, tex):
         fail("雲材質編譯錯誤 / material error: %s" % err)
     EAL.save_loaded_asset(mat)
     log("雲材質 / cloud material: %s（保守密度讀回 %s）" % (MAT_PATH, "開 / on" if use_cd else "關 / off"))
+    return mat
+
+
+# ------------------------------------------------------------------ 3b. 網頁色調映射 / web tone mapping
+def build_tonemap_material():
+    """M_AzrWebTonemap：Post Process domain、取代 UE 的色調映射（Blendable Location＝Replacing the Tonemapper）。
+    網頁 ExposeToneEffect（PBR Neutral）→ sRGB，算式在 ue/Shaders/AzrPost.ush。導演程式依 PostWebTonemap 加進後製的 Blendables。
+    【未實測】UE 5.9：PostProcessInput0 在取代色調映射的位置是否已乘預曝光（這裡乘 View.OneOverPreExposure 除回）、
+    EyeAdaptation 節點是否就是曝光值、輸出是否要自己做 sRGB（這裡做）。ROG 上第一次跑時看畫面亮度是否和網頁一致"""
+    mat = load_or_create(TONEMAP_PATH, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        fail("建不出 / cannot create " + TONEMAP_PATH)
+        return None
+    MEL.delete_all_material_expressions(mat)
+    dom = enum("MaterialDomain", "MD_POST_PROCESS", "MD_PostProcess")
+    if dom is None:
+        fail("找不到 MaterialDomain.MD_POST_PROCESS")
+        return None
+    setp(mat, "material_domain", dom)
+    loc = enum("BlendableLocation", "BL_REPLACING_TONEMAPPER", "BL_ReplacingTonemapper")
+    if loc is None:
+        fail("找不到 BlendableLocation.BL_REPLACING_TONEMAPPER：網頁色調映射沒有建 / no replacing-tonemapper location")
+        return None
+    setp(mat, "blendable_location", loc)
+    g = Graph(mat, None)
+    st = g.node(unreal.MaterialExpressionSceneTexture, -900)
+    sid = enum("SceneTextureId", "PPI_POST_PROCESS_INPUT0", "PPI_PostProcessInput0")
+    if sid is not None:
+        setp(st, "scene_texture_id", sid)
+    else:
+        fail("找不到 SceneTextureId.PPI_POST_PROCESS_INPUT0")
+    eye = g.node(unreal.MaterialExpressionEyeAdaptation, -900)
+    code = ("float3 c = Scene.rgb * View.OneOverPreExposure;\n"
+            "return AzrPost_WebTonemap(c, Exposure, 1.0);")
+    tm = g.custom("Azr 網頁色調映射 PBR Neutral / web tonemap", code, [("Scene", (st, "Color")), ("Exposure", eye)],
+                  unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=POST_USH)
+    g.prop(tm, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("網頁色調映射材質編譯錯誤 / tonemap material error: %s" % err)
+    EAL.save_loaded_asset(mat)
+    log("網頁色調映射材質 / web tonemap material: " + TONEMAP_PATH)
     return mat
 
 
@@ -644,7 +713,8 @@ def build_level(cloud_mat):
     if sky is not None:
         make_movable(sky)
         tm = enum("SkyAtmosphereTransformMode", "PLANET_CENTER_AT_COMPONENT_TRANSFORM", "PlanetCenterAtComponentTransform")
-        try_set(comp_of(sky, "SkyAtmosphereComponent"), [("transform_mode", tm)], "大氣 / sky atmosphere")
+        try_set(comp_of(sky, "SkyAtmosphereComponent"), [("transform_mode", tm),
+                ("ground_albedo", unreal.Color(89, 89, 89, 255))], "大氣 / sky atmosphere")      # 網頁 ground_albedo 0.1（線性）＝sRGB 89
         try:
             sky.set_actor_location(unreal.Vector(0.0, 0.0, -EARTH_R_KM * 100000.0), False, False)
         except Exception as e:
@@ -678,6 +748,7 @@ def build_level(cloud_mat):
             ("tracing_max_distance", CLOUD_TRACING_MAX_KM), ("tracing_start_max_distance", 350.0),
             ("shadow_tracing_distance", CLOUD_SHADOW_TRACING_KM),
             ("use_per_sample_atmospheric_light_transmittance", True),      # 日落時雲塔頂紅、雲底暗（網頁每一步依高度查日光）
+            ("visible_in_real_time_sky_captures", False),       # 網頁雲的天光是沒有雲的大氣照度（導演程式依 SkyLightCaptureClouds 覆寫）
             ("ground_albedo", unreal.Color(g_srgb, g_srgb, g_srgb, 255))], "體積雲 / volumetric cloud")
         log("雲層 / cloud layer：下界 %.3f km、厚 %.3f km（含平面餘裕 %.2f km）" % (bottom, height, FLAT_MARGIN_DIST_KM ** 2 / (2 * EARTH_R_KM)))
     ppv = find(unreal.PostProcessVolume) or spawn(unreal.PostProcessVolume, "AzrPostProcess")
@@ -762,6 +833,7 @@ def main():
     tex = build_textures()
     mpc = ensure_mpc()
     mat = build_cloud_material(mpc, tex) if mpc is not None else None
+    build_tonemap_material()
     build_level(mat)
     set_default_map()
     if FAILS:

@@ -3,12 +3,14 @@
 //   移植自網頁版「雲型 v2」（src/render/VolumetricSky.ts 的 h2 補丁＋takram three-clouds 0.7.6 的 sampleWeather／sampleMedia）。
 //   規則（ue/docs/weather-system-design.md）：畫面可以不同，但只能變好、不能變差。所以密度的算式「逐行照搬」網頁版，
 //   每一行的數字、順序都和網頁版相同；只拿掉網頁版裡「被雲型 v2 蓋掉、結果用不到」的舊雲（v1）程式（結果不變，見 README）。
-//   光照（多重散射、陰影、大氣）交給 UE 的 Volumetric Cloud 元件，不在這裡。
+//   光照：日光的單次＋多重散射、陰影、大氣透射交給 UE 的 Volumetric Cloud 元件（相位與多重散射的值照網頁設，見 build_weather_content.py）；
+//   網頁 takram 另外兩項「天光」與「地面反光」UE 的內建做法和網頁不同（UE 天光只能乘 0～1 的 AO、地面反光沒有雲量與 1/4π），
+//   這兩項照網頁 clouds.frag 的算式移植成 Emissive（AzrCloud_UE_WebAmbient，2026-12-22），見 ue/docs/web-to-ue-sky-mapping.md。
 //
 // 用法：材質 M_AzrCloud（Volume domain）裡有兩個 Custom 節點，都 include 這個檔（虛擬路徑 /Project/AzrWeather/AzrCloud.ush）：
 //   1. 「保守密度」節點 → Volumetric Advanced Output 的 Conservative Density（float3，UE 文件元件頁寫 Vector3）：呼叫 AzrCloud_UE_ConservativeDensity
 //      （只算天氣圖決定的粗密度；x ≤ 0 時 UE 不算主材質＝網頁版「這一步沒雲就跳過」）
-//   2. 「介質」節點 → Extinction（消光；回傳值）、Albedo（反照率，含 powder）、Ambient Occlusion（天光，網頁 skyGradient）兩個附加輸出：
+//   2. 「介質」節點 → Extinction（消光；回傳值）、Albedo（反照率，含 powder）、Ambient Occlusion、Emissive（網頁的天光＋地面反光）附加輸出：
 //      呼叫 AzrCloud_UE_Media（加上 3D 雜訊侵蝕）
 //   兩個節點的程式碼由 ue/Scripts/build_weather_content.py 產生；參數由 MPC_AzrWeather 的 Cloud* 向量參數傳進來。
 //
@@ -35,6 +37,9 @@ static const float AZR_BASE_ROOM_V2 = 1500.0;       // CLOUD_BASE_ROOM_V2：雲�
 static const float AZR_ALTO_K = 0.5;                // ALTO_K_V2：高積雲濃度倍率
 static const float AZR_CIRRUS_K = 0.004;            // 卷雲濃度（×CIRRUS_K_V2＝1 ×天氣的卷雲倍率）
 static const float AZR_MIN_DENSITY = 1e-5;          // takram minDensity：低於這個就當沒雲
+static const float AZR_PI = 3.14159265358979;      // （不用 UE 的 PI：C++ 比對工具裡沒有）
+static const float AZR_WEB_GROUND_ALBEDO = 0.3;     // takram approximateRadianceFromGround 的 groundAlbedo（寫死 0.3）
+static const float AZR_WEB_GROUND_STEP_M = 100.0;   // takram 往地面的光學深度：maxIterationCountToGround 1 步、minSecondaryStepSize 100 m
 static const float AZR_NOISE_PERIOD_M = 5000.0;     // 3D 雜訊的共同週期：形狀 1/ShapeRepeat＝5,000 m、細節 1/DetailRepeat＝166.7 m（×30＝5,000 m）。導演程式依此折回雜訊位移（C++ azrw::kCloudNoisePeriodM）
 
 // ---------------------------------------------------------------------------------------------------
@@ -66,6 +71,11 @@ struct AzrCloudParams
 	float TowerTh, Jitter;                          // 雲塔門檻（網頁 uTowerTh 0.47）、細節取捨的抖動值（固定 0.5）
 	float PowderScale, PowderExponent;              // CloudPowder（網頁 powderScale 0.8）、網頁 powderExponent 150（m）
 	float SkyLightK;                                // 天光倍率＝CloudSkyLight × 1.36（網頁 skyLightScale = skyLight × 1.36，VolumetricSky.ts）
+	float SkyGrey;                                  // CloudSkyGrey：雲受的天光去飽和（網頁 uSkyGrey：mix(sky, 亮度, skyGrey)，VolumetricSky.ts 43.25 版補丁）
+	float GroundBounce;                             // CloudGroundBounce：地面反光倍率（網頁 groundBounceScale）
+	float WebAmbient;                               // CloudWebAmbient：1＝天光與地面反光走網頁算式（Emissive，AO＝0）；0＝舊做法（UE 內建天光×AO、UE 地面反光）
+	float3 SkyUp;                                   // 天光的天頂方向漫射亮度（UE SkyLight 往正上方取樣；水平面照度 E＝π × SkyUp）
+	float3 SunGround;                               // 地面（海平面）水平面上的日光照度（lux，含大氣透射與 sin 仰角；MPC 向量 SunGroundIlluminance，導演程式算）
 };
 
 // 網頁版雲型 v2 晴天（積雲晴天）的值與所有常數
@@ -89,6 +99,8 @@ AzrCloudParams AzrCloud_DefaultParams()
 	P.NoiseShiftM = float3(0.0, 0.0, 0.0); P.TurbUvShift = float2(0.0, 0.0); P.NoiseOffset = float3(0.0, 0.0, 0.0);
 	P.TowerTh = 0.47; P.Jitter = 0.5;
 	P.PowderScale = 0.8; P.PowderExponent = 150.0; P.SkyLightK = 0.46 * 1.36;
+	P.SkyGrey = 0.0; P.GroundBounce = 0.45; P.WebAmbient = 1.0;
+	P.SkyUp = float3(0.0, 0.0, 0.0); P.SunGround = float3(0.0, 0.0, 0.0);
 	return P;
 }
 
@@ -459,7 +471,8 @@ struct AzrCloudUEOut
 {
 	float Extinction;   // 消光（接 Extinction；1/m × ExtinctionScale）
 	float Albedo;       // 反照率（接 Albedo）：散射 ÷ 消光 × powder（網頁 radiance *= 1 − powderScale·exp(−消光·powderExponent)）
-	float AO;           // 天光遮蔽（接 Ambient Occlusion）：saturate(SkyLightK × skyGradient)，網頁 skyGradient＝dot(hf×0.5＋0.5, 各層權重)
+	float AO;           // 天光遮蔽（接 Ambient Occlusion）：WebAmbient＝1 時 0（UE 內建天光關掉，改走 Emissive）；0 時 saturate(SkyLightK × skyGradient)，網頁 skyGradient＝dot(hf×0.5＋0.5, 各層權重)
+	float3 Emissive;    // 網頁的天光＋地面反光（接 Emissive Color）：消光 × 反照率 × 入射亮度（WebAmbient＝0 時 0）
 };
 
 // 單次散射反照率＝散射 ÷ 消光 × powder。extinctionPerM＝網頁 media.extinction（1/m，乘 ExtinctionScale 之前）
@@ -480,7 +493,32 @@ float AzrCloud_UE_SkyAO(AzrCloudParams P, float3 hf, float3 density)
 	return saturate(P.SkyLightK * g);
 }
 
-// 介質：消光＋反照率＋天光遮蔽
+// 網頁 takram clouds.frag 每一步的「天光＋地面反光」入射亮度（乘上 media.scattering 與 powder 之前）：
+//   天光：radiance += skyIrradiance × 1/(4π) × skyGradient × skyLightScale。網頁的 skyIrradiance 是 GetSunAndSkyScalarIrradiance 的
+//         「水平照度 × 2π」，所以＝ E × g × K ÷ 2；UE 的 E＝π × SkyUp → (π/2) × SkyUp × g × K。skyGrey：先對 SkyUp 去飽和（網頁補丁對 skyIrradiance）。
+//         不夾 0～1：雨天 K＝1.12×1.36、g 最多 1 → 1.52 倍也照算（UE 的 AO 會被夾在 1）。
+//   地面反光（只在主雲層高度內、mip < 0.5，網頁 height < shadowTopHeight && mipLevel < 0.5）：
+//         groundIrradiance＝地面天光照度＋(1 − coverage) × 地面日光照度；×0.3/π × exp(−往下的光學深度) × 1/(4π) × groundBounceScale。
+//         往下的光學深度：網頁往下走 1 步（100 m）取樣一次；這裡用這一點的消光 × 100 m 近似【提案：UE 材質裡不能再往下取樣一次（太貴），未實測差異】。
+//         地面天光照度：網頁用海平面的大氣照度；這裡用 SkyUp（SkyLight 擷取點的天光）× π【近似】。
+float3 AzrCloud_UE_WebAmbient(AzrCloudParams P, AzrCloudLayers L, float3 hf, float3 density, float extinctionPerM, float heightM, float mip)
+{
+	float sum = density.x + density.y + density.z;
+	float3 w = sum > 0.0 ? density / sum : float3(0.0, 0.0, 0.0);
+	float g = dot(hf * 0.5 + 0.5, w);
+	float skyLum = dot(P.SkyUp, float3(0.2126, 0.7152, 0.0722));
+	float3 sky = lerp(P.SkyUp, float3(skyLum, skyLum, skyLum), P.SkyGrey);
+	float3 radiance = sky * (0.5 * AZR_PI * g * P.SkyLightK);
+	if (heightM < L.MaxH.x && mip < 0.5)
+	{
+		float3 groundIrr = P.SkyUp * AZR_PI + P.SunGround * (1.0 - P.Coverage);
+		float3 bounced = groundIrr * (AZR_WEB_GROUND_ALBEDO / AZR_PI) * exp(-extinctionPerM * AZR_WEB_GROUND_STEP_M);
+		radiance += bounced * (P.GroundBounce / (4.0 * AZR_PI));
+	}
+	return radiance;
+}
+
+// 介質：消光＋反照率＋天光遮蔽＋Emissive
 //   CD＝Volumetric Advanced Input 讀回的保守密度；UseCD＝0 時不用 CD、整個天氣重算（找不到該節點時的退路，較慢）
 AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, float3 CD, float UseCD,
 	Texture2D Weather, SamplerState WeatherSampler, Texture3D Shape, SamplerState ShapeSampler,
@@ -489,7 +527,8 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 	AzrCloudUEOut O;
 	O.Extinction = 0.0;
 	O.Albedo = AzrCloud_UE_Albedo(P, 0.0);
-	O.AO = 1.0;
+	O.AO = P.WebAmbient > 0.5 ? 0.0 : 1.0;
+	O.Emissive = float3(0.0, 0.0, 0.0);
 	AzrCloudLayers L = AzrCloud_Layers(P);
 	float3 m = AzrCloud_WorldM(CamCm + RelCm);
 	if (!AzrCloud_InsideAnyLayer(L, m.z)) return O;
@@ -522,7 +561,15 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 	AzrCloudMediaOut M = AzrCloud_SampleMedia(P, L, W, Shape, ShapeSampler, Detail, DetailSampler, Turb, TurbSampler, noisePos, uv, mip);
 	O.Extinction = M.Extinction * P.ExtinctionScale;
 	O.Albedo = AzrCloud_UE_Albedo(P, M.Extinction);
-	O.AO = AzrCloud_UE_SkyAO(P, W.HF, M.Density);
+	AZR_BRANCH if (P.WebAmbient > 0.5)
+	{
+		O.AO = 0.0;
+		O.Emissive = AzrCloud_UE_WebAmbient(P, L, W.HF, M.Density, M.Extinction, m.z, mip) * (O.Extinction * O.Albedo);
+	}
+	else
+	{
+		O.AO = AzrCloud_UE_SkyAO(P, W.HF, M.Density);
+	}
 	return O;
 }
 

@@ -18,6 +18,14 @@ namespace ue {
 using namespace sl;
 #include "ue_density.gen.h"
 }
+namespace webtone {
+using namespace sl;
+#include "web_tone.gen.h"
+}
+namespace uepost {
+using namespace sl;
+#include "ue_post.gen.h"
+}
 using sl::vec2; using sl::vec3; using sl::vec4;
 
 static std::string g_dir;
@@ -193,7 +201,13 @@ int main(int argc, char** argv) {
     setWeb(P);
     ue::AzrCloudParams UP = ueParams(P);
     ue::AzrCloudLayers UL = ue::AzrCloud_Layers(UP);
-    Stat sD[4], sHF, sExt, sCD, sExtRe, sPowder, sAO;
+    Stat sD[4], sHF, sExt, sCD, sExtRe, sPowder, sAO, sEmi;
+    long aoNonZero = 0;
+    // 網頁的天光＋地面反光（Emissive）比對用的入射光（相對單位；任意非 0、有顏色的值，雨天的去飽和也走到）
+    const vec3 kSkyUp(0.3f, 0.5f, 0.9f), kSunGround(3.0f, 2.7f, 2.6f);
+    const float kSkyGrey = 0.3f, kGroundBounce = 0.45f;
+    UP.SkyUp = kSkyUp; UP.SunGround = kSunGround; UP.SkyGrey = kSkyGrey; UP.GroundBounce = kGroundBounce;
+    ue::AzrCloudParams UPold = UP; UPold.WebAmbient = 0.0f;      // 舊做法（UE 內建天光 × AO）
     long nIn = 0, nCloud = 0, gateMis = 0, outsideNonZero = 0, webW = 0;
     double sumW = 0, sumU = 0;
     // 格點：東西、南北 −60～+60 km（每 1.5 km），高度 0～16 km（每 150 m）
@@ -221,10 +235,27 @@ int main(int argc, char** argv) {
           // 光照的兩項（網頁 clouds.frag）：powder＝radiance *= 1 − powderScale·exp(−extinction·powderExponent)（乘在 scattering 之後）；
           //   天光＝skyGradient＝dot(weather.heightFraction×0.5＋0.5, media.weight) × skyLightScale（VolumetricSky.ts：skyLight × 1.36）。UE：Albedo×Extinction、AO
           ue::AzrCloudUEOut uo = ueMedia(UP, e, n, h, MIPD[mi], 1.0f, nullptr);
+          ue::AzrCloudUEOut uoOld = ueMedia(UPold, e, n, h, MIPD[mi], 1.0f, nullptr);
           float webPowder = w.scat * (1.0f - 0.8f * std::exp(-w.ext * 150.0f));
           sPowder.add(webPowder, uo.Albedo * uo.Extinction);
           float g = 0; for (int c = 0; c < 4; ++c) g += (w.layerHF[c] * 0.5f + 0.5f) * w.weight[c];
-          sAO.add(std::min(1.0f, std::max(0.0f, g * 0.46f * 1.36f)), uo.AO);
+          sAO.add(std::min(1.0f, std::max(0.0f, g * 0.46f * 1.36f)), uoOld.AO);
+          if (uo.AO != 0.0f) aoNonZero++;
+          // 網頁 clouds.frag：radiance += skyIrradiance/(4π) × skyGradient × skyLightScale；skyIrradiance＝2π × 水平照度 E（E＝π × SkyUp），
+          //   skyGrey 補丁 mix(sky, 亮度, skyGrey)；地面反光（height < shadowTopHeight && mip < 0.5）＝(E＋(1−coverage)·日光) × 0.3/π × exp(−消光×100 m)
+          //   × 1/(4π) × groundBounceScale；最後 × scattering × powder。地面天光照度用同一個 E（UE 的近似，見 AzrCloud.ush）
+          const double PI_ = 3.14159265358979;
+          double lum = 0.2126 * kSkyUp.x + 0.7152 * kSkyUp.y + 0.0722 * kSkyUp.z, emiMax = 0;
+          for (int c = 0; c < 3; ++c) {
+            double up = kSkyUp[c], E = PI_ * up, skyScalar = 2.0 * PI_ * (up + (lum - up) * kSkyGrey) * PI_;
+            double rad = skyScalar / (4.0 * PI_) * g * (0.46 * 1.36);
+            if (h < web::maxLayerHeights[0] && mip < 0.5f)
+              rad += (E + (1.0 - P.coverage) * kSunGround[c]) * 0.3 / PI_ * std::exp(-w.ext * 100.0) / (4.0 * PI_) * kGroundBounce;
+            double webE = rad * webPowder;
+            sEmi.add(webE, uo.Emissive[c]);
+            emiMax = std::max(emiMax, webE);
+          }
+          (void)emiMax;
         }
         sExt.add(w.ext, eU); sExtRe.add(eU, eRe);
         sumW += w.ext; sumU += eU;
@@ -246,12 +277,14 @@ int main(int argc, char** argv) {
     std::printf("  消光（網頁 vs UE 材質路徑）最大差 %.3g（相對 %.3g），不符 %ld 點；總和 網頁 %.6g、UE %.6g\n", sExt.maxAbs, sExt.maxRel, sExt.mism, sumW, sumU);
     std::printf("  powder（散射×powder：網頁 vs UE 反照率×消光）最大差 %.3g，不符 %ld 點；天光 skyGradient（網頁 vs UE AO）最大差 %.3g，不符 %ld 點\n",
       sPowder.maxAbs, sPowder.mism, sAO.maxAbs, sAO.mism);
+    std::printf("  天光＋地面反光（網頁 clouds.frag 算式 vs UE Emissive）最大差 %.3g（相對 %.3g），不符 %ld 點；網頁算式模式下 AO 不為 0：%ld 點\n",
+      sEmi.maxAbs, sEmi.maxRel, sEmi.mism, aoNonZero);
     std::printf("  UE 保守密度讀回 vs 整個重算：最大差 %.3g，不符 %ld 點；跳過判斷不一致 %ld 點；雲層外 UE 不為 0：%ld 點\n", sExtRe.maxAbs, sExtRe.mism, gateMis, outsideNonZero);
     auto pct = [](std::vector<float> v, double q) { if (v.empty()) return 0.0f; std::sort(v.begin(), v.end()); return v[std::min(v.size() - 1, size_t(q * (v.size() - 1)))]; };
     std::printf("  有雲的柱子 網頁 %zu／UE %zu；雲底 10/50/90%% 網頁 %.0f/%.0f/%.0f ft、UE %.0f/%.0f/%.0f ft；雲頂 10/50/90/最高 網頁 %.0f/%.0f/%.0f/%.0f ft、UE %.0f/%.0f/%.0f/%.0f ft\n",
       baseFt.size(), baseFtU.size(), pct(baseFt, .1), pct(baseFt, .5), pct(baseFt, .9), pct(baseFtU, .1), pct(baseFtU, .5), pct(baseFtU, .9),
       pct(topFt, .1), pct(topFt, .5), pct(topFt, .9), pct(topFt, 1), pct(topFtU, .1), pct(topFtU, .5), pct(topFtU, .9), pct(topFtU, 1));
-    bool ok = sExt.mism == 0 && sExtRe.mism == 0 && sPowder.mism == 0 && sAO.mism == 0 && gateMis == 0 && outsideNonZero == 0 && webW == 0 && sHF.mism == 0;
+    bool ok = sExt.mism == 0 && sExtRe.mism == 0 && sPowder.mism == 0 && sAO.mism == 0 && sEmi.mism == 0 && aoNonZero == 0 && gateMis == 0 && outsideNonZero == 0 && webW == 0 && sHF.mism == 0;
     for (int c = 0; c < 3; ++c) ok = ok && sD[c].mism == 0;
     std::printf("  結果：%s\n", ok ? "通過" : "不通過");
     if (!ok) g_fail++;
@@ -337,6 +370,23 @@ int main(int argc, char** argv) {
     }
     std::printf("\n== 雜訊位移折回 5,000 m／演變時鐘折回 12,500 s：最大差 %.3g（相對 %.3g），不符 %ld 點（有雲 %ld 點）\n", sw.maxAbs, sw.maxRel, sw.mism, n);
     if (sw.mism || n == 0) g_fail++;
+  }
+  // 色調映射：網頁 neutralTone（PBR Neutral，startCompression 0.76）vs UE AzrPost_PbrNeutral，0～64 的亮度、各種顏色
+  {
+    Stat st; long n = 0;
+    for (int i = 0; i <= 400; ++i) for (int c = 0; c < 7; ++c) {
+      float v = 64.0f * std::pow(float(i) / 400.0f, 3.0f);
+      const float tint[7][3] = { {1, 1, 1}, {1, 0.5f, 0.2f}, {0.2f, 0.5f, 1}, {0.05f, 1, 0.3f}, {1, 0.9f, 0.88f}, {0.3f, 0.3f, 0.31f}, {0, 0.02f, 0.9f} };
+      vec3 x(v * tint[c][0], v * tint[c][1], v * tint[c][2]);
+      vec3 a = webtone::neutralTone(x), b = uepost::AzrPost_PbrNeutral(x);
+      for (int k = 0; k < 3; ++k) st.add(a[k], b[k]);
+      n++;
+    }
+    vec3 s = uepost::AzrPost_SrgbOetf(vec3(0.0f, 0.0031308f, 0.5f));
+    bool srgbOk = std::fabs(s[0]) < 1e-7f && std::fabs(s[1] - 0.0404499f) < 1e-5f && std::fabs(s[2] - 0.735357f) < 1e-5f;
+    std::printf("\n== 色調映射 PBR Neutral：網頁 vs UE 最大差 %.3g，不符 %ld（%ld 組顏色）；sRGB 編碼 0／0.0031308／0.5 → %.6g／%.6g／%.6g %s\n",
+      st.maxAbs, st.mism, n, s[0], s[1], s[2], srgbOk ? "通過" : "不通過");
+    if (st.mism || !srgbOk) g_fail++;
   }
   std::printf("\n%s\n", g_fail ? "== 有項目不通過" : "== 全部通過");
   return g_fail ? 1 : 0;

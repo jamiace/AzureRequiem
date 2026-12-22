@@ -49,7 +49,7 @@
 | OceanReflection | 倍（Specular = 0.25 × 這個；水的 F0 ≈ 0.02） | 0～2 | 1 | 總表 | 無 |
 | OceanGrid | 開關 | 0／1 | 1 | 總表 | 預覽器網格（開）。**工作說明寫 OceanGridOn，總表已經用 OceanGrid，這裡跟總表** |
 | OceanGridFineKm／OceanGridCoarseKm | km | 0.1～10／1～100 | 1／10 | 總表 | 1 km／10 km |
-| OceanDeepColor（向量） | 線性 RGB | | 總表的 OceanDeepR/G/B | 導演程式 | 網頁版海水色 #1d5682（只有 Default Lit 退路用） |
+| OceanDeepColor（向量） | 線性 RGB | | 總表的 OceanDeepR/G/B | 導演程式 | 網頁版海水色 #1d5682（只有 Default Lit 退路用）。2026-12-22 起總表預設也是 #1d5682 的線性值 (0.0123, 0.0931, 0.2232)（原本 (0.01, 0.04, 0.07) 是【提案】，導演程式每格寫入時會蓋掉腳本的網頁值） |
 | CloudWindSpeedMS | m/s | | | 導演程式 | 風速（決定 Cox–Munk 粗糙度與短波紋） |
 | OceanTimeScale | 倍 | 0～ | 1 | 面板（總表沒有，待加） | 網頁版 waterSpeed：晴 1.0、多雲 1.25、黃昏 0.9、暴風 2.2 |
 | OceanNormalStrength | 倍（1 ＝ 物理） | 0～4 | 1【提案】 | 面板（總表沒有，待加） | 網頁版把長浪法線放大 3 × uSwell 倍（看起來浪比較明顯，但不是物理） |

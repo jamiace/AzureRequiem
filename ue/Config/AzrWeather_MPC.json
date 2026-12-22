@@ -27,6 +27,7 @@
     { "name": "CloudScattering", "default": 1, "note": "散射係數（倍）" },
     { "name": "CloudAbsorption", "default": 0, "note": "吸收係數（越大越灰暗）" },
     { "name": "CloudExposure", "default": 1, "note": "雲與天空曝光倍率（倍）" },
+    { "name": "CloudWebAmbient", "default": 1, "note": "雲的天光與地面反光照網頁算（開關）" },
     { "name": "CloudMsContribution", "default": 0.38, "note": "多重散射：每階貢獻" },
     { "name": "CloudMsOcclusion", "default": 0.204, "note": "多重散射：每階遮蔽" },
     { "name": "CloudMsEccentricity", "default": 0.5, "note": "多重散射：每階相位衰減" },
@@ -48,9 +49,9 @@
     { "name": "OceanChoppiness", "default": 0.6, "note": "浪的尖銳度" },
     { "name": "OceanRoughness", "default": 0.05, "note": "海面粗糙度" },
     { "name": "OceanFoam", "default": 0.2, "note": "浪花（0～1）" },
-    { "name": "OceanDeepR", "default": 0.01, "note": "深水顏色 R" },
-    { "name": "OceanDeepG", "default": 0.04, "note": "深水顏色 G" },
-    { "name": "OceanDeepB", "default": 0.07, "note": "深水顏色 B" },
+    { "name": "OceanDeepR", "default": 0.0123, "note": "深水顏色 R（線性）" },
+    { "name": "OceanDeepG", "default": 0.0931, "note": "深水顏色 G（線性）" },
+    { "name": "OceanDeepB", "default": 0.2232, "note": "深水顏色 B（線性）" },
     { "name": "OceanReflection", "default": 1, "note": "反光倍率（倍）" },
     { "name": "OceanGrid", "default": 1, "note": "海平面網格（開關）" },
     { "name": "OceanGridFineKm", "default": 1, "note": "細格線間距（km）" },
@@ -75,6 +76,7 @@
     { "name": "SunDirection", "note": "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）" },
     { "name": "MoonDirection", "note": "指向月亮的單位向量，W＝受光比例" },
     { "name": "CloudWindDirection", "note": "風往哪裡吹的水平單位向量 (X, Y)，Z＝風速 m/s，W＝0" },
-    { "name": "OceanDeepColor", "note": "深水顏色 (OceanDeepR, OceanDeepG, OceanDeepB, 1)" }
+    { "name": "OceanDeepColor", "note": "深水顏色 (OceanDeepR, OceanDeepG, OceanDeepB, 1)" },
+    { "name": "SunGroundIlluminance", "note": "海平面水平面上的日光照度 (R, G, B，lux；大氣頂照度×網頁日光顏色×網頁大氣透射×sin 仰角，azrw::SunGroundIlluminance)，W＝0。雲的地面反光用" }
   ]
 }

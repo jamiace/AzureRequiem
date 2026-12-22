@@ -27,7 +27,10 @@
   /* ---------------- 光照（太陽、月亮） ---------------- */ \
   X(SunIntensity,    Light, Float, FP, 0, 200000, 120000, 100, "太陽照度（大氣頂）", "lux", "網頁不是物理單位（曝光 10 的相對值）；【提案】UE 物理單位") \
   X(SunWeatherScale, Light, Float, FW, 0, 2, 1, 0.01,       "太陽強度倍率（天氣）", "倍", "晴天樣貌 sunK（預設 1）") \
-  X(SunDiskAngle,    Light, Float, 0,  0, 5, 0.5357, 0.01,  "太陽視直徑", "°", "UE 預設 0.5357°（真實約 0.53°）") \
+  X(SunDiskAngle,    Light, Float, 0,  0, 5, 1.6071, 0.01,  "太陽視直徑", "°", "網頁 aerial.sunAngularRadius＝0.004675×3（半徑，弧度）→ 直徑 1.6071°（40.7 版放大三倍；亮度兩邊都是總照度不變）。UE 這個值同時決定陰影的柔邊寬度") \
+  X(SunWebColor,     Light, Bool,  0,  0, 1, 1, 1,          "日光顏色用網頁的大氣頂光譜", "開關", "開＝顏色 (1, 0.8939, 0.8777)（three-atmosphere solar_irradiance×SUN_SPECTRAL_RADIANCE_TO_LUMINANCE）、不用色溫；強度÷0.9153（亮度不變）。關＝用下面的日光色溫") \
+  X(SunCloudShadowStrength, Light, Float, FW, 0, 1, 0.78, 0.01, "地面／海面雲影濃度", "0～1", "CS_K（WorldView.ts：晴 0.78、多雲 0.4、雨 0.2；沒列的天氣 0.6）× 太陽高度 smoothstep(0.07, 0.3, sin 仰角)（linear.ts cloudShadow）→ UE CloudShadowOnSurfaceStrength") \
+  X(SunCloudShadowOnAtmosphere, Light, Float, 0, 0, 1, 0, 0.01, "雲影投在大氣（光束）", "0～1", "網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1") \
   X(SunCastCloudShadow, Light, Bool, 0, 0, 1, 1, 1,         "雲影", "開關", "網頁 SHADOW_DIR.on＝開") \
   X(SunManual,       Light, Bool,  0,  0, 1, 0, 1,          "手動太陽位置", "開關", "網頁沒有；關＝依日期時刻經緯度計算") \
   X(SunManualAzimuth,  Light, Angle, 0, 0, 360, 180, 0.1,   "手動太陽方位角", "°", "0＝北、90＝東") \
@@ -41,7 +44,8 @@
   X(PostWhiteTemp,   ColorTemp, Float, 0,  1500, 15000, 6500, 10, "白平衡色溫", "K", "UE 預設 6500 K；網頁沒有白平衡") \
   X(PostWhiteTint,   ColorTemp, Float, 0,  -1, 1, 0, 0.01,       "白平衡色調（綠↔洋紅）", "", "UE 預設 0") \
   /* ---------------- 打光 ---------------- */ \
-  X(SkyLightIntensity, Fill, Float, 0, 0, 10, 1, 0.01,      "天光強度", "倍", "UE 預設 1（即時擷取天空＋雲）") \
+  X(SkyLightIntensity, Fill, Float, 0, 0, 10, 1, 0.01,      "天光強度", "倍", "UE 預設 1（即時擷取天空）") \
+  X(SkyLightCaptureClouds, Fill, Bool, FP, 0, 1, 0, 1,       "天光擷取包含雲", "開關", "網頁雲與霧的天光是沒有雲的大氣照度（Bruneton irradiance）→ 關；UE 預設開。【提案】關掉後陰雨天地面的天光不會被雲擋暗，待導演看") \
   X(SunIndirect,     Fill, Float, 0,  0, 10, 1, 0.01,       "日光間接光倍率", "倍", "UE 預設 1") \
   X(SunSpecular,     Fill, Float, 0,  0, 5, 1, 0.01,        "日光高光倍率", "倍", "UE 預設 1") \
   X(SunVolumetricScatter, Fill, Float, 0, 0, 10, 1, 0.01,   "日光體積霧散射", "倍", "UE 預設 1") \
@@ -49,7 +53,7 @@
   /* ---------------- 大氣（UE Sky Atmosphere） ---------------- */ \
   X(SkyRayleighScale,  Atmos, Float, 0, 0, 0.2, 0.0331, 0.0001, "瑞利散射", "1/km", "ATM_RAY 藍 33.1e-3／km（與 UE 預設相同）") \
   X(SkyRayleighHeight, Atmos, Float, 0, 0.1, 20, 8, 0.1,     "瑞利高度尺度", "km", "8 km") \
-  X(SkyHaze,         Atmos, Float, FW, 0, 5, 0.4, 0.01,      "霾（米氏散射）", "網頁單位", "haze（晴 0.4、多雲 0.6、雨 0.7）；0.4 ＝ UE 預設米氏 0.003996＋吸收 0.000444（＝網頁 ATM_MIE 消光 4.44e-3／km）") \
+  X(SkyHaze,         Atmos, Float, FW, 0, 5, 0.4, 0.01,      "霾（米氏散射）", "網頁單位", "haze（晴 0.4、多雲 0.6、雨 0.7）；0.4 ＝ UE 預設米氏 0.003996＋吸收 0.000444（＝網頁 ATM_MIE 消光 4.44e-3／km）。網頁的 haze 只進薄霧（takram hazeDensityScale＝3e-5×haze），大氣米氏固定：霧照網頁算（FogFromWebHaze）時 UE 也只拿它算霧、米氏固定；關掉時米氏×haze/0.4【提案】") \
   X(SkyMieAnisotropy, Atmos, Float, 0, 0, 0.999, 0.8, 0.001, "米氏前向散射", "", "UE 預設 0.8") \
   X(SkyMieHeight,    Atmos, Float, 0,  0.1, 20, 1.2, 0.1,    "米氏高度尺度", "km", "1.2 km") \
   X(SkyOzone,        Atmos, Float, 0,  0, 0.01, 0.001881, 0.00001, "臭氧吸收", "1/km", "ATM_OZ 綠 1.881e-3／km（與 UE 預設相同）") \
@@ -57,8 +61,10 @@
   X(SkyMultiScatter, Atmos, Float, 0,  0, 2, 1, 0.01,        "多重散射", "倍", "UE 預設 1") \
   X(SkyAerial,       Atmos, Float, FW, 0, 3, 0.28, 0.01,     "遠景大氣透視", "倍", "aerial（晴 0.28、多雲 0.42、雨 0.6）＝網頁單位。導演程式換算 UE AerialPerspectiveViewDistanceScale＝值×0.85（網頁 aerialGain＝aerial×0.85，一階相同；推導見 README）【提案，未實測，要並排校正】") \
   X(SkyHeightFogContribution, Atmos, Float, 0, 0, 1, 1, 0.01, "高度霧參與大氣", "", "UE 預設 1") \
+  X(SkyGroundAlbedo, Atmos, Float, 0, 0, 1, 0.1, 0.01,       "大氣的地面反照率", "", "three-atmosphere ground_albedo 0.1（UE 預設約 0.4）") \
   /* ---------------- 霧（UE Exponential Height Fog） ---------------- */ \
-  X(FogDensity,      Fog, Float, FW|FP, 0, 0.5, 0.002, 0.0001, "霧濃度", "UE 單位", "網頁沒有高度霧（只有遠景薄霧）；【提案】") \
+  X(FogFromWebHaze,  Fog, Bool,  FW, 0, 1, 1, 1,             "霧照網頁的薄霧（haze）算", "開關", "開＝濃度、高度衰減、反照率、方向性、入射光都由網頁 takram 的 haze 算式換算（SkyHaze、CloudCoverage、CloudSkyLight，見 AzrWebSky.h），下面幾個霧參數不用；關＝用下面的值") \
+  X(FogDensity,      Fog, Float, FW|FP, 0, 0.5, 0.002, 0.0001, "霧濃度", "UE 單位", "（霧照網頁算＝關時才用）網頁沒有高度霧；【提案】") \
   X(FogHeightFalloff,Fog, Float, FW, 0.001, 2, 0.2, 0.001,   "霧高度衰減", "UE 單位", "UE 預設 0.2") \
   X(FogBaseFt,       Fog, Float, FW, -1000, 20000, 0, 10,    "霧的基準高度", "ft", "海平面") \
   X(FogStartDistance,Fog, Float, 0,  0, 100000, 0, 10,       "霧起始距離", "m", "UE 預設 0") \
@@ -93,7 +99,8 @@
   X(CloudPowder,     Cloud, Float, FW|FM, 0, 2, 0.8, 0.01,   "邊緣 powder 暗化", "", "powderScale 0.8") \
   X(CloudScattering, Cloud, Float, FW|FM, 0, 2, 1, 0.01,     "散射係數", "倍", "scattering（晴 1、雨 0.2）") \
   X(CloudAbsorption, Cloud, Float, FW|FM, 0, 1, 0, 0.01,     "吸收係數（越大越灰暗）", "", "absorption 0") \
-  X(CloudExposure,   Cloud, Float, FW|FM, 0, 2, 1, 0.01,     "雲與天空曝光倍率", "倍", "exp（晴 1、雨 0.7）") \
+  X(CloudExposure,   Cloud, Float, FW|FM, 0, 2, 1, 0.01,     "雲與天空曝光倍率", "倍", "exp（晴 1、雨 0.7）：網頁整個畫面的曝光 EXPOSURE 10×exp → UE 曝光補償 ＋log2(exp) EV") \
+  X(CloudWebAmbient, Cloud, Bool,  FM, 0, 1, 1, 1,            "雲的天光與地面反光照網頁算", "開關", "開＝takram clouds.frag 的天光（skyIrradiance/4π×skyGradient×skyLightScale，不夾 1）與地面反光移植成 Emissive，UE 內建天光 AO＝0；關＝UE 內建天光×AO（夾 0～1）") \
   X(CloudMsContribution, Cloud, Float, FM|FP, 0, 1, 0.38, 0.001, "多重散射：每階貢獻", "", "【提案】網頁 8 階（各階 ×0.5）在光學深度 5～40 的能量曲線，用 UE 3 項擬合（tools/ue/cloud_ms_fit.py，最大誤差 7.3%）") \
   X(CloudMsOcclusion, Cloud, Float, FM|FP, 0, 1, 0.204, 0.001, "多重散射：每階遮蔽", "", "【提案】同上擬合（RMS 5.4%）") \
   X(CloudMsEccentricity, Cloud, Float, FM, 0, 1, 0.5, 0.01,  "多重散射：每階相位衰減", "", "網頁 phase attenuation 0.5（clouds.frag approximateMultipleScattering）") \
@@ -130,26 +137,27 @@
   X(OceanChoppiness, Ocean, Float, FW|FM|FP, 0, 2, 0.6, 0.01, "浪的尖銳度", "", "【提案】") \
   X(OceanRoughness,  Ocean, Float, FM|FP, 0, 1, 0.05, 0.001,  "海面粗糙度", "", "【提案】") \
   X(OceanFoam,       Ocean, Float, FW|FM|FP, 0, 1, 0.2, 0.01, "浪花", "0～1", "【提案】") \
-  X(OceanDeepR,      Ocean, Float, FM|FP, 0, 1, 0.01, 0.001,  "深水顏色 R", "", "【提案】") \
-  X(OceanDeepG,      Ocean, Float, FM|FP, 0, 1, 0.04, 0.001,  "深水顏色 G", "", "【提案】") \
-  X(OceanDeepB,      Ocean, Float, FM|FP, 0, 1, 0.07, 0.001,  "深水顏色 B", "", "【提案】") \
+  X(OceanDeepR,      Ocean, Float, FM, 0, 1, 0.0123, 0.0001,  "深水顏色 R", "線性", "網頁 Water waterColor #1d5682 的線性值（WorldView.ts）") \
+  X(OceanDeepG,      Ocean, Float, FM, 0, 1, 0.0931, 0.0001,  "深水顏色 G", "線性", "同上") \
+  X(OceanDeepB,      Ocean, Float, FM, 0, 1, 0.2232, 0.0001,  "深水顏色 B", "線性", "同上") \
   X(OceanReflection, Ocean, Float, FM, 0, 2, 1, 0.01,         "反光倍率", "倍", "") \
   X(OceanGrid,       Ocean, Bool,  FM, 0, 1, 1, 1,            "海平面網格", "開關", "預覽器網格（開）") \
   X(OceanGridFineKm, Ocean, Float, FM, 0.1, 10, 1, 0.1,       "細格線間距", "km", "1 km") \
   X(OceanGridCoarseKm, Ocean, Float, FM, 1, 100, 10, 1,       "粗格線間距", "km", "10 km") \
   /* ---------------- 曝光與調色（UE Post Process Volume） ---------------- */ \
-  X(PostExposureMode, Post, Enum,  0, 0, 1, 0, 1,             "曝光模式", "", "0 自動（直方圖）、1 固定 EV100") \
+  X(PostExposureMode, Post, Enum,  0, 0, 2, 2, 1,             "曝光模式", "", "0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h）") \
   X(PostExposureBias, Post, Float, 0, -10, 10, 0, 0.05,       "曝光補償", "EV", "網頁 exp 另有雲曝光倍率；UE 預設 0") \
   X(PostEVMin,       Post, Float, FP, -10, 20, -6, 0.1,       "自動曝光最低", "EV100", "【提案】夜晚月光約 −2～−3") \
   X(PostEVMax,       Post, Float, FP, -10, 20, 16, 0.1,       "自動曝光最高", "EV100", "【提案】晴天正午約 15") \
   X(PostManualEV,    Post, Float, FP, -10, 20, 14, 0.1,       "固定曝光", "EV100", "【提案】") \
   X(PostAdaptUp,     Post, Float, 0, 0.02, 20, 3, 0.01,       "變亮適應速度", "", "UE 預設 3") \
   X(PostAdaptDown,   Post, Float, 0, 0.02, 20, 1, 0.01,       "變暗適應速度", "", "UE 預設 1") \
-  X(PostBloom,       Post, Float, 0, 0, 8, 0.675, 0.005,      "Bloom 強度", "", "UE 預設 0.675") \
+  X(PostWebTonemap,  Post, Bool,  0, 0, 1, 1, 1,             "色調映射照網頁（PBR Neutral）", "開關", "網頁 ExposeToneEffect：Khronos PBR Neutral（0.76／0.15）→ sRGB；UE 用後製材質 M_AzrWebTonemap 取代 UE 的色調映射（Bloom、調色、白平衡在取代後不作用）。關＝UE 的 Filmic") \
+  X(PostBloom,       Post, Float, 0, 0, 8, 0, 0.005,          "Bloom 強度", "", "網頁沒有 bloom → 0（UE 預設 0.675）") \
   X(PostBloomThreshold, Post, Float, 0, -1, 8, -1, 0.01,      "Bloom 門檻", "", "UE 預設 −1（不設門檻）") \
-  X(PostLensFlare,   Post, Float, 0, 0, 8, 1, 0.01,           "鏡頭光暈強度", "", "UE 預設 1") \
+  X(PostLensFlare,   Post, Float, 0, 0, 8, 0, 0.01,           "鏡頭光暈強度", "", "網頁沒有鏡頭光暈 → 0（UE 預設 1）") \
   X(PostLensFlareThreshold, Post, Float, 0, 0, 64, 8, 0.1,    "鏡頭光暈門檻", "", "UE 預設 8") \
-  X(PostVignette,    Post, Float, 0, 0, 1, 0.4, 0.01,         "暗角", "", "UE 預設 0.4") \
+  X(PostVignette,    Post, Float, 0, 0, 1, 0, 0.01,           "暗角", "", "網頁沒有暗角 → 0（UE 預設 0.4）") \
   X(PostSaturation,  Post, Float, 0, 0, 2, 1, 0.01,           "飽和度", "倍", "UE 預設 1") \
   X(PostContrast,    Post, Float, 0, 0, 2, 1, 0.01,           "對比", "倍", "UE 預設 1") \
   X(PostGamma,       Post, Float, 0, 0.2, 3, 1, 0.01,         "Gamma", "", "UE 預設 1") \

@@ -1,0 +1,164 @@
+# 網頁版 → UE：天空、雲光照、霧、曝光的逐項對照
+
+2026-12-22 整理（導演：「那我給你網頁版原始碼是好玩的嗎? 你為啥不參考呢?」）。第一輪 UE（R1）的雲光照、霧、曝光用了引擎預設值，沒照網頁版調；這份把網頁版每一個會影響天空、大氣、日月、雲（形狀＋光照）、雲影、霧、曝光、色調、海面顏色的數值列出來，
+對照 UE 這邊的做法，並把能搬的都搬了。規則：UE 畫面只能變好、不能變差。
+
+- 網頁出處：`src/render/VolumetricSky.ts`（簡寫 VolumetricSky.ts）、`node_modules/@takram/three-clouds/src/shaders/clouds.frag`（takram clouds.frag，0.7.6）、`node_modules/@takram/three-atmosphere`（0.19.1）、`src/render/AtmosphereCycle.ts`、`WorldView.ts`、`linear.ts`、`skyMood.ts`、`src/debug/CloudView.ts`、`src/main.ts`。
+- UE 出處：`ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h`（參數總表）、`ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp`（套到 UE 元件）、`ue/Source/AzrWeather/Private/Core/AzrWebSky.cpp`（換算公式，g++ 測過）、`ue/Shaders/AzrCloud.ush`、`ue/Shaders/AzrPost.ush`、`ue/Scripts/build_weather_content.py`、`ue/Config/DefaultEngine.ini`。行號是 2026-12-22 這一版。
+- 狀態：**已搬一樣**（同一個值或同一個算式）、**已搬換算**（單位或做法不同，給了換算公式）、**UE 做不到**（寫了原因與補法）、**未搬**。
+- **UE 那一半全部未實測**（雲端沒有 UE）：數字與算式在雲端用 g++ 比對過，畫面沒看過。
+
+## 統計
+
+| 狀態 | 這一輪之前（R1） | 這一輪之後 |
+|---|---|---|
+| 已搬一樣 | 18 | 27 |
+| 已搬換算 | 6 | 21 |
+| UE 做不到 | 13 | 11 |
+| 未搬 | 27 | 5 |
+| 合計 | 64 | 64 |
+
+## 對照表
+
+### 雲的光照
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 相位函式（雙瓣 HG） | g1 0.84、g2 −0.25、mix 0.58（g2 那瓣的權重） | src/render/VolumetricSky.ts:619、takram clouds.frag:332 | VAO const_phase_g／g2／blend | build_weather_content.py:133 | 已搬一樣 | 已搬一樣 | UE 的 blend 是否也是「g2 那瓣的權重」未實測（文件寫 lerp(G, G2, Blend)） |
+| 多重散射八度 | 8 階，每階散射、消光、相位 ×0.5 | src/render/VolumetricSky.ts:1754（PERF_BASE）、takram clouds.frag approximateMultipleScattering | VAO 2 階（UE 上限）＋貢獻 0.38／遮蔽 0.204／相位 0.5 | AzrWeatherParamTable.h:104–106、build_weather_content.py:136 | 已搬換算 | 已搬換算 | 擬合網頁 8 階在光學深度 5～40 的能量曲線：最大誤差 7.3%（tools/ue/cloud_ms_fit.py）。UE 每階遮蔽的次方未實測 |
+| powder | 1 − 0.8·exp(−消光×150 m)，乘在整個 radiance | src/render/VolumetricSky.ts:1881、takram clouds.frag:580 | 反照率×powder | AzrCloud.ush:480 | 已搬一樣 | 已搬一樣 | 比對 0 不符點 |
+| 散射／吸收係數 | 晴 1／0，雨 0.2／0 | src/render/VolumetricSky.ts:1881、257–260 | CloudScattering／CloudAbsorption → 反照率、消光 | AzrWeatherParamTable.h:100–101 | 已搬一樣 | 已搬一樣 | — |
+| 密度倍率、消光單位 | density（晴 0.1、多雲 0.2、雨 0.43）；1/m | src/render/VolumetricSky.ts:1838 | AzrCloud_Layers、CLOUD_EXTINCTION_SCALE 1 | AzrCloud.ush、build_weather_content.py:126 | 已搬一樣 | 已搬一樣 | 密度逐點比對 0 不符；UE Extinction 單位未實測 |
+| 天光 | skyIrradiance(2π·E)/4π × skyGradient × skyLightScale（skyLight×1.36），不夾 1 | takram clouds.frag:575–576、src/render/VolumetricSky.ts:1880 | Emissive：(π/2)·SkyUp·g·K（AzrCloud_UE_WebAmbient），UE 內建天光 AO＝0 | AzrCloud.ush:504、build_weather_content.py:513 | 已搬換算 | 已搬換算 | 之前：UE 內建天光×AO（AO 夾 0～1，雨天 1.52 被夾成 1；UE 天光模型和網頁不同）。之後：算式一樣、不夾；E 用 SkyLight 往上取樣（粗糙度 1）近似 |
+| 天光去飽和 skyGrey | mix(sky, 亮度, skyGrey)：晴 0、多雲 0.5、雨 0.8 | src/render/VolumetricSky.ts:1521 | Emissive 天光先去飽和（CloudSkyGrey） | AzrCloud.ush:504 | 未搬 | 已搬一樣 | 之前沒接（README 寫「沒有等價的地方」） |
+| 雲受日光 cloudSun | 晴 1、多雲 0.72、雨 0.5（只乘雲） | src/render/VolumetricSky.ts:1521 | CloudScatteredLuminanceScale＝cloudSun ÷ sunK | AzrWeatherDirector.cpp:367 | 已搬一樣 | 已搬換算 | 之前沒除 sunK（UE 平行光已乘 sunK，雲多乘一次） |
+| 地面反光 | 0.3/π·(天光＋(1−雲量)·日光)·exp(−τ)·1/4π·groundBounce，只在主雲層內、mip<0.5 | takram clouds.frag:455–469、568–573 | Emissive（同算式）；VAO Ground Contribution 關 | AzrCloud.ush:504、build_weather_content.py:143 | 已搬換算 | 已搬換算 | 之前：UE 內建地面反光（地面反照率 0.135，沒有雲量項與 1/4π）。之後：算式一樣；τ 用這一點的消光×100 m 近似（網頁往下走一步再取樣），地面天光用擷取點的天光 |
+| 往地面的取樣數 | maxIterationCountToGround 1（100 m） | src/render/VolumetricSky.ts:1754 | 見上（消光×100 m） | AzrCloud.ush:42 | UE 做不到 | 已搬換算 | — |
+| 日光的大氣透射（每一步） | accurateSunSkyLight：每一步依高度查透射 | src/render/VolumetricSky.ts:1755 | bUsePerSampleAtmosphericLightTransmittance 開 | AzrWeatherDirector.cpp:252 | 已搬一樣 | 已搬一樣 | — |
+| Emissive 的灰階模式 | （網頁沒有） | — | VAO gray_scale_material 關 | build_weather_content.py:145 | 已搬一樣 | 已搬一樣 | Emissive 是彩色，關掉灰階保證不丟顏色（成本稍高） |
+
+### 雲影與取樣
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 雲的自身陰影：BSM | 雲影圖 128²×3 層＋BSM 光學深度在 35～70 km 淡出 | src/render/VolumetricSky.ts:1754、1451 | UE Ray March Volume Shadow＋陰影追蹤 50 km、Shadow.ViewRaySampleMaxCount 256 | build_weather_content.py、DefaultEngine.ini:34 | UE 做不到 | UE 做不到 | UE 沒有 BSM；用逐步往太陽取樣（比網頁 4 步多），結果不會逐點一樣 |
+| 往太陽的取樣 | maxIterationCountToSun 4、minSecondaryStepSize 100、secondaryStepScale 2 | src/render/VolumetricSky.ts:1695、takram clouds.frag:362 | 同上 | — | UE 做不到 | UE 做不到 | — |
+| 主光線步進 | 最遠 300 km、最多 350 步、最小步長 75 m、每步 +1% | src/render/VolumetricSky.ts:1687–1698、1755 | CloudTracingMaxKm 300、ViewRaySampleMaxCount 2048、DistanceToSampleMaxCount 50 | AzrWeatherParamTable.h:125、DefaultEngine.ini:29–32 | 已搬換算 | 已搬換算 | UE 的步長規則不同，數值只往密的方向設 |
+| 抖動 | STBN 藍噪聲 | takram clouds.frag | UE 自己的抖動 | — | UE 做不到 | UE 做不到 | — |
+| 時間重建 | resolutionScale 0.8、temporalAlpha 0.04、varianceGamma 5、9 點 | src/render/VolumetricSky.ts:1734–1745、1754 | UE Volumetric Render Target 重建 | — | UE 做不到 | UE 做不到 | R1 的顆粒與方塊馬賽克可能來自這裡；UE 的 r.VolumetricRenderTarget.* 這一輪沒動（定義不確定，要在 ROG 試） |
+| 遠處細節 mip | mipLevelScale 2.5 | src/render/VolumetricSky.ts:1738 | AzrCloud_MipLevel（密度比對內） | AzrCloud.ush:158 | 已搬一樣 | 已搬一樣 | — |
+| 地面／海面雲影濃度 | 1 − CS_K·lowK·(1−exp(−od))；CS_K 晴 0.78、多雲 0.4、雨 0.2、其他 0.6；lowK＝smoothstep(0.07, 0.3, sin 仰角) | WorldView.ts:301、2512、linear.ts:245–264 | CloudShadowOnSurfaceStrength＝SunCloudShadowStrength×lowK | AzrWeatherParamTable.h:32、AzrWeatherDirector.cpp:560 | 未搬 | 已搬換算 | UE 雲影圖的做法不同（解析度、淡出）；濃度曲線照網頁 |
+| 光束（雲影投在大氣） | lightShafts 關 | src/render/VolumetricSky.ts:1684 | CloudShadowOnAtmosphereStrength 0 | AzrWeatherParamTable.h:33、AzrWeatherDirector.cpp:368 | 未搬 | 已搬一樣 | UE 預設 1 |
+
+### 大氣
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 瑞利散射 | (5.802, 13.558, 33.1)e-3/km、高度尺度 8 km | AtmosphereCycle.ts:126–127、three-atmosphere 預設 | SkyRayleighScale 0.0331＋UE 預設顏色、SkyRayleighHeight 8 | AzrWeatherParamTable.h:54–55 | 已搬一樣 | 已搬一樣 | — |
+| 米氏係數 | 散射 3.996e-3、消光 4.44e-3/km、高度尺度 1.2 km | three-atmosphere AtmosphereParameters | SetMieScatteringScale 0.003996、吸收 0.000444、SkyMieHeight 1.2 | AzrWeatherDirector.cpp:414 | 已搬換算 | 已搬一樣 | 之前米氏×haze/0.4（網頁沒有，網頁 haze 只進薄霧）；之後霧照網頁算時固定 |
+| 米氏相位 | Cornette-Shanks g 0.8 | three-atmosphere | UE 米氏 HG g 0.8 | AzrWeatherParamTable.h:57 | UE 做不到 | UE 做不到 | 相位函式形狀不同，太陽附近的光暈略不同 |
+| 臭氧 | (0.65, 1.881, 0.085)e-3/km，25 km 帳篷形 | AtmosphereCycle.ts:127 | SkyOzone 0.001881＋UE 預設 | AzrWeatherParamTable.h:59 | 已搬一樣 | 已搬一樣 | — |
+| 大氣厚度、地球半徑 | 60 km、6,360 km | AtmosphereCycle.ts:126 | SkyAtmosphereHeight 60 | AzrWeatherParamTable.h:60 | 已搬一樣 | 已搬一樣 | — |
+| 大氣的地面反照率 | ground_albedo 0.1 | three-atmosphere AtmosphereParameters | SkyGroundAlbedo 0.1 → GroundAlbedo | AzrWeatherParamTable.h:64、AzrWeatherDirector.cpp:425 | 未搬 | 已搬一樣 | UE 預設約 0.4 |
+| 多重散射 | Bruneton 高階散射表 | three-atmosphere | MultiScatteringFactor 1 | AzrWeatherParamTable.h:61 | 已搬一樣 | 已搬一樣 | 方法不同但都是物理全量 |
+| 平面世界的大氣 | flatWorld.ts 平板大氣（上方向全世界一樣） | flatWorld.ts | 球殼大氣、星球中心每格移到鏡頭正下方 | AzrWeatherDirector.cpp | UE 做不到 | UE 做不到 | 遠方地平線附近的天空顏色會有差 |
+| 光譜與亮度換算 | RGB＋sunRadianceToLuminance、luminanceScale 1/75717 | three-atmosphere:122 | UE RGB | — | UE 做不到 | UE 做不到 | 只影響天空顏色的細節 |
+| 天空亮度不受 sunK 影響 | sunK 只乘場景日光 | WorldView.ts:2339、skyMood.ts | SkyAndAerialPerspectiveLuminanceFactor＝1/sunK | AzrWeatherDirector.cpp:428 | 未搬 | 已搬換算 | 屬性名稱未實測（找不到會警告）；只有 veil／hazy／broken 三種樣貌的 sunK ≠ 1 |
+| 大氣透視強度 | aerial×0.85，只乘場景；雲是完整大氣透視 | src/render/VolumetricSky.ts:644–645 | AerialPerspectiveViewDistanceScale＝aerial×0.85（雲也乘） | AzrWeatherDirector.cpp:421 | UE 做不到 | UE 做不到 | UE 這個倍率雲和場景共用。要選：①1（雲和網頁一樣、遠島更藍灰）②0.238（遠島和網頁一樣、遠雲比網頁清楚），待導演 |
+| 大氣透視距離 | 沒有上限（每像素查表） | three-atmosphere | r.SkyAtmosphere.AerialPerspectiveLUT.Depth 300、DepthResolution 64 | DefaultEngine.ini:41–42 | 未搬 | 已搬換算 | UE 預設 96 km；成本未實測 |
+| 天空每像素算 | 每像素查表 | three-atmosphere sky.glsl | r.SkyAtmosphere.FastSkyLUT 0 | DefaultEngine.ini:44 | 未搬 | 已搬換算 | — |
+| 雲的大氣透視 | 照雲前緣距離 | three-clouds | r.VolumetricCloud.HighQualityAerialPerspective 1 | DefaultEngine.ini:46 | 未搬 | 已搬換算 | 【提案】未實測 |
+
+### 霧（takram haze）
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 霧濃度 | 3e-5×haze×remap(雲量, 0.2, 0.4)，1/m | src/render/VolumetricSky.ts:1873、takram clouds.frag:662–665 | FogDensity＝3e-4×haze×remap÷ln2（晴 1.731e-4） | AzrWebSky.cpp、AzrWeatherDirector.cpp:441 | 未搬 | 已搬換算 | 之前 0.002【提案】。UE 的 /1000 與 exp2 照引擎寫法推，未實測 |
+| 霧的高度衰減 | exp(−高度×1e-3) | takram clouds.frag:665、680 | FogHeightFalloff 0.01÷ln2＝0.014427，基準海平面 | AzrWeatherDirector.cpp:442 | 未搬 | 已搬換算 | 之前 UE 預設 0.2 |
+| 霧的反照率 | 0.9÷(0.5＋0.9)＝0.643 | takram clouds.frag:695 | 體積霧反照率 0.643 | AzrWeatherDirector.cpp:446 | 未搬 | 已搬換算 | — |
+| 霧的相位 | 雲的雙瓣 HG | takram clouds.frag:693 | 體積霧 HG g＝平均餘弦 0.208；高度霧：前向瓣→Directional Inscattering（指數 4.25），後向瓣→各向同性 | AzrWeatherDirector.cpp:450、557–580 | 未搬 | 已搬換算 | UE 高度霧沒有 HG，是近似【提案】 |
+| 霧的入射光 | 日光×相位＋天光/4π×skyLightScale，×0.643 | takram clouds.frag:691–695 | Fog/Directional Inscattering 顏色（照度×係數）、SkyAtmosphereAmbientContributionColorScale＝0.643×K/4 | AzrWebSky.cpp、AzrWeatherDirector.cpp:557–580 | 未搬 | 已搬換算 | 屬性名稱與 UE 天光貢獻的定義未實測 |
+| 霧被雲遮住的部分 | shadowLength：雲影裡的霧沒有日光 | takram clouds.frag:683–693 | （UE 高度霧沒有雲影；體積霧有） | — | UE 做不到 | UE 做不到 | 體積霧範圍（6 km）以外做不到 |
+| 遠景薄霧 DIST_HAZE | k 11.4、max 0.375、sat 1.9、lift 0.45（只畫在場景，往地平線上 2° 天空色靠） | src/render/VolumetricSky.ts:70–80 | （沒有） | — | 未搬 | 未搬 | 要做得寫一個讀天空顏色的後製材質；預覽器只影響網格與地平線。下一輪 |
+
+### 日月
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 日光顏色 | 大氣頂 (1.474, 1.8504, 1.91198)×sunR2L → (1, 0.8939, 0.8777) | three-atmosphere runtime.glsl:408、AtmosphereParameters | SunWebColor：顏色 (1, 0.8939, 0.8777)、強度÷0.9153、不用色溫 | AzrWeatherParamTable.h:31、AzrWeatherDirector.cpp:352 | 未搬 | 已搬換算 | 之前 6500 K【提案】 |
+| 日光照度（絕對值） | 相對值 1.7505（曝光 10） | three-atmosphere | SunIntensity 120,000 lux【提案】＋網頁曝光換算 | AzrWeatherParamTable.h:28 | 未搬 | 已搬換算 | 照度本身是【提案】，換算後畫面亮度只看比例 |
+| 太陽視直徑 | 半徑 0.004675×3 弧度 → 直徑 1.6071° | src/render/VolumetricSky.ts:634 | SunDiskAngle 1.6071 | AzrWeatherParamTable.h:30 | 未搬 | 已搬一樣 | UE 同時決定陰影柔邊寬度（變軟） |
+| 日盤亮度 | 總照度不變（÷π r²） | runtime.glsl:412–415 | UE 也是總照度不變 | — | 已搬一樣 | 已搬一樣 | — |
+| sunK（場景日光倍率） | 只乘場景日光 | skyMood.ts、WorldView.ts:2339 | 平行光×sunK，雲與天空除回 | AzrWeatherDirector.cpp:367、428 | UE 做不到 | 已搬換算 | — |
+| 太陽位置 | 緯度 24°、春分、時角 (h−12)·15° | AtmosphereCycle.ts solarLighting | NOAA、北緯 25.03°、3 月 20 日 | AzrWeatherParamTable.h:20–24 | 已搬換算 | 已搬換算 | 13:00 仰角差 < 1° |
+| 月亮 | 不畫月盤（aerial.moon false）；月光照雲 (0.70, 0.84, 1.15)×0.1、自己的多重散射 | src/render/VolumetricSky.ts:633、138–141 | 月亮平行光 0.3 lux、4500 K【提案】、大氣月盤 | AzrWeatherParamTable.h:38–40 | 未搬 | 未搬 | 只影響夜晚；網頁月光是相對值，換成 UE 會是約 5,700 lux（遠比真月亮亮），要導演決定 |
+| 星星 | （預覽器 13:00 看不到） | — | （沒有） | — | 未搬 | 未搬 | 只影響夜晚 |
+| 爆炸、點光源照雲 | CLOUD_PL_GAIN 0.005 等 | src/render/VolumetricSky.ts:137 | （沒有） | — | 未搬 | 未搬 | 預覽器的核彈；下一輪 |
+
+### 天光（場景）
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 場景的天光 | 網頁場景用自己的燈（aerial.sunLight／skyLight 關） | src/render/VolumetricSky.ts:635 | UE 實體天光（SkyLight） | — | UE 做不到 | UE 做不到 | 網頁場景光照不是物理的，UE 只能用物理光 |
+| 天光擷取有沒有雲 | 雲與霧的天光＝沒有雲的大氣照度 | runtime.glsl:394–410 | SkyLightCaptureClouds 關（體積雲不進即時擷取） | AzrWeatherParamTable.h:48、AzrWeatherDirector.cpp:401 | 未搬 | 已搬一樣 | 【提案】陰雨天地面的天光不會被雲擋暗，待導演看 |
+
+### 曝光與色調
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 曝光 | EXPOSURE 10 × 天氣 exp | src/render/VolumetricSky.ts:55、300 | PostExposureMode 2：EV100＝log2(照度÷1.7505÷12)＝12.48；曝光補償＋log2(exp) | AzrWeatherParamTable.h:148、AzrWeatherDirector.cpp:489–492 | 未搬 | 已搬換算 | 之前自動曝光、exp 沒接。UE 曝光值＝1/(1.2·2^EV) 是假設，未實測 |
+| 色調映射 | PBR Neutral（0.76／0.15） | src/render/VolumetricSky.ts:284–300 | M_AzrWebTonemap（AzrPost.ush，取代 UE 色調映射） | AzrPost.ush:15、build_weather_content.py:584 | 未搬 | 已搬一樣 | 算式比對 0 差；材質接法（預曝光、sRGB）未實測 |
+| renderer ACES 1.05 | 體積雲管線裡不作用（後製材質 toneMapped false） | main.ts:304–305 | UE 也不用 ACES（PBR Neutral 取代） | — | 未搬 | 已搬一樣 | — |
+| 輸出色彩空間 | sRGB | main.ts:303 | AzrPost_SrgbOetf | AzrPost.ush:36 | 已搬一樣 | 已搬一樣 | — |
+| Bloom／鏡頭光暈／暗角 | 沒有 | — | PostBloom 0、PostLensFlare 0、PostVignette 0 | AzrWeatherParamTable.h:156–160 | 未搬 | 已搬一樣 | 之前 UE 預設 0.675／1／0.4 |
+| 白平衡、調色 | 沒有 | — | UE 預設中性（取代色調映射後不作用） | AzrWeatherParamTable.h:44 | 已搬一樣 | 已搬一樣 | — |
+
+### 天氣與樣貌
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 晴、多雲、雨的雲與天空數值 | VOL_WEATHER＋VOL_V2 | src/render/VolumetricSky.ts:196–260 | WeatherOverrides | AzrWeatherParams.cpp:30–65 | 已搬一樣 | 已搬一樣 | — |
+| 晴天 11 種樣貌的數值 | SKY_MOODS | skyMood.ts:21–34 | Moods() | AzrWeatherParams.cpp:71 | 已搬一樣 | 已搬一樣 | — |
+| 樣貌自動輪換 | 預覽器每 5～9 分鐘換一種 | CloudView.ts:8 | （沒有，固定預設晴天） | — | 未搬 | 未搬 | 下一輪；導演要不要也問 |
+
+### 海面
+
+| 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
+|---|---|---|---|---|---|---|---|
+| 海水顏色 | waterColor #1d5682（線性 0.0123, 0.0931, 0.2232） | WorldView.ts:671 | OceanDeepR/G/B（Default Lit 退路的底色） | AzrWeatherParamTable.h:140–142 | 未搬 | 已搬一樣 | 之前導演程式寫 (0.01, 0.04, 0.07)【提案】蓋掉腳本的網頁值 |
+| 海面反射與波紋 | three Water：rf0 0.2、反射 0.02＋0.98、uWave 2.2、distortionScale 3.2 | WorldView.ts:671–689 | UE Single Layer Water | README_ocean.md | UE 做不到 | UE 做不到 | 模型不同（預覽器沒有海：黑地面＋網格） |
+| 預覽器網格 | 1 km #6f8fa8、10 km #d8e8f4、黑地面 | CloudView.ts:41 | AzrOcean.ush 網格 | AzrOcean.ush:200–208 | 已搬一樣 | 已搬一樣 | — |
+
+## 換算公式（AzrWebSky.h／AzrCloud.ush）
+
+- 雲的天光：網頁 `radiance += skyIrradiance/(4π)·skyGradient·skyLightScale`，`skyIrradiance`＝`GetSunAndSkyScalarIrradiance` 的「水平照度 E × 2π」→ E·g·K/2。UE：E＝π·SkyUp（SkyLight 往正上方取樣，粗糙度 1）→ (π/2)·SkyUp·g·K。Emissive＝消光×反照率（含 powder）×入射亮度。
+- 雲的地面反光：(π·SkyUp＋(1−雲量)·SunGround)·0.3/π·exp(−消光·100 m)·1/(4π)·groundBounce，只在主雲層高度內、mip＜0.5。SunGround＝大氣頂照度÷0.9153×(1, 0.8939, 0.8777)×T(sin 仰角)×sin 仰角（T＝AtmosphereCycle.ts 的 `atmTransmittance`，海平面）。
+- 霧：UE 消光（1/cm）＝FogDensity/1000·2^(−FogHeightFalloff/1000·高度 cm)、透射 2^(−∫) → FogDensity＝3e-4·haze·remap(雲量, 0.2, 0.4)/ln2、FogHeightFalloff＝0.01/ln2。
+- 霧的入射光：前向瓣（權重 0.42、g 0.84）→ Directional Inscattering，指數 n＝(2g−1)/(1−g)＝4.25（平均餘弦相同），顏色＝照度·0.643·0.42·(n＋1)/(2π)；後向瓣（權重 0.58）→ 各向同性 照度·0.643·0.58/(4π)；天光 → SkyAtmosphereAmbientContributionColorScale＝0.643·K/4。
+- 曝光：網頁畫面值＝10·exp·L網頁；UE 的 L＝L網頁·S（S＝UE 太陽照度÷1.7505）；UE 曝光值＝1/(1.2·2^EV100) → EV100＝log2(S/12)（120,000 lux → 12.48），exp 走曝光補償 log2(exp)。
+- 色調映射：Khronos PBR Neutral（startCompression 0.76、desaturation 0.15）→ 夾 0～1 → sRGB OETF（three.js）。
+
+## 還不一樣的地方（原因與補法）
+
+1. **雲的自身陰影**：網頁 BSM 雲影圖（128²×3 層、35～70 km 淡出）＋往太陽 4 步；UE 用逐步往太陽取樣。UE 沒有 BSM，背光面的暗度不會逐點一樣。補法：只能在 ROG 並排調 CloudMs*（多重散射）與陰影取樣倍率。
+2. **多重散射**：UE 最多 2 階，網頁 8 階；擬合誤差最大 7.3%。
+3. **時間重建與抖動**：網頁 0.8 倍解析度＋自己的時間濾波（保留 96%、5 個標準差、9 點）；UE 用自己的 Volumetric Render Target 重建。R1 看到的顆粒、方塊馬賽克最可能在這裡；`r.VolumetricRenderTarget.*` 的定義不確定，這一輪沒改，要在 ROG 一個一個試。
+4. **大氣透視倍率雲和場景共用**：網頁只乘場景（aerial×0.85），雲是完整的；UE 一個倍率同時管兩者。要選：①1（雲和網頁一樣）②0.238（遠島和網頁一樣），待導演。
+5. **米氏相位**（Cornette-Shanks vs HG）、**光譜換算**、**平面大氣 vs 球殼**：太陽附近光暈、地平線天空顏色會有小差。
+6. **霧**：高度霧沒有 HG 相位（用前向 pow 瓣＋各向同性近似）、沒有雲影（網頁 shadowLength）；體積霧範圍（6 km）以內是物理的。
+7. **遠景薄霧 DIST_HAZE**、**樣貌自動輪換**、**月光照雲**、**星星**、**爆炸照雲**：未搬（前兩項影響白天預覽器；後三項只影響夜晚或核彈）。
+8. **雲的天光入射**：網頁用雲所在高度的大氣照度（Bruneton 表）；UE 用 SkyLight 擷取點（鏡頭附近）往上的取樣，雲在高空時天光的顏色、亮度會略不同。地面反光的往下透射用這一點的消光近似。
+9. **海面**：UE Single Layer Water 和 three Water 是不同的模型，只有退路底色照搬。
+10. **場景光照**：網頁場景用自己的非物理燈；UE 只有物理的日光與天光。
+
+## 這一輪改的檔
+
+- `ue/Shaders/AzrCloud.ush`：天光、地面反光移植成 Emissive（`AzrCloud_UE_WebAmbient`，`CloudWebAmbient` 開關，AO＝0）。
+- `ue/Shaders/AzrPost.ush`（新）：PBR Neutral＋sRGB。
+- `ue/Source/AzrWeather/Public/Core/AzrWebSky.h`、`Private/Core/AzrWebSky.cpp`（新）：日光顏色、大氣透射、地面日光照度、霧、曝光的換算。
+- 參數總表：新 `SunWebColor`、`SunCloudShadowStrength`、`SunCloudShadowOnAtmosphere`、`SkyLightCaptureClouds`、`SkyGroundAlbedo`、`FogFromWebHaze`、`CloudWebAmbient`、`PostWebTonemap`；預設改成網頁值：`SunDiskAngle` 1.6071、`OceanDeepR/G/B`、`PostExposureMode` 2（網頁）、`PostBloom`／`PostLensFlare`／`PostVignette` 0。天氣：雲影濃度照 CS_K；雨天拿掉【提案】霧濃度 0.01（網頁雨天沒有另外的霧）；陰、雷雨、霧天維持原本的 UE 霧。
+- MPC 新向量 `SunGroundIlluminance`；`ue/Config/AzrWeather_MPC.json` 重新產生。
+- `AzrWeatherDirector`：上面這些參數套到 UE（不確定的屬性用名稱設值，找不到只警告）；`AzrShotRunner`：網頁曝光模式不再被改成固定 EV。
+- `build_weather_content.py`：雲材質接 Emissive、SkyLight 取樣、`SunGroundIlluminance`；VAO 地面反光與灰階模式關；新建 `M_AzrWebTonemap`；關卡的大氣地面反照率、雲不進天光擷取。
+- `DefaultEngine.ini`：大氣透視表 300 km／64 格、每像素天空、雲的高品質大氣透視【提案】。
+- 測試：`tools/ue/cloud_parity_test.cpp`（Emissive 與網頁算式、AO＝0、PBR Neutral 與網頁機械取出的 `neutralTone`、sRGB）、`tools/ue/weather_params_test.cpp`（AzrWebSky 與新預設）。

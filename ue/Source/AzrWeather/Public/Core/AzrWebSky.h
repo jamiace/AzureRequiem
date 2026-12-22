@@ -1,0 +1,56 @@
+// 網頁版天空／雲光照的換算公式（純 C++，不依賴 UE；雲端用 g++ 測過，見 tools/ue/weather_params_test.cpp）
+//   每一個函式都寫明對應的網頁原始碼。對照總表：ue/docs/web-to-ue-sky-mapping.md。
+#pragma once
+
+namespace azrw {
+
+struct Rgb { double r = 0, g = 0, b = 0; };
+
+/** 網頁 three-atmosphere 的大氣頂太陽照度（相對單位，solar_irradiance × SUN_SPECTRAL_RADIANCE_TO_LUMINANCE × luminanceScale）：
+ *  (1.474, 1.8504, 1.91198) × (98242.8, 69954.4, 66475.0) ÷ 75717 */
+Rgb WebSunTopIrradianceRel();
+/** 上面那個的亮度（Rec.709 亮度係數 0.2126／0.7152／0.0722）＝1.7505 */
+double WebSunTopLuminanceRel();
+/** 網頁日光的顏色（最大分量＝1）＝(1, 0.8939, 0.8777)，與它的亮度 0.9153。UE 平行光：顏色＝這個、強度＝照度 ÷ 亮度（亮度不變） */
+Rgb WebSunColor();
+double WebSunColorLuminance();
+
+/** 網頁 AtmosphereCycle.ts atmTransmittance（瑞利 (5.802, 13.558, 33.1)e-3／km 高度尺度 8 km、米氏消光 4.44e-3／km 1.2 km、
+ *  臭氧 (0.65, 1.881, 0.085)e-3／km 中心 25 km 帳篷形；地球 6,360 km、大氣頂 6,420 km；96 段梯形積分）。
+ *  mu＝sin(仰角)、heightKm＝觀測點高度（網頁場景日光用 0.5 km；這裡預設 0＝海平面，地面反光、霧用） */
+Rgb WebAtmTransmittance(double mu, double heightKm = 0.0);
+
+/** 海平面水平面上的日光照度（lux）：大氣頂照度 × 網頁日光顏色（亮度 1）× 大氣透射 × sin(仰角)；仰角 ≤ 0 時 0。
+ *  網頁 takram 的地面反光與霧都用 GetSunAndSkyIrradiance（法線朝上，含 cos）。給 MPC 向量 SunGroundIlluminance 與霧的換算用 */
+Rgb SunGroundIlluminance(double topLux, double elevationDeg);
+
+/** 網頁 takram 霧（approximateHaze）：密度＝remapClamped(coverage, 0.2, 0.4) × hazeDensityScale（3e-5 × haze，VolumetricSky.ts）
+ *  × exp(−高度 m × 1e-3)，消光單位 1/m、底數 e。UE Exponential Height Fog：消光（1/cm）＝FogDensity/1000 × 2^(−FogHeightFalloff/1000 × 高度 cm)，
+ *  透射＝2^(−∫)（UE FogRendering 的寫法【未實測：UE 5.9 原始碼裡的 /1000 與 exp2】）。
+ *  → FogDensity＝3e-4 × haze × modulation ÷ ln2、FogHeightFalloff＝0.01 ÷ ln2（＝0.014427）。 */
+double WebHazeFogDensity(double haze, double coverage);
+double WebHazeFogHeightFalloff();
+/** 網頁霧的單次散射反照率：hazeScatteringCoefficient 0.9 ÷ (hazeAbsorptionCoefficient 0.5 ＋ 0.9)＝0.643（takram 預設值） */
+double WebHazeAlbedo();
+/** 網頁雙瓣 HG 相位（clouds.frag：dot(HG(g1, g2), (1 − mix, mix))）的平均餘弦＝(1 − mix)·g1 ＋ mix·g2。網頁 0.84／−0.25／0.58 → 0.2078 */
+double WebPhaseMeanCosine(double g1, double g2, double mix);
+
+/** 網頁霧的入射光換成 UE 高度霧（不是體積霧的那一段）的兩個顏色（luminance，cd/m²）：
+ *  網頁 inscatter＝sunIrradiance × phase(cosθ) ＋ skyIrradiance/(4π) × skyLightScale，× 反照率 0.643。
+ *  相位的前向瓣（權重 1 − mix、g1 0.84）→ UE Directional Inscattering：UE 的方向項是「顏色 × max(0, cosθ)^指數」（沒有正規化），
+ *    指數 n 取平均餘弦相同：(n＋1)/(n＋2)＝g1 → n＝(2g1−1)/(1−g1)＝4.25；顏色＝照度 × 0.643 × (1 − mix) × (n＋1)/(2π)。
+ *  後向瓣（權重 mix、g2 −0.25）近似各向同性 1/(4π) → 併入 Fog Inscattering Luminance：照度 × 0.643 × mix/(4π)。
+ *  天光那一項交給 UE 高度霧的「大氣天光貢獻」（SkyAtmosphereAmbientContributionColorScale，倍率＝0.643 × skyLightScale/4）【未實測：UE 的天光貢獻定義】。
+ *  【提案】這是相位函式的近似（UE 高度霧沒有 HG），只在體積霧範圍以外用。 */
+struct FogInscatterUE { Rgb isotropic, directional; double directionalExponent = 4.25; double skyAmbientScale = 0; };
+FogInscatterUE WebHazeFogInscatter(const Rgb& sunGroundLux, double skyLightScale, double g1 = 0.84, double g2 = -0.25, double mix = 0.58);
+
+/** 網頁的曝光（EXPOSURE 10 × 天氣 exp）換成 UE 固定 EV100：
+ *  網頁畫面值＝10 × L網頁；UE 的 L＝L網頁 × S（S＝UE 太陽照度 ÷ 網頁大氣頂照度 1.7505），UE 的曝光值＝1/(1.2 × 2^EV100)
+ *  【未實測：UE 5.9 直方圖模式 min＝max 時的曝光值是否就是 1/(1.2 × 2^EV)】→ EV100＝log2(S ÷ (1.2 × 10))。
+ *  天氣的 exp 另外走曝光補償 log2(exp)（AutoExposureBias）。SunIntensity 120,000 lux → 12.48 */
+double WebFixedEV100(double sunTopLux);
+/** 雲曝光倍率 exp → 曝光補償（EV）＝log2(exp)；exp ≤ 0 時當 1e-3 */
+double WebExposureBiasEV(double cloudExposure);
+
+}  // namespace azrw

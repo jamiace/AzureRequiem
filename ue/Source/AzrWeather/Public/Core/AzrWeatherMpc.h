@@ -30,7 +30,8 @@
   X(SunDirection, "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）") \
   X(MoonDirection, "指向月亮的單位向量，W＝受光比例") \
   X(CloudWindDirection, "風往哪裡吹的水平單位向量 (X, Y)，Z＝風速 m/s，W＝0") \
-  X(OceanDeepColor, "深水顏色 (OceanDeepR, OceanDeepG, OceanDeepB, 1)")
+  X(OceanDeepColor, "深水顏色 (OceanDeepR, OceanDeepG, OceanDeepB, 1)") \
+  X(SunGroundIlluminance, "海平面水平面上的日光照度 (R, G, B，lux；大氣頂照度×網頁日光顏色×網頁大氣透射×sin 仰角，azrw::SunGroundIlluminance)，W＝0。雲的地面反光用")
 // clang-format on
 
 namespace azrw {

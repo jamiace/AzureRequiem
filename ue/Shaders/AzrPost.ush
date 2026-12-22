@@ -1,0 +1,48 @@
+// =====================================================================================================
+// AzrPost.ush：網頁版的色調映射（tone mapping）移植到 UE 後製材質 M_AzrWebTonemap（Post Process domain、取代 UE 的色調映射）
+//   網頁 src/render/VolumetricSky.ts ExposeToneEffect：outputColor = neutralTone(max(inputColor, 0) × exposure)，
+//   neutralTone＝Khronos PBR Neutral（startCompression 0.76、desaturation 0.15；網頁把 0.8 − 0.04 寫成 0.76），之後 three.js 輸出 sRGB。
+//   網頁 renderer 的 ACES 1.05（src/main.ts）在體積雲管線裡沒有作用（後製管線的材質都是 toneMapped:false，畫面只過 ExposeToneEffect），
+//   所以 UE 這邊用 PBR Neutral，不用 ACES。
+//   曝光：網頁 exposure＝EXPOSURE 10 × 天氣 exp；UE 這邊由導演程式的固定 EV100（PostManualEV）＋曝光補償 log2(CloudExposure) 給，
+//   材質只乘 UE 的曝光值（EyeAdaptation 節點）。
+//
+// 也會在雲端用 g++ 編譯比對（tools/ue/cloud_parity_test.cpp 的色調映射檢查），只用 HLSL 與 C++ 共通的寫法。
+// =====================================================================================================
+#pragma once
+
+// Khronos PBR Neutral（和網頁 neutralTone 逐行相同）
+float3 AzrPost_PbrNeutral(float3 color)
+{
+	const float startCompression = 0.76;
+	const float desaturation = 0.15;
+	float x = min(color.x, min(color.y, color.z));
+	float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+	color = color - offset;
+	float peak = max(color.x, max(color.y, color.z));
+	if (peak < startCompression) return color;
+	float d = 1.0 - startCompression;
+	float newPeak = 1.0 - d * d / (peak + d - startCompression);
+	color = color * (newPeak / peak);
+	float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+	return lerp(color, float3(newPeak, newPeak, newPeak), g);
+}
+
+// 線性 → sRGB（three.js colorspace_fragment 的 sRGBTransferOETF：1.055·c^(1/2.4) − 0.055，c ≤ 0.0031308 時 12.92·c）
+float AzrPost_SrgbOetf1(float c)
+{
+	return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+float3 AzrPost_SrgbOetf(float3 c)
+{
+	return float3(AzrPost_SrgbOetf1(c.x), AzrPost_SrgbOetf1(c.y), AzrPost_SrgbOetf1(c.z));
+}
+
+// 整個網頁的最後一步：sceneLinear＝UE 的場景顏色（已除掉 UE 的預曝光）、exposure＝UE 的曝光值（EyeAdaptation）、
+//   srgb＝1 時輸出 sRGB 編碼（取代色調映射的材質要自己輸出顯示用的值【未實測：UE 5.9 取代色調映射時輸出是否要自己做 sRGB】）
+float3 AzrPost_WebTonemap(float3 sceneLinear, float exposure, float srgb)
+{
+	float3 c = AzrPost_PbrNeutral(max(sceneLinear, float3(0.0, 0.0, 0.0)) * exposure);
+	c = saturate(c);
+	return srgb > 0.5 ? AzrPost_SrgbOetf(c) : c;
+}

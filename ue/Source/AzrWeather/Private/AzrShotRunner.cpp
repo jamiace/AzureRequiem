@@ -104,7 +104,7 @@ void AAzrShotRunner::BeginShot()
 		}
 		// 曝光：預設固定 EV100（並排比較、回歸對照時兩張的亮度才可以比）；清單或這一張寫 "auto" 才用面板的曝光設定
 		const bool bFixed = S.fixedExposure >= 0 ? S.fixedExposure == 1 : List.fixedExposure;
-		if (bFixed) Dir->SetParam(azrw::P::PostExposureMode, 1.0);
+		if (bFixed && Dir->Applied().I(azrw::P::PostExposureMode) == 0) Dir->SetParam(azrw::P::PostExposureMode, 1.0);      // 2（網頁）本來就是固定的
 		Dir->SetCloudClock(S.cloudTimeSec, true);
 	}
 	// 海面時間固定（每次拍的浪一樣）
@@ -223,7 +223,7 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 				*FromUtf8(azrw::json::Escape(S.name)), *FromUtf8(azrw::json::Escape(ToUtf8(CurrentPath))), bDone && !bWaitTimedOut ? TEXT("true") : TEXT("false"),
 				static_cast<long long>(FMath::Max<int64>(LastFileSize, 0)), SettleFramesDone, CaptureAt - ShotStart, ReadyAt > 0 ? ReadyAt - ShotStart : -1.0,
 				Now - CaptureAt, ShadersAtStart, PsoAtStart, StreamingAtStart, bWaitTimedOut ? TEXT("true") : TEXT("false"),
-				A && A->I(azrw::P::PostExposureMode) == 1 ? TEXT("true") : TEXT("false"), S.oceanTimeSec, S.cloudTimeSec));
+				A && A->I(azrw::P::PostExposureMode) >= 1 ? TEXT("true") : TEXT("false"), S.oceanTimeSec, S.cloudTimeSec));
 			Index++;
 			Stage = EStage::Start;
 			return;
