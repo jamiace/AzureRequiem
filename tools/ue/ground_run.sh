@@ -15,7 +15,8 @@ printf '#include "%s"\n' "$PWD/$GR/AzrGroundCore.h" > "$OUT/hdr.cpp"; $CXX -Werr
 $CXX tools/ue/ground_test.cpp "$OUT/core.o" $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp -o "$OUT/groundtest"
 echo "== 執行"
 "$OUT/groundtest" ue/Shaders/AzrOcean.ush
-echo "== 著色器 AzrOcean.ush 當 C++ 編譯、測試"
+echo "== 著色器 AzrOcean.ush、AzrHaze.ush 當 C++ 編譯、測試"
 sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrOcean.ush > "$OUT/AzrOcean_cpu.h"
+sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrHaze.ush > "$OUT/AzrHaze_cpu.h"
 $CXX -Wno-unused-function -I"$OUT" -Itools/ue tools/ue/ground_shader_test.cpp -o "$OUT/shadertest"
 "$OUT/shadertest"

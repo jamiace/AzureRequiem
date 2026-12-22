@@ -1,0 +1,114 @@
+// =====================================================================================================
+// AzrHaze.ush：網頁「遠景薄霧」DIST_HAZE（src/render/VolumetricSky.ts:57–82，第 45.28 版）移植到 UE 的海面、島材質（只畫場景，不畫雲）
+//   虛擬路徑 /Project/AzrWeather/AzrHaze.ush；M_AzrOcean、M_AzrIslandTerrain 的 Custom 節點 include 這個檔（ue/Scripts/build_ground_content.py）。
+//   這個檔也會在雲端用 g++ 當 C++ 編譯（tools/ue/ground_shader_test.cpp），所以只用 HLSL 與 C++ 共通的寫法（不用 out 參數、不寫入 swizzle）。
+//
+// 網頁的算式（在大氣透視之後、雲疊上去之前，對每個場景像素）：
+//   hzOd ＝ −ln(亮度(T))，T＝鏡頭到這一點的大氣透射（GetSkyRadianceToPoint，整份，不乘 aerialGain）
+//   hzF  ＝ (1 − e^(−hzOd·k)) × 0.375，k＝11.4 × haze ÷ 0.4
+//   hzC  ＝ 鏡頭高度、同方位「地平線上 2°（0.035 rad）」的天空亮度；hzL＝亮度(hzC)
+//   hzH  ＝ max(mix(1, hzC/hzL, 1.9), 0)，再正規化成亮度 1
+//   目標 ＝ hzH × mix(亮度(R), max(hzL, 亮度(R)), 0.45)；R＝大氣透視之後的場景顏色
+//   R'   ＝ mix(R, 目標, hzF)
+//
+// UE 換算（替代項一律寫在這裡）：
+//   ① 光學厚度：網頁是平面世界的 Bruneton 大氣（flatWorld.ts FlatSkyRadianceToPoint）。這裡用同一組係數（瑞利 (5.802, 13.558, 33.1)e-3／km、高度尺度 8 km；
+//      米氏消光 4.44e-3／km、1.2 km；導演程式從 UE 大氣的參數算好放 MPC SkyHazeRayleigh／SkyHazeMie）沿直線解析積分（平面、指數分布＝精確解）。
+//      臭氧沒算：網頁的臭氧在 10～40 km（帳篷形），場景點在海平面附近、鏡頭最高 30,000 ft（9.1 km）時這一段是 0；鏡頭更高時會少一點點（未實測）。
+//   ② 天空色 hzC：UE「Sky Atmosphere View Luminance」節點往同一個方向取樣（UE 大氣的天空查表，鏡頭所在處＝網頁的 gFlatCamH）。
+//      節點接不上時退回 UE 天光的球諧（View.SkyIrradianceEnvironmentMap，餘弦卷積過的漫射，比天空本身暗、偏白：只是退路）。
+//   ③ UE 的材質只能在大氣透視「之前」動手（UE 之後才做 R＝L·T＋S），而且不知道受光之後的 L。所以把網頁的混合拆成：
+//        R' ＝ M·R ＋ F·lift·hzH·hzL，M ＝ (1−F)·I ＋ F·(1−lift)·hzH·亮度ᵀ（hzL ≥ 亮度(R) 時精確）
+//      再把 M 裡「先取亮度再上色」近似成逐色相乘 hzH（R 是灰色時兩者相同；R 有顏色時色相保留得比網頁多一點）：
+//        M ≈ diag(m)，m ＝ (1−F) ＋ F·(1−lift)·hzH
+//      UE：R'＝(m∘L ＋ E)·T ＋ S → 底色（受光那一份）× m、Emissive E ＝ ((m−1)∘S ＋ F·lift·hzH·hzL) ÷ T（夾 ≥ 0：Emissive 不能是負的）。
+//      S、T＝UE「Sky Atmosphere Aerial Perspective」節點在這一點的值（就是 UE 之後會套的那一份；節點接不上時 S＝0、T＝1）。
+//      亮度(R) > hzL（比地平線天空亮的地方，例如陽光反光）時網頁的目標亮度不抬升，這裡仍加了 F·lift·hzH·hzL：會稍亮（近似）。
+//   ④ 海面（Single Layer Water）：水體本身的顏色由散射／吸收係數算，材質無法乘 m；只乘得到表層（白浪、網格）的底色與高光（Specular 在斜看時
+//      幾乎不影響 Fresnel 反光）→ 遠處海面「變淡」的那一半（× (1−F)）做不完整，加上去的那一半（E）照算。【近似，未實測差多少】
+// =====================================================================================================
+#pragma once
+
+static const float3 AZR_HAZE_LUM = float3(0.2126, 0.7152, 0.0722);
+
+/** 指數分布大氣沿直線的光學長度 ∫ e^(−h/H) ds（km）：鏡頭高 hcKm、點高 hpKm、距離 dKm、高度尺度 H（km）。平面世界、高度沿路線性變化 → 精確解 */
+float AzrHaze_ExpPathKm(float hcKm, float hpKm, float dKm, float H)
+{
+	float h0 = max(hcKm, 0.0), h1 = max(hpKm, 0.0), Hs = max(H, 1e-3);
+	float dh = h1 - h0;
+	if (abs(dh) < 1e-3 * Hs) return dKm * exp(-0.5 * (h0 + h1) / Hs);
+	return dKm * Hs / dh * (exp(-h0 / Hs) - exp(-h1 / Hs));
+}
+
+/** 鏡頭到這一點的光學厚度（rgb）。Ray＝(瑞利 rgb 1/km, 高度尺度 km)、Mie＝(米氏消光 1/km, 高度尺度 km, -, -)；高度、距離用公尺 */
+float3 AzrHaze_OpticalDepth(float camHM, float pointHM, float distM, float4 Ray, float4 Mie)
+{
+	float hc = camHM * 0.001, hp = pointHM * 0.001, d = distM * 0.001;
+	float fr = AzrHaze_ExpPathKm(hc, hp, d, Ray.w), fm = AzrHaze_ExpPathKm(hc, hp, d, Mie.y);
+	return float3(Ray.x, Ray.y, Ray.z) * fr + float3(Mie.x, Mie.x, Mie.x) * fm;
+}
+
+/** 薄霧濃度 hzF（網頁：亮度透射的光學厚度 × k，最多 Prm.y）。Prm＝MPC SkyHazeParams (k, 最大濃度, 飽和度, 亮度抬升)；k ≤ 0＝關 */
+float AzrHaze_Factor(float3 od, float4 Prm)
+{
+	if (Prm.x <= 0.0) return 0.0;
+	float3 T = saturate(exp(-od));
+	float hzOd = -log(max(dot(T, AZR_HAZE_LUM), 1e-4));
+	return (1.0 - exp(-hzOd * Prm.x)) * Prm.y;
+}
+
+/** 網頁取天空色的方向：視線去掉垂直分量（＋上 1e-4）正規化，再加上 0.035 的上方向後正規化（約 2°）。UE 座標 Z 上 */
+float3 AzrHaze_SkyDir(float3 viewDir)
+{
+	float3 up = float3(0.0, 0.0, 1.0);
+	float3 h = normalize(viewDir - up * dot(viewDir, up) + up * 1e-4);
+	return normalize(h + up * 0.035);
+}
+
+/** 薄霧的色相 hzH（亮度 1）：天空色的色相 × 飽和度 sat */
+float3 AzrHaze_Hue(float3 skyC, float sat)
+{
+	float hzL = max(dot(skyC, AZR_HAZE_LUM), 1e-6);
+	float3 h = max(lerp(float3(1.0, 1.0, 1.0), skyC / hzL, sat), float3(0.0, 0.0, 0.0));
+	return h / max(dot(h, AZR_HAZE_LUM), 1e-6);
+}
+
+/** 網頁的原式（大氣透視之後的場景顏色 R → R'）。比對、說明用 */
+float3 AzrHaze_WebMix(float3 R, float F, float3 skyC, float4 Prm)
+{
+	float hzL = max(dot(skyC, AZR_HAZE_LUM), 1e-6), rdL = dot(R, AZR_HAZE_LUM);
+	float3 tgt = AzrHaze_Hue(skyC, Prm.z) * lerp(rdL, max(hzL, rdL), Prm.w);
+	return lerp(R, tgt, F);
+}
+
+/** UE 拆法的兩個量：x＝受光那一份的倍率 m（rgb，乘在底色上）。見檔頭 ③ */
+float3 AzrHaze_Mul(float F, float3 skyC, float4 Prm)
+{
+	float3 hzH = AzrHaze_Hue(skyC, Prm.z);
+	return float3(1.0 - F, 1.0 - F, 1.0 - F) + hzH * (F * (1.0 - Prm.w));
+}
+/** 大氣透視之前要加的 Emissive：((m−1)∘S ＋ F·lift·hzH·hzL) ÷ T，夾 ≥ 0。ApS／ApT＝UE 大氣透視在這一點的散射光與透射 */
+float3 AzrHaze_Add(float F, float3 skyC, float4 Prm, float3 ApS, float ApT)
+{
+	float3 hzH = AzrHaze_Hue(skyC, Prm.z);
+	float hzL = max(dot(skyC, AZR_HAZE_LUM), 1e-6);
+	float3 m = AzrHaze_Mul(F, skyC, Prm);
+	float3 e = (m - float3(1.0, 1.0, 1.0)) * ApS + hzH * (F * Prm.w * hzL);
+	return max(e, float3(0.0, 0.0, 0.0)) / max(ApT, 1e-4);
+}
+
+/** 材質節點的包裝：整個薄霧（濃度＋兩個量）。PosCm＝像素世界座標、CamCm＝鏡頭（公分；材質圖在 LWC 精度下算好 Rel＝像素−鏡頭）
+ *  回傳 float4(m.rgb, F)；Emissive 用 AzrHaze_UE_Add */
+float4 AzrHaze_UE_Mul(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, float4 Ray, float4 Mie)
+{
+	float d = length(RelCm) * 0.01;
+	float F = AzrHaze_Factor(AzrHaze_OpticalDepth(CamCm.z * 0.01, (CamCm.z + RelCm.z) * 0.01, d, Ray, Mie), Prm);
+	float3 m = AzrHaze_Mul(F, SkyC, Prm);
+	return float4(m.x, m.y, m.z, F);
+}
+float3 AzrHaze_UE_Add(float3 RelCm, float3 CamCm, float3 SkyC, float4 Prm, float4 Ray, float4 Mie, float4 Ap)
+{
+	float d = length(RelCm) * 0.01;
+	float F = AzrHaze_Factor(AzrHaze_OpticalDepth(CamCm.z * 0.01, (CamCm.z + RelCm.z) * 0.01, d, Ray, Mie), Prm);
+	return AzrHaze_Add(F, SkyC, Prm, float3(Ap.x, Ap.y, Ap.z), Ap.w);
+}

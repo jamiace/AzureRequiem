@@ -279,6 +279,13 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 				UE_LOG(LogAzrShots, Warning, TEXT("等待逾時（%.0f 秒）：著色器 %d、PSO %d、串流 %d 還沒做完，照樣拍：%s"), List.maxWaitSeconds, Sh, Pso, Str, *FromUtf8(S.name));
 			}
 			SettleFramesDone = Frames;
+			// 清單的 exec：穩定之後、拍之前執行一次（例如 profilegpu：這一格的顯示卡分項時間寫進記錄檔）
+			for (const std::string& Cmd : S.exec)
+			{
+				const FString C = FromUtf8(Cmd);
+				UE_LOG(LogAzrShots, Log, TEXT("%s：執行 %s"), *FromUtf8(S.name), *C);
+				if (GEngine) GEngine->Exec(GetWorld(), *C);
+			}
 			CurrentPath = FPaths::Combine(OutDir, FromUtf8(S.name) + TEXT(".png"));
 			IFileManager::Get().Delete(*CurrentPath, false, true, true);
 			FScreenshotRequest::RequestScreenshot(CurrentPath, false, false);

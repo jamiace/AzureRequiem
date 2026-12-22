@@ -13,6 +13,9 @@
 //   4. 頻寬限制：每道浪依「相鄰像素之間的相位差」淡掉（網頁版 41.12 版的做法），遠處、斜看不閃爍、不出摩爾紋
 //   5. 白浪：網頁版 41.25 版的公式（浪群大、剛好是浪峰、雜訊打散）
 //   6. 海平面網格：網頁版 CloudView.ts 的格線（1 km 細線、10 km 粗線、約 1.2 像素寬、反鋸齒、遠處平均成線的顏色）
+//      網頁畫法（OceanGridWeb 1，2026-12-22 第四輪預設）：格線不受光，顏色直接是 hex/255（#6f8fa8 → 0.4353…，沒有轉線性），
+//      之後照常吃大氣透視、曝光、色調映射（CloudView.ts:52–71 gl_FragColor＝col；VolumetricSky.ts 場景 ×1/曝光 → 大氣透視 → ×曝光）。
+//      UE：只走 Emissive（× EyeAdaptationInverse＝不受曝光影響，等於網頁的「場景值」），不進 Base Color、Opacity。OceanGridWeb 0＝第三輪的舊畫法
 #pragma once
 
 static const float AZR_G = 9.81;
@@ -211,6 +214,17 @@ float4 AzrOcean_Grid(float3 GridQCm, float GridOn, float FineKm, float CoarseKm)
 	return float4(col / max(cov, 1e-4), saturate(cov * GridOn));
 }
 
+/** 網頁畫法的網格顏色：黑底上 mix(mix(0, 細線色, fine), 粗線色, coarse)，色值 hex/255 原樣（網頁 CloudView.ts gridMat） */
+float3 AzrOcean_GridWebColor(float3 GridQCm, float GridOn, float FineKm, float CoarseKm)
+{
+	if (GridOn <= 0.0) return float3(0, 0, 0);
+	float2 q = GridQCm.xy * 0.01;
+	float fine = AzrOcean_GridLines(q / (max(FineKm, 0.01) * 1000.0)), coarse = AzrOcean_GridLines(q / (max(CoarseKm, 0.01) * 1000.0));
+	const float3 FineCol = float3(0.4353, 0.5608, 0.6588);     // #6f8fa8 ÷ 255（網頁 (0x6f/255).toFixed(4)）
+	const float3 BoldCol = float3(0.8471, 0.9098, 0.9569);     // #d8e8f4 ÷ 255
+	return lerp(lerp(float3(0, 0, 0), FineCol, fine), BoldCol, coarse) * saturate(GridOn);
+}
+
 // ---- 材質 Custom 節點直接呼叫的包裝（每個節點一個輸出；輸入相同，HLSL 編譯器通常會合併重複的運算——未實測，見 README_ocean.md）
 //   W = (Hs, Lmax, 浪的來向°, 風速 m/s)；C = (尖銳度, 法線強度, 最小粗糙度, 白浪量)
 float3 AzrOcean_Normal(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 C)
@@ -219,26 +233,28 @@ float3 AzrOcean_Normal(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 
 float AzrOcean_Roughness(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 C)
 { return max(AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, C.y, 1.0, C.w).Roughness, saturate(C.z)); }
 /**
- * 海面「表層」顏色：白浪與網格線。G = (網格開關, 細線 km, 粗線 km, 0)
+ * 海面「表層」顏色：白浪與網格線。G = (網格開關, 細線 km, 粗線 km, 0)；GridWeb ≥ 0.5＝網頁畫法（網格不進底色，只走 Emissive）
  *   UseDeep = 0（Single Layer Water：水體顏色由散射／吸收係數決定，這裡只給表層，配合 Opacity）；1（一般材質退路：底色 = DeepCol）
  */
-float3 AzrOcean_BaseColor(float3 PosCm, float3 CamRelCm, float3 GridQCm, float T, float4 W, float4 C, float4 G, float3 FoamCol, float3 DeepCol, float UseDeep)
+float3 AzrOcean_BaseColor(float3 PosCm, float3 CamRelCm, float3 GridQCm, float T, float4 W, float4 C, float4 G, float3 FoamCol, float3 DeepCol, float UseDeep, float GridWeb)
 {
 	AzrOceanSurf S = AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, 1.0, 1.0, C.w);
-	float4 L = AzrOcean_Grid(GridQCm, G.x, G.y, G.z);
+	float4 L = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z);
 	float3 base = UseDeep > 0.5 ? lerp(DeepCol, FoamCol, S.Foam) : FoamCol;
 	return lerp(base, L.rgb, L.a);
 }
 /** Single Layer Water 的 Opacity：白浪與網格線蓋在水面上的比例（0 = 純水） */
-float AzrOcean_Opacity(float3 PosCm, float3 CamRelCm, float3 GridQCm, float T, float4 W, float4 C, float4 G)
+float AzrOcean_Opacity(float3 PosCm, float3 CamRelCm, float3 GridQCm, float T, float4 W, float4 C, float4 G, float GridWeb)
 {
 	AzrOceanSurf S = AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, 1.0, 1.0, C.w);
-	float g = AzrOcean_Grid(GridQCm, G.x, G.y, G.z).a;
+	float g = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z).a;
 	return saturate(S.Foam + g - S.Foam * g);
 }
-/** 網格線的自發光（夜裡也看得到；材質裡再乘上曝光補償 EyeAdaptationInverse，亮度不隨自動曝光變）。G.w = 亮度 */
-float3 AzrOcean_GridEmissive(float3 GridQCm, float4 G)
+/** 網格線的自發光（夜裡也看得到；材質裡再乘上曝光補償 EyeAdaptationInverse，亮度不隨自動曝光變）。G.w = 亮度（OceanGridBrightness）
+ *   GridWeb ≥ 0.5：網頁畫法，顏色 hex/255 原樣 × 亮度（預設 1＝網頁）；否則第三輪的舊畫法（線性色 × 覆蓋率 × 亮度，另外還進底色與 Opacity） */
+float3 AzrOcean_GridEmissive(float3 GridQCm, float4 G, float GridWeb)
 {
+	if (GridWeb >= 0.5) return AzrOcean_GridWebColor(GridQCm, G.x, G.y, G.z) * max(G.w, 0.0);
 	float4 L = AzrOcean_Grid(GridQCm, G.x, G.y, G.z);
 	return L.rgb * L.a * max(G.w, 0.0);
 }

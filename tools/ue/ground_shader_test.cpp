@@ -4,11 +4,13 @@
 //         網格線在 1 km／10 km 整數倍上、格子中間沒有線、關掉網格就沒有、白浪範圍
 #include "ground_hlsl_shim.h"
 #include "AzrOcean_cpu.h"
+#include "AzrHaze_cpu.h"
 #include <cstdio>
 #include <string>
 float g_ddx = 0, g_fw = 0;
 static int g_fail = 0, g_n = 0;
 static void check(bool ok, const std::string& w) { g_n++; if (!ok) { g_fail++; std::printf("  失敗：%s\n", w.c_str()); } }
+struct Stat2 { double mx = 0; void add(double d) { if (d > mx) mx = d; } };
 
 int main() {
   std::printf("== 5. AzrOcean.ush（當 C++ 編譯）\n");
@@ -88,11 +90,72 @@ int main() {
       AzrOceanSurf S = AzrOcean_Surface(float3(x * 100, y * 100, 0), float3(x * 10, 0, 0), 5.f, 4.f, 263.f, Dir, 15.f, 0.6f, 1.f, 1.f, 1.f);
       if (!(S.Foam >= 0 && S.Foam <= 0.6f) || !(S.Normal.z > 0)) ok = false;
       fmx = std::max(fmx, S.Foam);
-      const float op = AzrOcean_Opacity(float3(x * 100, y * 100, 0), float3(x * 10, 0, 0), float3(x * 100, y * 100, 0), 5.f, float4(4.f, 263.f, Dir, 15.f), float4(0.6f, 1.f, 0.f, 1.f), float4(0.f, 1.f, 10.f, 0.5f));
+      const float op = AzrOcean_Opacity(float3(x * 100, y * 100, 0), float3(x * 10, 0, 0), float3(x * 100, y * 100, 0), 5.f, float4(4.f, 263.f, Dir, 15.f), float4(0.6f, 1.f, 0.f, 1.f), float4(0.f, 1.f, 10.f, 0.5f), 0.f);
       if (std::fabs(op - S.Foam) > 1e-6f) ok = false;
     }
     std::printf("  大浪強風時白浪最大 %.2f\n", fmx);
     check(ok && fmx > 0.05f, "白浪 0～0.6、法線朝上、網格關閉時 Opacity = 白浪");
+  }
+  // 網格的網頁畫法（OceanGridWeb 1）：只走 Emissive、顏色 hex/255 原樣（不轉線性）、亮度 1＝網頁；底色與 Opacity 沒有網格
+  {
+    g_fw = 0.002f;
+    const float4 G(1.f, 1.f, 10.f, 1.f);
+    const float3 qBold(1000000, 555555, 0), qFine(300000, 123456, 0), qMid(350000, 123456, 0);
+    float3 eb = AzrOcean_GridEmissive(qBold, G, 1.f), ef = AzrOcean_GridEmissive(qFine, G, 1.f), em = AzrOcean_GridEmissive(qMid, G, 1.f);
+    float3 eOld = AzrOcean_GridEmissive(qBold, float4(1.f, 1.f, 10.f, 0.5f), 0.f);
+    const float3 pos(100000, 200000, 0), rel(3000, 0, 0);
+    const float4 W(1.f, 263.f, Dir, 7.f), C(0.6f, 1.f, 0.05f, 0.f);      // 白浪 0：只看網格
+    float opWeb = AzrOcean_Opacity(pos, rel, qBold, 1.f, W, C, G, 1.f), opOld = AzrOcean_Opacity(pos, rel, qBold, 1.f, W, C, G, 0.f);
+    float3 bcWeb = AzrOcean_BaseColor(pos, rel, qBold, 1.f, W, C, G, float3(0.8f, 0.84f, 0.88f), float3(0.01f, 0.09f, 0.22f), 0.f, 1.f);
+    std::printf("  網頁畫法網格 Emissive：粗線 %.4f %.4f %.4f、細線 %.4f %.4f %.4f、格子中間 %.4f；舊畫法粗線 %.4f；Opacity 網頁 %.3f／舊 %.3f；底色 %.3f\n",
+      eb.x, eb.y, eb.z, ef.x, ef.y, ef.z, em.x, eOld.x, opWeb, opOld, bcWeb.x);
+    check(std::fabs(eb.x - 0xd8 / 255.f) < 2e-3f && std::fabs(eb.y - 0xe8 / 255.f) < 2e-3f && std::fabs(eb.z - 0xf4 / 255.f) < 2e-3f, "網頁畫法粗線＝#d8e8f4 ÷ 255（不轉線性）");
+    check(std::fabs(ef.x - 0x6f / 255.f) < 2e-3f && std::fabs(ef.z - 0xa8 / 255.f) < 2e-3f, "網頁畫法細線＝#6f8fa8 ÷ 255");
+    check(em.x < 1e-3f && opWeb < 1e-6f && opOld > 0.9f && std::fabs(bcWeb.x - 0.8f) < 1e-6f, "網頁畫法：格子中間沒有線、網格不進 Opacity 與底色（舊畫法照舊進 Opacity）");
+    check(AzrOcean_GridEmissive(qBold, float4(0.f, 1.f, 10.f, 1.f), 1.f).x == 0.f, "網頁畫法：網格關閉就沒有");
+    g_fw = 0;
+  }
+  // 遠景薄霧（AzrHaze.ush，網頁 DIST_HAZE）
+  {
+    const float4 Prm(11.4f, 0.375f, 1.9f, 0.45f), Ray(0.0331f * 0.175287f, 0.0331f * 0.409607f, 0.0331f, 8.f), Mie(0.00444f, 1.2f, 0, 0);
+    // ① 光學厚度：解析積分 vs 數值積分（斜線、水平、往上）
+    double worst = 0;
+    const float cases[4][3] = { { 3048.f, 0.f, 30000.f }, { 300.f, 0.f, 60000.f }, { 9144.f, 500.f, 80000.f }, { 100.f, 2500.f, 12000.f } };
+    for (const auto& c : cases) {
+      float3 od = AzrHaze_OpticalDepth(c[0], c[1], c[2], Ray, Mie);
+      double nr = 0, nm = 0; const int N = 20000;
+      for (int i = 0; i < N; ++i) { double t = (i + 0.5) / N, h = (c[0] + (c[1] - c[0]) * t) * 1e-3; nr += std::exp(-h / 8.0); nm += std::exp(-h / 1.2); }
+      nr *= c[2] * 1e-3 / N; nm *= c[2] * 1e-3 / N;
+      double want = 0.0331 * nr + 0.00444 * nm;
+      worst = std::max(worst, std::fabs(od.z - want) / want);
+    }
+    std::printf("  薄霧光學厚度：解析 vs 數值積分 最大相對差 %.2e\n", worst);
+    check(worst < 1e-4, "薄霧光學厚度＝平面指數大氣的直線積分");
+    // ② 濃度：網頁算式（k 11.4、最多 37.5%）在海平面附近看海面：2 km 約 12%、10 km 約 32%（網頁註解寫的 9%／27% 是較早的數字；這裡照程式碼的算式）
+    float f2 = AzrHaze_Factor(AzrHaze_OpticalDepth(30.f, 0.f, 2000.f, Ray, Mie), Prm), f10 = AzrHaze_Factor(AzrHaze_OpticalDepth(30.f, 0.f, 10000.f, Ray, Mie), Prm);
+    float fInf = AzrHaze_Factor(float3(50, 50, 50), Prm), fOff = AzrHaze_Factor(float3(1, 1, 1), float4(0, 0.375f, 1.9f, 0.45f));
+    std::printf("  薄霧濃度：2 km %.3f、10 km %.3f、很遠 %.4f、關閉 %.3f\n", f2, f10, fInf, fOff);
+    check(std::fabs(f2 - 0.1245f) < 2e-3f && f10 > 0.3f && f10 < 0.34f && std::fabs(fInf - 0.375f) < 1e-4f && fOff == 0.f, "薄霧濃度照網頁算式（2 km 手算 12.45%）、最多 37.5%、k 0 時關閉");
+    // ③ UE 的拆法：(m∘L ＋ E)·T ＋ S ＝ 網頁 mix(R, 目標, F)（R＝L·T＋S 灰色、亮度 ≤ 天空時精確）；有顏色時只看差多少
+    Stat2 sGray, sCol;
+    const float3 sky(0.55f, 0.75f, 1.2f);
+    for (int i = 0; i < 40; ++i) for (int j = 0; j < 5; ++j) {
+      float F = 0.375f * i / 39.f, T = 0.4f + 0.15f * j, Lg = 0.02f + 0.01f * i, Sg = 0.05f * (1 - T) / 0.6f;
+      for (int col = 0; col < 2; ++col) {
+        float3 Lv = col ? float3(Lg * 0.6f, Lg * 1.2f, Lg * 0.5f) : float3(Lg, Lg, Lg), Sv = col ? float3(Sg * 0.7f, Sg, Sg * 1.5f) : float3(Sg, Sg, Sg);
+        float3 R = Lv * T + Sv;
+        float3 web = AzrHaze_WebMix(R, F, sky, Prm);
+        float3 m = AzrHaze_Mul(F, sky, Prm), E = AzrHaze_Add(F, sky, Prm, Sv, T);
+        float3 ue = (m * Lv + E) * T + Sv;
+        float d = std::max(std::fabs(web.x - ue.x), std::max(std::fabs(web.y - ue.y), std::fabs(web.z - ue.z))) / std::max(dot(web, AZR_HAZE_LUM), 1e-6f);
+        (col ? sCol : sGray).add(d);
+      }
+    }
+    std::printf("  薄霧 UE 拆法 vs 網頁原式：灰色場景最大相對差 %.2e；有顏色的場景（綠島、藍色散射光）最大相對差 %.3f（近似：見 AzrHaze.ush ③）\n", sGray.mx, sCol.mx);
+    check(sGray.mx < 1e-5, "薄霧：灰色場景時 UE 拆法和網頁原式相同");
+    check(sCol.mx < 0.25, "薄霧：有顏色的場景（最濃 37.5%、顏色很偏）差在 25% 以內（近似，已回報）");
+    float3 dir = AzrHaze_SkyDir(normalize(float3(0.3f, 0.8f, -0.4f)));
+    check(std::fabs(dir.z - 0.035f / std::sqrt(1 + 0.035f * 0.035f)) < 3e-4f, "薄霧取天空色的方向＝水平方位往上約 2°（網頁 0.035）");
   }
   std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);
   return g_fail ? 1 : 0;

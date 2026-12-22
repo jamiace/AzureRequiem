@@ -64,7 +64,7 @@
 | 平面世界的大氣 | flatWorld.ts 平板大氣（上方向全世界一樣） | flatWorld.ts | 球殼大氣、星球中心每格移到鏡頭正下方 | AzrWeatherDirector.cpp | UE 做不到 | UE 做不到 | 遠方地平線附近的天空顏色會有差 |
 | 光譜與亮度換算 | RGB＋sunRadianceToLuminance、luminanceScale 1/75717 | three-atmosphere:122 | UE RGB | — | UE 做不到 | UE 做不到 | 只影響天空顏色的細節 |
 | 天空亮度不受 sunK 影響 | sunK 只乘場景日光 | WorldView.ts:2339、skyMood.ts | SkyAndAerialPerspectiveLuminanceFactor＝1/sunK | AzrWeatherDirector.cpp:428 | 未搬 | 已搬換算 | 屬性名稱未實測（找不到會警告）；只有 veil／hazy／broken 三種樣貌的 sunK ≠ 1 |
-| 大氣透視強度 | aerial×0.85，只乘場景；雲是完整大氣透視 | src/render/VolumetricSky.ts:644–645 | AerialPerspectiveViewDistanceScale＝aerial×0.85（雲也乘） | AzrWeatherDirector.cpp:421 | UE 做不到 | UE 做不到 | UE 這個倍率雲和場景共用。要選：①1（雲和網頁一樣、遠島更藍灰）②0.238（遠島和網頁一樣、遠雲比網頁清楚），待導演 |
+| 大氣透視強度 | aerial×0.85，只乘場景；雲是完整大氣透視 | src/render/VolumetricSky.ts:644–645、1887；flatWorld.ts:376–379 | `SkyAerialMode`：2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁；雲材質用兩個 Sky Atmosphere Aerial Perspective 節點補 s·d→d 那一段）；1＝模式 A（全畫面 1）；0＝第三輪 | AzrCloud.ush AzrCloud_UE_AerialSeg、AzrWeatherDirector.cpp AerialScaleUE／CloudAerialK、build_weather_content.py | UE 做不到 | 已搬換算 | 第四輪。模式 A 的場景多出來的大氣透視在材質裡扣不回來（要負的 Emissive），所以預設 B。節點能不能用在體積雲材質、UE 是不是「距離 × s 再查表」都未實測；接不上時 B＝0 |
 | 大氣透視距離 | 沒有上限（每像素查表） | three-atmosphere | r.SkyAtmosphere.AerialPerspectiveLUT.Depth 300、DepthResolution 64 | DefaultEngine.ini:41–42 | 未搬 | 已搬換算 | UE 預設 96 km；成本未實測 |
 | 天空每像素算 | 每像素查表 | three-atmosphere sky.glsl | r.SkyAtmosphere.FastSkyLUT 0 | DefaultEngine.ini:44 | 未搬 | 已搬換算 | — |
 | 雲的大氣透視 | 照雲前緣距離 | three-clouds | r.VolumetricCloud.HighQualityAerialPerspective 1 | DefaultEngine.ini:46 | 未搬 | 已搬換算 | 【提案】未實測 |
@@ -79,7 +79,7 @@
 | 霧的相位 | 雲的雙瓣 HG | takram clouds.frag:693 | 體積霧 HG g＝平均餘弦 0.208；高度霧：前向瓣→Directional Inscattering（指數 4.25），後向瓣→各向同性 | AzrWeatherDirector.cpp:450、557–580 | 未搬 | 已搬換算 | UE 高度霧沒有 HG，是近似【提案】 |
 | 霧的入射光 | 日光×相位＋天光/4π×skyLightScale，×0.643 | takram clouds.frag:691–695 | Fog/Directional Inscattering 顏色（照度×係數）、SkyAtmosphereAmbientContributionColorScale＝0.643×K/4 | AzrWebSky.cpp、AzrWeatherDirector.cpp:557–580 | 未搬 | 已搬換算 | 屬性名稱與 UE 天光貢獻的定義未實測 |
 | 霧被雲遮住的部分 | shadowLength：雲影裡的霧沒有日光 | takram clouds.frag:683–693 | （UE 高度霧沒有雲影；體積霧有） | — | UE 做不到 | UE 做不到 | 體積霧範圍（6 km）以外做不到 |
-| 遠景薄霧 DIST_HAZE | k 11.4、max 0.375、sat 1.9、lift 0.45（只畫在場景，往地平線上 2° 天空色靠） | src/render/VolumetricSky.ts:70–80 | （沒有） | — | 未搬 | 未搬 | 要做得寫一個讀天空顏色的後製材質；預覽器只影響網格與地平線。下一輪 |
+| 遠景薄霧 DIST_HAZE | k 11.4×haze/0.4、max 0.375、sat 1.9、lift 0.45（只畫在場景，往地平線上 2° 天空色靠） | src/render/VolumetricSky.ts:57–82、1888 | 海面、島材質（`SkyDistHaze` 開）：光學厚度用平面大氣解析積分、天空色用 Sky Atmosphere View Luminance、拆成「底色×m＋Emissive」 | ue/Shaders/AzrHaze.ush、build_ground_content.py haze_nodes、MPC SkyHaze* | 未搬 | 已搬換算 | 第四輪。近似：有顏色的場景色相差最多約兩成（g++ 測）；海面的水體顏色乘不到 m（Single Layer Water）；兩個大氣節點在 Surface 材質未實測 |
 
 ### 日月
 
@@ -100,7 +100,7 @@
 | 網頁項目 | 網頁值 | 網頁出處 | UE 對應 | UE 出處 | 之前 | 之後 | 說明 |
 |---|---|---|---|---|---|---|---|
 | 場景的天光 | 網頁場景用自己的燈（aerial.sunLight／skyLight 關） | src/render/VolumetricSky.ts:635 | UE 實體天光（SkyLight） | — | UE 做不到 | UE 做不到 | 網頁場景光照不是物理的，UE 只能用物理光 |
-| 天光擷取有沒有雲 | 雲與霧的天光＝沒有雲的大氣照度 | runtime.glsl:394–410 | SkyLightCaptureClouds 關（體積雲不進即時擷取） | AzrWeatherParamTable.h:48、AzrWeatherDirector.cpp:401 | 未搬 | 已搬一樣 | 【提案】陰雨天地面的天光不會被雲擋暗，待導演看 |
+| 天光擷取有沒有雲 | 雲與霧的天光＝沒有雲的大氣照度 | runtime.glsl:394–410 | `SkyLightCaptureClouds` 開（UE 預設，第四輪改回）；雲自己的天光走網頁天光表（CloudSkyIrradiance 1），不受影響 | AzrWeatherParamTable.h、AzrWeatherDirector.cpp、build_weather_content.py | 未搬 | 已搬換算 | 【提案】開＝海面看得到雲的倒影、陰雨天地面被雲擋暗（網頁沒有＝只會更好）。第三輪關掉時海面沒有雲的倒影（實拍） |
 
 ### 曝光與色調
 
@@ -127,7 +127,7 @@
 |---|---|---|---|---|---|---|---|
 | 海水顏色 | waterColor #1d5682（線性 0.0123, 0.0931, 0.2232） | WorldView.ts:671 | OceanDeepR/G/B（Default Lit 退路的底色） | AzrWeatherParamTable.h:140–142 | 未搬 | 已搬一樣 | 之前導演程式寫 (0.01, 0.04, 0.07)【提案】蓋掉腳本的網頁值 |
 | 海面反射與波紋 | three Water：rf0 0.2、反射 0.02＋0.98、uWave 2.2、distortionScale 3.2 | WorldView.ts:671–689 | UE Single Layer Water | README_ocean.md | UE 做不到 | UE 做不到 | 模型不同（預覽器沒有海：黑地面＋網格） |
-| 預覽器網格 | 1 km #6f8fa8、10 km #d8e8f4、黑地面 | CloudView.ts:41 | AzrOcean.ush 網格 | AzrOcean.ush:200–208 | 已搬一樣 | 已搬一樣 | — |
+| 預覽器網格 | 1 km #6f8fa8、10 km #d8e8f4、黑地面；不受光，顏色 hex/255 直接當場景值，之後吃大氣透視、曝光 | CloudView.ts:52–71 | `OceanGridWeb` 1：只走 Emissive（× EyeAdaptationInverse）、顏色 hex/255 原樣、`OceanGridBrightness` 1；不進底色與 Opacity（0＝第三輪舊畫法） | AzrOcean.ush AzrOcean_GridWebColor／GridEmissive、build_ground_content.py | 已搬一樣 | 已搬一樣 | 第四輪。差別：UE 格線下面是海（網頁是黑地面），格線是加在海上 |
 
 ## 換算公式（AzrWebSky.h／AzrCloud.ush）
 
@@ -143,10 +143,10 @@
 1. **雲的自身陰影**：網頁 BSM 雲影圖（128²×3 層、35～70 km 淡出）＋往太陽 4 步；UE 用逐步往太陽取樣。UE 沒有 BSM，背光面的暗度不會逐點一樣。補法：只能在 ROG 並排調 CloudMs*（多重散射）與陰影取樣倍率。
 2. **多重散射**：UE 最多 2 階，網頁 8 階；照引擎實際算式擬合的加權誤差 5%（tools/ue/cloud_ms_fit.py 的 C）。
 3. **時間重建與抖動**：網頁 0.8 倍解析度＋自己的時間濾波（保留 96%、5 個標準差、9 點）；UE 用自己的 Volumetric Render Target 重建。R1 看到的顆粒、方塊馬賽克最可能在這裡；`r.VolumetricRenderTarget.*` 的定義不確定，這一輪沒改，要在 ROG 一個一個試。
-4. **大氣透視倍率雲和場景共用**：網頁只乘場景（aerial×0.85），雲是完整的；UE 一個倍率同時管兩者。要選：①1（雲和網頁一樣）②0.238（遠島和網頁一樣），待導演。
+4. **大氣透視倍率雲和場景共用**：網頁只乘場景（aerial×0.85），雲是完整的；UE 一個倍率同時管兩者。第四輪：`SkyAerialMode` 2（模式 B）在雲材質裡補（見下面「第四輪」），A／B／舊三種都可選，ROG 並排確認。
 5. **米氏相位**（Cornette-Shanks vs HG）、**光譜換算**、**平面大氣 vs 球殼**：太陽附近光暈、地平線天空顏色會有小差。
 6. **霧**：高度霧沒有 HG 相位（用前向 pow 瓣＋各向同性近似）、沒有雲影（網頁 shadowLength）；體積霧範圍（6 km）以內是物理的。
-7. **遠景薄霧 DIST_HAZE**、**樣貌自動輪換**、**月光照雲**、**星星**、**爆炸照雲**：未搬（前兩項影響白天預覽器；後三項只影響夜晚或核彈）。
+7. **遠景薄霧 DIST_HAZE**：第四輪搬到海面、島材質（近似，見 ue/Shaders/AzrHaze.ush）。**樣貌自動輪換**、**月光照雲**、**星星**、**爆炸照雲**：未搬（前兩項影響白天預覽器；後三項只影響夜晚或核彈）。
 8. **雲的天光入射**：網頁用雲所在高度的大氣照度（Bruneton 表）。2026-12-22 第二輪起 UE 預設也用同一張表（附帶的 irradiance.bin；網頁開機時在 GPU 用同一組預設參數重算，兩者是否逐位元相同未驗證），依每一步高度內插；舊做法（SkyLight 擷取點往上取樣）留在 `CloudSkyIrradiance` 0 做 A/B。地面反光的往下透射仍用這一點的消光近似。
 9. **海面**：UE Single Layer Water 和 three Water 是不同的模型，只有退路底色照搬。
 10. **場景光照**：網頁場景用自己的非物理燈；UE 只有物理的日光與天光。
@@ -203,3 +203,21 @@
 - `build_weather_content.py`：雲材質接 Emissive、SkyLight 取樣、`SunGroundIlluminance`；VAO 地面反光與灰階模式關；新建 `M_AzrWebTonemap`；關卡的大氣地面反照率、雲不進天光擷取。
 - `DefaultEngine.ini`：大氣透視表 300 km／64 格、每像素天空、雲的高品質大氣透視【提案】。
 - 測試：`tools/ue/cloud_parity_test.cpp`（Emissive 與網頁算式、AO＝0、PBR Neutral 與網頁機械取出的 `neutralTone`、sRGB）、`tools/ue/weather_params_test.cpp`（AzrWebSky 與新預設）。
+
+## 第四輪（2026-12-22，雲端改程式；UE 全部未實測）
+
+| 項目 | 做法 | 驗證 |
+|---|---|---|
+| O1 空層不取樣 | `CloudSkipEmptyLayers`（預設開）：濃度倍率 0 的層不取樣。亂流位移會用到倍率 0 的層的粗密度（高度比例 < 0.3 那一段），那一段照算；主雲層雲層頂以上照算（雲塔泡泡在高度比例夾 1 時可能還有密度） | g++：7 種天氣 × 5 種高積雲／卷雲量、279 萬點 × 2 條路徑，消光／反照率×消光／Emissive 和舊做法逐位元相同；主材質要算的點少 30.3% |
+| Emissive 校正的光線長度 | 用 UE 雲層元件實際的下界與厚度（MPC CloudLayerBottomKm／CloudLayerHeightKm，含 +300 m 與平面餘裕）與 UE 大氣的星球半徑（新 MPC SkyPlanetRadiusKm），不再用材質三層範圍與寫死的 6,360 km | g++：解析幾何值、元件範圍＝材質範圍時和舊做法相同 |
+| 海面網格 | 網頁畫法（只 Emissive、hex/255、亮度 1），`OceanGridWeb` 0＝舊畫法；舊 MPC 資產的 OceanGridBrightness 0.5 由腳本換成 1（只在還是 0.5 時） | g++：粗／細線顏色＝hex/255、不進 Opacity 與底色 |
+| 遠景薄霧 | 見上表 DIST_HAZE 列 | g++：光學厚度＝數值積分（3.7e-7）、灰色場景 UE 拆法＝網頁原式（3e-7）、有顏色時最多差 20% |
+| 天光擷取包含雲 | 預設改回開 | — |
+| 雲的大氣透視 | 見上表大氣透視強度列（模式 B 預設） | g++：「材質補一段＋UE 套 AP(s·d)」＝AP(d)（同一條視線上的連乘關係，1e-7） |
+| 診斷開關 | `CloudDebugNoiseSwap`（3D 雜訊 pos.xzy）、`CloudDebugWeatherOnly`（只用粗密度 CD.y） | 只編譯；用法見 ue/docs/rog-round4-ab.md |
+| 截圖清單 | 每張可加 `exec`（例如 profilegpu）；params／cvars 原本就可以 | weather_params_test |
+
+第四輪新的 UE 不確定處：Sky Atmosphere Aerial Perspective／View Luminance 兩個節點在 Volume（體積雲）與 Surface 材質能不能用、輸出單位（有沒有預曝光）、View Luminance 的方向輸入腳位名稱；UE 的大氣透視倍率是不是「距離 × s 再查表」（模式 B 的前提）；大氣透視表深度 300 km（DefaultEngine.ini）在模式 B 下遠雲是否被夾住；MPC 改預設值會不會讓材質重新編譯。
+
+
+ROG 要拍的對照組與 GPU 時間量法：`ue/docs/rog-round4-ab.md`。

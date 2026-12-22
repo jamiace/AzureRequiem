@@ -30,6 +30,9 @@
     { "name": "CloudWebAmbient", "default": 1, "note": "雲的天光與地面反光照網頁算（開關）" },
     { "name": "CloudSkyIrradiance", "default": 1, "note": "雲受的天光來源" },
     { "name": "CloudDetailDither", "default": 1, "note": "細節侵蝕分界每像素抖動（開關）" },
+    { "name": "CloudSkipEmptyLayers", "default": 1, "note": "濃度 0 的層不取樣（O1）（開關）" },
+    { "name": "CloudDebugNoiseSwap", "default": 0, "note": "診斷：3D 雜訊換軸（pos.xzy）（開關）" },
+    { "name": "CloudDebugWeatherOnly", "default": 0, "note": "診斷：只用天氣圖粗密度（開關）" },
     { "name": "CloudMsContribution", "default": 0.53, "note": "多重散射：每階貢獻" },
     { "name": "CloudMsOcclusion", "default": 0.386, "note": "多重散射：每階遮蔽" },
     { "name": "CloudMsEccentricity", "default": 0.5, "note": "多重散射：每階相位衰減" },
@@ -76,7 +79,9 @@
     { "name": "CloudFrameIndex", "default": 0, "note": "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）" },
     { "name": "CloudStepM", "default": 24.4, "note": "雲視線每一步的長度（m；光線不超過 CloudStepFullKm 時）＝DistanceToSampleMaxCount ÷ min(96×CloudViewSamples, ViewRaySampleMaxCount)。0＝不校正 Emissive（azr.CloudEmissiveFix 0）" },
     { "name": "CloudStepFullKm", "default": 50, "note": "光線比這個長（km）時步數已到上限、每一步按比例變長（r.VolumetricCloud.DistanceToSampleMaxCount）" },
-    { "name": "CloudTraceMaxKm", "default": 150, "note": "雲視線最長追蹤距離（km）＝CloudTracingMaxKm" }
+    { "name": "CloudTraceMaxKm", "default": 150, "note": "雲視線最長追蹤距離（km）＝CloudTracingMaxKm" },
+    { "name": "SkyPlanetRadiusKm", "default": 6360, "note": "UE 大氣的星球半徑（km，SkyAtmosphere BottomRadius）。雲的 Emissive 校正算光線長度用" },
+    { "name": "CloudAerialK", "default": 0, "note": "雲的大氣透視補足（SkyAerialMode 2）：遠點距離倍率 K＝1 ÷ (aerial×0.85)；0＝不補（模式 0、1）" }
   ],
   "vectors": [
     { "name": "SunDirection", "note": "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）" },
@@ -90,6 +95,9 @@
     { "name": "CloudSkyIrr3", "note": "同上，高度 12 km" },
     { "name": "CloudSkyIrr4", "note": "同上，高度 16 km" },
     { "name": "CloudSkyIrr5", "note": "同上，高度 20 km" },
-    { "name": "CloudSkyIrr6", "note": "同上，高度 24 km" }
+    { "name": "CloudSkyIrr6", "note": "同上，高度 24 km" },
+    { "name": "SkyHazeParams", "note": "遠景薄霧（網頁 DIST_HAZE）：(k＝11.4×haze/0.4（SkyDistHaze 關＝0）, 最大濃度 0.375, 飽和度 1.9, 亮度抬升 0.45)。海面、島材質用（ue/Shaders/AzrHaze.ush）" },
+    { "name": "SkyHazeRayleigh", "note": "遠景薄霧的光學厚度：瑞利散射 (R, G, B，1/km＝SkyRayleighScale × UE 預設顏色 (0.175287, 0.409607, 1))，W＝高度尺度 km（SkyRayleighHeight）" },
+    { "name": "SkyHazeMie", "note": "遠景薄霧的光學厚度：(米氏消光 1/km＝(0.003996＋0.000444)×霾倍率, 高度尺度 km（SkyMieHeight）, 0, 0)，和導演設給 UE 大氣的米氏相同" }
   ]
 }

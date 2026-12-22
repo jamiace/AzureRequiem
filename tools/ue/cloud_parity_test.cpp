@@ -398,6 +398,94 @@ int main(int argc, char** argv) {
     std::printf("\n== 雜訊位移折回 5,000 m／演變時鐘折回 12,500 s：最大差 %.3g（相對 %.3g），不符 %ld 點（有雲 %ld 點）\n", sw.maxAbs, sw.maxRel, sw.mism, n);
     if (sw.mism || n == 0) g_fail++;
   }
+  // O1（2026-12-22 第四輪）：濃度倍率 0 的層（高積雲量／卷雲量 0）不取樣。和「每層都取樣」（SkipEmptyLayers 0）逐點比：
+  //   消光、反照率×消光、Emissive 必須逐位元相同（==），兩條路徑（保守密度讀回、整個重算）都比；另外數一下省了幾點
+  {
+    struct Var { const char* tag; float alto; float cirrus; float density; };
+    const Var VARS[] = { { "原樣", -1, -1, -1 }, { "卷雲 0", -1, 0, -1 }, { "高積雲 0、卷雲 0", 0, 0, -1 }, { "高積雲 0.7、卷雲 0", 0.7f, 0, -1 },
+                         { "高積雲 1.4、卷雲 0、主雲層 0", 1.4f, 0, 0 } };
+    long tot = 0, bad = 0, evalOld = 0, evalNew = 0, upperTop = 0, cdBad = 0;
+    for (const Preset& P0 : PRESETS) for (const Var& V : VARS) {
+      Preset P = P0;
+      if (V.alto >= 0) P.alto = V.alto;
+      if (V.cirrus >= 0) P.cirrus = V.cirrus;
+      if (V.density >= 0) P.density = V.density;
+      setWeb(P);
+      ue::AzrCloudParams A = ueParams(P);
+      A.SkyUp = vec3(0.3f, 0.5f, 0.9f); A.SunGround = vec3(3.0f, 2.7f, 2.6f); A.SkyIrrMode = 1.0f;
+      for (int k = 0; k < 7; ++k) A.SkyE[k] = vec3(1.0f + 0.1f * k, 1.5f, 2.8f);
+      A.StepM = 24.4f; A.LayerBottomKm = 0.15f; A.LayerHeightKm = 18.0f;
+      ue::AzrCloudParams B = A; B.SkipEmptyLayers = 0.0f;
+      ue::AzrCloudLayers L = ue::AzrCloud_Layers(A);
+      for (int j = 0; j <= 20; ++j) for (int i = 0; i <= 20; ++i) for (int k = 0; k <= 180; ++k) {
+        float e = -60000.0f + 6000.0f * i + 371.0f, n = -60000.0f + 6000.0f * j - 233.0f, h = 100.0f * k + 13.0f;
+        int mi = (i + j + k) % 5;
+        for (int path = 0; path < 2; ++path) {
+          vec3 cdA, cdB;
+          ue::AzrCloudUEOut a = ueMedia(A, e, n, h, MIPD[mi], path ? 0.0f : 1.0f, &cdA), b = ueMedia(B, e, n, h, MIPD[mi], path ? 0.0f : 1.0f, &cdB);
+          tot++;
+          bool same = a.Extinction == b.Extinction && a.Albedo * a.Extinction == b.Albedo * b.Extinction &&
+                      a.Emissive.x == b.Emissive.x && a.Emissive.y == b.Emissive.y && a.Emissive.z == b.Emissive.z;
+          if (!same) { if (bad < 5) std::printf("  O1 不同：%s／%s 東 %.0f 北 %.0f 高 %.0f 路徑 %d：消光 %.9g vs %.9g\n", P.name, V.tag, e, n, h, path, a.Extinction, b.Extinction); bad++; }
+          if (path == 0) {
+            if (cdB.x > 0.0f) evalOld++;
+            if (cdA.x > 0.0f) evalNew++;
+            if (cdA.x > 0.0f && !(cdB.x > 0.0f)) cdBad++;      // 新的不能比舊的多算
+            if (h > L.MaxH.x && b.Extinction > 0.0f && L.DensityScale.x > 0.0f && std::max(L.DensityScale.y, L.DensityScale.z) == 0.0f) upperTop++;
+          }
+        }
+      }
+    }
+    std::printf("\n== O1 空層不取樣（%d 種天氣 × %zu 種高積雲／卷雲量，%ld 點×2 條路徑）：和每層都取樣不同 %ld 點；主材質要算的點 %ld → %ld（少 %.1f%%）；"
+                "新的反而多算 %ld 點；主雲層頂以上仍有主雲層密度（雲塔泡泡）的點 %ld %s\n",
+      int(sizeof(PRESETS) / sizeof(PRESETS[0])), sizeof(VARS) / sizeof(VARS[0]), tot / 2, bad, evalOld, evalNew,
+      evalOld ? 100.0 * (evalOld - evalNew) / evalOld : 0.0, cdBad, upperTop, bad == 0 && cdBad == 0 ? "通過" : "不通過");
+    if (bad || cdBad) g_fail++;
+  }
+  // Emissive 校正的光線長度：用 UE 雲層元件實際的範圍（MPC CloudLayerBottomKm／CloudLayerHeightKm）與星球半徑（SkyPlanetRadiusKm）
+  {
+    ue::AzrCloudParams A = ue::AzrCloud_DefaultParams();
+    A.TraceMaxKm = 1000.0f;
+    // 鏡頭在海平面正上方 1 km、往正上方看：光線長度＝雲層頂 − 1 km（與半徑無關）
+    float up = ue::AzrCloud_UE_RayLenKm(A, 0.5f, 20.0f, 1.0f, 1.0f);
+    // 水平看、鏡頭在雲層裡：出上界的距離＝sqrt((R+hi)² − (R+cam)²)，半徑不同結果要跟著變
+    float r1 = ue::AzrCloud_UE_RayLenKm(A, 0.5f, 20.0f, 5.0f, 0.0f);
+    ue::AzrCloudParams B = A; B.PlanetRadiusKm = 3000.0f;
+    float r2 = ue::AzrCloud_UE_RayLenKm(B, 0.5f, 20.0f, 5.0f, 0.0f);
+    double w1 = std::sqrt(std::pow(6360.0 + 20.0, 2) - std::pow(6365.0, 2)), w2 = std::sqrt(std::pow(3020.0, 2) - std::pow(3005.0, 2));
+    // 雲層範圍：有傳 LayerHeightKm 時用它（材質三層範圍是 0.15～15.5 km，元件含餘裕約 0.15～17.6 km）
+    ue::AzrCloudParams C = ue::AzrCloud_DefaultParams(); C.StepM = 24.4f;
+    ue::AzrCloudLayers L = ue::AzrCloud_Layers(C);
+    ue::AzrCloudParams D = C; D.LayerBottomKm = L.MinH.x * 0.001f; D.LayerHeightKm = std::max(L.MaxH.x, std::max(L.MaxH.y, L.MaxH.z)) * 0.001f - D.LayerBottomKm;
+    ue::AzrCloudParams E = C; E.LayerBottomKm = 0.15f; E.LayerHeightKm = 30.0f;
+    vec3 rel(0.0f, 1.0e7f, 1.0e6f);      // 往東 100 km、往上 10 km（仰角約 5.7°：材質範圍約 125 km、元件範圍到追蹤上限 150 km）
+    float fC = ue::AzrCloud_UE_EmissiveFix(C, L, rel, 3000.0f, 0.02f), fD = ue::AzrCloud_UE_EmissiveFix(D, L, rel, 3000.0f, 0.02f), fE = ue::AzrCloud_UE_EmissiveFix(E, L, rel, 3000.0f, 0.02f);
+    bool ok = std::fabs(up - 19.0f) < 1e-3f && std::fabs(r1 - w1) < 0.05 && std::fabs(r2 - w2) < 0.05 && std::fabs(fC - fD) < 1e-6f && fE != fC;
+    std::printf("\n== Emissive 校正的光線長度：往上 %.4f km（應 19）、水平 R＝6360 %.3f（應 %.3f）、R＝3000 %.3f（應 %.3f）；元件範圍＝材質範圍時校正相同 %.6g／%.6g、元件較厚時 %.6g %s\n",
+      up, r1, w1, r2, w2, fC, fD, fE, ok ? "通過" : "不通過");
+    if (!ok) g_fail++;
+  }
+  // 大氣透視補足（模式 B）：UE 先在材質裡乘 T段、加 S段，之後再套 AP(s·d)，合起來要等於 AP(d)（同一條視線上大氣透視可以連乘）
+  {
+    Stat st; long n = 0;
+    for (int c = 0; c < 3; ++c) for (int i = 1; i <= 60; ++i) for (int si = 0; si < 4; ++si) {
+      const double beta[3] = { 0.012, 0.025, 0.06 }, Sinf[3] = { 0.8, 1.1, 1.9 }, sc[4] = { 0.238, 0.357, 0.51, 1.0 };
+      double d = 2.5 * i, s = sc[si];
+      auto AP = [&](double x) { double T = std::exp(-beta[c] * x); return vec4(float(Sinf[c] * (1 - T)), float(Sinf[c] * (1 - T) * 0.9), float(Sinf[c] * (1 - T) * 1.1), float(T)); };
+      vec4 nearA = AP(s * d), farA = AP(d);
+      vec4 seg = ue::AzrCloud_UE_AerialSeg(nearA, farA);
+      const double L0 = 3.7;
+      for (int k = 0; k < 3; ++k) {
+        double Lp = L0 * seg.w + seg[k];
+        double ueFinal = Lp * nearA.w + nearA[k], webFinal = L0 * farA.w + farA[k];
+        st.add(webFinal, ueFinal);
+      }
+      n++;
+    }
+    std::printf("\n== 大氣透視補足（材質補 s·d→d 那一段 ＋ UE 套 AP(s·d)＝AP(d)）：最大差 %.3g（相對 %.3g），不符 %ld（%ld 組）%s\n",
+      st.maxAbs, st.maxRel, st.mism, n, st.mism ? "不通過" : "通過");
+    if (st.mism) g_fail++;
+  }
   // 色調映射：網頁 neutralTone（PBR Neutral，startCompression 0.76）vs UE AzrPost_PbrNeutral，0～64 的亮度、各種顏色
   {
     Stat st; long n = 0;

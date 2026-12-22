@@ -90,6 +90,10 @@ bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
       if (sp.fixedExposure < 0) { err = where + "exposure 要是 \"fixed\" 或 \"auto\""; return false; }
     }
     if (!ReadNumbers(s.Find("params"), sp.params) || !ReadNumbers(s.Find("cvars"), sp.cvars)) { err = where + "params／cvars 要是 {名稱: 數字}"; return false; }
+    if (const json::Value* v = s.Find("exec")) {
+      if (!v->IsArray()) { err = where + "exec 要是字串陣列"; return false; }
+      for (const json::Value& c : v->arr) { if (!c.IsString()) { err = where + "exec 要是字串陣列"; return false; } sp.exec.push_back(c.str); }
+    }
     if (const json::Value* v = s.Find("per_sample_transmittance")) { if (v->IsNumber()) sp.perSampleTransmittance = v->num != 0 ? 1 : 0; }
     if (const json::Value* v = s.Find("seq_frames")) { if (v->IsNumber() && v->num >= 0) sp.seqFrames = static_cast<int>(v->num); }
     if (const json::Value* v = s.Find("seq_speed")) { if (v->IsNumber()) sp.seqSpeed = v->num; }

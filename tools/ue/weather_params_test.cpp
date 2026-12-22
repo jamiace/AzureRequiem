@@ -393,6 +393,13 @@ int main(int argc, char** argv) {
       Ok("shots: list settings", l.outDir == "D:/Azure_Unreal/ue_shots/t" && l.settleFrames == 90 && l.resX == 1920 && l.resY == 1080);
       Ok("shots: per-shot settle & hour default", l.shots[1].settleFrames == 10 && l.shots[1].hour < 0 && l.shots[1].preset.empty());
     }
+    {
+      ShotList e; std::string er;
+      bool okE = ParseShotList(R"([{"pos_ft":[0,0,1000],"exec":["profilegpu","stat unit"],"cvars":{"r.VolumetricFog":0},"params":{"CloudDebugNoiseSwap":1,"SkyAerialMode":1}}])", e, er);
+      Ok("shots: exec / cvars / params parsed", okE && e.shots[0].exec.size() == 2 && e.shots[0].exec[0] == "profilegpu" && e.shots[0].cvars.size() == 1 &&
+         e.shots[0].params.size() == 2 && FindParam(e.shots[0].params[0].first) >= 0 && FindParam(e.shots[0].params[1].first) >= 0, er);
+      Ok("shots: exec must be string array", !ParseShotList(R"([{"pos_ft":[0,0,1000],"exec":[1]}])", e, er));
+    }
     Ok("shots: bare array accepted", ParseShotList(R"([{"pos_ft":[0,0,1000]}])", l, err) && l.shots[0].name == "shot1", err);
     Ok("shots: missing pos rejected", !ParseShotList(R"([{"name":"a"}])", l, err));
     Ok("shots: altitude > 50,000 ft rejected", !ParseShotList(R"([{"pos_ft":[0,0,60000]}])", l, err));

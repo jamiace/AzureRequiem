@@ -24,6 +24,7 @@ OCEAN_MAT = MAT_DIR + "/M_AzrOcean"
 TERRAIN_MAT = MAT_DIR + "/M_AzrIslandTerrain"
 MAP_PATH = "/Game/AzrWeather/Maps/WeatherLab"
 OCEAN_USH = "/Project/AzrWeather/AzrOcean.ush"
+HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 
 # 海面材質會讀的 MPC 參數（缺的才補；預設值說明見 ue/Shaders/README_ocean.md）
 #   前半段是總表 AzrWeatherParamTable.h 已有的（導演程式每格寫入；這裡的預設值照總表），後半段是海面演員每格寫的／海面專用的【提案】
@@ -33,8 +34,13 @@ OCEAN_SCALARS = [
     ("OceanGrid", 1.0), ("OceanGridFineKm", 1.0), ("OceanGridCoarseKm", 10.0), ("CloudWindSpeedMS", 7.0),
     # 海面專用（總表沒有）
     ("OceanTimeSec", 0.0), ("OceanTimeScale", 1.0), ("OceanDisplaceRangeM", 1584.0),
-    ("OceanNormalStrength", 1.0), ("OceanGridBrightness", 0.5), ("OceanPhaseG", 0.3),
+    ("OceanNormalStrength", 1.0), ("OceanGridBrightness", 1.0), ("OceanPhaseG", 0.3),
+    # 2026-12-22 第四輪：網格照網頁畫（只走 Emissive、顏色 hex/255 原樣、亮度 1）；0＝第三輪的舊畫法（進底色與 Opacity、線性色、亮度 0.5）
+    ("OceanGridWeb", 1.0),
 ]
+# 已經建好的 MPC 裡預設值要換新的參數：(名稱, 舊預設, 新預設)。只在目前的預設值還是舊值時才換（導演自己改過的不動）。
+#   build_weather_content.py 先跑、會照這份清單換（它從這個檔讀，見那邊的 _ground_mpc_lists），這裡再檢查一次
+MPC_DEFAULT_MIGRATIONS = [("OceanGridBrightness", 0.5, 1.0)]
 OCEAN_VECTORS = [
     ("OceanDeepColor", (0.012, 0.093, 0.223, 1.0)),            # 網頁版海水色 #1d5682 的線性值（一般材質退路用）
     ("OceanPackWave", (1.0, 60.0, 270.0, 7.0)),                # 演員每格寫：浪高、最長波長、浪的來向、風速
@@ -90,6 +96,16 @@ def ensure_mpc():
     have_s = set(str(p.get_editor_property("parameter_name")) for p in scal)
     have_v = set(str(p.get_editor_property("parameter_name")) for p in vec)
     add_s, add_v = [], []
+    migrated = []
+    for prm in scal:
+        nm = str(prm.get_editor_property("parameter_name"))
+        for mn, old, new in MPC_DEFAULT_MIGRATIONS:
+            if nm == mn and abs(float(prm.get_editor_property("default_value")) - old) < 1e-6:
+                prm.set_editor_property("default_value", float(new))
+                migrated.append(nm)
+    if migrated:
+        setp(mpc, "scalar_parameters", scal)
+        log("MPC 預設值換新：%s" % migrated)
     for n, v in OCEAN_SCALARS:
         if n in have_s:
             continue
@@ -188,6 +204,85 @@ def fresh_material(path):
     return mat
 
 
+# ------------------------------------------------------------------ 遠景薄霧（網頁 DIST_HAZE；ue/Shaders/AzrHaze.ush）
+def haze_nodes(g, wp, cam, camrel):
+    """回傳 (m 節點（float3，乘在底色上）, Emissive 節點（float3，加上去）, 說明)。
+    SkyHazeParams.x（k）＝0（面板 SkyDistHaze 關）時 m＝1、Emissive＝0，和沒有薄霧相同。
+    天空色：UE「Sky Atmosphere View Luminance」節點往 AzrHaze_SkyDir 方向；接不上時退回天光球諧（近似，見 AzrHaze.ush ②）。
+    大氣透視：UE「Sky Atmosphere Aerial Perspective」節點在這一點；接不上時 S＝0、T＝1（Emissive 少了扣掉散射光的那一項）。兩個節點在 Surface 材質能不能用【未實測】"""
+    F1, F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
+    F4 = getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT4", F3)
+    note = []
+    prm, ray, mie = g.param("SkyHazeParams"), g.param("SkyHazeRayleigh"), g.param("SkyHazeMie")
+    sdir = g.custom("薄霧：天空色的方向", "return AzrHaze_SkyDir(normalize(CamRelCm));", [("CamRelCm", camrel)], F3, include=HAZE_USH)
+    sky = None
+    vl_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereViewLuminance", None)
+    if vl_cls is not None:
+        vl = g.node(vl_cls, -1000)
+        ok = False
+        for pin in ("WorldDirection", "World Direction", "Direction"):
+            try:
+                if MEL.connect_material_expressions(sdir, "", vl, pin):
+                    ok = True
+                    break
+            except Exception:
+                pass
+        if ok:
+            sky = vl
+            note.append("天空色＝Sky Atmosphere View Luminance")
+        else:
+            fail("Sky Atmosphere View Luminance 沒有方向輸入：薄霧的天空色改用天光球諧（近似）")
+    else:
+        fail("找不到 MaterialExpressionSkyAtmosphereViewLuminance：薄霧的天空色改用天光球諧（近似）")
+    if sky is None:
+        sky = g.custom("薄霧：天空色（天光球諧退路）",
+                       "float4 N = float4(Dir, 1.0);\n"
+                       "float3 i0 = float3(dot(View.SkyIrradianceEnvironmentMap[0], N), dot(View.SkyIrradianceEnvironmentMap[1], N), dot(View.SkyIrradianceEnvironmentMap[2], N));\n"
+                       "float4 vB = N.xyzz * N.yzzx;\n"
+                       "float3 i1 = float3(dot(View.SkyIrradianceEnvironmentMap[3], vB), dot(View.SkyIrradianceEnvironmentMap[4], vB), dot(View.SkyIrradianceEnvironmentMap[5], vB));\n"
+                       "float3 i2 = View.SkyIrradianceEnvironmentMap[6].xyz * (Dir.x * Dir.x - Dir.y * Dir.y);\n"
+                       "return max(float3(0.0, 0.0, 0.0), i0 + i1 + i2) * View.SkyLightColor.rgb;",
+                       [("Dir", sdir)], F3, include=None)
+        note.append("天空色＝天光球諧（退路）")
+    ap = None
+    ap_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereAerialPerspective", None)
+    if ap_cls is not None:
+        apn = g.node(ap_cls, -1000)
+        try:
+            if MEL.connect_material_expressions(wp, "", apn, "WorldPosition") or MEL.connect_material_expressions(wp, "", apn, "World Position"):
+                ap = apn
+        except Exception:
+            pass
+    if ap is None:
+        fail("Sky Atmosphere Aerial Perspective 節點接不上：薄霧的 Emissive 不扣大氣散射光（S＝0、T＝1）")
+        ap = g.custom("薄霧：沒有大氣透視節點的退路", "return float4(0.0, 0.0, 0.0, 1.0);", [], F4, include=None)
+        note.append("大氣透視＝退路（S 0、T 1）")
+    else:
+        note.append("大氣透視＝Sky Atmosphere Aerial Perspective")
+    ins = [("CamRelCm", camrel), ("CamCm", cam), ("SkyC", sky), ("Prm", prm), ("Ray", ray), ("Mie", mie)]
+    mul = g.custom("薄霧：底色倍率 m", "float4 r = AzrHaze_UE_Mul(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie);\nreturn r.rgb;", ins, F3, include=HAZE_USH)
+    add = g.custom("薄霧：Emissive", "return AzrHaze_UE_Add(CamRelCm, CamCm, SkyC.rgb, Prm, Ray, Mie, Ap);", ins + [("Ap", ap)], F3, include=HAZE_USH)
+    return mul, add, "、".join(note)
+
+
+def mul_node(g, a, b, x=-500):
+    e = g.node(unreal.MaterialExpressionMultiply, x)
+    g.connect(a, "", e, "A")
+    g.connect(b, "", e, "B")
+    return e
+
+
+def add_node(g, a, b, x=-450):
+    e = g.node(unreal.MaterialExpressionAdd, x)
+    g.connect(a, "", e, "A")
+    g.connect(b, "", e, "B")
+    return e
+
+
+def lum_node(g, m):
+    return g.custom("亮度（Rec.709）", "return dot(M, float3(0.2126, 0.7152, 0.0722));", [("M", m)], unreal.CustomMaterialOutputType.CMOT_FLOAT1, include=None)
+
+
 # ------------------------------------------------------------------ 2. 海面材質
 def build_ocean(mpc):
     mat = fresh_material(OCEAN_MAT)
@@ -240,21 +335,28 @@ def build_ocean(mpc):
     rough = g.custom("海面粗糙度", "return AzrOcean_Roughness(PosCm, CamRelCm, T, W, C);", common, F1)
     g.prop(rough, unreal.MaterialProperty.MP_ROUGHNESS)
     use_deep = "0.0" if has_slw else "1.0"
-    base = g.custom("海面表層顏色", "return AzrOcean_BaseColor(PosCm, CamRelCm, GridQCm, T, W, C, G, FoamCol.rgb, DeepCol.rgb, %s);" % use_deep,
-                    common + [("GridQCm", gridq), ("G", G), ("FoamCol", g.param("OceanFoamColor")), ("DeepCol", g.param("OceanDeepColor"))], F3)
-    g.prop(base, unreal.MaterialProperty.MP_BASE_COLOR)
+    gweb = g.param("OceanGridWeb")      # 1＝網格照網頁畫（只走 Emissive、hex/255）；0＝第三輪的舊畫法
+    # 遠景薄霧（網頁 DIST_HAZE）：底色、高光 × m，Emissive（網格）× m，再加薄霧的 Emissive（AzrHaze.ush）。
+    #   Single Layer Water 的水體顏色乘不到 m（近似，見 AzrHaze.ush ④）
+    hz_mul, hz_add, hz_note = haze_nodes(g, wp, cam, camrel)
+    base = g.custom("海面表層顏色", "return AzrOcean_BaseColor(PosCm, CamRelCm, GridQCm, T, W, C, G, FoamCol.rgb, DeepCol.rgb, %s, GridWeb);" % use_deep,
+                    common + [("GridQCm", gridq), ("G", G), ("FoamCol", g.param("OceanFoamColor")), ("DeepCol", g.param("OceanDeepColor")), ("GridWeb", gweb)], F3)
+    g.prop(mul_node(g, base, hz_mul), unreal.MaterialProperty.MP_BASE_COLOR)
     spec = g.node(unreal.MaterialExpressionMultiply, -700)          # 水的 F0 ≈ 0.02 → UE Specular 0.25；× 反光倍率
     g.connect(g.const(0.25), "", spec, "A"); g.connect(g.param("OceanReflection"), "", spec, "B")
-    g.prop(spec, unreal.MaterialProperty.MP_SPECULAR)
-    emis = g.custom("網格自發光", "return AzrOcean_GridEmissive(GridQCm, G);", [("GridQCm", gridq), ("G", G)], F3)
+    g.prop(mul_node(g, spec, lum_node(g, hz_mul)), unreal.MaterialProperty.MP_SPECULAR)
+    emis = g.custom("網格自發光", "return AzrOcean_GridEmissive(GridQCm, G, GridWeb);", [("GridQCm", gridq), ("G", G), ("GridWeb", gweb)], F3)
     emis_out = emis
-    if hasattr(unreal, "MaterialExpressionEyeAdaptationInverse"):    # 亮度不隨自動曝光變（UE5 的 EyeAdaptationInverse 節點）
+    if hasattr(unreal, "MaterialExpressionEyeAdaptationInverse"):    # 亮度不隨自動曝光變（UE5 的 EyeAdaptationInverse 節點）＝網頁「場景值」（網頁場景 ×1/曝光再 ×曝光）
         ea = g.node(unreal.MaterialExpressionEyeAdaptationInverse, -400)
         if g.connect(emis, "", ea, ["LightValueInput", "Light Value", "LightValue"]):
             emis_out = ea
-    g.prop(emis_out, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    else:
+        fail("找不到 EyeAdaptationInverse 節點：網格的亮度會跟著曝光變（和網頁不同）")
+    g.prop(add_node(g, mul_node(g, emis_out, hz_mul), hz_add), unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    log("海面薄霧：" + hz_note)
     if has_slw:
-        op = g.custom("白浪與網格覆蓋率", "return AzrOcean_Opacity(PosCm, CamRelCm, GridQCm, T, W, C, G);", common + [("GridQCm", gridq), ("G", G)], F1)
+        op = g.custom("白浪與網格覆蓋率", "return AzrOcean_Opacity(PosCm, CamRelCm, GridQCm, T, W, C, G, GridWeb);", common + [("GridQCm", gridq), ("G", G), ("GridWeb", gweb)], F1)
         g.prop(op, unreal.MaterialProperty.MP_OPACITY)
         out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
         g.connect(g.param("OceanScattering", True), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
@@ -272,20 +374,33 @@ def build_ocean(mpc):
 
 
 # ------------------------------------------------------------------ 3. 島嶼地形材質
-def build_terrain():
+def build_terrain(mpc):
     mat = fresh_material(TERRAIN_MAT)
     if mat is None:
         return None
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
-    g = Graph(mat, None)
+    g = Graph(mat, mpc)
     vc = g.node(unreal.MaterialExpressionVertexColor, -1400)
     lin = g.custom("頂點色 sRGB → 線性",
                    "float3 c = saturate(Col.rgb); float3 lo = c / 12.92; float3 hi = pow((c + 0.055) / 1.055, 2.4); return lerp(hi, lo, step(c, 0.04045));",
                    [("Col", vc)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=None)
-    g.prop(lin, unreal.MaterialProperty.MP_BASE_COLOR)
+    # 遠景薄霧（網頁 DIST_HAZE，AzrHaze.ush）：底色、高光 × m，Emissive＝薄霧加上去的那一份。MPC 沒有時（mpc 是 None）不接
+    if mpc is not None:
+        wp = g.node(unreal.MaterialExpressionWorldPosition, -1800)
+        cam = g.node(unreal.MaterialExpressionCameraPositionWS, -1800)
+        camrel = g.node(unreal.MaterialExpressionSubtract, -1600)
+        g.connect(wp, "", camrel, "A"); g.connect(cam, "", camrel, "B")
+        hz_mul, hz_add, hz_note = haze_nodes(g, wp, cam, camrel)
+        g.prop(mul_node(g, lin, hz_mul), unreal.MaterialProperty.MP_BASE_COLOR)
+        g.prop(mul_node(g, g.const(0.35), lum_node(g, hz_mul)), unreal.MaterialProperty.MP_SPECULAR)      # 【提案】0.35
+        g.prop(hz_add, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        log("島薄霧：" + hz_note)
+    else:
+        fail("沒有 MPC：島材質沒有遠景薄霧")
+        g.prop(lin, unreal.MaterialProperty.MP_BASE_COLOR)
+        g.prop(g.const(0.35), unreal.MaterialProperty.MP_SPECULAR)      # 【提案】
     g.prop(g.const(0.92), unreal.MaterialProperty.MP_ROUGHNESS)     # 【提案】
-    g.prop(g.const(0.35), unreal.MaterialProperty.MP_SPECULAR)      # 【提案】
     MEL.layout_material_expressions(mat)
     for err in (MEL.recompile_material(mat) or []):
         fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
@@ -342,7 +457,7 @@ def main():
     if mpc is None:
         return
     ocean = build_ocean(mpc)
-    terrain = build_terrain()
+    terrain = build_terrain(mpc)
     place_actors(ocean, terrain, mpc)
     log("完成")
 

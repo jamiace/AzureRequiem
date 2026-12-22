@@ -129,7 +129,7 @@ void AAzrOceanActor::PushParams(float DeltaSeconds)
 	const float GridOn = GetScalar(NGrid, 1.f);
 	const float FineKm = GetScalar(NFine, 1.f);
 	const float CoarseKm = GetScalar(NCoarse, 10.f);
-	const float GridBright = GetScalar(NGridBright, 0.5f);
+	const float GridBright = GetScalar(NGridBright, 1.f);      // 網頁畫法的亮度 1（2026-12-22 第四輪；舊畫法是 0.5）
 	const float TimeScale = GetScalar(NTimeScale, 1.f);
 
 	// 以 4 小時折回（azr::ground::kOceanTimeWrapSec【提案】）：寫進 MPC 的 float 精度不隨時間變差；折回那一格浪的樣子會換一次（浪沒有真週期）

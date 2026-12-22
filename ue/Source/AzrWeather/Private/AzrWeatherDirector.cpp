@@ -48,6 +48,9 @@ const FName NameMoonDirection(AzrMpcName::MoonDirection);
 const FName NameCloudWindDirection(AzrMpcName::CloudWindDirection);
 const FName NameOceanDeepColor(AzrMpcName::OceanDeepColor);
 const FName NameSunGroundIlluminance(AzrMpcName::SunGroundIlluminance);
+const FName NameSkyHazeParams(AzrMpcName::SkyHazeParams);
+const FName NameSkyHazeRayleigh(AzrMpcName::SkyHazeRayleigh);
+const FName NameSkyHazeMie(AzrMpcName::SkyHazeMie);
 const FName NameCloudSkyIrr[azrw::kWebSkyIrrRows] = {FName(AzrMpcName::CloudSkyIrr0), FName(AzrMpcName::CloudSkyIrr1), FName(AzrMpcName::CloudSkyIrr2),
                                                      FName(AzrMpcName::CloudSkyIrr3), FName(AzrMpcName::CloudSkyIrr4), FName(AzrMpcName::CloudSkyIrr5),
                                                      FName(AzrMpcName::CloudSkyIrr6)};
@@ -55,6 +58,12 @@ static_assert(azrw::kWebSkyIrrRows == 7, "CloudSkyIrr0～6 的名稱要跟著改
 /** 網頁 aerial → UE AerialPerspectiveViewDistanceScale：網頁 aerialGain＝aerial×0.85，radiance×mix(1, T, g)＋inscatter×g；
  *  UE 是把距離乘 s（T^s、inscatter 約 ×s），兩者在光學深度小時一階相同（1 − gτ ＝ 1 − sτ）→ s＝aerial×0.85【提案，要並排校正】 */
 constexpr double kWebAerialToUE = 0.85;
+/** UE 實際用的 AerialPerspectiveViewDistanceScale：SkyAerialMode 1（模式 A）＝1（雲照網頁吃整份）；0、2＝網頁場景的 aerial×0.85 */
+double AerialScaleUE(const azrw::Params& A) { return A.I(P::SkyAerialMode) == 1 ? 1.0 : A[P::SkyAerial] * kWebAerialToUE; }
+/** 雲材質的大氣透視補足（模式 B）：遠點距離倍率 K＝1/s；不補時 0（AzrCloud.ush AzrCloud_UE_AerialSeg） */
+double CloudAerialK(const azrw::Params& A) { return A.I(P::SkyAerialMode) == 2 ? 1.0 / FMath::Max(AerialScaleUE(A), 1e-3) : 0.0; }
+/** 霧照網頁算時 UE 大氣的米氏固定在網頁值（1）；關掉時 ×haze/0.4（和 ApplyToScene 的大氣那段相同） */
+double MieHazeFactor(const azrw::Params& A) { return A.B(P::FogFromWebHaze) ? 1.0 : A[P::SkyHaze] / 0.4; }
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
 
@@ -408,7 +417,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 
 	// ---- 天光
 	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity]));
-	// 天光擷取要不要包含雲：網頁雲與霧的天光是沒有雲的大氣照度 → 預設不含（雲的 Emissive 天光也從這個天光取樣，見 AzrCloud.ush）
+	// 天光擷取要不要包含雲（2026-12-22 第四輪：預設改回開＝UE 預設）：雲的天光走網頁天光表（CloudSkyIrradiance 1），不受這個開關影響；
+	//   開＝海面、地面的天光與反射有雲（雲的倒影）。CloudSkyIrradiance 0（UE 天光）時雲的 Emissive 天光才會讀到含雲的天光（見 AzrCloud.ush）
 	if (CloudComp && Changed({P::SkyLightCaptureClouds}))
 	{
 		if (SetBoolByName(CloudComp, TEXT("bVisibleInRealTimeSkyCaptures"), A.B(P::SkyLightCaptureClouds))) CloudComp->MarkRenderStateDirty();
@@ -417,11 +427,11 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 大氣
 	if (SkyComp && Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
 	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
-	                        P::FogFromWebHaze}))
+	                        P::FogFromWebHaze, P::SkyAerialMode}))
 	{
 		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
 		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）
-		const double Haze = A.B(P::FogFromWebHaze) ? 1.0 : A[P::SkyHaze] / 0.4;
+		const double Haze = MieHazeFactor(A);
 		SkyComp->SetRayleighScatteringScale(F(A[P::SkyRayleighScale]));
 		SkyComp->SetRayleighExponentialDistribution(F(A[P::SkyRayleighHeight]));
 		SkyComp->SetMieScatteringScale(F(0.003996 * Haze));
@@ -431,7 +441,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SkyComp->SetOtherAbsorptionScale(F(A[P::SkyOzone]));
 		SkyComp->SetAtmosphereHeight(F(A[P::SkyAtmosphereHeight]));
 		SkyComp->SetMultiScatteringFactor(F(A[P::SkyMultiScatter]));
-		SkyComp->SetAerialPespectiveViewDistanceScale(F(A[P::SkyAerial] * kWebAerialToUE));      // UE 的函式名就是拼成 Pespective
+		SkyComp->SetAerialPespectiveViewDistanceScale(F(AerialScaleUE(A)));      // UE 的函式名就是拼成 Pespective；模式見 SkyAerialMode
 		SkyComp->SetHeightFogContribution(F(A[P::SkyHeightFogContribution]));
 		// 網頁 three-atmosphere ground_albedo 0.1（UE 預設約 0.4）；FColor 是 sRGB
 		const float Ga = F(A[P::SkyGroundAlbedo]);
@@ -650,8 +660,9 @@ void AAzrWeatherDirector::PushMPC()
 	const double StepM = CVarAzrCloudEmissiveFix.GetValueOnGameThread() != 0 ? StepFullKm * 1000.0 / Steps : 0.0;
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
-	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, A[P::CloudTracingMaxKm]};
-	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 19, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
+	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, A[P::CloudTracingMaxKm],
+	                          GetPlanetRadiusKm(), CloudAerialK(A)};
+	static_assert(sizeof(Derived) / sizeof(Derived[0]) == 21, "AZR_MPC_DERIVED_SCALARS 改了要同步這裡（順序也要一樣）");
 	for (double D : Derived) Values.Add(F(D));
 	check(Values.Num() == ScalarNames.Num());
 	for (int32 I = 0; I < ScalarNames.Num(); I++)
@@ -676,6 +687,11 @@ void AAzrWeatherDirector::PushMPC()
 		{NameCloudWindDirection, FLinearColor(F(FMath::Cos(To)), F(FMath::Sin(To)), F(A[P::CloudWindKt] * 0.514444), 0.f)},
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},
 		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f)},
+		// 遠景薄霧（網頁 DIST_HAZE，海面與島材質；ue/Shaders/AzrHaze.ush）：k＝11.4×haze/0.4（VolumetricSky.ts:1888），關掉＝0。
+		//   光學厚度用和 UE 大氣相同的係數（瑞利顏色是 UE 預設 (0.175287, 0.409607, 1)，這裡沒有改它；米氏同 ApplyToScene）
+		{NameSkyHazeParams, FLinearColor(A.B(P::SkyDistHaze) ? F(11.4 * A[P::SkyHaze] / 0.4) : 0.f, 0.375f, 1.9f, 0.45f)},
+		{NameSkyHazeRayleigh, FLinearColor(F(A[P::SkyRayleighScale] * 0.175287), F(A[P::SkyRayleighScale] * 0.409607), F(A[P::SkyRayleighScale]), F(A[P::SkyRayleighHeight]))},
+		{NameSkyHazeMie, FLinearColor(F((0.003996 + 0.000444) * MieHazeFactor(A)), F(A[P::SkyMieHeight]), 0.f, 0.f)},
 	};
 	auto SetVec = [&](const FName& Name, const FLinearColor& Value)
 	{

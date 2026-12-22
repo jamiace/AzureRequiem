@@ -28,7 +28,9 @@
   X(CloudFrameIndex, 0, "格數 0～63（導演程式每格 +1、以 64 折回；雲的細節侵蝕每像素抖動換花樣用）") \
   X(CloudStepM, 24.4, "雲視線每一步的長度（m；光線不超過 CloudStepFullKm 時）＝DistanceToSampleMaxCount ÷ min(96×CloudViewSamples, ViewRaySampleMaxCount)。0＝不校正 Emissive（azr.CloudEmissiveFix 0）") \
   X(CloudStepFullKm, 50, "光線比這個長（km）時步數已到上限、每一步按比例變長（r.VolumetricCloud.DistanceToSampleMaxCount）") \
-  X(CloudTraceMaxKm, 150, "雲視線最長追蹤距離（km）＝CloudTracingMaxKm")
+  X(CloudTraceMaxKm, 150, "雲視線最長追蹤距離（km）＝CloudTracingMaxKm") \
+  X(SkyPlanetRadiusKm, 6360, "UE 大氣的星球半徑（km，SkyAtmosphere BottomRadius）。雲的 Emissive 校正算光線長度用") \
+  X(CloudAerialK, 0, "雲的大氣透視補足（SkyAerialMode 2）：遠點距離倍率 K＝1 ÷ (aerial×0.85)；0＝不補（模式 0、1）")
 /** 向量：X(名稱, "說明") */
 #define AZR_MPC_VECTORS(X) \
   X(SunDirection, "指向太陽的單位向量 (X 北, Y 東, Z 上)，W＝仰角（度）") \
@@ -42,7 +44,10 @@
   X(CloudSkyIrr3, "同上，高度 12 km") \
   X(CloudSkyIrr4, "同上，高度 16 km") \
   X(CloudSkyIrr5, "同上，高度 20 km") \
-  X(CloudSkyIrr6, "同上，高度 24 km")
+  X(CloudSkyIrr6, "同上，高度 24 km") \
+  X(SkyHazeParams, "遠景薄霧（網頁 DIST_HAZE）：(k＝11.4×haze/0.4（SkyDistHaze 關＝0）, 最大濃度 0.375, 飽和度 1.9, 亮度抬升 0.45)。海面、島材質用（ue/Shaders/AzrHaze.ush）") \
+  X(SkyHazeRayleigh, "遠景薄霧的光學厚度：瑞利散射 (R, G, B，1/km＝SkyRayleighScale × UE 預設顏色 (0.175287, 0.409607, 1))，W＝高度尺度 km（SkyRayleighHeight）") \
+  X(SkyHazeMie, "遠景薄霧的光學厚度：(米氏消光 1/km＝(0.003996＋0.000444)×霾倍率, 高度尺度 km（SkyMieHeight）, 0, 0)，和導演設給 UE 大氣的米氏相同")
 // clang-format on
 
 namespace azrw {

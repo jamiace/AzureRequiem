@@ -1,4 +1,4 @@
-// 讓 ue/Shaders/AzrOcean.ush 能用 g++ 編譯、測試的最小 HLSL 替身（float2/3/4、常用內建函式）。
+// 讓 ue/Shaders/AzrOcean.ush、AzrHaze.ush 能用 g++ 編譯、測試的最小 HLSL 替身（float2/3/4、常用內建函式）。
 //   tools/ue/ground_run.sh 先把 .ush 的 swizzle 改寫成函式呼叫（.xy → .xy()、.rgb → .xyz()、.a → .w），再 include 這個檔之後 include 它。
 //   ddx／ddy 回傳 (g_ddx, 0)／(0, g_ddx)（一個像素跨過的公尺數；0 = 沒有頻寬限制），fwidth 回傳 (g_fw, g_fw)（測試自己設）。不是真的 GPU 編譯：HLSL 專屬的錯誤要到 ROG 才看得到。
 #pragma once
@@ -42,6 +42,9 @@ inline float2& operator+=(float2& a, float2 b) { a.x += b.x; a.y += b.y; return 
 F1(frac, v - std::floor(v)) F1(saturate, std::min(1.f, std::max(0.f, v)))
 using std::sin; using std::cos; using std::sqrt; using std::floor; using std::abs; using std::pow;
 inline float2 floor(float2 v) { return float2(std::floor(v.x), std::floor(v.y)); }
+using std::exp; using std::log;
+inline float3 exp(float3 v) { return float3(std::exp(v.x), std::exp(v.y), std::exp(v.z)); }
+inline float3 max(float3 a, float3 b) { return float3(a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z); }
 inline float2 abs(float2 v) { return float2(std::fabs(v.x), std::fabs(v.y)); }
 inline float max(float a, float b) { return a > b ? a : b; } inline float min(float a, float b) { return a < b ? a : b; }
 inline float2 max(float2 a, float2 b) { return float2(max(a.x, b.x), max(a.y, b.y)); } inline float2 min(float2 a, float2 b) { return float2(min(a.x, b.x), min(a.y, b.y)); }

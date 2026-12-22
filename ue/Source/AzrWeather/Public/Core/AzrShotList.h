@@ -20,6 +20,7 @@
 //       "settle_frames": 200,                     // 選填：這張自己的等待格數
 //       "params": { "CloudMsContribution": 0.5 },  // 選填：這張另外改的天氣參數（識別名；下一張自動還原）—— 對照實驗用
 //       "cvars": { "r.VolumetricRenderTarget.Mode": 3 }, // 選填：這張另外改的主控台變數（下一張自動還原）
+//       "exec": ["profilegpu"],                    // 選填：穩定之後、拍之前執行一次的主控台指令（顯示卡分項時間：profilegpu 寫進記錄檔；stat gpu 會畫在畫面上，拍 A/B 時不要用）
 //       "per_sample_transmittance": 0,            // 選填：雲逐點大氣透射開／關（預設開）
 //       "seq_frames": 180,                        // 選填：靜態圖之後連續存幾格 JPG（<名>_seq/；搭配 -UseFixedTimeStep -FPS=60）
 //       "seq_speed": 200 }                        // 選填：連續存圖時往視線方向前進的速度（m/s，預設 0＝不動）
@@ -46,6 +47,7 @@ struct ShotSpec {
   int fixedExposure = -1;            // < 0：用清單的；1 固定 EV100、0 面板設定
   std::vector<std::pair<std::string, double>> params;   // 這張另外改的天氣參數（下一張還原）
   std::vector<std::pair<std::string, double>> cvars;    // 這張另外改的主控台變數（下一張還原）
+  std::vector<std::string> exec;                       // 穩定之後、拍之前執行一次的主控台指令
   int perSampleTransmittance = -1;   // < 0：預設（開）
   int seqFrames = 0;                 // 靜態圖之後連續存幾格
   double seqSpeed = 0;               // 連續存圖時前進的速度（m/s）

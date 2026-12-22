@@ -79,6 +79,13 @@ struct AzrCloudParams
 	float SkyIrrMode;                               // CloudSkyIrradiance：0＝SkyUp（UE 天光，每一步一樣）；1＝網頁天光表依每一步的高度內插（網頁 accurateSunSkyLight）；2＝takram 省略版（雲層底、頂兩點內插）
 	float StepM, StepFullKm, TraceMaxKm, MsOcclusion;   // Emissive 校正用：視線每步長度（m，0＝不校正）、步數到上限的光線長度（km）、最長追蹤（km）、多重散射每階遮蔽
 	float3 SkyE[7];                                 // 網頁天光表在高度 0、4、8…24 km 的水平面天光照度（lux；MPC 向量 CloudSkyIrr0～6，導演程式用 azrw::WebSkyIrradianceLux 算）
+	float LayerBottomKm, LayerHeightKm, PlanetRadiusKm;  // Emissive 校正用：UE 雲層元件實際的下界與厚度（km，含平面餘裕；MPC CloudLayerBottomKm／CloudLayerHeightKm）、
+	                                                //   UE 大氣的星球半徑（km；MPC SkyPlanetRadiusKm）。LayerHeightKm ≤ 0 時退回材質自己的三層範圍（舊做法）
+	float SkipEmptyLayers;                          // 1＝濃度倍率為 0 的層（高積雲量／卷雲量 0）不取樣（O1，結果逐位元相同，見 AzrCloud_LayerOn）；0＝舊做法（每層都取樣）【提案】預設 1
+	float DebugNoiseSwap;                           // 診斷：1＝3D 雜訊座標換軸（pos.xzy：東、上、北），查直條紋是不是跟著雜訊的軸（MPC CloudDebugNoiseSwap，預設 0）
+	float DebugWeatherOnly;                         // 診斷：1＝消光只用主雲層的粗密度（保守密度讀回的 CD.y，不乘 3D 雜訊），查直條紋是不是天氣圖造成的（MPC CloudDebugWeatherOnly，預設 0）
+	float AerialExtra;                              // 1＝大氣透視補足（模式 B，見 AzrCloud_UE_AerialSeg）；0＝不補
+	float4 ApNear, ApFar;                           // UE 大氣透視節點在這一點、在「鏡頭＋相對位置×K」的值（rgb 散射光、a 透射）
 };
 
 // 網頁版雲型 v2 晴天（積雲晴天）的值與所有常數
@@ -107,6 +114,9 @@ AzrCloudParams AzrCloud_DefaultParams()
 	P.SkyIrrMode = 0.0;
 	P.StepM = 0.0; P.StepFullKm = 50.0; P.TraceMaxKm = 150.0; P.MsOcclusion = 0.4;
 	for (int k = 0; k < 7; k++) P.SkyE[k] = float3(0.0, 0.0, 0.0);
+	P.LayerBottomKm = 0.0; P.LayerHeightKm = 0.0; P.PlanetRadiusKm = 6360.0;
+	P.SkipEmptyLayers = 1.0; P.DebugNoiseSwap = 0.0; P.DebugWeatherOnly = 0.0;
+	P.AerialExtra = 0.0; P.ApNear = float4(0.0, 0.0, 0.0, 1.0); P.ApFar = float4(0.0, 0.0, 0.0, 1.0);
 	return P;
 }
 
@@ -203,6 +213,25 @@ float2 AzrCloud_Uv(AzrCloudParams P, float east, float north)
 bool AzrCloud_InsideAnyLayer(AzrCloudLayers L, float h)
 {
 	return (h >= L.MinH.x && h <= L.MaxH.x) || (h >= L.MinH.y && h <= L.MaxH.y) || (h >= L.MinH.z && h <= L.MaxH.z);
+}
+
+// O1（2026-12-22 第四輪）：濃度倍率為 0 的層（高積雲量、卷雲量 0；主雲層 CloudDensity 0）不取樣。最後的消光、反照率、Emissive 和每層都取樣時逐位元相同
+//   （tools/ue/cloud_parity_test 的 O1 段落逐點比 ==）。理由：
+//   ① 倍率 0 的層，最後的密度＝saturate(粗密度 × 0 × 剖面)＝0；
+//   ② 但它的粗密度會經過亂流位移（takram：turbulence × dot(粗密度, remap(各層高度比例, 0.3, 0))）影響主雲層的 3D 雜訊取樣位置，
+//      所以只有在「這一層的亂流權重也是 0」（高度比例 ≥ 0.3）時才能不算（AzrCloud_UE_Media 的高積雲／卷雲重算）；
+//   ③ 主雲層的高度比例在雲層頂以上夾在 1，雲塔泡泡可能在雲層頂還有密度 → 主雲層倍率不為 0 時，雲層頂以上的高積雲／卷雲範圍照舊要取樣；
+//   ④ 保守密度：只看倍率不為 0 的層；它們的粗密度都是 0 時最後一定是 0（3D 雜訊的 remap 把 0 留在 0），可以跳過。
+float3 AzrCloud_LayerOn(AzrCloudParams P, AzrCloudLayers L)
+{
+	if (P.SkipEmptyLayers < 0.5) return float3(1.0, 1.0, 1.0);
+	return float3(L.DensityScale.x > 0.0 ? 1.0 : 0.0, L.DensityScale.y > 0.0 ? 1.0 : 0.0, L.DensityScale.z > 0.0 ? 1.0 : 0.0);
+}
+bool AzrCloud_InsideActiveLayer(AzrCloudParams P, AzrCloudLayers L, float h)
+{
+	float3 on = AzrCloud_LayerOn(P, L);
+	bool inX = h >= L.MinH.x && h <= L.MaxH.x, inY = h >= L.MinH.y && h <= L.MaxH.y, inZ = h >= L.MinH.z && h <= L.MaxH.z;
+	return (inX && on.x > 0.5) || (inY && on.y > 0.5) || (inZ && on.z > 0.5) || (on.x > 0.5 && h > L.MaxH.x && (inY || inZ));
 }
 
 // takram sampleWeather 開頭：天氣圖用兩個取樣依約 600 km 一塊的雜訊混合（第 41.27 版，打散重複），再依各層的指數取 pow
@@ -483,12 +512,15 @@ float3 AzrCloud_UE_ConservativeDensity(AzrCloudParams P, float3 RelCm, float3 Ca
 {
 	AzrCloudLayers L = AzrCloud_Layers(P);
 	float3 m = AzrCloud_WorldM(CamCm + RelCm);
-	if (!AzrCloud_InsideAnyLayer(L, m.z)) return float3(0.0, 0.0, 0.0);
+	if (!AzrCloud_InsideActiveLayer(P, L, m.z)) return float3(0.0, 0.0, 0.0);
 	float mip = AzrCloud_MipLevel(P, length(RelCm) * 0.01);
 	AzrCloudWeather W = AzrCloud_SampleWeather(P, L, Weather, WeatherSampler, AzrCloud_Uv(P, m.x, m.y), m.z, mip);
 	float dMax = max(W.Density.x, max(W.Density.y, W.Density.z));
 	// 沒雲時三個分量都是 0（UE 若用 any(> 0) 判斷要不要算主材質，y、z 不為 0 會讓沒雲的地方也算）
 	if (!(dMax > AZR_MIN_DENSITY)) return float3(0.0, 0.0, 0.0);
+	// O1：倍率不為 0 的層粗密度都是 0 → 最後的消光一定是 0，不算主材質（門檻仍照網頁用全部層的 dMax，結果逐位元相同，見 AzrCloud_LayerOn）
+	float3 on = AzrCloud_LayerOn(P, L);
+	if (!(max(W.Density.x * on.x, max(W.Density.y * on.y, W.Density.z * on.z)) > 0.0)) return float3(0.0, 0.0, 0.0);
 	return float3(max(dMax, 1e-6), W.Density.x, W.CloudHF);
 }
 
@@ -498,7 +530,8 @@ struct AzrCloudUEOut
 	float Extinction;   // 消光（接 Extinction；1/m × ExtinctionScale）
 	float Albedo;       // 反照率（接 Albedo）：散射 ÷ 消光 × powder（網頁 radiance *= 1 − powderScale·exp(−消光·powderExponent)）
 	float AO;           // 天光遮蔽（接 Ambient Occlusion）：WebAmbient＝1 時 0（UE 內建天光關掉，改走 Emissive）；0 時 saturate(SkyLightK × skyGradient)，網頁 skyGradient＝dot(hf×0.5＋0.5, 各層權重)
-	float3 Emissive;    // 網頁的天光＋地面反光（接 Emissive Color）：消光 × 反照率 × 入射亮度（WebAmbient＝0 時 0）
+	float3 Emissive;    // 網頁的天光＋地面反光（接 Emissive Color）：消光 × 反照率 × 入射亮度（WebAmbient＝0 時 0）；大氣透視補足（模式 B）的散射光也加在這裡
+	float3 AlbedoRGB;   // 接 Albedo（Base Color）的彩色版：Albedo × 大氣透視補足的透射（模式 B，見 AzrCloud_UE_AerialSeg）；沒有補足時三個分量都等於 Albedo
 };
 
 // 單次散射反照率＝散射 ÷ 消光 × powder。extinctionPerM＝網頁 media.extinction（1/m，乘 ExtinctionScale 之前）
@@ -563,10 +596,11 @@ float3 AzrCloud_UE_WebAmbient(AzrCloudParams P, AzrCloudLayers L, float3 hf, flo
 	return radiance;
 }
 
-// 視線在雲層裡會走多長（km）：和 VolumetricCloud.usf 一樣，從進雲層（或鏡頭）到出雲層，最長 TraceMaxKm。地球半徑 6,360 km
+// 視線在雲層裡會走多長（km）：和 VolumetricCloud.usf 一樣，從進雲層（或鏡頭）到出雲層，最長 TraceMaxKm。
+//   星球半徑＝UE 大氣的 BottomRadius（P.PlanetRadiusKm；導演把星球頂端放在鏡頭正下方的海平面，所以鏡頭高度＝世界 Z）
 float AzrCloud_UE_RayLenKm(AzrCloudParams P, float loKm, float hiKm, float camKm, float mu)
 {
-	const float R = 6360.0;
+	const float R = max(P.PlanetRadiusKm, 1.0);
 	float r = R + camKm, b = r * mu;
 	float dHi = b * b - (camKm - hiKm) * (camKm + hiKm + 2.0 * R);
 	if (dHi <= 0.0) return P.TraceMaxKm;
@@ -587,12 +621,31 @@ float AzrCloud_UE_RayLenKm(AzrCloudParams P, float loKm, float hiKm, float camKm
 float AzrCloud_UE_EmissiveFix(AzrCloudParams P, AzrCloudLayers L, float3 RelCm, float camM, float extinction)
 {
 	if (P.StepM <= 0.0) return 1.0;
+	// UE 實際走的雲層＝元件的 LayerBottomAltitude～＋LayerHeight（導演程式 CloudLayerExtent：含高積雲／卷雲、＋300 m 與平面餘裕 d²/2R）；
+	//   沒有傳進來（LayerHeightKm ≤ 0）時退回材質自己的三層範圍（第三輪的做法：比 UE 實際的光線短，遠處每一步的長度會估短）
 	float lo = min(L.MinH.x, min(L.MinH.y, L.MinH.z)) * 0.001, hi = max(L.MaxH.x, max(L.MaxH.y, L.MaxH.z)) * 0.001;
+	if (P.LayerHeightKm > 0.0) { lo = P.LayerBottomKm; hi = P.LayerBottomKm + P.LayerHeightKm; }
 	float len = AzrCloud_UE_RayLenKm(P, lo, hi, camM * 0.001, RelCm.z / max(length(RelCm), 1.0));
 	float x = max(extinction * P.StepM * max(1.0, len / P.StepFullKm), 1e-4);
 	float x1 = max(x * P.MsOcclusion, 1e-4), x2 = max(x * P.MsOcclusion * P.MsOcclusion * P.MsOcclusion, 1e-4);
 	float f0 = (1.0 - exp(-x)) / x, f1 = (1.0 - exp(-x1)) / x1, f2 = (1.0 - exp(-x2)) / x2;
 	return f0 / (f0 + f1 + f2);
+}
+
+// 大氣透視補足（SkyAerialMode 2＝模式 B，2026-12-22 第四輪【提案】）：網頁的雲吃整份大氣透視（takram clouds.frag applyAerialPerspective，
+//   GetSkyRadianceToPoint 不乘 aerialGain），場景只吃 aerial×0.85（晴 0.238）。UE 的 AerialPerspectiveViewDistanceScale 是整個畫面共用的，
+//   所以維持場景的 s＝0.238，雲在材質裡自己補上「從 s·d 到 d」那一段：UE 之後再對雲套 AP(s·d)，合起來＝AP(d)。
+//   同一條視線上大氣透視可以連乘：T(d)＝T(s·d)·T段、S(d)＝S(s·d)＋T(s·d)·S段 → T段＝T遠/T近、S段＝(S遠−S近)/T近。
+//   ApNear＝UE「Sky Atmosphere Aerial Perspective」節點在這一點的值（rgb＝散射光、a＝透射；已經是乘過 s 的）；
+//   ApFar＝同一個節點在「鏡頭＋(這一點−鏡頭)×K」（K＝1/s）的值＝真實距離 d 的大氣透視（假設 UE 是把距離乘 s 再查表，未實測）。
+//   每一步：反照率（日光、多重散射）× T段；Emissive × T段 ＋ 消光 × S段（積分後≈ S段 ×（1 − 雲的透射），和 UE 對雲套大氣透視的方式相同）。
+//   AerialExtra ≤ 0.5 時不補（模式 0、1，或材質接不上節點）。
+float4 AzrCloud_UE_AerialSeg(float4 ApNear, float4 ApFar)
+{
+	float tN = max(ApNear.a, 1e-4);
+	float tSeg = saturate(ApFar.a / tN);
+	float3 sSeg = max(ApFar.rgb - ApNear.rgb, float3(0.0, 0.0, 0.0)) / tN;
+	return float4(sSeg, tSeg);
 }
 
 // 介質：消光＋反照率＋天光遮蔽＋Emissive
@@ -606,9 +659,10 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 	O.Albedo = AzrCloud_UE_Albedo(P, 0.0);
 	O.AO = P.WebAmbient > 0.5 ? 0.0 : 1.0;
 	O.Emissive = float3(0.0, 0.0, 0.0);
+	O.AlbedoRGB = float3(O.Albedo, O.Albedo, O.Albedo);
 	AzrCloudLayers L = AzrCloud_Layers(P);
 	float3 m = AzrCloud_WorldM(CamCm + RelCm);
-	if (!AzrCloud_InsideAnyLayer(L, m.z)) return O;
+	if (!AzrCloud_InsideActiveLayer(P, L, m.z)) return O;
 	float mip = AzrCloud_MipLevel(P, length(RelCm) * 0.01);
 	float2 uv = AzrCloud_Uv(P, m.x, m.y);
 	AzrCloudWeather W;
@@ -618,8 +672,12 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 		W.HF = AzrRemapClamped3(float3(m.z, m.z, m.z), L.MinH, L.MaxH);
 		W.CloudHF = CD.z;
 		// 高積雲、卷雲：重算（AzrCloud_SampleWeather 的同一段函式，逐位元相同）。不在這兩層裡時兩層密度本來就是 0
+		//   O1：倍率 0 的層只有在它的亂流權重不為 0（高度比例 < 0.3）時才要粗密度（它會推動主雲層的 3D 雜訊位置），其他時候不算（見 AzrCloud_LayerOn）
 		float2 upper = float2(0.0, 0.0);
-		AZR_BRANCH if ((m.z >= L.MinH.y && m.z <= L.MaxH.y) || (m.z >= L.MinH.z && m.z <= L.MaxH.z))
+		float3 on = AzrCloud_LayerOn(P, L);
+		bool needY = m.z >= L.MinH.y && m.z <= L.MaxH.y && (on.y > 0.5 || W.HF.y < 0.3);
+		bool needZ = m.z >= L.MinH.z && m.z <= L.MaxH.z && (on.z > 0.5 || W.HF.z < 0.3);
+		AZR_BRANCH if (needY || needZ)
 		{
 			float3 lw = AzrCloud_LocalWeather(P, L, Weather, WeatherSampler, uv, mip);
 			float3 hs = AzrShapeAltering(float3(0.0, W.HF.y, W.HF.z), L.Bias);
@@ -633,19 +691,38 @@ AzrCloudUEOut AzrCloud_UE_Media(AzrCloudParams P, float3 RelCm, float3 CamCm, fl
 		W = AzrCloud_SampleWeather(P, L, Weather, WeatherSampler, uv, m.z, mip);
 		float dMax = max(W.Density.x, max(W.Density.y, W.Density.z));
 		if (!(dMax > AZR_MIN_DENSITY)) return O;
+		float3 on = AzrCloud_LayerOn(P, L);      // O1：和保守密度同一個判斷（逐位元相同）
+		if (!(max(W.Density.x * on.x, max(W.Density.y * on.y, W.Density.z * on.z)) > 0.0)) return O;
 	}
 	float3 noisePos = float3(m.x, m.y, m.z) - P.NoiseShiftM + P.NoiseOffset;
+	if (P.DebugNoiseSwap > 0.5) noisePos = float3(noisePos.x, noisePos.z, noisePos.y);      // 診斷：雜訊換軸（東、上、北）
 	AzrCloudMediaOut M = AzrCloud_SampleMedia(P, L, W, Shape, ShapeSampler, Detail, DetailSampler, Turb, TurbSampler, noisePos, uv, mip);
+	if (P.DebugWeatherOnly > 0.5)
+	{
+		// 診斷：只用主雲層的粗密度（CD.y／天氣重算的 W.Density.x），不經 3D 雜訊；密度剖面、散射、吸收照常
+		float d = saturate(W.Density.x * L.DensityScale.x * (0.75 * W.HF.x + 0.25));
+		M.Density = float3(d, 0.0, 0.0); M.DensitySum = d; M.Scattering = d * P.Scattering; M.Extinction = d * P.Absorption + M.Scattering;
+	}
 	O.Extinction = M.Extinction * P.ExtinctionScale;
 	O.Albedo = AzrCloud_UE_Albedo(P, M.Extinction);
+	O.AlbedoRGB = float3(O.Albedo, O.Albedo, O.Albedo);
+	float fix = 1.0;
 	AZR_BRANCH if (P.WebAmbient > 0.5)
 	{
 		O.AO = 0.0;
-		O.Emissive = AzrCloud_UE_WebAmbient(P, L, W.HF, M.Density, M.Extinction, m.z, mip) * (O.Extinction * O.Albedo * AzrCloud_UE_EmissiveFix(P, L, RelCm, CamCm.z * 0.01, O.Extinction));
+		fix = AzrCloud_UE_EmissiveFix(P, L, RelCm, CamCm.z * 0.01, O.Extinction);
+		O.Emissive = AzrCloud_UE_WebAmbient(P, L, W.HF, M.Density, M.Extinction, m.z, mip) * (O.Extinction * O.Albedo * fix);
 	}
 	else
 	{
 		O.AO = AzrCloud_UE_SkyAO(P, W.HF, M.Density);
+	}
+	AZR_BRANCH if (P.AerialExtra > 0.5)
+	{
+		float4 seg = AzrCloud_UE_AerialSeg(P.ApNear, P.ApFar);
+		if (P.WebAmbient <= 0.5) fix = AzrCloud_UE_EmissiveFix(P, L, RelCm, CamCm.z * 0.01, O.Extinction);
+		O.AlbedoRGB = O.AlbedoRGB * seg.w;
+		O.Emissive = O.Emissive * seg.w + float3(seg.x, seg.y, seg.z) * (O.Extinction * fix);
 	}
 	return O;
 }

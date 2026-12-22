@@ -256,6 +256,13 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
 - `AzrCloud_ApplyWind` 在風 0、種子 0 時和網頁版相同（差 0），沒有 NaN。
 - 天氣圖 UV 常數和網頁 `setFlatUv` 相同（差 0）。
 
+- 2026-12-22 第四輪加：
+  - O1 跳過空層（`CloudSkipEmptyLayers`，預設 1【提案】）：DensityScale 為 0 的層不再取樣、不算進 dMax、不觸發上層重算。零比例層的粗密度仍會被亂流項（`remap(HF,0.3,0)`）用到，所以只在 HF ≥ 0.3 時跳過。7 種天氣 × 5 種高積雲／卷雲組合，開與關的消光逐位元相同（不符 0 點）；主材質計算點 269,135 → 187,631（少 30.3%）。
+  - EmissiveFix 改用元件實際的雲層底／厚（含上下餘量，MPC `CloudLayerBottomKm`／`CloudLayerHeightKm`）與行星半徑（`SkyPlanetRadiusKm`）；測試確認換半徑、換層厚時路徑長與修正值跟著變。
+  - 大氣透視模式 `SkyAerialMode`：0＝UE 原樣、1＝強度 1、2＝雲材質自己照網頁合成（預設【提案】）。模式 2 用兩個 AP 節點（雲點、相機＋rel×K）算出這一段的透射與散射，乘在反照率與 Emissive 上；合成公式有測試（T_seg＝T_far/T_near、S_seg＝(S_far−S_near)/T_near）。若 AP 節點在體積材質用不了，建置時設 `AZR_CLOUD_AERIAL_NODE=0` 退回舊做法。
+  - 診斷開關（只給 A/B 用，預設 0）：`CloudDebugNoiseSwap`（雜訊座標 y、z 對調，查直條紋是不是座標軸錯）、`CloudDebugWeatherOnly`（只用天氣圖算消光，不用雜訊，查條紋來自雜訊還是天氣圖）。
+  - 新增輸出 `AlbedoRGB`，反照率節點直接讀它。
+
 **這只證明「同樣的數學」。** GPU 的貼圖過濾精度（UE 的雙線性過濾可能只有 8 位元小數）、UE 的取樣步長和光照，都沒有驗到。
 
 **網頁版本來就有的缺陷（照樣搬過來，沒有修）**：storm 的剖面在天氣圖的格子邊界（約每 20 km）有垂直的直線切口；clear_cumulus 也有一朵雲的側面是垂直的。要不要修、怎麼修，請導演決定。修了外觀就會和網頁不同，屬於「變好」的那種改動。
@@ -294,6 +301,8 @@ python3 -I tools/ue/cloud_parity.py <暫存資料夾> [--images]
    - `unbound`
 10. 導演程式（AzrWeatherDirector）每格寫入雲層高度、太陽方向等，會蓋掉腳本給的初始值。兩邊的實際互動未實測。
 11. 冷開時的著色器編譯時間。Custom 節點的 HLSL 不短，雲材質第一次編譯可能要幾十秒。
+
+12. 第四輪（2026-12-22）新增、未實測：`SkyAtmosphereAerialPerspective` 節點在 Volume domain 是否可用、接腳名稱、輸出是否已含預曝光；UE 是否把大氣透視當「距離 × 強度」套用（模式 2 的 K＝1/強度靠這個假設）；AP 查表深度上限（約 300 km）以外的雲；MPC 預設值遷移會不會讓材質重編譯。
 
 ## 7. 風險
 
