@@ -88,7 +88,7 @@ int main() {
   }
   // 2. 有尖銳度：法線＝位移後表面（x0＋λD, h）的法線
   {
-    Cfg c = Base(); c.Gain.w = 0.8f; c.Gain.x = 6.f; c.Gain.y = 0.6f; double worst = 0, minJ = 9; int n = 0;
+    Cfg c = Base(); c.Gain.w = 0.8f; c.Gain.x = 6.f / AZR_V2_LONG; c.Gain.y = 0.6f; double worst = 0, minJ = 9; int n = 0;
     for (double x = 37; x < 2600; x += 197.3) for (double y = -700; y < 1300; y += 161.9) {
       const double e = 0.5;
       const float3 px = Wpo(c, x + e, y, T), mx = Wpo(c, x - e, y, T), py = Wpo(c, x, y + e, T), my = Wpo(c, x, y - e, T);
@@ -208,12 +208,45 @@ int main() {
   // 9. 浪頭透光：太陽在浪背後才亮、浪谷不亮
   {
     Cfg c = Base(); g_ddx = 0.05f; double back = 0, front = 0;
-    for (double x = 0; x < 2400; x += 41.3) {
-      back = std::max(back, double(Surf(c, x, 100, T, float3(-50000, 30000, -20000)).Sss.y));      // 鏡頭朝太陽的方向看（太陽在 (−0.5, 0.3)）：逆光
-      front = std::max(front, double(Surf(c, x, 100, T, float3(50000, -30000, -20000)).Sss.y));    // 背對太陽：順光
+    for (double y = 100; y < 1500; y += 171) for (double x = 0; x < 2400; x += 41.3) {      // 浪群有大有小：多取幾排
+      back = std::max(back, double(Surf(c, x, y, T, float3(-50000, 30000, -20000)).Sss.y));      // 鏡頭朝太陽的方向看（太陽在 (−0.5, 0.3)）：逆光
+      front = std::max(front, double(Surf(c, x, y, T, float3(50000, -30000, -20000)).Sss.y));    // 背對太陽：順光
     }
     std::printf("  浪頭透光（綠）：逆光最大 %.1f、順光最大 %.1f\n", back, front);
     check(back > 1.5 * front && back > 0, "逆光時浪頭透出光，順光很弱");
+  }
+  // 10. 島的倒影（r13d）：隨反射仰角平滑變淡，不是有或沒有；沒有島的方向＝0
+  {
+    const int n = 256; const double size = 8000;      // X 2000 m 起是陸地，斜坡升到 400 m
+    std::vector<float4> v(size_t(n) * n);
+    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+      const double X = -1000 + (i + 0.5) / n * size, l = X - 2000;
+      v[size_t(j) * n + i] = float4(float(-l), l > 0 ? float(-std::min(400.0, l * 1.5)) : float(-l * 0.05), -1.f, 0.f);
+    }
+    g_shore.n = n; g_shore.v = v;
+    const float4 Box(-100000.f, -400000.f, float(size * 100), 1.f);
+    const float3 L = normalize(float3(-0.5f, 0.3f, 0.8f)), SunN(3, 3, 3), SkyL(0.4f, 0.5f, 0.7f);
+    float prev = 1, step1 = 0, lowC = 0, highC = 1, c0 = 0, z = 0; bool mono = true;
+    for (int i = 0; i <= 200; i++) {
+      const float k = 0.03f + i * 0.002f;
+      AzrV2_IslandReflect(g_shore, g_s, float2(0, 0), normalize(float3(1, 0, k)), Box, L, SunN, SkyL, 0.06f, 0.5f, c0, z);
+      if (i == 0) lowC = c0;
+      if (i > 0) { step1 = std::max(step1, std::fabs(prev - c0)); if (c0 > prev + 0.02f) mono = false; }
+      prev = c0; highC = c0;
+    }
+    float back = 0; AzrV2_IslandReflect(g_shore, g_s, float2(0, 0), normalize(float3(-1, 0, 0.05f)), Box, L, SunN, SkyL, 0.06f, 0.5f, back, z);
+    std::printf("  島倒影覆蓋：低仰角 %.2f、高仰角 %.2f、相鄰 0.11° 最大差 %.3f；背對島 %.2f\n", lowC, highC, step1, back);
+    check(lowC > 0.99f && highC == 0 && back == 0 && mono && step1 < 0.08f, "島倒影的邊是柔的（單調、沒有跳階）");
+    // 近處的倒影法線：浪坡連續變化時，倒影仰角單調、不夾平、不翻折
+    const float3 V = normalize(float3(-1, 0, 0.12f)); bool up = true; float pz = -1;
+    for (int i = 0; i <= 100; i++) {
+      const float sl = -0.3f + i * 0.006f;
+      const float4 m = AzrV2_JitterNormal(normalize(float3(-sl, 0, 1)), V, 0.02f, float2(1, 0), 0.9f, 200.f);
+      const float3 M(m.x, m.y, m.z); const float rz = 2 * dot(V, M) * M.z - V.z;
+      if (rz <= pz + 1e-5f || rz < 0) up = false;
+      pz = rz;
+    }
+    check(up, "近處倒影仰角隨浪坡單調上升、不低於海平線");
   }
   std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);
   return g_fail ? 1 : 0;

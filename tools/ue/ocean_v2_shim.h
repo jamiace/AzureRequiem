@@ -4,8 +4,9 @@
 #pragma once
 #include "ground_hlsl_shim.h"
 #include <cmath>
+#include <memory>
 #include <vector>
-using std::log2;
+using std::log2; using std::atan; using std::tan;
 inline float2 lerp(float2 a, float2 b, float t) { return float2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t); }
 inline float4 operator*(float4 a, float b) { return float4(a.x * b, a.y * b, a.z * b, a.w * b); }
 inline float4 operator+(float4 a, float4 b) { return float4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w); }
@@ -14,9 +15,10 @@ struct SamplerState {};
 
 struct Texture3D {
   struct Level { int nx = 0, ny = 0, nz = 0; std::vector<float4> v; };
-  std::vector<Level> lv;
+  std::shared_ptr<std::vector<Level>> pv = std::make_shared<std::vector<Level>>();      // 著色器以值傳貼圖：共用指標，不要每次整張複製
   /** 第 0 層：v[(z*ny + y)*nx + x]；建好 mip */
   void Init(int nx, int ny, int nz, const std::vector<float4>& v0) {
+    std::vector<Level>& lv = *pv;
     lv.clear(); lv.push_back(Level{nx, ny, nz, v0});
     while (lv.back().nx > 1 || lv.back().ny > 1 || lv.back().nz > 1) {
       const Level& a = lv.back(); Level b;
@@ -49,6 +51,7 @@ struct Texture3D {
     return r;
   }
   float4 SampleLevel(SamplerState, float3 q, float lod) const {
+    const std::vector<Level>& lv = *pv;
     lod = std::max(0.f, std::min(float(lv.size() - 1), lod));
     const int l0 = int(std::floor(lod)); const int l1 = std::min(int(lv.size()) - 1, l0 + 1); const float t = lod - l0;
     const float4 a = Tri(lv[size_t(l0)], q);
