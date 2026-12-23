@@ -81,3 +81,15 @@ g++ -std=c++17 -O2 -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.
 - 海上光柱比 r9 弱的原因（單一改動對照）：r9 是有破洞的整片雲頂；r10 是分開的雲，光從旁邊漏掉。尚未修。
 - 未解：10,000 ft 那朵雲中間有圓洞；傍晚偏粉紫；近處海面細紋；每 60 km 重複。這輪未正式測速、未拍飛行連拍。
 - 拍照清單：`tools/ue/shots/r11.json`。
+
+## 畫好的天空分布圖（r12，2026-12-23）
+
+做法換成「先擺對整片天空，再談細節」。`tools/ue/make_sky_layout.py` 把照底稿手畫的雲區（畫面座標）投到雲底平面，做成一張 102.4 km 的分布圖；畫的範圍以外由程式補。
+
+- `T_AzrSkyLow`：離雲邊的距離、團塊、厚度、雲底起伏；`T_AzrSkyHigh`：中層薄幕、卷雲、波紋。`build_real_cloud.py` 匯入。
+- `CloudRealSky 1` 才會用（預設 0，各天氣目前都不用；等導演看過再換）。相關參數：`SkyThick`、`SkyMid`、`SkyCir`。定稿用的整組數值在 `tools/ue/shots/r12.json`。
+- 太薄的雲不挖凹凸，只留濃淡，才有透光的薄紗。
+- 海水：`tools/ue/make_shore_map.py` 產生離岸距離圖 `T_AzrShore`；離岸 100 m 內維持翠綠，100～700 m 轉成藍【提案】。圖只涵蓋參考島。
+- 海面細波改用貼圖（`make_ocean_slopes.py`），取代原本 16 道正弦波（會出現指紋狀的圈）。
+- 拍照清單多了 `vfov`（垂直視角，度）。
+- 先跑 `build_real_cloud.py`，再跑 `build_ground_content.py`（海面材質要用 `T_AzrShore`）。

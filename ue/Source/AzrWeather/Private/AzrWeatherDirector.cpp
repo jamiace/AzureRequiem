@@ -1113,7 +1113,9 @@ void AAzrWeatherDirector::PushMPC()
 	for (const auto& V : Vecs) SetVec(V.Key, V.Value);
 	// 海水的吸收與散射（1/cm，M_AzrOcean 的 Single Layer Water）：寫實外觀可往熱帶海的碧綠調
 	{
-		const float Tq = RealLook(A) ? F(A[P::OceanRealTint]) : 0.f;
+		// 太陽低的時候海水不再透出碧綠（光斜斜進水、走不深），海面主要是天空的倒影
+		const float LowSun = FMath::Clamp((F(SunState.elevationDeg) - 1.f) / 14.f, 0.f, 1.f);
+		const float Tq = RealLook(A) ? F(A[P::OceanRealTint]) * LowSun : 0.f;
 		static const FName NameScat(TEXT("OceanScattering")), NameAbs(TEXT("OceanAbsorption"));
 		SetVec(NameScat, FMath::Lerp(FLinearColor(0.00004f, 0.000164f, 0.000316f, 0.f), FLinearColor(0.00007f, 0.00085f, 0.00080f, 1.f), Tq));
 		SetVec(NameAbs, FMath::Lerp(FLinearColor(0.0033f, 0.0016f, 0.0011f, 0.f), FLinearColor(0.0042f, 0.00085f, 0.00105f, 0.f), Tq));

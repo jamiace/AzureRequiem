@@ -74,6 +74,7 @@ bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
     else { err = where + "缺 pos_ft（或 pos_m）三個數字"; return false; }
     if (sp.posM[2] < 0 || sp.posM[2] > kDroneMaxAltM + 1e-6) { err = where + "高度超出 0～50,000 ft"; return false; }
     if (const json::Value* v = s.Find("yaw")) { if (v->IsNumber()) sp.yawDeg = v->num; }
+    if (const json::Value* v = s.Find("vfov")) { if (v->IsNumber() && v->num > 5 && v->num < 150) sp.vfovDeg = v->num; }
     if (const json::Value* v = s.Find("pitch")) { if (v->IsNumber()) sp.pitchDeg = v->num; }
     if (sp.pitchDeg < -89.5 || sp.pitchDeg > 89.5) { err = where + "pitch 要在 −89.5～89.5 度"; return false; }
     if (const json::Value* v = s.Find("time")) {

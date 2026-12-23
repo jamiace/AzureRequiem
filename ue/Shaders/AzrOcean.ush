@@ -255,10 +255,46 @@ float3 AzrOcean_BodyVar(float3 PosCm, float T, float WindFromDeg, float Amt)
 	return float3(v, pow(v, 1.15), v);
 }
 
+/** 離岸多遠（m；tools/ue/make_shore_map.py 的圖，島中心在 UE 北 4000 m、東 −6000 m）→ 1＝近岸翠綠、0＝外海藍。
+ *   導演 2026-12-23：近岸維持翠綠，離岸約 100 m 開始往藍色轉；轉完的距離 700 m【提案】 */
+static const float AZR_SHORE_HALF_M = 16625.0;
+float AzrOcean_Near(float3 PosCm, Texture2D Shore, SamplerState ShoreS)
+{
+	float2 P = PosCm.xy * 0.01, q = float2(P.y + 6000.0, P.x - 4000.0) / (2.0 * AZR_SHORE_HALF_M) + 0.5;
+	if (any(q < 0.0) || any(q > 1.0)) return 0.0;
+	float d = Texture2DSampleLevel(Shore, ShoreS, q, 0).r * 1200.0 - 200.0;
+	d += 160.0 * (AzrOcean_Noise(P / 420.0 + 3.3) - 0.5) * smoothstep(60.0, 300.0, d);
+	return 1.0 - smoothstep(100.0, 700.0, d);
+}
+/** 散射、吸收係數：近岸用導演程式給的碧綠，外海換成藍【提案】 */
+float3 AzrOcean_Scat(float4 Scat, float Near) { return lerp(lerp(Scat.rgb, float3(0.00004, 0.00030, 0.00050), saturate(Scat.a * 2.0)), Scat.rgb, Near); }
+float3 AzrOcean_Abs(float3 Abs, float A, float Near) { return lerp(lerp(Abs, float3(0.0045, 0.00125, 0.00080), saturate(A * 2.0)), Abs, Near); }
+
 // ---- 材質 Custom 節點直接呼叫的包裝（每個節點一個輸出；輸入相同，HLSL 編譯器通常會合併重複的運算——未實測，見 README_ocean.md）
 //   W = (Hs, Lmax, 浪的來向°, 風速 m/s)；C = (尖銳度, 法線強度, 最小粗糙度, 白浪量)
 float3 AzrOcean_Normal(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 C)
 { return AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, C.y, 1.0, C.w).Normal; }
+/** 海面法線（r12）：長浪照舊，細浪改用斜率圖（tools/ue/make_ocean_slopes.py）三種大小 × 兩個方向疊起來，各自往前跑；一片一片有強有弱。
+ *   舊的 16 道正弦波紋從低空看只剩兩三道畫得出來，被扭彎以後就是一圈圈的指紋（2026-12-23 實拍）。數值【提案】 */
+float3 AzrOcean_NormalTex(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 C, Texture2D Slope, SamplerState SlopeS)
+{
+	float3 n = AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, -0.5, C.x, C.y, 1.0, C.w).Normal;
+	float2 P = PosCm.xy * 0.01, g = float2(0.0, 0.0);
+	static const float L[3] = {760.0, 173.0, 41.0};      // 一張圖鋪幾公尺（裡面的浪約 1/5～1/60）
+	static const float A[3] = {0.42, 0.62, 0.66};
+	for (int i = 0; i < 6; i++)
+	{
+		int j = i / 2; float s = i % 2 == 0 ? 1.0 : -1.0;
+		float2 d = AzrOcean_Bearing(W.z + 180.0 + s * (13.0 + 6.0 * j)), c = float2(-d.y, d.x);
+		float l = L[j] * (s > 0.0 ? 1.0 : 0.77);
+		float2 q = float2(dot(P, d) - sqrt(AZR_G * l / 5.0 / AZR_TWO_PI) * T, dot(P, c)) / l + 0.37 * i;
+		float2 t = (Texture2DSample(Slope, SlopeS, q).rg - 0.5) * 10.0;
+		g += (d * t.x + c * t.y) * A[j];
+	}
+	float gust = 0.45 + 1.1 * AzrOcean_Noise(P / 620.0 + float2(T * 0.01, 2.0)) * (0.5 + AzrOcean_Noise(P / 2300.0 + 5.1));
+	g *= sqrt(max(0.003 + 0.00512 * max(W.w, 0.0), 0.0) * 0.5) * 0.7 * gust * C.y;
+	return normalize(float3(n.xy / max(n.z, 0.2) - g, 1.0));
+}
 /** 粗糙度：物理值（Cox–Munk 扣掉看得到的浪）與面板的最小粗糙度（OceanRoughness）取大 */
 float AzrOcean_Roughness(float3 PosCm, float3 CamRelCm, float T, float4 W, float4 C)
 { return max(AzrOcean_Surface(PosCm, CamRelCm, T, W.x, W.y, W.z, W.w, C.x, C.y, 1.0, C.w).Roughness, saturate(C.z)); }

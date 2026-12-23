@@ -355,7 +355,14 @@ def build_ocean(mpc):
     else:
         fail("找不到 Previous Frame Switch 節點：海面跳格的那一格速度會錯（TSR 可能拖影）")
     g.prop(wpo_out, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
-    nrm = g.custom("海面法線", "return AzrOcean_Normal(PosCm, CamRelCm, T, W, C);", common, F3)
+    slope = EAL.load_asset("/Game/AzrWeather/Textures/CloudsReal/T_AzrOceanSlope")      # build_real_cloud.py 匯入
+    if slope is None:
+        fail("找不到 T_AzrOceanSlope（先跑 build_real_cloud.py）：海面用舊的正弦波紋")
+        nrm = g.custom("海面法線", "return AzrOcean_Normal(PosCm, CamRelCm, T, W, C);", common, F3)
+    else:
+        st = g.node(unreal.MaterialExpressionTextureObject, -1800)
+        st.set_editor_property("texture", slope)
+        nrm = g.custom("海面法線", "return AzrOcean_NormalTex(PosCm, CamRelCm, T, W, C, Slope, SlopeSampler);", common + [("Slope", st)], F3)
     g.prop(nrm, unreal.MaterialProperty.MP_NORMAL)
     rough = g.custom("海面粗糙度", "return AzrOcean_Roughness(PosCm, CamRelCm, T, W, C);", common, F1)
     g.prop(rough, unreal.MaterialProperty.MP_ROUGHNESS)
@@ -393,9 +400,18 @@ def build_ocean(mpc):
         op2 = g.custom("預覽器黑海：Opacity → 1", "return lerp(Op, 1.0, saturate(Pv));", [("Op", op), ("Pv", pv)], F1, include=None)
         g.prop(op2, unreal.MaterialProperty.MP_OPACITY)
         out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
-        body = g.custom("海水濃淡", "return Scat.rgb * AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Scat.a * 2.5)));", [i for i in common if i[0] in ("PosCm", "T", "W")] + [("Scat", g.param("OceanScattering"))], F3)
+        shore = EAL.load_asset("/Game/AzrWeather/Textures/CloudsReal/T_AzrShore")      # build_real_cloud.py 匯入
+        if shore is None:
+            fail("找不到 T_AzrShore（先跑 build_real_cloud.py）：海水沒有近岸／外海的分別")
+            near = g.const(1.0)
+        else:
+            sh = g.node(unreal.MaterialExpressionTextureObject, -1800)
+            sh.set_editor_property("texture", shore)
+            near = g.custom("離岸遠近", "return AzrOcean_Near(PosCm, Shore, ShoreSampler);", [("PosCm", wp), ("Shore", sh)], F1)
+        scat4 = g.param("OceanScattering")
+        body = g.custom("海水濃淡", "return AzrOcean_Scat(Scat, Near) * AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Scat.a * 2.5)));", [i for i in common if i[0] in ("PosCm", "T", "W")] + [("Scat", scat4), ("Near", near)], F3)
         g.connect(mul_node(g, body, keep), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
-        g.connect(g.param("OceanAbsorption", True), "", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
+        g.connect(g.custom("海水吸收", "return AzrOcean_Abs(Ab.rgb, Scat.a, Near);", [("Ab", g.param("OceanAbsorption")), ("Scat", scat4), ("Near", near)], F3), "", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
         g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])
         g.connect(g.const(1.0), "", out, ["ColorScaleBehindWater", "Color Scale Behind Water"])
     else:
