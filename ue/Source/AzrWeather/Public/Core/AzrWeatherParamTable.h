@@ -179,7 +179,7 @@
   X(CloudRealLesZ, CloudReal, Float, FW|FP, 0.2, 2, 1, 0.01, "物理雲：壓扁（高度倍率）", "倍", "【提案】") \
   X(CloudRealLesLean, CloudReal, Float, FW|FP, -4, 4, 0, 0.01, "物理雲：越高越往下風偏", "m/m", "【提案】") \
   X(CloudRealLesMix, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "物理雲：兩種大小、方向交錯（打散重複）", "0～1", "【提案】") \
-  X(CloudRealSky, CloudReal, Float, FW|FP, 0, 1, 0, 1, "整片天空的布局圖（低雲帶＋中層薄幕＋卷雲；0＝不用）", "0／1", "【提案】") \
+  X(CloudRealSky, CloudReal, Float, FW|FP, 0, 4, 0, 1, "整片天空的布局圖（0＝不用；雲形：1＝一萬呎那套、2＝三萬呎、3＝低空、4＝照鏡頭高度換）", "0／1", "【提案】") \
   X(CloudRealSkyThick, CloudReal, Float, FW|FP, 0.1, 3, 1, 0.01, "布局圖：低雲厚度倍率", "倍", "【提案】") \
   X(CloudRealSkyMid, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "布局圖：中層薄幕濃度", "倍", "【提案】") \
   X(CloudRealSkyCir, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "布局圖：卷雲濃度", "倍", "【提案】") \

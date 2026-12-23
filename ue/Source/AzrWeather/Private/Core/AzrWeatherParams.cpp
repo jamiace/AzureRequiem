@@ -77,6 +77,16 @@ std::vector<Ov> WeatherOverrides(int type) {
 }
 
 // 寫實外觀（CloudLook 1）各天氣相對網頁值的改動。全部【提案】；2026-12-23 對著導演給的參考圖調
+// 晴天的布局天空＋大積雲：白天過關時拍照用的整組數值（r12～r13）搬進遊戲預設。0＝關（其他天氣、天空心情用原本的雲）【提案】
+const std::vector<Ov>& RealSkyOverrides() {
+  static const std::vector<Ov> o = {
+    {P::CloudWindKt, 14}, {P::CloudRealSky, 1}, {P::CloudRealLesKm, 60}, {P::CloudRealLesMix, 0.4}, {P::CloudBaseFt, 5000}, {P::CloudLowFt, 5000}, {P::CloudTopFt, 16000},
+    {P::CloudRealSkyMid, 0.03}, {P::CloudRealSkyCir, 0.12}, {P::CloudRealAmbFloor, 0.7}, {P::CloudRealAmbient, 2.15}, {P::CloudRealGrey, -0.4}, {P::CloudRealBounce, 2.9},
+    {P::CloudRealLesThin, 0.015}, {P::SkyRealAerial, 0.6}, {P::CloudRealMsOcclusion, 0.85}, {P::SunCloudLight, 4}, {P::PostExposureBias, -0.47}, {P::PostContrast, 1.22}, {P::PostSaturation, 1.38},
+    {P::CloudRealTorn, 0.25}, {P::CloudRealWispM, 80}, {P::CloudRealBillow, 1.6}, {P::CloudRealFine, 2.8}, {P::CloudRealSoftTopM, 50}, {P::SkyRealMie, 0.0015},
+    {P::OceanWaveHeightM, 3.5}, {P::OceanWaveLengthM, 170}, {P::OceanWaveDir, 315}, {P::OceanV2Swell, 0.65}, {P::OceanChoppiness, 1.1}, {P::OceanV2Whitecap, 3}, {P::OceanV2Surf, 1}, {P::OceanV2ShoreFoam, 1.6}};
+  return o;
+}
 std::vector<Ov> RealOverrides(int type) {
   // 雲縫光柱：水氣（米氏散射）加濃、雲影投進大氣，光柱從天空一直畫到海面與地面。不用體積霧：
   //   2026-12-23 單一改動對照，海平線的暗帶就是高度霧的截止距離造成的（霧關掉暗帶消失、光柱還在）
@@ -113,7 +123,7 @@ std::vector<Ov> RealOverrides(int type) {
 }
 // 寫實外觀不分天氣的欄位（切回網頁雲時還原成總表預設）
 const std::vector<Ov>& RealGlobals() {
-  static const std::vector<Ov> g = {{P::PostWebTonemap, 0}, {P::PostWebLook, 0}, {P::PostExposureBias, -0.6}, {P::SkyDistHaze, 0}, {P::PostBloom, 0.4}, {P::OceanRoughness, 0.7}, {P::OceanReflection, 0.4}, {P::SkyAerialLinearFix, 0}, {P::PostSaturation, 1.2}, {P::PostContrast, 1.1},
+  static const std::vector<Ov> g = {{P::PostWebTonemap, 0}, {P::PostWebLook, 0}, {P::PostExposureBias, -0.6}, {P::SkyDistHaze, 0}, {P::PostBloom, 0.35}, {P::SkyLightCubemapRes, 1024}, {P::OceanGrid, 0}, {P::OceanRoughness, 0.7}, {P::OceanReflection, 0.4}, {P::SkyAerialLinearFix, 0}, {P::PostSaturation, 1.2}, {P::PostContrast, 1.1},
                                     {P::CloudShadowTracingKm, 8}, {P::CloudShadowSamples, 4}, {P::CloudViewSamples, 21}, {P::CloudTracingMaxKm, 100}};
   return g;
 }
@@ -288,7 +298,7 @@ std::string BuiltinPresetLabel(const std::string& key) {
   return key;
 }
 
-void ApplyWeatherType(Params& p, int type) {
+static void ApplyWeather(Params& p, int type, bool layoutSky) {
   if (type < 0 || type >= static_cast<int>(EWeather::Count)) type = 0;
   Params w;      // 預設值（晴）
   ApplyOverrides(w, WeatherOverrides(type));
@@ -300,11 +310,14 @@ void ApplyWeatherType(Params& p, int type) {
   //   新海面（OceanV2 1）有自己的白浪（OceanV2Whitecap），浪高照天氣（晴 1 m 的平靜海面），不套用這個下限
   if (real) {
     ApplyOverrides(w, RealOverrides(type)); w.Set(P::OceanFoam, 0);
+    if (type == 0 && layoutSky) ApplyOverrides(w, RealSkyOverrides());
     if (p.I(P::OceanV2) == 0) w.Set(P::OceanWaveHeightM, w[P::OceanWaveHeightM] < 2 ? 2 : w[P::OceanWaveHeightM]);
   }
   CopyFlagged(p, w, FW);
   p[P::WeatherType] = type;
 }
+
+void ApplyWeatherType(Params& p, int type) { ApplyWeather(p, type, true); }
 
 void ApplyLook(Params& p, int look) {
   static const Params d;
@@ -324,7 +337,7 @@ bool BuiltinPreset(const std::string& key, Params& out, int look) {
     if (key == kWeatherKeys[i]) { ApplyWeatherType(out, i); return true; }
   }
   for (const Mood& m : Moods()) {
-    if (key == std::string("mood_") + m.key) { ApplyOverrides(out, m.ov); out[P::WeatherType] = 0; return true; }
+    if (key == std::string("mood_") + m.key) { if (!m.ov.empty()) ApplyWeather(out, 0, false); ApplyOverrides(out, m.ov); out[P::WeatherType] = 0; return true; }
   }
   return false;
 }
