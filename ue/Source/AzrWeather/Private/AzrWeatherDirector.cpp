@@ -203,7 +203,7 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 }
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 3}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
