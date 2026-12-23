@@ -69,3 +69,12 @@ struct Texture2D {
     return (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
   }
 };
+
+// r12 起 AzrOcean.ush 也讀貼圖（離岸距離圖、斜率圖）：補上 UE 的 Texture2DSample／Texture2DSampleLevel、any() 與 float2 比較
+struct bool2 { bool x, y; };
+inline bool2 operator<(float2 a, double b) { return bool2{a.x < b, a.y < b}; }
+inline bool2 operator>(float2 a, double b) { return bool2{a.x > b, a.y > b}; }
+inline bool any(bool2 b) { return b.x || b.y; }
+inline float2& operator*=(float2& a, float b) { a.x *= b; a.y *= b; return a; }
+inline float4 Texture2DSampleLevel(const Texture2D& t, SamplerState s, float2 uv, float l) { return t.SampleLevel(s, uv, l); }
+inline float4 Texture2DSample(const Texture2D& t, SamplerState s, float2 uv) { return t.SampleLevel(s, uv, 0); }

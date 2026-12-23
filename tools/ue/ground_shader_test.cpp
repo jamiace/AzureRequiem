@@ -2,7 +2,7 @@
 //   tools/ue/ground_run.sh 先把 .ush 改寫成 $OUT/AzrOcean_cpu.h（swizzle → 函式、out → 參考），再編譯這個檔。
 //   檢查：位移在範圍外為 0、浪峰不翻成迴圈（含雜訊扭曲與浪群）、法線與位移高度場的數值梯度一致、粗糙度範圍與隨風速變大、
 //         網格線在 1 km／10 km 整數倍上、格子中間沒有線、關掉網格就沒有、白浪範圍
-#include "ground_hlsl_shim.h"
+#include "ocean_v2_shim.h"  // 含 Texture2D 替身（r12 AzrOcean.ush 讀貼圖）
 #include "AzrOcean_cpu.h"
 #include "AzrHaze_cpu.h"
 #include <cstdio>

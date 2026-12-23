@@ -16,15 +16,15 @@ $CXX tools/ue/ground_test.cpp "$OUT/core.o" $S/AzrTerrain.cpp $S/AzrSimData.cpp 
 echo "== 執行"
 "$OUT/groundtest" ue/Shaders/AzrOcean.ush
 echo "== 著色器 AzrOcean.ush、AzrHaze.ush 當 C++ 編譯、測試"
-sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrOcean.ush > "$OUT/AzrOcean_cpu.h"
-sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrHaze.ush > "$OUT/AzrHaze_cpu.h"
+sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\.rg\b/.xy()/g' -e 's/\.r\b/.x/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrOcean.ush > "$OUT/AzrOcean_cpu.h"
+sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\.rg\b/.xy()/g' -e 's/\.r\b/.x/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrHaze.ush > "$OUT/AzrHaze_cpu.h"
 $CXX -Wno-unused-function -I"$OUT" -Itools/ue tools/ue/ground_shader_test.cpp -o "$OUT/shadertest"
 "$OUT/shadertest"
 echo "== 新海面 OceanV2：C++ 核心（頻譜、增益、白浪、岸邊距離場）"
 $CXX tools/ue/ocean_v2_test.cpp "$OUT/core.o" -o "$OUT/v2test"
 "$OUT/v2test" ue/Shaders/AzrOceanV2.ush
 echo "== 新海面 OceanV2：著色器 AzrOceanV2.ush 當 C++ 編譯、測試（合成貼圖）"
-sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrOceanV2.ush > "$OUT/AzrOceanV2_cpu.h"
+sed -E -e 's/\.xy\b/.xy()/g' -e 's/\.rgb\b/.xyz()/g' -e 's/\.a\b/.w/g' -e 's/\.rg\b/.xy()/g' -e 's/\.r\b/.x/g' -e 's/\bout (float[234]?) /\1\& /g' ue/Shaders/AzrOceanV2.ush > "$OUT/AzrOceanV2_cpu.h"
 $CXX -Wno-unused-function -I"$OUT" -Itools/ue tools/ue/ocean_v2_shader_test.cpp -o "$OUT/v2shadertest"
 "$OUT/v2shadertest"
 echo "== 新海面 OceanV2：烘焙工具自我檢查、.ush 常數比對（需要 python3＋numpy）"
