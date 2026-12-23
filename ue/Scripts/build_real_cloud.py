@@ -32,10 +32,11 @@ def textures():
     v = bw.build_volume(a, "VT_AzrRealVol", 512)
     bw.set_texture_settings(v, gray=False, mips=True)
     out["vol"] = v
-    # 立體積雲四朵（2×2 排）：512×512×96（tools/ue/make_cumulus_bake.py）
-    a = bw.import_texture(SRC, "T_AzrRealCum_Atlas.png", "T_AzrRealCum_Atlas")
+    # 立體積雲一朵、細格：512×512×192（Blender 模擬 sim_cumulus_blender.py → make_cumulus_hd.py --sim；AZR_CUM=T_AzrRealCumHD＝自己排圓頂的那朵，比較用）
+    cum = os.environ.get("AZR_CUM", "T_AzrRealCumSim")
+    a = bw.import_texture(SRC, cum + "_Atlas.png", cum + "_Atlas")
     bw.set_texture_settings(a, gray=False, mips=False)
-    v = bw.build_volume(a, "VT_AzrRealCum", 512)
+    v = bw.build_volume(a, "V" + cum, 512)
     bw.set_texture_settings(v, gray=False, mips=True)
     out["les"] = v
     m = bw.import_texture(SRC, "T_AzrRealMap.png", "T_AzrRealMap")

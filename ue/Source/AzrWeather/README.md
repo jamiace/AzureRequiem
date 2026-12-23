@@ -530,3 +530,10 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - **立體積雲**：`tools/ue/make_cumulus_bake.py`（numpy，自己算的，沒有外部素材）→ `T_AzrRealCum_Atlas.png` → `VT_AzrRealCum`。四朵，每朵 256×256×96 格，R＝到雲面的距離、G＝看得到多少天空、B＝溝、A＝看得到多少海面。
   `AZR_BAKE_AT` 擺位置。光從雲的表面算（不是取樣點），所以沒有細沙。
 - 還沒做：換掉其他舊雲、獨占測速、穿雲。
+
+## r14h（進行中，單朵雲還沒過審）
+
+- 海：白天水色乘 (1, 1.22, 0.93)，近處、中間回到定案的漸層；遠處（3～28 km）法線不再往鏡頭傾，多反射天空，海平線那條線變柔（`AzrOceanV2.ush`）【提案】
+- 立體積雲改成一朵細格 512×512×192：`tools/ue/sim_cumulus_blender.py`（Blender 煙霧模擬）→ `tools/ue/make_cumulus_hd.py <輸出> --sim <濃度.npy>`；`AZR_CUM=T_AzrRealCumHD` 換成自己排圓頂的那朵比較
+- 遠處的新雲先關（`AZR_BAKE_FAR 0`），單朵過審再開
+- 已知問題：模擬的輪廓偏方、雲底有一片平板、旁邊有碎屑，側光像濃煙；自己排的像爆米花

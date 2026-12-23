@@ -113,26 +113,42 @@ float3 AzrReal_Band(Texture2D Map, SamplerState S, float2 p, float z, float grow
 }
 // 立體積雲（tools/ue/make_cumulus_bake.py 自己算的四朵，烘在 LesTex 裡 2×2 排）：真的一層一層花椰菜，不是用雜訊挖出來的【提案】
 //   每一朵：(東, 北, 雲底以上, 一格幾 m)、(轉幾弧度, 第幾朵)
+#define AZR_BAKE_HD 1      // 1＝一朵細格 512×512×192（make_cumulus_hd.py）；0＝四朵粗格 2×2
+#define AZR_BAKE_FAR 0     // 1＝遠處也鋪；先把一朵做到過審，再打開
 #define AZR_BAKE_N 3
 static const float4 AZR_BAKE_AT[AZR_BAKE_N] = {float4(-8774.0, 5346.0, 900.0, 36.0), float4(-1500.0, 3500.0, 0.0, 22.0), float4(5200.0, -2200.0, 0.0, 24.0)};
-static const float2 AZR_BAKE_ID[AZR_BAKE_N] = {float2(0.35, 0.0), float2(2.2, 2.0), float2(-0.5, 1.0)};
+static const float2 AZR_BAKE_ID[AZR_BAKE_N] = {float2(0.35, 0.0), float2(2.20, 2.0), float2(-0.50, 1.0)};
 // 回傳到雲面的距離（m，正＝裡面）；T＝貼圖原值（g 天空、b 溝、a 海面）、H＝這朵裡的相對高度
 float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out float H)
 {
 	T = float4(0.0, 1.0, 1.0, 0.0); H = 0.0;
-	float best = -1e4;
-	for (int i = 0; i < AZR_BAKE_N; i++)
+	float best = -1e4, day = 1.0 - saturate(A.Dusk * 20.0);
+	// 遠處：一格 13 km 最多一朵，位置、大小、方向、哪一朵都不一樣，也有整格空的（日落用原本定案的雲）【提案】
+	float4 cf = 0.0; float2 idf = 0.0;
+	if (AZR_BAKE_FAR && day > 0.01 && length(p - float2(-2000.0, 9000.0)) > 21000.0)
 	{
-		float4 c = AZR_BAKE_AT[i];
+		float2 ce = floor(p / 13000.0);
+		float4 hs = frac(sin(float4(dot(ce, float2(127.1, 311.7)), dot(ce, float2(269.5, 183.3)), dot(ce, float2(419.2, 371.9)), dot(floor(ce / 3.0), float2(97.3, 157.1)))) * float4(4375.85, 2214.3, 1731.9, 3121.7));
+		float2 at = (ce + 0.5) * 13000.0 + (hs.xy - 0.5) * 3000.0;
+		if (hs.z > lerp(0.65, 0.20, hs.w) && length(at - float2(-2000.0, 9000.0)) > 28000.0) { cf = float4(at, 0.0, lerp(20.0, 39.0, frac(hs.x * 7.3 + hs.y)) * day); idf = float2(hs.y * 6.28, floor(frac(hs.z * 13.7) * 3.999)); }
+	}
+	[loop] for (int i = 0; i <= AZR_BAKE_N; i++)
+	{
+		float4 c = i < AZR_BAKE_N ? AZR_BAKE_AT[min(i, AZR_BAKE_N - 1)] : cf; float2 ci = i < AZR_BAKE_N ? AZR_BAKE_ID[min(i, AZR_BAKE_N - 1)] : idf;
+		if (c.w < 1.0) continue;
 		float zz = (z - c.z) / c.w; float2 d = p - c.xy;
 		float bx = max(length(d) - 126.0 * c.w, max(-zz, zz - 94.0) * c.w);
-		if (bx > 0.0) { best = max(best, -bx - 40.0); continue; }
-		float sn = sin(AZR_BAKE_ID[i].x), cs = cos(AZR_BAKE_ID[i].x);
+		[branch] if (bx > 0.0) { best = max(best, -bx - 40.0); continue; }
+		float sn = sin(ci.x), cs = cos(ci.x);
 		float2 g = AzrM2(cs, sn, -sn, cs, d) / c.w + 128.0;
-		float id = AZR_BAKE_ID[i].y;
-		float2 tile = float2(fmod(id, 2.0), floor(id * 0.5));
+		float2 tile = float2(fmod(ci.y, 2.0), floor(ci.y * 0.5));
+#if AZR_BAKE_HD
+		float4 t = A.LesTex.SampleLevel(A.LesS, float3(clamp(g, 1.0, 255.0) / 256.0, clamp(zz, 0.5, 95.5) / 96.0), mip > 0.0 ? mip + 1.0 : 0.0);
+		float e = (t.r * 255.0 - 128.0) * 0.05 * c.w;
+#else
 		float4 t = A.LesTex.SampleLevel(A.LesS, float3((tile * 256.0 + clamp(g, 2.0, 254.0)) / 512.0, clamp(zz, 0.5, 95.5) / 96.0), mip);
 		float e = (t.r * 255.0 - 128.0) * 0.1 * c.w;
+#endif
 		if (e > best) { best = e; T = t; H = saturate(zz / 76.0); }
 	}
 	return best;
@@ -207,14 +223,15 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		float wst = 1.0 + 0.7 * smoothstep(3000.0, -1000.0, m.x - windM.x) * saturate(A.Dusk * 20.0);
 		if (dA.y < 0.0) dA.y *= wst; if (dB.y < 0.0) dB.y *= wst;
 		float deckR = hi2 > 0.99 ? min(length(dA), length(dB) - 3500.0) : 1e6;
-		bool deck = deckR > 15000.0 && m.z < baseM + (hi2 > 0.99 ? 2300.0 : 1e6);
+		float dskK = hi2 > 0.99 ? saturate(A.Dusk * 20.0) : 1.0;
+		bool deck = dskK > 0.0 && deckR > 15000.0 && m.z < baseM + (hi2 > 0.99 ? 2300.0 : 1e6);
 		if (deck && m.z > baseM - 400.0 && m.z < baseM + 4200.0 * A.SkyThick)
 		{
 			// 側面跟著高度輕輕進出：不是山的斜坡。推太多、變太快會刷成一條條斜紋（實拍過）
 			float zu = m.z - baseM;
 			q += (Map.SampleLevel(S, (m.xy - windM + float2(0.9, -0.7) * zu) / 14000.0 + 0.41, max(mip, 2.5)).gb - 0.5) * 520.0 * saturate((zu - 150.0) / 600.0) / 102400.0;
 			float4 t = A.LowTex.SampleLevel(A.LowS, q, mip);
-			float d = (t.r - 0.5) * 6000.0 - 6000.0 * smoothstep(20000.0, 15000.0, deckR) - hi2 * 7000.0 * exp(-pow(dot(m.xy - windM - float2(-18000.0, 25800.0), m.xy - windM - float2(-18000.0, 25800.0)) / 5.0e7, 2.0));      // 島後面那朵被切一半、只剩白點的雲整朵拿掉
+			float d = (t.r - 0.5) * 6000.0 - 6000.0 * smoothstep(20000.0, 15000.0, deckR) - 6000.0 * (1.0 - dskK) - hi2 * 7000.0 * exp(-pow(dot(m.xy - windM - float2(-18000.0, 25800.0), m.xy - windM - float2(-18000.0, 25800.0)) / 5.0e7, 2.0));      // 島後面那朵被切一半、只剩白點的雲整朵拿掉
 			if (hi > 0.0)
 			{
 				d += 380.0 * hi;      // 雲往外長一圈，雲團中間的小洞補滿
@@ -459,10 +476,10 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 			float3 qd = float3(m.xy - windM, m.z - P.EvolutionM);
 			// 立體資料一格三十幾公尺，再小的花椰菜在這裡補：200、100、50 m 一層比一層淺
 			float4 b = Shape.SampleLevel(SS, float3(AzrM2(0.8, 0.6, -0.6, 0.8, qd.xy), qd.z) / 1300.0, max(0.0, log2(distM / 16000.0 + 1e-3)));
-			float mc = 62.0 * b.b + 40.0 * b.a; s -= up * (mc - 26.0);
-			dcav = lerp(1.0, saturate(1.25 - mc / 75.0), up);
+			float fm = saturate(1.55 - distM / 26000.0), mc = lerp(26.0, 62.0 * b.b + 40.0 * b.a, fm); s -= up * (mc - 26.0) * (AZR_BAKE_HD ? 0.22 : 1.0);
+			dcav = lerp(1.0, saturate(1.25 - mc / 75.0), up * (AZR_BAKE_HD ? 0.25 : 1.0));
 			float4 d = Detail.SampleLevel(DS, qd / 610.0, max(0.0, log2(distM / 9000.0 + 1e-3)));
-			s -= fade * lerp(60.0 * d.a, 20.0 * d.r + 14.0 * d.g + 9.0 * d.b, up);
+			s -= fade * lerp(60.0 * d.a, (20.0 * d.r + 14.0 * d.g + 9.0 * d.b) * (AZR_BAKE_HD ? 0.6 : 1.0), up);
 			if (!bShadow && distM < 6000.0)
 			{
 				float4 f = Detail.SampleLevel(DS, qd / 170.0, max(0.0, log2(distM / 1500.0 + 1e-3)));
@@ -470,7 +487,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 			}
 		}
 		if (s <= 0.0) return O;
-		float soft = lerp(110.0, 24.0, up) + distM * 0.0020;
+		float soft = lerp(110.0, AZR_BAKE_HD ? 11.0 : 24.0, up) + distM * (AZR_BAKE_HD ? 0.0010 : 0.0020);
 		float d0 = saturate(s / soft);
 		O.Extinction = A.Dens * d0 * d0 * lerp(0.55, 1.0, up);
 		inner = saturate(s / A.AmbDepthM); h = lerp(0.25, 1.0, bh); sky = bt.g;
@@ -683,10 +700,10 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		for (int i = 0; i < 4; i++) od += saturate(0.5 + AzrReal_Bake(A, pb + kb.xy * SD[i], zb + kb.z * SD[i], 0.5 * i, bt, bh) / (0.55 * SD[i])) * (i < 2 ? 0.75 : 0.55);
 		// 朝太陽的面亮、側面和背面暗（用立體資料的坡度）→ 從上面看也分得出一團一團
 		// 兩種大小的坡度：70 m（小團）和 260 m（大團）；背著太陽的面自然暗下去
-		float e0 = AzrReal_Bake(A, pb, zb, 0.0, bt, bh), e1 = AzrReal_Bake(A, pb + kb.xy * 70.0, zb + kb.z * 70.0, 0.0, bt, bh);
-		float e2 = AzrReal_Bake(A, pb, zb, 2.5, bt, bh), e3 = AzrReal_Bake(A, pb + kb.xy * 260.0, zb + kb.z * 260.0, 2.5, bt, bh);
-		float f1 = saturate(0.5 + 0.5 * (e0 - e1) / 70.0), f2 = saturate(0.5 + 0.5 * (e2 - e3) / 230.0);
-		float face = smoothstep(0.15, 1.0, f1) * 0.55 + smoothstep(0.2, 1.0, f2) * 0.45;
+		float e0 = AzrReal_Bake(A, pb, zb, 0.0, bt, bh), e1 = AzrReal_Bake(A, pb + kb.xy * 45.0, zb + kb.z * 45.0, 0.0, bt, bh);
+		float e2 = AzrReal_Bake(A, pb, zb, 3.0, bt, bh), e3 = AzrReal_Bake(A, pb + kb.xy * 380.0, zb + kb.z * 380.0, 3.0, bt, bh);
+		float f1 = saturate(0.5 + 0.5 * (e0 - e1) / 45.0), f2 = saturate(0.5 + 0.5 * (e2 - e3) / 330.0);
+		float face = smoothstep(0.15, 1.0, f1) * 0.42 + smoothstep(0.2, 1.0, f2) * 0.58;
 		float key = exp(-1.05 * max(0.0, od - 0.55)) * lerp(0.12, 1.0, face);
 		bkey = lerp(0.12, 1.0, face) * lerp(0.45, 1.0, saturate(cav)) * lerp(0.62, 1.0, dcav); key *= lerp(0.6, 1.0, dcav);
 		float open = lerp(0.35, 1.0, sky) * cav;
