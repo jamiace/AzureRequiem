@@ -114,6 +114,9 @@ public:
 private:
 	/** 第七輪：網頁夜空球（跟著鏡頭、Is Sky 材質）。夜晚程度 ≤ 1e-3 或 SkyNightDome 關時隱藏 */
 	void UpdateNightDome();
+	/** 寫實外觀：鏡頭前的雨（M_AzrRainLens）加進／移出後製 */
+	void SetRainLens(bool bOn);
+	bool bRainLens = false;
 	/** 第八輪：月光雲影（Light Function）。MoonCloudShadowK > 0 才掛材質，其他時候拿掉（白天、沒有月光時和第七輪相同） */
 	void UpdateMoonCloudShadow(double ShadowK);
 	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
@@ -137,6 +140,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> MPC;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebTonemapMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebHazeMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RainLensMat;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
 
@@ -146,6 +150,7 @@ private:
 	TArray<float> ArtValues;
 	bool bArtPushed = false;
 	double LastLowSun = -1.0;
+	float LastDusk = 0.f;
 
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;

@@ -382,7 +382,11 @@ def build_ocean(mpc):
             emis_out = ea
     else:
         fail("找不到 EyeAdaptationInverse 節點：網格的亮度會跟著曝光變（和網頁不同）")
-    g.prop(add_node(g, mul_node(g, emis_out, hz_mul), hz_add), unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    # 夜晚：遠處的海融進地平線的夜空色（CloudNightAmbient.w＝1/m，寫實外觀才 > 0；白天 rgb＝0）
+    nap = g.node(unreal.MaterialExpressionSkyAtmosphereAerialPerspective, -1000)      # 引擎之後會再乘大氣透射，先除回來（不除，海平線會有一條黑帶）
+    MEL.connect_material_expressions(wp, "", nap, "WorldPosition") or MEL.connect_material_expressions(wp, "", nap, "World Position")
+    nh = g.custom("夜晚遠景", "return NA.rgb * 3.4 * (1.0 - exp(-length(CamRelCm) * 0.01 * NA.w)) / max(Ap.a, 0.04);", [("Ap", nap), ("NA", g.param("CloudNightAmbient")), ("CamRelCm", camrel)], F3, include=None)
+    g.prop(add_node(g, add_node(g, mul_node(g, emis_out, hz_mul), hz_add), nh), unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     log("海面薄霧：" + hz_note)
     if has_slw:
         op = g.custom("白浪與網格覆蓋率", "return AzrOcean_Opacity(PosCm, CamRelCm, GridQCm, T, W, C, G, GridWeb);", common + [("GridQCm", gridq), ("G", G), ("GridWeb", gweb)], F1)

@@ -144,24 +144,24 @@
   X(CloudRealSlopeKm, CloudReal, Float, FW|FP, 0.02, 2, 0.18, 0.01, "雲團邊坡（大＝小而陡）", "每 km", "【提案】") \
   X(CloudRealCone, CloudReal, Float, FW|FP, 0, 4, 2, 0.01, "圓頂高寬比（大＝同樣寬的雲長得高）", "倍", "【提案】") \
   X(CloudRealCoverK, CloudReal, Float, FW|FP, 0, 3, 1.35, 0.01, "雲量倍率", "倍", "【提案】") \
-  X(CloudRealGapK, CloudReal, Float, FW|FP, 0, 1, 0.6, 0.01, "大尺度疏密", "0～1", "【提案】") \
+  X(CloudRealGapK, CloudReal, Float, FW|FP, 0, 1, 0.9, 0.01, "大尺度疏密", "0～1", "【提案】") \
   X(CloudRealTopVar, CloudReal, Float, FW|FP, 0, 1, 0.7, 0.01, "雲頂高低差", "0～1", "【提案】") \
   X(CloudRealTowerK, CloudReal, Float, FW|FP, 0, 1, 0.3, 0.01, "長成雲塔的比例", "0～1", "【提案】") \
   X(CloudRealTowerH, CloudReal, Float, FW|FP, 0, 1, 0.5, 0.01, "雲塔長到幾成高", "0～1", "【提案】") \
   X(CloudRealBaseRelief, CloudReal, Float, FW|FP, 0, 2000, 250, 10, "雲底起伏", "m", "【提案】") \
   X(CloudRealDeck, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "整片雲層（陰、雨）", "0～1", "【提案】") \
-  X(CloudRealLump, CloudReal, Float, FW|FP, 0, 3, 0.65, 0.01, "大泡泡挖深", "倍", "【提案】") \
-  X(CloudRealBillow, CloudReal, Float, FW|FP, 0, 6, 2.4, 0.05, "中泡泡挖深", "倍", "【提案】") \
-  X(CloudRealFine, CloudReal, Float, FW|FP, 0, 6, 2.6, 0.05, "小泡泡挖深", "倍", "【提案】") \
+  X(CloudRealLump, CloudReal, Float, FW|FP, 0, 3, 0.2, 0.01, "大泡泡挖深", "倍", "【提案】") \
+  X(CloudRealBillow, CloudReal, Float, FW|FP, 0, 6, 1.6, 0.05, "中泡泡挖深", "倍", "【提案】") \
+  X(CloudRealFine, CloudReal, Float, FW|FP, 0, 6, 3, 0.05, "小泡泡挖深", "倍", "【提案】") \
   X(CloudRealDens, CloudReal, Float, FW|FP, 0.001, 0.3, 0.05, 0.001, "內部消光", "1/m", "【提案】") \
   X(CloudRealSoftTopM, CloudReal, Float, FW|FP, 5, 1000, 60, 5, "受光面邊緣厚度", "m", "【提案】") \
-  X(CloudRealSoftBaseM, CloudReal, Float, FW|FP, 5, 2000, 220, 5, "雲底邊緣厚度", "m", "【提案】") \
+  X(CloudRealSoftBaseM, CloudReal, Float, FW|FP, 5, 2000, 90, 5, "雲底邊緣厚度", "m", "【提案】") \
   X(CloudRealWispM, CloudReal, Float, FW|FP, 0, 1000, 150, 5, "絲狀拉扯", "m", "【提案】") \
   X(CloudRealNearM, CloudReal, Float, FW|FP, 0, 8000, 2500, 10, "貼近鏡頭時化開的距離", "m", "【提案】") \
   X(CloudRealCavity, CloudReal, Float, FW|FP, 0, 3, 0.8, 0.01, "泡泡之間的溝變暗", "倍", "【提案】") \
   X(CloudRealAmbient, CloudReal, Float, FW|FP, 0, 4, 1.1, 0.01, "天光倍率", "倍", "【提案】") \
   X(CloudRealAmbDepthM, CloudReal, Float, FW|FP, 10, 3000, 400, 10, "天光往內衰減深度", "m", "【提案】") \
-  X(CloudRealAmbFloor, CloudReal, Float, FW|FP, 0, 1, 0.3, 0.01, "最深處剩多少天光", "0～1", "【提案】") \
+  X(CloudRealAmbFloor, CloudReal, Float, FW|FP, 0, 1, 0.45, 0.01, "最深處剩多少天光", "0～1", "【提案】") \
   X(CloudRealBounce, CloudReal, Float, FW|FP, 0, 4, 1, 0.01, "海面反光", "倍", "【提案】") \
   X(CloudRealGrey, CloudReal, Float, FW|FP, 0, 1, 0.25, 0.01, "天光去藍", "0～1", "【提案】") \
   X(CloudRealStratAmt, CloudReal, Float, FW|FP, 0, 1, 0.35, 0.01, "高處長條雲：量", "0～1", "【提案】") \
@@ -170,6 +170,17 @@
   X(CloudRealCirAmt, CloudReal, Float, FW|FP, 0, 1, 0.42, 0.01, "卷雲量", "0～1", "【提案】") \
   X(CloudRealRainExt, CloudReal, Float, FW|FP, 0, 0.01, 0.0009, 0.0001, "雨幕濃度", "1/m", "【提案】") \
   X(CloudRealRainSlant, CloudReal, Float, FW|FP, 0, 2, 0.35, 0.01, "雨幕傾斜", "m/m", "【提案】") \
+  X(CloudRealTorn, CloudReal, Float, FW|FP, 0, 1, 0.7, 0.01, "被風撕開的薄絮", "0～1", "【提案】") \
+  X(CloudRealWarp, CloudReal, Float, FW|FP, 0, 0.1, 0, 0.001, "雲團外形扭曲", "圖的幾成", "【提案】") \
+  X(CloudRealBaseVar, CloudReal, Float, FW|FP, 0, 4000, 0, 10, "每團雲的高低差", "m", "【提案】") \
+  X(CloudRealUnderM, CloudReal, Float, FW|FP, 0, 3000, 0, 10, "雲底往下長的深度", "m", "【提案】") \
+  X(CloudRealUnderRough, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲底的花椰菜", "0～1", "【提案】") \
+  X(CloudRealBandK, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "大片聚集成帶狀", "0～1", "【提案】") \
+  X(CloudRealPuff, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲邊的小碎雲", "0～1", "【提案】") \
+  X(CloudRealVolKm, CloudReal, Float, FW|FP, 0, 200, 0, 1, "立體雲形一個週期（0＝舊雲形）", "km", "【提案】") \
+  X(CloudRealVolZ, CloudReal, Float, FW|FP, 0.2, 4, 1, 0.01, "立體雲形高度倍率", "倍", "【提案】") \
+  X(CloudRealVolGrow, CloudReal, Float, FW|FP, -600, 1000, 80, 10, "立體雲形長胖", "m", "【提案】") \
+  X(CloudRealVol2, CloudReal, Float, FW|FP, -1000, 1000, -1000, 10, "第二層雲形（−1000＝沒有）", "m", "【提案】") \
   X(CloudRealMsContribution, CloudReal, Float, FW|FP, 0, 1, 0.6, 0.01, "多重散射：貢獻", "0～1", "【提案】") \
   X(CloudRealMsOcclusion, CloudReal, Float, FW|FP, 0, 1, 0.3, 0.01, "多重散射：遮蔽", "0～1", "【提案】") \
   X(CloudRealMsEccentricity, CloudReal, Float, FW|FP, 0, 1, 0.5, 0.01, "多重散射：方向性", "0～1", "【提案】") \
@@ -180,7 +191,10 @@
   X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
   X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \
   X(SunRealShadowKm, CloudReal, Float, FW|FP, 10, 300, 60, 1, "雲影圖範圍（半徑）", "km", "【提案】寫實外觀才用；UE 預設 150。150 時地面雲影被切成一條直線（2026-12-23 單一改動對照確認）") \
-  X(PostRealDuskEV, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "日落後補曝光", "倍", "【提案】寫實外觀才用；曲線見 RealDuskEV") \
+  X(PostRealDuskEV, CloudReal, Float, FW|FP, 0, 3, 1.35, 0.01, "日落後補曝光", "倍", "【提案】寫實外觀才用；曲線見 RealDuskEV") \
+  X(PostRealDuskGlow, CloudReal, Float, FW|FP, 0, 5, 2.2, 0.01, "日落餘暉照在雲上", "倍", "【提案】寫實外觀才用") \
+  X(PostRealRain, CloudReal, Float, FW|FP, 0, 2, 1, 0.01, "鏡頭前的雨（雨絲與水滴）", "倍", "【提案】寫實外觀、下雨、鏡頭在雲底以下才有") \
+  X(OceanRealTint, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "海水碧綠", "0～1", "【提案】寫實外觀才用：0＝原本的深藍、1＝熱帶淺海的碧綠") \
   /* ---------------- 風與演變 ---------------- */ \
   X(CloudWindDir,    CloudWind, Angle, FW|FM|FP, 0, 360, 270, 1, "風向（風從哪裡來）", "°", "網頁只有固定天氣圖漂移（localWeatherVelocity 0.00002）；【提案】西風") \
   X(CloudWindKt,     CloudWind, Float, FW|FM|FP, 0, 200, 20, 0.1, "風速", "kt", "【提案】20 kt") \

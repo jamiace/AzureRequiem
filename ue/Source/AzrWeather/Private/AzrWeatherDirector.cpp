@@ -79,6 +79,7 @@ constexpr double kWebAerialToUE = 0.85;
 bool RealLook(const azrw::Params& A) { return A.I(P::CloudLook) == 1; }
 /** 寫實外觀：日落前後（太陽 −1° 最強、6° 與 −8° 為 0）*/
 double LowSun(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::Clamp(1.0 - FMath::Abs(ElDeg + 1.0) / 7.0, 0.0, 1.0) : 0.0; }
+double RealMie(const azrw::Params& A, double ElDeg) { return FMath::Max(A[P::SkyRealMie], 0.05 * LowSun(A, ElDeg)); }
 /** 雨幕要從雲底一路取樣到海面，成本是其他天氣的好幾倍：有雨時步數乘 0.7（同一畫面 40／16／8 倍取樣並排看不出差別） */
 double RealRainK(const azrw::Params& A) { return RealLook(A) && A[P::WeatherRain] > 0.0 ? 0.7 : 1.0; }
 double AerialScaleUE(const azrw::Params& A) { return RealLook(A) ? A[P::SkyRealAerial] : A.I(P::SkyAerialMode) == 1 ? 1.0 : A[P::SkyAerial] * kWebAerialToUE; }
@@ -191,7 +192,7 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 }
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}};
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 FRealCVarF GRealCVarsF[] = {{TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
 }  // namespace
@@ -477,10 +478,18 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		{
 			LastLowSun = LowQ;
 			const FLinearColor C0 = A.B(P::SunWebColor) ? Lin(azrw::WebSunColor()) : FLinearColor::White;
-			const FLinearColor C1(C0.R, C0.G * F(1.0 + 1.6 * LowQ), C0.B * F(1.0 + 2.6 * LowQ));
+			const FLinearColor C1(C0.R * F(1.0 - 0.45 * LowQ), C0.G * F(1.0 + 1.0 * LowQ), C0.B * F(1.0 + 1.9 * LowQ));
 			const float M = FMath::Max3(C1.R, C1.G, C1.B);
 			SunLight->SetLightColor(C1 * (1.f / M));
 			SunLight->SetIntensity(F(A[P::SunIntensity] * A[P::SunWeatherScale] / (A.B(P::SunWebColor) ? azrw::WebSunColorLuminance() : 1.0)) * M);
+			// 地面的日光收紅（島不再整片暗紅），雲吃到的日光另外染暖、壓一點亮度（高處的卷雲是橘的，不是過曝的黃白）
+			{
+				const float K = F(A[P::SunCloudLight] / SunKSafe(A) * (1.0 - 0.45 * LowQ));
+				SunLight->CloudScatteredLuminanceScale = FLinearColor(K, K * F(1.0 - 0.38 * LowQ), K * F(1.0 - 0.5 * LowQ), 1.f);
+				SunLight->MarkRenderStateDirty();
+			}
+			// 傍晚空氣裡的水氣多一點：太陽那邊的地平線有一大片暖光
+			if (SkyComp && RealLook(A)) SkyComp->SetMieScatteringScale(F(RealMie(A, SunState.elevationDeg)));
 		}
 		// 太陽在地平線下 10° 以下關燈（大氣透射本來就是 0，只省掉陰影計算）【提案】
 		const bool bVisible = SunState.elevationDeg > -10.0;
@@ -510,6 +519,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			// 網頁 cloudSun 只乘雲的日光、和 sunK 無關；UE 的平行光已經乘了 sunK → 這裡除回
 			const float K = F(A[P::SunCloudLight] / SunKSafe(A));
 			SunLight->CloudScatteredLuminanceScale = FLinearColor(K, K, K, 1.f);
+			LastLowSun = -1.0;      // 傍晚的雲光染色下一格重算
 			SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), A[P::SunCloudShadowOnAtmosphere]);      // 網頁 lightShafts 關 → 0
 			// 雲影圖（投到地面、海面）的解析度與取樣數倍率：屬性名稱照 UE 5.x 的 UDirectionalLightComponent（5.9 未實測，找不到會記一次警告）
 			SetFloatByName(SunLight, TEXT("CloudShadowExtent"), RealLook(A) ? A[P::SunRealShadowKm] : 150.0);
@@ -606,7 +616,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const double Haze = MieHazeFactor(A);
 		SkyComp->SetRayleighScatteringScale(F(A[P::SkyRayleighScale]));
 		SkyComp->SetRayleighExponentialDistribution(F(A[P::SkyRayleighHeight]));
-		SkyComp->SetMieScatteringScale(F(RealLook(A) ? A[P::SkyRealMie] : 0.003996 * Haze));
+		SkyComp->SetMieScatteringScale(F(RealLook(A) ? RealMie(A, SunState.elevationDeg) : 0.003996 * Haze));
 		SkyComp->SetMieAbsorptionScale(F(RealLook(A) ? A[P::SkyRealMie] / 9.0 : 0.000444 * Haze));
 		SkyComp->SetMieAnisotropy(F(A[P::SkyMieAnisotropy]));
 		SkyComp->SetMieExponentialDistribution(F(A[P::SkyMieHeight]));
@@ -630,7 +640,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 霧
 	if (FogComp && Changed({P::FogDensity, P::FogHeightFalloff, P::FogBaseFt, P::FogStartDistance, P::FogMaxOpacity, P::FogVolumetric,
 	                        P::FogVolumetricAlbedo, P::FogVolumetricExtinction, P::FogVolumetricDistance, P::FogScatterDistribution,
-	                        P::FogFromWebHaze, P::SkyHaze, P::CloudCoverage, P::SkyHazeMode}))
+	                        P::FogFromWebHaze, P::SkyHaze, P::CloudCoverage, P::SkyHazeMode, P::CloudLook}))
 	{
 		// 霧照網頁 takram 的 haze：濃度＝3e-4 × haze × remap(coverage, 0.2, 0.4) ÷ ln2、高度衰減 0.01 ÷ ln2、反照率 0.643、
 		//   方向性＝雲的雙瓣相位的平均餘弦 0.208（見 AzrWebSky.h）。入射光在 ApplySunDependent（跟太陽高度變）
@@ -640,7 +650,10 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		FogComp->MarkRenderStateDirty();
 		const double Phase = azrw::WebPhaseMeanCosine(0.84, -0.25, 0.58);
 		// SkyHazeMode 1：網頁的薄霧改由後製 M_AzrWebHaze 算（a²），UE 高度霧濃度 0（ApplySunDependent）。FogFromWebHaze 關的天氣（陰、雷雨、霧）照用 UE 的霧
-		if (!bWebFog) FogComp->SetFogDensity(F(A[P::FogDensity]));      // 網頁霧的濃度與基準高度在 ApplySunDependent（跟鏡頭高度換算）
+		// 寫實外觀不用高度霧（霧天除外）：遠方變淡全部交給大氣。高度霧會在低空的海平線畫一條全黑（夜）／暗紅（傍晚）的帶子
+		//   （2026-12-23 單一改動對照：r.Fog 0 時黑帶消失，關雲、關泛光、關大氣都還在）
+		const double RealFogK = RealLook(A) && A[P::FogDensity] < 0.05 ? 0.0 : 1.0;
+		if (!bWebFog) FogComp->SetFogDensity(F(RealFogK * A[P::FogDensity]));      // 網頁霧的濃度與基準高度在 ApplySunDependent（跟鏡頭高度換算）
 		FogComp->SetFogHeightFalloff(F(bWebFog ? azrw::WebHazeFogHeightFalloff() : A[P::FogHeightFalloff]));
 		FogComp->SetStartDistance(F(A[P::FogStartDistance] * 100.0));
 		FogComp->SetFogMaxOpacity(F(A[P::FogMaxOpacity]));
@@ -852,7 +865,7 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 				{
 					FogCutK = CutK;
 					FogAnchorM = NewM;
-					const double ModeK = A.I(P::SkyHazeMode) == 1 ? 0.0 : 1.0;      // SkyHazeMode 1：後製算薄霧，UE 高度霧 0
+					const double ModeK = A.I(P::SkyHazeMode) == 1 || RealLook(A) ? 0.0 : 1.0;      // SkyHazeMode 1：後製算薄霧，UE 高度霧 0
 					FogComp->SetFogDensity(F(ModeK * CutK * azrw::WebHazeFogDensity(A[P::SkyHaze], A[P::CloudCoverage]) * FMath::Pow(2.0, -azrw::WebHazeFogHeightFalloff() / 1000.0 * FogAnchorM * 100.0)));
 					if (FogActor) FogActor->SetActorLocation(FVector(0.0, 0.0, FogAnchorM * 100.0));
 				}
@@ -881,6 +894,16 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 		FogComp->MarkRenderStateDirty();
 		LastFogIso = LastFogDir = FLinearColor(-1, -1, -1, -1);
 	}
+}
+
+void AAzrWeatherDirector::SetRainLens(bool bOn)
+{
+	if (bOn == bRainLens || !PostVolume) return;
+	if (!RainLensMat) RainLensMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrRainLens.M_AzrRainLens"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!RainLensMat) return;
+	PostVolume->Settings.WeightedBlendables.Array.RemoveAll([this](const FWeightedBlendable& B) { return B.Object == RainLensMat; });
+	if (bOn) PostVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, RainLensMat));
+	bRainLens = bOn;
 }
 
 void AAzrWeatherDirector::UpdateNightDome()
@@ -925,6 +948,11 @@ void AAzrWeatherDirector::UpdateNightDome()
 		{
 			const FVector C = Cam->GetCameraLocation();
 			if (!NightDome->GetComponentLocation().Equals(C, 100.0)) NightDome->SetWorldLocation(C);
+			// 寫實外觀：球縮到看得到的海面盡頭（低空 65 km、越高越遠），蓋住更遠那一條全黑的海 → 海面接到地平線的天空色，沒有黑帶。
+			//   高度每 250 m 一格才換大小，不會每格重設
+			const double RKm = RealLook(A) ? 65.0 + 25.0 * FMath::RoundToDouble(FMath::Max(0.0, C.Z * 1e-5) * 4.0) / 4.0 : 20000.0;
+			const FVector Sc(RKm * 1e5 / 50.0);
+			if (!NightDome->GetComponentScale().Equals(Sc, 1.0)) NightDome->SetWorldScale3D(Sc);
 		}
 	}
 	if (NightDome->IsVisible() != bWant) NightDome->SetVisibility(bWant);
@@ -1004,6 +1032,7 @@ void AAzrWeatherDirector::PushMPC()
 	}
 
 	// 寫實雲的造形參數 → MPC_AzrCloudArt（名稱＝去掉 CloudReal；Rain＝雨量）
+	if (!RealLook(A)) SetRainLens(false);
 	if (ArtMPC && RealLook(A))
 		if (UMaterialParameterCollectionInstance* Art = W->GetParameterCollectionInstance(ArtMPC))
 		{
@@ -1027,6 +1056,16 @@ void AAzrWeatherDirector::PushMPC()
 				ArtValues[I] = V;
 				Art->SetScalarParameterValue(ArtNames[I].Value, V);
 			}
+			// 鏡頭前的雨：下雨、鏡頭在雲底以下才有（往上穿進雲裡慢慢消失）
+			{
+				const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0);
+				const double CamM = Cm ? Cm->GetCameraLocation().Z * 0.01 : 0.0, BaseM = A[P::CloudBaseFt] * 0.3048;
+				const float Wet = F(FMath::Clamp(A[P::WeatherRain], 0.0, 1.0) * A[P::PostRealRain] * FMath::Clamp((BaseM + 200.0 - CamM) / 400.0, 0.0, 1.0));
+				Art->SetScalarParameterValue(TEXT("LensRain"), Wet);
+				SetRainLens(Wet > 0.f);
+			}
+			const float Dusk = F(LowSun(A, SunState.elevationDeg) * A[P::PostRealDuskGlow]);
+			if (!bArtPushed || Dusk != LastDusk) { LastDusk = Dusk; Art->SetScalarParameterValue(TEXT("Dusk"), Dusk); }
 			bArtPushed = true;
 		}
 
@@ -1061,7 +1100,7 @@ void AAzrWeatherDirector::PushMPC()
 		// 第七輪：網頁的月光照雲（MoonWebSchedule 關＝0，雲材質整段不跑）與夜間雲的環境光（夜晚程度 0＝0）
 		{NameMoonCloudLight, A.B(P::MoonWebSchedule) ? Lin(azrw::WebMoonCloudColor(A[P::SunIntensity], SunState.elevationDeg, MoonState.elevationDeg, A[P::MoonWebCloud])) * FLinearColor(1.f, 1.f, 1.f, 0.f) + FLinearColor(0.f, 0.f, 0.f, 3.f)
 		                                             : FLinearColor(0.f, 0.f, 0.f, 3.f)},
-		{NameCloudNightAmbient, FLinearColor(F(0.012 * NightN * NightToLum), F(0.021 * NightN * NightToLum), F(0.034 * NightN * NightToLum), 0.f)},
+		{NameCloudNightAmbient, FLinearColor(F(0.012 * NightN * NightToLum), F(0.021 * NightN * NightToLum), F(0.034 * NightN * NightToLum), RealLook(A) ? 1.f / 45000.f : 0.f)},
 	};
 	auto SetVec = [&](const FName& Name, const FLinearColor& Value)
 	{
@@ -1072,6 +1111,13 @@ void AAzrWeatherDirector::PushMPC()
 		}
 	};
 	for (const auto& V : Vecs) SetVec(V.Key, V.Value);
+	// 海水的吸收與散射（1/cm，M_AzrOcean 的 Single Layer Water）：寫實外觀可往熱帶海的碧綠調
+	{
+		const float Tq = RealLook(A) ? F(A[P::OceanRealTint]) : 0.f;
+		static const FName NameScat(TEXT("OceanScattering")), NameAbs(TEXT("OceanAbsorption"));
+		SetVec(NameScat, FMath::Lerp(FLinearColor(0.00004f, 0.000164f, 0.000316f, 0.f), FLinearColor(0.00007f, 0.00085f, 0.00080f, 0.f), Tq));
+		SetVec(NameAbs, FMath::Lerp(FLinearColor(0.0033f, 0.0016f, 0.0011f, 0.f), FLinearColor(0.0042f, 0.00085f, 0.00105f, 0.f), Tq));
+	}
 	// 雲受的天光（網頁 three-atmosphere 的照度表，高度 0～24 km 每 4 km 一格；材質依每一步的高度內插，見 AzrCloud.ush AzrCloud_SkyERow）
 	//   不乘 sunK：網頁 sunK 只乘場景日光，天空與雲的天光不受影響
 	for (int32 K = 0; K < azrw::kWebSkyIrrRows; K++)

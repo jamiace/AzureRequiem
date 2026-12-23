@@ -26,8 +26,8 @@ def material(name, mpc, build, **props):
 
 def night(g, base, n):
     """網頁黃昏到夜裡的半球環境光（白天是 0），和 M_AzrIslandTerrain 相同"""
-    return g.custom("夜間環境光", "return AzrHaze_WebGroundAmbient(Base, N, Sky, Ground);",
-                    [("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
+    return g.custom("夜間環境光", "float K = 1.0 - exp(-length(W - Cam) * 0.01 * NA.w); return lerp(AzrHaze_WebGroundAmbient(Base, N, Sky, Ground), NA.rgb * 3.4, K);",
+                    [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
 
 
 def terrain(g):

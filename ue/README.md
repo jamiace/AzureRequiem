@@ -25,6 +25,20 @@ g++ -std=c++17 -O2 -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.
 - 計畫、對照表、進度、省略的東西、比對方法：[Sim/PORTING.md](Source/AzureRequiem/Sim/PORTING.md)；亂數的呼叫位置：[Sim/RANDOM_SITES.md](Source/AzureRequiem/Sim/RANDOM_SITES.md)。
 - 比對：`sh tools/ue/run-sim-parity.sh <暫存資料夾>`（2026-12-20：資料表、地形、Aircraft、MissionScript 全部通過）。
 
+## 立體雲形（r10，2026-12-23）
+
+以下數值全是【提案】。
+
+- 雲形：`tools/ue/make_cloud_shapes.py` 算出 512×512×96 的立體距離圖（R 到雲面的距離、G 相對高度、B 看得到多少天空），輸出到 `D:/Azure_Unreal/ue_import/clouds_real`，`build_real_cloud.py` 匯入成 `VT_AzrRealVol`。總表 `CloudRealVolKm` 0＝關（回到 r9 的平面圖拉高）。
+- 建資產（照順序）：`make_cloud_shapes.py` → `build_weather_content.py` → `build_real_cloud.py` → `build_ground_content.py` → `build_island_real.py`。
+- 雲底太平的原因：每朵雲共用同一個底部高度、只往上長（單一改動對照）。
+- 海平線黑帶：高度霧造成（`r.Fog 0` 就消失）；寫實外觀除了霧天，高度霧濃度一律 0。
+- 鏡頭前的雨：`Shaders/AzrRain.ush`、`M_AzrRainLens`（總表 `PostRealRain`）。
+- 傍晚：`PostRealDuskGlow`（雲的餘暉，朝落日看兩段決定亮暗面）、`PostRealDuskEV`。
+- 未解：鏡頭在雨雲裡時有一條淡橫線（亮度差約 2～3%）與顆粒，原因不明。已排除：地形陰影圖、海面、雲的高品質大氣透視、光束後製。海上光柱比 r9 弱。
+- 效能：沒有變快的證據；量測沒有確認獨占，雜訊很大。陰天高空很可能比 r9 重。
+- 拍照清單：`tools/ue/shots/r10.json`。Android 未測。
+
 ## 寫實雲與光柱＝遊戲預設（r9，2026-12-23）
 
 以下數值全是【提案】。總表參數 `CloudLook`：1＝寫實（遊戲開場預設，`azrw::GameDefaults`）、0＝原本的網頁雲（切回後每個值和總表預設完全相同，單元測試有查）。

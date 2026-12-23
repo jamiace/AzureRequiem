@@ -1,0 +1,48 @@
+// =====================================================================================================
+// AzrRain.ush：鏡頭前的雨（後製材質 M_AzrRainLens，寫實外觀、下雨、鏡頭在雲底以下才加進後製）。數值全部【提案】
+//   雨絲：三層、遠細近粗的斜線往下掉，亮度取自背後畫面（逆光才亮，不是固定的白線）；水滴：玻璃上的小水珠把背後畫面折射、少數往下流
+// =====================================================================================================
+#pragma once
+float3 AzrRain_Hash(float2 p) { float3 h = frac(float3(p.x, p.y, p.x) * float3(0.1031, 0.1030, 0.0973)); h += dot(h, h.yxz + 33.33); return frac((h.xxy + h.yxx) * h.zyx); }
+
+// 雨絲的份量 0～1。uv：x 已乘畫面寬高比
+float AzrRain_Streaks(float2 uv, float t)
+{
+	float a = 0.0;
+	for (int i = 0; i < 3; i++)
+	{
+		float z = i == 0 ? 1.0 : i == 1 ? 1.9 : 3.4;
+		float2 q = uv; q.x += q.y * (0.10 + 0.03 * i);
+		q *= float2(26.0, 1.5) * z;
+		float col = floor(q.x); float3 r = AzrRain_Hash(float2(col, 7.0 * i + 3.0));
+		q.y -= t * (3.6 + 1.6 * r.x) * z * 0.8 - r.y * 13.0;
+		float3 c = AzrRain_Hash(float2(col, floor(q.y) + 17.0 * i));
+		float2 f = frac(q);
+		float w = 0.035 + 0.03 * c.x;
+		float line1 = saturate(1.0 - abs(f.x - 0.2 - 0.6 * c.y) / w);
+		float len = 0.25 + 0.5 * c.z;
+		a += line1 * smoothstep(0.0, 0.5 * len, f.y) * (1.0 - smoothstep(0.7 * len, len, f.y)) * step(0.45, c.x) * (0.9 - 0.2 * i);
+	}
+	return a;
+}
+
+// 玻璃水滴：xy＝折射偏移（uv）、z＝在水滴裡的程度
+float3 AzrRain_Drops(float2 uv, float t)
+{
+	float3 o = float3(0.0, 0.0, 0.0);
+	for (int i = 0; i < 2; i++)
+	{
+		float n = i == 0 ? 9.0 : 21.0;
+		float2 q = uv * n;
+		if (i == 0) q.y -= 0.0;
+		float2 id = floor(q); float3 r = AzrRain_Hash(id + 31.0 * i);
+		float life = frac(t * (0.05 + 0.08 * r.z) + r.x);           // 落下、慢慢乾掉、再落下一滴
+		float on = step(i == 0 ? 0.72 : 0.62, r.y) * smoothstep(0.0, 0.03, life) * (1.0 - smoothstep(0.55, 1.0, life));
+		float2 c = 0.3 + 0.4 * r.zx; if (i == 0) c.y += 0.25 * life * life;
+		float2 d = frac(q) - c; d.y *= 0.82; d.x += 0.012 * sin(d.y * 11.0 + r.x * 6.0);
+		float R = (0.06 + 0.11 * r.x * r.x) * (0.5 + 0.5 * on);
+		float k = (1.0 - smoothstep(R * 0.55, R, length(d))) * on;
+		o.xy += -d / n * k * 2.6; o.z = max(o.z, k);
+	}
+	return o;
+}

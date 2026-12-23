@@ -824,7 +824,12 @@ def build_night_sky_material(mpc):
     if vl_cls is None:
         fail("找不到 Sky Atmosphere View Luminance 節點：夜空球的白天成分是黑的（暮光時天空會變暗）/ no view luminance node")
     else:
-        inputs.append(("ViewLum", g.node(vl_cls, -900)))
+        vl = g.node(vl_cls, -900)
+        # 地平線以下改取地平線上面一點的天空色：不然那裡是行星地面（暮光時暗紅、夜裡全黑），海平線會有一條黑帶
+        up = g.custom("地平線以下取地平線的天空色", "float3 d = -normalize(CamVec); d.z = max(d.z, 0.006); return normalize(d);", [("CamVec", cv)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=None)
+        if not any(MEL.connect_material_expressions(up, "", vl, pin) for pin in ("WorldDirection", "World Direction", "Direction")):
+            fail("View Luminance 節點沒有方向輸入：地平線以下是行星地面的顏色")
+        inputs.append(("ViewLum", vl))
         phys.append("ViewLum.rgb")
     if ld_cls is None:
         fail("找不到 Sky Atmosphere Light Disk Luminance 節點：夜空球蓋住的太陽沒有日盤 / no light disk node")
