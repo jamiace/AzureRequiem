@@ -387,7 +387,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float inSh = S.on * (1.0 - smoothstep(1800.0, 2800.0, S.dist)) * smoothstep(0.06, 0.25, saturate(-CamRelCm.z * 0.01 / max(dcam, 1.0))) * (1.0 - smoothstep(900.0, 3000.0, dcam));
 	grad *= 1.0 - 0.40 * inSh;
 	O.NormalIsl = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
-	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc) * lerp(1.0, 0.0, smoothstep(3000.0, 28000.0, dc));      // 越遠視線越平、越多是天空的倒影：海慢慢淡到接近天色，天和海的交界不是一刀切【提案】
+	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc) * (1.0 - smoothstep(3000.0, 28000.0, dc) * smoothstep(12.0, 25.0, SunDir.w));      // 越遠視線越平、越多是天空的倒影：海慢慢淡到接近天色，天和海的交界不是一刀切【提案】
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 粗糙度：Cox–Munk 總斜率變異數扣掉看得到的浪（含碎浪的一點），剩下的＝像素裡看不到的細浪
 	float total = 0.003 + 0.00512 * max(Mi.x, 0.0);

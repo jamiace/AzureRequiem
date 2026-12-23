@@ -103,11 +103,17 @@ def spheres():
     return (f2 * (1 - hh) + F * hh - 12.0 * hh * (1 - hh))[:, :, :NZ]
 
 def sim(fn):
-    a = np.load(fn).astype(np.float32); s = min(480.0 / max(a.shape[:2]), 178.0 / a.shape[2]); print('模擬', a.shape, '放大', round(s, 2))
+    a = np.load(fn).astype(np.float32); a = a[:, :, int(float(os.environ.get('CUT', '0.14')) * a.shape[2]):]      # 最底下是熱氣的出口，會變成一片平板：切掉
+    s = min(480.0 / max(a.shape[:2]), 178.0 / a.shape[2]); print('模擬', a.shape, '放大', round(s, 2))
     a = nd.zoom(a, s, order=3); F = np.full((N, N, NZ), -40.0, np.float32); o = [(N - a.shape[0]) // 2, (N - a.shape[1]) // 2, 8]
     v = np.zeros((N, N, NZ), np.float32); v[o[0]:o[0] + a.shape[0], o[1]:o[1] + a.shape[1], 8:8 + a.shape[2]] = a[:, :, :NZ - 8]
     lv = float(os.environ.get('LV', '0.12')); g = np.sqrt(sum(q ** 2 for q in np.gradient(nd.gaussian_filter(v, 1.0)))) + 0.02
-    return np.clip((v - lv) / g, -3, 3)
+    F = np.clip((v - lv) / g, -3, 3)
+    core, _ = nd.label(nd.binary_erosion(F > 0, iterations=3)); big = 1 + int(np.argmax(nd.sum(np.ones_like(F), core, range(1, core.max() + 1))))
+    F = np.where((F > -2) & (nd.distance_transform_edt(core != big) > 9), -3.0, F)      # 旁邊的碎屑不要
+    rng = np.random.default_rng(5); zb = 14.0 + noise((N, N), 70, rng) * 2.4 + noise((N, N), 24, rng) * 1.6      # 雲底：大致同高、圓圓收起來
+    f2 = np.clip((np.arange(NZ, dtype=np.float32)[None, None] - zb[:, :, None]) * .5, -3, 3); h = np.clip(.5 + .5 * (f2 - F) / 1.5, 0, 1)
+    return (f2 * (1 - h) + F * h - 1.5 * h * (1 - h)).astype(np.float32)
 
 def finish(F):
     lab, k = nd.label(F > 0)

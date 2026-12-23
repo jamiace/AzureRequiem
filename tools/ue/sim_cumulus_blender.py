@@ -10,11 +10,11 @@ d.domain_type = 'GAS'; d.resolution_max = res; d.cache_directory = out; d.cache_
 d.cache_data_format = 'OPENVDB'; d.use_adaptive_domain = False; d.vorticity = 0.12; d.alpha = 0.35; d.beta = 2.6; d.use_dissolve_smoke = False
 d.use_collision_border_bottom = True; d.use_noise = False; d.time_scale = 1.0
 random.seed(4)
-for i, (x, y, r, t) in enumerate([(-1.0, .1, .75, 1.7), (.55, -.3, .8, 1.35), (1.7, .3, .55, .9), (-2.1, .1, .5, .8), (0, .9, .6, 1.0), (.2, -1.3, .5, .75)]):
+for i, (x, y, r, t) in enumerate([(-.1, 0, .85, 1.9), (.75, .25, .6, 1.35), (-.95, -.25, .6, 1.2), (1.65, -.1, .5, .8), (-1.85, .15, .5, .7), (.2, -.95, .5, .85), (-.2, 1.0, .5, .8), (2.45, .1, .4, .5), (-2.6, -.1, .4, .45)]):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=r, location=(x, y, .25)); o = bpy.context.object; o.scale.z = .3
     tx = bpy.data.textures.new('n%d' % i, 'CLOUDS'); tx.noise_scale = .35; dm = o.modifiers.new('D', 'DISPLACE'); dm.texture = tx; dm.strength = .3
     f = o.modifiers.new('F', 'FLUID'); f.fluid_type = 'FLOW'; s = f.flow_settings; s.flow_type = 'SMOKE'; s.flow_behavior = 'INFLOW'; s.density = 1.0; s.temperature = t
-    s.use_inflow = True; s.keyframe_insert('use_inflow', frame=1); s.use_inflow = False; s.keyframe_insert('use_inflow', frame=int(end * (.45 + .1 * (i % 3))))
+    s.use_inflow = True; s.keyframe_insert('use_inflow', frame=1); s.use_inflow = False; s.keyframe_insert('use_inflow', frame=int(end * (.75 if i == 0 else .6 if i < 3 else .5)))
 bpy.context.view_layer.objects.active = dom; dom.select_set(True); t0 = time.time()
 print('BAKE', bpy.ops.fluid.bake_all(), 'sec', round(time.time() - t0, 1), flush=True)
 import glob
