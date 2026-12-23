@@ -71,6 +71,46 @@ std::vector<Ov> WeatherOverrides(int type) {
   }
 }
 
+// 寫實外觀（CloudLook 1）各天氣相對網頁值的改動。全部【提案】；2026-12-23 對著導演給的參考圖調
+std::vector<Ov> RealOverrides(int type) {
+  // 雲縫光柱：水氣（米氏散射）加濃、雲影投進大氣，光柱從天空一直畫到海面與地面。不用體積霧：
+  //   2026-12-23 單一改動對照，海平線的暗帶就是高度霧的截止距離造成的（霧關掉暗帶消失、光柱還在）
+  const std::vector<Ov> shafts = {{P::FogFromWebHaze, 0}, {P::FogDensity, 0},
+      {P::SunCloudShadowOnAtmosphere, 1}, {P::SunCloudShadowStrength, 1},
+      {P::SkyRealMie, 0.09}, {P::SkyRealAerial, 1.5}, {P::SunRealShaftBloom, 0.02}};
+  std::vector<Ov> o;
+  switch (static_cast<EWeather>(type)) {
+    case EWeather::Cloudy:
+      o = shafts;
+      o.insert(o.end(), {{P::CloudBaseFt, 8000}, {P::CloudLowFt, 8000}, {P::CloudTopFt, 17000}, {P::CloudTowerFt, 26000}, {P::CloudAltoBaseFt, 24000}, {P::CloudCirrusBaseFt, 33000},
+          {P::CloudCoverage, 0.8}, {P::CloudRealCoverK, 1.1}, {P::CloudRealMapKm, 26}, {P::CloudRealSlopeKm, 0.28}, {P::CloudRealCirAmt, 0.25}, {P::CloudRealStratAmt, 0.2}});
+      break;
+    case EWeather::Overcast:
+      o = {{P::CloudBaseFt, 4500}, {P::CloudLowFt, 4500}, {P::CloudTopFt, 10000}, {P::CloudTowerFt, 14000}, {P::CloudAltoBaseFt, 18000}, {P::CloudCirrusBaseFt, 33000}, {P::CloudCoverage, 0.95},
+          {P::CloudRealDeck, 1}, {P::CloudRealBaseRelief, 500}, {P::CloudRealStratAmt, 0}, {P::CloudRealCirAmt, 0}, {P::CloudRealGrey, 0.8}, {P::CloudRealAmbient, 1.3}, {P::CloudRealBounce, 1.5}, {P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 0.5}, {P::CloudExposure, 1.25}};
+      break;
+    case EWeather::Rain:
+      o = shafts;
+      o.insert(o.end(), {{P::CloudBaseFt, 4000}, {P::CloudLowFt, 4000}, {P::CloudTopFt, 10500}, {P::CloudTowerFt, 28000}, {P::CloudAltoBaseFt, 26000}, {P::CloudCirrusBaseFt, 36000}, {P::CloudCoverage, 0.86},
+          {P::CloudRealCoverK, 1.15}, {P::CloudRealMapKm, 55}, {P::CloudRealCone, 0.9}, {P::CloudRealTowerK, 0.2}, {P::CloudRealSlopeKm, 0.35}, {P::CloudRealDeck, 0.55}, {P::CloudRealBaseRelief, 700}, {P::CloudRealStratAmt, 0.3}, {P::CloudRealCirAmt, 0.2}, {P::CloudRealGrey, 0.75}, {P::CloudRealAmbient, 1.7}, {P::CloudRealBounce, 1.6}, {P::CloudExposure, 1.2}});
+      break;
+    case EWeather::Thunderstorm:
+      o = shafts;
+      o.insert(o.end(), {{P::CloudBaseFt, 3500}, {P::CloudLowFt, 3500}, {P::CloudTopFt, 12000}, {P::CloudTowerFt, 44000}, {P::CloudAltoBaseFt, 30000}, {P::CloudCirrusBaseFt, 44000}, {P::CloudCoverage, 0.8},
+          {P::CloudRealMapKm, 60}, {P::CloudRealSlopeKm, 0.32}, {P::CloudRealDeck, 0.35}, {P::CloudRealBaseRelief, 900}, {P::CloudRealCoverK, 1.1}, {P::CloudRealLump, 1}, {P::CloudRealCone, 0.7}, {P::CloudRealTowerK, 0.3}, {P::CloudRealTowerH, 0.9}, {P::CloudRealStratAmt, 0.35}, {P::CloudRealCirAmt, 0.2}, {P::CloudRealGrey, 0.65}, {P::CloudRealAmbient, 1.4}, {P::CloudRealBounce, 1.4}, {P::CloudRealRainExt, 0.0013}, {P::CloudExposure, 1.35}});
+      break;
+    case EWeather::Fog: o = {{P::SunCloudShadowStrength, 1}}; break;
+    default: o = {{P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 1.6}, {P::CloudRealAmbient, 0.8}, {P::CloudRealCoverK, 1.22}, {P::CloudRealStratAmt, 0.27}, {P::CloudRealCirAmt, 0.3}, {P::SkyNightStars, 0.6}, {P::SkyNightGalaxy, 0.6}}; break;
+  }
+  return o;
+}
+// 寫實外觀不分天氣的欄位（切回網頁雲時還原成總表預設）
+const std::vector<Ov>& RealGlobals() {
+  static const std::vector<Ov> g = {{P::PostWebTonemap, 0}, {P::PostWebLook, 0}, {P::PostExposureBias, -0.6}, {P::SkyDistHaze, 0}, {P::PostBloom, 0.4}, {P::OceanFoam, 0.07}, {P::OceanRoughness, 0.1}, {P::SkyAerialLinearFix, 0}, {P::PostSaturation, 1.12}, {P::PostContrast, 1.1},
+                                    {P::CloudShadowTracingKm, 8}, {P::CloudShadowSamples, 4}, {P::CloudViewSamples, 21}, {P::CloudTracingMaxKm, 100}};
+  return g;
+}
+
 struct Mood { const char* key; const char* label; std::vector<Ov> ov; };
 // 網頁 src/render/skyMood.ts 的 SKY_MOODS（數值照抄；那邊本身就是【提案】）。topFt 有改的，高積雲底跟著網頁公式算
 const std::vector<Mood>& Moods() {
@@ -113,6 +153,7 @@ const char* CategoryLabel(ECat c) {
     case ECat::Fog: return "霧";
     case ECat::Cloud: return "主雲層";
     case ECat::CloudHigh: return "高積雲與卷雲";
+    case ECat::CloudReal: return "寫實雲（外觀開關與造形）";
     case ECat::CloudWind: return "風與雲的演變";
     case ECat::CloudQuality: return "雲的取樣品質";
     case ECat::Weather: return "天氣";
@@ -124,6 +165,7 @@ const char* CategoryLabel(ECat c) {
 
 std::vector<const char*> EnumLabels(P p) {
   if (p == P::WeatherType) return {kWeatherLabels[0], kWeatherLabels[1], kWeatherLabels[2], kWeatherLabels[3], kWeatherLabels[4], kWeatherLabels[5]};
+  if (p == P::CloudLook) return {"網頁雲", "寫實雲與光柱"};
   if (p == P::PostExposureMode) return {"自動", "固定", "網頁"};
   if (p == P::CloudSkyIrradiance) return {"UE 天光", "網頁（每步依高度）", "網頁省略版（底頂內插）"};
   if (p == P::SkyAerialMode) return {"第三輪（雲與場景同倍率）", "模式 A（全畫面 1）", "模式 B（雲材質補足）"};
@@ -243,12 +285,25 @@ void ApplyWeatherType(Params& p, int type) {
   if (type < 0 || type >= static_cast<int>(EWeather::Count)) type = 0;
   Params w;      // 預設值（晴）
   ApplyOverrides(w, WeatherOverrides(type));
+  if (p.I(P::CloudLook) == 1) ApplyOverrides(w, RealOverrides(type));
   CopyFlagged(p, w, FW);
   p[P::WeatherType] = type;
 }
 
-bool BuiltinPreset(const std::string& key, Params& out) {
-  out = Params();
+void ApplyLook(Params& p, int look) {
+  static const Params d;
+  for (const Ov& o : RealGlobals()) p.Set(o.first, look == 1 ? o.second : d[o.first]);
+  p[P::CloudLook] = look == 1 ? 1 : 0;
+  ApplyWeatherType(p, p.I(P::WeatherType));
+}
+Params GameDefaults() { Params p; ApplyLook(p, 1); return p; }
+double RealDuskEV(double el) {
+  auto s = [](double a, double b, double x) { return Ease((x - a) / (b - a)); };
+  return 3.0 * s(6.0, -4.0, el) - 2.0 * s(-6.0, -13.0, el);
+}
+
+bool BuiltinPreset(const std::string& key, Params& out, int look) {
+  out = look == 1 ? GameDefaults() : Params();
   for (int i = 0; i < static_cast<int>(EWeather::Count); i++) {
     if (key == kWeatherKeys[i]) { ApplyWeatherType(out, i); return true; }
   }
@@ -313,6 +368,7 @@ CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double tra
   const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
   double bottom = lowest - 1500.0;
   if (bottom < 150.0) bottom = 150.0;
+  if (p.I(P::CloudLook) == 1 && p[P::WeatherRain] > 0) bottom = 20.0;      // 雨幕從雲底畫到海面
   double top = p[P::CloudTowerFt];
   if (p[P::CloudTopFt] > top) top = p[P::CloudTopFt];
   if (p[P::CloudAltoAmount] > 0) { const double a = p[P::CloudAltoBaseFt] + p[P::CloudAltoThickFt]; if (a > top) top = a; }

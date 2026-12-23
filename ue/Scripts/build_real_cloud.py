@@ -10,10 +10,9 @@ import build_weather_content as bw
 SRC = os.environ.get("AZR_REAL_TEX_DIR", "D:/Azure_Unreal/ue_import/clouds_real")
 ART_PATH = bw.ROOT + "/Materials/MPC_AzrCloudArt"
 REAL_USH = "/Project/AzrWeather/AzrCloudReal.ush"
-# 名稱、預設值（全部【提案】）；同名欄位見 AzrCloudReal.ush AzrRealArt
-ART = [("MapKm", 40), ("SlopeKm", 0.24), ("Cone", 0.4), ("CoverK", 1.1), ("GapK", 0.6), ("TopVar", 0.7), ("TowerK", 0.3), ("TowerH", 0.5), ("BaseRelief", 250),
-       ("Lump", 1), ("Billow", 2.4), ("Fine", 2.6), ("Dens", 0.05), ("SoftTopM", 60), ("SoftBaseM", 220), ("WispM", 150),
-       ("Ambient", 1), ("AmbDepthM", 400), ("AmbFloor", 0.35), ("Bounce", 1), ("StratAmt", 0.35), ("StratThickM", 500), ("StratStretch", 3), ("CirAmt", 0.5)]
+# 名稱、預設值（全部【提案】；導演程式每格用總表的 CloudReal* 寫入，這裡只是沒有導演程式時的值）；同名欄位見 AzrCloudReal.ush AzrRealArt
+ART = [("MapKm", 40), ("SlopeKm", 0.24), ("Cone", 0.4), ("CoverK", 1.1), ("GapK", 0.6), ("TopVar", 0.7), ("TowerK", 0.3), ("TowerH", 0.5), ("BaseRelief", 250), ("Deck", 0), ("Lump", 1), ("Billow", 2.4), ("Fine", 2.6), ("Dens", 0.05), ("SoftTopM", 60), ("SoftBaseM", 220), ("WispM", 150), ("NearM", 600), ("Cavity", 0.8),
+       ("Ambient", 1.1), ("AmbDepthM", 400), ("AmbFloor", 0.3), ("Bounce", 1), ("Grey", 0.25), ("StratAmt", 0.35), ("StratThickM", 500), ("StratStretch", 3), ("CirAmt", 0.42), ("RainExt", 0.0009), ("RainSlant", 0.35), ("Rain", 0)]
 ART_VAO = [("MsContribution", 0.6), ("MsOcclusion", 0.3), ("MsEccentricity", 0.5), ("PhaseG", 0.8), ("PhaseG2", -0.2), ("PhaseBlend", 0.4)]
 
 
@@ -74,7 +73,7 @@ def material(mpc, art, tex):
                     ("MsEccentricity", ["MultiScatteringEccentricity", "Multi Scattering Eccentricity"]),
                     ("PhaseG", ["PhaseG", "Phase G"]), ("PhaseG2", ["PhaseG2", "Phase G2"]), ("PhaseBlend", ["PhaseBlend", "Phase Blend"])):
         g.connect(ga.param(n), "", vao, pins)
-    inp = common + [("AzrShape", g.texobj(tex["shape"])), ("AzrDetail", g.texobj(tex["detail"]))]
+    inp = common + [("AzrMap", tm), ("AzrShape", g.texobj(tex["shape"])), ("AzrDetail", g.texobj(tex["detail"]))]
     code = pc
     for k in range(bw.SKY_IRR_ROWS):
         inp.append(("CloudSkyIrr%d" % k, g.param("CloudSkyIrr%d" % k)))
@@ -89,7 +88,7 @@ def material(mpc, art, tex):
     code += ("P.StepM = CloudStepM; P.StepFullKm = CloudStepFullKm; P.TraceMaxKm = CloudTraceMaxKm; P.MsOcclusion = AMsOcc;\nP.SunGround = SunGroundIlluminance.rgb;\n"
              "P.MoonDir = normalize(float3(MoonDirection.y, MoonDirection.x, MoonDirection.z) + float3(0.0, 0.0, 1e-6)); P.MoonCol = MoonCloudLight.rgb; P.NightAmb = CloudNightAmbient.rgb;\n"
              "P.ApNear = AzrApNear; P.AerialExtra = CloudAerialK > 1.0001 ? CloudAerialK : 0.0;\n"
-             "AzrCloudUEOut O = AzrReal_Media(P, A, RelCm, CamCm, WindM, AzrCD.xyz, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler);\n"
+             "AzrCloudUEOut O = AzrReal_Media(P, A, RelCm, CamCm, WindM, AzrCD.xyz, AzrMap, AzrMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler);\n"
              "AzrAlbedo = O.AlbedoRGB;\nAzrEmissive = O.Emissive;\nreturn O.Extinction;")
     ext = g.custom("寫實雲：消光＋反照率＋天光", code, inp, F1, include=REAL_USH)
     outs = []

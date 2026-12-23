@@ -30,7 +30,7 @@
   X(SunDiskAngle,    Light, Float, 0,  0, 5, 1.6071, 0.01,  "太陽視直徑", "°", "網頁 aerial.sunAngularRadius＝0.004675×3（半徑，弧度）→ 直徑 1.6071°（40.7 版放大三倍；亮度兩邊都是總照度不變）。UE 這個值同時決定陰影的柔邊寬度") \
   X(SunWebColor,     Light, Bool,  0,  0, 1, 1, 1,          "日光顏色用網頁的大氣頂光譜", "開關", "開＝顏色 (1, 0.8939, 0.8777)（three-atmosphere solar_irradiance×SUN_SPECTRAL_RADIANCE_TO_LUMINANCE）、不用色溫；強度÷0.9153（亮度不變）。關＝用下面的日光色溫") \
   X(SunCloudShadowStrength, Light, Float, FW, 0, 1, 0.78, 0.01, "地面／海面雲影濃度", "0～1", "CS_K（WorldView.ts：晴 0.78、多雲 0.4、雨 0.2；沒列的天氣 0.6）× 太陽高度 smoothstep(0.07, 0.3, sin 仰角)（linear.ts cloudShadow）→ UE CloudShadowOnSurfaceStrength") \
-  X(SunCloudShadowOnAtmosphere, Light, Float, 0, 0, 1, 0, 0.01, "雲影投在大氣（光束）", "0～1", "網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1") \
+  X(SunCloudShadowOnAtmosphere, Light, Float, FW, 0, 1, 0, 0.01, "雲影投在大氣（光束）", "0～1", "網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1") \
   X(SunCastCloudShadow, Light, Bool, 0, 0, 1, 1, 1,         "雲影", "開關", "網頁 SHADOW_DIR.on＝開") \
   X(SunManual,       Light, Bool,  0,  0, 1, 0, 1,          "手動太陽位置", "開關", "網頁沒有；關＝依日期時刻經緯度計算") \
   X(SunManualAzimuth,  Light, Angle, 0, 0, 360, 180, 0.1,   "手動太陽方位角", "°", "0＝北、90＝東") \
@@ -54,7 +54,7 @@
   X(SkyLightCaptureTimeSlice, Fill, Enum, 0, 0, 2, 0, 1,    "天光即時擷取分格做", "", "第五輪 ROG A/B 用：r.SkyLight.RealTimeReflectionCapture.TimeSlice。0＝不改（UE 預設）、1＝關（每格整張重拍）、2＝開；離開 0 時還原成原本的值") \
   X(SunIndirect,     Fill, Float, 0,  0, 10, 1, 0.01,       "日光間接光倍率", "倍", "UE 預設 1") \
   X(SunSpecular,     Fill, Float, 0,  0, 5, 1, 0.01,        "日光高光倍率", "倍", "UE 預設 1") \
-  X(SunVolumetricScatter, Fill, Float, 0, 0, 10, 1, 0.01,   "日光體積霧散射", "倍", "UE 預設 1") \
+  X(SunVolumetricScatter, Fill, Float, 0, 0, 100, 1, 0.01,   "日光體積霧散射", "倍", "UE 預設 1") \
   X(SunCloudLight,   Fill, Float, FW, 0, 4, 1, 0.01,        "雲受日光倍率", "倍", "cloudSun（晴 1、多雲 0.72、雨 0.5）") \
   X(SkyGroundNightAmbient, Fill, Float, FP, 0, 4, 1, 0.01, "網頁夜間環境光（島）", "倍", "第八輪：網頁地形整夜有 HemisphereLight 環境光（skyLight.ts sceneLights：強度 lerp(NIGHT_AMBIENT 0.36, 天氣 ambient, ambDay)×AMB_K 0.8×π，顏色往 NIGHT_TINT 深藍混），UE 夜裡只有很弱的天光擷取 → 島在月光開始前（18:24、18:48、05:42）幾乎全黑。UE 做法：島材質 Emissive 加「網頁天光 ×（1 − ambDay）× 本值」（azrw::WebGroundAmbientLux，白天 ambDay＝1 → 0，太陽 8° 以上和第七輪相同；天光的白天那一份交給 UE 天光擷取【提案】）。換成 UE 照度和月光同一套（÷ 網頁日光 1.78×1.2×π×0.9134 × UE 太陽 25° 的地面照度）。0＝第七輪") \
   /* ---------------- 大氣（UE Sky Atmosphere） ---------------- */ \
@@ -87,11 +87,11 @@
   X(FogStartDistance,Fog, Float, 0,  0, 100000, 0, 10,       "霧起始距離", "m", "UE 預設 0") \
   X(FogMaxOpacity,   Fog, Float, 0,  0, 1, 1, 0.01,          "霧最大不透明度", "", "UE 預設 1") \
   X(FogVolumetric,   Fog, Bool,  FP,  0, 1, 1, 1,             "體積霧", "開關", "【提案】開") \
-  X(FogVolumetricAlbedo, Fog, Float, 0, 0, 1, 1, 0.01,       "體積霧反照率", "", "UE 預設白") \
+  X(FogVolumetricAlbedo, Fog, Float, FW, 0, 1, 1, 0.01,       "體積霧反照率", "", "UE 預設白") \
   X(FogVolumetricExtinction, Fog, Float, FW, 0, 10, 1, 0.01, "體積霧消光倍率", "倍", "UE 預設 1") \
-  X(FogVolumetricDistance, Fog, Float, 0, 1000, 50000, 6000, 100, "體積霧範圍", "m", "UE 預設 6000 m") \
-  X(FogScatterDistribution, Fog, Float, 0, 0, 0.9, 0.2, 0.01, "體積霧散射方向性", "", "UE 預設 0.2") \
-  X(FogSkyCutoffKm,  Fog, Float, FP, 0, 20000, 0, 100,       "霧不畫在比這更遠的地方（天空）", "km", "第八輪 A/B：UE 高度霧 FogCutoffDistance（屬性名稱照 UE 5.x，5.9 未實測）。0＝不設（UE 預設：天空像素也吃霧）；例如 15000＝天空不吃霧、海面（最遠 14,142 km）照吃。網頁的 takram 薄霧畫在天空上是 a²（clouds.frag:994），UE 高度霧是 a；ROG 第七輪「關雲」對照時網頁沒有薄霧、UE 的霧還在，這個開關拿來拆") \
+  X(FogVolumetricDistance, Fog, Float, FW, 1000, 50000, 6000, 100, "體積霧範圍", "m", "UE 預設 6000 m") \
+  X(FogScatterDistribution, Fog, Float, FW, 0, 0.9, 0.2, 0.01, "體積霧散射方向性", "", "UE 預設 0.2") \
+  X(FogSkyCutoffKm,  Fog, Float, FW|FP, 0, 20000, 0, 100,       "霧不畫在比這更遠的地方（天空）", "km", "第八輪 A/B：UE 高度霧 FogCutoffDistance（屬性名稱照 UE 5.x，5.9 未實測）。0＝不設（UE 預設：天空像素也吃霧）；例如 15000＝天空不吃霧、海面（最遠 14,142 km）照吃。網頁的 takram 薄霧畫在天空上是 a²（clouds.frag:994），UE 高度霧是 a；ROG 第七輪「關雲」對照時網頁沒有薄霧、UE 的霧還在，這個開關拿來拆") \
   /* ---------------- 主雲層（雲型 v2） ---------------- */ \
   X(CloudCoverage,   Cloud, Float, FW|FM, 0, 1, 0.4, 0.001,  "雲量", "0～1", "coverage（v2 晴 0.40、多雲 0.52、雨 0.78）") \
   X(CloudDensity,    Cloud, Float, FW|FM, 0, 1, 0.1, 0.001,  "雲密度", "網頁單位", "density（晴 0.1、多雲 0.2、雨 0.43）") \
@@ -138,6 +138,49 @@
   X(CloudCirrusBaseFt, CloudHigh, Float, FW|FM, 10000, 70000, 50200, 10, "卷雲高度", "ft", "雲塔最高＋2,500 m（42,000 ft → 約 50,200 ft）") \
   X(CloudCirrusThickFt,CloudHigh, Float, FW|FM, 100, 10000, 2300, 10, "卷雲厚度", "ft", "700 m") \
   X(CloudCirrusSparsity, CloudHigh, Float, FW|FM, 0.2, 5, 2.2, 0.01, "卷雲稀疏度", "", "cirrusExp 2.2") \
+  /* ---------------- 寫實雲（CloudLook 1；寫進 MPC_AzrCloudArt，名稱＝去掉 CloudReal；全部【提案】） ---------------- */ \
+  X(CloudLook, CloudReal, Enum, FP, 0, 1, 0, 1, "雲與光的外觀", "", "0＝網頁雲、1＝寫實雲與光柱（遊戲預設，見 GameDefaults）。切換時重套目前天氣的整組數值") \
+  X(CloudRealMapKm, CloudReal, Float, FW|FP, 5, 200, 40, 1, "雲團分布圖一個週期", "km", "【提案】") \
+  X(CloudRealSlopeKm, CloudReal, Float, FW|FP, 0.02, 2, 0.18, 0.01, "雲團邊坡（大＝小而陡）", "每 km", "【提案】") \
+  X(CloudRealCone, CloudReal, Float, FW|FP, 0, 4, 2, 0.01, "圓頂高寬比（大＝同樣寬的雲長得高）", "倍", "【提案】") \
+  X(CloudRealCoverK, CloudReal, Float, FW|FP, 0, 3, 1.35, 0.01, "雲量倍率", "倍", "【提案】") \
+  X(CloudRealGapK, CloudReal, Float, FW|FP, 0, 1, 0.6, 0.01, "大尺度疏密", "0～1", "【提案】") \
+  X(CloudRealTopVar, CloudReal, Float, FW|FP, 0, 1, 0.7, 0.01, "雲頂高低差", "0～1", "【提案】") \
+  X(CloudRealTowerK, CloudReal, Float, FW|FP, 0, 1, 0.3, 0.01, "長成雲塔的比例", "0～1", "【提案】") \
+  X(CloudRealTowerH, CloudReal, Float, FW|FP, 0, 1, 0.5, 0.01, "雲塔長到幾成高", "0～1", "【提案】") \
+  X(CloudRealBaseRelief, CloudReal, Float, FW|FP, 0, 2000, 250, 10, "雲底起伏", "m", "【提案】") \
+  X(CloudRealDeck, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "整片雲層（陰、雨）", "0～1", "【提案】") \
+  X(CloudRealLump, CloudReal, Float, FW|FP, 0, 3, 0.65, 0.01, "大泡泡挖深", "倍", "【提案】") \
+  X(CloudRealBillow, CloudReal, Float, FW|FP, 0, 6, 2.4, 0.05, "中泡泡挖深", "倍", "【提案】") \
+  X(CloudRealFine, CloudReal, Float, FW|FP, 0, 6, 2.6, 0.05, "小泡泡挖深", "倍", "【提案】") \
+  X(CloudRealDens, CloudReal, Float, FW|FP, 0.001, 0.3, 0.05, 0.001, "內部消光", "1/m", "【提案】") \
+  X(CloudRealSoftTopM, CloudReal, Float, FW|FP, 5, 1000, 60, 5, "受光面邊緣厚度", "m", "【提案】") \
+  X(CloudRealSoftBaseM, CloudReal, Float, FW|FP, 5, 2000, 220, 5, "雲底邊緣厚度", "m", "【提案】") \
+  X(CloudRealWispM, CloudReal, Float, FW|FP, 0, 1000, 150, 5, "絲狀拉扯", "m", "【提案】") \
+  X(CloudRealNearM, CloudReal, Float, FW|FP, 0, 8000, 2500, 10, "貼近鏡頭時化開的距離", "m", "【提案】") \
+  X(CloudRealCavity, CloudReal, Float, FW|FP, 0, 3, 0.8, 0.01, "泡泡之間的溝變暗", "倍", "【提案】") \
+  X(CloudRealAmbient, CloudReal, Float, FW|FP, 0, 4, 1.1, 0.01, "天光倍率", "倍", "【提案】") \
+  X(CloudRealAmbDepthM, CloudReal, Float, FW|FP, 10, 3000, 400, 10, "天光往內衰減深度", "m", "【提案】") \
+  X(CloudRealAmbFloor, CloudReal, Float, FW|FP, 0, 1, 0.3, 0.01, "最深處剩多少天光", "0～1", "【提案】") \
+  X(CloudRealBounce, CloudReal, Float, FW|FP, 0, 4, 1, 0.01, "海面反光", "倍", "【提案】") \
+  X(CloudRealGrey, CloudReal, Float, FW|FP, 0, 1, 0.25, 0.01, "天光去藍", "0～1", "【提案】") \
+  X(CloudRealStratAmt, CloudReal, Float, FW|FP, 0, 1, 0.35, 0.01, "高處長條雲：量", "0～1", "【提案】") \
+  X(CloudRealStratThickM, CloudReal, Float, FW|FP, 50, 3000, 500, 10, "高處長條雲：厚度", "m", "【提案】") \
+  X(CloudRealStratStretch, CloudReal, Float, FW|FP, 1, 10, 3, 0.1, "高處長條雲：拉長", "倍", "【提案】") \
+  X(CloudRealCirAmt, CloudReal, Float, FW|FP, 0, 1, 0.42, 0.01, "卷雲量", "0～1", "【提案】") \
+  X(CloudRealRainExt, CloudReal, Float, FW|FP, 0, 0.01, 0.0009, 0.0001, "雨幕濃度", "1/m", "【提案】") \
+  X(CloudRealRainSlant, CloudReal, Float, FW|FP, 0, 2, 0.35, 0.01, "雨幕傾斜", "m/m", "【提案】") \
+  X(CloudRealMsContribution, CloudReal, Float, FW|FP, 0, 1, 0.6, 0.01, "多重散射：貢獻", "0～1", "【提案】") \
+  X(CloudRealMsOcclusion, CloudReal, Float, FW|FP, 0, 1, 0.3, 0.01, "多重散射：遮蔽", "0～1", "【提案】") \
+  X(CloudRealMsEccentricity, CloudReal, Float, FW|FP, 0, 1, 0.5, 0.01, "多重散射：方向性", "0～1", "【提案】") \
+  X(CloudRealPhaseG, CloudReal, Float, FW|FP, -0.9, 0.95, 0.8, 0.01, "向光散射", "-1～1", "【提案】") \
+  X(CloudRealPhaseG2, CloudReal, Float, FW|FP, -0.9, 0.9, -0.2, 0.01, "背光散射", "-1～1", "【提案】") \
+  X(CloudRealPhaseBlend, CloudReal, Float, FW|FP, 0, 1, 0.4, 0.01, "兩種散射的比例", "0～1", "【提案】") \
+  X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
+  X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
+  X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \
+  X(SunRealShadowKm, CloudReal, Float, FW|FP, 10, 300, 60, 1, "雲影圖範圍（半徑）", "km", "【提案】寫實外觀才用；UE 預設 150。150 時地面雲影被切成一條直線（2026-12-23 單一改動對照確認）") \
+  X(PostRealDuskEV, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "日落後補曝光", "倍", "【提案】寫實外觀才用；曲線見 RealDuskEV") \
   /* ---------------- 風與演變 ---------------- */ \
   X(CloudWindDir,    CloudWind, Angle, FW|FM|FP, 0, 360, 270, 1, "風向（風從哪裡來）", "°", "網頁只有固定天氣圖漂移（localWeatherVelocity 0.00002）；【提案】西風") \
   X(CloudWindKt,     CloudWind, Float, FW|FM|FP, 0, 200, 20, 0.1, "風速", "kt", "【提案】20 kt") \

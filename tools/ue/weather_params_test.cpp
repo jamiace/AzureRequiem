@@ -352,6 +352,17 @@ int main(int argc, char** argv) {
     bool inRange = true;
     for (const std::string& k : BuiltinPresetKeys()) { Params x; BuiltinPreset(k, x); Params y = x; y.ClampAll(); if (!(x == y)) { inRange = false; std::printf("  out of range: %s\n", k.c_str()); } }
     Ok("every builtin preset within ranges", inRange);
+
+    // 外觀開關（第九輪）：遊戲預設＝寫實；切回網頁雲要和總表預設完全相同
+    Params g = GameDefaults(); Ok("game default look = real", g.I(P::CloudLook) == 1 && !g.B(P::PostWebTonemap));
+    ApplyLook(g, 0); Ok("look 0 restores web defaults exactly", g == Params());
+    bool same = true, rin = true;
+    for (int t = 0; t < static_cast<int>(EWeather::Count); t++) {
+      Params a1 = GameDefaults(); ApplyWeatherType(a1, t); Params c1 = a1; c1.ClampAll(); rin = rin && c1 == a1;
+      ApplyLook(a1, 0); Params w1; ApplyWeatherType(w1, t); same = same && a1 == w1;
+    }
+    Ok("look 0 = web values in every weather", same); Ok("real look values within ranges", rin);
+    Params ro; BuiltinPreset("overcast", ro, 1); Ok("real overcast closes the deck", ro[P::CloudRealDeck] == 1 && ro.I(P::CloudLook) == 1);
   }
 
   // ---- 時間流動

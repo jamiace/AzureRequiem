@@ -1,6 +1,10 @@
 // 見 AzrIslandActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrIslandActor.h"
+#include "AzrWeatherDirector.h"
+#include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
@@ -17,6 +21,30 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsland, Log, All);
 namespace
 {
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
+
+	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
+	float Hash01(int32 X, int32 Y)
+	{
+		uint32 A = uint32(X) * 1664525u + 1013904223u, B = uint32(Y) * 1664525u + 1013904223u;
+		A += B * 1664525u; B += A * 1664525u;
+		A ^= A >> 16; B ^= B >> 16;
+		A += B * 1664525u;
+		A ^= A >> 16;
+		return float(A & 0xffffffu) / 16777215.f;
+	}
+	float Noise01(double X, double Y)
+	{
+		const int32 I = FMath::FloorToInt32(X), J = FMath::FloorToInt32(Y);
+		float U = float(X - I), V = float(Y - J);
+		U = U * U * (3.f - 2.f * U); V = V * V * (3.f - 2.f * V);
+		return FMath::Lerp(FMath::Lerp(Hash01(I, J), Hash01(I + 1, J), U), FMath::Lerp(Hash01(I, J + 1), Hash01(I + 1, J + 1), U), V);
+	}
+	float ForestAmount(double X, double Y, float H, float Nz)
+	{
+		const float N = 0.55f * Noise01(X / 1300.0, Y / 1300.0) + 0.3f * Noise01(X / 370.0 + 17.0, Y / 370.0 + 17.0) + 0.15f * Noise01(X / 110.0 + 53.0, Y / 110.0 + 53.0);
+		const float Band = FMath::SmoothStep(8.f, 60.f, H) * (1.f - FMath::SmoothStep(1050.f, 1400.f, H));
+		return FMath::SmoothStep(0.40f, 0.52f, N + 0.10f * FMath::SmoothStep(150.f, 700.f, H)) * Band * FMath::SmoothStep(0.70f, 0.84f, Nz);
+	}
 
 	/** 鏡頭位置、水平視角（度）、畫面寬（像素） */
 	bool GetViewInfo(const UWorld* World, FVector& OutLoc, float& OutFovDeg, float& OutWidthPx)
@@ -38,6 +66,7 @@ namespace
 
 AAzrIslandActor::AAzrIslandActor()
 {
+	RealTerrainMaterial = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal.M_AzrIslandReal"));
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -53,6 +82,9 @@ void AAzrIslandActor::ClearTiles()
 {
 	for (UProceduralMeshComponent* C : TileComponents) if (C) C->DestroyComponent();
 	TileComponents.Reset();
+	for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
+	Groves.Reset();
+	LookApplied = -1;
 	TileStates.Reset();
 }
 
@@ -149,6 +181,9 @@ bool AAzrIslandActor::RebuildIsland()
 		TileStates.Add(MoveTemp(S));
 	}
 	UpdateLods(true);
+	IslandHalfM = M.halfM;
+	PlantGroves();
+	UpdateLook();
 	const azr::ground::IslandInfo& I = azr::ground::D01Islands()[size_t(M.island)];
 	BuildReport = FString::Printf(TEXT("%s：%d×%d 塊、每邊 %d 格（%.1f m）、全部精細度共 %llu 頂點 %llu 三角形、%.2f 秒"),
 		UTF8_TO_TCHAR(I.name.c_str()), M.tilesPerSide, M.tilesPerSide, M.cells, 2 * M.halfM / M.cells,
@@ -157,9 +192,72 @@ bool AAzrIslandActor::RebuildIsland()
 	return true;
 }
 
+void AAzrIslandActor::UpdateLook()
+{
+	const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld());
+	const int32 Look = D ? D->Target().I(azrw::P::CloudLook) : 0;
+	if (Look == LookApplied || TileComponents.Num() == 0) return;
+	LookApplied = Look;
+	UMaterialInterface* Real = Look == 1 ? Cast<UMaterialInterface>(RealTerrainMaterial.TryLoad()) : nullptr;
+	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
+	for (UProceduralMeshComponent* C : TileComponents) for (int32 L = 0; L < C->GetNumSections(); L++) C->SetMaterial(L, Mat);
+	for (UInstancedStaticMeshComponent* C : Groves) C->SetVisibility(Real != nullptr);
+}
+
+void AAzrIslandActor::PlantGroves()
+{
+	TArray<UStaticMesh*> Meshes;
+	for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C")})
+		if (UStaticMesh* S = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Meshes/SM_AzrGrove_%s.SM_AzrGrove_%s"), K, K), nullptr, LOAD_Quiet | LOAD_NoWarn)) Meshes.Add(S);
+	if (Meshes.Num() < 3) { UE_LOG(LogAzrIsland, Warning, TEXT("沒有樹的網格（先跑 ue/Scripts/build_island_real.py）：島上不種樹")); return; }
+	const FVector C0 = GetActorLocation() * 0.01;
+	const double Step = GroveSpacingM;
+	const int32 N = FMath::CeilToInt32(2.0 * IslandHalfM / Step);
+	TArray<TArray<FTransform>> Rows[3];
+	for (auto& R : Rows) R.SetNum(N);
+	ParallelFor(N, [&](int32 J)
+	{
+		for (int32 I = 0; I < N; I++)
+		{
+			const double X = C0.X - IslandHalfM + (I + 0.15 + 0.7 * Hash01(I, J + 7001)) * Step, Y = C0.Y - IslandHalfM + (J + 0.15 + 0.7 * Hash01(I + 9001, J)) * Step;
+			auto H = [this](double A, double B) { return GroundHeightAt(FVector(A, B, 0.0) * 100.0) * 0.01f; };
+			const float Z = H(X, Y);
+			if (Z < 6.f) continue;
+			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();
+			const float F = ForestAmount(X, Y, Z, float(Nrm.Z));
+			// 林子裡種滿；草地上零星幾叢
+			const float Pick = Hash01(I + 313, J + 717), Scatter = 0.035f * FMath::SmoothStep(0.72f, 0.86f, float(Nrm.Z)) * (1.f - FMath::SmoothStep(1100.f, 1400.f, Z));
+			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
+			const float K = Hash01(I + 41, J + 97);
+			const int32 Kind = K < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : (K * 1000.f - FMath::FloorToFloat(K * 1000.f) < 0.5f ? 0 : 1);
+			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Nrm) * FQuat(FVector::UpVector, Hash01(I, J) * UE_TWO_PI);
+			Rows[Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
+		}
+	});
+	int32 Total = 0;
+	for (int32 K = 0; K < 3; K++)
+	{
+		TArray<FTransform> All;
+		for (TArray<FTransform>& R : Rows[K]) All.Append(R);
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+		C->SetStaticMesh(Meshes[K]);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetupAttachment(RootComponent);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->bAffectDistanceFieldLighting = false;
+		C->bAffectDynamicIndirectLighting = false;
+		C->RegisterComponent();
+		C->AddInstances(All, false, true, false);
+		Groves.Add(C);
+		Total += All.Num();
+	}
+	UE_LOG(LogAzrIsland, Log, TEXT("樹叢 %d 叢（每叢 5～6 棵）"), Total);
+}
+
 void AAzrIslandActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateLook();
 	UpdateLods(false);
 }
 

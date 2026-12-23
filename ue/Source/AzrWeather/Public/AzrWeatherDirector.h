@@ -89,6 +89,12 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
 	FSoftObjectPath CloudMaterialPath;
 
+	/** 寫實雲的材質與造形參數（CloudLook 1；ue/Scripts/build_real_cloud.py 建） */
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath RealCloudMaterialPath;
+	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
+	FSoftObjectPath RealArtMPCPath;
+
 	/** 網頁色調映射的後製材質（PostWebTonemap 開時加進後製的 Blendables）；DefaultGame.ini WebTonemapMaterialPath= */
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
 	FSoftObjectPath WebTonemapMaterialPath;
@@ -133,6 +139,13 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebHazeMat;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
+
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> ArtMPC;
+	TArray<float> ArtValues;
+	bool bArtPushed = false;
+	double LastLowSun = -1.0;
 
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;

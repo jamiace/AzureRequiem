@@ -13,6 +13,8 @@
 #include "AzrIslandActor.generated.h"
 
 class UProceduralMeshComponent;
+class UInstancedStaticMeshComponent;
+class UStaticMesh;
 class UMaterialInterface;
 
 UCLASS(meta = (DisplayName = "Azr 參考島（第一關）"))
@@ -66,6 +68,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "材質"))
 	TObjectPtr<UMaterialInterface> TerrainMaterial;
 
+	/** 寫實外觀（天氣參數 CloudLook 1）的地表材質與樹叢（ue/Scripts/build_island_real.py 建；找不到就維持原本的島） */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "寫實材質"))
+	FSoftObjectPath RealTerrainMaterial;
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "樹叢間距（公尺）", ClampMin = "10", ClampMax = "200"))
+	float GroveSpacingM = 21.f;
+
 	/** 建好之後的統計（唯讀） */
 	UPROPERTY(VisibleInstanceOnly, Category = "Azr|島", meta = (DisplayName = "建置結果"))
 	FString BuildReport;
@@ -92,6 +100,13 @@ private:
 	int32 SampleOnly = -1;
 	double CenterX = 0, CenterZ = 0;
 
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groves;
+	int32 LookApplied = -1;
+	double IslandHalfM = 0;
+	/** 外觀換了（天氣參數 CloudLook）就換地表材質、顯示或藏起樹 */
+	void UpdateLook();
+	void PlantGroves();
 	void ClearTiles();
 	void UpdateLods(bool bForce);
 };

@@ -1,0 +1,640 @@
+{
+ "res": [
+  1920,
+  1080
+ ],
+ "settle_frames": 130,
+ "settle_seconds": 1,
+ "shots": [
+  {
+   "name": "1_noon_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 12.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "1_noon_mid10000",
+   "pos_ft": [
+    0,
+    0,
+    10000
+   ],
+   "yaw": 255,
+   "pitch": -1,
+   "time": 12.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "1_noon_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 12.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "2_side15_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 16,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "SunManual": 1,
+    "SunManualElevation": 15,
+    "SunManualAzimuth": 140
+   }
+  },
+  {
+   "name": "2_side15_mid10000",
+   "pos_ft": [
+    9000,
+    9000,
+    10000
+   ],
+   "yaw": 265,
+   "pitch": 0,
+   "time": 16,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "SunManual": 1,
+    "SunManualElevation": 15,
+    "SunManualAzimuth": 180
+   }
+  },
+  {
+   "name": "2_side15_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 16,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "SunManual": 1,
+    "SunManualElevation": 15,
+    "SunManualAzimuth": 155
+   }
+  },
+  {
+   "name": "3_back15_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 16,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "SunManual": 1,
+    "SunManualElevation": 15,
+    "SunManualAzimuth": 233
+   }
+  },
+  {
+   "name": "3_back15_mid10000",
+   "pos_ft": [
+    9000,
+    9000,
+    10000
+   ],
+   "yaw": 265,
+   "pitch": 0,
+   "time": 16,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "SunManual": 1,
+    "SunManualElevation": 15,
+    "SunManualAzimuth": 273
+   }
+  },
+  {
+   "name": "3_back15_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 16,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "SunManual": 1,
+    "SunManualElevation": 15,
+    "SunManualAzimuth": 248
+   }
+  },
+  {
+   "name": "4_shafts_low1000",
+   "pos_ft": [
+    -20000,
+    30000,
+    1000
+   ],
+   "yaw": 245,
+   "pitch": 7,
+   "time": 16.4,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "4_shafts_mid10000",
+   "pos_ft": [
+    -45000,
+    15000,
+    10000
+   ],
+   "yaw": 250,
+   "pitch": 0,
+   "time": 16.4,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "4_shafts_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 16.4,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "5_overcast_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 13,
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "5_overcast_mid10000",
+   "pos_ft": [
+    0,
+    0,
+    10000
+   ],
+   "yaw": 255,
+   "pitch": -1,
+   "time": 13,
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "5_overcast_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 13,
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "6_rain_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 14.5,
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "6_rain_mid10000",
+   "pos_ft": [
+    0,
+    0,
+    10000
+   ],
+   "yaw": 255,
+   "pitch": -1,
+   "time": 14.5,
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "6_rain_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 14.5,
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "7_storm_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 15.5,
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "7_storm_mid10000",
+   "pos_ft": [
+    16000,
+    -9000,
+    10000
+   ],
+   "yaw": 250,
+   "pitch": 2,
+   "time": 15.5,
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "7_storm_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 15.5,
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "8_dusk1812_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 18.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "8_dusk1812_mid10000",
+   "pos_ft": [
+    9000,
+    9000,
+    10000
+   ],
+   "yaw": 265,
+   "pitch": 0,
+   "time": 18.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "8_dusk1812_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 18.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "9_night_low1000",
+   "pos_ft": [
+    -6000,
+    16000,
+    1000
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 22,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "9_night_mid10000",
+   "pos_ft": [
+    0,
+    0,
+    10000
+   ],
+   "yaw": 255,
+   "pitch": -1,
+   "time": 22,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "9_night_high30000",
+   "pos_ft": [
+    -10000,
+    20000,
+    30000
+   ],
+   "yaw": 240,
+   "pitch": -9,
+   "time": 22,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "10_island_mid",
+   "pos_ft": [
+    9000,
+    9000,
+    10000
+   ],
+   "yaw": 265,
+   "pitch": 0,
+   "time": 10,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "10_island_coast",
+   "pos_ft": [
+    9000,
+    9000,
+    1000
+   ],
+   "yaw": 235,
+   "pitch": -2,
+   "time": 15.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "10_island_top",
+   "pos_ft": [
+    6000,
+    2000,
+    5500
+   ],
+   "yaw": 240,
+   "pitch": -12,
+   "time": 10,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "seqA_clouds",
+   "pos_ft": [
+    -45000,
+    15000,
+    9500
+   ],
+   "yaw": 250,
+   "pitch": 0,
+   "time": 16.4,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   },
+   "seq_frames": 660,
+   "seq_speed": 250
+  },
+  {
+   "name": "seqB_coast",
+   "pos_ft": [
+    14000,
+    16000,
+    1000
+   ],
+   "yaw": 232,
+   "pitch": 1,
+   "time": 15.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   },
+   "seq_frames": 660,
+   "seq_speed": 250
+  }
+ ]
+}

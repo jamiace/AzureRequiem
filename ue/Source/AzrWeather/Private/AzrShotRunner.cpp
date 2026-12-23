@@ -126,8 +126,8 @@ void AAzrShotRunner::ApplyOverrides(const azrw::ShotSpec& S)
 	}
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))
 	{
-		if (bParamsDirty) Dir->ResetToDefaults();
-		bParamsDirty = !S.params.empty();
+		if (bParamsDirty || !S.params.empty() || !S.art.empty()) Dir->ResetToDefaults();
+		bParamsDirty = !S.params.empty() || !S.art.empty();
 		Dir->SetCloudPerSampleTransmittance(S.perSampleTransmittance != 0);
 	}
 }
@@ -168,8 +168,6 @@ void AAzrShotRunner::RestoreArt()
 		if (UVolumetricCloudComponent* C = Cast<UVolumetricCloudComponent>(AzrShotComp(GetWorld(), TEXT("Cloud")))) C->SetMaterial(OrigCloudMat);
 		OrigCloudMat = nullptr;
 	}
-	if (UMaterialParameterCollection* M = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/AzrWeather/Materials/MPC_AzrCloudArt.MPC_AzrCloudArt"), nullptr, LOAD_Quiet | LOAD_NoWarn))
-		for (const FCollectionScalarParameter& P : M->ScalarParameters) UKismetMaterialLibrary::SetScalarParameterValue(this, M, P.ParameterName, P.DefaultValue);
 }
 void AAzrShotRunner::ApplyArt(const azrw::ShotSpec& S)
 {
@@ -215,15 +213,12 @@ void AAzrShotRunner::ApplyArt(const azrw::ShotSpec& S)
 		if (C && M) { OrigCloudMat = C->Material.LoadSynchronous(); C->SetMaterial(M); }
 		else UE_LOG(LogAzrShots, Error, TEXT("換不了雲材質 %s"), *FromUtf8(S.cloudMaterial));
 	}
-	if (!S.art.empty())
+	AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
+	for (const auto& P : S.art)      // art 的名稱＝總表 CloudReal* 去掉前綴
 	{
-		UMaterialParameterCollection* M = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/AzrWeather/Materials/MPC_AzrCloudArt.MPC_AzrCloudArt"));
-		for (const auto& P : S.art)
-		{
-			const FName N(*FromUtf8(P.first));
-			if (M && M->GetScalarParameterByName(N)) UKismetMaterialLibrary::SetScalarParameterValue(this, M, N, float(P.second));
-			else UE_LOG(LogAzrShots, Error, TEXT("MPC_AzrCloudArt 沒有 %s"), *N.ToString());
-		}
+		const int I = azrw::FindParam("CloudReal" + P.first);
+		if (Dir && I >= 0) Dir->SetParam(static_cast<azrw::P>(I), P.second);
+		else UE_LOG(LogAzrShots, Error, TEXT("沒有寫實雲參數 %s"), *FromUtf8(P.first));
 	}
 }
 

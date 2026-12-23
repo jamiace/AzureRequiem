@@ -12,7 +12,7 @@
 
 namespace azrw {
 
-enum class ECat : unsigned char { Time, Light, ColorTemp, Fill, Atmos, Fog, Cloud, CloudHigh, CloudWind, CloudQuality, Weather, Ocean, Post, Count };
+enum class ECat : unsigned char { Time, Light, ColorTemp, Fill, Atmos, Fog, Cloud, CloudHigh, CloudReal, CloudWind, CloudQuality, Weather, Ocean, Post, Count };
 enum class EKind : unsigned char { Float, Int, Bool, Enum, Angle };
 /** 旗標（見 AzrWeatherParamTable.h） */
 enum : unsigned { FW = 1u, FM = 2u, FP = 4u };
@@ -96,11 +96,17 @@ JsonLoadResult FromJson(const std::string& text, Params& inout);
 /** 內建預設的鍵：6 種天氣（WeatherKey）＋網頁的 11 種晴天樣貌（"mood_<key>"，例如 mood_towering） */
 std::vector<std::string> BuiltinPresetKeys();
 /** 內建預設：從預設值開始、改天氣相關欄位；找不到回傳 false */
-bool BuiltinPreset(const std::string& key, Params& out);
+bool BuiltinPreset(const std::string& key, Params& out, int look = 0);
 /** 內建預設的中文名稱 */
 std::string BuiltinPresetLabel(const std::string& key);
 /** 把某種天氣的天氣欄位（FW）套到 p，並設 WeatherType；時間、地點、品質、調色不動 */
 void ApplyWeatherType(Params& p, int type);
+
+/** 換外觀（CloudLook）：0＝網頁雲、1＝寫實雲與光柱。改色調、取樣品質等整組欄位，再重套目前天氣。Params() 本身是網頁值；遊戲開場用 GameDefaults */
+void ApplyLook(Params& p, int look);
+Params GameDefaults();
+/** 寫實外觀的補曝光（EV）：太陽 6° 以下開始加，−4° 左右最多（暮光），月亮照亮後收回一部分 */
+double RealDuskEV(double sunElevationDeg);
 
 /** 時間流動：依 TimeRate（遊戲秒／現實秒）前進 realSeconds，跨午夜會換日、換月、換年（含閏年） */
 void AdvanceClock(Params& p, double realSeconds);
