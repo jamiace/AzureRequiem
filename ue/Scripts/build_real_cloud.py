@@ -12,7 +12,7 @@ ART_PATH = bw.ROOT + "/Materials/MPC_AzrCloudArt"
 REAL_USH = "/Project/AzrWeather/AzrCloudReal.ush"
 # 名稱、預設值（全部【提案】；導演程式每格用總表的 CloudReal* 寫入，這裡只是沒有導演程式時的值）；同名欄位見 AzrCloudReal.ush AzrRealArt
 ART = [("MapKm", 40), ("SlopeKm", 0.24), ("Cone", 0.4), ("CoverK", 1.1), ("GapK", 0.6), ("TopVar", 0.7), ("TowerK", 0.3), ("TowerH", 0.5), ("BaseRelief", 250), ("Deck", 0), ("Lump", 1), ("Billow", 2.4), ("Fine", 2.6), ("Dens", 0.05), ("SoftTopM", 60), ("SoftBaseM", 220), ("WispM", 150), ("NearM", 600), ("Cavity", 0.8),
-       ("Ambient", 1.1), ("AmbDepthM", 400), ("AmbFloor", 0.3), ("Bounce", 1), ("Grey", 0.25), ("StratAmt", 0.35), ("StratThickM", 500), ("StratStretch", 3), ("CirAmt", 0.42), ("RainExt", 0.0009), ("RainSlant", 0.35), ("Rain", 0), ("BaseVar", 0), ("UnderM", 0), ("UnderRough", 0), ("BandK", 0), ("Puff", 0), ("VolKm", 0), ("VolZ", 1), ("VolGrow", 80), ("Vol2", -1000), ("Torn", 0.6), ("Warp", 0.02), ("Dusk", 0)]
+       ("Ambient", 1.1), ("AmbDepthM", 400), ("AmbFloor", 0.3), ("Bounce", 1), ("Grey", 0.25), ("StratAmt", 0.35), ("StratThickM", 500), ("StratStretch", 3), ("CirAmt", 0.42), ("RainExt", 0.0009), ("RainSlant", 0.35), ("Rain", 0), ("BaseVar", 0), ("UnderM", 0), ("UnderRough", 0), ("BandK", 0), ("Puff", 0), ("VolKm", 0), ("VolZ", 1), ("VolGrow", 80), ("Vol2", -1000), ("Ceil", 0), ("LesKm", 0), ("LesGrow", 0), ("LesThin", 0.1), ("LesOffN", 0), ("LesOffE", 0), ("Torn", 0.6), ("Warp", 0.02), ("Dusk", 0)]
 ART_LENS = [("LensRain", 0)]      # 只給 M_AzrRainLens
 ART_VAO = [("MsContribution", 0.6), ("MsOcclusion", 0.3), ("MsEccentricity", 0.5), ("PhaseG", 0.8), ("PhaseG2", -0.2), ("PhaseBlend", 0.4)]
 
@@ -32,6 +32,12 @@ def textures():
     v = bw.build_volume(a, "VT_AzrRealVol", 512)
     bw.set_texture_settings(v, gray=False, mips=True)
     out["vol"] = v
+    # 大氣模擬算出來的雲：512×512×96（tools/ue/cloud_les.py → bake_cloud_les.py）
+    a = bw.import_texture(SRC, "T_AzrRealLes_Atlas.png", "T_AzrRealLes_Atlas")
+    bw.set_texture_settings(a, gray=False, mips=False)
+    v = bw.build_volume(a, "VT_AzrRealLes", 512)
+    bw.set_texture_settings(v, gray=False, mips=True)
+    out["les"] = v
     m = bw.import_texture(SRC, "T_AzrRealMap.png", "T_AzrRealMap")
     bw.set_texture_settings(m, gray=False, mips=True)
     out["map"] = m
@@ -69,9 +75,9 @@ def material(mpc, art, tex):
     g.connect(wp, "", rel, "A")
     g.connect(cam, "", rel, "B")
     common = [("RelCm", rel), ("CamCm", cam)] + [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS] + [("A" + n, ga.param(n)) for n, _ in ART]
-    pc = bw.params_code() + "AzrRealArt A;\n" + "".join("A.%s = A%s;\n" % (n, n) for n, _ in ART) + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
-    tm, tv = g.texobj(tex["map"]), g.texobj(tex["vol"])
-    cd = g.custom("寫實雲：雲團", pc + "return AzrReal_CD(P, A, RelCm, CamCm, WindM, AzrMap, AzrMapSampler, AzrCirrus, AzrCirrusSampler, AzrVol, AzrVolSampler);", common + [("AzrVol", tv), ("AzrMap", tm), ("AzrCirrus", g.texobj(tex["cirrus"]))], F3, include=REAL_USH)
+    pc = bw.params_code() + "AzrRealArt A;\n" + "".join("A.%s = A%s;\n" % (n, n) for n, _ in ART) + "A.LesTex = AzrLes; A.LesS = AzrLesSampler;\n" + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
+    tm, tv, tl = g.texobj(tex["map"]), g.texobj(tex["vol"]), g.texobj(tex["les"])
+    cd = g.custom("寫實雲：雲團", pc + "return AzrReal_CD(P, A, RelCm, CamCm, WindM, AzrMap, AzrMapSampler, AzrCirrus, AzrCirrusSampler, AzrVol, AzrVolSampler);", common + [("AzrLes", tl), ("AzrVol", tv), ("AzrMap", tm), ("AzrCirrus", g.texobj(tex["cirrus"]))], F3, include=REAL_USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in bw.VAO_SETTINGS:
         bw.setp(vao, k, v)
@@ -80,7 +86,7 @@ def material(mpc, art, tex):
                     ("MsEccentricity", ["MultiScatteringEccentricity", "Multi Scattering Eccentricity"]),
                     ("PhaseG", ["PhaseG", "Phase G"]), ("PhaseG2", ["PhaseG2", "Phase G2"]), ("PhaseBlend", ["PhaseBlend", "Phase Blend"])):
         g.connect(ga.param(n), "", vao, pins)
-    inp = common + [("AzrVol", tv), ("AzrMap", tm), ("AzrShape", g.texobj(tex["shape"])), ("AzrDetail", g.texobj(tex["detail"]))]
+    inp = common + [("AzrLes", tl), ("AzrVol", tv), ("AzrMap", tm), ("AzrShape", g.texobj(tex["shape"])), ("AzrDetail", g.texobj(tex["detail"]))]
     code = pc
     for k in range(bw.SKY_IRR_ROWS):
         inp.append(("CloudSkyIrr%d" % k, g.param("CloudSkyIrr%d" % k)))

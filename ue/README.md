@@ -64,3 +64,20 @@ g++ -std=c++17 -O2 -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.
 - 真正在空氣中的光柱需要四樣一起開：`SunCloudShadowOnAtmosphere 1`、`SunCloudShadowStrength 1`、體積霧（取樣雲影圖）、`r.SkyAtmosphere.FastSkyLUT 0`＋`FastApplyOnOpaque 0`。雲底要高（這次 8,500 ft），光束才拉得長；雲底 1 km 左右時光束只剩海平線上一小條。
 - `r.VolumetricRenderTarget.Mode 0` 會讓新雲出現雜點，小樣用 1。
 - 未解：陰天蓋不滿、海平線暗帶、雨雲像一整塊、沒有雨幕、沒有飛行中的動態檢查、沒有獨占顯示卡的效能數據、Android 未測。
+
+## 物理算出來的雲（r11，2026-12-23）
+
+以下數值全是【提案】。只做了晴天；多雲、陰、雨、雷雨仍是 r10 的雲形。
+
+- `tools/ue/cloud_les.py`：小型大氣模擬（海面加熱、上升、凝結放熱、混進乾空氣消散）。先 256² × 48 格（100 m）算 80 分鐘的天氣，再 512² × 96 格（50 m）算 8 分鐘。參數 `wide`＝較矮較寬的雲（現用）。
+- `tools/ue/bake_cloud_les.py`：烤成 512×512×96 的 `T_AzrRealLes_Atlas.png`（R 到雲面的距離、G 雲水量、B 看得到多少天空），`build_real_cloud.py` 匯入成 `VT_AzrRealLes`。
+- 用法：
+  1. `python tools/ue/cloud_les.py D:/Azure_Unreal/ue_data/les/w.npz 80 8 wide`（只用處理器，約 25～30 分鐘）
+  2. `python tools/ue/bake_cloud_les.py D:/Azure_Unreal/ue_data/les/w.npz D:/Azure_Unreal/ue_import/clouds_real`
+  3. `build_real_cloud.py` → `build_ground_content.py`
+- 總表：`CloudRealLesKm`（0＝關）、`LesGrow`、`LesThin`、`LesOffN／LesOffE`（整片平移）。`CloudRealCeil`（有破洞的薄雲頂）已接好、還沒有天氣在用。
+- 海面：`AzrOcean_BodyVar` 讓海水有深淺與細紋，份量跟著 `OceanRealTint`。
+- 修正：`PostExposureBias`、`PostSaturation`、`PostContrast`、`OceanRoughness` 以前不算天氣欄位，寫在各天氣裡的值不會生效；現在寫實外觀會套用。雷雨原本寫著卻沒生效的 −1.2 已拿掉，畫面維持不變。
+- 海上光柱比 r9 弱的原因（單一改動對照）：r9 是有破洞的整片雲頂；r10 是分開的雲，光從旁邊漏掉。尚未修。
+- 未解：10,000 ft 那朵雲中間有圓洞；傍晚偏粉紫；近處海面細紋；每 60 km 重複。這輪未正式測速、未拍飛行連拍。
+- 拍照清單：`tools/ue/shots/r11.json`。

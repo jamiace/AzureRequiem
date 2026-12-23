@@ -190,7 +190,7 @@ AzrOceanSurf AzrOcean_Surface(float3 PosCm, float3 CamRelCm, float T, float Hs, 
 	float w13 = 1.0 - smoothstep(4.0, 11.0, fpx), w55 = 1.0 - smoothstep(1.8, 4.5, fpx);
 	float br = lerp(0.5, AzrOcean_Noise(P / 13.0 + float2(T * 0.05, 0.0)), w13) * 0.65 + lerp(0.5, AzrOcean_Noise(P / 5.5 - float2(0.0, T * 0.15)), w55) * 0.35;
 	float patchK = smoothstep(0.45, 0.8, AzrOcean_Noise(P / 60.0 + float2(T * 0.012, -T * 0.008)));
-	float cap = smoothstep(0.5, 0.85, hn * (0.55 + 0.45 * Grp) + (br - 0.5) * 0.55) * patchK * smoothstep(0.7, 1.25, Grp) * Foam * 2.2 * (1.0 - smoothstep(5000.0, 14000.0, fd));
+	float cap = smoothstep(0.5, 0.85, hn * (0.55 + 0.45 * Grp) + (br - 0.5) * 0.55) * patchK * smoothstep(0.7, 1.25, Grp) * Foam * 2.2 * (1.0 - smoothstep(1500.0, 5000.0, fd));
 	S.Foam = clamp(cap, 0.0, 0.6);
 	S.CrestN = hn;
 	return S;
@@ -232,6 +232,27 @@ float3 AzrOcean_GridWebColor(float3 GridQCm, float GridOn, float FineKm, float C
 	const float3 FineCol = float3(0.4353, 0.5608, 0.6588);     // #6f8fa8 ÷ 255（網頁 (0x6f/255).toFixed(4)）
 	const float3 BoldCol = float3(0.8471, 0.9098, 0.9569);     // #d8e8f4 ÷ 255
 	return lerp(lerp(float3(0, 0, 0), FineCol, fine), BoldCol, coarse) * saturate(GridOn);
+}
+
+/**
+ * 海水本體的濃淡（乘在散射係數上）：幾公里一片的深淺、順風的長條、浪頭透光的細碎亮紋 → 海不會是一整片同一個顏色
+ *   太小、像素畫不出來的層自己淡掉（不閃爍）。數值【提案】
+ */
+float3 AzrOcean_BodyVar(float3 PosCm, float T, float WindFromDeg, float Amt)
+{
+	float2 P = PosCm.xy * 0.01, d = AzrOcean_Bearing(WindFromDeg + 180.0), c = float2(-d.y, d.x);
+	float px = max(length(ddx(P)), length(ddy(P)));
+	float v = (AzrOcean_Noise(P / 2700.0 + 1.7) - 0.5) * 0.55 + (AzrOcean_Noise(P / 900.0 + 9.1) - 0.5) * 0.3;
+	float2 q = float2(dot(P, d) - 3.0 * T, dot(P, c)) + 14.0 * float2(AzrOcean_Noise(P / 70.0), AzrOcean_Noise(P / 70.0 + 5.3));
+	static const float L[5] = {210.0, 84.0, 33.0, 13.0, 5.5};
+	static const float A[5] = {0.24, 0.26, 0.30, 0.30, 0.26};
+	for (int i = 0; i < 5; i++)
+	{
+		float n = AzrOcean_Noise(float2(q.x / L[i], q.y / (L[i] * 2.6)) + float(i) * 13.7);
+		v += (n * n * 1.5 - 0.5) * A[i] * (1.0 - smoothstep(0.2, 0.7, px / L[i]));
+	}
+	v = max(0.35, 1.0 + v * Amt);
+	return float3(v, pow(v, 1.15), v);
 }
 
 // ---- 材質 Custom 節點直接呼叫的包裝（每個節點一個輸出；輸入相同，HLSL 編譯器通常會合併重複的運算——未實測，見 README_ocean.md）

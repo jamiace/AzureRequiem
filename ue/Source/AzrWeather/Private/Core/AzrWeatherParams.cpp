@@ -97,10 +97,10 @@ std::vector<Ov> RealOverrides(int type) {
     case EWeather::Thunderstorm:
       o = shafts;
       o.insert(o.end(), {{P::CloudBaseFt, 3500}, {P::CloudLowFt, 3500}, {P::CloudRealVolKm, 60}, {P::CloudRealVolZ, 1.7}, {P::CloudRealVolGrow, 600}, {P::CloudRealVol2, 600}, {P::CloudTopFt, 7500}, {P::CloudTowerFt, 44000}, {P::CloudAltoBaseFt, 30000}, {P::CloudCirrusBaseFt, 44000}, {P::CloudCoverage, 0.8},
-          {P::CloudRealMapKm, 60}, {P::CloudRealSlopeKm, 0.32}, {P::CloudRealDeck, 0}, {P::SkyRealMie, 0.015}, {P::SunWeatherScale, 0.3}, {P::PostExposureBias, -1.2}, {P::SunRealShaftBloom, 0}, {P::CloudRealBaseRelief, 900}, {P::CloudRealCoverK, 1.1}, {P::CloudRealLump, 1}, {P::CloudRealCone, 0.7}, {P::CloudRealTowerH, 0}, {P::CloudRealStratAmt, 0.35}, {P::CloudRealCirAmt, 0.2}, {P::CloudRealGrey, 0.65}, {P::CloudRealAmbient, 1.4}, {P::CloudRealBounce, 1.4}, {P::CloudRealRainExt, 0.0011}, {P::CloudExposure, 0.95}});
+          {P::CloudRealMapKm, 60}, {P::CloudRealSlopeKm, 0.32}, {P::CloudRealDeck, 0}, {P::SkyRealMie, 0.015}, {P::SunWeatherScale, 0.3}, {P::SunRealShaftBloom, 0}, {P::CloudRealBaseRelief, 900}, {P::CloudRealCoverK, 1.1}, {P::CloudRealLump, 1}, {P::CloudRealCone, 0.7}, {P::CloudRealTowerH, 0}, {P::CloudRealStratAmt, 0.35}, {P::CloudRealCirAmt, 0.2}, {P::CloudRealGrey, 0.65}, {P::CloudRealAmbient, 1.4}, {P::CloudRealBounce, 1.4}, {P::CloudRealRainExt, 0.0011}, {P::CloudExposure, 0.95}});
       break;
     case EWeather::Fog: o = {{P::SunCloudShadowStrength, 1}}; break;
-    default: o = {{P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 2.1}, {P::CloudRealAmbient, 1}, {P::CloudRealVolKm, 44}, {P::CloudRealVolZ, 1}, {P::CloudRealVolGrow, 130}, {P::CloudRealVol2, -1000}, {P::SkyRealMie, 0.002}, {P::OceanRealTint, 0.22}, {P::CloudRealGrey, 0}, {P::CloudRealCoverK, 1.22}, {P::CloudRealStratAmt, 0.1}, {P::CloudRealCirAmt, 0.3}, {P::SkyNightStars, 0.6}, {P::SkyNightGalaxy, 0.6}}; break;
+    default: o = {{P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 2.8}, {P::CloudRealAmbient, 1.85}, {P::CloudRealAmbFloor, 0.9}, {P::CloudRealMsOcclusion, 0.34}, {P::CloudRealVolKm, 0}, {P::CloudRealLesKm, 60}, {P::CloudRealLesGrow, 140}, {P::CloudRealLesThin, 0.3}, {P::CloudRealLesOffN, 3}, {P::CloudRealLesOffE, 7}, {P::CloudRealWarp, 0}, {P::CloudRealLump, 0.1}, {P::CloudRealBillow, 1.4}, {P::CloudRealFine, 2.2}, {P::CloudRealTorn, 0.8}, {P::CloudRealWispM, 220}, {P::SkyRealMie, 0.002}, {P::OceanRealTint, 0.6}, {P::OceanRoughness, 0.45}, {P::PostSaturation, 1.3}, {P::PostExposureBias, -0.2}, {P::PostContrast, 1.15}, {P::SkyRealAerial, 1.4}, {P::CloudRealGrey, 0}, {P::CloudRealCoverK, 1.22}, {P::CloudRealStratAmt, 0.1}, {P::CloudRealCirAmt, 0.2}, {P::SkyNightStars, 0.6}, {P::SkyNightGalaxy, 0.6}}; break;
   }
   return o;
 }
@@ -285,7 +285,11 @@ void ApplyWeatherType(Params& p, int type) {
   if (type < 0 || type >= static_cast<int>(EWeather::Count)) type = 0;
   Params w;      // 預設值（晴）
   ApplyOverrides(w, WeatherOverrides(type));
-  if (p.I(P::CloudLook) == 1) { ApplyOverrides(w, RealOverrides(type)); w.Set(P::OceanFoam, 0); w.Set(P::OceanWaveHeightM, w[P::OceanWaveHeightM] < 2 ? 2 : w[P::OceanWaveHeightM]); }      // 白浪畫出來是一條條短白線（2026-12-23 實拍），寫實外觀不用
+  // 調色與海面粗糙度：寫實外觀先用共同值、天氣可以再改；網頁外觀照舊不動（保留使用者調的值）
+  const bool real = p.I(P::CloudLook) == 1;
+  for (P f : {P::PostExposureBias, P::PostSaturation, P::PostContrast, P::OceanRoughness}) w[f] = p[f];
+  if (real) for (const Ov& o : RealGlobals()) w.Set(o.first, o.second);
+  if (real) { ApplyOverrides(w, RealOverrides(type)); w.Set(P::OceanFoam, 0); w.Set(P::OceanWaveHeightM, w[P::OceanWaveHeightM] < 2 ? 2 : w[P::OceanWaveHeightM]); }      // 白浪畫出來是一條條短白線（2026-12-23 實拍），寫實外觀不用
   CopyFlagged(p, w, FW);
   p[P::WeatherType] = type;
 }

@@ -163,13 +163,19 @@
   X(CloudRealAmbDepthM, CloudReal, Float, FW|FP, 10, 3000, 400, 10, "天光往內衰減深度", "m", "【提案】") \
   X(CloudRealAmbFloor, CloudReal, Float, FW|FP, 0, 1, 0.45, 0.01, "最深處剩多少天光", "0～1", "【提案】") \
   X(CloudRealBounce, CloudReal, Float, FW|FP, 0, 4, 1, 0.01, "海面反光", "倍", "【提案】") \
-  X(CloudRealGrey, CloudReal, Float, FW|FP, 0, 1, 0.25, 0.01, "天光去藍", "0～1", "【提案】") \
+  X(CloudRealGrey, CloudReal, Float, FW|FP, -1, 1, 0.25, 0.01, "天光去藍", "0～1", "【提案】") \
   X(CloudRealStratAmt, CloudReal, Float, FW|FP, 0, 1, 0.35, 0.01, "高處長條雲：量", "0～1", "【提案】") \
   X(CloudRealStratThickM, CloudReal, Float, FW|FP, 50, 3000, 500, 10, "高處長條雲：厚度", "m", "【提案】") \
   X(CloudRealStratStretch, CloudReal, Float, FW|FP, 1, 10, 3, 0.1, "高處長條雲：拉長", "倍", "【提案】") \
   X(CloudRealCirAmt, CloudReal, Float, FW|FP, 0, 1, 0.42, 0.01, "卷雲量", "0～1", "【提案】") \
   X(CloudRealRainExt, CloudReal, Float, FW|FP, 0, 0.01, 0.0009, 0.0001, "雨幕濃度", "1/m", "【提案】") \
   X(CloudRealRainSlant, CloudReal, Float, FW|FP, 0, 2, 0.35, 0.01, "雨幕傾斜", "m/m", "【提案】") \
+  X(CloudRealCeil, CloudReal, Float, FW|FP, 0, 1.5, 0, 0.01, "有破洞的薄雲頂（光柱）", "倍", "【提案】") \
+  X(CloudRealLesKm, CloudReal, Float, FW|FP, 0, 80, 0, 0.1, "物理算出來的雲：一個週期（0＝不用）", "km", "【提案】") \
+  X(CloudRealLesGrow, CloudReal, Float, FW|FP, -400, 400, 0, 1, "物理雲：整體長胖", "m", "【提案】") \
+  X(CloudRealLesThin, CloudReal, Float, FW|FP, 0, 1, 0.1, 0.01, "物理雲：薄的地方剩多少濃度", "0～1", "【提案】") \
+  X(CloudRealLesOffN, CloudReal, Float, FW|FP, -40, 40, 0, 0.1, "物理雲：整片往北移", "km", "【提案】") \
+  X(CloudRealLesOffE, CloudReal, Float, FW|FP, -40, 40, 0, 0.1, "物理雲：整片往東移", "km", "【提案】") \
   X(CloudRealTorn, CloudReal, Float, FW|FP, 0, 1, 0.7, 0.01, "被風撕開的薄絮", "0～1", "【提案】") \
   X(CloudRealWarp, CloudReal, Float, FW|FP, 0, 0.1, 0, 0.001, "雲團外形扭曲", "圖的幾成", "【提案】") \
   X(CloudRealBaseVar, CloudReal, Float, FW|FP, 0, 4000, 0, 10, "每團雲的高低差", "m", "【提案】") \
@@ -222,7 +228,7 @@
   X(OceanWaveLengthM, Ocean, Float, FW|FM|FP, 1, 500, 263, 0.1, "最長波的波長", "m", "網頁版最長波 263 m") \
   X(OceanWaveDir,    Ocean, Angle, FW|FM|FP, 0, 360, 270, 1,  "浪的方向（從哪裡來）", "°", "【提案】同風向") \
   X(OceanChoppiness, Ocean, Float, FW|FM|FP, 0, 2, 0.6, 0.01, "浪的尖銳度", "", "【提案】") \
-  X(OceanRoughness,  Ocean, Float, FM|FP, 0, 1, 0.05, 0.001,  "海面粗糙度", "", "【提案】") \
+  X(OceanRoughness,  Ocean, Float, FW|FM|FP, 0, 1, 0.05, 0.001,  "海面粗糙度", "", "【提案】") \
   X(OceanFoam,       Ocean, Float, FW|FM|FP, 0, 1, 0.2, 0.01, "浪花", "0～1", "【提案】") \
   X(OceanDeepR,      Ocean, Float, FM, 0, 1, 0.0123, 0.0001,  "深水顏色 R", "線性", "網頁 Water waterColor #1d5682 的線性值（WorldView.ts）") \
   X(OceanDeepG,      Ocean, Float, FM, 0, 1, 0.0931, 0.0001,  "深水顏色 G", "線性", "同上") \
@@ -234,7 +240,7 @@
   X(OceanWebPreview, Ocean, Bool,  FM, 0, 1, 0, 1,            "海面照網頁雲預覽器（黑海）", "開關", "網頁 ?cloudview=1 的海是黑的、只有網格（CloudView.ts gridMat）：開＝海水散射、高光、白浪 0、表層不透明（Opacity 1），只剩網格 Emissive＋遠景薄霧＋大氣透視。和網頁預覽器並排比對用；預設關") \
   /* ---------------- 曝光與調色（UE Post Process Volume） ---------------- */ \
   X(PostExposureMode, Post, Enum,  0, 0, 2, 2, 1,             "曝光模式", "", "0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h）") \
-  X(PostExposureBias, Post, Float, 0, -10, 10, 0, 0.05,       "曝光補償", "EV", "網頁 exp 另有雲曝光倍率；UE 預設 0") \
+  X(PostExposureBias, Post, Float, FW, -10, 10, 0, 0.05,       "曝光補償", "EV", "網頁 exp 另有雲曝光倍率；UE 預設 0") \
   X(PostEVMin,       Post, Float, FP, -10, 20, -6, 0.1,       "自動曝光最低", "EV100", "【提案】夜晚月光約 −2～−3") \
   X(PostEVMax,       Post, Float, FP, -10, 20, 16, 0.1,       "自動曝光最高", "EV100", "【提案】晴天正午約 15") \
   X(PostManualEV,    Post, Float, FP, -10, 20, 14, 0.1,       "固定曝光", "EV100", "【提案】") \
@@ -248,8 +254,8 @@
   X(PostLensFlare,   Post, Float, 0, 0, 8, 0, 0.01,           "鏡頭光暈強度", "", "網頁沒有鏡頭光暈 → 0（UE 預設 1）") \
   X(PostLensFlareThreshold, Post, Float, 0, 0, 64, 8, 0.1,    "鏡頭光暈門檻", "", "UE 預設 8") \
   X(PostVignette,    Post, Float, 0, 0, 1, 0, 0.01,           "暗角", "", "UE 自己的暗角：0（色調映射換成網頁的之後不作用；網頁的暗角在 PostWebLook）") \
-  X(PostSaturation,  Post, Float, 0, 0, 2, 1, 0.01,           "飽和度", "倍", "UE 預設 1") \
-  X(PostContrast,    Post, Float, 0, 0, 2, 1, 0.01,           "對比", "倍", "UE 預設 1") \
+  X(PostSaturation,  Post, Float, FW, 0, 2, 1, 0.01,           "飽和度", "倍", "UE 預設 1") \
+  X(PostContrast,    Post, Float, FW, 0, 2, 1, 0.01,           "對比", "倍", "UE 預設 1") \
   X(PostGamma,       Post, Float, 0, 0.2, 3, 1, 0.01,         "Gamma", "", "UE 預設 1") \
   X(PostGain,        Post, Float, 0, 0, 3, 1, 0.01,           "增益", "倍", "UE 預設 1") \
   X(PostFilmGrain,   Post, Float, 0, 0, 1, 0, 0.01,           "底片顆粒", "", "UE 預設 0")
