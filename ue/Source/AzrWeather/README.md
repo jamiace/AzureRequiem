@@ -488,3 +488,10 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - 執行時把關卡裡非 Movable 的燈、霧 `SetMobility(Movable)` 會不會有警告或失效。
 - MSVC 編中文字串：UBT 是否用 `/utf-8`（論壇資料顯示 UE 用 UTF-8 原始碼，但沒在 5.9 看到原始碼）；面板、HUD 的中文字串從 UTF-8 轉成 TCHAR。
 - `PostConfigInit` 的 `AzrWeatherShaders`：`AddShaderSourceDirectoryMapping` 在 `ShaderCore.h`（RenderCore）。
+
+### r14（2026-12-24）：雲重做、日落、海平線【提案】
+
+- 島上的大積雲不再用模擬雲的碎邊，改由 12 個大小不同的團塊堆成（`AZR_HERO_BODY`）；雲身用 `s >= 0.42 * e` 保證連著，不會散成小碎塊。
+- 日落（只在晴天布局天空）：`DuskLift`（太陽 18° 開始、7° 到滿）補曝光 1.45 級、對比降到 1.0、海面反光 ×4.9；空氣改 `DuskRayleigh 0.05`、`DuskOzone 0.0052`。
+- 爬升殘影：`MinimumDistanceKmToEnableReprojection` 照鏡頭離雲層的遠近調，`ReprojectionBoxConstraint 1`。
+- 這版還沒定案：天空變深藍、海跟著變藍（要退回定案的顏色）；雲偏糊；海平線上仍有切齊的空帶。
