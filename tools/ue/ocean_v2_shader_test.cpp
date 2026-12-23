@@ -156,9 +156,11 @@ int main() {
     check(d50 == 0 && d100 < 1e-4f && d400 > 0.3f && d400 < 0.8f && d800 == 1 && mono, "離岸 100 m 內碧綠、往外漸漸轉藍、700 m 外深藍（單調）");
     const AzrV2Out o50 = Surf(c, 50, 0, T), o900 = Surf(c, 900, 0, T);
     // r13b 起散射乘上浪面明暗（只改濃淡、不換色）：比色相（各通道比例）與吸收，濃淡倍數要在合理範圍
+    // r14h 白天海色定案：散射再乘 (1, 1.22, 0.93)，預期的色相跟著換
+    const float ex = 0.00004f / 0.93f, ey = 0.0001f * 1.22f / 0.93f;
     const float lift900 = o900.Scat.z / 0.0003f;
-    std::printf("  外海散射濃淡倍數 %.3f、色相 x %.2e y %.2e\n", lift900, o900.Scat.x / lift900 - 0.00004f, o900.Scat.y / lift900 - 0.0001f);
-    check(lift900 > 0.3f && lift900 < 3.0f && std::fabs(o900.Scat.x / lift900 - 0.00004f) < 1e-8f && std::fabs(o900.Scat.y / lift900 - 0.0001f) < 1e-8f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組（散射只差濃淡）");
+    std::printf("  外海散射濃淡倍數 %.3f、色相 x %.2e y %.2e\n", lift900, o900.Scat.x / lift900 - ex, o900.Scat.y / lift900 - ey);
+    check(lift900 > 0.3f && lift900 < 3.0f && std::fabs(o900.Scat.x / lift900 - ex) < 1e-8f && std::fabs(o900.Scat.y / lift900 - ey) < 1e-8f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組（散射只差濃淡）");
     check(o50.Scat.y > 0.0002f * 1.0f && std::fabs(o50.Abs.x - 0.004f) < 1e-7f, "岸邊的散射／吸收＝碧綠那一組（碎浪帶再混濁一點）");
     // 淺水沒有長浪：水深 0.5 m（X＝10）第 0 層幾乎是 0
     Cfg c2 = c; c2.Sh.x = 0; c2.Gain.y = 0;

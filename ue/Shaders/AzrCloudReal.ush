@@ -113,7 +113,7 @@ float3 AzrReal_Band(Texture2D Map, SamplerState S, float2 p, float z, float grow
 }
 // 立體積雲（tools/ue/make_cumulus_bake.py 自己算的四朵，烘在 LesTex 裡 2×2 排）：真的一層一層花椰菜，不是用雜訊挖出來的【提案】
 //   每一朵：(東, 北, 雲底以上, 一格幾 m)、(轉幾弧度, 第幾朵)
-#define AZR_BAKE_HD 1      // 1＝一朵細格 512×512×192（make_cumulus_hd.py）；0＝四朵粗格 2×2
+#define AZR_BAKE_HD 1      // 1＝三朵細格，各 512×512×170，上下疊成一份（make_cumulus_hd.py --pack）；0＝四朵粗格 2×2
 #define AZR_BAKE_FAR 0     // 1＝遠處也鋪；先把一朵做到過審，再打開
 #define AZR_BAKE_N 3
 static const float4 AZR_BAKE_AT[AZR_BAKE_N] = {float4(-8774.0, 5346.0, 900.0, 36.0), float4(-1500.0, 3500.0, 0.0, 22.0), float4(5200.0, -2200.0, 0.0, 24.0)};
@@ -143,7 +143,7 @@ float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out
 		float2 g = AzrM2(cs, sn, -sn, cs, d) / c.w + 128.0;
 		float2 tile = float2(fmod(ci.y, 2.0), floor(ci.y * 0.5));
 #if AZR_BAKE_HD
-		float4 t = A.LesTex.SampleLevel(A.LesS, float3(clamp(g, 1.0, 255.0) / 256.0, clamp(zz, 0.5, 95.5) / 96.0), mip > 0.0 ? mip + 1.0 : 0.0);
+		float4 t = A.LesTex.SampleLevel(A.LesS, float3(clamp(g, 1.0, 255.0) / 256.0, (fmod(ci.y, 3.0) * 170.0 + clamp(zz * 2.0 - 8.0, 1.0, 169.0)) / 512.0), mip > 0.0 ? mip + 1.0 : 0.0);
 		float e = (t.r * 255.0 - 128.0) * 0.05 * c.w;
 #else
 		float4 t = A.LesTex.SampleLevel(A.LesS, float3((tile * 256.0 + clamp(g, 2.0, 254.0)) / 512.0, clamp(zz, 0.5, 95.5) / 96.0), mip);
