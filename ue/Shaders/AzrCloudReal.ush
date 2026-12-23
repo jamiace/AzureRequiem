@@ -705,12 +705,12 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float f1 = saturate(0.5 + 0.5 * (e0 - e1) / 45.0), f2 = saturate(0.5 + 0.5 * (e2 - e3) / 330.0);
 		float face = smoothstep(0.15, 1.0, f1) * 0.42 + smoothstep(0.2, 1.0, f2) * 0.58;
 		float key = exp(-1.05 * max(0.0, od - 0.55)) * lerp(0.12, 1.0, face);
-		bkey = lerp(0.12, 1.0, face) * lerp(0.45, 1.0, saturate(cav)) * lerp(0.62, 1.0, dcav); key *= lerp(0.6, 1.0, dcav);
+		bkey = lerp(0.10, 1.0, face * lerp(0.55, 1.0, f1)) * lerp(0.35, 1.0, saturate(cav)) * lerp(0.62, 1.0, dcav); key *= lerp(0.6, 1.0, dcav);
 		float open = lerp(0.35, 1.0, sky) * cav;
 		float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
 		// 暗面：天空的淡藍、海面反光、旁邊亮雲照進來的白光混在一起，是有層次的淡灰藍，不是和天空一樣的藍【提案】
-		amb = lum * lerp(float3(0.80, 1.0, 1.26), float3(1.45, 2.05, 2.95) * lerp(1.0, 0.62, smoothstep(0.45, 0.80, SunDir.z)), smoothstep(0.15, 0.30, SunDir.z)) * (open * A.Ambient * 1.15 / (2.0 * AZR_PI));      // 白天天光加倍、偏藍：暗面是亮的藍灰【提案】
-		amb += P.SunGround * (lerp(float3(0.080, 0.112, 0.165) * (0.45 + 0.75 * open), float3(0.205, 0.207, 0.214) * (0.10 + 0.90 * open), key) + float3(0.030, 0.040, 0.046) * saturate(1.0 - 2.5 * zb / 3000.0)) * ((1.0 - A.Dusk) / AZR_PI);
+		amb = lum * lerp(float3(0.80, 1.0, 1.26), float3(1.75, 2.50, 3.60) * lerp(1.0, 0.55, smoothstep(0.45, 0.80, SunDir.z)), smoothstep(0.15, 0.30, SunDir.z)) * (open * A.Ambient * 1.15 / (2.0 * AZR_PI));      // 白天天光加倍、偏藍：暗面是亮的藍灰【提案】
+		amb += P.SunGround * (lerp(float3(0.080, 0.112, 0.165) * (0.45 + 0.75 * open), float3(0.205, 0.207, 0.214) * lerp(1.0, 0.50, smoothstep(0.15, 0.30, SunDir.z)) * (0.10 + 0.90 * open), key) + float3(0.030, 0.040, 0.046) * saturate(1.0 - 2.5 * zb / 3000.0)) * ((1.0 - A.Dusk) / AZR_PI);
 	}
 	if (A.Dusk > 0.0)
 	{
@@ -769,7 +769,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix);
 	}
 	O.AlbedoRGB *= lerp(shade, float3(1.0, 1.0, 1.0), A.Dusk);
-	if (bake) O.AlbedoRGB *= lerp(1.0, 0.46 * bkey, smoothstep(0.10, 0.45, SunDir.z));
+	if (bake) O.AlbedoRGB *= lerp(1.0, lerp(0.24, 0.29, smoothstep(0.45, 0.80, SunDir.z)) * bkey, smoothstep(0.10, 0.45, SunDir.z));
 	if (hero || paint) O.AlbedoRGB *= lerp(1.0, 0.72 * lerp(0.55, 1.0, cav), smoothstep(0.10, 0.45, SunDir.z));      // 白天收一點：亮面不要整片死白，團塊的明暗才看得到【提案】
 	O.AlbedoRGB *= dk3 * rimK;
 	if (P.NightAmb.z > 1e-6)
