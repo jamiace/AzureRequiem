@@ -47,6 +47,11 @@ struct ShotSpec {
   int fixedExposure = -1;            // < 0：用清單的；1 固定 EV100、0 面板設定
   std::vector<std::pair<std::string, double>> params;   // 這張另外改的天氣參數（下一張還原）
   std::vector<std::pair<std::string, double>> cvars;    // 這張另外改的主控台變數（下一張還原）
+  // 寫實雲小樣（2026-12-23）：雲材質路徑、MPC_AzrCloudArt 的純量、元件屬性（"Sun.x"、"Cloud.x"、"Fog.x"、"Sky.x"）；下一張自動還原
+  std::string cloudMaterial;
+  std::string hvMaterial;                 // 小樣 B：放一朵 SVT 雲（Heterogeneous Volume）的材質；拍完移除
+  std::vector<std::pair<std::string, double>> hv;   // x、y、z（m）、yaw（度）、scale（1＝每格 1 cm）、step、shadow_step
+  std::vector<std::pair<std::string, double>> art, props;
   std::vector<std::string> exec;                       // 穩定之後、拍之前執行一次的主控台指令
   int perSampleTransmittance = -1;   // < 0：預設（開）
   int seqFrames = 0;                 // 靜態圖之後連續存幾格

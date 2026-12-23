@@ -1,0 +1,1304 @@
+{
+ "res": [
+  1920,
+  1080
+ ],
+ "settle_frames": 130,
+ "settle_seconds": 1,
+ "shots": [
+  {
+   "name": "now_noon10k",
+   "pos_ft": [
+    0,
+    0,
+    10000
+   ],
+   "yaw": 0,
+   "pitch": 0,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "now_up1k",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "now_side15",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "now_cup15",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 16.8,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "now_high30k",
+   "pos_ft": [
+    0,
+    0,
+    30000
+   ],
+   "yaw": 0,
+   "pitch": -6,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "now_sea1",
+   "pos_ft": [
+    -6000,
+    16000,
+    1500
+   ],
+   "yaw": 262,
+   "pitch": 9,
+   "time": 15.9,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "now_sea2",
+   "pos_ft": [
+    -6000,
+    16000,
+    2500
+   ],
+   "yaw": 215,
+   "pitch": 5,
+   "time": 15.9,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0
+   }
+  },
+  {
+   "name": "epic_noon10k",
+   "pos_ft": [
+    0,
+    0,
+    10000
+   ],
+   "yaw": 0,
+   "pitch": 0,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst",
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "epic_up1k",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst",
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "epic_side15",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst",
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "B_noon",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 13,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudCoverage": 0,
+    "CloudTowerAmount": 0
+   },
+   "cvars": {
+    "r.HeterogeneousVolumes.MaxTraceDistance": 3000000,
+    "r.HeterogeneousVolumes.MaxShadowTraceDistance": 1000000,
+    "r.HeterogeneousVolumes.MaxStepCount": 1024,
+    "r.HeterogeneousVolumes.DownsampleFactor": 1,
+    "r.HeterogeneousVolumes.Shadows": 1
+   },
+   "hv_material": "/Game/AzrWeather/Materials/M_AzrSvtCloud.M_AzrSvtCloud",
+   "hv": {
+    "x": 4300,
+    "y": -2500,
+    "z": 2700,
+    "yaw": 60,
+    "scale": 1000,
+    "ext": 0.1,
+    "glow": 0.4
+   }
+  },
+  {
+   "name": "B_15",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudCoverage": 0,
+    "CloudTowerAmount": 0
+   },
+   "cvars": {
+    "r.HeterogeneousVolumes.MaxTraceDistance": 3000000,
+    "r.HeterogeneousVolumes.MaxShadowTraceDistance": 1000000,
+    "r.HeterogeneousVolumes.MaxStepCount": 1024,
+    "r.HeterogeneousVolumes.DownsampleFactor": 1,
+    "r.HeterogeneousVolumes.Shadows": 1
+   },
+   "hv_material": "/Game/AzrWeather/Materials/M_AzrSvtCloud.M_AzrSvtCloud",
+   "hv": {
+    "x": 4300,
+    "y": -2500,
+    "z": 2700,
+    "yaw": 60,
+    "scale": 1000,
+    "ext": 0.1,
+    "glow": 0.4
+   }
+  },
+  {
+   "name": "B_inside",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 13,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudCoverage": 0,
+    "CloudTowerAmount": 0
+   },
+   "cvars": {
+    "r.HeterogeneousVolumes.MaxTraceDistance": 3000000,
+    "r.HeterogeneousVolumes.MaxShadowTraceDistance": 1000000,
+    "r.HeterogeneousVolumes.MaxStepCount": 1024,
+    "r.HeterogeneousVolumes.DownsampleFactor": 1,
+    "r.HeterogeneousVolumes.Shadows": 1
+   },
+   "hv_material": "/Game/AzrWeather/Materials/M_AzrSvtCloud.M_AzrSvtCloud",
+   "hv": {
+    "x": 600,
+    "y": -350,
+    "z": 2600,
+    "yaw": 60,
+    "scale": 1000,
+    "ext": 0.1,
+    "glow": 0.4
+   }
+  },
+  {
+   "name": "A_t1830",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 18.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_t0630",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 6.6,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_night",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 22,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_noon10k",
+   "pos_ft": [
+    0,
+    0,
+    10000
+   ],
+   "yaw": 0,
+   "pitch": 0,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.55,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_high30k",
+   "pos_ft": [
+    0,
+    0,
+    30000
+   ],
+   "yaw": 0,
+   "pitch": -6,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.55,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_side15",
+   "pos_ft": [
+    0,
+    0,
+    6000
+   ],
+   "yaw": 330,
+   "pitch": 4,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_cup15",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 16.8,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_sea1",
+   "pos_ft": [
+    -6000,
+    16000,
+    1500
+   ],
+   "yaw": 262,
+   "pitch": 9,
+   "time": 15.9,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudCoverage": 0.7,
+    "FogSkyCutoffKm": 38,
+    "FogFromWebHaze": 0,
+    "FogDensity": 0.0006,
+    "FogHeightFalloff": 0.012,
+    "FogBaseFt": 0,
+    "FogStartDistance": 0,
+    "FogMaxOpacity": 1,
+    "FogVolumetric": 1,
+    "FogVolumetricAlbedo": 0.95,
+    "FogVolumetricExtinction": 1,
+    "FogVolumetricDistance": 40000,
+    "FogScatterDistribution": 0.45,
+    "SkyHazeMode": 0,
+    "SunVolumetricScatter": 32,
+    "SunCloudShadowOnAtmosphere": 1.0,
+    "SunCloudShadowStrength": 1
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "MapKm": 24,
+    "SlopeKm": 0.4,
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.SkyAtmosphere.FastSkyLUT": 0,
+    "r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque": 0,
+    "r.SkyAtmosphere.SampleCountMin": 32,
+    "r.SkyAtmosphere.SampleCountMax": 128,
+    "r.SkyAtmosphere.DistanceToSampleCountMax": 60,
+    "r.VolumetricFog.GridPixelSize": 4,
+    "r.VolumetricFog.GridSizeZ": 160,
+    "r.VolumetricFog.HistoryWeight": 0.96,
+    "r.VolumetricRenderTarget.Mode": 1
+   },
+   "props": {
+    "Sky.MieScatteringScale": 0.05,
+    "Sky.MieAnisotropy": 0.6,
+    "Sky.AerialPespectiveViewDistanceScale": 1.5,
+    "Sun.bEnableLightShaftBloom": 1,
+    "Sun.BloomScale": 0.03
+   }
+  },
+  {
+   "name": "A_sea2",
+   "pos_ft": [
+    -6000,
+    16000,
+    2500
+   ],
+   "yaw": 215,
+   "pitch": 5,
+   "time": 15.9,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudCoverage": 0.7,
+    "FogSkyCutoffKm": 38,
+    "FogFromWebHaze": 0,
+    "FogDensity": 0.0006,
+    "FogHeightFalloff": 0.012,
+    "FogBaseFt": 0,
+    "FogStartDistance": 0,
+    "FogMaxOpacity": 1,
+    "FogVolumetric": 1,
+    "FogVolumetricAlbedo": 0.95,
+    "FogVolumetricExtinction": 1,
+    "FogVolumetricDistance": 40000,
+    "FogScatterDistribution": 0.45,
+    "SkyHazeMode": 0,
+    "SunVolumetricScatter": 32,
+    "SunCloudShadowOnAtmosphere": 1.0,
+    "SunCloudShadowStrength": 1
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "MapKm": 24,
+    "SlopeKm": 0.4,
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.SkyAtmosphere.FastSkyLUT": 0,
+    "r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque": 0,
+    "r.SkyAtmosphere.SampleCountMin": 32,
+    "r.SkyAtmosphere.SampleCountMax": 128,
+    "r.SkyAtmosphere.DistanceToSampleCountMax": 60,
+    "r.VolumetricFog.GridPixelSize": 4,
+    "r.VolumetricFog.GridSizeZ": 160,
+    "r.VolumetricFog.HistoryWeight": 0.96,
+    "r.VolumetricRenderTarget.Mode": 1
+   },
+   "props": {
+    "Sky.MieScatteringScale": 0.05,
+    "Sky.MieAnisotropy": 0.6,
+    "Sky.AerialPespectiveViewDistanceScale": 1.5,
+    "Sun.bEnableLightShaftBloom": 1,
+    "Sun.BloomScale": 0.03
+   }
+  },
+  {
+   "name": "A_ray1",
+   "pos_ft": [
+    0,
+    0,
+    2500
+   ],
+   "yaw": 262,
+   "pitch": 6,
+   "time": 17.0,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudCoverage": 0.7,
+    "FogSkyCutoffKm": 38,
+    "FogFromWebHaze": 0,
+    "FogDensity": 0.0006,
+    "FogHeightFalloff": 0.012,
+    "FogBaseFt": 0,
+    "FogStartDistance": 0,
+    "FogMaxOpacity": 1,
+    "FogVolumetric": 1,
+    "FogVolumetricAlbedo": 0.95,
+    "FogVolumetricExtinction": 1,
+    "FogVolumetricDistance": 40000,
+    "FogScatterDistribution": 0.45,
+    "SkyHazeMode": 0,
+    "SunVolumetricScatter": 32,
+    "SunCloudShadowOnAtmosphere": 1.0,
+    "SunCloudShadowStrength": 1
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "MapKm": 24,
+    "SlopeKm": 0.4,
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.SkyAtmosphere.FastSkyLUT": 0,
+    "r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque": 0,
+    "r.SkyAtmosphere.SampleCountMin": 32,
+    "r.SkyAtmosphere.SampleCountMax": 128,
+    "r.SkyAtmosphere.DistanceToSampleCountMax": 60,
+    "r.VolumetricFog.GridPixelSize": 4,
+    "r.VolumetricFog.GridSizeZ": 160,
+    "r.VolumetricFog.HistoryWeight": 0.96,
+    "r.VolumetricRenderTarget.Mode": 1
+   },
+   "props": {
+    "Sky.MieScatteringScale": 0.05,
+    "Sky.MieAnisotropy": 0.6,
+    "Sky.AerialPespectiveViewDistanceScale": 1.5,
+    "Sun.bEnableLightShaftBloom": 1,
+    "Sun.BloomScale": 0.03
+   }
+  },
+  {
+   "name": "A_w_overcast",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 13.0,
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_w_rain",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 13.0,
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_w_thunderstorm",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 13.0,
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_up1k",
+   "pos_ft": [
+    0,
+    0,
+    1000
+   ],
+   "yaw": 40,
+   "pitch": 14,
+   "time": 13.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.55,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_fly0",
+   "pos_ft": [
+    15000,
+    -8655.0,
+    9500
+   ],
+   "yaw": 330,
+   "pitch": 2,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_fly1",
+   "pos_ft": [
+    18000,
+    -10386.0,
+    10500
+   ],
+   "yaw": 330,
+   "pitch": 2,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_fly2",
+   "pos_ft": [
+    21000,
+    -12117.0,
+    11000
+   ],
+   "yaw": 330,
+   "pitch": 2,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "A_fly3",
+   "pos_ft": [
+    26000,
+    -15001.999999999998,
+    11500
+   ],
+   "yaw": 330,
+   "pitch": 2,
+   "time": 16.8,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.4,
+    "PostSaturation": 1.2,
+    "PostContrast": 1.08,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "CirAmt": 0.42
+   },
+   "cvars": {
+    "r.VolumetricRenderTarget.Mode": 1
+   }
+  },
+  {
+   "name": "u_a_1",
+   "pos_ft": [
+    -6000,
+    16000,
+    1800
+   ],
+   "yaw": 225,
+   "pitch": 6,
+   "time": 15.9,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.75,
+    "PostSaturation": 1.1,
+    "PostContrast": 1.12,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudBaseFt": 8500,
+    "CloudLowFt": 8500,
+    "CloudTopFt": 17000,
+    "CloudTowerFt": 26000,
+    "CloudAltoBaseFt": 24000,
+    "CloudCirrusBaseFt": 33000,
+    "CloudCoverage": 0.72,
+    "FogFromWebHaze": 0,
+    "FogDensity": 0.0018,
+    "FogHeightFalloff": 0.004,
+    "FogBaseFt": 0,
+    "FogStartDistance": 0,
+    "FogMaxOpacity": 1,
+    "FogVolumetric": 1,
+    "FogVolumetricAlbedo": 0.95,
+    "FogVolumetricExtinction": 1,
+    "FogVolumetricDistance": 40000,
+    "FogScatterDistribution": 0.4,
+    "SkyHazeMode": 0,
+    "SunVolumetricScatter": 26,
+    "SunCloudShadowOnAtmosphere": 1.0,
+    "SunCloudShadowStrength": 1,
+    "FogSkyCutoffKm": 38
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "MapKm": 24,
+    "SlopeKm": 0.4,
+    "CirAmt": 0.25,
+    "StratAmt": 0.2
+   },
+   "cvars": {
+    "r.SkyAtmosphere.FastSkyLUT": 0,
+    "r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque": 0,
+    "r.SkyAtmosphere.SampleCountMin": 32,
+    "r.SkyAtmosphere.SampleCountMax": 128,
+    "r.SkyAtmosphere.DistanceToSampleCountMax": 60,
+    "r.VolumetricFog.GridPixelSize": 4,
+    "r.VolumetricFog.GridSizeZ": 160,
+    "r.VolumetricFog.HistoryWeight": 0.96,
+    "r.VolumetricRenderTarget.Mode": 1
+   },
+   "props": {
+    "Sky.MieScatteringScale": 0.05,
+    "Sky.MieAnisotropy": 0.6,
+    "Sky.AerialPespectiveViewDistanceScale": 1.5,
+    "Sun.bEnableLightShaftBloom": 1,
+    "Sun.BloomScale": 0.02
+   }
+  },
+  {
+   "name": "u_b_1",
+   "pos_ft": [
+    0,
+    0,
+    4500
+   ],
+   "yaw": 255,
+   "pitch": 2,
+   "time": 15.9,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.75,
+    "PostSaturation": 1.1,
+    "PostContrast": 1.12,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudBaseFt": 8500,
+    "CloudLowFt": 8500,
+    "CloudTopFt": 17000,
+    "CloudTowerFt": 26000,
+    "CloudAltoBaseFt": 24000,
+    "CloudCirrusBaseFt": 33000,
+    "CloudCoverage": 0.72,
+    "FogFromWebHaze": 0,
+    "FogDensity": 0.0018,
+    "FogHeightFalloff": 0.004,
+    "FogBaseFt": 0,
+    "FogStartDistance": 0,
+    "FogMaxOpacity": 1,
+    "FogVolumetric": 1,
+    "FogVolumetricAlbedo": 0.95,
+    "FogVolumetricExtinction": 1,
+    "FogVolumetricDistance": 40000,
+    "FogScatterDistribution": 0.4,
+    "SkyHazeMode": 0,
+    "SunVolumetricScatter": 26,
+    "SunCloudShadowOnAtmosphere": 1.0,
+    "SunCloudShadowStrength": 1,
+    "FogSkyCutoffKm": 38
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "MapKm": 24,
+    "SlopeKm": 0.4,
+    "CirAmt": 0.25,
+    "StratAmt": 0.2
+   },
+   "cvars": {
+    "r.SkyAtmosphere.FastSkyLUT": 0,
+    "r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque": 0,
+    "r.SkyAtmosphere.SampleCountMin": 32,
+    "r.SkyAtmosphere.SampleCountMax": 128,
+    "r.SkyAtmosphere.DistanceToSampleCountMax": 60,
+    "r.VolumetricFog.GridPixelSize": 4,
+    "r.VolumetricFog.GridSizeZ": 160,
+    "r.VolumetricFog.HistoryWeight": 0.96,
+    "r.VolumetricRenderTarget.Mode": 1
+   },
+   "props": {
+    "Sky.MieScatteringScale": 0.05,
+    "Sky.MieAnisotropy": 0.6,
+    "Sky.AerialPespectiveViewDistanceScale": 1.5,
+    "Sun.bEnableLightShaftBloom": 1,
+    "Sun.BloomScale": 0.02
+   }
+  },
+  {
+   "name": "u_c_1",
+   "pos_ft": [
+    -20000,
+    30000,
+    2500
+   ],
+   "yaw": 245,
+   "pitch": 6,
+   "time": 16.4,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "CloudWindKt": 0,
+    "PostWebTonemap": 0,
+    "PostWebLook": 0,
+    "PostExposureBias": -0.75,
+    "PostSaturation": 1.1,
+    "PostContrast": 1.12,
+    "CloudShadowTracingKm": 8,
+    "CloudViewSamples": 40,
+    "CloudShadowSamples": 10,
+    "CloudBaseFt": 8500,
+    "CloudLowFt": 8500,
+    "CloudTopFt": 17000,
+    "CloudTowerFt": 26000,
+    "CloudAltoBaseFt": 24000,
+    "CloudCirrusBaseFt": 33000,
+    "CloudCoverage": 0.72,
+    "FogFromWebHaze": 0,
+    "FogDensity": 0.0018,
+    "FogHeightFalloff": 0.004,
+    "FogBaseFt": 0,
+    "FogStartDistance": 0,
+    "FogMaxOpacity": 1,
+    "FogVolumetric": 1,
+    "FogVolumetricAlbedo": 0.95,
+    "FogVolumetricExtinction": 1,
+    "FogVolumetricDistance": 40000,
+    "FogScatterDistribution": 0.4,
+    "SkyHazeMode": 0,
+    "SunVolumetricScatter": 26,
+    "SunCloudShadowOnAtmosphere": 1.0,
+    "SunCloudShadowStrength": 1,
+    "FogSkyCutoffKm": 38
+   },
+   "cloud_material": "/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal",
+   "art": {
+    "MapKm": 24,
+    "SlopeKm": 0.4,
+    "CirAmt": 0.25,
+    "StratAmt": 0.2
+   },
+   "cvars": {
+    "r.SkyAtmosphere.FastSkyLUT": 0,
+    "r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque": 0,
+    "r.SkyAtmosphere.SampleCountMin": 32,
+    "r.SkyAtmosphere.SampleCountMax": 128,
+    "r.SkyAtmosphere.DistanceToSampleCountMax": 60,
+    "r.VolumetricFog.GridPixelSize": 4,
+    "r.VolumetricFog.GridSizeZ": 160,
+    "r.VolumetricFog.HistoryWeight": 0.96,
+    "r.VolumetricRenderTarget.Mode": 1
+   },
+   "props": {
+    "Sky.MieScatteringScale": 0.05,
+    "Sky.MieAnisotropy": 0.6,
+    "Sky.AerialPespectiveViewDistanceScale": 1.5,
+    "Sun.bEnableLightShaftBloom": 1,
+    "Sun.BloomScale": 0.02
+   }
+  }
+ ]
+}

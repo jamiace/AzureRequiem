@@ -70,6 +70,11 @@ private:
 	double FlyLastReal = 0;
 	FString FlyCsv;
 
+	void RestoreArt();
+	void ApplyArt(const azrw::ShotSpec& S);
+	TMap<FString, double> SavedProps;      // 這一張改過的元件屬性的原值
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInterface> OrigCloudMat;
+	UPROPERTY(Transient) TObjectPtr<AActor> HvActor;      // 小樣 B 的 SVT 雲
 	TMap<FString, FString> SavedCvars;      // 這一輪改過的主控台變數的原值
 	bool bParamsDirty = false;
 	int32 SeqFrame = 0;

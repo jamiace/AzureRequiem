@@ -29,6 +29,18 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "RHI.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/HeterogeneousVolumeComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "UObject/UnrealType.h"
 #include <atomic>
 #include "Slate/SceneViewport.h"
 
@@ -120,6 +132,101 @@ void AAzrShotRunner::ApplyOverrides(const azrw::ShotSpec& S)
 	}
 }
 
+// 寫實雲小樣用的覆寫：元件屬性、雲材質、MPC_AzrCloudArt。導演程式換預設、換時刻會重寫元件屬性，所以等幾格後再寫；下一張開始前還原
+static UObject* AzrShotComp(UWorld* W, const FString& Key)
+{
+	if (Key == TEXT("Sun"))
+	{
+		for (TActorIterator<ADirectionalLight> It(W); It; ++It)
+			if (UDirectionalLightComponent* L = It->FindComponentByClass<UDirectionalLightComponent>()) if (L->GetAtmosphereSunLightIndex() == 0) return L;
+	}
+	else if (Key == TEXT("Cloud")) { for (TActorIterator<AVolumetricCloud> It(W); It; ++It) return It->FindComponentByClass<UVolumetricCloudComponent>(); }
+	else if (Key == TEXT("Fog")) { for (TActorIterator<AExponentialHeightFog> It(W); It; ++It) return It->FindComponentByClass<UExponentialHeightFogComponent>(); }
+	else if (Key == TEXT("Sky")) { for (TActorIterator<ASkyAtmosphere> It(W); It; ++It) return It->FindComponentByClass<USkyAtmosphereComponent>(); }
+	return nullptr;
+}
+static void AzrSetProp(UObject* O, const FString& Name, double V, double& Old)
+{
+	Old = 0;
+	FProperty* P = O ? O->GetClass()->FindPropertyByName(*Name) : nullptr;
+	if (FBoolProperty* B = CastField<FBoolProperty>(P)) { Old = B->GetPropertyValue_InContainer(O) ? 1 : 0; B->SetPropertyValue_InContainer(O, V != 0); }
+	else if (FFloatProperty* F = CastField<FFloatProperty>(P)) { Old = F->GetPropertyValue_InContainer(O); F->SetPropertyValue_InContainer(O, float(V)); }
+	else { UE_LOG(LogAzrShots, Error, TEXT("沒有屬性 %s"), *Name); return; }
+	if (UActorComponent* C = Cast<UActorComponent>(O)) C->MarkRenderStateDirty();
+}
+void AAzrShotRunner::RestoreArt()
+{
+	for (const TPair<FString, double>& P : SavedProps)
+	{
+		FString K, N; double Old;
+		if (P.Key.Split(TEXT("."), &K, &N)) AzrSetProp(AzrShotComp(GetWorld(), K), N, P.Value, Old);
+	}
+	SavedProps.Reset();
+	if (HvActor) { HvActor->Destroy(); HvActor = nullptr; }
+	if (OrigCloudMat)
+	{
+		if (UVolumetricCloudComponent* C = Cast<UVolumetricCloudComponent>(AzrShotComp(GetWorld(), TEXT("Cloud")))) C->SetMaterial(OrigCloudMat);
+		OrigCloudMat = nullptr;
+	}
+	if (UMaterialParameterCollection* M = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/AzrWeather/Materials/MPC_AzrCloudArt.MPC_AzrCloudArt"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+		for (const FCollectionScalarParameter& P : M->ScalarParameters) UKismetMaterialLibrary::SetScalarParameterValue(this, M, P.ParameterName, P.DefaultValue);
+}
+void AAzrShotRunner::ApplyArt(const azrw::ShotSpec& S)
+{
+	for (const auto& P : S.props)
+	{
+		FString K, N; double Old;
+		const FString Key = FromUtf8(P.first);
+		if (!Key.Split(TEXT("."), &K, &N)) continue;
+		UObject* O = AzrShotComp(GetWorld(), K);
+		if (!O) { UE_LOG(LogAzrShots, Error, TEXT("沒有元件 %s"), *Key); continue; }
+		AzrSetProp(O, N, P.second, Old);
+		if (!SavedProps.Contains(Key)) SavedProps.Add(Key, Old);
+		UE_LOG(LogAzrShots, Log, TEXT("%s：%s = %g（原值 %g）"), *FromUtf8(S.name), *Key, P.second, Old);
+	}
+	if (!S.hvMaterial.empty())
+	{
+		auto N = [&S](const char* K, double D) { for (const auto& P : S.hv) if (P.first == K) return P.second; return D; };
+		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FromUtf8(S.hvMaterial));
+		AHeterogeneousVolume* A = M ? GetWorld()->SpawnActor<AHeterogeneousVolume>() : nullptr;
+		UHeterogeneousVolumeComponent* H = A ? A->FindComponentByClass<UHeterogeneousVolumeComponent>() : nullptr;
+		if (H)
+		{
+			H->SetMobility(EComponentMobility::Movable);
+			H->StepFactor = float(N("step", 1));
+			H->ShadowStepFactor = float(N("shadow_step", 2));
+			H->bIssueBlockingRequests = true;
+			H->bPivotAtCentroid = true;
+			H->CastShadow = true;
+			H->SetMaterial(0, M);
+			if (H->MaterialInstanceDynamic && N("ext", 0) > 0) H->MaterialInstanceDynamic->SetScalarParameterValue(TEXT("Extinction"), float(N("ext", 0)));
+			if (H->MaterialInstanceDynamic && N("glow", 0) > 0) { const float G = float(N("glow", 0)); H->MaterialInstanceDynamic->SetVectorParameterValue(TEXT("Emissive"), FLinearColor(G * 0.8f, G * 0.9f, G)); }
+			H->SetWorldTransform(FTransform(FRotator(0, N("yaw", 0), 0), FVector(N("x", 0), N("y", 0), N("z", 0)) * 100.0, FVector(N("scale", 1000))));
+			H->MarkRenderStateDirty();
+			HvActor = A;
+			UE_LOG(LogAzrShots, Log, TEXT("%s：SVT 雲 %s，範圍 %s"), *FromUtf8(S.name), *M->GetName(), *H->Bounds.ToString());
+		}
+		else UE_LOG(LogAzrShots, Error, TEXT("放不了 SVT 雲 %s"), *FromUtf8(S.hvMaterial));
+	}
+	if (!S.cloudMaterial.empty())
+	{
+		UVolumetricCloudComponent* C = Cast<UVolumetricCloudComponent>(AzrShotComp(GetWorld(), TEXT("Cloud")));
+		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FromUtf8(S.cloudMaterial));
+		if (C && M) { OrigCloudMat = C->Material.LoadSynchronous(); C->SetMaterial(M); }
+		else UE_LOG(LogAzrShots, Error, TEXT("換不了雲材質 %s"), *FromUtf8(S.cloudMaterial));
+	}
+	if (!S.art.empty())
+	{
+		UMaterialParameterCollection* M = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/AzrWeather/Materials/MPC_AzrCloudArt.MPC_AzrCloudArt"));
+		for (const auto& P : S.art)
+		{
+			const FName N(*FromUtf8(P.first));
+			if (M && M->GetScalarParameterByName(N)) UKismetMaterialLibrary::SetScalarParameterValue(this, M, N, float(P.second));
+			else UE_LOG(LogAzrShots, Error, TEXT("MPC_AzrCloudArt 沒有 %s"), *N.ToString());
+		}
+	}
+}
+
 void AAzrShotRunner::RequestJpg(const FString& Path)
 {
 	if (!JpgHandle.IsValid())
@@ -156,6 +263,7 @@ void AAzrShotRunner::BeginShot()
 {
 	const azrw::ShotSpec& S = List.shots[Index];
 	if (Index == 0) SetRenderSize(List.resX, List.resY);
+	RestoreArt();
 	ApplyOverrides(S);
 	GpuMsSum = 0; GpuMsCount = 0;
 	AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
@@ -263,6 +371,7 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 				APlayerController* PC = GetWorld()->GetFirstPlayerController();
 				if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 			}
+			if (Frames == 4) ApplyArt(S);
 			const int32 Need = S.settleFrames >= 0 ? S.settleFrames : List.settleFrames;
 			++Frames;
 			if (ReadyFrames > 5) { GpuMsSum += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()); ++GpuMsCount; }

@@ -1170,4 +1170,5 @@ def main():
         log("完成，沒有失敗 / done, no failures")
 
 
-main()
+if __name__ != "build_weather_content":      # 被 build_real_cloud.py 匯入時只借用函式，不重建
+    main()
