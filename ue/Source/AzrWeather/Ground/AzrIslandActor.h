@@ -112,6 +112,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groves;
+	/** 只投影子、畫面上看不到的地形（ProceduralMesh 進不了虛擬陰影貼圖，懸崖在海上沒有影子） */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UStaticMeshComponent>> ShadowTiles;
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> ShoreTexture;
 	FVector4 ShoreBoxCm = FVector4(0, 0, 0, 0);
@@ -121,6 +124,7 @@ private:
 	/** 外觀換了（天氣參數 CloudLook）就換地表材質、顯示或藏起樹 */
 	void UpdateLook();
 	void PlantGroves();
+	void AddShadowTile(const TArray<FVector>& V, const TArray<int32>& Idx, class UMaterialInterface* Mat);
 	void ClearTiles();
 	void UpdateLods(bool bForce);
 };
