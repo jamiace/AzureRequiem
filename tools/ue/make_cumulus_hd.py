@@ -104,7 +104,7 @@ def spheres():
 
 def sim(fn):
     a = np.load(fn).astype(np.float32); a = a[:, :, int(float(os.environ.get('CUT', '0.14')) * a.shape[2]):]      # 最底下是熱氣的出口，會變成一片平板：切掉
-    s = min(480.0 / max(a.shape[:2]), 178.0 / a.shape[2]); print('模擬', a.shape, '放大', round(s, 2))
+    s = min(480.0 / max(a.shape[:2]), 160.0 / a.shape[2]); print('模擬', a.shape, '放大', round(s, 2))
     a = nd.zoom(a, s, order=3); F = np.full((N, N, NZ), -40.0, np.float32); o = [(N - a.shape[0]) // 2, (N - a.shape[1]) // 2, 8]
     v = np.zeros((N, N, NZ), np.float32); v[o[0]:o[0] + a.shape[0], o[1]:o[1] + a.shape[1], 8:8 + a.shape[2]] = a[:, :, :NZ - 8]
     lv = float(os.environ.get('LV', '0.12')); g = np.sqrt(sum(q ** 2 for q in np.gradient(nd.gaussian_filter(v, 1.0)))) + 0.02
@@ -135,7 +135,17 @@ def finish(F):
     cr = sum(wt * np.clip(1 - 2.4 * (nd.gaussian_filter(e, s) - .42), 0, 1) for wt, s in ((.35, 2.0), (.35, 4.5), (.30, 10.0)))
     return sd, sk, cr, sea, e
 
+def pack(out, src):
+    """三朵疊成一份 512×512×512（UE 立體貼圖最多 512 層）：每朵取第 8～177 層"""
+    Image.MAX_IMAGE_PIXELS = None; A = np.zeros((22 * 512, 24 * 512, 4), np.uint8)
+    for c in range(3):
+        s = np.asarray(Image.open(os.path.join(src[c % len(src)], 'atlas.png')))
+        for z in range(8, 178):
+            k = c * 170 + z - 8; A[(k // 24) * 512:(k // 24 + 1) * 512, (k % 24) * 512:(k % 24 + 1) * 512] = s[(z // 16) * 512:(z // 16 + 1) * 512, (z % 16) * 512:(z % 16 + 1) * 512]
+    Image.fromarray(A).save(out)
+
 if __name__ == '__main__':
+    if sys.argv[1] == '--pack': pack(sys.argv[2], sys.argv[3:]); sys.exit()
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); t0 = time.time()
     F = sim(sys.argv[3]) if len(sys.argv) > 3 else spheres(); sd, sk, cr, sea, e = finish(F.astype(np.float32))
     preview(sd, sk, cr, sea, e, os.path.join(out, 'preview.png'))
