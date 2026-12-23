@@ -387,7 +387,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float inSh = S.on * (1.0 - smoothstep(1800.0, 2800.0, S.dist)) * smoothstep(0.06, 0.25, saturate(-CamRelCm.z * 0.01 / max(dcam, 1.0))) * (1.0 - smoothstep(900.0, 3000.0, dcam));
 	grad *= 1.0 - 0.40 * inSh;
 	O.NormalIsl = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
-	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc);
+	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc) * lerp(1.0, 0.0, smoothstep(3000.0, 28000.0, dc));      // 越遠視線越平、越多是天空的倒影：海慢慢淡到接近天色，天和海的交界不是一刀切【提案】
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 粗糙度：Cox–Munk 總斜率變異數扣掉看得到的浪（含碎浪的一點），剩下的＝像素裡看不到的細浪
 	float total = 0.003 + 0.00512 * max(Mi.x, 0.0);
@@ -433,6 +433,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float lift = 1.08 * exp((0.55 * face + 0.25 * O.Crest + 0.22 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep) * (1.0 - 0.5 * steepV));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
 	O.Scat *= lift;
 	O.Scat = O.Scat * lerp(float3(0.55, 0.30, 1.30), float3(1.0, 1.0, 1.0), smoothstep(3.0, 22.0, SunDir.w));      // 太陽低時水裡透出來的光收小、偏藍：不然暖光一照整片墨綠【提案】
+	// 新大氣的天光偏藍、綠少：水色補回導演定案的漸層（只有白天）【提案】
+	O.Scat *= lerp(float3(1.0, 1.0, 1.0), float3(1.0, 1.22, 0.93), smoothstep(10.0, 30.0, SunDir.w));
 	float back = pow(saturate(dot(L3, -V)), 4.0) * pow(0.5 - 0.5 * dot(L3, O.Normal), 3.0);
 	float front = 0.04 * pow(saturate(dot(V, O.Normal)), 2.0);
 	float sinE = max(sin(radians(SunDir.w)), 0.0);
