@@ -89,6 +89,12 @@ float3 AzrReal_Hero(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 }
 
 // 雲團（便宜，只取 2D 圖）。回傳 x＝到表面的大約距離（m；≤ 0 沒雲）、y＝這朵雲裡的相對高度 0～1、z＝1 積雲／2 長條雲／3 卷雲／4 雨幕
+// 一萬呎正前方那條雲帶的四座塔：高多少公尺（p＝東、北）。形狀和受光共用同一份【提案】
+float AzrReal_Dome(float2 p)
+{
+	float2 g0 = (p - float2(4260.0, -1275.0)) / float2(1500.0, 1250.0), g1 = (p - float2(6100.0, -4300.0)) / float2(1250.0, 1500.0), g2 = (p - float2(5500.0, -7500.0)) / float2(1000.0, 900.0), g3 = (p - float2(3300.0, -5600.0)) / float2(850.0, 950.0);
+	return 1050.0 * exp(-dot(g0, g0)) + 900.0 * exp(-dot(g1, g1)) + 620.0 * exp(-dot(g2, g2)) + 420.0 * exp(-dot(g3, g3));
+}
 float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState S, Texture2D Cirrus, SamplerState CS, Texture3D Vol, SamplerState VS, float3 m, float3 camM, float2 windM, float mip)
 {
 	float2 uv = (m.xy - windM) / (A.MapKm * 1000.0);
@@ -188,6 +194,8 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 					dw += 1900.0 * (1.0 - smoothstep(4000.0, 8500.0, gz)) * exp(-dot(p - float2(-514.0, -15518.0), p - float2(-514.0, -15518.0)) / 9e5) + 1900.0 * exp(-dot(p - float2(-8900.0, 1100.0), p - float2(-8900.0, 1100.0)) / 5e6) + 1500.0 * exp(-dot(p - float2(1800.0, -14550.0), p - float2(1800.0, -14550.0)) / 1.2e6) - 3500.0 * (exp(-dot(p - float2(-4600.0, -740.0), p - float2(-4600.0, -740.0)) / 1e6) + exp(-dot(p - float2(-68.0, -9691.0), p - float2(-68.0, -9691.0)) / 6e5));      // 擺位：蓋住戳出雲面的山尖、補一個小洞、拿掉島上兩顆棉花球
 					dw -= 700.0 * (1.0 - smoothstep(4000.0, 8500.0, gz)) * (1.0 - smoothstep(0.42, 0.58, c1));      // 一萬呎：薄薄一整片改成幾個大團塊，中間露出海【提案】
 					dw += 4000.0 * exp(-dot(p - float2(-1500.0, -12100.0), p - float2(-1500.0, -12100.0)) / 2.6e6);      // 日落方向頭頂的洞補滿：原本透出一道三角形的亮光【提案】
+					// 海平線上一塊像遠山的深色三角：沿視線那一段的雲拿掉（長橢圓，方向＝從海面看過去）【提案】
+					{ float2 k = p - float2(8397.8, 13266.5), dv = normalize(float2(5108.8, 25534.5)); dw -= 6000.0 * exp(-pow(dot(k, dv) / 3500.0, 2.0) - pow(dot(k, float2(-dv.y, dv.x)) / 650.0, 2.0)); }
 					dw += 900.0 * exp(-dot(m.xy - float2(-9450.0, 1830.0), m.xy - float2(-9450.0, 1830.0)) / 5e6);      // 山頂那一小塊從雲洞裡露出來，看起來像一片黑色碎屑 → 雲補滿
 					dw -= 3500.0 * (1.0 - smoothstep(4000.0, 8500.0, gz)) * (1.4 * exp(-dot(p - float2(2300.0, -10700.0), p - float2(2300.0, -10700.0)) / 1.8e6) + exp(-dot(p - float2(2960.0, -9440.0), p - float2(2960.0, -9440.0)) / 2.5e5) + exp(-dot(p - float2(2208.0, -14389.0), p - float2(2208.0, -14389.0)) / 1.2e5) + exp(-dot(p - float2(-2900.0, -15400.0), p - float2(-2900.0, -15400.0)) / 1.2e6) + exp(-dot(p - float2(6550.0, -5650.0), p - float2(6550.0, -5650.0)) / 8e5));      // 擺位：拿掉一萬呎的懸空小球
 					dw = max(dw, (1.0 - length((p - AZR_HERO_AT) / float2(7800.0, 6400.0))) * 5000.0 + (c2 - 0.5) * 3000.0);
@@ -196,6 +204,10 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 					float lm = AzrReal_Soft(Map, S, p / 23000.0 + 0.37, 4.5).g;      // 團塊上再疊一層一、兩公里的圓丘
 					float T3 = 30.0 + rim * (340.0 + lerp(1350.0, 1900.0, smoothstep(4000.0, 8500.0, gz)) * smoothstep(900.0, 3400.0, dw) * cl * lerp(0.75, 1.15, lm));
 					T3 = lerp(T3, min(T3, 520.0 + 900.0 * smoothstep(0.35, 0.7, lm)), (1.0 - smoothstep(4000.0, 8500.0, gz)) * saturate(2.0 * exp(-dot(p - float2(-800.0, -15800.0), p - float2(-800.0, -15800.0)) / 2.5e7)));      // 一萬呎近處那片：低而鬆，不要堆成塔
+					// 一萬呎正前方那條雲帶：四座大小不同的塔，塔和塔之間低下去 → 一面亮一面暗看得出來，不是一整片棉絮【提案】
+					{
+						T3 += (1.0 - smoothstep(4000.0, 8500.0, gz)) * smoothstep(900.0, 1700.0, camM.z) * AzrReal_Dome(p);      // 鏡頭在雲下時不長（一千呎那張的雲形已定案）；三千到五千六百呎慢慢長出來，那一段多半被雲底擋住
+					}
 					T3 += 1500.0 * smoothstep(0.05, lerp(0.45, 0.7, smoothstep(4000.0, 8500.0, gz)), 1.0 - length((m.xy - windM - AZR_HERO_AT) / float2(6800.0, 5600.0)));
 					T = lerp(T, T3, smoothstep(1500.0, 2500.0, gz)); d = max(lerp(d, dw, hi2), d - 3200.0 * smoothstep(1600.0, 3000.0, gz)); t.a = lerp(t.a, lerp(0.7, 0.5, smoothstep(6000.0, 8500.0, gz)), hi2); t.g = lerp(t.g, 0.5 + 0.5 * (AzrReal_Soft(A.LowTex, A.LowS, q, 5.0).g - 0.5), hi2);      // 雲底用平順的高低，太細的圖會被垂直拉成一排鋸齒
 				}
@@ -203,7 +215,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 				if (hi2 > 0.0)
 				{
 					// 遠處的雲底一團高一團低：不會排成一條切齊的直線【提案】
-					float fz = hi2 * smoothstep(9000.0, 20000.0, length(m.xy - camM.xy)) * smoothstep(2600.0, 1200.0, camM.z);
+					float fz = hi2 * smoothstep(9000.0, 20000.0, length(m.xy - camM.xy)) * smoothstep(2600.0, 1200.0, camM.z) * smoothstep(9000.0, 15000.0, length(m.xy));      // 島附近不壓低：雲插進山稜會露出一格格黑階梯
 					float dz = fz * ((AzrReal_Soft(Map, S, (m.xy - windM) / 13000.0 + 0.33, 4.0).b - 0.5) * 1500.0 + (AzrReal_Soft(Map, S, (m.yx - windM.yx) / 5200.0 + 0.77, 4.0).g - 0.5) * 700.0);
 					dz = -AzrReal_Smin(-(dz + 260.0 * fz), 120.0, 260.0);      // 往下最多一百多公尺：再低就撞到雲層下限，會被切平
 					zb += dz; zt += 0.6 * dz;
@@ -422,21 +434,21 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		if (hero || paint)
 		{
 			// r14：先看到幾個大形狀。中、小疙瘩收掉，不要整片一樣大的小顆粒【提案】
-			A.Lump = min(A.Lump, hero ? 0.30 : lerp(0.8, 0.42, above)); A.Billow *= hero ? 0.9 : lerp(0.75, 0.62 * lerp(0.35, 1.45, smoothstep(0.35, 0.65, n.r)), above); if (paint) A.Billow = min(A.Billow, lerp(9.0, lerp(lerp(0.95, 1.5, smoothstep(6000.0, 10000.0, distM)), 1.5, hz3), above)); if (paint) A.Billow = max(A.Billow, above * max(1.6 * hz3, 1.2 * smoothstep(6000.0, 10000.0, distM))); if (hero) A.Billow *= lerp(1.0, 0.6, hz3); A.Fine = min(A.Fine, lerp(0.7, 1.3, above));
+			A.Lump = min(A.Lump, hero ? 0.30 : lerp(0.8, lerp(0.42, 1.0, hz3), above)); A.Billow *= hero ? 0.9 : lerp(0.75, 0.62 * lerp(0.35, 1.45, smoothstep(0.35, 0.65, n.r)), above); if (paint) A.Billow = min(A.Billow, lerp(9.0, lerp(lerp(0.95, 1.1, smoothstep(6000.0, 10000.0, distM)), 1.5, hz3), above)); if (paint) A.Billow = max(A.Billow, above * max(lerp(0.25, 1.3, smoothstep(0.38, 0.62, n.r)) * hz3, 0.9 * smoothstep(6000.0, 10000.0, distM))); if (hero) A.Billow *= lerp(1.0, 0.6, hz3); A.Fine = min(A.Fine, lerp(0.7, 1.3, above));
 		}
 		float up = strat ? smoothstep(0.08, 0.5, h) : lerp(smoothstep(0.08, 0.5, h), 1.0, A.UnderRough);                      // 雲底較平順，往上才有花椰菜
 		torn = strat ? 0.0 : (hero || paint) ? 0.12 : A.Torn * smoothstep(0.34, 0.62, n.r);      // 一段一段的雲邊被風撕成薄絮，其他段維持花椰菜
 		// 泡泡的挖深＝倍率 × 大小 × F1 距離（泡泡中心不挖、溝最深）
-		s = e - k * (paint ? lerp(lerp(0.45, 1.0, CD.y), lerp(0.85, 0.6, smoothstep(5000.0, 9000.0, distM)), above) : 1.0) * A.Lump * (700.0 * n.g * (0.6 + 0.8 * n.r) + 330.0 * n.b);
-		if (hero || paint) s = max(s, paint ? lerp(0.42 * (e - 130.0), 0.78 * (e - 60.0), above) : 0.42 * (e - 130.0));      // 從上面看：溝不能挖太深，不然溝裡剩一層半透明的膜，像玻璃
+		s = e - k * (paint ? lerp(lerp(0.45, 1.0, CD.y), lerp(0.55, 0.6, smoothstep(5000.0, 9000.0, distM)), above) : 1.0) * A.Lump * (700.0 * n.g * (0.6 + 0.8 * n.r) + 330.0 * n.b);
+		if (hero || paint) s = max(s, paint ? lerp(0.42 * (e - 130.0), lerp(0.78 * (e - 60.0), 0.30 * (e - 220.0), hz3), above) : 0.42 * (e - 130.0));      // 從上面看：溝不能挖太深，不然溝裡剩一層半透明的膜，像玻璃
 		//      // 挖得再深也不挖穿：雲身永遠連著；只有最外圈刻得出一球一球的輪廓【提案】
 		s -= 130.0 * big * (1.0 - hz3) * (1.0 - 0.5 * cu) * (1.0 - 0.7 * low2);      // 薄的地方收一圈：不留一顆顆懸空的小球
 		if (paint) s -= 150.0 * smoothstep(9000.0, 6000.0, distM) * smoothstep(520.0, 260.0, e) * smoothstep(0.12, 0.3, CD.y) * (1.0 - 0.5 * above);      // 太小的一團直接不要：不留孤零零的小白球【提案】
 		// 整片雲層：挖得再深也留一部分（只有起伏、不會破洞）
 		float keep = strat ? -1e9 : lerp(-1e9, e * 0.45, saturate(A.Deck * 20.0)), dk = strat || ball ? 0.0 : A.Deck;
 		s = max(s, lerp(s, keep, dk));
-		if (paint) s = max(s, lerp(s, min(e, 260.0) * 0.55, above * smoothstep(110.0, 260.0, e)));      // 從上面看：塔和塔之間留一片矮雲盤，不露出一個個海的洞；中、小泡泡照樣往下刻
-		cav = exp(-A.Cavity * max(0.0, 330.0 * n.b * n.b + 500.0 * n.g * n.g - 90.0) / 420.0);
+		if (paint) s = max(s, lerp(s, min(e, 260.0) * 0.55, above * (1.0 - 0.85 * hz3) * smoothstep(110.0, 260.0, e)));      // 從上面看：塔和塔之間留一片矮雲盤，不露出一個個海的洞；中、小泡泡照樣往下刻
+		cav = exp(-A.Cavity * max(0.0, 330.0 * n.b * n.b + 500.0 * n.g * n.g - 90.0) / 420.0 * (paint ? lerp(1.0, 0.3, above * (1.0 - hz3)) : 1.0));      // 從上面看：凹處的暗交給真的光影，不用雜訊畫灰塊
 		if (s > 0.0 || (paint && above > 0.0))
 		{
 			// 中：400、200、100 m 的泡泡（同一張體積貼圖用另一個週期，方向轉開才看不出重複）
@@ -462,14 +474,14 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 				float2 f1 = m.xy - windM - float2(-9300.0, 1700.0), f2 = m.xy - windM - float2(1259.0, -14415.0), f3 = m.xy - windM - float2(-514.0, -15518.0);
 				s = max(s, lerp(s, 0.45 * e - 0.2 * mid * (1.0 - hz3), big * saturate(1.5 * exp(-dot(f1, f1) / 4e6) + 1.5 * (exp(-dot(f2, f2) / 2e5) + exp(-dot(f3, f3) / 5e5)) * smoothstep(420.0, 220.0, m.z - P.BaseFt * AZR_FT))));
 			}
-			if (big > 0.0) s = max(s, lerp(s, 60.0, saturate(1.6 * big) * hzL * smoothstep(330.0, 620.0, e)));      // 挖得再深，團塊裡面也是實的：塔頂不會碎成一顆顆泡泡
+			if (big > 0.0) s = max(s, lerp(s, 60.0, saturate(1.6 * big) * hzL * smoothstep(lerp(330.0, 650.0, hz3), lerp(620.0, 1100.0, hz3), e)));      // 挖得再深，團塊裡面也是實的：塔頂不會碎成一顆顆泡泡
 			cav *= exp(-A.Cavity * max(0.0, mid - 60.0) / 130.0);
 			cav *= lerp(1.0, lerp(1.22, 0.50, smoothstep(0.20, 0.70, b.g)) * lerp(1.12, 0.72, smoothstep(0.25, 0.70, b.b)), max(nb, paint ? day * lerp(0.75, lerp(0.42, 0.9, smoothstep(6000.0, 10000.0, distM)), above) * smoothstep(lerp(30000.0, 45000.0, hz3), lerp(9000.0, 16000.0, hz3), distM) : 0.0));
-			if (paint) cav = max(cav, lerp(0.18, 0.5, above));      // 凹處是柔的灰藍，不是黑洞
+			if (paint) cav = max(cav, lerp(0.18, 0.62, above));      // 凹處是柔的灰藍，不是黑洞
 			if (s > 0.0)
 			{
 				float edge = 1.0 - saturate(s / lerp(400.0, 750.0, torn));           // 小雜訊只在表面附近
-				float fade = saturate(1.35 - distM / (paint ? 14000.0 : les ? 40000.0 : 16000.0));    // 遠處看不到的小泡泡不算（斜照時會變成一粒一粒的雜點）
+				float fade = saturate(1.35 - distM / (paint ? lerp(10500.0, 14000.0, above) : les ? 40000.0 : 16000.0));    // 遠處看不到的小泡泡不算（斜照時會變成一粒一粒的雜點）
 				if (paint) A.Fine *= 1.0 + lerp(0.0, 0.5, above) * smoothstep(9000.0, 3500.0, distM) * smoothstep(500.0, 900.0, abs(CamCm.z * 0.01 - P.BaseFt * AZR_FT - 400.0));      // 近處的雲面補回小起伏
 				if (bShadow) s -= k * A.Fine * edge * fade * 20.0;
 				else if (edge * fade > 0.0)
@@ -508,7 +520,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		if (paint)
 		{
 			// 沒有「表皮」：從外到內兩、三百公尺慢慢變濃，外圈被幾種尺度的泡泡侵蝕（2026-12-24）【提案】
-			d0 = saturate(s / (lerp(150.0, 80.0, up) + distM * 0.004));
+			d0 = saturate(s / (lerp(150.0, 80.0, up) * lerp(0.55, 1.0, smoothstep(1500.0, 5000.0, distM)) + distM * 0.004));
 			float kE = lerp(0.95, 0.80, up) * (1.0 - smoothstep(0.35, 0.95, d0));
 			d0 = saturate((d0 - er * kE * 0.75) / (1.0 - 0.5 * er * kE));
 			O.Extinction = A.Dens * d0 * (0.35 + 0.65 * d0) * (0.6 + 0.4 * h) * thick;
@@ -563,7 +575,14 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 			key *= 1.0 - 0.75 * above * smoothstep(-150.0, 450.0, dT);
 			key = lerp(key, 1.0, 0.75 * hz3 * exp(-dot(m.xy - windM - float2(4300.0, -2240.0), m.xy - windM - float2(4300.0, -2240.0)) / 8e6));      // 三萬呎正前方那片：不要暗成一塊青藍
 		}
-		if (paint) { float nr1 = above * smoothstep(9000.0, 4500.0, distM); key = lerp(key, 0.40 + 0.60 * key, nr1); cav = lerp(cav, 0.6 + 0.4 * cav, nr1); amb *= 1.0 + 0.1 * nr1; }      // 從上面看近處的雲：暗面留在淡灰藍，不要一塊塊黑藍像玻璃【提案】
+		if (paint) { float nr1 = above * smoothstep(9000.0, 4500.0, distM); key = lerp(key, 0.40 + 0.60 * key, nr1); cav = lerp(cav, 0.6 + 0.4 * cav, nr1); amb *= 1.0 + 0.1 * nr1; }
+		if (paint && above > 0.0)
+		{
+			// 塔背著太陽的那一面整面收暗：先看到大的一亮一暗，再看到小起伏【提案】
+			float2 dp = m.xy - windM, sh = normalize(SunDir.yx + 1e-5);
+			key *= lerp(1.0, 0.30, above * (1.0 - hz3) * smoothstep(30.0, 420.0, AzrReal_Dome(dp + sh * 750.0) - AzrReal_Dome(dp - sh * 150.0)));
+		}
+		// 從上面看近處的雲：暗面留在淡灰藍，不要一塊塊黑藍像玻璃【提案】
 		shade = lerp(AZR_SHADE_TINT, float3(1.0, 1.0, 1.0), key) * lerp(float3(1.0, 1.0, 1.0), float3(0.76, 0.79, 0.84), above);      // 從上面看的直射光偏米色，收成亮白
 		amb *= shade;
 		if (above > 0.0) amb *= 1.0 + (hero ? lerp(0.75, 1.0, smoothstep(3200.0, 1800.0, zr)) : 1.0) * float3(7.0, 5.0, 3.6) * above * (1.0 - key) * smoothstep(0.0, 0.35, 1.0 - length((m.xy - windM - AZR_HERO_AT) / float2(11500.0, 10500.0)));      // 大積雲底下的影子：四周亮雲照進來，不會是一塊深藍
