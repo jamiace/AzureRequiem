@@ -105,13 +105,15 @@ std::vector<Ov> RealOverrides(int type) {
           {P::CloudRealMapKm, 60}, {P::CloudRealSlopeKm, 0.32}, {P::CloudRealDeck, 0}, {P::SkyRealMie, 0.015}, {P::SunWeatherScale, 0.3}, {P::SunRealShaftBloom, 0}, {P::CloudRealBaseRelief, 900}, {P::CloudRealCoverK, 1.1}, {P::CloudRealLump, 1}, {P::CloudRealCone, 0.7}, {P::CloudRealTowerH, 0}, {P::CloudRealStratAmt, 0.35}, {P::CloudRealCirAmt, 0.2}, {P::CloudRealGrey, 0.65}, {P::CloudRealAmbient, 1.4}, {P::CloudRealBounce, 1.4}, {P::CloudRealRainExt, 0.0011}, {P::CloudExposure, 0.95}});
       break;
     case EWeather::Fog: o = {{P::SunCloudShadowStrength, 1}}; break;
-    default: o = {{P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 2.8}, {P::CloudRealAmbient, 1.85}, {P::CloudRealAmbFloor, 0.9}, {P::CloudRealMsOcclusion, 0.34}, {P::CloudRealVolKm, 0}, {P::CloudRealLesKm, 60}, {P::CloudRealLesGrow, 140}, {P::CloudRealLesThin, 0.3}, {P::CloudRealLesOffN, 3}, {P::CloudRealLesOffE, 7}, {P::CloudRealWarp, 0}, {P::CloudRealLump, 0.1}, {P::CloudRealBillow, 1.4}, {P::CloudRealFine, 2.2}, {P::CloudRealTorn, 0.8}, {P::CloudRealWispM, 220}, {P::SkyRealMie, 0.002}, {P::OceanRealTint, 0.6}, {P::OceanRoughness, 0.45}, {P::PostSaturation, 1.3}, {P::PostExposureBias, -0.2}, {P::PostContrast, 1.15}, {P::SkyRealAerial, 1.4}, {P::CloudRealGrey, 0}, {P::CloudRealCoverK, 1.22}, {P::CloudRealStratAmt, 0.1}, {P::CloudRealCirAmt, 0.2}, {P::SkyNightStars, 0.6}, {P::SkyNightGalaxy, 0.6}}; break;
+    default: o = {{P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 2.8}, {P::CloudRealAmbient, 1.85}, {P::CloudRealAmbFloor, 0.9}, {P::CloudRealMsOcclusion, 0.34}, {P::CloudRealVolKm, 0}, {P::CloudRealLesKm, 60}, {P::CloudRealLesGrow, 140}, {P::CloudRealLesThin, 0.3}, {P::CloudRealLesOffN, 3}, {P::CloudRealLesOffE, 7}, {P::CloudRealWarp, 0}, {P::CloudRealLump, 0.1}, {P::CloudRealBillow, 1.4}, {P::CloudRealFine, 2.2}, {P::CloudRealTorn, 0.8}, {P::CloudRealWispM, 220}, {P::SkyRealMie, 0.002}, {P::OceanRealTint, 0.6}, {P::OceanRoughness, 0.45}, {P::PostSaturation, 1.3}, {P::PostExposureBias, -0.2}, {P::PostContrast, 1.15}, {P::SkyRealAerial, 1.4}, {P::CloudRealGrey, 0}, {P::CloudRealCoverK, 1.22}, {P::CloudRealStratAmt, 0.1}, {P::CloudRealCirAmt, 0.2}, {P::SkyNightStars, 0.6}, {P::SkyNightGalaxy, 0.6},
+          // r13 的海：倒影收淡（白雲的倒影抹在海面上會把漸層蓋成灰的）、浪加大、天光擷取加細
+          {P::OceanWaveHeightM, 3.5}, {P::OceanWaveLengthM, 170}, {P::OceanV2Swell, 0.65}, {P::OceanChoppiness, 1.1}, {P::OceanV2Whitecap, 3}, {P::OceanV2Surf, 1}, {P::OceanV2ShoreFoam, 1.6}, {P::SkyLightCubemapRes, 1024}}; break;
   }
   return o;
 }
 // 寫實外觀不分天氣的欄位（切回網頁雲時還原成總表預設）
 const std::vector<Ov>& RealGlobals() {
-  static const std::vector<Ov> g = {{P::PostWebTonemap, 0}, {P::PostWebLook, 0}, {P::PostExposureBias, -0.6}, {P::SkyDistHaze, 0}, {P::PostBloom, 0.4}, {P::OceanRoughness, 0.7}, {P::OceanReflection, 0.85}, {P::SkyAerialLinearFix, 0}, {P::PostSaturation, 1.2}, {P::PostContrast, 1.1},
+  static const std::vector<Ov> g = {{P::PostWebTonemap, 0}, {P::PostWebLook, 0}, {P::PostExposureBias, -0.6}, {P::SkyDistHaze, 0}, {P::PostBloom, 0.4}, {P::OceanRoughness, 0.7}, {P::OceanReflection, 0.4}, {P::SkyAerialLinearFix, 0}, {P::PostSaturation, 1.2}, {P::PostContrast, 1.1},
                                     {P::CloudShadowTracingKm, 8}, {P::CloudShadowSamples, 4}, {P::CloudViewSamples, 21}, {P::CloudTracingMaxKm, 100}};
   return g;
 }

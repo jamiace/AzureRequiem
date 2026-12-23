@@ -93,3 +93,16 @@ g++ -std=c++17 -O2 -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.
 - 海面細波改用貼圖（`make_ocean_slopes.py`），取代原本 16 道正弦波（會出現指紋狀的圈）。
 - 拍照清單多了 `vfov`（垂直視角，度）。
 - 先跑 `build_real_cloud.py`，再跑 `build_ground_content.py`（海面材質要用 `T_AzrShore`）。
+
+## 海面倒影、起伏與主角大積雲（r13，2026-12-23）
+
+拍攝清單 `tools/ue/shots/r13.json`。數值全部【提案】。
+
+- **倒影**：天空和雲＝天光即時擷取，擷取點每格放在鏡頭在海面下的鏡像點（平海面的倒影方向才對；原本固定在地圖原點）。水面不走 Lumen 反射（`r.Water.SingleLayer.Reflection=2`），不然會有顆粒。
+- **島的倒影**：`AzrV2_IslandReflect` 沿反射方向走岸邊貼圖（G 在陸上存負的高度），打中後取畫面上那一點的顏色。打中時鏡面反射關成 0，引擎會把水裡的光整份放出來，所以散射要自己扣掉反射那一份。
+- **漸層變髒的原因**：倒影太強、抖動太大，白雲被抹成一層灰白。`OceanReflection` 0.85 → 0.4、`AZR_V2_REFL_CALM` 0.32。水色參數沒有動。
+- **起伏**：`AZR_V2_FACE` 依浪面朝向調海水散射的濃淡（同一個海色）；`OceanV2CrestSSS` 是總開關。
+- **主角大積雲**：`AzrReal_Hero`（`CloudRealSky` 1 且 `CloudRealLesKm` > 0 才有），取 r11 大氣模擬雲的一塊，不重複；背光面補光借用 `CloudRealLesMix`。布局圖左邊的薄雲不畫（`make_sky_layout.py` 的 `HERO`）。
+- **高空收光**：布局天空白天 8,000 → 28,000 呎收 0.6 級。
+- 布局天空仍然要用參數打開（`CloudRealSky` 預設 0）；海的新數值已是晴天預設。
+- 未測：獨占速度、`tools/ue/ground_run.sh`（這台沒有 g++）。已知：日落後海平線有一條細黑線（舊海面也有）。

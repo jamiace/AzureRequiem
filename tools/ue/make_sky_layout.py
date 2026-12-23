@@ -46,9 +46,11 @@ LOOP = [(-500, 360), (-200, 400), (0, 400), (50, 330), (100, 250), (170, 215), (
 polys = [(E + [(2700, 600), (1700, 585), (1450, 575), (1200, 570), (1000, 585), (700, 590), (520, 570)], 0),
          (LOOP + [(900, 330), (840, 420), (700, 500), (560, 520), (470, 545), (330, 560), (150, 570), (0, 575), (-500, 575)], 500),
          ([(-500, 545), (0, 548), (70, 562), (200, 548), (310, 522), (330, 540), (200, 575), (0, 585), (-500, 585)], 700)]
-puffs = [(345, 545, 24), (392, 515, 20), (455, 462, 28), (640, 412, 14), (675, 262, 11), (360, 412, 14), (1590, 20, 16), (1650, 15, 24), (1760, 25, 30)]
+HERO = True      # 左邊那塊改用大氣模擬的大積雲（AzrCloudReal.ush 的 AzrReal_Hero），這裡不畫薄雲
+puffs = ([] if HERO else [(345, 545, 24), (392, 515, 20), (455, 462, 28), (640, 412, 14), (675, 262, 11), (360, 412, 14)]) + [(1590, 20, 16), (1650, 15, 24), (1760, 25, 30)]
 im = Image.new("L", (W0, int(H0)), 0); tm = Image.new("F", (W0, int(H0)), 300.); D1, D2 = ImageDraw.Draw(im), ImageDraw.Draw(tm)
-for pts, t in polys:
+for i, (pts, t) in enumerate(polys):
+    if HERO and i == 1: continue
     q = [(x + PAD, y + 600) for x, y in pts]; D1.polygon(q, fill=255); D2.polygon(q, fill=float(t or 400))
 for x, y, r in puffs: D1.ellipse((x + PAD - r, y + 600 - r * .5, x + PAD + r, y + 600 + r * .5), fill=255); D2.ellipse((x + PAD - r * 2, y + 600 - r, x + PAD + r * 2, y + 600 + r), fill=420.)
 im = np.asarray(im, np.float32) / 255; tm = np.array(tm)
@@ -74,7 +76,7 @@ tpaint = smp(tm) * (1 - inb) + tb * inb
 # 左邊那片：外緣一圈厚而亮，中間薄到透出藍天
 ly = np.interp(X, [q[0] for q in LOOP], [q[1] for q in LOOP]); lb = np.maximum(fw - FOC * DH / np.maximum(HY - ly, 30), 0)
 mk = Image.new("L", (W0, int(H0)), 0); ImageDraw.Draw(mk).polygon([(x + PAD, y + 600) for x, y in polys[1][0]], fill=255)
-inl = nd.gaussian_filter(smp(np.asarray(mk, np.float32) / 255), 2)
+inl = nd.gaussian_filter(smp(np.asarray(mk, np.float32) / 255), 2) * (0 if HERO else 1)
 tpaint = tpaint * (1 - inl) + inl * (170 + 420 * np.exp(-(lb / (.32 + .12 * w3)) ** 2) + 110 * np.clip(fld(.6, 5, 2.0), -.5, 2))
 thick = nd.gaussian_filter(np.clip((wv * tpaint + (1 - wv) * tp) / 2400, 0, 1), 3.5, mode="wrap")
 lump = unit(warp(fld(.35, 2.6, 1.7), .2 * w3, .2 * w4))

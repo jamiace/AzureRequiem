@@ -556,7 +556,7 @@ ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, co
       const double X = S.CellX(i) - offX, Y = S.CellY(j) - offY;
       const double h = Heightfield::VisualHeight(hf.SignedHeight(Y / kMToCm, -X / kMToCm, onlyIsland));
       land[size_t(j) * n + i] = h > 0 ? 1 : 0;
-      depth[size_t(j) * n + i] = float(std::max(0.0, -h));
+      depth[size_t(j) * n + i] = float(-h);      // 海＝水深、陸＝負的高度（海面的島倒影要用）；著色器的水深取 max(0)
     }
   const std::vector<float> sd = SignedDistance(land, n, cellM);
   // 離岸方向：距離的中央差分，再做兩次 3×3 平均（格點距離在岸線附近有折角，直接用會一格一格地轉向）

@@ -610,12 +610,39 @@ def build_ocean_v2(mpc):
     # 像素：一個 Custom 節點算完全部（附加輸出），不會每個輸出各算一次浪
     ps_in = [("P0Cm", wp0), ("CamRelCm", camrel), ("T", T), ("W", W), ("Gain", Gain), ("Fm", Fm), ("ShP", ShP), ("Mi", Mi), ("Box", Box),
              ("ScatSh", g.param("OceanScattering")), ("ScatDp", g.param("OceanScatteringDeep")), ("AbsSh", g.param("OceanAbsorption")), ("AbsDp", g.param("OceanAbsorptionDeep")),
-             ("SunDirection", g.param("SunDirection")), ("SunE", g.param("SunGroundIlluminance"))] + texin
+             ("SunDirection", g.param("SunDirection")), ("SunE", g.param("SunGroundIlluminance")), ("Refl", g.param("OceanReflection"))] + texin
     ps_code = ("AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
-               "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nreturn S.Normal;")
+               "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\n"
+               "float3 V = normalize(-CamRelCm);\n"
+               "uint2 Px = uint2(Parameters.SvPosition.xy);\n"
+               "float2 Rnd = float2(ViewScalarBlueNoise(Px, View.StateFrameIndex), ViewScalarBlueNoise(Px + uint2(37, 71), View.StateFrameIndex));\n"
+               "float4 Jn = AzrV2_JitterNormal(S.Normal, V, S.Rough * AZR_V2_REFL_CALM, Rnd, 0.9);\n"
+               "AzrRough = Jn.w;\n"
+               "float3 Rf = reflect(-V, Jn.xyz);\nRf.z = abs(Rf.z);\n"
+               "float3 SkyL = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;\n"
+               "float3 SunN = SunE.rgb / max(sin(radians(max(SunDirection.w, 0.0))), 0.08) * smoothstep(-2.0, 3.0, SunDirection.w);\n"
+               "float Az = (Rnd.y - 0.5) * (Rnd.x + 0.3) * 0.075;\nfloat3 Ri = float3(Rf.x - Rf.y * Az, Rf.y + Rf.x * Az, Rf.z);\n"      # 左右也散開一點，島倒影的邊才不會像刀切
+               "float4 Isl = AzrV2_IslandReflect(OcShore, OcShoreSampler, P0Cm.xy * 0.01, Ri, Box, normalize(SunDirection.xyz), SunN, SkyL);\n"
+               "float Hit = step(0.5, Isl.w);\n"
+               "if (Hit > 0.5)\n{\n"
+               "#if MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED\n"
+               "  float3 HitRel = CamRelCm + Ri * (Isl.w * 100.0 / max(length(Ri.xy), 1e-4));\n"
+               "  float4 Hc = mul(float4(HitRel + ResolvedView.TranslatedWorldCameraOrigin, 1.0), ResolvedView.TranslatedWorldToClip);\n"
+               "  float2 Hs = Hc.xy / max(Hc.w, 1.0);\n"
+               "  if (Hc.w > 1.0 && all(abs(Hs) < 0.995))\n  {\n"
+               "    float2 Huv = Hs * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;\n"
+               "    float Hd = ConvertFromDeviceZ(SingleLayerWater.SceneDepthWithoutSingleLayerWaterTexture.SampleLevel(View.SharedPointClampedSampler, Huv, 0).r);\n"
+               "    if (abs(Hd - Hc.w) < 0.08 * Hc.w + 30000.0) Isl.rgb = SingleLayerWater.SceneColorWithoutSingleLayerWaterTexture.SampleLevel(View.SharedBilinearClampedSampler, Huv, 0).rgb * ResolvedView.OneOverPreExposure;\n"
+               "  }\n#endif\n"
+               "  Isl.rgb = lerp(Isl.rgb, SkyL * 0.9, 1.0 - exp(-Isl.w / 90000.0));\n}\n"
+               "float Fr = (0.02 + 0.98 * pow(1.0 - saturate(dot(V, Jn.xyz)), 5.0)) * saturate(Refl * 1.5);\n"
+               "AzrIsl = Isl.rgb * Fr * (1.0 - S.Foam);\nAzrHit = Hit;\n"
+               # 打中島時鏡面反射關成 0，引擎會以為這裡完全不反光、把水裡的光整份放出來 → 暗崖下面反而發亮；自己扣掉反射走的那一份（總消光不變）
+               "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\n"
+               "return Jn.xyz;")
     surf = g.custom("新海面：法線＋粗糙度＋泡沫＋水色＋浪頭透光", ps_code, ps_in, F3, include=inc,
-                    outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1)])
+                    outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1), ("AzrIsl", F3), ("AzrHit", F1)])
     g.prop(surf, unreal.MaterialProperty.MP_NORMAL)
     g.prop(surf, unreal.MaterialProperty.MP_ROUGHNESS, "AzrRough")
     gweb = g.param("OceanGridWeb")
@@ -628,7 +655,8 @@ def build_ocean_v2(mpc):
     g.prop(mul_node(g, mul_node(g, base, hz_mul), keep), unreal.MaterialProperty.MP_BASE_COLOR)
     spec = g.node(unreal.MaterialExpressionMultiply, -700)
     g.connect(g.const(0.25), "", spec, "A"); g.connect(g.param("OceanReflection"), "", spec, "B")
-    g.prop(mul_node(g, mul_node(g, spec, lum_node(g, hz_mul)), keep), unreal.MaterialProperty.MP_SPECULAR)
+    nohit = g.custom("島的倒影蓋住天空的倒影", "return 1.0 - Hit;", [("Hit", (surf, "AzrHit"))], F1, include=None)
+    g.prop(mul_node(g, mul_node(g, spec, lum_node(g, hz_mul)), mul_node(g, keep, nohit)), unreal.MaterialProperty.MP_SPECULAR)
     emis = g.custom("網格自發光", "return AzrOcean_GridEmissive(GridQCm, G, GridWeb);", [("GridQCm", gridq), ("G", G), ("GridWeb", gweb)], F3)
     emis_out = emis
     if hasattr(unreal, "MaterialExpressionEyeAdaptationInverse"):
@@ -638,15 +666,15 @@ def build_ocean_v2(mpc):
     nap = g.node(unreal.MaterialExpressionSkyAtmosphereAerialPerspective, -1000)
     MEL.connect_material_expressions(wp, "", nap, "WorldPosition") or MEL.connect_material_expressions(wp, "", nap, "World Position")
     nh = g.custom("夜晚遠景", "return NA.rgb * 3.4 * (1.0 - exp(-length(CamRelCm) * 0.01 * NA.w)) / max(Ap.a, 0.04);", [("Ap", nap), ("NA", g.param("CloudNightAmbient")), ("CamRelCm", camrel)], F3, include=None)
-    sss = g.custom("浪頭透光 × 薄霧 × 預覽器", "return Sss * M * K;", [("Sss", (surf, "AzrSss")), ("M", hz_mul), ("K", keep)], F3, include=None)
+    sss = g.custom("浪頭透光 × 薄霧 × 預覽器", "return (Sss + Isl) * M * K;", [("Sss", (surf, "AzrSss")), ("Isl", (surf, "AzrIsl")), ("M", hz_mul), ("K", keep)], F3, include=None)
     g.prop(add_node(g, add_node(g, add_node(g, mul_node(g, emis_out, hz_mul), hz_add), nh), sss), unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     op = g.custom("泡沫與網格覆蓋率",
                   "float g = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z).a;\nreturn lerp(saturate(Foam + g - Foam * g), 1.0, saturate(Pv));",
                   [("Foam", (surf, "AzrFoam")), ("GridQCm", gridq), ("G", G), ("GridWeb", gweb), ("Pv", pv)], F1, include=OCEAN_USH)
     g.prop(op, unreal.MaterialProperty.MP_OPACITY)
     out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
-    body = g.custom("海水濃淡（V2）", "return Scat * AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Tq.a * 2.5)));",
-                    [("PosCm", wp), ("T", T), ("W", W), ("Scat", (surf, "AzrScat")), ("Tq", g.param("OceanScattering"))], F3)
+    body = g.custom("海水濃淡（V2）", "return Scat * lerp(1.0, AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Tq.a * 2.5))), lerp(0.15, 0.75, smoothstep(500.0, 4000.0, length(CamRelCm) * 0.01)));",      # 近處收掉：不然低飛時像一塊塊礁石，蓋過浪
+                    [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Scat", (surf, "AzrScat")), ("Tq", g.param("OceanScattering"))], F3)
     g.connect(mul_node(g, body, keep), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
     g.connect(surf, "AzrAbs", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
     g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])

@@ -594,6 +594,15 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			SkyLightComp->MarkRenderStateDirty();
 		}
 	}
+	// r13：海面倒影用的是天光擷取。擷取點原本停在地圖原點，鏡頭在幾十公里外時倒影就是別處的雲。
+	//   放在鏡頭在海面下的鏡像點，平海面的倒影方向正好對（寫實外觀才移，網頁外觀不動）
+	if (SkyLightComp && A.I(P::CloudLook) == 1)
+		if (const APlayerCameraManager* SkyCam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			const FVector Cp = SkyCam->GetCameraLocation();
+			const FVector Want(Cp.X, Cp.Y, -FMath::Max(Cp.Z, 0.0));
+			if (FVector::DistSquared(Want, SkyLightComp->GetComponentLocation()) > 1.0) SkyLightComp->SetWorldLocation(Want);
+		}
 	if (Changed({P::SkyLightCaptureTimeSlice}))
 	{
 		const int32 M = A.I(P::SkyLightCaptureTimeSlice);
@@ -748,6 +757,13 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.bOverride_AutoExposureBias = true;
 		// 網頁整個畫面的曝光 EXPOSURE 10 × 天氣 exp：exp 走曝光補償 log2(exp)（三種模式都算）
 		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * azrw::RealDuskEV(SunState.elevationDeg) : 0.0));
+		// 布局天空：爬高以後畫面幾乎全是被太陽直射的雲頂，像相機一樣收光（8,000 呎起、28,000 呎收 0.6 級），雲頂才有起伏、不會一片死白；只在白天【提案】
+		if (RealLook(A) && A[P::CloudRealSky] > 0.5)
+		{
+			const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+			const double Ft = Cam ? Cam->GetCameraLocation().Z / 30.48 : 0.0;
+			S.AutoExposureBias -= F(0.6 * FMath::SmoothStep(8000.0, 28000.0, Ft) * FMath::Clamp((SunState.elevationDeg - 2.0) / 15.0, 0.0, 1.0));
+		}
 		const int32 Mode = A.I(P::PostExposureMode);
 		const bool bFixed = Mode >= 1;      // 1 固定、2 網頁：最低＝最高＝固定 EV100
 		const double FixedEV = Mode == 2 ? azrw::WebFixedEV100(A[P::SunIntensity]) : A[P::PostManualEV];
@@ -1122,8 +1138,8 @@ void AAzrWeatherDirector::PushMPC()
 		// 新海面（M_AzrOceanV2）：上面那組＝岸邊（導演 12-23：「離岸邊近的，是目前這種翠綠色」），這組＝外海深藍（約離岸 100 m 起漸漸換過去，
 		//   OceanV2ShallowM／OceanV2DeepM）。深藍用原本網頁海色 #1d5682 反推的那組（OceanRealTint 0）【提案】
 		static const FName NameScatDeep(TEXT("OceanScatteringDeep")), NameAbsDeep(TEXT("OceanAbsorptionDeep"));
-		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.000164f, 0.000316f, 0.f));
-		SetVec(NameAbsDeep, FLinearColor(0.0033f, 0.0016f, 0.0011f, 0.f));
+		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.00030f, 0.00050f, 0.f));      // 和 r12 定案的外海同一組（AzrOcean.ush AzrOcean_Scat／_Abs；導演 12-23：「海水漸層色很漂亮」）
+		SetVec(NameAbsDeep, FLinearColor(0.0045f, 0.00125f, 0.00080f, 0.f));
 	}
 	// 雲受的天光（網頁 three-atmosphere 的照度表，高度 0～24 km 每 4 km 一格；材質依每一步的高度內插，見 AzrCloud.ush AzrCloud_SkyERow）
 	//   不乘 sunK：網頁 sunK 只乘場景日光，天空與雲的天光不受影響
