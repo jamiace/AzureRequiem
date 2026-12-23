@@ -511,8 +511,11 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 
 void AAzrShotRunner::PlaceFly(double T)
 {
-	const double K = FMath::Clamp(T / FlyArgs[2], 0.0, 1.0);
-	const double Yaw = FMath::DegreesToRadians(FlyArgs[4]), Dist = FlyArgs[5] * K * FlyArgs[2];
+	const double K0 = FMath::Clamp(T / FlyArgs[2], 0.0, 1.0);
+	double Cycles = 0.0;      // -AzrFlyCycles=n：高度來回 n 趟（穿雲底測試用），水平照樣一直往前
+	FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCycles="), Cycles);
+	const double K = Cycles > 0.0 ? 0.5 - 0.5 * FMath::Cos(2.0 * UE_DOUBLE_PI * Cycles * K0) : K0;
+	const double Yaw = FMath::DegreesToRadians(FlyArgs[4]), Dist = FlyArgs[5] * K0 * FlyArgs[2];
 	if (AAzrDronePawn* Pawn = FindDrone())
 		Pawn->Teleport(FlyArgs[6] * 0.3048 + FMath::Cos(Yaw) * Dist, FlyArgs[7] * 0.3048 + FMath::Sin(Yaw) * Dist,
 		               FMath::Lerp(FlyArgs[0], FlyArgs[1], K) * 0.3048, FlyArgs[4], FlyArgs[3]);
@@ -555,7 +558,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		FlyTime += DeltaSeconds;
 		PlaceFly(FlyTime);
 		FlyCsv += FString::Printf(TEXT("%d,%.4f,%.0f,%.3f\n"), Frames, FlyTime,
-		                          FMath::Lerp(FlyArgs[0], FlyArgs[1], FMath::Clamp(FlyTime / FlyArgs[2], 0.0, 1.0)), (Now - FlyLastReal) * 1000.0);
+		                          FindDrone() ? FindDrone()->GetActorLocation().Z / 30.48 : 0.0, (Now - FlyLastReal) * 1000.0);
 		FlyLastReal = Now;
 		if (bFlyDump) RequestJpg(FPaths::Combine(OutDir, FString::Printf(TEXT("fly_%05d.jpg"), Frames)));
 		Frames++;

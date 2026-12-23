@@ -192,9 +192,9 @@ double DuskLift(const azrw::Params& A, double SunElDeg)
 	return RealLook(A) && A[P::CloudRealSky] > 0.5 ? (1.0 - FMath::SmoothStep(7.0, 18.0, SunElDeg)) * FMath::SmoothStep(-6.0, 0.0, SunElDeg) : 0.0;
 }
 constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 2.3, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
-constexpr double DuskRayleigh = 0.056, DuskOzone = 0.0061;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
+constexpr double DuskRayleigh = 0.056, DuskOzone = 0.0054;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
 double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], DuskRayleigh, DuskLift(A, El)); }
-double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], DuskOzone, DuskLift(A, El)); }
+double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], DuskOzone + 0.0012 * FMath::Clamp((El - 4.0) / 2.0, 0.0, 1.0), DuskLift(A, El)); }
 /** 第七輪：網頁畫面值 → UE 亮度＝2^(EV100 − 曝光補償)（MPC SkyNightToLum）。固定 EV100 模式用面板的 EV100；自動模式沒有固定值，用網頁模式的 EV100【近似】 */
 double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 {
@@ -1180,7 +1180,7 @@ void AAzrWeatherDirector::PushMPC()
 		//   OceanV2ShallowM／OceanV2DeepM）。深藍用原本網頁海色 #1d5682 反推的那組（OceanRealTint 0）【提案】
 		static const FName NameScatDeep(TEXT("OceanScatteringDeep")), NameAbsDeep(TEXT("OceanAbsorptionDeep"));
 		// 白天補亮：新的雲讓天光變少，海比定案（r13h）暗一成多【提案】
-		const float DayK = RealLook(A) ? 1.f + 0.38f * FMath::Clamp((F(SunState.elevationDeg) - 12.f) / 15.f, 0.f, 1.f) * (1.f - FMath::Clamp((F(HazeCam ? HazeCam->GetCameraLocation().Z * 0.01 : 0.0) - 600.f) / 1200.f, 0.f, 1.f)) : 1.f;
+		const float DayK = RealLook(A) ? 1.f + 0.52f * FMath::Clamp((F(SunState.elevationDeg) - 12.f) / 15.f, 0.f, 1.f) * (1.f - FMath::Clamp((F(HazeCam ? HazeCam->GetCameraLocation().Z * 0.01 : 0.0) - 600.f) / 1200.f, 0.f, 1.f)) : 1.f;
 		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.00030f * Body * FMath::Lerp(0.6f, 1.f, Body) * DayK, 0.00050f * Body * DayK, 0.f));      // 和 r12 定案的外海同一組（AzrOcean.ush AzrOcean_Scat／_Abs；導演 12-23：「海水漸層色很漂亮」）
 		SetVec(NameAbsDeep, FLinearColor(0.0045f, 0.00125f, 0.00080f, 0.f));
 	}
