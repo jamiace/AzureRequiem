@@ -28,6 +28,7 @@
 #include "HAL/IConsoleManager.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "Engine/Texture2D.h"
 #include "RHI.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -79,6 +80,7 @@ bool AAzrShotRunner::InitFromCommandLine()
 		FString Path = Arg;
 		if (FPaths::IsRelative(Path)) Path = FPaths::Combine(FPaths::ProjectDir(), Path);
 		FString Text;
+		ListPath = Path;
 		if (!FFileHelper::LoadFileToString(Text, *Path)) Err = "讀不到清單檔：" + ToUtf8(Path);
 		else bOk = azrw::ParseShotList(ToUtf8(Text), List, Err);
 	}
@@ -467,6 +469,9 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 		case EStage::FlyFlush:
 			TickFly(DeltaSeconds);
 			return;
+		case EStage::Watch:
+			TickWatch(Now);
+			return;
 		case EStage::Done:
 		default:
 			return;
@@ -572,5 +577,56 @@ void AAzrShotRunner::Finish()
 	const FString Json = FString::Printf(TEXT("{\n  \"shots\": [\n%s\n  ],\n  \"failed\": %d\n}\n"), *FString::Join(Results, TEXT(",\n")), Failed);
 	FFileHelper::SaveStringToFile(Json, *FPaths::Combine(OutDir, TEXT("shots_result.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	UE_LOG(LogAzrShots, Log, TEXT("自動截圖完成：%d 張，失敗 %d"), Results.Num(), Failed);
+	if (FParse::Param(FCommandLine::Get(), TEXT("AzrShotWatch")) && !ListPath.IsEmpty())
+	{
+		StageStart = FPlatformTime::Seconds();
+		Stage = EStage::Watch;
+		return;
+	}
 	FPlatformMisc::RequestExit(false, TEXT("AzrShots"));
+}
+
+void AAzrShotRunner::TickWatch(double Now)
+{
+	const FString Go = ListPath + TEXT(".go");
+	TArray<FString> Lines;
+	bool bQuit = Now - StageStart > 1800.0;      // 半小時沒有新工作就自己關，不留在使用者電腦上
+	if (!bQuit)
+	{
+		if (!IFileManager::Get().FileExists(*Go) || !FFileHelper::LoadFileToStringArray(Lines, *Go)) return;
+		IFileManager::Get().Delete(*Go);
+	}
+	for (const FString& L : Lines)
+	{
+		TArray<FString> W;
+		L.TrimStartAndEnd().ParseIntoArrayWS(W);
+		if (W.Num() == 0) continue;
+		if (W[0] == TEXT("quit")) bQuit = true;
+		else if (W[0] == TEXT("exec") && GEngine) GEngine->Exec(GetWorld(), *L.TrimStartAndEnd().RightChop(5));
+#if WITH_EDITORONLY_DATA
+		else if (W[0] == TEXT("tex") && W.Num() == 3)
+		{
+			UTexture2D* T = LoadObject<UTexture2D>(nullptr, *W[1]);
+			FImage Img;
+			if (T && FImageUtils::LoadImage(*W[2], Img)) { T->Source.Init(Img); T->PostEditChange(); }
+			else UE_LOG(LogAzrShots, Error, TEXT("換貼圖失敗：%s"), *L);
+		}
+#endif
+	}
+	if (bQuit) { Stage = EStage::Done; FPlatformMisc::RequestExit(false, TEXT("AzrShots")); return; }
+	FString Text;
+	std::string Err;
+	azrw::ShotList New;
+	if (!FFileHelper::LoadFileToString(Text, *ListPath) || !azrw::ParseShotList(ToUtf8(Text), New, Err))
+	{
+		UE_LOG(LogAzrShots, Error, TEXT("重讀清單失敗：%s"), *FromUtf8(Err));
+		StageStart = Now;
+		return;
+	}
+	List = New;
+	Index = 0;
+	Results.Reset();
+	Failed = 0;
+	StageStart = 0;
+	Stage = EStage::Start;
 }

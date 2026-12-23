@@ -25,7 +25,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	enum class EStage : uint8 { Start, Settle, WaitFile, Sequence, SequenceFlush, FlySettle, Fly, FlyFlush, Done };
+	enum class EStage : uint8 { Start, Settle, WaitFile, Sequence, SequenceFlush, FlySettle, Fly, FlyFlush, Watch, Done };
 	void BeginShot();
 	void Finish();
 	/** 還在進行的著色器編譯工作數、PSO 預編譯數、想串流的貼圖數 */
@@ -43,6 +43,9 @@ private:
 	/** 下一次截圖改成 JPG，壓縮與寫檔在背景執行緒做（連續存圖用） */
 	void RequestJpg(const FString& Path);
 	void NextShot();
+	/** -AzrShotWatch：拍完不關，等 <清單>.go 出現就照它做（tex／exec／quit），重讀清單再拍 → 改著色器不用重開 */
+	void TickWatch(double Now);
+	FString ListPath;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	azrw::ShotList List;
