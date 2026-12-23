@@ -156,9 +156,11 @@ int main() {
     check(d50 == 0 && d100 < 1e-4f && d400 > 0.3f && d400 < 0.8f && d800 == 1 && mono, "離岸 100 m 內碧綠、往外漸漸轉藍、700 m 外深藍（單調）");
     const AzrV2Out o50 = Surf(c, 50, 0, T), o900 = Surf(c, 900, 0, T);
     // r13b 起散射乘上浪面明暗（只改濃淡、不換色）：比色相（各通道比例）與吸收，濃淡倍數要在合理範圍
-    const float lift900 = o900.Scat.z / 0.0003f;
-    std::printf("  外海散射濃淡倍數 %.3f、色相 x %.2e y %.2e\n", lift900, o900.Scat.x / lift900 - 0.00004f, o900.Scat.y / lift900 - 0.0001f);
-    check(lift900 > 0.3f && lift900 < 3.0f && std::fabs(o900.Scat.x / lift900 - 0.00004f) < 1e-8f && std::fabs(o900.Scat.y / lift900 - 0.0001f) < 1e-8f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組（散射只差濃淡）");
+    // r14 起白天（太陽仰角 ≥ 30°，這裡 30°）水色另乘 (1, 1.22, 0.93)：新大氣的天光偏藍，補回定案漸層（AzrOceanV2.ush「只有白天」那一行）
+    const float tY = 1.22f, tZ = 0.93f;
+    const float lift900 = o900.Scat.z / (0.0003f * tZ);
+    std::printf("  外海散射濃淡倍數 %.3f、色相 x %.2e y %.2e\n", lift900, o900.Scat.x / lift900 - 0.00004f, o900.Scat.y / lift900 - 0.0001f * tY);
+    check(lift900 > 0.3f && lift900 < 3.0f && std::fabs(o900.Scat.x / lift900 - 0.00004f) < 1e-8f && std::fabs(o900.Scat.y / lift900 - 0.0001f * tY) < 1e-8f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組（散射只差濃淡與白天色調）");
     check(o50.Scat.y > 0.0002f * 1.0f && std::fabs(o50.Abs.x - 0.004f) < 1e-7f, "岸邊的散射／吸收＝碧綠那一組（碎浪帶再混濁一點）");
     // 淺水沒有長浪：水深 0.5 m（X＝10）第 0 層幾乎是 0
     Cfg c2 = c; c2.Sh.x = 0; c2.Gain.y = 0;
