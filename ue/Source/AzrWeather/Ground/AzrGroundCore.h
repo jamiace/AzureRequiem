@@ -165,5 +165,74 @@ double SwellSlopeVar(const OceanWaveParams& w);
 /** 海面某一點的位移（公尺；UE 軸：X 北、Y 東、Z 上；只有長浪、不含雜訊扭曲與浪群，跟著色器 AzrOcean_WPO 的主體相同） */
 void GerstnerDisplace(const OceanWaveParams& w, double xM, double yM, double t, double out[3]);
 
+// ------------------------------------------------------------------ 新海面 OceanV2（ue/docs/ocean-v2-design.md；著色器 ue/Shaders/AzrOceanV2.ush）
+//   三層離線 FFT 浪（tools/ue/ocean_v2_bake.py）的常數：和 .ush、烘焙工具同一份（ground_test 讀 .ush 逐項比對）
+constexpr int kV2Cascades = 3;
+extern const double kV2L[kV2Cascades];          // 一格幾公尺
+extern const double kV2Res[kV2Cascades];        // 一格幾像素
+extern const double kV2Loop[kV2Cascades];       // 一圈幾秒
+extern const double kV2SlopeVar[kV2Cascades];   // 單位高度標準差時的斜率變異數
+extern const double kV2JSig[kV2Cascades];       // 單位高度標準差時 (∂Du/∂u＋∂Dv/∂v) 的標準差
+extern const double kV2LamHi[kV2Cascades];      // 每層浪的波長範圍（m）
+extern const double kV2LamLo[kV2Cascades];
+constexpr double kV2Frames = 64;
+constexpr double kV2CrossHalfLn = 0.12, kV2EdgeHalfLn = 0.15;
+/** 海面風（10 m 高）＝雲的風 × 這個倍數【提案】（雲的風在雲底附近，海面風通常是它的六到七成） */
+constexpr double kV2SurfaceWindK = 0.7;
+/** 第 2 層（4.2～0.7 m）的斜率變異數至少佔 Cox–Munk 總量的幾成【提案】（見 OceanV2Compute） */
+constexpr double kV2ShortSlopeShare = 0.25;
+/** 第 c 層在波數 k（1/m）分到的能量比例（和 ocean_v2_bake.py band_weight 相同；三層加起來＝1，兩端平滑變 0） */
+double V2BandWeight(int c, double k);
+/** JONSWAP（Hasselmann 1973）頻譜 S(ω)（m²·s）：U10 m/s、風區 fetchM 公尺；峰值頻率不低於完全發展的 Pierson–Moskowitz（0.855 g/U） */
+double JonswapS(double omega, double u10, double fetchM);
+/** JONSWAP 的峰值角頻率（rad/s） */
+double JonswapPeak(double u10, double fetchM);
+/** 物理白浪覆蓋率（Monahan & O'Muircheartaigh 1980）：W = 3.84e-6 U^3.41（0～1） */
+double MonahanCoverage(double u10);
+/** 標準常態分布的反函數（Acklam 近似，相對誤差 < 1.2e-9） */
+double InvNormalCdf(double p);
+
+struct OceanV2Inputs {
+  double hs = 1.0;            // 示性波高（m）＝ OceanWaveHeightM
+  double swellLambda = 263;   // 湧浪波長（m）＝ OceanWaveLengthM
+  double swellFrac = 0.35;    // 湧浪佔總能量的比例＝ OceanV2Swell
+  double cloudWind = 10.29;   // 雲的風（m/s）＝ CloudWindSpeedMS；海面風 = × kV2SurfaceWindK
+  double fetchKm = 120;       // 風區長度（km）＝ OceanV2FetchKm
+  double chop = 0.6;          // 尖銳度＝ OceanChoppiness
+  double whitecapK = 1;       // 白浪倍數＝ OceanV2Whitecap（1＝物理覆蓋率）
+};
+struct OceanV2State {
+  double u10 = 0, omegaPeak = 0;
+  double energy[kV2Cascades] = {0, 0, 0};   // 每層分到的高度變異數（m²；第 2 層含短浪補強，所以三層加起來可能比 (Hs/4)² 多一點點）
+  double gain[kV2Cascades] = {0, 0, 0};     // 每層的高度標準差（m）＝著色器的增益
+  double boost2 = 0;                        // 第 2 層短浪補強多加的高度變異數（m²）
+  double lost = 0;                          // 比 600 m 長、比 0.7 m 短（不在任何一層）的變異數比例
+  double chopEff = 0;                       // 實際尖銳度（夾到 3σ 的 J ≥ −0.3）
+  double jSigma = 0;                        // J 的標準差（含尖銳度）
+  double coverage = 0;                      // 目標白浪覆蓋率（0～1）
+  double jThresh = 0;                       // J 低於這個值就起泡（著色器 Fm.x）
+};
+/** 依浪高、湧浪、風、風區算三層的增益、尖銳度、白浪門檻（每格呼叫也很便宜：積分 600 點） */
+OceanV2State OceanV2Compute(const OceanV2Inputs& in);
+
+// ---- 岸邊距離場（著色器 AzrV2_Shore）
+struct ShoreParams {
+  int res = 1024;             // 每邊幾格【提案】（El Hierro：(16.6 km＋3 km)×2／1024 ≈ 38 m 一格）
+  double marginM = 3000;      // 高度圖範圍外再多幾公尺（外面一律當外海）【提案】
+};
+/** 一張 res×res 的貼圖：每格 4 個 float（離岸距離 m（陸上為負）、水深 m、離岸方向 X、Y）。索引 j*res + i：i 沿 UE X（北）、j 沿 UE Y（東） */
+struct ShoreField {
+  int n = 0;
+  double x0Cm = 0, y0Cm = 0, sizeCm = 0;   // 左下角（UE 世界座標，公分）與邊長
+  std::vector<float> rgba;
+  /** 第 (i, j) 格中心的 UE 世界座標（公分） */
+  double CellX(int i) const { return x0Cm + (i + 0.5) * sizeCm / n; }
+  double CellY(int j) const { return y0Cm + (j + 0.5) * sizeCm / n; }
+};
+/** 有號距離：land（n×n，1＝陸地）每格中心到最近的「另一種」格子中心的距離 − 半格（陸上為負），cellM＝格距。精確的歐氏距離（Felzenszwalb–Huttenlocher 2012） */
+std::vector<float> SignedDistance(const std::vector<uint8_t>& land, int n, double cellM);
+/** 用高度圖（網頁 visualHeight；> 0 為陸地）建第 island 座島的岸邊距離場。島的網頁位置 → UE 世界座標（X＝−z、Y＝x），再加上 offset（公分；島沒有放在網頁位置時用） */
+ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, const ShoreParams& p, double offsetXCm = 0, double offsetYCm = 0);
+
 } // namespace ground
 } // namespace azr

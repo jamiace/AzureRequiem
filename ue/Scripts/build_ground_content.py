@@ -11,9 +11,13 @@
      每個輸出一個 Custom 節點，呼叫 /Project/AzrWeather/AzrOcean.ush（ue/Shaders/AzrOcean.ush）
   3. /Game/AzrWeather/Materials/M_AzrIslandTerrain：頂點色（sRGB）→ 線性 → Base Color
   4. /Game/AzrWeather/Maps/WeatherLab 存在的話：放一個 AAzrIslandActor、一個 AAzrOceanActor（已有就只更新材質欄位）
+  5. 新海面 OceanV2（ue/docs/ocean-v2-design.md）：匯入 tools/ue/ocean_v2_bake.py 烤好的浪貼圖（6 張 16 位元 PNG → VolumeTexture），
+     建 /Game/AzrWeather/Materials/M_AzrOceanV2（舊的 M_AzrOcean 不動；海面演員依總表 OceanV2 切換）。
+     浪貼圖資料夾：環境變數 AZR_OCEAN_V2_DIR，預設 D:/Azure_Unreal/ue_import/ocean_v2（先跑 python -I tools/ue/ocean_v2_bake.py D:/Azure_Unreal/ue_import/ocean_v2）
 
 未實測：整個腳本還沒在 UE 5.9 跑過（雲端沒有 UE）。不確定的 API 都有防護，失敗會印「【失敗】」並繼續。
 """
+import os
 import unreal
 
 MPC_DIR = "/Game/AzrWeather"
@@ -24,6 +28,11 @@ OCEAN_MAT = MAT_DIR + "/M_AzrOcean"
 TERRAIN_MAT = MAT_DIR + "/M_AzrIslandTerrain"
 MAP_PATH = "/Game/AzrWeather/Maps/WeatherLab"
 OCEAN_USH = "/Project/AzrWeather/AzrOcean.ush"
+OCEAN_V2_USH = "/Project/AzrWeather/AzrOceanV2.ush"
+OCEAN_V2_MAT = MAT_DIR + "/M_AzrOceanV2"
+OCEAN_V2_TEX_DIR = "/Game/AzrWeather/Textures/OceanV2"
+OCEAN_V2_SRC = os.environ.get("AZR_OCEAN_V2_DIR", "D:/Azure_Unreal/ue_import/ocean_v2")
+OCEAN_V2_TILES = (256, 256, 128)      # 每層的切片大小（＝ AzrOceanV2.ush AZR_V2_RES）
 HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 
 # 海面材質會讀的 MPC 參數（缺的才補；預設值說明見 ue/Shaders/README_ocean.md）
@@ -40,6 +49,9 @@ OCEAN_SCALARS = [
     # 2026-12-22 第五輪（總表／導演算的也有，這裡列出來是讓只跑海面腳本時 MPC 也補得到）：
     #   海面照網頁雲預覽器（黑海）、場景大氣透視照網頁的線性混合與它要的 s、g
     ("OceanWebPreview", 0.0), ("SkyAerialLinearFix", 0.0), ("SkyAerialScaleUE", 0.238), ("SkyAerialWebGain", 0.238),
+    # 新海面 OceanV2（總表也有；這裡列出來是讓只跑海面腳本時 MPC 也補得到）
+    ("OceanV2", 1.0), ("OceanV2Swell", 0.5), ("OceanV2FetchKm", 120.0), ("OceanV2Whitecap", 1.0), ("OceanV2Surf", 0.5), ("OceanV2ShoreFoam", 1.0),
+    ("OceanV2ShallowM", 100.0), ("OceanV2DeepM", 700.0), ("OceanV2CrestSSS", 1.0), ("OceanV2MinRough", 0.03),
 ]
 # 已經建好的 MPC 裡預設值要換新的參數：(名稱, 舊預設, 新預設)。只在目前的預設值還是舊值時才換（導演自己改過的不動）。
 #   build_weather_content.py 先跑、會照這份清單換（它從這個檔讀，見那邊的 _ground_mpc_lists），這裡再檢查一次
@@ -54,6 +66,14 @@ OCEAN_VECTORS = [
     ("OceanAbsorption", (0.0033, 0.0016, 0.0011, 0.0)),        # UE 文件的範例值（單位見 README）
     ("OceanScattering", (0.00004, 0.000164, 0.000316, 0.0)),   # 依網頁版海水色反推（見 README）
     ("OceanFoamColor", (0.8, 0.84, 0.88, 1.0)),                # 網頁版 uFoamCol
+    # 新海面 OceanV2：海面演員每格寫（AzrOceanActor UpdateV2）；導演程式寫外海的散射／吸收
+    ("OceanV2PackGain", (0.25, 0.2, 0.03, 0.6)),               # 三層的高度標準差（m）、實際尖銳度
+    ("OceanV2PackFoam", (0.8, 0.07, 0.003, 1.0)),              # 白浪：J 門檻、J 標準差、遠處覆蓋率、岸邊泡沫倍數
+    ("OceanV2PackShore", (0.5, 100.0, 700.0, 1.0)),            # 碎浪高 m、開始轉藍 m、完全深藍 m、浪頭透光
+    ("OceanV2PackMisc", (7.2, 0.03, 8.0, 1.0)),                # 海面風 U10、最小粗糙度、頂點格距 m、法線強度
+    ("OceanShoreBox", (0.0, 0.0, 0.0, 0.0)),                   # 岸邊距離場範圍（cm）：左下 X、Y、邊長、開關
+    ("OceanScatteringDeep", (0.00004, 0.000164, 0.000316, 0.0)),   # 外海深藍（OceanRealTint 0 那組）【提案】
+    ("OceanAbsorptionDeep", (0.0033, 0.0016, 0.0011, 0.0)),
 ]
 
 MEL = unreal.MaterialEditingLibrary
@@ -176,7 +196,12 @@ class Graph(object):
         fail("接不上 %s → %s.%s" % (a.get_name(), b.get_name(), names))
         return False
 
-    def custom(self, desc, code, inputs, out_type, include=OCEAN_USH):
+    def texobj(self, tex):
+        e = self.node(unreal.MaterialExpressionTextureObject, -1900)
+        setp(e, "texture", tex)
+        return e
+
+    def custom(self, desc, code, inputs, out_type, include=OCEAN_USH, outputs=None):
         c = self.node(unreal.MaterialExpressionCustom, -700)
         setp(c, "description", desc)
         setp(c, "code", code)
@@ -187,10 +212,21 @@ class Graph(object):
             ci.set_editor_property("input_name", n)
             ins.append(ci)
         setp(c, "inputs", ins)
+        if outputs:      # 附加輸出（一次算完所有海面輸出）：[(名稱, 型別)]；接的時候用 g.prop(節點, 屬性, 名稱)
+            outs = []
+            for n, t in outputs:
+                o = unreal.CustomOutput()
+                o.set_editor_property("output_name", n)
+                o.set_editor_property("output_type", t)
+                outs.append(o)
+            setp(c, "additional_outputs", outs)
         if include:
-            setp(c, "include_file_paths", [include])
+            setp(c, "include_file_paths", list(include) if isinstance(include, (list, tuple)) else [include])
         for n, src in inputs:
-            self.connect(src, "", c, n)
+            if isinstance(src, tuple):      # (節點, 輸出名稱)：接附加輸出
+                self.connect(src[0], src[1], c, n)
+            else:
+                self.connect(src, "", c, n)
         return c
 
     def prop(self, e, prop, out=""):
@@ -408,6 +444,205 @@ def build_ocean(mpc):
     return mat
 
 
+# ------------------------------------------------------------------ 2b. 新海面 OceanV2（浪貼圖、M_AzrOceanV2）
+def _enum(enum_name, *names):
+    e = getattr(unreal, enum_name, None)
+    for n in names:
+        if e is not None and hasattr(e, n):
+            return getattr(e, n)
+    return None
+
+
+def _tex_settings(tex, mips):
+    """浪貼圖：線性、16 位元浮點（TC_HDR＝RGBA16F）、重複、不串流；VolumeTexture 要 mip（遠處用平均過的浪），來源 2D 圖不要"""
+    setp(tex, "srgb", False)
+    cs = _enum("TextureCompressionSettings", "TC_HDR")
+    if cs is not None:
+        setp(tex, "compression_settings", cs)
+    mg = _enum("TextureMipGenSettings", "TMGS_SIMPLE_AVERAGE", "TMGS_SimpleAverage") if mips else _enum("TextureMipGenSettings", "TMGS_NO_MIPMAPS", "TMGS_NoMipmaps")
+    if mg is not None:
+        setp(tex, "mip_gen_settings", mg)
+    wrap = _enum("TextureAddress", "TA_WRAP", "TA_Wrap")
+    for prop in ("address_x", "address_y", "address_z", "address_mode"):
+        try:
+            tex.get_editor_property(prop)
+        except Exception:
+            continue
+        setp(tex, prop, wrap)
+    for prop, val in (("never_stream", True), ("lod_group", _enum("TextureGroup", "TEXTUREGROUP_EFFECTS", "TEXTUREGROUP_Effects")),
+                      ("filter", _enum("TextureFilter", "TF_TRILINEAR", "TF_Trilinear"))):
+        if val is None:
+            continue
+        try:
+            tex.get_editor_property(prop)
+            setp(tex, prop, val)
+        except Exception:
+            pass
+    EAL.save_loaded_asset(tex)
+
+
+def ocean_v2_textures():
+    """6 張浪貼圖（第 0、1、2 層 × A、B）→ VolumeTexture。回傳 {"A0": tex, ...}；缺檔回傳 None"""
+    out = {}
+    EAL.make_directory(OCEAN_V2_TEX_DIR)
+    for c in range(3):
+        for tag in ("A", "B"):
+            name = "T_AzrOceanV2_%s%d" % (tag, c)
+            path = os.path.join(OCEAN_V2_SRC, name + ".png")
+            if not os.path.isfile(path):
+                fail("找不到 %s（先跑 python -I tools/ue/ocean_v2_bake.py %s）：不建新海面材質" % (path, OCEAN_V2_SRC))
+                return None
+            t = unreal.AssetImportTask()
+            for k, v in (("filename", path), ("destination_path", OCEAN_V2_TEX_DIR), ("destination_name", name + "_Atlas"),
+                         ("replace_existing", True), ("automated", True), ("save", False)):
+                t.set_editor_property(k, v)
+            AT.import_asset_tasks([t])
+            src = EAL.load_asset(OCEAN_V2_TEX_DIR + "/" + name + "_Atlas")
+            if src is None:
+                fail("匯入失敗：" + path)
+                return None
+            _tex_settings(src, mips=False)
+            vpath = OCEAN_V2_TEX_DIR + "/V" + name
+            fac = unreal.VolumeTextureFactory() if hasattr(unreal, "VolumeTextureFactory") else None
+            vt = load_or_create(vpath, unreal.VolumeTexture, fac)
+            if vt is None:
+                fail("建不出 VolumeTexture " + vpath)
+                return None
+            # 先給來源圖、最後才給切片大小（UE 5.9 指定來源圖時會重設切片大小；同 build_weather_content.py build_volume）
+            setp(vt, "source2d_texture", src)
+            setp(vt, "source2d_tile_size_x", OCEAN_V2_TILES[c])
+            setp(vt, "source2d_tile_size_y", OCEAN_V2_TILES[c])
+            _tex_settings(vt, mips=True)
+            out[tag + str(c)] = vt
+            log("浪貼圖 %s（切片 %d，來源 %s）" % (vpath, OCEAN_V2_TILES[c], name))
+    return out
+
+
+def build_ocean_v2(mpc):
+    tex = ocean_v2_textures()
+    if tex is None:
+        return None
+    mat = fresh_material(OCEAN_V2_MAT)
+    if mat is None:
+        return None
+    has_slw = hasattr(unreal.MaterialShadingModel, "MSM_SINGLE_LAYER_WATER") and hasattr(unreal, "MaterialExpressionSingleLayerWaterMaterialOutput")
+    if not has_slw:
+        fail("沒有 Single Layer Water：新海面需要它（散射／吸收隨離岸距離變），不建 M_AzrOceanV2")
+        return None
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER)
+    mat.set_editor_property("tangent_space_normal", False)
+    mat.set_editor_property("two_sided", False)
+    g = Graph(mat, mpc)
+    F1, F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
+    inc = [OCEAN_USH, OCEAN_V2_USH]
+    wp = g.node(unreal.MaterialExpressionWorldPosition, -1800)
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS, -1800)
+    camrel = g.node(unreal.MaterialExpressionSubtract, -1600)
+    g.connect(wp, "", camrel, "A"); g.connect(cam, "", camrel, "B")
+    # 像素用「不含 WPO 的世界座標」取樣浪（浪的原始位置；法線在著色器裡用 Jacobian 換到位移後的表面）
+    wp0 = g.node(unreal.MaterialExpressionWorldPosition, -1800)
+    excl = _enum("WorldPositionIncludedOffsets", "WPT_EXCLUDE_ALL_SHADER_OFFSETS", "WPT_ExcludeAllShaderOffsets")
+    try:
+        if excl is None:
+            raise RuntimeError("沒有 WorldPositionIncludedOffsets")
+        setp(wp0, "world_position_shader_offset", excl)
+    except Exception as e:
+        fail("World Position 設不了「不含 WPO」（%s）：像素改用含 WPO 的位置取樣，浪峰附近的法線會偏一點" % e)
+    gridq = g.node(unreal.MaterialExpressionSubtract, -1600)
+    g.connect(wp, "", gridq, "A"); g.connect(g.param("OceanGridOrigin", True), "", gridq, "B")
+    T = g.param("OceanTimeSec")
+    W, C, G = g.param("OceanPackWave"), g.param("OceanPackShape"), g.param("OceanPackGrid")
+    Gain, Fm, ShP, Mi, Box = (g.param(n) for n in ("OceanV2PackGain", "OceanV2PackFoam", "OceanV2PackShore", "OceanV2PackMisc", "OceanShoreBox"))
+    texin = [("OcA0", g.texobj(tex["A0"])), ("OcB0", g.texobj(tex["B0"])), ("OcA1", g.texobj(tex["A1"])), ("OcB1", g.texobj(tex["B1"])),
+             ("OcA2", g.texobj(tex["A2"])), ("OcB2", g.texobj(tex["B2"]))]
+    shore = g.node(unreal.MaterialExpressionTextureObjectParameter, -1900)
+    setp(shore, "parameter_name", "OceanShoreTex")
+    deft = None
+    for pth in ("/Engine/EngineResources/Black.Black", "/Engine/EngineResources/DefaultTexture.DefaultTexture"):
+        deft = unreal.load_asset(pth)
+        if deft is not None:
+            break
+    if deft is not None:
+        setp(shore, "texture", deft)
+    else:
+        fail("找不到引擎的預設貼圖：岸邊距離場參數沒有預設值（OceanShoreBox.w＝0 時不會讀它）")
+    texin.append(("OcShore", shore))
+    tex_args = "OcA0, OcA0Sampler, OcB0, OcB0Sampler, OcA1, OcA1Sampler, OcB1, OcB1Sampler"
+    # 頂點位移（＋上一格，給 TSR 的速度；同舊材質）
+    vs_in = [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Gain", Gain), ("ShP", ShP), ("Mi", Mi), ("Box", Box), ("RangeM", g.param("OceanDisplaceRangeM"))] + texin[:4] + [texin[6]]
+    vs_code = "return AzrOceanV2_WPO(" + tex_args + ", OcShore, OcShoreSampler, PosCm, CamRelCm, T, W, Gain, ShP, Mi, Box, RangeM);"
+    wpo = g.custom("新海面位移", vs_code, vs_in, F3, include=inc)
+    wpo_out = wpo
+    pfs_cls = getattr(unreal, "MaterialExpressionPreviousFrameSwitch", None)
+    if pfs_cls is not None:
+        snap = g.param("OceanSnapDeltaCm", True)
+        wp_prev = g.node(unreal.MaterialExpressionAdd, -1500)
+        g.connect(wp, "", wp_prev, "A"); g.connect(snap, "", wp_prev, "B")
+        rel_prev = g.node(unreal.MaterialExpressionAdd, -1500)
+        g.connect(camrel, "", rel_prev, "A"); g.connect(snap, "", rel_prev, "B")
+        vs_prev = [("PosCm", wp_prev), ("CamRelCm", rel_prev)] + vs_in[2:]
+        wpo_p = g.custom("新海面位移（上一格，給速度）", vs_code, vs_prev, F3, include=inc)
+        prev = g.node(unreal.MaterialExpressionAdd, -400)
+        g.connect(wpo_p, "", prev, "A"); g.connect(snap, "", prev, "B")
+        pfs = g.node(pfs_cls, -250)
+        if g.connect(wpo, "", pfs, ["CurrentFrame", "Current Frame"]) and g.connect(prev, "", pfs, ["PreviousFrame", "Previous Frame"]):
+            wpo_out = pfs
+    else:
+        fail("找不到 Previous Frame Switch 節點：海面跳格的那一格速度會錯（TSR 可能拖影）")
+    g.prop(wpo_out, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    # 像素：一個 Custom 節點算完全部（附加輸出），不會每個輸出各算一次浪
+    ps_in = [("P0Cm", wp0), ("CamRelCm", camrel), ("T", T), ("W", W), ("Gain", Gain), ("Fm", Fm), ("ShP", ShP), ("Mi", Mi), ("Box", Box),
+             ("ScatSh", g.param("OceanScattering")), ("ScatDp", g.param("OceanScatteringDeep")), ("AbsSh", g.param("OceanAbsorption")), ("AbsDp", g.param("OceanAbsorptionDeep")),
+             ("SunDirection", g.param("SunDirection")), ("SunE", g.param("SunGroundIlluminance"))] + texin
+    ps_code = ("AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
+               "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
+               "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nreturn S.Normal;")
+    surf = g.custom("新海面：法線＋粗糙度＋泡沫＋水色＋浪頭透光", ps_code, ps_in, F3, include=inc,
+                    outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1)])
+    g.prop(surf, unreal.MaterialProperty.MP_NORMAL)
+    g.prop(surf, unreal.MaterialProperty.MP_ROUGHNESS, "AzrRough")
+    gweb = g.param("OceanGridWeb")
+    hz_mul, hz_add, hz_note = haze_nodes(g, wp, cam, camrel)
+    pv = g.param("OceanWebPreview")
+    keep = g.custom("預覽器黑海：保留比例 1 − pv", "return 1.0 - saturate(Pv);", [("Pv", pv)], F1, include=None)
+    base = g.custom("新海面表層顏色（泡沫＋舊網格畫法）",
+                    "float4 L = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z);\nreturn lerp(FoamCol.rgb, L.rgb, L.a);",
+                    [("GridQCm", gridq), ("G", G), ("GridWeb", gweb), ("FoamCol", g.param("OceanFoamColor"))], F3, include=OCEAN_USH)
+    g.prop(mul_node(g, mul_node(g, base, hz_mul), keep), unreal.MaterialProperty.MP_BASE_COLOR)
+    spec = g.node(unreal.MaterialExpressionMultiply, -700)
+    g.connect(g.const(0.25), "", spec, "A"); g.connect(g.param("OceanReflection"), "", spec, "B")
+    g.prop(mul_node(g, mul_node(g, spec, lum_node(g, hz_mul)), keep), unreal.MaterialProperty.MP_SPECULAR)
+    emis = g.custom("網格自發光", "return AzrOcean_GridEmissive(GridQCm, G, GridWeb);", [("GridQCm", gridq), ("G", G), ("GridWeb", gweb)], F3)
+    emis_out = emis
+    if hasattr(unreal, "MaterialExpressionEyeAdaptationInverse"):
+        ea = g.node(unreal.MaterialExpressionEyeAdaptationInverse, -400)
+        if g.connect(emis, "", ea, ["LightValueInput", "Light Value", "LightValue"]):
+            emis_out = ea
+    nap = g.node(unreal.MaterialExpressionSkyAtmosphereAerialPerspective, -1000)
+    MEL.connect_material_expressions(wp, "", nap, "WorldPosition") or MEL.connect_material_expressions(wp, "", nap, "World Position")
+    nh = g.custom("夜晚遠景", "return NA.rgb * 3.4 * (1.0 - exp(-length(CamRelCm) * 0.01 * NA.w)) / max(Ap.a, 0.04);", [("Ap", nap), ("NA", g.param("CloudNightAmbient")), ("CamRelCm", camrel)], F3, include=None)
+    sss = g.custom("浪頭透光 × 薄霧 × 預覽器", "return Sss * M * K;", [("Sss", (surf, "AzrSss")), ("M", hz_mul), ("K", keep)], F3, include=None)
+    g.prop(add_node(g, add_node(g, add_node(g, mul_node(g, emis_out, hz_mul), hz_add), nh), sss), unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    op = g.custom("泡沫與網格覆蓋率",
+                  "float g = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z).a;\nreturn lerp(saturate(Foam + g - Foam * g), 1.0, saturate(Pv));",
+                  [("Foam", (surf, "AzrFoam")), ("GridQCm", gridq), ("G", G), ("GridWeb", gweb), ("Pv", pv)], F1, include=OCEAN_USH)
+    g.prop(op, unreal.MaterialProperty.MP_OPACITY)
+    out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
+    body = g.custom("海水濃淡（V2）", "return Scat * AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Tq.a * 2.5)));",
+                    [("PosCm", wp), ("T", T), ("W", W), ("Scat", (surf, "AzrScat")), ("Tq", g.param("OceanScattering"))], F3)
+    g.connect(mul_node(g, body, keep), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
+    g.connect(surf, "AzrAbs", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
+    g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])
+    g.connect(g.const(1.0), "", out, ["ColorScaleBehindWater", "Color Scale Behind Water"])
+    MEL.layout_material_expressions(mat)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
+    EAL.save_loaded_asset(mat)
+    log("新海面材質：%s（薄霧：%s）" % (OCEAN_V2_MAT, hz_note))
+    return mat
+
+
 # ------------------------------------------------------------------ 3. 島嶼地形材質
 def build_terrain(mpc):
     mat = fresh_material(TERRAIN_MAT)
@@ -452,7 +687,7 @@ def build_terrain(mpc):
 
 
 # ------------------------------------------------------------------ 4. 關卡
-def place_actors(ocean_mat, terrain_mat, mpc):
+def place_actors(ocean_mat, terrain_mat, mpc, ocean_v2=None):
     if not EAL.does_asset_exist(MAP_PATH):
         log("沒有 %s，跳過放演員（關卡由別的腳本建）" % MAP_PATH)
         return
@@ -485,6 +720,11 @@ def place_actors(ocean_mat, terrain_mat, mpc):
     if oc is not None:
         if ocean_mat is not None:
             oc.set_editor_property("ocean_material", ocean_mat)
+        if ocean_v2 is not None:
+            try:
+                oc.set_editor_property("ocean_material_v2", ocean_v2)
+            except Exception as e:
+                fail("海面演員沒有 OceanMaterialV2 欄位（模組沒重新編譯？）：%s" % e)
         if mpc is not None:
             oc.set_editor_property("weather_mpc", mpc)
     try:
@@ -499,8 +739,9 @@ def main():
     if mpc is None:
         return
     ocean = build_ocean(mpc)
+    ocean_v2 = build_ocean_v2(mpc)
     terrain = build_terrain(mpc)
-    place_actors(ocean, terrain, mpc)
+    place_actors(ocean, terrain, mpc, ocean_v2)
     log("完成")
 
 

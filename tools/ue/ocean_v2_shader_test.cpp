@@ -1,0 +1,213 @@
+// ue/Shaders/AzrOceanV2.ush 的 CPU 測試：把 .ush 當 C++ 編譯（tools/ue/ocean_v2_shim.h），貼圖用幾道解析的週期浪合成（不需要 numpy、不需要烘焙檔）。
+//   tools/ue/ground_run.sh 先把 .ush 改寫成 $OUT/AzrOceanV2_cpu.h（同 AzrOcean.ush 的改寫規則），再編譯這個檔。
+//   檢查：像素法線＝頂點位移高度場的梯度（尖銳度 0）、有尖銳度時＝位移後表面的法線（Jacobian 反矩陣）、
+//         隔一個格子大小的浪不相關（不重複）、順風方向的斜率比較大、粗糙度隨距離變大且有上下限、
+//         岸邊：100 m 內碧綠、往外漸漸深藍、淺水沒有長浪、碎浪只在岸邊、白浪跟著浪峰、遠處白浪＝平均覆蓋率
+#include "ocean_v2_shim.h"
+#include "AzrOcean_cpu.h"
+#include "AzrOceanV2_cpu.h"
+#include <cstdio>
+#include <string>
+#include <vector>
+float g_ddx = 0, g_fw = 0;
+static int g_fail = 0, g_n = 0;
+static void check(bool ok, const std::string& w) { g_n++; if (!ok) { g_fail++; std::printf("  失敗：%s\n", w.c_str()); } }
+
+struct Mode { int iu, iv; float a, ph; };
+static Texture3D g_A[3], g_B[3];
+static Texture2D g_shore;
+static SamplerState g_s;
+
+/** 合成第 c 層：幾道貼圖格子上的週期浪（u 軸＝順風；高度標準差 1 m），編碼成和烘焙檔一樣的 [0,1] */
+static void MakeCascade(int c, int n, int nz, const std::vector<Mode>& modes) {
+  std::vector<float4> va(size_t(n) * n * nz), vb(va.size());
+  const double L = AZR_V2_L[c], T = AZR_V2_LOOP[c];
+  double s2 = 0; for (const Mode& m : modes) s2 += 0.5 * m.a * m.a;
+  const double norm = 1 / std::sqrt(s2);
+  for (int z = 0; z < nz; z++) {
+    const double t = (z + 0.5) / nz * T - 0.5 / AZR_V2_FRAMES[0] * T;      // 和著色器 z 的對應：z＝t/T＋0.5/64
+    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+      const double u = (x + 0.5) / n * L, v = (y + 0.5) / n * L;
+      double f[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+      for (const Mode& m : modes) {
+        const double kx = 6.283185307179586 * m.iu / L, ky = 6.283185307179586 * m.iv / L, k = std::sqrt(kx * kx + ky * ky);
+        const double w = std::max(1.0, std::round(std::sqrt(9.81 * k) * T / 6.283185307179586)) * 6.283185307179586 / T;
+        const double th = kx * u + ky * v - w * t + m.ph, A = m.a * norm, cs = std::cos(th), sn = std::sin(th);
+        f[0] += A * cs; f[1] += -A * kx * sn; f[2] += -A * ky * sn; f[3] += -kx * ky / k * A * cs;
+        f[4] += -(kx / k) * A * sn; f[5] += -(ky / k) * A * sn; f[6] += -kx * kx / k * A * cs; f[7] += -ky * ky / k * A * cs;
+      }
+      float e[8];
+      for (int i = 0; i < 8; i++) e[i] = float(f[i] / AZR_V2_ENC[c * 8 + i] * 0.5 + 0.5);
+      const size_t o = (size_t(z) * n + y) * n + x;
+      va[o] = float4(e[0], e[1], e[2], e[3]); vb[o] = float4(e[4], e[5], e[6], e[7]);
+    }
+  }
+  g_A[c].Init(n, n, nz, va); g_B[c].Init(n, n, nz, vb);
+}
+
+struct Cfg { float4 W, Gain, Fm, Sh, Mi, Box; };
+static Cfg Base() {
+  Cfg c;
+  c.W = float4(1.5f, 263.f, 270.f, 8.f);           // 浪從西邊來 → 往東（Y＋）
+  c.Gain = float4(0.6f, 0.25f, 0.f, 0.f);
+  c.Fm = float4(-1000.f, 0.08f, 0.02f, 1.f);
+  c.Sh = float4(0.f, 100.f, 700.f, 1.f);
+  c.Mi = float4(7.f, 0.02f, 0.5f, 1.f);
+  c.Box = float4(0, 0, 0, 0);
+  return c;
+}
+static float3 Wpo(const Cfg& c, double xM, double yM, float T) {
+  return AzrOceanV2_WPO(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), float3(0, 0, 0), T, c.W, c.Gain, c.Sh, c.Mi, c.Box, 1e7f);
+}
+static AzrV2Out Surf(const Cfg& c, double xM, double yM, float T, float3 camRel = float3(0, 0, -30000)) {
+  return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
+                            c.W, c.Gain, c.Fm, c.Sh, c.Mi, c.Box, float3(0.0001f, 0.0002f, 0.0003f), float3(0.00004f, 0.0001f, 0.0003f), float3(0.004f, 0.0009f, 0.001f), float3(0.0033f, 0.0016f, 0.0011f),
+                            float4(-0.5f, 0.3f, 0.5f, 30.f), float3(60000, 60000, 60000));
+}
+
+int main() {
+  std::printf("== V2-5. AzrOceanV2.ush（當 C++ 編譯，合成貼圖）\n");
+  MakeCascade(0, 96, 16, {{4, 0, 1.0f, 0.3f}, {5, 1, 0.6f, 1.9f}, {3, -1, 0.5f, 4.0f}, {6, 2, 0.4f, 2.5f}});
+  MakeCascade(1, 64, 16, {{3, 0, 1.0f, 2.2f}, {2, 1, 0.7f, 0.4f}, {3, -1, 0.4f, 5.1f}});
+  MakeCascade(2, 32, 8, {{1, 0, 1.0f, 1.1f}, {1, 1, 0.5f, 3.3f}});
+  g_ddx = 0.01f;
+  const float T = 7.3f;
+  // 1. 法線＝頂點位移高度場的梯度（尖銳度 0、沒有第 2 層：頂點只有第 0、1 層）
+  {
+    Cfg c = Base(); double worst = 0, sum = 0; int n = 0;
+    for (double x = 137; x < 2600; x += 211.7) for (double y = -900; y < 1400; y += 173.1) {
+      const double e = 0.5;
+      const double gx = (Wpo(c, x + e, y, T).z - Wpo(c, x - e, y, T).z) / 100 / (2 * e), gy = (Wpo(c, x, y + e, T).z - Wpo(c, x, y - e, T).z) / 100 / (2 * e);
+      const AzrV2Out o = Surf(c, x, y, T);
+      const double el = std::sqrt(gx * gx + gy * gy + 1);
+      const double d = std::max(std::fabs(o.Normal.x + gx / el), std::fabs(o.Normal.y + gy / el));
+      worst = std::max(worst, d); sum += d; n++;
+    }
+    std::printf("  法線 vs 頂點高度場梯度：平均差 %.4f、最大差 %.4f（%d 點；剩下的差＝貼圖線性內插）\n", sum / n, worst, n);
+    check(sum / n < 0.002 && worst < 0.006, "像素法線＝頂點位移的高度場梯度");
+  }
+  // 2. 有尖銳度：法線＝位移後表面（x0＋λD, h）的法線
+  {
+    Cfg c = Base(); c.Gain.w = 0.8f; c.Gain.x = 6.f; c.Gain.y = 0.6f; double worst = 0, minJ = 9; int n = 0;
+    for (double x = 37; x < 2600; x += 197.3) for (double y = -700; y < 1300; y += 161.9) {
+      const double e = 0.5;
+      const float3 px = Wpo(c, x + e, y, T), mx = Wpo(c, x - e, y, T), py = Wpo(c, x, y + e, T), my = Wpo(c, x, y - e, T);
+      const double tx[3] = {1 + (px.x - mx.x) / 100 / (2 * e), (px.y - mx.y) / 100 / (2 * e), (px.z - mx.z) / 100 / (2 * e)};
+      const double ty[3] = {(py.x - my.x) / 100 / (2 * e), 1 + (py.y - my.y) / 100 / (2 * e), (py.z - my.z) / 100 / (2 * e)};
+      double nn[3] = {tx[1] * ty[2] - tx[2] * ty[1], tx[2] * ty[0] - tx[0] * ty[2], tx[0] * ty[1] - tx[1] * ty[0]};
+      const double l = std::sqrt(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+      minJ = std::min(minJ, tx[0] * ty[1] - tx[1] * ty[0]);
+      const AzrV2Out o = Surf(c, x, y, T);
+      worst = std::max(worst, std::max(std::fabs(o.Normal.x - nn[0] / l), std::fabs(o.Normal.y - nn[1] / l))); n++;
+    }
+    std::printf("  尖銳度 0.8、浪高 6 m：法線 vs 位移後表面的法線最大差 %.4f（%d 點，最小 Jacobian %.2f；剩下的差＝貼圖線性內插）\n", worst, n, minJ);
+    check(worst < 0.025 && minJ > 0.1, "有尖銳度時法線＝位移後表面的法線（Jacobian 反矩陣）");
+  }
+  // 3. 不重複：隔一個第 0 層格子大小的高度不相關
+  {
+    Cfg c = Base(); c.Gain.y = 0;
+    double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; int n = 0;
+    for (int i = 0; i < 600; i++) {
+      const double x = 13.7 + i * 97.31, y = -4000 + (i * 7919 % 9001);
+      const double a = Wpo(c, x, y, T).z, b = Wpo(c, x + AZR_V2_L[0], y, T).z;
+      sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b; n++;
+    }
+    const double r = (sab / n - sa / n * sb / n) / std::sqrt((saa / n - sa / n * sa / n) * (sbb / n - sb / n * sb / n));
+    std::printf("  隔 2,399 m（第 0 層一格）的高度相關係數 %.2f（只取一份＝1.00）\n", r);
+    check(r < 0.75, "第二份＋浪群讓相隔一格的浪不再相同");
+  }
+  // 4. 順風（Y＋，浪從 270° 來）的斜率比較大
+  {
+    Cfg c = Base(); double su = 0, sv = 0;
+    for (double x = 0; x < 2000; x += 37.3) for (double y = 0; y < 2000; y += 41.1) { const AzrV2Out o = Surf(c, x, y, T); su += std::fabs(o.Normal.y); sv += std::fabs(o.Normal.x); }
+    std::printf("  順風方向斜率／側風 %.1f 倍\n", su / sv);
+    check(su > 1.5 * sv, "貼圖 u 軸依浪的方向旋轉（順風斜率較大）");
+  }
+  // 5. 粗糙度：近處＝最小值附近、遠處變大，上限＝Cox–Munk 的 sqrt(sqrt(σ²))
+  {
+    Cfg c = Base(); c.Gain.z = 0.03f; float prev = 0; bool mono = true;
+    for (float fp : {0.02f, 0.2f, 1.f, 5.f, 30.f, 200.f, 2000.f}) { g_ddx = fp; const float r = Surf(c, 500, 500, T).Rough; if (r < prev - 1e-5f) mono = false; prev = r; }
+    g_ddx = 2000; const float far = Surf(c, 500, 500, T).Rough; g_ddx = 0.01f; const float nearR = Surf(c, 500, 500, T).Rough;
+    const float cm = std::sqrt(std::sqrt(0.003f + 0.00512f * 7.f));
+    std::printf("  粗糙度：近 %.3f、遠 %.3f（Cox–Munk 上限 %.3f）\n", nearR, far, cm);
+    check(mono && std::fabs(far - cm) < 0.01f && nearR < far && nearR >= 0.02f, "粗糙度隨距離變大、遠處＝Cox–Munk、不低於最小值");
+  }
+  // 6. 岸邊：距離場＝X 座標（離岸方向 X＋）、水深＝距離 × 0.05
+  {
+    const int n = 256; g_shore.n = n; g_shore.v.resize(size_t(n) * n);
+    const double size = 4000;      // m：X 從 −1000 到 3000
+    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+      const double X = -1000 + (i + 0.5) / n * size;
+      g_shore.v[size_t(j) * n + i] = float4(float(X), float(std::max(0.0, X * 0.05)), 1.f, 0.f);
+    }
+    Cfg c = Base(); c.Box = float4(-100000.f, -200000.f, float(size * 100), 1.f); c.Sh.x = 1.0f; c.Gain.z = 0.03f;
+    g_ddx = 0.05f;
+    float prev = -1; bool mono = true; float d50 = 0, d100 = 0, d400 = 0, d800 = 0;
+    for (double X = 0; X < 1500; X += 10) {
+      const AzrV2Out o = Surf(c, X, 0, T);
+      if (o.Deep < prev - 1e-6f) mono = false;
+      prev = o.Deep;
+      if (X == 50) d50 = o.Deep;
+      if (X == 100) d100 = o.Deep;
+      if (X == 400) d400 = o.Deep;
+      if (X == 800) d800 = o.Deep;
+    }
+    std::printf("  離岸 50 m 深藍比例 %.2f、100 m %.2f、400 m %.2f、800 m %.2f（單調 %d）\n", d50, d100, d400, d800, int(mono));
+    check(d50 == 0 && d100 < 1e-4f && d400 > 0.3f && d400 < 0.8f && d800 == 1 && mono, "離岸 100 m 內碧綠、往外漸漸轉藍、700 m 外深藍（單調）");
+    const AzrV2Out o50 = Surf(c, 50, 0, T), o900 = Surf(c, 900, 0, T);
+    check(std::fabs(o900.Scat.z - 0.0003f) < 1e-7f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組");
+    check(o50.Scat.y > 0.0002f * 1.0f && std::fabs(o50.Abs.x - 0.004f) < 1e-7f, "岸邊的散射／吸收＝碧綠那一組（碎浪帶再混濁一點）");
+    // 淺水沒有長浪：水深 0.5 m（X＝10）第 0 層幾乎是 0
+    Cfg c2 = c; c2.Sh.x = 0; c2.Gain.y = 0;
+    double hs = 0, hd = 0; for (int i = 0; i < 40; i++) { hs = std::max(hs, std::fabs(double(Wpo(c2, 10, -1000 + i * 53.0, T).z))); hd = std::max(hd, std::fabs(double(Wpo(c2, 2500, -1000 + i * 53.0, T).z))); }
+    std::printf("  第 0 層浪高：水深 0.5 m 處 %.3f m、外海 %.2f m\n", hs / 100, hd / 100);
+    check(hs < 0.02 * hd, "淺水沒有長浪");
+    // 碎浪只在岸邊、有泡沫
+    double sNear = 0, sFar = 0, fNear = 0, fFar = 0, fSwash = 0;
+    Cfg c3 = c; c3.Gain = float4(0, 0, 0, 0);
+    for (int i = 0; i < 80; i++) {
+      const float t = i * 0.37f;
+      sNear = std::max(sNear, std::fabs(double(Wpo(c3, 40, 0, t).z))); sFar = std::max(sFar, std::fabs(double(Wpo(c3, 400, 0, t).z)));
+      fNear = std::max(fNear, double(Surf(c3, 25, 0, t).Foam)); fFar = std::max(fFar, double(Surf(c3, 400, 0, t).Foam)); fSwash = std::max(fSwash, double(Surf(c3, 3, 0, t).Foam));
+    }
+    std::printf("  碎浪 1 m：離岸 40 m 最大起伏 %.2f m、400 m %.2f m；泡沫 25 m %.2f、400 m %.2f、岸邊 3 m %.2f\n", sNear / 100, sFar / 100, fNear, fFar, fSwash);
+    check(sNear > 30 && sFar == 0 && fNear > 0.3 && fFar == 0 && fSwash > 0.3, "碎浪與泡沫只在岸邊");
+    c.Box.w = 0;
+  }
+  // 7. 白浪：浪峰比浪谷多；看不清楚的距離＝平均覆蓋率；門檻低到不起泡時沒有
+  {
+    Cfg c = Base(); c.Gain = float4(1.5f, 0.6f, 0.0f, 0.8f); c.Fm = float4(0.97f, 0.08f, 0.05f, 1.f);
+    g_ddx = 0.05f; double fc = 0, ft = 0; int nc = 0, nt = 0;
+    for (double x = 0; x < 2400; x += 23.7) for (double y = 0; y < 600; y += 31.3) {
+      const AzrV2Out o = Surf(c, x, y, T);
+      if (o.Crest > 0.4f) { fc += o.Foam; nc++; } else if (o.Crest < -0.4f) { ft += o.Foam; nt++; }
+    }
+    std::printf("  白浪平均：浪峰 %.3f（%d 點）、浪谷 %.3f（%d 點）\n", fc / std::max(1, nc), nc, ft / std::max(1, nt), nt);
+    check(nc > 10 && nt > 10 && fc / nc > 3 * (ft / nt + 1e-4), "白浪集中在浪峰（Jacobian 被擠）");
+    g_ddx = 5000; const float far = Surf(c, 300, 300, T).Foam;
+    check(std::fabs(far - 0.05f) < 1e-4f, "遠處白浪＝平均覆蓋率");
+    g_ddx = 0.05f; c.Fm.x = -1000; double mx = 0; for (double x = 0; x < 2400; x += 37.1) mx = std::max(mx, double(Surf(c, x, 77, T).Foam));
+    check(mx == 0, "門檻 −1000：沒有白浪");
+  }
+  // 8. mip 與看得到的比例
+  {
+    bool ok = true;
+    for (int c = 0; c < 3; c++) {
+      ok = ok && AzrV2_Resolved(c, 1e-4f) == 1.f && AzrV2_Resolved(c, 1e5f) == 0.f && AzrV2_Lod(c, 1e-4f, 1.f) == 0.f && AzrV2_Lod(c, 1e6f, 1.f) == log2(AZR_V2_RES[c]);
+      float prev = 2; for (float f = 0.01f; f < 1e4f; f *= 1.3f) { const float r = AzrV2_Resolved(c, f); if (r > prev + 1e-6f) ok = false; prev = r; }
+    }
+    check(ok, "看得到的比例 1 → 0 單調、mip 夾在 0～log2(解析度)");
+  }
+  // 9. 浪頭透光：太陽在浪背後才亮、浪谷不亮
+  {
+    Cfg c = Base(); g_ddx = 0.05f; double back = 0, front = 0;
+    for (double x = 0; x < 2400; x += 41.3) {
+      back = std::max(back, double(Surf(c, x, 100, T, float3(-50000, 30000, -20000)).Sss.y));      // 鏡頭朝太陽的方向看（太陽在 (−0.5, 0.3)）：逆光
+      front = std::max(front, double(Surf(c, x, 100, T, float3(50000, -30000, -20000)).Sss.y));    // 背對太陽：順光
+    }
+    std::printf("  浪頭透光（綠）：逆光最大 %.1f、順光最大 %.1f\n", back, front);
+    check(back > 1.5 * front && back > 0, "逆光時浪頭透出光，順光很弱");
+  }
+  std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);
+  return g_fail ? 1 : 0;
+}

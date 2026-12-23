@@ -36,6 +36,7 @@ std::vector<Ov> WeatherOverrides(int type) {
               {P::SunCloudLight, 0.72}, {P::CloudSkyGrey, 0.5}, {P::CloudTowerActivity, 0.94}, {P::CloudTowerBreadth, 1.02},
               {P::CloudAnvil, 0.16}, {P::CloudUnderside, 0.76}, {P::CloudAltoBaseFt, WebAltoBaseFt(13000)},
               {P::CloudCirrusBaseFt, WebCirrusBaseFt(32000)}, {P::OceanWaveHeightM, 1.5}, {P::SunCloudShadowStrength, 0.4}, {P::PostWebStorm, 0.45},
+              {P::OceanV2Swell, 0.4}, {P::OceanV2Surf, 0.7},      // 新海面【提案】
               {P::SkyNightStars, 0.24}, {P::SkyNightGalaxy, 0}};      // 星星、銀河＝網頁 uNightClarity.cloudy
     case EWeather::Overcast:    // 【提案】網頁沒有「陰」：介於多雲與雨之間、整片層狀、不下雨；霧照網頁（第六輪 ROG 實拍：原本的 UE 霧會在地平線留一條深藍色的海）、雲影 0.3【提案】
       return {{P::CloudAltoAmount, 0.5}, {P::CloudBaseFt, 3500}, {P::CloudTopFt, 12000}, {P::CloudTowerFt, 20000}, {P::CloudLowFt, 2500},
@@ -44,6 +45,7 @@ std::vector<Ov> WeatherOverrides(int type) {
               {P::CloudAnvil, 0.1}, {P::CloudUnderside, 0.9}, {P::CloudStratiform, 0.8}, {P::CloudCirrusAmount, 0.3},
               {P::CloudAltoBaseFt, WebAltoBaseFt(12000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(20000)}, {P::CloudExposure, 0.85},
               {P::OceanWaveHeightM, 1.8}, {P::FogDensity, 0.004}, {P::SunCloudShadowStrength, 0.3}, {P::PostWebStorm, 0.7},
+              {P::OceanV2Swell, 0.35}, {P::OceanV2Surf, 0.8}, {P::OceanV2CrestSSS, 0.6},      // 新海面【提案】
               {P::SkyNightStars, 0}, {P::SkyNightGalaxy, 0}};      // 星星、銀河 0【提案】（整片層狀雲）
     case EWeather::Rain:        // 網頁 VOL_WEATHER.storm＋VOL_V2.storm（網頁的 storm 就是陰雨）；雨量、浪是【提案】；霧照網頁 haze 算（原本的【提案】霧濃度 0.01 拿掉：網頁雨天沒有另外的霧）；雲影 0.2＝網頁 CS_K.storm
       return {{P::CloudAltoAmount, 0}, {P::CloudCirrusAmount, 0.5}, {P::CloudBaseFt, 2700}, {P::CloudTopFt, 25000}, {P::CloudTowerFt, 45000},
@@ -52,6 +54,7 @@ std::vector<Ov> WeatherOverrides(int type) {
               {P::CloudTowerActivity, 1.22}, {P::CloudTowerBreadth, 1.16}, {P::CloudAnvil, 1.0}, {P::CloudUnderside, 1.0},
               {P::CloudAltoBaseFt, WebAltoBaseFt(25000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(45000)},
               {P::WeatherRain, 0.6}, {P::OceanWaveHeightM, 2.5}, {P::OceanFoam, 0.45}, {P::CloudWindKt, 30}, {P::SunCloudShadowStrength, 0.2}, {P::PostWebStorm, 1.0},
+              {P::OceanV2Swell, 0.2}, {P::OceanV2Surf, 1.2}, {P::OceanV2FetchKm, 200}, {P::OceanV2CrestSSS, 0.5},      // 新海面【提案】
               {P::SkyNightStars, 0}, {P::SkyNightGalaxy, 0}};      // 星星、銀河＝網頁 uNightClarity.storm
     case EWeather::Thunderstorm:      // 【提案】以雨為底：雲塔更多更活躍、砧狀頂、大雨、閃電；霧照網頁（第六輪，同「陰」）；雲影 0.2＝網頁 CS_K.storm
       return {{P::CloudAltoAmount, 0}, {P::CloudCirrusAmount, 0.5}, {P::CloudBaseFt, 2500}, {P::CloudTopFt, 25000}, {P::CloudTowerFt, 50000},
@@ -61,11 +64,13 @@ std::vector<Ov> WeatherOverrides(int type) {
               {P::CloudUnderside, 1.0}, {P::CloudAltoBaseFt, WebAltoBaseFt(25000)}, {P::CloudCirrusBaseFt, WebCirrusBaseFt(50000)},
               {P::WeatherRain, 1.0}, {P::WeatherLightning, 6}, {P::OceanWaveHeightM, 3.0}, {P::OceanFoam, 0.6}, {P::FogDensity, 0.012},
               {P::CloudWindKt, 40}, {P::CloudShear, 0.4}, {P::SunCloudShadowStrength, 0.2}, {P::PostWebStorm, 1.0},
+              {P::OceanV2Swell, 0.15}, {P::OceanV2Surf, 1.8}, {P::OceanV2Whitecap, 1.3}, {P::OceanV2FetchKm, 300}, {P::OceanV2CrestSSS, 0.4},      // 新海面【提案】
               {P::SkyNightStars, 0}, {P::SkyNightGalaxy, 0}};      // 星星、銀河 0（同雨）
     case EWeather::Fog:         // 【提案】網頁沒有霧天：低雲量、地面濃霧、遠景白茫茫、幾乎無風；UE 霧（FogFromWebHaze 0）；雲影 0.6＝網頁沒列的天氣的預設
       return {{P::CloudCoverage, 0.25}, {P::CloudTowerAmount, 0.2}, {P::SkyHaze, 1.2}, {P::SkyAerial, 0.6}, {P::FogDensity, 0.08},
               {P::FogHeightFalloff, 0.5}, {P::FogVolumetricExtinction, 2.0}, {P::CloudWindKt, 5}, {P::OceanWaveHeightM, 0.4},
               {P::CloudSkyGrey, 0.3}, {P::SunWeatherScale, 0.85}, {P::FogFromWebHaze, 0}, {P::SunCloudShadowStrength, 0.6}, {P::PostWebStorm, 0.3},
+              {P::OceanV2Swell, 0.7}, {P::OceanV2Surf, 0.3}, {P::OceanV2Whitecap, 0.5}, {P::OceanV2FetchKm, 50},      // 新海面【提案】
               {P::SkyNightStars, 0.24}, {P::SkyNightGalaxy, 0}};      // 星星 0.24、銀河 0【提案】（同多雲）
     default: return {};
   }
@@ -289,7 +294,12 @@ void ApplyWeatherType(Params& p, int type) {
   const bool real = p.I(P::CloudLook) == 1;
   for (P f : {P::PostExposureBias, P::PostSaturation, P::PostContrast, P::OceanRoughness}) w[f] = p[f];
   if (real) for (const Ov& o : RealGlobals()) w.Set(o.first, o.second);
-  if (real) { ApplyOverrides(w, RealOverrides(type)); w.Set(P::OceanFoam, 0); w.Set(P::OceanWaveHeightM, w[P::OceanWaveHeightM] < 2 ? 2 : w[P::OceanWaveHeightM]); }      // 白浪畫出來是一條條短白線（2026-12-23 實拍），寫實外觀不用
+  // 寫實外觀：舊海面的白浪畫出來是一條條短白線（2026-12-23 實拍）→ 關；舊海面浪高至少 2 m（不然像鏡子）。
+  //   新海面（OceanV2 1）有自己的白浪（OceanV2Whitecap），浪高照天氣（晴 1 m 的平靜海面），不套用這個下限
+  if (real) {
+    ApplyOverrides(w, RealOverrides(type)); w.Set(P::OceanFoam, 0);
+    if (p.I(P::OceanV2) == 0) w.Set(P::OceanWaveHeightM, w[P::OceanWaveHeightM] < 2 ? 2 : w[P::OceanWaveHeightM]);
+  }
   CopyFlagged(p, w, FW);
   p[P::WeatherType] = type;
 }

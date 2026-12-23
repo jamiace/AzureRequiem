@@ -389,5 +389,206 @@ void GerstnerDisplace(const OceanWaveParams& w, double x, double y, double t, do
   }
 }
 
+// ------------------------------------------------------------------ 新海面 OceanV2
+const double kV2L[kV2Cascades] = {2399.0, 199.3, 16.73};
+const double kV2Res[kV2Cascades] = {256, 256, 128};
+const double kV2Loop[kV2Cascades] = {63.3905, 18.0268, 5.2060};
+const double kV2SlopeVar[kV2Cascades] = {0.00322083, 0.0755632, 8.68693};
+const double kV2JSig[kV2Cascades] = {0.0567524, 0.274888, 2.94736};
+const double kV2LamHi[kV2Cascades] = {600.0, 50.0, 4.17};
+const double kV2LamLo[kV2Cascades] = {50.0, 4.17, 0.70};
+
+namespace {
+double Smooth01(double x) { x = std::min(1.0, std::max(0.0, x)); return x * x * (3 - 2 * x); }
+}
+double V2BandWeight(int c, double k) {
+  if (c < 0 || c >= kV2Cascades || !(k > 0)) return 0;
+  const double lk = std::log(k);
+  const double loEdge = std::log(kTwoPi / kV2LamHi[0]), hiEdge = std::log(kTwoPi / kV2LamLo[2]);
+  const double x01 = std::log(kTwoPi / kV2LamLo[0]), x12 = std::log(kTwoPi / kV2LamLo[1]);
+  const double up01 = Smooth01((lk - (x01 - kV2CrossHalfLn)) / (2 * kV2CrossHalfLn));
+  const double up12 = Smooth01((lk - (x12 - kV2CrossHalfLn)) / (2 * kV2CrossHalfLn));
+  const double env = Smooth01((lk - (loEdge - kV2EdgeHalfLn)) / (2 * kV2EdgeHalfLn)) * (1 - Smooth01((lk - (hiEdge - kV2EdgeHalfLn)) / (2 * kV2EdgeHalfLn)));
+  const double w = c == 0 ? 1 - up01 : c == 1 ? up01 * (1 - up12) : up12;
+  return w * env;
+}
+double JonswapPeak(double u10, double fetchM) {
+  const double U = std::max(0.5, u10), F = std::max(1000.0, fetchM);
+  const double wp = 22.0 * std::cbrt(kG * kG / (U * F));
+  return std::max(wp, 0.855 * kG / U);      // 不比完全發展的海更長
+}
+double JonswapS(double w, double u10, double fetchM) {
+  if (!(w > 0)) return 0;
+  const double U = std::max(0.5, u10), F = std::max(1000.0, fetchM);
+  const double alpha = std::max(0.0081, 0.076 * std::pow(U * U / (F * kG), 0.22));
+  const double wp = JonswapPeak(U, F);
+  const double sig = w <= wp ? 0.07 : 0.09;
+  const double r = std::exp(-(w - wp) * (w - wp) / (2 * sig * sig * wp * wp));
+  return alpha * kG * kG / std::pow(w, 5) * std::exp(-1.25 * std::pow(wp / w, 4)) * std::pow(3.3, r);
+}
+double MonahanCoverage(double u10) { return std::min(1.0, 3.84e-6 * std::pow(std::max(0.0, u10), 3.41)); }
+double InvNormalCdf(double p) {
+  // Acklam（2003）有理函數近似
+  static const double a[] = {-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00};
+  static const double b[] = {-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01};
+  static const double c[] = {-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00};
+  static const double d[] = {7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00};
+  p = std::min(1 - 1e-12, std::max(1e-12, p));
+  if (p < 0.02425) { const double q = std::sqrt(-2 * std::log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  if (p > 1 - 0.02425) { const double q = std::sqrt(-2 * std::log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  const double q = p - 0.5, r = q * q;
+  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
+OceanV2State OceanV2Compute(const OceanV2Inputs& in) {
+  OceanV2State st;
+  st.u10 = std::max(0.5, in.cloudWind * kV2SurfaceWindK);
+  const double F = std::max(1.0, in.fetchKm) * 1000.0;
+  st.omegaPeak = JonswapPeak(st.u10, F);
+  const double ws = std::sqrt(kG * kTwoPi / std::max(1.0, in.swellLambda));
+  const double f = std::min(1.0, std::max(0.0, in.swellFrac));
+  // ω 從 0.02 到 40 rad/s（波長 15 萬公里～4 公分）對數取 600 點；兩種頻譜各自正規化成 1，再依湧浪比例混合
+  constexpr int N = 600;
+  const double l0 = std::log(0.02), l1 = std::log(40.0), dl = (l1 - l0) / N;
+  double iw = 0, is = 0, ew[kV2Cascades] = {0, 0, 0}, es[kV2Cascades] = {0, 0, 0};
+  for (int i = 0; i < N; i++) {
+    const double w = std::exp(l0 + (i + 0.5) * dl), dw = w * dl, k = w * w / kG;
+    const double sw = JonswapS(w, st.u10, F) * dw;
+    const double r = std::exp(-(w - ws) * (w - ws) / (2 * 0.07 * 0.07 * ws * ws));
+    const double ss = std::pow(w, -5) * std::exp(-1.25 * std::pow(ws / w, 4)) * std::pow(7.0, r) * dw;
+    iw += sw; is += ss;
+    for (int c = 0; c < kV2Cascades; c++) { const double bw = V2BandWeight(c, k); ew[c] += sw * bw; es[c] += ss * bw; }
+  }
+  const double m0 = std::pow(std::max(0.0, in.hs) / 4.0, 2);
+  double sum = 0, sj = 0;
+  for (int c = 0; c < kV2Cascades; c++) {
+    const double frac = (iw > 0 ? (1 - f) * ew[c] / iw : 0) + (is > 0 ? f * es[c] / is : 0);
+    st.energy[c] = m0 * frac;
+    st.gain[c] = std::sqrt(st.energy[c]);
+    sum += frac;
+    sj += st.energy[c] * kV2JSig[c] * kV2JSig[c];
+  }
+  st.lost = std::max(0.0, 1 - sum);
+  // 短浪補強（Elfouhaily 等 1997：實際海面 1 m 以下的浪比 JONSWAP 的 ω⁻⁵ 尾巴多）：第 2 層的斜率變異數至少佔 Cox–Munk 總量的 kV2ShortSlopeShare。
+  //   浪高幾乎不變（第 2 層只有幾公分），但近處看得到的細浪、陽光碎閃多一些
+  {
+    const double want = kV2ShortSlopeShare * CoxMunkSlopeVar(st.u10) / kV2SlopeVar[2];
+    if (m0 > 0 && st.energy[2] < want) { st.boost2 = want - st.energy[2]; sj += st.boost2 * kV2JSig[2] * kV2JSig[2]; st.energy[2] = want; st.gain[2] = std::sqrt(want); }
+  }
+  const double sj0 = std::sqrt(sj);
+  const double c = std::min(2.0, std::max(0.0, in.chop));
+  st.chopEff = sj0 > 0 ? std::min(c, 1.3 / (3 * sj0)) : c;      // 3σ 的地方 J ≈ −0.3：浪峰偶爾翻一點點，不會整片打結
+  st.jSigma = st.chopEff * sj0;
+  st.coverage = std::min(0.3, MonahanCoverage(st.u10) * std::max(0.0, in.whitecapK));
+  st.jThresh = st.coverage > 1e-7 ? 1 + st.jSigma * InvNormalCdf(st.coverage) : -1.0e3;      // 沒有白浪：門檻低到永遠不起泡
+  return st;
+}
+
+// ---- 岸邊距離場
+namespace {
+/** 一維平方距離轉換（Felzenszwalb–Huttenlocher）：f（每格的平方距離或 INF）→ d */
+void Edt1D(const double* f, int n, double* d, int* v, double* z) {
+  int k = 0;
+  v[0] = 0; z[0] = -1e300; z[1] = 1e300;
+  for (int q = 1; q < n; q++) {
+    double s = ((f[q] + double(q) * q) - (f[v[k]] + double(v[k]) * v[k])) / (2.0 * q - 2.0 * v[k]);
+    while (s <= z[k]) {
+      k--;
+      s = ((f[q] + double(q) * q) - (f[v[k]] + double(v[k]) * v[k])) / (2.0 * q - 2.0 * v[k]);
+    }
+    k++; v[k] = q; z[k] = s; z[k + 1] = 1e300;
+  }
+  k = 0;
+  for (int q = 0; q < n; q++) {
+    while (z[k + 1] < q) k++;
+    d[q] = (double(q) - v[k]) * (double(q) - v[k]) + f[v[k]];
+  }
+}
+/** 到最近的 target 格（mask＝1）的格數平方距離 */
+std::vector<double> Edt2D(const std::vector<uint8_t>& mask, int n) {
+  const double INF = 1e20;
+  std::vector<double> g(size_t(n) * n), f(size_t(n) + 1), d(size_t(n) + 1), z(size_t(n) + 2);
+  std::vector<int> v(size_t(n) + 1);
+  for (size_t i = 0; i < g.size(); i++) g[i] = mask[i] ? 0 : INF;
+  for (int i = 0; i < n; i++) {      // 沿 j（每一行 i 固定）
+    for (int j = 0; j < n; j++) f[size_t(j)] = g[size_t(j) * n + i];
+    Edt1D(f.data(), n, d.data(), v.data(), z.data());
+    for (int j = 0; j < n; j++) g[size_t(j) * n + i] = d[size_t(j)];
+  }
+  for (int j = 0; j < n; j++) {      // 沿 i
+    for (int i = 0; i < n; i++) f[size_t(i)] = g[size_t(j) * n + i];
+    Edt1D(f.data(), n, d.data(), v.data(), z.data());
+    for (int i = 0; i < n; i++) g[size_t(j) * n + i] = d[size_t(i)];
+  }
+  return g;
+}
+} // namespace
+
+std::vector<float> SignedDistance(const std::vector<uint8_t>& land, int n, double cellM) {
+  std::vector<float> out(size_t(n) * n, 1.0e6f);
+  if (n <= 0 || land.size() != size_t(n) * n) return out;
+  bool anyLand = false, anyWater = false;
+  for (uint8_t b : land) { if (b) anyLand = true; else anyWater = true; }
+  if (!anyLand) return out;
+  std::vector<uint8_t> water(land.size());
+  for (size_t i = 0; i < land.size(); i++) water[i] = land[i] ? 0 : 1;
+  const std::vector<double> toLand = Edt2D(land, n);
+  const std::vector<double> toWater = anyWater ? Edt2D(water, n) : std::vector<double>(land.size(), 1e12);
+  for (size_t i = 0; i < out.size(); i++)
+    out[i] = land[i] ? -float((std::sqrt(toWater[i]) - 0.5) * cellM) : float((std::sqrt(toLand[i]) - 0.5) * cellM);
+  return out;
+}
+
+ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, const ShoreParams& p, double offX, double offY) {
+  ShoreField S;
+  const auto& L = D01Islands();
+  if (!hf.Loaded() || island < 0 || size_t(island) >= L.size() || p.res < 8) return S;
+  const IslandInfo& I = L[size_t(island)];
+  const int n = p.res;
+  const double halfM = I.r * kIslandExtent + std::max(0.0, p.marginM);
+  S.n = n; S.sizeCm = 2 * halfM * kMToCm;
+  S.x0Cm = -I.z * kMToCm - halfM * kMToCm + offX;      // 網頁 (x, z) → UE (X＝−z, Y＝x)
+  S.y0Cm = I.x * kMToCm - halfM * kMToCm + offY;
+  const double cellM = 2 * halfM / n;
+  std::vector<uint8_t> land(size_t(n) * n);
+  std::vector<float> depth(size_t(n) * n);
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < n; i++) {
+      const double X = S.CellX(i) - offX, Y = S.CellY(j) - offY;
+      const double h = Heightfield::VisualHeight(hf.SignedHeight(Y / kMToCm, -X / kMToCm, onlyIsland));
+      land[size_t(j) * n + i] = h > 0 ? 1 : 0;
+      depth[size_t(j) * n + i] = float(std::max(0.0, -h));
+    }
+  const std::vector<float> sd = SignedDistance(land, n, cellM);
+  // 離岸方向：距離的中央差分，再做兩次 3×3 平均（格點距離在岸線附近有折角，直接用會一格一格地轉向）
+  std::vector<double> gx(size_t(n) * n), gy(size_t(n) * n);
+  auto at = [&](int a, int b) { a = std::min(n - 1, std::max(0, a)); b = std::min(n - 1, std::max(0, b)); return double(sd[size_t(b) * n + a]); };
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < n; i++) { gx[size_t(j) * n + i] = at(i + 1, j) - at(i - 1, j); gy[size_t(j) * n + i] = at(i, j + 1) - at(i, j - 1); }
+  for (int pass = 0; pass < 2; pass++) {
+    std::vector<double> ax(gx.size()), ay(gy.size());
+    for (int j = 0; j < n; j++)
+      for (int i = 0; i < n; i++) {
+        double sx = 0, sy = 0;
+        for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) {
+          const int ii = std::min(n - 1, std::max(0, i + a)), jj = std::min(n - 1, std::max(0, j + b));
+          sx += gx[size_t(jj) * n + ii]; sy += gy[size_t(jj) * n + ii];
+        }
+        ax[size_t(j) * n + i] = sx; ay[size_t(j) * n + i] = sy;
+      }
+    gx.swap(ax); gy.swap(ay);
+  }
+  S.rgba.assign(size_t(n) * n * 4, 0.f);
+  for (int j = 0; j < n; j++)
+    for (int i = 0; i < n; i++) {
+      const size_t q = size_t(j) * n + i;
+      double ux = gx[q], uy = gy[q];
+      const double gl = std::sqrt(ux * ux + uy * uy);
+      if (gl > 1e-9) { ux /= gl; uy /= gl; } else { ux = 1; uy = 0; }
+      float* o = &S.rgba[q * 4];
+      o[0] = sd[q]; o[1] = depth[q]; o[2] = float(ux); o[3] = float(uy);
+    }
+  return S;
+}
+
 } // namespace ground
 } // namespace azr

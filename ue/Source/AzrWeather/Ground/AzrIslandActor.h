@@ -16,6 +16,7 @@ class UProceduralMeshComponent;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
+class UTexture2D;
 
 UCLASS(meta = (DisplayName = "Azr 參考島（第一關）"))
 class AZRWEATHER_API AAzrIslandActor : public AActor
@@ -74,6 +75,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "樹叢間距（公尺）", ClampMin = "10", ClampMax = "200"))
 	float GroveSpacingM = 21.f;
 
+	/** 新海面（OceanV2）的岸邊距離場貼圖每邊幾格（讀取時建好；AzrGroundCore BuildShoreField）【提案】 */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", AdvancedDisplay, meta = (DisplayName = "岸邊距離場解析度", ClampMin = "64", ClampMax = "4096"))
+	int32 ShoreFieldRes = 1024;
+
+	/** 岸邊距離場（R＝離岸距離 m、G＝水深 m、BA＝離岸方向；海面演員把它交給 M_AzrOceanV2）。還沒建好回傳 nullptr */
+	UTexture2D* GetShoreTexture() const { return ShoreTexture; }
+	/** 岸邊距離場的範圍（UE 世界座標，公分）：(左下角 X, 左下角 Y, 邊長, 1)；沒有時 w＝0 */
+	FVector4 GetShoreBoxCm() const { return ShoreBoxCm; }
+
 	/** 建好之後的統計（唯讀） */
 	UPROPERTY(VisibleInstanceOnly, Category = "Azr|島", meta = (DisplayName = "建置結果"))
 	FString BuildReport;
@@ -102,6 +112,10 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groves;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> ShoreTexture;
+	FVector4 ShoreBoxCm = FVector4(0, 0, 0, 0);
+	void BuildShoreTexture();
 	int32 LookApplied = -1;
 	double IslandHalfM = 0;
 	/** 外觀換了（天氣參數 CloudLook）就換地表材質、顯示或藏起樹 */

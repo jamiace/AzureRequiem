@@ -142,7 +142,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SunDiskAngle` | 太陽視直徑 | ° | 連續 | 0～5 | 1.6071 |  |  | 網頁 aerial.sunAngularRadius＝0.004675×3（半徑，弧度）→ 直徑 1.6071°（40.7 版放大三倍；亮度兩邊都是總照度不變）。UE 這個值同時決定陰影的柔邊寬度 |
 | `SunWebColor` | 日光顏色用網頁的大氣頂光譜 | 開關 | 開關 | 0～1 | 1 |  |  | 開＝顏色 (1, 0.8939, 0.8777)（three-atmosphere solar_irradiance×SUN_SPECTRAL_RADIANCE_TO_LUMINANCE）、不用色溫；強度÷0.9153（亮度不變）。關＝用下面的日光色溫 |
 | `SunCloudShadowStrength` | 地面／海面雲影濃度 | 0～1 | 連續 | 0～1 | 0.78 | ✓ |  | CS_K（WorldView.ts：晴 0.78、多雲 0.4、雨 0.2；沒列的天氣 0.6）× 太陽高度 smoothstep(0.07, 0.3, sin 仰角)（linear.ts cloudShadow）→ UE CloudShadowOnSurfaceStrength |
-| `SunCloudShadowOnAtmosphere` | 雲影投在大氣（光束） | 0～1 | 連續 | 0～1 | 0 |  |  | 網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1 |
+| `SunCloudShadowOnAtmosphere` | 雲影投在大氣（光束） | 0～1 | 連續 | 0～1 | 0 | ✓ |  | 網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1 |
 | `SunCastCloudShadow` | 雲影 | 開關 | 開關 | 0～1 | 1 |  |  | 網頁 SHADOW_DIR.on＝開 |
 | `SunManual` | 手動太陽位置 | 開關 | 開關 | 0～1 | 0 |  |  | 網頁沒有；關＝依日期時刻經緯度計算 |
 | `SunManualAzimuth` | 手動太陽方位角 | ° | 角度 | 0～360 | 180 |  |  | 0＝北、90＝東 |
@@ -174,7 +174,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `SkyLightCaptureTimeSlice` | 天光即時擷取分格做 |  | 選項 | 0～2 | 0 |  |  | 第五輪 ROG A/B 用：r.SkyLight.RealTimeReflectionCapture.TimeSlice。0＝不改（UE 預設）、1＝關（每格整張重拍）、2＝開；離開 0 時還原成原本的值 |
 | `SunIndirect` | 日光間接光倍率 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
 | `SunSpecular` | 日光高光倍率 | 倍 | 連續 | 0～5 | 1 |  |  | UE 預設 1 |
-| `SunVolumetricScatter` | 日光體積霧散射 | 倍 | 連續 | 0～10 | 1 |  |  | UE 預設 1 |
+| `SunVolumetricScatter` | 日光體積霧散射 | 倍 | 連續 | 0～100 | 1 |  |  | UE 預設 1 |
 | `SunCloudLight` | 雲受日光倍率 | 倍 | 連續 | 0～4 | 1 | ✓ |  | cloudSun（晴 1、多雲 0.72、雨 0.5） |
 | `SkyGroundNightAmbient` | 網頁夜間環境光（島） | 倍 | 連續 | 0～4 | 1【提案】 |  |  | 第八輪：網頁地形整夜有 HemisphereLight 環境光（skyLight.ts sceneLights：強度 lerp(NIGHT_AMBIENT 0.36, 天氣 ambient, ambDay)×AMB_K 0.8×π，顏色往 NIGHT_TINT 深藍混），UE 夜裡只有很弱的天光擷取 → 島在月光開始前（18:24、18:48、05:42）幾乎全黑。UE 做法：島材質 Emissive 加「網頁天光 ×（1 − ambDay）× 本值」（azrw::WebGroundAmbientLux，白天 ambDay＝1 → 0，太陽 8° 以上和第七輪相同；天光的白天那一份交給 UE 天光擷取【提案】）。換成 UE 照度和月光同一套（÷ 網頁日光 1.78×1.2×π×0.9134 × UE 太陽 25° 的地面照度）。0＝第七輪 |
 
@@ -215,11 +215,11 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `FogStartDistance` | 霧起始距離 | m | 連續 | 0～1e+05 | 0 |  |  | UE 預設 0 |
 | `FogMaxOpacity` | 霧最大不透明度 |  | 連續 | 0～1 | 1 |  |  | UE 預設 1 |
 | `FogVolumetric` | 體積霧 | 開關 | 開關 | 0～1 | 1【提案】 |  |  | 【提案】開 |
-| `FogVolumetricAlbedo` | 體積霧反照率 |  | 連續 | 0～1 | 1 |  |  | UE 預設白 |
+| `FogVolumetricAlbedo` | 體積霧反照率 |  | 連續 | 0～1 | 1 | ✓ |  | UE 預設白 |
 | `FogVolumetricExtinction` | 體積霧消光倍率 | 倍 | 連續 | 0～10 | 1 | ✓ |  | UE 預設 1 |
-| `FogVolumetricDistance` | 體積霧範圍 | m | 連續 | 1000～50000 | 6000 |  |  | UE 預設 6000 m |
-| `FogScatterDistribution` | 體積霧散射方向性 |  | 連續 | 0～0.9 | 0.2 |  |  | UE 預設 0.2 |
-| `FogSkyCutoffKm` | 霧不畫在比這更遠的地方（天空） | km | 連續 | 0～20000 | 0【提案】 |  |  | 第八輪 A/B：UE 高度霧 FogCutoffDistance（屬性名稱照 UE 5.x，5.9 未實測）。0＝不設（UE 預設：天空像素也吃霧）；例如 15000＝天空不吃霧、海面（最遠 14,142 km）照吃。網頁的 takram 薄霧畫在天空上是 a²（clouds.frag:994），UE 高度霧是 a；ROG 第七輪「關雲」對照時網頁沒有薄霧、UE 的霧還在，這個開關拿來拆 |
+| `FogVolumetricDistance` | 體積霧範圍 | m | 連續 | 1000～50000 | 6000 | ✓ |  | UE 預設 6000 m |
+| `FogScatterDistribution` | 體積霧散射方向性 |  | 連續 | 0～0.9 | 0.2 | ✓ |  | UE 預設 0.2 |
+| `FogSkyCutoffKm` | 霧不畫在比這更遠的地方（天空） | km | 連續 | 0～20000 | 0【提案】 | ✓ |  | 第八輪 A/B：UE 高度霧 FogCutoffDistance（屬性名稱照 UE 5.x，5.9 未實測）。0＝不設（UE 預設：天空像素也吃霧）；例如 15000＝天空不吃霧、海面（最遠 14,142 km）照吃。網頁的 takram 薄霧畫在天空上是 a²（clouds.frag:994），UE 高度霧是 a；ROG 第七輪「關雲」對照時網頁沒有薄霧、UE 的霧還在，這個開關拿來拆 |
 
 #### 主雲層
 
@@ -275,6 +275,73 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudCirrusThickFt` | 卷雲厚度 | ft | 連續 | 100～10000 | 2300 | ✓ | ✓ | 700 m |
 | `CloudCirrusSparsity` | 卷雲稀疏度 |  | 連續 | 0.2～5 | 2.2 | ✓ | ✓ | cirrusExp 2.2 |
 
+#### 寫實雲（外觀開關與造形）
+
+| 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
+|---|---|---|---|---|---|---|---|---|
+| `CloudLook` | 雲與光的外觀 |  | 選項 | 0～1 | 0【提案】 |  |  | 0＝網頁雲、1＝寫實雲與光柱（遊戲預設，見 GameDefaults）。切換時重套目前天氣的整組數值 |
+| `CloudRealMapKm` | 雲團分布圖一個週期 | km | 連續 | 5～200 | 40【提案】 | ✓ |  | 【提案】 |
+| `CloudRealSlopeKm` | 雲團邊坡（大＝小而陡） | 每 km | 連續 | 0.02～2 | 0.18【提案】 | ✓ |  | 【提案】 |
+| `CloudRealCone` | 圓頂高寬比（大＝同樣寬的雲長得高） | 倍 | 連續 | 0～4 | 2【提案】 | ✓ |  | 【提案】 |
+| `CloudRealCoverK` | 雲量倍率 | 倍 | 連續 | 0～3 | 1.35【提案】 | ✓ |  | 【提案】 |
+| `CloudRealGapK` | 大尺度疏密 | 0～1 | 連續 | 0～1 | 0.9【提案】 | ✓ |  | 【提案】 |
+| `CloudRealTopVar` | 雲頂高低差 | 0～1 | 連續 | 0～1 | 0.7【提案】 | ✓ |  | 【提案】 |
+| `CloudRealTowerK` | 長成雲塔的比例 | 0～1 | 連續 | 0～1 | 0.3【提案】 | ✓ |  | 【提案】 |
+| `CloudRealTowerH` | 雲塔長到幾成高 | 0～1 | 連續 | 0～1 | 0.5【提案】 | ✓ |  | 【提案】 |
+| `CloudRealBaseRelief` | 雲底起伏 | m | 連續 | 0～2000 | 250【提案】 | ✓ |  | 【提案】 |
+| `CloudRealDeck` | 整片雲層（陰、雨） | 0～1 | 連續 | 0～1 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealLump` | 大泡泡挖深 | 倍 | 連續 | 0～3 | 0.2【提案】 | ✓ |  | 【提案】 |
+| `CloudRealBillow` | 中泡泡挖深 | 倍 | 連續 | 0～6 | 1.6【提案】 | ✓ |  | 【提案】 |
+| `CloudRealFine` | 小泡泡挖深 | 倍 | 連續 | 0～6 | 3【提案】 | ✓ |  | 【提案】 |
+| `CloudRealDens` | 內部消光 | 1/m | 連續 | 0.001～0.3 | 0.05【提案】 | ✓ |  | 【提案】 |
+| `CloudRealSoftTopM` | 受光面邊緣厚度 | m | 連續 | 5～1000 | 60【提案】 | ✓ |  | 【提案】 |
+| `CloudRealSoftBaseM` | 雲底邊緣厚度 | m | 連續 | 5～2000 | 90【提案】 | ✓ |  | 【提案】 |
+| `CloudRealWispM` | 絲狀拉扯 | m | 連續 | 0～1000 | 150【提案】 | ✓ |  | 【提案】 |
+| `CloudRealNearM` | 貼近鏡頭時化開的距離 | m | 連續 | 0～8000 | 2500【提案】 | ✓ |  | 【提案】 |
+| `CloudRealCavity` | 泡泡之間的溝變暗 | 倍 | 連續 | 0～3 | 0.8【提案】 | ✓ |  | 【提案】 |
+| `CloudRealAmbient` | 天光倍率 | 倍 | 連續 | 0～4 | 1.1【提案】 | ✓ |  | 【提案】 |
+| `CloudRealAmbDepthM` | 天光往內衰減深度 | m | 連續 | 10～3000 | 400【提案】 | ✓ |  | 【提案】 |
+| `CloudRealAmbFloor` | 最深處剩多少天光 | 0～1 | 連續 | 0～1 | 0.45【提案】 | ✓ |  | 【提案】 |
+| `CloudRealBounce` | 海面反光 | 倍 | 連續 | 0～4 | 1【提案】 | ✓ |  | 【提案】 |
+| `CloudRealGrey` | 天光去藍 | 0～1 | 連續 | -1～1 | 0.25【提案】 | ✓ |  | 【提案】 |
+| `CloudRealStratAmt` | 高處長條雲：量 | 0～1 | 連續 | 0～1 | 0.35【提案】 | ✓ |  | 【提案】 |
+| `CloudRealStratThickM` | 高處長條雲：厚度 | m | 連續 | 50～3000 | 500【提案】 | ✓ |  | 【提案】 |
+| `CloudRealStratStretch` | 高處長條雲：拉長 | 倍 | 連續 | 1～10 | 3【提案】 | ✓ |  | 【提案】 |
+| `CloudRealCirAmt` | 卷雲量 | 0～1 | 連續 | 0～1 | 0.42【提案】 | ✓ |  | 【提案】 |
+| `CloudRealRainExt` | 雨幕濃度 | 1/m | 連續 | 0～0.01 | 9e-04【提案】 | ✓ |  | 【提案】 |
+| `CloudRealRainSlant` | 雨幕傾斜 | m/m | 連續 | 0～2 | 0.35【提案】 | ✓ |  | 【提案】 |
+| `CloudRealCeil` | 有破洞的薄雲頂（光柱） | 倍 | 連續 | 0～1.5 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealLesKm` | 物理算出來的雲：一個週期（0＝不用） | km | 連續 | 0～80 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealLesGrow` | 物理雲：整體長胖 | m | 連續 | -400～400 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealLesThin` | 物理雲：薄的地方剩多少濃度 | 0～1 | 連續 | 0～1 | 0.1【提案】 | ✓ |  | 【提案】 |
+| `CloudRealLesOffN` | 物理雲：整片往北移 | km | 連續 | -40～40 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealLesOffE` | 物理雲：整片往東移 | km | 連續 | -40～40 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealTorn` | 被風撕開的薄絮 | 0～1 | 連續 | 0～1 | 0.7【提案】 | ✓ |  | 【提案】 |
+| `CloudRealWarp` | 雲團外形扭曲 | 圖的幾成 | 連續 | 0～0.1 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealBaseVar` | 每團雲的高低差 | m | 連續 | 0～4000 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealUnderM` | 雲底往下長的深度 | m | 連續 | 0～3000 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealUnderRough` | 雲底的花椰菜 | 0～1 | 連續 | 0～1 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealBandK` | 大片聚集成帶狀 | 0～1 | 連續 | 0～1 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealPuff` | 雲邊的小碎雲 | 0～1 | 連續 | 0～1 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealVolKm` | 立體雲形一個週期（0＝舊雲形） | km | 連續 | 0～200 | 0【提案】 | ✓ |  | 【提案】 |
+| `CloudRealVolZ` | 立體雲形高度倍率 | 倍 | 連續 | 0.2～4 | 1【提案】 | ✓ |  | 【提案】 |
+| `CloudRealVolGrow` | 立體雲形長胖 | m | 連續 | -600～1000 | 80【提案】 | ✓ |  | 【提案】 |
+| `CloudRealVol2` | 第二層雲形（−1000＝沒有） | m | 連續 | -1000～1000 | -1000【提案】 | ✓ |  | 【提案】 |
+| `CloudRealMsContribution` | 多重散射：貢獻 | 0～1 | 連續 | 0～1 | 0.6【提案】 | ✓ |  | 【提案】 |
+| `CloudRealMsOcclusion` | 多重散射：遮蔽 | 0～1 | 連續 | 0～1 | 0.3【提案】 | ✓ |  | 【提案】 |
+| `CloudRealMsEccentricity` | 多重散射：方向性 | 0～1 | 連續 | 0～1 | 0.5【提案】 | ✓ |  | 【提案】 |
+| `CloudRealPhaseG` | 向光散射 | -1～1 | 連續 | -0.9～0.95 | 0.8【提案】 | ✓ |  | 【提案】 |
+| `CloudRealPhaseG2` | 背光散射 | -1～1 | 連續 | -0.9～0.9 | -0.2【提案】 | ✓ |  | 【提案】 |
+| `CloudRealPhaseBlend` | 兩種散射的比例 | 0～1 | 連續 | 0～1 | 0.4【提案】 | ✓ |  | 【提案】 |
+| `SkyRealMie` | 空氣中的水氣（米氏散射） | 1/km | 連續 | 0～0.3 | 0.004【提案】 | ✓ |  | 【提案】寫實外觀才用 |
+| `SkyRealAerial` | 空氣遠近（大氣透視倍率） | 倍 | 連續 | 0～5 | 0.8【提案】 | ✓ |  | 【提案】寫實外觀才用 |
+| `SunRealShaftBloom` | 太陽旁光束柔光 |  | 連續 | 0～1 | 0【提案】 | ✓ |  | 【提案】寫實外觀才用（UE Light Shaft Bloom） |
+| `SunRealShadowKm` | 雲影圖範圍（半徑） | km | 連續 | 10～300 | 60【提案】 | ✓ |  | 【提案】寫實外觀才用；UE 預設 150。150 時地面雲影被切成一條直線（2026-12-23 單一改動對照確認） |
+| `PostRealDuskEV` | 日落後補曝光 | 倍 | 連續 | 0～3 | 1.35【提案】 | ✓ |  | 【提案】寫實外觀才用；曲線見 RealDuskEV |
+| `PostRealDuskGlow` | 日落餘暉照在雲上 | 倍 | 連續 | 0～5 | 2.2【提案】 | ✓ |  | 【提案】寫實外觀才用 |
+| `PostRealRain` | 鏡頭前的雨（雨絲與水滴） | 倍 | 連續 | 0～2 | 1【提案】 | ✓ |  | 【提案】寫實外觀、下雨、鏡頭在雲底以下才有 |
+| `OceanRealTint` | 海水碧綠 | 0～1 | 連續 | 0～1 | 0【提案】 | ✓ |  | 【提案】寫實外觀才用：0＝原本的深藍、1＝熱帶淺海的碧綠 |
+
 #### 風與雲的演變
 
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
@@ -317,7 +384,7 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `OceanWaveLengthM` | 最長波的波長 | m | 連續 | 1～500 | 263【提案】 | ✓ | ✓ | 網頁版最長波 263 m |
 | `OceanWaveDir` | 浪的方向（從哪裡來） | ° | 角度 | 0～360 | 270【提案】 | ✓ | ✓ | 【提案】同風向 |
 | `OceanChoppiness` | 浪的尖銳度 |  | 連續 | 0～2 | 0.6【提案】 | ✓ | ✓ | 【提案】 |
-| `OceanRoughness` | 海面粗糙度 |  | 連續 | 0～1 | 0.05【提案】 |  | ✓ | 【提案】 |
+| `OceanRoughness` | 海面粗糙度 |  | 連續 | 0～1 | 0.05【提案】 | ✓ | ✓ | 【提案】 |
 | `OceanFoam` | 浪花 | 0～1 | 連續 | 0～1 | 0.2【提案】 | ✓ | ✓ | 【提案】 |
 | `OceanDeepR` | 深水顏色 R | 線性 | 連續 | 0～1 | 0.0123 |  | ✓ | 網頁 Water waterColor #1d5682 的線性值（WorldView.ts） |
 | `OceanDeepG` | 深水顏色 G | 線性 | 連續 | 0～1 | 0.0931 |  | ✓ | 同上 |
@@ -327,13 +394,23 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `OceanGridFineKm` | 細格線間距 | km | 連續 | 0.1～10 | 1 |  | ✓ | 1 km |
 | `OceanGridCoarseKm` | 粗格線間距 | km | 連續 | 1～100 | 10 |  | ✓ | 10 km |
 | `OceanWebPreview` | 海面照網頁雲預覽器（黑海） | 開關 | 開關 | 0～1 | 0 |  | ✓ | 網頁 ?cloudview=1 的海是黑的、只有網格（CloudView.ts gridMat）：開＝海水散射、高光、白浪 0、表層不透明（Opacity 1），只剩網格 Emissive＋遠景薄霧＋大氣透視。和網頁預覽器並排比對用；預設關 |
+| `OceanV2` | 新海面（頻譜浪＋岸邊） | 開關 | 開關 | 0～1 | 1【提案】 |  | ✓ | 【提案】1＝新海面（三層 FFT 浪、白浪、岸邊碎浪、離岸轉藍）；0＝舊海面（和 r11 相同） |
+| `OceanV2Swell` | 湧浪佔比 | 0～1 | 連續 | 0～1 | 0.5【提案】 | ✓ | ✓ | 【提案】遠方傳來的長湧浪（波長＝最長波的波長）佔浪能的比例；其餘是本地風浪 |
+| `OceanV2FetchKm` | 風區長度 | km | 連續 | 1～1000 | 120【提案】 | ✓ | ✓ | 【提案】風吹過多遠的海面（JONSWAP）：越長，風浪越長 |
+| `OceanV2Whitecap` | 白浪 | 倍 | 連續 | 0～3 | 1【提案】 | ✓ | ✓ | 【提案】1＝物理覆蓋率（Monahan 1980，隨風速） |
+| `OceanV2Surf` | 岸邊碎浪高 | m | 連續 | 0～3 | 0.5【提案】 | ✓ | ✓ | 【提案】 |
+| `OceanV2ShoreFoam` | 岸邊泡沫 | 倍 | 連續 | 0～2 | 1【提案】 | ✓ | ✓ | 【提案】 |
+| `OceanV2ShallowM` | 離岸幾公尺開始轉藍 | m | 連續 | 0～2000 | 100 |  | ✓ | 導演 2026-12-23：岸邊是碧綠色，約離岸 100 m 開始轉向藍色海水 |
+| `OceanV2DeepM` | 離岸幾公尺完全深藍 | m | 連續 | 50～5000 | 700【提案】 |  | ✓ | 【提案】 |
+| `OceanV2CrestSSS` | 浪頭透光 | 倍 | 連續 | 0～4 | 1【提案】 | ✓ | ✓ | 【提案】逆光時浪峰薄處透出的碧綠光 |
+| `OceanV2MinRough` | 新海面最小粗糙度 |  | 連續 | 0～1 | 0.03【提案】 |  | ✓ | 【提案】新海面的粗糙度由物理算（Cox–Munk 扣掉看得到的浪），這是下限；舊海面的 OceanRoughness 不用 |
 
 #### 曝光與調色
 
 | 識別名（JSON／MPC） | 名稱 | 單位 | 種類 | 範圍 | 預設 | 天氣 | MPC | 網頁版對應 |
 |---|---|---|---|---|---|---|---|---|
 | `PostExposureMode` | 曝光模式 |  | 選項 | 0～2 | 2 |  |  | 0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h） |
-| `PostExposureBias` | 曝光補償 | EV | 連續 | -10～10 | 0 |  |  | 網頁 exp 另有雲曝光倍率；UE 預設 0 |
+| `PostExposureBias` | 曝光補償 | EV | 連續 | -10～10 | 0 | ✓ |  | 網頁 exp 另有雲曝光倍率；UE 預設 0 |
 | `PostEVMin` | 自動曝光最低 | EV100 | 連續 | -10～20 | -6【提案】 |  |  | 【提案】夜晚月光約 −2～−3 |
 | `PostEVMax` | 自動曝光最高 | EV100 | 連續 | -10～20 | 16【提案】 |  |  | 【提案】晴天正午約 15 |
 | `PostManualEV` | 固定曝光 | EV100 | 連續 | -10～20 | 14【提案】 |  |  | 【提案】 |
@@ -347,8 +424,8 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `PostLensFlare` | 鏡頭光暈強度 |  | 連續 | 0～8 | 0 |  |  | 網頁沒有鏡頭光暈 → 0（UE 預設 1） |
 | `PostLensFlareThreshold` | 鏡頭光暈門檻 |  | 連續 | 0～64 | 8 |  |  | UE 預設 8 |
 | `PostVignette` | 暗角 |  | 連續 | 0～1 | 0 |  |  | UE 自己的暗角：0（色調映射換成網頁的之後不作用；網頁的暗角在 PostWebLook） |
-| `PostSaturation` | 飽和度 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
-| `PostContrast` | 對比 | 倍 | 連續 | 0～2 | 1 |  |  | UE 預設 1 |
+| `PostSaturation` | 飽和度 | 倍 | 連續 | 0～2 | 1 | ✓ |  | UE 預設 1 |
+| `PostContrast` | 對比 | 倍 | 連續 | 0～2 | 1 | ✓ |  | UE 預設 1 |
 | `PostGamma` | Gamma |  | 連續 | 0.2～3 | 1 |  |  | UE 預設 1 |
 | `PostGain` | 增益 | 倍 | 連續 | 0～3 | 1 |  |  | UE 預設 1 |
 | `PostFilmGrain` | 底片顆粒 |  | 連續 | 0～1 | 0 |  |  | UE 預設 0 |

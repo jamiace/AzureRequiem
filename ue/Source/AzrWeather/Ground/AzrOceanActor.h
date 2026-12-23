@@ -5,15 +5,19 @@
 //        補回來，TSR 看到的速度只剩浪本身的動作，不會整片海面每 8 m 跳一次（未實測：UE 的速度通道是否走 Previous Frame Switch）
 //     2. 累加海面時間 OceanTimeSec（× OceanTimeScale；自動截圖可用 SetOceanTime 固定）
 //     3. 把面板的純量（OceanWaveHeightM…）打包成材質用的向量（OceanPackWave／OceanPackShape／OceanPackGrid），寫入網格原點 OceanGridOrigin、位移範圍 OceanDisplaceRangeM
+//     4. 新海面（總表 OceanV2＝1，ue/docs/ocean-v2-design.md）：換成 M_AzrOceanV2 的動態材質，每格算三層浪的增益、白浪門檻（AzrGroundCore OceanV2Compute），
+//        寫進 MPC OceanV2Pack*；找到參考島後把它的岸邊距離場貼圖交給材質（OceanShoreTex）、範圍寫進 OceanShoreBox。OceanV2＝0 換回舊材質（M_AzrOcean，和 r11 相同）
 //   未實測：整批還沒在 ROG 編譯過。
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "AzrGroundCore.h"
 #include "AzrOceanActor.generated.h"
 
 class UProceduralMeshComponent;
 class UMaterialInterface;
 class UMaterialParameterCollection;
+class UMaterialInstanceDynamic;
 
 UCLASS(meta = (DisplayName = "Azr 海面"))
 class AZRWEATHER_API AAzrOceanActor : public AActor
@@ -25,6 +29,10 @@ public:
 	/** 海面材質（空白 = /Game/AzrWeather/Materials/M_AzrOcean） */
 	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "材質"))
 	TObjectPtr<UMaterialInterface> OceanMaterial;
+
+	/** 新海面材質（空白 = /Game/AzrWeather/Materials/M_AzrOceanV2；找不到就一直用舊材質） */
+	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "新海面材質（OceanV2）"))
+	TObjectPtr<UMaterialInterface> OceanMaterialV2;
 
 	/** 天氣參數集（空白 = /Game/AzrWeather/MPC_AzrWeather） */
 	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "參數集 MPC"))
@@ -82,6 +90,19 @@ private:
 	float GetScalar(FName Name, float Fallback) const;
 	void SetScalar(FName Name, float Value) const;
 	void SetVector(FName Name, const FLinearColor& Value) const;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> MaterialV1;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> MaterialV2;
+	int32 AppliedV2 = -1;          // 目前用的是哪一個（-1＝還沒設）
+	bool bShoreBound = false;      // 岸邊距離場交給材質了沒
+	int32 ShoreRetry = 0;
+	FVector4 ShoreBox = FVector4(0, 0, 0, 0);
+	azr::ground::OceanV2Inputs V2LastIn;       // 上一次算增益的輸入（沒變就不重算）
+	azr::ground::OceanV2State V2LastSt;
+	bool bV2Have = false;
+	/** 依 OceanV2 換材質；找參考島的岸邊距離場；算三層浪的增益寫進 MPC */
+	void UpdateV2();
 	/** 這一格海面跳了多少（cm；沒跳＝0），給材質的 Previous Frame Switch */
 	FVector SnapDeltaCm = FVector::ZeroVector;
 };

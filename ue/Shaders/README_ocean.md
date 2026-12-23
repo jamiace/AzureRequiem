@@ -116,3 +116,11 @@ sh tools/ue/ground_run.sh <暫存資料夾>      # 在 repo 根目錄；用完�
 - 海面的 Single Layer Water 水體本身不能乘 m，只有表層（底色、反光、網格）乘到。
 未實測：兩個節點在 UE 5.9 能不能用、接腳名稱、亮度有沒有乘預曝光。
 
+
+## 海面 v2（2026-12-23）
+
+設計、出處與 ROG 測試計畫見 `ue/docs/ocean-v2-design.md`。摘要：
+- 總表 `OceanV2`（預設 1【提案】）切換 `M_AzrOceanV2`；設 0 用上面的舊海面，舊材質沒改。
+- 離線 FFT 三層循環浪（`tools/ue/ocean_v2_bake.py` → `D:/Azure_Unreal/ue_import/ocean_v2`，PNG 不進 repo）＋ JONSWAP 執行時強度＋Jacobian 白浪＋離岸距離場（翠綠 → 約 100 m（328 ft）起轉藍，700 m（2,297 ft）全藍【提案】）。
+- 著色器 `AzrOceanV2.ush`，CPU 測試 `ocean_v2_test.cpp`、`ocean_v2_shader_test.cpp`（`ground_run.sh` 會跑）。
+- UE 5.9 全部未實測。

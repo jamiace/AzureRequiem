@@ -1,6 +1,10 @@
 // 見 AzrOceanActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrOceanActor.h"
 #include "AzrGroundCore.h"
+#include "AzrIslandActor.h"
+#include "EngineUtils.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -16,6 +20,12 @@ namespace
 {
 	const TCHAR* DefaultOceanMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrOcean.M_AzrOcean");
 	const TCHAR* DefaultMPC = TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather");
+	const TCHAR* DefaultOceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2.M_AzrOceanV2");
+	// 新海面（OceanV2）的 MPC 名稱
+	const FName NV2(TEXT("OceanV2")), NV2Swell(TEXT("OceanV2Swell")), NV2Fetch(TEXT("OceanV2FetchKm")), NV2Cap(TEXT("OceanV2Whitecap")), NV2Surf(TEXT("OceanV2Surf")),
+		NV2ShoreFoam(TEXT("OceanV2ShoreFoam")), NV2Shallow(TEXT("OceanV2ShallowM")), NV2Deep(TEXT("OceanV2DeepM")), NV2Sss(TEXT("OceanV2CrestSSS")), NV2MinRough(TEXT("OceanV2MinRough")),
+		NV2PackGain(TEXT("OceanV2PackGain")), NV2PackFoam(TEXT("OceanV2PackFoam")), NV2PackShore(TEXT("OceanV2PackShore")), NV2PackMisc(TEXT("OceanV2PackMisc")),
+		NShoreBox(TEXT("OceanShoreBox")), NShoreTex(TEXT("OceanShoreTex"));
 	// MPC 名稱（先建好 FName，不每格查名稱表）
 	const FName NWaveHeight(TEXT("OceanWaveHeightM")), NWaveLength(TEXT("OceanWaveLengthM")), NWaveDir(TEXT("OceanWaveDir")),
 		NWind(TEXT("CloudWindSpeedMS")), NChop(TEXT("OceanChoppiness")), NNormalK(TEXT("OceanNormalStrength")), NRough(TEXT("OceanRoughness")),
@@ -77,6 +87,12 @@ void AAzrOceanActor::RebuildOcean()
 		UE_LOG(LogAzrOcean, Warning, TEXT("找不到海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質"), DefaultOceanMaterial);
 		Mat = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
+	MaterialV1 = Mat;
+	UMaterialInterface* Mat2 = OceanMaterialV2;
+	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
+	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
+	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
+	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1;
 	Mesh->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：每軸 %d 條格線、%d 頂點、%d 三角形"), M.nx, NV, Idx.Num() / 3);
 }
@@ -98,6 +114,56 @@ void AAzrOceanActor::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	FollowCamera();
 	PushParams(DeltaSeconds);
+	UpdateV2();
+}
+
+void AAzrOceanActor::UpdateV2()
+{
+	if (!WeatherMPC) return;
+	// 1. 換材質（兩個材質讀取時都載入了；換的那一格只換指標）
+	const int32 Want = (GetScalar(NV2, 1.f) > 0.5f && MaterialV2) ? 1 : 0;
+	if (Want != AppliedV2)
+	{
+		Mesh->SetMaterial(0, Want ? static_cast<UMaterialInterface*>(MaterialV2) : static_cast<UMaterialInterface*>(MaterialV1));
+		AppliedV2 = Want;
+	}
+	// 2. 參考島的岸邊距離場（島在自己的 BeginPlay 建；先後順序不一定，沒找到就每 30 格再找一次）
+	if (MaterialV2 && !bShoreBound && (ShoreRetry++ % 30) == 0)
+	{
+		for (TActorIterator<AAzrIslandActor> It(GetWorld()); It; ++It)
+		{
+			if (UTexture2D* Tex = It->GetShoreTexture())
+			{
+				MaterialV2->SetTextureParameterValue(NShoreTex, Tex);
+				ShoreBox = It->GetShoreBoxCm();
+				bShoreBound = true;
+				UE_LOG(LogAzrOcean, Log, TEXT("新海面：用 %s 的岸邊距離場"), *It->GetName());
+				break;
+			}
+		}
+	}
+	SetVector(NShoreBox, bShoreBound ? FLinearColor(float(ShoreBox.X), float(ShoreBox.Y), float(ShoreBox.Z), 1.f) : FLinearColor(0.f, 0.f, 0.f, 0.f));
+	if (!Want) return;
+	// 3. 三層浪的增益、尖銳度、白浪門檻（AzrGroundCore OceanV2Compute；輸入沒變就不重算）
+	azr::ground::OceanV2Inputs In;
+	In.hs = GetScalar(NWaveHeight, 1.f);
+	In.swellLambda = GetScalar(NWaveLength, 263.f);
+	In.swellFrac = GetScalar(NV2Swell, 0.5f);
+	In.cloudWind = GetScalar(NWind, 10.29f);
+	In.fetchKm = GetScalar(NV2Fetch, 120.f);
+	In.chop = GetScalar(NChop, 0.6f);
+	In.whitecapK = GetScalar(NV2Cap, 1.f);
+	const azr::ground::OceanV2Inputs& L = V2LastIn;
+	if (!bV2Have || In.hs != L.hs || In.swellLambda != L.swellLambda || In.swellFrac != L.swellFrac || In.cloudWind != L.cloudWind ||
+		In.fetchKm != L.fetchKm || In.chop != L.chop || In.whitecapK != L.whitecapK)
+	{
+		V2LastSt = azr::ground::OceanV2Compute(In); V2LastIn = In; bV2Have = true;
+	}
+	const azr::ground::OceanV2State& St = V2LastSt;
+	SetVector(NV2PackGain, FLinearColor(float(St.gain[0]), float(St.gain[1]), float(St.gain[2]), float(St.chopEff)));
+	SetVector(NV2PackFoam, FLinearColor(float(St.jThresh), float(St.jSigma), float(St.coverage), GetScalar(NV2ShoreFoam, 1.f)));
+	SetVector(NV2PackShore, FLinearColor(GetScalar(NV2Surf, 0.5f), GetScalar(NV2Shallow, 100.f), GetScalar(NV2Deep, 700.f), GetScalar(NV2Sss, 1.f)));
+	SetVector(NV2PackMisc, FLinearColor(float(St.u10), GetScalar(NV2MinRough, 0.03f), StepM, GetScalar(NNormalK, 1.f)));
 }
 
 float AAzrOceanActor::GetScalar(FName Name, float Fallback) const

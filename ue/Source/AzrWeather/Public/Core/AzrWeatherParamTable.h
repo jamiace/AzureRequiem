@@ -238,6 +238,17 @@
   X(OceanGridFineKm, Ocean, Float, FM, 0.1, 10, 1, 0.1,       "細格線間距", "km", "1 km") \
   X(OceanGridCoarseKm, Ocean, Float, FM, 1, 100, 10, 1,       "粗格線間距", "km", "10 km") \
   X(OceanWebPreview, Ocean, Bool,  FM, 0, 1, 0, 1,            "海面照網頁雲預覽器（黑海）", "開關", "網頁 ?cloudview=1 的海是黑的、只有網格（CloudView.ts gridMat）：開＝海水散射、高光、白浪 0、表層不透明（Opacity 1），只剩網格 Emissive＋遠景薄霧＋大氣透視。和網頁預覽器並排比對用；預設關") \
+  /* 新海面 OceanV2（ue/docs/ocean-v2-design.md；M_AzrOceanV2、ue/Shaders/AzrOceanV2.ush）。浪高、湧浪波長、浪的方向、尖銳度沿用上面的 OceanWaveHeightM／OceanWaveLengthM／OceanWaveDir／OceanChoppiness */ \
+  X(OceanV2,         Ocean, Bool,  FM|FP, 0, 1, 1, 1,         "新海面（頻譜浪＋岸邊）", "開關", "【提案】1＝新海面（三層 FFT 浪、白浪、岸邊碎浪、離岸轉藍）；0＝舊海面（和 r11 相同）") \
+  X(OceanV2Swell,    Ocean, Float, FW|FM|FP, 0, 1, 0.5, 0.01, "湧浪佔比", "0～1", "【提案】遠方傳來的長湧浪（波長＝最長波的波長）佔浪能的比例；其餘是本地風浪") \
+  X(OceanV2FetchKm,  Ocean, Float, FW|FM|FP, 1, 1000, 120, 1, "風區長度", "km", "【提案】風吹過多遠的海面（JONSWAP）：越長，風浪越長") \
+  X(OceanV2Whitecap, Ocean, Float, FW|FM|FP, 0, 3, 1, 0.01,   "白浪", "倍", "【提案】1＝物理覆蓋率（Monahan 1980，隨風速）") \
+  X(OceanV2Surf,     Ocean, Float, FW|FM|FP, 0, 3, 0.5, 0.01, "岸邊碎浪高", "m", "【提案】") \
+  X(OceanV2ShoreFoam, Ocean, Float, FW|FM|FP, 0, 2, 1, 0.01,  "岸邊泡沫", "倍", "【提案】") \
+  X(OceanV2ShallowM, Ocean, Float, FM, 0, 2000, 100, 10,      "離岸幾公尺開始轉藍", "m", "導演 2026-12-23：岸邊是碧綠色，約離岸 100 m 開始轉向藍色海水") \
+  X(OceanV2DeepM,    Ocean, Float, FM|FP, 50, 5000, 700, 10,  "離岸幾公尺完全深藍", "m", "【提案】") \
+  X(OceanV2CrestSSS, Ocean, Float, FW|FM|FP, 0, 4, 1, 0.01,   "浪頭透光", "倍", "【提案】逆光時浪峰薄處透出的碧綠光") \
+  X(OceanV2MinRough, Ocean, Float, FM|FP, 0, 1, 0.03, 0.001,  "新海面最小粗糙度", "", "【提案】新海面的粗糙度由物理算（Cox–Munk 扣掉看得到的浪），這是下限；舊海面的 OceanRoughness 不用") \
   /* ---------------- 曝光與調色（UE Post Process Volume） ---------------- */ \
   X(PostExposureMode, Post, Enum,  0, 0, 2, 2, 1,             "曝光模式", "", "0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h）") \
   X(PostExposureBias, Post, Float, FW, -10, 10, 0, 0.05,       "曝光補償", "EV", "網頁 exp 另有雲曝光倍率；UE 預設 0") \

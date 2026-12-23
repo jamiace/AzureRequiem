@@ -1117,6 +1117,11 @@ void AAzrWeatherDirector::PushMPC()
 		static const FName NameScat(TEXT("OceanScattering")), NameAbs(TEXT("OceanAbsorption"));
 		SetVec(NameScat, FMath::Lerp(FLinearColor(0.00004f, 0.000164f, 0.000316f, 0.f), FLinearColor(0.00007f, 0.00085f, 0.00080f, 1.f), Tq));
 		SetVec(NameAbs, FMath::Lerp(FLinearColor(0.0033f, 0.0016f, 0.0011f, 0.f), FLinearColor(0.0042f, 0.00085f, 0.00105f, 0.f), Tq));
+		// 新海面（M_AzrOceanV2）：上面那組＝岸邊（導演 12-23：「離岸邊近的，是目前這種翠綠色」），這組＝外海深藍（約離岸 100 m 起漸漸換過去，
+		//   OceanV2ShallowM／OceanV2DeepM）。深藍用原本網頁海色 #1d5682 反推的那組（OceanRealTint 0）【提案】
+		static const FName NameScatDeep(TEXT("OceanScatteringDeep")), NameAbsDeep(TEXT("OceanAbsorptionDeep"));
+		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.000164f, 0.000316f, 0.f));
+		SetVec(NameAbsDeep, FLinearColor(0.0033f, 0.0016f, 0.0011f, 0.f));
 	}
 	// 雲受的天光（網頁 three-atmosphere 的照度表，高度 0～24 km 每 4 km 一格；材質依每一步的高度內插，見 AzrCloud.ush AzrCloud_SkyERow）
 	//   不乘 sunK：網頁 sunK 只乘場景日光，天空與雲的天光不受影響

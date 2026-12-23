@@ -5,6 +5,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
@@ -182,6 +183,7 @@ bool AAzrIslandActor::RebuildIsland()
 	}
 	UpdateLods(true);
 	IslandHalfM = M.halfM;
+	BuildShoreTexture();
 	PlantGroves();
 	UpdateLook();
 	const azr::ground::IslandInfo& I = azr::ground::D01Islands()[size_t(M.island)];
@@ -190,6 +192,36 @@ bool AAzrIslandActor::RebuildIsland()
 		(unsigned long long)Verts, (unsigned long long)Tris, FPlatformTime::Seconds() - T0);
 	UE_LOG(LogAzrIsland, Log, TEXT("%s"), *BuildReport);
 	return true;
+}
+
+void AAzrIslandActor::BuildShoreTexture()
+{
+	// 新海面（OceanV2）的岸邊距離場：讀取時建一次（純 C++，1024² 約幾十毫秒，未實測），遊戲中不再建
+	ShoreTexture = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0);
+	if (!Heights.IsValid() || BuiltIsland < 0) return;
+	azr::ground::ShoreParams SP; SP.res = FMath::Clamp(ShoreFieldRes, 64, 4096);
+	// 島沒有放在網頁位置時（bUseWebWorldPosition 關），整張距離場跟著演員平移（不支援旋轉、縮放）
+	const azr::ground::IslandInfo& I = azr::ground::D01Islands()[size_t(BuiltIsland)];
+	const FVector WebCm(-I.z * azr::ground::kMToCm, I.x * azr::ground::kMToCm, 0.0);
+	const FVector Off = bUseWebWorldPosition ? FVector::ZeroVector : GetActorLocation() - WebCm;
+	const azr::ground::ShoreField F = azr::ground::BuildShoreField(*Heights, BuiltIsland, SampleOnly, SP, Off.X, Off.Y);
+	if (F.n <= 0) return;
+	UTexture2D* T = UTexture2D::CreateTransient(F.n, F.n, PF_FloatRGBA, TEXT("AzrShoreField"));
+	if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出岸邊距離場貼圖：新海面沒有岸邊效果")); return; }
+	T->SRGB = false;
+	T->Filter = TF_Bilinear;
+	T->AddressX = TA_Clamp; T->AddressY = TA_Clamp;
+	T->CompressionSettings = TC_HDR;
+	T->NeverStream = true;
+	FTexture2DMipMap& Mip = T->GetPlatformData()->Mips[0];
+	FFloat16Color* Px = static_cast<FFloat16Color*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	for (int32 k = 0; k < F.n * F.n; k++)      // 第 k 格 = (i = k % n 沿 UE X ＝ 貼圖 u, j = k / n 沿 UE Y ＝ 貼圖 v)
+		Px[k] = FFloat16Color(FLinearColor(F.rgba[size_t(k) * 4], F.rgba[size_t(k) * 4 + 1], F.rgba[size_t(k) * 4 + 2], F.rgba[size_t(k) * 4 + 3]));
+	Mip.BulkData.Unlock();
+	T->UpdateResource();
+	ShoreTexture = T;
+	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m"), F.n, F.n, F.sizeCm / 100.0 / F.n);
 }
 
 void AAzrIslandActor::UpdateLook()

@@ -1,0 +1,71 @@
+// ue/Shaders/AzrOceanV2.ush 的 CPU 測試用替身：在 ground_hlsl_shim.h 之外補上 Texture3D／Texture2D／SamplerState 與幾個內建函式。
+//   Texture3D：每一層 mip 用 2×2×2 平均建好；SampleLevel＝三軸線性內插、重複（wrap），mip 之間再線性內插（和 GPU 的三線性過濾同一個意思）。
+//   Texture2D：只有第 0 層、雙線性、夾邊（clamp）。不是真的 GPU：HLSL 專屬的錯誤要到 ROG 才看得到。
+#pragma once
+#include "ground_hlsl_shim.h"
+#include <cmath>
+#include <vector>
+using std::log2;
+inline float2 lerp(float2 a, float2 b, float t) { return float2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t); }
+inline float4 operator*(float4 a, float b) { return float4(a.x * b, a.y * b, a.z * b, a.w * b); }
+inline float4 operator+(float4 a, float4 b) { return float4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w); }
+
+struct SamplerState {};
+
+struct Texture3D {
+  struct Level { int nx = 0, ny = 0, nz = 0; std::vector<float4> v; };
+  std::vector<Level> lv;
+  /** 第 0 層：v[(z*ny + y)*nx + x]；建好 mip */
+  void Init(int nx, int ny, int nz, const std::vector<float4>& v0) {
+    lv.clear(); lv.push_back(Level{nx, ny, nz, v0});
+    while (lv.back().nx > 1 || lv.back().ny > 1 || lv.back().nz > 1) {
+      const Level& a = lv.back(); Level b;
+      b.nx = std::max(1, a.nx / 2); b.ny = std::max(1, a.ny / 2); b.nz = std::max(1, a.nz / 2);
+      b.v.resize(size_t(b.nx) * b.ny * b.nz);
+      for (int z = 0; z < b.nz; z++) for (int y = 0; y < b.ny; y++) for (int x = 0; x < b.nx; x++) {
+        float4 s; int n = 0;
+        for (int dz = 0; dz < (a.nz > 1 ? 2 : 1); dz++) for (int dy = 0; dy < (a.ny > 1 ? 2 : 1); dy++) for (int dx = 0; dx < (a.nx > 1 ? 2 : 1); dx++) {
+          s = s + a.v[(size_t(z * (a.nz > 1 ? 2 : 1) + dz) * a.ny + size_t(y * (a.ny > 1 ? 2 : 1) + dy)) * a.nx + size_t(x * (a.nx > 1 ? 2 : 1) + dx)]; n++;
+        }
+        b.v[(size_t(z) * b.ny + y) * b.nx + x] = s * (1.f / n);
+      }
+      lv.push_back(std::move(b));
+    }
+  }
+  float4 At(const Level& L, int x, int y, int z) const {
+    x = ((x % L.nx) + L.nx) % L.nx; y = ((y % L.ny) + L.ny) % L.ny; z = ((z % L.nz) + L.nz) % L.nz;
+    return L.v[(size_t(z) * L.ny + y) * L.nx + x];
+  }
+  float4 Tri(const Level& L, float3 q) const {
+    const float fx = q.x * L.nx - 0.5f, fy = q.y * L.ny - 0.5f, fz = q.z * L.nz - 0.5f;
+    const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy)), z0 = int(std::floor(fz));
+    const float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+    float4 r;
+    for (int c = 0; c < 8; c++) {
+      const int dx = c & 1, dy = (c >> 1) & 1, dz = (c >> 2) & 1;
+      const float w = (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty) * (dz ? tz : 1 - tz);
+      r = r + At(L, x0 + dx, y0 + dy, z0 + dz) * w;
+    }
+    return r;
+  }
+  float4 SampleLevel(SamplerState, float3 q, float lod) const {
+    lod = std::max(0.f, std::min(float(lv.size() - 1), lod));
+    const int l0 = int(std::floor(lod)); const int l1 = std::min(int(lv.size()) - 1, l0 + 1); const float t = lod - l0;
+    const float4 a = Tri(lv[size_t(l0)], q);
+    if (t <= 0 || l1 == l0) return a;
+    const float4 b = Tri(lv[size_t(l1)], q);
+    return a * (1 - t) + b * t;
+  }
+};
+
+struct Texture2D {
+  int n = 0; std::vector<float4> v;      // v[j*n + i]：i 沿 u、j 沿 v
+  float4 SampleLevel(SamplerState, float2 uv, float) const {
+    if (n == 0) return float4(0, 0, 0, 0);
+    const float fx = uv.x * n - 0.5f, fy = uv.y * n - 0.5f;
+    const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
+    const float tx = fx - x0, ty = fy - y0;
+    auto at = [&](int x, int y) { x = std::min(n - 1, std::max(0, x)); y = std::min(n - 1, std::max(0, y)); return v[size_t(y) * n + x]; };
+    return (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+  }
+};
