@@ -82,7 +82,9 @@ double LowSun(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath:
 double RealMie(const azrw::Params& A, double ElDeg) { return FMath::Max(A[P::SkyRealMie], 0.05 * LowSun(A, ElDeg)); }
 /** 雨幕要從雲底一路取樣到海面，成本是其他天氣的好幾倍：有雨時步數乘 0.7（同一畫面 40／16／8 倍取樣並排看不出差別） */
 double RealRainK(const azrw::Params& A) { return RealLook(A) && A[P::WeatherRain] > 0.0 ? 0.7 : 1.0; }
-double AerialScaleUE(const azrw::Params& A) { return RealLook(A) ? A[P::SkyRealAerial] : A.I(P::SkyAerialMode) == 1 ? 1.0 : A[P::SkyAerial] * kWebAerialToUE; }
+/** 寫實外觀：太陽低時空氣裡的散射光會整片蓋掉雲的明暗（太陽旁的雲一片平黃）→ 倍率跟著太陽高度收（35° 以上照設定、4° 以下剩 0.15 倍）【提案】 */
+double RealAerialK(double ElDeg) { const double T = FMath::Clamp((ElDeg - 4.0) / 31.0, 0.0, 1.0); return FMath::RoundToDouble((0.15 + 0.85 * T * T * (3.0 - 2.0 * T)) * 64.0) / 64.0; }
+double AerialScaleUE(const azrw::Params& A, double ElDeg = 90.0) { return RealLook(A) ? A[P::SkyRealAerial] * RealAerialK(ElDeg) : A.I(P::SkyAerialMode) == 1 ? 1.0 : A[P::SkyAerial] * kWebAerialToUE; }
 /** 雲材質的大氣透視補足（模式 B）：遠點距離倍率 K＝1/s；不補時 0（AzrCloud.ush AzrCloud_UE_AerialSeg） */
 double CloudAerialK(const azrw::Params& A) { return RealLook(A) ? 0.0 : A.I(P::SkyAerialMode) == 2 ? 1.0 / FMath::Max(AerialScaleUE(A), 1e-3) : 0.0; }
 /** 霧照網頁算時 UE 大氣的米氏固定在網頁值（1）；關掉時 ×haze/0.4（和 ApplyToScene 的大氣那段相同） */
@@ -473,6 +475,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const FRotator R(Pitch, Yaw, 0.0);
 		if (bForce || R != LastSunRot) { SunLight->SetWorldRotation(R); LastSunRot = R; }
 		// 寫實外觀：太陽貼近海平線時，大氣把日光濾得只剩深紅；補綠、藍（最多 2.6、3.6 倍）讓晚霞是橘粉色【提案】
+		if (const double AeK = AerialScaleUE(A, SunState.elevationDeg); SkyComp && RealLook(A) && AeK != LastRealAerial) { LastRealAerial = AeK; SkyComp->SetAerialPespectiveViewDistanceScale(F(AeK)); }
 		const double Low = LowSun(A, SunState.elevationDeg), LowQ = FMath::RoundToDouble(Low * 64.0) / 64.0;
 		if (LowQ != LastLowSun)
 		{
@@ -632,7 +635,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SkyComp->SetOtherAbsorptionScale(F(A[P::SkyOzone]));
 		SkyComp->SetAtmosphereHeight(F(A[P::SkyAtmosphereHeight]));
 		SkyComp->SetMultiScatteringFactor(F(A[P::SkyMultiScatter]));
-		SkyComp->SetAerialPespectiveViewDistanceScale(F(AerialScaleUE(A)));      // UE 的函式名就是拼成 Pespective；模式見 SkyAerialMode
+		SkyComp->SetAerialPespectiveViewDistanceScale(F(AerialScaleUE(A, SunState.elevationDeg)));      // UE 的函式名就是拼成 Pespective；模式見 SkyAerialMode
 		SkyComp->SetHeightFogContribution(F(A[P::SkyHeightFogContribution]));
 		// 網頁 three-atmosphere ground_albedo 0.1（UE 預設約 0.4）；FColor 是 sRGB
 		const float Ga = F(A[P::SkyGroundAlbedo]);
@@ -1029,7 +1032,7 @@ void AAzrWeatherDirector::PushMPC()
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
 	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, azrw::CloudTraceKm(A, bCloudTraceHigh),
-	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A), A[P::SkyAerial] * kWebAerialToUE,
+	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A, SunState.elevationDeg), A[P::SkyAerial] * kWebAerialToUE,
 	                          NightN, NightToLum, A[P::TimeHour] * UE_DOUBLE_PI / 12.0,
 	                          A[P::SkyNightStars] * azrw::WebTwilight(SunState.elevationDeg, -3.0, -8.0),
 	                          A[P::SkyNightGalaxy] * azrw::WebTwilight(SunState.elevationDeg, -12.0, -18.0),
