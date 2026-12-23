@@ -352,13 +352,16 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	AzrV2Shore S = AzrV2_Shore(ST, SS, P0Cm.xy, Box);
 	float3 grp = AzrV2_Group(P), gst = AzrV2_Gust(P);
 	float g0 = AZR_V2_LONG * Gain.x * AzrV2_DepthAtt(0, S.depth), g1 = Gain.y * AzrV2_DepthAtt(1, S.depth), g2 = Gain.z * AzrV2_DepthAtt(2, S.depth);
+	float hiCam = smoothstep(800.0, 2500.0, -CamRelCm.z * 0.01);      // 鏡頭離海面多高：0＝低空（照舊）、1＝高空【提案】
 	AzrV2Acc A = AzrV2_Zero();
 	A = AzrV2_Cascade(A, A0, A0S, B0, B0S, 0, P, K, W.z, T, FootM, g0, grp, true);
+	float hiFade = 1.0 - 0.6 * hiCam * smoothstep(12.0, 40.0, FootM);
+	A.s *= hiFade;      // 高空看遠處：兩份長浪交叉會變成一圈圈指紋，淡掉只留大片濃淡【提案】
 	float2 s0 = A.s;
 	float r0 = A.res;
 	A = AzrV2_Cascade(A, A1, A1S, B1, B1S, 1, P, K, W.z, T, FootM, g1, gst, true);
 	// 從高處看，一格 199 m 的中浪最容易露出重複：像素變大就先收小坡度，少掉的算進粗糙度（換成湧浪和陣風起伏）【提案】
-	float kf = 1.0 - 0.65 * smoothstep(1.5, 8.0, FootM);
+	float kf = (1.0 - 0.65 * smoothstep(1.5, 8.0, FootM)) * (1.0 - hiCam);
 	A.s = s0 + (A.s - s0) * kf;
 	A.res = r0 + (A.res - r0) * kf * kf;
 	float2 big = A.s + 2.5 * s0;      // 大浪、中浪的坡度（浪面明暗用，不含小波紋）
@@ -369,7 +372,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float J = m11 * m22 - m12 * m12, Jc = max(J, 0.1);
 	float4 sf = AzrV2_Surf(P, S, T, Sh.x);
 	float swA = AZR_V2_SWELL * W.x * AzrV2_DepthAtt(0, S.depth);
-	float4 sw = AzrV2_Swell(K, T, W.z, swA, FootM);
+	float4 sw = AzrV2_Swell(K, T, W.z, swA * (1.0 - hiCam), FootM);
+	sw.w *= 1.0 - hiCam;      // 浪峰亮度不跟著浪高縮放，要另外收：高空看，六列彎彎的湧浪會畫成一圈圈指紋（逐項歸零查到）
 	// 碎浪和長湧浪只有高度、沒有水平位移，但表面被貼圖那幾層水平推過：它們的坡度也要一起經過 M⁻¹
 	float2 st = A.s + sf.y * S.dir + float2(sw.y, sw.z);
 	float2 grad = float2((m22 * st.x - m12 * st.y) / Jc, (m11 * st.y - m12 * st.x) / Jc);
@@ -378,13 +382,17 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float2 toCam = -CamRelCm.xy * 0.01;
 	float dc = max(length(toCam), 1.0), sinC = saturate(-CamRelCm.z * 0.01 / dc);
 	float sig = sqrt(0.003 + 0.00512 * max(Mi.x, 0.0));
+	// 岸邊往下看：浪坡收小、天空倒影糊開，不然一片片淡色碎紋；外海照舊【提案】
+	float dcam = length(CamRelCm) * 0.01;
+	float inSh = S.on * (1.0 - smoothstep(1800.0, 2800.0, S.dist)) * smoothstep(0.06, 0.25, saturate(-CamRelCm.z * 0.01 / max(dcam, 1.0))) * (1.0 - smoothstep(900.0, 3000.0, dcam));
+	grad *= 1.0 - 0.40 * inSh;
 	O.NormalIsl = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc);
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 粗糙度：Cox–Munk 總斜率變異數扣掉看得到的浪（含碎浪的一點），剩下的＝像素裡看不到的細浪
 	float total = 0.003 + 0.00512 * max(Mi.x, 0.0);
 	float unres = max(total - A.res, 2.5e-4);
-	O.Rough = max(sqrt(sqrt(unres)), Mi.y);
+	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh);      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
 	// 白浪（Jacobian）＋ 0.7 秒前的 J（泡沫留在浪峰經過的地方）
 	float sigJ = max(Fm.y, 1e-4);
 	float fw = saturate((Fm.x - J) / (0.6 * sigJ));
@@ -408,7 +416,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	O.Abs = lerp(AbsSh, AbsDp, O.Deep);
 	// 浪頭透光（Atlas 的近似）：太陽在浪背後、浪峰越高越亮
 	float sigH = sqrt(g0 * g0 * grp.x * grp.x + g1 * g1 + g2 * g2) + 1e-3;
-	O.Crest = clamp((A.h + sf.x) / (2.0 * sigH), -1.0, 1.0);
+	O.Crest = clamp((A.h + sf.x) / (2.0 * sigH), -1.0, 1.0) * hiFade;
 	float3 L3 = normalize(float3(SunDir.x, SunDir.y, SunDir.z));
 	float3 V = normalize(float3(-CamRelCm.x, -CamRelCm.y, -CamRelCm.z));
 	// 浪面明暗：朝鏡頭、朝太陽的浪面看進水裡，亮；背面暗。浪峰薄，透出多一點光。只改同一個海色的濃淡，不換色【提案】
@@ -418,17 +426,19 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float nearK = smoothstep(300.0, 2500.0, length(CamRelCm) * 0.01);
 	float2 fs = A.s;
 	float2 sg = float2(sw.y, sw.z);
-	float2 fg = lerp(0.10 * big + 0.28 * fs + 2.0 * sg, big + 1.1 * sg, nearK);
+	float steepV = inSh * (1.0 - nearK);      // 近處往下看：湧浪的明暗收小，不然一塊塊深色像水底的髒污【提案】
+	float2 fg = lerp(0.10 * big + 0.28 * fs + 2.0 * (1.0 - 0.75 * steepV) * sg, big + 1.1 * sg, nearK);
 	float face = -dot(fg, 0.75 * vh + 0.45 * sh) * AZR_V2_FACE * lerp(0.7, 1.0, nearK);
 	face = 1.3 * face / (1.0 + abs(face));
-	float lift = 1.08 * exp((0.55 * face + 0.25 * O.Crest + 0.22 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
+	float lift = 1.08 * exp((0.55 * face + 0.25 * O.Crest + 0.22 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep) * (1.0 - 0.5 * steepV));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
 	O.Scat *= lift;
-	O.Scat *= lerp(float3(0.40, 0.28, 0.55), float3(1.0, 1.0, 1.0), smoothstep(3.0, 22.0, SunDir.w));      // 太陽低時水裡透出來的光收小、偏藍：不然暖光一照整片墨綠【提案】
+	O.Scat = O.Scat * lerp(float3(0.55, 0.30, 1.30), float3(1.0, 1.0, 1.0), smoothstep(3.0, 22.0, SunDir.w));      // 太陽低時水裡透出來的光收小、偏藍：不然暖光一照整片墨綠【提案】
 	float back = pow(saturate(dot(L3, -V)), 4.0) * pow(0.5 - 0.5 * dot(L3, O.Normal), 3.0);
 	float front = 0.04 * pow(saturate(dot(V, O.Normal)), 2.0);
 	float sinE = max(sin(radians(SunDir.w)), 0.0);
 	float3 sunN = SunE / max(sinE, 0.08) * smoothstep(-2.0, 3.0, SunDir.w);       // 垂直於陽光的照度
 	float3 col = lerp(float3(0.10, 0.45, 0.38), float3(0.04, 0.22, 0.34), O.Deep);
+	col = lerp(float3(0.035, 0.05, 0.10), col, smoothstep(3.0, 20.0, SunDir.w));      // 夕陽透過浪頭：暖色，不是墨綠【提案】
 	O.Sss = sunN * (1.0 / AZR_TWO_PI) * col * max(max(O.Crest, 0.8 * sw.w), 0.0) * (back * 6.0 + front) * Sh.w * (1.0 - O.Foam);
 	return O;
 }
