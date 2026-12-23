@@ -339,7 +339,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float3 q = float3(m.xy - windM, m.z - P.EvolutionM);
 		float mip = max(0.0, log2(distM / 25000.0 + 1e-3));
 		float4 n = Shape.SampleLevel(SS, q / 6400.0, mip);
-		A.Billow *= lerp(1.0, lerp(0.6, 1.3, smoothstep(0.36, 0.64, n.r)), above);
+		A.Billow *= lerp(1.0, lerp(0.8, 1.6, smoothstep(0.36, 0.64, n.r)), above);
 		float up = strat ? smoothstep(0.08, 0.5, h) : lerp(smoothstep(0.08, 0.5, h), 1.0, A.UnderRough);                      // 雲底較平順，往上才有花椰菜
 		torn = strat ? 0.0 : A.Torn * smoothstep(0.34, 0.62, n.r);      // 一段一段的雲邊被風撕成薄絮，其他段維持花椰菜
 		// 泡泡的挖深＝倍率 × 大小 × F1 距離（泡泡中心不挖、溝最深）
@@ -376,7 +376,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 						bub += (11.0 * f.r + 6.0 * f.g + 3.0 * f.b) * saturate(2.0 - distM / 4500.0);
 						wisp += 22.0 * f.a * saturate(2.0 - distM / 4500.0);
 					}
-					s -= k * A.Fine * (1.0 - 0.4 * above * saturate(distM / 9000.0)) * edge * fade * lerp(wisp, bub, up * (1.0 - torn)) * (1.0 + 0.8 * torn);
+					s -= k * A.Fine * (1.0 + 0.25 * above) * (1.0 - 0.4 * above * saturate(distM / 9000.0)) * edge * fade * lerp(wisp, bub, up * (1.0 - torn)) * (1.0 + 0.8 * torn);
 				}
 			}
 		}
@@ -387,10 +387,12 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		}
 		if (s <= 0.0) return O;
 		// 邊緣有實有虛：低頻雜訊決定哪裡硬、哪裡化開
-		float soft = lerp(paint ? A.SoftTopM * 1.8 : A.SoftBaseM, A.SoftTopM, up) * lerp(lerp(0.5, 1.1, above), 2.2, smoothstep(0.45, 0.8, n.r)) * (1.0 + 4.0 * torn) * lerp(1.0, 1.25, above) + (les ? lerp(distM * 0.0025, max(min(distM, 14000.0) * 0.006, distM * 0.0025), above) : distM * 0.008);      // 遠處的表面跟著像素變軟
+		float soft = lerp(paint ? A.SoftTopM * 1.8 : A.SoftBaseM, A.SoftTopM, up) * lerp(lerp(0.5, 0.6, above), lerp(2.2, 1.5, above), smoothstep(0.45, 0.8, n.r)) * (1.0 + 4.0 * torn) * lerp(1.0, 1.25, above) + (les ? lerp(distM * 0.0025, max(min(distM, 14000.0) * 0.0035, distM * 0.0025), above) : distM * 0.008);      // 遠處的表面跟著像素變軟
 		float d0 = saturate(s / soft);
 		O.Extinction = A.Dens * (strat ? 0.4 : 1.0) * d0 * d0 * (0.6 + 0.4 * h) * thick;
+		if (paint) O.Extinction *= lerp(1.0, smoothstep(0.10, 0.24, CD.y), above);      // 從上面看：太薄的一層化掉，不留一條條半透明的弧
 		inner = saturate(s / A.AmbDepthM);
+		cav = pow(cav, 1.0 + 1.6 * above);      // 從上面看多半是順光，靠凹縫的明暗才看得出一團一團
 		cav = lerp(cav, 1.0, 0.6 * inner);
 		cav = lerp(cav, 1.0, saturate(distM / 60000.0));
 	}
@@ -450,6 +452,14 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	}
 	if (P.MoonCol.z > 1e-6)
 		amb += cav * AzrCloud_WebMoonRadiance(P.MoonCol, CD.z > 2.5 ? 1.0 : AzrReal_MoonDepth(P, A, Map, MS, Vol, VS, m, windM, inner), dot(P.MoonDir, normalize(float3(RelCm.y, RelCm.x, RelCm.z))), distM);
+	// 日落：太陽旁邊的雲正對著光，會曝成一片平白 → 越靠近太陽收越多；高處的薄雲染上夕陽色，不是剪紙一樣的死白【提案】
+	float3 dk3 = float3(1.0, 1.0, 1.0);
+	if (A.Dusk > 0.0)
+	{
+		float ds = dot(normalize(float3(RelCm.y, RelCm.x, RelCm.z)), SunDir);
+		dk3 = lerp(dk3, lerp(0.7, 0.16, smoothstep(0.70, 0.985, ds)) * (CD.z > 1.5 ? float3(0.80, 0.52, 0.38) : float3(1.0, 0.84, 0.70)), saturate(A.Dusk));
+	}
+	amb *= dk3;
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5)
 	{
@@ -458,6 +468,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix);
 	}
 	O.AlbedoRGB *= lerp(shade, float3(1.0, 1.0, 1.0), A.Dusk);
+	O.AlbedoRGB *= dk3;
 	if (P.NightAmb.z > 1e-6)
 		O.Emissive += P.NightAmb * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
 	// 夜晚：遠處的雲慢慢融進地平線的夜空色（顏色＝夜空球地平線＝夜間環境光的 3.4 倍）

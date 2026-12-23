@@ -99,6 +99,7 @@ top = 600 * D3 + 720 * D2k * (.35 + .65 * D3) + 420 * D1k * (.4 + .6 * D2k) + 16
 bulk = np.clip((nd.gaussian_filter((d > 0).astype(np.float32), 1.3 * PX, mode="wrap") - .3) / .6, 0, 1); rim = .25 + .75 * (1 - np.exp(-np.maximum(d, 0) / 380))      # 中間鼓、邊緣薄
 tall = (170 + top * (.1 + 1.0 * bulk) * np.clip(env / 850, .45, 1.2)) * rim * (1 - .5 * np.clip(wv * inb, 0, 1))      # 右邊雲帶的後段壓低：從海面看才是一條斜帶，不是一堵牆
 tall = .75 * tall + (2100 * TW * (.65 + .35 * D1k) + 1000 * TW2 * (.35 + .65 * TW)) * np.clip((bulk - .25) / .45, 0, 1) * rim * (1 - np.clip(wv * inb, 0, 1))      # 高塔從低矮的雲盤裡冒出來（右邊主角雲帶不加）
+wide = nd.gaussian_filter(nd.maximum_filter(np.maximum(d, 0), int(1.2 * PX), mode="wrap"), .4 * PX, mode="wrap"); tall *= np.clip(wide / 1800, .3, 1)      # 窄的雲長不高：不然遠看是一座尖尖的雪山
 tall = 3600 * (1 - np.exp(-tall / 3600))
 front = wv * inb * np.exp(-(np.maximum(beh - .5, 0) / .9) ** 2)      # 右邊雲帶靠我們的那一面：維持原本畫的高度
 Tm = front * env + (1 - front) * tall
@@ -107,6 +108,7 @@ lump = unit(warp(fld(.35, 2.6, 1.7), .2 * w3, .2 * w4))
 fld(1.0, 7, 2.0)      # 只為了讓後面的亂數和之前相同（卷雲的樣子不變）
 gy_, gx_ = np.gradient(nd.gaussian_filter(thick, 1.5, mode="wrap") * 4000, 1000 / PX); steep = 1 / np.sqrt(1 + gx_ ** 2 + gy_ ** 2)      # 垂直距離換成到雲面的距離：陡的塔側面才吃得到細節，不會是光滑的布簾
 R = np.random.default_rng(seed + 100); d = d + (90 * fld(.2, 1.4, 1.6) + 40 * fld(.1, .4, 1.2)) * (1 - .6 * wv * inb) + 120 * (1 - wv)      # 雲邊參差（獨立的亂數，不影響其他圖）
+d = d - 450 * np.clip(1.5 - nd.maximum_filter(thick, int(.35 * PX), mode="wrap") * 4000 / 170, 0, 1) * (1 - wv * inb)      # 太薄的一層整個拿掉，不留一條薄薄的弧
 low = np.stack([np.clip(d / 6000 + .5, 0, 1), lump, thick, steep], -1)
 # 中層：一大片薄幕，裡面有波紋；卷雲：順風的細絲，繞著彎
 m = warp(fld(1.0, 34, 2.0, .6, 1.8), .8 * w2, .8 * w1); m = unit(m + .6 * fld(8, 60, 2.0))

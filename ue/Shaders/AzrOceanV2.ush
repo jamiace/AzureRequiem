@@ -423,6 +423,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	face = 1.3 * face / (1.0 + abs(face));
 	float lift = 1.08 * exp((0.55 * face + 0.25 * O.Crest + 0.22 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
 	O.Scat *= lift;
+	O.Scat *= lerp(float3(0.40, 0.28, 0.55), float3(1.0, 1.0, 1.0), smoothstep(3.0, 22.0, SunDir.w));      // 太陽低時水裡透出來的光收小、偏藍：不然暖光一照整片墨綠【提案】
 	float back = pow(saturate(dot(L3, -V)), 4.0) * pow(0.5 - 0.5 * dot(L3, O.Normal), 3.0);
 	float front = 0.04 * pow(saturate(dot(V, O.Normal)), 2.0);
 	float sinE = max(sin(radians(SunDir.w)), 0.0);
@@ -443,7 +444,7 @@ float AzrV2_ReflFar(float DistM) { return smoothstep(900.0, 3000.0, DistM); }
 /** 抖動用的粗糙度 */
 float AzrV2_ReflRough(float Rough, float DistM) { return Rough * lerp(0.42, AZR_V2_REFL_CALM, AzrV2_ReflFar(DistM)); }
 /** 交給引擎的最小粗糙度：近處的天空倒影糊一點，不是一片片平板【提案】 */
-float AzrV2_ReflMinRough(float DistM) { return 0.16 * (1.0 - AzrV2_ReflFar(DistM)); }
+float AzrV2_ReflMinRough(float DistM) { return 0.15 * (1.0 - AzrV2_ReflFar(DistM)); }
 /** 島倒影邊緣的半寬（仰角的正切）：近處寬；遠處隨粗糙度變寬【提案】 */
 float AzrV2_ReflWidth(float Rough, float DistM) { return lerp(0.09, 0.025 + 0.07 * Rough, AzrV2_ReflFar(DistM)); }
 /** 島倒影的顏色往水色靠（亮度不變、褐色變淡），近處再摻一點天光；遠處只動一點【提案】 */
@@ -452,6 +453,16 @@ float3 AzrV2_ReflTint(float3 C, float3 SkyL, float Deep, float DistM)
 	float far = AzrV2_ReflFar(DistM);
 	float3 water = lerp(float3(0.50, 1.15, 1.00), float3(0.42, 1.05, 1.95), Deep) * dot(C, float3(0.2126, 0.7152, 0.0722));
 	return lerp(lerp(C, water, lerp(0.70, 0.20, far)), SkyL * 0.8, 0.30 * (1.0 - far));
+}
+
+/** 這片浪的倒影方向朝下（映到的是旁邊的海水，不是天空）的程度 0～1：這裡收掉天空倒影、露出水色。原本被壓到海平線，映出一片片硬邊的亮灰【提案】 */
+float AzrV2_ReflDown(float3 N, float3 V, float DistM)
+{
+	float2 vh = float2(V.x, V.y);
+	float vl = max(length(vh), 1e-4), far = smoothstep(2500.0, 9000.0, DistM);
+	float s = dot(float2(N.x, N.y), vh) / vl / max(N.z, 0.05) * 0.8;
+	float x = atan(V.z / vl) + 2.0 * atan(s);
+	return 0.92 * (1.0 - smoothstep(-0.05, 0.40, x)) * smoothstep(0.015, 0.06, V.z / vl) * (1.0 - far);
 }
 
 /** 看不到的細浪：把粗糙度代表的斜率變異數大部分改成這個像素隨機抽的一個浪坡（TSR 平均成拉長的倒影）。Rnd＝兩個 0～1 亂數；DistM＝離鏡頭幾公尺。回傳 (法線, 剩下的粗糙度) */
@@ -467,7 +478,7 @@ float4 AzrV2_JitterNormal(float3 N, float3 V, float Rough, float2 Rnd, float Par
 	vh = vh / vl;
 	float sa = r * cos(a), sb = r * sin(a);
 	float far = AzrV2_ReflFar(DistM);
-	float2 g = float2(N.x, N.y) / max(N.z, 0.05) * lerp(0.62, 1.0, far);      // 朝鏡頭的傾斜為正；近處倒影用的浪坡收小，相鄰浪面的反差才不會太大【提案】
+	float2 g = float2(N.x, N.y) / max(N.z, 0.05) * lerp(0.8, 1.0, far);      // 朝鏡頭的傾斜為正；近處倒影用的浪坡收小，相鄰浪面的反差才不會太大【提案】
 	float s = dot(g, vh) + sa;
 	float lim = -V.z / vl;                                      // 背向鏡頭的浪坡看不到：翻到看得到的那一側
 	// 近處：倒影的仰角（＝視線仰角＋2×浪坡角）用圓滑的下限，不翻、不夾平（夾平＝一整片同一個亮度的硬邊平板）

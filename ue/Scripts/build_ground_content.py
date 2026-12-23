@@ -639,7 +639,7 @@ def build_ocean_v2(mpc):
                "  }\n#endif\n"
                "  Isl.rgb = AzrV2_ReflTint(lerp(Isl.rgb, SkyL * 0.9, 1.0 - exp(-Isl.w / 90000.0)), SkyL, S.Deep, DistM);\n}\n"
                "float Fr = (0.02 + 0.98 * pow(1.0 - saturate(dot(V, Jn.xyz)), 5.0)) * saturate(Refl * 1.5);\n"
-               "AzrIsl = Isl.rgb * (Fr * Hit) * (1.0 - S.Foam);\nAzrHit = Hit;\n"
+               "AzrIsl = Isl.rgb * (Fr * Hit) * (1.0 - S.Foam);\nAzrHit = max(Hit, AzrV2_ReflDown(S.Normal, V, DistM));\n"
                # 打中島時鏡面反射關成 0，引擎會以為這裡完全不反光、把水裡的光整份放出來 → 暗崖下面反而發亮；自己扣掉反射走的那一份（總消光不變）
                "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\n"
                "return Jn.xyz;")
