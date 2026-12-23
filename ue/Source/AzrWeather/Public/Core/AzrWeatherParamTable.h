@@ -58,14 +58,14 @@
   X(SunCloudLight,   Fill, Float, FW, 0, 4, 1, 0.01,        "雲受日光倍率", "倍", "cloudSun（晴 1、多雲 0.72、雨 0.5）") \
   X(SkyGroundNightAmbient, Fill, Float, FP, 0, 4, 1, 0.01, "網頁夜間環境光（島）", "倍", "第八輪：網頁地形整夜有 HemisphereLight 環境光（skyLight.ts sceneLights：強度 lerp(NIGHT_AMBIENT 0.36, 天氣 ambient, ambDay)×AMB_K 0.8×π，顏色往 NIGHT_TINT 深藍混），UE 夜裡只有很弱的天光擷取 → 島在月光開始前（18:24、18:48、05:42）幾乎全黑。UE 做法：島材質 Emissive 加「網頁天光 ×（1 − ambDay）× 本值」（azrw::WebGroundAmbientLux，白天 ambDay＝1 → 0，太陽 8° 以上和第七輪相同；天光的白天那一份交給 UE 天光擷取【提案】）。換成 UE 照度和月光同一套（÷ 網頁日光 1.78×1.2×π×0.9134 × UE 太陽 25° 的地面照度）。0＝第七輪") \
   /* ---------------- 大氣（UE Sky Atmosphere） ---------------- */ \
-  X(SkyRayleighScale,  Atmos, Float, 0, 0, 0.2, 0.0331, 0.0001, "瑞利散射", "1/km", "ATM_RAY 藍 33.1e-3／km（與 UE 預設相同）") \
+  X(SkyRayleighScale,  Atmos, Float, 0,  0, 0.2, 0.0331, 0.0001, "瑞利散射", "1/km", "ATM_RAY 藍 33.1e-3／km（與 UE 預設相同）") \
   X(SkyRayleighHeight, Atmos, Float, 0, 0.1, 20, 8, 0.1,     "瑞利高度尺度", "km", "8 km") \
   X(SkyHaze,         Atmos, Float, FW, 0, 5, 0.4, 0.01,      "霾（米氏散射）", "網頁單位", "haze（晴 0.4、多雲 0.6、雨 0.7）；0.4 ＝ UE 預設米氏 0.003996＋吸收 0.000444（＝網頁 ATM_MIE 消光 4.44e-3／km）。網頁的 haze 只進薄霧（takram hazeDensityScale＝3e-5×haze），大氣米氏固定：霧照網頁算（FogFromWebHaze）時 UE 也只拿它算霧、米氏固定；關掉時米氏×haze/0.4【提案】") \
   X(SkyMieAnisotropy, Atmos, Float, 0, 0, 0.999, 0.8, 0.001, "米氏前向散射", "", "UE 預設 0.8") \
   X(SkyMieHeight,    Atmos, Float, 0,  0.1, 20, 1.2, 0.1,    "米氏高度尺度", "km", "1.2 km") \
   X(SkyOzone,        Atmos, Float, 0,  0, 0.01, 0.001881, 0.00001, "臭氧吸收", "1/km", "ATM_OZ 綠 1.881e-3／km（與 UE 預設相同）") \
   X(SkyAtmosphereHeight, Atmos, Float, 0, 1, 200, 60, 1,     "大氣厚度", "km", "6420−6360＝60 km") \
-  X(SkyMultiScatter, Atmos, Float, 0,  0, 2, 1, 0.01,        "多重散射", "倍", "UE 預設 1") \
+  X(SkyMultiScatter, Atmos, Float, 0,   0, 2, 1, 0.01,        "多重散射", "倍", "UE 預設 1") \
   X(SkyAerial,       Atmos, Float, FW, 0, 3, 0.28, 0.01,     "遠景大氣透視", "倍", "aerial（晴 0.28、多雲 0.42、雨 0.6）＝網頁單位。導演程式換算 UE AerialPerspectiveViewDistanceScale＝值×0.85（網頁 aerialGain＝aerial×0.85，一階相同；推導見 README）【提案，未實測，要並排校正】") \
   X(SkyAerialMode,   Atmos, Enum,  FP, 0, 2, 2, 1,         "雲的大氣透視做法", "", "網頁：雲吃整份大氣透視（clouds.frag applyAerialPerspective，不乘 aerialGain），場景只吃 aerial×0.85（VolumetricSky.ts:644、1887；晴 0.238）。UE 的 AerialPerspectiveViewDistanceScale 整個畫面共用：0＝第三輪（雲與場景都 aerial×0.85，雲的大氣透視比網頁少）；1＝模式 A（全畫面 1：雲＝網頁，場景比網頁濃，材質無法扣回）；2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁，雲材質自己補上 s·d→d 那一段，見 AzrCloud.ush AzrCloud_UE_AerialSeg；材質接不上大氣透視節點時等於 0）") \
   X(SkyDistHaze,     Atmos, Bool,  0, 0, 1, 1, 1,           "遠景薄霧（場景）", "開關", "網頁 DIST_HAZE（VolumetricSky.ts:57–82，第 45.28 版）：k 11.4×haze/0.4、最多 37.5%、飽和度 ×1.9、亮度往天空抬 45%，顏色＝同方位地平線上 2° 的天空色；只畫在海面與島（不畫雲）。UE 做法見 ue/Shaders/AzrHaze.ush（光學厚度用平面大氣解析積分、天空色用 UE 大氣的天空亮度節點，近似見該檔）") \

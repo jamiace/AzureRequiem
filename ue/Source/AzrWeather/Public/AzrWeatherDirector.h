@@ -150,7 +150,7 @@ private:
 	TArray<float> ArtValues;
 	bool bArtPushed = false;
 	double LastLowSun = -1.0;
-	double LastRealAerial = -1.0;
+	double LastRealAerial = -1.0, LastDuskLift = -1.0;
 	float LastDusk = 0.f;
 
 	azrw::Params Slots[2];

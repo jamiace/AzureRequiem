@@ -186,17 +186,27 @@ bool NearColor(const FLinearColor& A, const FLinearColor& B)
 }
 /** 網頁的 sunK（SunWeatherScale）只乘場景日光（WorldView.ts）；UE 的平行光同時照天空與雲，所以雲與大氣另外除回 */
 double SunKSafe(const azrw::Params& A) { return FMath::Max(A[P::SunWeatherScale], 1e-3); }
+/** 晴天布局天空的日落（0～1）：太陽 18° 開始、7° 到滿，落下地平線後交給 RealDuskEV。太陽還在的時候人眼會適應，天空、雲的暗面、海不該是黑的【提案】 */
+double DuskLift(const azrw::Params& A, double SunElDeg)
+{
+	return RealLook(A) && A[P::CloudRealSky] > 0.5 ? (1.0 - FMath::SmoothStep(7.0, 18.0, SunElDeg)) * FMath::SmoothStep(-6.0, 0.0, SunElDeg) : 0.0;
+}
+constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 2.3, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
+constexpr double DuskRayleigh = 0.056, DuskOzone = 0.0054;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
+double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], DuskRayleigh, DuskLift(A, El)); }
+double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], DuskOzone, DuskLift(A, El)); }
 /** 第七輪：網頁畫面值 → UE 亮度＝2^(EV100 − 曝光補償)（MPC SkyNightToLum）。固定 EV100 模式用面板的 EV100；自動模式沒有固定值，用網頁模式的 EV100【近似】 */
 double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 {
 	const double EV = A.I(P::PostExposureMode) == 1 ? A[P::PostManualEV] : azrw::WebFixedEV100(A[P::SunIntensity]);
-	return azrw::WebDisplayToLuminance(EV, A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * FMath::Min(1.0, azrw::RealDuskEV(SunElDeg)) : 0.0));
+	return azrw::WebDisplayToLuminance(EV, A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * FMath::Min(1.0, azrw::RealDuskEV(SunElDeg)) : 0.0) + DuskLiftEV * DuskLift(A, SunElDeg));
 }
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 2}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 3}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
-FRealCVarF GRealCVarsF[] = {{TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
+// 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
+FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
 }  // namespace
 
 AAzrWeatherDirector::AAzrWeatherDirector()
@@ -476,6 +486,13 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (bForce || R != LastSunRot) { SunLight->SetWorldRotation(R); LastSunRot = R; }
 		// 寫實外觀：太陽貼近海平線時，大氣把日光濾得只剩深紅；補綠、藍（最多 2.6、3.6 倍）讓晚霞是橘粉色【提案】
 		if (const double AeK = AerialScaleUE(A, SunState.elevationDeg); SkyComp && RealLook(A) && AeK != LastRealAerial) { LastRealAerial = AeK; SkyComp->SetAerialPespectiveViewDistanceScale(F(AeK)); }
+		if (const double Dl = FMath::RoundToDouble(DuskLift(A, SunState.elevationDeg) * 128.0) / 128.0; SkyComp && RealLook(A) && Dl != LastDuskLift)
+		{
+			LastDuskLift = Dl;
+			if (SkyLightComp) SkyLightComp->SetIntensity(F(AppliedParams[P::SkyLightIntensity] * (1.0 + DuskSkyLight * Dl)));
+			SkyComp->SetRayleighScatteringScale(F(SkyRayleighAt(A, SunState.elevationDeg)));
+			SkyComp->SetOtherAbsorptionScale(F(SkyOzoneAt(A, SunState.elevationDeg)));
+		}
 		const double Low = LowSun(A, SunState.elevationDeg), LowQ = FMath::RoundToDouble(Low * 64.0) / 64.0;
 		if (LowQ != LastLowSun)
 		{
@@ -573,7 +590,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	}
 
 	// ---- 天光
-	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity]));
+	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity] * (1.0 + DuskSkyLight * DuskLift(A, SunState.elevationDeg))));
 	// 第五輪 A/B（海面倒影的網點紋）：天光擷取解析度。0＝不改（改過就還原）；改了要重新擷取
 	if (SkyLightComp && Changed({P::SkyLightCubemapRes}))
 	{
@@ -626,13 +643,13 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
 		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）
 		const double Haze = MieHazeFactor(A);
-		SkyComp->SetRayleighScatteringScale(F(A[P::SkyRayleighScale]));
+		SkyComp->SetRayleighScatteringScale(F(SkyRayleighAt(A, SunState.elevationDeg)));
 		SkyComp->SetRayleighExponentialDistribution(F(A[P::SkyRayleighHeight]));
 		SkyComp->SetMieScatteringScale(F(RealLook(A) ? RealMie(A, SunState.elevationDeg) : 0.003996 * Haze));
 		SkyComp->SetMieAbsorptionScale(F(RealLook(A) ? A[P::SkyRealMie] / 9.0 : 0.000444 * Haze));
 		SkyComp->SetMieAnisotropy(F(A[P::SkyMieAnisotropy]));
 		SkyComp->SetMieExponentialDistribution(F(A[P::SkyMieHeight]));
-		SkyComp->SetOtherAbsorptionScale(F(A[P::SkyOzone]));
+		SkyComp->SetOtherAbsorptionScale(F(SkyOzoneAt(A, SunState.elevationDeg)));
 		SkyComp->SetAtmosphereHeight(F(A[P::SkyAtmosphereHeight]));
 		SkyComp->SetMultiScatteringFactor(F(A[P::SkyMultiScatter]));
 		SkyComp->SetAerialPespectiveViewDistanceScale(F(AerialScaleUE(A, SunState.elevationDeg)));      // UE 的函式名就是拼成 Pespective；模式見 SkyAerialMode
@@ -708,6 +725,15 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh;
 		bCloudTraceHigh = bHigh;
 		bHaveCloudTraceMode = true;
+		// 穿雲：鏡頭貼近雲層時，雲和天空都不沿用上一格（沿用會留下鋸齒缺口和直影）；離開雲層一、兩千呎慢慢恢復成只有 6 km 內不沿用，遠處維持最清楚的畫法【提案】
+		if (RealLook(A) && TraceCam)
+		{
+			static IConsoleVariable* ReprojCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"));
+			const double CamFt = TraceCam->GetCameraLocation().Z / 30.48;
+			const double In = FMath::SmoothStep(A[P::CloudBaseFt] - 2500.0, A[P::CloudBaseFt] - 1000.0, CamFt) * (1.0 - FMath::SmoothStep(A[P::CloudBaseFt] + 3000.0, A[P::CloudBaseFt] + 4800.0, CamFt));
+			const float Km = In > 0.99 ? 100000.f : F(6.0 * FMath::Pow(20.0, In));
+			if (ReprojCVar && FMath::Abs(ReprojCVar->GetFloat() - Km) > 0.02f * Km) ReprojCVar->Set(Km, ECVF_SetByCode);
+		}
 		// 寫實外觀：視線往天空和往海面的長度差好幾倍，步長跟著差好幾倍 → 飛進雲裡時畫面在海平線高度有一條橫線、上半部有細顆粒
 		//   （2026-12-23 單一改動對照：追蹤距離 60 km 或步長全部拉齊時橫線消失）。所以到滿步數的距離＝追蹤距離，低空時每條視線的步長都一樣；
 		//   高空（鏡頭一定在雲頂以上）步數最多乘 2，省成本
@@ -760,7 +786,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
 		S.bOverride_AutoExposureBias = true;
 		// 網頁整個畫面的曝光 EXPOSURE 10 × 天氣 exp：exp 走曝光補償 log2(exp)（三種模式都算）
-		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * azrw::RealDuskEV(SunState.elevationDeg) : 0.0));
+		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * azrw::RealDuskEV(SunState.elevationDeg) : 0.0) + DuskLiftEV * DuskLift(A, SunState.elevationDeg));
 		// 布局天空：爬高以後畫面幾乎全是被太陽直射的雲頂，像相機一樣收光（8,000 呎起、28,000 呎收 0.6 級），雲頂才有起伏、不會一片死白；只在白天【提案】
 		if (RealLook(A) && A[P::CloudRealSky] > 0.5)
 		{
@@ -798,7 +824,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.VignetteIntensity = F(A[P::PostVignette]);
 		// 寫實外觀：日落前後 UE 的低角度日光紅得過頭，飽和度收一點
 		const double Low = LowSun(A, SunState.elevationDeg);
-		const float Sat = F(A[P::PostSaturation] * (1.0 - 0.15 * Low)), Con = F(A[P::PostContrast]), Gam = F(A[P::PostGamma]), Gain = F(A[P::PostGain]);
+		const float Sat = F(A[P::PostSaturation] * (1.0 - 0.15 * Low)), Con = F(FMath::Lerp(A[P::PostContrast], FMath::Min(A[P::PostContrast], DuskContrast), DuskLift(A, SunState.elevationDeg))), Gam = F(A[P::PostGamma]), Gain = F(A[P::PostGain]);
 		S.bOverride_ColorSaturation = true;
 		S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 		S.bOverride_ColorContrast = true;
@@ -1107,7 +1133,7 @@ void AAzrWeatherDirector::PushMPC()
 		// 遠景薄霧（網頁 DIST_HAZE，海面與島材質；ue/Shaders/AzrHaze.ush）：k＝11.4×haze/0.4（VolumetricSky.ts:1888），關掉＝0。
 		//   光學厚度用和 UE 大氣相同的係數（瑞利顏色是 UE 預設 (0.175287, 0.409607, 1)，這裡沒有改它；米氏同 ApplyToScene）
 		{NameSkyHazeParams, FLinearColor(A.B(P::SkyDistHaze) ? F(11.4 * A[P::SkyHaze] / 0.4) : 0.f, 0.375f, 1.9f, 0.45f)},
-		{NameSkyHazeRayleigh, FLinearColor(F(A[P::SkyRayleighScale] * 0.175287), F(A[P::SkyRayleighScale] * 0.409607), F(A[P::SkyRayleighScale]), F(A[P::SkyRayleighHeight]))},
+		{NameSkyHazeRayleigh, FLinearColor(F(SkyRayleighAt(A, SunState.elevationDeg) * 0.175287), F(SkyRayleighAt(A, SunState.elevationDeg) * 0.409607), F(SkyRayleighAt(A, SunState.elevationDeg)), F(A[P::SkyRayleighHeight]))},
 		{NameSkyHazeMie, FLinearColor(F((0.003996 + 0.000444) * MieHazeFactor(A)), F(A[P::SkyMieHeight]), 0.f, 0.f)},
 		// takram 薄霧後製（SkyHazeMode 1）：網頁的係數＋鏡頭高度的日光／天光（azrw::WebHazePostInputs），W 分量放雲層頂與 cameraNear
 		{NameSkyHazePost, FLinearColor(F(HazePost.densityScale), F(HazePost.exponent), F(HazePost.coverage), F(HazePost.skyLightScale))},
@@ -1133,6 +1159,8 @@ void AAzrWeatherDirector::PushMPC()
 	for (const auto& V : Vecs) SetVec(V.Key, V.Value);
 	// 海水的吸收與散射（1/cm，M_AzrOcean 的 Single Layer Water）：寫實外觀可往熱帶海的碧綠調
 	{
+		// 日落前後海面反光加強：背著太陽那一半的海才看得到浪和天色，不是一片黑（白天和夜裡不變）【提案】
+		if (RealLook(A)) Inst->SetScalarParameterValue(TEXT("OceanReflection"), F(A[P::OceanReflection] * (1.0 + DuskReflect * DuskLift(A, SunState.elevationDeg))));
 		// 太陽低的時候海水不再透出碧綠（光斜斜進水、走不深），海面主要是天空的倒影
 		const float LowSun = FMath::Clamp((F(SunState.elevationDeg) - 6.f) / 22.f, 0.f, 1.f);
 		const float Body = RealLook(A) ? FMath::Lerp(0.3f, 1.f, FMath::Clamp(F(SunState.elevationDeg) / 25.f, 0.f, 1.f)) : 1.f;      // 日落的橘光照進藍綠水會變成螢光綠：水裡透出來的光一起收

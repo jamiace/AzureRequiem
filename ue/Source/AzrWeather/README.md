@@ -488,3 +488,15 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 - 執行時把關卡裡非 Movable 的燈、霧 `SetMobility(Movable)` 會不會有警告或失效。
 - MSVC 編中文字串：UBT 是否用 `/utf-8`（論壇資料顯示 UE 用 UTF-8 原始碼，但沒在 5.9 看到原始碼）；面板、HUD 的中文字串從 UTF-8 轉成 TCHAR。
 - `PostConfigInit` 的 `AzrWeatherShaders`：`AddShaderSourceDirectoryMapping` 在 `ShaderCore.h`（RenderCore）。
+
+### r14（2026-12-24）：雲重做、日落、海平線【提案】
+
+- 島上的大積雲不再用模擬雲的碎邊，改由 12 個大小不同的團塊堆成（`AZR_HERO_BODY`）；雲身用 `s >= 0.42 * e` 保證連著，不會散成小碎塊。
+- 日落（只在晴天布局天空）：`DuskLift`（太陽 18° 開始、7° 到滿）補曝光 1.45 級、對比降到 1.0、海面反光 ×4.9；空氣改 `DuskRayleigh 0.05`、`DuskOzone 0.0052`。
+- 爬升殘影：`MinimumDistanceKmToEnableReprojection` 照鏡頭離雲層的遠近調，`ReprojectionBoxConstraint 1`。
+- 第二輪（同日）：天空、海色退回定案值（`SkyRayleighScale`、`SkyMultiScatter` 不再覆寫；天光擷取的雲亮度調回來）。
+- 雲糊的原因是材質把近處雲邊放得太軟，不是取樣數、也不是 TSR（開關對照過）。
+- 山脊黑色鋸齒的原因是 `r.VolumetricRenderTarget.Mode 2`（引擎說明：不能和不透明物件相交），改用 3（全解析度）。比較重，**還沒獨占測速**。
+- 海平線：很遠處加一層很淡的薄靄（`AZR_VEIL_EXT`、`AZR_VEIL_COL`），只在白天。
+- 日落天光加倍（`DuskSkyLight`），海面反光倍率改 ×3.3。
+- 還沒過：從上面看近處的雲，放大有幾顆太硬、像石頭；其他天氣、轉場、動態模糊沒測。
