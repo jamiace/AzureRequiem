@@ -583,9 +583,10 @@ float3 AzrOceanV2_WPO(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState
 	float2 P = PosCm.xy * 0.01;
 	float cheb = max(abs(CamRelCm.x), abs(CamRelCm.y)) * 0.01;
 	float edge = 1.0 - smoothstep(RangeM * 0.3, RangeM, cheb);
-	// 45 km 以外順著地球彎下去：平的海面一直鋪到天邊，日落後那一條看出去是大氣外面，變成海平線的黑線
-	float far = max(0.0, length(CamRelCm.xy) * 0.01 - 45000.0);
-	if (edge <= 0.0) return float3(0, 0, -100.0 * min(far * far / 12720000.0, 200000.0));
+	// 40 km 以外順著地球彎下去：平的海面一直鋪到天邊，日落後那一條看出去是大氣外面，變成海平線的黑線
+	// 彎的量＝d²/2R，和天空用的地球同一個半徑：少彎一點，高空的海面邊緣就會和天空錯開、多出一條淡色帶
+	float far = length(CamRelCm.xy) * 0.01;
+	if (edge <= 0.0) return float3(0, 0, -100.0 * min(far * far / 12720000.0 * smoothstep(40000.0, 100000.0, far), 2000000.0));
 	AzrV2Warp K = AzrV2_WarpP(P);
 	AzrV2Shore S = AzrV2_Shore(ST, SS, PosCm.xy, Box);
 	float foot = max(Mi.z, 0.5);
