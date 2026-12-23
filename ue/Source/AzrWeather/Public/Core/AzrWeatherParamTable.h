@@ -202,6 +202,7 @@
   X(CloudRealPhaseBlend, CloudReal, Float, FW|FP, 0, 1, 0.4, 0.01, "兩種散射的比例", "0～1", "【提案】") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
   X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
+  X(SkyRealHorizon, CloudReal, Float, FW|FP, 0, 3, 1.8, 0.05, "地平線從米白改成淡藍白", "倍", "【提案】寫實外觀的白天才用；0＝不改") \
   X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \
   X(SunRealShadowKm, CloudReal, Float, FW|FP, 10, 300, 60, 1, "雲影圖範圍（半徑）", "km", "【提案】寫實外觀才用；UE 預設 150。150 時地面雲影被切成一條直線（2026-12-23 單一改動對照確認）") \
   X(PostRealDuskEV, CloudReal, Float, FW|FP, 0, 3, 1.35, 0.01, "日落後補曝光", "倍", "【提案】寫實外觀才用；曲線見 RealDuskEV") \

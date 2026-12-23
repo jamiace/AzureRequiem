@@ -79,7 +79,7 @@ constexpr double kWebAerialToUE = 0.85;
 bool RealLook(const azrw::Params& A) { return A.I(P::CloudLook) == 1; }
 /** 寫實外觀：日落前後（太陽 −1° 最強、6° 與 −8° 為 0）*/
 double LowSun(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::Clamp(1.0 - FMath::Abs(ElDeg + 1.0) / 7.0, 0.0, 1.0) : 0.0; }
-double RealMie(const azrw::Params& A, double ElDeg) { return FMath::Max(A[P::SkyRealMie], 0.05 * LowSun(A, ElDeg)); }
+double RealMie(const azrw::Params& A, double ElDeg) { return A[P::SkyRealMie] <= 0.0 ? 0.0 : FMath::Max(A[P::SkyRealMie], 0.05 * LowSun(A, ElDeg)); }
 /** 雨幕要從雲底一路取樣到海面，成本是其他天氣的好幾倍：有雨時步數乘 0.7（同一畫面 40／16／8 倍取樣並排看不出差別） */
 double RealRainK(const azrw::Params& A) { return RealLook(A) && A[P::WeatherRain] > 0.0 ? 0.7 : 1.0; }
 /** 寫實外觀：太陽低時空氣裡的散射光會整片蓋掉雲的明暗（太陽旁的雲一片平黃）→ 倍率跟著太陽高度收（35° 以上照設定、4° 以下剩 0.15 倍）【提案】 */
@@ -194,6 +194,14 @@ double DuskLift(const azrw::Params& A, double SunElDeg)
 constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 2.3, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
 constexpr double DuskRayleigh = 0.056, DuskOzone = 0.0054;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
 double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], DuskRayleigh, DuskLift(A, El)); }
+/** 白天地平線的顏色：靠海面那段空氣很厚，散射早就飽和，顏色只跟「天空亮度的顏色倍率」有關；頭頂的空氣薄，顏色＝倍率 × 散射係數。
+    → 倍率除、散射係數乘同一個數：頭頂的藍不變，只有地平線從米白變成淡藍白。日落（傍晚那套）不動【提案】 */
+azrw::Rgb SkyHorizonK(const azrw::Params& A, double El)
+{
+	const double W = RealLook(A) ? A[P::SkyRealHorizon] * FMath::SmoothStep(15.0, 32.0, El) : 0.0;
+	return {FMath::Pow(1.36, W), FMath::Pow(1.08, W), FMath::Pow(0.90, W)};
+}
+FLinearColor SkyRayleighColorAt(const azrw::Params& A, double El) { const azrw::Rgb K = SkyHorizonK(A, El); return FLinearColor(F(0.175287 * K.r), F(0.409607 * K.g), F(K.b)); }
 double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], DuskOzone + 0.0012 * FMath::Clamp((El - 4.0) / 2.0, 0.0, 1.0), DuskLift(A, El)); }
 /** 第七輪：網頁畫面值 → UE 亮度＝2^(EV100 − 曝光補償)（MPC SkyNightToLum）。固定 EV100 模式用面板的 EV100；自動模式沒有固定值，用網頁模式的 EV100【近似】 */
 double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
@@ -636,13 +644,16 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	}
 
 	// ---- 大氣
-	if (SkyComp && Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
+	if (SkyComp && (Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
 	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
-	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyRealAerial}))
+	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyRealAerial, P::SkyRealHorizon}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
 	{
 		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
 		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）
 		const double Haze = MieHazeFactor(A);
+		const azrw::Rgb Hk = SkyHorizonK(A, SunState.elevationDeg);
+		LastHorizonK = Hk.r;
+		SkyComp->SetRayleighScattering(SkyRayleighColorAt(A, SunState.elevationDeg));
 		SkyComp->SetRayleighScatteringScale(F(SkyRayleighAt(A, SunState.elevationDeg)));
 		SkyComp->SetRayleighExponentialDistribution(F(A[P::SkyRayleighHeight]));
 		SkyComp->SetMieScatteringScale(F(RealLook(A) ? RealMie(A, SunState.elevationDeg) : 0.003996 * Haze));
@@ -662,7 +673,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 第六輪 SkySpectralFix：網頁的散射光多乘 sky2lum ÷ sun2lum（(1.1703, 1.0193, 0.9825)，AzrWebSky.h WebSkySpectralFactor）；關＝第五輪（灰色 Inv）
 		const azrw::Rgb Sf = A.B(P::SkySpectralFix) ? azrw::WebSkySpectralFactor() : azrw::Rgb{1.0, 1.0, 1.0};
 		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")},
-		                              FLinearColor(Inv * F(Sf.r), Inv * F(Sf.g), Inv * F(Sf.b), 1.f));
+		                              FLinearColor(Inv * F(Sf.r / Hk.r), Inv * F(Sf.g / Hk.g), Inv * F(Sf.b / Hk.b), 1.f));
 		SkyComp->MarkRenderStateDirty();
 	}
 
