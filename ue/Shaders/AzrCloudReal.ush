@@ -703,10 +703,11 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float e0 = AzrReal_Bake(A, pb, zb, 0.0, bt, bh), e1 = AzrReal_Bake(A, pb + kb.xy * 45.0, zb + kb.z * 45.0, 0.0, bt, bh);
 		float e2 = AzrReal_Bake(A, pb, zb, 3.0, bt, bh), e3 = AzrReal_Bake(A, pb + kb.xy * 380.0, zb + kb.z * 380.0, 3.0, bt, bh);
 		float f1 = saturate(0.5 + 0.5 * (e0 - e1) / 45.0), f2 = saturate(0.5 + 0.5 * (e2 - e3) / 330.0);
-		float face = smoothstep(0.15, 1.0, f1) * 0.42 + smoothstep(0.2, 1.0, f2) * 0.58;
+		float sl = smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z));      // 白天側光
+		float face = lerp(smoothstep(0.15, 1.0, f1) * 0.42 + smoothstep(0.2, 1.0, f2) * 0.58, smoothstep(0.05, 0.95, f1) * 0.25 + smoothstep(0.15, 0.95, f2) * 0.75, sl);
 		float key = exp(-1.05 * max(0.0, od - 0.55)) * lerp(0.12, 1.0, face);
-		bkey = lerp(0.10, 1.0, face * lerp(0.55, 1.0, f1)) * lerp(0.35, 1.0, saturate(cav)) * lerp(0.62, 1.0, dcav); key *= lerp(0.6, 1.0, dcav);
-		float open = lerp(0.35, 1.0, sky) * cav;
+		bkey = lerp(0.10, 1.0, face * lerp(lerp(0.55, 1.0, f1), 1.0, 0.6 * sl)) * lerp(lerp(0.35, 0.65, sl), 1.0, saturate(cav)) * lerp(0.62, 1.0, dcav); key *= lerp(0.6, 1.0, dcav);
+		float open = lerp(0.35, 1.0, sky) * lerp(cav, max(cav, 0.62), sl) * lerp(1.0, lerp(0.58, 1.0, smoothstep(0.10, 0.75, f2) * exp(-0.35 * max(0.0, od - 0.8))), sl);      // 側光：背著太陽的一整片一起暗，不是一小塊一小塊
 		float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
 		// 暗面：天空的淡藍、海面反光、旁邊亮雲照進來的白光混在一起，是有層次的淡灰藍，不是和天空一樣的藍【提案】
 		amb = lum * lerp(float3(0.80, 1.0, 1.26), float3(1.75, 2.50, 3.60) * lerp(1.0, 0.55, smoothstep(0.45, 0.80, SunDir.z)), smoothstep(0.15, 0.30, SunDir.z)) * (open * A.Ambient * 1.15 / (2.0 * AZR_PI));      // 白天天光加倍、偏藍：暗面是亮的藍灰【提案】

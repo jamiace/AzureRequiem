@@ -109,6 +109,9 @@ def sim(fn):
     v = np.zeros((N, N, NZ), np.float32); v[o[0]:o[0] + a.shape[0], o[1]:o[1] + a.shape[1], 8:8 + a.shape[2]] = a[:, :, :NZ - 8]
     lv = float(os.environ.get('LV', '0.12')); g = np.sqrt(sum(q ** 2 for q in np.gradient(nd.gaussian_filter(v, 1.0)))) + 0.02
     F = np.clip((v - lv) / g, -3, 3)
+    # 模擬的雲裡面有很多空洞和深縫（約兩成體積），側光時變成一個個黑洞：填實，只留外面的起伏
+    fr = float(os.environ.get('FILL', '7')); dil = nd.distance_transform_edt(F <= 0) < fr; dil[:2] = dil[-2:] = False
+    F = np.maximum(F, np.clip(nd.distance_transform_edt(dil) - fr - 4.0, -3, 3))      # 離雲面 4 格以內不補，表面的小圓頂才留得住
     core, _ = nd.label(nd.binary_erosion(F > 0, iterations=3)); big = 1 + int(np.argmax(nd.sum(np.ones_like(F), core, range(1, core.max() + 1))))
     F = np.where((F > -2) & (nd.distance_transform_edt(core != big) > 9), -3.0, F)      # 旁邊的碎屑不要
     rng = np.random.default_rng(5); zb = 14.0 + noise((N, N), 70, rng) * 2.4 + noise((N, N), 24, rng) * 1.6      # 雲底：大致同高、圓圓收起來
