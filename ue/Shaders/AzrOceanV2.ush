@@ -301,11 +301,14 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 法線：位移後的表面 ∇'h = M⁻¹ ∇h（M＝I＋λ∇D，對稱）
 	float m11 = 1.0 + chop * A.duu, m22 = 1.0 + chop * A.dvv, m12 = chop * A.duv;
 	float J = m11 * m22 - m12 * m12, Jc = max(J, 0.1);
-	float2 gq = float2((m22 * A.s.x - m12 * A.s.y) / Jc, (m11 * A.s.y - m12 * A.s.x) / Jc);
 	float4 sf = AzrV2_Surf(P, S, T, Sh.x);
 	float swA = AZR_V2_SWELL * W.x * AzrV2_DepthAtt(0, S.depth);
 	float4 sw = AzrV2_Swell(P, T, W.z, swA, FootM);
-	float2 grad = gq.x * du + gq.y * dv + sf.y * S.dir + float2(sw.y, sw.z);
+	// 碎浪和長湧浪只有高度、沒有水平位移，但表面被貼圖那幾層水平推過：它們的坡度也要一起經過 M⁻¹（換到貼圖的 u、v 軸再加）
+	float2 gw = sf.y * S.dir + float2(sw.y, sw.z);
+	float2 st = A.s + float2(dot(gw, du), dot(gw, dv));
+	float2 gq = float2((m22 * st.x - m12 * st.y) / Jc, (m11 * st.y - m12 * st.x) / Jc);
+	float2 grad = gq.x * du + gq.y * dv;
 	// 遠處的海面沒有真的起伏：貼著海看時，真的海只看得到朝自己的浪面（背面被前一道浪擋住），平的海卻連背面也一起反射 → 遠處變成一條灰帶。
 	// 把遠處的平均法線往鏡頭傾一點補回來；從高處看（視線陡）不需要【提案】
 	float2 toCam = -CamRelCm.xy * 0.01;

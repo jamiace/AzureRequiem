@@ -76,5 +76,6 @@ inline bool2 operator<(float2 a, double b) { return bool2{a.x < b, a.y < b}; }
 inline bool2 operator>(float2 a, double b) { return bool2{a.x > b, a.y > b}; }
 inline bool any(bool2 b) { return b.x || b.y; }
 inline float2& operator*=(float2& a, float b) { a.x *= b; a.y *= b; return a; }
+inline float2& operator-=(float2& a, float2 b) { a.x -= b.x; a.y -= b.y; return a; }
 inline float4 Texture2DSampleLevel(const Texture2D& t, SamplerState s, float2 uv, float l) { return t.SampleLevel(s, uv, l); }
 inline float4 Texture2DSample(const Texture2D& t, SamplerState s, float2 uv) { return t.SampleLevel(s, uv, 0); }

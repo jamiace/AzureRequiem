@@ -167,7 +167,7 @@ int main() {
     check(hs < 0.02 * hd, "淺水沒有長浪");
     // 碎浪只在岸邊、有泡沫
     double sNear = 0, sFar = 0, fNear = 0, fFar = 0, fSwash = 0;
-    Cfg c3 = c; c3.Gain = float4(0, 0, 0, 0);
+    Cfg c3 = c; c3.Gain = float4(0, 0, 0, 0); c3.W.x = 0;      // r13c 起 W.x＝長湧浪浪高：這裡只看碎浪
     for (int i = 0; i < 80; i++) {
       const float t = i * 0.37f;
       sNear = std::max(sNear, std::fabs(double(Wpo(c3, 40, 0, t).z))); sFar = std::max(sFar, std::fabs(double(Wpo(c3, 400, 0, t).z)));
