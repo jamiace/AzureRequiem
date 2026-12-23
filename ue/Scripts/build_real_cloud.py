@@ -101,7 +101,11 @@ def material(mpc, art, tex):
     for n, pins in (("MsContribution", ["MultiScatteringContribution", "Multi Scattering Contribution"]), ("MsOcclusion", ["MultiScatteringOcclusion", "Multi Scattering Occlusion"]),
                     ("MsEccentricity", ["MultiScatteringEccentricity", "Multi Scattering Eccentricity"]),
                     ("PhaseG", ["PhaseG", "Phase G"]), ("PhaseG2", ["PhaseG2", "Phase G2"]), ("PhaseBlend", ["PhaseBlend", "Phase Blend"])):
-        g.connect(ga.param(n), "", vao, pins)
+        v = ga.param(n)
+        if n == "MsOcclusion":
+            # 白天雲裡來回散射的光不要壓掉（0.85 時側光暗面黑得像火山煙）；太陽低時照舊，09 日落已定案【提案】
+            v = g.custom("寫實雲：多重散射遮蔽（白天放開）", "float z = normalize(Sun.xyz).z; return lerp(Occ, min(Occ, lerp(0.28, 0.50, smoothstep(0.45, 0.80, z))), smoothstep(0.15, 0.30, z));", [("Occ", v), ("Sun", g.param("SunDirection"))], F1, include=None)
+        g.connect(v, "", vao, pins)
     inp = common + sky + [("AzrLes", tl), ("AzrVol", tv), ("AzrMap", tm), ("AzrShape", g.texobj(tex["shape"])), ("AzrDetail", g.texobj(tex["detail"]))]
     code = pc
     for k in range(bw.SKY_IRR_ROWS):
