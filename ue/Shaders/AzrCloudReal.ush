@@ -709,7 +709,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float open = lerp(0.35, 1.0, sky) * cav;
 		float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
 		// 暗面：天空的淡藍、海面反光、旁邊亮雲照進來的白光混在一起，是有層次的淡灰藍，不是和天空一樣的藍【提案】
-		amb = lum * float3(0.80, 1.0, 1.26) * (open * A.Ambient * 1.15 / (2.0 * AZR_PI));
+		amb = lum * lerp(float3(0.80, 1.0, 1.26), float3(1.45, 2.05, 2.95) * lerp(1.0, 0.62, smoothstep(0.45, 0.80, SunDir.z)), smoothstep(0.15, 0.30, SunDir.z)) * (open * A.Ambient * 1.15 / (2.0 * AZR_PI));      // 白天天光加倍、偏藍：暗面是亮的藍灰【提案】
 		amb += P.SunGround * (lerp(float3(0.080, 0.112, 0.165) * (0.45 + 0.75 * open), float3(0.205, 0.207, 0.214) * (0.10 + 0.90 * open), key) + float3(0.030, 0.040, 0.046) * saturate(1.0 - 2.5 * zb / 3000.0)) * ((1.0 - A.Dusk) / AZR_PI);
 	}
 	if (A.Dusk > 0.0)
@@ -759,6 +759,8 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	O.Emissive = amb * (O.Extinction * fix);
 	// 天光即時擷取：頭頂那片亮雲會讓整片海照得又亮又綠（2026-12-23 開關對照：不擷取雲，兩套雲的海色完全相同）→ 只在擷取時把頭頂的雲收暗，斜的方向（倒影用的）不動【提案】
 	float capK = ResolvedView.RealTimeReflectionCapture > 0.0 ? lerp(1.9, 1.9, smoothstep(0.20, 0.65, normalize(RelCm).z) * (1.0 - lowSun)) : 1.0;
+	// 立體積雲白天放開了雲內散射，已經夠亮：擷取時不再加亮，不然海面映出一片片死白【提案】
+	if (bake && ResolvedView.RealTimeReflectionCapture > 0.0) capK = lerp(capK, 0.65, smoothstep(0.15, 0.30, SunDir.z));
 	O.Emissive *= capK; rimK *= capK;
 	if (P.AerialExtra > 0.5)
 	{
