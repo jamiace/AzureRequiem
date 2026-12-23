@@ -619,7 +619,7 @@ def build_ocean_v2(mpc):
                "float2 Rnd = float2(ViewScalarBlueNoise(Px, View.StateFrameIndex), ViewScalarBlueNoise(Px + uint2(37, 71), View.StateFrameIndex));\n"
                "float4 Jn = AzrV2_JitterNormal(S.Normal, V, S.Rough * AZR_V2_REFL_CALM, Rnd, 0.9);\n"
                "AzrRough = Jn.w;\n"
-               "float3 Rf = reflect(-V, Jn.xyz);\nRf.z = abs(Rf.z);\n"
+               "float3 Rf = reflect(-V, AzrV2_JitterNormal(S.NormalIsl, V, S.Rough * AZR_V2_REFL_CALM, Rnd, 0.9).xyz);\nRf.z = abs(Rf.z);\n"
                "float3 SkyL = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;\n"
                "float3 SunN = SunE.rgb / max(sin(radians(max(SunDirection.w, 0.0))), 0.08) * smoothstep(-2.0, 3.0, SunDirection.w);\n"
                "float Az = (Rnd.y - 0.5) * (Rnd.x + 0.3) * 0.075;\nfloat3 Ri = float3(Rf.x - Rf.y * Az, Rf.y + Rf.x * Az, Rf.z);\n"      # 左右也散開一點，島倒影的邊才不會像刀切

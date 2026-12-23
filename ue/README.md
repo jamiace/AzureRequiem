@@ -106,3 +106,17 @@ g++ -std=c++17 -O2 -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.
 - **高空收光**：布局天空白天 8,000 → 28,000 呎收 0.6 級。
 - 布局天空仍然要用參數打開（`CloudRealSky` 預設 0）；海的新數值已是晴天預設。
 - 未測：獨占速度、`tools/ue/ground_run.sh`（這台沒有 g++）。已知：日落後海平線有一條細黑線（舊海面也有）。
+
+## 雲頂高度、同一套暗面、海面湧浪（r13c，2026-12-23）
+
+拍攝清單 `tools/ue/shots/r13c.json`。數值全部【提案】。改完要先跑 `make_sky_layout.py`，再跑 `build_real_cloud.py`、`build_ground_content.py`。
+
+- **暗面同一套**：主角大積雲和旁邊的雲帶共用 `AzrCloudReal.ush` 的同一段受光（`AZR_KEY_WHITE`、`AZR_SHADE_TINT`）；r13b 主角雲有自己的補光，所以顏色不同。
+- **雲頂有高低**：`make_sky_layout.py` 把雲頂高度畫進布局圖 B 色版（16 位元；8 位元會出現等高線）。側面推太多會刷成斜紋，指數太大會像雪山，都實拍過。
+- **從高空看**：`above`（鏡頭高過雲底）另外收光、壓暗雲谷，薄雲也有自己的頂。
+- **近岸翠綠**：r13b 的浪面明暗在近岸收小（`O.Deep`）。
+- **湧浪**：`AzrV2_Swell`，解析式，頂點和法線同一條公式。
+- **遠處海面**：1.5 公里外沒有真的起伏，貼著海看會變一條灰帶；`AZR_V2_FARTILT` 把遠處法線往鏡頭傾。海島倒影改用沒傾的 `NormalIsl`，不然島會從倒影裡消失。
+- **海平線**：45 公里外順著地球彎下去，日落後的黑線消失。
+- 參考：shader-skills（MIT）的做法重寫成 HLSL，沒有照貼；高空對照用 wordpress.org 的 CC0 照片，不進 repo。
+- 未測：獨占速度、`tools/ue/ground_run.sh`（這台沒有 g++）。日落的小雲邊緣有鋸齒，還沒修。

@@ -46,6 +46,9 @@ def textures():
     for k, n in (("low", "T_AzrSkyLow"), ("high", "T_AzrSkyHigh")):      # 整片天空的布局（tools/ue/make_sky_layout.py）
         out[k] = bw.import_texture(SRC, n + ".png", n)
         bw.set_texture_settings(out[k], gray=False, mips=True)
+        if k == "low" and out[k] is not None:      # 雲頂高度要 16 位元（RGBA16F）：8 位元會有等高線條紋
+            bw.setp(out[k], "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
+            bw.EAL.save_loaded_asset(out[k])
     o = bw.import_texture(SRC, "T_AzrOceanSlope.png", "T_AzrOceanSlope")      # 海面細浪（tools/ue/make_ocean_slopes.py），M_AzrOcean 用
     bw.set_texture_settings(o, gray=False, mips=True)
     sh = bw.import_texture(SRC, "T_AzrShore.png", "T_AzrShore")      # 離岸距離（tools/ue/make_shore_map.py），M_AzrOcean 用

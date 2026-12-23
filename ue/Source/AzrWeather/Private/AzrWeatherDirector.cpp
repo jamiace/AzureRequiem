@@ -1130,7 +1130,8 @@ void AAzrWeatherDirector::PushMPC()
 	// 海水的吸收與散射（1/cm，M_AzrOcean 的 Single Layer Water）：寫實外觀可往熱帶海的碧綠調
 	{
 		// 太陽低的時候海水不再透出碧綠（光斜斜進水、走不深），海面主要是天空的倒影
-		const float LowSun = FMath::Clamp((F(SunState.elevationDeg) - 1.f) / 14.f, 0.f, 1.f);
+		const float LowSun = FMath::Clamp((F(SunState.elevationDeg) - 6.f) / 22.f, 0.f, 1.f);
+		const float Body = RealLook(A) ? FMath::Lerp(0.3f, 1.f, FMath::Clamp(F(SunState.elevationDeg) / 25.f, 0.f, 1.f)) : 1.f;      // 日落的橘光照進藍綠水會變成螢光綠：水裡透出來的光一起收
 		const float Tq = RealLook(A) ? F(A[P::OceanRealTint]) * LowSun : 0.f;
 		static const FName NameScat(TEXT("OceanScattering")), NameAbs(TEXT("OceanAbsorption"));
 		SetVec(NameScat, FMath::Lerp(FLinearColor(0.00004f, 0.000164f, 0.000316f, 0.f), FLinearColor(0.00007f, 0.00085f, 0.00080f, 1.f), Tq));
@@ -1138,7 +1139,7 @@ void AAzrWeatherDirector::PushMPC()
 		// 新海面（M_AzrOceanV2）：上面那組＝岸邊（導演 12-23：「離岸邊近的，是目前這種翠綠色」），這組＝外海深藍（約離岸 100 m 起漸漸換過去，
 		//   OceanV2ShallowM／OceanV2DeepM）。深藍用原本網頁海色 #1d5682 反推的那組（OceanRealTint 0）【提案】
 		static const FName NameScatDeep(TEXT("OceanScatteringDeep")), NameAbsDeep(TEXT("OceanAbsorptionDeep"));
-		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.00030f, 0.00050f, 0.f));      // 和 r12 定案的外海同一組（AzrOcean.ush AzrOcean_Scat／_Abs；導演 12-23：「海水漸層色很漂亮」）
+		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.00030f * Body * FMath::Lerp(0.6f, 1.f, Body), 0.00050f * Body, 0.f));      // 和 r12 定案的外海同一組（AzrOcean.ush AzrOcean_Scat／_Abs；導演 12-23：「海水漸層色很漂亮」）
 		SetVec(NameAbsDeep, FLinearColor(0.0045f, 0.00125f, 0.00080f, 0.f));
 	}
 	// 雲受的天光（網頁 three-atmosphere 的照度表，高度 0～24 km 每 4 km 一格；材質依每一步的高度內插，見 AzrCloud.ush AzrCloud_SkyERow）

@@ -39,6 +39,8 @@ float3 AzrReal_Vol(AzrRealArt A, Texture3D Vol, SamplerState S, float2 q, float 
 
 // 離雲面不到這麼遠的空氣（m）也回報「附近有雲」：引擎在完全沒雲的地方一次跳好幾步（StepSizeOnZeroConservativeDensity），進到這一圈就改回小步 → 省時間又不會跳過雲
 static const float AZR_SHELL_M = 280.0;
+static const float3 AZR_SHADE_TINT = float3(0.32, 0.50, 0.76);      // 低雲背光面剩多少光【提案】
+static const float3 AZR_KEY_WHITE = float3(0.95, 0.95, 0.98);      // 低雲受光面的補光【提案】
 
 float AzrReal_Smin(float a, float b, float k) { float h = saturate(0.5 + 0.5 * (b - a) / k); return lerp(b, a, h) - k * h * (1.0 - h); }
 
@@ -46,6 +48,9 @@ float AzrReal_Smin(float a, float b, float k) { float h = saturate(0.5 + 0.5 * (
 //   原本在 (789, 8932) m（東, 北），搬到 AZR_HERO_AT；從參考機位看，跟原來是同一面。【提案】
 static const float2 AZR_HERO_FROM = float2(789.0, 8932.0), AZR_HERO_AT = float2(-8774.0, 5346.0);
 static const float AZR_HERO_SCALE = 0.84, AZR_HERO_UP = 1219.0;      // 雲底比布局雲帶高多少（r11 是 9,000 呎；差 4,000 呎）
+// 前側補的積雲體（r13c）：原本這一側只有高處薄薄一層頂，下面是空的（從下面看是一片灰影、從上面看是一個洞）。一團一團、大小不一；(東, 北, 高, 半徑) m，雲自己的座標【提案】
+static const float4 AZR_HERO_BODY[8] = {float4(-3100, -3700, 700, 1500), float4(-900, -5300, 600, 1350), float4(1500, -4700, 1100, 1900), float4(4300, -3000, 700, 1600),
+	float4(400, -2500, 2300, 2300), float4(-2700, -1900, 2300, 1900), float4(3000, -900, 2000, 2100), float4(2300, -6300, 350, 850)};
 // 回傳 x＝到雲面的距離（m）、y＝2＋雲水量（2 以上＝主角大積雲，Media 用這個分辨）、z＝1＋0.4×看得到多少天空
 float3 AzrReal_Hero(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float zr, float mip)
 {
@@ -62,6 +67,20 @@ float3 AzrReal_Hero(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 	q -= float2(A.LesOffN, A.LesOffE) * 1000.0;
 	float4 t = A.LesTex.SampleLevel(A.LesS, float3(q / (A.LesKm * 1000.0), w), mip * 0.7);
 	float e = (t.r * 1200.0 - 400.0) * k + A.LesGrow - 1500.0 * smoothstep(11500.0, 15000.0, r);
+	if (z < 5200.0 && d.y < 2500.0)
+	{
+		float2 qb = q + float2(A.LesOffN, A.LesOffE) * 1000.0 - AZR_HERO_FROM;
+		float b = -1e4;
+		for (int i = 0; i < 8; i++)
+			b = -AzrReal_Smin(-b, -(AZR_HERO_BODY[i].w - length(float3(qb, z * 1.1) - AZR_HERO_BODY[i].xyz)), 500.0);
+		b = AzrReal_Smin(b, z * 1.2 + 60.0, 250.0);
+		if (b > -600.0)
+		{
+			t.g = lerp(t.g, 0.8, smoothstep(-200.0, 300.0, b - e));
+			t.b = lerp(t.b, 0.8, smoothstep(-200.0, 300.0, b - e));
+			e = -AzrReal_Smin(-e, -b, 400.0);
+		}
+	}
 	return float3(e * AZR_HERO_SCALE, 2.0 + t.g, 1.0 + 0.4 * saturate(t.b));
 }
 
@@ -128,15 +147,18 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		float2 q = (m.xy - windM) / 102400.0 + 0.5;
 		R = float3(-1e4, 0.0, 1.41);
 		float T = 0.0;
-		if (m.z > baseM - 400.0 && m.z < baseM + 3000.0 * A.SkyThick)
+		if (m.z > baseM - 400.0 && m.z < baseM + 4200.0 * A.SkyThick)
 		{
+			// 側面跟著高度輕輕進出：不是山的斜坡。推太多、變太快會刷成一條條斜紋（實拍過）
+			float zu = m.z - baseM;
+			q += (Map.SampleLevel(S, (m.xy - windM + float2(0.9, -0.7) * zu) / 14000.0 + 0.41, max(mip, 2.5)).gb - 0.5) * 520.0 * saturate((zu - 150.0) / 600.0) / 102400.0;
 			float4 t = A.LowTex.SampleLevel(A.LowS, q, mip);
 			float d = (t.r - 0.5) * 6000.0;
 			if (d > -AZR_SHELL_M - 100.0)
 			{
-				T = max(t.b * 2400.0 * A.SkyThick * lerp(0.75, 1.25, t.g), 60.0);
+				T = max(t.b * 4000.0 * A.SkyThick, 60.0);      // 雲頂的高低全部烤在圖裡（大團疊中團疊小團）
 				float zb = baseM + 160.0 * (t.a - 0.5), zt = zb + T * (1.0 - exp(-max(d, 0.0) / (0.2 * T + 60.0)));
-				float e = AzrReal_Smin(d * 0.9, (zt - m.z) * 0.8, min(160.0, 0.35 * T));
+				float e = AzrReal_Smin(d * 0.9, (zt - m.z) * 0.7, min(160.0, 0.35 * T));
 				e = AzrReal_Smin(e, (m.z - zb) * 1.0, min(120.0, 0.3 * T));
 				R = float3(e + 25.0, saturate(T / 900.0), 1.0 + 0.4 * saturate(0.25 + 0.75 * (m.z - zb) / T));
 			}
@@ -278,6 +300,8 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (CD.x <= 1.5e-5) return O;
 	float3 m = AzrCloud_WorldM(CamCm + RelCm);
 	float distM = length(RelCm) * 0.01;
+	// 飛在雲上面往下看：碎泡泡收小、一段有一段沒有：高低交給烤好的大團，雲頂才不會整片像鋪石子
+	float above = A.Sky > 0.5 && CD.z < 1.42 ? saturate((CamCm.z * 0.01 - P.BaseFt * AZR_FT - 300.0) / 1200.0) : 0.0;
 	float s, h = CD.y, inner, cav = 1.0, torn = 0.0, thick = 1.0;
 	bool les = A.LesKm > 1.0 && CD.z < 1.42;
 	bool hero = A.Sky > 0.5 && CD.z < 1.42 && CD.y > 1.5, paint = A.Sky > 0.5 && CD.z < 1.42 && !hero;      // paint＝照布局圖長出來的低雲
@@ -286,9 +310,9 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		h = CD.y - 2.0;
 		thick = lerp(0.3, 1.0, h);
 		h = saturate((m.z - P.BaseFt * AZR_FT - AZR_HERO_UP) / (40.0 * A.LesKm * A.LesZ * AZR_HERO_SCALE));
-		A.Torn = 0.6; A.WispM = 180.0;      // 這塊雲原本的邊：花椰菜裡夾著被風扯開的薄絮
+		A.Torn = 0.35; A.WispM = 120.0; A.Lump = max(A.Lump, lerp(0.45, 0.6, above));      // 這塊雲原本的邊：花椰菜裡夾著被風扯開的薄絮
 	}
-	else if (paint) { les = true; thick = lerp(A.LesThin, 1.0, smoothstep(0.2, 0.75, h)); h = saturate((m.z - P.BaseFt * AZR_FT) / 1100.0); }
+	else if (paint) { les = true; thick = lerp(A.LesThin, 1.0, smoothstep(0.2, 0.75, h)); h = saturate((m.z - P.BaseFt * AZR_FT) / lerp(1100.0, lerp(260.0, 1100.0, CD.y), above)); }      // 從上面看，薄雲也有自己的頂（不然整片當雲底，又糊又平）
 	else if (les) { thick = lerp(A.LesThin, 1.0, h); h = saturate((m.z - P.BaseFt * AZR_FT) / (40.0 * A.LesKm * A.LesZ)); }
 	float sky = CD.z < 1.5 ? saturate((CD.z - 1.0) / 0.4) : 1.0;      // 看得到多少天空（烤在立體雲形裡；其他雲＝1）
 	bool bShadow = ShadowM > 0.0;      // 這一點是「往太陽看有多厚」的取樣：只要濃度，不算天光和最細的泡泡（畫面差不到，省掉大半的計算）
@@ -313,6 +337,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float3 q = float3(m.xy - windM, m.z - P.EvolutionM);
 		float mip = max(0.0, log2(distM / 25000.0 + 1e-3));
 		float4 n = Shape.SampleLevel(SS, q / 6400.0, mip);
+		A.Billow *= lerp(1.0, lerp(0.25, 0.7, smoothstep(0.38, 0.62, n.r)), above);
 		float up = strat ? smoothstep(0.08, 0.5, h) : lerp(smoothstep(0.08, 0.5, h), 1.0, A.UnderRough);                      // 雲底較平順，往上才有花椰菜
 		torn = strat ? 0.0 : A.Torn * smoothstep(0.34, 0.62, n.r);      // 一段一段的雲邊被風撕成薄絮，其他段維持花椰菜
 		// 泡泡的挖深＝倍率 × 大小 × F1 距離（泡泡中心不挖、溝最深）
@@ -359,7 +384,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		}
 		if (s <= 0.0) return O;
 		// 邊緣有實有虛：低頻雜訊決定哪裡硬、哪裡化開
-		float soft = lerp(A.SoftBaseM, A.SoftTopM, up) * lerp(0.5, 2.2, smoothstep(0.45, 0.8, n.r)) * (1.0 + 4.0 * torn) + distM * (les ? 0.0025 : 0.008);      // 遠處的表面跟著像素變軟
+		float soft = lerp(A.SoftBaseM, A.SoftTopM, up) * lerp(0.5, 2.2, smoothstep(0.45, 0.8, n.r)) * (1.0 + 4.0 * torn) * lerp(1.0, 1.25, above) + distM * (les ? 0.0025 : 0.008);      // 遠處的表面跟著像素變軟
 		float d0 = saturate(s / soft);
 		O.Extinction = A.Dens * (strat ? 0.4 : 1.0) * d0 * d0 * (0.6 + 0.4 * h) * thick;
 		inner = saturate(s / A.AmbDepthM);
@@ -378,12 +403,32 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	float3 amb = skyE * (occ * A.Ambient / (2.0 * AZR_PI));
 	amb += (P.SkyE[0] * 0.5 + P.SunGround * (1.0 - 0.8 * P.Coverage)) * float3(0.05, 0.07, 0.09) * (A.Bounce * (1.0 - h) * lerp(1.0, 0.5, inner) / (2.0 * AZR_PI));
 	amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)) * float3(0.97, 1.0, 1.04), A.Grey);
-	if (hero)
+	float3 shade = float3(1.0, 1.0, 1.0);      // 背光面：天光和日光的散射一起收，收成乾淨的淡藍
+	if (hero || paint)
 	{
-		// 主角大積雲又高又厚，陽光在裡面反覆散射：背光面是淡藍灰，不是深藍。右邊雲帶用的遮蔽值（MsOcclusion）會把它壓黑，這裡補回來。強度借用 CloudRealLesMix（布局天空裡沒有別的用途）
-		float hh = saturate((m.z - P.BaseFt * AZR_FT - AZR_HERO_UP) / 5000.0);
+		// 全部的低雲同一套光（r13c）：原本只有左邊那塊有自己的補光，暗面就跟右邊不同色。
+		// 往「太陽偏鏡頭這側」看兩段有沒有雲擋著：沒擋的面亮白，擋著的面是乾淨的淡藍；暗面不吃凹縫的明暗，才會是柔和的一整片，不是斑點
+		float zr = m.z - P.BaseFt * AZR_FT;
+		float hh = saturate(zr / 4500.0);
 		amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)) * float3(0.72, 1.0, 1.32), 0.8);
-		amb += P.SunGround * float3(0.74, 0.93, 1.18) * (A.LesMix * lerp(0.6, 3.0, smoothstep(0.1, 0.75, hh)) * lerp(1.0, 0.75, inner) * cav * cav * (1.0 - A.Dusk) / AZR_PI);
+		float2 cs = normalize(-float2(RelCm.y, RelCm.x) + 1e-3);
+		// 從雲上面看：光的方向壓低（中午太陽高，整片雲頂都會是亮面），一座座的背側和低谷才有影子
+		float2 sa = normalize(float2(SunDir.y, SunDir.x) + 1e-4);
+		float3 kd = normalize(lerp(float3(SunDir.y, SunDir.x, SunDir.z) + float3(cs * 0.7, 0.0), float3(sa, 0.42), above));
+		AzrRealArt B = A; B.CirAmt = 0.0; B.StratAmt = 0.0; B.Rain = 0.0; B.SkyMid = 0.0; B.SkyCir = 0.0;
+		float o1 = AzrReal_Edge(P, B, Map, MS, Map, MS, Vol, VS, m + kd * 380.0, m, windM, 1.0).x, o2 = AzrReal_Edge(P, B, Map, MS, Map, MS, Vol, VS, m + kd * 1100.0, m, windM, 2.0).x;
+		float key = exp(-1.5 * saturate(o1 / 330.0) - 0.9 * saturate(o2 / 700.0));
+		if (above > 0.0 && paint)
+		{
+			// 比周圍低的地方（谷）收暗
+			float2 lq = (m.xy - windM) / 102400.0 + 0.5;
+			float dT = (A.LowTex.SampleLevel(A.LowS, lq, 5.0).b - A.LowTex.SampleLevel(A.LowS, lq, 1.0).b) * 4000.0;
+			key *= 1.0 - 0.75 * above * smoothstep(-150.0, 450.0, dT);
+		}
+		shade = lerp(AZR_SHADE_TINT, float3(1.0, 1.0, 1.0), key) * lerp(1.0, 0.62, above);
+		amb *= shade;
+		float cv = lerp(lerp(cav, 1.0, 0.7), cav * cav, key);
+		amb += P.SunGround * lerp(float3(0.22, 0.35, 0.54) * lerp(0.75, 1.25, hh), AZR_KEY_WHITE * lerp(1.0, 0.3, above), key) * (A.LesMix * lerp(1.0, 0.8, inner) * cv * (1.0 - A.Dusk) / AZR_PI);
 	}
 	if (A.Dusk > 0.0)
 	{
@@ -408,6 +453,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		O.AlbedoRGB = seg.T;
 		O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix);
 	}
+	O.AlbedoRGB *= lerp(shade, float3(1.0, 1.0, 1.0), A.Dusk);
 	if (P.NightAmb.z > 1e-6)
 		O.Emissive += P.NightAmb * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
 	// 夜晚：遠處的雲慢慢融進地平線的夜空色（顏色＝夜空球地平線＝夜間環境光的 3.4 倍）
