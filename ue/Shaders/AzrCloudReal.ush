@@ -20,8 +20,10 @@ struct AzrRealArt
 	float RainExt, RainSlant, Rain;                   // 雨幕濃度（1/m）、傾斜（每高 1 m 偏幾 m）、雨量（MPC）
 	float BaseVar, UnderM, UnderRough, BandK, Puff;   // 每一團雲的高低差（m）、往下長的深度（m）、雲底的花椰菜（0～1）、大片聚集成帶狀（0～1）、雲邊掉出來的小碎雲（0～1）
 	float VolKm, VolZ, VolGrow, Vol2;                 // 立體雲形（T_AzrRealVol）：一個週期（km；0＝不用，改用平面圖往上長的舊雲形）、高度拉長倍率、整體長胖（m）、第二層的份量（m，−1000＝沒有）
-	float LesKm, LesGrow, LesThin, LesOffN, LesOffE;                    // 用大氣模擬算出來的雲（T_AzrRealLes）：一個週期（km；0＝不用）、整體長胖（m）、薄的地方有多透（0～1）
+	float LesKm, LesGrow, LesThin, LesOffN, LesOffE, LesZ, LesLean, LesMix;                    // 用大氣模擬算出來的雲（T_AzrRealLes）：一個週期（km；0＝不用）、整體長胖（m）、薄的地方有多透（0～1）
 	Texture3D LesTex; SamplerState LesS;
+	float Sky, SkyThick, SkyMid, SkyCir;              // 整片天空的布局圖（tools/ue/make_sky_layout.py，一張 102.4 km）：開關、低雲厚度、中層薄幕、卷雲
+	Texture2D LowTex, HighTex; SamplerState LowS, HighS;
 	float Ceil;                                       // 有破洞的薄雲頂疊在立體雲形上（0＝沒有；光從洞裡照下來才有一束一束的光柱）
 	float Torn, Warp, Dusk;                           // 被風撕開的薄絮（0～1）、雲團外形扭曲（圖的幾成）、日落前後的程度（導演程式寫入 0～1）
 };
@@ -50,11 +52,28 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 	if (les)
 	{
 		// 物理算出來的雲：x＝到雲面的距離、y＝雲水量（厚薄）、z＝看得到多少天空
-		float k = A.LesKm / 25.6, w = ((m.z - baseM) / k + 500.0) / 4800.0;
+		float k = A.LesKm / 25.6, kz = k * A.LesZ, zr = m.z - baseM, w = (zr / kz + 500.0) / 4800.0;
 		if (w > 0.006 && w < 0.994)
 		{
-			float4 t = A.LesTex.SampleLevel(A.LesS, float3((m.xy - windM - float2(A.LesOffN, A.LesOffE) * 1000.0) / (A.LesKm * 1000.0), w), mip * 0.7);
-			R = float3((t.r * 1200.0 - 400.0) * k + A.LesGrow, t.g, 1.0 + 0.4 * saturate(t.b));
+			float2 p = m.xy - windM;
+			// 越高越往下風偏（風切）→ 上升的雲柱是斜的，不是一條條直的；再用大、中兩種尺度揉一揉
+			float2 q = p - float2(0.8, -0.6) * (A.LesLean * zr);
+			if (A.LesMix > 0.0) q += ((Map.SampleLevel(S, p / 47000.0 + 0.13, 3.0).gb - 0.5) * 4200.0 + (Map.SampleLevel(S, (p + float2(1.3, -0.9) * zr) / 11000.0 + 0.57, 2.0).gb - 0.5) * 900.0) * A.LesMix;
+			q -= float2(A.LesOffN, A.LesOffE) * 1000.0;
+			// 兩份雲：第二份轉 101 度、小一號；一塊一塊輪流出現 → 高空看不出整片重複，也有大片的空
+			float n = A.LesMix > 0.0 ? Map.SampleLevel(S, AzrM2(0.6, 0.8, -0.8, 0.6, p) / 131000.0 + float2(0.71, 0.27), 3.0).a : 0.0;
+			float ga = A.LesGrow - 1100.0 * A.LesMix * smoothstep(0.42, 0.62, n), gb = A.LesGrow - 1100.0 * smoothstep(0.62, 0.42, n), ks = lerp(k, kz, 0.6);
+			if (ga > -800.0)
+			{
+				float4 t = A.LesTex.SampleLevel(A.LesS, float3(q / (A.LesKm * 1000.0), w), mip * 0.7);
+				R = float3((t.r * 1200.0 - 400.0) * ks + ga, t.g, 1.0 + 0.4 * saturate(t.b));
+			}
+			if (A.LesMix > 0.0 && gb > -800.0)
+			{
+				float4 t = A.LesTex.SampleLevel(A.LesS, float3(AzrM2(-0.19, 0.98, -0.98, -0.19, q) / (A.LesKm * 760.0) + float2(0.31, 0.62), (zr / (kz * 0.85) + 500.0) / 4800.0), mip * 0.7);
+				float e = (t.r * 1200.0 - 400.0) * ks * 0.78 + gb;
+				if (e > R.x) R = float3(e, t.g, 1.0 + 0.4 * saturate(t.b));
+			}
 		}
 		vol = false;
 	}
@@ -79,6 +98,39 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 			if (v2.x > v.x) v = float3(v2.x, v2.y, v2.z * lerp(1.0, v.z, 0.5));
 		}
 		R = float3(v.x, v.y, 1.0 + 0.4 * saturate(v.z));
+	}
+	if (A.Sky > 0.5)
+	{
+		// 低雲：布局圖說哪裡有雲、多厚；底平而軟、頂是一團一團的丘
+		float2 q = (m.xy - windM) / 102400.0 + 0.5;
+		R = float3(-1e4, 0.0, 1.41);
+		float T = 0.0;
+		if (m.z > baseM - 400.0 && m.z < baseM + 3000.0 * A.SkyThick)
+		{
+			float4 t = A.LowTex.SampleLevel(A.LowS, q, mip);
+			float d = (t.r - 0.5) * 6000.0;
+			if (d > -AZR_SHELL_M - 100.0)
+			{
+				T = max(t.b * 2400.0 * A.SkyThick * lerp(0.75, 1.25, t.g), 60.0);
+				float zb = baseM + 160.0 * (t.a - 0.5), zt = zb + T * (1.0 - exp(-max(d, 0.0) / (0.2 * T + 60.0)));
+				float e = AzrReal_Smin(d * 0.9, (zt - m.z) * 0.8, min(160.0, 0.35 * T));
+				e = AzrReal_Smin(e, (m.z - zb) * 1.0, min(120.0, 0.3 * T));
+				R = float3(e + 25.0, saturate(T / 900.0), 1.0 + 0.4 * saturate(0.25 + 0.75 * (m.z - zb) / T));
+			}
+		}
+		// 中層：一大片連續的薄幕；高層：風拉的卷雲。都當成薄片，用視線穿過薄片的那一點取圖（不會變成直立的簾子）
+		for (int i = 0; i < 2; i++)
+		{
+			float z0 = (i == 0 ? P.AltoBaseFt : P.CirrusBaseFt) * AZR_FT, zs = z0 + 350.0, dz = m.z - camM.z;
+			if (R.x > 0.0 || m.z < z0 || m.z > z0 + 700.0) continue;
+			float2 xy = abs(zs - camM.z) > 500.0 && abs(dz) > 50.0 ? camM.xy + (m.xy - camM.xy) * clamp((zs - camM.z) / dz, 0.3, 3.0) : m.xy;
+			float2 u = (xy - windM) / 102400.0 + 0.5;
+			float4 t = A.HighTex.SampleLevel(A.HighS, u, mip);
+			float w = i == 0 ? A.SkyMid * smoothstep(0.35, 1.0, t.r) * lerp(0.4, 1.3, t.b) * 0.8 : A.SkyCir * t.g * t.g * 1.5;
+			R.x = max(R.x, -1.0);
+			if (w > 0.0005) R = float3(w, 0.5, 3.0);
+		}
+		return R;
 	}
 	float lowM = baseM - 100.0 - A.UnderM - 0.5 * A.BaseVar - 0.5 * A.BaseRelief;
 	if (((!vol && !les) || A.Deck > 0.0 || A.Ceil > 0.0) && m.z > lowM && m.z < towM)
@@ -200,7 +252,8 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	float distM = length(RelCm) * 0.01;
 	float s, h = CD.y, inner, cav = 1.0, torn = 0.0, thick = 1.0;
 	bool les = A.LesKm > 1.0 && CD.z < 1.42;
-	if (les) { thick = lerp(A.LesThin, 1.0, h); h = saturate((m.z - P.BaseFt * AZR_FT) / 2400.0); }
+	if (A.Sky > 0.5 && CD.z < 1.42) { les = true; thick = lerp(A.LesThin, 1.0, smoothstep(0.2, 0.75, h)); h = saturate((m.z - P.BaseFt * AZR_FT) / 1100.0); }
+	else if (les) { thick = lerp(A.LesThin, 1.0, h); h = saturate((m.z - P.BaseFt * AZR_FT) / (40.0 * A.LesKm * A.LesZ)); }
 	float sky = CD.z < 1.5 ? saturate((CD.z - 1.0) / 0.4) : 1.0;      // 看得到多少天空（烤在立體雲形裡；其他雲＝1）
 	bool bShadow = ShadowM > 0.0;      // 這一點是「往太陽看有多厚」的取樣：只要濃度，不算天光和最細的泡泡（畫面差不到，省掉大半的計算）
 	if (CD.z > 3.5)
@@ -220,14 +273,14 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		// 薄的雲層（陰天的層狀雲）挖淺一點，不然會被大泡泡挖穿
 		bool ball = CD.z < 1.42;      // 立體雲形：自己就有厚度，照正常深度挖
 		float k = strat ? 0.35 : ball ? 1.0 : clamp((P.TopFt - P.BaseFt) * AZR_FT / 1800.0, 0.2, 1.0);
-		if (les) k = lerp(0.25, 1.0, smoothstep(0.02, 0.25, h));      // 雲底平順，不要被挖空
+		if (les) k = A.Sky > 0.5 ? lerp(0.15, 1.0, smoothstep(0.03, 0.32, h)) : lerp(0.25, 1.0, smoothstep(0.02, 0.25, h));      // 雲底平順，不要被挖空
 		float3 q = float3(m.xy - windM, m.z - P.EvolutionM);
 		float mip = max(0.0, log2(distM / 25000.0 + 1e-3));
 		float4 n = Shape.SampleLevel(SS, q / 6400.0, mip);
 		float up = strat ? smoothstep(0.08, 0.5, h) : lerp(smoothstep(0.08, 0.5, h), 1.0, A.UnderRough);                      // 雲底較平順，往上才有花椰菜
 		torn = strat ? 0.0 : A.Torn * smoothstep(0.34, 0.62, n.r);      // 一段一段的雲邊被風撕成薄絮，其他段維持花椰菜
 		// 泡泡的挖深＝倍率 × 大小 × F1 距離（泡泡中心不挖、溝最深）
-		s = e - k * A.Lump * (700.0 * n.g * (0.6 + 0.8 * n.r) + 330.0 * n.b);
+		s = e - k * (A.Sky > 0.5 && ball ? lerp(0.25, 1.0, CD.y) : 1.0) * A.Lump * (700.0 * n.g * (0.6 + 0.8 * n.r) + 330.0 * n.b);
 		// 整片雲層：挖得再深也留一部分（只有起伏、不會破洞）
 		float keep = strat ? -1e9 : lerp(-1e9, e * 0.45, saturate(A.Deck * 20.0)), dk = strat || ball ? 0.0 : A.Deck;
 		s = max(s, lerp(s, keep, dk));
@@ -238,6 +291,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 			float3 qm = float3(AzrM2(0.8, 0.6, -0.6, 0.8, q.xy), q.z) / 1700.0;
 			float4 b = Shape.SampleLevel(SS, qm + n.r * 0.05, max(0.0, log2(distM / 14000.0 + 1e-3)));
 			float mid = 150.0 * b.g * b.g + 70.0 * b.b + 34.0 * b.a;
+			if (A.Sky > 0.5 && ball) k *= lerp(0.35, 1.0, saturate(CD.y * 1.5));      // 薄紗不要被挖光
 			s -= k * A.Billow * lerp(0.4, 1.0, up) * mid * (1.0 - 0.6 * dk);
 			s = max(s, lerp(s, e * 0.25, dk * step(0.001, dk)));
 			cav *= exp(-A.Cavity * max(0.0, mid - 60.0) / 130.0);
@@ -261,6 +315,11 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 					s -= k * A.Fine * edge * fade * lerp(wisp, bub, up * (1.0 - torn)) * (1.0 + 0.8 * torn);
 				}
 			}
+		}
+		if (A.Sky > 0.5 && ball)      // 薄紗：不挖穿，只有濃淡
+		{
+			float veil = 1.0 - smoothstep(0.2, 0.42, CD.y);
+			s = max(s, lerp(s, e * lerp(0.15, 1.0, smoothstep(0.25, 0.7, n.r)), veil));
 		}
 		if (s <= 0.0) return O;
 		// 邊緣有實有虛：低頻雜訊決定哪裡硬、哪裡化開

@@ -15,6 +15,9 @@ if S.shape[1] < N:      # 粗網格先看樣子用
     pad = np.pad(S, ((2, 2), (4, 4), (4, 4)), "wrap"); pq = np.pad(ql, ((2, 2), (4, 4), (4, 4)), "wrap")
     S = nd.zoom(pad, 2, order=1)[4:-4, 8:-8, 8:-8]; ql = nd.zoom(pq, 2, order=1)[4:-4, 8:-8, 8:-8]
 S[0:4] = -5e-3; S[-3:] = np.minimum(S[-3:], -1e-3)
+# 補洞：對流圈中間的圓洞（從旁邊看像甜甜圈）與太細的縫，同一高度半徑 300 m 以內補起來
+rr = 6; yy, xx = np.mgrid[-rr:rr + 1, -rr:rr + 1]; fp = (xx * xx + yy * yy <= rr * rr + 2)[None]
+S = np.maximum(S, nd.grey_closing(S, footprint=fp, mode="wrap")); ql = np.maximum(ql, nd.grey_closing(ql, footprint=fp, mode="wrap") * 0.7)
 S = nd.gaussian_filter(S, 0.6, mode=("nearest", "wrap", "wrap"))
 P = 20; w = ((0, 0), (P, P), (P, P)); o = np.pad(S > 0, w, "wrap")
 f = np.where(o, nd.distance_transform_edt(o, sampling=D) - D / 2, -(nd.distance_transform_edt(~o, sampling=D) - D / 2))[:, P:-P, P:-P].astype(np.float32)

@@ -38,6 +38,7 @@ struct ShotSpec {
   std::string name;
   double posM[3] = {0, 0, 3048};
   double yawDeg = 0, pitchDeg = 0;
+  double vfovDeg = 60;               // 垂直視野（度）；和參考圖比對時調成一樣
   double hour = -1;                  // < 0：不改
   int date[3] = {0, 0, 0};           // 0：不改
   std::string preset;                // 空：不改

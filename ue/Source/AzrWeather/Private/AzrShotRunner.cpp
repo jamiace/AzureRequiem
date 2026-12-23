@@ -296,6 +296,7 @@ void AAzrShotRunner::BeginShot()
 	{
 		Pawn->bInputLocked = true;
 		if (Pawn->IsPanelOpen()) Pawn->TogglePanel();
+		Pawn->VerticalFovDeg = static_cast<float>(S.vfovDeg);
 		Pawn->Teleport(S.posM[0], S.posM[1], S.posM[2], S.yawDeg, S.pitchDeg);
 	}
 	// 鏡頭瞬移：告訴 TSR／動態模糊這一格是鏡頭切換，不沿用上一張的歷史（Settle 第一格再設一次）
