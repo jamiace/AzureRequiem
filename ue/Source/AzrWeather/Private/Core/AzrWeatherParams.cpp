@@ -80,7 +80,7 @@ std::vector<Ov> WeatherOverrides(int type) {
 // 晴天的布局天空＋大積雲：白天過關時拍照用的整組數值（r12～r13）搬進遊戲預設。0＝關（其他天氣、天空心情用原本的雲）【提案】
 const std::vector<Ov>& RealSkyOverrides() {
   static const std::vector<Ov> o = {
-    {P::CloudWindKt, 14}, {P::CloudRealSky, 1}, {P::SkyRayleighScale, 0.019}, {P::SkyMultiScatter, 1.4}, {P::CloudRealLesKm, 60}, {P::CloudRealLesMix, 0.4}, {P::CloudBaseFt, 5000}, {P::CloudLowFt, 5000}, {P::CloudTopFt, 16000},
+    {P::CloudWindKt, 14}, {P::CloudRealSky, 1}, {P::CloudRealLesKm, 60}, {P::CloudRealLesMix, 0.4}, {P::CloudBaseFt, 5000}, {P::CloudLowFt, 5000}, {P::CloudTopFt, 16000},
     {P::CloudRealSkyMid, 0.03}, {P::CloudRealSkyCir, 0.12}, {P::CloudRealAmbFloor, 0.7}, {P::CloudRealAmbient, 2.15}, {P::CloudRealGrey, -0.4}, {P::CloudRealBounce, 2.9},
     {P::CloudRealLesThin, 0.015}, {P::SkyRealAerial, 0.6}, {P::CloudRealMsOcclusion, 0.85}, {P::SunCloudLight, 4}, {P::PostExposureBias, -0.47}, {P::PostContrast, 1.22}, {P::PostSaturation, 1.38},
     {P::CloudRealTorn, 0.25}, {P::CloudRealWispM, 80}, {P::CloudRealBillow, 1.6}, {P::CloudRealFine, 2.8}, {P::CloudRealSoftTopM, 50}, {P::SkyRealMie, 0.0015},

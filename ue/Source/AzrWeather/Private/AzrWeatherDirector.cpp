@@ -191,8 +191,8 @@ double DuskLift(const azrw::Params& A, double SunElDeg)
 {
 	return RealLook(A) && A[P::CloudRealSky] > 0.5 ? (1.0 - FMath::SmoothStep(7.0, 18.0, SunElDeg)) * FMath::SmoothStep(-6.0, 0.0, SunElDeg) : 0.0;
 }
-constexpr double DuskLiftEV = 1.45, DuskContrast = 1.0, DuskReflect = 3.9;      // 補幾級曝光、對比降到多少、海面映天空多幾倍【提案】
-constexpr double DuskRayleigh = 0.05, DuskOzone = 0.0052;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的 0.02 直接用到日落會變成一片螢光黃【提案】
+constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 2.3, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
+constexpr double DuskRayleigh = 0.056, DuskOzone = 0.0054;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
 double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], DuskRayleigh, DuskLift(A, El)); }
 double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], DuskOzone, DuskLift(A, El)); }
 /** 第七輪：網頁畫面值 → UE 亮度＝2^(EV100 − 曝光補償)（MPC SkyNightToLum）。固定 EV100 模式用面板的 EV100；自動模式沒有固定值，用網頁模式的 EV100【近似】 */
@@ -203,7 +203,7 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 }
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 2}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 3}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
@@ -489,6 +489,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (const double Dl = FMath::RoundToDouble(DuskLift(A, SunState.elevationDeg) * 128.0) / 128.0; SkyComp && RealLook(A) && Dl != LastDuskLift)
 		{
 			LastDuskLift = Dl;
+			if (SkyLightComp) SkyLightComp->SetIntensity(F(AppliedParams[P::SkyLightIntensity] * (1.0 + DuskSkyLight * Dl)));
 			SkyComp->SetRayleighScatteringScale(F(SkyRayleighAt(A, SunState.elevationDeg)));
 			SkyComp->SetOtherAbsorptionScale(F(SkyOzoneAt(A, SunState.elevationDeg)));
 		}
@@ -589,7 +590,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	}
 
 	// ---- 天光
-	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity]));
+	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity] * (1.0 + DuskSkyLight * DuskLift(A, SunState.elevationDeg))));
 	// 第五輪 A/B（海面倒影的網點紋）：天光擷取解析度。0＝不改（改過就還原）；改了要重新擷取
 	if (SkyLightComp && Changed({P::SkyLightCubemapRes}))
 	{
