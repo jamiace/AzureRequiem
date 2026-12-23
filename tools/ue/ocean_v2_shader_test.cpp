@@ -155,7 +155,10 @@ int main() {
     std::printf("  離岸 50 m 深藍比例 %.2f、100 m %.2f、400 m %.2f、800 m %.2f（單調 %d）\n", d50, d100, d400, d800, int(mono));
     check(d50 == 0 && d100 < 1e-4f && d400 > 0.3f && d400 < 0.8f && d800 == 1 && mono, "離岸 100 m 內碧綠、往外漸漸轉藍、700 m 外深藍（單調）");
     const AzrV2Out o50 = Surf(c, 50, 0, T), o900 = Surf(c, 900, 0, T);
-    check(std::fabs(o900.Scat.z - 0.0003f) < 1e-7f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組");
+    // r13b 起散射乘上浪面明暗（只改濃淡、不換色）：比色相（各通道比例）與吸收，濃淡倍數要在合理範圍
+    const float lift900 = o900.Scat.z / 0.0003f;
+    std::printf("  外海散射濃淡倍數 %.3f、色相 x %.2e y %.2e\n", lift900, o900.Scat.x / lift900 - 0.00004f, o900.Scat.y / lift900 - 0.0001f);
+    check(lift900 > 0.3f && lift900 < 3.0f && std::fabs(o900.Scat.x / lift900 - 0.00004f) < 1e-8f && std::fabs(o900.Scat.y / lift900 - 0.0001f) < 1e-8f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組（散射只差濃淡）");
     check(o50.Scat.y > 0.0002f * 1.0f && std::fabs(o50.Abs.x - 0.004f) < 1e-7f, "岸邊的散射／吸收＝碧綠那一組（碎浪帶再混濁一點）");
     // 淺水沒有長浪：水深 0.5 m（X＝10）第 0 層幾乎是 0
     Cfg c2 = c; c2.Sh.x = 0; c2.Gain.y = 0;
@@ -168,7 +171,11 @@ int main() {
     for (int i = 0; i < 80; i++) {
       const float t = i * 0.37f;
       sNear = std::max(sNear, std::fabs(double(Wpo(c3, 40, 0, t).z))); sFar = std::max(sFar, std::fabs(double(Wpo(c3, 400, 0, t).z)));
-      fNear = std::max(fNear, double(Surf(c3, 25, 0, t).Foam)); fFar = std::max(fFar, double(Surf(c3, 400, 0, t).Foam)); fSwash = std::max(fSwash, double(Surf(c3, 3, 0, t).Foam));
+      // r13b 起碎浪泡沫與沖刷一段一段（沿岸雜訊），所以沿岸取多個位置
+      for (int j = 0; j < 12; j++) {
+        const double y = -600 + j * 97.0;
+        fNear = std::max(fNear, double(Surf(c3, 25, y, t).Foam)); fFar = std::max(fFar, double(Surf(c3, 400, y, t).Foam)); fSwash = std::max(fSwash, double(Surf(c3, 3, y, t).Foam));
+      }
     }
     std::printf("  碎浪 1 m：離岸 40 m 最大起伏 %.2f m、400 m %.2f m；泡沫 25 m %.2f、400 m %.2f、岸邊 3 m %.2f\n", sNear / 100, sFar / 100, fNear, fFar, fSwash);
     check(sNear > 30 && sFar == 0 && fNear > 0.3 && fFar == 0 && fSwash > 0.3, "碎浪與泡沫只在岸邊");
