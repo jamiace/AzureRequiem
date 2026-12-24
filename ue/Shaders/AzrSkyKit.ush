@@ -16,6 +16,8 @@ struct AzrKit
 	float DayTone, DayVeil, Wide, MapB, Band, BVary, Relief;      // 平常白天的連片雲：明暗冷暖、邊緣碎絮（0＝原樣，2026-12-25）；Wide、MapB 鋪成一整片；Band 橫過畫面的雲帶
 	float Moon, City, CityE, CityN;      // 夜晚：月亮旁透光的雲（照片 65、66）、城市燈光照亮的雲底（照片 59～61、71）；0＝原樣【提案】
 	float UBelly, UTuft;
+	float Twi;        // 太陽下山後，雲從天空得到的光加幾倍（照片 63、73、74 的雲不是全黑）；0＝原樣【提案】
+	float Teal;       // 日落時雲腹的天光：0＝藍紫（原樣）、1＝青灰（逆光積雲，照片 14）【提案】
 	float Round;      // 1＝雲和貼海的空氣層跟著地球彎，一直接到真正的海平線；0＝平的（原樣）【提案】
 	Texture2D HiTex;            // 每種天空自己的高空雲（T_AzrKitHigh，RGBA 各四格＝16 種，類型 4～19；tools/ue/cirrus/make_sky_highs.py）【提案】
 };
@@ -752,12 +754,12 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 
 	// 天光：頭上的雲越厚，雲腹越暗；底下是海面反上來的光。暗面是乾淨的藍灰，不髒
 	float fix = AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction);
-	float3 skyE = AzrCloud_SkyERow(P, m.z); float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
+	float3 skyE = AzrCloud_SkyERow(P, m.z) * (1.0 + K.Twi * (1.0 - smoothstep(-0.05, 0.02, SunDir.z))); float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
 	float over = T * (1.0 - h), low = 1.0 - smoothstep(0.08, 0.30, SunDir.z);
 	float open = lerp(0.42, 1.0, exp(-over / 320.0)) * lerp(1.22, 0.70, smoothstep(0.25, 0.75, gap)) * lerp(1.0, lerp(1.25, 0.72, smoothstep(0.3, 0.7, gap)), low);      // 雲腹有柔和的厚薄變化
 	open *= bellyK;      // 雲底：垂得深的暗、淺的亮
 	float f = 0.5 + 0.5 * dot(normalize(RelCm.xy + 1e-3), normalize(SunDir.xy + 1e-5));
-	float3 cool = lerp(float3(0.80, 1.00, 1.32), float3(0.62, 0.66, 1.35), low), warm = float3(3.2, 1.25, 0.80);
+	float3 cool = lerp(float3(0.80, 1.00, 1.32), lerp(float3(0.62, 0.66, 1.35), float3(0.46, 1.02, 0.98), K.Teal), low), warm = float3(3.2, 1.25, 0.80);
 	float3 amb = lum * (cool * open + low * K.Warm * warm * pow(f, 3.0) * exp(-T / 500.0)) * ((id == 3 ? min(K.Shade, 1.6) : K.Shade) / (2.0 * AZR_PI));
 	// 平常白天的明暗：雲腹有幾公里寬的深淺、乾淨的藍灰；薄的地方透出白光（r21 實拍偏青黃，已改回中性）。0 時整段跳過（2026-12-25）【提案】
 	float3 dayAlb = float3(1.0, 1.0, 1.0); float dayK = id == 1 || (id == 2 && K.BVary > 0.0) ? K.DayTone * AzrKit_DayK(K, CamCm.z * 0.01, SunDir.z) : 0.0;      // 打散的中層雲（BVary）也用同一套白天明暗

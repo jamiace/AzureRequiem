@@ -723,11 +723,21 @@
     "CloudRealKitBKm": 64,
     "CloudRealKitBVary": 0.6,
     "CloudRealKitMoon": 1,
-    "CloudRealKitCity": 0.8,
+    "CloudRealKitCity": 0.6,
     "CloudRealKitCityE": -1.0,
     "CloudRealKitCityN": -10.9,
     "CloudRealKitRound": 1,
-    "CloudTracingMaxKm": 150
+    "CloudTracingMaxKm": 150,
+    "MoonWebCloud": 0.02,
+    "PostContrast": 1.65,
+    "PostExposureBias": -0.6,
+    "PostSaturation": 0.75,
+    "MoonWebGround": 0.06,
+    "OceanDeepR": 0.02,
+    "OceanDeepG": 0.05,
+    "OceanDeepB": 0.08,
+    "SkyNightStars": 0.4,
+    "SkyNightGalaxy": 0
    },
    "vfov": 50,
    "date": [
