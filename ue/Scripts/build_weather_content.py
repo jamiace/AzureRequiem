@@ -858,10 +858,10 @@ def build_night_sky_material(mpc):
             pass
         inputs.append(("DiskLum", ld))
         phys.append("DiskLum.rgb")
-    for n in ("SkyNightWeb", "SkyNightToLum", "SkyNightSpin", "SkyNightStarK", "SkyNightGalaxyK", "MoonDirection"):
+    for n in ("SkyNightWeb", "SkyNightToLum", "SkyNightSpin", "SkyNightStarK", "SkyNightGalaxyK", "SkyNightLate", "MoonDirection"):
         inputs.append((n, g.param(n)))
     code = ("float3 Phys = %s;\n"
-            "return AzrNight_UE_Sky(CamVec, float4(SkyNightWeb, SkyNightToLum, SkyNightSpin, 0.0), float2(SkyNightStarK, SkyNightGalaxyK),\n"
+            "return AzrNight_UE_Sky(CamVec, float4(SkyNightWeb, SkyNightToLum, SkyNightSpin, SkyNightLate), float2(SkyNightStarK, SkyNightGalaxyK),\n"
             "  MoonDirection.xyz, Phys, Galaxy, GalaxySampler);") % (" + ".join(phys) if phys else "float3(0.0, 0.0, 0.0)")
     ns = g.custom("Azr 網頁夜空 / web night sky", code, inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=NIGHT_USH)
     hz = import_horizon_texture()

@@ -1,0 +1,41 @@
+// 日落到入夜（清晨反過來）的光色連續變化：照太陽仰角在 ue/Config/AzrDuskKeys.json 的關鍵點之間內插（純 C++，不依賴 UE；測試 tools/ue/dusk_keys_test.cpp）。
+//   預設關閉（enabled＝false）：完全不碰參數。只改光色，不改雲形、時刻、天氣。
+//   只在寫實外觀、晴天、元件天空（CloudRealKit）作用；太陽高於 startEl（8 度）也不作用，所以認可的平常白天不變。
+//   用法：SkyVar.Tick 之後呼叫 Apply(AppliedParams, 太陽仰角, 鏡頭高度 ft)。每格都從原本的參數重算，不累積。
+#pragma once
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "Core/AzrWeatherParams.h"
+
+namespace azrw {
+
+/** 這一格太陽的視仰角（度）；和導演程式 UpdateSunMoon 相同 */
+double DuskSunElevation(const Params& p);
+/**
+ * 把 CloudRealSky 1 在這個太陽高度自動加上的日落調整（導演程式 DuskLift、DuskSea、DuskAir）寫進參數，再把 CloudRealSky 設 0：畫面相同。
+ *   關鍵點的值是照 CloudRealSky 0 配的，不先這樣換，開始淡入的那一刻會跳。導演程式那幾條曲線改了，這裡要跟著改。
+ */
+void BakeRealSkyDusk(Params& p, double sunElDeg, double camFt = 0.0);
+
+class DuskKeys {
+public:
+  bool enabled = false;
+  /** 讀 AzrDuskKeys.json；失敗回傳 false、err 寫原因，並保持沒有關鍵點（Apply 不作用） */
+  bool Load(const std::string& jsonText, std::string& err);
+  bool Loaded() const { return !keys_.empty(); }
+  double StartEl() const { return startEl_; }
+  /** 這組參數、這個太陽高度會不會被改 */
+  bool Affects(const Params& p, double sunElDeg) const;
+  void Apply(Params& p, double sunElDeg, double camFt = 0.0) const;
+
+private:
+  struct Key { double el = 0; std::vector<std::pair<P, double>> set; };      // set 依參數編號排好
+  static double Value(const Key& k, P p, double base);
+  std::vector<Key> keys_;      // 由高到低
+  std::vector<P> used_;
+  double startEl_ = 8.0;
+};
+
+}  // namespace azrw

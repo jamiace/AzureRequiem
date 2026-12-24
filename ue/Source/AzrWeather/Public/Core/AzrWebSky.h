@@ -93,6 +93,8 @@ WebLook WebLookInputs(double elevationDeg, double storm);
 // ---------------------------------------------------------------------------------------------------------------
 /** 網頁的夜晚程度（skyLight.skyBlend nightBase＝1 − solarLighting.daylight）：1 − ease((sin 仰角 ＋ 0.15) ÷ 0.49)。太陽 19.8° 以上 0、−8.6° 以下 1 */
 double WebNightAmount(double sunElevationDeg);
+/** SkyNightLate：夜空球晚一點才蓋上。late＝0 時和 WebNightAmount 相同 */
+double NightDomeAmount(double sunElevationDeg, double late);
 /** 網頁 transitionWeather 的暮光 twi(a, b)＝smoothstep((a − 太陽仰角) ÷ (a − b))（星星 −3°～−8°、銀河 −12°～−18°） */
 double WebTwilight(double sunElevationDeg, double aDeg, double bDeg);
 /** 網頁月亮的時刻：uNightMoon＝solarLighting((時刻＋11.1) mod 24)（WorldView.ts:2260；不分月相，整夜都在） */

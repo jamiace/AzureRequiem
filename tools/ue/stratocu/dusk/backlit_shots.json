@@ -41,8 +41,8 @@
     "CloudRealKitSplit": 0,
     "CloudRealKitBeam": 0,
     "CloudRealKitMapB": 1,
-    "CloudRealKitRim": 0.3,
-    "CloudRealKitLit": 0.35,
+    "CloudRealKitRim": 0.7,
+    "CloudRealKitLit": 0.16,
     "CloudRealKitDens": 0.045,
     "OceanGrid": 0,
     "PostBloom": 0.3,
@@ -52,8 +52,8 @@
     "SkyRealMie": 0.0593,
     "PostRealDuskEV": 0,
     "PostExposureBias": 0.35,
-    "PostContrast": 1.10114,
-    "PostSaturation": 1.35,
+    "PostContrast": 1.14,
+    "PostSaturation": 1.25,
     "OceanReflection": 1.0,
     "SkyLightIntensity": 1.8,
     "CloudTracingMaxKm": 100,
@@ -65,7 +65,8 @@
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
     "SkyIslandBacklit": 1,
-    "CloudRealKitRound": 1
+    "CloudRealKitRound": 1,
+    "CloudRealKitTeal": 0.7
    },
    "vfov": 50,
    "date": [
