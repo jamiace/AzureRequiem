@@ -141,7 +141,7 @@ float4 AzrNight_Afterglow(float3 Dir, float3 Sun)
 	return float4(k * g.x, k * g.y, k * g.z, k * saturate(0.80 * w * lo + 0.45 * w * hi + 0.20 * hi));
 }
 /** 材質入口（UE 像素著色器；Custom 節點呼叫）。CamVec＝Camera Vector（像素 → 鏡頭）、Galaxy＝銀河貼圖物件（Custom 節點給 Galaxy 與 GalaxySampler）。
- *  Prm＝(n, ToLum, spin, 0)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度） */
+ *  Prm＝(n, ToLum, spin, SkyNightLate：1＝不加畫上去的餘暉)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度） */
 float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler)
 {
 	AZR_NIGHT_BRANCH if (Prm.x <= 1e-4) return Phys;
@@ -154,7 +154,7 @@ float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE,
 	gdx.x -= floor(gdx.x + 0.5);      // 經度接縫：mip 的經度差折回 ±0.5（網頁 textureGrad 的同一段）
 	gdy.x -= floor(gdy.x + 0.5);
 	float3 gal = Galaxy.SampleGrad(GalaxySampler, float2(guv.x, 1.0 - guv.y), float2(gdx.x, -gdx.y), float2(gdy.x, -gdy.y)).rgb;
-	float4 ag = AzrNight_Afterglow(-normalize(CamVec), ResolvedView.AtmosphereLightDirection[0].xyz);
+	float4 ag = AzrNight_Afterglow(-normalize(CamVec), ResolvedView.AtmosphereLightDirection[0].xyz) * (1.0 - saturate(Prm.w));
 	return AzrNight_Compose(Phys, AzrNight_Sky(d, angPix, Clarity, Prm.z, moon, gal), Prm.y, Prm.x) * (1.0 - ag.w) + ag.rgb * Prm.y;
 }
 #endif
