@@ -7,9 +7,9 @@ import build_weather_content as bw
 import build_real_cloud as rc
 
 USH = "/Project/AzrWeather/AzrSkyKit.ush"
-KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('DayTone', 0), ('DayVeil', 0)]
+KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0)]
 
-def material(mpc, art, kit, shape, detail):
+def material(mpc, art, kit, kitb, shape, detail):
     U = unreal
     F1, F3 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3
     path = bw.ROOT + "/Materials/M_AzrCloudKit"
@@ -23,9 +23,9 @@ def material(mpc, art, kit, shape, detail):
     g.connect(wp, "", rel, "A")
     g.connect(cam, "", rel, "B")
     tk = g.texobj(kit)
-    base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
+    base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("AzrKitMapB", g.texobj(kitb)), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
     kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
-    cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapSampler);", base, F3, include=USH)
+    cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapB, AzrKitMapSampler);", base, F3, include=USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in bw.VAO_SETTINGS:
         bw.setp(vao, k, v)
@@ -48,7 +48,7 @@ def material(mpc, art, kit, shape, detail):
     code += ("P.StepM = CloudStepM; P.StepFullKm = CloudStepFullKm; P.TraceMaxKm = CloudTraceMaxKm; P.MsOcclusion = AMsOcc;\nP.SunGround = SunGroundIlluminance.rgb;\n"
              "P.MoonDir = normalize(float3(MoonDirection.y, MoonDirection.x, MoonDirection.z) + float3(0.0, 0.0, 1e-6)); P.MoonCol = MoonCloudLight.rgb; P.NightAmb = CloudNightAmbient.rgb;\n"
              "P.ApNear = AzrApNear; P.AerialExtra = CloudAerialK > 1.0001 ? CloudAerialK : 0.0;\n"
-             "AzrCloudUEOut O = AzrKit_Media(P, K, RelCm, CamCm, WindM, AzrCD.xyz, AzrKitMap, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler, AzrShadowCm * 0.01, SunDirection.xyz, CloudNightAmbient.w);\n"
+             "AzrCloudUEOut O = AzrKit_Media(P, K, RelCm, CamCm, WindM, AzrCD.xyz, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler, AzrShadowCm * 0.01, SunDirection.xyz, CloudNightAmbient.w);\n"
              "AzrAlbedo = O.AlbedoRGB;\nAzrEmissive = O.Emissive;\nreturn O.Extinction;")
     ext = g.custom("天空元件：濃度＋天光", code, inp, F1, include=USH)
     outs = []
@@ -75,5 +75,10 @@ if __name__ == "__main__":
     bw.set_texture_settings(t, gray=False, mips=True)
     bw.setp(t, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
     bw.EAL.save_loaded_asset(t)
-    material(mpc, art, t, bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealDetail"))
+    # 連片雲的第二張分布圖（只有一個通道，KitMapB＝1 的天空才讀）
+    tb = bw.import_texture(os.environ.get("AZR_KIT_DIR", "D:/Azure_Unreal/ue_import/skykit"), "T_AzrSkyKitB.png", "T_AzrSkyKitB")
+    bw.set_texture_settings(tb, gray=True, mips=True)
+    bw.setp(tb, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HALF_FLOAT"))      # 16 位元單通道；8 位元的階梯會讓薄雲邊出現等高線
+    bw.EAL.save_loaded_asset(tb)
+    material(mpc, art, t, tb, bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealDetail"))
     print("[build_sky_kit] 完成，失敗 %d 項: %s" % (len(bw.FAILS), bw.FAILS))
