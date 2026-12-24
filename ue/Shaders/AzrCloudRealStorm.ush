@@ -543,9 +543,11 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 			}
 		}
 		if (s <= 0.0) return O;
-		float soft = lerp(110.0, AZR_BAKE_HD ? 11.0 : 24.0, up) + distM * (AZR_BAKE_HD ? 0.0010 : 0.0020) + 130.0 * smoothstep(18000.0, 40000.0, distM);      // 遠處的雲邊放軟，不會一格一格
+		float soft = lerp(110.0, AZR_BAKE_HD ? 11.0 : 24.0, up) + distM * (AZR_BAKE_HD ? 0.0010 : 0.0020) + 130.0 * smoothstep(18000.0, 40000.0, distM) + 700.0 * smoothstep(24000.0, 55000.0, distM);      // 遠處的雲邊放軟，不會一格一格
+		float bkl = smoothstep(0.84, 0.96, dot(RelCm / max(length(RelCm), 1.0), SunDir)) * smoothstep(9000.0, 16000.0, distM) * (1.0 - smoothstep(0.13, 0.27, SunDir.z)); soft += 130.0 * bkl;      // 逆光的雲：邊緣薄、透光，慢慢化進夕陽裡【提案】
 		float d0 = saturate(s / soft);
 		O.Extinction = A.Dens * d0 * d0 * lerp(0.55, 1.0, up);
+		O.Extinction *= lerp(1.0, 0.25, smoothstep(24000.0, 45000.0, distM)); O.Extinction *= lerp(1.0, 0.60, bkl);      // 海平線的雲：邊緣慢慢變透，不是一格一格的硬邊【提案】
 		if (!bShadow && distM < 1600.0)
 		{
 			// 鏡頭在雲裡：濃淡不均，飛過去才有忽明忽暗、一陣一陣的感覺；離遠了收掉，不影響外形【提案】

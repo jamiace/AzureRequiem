@@ -391,13 +391,25 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float inSh = S.on * (1.0 - smoothstep(1800.0, 2800.0, S.dist)) * smoothstep(0.06, 0.25, saturate(-CamRelCm.z * 0.01 / max(dcam, 1.0))) * (1.0 - smoothstep(900.0, 3000.0, dcam));
 	grad *= 1.0 - 0.40 * inSh;
 	O.NormalIsl = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
-	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc) * (1.0 - smoothstep(3000.0, 28000.0, dc) * smoothstep(12.0, 25.0, SunDir.w)) * (1.0 - 0.52 * smoothstep(1200.0, 16000.0, dc) * smoothstep(9.0, 5.0, SunDir.w));      // 太陽低時遠海要映到貼著海平線的金色，不是高處的淡紫，海和天才接得起來【提案】
+	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc) * (1.0 - smoothstep(3000.0, 28000.0, dc) * smoothstep(12.0, 25.0, SunDir.w)) * (1.0 - 0.80 * smoothstep(300.0, 2500.0, dc) * smoothstep(9.0, 5.0, SunDir.w));      // 太陽低時遠海要映到貼著海平線的金色，不是高處的淡紫，海和天才接得起來【提案】
 	//      // 越遠視線越平、越多是天空的倒影：海慢慢淡到接近天色，天和海的交界不是一刀切【提案】
+	// 夕陽：遠處一整片同樣的斜率會把太陽映成一塊直邊的亮條。沿著太陽方向拉長的波群，讓每一排浪的坡度不同 → 碎成一道道波光。格子隨距離放大【提案】
+	float lowS = smoothstep(9.0, 5.0, SunDir.w) * smoothstep(900.0, 2600.0, dc);
+	if (lowS > 0.001)
+	{
+		float2 su = float2(SunDir.x, SunDir.y) / max(length(float2(SunDir.x, SunDir.y)), 1e-3), q = float2(dot(P, float2(-su.y, su.x)), dot(P, su) * 0.22);
+		float lv = max(log2(dc * 0.0075), 0.0), l0 = floor(lv), k0 = exp2(-l0), lf = lv - l0;
+		float2 dr = float2(T * 0.10, -T * 0.16);
+		float na = AzrOcean_Noise(q * k0 + dr) + 0.6 * AzrOcean_Noise(q * k0 * 2.7 + 7.7 - dr), nb = AzrOcean_Noise(q * k0 * 0.5 + dr) + 0.6 * AzrOcean_Noise(q * k0 * 1.35 + 7.7 - dr);
+		float ma = AzrOcean_Noise(q * k0 * 1.3 + 31.0 + dr), mb = AzrOcean_Noise(q * k0 * 0.65 + 31.0 + dr);
+		grad += lowS * (su * 0.17 * (lerp(na, nb, lf) - 0.8) + float2(-su.y, su.x) * 0.20 * (lerp(ma, mb, lf) - 0.5));
+	}
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 粗糙度：Cox–Munk 總斜率變異數扣掉看得到的浪（含碎浪的一點），剩下的＝像素裡看不到的細浪
 	float total = 0.003 + 0.00512 * max(Mi.x, 0.0);
 	float unres = max(total - A.res, 2.5e-4);
-	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh) * (1.0 + 1.0 * dusk * (1.0 - smoothstep(3000.0, 10000.0, dc)));      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
+	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh) * (1.0 + 1.0 * dusk * (1.0 - smoothstep(3000.0, 10000.0, dc))) * (1.0 + 0.75 * smoothstep(9.0, 5.0, SunDir.w) * smoothstep(1500.0, 6000.0, dc));      // 太陽低時遠海的倒影拉長、散開：光帶從海平線連到眼前，不是一塊直邊的亮條【提案】
+	//      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
 	// 白浪（Jacobian）＋ 0.7 秒前的 J（泡沫留在浪峰經過的地方）
 	float sigJ = max(Fm.y, 1e-4);
 	float fw = saturate((Fm.x - J) / (0.6 * sigJ));
