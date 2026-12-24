@@ -14,6 +14,7 @@ struct AzrKit
 	float UCov, UBaseM, UThickM, UKm, UDir, UOffE, UOffN;
 	float Dens, Shade, Lit, Warm, Rim, Fan, Split, SplitKm, Beam, BeamOff;
 	float DayTone, DayVeil;      // 平常白天的連片雲：明暗冷暖、邊緣碎絮（0＝原樣，2026-12-25）
+	Texture2D HiTex;            // 每種天空自己的高空雲（T_AzrKitHigh，RGBA 各四格＝16 種，類型 4～19；tools/ue/cirrus/make_sky_highs.py）【提案】
 };
 float AzrKit_Sheet(AzrKit K);
 float AzrKit_B10(AzrKit K) { return smoothstep(700.0, 880.0, K.AThickM) * (1.0 - smoothstep(0.9, 1.3, K.ARag)); }      //b10 日落 10 這類天空（厚的連片雲、邊緣不碎）；認可的 05、08、09 都是 0【提案】
@@ -45,7 +46,7 @@ float AzrKit_UT(AzrKit K, Texture2D Map, SamplerState S, float2 uv, float l, flo
 float AzrKit_UH(float t) { t = max(t, 0.0); return pow(t, 0.85) + 0.12 * (1.0 - exp(-25.0 * t)) * exp(-8.0 * t); }
 // ---- 高空雲（C 層）：每種天空兩層，四種雲放在 B 通道的四格裡（左上 羽毛、右上 薄幕、左下 細波紋、右下 濃片長帶；2026-12-24 r19）【提案】
 struct AzrKitHi { float Kind, Amt, Veil, BaseM, Km, Dir, OffE, OffN, Mask, Soft, Rat; };
-static const float AZR_KIT_HI[26][11] = {
+static const float AZR_KIT_HI[36][11] = {
 	{0.000, 0.520, 0.000, 11600.000, 96.000, 262.000, 30.000, -22.000, 0.500, 0.000, 1.000},
 	{1.000, 0.195, 0.000, 13000.000, 90.000, 40.000, 20.000, 5.000, 0.500, 0.000, 1.000},
 	{3.000, 0.600, 0.300, 11800.000, 80.000, 338.000, 10.000, 20.000, 0.600, 0.000, 1.000},
@@ -71,21 +72,36 @@ static const float AZR_KIT_HI[26][11] = {
 	{2.000, 0.400, 0.000, 12000.000, 48.000, 274.000, 39.500, 37.200, 0.000, 0.000, 1.000},      // 白天 05：鉤卷雲（make_hook_cirrus.py），配新的類型 2 圖【提案】
 	{1.000, 0.000, 0.000, 13000.000, 90.000, 40.000, 20.000, 5.000, 0.350, 0.000, 1.000},
 	{3.000, 0.700, 0.600, 11800.000, 90.000, 300.000, -40.000, 26.000, 0.750, 0.600, 1.800},
-	{1.000, 0.450, 0.000, 12900.000, 80.000, 20.000, -16.000, 30.000, 0.900, 0.800, 1.600}};
+	{1.000, 0.450, 0.000, 12900.000, 80.000, 20.000, -16.000, 30.000, 0.900, 0.800, 1.600},
+	{4.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{5.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{6.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{7.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{8.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{9.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{10.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{11.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{12.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
+	{13.0, 0.0, 0.0, 12000.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}};
 AzrKitHi AzrKit_Hi(AzrKit K, int i)
 {
 	AzrKitHi L; int n = int(round(frac(K.CDir) * 100.0)) - 1;
-	if (n < 0 || n > 12) { L.Kind = 0.0; L.Amt = i == 0 ? K.CAmt : 0.0; L.Veil = 0.0; L.BaseM = K.CBaseM; L.Km = K.CKm; L.Dir = K.CDir; L.OffE = K.COffE; L.OffN = K.COffN; L.Mask = 0.0; L.Soft = 0.0; L.Rat = 1.0; return L; }
+	if (n < 0 || n > 17) { L.Kind = 0.0; L.Amt = i == 0 ? K.CAmt : 0.0; L.Veil = 0.0; L.BaseM = K.CBaseM; L.Km = K.CKm; L.Dir = K.CDir; L.OffE = K.COffE; L.OffN = K.COffN; L.Mask = 0.0; L.Soft = 0.0; L.Rat = 1.0; return L; }
 	n = n * 2 + i; L.Kind = AZR_KIT_HI[n][0]; L.Amt = AZR_KIT_HI[n][1] * K.CAmt; L.Veil = AZR_KIT_HI[n][2]; L.BaseM = AZR_KIT_HI[n][3]; L.Km = AZR_KIT_HI[n][4]; L.Dir = AZR_KIT_HI[n][5]; L.OffE = AZR_KIT_HI[n][6]; L.OffN = AZR_KIT_HI[n][7]; L.Mask = AZR_KIT_HI[n][8]; L.Soft = AZR_KIT_HI[n][9]; L.Rat = AZR_KIT_HI[n][10];
 	return L;
 }
-float AzrKit_HiTile(Texture2D Map, SamplerState S, float2 uv, float kind, float l)
+float AzrKit_HiTile(AzrKit K, Texture2D Map, SamplerState S, float2 uv, float kind, float l)
 {
+	if (kind > 3.5)
+	{
+		int n = int(kind + 0.5) - 4; float h4 = 0.5 * exp2(ceil(l)) / 2048.0; float4 t4 = K.HiTex.SampleLevel(S, (clamp(frac(uv), h4, 1.0 - h4) + float2(float(n % 2), float((n / 2) % 2))) * 0.5, l);
+		n /= 4; return n == 0 ? t4.r : n == 1 ? t4.g : n == 2 ? t4.b : t4.a;
+	}
 	float h = 0.5 * exp2(ceil(l)) / 2048.0; float2 t = clamp(frac(uv), h, 1.0 - h) + float2(kind == 1.0 || kind == 3.0 ? 1.0 : 0.0, kind > 1.5 ? 1.0 : 0.0);
 	return Map.SampleLevel(S, t * 0.5, l).b;
 }
 // 這一點的消光（1/m）：薄層厚 90～220 m、整片上下起伏、下面被風帶斜。離雲層越遠越改取「視線穿過薄層中間」的那一點，細絲才不會被斜看抹糊。y＝在薄層裡的高低 0～1、z＝厚的地方底面較暗用的厚度（m）
-float3 AzrKit_HiExt(AzrKitHi L, Texture2D Map, SamplerState S, float3 m, float3 cam, float2 wind, float distM)
+float3 AzrKit_HiExt(AzrKit K, AzrKitHi L, Texture2D Map, SamplerState S, float3 m, float3 cam, float2 wind, float distM)
 {
 	float zs = L.BaseM + 250.0, pz = m.z - zs; if (L.Amt <= 0.0 || abs(pz) > 300.0) return float3(0.0, 0.5, 0.0);
 	float up = abs(zs - cam.z), far = smoothstep(600.0, 3500.0, up), dz = m.z - cam.z, ca = radians(L.Dir); float2 d = m.xy - cam.xy, xy = m.xy - float2(sin(ca), cos(ca)) * (0.15 * pz);
@@ -95,13 +111,13 @@ float3 AzrKit_HiExt(AzrKitHi L, Texture2D Map, SamplerState S, float3 m, float3 
 	float vz = max(abs(dz) / max(length(float3(d, dz)), 1.0), 0.05), hx = lerp(110.0, clamp(vz * (cam.z < 2200.0 ? 200.0 : 64.0), 5.0, 110.0), far);      // 遠看時把薄層壓薄：一條視線只算幾步光，不然 30,000 呎多花二、三十毫秒
 	if (fade <= 0.0 || abs(pz - wave) > 2.05 * hx) return float3(0.0, 0.5, 0.0);
 	float l = max(log2(max(distM * 0.0009 / (L.Km * 1000.0 / 2048.0), 1e-3)), 0.0), foot = far * min(0.0011 * g * g / max(up, 300.0), 0.12 * g), w = 0.0; int n = foot < 20.0 ? 0 : 1; dd *= foot * 0.7 / max(g, 1.0);
-	for (int i = -n; i <= n; i++) { float2 u = n == 0 ? uv : AzrKit_Uv(xy + dd * i - wind, L.Km, L.Dir, L.OffE, L.OffN) * float2(L.Rat, 1.0); w += AzrKit_HiTile(Map, S, u, L.Kind, l); if (L.Veil > 0.0) w += L.Veil * AzrKit_HiTile(Map, S, u, 1.0, l); }
+	for (int i = -n; i <= n; i++) { float2 u = n == 0 ? uv : AzrKit_Uv(xy + dd * i - wind, L.Km, L.Dir, L.OffE, L.OffN) * float2(L.Rat, 1.0); w += AzrKit_HiTile(K, Map, S, u, L.Kind, l); if (L.Veil > 0.0) w += L.Veil * AzrKit_HiTile(K, Map, S, u, 1.0, l); }
 	w = -log(1.0 - min(w / (2.0 * n + 1.0), 0.95));
-	float nb = (1.0 - smoothstep(2800.0, 4500.0, up)) * smoothstep(0.20, 0.45, vz), so = L.Kind == 2.0 ? L.Soft : max(L.Soft, 0.6 * nb);      // 類型 2（鉤卷雲）本來就細而稀：換成糊圖會變成抹開的刷痕，不做【提案】
+	float nb = (1.0 - smoothstep(2800.0, 4500.0, up)) * smoothstep(0.20, 0.45, vz), so = L.Kind == 2.0 || L.Kind > 3.5 ? L.Soft : max(L.Soft, 0.6 * nb);      // 類型 2（鉤卷雲）本來就細而稀：換成糊圖會變成抹開的刷痕，不做【提案】
 	if (so > 0.0)
 	{
 		// 平行細絲打散：裡面用糊開的大塊濃淡，細絲只留在邊緣；再乘上不分方向的軟團【提案】
-		float lb = max(l + 0.8, 3.3), k = AzrKit_HiTile(Map, S, uv, L.Kind, lb); if (L.Veil > 0.0) k += L.Veil * AzrKit_HiTile(Map, S, uv, 1.0, lb);
+		float lb = max(l + 0.8, 3.3), k = AzrKit_HiTile(K, Map, S, uv, L.Kind, lb); if (L.Veil > 0.0) k += L.Veil * AzrKit_HiTile(K, Map, S, uv, 1.0, lb);
 		k = -log(1.0 - min(k, 0.95)); float lp = Map.SampleLevel(S, uv.yx * 5.3 + 0.13, max(l + 3.5, 4.6)).r - 0.5;
 		w = lerp(w, lerp(w, k, smoothstep(0.02, 0.10, k)) * exp(1.1 * lp * (1.0 - 0.7 * nb)), so);
 		w *= lerp(1.0, smoothstep(0.03, 0.24, w), nb);      // 貼近抬頭看：薄的地方讓出藍天，不要一片灰霧
@@ -175,7 +191,7 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, SamplerState S, float3 m, float3 cam
 	{
 		float2 uv = AzrKit_Uv(p, K.BKm, K.BDir, K.BOffE, K.BOffN); float l = max(lod + log2(64.0 / K.BKm), 0.0);
 		float4 k = Map.SampleLevel(S, uv, l); k.r = AzrKit_Mass(Map, S, uv, l, k.r); float rl = Map.SampleLevel(S, uv.yx * 1.7 + 0.31, max(l, 5.0)).r, t = AzrKit_Cover(lerp(k.g, k.r, K.BMix), K.BCov, rl);
-		if (t > 0.0 && AzrKit_B10(K) > 0.0) t *= lerp(1.0, smoothstep(0.11, 0.24, AzrKit_Mass(Map, S, uv, l, Map.SampleLevel(S, uv, max(l, 6.2)).r) - 1.0 + K.BCov), AzrKit_B10(K));      //b10 周圍幾百公尺都沒有雲的孤立小塊收掉，天上才不會一顆顆小白點【提案】
+		if (t > 0.0 && AzrKit_B10(K) > 0.0) t *= lerp(1.0, smoothstep(0.26, 0.41, AzrKit_Mass(Map, S, uv, l, Map.SampleLevel(S, uv, max(l, 6.2)).r) - 1.0 + K.BCov), AzrKit_B10(K));      //b10 周圍幾百公尺都沒有雲的孤立小塊收掉，天上才不會一顆顆小白點【提案】
 		float3 e = t > 0.0 ? AzrKit_Slab(t, rl, m.z, K.BBaseM, K.BThickM, 0.38) : float3(-60.0, 0.0, 0.0);
 		if (e.x > R.x) R = float4(e.x, e.y, 2.0, e.z);
 		if (R.x <= 0.0 && K.ACov > 0.0 && cam.z < K.ABaseM && m.z > K.BBaseM && m.z < K.BBaseM + K.BThickM && (AzrKit_Sheet(K) > 0.0 || K.Fan > 0.0 || K.Beam > 0.0)) R = float4(1.0, 0.0, 5.0, 0.0);      // 縫隙裡的空氣，給光束用
@@ -184,7 +200,7 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, SamplerState S, float3 m, float3 cam
 	{
 		for (int hi = 0; hi < 2; hi++)
 		{
-			float3 x = AzrKit_HiExt(AzrKit_Hi(K, hi), Map, S, m, cam, wind, distM);
+			float3 x = AzrKit_HiExt(K, AzrKit_Hi(K, hi), Map, S, m, cam, wind, distM);
 			if (x.x > 0.0) R = float4(x.x * 1e5, x.z, 3.0, x.y); else if (x.x < 0.0) R = float4(-1.0, 0.0, 1.0, 0.5);
 		}
 	}

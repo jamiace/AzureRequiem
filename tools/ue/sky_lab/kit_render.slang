@@ -1,11 +1,11 @@
 // kit_render.py 用：直接 include ue/Shaders/AzrSkyKit.ush，在 CPU 上沿視線積分。形狀、Emissive、AlbedoRGB 都是著色器原文；日光遮蔽、多重散射、相位照 UE VolumetricCloud 的寫法重做。
-StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; RWStructuredBuffer<float4> Out;
+StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; RWStructuredBuffer<float4> Out;
 int wrapi(int a, int n) { int r = a % n; return r < 0 ? r + n : r; }
 float4 un8(uint a) { return float4(a & 255, (a >> 8) & 255, (a >> 16) & 255, a >> 24) / 255.0; }
 struct FT2
 {
-	int d;
-	float4 at(int o, int n, int x, int y) { int i = 2 * (o + wrapi(y, n) * n + wrapi(x, n)); uint a = TexM[i], b = TexM[i + 1]; return float4(a & 65535, a >> 16, b & 65535, b >> 16) / 65535.0; }
+	int d;      // 0＝T_AzrSkyKit、1＝T_AzrKitHigh
+	float4 at(int o, int n, int x, int y) { int i = 2 * (o + wrapi(y, n) * n + wrapi(x, n)); uint a = d == 1 ? TexH[i] : TexM[i], b = d == 1 ? TexH[i + 1] : TexM[i + 1]; return float4(a & 65535, a >> 16, b & 65535, b >> 16) / 65535.0; }
 	float4 bil(int l, float2 u) { int n = 4096 >> l, o = 0; for (int k = 0; k < l; k++) { int m = 4096 >> k; o += m * m; } float2 p = u * n - 0.5, f = floor(p); int2 i = int2(f); f = p - f;
 		return lerp(lerp(at(o, n, i.x, i.y), at(o, n, i.x + 1, i.y), f.x), lerp(at(o, n, i.x, i.y + 1), at(o, n, i.x + 1, i.y + 1), f.x), f.y); }
 	float4 SampleLevel(SamplerState s, float2 u, float l) { l = clamp(l, 0.0, 12.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = bil(a, u); if (t > 0.01) r = lerp(r, bil(min(a + 1, 12), u), t); return r; }
@@ -28,6 +28,7 @@ void render(uint3 id : SV_DispatchThreadID)
 {
 	AzrKit K; K = (AzrKit)0; int o = 32;
 	//KITSET
+	K.HiTex.d = 1;
 	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < 7; i++) P.SkyE[i] = float3(E[8+i*3], E[9+i*3], E[10+i*3]);
 	P.TraceMaxKm = E[6]; P.MsOcclusion = 0.3; P.ApNear = float4(0, 0, 0, 1); P.SunGround = float3(E[29], E[30], E[31]);
 	P.NightAmb = float3(E[100], E[101], E[102]); P.MoonCol = float3(E[103], E[104], E[105]); P.MoonDir = float3(E[106], E[107], E[108]);

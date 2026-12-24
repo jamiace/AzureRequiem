@@ -47,7 +47,7 @@ def _shader():
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read().replace("/Project/AzrWeather/", "")
         open(f"{d}/{f}", "w", encoding="utf-8").write(s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ") if "Kit" in f else s)
     s = open(HERE + "/kit_render.slang", encoding="utf-8").read(); u = open(f"{d}/AzrSkyKit.ush", encoding="utf-8").read()
-    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", u, re.S)[1].split(";") for n in l.replace("float", "").split(",") if n.strip()]
+    names = [n.strip() for l in re.sub(r"//[^\n]*", "", re.search(r"struct AzrKit\s*\{(.*?)\};", u, re.S)[1]).split(";") if "Texture2D" not in l and "FT2" not in l for n in l.replace("float", "").split(",") if n.strip()]
     s = s.replace("//KITSET", "".join(f"K.{n} = E[{32 + i}];" for i, n in enumerate(names)))
     open(d + "/r.slang", "w", encoding="utf-8").write(s); return d, names
 
@@ -58,7 +58,7 @@ def _work(a):
     k = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); U = sp.BufferUsage
     b = lambda v: dev.create_buffer(element_count=v.size // (2 if v is px else 1), struct_size=8 if v is px else 4, usage=U.shader_resource, data=np.ascontiguousarray(v))
     n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source); f = lambda x: b(np.load(f"{CACHE}/{x}.npy"))
-    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
+    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexH=f("h"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
 
 
 def _tool():
