@@ -7,7 +7,7 @@ import build_weather_content as bw
 import build_real_cloud as rc
 
 USH = "/Project/AzrWeather/AzrSkyKit.ush"
-KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('UBelly', 0), ('UTuft', 0)]
+KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('UBelly', 0), ('UTuft', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0)]
 
 def material(mpc, art, kit, kitb, high, shape, detail):
     U = unreal
@@ -75,7 +75,7 @@ if __name__ == "__main__":
     bw.set_texture_settings(t, gray=False, mips=True)
     bw.setp(t, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
     bw.EAL.save_loaded_asset(t)
-    # 第二張分布圖：R＝連片雲（KitMapB＝1 才讀）、G＝雲海雲堆（KitUTuft＝1 才讀）。由 tools/ue/cumulus_field/top_map/pack_b.py 合成
+    # 第二張分布圖：R＝連片雲（KitMapB＝1 才讀）、G＝雲海雲堆、B＝小積雲（KitUTuft＝1 才讀）。由 tools/ue/cumulus_field/top_map/pack_b.py 合成
     tb = bw.import_texture(os.environ.get("AZR_KIT_DIR", "D:/Azure_Unreal/ue_import/skykit"), "T_AzrSkyKitBU.png", "T_AzrSkyKitB")
     bw.set_texture_settings(tb, gray=False, mips=True)
     bw.setp(tb, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))      # 16 位元；8 位元的階梯會讓薄雲邊出現等高線
