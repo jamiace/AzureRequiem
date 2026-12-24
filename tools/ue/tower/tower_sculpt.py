@@ -25,8 +25,15 @@ def crest(S, h):
     t = np.clip((S - nd.gaussian_filter(S, 600 / h) + 20) / 150, 0, 1); return .2 + .8 * nd.gaussian_filter(t * t * (3 - 2 * t), 150 / h)
 
 
+def skin(S, h, seed):
+    """0～1：四面都長瘤（不偏任何一側，太陽換邊也對），只有朝下的面和凹處留平。直立的牆約八成；背光面由著色器抹平"""
+    B = nd.gaussian_filter(S, 260 / h); g = np.gradient(B, h); up = -g[0] / (np.sqrt(sum(q * q for q in g)) + 1e-3); hol = np.clip((S - nd.gaussian_filter(S, 700 / h)) / 260, -1, 1)
+    t = np.clip((up + .55 * hol + .22 * TH.noise(S.shape, (1900 / h,) * 3, seed + 77) + .62) / .75, 0, 1); return t * t * (3 - 2 * t)
+
+
+# around：四面都長瘤（大雲塔用；小雲、濃積雲塔不給就照舊）
 # boost（0～1，四分之一格）：墊平過的地方要把瘤長回來，不然會糊成一片
-def grow(F, dx, lv=LV, seed=5, base=1000., keep=KEEP, ridge=False, boost=None):
+def grow(F, dx, lv=LV, seed=5, base=1000., keep=KEEP, ridge=False, boost=None, around=False):
     sh = F.shape; z = np.arange(sh[0], dtype=np.float32)[:, None, None] * dx
     for i, (lam, amp, wa) in enumerate(lv):
         if i == 2: F = D.sdf(flatbase(F + 75 * TH.noise(sh, (620 / dx,) * 3, seed + 60) + 34 * TH.noise(sh, (270 / dx,) * 3, seed + 61), dx, base), dx)      # 大面加一點柔的起伏（不是圓頂，才不像氣球）；先切好雲底，再長最小的兩級，底邊才不會像融化的蠟
@@ -34,8 +41,10 @@ def grow(F, dx, lv=LV, seed=5, base=1000., keep=KEEP, ridge=False, boost=None):
         if i == 0:
             cl = TH.noise(S.shape, (2500. / dx / 4,) * 3, seed + 90); A = np.clip(.75 + .2 * up + .2 * cl, .3, 1.2)
         else:
-            if i == 1: M = mask(S, dx * 4, seed); M = M if boost is None else np.maximum(M, .7 * boost)      # 只算一次：三級瘤長在同一批地方，其他地方整片留平
+            if i == 1: M = (skin if around else mask)(S, dx * 4, seed); M = M if boost is None else np.maximum(M, .7 * boost)      # 只算一次：三級瘤長在同一批地方，其他地方整片留平
             if i == 2 and ridge: M = M * (crest(S, dx * 4) if boost is None else np.maximum(crest(S, dx * 4), .6 * boost))      # 最細的兩級只留在凸稜上
+            if i == 2 and around: hol = np.clip((S - nd.gaussian_filter(S, 600 / dx / 4)) / 200, -1, 1); M = M * np.clip(.52 + .50 * TH.noise(S.shape, (1500 / dx / 4,) * 3, seed + 78) + .55 * hol, .06, 1.1)      # 有的地方密、有的地方幾乎沒有，凸出來的地方多：整面一樣密就是火山灰【提案】
+            if i == 3 and around: M = M * (.3 + .7 * np.clip((S - nd.gaussian_filter(S, 210 / dx / 4) + 8) / 45, 0, 1))      # 最細一級多長在上一級的瘤頂，縫裡少，大小才分得出層
             cl = TH.noise(S.shape, (max(lam * 2.2, 600.) / dx / 4,) * 3, seed + 90 + i); k = keep[i]; A = k + (1 - k) * M ** (.8 + .5 * (i - 1)) * np.clip(.85 + .4 * cl, .15, 1.3)
         A = D.zoom(A.astype(np.float32), sh, (0, 0, 0), (.25,) * 3) * np.clip((z - base) / 800, .3 if i < 2 else .75, 1)
         W = np.stack([D.zoom(np.random.default_rng(seed * 100 + i * 10 + q).normal(0, 1, [int(n * dx / lam / .8) + 5 for n in sh]).astype(np.float32), sh, (1, 1, 1), (dx / lam / .8,) * 3) for q in range(3)])

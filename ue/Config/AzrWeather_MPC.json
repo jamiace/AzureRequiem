@@ -3,6 +3,8 @@
   "asset": "/Game/AzrWeather/MPC_AzrWeather",
   "scalars": [
     { "name": "MoonCloudShadow", "default": 1, "note": "月光的雲影（地面、海面）" },
+    { "name": "SkyHorizonCumulus", "default": 0, "note": "海平線遠方積雲（0～1）" },
+    { "name": "SkyHorizonHaze", "default": 1, "note": "遠方積雲的霧（倍）" },
     { "name": "SkyAerialLinearFix", "default": 0, "note": "場景大氣透視照網頁的線性混合（開關）" },
     { "name": "SkyHazeDebug", "default": 0, "note": "薄霧診斷" },
     { "name": "SkyHazeSkySource", "default": 1, "note": "薄霧的天空色來源" },

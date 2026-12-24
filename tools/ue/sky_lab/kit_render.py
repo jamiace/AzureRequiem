@@ -25,7 +25,8 @@ def textures(R=None):
     """R、B 換成現在 ROG 用的那兩張；A、G 是 make_sky_kit 的"""
     os.makedirs(CACHE, exist_ok=True)
     if os.path.exists(CACHE + "/m.npy"): return
-    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); K[..., 2] = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png").getchannel(0), "f4") / 255.
+    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); q = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png"), "f4").reshape(2048, 2, 2048, 2, 4).mean((1, 3)) / 255.
+    K[..., 2] = np.block([[q[..., 0], q[..., 1]], [q[..., 2], q[..., 3]]])      # 四格：羽毛、薄幕／鉤卷雲、濃片。鉤卷雲的新圖只在 ROG，這裡用舊的細波紋代替
     o = []
     while True:
         o.append(np.round(np.clip(K, 0, 1) * 65535).astype("u2").reshape(-1, 4))
@@ -53,7 +54,7 @@ def _shader():
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read().replace("/Project/AzrWeather/", "")
         open(f"{d}/{f}", "w", encoding="utf-8").write(s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ") if "Kit" in f else s)
     s = open(HERE + "/kit_render.slang", encoding="utf-8").read(); u = open(f"{d}/AzrSkyKit.ush", encoding="utf-8").read()
-    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", u, re.S)[1].split(";") for n in l.replace("float", "").split(",") if n.strip()]
+    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", re.sub(r"//.*", "", u), re.S)[1].split(";") for n in l.replace("float", "").split(",") if n.strip()]
     s = s.replace("//KITSET", "".join(f"K.{n} = E[{32 + i}];" for i, n in enumerate(names)))
     open(d + "/r.slang", "w", encoding="utf-8").write(s); return d, names
 
@@ -93,6 +94,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
                   MieAnisotropy=mix(a_["MieAnisotropy"], .758), MieExponentialDistribution=mix(a_["MieExponentialDistribution"], .97), OtherAbsorptionScale=mix(a_["OtherAbsorptionScale"], .00294), OtherAbsorption=mix([.345561, 1, .045189], [.087, 1, .073]),
                   MultiScatteringFactor=mix(a_["MultiScatteringFactor"], 2.), OtherTentTipAltitude=mix(25., 2.), OtherTentWidth=mix(15., 17.7))
     for k, v in (sky or {}).items(): c[k].update(v)
+    if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
+        t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
     s = Sky(c, fast=True); h = w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
