@@ -105,3 +105,20 @@ python tools/ue/tower/tower_congestus.py D:/Azure_Unreal/ue_import/congestus_v2 
   - 受光大面比較平，細瘤集中在凸稜；質地仍偏硬。
 - 鐵砧只是接上去的簡單版，薄邊等另一個 thread 的來換。
 - 這份只看過靜態三個機位，沒有飛過去看。
+
+## 第六版（12-25）：塔身合併版、海平線遠方積雲
+**都只有離線小樣，沒有用 Unreal 編過、也沒有實拍；每幀時間沒量。**
+
+### 塔身
+- `make_anvil.py --v8` 的鐵砧＋`tower_storm.py <輸出> --anvil <anvil_density_s7.npy>`。貼圖和 `AzrStorm.ush` 必須一起換。
+- 對第 8 版鐵砧改了兩個數字：實體那半的濃度 0.024→0.012、往太陽看的折扣 0.12→0.20。原值在小樣裡中午一整片深灰，和塔疊在一起像火山煙；日落的砧底也不透光。
+- 前面的兩顆圓球是矮塔單獨站在塔前造成的，`TOWERS` 已把那幾座退進主體或拿掉。
+
+### 海平線那一排（45 km 以外）
+- 為什麼不用體積雲：追蹤只到約 70 km，遠處一步幾百公尺，雲只剩糊掉的平面剪影。
+- 做法：`far_row.py` 用 `tower_small.py` 的六朵排成三圈（45、80、140 km），畫成一張 8192×512 的長條圖 `T_AzrHorizon.png`（左光、右光、天光、厚度）；`AzrHorizon.ush` 疊在天空球材質 `M_AzrNightSky` 上，太陽怎麼動都重新打光。每個像素最多多 3 次貼圖取樣、2 次天空查表，只在仰角 −14° 到 17° 之間算。
+- 開法：`T_AzrHorizon.png` 放在銀河照片旁邊（或設 `AZR_HORIZON_TEX`），重跑 `build_weather_content.py`、重編 C++，拍圖參數 `SkyHorizonCumulus` 1、`SkyHorizonHaze` 1（霧天 2～3）。預設 0＝原樣。
+- 太陽 19.8° 以上原本不顯示天空球；開了這個就會一直顯示。那時天空由材質的大氣節點畫，和引擎自己畫的是否完全一樣**沒驗過**，先拍開關對照。
+- 限制：這是圖，鏡頭高於 3,500 m（11,500 ft）開始收掉、7,000 m 全收；飛過去時圓柱中心跟著鏡頭走 75%，雲會慢慢移動但永遠到不了。
+- 小樣：`python far_view.py T_AzrHorizon.png <輸出>`（著色器原文用 clang 編譯；天空是照片拆出來的簡單漸層）。
+- 重做：`python tower_small.py <甲>`，再 `python far_row.py <甲> <乙>`（四核心約 8 分鐘、記憶體約 6 GB）。
