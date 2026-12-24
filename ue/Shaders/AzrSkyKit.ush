@@ -505,9 +505,9 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 			// 花椰菜約 85、42、21 m 三級：減掉「離泡泡中心多遠」，泡泡一定朝外鼓、溝往裡凹，深度跟著大小走，三個方向一樣大，所以不會長尖刺、也不會拉成橫條。
 			// 凹處、平的地方和幾公里寬的「平順區」收掉，改成慢慢變薄的絮【提案】
 			float3 qt = float3(AzrM2(0.8, 0.6, -0.6, 0.8, m.xy - wind), m.z * 1.05 - P.EvolutionM) + 40.0 * (n.agb - 0.5); float lt = max(0.0, log2(distM / 2500.0 + 1e-3)), k2 = 1.0 - smoothstep(1800.0, 6000.0, distM), k3 = 1.0 - smoothstep(500.0, 1800.0, distM);
-			float g0 = smoothstep(0.35, 0.62, Shape.SampleLevel(SS, q / 5200.0, 0.0).r) * (1.0 - 0.75 * smoothstep(0.5, 0.85, ncv)) * lerp(0.2, 1.0, smoothstep(0.10, 0.55, slope)), a = tn * lerp(0.25, 1.0, g0) * amp; float3 wt = float3(80.0, 40.0 * k2, 20.0 * k3);
-			float c = dot(Shape.SampleLevel(SS, qt / 340.0, lt).gba, wt); s -= a * (c - 45.0 * smoothstep(20.0, 110.0, e)); tnW = lerp(60.0, 10.0, g0);
-			if (s > 0.0) { float cs = dot(Shape.SampleLevel(SS, (qt + float3(AzrM2(0.8, 0.6, -0.6, 0.8, SunDir.yx), SunDir.z) * 28.0) / 340.0, lt).gba, wt); nearSun += a * (cs - c) / 90.0; nearSky += a * (0.5 - c / dot(wt, float3(1.0, 1.0, 1.0))) * 0.6; }
+			float g0 = smoothstep(0.35, 0.62, Shape.SampleLevel(SS, q / 5200.0, 0.0).r) * (1.0 - 0.75 * smoothstep(0.5, 0.85, ncv)) * lerp(0.2, 1.0, smoothstep(0.10, 0.55, slope)), a = tn * lerp(0.25, 1.0, g0) * amp; float3 wt = float3(105.0, 22.0 * k2, 0.0);
+			float c = dot(Shape.SampleLevel(SS, qt / 620.0, lt).gba, wt); s -= a * (c - 45.0 * smoothstep(20.0, 110.0, e)); tnW = lerp(75.0, 28.0, g0);
+			if (s > 0.0) { float cs = dot(Shape.SampleLevel(SS, (qt + float3(AzrM2(0.8, 0.6, -0.6, 0.8, SunDir.yx), SunDir.z) * 50.0) / 620.0, lt).gba, wt); nearSun += a * (cs - c) / 90.0; nearSky += a * (0.5 - c / dot(wt, float3(1.0, 1.0, 1.0))) * 0.25; }
 		}
 		if (tn > 0.0 && tnW <= 0.0) tnW = 60.0;
 		if (s > 0.0 && s < 260.0)
@@ -685,6 +685,29 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		float mu = dot(normalize(RelCm), SunDir), ph = 0.36 / pow(max(1.64 - 1.6 * mu, 0.02), 1.5);
 		O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), min(1.0, pow(ph, -0.6)) * float3(1.0, 0.72, 0.75), low * smoothstep(4000.0, 22000.0, distM));
 	}
+	if (id == 4 && low > 0.0 && floor(K.CDir) < 320.0)      //cu21
+	{      //cu21
+		// 雲海（U 層）遠處：正對太陽的向光散射壓回柔的金橘。底稿那一段誤留了測試開關 floor(CDir) >= 320，這裡補上其餘的情況（2026-12-25）【提案】      //cu21
+		float mu4 = dot(normalize(RelCm), SunDir), ph4 = 0.36 / pow(max(1.64 - 1.6 * mu4, 0.02), 1.5);      //cu21
+		O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), min(1.0, pow(ph4, -0.6)) * float3(1.0, 0.72, 0.75), low * smoothstep(4000.0, 22000.0, distM));      //cu21
+	}      //cu21
+	float cuUp = id < 3 ? low * smoothstep(K.ABaseM + K.AThickM + 100.0, K.ABaseM + K.AThickM + 800.0, CamCm.z * 0.01) : 0.0;      //cu21
+	if (cuUp > 0.0)      //cu21
+	{      //cu21
+		// 從雲頂上方看日落的連片雲（低空、雲裡都不變）。遠處正對太陽的薄邊壓回橘金，不是螢光黃（2026-12-25）【提案】      //cu21
+		float mu = dot(normalize(RelCm), SunDir), ph = 0.36 / pow(max(1.64 - 1.6 * mu, 0.02), 1.5), cuSun = smoothstep(0.955, 0.992, mu) * smoothstep(5000.0, 16000.0, distM);      // cuSun：太陽正下方那一小段，留橘金      //cu21
+		O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(min(1.0, pow(ph, -0.6)) * float3(1.0, 0.72, 0.75), min(1.0, pow(ph, -0.42)) * float3(1.0, 0.66, 0.42), cuSun), cuUp * smoothstep(2500.0, 14000.0, distM));      //cu21
+		if (id == 2) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.42, 0.30, 0.34), float3(0.75, 0.46, 0.30), cuSun), cuUp);      // 洞裡看到的下層薄雲：不是一條亮黃帶      //cu21
+		if (id == 1)      //cu21
+		{      //cu21
+			// 朝太陽的坡：寬而柔的橘光（看約 1 公里寬的雲頂坡度）；細細一圈的直射亮邊壓低，才不是一條硬金邊。只改光，不改形狀      //cu21
+			float2 sd = normalize(SunDir.yx + 1e-5), pc = m.xy - wind, z0 = AzrKit_BellyZ(K, Map, Map2, MS, pc, false, 700.0), z1 = AzrKit_BellyZ(K, Map, Map2, MS, pc + sd * 900.0, false, 700.0);      //cu21
+			float face = smoothstep(0.0, 0.26, (z0.x + z0.y - z1.x - z1.y) / 900.0), soft = cuUp * smoothstep(-0.03, 0.04, SunDir.z) * (1.0 - hk);      // hk＝高空另一套雲頂，坡度對不上，不套      //cu21
+			O.AlbedoRGB *= lerp(1.0, max(lerp(0.42, 0.72, face), 0.85 * cuSun), soft);      //cu21
+			O.Emissive *= lerp(float3(1.0, 1.0, 1.0), float3(0.92, 0.97, 1.14), soft * (1.0 - face));      // 背光側保持藍紫，不要灰褐      //cu21
+			O.Emissive += O.AlbedoRGB * lum * float3(14.0, 4.9, 3.9) * (soft * face * exp(-over / 260.0) * lerp(0.35, 1.0, f * f) * 0.55 / (2.0 * AZR_PI)) * (O.Extinction * fix);      //cu21
+		}      //cu21
+	}      //cu21
 	if (id == 3)
 	{
 		// 卷雲：正對太陽時把過強的向光散射壓回來（不然整片死白）。高雲最後才變色：太陽低於約 11 度才開始，先金、貼近海平線變粉、落下去變玫瑰；背太陽那邊比較粉。只染這一次（2026-12-24 r19）【提案】

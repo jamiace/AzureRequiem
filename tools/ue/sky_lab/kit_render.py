@@ -94,6 +94,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
                   MieAnisotropy=mix(a_["MieAnisotropy"], .758), MieExponentialDistribution=mix(a_["MieExponentialDistribution"], .97), OtherAbsorptionScale=mix(a_["OtherAbsorptionScale"], .00294), OtherAbsorption=mix([.345561, 1, .045189], [.087, 1, .073]),
                   MultiScatteringFactor=mix(a_["MultiScatteringFactor"], 2.), OtherTentTipAltitude=mix(25., 2.), OtherTentWidth=mix(15., 17.7))
     for k, v in (sky or {}).items(): c[k].update(v)
+    if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
+        t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
     s = Sky(c, fast=True); h = w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
