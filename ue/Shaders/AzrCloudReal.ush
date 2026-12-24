@@ -26,7 +26,7 @@ struct AzrRealArt
 	Texture2D LowTex, HighTex; SamplerState LowS, HighS;
 	Texture2D SoftM4, SoftM5, SoftL; SamplerState SoftS;      // 先算好的平順內插（tools/ue/make_soft_maps.py）
 	float Ceil;                                       // 有破洞的薄雲頂疊在立體雲形上（0＝沒有；光從洞裡照下來才有一束一束的光柱）
-	float Torn, Warp, Dusk;                           // 被風撕開的薄絮（0～1）、雲團外形扭曲（圖的幾成）、日落前後的程度（導演程式寫入 0～1）
+	float Torn, Warp, Dusk, DuskGrow;                           // 被風撕開的薄絮（0～1）、雲團外形扭曲（圖的幾成）、日落前後的程度（導演程式寫入 0～1）
 };
 
 // 立體雲形（tools/ue/make_cloud_shapes.py 烤好的：一團一團的球往外長，整塊上下左右都不規則）。回傳 x＝到雲面的距離（m）、y＝相對高度、z＝看得到多少天空
@@ -39,7 +39,7 @@ float3 AzrReal_Vol(AzrRealArt A, Texture3D Vol, SamplerState S, float2 q, float 
 }
 
 // 離雲面不到這麼遠的空氣（m）也回報「附近有雲」：引擎在完全沒雲的地方一次跳好幾步（StepSizeOnZeroConservativeDensity），進到這一圈就改回小步 → 省時間又不會跳過雲
-#define AZR_SHELL_M (A.Dusk > 0.0005 ? 280.0 : 110.0)      // 白天一次跳 4 步約 98 m（步長 24 m）；要比跳的距離大。日落用原本的步長
+#define AZR_SHELL_M (A.DuskGrow > 0.0005 ? 280.0 : 110.0)      // 白天一次跳 4 步約 98 m（步長 24 m）；要比跳的距離大。日落用原本的步長
 static const float3 AZR_SHADE_TINT = float3(0.32, 0.50, 0.76);      // 低雲背光面剩多少光【提案】
 static const float3 AZR_KEY_WHITE = float3(0.95, 0.95, 0.98);      // 低雲受光面的補光【提案】
 
@@ -154,6 +154,19 @@ float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out
 	H = saturate(zz / 76.0);
 	return (T.r * 255.0 - 128.0) * 0.05 * w;
 }
+// 這條視線有沒有穿過立體雲（0～1，外圈慢慢過渡）。引擎的多重散射遮蔽一個畫素只收一個值，不能一朵一朵給，只好看視線【提案】
+float AzrReal_BakeRay(float3 camM, float3 dir, float2 windM, float baseM)
+{
+	float2 c = camM.xy - windM, d2 = dir.xy; float z = camM.z - baseM, L = max(dot(d2, d2), 1e-6), r = 0.0;
+	[unroll] for (int v = 0; v < AZR_BAKE_V; v++)
+	{
+		float4 ex = AZR_BAKE_E[v] - c.x, ny = AZR_BAKE_NO[v] - c.y, W = AZR_BAKE_W[v];
+		float4 t = max((ex * d2.x + ny * d2.y) / L, 0.0), px = ex - d2.x * t, py = ny - d2.y * t, h = (z + dir.z * t - AZR_BAKE_Z[v]) / W;
+		float4 w = smoothstep(134.0, 118.0, sqrt(px * px + py * py) / W) * smoothstep(-40.0, -12.0, h) * smoothstep(130.0, 100.0, h);
+		r = max(r, max(max(w.x, w.y), max(w.z, w.w)));
+	}
+	return r;
+}
 float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState S, Texture2D Cirrus, SamplerState CS, Texture3D Vol, SamplerState VS, float3 m, float3 camM, float2 windM, float mip)
 {
 	float2 uv = (m.xy - windM) / (A.MapKm * 1000.0);
@@ -221,10 +234,10 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		// 島四周 15 km 內只有立體的雲塔，不鋪那片扁扁的低雲（照世界位置算，飛近、爬升都不會冒出來）【提案】
 		// 西南邊（日落那朵大雲的位置，白天看島時在畫面外）不切，雲形完整【提案】
 		float2 dA = m.xy - windM - AZR_HERO_AT, dB = m.xy - windM - float2(11000.0, 9000.0);
-		float wst = 1.0 + 0.7 * smoothstep(3000.0, -1000.0, m.x - windM.x) * saturate(A.Dusk * 20.0);
+		float wst = 1.0 + 0.7 * smoothstep(3000.0, -1000.0, m.x - windM.x) * step(0.0005, A.DuskGrow);
 		if (dA.y < 0.0) dA.y *= wst; if (dB.y < 0.0) dB.y *= wst;
 		float deckR = hi2 > 0.99 ? min(length(dA), length(dB) - 3500.0) : 1e6;
-		float dskK = hi2 > 0.99 ? saturate(A.Dusk * 20.0) : 1.0;
+		float dskK = hi2 > 0.99 ? step(0.0005, A.DuskGrow) : 1.0;      // 日落那片雲：形狀一開始就是完整的，慢慢變濃（濃度在 AzrReal_Cloud 裡乘）。用形狀長大會先冒出碎塊【提案】
 		bool deck = dskK > 0.0 && deckR > 15000.0 && m.z < baseM + (hi2 > 0.99 ? 2300.0 : 1e6);
 		if (deck && m.z > baseM - 400.0 && m.z < baseM + 4200.0 * A.SkyThick)
 		{
@@ -232,7 +245,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 			float zu = m.z - baseM;
 			q += (Map.SampleLevel(S, (m.xy - windM + float2(0.9, -0.7) * zu) / 14000.0 + 0.41, max(mip, 2.5)).gb - 0.5) * 520.0 * saturate((zu - 150.0) / 600.0) / 102400.0;
 			float4 t = A.LowTex.SampleLevel(A.LowS, q, mip);
-			float d = (t.r - 0.5) * 6000.0 - 6000.0 * smoothstep(20000.0, 15000.0, deckR) - 6000.0 * (1.0 - dskK) - hi2 * 7000.0 * exp(-pow(dot(m.xy - windM - float2(-18000.0, 25800.0), m.xy - windM - float2(-18000.0, 25800.0)) / 5.0e7, 2.0));      // 島後面那朵被切一半、只剩白點的雲整朵拿掉
+			float d = (t.r - 0.5) * 6000.0 - 6000.0 * smoothstep(20000.0, 15000.0, deckR) - hi2 * 7000.0 * exp(-pow(dot(m.xy - windM - float2(-18000.0, 25800.0), m.xy - windM - float2(-18000.0, 25800.0)) / 5.0e7, 2.0));      // 島後面那朵被切一半、只剩白點的雲整朵拿掉
 			if (hi > 0.0)
 			{
 				d += 380.0 * hi;      // 雲往外長一圈，雲團中間的小洞補滿
@@ -308,7 +321,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		for (int i = 0; i < 2; i++)
 		{
 			float z0 = (i == 0 ? P.AltoBaseFt : P.CirrusBaseFt) * AZR_FT, zs = z0 + 350.0, dz = m.z - camM.z;
-			if (R.x > 0.0 || m.z < z0 + (A.Dusk > 0.0005 ? 0.0 : 235.0) || m.z > z0 + (A.Dusk > 0.0005 ? 700.0 : 465.0)) continue;      // 薄片只剩三分之一厚、濃三倍：看起來一樣，步長變細後不用多算三倍【提案】
+			if (R.x > 0.0 || m.z < z0 + (A.DuskGrow > 0.0005 ? 0.0 : 235.0) || m.z > z0 + (A.DuskGrow > 0.0005 ? 700.0 : 465.0)) continue;      // 薄片只剩三分之一厚、濃三倍：看起來一樣，步長變細後不用多算三倍【提案】
 			float2 xy = abs(zs - camM.z) > 500.0 && abs(dz) > 50.0 ? camM.xy + (m.xy - camM.xy) * clamp((zs - camM.z) / dz, 0.3, 3.0) : m.xy;
 			float2 u = (xy - windM) / 102400.0 + 0.5;
 			float4 t = A.HighTex.SampleLevel(A.HighS, u, mip);
@@ -323,7 +336,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 				static const float CT[9] = {60.0, 120.0, 200.0, 310.0, 470.0, 700.0, 1050.0, 1550.0, 2300.0};
 				for (int ci = 0; ci < 9; ci++) w *= 1.0 - smoothstep(8.0, 45.0, AzrReal_Bake(A, camM.xy + cr.xy * CT[ci] - windM, camM.z + cr.z * CT[ci] - baseM, 0.0, cbt, cbh));
 			}
-			if (w > 0.0005) R = float3(A.Dusk > 0.0005 ? w : w * 3.04, 0.5, 3.0); else if (A.Dusk > 0.0005) R.x = max(R.x, -1.0);
+			if (w > 0.0005) R = float3(A.DuskGrow > 0.0005 ? w : w * 3.04, 0.5, 3.0); else if (A.DuskGrow > 0.0005) R.x = max(R.x, -1.0);
 		}
 		return R;
 	}
@@ -649,6 +662,8 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (hero) cav = max(cav, 0.62);      // 亮面的溝不要黑成一個個挖出來的坑【提案】
 	// 很遠的雲慢慢化掉，不會在追蹤距離的盡頭切成一條白線
 	O.Extinction *= exp(-9.0 * smoothstep(0.55, 1.0, distM / (P.TraceMaxKm * 1000.0)));
+	// 日落那片雲慢慢凝結：太陽 16 度時比霧還淡（全濃的十萬分之一），5 度到全濃；用倍數走，看起來才是等速變濃【提案】
+	if (paint && A.DuskGrow > 0.0005 && A.DuskGrow < 1.0) O.Extinction *= pow(10.0, -5.0 * (1.0 - A.DuskGrow));
 	if (paint && !hero) { float hk = smoothstep(4000.0, 7500.0, CamCm.z * 0.01); hk = max(hk, 1.0 - smoothstep(0.10, 0.35, SunDir.z)); O.Extinction *= 1.0 - smoothstep(lerp(17000.0, 60000.0, hk), lerp(24000.0, 105000.0, hk), distM); }      // 最遠那幾條被壓扁、抹開的雲直接不要
 	// 貼近鏡頭的雲化開：看得到前面幾百公尺的層次，也不會每一步就全不透明（那就是雲裡的細顆粒）
 	O.Extinction *= lerp(0.06, 1.0, smoothstep(0.0, max(A.NearM, 1.0) * (paint ? lerp(0.28, 1.6, smoothstep(900.0, 300.0, abs(CamCm.z * 0.01 - P.BaseFt * AZR_FT - 400.0))) : 1.0), distM));
@@ -791,6 +806,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (bake) O.AlbedoRGB *= lerp(1.0, lerp(0.24, 0.29, smoothstep(0.45, 0.80, SunDir.z)) * bkey * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.80, 0.93, 1.06), float3(0.95, 0.99, 1.03), saturate(bkey)), smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z))), smoothstep(0.10, 0.45, SunDir.z));      // 斜照的陽光偏黃：半暗的地方收回乾淨的灰【提案】
 	if (hero || paint) O.AlbedoRGB *= lerp(1.0, 0.72 * lerp(0.55, 1.0, cav), smoothstep(0.10, 0.45, SunDir.z));      // 白天收一點：亮面不要整片死白，團塊的明暗才看得到【提案】
 	O.AlbedoRGB *= dk3 * rimK;
+	if (paint && A.DuskGrow > 0.0005) O.AlbedoRGB *= lerp(1.0, 0.35, smoothstep(1.0, 0.75, A.DuskGrow));      // 還很淡的時候整朵都透光，正對太陽會白成一片：先收一點【提案】
 	if (P.NightAmb.z > 1e-6)
 		O.Emissive += P.NightAmb * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
 	// 夜晚：遠處的雲慢慢融進地平線的夜空色（顏色＝夜空球地平線＝夜間環境光的 3.4 倍）

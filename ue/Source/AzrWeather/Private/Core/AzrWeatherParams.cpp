@@ -328,7 +328,8 @@ void ApplyLook(Params& p, int look) {
 Params GameDefaults() { Params p; ApplyLook(p, 1); return p; }
 double RealDuskEV(double el) {
   auto s = [](double a, double b, double x) { return Ease((x - a) / (b - a)); };
-  return 3.0 * s(6.0, -4.0, el) - 2.0 * s(-6.0, -13.0, el);
+  // 太陽下去以後少補一點（原本 -3 度補到最多，天空反而比日落亮，像白天）；太陽還在時和 -13 度以下不變【提案】
+  return 3.0 * s(6.0, -4.0, el) - 0.5 * s(0.0, -4.0, el) - 1.5 * s(-6.0, -13.0, el);
 }
 
 bool BuiltinPreset(const std::string& key, Params& out, int look) {

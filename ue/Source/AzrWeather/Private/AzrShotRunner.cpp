@@ -512,6 +512,15 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 void AAzrShotRunner::PlaceFly(double T)
 {
 	const double K0 = FMath::Clamp(T / FlyArgs[2], 0.0, 1.0);
+	// -AzrFlyTime=起,迄,月,日：錄影期間時刻從起走到迄（看下午到日落的連續變化）
+	FString Clk; TArray<FString> CP;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyTime="), Clk, false) && Clk.ParseIntoArray(CP, TEXT(",")) == 4)
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))
+		{
+			Dir->SetParam(azrw::P::TimeMonth, FCString::Atod(*CP[2]));
+			Dir->SetParam(azrw::P::TimeDay, FCString::Atod(*CP[3]));
+			Dir->SetParam(azrw::P::TimeHour, FMath::Lerp(FCString::Atod(*CP[0]), FCString::Atod(*CP[1]), K0));
+		}
 	double Cycles = 0.0;      // -AzrFlyCycles=n：高度來回 n 趟（穿雲底測試用），水平照樣一直往前
 	FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCycles="), Cycles);
 	const double K = Cycles > 0.0 ? 0.5 - 0.5 * FMath::Cos(2.0 * UE_DOUBLE_PI * Cycles * K0) : K0;

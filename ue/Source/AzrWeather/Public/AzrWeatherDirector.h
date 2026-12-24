@@ -150,8 +150,8 @@ private:
 	TArray<float> ArtValues;
 	bool bArtPushed = false;
 	double LastLowSun = -1.0;
-	double LastRealAerial = -1.0, LastDuskLift = -1.0, LastHorizonK = 1.0;
-	float LastDusk = 0.f;
+	double LastRealAerial = -1.0, LastDuskLift = -1.0, LastOzone = -1.0, LastHorizonK = 1.0;
+	float LastDusk = 0.f, LastDuskGrow = -1.f;
 
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;
@@ -190,7 +190,7 @@ private:
 	int32 OrigViewRayMax = -1;
 	float OrigDistToSampleMax = -1.f;
 	// 第七輪：網頁夜空與月亮
-	bool bNightDomeTried = false;     // 夜空球建過了（建不出來也只試一次）
+	bool bNightDomeTried = false; int32 NightDomeWarm = 0;     // 夜空球建過了（建不出來也只試一次）
 	int32 MoonModeApplied = -1;       // 月光目前的做法（0 真實、1 網頁；−1＝還沒設）
 	// 第八輪
 	bool bMoonShadowTried = false;    // 月光雲影材質載過了（找不到也只試一次、只警告一次）

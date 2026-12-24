@@ -114,6 +114,9 @@ def sim(fn):
     F = np.maximum(F, np.clip(nd.distance_transform_edt(dil) - fr - 4.0, -3, 3))      # 離雲面 4 格以內不補，表面的小圓頂才留得住
     core, _ = nd.label(nd.binary_erosion(F > 0, iterations=3)); big = 1 + int(np.argmax(nd.sum(np.ones_like(F), core, range(1, core.max() + 1))))
     F = np.where((F > -2) & (nd.distance_transform_edt(core != big) > 9), -3.0, F)      # 旁邊的碎屑不要
+    op = float(os.environ.get('OPEN', '0'))      # 細的尖角、小尾巴削掉：比這個半徑（格）還細、伸出雲身的部分收掉，圓頂不動
+    if op > 0:
+        core = nd.distance_transform_edt(F > 0) > op; body = nd.distance_transform_edt(~core); F = np.where(F > -2, np.minimum(F, np.clip((op + 2.5 - body) * .8, -3, 3)), F)
     rng = np.random.default_rng(5); zb = 14.0 + noise((N, N), 70, rng) * 2.4 + noise((N, N), 24, rng) * 1.6      # 雲底：大致同高、圓圓收起來
     f2 = np.clip((np.arange(NZ, dtype=np.float32)[None, None] - zb[:, :, None]) * .5, -3, 3); h = np.clip(.5 + .5 * (f2 - F) / 1.5, 0, 1)
     return (f2 * (1 - h) + F * h - 1.5 * h * (1 - h)).astype(np.float32)
@@ -147,7 +150,17 @@ def pack(out, src):
             k = c * 170 + z - 8; A[(k // 24) * 512:(k // 24 + 1) * 512, (k % 24) * 512:(k % 24 + 1) * 512] = s[(z // 16) * 512:(z // 16 + 1) * 512, (z % 16) * 512:(z % 16 + 1) * 512]
     Image.fromarray(A).save(out)
 
+def packwide(out, src):
+    """六朵：1024×512×512，左半邊大的三朵、右半邊小而扁的三朵（每張切片 1024×512，一列 16 張、32 列）"""
+    Image.MAX_IMAGE_PIXELS = None; A = np.zeros((32 * 512, 16 * 1024, 4), np.uint8)
+    for c in range(6):
+        s = np.asarray(Image.open(os.path.join(src[c], 'atlas.png')))
+        for z in range(8, 178):
+            k = c % 3 * 170 + z - 8; x = (k % 16) * 1024 + c // 3 * 512; A[(k // 16) * 512:(k // 16 + 1) * 512, x:x + 512] = s[(z // 16) * 512:(z // 16 + 1) * 512, (z % 16) * 512:(z % 16 + 1) * 512]
+    Image.fromarray(A).save(out, compress_level=1)
+
 if __name__ == '__main__':
+    if sys.argv[1] == '--packwide': packwide(sys.argv[2], sys.argv[3:]); sys.exit()
     if sys.argv[1] == '--pack': pack(sys.argv[2], sys.argv[3:]); sys.exit()
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); t0 = time.time()
     F = sim(sys.argv[3]) if len(sys.argv) > 3 else spheres(); sd, sk, cr, sea, e = finish(F.astype(np.float32))

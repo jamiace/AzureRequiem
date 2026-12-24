@@ -79,6 +79,8 @@ constexpr double kWebAerialToUE = 0.85;
 bool RealLook(const azrw::Params& A) { return A.I(P::CloudLook) == 1; }
 /** 寫實外觀：日落前後（太陽 −1° 最強、6° 與 −8° 為 0）*/
 double LowSun(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::Clamp(1.0 - FMath::Abs(ElDeg + 1.0) / 7.0, 0.0, 1.0) : 0.0; }
+/** 日落（日出）那片雲長出來多少：太陽 16 度→5 度慢慢長滿，天黑後 -8→-16 度慢慢退掉【提案】 */
+double DuskGrow(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::RoundToDouble(FMath::Clamp(FMath::Min((16.0 - ElDeg) / 11.0, (ElDeg + 16.0) / 8.0), 0.0, 1.0) * 512.0) / 512.0 : 0.0; }
 double RealMie(const azrw::Params& A, double ElDeg) { return A[P::SkyRealMie] <= 0.0 ? 0.0 : FMath::Max(A[P::SkyRealMie], 0.05 * LowSun(A, ElDeg)); }
 /** 雨幕要從雲底一路取樣到海面，成本是其他天氣的好幾倍：有雨時步數乘 0.7（同一畫面 40／16／8 倍取樣並排看不出差別） */
 double RealRainK(const azrw::Params& A) { return RealLook(A) && A[P::WeatherRain] > 0.0 ? 0.7 : 1.0; }
@@ -500,8 +502,9 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			LastDuskLift = Dl;
 			if (SkyLightComp) SkyLightComp->SetIntensity(F(AppliedParams[P::SkyLightIntensity] * (1.0 + DuskSkyLight * Dl)));
 			SkyComp->SetRayleighScatteringScale(F(SkyRayleighAt(A, SunState.elevationDeg)));
-			SkyComp->SetOtherAbsorptionScale(F(SkyOzoneAt(A, SunState.elevationDeg)));
 		}
+		// 臭氧在太陽 6 度→4 度還會變，但上面的 DuskLift 那時已經到頂、不再觸發：慢慢日落時天空會停在偏粉紅的舊值，和直接跳到日落不一樣（2026-12-24 對照拍到）
+		if (const double Oz = FMath::RoundToDouble(SkyOzoneAt(A, SunState.elevationDeg) * 65536.0) / 65536.0; SkyComp && RealLook(A) && Oz != LastOzone) { LastOzone = Oz; SkyComp->SetOtherAbsorptionScale(F(Oz)); }
 		const double Low = LowSun(A, SunState.elevationDeg), LowQ = FMath::RoundToDouble(Low * 64.0) / 64.0;
 		if (LowQ != LastLowSun)
 		{
@@ -738,14 +741,14 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const double LowCamFt = TraceCam ? TraceCam->GetCameraLocation().Z / 30.48 : 0.0;
 		const bool bLow = RealLook(A) && TraceCam && LowCamFt < A[P::CloudBaseFt] + (bCloudLowMode ? 200.0 : -300.0);
 		// 日落用原本那套雲和原本的步長；白天的立體雲才用細步（跳的步數跟著改，跳的距離一樣）【提案】
-		const bool bDuskSteps = RealLook(A) && LowSun(A, SunState.elevationDeg) > 0.0005;
-		// 日落：往太陽看的取樣從原值慢慢降到 1 倍（太陽 6 度→5 度，一次半級，不會跳）。1 倍和 4 倍放大對照看不出差別，時間少四成（2026-12-24，非獨占）。
+		const bool bDuskSteps = DuskGrow(A, SunState.elevationDeg) > 0.0005;
+		// 日落：往太陽看的取樣從原值慢慢降到 1 倍（太陽 8.5 度→5 度；再早雲還很淡，取樣一降就看得到跳一下）。1 倍和 4 倍放大對照看不出差別，時間少四成（2026-12-24，非獨占）。
 		//   看畫面用的步數不能這樣減：減半就起顆粒【提案】
 		const auto ShadowScale = [&]() -> float
 		{
 			const double Full = A[P::CloudShadowSamples];
 			if (!bDuskSteps || Full <= 1.0) return F(Full);
-			return F(FMath::RoundToDouble(FMath::Lerp(Full, 1.0, FMath::Min(1.0, LowSun(A, SunState.elevationDeg) / 0.15)) * 2.0) * 0.5);
+			return F(FMath::RoundToDouble(FMath::Lerp(Full, 1.0, FMath::Clamp((8.5 - SunState.elevationDeg) / 3.5, 0.0, 1.0)) * 2.0) * 0.5);
 		};
 		if (bHaveCloudTraceMode && CloudComp->ShadowViewSampleCountScale != ShadowScale()) CloudComp->SetShadowViewSampleCountScale(ShadowScale());
 		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps;
@@ -996,8 +999,11 @@ void AAzrWeatherDirector::SetRainLens(bool bOn)
 void AAzrWeatherDirector::UpdateNightDome()
 {
 	const azrw::Params& A = AppliedParams;
-	const bool bWant = A.B(P::SkyNightDome) && azrw::WebNightAmount(SunState.elevationDeg) > 1e-3;
-	if (!NightDome && bWant && !bNightDomeTried)
+	// 剛建好先畫幾格暖身：引擎第一次畫這個材質時管線還沒備好會跳過不畫，天空就黑一格；放在開場就看不到【提案】
+	const bool bWant = A.B(P::SkyNightDome) && (azrw::WebNightAmount(SunState.elevationDeg) > 1e-3 || (NightDome && NightDomeWarm < 30));
+	if (NightDome && NightDomeWarm < 30) NightDomeWarm++;
+	// 一開始就建好藏著：傍晚要用到才建的話，球的網格第一格還沒備好，天空會整片黑一格（2026-12-24 連續錄影抓到，16:36）
+	if (!NightDome && A.B(P::SkyNightDome) && !bNightDomeTried)
 	{
 		bNightDomeTried = true;
 		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -1152,6 +1158,8 @@ void AAzrWeatherDirector::PushMPC()
 				SetRainLens(Wet > 0.f);
 			}
 			const float Dusk = F(LowSun(A, SunState.elevationDeg) * A[P::PostRealDuskGlow]);
+			const float Grow = F(DuskGrow(A, SunState.elevationDeg));
+			if (!bArtPushed || Grow != LastDuskGrow) { LastDuskGrow = Grow; Art->SetScalarParameterValue(TEXT("DuskGrow"), Grow); }
 			if (!bArtPushed || Dusk != LastDusk) { LastDusk = Dusk; Art->SetScalarParameterValue(TEXT("Dusk"), Dusk); }
 			bArtPushed = true;
 		}

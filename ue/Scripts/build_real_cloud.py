@@ -12,7 +12,7 @@ ART_PATH = bw.ROOT + "/Materials/MPC_AzrCloudArt"
 REAL_USH = "/Project/AzrWeather/AzrCloudReal.ush"
 # 名稱、預設值（全部【提案】；導演程式每格用總表的 CloudReal* 寫入，這裡只是沒有導演程式時的值）；同名欄位見 AzrCloudReal.ush AzrRealArt
 ART = [("MapKm", 40), ("SlopeKm", 0.24), ("Cone", 0.4), ("CoverK", 1.1), ("GapK", 0.6), ("TopVar", 0.7), ("TowerK", 0.3), ("TowerH", 0.5), ("BaseRelief", 250), ("Deck", 0), ("Lump", 1), ("Billow", 2.4), ("Fine", 2.6), ("Dens", 0.05), ("SoftTopM", 60), ("SoftBaseM", 220), ("WispM", 150), ("NearM", 600), ("Cavity", 0.8),
-       ("Ambient", 1.1), ("AmbDepthM", 400), ("AmbFloor", 0.3), ("Bounce", 1), ("Grey", 0.25), ("StratAmt", 0.35), ("StratThickM", 500), ("StratStretch", 3), ("CirAmt", 0.42), ("RainExt", 0.0009), ("RainSlant", 0.35), ("Rain", 0), ("BaseVar", 0), ("UnderM", 0), ("UnderRough", 0), ("BandK", 0), ("Puff", 0), ("VolKm", 0), ("VolZ", 1), ("VolGrow", 80), ("Vol2", -1000), ("Ceil", 0), ("LesKm", 0), ("LesGrow", 0), ("LesThin", 0.1), ("LesOffN", 0), ("LesOffE", 0), ("LesZ", 1), ("LesLean", 0), ("LesMix", 0), ("Sky", 0), ("SkyThick", 1), ("SkyMid", 1), ("SkyCir", 1), ("Torn", 0.6), ("Warp", 0.02), ("Dusk", 0)]
+       ("Ambient", 1.1), ("AmbDepthM", 400), ("AmbFloor", 0.3), ("Bounce", 1), ("Grey", 0.25), ("StratAmt", 0.35), ("StratThickM", 500), ("StratStretch", 3), ("CirAmt", 0.42), ("RainExt", 0.0009), ("RainSlant", 0.35), ("Rain", 0), ("BaseVar", 0), ("UnderM", 0), ("UnderRough", 0), ("BandK", 0), ("Puff", 0), ("VolKm", 0), ("VolZ", 1), ("VolGrow", 80), ("Vol2", -1000), ("Ceil", 0), ("LesKm", 0), ("LesGrow", 0), ("LesThin", 0.1), ("LesOffN", 0), ("LesOffE", 0), ("LesZ", 1), ("LesLean", 0), ("LesMix", 0), ("Sky", 0), ("SkyThick", 1), ("SkyMid", 1), ("SkyCir", 1), ("Torn", 0.6), ("Warp", 0.02), ("Dusk", 0), ("DuskGrow", 0)]
 ART_LENS = [("LensRain", 0)]      # 只給 M_AzrRainLens
 ART_VAO = [("MsContribution", 0.6), ("MsOcclusion", 0.3), ("MsEccentricity", 0.5), ("PhaseG", 0.8), ("PhaseG2", -0.2), ("PhaseBlend", 0.4)]
 
@@ -37,6 +37,8 @@ def textures():
     a = bw.import_texture(SRC, cum + "_Atlas.png", cum + "_Atlas")
     bw.set_texture_settings(a, gray=False, mips=False)
     v = bw.build_volume(a, "V" + cum, 512)
+    if "Wide" in cum:      # 左右兩格：右半邊是小而扁的三朵（make_cumulus_hd.py --packwide）
+        bw.setp(v, "source2d_tile_size_x", 1024)
     bw.set_texture_settings(v, gray=False, mips=True)
     out["les"] = v
     m = bw.import_texture(SRC, "T_AzrRealMap.png", "T_AzrRealMap")
@@ -109,8 +111,11 @@ def material(mpc, art, tex):
                     ("PhaseG", ["PhaseG", "Phase G"]), ("PhaseG2", ["PhaseG2", "Phase G2"]), ("PhaseBlend", ["PhaseBlend", "Phase Blend"])):
         v = ga.param(n)
         if n == "MsOcclusion":
-            # 白天雲裡來回散射的光不要壓掉（0.85 時側光暗面黑得像火山煙）；太陽低時照舊，09 日落已定案【提案】
-            v = g.custom("寫實雲：多重散射遮蔽（白天放開）", "float z = normalize(Sun.xyz).z; return lerp(Occ, Occ * lerp(0.47, 0.65, smoothstep(0.45, 0.80, z)), smoothstep(0.15, 0.30, z));", [("Occ", v), ("Sun", g.param("SunDirection"))], F1, include=None)
+            # 白天雲裡來回散射的光不要壓掉（0.85 時側光暗面黑得像火山煙）；太陽低時舊的那套雲照舊（09 日落已定案），立體雲（CD.z > 5.5）逆光也放開，不然像黑石頭【提案】
+            v = g.custom("寫實雲：多重散射遮蔽（白天放開）", "float z = normalize(Sun.xyz).z; float3 c = AzrCloud_WorldM(CamCm), d = normalize(AzrCloud_WorldM(CamCm - Vec * 1e6) - c);\n"
+                         "float b = AzrReal_BakeRay(c, d, float2(CloudWindOffsetYM, CloudWindOffsetXM), CloudBaseFt * AZR_FT);\n"
+                         "return lerp(Occ, Occ * lerp(0.47, 0.65, smoothstep(0.45, 0.80, z)), max(b * 0.8, smoothstep(0.15, 0.30, z)));",
+                         [("Occ", v), ("Sun", g.param("SunDirection")), ("CamCm", cam), ("Vec", g.node(U.MaterialExpressionCameraVectorWS, -1900))] + [(n, g.param(n)) for n in ("CloudWindOffsetYM", "CloudWindOffsetXM", "CloudBaseFt")], F1, include=REAL_USH)
         g.connect(v, "", vao, pins)
     inp = common + sky + [("AzrLes", tl), ("AzrVol", tv), ("AzrMap", tm), ("AzrShape", g.texobj(tex["shape"])), ("AzrDetail", g.texobj(tex["detail"]))]
     code = pc
