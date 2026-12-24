@@ -8,5 +8,6 @@ public class AzureRequiem : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore" });
 		// 飛控與輸入核心是純 C++（double），要和網頁版逐格一致：不開快速浮點
 		bUseUnity = false;
+		bEnableExceptions = true;      // 讀任務腳本用 try/catch（檔案不在或壞掉＝沒有）
 	}
 }
