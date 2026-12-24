@@ -155,11 +155,11 @@ int main() {
     std::printf("  離岸 50 m 深藍比例 %.2f、100 m %.2f、400 m %.2f、800 m %.2f（單調 %d）\n", d50, d100, d400, d800, int(mono));
     check(d50 == 0 && d100 < 1e-4f && d400 > 0.3f && d400 < 0.8f && d800 == 1 && mono, "離岸 100 m 內碧綠、往外漸漸轉藍、700 m 外深藍（單調）");
     // r14l 起太陽仰角 10～50° 時，影子補光把一部分散射移到吸收（散射＋吸收總量不變）；水色比對用正午（80°），30° 另驗總量
-    // r14o 起下午的外海另乘一組顏色（面向太陽那側拉回正午的藍）：這裡往正下方看＝中間值，x 的倍率 0.95→0.90 之間
+    // r14o 起下午的外海另乘一組顏色（面向太陽那側拉回正午的藍）：這裡往正下方看＝中間值，x 的倍率 0.95→0.90 之間；r15 起兩側 x 都是 0.72
     const AzrV2Out o50 = Surf(c, 50, 0, T, float3(0, 0, -30000), 80.f), o900 = Surf(c, 900, 0, T, float3(0, 0, -30000), 80.f);
     {
       const AzrV2Out a = Surf(c, 900, 0, T, float3(0, 0, -30000), 30.f);
-      const float k0 = 0.3f / 1.1f, tw = k0 * k0 * (3.f - 2.f * k0), sumN = o900.Scat.x * (0.95f - 0.05f * tw) + o900.Abs.x, sumA = a.Scat.x + a.Abs.x;
+      const float sumN = o900.Scat.x * 0.72f + o900.Abs.x, sumA = a.Scat.x + a.Abs.x;
       std::printf("  影子補光（30°）：散射 %.2f 倍、散射＋吸收 正午 %.6f／30° %.6f\n", a.Scat.z / o900.Scat.z, sumN, sumA);
       check(a.Scat.z < 0.9f * o900.Scat.z && std::fabs(sumA - sumN) < 1e-6f, "下午影子補光：散射移到吸收，總量不變");
       // 下午面向太陽看外海：綠藍比要比正午低（光偏黃、往前散，不收就變翠綠）；岸邊 50 m 的翠綠不動
