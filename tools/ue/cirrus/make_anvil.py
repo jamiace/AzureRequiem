@@ -26,7 +26,7 @@ def maps(seed):
     g = np.clip(r / 6000, 0, 1); X, Y = x + wa * g, y + wb * g; th = np.arctan2(Y, -X); R = 8600. + 18500. * (.5 + .5 * np.cos(th)) ** 1.5; u = 1 - np.hypot(X, Y) / R      # 1＝塔、0＝平均的邊
     Lr = np.exp(np.clip(.8 * S(6, 2, 16, 2.0), -.9, 1.6))
     def wind(i, ang, eddy, lo, hi):      # 每一組絲有自己的走向和渦：會彎、會分叉，不是同一把梳子
-        a, b = flow(n, seed * 100 + i, eddy, lo / km * KM, hi / km * KM, 2.3); t = .8 * np.tanh((ang * S(i + 1, 2, 12, 2.2) + np.arctan2(b, 1 + np.clip(a, -.7, .7))) / .8); return (U * np.cos(t) - V * np.sin(t)).astype(np.float32), (U * np.sin(t) + V * np.cos(t)).astype(np.float32)
+        a, b = flow(n, seed * 100 + i, eddy, lo / km * KM, hi / km * KM, 2.3, v3=True); t = .8 * np.tanh((ang * S(i + 1, 2, 12, 2.2) + np.arctan2(b, 1 + np.clip(a, -.7, .7))) / .8); return (U * np.cos(t) - V * np.sin(t)).astype(np.float32), (U * np.sin(t) + V * np.cos(t)).astype(np.float32)
     W1, W2 = wind(20, .22, .30, 1.2, 8), wind(22, .34, .42, .8, 6)
     def two(a, L, W=(U, V)): return unit(trail(trail(a.astype(np.float32), *W, L), *W, L * .45))
     wide = two(S(7, .35, 4, 1.4), 45 * Lr); mid = two(np.exp(1.1 * S(17, .10, 1.4, 1.0)), 34 * Lr, W1); fine = two(np.exp(1.4 * S(8, .05, .5, .5)), 30 * Lr, W2); A = ss(-.8, 1.4, S(9, 2, 16, 2.0)); e = .10 + .90 * A ** 1.5

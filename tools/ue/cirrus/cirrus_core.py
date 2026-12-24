@@ -66,9 +66,9 @@ def samp(F, X, Y, order=1):
     return nd.map_coordinates(F, [Y, X], order=order, mode='grid-wrap').astype(np.float32)
 
 
-def flow(n, seed, amp, lo, hi, slope=2.2):
-    """不可壓縮的風起伏（格/單位時間，標準差 amp）"""
-    p = spec(n, seed, lo, hi, slope); v, u = np.gradient(p); u, v = u, -v; s = np.sqrt((u * u + v * v).mean() / 2)
+def flow(n, seed, amp, lo, hi, slope=2.2, v3=False):
+    """不可壓縮的風渦（格/單位時間，標準差 amp）。v3＝第 3 版寫反的算法（往水平、垂直線擠壓，不是漩渦），只留給已經挑定的鐵砧用"""
+    p = spec(n, seed, lo, hi, slope); py, px = np.gradient(p); u, v = (px, -py) if v3 else (py, -px); s = np.sqrt((u * u + v * v).mean() / 2)
     return (u / s * amp).astype(np.float32), (v / s * amp).astype(np.float32)
 
 
