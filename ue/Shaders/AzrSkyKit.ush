@@ -371,7 +371,7 @@ AzrCloudUEOut AzrKit_UnderAir(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm
 {
 	AzrCloudUEOut O; O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(0.0, 0.0, 0.0);
 	if (bShadow) return O;
-	float3 dv = RelCm.yxz / max(length(RelCm), 1.0), sun = SunDir.yxz, c = float3(0.0, 0.0, 0.0); float cam = CamCm.z * 0.01, up = K.ABaseM - 0.6 * K.AThickM - cam, lo = AzrKit_UnderLo(cam), tau = 0.0, end = 1.0 - smoothstep(0.88, 1.0, (lo - cam) / (max(dv.z, 1e-3) * P.TraceMaxKm * 1000.0));
+	float3 dv = RelCm.yxz / max(length(RelCm), 1.0), sun = SunDir.yxz, c = float3(0.0, 0.0, 0.0); float cam = CamCm.z * 0.01, up = K.ABaseM - 0.6 * K.AThickM - cam, lo = AzrKit_UnderLo(cam), tau = 0.0, end = 1.0 - smoothstep(0.94, 1.0, (lo - cam) / (max(dv.z, 1e-3) * P.TraceMaxKm * 1000.0));
 	if (K.Haze > 0.0)
 	{
 		float4 hv = AzrKit_HazeBank(saturate(K.Haze), dv, sun);
@@ -380,7 +380,7 @@ AzrCloudUEOut AzrKit_UnderAir(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm
 	float g = K.Under > 0.0 && K.ACov > 0.0 ? K.Under * end * smoothstep(300.0, 1000.0, K.ABaseM - 0.5 * K.AThickM - lo) * smoothstep(0.02, 0.05, SunDir.z) * (1.0 - smoothstep(0.17, 0.26, SunDir.z)) : 0.0;
 	if (g > 0.01) { float4 fv = AzrKit_Under(K, Map, MS, AzrCloud_WorldM(CamCm).xy - wind, up, dv, sun); float t = -log(1.0 - min(fv.a * g, 0.95)); c += fv.rgb * t; tau += t; }
 	if (tau <= 1e-4) return O;
-	O.Extinction = tau * dv.z / 200.0;
+	float vz = max(dv.z, 1e-4); O.Extinction = tau / max(min(200.0 / vz, P.TraceMaxKm * 1000.0 - (lo - cam) / vz), 500.0);      // 幾乎平看時光線走不完這一層就到追蹤盡頭，照走得到的長度算，海平線上才不會留一條亮線
 	O.Emissive = dot(AzrCloud_SkyERow(P, m.z), float3(0.2126, 0.7152, 0.0722)) * (c / tau) * (O.Extinction * AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, cam, O.Extinction));
 	if (P.AerialExtra > 0.5) O.Emissive *= AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra).T;
 	return O;

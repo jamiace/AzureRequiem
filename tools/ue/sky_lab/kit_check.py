@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """用真的 HLSL 編譯器（Slang）編 ue/Shaders/AzrSkyKit.ush，並檢查「日落的加料」強度 0 時和舊版逐位元相同、開了之後沒有壞值。
-先裝：pip install slangpy。用法：python3 kit_check.py [舊版 git 版本，預設 a906a75（Under、Haze 之前）]
+先裝：pip install slangpy。用法：python3 kit_check.py [舊版 git 版本，預設 7f348e3（Under、Haze 之前）]
 貼圖用固定的算式代替（不是真的雲圖），只驗算式，不看畫面；不是 UE 的 DXC，UE 專屬的錯誤仍要到 ROG 才看得到。"""
 import json, os, subprocess, sys, tempfile
 import numpy as np, slangpy as sp
-ROOT = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(__file__)), text=True).strip(); OLD = sys.argv[1] if len(sys.argv) > 1 else "a906a75"
+ROOT = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(__file__)), text=True).strip(); OLD = sys.argv[1] if len(sys.argv) > 1 else "7f348e3"
 TMP = tempfile.mkdtemp()
 for v in ("new", "old"):
     os.makedirs(f"{TMP}/{v}")
