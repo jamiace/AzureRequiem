@@ -67,11 +67,12 @@ def view_dir(cam,h,p): h,p=np.radians(h),np.radians(p); return np.array([np.sin(
 EX=.55
 UE=[('day',(766.,-20315.,762.),0,5,60),('dusk',(766.,-20315.,4572.),0,4,40),('s04',(-1635.,-33007.,122.),-8,11,45),('day',(-3000.,-9000.,900.),25,38,60),('day',(-2000.,-46000.,9500.),0,-3,30)]      # 1618／1736／1712 三張實拍的機位（盒子座標）
 def scene(D,cx,cy,neck,fn=None,views=UE,W=960,half=True):
-    """D＝鐵砧密度。塔身用 fn（1024×512×512 的 .npz，density）或灰模塔"""
+    """D＝鐵砧密度。塔身用 fn（雲塔第五版的 tower_F_*.npz，F＝到雲面的距離 m）或灰模塔"""
     F=None if fn else tower(cx,cy,neck)
     s=2 if half else 1; dx,dz=DX*s,DZ*s; G=np.zeros((NZ//s,NY//s,NX//s),np.float32); a=D
     if half: a=TR.half(D)
-    G[Z0//s:]=a*EXT; f=nd.zoom(F,[g/q for g,q in zip(G.shape,F.shape)],order=1) if fn is None else None; tw=.045*np.clip(f/70,0,1)**2 if fn is None else .045*(TR.half(np.load(fn)['density'].astype(np.float32)) if half else np.load(fn)['density']); G=np.maximum(G,tw)
+    G[Z0//s:]=a*EXT; F=F if fn is None else TR.half(np.load(fn)['F'].astype(np.float32)) if half else np.load(fn)['F'].astype(np.float32)
+    f=nd.zoom(F,[g/q for g,q in zip(G.shape,F.shape)],order=1) if fn is None else F; tw=.045*np.clip(f/70,0,1)**2; G=np.maximum(G,tw)
     G[:, :1]=G[:,-1:]=0; Q=np.where(G>1e-6,60.,-np.minimum(nd.distance_transform_edt(G<=1e-6,sampling=(dz,dx,dx)),900)).astype(np.float32); ims=[]
     for L,c,h,p,fv in views:
         c=np.array(c); sun=TR.sundir(*TR.LIGHT[L]['sun']); H=TR.half(G); O=np.empty_like(H); TR.thick(H,dx*2,dz*2,sun,dx*2.2,110,O)
