@@ -213,3 +213,9 @@ Fan、Haze、Under 都畫在雲的那一層，不在 SkyAtmosphere 裡：海面�
 - `CloudRealSky`＝0：晴天那套天空倍率不要再疊上去。`PostRealDuskEV`＝0。
 - `kit_render.py` 之前漏了 `SkyMultiScatter`，已補；小樣剛好落在海平線的那一列改抄上一列。真的引擎裡，貼海空氣層只蓋到仰角約 0.04～0.06° 以上，實拍要放大看海平線有沒有一條 1～2 像素的亮線。
 - 小樣的海面只是粗估，不看。
+
+## 火燒雲（2026-12-25，全部【提案】，沒有在 Unreal 拍過）
+
+拍圖清單 `shots_burning.json`：burning_gold（照片 25，太陽 -0.3°）、burning_violet（照片 28，太陽 -1.8°）。
+雲形和認可的日落 09 同一套，多鋪一點中層雲（BCov 0.6），關掉 Split、Rim，只換光：`Warm` 1.1（薄處透暖光）、色溫 7300、飽和 1.55、Haze 0.6。沒有新程式。
+雲底受光在太陽低於約 -4° 會熄掉（`AzrKit_Media` 的 bl），所以火燒雲只適合 0～-3°；再晚接 afterglow_pinkviolet。
