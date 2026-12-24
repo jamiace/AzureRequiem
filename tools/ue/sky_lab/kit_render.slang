@@ -1,11 +1,11 @@
 // kit_render.py 用：直接 include ue/Shaders/AzrSkyKit.ush，在 CPU 上沿視線積分。形狀、Emissive、AlbedoRGB 都是著色器原文；日光遮蔽、多重散射、相位照 UE VolumetricCloud 的寫法重做。
-StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; RWStructuredBuffer<float4> Out;
+StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; RWStructuredBuffer<float4> Out;
 int wrapi(int a, int n) { int r = a % n; return r < 0 ? r + n : r; }
 float4 un8(uint a) { return float4(a & 255, (a >> 8) & 255, (a >> 16) & 255, a >> 24) / 255.0; }
 struct FT2
 {
-	int d;      // 0＝AzrKitMap、1＝連片雲第二張（單通道）
-	float4 at(int o, int n, int x, int y) { int j = o + wrapi(y, n) * n + wrapi(x, n), i = 2 * j; if (d == 1) return float4(((TexB[j >> 1] >> (16 * (j & 1))) & 65535) / 65535.0, 0, 0, 0); uint a = TexM[i], b = TexM[i + 1]; return float4(a & 65535, a >> 16, b & 65535, b >> 16) / 65535.0; }
+	int d;      // 0＝AzrKitMap、1＝第二張（R 連片雲、G 雲海雲堆）、2＝T_AzrKitHigh
+	float4 at(int o, int n, int x, int y) { int j = o + wrapi(y, n) * n + wrapi(x, n), i = 2 * j; if (d == 1) return float4((TexB[j] & 65535) / 65535.0, (TexB[j] >> 16) / 65535.0, 0, 0); uint a = d == 2 ? TexH[i] : TexM[i], b = d == 2 ? TexH[i + 1] : TexM[i + 1]; return float4(a & 65535, a >> 16, b & 65535, b >> 16) / 65535.0; }
 	float4 bil(int l, float2 u) { int n = 4096 >> l, o = 0; for (int k = 0; k < l; k++) { int m = 4096 >> k; o += m * m; } float2 p = u * n - 0.5, f = floor(p); int2 i = int2(f); f = p - f;
 		return lerp(lerp(at(o, n, i.x, i.y), at(o, n, i.x + 1, i.y), f.x), lerp(at(o, n, i.x, i.y + 1), at(o, n, i.x + 1, i.y + 1), f.x), f.y); }
 	float4 SampleLevel(SamplerState s, float2 u, float l) { l = clamp(l, 0.0, 12.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = bil(a, u); if (t > 0.01) r = lerp(r, bil(min(a + 1, 12), u), t); return r; }
@@ -28,6 +28,7 @@ void render(uint3 id : SV_DispatchThreadID)
 {
 	AzrKit K; K = (AzrKit)0; int o = 32;
 	//KITSET
+	K.HiTex.d = 2;
 	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < 7; i++) P.SkyE[i] = float3(E[8+i*3], E[9+i*3], E[10+i*3]);
 	P.TraceMaxKm = E[6]; P.MsOcclusion = 0.3; P.ApNear = float4(0, 0, 0, 1); P.SunGround = float3(E[29], E[30], E[31]);
 	P.NightAmb = float3(E[100], E[101], E[102]); P.MoonCol = float3(E[103], E[104], E[105]); P.MoonDir = float3(E[106], E[107], E[108]);
@@ -39,13 +40,13 @@ void render(uint3 id : SV_DispatchThreadID)
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	float maxM = E[6] * 1000.0, t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[3] = {1.0, 1.0, 1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float sg[3] = {1.0, 0.3, 0.027}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
-	for (int it = 0; it < 900 && t < maxM && TT[0] > 0.01; it++)
+	for (int it = 0; it < 1600 && t < maxM && TT[0] > 0.01; it++)
 	{
 		float z = cam.z * 0.01 + d.z * t; bool in0 = false, hiL = false; float nx = 1e9;
 		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k]) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
 		if (z < 0.0) break;
 		if (!in0) { if (nx > 1e8) break; t += nx + 1.0; continue; }
-		float dt = hiL ? clamp(30.0 / max(abs(d.z), 0.02), 40.0, 900.0) : clamp(70.0 * q * (1.0 + t / 14000.0), 40.0 * q, 700.0 * q);
+		float dt = hiL ? clamp(8.0 / max(abs(d.z), 0.02), 40.0, 400.0) : clamp(70.0 * q * (1.0 + t / 14000.0), 40.0 * q, 700.0 * q);
 		float3 rel = d * ((t + jit * dt) * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
 		if (cd.x <= 0.0) { t += dt * (hiL ? 1.0 : 1.7); continue; }
 		AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, E[109]);
@@ -55,7 +56,8 @@ void render(uint3 id : SV_DispatchThreadID)
 			float od = 0.0; bool lit = dot(O.AlbedoRGB, float3(1, 1, 1)) > 0.0 && sunW.z > -0.03;
 			if (lit)
 			{
-				float len = min(20000.0, sunW.z > 0.0 ? max(hi[0] > z && on[0] ? hi[0] - z : 0.0, on[1] ? hi[1] - z : 0.0) / max(sunW.z, 0.02) + 300.0 : 20000.0); const int n = 7;
+				float len = min(20000.0, sunW.z > 0.0 ? max(hi[0] > z && on[0] ? hi[0] - z : 0.0, on[1] ? hi[1] - z : 0.0) / max(sunW.z, 0.02) + 300.0 : 20000.0); int n = 7; if (E[110] > 0.0) { len = E[110] * 1000.0; n = int(E[111] + 0.5); }      // 有給就照 Unreal 的日光遮蔽取樣：距離、取樣數
+				
 				for (int j = 0; j < n; j++) { float a = float(j) / n, b = float(j + 1) / n, s0 = len * a * a, s1 = len * b * b; float3 r2 = rel + sunW * ((s0 + s1) * 50.0); float3 c2 = AzrKit_CD(K, r2, cam, w, Map, Map2, S, 1.0); if (c2.x > 1.5e-5) od += AzrKit_Media(P, K, r2, cam, w, c2, Map, Map2, S, Shape, S, Detail, S, 100.0, sunW, 0.0).Extinction * EXTK * (s1 - s0); }
 			}
 			float3 sl = lit ? SunAt(z) : float3(0, 0, 0);

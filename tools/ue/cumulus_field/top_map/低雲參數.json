@@ -1,5 +1,5 @@
 {
- "說明": "第四版 A 圖＋同一個 commit 的 AzrSkyKit.ush 才適用。全部【提案】，未在 Unreal 實拍。只列低雲的參數；光色、Shade、Dens、Lit 沿用「光色底」那一組。走向由圖的頻譜算出，方向性很弱（強度 0.1～0.24，1＝完全成排）。UDir 加幾度，走向就加幾度。",
+ "說明": "標「第五版」的要有 T_AzrSkyKitBU.png（第二張圖，G＝雲海雲堆）和同一個 commit 的 AzrSkyKit.ush；其餘用第四版 A 圖。全部【提案】，第五版未在 Unreal 實拍。光色、Shade、Dens 沿用「光色底」那一組。",
  "雲頂最高": "雲海約 6,100 m（20,000 ft），散布積雲約 3,800 m（12,500 ft）",
  "天空": [
   {
@@ -8,6 +8,16 @@
    "走向方位角": 145,
    "time": 16.5,
    "cams": [
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      20000
+     ],
+     "yaw": 240,
+     "pitch": -10,
+     "vfov": 50
+    },
     {
      "pos_ft": [
       -40250,
@@ -37,18 +47,41 @@
      "yaw": 250,
      "pitch": -15,
      "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      30000
+     ],
+     "yaw": 250,
+     "pitch": -50,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -13123,
+      27887,
+      14000
+     ],
+     "yaw": 312,
+     "pitch": -7,
+     "vfov": 50
     }
    ],
    "params": {
-    "CloudRealKitUCov": 0.97,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUCov": 1.0,
     "CloudRealKitUBaseM": 900,
-    "CloudRealKitUThickM": 5200,
-    "CloudRealKitUKm": 100,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
     "CloudRealKitUOffE": -20,
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
-    "CloudRealKitACov": 0
-   }
+    "CloudRealKitACov": 0,
+    "CloudRealKitLit": 0.6
+   },
+   "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "日落雲海",
@@ -68,15 +101,18 @@
     }
    ],
    "params": {
-    "CloudRealKitUCov": 0.97,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUCov": 1.0,
     "CloudRealKitUBaseM": 900,
-    "CloudRealKitUThickM": 5200,
-    "CloudRealKitUKm": 100,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
     "CloudRealKitUOffE": -20,
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
-    "CloudRealKitACov": 0
-   }
+    "CloudRealKitACov": 0,
+    "CloudRealKitLit": 0.6
+   },
+   "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "月夜雲海",
@@ -97,15 +133,18 @@
     }
    ],
    "params": {
-    "CloudRealKitUCov": 0.97,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUCov": 1.0,
     "CloudRealKitUBaseM": 900,
-    "CloudRealKitUThickM": 5200,
-    "CloudRealKitUKm": 100,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
     "CloudRealKitUOffE": -20,
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
-    "CloudRealKitACov": 0
-   }
+    "CloudRealKitACov": 0,
+    "CloudRealKitLit": 0.6
+   },
+   "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "散布積雲群",
@@ -263,15 +302,18 @@
     }
    ],
    "params": {
-    "CloudRealKitUCov": 1,
-    "CloudRealKitUBaseM": 1500,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUBaseM": 900,
     "CloudRealKitUThickM": 2600,
-    "CloudRealKitUKm": 160,
+    "CloudRealKitUKm": 64,
     "CloudRealKitUOffE": -20,
     "CloudRealKitUOffN": 10,
-    "CloudRealKitUDir": 325,
-    "CloudRealKitACov": 0
-   }
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0,
+    "CloudRealKitLit": 0.6
+   },
+   "說明": "第五版（12-25）：不再用 UKm 130 以上那種（像毛毯），改用同一張圖壓低成 2,600 m"
   },
   {
    "name": "山谷雲霧（完全沒看過，只是起點）",
@@ -290,6 +332,197 @@
     "CloudRealKitUDir": 325,
     "CloudRealKitACov": 0
    }
+  },
+  {
+   "name": "成簇小雲塔的雲海",
+   "光色底": "cu17_11；亮暗比照光色組拆解的 85、86（約 3.5，背光面 #637495）",
+   "參考": "第四批第 7、8、10、11、12、15、16 張",
+   "cams": [
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      17000
+     ],
+     "yaw": 250,
+     "pitch": -16,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      14000
+     ],
+     "yaw": 250,
+     "pitch": -7,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      30000
+     ],
+     "yaw": 250,
+     "pitch": -14,
+     "vfov": 50
+    }
+   ],
+   "params": {
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0,
+    "CloudRealKitLit": 0.6
+   },
+   "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+  },
+  {
+   "name": "散布積雲群（大塊相連、邊緣碎）",
+   "光色底": "cu17_15；頭頂太陽時亮暗比約 6（拆解 91、92）",
+   "參考": "第四批第 13、14 張",
+   "cams": [
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      32000
+     ],
+     "yaw": 290,
+     "pitch": -30,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      10000
+     ],
+     "yaw": 290,
+     "pitch": -9,
+     "vfov": 50
+    }
+   ],
+   "params": {
+    "CloudRealKitUCov": 0.93,
+    "CloudRealKitUBaseM": 800,
+    "CloudRealKitUThickM": 2600,
+    "CloudRealKitUKm": 42,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0,
+    "CloudRealKitUTuft": 0
+   },
+   "說明": "先不要開 UTuft：第五版的圖切成一朵朵時側面像石塊，正在另外做"
+  },
+  {
+   "name": "雲海底下往上看（雲底開關）",
+   "光色底": "cu17_11、cu17_ds 各一",
+   "備註": "同機位拍 UBelly 0 和 1 對照",
+   "cams": [
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      1000
+     ],
+     "yaw": 250,
+     "pitch": 18,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      1000
+     ],
+     "yaw": 250,
+     "pitch": 10,
+     "vfov": 50
+    }
+   ],
+   "params": {
+    "CloudRealKitUCov": 0.97,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 100,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0,
+    "CloudRealKitUBelly": 1
+   }
+  },
+  {
+   "name": "影片對照_斜看雲頂（075429）",
+   "光色底": "同成簇小雲塔的雲海；太陽在鏡頭右側約 80 度、仰角約 36 度（推測）",
+   "參考": "影片靜態格/斜看雲頂_075429_*.jpg",
+   "錄影": {
+    "長寬": "1080×1920 直式",
+    "秒": 15,
+    "格率": 30,
+    "起點_ft": [
+     -40250,
+     10790,
+     37700
+    ],
+    "yaw": 250,
+    "pitch": -11,
+    "roll": 0,
+    "vfov": 62,
+    "飛行方位": 194.5,
+    "速度_m每秒": 230,
+    "對應實際秒數": "從 00.0 秒起"
+   },
+   "params": {
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0,
+    "CloudRealKitLit": 0.6
+   },
+   "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+  },
+  {
+   "name": "影片對照_平視大雲堆（075332）",
+   "光色底": "同上，太陽在鏡頭右前方（推測）",
+   "參考": "影片靜態格/平視大雲堆_075332_*.jpg",
+   "錄影": {
+    "長寬": "1920×1080 橫式",
+    "秒": 15,
+    "格率": 30,
+    "yaw": 250,
+    "pitch": -8,
+    "vfov": 37.3,
+    "飛行方位": 168,
+    "速度_m每秒": 230,
+    "大雲堆": "離鏡頭 24～30 km、寬約 15 km、頂比鏡頭低 2.2 km，占畫面左半；旁邊雲海比鏡頭低 8 km"
+   },
+   "params": {
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0,
+    "CloudRealKitLit": 0.6
+   },
+   "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   }
  ],
  "UKm 決定樣子": "小於 30＝小積雲；130 以上＝緩起伏雲海；中間＝雲海、散布積雲群。改參數或過渡時不要跨過 30 和 130，會整個跳成另一種雲"
