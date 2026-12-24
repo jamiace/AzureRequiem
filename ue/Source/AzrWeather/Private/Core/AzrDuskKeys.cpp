@@ -1,0 +1,92 @@
+#include "Core/AzrDuskKeys.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Core/AzrJsonLite.h"
+
+namespace azrw {
+namespace {
+double Smooth(double a, double b, double x) { const double t = std::min(1.0, std::max(0.0, (x - a) / (b - a))); return t * t * (3.0 - 2.0 * t); }
+double Mix(double a, double b, double t) { return t >= 1.0 ? b : a + (b - a) * t; }
+constexpr double kElStep = 0.01;      // 太陽每走 0.01 度才更新一次：大氣查表不用每格重算【提案】
+}  // namespace
+
+double DuskSunElevation(const Params& p) {
+  return p.B(P::SunManual) ? p[P::SunManualElevation] : SunPosition(JulianDayUT(ToSkyTime(p)), ToGeo(p)).elevationDeg;
+}
+
+void BakeRealSkyDusk(Params& p, double el, double camFt) {
+  if (p.I(P::CloudLook) != 1 || !(p[P::CloudRealSky] > 0.5)) return;
+  // 不夾範圍：導演程式也是直接相乘，海面反光可以超過滑桿上限
+  const bool kit = p[P::CloudRealKit] > 0.5;
+  const double low = Smooth(-6.0, 0.0, el), lift = (1.0 - (kit ? Smooth(7.0, 18.0, el) : Smooth(5.0, 15.0, el))) * low;
+  const double sea = (1.0 - Smooth(7.0, 18.0, el)) * Smooth(-14.0, -8.0, el), air = (1.0 - Smooth(10.0, 18.0, el)) * low;
+  const double ozAdd = kit ? 0.0012 * std::min(1.0, std::max(0.0, (el - 4.0) / 2.0)) : 0.0045 * Smooth(6.0, 11.0, el);
+  p[P::SkyRayleighScale] = Mix(p[P::SkyRayleighScale], p[P::SkyDuskRayleigh], air);
+  p[P::SkyOzone] = Mix(p[P::SkyOzone], p[P::SkyDuskOzone] + ozAdd, air);
+  p[P::PostExposureBias] = p[P::PostExposureBias] + 1.25 * lift - 0.6 * Smooth(8000.0, 28000.0, camFt) * std::min(1.0, std::max(0.0, (el - 2.0) / 15.0));
+  p[P::PostContrast] = Mix(p[P::PostContrast], std::min(p[P::PostContrast], 1.0), lift);
+  p[P::SkyLightIntensity] = p[P::SkyLightIntensity] * (1.0 + sea);
+  p[P::OceanReflection] = p[P::OceanReflection] * (1.0 + 1.5 * sea);
+  p[P::CloudRealSky] = 0.0;
+}
+
+bool DuskKeys::Load(const std::string& text, std::string& err) {
+  keys_.clear();
+  used_.clear();
+  json::Value root;
+  if (!json::Parse(text, root, err)) return false;
+  const json::Value *fmt = root.Find("format"), *list = root.Find("keys"), *start = root.Find("startEl");
+  if (!fmt || fmt->str != "AzrDuskKeys") { err = "format 不是 AzrDuskKeys"; return false; }
+  if (!list || !list->IsArray() || list->arr.empty()) { err = "沒有 keys"; return false; }
+  std::vector<Key> keys;
+  bool used[kParamCount] = {};
+  for (const json::Value& k : list->arr) {
+    const json::Value *el = k.Find("sunEl"), *set = k.Find("params");
+    if (!el || !el->IsNumber() || !set || !set->IsObject()) { err = "關鍵點缺 sunEl 或 params"; return false; }
+    if (!keys.empty() && !(el->num < keys.back().el)) { err = "sunEl 要由高到低、不能重複"; return false; }
+    Key out;
+    out.el = el->num;
+    for (const auto& kv : set->obj) {
+      const int i = FindParam(kv.first);
+      if (i < 0 || !kv.second.IsNumber()) { err = "不認得的參數或不是數字：" + kv.first; return false; }
+      if (DescAt(i).kind != EKind::Float || static_cast<P>(i) == P::CloudRealSky) { err = "只能內插連續的數值：" + kv.first; return false; }
+      if (ClampParam(static_cast<P>(i), kv.second.num) != kv.second.num) { err = "超出範圍：" + kv.first; return false; }
+      out.set.emplace_back(static_cast<P>(i), kv.second.num);
+      used[i] = true;
+    }
+    std::sort(out.set.begin(), out.set.end());
+    keys.push_back(std::move(out));
+  }
+  const double s = start ? start->NumberOr(8.0) : 8.0;
+  if (!(s > keys.front().el)) { err = "startEl 要高於第一個關鍵點"; return false; }
+  startEl_ = s;
+  keys_ = std::move(keys);
+  for (int i = 0; i < kParamCount; i++) if (used[i]) used_.push_back(static_cast<P>(i));
+  return true;
+}
+
+double DuskKeys::Value(const Key& k, P p, double base) {
+  const auto it = std::lower_bound(k.set.begin(), k.set.end(), p, [](const std::pair<P, double>& a, P b) { return a.first < b; });
+  return it != k.set.end() && it->first == p ? it->second : base;
+}
+
+bool DuskKeys::Affects(const Params& p, double el) const {
+  return enabled && !keys_.empty() && el < startEl_ && p.I(P::CloudLook) == 1 && p.I(P::WeatherType) == 0 && !(p[P::WeatherRain] > 0) && p[P::CloudRealKit] > 0.5;
+}
+
+void DuskKeys::Apply(Params& p, double elIn, double camFt) const {
+  if (!Affects(p, elIn)) return;
+  const double el = std::round(elIn / kElStep) * kElStep;
+  BakeRealSkyDusk(p, el, camFt);
+  std::size_t i = 0;      // 第 i 個關鍵點是第一個不高於太陽的
+  while (i < keys_.size() && keys_[i].el > el) i++;
+  const double hi = i == 0 ? startEl_ : keys_[i - 1].el, t = i == keys_.size() ? 0.0 : std::max(0.0, (hi - el) / (hi - keys_[i].el));
+  for (P q : used_) {
+    const double base = p[q], a = i == 0 ? base : Value(keys_[i - 1], q, base), b = i == keys_.size() ? a : Value(keys_[i], q, base);
+    p[q] = Mix(a, b, t);
+  }
+}
+
+}  // namespace azrw

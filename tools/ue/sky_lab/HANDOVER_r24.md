@@ -28,3 +28,6 @@
 - 認可三張請維持 CloudRealKitRound 0、SkyIslandBacklit 0，並照常比對。若要替它們去掉亮線，另外拍一份開的來比，不要直接換。
 - 毫秒：雲追蹤距離 70 改 100 km、白天 150 km，雲層下界也降低，可能變慢。超過就先把 CloudTracingMaxKm 降回 70。
 - high_dusk_30k、high_sunset_30k 很可能超過 100 ms，等雲海第六版的速度結果再決定。
+
+## 後補
+- high_dusk_30k、high_sunset_30k 加了高空薄雲（CloudRealKitCDir 250.16、CAmt 0.8），鏡頭改往上 2 度。只在雲端看過。

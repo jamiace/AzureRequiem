@@ -130,3 +130,53 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	O.Spec = lerp(0.25, 0.4, rock);
 	return O;
 }
+
+// ---- 逆光剪影（12/25 導演日出日落照【提案】）：太陽低、又朝太陽看的時候，島收暗、收平，只留迎著太陽的薄邊，越遠越融進那個方向的天色。
+//   白天、背著太陽看：AzrIsland_Back＝0，每一項都原封不動。關掉：AZR_BACK_ON 改 0（改完重編 M_AzrIslandReal、M_AzrGrove）
+static const float AZR_BACK_ON = 1.0;
+static const float2 AZR_BACK_EL = float2(9.0, 6.0);           // 太陽仰角（度）：9 度開始、6 度到滿
+static const float2 AZR_BACK_NIGHT = float2(-12.0, -7.0);     // 太陽落到 −7 度開始退、−12 度交還給夜景
+static const float2 AZR_BACK_AZ = float2(0.17, 0.64);         // 視線和太陽方位的夾角（cos）：80 度開始、50 度到滿
+static const float AZR_BACK_DARK = 0.30, AZR_BACK_FLAT = 0.90;      // 底色剩幾成、斑駁收掉幾成
+static const float AZR_BACK_RIM = 0.40;                       // 受光薄邊留多少
+static const float AZR_BACK_FADE = 0.55, AZR_BACK_FADE0 = 4000.0, AZR_BACK_FADEM = 16000.0;      // 遠處最多融掉幾成、從幾公尺開始、多遠變濃
+
+// S＝SunDirection（xyz 指向太陽、w 仰角度數）
+float AzrIsland_Back(float3 Wcm, float3 Cam, float4 S)
+{
+#if LUMEN_CARD_CAPTURE
+	return 0.0;      // Lumen 拍的底色卡和鏡頭無關，不可以跟著視線變
+#else
+	float3 V = normalize(Wcm - Cam); float az = dot(V.xy / max(length(V.xy), 1e-4), S.xy / max(length(S.xy), 1e-4));
+	return AZR_BACK_ON * smoothstep(AZR_BACK_EL.x, AZR_BACK_EL.y, S.w) * smoothstep(AZR_BACK_NIGHT.x, AZR_BACK_NIGHT.y, S.w) * smoothstep(AZR_BACK_AZ.x, AZR_BACK_AZ.y, az) * smoothstep(0.55, 0.25, -V.z);      // 從高空往下看不是剪影
+#endif
+}
+float AzrIsland_BackFade(float3 Wcm, float3 Cam, float K) { return K * AZR_BACK_FADE * (1.0 - exp(-max(length(Wcm - Cam) * 0.01 - AZR_BACK_FADE0, 0.0) / AZR_BACK_FADEM)); }
+// 底色：收平、收暗；迎著太陽而且貼著輪廓的地方保留原色
+// 夜裡（不管看哪個方向）：岸邊、岩壁不要亮得像積雪，收成很暗的藍黑
+static const float AZR_NIGHT_ON = 1.0;      // 0＝關
+static const float AZR_NIGHT_DARK = 0.35, AZR_NIGHT_FLAT = 0.65;
+float3 AzrIsland_NightBase(float3 B, float4 S)
+{
+	float k = AZR_NIGHT_ON * smoothstep(-7.0, -12.0, S.w);
+	return k <= 0.0 ? B : lerp(B, lerp(dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(0.86, 1.0, 1.22), float3(0.050, 0.058, 0.072), AZR_NIGHT_FLAT) * AZR_NIGHT_DARK, k);
+}
+float3 AzrIsland_BackBase(float3 B, float3 N, float3 Wcm, float3 Cam, float4 S, float K)
+{
+	B = AzrIsland_NightBase(B, S);
+	if (K <= 0.0) return B;
+	float gr = 1.0 - saturate(dot(N, normalize(Cam - Wcm)));
+	float rim = AZR_BACK_RIM * smoothstep(0.05, 0.35, dot(N, S.xyz)) * smoothstep(0.55, 0.90, gr) * smoothstep(-1.0, 1.0, S.w);
+	rim *= smoothstep(40.0, 140.0, Wcm.z * 0.01);      // 水線、岸邊不留亮邊：會變成一條暗紅細線
+	float3 flat = lerp(dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(0.86, 1.0, 1.22), float3(0.043, 0.050, 0.062), AZR_BACK_FLAT) * AZR_BACK_DARK;      // 岩壁、沙地的暖色收成藍灰，和旁邊的坡一樣暗
+	return lerp(B, flat, K * (1.0 - saturate(rim))) * (1.0 - AzrIsland_BackFade(Wcm, Cam, K));
+}
+float3 AzrIsland_BackN(float3 N, float3 N0, float K) { return K <= 0.0 ? N : normalize(lerp(N, normalize(N0), 0.9 * K)); }
+// 加到自發光：視線那個方向的天色（天光擷取的球諧，方向很糊，沒有雲的花紋）
+float3 AzrIsland_BackSky(float3 Wcm, float3 Cam, float K)
+{
+	if (K <= 0.0) return 0.0;
+	float3 V = Wcm - Cam; float4 d = float4(normalize(float3(V.xy, 0.12 * length(V.xy) + 1.0)), 1.0);
+	float3 E = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb;
+	return E / 3.14159265 * AzrIsland_BackFade(Wcm, Cam, K);
+}

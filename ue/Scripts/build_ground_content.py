@@ -52,6 +52,7 @@ OCEAN_SCALARS = [
     # 新海面 OceanV2（總表也有；這裡列出來是讓只跑海面腳本時 MPC 也補得到）
     ("OceanV2", 1.0), ("OceanV2Swell", 0.5), ("OceanV2FetchKm", 120.0), ("OceanV2Whitecap", 1.0), ("OceanV2Surf", 0.5), ("OceanV2ShoreFoam", 1.0),
     ("OceanV2ShallowM", 100.0), ("OceanV2DeepM", 700.0), ("OceanV2CrestSSS", 1.0), ("OceanV2MinRough", 0.03),
+    ("OceanSea22Sky", 0.0), ("OceanSea22Spark", 0.0), ("OceanSea22Trough", 0.0), ("OceanSea22Isle", 0.0), ("OceanSea22Haze", 0.0), ("OceanSea22Near", 0.0), ("OceanSea22Line", 0.0), ("OceanSea22Fly", 0.0), ("OceanSea22Grad", 0.0), ("OceanSea22Ripple", 0.0), ("OceanSea22Night", 0.0), ("OceanSea22Day", 0.0), ("OceanSea22Glow", 0.0),      # 日落的海（0＝關）【提案】
 ]
 # 已經建好的 MPC 裡預設值要換新的參數：(名稱, 舊預設, 新預設)。只在目前的預設值還是舊值時才換（導演自己改過的不動）。
 #   build_weather_content.py 先跑、會照這份清單換（它從這個檔讀，見那邊的 _ground_mpc_lists），這裡再檢查一次
@@ -610,8 +611,11 @@ def build_ocean_v2(mpc):
     # 像素：一個 Custom 節點算完全部（附加輸出），不會每個輸出各算一次浪
     ps_in = [("P0Cm", wp0), ("CamRelCm", camrel), ("T", T), ("W", W), ("Gain", Gain), ("Fm", Fm), ("ShP", ShP), ("Mi", Mi), ("Box", Box),
              ("ScatSh", g.param("OceanScattering")), ("ScatDp", g.param("OceanScatteringDeep")), ("AbsSh", g.param("OceanAbsorption")), ("AbsDp", g.param("OceanAbsorptionDeep")),
-             ("SunDirection", g.param("SunDirection")), ("SunE", g.param("SunGroundIlluminance")), ("Refl", g.param("OceanReflection"))] + texin
-    ps_code = ("AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
+             ("SunDirection", g.param("SunDirection")), ("SunE", g.param("SunGroundIlluminance")), ("Refl", g.param("OceanReflection")),
+             ("Sea22Sky", g.param("OceanSea22Sky")), ("Sea22Spark", g.param("OceanSea22Spark")),
+             ("Sea22Trough", g.param("OceanSea22Trough")), ("Sea22Isle", g.param("OceanSea22Isle")), ("Sea22Haze", g.param("OceanSea22Haze")), ("Sea22Near", g.param("OceanSea22Near")), ("Sea22Line", g.param("OceanSea22Line")), ("Sea22Fly", g.param("OceanSea22Fly")), ("Sea22Grad", g.param("OceanSea22Grad")), ("Sea22Ripple", g.param("OceanSea22Ripple")), ("Sea22Night", g.param("OceanSea22Night")), ("Sea22Day", g.param("OceanSea22Day")), ("Sea22Glow", g.param("OceanSea22Glow"))] + texin
+    ps_code = ("AZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\n"      # 要在 Surface 之前寫入
+               "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
                "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\n"
                "float3 V = normalize(-CamRelCm);\n"

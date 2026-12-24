@@ -1,0 +1,152 @@
+// AzrDuskKeys（日落到入夜的光色內插）的單元測試。編譯：見 tools/ue/run-weather-tests.sh。用法：dusk_keys_test <repo 根目錄>
+//   --at <太陽仰角> ：印出那個太陽高度套用後的參數（JSON），給雲端預覽用
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "Core/AzrDuskKeys.h"
+#include "Core/AzrJsonLite.h"
+
+using namespace azrw;
+
+static int gFail = 0, gPass = 0;
+static void Ok(const char* what, bool ok, const std::string& extra = "") {
+  std::printf("%s %s%s%s\n", ok ? "PASS" : "FAIL", what, extra.empty() ? "" : "  — ", extra.c_str());
+  (ok ? gPass : gFail)++;
+}
+static double Sm(double a, double b, double x) { const double t = std::min(1.0, std::max(0.0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+
+// 導演程式最後真的送進引擎的值（照 AzrWeatherDirector.cpp 的 DuskLift、DuskSea、SkyRayleighAt、SkyOzoneAt、曝光、對比重寫）
+struct Eff { double ray, oz, ev, con, sky, sea; };
+static Eff Effective(const Params& p, double el, double ft) {
+  const bool sky = p[P::CloudRealSky] > 0.5, kit = p[P::CloudRealKit] > 0.5;
+  const double lift = sky ? (1 - (kit ? Sm(7, 18, el) : Sm(5, 15, el))) * Sm(-6, 0, el) : 0, sea = sky ? (1 - Sm(7, 18, el)) * Sm(-14, -8, el) : 0, air = sky ? (1 - Sm(10, 18, el)) * Sm(-6, 0, el) : 0;
+  const double oz1 = p[P::SkyDuskOzone] + (kit ? 0.0012 * std::min(1.0, std::max(0.0, (el - 4) / 2)) : 0.0045 * Sm(6, 11, el));
+  auto lerp = [](double a, double b, double t) { return a + (b - a) * t; };
+  return {lerp(p[P::SkyRayleighScale], p[P::SkyDuskRayleigh], air), lerp(p[P::SkyOzone], oz1, air),
+          p[P::PostExposureBias] + 1.25 * lift - (sky ? 0.6 * Sm(8000, 28000, ft) * std::min(1.0, std::max(0.0, (el - 2) / 15)) : 0),
+          lerp(p[P::PostContrast], std::min(p[P::PostContrast], 1.0), lift), p[P::SkyLightIntensity] * (1 + sea), p[P::OceanReflection] * (1 + 1.5 * sea)};
+}
+static double Diff(const Eff& a, const Eff& b) {
+  return std::max({std::fabs(a.ray - b.ray) / 0.05, std::fabs(a.oz - b.oz) / 0.005, std::fabs(a.ev - b.ev), std::fabs(a.con - b.con), std::fabs(a.sky - b.sky), std::fabs(a.sea - b.sea)});
+}
+
+int main(int argc, char** argv) {
+  const std::string root = argc > 1 ? argv[1] : ".";
+  std::ifstream f(root + "/ue/Config/AzrDuskKeys.json");
+  std::stringstream ss;
+  ss << f.rdbuf();
+  const std::string text = ss.str();
+  DuskKeys k;
+  std::string err;
+  const bool loaded = k.Load(text, err);
+  Params base;
+  base = GameDefaults();
+  base[P::CloudRealKit] = 1;
+  if (argc > 3 && std::strcmp(argv[2], "--at") == 0) {
+    k.enabled = true;
+    const double el = std::atof(argv[3]);
+    k.Apply(base, el);
+    std::printf("%s\n", ToJson(base, "dusk").c_str());
+    return loaded ? 0 : 1;
+  }
+  Ok("讀 ue/Config/AzrDuskKeys.json", loaded, err);
+  Ok("預設天氣：晴、寫實外觀、CloudRealSky 1", base.I(P::CloudLook) == 1 && base.I(P::WeatherType) == 0 && base[P::CloudRealSky] == 1);
+
+  bool same = true;
+  for (double el = -40; el <= 60; el += 0.5) { Params p = base; k.Apply(p, el); same = same && p == base; }
+  Ok("預設關閉：所有太陽高度都逐位元不變", same && !k.enabled);
+  k.enabled = true;
+  same = true;
+  for (double el = k.StartEl(); el <= 80; el += 0.25) { Params p = base; k.Apply(p, el); same = same && p == base; }
+  Ok("打開：太陽 8 度以上逐位元不變（平常白天 05）", same);
+  same = true;
+  for (int w = 1; w < 6; w++) { Params q = base; ApplyWeatherType(q, w); q[P::CloudRealKit] = 1; Params p = q; k.Apply(p, -3); same = same && p == q; }
+  { Params q = base; q[P::CloudRealKit] = 0; Params p = q; k.Apply(p, -3); same = same && p == q; }
+  { Params q = base; q[P::CloudLook] = 0; Params p = q; k.Apply(p, -3); same = same && p == q; }
+  Ok("打開：其他天氣、沒有元件天空、網頁外觀都不變", same);
+
+  double worst = 0;
+  for (double ft : {400.0, 20000.0, 30000.0}) for (double el = -16; el <= 20; el += 0.1) { Params p = base; BakeRealSkyDusk(p, el, ft); worst = std::max(worst, Diff(Effective(p, el, ft), Effective(base, el, ft))); }
+  Ok("換成 CloudRealSky 0 前後，送進引擎的值相同", worst < 1e-9, json::NumberToString(worst));
+
+  // 由 9 度走到 -20 度，每 0.01 度一步：每個參數每步的變化都很小（沒有跳），CloudRealSky 以外的整數、開關不變
+  for (double ft : {400.0, 30000.0}) {
+    double jump = 0, effJump = 0;
+    std::string who;
+    bool disc = true;
+    Params prev = base;
+    for (int i = 900; i >= -2000; i--) {
+      const double el = i * 0.01;
+      Params p = base;
+      k.Apply(p, el, ft);
+      effJump = std::max(effJump, Diff(Effective(p, el, ft), Effective(prev, el + 0.01, ft)));
+      for (int j = 0; j < kParamCount; j++) {
+        const P q = static_cast<P>(j);
+        if (q == P::CloudRealSky) continue;
+        if (DescAt(j).kind != EKind::Float) { disc = disc && p.v[j] == base.v[j]; continue; }
+        if (q == P::SkyRayleighScale || q == P::SkyOzone || q == P::PostExposureBias || q == P::PostContrast || q == P::SkyLightIntensity || q == P::OceanReflection) continue;      // 換算過，看上面的 effJump
+        const double d = std::fabs(p.v[j] - prev.v[j]) / (DescAt(j).maxV - DescAt(j).minV);
+        if (d > jump) { jump = d; who = DescAt(j).key; }
+      }
+      prev = p;
+    }
+    Ok("9 度到 -20 度：每 0.01 度的變化不超過滑桿全長的 0.5%", jump < 0.005, who + " " + json::NumberToString(jump));
+    Ok("9 度到 -20 度：曝光、散射、對比、天光、海面反光沒有跳", effJump < 0.03, json::NumberToString(effJump));
+    Ok("整數、開關都不變", disc);
+  }
+  {
+    Params a = base, b = base, c = base;
+    k.Apply(a, -4.5); k.Apply(b, -14); k.Apply(c, -50);
+    Ok("走到關鍵點時等於檔案裡的值", std::fabs(a[P::PostExposureBias] - 4.1962) < 1e-9 && std::fabs(b[P::PostWhiteTemp] - 10500) < 1e-9);
+    Ok("最後一個關鍵點以下維持不變", b == c);
+  }
+  {
+    // 雲形、時刻、天氣不可以被動到
+    Params p = base;
+    k.Apply(p, -4);
+    bool ok = p[P::TimeHour] == base[P::TimeHour] && p[P::CloudRealKitACov] == base[P::CloudRealKitACov];
+    for (int j = 0; j < kParamCount; j++) {
+      const std::string key = DescAt(j).key;
+      const bool shape = key.rfind("CloudRealKit", 0) == 0 && key.size() > 12 && std::strchr("ABCU", key[12]) && key != "CloudRealKitBeam" && key != "CloudRealKitBeamOff";
+      if ((shape || key.rfind("Time", 0) == 0 || key.rfind("Weather", 0) == 0) && p.v[j] != base.v[j]) { ok = false; std::printf("  動到 %s\n", key.c_str()); }
+    }
+    Ok("不動雲形、時刻、天氣", ok);
+  }
+  {
+    // 時鐘真的走過傍晚
+    Params clock = base;
+    clock[P::TimeHour] = 17; clock[P::TimeRate] = 60;
+    double worstEv = 0, last = 0;
+    int n = 0;
+    for (int i = 0; i < 60 * 180; i++) {      // 60 倍速、每格 1/60 秒 → 每格 1 遊戲秒，走 3 小時
+      AdvanceClock(clock, 1.0 / 60.0);
+      Params p = clock;
+      const double el = DuskSunElevation(p);
+      k.Apply(p, el);
+      const double ev = Effective(p, el, 0).ev;
+      if (i) worstEv = std::max(worstEv, std::fabs(ev - last));
+      last = ev;
+      n += k.Affects(clock, el);
+    }
+    Ok("17:00 走到 20:00（60 倍速）：每格曝光變化小於 0.02 級", worstEv < 0.02 && n > 1000, json::NumberToString(worstEv));
+  }
+  for (const char* bad : {"{", "{\"format\":\"x\",\"keys\":[]}", "{\"format\":\"AzrDuskKeys\",\"keys\":[{\"sunEl\":1,\"params\":{\"沒有這個\":1}}]}",
+                          "{\"format\":\"AzrDuskKeys\",\"keys\":[{\"sunEl\":1,\"params\":{}},{\"sunEl\":2,\"params\":{}}]}",
+                          "{\"format\":\"AzrDuskKeys\",\"keys\":[{\"sunEl\":1,\"params\":{\"CloudRealSky\":0.5}}]}",
+                          "{\"format\":\"AzrDuskKeys\",\"keys\":[{\"sunEl\":1,\"params\":{\"PostContrast\":99}}]}"}) {
+    DuskKeys b;
+    b.enabled = true;
+    std::string e;
+    const bool r = b.Load(bad, e);
+    Params p = base;
+    b.Apply(p, -3);
+    Ok("壞檔：拒收、說原因、不作用", !r && !e.empty() && p == base, e);
+  }
+  std::printf("\n%d passed, %d failed\n", gPass, gFail);
+  return gFail ? 1 : 0;
+}

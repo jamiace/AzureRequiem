@@ -135,6 +135,8 @@ float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 #define AZR_BAKE_V 1
 static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)}, AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
 static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)}, AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
+#define AZR_SPD_THIN 1.0      // 白天高空薄雲只算三分之一厚、濃三倍（看起來一樣、省時間）。0＝關 //spd
+#define AZR_FLAT_BOX 1.0      // 遠處扁雲一步取 6 點平均，不會八格跳一下。0＝關 //flat
 float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out float H)
 {
 	T = float4(0.0, 1.0, 1.0, 0.0); H = 0.0;
@@ -184,6 +186,8 @@ float AzrReal_BakeRay(float3 camM, float3 dir, float2 windM, float baseM)
 	return r;
 }
 #include "/Project/AzrWeather/AzrStorm.ush"
+// 引擎這條視線一步多長（m）：和 AzrCloud_UE_EmissiveFix 同一個算法 //flat
+float AzrReal_StepM(AzrCloudParams P, float camM, float dz) { return P.StepM * max(1.0, AzrCloud_UE_RayLenKm(P, P.LayerBottomKm, P.LayerBottomKm + P.LayerHeightKm, camM * 0.001, dz) / P.StepFullKm); } //flat
 float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState S, Texture2D Cirrus, SamplerState CS, Texture3D Vol, SamplerState VS, float3 m, float3 camM, float2 windM, float mip)
 {
 	float2 uv = (m.xy - windM) / (A.MapKm * 1000.0);
@@ -248,6 +252,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		bool les = true; float4 bt; float bh; float be = AzrReal_Bake(A, m.xy - windM, m.z - baseM, mip * 0.5, bt, bh);
 		be -= 4000.0 * smoothstep(6000.0, 2500.0, length(m.xy - float2(1450.0, 1715.0)));      // 主塔正前方不放小積雲：搶戲、又像一顆顆球【提案】
 		be -= 4000.0 * max(smoothstep(5600.0, 4300.0, length(m.xy - float2(-7100.0, 5000.0))), smoothstep(2600.0, 1500.0, length(m.xy - float2(-4900.0, 3300.0))));      // 島的山頭上不放低的小雲：底會插進山裡、像被切平。半徑原本 3.4 km，左邊那朵大雲被切到只剩一顆圓球浮在塔的左前方（r24 下午、日落兩張都看得到，兩個機位交會算出位置）→ 放大到整朵不放【提案】
+		if (AZR_FLAT_BOX > 0.5 && be <= 0.0 && be > -200.0 && R.x <= 0.0) { float3 fr = m - camM; float fl = length(fr); if (fl > 4000.0 && be + 0.5 * min(AzrReal_StepM(P, camM.z, fr.z / fl), 300.0) > 0.0) be = 0.1; }      // 這一步的範圍碰得到雲：也要算 //flat
 		if (be > R.x) R = float3(be, bh, 6.0);
 		if (R.x > 0.0) return R;
 		if (m.z < 1700.0) { float rn = min(AzrStorm_Rain(AzrStorm_Local(m)), 40.0); if (rn > R.x) R = float3(rn, 0.5, 8.0); }      // 雨幕（CD.z＝8）。封頂 40 m：別的雲拿這個值估遮光，雨不可以當成厚雲【提案】
@@ -268,6 +273,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 				towerK = max(smoothstep(1.0, 1.35, length(c2 + d2 * tc)), max(smoothstep(13500.0, 16000.0, zc), smoothstep(200.0, -1500.0, zc))); towerK = max(towerK, smoothstep(0.55, 1.15, (1.0 - tc) * sqrt(dd)));      // 塔後面的薄雲留著
 			}
 			if (towerK < 0.002) continue;
+			if (AZR_SPD_THIN > 0.5 && A.DuskGrow <= 0.0005 && abs(m.z - zs) > 115.0) { R.x = max(R.x, -1.0); continue; }      // 薄片上下先走小步，不會一次跳過去變成橫線 //spd
 			float2 xy = abs(zs - camM.z) > 500.0 && abs(dz) > 50.0 ? camM.xy + (m.xy - camM.xy) * clamp((zs - camM.z) / dz, 0.3, 3.0) : m.xy;
 			float2 u = (xy - windM) / 102400.0 + 0.5;
 			float4 t = A.HighTex.SampleLevel(A.HighS, u, mip);
@@ -282,7 +288,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 				static const float CT[9] = {60.0, 120.0, 200.0, 310.0, 470.0, 700.0, 1050.0, 1550.0, 2300.0};
 				for (int ci = 0; ci < 9; ci++) w *= 1.0 - smoothstep(8.0, 45.0, AzrReal_Bake(A, camM.xy + cr.xy * CT[ci] - windM, camM.z + cr.z * CT[ci] - baseM, 0.0, cbt, cbh));
 			}
-			if (w > 0.0005) R = float3(w, 0.5, 3.0);
+			if (w > 0.0005) R = float3(AZR_SPD_THIN < 0.5 || A.DuskGrow > 0.0005 ? w : w * 3.04, 0.5, 3.0);      // 白天的薄雲片三分之一厚、濃三倍 //spd
 			else if (R.x < -1.0)
 			{
 				// 這一點沒有薄雲：旁邊幾百公尺內有才用小步走，沒有就跳過去【提案】
@@ -564,6 +570,12 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float e = AzrReal_Bake(A, m.xy - windM, m.z - P.BaseFt * AZR_FT, dsk > 0.99 ? 0.6 : 0.0, bt, bh);
 		float softSh = min(A.Dens, 0.012) * saturate(e / (60.0 + 0.45 * ShadowM));
 		if (dsk > 0.99) { O.Extinction = softSh; return O; }
+		float ee[6] = {e, e, e, e, e, e}, bxK = 0.0; //flat
+		[branch] if (AZR_FLAT_BOX > 0.5 && !bShadow && distM > 4000.0 && e < 400.0) //flat
+		{ //flat
+			float3 fr = AzrCloud_WorldM(RelCm) / distM; float st = min(AzrReal_StepM(P, CamCm.z * 0.01, fr.z), 300.0); bxK = 1.0; //flat
+			[loop] for (int fi = 0; fi < 6; fi++) { float3 fp = m + fr * (st * ((fi + 0.5) / 6.0 - 0.5)); float4 ft; float fh; ee[fi] = AzrReal_Bake(A, fp.xy - windM, fp.z - P.BaseFt * AZR_FT, 0.0, ft, fh); if (ee[fi] > e) { e = ee[fi]; bt = ft; bh = fh; } } //flat
+		} //flat
 		float up = smoothstep(0.05, 0.25, bh), fade = saturate(1.6 - distM / 22000.0);
 		s = e;
 		if (fade > 0.0 && abs(e) < 160.0)
@@ -585,7 +597,8 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float soft = lerp(110.0, AZR_BAKE_HD ? 11.0 : 24.0, up) + distM * (AZR_BAKE_HD ? 0.0010 : 0.0020) + 130.0 * smoothstep(18000.0, 40000.0, distM) + 700.0 * smoothstep(24000.0, 55000.0, distM);      // 遠處的雲邊放軟，不會一格一格
 		float bkl = smoothstep(0.84, 0.96, dot(RelCm / max(length(RelCm), 1.0), SunDir)) * smoothstep(9000.0, 16000.0, distM) * (1.0 - smoothstep(0.13, 0.27, SunDir.z)); soft += 130.0 * bkl;      // 逆光的雲：邊緣薄、透光，慢慢化進夕陽裡【提案】
 		float d0 = saturate(s / soft);
-		O.Extinction = A.Dens * d0 * d0 * lerp(0.55, 1.0, up);
+		float dd = d0 * d0; if (bxK > 0.0) { dd = 0.0; for (int fj = 0; fj < 6; fj++) { float fd = saturate((ee[fj] - (e - s)) / soft); dd += fd * fd / 6.0; } } //flat
+		O.Extinction = A.Dens * dd * lerp(0.55, 1.0, up); //flat
 		O.Extinction *= lerp(1.0, 0.25, smoothstep(24000.0, 45000.0, distM)); O.Extinction *= lerp(1.0, 0.60, bkl); if (dsk > 0.0) O.Extinction = lerp(O.Extinction, softSh, dsk);      // 海平線的雲：邊緣慢慢變透，不是一格一格的硬邊【提案】
 		if (!bShadow && distM < 1600.0)
 		{
@@ -904,7 +917,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (hero || paint) O.AlbedoRGB *= lerp(1.0, 0.72 * lerp(0.55, 1.0, cav), smoothstep(0.10, 0.45, SunDir.z));      // 白天收一點：亮面不要整片死白，團塊的明暗才看得到【提案】
 	O.AlbedoRGB *= dk3 * rimK;
 	if (bake) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.50, 0.66), bkK);      // 直射的夕陽是橘粉，不是一片濃黃【提案】
-	if (bake && A.Storm > 0.5) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.86, 1.00) * lerp(float3(0.62, 0.72, 0.74), float3(0.92, 0.96, 1.0), smoothstep(800.0, 3200.0, m.z)), bkK);      // 和主塔同一套金粉色，不要濃橘
+	if (bake && A.Storm > 0.5) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.86, 1.00) * lerp(float3(0.56, 0.82, 1.35), float3(0.88, 1.02, 1.30), smoothstep(800.0, 3200.0, m.z)), bkK);      // 和主塔同一套蜜桃橘：r27 實拍小雲是 (252, 151, 94)，塔是蜜桃，看起來像兩種太陽。照實拍色推算，綠、藍補回來【提案】
 	if (paint && A.DuskGrow > 0.0005) O.AlbedoRGB *= lerp(1.0, 0.35, smoothstep(1.0, 0.75, A.DuskGrow));      // 還很淡的時候整朵都透光，正對太陽會白成一片：先收一點【提案】
 	if (P.NightAmb.z > 1e-6)
 		O.Emissive += P.NightAmb * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.72, 0.98), float3(4.2, 1.75, 1.45), twLit) * (0.45 + 0.95 * cav) * lerp(0.80, 1.25, h), tw) * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
