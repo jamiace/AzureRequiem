@@ -20,7 +20,12 @@ def mask(S, h, seed):
     ridge = np.clip((S - nd.gaussian_filter(S, 700 / h)) / 260, -1, 1); t = np.clip((f + .30 * ridge + .22 * TH.noise(S.shape, (1900 / h,) * 3, seed + 77) - .08) / .60, 0, 1); return t * t * (3 - 2 * t)
 
 
-def grow(F, dx, lv=LV, seed=5, base=1000., keep=KEEP):
+def crest(S, h):
+    """0～1：凸稜。比 600 m 平均面凹下去 20 m 以上只留兩成，凸出來 130 m 以上全有"""
+    t = np.clip((S - nd.gaussian_filter(S, 600 / h) + 20) / 150, 0, 1); return .2 + .8 * nd.gaussian_filter(t * t * (3 - 2 * t), 150 / h)
+
+
+def grow(F, dx, lv=LV, seed=5, base=1000., keep=KEEP, ridge=False):
     sh = F.shape; z = np.arange(sh[0], dtype=np.float32)[:, None, None] * dx
     for i, (lam, amp, wa) in enumerate(lv):
         if i == 2: F = D.sdf(flatbase(F + 75 * TH.noise(sh, (620 / dx,) * 3, seed + 60) + 34 * TH.noise(sh, (270 / dx,) * 3, seed + 61), dx, base), dx)      # 大面加一點柔的起伏（不是圓頂，才不像氣球）；先切好雲底，再長最小的兩級，底邊才不會像融化的蠟
@@ -29,6 +34,7 @@ def grow(F, dx, lv=LV, seed=5, base=1000., keep=KEEP):
             cl = TH.noise(S.shape, (2500. / dx / 4,) * 3, seed + 90); A = np.clip(.75 + .2 * up + .2 * cl, .3, 1.2)
         else:
             if i == 1: M = mask(S, dx * 4, seed)      # 只算一次：三級瘤長在同一批地方，其他地方整片留平
+            if i == 2 and ridge: M = M * crest(S, dx * 4)      # 最細的兩級只留在凸稜上
             cl = TH.noise(S.shape, (max(lam * 2.2, 600.) / dx / 4,) * 3, seed + 90 + i); k = keep[i]; A = k + (1 - k) * M ** (.8 + .5 * (i - 1)) * np.clip(.85 + .4 * cl, .15, 1.3)
         A = D.zoom(A.astype(np.float32), sh, (0, 0, 0), (.25,) * 3) * np.clip((z - base) / 800, .3 if i < 2 else .75, 1)
         W = np.stack([D.zoom(np.random.default_rng(seed * 100 + i * 10 + q).normal(0, 1, [int(n * dx / lam / .8) + 5 for n in sh]).astype(np.float32), sh, (1, 1, 1), (dx / lam / .8,) * 3) for q in range(3)])
