@@ -75,10 +75,10 @@ if __name__ == "__main__":
     bw.set_texture_settings(t, gray=False, mips=True)
     bw.setp(t, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
     bw.EAL.save_loaded_asset(t)
-    # 連片雲的第二張分布圖（只有一個通道，KitMapB＝1 的天空才讀）
-    tb = bw.import_texture(os.environ.get("AZR_KIT_DIR", "D:/Azure_Unreal/ue_import/skykit"), "T_AzrSkyKitB.png", "T_AzrSkyKitB")
-    bw.set_texture_settings(tb, gray=True, mips=True)
-    bw.setp(tb, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HALF_FLOAT"))      # 16 位元單通道；8 位元的階梯會讓薄雲邊出現等高線
+    # 第二張分布圖：R＝連片雲（KitMapB＝1 才讀）、G＝雲海雲堆（KitUTuft＝1 才讀）。由 tools/ue/cumulus_field/top_map/pack_b.py 合成
+    tb = bw.import_texture(os.environ.get("AZR_KIT_DIR", "D:/Azure_Unreal/ue_import/skykit"), "T_AzrSkyKitBU.png", "T_AzrSkyKitB")
+    bw.set_texture_settings(tb, gray=False, mips=True)
+    bw.setp(tb, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))      # 16 位元；8 位元的階梯會讓薄雲邊出現等高線
     bw.EAL.save_loaded_asset(tb)
     # 每種天空自己的高空雲（tools/ue/cirrus/make_sky_highs.py）
     hi = bw.import_texture(os.environ.get("AZR_KIT_DIR", "D:/Azure_Unreal/ue_import/skykit"), "T_AzrKitHigh.png", "T_AzrKitHigh")
