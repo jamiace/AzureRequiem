@@ -239,7 +239,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		for (int i = 0; i < 2; i++)
 		{
 			float z0 = (i == 0 ? P.AltoBaseFt : P.CirrusBaseFt) * AZR_FT, zs = z0 + 350.0, dz = m.z - camM.z;
-			if (R.x > 0.0 || m.z < z0 + (A.DuskGrow > 0.0005 ? 0.0 : 235.0) || m.z > z0 + (A.DuskGrow > 0.0005 ? 700.0 : 465.0)) continue;      // 薄片只剩三分之一厚、濃三倍：看起來一樣，步長變細後不用多算三倍【提案】
+			if (R.x > 0.0 || m.z < z0 + 0.0 || m.z > z0 + 700.0) continue;      // 薄片只剩三分之一厚、濃三倍：看起來一樣，步長變細後不用多算三倍【提案】
 			float2 xy = abs(zs - camM.z) > 500.0 && abs(dz) > 50.0 ? camM.xy + (m.xy - camM.xy) * clamp((zs - camM.z) / dz, 0.3, 3.0) : m.xy;
 			float2 u = (xy - windM) / 102400.0 + 0.5;
 			float4 t = A.HighTex.SampleLevel(A.HighS, u, mip);
@@ -255,7 +255,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 				static const float CT[9] = {60.0, 120.0, 200.0, 310.0, 470.0, 700.0, 1050.0, 1550.0, 2300.0};
 				for (int ci = 0; ci < 9; ci++) w *= 1.0 - smoothstep(8.0, 45.0, AzrReal_Bake(A, camM.xy + cr.xy * CT[ci] - windM, camM.z + cr.z * CT[ci] - baseM, 0.0, cbt, cbh));
 			}
-			if (w > 0.0005) R = float3(A.DuskGrow > 0.0005 ? w : w * 3.04, 0.5, 3.0); else if (A.DuskGrow > 0.0005) R.x = max(R.x, -1.0);
+			if (w > 0.0005) R = float3(w, 0.5, 3.0); else R.x = max(R.x, -1.0);
 		}
 		return R;
 	}
@@ -493,7 +493,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	AzrCloudUEOut O;
 	O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
 	if (CD.x <= 1.5e-5) return O;
-	if (A.Storm > 0.5 && CD.z > 6.5) return AzrStorm_Media(P, A, RelCm, CamCm, Shape, SS, Detail, DS, ShadowM, SunDir, CD);
+	if (A.Storm > 0.5 && CD.z > 6.5) return AzrStorm_Media(P, A, RelCm, CamCm, Shape, SS, Detail, DS, ShadowM, SunDir, CD, NightHazeK);
 	float3 m = AzrCloud_WorldM(CamCm + RelCm);
 	float distM = length(RelCm) * 0.01;
 	// 飛在雲上面往下看：碎泡泡收小、一段有一段沒有：高低交給烤好的大團，雲頂才不會整片像鋪石子

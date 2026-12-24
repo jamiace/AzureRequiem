@@ -44,6 +44,19 @@ float2 AzrIsland_Gully(Texture2D Map, SamplerState S, float u, float h, float se
 	return float2(a * 0.62 + b * 0.38, (a1 - a) * 70.0 / 15.0 + (b1 - b) * 20.0 / 4.6);
 }
 
+/** 山谷水氣：貼著低處、谷裡濃、稜上淡，一段有一段沒有；離鏡頭越遠疊得越厚（近處沒有）。回傳 0～1【提案】 */
+float AzrIsland_Vapour(Texture2D Map, SamplerState S, float3 Wcm, float3 Cam)
+{
+	float2 m = Wcm.xy * 0.01; float h = max(Wcm.z * 0.01, 0.0), d = length(Wcm - Cam) * 0.01;
+	float n = Map.SampleLevel(S, m / 6100.0 + float2(0.21, 0.63), 2.0).g * 0.65 + Map.SampleLevel(S, m / 1700.0 + 0.47, 2.0).g * 0.35;
+	float top = lerp(60.0, 330.0, smoothstep(0.30, 0.70, n));      // 水氣的高度跟著地方變，上緣才不是一條水平線
+	float far = 1.0 - exp(-max(d - 800.0, 0.0) / 5500.0);
+	return saturate(far * (0.90 * exp(-h / top) * smoothstep(0.24, 0.60, n) + 0.12));
+}
+/** 水氣的顏色交給引擎照光：白天淡藍灰、日落跟著天色 */
+float3 AzrIsland_VapourBase(float3 Base, float A) { return lerp(Base, float3(0.34, 0.37, 0.42), A); }
+float3 AzrIsland_VapourN(float3 N, float3 Wcm, float3 Cam, float A) { return normalize(lerp(N, normalize(normalize(Cam - Wcm) + float3(0.0, 0.0, 1.0)), A)); }
+
 AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3 N0)
 {
 	AzrIslandOut O;
@@ -58,15 +71,15 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	// 山坡的溝和稜：陡的地方深、緩的地方淺【提案】
 	float2 dh = abs(N0.xy) / max(length(N0.xy), 1e-4); float wx = smoothstep(0.35, 0.65, dh.y * dh.y), slope = smoothstep(0.06, 0.45, 1.0 - N.z) * smoothstep(4.0, 60.0, h);
 	// 溝會彎、會分岔、有的地方崩掉沒有溝：不是一條條整齊的布簾皺褶【提案】
-	float wr = 150.0 * (Map.Sample(S, float2((m.x + m.y) / 1900.0, h / 520.0)).g - 0.5) + 70.0 * (mid - 0.5);
+	float wr = 110.0 * (Map.Sample(S, float2((m.x + m.y) / 4200.0, h / 2600.0)).g - 0.5) + 8.0 * (mid - 0.5);      // 彎得比溝的寬度還多就會打結成捲紋
 	float slide = smoothstep(0.40, 0.62, Map.Sample(S, float2((m.x - m.y) / 2300.0 + 0.7, h / 900.0 + 0.2)).g * 0.7 + macro * 0.3);
 	float2 ga = AzrIsland_Gully(Map, S, m.x + 0.35 * m.y + wr, h, 0.17), gb = AzrIsland_Gully(Map, S, m.y - 0.35 * m.x + wr, h, 0.63);
 	// 橫向岩層：厚薄不一的硬岩凸出來、軟岩縮進去，微微傾斜
-	float hb = h + 0.045 * m.x - 0.03 * m.y + 26.0 * (macro - 0.5) + 14.0 * (mid - 0.5);
+	float hb = h + 0.045 * m.x - 0.03 * m.y + 14.0 * (macro - 0.5) + 3.0 * (mid - 0.5);      // 位移大過岩層厚度會繞成一圈圈的大理石紋，只能小小地動【提案】
 	float bed = 0.62 * Map.Sample(S, float2((m.x + m.y) / 5200.0, hb / 520.0)).g + 0.38 * Map.Sample(S, float2((m.x - m.y) / 3100.0 + 0.3, hb / 170.0)).g;
 	// 岩層不是畫上去的條紋：有的地方斷掉、崩掉、被碎石蓋住，只有一段一段看得出來【提案】
-	float brk = smoothstep(0.34, 0.60, Map.Sample(S, m / 1250.0 + float2(h / 1400.0, 0.37)).g * 0.6 + Map.Sample(S, m.yx / 420.0 + h / 600.0).g * 0.4);
-	float ledge = lerp(0.5, smoothstep(0.34, 0.64, bed), 0.25 + 0.75 * brk), cliff = smoothstep(0.30, 0.55, 1.0 - N.z);
+	float brk = smoothstep(0.34, 0.60, Map.Sample(S, m / 2600.0 + 0.37).g * 0.65 + mid * 0.35);
+	float ledge = lerp(0.5, smoothstep(0.30, 0.68, bed), 0.20 + 0.70 * brk), cliff = smoothstep(0.30, 0.55, 1.0 - N.z);
 	float gK = lerp(0.35, 1.0, slide) * lerp(1.0, lerp(1.0, 0.45, ledge), cliff);
 	float gully = lerp(0.5, lerp(gb.x, ga.x, wx), gK); g += float2(ga.y * wx, gb.y * (1.0 - wx)) * slope * 0.85 * gK;
 	O.N = normalize(N - float3(g, 0.0) * lerp(0.45, 0.8, rock));
@@ -80,7 +93,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	c = lerp(c, soil, 0.7 * smoothstep(0.50, 0.72, mid * 0.6 + grit * 0.4));
 	c = lerp(c, float3(0.018, 0.030, 0.010) * (0.7 + 0.6 * fine), forest);
 	// 岩壁：順著高度一層一層，亮暗岩交錯
-	float strata = Map.Sample(S, float2((m.x + m.y) / 900.0, h / 60.0)).g;
+	float strata = Map.Sample(S, float2((m.x + m.y) / 1600.0, hb / 90.0)).g;
 	float3 rk = lerp(float3(0.060, 0.052, 0.048), float3(0.185, 0.155, 0.128), saturate(strata * 0.4 + mid * 0.35 + grit * 0.45 - 0.1));
 	rk *= lerp(float3(0.80, 0.76, 0.76), float3(1.16, 1.12, 1.06), ledge) * lerp(0.72, 1.22, smoothstep(0.35, 0.65, macro));
 	c = lerp(c, rk, rock);

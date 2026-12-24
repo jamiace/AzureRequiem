@@ -30,7 +30,7 @@ float AzrStorm_Scud(AzrRealArt A, float3 m)
 	float T = 560.0 * smoothstep(0.50, 0.74, a * 0.42 + b * 0.58) * smoothstep(0.0, 0.5, rg), zc = 700.0 + 360.0 * (b - 0.5) + 500.0 * (a - 0.5);
 	return T * 0.5 - abs(m.z - zc) - 40.0;
 }
-AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float3 CD)
+AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float3 CD, float NightHazeK)
 {
 	AzrCloudUEOut O;
 	O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
@@ -99,6 +99,16 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	// 斜照的陽光：越高越金、越低越玫瑰紅，亮面留得住顏色
-	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.52, 0.38), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.03, smoothstep(0.12, 0.70, mass)), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
+	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.52, 0.38), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.02, smoothstep(0.06, 0.52, mass)), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
+	// 太陽下山以後：高處的鐵砧還照得到最後的紅光（柔的玫瑰色，不是螢光紅）；塔身靠餘暉和夜空的光，和旁邊的小雲同一套，不會變成黑剪影【提案】
+	float set = smoothstep(0.0, -0.035, SunDir.z), tw = smoothstep(0.0, -0.05, SunDir.z) * smoothstep(-0.20, -0.09, SunDir.z);
+	O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.34, 0.80, 0.90), set);
+	if (P.NightAmb.z > 1e-6)
+	{
+		float3 glow = lerp(float3(0.78, 0.76, 1.00), float3(4.2, 1.85, 1.60), west * (1.0 - 0.6 * mass)) * (0.35 + 0.75 * sk) * lerp(1.10, 0.72, saturate(cre / 130.0)) * lerp(0.70, 1.30, hv);
+		O.Emissive += P.NightAmb * lerp(float3(1.0, 1.0, 1.0) * (0.55 + 0.6 * sk), glow, tw) * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
+		if (P.MoonCol.z > 1e-6) O.Emissive += AzrCloud_WebMoonRadiance(P.MoonCol, 0.6 + 2.0 * saturate(AzrStorm_Tex(A, AzrStorm_Local(m + P.MoonDir * 900.0), 2.0).x / 400.0), dot(P.MoonDir, normalize(float3(RelCm.y, RelCm.x, RelCm.z))), distM) * (O.Extinction * fix);
+		if (NightHazeK > 0.0) O.Emissive = lerp(O.Emissive, P.NightAmb * (3.4 * O.Extinction * fix / clamp(P.ApNear.a, 0.04, 1.0)), (1.0 - exp(-distM * NightHazeK)) * (1.0 - 0.75 * tw) * smoothstep(0.06, -0.08, SunDir.z));      // 跟著太陽下山慢慢來：沒乘的話太陽約 20 度時塔身一格之內暗一截（2026-12-24 錄影量到）
+	}
 	return O;
 }
