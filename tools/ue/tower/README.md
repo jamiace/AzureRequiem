@@ -32,9 +32,15 @@ python tools/ue/tower/tower_small.py <輸出>
 - 側面平視時塔身偏矮胖，上面頂著寬而平的鐵砧，有點像蕈狀雲。等實拍再決定要不要拉高塔身。
 - 小雲有三朵的雲底最低一層被切掉一點點（最多 448 格），應該看不出來。
 - 雲底左端像一條厚舌頭，收尾太圓。
-- 參考圖 04 的雲帶只做到低而寬的裙邊，雨幕沒做。
 - 小雲在日落小樣裡暗面少、偏像石膏，要看 Unreal 的光。
 - 實拍裡像珊瑚的那幾朵，是讀程式推斷來自 `T_AzrRealCumWide`，沒有在 ROG 上確認。
+
+## 暗雲帶、雨幕、金邊（12-24，第五版之後）【提案，沒有用 Unreal 編過、沒實拍】
+- 暗雲帶：`tower_storm.py` 的 `deck()`，在 `build()` 之後併進最下面幾層；3.4 km 以上一格不動。塔腳的裙邊收薄收窄。
+- 雨幕：`AzrStorm.ush` 的 `AzrStorm_Rain*`，兩段，位置在 `AZR_STORM_RAIN`；要和 `deck()` 裡兩個同座標的條塊一起改。走原本 CD.z＝8 那條路（`AzrCloudRealStorm.ush` 的 `AzrReal_Edge`）。
+- 金邊：`AzrStorm_Rim`，離太陽 75 度以上完全沒有。
+- `shader_view.py`：把 `AzrStorm.ush` 原文用 clang 編成 C++ 畫同機位小樣，比 `tower_render.py` 接近實拍（有著色器自己的明暗），但大氣、天光是常數，也沒有島和小雲：
+  `python tools/ue/tower/shader_view.py <T_AzrStorm_Atlas.png> <輸出> <標籤> 1712 04 1618 1736 rain back`
 
 ---
 以下是第一～四版的紀錄。檔案說明、著色器建議、做法仍適用；「主塔位置」以外的形狀敘述是舊的。
