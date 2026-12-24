@@ -11,8 +11,8 @@ LX, LY, LZ = 48000., 24000., 13500.
 AX, AY = 9000., 1500.
 # 塔：相對主塔中心的 x、y、半徑、塔頂高（m）、旁邊圍幾根小柱。每座都直立，高低差很多，塔和塔之間要露出缺口。
 # 不可以從底到頂越排越窄（第四版右側就是這樣，實拍像火山煙柱）：右邊最高那座的外牆要直，外側直接掉到低雲
-TOWERS = [(100, 1000, 3900, 12500, 6), (-6300, 200, 3000, 8700, 4), (8200, 700, 2700, 9200, 4), (-2300, -3300, 2400, 5600, 4), (3900, -3700, 2300, 4600, 3), (4700, 2700, 2400, 6000, 3),
-          (-11300, 500, 2300, 4500, 3), (12500, 900, 1700, 3500, 2), (-8300, -4300, 1700, 3000, 2), (8900, -4000, 1700, 2900, 2)]
+TOWERS = [(100, 1000, 3900, 12500, 6), (-6300, 200, 3000, 8700, 4), (8200, 700, 2700, 9200, 4), (-2300, -3300, 2400, 5600, 4), (3900, -2300, 2500, 5000, 4), (4700, 2700, 2400, 6000, 3),
+          (-11300, 500, 2300, 4500, 3), (12500, 900, 1700, 3500, 2), (8900, -3000, 1900, 3400, 3)]
 DZ = LZ / 512
 
 
@@ -40,13 +40,31 @@ def form(c=125., seed=3):
     wx, wy, wz = (520 * n3(2400., i) for i in range(3)); F = np.full(sh, -3000., np.float32)
     for X, Y, Z, r in lobes(): F = smax(r - np.sqrt((x + wx - X) ** 2 + (y + wy - Y) ** 2 + (z + wz - Z) ** 2), F, 300.)
     F = np.maximum(F, nd.gaussian_filter(F, 520. / c) - 40)      # 把黑洞一樣的凹坑填平
-    # 底部的裙邊：低而寬的一層，塔不是憑空站著
-    rr = np.hypot((x + 1500) / 16500., (y - 300) / 7500.); H = 1500 * np.clip(1 - rr, 0, 1) ** .5 * (1 + .5 * n2(3200., 2400., 11)) + 300 * n2(1500., 1300., 12); H = H * np.clip((H - 250) / 350, 0, 1); return smax(np.minimum((900 + H - z) * .7, (1 - rr) * 2500), F, 350.).astype(np.float32)
+    # 底部的裙邊：只在塔腳附近、薄薄一層，把塔腳連起來；寬的暗雲帶另外由 deck() 做（以前裙邊高 1.5 km 又往外鼓，左端就成了一條厚舌頭）
+    rr = np.hypot((x + 500) / 12500., (y - 300) / 5600.); H = 650 * np.clip(1 - rr, 0, 1) ** .5 * (1 + .5 * n2(3200., 2400., 11)) + 160 * n2(1500., 1300., 12); H = H * np.clip((H - 250) / 350, 0, 1); return smax(np.minimum((900 + H - z) * .7, (1 - rr) * 2500), F, 350.).astype(np.float32)
 
 
-def build(dx, seed=5, lv=((2300., 640., .7), (950., 410., .7), (340., 190., .65), (155., 80., .5))):
+def deck(F, dx, seed=61):
+    """塔下的暗雲帶：寬而扁（厚 200～1,000 m）、一段長一段短、中間有破洞，雲底大致同高（約 1,050 m），上面再疊幾片短的。直接併進 F 的最下面幾層。數值全部【提案】
+    不經過 grow()：往外鼓的圓頂會讓它變成一排圓包"""
+    m = int(3300 / dx); sh = (m,) + F.shape[1:]; ny, nx = sh[1:]; X = (np.arange(nx, dtype=np.float32) + .5) * dx - LX / 2; Y = ((np.arange(ny, dtype=np.float32) + .5) * dx - LY / 2)[:, None]; z = (np.arange(m, dtype=np.float32) * dx)[:, None, None]
+    n2 = lambda cx, cy, s: TH.noise((ny, nx), (cy / dx, cx / dx), seed + s); n3 = lambda cx, cz, s: TH.noise(sh, (cz / dx, cx * .5 / dx, cx / dx), seed + s); e = lambda x, y, a, b: np.exp(-((X - x) / a) ** 2 - ((Y - y) / b) ** 2)
+    edge = np.minimum(LX / 2 - np.abs(X), LY / 2 - np.abs(Y)); wall = 2.5 * np.clip((3400 - edge) / 1800, 0, 2); y0 = -300 + 500 * np.sin(X / 5200); band = 1.2 * np.exp(-((Y - y0) / 3900) ** 4) - .85      # 離盒子邊 1.5 km 內收掉
+    rag = 105 * n3(2100., 420., 10) + 85 * n3(850., 260., 11) + 60 * n3(340., 170., 12); G = np.full(sh, -900., np.float32)
+    # 主層：塔腳和兩段雨（AzrStorm.ush 的 AZR_STORM_RAIN）的上面一定有
+    for i, (z0, hh, c) in enumerate(((1050, 760, band + 1.15 * e(AX, AY, 11500, 4600) + .75 * e(-15600, -300, 4300, 2300) + .65 * e(15200, 300, 3600, 2100)), (1750, 330, band - .40 + .5 * e(AX, AY, 14000, 5000)))):
+        t = np.clip(c + .50 * n2(8500., 2600., 20 * i) + .34 * n2(3600., 1200., 20 * i + 1) + .22 * n2(1500., 700., 20 * i + 2) + .10 * n2(620., 420., 20 * i + 3) - wall - .9 * np.clip((-4600 - Y) / 1800, 0, 1), -1.5, 1.7); zb = z0 + (70 + 90 * i) * n2(4800., 3000., 5 + i) + 25 * n2(1300., 800., 7 + i); H = hh * np.clip(t, 0, 2) ** .7 * (1 + .16 * n2(2300., 1500., 9 + i) + .16 * n2(800., 700., 11 + i))
+        G = np.maximum(G, np.minimum(np.minimum(z - zb, (zb + H - z) * .8), t * 800.) + rag * np.clip(1.1 - .4 * t, .4, 1.3))      # 雲底那面不太受影響：t 大的地方雜訊收小
+    G[:, edge < 1000] = -900; L, n = nd.label(G > 0); s = np.bincount(L.ravel()) * dx ** 3 / 1e9; G[nd.binary_dilation((s < .9)[L] & (L > 0), iterations=2) & (G < 200)] = -300; del L      # 小碎塊不要（像保麗龍屑）
+    G = D.sdf(np.clip(G, -900, 900).astype(np.float32), dx); G[:, edge < 1000] = -900; F = F.copy(); F[:m] = np.where(G > F[:m] - 300, smax(G, F[:m], 200.), F[:m]); F[:2] = -900; return F.astype(np.float32)
+
+
+KEEP = (.75, .35, .06, .03)      # 凹處幾乎不留最細兩級：疏密由 tower_sculpt.grow 的 around 決定【提案】
+
+
+def build(dx, seed=5, lv=((2300., 640., .7), (950., 410., .7), (400., 235., .6), (185., 130., .45))):      # 最細兩級比第五版大、鼓得更凸【提案】；瘤四面都長，背光面由 AzrStorm.ush 抹平
     sh = (int(round(LZ / dx)), int(LY / dx), int(LX / dx)); F = D.sdf(D.zoom(form(), sh, (dx / 250 - .5,) * 3, (dx / 125.,) * 3), dx); lv = [l for l in lv if l[0] > 3.2 * dx]
-    F = S.clean(S.grow(F, dx, lv=lv, seed=seed, base=1050., keep=S.KEEP, ridge=True)); F[:, :2] = F[:, -2:] = -900; F[:, :, :2] = F[:, :, -2:] = -900; F[-2:] = -900
+    F = S.clean(S.grow(F, dx, lv=lv, seed=seed, base=1050., keep=KEEP, around=True)); F[:, :2] = F[:, -2:] = -900; F[:, :, :2] = F[:, :, -2:] = -900; F[-2:] = -900
     return F, S.softbase(np.arange(sh[0], dtype=np.float32)[:, None, None] * dx, 1050.) * np.ones(sh, np.float32)
 
 
@@ -80,7 +98,7 @@ def export(F, I, out, anvil=None):
 
 if __name__ == '__main__':
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); t = time.time(); draft = '--draft' in sys.argv; dx = 93.75 if draft else 46.875; anvil = sys.argv[sys.argv.index('--anvil') + 1] if '--anvil' in sys.argv else None
-    F, I = build(dx); print('雲形 %.0f 秒' % (time.time() - t), F.shape, flush=True)
+    F, I = build(dx); F = deck(F, dx); print('雲形 %.0f 秒' % (time.time() - t), F.shape, flush=True)
     if not draft: export(F, I, out, anvil); print('輸出 %.0f 秒' % (time.time() - t), flush=True)
     if anvil: F, I = add_anvil(F, I, dx, dx, anvil)
     for L in sys.argv[2:]:
