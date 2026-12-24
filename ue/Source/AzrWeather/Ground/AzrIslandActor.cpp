@@ -19,6 +19,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrIsland, Log, All);
 
@@ -179,7 +182,7 @@ bool AAzrIslandActor::RebuildIsland()
 			C->CreateMeshSection(L, V, Idx, N, UV, Col, Tg, bCreateCollision && L == 0);
 			C->SetMaterial(L, Mat);
 			C->SetMeshSectionVisible(L, false);
-			if (L == FMath::Min(1, int32(T.lods.size()) - 1)) AddShadowTile(V, Idx, Mat);
+			if (L == FMath::Min(1, int32(T.lods.size()) - 1)) AddShadowTile(V, N, Idx, FString::Printf(TEXT("SM_AzrShadow_%d_%d_%d"), int32(M.island), T.tx, T.tz));
 			S.LodErrM.Add(Lm.maxErrM);
 			Verts += size_t(NV); Tris += Lm.idx.size() / 3;
 		}
@@ -200,47 +203,69 @@ bool AAzrIslandActor::RebuildIsland()
 	return true;
 }
 
-void AAzrIslandActor::AddShadowTile(const TArray<FVector>& V, const TArray<int32>& Idx, UMaterialInterface* Mat)
+static bool GAzrSaveShadow = false;
+static int32 GAzrSavedShadow = 0;
+
+int32 AAzrIslandActor::SaveShadowTiles()
+{
+#if WITH_EDITOR
+	GAzrSaveShadow = true; GAzrSavedShadow = 0; RebuildIsland(); GAzrSaveShadow = false;
+	return GAzrSavedShadow;
+#else
+	return 0;
+#endif
+}
+
+void AAzrIslandActor::AddShadowTile(const TArray<FVector>& V, const TArray<FVector>& N, const TArray<int32>& Idx, const FString& Name)
 {
 	// ProceduralMesh 不會畫進虛擬陰影貼圖：海上只剩樹的影子，像一片碎斑（2026-12-24 分開關樹影、地形影確認）。
-	// 用一份簡化的 Nanite 網格投影子；一般靜態網格實拍也不投（原因未查到）。往下沉 8 m，免得露出來或在地表自己遮自己【提案】
-	// Nanite 只有編輯器版能在讀取時建；打包版要先存成資產，還沒做
+	// 用一份簡化的 Nanite 網格投影子；一般靜態網格實拍也不投（原因未查到）。Nanite 只有編輯器版能當場建，打包版讀先存好的資產（SaveShadowTiles）
 	double Top = -1e9; for (const FVector& P : V) Top = FMath::Max(Top, P.Z);
-	if (Top < 800.0) return;      // 整塊在水下或沉下去後低於海面：不投影子，省讀取時間
-	FMeshDescription MD; FStaticMeshAttributes At(MD); At.Register();
-	TVertexAttributesRef<FVector3f> Pos = At.GetVertexPositions();
-	MD.ReserveNewVertices(V.Num()); MD.ReserveNewTriangles(Idx.Num() / 3); MD.ReserveNewVertexInstances(Idx.Num());
-	TArray<FVertexID> Ids; Ids.Reserve(V.Num());
-	for (const FVector& P : V) { const FVertexID Id = MD.CreateVertex(); Pos[Id] = FVector3f(P) - FVector3f(0.f, 0.f, 800.f); Ids.Add(Id); }
-	const FPolygonGroupID G = MD.CreatePolygonGroup();
-	for (int32 i = 0; i + 2 < Idx.Num(); i += 3)
-	{
-		if (Idx[i] == Idx[i + 1] || Idx[i + 1] == Idx[i + 2] || Idx[i] == Idx[i + 2]) continue;
-		const FVertexInstanceID A = MD.CreateVertexInstance(Ids[Idx[i]]), B = MD.CreateVertexInstance(Ids[Idx[i + 1]]), D = MD.CreateVertexInstance(Ids[Idx[i + 2]]);
-		for (const FVertexInstanceID Q : {A, B, D}) At.GetVertexInstanceNormals()[Q] = FVector3f(0.f, 0.f, 1.f);
-		MD.CreateTriangle(G, {A, B, D});
-	}
-	UStaticMesh* SM = NewObject<UStaticMesh>(this);
-	SM->GetStaticMaterials().Add(FStaticMaterial(Mat));
-	UStaticMesh::FBuildMeshDescriptionsParams BP; BP.bBuildSimpleCollision = false; BP.bMarkPackageDirty = false;
+	if (Top < 800.0) return;      // 整塊在水下：不投影子
+	const FString Path = TEXT("/Game/AzrWeather/Ground/Shadow/") + Name;
+	UStaticMesh* SM = GAzrSaveShadow ? nullptr : LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 #if WITH_EDITOR
-	{ FMeshNaniteSettings NS = SM->GetNaniteSettings(); NS.bEnabled = true; SM->SetNaniteSettings(NS); SM->AddSourceModel(); FMeshBuildSettings& B = SM->GetSourceModel(0).BuildSettings; B.bRecomputeNormals = false; B.bRecomputeTangents = false; B.bGenerateLightmapUVs = false; }
-	BP.bFastBuild = false; BP.bCommitMeshDescription = true;
-#else
-	BP.bFastBuild = true; BP.bCommitMeshDescription = false;
+	if (!SM)
+	{
+		FMeshDescription MD; FStaticMeshAttributes At(MD); At.Register();
+		TVertexAttributesRef<FVector3f> Pos = At.GetVertexPositions();
+		MD.ReserveNewVertices(V.Num()); MD.ReserveNewTriangles(Idx.Num() / 3); MD.ReserveNewVertexInstances(Idx.Num());
+		TArray<FVertexID> Ids; Ids.Reserve(V.Num());
+		// 沿地表往裡縮 12 m 再往下 3 m：只往下沉的話，直的懸崖上會露出來，變成一條條直的暗紋【提案】
+		for (int32 i = 0; i < V.Num(); i++) { const FVertexID Id = MD.CreateVertex(); Pos[Id] = FVector3f(V[i] - N[i].GetSafeNormal() * 1200.0 - FVector(0, 0, 300)); Ids.Add(Id); }
+		const FPolygonGroupID G = MD.CreatePolygonGroup();
+		for (int32 i = 0; i + 2 < Idx.Num(); i += 3)
+		{
+			if (Idx[i] == Idx[i + 1] || Idx[i + 1] == Idx[i + 2] || Idx[i] == Idx[i + 2]) continue;
+			const FVertexInstanceID A = MD.CreateVertexInstance(Ids[Idx[i]]), B = MD.CreateVertexInstance(Ids[Idx[i + 1]]), D = MD.CreateVertexInstance(Ids[Idx[i + 2]]);
+			for (const FVertexInstanceID Q : {A, B, D}) At.GetVertexInstanceNormals()[Q] = FVector3f(0.f, 0.f, 1.f);
+			MD.CreateTriangle(G, {A, B, D});
+		}
+		UPackage* Pkg = GAzrSaveShadow ? CreatePackage(*Path) : nullptr;
+		SM = Pkg ? NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone) : NewObject<UStaticMesh>(this);
+		SM->GetStaticMaterials().Add(FStaticMaterial(UMaterial::GetDefaultMaterial(MD_Surface)));
+		FMeshNaniteSettings NS = SM->GetNaniteSettings(); NS.bEnabled = true; SM->SetNaniteSettings(NS);
+		SM->AddSourceModel(); FMeshBuildSettings& B = SM->GetSourceModel(0).BuildSettings; B.bRecomputeNormals = false; B.bRecomputeTangents = false; B.bGenerateLightmapUVs = false;
+		UStaticMesh::FBuildMeshDescriptionsParams BP; BP.bBuildSimpleCollision = false; BP.bMarkPackageDirty = false; BP.bFastBuild = false; BP.bCommitMeshDescription = true;
+		SM->BuildFromMeshDescriptions({&MD}, BP);
+		if (Pkg)
+		{
+			FSavePackageArgs SA; SA.TopLevelFlags = RF_Public | RF_Standalone;
+			const bool bOk = UPackage::SavePackage(Pkg, SM, *FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension()), SA);
+			if (bOk) GAzrSavedShadow++; else UE_LOG(LogAzrIsland, Error, TEXT("影子地形存檔失敗：%s"), *Path);
+		}
+	}
 #endif
-	SM->BuildFromMeshDescriptions({&MD}, BP);
+	if (!SM) { UE_LOG(LogAzrIsland, Warning, TEXT("缺影子地形 %s：這一塊不投影子（先跑 build_ground_content.py）"), *Path); return; }
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 	C->SetMobility(EComponentMobility::Movable);
 	C->SetupAttachment(RootComponent);
 	C->SetStaticMesh(SM);
-	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	C->SetMaterial(0, UMaterial::GetDefaultMaterial(MD_Surface));      // 藏在地表下，看不到，用最便宜的材質；主畫面那一趟不能關，關了就不投影子（實拍確認）
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);      // 藏在地表下，看不到；主畫面那一趟不能關，關了就不投影子（實拍確認）
 	C->SetCastShadow(true); C->bCastShadowAsTwoSided = true;
 	C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
 	C->RegisterComponent();
 	ShadowTiles.Add(C);
-	UE_LOG(LogAzrIsland, Log, TEXT("影子地形：%d 三角形、範圍 %s"), SM->HasValidNaniteData() ? SM->GetNumTriangles(0) : -1, *C->Bounds.ToString());
 }
 
 void AAzrIslandActor::BuildShoreTexture()

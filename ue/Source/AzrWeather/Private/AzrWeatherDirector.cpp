@@ -214,7 +214,7 @@ struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
 FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
-FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
+FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
 }  // namespace
 
 AAzrWeatherDirector::AAzrWeatherDirector()
@@ -487,6 +487,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 太陽（每格：方向會跟時間走）
 	if (SunLight)
 	{
+		static auto CVSA = IConsoleManager::Get().RegisterConsoleVariable(TEXT("azr.SunShadowAmount"), 1.f, TEXT("太陽影子的濃度")); if (const float SA = CVSA->GetFloat(); SA != SunLight->ShadowAmount) { SunLight->ShadowAmount = SA; SunLight->MarkRenderStateDirty(); }
 		double Pitch, Yaw;
 		azrw::LightRotationFromAzEl(SunState.azimuthDeg, SunState.elevationDeg, Pitch, Yaw);
 		// 方向一樣就不呼叫（時間流速 0 時不讓虛擬陰影貼圖的快取每格失效）
@@ -736,7 +737,11 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 雲底以下：合成模式 0 會把山後面的雲塗到山稜上，留下一格格黑階梯（2026-12-24 四種設定對照）→ 改用 1；進雲以後回到 0。上下各留幾百呎，不會來回跳【提案】
 		const double LowCamFt = TraceCam ? TraceCam->GetCameraLocation().Z / 30.48 : 0.0;
 		const bool bLow = RealLook(A) && TraceCam && LowCamFt < A[P::CloudBaseFt] + (bCloudLowMode ? 200.0 : -300.0);
-		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode;
+		// 日落用原本那套雲和原本的步長；白天的立體雲才用細步（跳的步數跟著改，跳的距離一樣）【提案】
+		const bool bDuskSteps = RealLook(A) && LowSun(A, SunState.elevationDeg) > 0.0005;
+		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps;
+		bCloudDuskSteps = bDuskSteps;
+		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bDuskSteps ? 2.f : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
 		if (RealLook(A) && (!bHaveCloudTraceMode || bLow != bCloudLowMode))
 		{
 			if (IConsoleVariable* ModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode"))) ModeCVar->Set(bLow ? 1 : 0, ECVF_SetByCode);
@@ -749,7 +754,15 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		{
 			static IConsoleVariable* ReprojCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"));
 			const double CamFt = TraceCam->GetCameraLocation().Z / 30.48;
-			const double In = FMath::SmoothStep(A[P::CloudBaseFt] - 2500.0, A[P::CloudBaseFt] - 1000.0, CamFt) * (1.0 - FMath::SmoothStep(A[P::CloudBaseFt] + 3000.0, A[P::CloudBaseFt] + 4800.0, CamFt));
+			double In = FMath::SmoothStep(A[P::CloudBaseFt] - 2500.0, A[P::CloudBaseFt] - 1000.0, CamFt) * (1.0 - FMath::SmoothStep(A[P::CloudBaseFt] + 3000.0, A[P::CloudBaseFt] + 4800.0, CamFt));
+			// 三朵立體雲比雲層高（塔頂約 12,000 呎）：離它們 7 km 內也算貼近，不然塔邊的天空會拖出一圈暗、一排梳紋。位置和著色器 AZR_BAKE_AT 一致（東、北、寬度 m）【提案】
+			static const FVector BakeAt[] = {{-8774.0, 5346.0, 4536.0}, {-1500.0, 3500.0, 2772.0}, {5200.0, -2200.0, 3024.0}};
+			const FVector CamM = TraceCam->GetCameraLocation() * 0.01;
+			for (const FVector& B : BakeAt)
+			{
+				const double D = FMath::Sqrt(FMath::Square(CamM.Y - WindOffsetYM - B.X) + FMath::Square(CamM.X - WindOffsetXM - B.Y)) - B.Z;
+				In = FMath::Max(In, (1.0 - FMath::SmoothStep(4000.0, 7000.0, D)) * (1.0 - FMath::SmoothStep(A[P::CloudBaseFt] + 9000.0, A[P::CloudBaseFt] + 12000.0, CamFt)) * FMath::SmoothStep(A[P::CloudBaseFt] - 2500.0, A[P::CloudBaseFt] - 1000.0, CamFt));
+			}
 			const float Km = In > 0.99 ? 100000.f : F(6.0 * FMath::Pow(20.0, In));
 			if (ReprojCVar && FMath::Abs(ReprojCVar->GetFloat() - Km) > 0.02f * Km) ReprojCVar->Set(Km, ECVF_SetByCode);
 		}
@@ -776,7 +789,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			const float DistBase = bReal ? FMath::Min(8.f, F(A[P::CloudTracingMaxKm])) : OrigDistToSampleMax >= 0.f ? OrigDistToSampleMax : (DistCVar ? DistCVar->GetFloat() : 50.f);
 			ApplyCVarAB(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"), FMath::RoundToInt(CapBase * SampleK), SampleK > 1.0001, OrigViewRayMax);
 			ApplyCVarFloatAB(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"), F(DistBase * SampleK), bReal || SampleK > 1.0001, OrigDistToSampleMax);
-			CloudComp->SetViewSampleCountScale(F(A[P::CloudViewSamples] * SampleK * RealRainK(A)));
+			CloudComp->SetViewSampleCountScale(F(A[P::CloudViewSamples] * SampleK * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0)));
 			CloudComp->SetShadowViewSampleCountScale(F(A[P::CloudShadowSamples]));
 			// 天光擷取（海面倒影）和主畫面共用 DistanceToSampleMaxCount（VolumetricCloudRendering.cpp:1782），步數要一起乘 k：
 			//   只改距離的話高空的倒影步長變粗一倍，換模式時海面倒影會跳一下（第六輪 ROG 實拍）
@@ -1064,7 +1077,7 @@ void AAzrWeatherDirector::PushMPC()
 	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
 	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
 	const double StepFullKm = DistVar ? FMath::Max(1.0, double(DistVar->GetFloat())) : 50.0;
-	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples] * RealRainK(A) * (RealLook(A) ? FMath::Min(2.0, azrw::CloudTraceSampleK(A, bCloudTraceHigh)) * (bCloudLowMode ? 0.5 : 1.0) : azrw::CloudTraceSampleK(A, bCloudTraceHigh)), CapVar ? double(CapVar->GetInt()) : 768.0));
+	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples] * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0) * (RealLook(A) ? FMath::Min(2.0, azrw::CloudTraceSampleK(A, bCloudTraceHigh)) * (bCloudLowMode ? 0.5 : 1.0) : azrw::CloudTraceSampleK(A, bCloudTraceHigh)), CapVar ? double(CapVar->GetInt()) : 768.0));
 	const double StepM = CVarAzrCloudEmissiveFix.GetValueOnGameThread() != 0 ? StepFullKm * 1000.0 / Steps : 0.0;
 	// 第七輪：網頁夜空（NightSky.ts）的輸入
 	const double NightN = A.B(P::SkyNightDome) ? azrw::WebNightAmount(SunState.elevationDeg) : 0.0;

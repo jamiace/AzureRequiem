@@ -124,7 +124,7 @@ std::vector<Ov> RealOverrides(int type) {
 // 寫實外觀不分天氣的欄位（切回網頁雲時還原成總表預設）
 const std::vector<Ov>& RealGlobals() {
   static const std::vector<Ov> g = {{P::PostWebTonemap, 0}, {P::PostWebLook, 0}, {P::PostExposureBias, -0.6}, {P::SkyDistHaze, 0}, {P::PostBloom, 0.35}, {P::SkyLightCubemapRes, 1024}, {P::OceanGrid, 0}, {P::OceanRoughness, 0.7}, {P::OceanReflection, 0.4}, {P::SkyAerialLinearFix, 0}, {P::PostSaturation, 1.2}, {P::PostContrast, 1.1},
-                                    {P::CloudShadowTracingKm, 8}, {P::CloudShadowSamples, 4}, {P::CloudViewSamples, 21}, {P::CloudTracingMaxKm, 100}};
+                                    {P::CloudShadowTracingKm, 8}, {P::CloudShadowSamples, 4}, {P::CloudViewSamples, 43}, {P::CloudTracingMaxKm, 100}};
   return g;
 }
 

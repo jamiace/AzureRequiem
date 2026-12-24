@@ -516,6 +516,16 @@ void AAzrShotRunner::PlaceFly(double T)
 	FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCycles="), Cycles);
 	const double K = Cycles > 0.0 ? 0.5 - 0.5 * FMath::Cos(2.0 * UE_DOUBLE_PI * Cycles * K0) : K0;
 	const double Yaw = FMath::DegreesToRadians(FlyArgs[4]), Dist = FlyArgs[5] * K0 * FlyArgs[2];
+	// -AzrOrbit=北ft,東ft,半徑m,起始角,轉幾度：繞著一點飛、鏡頭一直對著它（看一朵雲的每一面）；高度、秒數、俯仰照 -AzrFly
+	FString Orb; TArray<FString> OP;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AzrOrbit="), Orb, false) && Orb.ParseIntoArray(OP, TEXT(",")) == 5)
+	{
+		const double Ang = FMath::DegreesToRadians(FCString::Atod(*OP[3]) + FCString::Atod(*OP[4]) * K0), Rad = FCString::Atod(*OP[2]);
+		if (AAzrDronePawn* Pawn = FindDrone())
+			Pawn->Teleport(FCString::Atod(*OP[0]) * 0.3048 + FMath::Cos(Ang) * Rad, FCString::Atod(*OP[1]) * 0.3048 + FMath::Sin(Ang) * Rad,
+			               FMath::Lerp(FlyArgs[0], FlyArgs[1], K) * 0.3048, FMath::Fmod(FMath::RadiansToDegrees(Ang) + 180.0, 360.0), FlyArgs[3]);
+		return;
+	}
 	if (AAzrDronePawn* Pawn = FindDrone())
 		Pawn->Teleport(FlyArgs[6] * 0.3048 + FMath::Cos(Yaw) * Dist, FlyArgs[7] * 0.3048 + FMath::Sin(Yaw) * Dist,
 		               FMath::Lerp(FlyArgs[0], FlyArgs[1], K) * 0.3048, FlyArgs[4], FlyArgs[3]);
