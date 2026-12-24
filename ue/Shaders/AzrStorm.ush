@@ -21,7 +21,7 @@ float4 AzrStorm_Tex(AzrRealArt A, float3 q, float mip)
 	return float4((t.r * 255.0 - 128.0) * 5.0, t.gba);
 }
 // 雨幕（取代原本關掉的 AzrStorm_Scud，那段是低雲、不是雨）：從暗雲帶的兩段斜掛到海面。位置是盒子座標（m）：中心 x、y，半長、半寬。全部【提案】
-static const float4 AZR_STORM_RAIN[2] = {float4(-15600.0, -300.0, 2900.0, 1500.0), float4(15200.0, 300.0, 2300.0, 1400.0)};
+static const float4 AZR_STORM_RAIN[2] = {float4(-15600.0, -300.0, 2900.0, 1500.0), float4(12600.0, -1900.0, 4300.0, 1900.0)};      // 第二段在塔底正下方偏右，照參考圖 04
 static const float AZR_RAIN_TOP = 1300.0;      // 比雲底（約 1,050 m）高一點，頂端藏在雲裡
 // 把這一點沿著雨腳推回雲底的位置：越往下偏越多（雨被低層的風帶走）
 float2 AzrStorm_RainFoot(float3 q) { float h = max(AZR_RAIN_TOP - q.z, 0.0); return q.xy - float2(1.0, 0.25) * (0.75 * h + 0.00035 * h * h); }
@@ -42,7 +42,7 @@ float AzrStorm_RainExt(float3 q, Texture3D Shape, SamplerState SS)
 	float2 f = AzrStorm_RainFoot(q); float r = AzrStorm_RainSide(f); if (r <= 0.0 || q.z >= AZR_RAIN_TOP) return 0.0;
 	float k = saturate(r / 900.0), h = saturate(q.z / AZR_RAIN_TOP);
 	float n = Shape.SampleLevel(SS, float3(f / 5200.0, q.z / 30000.0 + 0.31), 0.0).g, n2 = Shape.SampleLevel(SS, float3(f / 1700.0 + 0.37, q.z / 14000.0), 0.0).g;
-	return 0.0020 * smoothstep(0.0, 1.0, k) * lerp(0.16, 1.0, h * sqrt(h)) * saturate(2.6 * (0.6 * n + 0.4 * n2) - 0.65);
+	return 0.0026 * smoothstep(0.0, 1.0, k) * lerp(0.16, 1.0, h * sqrt(h)) * saturate(1.6 * (0.7 * n + 0.3 * n2) - 0.15);
 }
 AzrCloudUEOut AzrStorm_RainMedia(AzrCloudParams P, float3 q, float3 RelCm, float3 CamCm, Texture3D Shape, SamplerState SS, bool bShadow, float3 SunDir)
 {
@@ -75,7 +75,7 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
 	float3 m = AzrCloud_WorldM(CamCm + RelCm), q = AzrStorm_Local(m); float distM = length(RelCm) * 0.01;
 	
-	float4 t = AzrStorm_Tex(A, q, 0.0); float e = t.x, ice = saturate(t.z * 1.2), s = e, cre = 0.0, soft2 = -1e4, m35 = -1e4, wid = 48.0; bool bShadow = ShadowM > 0.0;
+	float4 t = ShadowM > 0.0 ? float4(CD.x * 1000.0, 1.0, CD.y, 1.0) : AzrStorm_Tex(A, q, 0.0); float e = t.x, ice = saturate(t.z * 1.2), s = e, cre = 0.0, soft2 = -1e4, m35 = -1e4, wid = 48.0; bool bShadow = ShadowM > 0.0;
 	// 太陽的水平方位（盒子座標）：判斷這一帶朝不朝太陽，後面算光也用
 	float2 sh = normalize(float2(SunDir.y, SunDir.x) + 1e-5); float hd = radians(AZR_STORM_YAW), cs = cos(hd), sn = sin(hd); float2 lh = float2(sh.x * cs - sh.y * sn, sh.x * sn + sh.y * cs); float g1 = -1e4;
 	float up = smoothstep(500.0, 1500.0, m.z);
@@ -83,8 +83,8 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	float sol = smoothstep(-8700.0, 800.0, q.x), hard = 1.0 - ice * (1.0 - sol);
 	bool rain = CD.z > 7.5;
 	if (rain) return AzrStorm_RainMedia(P, q, RelCm, CamCm, Shape, SS, bShadow, SunDir);      // 底下的 rain 判斷不會再成立，留著不影響結果
-	// 往太陽看、離起點 900 m 以外：細小的花椰菜平均下來只是把雲面往裡收一點，直接用平均值，少三次取樣【提案】
-	if (bShadow && !rain && ShadowM > 900.0 && ice < 0.02) s = min(e, AzrStorm_Tex(A, q, 3.5).x + 400.0) - 4.0 * up;
+	// 往太陽看、離起點 450 m 以外：細小的花椰菜平均下來只是把雲面往裡收一點，直接用平均值，少三次取樣【提案】
+	if (bShadow && !rain && ShadowM > 450.0 && ice < 0.02) s = min(e, AzrStorm_Tex(A, q, 3.5).x + 400.0) - 4.0 * up;
 	else if (!rain && e > -20.0 && e < 420.0)
 	{
 		// 單獨凸出來的小球削平：離大輪廓太遠的部分收回來，塔才是連成一體的大團【提案】
@@ -136,7 +136,7 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	float west = saturate(0.5 - 0.5 * (g1 - max(e, 0.0)) / 700.0) * (1.0 - 0.7 * saturate(g2 / 700.0));
 	float low = 1.0 - smoothstep(0.08, 0.30, SunDir.z), hz = saturate(m.z / 11000.0);
 	// 真的塔是一大片亮、一大片暗：用 700 m、1.6 km、2.6 km 外擋了多少雲決定這一帶朝不朝太陽，背光面不讓零星小團單獨亮起來【提案】
-	float g3 = AzrStorm_Tex(A, q + float3(lh, 0.05) * 1500.0, 3.0).x;
+	float g3 = 0.5 * (g1 + g2);      // 1.5 km 那一點用前後兩點的平均，少讀一次（對照過，看不出差別）
 	float mass = (1.0 - ice) * low * smoothstep(-620.0, 520.0, 0.35 * max(g1, -400.0) + 0.40 * max(g3, -400.0) + 0.25 * max(g2, -400.0));
 	// 白天斜照的背光面（照片第四批 10～12：從飛機平視）：一大片柔和、偏淡紫的藍灰，溝和小團都看不到，不是一道道黑縫【提案】
 	float back = (1.0 - ice) * (1.0 - low) * (1.0 - smoothstep(0.60, 0.88, SunDir.z)) * smoothstep(-250.0, 450.0, 0.35 * max(g1, -400.0) + 0.40 * max(g3, -400.0) + 0.25 * max(g2, -400.0));
@@ -154,14 +154,14 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	{
 		float e2 = soft2 > -9e3 ? soft2 : AzrStorm_Tex(A, q, 2.0).x, c1 = m35 > -9e3 ? m35 : AzrStorm_Tex(A, q, 3.6).x, c2 = AzrStorm_Tex(A, q, 5.0).x;
 		float bump = clamp((e2 - c1) / lerp(170.0, 120.0, ice), -1.0, 1.0), big = clamp((c1 - c2) / 420.0, -1.0, 1.0);
-		float dn = AzrStorm_Tex(A, q - float3(0.0, 0.0, 700.0), 2.0).x, open = saturate(0.5 - dn / 700.0);      // 底下是空的 → 海面反上來的光
+		float open = t.w;      // 烤好的「看得到多少海」，少讀一次；底下是空的 → 海面反上來的光
 		float noon = smoothstep(0.45, 0.80, SunDir.z);      // 頭頂的光：小疙瘩的明暗收淡、大團的明暗留著，亮面收一點，不然像石膏【提案】
 		float k = clamp(0.76 + lerp(0.54, 0.16, noon) * bump + lerp(0.42, 0.62, noon) * big + 0.30 * (west - 0.5) + 0.22 * (open - 0.5), 0.34, 1.55); k = lerp(k, 0.94 + 0.10 * bump + 0.16 * big, 0.85 * back);
 		float3 tint = lerp(float3(0.96, 0.98, 1.03), float3(1.14, 1.04, 0.92), saturate(0.5 + 0.5 * bump + 0.4 * (open - 0.5))); tint = lerp(tint, float3(1.00, 0.98, 1.05), 0.85 * back);
 		O.Emissive = 0.0; amb *= lerp(lerp(clamp(0.92 + 0.42 * bump + 0.46 * big + 0.20 * (open - 0.5), 0.50, 1.50), 0.98 + 0.12 * bump + 0.18 * big, 0.80 * mass), k, day) * lerp(float3(1.0, 1.0, 1.0), tint, day);
 		O.AlbedoRGB *= lerp(1.0, 0.74, noon * (1.0 - ice)) * lerp(1.0, lerp(clamp(0.93 + 0.10 * bump + 0.08 * big, 0.78, 1.0), clamp(0.84 + 0.42 * bump + 0.26 * big, 0.50, 1.0), ice), day);
 		// 鐵砧底面：頭上壓著一公里多的冰晶，透下來的光是柔的灰，只有薄的邊緣才亮；不然整片白得像一塊布【提案】
-		float ov = ice * saturate(max(AzrStorm_Tex(A, q + float3(0.0, 0.0, 1100.0), 2.0).x / 420.0 + 0.25, AzrStorm_Tex(A, q + float3(0.0, 0.0, 450.0), 1.0).x / 240.0));
+		float ov = ice * day < 0.01 ? 0.0 : ice * saturate(max(AzrStorm_Tex(A, q + float3(0.0, 0.0, 1100.0), 2.0).x / 420.0 + 0.25, AzrStorm_Tex(A, q + float3(0.0, 0.0, 450.0), 1.0).x / 240.0));
 		O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.24, 0.26, 0.30) * lerp(0.70, 1.30, saturate(0.5 + 0.5 * bump + 0.3 * big)), ov * day); amb *= lerp(1.0, 1.05, ov * day);
 	}
 	if (!rain) { O.AlbedoRGB *= lerp(1.0, 0.70, ice * day); amb *= lerp(1.0, 0.86, ice * day); }      // 白天的鐵砧不要整片爆白，留住起伏的明暗【提案】
