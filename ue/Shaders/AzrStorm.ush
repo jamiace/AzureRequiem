@@ -72,12 +72,13 @@ AzrCloudUEOut AzrStorm_RainMedia(AzrCloudParams P, float3 q, float3 RelCm, float
 	return O;
 }
 // 逆光金邊：0～1。視線朝太陽（mu 大）、而且從這一點往太陽只隔一點點雲時才有；往裡兩、三百公尺就沒了。sl＝太陽方向（盒子座標）
-float AzrStorm_Rim(AzrRealArt A, float3 q, float3 sl, float mu)
+float2 AzrStorm_Rim(AzrRealArt A, float3 q, float3 sl, float mu)
 {
-	float k = smoothstep(0.25, 0.90, mu); if (k <= 0.0) return 0.0;      // 順光、側光（離太陽 75 度以上）完全沒有，也不取樣
+	float glow = 0.0;
+	float k = smoothstep(0.25, 0.90, mu); if (k <= 0.0) return float2(0.0, 0.0);      // 順光、側光（離太陽 75 度以上）完全沒有，也不取樣
 	float a = AzrStorm_Tex(A, q + sl * 110.0, 0.0).x, b = AzrStorm_Tex(A, q + sl * 380.0, 1.0).x;      // 用細的層：mass 的三次取樣一格四、五百公尺，薄邊會被當成厚雲
-	float r = k * exp(-max(a, 0.0) / 80.0 - max(b, 0.0) / 160.0); if (r < 0.02) return 0.0;
-	return r * exp(-max(AzrStorm_Tex(A, q + sl * 900.0, 2.0).x, 0.0) / 110.0 - max(AzrStorm_Tex(A, q + sl * 2200.0, 3.0).x, 0.0) / 150.0);      // 更遠還有雲擋著就不算邊：少了這兩次，整面背光的瘤都會浮出金線
+	float r = k * exp(-max(a, 0.0) / 80.0 - max(b, 0.0) / 160.0), w = k * exp(-max(a, 0.0) / 130.0 - max(b, 0.0) / 240.0); if (w < 0.03) return float2(0.0, 0.0);
+	float fr = exp(-max(AzrStorm_Tex(A, q + sl * 900.0, 2.0).x, 0.0) / 110.0 - max(AzrStorm_Tex(A, q + sl * 2200.0, 3.0).x, 0.0) / 150.0); glow = w * lerp(0.10, 1.0, fr); return float2(r * fr, glow);      // 更遠還有雲擋著就不算邊：少了這兩次，整面背光的瘤都會浮出金線
 }
 AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float3 CD, float NightHazeK)
 {
@@ -151,13 +152,14 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	// 白天斜照的背光面（照片第四批 10～12：從飛機平視）：一大片柔和、偏淡紫的藍灰，溝和小團都看不到，不是一道道黑縫【提案】
 	float back = (1.0 - ice) * (1.0 - low) * (1.0 - smoothstep(0.60, 0.88, SunDir.z)) * smoothstep(-250.0, 450.0, 0.35 * max(g1, -400.0) + 0.40 * max(g3, -400.0) + 0.25 * max(g2, -400.0));
 	// 逆光金邊以前出不來：上面三次取樣又粗又遠，薄邊往太陽 700 m 外常常還是雲（或格子平均成半滿），mass 就把直射光壓到 3%～30%【提案】
-	float rimK = (1.0 - ice) * (1.0 - smoothstep(0.25, 0.55, SunDir.z)), rim = rimK > 0.01 ? rimK * AzrStorm_Rim(A, q, float3(lh * sqrt(saturate(1.0 - SunDir.z * SunDir.z)), SunDir.z), dot(normalize(RelCm), SunDir)) : 0.0;
+	float rimK = (1.0 - ice) * (1.0 - smoothstep(0.25, 0.55, SunDir.z)), rim = 0.0, glow = 0.0; if (rimK > 0.01) { float2 rg = rimK * AzrStorm_Rim(A, q, float3(lh * sqrt(saturate(1.0 - SunDir.z * SunDir.z)), SunDir.z), dot(normalize(RelCm), SunDir)); rim = rg.x; glow = rg.y; }
+	float shd = saturate(mass + back);      // 太陽 5～17 度之間 mass 和 back 各只有一半，暗面就沒抹平、露出一粒粒；抹平看兩者的和【提案】
 	west *= 1.0 - 0.62 * mass;
 	// 白天的暗面是淡灰藍；太陽低的時候深處是藍紫，海面和西邊的霞光從底下、側面照進來，不會黑掉
-	float3 amb = lum * lerp(float3(2.60, 2.98, 3.42) * (0.60 + 0.40 * sk) + float3(0.5, 0.6, 0.6) * t.w, float3(1.12, 1.16, 2.05) * (0.50 + 0.50 * sk) + float3(1.15, 0.72, 1.05) * t.w + float3(3.4, 1.25, 1.00) * west, low) / (2.0 * AZR_PI) * lerp(1.0, 0.7, in1);
+	float3 amb = lum * lerp(float3(2.60, 2.98, 3.42) * (0.60 + 0.40 * sk) + float3(0.5, 0.6, 0.6) * t.w, float3(1.12, 1.16, 2.05) * (0.50 + 0.50 * sk) + float3(1.15, 0.72, 1.05) * t.w + float3(3.4, 1.25, 1.00) * west, low * low) / (2.0 * AZR_PI) * lerp(1.0, 0.7, in1);
 	// 力量來自明暗：底部沉在自己的影子裡，往上才亮起來
 	float hv = smoothstep(900.0, 7500.0, m.z); amb *= lerp(1.0, rain ? 0.8 : lerp(0.58, 1.02, hv) * lerp(0.82, 1.10, west), low);
-	amb *= lerp(lerp(1.14, 1.0, max(mass, back)), lerp(0.72, 1.0, max(mass, back)), saturate(cre / 70.0));      // 溝裡暗、團頂亮；暗面裡對比收小，化成一整片
+	amb *= lerp(lerp(1.14, 1.0, shd), lerp(0.72, 1.0, shd), saturate(cre / 70.0));      // 溝裡暗、團頂亮；暗面裡對比收小，化成一整片
 	// 白天：暗面不是一片灰藍。朝外凸的團吃到海面和天邊的光、凹進去的沉下去；朝南、朝外的那側比較亮；鐵砧底下的乳房狀雲要看得出一顆一顆【提案】
 	float day = 1.0 - low; O.AO = 0.0;
 	if (!rain)
@@ -166,9 +168,9 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 		float bump = clamp((e2 - c1) / lerp(170.0, 120.0, ice), -1.0, 1.0), big = clamp((c1 - c2) / 420.0, -1.0, 1.0);
 		float open = t.w;      // 烤好的「看得到多少海」，少讀一次；底下是空的 → 海面反上來的光
 		float noon = smoothstep(0.45, 0.80, SunDir.z);      // 頭頂的光：小疙瘩的明暗收淡、大團的明暗留著，亮面收一點，不然像石膏【提案】
-		float k = clamp(0.76 + lerp(0.54, 0.16, noon) * bump + lerp(0.42, 0.62, noon) * big + 0.30 * (west - 0.5) + 0.22 * (open - 0.5), 0.34, 1.55); k = lerp(k, 0.94 + 0.10 * bump + 0.16 * big, 0.85 * back);
-		float3 tint = lerp(float3(0.96, 0.98, 1.03), float3(1.14, 1.04, 0.92), saturate(0.5 + 0.5 * bump + 0.4 * (open - 0.5))); tint = lerp(tint, float3(1.08, 0.96, 0.98), 0.85 * back);      // 用 r21 實拍校正過的小樣量：原本的背光面在引擎裡是偏青的鋼藍（91, 119, 156），導演的客機影片是灰藍紫（105～111, 105～122, 129～144）。這裡只調雲自己的顏色；遠近變藍交給空氣（SkyRealAerialHigh），不重複染【提案】
-		O.Emissive = 0.0; amb *= lerp(lerp(clamp(0.92 + 0.42 * bump + 0.46 * big + 0.20 * (open - 0.5), 0.50, 1.50), 0.98 + 0.12 * bump + 0.18 * big, 0.80 * mass), k, day) * lerp(float3(1.0, 1.0, 1.0), tint, day);
+		float k = clamp(0.76 + lerp(0.54, 0.16, noon) * bump + lerp(0.42, 0.62, noon) * big + 0.30 * (west - 0.5) + 0.22 * (open - 0.5), 0.34, 1.55); k = lerp(k, 0.94 + 0.10 * bump + 0.16 * big, 0.85 * shd);
+		float3 tint = lerp(float3(0.96, 0.98, 1.03), float3(1.14, 1.04, 0.92), saturate(0.5 + 0.5 * bump + 0.4 * (open - 0.5))); tint = lerp(tint, float3(1.08, 0.96, 0.98), 0.85 * shd);      // 用 r21 實拍校正過的小樣量：原本的背光面在引擎裡是偏青的鋼藍（91, 119, 156），導演的客機影片是灰藍紫（105～111, 105～122, 129～144）。這裡只調雲自己的顏色；遠近變藍交給空氣（SkyRealAerialHigh），不重複染【提案】
+		O.Emissive = 0.0; amb *= lerp(lerp(clamp(0.92 + 0.42 * bump + 0.46 * big + 0.20 * (open - 0.5), 0.50, 1.50), 0.98 + 0.12 * bump + 0.18 * big, 0.80 * shd), k, day) * lerp(float3(1.0, 1.0, 1.0), tint, day);
 		O.AlbedoRGB *= lerp(1.0, 0.74, noon * (1.0 - ice)) * lerp(1.0, lerp(clamp(0.93 + 0.10 * bump + 0.08 * big, 0.78, 1.0), clamp(0.84 + 0.42 * bump + 0.26 * big, 0.50, 1.0), ice), day);
 		// 鐵砧底面：頭上壓著一公里多的冰晶，透下來的光是柔的灰，只有薄的邊緣才亮；不然整片白得像一塊布【提案】
 		float ov = ice * day < 0.01 ? 0.0 : ice * saturate(max(AzrStorm_Tex(A, q + float3(0.0, 0.0, 1100.0), 2.0).x / 420.0 + 0.25, AzrStorm_Tex(A, q + float3(0.0, 0.0, 450.0), 1.0).x / 240.0));
@@ -180,12 +182,14 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	amb *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.62, 0.66, 0.72), float3(0.50, 0.64, 0.74), low), deckK);
 	// 逆光金邊：反照率最多到 1，不夠亮 → 補一份朝鏡頭散射的陽光。SunGround 是水平面照度，除以仰角換回正對太陽【提案】
 	amb += P.SunGround / max(SunDir.z, 0.09) * lerp(float3(0.100, 0.092, 0.084), float3(0.108, 0.056, 0.046), low) * (rim * (1.0 - 0.55 * deckK));
+	// 逆光時團邊透出來的柔光：比金邊寬、淡，往太陽兩三百公尺內薄的地方才有，團和團才分得開。沿用金邊那四次取樣，不多讀貼圖【提案】
+	amb += P.SunGround / max(SunDir.z, 0.09) * lerp(float3(0.080, 0.070, 0.054), float3(0.034, 0.015, 0.016), low * low) * (glow * (1.0 - 0.7 * deckK));
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	// 斜照的陽光：越高越金、越低越玫瑰紅，亮面留得住顏色
 	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.50, 0.42), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.03, smoothstep(0.05, 0.62, mass) * (1.0 - rim)), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
 	// 白天的背光面：往太陽只取 2 點，漏過來的直射光一個像素有、隔壁沒有，就是一層細砂（量過：細砂幾乎全部來自直射）。這一帶本來就照不到太陽，收掉；少的亮度補在天光裡【提案】
-	float bk = smoothstep(0.35, 0.90, back); O.AlbedoRGB *= lerp(1.0, 0.12, bk);
+	float bk = smoothstep(0.35, 0.90, shd) * (1.0 - low * low) * (1.0 - rim); O.AlbedoRGB *= lerp(1.0, 0.12, bk);
 	O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.76, 0.82), float3(0.34, 0.40, 0.48), low), deckK);      // 暗雲帶吃到的直射光也收：不然斜照時整條變成亮白的一片【提案】
 	O.AlbedoRGB = lerp(O.AlbedoRGB, lerp(float3(0.86, 0.83, 0.80), float3(0.76, 0.43, 0.40), low) * (P.AerialExtra > 0.5 ? AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra).T : float3(1.0, 1.0, 1.0)), rim * (1.0 - 0.55 * deckK));      // 金邊的顏色；往裡變暗交給引擎的透光率
 	// 太陽下山以後：高處的鐵砧還照得到最後的紅光（柔的玫瑰色，不是螢光紅）；塔身靠餘暉和夜空的光，和旁邊的小雲同一套，不會變成黑剪影【提案】
