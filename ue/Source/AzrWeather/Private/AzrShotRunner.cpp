@@ -575,6 +575,15 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		{
 			FString Msg;
 			if (!Dir->ApplyPresetByName(FlyPreset, true, Msg)) UE_LOG(LogAzrShots, Warning, TEXT("%s"), *Msg);
+			FString FSet; TArray<FString> FP;      // -AzrFlySet=名稱=值,名稱=值：錄影時改總表參數
+			if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlySet="), FSet, false) && FSet.ParseIntoArray(FP, TEXT(",")) > 0)
+				for (const FString& One : FP)
+				{
+					FString Kk, Vv;
+					const int I = One.Split(TEXT("="), &Kk, &Vv) ? azrw::FindParam(TCHAR_TO_UTF8(*Kk)) : -1;
+					if (I >= 0) Dir->SetParam(static_cast<azrw::P>(I), FCString::Atod(*Vv));
+					else UE_LOG(LogAzrShots, Warning, TEXT("AzrFlySet 不認得：%s"), *One);
+				}
 			Dir->SetParam(azrw::P::TimeRate, 0.0);
 			Dir->SetParam(azrw::P::TimeHour, 13.0);
 			Dir->SetCloudClock(0.0, false);

@@ -711,6 +711,9 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (paint && !hero) { float hk = smoothstep(4000.0, 7500.0, CamCm.z * 0.01); hk = max(hk, 1.0 - smoothstep(0.10, 0.35, SunDir.z)); O.Extinction *= 1.0 - smoothstep(lerp(17000.0, 60000.0, hk), lerp(24000.0, 105000.0, hk), distM); }      // 最遠那幾條被壓扁、抹開的雲直接不要
 	// 貼近鏡頭的雲化開：看得到前面幾百公尺的層次，也不會每一步就全不透明（那就是雲裡的細顆粒）
 	O.Extinction *= lerp(0.06, 1.0, smoothstep(0.0, max(A.NearM, 1.0) * (paint ? lerp(0.28, 1.6, smoothstep(900.0, 300.0, abs(CamCm.z * 0.01 - P.BaseFt * AZR_FT - 400.0))) : 1.0), distM));
+#if defined(SHADER_SHADOW_PS)
+	O.Extinction = min(O.Extinction, 0.008 * max(SunDir.z, 0.1));      // 雲影圖每一步跨兩、三百公尺以上：不限制的話，一步踩到雲就全黑，太陽一動地上整塊一格一跳（2026-12-24）【提案】
+#endif
 	if (O.Extinction <= 0.0 || bShadow) return O;
 	float fix = AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction);
 	// 天光（網頁天光表，照高度）：表面最亮、往內變暗；雲底看得到的天空少，改吃海面反光

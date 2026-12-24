@@ -235,6 +235,8 @@
   X(CloudRealKitLit, CloudReal, Float, FW|FP, 0, 2, 0.9, 0.01, "亮面亮度", "倍", "【提案】") \
   X(CloudRealKitWarm, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "日落時從縫裡透過來的暖光", "倍", "【提案】") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
+  X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.056, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \
+  X(SkyDuskOzone, CloudReal, Float, FW|FP, 0, 0.02, 0.0054, 0.0001, "日落的臭氧", "1/km", "【提案】寫實外觀的日落才用；多＝高處偏紫，少＝高處偏藍綠") \
   X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
   X(SkyRealHorizon, CloudReal, Float, FW|FP, 0, 3, 1.8, 0.05, "地平線從米白改成淡藍白", "倍", "【提案】寫實外觀的白天才用；0＝不改") \
   X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \
@@ -263,6 +265,10 @@
   /* ---------------- 天氣 ---------------- */ \
   X(WeatherType,     Weather, Enum,  0, 0, 5, 0, 1,          "天氣", "", "網頁 clear／cloudy／storm（＋黃昏是時刻、不是天氣）；陰、雷雨、霧是新的") \
   X(WeatherTransitionSec, Weather, Float, 0, 0, 1800, 120, 1, "天氣轉換時間", "秒", "晴天樣貌換場 MOOD_BLEND 120 秒（網頁換天氣 30 秒）") \
+  X(WeatherSkyAuto,  Weather, Bool,  FP, 0, 1, 0, 1,         "天空自動換", "開關", "【提案】1＝早上、白天、黃昏、夜晚各挑一套（AzrSkyTable.h），0＝不換（原本的天空）。只在寫實外觀的晴天作用") \
+  X(WeatherSkyPick,  Weather, Int,   FP, 0, 999, 0, 1,       "指定天空（編號）", "", "【提案】AzrSkyTable.h 的編號，一直用這一套；0＝不指定") \
+  X(WeatherSkySeed,  Weather, Int,   FP, 0, 9999, 0, 1,      "天空的種子", "", "【提案】同一個種子、同一天＝同樣的天空") \
+  X(WeatherSkyBlendMin, Weather, Float, FP, 0.5, 120, 6, 0.5, "天空過渡時間", "遊戲分鐘", "【提案】時間流速快時也至少 120 現實秒") \
   X(WeatherRain,     Weather, Float, FW|FP, 0, 1, 0, 0.01,   "雨量", "0～1", "【提案】雨的特效之後做（Niagara），目前只傳參數") \
   X(WeatherLightning,Weather, Float, FW|FP, 0, 60, 0, 0.1,   "閃電頻率", "次/分", "【提案】之後做") \
   /* ---------------- 海面 ---------------- */ \

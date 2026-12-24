@@ -63,6 +63,9 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	if (!rain && s <= 0.0) return O;
 	float d0 = saturate(s / (lerp(48.0, 300.0, ice) + distM * 0.0012));
 	if (!rain) O.Extinction = lerp(0.045 * d0 * d0, 0.0065 * d0 * (0.3 + 0.7 * d0), ice);
+#if defined(SHADER_SHADOW_PS)
+	O.Extinction = min(O.Extinction, 0.008 * max(SunDir.z, 0.1));      // 雲影圖每一步跨兩、三百公尺以上：不限制的話，一步踩到雲就全黑，太陽一動地上整塊一格一跳（2026-12-24）【提案】
+#endif
 	if (bShadow) return O;
 	float fix = AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction);
 	float3 skyE = AzrCloud_SkyERow(P, m.z); float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
