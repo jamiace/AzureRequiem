@@ -32,6 +32,12 @@ def textures(R=None):
         if K.shape[0] == 1: break
         K = K.reshape(K.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
     np.save(CACHE + "/m.npy", np.concatenate(o).view("u4").ravel())
+    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; o = []      # 第二張分布圖
+    while True:
+        o.append(np.round(B * 65535).astype("u2").ravel())
+        if B.shape[0] == 1: break
+        B = B.reshape(B.shape[0] // 2, 2, -1, 2).mean((1, 3))
+    o = np.concatenate(o); np.save(CACHE + "/b.npy", np.append(o, np.zeros(len(o) % 2, "u2")).view("u4"))
     for n, f, t in (("s", "T_AzrRealShape", 128), ("d", "T_AzrRealDetail", 64)):
         a = np.asarray(Image.open(f"/tmp/realtex/{f}_Atlas.png").convert("RGBA"), "f4"); c = a.shape[1] // t; V = np.stack([a[z // c * t:z // c * t + t, z % c * t:z % c * t + t] for z in range(t)]); o = []
         while True:
@@ -58,7 +64,7 @@ def _work(a):
     k = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); U = sp.BufferUsage
     b = lambda v: dev.create_buffer(element_count=v.size // (2 if v is px else 1), struct_size=8 if v is px else 4, usage=U.shader_resource, data=np.ascontiguousarray(v))
     n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source); f = lambda x: b(np.load(f"{CACHE}/{x}.npy"))
-    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
+    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
 
 
 def _tool():
