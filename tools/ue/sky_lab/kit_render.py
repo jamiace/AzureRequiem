@@ -11,7 +11,7 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(HERE + "/../../.."); CACHE = os.environ.get("AZR_KIT_CACHE", "/tmp/kit_render_tex")
 OUTD = "/mnt/project-files/Azure_Requiem/ue_cloud_out"; Image.MAX_IMAGE_PIXELS = None
 KIT = dict(ACov=.62, ABaseM=1500, AThickM=650, AKm=64, ADir=20, AOffE=0, AOffN=0, ARag=1, BCov=.25, BBaseM=3800, BThickM=260, BKm=60, BDir=50, BOffE=0, BOffN=0, BMix=0, CAmt=.6, CBaseM=8200, CKm=90, CDir=60, COffE=0, COffN=0, UCov=0, UBaseM=900,
-           UThickM=1600, UKm=64, UDir=0, UOffE=0, UOffN=0, Dens=.03, Shade=1, Lit=.9, Warm=1)
+           UThickM=1600, UKm=64, UDir=0, UOffE=0, UOffN=0, Dens=.03, Shade=1, Lit=.9, Warm=1, FogTopM=620)
 import re
 CLEAR = dict(CloudRealSky=1, SkyRealMie=.0015, SkyRealAerial=.6, PostExposureBias=-.47, PostContrast=1.22, SunCloudLight=4., PostManualEV=12.743)      # 晴天預設（preset clear）蓋掉的總表預設
 DAY = [[.15, .47, .77], .046]      # 太陽 18° 以上用（對認可的白天 05 實拍逐點回歸，2026-12-25）
@@ -59,9 +59,9 @@ def textures(R=None):
 
 def _shader():
     d = tempfile.mkdtemp()
-    for f in ("AzrSkyKit.ush", "AzrCloud.ush"):
+    for f in ("AzrSkyKit.ush", "AzrCloud.ush", "AzrValleyFog.ush"):
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read().replace("/Project/AzrWeather/", "")
-        open(f"{d}/{f}", "w", encoding="utf-8").write(s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ") if "Kit" in f else s)
+        open(f"{d}/{f}", "w", encoding="utf-8").write(s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ") if "Kit" in f or "Fog" in f else s)
     s = open(HERE + "/kit_render.slang", encoding="utf-8").read(); u = open(f"{d}/AzrSkyKit.ush", encoding="utf-8").read()
     names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", re.sub(r"//.*", "", u), re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float", "").split(",") if n.strip()]
     s = s.replace("//KITSET", "".join(f"K.{n} = E[{32 + i}];" for i, n in enumerate(names)))
@@ -69,12 +69,16 @@ def _shader():
 
 
 def _work(a):
-    d, E, sun, px = a; import slangpy as sp
+    d, E, sun, px, far = a; import slangpy as sp
     dev = sp.create_device(type=sp.DeviceType.cpu); s = dev.create_slang_session(sp.SlangCompilerOptions({"include_paths": [d], "defines": {"EXTK": "1.0"}})); m = s.load_module(d + "/r.slang")
     k = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); U = sp.BufferUsage
     b = lambda v: dev.create_buffer(element_count=v.size // (2 if v is px else 1), struct_size=8 if v is px else 4, usage=U.shader_resource, data=np.ascontiguousarray(v))
     n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source); f = lambda x: b(np.load(f"{CACHE}/{x}.npy"))
-    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexH=f("h"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
+    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexH=f("h"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Far=b(far), TexG=b(_gnd()), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
+
+
+def _gnd():
+    p = os.environ.get("AZR_FOG_GND", OUTD + "/山谷雲霧/T_AzrFogGround.png"); return np.array(Image.open(p).convert("RGBA")).view("u4").ravel() if os.path.exists(p) else np.zeros(1024 * 1024, "u4")
 
 
 def _tool():
@@ -158,8 +162,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if night is None and sel < (-11 if p.get("SkyNightLate", 0) > .5 else -8): night = _night_inputs(sel, maz, mel, p); E[109] = 1 / 45000      # NightHazeK
     if night: E[100:103] = night["amb"]; E[103:106] = night["moon"]; E[106:109] = night["dir"]
     sun = np.concatenate([s.sun_trans(z) * s.E * np.array(c["DirectionalLight"]["CloudScatteredLuminanceScale"]) for z in range(16)]).astype("f4")
-    px = np.stack([np.radians(az), np.radians(el)], -1).reshape(-1, 2).astype("f4"); n = 4; order = np.arange(len(px))
-    with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i]) for i in range(n)], chunksize=1)
+    px = np.stack([np.radians(az), np.radians(el)], -1).reshape(-1, 2).astype("f4"); n = 4; order = np.arange(len(px)); far = np.full(len(px), 1e9, "f4") if shot.get("far_m") is None else np.asarray(shot["far_m"], "f4").ravel()      # far_m：地形擋住的距離（m），一個像素一個
+    with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i], far[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
     gd **= 1 - dayk      # 白天的倍率（DAY）是在引擎的曝光下對的，不能再乘一次，不然雲全黑
@@ -184,7 +188,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
         if r > 0: F[r] = F[r - 1]
     if night and "n" in night:
         from ue_sky import post
-        im = np.uint8(np.clip(post(np.maximum(F / NIGHT_LUM, 1e-5), s.p["PostProcess"]), 0, 1) * 255 + .5); return (im, dict(F=F, T=T, dist=dist, ra=ra, el=el)) if parts else im
+        im = np.uint8(np.clip(post(np.maximum(F / NIGHT_LUM, 1e-5), s.p["PostProcess"]), 0, 1) * 255 + .5); return (im, dict(F=F, L=L, T=T, s=s, dist=dist, ra=ra, el=el)) if parts else im
     im = np.uint8(np.clip(s.display(np.maximum(F, 1e-4)), 0, 1) * 255 + .5); return (im, dict(F=F, Le=O[..., 0, :3], Ls=O[..., 1, :3], al=al, at=at, L=L, T=T, B=B, dist=dist, s=s, ra=ra, el=el)) if parts else im
 
 

@@ -263,6 +263,8 @@
   X(CloudRealKitCity, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "夜晚：城市燈光照亮雲底和低空", "倍", "【提案】0＝沒有") \
   X(CloudRealKitCityE, CloudReal, Float, FW|FP, -200, 200, 0, 0.1, "城市的位置：東", "km", "【提案】") \
   X(CloudRealKitCityN, CloudReal, Float, FW|FP, -200, 200, 0, 0.1, "城市的位置：北", "km", "【提案】") \
+  X(CloudRealKitFog, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "山谷雲霧：半山腰一層薄雲，迎坡往上爬", "倍", "【提案】0＝沒有；只在參考島附近") \
+  X(CloudRealKitFogTopM, CloudReal, Float, FW|FP, 300, 1600, 620, 10, "山谷雲霧的上緣高度", "m", "【提案】620 約 2,000 ft") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
   X(SkyDuskMieMin, CloudReal, Float, FW|FP, 0, 0.1, 0.05, 0.001, "日出日落的水氣下限", "1/km", "【提案】0.05＝原樣；調低＝乾淨、透明的清晨與餘暉（海平線不會變暗變濁）") \
   X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.058, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \
