@@ -1,5 +1,5 @@
 {
- "note": "r18 給導演看的圖：機位、時間、參數【提案】",
+ "note": "山谷雲霧（12-25）：說明見 README_山谷雲霧.md。先確認 T_AzrFogGround 已匯入、C++ 已重編。每張再拍一次 CloudRealKitFog＝0 當對照",
  "shots": [
   {
    "name": "fog_dawn",
