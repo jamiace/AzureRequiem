@@ -12,28 +12,30 @@ N, KM = 2048, 56.; PX = N / KM
 X, Y = np.meshgrid(np.arange(N, dtype=np.float32), np.arange(N, dtype=np.float32))
 
 
-def layer(seed, bandw, stretch, cover, tear, rip):
-    sp = lambda k, lo, hi, sl=2., ax=1.: spec(N, seed + k, lo, hi, sl, ax, km=KM)
+def layer(seed, bandw, stretch, cover, tear, veil):
+    """三種東西混在一起（r29 實拍和照片 20 並排後重做）：連著的薄幕打底、帶子一側邊緣亮而清楚另一側散開、裡面是細紋；只有少數地方碎成小片。
+    整片用同一種絮粒會一塊塊一樣碎、一樣軟，像棉花。"""
+    sp = lambda k, lo, hi, sl=2., ax=1.: spec(N, seed + k, lo, hi, sl, ax, km=KM); blur = lambda F, r: nd.gaussian_filter(F, r * PX, mode='wrap')
     wx, wy = sp(1, 1.5, 12, 2.4), sp(2, 1.5, 14, 2.4)
-    band = samp(sp(3, bandw * .45, bandw * 4.5, 1.9, stretch), X + 1.2 * PX * wx, Y + .55 * PX * wy)      # 寬帶：幾公里寬、彎、寬窄不一
-    big = sp(4, 5, 30, 2.6)
-    # 橫過帶子的細碎波紋：波長和方向到處在變，一區有、一區沒有
+    band = samp(sp(3, bandw * .45, bandw * 4.5, 1.9, stretch), X + 1.2 * PX * wx, Y + .55 * PX * wy); big = sp(4, 5, 30, 2.6)
     qx, qy = X + .4 * PX * sp(6, 4, 14, 2.8), Y + .4 * PX * sp(7, 4, 14, 2.8)
-    g = samp(sp(5, .09, 1.5, 1.5, 1.3).T, qx, qy)
-    c = samp(sp(8, .07, 3.0, 1.5), qx, qy)      # 不分方向的絮粒
-    lump = sp(9, .7, 5, 1.7, 1.4); z = ss(-1.0, 1.0, sp(10, 2, 14, 2.2)); fine = (rip * z * g + (1.15 - .7 * z) * c) / 1.0
-    d = band + .55 * big + .38 * lump + tear * fine - cover
-    body = np.log1p(np.exp(2.0 * d)) / 2.0      # 往外慢慢變薄，不是切出來的邊
-    T = body * np.exp(.40 * fine + .22 * lump - .15) + .30 * nd.gaussian_filter(body, 1.0 * PX, mode='wrap') * np.exp(.25 * lump)      # 底下墊一層連著的淡幕，絮粒才不會各自飄著
-    return T
+    rip = samp(sp(5, .08, 1.8, 1.7, 1.3).T, qx, qy); fib = samp(sp(11, .07, 3.5, 1.8, 2.2), qx, qy); c = samp(sp(8, .07, 2.6, 1.7), qx, qy)      # 橫紋、順著帶子的細纖維、碎絮
+    z = ss(-.8, .8, sp(10, 3, 16, 2.4)); br = ss(.6, 1.6, sp(12, 3, 16, 2.4)); fine = (.6 * z * rip + (.9 - .5 * z) * fib + .55 * c) * (1 - br) + 1.15 * c * br
+    lump = sp(9, 1.2, 8, 2.0, 2.0); d = band + .55 * big + .25 * lump - cover
+    g = np.roll(blur(band, .5), -2, 0) - np.roll(blur(band, .5), 2, 0); side = ss(-.6, .6, g / g.std())      # 1＝清楚的那一側
+    e = d + (tear * (1 + .5 * br)) * fine; soft = np.log1p(np.exp(1.7 * e)) / 1.7; crisp = ss(-.15, .8, e) * (.55 + .5 * np.maximum(e, 0))
+    rim = side * ss(-.15, .7, e) * np.exp(-np.maximum(e - .5, 0) * 1.3)      # 亮邊
+    T = (soft * (1 - side) + crisp * side) * np.exp(.30 * fine + .12 * lump - .1) * (1 - .25 * br) + .55 * rim * np.exp(.35 * fine)
+    v = blur(np.log1p(np.exp(1.6 * (d + 1.0))) / 1.6, .8) * ss(-1.2, .8, sp(13, 5, 26, 2.6))
+    return T + veil * v * np.exp(.18 * fine + .2 * lump)
 
 
 def finish(T, k, cap):
     T = np.maximum(T * k - .012, 0); T = cap * (1 - np.exp(-T / cap)); T *= ss(0, .015, T); return (1 - np.exp(-T)).astype(np.float32)
 
 
-def main(): return finish(layer(2100, 3.2, 5.5, .0, .36, .8), .15, .55)
-def second(): return finish(layer(2200, 5.0, 2.2, 1.0, .45, .9), .17, .5)
+def main(): return finish(layer(2100, 3.2, 5.5, .25, .34, .30), .15, .55)
+def second(): return finish(layer(2200, 5.0, 3.0, 1.1, .42, .16), .17, .5)
 
 
 if __name__ == '__main__':
