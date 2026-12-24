@@ -1,4 +1,4 @@
-"""AzrSkyKit.ush 的 U 層（AzrKit_UT）原文編成 C++，和 hi_preview.top 逐點比，各種樣子各 20,000 點。用法：python uttest.py <R.npy> <A.npy>（在暫存資料夾執行）"""
+"""AzrSkyKit.ush 的 U 層（AzrKit_UT）原文編成 C++，和 hi_preview.top 逐點比，各種樣子各 20,000 點。UTuft 開的時候改看第二張圖，不在這裡比，用 ../../sky_lab/kit_render.py 直接跑著色器。用法：python uttest.py <R.npy> <A.npy>（在暫存資料夾執行）"""
 import os,re,subprocess,numpy as np,sys; U=os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))));sys.path.insert(0,U+'/tools/ue/cumulus_field'); import hi_preview as H
 s=open(U+'/ue/Shaders/AzrSkyKit.ush',encoding='utf-8').read(); g=lambda n: s[(i:=s.index(n)):s.index('\n}\n',i)+3]
 one=lambda n:[l for l in s.split('\n') if l.startswith(n)][0]+'\n'
@@ -21,7 +21,7 @@ R,Rs=H.pack(np.load(sys.argv[1]));A,As=H.pack(np.load(sys.argv[2]))
 with open('mm','wb') as f: np.array([R.size],np.int64).tofile(f);Rs.tofile(f);R.tofile(f);A.tofile(f)
 r=np.random.default_rng(2);n=20000;Q=np.c_[r.uniform(-6e4,6e4,(n,2)),r.uniform(1e3,6e4,n)].astype(np.float32);Q.tofile('qq')
 subprocess.check_call(['g++','-std=c++17','-O2','-w','-I'+U+'/tools/ue','t.cpp','-o','t'])
-for name,c,th,km,d,tf in (('小積雲',.84,2000,26,90,0),('雲海',.97,5200,100,90,0),('雲海＋小雲塔',.985,5200,100,90,1),('散布＋小雲塔',.93,2600,42,90,1),('散布',.88,3000,60,90,0),('緩雲海',1.,2600,160,325,0)):
+for name,c,th,km,d,tf in (('小積雲',.84,2000,26,90,0),('雲海',.97,5200,100,90,0),('散布',.88,3000,60,90,0),('緩雲海',1.,2600,160,325,0)):
     subprocess.check_call(['./t']+[str(x) for x in (c,th,km,d,tf)]);o=np.fromfile('oo',np.float32)
     P=np.array([1,c,1000,th,km,d,45,130.2,1,66,2000,150,90,.10,.17,1,.6,.15,0,1.22,3.4,0,tf,16.,1150.,.5],float);b=np.array([H.top(R,Rs,A,As,P,*map(float,q))[2] for q in Q]);m=b>0
     print(name,'有雲 %.1f%% 有無一致 %.3f%% 厚度差超過 1 m 的點 %d 個、最大 %.3f m'%(m.mean()*100,(m==(o>0)).mean()*100,(abs(o-b)[m]>1).sum(),abs(o-b)[m].max()))

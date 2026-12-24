@@ -33,12 +33,12 @@ def textures(R=None):
         if K.shape[0] == 1: break
         K = K.reshape(K.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
     np.save(CACHE + "/m.npy", np.concatenate(o).view("u4").ravel())
-    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; o = []      # 第二張分布圖
+    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; G = np.load(os.environ.get("AZR_KIT_BU", OUTD + "/散布積雲群與雲海/第五版_雲堆/G_第五版_4096.npy")).astype("f4") / 65535.; B = np.stack([B, G], -1); o = []      # 第二張分布圖
     while True:
-        o.append(np.round(B * 65535).astype("u2").ravel())
+        o.append(np.round(B * 65535).astype("u2").reshape(-1, 2))
         if B.shape[0] == 1: break
-        B = B.reshape(B.shape[0] // 2, 2, -1, 2).mean((1, 3))
-    o = np.concatenate(o); np.save(CACHE + "/b.npy", np.append(o, np.zeros(len(o) % 2, "u2")).view("u4"))
+        B = B.reshape(B.shape[0] // 2, 2, -1, 2, 2).mean((1, 3))
+    np.save(CACHE + "/b.npy", np.ascontiguousarray(np.concatenate(o)).view("u4").ravel())
     for n, f, t in (("s", "T_AzrRealShape", 128), ("d", "T_AzrRealDetail", 64)):
         a = np.asarray(Image.open(f"/tmp/realtex/{f}_Atlas.png").convert("RGBA"), "f4"); c = a.shape[1] // t; V = np.stack([a[z // c * t:z // c * t + t, z % c * t:z % c * t + t] for z in range(t)]); o = []
         while True:
@@ -101,6 +101,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
     a, e = np.radians(saz), np.radians(sel); E = np.zeros(112, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 200); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
+    if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、CloudShadowSamples，看實拍的大塊明暗要開
     night = shot.get("night")      # 夜裡：dict(amb=環境光, moon=月光, dir=指向月亮（東、北、上）)
     if night: E[100:103] = night["amb"]; E[103:106] = night["moon"]; E[106:109] = night["dir"]
     sun = np.concatenate([s.sun_trans(z) * s.E * np.array(c["DirectionalLight"]["CloudScatteredLuminanceScale"]) for z in range(16)]).astype("f4")
