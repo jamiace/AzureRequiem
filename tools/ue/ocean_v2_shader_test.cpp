@@ -59,10 +59,10 @@ static Cfg Base() {
 static float3 Wpo(const Cfg& c, double xM, double yM, float T) {
   return AzrOceanV2_WPO(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), float3(0, 0, 0), T, c.W, c.Gain, c.Sh, c.Mi, c.Box, 1e7f);
 }
-static AzrV2Out Surf(const Cfg& c, double xM, double yM, float T, float3 camRel = float3(0, 0, -30000)) {
+static AzrV2Out Surf(const Cfg& c, double xM, double yM, float T, float3 camRel = float3(0, 0, -30000), float sunElev = 30.f) {
   return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
                             c.W, c.Gain, c.Fm, c.Sh, c.Mi, c.Box, float3(0.0001f, 0.0002f, 0.0003f), float3(0.00004f, 0.0001f, 0.0003f), float3(0.004f, 0.0009f, 0.001f), float3(0.0033f, 0.0016f, 0.0011f),
-                            float4(-0.5f, 0.3f, 0.5f, 30.f), float3(60000, 60000, 60000));
+                            float4(-0.5f, 0.3f, 0.5f, sunElev), float3(60000, 60000, 60000));
 }
 
 int main() {
@@ -154,13 +154,20 @@ int main() {
     }
     std::printf("  離岸 50 m 深藍比例 %.2f、100 m %.2f、400 m %.2f、800 m %.2f（單調 %d）\n", d50, d100, d400, d800, int(mono));
     check(d50 == 0 && d100 < 1e-4f && d400 > 0.3f && d400 < 0.8f && d800 == 1 && mono, "離岸 100 m 內碧綠、往外漸漸轉藍、700 m 外深藍（單調）");
-    const AzrV2Out o50 = Surf(c, 50, 0, T), o900 = Surf(c, 900, 0, T);
+    // r14l 起太陽仰角 10～50° 時，影子補光把一部分散射移到吸收（散射＋吸收總量不變）；水色比對用正午（60°），30° 另驗總量
+    const AzrV2Out o50 = Surf(c, 50, 0, T, float3(0, 0, -30000), 60.f), o900 = Surf(c, 900, 0, T, float3(0, 0, -30000), 60.f);
+    {
+      const AzrV2Out a = Surf(c, 900, 0, T, float3(0, 0, -30000), 30.f);
+      const float sumN = o900.Scat.x + o900.Abs.x, sumA = a.Scat.x + a.Abs.x;
+      std::printf("  影子補光（30°）：散射 %.2f 倍、散射＋吸收 正午 %.6f／30° %.6f\n", a.Scat.z / o900.Scat.z, sumN, sumA);
+      check(a.Scat.z < 0.9f * o900.Scat.z && std::fabs(sumA - sumN) < 1e-6f, "下午影子補光：散射移到吸收，總量不變");
+    }
     // r13b 起散射乘上浪面明暗（只改濃淡、不換色）：比色相（各通道比例）與吸收，濃淡倍數要在合理範圍
-    // r14h 白天海色定案：散射再乘 (1, 1.22, 0.93)，預期的色相跟著換
-    const float ex = 0.00004f / 0.93f, ey = 0.0001f * 1.22f / 0.93f;
-    const float lift900 = o900.Scat.z / 0.0003f;
-    std::printf("  外海散射濃淡倍數 %.3f、色相 x %.2e y %.2e\n", lift900, o900.Scat.x / lift900 - ex, o900.Scat.y / lift900 - ey);
-    check(lift900 > 0.3f && lift900 < 3.0f && std::fabs(o900.Scat.x / lift900 - ex) < 1e-8f && std::fabs(o900.Scat.y / lift900 - ey) < 1e-8f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組（散射只差濃淡）");
+    // r14 起白天（太陽仰角 ≥ 30°，這裡 30°）水色另乘 (1, 1.22, 0.93)：新大氣的天光偏藍，補回定案漸層（AzrOceanV2.ush「只有白天」那一行）
+    const float tY = 1.22f, tZ = 0.93f;
+    const float lift900 = o900.Scat.z / (0.0003f * tZ);
+    std::printf("  外海散射濃淡倍數 %.3f、色相 x %.2e y %.2e\n", lift900, o900.Scat.x / lift900 - 0.00004f, o900.Scat.y / lift900 - 0.0001f * tY);
+    check(lift900 > 0.3f && lift900 < 3.0f && std::fabs(o900.Scat.x / lift900 - 0.00004f) < 1e-8f && std::fabs(o900.Scat.y / lift900 - 0.0001f * tY) < 1e-8f && std::fabs(o900.Abs.x - 0.0033f) < 1e-7f, "外海的散射／吸收＝深藍那一組（散射只差濃淡與白天色調）");
     check(o50.Scat.y > 0.0002f * 1.0f && std::fabs(o50.Abs.x - 0.004f) < 1e-7f, "岸邊的散射／吸收＝碧綠那一組（碎浪帶再混濁一點）");
     // 淺水沒有長浪：水深 0.5 m（X＝10）第 0 層幾乎是 0
     Cfg c2 = c; c2.Sh.x = 0; c2.Gain.y = 0;
