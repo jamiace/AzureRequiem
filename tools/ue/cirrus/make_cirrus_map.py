@@ -5,7 +5,7 @@
   值＝從正下方往上看的不透明度 B；換回光學厚度 τ＝−ln(1−B)，每公尺消光＝τ ÷ 雲厚。
   用法：python make_cirrus_map.py <輸出資料夾> [--n 4096] [--seed 77] [--cover 0.75] [--ref 參考18.jpg 參考02.jpg]"""
 import sys, os, time, argparse
-import numpy as np
+import numpy as np, numba as nb
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cirrus_core import *
@@ -41,12 +41,42 @@ def combine(f, cut=.75, big=2.2, w=.45, m=.45, fi=.40, tu=.1, soft=(.15, .7), ga
     return (sat * (1 - np.exp(-np.maximum(t - .012, 0) / sat))).astype(np.float32)      # 空白的地方是真的 0
 
 
+@nb.njit(fastmath=True)
+def _strand(Q,x0,y0,cu,su,hook,tau,vc,conv,L,R,s,w0,w1,amp,wob,ph):
+    """一條絲：從頭部朝旁邊捲出來，慢慢轉回順風，再往尾巴的中線收攏"""
+    n=Q.shape[0]; x=x0; y=y0; t=0.
+    while t<L*1.15:
+        f=t/L; w=(w0+(w1-w0)*min(1.,f*1.6))*R*s; w=max(w,.8); dt=.5*w/s/R
+        th=hook*np.exp(-t/tau)+wob*np.sin(1.7*t+ph); u_=np.cos(th); v_=np.sin(th)-conv*(y-vc)*min(1.,t/tau*.5)
+        x+=u_*dt; y+=v_*dt; t+=dt
+        g=amp*min(1.,t/.35)*np.exp(-3.4*f)*max(0.,min(1.,(1.15-f)/.4))
+        X=n//2+(x*cu-y*su)*R*s; Y=n//2+(x*su+y*cu)*R*s; m=int(2.6*w)+1; i0=int(np.floor(X)); j0=int(np.floor(Y)); k=.5/(w*w)
+        for j in range(j0-m,j0+m+2):
+            for i in range(i0-m,i0+m+2): Q[j%n,i%n]+=g*dt*R*s/w*np.exp(-((i-X)**2+(j-Y)**2)*k)
+def tufts(n,seed,km=KM,num=44,hook=1.0,size=1.0,tail=1.0,strands=48,warp=.55):
+    """零星捲起來的小團（參考圖 18 右邊）：每團幾十條絲，從圓鈍的頭往旁邊捲出來、慢慢轉回順風、收成尖尾；裡面半空。回傳光學厚度的形狀（約 0～1.3）"""
+    r=np.random.default_rng(seed+50); s=n/km; O=np.zeros((n,n),np.float32); c=r.uniform(0,km,(10,2)); base=.30*spec(n,seed+20,7,40,2.6)*.85
+    for i in range(num):
+        q=c[r.integers(10)]+r.normal(size=2)*(5.,3.5) if r.random()<.75 else r.uniform(0,km,2); q%=km
+        R=size*float(np.clip(.75*np.exp(.6*r.normal()),.38,2.2)); amp=r.uniform(.35,1.); an=float(base[int(q[1]*s)%n,int(q[0]*s)%n])+.18*r.normal(); sg=r.choice([-1.,1.])
+        hk=sg*r.uniform(1.0,3.0)*hook; tau=r.uniform(.45,.95); vc=sg*r.uniform(-.9,.2); cv=r.uniform(.04,.26); LL=r.uniform(2.2,6.)*tail; p1,p2=r.uniform(0,6.28,2); D=max(12.,R*4+R*LL*1.4)
+        m=int(min(2*D*s,n)); I=np.zeros((m,m),np.float32); ox,oy=m//2,m//2
+        K=int(strands*np.clip(R,.5,1.6))
+        for j in range(K):
+            v=r.uniform(-1,1); v=np.sign(v)*abs(v)**.8; e=np.sqrt(max(0.,1-v*v)); sm=np.sin(2.3*v+p1)
+            _strand(I,-.55*e+.18*sm+.22*r.normal()*e,v*.75+.05*r.normal(),np.cos(an),np.sin(an),hk*(1+.25*sm)+.22*r.normal(),tau*(1+.3*np.sin(3.1*v+p2))+.05*r.normal(),vc,cv,LL*np.exp(.55*r.normal())*(.55+.45*e),R,s,.03*np.exp(.4*r.normal()),.11,r.uniform(.3,1.)*np.exp(.5*r.normal()),.10,p2+v)
+        I=I*.95+.40*nd.gaussian_filter(I,.16*R*s); I*=amp/np.percentile(I[I>I.max()*.02],96)
+        y=(np.arange(m)-oy+int(q[1]*s))%n; x=(np.arange(m)-ox+int(q[0]*s))%n; O[np.ix_(y,x)]=np.sqrt(O[np.ix_(y,x)]**2+I**2)
+    k=n/2048.; X,Y=backmap(*[(warp*(a+b)*k).astype(np.float32) for a,b in zip(flow(n,seed+52,1.,.5,4,2.4),flow(n,seed+53,.12,.15,.6,1.9))],7.,12); O=samp(O,X,Y)
+    return 1.3*(1-np.exp(-O/1.3))*np.exp(.22*spec(n,seed+51,.12,2.,1.6))
+
+
 thick = lambda T: (45 + 80 * np.clip(T / .4, 0, 1)).astype(np.float32)      # 半厚（m）：太厚的話斜看會把細絲抹掉
 
 
 if __name__ == '__main__':
-    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--n', type=int, default=4096); p.add_argument('--seed', type=int, default=77); p.add_argument('--cover', type=float, default=.75); p.add_argument('--ref', nargs=2); p.add_argument('--turn', type=float, default=.85); p.add_argument('--set', default='', help='改 combine 的參數，例如 w=.5,soft=.7'); a = p.parse_args()
-    os.makedirs(a.out, exist_ok=True); t = time.time(); f = fields(a.n, a.seed, turn=a.turn); T = combine(f, **{'cut': a.cover, **eval('dict(%s)' % a.set)}); H = np.zeros_like(T); B = 1 - np.exp(-T)
+    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--n', type=int, default=4096); p.add_argument('--seed', type=int, default=77); p.add_argument('--cover', type=float, default=.75); p.add_argument('--ref', nargs=2); p.add_argument('--turn', type=float, default=.55); p.add_argument('--tuft', type=float, default=.36, help='捲起來的小團有多濃，0＝不要'); p.add_argument('--set', default='', help='改 combine 的參數，例如 w=.5,soft=.7'); a = p.parse_args()
+    os.makedirs(a.out, exist_ok=True); t = time.time(); f = fields(a.n, a.seed, turn=a.turn); T = combine(f, **{'cut': a.cover, **eval('dict(%s)' % a.set)}); T += a.tuft * tufts(a.n, a.seed) * np.exp(-2.5 * T) if a.tuft else 0; T[T < .004] = 0; H = np.zeros_like(T); B = 1 - np.exp(-T)
     np.save(os.path.join(a.out, 'cirrus_B_s%d.npy' % a.seed), B.astype(np.float32)); print('分布圖 %.0f 秒；空白 %.0f%%、最大 %.2f；無縫差（邊／內）%.4f／%.4f' % (time.time() - t, 100 * (B <= 0).mean(), B.max(), abs(B[:, 0] - B[:, -1]).mean(), abs(B[:, 1] - B[:, 0]).mean()), flush=True)
     Image.fromarray((np.clip(B / .55, 0, 1) * 255).astype(np.uint8)).resize((1024, 1024), 1).save(os.path.join(a.out, '俯視_s%d.jpg' % a.seed), quality=90)
     if a.ref:
