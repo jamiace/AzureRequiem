@@ -47,6 +47,8 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	}
 	if (!rain && e > -20.0 && e < 420.0)
 	{
+		// 單獨凸出來的小球削平：離大輪廓太遠的部分收回來，塔才是連成一體的大團【提案】
+		s = min(s, AzrStorm_Tex(A, q, 3.5).x * 1.0 + lerp(105.0, 900.0, ice));
 		// 一格 47 m，再小的花椰菜在這裡補；冰晶用拉長的絲
 		float4 b = Shape.SampleLevel(SS, q.yzx / 2300.0, max(0.0, log2(distM / 22000.0 + 1e-3)));
 		// 花椰菜的第二、三層：大團上再長小團、團和團之間有深溝，不是一顆顆光滑的球【提案】
@@ -68,14 +70,18 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	float g1 = AzrStorm_Tex(A, q + float3(lh, 0.05) * 700.0, 2.0).x, g2 = AzrStorm_Tex(A, q + float3(lh, 0.05) * 2600.0, 3.0).x;
 	float west = saturate(0.5 - 0.5 * (g1 - max(e, 0.0)) / 700.0) * (1.0 - 0.7 * saturate(g2 / 700.0));
 	float low = 1.0 - smoothstep(0.08, 0.30, SunDir.z), hz = saturate(m.z / 11000.0);
+	// 真的塔是一大片亮、一大片暗：用 700 m、1.6 km、2.6 km 外擋了多少雲決定這一帶朝不朝太陽，背光面不讓零星小團單獨亮起來【提案】
+	float g3 = AzrStorm_Tex(A, q + float3(lh, 0.05) * 1500.0, 3.0).x;
+	float mass = (1.0 - ice) * low * smoothstep(-330.0, 230.0, 0.35 * max(g1, -400.0) + 0.40 * max(g3, -400.0) + 0.25 * max(g2, -400.0));
+	west *= 1.0 - 0.62 * mass;
 	// 白天的暗面是淡灰藍；太陽低的時候深處是藍紫，海面和西邊的霞光從底下、側面照進來，不會黑掉
 	float3 amb = lum * lerp(float3(3.1, 2.75, 2.45) * (0.55 + 0.45 * sk) + float3(0.5, 0.6, 0.6) * t.w, float3(0.98, 0.92, 1.95) * (0.30 + 0.70 * sk) + float3(1.15, 0.72, 1.05) * t.w + float3(3.4, 1.25, 1.00) * west, low) / (2.0 * AZR_PI) * lerp(1.0, 0.7, in1);
 	// 力量來自明暗：底部沉在自己的影子裡，往上才亮起來
 	float hv = smoothstep(900.0, 7500.0, m.z); amb *= lerp(1.0, rain ? 0.8 : lerp(0.26, 0.86, hv) * lerp(0.62, 1.08, west), low);
-	amb *= lerp(1.20, 0.66, saturate(cre / 130.0));      // 溝裡暗、團頂亮
+	amb *= lerp(1.20, lerp(0.66, 0.92, mass), saturate(cre / 130.0));      // 溝裡暗、團頂亮；暗面裡對比收小，化成一整片
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	// 斜照的陽光：越高越金、越低越玫瑰紅，亮面留得住顏色
-	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.52, 0.38), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
+	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.52, 0.38), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.10, mass), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
 	return O;
 }

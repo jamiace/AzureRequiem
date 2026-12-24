@@ -515,14 +515,14 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		{
 			LastLowSun = LowQ;
 			const FLinearColor C0 = A.B(P::SunWebColor) ? Lin(azrw::WebSunColor()) : FLinearColor::White;
-			const FLinearColor C1(C0.R * F(1.0 - 0.45 * LowQ), C0.G * F(1.0 + 1.0 * LowQ), C0.B * F(1.0 + 1.9 * LowQ));
+			const FLinearColor C1(C0.R * F(1.0 - 0.45 * LowQ), C0.G * F(1.0 + 0.62 * LowQ), C0.B * F(1.0 + 1.9 * LowQ));
 			const float M = FMath::Max3(C1.R, C1.G, C1.B);
 			SunLight->SetLightColor(C1 * (1.f / M));
 			SunLight->SetIntensity(F(A[P::SunIntensity] * A[P::SunWeatherScale] / (A.B(P::SunWebColor) ? azrw::WebSunColorLuminance() : 1.0)) * M);
 			// 地面的日光收紅（島不再整片暗紅），雲吃到的日光另外染暖、壓一點亮度（高處的卷雲是橘的，不是過曝的黃白）
 			{
 				const float K = F(A[P::SunCloudLight] / SunKSafe(A) * (1.0 - 0.45 * LowQ));
-				SunLight->CloudScatteredLuminanceScale = FLinearColor(K, K * F(1.0 - 0.38 * LowQ), K * F(1.0 - 0.5 * LowQ), 1.f);
+				SunLight->CloudScatteredLuminanceScale = FLinearColor(K, K * F(1.0 - 0.26 * LowQ), K * F(1.0 - 0.5 * LowQ), 1.f);
 				SunLight->MarkRenderStateDirty();
 			}
 			// 傍晚空氣裡的水氣多一點：太陽那邊的地平線有一大片暖光
@@ -762,6 +762,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (RealLook(A) && (!bHaveCloudTraceMode || bLow != bCloudLowMode))
 		{
 			if (IConsoleVariable* ModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode"))) ModeCVar->Set(bLow ? 1 : 0, ECVF_SetByCode);
+			// 在雲底下飛：雲都在島後面，雙邊取樣（4）山稜才不會漏出一排天空的亮點；在上空雲會疊在島前面，4 會鋸齒，照舊用 2（2026-12-24 對照）【提案】
+			if (IConsoleVariable* UpCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.UpsamplingMode"))) UpCVar->Set(bLow ? 4 : 2, ECVF_SetByCode);
 		}
 		bCloudLowMode = bLow;
 		bCloudTraceHigh = bHigh;
