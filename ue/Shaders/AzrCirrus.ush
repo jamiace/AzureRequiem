@@ -33,6 +33,36 @@ float AzrCirrus_Ext(Texture2D Map, SamplerState MapS, Texture3D Shape, SamplerSt
 	return e;
 }
 
+// ---- 一組高空雲（T_AzrHigh，tools/ue/cirrus/make_high_set.py；每種天空兩層，數值在 high_table.json）----
+//   R 羽毛卷雲、G 薄幕、B 細波紋、A 濃片長帶，值＝從正下方往上看的不透明度。
+struct AzrHighLayer { float Kind, Amt, Veil, BaseM, Km, DirDeg, OffE, OffN; };      // Kind 0～3；Veil＝同一層再墊多少薄幕
+static const float AZR_HIGH_SLAB_M = 500.0;      // 一層的厚度（只是取樣範圍，濃度上下一樣）
+
+// 這一點的不透明度（0～1）。m、cam＝世界座標（m，x 東 y 北 z 上），wind＝飄移（m），distM＝離鏡頭多遠。不在這一層裡回傳 0。
+//   取「視線穿過薄片的那一點」，不會變成直立的簾子；斜看時沿視線前後取 3 點平均，遠處不閃、不出現階梯。
+float AzrHigh_Op(Texture2D Map, SamplerState S, AzrHighLayer L, float3 m, float3 cam, float2 wind, float distM)
+{
+	if (L.Amt <= 0.0 || m.z <= L.BaseM || m.z >= L.BaseM + AZR_HIGH_SLAB_M) return 0.0;
+	float dh = L.BaseM + 0.5 * AZR_HIGH_SLAB_M - cam.z, dz = m.z - cam.z; float2 d = m.xy - cam.xy;
+	if (abs(dh) > AZR_HIGH_SLAB_M && abs(dz) > 50.0) d *= clamp(dh / dz, 0.3, 3.0);
+	float g = length(d), foot = min(0.0011 * g * g / max(abs(dh), 300.0), 0.12 * g), l = max(log2(max(distM * 0.0009 / (L.Km * 1000.0 / 4096.0), 1e-3)), 0.0), op = 0.0, sn, cs;
+	float2 e = d / max(g, 1.0); sincos(radians(L.DirDeg), sn, cs);
+	float4 k = float4(L.Kind < 0.5 ? 1.0 : 0.0, abs(L.Kind - 1.0) < 0.5 ? 1.0 : 0.0, abs(L.Kind - 2.0) < 0.5 ? 1.0 : 0.0, L.Kind > 2.5 ? 1.0 : 0.0); k.y += L.Veil;
+	for (int i = -1; i <= 1; i++)
+	{
+		float2 q = cam.xy + d + e * (foot * 0.7 * float(i)) - wind - float2(L.OffE, L.OffN) * 1000.0;
+		op += dot(Map.SampleLevel(S, float2(q.x * sn + q.y * cs, q.x * cs - q.y * sn) / (L.Km * 1000.0) + 0.5, l), k);
+	}
+	return min(op / 3.0, 0.98) * (1.0 - smoothstep(70000.0, 150000.0, g));
+}
+// 不透明度換消光（1/m）。viewZ＝視線方向的 z（正規化）。穿過整層剛好等於圖上的濃淡，斜看只略濃一點：
+//   照實際路徑長度算，海平線附近會一片死白。原本 id 3 的 pow(x,1.5) 會把薄幕壓到幾乎看不見，這組雲不要用。
+float AzrHigh_Ext(float op, float amt, float viewZ)
+{
+	float z = max(abs(viewZ), 0.05);
+	return -log(1.0 - min(op, 0.98)) * amt * pow(1.0 / z, 0.35) * z / AZR_HIGH_SLAB_M;
+}
+
 // 鐵砧冰晶：貼圖 R 換成的距離 e（m）直接代表濃度，不再另外往內挖。0＝沒雲、300＝最濃。回傳消光（1/m）
 //   舊的寫法多減 60＋90＋150 m 的拉長雜訊，薄紗會被整片挖掉，只剩一排粗細相同的手指。
 float AzrAnvil_Ext(float e)
