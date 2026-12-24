@@ -1,0 +1,189 @@
+{
+ "shots": [
+  {
+   "name": "sea20k_old",
+   "pos_ft": [
+    -40250,
+    10790,
+    20000
+   ],
+   "yaw": 240,
+   "pitch": -10,
+   "time": 16.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitCAmt": 1.0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitARag": 1.4,
+    "CloudShadowTracingKm": 3,
+    "CloudShadowSamples": 2,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitShade": 5.4,
+    "CloudRealKitDens": 0.016,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitCDir": 250.05
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "sea20k_air",
+   "pos_ft": [
+    -40250,
+    10790,
+    20000
+   ],
+   "yaw": 240,
+   "pitch": -10,
+   "time": 16.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitCAmt": 1.0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitARag": 1.4,
+    "CloudShadowTracingKm": 3,
+    "CloudShadowSamples": 2,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitShade": 5.4,
+    "CloudRealKitDens": 0.016,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitCDir": 250.05,
+    "SkyRealAerialHigh": 1.15,
+    "SkyRealHorizon": 3,
+    "PostExposureBias": -0.67
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "sea14k_air",
+   "pos_ft": [
+    -40250,
+    10790,
+    14000
+   ],
+   "yaw": 250,
+   "pitch": -8,
+   "time": 16.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitCAmt": 1.0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitARag": 1.4,
+    "CloudShadowTracingKm": 3,
+    "CloudShadowSamples": 2,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitShade": 5.4,
+    "CloudRealKitDens": 0.016,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitCDir": 250.05,
+    "SkyRealAerialHigh": 1.15,
+    "SkyRealHorizon": 3,
+    "PostExposureBias": -0.67
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "sea30k_air",
+   "pos_ft": [
+    -40250,
+    10790,
+    30000
+   ],
+   "yaw": 250,
+   "pitch": -15,
+   "time": 16.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitCAmt": 1.0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitARag": 1.4,
+    "CloudShadowTracingKm": 3,
+    "CloudShadowSamples": 2,
+    "CloudRealKitUBaseM": 900,
+    "CloudRealKitUCov": 1.0,
+    "CloudRealKitUThickM": 5000,
+    "CloudRealKitUKm": 64,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitShade": 5.4,
+    "CloudRealKitDens": 0.016,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitCDir": 250.05,
+    "SkyRealAerialHigh": 1.15,
+    "SkyRealHorizon": 3,
+    "PostExposureBias": -0.67
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  }
+ ]
+}
