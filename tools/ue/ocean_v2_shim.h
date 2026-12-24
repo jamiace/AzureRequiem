@@ -83,3 +83,15 @@ inline float2& operator-=(float2& a, float2 b) { a.x -= b.x; a.y -= b.y; return 
 inline float3& operator*=(float3& a, float3 b) { a.x *= b.x; a.y *= b.y; a.z *= b.z; return a; }
 inline float4 Texture2DSampleLevel(const Texture2D& t, SamplerState s, float2 uv, float l) { return t.SampleLevel(s, uv, l); }
 inline float4 Texture2DSample(const Texture2D& t, SamplerState s, float2 uv) { return t.SampleLevel(s, uv, 0); }
+// r14l：AzrOceanV2.ush 讀引擎的 View 常數（日光方向／顏色、天光球諧、天光顏色）與 PI、refract。測試裡日光、天光顏色預設 0（只驗水色那一段）
+#ifndef PI
+#define PI 3.1415926535897932f
+#endif
+inline float3 max(float3 a, float b) { return max(a, float3(b, b, b)); }
+inline float dot(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+inline float3 refract(float3 i, float3 n, float eta) {
+  const float c = dot(n, i), k = 1.f - eta * eta * (1.f - c * c);
+  return k < 0.f ? float3(0, 0, 0) : i * eta - n * (eta * c + std::sqrt(k));
+}
+struct AzrTestView { float3 DirectionalLightDirection = float3(0, 0, -1); float4 DirectionalLightColor; float4 SkyIrradianceEnvironmentMap[7]; float4 SkyLightColor; };
+static AzrTestView View;
