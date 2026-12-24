@@ -71,6 +71,8 @@
   X(SkyAerialMode,   Atmos, Enum,  FP, 0, 2, 2, 1,         "雲的大氣透視做法", "", "網頁：雲吃整份大氣透視（clouds.frag applyAerialPerspective，不乘 aerialGain），場景只吃 aerial×0.85（VolumetricSky.ts:644、1887；晴 0.238）。UE 的 AerialPerspectiveViewDistanceScale 整個畫面共用：0＝第三輪（雲與場景都 aerial×0.85，雲的大氣透視比網頁少）；1＝模式 A（全畫面 1：雲＝網頁，場景比網頁濃，材質無法扣回）；2＝模式 B【提案】（全畫面 aerial×0.85＝場景照網頁，雲材質自己補上 s·d→d 那一段，見 AzrCloud.ush AzrCloud_UE_AerialSeg；材質接不上大氣透視節點時等於 0）") \
   X(SkyDistHaze,     Atmos, Bool,  0, 0, 1, 1, 1,           "遠景薄霧（場景）", "開關", "網頁 DIST_HAZE（VolumetricSky.ts:57–82，第 45.28 版）：k 11.4×haze/0.4、最多 37.5%、飽和度 ×1.9、亮度往天空抬 45%，顏色＝同方位地平線上 2° 的天空色；只畫在海面與島（不畫雲）。UE 做法見 ue/Shaders/AzrHaze.ush（光學厚度用平面大氣解析積分、天空色用 UE 大氣的天空亮度節點，近似見該檔）") \
   X(SkyNightDome,    Atmos, Bool,  0, 0, 1, 1, 1,           "網頁夜空", "開關", "第七輪：網頁 NightSky.ts renderNightSky（夜空漸層、星星、銀河照片、月盤與月暈）照網頁的方式蓋在天空上：天空＝mix(UE 物理天空, 夜空, 夜晚程度)，夜晚程度＝1 − ease((sin 太陽仰角＋0.15)/0.49)（太陽 19.8° 以下開始）。UE 做法：鏡頭外 20,000 km 的夜空球（Is Sky 材質 M_AzrNightSky，ue/Shaders/AzrNight.ush），夜晚程度 0 時隱藏（白天和第六輪相同）；關＝UE 物理天空（夜晚幾乎全黑）") \
+  X(SkyHorizonCumulus, Atmos, Float, FW|FM|FP, 0, 1, 0, 0.01, "海平線遠方積雲", "0～1", "【提案】0＝關；45 km 以外的一整排積雲畫在天空球上（AzrHorizon.ush、T_AzrHorizon），太陽一動受光跟著變") \
+  X(SkyHorizonHaze,  Atmos, Float, FW|FM|FP, 0, 5, 1, 0.05,  "遠方積雲的霧", "倍", "【提案】1＝平常；2～3＝底部整個化進貼海的霧（照片 25、28）") \
   X(SkyNightStars,   Atmos, Float, FW, 0, 1, 1, 0.01,       "星星清晰度", "0～1", "網頁 uNightClarity.x（WorldView.ts:2277）：晴 1、多雲 0.24、雨 0；× 暮光 smoothstep(太陽 −3°～−8°)。陰 0、雷雨 0、霧 0.24 是【提案】（網頁沒有這三種天氣）") \
   X(SkyNightGalaxy,  Atmos, Float, FW, 0, 1, 1, 0.01,       "銀河清晰度", "0～1", "網頁 uNightClarity.y：晴 1、多雲 0、雨 0；× 暮光 smoothstep(太陽 −12°～−18°)。陰、雷雨、霧 0 是【提案】") \
   X(SkyHazeMode,     Atmos, Enum,  0, 0, 1, 0, 1,          "takram 薄霧的做法", "", "網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。第五輪 ROG 實拍：1 讀不到雲的距離，會把海面遠處的霧蓋在雲上、在地平線切出橫線 → 預設 0；高空的淡褐線改由網頁的密度門檻（WebHazeCutoff）解決") \
@@ -241,6 +243,8 @@
   X(CloudRealKitSplitKm, CloudReal, Float, FW|FP, -200, 200, -10.2, 0.1, "明暗分界的位置（太陽右方）", "km", "【提案】每 44 km 重複") \
   X(CloudRealKitBeam, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "日落的一道寬斜光", "倍", "【提案】0＝沒有；日落 09 用 0.9") \
   X(CloudRealKitBeamOff, CloudReal, Float, FW|FP, -60, 60, 9.66, 0.1, "斜光的擋光點位置", "km", "【提案】每 60 km 重複") \
+  X(CloudRealKitUnder, CloudReal, Float, FW|FP, 0, 1.2, 0, 0.01, "日落：雲下的粉紅光帶和往下的光柱", "倍", "【提案】0＝沒有；日落 10 用 1") \
+  X(CloudRealKitHaze, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "日出日落：貼海平線的暗空氣層", "0～1", "【提案】0＝沒有；清澈 0.3、有霧 1") \
   X(CloudRealKitDayTone, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天連片雲：亮面奶油白、雲腹藍灰", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitDayVeil, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "白天連片雲：邊緣透光的碎絮", "倍", "【提案】0＝原樣") \
   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \

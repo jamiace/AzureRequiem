@@ -170,20 +170,22 @@
 - 不準：白天的亮度、散布積雲（分布圖 A 色版是舊的）、海面、島、毫秒。
 - 會抓到只在引擎裡出現的事，例如 `CloudTracingMaxKm` 45 時，中層雲高度的東西在仰角約 5° 以下會被切掉。
 
-## 日落 08、09 的加料（全部【提案】，沒有在 Unreal 拍過）
+## 日落 08、09、10 的加料（全部【提案】，2026-12-25 第三版）
 
-在認可的 r18 上面加東西。所有新參數預設 0＝和加料前逐位元相同（`kit_check.py` 比對過；C++ 還沒在 UE 編過）。要重跑 `ue/Scripts/build_sky_kit.py`。
-拍圖清單：`shots_dusk_plus.json`。
+新參數預設 0＝和加料前逐位元相同（`kit_check.py` 比對過；C++、材質還沒在 UE 編過）。要重跑 `ue/Scripts/build_sky_kit.py`。
+拍圖清單 `shots_dusk_plus.json`：dusk08_v3、clean08_haze（認可的 08 只加空氣層）、dusk09_v3、dusk10_A。
 
-| 參數 | 作用 | 08 A／B | 09 A／B |
-|---|---|---|---|
-| CloudRealKitFan | 太陽周圍的橘色薄霧幕，外緣照雲縫成放射光；中層空隙每步多 5 次取樣 | 1／0.75 | 0 |
-| CloudRealKitRim | 厚的雲變暗紫剪影、薄邊發金（從下面看才有） | 1／0.6 | 0 |
-| SkyDuskGlow | 海平線紫帶換成橘紅（太陽 2° 以下全開、6° 收掉） | 1／0 | 0 |
-| CloudTracingMaxKm | 45 會把霧幕在低處切掉 | 70 | 不變 |
-| PostExposureBias、PostSaturation | 配合上面 | 1.35、1.554／1.35、1.6 | 不變 |
-| CloudRealKitSplit、SplitKm | 一側深藍、一側金；每 44 km 重複 | 0 | 1／0.7、-10.2 |
-| CloudRealKitBeam、BeamOff | 一道寬斜光；不多取樣，但會啟用雲縫的空氣層 | 0 | 0.9／0.8、9.66 |
-| SkyDuskRayleigh、SkyDuskOzone | 海平線濃橘、上段藍紫 | 不變 | 0.054、0.0050 |
+| 參數 | 作用 | 08 | 09 | 10 |
+|---|---|---|---|---|
+| CloudRealKitFan | 太陽周圍的橘色，往外經金、淡黃、奶白融進藍天，沒有外緣。每步 1 次取樣（第二版是 5 次） | 1.1 | 0 | 0 |
+| CloudRealKitHaze | 貼海平線的灰紅空氣層：0.3 清澈、1 有霧；不取樣；升到 2,500～6,000 m 收掉 | 0.4（認可版 0.6） | 0.6 | 0.45 |
+| CloudRealKitUnder | 雲底到海之間的粉紅空氣，光從雲縫往下張開；每步 3 次取樣 | 0 | 0 | 1 |
+| CloudRealKitRim | 厚的雲變暗紫剪影、薄邊發金；9～32 km 外收到 1/4，遠處金邊才不會又細又硬 | 0.6 | 0 | 0.6 |
+| CloudRealKitSplit、SplitKm | 一側灰藍、一側金；分界跟著雲團走，暗側偏灰（照片 43） | 0 | 0.6、-15 | 0 |
+| CloudTracingMaxKm | 45 會把低處的東西切掉 | 70 | 不變 | 70 |
+
+不再使用：CloudRealKitBeam（實拍像一片平的灰紫霧，又貴）、SkyDuskGlow（海平線變螢光桃紅）。
+Fan、Haze、Under 都畫在雲的那一層，不在 SkyAtmosphere 裡：海面反射要取得到雲層的畫面，才會跟著變。
+顏色依據：導演 12-25 的照片 24、39、43、64、68（拆解.md）。
 
 `relight.py`＋`base_ue.py`：把認可的截圖拆色換光，只適合看天空顏色；加新的光效要用 `kit_render.py`。
