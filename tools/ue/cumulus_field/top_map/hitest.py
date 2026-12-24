@@ -21,5 +21,5 @@ R,Rs=H.pack(np.load(sys.argv[1]));A,As=H.pack(np.load(sys.argv[2]))
 with open('mm','wb') as f: np.array([R.size],np.int64).tofile(f);Rs.tofile(f);R.tofile(f);A.tofile(f)
 r=np.random.default_rng(2);n=20000;Q=np.c_[r.uniform(-6e4,6e4,(n,2)),r.uniform(1e3,6e4,n)].astype(np.float32);Q.tofile('qq')
 subprocess.check_call(['g++','-std=c++17','-O2','-w','-I'+U+'/tools/ue','t.cpp','-o','t']);subprocess.check_call(['./t']);o=np.fromfile('oo',np.float32).reshape(-1,2)
-P=np.array([0,.84,1300,720,87.1,294.9,30,14,1,66,1750,150,90,.19,.17],float);b=np.array([H.top(R,Rs,A,As,P,*map(float,q))[1:3] for q in Q]);m=b[:,1]>0
+P=np.array([0,.84,1300,720,87.1,294.9,30,14,1,66,2000,150,90,.10,.17,1,0],float);b=np.array([H.top(R,Rs,A,As,P,*map(float,q))[1:3] for q in Q]);m=b[:,1]>0
 print('有雲 %.1f%%，有無一致 %.3f%%，厚度差 中位 %.4f 最大 %.3f m，雲底差最大 %.3f m'%(m.mean()*100,(m==(o[:,1]>0)).mean()*100,np.median(abs(o-b)[m,1]),abs(o-b)[m,1].max(),abs(o-b)[m,0].max()))
