@@ -144,6 +144,45 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0
    }
+  },
+  {
+   "name": "海平線一排小積雲（參考 24、26、35、37、38）",
+   "光色底": "乾淨日出日落那一種，由光色組決定",
+   "走向方位角": 145,
+   "time": null,
+   "備註": "頭上是空的，雲都在遠處；換位置要改 UOffE／UOffN，不然會有大雲蓋在頭上。UKm 小於 50 或 UThickM 再加高會變疊羅漢，不要。塔樓還不夠直、不夠碎",
+   "cams": [
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      400
+     ],
+     "yaw": 250,
+     "pitch": 6,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      400
+     ],
+     "yaw": 300,
+     "pitch": 6,
+     "vfov": 50
+    }
+   ],
+   "params": {
+    "CloudRealKitUCov": 0.8,
+    "CloudRealKitUBaseM": 600,
+    "CloudRealKitUThickM": 4200,
+    "CloudRealKitUKm": 60,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0
+   }
   }
  ]
 }
