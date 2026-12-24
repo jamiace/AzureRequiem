@@ -54,7 +54,7 @@ void render(uint3 id : SV_DispatchThreadID)
 		float ex = O.Extinction * EXTK;
 		if (ex > 1e-8)
 		{
-			float od = 0.0; bool lit = dot(O.AlbedoRGB, float3(1, 1, 1)) > 0.0 && sunW.z > -0.03;
+			float od = 0.0; bool lit = dot(O.AlbedoRGB, float3(1, 1, 1)) > 0.0 && sunW.z > -0.06;      // 太陽剛下山時高空還照得到，低處有沒有光看 SunAt（已算地球擋住）
 			if (lit)
 			{
 				float len = min(20000.0, sunW.z > 0.0 ? max(hi[0] > z && on[0] ? hi[0] - z : 0.0, on[1] ? hi[1] - z : 0.0) / max(sunW.z, 0.02) + 300.0 : 20000.0); int n = 7; if (E[110] > 0.0) { len = E[110] * 1000.0; n = int(E[111] + 0.5); }      // 有給就照 Unreal 的日光遮蔽取樣：距離、取樣數
