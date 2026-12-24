@@ -88,9 +88,13 @@ def top(R, Rs, A, As, P, x, y, dist):
         if gs and t > 0: t = .2 * min(t * 12, 1.) + .6 * t / (t + .35)      # 高的壓低、低的墊高：沒有主角雲，也幾乎沒有洞
         if P[4] < 30:      # 一格圖鋪不到 30 km＝「海平線小積雲」：另看一張 5.3 倍寬的大塊，決定哪裡成群、哪裡留空，也讓小圖看不出重複
             u4, v4 = uv(x, y, P[4] * 5.3, P[5] + 31, P[6], P[7]); t -= .55 * (1 - ss(.10, .40, tx(A, As, u4, v4, max(lod - 2.4, 4.))))
+        cr = 1.0
+        if P[22] > 0 and t > 0 and not gs and P[4] >= 30:      # 開關 UTuft（預設 0）：低處墊一層柔而薄的底，上面一簇簇冒出 0.5～1 km 寬的小雲塔。cr＝1 是雲塔（清楚）、0 是底（糊）
+            lr = lod - np.log2(64 / P[4]); u4, v4 = uv(x, y, P[23], P[5] + 37, 5., -9.); a4 = tx(A, As, u4, v4, max(lr + np.log2(64 / P[23]), 4.4)); u5, v5 = uv(x, y, 47., P[5] - 23, -13., 21.); m5 = ss(.03, .22, tx(A, As, u5, v5, max(lr + .45, 5.)))
+            up = P[22] * (1 - np.exp(-4.6 * max(a4 - .05, 0.))) * (.10 + .90 * m5) * P[24] / P[3]; lo = .10 * min(t * 14, 1.) + .5 * t; t = t + P[22] * (lo - t) + up * min(t * 10, 1.); cr = 1 - P[22] * (1 - max(ss(50., 260., up * P[3]), ss(.14, .34, lo)))
         if t <= 0: return 0.0, 0.0, 0.0, 0.0, 0.0
         h = t ** .85 + .12 * (1 - np.exp(-25 * t)) * np.exp(-8 * t); T = P[3] * h; zb = P[2] + (.12 * P[3] if P[16] <= 0 else 130.) * np.exp(-t * 20) - .08 * T * (1 if P[16] <= 0 else .4)
-        if new: return zb + T, zb, T, 1.0, cavity(A, As, u, v, lod)
+        if new: return zb + T, zb, T, cr, cavity(A, As, u, v, lod)
         else:
             dt = tx(A, As, u, v, max(l, 4.5)) - tx(A, As, u, v, max(l, 7.3)); rise = 1 + (ss(.012, .075, max(dt, -.5 * dt)) - 1) * ss(.8, .95, P[1])
         return zb + T, zb, T, rise, .5
@@ -114,6 +118,13 @@ def top(R, Rs, A, As, P, x, y, dist):
     return zb + T, zb, T, c * in0 * ss(.1, .38, hp), wv
 
 
+@njit(inline='always', fastmath=True)
+def belly(A, As, P, x, y, lod):
+    """雲底（開關 UBelly，預設 0）：往下垂多少 m、0 淺～1 深"""
+    u, v = uv(x, y, 11., P[5] + 53, 3., 8.); a = tx(A, As, u, v, max(lod + 2.5, 4.5)); u, v = uv(x, y, 61., P[5] - 17, 11., -5.); b = tx(A, As, u, v, max(lod, 5.))
+    r = 1 - np.exp(-6 * a); w = ss(.05, .35, b); return P[21] * (r * (90 + 230 * w) + 160 * (1 - np.exp(-5 * b))), .62 * r + .38 * w
+
+
 @njit(fastmath=True)
 def ext(R, Rs, A, As, Sh, P, x, y, z, dist, fine):
     if P[0] > 0 and P[4] < 30:      # 雲塔順風斜、往外鼓：越高的地方，看圖的位置偏越多（起伏圖自己做不出外懸）
@@ -122,8 +133,12 @@ def ext(R, Rs, A, As, Sh, P, x, y, z, dist, fine):
     zt, zb, T, rise, wv = top(R, Rs, A, As, P, x, y, dist)
     if T <= 0: return 0.0, 0.0, 0.0, 99999.0, .5
     if z > zt: return 0.0, T, 1.0, z - zt, .5
+    bd = 0.; be = P[0] > 0 and P[21] > 0
+    if be:
+        if z < zb - 480 * P[21]: return 0.0, T, 0.0, 50.0, .5
+        sg, bd = belly(A, As, P, x, y, np.log2(max(dist * .0009 / 15.6, 1e-3))); zb -= sg * ss(40., 500., T)
     if z < zb: return 0.0, T, 0.0, 50.0, .5
-    U = P[0] > 0; new = P[8] > 0; h = (z - zb) / T; e = min(zt - z, (z - zb) * 1.3); w = max(60., dist * .002)
+    U = P[0] > 0; new = P[8] > 0; h = (z - zb) / T if not be else max(1 - (zt - z) / T, 0.); e = min(zt - z, (z - zb) * 1.3); w = max(60., dist * .002)
     if U or new:
         a = top(R, Rs, A, As, P, x + w, y, dist); b = top(R, Rs, A, As, P, x, y + w, dist); gx = (a[2] - T) / w; gy = (b[2] - T) / w
         e = min(e, (zt - z) / np.sqrt(1 + gx * gx + gy * gy))
@@ -132,11 +147,14 @@ def ext(R, Rs, A, As, Sh, P, x, y, z, dist, fine):
         # 提案：形狀全由分布圖決定；3D 雜訊只在邊緣咬一點，三種大小、強弱隨大塊變
         k = .35 + .9 * ss(.3, .7, s3(Sh, x / 9100, y / 9100, qz / 9100, 1)); p = 1 / 2300.; n1 = .5 + .5 * (s3(Sh, x / 9000, y / 3400, qz / 2600, 0) - .5) * 3 if gs else s3(Sh, (.8 * x + .6 * y) * p, (-.6 * x + .8 * y) * p, qz * p, 1); p = 1 / 1300.; n2 = s3(Sh, (.6 * x - .8 * y) * p, (.8 * x + .6 * y) * p, qz * p, 2) if fine else .45
         if gs: n2 *= .4
-        tl = (P[16] * ss(1200., 3200., T) if P[4] >= 30 else 1.44 * ss(300., 1100., T))      # 堆得高的團：泡泡挖深一點，側面才有一團疊一團
+        if P[22] > 0: da = np.radians(P[5] + 40); al = x * np.sin(da) + y * np.cos(da); ac = x * np.cos(da) - y * np.sin(da); n1 += P[22] * (1 - rise) * (1.0 + 1.9 * (s3(Sh, al / 7000, ac / 1500, qz / 1300, 0) - .5) - n1)      # 低處：順風拉長的絲
+        tl = (P[16] * ss(1200., 3200., T) if P[4] >= 30 else 1.44 * ss(300., 1100., T))
+        if P[22] > 0: tl = max(tl, 1.1 * P[22] * rise)      # 堆得高的團：泡泡挖深一點，側面才有一團疊一團
         s = e - amp * k * (P[11] * n1 * (1 + 1.5 * tl) + P[12] * n2 * (1 + .6 * tl)) * max(0., 1 - e / (420. + 400 * tl))
         nr = s3(Sh, x / 5200, y / 5200, qz / 5200, 0); wd = 25 + 110 * ss(.3, .75, nr)
         nk = P[15] * (1 - ss(4000., 13000., dist)) * (.35 if gs else 1.)
         if gs: wd *= 2.2
+        if P[22] > 0: nk *= .45 + .55 * rise; wd = wd * (1 - .45 * rise) + (1 - rise) * 110
         if fine and nk > 0 and s < 200:      # 貼近才有：花椰菜約 85、42、21 m 三級，泡泡朝外、深度跟著大小走；凹的地方和幾公里寬的「平順區」收掉，改成拉長的薄絮
             g0 = ss(.35, .62, nr) * (1 - .75 * ss(.5, .85, wv)) * (.2 + .8 * ss(.10, .55, np.sqrt(gx * gx + gy * gy))); wx = 40 * (n2 - .5); p = 1 / 340.; X = (.8 * x + .6 * y + wx) * p; Y = (-.6 * x + .8 * y - wx) * p; Z = (z * 1.05 + wx) * p
             c1 = s3(Sh, X, Y, Z, 1); c2 = s3(Sh, X, Y, Z, 2); c3 = s3(Sh, X, Y, Z, 3); k2 = 1 - ss(1800., 6000., dist); k3 = 1 - ss(500., 1800., dist)
@@ -150,7 +168,7 @@ def ext(R, Rs, A, As, Sh, P, x, y, z, dist, fine):
             p = 1 / (1150 * sc); X = (.8 * x + .6 * y) * p; Y = (-.6 * x + .8 * y) * p; Z = qz * p; s -= (1 - s / 260) * amp * 1.4 * sc * (75 * s3(Sh, X, Y, Z, 1) + 45 * s3(Sh, X, Y, Z, 2) + 22 * s3(Sh, X, Y, Z, 3)) * (.35 + .65 * rise)
         wd = (10 + 95 * ss(.3, .75, nr)) * sc
     if s <= 0: return 0.0, T, h, 0.0, .5
-    d0 = min(s / (wd + dist * .0012), 1.); return .02 * (1 + P[15] * (1 - ss(4000., 13000., dist))) * d0 * (.25 + .75 * d0), T, h, 0.0, (wv if new else .5)
+    d0 = min(s / (wd + dist * .0012), 1.); return .02 * (1 if P[22] <= 0 else .35 - .3 * P[25] + (.65 + .3 * P[25]) * rise) * (1 - .75 * P[21] * (1 - ss(.25, .5, bd)) * (1 - ss(900., 2400., T)) if be else 1.) * (1 + P[15] * (1 - ss(4000., 13000., dist))) * d0 * (.25 + .75 * d0), T, h, (-bd * P[21] * (1 - ss(.0, .5, h)) if be else 0.), ((wv if P[22] <= 0 else min(max(wv + P[22] * ((.26 + P[25]) * (1 - rise) * (1 - ss(.0, .5, wv - .5)) - .22 * rise), 0.), 1.4 + .2 * P[25])) if new else .5)
 
 
 @njit(inline='always', fastmath=True)
@@ -159,13 +177,13 @@ def hg(c, g): return (1 - g * g) / (12.566 * (1 + g * g - 2 * g * c) ** 1.5)
 
 @njit(parallel=True, fastmath=True)
 def march(R, Rs, A, As, Sh, P, cam, F, Ri, Up, w, h, f, S, zmax, zmin):
-    out = np.zeros((h, w, 5), np.float32)
+    out = np.zeros((h, w, 6), np.float32)
     for j in prange(h):
         for i in range(w):
             a = (i + .5 - w / 2) / f; b = (h / 2 - j - .5) / f; r = np.sqrt(1 + a * a + b * b); dx = (F[0] + a * Ri[0] + b * Up[0]) / r; dy = (F[1] + a * Ri[1] + b * Up[1]) / r; dz = (F[2] + b * Up[2]) / r
             if (dz >= -.002 and cam[2] > zmax) or (dz <= .002 and cam[2] < zmin): continue
             t = max((zmax - cam[2]) / dz, 0.) if cam[2] > zmax else (max((zmin - cam[2]) / dz, 0.) if cam[2] < zmin else 0.); t1 = min(((zmin if dz < 0 else zmax) - cam[2]) / dz if abs(dz) > 1e-4 else 1e9, 140000.); mu = dx * S[0] + dy * S[1] + dz * S[2]
-            t += 40. * ((52.9829189 * ((.06711056 * i + .00583715 * j) % 1.)) % 1.); T = 1.; s = 0.; am = 0.; gr = 0.; di = 0.
+            t += 40. * ((52.9829189 * ((.06711056 * i + .00583715 * j) % 1.)) % 1.); T = 1.; s = 0.; am = 0.; gr = 0.; di = 0.; fw = 0.
             while t < t1 and T > .01:
                 x = cam[0] + dx * t; y = cam[1] + dy * t; z = cam[2] + dz * t; e, th, hh, gap, cav = ext(R, Rs, A, As, Sh, P, x, y, z, t, True); st = (28 if t > 9000 or P[15] == 0 else 5 + 22 * t / 9000) + t * .0025
                 if e > 1e-5:
@@ -176,25 +194,25 @@ def march(R, Rs, A, As, Sh, P, cam, F, Ri, Up, w, h, f, S, zmax, zmin):
                         od += ds * ext(R, Rs, A, As, Sh, P, x + S[0] * m, y + S[1] * m, z + S[2] * m, max(t, ds * 60), _ < 4 and P[15] > 0 and t < 8000)[0]; q += ds; ds *= 1.5
                     p = 0.; ca = 1.; cb = 1.; g = .82
                     for _ in range(4): p += ca * hg(mu, g) * np.exp(-cb * od); ca *= .55; cb *= .3; g *= .4
-                    al = 1 - np.exp(-e * st); k = T * al; s += k * p * (1.12 - .5 * cav); am += k * (1.35 - .8 * cav) * (.35 + .65 * np.exp(-th * (1 - hh) / 420)); gr += k * (1 - hh); di += k * t; T *= 1 - al
+                    al = 1 - np.exp(-e * st); k = T * al; s += k * p * (1.12 - .5 * cav - (P[25] * max(cav - .9, 0.) if P[22] > 0 else 0.)); am += k * (1.35 - .8 * cav) * (1. if gap >= 0 else 1.9 + 1.55 * gap) * (.35 + .65 * np.exp(-th * (1 - hh) / 420)); gr += k * (1 - hh); di += k * t; fw += k * (P[22] * ss(.8, 1.2, cav) if P[22] > 0 else 0.); T *= 1 - al
                 elif gap > 0: st = min(max(st, gap * .45), 500.) if gap < 9e4 else st * 1.6
                 t += st * (.85 + .3 * ((t * 7.31) % 1.))
-            out[j, i, 0] = s; out[j, i, 1] = am; out[j, i, 2] = gr; out[j, i, 3] = 1 - T; out[j, i, 4] = di / max(1 - T, 1e-4)
+            out[j, i, 0] = s; out[j, i, 1] = am; out[j, i, 2] = gr; out[j, i, 3] = 1 - T; out[j, i, 4] = di / max(1 - T, 1e-4); out[j, i, 5] = fw / max(1 - T, 1e-4)
     return out
 
 
-def render(maps, scene, new=False, size=(640, 360), Sh=None, domekm=66., dome=2000., n1=150., n2=90., lv0=.10, lv1=.17, near=1., tall=.6, lean=.15, warp=0., ldir=70., clod=3.4, cam=None, yaw=None, pitch=None, kit=None):
+def render(maps, scene, new=False, size=(640, 360), Sh=None, domekm=66., dome=2000., n1=150., n2=90., lv0=.10, lv1=.17, near=1., tall=.6, lean=.15, warp=0., ldir=70., clod=3.4, belly=0., tuft=0., tkm=16., tm=1150., fl=.5, cam=None, yaw=None, pitch=None, kit=None):
     C = dict(SC[scene]); K = dict(C['k'], **(kit or {})); r = np.radians; w, h = size
     if cam: C['cam'] = cam
     if yaw is not None: C['yaw'] = yaw
     if pitch is not None: C['pitch'] = pitch
-    P = np.array(([1, K['UCov'], K['UBase'], K['UThick'], K['UKm'], K['UDir'], K['UOffE'], K['UOffN']] if K['U'] else [0, K['ACov'], K['ABase'], K['AThick'], K['AKm'], K['ADir'], K['AOffE'], K['AOffN']]) + [float(new), domekm, dome, n1, n2, lv0, lv1, near, tall, lean, warp, np.radians(ldir), clod], np.float64)
+    P = np.array(([1, K['UCov'], K['UBase'], K['UThick'], K['UKm'], K['UDir'], K['UOffE'], K['UOffN']] if K['U'] else [0, K['ACov'], K['ABase'], K['AThick'], K['AKm'], K['ADir'], K['AOffE'], K['AOffN']]) + [float(new), domekm, dome, n1, n2, lv0, lv1, near, tall, lean, warp, np.radians(ldir), clod, belly, tuft, tkm, tm, fl], np.float64)
     ya, pi = r(C['yaw']), r(C['pitch']); F = np.array([np.sin(ya) * np.cos(pi), np.cos(ya) * np.cos(pi), np.sin(pi)]); Ri = np.array([np.cos(ya), -np.sin(ya), 0.]); Up = np.cross(Ri, F); f = h / 2 / np.tan(r(C['vfov'] / 2))
     az, el = r(C['sun'][0]), r(C['sun'][1]); S = np.array([np.sin(az) * np.cos(el), np.cos(az) * np.cos(el), np.sin(el)]); zm = P[2] + P[3] * 1.1 + (0 if K['U'] else max(1700, dome)); Sh = textures() if Sh is None else Sh
-    o = march(*maps[0], *maps[1], Sh, P, np.array(C['cam']), F, Ri, Up, w, h, f, S, float(zm), float(P[2] - .5 * P[3]))
+    o = march(*maps[0], *maps[1], Sh, P, np.array(C['cam']), F, Ri, Up, w, h, f, S, float(zm), float(P[2] - (.5 * P[3] if P[21] <= 0 else 520.)))
     yy, xx = np.mgrid[0:h, 0:w]; d = F + ((xx + .5 - w / 2) / f)[..., None] * Ri + ((h / 2 - yy - .5) / f)[..., None] * Up; d /= np.linalg.norm(d, axis=-1, keepdims=True); e = np.degrees(np.arcsin(d[..., 2])); mu = d @ S; L = lambda c: (np.array(c) / 255.) ** 2.2
     if C['sun'][1] > 12: ks, cs, sun, amb, fog, sea, LF = [0, 3, 10, 30], [(178, 206, 226), (120, 170, 214), (50, 110, 185), (10, 45, 115)], np.array([1., .95, .86]) * 6.5, np.array([.30, .45, .75]) * .42, L((178, 206, 226)), L((10, 72, 150)), 90000.
     else: ks, cs, sun, amb, fog, sea, LF = [0, 5, 14, 30], [(240, 160, 112), (225, 158, 135), (176, 130, 172), (110, 90, 160)], np.array([1., .50, .24]) * 5.5, np.array([.30, .32, .62]) * .55, L((236, 158, 125)), L((70, 70, 120)), 80000.
     bg = np.stack([np.interp(e, ks, L(cs)[:, k]) for k in range(3)], -1) + np.array([1., .8, .5]) * (30 * (mu > np.cos(r(.5))) + .6 * np.exp((mu - 1) * 500))[..., None]; dn = np.clip(-d[..., 2:3] / .3, 0, 1) ** .5; bg = np.where(d[..., 2:3] < 0, fog * (1 - dn) + sea * dn, bg)
-    a = o[..., 3:4]; tr = np.exp(-(o[..., 4:5] / LF) ** 1.3); im = (o[..., :1] * sun + o[..., 1:2] * amb + o[..., 2:3] * sea * .1) * tr + fog * (1 - tr) * a + bg * (1 - a)
+    a = o[..., 3:4]; tr = np.exp(-(o[..., 4:5] / LF) ** 1.3); tint = 1 + o[..., 5:6] * (np.array([.70, .85, 1.08]) - 1); im = tint * (o[..., :1] * sun + o[..., 1:2] * amb + o[..., 2:3] * sea * .1) * tr + fog * (1 - tr) * a + bg * (1 - a)
     im = im * (1 + im / 6) / (1 + im) * 1.4; return np.uint8(np.clip(im, 0, 1) ** (1 / 2.2) * 255)

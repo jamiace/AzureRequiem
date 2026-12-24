@@ -223,13 +223,13 @@ int main() {
     }
     check(ok, "看得到的比例 1 → 0 單調、mip 夾在 0～log2(解析度)");
   }
-  // 8b. r19：太陽低時遠海的法線不再朝鏡頭傾（光帶連到海平線）；太陽高、或往下看時照舊
+  // 8b. 太陽低時遠海的法線不朝鏡頭傾，只在高空（1,500 m 以上）；低空照認可版 r18，太陽倒影到海平線是碎亮點，不是整條黃柱（r21）
   {
     Cfg c = Base(); g_ddx = 30.f;
-    auto tilt = [&](float zM, float el) { double t = 0; for (int i = 0; i < 200; i++) { const AzrV2Out o = Surf(c, 300 + i * 71.3, 500 + i * 37.7, T, float3(-1000000, 0, -zM * 100), el); t += o.Normal.x / o.Normal.z / 200; } return t; };
-    const double farLow = tilt(50, 2.f), farDay = tilt(50, 40.f), nearLow = tilt(2000, 2.f), nearDay = tilt(2000, 40.f);
-    std::printf("  朝鏡頭的平均傾斜：貼海平線 日落 %.3f／白天 %.3f，往下看 日落 %.3f／白天 %.3f\n", farLow, farDay, nearLow, nearDay);
-    check(farLow < 0.35 * farDay && farDay > 0.05 && std::fabs(nearLow - nearDay) < 1e-6, "日落的遠海不朝鏡頭傾、白天與往下看不變");
+    auto tilt = [&](float zM, float el, float dM = 10000.f) { double t = 0; for (int i = 0; i < 200; i++) { const AzrV2Out o = Surf(c, 300 + i * 71.3, 500 + i * 37.7, T, float3(-dM * 100, 0, -zM * 100), el); t += o.Normal.x / o.Normal.z / 200; } return t; };
+    const double farLow = tilt(50, 2.f), farDay = tilt(50, 40.f), nearLow = tilt(2000, 2.f), nearDay = tilt(2000, 40.f), hiLow = tilt(1500, 2.f, 300000.f), hiDay = tilt(1500, 40.f, 300000.f);
+    std::printf("  朝鏡頭的平均傾斜：貼海平線 日落 %.3f／白天 %.3f，往下看 日落 %.3f／白天 %.3f，高空貼海平線 日落 %.3f／白天 %.3f\n", farLow, farDay, nearLow, nearDay, hiLow, hiDay);
+    check(farDay > 0.05 && std::fabs(farLow - farDay) < 1e-6 && std::fabs(nearLow - nearDay) < 1e-6 && hiLow < 0.35 * hiDay, "低空日落與往下看同白天（認可版的碎亮點），高空日落的遠海不朝鏡頭傾");
   }
   // 9. 浪頭透光：太陽在浪背後才亮、浪谷不亮
   {
