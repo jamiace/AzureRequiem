@@ -216,6 +216,12 @@ float AzrKit_BT(AzrKit K, Texture2D Map, SamplerState S, float2 p, float2 uv, fl
 	else k = Map.SampleLevel(S, uv, l).rg;
 	return AzrKit_Cover(lerp(k.g, AzrKit_Mass(Map, S, uv, l, k.r), K.BMix), cov, rl);
 }
+// 這裡沒雲時離雲多遠（m，負的）：把雲量放寬一點、看糊兩級的圖，還是沒雲＝附近幾百公尺都空 → -700，引擎可以大步跳；不然 -60＝快到了，改走小步【提案】
+float AzrKit_Gone(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 p, float2 uv, float l, float rl, bool mid)
+{
+	K.ACov += 0.12; K.BCov += 0.12; float t = mid ? AzrKit_BT(K, Map, S, p, uv, max(l + 1.0, 4.0), rl) : AzrKit_AT(K, Map, Map2, S, uv, max(l + 1.0, 4.0), rl);
+	return t > 0.0 ? -60.0 : -700.0;
+}
 // 連片雲的雲底：x＝大塊高低的幅度倍率、y＝厚的地方往下垂多少
 float2 AzrKit_ABase(AzrKit K) { return float2(1.0 - 0.65 * K.Wide, 0.38 * (1.0 - 0.55 * K.Wide)); }
 // 粗略的雲：x＝距離（m）、y＝厚度（m）、z＝第幾層（1 A、2 B、3 C、4 U）
@@ -243,7 +249,7 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, floa
 		else
 		{
 		float rl = AzrKit_R(K, Map, Map2, S, uv.yx * 1.7 + 0.31, max(l, 5.0)), t = AzrKit_AT(K, Map, Map2, S, uv, l, rl); float2 ab = AzrKit_ABase(K);
-		float3 e = t > 0.0 ? AzrKit_Slab(t, 0.5 + (rl - 0.5) * ab.x, m.z, K.ABaseM, K.AThickM, ab.y) : float3(-60.0, 0.0, 0.0);
+		float3 e = t > 0.0 ? AzrKit_Slab(t, 0.5 + (rl - 0.5) * ab.x, m.z, K.ABaseM, K.AThickM, ab.y) : float3(AzrKit_Gone(K, Map, Map2, S, p, uv, l, rl, false), 0.0, 0.0);
 		R = float4(e.x, e.y, 1.0, e.z);
 		}
 	}
@@ -267,7 +273,7 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, floa
 		float2 uv = AzrKit_Uv(p, K.BKm, K.BDir, K.BOffE, K.BOffN); float l = max(lod + log2(64.0 / K.BKm), 0.0);
 		float rl = Map.SampleLevel(S, uv.yx * 1.7 + 0.31, max(l, 5.0)).r, t = AzrKit_BT(K, Map, S, p, uv, l, rl);
 		if (t > 0.0 && AzrKit_B10(K) > 0.0) t *= lerp(1.0, smoothstep(0.26, 0.41, AzrKit_Mass(Map, S, uv, l, Map.SampleLevel(S, uv, max(l, 6.2)).r) - 1.0 + K.BCov), AzrKit_B10(K));      //b10 周圍幾百公尺都沒有雲的孤立小塊收掉，天上才不會一顆顆小白點【提案】
-		float3 e = t > 0.0 ? AzrKit_Slab(t, rl, m.z, K.BBaseM, K.BThickM, 0.38) : float3(-60.0, 0.0, 0.0);
+		float3 e = t > 0.0 ? AzrKit_Slab(t, rl, m.z, K.BBaseM, K.BThickM, 0.38) : float3(AzrKit_Gone(K, Map, Map2, S, p, uv, l, rl, true), 0.0, 0.0);
 		if (e.x > R.x) R = float4(e.x, e.y, 2.0, e.z);
 		if (R.x <= 0.0 && K.ACov > 0.0 && cam.z < K.ABaseM && m.z > K.BBaseM && m.z < K.BBaseM + K.BThickM && (AzrKit_Sheet(K) > 0.0 || K.Fan > 0.0 || K.Beam > 0.0)) R = float4(1.0, 0.0, 5.0, 0.0);      // 縫隙裡的空氣，給光束用
 	}
