@@ -127,47 +127,32 @@ float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 		e = -AzrReal_Smin(-e, -(AZR_BAND_BODY[i].w * grow - length(float3(q, z) - AZR_BAND_BODY[i].xyz * float3(1.0, 1.0, grow))), 260.0);
 	return float3(AzrReal_Smin(e, z * 0.9 + 100.0, 300.0), 4.8, 1.32);
 }
-// 立體積雲（tools/ue/make_cumulus_bake.py 自己算的四朵，烘在 LesTex 裡 2×2 排）：真的一層一層花椰菜，不是用雜訊挖出來的【提案】
-//   每一朵：(東, 北, 雲底以上, 一格幾 m)、(轉幾弧度, 第幾朵)
-#define AZR_BAKE_HD 1      // 1＝三朵細格，各 512×512×170，上下疊成一份（make_cumulus_hd.py --pack）；0＝四朵粗格 2×2
-#define AZR_BAKE_FAR 0     // 1＝遠處也鋪；先把一朵做到過審，再打開
-#define AZR_BAKE_N 3
-static const float4 AZR_BAKE_AT[AZR_BAKE_N] = {float4(-8774.0, 5346.0, 900.0, 36.0), float4(-1500.0, 3500.0, 0.0, 22.0), float4(5200.0, -2200.0, 0.0, 24.0)};
-static const float2 AZR_BAKE_ID[AZR_BAKE_N] = {float2(0.35, 0.0), float2(2.20, 2.0), float2(-0.50, 1.0)};
+// 立體積雲（tools/ue/make_cumulus_hd.py --pack，三朵細格各 512×512×170，上下疊在 LesTex 裡）：真的一層一層花椰菜，不是用雜訊挖出來的【提案】
+//   擺位分欄放（東、北、雲底以上、一格幾 m；轉幾弧度、第幾朵），四朵一組一次比完：原本每個取樣點一朵一朵問，
+//   多 6 朵就貴將近一倍，而且雲在畫面外也一樣貴（2026-12-24 量過）。改的時候導演程式的 BakeAt 要一起改；外圈（半徑 126 格）不可以互相重疊
+#define AZR_BAKE_HD 1
+#define AZR_BAKE_V 1
+static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)}, AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
+static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)}, AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
+static const float4 AZR_BAKE_R[AZR_BAKE_V] = {float4(0.35, 2.2, -0.5, 0.0)}, AZR_BAKE_K[AZR_BAKE_V] = {float4(0.0, 2.0, 1.0, 0.0)};
 // 回傳到雲面的距離（m，正＝裡面）；T＝貼圖原值（g 天空、b 溝、a 海面）、H＝這朵裡的相對高度
 float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out float H)
 {
 	T = float4(0.0, 1.0, 1.0, 0.0); H = 0.0;
-	float best = -1e4, day = 1.0 - saturate(A.Dusk * 20.0);
-	// 遠處：一格 13 km 最多一朵，位置、大小、方向、哪一朵都不一樣，也有整格空的（日落用原本定案的雲）【提案】
-	float4 cf = 0.0; float2 idf = 0.0;
-	if (AZR_BAKE_FAR && day > 0.01 && length(p - float2(-2000.0, 9000.0)) > 21000.0)
+	float bd = 1e9; int bv = 0; float4 bm = 0.0;
+	[unroll] for (int v = 0; v < AZR_BAKE_V; v++)
 	{
-		float2 ce = floor(p / 13000.0);
-		float4 hs = frac(sin(float4(dot(ce, float2(127.1, 311.7)), dot(ce, float2(269.5, 183.3)), dot(ce, float2(419.2, 371.9)), dot(floor(ce / 3.0), float2(97.3, 157.1)))) * float4(4375.85, 2214.3, 1731.9, 3121.7));
-		float2 at = (ce + 0.5) * 13000.0 + (hs.xy - 0.5) * 3000.0;
-		if (hs.z > lerp(0.65, 0.20, hs.w) && length(at - float2(-2000.0, 9000.0)) > 28000.0) { cf = float4(at, 0.0, lerp(20.0, 39.0, frac(hs.x * 7.3 + hs.y)) * day); idf = float2(hs.y * 6.28, floor(frac(hs.z * 13.7) * 3.999)); }
+		float4 dx = p.x - AZR_BAKE_E[v], dy = p.y - AZR_BAKE_NO[v], dz = z - AZR_BAKE_Z[v];
+		float4 q = max(sqrt(dx * dx + dy * dy) - 126.0 * AZR_BAKE_W[v], max(-dz, dz - 94.0 * AZR_BAKE_W[v]));
+		float mn = min(min(q.x, q.y), min(q.z, q.w));
+		if (mn < bd) { bd = mn; bv = v; bm = q.x <= mn ? float4(1, 0, 0, 0) : q.y <= mn ? float4(0, 1, 0, 0) : q.z <= mn ? float4(0, 0, 1, 0) : float4(0, 0, 0, 1); }
 	}
-	[loop] for (int i = 0; i <= AZR_BAKE_N; i++)
-	{
-		float4 c = i < AZR_BAKE_N ? AZR_BAKE_AT[min(i, AZR_BAKE_N - 1)] : cf; float2 ci = i < AZR_BAKE_N ? AZR_BAKE_ID[min(i, AZR_BAKE_N - 1)] : idf;
-		if (c.w < 1.0) continue;
-		float zz = (z - c.z) / c.w; float2 d = p - c.xy;
-		float bx = max(length(d) - 126.0 * c.w, max(-zz, zz - 94.0) * c.w);
-		[branch] if (bx > 0.0) { best = max(best, -bx - 40.0); continue; }
-		float sn = sin(ci.x), cs = cos(ci.x);
-		float2 g = AzrM2(cs, sn, -sn, cs, d) / c.w + 128.0;
-		float2 tile = float2(fmod(ci.y, 2.0), floor(ci.y * 0.5));
-#if AZR_BAKE_HD
-		float4 t = A.LesTex.SampleLevel(A.LesS, float3(clamp(g, 1.0, 255.0) / 256.0, (fmod(ci.y, 3.0) * 170.0 + clamp(zz * 2.0 - 8.0, 1.0, 169.0)) / 512.0), mip > 0.0 ? mip + 1.0 : 0.0);
-		float e = (t.r * 255.0 - 128.0) * 0.05 * c.w;
-#else
-		float4 t = A.LesTex.SampleLevel(A.LesS, float3((tile * 256.0 + clamp(g, 2.0, 254.0)) / 512.0, clamp(zz, 0.5, 95.5) / 96.0), mip);
-		float e = (t.r * 255.0 - 128.0) * 0.1 * c.w;
-#endif
-		if (e > best) { best = e; T = t; H = saturate(zz / 76.0); }
-	}
-	return best;
+	[branch] if (bd > 0.0) return max(-1e4, -bd - 40.0);
+	float w = dot(AZR_BAKE_W[bv], bm), zz = (z - dot(AZR_BAKE_Z[bv], bm)) / w, sn, cs; sincos(dot(AZR_BAKE_R[bv], bm), sn, cs);
+	float2 g = AzrM2(cs, sn, -sn, cs, p - float2(dot(AZR_BAKE_E[bv], bm), dot(AZR_BAKE_NO[bv], bm))) / w + 128.0;
+	T = A.LesTex.SampleLevel(A.LesS, float3(clamp(g, 1.0, 255.0) / 256.0, (dot(AZR_BAKE_K[bv], bm) * 170.0 + clamp(zz * 2.0 - 8.0, 1.0, 169.0)) / 512.0), mip > 0.0 ? mip + 1.0 : 0.0);
+	H = saturate(zz / 76.0);
+	return (T.r * 255.0 - 128.0) * 0.05 * w;
 }
 float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState S, Texture2D Cirrus, SamplerState CS, Texture3D Vol, SamplerState VS, float3 m, float3 camM, float2 windM, float mip)
 {
