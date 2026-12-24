@@ -4,8 +4,8 @@ int wrapi(int a, int n) { int r = a % n; return r < 0 ? r + n : r; }
 float4 un8(uint a) { return float4(a & 255, (a >> 8) & 255, (a >> 16) & 255, a >> 24) / 255.0; }
 struct FT2
 {
-	int d;      // 0＝AzrKitMap、1＝第二張（R 連片雲、G 雲海雲堆）
-	float4 at(int o, int n, int x, int y) { int j = o + wrapi(y, n) * n + wrapi(x, n), i = 2 * j; if (d == 1) return float4((TexB[j] & 65535) / 65535.0, (TexB[j] >> 16) / 65535.0, 0, 0); uint a = TexM[i], b = TexM[i + 1]; return float4(a & 65535, a >> 16, b & 65535, b >> 16) / 65535.0; }
+	int d;      // 0＝AzrKitMap、1＝第二張（R 連片雲、G 雲海雲堆、B 小積雲）
+	float4 at(int o, int n, int x, int y) { int j = o + wrapi(y, n) * n + wrapi(x, n), i = 2 * j; uint a = d == 1 ? TexB[i] : TexM[i], b = d == 1 ? TexB[i + 1] : TexM[i + 1]; return float4(a & 65535, a >> 16, b & 65535, b >> 16) / 65535.0; }
 	float4 bil(int l, float2 u) { int n = 4096 >> l, o = 0; for (int k = 0; k < l; k++) { int m = 4096 >> k; o += m * m; } float2 p = u * n - 0.5, f = floor(p); int2 i = int2(f); f = p - f;
 		return lerp(lerp(at(o, n, i.x, i.y), at(o, n, i.x + 1, i.y), f.x), lerp(at(o, n, i.x, i.y + 1), at(o, n, i.x + 1, i.y + 1), f.x), f.y); }
 	float4 SampleLevel(SamplerState s, float2 u, float l) { l = clamp(l, 0.0, 12.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = bil(a, u); if (t > 0.01) r = lerp(r, bil(min(a + 1, 12), u), t); return r; }
