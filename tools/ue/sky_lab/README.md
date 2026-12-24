@@ -219,3 +219,17 @@ Fan、Haze、Under 都畫在雲的那一層，不在 SkyAtmosphere 裡：海面�
 拍圖清單 `shots_burning.json`：burning_gold（照片 25，太陽 -0.3°）、burning_violet（照片 28，太陽 -1.8°）。
 雲形和認可的日落 09 同一套，多鋪一點中層雲（BCov 0.6），關掉 Split、Rim，只換光：`Warm` 1.1（薄處透暖光）、色溫 7300、飽和 1.55、Haze 0.6。沒有新程式。
 雲底受光在太陽低於約 -4° 會熄掉（`AzrKit_Media` 的 bl），所以火燒雲只適合 0～-3°；再晚接 afterglow_pinkviolet。
+
+## 夜晚的雲（2026-12-25，全部【提案】，沒有在 Unreal 拍過）
+
+拍圖清單 `shots_night.json`：moon_break（照片 65、66、72）、moon_cloudsea（14,000 ft）、city_glow（59～61）、city_overcast（71）。
+
+| 參數（預設 0＝原樣） | 作用 |
+|---|---|
+| CloudRealKitMoon | 從下面看：月亮旁薄的雲透奶黃，往外轉褐，厚的地方近黑。從上面看雲海：向月亮的坡銀白、背月亮的坡深藍（多 2 次貼圖取樣，只在夜裡、往下看、UCov 那層） |
+| CloudRealKitCity、CityE、CityN | 城市燈光：雲底照成暖色，9 km 內最亮；城市方向的低空有一團暖光。位置是世界座標（km），轉頭、飛過去都對得上 |
+
+- 改了 `AzrSkyKit.ush` 和 `build_sky_kit.py`（多四個參數），**要重建材質**。`kit_check.py` 加了夜晚的比對：四個參數是 0 時和 33252c0 逐位元相同。
+- 清單裡城市的位置是測試用的假位置，不是地圖上的城市；要用在關卡時換成真的位置。
+- 需要 `SkyNightDome`、`MoonWebSchedule` 開著（預設就是）。月光強弱用 `MoonWebCloud` 調。
+- `kit_render.py` 現在會畫夜空（太陽低於 -8° 自動用；不含銀河照片）。夜裡的海只是粗估；雲海洞裡的海全黑，是預覽的限制。

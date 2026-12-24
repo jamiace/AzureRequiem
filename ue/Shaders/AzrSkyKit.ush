@@ -791,8 +791,16 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 				// 月亮旁：薄的地方透出奶黃、往外轉褐、再往外近黑；厚的地方不透光，壓在月亮前面是一塊黑【提案】
 				float an = degrees(acos(clamp(dot(P.MoonDir, vd), -1.0, 1.0))), td = id == 3 ? 0.6 : T / 150.0 * lerp(0.7, 1.4, smoothstep(0.3, 0.7, gap)), thr = exp(-0.55 * td) * saturate(3.0 * td) + 0.03;
 				float3 cor = float3(1.00, 0.84, 0.60) * (2.2 * exp(-an / 4.0)) + float3(0.62, 0.42, 0.24) * (0.75 * exp(-an / 11.0));
-				float3 top = ml * (1.55 - 1.05 * cav) + P.MoonCol * (0.30 * (1.0 - cav) * (0.35 + 0.65 * h) * exp(-distM / 60000.0));      // 從上面看：雲頂是銀白，凹處和側面深藍
-				ml = lerp(ml, lerp(ml * lerp(0.25, 0.9, thr) + P.MoonCol.z * 0.9 * thr * cor, top, smoothstep(0.03, -0.05, vd.z)), saturate(K.Moon)) * max(K.Moon, 1.0);
+				float3 top = ml; float dk = smoothstep(0.03, -0.05, vd.z);
+				if (dk > 0.0 && id == 4)
+				{
+					// 從上面看雲海：看雲頂往月亮那邊是上坡還是下坡。向月亮的坡和稜線銀白，背月亮的坡深藍（多取 2 次貼圖，只在夜裡、鏡頭往下看時）
+					float2 md = P.MoonDir.xy / max(length(P.MoonDir.xy), 1e-3), pu = AzrKit_ULean(K, m.xy - wind, m.z); float dm = 350.0 + distM * 0.02, lm = log2(max(distM * 0.0009 / 15.6, 1e-3)), cm = CamCm.z * 0.01, cq;
+					float dH = K.UThickM * (AzrKit_UH(AzrKit_UT(K, Map, Map2, MS, pu + md * dm, lm, cm, cq)) - AzrKit_UH(AzrKit_UT(K, Map, Map2, MS, pu - md * dm, lm, cm, cq))) / (2.0 * dm);
+					float nl = saturate((P.MoonDir.z - dH * length(P.MoonDir.xy)) / sqrt(1.0 + dH * dH) * 1.25 + 0.04);
+					top = P.MoonCol * ((0.05 + 0.85 * nl * nl) * (1.15 - 0.6 * cav) * lerp(0.35, 1.0, h) * exp(-distM / 70000.0));
+				}
+				ml = lerp(ml, lerp(ml * lerp(0.25, 0.9, thr) + P.MoonCol.z * 0.9 * thr * cor, top, dk), saturate(K.Moon)) * max(K.Moon, 1.0);
 			}
 			O.Emissive += ml * (O.Extinction * fix);
 		}
