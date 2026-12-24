@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "UObject/SoftObjectPath.h"
+#include "Core/AzrSkyVariation.h"
 #include "Core/AzrSunMoon.h"
 #include "Core/AzrWeatherParams.h"
 #include "AzrWeatherDirector.generated.h"
@@ -62,6 +63,8 @@ public:
 	void ResetToDefaults();
 	/** A／B 切換（立即）；時間與地點兩組共用【提案】，切換時只比較畫面設定 */
 	void ToggleAB();
+	/** 會變的天空：讀命令列 -AzrSky=auto|off|編號|代號、-AzrSkySeed=；沒寫時照 azrw::kSkyAutoInGame。bShots＝自動截圖，一律不動 */
+	void InitSkyVariation(bool bShots);
 	/** 目前這一組複製到另一組 */
 	void CopyActiveToOther();
 	int32 GetActiveSlot() const { return ActiveSlot; }
@@ -157,6 +160,10 @@ private:
 	azrw::Params Slots[2];
 	int32 ActiveSlot = 0;
 	azrw::Params AppliedParams;
+	azrw::Params BaseApplied;          // 還沒蓋上會變的天空的值（換天氣從這裡開始內插，不從天空表的走向開始轉）
+	azrw::SkyVariation SkyVar;
+	int32 LoggedSkyId = 0;
+	void BeginBlend(double Seconds) { Blender.Begin(SkyVar.Active() ? BaseApplied : AppliedParams, Seconds); }
 	azrw::Params LastApplied;
 	bool bHaveLastApplied = false;
 	azrw::WeatherBlender Blender;

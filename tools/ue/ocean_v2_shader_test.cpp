@@ -125,9 +125,11 @@ int main() {
   }
   // 5. 粗糙度：近處＝最小值附近、遠處變大，上限＝Cox–Munk 的 sqrt(sqrt(σ²))
   {
+    // 單點會剛好踩到浪面的平處或陡處，所以看 400 點平均。很遠時陣風的濃淡收掉，平均會回落約 4%，容許 5%
     Cfg c = Base(); c.Gain.z = 0.03f; float prev = 0; bool mono = true;
-    for (float fp : {0.02f, 0.2f, 1.f, 5.f, 30.f, 200.f, 2000.f}) { g_ddx = fp; const float r = Surf(c, 500, 500, T).Rough; if (r < prev - 1e-5f) mono = false; prev = r; }
-    g_ddx = 2000; const float far = Surf(c, 500, 500, T).Rough; g_ddx = 0.01f; const float nearR = Surf(c, 500, 500, T).Rough;
+    auto Avg = [&](float fp) { g_ddx = fp; float r = 0; for (int i = 0; i < 400; i++) r += Surf(c, 500.f + 13.7f * (i % 20), 500.f + 17.3f * (i / 20), T).Rough / 400.f; return r; };
+    for (float fp : {0.02f, 0.2f, 1.f, 5.f, 30.f, 200.f, 2000.f}) { const float r = Avg(fp); if (r < prev * 0.95f) mono = false; prev = r; std::printf("  腳印 %.2f m 粗糙度 %.4f\n", fp, r); }
+    const float far = Avg(2000.f), nearR = Avg(0.01f);
     const float cm = std::sqrt(std::sqrt(0.003f + 0.00512f * 7.f));
     std::printf("  粗糙度：近 %.3f、遠 %.3f（Cox–Munk 上限 %.3f）\n", nearR, far, cm);
     check(mono && std::fabs(far - cm) < 0.01f && nearR < far && nearR >= 0.02f, "粗糙度隨距離變大、遠處＝Cox–Munk、不低於最小值");

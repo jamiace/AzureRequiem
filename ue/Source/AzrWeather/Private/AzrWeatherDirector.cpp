@@ -24,7 +24,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/UnrealType.h"
 #include "HAL/IConsoleManager.h"
@@ -199,9 +201,9 @@ double DuskSea(const azrw::Params& A, double SunElDeg)
 {
 	return RealLook(A) && A[P::CloudRealSky] > 0.5 ? (1.0 - FMath::SmoothStep(7.0, 18.0, SunElDeg)) * FMath::SmoothStep(-14.0, -8.0, SunElDeg) : 0.0;
 }
-constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 2.3, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
-constexpr double DuskRayleigh = 0.056, DuskOzone = 0.0054;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
-double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], DuskRayleigh, DuskLift(A, El)); }
+constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 1.5, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
+// 日落的空氣（SkyDuskRayleigh、SkyDuskOzone）：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
+double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], A[P::SkyDuskRayleigh], DuskLift(A, El)); }
 /** 白天地平線的顏色：靠海面那段空氣很厚，散射早就飽和，顏色只跟「天空亮度的顏色倍率」有關；頭頂的空氣薄，顏色＝倍率 × 散射係數。
     → 倍率除、散射係數乘同一個數：頭頂的藍不變，只有地平線從米白變成淡藍白。日落（傍晚那套）不動【提案】 */
 azrw::Rgb SkyHorizonK(const azrw::Params& A, double El)
@@ -210,7 +212,7 @@ azrw::Rgb SkyHorizonK(const azrw::Params& A, double El)
 	return {FMath::Pow(1.36, W), FMath::Pow(1.08, W), FMath::Pow(0.90, W)};
 }
 FLinearColor SkyRayleighColorAt(const azrw::Params& A, double El) { const azrw::Rgb K = SkyHorizonK(A, El); return FLinearColor(F(0.175287 * K.r), F(0.409607 * K.g), F(K.b)); }
-double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], DuskOzone + 0.0012 * FMath::Clamp((El - 4.0) / 2.0, 0.0, 1.0), DuskLift(A, El)); }
+double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], A[P::SkyDuskOzone] + 0.0012 * FMath::Clamp((El - 4.0) / 2.0, 0.0, 1.0), DuskLift(A, El)); }
 /** 第七輪：網頁畫面值 → UE 亮度＝2^(EV100 − 曝光補償)（MPC SkyNightToLum）。固定 EV100 模式用面板的 EV100；自動模式沒有固定值，用網頁模式的 EV100【近似】 */
 double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 {
@@ -405,7 +407,13 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	const double Dt = DeltaSeconds;
 	azrw::AdvanceClock(Slots[ActiveSlot], Dt);
 	Blender.Tick(Dt);
-	AppliedParams = Blender.Applied(Slots[ActiveSlot]);
+	AppliedParams = BaseApplied = Blender.Applied(Slots[ActiveSlot]);
+	SkyVar.Tick(AppliedParams, Dt, bCloudClockFrozen);      // 關著的時候完全不改；拍圖（雲的時鐘凍住）直接到位
+	if (const int32 SkyId = SkyVar.Current() ? SkyVar.Current()->id : 0; SkyId != LoggedSkyId)
+	{
+		LoggedSkyId = SkyId;
+		UE_LOG(LogAzrWeather, Log, TEXT("天空：%d %s（種子 %d）"), SkyId, SkyVar.Current() ? *Utf8ToFString(SkyVar.Current()->label) : TEXT("原本的天空"), AppliedParams.I(P::WeatherSkySeed));
+	}
 
 	if (!bCloudClockFrozen)
 	{
@@ -657,7 +665,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 大氣
 	if (SkyComp && (Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
 	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
-	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyRealAerial, P::SkyRealHorizon}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
+	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyRealAerial, P::SkyRealHorizon, P::SkyDuskRayleigh, P::SkyDuskOzone}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
 	{
 		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
 		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）
@@ -770,6 +778,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			if (IConsoleVariable* UpCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.UpsamplingMode"))) UpCVar->Set(bLow ? 4 : 2, ECVF_SetByCode);
 		}
 		bCloudLowMode = bLow;
+		// 元件天空在雲底下飛：雲便宜，用全解析度畫，雲邊和逆光的金邊才不會一格一格（多約 9 毫秒）；在雲裡和雲上太貴（10,000 呎 134 毫秒），照舊（2026-12-24 對照）【提案】
+		if (static IConsoleVariable* RT = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget")); RT) if (const int32 Want = RealLook(A) && bLow && A[P::CloudRealKit] > 0.5 ? 0 : 1; RT->GetInt() != Want) RT->Set(Want, ECVF_SetByCode);
 		bCloudTraceHigh = bHigh;
 		bHaveCloudTraceMode = true;
 		// 穿雲：鏡頭貼近雲層時，雲和天空都不沿用上一格（沿用會留下鋸齒缺口和直影）；離開雲層一、兩千呎慢慢恢復成只有 6 km 內不沿用，遠處維持最清楚的畫法【提案】
@@ -1287,6 +1297,23 @@ void AAzrWeatherDirector::SetParam(P Param, double Value)
 		return;
 	}
 	Slots[ActiveSlot].Set(Param, Value);
+	if (SkyVar.Controls(Param)) SkyVar.Pin(Param);      // 面板拖過、拍圖清單寫的值優先，天空表不再蓋掉
+	else if ((Param == P::WeatherSkyAuto || Param == P::WeatherSkyPick) && !bCloudClockFrozen) SkyVar.ClearPins();      // 重新選天空＝整套都要；拍圖時清單的先後不影響
+}
+
+void AAzrWeatherDirector::InitSkyVariation(bool bShots)
+{
+	if (bShots) return;
+	azrw::Params& T = Slots[ActiveSlot];
+	int32 SeedArg = 0;
+	FString Arg;
+	// 沒指定種子：每次開局不同；記錄檔會寫出種子，用 -AzrSkySeed= 可以重現
+	T.Set(P::WeatherSkySeed, FParse::Value(FCommandLine::Get(), TEXT("AzrSkySeed="), SeedArg) ? SeedArg : 1 + static_cast<int32>(FDateTime::Now().ToUnixTimestamp() % 9999));
+	if (!FParse::Value(FCommandLine::Get(), TEXT("AzrSky="), Arg)) { T.Set(P::WeatherSkyAuto, azrw::kSkyAutoInGame ? 1 : 0); return; }
+	T.Set(P::WeatherSkyAuto, Arg.Equals(TEXT("auto"), ESearchCase::IgnoreCase) ? 1 : 0);
+	T.Set(P::WeatherSkyPick, 0);
+	for (const azrw::SkyEntry& Entry : azrw::SkyTable())
+		if (Arg == Utf8ToFString(Entry.key) || Arg == FString::FromInt(Entry.id)) T.Set(P::WeatherSkyPick, Entry.id);
 }
 
 void AAzrWeatherDirector::SetWeatherType(int32 Type, bool bInstant)
@@ -1294,15 +1321,16 @@ void AAzrWeatherDirector::SetWeatherType(int32 Type, bool bInstant)
 	azrw::Params& T = Slots[ActiveSlot];
 	azrw::ApplyWeatherType(T, Type);
 	if (bInstant) Blender.Cancel();
-	else Blender.Begin(AppliedParams, T[P::WeatherTransitionSec]);
+	else BeginBlend(T[P::WeatherTransitionSec]);
 }
 
 void AAzrWeatherDirector::SetAllParams(const azrw::Params& NewParams, bool bInstant)
 {
 	azrw::Params N = NewParams;
 	N.ClampAll();
-	if (bInstant) Blender.Cancel();
-	else Blender.Begin(AppliedParams, N[P::WeatherTransitionSec]);
+	if (bInstant) { Blender.Cancel(); SkyVar.Restart(); }
+	else BeginBlend(N[P::WeatherTransitionSec]);
+	SkyVar.ClearPins();
 	Slots[ActiveSlot] = N;
 	if (bInstant) AppliedParams = N;
 }
@@ -1387,6 +1415,8 @@ TArray<FString> AAzrWeatherDirector::ListSavedPresets() const
 void AAzrWeatherDirector::ResetToDefaults()
 {
 	Blender.Cancel();
+	SkyVar.ClearPins();
+	SkyVar.Restart();
 	Slots[ActiveSlot] = azrw::GameDefaults();
 	AppliedParams = Slots[ActiveSlot];
 }
@@ -1396,6 +1426,7 @@ void AAzrWeatherDirector::ToggleAB()
 	const int32 Other = 1 - ActiveSlot;
 	azrw::CopyCategory(Slots[Other], Slots[ActiveSlot], azrw::ECat::Time);
 	ActiveSlot = Other;
+	SkyVar.Restart();
 	Blender.Cancel();
 	AppliedParams = Slots[ActiveSlot];
 }

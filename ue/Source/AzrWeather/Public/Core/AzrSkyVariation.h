@@ -1,0 +1,246 @@
+// 會變的天空：依日期種子替早上、白天、黃昏、夜晚各挑一套（AzrSkyTable.h），時段之間慢慢過渡（純 C++，不依賴 UE；測試 tools/ue/sky_variation_test.cpp）。
+//   做法：每格把「現在的值」往「目標的值」推一小步，每個參數每格最多走多少有上限。
+//     走向、大小、位移：畫面上的雲會整片跳 → 先把那一層的雲量降到 0，隔一格才換，再長回來；一次只換一層，天空不會同時空掉。
+//     雲還在、花樣沒換的層，高度、厚度、連片程度連續變；雲量已經 0 的層直接換。
+//   不經過過渡、直接到位：剛打開、改時刻或日期（跳超過 15 分鐘）、拍圖（雲的時鐘凍住）。
+//   固定值優先：Pin 過的參數（面板拖過、拍圖清單寫的）不會被天空表蓋掉。
+//   只在寫實外觀的晴天作用；其他天氣沒有元件天空，用原本的。關掉時完全不碰參數，畫面和沒有這個功能一樣。
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+#include "Core/AzrSkyTable.h"
+
+namespace azrw {
+
+constexpr double kSkyMinRealSec = 120.0;      // 時間流速再快，一次過渡至少這麼多現實秒【提案】
+constexpr double kSkyMaxStepSec = 0.1;        // 卡頓時一格最多當成這麼久
+constexpr double kSkyJumpHours = 0.25;        // 時刻跳超過這麼多＝不是正常流動
+constexpr double kSkyMinUThickM = 100.0;      // 散布積雲消失前先壓到這麼薄（總表下限）
+/** AzrSkyKit.ush 的細節拉伸方向三層共用 ADir：換 A 的走向時，B、U 還看得到的話要先把扯邊（ARag）收到 0。著色器改成各層用自己的走向後，這裡改 false */
+constexpr bool kSkyADirShared = true;
+
+inline std::uint64_t SkyHash(std::uint64_t x) {      // splitmix64
+  x += 0x9E3779B97F4A7C15ull;
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+  return x ^ (x >> 31);
+}
+/** 公曆 → 連續的日數 */
+inline long long SkyDayNumber(int y, int m, int d) {
+  y -= m <= 2;
+  const int era = (y >= 0 ? y : y - 399) / 400;
+  const int yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  return era * 146097LL + yoe * 365LL + yoe / 4 - yoe / 100 + doy;
+}
+struct SunHours { double rise = 6, set = 18; };
+/** 這一天日出、日落的當地時刻；永晝、永夜或怪時區用 6／18 */
+inline SunHours SunHoursFor(const Params& p) {
+  SunHours r;
+  SkyTime t = ToSkyTime(p);
+  const GeoPos g = ToGeo(p);
+  auto el = [&](double h) { t.hourLocal = h; return SunPosition(JulianDayUT(t), g).elevationGeomDeg + 0.833; };
+  auto cross = [&](double a, double b, double& out) {
+    const bool up = el(b) > 0;
+    if ((el(a) > 0) == up) return;
+    for (int i = 0; i < 24; i++) { const double c = 0.5 * (a + b); ((el(c) > 0) == up ? b : a) = c; }
+    out = 0.5 * (a + b);
+  };
+  cross(0, 12, r.rise);
+  cross(12, 24, r.set);
+  if (r.rise < 4) r.rise = 4; else if (r.rise > 8.5) r.rise = 8.5;
+  if (r.set < 15.5) r.set = 15.5; else if (r.set > 20.5) r.set = 20.5;
+  return r;
+}
+
+struct SkySlot { int slot = 1; long long day = 0; };      // slot：0 早上、1 白天、2 黃昏、3 夜晚
+/** 現在是哪個時段。lead＝過渡要花幾個遊戲小時：早上、黃昏提早開始，太陽貼海平線時已經換好。午夜後到清晨算前一天的夜晚 */
+inline SkySlot SkySlotAt(long long day, double hour, const SunHours& s, double lead) {
+  const double morning = s.rise - 0.6 - lead, noon = s.rise + 3.0, night = s.set + 0.9;
+  double dusk = s.set - 0.9 - lead;
+  if (dusk < noon + 0.5) dusk = noon + 0.5;
+  if (hour < morning) return {3, day - 1};
+  return {hour < noon ? 0 : hour < dusk ? 1 : hour < night ? 2 : 3, day};
+}
+/** 依權重挑一套；這個時段沒有天空時沿用前一個時段的；整張表都沒有回傳 nullptr */
+inline const SkyEntry* PickSky(const std::vector<SkyEntry>& table, int seed, SkySlot at) {
+  for (int back = 0; back < kSkySlots; back++) {
+    long long total = 0;
+    for (const SkyEntry& e : table) if (e.slots & (1u << at.slot)) total += e.weight;
+    if (total > 0) {
+      const std::uint64_t h = SkyHash(SkyHash(SkyHash(static_cast<std::uint64_t>(seed)) ^ static_cast<std::uint64_t>(at.day)) + static_cast<std::uint64_t>(at.slot));
+      long long r = static_cast<long long>(h % static_cast<std::uint64_t>(total));
+      for (const SkyEntry& e : table) if (e.slots & (1u << at.slot)) { r -= e.weight; if (r < 0) return &e; }
+    }
+    if (--at.slot < 0) { at.slot = 3; at.day--; }
+  }
+  return nullptr;
+}
+
+struct SkyLayer { P cov; std::vector<P> pattern, body; };      // pattern＝改了會跳；body＝高度、厚度這類可以連續變的
+inline const std::vector<SkyLayer>& SkyLayers() {
+  static const std::vector<SkyLayer> l = {
+    {P::CloudRealKitACov, {P::CloudRealKitAKm, P::CloudRealKitADir, P::CloudRealKitAOffE, P::CloudRealKitAOffN}, {P::CloudRealKitABaseM, P::CloudRealKitAThickM}},
+    {P::CloudRealKitBCov, {P::CloudRealKitBKm, P::CloudRealKitBDir, P::CloudRealKitBOffE, P::CloudRealKitBOffN}, {P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitBMix}},
+    {P::CloudRealKitUCov, {P::CloudRealKitUKm, P::CloudRealKitUDir, P::CloudRealKitUOffE, P::CloudRealKitUOffN}, {P::CloudRealKitUBaseM, P::CloudRealKitUThickM}},
+    {P::CloudRealKitCAmt, {P::CloudRealKitCKm, P::CloudRealKitCDir, P::CloudRealKitCOffE, P::CloudRealKitCOffN}, {P::CloudRealKitCBaseM}},
+  };
+  return l;
+}
+/** 半次過渡最多走多少（單位同參數） */
+inline double SkyFull(P p) {
+  switch (p) {
+    case P::CloudRealKitACov: case P::CloudRealKitBCov: case P::CloudRealKitUCov: case P::CloudRealKitBMix: return 1.0;
+    case P::CloudRealKitCAmt: return 1.5;
+    case P::CloudRealKitABaseM: case P::CloudRealKitBBaseM: case P::CloudRealKitUBaseM: case P::CloudRealKitCBaseM: return 800.0;
+    case P::CloudRealKitAThickM: case P::CloudRealKitBThickM: return 400.0;
+    case P::CloudRealKitUThickM: return 3000.0;
+    case P::CloudRealKitDens: return 0.02;
+    case P::CloudRealKitARag: return 3.0;
+    default: return 0.25 * (Desc(p).maxV - Desc(p).minV);
+  }
+}
+
+class SkyVariation {
+public:
+  explicit SkyVariation(const std::vector<SkyEntry>& table = SkyTable()) : table_(&table) {
+    for (int i = 0; i < kParamCount; i++) if (std::strncmp(DescAt(i).key, "CloudRealKit", 12) == 0) Control(static_cast<P>(i));
+    for (const auto& o : SkyCommon()) Control(o.first);
+    for (const SkyEntry& e : table) for (const auto& o : e.ov) Control(o.first);
+  }
+  /** 天空表會改到的參數 */
+  bool Controls(P p) const { return controlled_[static_cast<int>(p)]; }
+  void Pin(P p) { pinned_[static_cast<int>(p)] = true; }
+  void ClearPins() { for (bool& b : pinned_) b = false; }
+  /** 下一格直接到位（重設、A/B 切換、讀檔） */
+  void Restart() { entry_ = nullptr; }
+  bool Active() const { return entry_ != nullptr; }
+  const SkyEntry* Current() const { return entry_; }
+  /** 還在過渡 */
+  bool Moving() const { return moving_; }
+
+  /** 一次過渡幾個現實秒：WeatherSkyBlendMin 個遊戲分鐘，但不短於 kSkyMinRealSec */
+  static double BlendRealSec(const Params& p) {
+    const double full = p[P::WeatherSkyBlendMin] * 60.0, least = full < kSkyMinRealSec ? full : kSkyMinRealSec, rate = p[P::TimeRate];
+    if (!(rate > 0)) return least;
+    const double s = rate > 1 ? full / rate : full;
+    return s > least ? s : least;
+  }
+
+  /** a：進來是遊戲原本要套的參數，出去是蓋上天空之後的。snap＝直接到位（拍圖） */
+  void Tick(Params& a, double realDt, bool snap) {
+    const SkyEntry* want = Want(a, realDt, snap);
+    if (!want) { entry_ = nullptr; moving_ = false; return; }
+    if (!entry_) snap = true;
+    entry_ = want;
+    const Params to = Resolve(*want, a);
+    if (snap) cur_ = to;
+    else Step(to, (realDt < 0 ? 0 : realDt > kSkyMaxStepSec ? kSkyMaxStepSec : realDt) / BlendRealSec(a));
+    moving_ = false;
+    for (P p : list_) { if (cur_[p] != to[p]) moving_ = true; a[p] = cur_[p]; }
+  }
+
+  /** 這一套天空的完整目標值；base＝遊戲原本的值 */
+  Params Resolve(const SkyEntry& e, const Params& base) const {
+    Params r = base;
+    for (P p : list_) if (std::strncmp(Desc(p).key, "CloudRealKit", 12) == 0) r[p] = Desc(p).def;
+    r[P::CloudRealKit] = 1;
+    for (const auto& o : SkyCommon()) r.Set(o.first, o.second);
+    for (const auto& o : e.ov) r.Set(o.first, o.second);
+    if (!(r[P::CloudRealKitUCov] > 0)) r[P::CloudRealKitUThickM] = kSkyMinUThickM;      // 沒有積雲時厚度沒有作用；停在最薄，要長出來時才不會一下冒出整朵
+    for (P p : list_) if (Pinned(p)) r[p] = base[p];
+    return r;
+  }
+
+private:
+  bool Pinned(P p) const { return pinned_[static_cast<int>(p)]; }
+  void Control(P p) { bool& c = controlled_[static_cast<int>(p)]; if (!c) { c = true; list_.push_back(p); } }
+
+  const SkyEntry* Want(const Params& a, double realDt, bool& snap) {
+    const int pick = a.I(P::WeatherSkyPick);
+    if (!a.B(P::WeatherSkyAuto) && pick == 0) return nullptr;
+    if (a.I(P::CloudLook) != 1 || a.I(P::WeatherType) != 0 || a[P::WeatherRain] > 0) return nullptr;
+    const SkyTime t = ToSkyTime(a);
+    const long long day = SkyDayNumber(t.year, t.month, t.day);
+    const double now = static_cast<double>(day) * 24.0 + t.hourLocal, rate = a[P::TimeRate] > 0 ? a[P::TimeRate] : 0;
+    if (std::fabs(now - lastHours_ - realDt * rate / 3600.0) > kSkyJumpHours) snap = true;
+    lastHours_ = now;
+    if (pick > 0) {
+      for (const SkyEntry& e : *table_) if (e.id == pick) return &e;
+      return nullptr;      // 沒有這個編號：用原本的天空
+    }
+    const double key[4] = {static_cast<double>(day), a[P::TimeLatitude], a[P::TimeLongitude], a[P::TimeUtcOffset]};
+    if (std::memcmp(key, sunKey_, sizeof key) != 0) { sun_ = SunHoursFor(a); std::memcpy(sunKey_, key, sizeof key); }
+    double lead = snap ? 0.0 : BlendRealSec(a) * rate / 3600.0;
+    if (lead > 2.5) lead = 2.5;
+    return PickSky(*table_, a.I(P::WeatherSkySeed), SkySlotAt(day, t.hourLocal, sun_, lead));
+  }
+
+  void Move(P p, double to, double ds) {
+    const double cap = 2.0 * ds * SkyFull(p), d = to - cur_[p];
+    cur_[p] = std::fabs(d) <= cap ? to : cur_[p] + (d > 0 ? cap : -cap);
+  }
+  void MoveCover(const SkyLayer& l, double to, double ds) {
+    if (l.cov == P::CloudRealKitUCov && to <= 0 && cur_[l.cov] > 0 && !Pinned(P::CloudRealKitUThickM)) {
+      // 著色器裡積雲的量趨近 0 時，圖上最高的那些仍然在（減的是 0.6）：先壓扁，再關掉
+      Move(P::CloudRealKitUThickM, kSkyMinUThickM, ds);
+      if (cur_[P::CloudRealKitUThickM] > kSkyMinUThickM) { if (cur_[l.cov] > 0.01) Move(l.cov, 0.01, ds); return; }
+    }
+    Move(l.cov, to, ds);
+  }
+  void Step(const Params& to, double ds) {
+    for (P p : list_) if (Pinned(p)) cur_[p] = to[p];
+    cur_[P::CloudRealKit] = to[P::CloudRealKit];
+    bool done[kParamCount] = {}, busy = false, ragOff = false;
+    for (const SkyLayer& l : SkyLayers()) {
+      done[static_cast<int>(l.cov)] = true;
+      for (P p : l.pattern) done[static_cast<int>(p)] = true;
+      for (P p : l.body) done[static_cast<int>(p)] = true;
+      const bool isA = l.cov == P::CloudRealKitACov, isU = l.cov == P::CloudRealKitUCov;
+      bool differ = false;
+      for (P p : l.pattern) if (cur_[p] != to[p]) differ = true;
+      const bool seen = cur_[l.cov] > 0;
+      if (differ && !(seen && Pinned(l.cov))) {
+        const bool rag = kSkyADirShared && isA && cur_[P::CloudRealKitADir] != to[P::CloudRealKitADir] && !Pinned(P::CloudRealKitARag) &&
+                         cur_[P::CloudRealKitARag] > 0 && (cur_[P::CloudRealKitBCov] > 0 || cur_[P::CloudRealKitUCov] > 0);
+        if (seen) {
+          if (busy) continue;      // 等前一層換完
+          busy = true;
+          MoveCover(l, 0, ds);
+          if (rag && cur_[l.cov] <= cur_[P::CloudRealKitARag] / 3.0) ragOff = true;      // 和雲量差不多同時到 0
+        } else if (rag) {
+          ragOff = true;
+        } else {      // 上一格就已經是 0：換花樣，這一格仍然是 0，下一格才長出來
+          for (P p : l.pattern) cur_[p] = to[p];
+          for (P p : l.body) cur_[p] = to[p];
+          if (isU) cur_[P::CloudRealKitUThickM] = Pinned(P::CloudRealKitUThickM) ? to[P::CloudRealKitUThickM] : kSkyMinUThickM;
+        }
+        continue;
+      }
+      // 花樣一樣（或雲量被固定住、不能降到 0：花樣保持不動）
+      const bool growU = isU && !(to[l.cov] > 0);
+      for (P p : l.body) {
+        if (growU && p == P::CloudRealKitUThickM) continue;      // 由 MoveCover 壓扁
+        if (!seen && p != P::CloudRealKitUThickM) cur_[p] = to[p];
+        else if (seen) Move(p, to[p], ds);
+      }
+      if (!seen && isU && !Pinned(P::CloudRealKitUThickM)) cur_[P::CloudRealKitUThickM] = kSkyMinUThickM;
+      MoveCover(l, to[l.cov], ds);
+    }
+    for (P p : list_) if (!done[static_cast<int>(p)]) Move(p, ragOff && p == P::CloudRealKitARag ? 0.0 : to[p], ds);
+  }
+
+  const std::vector<SkyEntry>* table_;
+  std::vector<P> list_;
+  bool controlled_[kParamCount] = {}, pinned_[kParamCount] = {};
+  Params cur_;
+  const SkyEntry* entry_ = nullptr;
+  bool moving_ = false;
+  double lastHours_ = 0;
+  SunHours sun_;
+  double sunKey_[4] = {-1, -1, -1, -1};
+};
+
+}  // namespace azrw
