@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """用真的 HLSL 編譯器（Slang）編 ue/Shaders/AzrSkyKit.ush，並檢查「日落的加料」強度 0 時和舊版逐位元相同、開了之後沒有壞值。
-先裝：pip install slangpy。用法：python3 kit_check.py [舊版 git 版本，預設加料前的 6aaa2d0]
+先裝：pip install slangpy。用法：python3 kit_check.py [舊版 git 版本，預設 a906a75（Under、Haze 之前）]
 貼圖用固定的算式代替（不是真的雲圖），只驗算式，不看畫面；不是 UE 的 DXC，UE 專屬的錯誤仍要到 ROG 才看得到。"""
 import json, os, subprocess, sys, tempfile
 import numpy as np, slangpy as sp
-ROOT = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(__file__)), text=True).strip(); OLD = sys.argv[1] if len(sys.argv) > 1 else "6aaa2d0"
+ROOT = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(__file__)), text=True).strip(); OLD = sys.argv[1] if len(sys.argv) > 1 else "a906a75"
 TMP = tempfile.mkdtemp()
 for v in ("new", "old"):
     os.makedirs(f"{TMP}/{v}")
@@ -17,7 +17,7 @@ SRC = r"""struct FT2 { int d; float4 SampleLevel(SamplerState s, float2 u, float
 struct FT3 { int d; float4 SampleLevel(SamplerState s, float3 u, float l) { float a = exp2(-l); u *= 6.2831853; return 0.5 + a * 0.45 * float4(sin(3*u.x+u.y)*sin(4*u.z), sin(5*u.y+2*u.z)*cos(3*u.x), sin(7*u.x)*cos(6*u.y+u.z), sin(9*u.z+4*u.x)*cos(8*u.y)); } };
 #include "AzrSkyKit.ush"
 #ifdef HASNEW
-#define NEWSET K.Rim = E[5]; K.Fan = E[6]; K.Split = E[7]; K.SplitKm = -10.2; K.Beam = E[8]; K.BeamOff = 9.66;
+#define NEWSET K.Rim = E[5]; K.Fan = E[6]; K.Split = E[7]; K.SplitKm = -10.2; K.Beam = E[8]; K.BeamOff = 9.66; K.Under = E[6]; K.Haze = 0.5 * E[5];
 #else
 #define NEWSET
 #endif
