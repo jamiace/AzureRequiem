@@ -6,8 +6,9 @@
 ## 檔案（/mnt/project-files/Azure_Requiem/ue_cloud_out/散布積雲群與雲海/）
 | 檔案 | 用途 |
 | --- | --- |
-| `scatter_雲頂高度比例_4096.npy` | **規格第 1 種，A 通道**：散布積雲。4096²、float32、64 km、0＝沒雲、1＝最高（公尺數見 `scatter.json` 的 `top_m`） |
-| `sea_R_均勻分布_4096.npy` | **規格第 1 種，R 通道**：雲海，直方圖已攤平。`sea.json` 的 `height_m_at_u` 是 0～1 分 32 等分時的真正雲頂高度（m），用它把攤平的值換回高低，雲頂才不會全部一樣高 |
+| `scatter_A_給SkyKit_4096.npy`、`sea_A_給SkyKit_4096.npy` | **先用這兩張**：`T_AzrSkyKit` 的 A 通道。已照目前 `AzrSkyKit.ush` 的 `pow(t, 0.7)` 先反算，設 `UCov=1`、`UKm=64`、`UThickM`＝json 的 `top_m`（積雲群 1,134、雲海 1,662），著色器裡的雲頂高度就等於原本的公尺數。`UCov` 低於 1 會把矮雲淹掉，只剩高的 |
+| `scatter_雲頂高度比例_4096.npy` | 沒反算的比例：散布積雲。4096²、float32、64 km、0＝沒雲、1＝最高（公尺數見 `scatter.json` 的 `top_m`） |
+| `sea_R_均勻分布_4096.npy` | 規格第 1 種的 R 通道：雲海，直方圖已攤平。目前 R 那一層會把圖糊開再混（`AzrKit_Mass`），積雲的團塊會被抹掉，所以雲海建議先走 A。`sea.json` 的 `height_m_at_u` 是 0～1 分 32 等分時的真正雲頂高度（m），用它把攤平的值換回高低，雲頂才不會全部一樣高 |
 | `sea_雲頂高度比例_4096.npy` | 雲海沒攤平的高度，要跟 A 通道用同一套著色時用這張 |
 | `T_AzrFieldCumWide_Atlas.png` | 六種立體單朵，16384×16384，每朵 512×512×170 層；排法和四個通道同 `T_AzrRealCumWide`（`make_cumulus_hd.py --packwide`） |
 | `T_AzrField_scatter.png`、`T_AzrField_sea.png` | 擺位表（512×256、8 位元 RGBA） |
@@ -17,7 +18,7 @@
 欄＝順著走向（東），列＝垂直走向（北）。
 
 ## 建議用法
-1. 先接分布圖：`scatter` 放 T_AzrSkyKit 的 A，`sea_R` 放 R。便宜，遠景和高空夠用。
+1. 先接分布圖：積雲群或雲海的 `*_A_給SkyKit` 放 T_AzrSkyKit 的 A（一次一張）。便宜，遠景和高空夠用。
    高度圖近看（約 5 km 內）側面會像雪堆或直條，這是高度圖本身的限制，小樣已經看到，換任何排法都一樣。
 2. 近處換立體：`ue/Shaders/AzrCumulusField.ush` 的 `AzrField_Bake`，回傳值和現有 `AzrReal_Bake` 相同，可以直接換掉那一個函式，後面的打光照用。
    一個取樣點最多查 8 朵（平均見 json），比現有的 4 朵貴；**耗時沒量過**。

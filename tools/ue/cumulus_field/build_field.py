@@ -86,7 +86,7 @@ def field(out, name):
     C2 = C.copy(); C2[:, 3] *= 2; M, C2, cnt = place(C2, L, Vq); K = C2.copy(); K[:, 3] *= .5; T = encode(M, K)
     Image.fromarray(T).save(os.path.join(out, 'T_AzrField_%s.png' % name)); M2, C3 = decode(T, 256); dd = np.abs(C3[:, :2] - C2[:, :2]); dd = np.minimum(dd, L - dd); assert (M2 == M).all() and dd.max() < 1.1 and np.abs(C3[:, 3] - C2[:, 3]).max() < .01
     H = topmap(V, M2, C3, L, 4096, 4000.); g = Grid(4096, 1); H = np.maximum(g.blur(H, 22.0), 0); H[H < 12] = 0; top = float(H.max())
-    np.save(os.path.join(out, '%s_雲頂高度比例_4096.npy' % name), (H / top).astype(np.float32)); info = dict(name=name, clouds=len(C3), max_per_cell=int(cnt.max()), cover=float((H > 0).mean()), top_m=top, km=64)
+    np.save(os.path.join(out, '%s_雲頂高度比例_4096.npy' % name), (H / top).astype(np.float32)); np.save(os.path.join(out, '%s_A_給SkyKit_4096.npy' % name), ((H / top) ** (1 / .7)).astype(np.float32)); info = dict(name=name, clouds=len(C3), max_per_cell=int(cnt.max()), cover=float((H > 0).mean()), top_m=top, km=64)
     if name == 'sea':
         o = np.argsort((H + np.random.default_rng(1).random(H.shape) * 1e-3 * (H == 0) - 1e-3 * (H == 0)).ravel(), kind='stable'); U = np.empty(H.size, np.float32); U[o] = (np.arange(H.size) + .5) / H.size
         U = U.reshape(H.shape); q = np.linspace(0, 1, 33); info['height_m_at_u'] = [round(float(v), 1) for v in np.quantile(H, q)]; np.save(os.path.join(out, 'sea_R_均勻分布_4096.npy'), U)
