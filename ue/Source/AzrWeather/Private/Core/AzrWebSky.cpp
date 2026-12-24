@@ -179,6 +179,7 @@ double SinDeg(double d) { return std::sin(d * 3.14159265358979323846 / 180.0); }
 }
 
 double WebNightAmount(double el) { return 1.0 - Smooth01((SinDeg(el) + 0.15) / 0.49); }
+double NightDomeAmount(double el, double late) { return late <= 0.0 ? WebNightAmount(el) : WebNightAmount(el) * (1.0 - std::min(1.0, late) * (1.0 - Smooth01((-5.0 - el) / 6.0))); }
 double WebTwilight(double el, double a, double b) { return Smooth01((a - el) / (a - b)); }
 double WebMoonHour(double hour)
 {

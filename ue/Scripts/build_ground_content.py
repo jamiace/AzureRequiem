@@ -644,6 +644,7 @@ def build_ocean_v2(mpc):
                "  Isl.rgb = AzrV2_ReflTint(lerp(Isl.rgb, SkyL * 0.9, 1.0 - exp(-Isl.w / 90000.0)), SkyL, S.Deep, DistM);\n}\n"
                "float Fr = (0.02 + 0.98 * pow(1.0 - saturate(dot(V, Jn.xyz)), 5.0)) * saturate(Refl * 1.5);\n"
                "AzrIsl = Isl.rgb * (Fr * Hit) * (1.0 - S.Foam);\nAzrHit = max(Hit, AzrV2_ReflDown(S.Normal, V, DistM));\n"
+               "AzrHit = 1.0 - (1.0 - AzrHit) * lerp(1.0, min(1.0, 0.45 / max(Refl, 0.01)), AzrV2_gGlow);\n"      # 遠海換成同方位天色時，引擎自己的倒影不再依各天空的 OceanReflection 疊上去（1.0 的天空會整片發白）
                # 打中島時鏡面反射關成 0，引擎會以為這裡完全不反光、把水裡的光整份放出來 → 暗崖下面反而發亮；自己扣掉反射走的那一份（總消光不變）
                "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\n"
                "return Jn.xyz;")
