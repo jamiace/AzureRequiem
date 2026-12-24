@@ -229,10 +229,12 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 	if (A.Storm > 0.5)
 	{
 		// 風雨剛過：積雨雲＋遠近的積雲＋高空薄雲。日落那片蓋住整個天空的大雲不要
-		bool les = true; float4 bt; float bh; float be = AzrReal_Bake(A, m.xy - windM, m.z - baseM, mip * 0.5, bt, bh);
 		R = float3(AzrStorm_Tex(A, AzrStorm_Local(m), 0.0).x, 0.5, 7.0);
+		if (R.x > 250.0) return R;      // 已經在積雨雲深處：不用再查小積雲和薄雲
+		bool les = true; float4 bt; float bh; float be = AzrReal_Bake(A, m.xy - windM, m.z - baseM, mip * 0.5, bt, bh);
 		be -= 4000.0 * smoothstep(6000.0, 2500.0, length(m.xy - float2(1450.0, 1715.0)));      // 主塔正前方不放小積雲：搶戲、又像一顆顆球【提案】
 		if (be > R.x) R = float3(be, bh, 6.0);
+		if (R.x > 0.0) return R;
 		if (R.x <= 0.0) { float sc = AzrStorm_Scud(A, m); if (sc > R.x) R = float3(sc, 0.5, 8.0); }
 		for (int i = 0; i < 2; i++)
 		{

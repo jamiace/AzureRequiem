@@ -515,6 +515,7 @@ float AzrV2_ReflDown(float3 N, float3 V, float DistM)
 float4 AzrV2_JitterNormal(float3 N, float3 V, float Rough, float2 Rnd, float Part, float DistM)
 {
 	float var = pow(max(Rough, 1e-3), 4.0);
+	Part *= lerp(1.0, 0.40, smoothstep(1000.0, 4000.0, DistM));      // 遠處一個像素一個亂數會變成細沙一樣的雜點：大半改交給引擎的粗糙度【提案】
 	float sg = sqrt(0.5 * var * Part);
 	float r = sg * sqrt(-2.0 * log(max(Rnd.x, 1e-4)));
 	r = min(r, 3.0 * sg);

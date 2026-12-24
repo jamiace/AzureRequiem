@@ -45,7 +45,9 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 		float r = CD.x * 1000.0 - 130.0 * b.g - 60.0 * b.b - 60.0 * d.a; if (r <= 0.0) return O;
 		O.Extinction = 0.0022 * pow(saturate(r / 240.0), 1.3) * saturate((m.z - 420.0) / 250.0);
 	}
-	if (!rain && e > -20.0 && e < 420.0)
+	// 往太陽看、離起點 900 m 以外：細小的花椰菜平均下來只是把雲面往裡收一點，直接用平均值，少三次取樣【提案】
+	if (bShadow && !rain && ShadowM > 900.0 && ice < 0.02) s = min(e, AzrStorm_Tex(A, q, 3.5).x + 105.0) - 22.0 * up;
+	else if (!rain && e > -20.0 && e < 420.0)
 	{
 		// 單獨凸出來的小球削平：離大輪廓太遠的部分收回來，塔才是連成一體的大團【提案】
 		s = min(s, AzrStorm_Tex(A, q, 3.5).x * 1.0 + lerp(105.0, 900.0, ice));
@@ -79,9 +81,24 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	// 力量來自明暗：底部沉在自己的影子裡，往上才亮起來
 	float hv = smoothstep(900.0, 7500.0, m.z); amb *= lerp(1.0, rain ? 0.8 : lerp(0.26, 0.86, hv) * lerp(0.62, 1.08, west), low);
 	amb *= lerp(1.20, lerp(0.66, 0.92, mass), saturate(cre / 130.0));      // 溝裡暗、團頂亮；暗面裡對比收小，化成一整片
+	// 白天：暗面不是一片灰藍。朝外凸的團吃到海面和天邊的光、凹進去的沉下去；朝南、朝外的那側比較亮；鐵砧底下的乳房狀雲要看得出一顆一顆【提案】
+	float day = 1.0 - low; O.AO = 0.0;
+	if (day > 0.0 && !rain)
+	{
+		float e2 = AzrStorm_Tex(A, q, 2.0).x, c1 = AzrStorm_Tex(A, q, 3.6).x, c2 = AzrStorm_Tex(A, q, 5.0).x;
+		float bump = clamp((e2 - c1) / lerp(170.0, 120.0, ice), -1.0, 1.0), big = clamp((c1 - c2) / 420.0, -1.0, 1.0);
+		float dn = AzrStorm_Tex(A, q - float3(0.0, 0.0, 700.0), 2.0).x, open = saturate(0.5 - dn / 700.0);      // 底下是空的 → 海面反上來的光
+		float k = clamp(0.76 + 0.54 * bump + 0.42 * big + 0.30 * (west - 0.5) + 0.22 * (open - 0.5), 0.34, 1.55);
+		float3 tint = lerp(float3(1.02, 0.97, 0.94), float3(1.22, 1.04, 0.84), saturate(0.5 + 0.5 * bump + 0.4 * (open - 0.5)));
+		O.Emissive = 0.0; amb *= lerp(1.0, k, day) * lerp(float3(1.0, 1.0, 1.0), tint, day);
+		O.AlbedoRGB *= lerp(1.0, lerp(clamp(0.93 + 0.10 * bump + 0.08 * big, 0.78, 1.0), clamp(0.84 + 0.42 * bump + 0.26 * big, 0.50, 1.0), ice), day);
+		// 鐵砧底面：頭上壓著一公里多的冰晶，透下來的光是柔的灰，只有薄的邊緣才亮；不然整片白得像一塊布【提案】
+		float ov = ice * saturate(AzrStorm_Tex(A, q + float3(0.0, 0.0, 1100.0), 2.0).x / 420.0 + 0.25);
+		O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.50, 0.53, 0.58) * lerp(0.80, 1.20, saturate(0.5 + 0.5 * bump + 0.3 * big)), ov * day);
+	}
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	// 斜照的陽光：越高越金、越低越玫瑰紅，亮面留得住顏色
-	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.52, 0.38), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.10, mass), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
+	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.52, 0.38), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.03, smoothstep(0.12, 0.70, mass)), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
 	return O;
 }

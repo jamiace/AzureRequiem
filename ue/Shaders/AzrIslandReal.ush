@@ -64,9 +64,11 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	// 橫向岩層：厚薄不一的硬岩凸出來、軟岩縮進去，微微傾斜
 	float hb = h + 0.045 * m.x - 0.03 * m.y + 26.0 * (macro - 0.5) + 14.0 * (mid - 0.5);
 	float bed = 0.62 * Map.Sample(S, float2((m.x + m.y) / 5200.0, hb / 520.0)).g + 0.38 * Map.Sample(S, float2((m.x - m.y) / 3100.0 + 0.3, hb / 170.0)).g;
-	float ledge = smoothstep(0.42, 0.56, bed), cliff = smoothstep(0.30, 0.55, 1.0 - N.z);
+	// 岩層不是畫上去的條紋：有的地方斷掉、崩掉、被碎石蓋住，只有一段一段看得出來【提案】
+	float brk = smoothstep(0.34, 0.60, Map.Sample(S, m / 1250.0 + float2(h / 1400.0, 0.37)).g * 0.6 + Map.Sample(S, m.yx / 420.0 + h / 600.0).g * 0.4);
+	float ledge = lerp(0.5, smoothstep(0.34, 0.64, bed), 0.25 + 0.75 * brk), cliff = smoothstep(0.30, 0.55, 1.0 - N.z);
 	float gK = lerp(0.35, 1.0, slide) * lerp(1.0, lerp(1.0, 0.45, ledge), cliff);
-	float gully = lerp(0.5, lerp(gb.x, ga.x, wx), gK); g += float2(ga.y * wx, gb.y * (1.0 - wx)) * slope * 0.55 * gK;
+	float gully = lerp(0.5, lerp(gb.x, ga.x, wx), gK); g += float2(ga.y * wx, gb.y * (1.0 - wx)) * slope * 0.85 * gK;
 	O.N = normalize(N - float3(g, 0.0) * lerp(0.45, 0.8, rock));
 
 	float forest = AzrIsland_Forest(m, h, N.z);
@@ -80,11 +82,11 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	// 岩壁：順著高度一層一層，亮暗岩交錯
 	float strata = Map.Sample(S, float2((m.x + m.y) / 900.0, h / 60.0)).g;
 	float3 rk = lerp(float3(0.060, 0.052, 0.048), float3(0.185, 0.155, 0.128), saturate(strata * 0.4 + mid * 0.35 + grit * 0.45 - 0.1));
-	rk *= lerp(float3(0.62, 0.58, 0.60), float3(1.30, 1.22, 1.12), ledge);
+	rk *= lerp(float3(0.80, 0.76, 0.76), float3(1.16, 1.12, 1.06), ledge) * lerp(0.72, 1.22, smoothstep(0.35, 0.65, macro));
 	c = lerp(c, rk, rock);
 	// 溝裡長樹、積濕土，稜線露出淺色的岩石和草；整體提亮，背光時才看得出層次【提案】
 	c = lerp(c, lerp(float3(0.026, 0.044, 0.016), c * 0.55, 0.35), slope * smoothstep(0.62, 0.30, gully) * lerp(0.85, 0.65, rock));
-	c *= lerp(1.0, 1.55, slope * smoothstep(0.55, 0.90, gully)) * 1.35;
+	c *= lerp(1.0, 1.75, slope * smoothstep(0.50, 0.90, gully)) * lerp(1.0, 0.55, slope * smoothstep(0.45, 0.15, gully)) * 1.35;
 	// 沙灘與濕沙；水面下是沙底（淺水才會透出青綠色）
 	float beach = (1.0 - smoothstep(3.0, 9.0, h + (mid - 0.5) * 5.0)) * (1.0 - 0.8 * rock);
 	float3 sand = lerp(float3(0.34, 0.27, 0.185), float3(0.50, 0.42, 0.30), fine);

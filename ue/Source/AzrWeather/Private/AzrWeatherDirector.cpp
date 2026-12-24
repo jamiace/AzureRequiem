@@ -94,6 +94,7 @@ double MieHazeFactor(const azrw::Params& A) { return A.B(P::FogFromWebHaze) ? 1.
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
 
+TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
 TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
 
 // ---- 用屬性名稱設值（UE 5.9 的屬性名稱或設定函式不確定的地方用這個：找不到就記一次警告、不會編譯失敗）
@@ -746,12 +747,14 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const double LowCamFt = TraceCam ? TraceCam->GetCameraLocation().Z / 30.48 : 0.0;
 		const bool bLow = RealLook(A) && TraceCam && LowCamFt < A[P::CloudBaseFt] + (bCloudLowMode ? 200.0 : -300.0);
 		// 日落用原本那套雲和原本的步長；白天的立體雲才用細步（跳的步數跟著改，跳的距離一樣）【提案】
-		const bool bDuskSteps = DuskGrow(A, SunState.elevationDeg) > 0.0005;
+		// 白天在雲底以下也用同一套：看畫面的步數減半、空白處改細步（跳的距離一樣）。中午風暴 47 → 31 毫秒，靜態放大對照看不出差別（2026-12-24）【提案】
+		const bool bDuskSteps = bLow || DuskGrow(A, SunState.elevationDeg) > 0.0005;
 		// 日落：往太陽看的取樣從原值慢慢降到 1 倍（太陽 8.5 度→5 度；再早雲還很淡，取樣一降就看得到跳一下）。1 倍和 4 倍放大對照看不出差別，時間少四成（2026-12-24，非獨占）。
 		//   看畫面用的步數不能這樣減：減半就起顆粒【提案】
 		const auto ShadowScale = [&]() -> float
 		{
-			const double Full = A[P::CloudShadowSamples];
+			// 雲底以下：2 倍和 4 倍放大對照看不出差別（中午 67 → 46 毫秒）；1 倍會漏光，薄雲擋住的地方變亮，不能用【提案】
+			const double Full = bLow ? FMath::Min(A[P::CloudShadowSamples], 2.0) : A[P::CloudShadowSamples];
 			if (!bDuskSteps || Full <= 1.0) return F(Full);
 			return F(FMath::RoundToDouble(FMath::Lerp(Full, 1.0, FMath::Clamp((8.5 - SunState.elevationDeg) / 3.5, 0.0, 1.0)) * 2.0) * 0.5);
 		};
@@ -878,6 +881,13 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const float Sat = F(A[P::PostSaturation] * (1.0 - 0.15 * Low)), Con = F(FMath::Lerp(A[P::PostContrast], FMath::Min(A[P::PostContrast], DuskContrast), DuskLift(A, SunState.elevationDeg))), Gam = F(A[P::PostGamma]), Gain = F(A[P::PostGain]);
 		S.bOverride_ColorSaturation = true;
 		S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+		// 太陽低時，太陽旁邊的天空紅、綠都到頂、藍是 0，變成一片死黃：只把亮部的飽和度收一點，並且不讓引擎把顏色再往外撐【提案】
+		S.bOverride_ColorSaturationHighlights = true;
+		{ const double Hs = FMath::Lerp(1.0, (double)CVarAzrDuskHiSat.GetValueOnGameThread(), Low); S.ColorSaturationHighlights = FVector4(Hs, Hs, Hs, 1.0); }
+		S.bOverride_ColorCorrectionHighlightsMin = true;
+		S.ColorCorrectionHighlightsMin = F(FMath::Lerp(0.5, 0.25, Low));
+		S.bOverride_ExpandGamut = true;
+		S.ExpandGamut = F(1.0 - Low);
 		S.bOverride_ColorContrast = true;
 		S.ColorContrast = FVector4(Con, Con, Con, 1.f);
 		S.bOverride_ColorGamma = true;
