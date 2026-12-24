@@ -121,8 +121,12 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     from ue_sky import Sky, merged
     textures(); p = shot["params"]; A = {n: p.get(n, DEF.get(n, 0.)) for n in ("SkyRayleighScale", "SkyDuskRayleigh", "SkyOzone", "SkyDuskOzone", "SkyRealMie", "SkyMieAnisotropy", "SkyMieHeight", "SkyRealAerial", "PostRealDuskEV", "PostExposureBias", "PostContrast", "PostSaturation",
                                                                                        "PostWhiteTemp", "OceanReflection", "CloudRealSky", "SunCloudLight", "PostManualEV", "SkyDuskMieMin")}
-    A["DuskHiSat"] = .5; saz, sel, maz, mel = sun_of(shot); saz, sel = shot.get("sun", (saz, sel)); c = merged(component(A, sel)); c["PostProcess"]["FixedEV100"] = ev or 14.5      # 曝光照認可的 08、09 對出來（relight.EV）
+    A["DuskHiSat"] = .5; saz, sel, maz, mel = sun_of(shot); saz, sel = shot.get("sun", (saz, sel)); c = merged(component(A, sel)); c["PostProcess"]["FixedEV100"] = ev or float(np.interp(sel, [7, 18], [14.5, A["PostManualEV"]]))      # 日落照認可的 08、09 對出來（relight.EV）；白天用引擎的值（和 r22 20,000 ft 實拍的天空差不到 0.3 級）
     c["SkyAtmosphere"]["MultiScatteringFactor"] = p.get("SkyMultiScatter", DEF["SkyMultiScatter"])
+    # 白天（元件值是照日落寫的）：空氣遠近跟太陽高度 RealAerialK、地平線淡藍 SkyHorizonK，和導演程式相同；太陽 4° 以下沒有差別
+    a_ = c["SkyAtmosphere"]; t = np.clip((sel - 4) / 31, 0, 1); a_["AerialPespectiveViewDistanceScale"] = A["SkyRealAerial"] * (.15 + .85 * t * t * (3 - 2 * t))
+    t = np.clip((sel - 15) / 17, 0, 1); hk_ = np.array([1.36, 1.08, .90]) ** (p.get("SkyRealHorizon", DEF["SkyRealHorizon"]) * t * t * (3 - 2 * t))
+    a_["RayleighScattering"] = (np.array(a_["RayleighScattering"]) * hk_).tolist(); a_["SkyAndAerialPerspectiveLuminanceFactor"] = (np.array(a_["SkyAndAerialPerspectiveLuminanceFactor"]) / hk_).tolist()
     g = p.get("SkyDuskGlow", 0) * (1 - np.interp(sel, [2, 6], [0, 1]))      # 導演程式 SkyDuskGlow 那段
     if g > 0:
         a_ = c["SkyAtmosphere"]; mix = lambda x, y: (np.asarray(x, float) + (np.asarray(y, float) - x) * g).tolist(); M = A["SkyRealMie"] / 9
@@ -132,11 +136,12 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     for k, v in (sky or {}).items(): c[k].update(v)
     if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
         t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
+    gd = 2. ** (c["PostProcess"]["FixedEV100"] - 14.5)      # 雲的倍率是在 14.5 對出來的，曝光換了要一起換
     s = Sky(c, fast=True); h = w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
-    a, e = np.radians(saz), np.radians(sel); E = np.zeros(112, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 200); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
+    a, e = np.radians(saz), np.radians(sel); E = np.zeros(112, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
     if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、CloudShadowSamples，看實拍的大塊明暗要開
     night = shot.get("night")      # 夜裡：dict(amb=環境光, moon=月光, dir=指向月亮（東、北、上）)
     if night is None and sel < -8: night = _night_inputs(sel, maz, mel, p); E[109] = 1 / 45000      # NightHazeK
@@ -146,7 +151,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
-    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * GAIN[0] + O[..., 1, :3] * GAIN[1], O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
+    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * GAIN[0] * gd + O[..., 1, :3] * GAIN[1] * gd, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
     k = 4; se = np.where(sky_, el, .05); lo = s.sky(ra[::k, ::k], np.maximum(se[::k, ::k], .05), hk, 40); B = np.stack([nd.map_coordinates(lo[..., j], np.mgrid[0:h, 0:w] / k, order=1, mode="nearest") for j in range(3)], -1)
     lowk = np.clip((12 - sel) / 6, 0, 1); B = B * (1 + lowk * (np.stack([np.interp(el, [0, 1, 2.5, 5, 9, 16], FIX[:, j]) for j in range(3)], -1) - 1))
     ang = np.hypot(ra * np.cos(np.radians(sel)), el - sel); B = B + (s.sun_trans(hk) * s.E)[None] * (900 * np.exp(-(ang / .3) ** 4) + 1.0 / (1 + (ang / .5) ** 2) ** 1.5)[..., None] * .35      # 太陽盤與泛光（粗估）
