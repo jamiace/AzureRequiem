@@ -266,3 +266,6 @@ Fan、Haze、Under 都畫在雲的那一層，不在 SkyAtmosphere 裡：海面�
 `shots_day_moods.json`：`day_backlit` 逆光破雲、`day_prerain` 雨前灰雲、`day_hazy` 薄霧白天、`day_sunbreak` 雲間日光。用認可的白天 05 和日落 09 的雲圖，只改參數。雲邊的方塊是預覽取樣粗，不是設定。`day_highveil` 高空薄雲。高空雲由 `CloudRealKitCDir` 的小數位選套組（.01～.18），整數等於用舊的單層卷雲、幾乎看不到，除雨前外都補上了套組。
 
 `kit_render.py` 的白天雲光已對認可的白天 05 實拍逐點校正（`DAY`，太陽 18° 以上；7° 以下照舊用日落的倍率，中間漸變），同機位的雲形逐塊對得上、明暗接近，上面「白天的雲光比例還沒校正」那句從這版起不適用。只對過這一張，高空雲海沒對過。白天的天空比實拍略偏紫，海面仍不準。
+
+## r24 修正（2026-12-25）
+海平線亮線的原因與 `CloudRealKitRound`、逆光的島 `SkyIslandBacklit`、各清單改了什麼：見 `HANDOVER_r24.md`。未在 Unreal 編譯、實拍。
