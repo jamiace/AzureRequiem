@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """積雨雲的塔身（第五版，可直接換掉 make_storm.py 的雲形）：盒子 48×24×13.5 km，主塔在 (9000,1500)。鐵砧由 tools/ue/cirrus/make_anvil.py 做，這裡只負責合在一起。
   大塊（125 m 格，一座座直立的塔）→ tower_sculpt.grow 一級一級往外鼓 → 轉成 1024×512×512。
-  python tower_storm.py <輸出資料夾> [--draft] [--anvil anvil_density_s*.npy] [1618] [1736] [1712] [16] [04] [dusk]
+  python tower_storm.py <輸出資料夾> [--draft] [--group 天] [--anvil anvil_density_s*.npy] [1618] [1736] [1712] [16] [04] [dusk]
   （後面的數字是要畫的小樣，不寫就不畫；1618／1736／1712 和 r17 實拍三張同機位、同太陽方向）"""
 import numpy as np, sys, os, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -18,6 +18,30 @@ TOWERS = [(100, 1000, 3900, 12500, 6), (-1300, -2500, 3300, 9900, 6), (2600, -23
 # 塔旁邊被風扯出的薄片（照客機影片 075332）：相對主塔中心的 x、y、高度、半長、半寬、厚、往下風抬高（m）。順風＝−x，和鐵砧同方向。只放在輪廓兩側：放在塔正面會像一道疤【提案】
 SHREDS = [(-9100, -1300, 6400, 3900, 1450, 330, 520), (-11200, 200, 7500, 2600, 1100, 260, 340), (9100, -3300, 6400, 2700, 1100, 290, 400), (12500, -500, 6900, 3000, 1200, 290, -330), (-13400, -700, 5300, 2000, 900, 240, 220)]
 DZ = LZ / 512
+# 塔群（--group 名字，預設不用）：塔和塔之間透出天空，照參考圖 04。每座＝相對主塔中心的 x、y、半徑、塔頂高（m）；最後是種子。沒有鐵砧【提案】
+# 主體是一大片連在一起的塔、頂上的缺口深淺不一，旁邊再幾座小很多的。淘汰過：一根根細柱分開站（像海蝕柱）、往上收尖（像岩山）、每群收成一個圓頂（像鐘罩排在盤子上）
+GROUPS = {'天': ([(-5200, -300, 1500, 6900), (-3000, 300, 1900, 9900), (-700, -900, 1400, 5700), (1500, 200, 1700, 10700), (3900, -700, 1300, 8000), (5800, 200, 1200, 4600), (10200, 900, 2100, 8600), (12600, 300, 1500, 6800), (8200, -600, 1200, 4300),
+                 (-11500, -300, 1400, 4700), (-13600, 300, 1700, 6100), (-15600, -300, 1100, 3700), (-19800, 200, 1300, 3900), (-22000, 300, 1000, 2900)], 9),
+          '地': ([(-4300, 200, 2000, 10800), (-2000, -900, 1600, 8700), (300, 300, 1500, 9700), (2300, -800, 1500, 6500), (4300, 200, 1200, 7400), (-6600, -500, 1400, 6300), (9300, 600, 1500, 5200), (11500, 500, 1900, 7600),
+                 (-13200, 200, 1500, 5600), (-15300, -500, 1300, 4100), (-18300, 300, 1100, 4800), (-21500, 0, 1500, 3000)], 1),
+          '玄': ([(-6000, 0, 1300, 5600), (-3900, -600, 1600, 8000), (-1600, 300, 1900, 10200), (800, -900, 1500, 9100), (3000, 300, 1900, 11000), (5300, -500, 1500, 7000), (7300, 400, 1200, 8100), (12300, 300, 1700, 5600),
+                 (-12000, 400, 1200, 6600), (-14300, -300, 1600, 4600), (-17200, 300, 1200, 3300), (-21300, 300, 1500, 5000)], 2)}
+GROUP = sys.argv[sys.argv.index('--group') + 1] if '--group' in sys.argv else None
+
+
+def group_lobes(towers, seed):
+    """塔群：每座塔＝主柱＋塔頂一圈大小高矮不一的小頭（頂上才參差）＋塔身側面的小團；底下一條高矮疏密不同的低雲堤"""
+    g = np.random.default_rng(seed); o = []
+    for x, y, r, top in towers:
+        lx = g.normal(-.10, .06); z = 1300.
+        while z < top - 1.1 * r: o.append((x + lx * (z - 1300) + g.normal(0, .18 * r), y + g.normal(0, .18 * r), z, r * g.uniform(.82, 1.08) * (1.12 - .18 * (z / top)))); z += .6 * r
+        xt, zt = x + lx * (top - 1300), top - 1.15 * r; o.append((xt, y, zt, .85 * r))
+        for i in range(6): q = r * g.uniform(.26, .74); a = 6.28 * (i + g.uniform(-.35, .35)) / 6; e = g.uniform(.0, 1.35); d = r - .30 * q; o.append((xt + d * np.cos(a) * np.cos(e), y + d * np.sin(a) * np.cos(e) * .9, zt + d * np.sin(e), q))
+        for i in range(int(top / 1500)): q = r * g.uniform(.25, .70); a = g.uniform(3.14, 6.28) if i % 3 else g.uniform(0, 3.14); zz = g.uniform(1500, max(top - 1.2 * r, 1700)); o.append((x + lx * (zz - 1300) + (r - .2 * q) * np.cos(a), y + (r - .2 * q) * np.sin(a), zz, q))
+    for x in np.arange(-24000, 14500, 800.):
+        w = .5 + .4 * np.sin(x / 2900 + seed) + .35 * np.sin(x / 1130 + 2 * seed)
+        if w > .12: r = g.uniform(500, 1050); o.append((x + g.normal(0, 350), g.normal(-1300, 1200), 1200 + g.uniform(0, 900) * w, r))
+    return o
 
 
 def lobes(seed=24):
@@ -41,9 +65,11 @@ def form(c=125., seed=3):
     """整體大形。回傳 F（m，正＝裡面）"""
     nx, ny, nz = int(LX / c), int(LY / c), int(LZ / c); z, y, x = np.meshgrid((np.arange(nz) + .5) * c, (np.arange(ny) + .5) * c - LY / 2 - AY, (np.arange(nx) + .5) * c - LX / 2 - AX, indexing='ij'); sh = z.shape
     n3 = lambda cell, s: TH.noise(sh, (cell / c,) * 3, seed + s); n2 = lambda cx, cy, s: TH.noise((ny, nx), (cy / c, cx / c), seed + s)
-    wx, wy, wz = (520 * n3(2400., i) for i in range(3)); F = np.full(sh, -3000., np.float32)
-    for X, Y, Z, r in lobes(): F = smax(r - np.sqrt((x + wx - X) ** 2 + (y + wy - Y) ** 2 + (z + wz - Z) ** 2), F, 300.)
+    wk, sk, ls = (230, 170., group_lobes(*GROUPS[GROUP])) if GROUP else (520, 300., lobes())      # 塔群揉歪的力道小一點，塔頭才不會被拉成尖角
+    wx, wy, wz = (wk * n3(2400., i) for i in range(3)); F = np.full(sh, -3000., np.float32)
+    for X, Y, Z, r in ls: F = smax(r - np.sqrt((x + wx - X) ** 2 + (y + wy - Y) ** 2 + (z + wz - Z) ** 2), F, sk)
     F = np.maximum(F, nd.gaussian_filter(F, 520. / c) - 40)      # 把黑洞一樣的凹坑填平
+    if GROUP: return F.astype(np.float32)      # 塔群自己有低雲堤，不要橢圓的裙邊：會變成一塊切齊的底板
     # 底部的裙邊：只在塔腳附近、薄薄一層，把塔腳連起來；寬的暗雲帶另外由 deck() 做（以前裙邊高 1.5 km 又往外鼓，左端就成了一條厚舌頭）
     rr = np.hypot((x + 500) / 12500., (y - 300) / 5600.); H = 650 * np.clip(1 - rr, 0, 1) ** .5 * (1 + .5 * n2(3200., 2400., 11)) + 160 * n2(1500., 1300., 12); H = H * np.clip((H - 250) / 350, 0, 1); return smax(np.minimum((900 + H - z) * .7, (1 - rr) * 2500), F, 350.).astype(np.float32)
 

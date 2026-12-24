@@ -28,16 +28,20 @@ def shader(ush):
     u=open(d+'/AzrSkyKit.ush',encoding='utf-8').read()
     names=[n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};",re.sub(r"//.*","",u),re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float","").split(",") if n.strip()]
     s=(SL[:a]+BODY+SL[b:]).replace("//KITSET","".join(f"K.{n} = E[{32+i}];" for i,n in enumerate(names))); open(d+'/r.slang','w',encoding='utf-8').write(s); return d,names
-def run(shot,ush,w=128,po=None):
-    R.textures(); p=shot['params']; d,names=shader(ush); K={n:p.get('CloudRealKit'+n,R.KIT.get(n,0.)) for n in names}; saz,sel,_,_=R.sun_of(shot); saz,sel=shot.get('sun',(saz,sel)); h=w*9//16
-    cam=[x*.3048 for x in shot['pos_ft']]; f=h/2/np.tan(np.radians(shot['vfov']/2)); y,x=np.mgrid[0:h,0:w]+.5; P=np.radians(shot['pitch']); cx,cy=(x-w/2)/f,(h/2-y)/f; fw,up=np.cos(P)-cy*np.sin(P),np.sin(P)+cy*np.cos(P); az=np.radians(shot['yaw'])+np.arctan2(cx,fw); el=np.arctan2(up,np.hypot(cx,fw))
-    E=np.zeros(120,'f4'); E[:3]=[cam[1],cam[0],cam[2]]; aa,e=np.radians(saz),np.radians(sel); E[3:6]=[np.cos(e)*np.cos(aa),np.cos(e)*np.sin(aa),np.sin(e)]; hi=cam[2]>3000; E[6]=p.get('CloudTracingHighKm',300) if hi else p.get('CloudTracingMaxKm',100); E[7]=1; E[32:32+len(names)]=[K[n] for n in names]
+def extent(K,hi):
     lo,top=1e9,0
     if K['ACov']>0: lo=min(lo,K['ABaseM']-.85*K['AThickM']-120); top=max(top,K['ABaseM']+1.3*K['AThickM']+(2100 if hi else 120))
     if K['UCov']>0: lo=min(lo,K['UBaseM']-200); top=max(top,K['UBaseM']+1.1*K['UThickM']+120)
     if K['BCov']>0: lo=min(lo,K['BBaseM']-.85*K['BThickM']-120); top=max(top,K['BBaseM']+1.3*K['BThickM']+120)
     if K['CAmt']>0: top=max(top,13600)
-    E[112:117]=[max(lo,150),top,1075 if hi else 768,89.6 if hi else 4.,4 if sel>15 else 2]
+    return max(lo,150),top
+def steps(hi,sel): return 1075 if hi else 768,89.6 if hi else 4.,4 if sel>15 else 2      # 步數上限、滿步數的距離 km、空的地方一次跳幾步
+def run(shot,ush,w=128,po=None):
+    R.textures(); p=shot['params']; d,names=shader(ush); K={n:p.get('CloudRealKit'+n,R.KIT.get(n,0.)) for n in names}; saz,sel,_,_=R.sun_of(shot); saz,sel=shot.get('sun',(saz,sel)); h=w*9//16
+    cam=[x*.3048 for x in shot['pos_ft']]; f=h/2/np.tan(np.radians(shot['vfov']/2)); y,x=np.mgrid[0:h,0:w]+.5; P=np.radians(shot['pitch']); cx,cy=(x-w/2)/f,(h/2-y)/f; fw,up=np.cos(P)-cy*np.sin(P),np.sin(P)+cy*np.cos(P); az=np.radians(shot['yaw'])+np.arctan2(cx,fw); el=np.arctan2(up,np.hypot(cx,fw))
+    E=np.zeros(120,'f4'); E[:3]=[cam[1],cam[0],cam[2]]; aa,e=np.radians(saz),np.radians(sel); E[3:6]=[np.cos(e)*np.cos(aa),np.cos(e)*np.sin(aa),np.sin(e)]; hi=cam[2]>3000; E[6]=p.get('CloudTracingHighKm',300) if hi else p.get('CloudTracingMaxKm',100); E[7]=1; E[32:32+len(names)]=[K[n] for n in names]
+    lo,top=extent(K,hi)
+    E[112:117]=[lo,top,*steps(hi,sel)]
     px=np.stack([az,el],-1).reshape(-1,2).astype('f4'); n=4; od=np.arange(len(px)); sun=np.ones(48,'f4')
     r=po.map(R._work,[(d,E,sun,px[od%n==i]) for i in range(n)],chunksize=1); O=np.zeros((len(px),2,4),'f4')
     for i in range(n): O[od%n==i]=r[i]
