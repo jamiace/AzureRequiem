@@ -1,0 +1,129 @@
+{
+ "note": "r18 給導演看的圖：機位、時間、參數【提案】",
+ "shots": [
+  {
+   "name": "fog_dawn",
+   "pos_ft": [
+    14108,
+    -47900,
+    2953
+   ],
+   "yaw": 72,
+   "pitch": -3,
+   "time": 6.9,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 42,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "fog_day",
+   "pos_ft": [
+    14108,
+    -47900,
+    2953
+   ],
+   "yaw": 72,
+   "pitch": -3,
+   "time": 10.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 42,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "fog_low",
+   "pos_ft": [
+    31168,
+    -42651,
+    1247
+   ],
+   "yaw": 125,
+   "pitch": 4,
+   "time": 8.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 45,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "fog_night",
+   "pos_ft": [
+    14108,
+    -47900,
+    2953
+   ],
+   "yaw": 72,
+   "pitch": 0,
+   "time": 22.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 42,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  }
+ ]
+}

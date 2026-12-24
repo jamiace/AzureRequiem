@@ -5,6 +5,7 @@
 // =====================================================================================================
 #pragma once
 #include "/Project/AzrWeather/AzrCloud.ush"
+#include "/Project/AzrWeather/AzrValleyFog.ush"
 
 struct AzrKit
 {
@@ -17,6 +18,8 @@ struct AzrKit
 	float Moon, City, CityE, CityN;      // 夜晚：月亮旁透光的雲（照片 65、66）、城市燈光照亮的雲底（照片 59～61、71）；0＝原樣【提案】
 	float UBelly, UTuft;
 	float Round;      // 1＝雲和貼海的空氣層跟著地球彎，一直接到真正的海平線；0＝平的（原樣）【提案】
+	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
+	Texture2D GndTex;      // 霧用的地面高度 T_AzrFogGround
 	Texture2D HiTex;            // 每種天空自己的高空雲（T_AzrKitHigh，RGBA 各四格＝16 種，類型 4～19；tools/ue/cirrus/make_sky_highs.py）【提案】
 };
 float AzrKit_Sheet(AzrKit K);
@@ -449,6 +452,7 @@ float3 AzrKit_CD(AzrKit K, float3 RelCm, float3 CamCm, float2 wind, Texture2D Ma
 	RelCm = AzrKit_RoundRel(K, RelCm);
 	float4 e = AzrKit_Edge(K, Map, Map2, S, AzrCloud_WorldM(CamCm + RelCm), AzrCloud_WorldM(CamCm), wind, length(RelCm) * 0.01);
 	if (e.x > 0.0) return float3(e.x * 0.001, e.y * 0.001, e.z + 0.98 * e.w * 0.5);
+	if (K.Fog > 0.0) { float3 mf = AzrCloud_WorldM(CamCm + RelCm); if (AzrValleyFog_In(K.GndTex, S, K.FogTopM, mf.xy, mf.z)) return float3(0.001, 0.0, 7.0); }
 	return e.x > (AzrKit_Hi1(K, CamCm.z * 0.01) > 0.5 ? -12.0 : -110.0) ? float3(1e-5, 0.0, 1.0) : float3(0.0, 0.0, 0.0);
 }
 // 往太陽算遮光的取樣不看高雲：薄雲自己的影子本來就只留一成，看不出差別，但每個高雲取樣點都要多走一整段（2026-12-24）【提案】
@@ -544,6 +548,22 @@ float AzrKit_Shred(Texture3D Detail, SamplerState DS, float2 p, float z, float d
 	if (f > 0.0) { float4 e = Detail.SampleLevel(DS, float3((a + (d.r - 0.5) * 110.0) * 3.1 + 814.0, (b + (d.g - 0.5) * 90.0) * 4.65, z * 4.65) / 2200.0, max(0.0, log2(distM / 12000.0 + 1e-3))); r += f * dot(e.ar, float2(0.07, 0.21)); }
 	return r;
 }
+// 山谷雲霧的濃度與天光；直射光、月光以外的明暗交給引擎【提案】
+AzrCloudUEOut AzrKit_ValleyFog(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm, float3 CamCm, float2 wind, SamplerState MS, Texture3D Shape, SamplerState SS, float3 SunDir, bool bShadow)
+{
+	AzrCloudUEOut O; O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0); float distM = length(RelCm) * 0.01, wl = length(wind);
+	O.Extinction = K.Fog * AzrValleyFog_Density(K.GndTex, MS, Shape, SS, K.FogTopM, m.xy, m.xy - wind, m.z, P.EvolutionM, wl > 1.0 ? wind / wl : float2(0.9, 0.43), distM) * lerp(0.08, 1.0, smoothstep(0.0, 260.0, distM));
+#if defined(SHADER_SHADOW_PS)
+	O.Extinction = min(O.Extinction, 0.008 * max(SunDir.z, 0.1));
+#endif
+	if (O.Extinction <= 0.0 || bShadow) return O;
+	float fix = AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction), low = 1.0 - smoothstep(0.08, 0.30, SunDir.z);
+	float3 amb = dot(AzrCloud_SkyERow(P, m.z), float3(0.2126, 0.7152, 0.0722)) * lerp(float3(0.80, 1.00, 1.32), float3(0.72, 0.76, 1.25), low) * (min(K.Shade, 1.6) / (2.0 * AZR_PI));
+	O.AlbedoRGB *= min(K.Lit * lerp(1.6, 1.0, low), 1.0); O.Emissive = amb * (O.Extinction * fix);
+	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB *= seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
+	if (P.NightAmb.z > 1e-6) O.Emissive += (P.NightAmb * 0.9 + AzrCloud_WebMoonRadiance(P.MoonCol, 0.8, dot(P.MoonDir, normalize(float3(RelCm.y, RelCm.x, RelCm.z))), distM)) * (O.Extinction * fix);
+	return O;
+}
 AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamCm, float2 wind, float3 CD, Texture2D Map, Texture2D Map2, SamplerState MS, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float NightHazeK)
 {
 	AzrCloudUEOut O;
@@ -551,6 +571,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	if (CD.x <= 1.5e-5) return O;
 	float3 RawCm = RelCm; RelCm = AzrKit_RoundRel(K, RelCm);
 	float3 m = AzrCloud_WorldM(CamCm + RelCm); float distM = length(RelCm) * 0.01; bool bShadow = ShadowM > 0.0;
+	if (CD.z >= 7.0) return AzrKit_ValleyFog(P, K, m, RelCm, CamCm, wind, MS, Shape, SS, SunDir, bShadow);
 	if (CD.z >= 6.0) return AzrKit_UnderAir(P, K, m, RawCm, CamCm, wind, Map, Map2, MS, SunDir, bShadow);
 	if (CD.z >= 5.0) return AzrKit_Air(P, K, m, RelCm, CamCm, wind, Map, Map2, MS, SunDir, bShadow);
 	if (bShadow && int(floor(CD.z)) == 4 && K.UTuft > 0.0 && !AzrKit_UCalm(K))

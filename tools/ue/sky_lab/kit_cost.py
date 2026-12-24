@@ -23,8 +23,8 @@ BODY='''
 def shader(ush):
     import tempfile
     d=tempfile.mkdtemp()
-    for f,p in (("AzrSkyKit.ush",ush),("AzrCloud.ush",R.ROOT+'/ue/Shaders/AzrCloud.ush')):
-        s=open(p,encoding='utf-8').read().replace("/Project/AzrWeather/",""); open(d+'/'+f,'w',encoding='utf-8').write(s.replace("Texture2D ","FT2 ").replace("Texture3D ","FT3 ") if 'Kit' in f else s)
+    for f,p in (("AzrSkyKit.ush",ush),("AzrCloud.ush",R.ROOT+"/ue/Shaders/AzrCloud.ush"),("AzrValleyFog.ush",R.ROOT+"/ue/Shaders/AzrValleyFog.ush")):
+        s=open(p,encoding='utf-8').read().replace("/Project/AzrWeather/",""); open(d+'/'+f,'w',encoding='utf-8').write(s.replace("Texture2D ","FT2 ").replace("Texture3D ","FT3 ") if "Kit" in f or "Fog" in f else s)
     u=open(d+'/AzrSkyKit.ush',encoding='utf-8').read()
     names=[n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};",re.sub(r"//.*","",u),re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float","").split(",") if n.strip()]
     s=(SL[:a]+BODY+SL[b:]).replace("//KITSET","".join(f"K.{n} = E[{32+i}];" for i,n in enumerate(names))); open(d+'/r.slang','w',encoding='utf-8').write(s); return d,names
@@ -37,9 +37,11 @@ def run(shot,ush,w=128,po=None):
     if K['UCov']>0: lo=min(lo,K['UBaseM']-200); top=max(top,K['UBaseM']+1.1*K['UThickM']+120)
     if K['BCov']>0: lo=min(lo,K['BBaseM']-.85*K['BThickM']-120); top=max(top,K['BBaseM']+1.3*K['BThickM']+120)
     if K['CAmt']>0: top=max(top,13600)
-    E[112:117]=[max(lo,150),top,1075 if hi else 768,89.6 if hi else 4.,4 if sel>15 else 2]
+    fog=K.get('Fog',0)>0
+    if fog: lo=min(lo,K['FogTopM']-570); top=max(top,K['FogTopM']+410)
+    E[112:117]=[max(lo,20 if fog else 150),top,1075 if hi else 768,89.6 if hi else 4.,4 if sel>15 else 2]
     px=np.stack([az,el],-1).reshape(-1,2).astype('f4'); n=4; od=np.arange(len(px)); sun=np.ones(48,'f4')
-    r=po.map(R._work,[(d,E,sun,px[od%n==i]) for i in range(n)],chunksize=1); O=np.zeros((len(px),2,4),'f4')
+    r=po.map(R._work,[(d,E,sun,px[od%n==i],np.full((od%n==i).sum(),1e9,'f4')) for i in range(n)],chunksize=1); O=np.zeros((len(px),2,4),'f4')
     for i in range(n): O[od%n==i]=r[i]
     return O.reshape(h,w,2,4)
 if __name__=='__main__':
