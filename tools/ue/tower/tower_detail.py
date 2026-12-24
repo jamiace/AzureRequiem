@@ -21,9 +21,9 @@ def _near(G, F, h):      # 靠近雲面的地方改用 場/坡度，才不會有
     for k in nb.prange(1, nz - 1):
         for j in range(1, ny - 1):
             for i in range(1, nx - 1):
-                if abs(F[k, j, i]) > 3 * h: continue
+                if abs(F[k, j, i]) > 5 * h: continue
                 g = np.sqrt((G[k, j, i + 1] - G[k, j, i - 1]) ** 2 + (G[k, j + 1, i] - G[k, j - 1, i]) ** 2 + (G[k + 1, j, i] - G[k - 1, j, i]) ** 2) / (2 * h)
-                d = min(max(G[k, j, i] / max(g, 1e-6), -3 * h), 3 * h); w = min(1.0, max(0.0, 2 - abs(d) / h)); F[k, j, i] = F[k, j, i] * (1 - w) + d * w
+                d = min(max(G[k, j, i] / max(g, 1e-6), -5 * h), 5 * h); w = min(1.0, max(0.0, (4.5 - abs(d) / h) / 3)); F[k, j, i] = F[k, j, i] * (1 - w) + d * w
 
 
 def sdf(G, h):
@@ -31,7 +31,7 @@ def sdf(G, h):
     from concurrent.futures import ThreadPoolExecutor
     i = G[::2, ::2, ::2] > 0
     with ThreadPoolExecutor(2) as p: a, b = p.map(lambda m: nd.distance_transform_edt(m).astype(np.float32), (i, ~i))
-    c = nd.gaussian_filter((a - b - np.where(i, .5, -.5)) * 2 * h, .7).astype(np.float32); F = zoom(c, G.shape, (0, 0, 0), (.5, .5, .5)); _near(G, F, h); return F
+    c = nd.gaussian_filter((a - b - np.where(i, .5, -.5)) * 2 * h, 1.4).astype(np.float32); F = zoom(c, G.shape, (0, 0, 0), (.5, .5, .5)); _near(G, F, h); return F
 
 
 @nb.njit(fastmath=True, inline='always')

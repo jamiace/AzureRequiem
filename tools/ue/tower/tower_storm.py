@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """積雨雲的塔身（可直接換掉 make_storm.py 的雲形）：盒子 48×24×13.5 km，主塔在 (9000,1500)、鐵砧往 −x。
   大塊（125 m 格，手擺）→ tower_sculpt.grow 一級一級往外鼓 → 轉成 1024×512×512。
-  python tower_storm.py <輸出資料夾> [--draft]"""
+  python tower_storm.py <輸出資料夾> [--draft] [16] [04] [dusk]   （後三個是要畫的小樣光線，不寫就不畫；種子固定 3／5）"""
 import numpy as np, sys, os, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from scipy import ndimage as nd
@@ -39,11 +39,12 @@ def form(c=125., seed=3):
     return F.astype(np.float32), I.astype(np.float32)
 
 
-def build(dx, seed=5, lv=((2300., 640., .7), (950., 410., .7), (340., 160., .6), (150., 55., .5))):
+def build(dx, seed=5, lv=((2300., 640., .7), (950., 410., .7), (340., 190., .65), (155., 80., .5))):
     F, I = form(); sh = (int(round(LZ / dx)), int(LY / dx), int(LX / dx)); f = lambda a: D.zoom(a, sh, (dx / 250 - .5,) * 3, (dx / 125.,) * 3)
     F = D.sdf(f(F), dx); I = np.clip(f(I), 0, 1); lv = [l for l in lv if l[0] > 3.2 * dx]
     G = S.grow(F, dx, lv=lv, seed=seed, base=1050., keep=S.KEEP); w = np.clip(I * 1.6, 0, 1); G = G * (1 - w) + F * w      # 冰晶的鐵砧不長花椰菜
     I = np.maximum(I, S.softbase(np.arange(sh[0], dtype=np.float32)[:, None, None] * dx, 1050.))
+    G = S.clean(G)
     for a in (G,): a[:, :2] = a[:, -2:] = -900; a[:, :, :2] = a[:, :, -2:] = -900; a[-2:] = -900
     return G, I
 
@@ -63,7 +64,7 @@ def export(F, I, out):
 
 if __name__ == '__main__':
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); t = time.time(); draft = '--draft' in sys.argv; dx = 93.75 if draft else 46.875
-    F, I = build(dx); print('雲形 %.0f 秒' % (time.time() - t), F.shape, flush=True); np.save(out + '/F.npy', F); np.save(out + '/I.npy', I)
+    F, I = build(dx); print('雲形 %.0f 秒' % (time.time() - t), F.shape, flush=True)
     if not draft: export(F, I, out); print('輸出 %.0f 秒' % (time.time() - t), flush=True)
     for L in sys.argv[2:]:
         if L not in R.LIGHT: continue
