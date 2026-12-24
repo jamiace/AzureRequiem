@@ -29,6 +29,6 @@
 5. night_moon_holes、night_sheet_holes（月光、城市光用光色組的開關）
 6. day_sheet_holes、day_scatter
 7. deck_strip、s10w
-8. backlit、between_layers：離線還不夠像，最後拍。between_layers 下層雲海太平。
+8. backlit、between_layers：最後拍。between_layers 下層改用連片雲的高空雲頂（有起伏）；backlit 雲腹由褐改灰紫，照片的藍灰還差一點。
 
 - `DayTone` 對打散的中層雲（`BVary` > 0）也有作用，雲腹才有深淺；`BVary` 0 的天空不變。
