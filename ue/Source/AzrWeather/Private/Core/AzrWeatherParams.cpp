@@ -402,7 +402,8 @@ CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double tra
   const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
   double bottom = lowest - 1500.0;
   if (p.I(P::CloudLook) == 1) { const double b = lowest - 400.0 - p[P::CloudRealUnderM] - 0.5 * (p[P::CloudRealBaseVar] + p[P::CloudRealBaseRelief]); if (b < bottom) bottom = b; if (p[P::CloudRealVolKm] > 1.0 && lowest - 1700.0 * p[P::CloudRealVolZ] < bottom) bottom = lowest - 1700.0 * p[P::CloudRealVolZ]; }      // 雲往下長
-  if (bottom < 150.0) bottom = 150.0;
+  const double floorM = p.I(P::CloudLook) == 1 ? p[P::CloudRealFloorM] : 150.0;
+  if (bottom < floorM) bottom = floorM;
   if (p.I(P::CloudLook) == 1 && p[P::WeatherRain] > 0) bottom = 20.0;      // 雨幕從雲底畫到海面
   if (KitRoundAir(p)) bottom = 20.0;      // 擦過海面的視線在 6～16 km 外只剩幾十公尺高
   double top = p[P::CloudTowerFt];

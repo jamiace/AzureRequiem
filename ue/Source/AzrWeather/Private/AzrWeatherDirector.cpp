@@ -883,7 +883,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (bReal && A[P::CloudRealKit] > 0.5 && CloudComp->ViewSampleCountScale != ViewScale) CloudComp->SetViewSampleCountScale(ViewScale);
 		if (bTraceModeChanged || Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
 		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm,
-		             P::CloudLook, P::CloudRealKit, P::CloudRealKitRound, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitUnder}))
+		             P::CloudLook, P::CloudRealKit, P::CloudRealKitRound, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitUnder, P::CloudRealFloorM}))
 		{
 			const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
