@@ -7,19 +7,30 @@ from scipy import ndimage as nd
 LV = ((1700., 520., .50), (720., 215., .42), (310., 88., .36), (140., 36., .30))      # 圓頂大小、往外鼓多少、座標揉多歪（倍）
 
 
-KEEP = (.75, .55, .10, .04)      # 越小的瘤越只長在朝上、成群的地方，其餘留平
+KEEP = (.75, .30, .04, .0)      # 沒有瘤的大面還留多少起伏（第 1 級～第 4 級）
+SUN = (-.74, .12, .66)      # 瘤長在哪一側：朝上、偏向常見的受光側（盒子座標，−x 是傍晚太陽那邊）【提案】
 
 
 def softbase(z, base): t = np.clip((z - base) / 900, 0, 1); return .24 * (1 - t * t * (3 - 2 * t))      # 雲底邊緣模糊
 
 
+def mask(S, h, seed):
+    """0～1：花椰菜長在哪裡。朝上、朝受光側、在大團凸出來的稜上才有；背光面、凹處、塔身中下段是 0"""
+    B = nd.gaussian_filter(S, 260 / h); g = np.gradient(B, h); n = np.sqrt(sum(q * q for q in g)) + 1e-3; f = -(g[2] * SUN[0] + g[1] * SUN[1] + g[0] * SUN[2]) / n
+    ridge = np.clip((S - nd.gaussian_filter(S, 700 / h)) / 260, -1, 1); t = np.clip((f + .30 * ridge + .22 * TH.noise(S.shape, (1900 / h,) * 3, seed + 77) - .08) / .60, 0, 1); return t * t * (3 - 2 * t)
+
+
 def grow(F, dx, lv=LV, seed=5, base=1000., keep=KEEP):
     sh = F.shape; z = np.arange(sh[0], dtype=np.float32)[:, None, None] * dx
     for i, (lam, amp, wa) in enumerate(lv):
-        if i == 2: F = D.sdf(flatbase(F, dx, base), dx)      # 先切好雲底，再長最小的兩級，底邊才不會像融化的蠟
+        if i == 2: F = D.sdf(flatbase(F + 75 * TH.noise(sh, (620 / dx,) * 3, seed + 60) + 34 * TH.noise(sh, (270 / dx,) * 3, seed + 61), dx, base), dx)      # 大面加一點柔的起伏（不是圓頂，才不像氣球）；先切好雲底，再長最小的兩級，底邊才不會像融化的蠟
         S = nd.gaussian_filter(F[::4, ::4, ::4], .5 + .15 * lam / dx / 4); g = np.gradient(S, dx * 4); up = -g[0] / (np.sqrt(sum(q * q for q in g)) + 1e-3)
-        cl = TH.noise(S.shape, (max(lam * 1.5, 500.) / dx / 4,) * 3, seed + 90 + i); k = keep[i]
-        A = np.clip(k + (1 - k) * (.35 + .6 * up + (.55 + .22 * i) * cl - .12 * max(i - 1, 0)), .03, 1.2); A = D.zoom(A.astype(np.float32), sh, (0, 0, 0), (.25,) * 3) * np.clip((z - base) / 800, .3 if i < 2 else .75, 1)      # 朝上朝外的地方鼓得多；暗面、底部留平
+        if i == 0:
+            cl = TH.noise(S.shape, (2500. / dx / 4,) * 3, seed + 90); A = np.clip(.75 + .2 * up + .2 * cl, .3, 1.2)
+        else:
+            if i == 1: M = mask(S, dx * 4, seed)      # 只算一次：三級瘤長在同一批地方，其他地方整片留平
+            cl = TH.noise(S.shape, (max(lam * 2.2, 600.) / dx / 4,) * 3, seed + 90 + i); k = keep[i]; A = k + (1 - k) * M ** (.8 + .5 * (i - 1)) * np.clip(.85 + .4 * cl, .15, 1.3)
+        A = D.zoom(A.astype(np.float32), sh, (0, 0, 0), (.25,) * 3) * np.clip((z - base) / 800, .3 if i < 2 else .75, 1)
         W = np.stack([D.zoom(np.random.default_rng(seed * 100 + i * 10 + q).normal(0, 1, [int(n * dx / lam / .8) + 5 for n in sh]).astype(np.float32), sh, (1, 1, 1), (dx / lam / .8,) * 3) for q in range(3)])
         F = D.bulge(F, W, wa * lam * .6, A.astype(np.float32), lam, amp, -1.3 * amp - dx, 1.5 * amp, dx, seed + i); 
         B = nd.gaussian_filter(F[::2, ::2, ::2], .24 * lam / dx / 2); F = np.maximum(F, D.zoom(B, sh, (0, 0, 0), (.5,) * 3) - (.05 if i == 0 else .13) * lam)
@@ -39,3 +50,9 @@ def flatbase(F, dx, base=1000., seed=40):
 def build(dx, n, nz, seed, big, **k):
     sh = (nz, n, n); F = np.full(sh, -900., np.float32); W = np.stack([TH.noise(sh, (1800 / dx,) * 3, seed + 70 + i) for i in range(3)]); TH.union(F, np.array(big, float), 350., dx, dx, W, .12)
     return grow(D.sdf(F, dx), dx, seed=seed, **k)
+
+
+def clean(F):
+    """拿掉飄在旁邊的碎點"""
+    L, n = nd.label(F[::2, ::2, ::2] > 0); c = np.bincount(L.ravel()); bad = (c < 3000)[L] & (L > 0); print('碎點', int(((c < 3000).sum())), '個', flush=True)
+    b = nd.binary_dilation(bad, iterations=2) & ~nd.binary_dilation((L > 0) & ~bad, iterations=1); b = np.repeat(np.repeat(np.repeat(b, 2, 0), 2, 1), 2, 2)[:F.shape[0], :F.shape[1], :F.shape[2]]; F[b] = np.minimum(F[b], -30); return F
