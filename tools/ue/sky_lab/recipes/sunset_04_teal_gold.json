@@ -5,7 +5,7 @@
  "status": "離線預測，沒有在 Unreal 拍過",
  "design_camera_altitude_m": 300.0,
  "picked": "E 綜合",
- "SunElevationDeg": 9.0482,
+ "SunElevationDeg": 8.948,
  "DirectionalLight": {
   "Intensity": 131110.0,
   "LightColor": [
@@ -14,66 +14,66 @@
    0.87769
   ],
   "CloudScatteredLuminanceScale": [
-   1.5119,
-   1.4891,
-   1.4924
+   1.3514,
+   1.3514,
+   1.3514
   ]
  },
  "SkyAtmosphere": {
   "RayleighScattering": [
    0.17529,
-   0.56506,
+   0.46784,
    1.0
   ],
-  "RayleighScatteringScale": 0.058417,
+  "RayleighScatteringScale": 0.06,
   "RayleighExponentialDistribution": 8.0,
   "MieScattering": [
-   0.99487,
-   0.99487,
-   1.0
+   1.0,
+   0.74074,
+   0.48148
   ],
-  "MieScatteringScale": 0.014055,
+  "MieScatteringScale": 0.07,
   "MieAbsorption": [
    1.0,
    1.0,
    1.0
   ],
-  "MieAbsorptionScale": 0.001703,
-  "MieAnisotropy": 0.86197,
-  "MieExponentialDistribution": 1.7524,
+  "MieAbsorptionScale": 0.014487,
+  "MieAnisotropy": 0.88,
+  "MieExponentialDistribution": 0.85528,
   "OtherAbsorption": [
    0.34556,
    1.0,
    0.045189
   ],
-  "OtherAbsorptionScale": 0.00095569,
+  "OtherAbsorptionScale": 0.0,
   "OtherTentTipAltitude": 25.0,
   "OtherTentWidth": 15.0,
   "AtmosphereHeight": 60.0,
-  "MultiScatteringFactor": 1.5,
+  "MultiScatteringFactor": 1.4961,
   "GroundAlbedoLinear": 0.1,
   "SkyAndAerialPerspectiveLuminanceFactor": [
-   0.9088,
+   0.87772,
    1.0703,
-   1.1027
+   1.1384
   ],
   "AerialPespectiveViewDistanceScale": 0.59374
  },
  "Material": {
-  "CloudAmbient": 0.7573,
+  "CloudAmbient": 0.6,
   "CloudAmbientColor": [
-   0.61911,
-   0.6,
-   0.70176
+   0.9434,
+   0.73323,
+   0.73829
   ],
-  "OceanReflection": 0.76426
+  "OceanReflection": 1.0
  },
  "PostProcess": {
   "FixedEV100": 12.743,
-  "AutoExposureBias": -0.20895,
-  "WhiteTemp": 6465.8,
-  "ColorSaturation": 1.2451,
-  "ColorContrast": 1.0036,
+  "AutoExposureBias": -0.42498,
+  "WhiteTemp": 5603.3,
+  "ColorSaturation": 1.3404,
+  "ColorContrast": 1.0,
   "ColorGamma": 1.0,
   "ColorGain": [
    1.0,
@@ -81,11 +81,11 @@
    1.0
   ],
   "ColorSaturationShadows": 1.0,
-  "ColorSaturationHighlights": 1.0195,
+  "ColorSaturationHighlights": 0.87771,
   "ColorGainShadows": [
-   0.97259,
-   1.074,
-   1.0137
+   0.9046,
+   1.0032,
+   1.0477
   ],
   "ColorGainMidtones": [
    1.0,
@@ -101,7 +101,7 @@
   "ColorCorrectionHighlightsMin": 0.5,
   "ColorCorrectionHighlightsMax": 1.0,
   "BlueCorrection": 0.6,
-  "ExpandGamut": 0.0,
+  "ExpandGamut": 1.0,
   "FilmSlope": 0.88,
   "FilmToe": 0.55,
   "FilmShoulder": 0.26,
@@ -110,86 +110,91 @@
  },
  "predicted_srgb": {
   "zen": [
-   77,
-   147,
-   173
+   43,
+   136,
+   179
   ],
   "up": [
-   126,
-   180,
-   192
+   95,
+   172,
+   197
   ],
   "mid": [
-   185,
-   207,
+   171,
+   203,
    204
   ],
   "low": [
-   218,
-   214,
-   190
+   209,
+   212,
+   185
   ],
   "hor": [
-   230,
-   205,
-   163
+   218,
+   199,
+   149
   ],
   "sun": [
-   247,
-   238,
+   253,
+   244,
    222
   ],
   "anti": [
-   190,
-   209,
-   197
+   170,
+   204,
+   195
   ],
   "top": [
-   168,
-   192,
-   199
+   161,
+   187,
+   202
+  ],
+  "halo": [
+   236,
+   229,
+   207
   ],
   "edge": [
-   255,
-   244,
+   254,
+   243,
    213
   ],
   "lit": [
-   246,
-   220,
-   183
+   238,
+   219,
+   185
   ],
   "shade": [
-   116,
-   128,
-   130
+   111,
+   126,
+   129
   ],
   "sea": [
-   115,
-   146,
-   139
+   113,
+   150,
+   147
   ],
   "sea_near": [
-   25,
-   73,
-   85
+   24,
+   78,
+   100
   ]
  },
  "target_srgb": {
   "zen": [
-   90,
-   155,
-   180
+   50,
+   140,
+   182
   ],
   "up": [
-   125,
-   182,
-   200
+   88,
+   168,
+   198
   ],
   "mid": [
-   172,
-   205,
-   204
+   160,
+   203,
+   205
   ],
   "low": [
    205,
@@ -228,20 +233,248 @@
   ]
  },
  "difference_oklab": {
-  "zen": 0.029,
-  "up": 0.015,
-  "mid": 0.024,
-  "low": 0.034,
-  "hor": 0.026,
-  "sun": 0.023,
-  "lit": 0.042,
-  "shade": 0.016,
-  "edge": 0.012,
-  "sea": 0.035
+  "zen": 0.013,
+  "up": 0.017,
+  "mid": 0.02,
+  "low": 0.019,
+  "hor": 0.019,
+  "sun": 0.012,
+  "lit": 0.027,
+  "shade": 0.005,
+  "edge": 0.014,
+  "sea": 0.033
  },
  "horizon_step_oklab": {
-  "太陽側": 0.065,
-  "側面": 0.106,
-  "背面": 0.089
+  "太陽側": 0.03,
+  "側面": 0.059,
+  "背面": 0.062
+ },
+ "CloudTint": {
+  "SunBelowClouds": false,
+  "CloudScatteredLuminanceScale": [
+   1.2132,
+   1.4903,
+   1.384
+  ],
+  "Layers": {
+   "low": {
+    "height_km": 2.0,
+    "AmbientMul": [
+     0.60815,
+     0.46153,
+     0.54217
+    ],
+    "RadianceWanted_cd_m2": {
+     "lit": [
+      15329.0,
+      10299.0,
+      4100.8
+     ],
+     "shade": [
+      555.94,
+      445.43,
+      458.03
+     ]
+    },
+    "predicted_srgb": {
+     "edge": [
+      251,
+      245,
+      216
+     ],
+     "lit": [
+      233,
+      222,
+      189
+     ],
+     "shade": [
+      109,
+      127,
+      134
+     ]
+    },
+    "untinted_srgb": {
+     "edge": [
+      251,
+      238,
+      211
+     ],
+     "lit": [
+      230,
+      212,
+      189
+     ],
+     "shade": [
+      109,
+      135,
+      144
+     ]
+    },
+    "target_srgb": {
+     "edge": [
+      255,
+      248,
+      215
+     ],
+     "lit": [
+      228,
+      222,
+      195
+     ],
+     "shade": [
+      110,
+      125,
+      130
+     ]
+    },
+    "AlbedoTint": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "mid": {
+    "height_km": 4.5,
+    "AmbientMul": [
+     0.36333,
+     0.30388,
+     0.74294
+    ],
+    "RadianceWanted_cd_m2": {
+     "lit": [
+      22333.0,
+      13225.0,
+      4133.3
+     ],
+     "shade": [
+      1434.8,
+      1487.7,
+      1475.3
+     ]
+    },
+    "predicted_srgb": {
+     "edge": [
+      243,
+      242,
+      217
+     ],
+     "lit": [
+      223,
+      224,
+      197
+     ],
+     "shade": [
+      144,
+      153,
+      155
+     ]
+    },
+    "untinted_srgb": {
+     "edge": [
+      249,
+      242,
+      227
+     ],
+     "lit": [
+      235,
+      225,
+      209
+     ],
+     "shade": [
+      166,
+      164,
+      164
+     ]
+    },
+    "target_srgb": {
+     "lit": [
+      240,
+      230,
+      195
+     ],
+     "shade": [
+      130,
+      150,
+      158
+     ]
+    },
+    "AlbedoTint": [
+     0.58434,
+     0.67614,
+     0.49629
+    ]
+   },
+   "high": {
+    "height_km": 9.0,
+    "AmbientMul": [
+     1.2286,
+     1.4922,
+     1.9848
+    ],
+    "RadianceWanted_cd_m2": {
+     "lit": [
+      35431.0,
+      21090.0,
+      6082.3
+     ],
+     "shade": [
+      2956.5,
+      3641.6,
+      3721.8
+     ]
+    },
+    "predicted_srgb": {
+     "edge": [
+      249,
+      250,
+      238
+     ],
+     "lit": [
+      236,
+      240,
+      225
+     ],
+     "shade": [
+      172,
+      189,
+      191
+     ]
+    },
+    "untinted_srgb": {
+     "edge": [
+      249,
+      246,
+      240
+     ],
+     "lit": [
+      236,
+      232,
+      226
+     ],
+     "shade": [
+      169,
+      175,
+      182
+     ]
+    },
+    "target_srgb": {
+     "lit": [
+      248,
+      240,
+      210
+     ],
+     "shade": [
+      165,
+      190,
+      198
+     ]
+    },
+    "AlbedoTint": [
+     0.88557,
+     0.95664,
+     0.61776
+    ]
+   }
+  }
  }
 }

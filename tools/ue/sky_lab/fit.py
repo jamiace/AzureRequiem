@@ -10,7 +10,7 @@ from skies import SKIES, POS
 
 SUN = np.array([1.474 * 98242.8, 1.8504 * 69954.4, 1.91198 * 66475.0]); SUN = SUN / SUN.max()      # 現行 WebSunColor
 LUM = float(SUN @ [0.2126, 0.7152, 0.0722])
-W = {"zen": 1.3, "up": 1.5, "mid": 1.3, "low": 1.3, "hor": 1.3, "sun": 0.7, "anti": 0.6, "top": 1.0, "lit": 1.1, "shade": 1.0, "edge": 0.5, "sea": 0.7, "sea_near": 1.2}
+W = {"zen": 1.3, "up": 1.5, "mid": 1.3, "low": 1.3, "hor": 1.3, "sun": 0.7, "anti": 0.6, "top": 1.0, "halo": 0.8, "lit": 1.1, "shade": 1.0, "edge": 0.5, "sea": 0.7, "sea_near": 1.2}
 
 
 def oklab(c):
@@ -105,6 +105,9 @@ def score(o, sky, detail=False):
         pen += 1.5 * sum(max(0, float(o[k][0] + o[k][2]) / 2 - float(o[k][1]) + 0.005) ** 2 for k in ("hor", "hor_side", "hor_back", "low"))
         # 海平線一整圈要紅 < 綠 < 藍，才不會是米色或粉色
         pen += 1.5 * sum(max(0, float(o[k][0] - o[k][1]) + 0.05) ** 2 for k in ("hor", "hor_side", "hor_back", "low", "hor_line", "y1", "y2"))
+    # 太陽光暈不能是一大顆白球：離太陽 7 度就要退下來（正對太陽的雲海 11 例外，那張本來就是）
+    if sky["kind"] == "low" and "halo" in t:
+        pen += 0.6 * max(0, float(lab["sun"][0]) - 0.88) ** 2 + 0.6 * max(0, float(lab["halo"][0]) - 0.82) ** 2
     # 死黃：紅綠都到頂、藍掉光
     pen += 0.8 * sum(max(0, float(min(o[k][0], o[k][1]) - o[k][2]) - 0.6) ** 2 for k in ("y0", "y1", "y2", "y3", "y4", "sun"))
     if sky["kind"] == "low":
