@@ -241,6 +241,8 @@
   X(CloudRealKitSplitKm, CloudReal, Float, FW|FP, -200, 200, -10.2, 0.1, "明暗分界的位置（太陽右方）", "km", "【提案】每 44 km 重複") \
   X(CloudRealKitBeam, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "日落的一道寬斜光", "倍", "【提案】0＝沒有；日落 09 用 0.9") \
   X(CloudRealKitBeamOff, CloudReal, Float, FW|FP, -60, 60, 9.66, 0.1, "斜光的擋光點位置", "km", "【提案】每 60 km 重複") \
+  X(CloudRealKitUnder, CloudReal, Float, FW|FP, 0, 1.2, 0, 0.01, "日落：雲下的粉紅光帶和往下的光柱", "倍", "【提案】0＝沒有；日落 10 用 1") \
+  X(CloudRealKitHaze, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "日出日落：貼海平線的暗空氣層", "0～1", "【提案】0＝沒有；清澈 0.3、有霧 1") \
   X(CloudRealKitDayTone, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天連片雲：亮面奶油白、雲腹藍灰", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitDayVeil, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "白天連片雲：邊緣透光的碎絮", "倍", "【提案】0＝原樣") \
   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
