@@ -705,9 +705,9 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 					if ((sm || rel) && s > 0.0) nearSun += 1.6 * g0 * (dot(Shape.SampleLevel(SS, (qk + float3(AzrM2(0.8, 0.6, -0.6, 0.8, SunDir.yx), SunDir.z) * 40.0) / kk, lk).gba, wt) - c) / dot(wt, float3(1.0, 1.0, 1.0));      // 向陽的小團亮、背陽的暗 nearSky += g0 * (0.5 - c / dot(wt, float3(1.0, 1.0, 1.0))) * 0.12;
 				}
 			}
+			if (rel && !bShadow) tuLit *= lerp(1.0, 1.45, cr);      // 受光面拉亮，和溝裡、低處分開【提案】
 		}
-		if (rel && !bShadow) tuLit *= lerp(1.0, 1.45, cr);      // 受光面拉亮，和溝裡、低處分開【提案】
-		if (!tuft && nk > 0.0)
+		else if (nk > 0.0)      // 一定要接 else：拆開的話雲海與小積雲會多挖一次最後那段，邊緣糊掉
 		{
 			// 起伏圖已經有大小懸殊的團：立體雜訊只在表面淺淺咬一點，強弱隨幾公里寬的大塊變，不會刻出一樣大的圓格子【提案】
 			float nq = lerp(0.35, 1.25, smoothstep(0.3, 0.7, Shape.SampleLevel(SS, q / 9100.0, 1.0).g)), n1 = Shape.SampleLevel(SS, float3(AzrM2(0.8, 0.6, -0.6, 0.8, q.xy), q.z) / 2300.0, max(0.0, log2(distM / 24000.0 + 1e-3))).g, n2 = Shape.SampleLevel(SS, float3(AzrM2(0.6, -0.8, 0.8, 0.6, q.xy), q.z) / 1300.0, max(0.0, log2(distM / 14000.0 + 1e-3))).b;
