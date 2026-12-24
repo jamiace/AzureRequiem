@@ -162,3 +162,22 @@
 - 現行設定下，太陽從 6° 降到 1°，遠海由橘粉漂到淡紫。跟著太陽高度變的三項：臭氧、`LowSun` 對日光補藍、`RealDuskEV`。
 - 日落海面反射總值 0.4 × 3.3 = 1.32，超過 1，海比它映出的天空還亮；天光又加倍，波紋的明暗可能因此被沖平。
 - 空氣透視改 1.0 不會讓漂色消失，只會讓遠海接近海平線的天空色。
+
+## 日落 08、09 的加料（2026-12-25，全部【提案】，離線預測、沒有在 Unreal 拍過）
+
+在認可的 r18 上面加東西，不換掉整套。所有新參數預設 0＝和加料前逐位元相同（`kit_check.py` 用 Slang 編譯 `AzrSkyKit.ush` 比對過；C++ 還沒在 UE 編過）。
+新增的材質參數要重跑 `ue/Scripts/build_sky_kit.py`（M_AzrCloudKit 與 MPC）。
+
+| 參數 | 作用 | 08 A／B | 09 A／B |
+|---|---|---|---|
+| SkyDuskGlow | 低空橘色鋪開、去掉海平線的紫帶（太陽 2° 以下全開、6° 收掉） | 1／1 | 0 |
+| PostExposureBias、PostSaturation | 配合上一項 | 1.486、1.554 | 不變 |
+| CloudRealKitRim | 厚的雲變藍紫剪影、薄邊發金（從下面看才有） | 1／0.6 | 0 |
+| CloudRealKitFan | 太陽往上的扇形淡光；中層空隙每步多 4 次取樣 | 1.3／0.8 | 0 |
+| CloudRealKitSplit、SplitKm | 一側深藍、一側金；分界是世界裡的直線，每 44 km 重複 | 0 | 1／0.7、-10.2 |
+| CloudRealKitBeam、BeamOff | 一道寬斜光，不多取樣但會啟用雲縫的空氣層 | 0 | 0.9／0.8、9.66 |
+| SkyDuskRayleigh、SkyDuskOzone | 海平線濃橘、上段藍紫 | 不變 | 0.054、0.0050 |
+
+- 出圖：`NUMBA_NUM_THREADS=1 python3 dusk_plus_run.py <輸出>`（參考｜認可｜候選並排，和 `shots.json`）。
+- 做法：`relight.py` 把認可的截圖拆成天空、雲的天光、雲的日光，換光後再合回去。海、島、雲厚度是粗估；仰角 0～3° 的顏色最不可靠。
+- 太貴時先關 Fan，再關 Beam；兩個都要在 ROG 量毫秒。

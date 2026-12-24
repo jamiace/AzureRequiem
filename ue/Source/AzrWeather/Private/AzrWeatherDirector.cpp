@@ -706,6 +706,35 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SkyComp->MarkRenderStateDirty();
 	}
 
+	// ---- 日落濃橘（SkyDuskGlow）：低空薄霧吸藍、臭氧壓掉橄欖綠，橘色鋪得更開。前面日落的幾段會各自改回瑞利、米氏、臭氧，所以有開時每格都設（值沒變時引擎的 Set 函式不重建）【提案】
+	if (SkyComp && RealLook(A))
+	{
+		const double El = FMath::RoundToDouble(SunState.elevationDeg * 32.0) / 32.0, T = FMath::Clamp((El - 2.0) / 4.0, 0.0, 1.0);
+		const double G = FMath::RoundToDouble(A[P::SkyDuskGlow] * (1.0 - T * T * (3.0 - 2.0 * T)) * 64.0) / 64.0;
+		if (G > 0.0 || LastDuskGlow > 0.0)      // G 回到 0 時再跑一次，把顏色還原
+		{
+			auto L = [G](double X, double Y) { return F(X + (Y - X) * G); };
+			const double M = A[P::SkyRealMie] / 9.0;
+			SkyComp->SetRayleighScatteringScale(L(SkyRayleighAt(A, El), .0408));
+			SkyComp->SetMieScatteringScale(L(RealMie(A, El), .0515));
+			SkyComp->SetMieScattering(FLinearColor(1.f, L(1, 1.753), L(1, 3.037)));
+			SkyComp->SetMieAbsorptionScale(1.f);      // 倍率併進顏色，中途才不會變色
+			SkyComp->SetMieAbsorption(FLinearColor(L(M, .00023), L(M, .0008), L(M, .1145)));
+			SkyComp->SetMieAnisotropy(L(A[P::SkyMieAnisotropy], .758));
+			SkyComp->SetMieExponentialDistribution(L(A[P::SkyMieHeight], .97));
+			SkyComp->SetOtherAbsorptionScale(L(SkyOzoneAt(A, El), .00294));
+			SkyComp->SetOtherAbsorption(FLinearColor(L(.345561, .087), 1.f, L(.045189, .073)));
+			SkyComp->SetMultiScatteringFactor(L(A[P::SkyMultiScatter], 2.0));
+			if (G != LastDuskGlow)
+			{
+				SkyComp->OtherTentDistribution.TipAltitude = L(25, 2); SkyComp->OtherTentDistribution.Width = L(15, 17.7);      // 沒有 Set 函式
+				SkyComp->MarkRenderStateDirty();
+			}
+			if (G <= 0.0) { SkyComp->SetMieAbsorption(FLinearColor::White); SkyComp->SetMieAbsorptionScale(F(M)); }
+			LastDuskGlow = G;
+		}
+	}
+
 	// ---- 霧
 	if (FogComp && Changed({P::FogDensity, P::FogHeightFalloff, P::FogBaseFt, P::FogStartDistance, P::FogMaxOpacity, P::FogVolumetric,
 	                        P::FogVolumetricAlbedo, P::FogVolumetricExtinction, P::FogVolumetricDistance, P::FogScatterDistribution,
