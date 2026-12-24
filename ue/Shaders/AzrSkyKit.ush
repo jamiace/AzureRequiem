@@ -351,7 +351,7 @@ float3 AzrKit_Beam(float amt, float offKm, float2 camEN, float camM, float3 d, f
 }
 // 日落 10：低雲擋住太陽，雲下到海平線之間的空氣被照成粉紅，光從雲縫往下張開。只看世界位置和方向【提案】
 // 回傳 rgb＝空氣的顏色（乘 lum）、a＝遮住多少背景
-float4 AzrKit_Under(AzrKit K, Texture2D Map, SamplerState S, float2 cam, float up, float3 d, float3 sun)
+float4 AzrKit_Under(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 cam, float up, float3 d, float3 sun)
 {
 	float se = degrees(asin(clamp(sun.z, -1.0, 1.0))), el = degrees(asin(clamp(d.z, -1.0, 1.0))), c = dot(d, sun), an = degrees(acos(clamp(c, -1.0, 1.0)));
 	float hz = degrees(acos(clamp(dot(normalize(d.xy + 1e-5), normalize(sun.xy + 1e-5)), -1.0, 1.0)));
@@ -361,7 +361,7 @@ float4 AzrKit_Under(AzrKit K, Texture2D Map, SamplerState S, float2 cam, float u
 	for (int i = 0; i < 3; i++)
 	{
 		float sa, ca; sincos(radians(A[i]), sa, ca); float3 q = sun * ca + t * sa; float dist = up / max(q.z, 0.03);
-		v += W[i] * (1.0 - smoothstep(th - 0.2, th + 0.2, Map.SampleLevel(S, AzrKit_Uv(cam + q.xy * dist, K.AKm, K.ADir, K.AOffE, K.AOffN), clamp(log2(dist * sa * 0.10 * 4096.0 / (K.AKm * 1000.0)), 2.0, 7.0)).r));
+		v += W[i] * (1.0 - smoothstep(th - 0.2, th + 0.2, AzrKit_R(K, Map, Map2, S, AzrKit_Uv(cam + q.xy * dist, K.AKm, K.ADir, K.AOffE, K.AOffN), clamp(log2(dist * sa * 0.10 * 4096.0 / (K.AKm * 1000.0)), 2.0, 7.0))));
 	}
 	float ray = lerp(0.6, smoothstep(0.12, 0.80, v / 2.4), smoothstep(0.8, 3.0, an)), near = exp(-an / 6.0), far = smoothstep(8.0, 40.0, hz), dn = 1.0 - smoothstep(0.0, 0.45 * se, el);
 	float3 lit = lerp(float3(1.75, 0.50, 0.66), float3(0.62, 0.36, 0.85), far) + near * float3(2.6, 1.5, 0.7), shd = float3(0.40, 0.24, 0.62);      // 照到：玫瑰粉，近太陽偏金；照不到：藍紫
@@ -418,7 +418,7 @@ float4 AzrKit_HazeBank(float h, float3 d, float3 sun)
 	float3 lo = lerp(lerp(float3(1.70, 0.52, 0.20), float3(0.85, 0.36, 0.28), h), lerp(float3(0.95, 0.50, 0.36), float3(0.42, 0.32, 0.34), h), side), hi = lerp(float3(2.6, 0.95, 0.25), float3(1.0, 0.62, 0.48), side);
 	return float4(lerp(lo, hi, smoothstep(0.15, 0.85, x)) / (2.0 * AZR_PI), k * lerp(0.55, 0.95, h));
 }
-AzrCloudUEOut AzrKit_UnderAir(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm, float3 CamCm, float2 wind, Texture2D Map, SamplerState MS, float3 SunDir, bool bShadow)
+AzrCloudUEOut AzrKit_UnderAir(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm, float3 CamCm, float2 wind, Texture2D Map, Texture2D Map2, SamplerState MS, float3 SunDir, bool bShadow)
 {
 	AzrCloudUEOut O; O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(0.0, 0.0, 0.0);
 	if (bShadow) return O;
@@ -429,7 +429,7 @@ AzrCloudUEOut AzrKit_UnderAir(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm
 		float t = -log(1.0 - min(hv.a * min(K.Haze * 4.0, 1.0) * end * (1.0 - smoothstep(0.20, 0.35, SunDir.z)) * (1.0 - smoothstep(2500.0, 6000.0, cam)), 0.96)); c += hv.rgb * t; tau += t;
 	}
 	float g = K.Under > 0.0 && K.ACov > 0.0 ? K.Under * end * smoothstep(300.0, 1000.0, K.ABaseM - 0.5 * K.AThickM - lo) * smoothstep(0.02, 0.05, SunDir.z) * (1.0 - smoothstep(0.17, 0.26, SunDir.z)) : 0.0;
-	if (g > 0.01) { float4 fv = AzrKit_Under(K, Map, MS, AzrCloud_WorldM(CamCm).xy - wind, up, dv, sun); float t = -log(1.0 - min(fv.a * g, 0.95)); c += fv.rgb * t; tau += t; }
+	if (g > 0.01) { float4 fv = AzrKit_Under(K, Map, Map2, MS, AzrCloud_WorldM(CamCm).xy - wind, up, dv, sun); float t = -log(1.0 - min(fv.a * g, 0.95)); c += fv.rgb * t; tau += t; }
 	if (tau <= 1e-4) return O;
 	float vz = max(dv.z, 1e-4); O.Extinction = tau / max(min(200.0 / vz, P.TraceMaxKm * 1000.0 - (lo - cam) / vz), 500.0);      // 幾乎平看時光線走不完這一層就到追蹤盡頭，照走得到的長度算，海平線上才不會留一條亮線
 	O.Emissive = dot(AzrCloud_SkyERow(P, m.z), float3(0.2126, 0.7152, 0.0722)) * (c / tau) * (O.Extinction * AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, cam, O.Extinction));
@@ -453,7 +453,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
 	if (CD.x <= 1.5e-5) return O;
 	float3 m = AzrCloud_WorldM(CamCm + RelCm); float distM = length(RelCm) * 0.01; bool bShadow = ShadowM > 0.0;
-	if (CD.z >= 6.0) return AzrKit_UnderAir(P, K, m, RelCm, CamCm, wind, Map, MS, SunDir, bShadow);
+	if (CD.z >= 6.0) return AzrKit_UnderAir(P, K, m, RelCm, CamCm, wind, Map, Map2, MS, SunDir, bShadow);
 	if (CD.z >= 5.0) return AzrKit_Air(P, K, m, RelCm, CamCm, wind, Map, Map2, MS, SunDir, bShadow);
 	int id = int(floor(CD.z)); float hk = id == 1 ? AzrKit_Hi1(K, CamCm.z * 0.01) : 0.0, h = frac(CD.z) / 0.49, T = CD.y * 1000.0, e = CD.x * 1000.0, s = e, gap = 0.5, cav = 0.0, crisp = 0.0;
 	float nearK = bShadow || id == 3 ? 0.0 : (1.0 - smoothstep(2000.0, 7000.0, distM)) * max(1.0 - smoothstep(0.0, 0.2, RelCm.z * 0.01 / max(distM, 1.0)), 1.0 - smoothstep(250.0, 800.0, distM)), nearSun = 0.0, nearSky = 0.0, fineSky = 0.0, bellyK = 1.0, tn = 0.0, tnW = 0.0;
