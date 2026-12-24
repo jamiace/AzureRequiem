@@ -24,9 +24,9 @@ float4 AzrStorm_Tex(AzrRealArt A, float3 q, float mip)
 float AzrStorm_Scud(AzrRealArt A, float3 m)
 {
 	if (m.z < 420.0 || m.z > 1750.0) return -700.0;
-	float rg = 1.0 - length(m.xy / float2(7600.0, 5200.0)); if (rg <= 0.0) return -700.0;
+	float rg = 1.0 - length(m.xy / float2(5600.0, 3800.0)); if (rg <= 0.0) return -700.0;
 	float2 p = m.xy; float a = A.SoftM4.SampleLevel(A.LowS, p / 15000.0 + 0.13, 0.0).a, b = A.SoftM5.SampleLevel(A.LowS, p.yx / 5200.0 + 0.41, 0.0).g;
-	float T = 520.0 * smoothstep(0.54, 0.74, a * 0.50 + b * 0.50) * smoothstep(0.0, 0.35, rg), zc = 820.0 + 700.0 * (b - 0.5) + 300.0 * (a - 0.5);
+	float T = 560.0 * smoothstep(0.50, 0.74, a * 0.42 + b * 0.58) * smoothstep(0.0, 0.5, rg), zc = 700.0 + 360.0 * (b - 0.5) + 500.0 * (a - 0.5);
 	return T * 0.5 - abs(m.z - zc) - 40.0;
 }
 AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float3 CD)
@@ -35,21 +35,24 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
 	float3 m = AzrCloud_WorldM(CamCm + RelCm), q = AzrStorm_Local(m); float distM = length(RelCm) * 0.01;
 	
-	float4 t = AzrStorm_Tex(A, q, 0.0); float e = t.x, ice = saturate(t.z * 1.2), s = e; bool bShadow = ShadowM > 0.0;
+	float4 t = AzrStorm_Tex(A, q, 0.0); float e = t.x, ice = saturate(t.z * 1.2), s = e, cre = 0.0; bool bShadow = ShadowM > 0.0;
 	float up = smoothstep(500.0, 1500.0, m.z);
 	bool rain = CD.z > 7.5;
 	if (rain)
 	{
 		float4 b = Shape.SampleLevel(SS, float3(m.xy, m.z * 1.6) / 1700.0, 0.0), d = Detail.SampleLevel(DS, float3(m.xy, m.z) / 700.0, 0.0);
-		float r = CD.x * 1000.0 - 90.0 * b.g - 45.0 * b.b - 40.0 * d.a; if (r <= 0.0) return O;
-		O.Extinction = 0.0038 * pow(saturate(r / 190.0), 1.5) * saturate((m.z - 420.0) / 250.0);
+		float r = CD.x * 1000.0 - 130.0 * b.g - 60.0 * b.b - 60.0 * d.a; if (r <= 0.0) return O;
+		O.Extinction = 0.0022 * pow(saturate(r / 240.0), 1.3) * saturate((m.z - 420.0) / 250.0);
 	}
 	if (!rain && e > -20.0 && e < 420.0)
 	{
 		// 一格 47 m，再小的花椰菜在這裡補；冰晶用拉長的絲
 		float4 b = Shape.SampleLevel(SS, q.yzx / 2300.0, max(0.0, log2(distM / 22000.0 + 1e-3)));
-		s -= (1.0 - ice) * up * (95.0 * b.g * b.g + 26.0 * b.b + 8.0 * b.a);
-		if (!bShadow) { float4 d = Detail.SampleLevel(DS, q / 760.0, max(0.0, log2(distM / 12000.0 + 1e-3))); s -= lerp(lerp(70.0 * d.a, 14.0 * d.r + 8.0 * d.g + 5.0 * d.b, up), 60.0 * d.a, ice) * saturate(1.7 - distM / 40000.0); }
+		// 花椰菜的第二、三層：大團上再長小團、團和團之間有深溝，不是一顆顆光滑的球【提案】
+		float b2 = Shape.SampleLevel(SS, q.zxy / 1050.0 + 0.37, max(0.0, log2(distM / 10000.0 + 1e-3))).g;
+		cre = (1.0 - ice) * up * (125.0 * b.g * b.g + 36.0 * b2 * b2 + 26.0 * b.b + 8.0 * b.a);
+		s -= cre - (1.0 - ice) * up * 15.0;
+		if (!bShadow) { float4 d = Detail.SampleLevel(DS, q / 760.0, max(0.0, log2(distM / 12000.0 + 1e-3))); s -= lerp(lerp(70.0 * d.a, 18.0 * d.r + 9.0 * d.g + 5.0 * d.b, up), 60.0 * d.a, ice) * saturate(1.7 - distM / 40000.0); }
 		if (ice > 0.0) { float2 k = Shape.SampleLevel(SS, float3(q.x / 26000.0, q.y / 5200.0, q.z / 9000.0), 0.0).rg; s -= ice * (90.0 * k.x + 150.0 * Shape.SampleLevel(SS, float3(q.x / 9000.0, q.y / 2600.0, q.z / 3000.0), 0.0).r); }
 	}
 	if (!rain && s <= 0.0) return O;
@@ -68,6 +71,7 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	float3 amb = lum * lerp(float3(3.1, 2.75, 2.45) * (0.55 + 0.45 * sk) + float3(0.5, 0.6, 0.6) * t.w, float3(0.98, 0.92, 1.95) * (0.30 + 0.70 * sk) + float3(1.15, 0.72, 1.05) * t.w + float3(3.4, 1.25, 1.00) * west, low) / (2.0 * AZR_PI) * lerp(1.0, 0.7, in1);
 	// 力量來自明暗：底部沉在自己的影子裡，往上才亮起來
 	float hv = smoothstep(900.0, 7500.0, m.z); amb *= lerp(1.0, rain ? 0.8 : lerp(0.26, 0.86, hv) * lerp(0.62, 1.08, west), low);
+	amb *= lerp(1.20, 0.66, saturate(cre / 130.0));      // 溝裡暗、團頂亮
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	// 斜照的陽光：越高越金、越低越玫瑰紅，亮面留得住顏色
