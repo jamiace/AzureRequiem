@@ -83,7 +83,7 @@ bool RealLook(const azrw::Params& A) { return A.I(P::CloudLook) == 1; }
 double LowSun(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::Clamp(1.0 - FMath::Abs(ElDeg + 1.0) / 7.0, 0.0, 1.0) : 0.0; }
 /** 日落（日出）那片雲長出來多少：太陽 16 度→5 度慢慢長滿，天黑後 -8→-16 度慢慢退掉【提案】 */
 double DuskGrow(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::RoundToDouble(FMath::Clamp(FMath::Min((16.0 - ElDeg) / 11.0, (ElDeg + 16.0) / 8.0), 0.0, 1.0) * 512.0) / 512.0 : 0.0; }
-double RealMie(const azrw::Params& A, double ElDeg) { return A[P::SkyRealMie] <= 0.0 ? 0.0 : FMath::Max(A[P::SkyRealMie], 0.05 * LowSun(A, ElDeg)); }
+double RealMie(const azrw::Params& A, double ElDeg) { return A[P::SkyRealMie] <= 0.0 ? 0.0 : FMath::Max(A[P::SkyRealMie], A[P::SkyDuskMieMin] * LowSun(A, ElDeg)); }
 /** 雨幕要從雲底一路取樣到海面，成本是其他天氣的好幾倍：有雨時步數乘 0.7（同一畫面 40／16／8 倍取樣並排看不出差別） */
 double RealRainK(const azrw::Params& A) { return RealLook(A) && A[P::WeatherRain] > 0.0 ? 0.7 : 1.0; }
 /** 寫實外觀：太陽低時空氣裡的散射光會整片蓋掉雲的明暗（太陽旁的雲一片平黃）→ 倍率跟著太陽高度收（35° 以上照設定、4° 以下剩 0.15 倍）【提案】 */
@@ -682,7 +682,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 大氣
 	if (SkyComp && (Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
 	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
-	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyRealAerial, P::SkyRealAerialHigh, P::SkyRealHorizon, P::SkyDuskRayleigh, P::SkyDuskOzone}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
+	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyDuskMieMin, P::SkyRealAerial, P::SkyRealAerialHigh, P::SkyRealHorizon, P::SkyDuskRayleigh, P::SkyDuskOzone}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
 	{
 		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
 		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）

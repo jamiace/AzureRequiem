@@ -6,16 +6,22 @@ import json, os, subprocess, sys, tempfile
 import numpy as np, slangpy as sp
 ROOT = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(os.path.abspath(__file__)), text=True).strip(); OLD = sys.argv[1] if len(sys.argv) > 1 else "7f348e3"
 TMP = tempfile.mkdtemp()
+MAP2 = {}
 for v in ("new", "old"):
     os.makedirs(f"{TMP}/{v}")
     for f in ("AzrSkyKit.ush", "AzrCloud.ush"):
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read() if v == "new" else subprocess.check_output(["git", "-C", ROOT, "show", f"{OLD}:ue/Shaders/{f}"], text=True)
         s = s.replace("/Project/AzrWeather/", "")
-        if f == "AzrSkyKit.ush": s = s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ")
+        if f == "AzrSkyKit.ush": MAP2[v] = "Texture2D Map2" in s; s = s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ")      # 2026-12-25 起雲的函式多收第二張分布圖
         open(f"{TMP}/{v}/{f}", "w", encoding="utf-8").write(s)
 SRC = r"""struct FT2 { int d; float4 SampleLevel(SamplerState s, float2 u, float l) { float a = exp2(-max(l - 5.0, 0.0) * 0.5); u *= 6.2831853; return 0.5 + a * float4(0.28*sin(7*u.x+2*sin(5*u.y))+0.2*sin(23*u.y+3*u.x), 0.4*sin(9*u.y+u.x), 0.4*sin(11*u.x-6*u.y), 0.4*sin(6*u.x+8*u.y)); } };
 struct FT3 { int d; float4 SampleLevel(SamplerState s, float3 u, float l) { float a = exp2(-l); u *= 6.2831853; return 0.5 + a * 0.45 * float4(sin(3*u.x+u.y)*sin(4*u.z), sin(5*u.y+2*u.z)*cos(3*u.x), sin(7*u.x)*cos(6*u.y+u.z), sin(9*u.z+4*u.x)*cos(8*u.y)); } };
 #include "AzrSkyKit.ush"
+#ifdef HASMAP2
+#define MAPB , Map
+#else
+#define MAPB
+#endif
 #ifdef HASNEW
 #define NEWSET K.Rim = E[5]; K.Fan = E[6]; K.Split = E[7]; K.SplitKm = -10.2; K.Beam = E[8]; K.BeamOff = 9.66; K.Under = E[6]; K.Haze = 0.5 * E[5];
 #else
@@ -33,8 +39,8 @@ void azrmain(uint3 id : SV_DispatchThreadID)
 	K.Dens = E[o+20]; K.Shade = E[o+21]; K.Lit = E[o+22]; K.Warm = E[o+23]; NEWSET
 	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < AZR_N; i++) P.SkyE[i] = float3(900, 1100, 1700); P.TraceMaxKm = 150; P.StepM = 100; P.StepFullKm = 30; P.MsOcclusion = 0.5; P.ApNear = float4(0,0,0,1); P.SunGround = float3(500,300,200);
 	float3 cam = float3(E[0], E[1], E[2]) * 100.0, sun = normalize(float3(E[3], E[4], sin(radians(2.7)))); float3 rel = float3(Q[id.x*3], Q[id.x*3+1], Q[id.x*3+2]) * 100.0;
-	float3 cd = AzrKit_CD(K, rel, cam, float2(0,0), Map, S);
-	AzrCloudUEOut r = AzrKit_Media(P, K, rel, cam, float2(0,0), cd, Map, S, Shape, S, Detail, S, 0.0, sun, 0.0);
+	float3 cd = AzrKit_CD(K, rel, cam, float2(0,0), Map MAPB, S);
+	AzrCloudUEOut r = AzrKit_Media(P, K, rel, cam, float2(0,0), cd, Map MAPB, S, Shape, S, Detail, S, 0.0, sun, 0.0);
 	Out[id.x*3] = float4(cd, r.Extinction); Out[id.x*3+1] = float4(r.Emissive, 0); Out[id.x*3+2] = float4(r.AlbedoRGB, 0);
 }
 """
@@ -54,7 +60,7 @@ def par(key):
     return d
 def go(v,key,eff,h):
     d=sp.create_device(type=sp.DeviceType.cpu)
-    s=d.create_slang_session(sp.SlangCompilerOptions({'include_paths':[f'{TMP}/{v}'],'defines':{'AZR_N':'7',**({'HASNEW':'1'} if v=='new' else {})}}))
+    s=d.create_slang_session(sp.SlangCompilerOptions({'include_paths':[f'{TMP}/{v}'],'defines':{'AZR_N':'7',**({'HASNEW':'1'} if v=='new' else {}), **({'HASMAP2':'1'} if MAP2[v] else {})}}))
     m=s.load_module(f'{TMP}/main.slang'); k=d.create_compute_kernel(s.link_program([m],[m.entry_point('azrmain')]))
     K=par(key); E=np.array([-12268.,3289.,h,-.02,-1.]+list(eff)+[K[n] for n in NM],'f4')
     base=np.where(sel,K['ABaseM']+(u*1.7-.5)*K['AThickM'],K['BBaseM']+(u*1.6-.4)*K['BThickM'])-h
