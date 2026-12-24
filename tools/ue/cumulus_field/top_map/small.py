@@ -23,14 +23,25 @@ def cloud(g, x, y, R, az):
     return np.array(P)
 
 
+def scrap(g, x, y, r0, az):
+    """撕碎的小片：3～8 顆矮的團排成一小條。厚度不到約 200 m 會被著色器的雜訊吃光，所以不能再小"""
+    n = int(g.integers(3, 9)); u = g.normal(0, 1.5, n) * r0; v = g.normal(0, .6, n) * r0; r = r0 * g.uniform(.6, 1.15, n)
+    return np.c_[x + u * np.sin(az) + v * np.cos(az), y + u * np.cos(az) - v * np.sin(az), r * g.uniform(.5, 1.5, n), r]
+
+
 def make(seed=5):
-    g = np.random.default_rng(seed); D = np.radians(150); P = []
+    g = np.random.default_rng(seed); D = np.radians(150); P, GR = [], []
     for _ in range(44):      # 一群：一串 2～7 朵，中間大兩頭小
-        p = g.random(2) * L; az = D + g.normal(0, .45); n = int(g.integers(2, 8)); R0 = 300 + 1000 * g.random() ** 1.8
+        p = g.random(2) * L; az = D + g.normal(0, .45); n = int(g.integers(2, 8)); R0 = 300 + 1000 * g.random() ** 1.8; q0 = p
         for j in range(n):
             R = R0 * g.uniform(.35, 1.1) * (1 - .5 * abs(2 * j / max(n - 1, 1) - 1)); P.append(cloud(g, *p, R, az + g.normal(0, .3))); st = R0 * g.uniform(.8, 1.9) + 60; p = p + st * np.array([np.sin(az), np.cos(az)]) + g.normal(0, .5 * R0, 2)
+        GR.append((*((q0 + p) / 2), R0, az))
     for _ in range(170): P.append(cloud(g, *(g.random(2) * L), 90 + 220 * g.random() ** 2, g.random() * 6.28))
-    P = np.vstack(P).astype(float); Q = P; out = [P]
+    F = []
+    for x, y, R0, az in GR:      # 每群旁邊散著撕碎的小片：越靠近群越多，順著群的走向拉長
+        for _ in range(int(g.integers(5, 16))):
+            u, v = g.normal(0, 2.6) * R0, g.normal(0, 1.5) * R0; F.append(scrap(g, x + u * np.sin(az) + v * np.cos(az), y + u * np.cos(az) - v * np.sin(az), 70 + 110 * g.random() ** 1.6, az + g.normal(0, .35)))
+    P = np.vstack(P + F).astype(float); Q = P; out = [P]
     for n, f in ((15, .42), (10, .42)):
         K = np.repeat(Q, n, 0); u = 1 - g.random(len(K)) * 1.1; a = g.random(len(K)) * 2 * np.pi; s = np.sqrt(np.maximum(1 - u * u, 0)); r = K[:, 3] * f * g.uniform(.6, 1.25, len(K)); d = K[:, 3] - .3 * r
         Q = np.c_[K[:, 0] + d * s * np.cos(a), K[:, 1] + d * s * np.sin(a), K[:, 2] + d * u, r]; Q = Q[Q[:, 3] > 16]; out.append(Q)
