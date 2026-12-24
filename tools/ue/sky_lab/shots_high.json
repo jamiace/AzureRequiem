@@ -259,9 +259,9 @@
     "CloudRealKitDayTone": 1,
     "CloudRealKitDayVeil": 0,
     "SkyRealHorizon": 3,
-    "PostExposureBias": -1.05,
-    "CloudRealKitGray": 0.8,
-    "PostWhiteTemp": 7000
+    "PostExposureBias": -0.75,
+    "CloudRealKitGray": 0.6,
+    "PostWhiteTemp": 6600
    },
    "vfov": 50,
    "date": [
