@@ -62,6 +62,8 @@ int main(int argc, char** v)
 	P.SunGround = sc * sq.z; float3 cw = world(cam); cw.x += AZR_STORM_AT.x; cw.y += AZR_STORM_AT.y; float3 CamCm = mk3(cw.y, cw.x, cw.z) * 100.f; std::vector<float> out((size_t)W * H * 4), amb((size_t)W * H * 3);      // amb＝只有天光（Emissive）的部分：對實拍校正顏色用
 	 std::atomic<long> nm{0}, nt{0};
 	const int NS = getenv("AZR_NS") ? atoi(getenv("AZR_NS")) : 16;      // 往太陽看幾點：Unreal 日落 4、白天 2，數花費時用同樣的數
+	// 多重散射遮蔽：和 build_real_cloud.py 接在材質上的那條式子一樣（晴天參數 0.85，太陽超過約 9～17 度慢慢放開）。以前寫死 0.3：太陽低時暗面會比 Unreal 亮。設 AZR_OCC 可以換
+	const float OCC = getenv("AZR_OCC") ? atof(getenv("AZR_OCC")) : .85f * lerp(1.f, lerp(.47f, .65f, smoothstep(.45f, .80f, sq.z)), smoothstep(.15f, .30f, sq.z));
 	auto cd = [&](float3 q) { float4 st = AzrStorm_Tex(A, q, 0); float e = st.x; if (e > 0) return mk3(e * .001f, st.z, 7);
 #ifdef HAS_RAIN
 		float r = std::min(AzrStorm_Rain(q), 40.f); if (r > e) { e = r; if (r > 0) return mk3(r * .001f, .5f, 8); }
@@ -81,7 +83,7 @@ int main(int argc, char** v)
 			float st = US > 0 ? US : c.z > 7.5f ? 60.f : 24.f; const long nA = ntex; AzrCloudUEOut o = AzrStorm_Media(P, A, du * (t * 100), CamCm, S, s, D, s, 0, sun, c, 0); nm++; const long nB = ntex; tView += nB - nA; if (o.Extinction <= 0) { cThin++; t += st; continue; } cIn++;
 			float od = 0; if (Tr > .02f) for (int i = 0; i < NS; i++) { float u0 = i / (float)NS, u1 = (i + 1) / (float)NS, m = (i + .5f) / NS; m = m * m * 9000; float3 q2 = q + sq * m, c2 = cd(q2); if (c2.z < 6.5f) continue; float3 r2 = world(q2 - cam); od += AzrStorm_Media(P, A, mk3(r2.y, r2.x, r2.z) * 100.f, CamCm, S, s, D, s, m, sun, c2, 0).Extinction * (u1 * u1 - u0 * u0) * 9000; }
 			tSh += ntex - nB; float ph = 0, C = 1, E = 1, G = 1; float3 al = mk3(clamp(o.AlbedoRGB.x, 0, 1), clamp(o.AlbedoRGB.y, 0, 1), clamp(o.AlbedoRGB.z, 0, 1)), ap = mk3(1, 1, 1), I = mk3(0, 0, 0);
-			for (int m = 0; m < 3; m++) { ph = lerp(hg(mu, .8f * G), hg(mu, -.2f * G), .4f); I += al * C * ph * expf(-od * E); C *= .6f; E *= .3f; G *= .5f; }
+			for (int m = 0; m < 3; m++) { ph = lerp(hg(mu, .8f * G), hg(mu, -.2f * G), .4f); I += al * C * ph * expf(-od * E); C *= .6f; E *= OCC; G *= .5f; }
 			float ab = 1 - expf(-o.Extinction * st); L += (I * sc + o.Emissive / o.Extinction) * (Tr * ab); Le += o.Emissive / o.Extinction * (Tr * ab); Tr *= 1 - ab; t += st;
 		}
 		float* p = &out[(y * W + x) * 4]; p[0] = L.x; p[1] = L.y; p[2] = L.z; p[3] = Tr; for (int k = 0; k < 3; k++) amb[(y * W + x) * 3 + k] = Le[k]; if (US > 0) cost[y * W + x] = std::min(ntex - nPix, 65535l);
