@@ -93,6 +93,8 @@ void AAzrIslandActor::ClearTiles()
 	Groves.Reset();
 	for (UStaticMeshComponent* C : ShadowTiles) if (C) C->DestroyComponent();
 	ShadowTiles.Reset();
+	for (UStaticMeshComponent* C : RockTiles) if (C) C->DestroyComponent();
+	RockTiles.Reset();
 	LookApplied = -1;
 	TileStates.Reset();
 }
@@ -193,6 +195,7 @@ bool AAzrIslandActor::RebuildIsland()
 	UpdateLods(true);
 	IslandHalfM = M.halfM;
 	BuildShoreTexture();
+	AddRockTiles();
 	PlantGroves();
 	UpdateLook();
 	const azr::ground::IslandInfo& I = azr::ground::D01Islands()[size_t(M.island)];
@@ -268,6 +271,82 @@ void AAzrIslandActor::AddShadowTile(const TArray<FVector>& V, const TArray<FVect
 	ShadowTiles.Add(C);
 }
 
+namespace
+{
+	const TCHAR* RockDir = TEXT("/Game/AzrWeather/Ground/Rock/");
+	const TCHAR* RockHeightFile = TEXT("AzrWeather/Ground/rock_height.bin");      // Content 底下；沒有就用原本的高度種樹
+}
+
+int32 AAzrIslandActor::SaveRockTiles(const FString& Folder)
+{
+	int32 Saved = 0;
+#if WITH_EDITOR
+	UMaterialInterface* Mat = Cast<UMaterialInterface>(RealTerrainMaterial.TryLoad());
+	for (int32 K = 0; K < 64; K++)
+	{
+		TArray<uint8> Raw; if (!FFileHelper::LoadFileToArray(Raw, *(Folder / FString::Printf(TEXT("tile_%02d.bin"), K)), FILEREAD_Silent) || Raw.Num() < 8) continue;
+		const int32 NV = reinterpret_cast<const int32*>(Raw.GetData())[0], NT = reinterpret_cast<const int32*>(Raw.GetData())[1];
+		if (int64(Raw.Num()) != 8 + int64(NV) * 24 + int64(NT) * 12) { UE_LOG(LogAzrIsland, Error, TEXT("立體島第 %d 塊大小不對"), K); continue; }
+		const FVector3f* P = reinterpret_cast<const FVector3f*>(Raw.GetData() + 8); const FVector3f* N = P + NV; const int32* T = reinterpret_cast<const int32*>(N + NV);
+		FMeshDescription MD; FStaticMeshAttributes At(MD); At.Register();
+		TVertexAttributesRef<FVector3f> Pos = At.GetVertexPositions(); TVertexInstanceAttributesRef<FVector3f> Nrm = At.GetVertexInstanceNormals();
+		MD.ReserveNewVertices(NV); MD.ReserveNewTriangles(NT); MD.ReserveNewVertexInstances(NV);
+		TArray<FVertexInstanceID> Ids; Ids.SetNum(NV);
+		for (int32 i = 0; i < NV; i++) { const FVertexID V = MD.CreateVertex(); Pos[V] = P[i]; Ids[i] = MD.CreateVertexInstance(V); Nrm[Ids[i]] = N[i]; }
+		const FPolygonGroupID G = MD.CreatePolygonGroup();
+		for (int32 i = 0; i < NT; i++) { const int32* t = T + i * 3; if (P[t[0]] == P[t[1]] || P[t[1]] == P[t[2]] || P[t[0]] == P[t[2]]) continue; MD.CreateTriangle(G, {Ids[t[0]], Ids[t[2]], Ids[t[1]]}); }
+		const FString Name = FString::Printf(TEXT("SM_AzrRock_%02d"), K), Path = RockDir + Name;
+		UPackage* Pkg = CreatePackage(*Path); Pkg->FullyLoad();
+		UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
+		SM->GetStaticMaterials().Add(FStaticMaterial(Mat ? Mat : UMaterial::GetDefaultMaterial(MD_Surface)));
+		FMeshNaniteSettings NS = SM->GetNaniteSettings(); NS.bEnabled = true; NS.FallbackPercentTriangles = 0.01f; SM->SetNaniteSettings(NS);
+		SM->AddSourceModel(); FMeshBuildSettings& B = SM->GetSourceModel(0).BuildSettings; B.bRecomputeNormals = false; B.bRecomputeTangents = false; B.bGenerateLightmapUVs = false;
+		UStaticMesh::FBuildMeshDescriptionsParams BP; BP.bBuildSimpleCollision = false; BP.bMarkPackageDirty = false; BP.bFastBuild = false; BP.bCommitMeshDescription = true;
+		SM->BuildFromMeshDescriptions({&MD}, BP);
+		FSavePackageArgs SA; SA.TopLevelFlags = RF_Public | RF_Standalone;
+		if (UPackage::SavePackage(Pkg, SM, *FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension()), SA)) Saved++; else UE_LOG(LogAzrIsland, Error, TEXT("立體島存檔失敗：%s"), *Path);
+	}
+	TArray<uint8> Hb; if (Saved > 0 && FFileHelper::LoadFileToArray(Hb, *(Folder / TEXT("height.bin")))) FFileHelper::SaveArrayToFile(Hb, *(FPaths::ProjectContentDir() / RockHeightFile));
+	UE_LOG(LogAzrIsland, Log, TEXT("立體島：存了 %d 塊"), Saved);
+#endif
+	return Saved;
+}
+
+void AAzrIslandActor::AddRockTiles()
+{
+	RockH.Reset(); RockN = 0;
+	for (int32 K = 0; K < 64; K++)
+	{
+		const FString Name = FString::Printf(TEXT("SM_AzrRock_%02d"), K);
+		UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *(RockDir + Name + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!SM) continue;
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetupAttachment(RootComponent);
+		C->SetStaticMesh(SM);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(true);
+		C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInRayTracing = false;
+		C->SetVisibility(false);
+		C->RegisterComponent();
+		RockTiles.Add(C);
+	}
+	TArray<uint8> Hb;
+	if (RockTiles.Num() > 0 && FFileHelper::LoadFileToArray(Hb, *(FPaths::ProjectContentDir() / RockHeightFile), FILEREAD_Silent) && Hb.Num() > 16)
+	{
+		const int32 N = *reinterpret_cast<const int32*>(Hb.GetData());
+		if (N > 1 && N < 20000 && int64(Hb.Num()) == 16 + int64(N) * N * 4) { RockN = N; FMemory::Memcpy(&RockO, Hb.GetData() + 4, 12); RockH.SetNumUninitialized(N * N); FMemory::Memcpy(RockH.GetData(), Hb.GetData() + 16, SIZE_T(N) * N * 4); }
+	}
+	UE_LOG(LogAzrIsland, Log, TEXT("立體島 %d 塊、種樹高度 %d 格"), RockTiles.Num(), RockN);
+}
+
+double AAzrIslandActor::RockHeight(double Xm, double Ym) const
+{
+	const double U = FMath::Clamp((Xm - RockO.X) / RockO.Z, 0.0, RockN - 1.001), V = FMath::Clamp((Ym - RockO.Y) / RockO.Z, 0.0, RockN - 1.001);
+	const int32 I = int32(U), J = int32(V); const float* D = RockH.GetData() + int64(I) * RockN + J;
+	return FMath::Lerp(FMath::Lerp(D[0], D[RockN], U - I), FMath::Lerp(D[1], D[RockN + 1], U - I), V - J);
+}
+
 void AAzrIslandActor::BuildShoreTexture()
 {
 	// 新海面（OceanV2）的岸邊距離場：讀取時建一次（純 C++，1024² 約幾十毫秒，未實測），遊戲中不再建
@@ -308,6 +387,10 @@ void AAzrIslandActor::UpdateLook()
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
 	for (UProceduralMeshComponent* C : TileComponents) for (int32 L = 0; L < C->GetNumSections(); L++) C->SetMaterial(L, Mat);
 	for (UInstancedStaticMeshComponent* C : Groves) C->SetVisibility(Real != nullptr);
+	const bool bRock = Real && RockTiles.Num() > 0;      // 真立體的島自己投影子：看到的和投影子的是同一份，影子才不會一塊塊忽有忽無
+	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Real ? Real : Mat); C->SetVisibility(bRock); }
+	for (UProceduralMeshComponent* C : TileComponents) C->SetVisibility(!bRock);
+	for (UStaticMeshComponent* C : ShadowTiles) C->SetVisibility(!bRock);
 }
 
 void AAzrIslandActor::PlantGroves()
@@ -326,7 +409,7 @@ void AAzrIslandActor::PlantGroves()
 		for (int32 I = 0; I < N; I++)
 		{
 			const double X = C0.X - IslandHalfM + (I + 0.15 + 0.7 * Hash01(I, J + 7001)) * Step, Y = C0.Y - IslandHalfM + (J + 0.15 + 0.7 * Hash01(I + 9001, J)) * Step;
-			auto H = [this](double A, double B) { return GroundHeightAt(FVector(A, B, 0.0) * 100.0) * 0.01f; };
+			auto H = [this](double A, double B) { if (RockN > 0) return float(RockHeight(A, B)); return GroundHeightAt(FVector(A, B, 0.0) * 100.0) * 0.01f; };
 			const float Z = H(X, Y);
 			if (Z < 6.f) continue;
 			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();

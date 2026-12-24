@@ -146,6 +146,7 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitCloudMat;      // 會變化的天空（CloudRealKit＝1；ue/Scripts/build_sky_kit.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> ArtMPC;
 	TArray<float> ArtValues;
 	bool bArtPushed = false;

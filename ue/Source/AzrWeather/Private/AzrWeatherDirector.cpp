@@ -384,6 +384,7 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 	}
 	if (CloudComp) WebCloudMat = CloudComp->Material.LoadSynchronous();
 	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad());
+	KitCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKit.M_AzrCloudKit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	ArtMPC = Cast<UMaterialParameterCollection>(RealArtMPCPath.TryLoad());
 	if (!RealCloudMat || !ArtMPC) UE_LOG(LogAzrWeather, Warning, TEXT("找不到寫實雲的材質或參數（先跑 ue/Scripts/build_real_cloud.py）：畫面用網頁雲"));
 	// 每個取樣點各自算大氣透射（日落時雲塔頂被照紅、雲底已經沒光：網頁每一步都依高度查日光，見 clouds.frag getCloudsSunSkyIrradiance）
@@ -484,10 +485,10 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	if (bForce) bHaveLastApplied = false;
 
 	// ---- 外觀（網頁雲／寫實雲與光柱）：雲材質、引擎設定
-	if (Changed({P::CloudLook}))
+	if (Changed({P::CloudLook, P::CloudRealKit}))
 	{
 		const bool bReal = RealLook(A) && RealCloudMat && ArtMPC;
-		if (CloudComp) if (UMaterialInterface* M = bReal ? RealCloudMat.Get() : WebCloudMat.Get()) CloudComp->SetMaterial(M);
+		if (CloudComp) if (UMaterialInterface* M = bReal ? (A[P::CloudRealKit] > 0.5 && KitCloudMat ? KitCloudMat.Get() : RealCloudMat.Get()) : WebCloudMat.Get()) CloudComp->SetMaterial(M);
 		for (FRealCVarI& C : GRealCVars) ApplyCVarAB(C.Name, C.V, bReal, C.Orig);
 		for (FRealCVarF& C : GRealCVarsF) ApplyCVarFloatAB(C.Name, C.V, bReal, C.Orig);
 	}

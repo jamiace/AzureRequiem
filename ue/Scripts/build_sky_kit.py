@@ -1,0 +1,79 @@
+# -*- coding: utf-8 -*-
+"""會變化的天空的材質 M_AzrCloudKit（ue/Shaders/AzrSkyKit.ush）。先跑過 build_real_cloud.py 和 tools/ue/make_sky_kit.py。"""
+import os, sys
+import unreal
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_weather_content as bw
+import build_real_cloud as rc
+
+USH = "/Project/AzrWeather/AzrSkyKit.ush"
+KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1)]
+
+def material(mpc, art, kit, shape, detail):
+    U = unreal
+    F1, F3 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3
+    path = bw.ROOT + "/Materials/M_AzrCloudKit"
+    mat = bw.load_or_create(path, U.Material, U.MaterialFactoryNew())
+    bw.MEL.delete_all_material_expressions(mat)
+    for k, v in (("blend_mode", U.BlendMode.BLEND_ADDITIVE), ("material_domain", U.MaterialDomain.MD_VOLUME), ("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("used_with_volumetric_cloud", True)):
+        bw.setp(mat, k, v)
+    g, ga = bw.Graph(mat, mpc), bw.Graph(mat, art)
+    ga.y = 3000
+    wp, cam, rel = g.node(U.MaterialExpressionWorldPosition, -1900), g.node(U.MaterialExpressionCameraPositionWS, -1900), g.node(U.MaterialExpressionSubtract, -1750)
+    g.connect(wp, "", rel, "A")
+    g.connect(cam, "", rel, "B")
+    tk = g.texobj(kit)
+    base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
+    kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
+    cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapSampler);", base, F3, include=USH)
+    vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
+    for k, v in bw.VAO_SETTINGS:
+        bw.setp(vao, k, v)
+    g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
+    for n, pins in (("MsContribution", ["MultiScatteringContribution", "Multi Scattering Contribution"]), ("MsOcclusion", ["MultiScatteringOcclusion", "Multi Scattering Occlusion"]), ("MsEccentricity", ["MultiScatteringEccentricity", "Multi Scattering Eccentricity"]),
+                    ("PhaseG", ["PhaseG", "Phase G"]), ("PhaseG2", ["PhaseG2", "Phase G2"]), ("PhaseBlend", ["PhaseBlend", "Phase Blend"])):
+        g.connect(ga.param(n), "", vao, pins)
+    inp = base + [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS if n not in ("CloudWindOffsetYM", "CloudWindOffsetXM")] + [("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail))]
+    code = bw.params_code() + kc
+    for k in range(bw.SKY_IRR_ROWS):
+        inp.append(("CloudSkyIrr%d" % k, g.param("CloudSkyIrr%d" % k)))
+        code += "P.SkyE[%d] = CloudSkyIrr%d.rgb;\n" % (k, k)
+    for n in ("CloudStepM", "CloudStepFullKm", "CloudTraceMaxKm", "SunGroundIlluminance", "MoonDirection", "MoonCloudLight", "CloudNightAmbient", "CloudAerialK", "SunDirection"):
+        inp.append((n, g.param(n)))
+    inp.append(("AMsOcc", ga.param("MsOcclusion")))
+    ap = g.node(U.MaterialExpressionSkyAtmosphereAerialPerspective, -1600)
+    g.connect(wp, "", ap, ["WorldPosition", "World Position"])
+    vai, csa = g.node(U.MaterialExpressionVolumetricAdvancedMaterialInput, -1900), g.node(U.MaterialExpressionCloudSampleAttribute, -1900)
+    inp += [("AzrApNear", ap), ("AzrCD", vai), ("AzrShadowCm", (csa, "ShadowSampleDistance"))]
+    code += ("P.StepM = CloudStepM; P.StepFullKm = CloudStepFullKm; P.TraceMaxKm = CloudTraceMaxKm; P.MsOcclusion = AMsOcc;\nP.SunGround = SunGroundIlluminance.rgb;\n"
+             "P.MoonDir = normalize(float3(MoonDirection.y, MoonDirection.x, MoonDirection.z) + float3(0.0, 0.0, 1e-6)); P.MoonCol = MoonCloudLight.rgb; P.NightAmb = CloudNightAmbient.rgb;\n"
+             "P.ApNear = AzrApNear; P.AerialExtra = CloudAerialK > 1.0001 ? CloudAerialK : 0.0;\n"
+             "AzrCloudUEOut O = AzrKit_Media(P, K, RelCm, CamCm, WindM, AzrCD.xyz, AzrKitMap, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler, AzrShadowCm * 0.01, SunDirection.xyz, CloudNightAmbient.w);\n"
+             "AzrAlbedo = O.AlbedoRGB;\nAzrEmissive = O.Emissive;\nreturn O.Extinction;")
+    ext = g.custom("天空元件：濃度＋天光", code, inp, F1, include=USH)
+    outs = []
+    for n in ("AzrAlbedo", "AzrEmissive"):
+        o = U.CustomOutput()
+        o.set_editor_property("output_name", n)
+        o.set_editor_property("output_type", F3)
+        outs.append(o)
+    bw.setp(ext, "additional_outputs", outs)
+    g.prop(ext, U.MaterialProperty.MP_SUBSURFACE_COLOR)
+    g.prop(ext, U.MaterialProperty.MP_BASE_COLOR, "AzrAlbedo")
+    g.prop(ext, U.MaterialProperty.MP_EMISSIVE_COLOR, "AzrEmissive")
+    g.prop(g.node(U.MaterialExpressionConstant, -400), U.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    for err in (bw.MEL.recompile_material(mat) or []):
+        bw.fail("材質編譯錯誤: %s" % err)
+    bw.EAL.save_loaded_asset(mat)
+
+if __name__ == "__main__":
+    mpc = bw.EAL.load_asset(bw.MPC_PATH)
+    rc.ART += [("Kit" + n, v) for n, v in KIT]
+    art = rc.art_mpc()
+    bw.TEX_DIR = bw.ROOT + "/Textures/CloudsReal"
+    t = bw.import_texture(os.environ.get("AZR_KIT_DIR", "D:/Azure_Unreal/ue_import/skykit"), "T_AzrSkyKit.png", "T_AzrSkyKit")
+    bw.set_texture_settings(t, gray=False, mips=True)
+    bw.setp(t, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
+    bw.EAL.save_loaded_asset(t)
+    material(mpc, art, t, bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealDetail"))
+    print("[build_sky_kit] 完成，失敗 %d 項: %s" % (len(bw.FAILS), bw.FAILS))

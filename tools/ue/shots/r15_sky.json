@@ -1,0 +1,8 @@
+{
+  "說明": "r15 兩張小樣的參數。位置＝以原點起算的 北、東、高（ft）；朝向＝方位角（度，0 北、90 東）；俯仰往上為正。kit 裡的名字＝CloudRealKit 後面那段，意思見 AzrWeatherParamTable.h；沒列的用預設值。時間以 2026-03-20 為準。雲用 r.VolumetricRenderTarget 0 全解析度畫。T_AzrSkyKit 由 tools/ue/make_sky_kit.py 產生。",
+  "05_平常白天": {"時刻": 16.6, "位置_ft": [-98425, 32808, 400], "朝向": 335, "俯仰": 17, "視野_垂直": 50, "太陽_方位約": 253, "太陽_仰角約": 20,
+    "kit": {"ACov": 0.78, "ABaseM": 1300, "AThickM": 720, "AKm": 87.1, "ADir": 294.9, "AOffE": 30, "AOffN": 14, "BCov": 0.2, "BMix": 1, "BBaseM": 3900, "BThickM": 220, "CAmt": 0, "Dens": 0.022, "Shade": 3.0}},
+  "09_日落": {"時刻": 17.75, "位置_ft": [-40250, 10790, 400], "朝向": 281, "俯仰": 17, "視野_垂直": 40, "太陽_方位約": 267, "太陽_仰角約": 4,
+    "其他": {"PostRealDuskEV": 0.2, "PostBloom": 0.3},
+    "kit": {"ACov": 0.6, "ABaseM": 2400, "AThickM": 800, "AKm": 66.8, "ADir": 327.7, "AOffE": 30, "AOffN": 10, "BCov": 0.3, "BMix": 1, "BBaseM": 5200, "BThickM": 200, "CAmt": 0, "Shade": 1.3, "Warm": 0.3}}
+}

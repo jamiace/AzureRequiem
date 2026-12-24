@@ -200,6 +200,40 @@
   X(CloudRealPhaseG, CloudReal, Float, FW|FP, -0.9, 0.95, 0.8, 0.01, "向光散射", "-1～1", "【提案】") \
   X(CloudRealPhaseG2, CloudReal, Float, FW|FP, -0.9, 0.9, -0.2, 0.01, "背光散射", "-1～1", "【提案】") \
   X(CloudRealPhaseBlend, CloudReal, Float, FW|FP, 0, 1, 0.4, 0.01, "兩種散射的比例", "0～1", "【提案】") \
+  X(CloudRealKit, CloudReal, Float, FW|FP, 0, 1, 0, 1, "會變化的天空（1＝用雲型元件組天空、0＝原本的天空）", "0／1", "【提案】見 AzrSkyKit.ush") \
+  X(CloudRealKitACov, CloudReal, Float, FW|FP, 0, 1, 0.62, 0.01, "連片雲：遮多少天空", "0～1", "【提案】") \
+  X(CloudRealKitABaseM, CloudReal, Float, FW|FP, 300, 6000, 1500, 1, "連片雲：高度", "m", "【提案】") \
+  X(CloudRealKitAThickM, CloudReal, Float, FW|FP, 50, 3000, 650, 1, "連片雲：最厚", "m", "【提案】") \
+  X(CloudRealKitAKm, CloudReal, Float, FW|FP, 10, 200, 64, 1, "連片雲：一張圖多大", "km", "【提案】") \
+  X(CloudRealKitADir, CloudReal, Float, FW|FP, -360, 360, 20, 1, "連片雲：走向（方位角）", "度", "【提案】") \
+  X(CloudRealKitAOffE, CloudReal, Float, FW|FP, -200, 200, 0, 1, "連片雲：往東移", "km", "【提案】") \
+  X(CloudRealKitAOffN, CloudReal, Float, FW|FP, -200, 200, 0, 1, "連片雲：往北移", "km", "【提案】") \
+  X(CloudRealKitARag, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "雲邊扯碎的程度", "倍", "【提案】") \
+  X(CloudRealKitBCov, CloudReal, Float, FW|FP, 0, 1, 0.25, 0.01, "中層雲：遮多少天空", "0～1", "【提案】") \
+  X(CloudRealKitBBaseM, CloudReal, Float, FW|FP, 800, 9000, 3800, 1, "中層雲：高度", "m", "【提案】") \
+  X(CloudRealKitBThickM, CloudReal, Float, FW|FP, 30, 2000, 260, 1, "中層雲：最厚", "m", "【提案】") \
+  X(CloudRealKitBKm, CloudReal, Float, FW|FP, 10, 200, 60, 1, "中層雲：一張圖多大", "km", "【提案】") \
+  X(CloudRealKitBDir, CloudReal, Float, FW|FP, -360, 360, 50, 1, "中層雲：走向", "度", "【提案】") \
+  X(CloudRealKitBOffE, CloudReal, Float, FW|FP, -200, 200, 0, 1, "中層雲：往東移", "km", "【提案】") \
+  X(CloudRealKitBOffN, CloudReal, Float, FW|FP, -200, 200, 0, 1, "中層雲：往北移", "km", "【提案】") \
+  X(CloudRealKitBMix, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "中層雲：0＝一小團一小團、1＝連片", "0～1", "【提案】") \
+  X(CloudRealKitCAmt, CloudReal, Float, FW|FP, 0, 3, 0.6, 0.01, "卷雲：濃度", "倍", "【提案】") \
+  X(CloudRealKitCBaseM, CloudReal, Float, FW|FP, 3000, 12000, 8200, 1, "卷雲：高度", "m", "【提案】") \
+  X(CloudRealKitCKm, CloudReal, Float, FW|FP, 10, 300, 90, 1, "卷雲：一張圖多大", "km", "【提案】") \
+  X(CloudRealKitCDir, CloudReal, Float, FW|FP, -360, 360, 60, 1, "卷雲：走向", "度", "【提案】") \
+  X(CloudRealKitCOffE, CloudReal, Float, FW|FP, -200, 200, 0, 1, "卷雲：往東移", "km", "【提案】") \
+  X(CloudRealKitCOffN, CloudReal, Float, FW|FP, -200, 200, 0, 1, "卷雲：往北移", "km", "【提案】") \
+  X(CloudRealKitUCov, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "散布積雲：量", "0～1", "【提案】") \
+  X(CloudRealKitUBaseM, CloudReal, Float, FW|FP, 300, 4000, 900, 1, "散布積雲：雲底高度", "m", "【提案】") \
+  X(CloudRealKitUThickM, CloudReal, Float, FW|FP, 100, 5000, 1600, 1, "散布積雲：最高長多高", "m", "【提案】") \
+  X(CloudRealKitUKm, CloudReal, Float, FW|FP, 10, 200, 64, 1, "散布積雲：一張圖多大", "km", "【提案】") \
+  X(CloudRealKitUDir, CloudReal, Float, FW|FP, -360, 360, 0, 1, "散布積雲：走向", "度", "【提案】") \
+  X(CloudRealKitUOffE, CloudReal, Float, FW|FP, -200, 200, 0, 1, "散布積雲：往東移", "km", "【提案】") \
+  X(CloudRealKitUOffN, CloudReal, Float, FW|FP, -200, 200, 0, 1, "散布積雲：往北移", "km", "【提案】") \
+  X(CloudRealKitDens, CloudReal, Float, FW|FP, 0.001, 0.2, 0.03, 0.001, "雲的濃度", "1/m", "【提案】") \
+  X(CloudRealKitShade, CloudReal, Float, FW|FP, 0, 4, 1, 0.01, "暗面亮度", "倍", "【提案】") \
+  X(CloudRealKitLit, CloudReal, Float, FW|FP, 0, 2, 0.9, 0.01, "亮面亮度", "倍", "【提案】") \
+  X(CloudRealKitWarm, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "日落時從縫裡透過來的暖光", "倍", "【提案】") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
   X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
   X(SkyRealHorizon, CloudReal, Float, FW|FP, 0, 3, 1.8, 0.05, "地平線從米白改成淡藍白", "倍", "【提案】寫實外觀的白天才用；0＝不改") \

@@ -90,6 +90,8 @@ def art_mpc():
         p.set_editor_property("parameter_name", n)
         p.set_editor_property("default_value", float(v))
         lst.append(p)
+    names = {n for n, _ in ART + ART_VAO + ART_LENS}
+    lst += [p for n, p in have.items() if n not in names]      # 別的腳本加的（build_sky_kit.py 的 Kit*）留著
     bw.setp(c, "scalar_parameters", lst)
     bw.EAL.save_loaded_asset(c)
     return c

@@ -92,7 +92,7 @@ def meshes(mat):
 
 def main():
     mpc = bw.EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")
-    material("M_AzrIslandReal", mpc, terrain, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False)
+    material("M_AzrIslandReal", mpc, terrain, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
     meshes(material("M_AzrGrove", mpc, grove, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True,
                     used_with_nanite=True, used_with_instanced_static_meshes=True))
     bw.log("島與樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))
