@@ -786,7 +786,7 @@
     "CloudRealKitBBaseM": 4200,
     "CloudRealKitBThickM": 700,
     "CloudRealKitCAmt": 0,
-    "CloudRealKitShade": 3,
+    "CloudRealKitShade": 4,
     "CloudRealKitDens": 0.028,
     "CloudRealKitBMix": 0.35,
     "CloudRealKitARag": 1.4,
@@ -808,14 +808,14 @@
     "CloudRealKitRelief": 1,
     "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 270,
-    "PostExposureBias": -0.45,
-    "PostSaturation": 0.85,
-    "PostContrast": 1.45,
+    "PostExposureBias": -0.9,
+    "PostSaturation": 0.75,
+    "PostContrast": 1.25,
     "SkyRealAerial": 0.05,
     "SkyRealAerialHigh": 0,
-    "PostWhiteTemp": 9000,
+    "PostWhiteTemp": 7000,
     "CloudRealKitLid": 1,
-    "CloudRealKitLit": 0.45
+    "CloudRealKitLit": 0.35
    },
    "vfov": 60,
    "date": [
