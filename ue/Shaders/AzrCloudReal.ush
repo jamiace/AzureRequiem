@@ -727,7 +727,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		amb = lum * lerp(float3(0.80, 1.0, 1.26), float3(1.75, 2.50, 3.60) * lerp(1.0, 0.55, smoothstep(0.45, 0.80, SunDir.z)), smoothstep(0.15, 0.30, SunDir.z)) * (open * A.Ambient * 1.15 / (2.0 * AZR_PI));      // 白天天光加倍、偏藍：暗面是亮的藍灰【提案】
 		amb += P.SunGround * (lerp(float3(0.080, 0.112, 0.165) * (0.45 + 0.75 * open), float3(0.198, 0.208, 0.224) * lerp(1.0, 0.50, smoothstep(0.15, 0.30, SunDir.z)) * (0.10 + 0.90 * open), key) + float3(0.030, 0.040, 0.046) * saturate(1.0 - 2.5 * zb / 3000.0)) * ((1.0 - A.Dusk) / AZR_PI);
 	}
-	if (bake) amb *= lerp(float3(1.0, 1.0, 1.0), float3(0.94, 1.0, 1.09), smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z)));      // 下午斜照：陽光偏黃，暗部會發褐 → 收回乾淨的灰藍【提案】
+	if (bake) amb *= lerp(float3(1.0, 1.0, 1.0), float3(0.90, 0.99, 1.09), smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z)));      // 下午斜照：陽光偏黃，暗部會發褐 → 收回乾淨的灰藍【提案】
 	if (bake) amb *= lerp(lerp(lerp(1.22, 1.0, smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z))), 1.0, smoothstep(3000.0, 14000.0, distM)), 1.0, saturate(A.Dusk * 20.0));      // 遠處的雲隔著空氣會變亮；近的沒有，同一朵飛近就暗一截、發灰 → 補回來（量過：近照比正午底稿暗 27 級）【提案】
 	amb *= lerp(1.0, lerp(0.95, 1.9, Shape.SampleLevel(SS, float3(m.xy - windM, m.z) / 3100.0 + 0.37, 0.0).r) * lerp(1.15, 0.9, inV), inK);      // 雲裡是亮的白灰，光一陣一陣透進來，不是一片死灰【提案】
 	if (A.Dusk > 0.0)
@@ -787,7 +787,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix);
 	}
 	O.AlbedoRGB *= lerp(shade, float3(1.0, 1.0, 1.0), A.Dusk);
-	if (bake) O.AlbedoRGB *= lerp(1.0, lerp(0.24, 0.29, smoothstep(0.45, 0.80, SunDir.z)) * bkey, smoothstep(0.10, 0.45, SunDir.z));
+	if (bake) O.AlbedoRGB *= lerp(1.0, lerp(0.24, 0.29, smoothstep(0.45, 0.80, SunDir.z)) * bkey * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.80, 0.93, 1.06), float3(0.95, 0.99, 1.03), saturate(bkey)), smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z))), smoothstep(0.10, 0.45, SunDir.z));      // 斜照的陽光偏黃：半暗的地方收回乾淨的灰【提案】
 	if (hero || paint) O.AlbedoRGB *= lerp(1.0, 0.72 * lerp(0.55, 1.0, cav), smoothstep(0.10, 0.45, SunDir.z));      // 白天收一點：亮面不要整片死白，團塊的明暗才看得到【提案】
 	O.AlbedoRGB *= dk3 * rimK;
 	if (P.NightAmb.z > 1e-6)
