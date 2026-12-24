@@ -12,10 +12,10 @@ C = HP.C
 
 def cloud(g, x, y, R, az):
     """一朵：裡面有 2～4 座高矮不同的小塔，其餘是矮的底；外圍一圈矮的小團"""
-    P = []; s, c = np.sin(az), np.cos(az); n = int(7 + min(R / 45, 22)); pk = [(g.normal(0, .45) * R, g.normal(0, .2) * R, g.uniform(.6, 1.0), R * g.uniform(.28, .5)) for _ in range(int(g.integers(2, 5)))]; H = R * g.uniform(.8, 1.5)      # pk：這朵有幾座小塔（位置、高度、寬度）
+    P = []; s, c = np.sin(az), np.cos(az); n = int(7 + min(R / 45, 22)); pk = [(g.normal(0, .45) * R, g.normal(0, .2) * R, g.uniform(.6, 1.0), R * g.uniform(.28, .5)) for _ in range(int(g.integers(2, 5)))]; H = R * g.uniform(.65, 1.15)      # pk：這朵有幾座小塔（位置、高度、寬度）
     for _ in range(n):
         t = g.random() * 2 * np.pi; q = np.sqrt(g.random()); u, v = np.cos(t) * q * R * 1.15, np.sin(t) * q * R * .7
-        f = max(max(k[2] * np.exp(-((u - k[0]) ** 2 + (v - k[1]) ** 2) / (2 * k[3] ** 2)) for k in pk), .22 * (1 - q) + .10); f *= g.uniform(.75, 1.1); r = R * g.uniform(.13, .27)
+        f = max(max(k[2] * np.exp(-((u - k[0]) ** 2 + (v - k[1]) ** 2) / (2 * k[3] ** 2)) for k in pk), .22 * (1 - q) + .10); f *= g.uniform(.75, 1.1); r = R * g.uniform(.2, .4) * (.7 + .5 * min(f, 1))
         for z in np.arange(r * .2, max(H * f - r, r * .25), r * .8): P.append((x + u * s + v * c + g.normal(0, .25 * r), y + u * c - v * s + g.normal(0, .25 * r), z, r * (1.12 - .3 * z / H)))
     m = int(5 + R / 60)
     for _ in range(m):
