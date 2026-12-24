@@ -138,7 +138,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
         t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
     gd = 2. ** (c["PostProcess"]["FixedEV100"] - 14.5)      # 雲的倍率是在 14.5 對出來的，曝光換了要一起換
-    dayk = float(np.clip((sel - 7) / 11, 0, 1)); g0, g1 = GAIN[0] * (1 - dayk) + np.array(DAY[0]) * dayk, GAIN[1] * (1 - dayk) + DAY[1] * dayk      # 雲的天光、日光倍率：日落和白天各對過一次實拍
+    dayk = float(np.clip((sel - 7) / 11, 0, 1)); g0, g1 = GAIN[0] * gd * (1 - dayk) + np.array(DAY[0]) * dayk, GAIN[1] * gd * (1 - dayk) + DAY[1] * dayk      # 雲的天光、日光倍率：日落和白天各對過一次實拍（白天那次是在白天的曝光下對的，不再乘 gd）
     s = Sky(c, fast=True); h = shot.get("h") or w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
@@ -153,7 +153,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
-    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * g0 * gd + O[..., 1, :3] * g1 * gd, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
+    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * g0 + O[..., 1, :3] * g1, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
     k = 4; se = np.where(sky_, el, .05); lo = s.sky(ra[::k, ::k], np.maximum(se[::k, ::k], .05), hk, 40); B = np.stack([nd.map_coordinates(lo[..., j], np.mgrid[0:h, 0:w] / k, order=1, mode="nearest") for j in range(3)], -1)
     lowk = np.clip((12 - sel) / 6, 0, 1); B = B * (1 + lowk * (np.stack([np.interp(el, [0, 1, 2.5, 5, 9, 16], FIX[:, j]) for j in range(3)], -1) - 1))
     ang = np.hypot(ra * np.cos(np.radians(sel)), el - sel); B = B + (s.sun_trans(hk) * s.E)[None] * (900 * np.exp(-(ang / .3) ** 4) + 1.0 / (1 + (ang / .5) ** 2) ** 1.5)[..., None] * .35      # 太陽盤與泛光（粗估）
