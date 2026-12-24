@@ -1,0 +1,93 @@
+{
+ "note": "白天 05 高空變化版（KitRelief 1），先拍 30,000 ft【提案】",
+ "shots": [
+  {
+   "name": "d05_high_10000ft",
+   "pos_ft": [
+    -98425,
+    32808,
+    10000
+   ],
+   "yaw": 335,
+   "pitch": -8,
+   "time": 16.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0.84,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 0.2,
+    "CloudRealKitBBaseM": 3900,
+    "CloudRealKitBThickM": 220,
+    "CloudRealKitCAmt": 0,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitDayTone": 1,
+    "CloudRealKitRelief": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "d05_high_30000ft",
+   "pos_ft": [
+    -98425,
+    32808,
+    30000
+   ],
+   "yaw": 335,
+   "pitch": -20,
+   "time": 16.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0.84,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 0.2,
+    "CloudRealKitBBaseM": 3900,
+    "CloudRealKitBThickM": 220,
+    "CloudRealKitCAmt": 0,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitDayTone": 1,
+    "CloudRealKitRelief": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  }
+ ]
+}
