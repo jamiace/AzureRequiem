@@ -77,7 +77,7 @@ def make(seed=3):
         if zc[int(p[1] / C) % N, int(p[0] / C) % N] or g.random() < .12: R = 300 + 900 * g.random() ** 1.5; mid.append(heap(g, *p, R, 420 + .30 * R * g.uniform(.6, 1.4), D, 1.3, int(8 + R / 50), (150, 330)))
     h = np.zeros((N, N), 'f4'); stamp(h, bud(g, np.vstack(big + mid)))
     w0 = lean(h, 2.7); d = np.argwhere(w0 - h > 90); d = d[g.random(len(d)) < .014]; r = g.uniform(110, 300, len(d)); stamp(w0, bud(g, np.c_[(d[:, 1] + .5) * C, (d[:, 0] + .5) * C, w0[d[:, 0], d[:, 1]] - .25 * r, r], 1, (11,))); h = lean(w0, 4.5)      # 斜坡上再長一層小圓包
-    a = noise(g, 7); b = noise(g, 1.6, 1.6); fl = 420 + 120 * a + 60 * b + 130 / (1 + np.exp(-(z0 - q0) * 3.5)); fl = np.where(fl < 120, 120 * np.exp((fl - 120) / 90), fl) - 45      # 低處：平滑、慢慢起伏，最低的地方露出海
+    a = noise(g, 7); b = noise(g, 1.6, 1.6); fl = 420 + 120 * a + 60 * b + 130 / (1 + np.exp(-(z0 - q0) * 3.5)); fl = np.where(fl < 120, 120 * np.exp((fl - 120) / 90), fl) - 12      # 低處：平滑、慢慢起伏，最低的地方露出海
     # 雲堆腳下：一圈慢慢變矮的雲（寬幾公里、斷斷續續），上面再散一群小圓包，越靠近越多越高。這樣是從低處長出來，不是石頭放在平地上
     k1, k2, k3 = (nd.gaussian_filter(h, q, mode='wrap') for q in (14, 42, 110)); br = np.clip(1 + .45 * noise(g, 3.2, 1.8), .25, 1.9); apr = (.12 * k1 + .30 * k2 + .30 * k3) * br; fl = fl + apr
     pr = np.clip((k2 + k3) / 900 - .18, 0, 1) * np.clip(br - .6, 0, 1); d = np.argwhere(pr * .0009 > g.random((N, N))); n = 9; R = (170 + 620 * g.random(len(d)) ** 2.) * (.6 + .6 * pr[d[:, 0], d[:, 1]]); K = np.repeat(np.c_[d[:, ::-1] * C, R], n, 0)
