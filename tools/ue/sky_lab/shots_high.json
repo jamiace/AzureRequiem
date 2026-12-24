@@ -8,7 +8,7 @@
     30000
    ],
    "yaw": 292,
-   "pitch": -6,
+   "pitch": 2,
    "time": 18.3,
    "preset": "clear",
    "cloud_time": 0,
@@ -19,7 +19,7 @@
     "PostBloom": 0.3,
     "CloudRealKit": 1,
     "CloudRealKitACov": 0,
-    "CloudRealKitCAmt": 0,
+    "CloudRealKitCAmt": 0.8,
     "CloudRealKitBCov": 0,
     "CloudRealKitARag": 1.4,
     "CloudShadowTracingKm": 8,
@@ -50,7 +50,8 @@
     "CloudRealKitWarm": 0,
     "CloudRealKitUDir": 90,
     "CloudRealKitUTuft": 1,
-    "CloudRealKitRound": 1
+    "CloudRealKitRound": 1,
+    "CloudRealKitCDir": 250.16
    },
    "vfov": 50,
    "date": [
@@ -67,7 +68,7 @@
     30000
    ],
    "yaw": 250,
-   "pitch": -6,
+   "pitch": 2,
    "time": 17.6,
    "preset": "clear",
    "cloud_time": 0,
@@ -78,7 +79,7 @@
     "PostBloom": 0.3,
     "CloudRealKit": 1,
     "CloudRealKitACov": 0,
-    "CloudRealKitCAmt": 0,
+    "CloudRealKitCAmt": 0.8,
     "CloudRealKitBCov": 0,
     "CloudRealKitARag": 1.4,
     "CloudShadowTracingKm": 8,
@@ -95,7 +96,8 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitLit": 0.6,
     "SkyRealAerialHigh": 1.15,
-    "CloudRealKitRound": 1
+    "CloudRealKitRound": 1,
+    "CloudRealKitCDir": 250.16
    },
    "vfov": 50,
    "date": [
