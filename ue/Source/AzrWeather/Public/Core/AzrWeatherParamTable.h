@@ -255,6 +255,7 @@
   X(CloudRealKitMapB, CloudReal, Float, FW|FP, 0, 1, 0, 1, "連片雲用第二張分布圖", "0／1", "【提案】0＝原樣") \
   X(CloudRealKitBand, CloudReal, Float, FW|FP, 0, 60, 0, 0.1, "連片雲只留一整條雲帶", "半寬 km", "【提案】0＝原樣") \
   X(CloudRealKitBVary, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "中層雲打散（疏密與大小不一）", "倍", "【提案】0＝原樣") \
+  X(CloudRealKitRelief, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "從高處看的連片雲：雲堆與谷的明暗", "倍", "【提案】0＝原樣") \
   X(CloudRealKitMoon, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "夜晚：月亮旁透光的雲", "倍", "【提案】0＝原樣；1＝薄處奶黃、往外褐、厚處近黑") \
   X(CloudRealKitCity, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "夜晚：城市燈光照亮雲底和低空", "倍", "【提案】0＝沒有") \
   X(CloudRealKitCityE, CloudReal, Float, FW|FP, -200, 200, 0, 0.1, "城市的位置：東", "km", "【提案】") \
