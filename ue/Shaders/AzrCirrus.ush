@@ -1,0 +1,42 @@
+// =====================================================================================================
+// AzrCirrus.ush：高空卷雲＋鐵砧的冰晶薄邊（2026-12-24）。不依賴其他 .ush，可單獨引用。
+//   卷雲＝一張分布圖（tools/ue/cirrus/make_cirrus_map.py，T_AzrSkyKit 的 B：正下方往上看的不透明度，64 km 一張）
+//   ＋真正的高度：有厚有薄、上下起伏、下面被風帶著斜，靠近時再疊兩種大小的立體細絲。飛近、穿過都是同一片雲。
+//   同一套算法在 tools/ue/cirrus/cirrus_fly.py 離線畫過八個高度；Unreal 裡還沒拍過。數值全部【提案】。
+// =====================================================================================================
+#pragma once
+static const float AZR_CI_MAP_M = 64000.0;      // 一張圖幾公尺
+static const float AZR_CI_LEAN = 1.2;           // 每低 1 m，雲往上游偏幾 m（冰晶邊掉邊被吹）
+static const float AZR_CI_WAVE_M = 90.0;        // 整片上下起伏（m，標準差）。再大會變成窗簾的皺摺（試過 260 m）
+static const float AZR_CI_DETAIL = 0.5;         // 近處細絲的強弱
+static const float AZR_CI_HALF_MAX_M = 420.0;   // 雲層中心上下最多這麼遠會有雲：這個範圍外直接跳過
+
+// p＝離雲層中心的位置：x 順風、y 橫風（已經轉到風向、扣掉飄移）、z 離卷雲中心高度，全部 m。distM＝離鏡頭多遠。
+// Amt＝濃淡倍率（1＝原圖）。Shape＝T_AzrRealShape 的 R。回傳消光（1/m）。
+float AzrCirrus_Ext(Texture2D Map, SamplerState MapS, Texture3D Shape, SamplerState ShapeS, float3 p, float distM, float Amt, float mip)
+{
+	if (abs(p.z) > AZR_CI_HALF_MAX_M) return 0.0;
+	float op = Map.SampleLevel(MapS, float2(p.x - AZR_CI_LEAN * p.z, p.y) / AZR_CI_MAP_M, mip).b;
+	if (op < 0.002) return 0.0;
+	float tau = -log(1.0 - min(op, 0.98)) * Amt;
+	float halfM = 1.8 * lerp(90.0, 230.0, saturate(tau / 0.4));                                   // 薄的地方也薄，厚的地方厚
+	float wave = clamp((Shape.SampleLevel(ShapeS, float3(p.x, p.y, 0.0) / 64000.0, 1.0).r - 0.5) * 5.2, -1.5, 1.5) * AZR_CI_WAVE_M;
+	float c = (p.z - wave) / halfM; if (abs(c) >= 1.0) return 0.0;
+	float w = 1.0 - c * c, e = tau * w * w * 0.9375 / halfM;                                      // 上下積分剛好等於 tau
+	float nr = AZR_CI_DETAIL * saturate(1.0 - distM / 9000.0);                                     // 9 km 以外不算（省兩次取樣，也不會閃）
+	if (nr > 0.0)
+	{
+		float a = Shape.SampleLevel(ShapeS, float3((p.x + 0.8 * p.z) / 7600.0, p.y / 1900.0, p.z / 1500.0), 0.0).r;
+		float b = Shape.SampleLevel(ShapeS, float3((p.x + 1.1 * p.z) / 2300.0, p.y / 610.0, p.z / 500.0) + 0.37, 0.0).r;
+		e *= max(0.0, 1.0 + nr * (clamp((a - 0.5) * 5.2, -1.6, 1.6) + 0.7 * clamp((b - 0.5) * 5.2, -1.6, 1.6)));
+	}
+	return e;
+}
+
+// 鐵砧冰晶：貼圖 R 換成的距離 e（m）直接代表濃度，不再另外往內挖。0＝沒雲、300＝最濃。回傳消光（1/m）
+//   舊的寫法多減 60＋90＋150 m 的拉長雜訊，薄紗會被整片挖掉，只剩一排粗細相同的手指。
+float AzrAnvil_Ext(float e)
+{
+	float d = saturate(e / 300.0);
+	return 0.0065 * d * (0.3 + 0.7 * d);
+}
