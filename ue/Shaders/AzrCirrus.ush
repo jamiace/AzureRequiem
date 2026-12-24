@@ -6,7 +6,7 @@
 // =====================================================================================================
 #pragma once
 static const float AZR_CI_MAP_M = 64000.0;      // 一張圖幾公尺
-static const float AZR_CI_LEAN = 1.2;           // 每低 1 m，雲往上游偏幾 m（冰晶邊掉邊被吹）
+static const float AZR_CI_LEAN = 0.15;          // 每低 1 m，雲往上游偏幾 m（1.2 試過：斜看會把細絲抹成拖影）
 static const float AZR_CI_WAVE_M = 90.0;        // 整片上下起伏（m，標準差）。再大會變成窗簾的皺摺（試過 260 m）
 static const float AZR_CI_DETAIL = 0.5;         // 近處細絲的強弱
 static const float AZR_CI_HALF_MAX_M = 420.0;   // 雲層中心上下最多這麼遠會有雲：這個範圍外直接跳過
@@ -19,7 +19,7 @@ float AzrCirrus_Ext(Texture2D Map, SamplerState MapS, Texture3D Shape, SamplerSt
 	float op = Map.SampleLevel(MapS, float2(p.x - AZR_CI_LEAN * p.z, p.y) / AZR_CI_MAP_M, mip).b;
 	if (op < 0.002) return 0.0;
 	float tau = -log(1.0 - min(op, 0.98)) * Amt;
-	float halfM = 1.8 * lerp(90.0, 230.0, saturate(tau / 0.4));                                   // 薄的地方也薄，厚的地方厚
+	float halfM = lerp(45.0, 125.0, saturate(tau / 0.4)) * lerp(1.8, 1.0, saturate((distM - 2000.0) / 7000.0));      // 薄的地方也薄；近處放厚才有層次，遠處薄細絲才銳利
 	float wave = clamp((Shape.SampleLevel(ShapeS, float3(p.x, p.y, 0.0) / 64000.0, 1.0).r - 0.5) * 5.2, -1.5, 1.5) * AZR_CI_WAVE_M;
 	float c = (p.z - wave) / halfM; if (abs(c) >= 1.0) return 0.0;
 	float w = 1.0 - c * c, e = tau * w * w * 0.9375 / halfM;                                      // 上下積分剛好等於 tau
