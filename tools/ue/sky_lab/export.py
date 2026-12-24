@@ -75,8 +75,8 @@ def cloud_tints(p, sk, key):
         idx = [i for i in range(3) if w[i] is not None]; lab = fit.oklab(np.array([w[i] for i in idx]) / 255)
         h, el, dist = LAYERS[layer]; ins, th = s.aerial(40.0, el, dist, 0.3); amb0 = float(s.irradiance(h).mean()) / np.pi
 
-        def nm(f, n):
-            v = np.zeros(n)
+        def nm(f, v):
+            n = len(v)
             for _ in range(3):
                 v = minimize(f, v, method="Nelder-Mead", options={"maxiter": 200 * n, "adaptive": True}).x
             return np.exp(np.clip(v, -4, 4))
@@ -86,8 +86,10 @@ def cloud_tints(p, sk, key):
             dead = max(0.0, float(rgb[0, 0] - rgb[0, 2]) - 0.55)      # 亮邊的藍掉太多就是死黃
             sp = [((c[q:q + 3] - c[q:q + 3].mean()) ** 2).sum() for q in (0, 3)]      # 日光不要染太重；天光是另外加的，放寬
             return float(((o - lab) ** 2).sum()) + 1.5e-3 * float(sp[0]) + 2e-4 * float(sp[1]) + 5e-5 * float((v ** 2).sum()) + 0.1 * dead ** 2
-        m = nm(f, 6)
-        face = {names[i]: nm(lambda v, i=i: float(((fit.oklab(s.display(amb0 * np.exp(np.clip(v, -4, 4)) * th + ins)) - fit.oklab(np.array(w[i]) / 255)) ** 2).sum()) + 5e-5 * float((v ** 2).sum()), 3) * amb0 for i in idx if i}
+        m = nm(f, np.zeros(6))
+        q = s.E * s.sun_trans(h) / np.pi; a = s.irradiance(h) / np.pi      # 從不染的亮度出發找，免得停在怪顏色
+        near = np.log(np.maximum([q * 0.6 + a * 0.5, q * 0.05 + a * 0.4], amb0 * 0.05) / amb0)
+        face = {names[i]: nm(lambda v, i=i: float(((fit.oklab(s.display(amb0 * np.exp(np.clip(v, -4, 4)) * th + ins)) - fit.oklab(np.array(w[i]) / 255)) ** 2).sum()) + 5e-5 * float(((v - near[i - 1]) ** 2).sum()), near[i - 1]) * amb0 for i in idx if i}
         got = [s.display(face[n] * th + ins) if n in face else None for n in names] if down else list(cloud_layer(s, layer, m[:3], m[3:]))
         raw = cloud_layer(s, layer, np.ones(3), np.ones(3))
         out[layer] = {"height_km": h, "sun": m[:3], "AmbientMul": m[3:].tolist(), "RadianceWanted_cd_m2": {n: v.tolist() for n, v in face.items()},
