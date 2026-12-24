@@ -37,7 +37,9 @@
     "CloudRealKitRim": 1.0,
     "CloudRealKitCDir": 250.06,
     "SkyRealMie": 0.012,
-    "PostExposureBias": -0.8
+    "PostExposureBias": -0.8,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
@@ -87,7 +89,9 @@
     "PostSaturation": 0.75,
     "PostExposureBias": -0.75,
     "PostContrast": 1.15,
-    "SunCloudLight": 2.2
+    "SunCloudLight": 2.2,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
@@ -135,7 +139,9 @@
     "SkyMieHeight": 1.4,
     "SkyRealAerial": 1.3,
     "PostContrast": 1.1,
-    "PostExposureBias": 0.05
+    "PostExposureBias": 0.05,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
@@ -183,7 +189,9 @@
     "CloudRealKitBOffN": 0,
     "CloudRealKitCDir": 250.14,
     "SkyRealMie": 0.006,
-    "PostExposureBias": -0.7
+    "PostExposureBias": -0.7,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
@@ -231,7 +239,9 @@
     "CloudRealKitBOffN": 0,
     "CloudRealKitCDir": 250.13,
     "SkyRealMie": 0.006,
-    "PostExposureBias": -0.8
+    "PostExposureBias": -0.8,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
