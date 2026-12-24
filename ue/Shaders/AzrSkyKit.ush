@@ -701,7 +701,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		if (id == 1)      //cu21
 		{      //cu21
 			// 朝太陽的坡：寬而柔的橘光（看約 1 公里寬的雲頂坡度）；細細一圈的直射亮邊壓低，才不是一條硬金邊。只改光，不改形狀      //cu21
-			float2 sd = normalize(SunDir.yx + 1e-5), pc = m.xy - wind, z0 = AzrKit_BellyZ(K, Map, MS, pc, false, 700.0), z1 = AzrKit_BellyZ(K, Map, MS, pc + sd * 900.0, false, 700.0);      //cu21
+			float2 sd = normalize(SunDir.yx + 1e-5), pc = m.xy - wind, z0 = AzrKit_BellyZ(K, Map, Map2, MS, pc, false, 700.0), z1 = AzrKit_BellyZ(K, Map, Map2, MS, pc + sd * 900.0, false, 700.0);      //cu21
 			float face = smoothstep(0.0, 0.26, (z0.x + z0.y - z1.x - z1.y) / 900.0), soft = cuUp * smoothstep(-0.03, 0.04, SunDir.z) * (1.0 - hk);      // hk＝高空另一套雲頂，坡度對不上，不套      //cu21
 			O.AlbedoRGB *= lerp(1.0, max(lerp(0.42, 0.72, face), 0.85 * cuSun), soft);      //cu21
 			O.Emissive *= lerp(float3(1.0, 1.0, 1.0), float3(0.92, 0.97, 1.14), soft * (1.0 - face));      // 背光側保持藍紫，不要灰褐      //cu21
