@@ -48,12 +48,14 @@
     "PostSaturation": 1.6,
     "OceanReflection": 1.3,
     "SkyLightIntensity": 1.8,
-    "CloudTracingMaxKm": 70,
+    "CloudTracingMaxKm": 100,
     "PostWhiteTemp": 6000,
     "SkyDuskGlow": 0,
     "CloudRealKitRim": 0.6,
     "CloudRealKitFan": 1.1,
-    "CloudRealKitHaze": 0.4
+    "CloudRealKitHaze": 0.4,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -110,9 +112,11 @@
     "PostSaturation": 1.6,
     "OceanReflection": 1.3,
     "SkyLightIntensity": 1.8,
-    "CloudTracingMaxKm": 45,
+    "CloudTracingMaxKm": 100,
     "PostWhiteTemp": 6000,
-    "CloudRealKitHaze": 0.6
+    "CloudRealKitHaze": 0.6,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -165,7 +169,10 @@
     "OceanReflection": 0.4,
     "CloudRealKitHaze": 0.6,
     "CloudRealKitSplit": 0.6,
-    "CloudRealKitSplitKm": -15
+    "CloudRealKitSplitKm": -15,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1,
+    "CloudTracingMaxKm": 100
    },
    "vfov": 50,
    "date": [
@@ -221,7 +228,7 @@
     "OceanDeepG": 0.2,
     "OceanDeepB": 1,
     "SkyLightIntensity": 2.5,
-    "CloudTracingMaxKm": 70,
+    "CloudTracingMaxKm": 100,
     "CloudRealKitBMix": 1,
     "CloudRealKitBBaseM": 5200,
     "CloudRealKitBThickM": 420,
@@ -231,7 +238,9 @@
     "CloudRealKitBOffN": 27.39,
     "CloudRealKitUnder": 1,
     "CloudRealKitHaze": 0.45,
-    "CloudRealKitRim": 0.6
+    "CloudRealKitRim": 0.6,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
