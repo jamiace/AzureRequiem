@@ -1,0 +1,38 @@
+// =====================================================================================================
+// AzrCumulusField.ush：散布積雲群／雲海（tools/ue/cumulus_field/）。六種立體單朵 × 幾千個擺位，64 km 一張、四邊無縫。
+//   FieldTex：T_AzrField_scatter 或 T_AzrField_sea（512×256、8 位元 RGBA、不壓縮、不要 sRGB、不要 mip）
+//     上半 128 列：每 500 m 一格、4 個像素＝這裡可能碰到的 8 朵（編號高、低位元組，0＝沒有）
+//     下半：每朵 4 個像素＝東、北、一格幾 m、轉角（各 16 位元）、雲底高低、哪一種、高度倍率
+//   CumTex：VT_AzrFieldCumWide（1024×512×512，排法同 VT_AzrRealCumWide；R 到雲面的距離、G 天空、B 溝、A 海面）
+//   回傳值和 AzrReal_Bake 相同：到雲面的距離（m，正＝裡面）；T＝貼圖原值、H＝這朵裡的相對高度。
+//   未在 Unreal 編譯過；原文用 C++ 編譯、讀交付檔對過（shader_check.py）。
+// =====================================================================================================
+#pragma once
+
+float AzrField_Bake(Texture2D FieldTex, Texture3D CumTex, SamplerState CumS, float2 p, float z, float mip, out float4 T, out float H)
+{
+	T = float4(0.0, 1.0, 1.0, 0.0); H = 0.0;
+	const float L = 64000.0, CELL = 500.0;
+	float2 g = p / CELL, f = frac(g); int2 cell = int2(floor(g)) & 127;
+	// 隔壁格有什麼這一格不知道 → 最多只能跳到格子邊再多 55 m（登記時每朵外加了 60 m）
+	float best = -(min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * CELL + 55.0);
+	[loop] for (int k = 0; k < 8; k++)
+	{
+		float4 q = round(FieldTex.Load(int3(cell.x * 4 + k / 2, cell.y, 0)) * 255.0);
+		int c = (k & 1) ? int(q.z * 256.0 + q.w) : int(q.x * 256.0 + q.y);
+		if (c < 1) break;
+		c -= 1; int3 tc = int3((c % 128) * 4, 128 + c / 128, 0);
+		float4 a = round(FieldTex.Load(tc) * 255.0), b = round(FieldTex.Load(tc + int3(1, 0, 0)) * 255.0), s = round(FieldTex.Load(tc + int3(2, 0, 0)) * 255.0);
+		float2 d = p - float2(a.x * 256.0 + a.y, a.z * 256.0 + a.w) * (L / 65536.0); d = d - L * round(d / L);
+		float w = (b.x * 256.0 + b.y) / 4096.0, th = (b.z * 256.0 + b.w) * (6.2831853 / 65536.0), zs = s.z / 100.0;      // w＝每格幾公尺
+		float dz = (z - (s.x - 128.0) * 4.0) / (w * zs) + 12.0, sn, cs; sincos(th, sn, cs);
+		float2 u = float2(d.x * cs + d.y * sn, -d.x * sn + d.y * cs) / w + 256.0;
+		float o = max(max(max(-u.x, u.x - 511.0), max(-u.y, u.y - 511.0)), max(-dz, dz - 169.0) * min(zs, 1.0));
+		if (o > 0.0) { best = max(best, -(o + 3.0) * w); continue; }
+		float3 t = float3((clamp(u, 0.5, 510.5) + 0.5) / 512.0, (fmod(s.y, 3.0) * 170.0 + clamp(dz, 0.5, 168.5) + 0.5) / 512.0); t.x = (t.x + step(2.5, s.y)) * 0.5;
+		float4 S = CumTex.SampleLevel(CumS, t, mip);
+		float r = S.r * 2.0079 - 1.0079, e = r * 12.7 * (r > 0.0 ? 1.0 + 2.0 * r * r : 1.0) * w * min(1.0, 0.4 + 0.6 * zs);      // 8 位元只記到 12.7 格深；越裡面放大越多，小朵的雲才不會整朵半透明
+		if (e > best) { best = e; T = S; H = saturate(dz / 192.0); }
+	}
+	return best;
+}
