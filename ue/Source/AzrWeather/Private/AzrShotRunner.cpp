@@ -35,7 +35,10 @@
 #include "Components/HeterogeneousVolumeComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -300,6 +303,26 @@ void AAzrShotRunner::BeginShot()
 		if (Pawn->IsPanelOpen()) Pawn->TogglePanel();
 		Pawn->VerticalFovDeg = static_cast<float>(S.vfovDeg);
 		Pawn->Teleport(S.posM[0], S.posM[1], S.posM[2], S.yawDeg, S.pitchDeg);
+		static TWeakObjectPtr<AStaticMeshActor> Plane;
+		if (S.hasPlane && !Plane.IsValid())
+		{
+			if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Local/SM_F14.SM_F14")))
+			{
+				Plane = GetWorld()->SpawnActor<AStaticMeshActor>();
+				Plane->SetMobility(EComponentMobility::Movable);
+				Plane->GetStaticMeshComponent()->SetStaticMesh(M);
+			}
+			else UE_LOG(LogAzrShots, Warning, TEXT("沒有飛機模型（只在本機），略過"));
+		}
+		if (Plane.IsValid())
+		{
+			Plane->SetActorHiddenInGame(!S.hasPlane);
+			// 航向 0＝北；世界座標的軸向跟鏡頭一樣，用鏡頭的航向差算
+			FMinimalViewInfo View; Pawn->CalcCamera(0.f, View); const FRotator Cam = View.Rotation;
+			const FRotationMatrix R(FRotator(0, Cam.Yaw, 0));
+			Plane->SetActorLocationAndRotation(View.Location + (R.GetScaledAxis(EAxis::X) * S.plane[0] + R.GetScaledAxis(EAxis::Y) * S.plane[1] + FVector::UpVector * S.plane[2]) * 100.0,
+				FRotator(S.plane[4], Cam.Yaw + S.plane[3] - S.yawDeg, S.plane[5]), false, nullptr, ETeleportType::TeleportPhysics);
+		}
 	}
 	// 鏡頭瞬移：告訴 TSR／動態模糊這一格是鏡頭切換，不沿用上一張的歷史（Settle 第一格再設一次）
 	if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();

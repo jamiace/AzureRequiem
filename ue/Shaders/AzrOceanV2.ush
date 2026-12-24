@@ -362,6 +362,9 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	A = AzrV2_Cascade(A, A1, A1S, B1, B1S, 1, P, K, W.z, T, FootM, g1, gst, true);
 	// 從高處看，一格 199 m 的中浪最容易露出重複：像素變大就先收小坡度，少掉的算進粗糙度（換成湧浪和陣風起伏）【提案】
 	float kf = (1.0 - 0.65 * smoothstep(1.5, 8.0, FootM)) * (1.0 - hiCam);
+	// 夕陽低空：25 m 左右的中浪一片片映出不同的雲，像池塘的波紋、把雲也看小了。收小、換成湧浪，少掉的算進粗糙度【提案】
+	float dusk = smoothstep(14.0, 6.0, SunDir.w) * smoothstep(200.0, 900.0, -CamRelCm.z * 0.01);
+	kf *= 1.0 - 0.45 * dusk;
 	A.s = s0 + (A.s - s0) * kf;
 	A.res = r0 + (A.res - r0) * kf * kf;
 	float2 big = A.s + 2.5 * s0;      // 大浪、中浪的坡度（浪面明暗用，不含小波紋）
@@ -373,6 +376,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float4 sf = AzrV2_Surf(P, S, T, Sh.x);
 	float swA = AZR_V2_SWELL * W.x * AzrV2_DepthAtt(0, S.depth);
 	float4 sw = AzrV2_Swell(K, T, W.z, swA * (1.0 - hiCam), FootM);
+	sw.y *= 1.0 + 0.8 * dusk; sw.z *= 1.0 + 0.8 * dusk;
 	sw.w *= 1.0 - hiCam;      // 浪峰亮度不跟著浪高縮放，要另外收：高空看，六列彎彎的湧浪會畫成一圈圈指紋（逐項歸零查到）
 	// 碎浪和長湧浪只有高度、沒有水平位移，但表面被貼圖那幾層水平推過：它們的坡度也要一起經過 M⁻¹
 	float2 st = A.s + sf.y * S.dir + float2(sw.y, sw.z);
@@ -393,7 +397,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 粗糙度：Cox–Munk 總斜率變異數扣掉看得到的浪（含碎浪的一點），剩下的＝像素裡看不到的細浪
 	float total = 0.003 + 0.00512 * max(Mi.x, 0.0);
 	float unres = max(total - A.res, 2.5e-4);
-	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh);      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
+	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh) * (1.0 + 1.0 * dusk * (1.0 - smoothstep(3000.0, 10000.0, dc)));      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
 	// 白浪（Jacobian）＋ 0.7 秒前的 J（泡沫留在浪峰經過的地方）
 	float sigJ = max(Fm.y, 1e-4);
 	float fw = saturate((Fm.x - J) / (0.6 * sigJ));

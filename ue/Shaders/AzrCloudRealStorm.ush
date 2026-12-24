@@ -856,7 +856,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (hero || paint) O.AlbedoRGB *= lerp(1.0, 0.72 * lerp(0.55, 1.0, cav), smoothstep(0.10, 0.45, SunDir.z));      // 白天收一點：亮面不要整片死白，團塊的明暗才看得到【提案】
 	O.AlbedoRGB *= dk3 * rimK;
 	if (bake) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.50, 0.66), bkK);      // 直射的夕陽是橘粉，不是一片濃黃【提案】
-	if (bake && A.Storm > 0.5) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.74, 1.05), bkK);      // 和主塔同一套金粉色，不要濃橘
+	if (bake && A.Storm > 0.5) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.74, 1.05) * lerp(float3(0.58, 0.82, 1.10), float3(1.0, 1.0, 1.0), smoothstep(800.0, 3000.0, m.z)), bkK);      // 和主塔同一套金粉色，不要濃橘
 	if (paint && A.DuskGrow > 0.0005) O.AlbedoRGB *= lerp(1.0, 0.35, smoothstep(1.0, 0.75, A.DuskGrow));      // 還很淡的時候整朵都透光，正對太陽會白成一片：先收一點【提案】
 	if (P.NightAmb.z > 1e-6)
 		O.Emissive += P.NightAmb * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.72, 0.98), float3(4.2, 1.75, 1.45), twLit) * (0.45 + 0.95 * cav) * lerp(0.80, 1.25, h), tw) * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));

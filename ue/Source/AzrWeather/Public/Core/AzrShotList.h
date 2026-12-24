@@ -38,6 +38,8 @@ struct ShotSpec {
   std::string name;
   double posM[3] = {0, 0, 3048};
   double yawDeg = 0, pitchDeg = 0;
+  bool hasPlane = false;             // 放一架飛機看比例（模型只在本機；沒有模型就略過）
+  double plane[6] = {0, 0, 0, 0, 0, 0};  // 相對鏡頭：往前、往右、往上（m），航向、俯仰、滾轉（度，世界）
   double vfovDeg = 60;               // 垂直視野（度）；和參考圖比對時調成一樣
   double hour = -1;                  // < 0：不改
   int date[3] = {0, 0, 0};           // 0：不改
