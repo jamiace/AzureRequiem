@@ -245,6 +245,9 @@
   X(CloudRealKitBeamOff, CloudReal, Float, FW|FP, -60, 60, 9.66, 0.1, "斜光的擋光點位置", "km", "【提案】每 60 km 重複") \
   X(CloudRealKitDayTone, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天連片雲：亮面奶油白、雲腹藍灰", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitDayVeil, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "白天連片雲：邊緣透光的碎絮", "倍", "【提案】0＝原樣") \
+  X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
+  X(CloudRealKitMapB, CloudReal, Float, FW|FP, 0, 1, 0, 1, "連片雲用第二張分布圖", "0／1", "【提案】0＝原樣") \
+  X(CloudRealKitBand, CloudReal, Float, FW|FP, 0, 60, 0, 0.1, "連片雲只留一整條雲帶", "半寬 km", "【提案】0＝原樣") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
   X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.058, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \
   X(SkyDuskOzone, CloudReal, Float, FW|FP, 0, 0.02, 0.0060, 0.0001, "日落的臭氧", "1/km", "【提案】寫實外觀的日落才用；多＝高處偏紫，少＝高處偏藍綠") \
