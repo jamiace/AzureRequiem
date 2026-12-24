@@ -19,6 +19,7 @@ struct AzrKit
 	float UBelly, UTuft;
 	float Twi;        // 太陽下山後，雲從天空得到的光加幾倍（照片 63、73、74 的雲不是全黑）；0＝原樣【提案】
 	float Teal;       // 日落時雲腹的天光：0＝藍紫（原樣）、1＝青灰（逆光積雲，照片 14）【提案】
+	float Gray;       // 白天雲暗面的天光：0＝偏藍（原樣）、1＝灰（從高空看雲海，照片 93、94 的暗面是灰的）【提案】
 	float Lid;        // 夾在兩層雲中間：下面的連片雲被上面的中層雲擋光，雲頂轉灰、不透天藍（照片 95）；0＝原樣【提案】
 	float Round;      // 1＝雲和貼海的空氣層跟著地球彎，一直接到真正的海平線；0＝平的（原樣）【提案】
 	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
@@ -887,6 +888,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		bmul = 1.0 + max(bmul - 1.0, 0.0) * (1.0 - spl.x) + min(bmul - 1.0, 0.0) * (1.0 - 0.8 * spl.x);
 		amb = amb * bmul + lum * K.Lit * (id == 1 && K.BCov > 0.0 && K.BBaseM < K.ABaseM ? 0.0 : 1.0 - spl.x) * bl3;      // 中層雲比連片雲低（日落 09）：前面那層空氣已經加過光，後面的雲不再加一次
 	}
+	if (K.Gray > 0.0) amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)) * float3(1.04, 0.99, 0.98), K.Gray * (1.0 - low));      // 雲海的谷底照到的多半是旁邊白雲反射的光，不是藍天
 	float lidK = 0.0;      // 上面有雲蓋著：頭頂不是藍天，是灰白的雲底；陽光也被擋掉一部分
 	if (id == 1 && K.Lid > 0.0 && K.BCov > 0.0 && K.BBaseM > K.ABaseM)
 	{
