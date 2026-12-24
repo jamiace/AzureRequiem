@@ -79,7 +79,7 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	// 太陽的水平方位（盒子座標）：判斷這一帶朝不朝太陽，後面算光也用
 	float2 sh = normalize(float2(SunDir.y, SunDir.x) + 1e-5); float hd = radians(AZR_STORM_YAW), cs = cos(hd), sn = sin(hd); float2 lh = float2(sh.x * cs - sh.y * sn, sh.x * sn + sh.y * cs); float g1 = -1e4;
 	float up = smoothstep(500.0, 1500.0, m.z);
-	// 鐵砧第 8 版：sol＝1 靠塔那半是實體（和塔身同一套挖邊、窄邊緣），0＝順風端的冰晶絲。範圍和 make_anvil.py 的 sol8() 同一條，要改一起改；ice＝0 時 hard＝1，塔身不變【提案】
+	// 鐵砧第 9 版（範圍和第 8 版相同）：sol＝1 靠塔那半是實體（和塔身同一套挖邊、窄邊緣），0＝順風端的冰晶絲。範圍和 make_anvil.py 的 sol8() 同一條，要改一起改；ice＝0 時 hard＝1，塔身不變【提案】
 	float sol = smoothstep(-8700.0, 800.0, q.x), hard = 1.0 - ice * (1.0 - sol);
 	bool rain = CD.z > 7.5;
 	if (rain) return AzrStorm_RainMedia(P, q, RelCm, CamCm, Shape, SS, bShadow, SunDir);      // 底下的 rain 判斷不會再成立，留著不影響結果
@@ -121,7 +121,7 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 #endif
 	}
 	if (!rain && s <= 0.0) return O;
-	float d0 = saturate(s / (lerp(wid, 70.0, ice) + distM * 0.0012)), dw = saturate(s / (190.0 + distM * 0.0012));      // d0＝塔身（邊緣寬度 wid 有厚有薄）和鐵砧實體、dw＝冰晶絲
+	float d0 = saturate(s / (lerp(wid, 56.0, ice) + distM * 0.0012)), dw = saturate(s / (190.0 + distM * 0.0012));      // d0＝塔身（邊緣寬度 wid 有厚有薄）和鐵砧實體、dw＝冰晶絲
 	if (!rain) O.Extinction = lerp(0.045 * d0 * d0, lerp(0.0065 * dw * (0.3 + 0.7 * dw), 0.012 * d0 * d0, sol), ice);
 #if defined(SHADER_SHADOW_PS)
 	O.Extinction = min(O.Extinction, 0.008 * max(SunDir.z, 0.1));      // 雲影圖每一步跨兩、三百公尺以上：不限制的話，一步踩到雲就全黑，太陽一動地上整塊一格一跳（2026-12-24）【提案】

@@ -24,6 +24,15 @@ DEF.update(CLEAR); KIT = {n: DEF.get("CloudRealKit" + n, v) for n, v in KIT.item
 def textures(R=None):
     """R、B 換成現在 ROG 用的那兩張；A、G 是 make_sky_kit 的"""
     os.makedirs(CACHE, exist_ok=True)
+    if not os.path.exists(CACHE + "/h.npy"):      # 每種天空自己的高空雲：環境變數 AZR_KIT_HIGH＝make_sky_highs.py 的輸出資料夾，沒給就空白
+        H = np.zeros((4096, 4096, 4), "f4"); g = os.environ.get("AZR_KIT_HIGH"); o = []
+        for k in range(16):
+            if g and os.path.exists(f"{g}/tiles/{k + 4}.npy"): y, x = k % 4 // 2 * 2048, k % 2 * 2048; H[y:y + 2048, x:x + 2048, k // 4] = np.load(f"{g}/tiles/{k + 4}.npy")
+        while True:
+            o.append(np.round(np.clip(H, 0, 1) * 65535).astype("u2").reshape(-1, 4))
+            if H.shape[0] == 1: break
+            H = H.reshape(H.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
+        np.save(CACHE + "/h.npy", np.concatenate(o).view("u4").ravel())
     if os.path.exists(CACHE + "/m.npy") and os.path.exists(CACHE + "/b.npy"): return
     K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); q = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png"), "f4").reshape(2048, 2, 2048, 2, 4).mean((1, 3)) / 255.
     K[..., 2] = np.block([[q[..., 0], q[..., 1]], [q[..., 2], q[..., 3]]])      # 四格：羽毛、薄幕／鉤卷雲、濃片。鉤卷雲的新圖只在 ROG，這裡用舊的細波紋代替
@@ -54,7 +63,7 @@ def _shader():
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read().replace("/Project/AzrWeather/", "")
         open(f"{d}/{f}", "w", encoding="utf-8").write(s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ") if "Kit" in f else s)
     s = open(HERE + "/kit_render.slang", encoding="utf-8").read(); u = open(f"{d}/AzrSkyKit.ush", encoding="utf-8").read()
-    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", re.sub(r"//.*", "", u), re.S)[1].split(";") for n in l.replace("float", "").split(",") if n.strip()]
+    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", re.sub(r"//.*", "", u), re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float", "").split(",") if n.strip()]
     s = s.replace("//KITSET", "".join(f"K.{n} = E[{32 + i}];" for i, n in enumerate(names)))
     open(d + "/r.slang", "w", encoding="utf-8").write(s); return d, names
 
@@ -65,7 +74,7 @@ def _work(a):
     k = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); U = sp.BufferUsage
     b = lambda v: dev.create_buffer(element_count=v.size // (2 if v is px else 1), struct_size=8 if v is px else 4, usage=U.shader_resource, data=np.ascontiguousarray(v))
     n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source); f = lambda x: b(np.load(f"{CACHE}/{x}.npy"))
-    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
+    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexH=f("h"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
 
 
 def _tool():
