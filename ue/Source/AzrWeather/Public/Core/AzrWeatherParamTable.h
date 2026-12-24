@@ -262,6 +262,7 @@
   X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.058, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \
   X(SkyDuskOzone, CloudReal, Float, FW|FP, 0, 0.02, 0.0060, 0.0001, "日落的臭氧", "1/km", "【提案】寫實外觀的日落才用；多＝高處偏紫，少＝高處偏藍綠") \
   X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
+  X(CloudRealFloorM, CloudReal, Float, FP, 20, 1000, 150, 10, "雲層最低畫到海面上幾公尺", "m", "【提案】預設 150（和以前相同）。積雨雲的雨幕要接到海面時設 20；不影響下雨天氣（本來就是 20）") \
   X(SkyRealAerialHigh, CloudReal, Float, FW|FP, 0, 5, 0, 0.01, "高空的空氣遠近", "倍", "【提案】0＝和低空同一個值；1 左右＝真實的空氣，30,000 ft 看遠處的雲和海會變藍變淡") \
   X(SkyRealHorizon, CloudReal, Float, FW|FP, 0, 3, 1.8, 0.05, "地平線從米白改成淡藍白", "倍", "【提案】寫實外觀的白天才用；0＝不改") \
   X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \

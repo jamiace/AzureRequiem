@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <string>
 #include <thread>
 #include <atomic>
 #include <algorithm>
@@ -58,28 +59,34 @@ int main(int argc, char** v)
 	auto dir = [](float yaw, float el) { yaw = radians(yaw); el = radians(el); return mk3(sinf(yaw) * cosf(el), cosf(yaw) * cosf(el), sinf(el)); };      // 盒子座標
 	auto world = [](float3 q) { float s, c; sincos_(radians(AZR_STORM_YAW), s, c); return mk3(q.x * c + q.y * s, -q.x * s + q.y * c, q.z); };      // 盒子 → 東、北、上（只轉方向）
 	float3 cam = mk3(a[0], a[1], a[2]), F = dir(a[3], a[4]), R = normalize(mk3(F.y, -F.x, 0)), U = mk3(R.y * F.z - R.z * F.y, R.z * F.x - R.x * F.z, R.x * F.y - R.y * F.x), sq = dir(a[6], a[7]), sw = world(sq), sun = mk3(sw.y, sw.x, sw.z), sc = mk3(a[8], a[9], a[10]); float tf = tanf(radians(a[5] / 2));
-	P.SunGround = sc * sq.z; float3 cw = world(cam); cw.x += AZR_STORM_AT.x; cw.y += AZR_STORM_AT.y; float3 CamCm = mk3(cw.y, cw.x, cw.z) * 100.f; std::vector<float> out((size_t)W * H * 4); std::atomic<long> nm{0}, nt{0};
+	P.SunGround = sc * sq.z; float3 cw = world(cam); cw.x += AZR_STORM_AT.x; cw.y += AZR_STORM_AT.y; float3 CamCm = mk3(cw.y, cw.x, cw.z) * 100.f; std::vector<float> out((size_t)W * H * 4), amb((size_t)W * H * 3);      // amb＝只有天光（Emissive）的部分：對實拍校正顏色用
+	 std::atomic<long> nm{0}, nt{0};
 	const int NS = getenv("AZR_NS") ? atoi(getenv("AZR_NS")) : 16;      // 往太陽看幾點：Unreal 日落 4、白天 2，數花費時用同樣的數
 	auto cd = [&](float3 q) { float4 st = AzrStorm_Tex(A, q, 0); float e = st.x; if (e > 0) return mk3(e * .001f, st.z, 7);
 #ifdef HAS_RAIN
 		float r = std::min(AzrStorm_Rain(q), 40.f); if (r > e) { e = r; if (r > 0) return mk3(r * .001f, .5f, 8); }
 #endif
 		return mk3(e, 0, 0); };
+	// AZR_UE＝步長（m）：照 Unreal 的走法（固定步長，沒有雲的地方一次跳 AZR_UE_SKIP 步），分開數每一段的花費。沒設＝沿雲面跳，畫起來快、看形狀用
+	const float US = getenv("AZR_UE") ? atof(getenv("AZR_UE")) : 0, SK = getenv("AZR_UE_SKIP") ? atof(getenv("AZR_UE_SKIP")) : 4, FAR = 1e5f; std::atomic<long> cEmpty{0}, cThin{0}, cIn{0}, tView{0}, tSh{0}, cSh{0}; std::vector<unsigned short> cost(US > 0 ? (size_t)W * H : 0);
 	par(H, [&](int y) { long n0 = ntex; for (int x = 0; x < W; x++)
-	{
+	{ const long nPix = ntex;
 		float3 d = normalize(F + R * ((2 * (x + .5f) / W - 1) * tf * W / H) + U * ((1 - 2 * (y + .5f) / H) * tf)), w = world(d), du = mk3(w.y, w.x, w.z); float t0 = 0, t1 = 9e4f; if (d.z < 0) t1 = std::min(t1, -cam.z / d.z);
 		float lo[3] = {-24000, -12000, 0}, hi[3] = {24000, 12000, 13500}; for (int i = 0; i < 3; i++) { float e = fabsf(d[i]) < 1e-6f ? 1e-6f : d[i], p = (lo[i] - cam[i]) / e, q = (hi[i] - cam[i]) / e; t0 = std::max(t0, std::min(p, q)); t1 = std::min(t1, std::max(p, q)); }
-		float mu = dot(d, sq), Tr = 1; float3 L = mk3(0, 0, 0); float t = t0 + 24 * fmodf(x * .7548777f + y * .5698403f, 1);
+		if (US > 0) { t0 = d.z > 1e-6f ? std::max(0.f, (900 - cam.z) / d.z) : d.z < -1e-6f ? std::max(0.f, (13500 - cam.z) / d.z) : 0; t1 = std::min(FAR, d.z > 1e-6f ? (13500 - cam.z) / d.z : d.z < -1e-6f ? -cam.z / d.z : FAR); }      // 引擎從雲層殼的入口走到出口，不知道盒子在哪
+		float mu = dot(d, sq), Tr = 1; float3 L = mk3(0, 0, 0), Le = L; float t = t0 + (US > 0 ? US : 24) * fmodf(x * .7548777f + y * .5698403f, 1);
 		while (t < t1 && Tr > .01f)
 		{
-			float3 q = cam + d * t, c = cd(q); if (c.z < 6.5f) { t += std::max(24.f, std::min(-c.x * .8f, 500.f)); continue; }
-			float st = c.z > 7.5f ? 60.f : 24.f; AzrCloudUEOut o = AzrStorm_Media(P, A, du * (t * 100), CamCm, S, s, D, s, 0, sun, c, 0); nm++; if (o.Extinction <= 0) { t += st; continue; }
+			float3 q = cam + d * t, c = cd(q); if (c.z < 6.5f) { if (US > 0) { cEmpty++; t += US * SK; continue; } t += std::max(24.f, std::min(-c.x * .8f, 500.f)); continue; }
+			float st = US > 0 ? US : c.z > 7.5f ? 60.f : 24.f; const long nA = ntex; AzrCloudUEOut o = AzrStorm_Media(P, A, du * (t * 100), CamCm, S, s, D, s, 0, sun, c, 0); nm++; const long nB = ntex; tView += nB - nA; if (o.Extinction <= 0) { cThin++; t += st; continue; } cIn++;
 			float od = 0; if (Tr > .02f) for (int i = 0; i < NS; i++) { float u0 = i / (float)NS, u1 = (i + 1) / (float)NS, m = (i + .5f) / NS; m = m * m * 9000; float3 q2 = q + sq * m, c2 = cd(q2); if (c2.z < 6.5f) continue; float3 r2 = world(q2 - cam); od += AzrStorm_Media(P, A, mk3(r2.y, r2.x, r2.z) * 100.f, CamCm, S, s, D, s, m, sun, c2, 0).Extinction * (u1 * u1 - u0 * u0) * 9000; }
-			float ph = 0, C = 1, E = 1, G = 1; float3 al = mk3(clamp(o.AlbedoRGB.x, 0, 1), clamp(o.AlbedoRGB.y, 0, 1), clamp(o.AlbedoRGB.z, 0, 1)), ap = mk3(1, 1, 1), I = mk3(0, 0, 0);
+			tSh += ntex - nB; float ph = 0, C = 1, E = 1, G = 1; float3 al = mk3(clamp(o.AlbedoRGB.x, 0, 1), clamp(o.AlbedoRGB.y, 0, 1), clamp(o.AlbedoRGB.z, 0, 1)), ap = mk3(1, 1, 1), I = mk3(0, 0, 0);
 			for (int m = 0; m < 3; m++) { ph = lerp(hg(mu, .8f * G), hg(mu, -.2f * G), .4f); I += al * C * ph * expf(-od * E); C *= .6f; E *= .3f; G *= .5f; }
-			float ab = 1 - expf(-o.Extinction * st); L += (I * sc + o.Emissive / o.Extinction) * (Tr * ab); Tr *= 1 - ab; t += st;
+			float ab = 1 - expf(-o.Extinction * st); L += (I * sc + o.Emissive / o.Extinction) * (Tr * ab); Le += o.Emissive / o.Extinction * (Tr * ab); Tr *= 1 - ab; t += st;
 		}
-		float* p = &out[(y * W + x) * 4]; p[0] = L.x; p[1] = L.y; p[2] = L.z; p[3] = Tr;
+		float* p = &out[(y * W + x) * 4]; p[0] = L.x; p[1] = L.y; p[2] = L.z; p[3] = Tr; for (int k = 0; k < 3; k++) amb[(y * W + x) * 3 + k] = Le[k]; if (US > 0) cost[y * W + x] = std::min(ntex - nPix, 65535l);
 	}  nt += ntex - n0; });
-	FILE* f = fopen(v[4], "wb"); fwrite(out.data(), 4, out.size(), f); fclose(f); printf("每個像素平均算 %.1f 次材質、%.0f 次貼圖取樣（不含找雲面以外的雲）\n", nm.load() / float(W * H), nt.load() / float(W * H)); return 0;
+	FILE* f = fopen(v[4], "wb"); fwrite(out.data(), 4, out.size(), f); fclose(f); f = fopen((std::string(v[4]) + ".amb").c_str(), "wb"); fwrite(amb.data(), 4, amb.size(), f); fclose(f); printf("每個像素平均算 %.1f 次材質、%.0f 次貼圖取樣（不含找雲面以外的雲）\n", nm.load() / float(W * H), nt.load() / float(W * H)); 
+	if (US > 0) { float n = W * H; f = fopen((std::string(v[4]) + ".cost").c_str(), "wb"); fwrite(cost.data(), 2, cost.size(), f); fclose(f); printf("照引擎走法（每像素）：空的 %.1f 步、問到有雲但其實沒有 %.1f 步、雲裡 %.1f 步；貼圖取樣：畫面 %.0f、往太陽 %.0f、找雲 %.0f\n", cEmpty / n, cThin / n, cIn / n, tView / n, tSh / n, (nt - tView - tSh) / n); }
+	return 0;
 }
