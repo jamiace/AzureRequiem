@@ -153,6 +153,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
+    gd **= 1 - dayk      # 白天的倍率（DAY）是在引擎的曝光下對的，不能再乘一次，不然雲全黑
     O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * g0 * gd + O[..., 1, :3] * g1 * gd, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
     k = 4; se = np.where(sky_, el, .05); lo = s.sky(ra[::k, ::k], np.maximum(se[::k, ::k], .05), hk, 40); B = np.stack([nd.map_coordinates(lo[..., j], np.mgrid[0:h, 0:w] / k, order=1, mode="nearest") for j in range(3)], -1)
     lowk = np.clip((12 - sel) / 6, 0, 1); B = B * (1 + lowk * (np.stack([np.interp(el, [0, 1, 2.5, 5, 9, 16], FIX[:, j]) for j in range(3)], -1) - 1))

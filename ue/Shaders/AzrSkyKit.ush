@@ -719,11 +719,11 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	float3 cool = lerp(float3(0.80, 1.00, 1.32), float3(0.62, 0.66, 1.35), low), warm = float3(3.2, 1.25, 0.80);
 	float3 amb = lum * (cool * open + low * K.Warm * warm * pow(f, 3.0) * exp(-T / 500.0)) * ((id == 3 ? min(K.Shade, 1.6) : K.Shade) / (2.0 * AZR_PI));
 	// 平常白天的明暗：雲腹有幾公里寬的深淺、乾淨的藍灰；薄的地方透出白光（r21 實拍偏青黃，已改回中性）。0 時整段跳過（2026-12-25）【提案】
-	float3 dayAlb = float3(1.0, 1.0, 1.0); float dayK = id == 1 ? K.DayTone * AzrKit_DayK(K, CamCm.z * 0.01, SunDir.z) : 0.0;
+	float3 dayAlb = float3(1.0, 1.0, 1.0); float dayK = id == 1 || (id == 2 && K.BVary > 0.0) ? K.DayTone * AzrKit_DayK(K, CamCm.z * 0.01, SunDir.z) : 0.0;      // 打散的中層雲（BVary）也用同一套白天明暗
 	if (dayK > 0.0)
 	{
 		float2 dq = m.xy - wind + normalize(SunDir.yx + 1e-5) * 900.0;      // 往太陽偏 900 m：擋在前面的雲多就暗
-		float mass = smoothstep(0.62, 0.88, AzrKit_R(K, Map, Map2, MS, AzrKit_Uv(dq, K.AKm, K.ADir, K.AOffE, K.AOffN), 7.0)), ov = over * 720.0 / max(K.AThickM, 100.0);
+		float mass = smoothstep(0.62, 0.88, id == 2 ? Map.SampleLevel(MS, AzrKit_Uv(dq, K.BKm, K.BDir, K.BOffE, K.BOffN), 7.0).r : AzrKit_R(K, Map, Map2, MS, AzrKit_Uv(dq, K.AKm, K.ADir, K.AOffE, K.AOffN), 7.0)), ov = over * 720.0 / max(id == 2 ? K.BThickM : K.AThickM, 100.0);
 		float dark = smoothstep(lerp(250.0, 200.0, K.Wide), 430.0, ov) * lerp(0.4, 1.0, mass), c = smoothstep(lerp(190.0, 140.0, K.Wide), 385.0, ov);
 		float glow = 5.0 * (0.25 + 0.75 * exp(-ov / 400.0)) * (1.0 - mass) * (1.0 - c);
 		amb += lum * cool * (open * (1.0 - lerp(0.28, 0.38, K.Wide) * dark) * lerp(float3(1.0, 1.0, 1.0), float3(0.85, 1.0, 1.12), c) + glow * float3(1.25, 1.0, 0.76) - open) * (dayK * K.Shade / (2.0 * AZR_PI));
