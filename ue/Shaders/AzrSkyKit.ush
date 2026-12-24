@@ -821,7 +821,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 					float nl = saturate((P.MoonDir.z - dH * length(P.MoonDir.xy)) / sqrt(1.0 + dH * dH) * 1.25 + 0.04);
 					top = P.MoonCol * ((0.05 + 0.85 * nl * nl) * (1.15 - 0.6 * cav) * lerp(0.35, 1.0, h) * exp(-distM / 70000.0));
 				}
-				ml = lerp(ml, lerp(ml * lerp(0.25, 0.9, thr) + P.MoonCol.z * 0.9 * thr * cor, top, dk), saturate(K.Moon)) * max(K.Moon, 1.0);
+				ml = lerp(ml, lerp(ml * (lerp(0.25, 0.9, thr) * lerp(0.28, 1.0, exp(-an / 20.0))) + P.MoonCol.z * 1.25 * thr * cor, top, dk), saturate(K.Moon)) * max(K.Moon, 1.0);
 			}
 			O.Emissive += ml * (O.Extinction * fix);
 		}
