@@ -46,7 +46,17 @@ float AzrKit_Mass(Texture2D Map, SamplerState S, float2 uv, float l, float fine)
 //   130 km 以上＝緩起伏雲海（順 UDir 拉長 3 倍、高的壓低低的墊高、幾乎沒有洞）；中間＝雲海、散布積雲群
 bool AzrKit_USmall(AzrKit K) { return K.UKm < 30.0; }
 bool AzrKit_UCalm(AzrKit K) { return K.UKm >= 130.0; }
-float2 AzrKit_ULean(AzrKit K, float2 p, float z) { return AzrKit_USmall(K) ? p - 0.15 * max(z - K.UBaseM - 150.0, 0.0) * float2(0.9397, 0.3420) : p; }
+float2 AzrKit_ULean(AzrKit K, float2 p, float z)
+{
+	if (!AzrKit_USmall(K)) return p;
+	float u = max(z - K.UBaseM - 150.0, 0.0); p -= 0.15 * u * float2(0.9397, 0.3420);
+	if (K.UTuft > 0.0)
+	{
+		// 第五版小積雲：查圖的位置隨高度左右輕輕擺一點，側面不是直上直下。擺太多雲頂會長角。雲底不擺；不多讀圖【提案】
+		float2 q = float2(z / 47.0 + p.y / 330.0 + 1.7 * sin(p.x / 410.0), z / 38.0 + p.x / 290.0 + 1.7 * sin(p.y / 470.0)); p += smoothstep(0.0, 160.0, u) * (8.0 * sin(q) + 5.0 * sin(q.yx * 2.3 + 1.1));
+	}
+	return p;
+}
 float2 AzrKit_UUv(AzrKit K, float2 p) { float2 uv = AzrKit_Uv(p, K.UKm, K.UDir, K.UOffE, K.UOffN); return AzrKit_UCalm(K) ? uv * float2(1.0, 3.0) : uv; }
 float AzrKit_UH(float t) { t = max(t, 0.0); return pow(t, 0.85) + 0.12 * (1.0 - exp(-25.0 * t)) * exp(-8.0 * t); }
 // cr＝1 清楚的雲塔、0 柔的底（UTuft 0 時一律 1）
@@ -635,11 +645,12 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 			// 雲堆的形狀全在分布圖裡。這裡只把低處撕成順風的薄絮、雲堆表面咬一點點，讀貼圖的次數壓到最少；算影子時一次都不讀【提案】
 			// 背光面裡也要看得出一團一團：朝太陽那邊的坡亮一點、背太陽的坡暗一點、朝上的面亮一點。用已經算好的坡度，不多讀圖【提案】
 			if (!bShadow) { float iv = 1.0 / sqrt(1.0 + dot(gU, gU)); nearSky += cr * (0.08 * -dot(gU, normalize(SunDir.yx + 1e-5)) * iv + 0.10 * (iv - 0.55)); }
+			if (sm && !bShadow) { tuAo = 0.45 * smoothstep(0.5, 1.0, ncv); float nd = saturate((SunDir.z - dot(gU, SunDir.yx)) / sqrt(1.0 + dot(gU, gU))); tuLit = lerp(0.55, 1.0, smoothstep(0.0, 0.8, nd)); }
 			if (sm) { ncv = lerp(ncv, 0.45, smoothstep(0.8, 2.5, slope)); cr = max(cr, 0.6); }      // 側面不照柱子的高低上明暗，不然一條條直紋
 			if (!sm)
 			{
 				// 烤好的遮蔽：溝裡、雲堆腳下暗；再照坡面朝不朝太陽分明暗。順光時整堆才不會一片白，像石頭【提案】
-				tuAo = smoothstep(0.02, 0.42, ncv); float nd = saturate((SunDir.z - dot(gU, SunDir.yx)) / sqrt(1.0 + dot(gU, gU))); tuLit = lerp(0.42, 1.0, smoothstep(0.0, 0.85, nd)); float dp = smoothstep(60.0, 500.0, (1.0 - h) * T); tuAo = lerp(tuAo, 0.55, 0.6 * dp); tuLit = lerp(tuLit, 0.72, 0.6 * dp); ncv = tuAo;      // 陡的側面往中間值收：直的溝不要從頂黑到底
+				tuAo = smoothstep(0.02, 0.42, ncv); float nd = saturate((SunDir.z - dot(gU, SunDir.yx)) / sqrt(1.0 + dot(gU, gU))); tuLit = lerp(0.42, 1.0, smoothstep(0.0, 0.85, nd)); tuLit *= lerp(0.48, 1.0, cr); float dp = smoothstep(60.0, 500.0, (1.0 - h) * T); tuAo = lerp(tuAo, 0.55, 0.6 * dp); tuLit = lerp(tuLit, 0.72, 0.6 * dp); ncv = tuAo;      // 陡的側面往中間值收：直的溝不要從頂黑到底
 			}
 			cav = saturate(ncv) * lerp(1.0, 0.8, cr) + (sm ? 0.55 : 0.30) * (1.0 - cr); tnW = 0.0;
 			if (!bShadow && s < 420.0)
@@ -652,9 +663,9 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 				if (tn > 0.0 && cr > 0.0 && s > -10.0 && s < 260.0)
 				{
 					float k2 = 1.0 - smoothstep(1800.0, 6000.0, distM); float3 wt = float3(120.0, 52.0 * k2, 22.0 * k2 * k2);
-					if (sm) wt = float3(110.0, 46.0 * k2, 20.0 * k2 * k2);
+					if (sm) wt = float3(165.0, 70.0 * k2, 30.0 * k2 * k2); else wt *= 1.0 + 0.7 * (1.0 - smoothstep(900.0, 2800.0, distM));      // 貼近時小團咬深一點，不要像圓石頭【提案】
 					float3 qk = float3(AzrM2(0.8, 0.6, -0.6, 0.8, m.xy - wind), m.z * 1.05 - P.EvolutionM) + 60.0 * (n.agb - 0.5); float kk = sm ? 760.0 : 520.0, lk = max(0.0, log2(distM / 2500.0 + 1e-3)), c = dot(Shape.SampleLevel(SS, qk / kk, lk).gba, wt);
-					float g0 = tn * cr * (sm ? 1.0 : lerp(0.35, 1.0, smoothstep(0.30, 0.65, n.r))) * (sm ? smoothstep(0.15, 0.7, slope) : lerp(0.35, 1.0, smoothstep(0.15, 0.7, slope))); s -= g0 * (c - (sm ? 26.0 : 45.0)); if (!sm) nearSky += 0.75 * g0 * (0.45 - c / dot(wt, float3(1.0, 1.0, 1.0)));
+					float g0 = tn * cr * (sm ? 1.0 : lerp(0.35, 1.0, smoothstep(0.30, 0.65, n.r))) * (sm ? smoothstep(0.15, 0.7, slope) : lerp(0.35, 1.0, smoothstep(0.15, 0.7, slope))); s -= g0 * (c - (sm ? 55.0 : 45.0)); nearSky += (sm ? 1.1 : 0.75) * g0 * (0.45 - c / dot(wt, float3(1.0, 1.0, 1.0)));
 					if (sm && s > 0.0) nearSun += 1.6 * g0 * (dot(Shape.SampleLevel(SS, (qk + float3(AzrM2(0.8, 0.6, -0.6, 0.8, SunDir.yx), SunDir.z) * 40.0) / kk, lk).gba, wt) - c) / dot(wt, float3(1.0, 1.0, 1.0));      // 向陽的小團亮、背陽的暗 nearSky += g0 * (0.5 - c / dot(wt, float3(1.0, 1.0, 1.0))) * 0.12;
 				}
 			}
