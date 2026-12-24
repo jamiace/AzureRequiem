@@ -23,7 +23,7 @@
 | FixedEV100、AutoExposureBias | 固定曝光 12.743（和現行相同），bias 是總和 |
 | ColorGainShadows／ColorSaturationHighlights 等 | 同名的 UE 後製屬性；純數字＝三色同值 |
 | Material.CloudAmbient、CloudAmbientColor | 雲暗面吃到的天光倍率與顏色，在雲材質乘。只給方向和比例 |
-| Material.OceanReflection | 同名參數。日落總值 0.76～1.0，白天 0.4。現行程式日落會再乘 3.3（1.32），要拿掉 |
+| Material.OceanReflection | 同名參數。日落、傍晚總值 0.75～1.0，白天 0.4。現行程式日落會再乘 3.3（1.32），要拿掉 |
 
 沒寫到的用 UE 預設。高度霧維持關閉，沒有加任何一層霧或薄靄。
 
