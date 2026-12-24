@@ -3,7 +3,7 @@ import os,re,subprocess,numpy as np,sys; U=os.path.dirname(os.path.dirname(os.pa
 s=open(U+'/ue/Shaders/AzrSkyKit.ush',encoding='utf-8').read(); g=lambda n: s[(i:=s.index(n)):s.index('\n}\n',i)+3]
 one=lambda n:[l for l in s.split('\n') if l.startswith(n)][0]+'\n'
 src=g('struct AzrKit\n').replace('\n}\n','\n};\n') if 0 else s[s.index('struct AzrKit\n'):s.index('};',s.index('struct AzrKit\n'))+2]+'\n'
-src+=g('float2 AzrKit_Uv(')+one('bool AzrKit_USmall(')+one('bool AzrKit_UCalm(')+one('float2 AzrKit_ULean(')+one('float2 AzrKit_UUv(')+g('float AzrKit_UT(')+one('float AzrKit_UH(')+one('float AzrKit_HiCls(')+one('static const float AZR_KIT_HI_KM')+one('float2 AzrKit_HiUv(')+g('float3 AzrKit_HiTop(')
+src+=g('float2 AzrKit_Uv(')+one('bool AzrKit_USmall(')+one('bool AzrKit_UCalm(')+one('float2 AzrKit_ULean(')+one('float2 AzrKit_UUv(')+g('float AzrKit_UT(')+one('float AzrKit_UH(')+one('float AzrKit_HiCls(')+one('static const float AZR_KIT_HI_KM')+one('float2 AzrKit_HiUv(')+one('float AzrKit_R(AzrKit K')+one('float AzrKit_BandK(')+g('float3 AzrKit_HiTop(')
 src=src.replace('bool sm','bool sm');src=src.replace('out float cr','float&cr');src=re.sub(r'(?<![\w.])(\d+\.\d+)',r'\1f',src)
 open('t.cpp','w').write('''#include <cstdio>
 #include <vector>
@@ -16,7 +16,7 @@ struct T4{float r,a;}; struct Texture2D{T4 SampleLevel(SamplerState,float2 t,flo
 static void sincos_(float t,float&a,float&b){a=sinf(t);b=cosf(t);}
 #define sincos sincos_
 '''+src+'''
-int main(int c,char**v){FILE*f=fopen("mm","rb");long long n;fread(&n,8,1,f);O.resize(13);fread(O.data(),8,13,f);for(int c=0;c<2;c++){D[c].resize(n);fread(D[c].data(),4,n,f);}fclose(f);AzrKit K{};K.UCov=atof(v[1]);K.UBaseM=1000;K.UThickM=atof(v[2]);K.UKm=atof(v[3]);K.UDir=atof(v[4]);K.UTuft=atof(v[5]);K.UOffE=45;K.UOffN=130.2f;Texture2D M;SamplerState S;float q[3];f=fopen("qq","rb");FILE*o=fopen("oo","wb");while(fread(q,4,3,f)==3){float lod=log2(std::max(q[2]*.0009f/15.6f,1e-3f));float cr,t=AzrKit_UT(K,M,S,float2(q[0],q[1]),lod,300.f,cr);float r=t>0?K.UThickM*AzrKit_UH(t):0;fwrite(&r,4,1,o);}fclose(o);}''')
+int main(int c,char**v){FILE*f=fopen("mm","rb");long long n;fread(&n,8,1,f);O.resize(13);fread(O.data(),8,13,f);for(int c=0;c<2;c++){D[c].resize(n);fread(D[c].data(),4,n,f);}fclose(f);AzrKit K{};K.UCov=atof(v[1]);K.UBaseM=1000;K.UThickM=atof(v[2]);K.UKm=atof(v[3]);K.UDir=atof(v[4]);K.UTuft=atof(v[5]);K.UOffE=45;K.UOffN=130.2f;Texture2D M;SamplerState S;float q[3];f=fopen("qq","rb");FILE*o=fopen("oo","wb");while(fread(q,4,3,f)==3){float lod=log2(std::max(q[2]*.0009f/15.6f,1e-3f));float cr,t=AzrKit_UT(K,M,M,S,float2(q[0],q[1]),lod,300.f,cr);float r=t>0?K.UThickM*AzrKit_UH(t):0;fwrite(&r,4,1,o);}fclose(o);}''')
 R,Rs=H.pack(np.load(sys.argv[1]));A,As=H.pack(np.load(sys.argv[2]))
 with open('mm','wb') as f: np.array([R.size],np.int64).tofile(f);Rs.tofile(f);R.tofile(f);A.tofile(f)
 r=np.random.default_rng(2);n=20000;Q=np.c_[r.uniform(-6e4,6e4,(n,2)),r.uniform(1e3,6e4,n)].astype(np.float32);Q.tofile('qq')
