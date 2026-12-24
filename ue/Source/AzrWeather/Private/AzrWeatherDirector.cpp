@@ -83,12 +83,14 @@ bool RealLook(const azrw::Params& A) { return A.I(P::CloudLook) == 1; }
 double LowSun(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::Clamp(1.0 - FMath::Abs(ElDeg + 1.0) / 7.0, 0.0, 1.0) : 0.0; }
 /** 日落（日出）那片雲長出來多少：太陽 16 度→5 度慢慢長滿，天黑後 -8→-16 度慢慢退掉【提案】 */
 double DuskGrow(const azrw::Params& A, double ElDeg) { return RealLook(A) ? FMath::RoundToDouble(FMath::Clamp(FMath::Min((16.0 - ElDeg) / 11.0, (ElDeg + 16.0) / 8.0), 0.0, 1.0) * 512.0) / 512.0 : 0.0; }
-double RealMie(const azrw::Params& A, double ElDeg) { return A[P::SkyRealMie] <= 0.0 ? 0.0 : FMath::Max(A[P::SkyRealMie], 0.05 * LowSun(A, ElDeg)); }
+double RealMie(const azrw::Params& A, double ElDeg) { return A[P::SkyRealMie] <= 0.0 ? 0.0 : FMath::Max(A[P::SkyRealMie], A[P::SkyDuskMieMin] * LowSun(A, ElDeg)); }
 /** 雨幕要從雲底一路取樣到海面，成本是其他天氣的好幾倍：有雨時步數乘 0.7（同一畫面 40／16／8 倍取樣並排看不出差別） */
 double RealRainK(const azrw::Params& A) { return RealLook(A) && A[P::WeatherRain] > 0.0 ? 0.7 : 1.0; }
 /** 寫實外觀：太陽低時空氣裡的散射光會整片蓋掉雲的明暗（太陽旁的雲一片平黃）→ 倍率跟著太陽高度收（35° 以上照設定、4° 以下剩 0.15 倍）【提案】 */
 double RealAerialK(double ElDeg) { const double T = FMath::Clamp((ElDeg - 4.0) / 31.0, 0.0, 1.0); return FMath::RoundToDouble((0.15 + 0.85 * T * T * (3.0 - 2.0 * T)) * 64.0) / 64.0; }
-double AerialScaleUE(const azrw::Params& A, double ElDeg = 90.0) { return RealLook(A) ? A[P::SkyRealAerial] * RealAerialK(ElDeg) : A.I(P::SkyAerialMode) == 1 ? 1.0 : A[P::SkyAerial] * kWebAerialToUE; }
+/** 高空的空氣遠近：鏡頭 2,500～7,000 m（8,200～23,000 ft）之間，倍率從低空的值慢慢換成 SkyRealAerialHigh（0＝不換）。低空的倍率照雲調低了，飛高以後遠處的雲和海少了空氣，不會變藍變淡【提案】 */
+double AerialHighK(const azrw::Params& A, double CamM) { if (A[P::SkyRealAerialHigh] <= 0.0) return 0.0; const double T = FMath::Clamp((CamM - 2500.0) / 4500.0, 0.0, 1.0); return FMath::RoundToDouble(T * T * (3.0 - 2.0 * T) * 64.0) / 64.0; }
+double AerialScaleUE(const azrw::Params& A, double ElDeg = 90.0, double CamM = 0.0) { return RealLook(A) ? FMath::Lerp(A[P::SkyRealAerial] * RealAerialK(ElDeg), A[P::SkyRealAerialHigh], AerialHighK(A, CamM)) : A.I(P::SkyAerialMode) == 1 ? 1.0 : A[P::SkyAerial] * kWebAerialToUE; }
 /** 雲材質的大氣透視補足（模式 B）：遠點距離倍率 K＝1/s；不補時 0（AzrCloud.ush AzrCloud_UE_AerialSeg） */
 double CloudAerialK(const azrw::Params& A) { return RealLook(A) ? 0.0 : A.I(P::SkyAerialMode) == 2 ? 1.0 / FMath::Max(AerialScaleUE(A), 1e-3) : 0.0; }
 /** 霧照網頁算時 UE 大氣的米氏固定在網頁值（1）；關掉時 ×haze/0.4（和 ApplyToScene 的大氣那段相同） */
@@ -233,6 +235,10 @@ struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
 // 雲塔和預設寫實雲在雲裡、雲上的畫法：0＝四分之一解析度（省）、1＝二分之一、3＝全解析度；到滿步數的距離（km）。給對照用【提案】
 TAutoConsoleVariable<int32> CVarRealHighMode(TEXT("azr.RealHighMode"), 1, TEXT("寫實雲高空解析度模式"));
+static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 1.0f, TEXT("元件天空、白天、鏡頭在雲頂以上：看畫面的步數倍率（1＝不變）"));
+static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 4.0f, TEXT("同上：沒有雲的地方一次跳幾步（4＝不變）。步數減半時要一起改 2，不然會跳過高空薄雲，出現一條條橫線"));
+static TAutoConsoleVariable<float> CVarKitNearMax(TEXT("azr.KitNearMax"), 1.4f, TEXT("元件天空、白天、貼近最低雲底（400 m 內）與在雲裡：看畫面的步數最多乘幾倍（1＝不加；3＝原本寫死的值，多約 20 毫秒）"));
+static double GKitNearK = 1.0;      // 這一格實際用的倍率：自發光校正的步長要用同一個
 TAutoConsoleVariable<float> CVarKitHighDist(TEXT("azr.KitHighDist"), 32.f, TEXT("元件天空高空滿步數距離 km；小＝步子細、砂點少、較慢"));
 TAutoConsoleVariable<float> CVarRealHighDist(TEXT("azr.RealHighDist"), 64.f, TEXT("寫實雲高空滿步數距離 km"));
 }  // namespace
@@ -521,7 +527,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const FRotator R(Pitch, Yaw, 0.0);
 		if (bForce || R != LastSunRot) { SunLight->SetWorldRotation(R); LastSunRot = R; }
 		// 寫實外觀：太陽貼近海平線時，大氣把日光濾得只剩深紅；補綠、藍（最多 2.6、3.6 倍）讓晚霞是橘粉色【提案】
-		if (const double AeK = AerialScaleUE(A, SunState.elevationDeg); SkyComp && RealLook(A) && AeK != LastRealAerial) { LastRealAerial = AeK; SkyComp->SetAerialPespectiveViewDistanceScale(F(AeK)); }
+		if (const APlayerCameraManager* AeCam = UGameplayStatics::GetPlayerCameraManager(this, 0)) AerialCamM = AeCam->GetCameraLocation().Z * 0.01;
+		if (const double AeK = AerialScaleUE(A, SunState.elevationDeg, AerialCamM); SkyComp && RealLook(A) && AeK != LastRealAerial) { LastRealAerial = AeK; SkyComp->SetAerialPespectiveViewDistanceScale(F(AeK)); }
 		if (const double Dl = FMath::RoundToDouble((DuskLift(A, SunState.elevationDeg) + DuskSea(A, SunState.elevationDeg)) * 128.0) / 128.0; SkyComp && RealLook(A) && Dl != LastDuskLift)
 		{
 			LastDuskLift = Dl;
@@ -675,7 +682,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// ---- 大氣
 	if (SkyComp && (Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
 	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
-	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyRealAerial, P::SkyRealHorizon, P::SkyDuskRayleigh, P::SkyDuskOzone}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
+	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyDuskMieMin, P::SkyRealAerial, P::SkyRealAerialHigh, P::SkyRealHorizon, P::SkyDuskRayleigh, P::SkyDuskOzone}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
 	{
 		// 網頁的 haze 只進 takram 的薄霧（hazeDensityScale），大氣（Bruneton）的米氏散射是固定的 → 霧照網頁算（FogFromWebHaze）時米氏固定在網頁值；
 		//   關掉時照舊：haze 0.4 ＝ UE 預設米氏，其他值等比例放大（【提案】，網頁沒有這個做法）
@@ -692,7 +699,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		SkyComp->SetOtherAbsorptionScale(F(SkyOzoneAt(A, SunState.elevationDeg)));
 		SkyComp->SetAtmosphereHeight(F(A[P::SkyAtmosphereHeight]));
 		SkyComp->SetMultiScatteringFactor(F(A[P::SkyMultiScatter]));
-		SkyComp->SetAerialPespectiveViewDistanceScale(F(AerialScaleUE(A, SunState.elevationDeg)));      // UE 的函式名就是拼成 Pespective；模式見 SkyAerialMode
+		SkyComp->SetAerialPespectiveViewDistanceScale(F(AerialScaleUE(A, SunState.elevationDeg, AerialCamM)));      // UE 的函式名就是拼成 Pespective；模式見 SkyAerialMode
 		SkyComp->SetHeightFogContribution(F(A[P::SkyHeightFogContribution]));
 		// 網頁 three-atmosphere ground_albedo 0.1（UE 預設約 0.4）；FColor 是 sRGB
 		const float Ga = F(A[P::SkyGroundAlbedo]);
@@ -821,7 +828,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps || LastRealHighDist != CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread();
 		LastRealHighDist = CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread();
 		bCloudDuskSteps = bDuskSteps;
-		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bDuskSteps ? 2.f : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
+		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bDuskSteps ? 2.f : bHigh && A[P::CloudRealKit] > 0.5 ? CVarKitDayZero.GetValueOnGameThread() : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
 		if (RealLook(A) && (!bHaveCloudTraceMode || bLow != bCloudLowMode))
 		{
 			if (IConsoleVariable* ModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode"))) ModeCVar->Set(bLow ? 1 : 0, ECVF_SetByCode);
@@ -861,18 +868,18 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const bool bReal = RealLook(A);
 		// 預設天空、白天在高空：看畫面的步數 2 倍 → 1.4 倍，雲塔平視 109 → 88 毫秒，放大對照看不出差別；1 倍以下亮面會變白，不能用（2026-12-24）【提案】
 		const double SampleK = bReal ? FMath::Min(A[P::CloudRealKit] < 0.5 && bHigh && !bDuskSteps ? 1.4 : 2.0, azrw::CloudTraceSampleK(A, bHigh)) * (bLow ? 0.5 : 1.0) : azrw::CloudTraceSampleK(A, bHigh);
-		// 元件天空：低空的步數只有四分之一，平視時每步約 100 m，飛近雲就起顆粒、方格小洞。從最低雲底下面 2,000 呎到 500 呎，步數分四級加到 3 倍（每步約 33 m）；再低不變（2026-12-24 靜態對照：4,700 呎 31.4 → 34.7 毫秒；日落不加，4,000 呎會從 32 變 66 毫秒，太陽 20 度到 12 度之間收掉）【提案】
+		// 元件天空：低空的步數只有四分之一，平視時每步約 100 m，飛近雲會起顆粒。貼近最低雲底 400 m 內分四級加到 azr.KitNearMax 倍；3 倍要多約 20 毫秒，太貴，顆粒改由著色器的近處細節壓（//near19）。日落不加，太陽 20 度到 12 度之間收掉（2026-12-25）【提案】
 		const auto KitNearK = [&]() -> double
 		{
 			if (!bReal || !bLow || A[P::CloudRealKit] < 0.5) return 1.0;
 			double BaseM = 1e9;
 			if (A[P::CloudRealKitACov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitABaseM] - 0.6 * A[P::CloudRealKitAThickM]);
 			if (A[P::CloudRealKitBCov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitBBaseM] - 0.6 * A[P::CloudRealKitBThickM]);
-			if (A[P::CloudRealKitUCov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitUBaseM]);
-			const double BaseFt = BaseM / 0.3048;
-			return 1.0 + 0.5 * FMath::RoundToDouble(4.0 * FMath::SmoothStep(BaseFt - 2000.0, BaseFt - 500.0, LowCamFt) * FMath::Clamp((SunState.elevationDeg - 12.0) / 8.0, 0.0, 1.0));
+			if (A[P::CloudRealKitUCov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitUBaseM] - 480.0 * A[P::CloudRealKitUBelly]);
+			const double Extra = FMath::Clamp(double(CVarKitNearMax.GetValueOnGameThread()), 1.0, 3.0) - 1.0;
+			return 1.0 + 0.25 * Extra * FMath::RoundToDouble(4.0 * FMath::SmoothStep(BaseM - 400.0, BaseM - 200.0, LowCamFt * 0.3048) * FMath::Clamp((SunState.elevationDeg - 12.0) / 8.0, 0.0, 1.0));
 		};
-		const float ViewScale = F(A[P::CloudViewSamples] * SampleK * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0) * KitNearK());
+		const float ViewScale = F(A[P::CloudViewSamples] * SampleK * RealRainK(A) * (bCloudDuskSteps ? 0.488 : bHigh && A[P::CloudRealKit] > 0.5 ? FMath::Clamp(double(CVarKitDayViewK.GetValueOnGameThread()), 0.1, 2.0) : 1.0) * (GKitNearK = KitNearK()));
 		if (bReal && A[P::CloudRealKit] > 0.5 && CloudComp->ViewSampleCountScale != ViewScale) CloudComp->SetViewSampleCountScale(ViewScale);
 		if (bTraceModeChanged || Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
 		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm}))
@@ -1190,7 +1197,7 @@ void AAzrWeatherDirector::PushMPC()
 	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
 	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
 	const double StepFullKm = DistVar ? FMath::Max(1.0, double(DistVar->GetFloat())) : 50.0;
-	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples] * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0) * (RealLook(A) ? FMath::Min(2.0, azrw::CloudTraceSampleK(A, bCloudTraceHigh)) * (bCloudLowMode ? 0.5 : 1.0) : azrw::CloudTraceSampleK(A, bCloudTraceHigh)), CapVar ? double(CapVar->GetInt()) : 768.0));
+	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples] * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0) * (RealLook(A) ? FMath::Min(2.0, azrw::CloudTraceSampleK(A, bCloudTraceHigh)) * (bCloudLowMode ? 0.5 : 1.0) * GKitNearK : azrw::CloudTraceSampleK(A, bCloudTraceHigh)), CapVar ? double(CapVar->GetInt()) : 768.0));
 	const double StepM = CVarAzrCloudEmissiveFix.GetValueOnGameThread() != 0 ? StepFullKm * 1000.0 / Steps : 0.0;
 	// 第七輪：網頁夜空（NightSky.ts）的輸入
 	const double NightN = A.B(P::SkyNightDome) ? azrw::WebNightAmount(SunState.elevationDeg) : 0.0;
@@ -1203,7 +1210,7 @@ void AAzrWeatherDirector::PushMPC()
 	const double Derived[] = {L.bottomKm, L.heightKm, CloudTimeSec, WindOffsetXM, WindOffsetYM, NoiseShiftXM, NoiseShiftYM, A[P::CloudWindKt] * 0.514444,
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
 	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, azrw::CloudTraceKm(A, bCloudTraceHigh),
-	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A, SunState.elevationDeg), A[P::SkyAerial] * kWebAerialToUE,
+	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A, SunState.elevationDeg, AerialCamM), A[P::SkyAerial] * kWebAerialToUE,
 	                          NightN, NightToLum, A[P::TimeHour] * UE_DOUBLE_PI / 12.0,
 	                          A[P::SkyNightStars] * azrw::WebTwilight(SunState.elevationDeg, -3.0, -8.0),
 	                          A[P::SkyNightGalaxy] * azrw::WebTwilight(SunState.elevationDeg, -12.0, -18.0),

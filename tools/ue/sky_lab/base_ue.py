@@ -36,7 +36,7 @@ def component(A, el):
     sf = [1.17031, 1.01932, .98248]
     return {"SunElevationDeg": el,
             "DirectionalLight": {"Intensity": 120000. / lum0 * c1.max(), "LightColor": (c1 / c1.max()).tolist(), "CloudScatteredLuminanceScale": [k, k * (1 - .26 * low), k * (1 - .5 * low)]},
-            "SkyAtmosphere": {"RayleighScatteringScale": lerp(A["SkyRayleighScale"], A["SkyDuskRayleigh"], air), "MieScatteringScale": max(A["SkyRealMie"], .05 * low) if A["SkyRealMie"] > 0 else 0.,
+            "SkyAtmosphere": {"RayleighScatteringScale": lerp(A["SkyRayleighScale"], A["SkyDuskRayleigh"], air), "MieScatteringScale": max(A["SkyRealMie"], A.get("SkyDuskMieMin", .05) * low) if A["SkyRealMie"] > 0 else 0.,
                               "MieAbsorptionScale": A["SkyRealMie"] / 9, "MieAnisotropy": A["SkyMieAnisotropy"], "MieExponentialDistribution": A["SkyMieHeight"], "OtherAbsorptionScale": lerp(A["SkyOzone"], ozd, air),
                               "SkyAndAerialPerspectiveLuminanceFactor": sf, "AerialPespectiveViewDistanceScale": A["SkyRealAerial"] * .15},
             "Material": {"OceanReflection": A["OceanReflection"]},

@@ -24,20 +24,30 @@ DEF.update(CLEAR); KIT = {n: DEF.get("CloudRealKit" + n, v) for n, v in KIT.item
 def textures(R=None):
     """R、B 換成現在 ROG 用的那兩張；A、G 是 make_sky_kit 的"""
     os.makedirs(CACHE, exist_ok=True)
-    if os.path.exists(CACHE + "/m.npy"): return
-    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); K[..., 2] = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png").getchannel(0), "f4") / 255.
+    if not os.path.exists(CACHE + "/h.npy"):      # 每種天空自己的高空雲：環境變數 AZR_KIT_HIGH＝make_sky_highs.py 的輸出資料夾，沒給就空白
+        H = np.zeros((4096, 4096, 4), "f4"); g = os.environ.get("AZR_KIT_HIGH"); o = []
+        for k in range(16):
+            if g and os.path.exists(f"{g}/tiles/{k + 4}.npy"): y, x = k % 4 // 2 * 2048, k % 2 * 2048; H[y:y + 2048, x:x + 2048, k // 4] = np.load(f"{g}/tiles/{k + 4}.npy")
+        while True:
+            o.append(np.round(np.clip(H, 0, 1) * 65535).astype("u2").reshape(-1, 4))
+            if H.shape[0] == 1: break
+            H = H.reshape(H.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
+        np.save(CACHE + "/h.npy", np.concatenate(o).view("u4").ravel())
+    if os.path.exists(CACHE + "/m.npy") and os.path.exists(CACHE + "/b.npy"): return
+    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); q = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png"), "f4").reshape(2048, 2, 2048, 2, 4).mean((1, 3)) / 255.
+    K[..., 2] = np.block([[q[..., 0], q[..., 1]], [q[..., 2], q[..., 3]]])      # 四格：羽毛、薄幕／鉤卷雲、濃片。鉤卷雲的新圖只在 ROG，這裡用舊的細波紋代替
     o = []
     while True:
         o.append(np.round(np.clip(K, 0, 1) * 65535).astype("u2").reshape(-1, 4))
         if K.shape[0] == 1: break
         K = K.reshape(K.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
     np.save(CACHE + "/m.npy", np.concatenate(o).view("u4").ravel())
-    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; o = []      # 第二張分布圖
+    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; G = np.load(os.environ.get("AZR_KIT_BU", OUTD + "/散布積雲群與雲海/第五版_雲堆/G_第五版_4096.npy")).astype("f4") / 65535.; B = np.stack([B, G], -1); o = []      # 第二張分布圖
     while True:
-        o.append(np.round(B * 65535).astype("u2").ravel())
+        o.append(np.round(B * 65535).astype("u2").reshape(-1, 2))
         if B.shape[0] == 1: break
-        B = B.reshape(B.shape[0] // 2, 2, -1, 2).mean((1, 3))
-    o = np.concatenate(o); np.save(CACHE + "/b.npy", np.append(o, np.zeros(len(o) % 2, "u2")).view("u4"))
+        B = B.reshape(B.shape[0] // 2, 2, -1, 2, 2).mean((1, 3))
+    np.save(CACHE + "/b.npy", np.ascontiguousarray(np.concatenate(o)).view("u4").ravel())
     for n, f, t in (("s", "T_AzrRealShape", 128), ("d", "T_AzrRealDetail", 64)):
         a = np.asarray(Image.open(f"/tmp/realtex/{f}_Atlas.png").convert("RGBA"), "f4"); c = a.shape[1] // t; V = np.stack([a[z // c * t:z // c * t + t, z % c * t:z % c * t + t] for z in range(t)]); o = []
         while True:
@@ -53,7 +63,7 @@ def _shader():
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read().replace("/Project/AzrWeather/", "")
         open(f"{d}/{f}", "w", encoding="utf-8").write(s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ") if "Kit" in f else s)
     s = open(HERE + "/kit_render.slang", encoding="utf-8").read(); u = open(f"{d}/AzrSkyKit.ush", encoding="utf-8").read()
-    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", u, re.S)[1].split(";") for n in l.replace("float", "").split(",") if n.strip()]
+    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", re.sub(r"//.*", "", u), re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float", "").split(",") if n.strip()]
     s = s.replace("//KITSET", "".join(f"K.{n} = E[{32 + i}];" for i, n in enumerate(names)))
     open(d + "/r.slang", "w", encoding="utf-8").write(s); return d, names
 
@@ -64,7 +74,7 @@ def _work(a):
     k = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); U = sp.BufferUsage
     b = lambda v: dev.create_buffer(element_count=v.size // (2 if v is px else 1), struct_size=8 if v is px else 4, usage=U.shader_resource, data=np.ascontiguousarray(v))
     n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source); f = lambda x: b(np.load(f"{CACHE}/{x}.npy"))
-    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
+    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexH=f("h"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
 
 
 def _tool():
@@ -84,8 +94,9 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     from base_ue import component
     from ue_sky import Sky, merged
     textures(); p = shot["params"]; A = {n: p.get(n, DEF.get(n, 0.)) for n in ("SkyRayleighScale", "SkyDuskRayleigh", "SkyOzone", "SkyDuskOzone", "SkyRealMie", "SkyMieAnisotropy", "SkyMieHeight", "SkyRealAerial", "PostRealDuskEV", "PostExposureBias", "PostContrast", "PostSaturation",
-                                                                                       "PostWhiteTemp", "OceanReflection", "CloudRealSky", "SunCloudLight", "PostManualEV")}
+                                                                                       "PostWhiteTemp", "OceanReflection", "CloudRealSky", "SunCloudLight", "PostManualEV", "SkyDuskMieMin")}
     A["DuskHiSat"] = .5; saz, sel, maz, mel = sun_of(shot); saz, sel = shot.get("sun", (saz, sel)); c = merged(component(A, sel)); c["PostProcess"]["FixedEV100"] = ev or 14.5      # 曝光照認可的 08、09 對出來（relight.EV）
+    c["SkyAtmosphere"]["MultiScatteringFactor"] = p.get("SkyMultiScatter", DEF["SkyMultiScatter"])
     g = p.get("SkyDuskGlow", 0) * (1 - np.interp(sel, [2, 6], [0, 1]))      # 導演程式 SkyDuskGlow 那段
     if g > 0:
         a_ = c["SkyAtmosphere"]; mix = lambda x, y: (np.asarray(x, float) + (np.asarray(y, float) - x) * g).tolist(); M = A["SkyRealMie"] / 9
@@ -93,11 +104,14 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
                   MieAnisotropy=mix(a_["MieAnisotropy"], .758), MieExponentialDistribution=mix(a_["MieExponentialDistribution"], .97), OtherAbsorptionScale=mix(a_["OtherAbsorptionScale"], .00294), OtherAbsorption=mix([.345561, 1, .045189], [.087, 1, .073]),
                   MultiScatteringFactor=mix(a_["MultiScatteringFactor"], 2.), OtherTentTipAltitude=mix(25., 2.), OtherTentWidth=mix(15., 17.7))
     for k, v in (sky or {}).items(): c[k].update(v)
+    if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
+        t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
     s = Sky(c, fast=True); h = w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
     a, e = np.radians(saz), np.radians(sel); E = np.zeros(112, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 200); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
+    if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、CloudShadowSamples，看實拍的大塊明暗要開
     night = shot.get("night")      # 夜裡：dict(amb=環境光, moon=月光, dir=指向月亮（東、北、上）)
     if night: E[100:103] = night["amb"]; E[103:106] = night["moon"]; E[106:109] = night["dir"]
     sun = np.concatenate([s.sun_trans(z) * s.E * np.array(c["DirectionalLight"]["CloudScatteredLuminanceScale"]) for z in range(16)]).astype("f4")
@@ -115,6 +129,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
         dep = np.maximum(-el, .05); yy = np.interp(np.clip(dep * 1.6 + .6, 0, el.max()).ravel(), el[::-1, w // 2], np.arange(h)[::-1]).reshape(h, w); G = np.stack([nd.gaussian_filter(np.where(sky_, F[..., j], F[..., j][sky_].mean()), (h / 40, w / 30)) for j in range(3)], -1)
         fr = (.04 + .75 * np.exp(-dep / 12.))[..., None]; seaL = np.stack([nd.map_coordinates(G[..., j], [yy, x - .5], order=1, mode="nearest") for j in range(3)], -1) * fr * .8 + s.irradiance(hk) * np.array([.004, .012, .02])
         F = np.where(sky_[..., None], F, seaL * T + L * at + al * (1 - T))
+    for r in np.nonzero(np.abs(el[:, w // 2]) < .06)[0]:      # 小樣一列有 0.1 度高，剛好取到海平線本身的那一列蓋不到貼海空氣層，會變成一條假的亮線
+        if r > 0: F[r] = F[r - 1]
     im = np.uint8(np.clip(s.display(np.maximum(F, 1e-4)), 0, 1) * 255 + .5); return (im, dict(F=F, Le=O[..., 0, :3], Ls=O[..., 1, :3], al=al, at=at, L=L, T=T, B=B, dist=dist, s=s, ra=ra, el=el)) if parts else im
 
 
