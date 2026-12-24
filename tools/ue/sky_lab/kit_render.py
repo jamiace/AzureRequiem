@@ -22,7 +22,7 @@ DEF.update(CLEAR); KIT = {n: DEF.get("CloudRealKit" + n, v) for n, v in KIT.item
 
 
 def textures(R=None):
-    """R、B 換成現在 ROG 用的那兩張；A、G 是 make_sky_kit 的"""
+    """R、B 換成現在 ROG 用的那兩張；A 是低雲第四版、G 是 make_sky_kit 的"""
     os.makedirs(CACHE, exist_ok=True)
     if not os.path.exists(CACHE + "/h.npy"):      # 每種天空自己的高空雲：環境變數 AZR_KIT_HIGH＝make_sky_highs.py 的輸出資料夾，沒給就空白
         H = np.zeros((4096, 4096, 4), "f4"); g = os.environ.get("AZR_KIT_HIGH"); o = []
@@ -34,7 +34,7 @@ def textures(R=None):
             H = H.reshape(H.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
         np.save(CACHE + "/h.npy", np.concatenate(o).view("u4").ravel())
     if os.path.exists(CACHE + "/m.npy") and os.path.exists(CACHE + "/b.npy"): return
-    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); q = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png"), "f4").reshape(2048, 2, 2048, 2, 4).mean((1, 3)) / 255.
+    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); K[..., 3] = np.load(os.environ.get("AZR_KIT_A", OUTD + "/散布積雲群與雲海/第四版_高雲堆/A_第四版_4096.npy")); q = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png"), "f4").reshape(2048, 2, 2048, 2, 4).mean((1, 3)) / 255.
     K[..., 2] = np.block([[q[..., 0], q[..., 1]], [q[..., 2], q[..., 3]]])      # 四格：羽毛、薄幕／鉤卷雲、濃片。鉤卷雲的新圖只在 ROG，這裡用舊的細波紋代替
     o = []
     while True:
@@ -42,12 +42,12 @@ def textures(R=None):
         if K.shape[0] == 1: break
         K = K.reshape(K.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
     np.save(CACHE + "/m.npy", np.concatenate(o).view("u4").ravel())
-    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; o = []      # 第二張分布圖
+    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; G = np.load(os.environ.get("AZR_KIT_BU", OUTD + "/散布積雲群與雲海/第五版_雲堆/G_第五版_4096.npy")).astype("f4") / 65535.; B = np.stack([B, G], -1); o = []      # 第二張分布圖
     while True:
-        o.append(np.round(B * 65535).astype("u2").ravel())
+        o.append(np.round(B * 65535).astype("u2").reshape(-1, 2))
         if B.shape[0] == 1: break
-        B = B.reshape(B.shape[0] // 2, 2, -1, 2).mean((1, 3))
-    o = np.concatenate(o); np.save(CACHE + "/b.npy", np.append(o, np.zeros(len(o) % 2, "u2")).view("u4"))
+        B = B.reshape(B.shape[0] // 2, 2, -1, 2, 2).mean((1, 3))
+    np.save(CACHE + "/b.npy", np.ascontiguousarray(np.concatenate(o)).view("u4").ravel())
     for n, f, t in (("s", "T_AzrRealShape", 128), ("d", "T_AzrRealDetail", 64)):
         a = np.asarray(Image.open(f"/tmp/realtex/{f}_Atlas.png").convert("RGBA"), "f4"); c = a.shape[1] // t; V = np.stack([a[z // c * t:z // c * t + t, z % c * t:z % c * t + t] for z in range(t)]); o = []
         while True:
@@ -89,14 +89,44 @@ def sun_of(shot):
     v = subprocess.check_output([_tool(), "sun", str(shot["time"]), *map(str, shot.get("date", [2026, 3, 20]))], text=True).split(); return [float(x) for x in v]      # 太陽方位、仰角、月亮方位、仰角
 
 
+NIGHT_LUM = 6855.      # 夜裡畫面值 1 對應的亮度；預覽最後會除回來，數字多少不影響結果
+
+
+def _night_inputs(sel, maz, mel, p):
+    """導演程式的 CloudNightAmbient、MoonCloudLight（AzrWebSky：WebNightAmount、WebMoonWeight）"""
+    t = np.clip((np.sin(np.radians(sel)) + .15) / .49, 0, 1); n = 1 - t * t * (3 - 2 * t); w = _ss(-6, -12, sel) * _ss(0, 1, (np.sin(np.radians(mel)) - .01) / .2)
+    a, e = np.radians(maz), np.radians(mel); return dict(amb=np.array([.012, .021, .034]) * n * NIGHT_LUM, moon=np.array([.70, .84, 1.15]) * p.get("MoonWebCloud", .1) * w * 120000 / 1.7505, dir=[np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)], n=float(n))
+
+
+def _ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+
+
+def night_sky(az, el, maz, mel, sel, hour, pix):
+    """AzrNight.ush 的夜空（漸層、亮星、月盤、月暈；不含銀河照片）。回傳畫面值"""
+    az, el = np.radians(az), np.radians(el); d = np.stack([np.cos(el) * np.sin(az), np.sin(el), -np.cos(el) * np.cos(az)], -1); a, e = np.radians(maz), np.radians(mel); m = np.array([np.cos(e) * np.sin(a), np.sin(e), -np.cos(e) * np.cos(a)])
+    ab = _ss(-.055, .11, d[..., 1])[..., None]; k = np.sqrt(np.maximum(d[..., 1], 0))[..., None]; sky = np.array([.045, .07, .115]) * (1 - k) + np.array([.021, .043, .079]) * k
+    def hsh(x, y):
+        h = np.stack([x * .1031, y * .1030, x * .0973], -1) % 1; h = h + (h * (h[..., [1, 2, 0]] + 33.33)).sum(-1, keepdims=True); return ((h[..., 0] + h[..., 1]) * h[..., 2]) % 1, ((h[..., 0] + h[..., 2]) * h[..., 1]) % 1
+    pole = np.array([0, .407, -.914]); sp = hour * np.pi / 12; st = d * np.cos(sp) + np.cross(pole, d) * np.sin(sp) + pole * (d @ pole)[..., None] * (1 - np.cos(sp))
+    c = np.stack([np.arctan2(st[..., 2], st[..., 0]) / 6.2831853 + .5, np.arccos(np.clip(st[..., 1], -1, 1)) / np.pi], -1) * 164; i = np.floor(c); hx, hy = hsh(i[..., 0], i[..., 1]); ox, oy = hsh(i[..., 0] + 13, i[..., 1] + 13)
+    l = np.hypot(c[..., 0] - i[..., 0] - .22 - .56 * ox, c[..., 1] - i[..., 1] - .22 - .56 * oy); r = .025 + .063 * hy * hy; aa = np.clip(pix * 164 * .16, .004, .2); sd = np.maximum(r, aa * .65)
+    s = (1 - _ss(sd * .22, sd + aa, l)) * (r * r / sd ** 2) * (.19 + .76 * hy ** 3) + .085 * (1 - _ss(sd, sd * 3.8 + aa, l)) * hy; sky = sky + ab * (np.where(hx < .99, 0, s) * _ss(-3, -8, sel))[..., None] * np.array([.8, .87, 1])
+    r = np.degrees(np.arccos(np.clip(d @ m, -1, 1))) / np.degrees(.0094); ma = _ss(-.018, .12, m[1]); aa = np.clip(pix / .0094, .015, .65)
+    return sky + ma * (np.array([.8, .83, .9]) * ((1 - _ss(1 - aa, 1 + aa, r)) * .82 * 1.45)[..., None] + ab * np.array([.12, .19, .34]) * (np.exp(-r * .34) * .35)[..., None] * (r < 26)[..., None])
+
+
 def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     """shot＝拍圖清單的一張。sky＝(ue_sky 參數) 可指定大氣元件的值，不給就照導演程式換算"""
     from base_ue import component
     from ue_sky import Sky, merged
     textures(); p = shot["params"]; A = {n: p.get(n, DEF.get(n, 0.)) for n in ("SkyRayleighScale", "SkyDuskRayleigh", "SkyOzone", "SkyDuskOzone", "SkyRealMie", "SkyMieAnisotropy", "SkyMieHeight", "SkyRealAerial", "PostRealDuskEV", "PostExposureBias", "PostContrast", "PostSaturation",
                                                                                        "PostWhiteTemp", "OceanReflection", "CloudRealSky", "SunCloudLight", "PostManualEV", "SkyDuskMieMin")}
-    A["DuskHiSat"] = .5; saz, sel, maz, mel = sun_of(shot); saz, sel = shot.get("sun", (saz, sel)); c = merged(component(A, sel)); c["PostProcess"]["FixedEV100"] = ev or 14.5      # 曝光照認可的 08、09 對出來（relight.EV）
+    A["DuskHiSat"] = .5; saz, sel, maz, mel = sun_of(shot); saz, sel = shot.get("sun", (saz, sel)); c = merged(component(A, sel)); c["PostProcess"]["FixedEV100"] = ev or float(np.interp(sel, [7, 18], [14.5, A["PostManualEV"]]))      # 日落照認可的 08、09 對出來（relight.EV）；白天用引擎的值（和 r22 20,000 ft 實拍的天空差不到 0.3 級）
     c["SkyAtmosphere"]["MultiScatteringFactor"] = p.get("SkyMultiScatter", DEF["SkyMultiScatter"])
+    # 白天（元件值是照日落寫的）：空氣遠近跟太陽高度 RealAerialK、地平線淡藍 SkyHorizonK，和導演程式相同；太陽 4° 以下沒有差別
+    a_ = c["SkyAtmosphere"]; t = np.clip((sel - 4) / 31, 0, 1); a_["AerialPespectiveViewDistanceScale"] = A["SkyRealAerial"] * (.15 + .85 * t * t * (3 - 2 * t))
+    t = np.clip((sel - 15) / 17, 0, 1); hk_ = np.array([1.36, 1.08, .90]) ** (p.get("SkyRealHorizon", DEF["SkyRealHorizon"]) * t * t * (3 - 2 * t))
+    a_["RayleighScattering"] = (np.array(a_["RayleighScattering"]) * hk_).tolist(); a_["SkyAndAerialPerspectiveLuminanceFactor"] = (np.array(a_["SkyAndAerialPerspectiveLuminanceFactor"]) / hk_).tolist()
     g = p.get("SkyDuskGlow", 0) * (1 - np.interp(sel, [2, 6], [0, 1]))      # 導演程式 SkyDuskGlow 那段
     if g > 0:
         a_ = c["SkyAtmosphere"]; mix = lambda x, y: (np.asarray(x, float) + (np.asarray(y, float) - x) * g).tolist(); M = A["SkyRealMie"] / 9
@@ -106,23 +136,28 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     for k, v in (sky or {}).items(): c[k].update(v)
     if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
         t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
+    gd = 2. ** (c["PostProcess"]["FixedEV100"] - 14.5)      # 雲的倍率是在 14.5 對出來的，曝光換了要一起換
     s = Sky(c, fast=True); h = w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
-    a, e = np.radians(saz), np.radians(sel); E = np.zeros(112, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 200); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
+    a, e = np.radians(saz), np.radians(sel); E = np.zeros(112, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
+    if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、CloudShadowSamples，看實拍的大塊明暗要開
     night = shot.get("night")      # 夜裡：dict(amb=環境光, moon=月光, dir=指向月亮（東、北、上）)
+    if night is None and sel < -8: night = _night_inputs(sel, maz, mel, p); E[109] = 1 / 45000      # NightHazeK
     if night: E[100:103] = night["amb"]; E[103:106] = night["moon"]; E[106:109] = night["dir"]
     sun = np.concatenate([s.sun_trans(z) * s.E * np.array(c["DirectionalLight"]["CloudScatteredLuminanceScale"]) for z in range(16)]).astype("f4")
     px = np.stack([np.radians(az), np.radians(el)], -1).reshape(-1, 2).astype("f4"); n = 4; order = np.arange(len(px))
     with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
-    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * GAIN[0] + O[..., 1, :3] * GAIN[1], O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
+    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * GAIN[0] * gd + O[..., 1, :3] * GAIN[1] * gd, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
     k = 4; se = np.where(sky_, el, .05); lo = s.sky(ra[::k, ::k], np.maximum(se[::k, ::k], .05), hk, 40); B = np.stack([nd.map_coordinates(lo[..., j], np.mgrid[0:h, 0:w] / k, order=1, mode="nearest") for j in range(3)], -1)
     lowk = np.clip((12 - sel) / 6, 0, 1); B = B * (1 + lowk * (np.stack([np.interp(el, [0, 1, 2.5, 5, 9, 16], FIX[:, j]) for j in range(3)], -1) - 1))
     ang = np.hypot(ra * np.cos(np.radians(sel)), el - sel); B = B + (s.sun_trans(hk) * s.E)[None] * (900 * np.exp(-(ang / .3) ** 4) + 1.0 / (1 + (ang / .5) ** 2) ** 1.5)[..., None] * .35      # 太陽盤與泛光（粗估）
     al, at = s.aerial(ra[::k, ::k], el[::k, ::k], np.maximum(dist[::k, ::k] / 1000, .05), hk, 12); up4 = lambda v: np.stack([nd.zoom(v[..., j], k, order=1)[:h, :w] for j in range(3)], -1); al, at = up4(al), up4(at)
+    if night and "n" in night:      # 夜空蓋掉物理天空；雲只有自己的光（NightAmb、月光、城市），不乘白天對出來的倍率
+        B = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h)) * NIGHT_LUM; L = O[..., 0, :3]; al = 0. * al; at = 0. * at + 1
     F = np.where(sky_[..., None], B * T + L * at + al * (1 - T), 0.)
     if cam[2] < 3000 or (~sky_).any():      # 海：把天空倒過來、加糊、乘反射率（粗估，只用來看整體顏色）
         dep = np.maximum(-el, .05); yy = np.interp(np.clip(dep * 1.6 + .6, 0, el.max()).ravel(), el[::-1, w // 2], np.arange(h)[::-1]).reshape(h, w); G = np.stack([nd.gaussian_filter(np.where(sky_, F[..., j], F[..., j][sky_].mean()), (h / 40, w / 30)) for j in range(3)], -1)
@@ -130,6 +165,9 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
         F = np.where(sky_[..., None], F, seaL * T + L * at + al * (1 - T))
     for r in np.nonzero(np.abs(el[:, w // 2]) < .06)[0]:      # 小樣一列有 0.1 度高，剛好取到海平線本身的那一列蓋不到貼海空氣層，會變成一條假的亮線
         if r > 0: F[r] = F[r - 1]
+    if night and "n" in night:
+        from ue_sky import post
+        im = np.uint8(np.clip(post(np.maximum(F / NIGHT_LUM, 1e-5), s.p["PostProcess"]), 0, 1) * 255 + .5); return (im, dict(F=F)) if parts else im
     im = np.uint8(np.clip(s.display(np.maximum(F, 1e-4)), 0, 1) * 255 + .5); return (im, dict(F=F, Le=O[..., 0, :3], Ls=O[..., 1, :3], al=al, at=at, L=L, T=T, B=B, dist=dist, s=s, ra=ra, el=el)) if parts else im
 
 

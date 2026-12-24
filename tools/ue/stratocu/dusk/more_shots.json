@@ -666,7 +666,7 @@
     "CloudRealKitBVary": 0.6,
     "CloudRealKitBOffE": 12,
     "CloudRealKitBOffN": -20,
-    "CloudRealKitNight": 1.2
+    "CloudRealKitMoon": 1
    },
    "vfov": 40,
    "date": [
@@ -714,7 +714,10 @@
     "CloudRealKitBDir": 60,
     "CloudRealKitBKm": 64,
     "CloudRealKitBVary": 0.6,
-    "CloudRealKitNight": 1.2
+    "CloudRealKitMoon": 1,
+    "CloudRealKitCity": 1,
+    "CloudRealKitCityE": -1.0,
+    "CloudRealKitCityN": -10.9
    },
    "vfov": 50,
    "date": [
