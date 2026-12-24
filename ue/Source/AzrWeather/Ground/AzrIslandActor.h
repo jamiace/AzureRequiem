@@ -96,6 +96,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Azr|島")
 	int32 SaveShadowTiles();
 
+	/** 編輯器用：把離線算好的真立體島（tools/ue/island_rock.py 的 tile_*.bin）存成 Nanite 資產 /Game/AzrWeather/Ground/Rock。傳回存了幾塊 */
+	UFUNCTION(BlueprintCallable, Category = "Azr|島")
+	int32 SaveRockTiles(const FString& Folder);
+
 	/** 這一點（UE 世界座標，公分）的地表高度（公分，含海面下；網頁版 visualHeight）。沒建好回傳 0 */
 	UFUNCTION(BlueprintPure, Category = "Azr|島")
 	float GroundHeightAt(const FVector& WorldCm) const;
@@ -122,6 +126,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> ShoreTexture;
 	FVector4 ShoreBoxCm = FVector4(0, 0, 0, 0);
+	/** 真立體的島（Nanite；自己投影子）：有這組資產而且是寫實外觀時，取代 TileComponents 和 ShadowTiles */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UStaticMeshComponent>> RockTiles;
+	TArray<float> RockH; int32 RockN = 0; FVector3f RockO = FVector3f::ZeroVector;      // 種樹用的高度（m）：左下角 X、Y、一格
+	void AddRockTiles();
+	double RockHeight(double Xm, double Ym) const;
 	void BuildShoreTexture();
 	int32 LookApplied = -1;
 	double IslandHalfM = 0;

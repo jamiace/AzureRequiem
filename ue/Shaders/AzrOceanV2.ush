@@ -454,7 +454,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	O.Scat = O.Scat * lerp(float3(1.0, 1.0, 1.0), float3(1.0, 1.22, 0.93), smoothstep(10.0, 30.0, SunDir.w));
 	// 下午面向太陽那一側：斜進水裡的光往前散，外海整片又亮又翠綠，看不出漸層。外海拉回正午定案的藍；近岸的翠綠不動（2026-12-24：綠藍比 0.80 → 正午 0.7）【提案】
 	float toward = smoothstep(-0.3, 0.8, -dot(vh, sh)), aftK = smoothstep(3.0, 14.0, SunDir.w) * O.Deep, aftS = 1.0 - smoothstep(38.0, 58.0, SunDir.w), aftF = 1.0 - smoothstep(50.0, 74.0, SunDir.w);
-	float3 aftT = lerp(float3(1.0, 1.0, 1.0), lerp(lerp(float3(1.0, 1.0, 1.0), float3(0.95, 0.90, 1.02), aftS), lerp(float3(1.0, 1.0, 1.0), float3(0.90, 0.58, 0.82), aftF), toward), aftK);
+	float3 aftT = lerp(float3(1.0, 1.0, 1.0), lerp(lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.64, 1.00), aftS), lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.50, 0.84), aftF), toward), aftK);
 	O.Scat = O.Scat * aftT;
 	float back = pow(saturate(dot(L3, -V)), 4.0) * pow(0.5 - 0.5 * dot(L3, O.Normal), 3.0);
 	float front = 0.04 * pow(saturate(dot(V, O.Normal)), 2.0);
