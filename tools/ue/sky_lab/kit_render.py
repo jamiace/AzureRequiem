@@ -8,7 +8,7 @@ from multiprocessing import get_context
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(HERE + "/../../.."); CACHE = "/tmp/kit_render_tex"
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(HERE + "/../../.."); CACHE = os.environ.get("AZR_KIT_CACHE", "/tmp/kit_render_tex")
 OUTD = "/mnt/project-files/Azure_Requiem/ue_cloud_out"; Image.MAX_IMAGE_PIXELS = None
 KIT = dict(ACov=.62, ABaseM=1500, AThickM=650, AKm=64, ADir=20, AOffE=0, AOffN=0, ARag=1, BCov=.25, BBaseM=3800, BThickM=260, BKm=60, BDir=50, BOffE=0, BOffN=0, BMix=0, CAmt=.6, CBaseM=8200, CKm=90, CDir=60, COffE=0, COffN=0, UCov=0, UBaseM=900,
            UThickM=1600, UKm=64, UDir=0, UOffE=0, UOffN=0, Dens=.03, Shade=1, Lit=.9, Warm=1)
@@ -42,7 +42,7 @@ def textures(R=None):
         if K.shape[0] == 1: break
         K = K.reshape(K.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
     np.save(CACHE + "/m.npy", np.concatenate(o).view("u4").ravel())
-    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; G = np.load(os.environ.get("AZR_KIT_BU", OUTD + "/散布積雲群與雲海/第六版_連起來的雲堆/G_第六版_4096.npy")).astype("f4") / 65535.; D = os.environ.get("AZR_KIT_BS", OUTD + "/散布積雲群與雲海/第六版_連起來的雲堆/B_小積雲_4096.npy"); D = np.load(D).astype("f4") / 65535.; V = np.load(os.environ.get("AZR_KIT_BA", OUTD + "/散布積雲群與雲海/第六版_連起來的雲堆/A_遮蔽_4096.npy")).astype("f4") / 65535.; B = np.stack([B, G, D, V], -1); o = []      # 第二張分布圖
+    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; G = np.load(os.environ.get("AZR_KIT_BU", OUTD + "/散布積雲群與雲海/第七版_圓拱雲堆/G_第七版_4096.npy")).astype("f4") / 65535.; D = os.environ.get("AZR_KIT_BS", OUTD + "/散布積雲群與雲海/第七版_圓拱雲堆/B_小積雲_4096.npy"); D = np.load(D).astype("f4") / 65535.; V = np.load(os.environ.get("AZR_KIT_BA", OUTD + "/散布積雲群與雲海/第七版_圓拱雲堆/A_遮蔽_4096.npy")).astype("f4") / 65535.; B = np.stack([B, G, D, V], -1); o = []      # 第二張分布圖
     while True:
         o.append(np.round(B * 65535).astype("u2").reshape(-1, 4))
         if B.shape[0] == 1: break

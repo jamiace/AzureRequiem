@@ -80,9 +80,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
     "CloudRealKitLit": 0.6,
-    "CloudRealKitShade": 4
+    "CloudRealKitShade": 4,
+    "CloudRealKitRound": 1
    },
-   "說明": "第六版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+   "說明": "第七版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "日落雲海",
@@ -112,9 +113,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
     "CloudRealKitLit": 0.6,
-    "CloudRealKitShade": 4
+    "CloudRealKitShade": 4,
+    "CloudRealKitRound": 1
    },
-   "說明": "第六版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+   "說明": "第七版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "月夜雲海",
@@ -145,9 +147,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
     "CloudRealKitLit": 0.6,
-    "CloudRealKitShade": 4
+    "CloudRealKitShade": 4,
+    "CloudRealKitRound": 1
    },
-   "說明": "第六版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+   "說明": "第七版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "散布積雲群",
@@ -328,9 +331,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
     "CloudRealKitLit": 0.6,
-    "CloudRealKitShade": 4
+    "CloudRealKitShade": 4,
+    "CloudRealKitRound": 1
    },
-   "說明": "第六版（12-25）：不再用 UKm 130 以上那種（像毛毯），改用同一張圖壓低成 2,600 m"
+   "說明": "第七版（12-25）：不再用 UKm 130 以上那種（像毛毯），改用同一張圖壓低成 2,600 m"
   },
   {
    "name": "山谷雲霧（完全沒看過，只是起點）",
@@ -397,9 +401,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
     "CloudRealKitLit": 0.6,
-    "CloudRealKitShade": 4
+    "CloudRealKitShade": 4,
+    "CloudRealKitRound": 1
    },
-   "說明": "第六版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+   "說明": "第七版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "散布積雲群（大塊相連、邊緣碎）",
@@ -510,9 +515,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
     "CloudRealKitLit": 0.6,
-    "CloudRealKitShade": 4
+    "CloudRealKitShade": 4,
+    "CloudRealKitRound": 1
    },
-   "說明": "第六版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+   "說明": "第七版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
   {
    "name": "影片對照_平視大雲堆（075332）",
@@ -540,9 +546,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
     "CloudRealKitLit": 0.6,
-    "CloudRealKitShade": 4
+    "CloudRealKitShade": 4,
+    "CloudRealKitRound": 1
    },
-   "說明": "第六版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
+   "說明": "第七版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   }
  ],
  "UKm 決定樣子": "小於 30＝小積雲；130 以上＝緩起伏雲海；中間＝雲海、散布積雲群。改參數或過渡時不要跨過 30 和 130，會整個跳成另一種雲"
