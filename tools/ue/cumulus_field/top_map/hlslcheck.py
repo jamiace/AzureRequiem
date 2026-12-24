@@ -7,9 +7,9 @@ def inc(f,seen):
     seen.add(f); t=open(os.path.join(D,f),encoding='utf-8').read().replace('#pragma once','')
     return re.sub(r'#include "[^"]*/([^/"]+)"',lambda m: inc(m[1],seen) if os.path.exists(os.path.join(D,m[1])) else '',t)+f'\n// end {f}\n'
 src=inc('AzrSkyKit.ush',set())+'''
-Texture2D M, M2; Texture3D Sh, De; SamplerState s0; RWStructuredBuffer<float4> Out; StructuredBuffer<AzrKit> KB; StructuredBuffer<AzrCloudParams> PB;
-[shader("compute")] [numthreads(1,1,1)] void main(uint3 id : SV_DispatchThreadID)
-{ AzrKit K = KB[0]; float3 r = Out[id.x].xyz, c = Out[id.x + 1].xyz; float3 cd = AzrKit_CD(K, r, c, float2(0,0), M, M2, s0);
+Texture2D M, M2; Texture3D Sh, De; SamplerState s0; RWStructuredBuffer<float4> Out; StructuredBuffer<AzrCloudParams> PB;
+[shader("compute")] [numthreads(1,1,1)] void main(uint3 id : SV_DispatchThreadID, uniform AzrKit K)
+{  float3 r = Out[id.x].xyz, c = Out[id.x + 1].xyz; float3 cd = AzrKit_CD(K, r, c, float2(0,0), M, M2, s0);
   AzrCloudUEOut o = AzrKit_Media(PB[0], K, r, c, float2(0,0), cd, M, M2, s0, Sh, s0, De, s0, 0.0, float3(0.5,0.5,0.7), 0.0); Out[id.x] = float4(cd, o.Extinction); }
 '''
 s=fn('spCreateSession',V,B)(None); q=fn('spCreateCompileRequest',V,V)(s); t=fn('spAddCodeGenTarget',I,V,I)(q,5); u=fn('spAddTranslationUnit',I,V,I,B)(q,5,b'x')
