@@ -189,7 +189,7 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	// 斜照的陽光：越高越金、越低越玫瑰紅，亮面留得住顏色
 	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.50, 0.42), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.03, smoothstep(0.05, 0.62, mass) * (1.0 - rim)), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
 	// 白天的背光面：往太陽只取 2 點，漏過來的直射光一個像素有、隔壁沒有，就是一層細砂（量過：細砂幾乎全部來自直射）。這一帶本來就照不到太陽，收掉；少的亮度補在天光裡【提案】
-	float bk = smoothstep(0.35, 0.90, shd) * (1.0 - low * low) * (1.0 - rim); O.AlbedoRGB *= lerp(1.0, 0.12, bk);
+	float bk = max(smoothstep(0.35, 0.90, shd), (1.0 - ice) * smoothstep(0.0, 0.35, low) * smoothstep(-160.0, 80.0, g1)) * (1.0 - low * low * low * low) * (1.0 - rim); O.AlbedoRGB *= lerp(1.0, lerp(0.12, 0.02, saturate(2.5 * low)), bk);
 	O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.76, 0.82), float3(0.34, 0.40, 0.48), low), deckK);      // 暗雲帶吃到的直射光也收：不然斜照時整條變成亮白的一片【提案】
 	O.AlbedoRGB = lerp(O.AlbedoRGB, lerp(float3(0.86, 0.83, 0.80), float3(0.76, 0.43, 0.40), low) * (P.AerialExtra > 0.5 ? AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra).T : float3(1.0, 1.0, 1.0)), rim * (1.0 - 0.55 * deckK));      // 金邊的顏色；往裡變暗交給引擎的透光率
 	// 太陽下山以後：高處的鐵砧還照得到最後的紅光（柔的玫瑰色，不是螢光紅）；塔身靠餘暉和夜空的光，和旁邊的小雲同一套，不會變成黑剪影【提案】
