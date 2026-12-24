@@ -55,3 +55,6 @@ python tools/ue/cumulus_field/build_field.py field <資料夾> scatter
 python tools/ue/cumulus_field/build_field.py field <資料夾> sea
 ```
 數值都在 `layout.py` 的 `PRESET`，全部【提案】。
+
+## 山谷雲霧（12-25，第三批第 14 張）
+`valley_fog.py` 是離線小樣（假地形），`ue/Shaders/AzrValleyFog.ush` 是同一套算式的密度函式，語法查過、還沒接材質、未在 Unreal 跑過。要接的話需要地面高度圖；適合放在島的山腰，清晨或有月亮的夜裡。上緣高度 `TopM` 要跟著山高調（約山高一半）。全部【提案】
