@@ -24,15 +24,16 @@ def maps(seed):
     k = np.exp(-(r / 9000.) ** 2); U = wx * (1 - .15 * k) + x / r * (.62 * (1 - np.exp(-r / 3500)) * np.exp(-r / 22000)); V = wy + y / r * (.62 * (1 - np.exp(-r / 3500)) * np.exp(-r / 22000)) + .10 * S(1, 6, 40, 2.6); q = np.hypot(U, V) + .15; U /= q; V /= q
     wa, wb = 2300 * S(2, 5, 40, 2.4) + 700 * S(3, 1.5, 8, 2.0), 2000 * S(4, 5, 40, 2.4) + 650 * S(5, 1.5, 8, 2.0)      # 輪廓扭成大小不一的幾瓣
     g = np.clip(r / 6000, 0, 1); X, Y = x + wa * g, y + wb * g; th = np.arctan2(Y, -X); R = 8600. + 18500. * (.5 + .5 * np.cos(th)) ** 1.5; u = 1 - np.hypot(X, Y) / R      # 1＝塔、0＝平均的邊
-    Lr = np.exp(np.clip(.7 * S(6, 3, 20, 2.3), -.6, 1.4)); two = lambda a, L: unit(trail(trail(a, U, V, L), U, V, L * .7))
-    wide = two(S(7, .45, 5, 1.5), 45 * Lr); fine = two(S(8, .10, 1.4, 1.0), 40 * Lr); A = ss(-.6, 1.6, S(9, 3, 20, 2.2)); e = .22 + .78 * A
+    Lr = np.exp(np.clip(.8 * S(6, 2, 16, 2.0), -.9, 1.6)); g = .08 * S(16, 3, 20, 2.4)
+    def two(a, L, dv=0.): v = (V + dv).astype(np.float32); return unit(trail(trail(a.astype(np.float32), U, v, L), U, v, L * .45))      # 幾組絲走向差幾度，才不會像動態模糊
+    wide = two(S(7, .35, 4, 1.4), 45 * Lr); mid = two(np.exp(1.1 * S(17, .10, 1.4, 1.0)), 48 * Lr, .12 + g); fine = two(np.exp(1.4 * S(8, .05, .5, .5)), 52 * Lr, -.10 + g); A = ss(-.8, 1.4, S(9, 2, 16, 2.0)); e = .10 + .90 * A ** 1.5
     m = trail((3.4 * (u - .12) - 4.5 * ss(.45, .98, np.abs(y + CY + .5 * wb) / 11500) - 3.2 * ss(.35, 1.08, np.abs(x + CX + 1.3 * wa + .8 * wb) / 23500) + .45 * S(10, 2, 12, 2.1) + .28 * S(11, .8, 4, 1.8)).astype(np.float32), U, V, 22 * Lr)
     m = np.logaddexp(m * 2, 2 * (4.6 * (1 - np.hypot((x + 3000 + .8 * wa) / 12500, (y + .8 * wb) / 9500)))) / 2      # 塔頂四周一定是實的，不會破一個圓洞
-    s = m + e * (.30 * wide + .12 * fine); soft = .5
-    tau = .27 * soft * sp(s / soft) * np.exp(e * (.26 * wide + .13 * fine) - .05) + 5.5 * ss(.8, 3.4, m) ** 1.6      # 邊緣是薄紗，往裡才慢慢變成厚雲
+    s = 1.25 * m + e * (.42 * wide + .30 * mid + .26 * fine); soft = .12 + .55 * ss(-.8, 1.2, .6 * (1 - A) - wide)      # 有的邊銳利、有的邊化開
+    tau = (.20 * soft * sp(s / soft) + 5.5 * ss(.8, 3.4, m) ** 1.6) * np.exp(.28 * wide.clip(-2.5, 2.5) + .28 * mid.clip(-2, 3) + .22 * fine.clip(-2, 3.5) - .12)      # 邊緣是薄紗，往裡才慢慢變成厚雲
     tau = np.maximum(tau - .012, 0) * ss(23800, 21000, np.abs(x + CX)) * ss(11900, 9300, np.abs(y + CY))
     b = ss(.0, 3.4, m); big, mid = S(12, 3, 14, 2.2), S(13, .7, 3.5, 1.6)
-    top = 11900. - 750. * (1 - np.clip(u, -.3, 1)) ** 2 + 110. * big + 25 * mid; thk = 330. + 2500. * b ** 1.3 + 90 * mid * b      # 垂下來的圓瘤放在 pouch
+    top = 11900. - 750. * (1 - np.clip(u, -.3, 1)) ** 2 + 110. * big + 25 * mid; thk = 190. + 2640. * b ** 1.3 + 90 * mid * b      # 垂下來的圓瘤放在 pouch
     pouch = b * (1 - b) * 4 * np.clip(S(14, .75, 2.2, 1.1), 0, 2.2) * 190 * np.clip(.4 + S(15, 3, 12, 2), 0, 1.5)
     c = slice((n - NY) // 2, (n + NY) // 2); return [a[c].astype(np.float32) for a in (tau, top, thk + pouch)]
 

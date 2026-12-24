@@ -98,7 +98,9 @@ def _render(T, H, TH, W, Hh, cam, yaw, pitch, tfy, z0, sun, wind, shear, S, zmax
                 X = (x * cw + y * sw - shear * hh) * px; Y = (-x * sw + y * cw) * px
                 tau = bil(T, X, Y)
                 if tau > 1e-4:
-                    th = bil(TH, X, Y); c = (hh - bil(H, X, Y)) / th
+                    th = bil(TH, X, Y)
+                    if dk > 0: th *= 1.8 - .8 * min(1., max(0., (t - 2000.) / 7000.))      # 近處放厚才有層次，遠處薄才銳利
+                    c = (hh - bil(H, X, Y)) / th
                     if -1.0 < c < 1.0:
                         w = (1 - c * c); ext = tau * w * w * .9375 / th
                         if dk > 0:      # 近處的細絲：兩種大小，隨高度斜著錯開（AzrCirrus.ush 同一個算法）
