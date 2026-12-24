@@ -13,21 +13,23 @@ unit = lambda a: (a - a.mean()) / a.std()
 sp = lambda x: np.log1p(np.exp(np.clip(x, -30, 30)))
 
 
-def fields(n, seed, km=KM):
+def fields(n, seed, km=KM, turn=1.0):
+    """turn＝絲轉彎、分叉的程度（0＝全部順同一個方向，會像梳過的頭髮）"""
     k = n / 2048.      # 一格 31 m 時的長度
-    fu, fv = flow(n, seed, .16, 7, 60, 2.8); U = 1 + .4 * fu      # 微彎的風：絲順同一股風，但不平行
-    M = .8 * spec(n, seed + 1, 3, 60, 2.3, 1.5) + .5 * spec(n, seed + 2, 1.2, 10, 1.9, 1.4)
+    N = lambda i, *a: spec(n, seed + i, *a)
+    M = .8 * N(1, 3, 60, 2.3, 1.3) + .5 * N(2, 1.0, 10, 1.9, 1.1)
     X, Y = backmap(*[(a * k).astype(np.float32) for a in flow(n, seed + 3, 1., 2.5, 30, 2.5)], 45., 30); M = unit(samp(M, X, Y))
-    Lr = np.exp(np.clip(.8 * spec(n, seed + 4, 1.5, 20, 2.0), -1.5, 1.8)) * k      # 拖尾有長有短
-    M = unit(trail(M, U, fv, 18 * Lr)); g = .10 * spec(n, seed + 12, 4, 30, 2.4)
-    # 順風方向平順、橫風方向銳利。幾組絲的走向差 3～6 度，互相交錯；全部同一個方向就會像動態模糊
-    def two(a, L, dv=0.): v = (fv + dv).astype(np.float32); return unit(trail(trail(a.astype(np.float32), U, v, L), U, v, L * .45))
-    wide = two(spec(n, seed + 5, .30, 4, 1.4), 70 * Lr); mid = two(np.exp(1.1 * spec(n, seed + 6, .07, 1.4, 1.0)), 75 * Lr, .11 + g)
-    f1 = two(np.exp(1.3 * spec(n, seed + 7, .022, .40, .5)), 80 * Lr, -.09 + g); f2 = two(np.exp(1.6 * spec(n, seed + 13, .022, .30, .4)), 50 * Lr, .05 - g)
-    tuft = two(spec(n, seed + 8, .15, 1.6, 1.5), 14 * Lr)
-    a, b = flow(n, seed + 9, 1., 3, 14, 2.5); yy, xx = np.mgrid[0:n, 0:n].astype(np.float32); s = n / (km * 1000); X, Y = xx + s * 220 * a, yy + s * 110 * b      # 幾公里大的亂流把絲推彎一點
-    w = lambda f: samp(f, X, Y)
-    return dict(M=w(M), wide=w(wide), mid=w(mid), fine=w(unit(np.maximum(f1, .9 * f2))), tuft=w(tuft), A=ss(-.8, 1.4, spec(n, seed + 11, 2, 18, 2.0)))
+    Lr = np.exp(np.clip(.8 * N(4, 1.5, 20, 2.0), -1.5, 1.8)) * k      # 拖尾有長有短
+    base = .30 * N(20, 7, 40, 2.6)      # 整體風向：幾十公里慢慢轉（弧度）
+    # 每一組絲有自己的走向和自己的渦：同一片雲裡互相交錯、分叉；渦讓絲彎、末端捲起來
+    def wind(i, ang, eddy, lo, hi):
+        u, v = flow(n, seed + i, eddy, lo, hi, 2.3); t = turn * (base + ang * N(i + 1, 2.5, 16, 2.2)); t = .95 * np.tanh(np.arctan2(np.sin(t) + turn * v, np.maximum(np.cos(t) + turn * u, .15)) / .95); return np.cos(t).astype(np.float32), np.sin(t).astype(np.float32)      # 最多偏 55 度：再多會打結，冒出一個個亮鉤子
+    def two(a, L, W): return unit(trail(trail(a.astype(np.float32), *W, L), *W, L * .45))
+    W0, W1, W2, W3 = wind(30, .10, .22, 2.5, 20), wind(32, .26, .38, 1.2, 9), wind(34, .38, .50, .8, 6), wind(36, .45, .55, .8, 6)
+    M = unit(trail(M, *W0, 14 * Lr)); wide = two(N(5, .30, 4, 1.4), 50 * Lr, W0); mid = two(np.exp(1.1 * N(6, .07, 1.4, 1.0)), 48 * Lr, W1)
+    f1 = two(np.exp(1.3 * N(7, .022, .40, .5)), 48 * Lr, W2); f2 = two(np.exp(1.5 * N(13, .022, .30, .4)), 34 * Lr, W3)
+    pick = ss(-.7, .7, N(14, 1.5, 9, 2.0)); fine = unit(f1 * pick + f2 * (1 - pick) + .35 * np.maximum(f1, f2))      # 這裡是這個方向、那裡是另一個，交界處兩組疊在一起
+    return dict(M=M, wide=wide, mid=mid, fine=fine, tuft=two(N(8, .15, 1.6, 1.5), 10 * Lr, W1), A=ss(-.8, 1.4, N(11, 2, 18, 2.0)))
 
 
 def combine(f, cut=.75, big=2.2, w=.45, m=.45, fi=.40, tu=.1, soft=(.15, .7), gain=.17, sat=.8, mod=(.3, .3, .25), veil=.015):
@@ -43,8 +45,8 @@ thick = lambda T: (45 + 80 * np.clip(T / .4, 0, 1)).astype(np.float32)      # �
 
 
 if __name__ == '__main__':
-    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--n', type=int, default=4096); p.add_argument('--seed', type=int, default=77); p.add_argument('--cover', type=float, default=.75); p.add_argument('--ref', nargs=2); p.add_argument('--set', default='', help='改 combine 的參數，例如 w=.5,soft=.7'); a = p.parse_args()
-    os.makedirs(a.out, exist_ok=True); t = time.time(); f = fields(a.n, a.seed); T = combine(f, **{'cut': a.cover, **eval('dict(%s)' % a.set)}); H = np.zeros_like(T); B = 1 - np.exp(-T)
+    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--n', type=int, default=4096); p.add_argument('--seed', type=int, default=77); p.add_argument('--cover', type=float, default=.75); p.add_argument('--ref', nargs=2); p.add_argument('--turn', type=float, default=.85); p.add_argument('--set', default='', help='改 combine 的參數，例如 w=.5,soft=.7'); a = p.parse_args()
+    os.makedirs(a.out, exist_ok=True); t = time.time(); f = fields(a.n, a.seed, turn=a.turn); T = combine(f, **{'cut': a.cover, **eval('dict(%s)' % a.set)}); H = np.zeros_like(T); B = 1 - np.exp(-T)
     np.save(os.path.join(a.out, 'cirrus_B_s%d.npy' % a.seed), B.astype(np.float32)); print('分布圖 %.0f 秒；空白 %.0f%%、最大 %.2f；無縫差（邊／內）%.4f／%.4f' % (time.time() - t, 100 * (B <= 0).mean(), B.max(), abs(B[:, 0] - B[:, -1]).mean(), abs(B[:, 1] - B[:, 0]).mean()), flush=True)
     Image.fromarray((np.clip(B / .55, 0, 1) * 255).astype(np.uint8)).resize((1024, 1024), 1).save(os.path.join(a.out, '俯視_s%d.jpg' % a.seed), quality=90)
     if a.ref:
