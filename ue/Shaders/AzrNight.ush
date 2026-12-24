@@ -140,9 +140,32 @@ float4 AzrNight_Afterglow(float3 Dir, float3 Sun)
 	float3 g = float3(1.00, 0.36, 0.07) * (0.42 * w * w * lo) + float3(0.80, 0.30, 0.26) * (0.20 * w * hi) + float3(0.30, 0.17, 0.26) * (0.10 * hi);
 	return float4(k * g.x, k * g.y, k * g.z, k * saturate(0.80 * w * lo + 0.45 * w * hi + 0.20 * hi));
 }
+/** 細星星（SkyNightFine，【提案】）：每顆都是一兩個像素的小點，靠亮度分大小；暗的多、亮的少，顏色由橘白到藍白。
+ *  格子鋪在立方體六個面上，疏密一致；月亮附近被月光蓋掉。s＝星空座標的視線、toMoon＝視線和月亮夾角的餘弦 */
+float AzrNight_StarLayer(float2 q, float face, float grid, float chance, float angularPixel, out float hue)
+{
+	float2 cell = (q * 0.5 + 0.5) * grid, id = floor(cell) + face * float2(61.0, 113.0);
+	float2 h = AzrNight_Hash(id + 7.0);
+	hue = h.x * 131.0 - floor(h.x * 131.0);
+	if (h.x < chance) return 0.0;
+	float2 p = (frac(cell) - (0.2 + 0.6 * AzrNight_Hash(id + 29.0))) * (1.5708 / grid);      // 弧度
+	float sig = max(angularPixel * 0.62, 0.00035);
+	return exp(-dot(p, p) / (2.0 * sig * sig)) * (0.10 + 0.90 * pow(h.y, 7.0));
+}
+float3 AzrNight_StarsFine(float3 s, float toMoon, float angularPixel)
+{
+	float3 a = abs(s); float face; float2 q;
+	if (a.x >= a.y && a.x >= a.z) { face = s.x > 0.0 ? 0.0 : 1.0; q = s.yz / a.x; }
+	else if (a.y >= a.z) { face = s.y > 0.0 ? 2.0 : 3.0; q = s.xz / a.y; }
+	else { face = s.z > 0.0 ? 4.0 : 5.0; q = s.xy / a.z; }
+	float h0, h1, b0 = AzrNight_StarLayer(q, face, 40.0, 0.93, angularPixel, h0), b1 = AzrNight_StarLayer(q, face + 6.0, 90.0, 0.95, angularPixel, h1) * 0.30;
+	float moon = AzrNight_SmoothStep(0.0, 0.10, 1.0 - toMoon);      // 26 度以外完全看得到
+	return (lerp(float3(1.0, 0.80, 0.62), float3(0.74, 0.86, 1.0), AzrNight_SmoothStep(0.0, 0.6, h0)) * b0 + float3(0.86, 0.92, 1.0) * b1) * moon;
+}
+
 /** 材質入口（UE 像素著色器；Custom 節點呼叫）。CamVec＝Camera Vector（像素 → 鏡頭）、Galaxy＝銀河貼圖物件（Custom 節點給 Galaxy 與 GalaxySampler）。
  *  Prm＝(n, ToLum, spin, SkyNightLate：1＝不加畫上去的餘暉)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度） */
-float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler)
+float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler, float StarFine)
 {
 	AZR_NIGHT_BRANCH if (Prm.x <= 1e-4) return Phys;
 	float3 d = AzrNight_ToWeb(-normalize(CamVec));
@@ -155,6 +178,9 @@ float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE,
 	gdy.x -= floor(gdy.x + 0.5);
 	float3 gal = Galaxy.SampleGrad(GalaxySampler, float2(guv.x, 1.0 - guv.y), float2(gdx.x, -gdx.y), float2(gdy.x, -gdy.y)).rgb;
 	float4 ag = AzrNight_Afterglow(-normalize(CamVec), ResolvedView.AtmosphereLightDirection[0].xyz) * (1.0 - saturate(Prm.w));
-	return AzrNight_Compose(Phys, AzrNight_Sky(d, angPix, Clarity, Prm.z, moon, gal), Prm.y, Prm.x) * (1.0 - ag.w) + ag.rgb * Prm.y;
+	float fine = saturate(StarFine);
+	float3 night = AzrNight_Sky(d, angPix, float2(Clarity.x * (1.0 - fine), Clarity.y), Prm.z, moon, gal);
+	if (fine > 0.0 && d.y > -0.055) night += AzrNight_StarsFine(AzrNight_StarDir(d, Prm.z), dot(d, moon), angPix) * (fine * Clarity.x * AzrNight_SmoothStep(-0.055, 0.11, d.y));
+	return AzrNight_Compose(Phys, night, Prm.y, Prm.x) * (1.0 - ag.w) + ag.rgb * Prm.y;
 }
 #endif

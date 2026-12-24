@@ -674,7 +674,10 @@
     "CloudRealKitBVary": 0.6,
     "CloudRealKitBOffE": 12,
     "CloudRealKitBOffN": -20,
-    "CloudRealKitMoon": 1
+    "CloudRealKitMoon": 1,
+    "SkyNightStars": 0.4,
+    "SkyNightGalaxy": 0,
+    "SkyNightFine": 1
    },
    "vfov": 40,
    "date": [
@@ -737,7 +740,8 @@
     "OceanDeepG": 0.05,
     "OceanDeepB": 0.08,
     "SkyNightStars": 0.4,
-    "SkyNightGalaxy": 0
+    "SkyNightGalaxy": 0,
+    "SkyNightFine": 1
    },
    "vfov": 50,
    "date": [

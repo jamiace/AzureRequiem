@@ -75,6 +75,7 @@
   X(SkyHorizonCumulus, Atmos, Float, FW|FM|FP, 0, 1, 0, 0.01, "海平線遠方積雲", "0～1", "【提案】0＝關；45 km 以外的一整排積雲畫在天空球上（AzrHorizon.ush、T_AzrHorizon），太陽一動受光跟著變") \
   X(SkyHorizonHaze,  Atmos, Float, FW|FM|FP, 0, 5, 1, 0.05,  "遠方積雲的霧", "倍", "【提案】1＝平常；2～3＝底部整個化進貼海的霧（照片 25、28）") \
   X(SkyNightLate,    Atmos, Float, FW|FM, 0, 1, 0, 0.01,    "夜空晚一點才蓋上", "0～1", "【提案】0＝照網頁（太陽 20 度就開始混進夜空、0 度已 78%）；1＝太陽 -5 度才開始、-11 度蓋滿，中間全是物理天空，也不加畫上去的餘暉") \
+  X(SkyNightFine,    Atmos, Float, FW|FM, 0, 1, 0, 0.01,    "星星改成細點", "0～1", "【提案】0＝照網頁的星星（近看又大又亮，像下雪）；1＝每顆一兩個像素，暗的多、亮的少，月亮附近看不到") \
   X(SkyNightStars,   Atmos, Float, FW, 0, 1, 1, 0.01,       "星星清晰度", "0～1", "網頁 uNightClarity.x（WorldView.ts:2277）：晴 1、多雲 0.24、雨 0；× 暮光 smoothstep(太陽 −3°～−8°)。陰 0、雷雨 0、霧 0.24 是【提案】（網頁沒有這三種天氣）") \
   X(SkyNightGalaxy,  Atmos, Float, FW, 0, 1, 1, 0.01,       "銀河清晰度", "0～1", "網頁 uNightClarity.y：晴 1、多雲 0、雨 0；× 暮光 smoothstep(太陽 −12°～−18°)。陰、雷雨、霧 0 是【提案】") \
   X(SkyHazeMode,     Atmos, Enum,  0, 0, 1, 0, 1,          "takram 薄霧的做法", "", "網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。第五輪 ROG 實拍：1 讀不到雲的距離，會把海面遠處的霧蓋在雲上、在地平線切出橫線 → 預設 0；高空的淡褐線改由網頁的密度門檻（WebHazeCutoff）解決") \

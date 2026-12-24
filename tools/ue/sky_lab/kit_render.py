@@ -115,7 +115,7 @@ def _afterglow(ra, el, sel):
     return k * np.concatenate([np.array([1., .36, .07]) * (.42 * w * w * lo)[..., None] + np.array([.8, .3, .26]) * (.2 * w * hi)[..., None] + np.array([.3, .17, .26]) * (.1 * hi)[..., None], np.clip(.8 * w * lo + .45 * w * hi + .2 * hi, 0, 1)[..., None]], -1)
 
 
-def night_sky(az, el, maz, mel, sel, hour, pix, stars=1.):
+def night_sky(az, el, maz, mel, sel, hour, pix, stars=1., fine=0.):
     """AzrNight.ush 的夜空（漸層、亮星、月盤、月暈；不含銀河照片）。回傳畫面值"""
     az, el = np.radians(az), np.radians(el); d = np.stack([np.cos(el) * np.sin(az), np.sin(el), -np.cos(el) * np.cos(az)], -1); a, e = np.radians(maz), np.radians(mel); m = np.array([np.cos(e) * np.sin(a), np.sin(e), -np.cos(e) * np.cos(a)])
     ab = _ss(-.055, .11, d[..., 1])[..., None]; k = np.sqrt(np.maximum(d[..., 1], 0))[..., None]; sky = np.array([.045, .07, .115]) * (1 - k) + np.array([.021, .043, .079]) * k
@@ -124,7 +124,13 @@ def night_sky(az, el, maz, mel, sel, hour, pix, stars=1.):
     pole = np.array([0, .407, -.914]); sp = hour * np.pi / 12; st = d * np.cos(sp) + np.cross(pole, d) * np.sin(sp) + pole * (d @ pole)[..., None] * (1 - np.cos(sp))
     c = np.stack([np.arctan2(st[..., 2], st[..., 0]) / 6.2831853 + .5, np.arccos(np.clip(st[..., 1], -1, 1)) / np.pi], -1) * 164; i = np.floor(c); hx, hy = hsh(i[..., 0], i[..., 1]); ox, oy = hsh(i[..., 0] + 13, i[..., 1] + 13)
     l = np.hypot(c[..., 0] - i[..., 0] - .22 - .56 * ox, c[..., 1] - i[..., 1] - .22 - .56 * oy); r = .025 + .063 * hy * hy; aa = np.clip(pix * 164 * .16, .004, .2); sd = np.maximum(r, aa * .65)
-    s = (1 - _ss(sd * .22, sd + aa, l)) * (r * r / sd ** 2) * (.19 + .76 * hy ** 3) + .085 * (1 - _ss(sd, sd * 3.8 + aa, l)) * hy; sky = sky + stars * ab * (np.where(hx < .99, 0, s) * _ss(-3, -8, sel))[..., None] * np.array([.8, .87, 1])
+    s = (1 - _ss(sd * .22, sd + aa, l)) * (r * r / sd ** 2) * (.19 + .76 * hy ** 3) + .085 * (1 - _ss(sd, sd * 3.8 + aa, l)) * hy; sky = sky + (1 - fine) * stars * ab * (np.where(hx < .99, 0, s) * _ss(-3, -8, sel))[..., None] * np.array([.8, .87, 1])
+    if fine > 0:      # 細星星（AzrNight_StarsFine）
+        A = np.abs(st); f = np.argmax(A, -1); q = np.where((f == 0)[..., None], st[..., [1, 2]], np.where((f == 1)[..., None], st[..., [0, 2]], st[..., [0, 1]])) / np.max(A, -1)[..., None]; f = 2 * f + (np.take_along_axis(st, f[..., None], -1)[..., 0] <= 0)
+        def lay(f, g, ch):
+            c = (q * .5 + .5) * g; i = np.floor(c); X, Y = i[..., 0] + f * 61, i[..., 1] + f * 113; hx, hy = hsh(X + 7, Y + 7); ox, oy = hsh(X + 29, Y + 29); l = np.hypot(c[..., 0] - i[..., 0] - .2 - .6 * ox, c[..., 1] - i[..., 1] - .2 - .6 * oy) * 1.5708 / g
+            return np.where(hx < ch, 0, np.exp(-l * l / (2 * max(pix * .62, .00035) ** 2)) * (.1 + .9 * hy ** 7))[..., None], _ss(0, .6, hx * 131 % 1)[..., None]
+        (b0, h0), (b1, _) = lay(f, 40., .93), lay(f + 6, 90., .95); sky = sky + fine * stars * ab * _ss(-3, -8, sel) * _ss(0, .1, 1 - d @ m)[..., None] * ((np.array([1, .8, .62]) * (1 - h0) + np.array([.74, .86, 1]) * h0) * b0 + np.array([.86, .92, 1]) * b1 * .3)
     r = np.degrees(np.arccos(np.clip(d @ m, -1, 1))) / np.degrees(.0094); ma = _ss(-.018, .12, m[1]); aa = np.clip(pix / .0094, .015, .65)
     return sky + ma * (np.array([.8, .83, .9]) * ((1 - _ss(1 - aa, 1 + aa, r)) * .82 * 1.45)[..., None] + ab * np.array([.12, .19, .34]) * (np.exp(-r * .34) * .35)[..., None] * (r < 26)[..., None])
 
@@ -171,14 +177,14 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     k = 4; se = np.where(sky_, el, .05); lo = s.sky(ra[::k, ::k], np.maximum(se[::k, ::k], .05), hk, 40); B = np.stack([nd.map_coordinates(lo[..., j], np.mgrid[0:h, 0:w] / k, order=1, mode="nearest") for j in range(3)], -1)
     late = p.get("SkyNightLate", 0); N = _night_amount(sel, late) if p.get("SkyNightDome", 1) > .5 else 0.
     if _night_amount(sel) > 1e-4 and not (night and "n" in night):      # 引擎的夜空球：太陽低於約 20 度就開始蓋，天空＝混合(物理天空, 夜空, N)，再加餘暉（AzrNight.ush）。之前沒算這層，用曝光 14.5 和 FIX 補（2026-12-25 查出）。物理天空的三色倍率是對四張實拍（08、09、清澈日落、清晨粉彩）取的平均
-        pp = s.p["PostProcess"]; expo = 2. ** (pp["AutoExposureBias"] - pp["FixedEV100"]); nv = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1)); ag = _afterglow(ra, el, sel) * (1 - late)
+        pp = s.p["PostProcess"]; expo = 2. ** (pp["AutoExposureBias"] - pp["FixedEV100"]); nv = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1), p.get("SkyNightFine", 0)); ag = _afterglow(ra, el, sel) * (1 - late)
         B = (B * np.array([.86, .73, .60]) * 2. ** (pp["FixedEV100"] - A["PostManualEV"]) * (1 - N) + nv * (N / expo)) * (1 - ag[..., 3:]) + ag[..., :3] / expo
         L = L + np.array([.012, .021, .034]) * (N / expo) * (1 - T)      # CloudNightAmbient
     ang = np.hypot(ra * np.cos(np.radians(sel)), el - sel); B = B + (s.sun_trans(hk) * s.E)[None] * (900 * np.exp(-(ang / .3) ** 4) + 1.0 / (1 + (ang / .5) ** 2) ** 1.5)[..., None] * .35      # 太陽盤與泛光（粗估）
     near_d = dist if (dist > 1).all() or not (dist > 1).any() else dist[tuple(nd.distance_transform_edt(dist <= 1, return_distances=False, return_indices=True))]      # 沒有雲的點借最近的雲的距離，不然縮放時雲邊會少算空氣、冒出藍邊
     al, at = s.aerial(ra[::k, ::k], el[::k, ::k], np.maximum(near_d[::k, ::k] / 1000, .05), hk, 12); up4 = lambda v: np.stack([nd.zoom(v[..., j], k, order=1)[:h, :w] for j in range(3)], -1); al, at = up4(al), up4(at)
     if night and "n" in night:      # 夜空蓋掉物理天空；雲只有自己的光（NightAmb、月光、城市），不乘白天對出來的倍率
-        B = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1)) * NIGHT_LUM; L = O[..., 0, :3] * NIGHT_GAIN; al = 0. * al; at = 0. * at + 1
+        B = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1), p.get("SkyNightFine", 0)) * NIGHT_LUM; L = O[..., 0, :3] * NIGHT_GAIN; al = 0. * al; at = 0. * at + 1
     F = np.where(sky_[..., None], B * T + L * at + al * (1 - T), 0.)
     if cam[2] < 3000 or (~sky_).any():      # 海：把天空倒過來、加糊、乘反射率（粗估，只用來看整體顏色）
         dep = np.maximum(-el - dip, .05); yy = np.interp(np.clip(dep * 1.6 + .6, 0, el.max()).ravel(), el[::-1, w // 2], np.arange(h)[::-1]).reshape(h, w); G = np.stack([nd.gaussian_filter(np.where(sky_, F[..., j], F[..., j][sky_].mean()), (h / 40, w / 30)) for j in range(3)], -1)
