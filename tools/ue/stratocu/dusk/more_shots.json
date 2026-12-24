@@ -1,5 +1,5 @@
 {
- "note": "照導演第一、三、四批照片做的六種天空【提案】：side＝一側厚雲一側薄雲；deck_strip＝整片雲下留一條亮帶（grey＝灰紫）；day_scatter＝近散遠密；day_sheet_holes＝連片破藍洞；night＝同一片破洞雲放到滿月夜（月亮方位約 100 度、仰角 31 度），這兩張連離線都沒算過",
+ "note": "照導演第一、三、四批照片做的六種天空【提案】：side＝一側厚雲一側薄雲；deck_strip＝整片雲下留一條亮帶（grey＝灰紫）；day_scatter＝近散遠密；day_sheet_holes＝連片破藍洞；night＝滿月夜的破洞雲（Night 讓厚處沉下去、月亮旁有暖暈，月亮方位約 100 度）；between_layers＝夾在兩層雲中間",
  "shots": [
   {
    "name": "side_left",
@@ -380,7 +380,8 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 64,
+    "CloudRealKitBVary": 0.6
    },
    "vfov": 50,
    "date": [
@@ -426,7 +427,8 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 64,
+    "CloudRealKitBVary": 0.6
    },
    "vfov": 50,
    "date": [
@@ -472,7 +474,8 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 64,
+    "CloudRealKitBVary": 0.6
    },
    "vfov": 50,
    "date": [
@@ -518,7 +521,8 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 64,
+    "CloudRealKitBVary": 0.6
    },
    "vfov": 50,
    "date": [
@@ -564,7 +568,8 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 64,
+    "CloudRealKitBVary": 0.6
    },
    "vfov": 50,
    "date": [
@@ -581,7 +586,7 @@
     30000
    ],
    "yaw": 60,
-   "pitch": -20,
+   "pitch": -24,
    "time": 16.9,
    "preset": "clear",
    "cloud_time": 0,
@@ -610,7 +615,8 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 64,
+    "CloudRealKitBVary": 0.6
    },
    "vfov": 50,
    "date": [
@@ -646,7 +652,7 @@
     "CloudRealKitAOffN": 14,
     "CloudRealKitBCov": 1,
     "CloudRealKitBBaseM": 2400,
-    "CloudRealKitBThickM": 680,
+    "CloudRealKitBThickM": 640,
     "CloudRealKitCAmt": 0,
     "CloudRealKitShade": 3.0,
     "CloudRealKitDens": 0.022,
@@ -656,9 +662,13 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 40,
+    "CloudRealKitBVary": 0.6,
+    "CloudRealKitBOffE": 12,
+    "CloudRealKitBOffN": -20,
+    "CloudRealKitNight": 1.2
    },
-   "vfov": 50,
+   "vfov": 40,
    "date": [
     2026,
     4,
@@ -672,7 +682,7 @@
     32808,
     400
    ],
-   "yaw": 60,
+   "yaw": 330,
    "pitch": 14,
    "time": 21.0,
    "preset": "clear",
@@ -690,9 +700,9 @@
     "CloudRealKitADir": 294.9,
     "CloudRealKitAOffE": 30,
     "CloudRealKitAOffN": 14,
-    "CloudRealKitBCov": 1,
+    "CloudRealKitBCov": 0.97,
     "CloudRealKitBBaseM": 2400,
-    "CloudRealKitBThickM": 680,
+    "CloudRealKitBThickM": 800,
     "CloudRealKitCAmt": 0,
     "CloudRealKitShade": 3.0,
     "CloudRealKitDens": 0.022,
@@ -702,13 +712,69 @@
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
-    "CloudRealKitBKm": 64
+    "CloudRealKitBKm": 64,
+    "CloudRealKitBVary": 0.6,
+    "CloudRealKitNight": 1.2
    },
    "vfov": 50,
    "date": [
     2026,
     4,
     2
+   ]
+  },
+  {
+   "name": "between_layers",
+   "pos_ft": [
+    -98425,
+    32808,
+    8500
+   ],
+   "yaw": 255,
+   "pitch": 2,
+   "time": 15.6,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 1,
+    "CloudRealKitBBaseM": 4200,
+    "CloudRealKitBThickM": 880,
+    "CloudRealKitCAmt": 0,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 0.35,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitDayTone": 0,
+    "CloudRealKitDayVeil": 0,
+    "CloudRealKitBDir": 60,
+    "CloudRealKitBKm": 64,
+    "CloudRealKitUCov": 1,
+    "CloudRealKitUBaseM": 700,
+    "CloudRealKitUThickM": 2400,
+    "CloudRealKitUKm": 70,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitBVary": 0.6
+   },
+   "vfov": 60,
+   "date": [
+    2026,
+    3,
+    20
    ]
   }
  ]
