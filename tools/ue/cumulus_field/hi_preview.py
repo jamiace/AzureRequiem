@@ -82,7 +82,12 @@ def top(R, Rs, A, As, P, x, y, dist):
     """回傳（雲頂 m, 雲底 m, 厚 m, 團 0～1, 0～1 起伏）；沒雲時厚＝0"""
     u, v = uv(x, y, P[4], P[5], P[6], P[7]); lod = np.log2(max(dist * .0009 / 15.6, 1e-3)) + np.log2(64 / P[4]); new = P[8] > 0
     if P[0] > 0:
-        l = max(lod, 0.0); t = tx(A, As, u, v, l) - (1 - P[1])
+        gs = P[4] >= 130      # 一格圖鋪 130 km 以上＝「緩起伏雲海」：順走向拉長 3 倍、只留大起伏
+        if gs: v *= 3.
+        l = max(lod + (1.6 if gs else 0.), P[20] if P[4] < 30 else (4.5 if gs else 0.)); t = tx(A, As, u, v, l) - (1 - P[1])
+        if gs and t > 0: t = .2 * min(t * 12, 1.) + .6 * t / (t + .35)      # 高的壓低、低的墊高：沒有主角雲，也幾乎沒有洞
+        if P[4] < 30:      # 一格圖鋪不到 30 km＝「海平線小積雲」：另看一張 5.3 倍寬的大塊，決定哪裡成群、哪裡留空，也讓小圖看不出重複
+            u4, v4 = uv(x, y, P[4] * 5.3, P[5] + 31, P[6], P[7]); t -= .55 * (1 - ss(.10, .40, tx(A, As, u4, v4, max(lod - 2.4, 4.))))
         if t <= 0: return 0.0, 0.0, 0.0, 0.0, 0.0
         h = t ** .85 + .12 * (1 - np.exp(-25 * t)) * np.exp(-8 * t); T = P[3] * h; zb = P[2] + (.12 * P[3] if P[16] <= 0 else 130.) * np.exp(-t * 20) - .08 * T * (1 if P[16] <= 0 else .4)
         if new: return zb + T, zb, T, 1.0, cavity(A, As, u, v, lod)
@@ -111,6 +116,9 @@ def top(R, Rs, A, As, P, x, y, dist):
 
 @njit(fastmath=True)
 def ext(R, Rs, A, As, Sh, P, x, y, z, dist, fine):
+    if P[0] > 0 and P[4] < 30:      # 雲塔順風斜、往外鼓：越高的地方，看圖的位置偏越多（起伏圖自己做不出外懸）
+        hz = max(z - P[2] - 150, 0.); px = x; py = y; ld = P[17] * hz; wa = P[18] * min(hz / 900, 1.); q = 1 / 5200.
+        x = px - ld * np.sin(P[19]) + wa * (s3(Sh, px * q, py * q, z * q, 0) - .5) * 4; y = py - ld * np.cos(P[19]) + wa * (s3(Sh, px * q + .37, py * q + .61, z * q + .2, 0) - .5) * 4
     zt, zb, T, rise, wv = top(R, Rs, A, As, P, x, y, dist)
     if T <= 0: return 0.0, 0.0, 0.0, 99999.0, .5
     if z > zt: return 0.0, T, 1.0, z - zt, .5
@@ -119,14 +127,16 @@ def ext(R, Rs, A, As, Sh, P, x, y, z, dist, fine):
     if U or new:
         a = top(R, Rs, A, As, P, x + w, y, dist); b = top(R, Rs, A, As, P, x, y + w, dist); gx = (a[2] - T) / w; gy = (b[2] - T) / w
         e = min(e, (zt - z) / np.sqrt(1 + gx * gx + gy * gy))
-    sc = .55 if U else 1.0; qz = z * (1.15 if U else 1.5); amp = min(1., T / 420); s = e
+    sc = .55 if U else 1.0; qz = z * (1.15 if U else 1.5); gs = U and P[4] >= 130; amp = min(1., T / 420); s = e
     if new:
         # 提案：形狀全由分布圖決定；3D 雜訊只在邊緣咬一點，三種大小、強弱隨大塊變
-        k = .35 + .9 * ss(.3, .7, s3(Sh, x / 9100, y / 9100, qz / 9100, 1)); p = 1 / 2300.; n1 = s3(Sh, (.8 * x + .6 * y) * p, (-.6 * x + .8 * y) * p, qz * p, 1); p = 1 / 1300.; n2 = s3(Sh, (.6 * x - .8 * y) * p, (.8 * x + .6 * y) * p, qz * p, 2) if fine else .45
-        tl = P[16] * ss(1200., 3200., T)      # 堆得高的團：泡泡挖深一點，側面才有一團疊一團
+        k = .35 + .9 * ss(.3, .7, s3(Sh, x / 9100, y / 9100, qz / 9100, 1)); p = 1 / 2300.; n1 = .5 + .5 * (s3(Sh, x / 9000, y / 3400, qz / 2600, 0) - .5) * 3 if gs else s3(Sh, (.8 * x + .6 * y) * p, (-.6 * x + .8 * y) * p, qz * p, 1); p = 1 / 1300.; n2 = s3(Sh, (.6 * x - .8 * y) * p, (.8 * x + .6 * y) * p, qz * p, 2) if fine else .45
+        if gs: n2 *= .4
+        tl = (P[16] * ss(1200., 3200., T) if P[4] >= 30 else 1.44 * ss(300., 1100., T))      # 堆得高的團：泡泡挖深一點，側面才有一團疊一團
         s = e - amp * k * (P[11] * n1 * (1 + 1.5 * tl) + P[12] * n2 * (1 + .6 * tl)) * max(0., 1 - e / (420. + 400 * tl))
         nr = s3(Sh, x / 5200, y / 5200, qz / 5200, 0); wd = 25 + 110 * ss(.3, .75, nr)
-        nk = P[15] * (1 - ss(4000., 13000., dist))
+        nk = P[15] * (1 - ss(4000., 13000., dist)) * (.35 if gs else 1.)
+        if gs: wd *= 2.2
         if fine and nk > 0 and s < 200:      # 貼近才有：花椰菜約 85、42、21 m 三級，泡泡朝外、深度跟著大小走；凹的地方和幾公里寬的「平順區」收掉，改成拉長的薄絮
             g0 = ss(.35, .62, nr) * (1 - .75 * ss(.5, .85, wv)) * (.2 + .8 * ss(.10, .55, np.sqrt(gx * gx + gy * gy))); wx = 40 * (n2 - .5); p = 1 / 340.; X = (.8 * x + .6 * y + wx) * p; Y = (-.6 * x + .8 * y - wx) * p; Z = (z * 1.05 + wx) * p
             c1 = s3(Sh, X, Y, Z, 1); c2 = s3(Sh, X, Y, Z, 2); c3 = s3(Sh, X, Y, Z, 3); k2 = 1 - ss(1800., 6000., dist); k3 = 1 - ss(500., 1800., dist)
@@ -173,12 +183,12 @@ def march(R, Rs, A, As, Sh, P, cam, F, Ri, Up, w, h, f, S, zmax, zmin):
     return out
 
 
-def render(maps, scene, new=False, size=(640, 360), Sh=None, domekm=66., dome=2000., n1=150., n2=90., lv0=.10, lv1=.17, near=1., tall=0., cam=None, yaw=None, pitch=None, kit=None):
+def render(maps, scene, new=False, size=(640, 360), Sh=None, domekm=66., dome=2000., n1=150., n2=90., lv0=.10, lv1=.17, near=1., tall=.6, lean=.15, warp=0., ldir=70., clod=3.4, cam=None, yaw=None, pitch=None, kit=None):
     C = dict(SC[scene]); K = dict(C['k'], **(kit or {})); r = np.radians; w, h = size
     if cam: C['cam'] = cam
     if yaw is not None: C['yaw'] = yaw
     if pitch is not None: C['pitch'] = pitch
-    P = np.array(([1, K['UCov'], K['UBase'], K['UThick'], K['UKm'], K['UDir'], K['UOffE'], K['UOffN']] if K['U'] else [0, K['ACov'], K['ABase'], K['AThick'], K['AKm'], K['ADir'], K['AOffE'], K['AOffN']]) + [float(new), domekm, dome, n1, n2, lv0, lv1, near, tall], np.float64)
+    P = np.array(([1, K['UCov'], K['UBase'], K['UThick'], K['UKm'], K['UDir'], K['UOffE'], K['UOffN']] if K['U'] else [0, K['ACov'], K['ABase'], K['AThick'], K['AKm'], K['ADir'], K['AOffE'], K['AOffN']]) + [float(new), domekm, dome, n1, n2, lv0, lv1, near, tall, lean, warp, np.radians(ldir), clod], np.float64)
     ya, pi = r(C['yaw']), r(C['pitch']); F = np.array([np.sin(ya) * np.cos(pi), np.cos(ya) * np.cos(pi), np.sin(pi)]); Ri = np.array([np.cos(ya), -np.sin(ya), 0.]); Up = np.cross(Ri, F); f = h / 2 / np.tan(r(C['vfov'] / 2))
     az, el = r(C['sun'][0]), r(C['sun'][1]); S = np.array([np.sin(az) * np.cos(el), np.cos(az) * np.cos(el), np.sin(el)]); zm = P[2] + P[3] * 1.1 + (0 if K['U'] else max(1700, dome)); Sh = textures() if Sh is None else Sh
     o = march(*maps[0], *maps[1], Sh, P, np.array(C['cam']), F, Ri, Up, w, h, f, S, float(zm), float(P[2] - .5 * P[3]))
