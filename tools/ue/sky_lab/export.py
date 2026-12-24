@@ -15,7 +15,7 @@ REFDIR = "/mnt/project-files/ue_cloud_refs/導演_1224/"
 SUNX = {"09": .2, "08": .5, "10": .5, "04": -.05, "05": -.5, "07": -1.2, "18": 1.6, "11": .5, "12": -.2}
 PICK = json.load(open(os.path.join(os.path.dirname(__file__), "pick.json")))
 FAM = {"A": "乾淨空氣", "B": "空氣加水氣塵埃", "C": "改瑞利與臭氧", "D": "空氣真實＋後製調色", "E": "綜合"}
-LABEL = dict(zen="天頂", up="上段", mid="中段", low="低處", hor="海平線", sun="太陽旁", anti="背太陽", edge="雲亮邊", lit="雲受光面", shade="雲暗面", sea="海（中距離）", sea_near="海（近處）")
+LABEL = dict(zen="天頂", up="上段", mid="中段", low="低處", hor="海平線", sun="太陽旁", anti="背太陽", top="太陽上方", edge="雲亮邊", lit="雲受光面", shade="雲暗面", sea="海（中距離）", sea_near="海（近處）")
 
 
 def font(n):
@@ -54,6 +54,16 @@ def mix(a, b, t):
     if isinstance(a, list):
         return [mix(x, y, t) for x, y in zip(a, b)]
     return a + (b - a) * t
+
+
+def blend(a, b, t):
+    """過渡用：mix 之外，中途把亮部飽和度多收一點（中點 ×0.65），不然兩種日落之間太陽旁會冒出死黃"""
+    p = mix(a, b, t)
+    if min(a["SunElevationDeg"], b["SunElevationDeg"]) < 6 and max(a["SunElevationDeg"], b["SunElevationDeg"]) < 20:
+        k = 1 - 0.35 * np.sin(np.pi * t)
+        p["PostProcess"]["ColorSaturationHighlights"] *= k
+        p["PostProcess"]["ExpandGamut"] *= k
+    return p
 
 
 def main(src, out):
@@ -112,7 +122,7 @@ def transitions(full, out, chains):
         labs, tiles = [], []
         h = max(SKIES[a].get("h", .3), SKIES[b].get("h", .3)) if SKIES[a].get("h") == SKIES[b].get("h") else 0.3
         for t in np.linspace(0, 1, 9):
-            s = Sky(mix(full[a], full[b], t)); im = panel(s, 200, 130, sun_x=0.3, h=h, k=2, disk=False); tiles.append(im)
+            s = Sky(blend(full[a], full[b], t)); im = panel(s, 200, 130, sun_x=0.3, h=h, k=2, disk=False); tiles.append(im)
             o = fit.colours(s, {**SKIES[a], "h": h}); labs.append([fit.oklab(o[k]) for k in ("zen", "up", "mid", "low", "hor", "anti", "lit", "shade", "sea")])
         labs = np.array(labs); step = np.linalg.norm(np.diff(labs, axis=0), axis=-1)
         tot = np.linalg.norm(labs[-1] - labs[0], axis=-1)
@@ -136,3 +146,11 @@ CHAINS = [("dawn_mist", "day_05_stratocumulus"), ("day_05_stratocumulus", "day_0
 if __name__ == "__main__":
     full = main(sys.argv[1], sys.argv[2])
     transitions(full, sys.argv[2], CHAINS)
+    # 總覽：每種天空一格
+    f = font(20); ks = list(full); W, H = 460, 290
+    c = Image.new("RGB", (W * 4, H * ((len(ks) + 3) // 4)), (24, 24, 26)); dr = ImageDraw.Draw(c)
+    for i, k in enumerate(ks):
+        x, y = i % 4 * W, i // 4 * H; ref = SKIES[k]["ref"]
+        c.paste(panel(Sky(full[k]), W - 8, 254, sun_x=SUNX.get(ref, .35), h=SKIES[k].get("h", .3), k=2), (x, y))
+        dr.text((x + 6, y + 258), SKIES[k]["name"] + (f"（參考圖 {ref}）" if ref else "（提案）"), font=f, fill="white")
+    c.save(sys.argv[2] + "/00_總覽.jpg", quality=92)
