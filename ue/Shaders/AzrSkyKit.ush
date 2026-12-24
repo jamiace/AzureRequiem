@@ -302,7 +302,7 @@ float AzrKit_Belly(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, Text
 		float3 qa = float3(AzrM2(0.8, 0.6, -0.6, 0.8, q.xy), q.z) / (1300.0 * sc), so = float3(AzrM2(0.8, 0.6, -0.6, 0.8, sd), 0.0) * 0.085; float l = max(0.0, log2(distM / 9000.0 + 1e-3));
 		float4 a = Shape.SampleLevel(SS, qa, l), b = Shape.SampleLevel(SS, qa + so, l);
 		slope += fk * (1.0 - 0.65 * AzrKit_Sheet(K)) * (0.15 * (b.g - a.g) + 0.11 * (b.b - a.b));
-		if (!mid) crk = K.Wide * fk * clamp(2.2 * (0.50 - a.g) + 1.3 * (0.48 - a.b) + 3.0 * (b.g - a.g), -0.75, 0.6);
+		if (!mid) crk = K.Wide * fk * lerp(0.25, 1.15, smoothstep(0.30, 0.62, ng)) * clamp(1.7 * (0.50 - a.g) + 1.8 * (0.48 - a.b) + 1.0 * (0.48 - a.a) + 2.2 * (b.g - a.g) + 1.6 * (b.b - a.b), -0.75, 0.6);      // 有的地方碎、有的地方平，不會一格格一樣大
 	}
 	float open = 1.0 - 0.75 * smoothstep(0.25, 0.80, (0.45 * b2.y + 0.55 * b3.y) / th), block = smoothstep(0.02, 0.30, (b0.x - min(b2.x, b3.x)) / th);
 	float sf = max(AzrKit_Sheet(K), 0.75 * smoothstep(7000.0, 22000.0, distM));      // 遠處的雲腹：受光慢慢轉，不是發亮的緞布皺褶【提案】有大片薄雲的日落：受光面到背光面慢慢轉過去，不是揉皺的錫箔紙（r19）【提案】
