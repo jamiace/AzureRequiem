@@ -220,21 +220,30 @@ float2 AzrKit_Shaft(AzrKit K, Texture2D Map, SamplerState S, float2 cam, float u
 	//      // 緊貼太陽的地方收掉，不然細光線會交叉
 }
 // ---- 日落的加料（Fan、Split、Beam；強度 0＝和原本完全相同，2026-12-25）----
-// 太陽往上展開的淡光：沿「太陽→這個方向」離太陽 4～13 度取 4 點，看低雲（A）開不開。只看世界位置和方向，太陽在畫面外、轉頭都成立【提案】
-float AzrKit_Fan(AzrKit K, Texture2D Map, SamplerState S, float2 cam, float up, float3 d, float3 sun)
+// 日落 08 的濃橘：太陽周圍一大片薄霧幕，擋掉後面的藍天、自己被照成橘色；外緣照低雲的開口長短不一，看起來是往上放射的光。只看世界位置和方向，太陽在畫面外、轉頭都成立【提案】
+// 回傳 rgb＝霧幕的顏色（乘 lum）、a＝遮住多少天空
+float4 AzrKit_Fan(AzrKit K, Texture2D Map, SamplerState S, float2 cam, float up, float3 d, float3 sun)
 {
-	float c = dot(d, sun), an = degrees(acos(clamp(c, -1.0, 1.0)));
-	if (an < 7.0 || an > 45.0 || d.z < 0.10) return 0.0;
-	static const float A[4] = {4.0, 6.5, 9.5, 13.0}, W[4] = {1.0, 0.8, 0.7, 0.6};
-	float3 t = normalize(d - sun * c + float3(0.0, 0.0, 1e-5)); float v = 0.0, th = 1.02 - K.ACov;
-	for (int i = 0; i < 4; i++)
+	float c = dot(d, sun), el = degrees(asin(clamp(d.z, -1.0, 1.0))), se = degrees(asin(clamp(sun.z, -1.0, 1.0)));
+	float hz = degrees(acos(clamp(dot(normalize(d.xy + 1e-5), normalize(sun.xy + 1e-5)), -1.0, 1.0))), an = length(float2(hz * 0.52, el - se));      // 橢圓：左右鋪得比上下遠
+	if (an > 48.0) return float4(0.0, 0.0, 0.0, 0.0);
+	float v = 0.5;
+	if (an > 9.0)
 	{
-		float sa, ca; sincos(radians(A[i]), sa, ca); float3 q = sun * ca + t * sa; float dist = up / max(q.z, 0.05);
-		float l = clamp(log2(dist * sa * 0.30 * (i % 2 == 1 ? 1.7 : 0.75) * 4096.0 / (K.AKm * 1000.0)), 3.0, 8.0);      // 取樣寬度＝固定夾角，左右、遠近一樣柔；粗細交錯，寬窄不一
-		v += W[i] * (1.0 - smoothstep(th - 0.25, th + 0.25, Map.SampleLevel(S, AzrKit_Uv(cam + q.xy * dist, K.AKm, K.ADir, K.AOffE, K.AOffN), l).r));
+		static const float A[4] = {4.0, 6.5, 9.5, 13.0}, W[4] = {1.0, 0.8, 0.7, 0.6};
+		float3 t = normalize(d - sun * c + float3(0.0, 0.0, 1e-5)); float th = 1.02 - K.ACov; v = 0.0;
+		for (int i = 0; i < 4; i++)
+		{
+			float sa, ca; sincos(radians(A[i]), sa, ca); float3 q = sun * ca + t * sa; float dist = up / max(q.z, 0.05);
+			float l = clamp(log2(dist * sa * 0.12 * (i % 2 == 1 ? 1.7 : 0.75) * 4096.0 / (K.AKm * 1000.0)), 3.0, 8.0);      // 取樣寬度＝固定夾角；粗細交錯，寬窄不一
+			v += W[i] * (1.0 - smoothstep(th - 0.25, th + 0.25, Map.SampleLevel(S, AzrKit_Uv(cam + q.xy * dist, K.AKm, K.ADir, K.AOffE, K.AOffN), l).r));
+		}
+		v = lerp(0.5, v / 3.1, smoothstep(9.0, 18.0, an) * smoothstep(0.10, 0.24, d.z));
 	}
-	v /= 3.1; float reach = 20.0 + 16.0 * v;      // 亮的伸得遠、被擋的收得早：外緣自然不齊
-	return (0.45 + 0.55 * v) * smoothstep(7.0, 15.0, an) * (1.0 - smoothstep(reach * 0.55, reach * 1.25, an)) * smoothstep(0.10, 0.24, d.z);
+	float reach = 24.0 + 18.0 * v, k = 1.0 - smoothstep(reach * 0.35, reach, an);
+	float n = Map.SampleLevel(S, AzrKit_Uv(cam + d.xy * (up * 1.8 / max(d.z, 0.05)), K.BKm * 1.4, K.BDir, K.BOffE, K.BOffN), 5.5).r - 0.5, near = exp(-an / 10.0);      // 幾公里寬的深淺，橘色才不會一整片平
+	float3 col = lerp(float3(4.4, 0.62, 0.12), float3(4.5, 1.22, 0.03), smoothstep(3.0, 15.0, el)) * (1.0 + 0.5 * n) + near * float3(3.6, 1.7, 0.10); col = lerp(col, float3(3.4, 1.9, 1.4), smoothstep(0.45, 1.0, an / reach));      // 貼海橘紅、中間濃橘、近太陽金、外緣淡桃
+	return float4(col / (2.0 * AZR_PI), 0.86 * k * (1.0 + 0.5 * n) * smoothstep(0.03, 0.14, d.z));
 }
 // 大塊明暗分區：地平線外看不見的雲塔擋住低太陽，影子是一條條平行太陽方位的帶子落在雲底；從下面看，分界就從太陽往斜上方張開。
 // 回傳 x＝影子裡（0～1）、y＝照得到而且不遠（0～1，補光用）、z＝投到雲底的水平距離（km）。不查貼圖【提案】
@@ -296,11 +305,12 @@ AzrCloudUEOut AzrKit_Air(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm, flo
 		// 沒有大片薄雲的日落（08、09）：扇形淡光、寬斜光在藍天裡也要看得到，不然光只畫在雲上【提案】
 		float g = smoothstep(200.0, 800.0, up) * smoothstep(-0.03, 0.02, SunDir.z) * (1.0 - smoothstep(0.10, 0.20, SunDir.z)); if (g <= 0.01) return O;
 		float2 en = AzrCloud_WorldM(CamCm).xy; float3 c = float3(0.0, 0.0, 0.0), bm;
-		if (K.Fan > 0.0) c += float3(1.0, 0.60, 0.34) * (0.27 * K.Fan * g * AzrKit_Fan(K, Map, MS, en - wind, up, dv, normalize(float3(SunDir.yx, max(SunDir.z, 0.0)))));
 		if (K.Beam > 0.0) c += AzrKit_Beam(K.Beam * smoothstep(200.0, 800.0, up), K.BeamOff, en - wind, CamCm.z * 0.01, dv, SunDir.yxz, bm) * (K.Lit * (1.0 - AzrKit_SplitMask(K, en, up, dv, SunDir.yxz).x));
-		float tau = 0.03 * smoothstep(0.0, 0.03, c.x); if (tau <= 1e-4) return O;      // 光淡到沒有時空氣也跟著沒有，邊界才不會有一條線
+		float tau = 0.03 * smoothstep(0.0, 0.03, c.x); if (tau > 1e-4) c /= tau;      // 光淡到沒有時空氣也跟著沒有，邊界才不會有一條線
+		if (K.Fan > 0.0) { float4 fv = AzrKit_Fan(K, Map, MS, en - wind, up, dv, normalize(float3(SunDir.yx, max(SunDir.z, 0.0)))); float tf = -log(1.0 - min(fv.a * K.Fan * g * (1.0 - smoothstep(0.045, 0.10, SunDir.z)) * (1.0 - smoothstep(0.60, 0.95, (K.BBaseM - CamCm.z * 0.01) / (max(dv.z, 1e-3) * P.TraceMaxKm * 1000.0))), 0.95)); c = (c * tau + fv.rgb * K.Lit * tf) / max(tau + tf, 1e-6); tau += tf; }
+		if (tau <= 1e-4) return O;
 		O.Extinction = tau * dv.z / max(K.BThickM, 100.0);
-		O.Emissive = dot(AzrCloud_SkyERow(P, m.z), float3(0.2126, 0.7152, 0.0722)) * c / tau * (O.Extinction * AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction));
+		O.Emissive = dot(AzrCloud_SkyERow(P, m.z), float3(0.2126, 0.7152, 0.0722)) * c * (O.Extinction * AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction));
 		if (P.AerialExtra > 0.5) O.Emissive *= AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra).T;
 		return O;
 	}
@@ -420,6 +430,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		}
 		float farS = id == 1 ? AzrKit_Sheet(K) * (1.0 - smoothstep(K.ABaseM - 500.0, K.ABaseM + 300.0, CamCm.z * 0.01)) * smoothstep(9000.0, 26000.0, distM) : 0.0;      // 遠處連片雲：雲底大塊起伏、往下慢慢變淡，彼此融在一起，不是一片片紙（r19）【提案】
 		if (farS > 0.0) s += farS * min(T, 500.0) * (0.9 * (Shape.SampleLevel(SS, float3(q.xy, q.z * 0.5) / 14000.0, 0.0).g - 0.5) + 0.75 * (Shape.SampleLevel(SS, float3(AzrM2(0.8, 0.6, -0.6, 0.8, q.xy), q.z) / 3000.0, max(0.0, log2(distM / 30000.0 + 1e-3))).b - 0.5) + 0.14) * smoothstep(0.0, 160.0, e);
+		if (s <= 0.0 && id == 2 && K.Fan > 0.0 && K.ACov > 0.0 && CamCm.z * 0.01 < K.ABaseM && m.z > K.BBaseM && m.z < K.BBaseM + K.BThickM) return AzrKit_Air(P, K, m, RelCm, CamCm, wind, Map, MS, SunDir, bShadow);      // 雲邊被扯掉的地方也要有霧幕，不然每朵雲外面一圈藍邊
 		if (s <= 0.0) return O;
 		float d0 = saturate(s / (lerp(10.0, 105.0, smoothstep(0.30, 0.75, n.r)) * sc * (1.0 - 0.5 * crisp) * (1.0 - 0.65 * nearK - 0.5 * midK) * (id == 1 ? 1.0 + 1.6 * AzrKit_Sheet(K) : 1.0) + distM * 0.0012));
 		if (id == 1 && !bShadow) d0 = lerp(d0, saturate(s / (130.0 + min(distM, 40000.0) * 0.004)), 0.75 * AzrKit_B10(K));      //b10 雲邊慢慢變薄，兩片雲疊在一起才不是一道硬摺線【提案】
@@ -473,12 +484,12 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		if (K.Rim > 0.0)
 		{
 			// 日落 08：厚的地方是藍紫剪影，只有薄的地方留金邊；近太陽的暗面透一點暖。飛到這層雲上面就收掉，雲頂照舊【提案】
-			rimK = K.Rim * low * (1.0 - smoothstep(-600.0, 300.0, CamCm.z * 0.01 - (id == 2 ? K.BBaseM : K.ABaseM))); rimE = lerp(0.12, 1.0, 1.0 - smoothstep(0.12, 0.42, T / max(id == 2 ? K.BThickM : K.AThickM, 1.0)));      // rimE＝亮面留多少
+			rimK = K.Rim * low * (1.0 - smoothstep(-600.0, 300.0, CamCm.z * 0.01 - (id == 2 ? K.BBaseM : K.ABaseM))); rimE = lerp(0.12, 1.0, 1.0 - smoothstep(0.18, 0.55, T / max(id == 2 ? K.BThickM : K.AThickM, 1.0)));      // rimE＝亮面留多少
 			float nr = exp(-degrees(acos(clamp(dot(normalize(RelCm), SunDir), -1.0, 1.0))) / 18.0), ff = f * f * f * f;
-			float3 dark = float3(0.60, 0.72, 1.25) + 0.45 * nr * float3(1.0, 0.42, 0.06);
+			float3 dark = float3(0.34, 0.27, 0.56) + 0.45 * nr * float3(1.0, 0.30, 0.02);
 			amb *= lerp(float3(1.0, 1.0, 1.0), dark / float3(0.62, 0.66, 1.35) * (1.0 + 0.35 * saturate(bl) * (1.0 - rimE)), rimK);
 			bl *= lerp(1.0, rimE, rimK);
-			float3 e1 = 0.85 * lerp(float3(15.5, 4.9, 2.9), float3(29.0, 10.0, 1.6), ff), e0 = lerp(rimFar, rimNear, f * f);
+			float3 e1 = lerp(float3(13.0, 4.4, 1.6), float3(24.0, 9.5, 0.9), ff), e0 = lerp(rimFar, rimNear, f * f);
 			rimFar = rimNear = lerp(e0, e1, rimK);
 		}
 		float3 sunC = lum * lerp(rimFar, rimNear, f * f) * lerp(float3(1.0, 0.55, 0.60), float3(1.0, 1.0, 1.0), smoothstep(-0.03, 0.04, SunDir.z)) * (K.Lit * lerp(0.6, 1.0, f) / (2.0 * AZR_PI));
@@ -509,7 +520,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	O.AlbedoRGB *= K.Lit * (id == 3 ? 1.0 : lerp(1.0, lerp(1.0, 0.30, smoothstep(0.42, 0.62, gap)), low));      // 日落的金邊有的地方亮、有的地方幾乎沒有，不是整圈描邊
-	if (rimK > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.88, 0.89, 0.67), float3(0.80, 0.83, 0.52), f * f) * lerp(0.35, 1.0, rimE), rimK);
+	if (rimK > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.88, 0.80, 0.50), float3(0.85, 0.75, 0.35), f * f) * lerp(0.30, 1.0, rimE), rimK);
 	if (spl.x + spl.y > 0.0) O.AlbedoRGB *= (1.0 - 0.96 * spl.x) * (1.0 + float3(0.70, 0.60, 0.15) * spl.y);
 	O.AlbedoRGB *= bmul;
 	if (id == 1) O.AlbedoRGB *= lerp(1.0, 0.28, low * AzrKit_Sheet(K) * smoothstep(9000.0, 26000.0, distM) * (1.0 - smoothstep(120.0, 480.0, T)));      // 遠處薄邊不要整圈描亮，雲帶才融得起來（r19）【提案】
