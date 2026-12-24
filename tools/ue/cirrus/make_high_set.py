@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """一組高空雲（12-24，導演：「高空也要有雲，才會有那個豐富與複雜感」）。四種各一張，合成 T_AzrHigh 的四個通道；
   格式同卷雲分布圖：4096×4096、64 km、四邊無縫、欄＝順風、值＝從正下方往上看的不透明度、空白是真的 0。
-  R 羽毛卷雲：少數幾片，一根彎彎的主軸往旁邊長出細羽，外加幾條很長的亮絲（參考 10 左上、13）
+  R 羽毛卷雲：少數幾片，一根彎彎的主軸往旁邊長出細羽，外加幾條淡淡的長絲（參考 10 左上、13）
   G 薄幕：大片淡淡的白紗，只有寬而軟的濃淡，太陽和藍天透得過來（參考 01、14）
-  B 細波紋：高空的小波紋，一排排、會分叉、一片濃一片散（魚鱗天）
+  B 細波紋：高空的小波紋，一小片一小片的魚鱗，大小不一、邊緣散掉
   A 濃片長帶：厚白的大片往下游拉開，邊緣撕成寬絲，片和片之間留大塊藍天（參考 18、02）
   用法：python make_high_set.py <輸出資料夾> [--n 4096] [--seed 5] [--only R,G,B,A]
   四個通道都在時一併寫出 T_AzrHigh.png（16 位元 RGBA，可直接匯入；要開 mip、線性、不壓成 sRGB）。數值全部【提案】"""
@@ -62,13 +62,14 @@ def band(n, seed, lam, dl, ang, da):
 
 
 def ripples(n, s):
-    """細波紋"""
-    a = band(n, s, .55, .28, .55, .24); b = band(n, s + 1, .85, .28, .20, .28); q = ss(-.4, .4, spec(n, s + 2, 4, 24, 2.2)); R = a * q + b * (1 - q)
-    c = band(n, s + 3, .48, .35, .45 + np.pi / 2, .6)      # 橫向再切一刀，才會一粒粒連成排
-    k = n / 2048.; g = spec(n, s + 4, .10, .9, 1.4); w = .30 + .55 * ss(-.6, 1.2, spec(n, s + 10, 1.5, 9, 2.)); x = w * R + .50 * c + .45 * g
-    M = stir(unit(.9 * spec(n, s + 5, 4, 40, 2.4, 1.4) + .5 * spec(n, s + 6, .9, 7, 2.0, 1.3)), n, s + 7, .7, 4, 24, 30.); env = ss(-.2, 1.5, M + .22 * spec(n, s + 11, .3, 3, 1.8)); den = ss(.4, 2.0, M)
-    x = x + 1.0 * den - .15; t = env * (.17 * .6 * sp(x / .6) + .035) * np.exp(.22 * spec(n, s + 8, 1, 8, 2.))
-    X, Y = backmap(*[(a * k).astype(np.float32) for a in flow(n, s + 9, .35, 3., 16, 2.6)], 30., 24); return out(samp(t.astype(np.float32), X, Y), .7)
+    """細波紋：一小片一小片的魚鱗，大小不一，邊緣漸漸散掉；只有少數幾片裡面看得出排成波"""
+    k = n / 2048.; z = spec(n, s + 12, 2.5, 14, 2.2); X, Y = backmap(*[(a * k).astype(np.float32) for a in flow(n, s + 9, .55, 1.2, 9, 2.2)], 30., 24); w3 = [ss(-1.1, -.3, -z), 0, ss(-1.1, -.3, z - .3)]; w3[1] = np.maximum(1 - w3[0] - w3[2], 0); q = sum(w3) + 1e-6
+    # 魚鱗：沒有固定方向，三種大小在不同的地方出現；波：只留一點點，走向也散開
+    G = sum(w * samp(band(n, s + 20 + i, l, .42, .5, 3.), X, Y) for i, (w, l) in enumerate(zip(w3, (.42, .70, 1.15)))) / q
+    R = samp(band(n, s, .62, .34, .55, .42) * ss(-.2, .5, z) + band(n, s + 1, .95, .34, .10, .45) * ss(.2, -.5, z), X, Y); w = .75 * ss(.4, 1.6, spec(n, s + 10, 1.5, 9, 2.))
+    x = (1 - .5 * w) * G + w * R + .40 * spec(n, s + 4, .10, .9, 1.4)
+    big = spec(n, s + 5, 5, 45, 2.4, 1.3); M = stir(unit(.55 * big + .75 * spec(n, s + 6, 1.0, 6.5, 1.8, 1.5) + .30 * spec(n, s + 11, .25, 2, 1.7)), n, s + 7, .7, 3, 20, 30.)      # 很多小片，聚成幾群
+    env = ss(.25, 1.9, M) ** 1.2; t = env * (.24 * .5 * sp((x + 1.1 * ss(.8, 2.4, M) - .35) / .5) + .02) * np.exp(.35 * spec(n, s + 8, .8, 7, 2.)); return out(t.astype(np.float32), .7)
 
 
 def feathers(n, s, num=30):
@@ -84,10 +85,12 @@ def feathers(n, s, num=30):
         I += .55 * nd.gaussian_filter(I, .05 * S * px) + .5 * nd.gaussian_filter(I, .16 * S * px); I *= amp / np.percentile(I[I > I.max() * .03], 97)
         y = (np.arange(m) - m // 2 + int(q[1] * px)) % n; x = (np.arange(m) - m // 2 + int(q[0] * px)) % n; O[np.ix_(y, x)] = np.maximum(O[np.ix_(y, x)], I) + .3 * np.minimum(O[np.ix_(y, x)], I)
     k = n / 2048.; O = stir(O, n, s + 2, .6, .6, 5, 12.); O = stir(O, n, s + 3, .16, .15, .7, 7.)
-    # 幾條很長的亮絲：源頭很少，每條濃淡、長短都不同
-    W = wind(n, s + 5, .32, .16, 2.5, 18); src = np.maximum(spec(n, s + 7, .08, 2.5, 1.5) - 2.2, 0) * ss(.3, 2.0, spec(n, s + 8, 2, 14, 2.2)) ** 1.5; L = np.exp(np.clip(.7 * spec(n, s + 9, 2, 20, 2.), -1.2, 1.3)) * 120 * k
-    F = pull(src, W, L); F = stir(F, n, s + 6, .30, 2.5, 14, 14.); F = F / np.percentile(F, 99.3); F = np.minimum(F, 2.); h = nd.gaussian_filter(F, .35 * px, mode='wrap')
-    t = .72 * O * np.exp(.18 * spec(n, s + 4, .3, 3, 1.8)) + .16 * F ** 1.15 + .16 * h; return out(t, .8)
+    # 幾條很長的淡絲：源頭很少，每條濃淡、長短都不同
+    W = wind(n, s + 5, .32, .16, 2.5, 18); src = np.maximum(spec(n, s + 7, .08, 2.5, 1.5) - 2.2, 0) * ss(.9, 2.4, spec(n, s + 8, 2, 12, 2.2)) ** 1.5; L = np.exp(np.clip(.7 * spec(n, s + 9, 2, 20, 2.), -1.2, 1.3)) * 120 * k
+    F = pull(src, W, L); F = stir(F, n, s + 6, .5, 1.5, 9, 14.); F = stir(F, n, s + 16, .12, .25, 1.6, 9.);      # 打散，才不會像飛機拉的線
+    F = F / np.percentile(F, 99.3); F = np.minimum(F, 2.); h = nd.gaussian_filter(F, .35 * px, mode='wrap')
+    t = .72 * O * np.exp(.18 * spec(n, s + 4, .3, 3, 1.8)) + .20 * h      # 長絲只留糊開的：清楚的細線貼近看像閃電或飛機拉的線
+    return out(t, .8)
 
 
 KINDS = dict(R=('羽毛卷雲', feathers, 0), G=('薄幕', veil, 100), B=('細波紋', ripples, 200), A=('濃片長帶', patches, 300))

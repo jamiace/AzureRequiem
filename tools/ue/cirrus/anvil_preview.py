@@ -65,7 +65,7 @@ def tower(cx,cy,neck):      # 灰模塔：只用來看鐵砧接得順不順，�
 LI={'day':dict(TR.LIGHT['16'],sun=(-66,22)),'s04':dict(TR.LIGHT['04'],sun=(-62,10)),'dusk':dict(TR.LIGHT['dusk'],sun=(-62,5))}; TR.LIGHT.update(LI)
 def view_dir(cam,h,p): h,p=np.radians(h),np.radians(p); return np.array([np.sin(h)*np.cos(p),np.cos(h)*np.cos(p),np.sin(p)])*1e4+cam
 EX=.55
-UE=[('day',(766.,-20315.,762.),0,5,60),('dusk',(766.,-20315.,4572.),0,4,40),('s04',(-1635.,-33007.,122.),-8,11,45),('day',(-3000.,-9000.,900.),25,38,60),('day',(-2000.,-46000.,9500.),0,-3,30)]      # 1618／1736／1712 三張實拍的機位（盒子座標）
+UE=[('day',(766.,-20315.,762.),0,5,60),('dusk',(766.,-20315.,4572.),0,4,40),('s04',(-1635.,-33007.,122.),-8,11,45),('day',(-3000.,-9000.,900.),25,38,60),('day',(0.,-45000.,6096.),0,0,40)]      # 1618／1736／1712 三張實拍的機位（盒子座標）
 def scene(D,cx,cy,neck,fn=None,views=UE,W=960,half=True):
     """D＝鐵砧密度。塔身用 fn（雲塔第五版的 tower_F_*.npz，F＝到雲面的距離 m）或灰模塔"""
     F=None if fn else tower(cx,cy,neck)
