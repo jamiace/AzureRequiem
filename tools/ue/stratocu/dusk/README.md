@@ -34,6 +34,6 @@
 - `DayTone` 對打散的中層雲（`BVary` > 0）也有作用，雲腹才有深淺；`BVary` 0 的天空不變。
 
 ## 第四輪（12-25）
-- `Relief`（預設 0）：從高處看的連片雲，雲堆縮小排密（66→38 km 一輪）、谷分明、收掉一樣大的小顆粒；爬到雲層高度就換完。多讀兩次分布圖。清單 ../day/d05_high_shots.json，30,000 ft 比較像照片，10,000 ft 近處雲頂還偏平。
+- `Relief`（預設 0）：從高處看的連片雲，雲頂改看第二張圖的 G（雲海組的大小懸殊雲堆，壓低成緩坡）、遮蔽看 A，向陽坡亮、溝裡藍灰；爬到雲層高度就換完。清單 ../day/d05_high_shots.json。`between_layers` 下層也用它，上層加厚、`Shade` 降到 2，上下層明暗才分開。
 - `day_scatter`、`day_sheet_holes`、`night_sheet_holes` 開光色組的 `Round`，雲直接接到海平線。
 - `backlit` 天空改用光色組 clear_sunset 那套；雲腹仍偏紫褐，照片偏藍綠灰。
