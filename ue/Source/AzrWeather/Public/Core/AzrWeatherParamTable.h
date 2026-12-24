@@ -246,12 +246,13 @@
   X(CloudRealKitBeam, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "日落的一道寬斜光", "倍", "【提案】0＝沒有；日落 09 用 0.9") \
   X(CloudRealKitBeamOff, CloudReal, Float, FW|FP, -60, 60, 9.66, 0.1, "斜光的擋光點位置", "km", "【提案】每 60 km 重複") \
   X(CloudRealKitUnder, CloudReal, Float, FW|FP, 0, 1.2, 0, 0.01, "日落：雲下的粉紅光帶和往下的光柱", "倍", "【提案】0＝沒有；日落 10 用 1") \
-  X(CloudRealKitHaze, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "日出日落：貼海平線的暗空氣層", "0～1", "【提案】0＝沒有；清澈 0.3、有霧 1") \
+  X(CloudRealKitHaze, CloudReal, Float, FW|FM|FP, 0, 1, 0, 0.01, "日出日落：貼海平線的暗空氣層", "0～1", "【提案】0＝沒有；清澈 0.3、有霧 1") \
   X(CloudRealKitDayTone, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天連片雲：亮面奶油白、雲腹藍灰", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitDayVeil, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "白天連片雲：邊緣透光的碎絮", "倍", "【提案】0＝原樣") \
   X(CloudRealKitUBelly, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、散布積雲：雲底柔的垂團、薄處透光", "0～1", "【提案】0＝原樣；最多往下垂約 480 m") \
   X(CloudRealKitTwi, CloudReal, Float, FW|FP, 0, 20, 0, 0.1, "日落後雲的天光", "倍", "【提案】0＝原樣；太陽低於 +1 度開始、-3 度加滿") \
   X(CloudRealKitTeal, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "日落雲腹偏青灰", "0～1", "【提案】0＝藍紫（原樣）、1＝青灰") \
+  X(CloudRealKitLid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "兩層雲中間：下層雲頂被上層擋光轉灰", "0～1", "【提案】0＝原樣；照片 95 用 1") \
   X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
   X(CloudRealKitUTuft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、小積雲改看第二張分布圖：大小懸殊的雲堆", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
@@ -263,6 +264,8 @@
   X(CloudRealKitCity, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "夜晚：城市燈光照亮雲底和低空", "倍", "【提案】0＝沒有") \
   X(CloudRealKitCityE, CloudReal, Float, FW|FP, -200, 200, 0, 0.1, "城市的位置：東", "km", "【提案】") \
   X(CloudRealKitCityN, CloudReal, Float, FW|FP, -200, 200, 0, 0.1, "城市的位置：北", "km", "【提案】") \
+  X(CloudRealKitFog, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "山谷雲霧：半山腰一層薄雲，迎坡往上爬", "倍", "【提案】0＝沒有；只在參考島附近") \
+  X(CloudRealKitFogTopM, CloudReal, Float, FW|FP, 300, 1600, 620, 10, "山谷雲霧的上緣高度", "m", "【提案】620 約 2,000 ft") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
   X(SkyDuskMieMin, CloudReal, Float, FW|FP, 0, 0.1, 0.05, 0.001, "日出日落的水氣下限", "1/km", "【提案】0.05＝原樣；調低＝乾淨、透明的清晨與餘暉（海平線不會變暗變濁）") \
   X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.058, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \

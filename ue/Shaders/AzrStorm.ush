@@ -99,7 +99,7 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	else if (!rain && e > -20.0 && e < 420.0)
 	{
 		// 單獨凸出來的小球削平：離大輪廓太遠的部分收回來，塔才是連成一體的大團【提案】
-		m35 = AzrStorm_Tex(A, q, 3.5).x; s = min(s, m35 + lerp(400.0, 900.0, ice));
+		m35 = AzrStorm_Tex(A, q, 3.5).x; s = min(s, m35 + lerp(400.0, 900.0, ice)); s -= 110.0 * ice * sol * smoothstep(40.0, 8.0, m35);      // 鐵砧頂上零星的小碎點（實拍 20,000 ft）：四周平均下來幾乎沒有雲就收掉【提案】
 		// 一格 47 m，再小的花椰菜在這裡補；冰晶用拉長的絲
 		float4 b = Shape.SampleLevel(SS, q.yzx / 2300.0, max(0.0, log2(distM / 22000.0 + 1e-3)));
 		// 花椰菜的第二、三層：大團上再長小團、團和團之間有深溝，不是一顆顆光滑的球【提案】
@@ -131,9 +131,10 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 		}
 #endif
 	}
+	float wt = 190.0, fib = 1.0; float tail = ice * (1.0 - sol); if (tail > 0.01) { float far = tail * smoothstep(-6000.0, -13000.0, q.x), mm = m35 > -9e3 ? m35 : AzrStorm_Tex(A, q, 3.5).x; s = lerp(s, mm + 45, 0.7 * far); wt = 190.0 + 640 * far; if (!bShadow && far > 0.05 && s > 0.0) { float2 fb = Shape.SampleLevel(SS, float3(q.x / 9000.0 + 0.10 * sin(q.y / 1900.0), (q.y + 0.22 * q.x) / 1500.0, (q.z - 0.10 * q.x) / 1100.0), max(0.0, log2(distM / 30000.0 + 1e-3))).rg; fib = lerp(1.0, saturate(2.6 * (0.55 * fb.x + 0.45 * fb.y) - 0.75) * 1.5, 1 * far * saturate(1.0 - s / 420.0)); } }
 	if (!rain && s <= 0.0) return O;
-	float d0 = saturate(s / (lerp(wid, 56.0, ice) + distM * 0.0012)), dw = saturate(s / (190.0 + distM * 0.0012));      // d0＝塔身（邊緣寬度 wid 有厚有薄）和鐵砧實體、dw＝冰晶絲
-	if (!rain) O.Extinction = lerp(0.045 * d0 * d0, lerp(0.0065 * dw * (0.3 + 0.7 * dw), 0.012 * d0 * d0, sol), ice);
+	float d0 = saturate(s / (lerp(wid, 56.0, ice) + distM * 0.0012)), dw = saturate(s / (wt + distM * 0.0012));      // d0＝塔身（邊緣寬度 wid 有厚有薄）和鐵砧實體、dw＝冰晶絲
+	if (!rain) O.Extinction = lerp(0.045 * d0 * d0, lerp(0.0065 * fib * dw * (0.3 + 0.7 * dw), 0.012 * d0 * d0, sol), ice);
 #if defined(SHADER_SHADOW_PS)
 	O.Extinction = min(O.Extinction, 0.008 * max(SunDir.z, 0.1));      // 雲影圖每一步跨兩、三百公尺以上：不限制的話，一步踩到雲就全黑，太陽一動地上整塊一格一跳（2026-12-24）【提案】
 #endif
@@ -180,18 +181,22 @@ AzrCloudUEOut AzrStorm_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float
 	// 塔腳和暗雲帶：深一點的藍灰。低太陽時上面那套天光偏粉紫，寬雲帶會變成一條淡粉色【提案】
 	float deckK = 1.0 - smoothstep(1300.0, 2500.0, m.z);
 	amb *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.62, 0.66, 0.72), float3(0.50, 0.64, 0.74), low), deckK);
+	// 逆光（太陽 6～25 度、在雲後面）：真的照片裡暗面是沉的藍灰，塔腳的雲帶更暗，亮的只有朝太陽的邊。側光、順光、日落（17:36）、白天都不進來【提案】
+	float deckB = 1.0 - smoothstep(1900.0, 3300.0, m.z), bl = (1.0 - ice) * smoothstep(0.05, 0.62, dot(normalize(RelCm), SunDir)) * (1.0 - smoothstep(0.28, 0.45, SunDir.z)) * (1.0 - low * low * low * low), blS = bl * max(smoothstep(0.10, 0.75, shd) * (1.0 - 0.7 * saturate(rim + glow)), 0.95 * deckB * (1.0 - 0.45 * saturate(rim + glow)));
+	amb *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.34, 0.43, 0.50), float3(0.27, 0.32, 0.38), deckB), blS);
 	// 逆光金邊：反照率最多到 1，不夠亮 → 補一份朝鏡頭散射的陽光。SunGround 是水平面照度，除以仰角換回正對太陽【提案】
-	amb += P.SunGround / max(SunDir.z, 0.09) * lerp(float3(0.100, 0.092, 0.084), float3(0.108, 0.056, 0.046), low) * (rim * (1.0 - 0.55 * deckK));
+	amb += P.SunGround / max(SunDir.z, 0.09) * lerp(float3(0.100, 0.092, 0.084), lerp(float3(0.108, 0.056, 0.046), float3(0.056, 0.020, 0.025), low * low), low) * (rim * (1.0 - 0.55 * deckK));
 	// 逆光時團邊透出來的柔光：比金邊寬、淡，往太陽兩三百公尺內薄的地方才有，團和團才分得開。沿用金邊那四次取樣，不多讀貼圖【提案】
-	amb += P.SunGround / max(SunDir.z, 0.09) * lerp(float3(0.080, 0.070, 0.054), float3(0.034, 0.015, 0.016), low * low) * (glow * (1.0 - 0.7 * deckK));
+	amb += P.SunGround / max(SunDir.z, 0.09) * lerp(float3(0.080, 0.070, 0.054), float3(0.024, 0.008, 0.013), low * low) * (glow * (1.0 - 0.7 * deckK) * (1.0 - 0.7 * bl * deckB));
 	O.Emissive = amb * (O.Extinction * fix);
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	// 斜照的陽光：越高越金、越低越玫瑰紅，亮面留得住顏色
-	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.50, 0.42), smoothstep(0.02, 0.62, hz)) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.03, smoothstep(0.05, 0.62, mass) * (1.0 - rim)), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
+	O.AlbedoRGB *= lerp(float3(0.80, 0.82, 0.86), lerp(lerp(float3(0.36, 0.22, 0.27), float3(0.80, 0.50, 0.42), smoothstep(0.02, 0.62, hz)), lerp(float3(0.31, 0.145, 0.245), float3(0.80, 0.47, 0.42), smoothstep(0.06, 0.70, hz)), low * low) * lerp(1.0, 0.72, ice) * lerp(1.0, 0.03, smoothstep(0.05, 0.62, mass) * (1.0 - rim)), low) * (rain ? lerp(float3(0.62, 0.64, 0.68), float3(0.10, 0.17, 0.42), low) : float3(1.0, 1.0, 1.0));
 	// 白天的背光面：往太陽只取 2 點，漏過來的直射光一個像素有、隔壁沒有，就是一層細砂（量過：細砂幾乎全部來自直射）。這一帶本來就照不到太陽，收掉；少的亮度補在天光裡【提案】
 	float bk = max(smoothstep(0.35, 0.90, shd), (1.0 - ice) * smoothstep(0.0, 0.35, low) * smoothstep(-160.0, 80.0, g1)) * (1.0 - low * low * low * low) * (1.0 - rim); O.AlbedoRGB *= lerp(1.0, lerp(0.12, 0.02, saturate(2.5 * low)), bk);
+	O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(1.20, 0.96, 0.66), float3(0.20, 0.22, 0.24) * lerp(1.0, 0.45, deckB), blS), bl);
 	O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.76, 0.82), float3(0.34, 0.40, 0.48), low), deckK);      // 暗雲帶吃到的直射光也收：不然斜照時整條變成亮白的一片【提案】
-	O.AlbedoRGB = lerp(O.AlbedoRGB, lerp(float3(0.86, 0.83, 0.80), float3(0.76, 0.43, 0.40), low) * (P.AerialExtra > 0.5 ? AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra).T : float3(1.0, 1.0, 1.0)), rim * (1.0 - 0.55 * deckK));      // 金邊的顏色；往裡變暗交給引擎的透光率
+	O.AlbedoRGB = lerp(O.AlbedoRGB, lerp(float3(0.86, 0.83, 0.80), lerp(float3(0.76, 0.43, 0.40), float3(0.56, 0.26, 0.32), low * low), low) * (P.AerialExtra > 0.5 ? AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra).T : float3(1.0, 1.0, 1.0)), rim * (1.0 - 0.55 * deckK));      // 金邊的顏色；往裡變暗交給引擎的透光率
 	// 太陽下山以後：高處的鐵砧還照得到最後的紅光（柔的玫瑰色，不是螢光紅）；塔身靠餘暉和夜空的光，和旁邊的小雲同一套，不會變成黑剪影【提案】
 	float set = smoothstep(0.0, -0.035, SunDir.z), tw = smoothstep(0.0, -0.05, SunDir.z) * smoothstep(-0.20, -0.09, SunDir.z);
 	O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.34, 0.80, 0.90), set);

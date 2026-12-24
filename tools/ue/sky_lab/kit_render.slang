@@ -1,14 +1,15 @@
 // kit_render.py 用：直接 include ue/Shaders/AzrSkyKit.ush，在 CPU 上沿視線積分。形狀、Emissive、AlbedoRGB 都是著色器原文；日光遮蔽、多重散射、相位照 UE VolumetricCloud 的寫法重做。
-StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; RWStructuredBuffer<float4> Out;
+StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; StructuredBuffer<float> Far; StructuredBuffer<uint> TexG; RWStructuredBuffer<float4> Out;
 int wrapi(int a, int n) { int r = a % n; return r < 0 ? r + n : r; }
 float4 un8(uint a) { return float4(a & 255, (a >> 8) & 255, (a >> 16) & 255, a >> 24) / 255.0; }
 struct FT2
 {
-	int d;      // 0＝AzrKitMap、1＝第二張（R 連片雲、G 雲海雲堆、B 小積雲）、2＝T_AzrKitHigh
+	int d;      // 0＝AzrKitMap、1＝第二張（R 連片雲、G 雲海雲堆、B 小積雲）、2＝T_AzrKitHigh、3＝T_AzrFogGround（1024、沒有縮小層）
 	float4 at(int o, int n, int x, int y) { int j = o + wrapi(y, n) * n + wrapi(x, n), i = 2 * j; uint a = d == 1 ? TexB[i] : d == 2 ? TexH[i] : TexM[i], b = d == 1 ? TexB[i + 1] : d == 2 ? TexH[i + 1] : TexM[i + 1]; return float4(a & 65535, a >> 16, b & 65535, b >> 16) / 65535.0; }
 	float4 bil(int l, float2 u) { int n = 4096 >> l, o = 0; for (int k = 0; k < l; k++) { int m = 4096 >> k; o += m * m; } float2 p = u * n - 0.5, f = floor(p); int2 i = int2(f); f = p - f;
 		return lerp(lerp(at(o, n, i.x, i.y), at(o, n, i.x + 1, i.y), f.x), lerp(at(o, n, i.x, i.y + 1), at(o, n, i.x + 1, i.y + 1), f.x), f.y); }
-	float4 SampleLevel(SamplerState s, float2 u, float l) { l = clamp(l, 0.0, 12.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = bil(a, u); if (t > 0.01) r = lerp(r, bil(min(a + 1, 12), u), t); return r; }
+	float4 gnd(float2 u) { float2 p = u * 1024.0 - 0.5, f = floor(p); int2 i = int2(f); f = p - f; uint a[4]; for (int k = 0; k < 4; k++) a[k] = TexG[wrapi(i.y + (k >> 1), 1024) * 1024 + wrapi(i.x + (k & 1), 1024)]; return lerp(lerp(un8(a[0]), un8(a[1]), f.x), lerp(un8(a[2]), un8(a[3]), f.x), f.y); }
+	float4 SampleLevel(SamplerState s, float2 u, float l) { if (d == 3) return gnd(u); l = clamp(l, 0.0, 12.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = bil(a, u); if (t > 0.01) r = lerp(r, bil(min(a + 1, 12), u), t); return r; }
 };
 struct FT3
 {
@@ -28,17 +29,18 @@ void render(uint3 id : SV_DispatchThreadID)
 {
 	AzrKit K; K = (AzrKit)0; int o = 32;
 	//KITSET
-	K.HiTex.d = 2;
+	K.HiTex.d = 2; K.GndTex.d = 3;
 	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < 7; i++) P.SkyE[i] = float3(E[8+i*3], E[9+i*3], E[10+i*3]);
-	P.TraceMaxKm = E[6]; P.MsOcclusion = 0.3; P.ApNear = float4(0, 0, 0, 1); P.SunGround = float3(E[29], E[30], E[31]);
+	P.TraceMaxKm = E[6]; P.EvolutionM = E[119]; P.MsOcclusion = 0.3; P.ApNear = float4(0, 0, 0, 1); P.SunGround = float3(E[29], E[30], E[31]);
 	P.NightAmb = float3(E[100], E[101], E[102]); P.MoonCol = float3(E[103], E[104], E[105]); P.MoonDir = float3(E[106], E[107], E[108]);
 	float3 cam = float3(E[1], E[0], E[2]) * 100.0, sunW = float3(E[3], E[4], E[5]);      // cam：X＝北、Y＝東；sunW 同
 	float2 px = Px[id.x]; float ce = cos(px.y); float3 d = float3(ce * cos(px.x), ce * sin(px.x), sin(px.y));      // px＝方位（自北順時針）、仰角
-	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(0, 0);
-	float lo[3] = {K.ABaseM - 0.85 * K.AThickM - 120.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 9700.0}, hi[3] = {K.ABaseM + 1.3 * K.AThickM + 2100.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0}; bool on[3] = {K.ACov > 0.0, K.BCov > 0.0, K.CAmt > 0.0};
+	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(E[117], E[118]);
+	float lo[3] = {K.ABaseM - 0.85 * K.AThickM - 120.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 7300.0}, hi[3] = {K.ABaseM + 1.3 * K.AThickM + 2100.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0}; bool on[3] = {K.ACov > 0.0, K.BCov > 0.0, K.CAmt > 0.0};
 	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
-	float maxM = E[6] * 1000.0, t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[3] = {1.0, 1.0, 1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float sg[3] = {1.0, 0.3, 0.027}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};
+	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }
+	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[3] = {1.0, 1.0, 1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float sg[3] = {1.0, 0.3, 0.027}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
 	for (int it = 0; it < 1600 && t < maxM && TT[0] > 0.01; it++)
 	{

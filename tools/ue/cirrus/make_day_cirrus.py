@@ -16,9 +16,14 @@ def loc(cx, cy, an, dx=0., dy=0.):
     x = (I / PX - cx + KM / 2) % KM - KM / 2 + dx; y = (J / PX - cy + KM / 2) % KM - KM / 2 + dy; a = np.radians(an); return x * np.cos(a) + y * np.sin(a), -x * np.sin(a) + y * np.cos(a)
 
 
+CALM = ((47, 44.5, 9.), (12, 47, 6.))
+
+
 def wind(seed, amp, lo, hi, ax):
     """不可壓縮的風：順 x 方向拉長的渦與切變；amp＝單位時間位移的標準差（km）"""
-    p = spec(N, 900 + seed, lo, hi, 2.4, ax, km=KM); py, px = np.gradient(p); u, v = py, -px; s = np.sqrt((u * u + v * v).mean() / 2); return (u / s * amp * PX).astype(np.float32), (v / s * amp * PX).astype(np.float32)
+    p = spec(N, 900 + seed, lo, hi, 2.4, ax, km=KM); 
+    for cx, cy, r in CALM: x, y = loc(cx, cy, 0); p = p * (1 - .9 * np.exp(-(x * x + y * y) / (r * r)))      # 會繞成封閉圓圈的地方風放慢，不然換個位置看是一個甜甜圈
+    py, px = np.gradient(p); u, v = py, -px; s = np.sqrt((u * u + v * v).mean() / 2); return (u / s * amp * PX).astype(np.float32), (v / s * amp * PX).astype(np.float32)
 
 
 @nb.njit(fastmath=True)

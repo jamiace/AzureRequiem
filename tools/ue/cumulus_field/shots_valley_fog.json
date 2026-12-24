@@ -1,0 +1,129 @@
+{
+ "note": "山谷雲霧（12-25）：說明見 README_山谷雲霧.md。先確認 T_AzrFogGround 已匯入、C++ 已重編。每張再拍一次 CloudRealKitFog＝0 當對照",
+ "shots": [
+  {
+   "name": "fog_dawn",
+   "pos_ft": [
+    14108,
+    -47900,
+    2953
+   ],
+   "yaw": 72,
+   "pitch": -3,
+   "time": 6.9,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 42,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "fog_day",
+   "pos_ft": [
+    14108,
+    -47900,
+    2953
+   ],
+   "yaw": 72,
+   "pitch": -3,
+   "time": 10.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 42,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "fog_low",
+   "pos_ft": [
+    31168,
+    -42651,
+    1247
+   ],
+   "yaw": 125,
+   "pitch": 4,
+   "time": 8.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 45,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "fog_night",
+   "pos_ft": [
+    14108,
+    -47900,
+    2953
+   ],
+   "yaw": 72,
+   "pitch": 0,
+   "time": 22.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitDens": 0.03,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 1.5,
+    "CloudRealKitFog": 1
+   },
+   "vfov": 42,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  }
+ ]
+}
