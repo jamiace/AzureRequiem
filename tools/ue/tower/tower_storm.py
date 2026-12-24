@@ -44,9 +44,12 @@ def form(c=125., seed=3):
     rr = np.hypot((x + 1500) / 16500., (y - 300) / 7500.); H = 1500 * np.clip(1 - rr, 0, 1) ** .5 * (1 + .5 * n2(3200., 2400., 11)) + 300 * n2(1500., 1300., 12); H = H * np.clip((H - 250) / 350, 0, 1); return smax(np.minimum((900 + H - z) * .7, (1 - rr) * 2500), F, 350.).astype(np.float32)
 
 
-def build(dx, seed=5, lv=((2300., 640., .7), (950., 410., .7), (340., 190., .65), (155., 80., .5))):
+KEEP = (.75, .35, .06, .03)      # 凹處幾乎不留最細兩級：疏密由 tower_sculpt.grow 的 around 決定【提案】
+
+
+def build(dx, seed=5, lv=((2300., 640., .7), (950., 410., .7), (400., 235., .6), (185., 130., .45))):      # 最細兩級比第五版大、鼓得更凸【提案】；瘤四面都長，背光面由 AzrStorm.ush 抹平
     sh = (int(round(LZ / dx)), int(LY / dx), int(LX / dx)); F = D.sdf(D.zoom(form(), sh, (dx / 250 - .5,) * 3, (dx / 125.,) * 3), dx); lv = [l for l in lv if l[0] > 3.2 * dx]
-    F = S.clean(S.grow(F, dx, lv=lv, seed=seed, base=1050., keep=S.KEEP, ridge=True)); F[:, :2] = F[:, -2:] = -900; F[:, :, :2] = F[:, :, -2:] = -900; F[-2:] = -900
+    F = S.clean(S.grow(F, dx, lv=lv, seed=seed, base=1050., keep=KEEP, around=True)); F[:, :2] = F[:, -2:] = -900; F[:, :, :2] = F[:, :, -2:] = -900; F[-2:] = -900
     return F, S.softbase(np.arange(sh[0], dtype=np.float32)[:, None, None] * dx, 1050.) * np.ones(sh, np.float32)
 
 
