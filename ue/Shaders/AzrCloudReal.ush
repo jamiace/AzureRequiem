@@ -24,6 +24,7 @@ struct AzrRealArt
 	Texture3D LesTex; SamplerState LesS;
 	float Sky, SkyThick, SkyMid, SkyCir;              // 整片天空的布局圖（tools/ue/make_sky_layout.py，一張 102.4 km）：開關、低雲厚度、中層薄幕、卷雲
 	Texture2D LowTex, HighTex; SamplerState LowS, HighS;
+	Texture2D SoftM4, SoftM5, SoftL; SamplerState SoftS;      // 先算好的平順內插（tools/ue/make_soft_maps.py）
 	float Ceil;                                       // 有破洞的薄雲頂疊在立體雲形上（0＝沒有；光從洞裡照下來才有一束一束的光柱）
 	float Torn, Warp, Dusk;                           // 被風撕開的薄絮（0～1）、雲團外形扭曲（圖的幾成）、日落前後的程度（導演程式寫入 0～1）
 };
@@ -54,6 +55,21 @@ float4 AzrReal_Soft(Texture2D T, SamplerState S, float2 uv, float mip)
 	float2 g0 = w0 + w1, g1 = w2 + w3, a = (i - 0.5 + w1 / g0) / sz, b = (i + 1.5 + w3 / g1) / sz;
 	return g0.y * (g0.x * T.SampleLevel(S, a, m0) + g1.x * T.SampleLevel(S, float2(b.x, a.y), m0)) + g1.y * (g0.x * T.SampleLevel(S, float2(a.x, b.y), m0) + g1.x * T.SampleLevel(S, b, m0));
 }
+// 1＝讀先算好的（一次取樣）；0＝當場四次取樣（對照用）
+#define AZR_SOFT_BAKED 1
+#if AZR_SOFT_BAKED
+#define AZR_SM4(uv) A.SoftM4.SampleLevel(A.SoftS, uv, 0.0)
+#define AZR_SM5(uv) A.SoftM5.SampleLevel(A.SoftS, uv, 0.0)
+#define AZR_SL4(uv) A.SoftL.SampleLevel(A.SoftS, uv, 0.0).r
+#define AZR_SL5(uv) A.SoftL.SampleLevel(A.SoftS, uv, 0.0).g
+#define AZR_SL6(uv) A.SoftL.SampleLevel(A.SoftS, uv, 0.0).b
+#else
+#define AZR_SM4(uv) AzrReal_Soft(Map, S, uv, 4.0)
+#define AZR_SM5(uv) AzrReal_Soft(Map, S, uv, 5.0)
+#define AZR_SL4(uv) AzrReal_Soft(A.LowTex, A.LowS, uv, 4.0).r
+#define AZR_SL5(uv) AzrReal_Soft(A.LowTex, A.LowS, uv, 5.0).g
+#define AZR_SL6(uv) AzrReal_Soft(A.LowTex, A.LowS, uv, 6.0).r
+#endif
 float AzrReal_Smin(float a, float b, float k) { float h = saturate(0.5 + 0.5 * (b - a) / k); return lerp(b, a, h) - k * h * (1.0 - h); }
 
 // 主角大積雲（r13）：導演在 r11 圈起來的那一塊（大氣模擬算出來的雲），整塊搬到布局天空的左邊。只取那一塊，不重複
@@ -97,15 +113,15 @@ static const float4 AZR_BAND_BODY[20] = {float4(4750, -500, 1300, 1400), float4(
 	float4(6360, -6475, 420, 720), float4(5650, -7000, 250, 560), float4(3320, -5430, 380, 700), float4(4050, -4950, 250, 620), float4(2700, -5100, 200, 480),
 	float4(-600, -900, 650, 1200), float4(750, -1300, 950, 1100), float4(1950, -1000, 500, 950), float4(100, -500, 1550, 750), float4(1300, -700, 1500, 600)};
 #define AZR_BAND_ON 1.0
-float3 AzrReal_Band(Texture2D Map, SamplerState S, float2 p, float z, float grow, float mip)
+float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float z, float grow, float mip)
 {
 	if (grow <= 0.0 || z < -200.0 || z > 4200.0 || abs(p.x - 3600.0) > 6600.0 || abs(p.y + 3400.0) > 5800.0) return float3(-1e4, 4.8, 1.32);
 	// 先用沒揉過的圓球粗算：離雲很遠的地方不取圖（大半的取樣都落在這裡）
 	float e0 = -1e4;
 	for (int k = 0; k < 20; k++) e0 = max(e0, AZR_BAND_BODY[k].w - length(float3(p, z) - AZR_BAND_BODY[k].xyz));
 	if (e0 < -750.0) return float3(e0 + 350.0, 4.8, 1.32);
-	float2 q = p + (AzrReal_Soft(Map, S, (p + float2(0.8, -0.6) * z) / 12000.0 + 0.31, 4.5).gb - 0.5) * 1000.0;
-	if (mip < 0.9) q += (AzrReal_Soft(Map, S, (p.yx + float2(-0.7, 0.9) * z) / 6000.0 + 0.67, 4.0).gb - 0.5) * 420.0;      // 高度帶動的位移要小：太大會變成一片一片斜斜的板子
+	float2 q = p + (AZR_SM4((p + float2(0.8, -0.6) * z) / 12000.0 + 0.31).gb - 0.5) * 1000.0;
+	if (mip < 0.9) q += (AZR_SM4((p.yx + float2(-0.7, 0.9) * z) / 6000.0 + 0.67).gb - 0.5) * 420.0;      // 高度帶動的位移要小：太大會變成一片一片斜斜的板子
 	float e = -1e4;
 	for (int i = 0; i < 20; i++)
 		e = -AzrReal_Smin(-e, -(AZR_BAND_BODY[i].w * grow - length(float3(q, z) - AZR_BAND_BODY[i].xyz * float3(1.0, 1.0, grow))), 260.0);
@@ -254,9 +270,9 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 				{
 					// 三萬呎換一套：只有幾個大團隆起、之間平緩，往邊緣慢慢變薄【提案】
 					float2 p = m.xy - windM;
-					float c1 = AzrReal_Soft(Map, S, p / 41000.0 + 0.23, 4.0).a, c2 = AzrReal_Soft(Map, S, AzrM2(0.6, 0.8, -0.8, 0.6, p) / 17000.0 + 0.61, 5.0).a;
-					float d6 = (AzrReal_Soft(A.LowTex, A.LowS, q, 6.0).r - 0.5) * 6000.0;
-					float dw = max((AzrReal_Soft(A.LowTex, A.LowS, q, 4.0).r - 0.5) * 6000.0, d6 + 300.0) + 1750.0 + (c2 - 0.5) * 2600.0 + (AzrReal_Soft(Map, S, (p + float2(0.25, -0.2) * zu) / 9000.0 + 0.19, 5.0).b + AzrReal_Soft(Map, S, (p.yx + float2(0.3, 0.25) * zu) / 6100.0 + 0.47, 5.0).b - 1.0) * 1500.0;
+					float c1 = AZR_SM4(p / 41000.0 + 0.23).a, c2 = AZR_SM5(AzrM2(0.6, 0.8, -0.8, 0.6, p) / 17000.0 + 0.61).a;
+					float d6 = (AZR_SL6(q) - 0.5) * 6000.0;
+					float dw = max((AZR_SL4(q) - 0.5) * 6000.0, d6 + 300.0) + 1750.0 + (c2 - 0.5) * 2600.0 + (AZR_SM5((p + float2(0.25, -0.2) * zu) / 9000.0 + 0.19).b + AZR_SM5((p.yx + float2(0.3, 0.25) * zu) / 6100.0 + 0.47).b - 1.0) * 1500.0;
 					dw = min(dw, d6 + 2550.0 + 600.0 * c1);      // 孤零零的小碎雲（像棉花球）不長
 					dw += 1900.0 * (1.0 - smoothstep(4000.0, 8500.0, gz)) * exp(-dot(p - float2(-514.0, -15518.0), p - float2(-514.0, -15518.0)) / 9e5) + 1900.0 * exp(-dot(p - float2(-8900.0, 1100.0), p - float2(-8900.0, 1100.0)) / 5e6) + 1500.0 * exp(-dot(p - float2(1800.0, -14550.0), p - float2(1800.0, -14550.0)) / 1.2e6) - 3500.0 * (exp(-dot(p - float2(-4600.0, -740.0), p - float2(-4600.0, -740.0)) / 1e6) + exp(-dot(p - float2(-68.0, -9691.0), p - float2(-68.0, -9691.0)) / 6e5));      // 擺位：蓋住戳出雲面的山尖、補一個小洞、拿掉島上兩顆棉花球
 					dw -= 700.0 * (1.0 - smoothstep(4000.0, 8500.0, gz)) * (1.0 - smoothstep(0.42, 0.58, c1));      // 一萬呎：薄薄一整片改成幾個大團塊，中間露出海【提案】
@@ -269,7 +285,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 					dw = max(dw, (1.0 - length((p - AZR_HERO_AT) / float2(7800.0, 6400.0))) * 5000.0 + (c2 - 0.5) * 3000.0);
 					dw -= 650.0 * pow(1.0 - saturate(zu / 450.0), 2.0);      // 雲底往內收圓，不是直直切下來
 					float rim = smoothstep(0.0, 3000.0, dw), cl = smoothstep(0.46, 0.80, c1 * 0.6 + c2 * 0.4);
-					float lm = AzrReal_Soft(Map, S, p / 23000.0 + 0.37, 4.5).g;      // 團塊上再疊一層一、兩公里的圓丘
+					float lm = AZR_SM4(p / 23000.0 + 0.37).g;      // 團塊上再疊一層一、兩公里的圓丘
 					float T3 = 30.0 + rim * (340.0 + lerp(1350.0, 1900.0, smoothstep(4000.0, 8500.0, gz)) * smoothstep(900.0, 3400.0, dw) * cl * lerp(0.75, 1.15, lm));
 					T3 = lerp(T3, min(T3, 520.0 + 900.0 * smoothstep(0.35, 0.7, lm)), (1.0 - smoothstep(4000.0, 8500.0, gz)) * saturate(2.0 * exp(-dot(p - float2(-800.0, -15800.0), p - float2(-800.0, -15800.0)) / 2.5e7)));      // 一萬呎近處那片：低而鬆，不要堆成塔
 					// 一萬呎正前方那條雲帶：四座大小不同的塔，塔和塔之間低下去 → 一面亮一面暗看得出來，不是一整片棉絮【提案】
@@ -281,14 +297,14 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 						dw -= 5000.0 * exp(-dot(p - float2(1750.0, -6300.0), p - float2(1750.0, -6300.0)) / 1.6e6);      // 海上那幾點碎雲      // 最靠近鏡頭那一條（兩公里）：移開      // 塔底下只留一層矮雲，塔才站得出來；鏡頭在雲下時不動（一千呎那張已定案）
 					}
 					T3 += 1500.0 * smoothstep(0.05, lerp(0.45, 0.7, smoothstep(4000.0, 8500.0, gz)), 1.0 - length((m.xy - windM - AZR_HERO_AT) / float2(6800.0, 5600.0)));
-					T = lerp(T, T3, smoothstep(1500.0, 2500.0, gz)); d = max(lerp(d, dw, hi2), d - 3200.0 * smoothstep(1600.0, 3000.0, gz)); t.a = lerp(t.a, lerp(0.7, 0.5, smoothstep(6000.0, 8500.0, gz)), hi2); t.g = lerp(t.g, 0.5 + 0.5 * (AzrReal_Soft(A.LowTex, A.LowS, q, 5.0).g - 0.5), hi2);      // 雲底用平順的高低，太細的圖會被垂直拉成一排鋸齒
+					T = lerp(T, T3, smoothstep(1500.0, 2500.0, gz)); d = max(lerp(d, dw, hi2), d - 3200.0 * smoothstep(1600.0, 3000.0, gz)); t.a = lerp(t.a, lerp(0.7, 0.5, smoothstep(6000.0, 8500.0, gz)), hi2); t.g = lerp(t.g, 0.5 + 0.5 * (AZR_SL5(q) - 0.5), hi2);      // 雲底用平順的高低，太細的圖會被垂直拉成一排鋸齒
 				}
-				float zb = baseM + (t.g - 0.5) * min(420.0, 0.5 * T) + hi2 * (AzrReal_Soft(Map, S, (m.xy - windM) / 7000.0 + 0.71, 4.0).b - 0.5) * 260.0 * smoothstep(420.0, 1000.0, T), zt = zb + T * (1.0 - exp(-max(d, 0.0) / lerp(0.2 * T + 60.0, 900.0, hi2)));
+				float zb = baseM + (t.g - 0.5) * min(420.0, 0.5 * T) + hi2 * (AZR_SM4((m.xy - windM) / 7000.0 + 0.71).b - 0.5) * 260.0 * smoothstep(420.0, 1000.0, T), zt = zb + T * (1.0 - exp(-max(d, 0.0) / lerp(0.2 * T + 60.0, 900.0, hi2)));
 				if (hi2 > 0.0)
 				{
 					// 遠處的雲底一團高一團低：不會排成一條切齊的直線【提案】
 					float fz = hi2 * smoothstep(9000.0, 20000.0, length(m.xy - camM.xy)) * smoothstep(2600.0, 1200.0, camM.z) * smoothstep(9000.0, 15000.0, length(m.xy));      // 島附近不壓低：雲插進山稜會露出一格格黑階梯
-					float dz = fz * ((AzrReal_Soft(Map, S, (m.xy - windM) / 13000.0 + 0.33, 4.0).b - 0.5) * 1500.0 + (AzrReal_Soft(Map, S, (m.yx - windM.yx) / 5200.0 + 0.77, 4.0).g - 0.5) * 700.0);
+					float dz = fz * ((AZR_SM4((m.xy - windM) / 13000.0 + 0.33).b - 0.5) * 1500.0 + (AZR_SM4((m.yx - windM.yx) / 5200.0 + 0.77).g - 0.5) * 700.0);
 					dz = -AzrReal_Smin(-(dz + 260.0 * fz), 120.0, 260.0);      // 往下最多一百多公尺：再低就撞到雲層下限，會被切平
 					zb += dz; zt += 0.6 * dz;
 				}

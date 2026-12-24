@@ -739,6 +739,15 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const bool bLow = RealLook(A) && TraceCam && LowCamFt < A[P::CloudBaseFt] + (bCloudLowMode ? 200.0 : -300.0);
 		// 日落用原本那套雲和原本的步長；白天的立體雲才用細步（跳的步數跟著改，跳的距離一樣）【提案】
 		const bool bDuskSteps = RealLook(A) && LowSun(A, SunState.elevationDeg) > 0.0005;
+		// 日落：往太陽看的取樣從原值慢慢降到 1 倍（太陽 6 度→5 度，一次半級，不會跳）。1 倍和 4 倍放大對照看不出差別，時間少四成（2026-12-24，非獨占）。
+		//   看畫面用的步數不能這樣減：減半就起顆粒【提案】
+		const auto ShadowScale = [&]() -> float
+		{
+			const double Full = A[P::CloudShadowSamples];
+			if (!bDuskSteps || Full <= 1.0) return F(Full);
+			return F(FMath::RoundToDouble(FMath::Lerp(Full, 1.0, FMath::Min(1.0, LowSun(A, SunState.elevationDeg) / 0.15)) * 2.0) * 0.5);
+		};
+		if (bHaveCloudTraceMode && CloudComp->ShadowViewSampleCountScale != ShadowScale()) CloudComp->SetShadowViewSampleCountScale(ShadowScale());
 		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps;
 		bCloudDuskSteps = bDuskSteps;
 		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bDuskSteps ? 2.f : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
@@ -790,7 +799,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			ApplyCVarAB(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"), FMath::RoundToInt(CapBase * SampleK), SampleK > 1.0001, OrigViewRayMax);
 			ApplyCVarFloatAB(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"), F(DistBase * SampleK), bReal || SampleK > 1.0001, OrigDistToSampleMax);
 			CloudComp->SetViewSampleCountScale(F(A[P::CloudViewSamples] * SampleK * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0)));
-			CloudComp->SetShadowViewSampleCountScale(F(A[P::CloudShadowSamples]));
+			CloudComp->SetShadowViewSampleCountScale(ShadowScale());
 			// 天光擷取（海面倒影）和主畫面共用 DistanceToSampleMaxCount（VolumetricCloudRendering.cpp:1782），步數要一起乘 k：
 			//   只改距離的話高空的倒影步長變粗一倍，換模式時海面倒影會跳一下（第六輪 ROG 實拍）
 			static IConsoleVariable* ReflCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"));

@@ -50,6 +50,12 @@ def textures():
         if k == "low" and out[k] is not None:      # 雲頂高度要 16 位元（RGBA16F）：8 位元會有等高線條紋
             bw.setp(out[k], "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
             bw.EAL.save_loaded_asset(out[k])
+    for k in ("SoftMap4", "SoftMap5", "SoftLow"):      # 先算好的平順內插（tools/ue/make_soft_maps.py），16 位元
+        out[k] = bw.import_texture(SRC, "T_Azr%s.png" % k, "T_Azr%s" % k)
+        bw.set_texture_settings(out[k], gray=False, mips=False)
+        if out[k] is not None:
+            bw.setp(out[k], "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
+            bw.EAL.save_loaded_asset(out[k])
     o = bw.import_texture(SRC, "T_AzrOceanSlope.png", "T_AzrOceanSlope")      # 海面細浪（tools/ue/make_ocean_slopes.py），M_AzrOcean 用
     bw.set_texture_settings(o, gray=False, mips=True)
     sh = bw.import_texture(SRC, "T_AzrShore.png", "T_AzrShore")      # 離岸距離（tools/ue/make_shore_map.py），M_AzrOcean 用
@@ -90,9 +96,9 @@ def material(mpc, art, tex):
     g.connect(wp, "", rel, "A")
     g.connect(cam, "", rel, "B")
     common = [("RelCm", rel), ("CamCm", cam)] + [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS] + [("A" + n, ga.param(n)) for n, _ in ART]
-    pc = bw.params_code() + "AzrRealArt A;\n" + "".join("A.%s = A%s;\n" % (n, n) for n, _ in ART) + "A.LesTex = AzrLes; A.LesS = AzrLesSampler; A.LowTex = AzrLow; A.LowS = AzrLowSampler; A.HighTex = AzrHigh; A.HighS = AzrHighSampler;\n" + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
+    pc = bw.params_code() + "AzrRealArt A;\n" + "".join("A.%s = A%s;\n" % (n, n) for n, _ in ART) + "A.LesTex = AzrLes; A.LesS = AzrLesSampler; A.LowTex = AzrLow; A.LowS = AzrLowSampler; A.HighTex = AzrHigh; A.HighS = AzrHighSampler; A.SoftM4 = AzrSoft4; A.SoftM5 = AzrSoft5; A.SoftL = AzrSoftL; A.SoftS = AzrLowSampler;\n" + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
     tm, tv, tl = g.texobj(tex["map"]), g.texobj(tex["vol"]), g.texobj(tex["les"])
-    sky = [("AzrLow", g.texobj(tex["low"])), ("AzrHigh", g.texobj(tex["high"]))]
+    sky = [("AzrLow", g.texobj(tex["low"])), ("AzrHigh", g.texobj(tex["high"])), ("AzrSoft4", g.texobj(tex["SoftMap4"])), ("AzrSoft5", g.texobj(tex["SoftMap5"])), ("AzrSoftL", g.texobj(tex["SoftLow"]))]
     cd = g.custom("寫實雲：雲團", pc + "return AzrReal_CD(P, A, RelCm, CamCm, WindM, AzrMap, AzrMapSampler, AzrCirrus, AzrCirrusSampler, AzrVol, AzrVolSampler);", common + sky + [("AzrLes", tl), ("AzrVol", tv), ("AzrMap", tm), ("AzrCirrus", g.texobj(tex["cirrus"]))], F3, include=REAL_USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in bw.VAO_SETTINGS:
