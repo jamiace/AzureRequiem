@@ -235,8 +235,8 @@
   X(CloudRealKitLit, CloudReal, Float, FW|FP, 0, 2, 0.9, 0.01, "亮面亮度", "倍", "【提案】") \
   X(CloudRealKitWarm, CloudReal, Float, FW|FP, 0, 3, 1, 0.01, "日落時從縫裡透過來的暖光", "倍", "【提案】") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
-  X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.056, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \
-  X(SkyDuskOzone, CloudReal, Float, FW|FP, 0, 0.02, 0.0054, 0.0001, "日落的臭氧", "1/km", "【提案】寫實外觀的日落才用；多＝高處偏紫，少＝高處偏藍綠") \
+  X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.066, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \
+  X(SkyDuskOzone, CloudReal, Float, FW|FP, 0, 0.02, 0.0070, 0.0001, "日落的臭氧", "1/km", "【提案】寫實外觀的日落才用；多＝高處偏紫，少＝高處偏藍綠") \
   X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
   X(SkyRealHorizon, CloudReal, Float, FW|FP, 0, 3, 1.8, 0.05, "地平線從米白改成淡藍白", "倍", "【提案】寫實外觀的白天才用；0＝不改") \
   X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \

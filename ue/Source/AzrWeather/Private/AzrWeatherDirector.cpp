@@ -203,7 +203,12 @@ double DuskSea(const azrw::Params& A, double SunElDeg)
 }
 constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 1.5, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
 // 日落的空氣（SkyDuskRayleigh、SkyDuskOzone）：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
-double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], A[P::SkyDuskRayleigh], DuskLift(A, El)); }
+// 空氣比曝光早換好（太陽 18°→10°，曝光是 18°→7°）：不然 17:15 前後曝光先升、空氣還是白天的，地平線會先變成一片亮黃【提案】
+double DuskAir(const azrw::Params& A, double El)
+{
+	return RealLook(A) && A[P::CloudRealSky] > 0.5 ? (1.0 - FMath::SmoothStep(10.0, 18.0, El)) * FMath::SmoothStep(-6.0, 0.0, El) : 0.0;
+}
+double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], A[P::SkyDuskRayleigh], DuskAir(A, El)); }
 /** 白天地平線的顏色：靠海面那段空氣很厚，散射早就飽和，顏色只跟「天空亮度的顏色倍率」有關；頭頂的空氣薄，顏色＝倍率 × 散射係數。
     → 倍率除、散射係數乘同一個數：頭頂的藍不變，只有地平線從米白變成淡藍白。日落（傍晚那套）不動【提案】 */
 azrw::Rgb SkyHorizonK(const azrw::Params& A, double El)
@@ -212,7 +217,7 @@ azrw::Rgb SkyHorizonK(const azrw::Params& A, double El)
 	return {FMath::Pow(1.36, W), FMath::Pow(1.08, W), FMath::Pow(0.90, W)};
 }
 FLinearColor SkyRayleighColorAt(const azrw::Params& A, double El) { const azrw::Rgb K = SkyHorizonK(A, El); return FLinearColor(F(0.175287 * K.r), F(0.409607 * K.g), F(K.b)); }
-double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], A[P::SkyDuskOzone] + 0.0012 * FMath::Clamp((El - 4.0) / 2.0, 0.0, 1.0), DuskLift(A, El)); }
+double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyOzone], A[P::SkyDuskOzone] + 0.0012 * FMath::Clamp((El - 4.0) / 2.0, 0.0, 1.0), DuskAir(A, El)); }
 /** 第七輪：網頁畫面值 → UE 亮度＝2^(EV100 − 曝光補償)（MPC SkyNightToLum）。固定 EV100 模式用面板的 EV100；自動模式沒有固定值，用網頁模式的 EV100【近似】 */
 double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 {
@@ -768,6 +773,15 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			return F(FMath::RoundToDouble(FMath::Lerp(Full, 1.0, FMath::Clamp((8.5 - SunState.elevationDeg) / 3.5, 0.0, 1.0)) * 2.0) * 0.5);
 		};
 		if (bHaveCloudTraceMode && CloudComp->ShadowViewSampleCountScale != ShadowScale()) CloudComp->SetShadowViewSampleCountScale(ShadowScale());
+		const auto ShadowKm = [&]() -> float
+		{
+			// 只有積雲的天空：追到雲頂就夠，步子才細（8 km 平分時暗面會出現一塊邊界很硬的灰藍，2026-12-24）【提案】
+			const double Full = A[P::CloudShadowTracingKm];
+			if (!RealLook(A) || A[P::CloudRealKit] < 0.5 || A[P::CloudRealKitUCov] <= 0.0 || A[P::CloudRealKitACov] > 0.0 || A[P::CloudRealKitBCov] > 0.0) return F(Full);
+			const double Need = 1.1 * A[P::CloudRealKitUThickM] * 0.001 / FMath::Max(FMath::Sin(FMath::DegreesToRadians(SunState.elevationDeg)), 0.05);
+			return F(FMath::Min(Full, FMath::Max(3.0, FMath::CeilToDouble(Need * 2.0) * 0.5)));
+		};
+		if (bHaveCloudTraceMode && CloudComp->ShadowTracingDistance != ShadowKm()) CloudComp->SetShadowTracingDistance(ShadowKm());
 		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps;
 		bCloudDuskSteps = bDuskSteps;
 		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bDuskSteps ? 2.f : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
@@ -777,6 +791,9 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			// 在雲底下飛：雲都在島後面，雙邊取樣（4）山稜才不會漏出一排天空的亮點；在上空雲會疊在島前面，4 會鋸齒，照舊用 2（2026-12-24 對照）【提案】
 			if (IConsoleVariable* UpCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.UpsamplingMode"))) UpCVar->Set(bLow ? 4 : 2, ECVF_SetByCode);
 		}
+		// 元件天空在雲裡和雲上：模式 0 在 6 km 內不沿用上一格，近雲只剩四分之一解析度（糊、雲緣鋸齒）。白天改 1（二分之一）、日落改 3（全解析度）；多的時間由下面 64 km 的步長省回來（2026-12-24 對照）【提案】
+		const bool bKitHigh = RealLook(A) && !bLow && A[P::CloudRealKit] > 0.5;
+		if (static IConsoleVariable* KitMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode")); KitMode && RealLook(A)) if (const int32 Want = bLow ? 1 : bKitHigh ? (bDuskSteps ? 3 : 1) : 0; KitMode->GetInt() != Want) KitMode->Set(Want, ECVF_SetByCode);
 		bCloudLowMode = bLow;
 		// 元件天空在雲底下飛：雲便宜，用全解析度畫，雲邊和逆光的金邊才不會一格一格（多約 9 毫秒）；在雲裡和雲上太貴（10,000 呎 134 毫秒），照舊（2026-12-24 對照）【提案】
 		if (static IConsoleVariable* RT = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget")); RT) if (const int32 Want = RealLook(A) && bLow && A[P::CloudRealKit] > 0.5 ? 0 : 1; RT->GetInt() != Want) RT->Set(Want, ECVF_SetByCode);
@@ -811,7 +828,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
 			CloudComp->SetLayerHeight(F(L.heightKm));
 		}
-		if (bTraceModeChanged || Changed({P::CloudViewSamples, P::CloudShadowSamples, P::CloudReflectionSamples, P::CloudReflectionRayMax, P::CloudTracingMaxKm, P::CloudTracingHighKm, P::CloudLook, P::WeatherRain,
+		if (bTraceModeChanged || Changed({P::CloudViewSamples, P::CloudShadowSamples, P::CloudReflectionSamples, P::CloudReflectionRayMax, P::CloudTracingMaxKm, P::CloudTracingHighKm, P::CloudLook, P::WeatherRain, P::CloudRealKit,
 		                                  P::CloudTracingStartKm, P::CloudShadowTracingKm}))
 		{
 			// 高空：步數上限、到滿步數的距離、步數倍率一起乘 k，步長不變粗（見 AzrWeatherParams.h CloudTraceHigh）。k＝1 時還原原本的 CVar
@@ -819,7 +836,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			static IConsoleVariable* DistCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
 			const int32 CapBase = OrigViewRayMax >= 0 ? OrigViewRayMax : (CapCVar ? CapCVar->GetInt() : 2048);
 			// 寫實雲：8 km 以上的光線就用滿步數（原本要到追蹤上限才滿，近處的雲每一步太長 → 雲面一粒粒的砂紙雜點，r13d 對照拍過）【提案】
-			const float DistBase = bReal ? FMath::Min(8.f, F(A[P::CloudTracingMaxKm])) : OrigDistToSampleMax >= 0.f ? OrigDistToSampleMax : (DistCVar ? DistCVar->GetFloat() : 50.f);
+			const float DistBase = bReal ? FMath::Min(bKitHigh ? 64.f : 8.f, F(A[P::CloudTracingMaxKm])) : OrigDistToSampleMax >= 0.f ? OrigDistToSampleMax : (DistCVar ? DistCVar->GetFloat() : 50.f);
 			ApplyCVarAB(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"), FMath::RoundToInt(CapBase * SampleK), SampleK > 1.0001, OrigViewRayMax);
 			ApplyCVarFloatAB(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"), F(DistBase * SampleK), bReal || SampleK > 1.0001, OrigDistToSampleMax);
 			CloudComp->SetViewSampleCountScale(F(A[P::CloudViewSamples] * SampleK * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0)));
@@ -833,7 +850,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			CloudComp->SetReflectionViewSampleCountScale(F(A[P::CloudReflectionSamples] * SampleK));
 			CloudComp->SetTracingMaxDistance(F(azrw::CloudTraceKm(A, bHigh)));
 			CloudComp->SetTracingStartMaxDistance(F(A[P::CloudTracingStartKm]));
-			CloudComp->SetShadowTracingDistance(F(A[P::CloudShadowTracingKm]));
+			CloudComp->SetShadowTracingDistance(ShadowKm());
 		}
 		if (Changed({P::CloudGroundBounce}))
 		{

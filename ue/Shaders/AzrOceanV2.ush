@@ -37,11 +37,12 @@ static const float AZR_V2_SLOPE_E[3] = {2.0, 0.0, 0.0};
 static const float AZR_V2_ALT_S = 0.7937;                         // 第二份的大小比例（2^(−1/3)）【提案】
 static const float AZR_V2_SWELL = 0.85;                          // 長湧浪的示性波高＝浪高 × 這個【提案】
 static const float AZR_V2_LONG = 1.3;                            // 第 0 層（FFT 長浪，最不規則）加大幾倍，補長湧浪收小的份（r13d）【提案】
-static const float AZR_V2_FACE = 20.0;                           // 浪面明暗：坡度幾倍【提案】
+static const float AZR_V2_FACE = 26.0;                           // 浪面明暗：坡度幾倍（坡度以 50 m 以下的短浪為主）【提案】
+static const float AZR_V2_GLINT = 3.0;                           // 背向鏡頭的浪面多映到的天光，幾倍【提案】
 static const float AZR_V2_FOAM_LAG = 0.7;                         // 泡沫拖尾：幾秒前的 J【提案】
 
-static const float AZR_V2_ROT1[3] = {-7.0, -14.0, -11.0};         // 第一份轉幾度（r13d：兩份方向不同，貼圖重複的格子對不齊）【提案】
-static const float AZR_V2_ROT2[3] = {11.0, 19.0, 27.0};           // 第二份轉幾度【提案】
+static const float AZR_V2_ROT1[3] = {-15.0, -23.0, -30.0};        // 第一份轉幾度（r17 再散開：原本 ±10° 左右，浪峰全部平行，像布紋。r13d：兩份方向不同，貼圖重複的格子對不齊）【提案】
+static const float AZR_V2_ROT2[3] = {19.0, 29.0, 37.0};           // 第二份轉幾度【提案】
 
 /** 一點的浪（世界 X、Y；公尺） */
 struct AzrV2Acc
@@ -139,8 +140,9 @@ float4 AzrV2_CopyW(int c, float2 P, out float Kb)
 	float sc = 1.0 / (0.55 * AZR_V2_L[c]);
 	float nz = AzrOcean_NoiseD(P * sc + float2(float(c) * 7.13, float(c) * -3.71), gn);
 	float t = saturate((nz - 0.3) / 0.4);
-	float w = t * t * (3.0 - 2.0 * t);
-	float dw = (t > 0.0 && t < 1.0) ? 6.0 * t * (1.0 - t) / 0.4 : 0.0;
+	// 每個地方兩份都留一些（0.15～0.85）：只剩一份的地方只有一個方向的浪，看起來就是整齊的平行紋【提案】
+	float w = 0.15 + 0.70 * t * t * (3.0 - 2.0 * t);
+	float dw = (t > 0.0 && t < 1.0) ? 0.70 * 6.0 * t * (1.0 - t) / 0.4 : 0.0;
 	float N = sqrt(w * w + (1.0 - w) * (1.0 - w));
 	float dN = (2.0 * w - 1.0) / N;
 	float da = (N - w * dN) / (N * N), db = (-N - (1.0 - w) * dN) / (N * N);
@@ -365,9 +367,10 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	A = AzrV2_Cascade(A, A1, A1S, B1, B1S, 1, P, K, W.z, T, FootM, g1, gst, true);
 	// 從高處看，一格 199 m 的中浪最容易露出重複：像素變大就先收小坡度，少掉的算進粗糙度（換成湧浪和陣風起伏）【提案】
 	float kf = (1.0 - 0.65 * smoothstep(1.5, 8.0, FootM) * smoothstep(200.0, 900.0, -CamRelCm.z * 0.01)) * (1.0 - hiCam);
-	A.s = s0 + (A.s - s0) * kf;
+	float2 sMid = A.s - s0;      // 中浪原本的坡度（浪面明暗用；高空也留著，小於像素的已由 mip 平均掉）
+	A.s = s0 + sMid * kf;
 	A.res = r0 + (A.res - r0) * kf * kf;
-	float2 big = A.s + 2.5 * s0;      // 大浪、中浪的坡度（浪面明暗用，不含小波紋）
+	float2 s01 = A.s;
 	A = AzrV2_Cascade(A, A2, A2S, B2, B2S, 2, P, K, W.z, T, FootM, g2, gst, true);
 	float chop = Gain.w;
 	// 法線：位移後的表面 ∇'h = M⁻¹ ∇h（M＝I＋λ∇D，對稱）
@@ -435,21 +438,21 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 浪面明暗：朝鏡頭、朝太陽的浪面看進水裡，亮；背面暗。浪峰薄，透出多一點光。只改同一個海色的濃淡，不換色【提案】
 	float2 vh = float2(V.x, V.y) / max(length(float2(V.x, V.y)), 1e-3);
 	float2 sh = float2(L3.x, L3.y) / max(length(float2(L3.x, L3.y)), 1e-3);
-	// 近處浪面大、細節多：明暗收小、摻進小波紋的坡度，才不會變成一塊塊平塗的色斑
+	// 以短浪（50 m 以下）為主；長浪、湧浪只留一點，而且一片強、一片弱：長浪份量一大，從 1,000 呎到高空都只剩一種間距的藍綠條紋（2026-12-24 逐項關閉查到）。
+	// 陣風大的地方細波多、水色暗一點（和粗糙度用同一份 gg）【提案】
 	float nearK = smoothstep(300.0, 2500.0, length(CamRelCm) * 0.01);
-	float2 fs = A.s;
-	float2 sg = float2(sw.y, sw.z);
-	float steepV = inSh * (1.0 - nearK);      // 近處往下看：湧浪的明暗收小，不然一塊塊深色像水底的髒污【提案】
-	float2 fg = lerp(0.35 * big + 0.75 * fs + 0.45 * sg, big + 0.6 * sg, nearK);      // 以短波為主：長湧浪的份量大就是一條條平行亮帶【提案】
-	float face = -dot(fg, 0.75 * vh + 0.45 * sh) * AZR_V2_FACE * lerp(0.7, 1.0, nearK);
-	face = 1.3 * face / (1.0 + abs(face));
-	float lift = 1.08 * exp((0.55 * face + 0.25 * O.Crest + 0.06 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep) * (1.0 - 0.5 * steepV));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
+	float steepV = inSh * (1.0 - nearK);      // 近處往下看：明暗收小，不然一塊塊深色像水底的髒污【提案】
+	float pch = AzrOcean_Noise(float2(0.60 * P.x - 0.80 * P.y, 0.60 * P.y + 0.80 * P.x) / 830.0 + 1.9);
+	float2 fg = sMid + 0.8 * (A.s - s01) + 0.55 * (0.3 + 1.4 * pch) * s0 + 0.35 * float2(sw.y, sw.z);
+	float face = -dot(fg, 0.75 * vh + 0.45 * sh) * AZR_V2_FACE;
+	face = 1.3 * face / (1.0 + abs(face)) - 0.45 * gg;
+	float lift = 1.08 * exp((0.60 * face + 0.12 * O.Crest + 0.06 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep) * (1.0 - 0.5 * steepV));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
 	O.Scat *= lift;
 	O.Scat = O.Scat * lerp(float3(0.55, 0.30, 1.30), float3(1.0, 1.0, 1.0), smoothstep(3.0, 22.0, SunDir.w));      // 太陽低時水裡透出來的光收小、偏藍：不然暖光一照整片墨綠【提案】
 	// 新大氣的天光偏藍、綠少：水色補回導演定案的漸層（只有白天）【提案】
 	O.Scat = O.Scat * lerp(float3(1.0, 1.0, 1.0), float3(1.0, 1.22, 0.93), smoothstep(10.0, 30.0, SunDir.w));
-	// 下午面向太陽那一側：斜進水裡的光往前散，外海整片又亮又翠綠，看不出漸層。外海拉回正午定案的藍；近岸的翠綠不動（2026-12-24：綠藍比 0.80 → 正午 0.7）【提案】
-	float toward = smoothstep(-0.3, 0.8, -dot(vh, sh)), aftK = smoothstep(3.0, 14.0, SunDir.w) * O.Deep, aftS = 1.0 - smoothstep(38.0, 58.0, SunDir.w), aftF = 1.0 - smoothstep(50.0, 74.0, SunDir.w);
+	// 下午面向太陽那一側：斜進水裡的光往前散，外海整片又亮又翠綠，看不出漸層。外海拉回正午定案的藍；近岸的翠綠不動。r17：太陽 56° 以下都套（原本 38° 起就退掉，13:30 的外海偏綠）（2026-12-24：綠藍比 0.80 → 正午 0.7）【提案】
+	float toward = smoothstep(-0.3, 0.8, -dot(vh, sh)), aftK = smoothstep(3.0, 14.0, SunDir.w) * O.Deep, aftS = 1.0 - smoothstep(56.0, 76.0, SunDir.w), aftF = aftS;
 	float3 aftT = lerp(float3(1.0, 1.0, 1.0), lerp(lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.64, 1.00), aftS), lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.50, 0.84), aftF), toward), aftK);
 	O.Scat = O.Scat * aftT;
 	float back = pow(saturate(dot(L3, -V)), 4.0) * pow(0.5 - 0.5 * dot(L3, O.Normal), 3.0);
@@ -471,6 +474,10 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float shFr = 1.0 - (0.02 + 0.98 * pow(1.0 - saturate(dot(V, O.Normal)), 5.0));
 	const float shK = 1.10;      // 用照到太陽的海「改前改後一樣亮」對出來的【提案】
 	O.Sss += shF * shK * shA * shFr * (View.DirectionalLightColor.rgb * PI * shPh + shSky / (4.0 * PI));
+	// 天空的碎亮面：背向鏡頭的浪面看得比較斜，天光反射多（Fresnel 的差）。引擎的倒影壓得很柔，補這一份；浪小於像素就自己消失。日落不加（倒影已經定案）【提案】
+	float3 gN = normalize(float3(-A.s.x, -A.s.y, 1.0));
+	float gF = pow(1.0 - saturate(dot(V, gN)), 5.0) - pow(1.0 - saturate(V.z), 5.0);
+	O.Sss += shSky / PI * AZR_V2_GLINT * max(gF - 0.05, 0.0) * (1.0 - O.Foam) * smoothstep(10.0, 24.0, SunDir.w);
 	O.Abs += O.Scat * shF; O.Scat *= 1.0 - shF;
 	return O;
 }
