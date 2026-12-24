@@ -23,5 +23,5 @@ r=np.random.default_rng(2);n=20000;Q=np.c_[r.uniform(-6e4,6e4,(n,2)),r.uniform(1
 subprocess.check_call(['g++','-std=c++17','-O2','-w','-I'+U+'/tools/ue','t.cpp','-o','t'])
 for name,c,th,km,d,tf in (('小積雲',.84,2000,26,90,0),('雲海',.97,5200,100,90,0),('雲海＋小雲塔',.985,5200,100,90,1),('散布＋小雲塔',.93,2600,42,90,1),('散布',.88,3000,60,90,0),('緩雲海',1.,2600,160,325,0)):
     subprocess.check_call(['./t']+[str(x) for x in (c,th,km,d,tf)]);o=np.fromfile('oo',np.float32)
-    P=np.array([1,c,1000,th,km,d,45,130.2,1,66,2000,150,90,.10,.17,1,.6,.15,0,1.22,3.4,0,tf],float);b=np.array([H.top(R,Rs,A,As,P,*map(float,q))[2] for q in Q]);m=b>0
+    P=np.array([1,c,1000,th,km,d,45,130.2,1,66,2000,150,90,.10,.17,1,.6,.15,0,1.22,3.4,0,tf,16.,1150.,.5],float);b=np.array([H.top(R,Rs,A,As,P,*map(float,q))[2] for q in Q]);m=b>0
     print(name,'有雲 %.1f%% 有無一致 %.3f%% 厚度差超過 1 m 的點 %d 個、最大 %.3f m'%(m.mean()*100,(m==(o>0)).mean()*100,(abs(o-b)[m]>1).sum(),abs(o-b)[m].max()))

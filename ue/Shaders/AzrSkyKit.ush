@@ -56,9 +56,9 @@ float AzrKit_UT(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 
 	if (hc > 0.0 && t > 0.0) t *= lerp(1.0, smoothstep(0.03, 0.13, Map.SampleLevel(S, uv, max(l, 5.5)).a - (1.0 - K.UCov)), hc);
 	if (K.UTuft > 0.0 && t > 0.0 && !sm && !calm)
 	{
-		// 低處墊一層柔而薄的底，上面一簇簇冒出幾百公尺寬的小雲塔；另一張 47 km 的大塊決定哪裡成簇【提案】
-		float a4 = Map.SampleLevel(S, AzrKit_Uv(p, 12.0, K.UDir + 37.0, 5.0, -9.0), max(lod + 2.4, 4.4)).a, m5 = smoothstep(0.03, 0.22, Map.SampleLevel(S, AzrKit_Uv(p, 47.0, K.UDir - 23.0, -13.0, 21.0), max(lod + 0.45, 5.0)).a);
-		float up = K.UTuft * (1.0 - exp(-3.2 * max(a4 - 0.05, 0.0))) * lerp(0.10, 1.0, m5) * 820.0 / K.UThickM, lo = 0.10 * min(t * 14.0, 1.0) + 0.5 * t, edge = min(t * 10.0, 1.0);
+		// 低處墊一層柔而薄的底，上面一簇簇冒出 0.5～1 km 寬的小雲塔（大小照導演的機上影片推算）；另一張 47 km 的大塊決定哪裡成簇【提案】
+		float a4 = Map.SampleLevel(S, AzrKit_Uv(p, 16.0, K.UDir + 37.0, 5.0, -9.0), max(lod + 2.0, 4.4)).a, m5 = smoothstep(0.03, 0.22, Map.SampleLevel(S, AzrKit_Uv(p, 47.0, K.UDir - 23.0, -13.0, 21.0), max(lod + 0.45, 5.0)).a);
+		float up = K.UTuft * (1.0 - exp(-4.6 * max(a4 - 0.05, 0.0))) * lerp(0.10, 1.0, m5) * 1150.0 / K.UThickM, lo = 0.10 * min(t * 14.0, 1.0) + 0.5 * t, edge = min(t * 10.0, 1.0);
 		t = lerp(t, lo, K.UTuft) + up * edge; cr = 1.0 - K.UTuft * (1.0 - max(smoothstep(50.0, 260.0, up * K.UThickM), smoothstep(0.14, 0.34, lo)));
 	}
 	return t;
@@ -482,7 +482,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 			float tl = sm ? 1.44 * smoothstep(300.0, 1100.0, T) : cu ? 0.6 * smoothstep(1200.0, 3200.0, T) : 0.0; if (cu) tl = max(tl, 1.1 * K.UTuft * cr);      // 堆得高的團：泡泡挖深一點，側面才是一團疊一團【提案】
 			float s1 = e - amp * nq * (150.0 * n1 * (1.0 + 1.5 * tl) + 90.0 * n2 * (1.0 + 0.6 * tl)) * saturate(1.0 - e / (420.0 + 400.0 * tl)); float s0 = max(s - amp * sc * dig, 0.35 * (e - 60.0));
 			s = cu ? s1 : lerp(s0, s1, nk); cav = lerp(cav, ncv, nk);
-			if (cu && K.UTuft > 0.0) cav = clamp(cav + K.UTuft * (0.26 * (1.0 - cr) * (1.0 - smoothstep(0.0, 0.5, ncv - 0.5)) - 0.22 * cr), 0.0, 1.4);      // 低處偏藍灰、雲塔偏白
+			if (cu && K.UTuft > 0.0) cav = clamp(cav + K.UTuft * (0.76 * (1.0 - cr) * (1.0 - smoothstep(0.0, 0.5, ncv - 0.5)) - 0.22 * cr), 0.0, 1.5);      // 低處偏藍灰、雲塔偏白
 		}
 		else { s -= amp * sc * dig; s = max(s, 0.35 * (e - 60.0)); }
 		if (tn > 0.0 && s > -45.0 && s < 200.0)
@@ -551,7 +551,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		if (id == 1 && !bShadow) d0 = lerp(d0, saturate(s / (90.0 + min(distM, 40000.0) * 0.004)), 0.5 * AzrKit_B10(K) * (1.0 - tn));      //b10 雲邊慢慢變薄，兩片雲疊在一起才不是一道硬摺線【提案】
 		if (hk > 0.0) d0 = lerp(d0, saturate(s / (170.0 + min(distM, 60000.0) * 0.003)) * lerp(0.05, 1.0, smoothstep(40.0, 330.0, T + 160.0 * (n.g - 0.5))), 0.85 * hk * (1.0 - 0.8 * tn));      // 從高處看：邊緣一、兩百公尺慢慢變薄，靠海的薄處透出海的藍
 		O.Extinction = K.Dens * d0 * lerp(d0, 1.0, 0.25) * (mid ? 0.8 : 1.0) * (cu ? 1.0 : lerp(0.10, 1.0, smoothstep(30.0, lerp(330.0, 170.0, smoothstep(0.08, 0.30, SunDir.z)), T + 90.0 * (n.r - 0.5)))) * lerp(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.5, h), farS);      // 薄的地方透光：洞的邊緣慢慢變薄，不是剪紙般的硬邊
-		O.Extinction = max(O.Extinction, veil) * lerp(0.35, 1.0, cr) * (1.0 - 0.75 * K.UBelly * (cu ? (1.0 - smoothstep(0.25, 0.5, bd)) * (1.0 - smoothstep(900.0, 2400.0, T)) : 0.0));
+		O.Extinction = max(O.Extinction, veil) * lerp(0.20, 1.0, cr) * (1.0 - 0.75 * K.UBelly * (cu ? (1.0 - smoothstep(0.25, 0.5, bd)) * (1.0 - smoothstep(900.0, 2400.0, T)) : 0.0));
 		if (cu && K.UBelly > 0.0) bellyK = lerp(1.0, 1.9 - 1.55 * bd, K.UBelly * (1.0 - smoothstep(0.0, 0.5, h)));
 	}
 	O.Extinction *= exp(-9.0 * smoothstep(0.6, 1.0, distM / (P.TraceMaxKm * 1000.0)));
@@ -659,6 +659,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	if (id == 1) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.16, 0.10, 0.055), low * AzrKit_B10(K) * smoothstep(7000.0, 22000.0, distM) * (1.0 - 0.7 * smoothstep(250.0, 900.0, T)));      //b10 遠處雲帶的薄邊：淡淡的金，不是一圈死白【提案】
 	if (id == 2) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.42, 0.25, 0.19), low * AzrKit_B10(K) * (1.0 - 0.8 * smoothstep(160.0, 420.0, T)));      //b10 中層雲的薄邊：玫瑰金，不是白【提案】
 	if (id == 4) O.AlbedoRGB *= lerp(1.06, 0.60, cav) * lerp(float3(1.0, 1.0, 1.0), float3(0.94, 0.98, 1.05), cav);
+	if (id == 4 && K.UTuft > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.70, 0.85, 1.08), K.UTuft * smoothstep(0.8, 1.2, cav));      // 低處壓成藍灰，雲塔才跳得出來（影片裡就是這樣）【提案】
 	if (hk > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), 0.76 * lerp(1.04, 0.72, cav) * lerp(float3(1.0, 1.0, 1.0), float3(0.94, 0.98, 1.05), cav), hk);
 	O.AlbedoRGB *= exp(clamp(3.5 * nearSun + 1.6 * nearSky, -0.8, 0.12));
 	if (id == 4 && low > 0.0 && floor(K.CDir) >= 320.0)
