@@ -409,7 +409,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 太陽低時，越貼近海平線收得越小：遠海一律朝鏡頭傾的話，(1) 離太陽要的角度差了 5° 以上，倒影光帶到遠處就斷；(2) 映到的是十幾度高的天，不是海平線那條天，又比較暗，接縫很硬（r19 逐項關閉查到）。
 	// 只看視線角度，沒有起訖距離；白天照舊【提案】
 	float lowK = 1.0 - smoothstep(8.0, 20.0, SunDir.w);
-	grad -= tc * s1 * (m1 + max(av - a0, 0.0)) * AZR_V2_VIS * lerp(1.0, smoothstep(0.0, 0.10, tanC), lowK);
+	grad -= tc * s1 * (m1 + max(av - a0, 0.0)) * AZR_V2_VIS * lerp(1.0, smoothstep(0.0, 0.10, tanC), lowK * smoothstep(600.0, 1500.0, -CamRelCm.z * 0.01));      // r21：低空（約 2,000 呎以下）照認可版 r18，太陽倒影到海平線才是碎亮點，不是一整條黃柱
 	unres *= 0.5 + 0.5 * saturate(m2 - m1 * m1);
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh);      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
@@ -484,6 +484,10 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	O.Sss += shSky / PI * AZR_V2_GLINT * max(gF - 0.05, 0.0) * (1.0 - O.Foam) * smoothstep(10.0, 24.0, SunDir.w);
 	// 高空日落往下看只剩倒影，粗糙度又大，整片海是平的一個顏色：陣風大、背向鏡頭的長浪少映一點天光，才有一塊深一塊淺【提案】
 	AzrV2_gGust = hiCam * lowK * clamp(0.24 + 2.0 * gg - 2.5 * dot(s0, vh), 0.0, 0.6);
+	// 雲洞裡的海：鏡頭 5,000 呎以上、太陽低時，海面映的橘紅天光收掉（不然像岩漿），露出深藍紫；太陽正下方只留一道暖光：越往太陽越窄，兩側柔柔淡出。低空完全不變（2026-12-25）【提案】      //cu21
+	float cuHi = smoothstep(1524.0, 2700.0, -CamRelCm.z * 0.01) * lowK * smoothstep(-6.0, -1.0, SunDir.w);      //cu21
+	float cuLat = (vh.x * sh.y - vh.y * sh.x) / (0.022 + 0.20 * saturate(V.z)), cuGlow = exp(-cuLat * cuLat) * smoothstep(0.0, 0.5, -dot(vh, sh));      //cu21
+	if (cuHi > 0.0) { AzrV2_gGust = lerp(AzrV2_gGust, lerp(0.975, 0.83, cuGlow), cuHi); O.Sss += shSky * float3(0.030, 0.036, 0.095) * (cuHi / PI); }      //cu21
 	O.Abs += O.Scat * shF; O.Scat *= 1.0 - shF;
 	return O;
 }
