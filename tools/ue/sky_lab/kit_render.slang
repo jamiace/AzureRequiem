@@ -36,15 +36,16 @@ void render(uint3 id : SV_DispatchThreadID)
 	float2 px = Px[id.x]; float ce = cos(px.y); float3 d = float3(ce * cos(px.x), ce * sin(px.x), sin(px.y));      // px＝方位（自北順時針）、仰角
 	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(0, 0);
 	float lo[3] = {K.ABaseM - 0.85 * K.AThickM - 120.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 9700.0}, hi[3] = {K.ABaseM + 1.3 * K.AThickM + 2100.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0}; bool on[3] = {K.ACov > 0.0, K.BCov > 0.0, K.CAmt > 0.0};
-	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) lo[0] = min(lo[0], AzrKit_UnderLo(E[2]) - 10.0);
+	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	float maxM = E[6] * 1000.0, t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[3] = {1.0, 1.0, 1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float sg[3] = {1.0, 0.3, 0.027}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
 	for (int it = 0; it < 1600 && t < maxM && TT[0] > 0.01; it++)
 	{
-		float z = cam.z * 0.01 + d.z * t; bool in0 = false, hiL = false; float nx = 1e9;
+		float z = cam.z * 0.01 + d.z * t, sea = z + t * t / 12720000.0; if (K.Round > 0.0) z = sea; bool in0 = false, hiL = false; float nx = 1e9;
 		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k]) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
-		if (z < 0.0) break;
+		if (sea < 0.0) break;
+		if (!in0 && K.Round > 0.0) { if (d.z >= 0.0 && z > max(hi[0], max(hi[1], hi[2]))) break; t += 150.0 + 0.01 * t; continue; }
 		if (!in0) { if (nx > 1e8) break; t += nx + 1.0; continue; }
 		float dt = hiL ? clamp(8.0 / max(abs(d.z), 0.02), 40.0, 400.0) : clamp(70.0 * q * (1.0 + t / 14000.0), 40.0 * q, 700.0 * q);
 		float3 rel = d * ((t + jit * dt) * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);

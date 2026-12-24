@@ -882,7 +882,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const float ViewScale = F(A[P::CloudViewSamples] * SampleK * RealRainK(A) * (bCloudDuskSteps ? 0.488 : bHigh && A[P::CloudRealKit] > 0.5 ? FMath::Clamp(double(CVarKitDayViewK.GetValueOnGameThread()), 0.1, 2.0) : 1.0) * (GKitNearK = KitNearK()));
 		if (bReal && A[P::CloudRealKit] > 0.5 && CloudComp->ViewSampleCountScale != ViewScale) CloudComp->SetViewSampleCountScale(ViewScale);
 		if (bTraceModeChanged || Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
-		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm, P::CloudRealFloorM}))
+		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm, P::CloudRealFloorM,
+		             P::CloudLook, P::CloudRealKit, P::CloudRealKitRound, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitUnder}))
 		{
 			const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
@@ -935,6 +936,12 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 			const double Ft = Cam ? Cam->GetCameraLocation().Z / 30.48 : 0.0;
 			S.AutoExposureBias -= F(0.6 * FMath::SmoothStep(8000.0, 28000.0, Ft) * FMath::Clamp((SunState.elevationDeg - 2.0) / 15.0, 0.0, 1.0));
+		}
+		if (RealLook(A) && A[P::PostHighDim] > 0.0)      // 高空收光（總表 PostHighDim）：比上面那條早開始
+		{
+			const APlayerCameraManager* DimCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+			const double DimFt = DimCam ? DimCam->GetCameraLocation().Z / 30.48 : 0.0;
+			S.AutoExposureBias -= F(A[P::PostHighDim] * FMath::SmoothStep(5000.0, 14000.0, DimFt) * FMath::Clamp((SunState.elevationDeg - 2.0) / 15.0, 0.0, 1.0));
 		}
 		const int32 Mode = A.I(P::PostExposureMode);
 		const bool bFixed = Mode >= 1;      // 1 固定、2 網頁：最低＝最高＝固定 EV100

@@ -394,6 +394,10 @@ Params WeatherBlender::Applied(const Params& target) const {
   return Lerp(from_, target, Ease(Progress()), FW);
 }
 
+bool KitRoundAir(const Params& p) {
+  return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0);
+}
+
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double traceKm) {
   const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
   double bottom = lowest - 1500.0;
@@ -401,6 +405,7 @@ CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double tra
   const double floorM = p.I(P::CloudLook) == 1 ? p[P::CloudRealFloorM] : 150.0;
   if (bottom < floorM) bottom = floorM;
   if (p.I(P::CloudLook) == 1 && p[P::WeatherRain] > 0) bottom = 20.0;      // 雨幕從雲底畫到海面
+  if (KitRoundAir(p)) bottom = 20.0;      // 擦過海面的視線在 6～16 km 外只剩幾十公尺高
   double top = p[P::CloudTowerFt];
   if (p[P::CloudTopFt] > top) top = p[P::CloudTopFt];
   if (p[P::CloudAltoAmount] > 0) { const double a = p[P::CloudAltoBaseFt] + p[P::CloudAltoThickFt]; if (a > top) top = a; }
