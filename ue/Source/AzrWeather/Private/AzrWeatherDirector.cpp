@@ -868,7 +868,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			double BaseM = 1e9;
 			if (A[P::CloudRealKitACov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitABaseM] - 0.6 * A[P::CloudRealKitAThickM]);
 			if (A[P::CloudRealKitBCov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitBBaseM] - 0.6 * A[P::CloudRealKitBThickM]);
-			if (A[P::CloudRealKitUCov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitUBaseM]);
+			if (A[P::CloudRealKitUCov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitUBaseM] - 480.0 * A[P::CloudRealKitUBelly]);
 			const double BaseFt = BaseM / 0.3048;
 			return 1.0 + 0.5 * FMath::RoundToDouble(4.0 * FMath::SmoothStep(BaseFt - 2000.0, BaseFt - 500.0, LowCamFt) * FMath::Clamp((SunState.elevationDeg - 12.0) / 8.0, 0.0, 1.0));
 		};
