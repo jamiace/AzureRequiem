@@ -4,18 +4,20 @@ import glob
 import json
 import os
 import sys
+from multiprocessing import Pool
 import numpy as np
+from scipy.optimize import minimize
 from PIL import Image, ImageDraw, ImageFont
 import fit
 from show import panel, swatches
-from skies import SKIES
+from skies import CLOUDS, SKIES
 from ue_sky import Sky, cloud_swatches, merged
 
 REFDIR = "/mnt/project-files/ue_cloud_refs/導演_1224/"
 SUNX = {"09": .2, "08": .5, "10": .5, "04": -.05, "05": -.5, "07": -1.2, "18": 1.6, "11": .5, "12": -.2}
 PICK = json.load(open(os.path.join(os.path.dirname(__file__), "pick.json")))
 FAM = {"A": "乾淨空氣", "B": "空氣加水氣塵埃", "C": "改瑞利與臭氧", "D": "空氣真實＋後製調色", "E": "綜合"}
-LABEL = dict(zen="天頂", up="上段", mid="中段", low="低處", hor="海平線", sun="太陽旁", anti="背太陽", top="太陽上方", edge="雲亮邊", lit="雲受光面", shade="雲暗面", sea="海（中距離）", sea_near="海（近處）")
+LABEL = dict(zen="天頂", up="上段", mid="中段", low="低處", hor="海平線", sun="太陽旁", anti="背太陽", top="太陽上方", halo="太陽外圈", edge="雲亮邊", lit="雲受光面", shade="雲暗面", sea="海（中距離）", sea_near="海（近處）")
 
 
 def font(n):
@@ -47,6 +49,60 @@ def tint_shade(p, sk):
     return p
 
 
+LOW_LIT = (150, 85, 125)       # 太陽下山後的低雲亮面【提案】
+LAYERS = {"low": (2.0, 12, 15.0), "mid": (4.5, 18, 14.0), "high": (9.0, 25, 21.0)}      # 高度 km、看過去的仰角、距離 km
+
+
+def cloud_layer(s, layer, sun, amb):
+    """一層雲的 (亮邊, 受光面, 暗面) 畫面色。sun、amb＝日光、天光各乘多少（RGB）。中、高層是薄雲：
+    受光面＝日光 ×0.6/π＋天光 ×0.5、暗面＝日光 ×0.08/π＋天光 ×0.4（假設值，沒對過實拍）"""
+    h, el, dist = LAYERS[layer]
+    e = s.E * s.sun_trans(h) / np.pi * sun; a = s.irradiance(h) / np.pi * amb
+    k = ((1.6, .5), (.52, .5), (.01, .25)) if layer == "low" else ((1.4, .5), (.6, .5), (.08, .4))
+    ins, th = s.aerial(40.0, el, dist, 0.3)
+    return s.display(np.stack([e * p + a * q for p, q in k]) * th + ins)
+
+
+def cloud_tints(p, sk, key):
+    """天空定了以後，雲要怎麼染。分兩條路，對應雲材質的兩個輸出：
+    日光（反照率 AlbedoRGB）＝全部雲共用的 CloudScatteredLuminanceScale × 每層的 AlbedoTint（每色不超過 1）；
+    天光（自發光 Emissive）＝那一層的天光照度 × AmbientMul。RadianceWanted＝離開雲面那一刻要有的亮度，太陽下山後只用這個"""
+    s = Sky(p, fast=True); t = sk["t"]; out = {}
+    want = {"low": (t.get("edge"), t.get("lit", LOW_LIT), t["shade"]), **{k: (None, *v) for k, v in CLOUDS[key].items()}}
+    names = ("edge", "lit", "shade"); down = s.sun_trans(2.0).max() < 1e-6      # 太陽已經照不到低雲
+    px = lambda c: (c * 255).round().astype(int).tolist()
+    for layer, w in want.items():
+        idx = [i for i in range(3) if w[i] is not None]; lab = fit.oklab(np.array([w[i] for i in idx]) / 255)
+        h, el, dist = LAYERS[layer]; ins, th = s.aerial(40.0, el, dist, 0.3); amb0 = float(s.irradiance(h).mean()) / np.pi
+
+        def nm(f, n):
+            v = np.zeros(n)
+            for _ in range(3):
+                v = minimize(f, v, method="Nelder-Mead", options={"maxiter": 200 * n, "adaptive": True}).x
+            return np.exp(np.clip(v, -4, 4))
+
+        def f(v):
+            c = np.clip(v, -4, 4); rgb = cloud_layer(s, layer, np.exp(c[:3]), np.exp(c[3:])); o = fit.oklab(rgb)[idx]
+            dead = max(0.0, float(rgb[0, 0] - rgb[0, 2]) - 0.55)      # 亮邊的藍掉太多就是死黃
+            sp = [((c[q:q + 3] - c[q:q + 3].mean()) ** 2).sum() for q in (0, 3)]      # 日光不要染太重；天光是另外加的，放寬
+            return float(((o - lab) ** 2).sum()) + 1.5e-3 * float(sp[0]) + 2e-4 * float(sp[1]) + 5e-5 * float((v ** 2).sum()) + 0.1 * dead ** 2
+        m = nm(f, 6)
+        face = {names[i]: nm(lambda v, i=i: float(((fit.oklab(s.display(amb0 * np.exp(np.clip(v, -4, 4)) * th + ins)) - fit.oklab(np.array(w[i]) / 255)) ** 2).sum()) + 5e-5 * float((v ** 2).sum()), 3) * amb0 for i in idx if i}
+        got = [s.display(face[n] * th + ins) if n in face else None for n in names] if down else list(cloud_layer(s, layer, m[:3], m[3:]))
+        raw = cloud_layer(s, layer, np.ones(3), np.ones(3))
+        out[layer] = {"height_km": h, "sun": m[:3], "AmbientMul": m[3:].tolist(), "RadianceWanted_cd_m2": {n: v.tolist() for n, v in face.items()},
+                      "predicted_srgb": {n: px(c) for n, c in zip(names, got) if c is not None}, "untinted_srgb": {n: px(c) for n, c in zip(names, raw)},
+                      "target_srgb": {names[i]: list(w[i]) for i in idx}}
+    if down:
+        for v in out.values():
+            del v["sun"], v["AmbientMul"]
+        return {"SunBelowClouds": True, "Layers": out}
+    top = np.max([v["sun"] for v in out.values()], axis=0)
+    for v in out.values():
+        v["AlbedoTint"] = (v.pop("sun") / top).tolist()
+    return {"SunBelowClouds": False, "CloudScatteredLuminanceScale": top.tolist(), "Layers": out}
+
+
 def mix(a, b, t):
     """兩組參數之間：散射係數走對數（倍數平均），其他走直線"""
     if isinstance(a, dict):
@@ -66,16 +122,42 @@ def blend(a, b, t):
     return p
 
 
+def prepare(job):
+    src, key = job; sk = SKIES[key]
+    p = tint_shade(fit.build(sk, json.load(open(f"{src}/cand_{key}.json"))[PICK[key]]["x"]), sk)
+    return key, (p, cloud_tints(p, sk, key) if key in CLOUDS else None)
+
+
+def cloud_sheet(tints, out):
+    """每組三層雲：上排不染、下排染過；每塊由左到右＝亮邊、受光面、暗面"""
+    if not tints:
+        return
+    f = font(18); c = Image.new("RGB", (1330, 60 + 120 * len(tints)), (24, 24, 26)); dr = ImageDraw.Draw(c)
+    for j, n in enumerate(("低層（2 km）", "中層（4.5 km）", "高層（9 km）")):
+        dr.text((330 + j * 335, 8), n, font=f, fill="white"); dr.text((330 + j * 335, 32), "亮邊　　　受光面　　暗面", font=font(15), fill=(180, 180, 180))
+    for i, (k, t) in enumerate(tints.items()):
+        y = 60 + i * 120; dr.text((8, y + 38), SKIES[k]["name"], font=f, fill="white")
+        for r, (field, n) in enumerate((("untinted_srgb", "不染"), ("predicted_srgb", "染過"), ("target_srgb", "想要"))):
+            dr.text((250, y + 6 + r * 36), n, font=f, fill="white")
+            for j, l in enumerate(LAYERS):
+                for q, z in enumerate(("edge", "lit", "shade")):
+                    if z in t["Layers"][l][field]:
+                        dr.rectangle((330 + j * 335 + q * 105, y + r * 36, 330 + j * 335 + q * 105 + 101, y + r * 36 + 33), fill=tuple(int(v) for v in t["Layers"][l][field][z]))
+    c.save(f"{out}/01_日落雲染色.jpg", quality=92)
+
+
 def main(src, out):
     os.makedirs(out + "/json", exist_ok=True)
     F, f = font(26), font(17)
-    full, rep = {}, []
+    full, rep, tints = {}, [], {}
+    with Pool() as pool:                                      # 雲的顏色每組各自獨立，平行算
+        ready = dict(pool.map(prepare, [(src, k) for k in SKIES if k in PICK and os.path.exists(f"{src}/cand_{k}.json")], chunksize=1))
     for key, sk in SKIES.items():
         path = f"{src}/cand_{key}.json"
         if key not in PICK or not os.path.exists(path):
             continue
         cand = json.load(open(path)); h = sk.get("h", 0.3)
-        p = tint_shade(fit.build(sk, cand[PICK[key]]["x"]), sk); s = Sky(p); full[key] = merged(p)
+        p, tint = ready[key]; s = Sky(p); full[key] = merged(p)
         o = fit.colours(s, sk); e, d, st = fit.score(o, sk, True)
         px = {k: (np.array(v) * 255).round().astype(int).tolist() for k, v in o.items()}
         doc = {"key": key, "name": sk["name"], "reference": sk["ref"], "status": "離線預測，沒有在 Unreal 拍過",
@@ -83,6 +165,8 @@ def main(src, out):
                **rnd(full[key]),
                "predicted_srgb": {k: px[k] for k in LABEL if k in px}, "target_srgb": sk["t"],
                "difference_oklab": {k: round(v, 3) for k, v in d.items()}, "horizon_step_oklab": {"太陽側": round(st[0], 3), "側面": round(st[1], 3), "背面": round(st[2], 3)}}
+        if tint:
+            doc["CloudTint"] = tints[key] = rnd(tint)
         json.dump(doc, open(f"{out}/json/{key}.json", "w"), ensure_ascii=False, indent=1)
         worst = max(d, key=d.get)
         rep.append((key, sk["name"], sk["ref"], np.mean(list(d.values())), LABEL[worst], d[worst], max(st)))
@@ -109,6 +193,7 @@ def main(src, out):
                 dr.rectangle((X + 6 + j * 30, Y + 6, X + 32 + j * 30, Y + 30), fill=tuple(int(a) for a in v))
             dr.text((X + 6, Y + 242), f"{FAM[k]}" + ("　← 留這組" if k == PICK[key] else ""), font=f, fill=(255, 220, 120) if k == PICK[key] else (200, 200, 200))
         c.save(f"{out}/{key}.jpg", quality=90)
+    cloud_sheet(tints, out)
     print("\n".join(f"| {n} | {r or '—'} | {m:.3f} | {w} {x:.3f} | {t:.3f} |" for _, n, r, m, w, x, t in rep))
     return full
 
