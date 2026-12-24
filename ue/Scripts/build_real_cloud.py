@@ -9,7 +9,7 @@ import build_weather_content as bw
 
 SRC = os.environ.get("AZR_REAL_TEX_DIR", "D:/Azure_Unreal/ue_import/clouds_real")
 ART_PATH = bw.ROOT + "/Materials/MPC_AzrCloudArt"
-REAL_USH = "/Project/AzrWeather/AzrCloudReal.ush"
+REAL_USH = "/Project/AzrWeather/AzrCloudReal%s.ush" % ("Storm" if os.environ.get("AZR_STORM") else "")      # AZR_STORM=1：主視覺「暴風雨剛過的日落」（試作）
 # 名稱、預設值（全部【提案】；導演程式每格用總表的 CloudReal* 寫入，這裡只是沒有導演程式時的值）；同名欄位見 AzrCloudReal.ush AzrRealArt
 ART = [("MapKm", 40), ("SlopeKm", 0.24), ("Cone", 0.4), ("CoverK", 1.1), ("GapK", 0.6), ("TopVar", 0.7), ("TowerK", 0.3), ("TowerH", 0.5), ("BaseRelief", 250), ("Deck", 0), ("Lump", 1), ("Billow", 2.4), ("Fine", 2.6), ("Dens", 0.05), ("SoftTopM", 60), ("SoftBaseM", 220), ("WispM", 150), ("NearM", 600), ("Cavity", 0.8),
        ("Ambient", 1.1), ("AmbDepthM", 400), ("AmbFloor", 0.3), ("Bounce", 1), ("Grey", 0.25), ("StratAmt", 0.35), ("StratThickM", 500), ("StratStretch", 3), ("CirAmt", 0.42), ("RainExt", 0.0009), ("RainSlant", 0.35), ("Rain", 0), ("BaseVar", 0), ("UnderM", 0), ("UnderRough", 0), ("BandK", 0), ("Puff", 0), ("VolKm", 0), ("VolZ", 1), ("VolGrow", 80), ("Vol2", -1000), ("Ceil", 0), ("LesKm", 0), ("LesGrow", 0), ("LesThin", 0.1), ("LesOffN", 0), ("LesOffE", 0), ("LesZ", 1), ("LesLean", 0), ("LesMix", 0), ("Sky", 0), ("SkyThick", 1), ("SkyMid", 1), ("SkyCir", 1), ("Torn", 0.6), ("Warp", 0.02), ("Dusk", 0), ("DuskGrow", 0)]
@@ -46,7 +46,7 @@ def textures():
     out["map"] = m
     out["cirrus"] = bw.import_texture(SRC, "T_AzrRealCirrus.png", "T_AzrRealCirrus")
     bw.set_texture_settings(out["cirrus"], gray=False, mips=True)
-    for k, n in (("low", "T_AzrSkyLow"), ("high", "T_AzrSkyHigh")):      # 整片天空的布局（tools/ue/make_sky_layout.py）
+    for k, n in (("low", "T_AzrSkyLow"), ("high", "T_AzrSkyHighMix" if "Wide" in os.environ.get("AZR_CUM", "") else "T_AzrSkyHigh")):      # 整片天空的布局（tools/ue/make_sky_layout.py）
         out[k] = bw.import_texture(SRC, n + ".png", n)
         bw.set_texture_settings(out[k], gray=False, mips=True)
         if k == "low" and out[k] is not None:      # 雲頂高度要 16 位元（RGBA16F）：8 位元會有等高線條紋
@@ -58,6 +58,18 @@ def textures():
         if out[k] is not None:
             bw.setp(out[k], "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
             bw.EAL.save_loaded_asset(out[k])
+    if "Wide" in cum:      # 雲堤的地圖：每 2 km 一格記著附近是哪幾朵（試驗）
+        out["place"] = bw.import_texture(SRC, "T_AzrPlace.png", "T_AzrPlace")
+        bw.set_texture_settings(out["place"], gray=False, mips=False)
+        bw.setp(out["place"], "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
+        bw.EAL.save_loaded_asset(out["place"])
+    if os.environ.get("AZR_STORM"):      # 積雨雲（tools/ue/make_storm.py，1024×512×512）
+        a = bw.import_texture(os.environ.get("AZR_STORM_DIR", "D:/Azure_Unreal/ue_import/storm"), "T_AzrStorm_Atlas.png", "T_AzrStorm_Atlas")
+        bw.set_texture_settings(a, gray=False, mips=False)
+        v = bw.build_volume(a, "VT_AzrStorm", 512)
+        bw.setp(v, "source2d_tile_size_x", 1024)
+        bw.set_texture_settings(v, gray=False, mips=True)
+        out["storm"] = v
     o = bw.import_texture(SRC, "T_AzrOceanSlope.png", "T_AzrOceanSlope")      # 海面細浪（tools/ue/make_ocean_slopes.py），M_AzrOcean 用
     bw.set_texture_settings(o, gray=False, mips=True)
     sh = bw.import_texture(SRC, "T_AzrShore.png", "T_AzrShore")      # 離岸距離（tools/ue/make_shore_map.py），M_AzrOcean 用
@@ -98,9 +110,9 @@ def material(mpc, art, tex):
     g.connect(wp, "", rel, "A")
     g.connect(cam, "", rel, "B")
     common = [("RelCm", rel), ("CamCm", cam)] + [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS] + [("A" + n, ga.param(n)) for n, _ in ART]
-    pc = bw.params_code() + "AzrRealArt A;\n" + "".join("A.%s = A%s;\n" % (n, n) for n, _ in ART) + "A.LesTex = AzrLes; A.LesS = AzrLesSampler; A.LowTex = AzrLow; A.LowS = AzrLowSampler; A.HighTex = AzrHigh; A.HighS = AzrHighSampler; A.SoftM4 = AzrSoft4; A.SoftM5 = AzrSoft5; A.SoftL = AzrSoftL; A.SoftS = AzrLowSampler;\n" + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
+    pc = bw.params_code() + "AzrRealArt A;\n" + "".join("A.%s = A%s;\n" % (n, n) for n, _ in ART) + "A.LesTex = AzrLes; A.LesS = AzrLesSampler; A.LowTex = AzrLow; A.LowS = AzrLowSampler; A.HighTex = AzrHigh; A.HighS = AzrHighSampler; A.SoftM4 = AzrSoft4; A.SoftM5 = AzrSoft5; A.SoftL = AzrSoftL; A.SoftS = AzrLowSampler;\n" + ("A.PlaceTex = AzrPlace;\n" if "place" in tex else "") + ("A.StormTex = AzrStorm; A.Storm = 1.0;\n" if "storm" in tex else "") + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
     tm, tv, tl = g.texobj(tex["map"]), g.texobj(tex["vol"]), g.texobj(tex["les"])
-    sky = [("AzrLow", g.texobj(tex["low"])), ("AzrHigh", g.texobj(tex["high"])), ("AzrSoft4", g.texobj(tex["SoftMap4"])), ("AzrSoft5", g.texobj(tex["SoftMap5"])), ("AzrSoftL", g.texobj(tex["SoftLow"]))]
+    sky = [("AzrLow", g.texobj(tex["low"])), ("AzrHigh", g.texobj(tex["high"])), ("AzrSoft4", g.texobj(tex["SoftMap4"])), ("AzrSoft5", g.texobj(tex["SoftMap5"])), ("AzrSoftL", g.texobj(tex["SoftLow"]))] + ([("AzrPlace", g.texobj(tex["place"]))] if "place" in tex else []) + ([("AzrStorm", g.texobj(tex["storm"]))] if "storm" in tex else [])
     cd = g.custom("寫實雲：雲團", pc + "return AzrReal_CD(P, A, RelCm, CamCm, WindM, AzrMap, AzrMapSampler, AzrCirrus, AzrCirrusSampler, AzrVol, AzrVolSampler);", common + sky + [("AzrLes", tl), ("AzrVol", tv), ("AzrMap", tm), ("AzrCirrus", g.texobj(tex["cirrus"]))], F3, include=REAL_USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in bw.VAO_SETTINGS:
