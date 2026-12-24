@@ -25,7 +25,7 @@ def material(mpc, art, kit, shape, detail):
     tk = g.texobj(kit)
     base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
     kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "float2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
-    cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapSampler);", base, F3, include=USH)
+    cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapSampler, AzrShadowCm);", base + [("AzrShadowCm", (g.node(U.MaterialExpressionCloudSampleAttribute, -1900, 300), "ShadowSampleDistance"))], F3, include=USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in bw.VAO_SETTINGS:
         bw.setp(vao, k, v)
