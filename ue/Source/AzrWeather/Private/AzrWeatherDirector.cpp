@@ -237,6 +237,7 @@ FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeD
 TAutoConsoleVariable<int32> CVarRealHighMode(TEXT("azr.RealHighMode"), 1, TEXT("寫實雲高空解析度模式"));
 static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 1.0f, TEXT("元件天空、白天、鏡頭在雲頂以上：看畫面的步數倍率（1＝不變）"));
 static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 4.0f, TEXT("同上：沒有雲的地方一次跳幾步（4＝不變）。步數減半時要一起改 2，不然會跳過高空薄雲，出現一條條橫線"));
+static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 0, TEXT("日落到入夜的光色照 AzrDuskKeys.json 的關鍵點連續變化：0＝關（原樣）、1＝開。開著時太陽低於 8 度的光色由關鍵點決定，認可的日落 08、09 會變【提案】"));
 static TAutoConsoleVariable<float> CVarKitNearMax(TEXT("azr.KitNearMax"), 1.4f, TEXT("元件天空、白天、貼近最低雲底（400 m 內）與在雲裡：看畫面的步數最多乘幾倍（1＝不加；3＝原本寫死的值，多約 20 毫秒）"));
 static double GKitNearK = 1.0;      // 這一格實際用的倍率：自發光校正的步長要用同一個
 TAutoConsoleVariable<float> CVarKitHighDist(TEXT("azr.KitHighDist"), 32.f, TEXT("元件天空高空滿步數距離 km；小＝步子細、砂點少、較慢"));
@@ -287,6 +288,12 @@ void AAzrWeatherDirector::BeginPlay()
 	MPC = Cast<UMaterialParameterCollection>(WeatherMPCPath.TryLoad());
 	if (!MPC) UE_LOG(LogAzrWeather, Warning, TEXT("找不到 MPC：%s（雲、海面材質讀不到參數；先跑 ue/Scripts 建資產）"), *WeatherMPCPath.ToString());
 
+	{
+		const FString DuskPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("AzrDuskKeys.json"));
+		FString Text; std::string Err;
+		if (!FFileHelper::LoadFileToString(Text, *DuskPath)) UE_LOG(LogAzrWeather, Log, TEXT("沒有 %s：日落到入夜的連續變化不作用"), *DuskPath);
+		else if (!DuskKeys.Load(FStringToUtf8(Text), Err)) UE_LOG(LogAzrWeather, Warning, TEXT("讀 AzrDuskKeys.json 失敗：%s"), *Utf8ToFString(Err));
+	}
 	FindOrCreateSceneActors();
 	UpdateSunMoon();
 	ApplyToScene(true);
@@ -425,6 +432,12 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	Blender.Tick(Dt);
 	AppliedParams = BaseApplied = Blender.Applied(Slots[ActiveSlot]);
 	SkyVar.Tick(AppliedParams, Dt, bCloudClockFrozen);      // 關著的時候完全不改；拍圖（雲的時鐘凍住）直接到位
+	DuskKeys.enabled = CVarDuskKeys.GetValueOnGameThread() != 0;
+	if (DuskKeys.enabled && !bCloudClockFrozen)      // 拍圖（雲的時鐘凍住）不套，清單的光色照原樣；每格從原本的參數重算，不累積
+	{
+		const APlayerCameraManager* DuskCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		DuskKeys.Apply(AppliedParams, azrw::DuskSunElevation(AppliedParams), DuskCam ? DuskCam->GetCameraLocation().Z / 30.48 : 0.0);
+	}
 	if (const int32 SkyId = SkyVar.Current() ? SkyVar.Current()->id : 0; SkyId != LoggedSkyId)
 	{
 		LoggedSkyId = SkyId;
