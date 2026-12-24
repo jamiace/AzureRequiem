@@ -92,6 +92,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Azr|島")
 	bool RebuildIsland();
 
+	/** 編輯器用：重建島，並把投影子的地形存成 /Game/AzrWeather/Ground/Shadow 底下的資產（打包版只能讀資產）。傳回存了幾塊 */
+	UFUNCTION(BlueprintCallable, Category = "Azr|島")
+	int32 SaveShadowTiles();
+
 	/** 這一點（UE 世界座標，公分）的地表高度（公分，含海面下；網頁版 visualHeight）。沒建好回傳 0 */
 	UFUNCTION(BlueprintPure, Category = "Azr|島")
 	float GroundHeightAt(const FVector& WorldCm) const;
@@ -124,7 +128,7 @@ private:
 	/** 外觀換了（天氣參數 CloudLook）就換地表材質、顯示或藏起樹 */
 	void UpdateLook();
 	void PlantGroves();
-	void AddShadowTile(const TArray<FVector>& V, const TArray<int32>& Idx, class UMaterialInterface* Mat);
+	void AddShadowTile(const TArray<FVector>& V, const TArray<FVector>& N, const TArray<int32>& Idx, const FString& Name);
 	void ClearTiles();
 	void UpdateLods(bool bForce);
 };

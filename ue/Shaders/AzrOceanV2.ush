@@ -442,6 +442,19 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float3 col = lerp(float3(0.10, 0.45, 0.38), float3(0.04, 0.22, 0.34), O.Deep);
 	col = lerp(float3(0.035, 0.05, 0.10), col, smoothstep(3.0, 20.0, SunDir.w));      // 夕陽透過浪頭：暖色，不是墨綠【提案】
 	O.Sss = sunN * (1.0 / AZR_TWO_PI) * col * max(max(O.Crest, 0.8 * sw.w), 0.0) * (back * 6.0 + front) * Sh.w * (1.0 - O.Foam);
+	// 影子裡的海不是黑的：旁邊照到太陽的水會把光散過來。把水色的一部分改成不受影子遮的光，照到太陽的地方總量不變【提案】
+	float shF = 0.50 * O.Deep * (1.0 - O.Foam) * smoothstep(10.0, 24.0, SunDir.w) * (1.0 - smoothstep(34.0, 50.0, SunDir.w));      // 只在下午斜照（崖影長）時用；正午的海維持過關的樣子
+	float3 shA = O.Scat / max(O.Scat + O.Abs, 1e-6);
+	// 照引擎單層水的算法（折射後的視線、Schlick 相函數、天光）算出被拿走的那一份，原量補回；PhaseG＝OceanPhaseG 0.3
+	float3 shR = refract(-V, O.Normal, 1.0 / 1.333);
+	const float shKg = 1.55 * 0.3 - 0.55 * 0.027; float shC = 1.0 + shKg * dot(-View.DirectionalLightDirection.xyz, shR);
+	float shPh = (1.0 - shKg * shKg) / (4.0 * PI * shC * shC);
+	float4 shUp = float4(0.0, 0.0, 1.0, 1.0);
+	float3 shSky = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], shUp), dot(View.SkyIrradianceEnvironmentMap[1], shUp), dot(View.SkyIrradianceEnvironmentMap[2], shUp)), 0.0) * View.SkyLightColor.rgb;
+	float shFr = 1.0 - (0.02 + 0.98 * pow(1.0 - saturate(dot(V, O.Normal)), 5.0));
+	const float shK = 1.10;      // 用照到太陽的海「改前改後一樣亮」對出來的【提案】
+	O.Sss += shF * shK * shA * shFr * (View.DirectionalLightColor.rgb * PI * shPh + shSky / (4.0 * PI));
+	O.Abs += O.Scat * shF; O.Scat *= 1.0 - shF;
 	return O;
 }
 

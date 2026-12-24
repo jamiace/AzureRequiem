@@ -216,7 +216,7 @@
   X(CloudEvolution,  CloudWind, Float, FW|FM|FP, 0, 10, 1, 0.01, "雲的變化速度", "倍", "【提案】1＝真實時間") \
   X(CloudSeed,       CloudWind, Int,   FM, 0, 9999, 0, 1,       "雲的亂數種子", "", "回歸機位用固定種子（tools/regress-cams.json）") \
   /* ---------------- 雲的取樣品質（UE Volumetric Cloud 元件；不准用降畫質換效能） ---------------- */ \
-  X(CloudViewSamples,  CloudQuality, Float, 0, 0.05, 32, 21.35, 0.05, "畫面取樣倍率", "倍", "ROG 對照拍攝：引擎步數＝96×本值、上限 2048；2 倍只有 192 步，是雲面保麗龍顆粒的主因。21.35＝用滿 2048 步，再高沒有作用") \
+  X(CloudViewSamples,  CloudQuality, Float, 0, 0.05, 128, 21.35, 0.05, "畫面取樣倍率", "倍", "引擎步數＝96×本值、上限 6144（DefaultEngine.ini）。寫實雲用 43（RealGlobals）：2048 步飛近時每步約 49 m，雲面有白色顆粒；4128 步幾乎沒有，沒雲的地方一次跳 4 步，近照時間和以前差不多（2026-12-24 實拍）【提案】") \
   X(CloudShadowSamples,CloudQuality, Float, FP, 0.05, 64, 6.4, 0.05,  "雲自身陰影取樣倍率", "倍", "【提案】UE 5.9 原始碼確認（VolumetricCloudRendering.cpp:1780）：往太陽的步數＝min(10 × 本值, r.VolumetricCloud.Shadow.ViewRaySampleMaxCount 256)，間距照 x² 分布（近密遠疏）。25.6＝256 步") \
   X(CloudShadowMapResolution, CloudQuality, Float, FP, 0.25, 8, 2, 0.05, "雲影圖解析度倍率", "倍", "【提案】UE 平行光 CloudShadowMapResolutionScale（預設 1＝1,024？未實測）；2＝2,048（DefaultEngine.ini ShadowMap.MaxResolution 2048 是上限）。網頁雲影圖 128×3 層（shadow.mapSize），UE 是地面／海面的雲影") \
   X(CloudShadowMapRaySamples, CloudQuality, Float, FP, 0.25, 16, 4, 0.05, "雲影圖取樣倍率", "倍", "【提案】UE 5.9 原始碼確認：基本步數 16（VolumetricCloudRendering.cpp:1897），步數＝16 × 本值，上限 r.VolumetricCloud.ShadowMap.RaySampleMaxCount 256。4＝64 步（要到 256 步得設 16）") \

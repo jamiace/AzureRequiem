@@ -184,7 +184,8 @@ private:
 	int32 OrigReflRayMax = -1;
 	// 第六輪：高空追蹤距離（azrw::CloudTraceHigh）。換模式時改的兩個 CVar 原本的值（−1＝沒改過）
 	bool bCloudTraceHigh = false;
-	bool bCloudLowMode = false;      // 鏡頭在雲底以下：雲用一半解析度直接合成（遠處山稜才不會有黑階梯），步數減半補回成本
+	bool bCloudLowMode = false;
+	bool bCloudDuskSteps = false;      // 日落：雲用原本的步長（白天的立體雲才用細步）
 	bool bHaveCloudTraceMode = false;
 	int32 OrigViewRayMax = -1;
 	float OrigDistToSampleMax = -1.f;
