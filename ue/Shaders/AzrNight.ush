@@ -148,7 +148,9 @@ float AzrNight_StarLayer(float2 q, float face, float grid, float chance, float a
 	float2 h = AzrNight_Hash(id + 7.0);
 	hue = h.x * 131.0 - floor(h.x * 131.0);
 	if (h.x < chance) return 0.0;
-	float2 p = (frac(cell) - (0.2 + 0.6 * AzrNight_Hash(id + 29.0))) * (1.5708 / grid);      // 弧度
+	// 星星的位置換回方向再量夾角：立方體的面越靠角落拉得越長，直接用格子距離星星會變橢圓
+	float2 c = (floor(cell) + 0.2 + 0.6 * AzrNight_Hash(id + 29.0)) / grid * 2.0 - 1.0;
+	float3 p = normalize(float3(q, 1.0)) - normalize(float3(c, 1.0));      // 弧度（角度很小）
 	float sig = max(angularPixel * 0.62, 0.00035);
 	return exp(-dot(p, p) / (2.0 * sig * sig)) * (0.10 + 0.90 * pow(h.y, 7.0));
 }
