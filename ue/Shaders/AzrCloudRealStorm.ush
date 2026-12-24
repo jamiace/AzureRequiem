@@ -247,34 +247,38 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 	if (A.Storm > 0.5)
 	{
 		// 風雨剛過：積雨雲＋遠近的積雲＋高空薄雲。日落那片蓋住整個天空的大雲不要
-		{ float4 st = AzrStorm_Tex(A, AzrStorm_Local(m), 0.0); R = float3(st.x, st.z, 7.0); }      // y＝冰晶：往太陽看的取樣直接拿這兩個數，AzrStorm_Media 不用再讀一次
+		{ float4 st = AzrStorm_Find(A, AzrStorm_Local(m)); R = float3(st.x, st.z, 7.0); }      // y＝冰晶：往太陽看的取樣直接拿這兩個數，AzrStorm_Media 不用再讀一次
 		if (R.x > 90.0) return R;      // 已經在積雨雲裡面（90 m 深就不透光了）：不用再查小積雲和薄雲
 		bool les = true; float4 bt; float bh; float be = AzrReal_Bake(A, m.xy - windM, m.z - baseM, mip * 0.5, bt, bh);
 		be -= 4000.0 * smoothstep(6000.0, 2500.0, length(m.xy - float2(1450.0, 1715.0)));      // 主塔正前方不放小積雲：搶戲、又像一顆顆球【提案】
-		be -= 4000.0 * max(smoothstep(3400.0, 2000.0, length(m.xy - float2(-7100.0, 5000.0))), smoothstep(2600.0, 1500.0, length(m.xy - float2(-4900.0, 3300.0))));      // 島的山頭上不放低的小雲：底會插進山裡、像被切平【提案】
+		be -= 4000.0 * max(smoothstep(5600.0, 4300.0, length(m.xy - float2(-7100.0, 5000.0))), smoothstep(2600.0, 1500.0, length(m.xy - float2(-4900.0, 3300.0))));      // 島的山頭上不放低的小雲：底會插進山裡、像被切平。半徑原本 3.4 km，左邊那朵大雲被切到只剩一顆圓球浮在塔的左前方（r24 下午、日落兩張都看得到，兩個機位交會算出位置）→ 放大到整朵不放【提案】
 		if (AZR_FLAT_BOX > 0.5 && be <= 0.0 && be > -200.0 && R.x <= 0.0) { float3 fr = m - camM; float fl = length(fr); if (fl > 4000.0 && be + 0.5 * min(AzrReal_StepM(P, camM.z, fr.z / fl), 300.0) > 0.0) be = 0.1; }      // 這一步的範圍碰得到雲：也要算 //flat
 		if (be > R.x) R = float3(be, bh, 6.0);
 		if (R.x > 0.0) return R;
 		if (m.z < 1700.0) { float rn = min(AzrStorm_Rain(AzrStorm_Local(m)), 40.0); if (rn > R.x) R = float3(rn, 0.5, 8.0); }      // 雨幕（CD.z＝8）。封頂 40 m：別的雲拿這個值估遮光，雨不可以當成厚雲【提案】
-		// 視線會打到雲塔（或鐵砧）的地方不畫高空薄雲：引擎把一條視線的距離平均成一個值，塔前面有薄雲時塔身會多出橫線，薄雲底以上整截變灰，鐵砧看起來就和塔斷開（2026-12-24）【提案】
-		float towerK = 1.0;
-		{
-			float3 qc = AzrStorm_Local(camM), qm = AzrStorm_Local(m); float2 hb = float2(24000.0, 12000.0), c2 = qc.xy / hb, d2 = (qm.xy - qc.xy) / hb;
-			float dd = max(dot(d2, d2), 1e-8), tc = max(-dot(c2, d2) / dd, 0.0), zc = qc.z + (qm.z - qc.z) * tc;
-			towerK = max(smoothstep(1.0, 1.35, length(c2 + d2 * tc)), max(smoothstep(13500.0, 16000.0, zc), smoothstep(200.0, -1500.0, zc))); towerK = max(towerK, smoothstep(0.55, 1.15, (1.0 - tc) * sqrt(dd)));      // 塔後面的薄雲留著
-		}
+		float hk = smoothstep(5000.0, 8000.0, camM.z), far = length(m.xy - camM.xy), towerK = -1.0;
 		for (int i = 0; i < 2; i++)
 		{
 			float z0 = (i == 0 ? P.AltoBaseFt : P.CirrusBaseFt) * AZR_FT, zs = z0 + 350.0, dz = m.z - camM.z;
-			if (R.x > 0.0 || m.z < z0 + 0.0 || m.z > z0 + 700.0 || towerK < 0.002) continue;      // 薄片只剩三分之一厚、濃三倍：看起來一樣，步長變細後不用多算三倍【提案】
+			if (R.x > 0.0 || m.z < z0 + 0.0 || m.z > z0 + 700.0) continue;      // 薄片只剩三分之一厚、濃三倍：看起來一樣，步長變細後不用多算三倍【提案】
+			// 先算不用查圖的部分：一定畫不出東西的地方（鏡頭很高、太遠）直接當空的跳過。以前整層都回報「附近有雲」，高空一條視線白走幾十到幾百步、每步都把整套材質算一遍【提案】
+			float wk = (1.0 - hk * smoothstep(25000.0, 60000.0, far)) * (i == 0 ? 1.0 - hk : 1.0);      // 從上往下看，薄雲會抹成海上的長條、在地平線疊成一道白 → 高空收掉
+			wk *= lerp(1.0, 1.0 - smoothstep(22000.0, 60000.0, far), smoothstep(3200.0, 1600.0, abs(zs - camM.z)));      // 鏡頭和薄雲差不多高：遠處的薄雲疊成一條又直又細的白線橫過海平線 → 越遠越淡，融進空氣裡【提案】
+			if (wk < 0.002) continue;
+			if (towerK < 0.0)
+			{
+				// 視線會打到雲塔（或鐵砧）的地方不畫高空薄雲：引擎把一條視線的距離平均成一個值，塔前面有薄雲時塔身會多出橫線，薄雲底以上整截變灰，鐵砧看起來就和塔斷開（2026-12-24）【提案】
+				float3 qc = AzrStorm_Local(camM), qm = AzrStorm_Local(m); float2 hb = float2(24000.0, 12000.0), c2 = qc.xy / hb, d2 = (qm.xy - qc.xy) / hb;
+				float dd = max(dot(d2, d2), 1e-8), tc = max(-dot(c2, d2) / dd, 0.0), zc = qc.z + (qm.z - qc.z) * tc;
+				towerK = max(smoothstep(1.0, 1.35, length(c2 + d2 * tc)), max(smoothstep(13500.0, 16000.0, zc), smoothstep(200.0, -1500.0, zc))); towerK = max(towerK, smoothstep(0.55, 1.15, (1.0 - tc) * sqrt(dd)));      // 塔後面的薄雲留著
+			}
+			if (towerK < 0.002) continue;
 			if (AZR_SPD_THIN > 0.5 && A.DuskGrow <= 0.0005 && abs(m.z - zs) > 115.0) { R.x = max(R.x, -1.0); continue; }      // 薄片上下先走小步，不會一次跳過去變成橫線 //spd
 			float2 xy = abs(zs - camM.z) > 500.0 && abs(dz) > 50.0 ? camM.xy + (m.xy - camM.xy) * clamp((zs - camM.z) / dz, 0.3, 3.0) : m.xy;
 			float2 u = (xy - windM) / 102400.0 + 0.5;
 			float4 t = A.HighTex.SampleLevel(A.HighS, u, mip);
 			float w = i == 0 ? A.SkyMid * smoothstep(0.35, 1.0, t.r) * lerp(0.75, 1.1, t.b) * 0.8 + 0.17 * t.a * (0.4 + 0.6 * t.a) : A.SkyCir * t.g * t.g * 1.5;
-			float hk = smoothstep(5000.0, 8000.0, camM.z);      // 從上往下看，薄雲會抹成海上的長條、在地平線疊成一道白 → 高空收掉
-			w *= (1.0 - hk * smoothstep(25000.0, 60000.0, length(m.xy - camM.xy))) * (i == 0 ? 1.0 - hk : 1.0);
-			w *= lerp(1.0, 1.0 - smoothstep(22000.0, 60000.0, length(m.xy - camM.xy)), smoothstep(3200.0, 1600.0, abs(zs - camM.z)));      // 鏡頭和薄雲差不多高：遠處的薄雲疊成一條又直又細的白線橫過海平線 → 越遠越淡，融進空氣裡【提案】
+			w *= wk;
 			w *= towerK * smoothstep(17000.0, 30000.0, length(xy - AZR_STORM_AT));      // 積雨雲前面不掛中高雲：會變成一條條紅色刮痕
 			if (les && w > 0.0005 && AzrReal_BakeNear(A, camM.xy - windM, normalize(m - camM).xy))
 			{
@@ -284,7 +288,13 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 				static const float CT[9] = {60.0, 120.0, 200.0, 310.0, 470.0, 700.0, 1050.0, 1550.0, 2300.0};
 				for (int ci = 0; ci < 9; ci++) w *= 1.0 - smoothstep(8.0, 45.0, AzrReal_Bake(A, camM.xy + cr.xy * CT[ci] - windM, camM.z + cr.z * CT[ci] - baseM, 0.0, cbt, cbh));
 			}
-			if (w > 0.0005) R = float3(AZR_SPD_THIN < 0.5 || A.DuskGrow > 0.0005 ? w : w * 3.04, 0.5, 3.0); else R.x = max(R.x, -1.0);      // 白天的薄雲片三分之一厚、濃三倍 //spd
+			if (w > 0.0005) R = float3(AZR_SPD_THIN < 0.5 || A.DuskGrow > 0.0005 ? w : w * 3.04, 0.5, 3.0);      // 白天的薄雲片三分之一厚、濃三倍 //spd
+			else if (R.x < -1.0)
+			{
+				// 這一點沒有薄雲：旁邊幾百公尺內有才用小步走，沒有就跳過去【提案】
+				float4 tn = A.HighTex.SampleLevel(A.HighS, u, 3.5);
+				if (i == 0 ? tn.r > 0.27 || tn.a > 0.02 : tn.g > 0.03) R.x = -1.0;
+			}
 		}
 		return R;
 	}
@@ -907,7 +917,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (hero || paint) O.AlbedoRGB *= lerp(1.0, 0.72 * lerp(0.55, 1.0, cav), smoothstep(0.10, 0.45, SunDir.z));      // 白天收一點：亮面不要整片死白，團塊的明暗才看得到【提案】
 	O.AlbedoRGB *= dk3 * rimK;
 	if (bake) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.50, 0.66), bkK);      // 直射的夕陽是橘粉，不是一片濃黃【提案】
-	if (bake && A.Storm > 0.5) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.74, 1.05) * lerp(float3(0.62, 0.72, 0.74), float3(0.92, 0.96, 1.0), smoothstep(800.0, 3200.0, m.z)), bkK);      // 和主塔同一套金粉色，不要濃橘
+	if (bake && A.Storm > 0.5) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.86, 1.00) * lerp(float3(0.62, 0.72, 0.74), float3(0.92, 0.96, 1.0), smoothstep(800.0, 3200.0, m.z)), bkK);      // 和主塔同一套金粉色，不要濃橘
 	if (paint && A.DuskGrow > 0.0005) O.AlbedoRGB *= lerp(1.0, 0.35, smoothstep(1.0, 0.75, A.DuskGrow));      // 還很淡的時候整朵都透光，正對太陽會白成一片：先收一點【提案】
 	if (P.NightAmb.z > 1e-6)
 		O.Emissive += P.NightAmb * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.72, 0.98), float3(4.2, 1.75, 1.45), twLit) * (0.45 + 0.95 * cav) * lerp(0.80, 1.25, h), tw) * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));

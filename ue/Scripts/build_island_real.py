@@ -60,7 +60,7 @@ def terrain(g):
     g.prop(g.custom("逆光：法線", "return AzrIsland_BackN(N, N0, K);", [("N", nv), ("N0", vn), ("K", bk)], F3, include=USH), MP.MP_NORMAL)
     g.prop(out("粗糙度", "Rough", F1), MP.MP_ROUGHNESS)
     g.prop(g.custom("逆光：高光", "return S * (1.0 - 0.9 * K);", [("S", out("高光", "Spec", F1)), ("K", bk)], F1, include=USH), MP.MP_SPECULAR)
-    g.prop(back_glow(g, night(g, base, vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
+    g.prop(back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
 
 
 def grove(g):
@@ -78,7 +78,7 @@ return c * lerp(0.16, 1.25, v * v);""", [("W", wp), ("UV", uv)], F3, include=USH
     g.prop(g.custom("樹：透光", "return B * float3(0.9, 1.1, 0.45) * (1.0 - 0.6 * K);", [("B", base), ("K", bk)], F3, include=USH), MP.MP_SUBSURFACE_COLOR)
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
     g.prop(g.custom("樹：高光", "return 0.2 * (1.0 - 0.9 * K);", [("K", bk)], F1, include=USH), MP.MP_SPECULAR)
-    g.prop(back_glow(g, night(g, base, vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
+    g.prop(back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
 
 
 def meshes(mat):

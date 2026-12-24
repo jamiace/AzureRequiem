@@ -43,7 +43,7 @@ def textures(R=None):
         if K.shape[0] == 1: break
         K = K.reshape(K.shape[0] // 2, 2, -1, 2, 4).mean((1, 3))
     np.save(CACHE + "/m.npy", np.concatenate(o).view("u4").ravel())
-    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; G = np.load(os.environ.get("AZR_KIT_BU", OUTD + "/散布積雲群與雲海/第五版_雲堆/G_第五版_4096.npy")).astype("f4") / 65535.; D = os.environ.get("AZR_KIT_BS", OUTD + "/散布積雲群與雲海/第五版_雲堆/B_小積雲_4096.npy"); D = np.load(D).astype("f4") / 65535.; B = np.stack([B, G, D, 0 * D], -1); o = []      # 第二張分布圖
+    B = np.load(os.environ.get("AZR_KIT_B", OUTD + "/連片層積雲/T_AzrSkyKitB.npy")).astype("f4") / 65535.; G = np.load(os.environ.get("AZR_KIT_BU", OUTD + "/散布積雲群與雲海/第六版_連起來的雲堆/G_第六版_4096.npy")).astype("f4") / 65535.; D = os.environ.get("AZR_KIT_BS", OUTD + "/散布積雲群與雲海/第六版_連起來的雲堆/B_小積雲_4096.npy"); D = np.load(D).astype("f4") / 65535.; V = np.load(os.environ.get("AZR_KIT_BA", OUTD + "/散布積雲群與雲海/第六版_連起來的雲堆/A_遮蔽_4096.npy")).astype("f4") / 65535.; B = np.stack([B, G, D, V], -1); o = []      # 第二張分布圖
     while True:
         o.append(np.round(B * 65535).astype("u2").reshape(-1, 4))
         if B.shape[0] == 1: break
@@ -144,7 +144,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
     a, e = np.radians(saz), np.radians(sel); E = np.zeros(112, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
-    if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、CloudShadowSamples，看實拍的大塊明暗要開
+    if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、實際取樣數，Unreal 是 CloudShadowSamples×10，白天通常 [3, 20]
     night = shot.get("night")      # 夜裡：dict(amb=環境光, moon=月光, dir=指向月亮（東、北、上）)
     if night is None and sel < -8: night = _night_inputs(sel, maz, mel, p); E[109] = 1 / 45000      # NightHazeK
     if night: E[100:103] = night["amb"]; E[103:106] = night["moon"]; E[106:109] = night["dir"]
@@ -153,6 +153,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
+    gd **= 1 - dayk      # 白天的倍率（DAY）是在引擎的曝光下對的，不能再乘一次，不然雲全黑
     O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * g0 * gd + O[..., 1, :3] * g1 * gd, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; sky_ = el > .02
     k = 4; se = np.where(sky_, el, .05); lo = s.sky(ra[::k, ::k], np.maximum(se[::k, ::k], .05), hk, 40); B = np.stack([nd.map_coordinates(lo[..., j], np.mgrid[0:h, 0:w] / k, order=1, mode="nearest") for j in range(3)], -1)
     lowk = np.clip((12 - sel) / 6, 0, 1); B = B * (1 + lowk * (np.stack([np.interp(el, [0, 1, 2.5, 5, 9, 16], FIX[:, j]) for j in range(3)], -1) - 1))
