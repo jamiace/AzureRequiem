@@ -8,6 +8,7 @@ import sys, os, time, json, argparse
 import numpy as np, numba as nb
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tower'))
 from cirrus_core import *
 NX, NY, NZ = 1024, 512, 512; LX, LY, LZ = 48000., 24000., 13500.; DX, DZ = LX / NX, LZ / NZ
 Z0 = 272      # 只存這一層以上（7.17 km），下面是空的
@@ -74,9 +75,55 @@ def _fill(tau,top,thk,ma,mid,wide,N,pu,F,fz):
     return D
 
 
+def sol8(x):
+    """0～1：這一帶是實體（1）還是冰晶絲（0）。x＝離塔心順風為負（m）。著色器裡的 sol 是同一條，兩邊要一起改"""
+    return ss(-17500., -8000., x)
+
+
+def solid8(W, mid, wide, seed, cx, cy, top, dx=DX):
+    """第 8 版。靠塔那半：扁的大團疊成底形，再用雲塔同一套 tower_sculpt.grow 一級一級往外鼓（大隆起上長小隆起），存成真的「到雲面的距離」；底面另外往下鼓乳狀垂瘤。
+    順風端：用第 6 版那層絲（W），越遠越薄。外面存負的距離（to_edge 看到負值就知道是這一版），著色器的雜訊才挖得動輪廓。"""
+    import tower_hier as TH, tower_detail as TD, tower_sculpt as TS
+    from scipy import ndimage as nd
+    G = np.random.default_rng(seed + 800); z0 = Z0 * DZ; sh = (int(np.ceil((LZ - z0) / dx)), int(LY / dx), int(LX / dx)); c = 4 if dx < 60 else 2; h = dx * c
+    z, y, x = np.meshgrid(z0 + (np.arange(sh[0] // c + 1) + .5) * h, (np.arange(sh[1] // c) + .5) * h - LY / 2 - cy, (np.arange(sh[2] // c) + .5) * h - LX / 2 - cx, indexing='ij')
+    n3 = lambda l, i: TH.noise(z.shape, (l / h,) * 3, seed * 10 + i); n2 = lambda a, b, i: TH.noise(z.shape[1:], (b / h, a / h), seed * 10 + i)
+    X, Y, Z = x + 520 * n3(2600., 1), y + 520 * n3(2600., 2), z + 300 * n3(2600., 3); F = np.full(z.shape, -3000., np.float32)
+    def smax(a, b, k): t = np.clip(.5 + .5 * (a - b) / k, 0, 1); return b * (1 - t) + a * t + k * t * (1 - t)
+    def blob(px, py, pz, a, b, v): nonlocal F; q = np.sqrt(((X - px) / a) ** 2 + ((Y - py) / b) ** 2 + ((Z - pz) / v) ** 2) + 1e-3; F = smax(((1 - q) * np.minimum(v, a * .6) * np.clip(q, .6, 1.4)).astype(np.float32), F, 260.)
+    # 底形：塔頂那一大團、往四面攤開的幾團、順風越來越小越扁的一串。頂高各不相同，上緣才有高有低
+    blob(-300, 0, 9500, 4600, 4400, 2300); blob(-4600, -700, 9300, 3300, 3000, 1500); blob(500, -500, top - 650, 1900, 1900, 1650); blob(-2700, -1500, top - 1250, 1500, 1500, 1350); blob(3600, -1900, top - 1750, 1500, 1500, 1150); blob(-6900, -1300, top - 1300, 1900, 1600, 1200); blob(-10800, 600, top - 1500, 1700, 1300, 950)
+    for i in range(8):
+        a = i * 2 * np.pi / 8 + G.uniform(-.25, .25); r = G.uniform(4000, 5800); v = G.uniform(700, 1300); blob(r * np.cos(a), r * np.sin(a), top - 1900 - G.uniform(0, 1000), G.uniform(1700, 2900), G.uniform(1700, 2900), v)
+    for i in range(32):
+        t = (i + .5) / 32; px = -3500 - 18000 * t; w = 6800 * (1 - .22 * t); s = 1 - .55 * t; q = i % 3 == 0; blob(px + G.uniform(-600, 600), G.uniform(-1, 1) * w, top - 1950 - G.uniform(0, 800) + 750 * t + 500 * q * (1 - .5 * t), G.uniform(1800, 3200) * s, G.uniform(1400, 2400) * s, (G.uniform(650, 1150) + 250 * q) * s)
+    slab = np.minimum(950 - 650 * ss(-3000, -15000, x) - np.abs(Z - (top - 2150 + 700 * ss(-3000, -14000, x) + 260 * n2(5000., 4000., 5))), 2600 * (1 - np.sqrt((np.where(X < 0, np.abs(X / 23000) ** 1.5, X / 6300)) ** 2 + (Y / 7600) ** 2))); F = smax(slab.astype(np.float32), F, 300.)
+    F = np.minimum(F, (z - (z0 + 420) - 160 * n2(2200., 2200., 8)) * .8); F = TD.sdf(TD.zoom(F.astype(np.float32), sh, (.5 / c - .5,) * 3, (1. / c,) * 3), dx)
+    # 乳狀垂瘤：底面一片一片往下鼓，不是整面
+    S = nd.gaussian_filter(F[::4, ::4, ::4], 1.); g = np.gradient(S, dx * 4); dn = np.clip(g[0] / (np.sqrt(sum(q * q for q in g)) + 1e-3), 0, 1); f4 = lambda a: TD.zoom(a.astype(np.float32), sh, (0, 0, 0), (.25,) * 3)
+    ma = f4(ss(.45, .85, dn) * ss(-.7, .5, TH.noise(S.shape, (2800. / dx / 4,) * 3, seed + 21)))
+    F = TS.grow(F, dx, lv=[l for l in ((2300., 640., .7), (950., 410., .7), (340., 190., .65), (155., 80., .5)) if l[0] > 3.2 * dx], seed=seed + 3, base=-1300., keep=TS.KEEP, ridge=True)
+    wa = np.stack([TH.noise(sh, (900. / dx,) * 3, seed + 50 + q) for q in range(3)]); F = TD.sdf(TD.bulge(F, wa, 130., ma, 1050., 420., -500., 600., dx, seed + 31), dx)
+    xs = (np.arange(sh[2]) + .5) * dx - LX / 2 - cx; fa = ss(-4000, -21000, xs); fb = TH.noise(sh, (260 / dx, 420 / dx, 2000 / dx), seed + 71) + .6 * TH.noise(sh, (150 / dx, 190 / dx, 900 / dx), seed + 72); m2 = lambda a: nd.zoom(a, (sh[1] / NY, sh[2] / NX), order=1) if sh[1] != NY else a
+    F -= (fa * (250 + 250 * fa - 300 * np.clip(m2(wide), -1.6, 1.6) - 190 * np.clip(m2(mid), -1.6, 1.8) + 210 * fb)).astype(np.float32); F = TD.sdf(TS.clean(F), dx)      # 順風端順著同一組絲被拉開：先裂成長條，再讓給絲
+    F[:, :3] = F[:, -3:] = -900; F[:, :, :3] = F[:, :, -3:] = -900; F[-2:] = -900
+    E = TD.zoom(F, W.shape, (.5 * DZ / dx - .5, .5 * DX / dx - .5, .5 * DX / dx - .5), (DZ / dx, DX / dx, DX / dx)); xx = (np.arange(NX) + .5) * DX - LX / 2 - cx; so = sol8(xx).astype(np.float32)
+    # 絲：只留順風那半，越遠越薄越淡
+    fi = ss(-10500, -18500, xx); w = np.clip(W - .04 - .75 * (1 - fi) - .22 * np.clip(.3 - wide[None], 0, 2), 0, 1) ** 1.2 * .8 * fi * np.exp(-np.clip(-xx - 15000, 0, None) / 13000); w = (.40 * w * np.exp(np.clip(1.1 * TD.zoom(fb, W.shape, (.5 * DZ / dx - .5, .5 * DX / dx - .5, .5 * DX / dx - .5), (DZ / dx, DX / dx, DX / dx)), -2, 1.6))).astype(np.float32); ew = 300 * (-.3 + np.sqrt(.09 + 2.8 * w)) / 1.4; ew[ew < 1] = 0
+    E = np.where(E > 0, np.minimum(E, 300) * (1 - .68 * ss(-9000, -18000, xx)), E)      # 越往順風越淡：同樣厚度也透得過光
+    near = nd.maximum_filter(ew, 3) > 0; E = np.minimum(E, 300); E = np.where(ew > E, ew, E); E = np.where(near & (E < 0), E * so, E); d = np.clip(E / 300, 0, 1)
+    return np.where(E > 0, d * (.3 + .7 * d), np.maximum(E, -640) / 1000 - 1e-4).astype(np.float32)
+
+
+def edge8(D):
+    """第 8 版的密度 → 到雲面的距離（m）"""
+    return np.where(D > 0, 300 * (-.3 + np.sqrt(.09 + 2.8 * np.clip(D, 0, 1))) / 1.4, np.clip(D, -.64, 0) * 1000).astype(np.float32)
+
+
 def to_edge(D):
     """密度 → 風暴塔貼圖 R 通道用的「到雲面的距離」（m）。着色器對冰晶算的是 d0＝s/300、濃度＝d0×(0.3＋0.7 d0)，這裡反過來解。
     沒有雲的地方照水平距離給負值，引擎才跳得過去；B（冰晶）除了塔身以外一律填 1，邊緣才不會被塔身的硬邊算法切到。"""
+    if D.min() < 0: return edge8(D)      # 第 8 版的檔：負值＝離雲面多遠
     d0 = (-.3 + np.sqrt(.09 + 2.8 * np.clip(D, 0, 1))) / 1.4; from scipy import ndimage as nd
     out = nd.distance_transform_edt(D[::2, ::2, ::2] < 1e-3, sampling=(DZ * 2, DX * 2, DX * 2)).astype(np.float32); out = np.repeat(np.repeat(np.repeat(out, 2, 0), 2, 1), 2, 2)
     return np.where(D > 1e-3, 300 * d0, -np.clip(out - 60, 0, 640)).astype(np.float32)
@@ -89,12 +136,12 @@ def from_r8(e):
 
 if __name__ == '__main__':
     from anvil_preview import scene
-    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--seed', type=int, default=7); p.add_argument('--save', action='store_true'); p.add_argument('--tower'); p.add_argument('--v7', action='store_true', help='第 7 版備案：靠塔加厚、圓頂翻滾；還沒決定採用')
+    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--seed', type=int, default=7); p.add_argument('--save', action='store_true'); p.add_argument('--tower'); p.add_argument('--v8', action='store_true', help='第 8 版：靠塔那半是有層次的實體（真的距離場），順風端變成薄而清楚的絲；要配新的著色器片段'); p.add_argument('--v7', action='store_true', help='第 7 版備案：靠塔加厚、圓頂翻滾；還沒決定採用')
     for k, v in (('cx', 8800.), ('cy', 3200.), ('neck', 3600.), ('top', 11900.)): p.add_argument('--' + k, type=float, default=v)
-    a = p.parse_args(); os.makedirs(a.out, exist_ok=True); t = time.time(); M = maps(a.seed, a.cx, a.cy, a.neck, top0=a.top, v7=a.v7); D = fill(*M, a.seed, a.v7); Q = from_r8(to_edge(D)); print('鐵砧 %.0f 秒，最濃 %.2f，8 位元最大誤差 %.3f' % (time.time() - t, D.max(), np.abs(Q - D).max()), flush=True)
+    a = p.parse_args(); os.makedirs(a.out, exist_ok=True); t = time.time(); M = maps(a.seed, a.cx, a.cy, a.neck, top0=a.top, v7=a.v7); D = solid8(fill(*M, a.seed, a.v7), M[4], M[5], a.seed, a.cx, a.cy, a.top) if a.v8 else fill(*M, a.seed, a.v7); Q = from_r8(to_edge(D)); print('鐵砧 %.0f 秒，最濃 %.2f，8 位元最大誤差 %.3f' % (time.time() - t, D.max(), np.abs(Q - np.maximum(D, 0)).max()), flush=True)
     if a.save:
         np.save(os.path.join(a.out, 'anvil_density_s%d.npy' % a.seed), D.astype(np.float16))
-        json.dump(dict(version=7 if a.v7 else 6, axis='z,y,x', shape=list(D.shape), dx_m=DX, dz_m=DZ, z_start_index=Z0, box_m=[LX, LY, LZ], tower_centre_m=[a.cx, a.cy], neck_radius_m=a.neck, top_m=a.top, extinction_per_m_at_1=EXT), open(os.path.join(a.out, 'anvil_density_s%d.json' % a.seed), 'w'), indent=1)
+        json.dump(dict(version=8 if a.v8 else 7 if a.v7 else 6, axis='z,y,x', shape=list(D.shape), dx_m=DX, dz_m=DZ, z_start_index=Z0, box_m=[LX, LY, LZ], tower_centre_m=[a.cx, a.cy], neck_radius_m=a.neck, top_m=a.top, extinction_per_m_at_1=EXT), open(os.path.join(a.out, 'anvil_density_s%d.json' % a.seed), 'w'), indent=1)
     Image.fromarray((255 * (1 - np.exp(-.35 * M[0]))).astype(np.uint8)[::-1]).save(os.path.join(a.out, '鐵砧俯視_s%d.png' % a.seed)); v = scene(Q, a.cx, a.cy, a.neck, a.tower)
     for n, i in zip(('下午', '日落近看', '日落04', '底面', '平視側面'), v): Image.fromarray(i).save(os.path.join(a.out, '鐵砧_%s.png' % n))
     print('小樣 %.0f 秒' % (time.time() - t))
