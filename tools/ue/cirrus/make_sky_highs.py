@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""每種天空自己的高空雲：跑完五支產生程式，拼成 T_AzrKitHigh.png（4096²、16 位元 RGBA，每個通道 2×2 格、一格 2048²）。
+"""每種天空自己的高空雲：跑完六支產生程式，拼成 T_AzrKitHigh.png（4096²、16 位元 RGBA，每個通道 2×2 格、一格 2048²）。
 用法：python make_sky_highs.py <輸出資料夾> [只重做的類型…]      約 3～6 分鐘；中間的單張存在 <輸出資料夾>/tiles/<類型>.npy，有就不重算（要重算就在後面寫類型編號）
 類型 n（4～19）：通道＝(n-4)//4，格子＝(n-4)%4（0 左上、1 右上、2 左下、3 右下）。和 AzrSkyKit.ush 的 AzrKit_HiTile 同一套，要改一起改。沒列的格子是空的。"""
 import os, struct, subprocess, sys, zlib
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-JOBS = [("make_sky08_radial.py", [4], []), ("make_sky08_radial.py", [5], ["2"]), ("make_dusk_streaks.py", [6], []), ("make_afterglow_veil.py", [8, 9], []), ("make_day_cirrus.py", [10], []), ("make_moon_veil.py", [12, 13], [])]
+JOBS = [("make_sky08_veil.py", [4, 5], []), ("make_dusk_streaks.py", [6, 7], []), ("make_afterglow_veil.py", [8, 9], []), ("make_day_cirrus.py", [10], []), ("make_moon_veil.py", [12, 13], []), ("make_day05_highs.py", [14, 15], [])]
 
 
 def png16(a, path):
