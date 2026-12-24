@@ -40,7 +40,7 @@ void render(uint3 id : SV_DispatchThreadID)
 	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }
-	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[3] = {1.0, 1.0, 1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float sg[3] = {1.0, 0.3, 0.027}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};
+	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[1] = {1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float mo = E[120] > 0.0 ? E[120] : 0.3; const float sg[3] = {1.0, mo, mo * mo * mo}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};      // 遮蔽＝CloudRealMsOcclusion（晴天預設 0.85，不是總表的 0.3）
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
 	for (int it = 0; it < 1600 && t < maxM && TT[0] > 0.01; it++)
 	{
@@ -63,12 +63,13 @@ void render(uint3 id : SV_DispatchThreadID)
 				
 				for (int j = 0; j < n; j++) { float a = float(j) / n, b = float(j + 1) / n, s0 = len * a * a, s1 = len * b * b; float3 r2 = rel + sunW * ((s0 + s1) * 50.0); float3 c2 = AzrKit_CD(K, r2, cam, w, Map, Map2, S, 1.0); if (c2.x > 1.5e-5) od += AzrKit_Media(P, K, r2, cam, w, c2, Map, Map2, S, Shape, S, Detail, S, 100.0, sunW, 0.0).Extinction * EXTK * (s1 - s0); }
 			}
-			float3 sl = lit ? SunAt(z) : float3(0, 0, 0);
+			float3 sl = lit ? SunAt(z) : float3(0, 0, 0); float tr0 = 1.0;
 			for (int m = 0; m < 3; m++)
 			{
-				float x = ex * sg[m], tr = exp(-x * dt), I = (1.0 - tr) / x * TT[m], ph = lerp(HG(0.8 * se[m], cs), HG(-0.2 * se[m], cs), 0.4);
-				Ls += sl * O.AlbedoRGB * (ex * sc[m] * ph * exp(-od * sg[m]) * I); if (m == 0) { L += O.Emissive * EXTK * I; dm += t * (1.0 - tr) * TT[0]; dw += (1.0 - tr) * TT[0]; } TT[m] *= tr;
+				float x = ex * sg[m], tr = exp(-x * dt), I = (1.0 - tr) / x * TT[0], ph = lerp(HG(0.8 * se[m], cs), HG(-0.2 * se[m], cs), 0.4);
+				Ls += sl * O.AlbedoRGB * (ex * sc[m] * ph * exp(-od * sg[m]) * I); if (m == 0) { L += O.Emissive * EXTK * I; dm += t * (1.0 - tr) * TT[0]; dw += (1.0 - tr) * TT[0]; tr0 = tr; } 
 			}
+			TT[0] *= tr0;      // 往鏡頭的透射三階共用一條（VolumetricCloud.usf），用真的消光
 		}
 		t += dt;
 	}

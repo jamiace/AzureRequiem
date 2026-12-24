@@ -13,9 +13,8 @@ OUTD = "/mnt/project-files/Azure_Requiem/ue_cloud_out"; Image.MAX_IMAGE_PIXELS =
 KIT = dict(ACov=.62, ABaseM=1500, AThickM=650, AKm=64, ADir=20, AOffE=0, AOffN=0, ARag=1, BCov=.25, BBaseM=3800, BThickM=260, BKm=60, BDir=50, BOffE=0, BOffN=0, BMix=0, CAmt=.6, CBaseM=8200, CKm=90, CDir=60, COffE=0, COffN=0, UCov=0, UBaseM=900,
            UThickM=1600, UKm=64, UDir=0, UOffE=0, UOffN=0, Dens=.03, Shade=1, Lit=.9, Warm=1, FogTopM=620)
 import re
-CLEAR = dict(CloudRealSky=1, SkyRealMie=.0015, SkyRealAerial=.6, PostExposureBias=-.47, PostContrast=1.22, SunCloudLight=4., PostManualEV=12.743)      # 晴天預設（preset clear）蓋掉的總表預設
-DAY = [[.15, .47, .77], .046]      # 太陽 18° 以上用（對認可的白天 05 實拍逐點回歸，2026-12-25）
-GAIN = [5.5, .3]      # 雲的天光、日光倍率（對認可的 08、09 對出來）
+CLEAR = dict(CloudRealMsOcclusion=.85, CloudRealSky=1, SkyRealMie=.0015, SkyRealAerial=.6, PostExposureBias=-.47, PostContrast=1.22, PostSaturation=1.38, SunCloudLight=4., PostManualEV=12.743)      # 晴天預設（preset clear）蓋掉的總表預設
+GAIN = [[1.12, 1.10, 1.04], [.72, .76, .77]]      # 雲的天光、日光倍率（三色）：認可的 05、08、09、r27 的 14,000 ft 與 r29 的 30,000 ft 白天雲海五張一起對，白天日落同一組（2026-12-25，雲的平均差 5.7、6.3、4.3、12.5、12.5 階）
 _T = open(ROOT + "/ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h", encoding="utf-8").read()
 DEF = {m[0]: float(m[1]) for m in re.findall(r"X\((\w+),\s*\w+,\s*\w+,\s*[^,]+,\s*[-\d.e]+,\s*[-\d.e]+,\s*([-\d.e]+),", _T)}
 DEF.update(CLEAR); KIT = {n: DEF.get("CloudRealKit" + n, v) for n, v in KIT.items()}; KIT.update({m[12:]: DEF[m] for m in DEF if m.startswith("CloudRealKit") and len(m) > 12})
@@ -142,6 +141,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     textures(); p = shot["params"]; A = {n: p.get(n, DEF.get(n, 0.)) for n in ("SkyRayleighScale", "SkyDuskRayleigh", "SkyOzone", "SkyDuskOzone", "SkyRealMie", "SkyMieAnisotropy", "SkyMieHeight", "SkyRealAerial", "PostRealDuskEV", "PostExposureBias", "PostContrast", "PostSaturation",
                                                                                        "PostWhiteTemp", "OceanReflection", "CloudRealSky", "SunCloudLight", "PostManualEV", "SkyDuskMieMin")}
     A["DuskHiSat"] = .5; saz, sel, maz, mel = sun_of(shot); saz, sel = shot.get("sun", (saz, sel)); c = merged(component(A, sel)); c["PostProcess"]["FixedEV100"] = ev or float(np.interp(sel, [7, 18], [14.5, A["PostManualEV"]]))      # 日落照認可的 08、09 對出來（relight.EV）；白天用引擎的值（和 r22 20,000 ft 實拍的天空差不到 0.3 級）
+    ft = shot["pos_ft"][2]; ss = lambda a, b: (lambda t: t * t * (3 - 2 * t))(float(np.clip((ft - a) / (b - a), 0, 1)))      # 導演程式：爬高收曝光（8,000～28,000 呎收 0.6 級）、PostHighDim（5,000～14,000 呎），只在白天
+    c["PostProcess"]["AutoExposureBias"] -= (.6 * ss(8000, 28000) * (p.get("CloudRealSky", 1) > .5) + p.get("PostHighDim", 0) * ss(5000, 14000)) * float(np.clip((sel - 2) / 15, 0, 1))
     c["SkyAtmosphere"]["MultiScatteringFactor"] = p.get("SkyMultiScatter", DEF["SkyMultiScatter"])
     # 白天（元件值是照日落寫的）：空氣遠近跟太陽高度 RealAerialK、地平線淡藍 SkyHorizonK，和導演程式相同；太陽 4° 以下沒有差別
     a_ = c["SkyAtmosphere"]; t = np.clip((sel - 4) / 31, 0, 1); a_["AerialPespectiveViewDistanceScale"] = A["SkyRealAerial"] * (.15 + .85 * t * t * (3 - 2 * t))
@@ -156,13 +157,12 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     for k, v in (sky or {}).items(): c[k].update(v)
     if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
         t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
-    gd = 2. ** (c["PostProcess"]["FixedEV100"] - 14.5)      # 雲的倍率是在 14.5 對出來的，曝光換了要一起換
-    dayk = float(np.clip((sel - 7) / 11, 0, 1)); g0, g1 = GAIN[0] * (1 - dayk) + np.array(DAY[0]) * dayk, GAIN[1] * (1 - dayk) + DAY[1] * dayk      # 雲的天光、日光倍率：日落和白天各對過一次實拍
+    g0, g1 = [np.array(g) * 2. ** (c["PostProcess"]["FixedEV100"] - A["PostManualEV"]) for g in GAIN]      # 倍率是在引擎的曝光下對的；日落的天空另外用 14.5 級，雲要一起換
     s = Sky(c, fast=True); h = shot.get("h") or w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
-    a, e = np.radians(saz), np.radians(sel); E = np.zeros(120, "f4"); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
+    a, e = np.radians(saz), np.radians(sel); E = np.zeros(121, "f4"); E[120] = p.get("CloudRealMsOcclusion", CLEAR["CloudRealMsOcclusion"]); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
     if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、實際取樣數，Unreal 是 CloudShadowSamples×10，白天通常 [3, 20]
     if shot.get("wind_m"): E[117:119] = shot["wind_m"]      # 風把雲吹走的累積距離（東、北，m）
     E[119] = shot.get("evo_m", 0)      # 雲形演變的位移（m），Unreal 是時間×0.4
@@ -174,8 +174,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i], far[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
-    gd **= 1 - dayk      # 白天的倍率（DAY）是在引擎的曝光下對的，不能再乘一次，不然雲全黑
-    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * g0 * gd + O[..., 1, :3] * g1 * gd, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; dip = np.degrees(np.sqrt(2 * hk / 6360)); sky_ = el > -dip      # 海照地球彎（和 AzrOceanV2_WPO 同一個半徑），海平線在水平線下面
+    O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * g0 + O[..., 1, :3] * g1, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; dip = np.degrees(np.sqrt(2 * hk / 6360)); sky_ = el > -dip      # 海照地球彎（和 AzrOceanV2_WPO 同一個半徑），海平線在水平線下面
     k = 4; se = np.where(sky_, el, .05); lo = s.sky(ra[::k, ::k], np.maximum(se[::k, ::k], .05), hk, 40); B = np.stack([nd.map_coordinates(lo[..., j], np.mgrid[0:h, 0:w] / k, order=1, mode="nearest") for j in range(3)], -1)
     late = p.get("SkyNightLate", 0); N = _night_amount(sel, late) if p.get("SkyNightDome", 1) > .5 else 0.
     if _night_amount(sel) > 1e-4 and not (night and "n" in night):      # 引擎的夜空球：太陽低於約 20 度就開始蓋，天空＝混合(物理天空, 夜空, N)，再加餘暉（AzrNight.ush）。之前沒算這層，用曝光 14.5 和 FIX 補（2026-12-25 查出）。物理天空的三色倍率是對四張實拍（08、09、清澈日落、清晨粉彩）取的平均
@@ -191,6 +190,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if cam[2] < 3000 or (~sky_).any():      # 海：把天空倒過來、加糊、乘反射率（粗估，只用來看整體顏色）
         dep = np.maximum(-el - dip, .05); yy = np.interp(np.clip(dep * 1.6 + .6, 0, el.max()).ravel(), el[::-1, w // 2], np.arange(h)[::-1]).reshape(h, w); G = np.stack([nd.gaussian_filter(np.where(sky_, F[..., j], F[..., j][sky_].mean()), (h / 40, w / 30)) for j in range(3)], -1)
         fr = (.04 + .75 * np.exp(-dep / 12.))[..., None]; seaL = np.stack([nd.map_coordinates(G[..., j], [yy, x - .5], order=1, mode="nearest") for j in range(3)], -1) * fr * .8 + s.irradiance(hk) * np.array([.004, .012, .02])
+        if cam[2] > 3000:      # 從高處看海，中間隔著一整層空氣，會變藍變亮
+            sa, st = s.aerial(ra[::k, ::k], el[::k, ::k], np.maximum(cam[2] / np.sin(np.radians(np.maximum(-el[::k, ::k], 2.))) / 1000, .05), hk, 12); seaL = seaL * up4(st) + up4(sa)
         F = np.where(sky_[..., None], F, seaL * T + L * at + al * (1 - T))
     for r in np.nonzero(np.abs(el[:, w // 2]) < .0)[0]:      # 小樣一列有 0.1 度高，剛好取到海平線本身的那一列蓋不到貼海空氣層，會變成一條假的亮線
         if r > 0: F[r] = F[r - 1]
