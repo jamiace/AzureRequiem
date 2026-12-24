@@ -271,6 +271,7 @@
   X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \
   X(SunRealShadowKm, CloudReal, Float, FW|FP, 10, 300, 60, 1, "雲影圖範圍（半徑）", "km", "【提案】寫實外觀才用；UE 預設 150。150 時地面雲影被切成一條直線（2026-12-23 單一改動對照確認）") \
   X(PostRealDuskEV, CloudReal, Float, FW|FP, 0, 3, 1.35, 0.01, "日落後補曝光", "倍", "【提案】寫實外觀才用；曲線見 RealDuskEV") \
+  X(PostHighDim, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "高空收光", "級", "【提案】寫實外觀的白天才用；5,000～14,000 呎之間慢慢收光，雲頂才看得出起伏；0＝關，5,000 呎以下永遠不變") \
   X(PostRealDuskGlow, CloudReal, Float, FW|FP, 0, 5, 2.2, 0.01, "日落餘暉照在雲上", "倍", "【提案】寫實外觀才用") \
   X(PostRealRain, CloudReal, Float, FW|FP, 0, 2, 1, 0.01, "鏡頭前的雨（雨絲與水滴）", "倍", "【提案】寫實外觀、下雨、鏡頭在雲底以下才有") \
   X(OceanRealTint, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "海水碧綠", "0～1", "【提案】寫實外觀才用：0＝原本的深藍、1＝熱帶淺海的碧綠") \
@@ -326,6 +327,8 @@
   X(OceanV2DeepM,    Ocean, Float, FM|FP, 50, 5000, 700, 10,  "離岸幾公尺完全深藍", "m", "【提案】") \
   X(OceanV2CrestSSS, Ocean, Float, FW|FM|FP, 0, 4, 1, 0.01,   "浪頭透光", "倍", "【提案】逆光時浪峰薄處透出的碧綠光") \
   X(OceanV2MinRough, Ocean, Float, FM|FP, 0, 1, 0.03, 0.001,  "新海面最小粗糙度", "", "【提案】新海面的粗糙度由物理算（Cox–Munk 扣掉看得到的浪），這是下限；舊海面的 OceanRoughness 不用") \
+  X(OceanSea22Sky,   Ocean, Float, FM|FP, 0, 1, 0, 0.01,      "日落的海：遠海映同方位的天", "0～1", "【提案】太陽 14° 以下、低空：遠海的倒影換成同一方位、仰角約 7.5° 的天色，天空怎麼變海就跟著變；0＝關") \
+  X(OceanSea22Spark, Ocean, Float, FM|FP, 0, 1, 0, 0.01,      "日落的海：太陽倒影的碎亮片", "倍", "【提案】越靠近海平線越亮，由很多細碎亮片排成；0＝關") \
   /* ---------------- 曝光與調色（UE Post Process Volume） ---------------- */ \
   X(PostExposureMode, Post, Enum,  0, 0, 2, 2, 1,             "曝光模式", "", "0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h）") \
   X(PostExposureBias, Post, Float, FW, -10, 10, 0, 0.05,       "曝光補償", "EV", "網頁 exp 另有雲曝光倍率；UE 預設 0") \

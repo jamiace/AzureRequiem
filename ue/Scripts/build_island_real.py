@@ -30,11 +30,17 @@ def night(g, base, n):
                     [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
 
 
-def backlit(g, base, n):
-    """低太陽逆光：背光面和岸邊淺色的沙石壓暗，不要像積雪（r24）；SkyIslandBacklit＝0 時原樣【提案】"""
-    return g.custom("逆光的島", "float K = Bk * smoothstep(0.30, 0.06, SunD.z), Face = saturate(dot(normalize(N), normalize(SunD.xyz)) * 1.5 + 0.1), Y = dot(Base, float3(0.2126, 0.7152, 0.0722)); "
-                    "return Base * lerp(1.0, lerp(0.30, 1.0, Face) * lerp(min(1.0, 0.11 / max(Y, 1e-3)), 1.0, 0.5 * Face), K);",
-                    [("Base", base), ("N", n), ("Bk", g.param("SkyIslandBacklit")), ("SunD", g.param("SunDirection"))], F3, include=None)
+def back(g, wp, cam):
+    """逆光剪影的程度 0～1（白天、背著太陽＝0）；數值都在 AzrIslandReal.ush 的 AZR_BACK_*"""
+    return g.custom("逆光程度", "return AzrIsland_Back(W, Cam, SunD);", [("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
+
+
+def back_base(g, base, n, wp, cam, k):
+    return g.custom("逆光：底色", "return AzrIsland_BackBase(B, normalize(N), W, Cam, SunD, K);", [("B", base), ("N", n), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection")), ("K", k)], F3, include=USH)
+
+
+def back_glow(g, e, wp, cam, k):
+    return g.custom("逆光：遠處融進天色", "return E + AzrIsland_BackSky(W, Cam, K);", [("E", e), ("W", wp), ("Cam", cam), ("K", k)], F3, include=USH)
 
 
 def terrain(g):
@@ -44,15 +50,17 @@ def terrain(g):
     def out(d, field, t):
         return g.custom("島：" + d, "return AzrIsland_Surface(Map, MapSampler, W, N0).%s;" % field, ins, t, include=USH)
     base, nrm = out("底色", "Base", F3), out("法線", "N", F3)
-    base = backlit(g, base, vn)
     # 山谷水氣：底色和法線往水氣靠，明暗交給引擎（日落時自然是天色）
     cam = g.node(U.MaterialExpressionCameraPositionWS, -1800)
+    bk = back(g, wp, cam)
     va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * 1.0 * lerp(0.12, 0.85, smoothstep(0.55, 0.10, SunD.z)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, SunD.z));      // 水氣清晨、傍晚濃，中午曬散", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
-    g.prop(g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH), MP.MP_BASE_COLOR)
-    g.prop(g.custom("法線＋水氣", "return AzrIsland_VapourN(N, W, Cam, A);", [("N", nrm), ("W", wp), ("Cam", cam), ("A", va)], F3, include=USH), MP.MP_NORMAL)
+    bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
+    g.prop(back_base(g, bv, vn, wp, cam, bk), MP.MP_BASE_COLOR)
+    nv = g.custom("法線＋水氣", "return AzrIsland_VapourN(N, W, Cam, A);", [("N", nrm), ("W", wp), ("Cam", cam), ("A", va)], F3, include=USH)
+    g.prop(g.custom("逆光：法線", "return AzrIsland_BackN(N, N0, K);", [("N", nv), ("N0", vn), ("K", bk)], F3, include=USH), MP.MP_NORMAL)
     g.prop(out("粗糙度", "Rough", F1), MP.MP_ROUGHNESS)
-    g.prop(out("高光", "Spec", F1), MP.MP_SPECULAR)
-    g.prop(night(g, base, vn), MP.MP_EMISSIVE_COLOR)
+    g.prop(g.custom("逆光：高光", "return S * (1.0 - 0.9 * K);", [("S", out("高光", "Spec", F1)), ("K", bk)], F1, include=USH), MP.MP_SPECULAR)
+    g.prop(back_glow(g, night(g, base, vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
 
 
 def grove(g):
@@ -62,14 +70,15 @@ float v = 1.0 - UV.y;      // 匯入 OBJ 時 V 上下顛倒
 float3 c = lerp(float3(0.022, 0.040, 0.011), float3(0.058, 0.078, 0.020), saturate(t * 0.7 + n * 0.5 - 0.1));
 c = lerp(c, float3(0.085, 0.080, 0.028), 0.5 * smoothstep(0.86, 1.0, t));
 return c * lerp(0.16, 1.25, v * v);""", [("W", wp), ("UV", uv)], F3, include=USH)
-    base = backlit(g, base, vn)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
+    bk = back(g, wp, cam)
     va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * 0.6 * lerp(0.12, 0.85, smoothstep(0.55, 0.10, SunD.z)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, SunD.z));      // 水氣清晨、傍晚濃，中午曬散", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
-    g.prop(g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH), MP.MP_BASE_COLOR)
-    g.prop(g.custom("樹：透光", "return B * float3(0.9, 1.1, 0.45);", [("B", base)], F3, include=USH), MP.MP_SUBSURFACE_COLOR)
+    bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
+    g.prop(back_base(g, bv, vn, wp, cam, bk), MP.MP_BASE_COLOR)
+    g.prop(g.custom("樹：透光", "return B * float3(0.9, 1.1, 0.45) * (1.0 - 0.6 * K);", [("B", base), ("K", bk)], F3, include=USH), MP.MP_SUBSURFACE_COLOR)
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
-    g.prop(g.custom("樹：高光", "return 0.2;", [], F1, include=USH), MP.MP_SPECULAR)
-    g.prop(night(g, base, vn), MP.MP_EMISSIVE_COLOR)
+    g.prop(g.custom("樹：高光", "return 0.2 * (1.0 - 0.9 * K);", [("K", bk)], F1, include=USH), MP.MP_SPECULAR)
+    g.prop(back_glow(g, night(g, base, vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
 
 
 def meshes(mat):

@@ -937,6 +937,12 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			const double Ft = Cam ? Cam->GetCameraLocation().Z / 30.48 : 0.0;
 			S.AutoExposureBias -= F(0.6 * FMath::SmoothStep(8000.0, 28000.0, Ft) * FMath::Clamp((SunState.elevationDeg - 2.0) / 15.0, 0.0, 1.0));
 		}
+		if (RealLook(A) && A[P::PostHighDim] > 0.0)      // 高空收光（總表 PostHighDim）：比上面那條早開始
+		{
+			const APlayerCameraManager* DimCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+			const double DimFt = DimCam ? DimCam->GetCameraLocation().Z / 30.48 : 0.0;
+			S.AutoExposureBias -= F(A[P::PostHighDim] * FMath::SmoothStep(5000.0, 14000.0, DimFt) * FMath::Clamp((SunState.elevationDeg - 2.0) / 15.0, 0.0, 1.0));
+		}
 		const int32 Mode = A.I(P::PostExposureMode);
 		const bool bFixed = Mode >= 1;      // 1 固定、2 網頁：最低＝最高＝固定 EV100
 		const double FixedEV = Mode == 2 ? azrw::WebFixedEV100(A[P::SunIntensity]) : A[P::PostManualEV];

@@ -82,6 +82,8 @@
     { "name": "OceanV2DeepM", "default": 700, "note": "離岸幾公尺完全深藍（m）" },
     { "name": "OceanV2CrestSSS", "default": 1, "note": "浪頭透光（倍）" },
     { "name": "OceanV2MinRough", "default": 0.03, "note": "新海面最小粗糙度" },
+    { "name": "OceanSea22Sky", "default": 0, "note": "日落的海：遠海映同方位的天（0～1）" },
+    { "name": "OceanSea22Spark", "default": 0, "note": "日落的海：太陽倒影的碎亮片（倍）" },
     { "name": "CloudLayerBottomKm", "default": 0.15, "note": "UE 雲層下界（km，海平面起算）＝CloudLayerExtent" },
     { "name": "CloudLayerHeightKm", "default": 15.85, "note": "UE 雲層厚度（km）" },
     { "name": "CloudTimeSec", "default": 0, "note": "雲的演變時鐘（秒；乘過 CloudEvolution，以 12,500 s 折回＝雜訊週期，自動截圖時固定）" },

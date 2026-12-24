@@ -274,6 +274,28 @@ int main() {
     }
     check(up, "近處倒影仰角隨浪坡單調上升、不低於海平線");
   }
+  // 日落的海（總表 OceanSea22Sky／OceanSea22Spark）：0＝關時白天日落都不變；開了白天也不變；碎亮片遠處比近處亮、只在太陽那一側
+  {
+    const Cfg c = Base();
+    for (int i = 0; i < 3; i++) View.SkyIrradianceEnvironmentMap[i] = float4(0, 0, 0, 1);      // 每個方向一樣亮的天
+    View.SkyLightColor = float4(1, 1, 1, 1);
+    auto lum = [&](float distM, float dirSign, float sunElev, float sky, float spark) {
+      AZR_SEA22_SKY = sky; AZR_SEA22_SPARK = spark;
+      double s = 0; int n = 0;
+      for (int i = 0; i < 40; i++) for (int j = 0; j < 40; j++) {
+        // 太陽在 (-0.5, 0.3)：鏡頭 120 m 高，看向太陽那一側（dirSign 1）或背對（-1）
+        const float ux = -0.857493f * dirSign, uy = 0.514496f * dirSign, d = distM * (0.95f + 0.0025f * i), side = distM * 0.0006f * (j - 20);
+        const AzrV2Out o = Surf(c, 50000 + ux * d - uy * side, 50000 + uy * d + ux * side, 7.3f, float3((ux * d - uy * side) * 100, (uy * d + ux * side) * 100, -12000), sunElev);
+        s += o.Sss.x; n++;
+      }
+      AZR_SEA22_SKY = 0; AZR_SEA22_SPARK = 0;
+      return s / n;
+    };
+    const double day0 = lum(4000, 1, 30, 0, 0), day1 = lum(4000, 1, 30, 1, 1), far0 = lum(6000, 1, 1, 0, 0), far1 = lum(6000, 1, 1, 0, 1), near0 = lum(700, 1, 1, 0, 0), near1 = lum(700, 1, 1, 0, 1), back0 = lum(6000, -1, 1, 0, 0), back1 = lum(6000, -1, 1, 0, 1);
+    std::printf("  碎亮片多出的光：遠 %.4g、近 %.4g、背對太陽 %.4g；白天開關差 %.3g\n", far1 - far0, near1 - near0, back1 - back0, day1 - day0);
+    check(day1 == day0, "日落的海：白天開或關都一樣");
+    check(far1 - far0 > 1.5 * (near1 - near0) && near1 >= near0 && back1 == back0, "碎亮片越靠近海平線越亮，背對太陽沒有");
+  }
   std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);
   return g_fail ? 1 : 0;
 }
