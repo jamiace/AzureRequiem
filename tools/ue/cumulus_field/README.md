@@ -21,10 +21,10 @@
 1. 先接分布圖：積雲群或雲海的 `*_A_給SkyKit` 放 T_AzrSkyKit 的 A（一次一張）。便宜，遠景和高空夠用。
    高度圖近看（約 5 km 內）側面會像雪堆或直條，這是高度圖本身的限制，小樣已經看到，換任何排法都一樣。
 2. 近處換立體：`ue/Shaders/AzrCumulusField.ush` 的 `AzrField_Bake`，回傳值和現有 `AzrReal_Bake` 相同，可以直接換掉那一個函式，後面的打光照用。
-   一個取樣點最多查 8 朵（平均見 json），比現有的 4 朵貴；**耗時沒量過**。
+   一個取樣點最多查 8 朵（低解析試排時平均：積雲群約 3 朵、雲海約 4.5 朵），比現有的 4 朵貴；**耗時沒量過**。
 
 ## 匯入
-- `T_AzrFieldCumWide_Atlas.png`：放進 clouds_real，`AZR_CUM=T_AzrFieldCumWide`，`build_real_cloud.py` 會照六朵的排法建成 `VT_AzrFieldCumWide`（那支腳本看到名稱有 Wide 也會找 `T_AzrPlace.png`、`T_AzrSkyHighMix.png`，ROG 上原本就有）。
+- `T_AzrFieldCumWide_Atlas.png`：放進 clouds_real，`AZR_CUM=T_AzrFieldCumWide`，`build_real_cloud.py` 會照六朵的排法建成 `VT_AzrFieldCumWide`（那支腳本看到名稱有 Wide 也會找 `T_AzrPlace.png`、`T_AzrSkyHighMix.png`，沒有這兩張要先補）。
 - `T_AzrField_*.png`：不壓縮的 8 位元 RGBA（`TC_VectorDisplacementmap`）、sRGB 關、mip 關、Nearest。**不要用 TC_HDR**，半精度浮點存不下編號。
 - 雲底高度、整層厚度由著色器決定；小樣用雲底 1,000 m（約 3,300 ft）。
 
