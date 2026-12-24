@@ -16,15 +16,14 @@
 
 ## 拍圖清單（請優先拍前四張）
 1. shots_photo4.json：predawn、afterglow_pinkviolet、dusk_blue（新：剛入夜）
-2. shots_high.json：high_dusk_30k、high_day_30k_sea（新：30,000 ft 白天雲海）
-3. shots_night.json：moon_break、moon_cloudsea、city_glow、city_overcast。r25 實拍的海太藍、倒影全白、星星像雪，改 MoonWebGround 0.06、OceanDeep 壓暗、SkyNightStars 0.4
+2. shots_high.json：high_dusk_30k、high_sunset_30k（換成乾淨日落的天空，雲海不再一片白）、high_day_30k_sea（新：30,000 ft 白天雲海）
+3. shots_night.json：moon_break、moon_cloudsea、city_glow、city_overcast。r25 實拍的海太藍、倒影全白、星星像雪，改 MoonWebGround 0.06、OceanDeep 壓暗、SkyNightStars 0.4；moon_break 再改白平衡 10500，月亮旁的雲由藍轉奶黃到褐（照片 65、66）
 4. ../stratocu/dusk/backlit_shots.json 的 backlit、more_shots.json 的 night_sheet_holes（只改光色）
 
 ## 日落到入夜
 dusk_to_night_keys.json：太陽 +3、-2.5、-4.5、-7、-12 度五個關鍵點，中間直線內插。九格（+2～-9 度）量天空三段與雲的顏色，沒有突然跳；最快在 -2.5～-4.5 度，每度約 0.15～0.2（OKLab）。遊戲裡還沒有接這份關鍵點。
 
 ## 還沒把握
-- 月亮旁的雲比照片 66 偏藍，照片是奶黃到褐。
 - 海面的倒影工具畫不準，MoonWebGround、OceanDeep 是推算的，要實拍才算數。
 - -8～-11 度之間，工具沒算月光照雲。
 - 22 度月暈由高空雲組負責（claude/project-thread-kb9aul），這裡沒有做。

@@ -153,8 +153,17 @@ float AzrIsland_Back(float3 Wcm, float3 Cam, float4 S)
 }
 float AzrIsland_BackFade(float3 Wcm, float3 Cam, float K) { return K * AZR_BACK_FADE * (1.0 - exp(-max(length(Wcm - Cam) * 0.01 - AZR_BACK_FADE0, 0.0) / AZR_BACK_FADEM)); }
 // 底色：收平、收暗；迎著太陽而且貼著輪廓的地方保留原色
+// 夜裡（不管看哪個方向）：岸邊、岩壁不要亮得像積雪，收成很暗的藍黑
+static const float AZR_NIGHT_ON = 1.0;      // 0＝關
+static const float AZR_NIGHT_DARK = 0.35, AZR_NIGHT_FLAT = 0.65;
+float3 AzrIsland_NightBase(float3 B, float4 S)
+{
+	float k = AZR_NIGHT_ON * smoothstep(-7.0, -12.0, S.w);
+	return k <= 0.0 ? B : lerp(B, lerp(dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(0.86, 1.0, 1.22), float3(0.050, 0.058, 0.072), AZR_NIGHT_FLAT) * AZR_NIGHT_DARK, k);
+}
 float3 AzrIsland_BackBase(float3 B, float3 N, float3 Wcm, float3 Cam, float4 S, float K)
 {
+	B = AzrIsland_NightBase(B, S);
 	if (K <= 0.0) return B;
 	float gr = 1.0 - saturate(dot(N, normalize(Cam - Wcm)));
 	float rim = AZR_BACK_RIM * smoothstep(0.05, 0.35, dot(N, S.xyz)) * smoothstep(0.55, 0.90, gr) * smoothstep(-1.0, 1.0, S.w);

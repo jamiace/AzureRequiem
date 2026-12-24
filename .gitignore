@@ -34,3 +34,6 @@ ue/.vs/
 ue/*.sln
 *.uasset
 *.umap
+
+# pip 下載的套件不進 repo
+*.whl
