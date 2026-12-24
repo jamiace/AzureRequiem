@@ -387,7 +387,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float inSh = S.on * (1.0 - smoothstep(1800.0, 2800.0, S.dist)) * smoothstep(0.06, 0.25, saturate(-CamRelCm.z * 0.01 / max(dcam, 1.0))) * (1.0 - smoothstep(900.0, 3000.0, dcam));
 	grad *= 1.0 - 0.40 * inSh;
 	O.NormalIsl = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
-	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc) * (1.0 - smoothstep(3000.0, 28000.0, dc) * smoothstep(12.0, 25.0, SunDir.w));      // 越遠視線越平、越多是天空的倒影：海慢慢淡到接近天色，天和海的交界不是一刀切【提案】
+	grad -= toCam / dc * sig * AZR_V2_FARTILT * saturate(1.0 - sinC / (1.6 * sig)) * smoothstep(400.0, 1600.0, dc) * (1.0 - smoothstep(3000.0, 28000.0, dc) * smoothstep(12.0, 25.0, SunDir.w)) * (1.0 - 0.52 * smoothstep(1200.0, 16000.0, dc) * smoothstep(9.0, 5.0, SunDir.w));      // 太陽低時遠海要映到貼著海平線的金色，不是高處的淡紫，海和天才接得起來【提案】
+	//      // 越遠視線越平、越多是天空的倒影：海慢慢淡到接近天色，天和海的交界不是一刀切【提案】
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 粗糙度：Cox–Munk 總斜率變異數扣掉看得到的浪（含碎浪的一點），剩下的＝像素裡看不到的細浪
 	float total = 0.003 + 0.00512 * max(Mi.x, 0.0);
@@ -473,7 +474,7 @@ float AzrV2_ReflFar(float DistM) { return smoothstep(900.0, 3000.0, DistM); }
 /** 抖動用的粗糙度 */
 float AzrV2_ReflRough(float Rough, float DistM) { return Rough * lerp(0.42, AZR_V2_REFL_CALM, AzrV2_ReflFar(DistM)); }
 /** 交給引擎的最小粗糙度：近處的天空倒影糊一點，不是一片片平板【提案】 */
-float AzrV2_ReflMinRough(float DistM) { return 0.15 * (1.0 - AzrV2_ReflFar(DistM)); }
+float AzrV2_ReflMinRough(float DistM) { return 0.30 * (1.0 - AzrV2_ReflFar(DistM)); }
 /** 島倒影邊緣的半寬（仰角的正切）：近處寬；遠處隨粗糙度變寬【提案】 */
 float AzrV2_ReflWidth(float Rough, float DistM) { return lerp(0.09, 0.025 + 0.07 * Rough, AzrV2_ReflFar(DistM)); }
 /** 島倒影的顏色往水色靠（亮度不變、褐色變淡），近處再摻一點天光；遠處只動一點【提案】 */

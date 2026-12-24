@@ -83,13 +83,13 @@ def anvil(F, I, st, pu, ma, ax, ay):
                 a = (th + np.pi) / (2 * np.pi) * (st.shape[1] - 1.001); b = min(r / 26000.0, .999) * (st.shape[0] - 1.001)
                 i, j = int(b), int(a); fb, fa = b - i, a - j
                 s = (st[i, j] * (1 - fa) + st[i, j + 1] * fa) * (1 - fb) + (st[i + 1, j] * (1 - fa) + st[i + 1, j + 1] * fa) * fb
-                t = r / (R * (1.0 + .030 * s * (.5 + .5 * np.cos(th)) ** 1.5 + .13 * pu[y, x]))
+                t = r / (R * (1.0 + .030 * s * (.5 + .5 * np.cos(th)) ** 1.5 + .055 * pu[y, x]))
                 if t > 1.15: continue
                 u = max(0.0, 1.0 - t)
-                top = 11900.0 + 260.0 * pu[y, x] * u + 40.0 * s * t - 900.0 * t * t + 120.0 * pu[y, x]
+                top = 11900.0 + 200.0 * pu[y, x] * u + 40.0 * s * t - 900.0 * t * t + 60.0 * pu[y, x]
                 th0 = 260.0 + 3300.0 * u ** 1.15
-                bot = top - th0 + 90.0 * s * t + 200.0 * pu[y, x] * u - ma[y, x] * 260.0 * min(1.0, u * 2.2)
-                bot = min(bot, top - 420.0 * min(1.0, u * 4.0)); d = min((top - pz) * .9, (pz - bot) * .8); d = min(d, (1.0 - t) * R * .30)
+                bot = top - th0 + 90.0 * s * t + 130.0 * pu[y, x] * u - ma[y, x] * 260.0 * min(1.0, u * 2.2)
+                bot = min(bot, top - 900.0 * min(1.0, u * 3.0)); d = min((top - pz) * .9, (pz - bot) * .8); d = min(d, (1.0 - t) * R * .30)
                 k = 320.0; f = F[z, y, x]; h = min(1.0, max(0.0, .5 + .5 * (d - f) / k))
                 F[z, y, x] = f * (1 - h) + d * h + k * h * (1 - h)
                 I[z // 2, y // 2, x // 2] = max(I[z // 2, y // 2, x // 2], h * min(1.0, .35 + .9 * t))
