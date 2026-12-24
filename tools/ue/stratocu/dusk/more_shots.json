@@ -855,14 +855,14 @@
     "CloudRealKitCAmt": 0,
     "CloudRealKitBMix": 1,
     "CloudRealKitWarm": 0.3,
-    "CloudRealKitShade": 2.2,
+    "CloudRealKitShade": 3.6,
     "CloudRealKitARag": 1.7,
     "CloudRealKitBKm": 120,
     "CloudRealKitBDir": 290,
     "CloudRealKitBOffE": 0,
     "CloudRealKitBOffN": 0,
     "SkyRealMie": 0.02,
-    "PostSaturation": 0.75,
+    "PostSaturation": 0.45,
     "PostExposureBias": -0.75,
     "PostContrast": 1.15,
     "SunCloudLight": 2.2,
@@ -876,7 +876,9 @@
     "CloudRealKitWide": 1,
     "CloudRealKitBand": 0,
     "CloudRealKitRim": 0.35,
-    "CloudRealKitDayTone": 1
+    "CloudRealKitDayTone": 0.35,
+    "CloudRealKitGray": 0.6,
+    "PostWhiteTemp": 7500
    },
    "vfov": 50,
    "date": [
