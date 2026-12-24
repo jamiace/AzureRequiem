@@ -1,0 +1,45 @@
+// =====================================================================================================
+// AzrHorizon.ush：海平線那一排遠方積雲（45 km 以外）。疊在天空球材質 M_AzrNightSky 上，不走體積雲：
+//   體積雲只追到約 70 km、遠處一步好幾百公尺，那麼遠的雲只剩糊掉的平面剪影。這裡用三圈圓柱（半徑約 45、80、140 km）貼一張可以重新打光的長條圖
+//   T_AzrHorizon（tools/ue/tower/far_row.py，8192×512，RGBA8 線性）：R 光從左來、G 光從右來、B 天光、A 厚度（1−e^(−τ/4)）。
+//   太陽方位、高低一變，受光面、逆光亮邊、顏色跟著變；顏色全部取自當下的天空亮度，所以每種天空都合。
+// 對照導演 12-25 的照片：24、26（逆光，薄邊才亮）、35（頂端吃到粉橘光）、38（整排剪影）；25、28（底部化進貼海的空氣）。
+// 只在雲端用 clang 當 C++ 編過（tools/ue/tower/far_view.py），沒有用 Unreal 編過。數值都是【提案】。
+// 座標：Dir、SunDir＝UE（X 北、Y 東、Z 上）；camM＝鏡頭（東、北、海拔，公尺）。
+// =====================================================================================================
+#pragma once
+
+static const float3 AZR_HZ_R = float3(45000.0, 80000.0, 140000.0), AZR_HZ_V0 = float3(0.0, 264.0, 400.0), AZR_HZ_NV = float3(256.0, 128.0, 96.0);      // 半徑、圖裡的起始列、列數：和 far_row.py 的 RING 同一套
+static const float AZR_HZ_BASE = 1000.0, AZR_HZ_LOW = 600.0, AZR_HZ_FOLLOW = 0.75;      // 雲底高、圖最下面一列在雲底下幾公尺、圓柱中心跟著鏡頭走幾成（飛過去時雲會慢慢移動，但永遠到不了）
+
+/** 一圈：回傳預乘的顏色與不透明度。sun2＝太陽水平方位（東、北）、glow＝太陽那邊低空的天空亮度、up＝頭頂偏低處的天空亮度、sky＝這條視線原本的天空亮度 */
+float4 AzrHorizon_Ring(Texture2D Tex, SamplerState S, int k, float3 d, float3 camM, float3 sun, float3 glow, float3 up, float3 sky, float haze, float lod)
+{
+	float R = AZR_HZ_R[k], tx = 6.2831853 * R / 8192.0; float2 h = d.xy / max(length(d.xy), 1e-4), c = camM.xy * (1.0 - AZR_HZ_FOLLOW);
+	float b = dot(c, h), dist = -b + sqrt(max(b * b - dot(c, c) + R * R, 0.0)); float2 p = c + h * dist; float z = camM.z + d.z / max(length(d.xy), 1e-4) * dist;
+	float v = (AZR_HZ_BASE - AZR_HZ_LOW + AZR_HZ_NV[k] * tx - z) / tx; if (v < 0.5 || v > AZR_HZ_NV[k] - 0.5) return float4(0.0, 0.0, 0.0, 0.0);
+	float4 t = Tex.SampleLevel(S, float2(atan2(p.x, p.y) / 6.2831853, (AZR_HZ_V0[k] + v) / 512.0), min(lod, 2.0));
+	if (t.a < 0.004) return float4(0.0, 0.0, 0.0, 0.0);
+	float tr = 1.0 - t.a; tr *= tr; tr *= tr;      // 透過率
+	float2 s2 = normalize(sun.xy + 1e-5); float f = dot(h, s2), side = h.y * s2.x - h.x * s2.y;      // f＝1 正對太陽、side＞0 太陽在右邊
+	// 太陽下山後，地球的影子從海面往上升：高的雲頂還亮著，矮的已經暗了
+	float el = asin(clamp(sun.z, -1.0, 1.0)), es = min(el, 0.0), hs = 3185500.0 * es * es, lit = smoothstep(hs - 500.0, hs + 1100.0, z) * smoothstep(-0.075, -0.03, el);
+	float lr = side > 0.0 ? t.g : t.r, fr = 0.55 * (t.r + t.g) + 0.12 * t.b, g = lerp(lr * abs(side), fr, smoothstep(0.1, 1.0, -f));      // 側光、順光
+	float day = smoothstep(0.10, 0.45, sun.z); float3 sc = lerp(glow, dot(glow, float3(0.2126, 0.7152, 0.0722)) * float3(1.04, 1.0, 0.94), 0.85 * day) * lerp(0.75, 2.4, day); g = lerp(g, max(g, t.b * t.b * 1.25), 0.75 * day);      // 直射光照在雲上的亮度：低太陽時跟太陽旁的天空同一個顏色；太陽高了變白、比天空亮，雲頂也照得到
+	float back = saturate(f), rim = lerp(0.12, 1.0, smoothstep(0.90, 0.995, f)) * smoothstep(0.55, 0.9, f) * (1.0 - t.a) * (1.0 - t.a);      // 逆光：只有薄的地方透光發亮
+	float3 body = lerp(up, dot(up, float3(0.2126, 0.7152, 0.0722)) * float3(1.05, 1.15, 1.28), 0.7 * day) * (0.10 + 0.55 * t.b) + sky * 0.10 * lerp(1.0, 0.5, back);      // 雲身：天空的藍灰光，加一點四周天空的顏色
+	float3 col = body + sc * lit * (g * lerp(1.0, lerp(0.6, 0.85, day), smoothstep(0.3, 0.95, f))) + glow * lit * rim * 2.2 * (1.0 - 0.6 * day);
+	// 空氣：越遠、越貼海越淡，直接淡進這條視線原本的天空色 → 雲底和海之間是霧，不是一條乾淨的切線
+	float T = exp(-haze * R / 45000.0 * (0.10 + 0.55 * exp(-max(z - 300.0, 0.0) / 1500.0)));
+	float a = (1.0 - tr) * T * smoothstep(9000.0, 24000.0, dist);
+	return float4(col * a, a);
+}
+
+/** 疊在天空上。sky＝天空（含日盤、夜空）、glow／up＝另外兩個方向的天空亮度、amt＝0 關 1 開、haze＝霧（1＝平常） */
+float3 AzrHorizon_Over(Texture2D Tex, SamplerState S, float3 Dir, float3 camM, float3 SunDir, float3 sky, float3 skyNoDisk, float3 glow, float3 up, float amt, float haze, float lod)
+{
+	if (amt <= 0.001 || Dir.z > 0.30 || Dir.z < -0.25) return sky;
+	float3 d = float3(Dir.y, Dir.x, Dir.z), s = float3(SunDir.y, SunDir.x, SunDir.z), c = sky; float fade = amt * (1.0 - smoothstep(3500.0, 7000.0, camM.z));      // 飛到雲頂那麼高，長條圖會露餡：收掉，由真的立體雲接手
+	for (int k = 2; k >= 0; k--) { float4 q = AzrHorizon_Ring(Tex, S, k, d, camM, s, glow, up, skyNoDisk, haze, lod); c = c * (1.0 - q.a * fade) + q.rgb * fade; }
+	return c;
+}
