@@ -26,7 +26,7 @@ def smax(a, b, k): h = np.clip(.5 + .5 * (a - b) / k, 0, 1); return b * (1 - h) 
 
 
 def form(c=125., seed=3):
-    """整體大形。回傳 F（m）和冰晶 I（0～1）"""
+    """整體大形。回傳 F（m）、冰晶 I（0～1）、墊高過的地方（0～1）"""
     nx, ny, nz = int(LX / c), int(LY / c), int(LZ / c); z, y, x = np.meshgrid((np.arange(nz) + .5) * c, (np.arange(ny) + .5) * c - LY / 2 - AY, (np.arange(nx) + .5) * c - LX / 2 - AX, indexing='ij'); sh = z.shape
     n3 = lambda cell, s: TH.noise(sh, (cell / c,) * 3, seed + s); n2 = lambda cx, cy, s: TH.noise((ny, nx), (cy / c, cx / c), seed + s)
     wx, wy, wz = (520 * n3(2400., i) for i in range(3)); F = np.full(sh, -3000., np.float32)
@@ -34,7 +34,7 @@ def form(c=125., seed=3):
     F = np.maximum(F, nd.gaussian_filter(F, 520. / c) - 40)      # 把黑洞一樣的凹坑填平
     w = np.zeros_like(F)
     for X, Y, Z in FILL: w = np.maximum(w, np.exp(-(((x - X) ** 2 + (y - Y) ** 2 + (z - Z) ** 2) / 1900. ** 2) ** 2))
-    for r in (1200., 1000., 800.): F = F + w * np.maximum(nd.gaussian_filter(F, r / c) - 10 - F, 0)
+    for r in (1200., 1000., 800.): F = F + w * np.maximum(nd.gaussian_filter(F, r / c) - 25 - F, 0)
     # 底部的裙邊：低而寬的一層，塔不是憑空站著
     rr = np.hypot((x - 700) / 13500., (y - 300) / 7000.); H = 1050 * np.clip(1 - rr, 0, 1) ** .5 * (1 + .45 * n2(2600., 2200., 11)) + 260 * n2(1500., 1300., 12); H = H * np.clip((H - 250) / 350, 0, 1); F = smax(np.minimum((900 + H - z) * .7, (1 - rr) * 2500), F, 350.)
     # 鐵砧：從塔頂張開；底面是一個往外抬高的喇叭，不是平板插在柱子上
@@ -44,13 +44,13 @@ def form(c=125., seed=3):
     A = np.minimum(np.minimum(top - z, z - bot) * .85, (1 - t) * RR * .28); h = np.clip(.5 + .5 * (A - F) / 1100., 0, 1); F = smax(A, F, 1100.)
     I = np.clip(h * np.clip((r - 3800.) / 5000. * lo * 1.6, 0, 1) * np.clip((z - 8200.) / 1600., 0, 1), 0, 1)
     F = smax(1700 - np.sqrt((x - 300) ** 2 + (y - 500) ** 2 + (z - 11000) ** 2), F, 300.)      # 穿出鐵砧的雲頂
-    return F.astype(np.float32), I.astype(np.float32)
+    return F.astype(np.float32), I.astype(np.float32), w.astype(np.float32)
 
 
 def build(dx, seed=5, lv=((2300., 640., .7), (950., 410., .7), (340., 190., .65), (155., 80., .5))):
-    F, I = form(); sh = (int(round(LZ / dx)), int(LY / dx), int(LX / dx)); f = lambda a: D.zoom(a, sh, (dx / 250 - .5,) * 3, (dx / 125.,) * 3)
+    F, I, B = form(); sh = (int(round(LZ / dx)), int(LY / dx), int(LX / dx)); f = lambda a: D.zoom(a, sh, (dx / 250 - .5,) * 3, (dx / 125.,) * 3)
     F = D.sdf(f(F), dx); I = np.clip(f(I), 0, 1); lv = [l for l in lv if l[0] > 3.2 * dx]
-    G = S.grow(F, dx, lv=lv, seed=seed, base=1050., keep=S.KEEP, ridge=True); w = np.clip(I * 1.6, 0, 1); G = G * (1 - w) + F * w      # 冰晶的鐵砧不長花椰菜
+    G = S.grow(F, dx, lv=lv, seed=seed, base=1050., keep=S.KEEP, ridge=True, boost=f(B)[::4, ::4, ::4]); w = np.clip(I * 1.6, 0, 1); G = G * (1 - w) + F * w      # 冰晶的鐵砧不長花椰菜
     I = np.maximum(I, S.softbase(np.arange(sh[0], dtype=np.float32)[:, None, None] * dx, 1050.))
     G = S.clean(G)
     for a in (G,): a[:, :2] = a[:, -2:] = -900; a[:, :, :2] = a[:, :, -2:] = -900; a[-2:] = -900

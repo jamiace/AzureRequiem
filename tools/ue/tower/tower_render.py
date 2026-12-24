@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """離線小樣：把雲塔的距離場（m，正＝裡面，[z,y,x]）用 CPU 畫成小圖，和參考圖並排。
-  直射光：每一點往太陽真的走一段（近處細、遠處用半格的預先算好的厚度），多重散射用 4 階近似；天光、海面反光用看得到多少天空／海面。
+  直射光：每一點往太陽真的走一段（近處約 3 km 用原格子一步步走，更遠才用半格預先算好的厚度；近處也用半格的話，低太陽時會出現水平細紋、陰影邊會糊），多重散射用 4 階近似；天光、海面反光用看得到多少天空／海面。
   這是小樣，不是遊戲裡的樣子。"""
 import numpy as np, numba as nb
 from scipy import ndimage as nd
@@ -77,10 +77,11 @@ def march(F, D, H, O, SK, SE, dx, dz, org, cam, M, tf, W, Ht, sun, sc, kc, gc, o
                 f = tri(F, x, y, z)
                 if f <= 0: t += max(dx * .45, min(-f * .8, 600.0)); continue
                 st = dx * .45; k = tri(D, x, y, z); od = 0.0; s = 0.0
-                for m in range(7):
-                    h = dx * .55 * (1 + .25 * m); s += h; X, Y, Z = x + sun[0] * s / dx, y + sun[1] * s / dx, z + sun[2] * s / dz
+                for m in range(60):
+                    h = dx * .6 * (1 + .03 * m); s += h; X, Y, Z = x + sun[0] * s / dx, y + sun[1] * s / dx, z + sun[2] * s / dz
                     if X < 0 or Y < 0 or Z < 0 or X >= nx - 2 or Y >= ny - 2 or Z >= nz - 2: break
                     od += tri(D, X, Y, Z) * h
+                    if od > 150: break
                 X, Y, Z = min(max((x + sun[0] * s / dx) / 2 - .25, 0.0), O.shape[2] - 1.01), min(max((y + sun[1] * s / dx) / 2 - .25, 0.0), O.shape[1] - 1.01), min(max((z + sun[2] * s / dz) / 2 - .25, 0.0), O.shape[0] - 1.01)
                 od += tri(O, X, Y, Z)
                 L = P[0] * np.exp(-od) + .50 * P[1] * np.exp(-od * .32) + .28 * P[2] * np.exp(-od * .09) + .09 * P[3] * np.exp(-od * .025)
