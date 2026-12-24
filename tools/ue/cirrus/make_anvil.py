@@ -16,7 +16,7 @@ unit = lambda a: (a - a.mean()) / a.std()
 sp = lambda x: np.log1p(np.exp(np.clip(x, -30, 30)))
 
 
-def maps(seed,cx=8800.,cy=3200.,neck=3600.,up=7600.,side=8600.,down=25500.,top0=11900.):
+def maps(seed,cx=8800.,cy=3200.,neck=3600.,up=7600.,side=8600.,down=25500.,top0=11900.,v7=False):
     n=NX; km=LX/1000; S=lambda i,*a: spec(n,seed*100+i,*a,km=km)
     y,x=np.mgrid[0:n,0:n].astype(np.float32); x=(x+.5)*DX-LX/2-cx; y=(y+.5)*DX-LX/2-cy; r=np.hypot(x,y)+1.
     # 從塔頂流出＋高空風：塔邊朝四面八方，越遠越順風（−x）
@@ -39,10 +39,14 @@ def maps(seed,cx=8800.,cy=3200.,neck=3600.,up=7600.,side=8600.,down=25500.,top0=
     U1=np.clip(u,0,1); dome=np.zeros_like(r); G=np.random.default_rng(seed+90)      # 衝出去的圓頂：上升氣流最強的地方頂穿鐵砧，一大幾小擠在塔頂上方
     for i in range(6): a_=G.uniform(0,6.28); q_=0 if i==0 else G.uniform(1300,2600); w_=3000. if i==0 else G.uniform(1100,1700); h_=1500. if i==0 else G.uniform(500,1150); d_=np.hypot(x+q_*np.cos(a_)+220*S(40,.9,4,2.),y+q_*np.sin(a_)+220*S(41,.9,4,2.))/w_; dome=np.logaddexp(dome/160,h_*np.sqrt(np.maximum(1-d_**2,0))/160)*160-160*np.log(2)*(i==0)
     dome=np.maximum(dome-dome.min(),0).astype(np.float32); dome=np.minimum(dome*1450/dome.max(),1450)
+    puff=lambda i,l,h: 1-np.clip(np.abs(spec(n,seed*100+i,l,h,1.6,km=km)),0,1.6)/.8      # 一團一團往外鼓、團和團之間是窄溝（約 −1～1）
+    bil=(.62*puff(50,.55,2.6)+.38*puff(51,.24,1.1)).astype(np.float32); on=np.clip(dome/500,0,1); dome=np.minimum(dome+300*bil*on,1480) if v7 else dome
     wav=(210*S(12,3.5,15,2.4)+95*S(42,1.2,5,2.))*np.clip((r-1500)/5000,0,1)      # 頂面和緩的起伏：近處的邊也有高有低，平視才不會是一條直線
     top=top0-80-1150*(1-U1)**2.2-420*dw*far**2+wav+(45*wide+20*mid)*dw+dome
     flare=1-ss(neck*.75,neck*1.75,r+260*S(24,2.2,8,2.2))
-    wedge=1-.86*ss(0,1.,far)*ss(-.3,.85,c); thk=150+2500*U1**(.80+.20*dw)*wedge+dome+.55*wav+1500*flare**1.4+700*flare**2+(300*cl(wide,2.)+110*cl(mid,2.4))*(.3+.7*dw)*ss(.08,.5,U1)*(1-.5*flare)
+    body=1500*v7*np.exp(-(np.hypot(np.where(x<0,x*.62,x*1.15),y*1.05)/6200)**2.6)      # 靠塔那三分之一：和塔的上半身連成一大團，再往順風收薄
+    wedge=1-.86*ss(0,1.,far)*ss(-.3,.85,c); thk=150+2500*U1**(.80+.20*dw)*wedge+dome+.55*wav+1500*flare**1.4+700*flare**2+body*(1+.22*bil)+(300*cl(wide,2.)+110*cl(mid,2.4))*(.3+.7*dw)*ss(.08,.5,U1)*(1-.5*flare)
+    if v7: lim=top-7480-170*S(52,1.5,6,2.); thk=-np.logaddexp(-thk/120,-lim/120)*120      # 底不能碰到存檔範圍的下緣（7.17 km），不然會切出一條水平線
     ma=ss(.16,.42,U1)*(1-ss(.62,.85,U1))*ss(-.3,1.,S(15,3,12,2.))      # 乳狀垂瘤：一片一片出現，不是整面
     k=slice((n-NY)//2,(n+NY)//2); return [a[k].astype(np.float32) for a in (tau,top,np.maximum(thk,150),ma,mid,wide)]
 
@@ -82,12 +86,12 @@ def from_r8(e):
 
 if __name__ == '__main__':
     from anvil_preview import scene
-    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--seed', type=int, default=7); p.add_argument('--save', action='store_true'); p.add_argument('--tower')
+    p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--seed', type=int, default=7); p.add_argument('--save', action='store_true'); p.add_argument('--tower'); p.add_argument('--v7', action='store_true', help='第 7 版備案：靠塔加厚、圓頂翻滾；還沒決定採用')
     for k, v in (('cx', 8800.), ('cy', 3200.), ('neck', 3600.), ('top', 11900.)): p.add_argument('--' + k, type=float, default=v)
-    a = p.parse_args(); os.makedirs(a.out, exist_ok=True); t = time.time(); M = maps(a.seed, a.cx, a.cy, a.neck, top0=a.top); D = fill(*M, a.seed); Q = from_r8(to_edge(D)); print('鐵砧 %.0f 秒，最濃 %.2f，8 位元最大誤差 %.3f' % (time.time() - t, D.max(), np.abs(Q - D).max()), flush=True)
+    a = p.parse_args(); os.makedirs(a.out, exist_ok=True); t = time.time(); M = maps(a.seed, a.cx, a.cy, a.neck, top0=a.top, v7=a.v7); D = fill(*M, a.seed); Q = from_r8(to_edge(D)); print('鐵砧 %.0f 秒，最濃 %.2f，8 位元最大誤差 %.3f' % (time.time() - t, D.max(), np.abs(Q - D).max()), flush=True)
     if a.save:
         np.save(os.path.join(a.out, 'anvil_density_s%d.npy' % a.seed), D.astype(np.float16))
-        json.dump(dict(version=6, axis='z,y,x', shape=list(D.shape), dx_m=DX, dz_m=DZ, z_start_index=Z0, box_m=[LX, LY, LZ], tower_centre_m=[a.cx, a.cy], neck_radius_m=a.neck, top_m=a.top, extinction_per_m_at_1=EXT), open(os.path.join(a.out, 'anvil_density_s%d.json' % a.seed), 'w'), indent=1)
+        json.dump(dict(version=7 if a.v7 else 6, axis='z,y,x', shape=list(D.shape), dx_m=DX, dz_m=DZ, z_start_index=Z0, box_m=[LX, LY, LZ], tower_centre_m=[a.cx, a.cy], neck_radius_m=a.neck, top_m=a.top, extinction_per_m_at_1=EXT), open(os.path.join(a.out, 'anvil_density_s%d.json' % a.seed), 'w'), indent=1)
     Image.fromarray((255 * (1 - np.exp(-.35 * M[0]))).astype(np.uint8)[::-1]).save(os.path.join(a.out, '鐵砧俯視_s%d.png' % a.seed)); v = scene(Q, a.cx, a.cy, a.neck, a.tower)
     for n, i in zip(('下午', '日落近看', '日落04', '底面', '平視側面'), v): Image.fromarray(i).save(os.path.join(a.out, '鐵砧_%s.png' % n))
     print('小樣 %.0f 秒' % (time.time() - t))
