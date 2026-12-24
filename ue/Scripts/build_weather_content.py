@@ -51,6 +51,7 @@ CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
 POST_USH = "/Project/AzrWeather/AzrPost.ush"
 HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 NIGHT_USH = "/Project/AzrWeather/AzrNight.ush"
+HORIZON_USH = "/Project/AzrWeather/AzrHorizon.ush"      # 海平線遠方積雲，疊在夜空球上
 NIGHT_PATH = ROOT + "/Materials/M_AzrNightSky"      # 第七輪：網頁夜空球（AAzrWeatherDirector NightSkyMaterialPath）
 SKY_TEX_DIR = ROOT + "/Textures/Sky"
 DEFAULT_TEX_SRC = "D:/Azure_Unreal/ue_import/clouds"
@@ -789,6 +790,22 @@ def import_night_texture():
     return tex
 
 
+def import_horizon_texture():
+    """海平線遠方積雲的長條圖 T_AzrHorizon（tools/ue/tower/far_row.py）。橫向繞一圈、縱向夾邊、線性、有 mip"""
+    src = os.environ.get("AZR_HORIZON_TEX", os.path.join(os.path.dirname(os.environ.get("AZR_NIGHT_TEX", DEFAULT_NIGHT_TEX)), "T_AzrHorizon.png"))
+    if not os.path.isfile(src):
+        log("沒有 %s：不畫海平線遠方積雲（先跑 tools/ue/tower/far_row.py，或設 AZR_HORIZON_TEX）/ no horizon texture" % src)
+        return None
+    tex = import_texture(os.path.dirname(src), os.path.basename(src), "T_AzrHorizon")
+    if tex is not None:
+        set_texture_settings(tex, gray=False, mips=True)
+        clamp = enum("TextureAddress", "TA_CLAMP", "TA_Clamp")
+        if clamp is not None:
+            setp(tex, "address_y", clamp)
+        EAL.save_loaded_asset(tex)
+    return tex
+
+
 def build_night_sky_material(mpc):
     """M_AzrNightSky：Surface、Unlit、Is Sky、雙面（鏡頭在球裡面）。導演程式把它貼在跟著鏡頭的 20,000 km 球上，夜晚程度 > 0 才顯示。
     Emissive＝mix(UE 物理天空（Sky Atmosphere View Luminance＋太陽 Light Disk Luminance）, 網頁 renderNightSky × SkyNightToLum, SkyNightWeb)。
@@ -847,6 +864,23 @@ def build_night_sky_material(mpc):
             "return AzrNight_UE_Sky(CamVec, float4(SkyNightWeb, SkyNightToLum, SkyNightSpin, 0.0), float2(SkyNightStarK, SkyNightGalaxyK),\n"
             "  MoonDirection.xyz, Phys, Galaxy, GalaxySampler);") % (" + ".join(phys) if phys else "float3(0.0, 0.0, 0.0)")
     ns = g.custom("Azr 網頁夜空 / web night sky", code, inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=NIGHT_USH)
+    hz = import_horizon_texture()
+    if hz is not None and vl_cls is not None and ld_cls is not None:
+        # 遠方積雲的顏色取自當下的天空：太陽那邊低空（直射光、亮邊）、斜上方（雲身的藍灰）
+        F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
+        lum = []
+        for desc, dcode in (("太陽那邊的低空", "return normalize(float3(normalize(SunDirection.xy + 1e-5), clamp(SunDirection.z, 0.07, 0.35)));"), ("斜上方的天空", "float3 d = -normalize(CamVec); return normalize(float3(d.xy, 0.7));")):
+            dn = g.custom(desc, dcode, [("CamVec", cv), ("SunDirection", g.param("SunDirection"))], F3, include=HORIZON_USH)
+            q = g.node(vl_cls, -900)
+            if not any(MEL.connect_material_expressions(dn, "", q, pin) for pin in ("WorldDirection", "World Direction", "Direction")):
+                fail("View Luminance 節點沒有方向輸入：遠方積雲的顏色會跟著視線跑")
+            lum.append(q)
+        code = ("float3 Dir = -normalize(CamVec), Disk = DiskLum.rgb * (1.0 - saturate(SkyNightWeb)), Bare = max(Sky - Disk, 0.0);\n"
+                "float n = saturate(SkyNightWeb), px = max(length(ddx(Dir)), length(ddy(Dir)));\n"
+                "return AzrHorizon_Over(Horizon, HorizonSampler, Dir, float3(CamCm.y, CamCm.x, CamCm.z) * 0.01, SunDirection.xyz, Sky, Bare,\n"
+                "  GlowLum.rgb * (1.0 - n) + Bare * 0.3 * n, UpLum.rgb * (1.0 - n) + Bare * 0.5 * n, SkyHorizonCumulus, SkyHorizonHaze, max(0.0, log2(px * 8192.0 / 6.2831853)));")
+        ns = g.custom("海平線遠方積雲 / horizon cumulus", code, [("CamVec", cv), ("CamCm", g.node(unreal.MaterialExpressionCameraPositionWS, -900)), ("Sky", ns), ("DiskLum", ld), ("GlowLum", lum[0]), ("UpLum", lum[1]), ("Horizon", g.texobj(hz))]
+                      + [(n, g.param(n)) for n in ("SunDirection", "SkyNightWeb", "SkyHorizonCumulus", "SkyHorizonHaze")], F3, include=HORIZON_USH)
     g.prop(ns, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
         fail("網頁夜空材質編譯錯誤 / night sky material error: %s" % err)

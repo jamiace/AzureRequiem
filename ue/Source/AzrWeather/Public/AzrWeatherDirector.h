@@ -155,6 +155,7 @@ private:
 	bool bArtPushed = false;
 	double LastLowSun = -1.0;
 	double LastDuskGlow = 0.0;      // 上一格套用的 SkyDuskGlow（含太陽高度的收放）
+	double AerialCamM = 0.0;      // 鏡頭高度（m），給高空的空氣遠近用
 	double LastRealAerial = -1.0, LastDuskLift = -1.0, LastOzone = -1.0, LastHorizonK = 1.0;
 	float LastDusk = 0.f, LastDuskGrow = -1.f;
 

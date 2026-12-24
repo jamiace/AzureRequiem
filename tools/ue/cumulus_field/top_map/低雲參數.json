@@ -146,11 +146,11 @@
    }
   },
   {
-   "name": "海平線一排小積雲（參考 24、26、35、37、38）",
+   "name": "海平線小積雲（45 km 內；更遠的整排由大積雲塔組做）",
    "光色底": "乾淨日出日落那一種，由光色組決定",
-   "走向方位角": 145,
+   "參考": "第一批 24、26、35、37、38；第二批第 13、14、19 張",
    "time": null,
-   "備註": "頭上是空的，雲都在遠處；換位置要改 UOffE／UOffN，不然會有大雲蓋在頭上。UKm 小於 50 或 UThickM 再加高會變疊羅漢，不要。塔樓還不夠直、不夠碎",
+   "備註": "機位附近是空的，雲在 20 km 外；換地方要改 UOffE／UOffN",
    "cams": [
     {
      "pos_ft": [
@@ -158,31 +158,139 @@
       10790,
       400
      ],
-     "yaw": 250,
+     "yaw": 265,
      "pitch": 6,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      8964,
+      109217,
+      1000
+     ],
+     "yaw": 300,
+     "pitch": 8,
      "vfov": 50
     },
     {
      "pos_ft": [
       -40250,
       10790,
-      400
+      30000
      ],
-     "yaw": 300,
-     "pitch": 6,
+     "yaw": 290,
+     "pitch": -18,
      "vfov": 50
     }
    ],
    "params": {
-    "CloudRealKitUCov": 0.8,
-    "CloudRealKitUBaseM": 600,
-    "CloudRealKitUThickM": 4200,
-    "CloudRealKitUKm": 60,
-    "CloudRealKitUOffE": -20,
-    "CloudRealKitUOffN": 10,
+    "CloudRealKitUCov": 0.84,
+    "CloudRealKitUBaseM": 1000,
+    "CloudRealKitUThickM": 2000,
+    "CloudRealKitUKm": 26,
+    "CloudRealKitUOffE": 45,
+    "CloudRealKitUOffN": 130.2,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0
    }
+  },
+  {
+   "name": "低空碎積雲",
+   "光色底": "由光色組決定",
+   "參考": "第二批第 6、7 張；第三批第 18 張",
+   "time": null,
+   "備註": "同一種雲，只把雲量加多；這個雲量沒有單獨看過小樣，亮邊只在薄處要靠光色",
+   "cams": [
+    {
+     "pos_ft": [
+      8964,
+      109217,
+      500
+     ],
+     "yaw": 255,
+     "pitch": 16,
+     "vfov": 50
+    }
+   ],
+   "params": {
+    "CloudRealKitUCov": 0.9,
+    "CloudRealKitUBaseM": 1000,
+    "CloudRealKitUThickM": 2000,
+    "CloudRealKitUKm": 26,
+    "CloudRealKitUOffE": 45,
+    "CloudRealKitUOffN": 130.2,
+    "CloudRealKitUDir": 90,
+    "CloudRealKitACov": 0
+   }
+  },
+  {
+   "name": "緩起伏雲海",
+   "光色底": "由光色組決定（太陽剛下山，冷藍灰為主）",
+   "走向方位角": 325,
+   "參考": "第三批第 15、16 張（機上黃昏）",
+   "time": null,
+   "備註": "雲頂約 3,000 m",
+   "cams": [
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      28000
+     ],
+     "yaw": 285,
+     "pitch": -6,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      14000
+     ],
+     "yaw": 250,
+     "pitch": -7,
+     "vfov": 50
+    },
+    {
+     "pos_ft": [
+      -40250,
+      10790,
+      30000
+     ],
+     "yaw": 250,
+     "pitch": -14,
+     "vfov": 50
+    }
+   ],
+   "params": {
+    "CloudRealKitUCov": 1,
+    "CloudRealKitUBaseM": 1500,
+    "CloudRealKitUThickM": 2600,
+    "CloudRealKitUKm": 160,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 325,
+    "CloudRealKitACov": 0
+   }
+  },
+  {
+   "name": "山谷雲霧（完全沒看過，只是起點）",
+   "光色底": "夜間或清晨",
+   "參考": "第三批第 14 張下半",
+   "time": null,
+   "備註": "緩起伏雲海壓低變薄，讓島的山頭露出來；離線工具沒有地形，看不到效果",
+   "cams": [],
+   "params": {
+    "CloudRealKitUCov": 0.97,
+    "CloudRealKitUBaseM": 60,
+    "CloudRealKitUThickM": 500,
+    "CloudRealKitUKm": 160,
+    "CloudRealKitUOffE": -20,
+    "CloudRealKitUOffN": 10,
+    "CloudRealKitUDir": 325,
+    "CloudRealKitACov": 0
+   }
   }
- ]
+ ],
+ "UKm 決定樣子": "小於 30＝小積雲；130 以上＝緩起伏雲海；中間＝雲海、散布積雲群。改參數或過渡時不要跨過 30 和 130，會整個跳成另一種雲"
 }

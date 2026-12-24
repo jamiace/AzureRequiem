@@ -155,7 +155,7 @@ float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out
 			// 小積雲原本全是同一種長條：長寬比約 4:1、頂一樣高、又壓扁最多一半，像一條條香腸 → 每一朵彎的方向、長短、哪一頭高都不同，一半換成比較高的雲形【提案】
 			float3 hs = frac(b.x * float3(1.16, 7.31, 13.7) + float3(0.0, 0.17, 0.41)); float u = g.x / 110.0, tp = smoothstep(0.0, 1.0, 0.5 + 0.65 * u * (hs.z > 0.5 ? 1.0 : -1.0));
 			if (b.y > 2.5 && frac(b.x * 5.17) > 0.45) b.y -= 3.0;
-			g.y = (g.y + (hs.x - 0.5) * 110.0 * (u * u - 0.2) + 16.0 * sin(u * 3.1 + hs.z * 6.28)) / (0.85 + 0.35 * tp); g.x *= 1.12 + 0.5 * hs.y; zz /= b.y > 2.5 ? 0.5 + 0.95 * tp : 0.45 + 0.7 * tp;
+			g.y = (g.y + (hs.x - 0.5) * 110.0 * (u * u - 0.2) + 16.0 * sin(u * 3.1 + hs.z * 6.28)) / (0.85 + 0.35 * tp); g.x *= 1.12 + 0.5 * hs.y; zz /= b.y > 2.5 ? 0.80 + 0.40 * tp : 0.70 + 0.35 * tp;      // 兩頭高低原本差到 2.9 倍：矮的一頭被壓成尖楔、高的一頭拉成尖角，圓頂全走樣，實拍像尖石頭 → 只差 1.5 倍【提案】
 		}
 		g += 128.0;
 		float4 S = A.LesTex.SampleLevel(A.LesS, float3((clamp(g.x, 1.0, 255.0) / 256.0 + step(2.5, b.y)) * 0.5, clamp(g.y, 1.0, 255.0) / 256.0, (fmod(b.y, 3.0) * 170.0 + clamp(zz * 2.0 - 8.0, 1.0, 169.0)) / 512.0), mip > 0.0 ? mip + 1.0 : 0.0);
@@ -250,7 +250,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		be -= 4000.0 * max(smoothstep(3400.0, 2000.0, length(m.xy - float2(-7100.0, 5000.0))), smoothstep(2600.0, 1500.0, length(m.xy - float2(-4900.0, 3300.0))));      // 島的山頭上不放低的小雲：底會插進山裡、像被切平【提案】
 		if (be > R.x) R = float3(be, bh, 6.0);
 		if (R.x > 0.0) return R;
-		if (R.x <= 0.0) { float sc = AzrStorm_Scud(A, m); if (sc > R.x) R = float3(sc, 0.5, 8.0); }
+		if (m.z < 1700.0) { float rn = min(AzrStorm_Rain(AzrStorm_Local(m)), 40.0); if (rn > R.x) R = float3(rn, 0.5, 8.0); }      // 雨幕（CD.z＝8）。封頂 40 m：別的雲拿這個值估遮光，雨不可以當成厚雲【提案】
 		// 視線會打到雲塔（或鐵砧）的地方不畫高空薄雲：引擎把一條視線的距離平均成一個值，塔前面有薄雲時塔身會多出橫線，薄雲底以上整截變灰，鐵砧看起來就和塔斷開（2026-12-24）【提案】
 		float towerK = 1.0;
 		{
