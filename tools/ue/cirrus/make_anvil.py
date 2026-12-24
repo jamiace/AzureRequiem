@@ -2,7 +2,7 @@
 """積雨雲鐵砧（只有鐵砧，不含塔身），ue_雲資料規格.md 第 2 種的原始密度：軸序 z,y,x、float16，格子和風暴塔那一份完全對齊。
   雲從塔頂往四面流出、再被高空風帶走，所以四周都有、順風側最長；靠塔的地方是往下張開的喇叭，直接接住塔頂。
   濃度不頂到上限（頂滿的話著色器找不到起伏，底面會變成一塊光滑的盤子），絲只留在順風尾端，上風和兩側是清楚圓鈍的邊，靠塔厚、往順風變薄，底面有厚薄、有幾片乳狀垂瘤。
-  密度 1＝冰晶最濃（著色器的 0.0065/m）。用法：python make_anvil.py <輸出資料夾> [--seed 7] [--save] [--cx 9000 --cy 2200 --neck 3800 --top 11900] [--tower 塔身密度.npz]
+  密度 1＝冰晶最濃（著色器的 0.0065/m）。用法：python make_anvil.py <輸出資料夾> [--seed 7] [--save] [--cx 8800 --cy 3200 --neck 3600 --top 11900] [--tower 塔身.npz]
   （--save 存密度、--cx --cy --neck --top 是和塔身的接點、--tower 用真的塔身畫小樣，不給就用灰模塔）"""
 import sys, os, time, json, argparse
 import numpy as np, numba as nb
@@ -16,7 +16,7 @@ unit = lambda a: (a - a.mean()) / a.std()
 sp = lambda x: np.log1p(np.exp(np.clip(x, -30, 30)))
 
 
-def maps(seed,cx=9000.,cy=2200.,neck=3800.,up=7600.,side=9600.,down=25500.,top0=11900.):
+def maps(seed,cx=8800.,cy=3200.,neck=3600.,up=7600.,side=9600.,down=25500.,top0=11900.):
     n=NX; km=LX/1000; S=lambda i,*a: spec(n,seed*100+i,*a,km=km)
     y,x=np.mgrid[0:n,0:n].astype(np.float32); x=(x+.5)*DX-LX/2-cx; y=(y+.5)*DX-LX/2-cy; r=np.hypot(x,y)+1.
     # 從塔頂流出＋高空風：塔邊朝四面八方，越遠越順風（−x）
@@ -37,7 +37,7 @@ def maps(seed,cx=9000.,cy=2200.,neck=3800.,up=7600.,side=9600.,down=25500.,top0=
     tau=(.20*so*sp(s_/so)+core*ss(-.1,1.2,m))*np.exp((.46*cl(wide,2.2)+.36*cl(mid,2.8)+.22*cl(fine,3.))*(.22+.78*dw)-.16)
     tau=np.maximum(tau-.012,0)*ss(24000,22300,np.abs(x+cx))*ss(11950,10400,np.abs(y+cy))
     U1=np.clip(u,0,1); top=top0-260*(1-U1)**3-420*dw*far**2+(45+150*dw)*S(12,3,14,2.2)*g+(45*wide+20*mid)*dw+520*np.exp(-(r/2700.)**2)      # 頂線平整，塔頂上方微微拱起，尾端才往下垂、起伏
-    flare=1-ss(neck*.75,neck*2.1,r+260*S(24,2.2,8,2.2))
+    flare=1-ss(neck*.75,neck*1.75,r+260*S(24,2.2,8,2.2))
     wedge=1-.86*ss(0,1.,far)*ss(-.3,.85,c); thk=170+2500*U1**(.5+.5*dw)*wedge+1500*flare**1.4+(300*cl(wide,2.)+110*cl(mid,2.4))*(.3+.7*dw)*ss(.08,.5,U1)*(1-.5*flare)
     ma=ss(.16,.42,U1)*(1-ss(.62,.85,U1))*ss(-.3,1.,S(15,3,12,2.))      # 乳狀垂瘤：一片一片出現，不是整面
     k=slice((n-NY)//2,(n+NY)//2); return [a[k].astype(np.float32) for a in (tau,top,np.maximum(thk,150),ma,mid,wide)]
@@ -79,7 +79,7 @@ def from_r8(e):
 if __name__ == '__main__':
     from anvil_preview import scene
     p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--seed', type=int, default=7); p.add_argument('--save', action='store_true'); p.add_argument('--tower')
-    for k, v in (('cx', 9000.), ('cy', 2200.), ('neck', 3800.), ('top', 11900.)): p.add_argument('--' + k, type=float, default=v)
+    for k, v in (('cx', 8800.), ('cy', 3200.), ('neck', 3600.), ('top', 11900.)): p.add_argument('--' + k, type=float, default=v)
     a = p.parse_args(); os.makedirs(a.out, exist_ok=True); t = time.time(); M = maps(a.seed, a.cx, a.cy, a.neck, top0=a.top); D = fill(*M, a.seed); Q = from_r8(to_edge(D)); print('鐵砧 %.0f 秒，最濃 %.2f，8 位元最大誤差 %.3f' % (time.time() - t, D.max(), np.abs(Q - D).max()), flush=True)
     if a.save:
         np.save(os.path.join(a.out, 'anvil_density_s%d.npy' % a.seed), D.astype(np.float16))
