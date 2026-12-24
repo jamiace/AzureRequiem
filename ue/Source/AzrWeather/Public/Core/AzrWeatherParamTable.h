@@ -247,12 +247,15 @@
   X(CloudRealKitHaze, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "日出日落：貼海平線的暗空氣層", "0～1", "【提案】0＝沒有；清澈 0.3、有霧 1") \
   X(CloudRealKitDayTone, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天連片雲：亮面奶油白、雲腹藍灰", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitDayVeil, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "白天連片雲：邊緣透光的碎絮", "倍", "【提案】0＝原樣") \
+  X(CloudRealKitUBelly, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、散布積雲：雲底柔的垂團、薄處透光", "0～1", "【提案】0＝原樣；最多往下垂約 480 m") \
+  X(CloudRealKitUTuft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、散布積雲：成簇小雲塔、低處變柔", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitMapB, CloudReal, Float, FW|FP, 0, 1, 0, 1, "連片雲用第二張分布圖", "0／1", "【提案】0＝原樣") \
   X(CloudRealKitBand, CloudReal, Float, FW|FP, 0, 60, 0, 0.1, "連片雲只留一整條雲帶", "半寬 km", "【提案】0＝原樣") \
   X(CloudRealKitNight, CloudReal, Float, FW|FP, 0, 1.5, 0, 0.01, "夜晚雲的厚薄明暗與月暈", "倍", "【提案】0＝原樣") \
   X(CloudRealKitBVary, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "中層雲打散（疏密與大小不一）", "倍", "【提案】0＝原樣") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
+  X(SkyDuskMieMin, CloudReal, Float, FW|FP, 0, 0.1, 0.05, 0.001, "日出日落的水氣下限", "1/km", "【提案】0.05＝原樣；調低＝乾淨、透明的清晨與餘暉（海平線不會變暗變濁）") \
   X(SkyDuskRayleigh, CloudReal, Float, FW|FP, 0, 0.2, 0.058, 0.0001, "日落的瑞利散射", "1/km", "【提案】寫實外觀的日落才用；藍光散得多＝橘粉") \
   X(SkyDuskOzone, CloudReal, Float, FW|FP, 0, 0.02, 0.0060, 0.0001, "日落的臭氧", "1/km", "【提案】寫實外觀的日落才用；多＝高處偏紫，少＝高處偏藍綠") \
   X(SkyRealAerial, CloudReal, Float, FW|FP, 0, 5, 0.8, 0.01, "空氣遠近（大氣透視倍率）", "倍", "【提案】寫實外觀才用") \
