@@ -30,6 +30,13 @@ def night(g, base, n):
                     [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
 
 
+def backlit(g, base, n):
+    """低太陽逆光：背光面和岸邊淺色的沙石壓暗，不要像積雪（r24）；SkyIslandBacklit＝0 時原樣【提案】"""
+    return g.custom("逆光的島", "float K = Bk * smoothstep(0.30, 0.06, SunD.z), Face = saturate(dot(normalize(N), normalize(SunD.xyz)) * 1.5 + 0.1), Y = dot(Base, float3(0.2126, 0.7152, 0.0722)); "
+                    "return Base * lerp(1.0, lerp(0.30, 1.0, Face) * lerp(min(1.0, 0.11 / max(Y, 1e-3)), 1.0, 0.5 * Face), K);",
+                    [("Base", base), ("N", n), ("Bk", g.param("SkyIslandBacklit")), ("SunD", g.param("SunDirection"))], F3, include=None)
+
+
 def terrain(g):
     wp, vn = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
@@ -37,6 +44,7 @@ def terrain(g):
     def out(d, field, t):
         return g.custom("島：" + d, "return AzrIsland_Surface(Map, MapSampler, W, N0).%s;" % field, ins, t, include=USH)
     base, nrm = out("底色", "Base", F3), out("法線", "N", F3)
+    base = backlit(g, base, vn)
     # 山谷水氣：底色和法線往水氣靠，明暗交給引擎（日落時自然是天色）
     cam = g.node(U.MaterialExpressionCameraPositionWS, -1800)
     va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * 1.0 * lerp(0.12, 0.85, smoothstep(0.55, 0.10, SunD.z)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, SunD.z));      // 水氣清晨、傍晚濃，中午曬散", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
@@ -54,6 +62,7 @@ float v = 1.0 - UV.y;      // 匯入 OBJ 時 V 上下顛倒
 float3 c = lerp(float3(0.022, 0.040, 0.011), float3(0.058, 0.078, 0.020), saturate(t * 0.7 + n * 0.5 - 0.1));
 c = lerp(c, float3(0.085, 0.080, 0.028), 0.5 * smoothstep(0.86, 1.0, t));
 return c * lerp(0.16, 1.25, v * v);""", [("W", wp), ("UV", uv)], F3, include=USH)
+    base = backlit(g, base, vn)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
     va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * 0.6 * lerp(0.12, 0.85, smoothstep(0.55, 0.10, SunD.z)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, SunD.z));      // 水氣清晨、傍晚濃，中午曬散", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
     g.prop(g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH), MP.MP_BASE_COLOR)

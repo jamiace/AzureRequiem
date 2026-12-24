@@ -48,7 +48,7 @@
     "PostSaturation": 1.724,
     "OceanReflection": 1.0,
     "SkyLightIntensity": 1.8,
-    "CloudTracingMaxKm": 70,
+    "CloudTracingMaxKm": 100,
     "PostWhiteTemp": 6500,
     "SkyDuskRayleigh": 0.04279,
     "SkyDuskOzone": 0.00124,
@@ -57,7 +57,9 @@
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0.4,
-    "CloudRealKitRim": 0.3
+    "CloudRealKitRim": 0.3,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -114,7 +116,7 @@
     "PostSaturation": 1.436,
     "OceanReflection": 1.0,
     "SkyLightIntensity": 1.8,
-    "CloudTracingMaxKm": 70,
+    "CloudTracingMaxKm": 100,
     "PostWhiteTemp": 6500,
     "SkyDuskRayleigh": 0.02265,
     "SkyDuskOzone": 0.00083,
@@ -123,7 +125,9 @@
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0.15,
-    "CloudRealKitLit": 0.8
+    "CloudRealKitLit": 0.8,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -179,7 +183,7 @@
     "OceanDeepG": 0.2,
     "OceanDeepB": 1,
     "SkyLightIntensity": 2.5,
-    "CloudTracingMaxKm": 70,
+    "CloudTracingMaxKm": 100,
     "CloudRealKitBMix": 1,
     "CloudRealKitBBaseM": 5200,
     "CloudRealKitBThickM": 420,
@@ -195,7 +199,9 @@
     "SkyMieHeight": 2.92889,
     "SkyMultiScatter": 0.52336,
     "SkyDuskMieMin": 0.0,
-    "SkyDuskGlow": 0
+    "SkyDuskGlow": 0,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -252,7 +258,7 @@
     "PostSaturation": 0.72,
     "OceanReflection": 1.0,
     "SkyLightIntensity": 1.8,
-    "CloudTracingMaxKm": 70,
+    "CloudTracingMaxKm": 100,
     "PostWhiteTemp": 14000,
     "SkyDuskRayleigh": 0.16,
     "SkyDuskOzone": 0.0055,
@@ -261,7 +267,9 @@
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 1,
-    "CloudRealKitLit": 0.12
+    "CloudRealKitLit": 0.12,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -318,7 +326,7 @@
     "PostSaturation": 1.0,
     "OceanReflection": 1.0,
     "SkyLightIntensity": 1.8,
-    "CloudTracingMaxKm": 70,
+    "CloudTracingMaxKm": 100,
     "PostWhiteTemp": 9500,
     "SkyDuskRayleigh": 0.05,
     "SkyDuskOzone": 0.0055,
@@ -327,7 +335,9 @@
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 1,
-    "CloudRealKitLit": 0.12
+    "CloudRealKitLit": 0.12,
+    "CloudRealKitRound": 1,
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
