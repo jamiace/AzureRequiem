@@ -385,7 +385,9 @@
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
     "CloudRealKitBKm": 64,
-    "CloudRealKitBVary": 0.6
+    "CloudRealKitBVary": 0.6,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
@@ -432,7 +434,9 @@
     "CloudRealKitDayVeil": 0,
     "CloudRealKitBDir": 60,
     "CloudRealKitBKm": 64,
-    "CloudRealKitBVary": 0.6
+    "CloudRealKitBVary": 0.6,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
@@ -719,9 +723,11 @@
     "CloudRealKitBKm": 64,
     "CloudRealKitBVary": 0.6,
     "CloudRealKitMoon": 1,
-    "CloudRealKitCity": 1,
+    "CloudRealKitCity": 0.8,
     "CloudRealKitCityE": -1.0,
-    "CloudRealKitCityN": -10.9
+    "CloudRealKitCityN": -10.9,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 50,
    "date": [
@@ -748,7 +754,7 @@
     "OceanGrid": 0,
     "PostBloom": 0.3,
     "CloudRealKit": 1,
-    "CloudRealKitACov": 0.95,
+    "CloudRealKitACov": 1.1,
     "CloudRealKitABaseM": 900,
     "CloudRealKitAThickM": 1000,
     "CloudRealKitAKm": 87.1,
@@ -757,10 +763,10 @@
     "CloudRealKitAOffN": 14,
     "CloudRealKitBCov": 1,
     "CloudRealKitBBaseM": 4200,
-    "CloudRealKitBThickM": 880,
+    "CloudRealKitBThickM": 1100,
     "CloudRealKitCAmt": 0,
-    "CloudRealKitShade": 3.0,
-    "CloudRealKitDens": 0.022,
+    "CloudRealKitShade": 2.0,
+    "CloudRealKitDens": 0.028,
     "CloudRealKitBMix": 0.35,
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
@@ -777,7 +783,10 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitBVary": 0.6,
     "CloudRealKitUTuft": 0,
-    "CloudRealKitWide": 1
+    "CloudRealKitWide": 0,
+    "CloudRealKitRelief": 1,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 150
    },
    "vfov": 60,
    "date": [

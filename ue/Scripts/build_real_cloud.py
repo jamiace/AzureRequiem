@@ -64,9 +64,9 @@ def textures():
         bw.setp(out["place"], "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
         bw.EAL.save_loaded_asset(out["place"])
     if os.environ.get("AZR_STORM"):      # 積雨雲（tools/ue/make_storm.py，1024×512×512）
-        a = bw.import_texture(os.environ.get("AZR_STORM_DIR", "D:/Azure_Unreal/ue_import/storm"), "T_AzrStorm_Atlas.png", "T_AzrStorm_Atlas")
+        a = bw.import_texture(os.environ.get("AZR_STORM_DIR", "D:/Azure_Unreal/ue_import/storm"), "T_AzrStorm_Atlas.png", "T_AzrStorm_Atlas" + os.environ.get("AZR_STORM_SET", ""))      # AZR_STORM_SET=Group＋AZR_STORM_DIR 指到塔群的資料夾：另存一份、材質改用它；不設就是原本那座塔
         bw.set_texture_settings(a, gray=False, mips=False)
-        v = bw.build_volume(a, "VT_AzrStorm", 512)
+        v = bw.build_volume(a, "VT_AzrStorm" + os.environ.get("AZR_STORM_SET", ""), 512)
         bw.setp(v, "source2d_tile_size_x", 1024)
         bw.set_texture_settings(v, gray=False, mips=True)
         out["storm"] = v
