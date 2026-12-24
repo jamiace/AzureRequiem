@@ -32,8 +32,10 @@ def maps(seed,cx=8800.,cy=3200.,neck=3600.,up=7600.,side=8600.,down=25500.,top0=
     wide=two(S(7,.45,5,1.5),60*Lr); mid=two(np.exp(1.1*S(17,.10,1.6,1.)),44*Lr,W1); fine=two(np.exp(1.4*S(8,.05,.5,.5)),32*Lr,W2); A=ss(-.8,1.4,S(9,2,16,2.)); e=(.15+.85*A**1.5)*(.10+.90*dw)
     m=trail(((3.4+5.*(1-dw))*(u-.06-.04*dw)+(.35+.35*dw)*S(10,2,12,2.1)*g+(.10+.28*dw)*S(11,.8,4,1.8)*g).astype(np.float32),U,V,(16*Lr*(.25+.75*dw)).astype(np.float32))
     m=np.logaddexp(m*2.5,2.5*(4.2*(u-.30)+.35*S(18,2.5,9,2.)))/2.5      # 中段一定是連著的，不會破洞
+    if v7: q_=unit(trail((.75*S(60,.5,4,1.9)+.45*S(61,.16,.9,1.6)).astype(np.float32),*W1,(3+15*dw).astype(np.float32))); wide,mid,fine=[(a*(.35+.40*dw)+q_*k_*(1-.75*dw)).astype(np.float32) for a,k_ in ((wide,.45),(mid,.55),(fine,.5))]; m=(m*(.60+.40*dw)+.12*q_*(1-dw)).astype(np.float32)      # 冰晶紗：流線壓淡；靠塔那段換成沒有明顯方向的霧斑、外緣放寬。尾端不能加霧斑，會碎成一塊塊
     s_=1.25*m+e*(.62*wide+.30*np.maximum(mid,-.6)+.13*np.maximum(fine,-.5)); so=.14+.85*dw*ss(-.8,1.2,.6*(1-A)-wide); cl=lambda a,h: a.clip(-2.2,h)
     blunt=np.clip(u,0,1)**(.55+.75*dw); core=9.*blunt*(1-.80*ss(0,1,far)*ss(-.2,.9,c))+5.*np.exp(-(r/(neck*1.35))**4)      # 塔邊約 10，往外一路變薄，中段只有 2～3：光透得過來
+    if v7: core*=1-.42*ss(.05,.5,far); core=core+.75*dw*ss(.02,.45,u+.07*S(62,2,10,2.)+.03*wide)      # 離塔後薄到透光；尾端底下墊一片連著的薄紗，絲才不會各自分開
     tau=(.20*so*sp(s_/so)+core*ss(-.1,1.2,m))*np.exp((.46*cl(wide,2.2)+.36*cl(mid,2.8)+.22*cl(fine,3.))*(.22+.78*dw)-.16)
     tau=np.maximum(tau-.012,0)*ss(24000,22300,np.abs(x+cx))*ss(11950,10400,np.abs(y+cy))
     U1=np.clip(u,0,1); dome=np.zeros_like(r); G=np.random.default_rng(seed+90)      # 衝出去的圓頂：上升氣流最強的地方頂穿鐵砧，一大幾小擠在塔頂上方
@@ -44,18 +46,19 @@ def maps(seed,cx=8800.,cy=3200.,neck=3600.,up=7600.,side=8600.,down=25500.,top0=
     wav=(210*S(12,3.5,15,2.4)+95*S(42,1.2,5,2.))*np.clip((r-1500)/5000,0,1)      # 頂面和緩的起伏：近處的邊也有高有低，平視才不會是一條直線
     top=top0-80-1150*(1-U1)**2.2-420*dw*far**2+wav+(45*wide+20*mid)*dw+dome
     flare=1-ss(neck*.75,neck*1.75,r+260*S(24,2.2,8,2.2))
-    body=1500*v7*np.exp(-(np.hypot(np.where(x<0,x*.62,x*1.15),y*1.05)/6200)**2.6)      # 靠塔那三分之一：和塔的上半身連成一大團，再往順風收薄
-    wedge=1-.86*ss(0,1.,far)*ss(-.3,.85,c); thk=150+2500*U1**(.80+.20*dw)*wedge+dome+.55*wav+1500*flare**1.4+700*flare**2+body*(1+.22*bil)+(300*cl(wide,2.)+110*cl(mid,2.4))*(.3+.7*dw)*ss(.08,.5,U1)*(1-.5*flare)
+    body=2900*v7*np.exp(-(np.hypot(np.where(x<0,x*.62,x*1.05),y*1.05)/8200)**2.)*ss(.02,.30,u)      # 靠塔那三分之一：漏斗形，和塔的上半身連成一大團，再往順風收薄。要寬過前面的塔，不然加厚的部分全被塔擋住（第一次做就是這樣，側面看不出差別）
+    tau=tau*(1+1.1*body/2900)      # 變厚也要跟著變實，不然只是把同樣的冰晶攤開、變淡
+    wedge=1-.86*ss(0,1.,far)*ss(-.3,.85,c); thk=150+2500*U1**(.80+.20*dw)*wedge+dome+.55*wav+1500*flare**1.4+700*flare**2+body*(1+.30*S(53,1.4,5,2.).clip(-1.5,1.5))+(300*cl(wide,2.)+110*cl(mid,2.4))*(.3+.7*dw)*ss(.08,.5,U1)*(1-.5*flare)
     if v7: lim=top-7480-170*S(52,1.5,6,2.); thk=-np.logaddexp(-thk/120,-lim/120)*120      # 底不能碰到存檔範圍的下緣（7.17 km），不然會切出一條水平線
     ma=ss(.16,.42,U1)*(1-ss(.62,.85,U1))*ss(-.3,1.,S(15,3,12,2.))      # 乳狀垂瘤：一片一片出現，不是整面
     k=slice((n-NY)//2,(n+NY)//2); return [a[k].astype(np.float32) for a in (tau,top,np.maximum(thk,150),ma,mid,wide)]
 
 
-def fill(tau,top,thk,ma,mid,wide,seed):
+def fill(tau,top,thk,ma,mid,wide,seed,v7=False):
     N=noise3(128,seed+31,3,40,1.6).astype(np.float32); pu=np.clip(spec(NX,seed*100+14,.7,2.8,1.8,km=LX/1000)[(NX-NY)//2:(NX+NY)//2],-.3,2.4).astype(np.float32)
-    return _fill(tau,top,thk,ma,mid,wide,N,pu)
+    return _fill(tau,top,thk,ma,mid,wide,N,pu,noise3(128,seed+32,5,40,1.1).astype(np.float32) if v7 else N,1. if v7 else 0.)
 @nb.njit(parallel=True,fastmath=True,cache=True)
-def _fill(tau,top,thk,ma,mid,wide,N,pu):
+def _fill(tau,top,thk,ma,mid,wide,N,pu,F,fz):
     ny,nx=tau.shape; D=np.zeros((NZ-Z0,ny,nx),np.float32)
     for k in nb.prange(NZ-Z0):
         z=(k+Z0+.5)*DZ
@@ -64,8 +67,8 @@ def _fill(tau,top,thk,ma,mid,wide,N,pu):
                 if tau[j,i]<=0: continue
                 h=thk[j,i]+260*ma[j,i]*max(0.,pu[j,i]); c=(top[j,i]-z)/h
                 if c<=0 or c>=1: continue
-                x=i*DX;y=j*DX; w=min(1.,c*h/170.); w=w*w*(3-2*w); v=min(1.,(1-c)/.38); v=v*v*(3-2*v)
-                q=tri(N,x/9000*128,y/5200*128,z/5200*128)*.30+tri(N,x/3100*128,y/2300*128,z/2100*128)*.22
+                x=i*DX;y=j*DX; e=fz*min(1.,h/2000.); f=e*(tri(F,x/5200*128,y/3700*128,z/2900*128)*.6+tri(F,x/2300*128,y/1700*128,z/1500*128)*.4); w=max(0.,min(1.,(c*h+150*f)/(170.+330*e))); w=w*w*(3-2*w); v=max(0.,min(1.,(1-c)/(.38+.14*fz)+.22*f*min(1.,(1-c)*6))); v=v*v*(3-2*v)
+                q=tri(N,x/9000*128,y/5200*128,z/5200*128)*.30+tri(N,x/3100*128,y/2300*128,z/2100*128)*.22+.42*f
                 b=tau[j,i]/thk[j,i]/EXT*w*v*1.4*np.exp(q+.65*(c-.35)*mid[j,i]+.50*(c-.35)*wide[j,i])
                 D[k,j,i]=1-np.exp(-b) if b>.6 else b*(1-.42*b*b/.6*.4)
     return D
@@ -88,7 +91,7 @@ if __name__ == '__main__':
     from anvil_preview import scene
     p = argparse.ArgumentParser(); p.add_argument('out'); p.add_argument('--seed', type=int, default=7); p.add_argument('--save', action='store_true'); p.add_argument('--tower'); p.add_argument('--v7', action='store_true', help='第 7 版備案：靠塔加厚、圓頂翻滾；還沒決定採用')
     for k, v in (('cx', 8800.), ('cy', 3200.), ('neck', 3600.), ('top', 11900.)): p.add_argument('--' + k, type=float, default=v)
-    a = p.parse_args(); os.makedirs(a.out, exist_ok=True); t = time.time(); M = maps(a.seed, a.cx, a.cy, a.neck, top0=a.top, v7=a.v7); D = fill(*M, a.seed); Q = from_r8(to_edge(D)); print('鐵砧 %.0f 秒，最濃 %.2f，8 位元最大誤差 %.3f' % (time.time() - t, D.max(), np.abs(Q - D).max()), flush=True)
+    a = p.parse_args(); os.makedirs(a.out, exist_ok=True); t = time.time(); M = maps(a.seed, a.cx, a.cy, a.neck, top0=a.top, v7=a.v7); D = fill(*M, a.seed, a.v7); Q = from_r8(to_edge(D)); print('鐵砧 %.0f 秒，最濃 %.2f，8 位元最大誤差 %.3f' % (time.time() - t, D.max(), np.abs(Q - D).max()), flush=True)
     if a.save:
         np.save(os.path.join(a.out, 'anvil_density_s%d.npy' % a.seed), D.astype(np.float16))
         json.dump(dict(version=7 if a.v7 else 6, axis='z,y,x', shape=list(D.shape), dx_m=DX, dz_m=DZ, z_start_index=Z0, box_m=[LX, LY, LZ], tower_centre_m=[a.cx, a.cy], neck_radius_m=a.neck, top_m=a.top, extinction_per_m_at_1=EXT), open(os.path.join(a.out, 'anvil_density_s%d.json' % a.seed), 'w'), indent=1)
