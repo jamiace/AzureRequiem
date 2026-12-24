@@ -1,0 +1,247 @@
+{
+ "key": "sunset_04_teal_gold",
+ "name": "傍晚・青金逆光",
+ "reference": "04",
+ "status": "離線預測，沒有在 Unreal 拍過",
+ "design_camera_altitude_m": 300.0,
+ "picked": "E 綜合",
+ "SunElevationDeg": 9.0482,
+ "DirectionalLight": {
+  "Intensity": 131110.0,
+  "LightColor": [
+   1.0,
+   0.89389,
+   0.87769
+  ],
+  "CloudScatteredLuminanceScale": [
+   1.5119,
+   1.4891,
+   1.4924
+  ]
+ },
+ "SkyAtmosphere": {
+  "RayleighScattering": [
+   0.17529,
+   0.56506,
+   1.0
+  ],
+  "RayleighScatteringScale": 0.058417,
+  "RayleighExponentialDistribution": 8.0,
+  "MieScattering": [
+   0.99487,
+   0.99487,
+   1.0
+  ],
+  "MieScatteringScale": 0.014055,
+  "MieAbsorption": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "MieAbsorptionScale": 0.001703,
+  "MieAnisotropy": 0.86197,
+  "MieExponentialDistribution": 1.7524,
+  "OtherAbsorption": [
+   0.34556,
+   1.0,
+   0.045189
+  ],
+  "OtherAbsorptionScale": 0.00095569,
+  "OtherTentTipAltitude": 25.0,
+  "OtherTentWidth": 15.0,
+  "AtmosphereHeight": 60.0,
+  "MultiScatteringFactor": 1.5,
+  "GroundAlbedoLinear": 0.1,
+  "SkyAndAerialPerspectiveLuminanceFactor": [
+   0.9088,
+   1.0703,
+   1.1027
+  ],
+  "AerialPespectiveViewDistanceScale": 0.59374
+ },
+ "Material": {
+  "CloudAmbient": 0.7573,
+  "CloudAmbientColor": [
+   0.61911,
+   0.6,
+   0.70176
+  ],
+  "OceanReflection": 0.76426
+ },
+ "PostProcess": {
+  "FixedEV100": 12.743,
+  "AutoExposureBias": -0.20895,
+  "WhiteTemp": 6465.8,
+  "ColorSaturation": 1.2451,
+  "ColorContrast": 1.0036,
+  "ColorGamma": 1.0,
+  "ColorGain": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "ColorSaturationShadows": 1.0,
+  "ColorSaturationHighlights": 1.0195,
+  "ColorGainShadows": [
+   0.97259,
+   1.074,
+   1.0137
+  ],
+  "ColorGainMidtones": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "ColorGainHighlights": [
+   0.88,
+   1.0,
+   1.12
+  ],
+  "ColorCorrectionShadowsMax": 0.09,
+  "ColorCorrectionHighlightsMin": 0.5,
+  "ColorCorrectionHighlightsMax": 1.0,
+  "BlueCorrection": 0.6,
+  "ExpandGamut": 0.0,
+  "FilmSlope": 0.88,
+  "FilmToe": 0.55,
+  "FilmShoulder": 0.26,
+  "FilmBlackClip": 0.0,
+  "FilmWhiteClip": 0.04
+ },
+ "predicted_srgb": {
+  "zen": [
+   77,
+   147,
+   173
+  ],
+  "up": [
+   126,
+   180,
+   192
+  ],
+  "mid": [
+   185,
+   207,
+   204
+  ],
+  "low": [
+   218,
+   214,
+   190
+  ],
+  "hor": [
+   230,
+   205,
+   163
+  ],
+  "sun": [
+   247,
+   238,
+   222
+  ],
+  "anti": [
+   190,
+   209,
+   197
+  ],
+  "top": [
+   168,
+   192,
+   199
+  ],
+  "edge": [
+   255,
+   244,
+   213
+  ],
+  "lit": [
+   246,
+   220,
+   183
+  ],
+  "shade": [
+   116,
+   128,
+   130
+  ],
+  "sea": [
+   115,
+   146,
+   139
+  ],
+  "sea_near": [
+   25,
+   73,
+   85
+  ]
+ },
+ "target_srgb": {
+  "zen": [
+   90,
+   155,
+   180
+  ],
+  "up": [
+   125,
+   182,
+   200
+  ],
+  "mid": [
+   172,
+   205,
+   204
+  ],
+  "low": [
+   205,
+   205,
+   178
+  ],
+  "hor": [
+   218,
+   204,
+   160
+  ],
+  "sun": [
+   248,
+   243,
+   218
+  ],
+  "lit": [
+   228,
+   222,
+   195
+  ],
+  "shade": [
+   110,
+   125,
+   130
+  ],
+  "edge": [
+   255,
+   248,
+   215
+  ],
+  "sea": [
+   130,
+   148,
+   148
+  ]
+ },
+ "difference_oklab": {
+  "zen": 0.029,
+  "up": 0.015,
+  "mid": 0.024,
+  "low": 0.034,
+  "hor": 0.026,
+  "sun": 0.023,
+  "lit": 0.042,
+  "shade": 0.016,
+  "edge": 0.012,
+  "sea": 0.035
+ },
+ "horizon_step_oklab": {
+  "太陽側": 0.065,
+  "側面": 0.106,
+  "背面": 0.089
+ }
+}

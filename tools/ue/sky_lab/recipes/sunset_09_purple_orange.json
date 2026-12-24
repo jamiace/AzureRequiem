@@ -5,7 +5,7 @@
  "status": "離線預測，沒有在 Unreal 拍過",
  "design_camera_altitude_m": 300.0,
  "picked": "E 綜合",
- "SunElevationDeg": 4.343,
+ "SunElevationDeg": 4.4855,
  "DirectionalLight": {
   "Intensity": 131110.0,
   "LightColor": [
@@ -14,66 +14,66 @@
    0.87769
   ],
   "CloudScatteredLuminanceScale": [
-   1.9012,
-   1.7944,
-   1.8097
+   1.1527,
+   1.1527,
+   1.1527
   ]
  },
  "SkyAtmosphere": {
   "RayleighScattering": [
    0.17529,
-   0.47609,
+   0.49456,
    1.0
   ],
-  "RayleighScatteringScale": 0.05976,
+  "RayleighScatteringScale": 0.053912,
   "RayleighExponentialDistribution": 8.0,
   "MieScattering": [
    1.0,
-   0.82727,
-   0.65454
+   0.99989,
+   0.99977
   ],
-  "MieScatteringScale": 0.028544,
+  "MieScatteringScale": 0.07,
   "MieAbsorption": [
    1.0,
    1.0,
    1.0
   ],
-  "MieAbsorptionScale": 0.0066581,
-  "MieAnisotropy": 0.74721,
-  "MieExponentialDistribution": 0.76613,
+  "MieAbsorptionScale": 0.0014,
+  "MieAnisotropy": 0.73077,
+  "MieExponentialDistribution": 0.6,
   "OtherAbsorption": [
    0.34556,
    1.0,
    0.045189
   ],
-  "OtherAbsorptionScale": 0.002685,
+  "OtherAbsorptionScale": 0.001524,
   "OtherTentTipAltitude": 25.0,
   "OtherTentWidth": 15.0,
   "AtmosphereHeight": 60.0,
-  "MultiScatteringFactor": 1.3106,
+  "MultiScatteringFactor": 1.5,
   "GroundAlbedoLinear": 0.1,
   "SkyAndAerialPerspectiveLuminanceFactor": [
    1.1703,
-   1.0241,
-   1.1012
+   0.91387,
+   0.99901
   ],
   "AerialPespectiveViewDistanceScale": 0.98856
  },
  "Material": {
-  "CloudAmbient": 1.7052,
+  "CloudAmbient": 2.2763,
   "CloudAmbientColor": [
    0.6,
-   1.0492,
+   0.80531,
    1.7
   ],
-  "OceanReflection": 0.96519
+  "OceanReflection": 1.0
  },
  "PostProcess": {
   "FixedEV100": 12.743,
-  "AutoExposureBias": -0.5211,
-  "WhiteTemp": 5230.2,
-  "ColorSaturation": 1.2572,
-  "ColorContrast": 1.008,
+  "AutoExposureBias": -0.78502,
+  "WhiteTemp": 4938.4,
+  "ColorSaturation": 1.35,
+  "ColorContrast": 1.0,
   "ColorGamma": 1.0,
   "ColorGain": [
    1.0,
@@ -81,11 +81,11 @@
    1.0
   ],
   "ColorSaturationShadows": 1.0,
-  "ColorSaturationHighlights": 0.84325,
+  "ColorSaturationHighlights": 0.84502,
   "ColorGainShadows": [
-   1.1101,
-   1.0655,
-   0.94495
+   1.25,
+   1.08,
+   0.875
   ],
   "ColorGainMidtones": [
    1.0,
@@ -93,15 +93,15 @@
    1.0
   ],
   "ColorGainHighlights": [
-   1.0561,
+   1.2,
    1.0,
-   0.94394
+   0.8
   ],
   "ColorCorrectionShadowsMax": 0.09,
   "ColorCorrectionHighlightsMin": 0.5,
   "ColorCorrectionHighlightsMax": 1.0,
   "BlueCorrection": 0.6,
-  "ExpandGamut": 0.45918,
+  "ExpandGamut": 1.0,
   "FilmSlope": 0.88,
   "FilmToe": 0.55,
   "FilmShoulder": 0.26,
@@ -110,63 +110,68 @@
  },
  "predicted_srgb": {
   "zen": [
-   55,
-   65,
-   121
+   47,
+   63,
+   117
   ],
   "up": [
+   83,
    92,
-   96,
-   143
+   141
   ],
   "mid": [
-   162,
-   138,
-   153
+   159,
+   135,
+   154
   ],
   "low": [
-   217,
-   151,
-   104
+   223,
+   152,
+   109
   ],
   "hor": [
-   236,
-   125,
-   65
+   246,
+   132,
+   60
   ],
   "sun": [
-   247,
-   182,
-   131
+   255,
+   189,
+   132
   ],
   "anti": [
-   167,
-   137,
-   131
+   155,
+   134,
+   136
+  ],
+  "top": [
+   124,
+   106,
+   150
   ],
   "edge": [
    255,
-   219,
-   166
+   204,
+   153
   ],
   "lit": [
-   250,
-   170,
-   134
+   232,
+   152,
+   152
   ],
   "shade": [
-   113,
-   76,
-   106
+   120,
+   79,
+   121
   ],
   "sea": [
-   106,
-   74,
-   82
+   117,
+   77,
+   83
   ],
   "sea_near": [
-   35,
-   31,
+   45,
+   34,
    51
   ]
  },
@@ -223,20 +228,20 @@
   ]
  },
  "difference_oklab": {
-  "zen": 0.057,
-  "up": 0.072,
+  "zen": 0.041,
+  "up": 0.053,
   "mid": 0.055,
-  "low": 0.056,
-  "hor": 0.045,
-  "sun": 0.058,
-  "lit": 0.038,
-  "shade": 0.085,
-  "edge": 0.058,
-  "sea": 0.067
+  "low": 0.049,
+  "hor": 0.027,
+  "sun": 0.049,
+  "lit": 0.073,
+  "shade": 0.083,
+  "edge": 0.043,
+  "sea": 0.08
  },
  "horizon_step_oklab": {
-  "太陽側": 0.051,
-  "側面": 0.09,
-  "背面": 0.101
+  "太陽側": 0.03,
+  "側面": 0.061,
+  "背面": 0.081
  }
 }

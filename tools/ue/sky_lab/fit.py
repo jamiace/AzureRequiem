@@ -10,7 +10,7 @@ from skies import SKIES, POS
 
 SUN = np.array([1.474 * 98242.8, 1.8504 * 69954.4, 1.91198 * 66475.0]); SUN = SUN / SUN.max()      # 現行 WebSunColor
 LUM = float(SUN @ [0.2126, 0.7152, 0.0722])
-W = {"zen": 1.3, "up": 1.5, "mid": 1.3, "low": 1.3, "hor": 1.3, "sun": 0.7, "anti": 0.6, "lit": 1.1, "shade": 1.0, "edge": 0.5, "sea": 0.7, "sea_near": 1.2}
+W = {"zen": 1.3, "up": 1.5, "mid": 1.3, "low": 1.3, "hor": 1.3, "sun": 0.7, "anti": 0.6, "top": 1.0, "lit": 1.1, "shade": 1.0, "edge": 0.5, "sea": 0.7, "sea_near": 1.2}
 
 
 def oklab(c):
@@ -43,7 +43,9 @@ def space(sky, fam):
         for n in ("sr", "sg", "wt"):
             v.pop(n, None)
     if fam == "E":
-        v.update(fg=(-0.25, 0.12 if k == "day" else 0.05), fb=(-0.1, 0.5), fr=(-0.25, 0.0))
+        v.update(fg=(-0.25, 0.12 if k == "day" else 0.05), fb=(-0.1, 0.9), fr=(-0.25, 0.0))
+        if low:
+            v["rg"] = (-0.3, 0.9)
     return v
 
 
@@ -104,7 +106,7 @@ def score(o, sky, detail=False):
         # 海平線一整圈要紅 < 綠 < 藍，才不會是米色或粉色
         pen += 1.5 * sum(max(0, float(o[k][0] - o[k][1]) + 0.05) ** 2 for k in ("hor", "hor_side", "hor_back", "low", "hor_line", "y1", "y2"))
     # 死黃：紅綠都到頂、藍掉光
-    pen += 0.25 * sum(max(0, float(min(o[k][0], o[k][1]) - o[k][2]) - 0.6) ** 2 for k in ("y0", "y1", "y2", "y3", "y4", "sun"))
+    pen += 0.8 * sum(max(0, float(min(o[k][0], o[k][1]) - o[k][2]) - 0.6) ** 2 for k in ("y0", "y1", "y2", "y3", "y4", "sun"))
     if sky["kind"] == "low":
         pen += 0.4 * max(0, 0.42 - float(lab["shade"][0])) ** 2 * (sky["el"][1] > 0) + 0.4 * max(0, 0.36 - float(lab["sea_near"][0])) ** 2 * (sky["el"][1] > 0)
     return (e + pen, d, st) if detail else e + pen
