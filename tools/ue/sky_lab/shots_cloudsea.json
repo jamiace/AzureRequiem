@@ -82,7 +82,8 @@
     "CloudRealKitCDir": 250.05,
     "SkyRealAerialHigh": 1.15,
     "SkyRealHorizon": 3,
-    "PostExposureBias": -0.67
+    "PostExposureBias": -0.67,
+    "CloudRealKitRound": 1
    },
    "vfov": 50,
    "date": [
@@ -129,7 +130,8 @@
     "CloudRealKitCDir": 250.05,
     "SkyRealAerialHigh": 1.15,
     "SkyRealHorizon": 3,
-    "PostExposureBias": -0.67
+    "PostExposureBias": -0.67,
+    "CloudRealKitRound": 1
    },
    "vfov": 50,
    "date": [
@@ -176,7 +178,8 @@
     "CloudRealKitCDir": 250.05,
     "SkyRealAerialHigh": 1.15,
     "SkyRealHorizon": 3,
-    "PostExposureBias": -0.67
+    "PostExposureBias": -0.67,
+    "CloudRealKitRound": 1
    },
    "vfov": 50,
    "date": [

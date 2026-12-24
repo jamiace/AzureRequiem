@@ -294,6 +294,38 @@ int main() {
     const double day0 = lum(4000, 1, 30, 0, 0), day1 = lum(4000, 1, 30, 1, 1), far0 = lum(6000, 1, 1, 0, 0), far1 = lum(6000, 1, 1, 0, 1), near0 = lum(700, 1, 1, 0, 0), near1 = lum(700, 1, 1, 0, 1), back0 = lum(6000, -1, 1, 0, 0), back1 = lum(6000, -1, 1, 0, 1);
     std::printf("  碎亮片多出的光：遠 %.4g、近 %.4g、背對太陽 %.4g；白天開關差 %.3g\n", far1 - far0, near1 - near0, back1 - back0, day1 - day0);
     check(day1 == day0, "日落的海：白天開或關都一樣");
+    {      // 夜晚、陰霧白天：各自只在自己的時段作用；夜晚水色的紅綠不能趨近 0（不然超出螢幕能顯示的藍，紅綠會被夾成 0）
+      auto rb = [&](float el) { const AzrV2Out o = Surf(c, 50000, 50000, 7.3f, float3(60000, 20000, -12000), el); return float3(o.Scat.x / o.Abs.x, o.Scat.y / o.Abs.y, o.Scat.z / o.Abs.z); };
+      const float3 n0 = rb(-20), s0 = rb(-2), d0 = rb(30); AZR_SEA22_NIGHT = 1; const float3 n1 = rb(-20), s1 = rb(-2), d1 = rb(30); AZR_SEA22_NIGHT = 0;
+      AZR_SEA22_DAY = 1; const float3 n2 = rb(-20), s2 = rb(-2); AZR_SEA22_DAY = 0;
+      std::printf("  夜晚水色 紅／藍 %.3f → %.3f、綠／藍 %.3f → %.3f\n", n0.x / n0.z, n1.x / n1.z, n0.y / n0.z, n1.y / n1.z);
+      check(n1.x / n1.z > 0.25 && n1.y / n1.z > 0.5 && n1.z < n0.z, "夜晚的海：水色是很暗的藍黑，不是純藍");
+      check(s1.x == s0.x && s1.z == s0.z && d1.x == d0.x && d1.z == d0.z && n2.z == n0.z && s2.z == s0.z, "夜晚的海只在夜裡、陰霧白天的海只在白天");
+    }
+    {      // 太陽那側遠海更亮：白天、深夜不變；越靠近太陽、越遠越亮
+      const double a0 = lum(6000, 1, -4, 1, 0), b0 = lum(6000, -1, -4, 1, 0), e0 = lum(4000, 1, 30, 0, 0), z0 = lum(4000, 1, -30, 0, 0); AZR_SEA22_GLOW = 1;
+      const double a1 = lum(6000, 1, -4, 1, 0), b1 = lum(6000, -1, -4, 1, 0), e1 = lum(4000, 1, 30, 0, 0), z1 = lum(4000, 1, -30, 0, 0); AZR_SEA22_GLOW = 0;
+      std::printf("  太陽那側遠海：對太陽 %.3g → %.3g、背太陽 %.3g → %.3g\n", a0, a1, b0, b1);
+      check(a1 > a0 && a1 > b1 && e1 == e0 && z1 == z0, "太陽那側遠海更亮，白天與深夜不變");
+    }
+    {      // 其餘八項：白天全開也不變；海平線壓暗只降不升、近處不動
+      auto all = [](float v) { AZR_SEA22_TROUGH = AZR_SEA22_ISLE = AZR_SEA22_HAZE = AZR_SEA22_NEAR = AZR_SEA22_LINE = AZR_SEA22_FLY = AZR_SEA22_GRAD = AZR_SEA22_RIPPLE = v; };
+      all(1); const double d1 = lum(4000, 1, 30, 1, 1), n1 = lum(700, 1, 30, 1, 1); all(0);
+      check(d1 == day0 && n1 == lum(700, 1, 30, 0, 0), "日落的海：其餘八項白天全開也一樣");
+      const double fb = lum(9000, -1, 1, 0, 0), gb = lum(700, -1, 1, 0, 0), f0 = lum(9000, -1, 1, 1, 0) - fb, g0 = lum(700, -1, 1, 1, 0) - gb;      // 只看加上去的天色
+      AZR_SEA22_LINE = 1; const double f1 = lum(9000, -1, 1, 1, 0) - fb, g1 = lum(700, -1, 1, 1, 0) - gb; AZR_SEA22_LINE = 0;
+      std::printf("  海平線壓暗：遠 %.3f 倍、近 %.3f 倍\n", f1 / f0, g1 / g0);
+      // 細浪紋：平均不變亮變暗、格子換級前後濃淡一致（沒有帶狀）、相鄰一格時間（1/60 秒）幾乎不變（不閃）
+      double lo = 1e9, hi = 0, mean = 0, step = 0; int bands = 0;
+      for (float fr = 4; fr < 400; fr *= 1.19f, bands++) {
+        double a = 0, b = 0; const int N = 3000;
+        for (int i = 0; i < N; i++) { const float2 q(i * fr * 7.31f, i * fr * 3.17f + fr * 1000); const double v = AzrV2_Ripple(q, fr, 5.0f, 0.08f), w = AzrV2_Ripple(q, fr, 5.0f + 1.0f / 60, 0.08f); a += v; b += v * v; step = std::max(step, std::fabs(w - v)); }
+        const double sd = std::sqrt(b / N - a * a / N / N); lo = std::min(lo, sd); hi = std::max(hi, sd); mean += a / N;
+      }
+      std::printf("  細浪紋：濃淡 %.3f～%.3f、平均 %.4f、一格最大變化 %.4f\n", lo, hi, mean / bands, step);
+      check(hi / lo < 1.35 && std::fabs(mean / bands) < 0.05 && step < 0.05, "細浪紋：換級沒有帶狀、平均為 0、不閃");
+      check(f1 < 0.9 * f0 && f1 > 0.4 * f0 && std::fabs(g1 - g0) < 0.01 * std::fabs(g0) + 1e-9, "日落的海：海平線壓暗只作用在遠處");
+    }
     check(far1 - far0 > 1.5 * (near1 - near0) && near1 >= near0 && back1 == back0, "碎亮片越靠近海平線越亮，背對太陽沒有");
   }
   std::printf("== %s：%d 項檢查，%d 項失敗\n", g_fail ? "有失敗" : "全部通過", g_n, g_fail);

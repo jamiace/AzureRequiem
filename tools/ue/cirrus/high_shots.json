@@ -2,6 +2,221 @@
  "說明": "每種天空自己的高空雲（CDir 小數 .14～.18）。月夜只用白天光看形狀，光色要換成夜間那組",
  "shots": [
   {
+   "name": "平常白天",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 335,
+   "pitch": 17,
+   "time": 16.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0.84,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 0.2,
+    "CloudRealKitBBaseM": 3900,
+    "CloudRealKitBThickM": 220,
+    "CloudRealKitCAmt": 1,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitCDir": 0.12
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "平常白天_抬頭",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 335,
+   "pitch": 48,
+   "time": 16.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0.84,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 0.2,
+    "CloudRealKitBBaseM": 3900,
+    "CloudRealKitBThickM": 220,
+    "CloudRealKitCAmt": 1,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitCDir": 0.12
+   },
+   "vfov": 75,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "平常白天_30000呎平視",
+   "pos_ft": [
+    -98425,
+    32808,
+    30000
+   ],
+   "yaw": 335,
+   "pitch": 0,
+   "time": 16.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0.84,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 0.2,
+    "CloudRealKitBBaseM": 3900,
+    "CloudRealKitBThickM": 220,
+    "CloudRealKitCAmt": 1,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitCDir": 0.12
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "平常白天_30000呎抬頭",
+   "pos_ft": [
+    -98425,
+    32808,
+    30000
+   ],
+   "yaw": 335,
+   "pitch": 30,
+   "time": 16.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0.84,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 0.2,
+    "CloudRealKitBBaseM": 3900,
+    "CloudRealKitBThickM": 220,
+    "CloudRealKitCAmt": 1,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitCDir": 0.12
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "平常白天_1630朝太陽",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 263,
+   "pitch": 8,
+   "time": 16.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
+    "CloudRealKitACov": 0,
+    "CloudRealKitABaseM": 1300,
+    "CloudRealKitAThickM": 720,
+    "CloudRealKitAKm": 87.1,
+    "CloudRealKitADir": 294.9,
+    "CloudRealKitAOffE": 30,
+    "CloudRealKitAOffN": 14,
+    "CloudRealKitBCov": 0,
+    "CloudRealKitBBaseM": 3900,
+    "CloudRealKitBThickM": 220,
+    "CloudRealKitCAmt": 1,
+    "CloudRealKitShade": 3.0,
+    "CloudRealKitDens": 0.022,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitARag": 1.4,
+    "SkyRealHorizon": 3,
+    "CloudRealKitCDir": 0.12
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
    "name": "日落08",
    "pos_ft": [
     -40250,
