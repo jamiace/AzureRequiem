@@ -29,10 +29,10 @@ def upper(km=48., seed=1400):
     for k, (cx, cy, a, b, an, q) in enumerate(VEIL):
         x, y = s.loc(cx, cy, an, wx * b / 3, wy * b / 3); y = y - .2 * a * ((x / a) ** 2 - .4) * (1 if k % 2 else -1); E = E + q * np.exp(-np.abs(x / a) ** 2.2 - np.where(y > 0, np.abs(y / (1.5 * b)) ** 1.5, np.abs(y / (.8 * b)) ** 2.2))
     lump = sp(3, .3, 6, 1.8); fine = sp(4, .05, .8, 1.1); U, V = s.wind(5, .50, 6., 28, 2.6); u2, v2 = s.wind(6, .09, .7, 5, 1.5); U += u2; V += v2; T = 0
-    A = np.radians(18) * sp(11, 5, 28, 2.6) + np.radians(30); cu, su = np.cos(A), np.sin(A); FL = 2.4 * s.px * np.exp(.6 * sp(12, .8, 9, 1.8))
+    A = np.radians(18) * sp(11, 5, 28, 2.6) + np.radians(30); cu, su = np.cos(A), np.sin(A); FL = .7 * s.px * np.exp(.6 * sp(12, .8, 9, 1.8))
     for t, w, th, c in ((.6, .42, .62, 1.25), (1.6, .46, .36, 1.25), (3.0, .55, .20, 1.2)):      # 同一團雲的三個年紀：年輕的撕成塊，老的拉成纖維
         X, Y = backmap(U, V, t, int(8 + 7 * t)); e = samp(E, X, Y); d = samp(lump, X, Y) + samp(fine, X, Y) * .34; p = w * np.maximum(e - th * .8 + .11 * samp(lump, X, Y), 0) * np.exp(c * d - .5 * c * c)
-        if t > 2: z = p * np.exp(.7 * sp(13, .05, .7, 1.) - .25); p = .35 * p + .65 * trail(z, cu, su, FL, 10)
+        if t > 2: p = .6 * p + .4 * trail(p, cu, su, FL, 10)      # 拖長會變成刷子刷的平行直絲（r28 實拍），只留短的
         T = T + p
         if t == 1.6: veil = s.blur(e, .5)
     T = T + .15 * veil * np.exp(.55 * sp(7, .5, 9, 1.8)) * ss(.08, .6, veil)
@@ -56,15 +56,17 @@ def lower(km=56., seed=1500):
         h = b * np.clip(1 - np.abs(f) ** 2.2, 0, 1) ** .7 + 1e-3; w = v / h; body = ss(-1.0, -.62, w) * (1 - ss(-.35, 1.5, w)) * ss(0, .5, 1 - np.abs(f))      # -v 側清楚、+v 側散開
         H = np.maximum(H, q * body); T = T + .45 * q * body
     D = .6 * H + .4 * T; tear = ss(-1.0, .6, sp(7, .4, 7, 1.7, 1.5) + 1.8 * D - .5); D = D * (.12 + .88 * tear) * np.exp(.55 * lump + .30 * fine - .2)      # 片裡撕開幾道縫，不是一整塊
-    A = np.radians(10) * sp(8, 6, 28, 2.6); z = s.blur(D, .05) * np.exp(.35 * fine + .3 * lump - .1); F = .5 * trail(z, np.cos(A + 1.05), np.sin(A + 1.05), .55 * s.px * np.exp(.5 * sp(9, 1, 8, 1.8)), 9) + .5 * trail(z, np.cos(A + .2), np.sin(A + .2), 1.6 * s.px * np.exp(.5 * sp(10, 1, 8, 1.8)), 9)      # 散開那側拖出來的絮
-    return .30 * (.62 * D + .55 * F)
+    A = np.radians(24) * sp(8, 3, 14, 2.4); z = s.blur(D, .12); F = .5 * trail(z, np.cos(A + 1.05), np.sin(A + 1.05), .35 * s.px * np.exp(.5 * sp(9, 1, 8, 1.8)), 9) + .5 * trail(z, np.cos(A + .2), np.sin(A + .2), .6 * s.px * np.exp(.5 * sp(10, 1, 8, 1.8)), 9)      # 散開那側拖出來的絮
+    return .30 * (.62 * D + .55 * F * np.exp(.35 * fine + .3 * lump - .1))
 
 
-def finish(T, cap=.55): T = np.maximum(T - .010, 0); T = cap * (1 - np.exp(-T / cap)); T = T * ss(0, .012, T); return (1 - np.exp(-T)).astype(np.float32)
+def finish(T, km, cap=.55):
+    m = nd.gaussian_filter(T, .9 * N / km, mode='wrap'); T = T * ss(.004, .016, m)      # 孤單的細線、小鉤收掉，只留成片的
+    T = np.maximum(T - .010, 0); T = cap * (1 - np.exp(-T / cap)); T = T * ss(0, .012, T); return (1 - np.exp(-T)).astype(np.float32)
 
 
 if __name__ == '__main__':
     import time
-    for f, g in zip(sys.argv[1:3], (upper, lower)):
-        t = time.time(); A = finish(g()); np.save(f, A); d = lambda a: float(abs(a).mean())
+    for f, g, km in zip(sys.argv[1:3], (upper, lower), (48., 56.)):
+        t = time.time(); A = finish(g(), km); np.save(f, A); d = lambda a: float(abs(a).mean())
         print('%s %.0f 秒：空白 %.0f%% >.02 %.0f%% >.05 %.0f%% >.12 %.0f%% p99 %.2f 最大 %.2f；接縫 %.4f/%.4f %.4f/%.4f' % (f, time.time() - t, 100 * (A == 0).mean(), 100 * (A > .02).mean(), 100 * (A > .05).mean(), 100 * (A > .12).mean(), np.percentile(A, 99), A.max(), d(A[:, 0] - A[:, -1]), d(A[:, 1] - A[:, 0]), d(A[0] - A[-1]), d(A[1] - A[0])))
