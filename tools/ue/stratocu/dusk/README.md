@@ -27,5 +27,8 @@
 3. band_fire、band_pink
 4. d05_tone（../day/d05w_shots.json，看雲邊）
 5. night_moon_holes、night_sheet_holes（月光、城市光用光色組的開關）
-6. deck_strip、s10w、day_scatter
-7. backlit、between_layers、day_sheet_holes：離線還不夠像，最後拍。day_sheet_holes 離線雲腹太暗；between_layers 下層雲海太平。
+6. day_sheet_holes、day_scatter
+7. deck_strip、s10w
+8. backlit、between_layers：離線還不夠像，最後拍。between_layers 下層雲海太平。
+
+- `DayTone` 對打散的中層雲（`BVary` > 0）也有作用，雲腹才有深淺；`BVary` 0 的天空不變。
