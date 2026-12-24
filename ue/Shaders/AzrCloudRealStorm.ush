@@ -250,7 +250,7 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		be -= 4000.0 * max(smoothstep(3400.0, 2000.0, length(m.xy - float2(-7100.0, 5000.0))), smoothstep(2600.0, 1500.0, length(m.xy - float2(-4900.0, 3300.0))));      // 島的山頭上不放低的小雲：底會插進山裡、像被切平【提案】
 		if (be > R.x) R = float3(be, bh, 6.0);
 		if (R.x > 0.0) return R;
-		if (R.x <= 0.0) { float sc = AzrStorm_Scud(A, m); if (sc > R.x) R = float3(sc, 0.5, 8.0); }
+		if (m.z < 1700.0) { float rn = min(AzrStorm_Rain(AzrStorm_Local(m)), 40.0); if (rn > R.x) R = float3(rn, 0.5, 8.0); }      // 雨幕（CD.z＝8）。封頂 40 m：別的雲拿這個值估遮光，雨不可以當成厚雲【提案】
 		// 視線會打到雲塔（或鐵砧）的地方不畫高空薄雲：引擎把一條視線的距離平均成一個值，塔前面有薄雲時塔身會多出橫線，薄雲底以上整截變灰，鐵砧看起來就和塔斷開（2026-12-24）【提案】
 		float towerK = 1.0;
 		{
