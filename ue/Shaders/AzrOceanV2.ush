@@ -319,6 +319,7 @@ float AzrV2_Lace(float2 P, float T, float FootM)
 
 // ---- 輸出
 static float AzrV2_gUnres = 1.0;                               // 這個像素有幾成的浪小於像素（AzrOceanV2_Surface 寫，AzrV2_ReflRough 讀；材質節點不用改）
+static float AzrV2_gGust = 0.0;                                  // 高空日落：陣風大的地方少映一點天光（AzrOceanV2_Surface 寫，AzrV2_ReflDown 讀；材質節點不用改）
 static const float AZR_V2_VIS = 0.70;                             // 看得到的浪坡往鏡頭偏多少（1＝照公式）【提案】
 struct AzrV2Out
 {
@@ -405,7 +406,10 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float a0 = (tanC - dot(grad, tc)) / s1, av = clamp(a0, -2.0, 6.0);
 	float pd = 0.398942 * exp(-0.5 * av * av), cd = 1.0 / (1.0 + exp(-1.5976 * av - 0.07056 * av * av * av));
 	float m0 = max(pd + av * cd, 1e-3), m1 = cd / m0, m2 = (av * cd + 2.0 * pd) / m0;
-	grad -= tc * s1 * (m1 + max(av - a0, 0.0)) * AZR_V2_VIS;
+	// 太陽低時，越貼近海平線收得越小：遠海一律朝鏡頭傾的話，(1) 離太陽要的角度差了 5° 以上，倒影光帶到遠處就斷；(2) 映到的是十幾度高的天，不是海平線那條天，又比較暗，接縫很硬（r19 逐項關閉查到）。
+	// 只看視線角度，沒有起訖距離；白天照舊【提案】
+	float lowK = 1.0 - smoothstep(8.0, 20.0, SunDir.w);
+	grad -= tc * s1 * (m1 + max(av - a0, 0.0)) * AZR_V2_VIS * lerp(1.0, smoothstep(0.0, 0.10, tanC), lowK);
 	unres *= 0.5 + 0.5 * saturate(m2 - m1 * m1);
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh);      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
@@ -446,13 +450,13 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float2 fg = sMid + 0.8 * (A.s - s01) + 0.55 * (0.3 + 1.4 * pch) * s0 + 0.35 * float2(sw.y, sw.z);
 	float face = -dot(fg, 0.75 * vh + 0.45 * sh) * AZR_V2_FACE;
 	face = 1.3 * face / (1.0 + abs(face)) - 0.45 * gg;
-	float lift = 1.08 * exp((0.60 * face + 0.12 * O.Crest + 0.06 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep) * (1.0 - 0.5 * steepV));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
+	float lift = 1.08 * exp((lerp(0.60, 0.45, O.Deep) * face + 0.12 * O.Crest + 0.06 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep) * (1.0 - 0.5 * steepV));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
 	O.Scat *= lift;
 	O.Scat = O.Scat * lerp(float3(0.55, 0.30, 1.30), float3(1.0, 1.0, 1.0), smoothstep(3.0, 22.0, SunDir.w));      // 太陽低時水裡透出來的光收小、偏藍：不然暖光一照整片墨綠【提案】
 	// 新大氣的天光偏藍、綠少：水色補回導演定案的漸層（只有白天）【提案】
-	O.Scat = O.Scat * lerp(float3(1.0, 1.0, 1.0), float3(1.0, 1.22, 0.93), smoothstep(10.0, 30.0, SunDir.w));
-	// 下午面向太陽那一側：斜進水裡的光往前散，外海整片又亮又翠綠，看不出漸層。外海拉回正午定案的藍；近岸的翠綠不動。r17：太陽 56° 以下都套（原本 38° 起就退掉，13:30 的外海偏綠）（2026-12-24：綠藍比 0.80 → 正午 0.7）【提案】
-	float toward = smoothstep(-0.3, 0.8, -dot(vh, sh)), aftK = smoothstep(3.0, 14.0, SunDir.w) * O.Deep, aftS = 1.0 - smoothstep(56.0, 76.0, SunDir.w), aftF = aftS;
+	O.Scat = O.Scat * lerp(float3(1.0, 1.0, 1.0), lerp(float3(1.0, 1.22, 0.93), float3(0.90, 0.80, 0.88), O.Deep), smoothstep(10.0, 30.0, SunDir.w));      // r19：補綠只給岸邊；外海改壓綠，才是深藍，不是泳池的青綠
+	// 下午面向太陽那一側：斜進水裡的光往前散，外海整片又亮又翠綠，看不出漸層。外海拉回正午定案的藍；近岸的翠綠不動。r17：太陽 56° 以下都套（原本 38° 起就退掉，13:30 的外海偏綠）；r19：太陽再高也留一半，夏至正午的外海才不會藍綠（2026-12-24：綠藍比 0.80 → 正午 0.7）【提案】
+	float toward = smoothstep(-0.3, 0.8, -dot(vh, sh)), aftK = smoothstep(3.0, 14.0, SunDir.w) * O.Deep, aftS = 1.0 - 0.5 * smoothstep(56.0, 76.0, SunDir.w), aftF = aftS;
 	float3 aftT = lerp(float3(1.0, 1.0, 1.0), lerp(lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.64, 1.00), aftS), lerp(float3(1.0, 1.0, 1.0), float3(0.72, 0.50, 0.84), aftF), toward), aftK);
 	O.Scat = O.Scat * aftT;
 	float back = pow(saturate(dot(L3, -V)), 4.0) * pow(0.5 - 0.5 * dot(L3, O.Normal), 3.0);
@@ -478,6 +482,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float3 gN = normalize(float3(-A.s.x, -A.s.y, 1.0));
 	float gF = pow(1.0 - saturate(dot(V, gN)), 5.0) - pow(1.0 - saturate(V.z), 5.0);
 	O.Sss += shSky / PI * AZR_V2_GLINT * max(gF - 0.05, 0.0) * (1.0 - O.Foam) * smoothstep(10.0, 24.0, SunDir.w);
+	// 高空日落往下看只剩倒影，粗糙度又大，整片海是平的一個顏色：陣風大、背向鏡頭的長浪少映一點天光，才有一塊深一塊淺【提案】
+	AzrV2_gGust = hiCam * lowK * clamp(0.24 + 2.0 * gg - 2.5 * dot(s0, vh), 0.0, 0.6);
 	O.Abs += O.Scat * shF; O.Scat *= 1.0 - shF;
 	return O;
 }
@@ -511,7 +517,8 @@ float AzrV2_ReflDown(float3 N, float3 V, float DistM)
 	float vl = max(length(vh), 1e-4);
 	float s = dot(float2(N.x, N.y), vh) / vl / max(N.z, 0.05) * 0.8;
 	float x = atan(V.z / vl) + 2.0 * atan(s);
-	return 0.92 * (1.0 - smoothstep(-0.05, 0.40, x)) * smoothstep(0.0, 0.10, V.z / vl);
+	float dn = 0.92 * (1.0 - smoothstep(-0.05, 0.40, x)) * smoothstep(0.0, 0.10, V.z / vl);
+	return dn + (1.0 - dn) * AzrV2_gGust;
 }
 
 /** 看不到的細浪：把粗糙度代表的斜率變異數大部分改成這個像素隨機抽的一個浪坡（TSR 平均成拉長的倒影）。Rnd＝兩個 0～1 亂數；DistM＝離鏡頭幾公尺。回傳 (法線, 剩下的粗糙度) */
