@@ -21,7 +21,7 @@
 4. ../stratocu/dusk/backlit_shots.json 的 backlit、more_shots.json 的 night_sheet_holes（只改光色）
 
 ## 日落到入夜
-dusk_to_night_keys.json：太陽 +3、-2.5、-4.5、-7、-12 度五個關鍵點，中間直線內插。九格（+2～-9 度）量天空三段與雲的顏色，沒有突然跳；最快在 -2.5～-4.5 度，每度約 0.15～0.2（OKLab）。遊戲裡還沒有接這份關鍵點。
+ue/Config/AzrDuskKeys.json：太陽 +3、-2.5、-4.5、-7、-11、-14 度六個關鍵點，8 度開始從原本的白天淡入，中間直線內插。九格（+2～-9 度）量天空三段與雲的顏色，沒有突然跳；最快在 -2.5～-4.5 度，每度約 0.15～0.2（OKLab）。遊戲裡還沒有接這份關鍵點。
 
 ## 還沒把握
 - 海面的倒影工具畫不準，MoonWebGround、OceanDeep 是推算的，要實拍才算數。
