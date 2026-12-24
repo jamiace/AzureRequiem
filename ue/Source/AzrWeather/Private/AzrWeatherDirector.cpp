@@ -193,6 +193,11 @@ double DuskLift(const azrw::Params& A, double SunElDeg)
 {
 	return RealLook(A) && A[P::CloudRealSky] > 0.5 ? (1.0 - FMath::SmoothStep(7.0, 18.0, SunElDeg)) * FMath::SmoothStep(-6.0, 0.0, SunElDeg) : 0.0;
 }
+/** 海面映天空的加強：太陽下去後天還亮著，海要繼續映天色，比 DuskLift 晚收（-8～-14 度）【提案】 */
+double DuskSea(const azrw::Params& A, double SunElDeg)
+{
+	return RealLook(A) && A[P::CloudRealSky] > 0.5 ? (1.0 - FMath::SmoothStep(7.0, 18.0, SunElDeg)) * FMath::SmoothStep(-14.0, -8.0, SunElDeg) : 0.0;
+}
 constexpr double DuskLiftEV = 1.25, DuskContrast = 1.0, DuskReflect = 2.3, DuskSkyLight = 1.0;      // 補幾級曝光、對比降到多少、海面映天空多幾倍、天光多幾倍（島的背光面看得到草）【提案】
 constexpr double DuskRayleigh = 0.056, DuskOzone = 0.0054;      // 日落的空氣：藍光散得多一點＝橘粉、臭氧多一點＝高處偏紫；白天的值直接用到日落會偏黃【提案】
 double SkyRayleighAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::SkyRayleighScale], DuskRayleigh, DuskLift(A, El)); }
@@ -497,10 +502,10 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (bForce || R != LastSunRot) { SunLight->SetWorldRotation(R); LastSunRot = R; }
 		// 寫實外觀：太陽貼近海平線時，大氣把日光濾得只剩深紅；補綠、藍（最多 2.6、3.6 倍）讓晚霞是橘粉色【提案】
 		if (const double AeK = AerialScaleUE(A, SunState.elevationDeg); SkyComp && RealLook(A) && AeK != LastRealAerial) { LastRealAerial = AeK; SkyComp->SetAerialPespectiveViewDistanceScale(F(AeK)); }
-		if (const double Dl = FMath::RoundToDouble(DuskLift(A, SunState.elevationDeg) * 128.0) / 128.0; SkyComp && RealLook(A) && Dl != LastDuskLift)
+		if (const double Dl = FMath::RoundToDouble((DuskLift(A, SunState.elevationDeg) + DuskSea(A, SunState.elevationDeg)) * 128.0) / 128.0; SkyComp && RealLook(A) && Dl != LastDuskLift)
 		{
 			LastDuskLift = Dl;
-			if (SkyLightComp) SkyLightComp->SetIntensity(F(AppliedParams[P::SkyLightIntensity] * (1.0 + DuskSkyLight * Dl)));
+			if (SkyLightComp) SkyLightComp->SetIntensity(F(AppliedParams[P::SkyLightIntensity] * (1.0 + DuskSkyLight * DuskSea(A, SunState.elevationDeg))));
 			SkyComp->SetRayleighScatteringScale(F(SkyRayleighAt(A, SunState.elevationDeg)));
 		}
 		// 臭氧在太陽 6 度→4 度還會變，但上面的 DuskLift 那時已經到頂、不再觸發：慢慢日落時天空會停在偏粉紅的舊值，和直接跳到日落不一樣（2026-12-24 對照拍到）
@@ -602,7 +607,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	}
 
 	// ---- 天光
-	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity] * (1.0 + DuskSkyLight * DuskLift(A, SunState.elevationDeg))));
+	if (SkyLightComp && Changed({P::SkyLightIntensity})) SkyLightComp->SetIntensity(F(A[P::SkyLightIntensity] * (1.0 + DuskSkyLight * DuskSea(A, SunState.elevationDeg))));
 	// 第五輪 A/B（海面倒影的網點紋）：天光擷取解析度。0＝不改（改過就還原）；改了要重新擷取
 	if (SkyLightComp && Changed({P::SkyLightCubemapRes}))
 	{
@@ -1209,7 +1214,7 @@ void AAzrWeatherDirector::PushMPC()
 	// 海水的吸收與散射（1/cm，M_AzrOcean 的 Single Layer Water）：寫實外觀可往熱帶海的碧綠調
 	{
 		// 日落前後海面反光加強：背著太陽那一半的海才看得到浪和天色，不是一片黑（白天和夜裡不變）【提案】
-		if (RealLook(A)) Inst->SetScalarParameterValue(TEXT("OceanReflection"), F(A[P::OceanReflection] * (1.0 + DuskReflect * DuskLift(A, SunState.elevationDeg))));
+		if (RealLook(A)) Inst->SetScalarParameterValue(TEXT("OceanReflection"), F(A[P::OceanReflection] * (1.0 + DuskReflect * DuskSea(A, SunState.elevationDeg))));
 		// 太陽低的時候海水不再透出碧綠（光斜斜進水、走不深），海面主要是天空的倒影
 		const float LowSun = FMath::Clamp((F(SunState.elevationDeg) - 6.f) / 22.f, 0.f, 1.f);
 		const float Body = RealLook(A) ? FMath::Lerp(0.3f, 1.f, FMath::Clamp(F(SunState.elevationDeg) / 25.f, 0.f, 1.f)) : 1.f;      // 日落的橘光照進藍綠水會變成螢光綠：水裡透出來的光一起收

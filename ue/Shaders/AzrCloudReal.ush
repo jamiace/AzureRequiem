@@ -746,7 +746,9 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (bake) amb *= lerp(float3(1.0, 1.0, 1.0), float3(0.90, 0.99, 1.09), smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z)));      // 下午斜照：陽光偏黃，暗部會發褐 → 收回乾淨的灰藍【提案】
 	if (bake) amb *= lerp(lerp(lerp(1.22, 1.0, smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z))), 1.0, smoothstep(3000.0, 14000.0, distM)), 1.0, saturate(A.Dusk * 20.0));      // 遠處的雲隔著空氣會變亮；近的沒有，同一朵飛近就暗一截、發灰 → 補回來（量過：近照比正午底稿暗 27 級）【提案】
 	amb *= lerp(1.0, lerp(0.95, 1.9, Shape.SampleLevel(SS, float3(m.xy - windM, m.z) / 3100.0 + 0.37, 0.0).r) * lerp(1.15, 0.9, inV), inK);      // 雲裡是亮的白灰，光一陣一陣透進來，不是一片死灰【提案】
-	if (A.Dusk > 0.0)
+	// 太陽剛落下（-1～-11 度）：天光還在，雲要有明有暗，朝西的面留著霞色，不是一整片平的藍剪影【提案】
+	float tw = smoothstep(0.0, -0.05, SunDir.z) * smoothstep(-0.20, -0.09, SunDir.z), twLit = 0.0;
+	if (A.Dusk > 0.0 || tw > 0.0)
 	{
 		// 日落前後：整片天空的餘暉照在雲上。向著太陽那邊橘粉、背著太陽那邊紫，雲底比雲頂亮（光從下面斜斜上來）→ 近處的雲不是黑色剪影
 		float2 v2 = normalize(RelCm.xy + 1e-3), s2 = normalize(SunDir.xy + 1e-5);
@@ -757,6 +759,7 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		float od = 0.0;
 		if (CD.z < 2.5 || bake) { od = saturate(AzrReal_Edge(P, B, Map, MS, Map, MS, Vol, VS, m + sm * 350.0, m, windM, 1.0).x / 260.0) + saturate(AzrReal_Edge(P, B, Map, MS, Map, MS, Vol, VS, m + sm * 1100.0, m, windM, 1.0).x / 500.0); }
 		float lit = exp(-0.60 * od) * lerp(1.0, 0.65, inner);
+		twLit = lit * lerp(0.30, 1.0, f);
 		amb *= les ? lerp(1.0, 0.45, saturate(A.Dusk)) : 1.0;      // 物理雲白天的天光開得大，傍晚收回來，紅霞才不會被沖淡
 		amb += dot(skyE, float3(0.2126, 0.7152, 0.0722)) / (2.0 * AZR_PI) * A.Dusk * lerp(les ? float3(0.22, 0.24, 0.42) : float3(0.34, 0.40, 0.80), les ? float3(4.8, 1.5, 0.45) : float3(3.6, 1.55, 0.62), lit * lerp(0.35, 1.0, f)) * (lerp(1.4, 0.8, h) * lerp(1.0, 0.6, inner) * cav);
 	}
@@ -788,6 +791,10 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		amb *= lerp(1.0, lerp(1.28, 0.70, smoothstep(0.34, 0.66, 0.45 * CD.y + 0.55 * lowN)), (1.0 - above) * saturate(1.0 - 1.4 * h));
 	}
 	if (hero || paint) amb *= 1.0 + 1.6 * lowSun * smoothstep(-0.05, 0.03, SunDir.z);      // 日落：逆光的雲還看得出層次，不是黑剪影【提案】
+	// 立體積雲傍晚吃到和旁邊的雲同一種光：迎光面橘粉、背光面紫，不是灰白【提案】
+	float bkK = 1.0 - smoothstep(0.13, 0.27, SunDir.z);
+	float3 bkDusk = bake ? lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.50, 0.40, 0.66), float3(1.0, 0.66, 0.58), smoothstep(0.15, 0.75, twLit)), bkK * smoothstep(-0.08, -0.02, SunDir.z)) : float3(1.0, 1.0, 1.0);
+	amb *= bkDusk;
 	amb *= dk3;
 	if (hero || paint) amb *= lerp(1.0, 0.74, smoothstep(0.10, 0.45, SunDir.z));
 	O.Emissive = amb * (O.Extinction * fix);
@@ -806,10 +813,11 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 	if (bake) O.AlbedoRGB *= lerp(1.0, lerp(0.24, 0.29, smoothstep(0.45, 0.80, SunDir.z)) * bkey * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.80, 0.93, 1.06), float3(0.95, 0.99, 1.03), saturate(bkey)), smoothstep(0.15, 0.30, SunDir.z) * (1.0 - smoothstep(0.45, 0.80, SunDir.z))), smoothstep(0.10, 0.45, SunDir.z));      // 斜照的陽光偏黃：半暗的地方收回乾淨的灰【提案】
 	if (hero || paint) O.AlbedoRGB *= lerp(1.0, 0.72 * lerp(0.55, 1.0, cav), smoothstep(0.10, 0.45, SunDir.z));      // 白天收一點：亮面不要整片死白，團塊的明暗才看得到【提案】
 	O.AlbedoRGB *= dk3 * rimK;
+	if (bake) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.50, 0.66), bkK);      // 直射的夕陽是橘粉，不是一片濃黃【提案】
 	if (paint && A.DuskGrow > 0.0005) O.AlbedoRGB *= lerp(1.0, 0.35, smoothstep(1.0, 0.75, A.DuskGrow));      // 還很淡的時候整朵都透光，正對太陽會白成一片：先收一點【提案】
 	if (P.NightAmb.z > 1e-6)
-		O.Emissive += P.NightAmb * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
+		O.Emissive += P.NightAmb * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.72, 0.98), float3(4.2, 1.75, 1.45), twLit) * (0.45 + 0.95 * cav) * lerp(0.80, 1.25, h), tw) * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
 	// 夜晚：遠處的雲慢慢融進地平線的夜空色（顏色＝夜空球地平線＝夜間環境光的 3.4 倍）
-	if (NightHazeK > 0.0) O.Emissive = lerp(O.Emissive, P.NightAmb * (3.4 * O.Extinction * fix / clamp(P.ApNear.a, 0.04, 1.0)), 1.0 - exp(-distM * NightHazeK));
+	if (NightHazeK > 0.0) O.Emissive = lerp(O.Emissive, P.NightAmb * (3.4 * O.Extinction * fix / clamp(P.ApNear.a, 0.04, 1.0)), (1.0 - exp(-distM * NightHazeK)) * (1.0 - 0.75 * tw));      // 天還亮的時候遠處的雲留住自己的明暗【提案】
 	return O;
 }
