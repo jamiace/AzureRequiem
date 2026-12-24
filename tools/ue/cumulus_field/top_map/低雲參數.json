@@ -1,5 +1,5 @@
 {
- "說明": "標「第五版」的要有 T_AzrSkyKitBU.png（第二張圖，G＝雲海雲堆）和同一個 commit 的 AzrSkyKit.ush；其餘用第四版 A 圖。全部【提案】，第五版未在 Unreal 實拍。光色、Shade、Dens 沿用「光色底」那一組。",
+ "說明": "標「第五版」的要有 T_AzrSkyKitBU.png（第二張圖，G＝雲海雲堆）和同一個 commit 的 AzrSkyKit.ush；其餘用第四版 A 圖。全部【提案】，第五版未在 Unreal 實拍。光色、Shade、Dens 沿用「光色底」那一組。 Shade 寫 4：光色底寫 5.4，但引擎本來就會夾到 4，畫面不變。",
  "雲頂最高": "雲海約 6,100 m（20,000 ft），散布積雲約 3,800 m（12,500 ft）",
  "天空": [
   {
@@ -79,7 +79,8 @@
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
-    "CloudRealKitLit": 0.6
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    },
    "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
@@ -110,7 +111,8 @@
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
-    "CloudRealKitLit": 0.6
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    },
    "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
@@ -142,7 +144,8 @@
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
-    "CloudRealKitLit": 0.6
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    },
    "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
@@ -189,8 +192,18 @@
    "光色底": "乾淨日出日落那一種，由光色組決定",
    "參考": "第一批 24、26、35、37、38；第二批第 13、14、19 張",
    "time": null,
-   "備註": "機位附近是空的，雲在 20 km 外；換地方要改 UOffE／UOffN",
+   "備註": "第五版小積雲（讀第二張圖的 B）。最近的雲約 5 km，更近會看出是柱子堆的；換地方要改 UOffE／UOffN",
    "cams": [
+    {
+     "pos_ft": [
+      8964,
+      109217,
+      1000
+     ],
+     "yaw": 290,
+     "pitch": 6,
+     "vfov": 25
+    },
     {
      "pos_ft": [
       -40250,
@@ -218,19 +231,22 @@
       30000
      ],
      "yaw": 290,
-     "pitch": -18,
+     "pitch": -30,
      "vfov": 50
     }
    ],
    "params": {
-    "CloudRealKitUCov": 0.84,
+    "CloudRealKitUCov": 1.0,
     "CloudRealKitUBaseM": 1000,
     "CloudRealKitUThickM": 2000,
     "CloudRealKitUKm": 26,
     "CloudRealKitUOffE": 45,
     "CloudRealKitUOffN": 130.2,
     "CloudRealKitUDir": 90,
-    "CloudRealKitACov": 0
+    "CloudRealKitACov": 0,
+    "CloudRealKitUTuft": 1,
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    }
   },
   {
@@ -311,7 +327,8 @@
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
-    "CloudRealKitLit": 0.6
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    },
    "說明": "第五版（12-25）：不再用 UKm 130 以上那種（像毛毯），改用同一張圖壓低成 2,600 m"
   },
@@ -379,7 +396,8 @@
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
-    "CloudRealKitLit": 0.6
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    },
    "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
@@ -491,7 +509,8 @@
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
-    "CloudRealKitLit": 0.6
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    },
    "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   },
@@ -520,7 +539,8 @@
     "CloudRealKitUOffN": 10,
     "CloudRealKitUDir": 90,
     "CloudRealKitACov": 0,
-    "CloudRealKitLit": 0.6
+    "CloudRealKitLit": 0.6,
+    "CloudRealKitShade": 4
    },
    "說明": "第五版（12-25）：UTuft 1 讀第二張圖的 G。Lit .6 是照影片的亮暗調的"
   }

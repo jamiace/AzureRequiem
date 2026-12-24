@@ -19,11 +19,12 @@ static inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z
 static inline void sincos_(float t, float& s, float& c) { s = sinf(t); c = cosf(t); } static inline float radians(float d) { return d * 0.01745329252f; } template <class T> static inline bool any(T v) { return v[0] || v[1] || v[2]; }
 template <class F> static void par(int n, F f) { std::atomic<int> i{0}; std::vector<std::thread> t; for (int k = std::thread::hardware_concurrency(); k--;) t.emplace_back([&] { for (int j; (j = i++) < n;) f(j); }); for (auto& q : t) q.join(); }
 struct SamplerState {}; struct Texture2D { float4 SampleLevel(SamplerState, float2, float) const { return mk4(0, 0, 0, 0); } };
+static thread_local long ntex = 0;      // 貼圖取樣次數：比較兩版著色器的花費用
 struct Texture3D { std::vector<std::vector<unsigned char>> M; int nx, ny, nz, wrap; float off = 0;
 	float4 at(int l, float3 u) const { int X = std::max(nx >> l, 1), Y = std::max(ny >> l, 1), Z = std::max(nz >> l, 1); float x = u.x * X - .5f, y = u.y * Y - .5f, z = u.z * Z - .5f; int i = floorf(x), j = floorf(y), k = floorf(z); float a = x - i, b = y - j, c = z - k; float4 s = mk4(0, 0, 0, 0);
 		auto f = [&](int v, int n) { return wrap ? ((v % n) + n) % n : v < 0 ? 0 : v >= n ? n - 1 : v; }; int xi[2] = {f(i, X), f(i + 1, X)}, yi[2] = {f(j, Y), f(j + 1, Y)}, zi[2] = {f(k, Z), f(k + 1, Z)}; const unsigned char* d = M[l].data();
 		for (int n = 0; n < 8; n++) { const unsigned char* q = d + (((size_t)zi[n >> 2] * Y + yi[n >> 1 & 1]) * X + xi[n & 1]) * 4; s += mk4(q[0], q[1], q[2], q[3]) * ((n & 1 ? a : 1 - a) * (n >> 1 & 1 ? b : 1 - b) * (n >> 2 ? c : 1 - c)); } return s / 255.f; }
-	float4 SampleLevel(SamplerState, float3 u, float m) const { m = clamp(m - off, 0, (float)M.size() - 1); int l = (int)m; float t = m - l; float4 a = at(l, u); return t < .01f ? a : lerp(a, at(l + 1, u), t); }
+	float4 SampleLevel(SamplerState, float3 u, float m) const { ntex++; m = clamp(m - off, 0, (float)M.size() - 1); int l = (int)m; float t = m - l; float4 a = at(l, u); return t < .01f ? a : lerp(a, at(l + 1, u), t); }
 	void load(const char* fn, int x, int y, int z, int w) { nx = x; ny = y; nz = z; wrap = w; M.assign(1, std::vector<unsigned char>((size_t)x * y * z * 4)); FILE* f = fopen(fn, "rb"); if (!f || fread(M[0].data(), 1, M[0].size(), f) != M[0].size()) { printf("讀不到 %s\n", fn); exit(1); } fclose(f);
 		while (std::min(nx >> M.size(), std::min(ny >> M.size(), nz >> M.size())) >= 1 && M.size() < 7) { int l = M.size(), X = nx >> l, Y = ny >> l, Z = nz >> l, x0 = X * 2, y0 = Y * 2; std::vector<unsigned char> o((size_t)X * Y * Z * 4); auto& p = M[l - 1];
 			par(Z, [&](int k) { for (int j = 0; j < Y; j++) for (int i = 0; i < X; i++) for (int c = 0; c < 4; c++) { int s = 4; for (int n = 0; n < 8; n++) s += p[(((size_t)(2 * k + (n >> 2)) * y0 + 2 * j + (n >> 1 & 1)) * x0 + 2 * i + (n & 1)) * 4 + c]; o[(((size_t)k * Y + j) * X + i) * 4 + c] = s >> 3; } }); M.push_back(o); } } };
@@ -57,13 +58,14 @@ int main(int argc, char** v)
 	auto dir = [](float yaw, float el) { yaw = radians(yaw); el = radians(el); return mk3(sinf(yaw) * cosf(el), cosf(yaw) * cosf(el), sinf(el)); };      // 盒子座標
 	auto world = [](float3 q) { float s, c; sincos_(radians(AZR_STORM_YAW), s, c); return mk3(q.x * c + q.y * s, -q.x * s + q.y * c, q.z); };      // 盒子 → 東、北、上（只轉方向）
 	float3 cam = mk3(a[0], a[1], a[2]), F = dir(a[3], a[4]), R = normalize(mk3(F.y, -F.x, 0)), U = mk3(R.y * F.z - R.z * F.y, R.z * F.x - R.x * F.z, R.x * F.y - R.y * F.x), sq = dir(a[6], a[7]), sw = world(sq), sun = mk3(sw.y, sw.x, sw.z), sc = mk3(a[8], a[9], a[10]); float tf = tanf(radians(a[5] / 2));
-	P.SunGround = sc * sq.z; float3 cw = world(cam); cw.x += AZR_STORM_AT.x; cw.y += AZR_STORM_AT.y; float3 CamCm = mk3(cw.y, cw.x, cw.z) * 100.f; std::vector<float> out((size_t)W * H * 4); std::atomic<long> nm{0};
-	auto cd = [&](float3 q) { float e = AzrStorm_Tex(A, q, 0).x; if (e > 0) return mk3(e * .001f, .5f, 7);
+	P.SunGround = sc * sq.z; float3 cw = world(cam); cw.x += AZR_STORM_AT.x; cw.y += AZR_STORM_AT.y; float3 CamCm = mk3(cw.y, cw.x, cw.z) * 100.f; std::vector<float> out((size_t)W * H * 4); std::atomic<long> nm{0}, nt{0};
+	const int NS = getenv("AZR_NS") ? atoi(getenv("AZR_NS")) : 16;      // 往太陽看幾點：Unreal 日落 4、白天 2，數花費時用同樣的數
+	auto cd = [&](float3 q) { float4 st = AzrStorm_Tex(A, q, 0); float e = st.x; if (e > 0) return mk3(e * .001f, st.z, 7);
 #ifdef HAS_RAIN
 		float r = std::min(AzrStorm_Rain(q), 40.f); if (r > e) { e = r; if (r > 0) return mk3(r * .001f, .5f, 8); }
 #endif
 		return mk3(e, 0, 0); };
-	par(H, [&](int y) { for (int x = 0; x < W; x++)
+	par(H, [&](int y) { long n0 = ntex; for (int x = 0; x < W; x++)
 	{
 		float3 d = normalize(F + R * ((2 * (x + .5f) / W - 1) * tf * W / H) + U * ((1 - 2 * (y + .5f) / H) * tf)), w = world(d), du = mk3(w.y, w.x, w.z); float t0 = 0, t1 = 9e4f; if (d.z < 0) t1 = std::min(t1, -cam.z / d.z);
 		float lo[3] = {-24000, -12000, 0}, hi[3] = {24000, 12000, 13500}; for (int i = 0; i < 3; i++) { float e = fabsf(d[i]) < 1e-6f ? 1e-6f : d[i], p = (lo[i] - cam[i]) / e, q = (hi[i] - cam[i]) / e; t0 = std::max(t0, std::min(p, q)); t1 = std::min(t1, std::max(p, q)); }
@@ -72,12 +74,12 @@ int main(int argc, char** v)
 		{
 			float3 q = cam + d * t, c = cd(q); if (c.z < 6.5f) { t += std::max(24.f, std::min(-c.x * .8f, 500.f)); continue; }
 			float st = c.z > 7.5f ? 60.f : 24.f; AzrCloudUEOut o = AzrStorm_Media(P, A, du * (t * 100), CamCm, S, s, D, s, 0, sun, c, 0); nm++; if (o.Extinction <= 0) { t += st; continue; }
-			float od = 0; if (Tr > .02f) for (int i = 0; i < 16; i++) { float u0 = i / 16.f, u1 = (i + 1) / 16.f, m = (i + .5f) / 16; m = m * m * 9000; float3 q2 = q + sq * m, c2 = cd(q2); if (c2.z < 6.5f) continue; float3 r2 = world(q2 - cam); od += AzrStorm_Media(P, A, mk3(r2.y, r2.x, r2.z) * 100.f, CamCm, S, s, D, s, m, sun, c2, 0).Extinction * (u1 * u1 - u0 * u0) * 9000; }
+			float od = 0; if (Tr > .02f) for (int i = 0; i < NS; i++) { float u0 = i / (float)NS, u1 = (i + 1) / (float)NS, m = (i + .5f) / NS; m = m * m * 9000; float3 q2 = q + sq * m, c2 = cd(q2); if (c2.z < 6.5f) continue; float3 r2 = world(q2 - cam); od += AzrStorm_Media(P, A, mk3(r2.y, r2.x, r2.z) * 100.f, CamCm, S, s, D, s, m, sun, c2, 0).Extinction * (u1 * u1 - u0 * u0) * 9000; }
 			float ph = 0, C = 1, E = 1, G = 1; float3 al = mk3(clamp(o.AlbedoRGB.x, 0, 1), clamp(o.AlbedoRGB.y, 0, 1), clamp(o.AlbedoRGB.z, 0, 1)), ap = mk3(1, 1, 1), I = mk3(0, 0, 0);
 			for (int m = 0; m < 3; m++) { ph = lerp(hg(mu, .8f * G), hg(mu, -.2f * G), .4f); I += al * C * ph * expf(-od * E); C *= .6f; E *= .3f; G *= .5f; }
 			float ab = 1 - expf(-o.Extinction * st); L += (I * sc + o.Emissive / o.Extinction) * (Tr * ab); Tr *= 1 - ab; t += st;
 		}
 		float* p = &out[(y * W + x) * 4]; p[0] = L.x; p[1] = L.y; p[2] = L.z; p[3] = Tr;
-	} });
-	FILE* f = fopen(v[4], "wb"); fwrite(out.data(), 4, out.size(), f); fclose(f); printf("每個像素平均算 %.1f 次材質\n", nm.load() / float(W * H)); return 0;
+	}  nt += ntex - n0; });
+	FILE* f = fopen(v[4], "wb"); fwrite(out.data(), 4, out.size(), f); fclose(f); printf("每個像素平均算 %.1f 次材質、%.0f 次貼圖取樣（不含找雲面以外的雲）\n", nm.load() / float(W * H), nt.load() / float(W * H)); return 0;
 }
