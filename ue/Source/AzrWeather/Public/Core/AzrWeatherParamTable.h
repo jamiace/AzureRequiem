@@ -248,6 +248,7 @@
   X(CloudRealKitDayTone, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天連片雲：亮面奶油白、雲腹藍灰", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitDayVeil, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "白天連片雲：邊緣透光的碎絮", "倍", "【提案】0＝原樣") \
   X(CloudRealKitUBelly, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、散布積雲：雲底柔的垂團、薄處透光", "0～1", "【提案】0＝原樣；最多往下垂約 480 m") \
+  X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
   X(CloudRealKitUTuft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、小積雲改看第二張分布圖：大小懸殊的雲堆", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitMapB, CloudReal, Float, FW|FP, 0, 1, 0, 1, "連片雲用第二張分布圖", "0／1", "【提案】0＝原樣") \
