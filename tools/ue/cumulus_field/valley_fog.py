@@ -15,9 +15,9 @@ def terrain(seed=7):
     """一條往北彎的山谷，北邊 6～9 km 外一道 1,300 m 的稜線"""
     g = np.random.default_rng(seed); fx = np.fft.fftfreq(N)[:, None]; fy = np.fft.fftfreq(N)[None]; k = np.hypot(fx, fy); k[0, 0] = 1
     def nz(a, lo): x = np.fft.ifft2(np.fft.fft2(g.standard_normal((N, N))) * k ** -a * (k > lo)).real; return x / x.std()
-    y, x = np.mgrid[0:N, 0:N] * CELL / 1000 - 10; big = nz(1.9, 1 / 400); rid = -np.abs(nz(1.7, 1 / 130)) + .8
+    y, x = np.mgrid[0:N, 0:N] * CELL / 1000 - 10; big = nz(1.9, 1 / 400); rid = -np.abs(nz(2.3, 1 / 200)) + .8
     c = .9 * np.sin(y * .5); d = np.abs(x - c); h = 120 + 420 * np.clip(d / 4, 0, 1) ** 1.4 + 1050 * np.exp(-((y - 7.2 - .12 * x) / 2.0) ** 2) * (1 + .18 * big)
-    h += (55 * big + 95 * rid) * np.clip((h - 100) / 500, .1, 1.3); near = np.exp(-(((x + .2) / .9) ** 2 + ((y + 8.6) / .8) ** 2)); return np.maximum(h + 330 * near, 20).astype(np.float32)
+    h += (60 * big + 120 * rid) * np.clip((h - 100) / 500, .1, 1.3); near = np.exp(-(((x + .2) / .9) ** 2 + ((y + 8.6) / .8) ** 2)); return np.maximum(h + 330 * near, 20).astype(np.float32)
 
 
 @njit(fastmath=True)
@@ -35,12 +35,13 @@ def fog(Sh, h, x, y, z, P, t):
     g = hgt(h, x, y); e = top - z; ab = max(z - g, 0.)
     if ab <= 0: return 0.
     n = s3(Sh, wx / 620, wy / 620, z / 420 - t / 700, 1); m = s3(Sh, wx / 210, wy / 210, z / 160 - t / 260, 2)
-    body = ss(-8., 45., e - 38 * (n - .35) - 14 * m) * np.exp(-max(e, 0.) / P[2]) * (.55 + .45 * ss(0., 60., ab)) * (.75 + .5 * n)
+    pat = .12 + .88 * ss(.34, .62, s3(Sh, wx / 7800, wy / 7800, .55, 0) + .25 * (m - .5))      # 一片一片：有的地方濃、有的地方看得到谷底
+    body = pat * ss(-8., 45., e - 38 * (n - .35) - 14 * m) * np.exp(-max(e, 0.) / P[2]) * (.55 + .45 * ss(0., 60., ab)) * (.75 + .5 * n)
     # 飄起來的絲：貼著山坡才有，越高越往下風斜、越細
-    q = max(-e + 25., 0.); hug = np.exp(-ab / 110.); sx = wx - P[5] * q * 1.3; sy = wy - P[6] * q * 1.3
-    c = s3(Sh, sx / 1500, sy / 1500, .7 + t / 1500, 0); f = s3(Sh, sx / 430, sy / 430, (z - .45 * t) / 520, 1); r = s3(Sh, sx / 130, sy / 130, (z - .9 * t) / 190, 2)
-    k = q / (P[4] + 25.); wisp = ss(.50 + .30 * k, .74 + .22 * k, .62 * c + .42 * f + .16 * (1 - r)) * hug * (1 - k) * ss(0., 30., q)
-    return P[3] * (body + .8 * wisp)
+    q = max(-e + 25., 0.); hug = np.exp(-ab / 170.); sx = wx - P[5] * q * 1.3; sy = wy - P[6] * q * 1.3
+    c = s3(Sh, sx / 2600, sy / 2600, .7 + t / 1500, 0); f = s3(Sh, sx / 900, sy / 900, (z - .45 * t) / 900, 1); r = s3(Sh, sx / 260, sy / 260, (z - .9 * t) / 300, 2)
+    k = q / (P[4] + 25.); wisp = ss(.0, .10, c + .55 * (f - .5) + .18 * (r - .5) - (.50 + .22 * k)) * hug * ss(0., 30., q)      # 一團團貼著山坡往上爬，越高越少
+    return P[3] * (body + 2.6 * (.3 + .7 * pat) * wisp)
 
 
 @njit(parallel=True, fastmath=True)
@@ -66,11 +67,11 @@ def draw(Sh, h, P, t, cam, F, Ri, Up, w, hh, f, S, out):
                 x = cam[0] + dx * hit; y = cam[1] + dy * hit; nx = (hgt(h, x - 30, y) - hgt(h, x + 30, y)) / 60; ny = (hgt(h, x, y - 30) - hgt(h, x, y + 30)) / 60; out[j, i, 4] = max((nx * S[0] + ny * S[1] + S[2]) / np.sqrt(1 + nx * nx + ny * ny), 0.)
 
 
-LOOK = dict(night=dict(sun=(150, 45), key=(.30, .31, .29), amb=(.070, .080, .082), land=(.05, .06, .055), sky=[(.115, .125, .12), (.055, .075, .105), (.07, .085, .10)], air=(.075, .085, .09), D=30000.),
+LOOK = dict(night=dict(sun=(150, 45), key=(.30, .31, .29), amb=(.050, .060, .062), land=(.035, .042, .038), sky=[(.115, .125, .12), (.055, .075, .105), (.07, .085, .10)], air=(.075, .085, .09), D=30000.),
             dawn=dict(sun=(75, 9), key=(1.5, .95, .62), amb=(.24, .30, .42), land=(.10, .13, .08), sky=[(.85, .62, .48), (.42, .52, .70), (.16, .28, .52)], air=(.42, .47, .58), D=16000.))
 
 
-def render(t=0., look='night', size=(480, 270), P=(520., 45., 150., .006, 170., .9, .43, 3.), cam=(-200., -8600., 640.), yaw=4., pitch=-1., vfov=40., h=None, Sh=None):
+def render(t=0., look='night', size=(480, 270), P=(610., 75., 60., .0022, 300., .9, .43, 3.), cam=(-200., -8600., 640.), yaw=4., pitch=1.5, vfov=36., h=None, Sh=None):
     h = terrain() if h is None else h; Sh = H.textures() if Sh is None else Sh; K = LOOK[look]; w, hh = size; r = np.radians; ya, pi = r(yaw), r(pitch)
     F = np.array([np.sin(ya) * np.cos(pi), np.cos(ya) * np.cos(pi), np.sin(pi)]); Ri = np.array([np.cos(ya), -np.sin(ya), 0.]); Up = np.cross(Ri, F); f = hh / 2 / np.tan(r(vfov / 2)); az, el = r(K['sun'][0]), r(K['sun'][1]); S = np.array([np.sin(az) * np.cos(el), np.cos(az) * np.cos(el), np.sin(el)])
     o = np.zeros((hh, w, 5), np.float32); draw(Sh, h, np.array(P, float), float(t), np.array(cam, float), F, Ri, Up, w, hh, f, S, o); C = lambda k: np.array(K[k])

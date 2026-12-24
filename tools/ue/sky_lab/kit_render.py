@@ -137,7 +137,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
         t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
     gd = 2. ** (c["PostProcess"]["FixedEV100"] - 14.5)      # 雲的倍率是在 14.5 對出來的，曝光換了要一起換
-    s = Sky(c, fast=True); h = w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
+    s = Sky(c, fast=True); h = shot.get("h") or w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
