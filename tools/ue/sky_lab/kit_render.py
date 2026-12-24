@@ -25,7 +25,8 @@ def textures(R=None):
     """R、B 換成現在 ROG 用的那兩張；A、G 是 make_sky_kit 的"""
     os.makedirs(CACHE, exist_ok=True)
     if os.path.exists(CACHE + "/m.npy"): return
-    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); K[..., 2] = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png").getchannel(0), "f4") / 255.
+    K = np.load("/tmp/kit/kit.npy").astype("f4"); K[..., 0] = np.load(R or OUTD + "/連片層積雲/現用R_4096.npy"); q = np.asarray(Image.open(OUTD + "/高空雲一組/T_AzrHigh.png"), "f4").reshape(2048, 2, 2048, 2, 4).mean((1, 3)) / 255.
+    K[..., 2] = np.block([[q[..., 0], q[..., 1]], [q[..., 2], q[..., 3]]])      # 四格：羽毛、薄幕／鉤卷雲、濃片。鉤卷雲的新圖只在 ROG，這裡用舊的細波紋代替
     o = []
     while True:
         o.append(np.round(np.clip(K, 0, 1) * 65535).astype("u2").reshape(-1, 4))
