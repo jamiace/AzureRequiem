@@ -151,7 +151,7 @@ inline const SkyEntry* WeatherSky(int type) {
   // 霧：低灰雲、又濃又低的水氣，天和海一起淡進灰白（不用 UE 的高度霧）；傍晚的水氣在 GreyDusk() 收淡
   static const SkyEntry fog = make(9006, "fog", "霧：低灰雲、灰白空氣", {
     K(ABaseM, 600), K(AThickM, 700), K(Shade, 1.6), K(ARag, 0.3), K(UpDet, 0), K(Wide, 1), K(Gray, 1), K(Rain, 0.5),
-    V(SkyRealMie, 0.3), V(SkyMieHeight, 0.4), V(SkyRealAerial, 3), V(SkyDuskMieMin, 0),
+    V(SkyRealMie, 0.15), V(SkyMieHeight, 0.4), V(SkyRealAerial, 0.8), V(SkyDuskMieMin, 0), V(SunDiskBrightness, 0),      // 原本 0.3、3：實拍島整個不見。雲蓋滿又有霧，看不到太陽圓盤
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.5), V(PostContrast, 1.05), V(PostSaturation, 0.6), V(PostRainDuskEV, 0.4)});
   switch (static_cast<EWeather>(type)) {
     case EWeather::Cloudy: return &cloudy;
