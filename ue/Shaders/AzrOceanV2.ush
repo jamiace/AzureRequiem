@@ -541,7 +541,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	if (d24 > 0.0)      //sea24
 	{      //sea24
 		float3 up24 = AzrV2_SkyAt(float3(0.0, 0.0, 1.0), 1.0), lo24 = AzrV2_SkyAt(normalize(float3(-V.x, -V.y, 0.10 * max(length(V.xy), 1e-3))), 0.6);      //sea24
-		ov24 = 1.0 - smoothstep(0.30, 0.62, 1.0 - up24.x / max(up24.z, 1e-6));      // 頭頂的天有多灰（藍天＝0、滿天雲＝1）      //sea24
+		ov24 = 1.0 - smoothstep(0.45, 0.72, 1.0 - up24.x / max(up24.z, 1e-6));      // 頭頂的天有多灰（藍天＝0、滿天雲＝1）      //sea24
 		float hz24 = 1.0 - smoothstep(0.12, 0.45, 1.0 - lo24.x / max(lo24.z, 1e-6));      // 低空的天有多白      //sea24
 		O.Scat = lerp(O.Scat, O.Abs * lerp(float3(0.014, 0.075, 0.105), float3(0.028, 0.062, 0.050), ov24) * lift, d24 * max(0.85 * ov24, 0.50 * hz24));      // 陰天灰綠、霧白時淡一點的藍綠      //sea24
 	}      //sea24
@@ -592,7 +592,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float gd24 = (1.0 - hiCam) * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * smoothstep(-12.0, -7.0, SunDir.w) * (1.0 - O.Foam);      //sea24
 		float up24 = smoothstep(-6.0, -1.0, SunDir.w), hf24 = exp(-tanC / 0.018), gw24 = AZR_SEA22_GLOW * gd24 * max(exp(-tanC / lerp(0.035, 0.075, up24)) * lerp(lerp(0.25, 0.45, up24), 1.0, exp(-az22 * az22 / lerp(0.10, 0.45, up24))), hf24 * min(AZR_SEA22_KITHAZE * 4.0, 1.0));      // 日出前：亮帶窄、往兩側往近處很快暗下來      //sea24
 		float gr24 = AZR_SEA22_GLOW > 0.0 ? AzrV2_Ripple(P, max(fx, fy), T, tanC) : 0.0;      //sea24
-		float3 gs24 = float3(0.0, 0.0, 0.0); float cap24 = 1e9;      //sea24
+		float3 gs24 = float3(0.0, 0.0, 0.0), is24 = float3(0.0, 0.0, 0.0); float cap24 = 1e9;      //sea24
 		if (AZR_SEA22_GLOW > 0.0)      //sea24
 		{      //sea24
 			gs24 = AzrV2_SkyBand(-vh, clamp(0.030 + 0.90 * tanC + 0.04 * gr24, 0.025, 0.50), 0.09) * (0.88 * (1.0 + 0.35 * gr24));      //sea24
@@ -607,9 +607,11 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			if (AZR_SEA22_RICH > 0.0)      //sea24
 			{      //sea24
 				// 遠海的顏色濃一點（空氣會再疊一層藍，抵掉它）；越靠近太陽越亮，兩側收暗      //sea24
-				float ri24 = lerp(1.0, lerp(0.80, 1.08, exp(-az22 * az22 / 0.45)), AZR_SEA22_RICH), rl24 = dot(gs24, float3(0.2126, 0.7152, 0.0722));      //sea24
-				gs24 = max(lerp(float3(rl24, rl24, rl24), gs24, 1.0 + 0.35 * AZR_SEA22_RICH), 0.0) * ri24; cap24 *= ri24;      //sea24
+				float lo33 = 1.0 - smoothstep(2.5, 6.0, SunDir.w);      // 太陽高一點、天已經是白金色時不再加濃，免得變螢光黃      //sea24
+				float ri24 = lerp(1.0, lerp(0.80, lerp(0.86, 1.08, lo33), exp(-az22 * az22 / 0.45)), AZR_SEA22_RICH), rl24 = dot(gs24, float3(0.2126, 0.7152, 0.0722));      //sea24
+				gs24 = max(lerp(float3(rl24, rl24, rl24), gs24, 1.0 + 0.35 * AZR_SEA22_RICH * lo33), 0.0) * ri24; cap24 *= ri24;      //sea24
 			}      //sea24
+			is24 = hz24 * (0.05 * AZR_SEA22_SHORE * gd24);      // 山的剪影被空氣染上的暗暖色      //sea24
 			cap24 = gd24 > 1e-6 ? cap24 : 1e9;      //sea24
 			AzrV2_gGlow = AZR_SEA22_GLOW * lerp(gd24, max(gd24, (1.0 - hiCam) * (1.0 - smoothstep(10.0, 18.0, SunDir.w)) * smoothstep(-12.0, -7.0, SunDir.w)), AZR_SEA22_SHORE);      //sea24
 		}      //sea24
@@ -621,6 +623,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			AzrV2_IslandReflect(ST, SS, P, r22, Box, normalize(float3(SunDir.x, SunDir.y, SunDir.z)), float3(0, 0, 0), float3(0, 0, 0), AzrV2_ReflWidth(O.Rough, dcam), 0.5, i22, z22);      //sea22
 			i22 *= AZR_SEA22_ISLE;      //sea22
 		}      //sea22
+		O.Sss += is24 * (i22 * f22); O.Scat *= 1.0 - 0.6 * AZR_SEA22_SHORE * gd24 * i22 * f22;      // 島腳映的是暗的山，不是水裡的藍      //sea24
 		float g22 = AZR_SEA22_FRAG * s22 * lerp(0.75 * p22, 0.45, side22);      //sea22
 		float n8 = AZR_SEA22_NEAR * s22 * (1.0 - smoothstep(700.0, 3000.0, dcam)) * lerp(0.35, 1.0, smoothstep(-0.03, 0.10, -dot(A.s, vh))) * (1.0 - 0.8 * exp(-az22 * az22 / 0.012));      // 近景：離太陽那一道越遠、浪面越朝鏡頭，越藍綠      //sea22
 		float lum22 = dot(sk22, float3(0.2126, 0.7152, 0.0722));      //sea22
