@@ -123,6 +123,12 @@ private:
 	void UpdateNightDome();
 	/** 遠景圖（CloudRealKitPano，ue/Shaders/AzrFarPano.ush）：約 12 km 以外的雲沿方位、仰角算成一圈圖，每格只算一小條，貼在夜空球上 */
 	void UpdateFarPano();
+	/** 高空薄雲（CloudRealKitCSheet，ue/Shaders/AzrThin.ush）這一格怎麼畫：ThinAmt＝畫在天空球上的量（0＝不畫）、bThinAll＝鏡頭離兩層都夠遠，體積雲完全不算薄雲 */
+	void UpdateThinSheet();
+	double ThinAmt = 0.0;
+	bool bThinAll = false;
+	/** 給體積雲用的參數：薄雲已經整份畫在天空球上時，薄雲的量是 0（層頂才會收低、不再往上找） */
+	azrw::Params VolumeParams() const;
 	void ResetFarPano();
 	struct FAzrFarRound
 	{

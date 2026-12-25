@@ -23,7 +23,7 @@ BODY='''
 def shader(ush):
     import tempfile
     d=tempfile.mkdtemp()
-    for f,p in (("AzrSkyKit.ush",ush),("AzrCloud.ush",R.ROOT+"/ue/Shaders/AzrCloud.ush"),("AzrValleyFog.ush",R.ROOT+"/ue/Shaders/AzrValleyFog.ush"),("AzrFarPano.ush",R.ROOT+"/ue/Shaders/AzrFarPano.ush")):
+    for f,p in (("AzrSkyKit.ush",ush),("AzrCloud.ush",R.ROOT+"/ue/Shaders/AzrCloud.ush"),("AzrValleyFog.ush",R.ROOT+"/ue/Shaders/AzrValleyFog.ush"),("AzrFarPano.ush",R.ROOT+"/ue/Shaders/AzrFarPano.ush"),("AzrThin.ush",R.ROOT+"/ue/Shaders/AzrThin.ush")):
         s=open(p,encoding='utf-8').read().replace("/Project/AzrWeather/",""); open(d+'/'+f,'w',encoding='utf-8').write(s.replace("Texture2D ","FT2 ").replace("Texture3D ","FT3 ") if "Kit" in f or "Fog" in f or "Far" in f else s)
     u=open(d+'/AzrSkyKit.ush',encoding='utf-8').read()
     names=[n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};",re.sub(r"//.*","",u),re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float","").split(",") if n.strip()]
