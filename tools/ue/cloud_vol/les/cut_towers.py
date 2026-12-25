@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from scipy.ndimage import label, find_objects, distance_transform_edt as edt, binary_dilation, gaussian_filter
 from PIL import Image
 
-DX, DZ, PAD = 42.53, 32.0, 7
+DX, DZ, PAD = 42.53, 32.0, 10
 
 
 def cut(f):
@@ -26,11 +26,17 @@ def cut(f):
         foot = q[2:9].any(0).sum() / area; fill = q.sum() / (area * (hi + 1))      # 底有沒有站穩、是不是實心
         R0 = np.sqrt(q.any(0).sum() / np.pi) * DX; ar = q.sum((1, 2)); m = max(int((hi + 1) * .45), 3); over = ar[m:].max() / max(ar[:m].max(), 1)      # 上半比下半寬＝像屋簷、像香菇，不收
         if over > (1.1 if R0 < 600 else .9): continue
-        if lo > 5 or H < 550 or not 230 < R < 1300 or foot < .45 or fill < (.30 if R < 600 else .38) or H / R > 3.6: continue
+        if lo > 5 or H < 550 or not 230 < R < 1300 or foot < .45 or fill < (.30 if R < 600 else .38) or H / R > 2.7: continue
         h = hi + 6; b = b[:h] if h <= len(b) else np.pad(b, ((0, h - len(b)), (0, 0), (0, 0)), constant_values=-3)
         gz, gy, gx = np.gradient(b, DZ, DX, DX); near = b / np.maximum(np.sqrt(gz ** 2 + gy ** 2 + gx ** 2), 2e-3); pad = np.pad(b > 0, ((4, 0), (0, 0), (0, 0)), mode="edge"); far = (edt(pad, (DZ, DX, DX)) - edt(~pad, (DZ, DX, DX)))[4:]
         s_ = np.where(np.abs(far) < 60, np.clip(near, far - 40, far + 40), far)
-        for k in range(len(s_) - 2, -1, -1): s_[k] = np.maximum(s_[k], s_[k + 1] - 15)      # 往外伸的部分由下面漸縮的雲撐住，不留屋簷、香菇、拱洞
+        for k in range(len(s_) - 2, -1, -1): s_[k] = np.maximum(s_[k], s_[k + 1] - 15)      # 往外伸的部分由下面漸縮的雲撐住，不留屋簷、香菇、拱洞（硬要一層比一層寬會變石頭錐，盲評輸）
+        # 細黑縫補起來（先脹 70 m 再縮回），塔根加寬、往上漸收
+        P = 5; w = np.pad(s_, ((0, P), (P, P), (P, P)), constant_values=-200) > -70; w = np.pad(w, ((4, 0), (0, 0), (0, 0)), mode="edge"); s_ = np.maximum(s_, (edt(w, (DZ, DX, DX)) - 70)[4:4 + len(s_), P:-P, P:-P] * (edt(w, (DZ, DX, DX)) > 0)[4:4 + len(s_), P:-P, P:-P] + np.where(w[4:4 + len(s_), P:-P, P:-P], 0, -200))
+        t = np.arange(len(s_)) * DZ / H; s_ = s_ + (.34 * R * np.clip(1 - t / .55, 0, 1) ** 1.3)[:, None, None]; ar = (s_ > 0).sum((1, 2)); n4 = max(int(.25 * (hi + 1)), 1)
+        if ar[2 * n4:].max() > .72 * ar[n4] or ar[3 * n4:].max() > .55 * ar[n4]: continue      # 頭大身小的不收
+        a = np.sqrt(ar[ar > 0] / ar.max()); h = len(a)
+        if max((a[k:].max() / a[k] for k in range(h // 4, h - 2)), default=1) >= 1.025 or a[int(h * .75)] >= .56: continue      # 往上又變粗＝頂著一顆球
         out.append((R, H, foot * fill * min(H / R, 1.6), np.clip(np.round(s_ / 4), -127, 127).astype("i1")))
     return out
 

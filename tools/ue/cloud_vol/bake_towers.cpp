@@ -78,7 +78,7 @@ static void place()
 			int X = (int)floorf(x / L * M), Y = (int)floorf(y / L * M), w = (int)(R * 1.35f / (L / M)) + 0; for (int j = -w; j <= w; j++) for (int k = -w; k <= w; k++) if (j * j + k * k <= w * w) { uint8_t &o = cov[(size_t)((Y + j) & (M - 1)) * M + ((X + k) & (M - 1))]; if (!o) o = 1, full++; }
 			}
 			// 大的雲堆整堆換成模擬的塔；原本的泡泡只留貼著雲底的一圈，讓塔根和旁邊的雲、薄層連在一起
-			if (!LB.empty() && Rs > LESR && hmax > LESH) { float x = c.x * L + sx * ca - sy * sa, y = c.y * L + sx * sa + sy * ca, zb = baseZ(F2(x / L, y / L)); if (pickLes(x, y, zb, Rs * 1.05f, min(hmax, 1450), it * 64 + k)) B.erase(std::remove_if(B.begin() + b0, B.end(), [&](const Ball &b) { return b.z + .6f * b.r > zb + .28f * hmax; }), B.end()); }
+			if (!LB.empty() && Rs > LESR && hmax > LESH) { float x = c.x * L + sx * ca - sy * sa, y = c.y * L + sx * sa + sy * ca, zb = baseZ(F2(x / L, y / L)); if (pickLes(x, y, zb, Rs * 1.05f, min(hmax, 1450), it * 64 + k)) B.erase(std::remove_if(B.begin() + b0, B.end(), [&](const Ball &b) { return b.z + .6f * b.r > zb + .45f * hmax; }), B.end()); }
 		}
 		// 群邊緣剝落的碎雲：小、淡、大小差很多
 		int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); bool alone = field(F2(x / L, y / L)) < .48f;      // 底下沒有薄層托著＝孤零零的
