@@ -157,8 +157,8 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 	};
 
 	const TSharedRef<SWrapBox> Weather = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(12, 12));
-	for (int32 I = 0; I < azrm::kWeatherCount; I++)
-		Weather->AddSlot() [ Chip(UTF8_TO_TCHAR(azrm::kWeathers[I].label), [this, I]() { const AAzrMobileGameMode* G = Alive(); return G && G->WeatherIndex == I; }, [this, I]() { if (AAzrMobileGameMode* G = Alive()) G->SetWeather(I); }, 76) ];
+	for (int32 I = 0; I < (Alive() ? Alive()->WeatherCount() : 0); I++)
+		Weather->AddSlot() [ Chip(*Alive()->WeatherLabel(I), [this, I]() { const AAzrMobileGameMode* G = Alive(); return G && G->WeatherIndex == I; }, [this, I]() { if (AAzrMobileGameMode* G = Alive()) G->SetWeather(I); }, 76) ];
 
 	// 快捷時刻：3 月 20 日台北，日出約 06:01、日落約 18:09【提案】。橫的接在滑桿右邊，直的自己一排
 	auto Quick = [this, Hour](bool bNarrowOne)
@@ -173,7 +173,7 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 		return SNew(SButton).ButtonStyle(&Clear).ContentPadding(FMargin(0)).IsFocusable(false).OnClicked_Lambda([Do]() { Do(); return FReply::Handled(); })
 			[ SNew(SBorder).BorderImage(&Panel).Padding(FMargin(26, 18)) [ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Ink).Text_Lambda([Label]() { return Label(); }) ] ];
 	};
-	const TSharedRef<SWidget> Quality = Small([this]() { static const TCHAR* N[] = {TEXT("畫質 低"), TEXT("畫質 中"), TEXT("畫質 高")}; const AAzrMobileGameMode* G = Alive(); return FText::FromString(N[G ? int32(G->Quality) : 1]); },
+	const TSharedRef<SWidget> Quality = Small([this]() { const AAzrMobileGameMode* G = Alive(); return G ? FText::FromString(G->QualityLabel()) : FText::GetEmpty(); },
 		[this]() { if (AAzrMobileGameMode* G = Alive()) G->SetQuality(EAzrMobileQuality((int32(G->Quality) + 1) % int32(EAzrMobileQuality::Count))); });
 	Quality->SetVisibility(TAttribute<EVisibility>::CreateLambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::Visible; }));
 

@@ -24,8 +24,8 @@ def main():
     global API
     a = [x for x in sys.argv[1:] if x != "--go"]; go = "--go" in sys.argv; src, apk, ver = a
     man = json.load(open(os.path.join(src, "manifest.json"), encoding="utf-8")); man["version"] = ver; todo = []; last = []
-    for f in man["files"]:
-        b = open(os.path.join(src, f["url"]), "rb").read(); assert len(b) == f["bytes"] and sha(b) == f["sha256"], f["name"] + " 和清單不合"
+    for f in (p for q in man["files"] for p in q.get("parts") or [q]):
+        b = open(os.path.join(src, f["url"]), "rb").read(); assert len(b) == f["bytes"] and sha(b) == f["sha256"], f["url"] + " 和清單不合"
         todo.append(("assets/" + f["url"], b, "application/octet-stream", "public, max-age=31536000, immutable"))
     if apk != "-":
         b = open(apk, "rb").read(); name = "AzureRequiem-%s-%s.apk" % (ver, sha(b)[:8]); assert b[:2] == b"PK", "不是 APK"

@@ -3,6 +3,7 @@
 
 #include "AzrMobileLoader.h"
 #include "SAzrMobileHud.h"
+#include "AzrWeatherDirector.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameViewportClient.h"
@@ -11,6 +12,7 @@
 #include "Engine/VolumeTexture.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Ground/AzrIslandActor.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -19,8 +21,12 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "PipelineStateCache.h"
+#include "RHI.h"
+#include "RHIGlobals.h"
 #include "ShaderPipelineCache.h"
 #include "TextureResource.h"
 
@@ -36,6 +42,8 @@ namespace
 	constexpr double WeatherBlendSec = 4.0;                       // 換天氣花幾秒【提案】
 	constexpr double TimeFlowHoursPerSec = 2.0 / 60.0;            // 時間流動：1 秒＝2 分鐘【提案】
 	constexpr double LookRadPerUnit = 0.0030;                     // 拖一個介面單位轉多少【提案】
+	constexpr double FullWeatherBlendSec = 8.0;                   // 電腦版畫面換天氣花幾秒（電腦上預設 120 秒，手機上等太久）【提案】
+	constexpr int32 PakOrder = 100;
 	constexpr int32 WarmFrames = 24;                              // 讀取畫面後面先畫幾格：朝天空、海面、島各看一輪
 
 	TAutoConsoleVariable<float> CVarOut(TEXT("azr.MobileOutScale"), 1.0f, TEXT("手機版：輸出亮度倍率（抵銷引擎曝光的常數，正常＝1）"));
@@ -71,6 +79,10 @@ AAzrMobilePawn::AAzrMobilePawn()
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	RootComponent = Camera;
 	Camera->bConstrainAspectRatio = false;
+}
+
+void AAzrMobilePawn::UseMaterialColours()
+{
 	// 顏色在材質裡就調好了：關掉引擎的自動曝光、電影曲線、泛光，畫面照材質給的值
 	FPostProcessSettings& P = Camera->PostProcessSettings;
 	P.bOverride_AutoExposureMethod = true; P.AutoExposureMethod = AEM_Manual;
@@ -93,9 +105,25 @@ AAzrMobileGameMode::AAzrMobileGameMode()
 	Drone.x = -14000; Drone.y = -6000; Drone.z = 1500 * 0.3048; Drone.step = 2;
 }
 
+void AAzrMobileGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("AzrMobileSimple"))) bDesktopLook = false;
+	bFull = bDesktopLook && UGameplayStatics::HasOption(Options, TEXT("AzrFull"));
+	Super::InitGame(MapName, Options, ErrorMessage);
+}
+
 void AAzrMobileGameMode::StartPlay()
 {
+	// 和電腦版的遊戲模式同樣的順序：導演先在，其他東西開始時才找得到
+	if (bFull) Director = AAzrWeatherDirector::FindOrSpawn(GetWorld());
 	Super::StartPlay();
+	if (bFull && Director)
+	{
+		Director->InitSkyVariation(false);
+		Director->SetParam(azrw::P::WeatherSkyAuto, 1);      // 照時刻換成導演看過的白天、日落天空【提案：電腦版預設還是關】
+		Director->SetParam(azrw::P::WeatherTransitionSec, FullWeatherBlendSec);
+		Director->SetParam(azrw::P::TimeRate, 0);      // 時間由介面的滑桿決定
+	}
 	FPlatformApplicationMisc::ControlScreensaver(FPlatformApplicationMisc::EScreenSaverAction::Disable);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
@@ -103,12 +131,26 @@ void AAzrMobileGameMode::StartPlay()
 		PC->bShowMouseCursor = true;
 		PC->SetInputMode(FInputModeUIOnly());
 	}
+	if (!bDesktopLook) if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) if (AAzrMobilePawn* P = Cast<AAzrMobilePawn>(PC->GetPawn())) P->UseMaterialColours();
+	if (bDesktopLook)
+	{
+		WeatherIndex = int32(azrw::EWeather::Clear); Quality = EAzrMobileQuality::High;
+		// 引擎的 Android 設定檔會把各項品質降到「高」以下；這裡調回和電腦版一樣的「最高」（3）
+		for (const TCHAR* G : {TEXT("sg.ViewDistanceQuality"), TEXT("sg.AntiAliasingQuality"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality"), TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"), TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality")}) SetCVar(G, 3.f);
+	}
 	SAssignNew(Hud, SAzrMobileHud).Game(this);
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
 	LoadState();
 	SetQuality(Quality);
 	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &AAzrMobileGameMode::SaveState);
 	FParse::Value(FCommandLine::Get(), TEXT("AzrMobileUrl="), AssetBaseUrl);
+	if (bFull)
+	{
+		UpdateDirector(true);
+		PsoTotal = PsoLeft(); FShaderPipelineCache::SetBatchMode(FShaderPipelineCache::BatchMode::Fast);
+		Phase = EAzrMobilePhase::Shaders; PhaseFrame = 0; PhaseSec = 0;
+		return;
+	}
 	Loader = MakeShared<FAzrMobileLoader>();
 	Retry();
 }
@@ -125,9 +167,60 @@ void AAzrMobileGameMode::EndPlay(const EEndPlayReason::Type Reason)
 
 void AAzrMobileGameMode::Retry()
 {
+	if (!Loader) return;
 	FString Local; FParse::Value(FCommandLine::Get(), TEXT("AzrMobileLocal="), Local);
 	BuildError.Reset(); Phase = EAzrMobilePhase::Download; PhaseFrame = 0; PhaseSec = 0;
 	Loader->Start(AssetBaseUrl, Local);
+}
+
+bool AAzrMobileGameMode::DesktopRendererOn(FString& Why) const
+{
+	if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) return true;
+	Why = FString::Printf(TEXT("電腦版的畫面系統沒有在這支手機上開起來，所以先停在這裡（沒有改用簡化的畫面）。\n請把這幾行截圖給我：\n%s\n%s\n%s"), *GRHIAdapterName, *GRHIAdapterUserDriverVersion, *LexToString(GMaxRHIShaderPlatform));
+	return false;
+}
+
+void AAzrMobileGameMode::EnterFlyMap()
+{
+	auto Stop = [this](const FString& Why) { BuildError = Why; Phase = EAzrMobilePhase::Failed; UE_LOG(LogAzrMobile, Error, TEXT("%s"), *Why); };
+	FString Why; if (!DesktopRendererOn(Why)) { Stop(Why); return; }
+	static TSet<FString> Mounted;      // 換地圖不會卸載；再試一次時不要重複掛
+	for (const FString& P : Loader->Paks())
+	{
+		if (Mounted.Contains(P)) continue;
+		if (!FCoreDelegates::MountPak.IsBound() || !FCoreDelegates::MountPak.Execute(P, PakOrder)) { Stop(TEXT("下載的內容打不開：") + FPaths::GetCleanFilename(P)); return; }
+		Mounted.Add(P);
+	}
+	if (!FPackageName::DoesPackageExist(FlyMap)) { Stop(TEXT("下載的內容裡沒有飛行的地圖，請重新安裝最新版。")); return; }
+	auto Set = [this](const TCHAR* Var, const char* File) { const FString P = Loader->PathOf(File); if (!P.IsEmpty()) if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Var)) C->Set(*P, ECVF_SetByGameSetting); };
+	Set(TEXT("azr.IslandFile"), "islands.bin"); Set(TEXT("azr.RockHeightFile"), "rock_height.bin");
+	UGameplayStatics::OpenLevel(this, FName(*FlyMap), true, FString::Printf(TEXT("game=%s?AzrFull"), *GetClass()->GetPathName()));
+}
+
+void AAzrMobileGameMode::UpdateDirector(bool bForce)
+{
+	if (!Director) return;
+	if (bForce || SentHour != HourNow) { Director->SetParam(azrw::P::TimeHour, HourNow); SentHour = HourNow; }
+	if (bForce || SentWeather != WeatherIndex) { Director->SetWeatherType(WeatherIndex, bForce); SentWeather = WeatherIndex; }
+}
+
+double AAzrMobileGameMode::FloorBelow() const
+{
+	if (Island) return FMath::Max(0.0, double(Island->GroundHeightAt(FVector(Drone.x, Drone.y, 0) * 100.0)) / 100.0);
+	if (!bFull) return 0.0;
+	// 和電腦版空拍機同樣的做法：往下打一條線，沒打到就是海面
+	const FVector P(Drone.x * 100.0, Drone.y * 100.0, Drone.z * 100.0 + 100.0); FHitResult Hit;
+	return GetWorld()->LineTraceSingleByChannel(Hit, P, P - FVector(0, 0, 500000.0), ECC_WorldStatic) ? FMath::Max(0.0, Hit.ImpactPoint.Z / 100.0) : 0.0;
+}
+
+int32 AAzrMobileGameMode::WeatherCount() const { return bDesktopLook ? int32(azrw::EWeather::Count) : azrm::kWeatherCount; }
+FString AAzrMobileGameMode::WeatherLabel(int32 I) const { return UTF8_TO_TCHAR(bDesktopLook ? azrw::WeatherLabel(I) : azrm::kWeathers[I].label); }
+
+FString AAzrMobileGameMode::QualityLabel() const
+{
+	if (!bDesktopLook) { static const TCHAR* N[] = {TEXT("畫質 低"), TEXT("畫質 中"), TEXT("畫質 高")}; return N[int32(Quality)]; }
+	// 電腦版畫面：雲、光、海的算法不變，只有解析度給人自己選，預設就是 100%，不會自動往下調
+	static const TCHAR* N[] = {TEXT("解析度 50%"), TEXT("解析度 75%"), TEXT("解析度 100%")}; return N[int32(Quality)];
 }
 
 bool AAzrMobileGameMode::BuildScene()
@@ -226,7 +319,9 @@ void AAzrMobileGameMode::Tick(float DeltaSeconds)
 		else if (Loader->State == FAzrMobileLoader::EState::Failed) Go(EAzrMobilePhase::Failed);
 		return;
 	case EAzrMobilePhase::Build:
-		if (PhaseFrame < 3) return;      // 先讓「正在建立島嶼與天空」畫出來，下一步會停一下
+		if (PhaseFrame < 3) return;
+		if (bDesktopLook) { EnterFlyMap(); return; }
+		// 先讓「正在建立島嶼與天空」畫出來，下一步會停一下
 		if (!BuildScene()) { Go(EAzrMobilePhase::Failed); return; }
 		PsoTotal = PsoLeft();
 		FShaderPipelineCache::SetBatchMode(FShaderPipelineCache::BatchMode::Fast);
@@ -236,7 +331,7 @@ void AAzrMobileGameMode::Tick(float DeltaSeconds)
 	{
 		// 讀取畫面蓋在上面，後面真的把每種材質先畫幾格（天空、海、島都進畫面），驅動程式的編譯在這裡做完
 		PsoTotal = FMath::Max(PsoTotal, PsoLeft());
-		UpdateSky(Dt);
+		if (bFull) UpdateDirector(false); else UpdateSky(Dt);
 		const double A = Drone.heading + (PhaseFrame % 4) * UE_DOUBLE_HALF_PI;
 		ApplyCamera(FVector(Drone.x, Drone.y, Drone.z) * 100.0, FRotator(PhaseFrame % 3 == 0 ? 25.0 : PhaseFrame % 3 == 1 ? -5.0 : -35.0, FMath::RadiansToDegrees(A), 0));
 		if (PsoLeft() == 0 && PhaseFrame >= WarmFrames) { FShaderPipelineCache::SetBatchMode(FShaderPipelineCache::BatchMode::Background); StartFlying(); }
@@ -251,10 +346,10 @@ void AAzrMobileGameMode::Tick(float DeltaSeconds)
 	const double K = LookRadPerUnit / 0.0023;      // DroneStep 裡每單位 0.0023 弧度
 	// 手指往哪拖，鏡頭就往哪轉（一般手機遊戲的習慣）【提案】
 	In.mouseDX = LookDX * K; In.mouseDY = LookDY * K; LookDX = LookDY = 0;
-	const double Floor = Island ? FMath::Max(0.0, double(Island->GroundHeightAt(FVector(Drone.x, Drone.y, 0) * 100.0)) / 100.0) : 0.0;
-	azrw::DroneStep(Drone, In, Dt, Floor);
+	azrw::DroneStep(Drone, In, Dt, FloorBelow());
 	ApplyCamera(FVector(Drone.x, Drone.y, Drone.z) * 100.0, FRotator(FMath::RadiansToDegrees(Drone.pitch), FMath::RadiansToDegrees(Drone.heading), 0));
-	UpdateSky(Dt);
+	FrameMs += (double(DeltaSeconds) * 1000.0 - FrameMs) * FMath::Min(1.0, double(DeltaSeconds) * 2.0);
+	if (bFull) UpdateDirector(false); else UpdateSky(Dt);
 }
 
 void AAzrMobileGameMode::StartFlying()
@@ -290,20 +385,22 @@ void AAzrMobileGameMode::LoadState()
 	if (Get(TEXT("Step"), 0, azrw::kSpeedStepCount - 1, V)) Drone.step = int32(V);
 	if (Get(TEXT("Hour"), 0, 24, V)) HourNow = V;
 	if (Get(TEXT("Flow"), 0, 1, V)) bTimeFlow = V > 0.5;
-	if (Get(TEXT("Weather"), 0, azrm::kWeatherCount - 1, V)) { WeatherIndex = int32(V); From = Now = azrm::kWeathers[WeatherIndex]; }
+	if (Get(TEXT("Weather"), 0, WeatherCount() - 1, V)) { WeatherIndex = int32(V); if (!bDesktopLook) From = Now = azrm::kWeathers[WeatherIndex]; }
 }
 
 void AAzrMobileGameMode::NextSpeed() { Drone.step = (Drone.step + 1) % azrw::kSpeedStepCount; }
 
 void AAzrMobileGameMode::SetWeather(int32 I)
 {
-	if (I == WeatherIndex || I < 0 || I >= azrm::kWeatherCount) return;
+	if (I == WeatherIndex || I < 0 || I >= WeatherCount()) return;
+	if (bDesktopLook) { WeatherIndex = I; return; }
 	From = Now; WeatherIndex = I; WeatherT = 0;
 }
 
 void AAzrMobileGameMode::SetQuality(EAzrMobileQuality Q)
 {
 	Quality = Q;
+	if (bDesktopLook) { SetCVar(TEXT("r.ScreenPercentage"), Q == EAzrMobileQuality::Low ? 50.f : Q == EAzrMobileQuality::Mid ? 75.f : 100.f); return; }
 	SetCVar(TEXT("r.ScreenPercentage"), Q == EAzrMobileQuality::Low ? 40.f : Q == EAzrMobileQuality::Mid ? 55.f : 80.f);      // 介面不受影響【提案】
 }
 
@@ -352,5 +449,6 @@ FText AAzrMobileGameMode::StatusText(bool bStacked) const
 {
 	const double V = FMath::Sqrt(Drone.vx * Drone.vx + Drone.vy * Drone.vy + Drone.vz * Drone.vz);
 	const FString Ft = FText::AsNumber(int32(Drone.z / 0.3048)).ToString(), M = FText::AsNumber(int32(Drone.z)).ToString();
-	return FText::FromString(bStacked ? FString::Printf(TEXT("%s ft\n%s 公尺\n%.0f km/h"), *Ft, *M, V * 3.6) : FString::Printf(TEXT("%s ft（%s 公尺）　%.0f km/h"), *Ft, *M, V * 3.6));
+	const FString Fps = bDesktopLook && FrameMs > 0 ? FString::Printf(TEXT("%.0f 張/秒"), 1000.0 / FrameMs) : FString();
+	return FText::FromString(bStacked ? FString::Printf(TEXT("%s ft\n%s 公尺\n%.0f km/h\n%s"), *Ft, *M, V * 3.6, *Fps) : FString::Printf(TEXT("%s ft（%s 公尺）　%.0f km/h　%s"), *Ft, *M, V * 3.6, *Fps));
 }

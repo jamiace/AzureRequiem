@@ -61,7 +61,11 @@ bool UiNarrow(double w, double h);
 double CameraHFovDeg(double aspect);
 
 // ---- 下載清單（R2 上的 mobile/manifest.json）
-struct AssetFile { std::string name, url, sha256; int64_t bytes = 0; };
+/** 一片最大：整片先放記憶體驗過才寫進手機 */
+constexpr int64_t kMaxPartBytes = int64_t(64) << 20;
+struct AssetPart { std::string url, sha256; int64_t bytes = 0; };
+/** 大檔（打包的內容）切成很多片放在 R2：parts 依序接起來＝整個檔；沒有切片時 parts 只有一片＝檔案本身。url＝存在手機裡的檔名（帶雜湊） */
+struct AssetFile { std::string name, url, sha256; int64_t bytes = 0; std::vector<AssetPart> parts; };
 struct Manifest { std::string version; std::vector<AssetFile> files; int64_t TotalBytes() const; const AssetFile* Find(const std::string& name) const; };
 /** 檔名只准英數、點、底線、減號；url 只准同一層的相對檔名；缺欄位、重複、大小不對都算失敗 */
 bool ParseManifest(const std::string& json, Manifest& out, std::string& err);

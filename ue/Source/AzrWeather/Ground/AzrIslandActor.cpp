@@ -27,6 +27,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsland, Log, All);
 
 namespace
 {
+	// 手機版：高度圖不在 D 槽，改讀下載到手機裡的檔（AzrMobileGameMode 進關前設定）；空＝照原本的路徑
+	TAutoConsoleVariable<FString> CVarIslandFile(TEXT("azr.IslandFile"), TEXT(""), TEXT("島的高度圖檔（完整路徑，空＝預設）"));
+	TAutoConsoleVariable<FString> CVarRockFile(TEXT("azr.RockHeightFile"), TEXT(""), TEXT("岩石高度檔（完整路徑，空＝預設）"));
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
 
 	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
@@ -112,6 +115,7 @@ bool AAzrIslandActor::RebuildIsland()
 	BuildReport.Reset();
 	FString Path = IslandsBinPath;
 	if (!SoftIslandsBinPath.IsEmpty() && FPaths::FileExists(SoftIslandsBinPath)) Path = SoftIslandsBinPath;      // 峭壁削緩過的高度（只有 Unreal 用）
+	if (const FString F = CVarIslandFile.GetValueOnGameThread(); !F.IsEmpty()) Path = F;
 	if (FPaths::IsRelative(Path)) Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path);
 	TArray<uint8> BinBytes;      // 解碼成 float 之後就不需要了
 	if (!FFileHelper::LoadFileToArray(BinBytes, *Path))
@@ -339,7 +343,7 @@ void AAzrIslandActor::AddRockTiles()
 		RockTiles.Add(C);
 	}
 	TArray<uint8> Hb;
-	if (RockTiles.Num() > 0 && FFileHelper::LoadFileToArray(Hb, *(FPaths::ProjectContentDir() / RockHeightFile), FILEREAD_Silent) && Hb.Num() > 16)
+	if (RockTiles.Num() > 0 && FFileHelper::LoadFileToArray(Hb, *(CVarRockFile.GetValueOnGameThread().IsEmpty() ? FPaths::ProjectContentDir() / RockHeightFile : CVarRockFile.GetValueOnGameThread()), FILEREAD_Silent) && Hb.Num() > 16)
 	{
 		const int32 N = *reinterpret_cast<const int32*>(Hb.GetData());
 		if (N > 1 && N < 20000 && int64(Hb.Num()) == 16 + int64(N) * N * 4) { RockN = N; FMemory::Memcpy(&RockO, Hb.GetData() + 4, 12); RockH.SetNumUninitialized(N * N); FMemory::Memcpy(RockH.GetData(), Hb.GetData() + 16, SIZE_T(N) * N * 4); }

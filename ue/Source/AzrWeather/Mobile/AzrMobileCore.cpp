@@ -147,7 +147,17 @@ bool ParseManifest(const std::string& text, Manifest& out, std::string& err) {
     AssetFile f; f.name = Str(e.Find("name")); f.url = Str(e.Find("url")); f.sha256 = Str(e.Find("sha256"));
     const azrw::json::Value* b = e.Find("bytes"); f.bytes = b ? static_cast<int64_t>(b->NumberOr(0)) : 0;
     const bool hex = f.sha256.size() == 64 && f.sha256.find_first_not_of("0123456789abcdef") == std::string::npos;
-    if (!SafeName(f.name) || !SafeName(f.url) || !hex || f.bytes <= 0 || f.bytes > (int64_t(1) << 30) || out.Find(f.name)) { err = "清單裡這一筆不對：" + f.name; out = Manifest(); return false; }
+    if (!SafeName(f.name) || !SafeName(f.url) || !hex || f.bytes <= 0 || f.bytes > (int64_t(1) << 33) || out.Find(f.name)) { err = "清單裡這一筆不對：" + f.name; out = Manifest(); return false; }
+    auto Bad = [&]() { err = "清單裡這一筆的切片不對：" + f.name; out = Manifest(); return false; };
+    if (const azrw::json::Value* ps = e.Find("parts")) {
+      int64_t sum = 0;
+      for (const auto& q : ps->arr) {
+        AssetPart a; a.url = Str(q.Find("url")); a.sha256 = Str(q.Find("sha256")); const azrw::json::Value* n = q.Find("bytes"); a.bytes = n ? static_cast<int64_t>(n->NumberOr(0)) : 0;
+        if (!SafeName(a.url) || a.sha256.size() != 64 || a.sha256.find_first_not_of("0123456789abcdef") != std::string::npos || a.bytes <= 0 || a.bytes > kMaxPartBytes) return Bad();
+        sum += a.bytes; f.parts.push_back(a);
+      }
+      if (f.parts.empty() || sum != f.bytes) return Bad();
+    } else { if (f.bytes > kMaxPartBytes) return Bad(); f.parts.push_back({f.url, f.sha256, f.bytes}); }
     out.files.push_back(f);
   }
   return true;

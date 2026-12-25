@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""手機版的資產：兩張不受光材質（天空球、島）和一張空地圖。重跑安全（材質整張圖重建）。
+"""手機版的資產：開機用的空地圖、打包標籤（電腦版內容＝chunk 1），和備用簡化版的兩張不受光材質。重跑安全（材質整張圖重建）。
 用法：UnrealEditor-Cmd.exe <repo>/ue/AzureRequiem.uproject -run=pythonscript -script=<repo>/ue/Scripts/build_mobile_content.py
-建：/Game/AzrMobile/M_AzrMobileSky、M_AzrMobileIsland、T_AzrMobileBlank、VT_AzrMobileBlank、Maps/MobileFly
+建：/Game/AzrMobile/M_AzrMobileSky、M_AzrMobileIsland、T_AzrMobileBlank、VT_AzrMobileBlank、Maps/MobileFly、/Game/AzrWeather/PAL_AzrMobileChunk
 著色器本體在 ue/Shaders/AzrMobile.ush；參數由 AAzrMobileGameMode 每格寫。未實測：還沒在 UE 5.9 跑過。"""
 import os, struct, tempfile, zlib
 import unreal as U
@@ -104,6 +104,16 @@ def level():
     if not L.save_current_level(): bad.append("地圖存不起來")
 
 
-tex, vol = blank(); sky(tex, vol); island(tex, vol); level()
+def label():
+    """電腦版的內容整個資料夾標成 chunk 1：手機版的 APK 不帶它，由程式下載（Config/Android/AndroidGame.ini）"""
+    d = "/Game/AzrWeather"
+    if not EAL.does_asset_exist(d + "/Maps/WeatherLab"): bad.append("Content 裡沒有電腦版的 AzrWeather：先跑 package.ps1 -Step sync"); return
+    f = U.DataAssetFactory(); setp(f, "data_asset_class", U.PrimaryAssetLabel.static_class()); a = make(d + "/PAL_AzrMobileChunk", U.PrimaryAssetLabel, f)
+    if not a: bad.append("建不出打包標籤"); return
+    r = U.PrimaryAssetRules(); r.set_editor_property("priority", 100); r.set_editor_property("chunk_id", 1); r.set_editor_property("apply_recursively", True); r.set_editor_property("cook_rule", U.PrimaryAssetCookRule.ALWAYS_COOK)
+    setp(a, "rules", r); setp(a, "label_assets_in_my_directory", True); EAL.save_loaded_asset(a)
+
+
+label(); tex, vol = blank(); sky(tex, vol); island(tex, vol); level()
 for b in bad: U.log_error("[build_mobile_content]【失敗】" + b)
 U.log("[build_mobile_content] " + ("有 %d 項失敗" % len(bad) if bad else "完成"))

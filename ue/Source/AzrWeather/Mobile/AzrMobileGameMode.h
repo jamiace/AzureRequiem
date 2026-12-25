@@ -1,5 +1,7 @@
 // 手機版空拍機：遊戲模式、鏡頭、場景（天空球、島、讀取流程）。介面在 SAzrMobileHud。
-//   和電腦版（AzrWeatherGameMode、AzrWeatherDirector）完全分開：手機渲染器沒有體積雲，天空、雲、海全在 M_AzrMobileSky 裡算（ue/Shaders/AzrMobile.ush）。
+//   bDesktopLook＝true（預設，導演 2026-12-25「畫質不要簡化」）：和電腦版同一張地圖、同一個天氣導演、同樣的雲、光、海、島，走 Vulkan 桌面渲染器。
+//     分兩段：開機地圖（MobileFly，空的）下載內容包並掛載 → 開 FlyMap（同一個遊戲模式，網址帶 AzrFull）→ 編譯著色器 → 飛行。
+//   bDesktopLook＝false：備用的簡化版，天空、雲、海全在 M_AzrMobileSky 裡算（ue/Shaders/AzrMobile.ush）。不會自動切過去。
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
@@ -17,6 +19,7 @@ class UTexture;
 class UTexture2D;
 class UVolumeTexture;
 class AAzrIslandActor;
+class AAzrWeatherDirector;
 class SAzrMobileHud;
 
 /** 讀取的階段：順序就是畫面上顯示的順序 */
@@ -31,6 +34,8 @@ class AAzrMobilePawn : public APawn
 public:
 	AAzrMobilePawn();
 	UPROPERTY(VisibleAnywhere, Category = "Azr") TObjectPtr<UCameraComponent> Camera;
+	/** 簡化版：顏色在材質裡調好了，關掉引擎的曝光與曲線。電腦版畫面不可以呼叫 */
+	void UseMaterialColours();
 };
 
 UCLASS(Config = Game)
@@ -39,12 +44,17 @@ class AAzrMobileGameMode : public AGameModeBase
 	GENERATED_BODY()
 public:
 	AAzrMobileGameMode();
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void StartPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	/** 素材放在哪裡（要以 / 結尾）。命令列 -AzrMobileUrl= 可換；-AzrMobileLocal=資料夾 不連網 */
 	UPROPERTY(Config) FString AssetBaseUrl = TEXT("https://acehighlander.com/azure_requiem/mobile/");
+
+	/** true＝和電腦版同樣的畫面；命令列 -AzrMobileSimple 改用備用的簡化版 */
+	UPROPERTY(Config) bool bDesktopLook = true;
+	UPROPERTY(Config) FString FlyMap = TEXT("/Game/AzrWeather/Maps/WeatherLab");
 
 	// ---- 給介面用
 	EAzrMobilePhase Phase = EAzrMobilePhase::Download;
@@ -61,11 +71,20 @@ public:
 	double HourNow = 16.2;
 	bool bTimeFlow = false;
 	int32 WeatherIndex = azrm::kDefaultWeather;
+	int32 WeatherCount() const;
+	FString WeatherLabel(int32 I) const;
+	FString QualityLabel() const;
 	void SetWeather(int32 I);
 	EAzrMobileQuality Quality = EAzrMobileQuality::Mid;
 	void SetQuality(EAzrMobileQuality Q);
 
 private:
+	/** 電腦版畫面：掛載下載好的內容包、開飛行的地圖 */
+	void EnterFlyMap();
+	/** 引擎實際開的是不是電腦版渲染器；不是就說清楚，不偷偷用比較差的畫面 */
+	bool DesktopRendererOn(FString& Why) const;
+	void UpdateDirector(bool bForce);
+	double FloorBelow() const;
 	bool BuildScene();
 	void UpdateSky(double Dt);
 	void ApplyCamera(const FVector& Loc, const FRotator& Rot);
@@ -88,4 +107,8 @@ private:
 	double WeatherT = 1, TimeSec = 0, WindN = 0, WindE = 0, PhaseSec = 0;
 	int32 PhaseFrame = 0, PsoTotal = 0, FrameNo = 0;
 	FString BuildError;
+	bool bFull = false;      // 已經在飛行的地圖裡（電腦版畫面）
+	UPROPERTY(Transient) TObjectPtr<AAzrWeatherDirector> Director;
+	double SentHour = -1, FrameMs = 0;
+	int32 SentWeather = -1;
 };

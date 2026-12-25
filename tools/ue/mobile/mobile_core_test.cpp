@@ -19,6 +19,11 @@ int main() {
   const std::string h(64, 'a'); auto J = [&](const std::string& n, const std::string& u, const std::string& s, const std::string& b) { return "{\"format\":\"AzrMobileAssets\",\"version\":\"1\",\"files\":[{\"name\":\"" + n + "\",\"url\":\"" + u + "\",\"bytes\":" + b + ",\"sha256\":\"" + s + "\"}]}"; };
   Manifest m; std::string e;
   Ok(ParseManifest(J("a.raw", "a-12.raw", h, "10"), m, e) && m.TotalBytes() == 10 && m.Find("a.raw") && !m.Find("b"), "清單正常");
+  { auto P = [&](const std::string& parts) { return "{\"format\":\"AzrMobileAssets\",\"version\":\"1\",\"files\":[{\"name\":\"a.pak\",\"url\":\"a-1.pak\",\"bytes\":10,\"sha256\":\"" + h + "\",\"parts\":[" + parts + "]}]}"; };
+    const std::string p6 = "{\"url\":\"a-1.pak.000\",\"bytes\":6,\"sha256\":\"" + h + "\"}", p4 = "{\"url\":\"a-1.pak.001\",\"bytes\":4,\"sha256\":\"" + h + "\"}", bad = "{\"url\":\"../x\",\"bytes\":4,\"sha256\":\"" + h + "\"}";
+    Ok(ParseManifest(P(p6 + "," + p4), m, e) && m.files[0].parts.size() == 2 && m.files[0].parts[1].url == "a-1.pak.001", "切片正常");
+    Ok(!ParseManifest(P(p6), m, e) && !ParseManifest(P(p6 + "," + bad), m, e) && !ParseManifest(P(""), m, e), "切片加起來不對、路徑不對、空的都要擋");
+    Ok(!ParseManifest(J("a.raw", "a.raw", h, "99999999"), m, e), "太大又沒切片要擋"); Ok(ParseManifest(J("a.raw", "a.raw", h, "10"), m, e) && m.files[0].parts.size() == 1, "沒切片＝一片"); }
   Ok(!ParseManifest(J("a.raw", "../a.raw", h, "10"), m, e) && m.files.empty(), "清單：路徑跳出去要擋");
   Ok(!ParseManifest(J("a.raw", "https://x/a", h, "10"), m, e), "清單：別的網址要擋");
   Ok(!ParseManifest(J("a.raw", "a.raw", "zz", "10"), m, e), "清單：雜湊不對要擋");
