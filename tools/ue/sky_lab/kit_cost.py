@@ -2,7 +2,7 @@
 """天空元件的花費：照 Unreal 走步的方式跑 AzrSkyKit.ush 原文，數每個像素空跳幾步、「貼著雲」細算幾步、進材質幾步。是次數，不是毫秒。
 「貼著雲」很多、但透光沒差＝空氣被當成雲細算。給兩個檔就並排比，並檢查兩邊的透光差（0～255）。
 準備同 kit_render.py。用法：python3 kit_cost.py <舊.ush>[,<新.ush>] <shots.json>[:名字+名字][,…]
-步數照 12-25 的設定：低空最多 768 步、高空 1075 步，空的地方白天跳 4 步、日落 2 步；沒算往太陽的取樣和海面倒影。"""
+步數照 12-25 的設定：低空 1007 步（白天、日落一樣）、遠雲再乘 KitFarK×azr.KitFarStep、高空 1075 步；沒算往太陽的取樣和海面倒影。"""
 import sys,os,re,json,numpy as np
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import kit_render as R
 from multiprocessing import get_context
@@ -35,10 +35,11 @@ def extent(K,hi):
     if K['BCov']>0: lo=min(lo,K['BBaseM']-.85*K['BThickM']-120); top=max(top,K['BBaseM']+1.3*K['BThickM']+120)
     if K['CAmt']>0: top=max(top,13600)
     return lo,top
+FAR_STEP=float(os.environ.get('FAR_STEP',0.7))      # azr.KitFarStep
 def steps(hi,sel,K,p):      # 步數上限、滿步數的距離 km、空的地方一次跳幾步；遠雲（KitFar）照 AzrWeatherDirector.cpp 的 KitFarK
     k=max(1.,min(2.68,p.get('CloudTracingMaxKm',100)*2.68/190)) if not hi and K.get('Far',0)>0 and K.get('Round',0)>.5 else 1.
-    if k>1: return min(3072,1008*k),63.,4 if sel>15 else 6 if K.get('UCov',0)<=0 else 3
-    return 1075 if hi else 768,89.6 if hi else 4.,4 if sel>15 else 2
+    if k>1: k=max(1.001,k*FAR_STEP); return 1007*k,63.,max(2,round((6 if K.get('UCov',0)<=0 else 3)*FAR_STEP))
+    return (1075,89.6,4 if sel>15 else 2) if hi else (1007,4.,2)      # 低空白天、日落同一組（導演程式 bDuskSteps＝bLow || 日落）
 def run(shot,ush,w=128,po=None):
     R.textures(); p=shot['params']; d,names=shader(ush); K={n:p.get('CloudRealKit'+n,R.KIT.get(n,0.)) for n in names}; saz,sel,_,_=R.sun_of(shot); saz,sel=shot.get('sun',(saz,sel)); h=w*9//16
     cam=[x*.3048 for x in shot['pos_ft']]; f=h/2/np.tan(np.radians(shot['vfov']/2)); y,x=np.mgrid[0:h,0:w]+.5; P=np.radians(shot['pitch']); cx,cy=(x-w/2)/f,(h/2-y)/f; fw,up=np.cos(P)-cy*np.sin(P),np.sin(P)+cy*np.cos(P); az=np.radians(shot['yaw'])+np.arctan2(cx,fw); el=np.arctan2(up,np.hypot(cx,fw))
