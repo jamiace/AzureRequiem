@@ -395,7 +395,7 @@ Params WeatherBlender::Applied(const Params& target) const {
 }
 
 bool KitRoundAir(const Params& p) {
-  return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0);
+  return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0 || p[P::CloudRealKitFar] > 0.0);
 }
 
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double traceKm) {
