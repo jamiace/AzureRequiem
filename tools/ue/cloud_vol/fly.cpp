@@ -40,7 +40,7 @@ int main(int c, char **v)
 				{
 					litT = t;
 					float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); float2 q2 = F2(s2, 0); if (j < 2) q2 = AzrVol_FineP(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(q2.x, pp, q.z, AzrVol_Den(q, pp, AZRV_PASS), q2.y) * st; }
-					float2 vis = AzrVol_Vis(m, fp.y, AZRV_PASS); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
+					float2 vis = AzrVol_Vis(m, fp.y, AZRV_PASS); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * AzrVol_Crease(fp.y) * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
 				}
 				float tr = expf(-ex * dt); L += S * (T * (1 - tr)); wd += T * (1 - tr) * t; wm += T * (1 - tr); T *= tr; t += dt;
 			}
