@@ -45,10 +45,13 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
 	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
 	float3 q = F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
-	float d = 95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) + 44.0 * (a.w - 0.520), w2 = 1.0 - smoothstep(4.0, 16.0, pix);
+	// 雲底＝往上走越來越深入雲裡的那一面。真的雲底有公里級的起伏，有的地方平、有的地方鼓，不是一格格同樣大的魚鱗
+	float up = smoothstep(0.35, 0.85, (AzrVol_Dist(m + F3(0.0, 0.0, 30.0), pix, AZRV_PASS) - AzrVol_Dist(m - F3(0.0, 0.0, 30.0), pix, AZRV_PASS)) / 60.0);
+	float4 g = AZRV_N(q / 3700.0, 0.0); float rough = lerp(1.0, lerp(0.15, 1.15, smoothstep(0.40, 0.62, g.x)), up);
+	float d = rough * (95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) + 44.0 * (a.w - 0.520)) + up * (120.0 * (g.y - 0.514) + 70.0 * (g.z - 0.523)), w2 = 1.0 - smoothstep(4.0, 16.0, pix);
 	if (w2 > 0.0) { float4 b = AZRV_N(F3(q.y + 40.0 * a.y, q.z, q.x + 40.0 * a.z) / 193.0, 0.0); d += w2 * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520));
 		float w3 = 1.0 - smoothstep(1.0, 4.0, pix); if (w3 > 0.0) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); d += w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); } }
-	d *= lerp(0.6, 1.0, smoothstep(0.1, 0.6, AzrVol_Den(m, pix, AZRV_PASS))) * lerp(0.45, 1.0, smoothstep(1050.0, 1500.0, m.z));      // 薄層少刻，才像紗；雲底也少刻，才平順，不像一片片魚鱗
+	d *= lerp(0.6, 1.0, smoothstep(0.1, 0.6, AzrVol_Den(m, pix, AZRV_PASS)));      // 薄層少刻，才像紗，不是一格一格的斑
 	float pit = w * d; if (d < 0.0) d *= 0.45;      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒
 	return F2(s - w * d * (1.0 - smoothstep(60.0, 170.0, s)), pit);
 }
