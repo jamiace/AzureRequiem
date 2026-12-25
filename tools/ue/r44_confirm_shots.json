@@ -51,7 +51,7 @@
     3,
     20
    ],
-   "label": "17-58_長雲日落_400呎_遊戲預設",
+   "label": "17-58_日落_400呎_遊戲預設",
    "check": [
     "game"
    ]
@@ -243,6 +243,314 @@
     20
    ],
    "label": "16-12_白天_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_cloudy_1200",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 335,
+   "pitch": 17,
+   "time": 12.0,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "12-00_多雲_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_cloudy_1730",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.5,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-30_多雲_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_cloudy_1800",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 18.0,
+   "preset": "cloudy",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "18-00_多雲_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_fog_0800",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 335,
+   "pitch": 17,
+   "time": 8.0,
+   "preset": "fog",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "08-00_霧_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_fog_1800",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 18.0,
+   "preset": "fog",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "18-00_霧_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_overcast_1430",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 335,
+   "pitch": 17,
+   "time": 14.5,
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "14-30_陰天_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_overcast_1800",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 18.0,
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "18-00_陰天_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_clear_0700",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 335,
+   "pitch": 17,
+   "time": 7.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "07-00_晴_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_clear_1805",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 18.083333333333332,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "18-05_晴_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_thunder_1745",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.75,
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-45_雷雨_400呎_遊戲預設",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "game_day_1400_7000ft",
+   "pos_ft": [
+    -98425,
+    32808,
+    7000
+   ],
+   "yaw": 335,
+   "pitch": -35,
+   "time": 14.0,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyAuto": 1
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "14-00_白天_7000呎往下看_遊戲預設",
    "check": [
     "game"
    ]
