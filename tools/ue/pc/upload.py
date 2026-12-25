@@ -43,7 +43,10 @@ def main():
             if ok: break
             time.sleep(2 << i)
         if not ok: raise SystemExit("傳不上去：%s %s" % (key, why))
-        o = web(key)
+        for i in range(6):      # 剛換好的檔，網站可能短暫回舊的（0.44.1 的 index.html 遇過），多讀幾次才算不合
+            o = web(key)
+            if o is not None and sha(o) == sha(d): break
+            time.sleep(5)
         if o is None or sha(o) != sha(d): raise SystemExit("讀回來不一樣，停在這裡（清單還沒換）：" + key)
         return key, len(d), "傳好、比對過"
     print("版本 %s：%d 片、%.1f MB" % (ver, len(parts), sum(p["size"] for p in parts.values()) / 1e6))
