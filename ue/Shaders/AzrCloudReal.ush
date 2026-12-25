@@ -133,9 +133,12 @@ float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 //   多 6 朵就貴將近一倍，而且雲在畫面外也一樣貴（2026-12-24 量過）。改的時候導演程式的 BakeAt 要一起改；外圈（半徑 126 格）不可以互相重疊
 #define AZR_BAKE_HD 1
 #define AZR_BAKE_V 1
-static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)}, AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
-static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)}, AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
-static const float4 AZR_BAKE_R[AZR_BAKE_V] = {float4(0.35, 2.2, -0.5, 0.0)}, AZR_BAKE_K[AZR_BAKE_V] = {float4(0.0, 2.0, 1.0, 0.0)};
+static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)};
+static const float4 AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
+static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)};
+static const float4 AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
+static const float4 AZR_BAKE_R[AZR_BAKE_V] = {float4(0.35, 2.2, -0.5, 0.0)};
+static const float4 AZR_BAKE_K[AZR_BAKE_V] = {float4(0.0, 2.0, 1.0, 0.0)};
 // 回傳到雲面的距離（m，正＝裡面）；T＝貼圖原值（g 天空、b 溝、a 海面）、H＝這朵裡的相對高度
 float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out float H)
 {

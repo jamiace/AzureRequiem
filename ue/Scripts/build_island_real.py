@@ -82,9 +82,10 @@ def terrain(g):
     wp, vn = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
     ins = [("Map", m), ("W", wp), ("N0", vn)]
-    def out(d, field, t):
-        return g.custom("島：" + d, "return AzrIsland_Surface(Map, MapSampler, W, N0).%s;" % field, ins, t, include=USH)
-    base, nrm = out("底色", "Base", F3), out("法線", "N", F3)
+    def out(d, field, t, steep=False):      # steep＝底色和法線：2 km 內陡坡換新貼法，要鏡頭位置；岩石、粗糙、高光和鏡頭無關
+        c = [("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))] if steep else []
+        return g.custom("島：" + d, "return AzrIsland_Surface(Map, MapSampler, W, N0, %s).%s;" % ("Cam, AzrIsland_SteepK(W, Cam)" if steep else "W, 0.0", field), ins + c, t, include=USH)
+    base, nrm = out("底色", "Base", F3, True), out("法線", "N", F3, True)
     base, nrm = near(g, base, nrm, out("岩石程度", "Rock", F1), wp, vn)
     base = backlit(g, base, vn)
     # 山谷水氣：底色和法線往水氣靠，明暗交給引擎（日落時自然是天色）

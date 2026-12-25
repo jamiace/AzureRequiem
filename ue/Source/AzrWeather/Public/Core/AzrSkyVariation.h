@@ -21,6 +21,7 @@ namespace azrw {
 constexpr double kSkyMinRealSec = 120.0;      // 時間流速再快，一次過渡至少這麼多現實秒【提案】
 constexpr double kSkyMaxStepSec = 0.1;        // 卡頓時一格最多當成這麼久
 constexpr double kSkyJumpHours = 0.25;        // 時刻跳超過這麼多＝不是正常流動
+constexpr double kSkyHandHours = 0.02;      // 時刻和正常流動差超過這麼多＝有人用選單改的
 constexpr double kSkyMinUThickM = 100.0;      // 散布積雲消失前先壓到這麼薄（總表下限）
 /** AzrSkyKit.ush 的細節拉伸方向三層共用 ADir：換 A 的走向時，B、U 還看得到的話要先把扯邊（ARag）收到 0。著色器改成各層用自己的走向後，這裡改 false */
 constexpr bool kSkyADirShared = true;
@@ -97,7 +98,7 @@ inline double SkyFull(P p) {
   switch (p) {
     case P::CloudRealKitACov: case P::CloudRealKitBCov: case P::CloudRealKitUCov: case P::CloudRealKitBMix: return 1.0;
     case P::CloudRealKitCAmt: return 1.5;
-    case P::CloudRealKitFull: case P::CloudRealKitRain: return 1.0;
+    case P::CloudRealKitFull: case P::CloudRealKitRain: case P::CloudRealKitSunSoft: case P::SunDiskBrightness: case P::SkyIslandFill: return 1.0;
     case P::CloudRealKitABaseM: case P::CloudRealKitBBaseM: case P::CloudRealKitUBaseM: case P::CloudRealKitCBaseM: return 800.0;
     case P::CloudRealKitAThickM: case P::CloudRealKitBThickM: return 400.0;
     case P::CloudRealKitUThickM: return 3000.0;
@@ -124,6 +125,8 @@ public:
   /** 正在蓋參數（包括元件雲和原本的雲之間的交接） */
   bool Active() const { return entry_ != nullptr || swap_; }
   const SkyEntry* Current() const { return entry_; }
+  /** AzrDuskKeys.json 的光色套幾成：這套天空自己帶光色時 0，過渡中慢慢變 */
+  double DuskKeyWeight() const { return keyW_; }
   /** 還在過渡 */
   bool Moving() const { return moving_; }
 
@@ -152,13 +155,14 @@ public:
     }
     swap_ = false;
     primed_ = real && !want;
-    if (!want) { entry_ = nullptr; moving_ = false; return; }
+    const double keyTo = want && want->ownLight ? 0.0 : 1.0;
+    if (!want) { entry_ = nullptr; moving_ = false; keyW_ = keyTo; return; }
     if (!entry_) snap = true;
     entry_ = want;
     const Params to = Resolve(*want, a);
-    if (snap) cur_ = to;
-    else Step(to, ds);
-    moving_ = false;
+    if (snap) { cur_ = to; keyW_ = keyTo; }
+    else { Step(to, ds); keyW_ = keyW_ < keyTo ? std::fmin(keyTo, keyW_ + 2.0 * ds) : std::fmax(keyTo, keyW_ - 2.0 * ds); }
+    moving_ = keyW_ != keyTo;
     for (P p : list_) { if (cur_[p] != to[p]) moving_ = true; a[p] = cur_[p]; }
     GateRain(a);
   }
@@ -257,7 +261,9 @@ private:
     const SkyTime t = ToSkyTime(a);
     const long long day = SkyDayNumber(t.year, t.month, t.day);
     const double now = static_cast<double>(day) * 24.0 + t.hourLocal, rate = a[P::TimeRate] > 0 ? a[P::TimeRate] : 0;
-    if (std::fabs(now - lastHours_ - realDt * rate / 3600.0) > kSkyJumpHours) snap = true;
+    const double off = std::fabs(now - lastHours_ - realDt * rate / 3600.0);
+    const bool hand = off > kSkyHandHours;
+    if (off > kSkyJumpHours) snap = true;
     lastHours_ = now;
     if (pick > 0) {
       for (const SkyEntry& e : *table_) if (e.id == pick) return &e;
@@ -267,6 +273,12 @@ private:
     if (std::memcmp(key, sunKey_, sizeof key) != 0) { sun_ = SunHoursFor(a); std::memcpy(sunKey_, key, sizeof key); }
     double lead = snap ? 0.0 : BlendRealSec(a) * rate / 3600.0;
     if (lead > 2.5) lead = 2.5;
+    // 拍照單的天空：剛打開、用選單改時刻、從陰雨換回晴天時，照時刻挑；之後在它的範圍內維持不變
+    const double rel = t.hourLocal - sun_.set;
+    const auto in = [rel](const SkyEntry& e) { return rel >= e.from && rel < e.to; };
+    if (entry_ && !snap && !hand && !IsWeatherSky(entry_) && in(*entry_)) return entry_;
+    if (snap || hand || !entry_ || IsWeatherSky(entry_)) for (const SkyEntry& e : *table_) if (in(e)) { snap = snap || hand; return &e; }
+    if (hand && entry_ && entry_->from < entry_->to) snap = true;
     return PickSky(*table_, a.I(P::WeatherSkySeed), SkySlotAt(day, t.hourLocal, sun_, lead));
   }
 
@@ -332,7 +344,7 @@ private:
   bool moving_ = false;
   bool swap_ = false, primed_ = false;      // 正在和原本的雲交接；上一格是原本的雲（剛打開時不是，直接到位）
   double old_ = 1, front_ = 0, lastRain_ = 0;      // 原本的雲剩多少、灰雲幕多滿
-  double lastHours_ = 0;
+  double lastHours_ = 0, keyW_ = 1;
   SunHours sun_;
   double sunKey_[4] = {-1, -1, -1, -1};
 };

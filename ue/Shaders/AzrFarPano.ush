@@ -35,6 +35,7 @@ struct AzrFarOut { float3 Ls; float3 Le; float T; float D; };      // Ls＝日�
 AzrFarOut AzrFar_March(AzrCloudParams P, AzrKit K, float3 CamCm, float3 d, float2 wind, Texture2D Map, Texture2D Map2, SamplerState S, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS,
 	float3 SunDir, float NightW, float MaxM, float4 Ms, float2 Gs, float2 Shadow, float Seed, float StepK)
 {
+	AzrKit_FarReset(false);      // 這裡自己決定步距，不用 AzrKit_CD 的隔步和省取樣（那是照體積雲的步進寫的）
 	AzrFarOut R; R.Ls = float3(0.0, 0.0, 0.0); R.Le = float3(0.0, 0.0, 0.0); R.T = 1.0; R.D = 0.0;
 	P.StepM = 0.0; P.ApNear = float4(0.0, 0.0, 0.0, 1.0); P.AerialExtra = 0.0;      // 自發光只加一次；空氣由天空球貼的時候再套
 	// 三層的上下界（m，地球彎過以後的高度）：0＝連片雲＋小積雲＋貼海的空氣、1＝中層雲、2＝高空雲（90 km 外任何高度都可能有）
