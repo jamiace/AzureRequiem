@@ -764,6 +764,8 @@ def import_night_texture():
     """銀河照片 → /Game/AzrWeather/Textures/Sky/T_AzrMilkyWay。網頁：sRGB、flipY、橫向重複、縱向夾邊、有 mip（NightSky.ts loadNightGalaxy）。
     UE 貼圖的 v 由上往下（＝網頁 flipY 之後的 1 − v），材質裡取 1 − v（AzrNight.ush），所以檔案不用翻"""
     src = os.environ.get("AZR_NIGHT_TEX", DEFAULT_NIGHT_TEX)
+    if not os.path.isfile(src) and EAL.does_asset_exist(SKY_TEX_DIR + "/T_AzrMilkyWay"):
+        return EAL.load_asset(SKY_TEX_DIR + "/T_AzrMilkyWay")      # 原檔不在手邊、但匯入過：沿用（build_sky_kit.py 重建天空球時用）
     if not os.path.isfile(src):
         fail("找不到銀河照片 %s（先跑 tools/ue/convert_night_texture.py，或設 AZR_NIGHT_TEX）：夜空沒有銀河 / no milky way texture" % src)
         return None
@@ -795,6 +797,9 @@ def import_horizon_texture():
     """海平線遠方積雲的長條圖 T_AzrHorizon（tools/ue/tower/far_row.py）。橫向繞一圈、縱向夾邊、線性、有 mip"""
     src = os.environ.get("AZR_HORIZON_TEX", os.path.join(os.path.dirname(os.environ.get("AZR_NIGHT_TEX", DEFAULT_NIGHT_TEX)), "T_AzrHorizon.png"))
     if not os.path.isfile(src):
+        for d in (ROOT + "/Textures/Clouds", TEX_DIR):
+            if EAL.does_asset_exist(d + "/T_AzrHorizon"):
+                return EAL.load_asset(d + "/T_AzrHorizon")
         log("沒有 %s：不畫海平線遠方積雲（先跑 tools/ue/tower/far_row.py，或設 AZR_HORIZON_TEX）/ no horizon texture" % src)
         return None
     tex = import_texture(os.path.dirname(src), os.path.basename(src), "T_AzrHorizon")
@@ -845,8 +850,9 @@ def far_pano_over(g, cv, sky):
     return g.custom("遠景圖：疊在天空上", "if (FarOn < 0.5) return Sky;\nreturn AzrFar_Over(A0, B0, C0, A1, B1, C1, A0Sampler, F0.xy, F1.xy, FarFade, Sky, Ill.rgb * SunScale.rgb, Ap, FarThin);", ins + list(tx.items()), F3, include=FAR_USH)
 
 
-def build_night_sky_material(mpc):
+def build_night_sky_material(mpc, thin=None):
     """M_AzrNightSky：Surface、Unlit、Is Sky、雙面（鏡頭在球裡面）。導演程式把它貼在跟著鏡頭的 20,000 km 球上，夜晚程度 > 0 才顯示。
+    thin(g, cv, sky)＝把高空薄雲疊上去的函式：由 build_sky_kit.py 給（要用到它匯入的貼圖和參數集），單獨跑這支時沒有。
     Emissive＝mix(UE 物理天空（Sky Atmosphere View Luminance＋太陽 Light Disk Luminance）, 網頁 renderNightSky × SkyNightToLum, SkyNightWeb)。
     未實測：① 場景裡有 Is Sky 材質時 UE 不再自己畫天空像素（bSceneHasSkyMaterial），天空就是這個球；② 兩個大氣節點的值和 UE 自己畫的天空相同（單位、預曝光）；
     ③ 即時天光擷取會拍到這個球（夜晚的環境光、海面反射）"""
@@ -920,6 +926,8 @@ def build_night_sky_material(mpc):
                 "  GlowLum.rgb * (1.0 - n) + Bare * 0.3 * n, UpLum.rgb * (1.0 - n) + Bare * 0.5 * n, SkyHorizonCumulus, SkyHorizonHaze, max(0.0, log2(px * 8192.0 / 6.2831853)));")
         ns = g.custom("海平線遠方積雲 / horizon cumulus", code, [("CamVec", cv), ("CamCm", g.node(unreal.MaterialExpressionCameraPositionWS, -900)), ("Sky", ns), ("DiskLum", ld), ("GlowLum", lum[0]), ("UpLum", lum[1]), ("Horizon", g.texobj(hz))]
                       + [(n, g.param(n)) for n in ("SunDirection", "SkyNightWeb", "SkyHorizonCumulus", "SkyHorizonHaze")], F3, include=HORIZON_USH)
+    if thin is not None:
+        ns = thin(g, cv, ns)      # 薄雲在遠景圖後面、日盤前面
     ns = far_pano_over(g, cv, ns)
     g.prop(ns, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):

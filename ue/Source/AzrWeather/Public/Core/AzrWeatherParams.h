@@ -152,6 +152,8 @@ double HorizonCumulusAmount(const Params& p);
 double KitFarTopM(const Params& p);
 /** 元件天空的精簡版材質能不能用：1＝層雲版、2＝雲海版、0＝要用完整版。精簡版把用不到的參數寫死成 0（build_sky_kit.py 的 LITE），這裡確認那些參數真的全是 0【提案】 */
 int KitLite(const Params& p);
+/** 高空薄雲（CloudRealKitCSheet）：鏡頭低於這個高度（m）時，兩層都整份畫在天空球上，體積雲不用再算薄雲。0＝這套天空沒有薄雲、或開關沒開。兩層的高度抄自 AzrSkyKit.ush AZR_KIT_HI（tools/ue/cirrus/check_highs.py 會比對） */
+double KitSheetTopM(const Params& p);
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm = kDefaultPlanetRadiusKm, double traceKm = -1.0);
 
 /**

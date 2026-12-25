@@ -405,6 +405,15 @@ bool KitRoundAir(const Params& p) {
   return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0 || p[P::CloudRealKitFar] > 0.0);
 }
 
+double KitSheetTopM(const Params& p) {
+  if (p.I(P::CloudLook) != 1 || p[P::CloudRealKit] <= 0.5 || p[P::CloudRealKitCSheet] <= 0.5 || p[P::CloudRealKitCAmt] <= 0.0) return 0.0;
+  // CDir 小數 .01～.25 那一組比較低的一層（m）；量是 0 的層不算
+  static const double kLow[25] = {11600, 7800, 8200, 11200, 11600, 8600, 7600, 10800, 11400, 12000, 11600, 10100, 11800, 11800, 11600, 11900, 11800, 11500, 11200, 11600, 11600, 11400, 11800, 11700, 11800};
+  const double c = p[P::CloudRealKitCDir];
+  const int n = static_cast<int>(std::floor((c - std::floor(c)) * 100.0 + 0.5)) - 1;
+  return (n < 0 || n > 24 ? p[P::CloudRealKitCBaseM] : kLow[n]) + 250.0 - 2000.0;      // 2,000＝AZR_KIT_SHEET1
+}
+
 double KitFarTopM(const Params& p) {
   if (p.I(P::CloudLook) != 1 || p[P::CloudRealKit] <= 0.5 || p[P::CloudRealKitRound] <= 0.5 || p[P::CloudRealKitFar] <= 0.0 || p[P::CloudRealKitCAmt] > 0.0) return 0.0;
   double top = 500.0;

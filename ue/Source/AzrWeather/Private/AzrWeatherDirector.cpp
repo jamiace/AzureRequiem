@@ -313,6 +313,7 @@ void AAzrWeatherDirector::BeginPlay()
 	}
 	FindOrCreateSceneActors();
 	UpdateSunMoon();
+	UpdateThinSheet();
 	UpdateFarPano();
 	ApplyToScene(true);
 	PushMPC();
@@ -490,6 +491,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	CloudFrameIndex = (CloudFrameIndex + 1) % 64;      // 雲的細節侵蝕每像素抖動：每格換花樣（IGN 平移），64 格折回（float 不會越來越大）
 	UpdatePlanetUnderCamera();
 	UpdateSunMoon();
+	UpdateThinSheet();
 	UpdateFarPano();
 	ApplyToScene(false);
 	PushMPC();
@@ -887,9 +889,10 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const float KitFarDist = DuskGrow(A, SunState.elevationDeg) > 0.0005 ? CVarKitFarDistDusk.GetValueOnGameThread() : CVarKitFarDist.GetValueOnGameThread();      // 只有遠雲開著（KitFarK > 1）才會用到      //li46
 		const float DistKey = CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread() + (bKitFast ? 0.5f : 0.f) + 0.01f * KitFastKm + 0.001f * KitFarDist;
 		static float LastRealHighDist = -1.f;
-		static bool bFarWas = false;
-		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps || LastRealHighDist != DistKey || KitFarK != GKitFarK || bFarReady != bFarWas;
+		static bool bFarWas = false, bThinWas = false;
+		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps || LastRealHighDist != DistKey || KitFarK != GKitFarK || bFarReady != bFarWas || bThinAll != bThinWas;
 		bFarWas = bFarReady;
+		bThinWas = bThinAll;
 		LastRealHighDist = DistKey;
 		GKitFarK = KitFarK;
 		bCloudDuskSteps = bDuskSteps;
@@ -958,9 +961,9 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (bTraceModeChanged || Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
 		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm, P::CloudRealFloorM,
 		             P::CloudLook, P::CloudRealKit, P::CloudRealKitRound, P::CloudRealKitFar, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitUnder, P::CloudRealKitFog, P::CloudRealKitFogTopM,
-		             P::CloudRealKitCAmt, P::CloudRealKitACov, P::CloudRealKitABaseM, P::CloudRealKitAThickM, P::CloudRealKitBCov, P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitUCov, P::CloudRealKitUBaseM, P::CloudRealKitUThickM, P::CloudRealKitFront}))
+		             P::CloudRealKitCAmt, P::CloudRealKitCDir, P::CloudRealKitCSheet, P::CloudRealKitACov, P::CloudRealKitABaseM, P::CloudRealKitAThickM, P::CloudRealKitBCov, P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitUCov, P::CloudRealKitUBaseM, P::CloudRealKitUThickM, P::CloudRealKitFront}))
 		{
-			const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
+			const azrw::CloudLayerKm L = azrw::CloudLayerExtent(VolumeParams(), GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
 			CloudComp->SetLayerHeight(F(L.heightKm));
 		}
@@ -984,7 +987,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			const int32 ReflBase = ReflM > 0 ? ReflM : (OrigReflRayMax >= 0 ? OrigReflRayMax : (ReflCVar ? ReflCVar->GetInt() : 80));
 			ApplyCVarAB(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"), FMath::RoundToInt(ReflBase * SampleK * KitFarK), ReflM > 0 || SampleK * KitFarK > 1.0001, OrigReflRayMax);
 			CloudComp->SetReflectionViewSampleCountScale(F(A[P::CloudReflectionSamples] * SampleK * KitFarK));
-			CloudComp->SetTracingMaxDistance(F(bFarReady ? FMath::Min(A[P::CloudRealKitCAmt] > 0.0 ? kFarPanoHighKm : kFarPanoKm, azrw::CloudTraceKm(A, bHigh)) : azrw::CloudTraceKm(A, bHigh)));      // 遠景圖可用時只追近處；材質的 CloudTraceMaxKm 不變，雲的樣子才不會變
+			CloudComp->SetTracingMaxDistance(F(bFarReady ? FMath::Min(A[P::CloudRealKitCAmt] > 0.0 && !bThinAll ? kFarPanoHighKm : kFarPanoKm, azrw::CloudTraceKm(A, bHigh)) : azrw::CloudTraceKm(A, bHigh)));      // 遠景圖可用時只追近處；材質的 CloudTraceMaxKm 不變，雲的樣子才不會變
 			CloudComp->SetTracingStartMaxDistance(F(A[P::CloudTracingStartKm]));
 			CloudComp->SetShadowTracingDistance(ShadowKm());
 		}
@@ -1185,6 +1188,26 @@ void AAzrWeatherDirector::SetRainLens(bool bOn)
 	bRainLens = bOn;
 }
 
+// 高空薄雲：低空時薄雲一定在低雲後面，畫在天空球上就好，不用讓體積雲從海面一路找到 19 公里高。飛近那一層時，著色器自己一份一份換回立體雲（AzrKit_SheetK）。【提案，未在 Unreal 編譯、實拍】
+void AAzrWeatherDirector::UpdateThinSheet()
+{
+	const azrw::Params& A = AppliedParams;
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const double Top = Cam && ArtMPC && KitCloudMat && RealLook(A) && A.B(P::SkyNightDome) ? azrw::KitSheetTopM(A) : 0.0;
+	float Ready = 0.f;      // 天空球的材質沒有重建（沒有這個參數）就不換，不然薄雲會整片不見
+	const bool bOn = Top > 0.0 && NightDomeMid && NightDomeMid->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("ThinReady"))), Ready) && Ready > 0.5f;
+	ThinAmt = bOn ? A[P::CloudRealKitCAmt] : 0.0;
+	bThinAll = bOn && Cam->GetCameraLocation().Z * 0.01 < Top - (bThinAll ? 0.0 : 60.0);      // 差 60 m 才換回來，不會在邊界每格來回切
+	if (bOn) NightDomeMid->SetVectorParameterValue(TEXT("ThinSunScale"), SunLight ? SunLight->CloudScatteredLuminanceScale : FLinearColor::White);
+}
+
+azrw::Params AAzrWeatherDirector::VolumeParams() const
+{
+	azrw::Params V = AppliedParams;
+	if (bThinAll) V[P::CloudRealKitCAmt] = 0.0;
+	return V;
+}
+
 void AAzrWeatherDirector::ResetFarPano()
 {
 	bFarReady = false;
@@ -1269,7 +1292,6 @@ void AAzrWeatherDirector::UpdateFarPano()
 				M->SetScalarParameterValue(TEXT("FarOut"), float(I % 3));
 				FarMid.Add(M);
 			}
-			NightDomeMid = NightDome->CreateAndSetMaterialInstanceDynamic(0);
 		}
 		else UE_LOG(LogAzrWeather, Warning, TEXT("找不到 M_AzrFarPano（先跑 ue/Scripts/build_sky_kit.py）：遠處的雲照舊每格算"));
 		ResetFarPano();
@@ -1287,7 +1309,11 @@ void AAzrWeatherDirector::UpdateFarPano()
 	const bool bLook = FMath::Abs(SunEl - FarLastSunEl) > 0.5 || (Key != FarKey && !bSlow) || (bFarReady && FMath::Abs(SunEl - FarRounds[FarRounds[FarBack].bStarted ? FarBack : FarFront].SunEl) > 1.0);
 	const FVector Rel = C - FVector(WindOffsetXM, WindOffsetYM, 0.0);      // 對著雲的位置：瞬間移動、風的累積歸零都算
 	const bool bGo = bFarPending;      // 上一格就等著重算。材質參數（MPC）在這之後才送出去，跳的那一格就算會拿到舊的日光，所以晚一格開始
-	if (FVector::Dist(Rel, FarLastCam) > 1500.0) ResetFarPano();
+	// 薄雲搬到天空球、或搬回體積雲（VolumeParams 的薄雲量一下子差很多）：舊圖裡的薄雲會疊成兩份或不見，整張重來；慢慢變的照舊一輪一輪更新
+	const double ThinIn = VolumeParams()[P::CloudRealKitCAmt];
+	const bool bThinJump = FMath::Abs(ThinIn - FarThinIn) > 0.05;
+	FarThinIn = ThinIn;
+	if (bThinJump || FVector::Dist(Rel, FarLastCam) > 1500.0) ResetFarPano();
 	else if (bLook) { bFarPending = true; if (!bFarReady) FarRounds[FarBack].bStarted = false; }
 	FarYawRate += (FMath::Clamp(FMath::FindDeltaAngleDegrees(FarLastYaw, Yaw) / Dt, -180.0, 180.0) - FarYawRate) * FMath::Min(Dt / 0.2, 1.0);
 	FarKey = Key;
@@ -1370,7 +1396,7 @@ void AAzrWeatherDirector::UpdateNightDome()
 {
 	const azrw::Params& A = AppliedParams;
 	// 剛建好先畫幾格暖身：引擎第一次畫這個材質時管線還沒備好會跳過不畫，天空就黑一格；放在開場就看不到【提案】
-	const bool bWant = A.B(P::SkyNightDome) && (azrw::WebNightAmount(SunState.elevationDeg) > 1e-3 || azrw::HorizonCumulusAmount(A) > 1e-3 /* 白天也要這顆球：遠方積雲畫在上面 */ || bFarReady /* 遠景圖也貼在上面 */ || (NightDome && NightDomeWarm < 30));
+	const bool bWant = A.B(P::SkyNightDome) && (azrw::WebNightAmount(SunState.elevationDeg) > 1e-3 || azrw::HorizonCumulusAmount(A) > 1e-3 /* 白天也要這顆球：遠方積雲畫在上面 */ || bFarReady /* 遠景圖也貼在上面 */ || ThinAmt > 0.0 /* 高空薄雲也畫在上面 */ || (NightDome && NightDomeWarm < 30));
 	if (NightDome && NightDomeWarm < 30) NightDomeWarm++;
 	// 一開始就建好藏著：傍晚要用到才建的話，球的網格第一格還沒備好，天空會整片黑一格（2026-12-24 連續錄影抓到，16:36）
 	if (!NightDome && A.B(P::SkyNightDome) && !bNightDomeTried)
@@ -1401,6 +1427,7 @@ void AAzrWeatherDirector::UpdateNightDome()
 		NightDome->SetupAttachment(GetRootComponent());
 		NightDome->RegisterComponent();
 		NightDome->SetVisibility(false);
+		NightDomeMid = NightDome->CreateAndSetMaterialInstanceDynamic(0);
 		UE_LOG(LogAzrWeather, Log, TEXT("網頁夜空球已建立（%s）"), *NightSkyMaterialPath.ToString());
 	}
 	if (!NightDome) return;
@@ -1450,7 +1477,7 @@ void AAzrWeatherDirector::PushMPC()
 	UMaterialParameterCollectionInstance* Inst = W ? W->GetParameterCollectionInstance(MPC) : nullptr;
 	if (!Inst) { if (!bLoggedNoMpc) { UE_LOG(LogAzrWeather, Warning, TEXT("MPC 實例取不到")); bLoggedNoMpc = true; } return; }
 	const azrw::Params& A = AppliedParams;
-	const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bCloudTraceHigh));
+	const azrw::CloudLayerKm L = azrw::CloudLayerExtent(VolumeParams(), GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bCloudTraceHigh));
 	const double Night = azrw::Ease(FMath::Clamp(-SunState.elevationDeg / 12.0, 0.0, 1.0));
 
 	// 純量：先總表 FM 參數（順序同 MpcScalars），再算出來的（順序同 AZR_MPC_DERIVED_SCALARS）
@@ -1516,6 +1543,8 @@ void AAzrWeatherDirector::PushMPC()
 				float V = F(A.v[ArtNames[I].Key]);
 				if (ArtNames[I].Key == int32(P::CloudRealAmbient)) V *= F(1.0 + 1.8 * LowSun(A, SunState.elevationDeg));      // 日落前後雲的背光面補天光
 				if (ArtNames[I].Key == int32(P::CloudRealKitPano)) V = bFarReady ? 1.f : 0.f;      // 圖還沒好之前，體積雲照舊算到底
+				if (ArtNames[I].Key == int32(P::CloudRealKitCSheet)) V = F(ThinAmt);      // 著色器拿到的是「畫在天空球上的量」，不是開關
+				if (ArtNames[I].Key == int32(P::CloudRealKitCAmt) && bThinAll) V = 0.f;      // 整份在天空球上：體積雲、遠景圖都不算薄雲
 				if (bArtPushed && V == ArtValues[I]) continue;
 				ArtValues[I] = V;
 				Art->SetScalarParameterValue(ArtNames[I].Value, V);
