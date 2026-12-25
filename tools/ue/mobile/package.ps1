@@ -27,6 +27,8 @@ if ($Step -in "sync", "all") {
 if ($Step -in "content", "all") {
   # 編輯器模組要先編過，建材質的腳本才找得到遊戲模式
   Run "$Ue\Engine\Build\BatchFiles\Build.bat" @("AzureRequiemEditor", "Win64", "Development", "-Project=$Proj", "-WaitMutex")
+  $env:AZR_GROVE_LOD_DIR = "$Out\grove_lods"
+  Run "python" @("$Wt\tools\ue\mobile\make_grove_lods.py", $env:AZR_GROVE_LOD_DIR)      # 遠看用的樹（手機沒有 Nanite）；要 numpy
   Run $Cmd @($Proj, "-ExecutePythonScript=$Wt\ue\Scripts\build_mobile_content.py", "-unattended", "-nosplash", "-RenderOffscreen")
   if (!(Test-Path "$Wt\ue\Content\AzrMobile\Maps\MobileFly.umap")) { throw "沒有建出手機版的地圖，看上面的【失敗】" }
 }

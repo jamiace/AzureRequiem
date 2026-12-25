@@ -7,7 +7,7 @@ exe 只能在 Windows 跑，手機用 APK。**狀態：純 C++ 測試通過；�
 ## 畫面走哪條路
 **和電腦版同一套**（`AAzrMobileGameMode::bDesktopLook`，預設開）：同一張 WeatherLab、同一個 `AAzrWeatherDirector`、同樣的雲、海、島，用 Unreal 的 Vulkan SM5 桌面渲染器（專案設定 Support Vulkan Desktop，Epic 標為實驗性、不建議用在上市產品）。
 - 官方文件沒寫體積雲支不支援。論壇有人說這條路才看得到雲；UE4 時有人開體積雲就閃退。要實機才知道。
-- ROG 讀 UE 5.9 原始碼：體積雲只要求 SM5 以上加 `r.VolumetricCloud.Support`>0，沒有擋 Android。平台設定 `VULKAN_SM5_ANDROID`：Lumen、距離場支援；沒有 Nanite：地形改成自己投影子，岩石與樹的替代網格在手機那份內容裡改成 100% 三角形（`build_mobile_content.py` 會列出總數）；水面走 simple forward，海可能和電腦版不同。
+- ROG 讀 UE 5.9 原始碼：體積雲只要求 SM5 以上加 `r.VolumetricCloud.Support`>0，沒有擋 Android。平台設定 `VULKAN_SM5_ANDROID`：Lumen、距離場支援；沒有 Nanite：地形改成自己投影子，岩石的替代網格在手機那份內容裡改成 100% 三角形；樹叢近處用原網格，遠處換三層自己做的網格（`make_grove_lods.py`：葉子變少變大、總面積不變；不用引擎自動簡化，它會丟掉小葉只剩暗粗塊）。樹、內容、著色器要同一版（目前 r38，ead7712），來源換版後不要再跑 `-Step sync`；三角形數對不上時腳本會報失敗；水面走 simple forward，海可能和電腦版不同。
 - 有沒有真的走 SM5：記錄檔要出現「Vulkan SM5 RHI will be used!」。
 - 渲染器沒開起來時會停在說明畫面並寫出顯示晶片與驅動版本，不會偷偷換成簡化版。
 - 進關後各項品質（`sg.*`）調回 3（和電腦一樣）；解析度預設 100%，按鈕可以自己選 75%、50%。左上顯示每秒幾張。
