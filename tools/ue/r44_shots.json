@@ -1869,7 +1869,8 @@
     "CloudRealKitFar": 1,
     "CloudTracingHighKm": 190,
     "SunDiskBrightness": 0.05,
-    "SkyIslandBacklit": 0
+    "SkyIslandBacklit": 0,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [
@@ -2173,7 +2174,8 @@
     "CloudRealKitFar": 1,
     "CloudTracingHighKm": 190,
     "SunDiskBrightness": 0.05,
-    "SkyIslandBacklit": 0
+    "SkyIslandBacklit": 0,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [
@@ -2477,7 +2479,8 @@
     "CloudRealKitFar": 1,
     "CloudTracingHighKm": 190,
     "SunDiskBrightness": 0.05,
-    "SkyIslandBacklit": 0
+    "SkyIslandBacklit": 0,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [
@@ -2631,7 +2634,8 @@
     "SkyIslandBacklit": 0,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12,
-    "CloudRealKitUpDet": 1
+    "CloudRealKitUpDet": 1,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [

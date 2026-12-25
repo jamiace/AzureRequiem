@@ -99,7 +99,7 @@ inline double SkyFull(P p) {
   switch (p) {
     case P::CloudRealKitACov: case P::CloudRealKitBCov: case P::CloudRealKitUCov: case P::CloudRealKitBMix: return 1.0;
     case P::CloudRealKitCAmt: return 1.5;
-    case P::CloudRealKitFull: case P::CloudRealKitRain: case P::CloudRealKitSunSoft: case P::CloudRealKitTop: case P::SunDiskBrightness: case P::SkyIslandFill: return 1.0;
+    case P::CloudRealKitFull: case P::CloudRealKitRain: case P::CloudRealKitSunSoft: case P::CloudRealKitSunGap: case P::CloudRealKitTop: case P::SunDiskBrightness: case P::SkyIslandFill: return 1.0;
     case P::CloudRealKitABaseM: case P::CloudRealKitBBaseM: case P::CloudRealKitUBaseM: case P::CloudRealKitCBaseM: return 800.0;
     case P::CloudRealKitAThickM: case P::CloudRealKitBThickM: return 400.0;
     case P::CloudRealKitUThickM: return 3000.0;
