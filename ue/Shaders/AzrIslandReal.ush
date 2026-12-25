@@ -82,6 +82,14 @@ float3 AzrGrove_Base(float3 Wcm, float t, float v)
 	return c * lerp(0.16, 1.25, v * v);
 }
 
+/** 葉團裡墊的粗塊（v＝0.30）近看是葉縫裡的暗處；離遠了 Nanite 會先丟掉小葉、留下粗塊，還照暗處的顏色畫就變成一顆顆黑圓球（r39）。
+ *  120～500 m 之間把暗處提到葉子的亮度，樹幹（v 小於 0.1）不動；太陽低於約 6 度不變，14 度到滿【提案】 */
+static const float AZR_GROVE_COREVIS = 0.64;
+float AzrGrove_Vis(float v, float3 Wcm, float3 Cam, float Sz)
+{
+	return lerp(v, max(v, AZR_GROVE_COREVIS), smoothstep(120.0, 500.0, length(Wcm - Cam) * 0.01) * smoothstep(0.10, 0.24, Sz) * smoothstep(0.10, 0.20, v));
+}
+
 /** 遠處的樹：一棵只剩一兩個像素時，暗的內側和自己的影子會讓整棵變成黑點；越遠越收成「這一帶草坡再深一點」的顏色。
  *  1.2 km 內不變；太陽低於約 6 度完全不變（日落的剪影照舊），14 度到滿【提案】 */
 static const float AZR_GROVE_FAR = 0.80;      // 最遠收掉幾成；0＝關

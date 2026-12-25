@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
 #endif
         g_px++; g_taps += t_taps; t_taps = 0;
       } else if (g.id == NEAR_ID) {
-        const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Far(AzrGrove_Base(p * 100, q.u, q.v), p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
+        const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Far(AzrGrove_Base(p * 100, q.u, AzrGrove_Vis(q.v, p * 100, c.o * 100, S.z)), p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else {
         const Ball& b = B[size_t(-2 - g.id)]; N = normalize(p - b.c); const float n = AzrIsland_Noise(float2(b.c.x, b.c.y) / 90.0f); A = lerp(float3(0.022f, 0.040f, 0.011f), float3(0.058f, 0.078f, 0.020f), saturate(b.rnd * 0.7f + n * 0.5f - 0.1f)); A = lerp(A, float3(0.085f, 0.080f, 0.028f), 0.5f * smoothstep(0.86f, 1.0f, b.rnd)); const float vv = saturate(b.v * (0.75f + 0.35f * N.z)); A *= lerp(0.16f, 1.25f, vv * vv); A = AzrGrove_Far(A, p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       }
