@@ -27,6 +27,8 @@ BLUFF = 0.12                                          # 崖面有幾成是真的
 BLUFF_AT = ((1080.0, -2560.0, 380.0),)                # 一定要有崖的地方（北、東、半徑 m）：近看崖面的機位 cliff1【提案】
 BLUFF_NO = ((2700.0, 560.0, 520.0), (2725.0, -2600.0, 450.0))      # 不要崖的地方：岸邊緊貼高山的矮丘，背光時像黑色坑洞；導演圈的那片右上【提案】
 SLOPE_MAX = 1.55                                     # 地形本身最陡 57 度（岩塊推出來後會再陡一些）【提案】
+LAYER, LAYER_K = 22.0, float(os.environ.get("AZR_ROCK_LAYER", "0.65"))      # 岩層平均幾公尺厚、多明顯（0＝沒有層）【提案】
+EDGE_ROCK = float(os.environ.get("AZR_ROCK_EDGE", "7.5"))      # 岩面最後再切細到幾公尺；9.5＝不再切【提案】
 SKIRT = 40.0                                         # 裙邊深度（m）：25 km 外一個像素約 20 m，要比它深【提案】
 t0 = time.time()
 def log(*a): print("%6.1fs" % (time.time() - t0), *a, flush=True)
@@ -215,11 +217,12 @@ def place(P, H, NX, NY, NZ, W, x0, y0, dx, O, B0):
             wx = 26 * (fbm(x / 90, y / 90, h / 90, 3, 2) - 0.5); wy = 26 * (fbm(x / 90, y / 90, h / 90, 5, 2) - 0.5); wz = 16 * (fbm(x / 90, y / 90, h / 90, 7, 2) - 0.5); X, Y, Z = x + wx, y + wy, h + wz
             br = fbm(x / 420, y / 420, h / 300, 11, 3); br = min(max((br - 0.36) / 0.22, 0.0), 1.0)      # 有的地方碎、有的地方是整片岩面
             f1, e1 = facet(X / 74, Y / 74, Z / 150, 1); f2, e2 = facet(X / 31, Y / 31, Z / 62, 2); f3, e3 = facet(X / 13, Y / 13, Z / 19, 4)
-            d = 13.0 * f1 - 7.0 * np.exp(-e1 * 14) + (0.35 + 0.65 * br) * (5.2 * f2 - 3.0 * np.exp(-e2 * 12)) + (0.25 + 0.75 * br) * 2.0 * f3 + 5.0
-            # 岩層：硬的凸、軟的縮，厚薄不一；沿著崖面約 85 m、25 m 就換一段，不會一條橫線拉到底
-            hb = h + 0.05 * x - 0.03 * y + 18 * (fbm(x / 600, y / 600, 0.3, 21, 2) - 0.5) + 1.2 * wz; s1 = vnoise(hb / 27, x / 85, y / 85, 23); s2 = vnoise(hb / 9.5, x / 25, y / 25, 25)
-            d += 2.4 * (min(max((s1 - 0.40) / 0.20, 0.0), 1.0) - 0.5) + 2.0 * (min(max((s2 - 0.42) / 0.16, 0.0), 1.0) - 0.5)
-            sh = min(max((h - 1.0) / 14.0, 0.18), 1.0); d *= w * sh; h += (2.6 * f2 + 1.5 * f3) * w * sh      # 直接上下動的碎稜不會折疊：窄溝裡岩塊推不出來的地方，才不會剩一塊光滑的面
+            d = 13.0 * f1 - 7.0 * np.exp(-e1 * 14) + (0.35 + 0.65 * br) * (4.6 * f2 - 3.0 * np.exp(-e2 * 12)) + (0.25 + 0.75 * br) * 0.8 * f3 + 5.0
+            sh = min(max((h - 1.0) / 14.0, 0.18), 1.0); d *= w * sh; h += (2.0 * f2 + 0.6 * f3) * w * sh      # 直接上下動的碎稜不會折疊：窄溝裡岩塊推不出來的地方，才不會剩一塊光滑的面
+            # 岩層（對照夏威夷 Na Pali 的照片）：硬的一層陡、露石頭，軟的一層緩、站得住草。只把坡重新分配，總高度不變。每層厚薄、硬度都不同，沿著崖面斷斷續續；層會彎、會被裂塊錯開，不會一條線拉到底像梯田【提案】
+            hb = h + 0.05 * x - 0.03 * y + 26 * (fbm(x / 700, y / 700, 0.3, 21, 2) - 0.5) + 34.0 * (fbm(x / 120, y / 120, 0.7, 33, 2) - 0.5) + 20.0 * (fbm(x / 42, y / 42, 0.9, 35, 2) - 0.5) + 5.0 * f1; tb = hb / LAYER + 1.5 * vnoise(hb / 55.0, 0.5, 0.5, 23); lb = np.floor(tb); fr = tb - lb; hh = hsh(int(lb), 7, 3, 27); hf = 0.24 + 0.22 * hh[0]
+            on = min(max((fbm(x / 62, y / 62, lb * 3.7, 29, 2) - 0.47) / 0.12, 0.0), 1.0) * min(max(1.6 * hh[1] - 0.15, 0.0), 1.0)
+            q0 = min(fr / hf, 1.0); q0 = q0 * q0 * (3 - 2 * q0) * 0.5 + q0 * 0.5; h += LAYER * LAYER_K * on * (q0 - fr) * w * sh
         B0[q] = h; O[q, 0] = x + a * d; O[q, 1] = y + b * d; O[q, 2] = h + c * d * 0.6
 
 @njit(cache=True)
@@ -322,15 +325,15 @@ for _ in range(3): H = H + sl_ * np.maximum(nd.gaussian_filter(H, 1.6) - SLOT - 
 for cx_, cy_, r_ in ((2672.0, 1395.0, 120.0),): w_ = (1 - ss(r_ - 60.0, r_, np.hypot(X[:, None] - cx_, Y[None, :] - cy_))) * ss(18.0, 32.0, H); H = H * (1 - w_) + nd.gaussian_filter(H, 5.0) * w_
 NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), np.maximum(SC * ss(0.92, 0.80, NZ), CL * ss(0.84, 0.70, NZ))), 0.8).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))
-# 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 6 m
+# 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 9.5 m，裸岩再切到 EDGE_ROCK
 keep = H > -45; q = keep[:-1, :-1] | keep[1:, :-1] | keep[:-1, 1:] | keep[1:, 1:]; I, J = np.nonzero(q); a = I * n + J; b, c, d = a + n, a + 1, a + n + 1
 alt = ((I + J) & 1)[:, None] > 0; tri = np.concatenate([np.where(alt, np.stack([a, b, c], 1), np.stack([a, b, d], 1)), np.where(alt, np.stack([b, d, c], 1), np.stack([a, d, c], 1))]).astype(np.int64)
 u, tri = np.unique(tri, return_inverse=True); tri = tri.reshape(-1, 3); P = np.stack([X[u // n], Y[u % n]], 1).astype(np.float64); O = np.empty((len(P), 3)); B0 = np.empty(len(P)); place(P, H, NX, NY, NZ, W, X[0], Y[0], dx, O, B0)
 log("底網格", len(P), len(tri))
-for it, lim in enumerate((13.0, 10.5, 9.5) if GULLY > 0 else (13.0, 9.5, 8.0)):
+for it, lim in enumerate(((13.0, 10.5, 9.5) if GULLY > 0 else (13.0, 9.5, 8.0)) + ((EDGE_ROCK * 1.25, EDGE_ROCK) if EDGE_ROCK < 9.0 else ())):
     e = np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1); key = e[:, 0] * len(P) + e[:, 1]; uk, inv = np.unique(key, return_inverse=True); ea, eb = uk // len(P), uk % len(P)
     pm = (P[ea] + P[eb]) / 2; wm = nd.map_coordinates(W, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1); zz = (O[ea, 2] + O[eb, 2]) / 2
-    cut = (np.linalg.norm(O[ea] - O[eb], axis=1) > lim) & ((wm > (0.20 if GULLY > 0 else 0.12)) | ((it == 0) & (nd.map_coordinates(BD, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1) > 0.3))) & (zz > -6); ni = np.full(len(uk), -1); ni[cut] = len(P) + np.arange(cut.sum()); m = ni[inv].reshape(3, -1).T      # 每個三角形三條邊的新點（沒切＝-1）
+    cut = (np.linalg.norm(O[ea] - O[eb], axis=1) > lim) & ((wm > (0.45 if it > 2 else 0.20 if GULLY > 0 else 0.12)) | ((it == 0) & (nd.map_coordinates(BD, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1) > 0.3))) & (zz > -6); ni = np.full(len(uk), -1); ni[cut] = len(P) + np.arange(cut.sum()); m = ni[inv].reshape(3, -1).T      # 每個三角形三條邊的新點（沒切＝-1）
     Q = np.empty((cut.sum(), 3)); QB = np.empty(len(Q)); place(pm[cut], H, NX, NY, NZ, W, X[0], Y[0], dx, Q, QB); B0 = np.concatenate([B0, QB]); P = np.concatenate([P, pm[cut]]); O = np.concatenate([O, Q]); A, B_, C = tri.T; x, y, z = m.T; s = (x >= 0) * 1 + (y >= 0) * 2 + (z >= 0) * 4; out = [tri[s == 0]]
     def add(sel, *T3): out.extend(np.stack([t[sel] for t in T], 1) for T in T3)
     add(s == 7, (A, x, z), (x, B_, y), (z, y, C), (x, y, z)); add(s == 1, (A, x, C), (x, B_, C)); add(s == 2, (B_, y, A), (y, C, A)); add(s == 4, (C, z, B_), (z, A, B_))
