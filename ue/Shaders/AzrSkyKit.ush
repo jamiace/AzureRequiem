@@ -1043,7 +1043,7 @@ AzrCloudUEOut AzrKit_MediaCore(AzrCloudParams P, AzrKit K, float3 RelCm, float3 
 		{
 			// 越遠越淡，一層層融進天色。低太陽正前方不變淡那麼多：太陽圓盤比天空亮一千倍以上，雲太薄就整顆透出來，看起來像在雲的前面（導演 2026-12-25）【提案】
 			float lowF = 1.0 - smoothstep(0.08, 0.30, SunDir.z), sa = degrees(acos(clamp(dot(RelCm, SunDir) / max(length(RelCm), 1.0), -1.0, 1.0)));
-			O.Extinction *= exp(-farK * (3.2 - 1.6 * min(K.FarMid, 1.0) * (1.0 - lowF) - 2.4 * max(K.FarMid - 1.0, 0.0) * lowF - 2.0 * lowF * exp(-sa * sa / 12.0)));      // 合併：白天補遠雲（FarMid，上限 1）＋太陽正前方遠雲加厚（光色 b5974ef）
+			O.Extinction *= exp(-farK * (3.2 - 1.6 * min(K.FarMid, 1.0) * (1.0 - lowF) - 2.4 * max(K.FarMid - 1.0, 0.0) * lowF - 2.0 * lowF * (1.0 - 0.7 * K.Thin) * exp(-sa * sa / 12.0)));      // 合併：白天補遠雲（FarMid，上限 1）＋太陽正前方遠雲加厚（光色 b5974ef）
 		}
 		O.Extinction = max(O.Extinction, veil) * lerp(0.20, 1.0, cr) * (1.0 - 0.75 * K.UBelly * (cu ? (1.0 - smoothstep(0.25, 0.5, bd)) * (1.0 - smoothstep(900.0, 2400.0, T)) : 0.0));
 		if (cu && tuft && !sm && K.UVeil > 0.0) { vPat = AzrKit_UPat(K, Shape, SS, float3(m.xy - wind, m.z), distM); O.Extinction *= AzrKit_UThin(K, T, vPat); }
