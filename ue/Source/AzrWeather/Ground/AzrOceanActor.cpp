@@ -128,13 +128,22 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 	APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const float SunEl = UKismetMaterialLibrary::GetVectorParameterValue(this, WeatherMPC, NSun).A;
 	const bool bOn = Cam && AppliedV2 == 1 && GetScalar(NOcc, 0.f) > 0.f && GetScalar(NSpark, 0.f) > 0.f && SunEl > -1.5f && SunEl < 14.f;
-	if (bOn && !bSunVisTried)
+	// 固定立體雲開著（azr.CloudVol 1）就看那片雲，關掉看舊的雲；中途切換時重新載一次
+	static IConsoleVariable* VolVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudVol"));
+	const bool bVol = VolVar && VolVar->GetInt() > 0;
+	if (bOn && (!bSunVisTried || bVol != bSunVisVol))
 	{
 		bSunVisTried = true;
-		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrSunVis.M_AzrSunVis")))
+		bSunVisVol = bVol;
+		bSunVisOn = false;      // 換雲那一格直接換新值，不從舊值慢慢接
+		SunVisMat = nullptr;
+		UMaterialInterface* M = bVol ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVolVis.M_AzrCloudVolVis")) : nullptr;
+		if (bVol && !M) UE_LOG(LogAzrOcean, Warning, TEXT("找不到 M_AzrCloudVolVis（先跑 ue/Scripts/build_cloud_vol_sun.py）；太陽倒影仍看舊的雲"));
+		if (!M) M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrSunVis.M_AzrSunVis"));
+		if (M)
 		{
 			SunVisMat = UMaterialInstanceDynamic::Create(M, this);
-			SunVisRT = UKismetRenderingLibrary::CreateRenderTarget2D(this, 4, 4, RTF_R16f, FLinearColor::White);
+			if (!SunVisRT) SunVisRT = UKismetRenderingLibrary::CreateRenderTarget2D(this, 4, 4, RTF_R16f, FLinearColor::White);
 		}
 		else UE_LOG(LogAzrOcean, Warning, TEXT("找不到 M_AzrSunVis（先跑 ue/Scripts/build_sky_kit.py）；太陽倒影不看雲有沒有擋住"));
 	}

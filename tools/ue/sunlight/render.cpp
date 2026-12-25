@@ -93,21 +93,21 @@ static void six(float3 p, float4& a, float2& b, const float3* ax) { float o[6]; 
 
 #ifdef AZR_VOL
 static inline float3 wpos(float3 p) { p.z += (p.x * p.x + p.y * p.y) / 12720000.f; p.x += J[59]; p.y += J[60]; return p; }
-static inline float vext(float3 m, float pix) { float s = AzrVol_Dist(m, pix, 0); if (s < -60 - pix) return 0; return AzrVol_Ext(AzrVol_Fine(m, s, pix, 0), pix, m.z, AzrVol_Den(m, pix, 0)); }
-static float vshade(float3 p, float3 s, float D, int n, float pix) { float od = 0; for (int i = 0; i < n; i++) { float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 m = wpos(p + s * h); if (m.z > AZRV_Z0 + AZRV_H && s.z >= 0) break; od += vext(m, max(pix, h * .35f * 1.f * .01f)) * (t1 - t0); if (od > 400) break; } return od; }
+static inline float vext(float3 m, float pix) { float s = AzrVol_Dist(m, pix, 0); if (s < -90 - pix) return 0; float2 f = AzrVol_FineP(m, s, pix, 0); return AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, 0), f.y); }
+static float vshade(float3 p, float3 s, float D, int n, float pix) { float od = 0; for (int i = 0; i < n; i++) { float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 m = wpos(p + s * h); if (m.z > AZRV_Z0 + AZRV_H && s.z >= 0) break; float pp = max(pix, h * .0035f), s0 = AzrVol_Dist(m, pp, 0); od += vext(m, s0 < -120 - pp || s0 > 170 ? pp : max(pix, h * .001f)) * (t1 - t0);      /* 粗細照 AzrVol_Density 的 bShadow */ if (od > 400) break; } return od; }
 #endif
 struct Rng { uint64_t s; float f() { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; return (uint32_t)((s * 2685821657736338717ull) >> 32) * 2.3283064e-10f; } };
 // 下一個碰撞點（逐塊最大值的 Woodcock 追蹤）；沒有碰到回 false。trans＝true 時只問有沒有被擋
 static bool hit(float3& p, float3 d, float tmax, Rng& g)
 {
 #ifdef AZR_VOL      // 固定立體雲：空的地方照離雲面的距離跳，靠近雲才逐點丟骰子
-	float3 o0 = p; float t0 = 0;
+	float3 o0 = p; float t0 = 0; const float PX = J[61] > 0 ? J[61] : 10.f, XM = AZRV_EXT * 1.35f;      // J[61]：光子看到的細節（一個像素幾公尺）；1.35＝AzrVol_Ext 最濃的倍率
 	while (t0 < tmax)
 	{
 		float3 m = wpos(o0 + d * t0); if (m.z < 0 || (m.z > AZRV_Z0 + AZRV_H && d.z >= 0)) return false;
 		if (m.z > AZRV_Z0 + AZRV_H + 1) { t0 += max((m.z - AZRV_Z0 - AZRV_H) / max(-d.z, 1e-3f) * .5f, 5.f); continue; }
 		float s = AzrVol_Dist(m, 10, 0); if (s < -90) { t0 += (-s - 60) * .8f; continue; }
-		t0 -= logf(max(g.f(), 1e-9f)) / AZRV_EXT; if (t0 >= tmax) return false; float3 r = o0 + d * t0; if (g.f() * AZRV_EXT < vext(wpos(r), 10)) { p = r; return true; }
+		t0 -= logf(max(g.f(), 1e-9f)) / XM; if (t0 >= tmax) return false; float3 r = o0 + d * t0; if (g.f() * XM < vext(wpos(r), PX)) { p = r; return true; }
 	}
 	return false;
 #endif
@@ -161,18 +161,19 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 		float3 d = ray(.5f, .5f), Ls, Le; float T = 1, t = 5 + g.f() * J[27], dm = 0, dw = 0; float phs[2][3]; for (int k = 0; k < 2; k++) for (int m = 0; m < 3; m++) { float cs = dot(d, k ? moon : sun); phs[k][m] = hg(J[21] * se[m], cs) * (1 - J[23]) + hg(J[22] * se[m], cs) * J[23]; }
 #ifdef AZR_VOL      // 走法同 cloud_vol/fly.cpp：離雲面多遠就跳多遠；取樣點固定在每條視線自己的格子上
 		{
-			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float3 Q[3], E; t = 0; Q[0] = Q[1] = Q[2] = E;
+			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float3 Q[3], E; float pw_ = 0; t = 0; Q[0] = Q[1] = Q[2] = E;
 			for (int it = 0; it < 3000 && t < J[17] * 1000 && T > .005f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > AZRV_Z0 + AZRV_H && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
 				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
 				const float dt = J[27]; if (it == 0) { t += jit * dt; continue; } float pix = t * pw, s = AzrVol_Dist(m, pix, 0); if (s < -105 - pix) { t += dt * 4; continue; }
-				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < 4; k++) { float3 q = wpos(cam + d * max(t + (k - 1.5f) * .25f * dt, 0.f)); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, 0), pix, 0); float x = AzrVol_Ext(f.x, pix, q.z, den); e += x / 4; pit += x / 4 * f.y; } if (e <= 1e-6f) { t += dt; continue; }
+				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < 4; k++) { float3 q = wpos(cam + d * max(t + (k - 1.5f) * .25f * dt, 0.f)); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, 0), pix, 0); float x = AzrVol_Ext(f.x, pix, q.z, den, f.y); e += x / 4; pit += x / 4 * f.y; } if (e <= 1e-6f) { t += dt; continue; }
 				float tr = exp(-e * dt); { AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < 3; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < 3; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
-				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt;
+				dm += t * (1 - tr) * T; pw_ += pit / e * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt;
 			}
+			if (J[62] > 0) Le.x = dw > 0 ? pw_ / dw : 0;      // 只量凹凸
 			if (T <= .005f) T = 0;      // 透光剩 0.5% 就當全擋（引擎預設的停止門檻），不然極亮的太陽盤會從厚雲透出一個白點
 			o[0] = Ls.x; o[1] = Ls.y; o[2] = Ls.z; o[3] = T; o[4] = Le.x; o[5] = Le.y; o[6] = Le.z; o[7] = dw > 0 ? dm / dw : 0; continue;
 		}
