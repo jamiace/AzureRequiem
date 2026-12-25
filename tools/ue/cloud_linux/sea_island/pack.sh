@@ -1,0 +1,4 @@
+#!/bin/bash
+# pack.sh <標籤>：把海、島的 Content（增量）打包到共用資料夾
+D="/mnt/project-files/Azure_Requiem/ue_cloud_out/評審/雲端Unreal_工具/海和島"; mkdir -p "$D"
+cd ${PROJ:-/data/proj} && tar cf "$D/${N:-海島素材}.tar.tmp" ue/Content/AzrWeather/Maps ue/Content/AzrWeather/Materials/M_AzrOcean*.uasset ue/Content/AzrWeather/Materials/M_AzrIsland*.uasset $(ls ue/Content/AzrWeather/Materials/M_AzrGrove.uasset ue/Content/AzrWeather/Materials/M_AzrSunVis.uasset 2>/dev/null) ue/Content/AzrWeather/Textures/OceanV2 ue/Content/AzrWeather/Textures/CloudsReal/T_AzrRealMap.uasset ue/Content/AzrWeather/Textures/CloudsReal/T_AzrOceanSlope.uasset ue/Content/AzrWeather/Textures/CloudsReal/T_AzrShore.uasset $(ls -d ue/Content/AzrWeather/Ground ue/Content/AzrWeather/Meshes 2>/dev/null) $(ls ue/Content/AzrWeather/Textures/Clouds/T_AzrIsleNear*.uasset 2>/dev/null) && mv "$D/${N:-海島素材}.tar.tmp" "$D/${N:-海島素材}.tar"; cp -u /data/src/islands_soft.bin "$D/"; ls -la "$D"
