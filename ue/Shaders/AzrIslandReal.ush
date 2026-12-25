@@ -184,6 +184,8 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	// 岩層不是畫上去的條紋：有的地方斷掉、崩掉、被碎石蓋住，只有一段一段看得出來【提案】
 	float brk = smoothstep(0.34, 0.60, Map.Sample(S, m / 2600.0 + 0.37).g * 0.65 + mid * 0.35);
 	float ledge = lerp(0.5, smoothstep(0.30, 0.68, bed), 0.20 + 0.70 * brk), cliff = smoothstep(0.30, 0.55, 1.0 - N.z);
+	// 裸岩上的橫層沿著崖面約 100 m 就斷一段，不會一條線拉到底像梯田；草坡不變【提案】
+	float seg = 1.0; if (rock > 0.0) seg = lerp(1.0, smoothstep(0.38, 0.66, lerp(AzrIsland_Noise(float2(m.y / 105.0 + 3.0, hb / 46.0)), AzrIsland_Noise(float2(m.x / 105.0 + 3.0, hb / 46.0)), wx)), rock); ledge = lerp(0.5, ledge, seg);
 	float gK = lerp(0.35, 1.0, slide) * lerp(1.0, lerp(1.0, 0.45, ledge), cliff);
 	float gully = lerp(0.5, lerp(gb.x, ga.x, wx), gK); g += float2(ga.y * wx, gb.y * (1.0 - wx)) * slope * 0.30 * gK;
 	O.N = N - float3(g, 0.0) * lerp(0.45, 0.8, rock);
@@ -220,7 +222,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	c = lerp(c, float3(0.026, 0.040, 0.014), 0.40 * smoothstep(0.62, 0.84, AzrIsland_Noise(m / 7.0 + 13.0) * 0.45 + n27 * 0.25 + 0.30 * grit) * (1.0 - steep) * smoothstep(6.0, 30.0, h));
 	c = lerp(c, float3(0.018, 0.030, 0.010) * (0.7 + 0.6 * fine), forest);
 	// 岩壁：順著高度一層一層，亮暗岩交錯
-	float strata = Map.Sample(S, float2((m.x + m.y) / 1600.0, hb / 90.0)).g;
+	float strata = lerp(0.5, Map.Sample(S, float2((m.x + m.y) / 1600.0, hb / 90.0)).g, 0.35 + 0.65 * seg);
 	float3 rk = lerp(float3(0.060, 0.052, 0.048), float3(0.185, 0.155, 0.128), saturate(strata * 0.4 + mid * 0.35 + grit * 0.45 - 0.1));
 	rk *= lerp(float3(0.80, 0.76, 0.76), float3(1.16, 1.12, 1.06), ledge) * lerp(0.72, 1.22, smoothstep(0.35, 0.65, macro));
 	rk *= lerp(1.0, lerp(0.62, 1.18, smoothstep(9.0, 28.0, crag)), wall);      // 裂縫裡暗、凸出來的岩塊亮
