@@ -1,0 +1,34 @@
+// 手機版的介面（Slate）：左手搖桿飛、右手拖畫面看、右邊升降與速度；上面一排時間滑桿和快捷、天氣點選；讀取畫面也在這裡。
+//   全部用點、拖，沒有任何打字的地方（導演 2026-12-25：「可以讓我選擇時間與天氣，時間不要用打字喔」）。
+#pragma once
+#include "CoreMinimal.h"
+#include "Styling/SlateBrush.h"
+#include "Styling/SlateTypes.h"
+#include "Widgets/SCompoundWidget.h"
+
+class AAzrMobileGameMode;
+
+class SAzrMobileHud : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SAzrMobileHud) {}
+		SLATE_ARGUMENT(AAzrMobileGameMode*, Game)
+	SLATE_END_ARGS()
+	void Construct(const FArguments& Args);
+	void Detach() { Game = nullptr; }
+
+private:
+	AAzrMobileGameMode* Alive() const;
+	bool Flying() const;
+	/** 圓角按鈕；On＝現在是不是選中 */
+	TSharedRef<SWidget> Chip(const FString& Label, TFunction<bool()> On, TFunction<void()> Do, float MinW);
+	TSharedRef<SWidget> MakeControls();
+	TSharedRef<SWidget> MakeLoading();
+
+	TWeakObjectPtr<AAzrMobileGameMode> Game;
+	bool bHidden = false;      // 收起介面（只剩一顆「顯示」）
+	FSlateBrush Panel, ChipOff, ChipOn, Cover, BarBack, BarFill, Thumb;
+	FButtonStyle Clear;
+	FSliderStyle TimeStyle;
+	FProgressBarStyle LoadStyle;
+};
