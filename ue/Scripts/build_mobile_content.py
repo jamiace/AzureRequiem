@@ -115,14 +115,23 @@ def label():
 
 
 def meshes():
-    """手機沒有 Nanite，會改畫替代網格；電腦版的岩石替代網格只留 1% 的三角形，在手機上會變成幾塊大平面。這裡只改這份複製過來的內容，改成 100%"""
+    """手機沒有 Nanite，會改畫替代網格；電腦版的岩石替代網格只留 1% 的三角形，在手機上會變成幾塊大平面。這裡只改這份複製過來的內容：岩石改成 100%，樹叢改成四層遠近網格"""
     n = tris = 0; SM = U.get_editor_subsystem(U.StaticMeshEditorSubsystem)
     for d in ("/Game/AzrWeather/Ground/Rock", "/Game/AzrWeather/Meshes"):
         for p in EAL.list_assets(d, recursive=True):
             a = EAL.load_asset(p)
             if not isinstance(a, U.StaticMesh): continue
             s = SM.get_nanite_settings(a)
-            if s.get_editor_property("enabled") and s.get_editor_property("fallback_percent_triangles") < 1.0:
+            if "SM_AzrGrove_" in p:
+                # 幾十萬叢樹不能都畫滿：Nanite 在電腦上做的事（遠的少畫幾個三角形），手機用四層網格換。近處 100% 不變【提案】
+                s.set_editor_property("enabled", False); SM.set_nanite_settings(a, s, True)
+                o = U.StaticMeshReductionOptions(); o.set_editor_property("auto_compute_lod_screen_size", False); L = []
+                for pct, size in ((1.0, 1.0), (0.25, 0.12), (0.06, 0.045), (0.01, 0.015)):
+                    r = U.StaticMeshReductionSettings(); r.set_editor_property("percent_triangles", pct); r.set_editor_property("screen_size", size); L.append(r)
+                o.set_editor_property("reduction_settings", L)
+                if SM.set_lods(a, o) != 4: bad.append("%s：建不出四層網格" % p)
+                EAL.save_loaded_asset(a); U.log("[build_mobile_content] %s：%s" % (a.get_name(), [a.get_num_triangles(i) for i in range(a.get_num_lods())]))
+            elif s.get_editor_property("enabled") and s.get_editor_property("fallback_percent_triangles") < 1.0:
                 s.set_editor_property("fallback_target", U.NaniteFallbackTarget.PERCENT_TRIANGLES); s.set_editor_property("fallback_percent_triangles", 1.0); SM.set_nanite_settings(a, s, True); EAL.save_loaded_asset(a)
             n += 1; tris += a.get_num_triangles(0)
     U.log("[build_mobile_content] 手機要直接畫的網格 %d 個、共 %d 個三角形" % (n, tris))
