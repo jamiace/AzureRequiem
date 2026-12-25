@@ -19,7 +19,7 @@ inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.00268, .00188, .0002};
 inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
 inline constexpr double kTrueSunStarLum = 1.5;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
-inline constexpr double kTrueSunContrast = 1.12, kTrueSunSaturation = 1.12;
+inline constexpr double kTrueSunContrast = 1.35, kTrueSunSaturation = 1.12;
 
 /** Cloud Scattered Luminance Scale（太陽、月亮都是）：引擎只算兩階多重散射，光源越高漏掉的光越多；倍率由光子追蹤量出來，只看光源仰角、灰階，雲擋住時照樣是 0 */
 double TrueSunCloudScale(double elDeg);

@@ -19,9 +19,9 @@ def main():
     if k == "sheet":
         R = list(pool(vol, [(h, dict(w=480, h=270, **kw)) for h in HRS])); L.sheet([a for a, _ in R], [tag(h, p) for h, (_, p) in zip(HRS, R)], out)
     if k == "fly":      # 同一段路線（400 ft 爬到 10,000 ft、轉過太陽再轉開），時刻同時從 16:12 走到 19:36，不剪接
-        W, H, S = 480, 272, 40; n = 12 * S; f = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", "12", "-i", "-", "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE); q = []; x = y = 0.
+        W, H, S = 960, 540, 40; n = 24 * S; f = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", "24", "-i", "-", "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE); q = []; x = y = 0.
         for i in range(n):
-            a = i / (n - 1); s = lambda u: u * u * (3 - 2 * u); yw = 285 - 70 * s(a); up = s(min(a / .8, 1)); hr = np.interp(a, [0, .2, .38, .8, 1], [16.2, 17.6, 18., 18.5, 19.6]); q.append((hr, dict(cam=(0, 0, 122 + 2926 * up), yaw=yw, pitch=7 - 15 * up, w=W, h=H, P=dict(at=(x, y))))); v = L.vec(yw, 0) * 230 / 12; x += v[0]; y += v[1]
+            a = i / (n - 1); s = lambda u: u * u * (3 - 2 * u); yw = 285 - 70 * s(a); up = s(min(a / .8, 1)); hr = np.interp(a, [0, .2, .38, .8, 1], [16.2, 17.6, 18., 18.5, 19.6]); q.append((hr, dict(cam=(0, 0, 122 + 2926 * up), yaw=yw, pitch=7 - 15 * up, w=W, h=H, P=dict(at=(x, y))))); v = L.vec(yw, 0) * 230 / 24; x += v[0]; y += v[1]
         for a in pool(vol, q): f.stdin.write((np.clip(a, 0, 1) * 255 + .5).astype("u1").tobytes())
         f.stdin.close(); f.wait()
     if k == "check":

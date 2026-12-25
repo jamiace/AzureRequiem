@@ -162,7 +162,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 #ifdef AZR_VOL      // 走法同 cloud_vol/fly.cpp：離雲面多遠就跳多遠；取樣點固定在每條視線自己的格子上
 		{
 			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float3 Q[3], E; t = 0; Q[0] = Q[1] = Q[2] = E;
-			for (int it = 0; it < 3000 && t < J[17] * 1000 && T > .01f; it++)
+			for (int it = 0; it < 3000 && t < J[17] * 1000 && T > .005f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > AZRV_Z0 + AZRV_H && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
 				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
@@ -173,6 +173,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < 3; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
 				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt;
 			}
+			if (T <= .005f) T = 0;      // 透光剩 0.5% 就當全擋（引擎預設的停止門檻），不然極亮的太陽盤會從厚雲透出一個白點
 			o[0] = Ls.x; o[1] = Ls.y; o[2] = Ls.z; o[3] = T; o[4] = Le.x; o[5] = Le.y; o[6] = Le.z; o[7] = dw > 0 ? dm / dw : 0; continue;
 		}
 #endif
