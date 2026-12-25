@@ -59,6 +59,8 @@ private:
 	int32 Failed = 0;
 	// 這一張的等待紀錄（寫進 shots_result.json）
 	double ShotStart = 0, ReadyAt = 0, CaptureAt = 0;
+	double ChangeT = -1;      // 清單的 change_*：開始換天氣之後過了幾秒；-1＝還沒開始
+	bool bChangeHourDone = false;
 	int32 SettleFramesDone = 0, ShadersAtStart = 0, PsoAtStart = 0, StreamingAtStart = 0, ReadyFrames = 0;
 	int32 AlignFrames = 0;       // -AzrAlign=N：可重現拍攝。穩定後等到格數是 N 的倍數才清掉畫面歷史，再固定 AlignHold 格後拍（抖動、雜訊的相位每次一樣）；0＝關
 	int32 AlignHold = 128;       // -AzrAlignHold=

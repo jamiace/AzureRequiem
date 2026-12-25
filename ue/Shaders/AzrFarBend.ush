@@ -1,0 +1,31 @@
+// 遠處下彎：遠方的東西跟著海面一起往下移，永遠貼著海。海、島、樹、船、建築、飛機、飛彈、爆炸、煙都用這一條，不要各寫各的。
+//   只改畫面（材質的 World Position Offset）；物理、碰撞、命中判定、雷達距離一律用原本的平面座標。
+//   C++ 同一條式子在 ue/Source/AzrWeather/Public/Core/AzrFarBendCore.h；兩邊的數字由 tools/ue/far_bend_check.py 比對。
+//   40 km（131,000 ft）以內完全是 0；40～100 km 漸入；100 km 以外是地球的 d²/2R，和雲（AzrSkyKit.ush 的 AZR_KIT_2R）同一個半徑。
+#pragma once
+static const float AZR_FARBEND_2R = 12720000.0;      // 地球半徑 6,360 km 的兩倍（m）
+static const float AZR_FARBEND_NEAR = 40000.0;       // 這個距離以內不動（m）
+static const float AZR_FARBEND_FULL = 100000.0;      // 這個距離以外照地球（m）
+static const float AZR_FARBEND_CAP = 2000000.0;      // 海面網格鋪到 10,000 km：最多往下這麼多（m）
+
+/** 離鏡頭水平距離 distM（m）的地方往下移多少（m） */
+float AzrFarBend_DropM(float distM)
+{
+	return min(distM * distM / AZR_FARBEND_2R * smoothstep(AZR_FARBEND_NEAR, AZR_FARBEND_FULL, distM), AZR_FARBEND_CAP);
+}
+/** 用哪個鏡頭：Mpc＝FarBendCamCm（海面演員每格寫，w＝1）。畫影子那幾趟的「鏡頭」不一定是玩家的，所以優先用 Mpc；編輯器裡沒有演員在寫（w＝0）時用 View 的 */
+float3 AzrFarBend_Cam(float3 ViewCamCm, float4 MpcCam)
+{
+	return MpcCam.w > 0.5 ? float3(MpcCam.x, MpcCam.y, MpcCam.z) : ViewCamCm;
+}
+/** 頂點位移（cm）：接到 World Position Offset */
+float3 AzrFarBend_WPO(float3 PosCm, float3 CamCm)
+{
+	float2 d = float2(PosCm.x - CamCm.x, PosCm.y - CamCm.y);
+	return float3(0.0, 0.0, -100.0 * AzrFarBend_DropM(length(d) * 0.01));
+}
+/** 像素：把下移過的世界座標還原成平面座標（位移只有上下，水平距離不變，所以是精確的反算）。依高度、位置上色的材質要用這個，不然遠處的沙灘和林線會跟著鏡頭爬動 */
+float3 AzrFarBend_Rest(float3 PosCm, float3 CamCm)
+{
+	return PosCm - AzrFarBend_WPO(PosCm, CamCm);
+}

@@ -50,6 +50,10 @@ public:
 	const azrw::Params& Target() const { return Slots[ActiveSlot]; }
 	/** 這一格實際套到畫面上的值（天氣轉換中是內插後的值） */
 	const azrw::Params& Applied() const { return AppliedParams; }
+	/** 現在畫面用的是哪一套天空（AzrSkyTable.h 的編號、名稱）。只讀，不影響畫面。0＝沒有套天空表。換天空途中回傳正要離開或剛接手的那一套，CurrentSkyMoving() 是 true */
+	int32 CurrentSkyId() const { return SkyVar.Current() ? SkyVar.Current()->id : 0; }
+	FString CurrentSkyName() const;
+	bool CurrentSkyMoving() const { return SkyVar.Moving(); }
 	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
 	void SetParam(azrw::P Param, double Value);
 	/** 換天氣：bInstant＝true 直接跳過去 */

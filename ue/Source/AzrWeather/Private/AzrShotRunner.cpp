@@ -334,6 +334,8 @@ void AAzrShotRunner::BeginShot()
 	ReadyFrames = 0;
 	AlignCount = -1;
 	bWaitTimedOut = false;
+	ChangeT = -1;
+	bChangeHourDone = false;
 	LastFileSize = -1;
 	PendingWork(ShadersAtStart, PsoAtStart, StreamingAtStart);
 	Stage = EStage::Settle;
@@ -411,7 +413,26 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 				bWaitTimedOut = true;
 				UE_LOG(LogAzrShots, Warning, TEXT("等待逾時（%.0f 秒）：著色器 %d、PSO %d、串流 %d 還沒做完，照樣拍：%s"), List.maxWaitSeconds, Sh, Pso, Str, *FromUtf8(S.name));
 			}
-			if (AlignFrames > 0 && !bTimeout)
+			// 換天氣的過程：和遊戲選單一樣，先換天氣、一秒後換時刻，再等 change_after 秒
+			if (S.changeAfterSec >= 0)
+			{
+				AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
+				if (!Dir) return;
+				if (ChangeT < 0)
+				{
+					ChangeT = 0;
+					Dir->SetCloudClock(S.cloudTimeSec, false);      // 雲的時鐘凍住時天空會直接到位，看不到過程
+					Dir->SetParam(azrw::P::WeatherTransitionSec, 8.0);      // 和遊戲（FullWeatherBlendSec）一樣
+					if (S.changeWeather >= 0) Dir->SetWeatherType(S.changeWeather, false);
+					return;
+				}
+				ChangeT += DeltaSeconds;
+				const double HourAt = S.changeWeather >= 0 ? 1.0 : 0.0;
+				if (!bChangeHourDone && ChangeT >= HourAt) { bChangeHourDone = true; if (S.changeHour >= 0) Dir->SetParam(azrw::P::TimeHour, S.changeHour); }
+				if (ChangeT < (S.changeHour >= 0 ? HourAt : 0.0) + S.changeAfterSec) return;
+				UE_LOG(LogAzrShots, Log, TEXT("%s：換天氣後 %.1f 秒拍，天空 %s"), *FromUtf8(S.name), ChangeT, *Dir->CurrentSkyName());
+			}
+			else if (AlignFrames > 0 && !bTimeout)
 			{
 				if (AlignCount < 0)
 				{

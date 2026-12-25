@@ -1,6 +1,7 @@
 // 見 AzrIslandActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrIslandActor.h"
 #include "AzrWeatherDirector.h"
+#include "AzrFarBend.h"
 #include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -415,7 +416,7 @@ void AAzrIslandActor::UpdateLook()
 	const bool bRock = Real && RockTiles.Num() > 0;      // 真立體的島自己投影子：看到的和投影子的是同一份，影子才不會一塊塊忽有忽無
 	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Real ? Real : Mat); C->SetVisibility(bRock); }
 	for (UProceduralMeshComponent* C : TileComponents) C->SetVisibility(!bRock);
-	for (UStaticMeshComponent* C : ShadowTiles) C->SetVisibility(!bRock);
+	for (UStaticMeshComponent* C : ShadowTiles) { if (TerrainMaterial) C->SetMaterial(0, TerrainMaterial); C->SetVisibility(!bRock); }      // 投影子的也要跟著下彎，不能用引擎預設材質
 }
 
 void AAzrIslandActor::PlantGroves()
@@ -477,6 +478,15 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	UpdateLook();
 	UpdateLods(false);
+	// 40 km 外跟著海面往下彎（ue/docs/far-bend.md）；近處的塊整個關掉，和以前一樣
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		const FVector C0 = Cam->GetCameraLocation();
+		for (UProceduralMeshComponent* C : TileComponents) AzrFarBend::Update(C, C0);
+		for (UStaticMeshComponent* C : ShadowTiles) AzrFarBend::Update(C, C0);
+		for (UStaticMeshComponent* C : RockTiles) AzrFarBend::Update(C, C0);
+		for (UInstancedStaticMeshComponent* C : Groves) AzrFarBend::Update(C, C0);
+	}
 }
 
 void AAzrIslandActor::UpdateLods(bool bForce)
