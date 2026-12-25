@@ -9,7 +9,7 @@ param(
   [string]$Sdk = "D:\azr_store\android\sdk",
   [string]$Jdk = "D:\azr_store\android\jdk21",
   [string]$Assets = "D:\azr_store\mobile_out\assets",
-  [string]$From = "D:\Azure_Unreal\AzureRequiem",
+  [string]$From = "D:\Azure_Unreal\ue_run2",
   [string]$Islands = "D:\azr_store\assets_source\terrain\islands_soft.bin",
   [string]$Ver = "0.2"
 )
