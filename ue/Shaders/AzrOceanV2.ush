@@ -1022,7 +1022,7 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, f
 	float rock = smoothstep(0.35, 0.75, 1.0 - n.z * n.z);
 	float3 alb = lerp(float3(0.050, 0.075, 0.026), float3(0.17, 0.125, 0.105), rock);
 	float3 c = alb * (SunN * (1.0 / 3.14159265) * saturate(dot(n, L)) + SkyL * (0.6 + 0.4 * n.z));
-	c = c * lerp(1.0, 0.30, AzrV2_gBack);      // 島變剪影，倒影跟著暗（0.30＝AZR_BACK_DARK）      //sea22
+	c = c * lerp(1.0, 0.50, AzrV2_gBack);      // 島變剪影，倒影跟著暗（0.50＝AzrIslandReal.ush 的 AZR_BACK_DARK，兩邊要一起改）      //sea22
 	return float4(c, max(tc, 1.0));
 }
 
