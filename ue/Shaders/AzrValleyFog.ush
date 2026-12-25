@@ -11,6 +11,13 @@ float2 AzrValleyFog_Ground(Texture2D Gnd, SamplerState S, float2 en)
 	if (any(q < 0.004) || any(q > 0.996)) return float2(0.0, 0.0);
 	return Gnd.SampleLevel(S, q, 0.0).rg * 2000.0;
 }
+// 附近 900 m 內最高的地面（m），島外＝0。低雲不貼到島用
+float AzrValleyFog_GroundTop(Texture2D Gnd, SamplerState S, float2 en)
+{
+	float2 q = float2(en.x + 6000.0, 4000.0 - en.y) / (2.0 * AZR_FOG_HALF_M) + 0.5;
+	if (any(q < 0.004) || any(q > 0.996)) return 0.0;
+	return Gnd.SampleLevel(S, q, 0.0).b * 2000.0;
+}
 // 這一帶有沒有霧（0～1）：山腳到半山有，外海沒有；山頂高過霧太多的地方由地面自己擋掉
 float AzrValleyFog_Near(float2 g, float topM) { return smoothstep(25.0, 260.0, g.y); }
 // 保守判斷：0＝一定沒有

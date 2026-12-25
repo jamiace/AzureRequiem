@@ -27,6 +27,7 @@ struct AzrKit
 	float UVeil;      // 雲海低處變薄：只剩一層半透明的藍灰，透出底下的海，雲頂才是白的（導演的客機影片、照片 96）；0＝原樣【提案】
 	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
 	Texture2D GndTex;      // 霧用的地面高度 T_AzrFogGround
+	float GndOn;           // 1＝GndTex 真的是地面高度圖，低雲不貼到島的地面（AzrKit_OffGround）；0＝沒有匯入那張圖，不跑【提案】
 	Texture2D HiTex;            // 每種天空自己的高空雲（T_AzrKitHigh，RGBA 各四格＝16 種，類型 4～19；tools/ue/cirrus/make_sky_highs.py）【提案】
 };
 float AzrKit_Sheet(AzrKit K);
@@ -296,7 +297,7 @@ float AzrKit_Bend(AzrKit K, float distM) { return K.Round * distM * distM / AZR_
 // 遠處的雲一路壓到海平線（導演 2026-12-25：海平面到雲層中間有一條空白）。0＝近處照原樣、1＝最遠；每一層都用這一個，遠近才一致【提案】
 float AzrKit_FarK(AzrKit K, float distM) { return K.Far > 0.0 ? K.Far * smoothstep(30000.0, 110000.0, distM) : 0.0; }
 // 小積雲的遠處（KitFar）：雲量隨距離加到幾乎連成一片，一路疊到海平線。圖不變，所以近處的雲原地不動；雲海（UKm 30 以上）本來就鋪滿，不用【提案】
-float AzrKit_FarFill(AzrKit K, float distM) { return K.Band > 0.0 && K.Far > 0.0 ? 0.62 * K.Far * smoothstep(16000.0, 62000.0, distM) : 0.0; }
+float AzrKit_FarFill(AzrKit K, float distM) { return K.Band > 0.0 && K.Far > 0.0 ? K.Far * lerp(0.34, 0.62, smoothstep(16000.0, 62000.0, distM)) : 0.0; }      // 近處也留一點：雲帶外面要有零星的雲，不能是一刀切開的空天（導演 2026-12-25）
 float AzrKit_UFar(AzrKit K, float distM) { return AzrKit_USmall(K) ? lerp(K.UCov, max(K.UCov, 1.02), pow(AzrKit_FarK(K, distM), 0.45)) : K.UCov; }
 float3 AzrKit_RoundRel(AzrKit K, float3 RelCm) { if (K.Round > 0.0) RelCm.z += 100.0 * AzrKit_Bend(K, length(RelCm.xy) * 0.01); return RelCm; }
 // 跟著地球彎時，貼海空氣層在這條視線的哪一段（m）：往上看照舊從鏡頭上方 lo 開始；越接近海平線越遠，最遠放在 6～16 km，
@@ -502,10 +503,22 @@ float4 AzrKit_Under(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, flo
 	return float4(lerp(lerp(shd, lit, ray), float3(0.12, 0.20, 0.62), 0.70 * dn) / (2.0 * AZR_PI), 0.92 * k);
 }
 // ---- 日落的加料結束 ----
+// 低雲（連片雲、雲海積雲）碰到島的高處時不切進地面：比附近最高的地面高不到 AZR_GND_GAP_M 的地方沒有雲，再往上是正常的軟邊。
+// 台地高 1,300～1,500 m、連片雲底也在 1,300～1,500 m，以前雲會平貼在草地上（r32 1400_3500ft）。
+// m＝真正的世界位置（地面不跟風走）。只在鏡頭近處，9～15 km 漸漸關掉，遠看島的認可畫面不變。先擋高度和雲的種類才讀圖，因為往太陽的取樣也會走這裡【提案】
+static const float AZR_GND_GAP_M = 60.0, AZR_GND_TOP_M = 2000.0;
+float AzrKit_OffGround(AzrKit K, SamplerState S, float4 e, float3 m, float distM)
+{
+	if (K.GndOn <= 0.0 || e.x <= 0.0 || m.z > AZR_GND_TOP_M || distM > 15000.0 || !(e.z == 1.0 || e.z == 4.0)) return e.x;
+	float g = AzrValleyFog_GroundTop(K.GndTex, S, m.xy); if (g < 25.0) return e.x;
+	float c = 0.7 * (m.z - g - AZR_GND_GAP_M);
+	return lerp(min(e.x, c), e.x, smoothstep(9000.0, 15000.0, distM));      // 削掉的地方留負值，空的地方照樣整段跳過
+}
 float3 AzrKit_CD(AzrKit K, float3 RelCm, float3 CamCm, float2 wind, Texture2D Map, Texture2D Map2, SamplerState S)
 {
 	RelCm = AzrKit_RoundRel(K, RelCm);
 	float4 e = AzrKit_Edge(K, Map, Map2, S, AzrCloud_WorldM(CamCm + RelCm), AzrCloud_WorldM(CamCm), wind, length(RelCm) * 0.01);
+	e.x = AzrKit_OffGround(K, S, e, AzrCloud_WorldM(CamCm + RelCm), length(RelCm) * 0.01);
 	if (e.x > 0.0) return float3(e.x * 0.001, e.y * 0.001, e.z + 0.98 * e.w * 0.5);
 	if (K.Fog > 0.0) { float3 mf = AzrCloud_WorldM(CamCm + RelCm); if (AzrValleyFog_In(K.GndTex, S, K.FogTopM, mf.xy, mf.z)) return float3(0.001, 0.0, 7.0); }
 	return e.x > (AzrKit_Hi1(K, CamCm.z * 0.01) > 0.5 ? -12.0 : -110.0) ? float3(1e-5, 0.0, 1.0) : float3(0.0, 0.0, 0.0);

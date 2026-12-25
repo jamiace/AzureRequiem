@@ -68,3 +68,8 @@
 導演：海平面到雲層中間有一條空白間隔。原因：Round 0 時雲是平的，而且從追蹤距離的 60% 就變淡（日落 08 追 45 km）。
 三個參數一起開：`CloudRealKitRound 1`、`CloudTracingMaxKm 190`、`CloudRealKitFar 1`。清單 `far_shots.json`＝05、08、09 的新版，舊版不要蓋掉。
 遠雲在日落時壓暗、偏橘紅，太陽附近再薄一點，太陽才看得到。離線看過；Unreal 未實拍、毫秒未量。
+
+## 不再用雲帶遮罩做「一側雲」「雲底一線光」（導演 2026-12-25 退件）
+導演：「不會剛好太陽那個高度完全沒有雲」「半邊雲，更假」。原因是 `CloudRealKitBand`：帶子外面一律沒雲，邊界整齊、海平線空一圈。
+改用 `noband_shots.json`（Band 0、自然疏密、遠雲開）：overcast_gaps 取代 deck_strip、broken_side 取代 side_left、broken_right 取代 side_right，前兩個附左右 90 度。
+side_left、side_right、deck_strip、band_pink、band_fire 不要再拍。Band 大於 0 又開 KitFar 時，帶子外面現在也會留零星雲，但邊仍偏整齊。離線看過，Unreal 未實拍。

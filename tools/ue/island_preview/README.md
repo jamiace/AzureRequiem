@@ -16,3 +16,14 @@ ROG 重跑（依序）：
 - 地面每像素平均取樣：63 次 → 27～52 次（離線數的，不是毫秒）；立體島三角形 1,104 萬 → 590 萬；樹叢 26.1 萬 → 29.8 萬。
 - 小樣：`python tools/ue/island_preview/run.py <網格資料夾> <T_AzrRealMap.png> <輸出.png> 北m 東m 高m yaw pitch vfov 太陽方位 太陽仰角`。天空、海、光線是假色。
 - 沒看過：Unreal 的光線與陰影、樹在陡坡上會不會懸空、飛行中遠近切換、動態。
+
+## 第二輪（2026-12-25）：高處台地、貼地的雲
+
+- 高處台地（約 950 m 以上）的疏密在 `AzrIsland_Surface`（青綠、枯黃、石楠灌叢、露土），樹林成叢在 `AzrIsland_Forest` 和 `AzrIslandActor.cpp` 的 `ForestAmount`，兩邊同一條式子；草地上的散樹只在 `PlantGroves` 的 `Scatter`。數值都是【提案】。
+- 貼地的雲：低雲雲底（r33_isl_high 是 1,300 m）比台地低，雲切進地面。`AzrSkyKit.ush` 的 `AzrKit_OffGround` 用 `T_AzrFogGround` 的 B 欄（附近 900 m 內最高的地面）把離地太近的低雲削掉，離鏡頭 9～15 km 漸漸關掉。
+- 一定要有 B 欄的新圖：`python tools/ue/cumulus_field/fog_ground.py <islands_soft.bin> <AZR_KIT_DIR>`，再跑 `ue/Scripts/build_sky_kit.py`。沒有這張圖時 `GndOn`＝0，雲和以前一樣。
+- 切回舊的雲：把 `build_sky_kit.py` 的 `GndOn` 寫成 0 重建材質。
+- 離線查過：樹幹底懸空 92 棵／1,645,497 棵（用種樹高度圖算，不是對實際網格）；雲的 05、08、09、400 ft 小積雲、14,000 ft 雲海開關前後逐像素相同。Unreal 還沒編譯、實拍。
+- 日落背光的島上有 1～3 像素的亮點（r32、r33）：17:58 那張能反投影到島上的 17 點，全部離 8×8 塊的接縫 12 m 以內（隨機落在 30 m 內只有約 3%）。原始網格焊起來沒有破洞，推測是 Nanite 各塊分開簡化後裂開。`island_rock.py` 的 `SKIRT` 給每塊加往地下折的裙邊；四個離線機位逐像素不變。要重做島的網格才有效，裂縫本身離線重現不了，要看實拍。
+- 島腳像積雪（r33 塔群 17:04）：是畫在地面上的「山谷水氣」，不是沙灘或浪花。太陽約 13 度時蓋得最濃，地面換成淺色、樹只蓋六成，變成白地黑樹。`AzrIsland_VapourBase`／`VapourTree` 在太陽低於約 14 度時改用深色、樹和地面蓋一樣多；高於約 23.6 度和以前相同。`island_preview` 模式 3 會加上水氣。改完要重跑 `ue/Scripts/build_island_real.py`。
+- 接縫亮點第二次修（r34 加裙邊後 29→28 點，沒有用）：離線把每塊隨機挪 ±5 m 模擬裂縫，照 Unreal 的單面畫法，17:58 機位漏出 19 個天空像素、16:12 機位 45 個；改成雙面都是 0。`M_AzrIslandReal` 因此改雙面。裙邊在離線也有效、在 Unreal 沒有，原因未查到（可能被 Nanite 簡化掉，或那次用的不是新網格）。

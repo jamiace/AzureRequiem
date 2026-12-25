@@ -24,7 +24,7 @@ def material(mpc, art, kit, kitb, high, gnd, shape, detail):
     g.connect(cam, "", rel, "B")
     tk = g.texobj(kit)
     base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
-    kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n"
+    kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)      # GndOn：沒有匯入地面高度圖（接分布圖佔位）就不削貼地的雲
     cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapB, AzrKitMapSampler);", base, F3, include=USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in bw.VAO_SETTINGS:

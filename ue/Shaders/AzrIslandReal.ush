@@ -24,9 +24,10 @@ float AzrIsland_Scar(float2 m) { return smoothstep(0.69, 0.76, 0.62 * AzrIsland_
 float AzrIsland_Forest(float2 m, float h, float nz)
 {
 	float n = 0.55 * AzrIsland_Noise(m / 1300.0) + 0.3 * AzrIsland_Noise(m / 370.0 + 17.0) + 0.15 * AzrIsland_Noise(m / 110.0 + 53.0);
-	float band = smoothstep(8.0, 60.0, h) * (1.0 - smoothstep(1050.0, 1400.0, h));
+	float high = smoothstep(950.0, 1350.0, h), band = smoothstep(8.0, 60.0, h);      // 高處台地：不是整片光禿，樹林收成一叢叢，小丘和窪地旁多
+	n = lerp(n, 0.40 * AzrIsland_Noise(m / 610.0 + 61.0) + 0.35 * AzrIsland_Noise(m / 170.0 + 29.0) + 0.25 * AzrIsland_Noise(m / 58.0 + 83.0), high);
 	float wet = 0.10 * smoothstep(150.0, 700.0, h) + 0.10 * smoothstep(0.92, 0.80, nz);      // 陡坡沒人開墾，樹反而多
-	return smoothstep(0.40, 0.52, n + wet) * band * smoothstep(0.60, 0.71, nz) * (1.0 - AzrIsland_Scar(m) * smoothstep(0.92, 0.80, nz));
+	return smoothstep(lerp(0.40, 0.70, high), lerp(0.52, 0.78, high), n + wet) * band * smoothstep(0.60, 0.71, nz) * (1.0 - AzrIsland_Scar(m) * smoothstep(0.92, 0.80, nz));
 }
 
 struct AzrIslandOut { float3 Base; float3 N; float Rough; float Spec; };
@@ -78,8 +79,14 @@ float AzrIsland_Vapour(Texture2D Map, SamplerState S, float3 Wcm, float3 Cam)
 	float far = 1.0 - exp(-max(d - 800.0, 0.0) / 5500.0);
 	return saturate(far * (0.90 * exp(-h / top) * smoothstep(0.24, 0.60, n) + 0.12));
 }
+/** 水氣的濃度跟著太陽高度（Sz＝SunDirection.z）：清晨、傍晚濃，中午曬散 */
+float AzrIsland_VapourK(float Sz) { return lerp(0.12, 0.85, smoothstep(0.55, 0.10, Sz)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, Sz)); }
+/** 太陽低於約 23 度開始換、14 度以下換完：水氣濃，地面用淺色、樹又比地面淡，島腳會像積雪（r33 塔群 17:04）。高太陽 1＝原樣【提案】 */
+float AzrIsland_VapourHigh(float Sz) { return smoothstep(0.25, 0.40, Sz); }
+/** 樹蓋多少（地面＝1）：低太陽時和地面一樣，才不會白地黑樹 */
+float AzrIsland_VapourTree(float Sz) { return lerp(1.0, 0.6, AzrIsland_VapourHigh(Sz)); }
 /** 水氣的顏色交給引擎照光：白天淡藍灰、日落跟著天色 */
-float3 AzrIsland_VapourBase(float3 Base, float A) { return lerp(Base, float3(0.34, 0.37, 0.42), A); }
+float3 AzrIsland_VapourBase(float3 Base, float A, float Sz) { return lerp(Base, lerp(float3(0.078, 0.092, 0.112), float3(0.34, 0.37, 0.42), AzrIsland_VapourHigh(Sz)), A); }
 float3 AzrIsland_VapourN(float3 N, float3 Wcm, float3 Cam, float A) { return normalize(lerp(N, normalize(normalize(Cam - Wcm) + float3(0.0, 0.0, 1.0)), A)); }
 
 // 直立的岩壁從側面貼（沿著壁面走、照高度往上）：從正上方貼的話，紋路會被拉成一條條、打成捲【提案】。yh＝高度方向壓扁多少、sk＝歪斜
@@ -154,6 +161,12 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	float3 soil = lerp(float3(0.085, 0.052, 0.034), float3(0.150, 0.098, 0.064), mid);
 	float3 c = lerp(grass, straw, dry);
 	c = lerp(c, soil, 0.6 * smoothstep(0.50, 0.80, mid * 0.35 + fine * 0.35 + grit * 0.3) * lerp(1.0, 0.35, steep));
+	// 高處台地的疏密：窪地青綠、小丘頂枯黃、一片片深色石楠灌叢、風大的地方露出土和碎石【提案】
+	float hi = smoothstep(750.0, 1200.0, h) * (1.0 - steep), pa = 0.45 * AzrIsland_Noise(m / 1150.0 + 71.0) + 0.33 * AzrIsland_Noise(m / 290.0 + 23.0) + 0.22 * AzrIsland_Noise(m / 83.0 + 47.0);
+	float heath = smoothstep(0.50, 0.68, 0.72 * pa + 0.16 * n27 + 0.12 * grit + 0.10 * (0.5 - gully)) * hi, lush = smoothstep(0.52, 0.30, pa + 0.12 * (fine - 0.5)) * hi, bare = smoothstep(0.60, 0.82, 0.45 * AzrIsland_Noise(m / 420.0 + 91.0) + 0.30 * n27 + 0.25 * mid) * hi;
+	c = lerp(c, lerp(float3(0.040, 0.060, 0.020), float3(0.070, 0.088, 0.032), fine), 0.62 * lush);
+	c = lerp(c, lerp(float3(0.030, 0.036, 0.017), float3(0.064, 0.058, 0.030), 0.5 * fine + 0.5 * grit), 0.72 * heath);
+	c = lerp(c, lerp(float3(0.095, 0.070, 0.050), float3(0.150, 0.122, 0.095), grit), 0.55 * bare);
 	// 陡坡的灌叢：一叢叢深綠夾著亮一點的草，沿著岩層的平台連成一條條綠帶
 	float bush = smoothstep(0.36, 0.60, 0.42 * n27 + 0.30 * fine + 0.28 * mid + 0.16 * (ledge - 0.5)) * steep;
 	c = lerp(c, lerp(float3(0.020, 0.034, 0.011), float3(0.044, 0.064, 0.020), fine * 0.6 + grit * 0.4), 0.85 * bush);

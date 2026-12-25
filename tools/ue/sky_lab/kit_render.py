@@ -11,7 +11,7 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(HERE + "/../../.."); CACHE = os.environ.get("AZR_KIT_CACHE", "/tmp/kit_render_tex")
 OUTD = "/mnt/project-files/Azure_Requiem/ue_cloud_out"; Image.MAX_IMAGE_PIXELS = None
 KIT = dict(ACov=.62, ABaseM=1500, AThickM=650, AKm=64, ADir=20, AOffE=0, AOffN=0, ARag=1, BCov=.25, BBaseM=3800, BThickM=260, BKm=60, BDir=50, BOffE=0, BOffN=0, BMix=0, CAmt=.6, CBaseM=8200, CKm=90, CDir=60, COffE=0, COffN=0, UCov=0, UBaseM=900,
-           UThickM=1600, UKm=64, UDir=0, UOffE=0, UOffN=0, Dens=.03, Shade=1, Lit=.9, Warm=1, FogTopM=620)
+           UThickM=1600, UKm=64, UDir=0, UOffE=0, UOffN=0, Dens=.03, Shade=1, Lit=.9, Warm=1, FogTopM=620, GndOn=1)
 import re
 CLEAR = dict(CloudRealMsOcclusion=.85, CloudRealSky=1, SkyRealMie=.0015, SkyRealAerial=.6, PostExposureBias=-.47, PostContrast=1.22, PostSaturation=1.38, SunCloudLight=4., PostManualEV=12.743)      # 晴天預設（preset clear）蓋掉的總表預設
 GAIN = [[1.12, 1.10, 1.04], [.72, .76, .77]]      # 雲的天光、日光倍率（三色）：認可的 05、08、09、r27 的 14,000 ft 與 r29 的 30,000 ft 白天雲海五張一起對，白天日落同一組（2026-12-25，雲的平均差 5.7、6.3、4.3、12.5、12.5 階）
@@ -96,7 +96,7 @@ def _pool():
 
 
 def _gnd():
-    p = os.environ.get("AZR_FOG_GND", OUTD + "/山谷雲霧/T_AzrFogGround.png"); return np.array(Image.open(p).convert("RGBA")).view("u4").ravel() if os.path.exists(p) else np.zeros(1024 * 1024, "u4")
+    p = os.environ.get("AZR_FOG_GND", OUTD + "/島嶼/地面高度圖/T_AzrFogGround.png"); return np.array(Image.open(p).convert("RGBA")).view("u4").ravel() if os.path.exists(p) else np.zeros(1024 * 1024, "u4")
 
 
 def _tool():
