@@ -208,8 +208,20 @@ float AzrIsland_Mass(float2 m)      //cu63
 	float2 a = float2(0.80 * q.x - 0.60 * q.y, 0.60 * q.x + 0.80 * q.y), b = float2(0.45 * q.x + 0.89 * q.y, -0.89 * q.x + 0.45 * q.y);      //cu63
 	float big = AzrIsland_Noise(a / 900.0 + 43.0) - 0.55, rib = 0.62 - 2.0 * abs(0.75 * AzrIsland_Noise(a / 430.0 + 17.0) + 0.25 * AzrIsland_Noise(b / 170.0 + 71.0) - 0.5) + 0.35 * big;      //cu63
 	float blob = 0.62 * AzrIsland_Noise(b / 290.0 + 53.0) + 0.38 * AzrIsland_Noise(a / 105.0 + 11.0) - 0.09 + 0.15 * big, crop = 0.62 * AzrIsland_Noise(b / 62.0 + 97.0) + 0.38 * AzrIsland_Noise(a / 210.0 + 29.0) - 0.26;      //cu63
+	crop += 0.38 * max(0.0, 1.0 - length(m - float2(2360.0, -2255.0)) / 230.0);      // 導演圈的那片，深影底部：多幾塊露頭      //cu64
 	return max(max(rib, blob), crop);      //cu63
 }      //cu63
+// 近看的石塊：每塊一個歪的平面，塊和塊之間一條細裂縫。xyz＝法線要偏的方向、w＝離裂縫多遠（0～1）      //cu64
+float4 AzrIsland_Chunk(float3 q)      //cu64
+{      //cu64
+	int cx = int(floor(q.x)), cy = int(floor(q.y)), cz = int(floor(q.z)); float3 f = q - float3(float(cx), float(cy), float(cz)); float d1 = 9.0, d2 = 9.0; int2 id = int2(0, 0);      //cu64
+	for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)      //cu64
+	{      //cu64
+		int2 h = int2(cx + i + 57 * (cz + k), cy + j + 113 * (cz + k)); float3 o = float3(float(i), float(j), float(k)) + float3(AzrIsland_Hash(h), AzrIsland_Hash(h + int2(311, 17)), AzrIsland_Hash(h + int2(29, 547))) - f; float d = dot(o, o);      //cu64
+		if (d < d1) { d2 = d1; d1 = d; id = h; } else if (d < d2) d2 = d;      //cu64
+	}      //cu64
+	return float4(AzrIsland_Hash(id + int2(7, 901)) - 0.5, AzrIsland_Hash(id + int2(401, 3)) - 0.5, AzrIsland_Hash(id + int2(83, 211)) - 0.5, saturate(3.0 * (sqrt(d2) - sqrt(d1))));      //cu64
+}      //cu64
 AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK)      //cu41
 {
 	AzrIslandOut O; AzrIslandP P;
@@ -360,6 +372,11 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 		float2 s1 = AzrIsland_Side(Map, S, P, wx, 26.0, 0.57, 0.62, 0.18), s2 = AzrIsland_Side(Map, S, P, wx, 7.3, 0.13, 0.80, -0.10);
 		float crack = smoothstep(0.86, 0.99, 1.0 - abs(2.0 * s1.x - 1.0)), chip = s2.y - 0.5;
 		c *= lerp(1.0, (1.07 - 0.55 * crack) * (1.0 + 0.95 * chip) * (1.0 + 0.55 * (s1.y - 0.5)), rock * near1 * AzrIsland_EvenSide(P, wx));      //cu59
+		if (near2 > 0.02)      //cu64
+		{      //cu64
+		float4 ck = AzrIsland_Chunk(float3(m.x, m.y, 0.7 * h) / 13.0 + 0.10 * float3(fine - 0.5, grit - 0.5, 0.5 - fine)); float kn = rock * near2 * lerp(0.35, 1.0, smoothstep(0.35, 0.65, AzrIsland_Noise(ms / 45.0 + 91.0)));      //cu64
+		O.N = normalize(O.N + float3(ck.x, ck.y, ck.z) * (0.95 * kn)); c *= lerp(1.0, lerp(0.62, 1.04, smoothstep(0.0, 0.22, ck.w)) * (1.0 + 0.3 * ck.x), kn);      //cu64
+		}      //cu64
 	}
 	// 沙灘與濕沙；水面下是沙底（淺水才會透出青綠色）
 	float beach = (1.0 - smoothstep(3.0, 9.0, h + (mid - 0.5) * 5.0)) * (1.0 - 0.8 * rock);
