@@ -56,7 +56,10 @@ float2 AzrIsland_Top(Texture2D Map, SamplerState S, AzrIslandP P, float sc, floa
 {
 	return AzrIsland_Tap(Map, S, float2(P.m.x * cs.x - P.m.y * cs.y, P.m.x * cs.y + P.m.y * cs.x) / sc, float2(P.mx.x * cs.x - P.mx.y * cs.y, P.mx.x * cs.y + P.mx.y * cs.x) / sc, float2(P.my.x * cs.x - P.my.y * cs.y, P.my.x * cs.y + P.my.y * cs.x) / sc);
 }
-static const float2 AZR_ISL_R1 = float2(0.829, 0.559), AZR_ISL_R2 = float2(0.391, 0.920), AZR_ISL_R3 = float2(-0.545, 0.839), AZR_ISL_R4 = float2(0.966, -0.259);
+static const float2 AZR_ISL_R1 = float2(0.829, 0.559);
+static const float2 AZR_ISL_R2 = float2(0.391, 0.920);
+static const float2 AZR_ISL_R3 = float2(-0.545, 0.839);
+static const float2 AZR_ISL_R4 = float2(0.966, -0.259);
 
 float AzrIsland_Height(Texture2D Map, SamplerState S, AzrIslandP P, float rock)
 {
@@ -399,8 +402,10 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 // ---- 近景細節（2 km 內）【提案】：T_AzrRealMap 是雲用的柔和起伏圖，放大到幾公尺一格只剩一團團的漸層，500 m～1 km 看像油彩。      //cu40
 //   這裡疊上空拍的草地、岩石細紋（tools/ue/make_island_detail.py）：只加細的明暗和法線，平均亮度不變；離鏡頭 2 km 以外完全不取樣、逐像素和以前一樣      //cu40
 #define AZR_ISL_NEAR 1      //cu40
-static const float2 AZR_NEAR_FADE = float2(1300.0, 2000.0), AZR_NEAR_FADE2 = float2(450.0, 900.0);      // 粗、細兩層各從幾公尺淡到幾公尺      //cu40
-static const float AZR_NEAR_LUM = 0.65, AZR_NEAR_N = 0.75;      // 明暗、凹凸多強；都改 0＝關      //cu40
+static const float2 AZR_NEAR_FADE = float2(1300.0, 2000.0);      // 粗、細兩層各從幾公尺淡到幾公尺      //cu40
+static const float2 AZR_NEAR_FADE2 = float2(450.0, 900.0);      //cu40
+static const float AZR_NEAR_LUM = 0.65;      // 明暗、凹凸多強；都改 0＝關      //cu40
+static const float AZR_NEAR_N = 0.75;      //cu40
 // 和 AzrIsland_Tap 同一招：一塊塊換不同的偏移，交界照圖案明暗，看不到格子      //cu40
 float3 AzrIsland_NearTap(Texture2D Map, SamplerState S, float2 uv, float2 gx, float2 gy)      //cu40
 {      //cu40
@@ -461,9 +466,12 @@ static const float AZR_BACK_ON = 1.0;
 static const float2 AZR_BACK_EL = float2(9.0, 6.0);           // 太陽仰角（度）：9 度開始、6 度到滿
 static const float2 AZR_BACK_NIGHT = float2(-12.0, -7.0);     // 太陽落到 −7 度開始退、−12 度交還給夜景
 static const float2 AZR_BACK_AZ = float2(0.17, 0.64);         // 視線和太陽方位的夾角（cos）：80 度開始、50 度到滿
-static const float AZR_BACK_DARK = 0.30, AZR_BACK_FLAT = 0.90;      // 底色剩幾成、斑駁收掉幾成
+static const float AZR_BACK_DARK = 0.30;      // 底色剩幾成、斑駁收掉幾成
+static const float AZR_BACK_FLAT = 0.90;
 static const float AZR_BACK_RIM = 0.40;                       // 受光薄邊留多少
-static const float AZR_BACK_FADE = 0.55, AZR_BACK_FADE0 = 4000.0, AZR_BACK_FADEM = 16000.0;      // 遠處最多融掉幾成、從幾公尺開始、多遠變濃
+static const float AZR_BACK_FADE = 0.55;      // 遠處最多融掉幾成、從幾公尺開始、多遠變濃
+static const float AZR_BACK_FADE0 = 4000.0;
+static const float AZR_BACK_FADEM = 16000.0;
 
 // S＝SunDirection（xyz 指向太陽、w 仰角度數）
 float AzrIsland_Back(float3 Wcm, float3 Cam, float4 S)
@@ -479,7 +487,8 @@ float AzrIsland_BackFade(float3 Wcm, float3 Cam, float K) { return K * AZR_BACK_
 // 底色：收平、收暗；迎著太陽而且貼著輪廓的地方保留原色
 // 夜裡（不管看哪個方向）：岸邊、岩壁不要亮得像積雪，收成很暗的藍黑
 static const float AZR_NIGHT_ON = 1.0;      // 0＝關
-static const float AZR_NIGHT_DARK = 0.35, AZR_NIGHT_FLAT = 0.65;
+static const float AZR_NIGHT_DARK = 0.35;
+static const float AZR_NIGHT_FLAT = 0.65;
 float3 AzrIsland_NightBase(float3 B, float4 S)
 {
 	float k = AZR_NIGHT_ON * smoothstep(-7.0, -12.0, S.w);

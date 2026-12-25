@@ -26,6 +26,9 @@ class UMaterialParameterCollection;
 class UMaterialInterface;
 class UStaticMeshComponent;
 
+class UTextureRenderTarget2D;
+class UMaterialInstanceDynamic;
+
 UCLASS(Config = Game)
 class AZRWEATHER_API AAzrWeatherDirector : public AActor
 {
@@ -118,6 +121,21 @@ public:
 private:
 	/** 第七輪：網頁夜空球（跟著鏡頭、Is Sky 材質）。夜晚程度 ≤ 1e-3 或 SkyNightDome 關時隱藏 */
 	void UpdateNightDome();
+	/** 遠景圖（CloudRealKitPano，ue/Shaders/AzrFarPano.ush）：約 12 km 以外的雲沿方位、仰角算成一圈圖，每格只算一小條，貼在夜空球上 */
+	void UpdateFarPano();
+	void ResetFarPano();
+	struct FAzrFarRound
+	{
+		FVector Cam = FVector::ZeroVector;            // 在哪裡算的（m，北、東、高）
+		FVector2D Wind = FVector2D::ZeroVector;       // 開始算的時候，風已經把雲吹走多少（m，北、東）
+		double SunEl = 0.0;
+		TArray<uint8> Done;                           // 清楚的一圈，哪幾條算好了
+		int32 Low = 0;                                // 低解析度的一圈算好幾條
+		bool bStarted = false, bQuick = false;        // bQuick＝只算低解析度的就換上
+	};
+	void BeginFarRound(int32 Round, const FVector& CamM, bool bQuick);
+	void DrawFarRect(int32 Round, const FVector2D& Pos, const FVector2D& Size, const FVector2D& Uv, const FVector2D& UvSize);
+	FVector FarRef(int32 Round) const;
 	/** 寫實外觀：鏡頭前的雨（M_AzrRainLens）加進／移出後製 */
 	void SetRainLens(bool bOn);
 	bool bRainLens = false;
@@ -147,10 +165,24 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RainLensMat;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> FarRT;             // 3 輪 × 3 張（日光散射、自發光、透過率與距離）
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FarMid;          // 同上，各一個材質實例（同一格連畫三張，不能共用一個實例改參數）
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> NightDomeMid;
+	bool bFarTried = false, bFarReady = false;      // bFarReady＝至少低解析度的一圈算好了，體積雲可以只算近處
+	bool bFarPending = false, bFarHurry = false;    // 時間、天空剛跳過，要重算一輪；bFarHurry＝這一輪趕著要，每格算兩倍
+	double FarStaleSec = 0.0;                       // 跳過之後還沒換上新圖，過了幾秒
+	FAzrFarRound FarRounds[3];
+	FVector FarLastCam = FVector::ZeroVector;       // 上一格鏡頭對著雲的位置（扣掉風）
+	int32 FarPrev = 0, FarFront = 1, FarBack = 2;
+	double FarFade = 1.0, FarLastSunEl = 1e9, FarLastYaw = 0.0, FarYawRate = 0.0;
+	uint32 FarKey = 0;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitCloudMat;      // 會變化的天空（CloudRealKit＝1；ue/Scripts/build_sky_kit.py）
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitDeckMat;      // 同上的精簡版（azr.KitLite）：層雲
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitSeaMat;      // 精簡版：雲海
+	UMaterialInterface* KitMaterial() const;
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> ArtMPC;
 	TArray<float> ArtValues;
 	bool bArtPushed = false;
@@ -166,7 +198,7 @@ private:
 	azrw::Params BaseApplied;          // 還沒蓋上會變的天空的值（換天氣從這裡開始內插，不從天空表的走向開始轉）
 	azrw::SkyVariation SkyVar;
 	int32 LoggedSkyId = 0;
-	azrw::DuskKeys DuskKeys;      // 日落到入夜的光色關鍵點（ue/Config/AzrDuskKeys.json）；開關 azr.DuskKeys，預設關
+	azrw::DuskKeys DuskKeys;      // 日落到入夜的光色關鍵點（ue/Config/AzrDuskKeys.json）；開關 azr.DuskKeys，遊戲預設開；拍圖要設 2 才套
 	void BeginBlend(double Seconds) { Blender.Begin(SkyVar.Active() ? BaseApplied : AppliedParams, Seconds); }
 	azrw::Params LastApplied;
 	bool bHaveLastApplied = false;

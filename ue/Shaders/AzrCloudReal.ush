@@ -26,6 +26,7 @@ struct AzrRealArt
 	Texture2D LowTex, HighTex; SamplerState LowS, HighS;
 	Texture2D SoftM4, SoftM5, SoftL; SamplerState SoftS;      // 先算好的平順內插（tools/ue/make_soft_maps.py）
 	float Ceil;                                       // 有破洞的薄雲頂疊在立體雲形上（0＝沒有；光從洞裡照下來才有一束一束的光柱）
+	float KitFront;                                   // 變天時高處的灰雲幕（AzrCloud.ush AzrCloud_Front），平常 0
 	float Torn, Warp, Dusk, DuskGrow;                           // 被風撕開的薄絮（0～1）、雲團外形扭曲（圖的幾成）、日落前後的程度（導演程式寫入 0～1）
 };
 
@@ -132,9 +133,12 @@ float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 //   多 6 朵就貴將近一倍，而且雲在畫面外也一樣貴（2026-12-24 量過）。改的時候導演程式的 BakeAt 要一起改；外圈（半徑 126 格）不可以互相重疊
 #define AZR_BAKE_HD 1
 #define AZR_BAKE_V 1
-static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)}, AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
-static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)}, AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
-static const float4 AZR_BAKE_R[AZR_BAKE_V] = {float4(0.35, 2.2, -0.5, 0.0)}, AZR_BAKE_K[AZR_BAKE_V] = {float4(0.0, 2.0, 1.0, 0.0)};
+static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)};
+static const float4 AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
+static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)};
+static const float4 AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
+static const float4 AZR_BAKE_R[AZR_BAKE_V] = {float4(0.35, 2.2, -0.5, 0.0)};
+static const float4 AZR_BAKE_K[AZR_BAKE_V] = {float4(0.0, 2.0, 1.0, 0.0)};
 // 回傳到雲面的距離（m，正＝裡面）；T＝貼圖原值（g 天空、b 溝、a 海面）、H＝這朵裡的相對高度
 float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out float H)
 {
@@ -448,10 +452,11 @@ float3 AzrReal_CD(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, fl
 {
 	float3 e = AzrReal_Edge(P, A, Map, S, Cirrus, CS, Vol, VS, AzrCloud_WorldM(CamCm + RelCm), AzrCloud_WorldM(CamCm), windM, saturate(log2(length(RelCm) * 1e-7 + 1.0)) * 2.0);
 	if (e.x > 0.0) return float3(e.z < 2.5 || e.z > 5.5 ? e.x * 0.001 : min(e.x, 2.0), e.y, e.z);
+	if (A.KitFront > 0.0 && AzrCloud_FrontIn(A.KitFront, AzrCloud_WorldM(CamCm + RelCm).z)) return float3(0.001, 0.0, 99.0);
 	return e.x > -AZR_SHELL_M ? float3(1e-5, 0.0, 1.0) : float3(0.0, 0.0, 0.0);
 }
 
-AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, float2 windM, float3 CD,
+AzrCloudUEOut AzrReal_MediaCore(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, float2 windM, float3 CD,
 	Texture2D Map, SamplerState MS, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, Texture3D Vol, SamplerState VS, float ShadowM, float3 SunDir, float NightHazeK)
 {
 	AzrCloudUEOut O;
@@ -822,5 +827,18 @@ AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3
 		O.Emissive += P.NightAmb * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.72, 0.72, 0.98), float3(4.2, 1.75, 1.45), twLit) * (0.45 + 0.95 * cav) * lerp(0.80, 1.25, h), tw) * (O.Extinction * fix / (P.AerialExtra > 0.5 ? clamp(P.ApNear.a, 0.02, 1.0) : 1.0));
 	// 夜晚：遠處的雲慢慢融進地平線的夜空色（顏色＝夜空球地平線＝夜間環境光的 3.4 倍）
 	if (NightHazeK > 0.0) O.Emissive = lerp(O.Emissive, P.NightAmb * (3.4 * O.Extinction * fix / clamp(P.ApNear.a, 0.04, 1.0)), (1.0 - exp(-distM * NightHazeK)) * (1.0 - 0.75 * tw));      // 天還亮的時候遠處的雲留住自己的明暗【提案】
+	return O;
+}
+// 灰雲幕疊在雲上面：同一點兩種都有時濃度相加，舊雲淡掉以後那裡不會留一個洞
+AzrCloudUEOut AzrReal_Media(AzrCloudParams P, AzrRealArt A, float3 RelCm, float3 CamCm, float2 windM, float3 CD,
+	Texture2D Map, SamplerState MS, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, Texture3D Vol, SamplerState VS, float ShadowM, float3 SunDir, float NightHazeK)
+{
+	AzrCloudUEOut O; O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
+	if (!(CD.z > 90.0)) O = AzrReal_MediaCore(P, A, RelCm, CamCm, windM, CD, Map, MS, Shape, SS, Detail, DS, Vol, VS, ShadowM, SunDir, NightHazeK);
+	if (A.KitFront <= 0.0) return O;
+	float3 mf = AzrCloud_WorldM(CamCm + RelCm); if (!AzrCloud_FrontIn(A.KitFront, mf.z)) return O;
+	AzrCloudUEOut F = AzrCloud_Front(P, A.KitFront, mf, RelCm, CamCm, Shape.SampleLevel(SS, AzrCloud_FrontUv(mf.xy - windM, 0), 0.0).r, Shape.SampleLevel(SS, AzrCloud_FrontUv(mf.xy - windM, 1), 0.0).g, SunDir, ShadowM > 0.0);
+	if (F.Extinction <= 0.0) return O;
+	O.AlbedoRGB = (O.AlbedoRGB * O.Extinction + F.AlbedoRGB * F.Extinction) / (O.Extinction + F.Extinction); O.Emissive += F.Emissive; O.Extinction += F.Extinction;
 	return O;
 }

@@ -11,7 +11,7 @@ BODY='''
 	if (d.z < 0.0) tb = min(tb, -z0 / d.z);
 	uint bt[8] = {0,0,0,0,0,0,0,0}; float tr = 1.0;
 	if (tb > ta) { float L = tb - ta; int N = max(int(E[114] * saturate(L / (E[115] * 1000.0))), 1); float dt = L / N, jit = frac(sin(id.x * 78.233) * 9631.77); int skip = int(E[116]), it = 0, w0 = int(E[117]), md = int(E[118]);
-		for (int i = 0; i < N && tr > 0.005; i++, it++) { float t = ta + (i + jit) * dt; float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S); bool hit = md == 0;
+		for (int i = 0; i < N && tr > (K.Thin > 0.0 ? 0.0002 : 0.005); i++, it++) { float t = ta + (i + jit) * dt; float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S); bool hit = md == 0;
 			if (cd.x <= 0.0) i += skip - 1;
 			else if (cd.x > 1.5e-5) { if (md == 1) hit = true; AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, 0.0); tr *= exp(-max(O.Extinction, 0.0) * dt); if (O.Extinction > 0.0 && md == 2) hit = true; }
 			int q = it - w0; if (hit && q >= 0 && q < 192) bt[q / 24] |= 1u << (q % 24); }
@@ -24,7 +24,7 @@ def run(shot,ush,po,nb=160):
     cam=[x*.3048 for x in shot['pos_ft']]; f=h/2/np.tan(np.radians(shot['vfov']/2)); g=np.random.default_rng(1); bx=g.integers(0,w//8,nb)*8; by=g.integers(0,h//4,nb)*4
     x=(bx[:,None]+np.tile(np.arange(8),4)[None]).ravel()+.5; y=(by[:,None]+np.repeat(np.arange(4),8)[None]).ravel()+.5
     P=np.radians(shot['pitch']); cx,cy=(x-w/2)/f,(h/2-y)/f; fw,up=np.cos(P)-cy*np.sin(P),np.sin(P)+cy*np.cos(P); az=np.radians(shot['yaw'])+np.arctan2(cx,fw); el=np.arctan2(up,np.hypot(cx,fw))
-    E=np.zeros(130,'f4'); E[:3]=[cam[1],cam[0],cam[2]]; aa,e=np.radians(saz),np.radians(sel); E[3:6]=[np.cos(e)*np.cos(aa),np.cos(e)*np.sin(aa),np.sin(e)]; E[6]=p.get('CloudTracingMaxKm',100); E[7]=1; E[32:32+len(names)]=[K[n] for n in names]
+    E=np.zeros(260,'f4'); E[:3]=[cam[1],cam[0],cam[2]]; aa,e=np.radians(saz),np.radians(sel); E[3:6]=[np.cos(e)*np.cos(aa),np.cos(e)*np.sin(aa),np.sin(e)]; E[6]=p.get('CloudTracingMaxKm',100); E[7]=1; E[140:140+len(names)]=[K[n] for n in names]
     lo,top=C.extent(K,False); far=K.get('Far',0)>0; E[112:117]=[max(lo,20 if far else 150),top,*C.steps(False,sel,K,p)]
     px=np.stack([az,el],-1).astype('f4'); od=np.arange(len(px))//32; sun=np.ones(48,'f4'); T=[]
     for md in (0,1,2):
