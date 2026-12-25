@@ -15,7 +15,7 @@ def build():
     s = open(USH, encoding="utf-8").read().split("// ---- 逆光剪影")[0].replace("#pragma once", ""); a = open(ACT, encoding="utf-8").read()
     for p, q in ((r"\.xy\b", ".xy()"), (r"\.rgb\b", ".xyz()"), (r"\.rg\b", ".xy()"), (r"\.gb\b", ".gb()"), (r"\.g\b", ".y"), (r"\.b\b", ".z"), (r"\.r\b", ".x"), (r"\.a\b", ".w"), (r"\bout (float[234]?) ", r"\1& "), (r"\bTexture2D (\w+)(?=[,)])", r"const Texture2D& \1")): s = re.sub(p, q, s)
     s = re.sub(r"(?<![\w.])(\d+\.\d+)(?![\w.])", r"\1f", s)
-    forest = "".join(re.findall(r"\tfloat (?:Scar|Forest)Amount\(.*?\n\t}\n", a, re.S)); loop = re.search(r"\t\t\tconst double X = C0\.X.*?(?=\t\t\tRows\[Kind\]\[J\]\.Emplace)", a, re.S).group(0); emit = re.search(r"Rows\[Kind\]\[J\]\.Emplace\(.*?\n", a).group(0)
+    forest = "".join(re.findall(r"\tconstexpr (?:float|double) (?:IslandValleyTrees|IslandValleyR) = .*?\n|\tfloat (?:Scar|Valley|Forest)Amount\(.*?\n\t}\n", a, re.S)); loop = re.search(r"\t\t\tconst double X = C0\.X.*?(?=\t\t\tRows\[Kind\]\[J\]\.Emplace)", a, re.S).group(0); emit = re.search(r"Rows\[Kind\]\[J\]\.Emplace\(.*?\n", a).group(0)
     os.makedirs(TMP, exist_ok=True)
     # 種樹那一段直接用 C++ 演員的原文，改寫成這裡的型別；才不會兩邊各寫一份
     scale = re.search(r"\* 100\.0, FVector\((.*)\)\);", emit).group(1)

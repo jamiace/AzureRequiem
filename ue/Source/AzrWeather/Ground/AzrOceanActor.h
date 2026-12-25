@@ -18,6 +18,7 @@ class UProceduralMeshComponent;
 class UMaterialInterface;
 class UMaterialParameterCollection;
 class UMaterialInstanceDynamic;
+class UTextureRenderTarget2D;
 
 UCLASS(meta = (DisplayName = "Azr 海面"))
 class AZRWEATHER_API AAzrOceanActor : public AActor
@@ -95,6 +96,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MaterialV2;
 	int32 AppliedV2 = -1;          // 目前用的是哪一個（-1＝還沒設）
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SunVisMat;      // 太陽看得到幾成（M_AzrSunVis）      //occ
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> SunVisRT;      // 4×4      //occ
+	bool bSunVisTried = false, bSunVisOn = false;
+	FVector SunVisCam = FVector::ZeroVector;
+	/** 每格把「太陽從鏡頭看得到幾成」畫進 4×4 小圖，約 0.6 秒平滑（OceanSea22Occ） */
+	void UpdateSunVis(float DeltaSeconds);
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒
 	int32 ShoreRetry = 0;
 	FVector4 ShoreBox = FVector4(0, 0, 0, 0);

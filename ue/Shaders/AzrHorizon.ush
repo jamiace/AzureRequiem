@@ -20,9 +20,13 @@ float3 AzrHorizon_SkyDir(float3 d, float camZM)
 	return normalize(d);
 }
 
-static const float3 AZR_HZ_R = float3(62000.0, 95000.0, 140000.0), AZR_HZ_V0 = float3(0.0, 264.0, 400.0), AZR_HZ_NV = float3(256.0, 128.0, 96.0);      // 半徑、圖裡的起始列、列數：和 far_row.py 的 RING 同一套
+static const float3 AZR_HZ_R = float3(62000.0, 95000.0, 140000.0);      // 半徑、圖裡的起始列、列數：和 far_row.py 的 RING 同一套
+static const float3 AZR_HZ_V0 = float3(0.0, 264.0, 400.0);
+static const float3 AZR_HZ_NV = float3(256.0, 128.0, 96.0);
 static const float AZR_HZ_2RE = 12720000.0;      // 地球直徑（m），和 AzrSkyKit.ush 的 KitRound 同一個數
-static const float AZR_HZ_BASE = 1000.0, AZR_HZ_LOW = 600.0, AZR_HZ_FOLLOW = 0.75;      // 雲底高、圖最下面一列在雲底下幾公尺、圓柱中心跟著鏡頭走幾成（飛過去時雲會慢慢移動，但永遠到不了）
+static const float AZR_HZ_BASE = 1000.0;      // 雲底高、圖最下面一列在雲底下幾公尺、圓柱中心跟著鏡頭走幾成（飛過去時雲會慢慢移動，但永遠到不了）
+static const float AZR_HZ_LOW = 600.0;
+static const float AZR_HZ_FOLLOW = 0.75;
 
 /** 一圈：回傳預乘的顏色與不透明度。sun2＝太陽水平方位（東、北）、glow＝太陽那邊低空的天空亮度、up＝頭頂偏低處的天空亮度、sky＝這條視線原本的天空亮度 */
 float4 AzrHorizon_Ring(Texture2D Tex, SamplerState S, int k, float3 d, float3 camM, float3 sun, float3 glow, float3 up, float3 sky, float haze, float lod)
