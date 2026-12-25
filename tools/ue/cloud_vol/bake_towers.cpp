@@ -22,6 +22,7 @@ static float pn(float2 uv, int fx, int fy, int seed)
 static float field(float2 uv) { uv += F2(pn(uv, 11, 11, 90) - .5f, pn(uv, 11, 11, 91) - .5f) * .05f; return .20f * pn(uv, 5, 8, 1) + .36f * pn(uv, 11, 19, 2) + .28f * pn(uv, 24, 41, 3) + .16f * pn(uv, 55, 85, 4); }
 static float baseZ(float2 uv) { return 1130 + 170 * (pn(uv, 6, 6, 20) - .5f) + 90 * (pn(uv, 31, 31, 21) - .5f) + 60 * (pn(uv, 90, 90, 22) - .5f); }
 
+static float SLIM = 2.1f;      // 高度超過半徑幾倍就補肩膀，0＝關
 struct Ball { float x, y, z, r, d; };
 static std::vector<Ball> B;
 static void grow(Rng &g, float x, float y, float z, float r, float d, int gen)
@@ -62,7 +63,9 @@ static void place()
 			for (int i = 0; i < n; i++)
 			{
 			float t = g.r(0, 6.2832f), e = i ? sqrtf(g.u()) * .95f : 0, px = sx + cosf(t) * e * Rs * 1.15f, py = sy + sinf(t) * e * Rs * .9f, x = c.x * L + px * ca - py * sa, y = c.y * L + px * sa + py * ca;
-			float R = i ? min(75 * powf(max(g.u(), 1e-4f), -1 / 2.1f), max(110, .42f * Rs)) : clamp(.5f * Rs, 80, 480), H = clamp(Hs * (1 - .7f * e * e) * g.r(.55f, 1.05f) * (i ? powf(min(R / 200, 1.3f), .4f) : 1), R * .8f, 1500); H = H / powf(1 + powf(H / 1250, 4), .25f); R = min(R, 90 + .75f * H); tower(g, x, y, R, H, dn * (q > .85f ? g.r(.4f, 1) : 1)); towers++;
+			float R = i ? min(75 * powf(max(g.u(), 1e-4f), -1 / 2.1f), max(110, .42f * Rs)) : clamp(.5f * Rs, 80, 480), H = clamp(Hs * (1 - .7f * e * e) * g.r(.55f, 1.05f) * (i ? powf(min(R / 200, 1.3f), .4f) : 1), R * .8f, 1500); H = H / powf(1 + powf(H / 1250, 4), .25f); R = min(R, 90 + .75f * H); float td = dn * (q > .85f ? g.r(.4f, 1) : 1); tower(g, x, y, R, H, td); towers++;
+			// 又高又細的塔旁邊補高矮不同的肩膀，不然遠看是插在雲上的柱子。用自己的亂數，別的雲不會動
+			if (SLIM > 0 && H > SLIM * R && H > 350) { Rng h{(uint32_t)it * 2654435761u + (uint32_t)(k * 97 + i) * 7919u}; int m = 3 + (int)(h.u() * 3); float a0 = h.r(0, 6.2832f); for (int j = 0; j < m; j++) { float w = a0 + 6.2832f * (j + h.r(-.3f, .3f)) / m, o = R * h.r(.75f, 1.45f), e = H * h.r(.3f, .78f) * (o > 1.1f * R ? .75f : 1.f); tower(h, x + cosf(w) * o, y + sinf(w) * o, max(R * h.r(.5f, .95f), .36f * e), e, td); } }
 			int X = (int)floorf(x / L * M), Y = (int)floorf(y / L * M), w = (int)(R * 1.35f / (L / M)) + 0; for (int j = -w; j <= w; j++) for (int k = -w; k <= w; k++) if (j * j + k * k <= w * w) { uint8_t &o = cov[(size_t)((Y + j) & (M - 1)) * M + ((X + k) & (M - 1))]; if (!o) o = 1, full++; }
 			}
 		}
@@ -74,7 +77,7 @@ static void place()
 }
 int main(int c, char **v)
 {
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -109,6 +112,15 @@ int main(int c, char **v)
 			Q[id(x, y, z)] = clamp(s, -FAR, 256);
 		}
 	} });
+	// 起飛點左上方那座雲塔的側面有一塊凹角，濃、邊利，從旁邊的薄層後面露出來像貼上去的。只在這一小塊把形狀揉圓、濃度漸漸降到接得上薄層，別處一格都不動
+	{
+		const float cu = .5217f * NX, cv = .2500f * NX, cz = 1740; const int W = 18; std::vector<float> P((2 * W + 1) * (2 * W + 1) * NZ, 0.f);
+		auto wt = [&](int x, int y, int z) { float dx = (x + .5f - cu) * DX, dy = (y + .5f - cv) * DX, dz = (Z0 + (z + .5f) * DZ - cz) * 1.4f; float4 n = Sh.at(F3((x + .5f) / NX * 90, (y + .5f) / NX * 90, (z + .5f) * DZ * 90 / L));
+			return 1 - smoothstep(380, 740, sqrtf(dx * dx + dy * dy + dz * dz) + 420 * (n.y - .5f) + 260 * (n.z - .5f)); };
+		int X0 = (int)cu - W, Y0 = (int)cv - W;
+		for (int z = 0; z < NZ; z++) for (int j = 0; j <= 2 * W; j++) for (int i = 0; i <= 2 * W; i++) { int x = X0 + i, y = Y0 + j; float w = wt(x, y, z), q = Q[id(x, y, z)]; if (w > 0) { float t = 0, n = 0; for (int c = -2; c <= 2; c++) for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) { float g = expf(-(a * a + b * b + c * c) / 6.f); t += g * Q[id(x + a, y + b, std::clamp(z + c, 0, NZ - 1))]; n += g; } float4 m = Sh.at(F3((x + .5f) / NX * 170, (y + .5f) / NX * 170, (z + .5f) * DZ * 170 / L)); q = lerp(q, t / n - 25 - 150 * (m.y - .5f) - 90 * (m.z - .5f), w * .85f); } P[((size_t)z * (2 * W + 1) + j) * (2 * W + 1) + i] = q; }
+		for (int z = 0; z < NZ; z++) for (int j = 0; j <= 2 * W; j++) for (int i = 0; i <= 2 * W; i++) { int x = X0 + i, y = Y0 + j; Q[id(x, y, z)] = P[((size_t)z * (2 * W + 1) + j) * (2 * W + 1) + i]; if (z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = lerp(e, min(e, .2f), wt(x, y, z)); } }
+	}
 	S.swap(Q); Q.clear(); Q.shrink_to_fit(); size_t n1 = 0; for (float s : S) n1 += s > 0; fprintf(stderr, "刻好 雲佔 %.3f\n", n1 / double(S.size())); D.resize(S.size());
 	// 換成真的離雲面多遠（同 cloud_vol/bake.cpp 的 redist）
 	{
