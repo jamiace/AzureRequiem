@@ -28,7 +28,7 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, AZRS_ARG
 float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, Texture3D Shape, SamplerState Smp)
 {
 	Albedo = 1.0; Emissive = 0.0;
-	float2 f = AzrVol_FineP(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), P.pix, VolS, VolV, Shape, Smp); float e = AzrVol_Ext(f.x, P.pix, P.m.z, AzrVol_Den(P.m, P.pix, VolS, VolV, Shape, Smp)); if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
-	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, f.y, Six, VolG0, VolG1, Smp); Albedo = o.Alb; Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
+	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
+	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, VolG0, VolG1, Smp); Albedo = o.Alb; Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
 }
 #endif

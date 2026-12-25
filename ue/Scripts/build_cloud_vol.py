@@ -32,7 +32,7 @@ def material(mpc, art, vs, vv, shape):
     g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
     for n, pins in (("MsContribution", ["MultiScatteringContribution", "Multi Scattering Contribution"]), ("MsEccentricity", ["MultiScatteringEccentricity", "Multi Scattering Eccentricity"]), ("PhaseG", ["PhaseG", "Phase G"]), ("PhaseG2", ["PhaseG2", "Phase G2"]), ("PhaseBlend", ["PhaseBlend", "Phase Blend"])): g.connect(ga.param(n), "", vao, pins)
     occ = g.node(U.MaterialExpressionConstant, -400, 500); bw.setp(occ, "r", 0.65); g.connect(occ, "", vao, ["MultiScatteringOcclusion", "Multi Scattering Occlusion"])      # 和離線工具 fly.cpp 一樣【提案】
-    ext = g.custom("固定立體雲：濃度", pt % "AzrShadowCm" + "float2 R = AzrVol_Media(P, VolS, VolV, AzrShape, VolSSampler);\nAzrSky = R.y;\nreturn R.x;", inp, F1, include=USH)
+    ext = g.custom("固定立體雲：濃度", pt % "AzrShadowCm" + "float2 R = AzrVol_Media(P, CloudStepM, AzrShadowCm > 0.0, VolS, VolV, AzrShape, VolSSampler);\nAzrSky = R.y;\nreturn R.x;", inp + [("CloudStepM", g.param("CloudStepM"))], F1, include=USH)
     o = U.CustomOutput(); o.set_editor_property("output_name", "AzrSky"); o.set_editor_property("output_type", F1); bw.setp(ext, "additional_outputs", [o])
     g.prop(ext, U.MaterialProperty.MP_SUBSURFACE_COLOR); g.prop(ext, U.MaterialProperty.MP_AMBIENT_OCCLUSION, "AzrSky")
     white = g.node(U.MaterialExpressionConstant, -400, 600); bw.setp(white, "r", 1.0); g.prop(white, U.MaterialProperty.MP_BASE_COLOR)      # 反照率 1；自發光不接（0）

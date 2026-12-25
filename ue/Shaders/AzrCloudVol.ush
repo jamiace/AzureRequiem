@@ -64,19 +64,28 @@ float2 AzrVol_Vis(float3 m, float pit, AZRV_ARGS)
 }
 #ifndef AZR_CPP
 // ---- Unreal 材質用（ue/Scripts/build_cloud_vol.py）。RelCm、CamCm：引擎座標（X＝北、Y＝東，cm）；WindM：東、北（m）；PixK：1 m 外一個像素多寬（m）
-struct AzrVolPt { float3 m; float pix; };
+struct AzrVolPt { float3 m; float pix; float3 d; float t; };      // d＝視線方向（東、北、高）、t＝離鏡頭多遠（m）
 AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float ShadowCm)
 {
 	AzrVolPt P; float3 w = (CamCm + RelCm) * 0.01; float g = length(RelCm.xy) * 0.01;
+	float R = max(length(RelCm), 1.0); P.t = R * 0.01; P.d = F3(RelCm.y, RelCm.x, RelCm.z) / R;
 	P.m = F3(w.y - WindM.x, w.x - WindM.y, w.z + g * g / 12720000.0);      // 跟著地球彎，和海面同一個半徑
 	P.pix = max(length(RelCm) * 0.01 * PixK, ShadowCm * 0.0035); return P;      // 往太陽取樣越走越粗，讀糊一點的縮小層
 }
-// 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度
-float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -60.0 - P.pix ? 1.0 : 0.0; }
-// x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
-float2 AzrVol_Media(AzrVolPt P, AZRV_ARGS)
+// 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度。空的地方一次跳 4 步（100 m），所以 105 m 外就要開始細看，不然會跳進雲裡
+float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -105.0 - P.pix ? 1.0 : 0.0; }
+// 這一步的平均消光（1/m）和凹縫。一步 25 m、雲邊只有幾公尺寬：只看一個點會起顆粒，飛出雲時薄霧一格就不見。看畫面的取樣在這一步裡平均取四點；往太陽的取樣只看一點
+float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
-	float2 f = AzrVol_FineP(P.m, AzrVol_Dist(P.m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float e = AzrVol_Ext(f.x, P.pix, P.m.z, AzrVol_Den(P.m, P.pix, AZRV_PASS)); if (e <= 1e-6) return float2(0.0, 1.0);
-	float2 v = AzrVol_Vis(P.m, f.y, AZRV_PASS); return float2(e, saturate(v.x + 0.45 * v.y));      // 海面和下方空氣反上來的光約是天空的 .45（和 fly.cpp 的 K.sea／K.up 同一比例）。只接天空時，雲腹在 Unreal 會變全黑
+	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS); float den = AzrVol_Den(P.m, P.pix, AZRV_PASS);
+	if (bShadow || s < -120.0 - P.pix || s > 170.0) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, P.pix, P.m.z, den), f.y); }
+	float e = 0.0, pit = 0.0; [unroll] for (int k = 0; k < 4; k++) { float o = max((float(k) - 1.5) * 0.25 * StepM, -P.t); float3 m = P.m + P.d * o; float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, P.pix, m.z, den); e += x; pit += x * f.y; }
+	return float2(e * 0.25, e > 1e-6 ? pit / e : 0.0);
+}
+// x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
+float2 AzrVol_Media(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
+{
+	float2 x = AzrVol_StepExt(P, StepM, bShadow, AZRV_PASS); if (x.x <= 1e-6) return float2(0.0, 1.0);
+	float2 v = AzrVol_Vis(P.m, x.y, AZRV_PASS); return float2(x.x, saturate(v.x + 0.45 * v.y));      // 海面和下方空氣反上來的光約是天空的 .45（和 fly.cpp 的 K.sea／K.up 同一比例）。只接天空時，雲腹在 Unreal 會變全黑
 }
 #endif
