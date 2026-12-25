@@ -1,0 +1,82 @@
+// =====================================================================================================
+// AzrCloudVol.ush：固定在世界座標的一片立體雲（2026-12-26）。形狀事先由 tools/ue/cloud_vol/bake_towers.cpp 算好存在兩張立體貼圖，這裡只讀。
+//   規則：1. 形狀只看世界座標。鏡頭遠近只決定讀多糊的縮小層（和一般貼圖一樣），不看鏡頭高度、不換另一套雲。
+//         2. 沒有自發光。陽光、雲和雲互相遮光都由引擎沿太陽方向算；這裡只另外給「看得到多少天、多少海」。
+//   VolS：R8 線性，2048×2048×64。離雲面多遠（m，正＝裡面）＝值 × 640 − 384。水平一圈 87.1 km、會重複；高度 700～2,748 m。
+//   VolV：RG8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海、B＝多濃（0＝薄紗、1＝最濃；沒有 D.u8 時全部 1）。
+// 離線飛行工具（tools/ue/cloud_vol/fly.cpp）直接編譯這個檔，所以向量一律用 F2、F3 寫。數值全部【提案】。
+// =====================================================================================================
+#pragma once
+#ifndef AZR_CPP
+#define F2 float2
+#define F3 float3
+#define AZRV_S(uvw, l) VolS.SampleLevel(Smp, uvw, l).r
+#define AZRV_V(uvw, l) VolV.SampleLevel(Smp, uvw, l).rg
+#define AZRV_D(uvw, l) VolV.SampleLevel(Smp, uvw, l).b
+#define AZRV_N(uvw, l) Shape.SampleLevel(Smp, uvw, l)
+#define AZRV_ARGS Texture3D VolS, Texture3D VolV, Texture3D Shape, SamplerState Smp
+#define AZRV_PASS VolS, VolV, Shape, Smp
+#endif
+static const float AZRV_L = 87100.0;      // 水平一圈（m）
+static const float AZRV_VOX = 42.53;      // 水平一格（m）
+static const float AZRV_Z0 = 700.0;
+static const float AZRV_H = 2048.0;       // 高度範圍（m）
+static const float AZRV_OUT = 384.0;      // 存得到的最遠空距離（m）
+static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）
+
+// 世界座標（東、北、高，m）→ 貼圖座標。走向 294.9 度、起點和 bake_towers.cpp 一樣
+float3 AzrVol_Uvw(float3 m)
+{
+	float dx = m.x - 30000.0, dy = m.y - 14000.0;
+	return F3((dx * -0.907044 + dy * 0.421036) / AZRV_L + 0.5, (dx * 0.421036 + dy * 0.907044) / AZRV_L + 0.5 + 0.30, (m.z - AZRV_Z0) / AZRV_H);
+}
+// 離雲面多遠（m，正＝裡面）。pix＝一個像素在這裡多寬（m）
+float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
+{
+	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
+	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
+	return AZRV_S(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT;
+}
+// 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
+float AzrVol_Den(float3 m, float pix, AZRV_ARGS) { return lerp(0.05, 1.0, AZRV_D(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0))); }
+// 加上比一格還小的起伏（約 90 到 7 m）。也是固定在世界座標；細到一個像素看不出來時才淡掉，雲量幾乎不變（check.cpp 會量）
+// 傳回 x＝加過起伏的離雲面距離、y＝這裡是凹縫（正，m）還是鼓起（負）。明暗也用 y：凹縫看到的天少，所以雲腹、暗面近看也有細節
+float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
+{
+	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
+	float3 q = F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
+	float d = 95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) + 44.0 * (a.w - 0.520), w2 = 1.0 - smoothstep(4.0, 16.0, pix);
+	if (w2 > 0.0) { float4 b = AZRV_N(F3(q.y + 40.0 * a.y, q.z, q.x + 40.0 * a.z) / 193.0, 0.0); d += w2 * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520));
+		float w3 = 1.0 - smoothstep(1.0, 4.0, pix); if (w3 > 0.0) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); d += w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); } }
+	d *= lerp(0.6, 1.0, smoothstep(0.1, 0.6, AzrVol_Den(m, pix, AZRV_PASS)));      // 薄層少刻，才像紗，不是一格一格的斑
+	float pit = w * d; if (d < 0.0) d *= 0.45;      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒
+	return F2(s - w * d * (1.0 - smoothstep(60.0, 170.0, s)), pit);
+}
+float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP(m, s, pix, AZRV_PASS).x; }
+// 消光（1/m）。雲邊寬度至少一個像素，遠處小雲變淡而不是整顆不見
+// 濃度由雲底往上變濃（上升的空氣一路凝出水），所以雲底軟、雲頂利
+float AzrVol_Ext(float s, float pix, float z, float den) { float w = 5.0 + pix; return AZRV_EXT * den * lerp(0.45, 1.0, smoothstep(900.0, 1700.0, z)) * smoothstep(-0.35 * w, w, s); }
+// 看得到多少天、多少海。大範圍的遮蔽事先算好；比它細的凹縫看糊掉的雲面：糊掉後這一點埋在裡面多深，就少看到多少天
+float2 AzrVol_Vis(float3 m, float pit, AZRV_ARGS)
+{
+	float3 u = AzrVol_Uvw(m); float2 v = AZRV_V(u, 0.0); float c = AZRV_S(u, 2.6) * 640.0 - AZRV_OUT;
+	float k = lerp(1.12, 0.68, smoothstep(-45.0, 45.0, pit)); return F2(min(v.x * lerp(1.0, 0.62, smoothstep(-25.0, 120.0, c)) * k, 1.0), min(v.y * k, 1.0));
+}
+#ifndef AZR_CPP
+// ---- Unreal 材質用（ue/Scripts/build_cloud_vol.py）。RelCm、CamCm：引擎座標（X＝北、Y＝東，cm）；WindM：東、北（m）；PixK：1 m 外一個像素多寬（m）
+struct AzrVolPt { float3 m; float pix; };
+AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float ShadowCm)
+{
+	AzrVolPt P; float3 w = (CamCm + RelCm) * 0.01; float g = length(RelCm.xy) * 0.01;
+	P.m = F3(w.y - WindM.x, w.x - WindM.y, w.z + g * g / 12720000.0);      // 跟著地球彎，和海面同一個半徑
+	P.pix = max(length(RelCm) * 0.01 * PixK, ShadowCm * 0.0035); return P;      // 往太陽取樣越走越粗，讀糊一點的縮小層
+}
+// 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度
+float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -60.0 - P.pix ? 1.0 : 0.0; }
+// x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
+float2 AzrVol_Media(AzrVolPt P, AZRV_ARGS)
+{
+	float2 f = AzrVol_FineP(P.m, AzrVol_Dist(P.m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float e = AzrVol_Ext(f.x, P.pix, P.m.z, AzrVol_Den(P.m, P.pix, AZRV_PASS)); if (e <= 1e-6) return float2(0.0, 1.0);
+	float2 v = AzrVol_Vis(P.m, f.y, AZRV_PASS); return float2(e, saturate(v.x + 0.45 * v.y));      // 海面和下方空氣反上來的光約是天空的 .45（和 fly.cpp 的 K.sea／K.up 同一比例）。只接天空時，雲腹在 Unreal 會變全黑
+}
+#endif
