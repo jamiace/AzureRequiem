@@ -54,7 +54,7 @@ inline const std::vector<SkyEntry>& SkyTable() {
     {3, "r44_day", "藍天，雲一路排到地平線", Morning | Day | Night, 10,
       {K(Even, 2), K(ACov, 0.84), K(ABaseM, 1300), K(AThickM, 720), K(AKm, 87.1), K(ADir, 294.9), K(AOffE, 30), K(AOffN, 14), K(ARag, 1.4),
        K(BCov, 0.2), K(BBaseM, 3900), K(BThickM, 220), K(BMix, 1), K(CAmt, 0.5), K(CDir, 200.22), K(COffE, 30), K(COffN, -20), K(Shade, 3), K(Dens, 0.022), V(SkyIslandFill, 1), V(SunDiskBrightness, 0.02),
-       K(DayTone, 0), K(DayVeil, 0), K(Round, 1), K(Far, 1), K(FarMid, 1), K(UpDet, 1), K(Top, 1), V(CloudTracingMaxKm, 190), V(CloudTracingHighKm, 190), V(SkyRealHorizon, 3), V(SkyDuskOzone, 0.003)}},      // 臭氧用預設 0.006 時，早上 7 點前後（太陽 10～18 度）整片天偏紫
+       K(DayTone, 0), K(DayVeil, 0), K(Round, 1), K(Far, 1), K(FarMid, 1), K(UpDet, 1), K(Top, 2), V(CloudTracingMaxKm, 190), V(CloudTracingHighKm, 190), V(SkyRealHorizon, 3), V(SkyDuskOzone, 0.003)}},      // 臭氧用預設 0.006 時，早上 7 點前後（太陽 10～18 度）整片天偏紫
     // r44 拍照單的 dusk_1800～1819 那一組：同一片雲，碎雲併成大片；光色由 AzrDuskKeys.json 跟著太陽走，這裡不寫
     {4, "r44_dusk", "日落，雲一路排到地平線", Dusk, 10,
       {K(ACov, 0.88), K(ABaseM, 1300), K(AThickM, 720), K(AKm, 87.1), K(ADir, 294.9), K(AOffE, 30), K(AOffN, 14), K(ARag, 0.9),
@@ -135,7 +135,7 @@ inline const SkyEntry* WeatherSky(int type) {
    
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.4), V(PostContrast, 1.15), V(PostSaturation, 0.8)});
   static const SkyEntry rain = make(9003, "rain", "雨：低灰雲、遠方雨幕", {
-    K(ABaseM, 900), K(AThickM, 1000), K(Shade, 2), K(ARag, 1.1), K(UpDet, 0.8), K(Wide, 1), K(Gray, 1), K(Rain, 0.7),
+    K(ABaseM, 900), K(AThickM, 1000), K(Shade, 2), K(ARag, 0.9), K(UpDet, 0.3), K(Wide, 1), K(Gray, 1), K(Rain, 0.7),
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.65), V(PostContrast, 1.2), V(PostSaturation, 0.6), V(PostRainDuskEV, 0.9)});
   static const SkyEntry thunder = make(9004, "thunder", "雷雨：厚暗雲底、濃雨幕、雲塔", {
     K(ABaseM, 950), K(AThickM, 1500), K(Shade, 1.7), K(Lit, 0.5), K(ARag, 1.15), K(UpDet, 1.2), K(Wide, 1), K(Gray, 0.6), K(Rain, 1),
@@ -143,9 +143,9 @@ inline const SkyEntry* WeatherSky(int type) {
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.25), V(PostSaturation, 0.5), V(PostRainDuskEV, 1.6)});
   // 多雲：花樣用陰天那一塊（r44_day 那一塊雲量開到滿，頭上還是一大片藍天，試過不行），光、遠雲和 r44_day 相同；日落以後的光色照 AzrDuskKeys.json
   static const SkyEntry cloudy{9001, "cloudy", "多雲：連片雲佔大半、縫裡是藍天", Morning | Day | Dusk | Night, 0, {
-    K(ACov, 0.97), K(ABaseM, 1300), K(AThickM, 820), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(ARag, 1),
+    K(ACov, 0.97), K(ABaseM, 1300), K(AThickM, 820), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(ARag, 1.35),
     K(BCov, 0.35), K(BBaseM, 3900), K(BThickM, 220), K(BMix, 1), K(CAmt, 0.4), K(CDir, 200.22), K(COffE, 30), K(COffN, -20), K(Shade, 2.2), K(Dens, 0.024),
-    K(DayTone, 0), K(DayVeil, 0), K(Round, 1), K(Far, 1), K(FarMid, 1), K(UpDet, 1), K(Top, 1), K(SunSoft, 1), V(CloudTracingMaxKm, 190), V(CloudTracingHighKm, 190), V(SkyRealHorizon, 3),
+    K(DayTone, 0), K(DayVeil, 0), K(Round, 1), K(Far, 1), K(FarMid, 1), K(UpDet, 0.4), K(AVary, 0.5), K(Top, 2), K(SunSoft, 1), V(CloudTracingMaxKm, 190), V(CloudTracingHighKm, 190), V(SkyRealHorizon, 3),
     V(SkyIslandFill, 1), V(SunDiskBrightness, 0.02), V(SunCloudLight, 4), V(CloudRealMsOcclusion, 0.85), V(SkyRealMie, 0.0015), V(SkyRealAerial, 0.6),
     V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0), V(OceanRealTint, 0.6), V(SkyDuskOzone, 0.003), V(PostExposureBias, -0.55), V(PostContrast, 1.18), V(PostSaturation, 1.25)}};
   // 霧：低灰雲、又濃又低的水氣，天和海一起淡進灰白（不用 UE 的高度霧）；傍晚的水氣在 GreyDusk() 收淡

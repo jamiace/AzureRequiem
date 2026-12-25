@@ -3523,7 +3523,8 @@
    "yaw": 300.7,
    "pitch": 12,
    "params": {
-    "CloudRealKitUpDet": 0.8
+    "CloudRealKitUpDet": 0.3,
+    "CloudRealKitARag": 0.9
    },
    "preset": "rain",
    "cloud_time": 0,
@@ -3545,7 +3546,8 @@
    "yaw": 30,
    "pitch": 6,
    "params": {
-    "CloudRealKitUpDet": 0.8
+    "CloudRealKitUpDet": 0.3,
+    "CloudRealKitARag": 0.9
    },
    "preset": "rain",
    "cloud_time": 0,
@@ -3567,7 +3569,8 @@
    "yaw": 300.7,
    "pitch": 0,
    "params": {
-    "CloudRealKitUpDet": 0.8
+    "CloudRealKitUpDet": 0.3,
+    "CloudRealKitARag": 0.9
    },
    "preset": "rain",
    "cloud_time": 0,
@@ -3589,7 +3592,8 @@
    "yaw": 300.7,
    "pitch": -8,
    "params": {
-    "CloudRealKitUpDet": 0.8
+    "CloudRealKitUpDet": 0.3,
+    "CloudRealKitARag": 0.9
    },
    "preset": "rain",
    "cloud_time": 0,
@@ -3611,7 +3615,8 @@
    "yaw": 270,
    "pitch": 10,
    "params": {
-    "CloudRealKitUpDet": 0.8
+    "CloudRealKitUpDet": 0.3,
+    "CloudRealKitARag": 0.9
    },
    "preset": "rain",
    "cloud_time": 0,
