@@ -212,7 +212,7 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 		+ SVerticalBox::Slot().AutoHeight().Padding(4, 14, 0, 0)
 		[
 			SNew(STextBlock).Visibility(Pc() ? EVisibility::HitTestInvisible : EVisibility::Collapsed).Font(Font(18)).ColorAndOpacity(Dim).AutoWrapText(true)
-				.Text(FText::FromString(TEXT("鍵盤：W A S D 飛、E Q 升降、V 換速度、Shift 再快 4 倍、1～6 固定位置；按住滑鼠拖曳轉視角，收起選單後滑鼠直接轉視角\n手把：左搖桿飛、右搖桿左右轉和升降、LT RT 抬頭低頭、View 換速度、十字鍵左右換時間、上下換天氣、Start 開關選單\\n雲海要從上面看：選了以後按 6 直接到 30,000 ft（9,144 公尺）")))
+				.Text(FText::FromString(TEXT("鍵盤：W A S D 飛、E Q 升降、V 換速度、Shift 再快 4 倍、1～6 固定位置；按住滑鼠拖曳轉視角，收起選單後滑鼠直接轉視角\n手把：左搖桿飛、右搖桿左右轉和升降、LT RT 抬頭低頭、View 換速度、十字鍵左右換時間、上下換天氣、Start 開關選單\n雲海要從上面看：選了以後按 6 直接到 30,000 ft（9,144 公尺）")))
 		]
 	];
 
