@@ -5,7 +5,7 @@
 namespace azrw {
 
 struct TrueSunLight {
-  double sunElevationDeg = 0;      // 太陽燈要擺的仰角（低於 −6.5 度時停在 −6.5，改用亮度往下降）
+  double sunElevationDeg = 0;      // 太陽燈要擺的仰角（低於 −5 度時停在 −5，改用亮度往下降）
   double sunLux = 0;
   double moonLux = 0;
   double sky[6][3] = {};           // 天空亮度（cd/m²）：上、下、＋U、−U、−V、＋V（U、V＝固定立體雲貼圖的兩軸，世界方位 294.9、24.9 度）

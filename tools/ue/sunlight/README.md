@@ -24,7 +24,7 @@
 - 太陽 120,000 lux、月亮 .32 lux（不分月相）；月亮當第二盞大氣燈。往光源取 48 點，距離剛好走出雲頂（`shadow()`）：高太陽約 3 km，低太陽最多 60 km。追太短會漏光，點太少會漏掉中間的雲。
 - 大氣：`light.py` 的 `ATMO`。引擎預設係數對應 680／550／440 nm，日落後天空會發桃紅；這組換成接近螢幕三原色的波長。
 - `r.SkyAtmosphere.MultiScatteringLUT.HighQuality 1`。
-- 太陽低於 −6.5 度：引擎的天空掉得比真的快，−9～−10 度頭頂整片變黑。燈的角度停在 −6.5 度，亮度每低一度除以 2.65（實測天頂亮度，hnsky.org/sqm_twilight.htm），見 `light.py` 的 `dusk()`。
+- 太陽低於 −5 度：引擎的天空掉得比真的快，−9～−10 度頭頂整片變黑。燈的角度停在 −5 度，亮度每低一度除以 2.65（實測天頂亮度，hnsky.org/sqm_twilight.htm），見 `light.py` 的 `dusk()`。
 - 曝光：一條只看天空和直射有多亮的線，見 `exposure()`、`meter()`。
 
 ## 接固定立體雲（azr.CloudVol 1）

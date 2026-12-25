@@ -8,7 +8,7 @@ namespace {
 #include "AzrTrueSunTable.inc"
 
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
-constexpr double kHoldEl = -6.5;      // 引擎的天空從這裡往下掉得比真的快
+constexpr double kHoldEl = -5.0;      // 引擎的天空從這裡往下掉得比真的快
 constexpr double kUAxisAz = 294.9;
 
 // 查表（亮度跨好幾個數量級，取對數內插）
