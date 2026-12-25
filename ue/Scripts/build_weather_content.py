@@ -51,7 +51,7 @@ CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
 POST_USH = "/Project/AzrWeather/AzrPost.ush"
 HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 NIGHT_USH = "/Project/AzrWeather/AzrNight.ush"
-FAR_USH = "/Project/AzrWeather/AzrFarPano.ush"      # 20 km 以外的雲的遠景圖，也疊在夜空球上
+FAR_USH = "/Project/AzrWeather/AzrFarPano.ush"      # 約 12 km 以外的雲的遠景圖，也疊在夜空球上
 HORIZON_USH = "/Project/AzrWeather/AzrHorizon.ush"      # 海平線遠方積雲，疊在夜空球上
 NIGHT_PATH = ROOT + "/Materials/M_AzrNightSky"      # 第七輪：網頁夜空球（AAzrWeatherDirector NightSkyMaterialPath）
 SKY_TEX_DIR = ROOT + "/Textures/Sky"
@@ -832,9 +832,10 @@ def far_pano_over(g, cv, sky):
         return e
     cam = g.node(unreal.MaterialExpressionCameraPositionWS, -900)
     on, fade = par(unreal.MaterialExpressionScalarParameter, "FarOn", default_value=0.0), par(unreal.MaterialExpressionScalarParameter, "FarFade", default_value=1.0)
+    layer = par(unreal.MaterialExpressionScalarParameter, "FarLayer", default_value=2500.0)
     tx = {n: par(unreal.MaterialExpressionTextureObjectParameter, "Far" + n, texture=rt, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for n in ("A0", "B0", "C0", "A1", "B1", "C1")}
-    find = [g.custom("遠景圖：找位置與距離 %d" % k, "if (FarOn < 0.5) return float3(0.0, 0.0, 60000.0);\nreturn AzrFar_Find(TexC, TexCSampler, -normalize(CamVec), CamCm * 0.01, FarCam.xyz);",
-                     [("CamVec", cv), ("CamCm", cam), ("FarOn", on), ("TexC", tx["C%d" % k]), ("FarCam", par(unreal.MaterialExpressionVectorParameter, "FarCam%d" % k))], F3, include=FAR_USH) for k in (0, 1)]
+    find = [g.custom("遠景圖：找位置與距離 %d" % k, "if (FarOn < 0.5) return float3(0.0, 0.0, 60000.0);\nreturn AzrFar_Find(TexC, TexCSampler, -normalize(CamVec), CamCm * 0.01, FarCam.xyz, FarLayer);",
+                     [("CamVec", cv), ("CamCm", cam), ("FarOn", on), ("FarLayer", layer), ("TexC", tx["C%d" % k]), ("FarCam", par(unreal.MaterialExpressionVectorParameter, "FarCam%d" % k))], F3, include=FAR_USH) for k in (0, 1)]
     pos = g.custom("遠景圖：雲在哪裡", "return CamCm - normalize(CamVec) * (lerp(F1.z, F0.z, FarFade) * 100.0);", [("CamVec", cv), ("CamCm", cam), ("F0", find[0]), ("F1", find[1]), ("FarFade", fade)], F3, include=FAR_USH)
     ap, li = g.node(ap_cls, -900), g.node(li_cls, -900)
     g.connect(pos, "", ap, ["WorldPosition", "World Position"])

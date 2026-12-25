@@ -248,9 +248,11 @@ static double GKitNearK = 1.0;      // 這一格實際用的倍率：自發光�
 TAutoConsoleVariable<int32> CVarKitFast(TEXT("azr.KitFast"), 0, TEXT("元件天空高空提速：0＝關（原樣）、1＝開"));
 TAutoConsoleVariable<float> CVarKitHighDist(TEXT("azr.KitHighDist"), 32.f, TEXT("元件天空高空滿步數距離 km；小＝步子細、砂點少、較慢"));
 TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 63.f, TEXT("元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；63＝抬頭看近雲和沒開遠雲時一樣細，再大近處雲邊會起顆粒；4＝和沒開遠雲時一樣"));
-TAutoConsoleVariable<int32> CVarFarStrips(TEXT("azr.FarPanoStrips"), 1, TEXT("遠景圖（CloudRealKitPano）：平常每格算幾條（一圈 96 條）；多＝更新快、較慢"));
-constexpr double kFarPanoKm = 23.0;      // 體積雲只追到這裡；和 AzrFarPano.ush AZR_FAR_B 同一個數
-constexpr int32 kFarW = 6144, kFarH = 384, kFarStrips = 96;
+TAutoConsoleVariable<int32> CVarFarStrips(TEXT("azr.FarPanoStrips"), 1, TEXT("遠景圖（CloudRealKitPano）：平常每格算幾條（清楚的一圈 96 條）；多＝更新快、較慢"));
+constexpr double kFarFadeSec = 0.3, kFarQuickFadeSec = 0.15;      // 遠景圖換輪淡過去幾秒；換時間、換天空時先換低解析度的，淡得快
+constexpr double kFarPanoKm = 14.0, kFarPanoHighKm = 25.0;      // 體積雲只追到這裡；和 AzrFarPano.ush AZR_FAR_B 同一個數。有高空雲時追到 25 km：抬頭 33 度以上圖上沒有，高空雲還要體積雲畫
+constexpr int32 kFarW = 6144, kFarH = 384, kFarStrips = 96;      // 清楚的一圈；和 AzrFarPano.ush AZR_FAR_* 同一組數
+constexpr int32 kFarLowW = 1536, kFarLowH = 96, kFarLowStrips = 6;      // 低解析度的一圈，放在同一張圖下面；一條的像素數和清楚的一條一樣多
 TAutoConsoleVariable<float> CVarKitFarStep(TEXT("azr.KitFarStep"), 0.7f, TEXT("元件天空、低空、遠雲開著：步數倍率（1＝原本 2,700 步）；空的地方跳的距離不變"));
 static double GKitFarK = 1.0;      // 這一格遠雲的步數倍率：自發光校正的步長要用同一個
 TAutoConsoleVariable<float> CVarRealHighDist(TEXT("azr.RealHighDist"), 64.f, TEXT("寫實雲高空滿步數距離 km"));
@@ -958,7 +960,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			const int32 ReflBase = ReflM > 0 ? ReflM : (OrigReflRayMax >= 0 ? OrigReflRayMax : (ReflCVar ? ReflCVar->GetInt() : 80));
 			ApplyCVarAB(TEXT("r.VolumetricCloud.ReflectionRaySampleMaxCount"), FMath::RoundToInt(ReflBase * SampleK * KitFarK), ReflM > 0 || SampleK * KitFarK > 1.0001, OrigReflRayMax);
 			CloudComp->SetReflectionViewSampleCountScale(F(A[P::CloudReflectionSamples] * SampleK * KitFarK));
-			CloudComp->SetTracingMaxDistance(F(bFarReady ? FMath::Min(kFarPanoKm, azrw::CloudTraceKm(A, bHigh)) : azrw::CloudTraceKm(A, bHigh)));      // 遠景圖可用時只追近處；材質的 CloudTraceMaxKm 不變，雲的樣子才不會變
+			CloudComp->SetTracingMaxDistance(F(bFarReady ? FMath::Min(A[P::CloudRealKitCAmt] > 0.0 ? kFarPanoHighKm : kFarPanoKm, azrw::CloudTraceKm(A, bHigh)) : azrw::CloudTraceKm(A, bHigh)));      // 遠景圖可用時只追近處；材質的 CloudTraceMaxKm 不變，雲的樣子才不會變
 			CloudComp->SetTracingStartMaxDistance(F(A[P::CloudTracingStartKm]));
 			CloudComp->SetShadowTracingDistance(ShadowKm());
 		}
@@ -1160,30 +1162,55 @@ void AAzrWeatherDirector::SetRainLens(bool bOn)
 void AAzrWeatherDirector::ResetFarPano()
 {
 	bFarReady = false;
+	bFarPending = true;
 	FarFade = 1.0;
-	for (TArray<uint8>& D : FarDone) D.Init(0, kFarStrips);
+	for (FAzrFarRound& R : FarRounds) R = FAzrFarRound();
 }
 
-bool AAzrWeatherDirector::DrawFarStrip(int32 Round, int32 Strip)
+FVector AAzrWeatherDirector::FarRef(int32 Round) const
 {
-	if (FarDone[Round][Strip]) return false;
-	const FVector2D Pos(double(Strip * kFarW / kFarStrips), 0.0), Size(double(kFarW / kFarStrips), double(kFarH));
+	const FAzrFarRound& R = FarRounds[Round];
+	return R.Cam + FVector(WindOffsetXM - R.Wind.X, WindOffsetYM - R.Wind.Y, 0.0);      // 雲被風吹走多少，算圖的位置就跟著移多少
+}
+
+void AAzrWeatherDirector::BeginFarRound(int32 Round, const FVector& CamM, bool bQuick)
+{
+	FAzrFarRound& R = FarRounds[Round];
+	R = FAzrFarRound();
+	R.Cam = CamM;
+	R.Wind = FVector2D(WindOffsetXM, WindOffsetYM);
+	R.SunEl = SunState.elevationDeg;
+	R.bStarted = true;
+	R.bQuick = bQuick;
+	R.Done.Init(0, kFarStrips);
+	UKismetRenderingLibrary::ClearRenderTarget2D(this, FarRT[Round * 3 + 2], FLinearColor(1.f, 0.f, 0.f, 0.f));      // 藍色 0＝還沒算，天空球改讀低解析度那一圈
+	for (int32 K = 0; K < 3; K++)
+	{
+		UMaterialInstanceDynamic* M = FarMid[Round * 3 + K];
+		M->SetVectorParameterValue(TEXT("FarCam"), FLinearColor(F(CamM.X), F(CamM.Y), F(CamM.Z), 0.f));
+		M->SetScalarParameterValue(TEXT("FarShadowKm"), CloudComp ? CloudComp->ShadowTracingDistance : F(AppliedParams[P::CloudShadowTracingKm]));      // 照體積雲現在實際用的距離（白天會縮短），不然交界兩邊明暗不同
+		M->SetScalarParameterValue(TEXT("FarShadowN"), F(10.0 * (CloudComp ? CloudComp->ShadowViewSampleCountScale : 1.f)));
+	}
+}
+
+void AAzrWeatherDirector::DrawFarRect(int32 Round, const FVector2D& Pos, const FVector2D& Size, const FVector2D& Uv, const FVector2D& UvSize)
+{
 	for (int32 K = 0; K < 3; K++)
 	{
 		UCanvas* Canvas = nullptr;
 		FVector2D CanvasSize;
 		FDrawToRenderTargetContext Ctx;
 		UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, FarRT[Round * 3 + K], Canvas, CanvasSize, Ctx);
-		if (Canvas) Canvas->K2_DrawMaterial(FarMid[Round * 3 + K], Pos, Size, FVector2D(double(Strip) / kFarStrips, 0.0), FVector2D(1.0 / kFarStrips, 1.0));
+		if (Canvas) Canvas->K2_DrawMaterial(FarMid[Round * 3 + K], Pos, Size, Uv, UvSize);
 		UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Ctx);
 	}
-	FarDone[Round][Strip] = 1;
-	return true;
 }
 
-// 三輪輪流用：Front＝最新一輪、Prev＝上一輪（換的時候 0.3 秒淡過去）、Back＝正在算的一輪。同一輪都用同一個鏡頭位置算，貼的時候照距離移到現在的位置。
-//   看得到的範圍（左右各多 12 度）先算；轉頭轉到還沒算的，當格補上。其他方向每輪補幾條，給海面倒影和天光用。
-//   瞬間移動、換時間、換天空：整個重來，圖好之前體積雲照舊算到最遠，畫面不會缺雲。【提案，未在 Unreal 編譯、實拍】
+// 三輪輪流用：Front＝最新一輪、Prev＝上一輪（換的時候淡過去）、Back＝正在算的一輪。同一輪都用同一個鏡頭位置算，貼的時候照距離移到現在的位置。
+//   每格只算 azr.FarPanoStrips 條；剛換時間天氣、或轉頭每秒超過 25 度時兩倍，沒有別的例外，所以不會有一格突然多算很多而頓一下。
+//   每一輪先算低解析度的一圈（6 條），再算看得到的範圍（左右各多 12 度，轉頭時往轉的方向再多留）。轉得太快、清楚的還沒算到的方位先看低解析度的，下一輪補清楚；海面倒影和天光看的其他方向一直用低解析度的。
+//   換時間、換天空：舊的圖撐到新的一圈算好（約 20～30 格）再淡過去；時間軸一直拖超過半秒，才先換低解析度的跟上光線。體積雲不必回頭算到最遠。
+//   瞬間移動：圖作廢，低解析度的一圈算好之前（約 4 格）體積雲照舊算到最遠。【提案，未在 Unreal 編譯、實拍】
 void AAzrWeatherDirector::UpdateFarPano()
 {
 	const azrw::Params& A = AppliedParams;
@@ -1207,9 +1234,9 @@ void AAzrWeatherDirector::UpdateFarPano()
 				RT->AddressX = TA_Wrap;      // 方位繞一圈
 				RT->AddressY = TA_Clamp;
 				RT->Filter = TF_Bilinear;
-				RT->ClearColor = I % 3 == 2 ? FLinearColor(1.f, 0.f, 0.f, 1.f) : FLinearColor(0.f, 0.f, 0.f, 1.f);      // 還沒算的地方＝沒有雲
+				RT->ClearColor = I % 3 == 2 ? FLinearColor(1.f, 0.f, 0.f, 0.f) : FLinearColor(0.f, 0.f, 0.f, 0.f);      // 還沒算的地方＝沒有雲
 				RT->bAutoGenerateMips = false;
-				RT->InitAutoFormat(kFarW, kFarH);
+				RT->InitAutoFormat(kFarW, kFarH + kFarLowH);
 				RT->UpdateResourceImmediate(true);
 				FarRT.Add(RT);
 				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Mat, this);
@@ -1228,67 +1255,74 @@ void AAzrWeatherDirector::UpdateFarPano()
 	uint32 Key = 0;
 	for (int32 I = 0; I < azrw::kParamCount; I++)
 		if (FCStringAnsi::Strncmp(azrw::DescAt(I).key, "CloudReal", 9) == 0) Key = HashCombine(Key, GetTypeHash(F(A.v[I])));
-	// 日落的關鍵點、換天氣的過渡會讓參數每格慢慢變：那種不重來，跟著一輪一輪更新；只有突然跳才重來
-	const bool bSlow = Blender.Active() || SkyVar.Active() || FMath::Abs(SunState.elevationDeg - FarLastSunEl) > 1e-6;
-	const bool bJump = FVector::Dist(C, FarLastCam) > 1500.0 || FMath::Abs(SunState.elevationDeg - FarLastSunEl) > 0.5 || (Key != FarKey && !bSlow);
+	// 日落的關鍵點、換天氣的過渡會讓參數每格慢慢變：那種不重來，跟著一輪一輪更新；突然跳才先換低解析度的
+	const double SunEl = SunState.elevationDeg, Dt = FMath::Max(double(GetWorld()->GetDeltaSeconds()), 1e-3), Yaw = Cam->GetCameraRotation().Yaw;
+	const bool bSlow = Blender.Active() || SkyVar.Active() || FMath::Abs(SunEl - FarLastSunEl) > 1e-6;
+	const bool bLook = FMath::Abs(SunEl - FarLastSunEl) > 0.5 || (Key != FarKey && !bSlow) || (bFarReady && FMath::Abs(SunEl - FarRounds[FarRounds[FarBack].bStarted ? FarBack : FarFront].SunEl) > 1.0);
+	const FVector Rel = C - FVector(WindOffsetXM, WindOffsetYM, 0.0);      // 對著雲的位置：瞬間移動、風的累積歸零都算
+	const bool bGo = bFarPending;      // 上一格就等著重算。材質參數（MPC）在這之後才送出去，跳的那一格就算會拿到舊的日光，所以晚一格開始
+	if (FVector::Dist(Rel, FarLastCam) > 1500.0) ResetFarPano();
+	else if (bLook) { bFarPending = true; if (!bFarReady) FarRounds[FarBack].bStarted = false; }
+	FarYawRate += (FMath::Clamp(FMath::FindDeltaAngleDegrees(FarLastYaw, Yaw) / Dt, -180.0, 180.0) - FarYawRate) * FMath::Min(Dt / 0.2, 1.0);
 	FarKey = Key;
-	FarLastCam = C;
-	FarLastSunEl = SunState.elevationDeg;
+	FarLastCam = Rel;
+	FarLastSunEl = SunEl;
+	FarLastYaw = Yaw;
 
-	const auto Begin = [&](int32 R)
+	if (bFarReady) FarFade = FMath::Min(1.0, FarFade + Dt / (FarRounds[FarFront].bQuick ? kFarQuickFadeSec : kFarFadeSec));
+	if (bFarPending) FarStaleSec += Dt;
+	const bool bQuick = FarStaleSec > 0.5;      // 只跳一次：舊的清楚的圖撐到新的算好；一直拖才先換低解析度的
+	bool bDraw = true;
+	if (!bFarReady && !bGo && !FarRounds[FarBack].bStarted) bDraw = false;
+	else if (!bFarReady && !FarRounds[FarBack].bStarted) { BeginFarRound(FarBack, C, true); bFarPending = bLook; }
+	else if (bFarReady && bGo && !(FarRounds[FarBack].bStarted && FarRounds[FarBack].bQuick)) { BeginFarRound(FarBack, C, bQuick); bFarHurry = true; bFarPending = bLook; }      // 時間軸一直拖的時候，讓這一圈先算完換上，再算下一圈
+	else if (!FarRounds[FarBack].bStarted) BeginFarRound(FarBack, C, false);
+
+	// 看得到的條：從正中間往兩側；轉頭時往轉的方向多留 2 秒的量
+	const double Pitch = FMath::Abs(Cam->GetCameraRotation().Pitch), Lead = FMath::Clamp(FarYawRate * 2.0, -60.0, 60.0);
+	const double HalfDeg = Pitch > 55.0 ? 180.0 : (0.5 * Cam->GetFOVAngle() + 12.0) / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Pitch)), 0.5) + 0.5 * FMath::Abs(Lead);      // 抬頭、壓坡度時看到的方位更寬
+	const int32 Mid = FMath::FloorToInt32((Yaw + 0.5 * Lead) / 360.0 * kFarStrips), Need = FMath::Min(kFarStrips, 2 * FMath::CeilToInt32(HalfDeg / 360.0 * kFarStrips) + 3);
+	const auto At = [&](int32 I) { const int32 S = (Mid + ((I & 1) ? (I + 1) / 2 : -(I / 2))) % kFarStrips; return S < 0 ? S + kFarStrips : S; };
+
+	FAzrFarRound& B = FarRounds[FarBack];
+	const FVector BackRef = FarRef(FarBack);
+	for (int32 K = 0; K < 3; K++) FarMid[FarBack * 3 + K]->SetVectorParameterValue(TEXT("FarCam"), FLinearColor(F(BackRef.X), F(BackRef.Y), F(BackRef.Z), 0.f));
+	int32 Left = FMath::Clamp(CVarFarStrips.GetValueOnGameThread(), 1, 12) * (!bDraw ? 0 : !bFarReady || bFarHurry || FMath::Abs(FarYawRate) > 25.0 ? 2 : 1);
+	for (; Left > 0 && B.Low < kFarLowStrips; Left--, B.Low++)
 	{
-		FarCam[R] = C;
-		FarDone[R].Init(0, kFarStrips);
-		for (int32 K = 0; K < 3; K++)
-		{
-			UMaterialInstanceDynamic* M = FarMid[R * 3 + K];
-			M->SetVectorParameterValue(TEXT("FarCam"), FLinearColor(F(C.X), F(C.Y), F(C.Z), 0.f));
-			M->SetScalarParameterValue(TEXT("FarShadowKm"), F(A[P::CloudShadowTracingKm]));
-			M->SetScalarParameterValue(TEXT("FarShadowN"), F(10.0 * (CloudComp ? CloudComp->ShadowViewSampleCountScale : 1.f)));
-		}
-	};
-	if (bJump)
-	{
-		ResetFarPano();
-		Begin(FarBack);
+		const int32 W = kFarLowW / kFarLowStrips, X0 = B.Low == 0 ? 0 : 1 + W * B.Low, X1 = 1 + W * (B.Low + 1) + (B.Low == kFarLowStrips - 1 ? 1 : 0);      // 左右各多一格重複，繞一圈才接得上
+		DrawFarRect(FarBack, FVector2D(double(X0), double(kFarH)), FVector2D(double(X1 - X0), double(kFarLowH)), FVector2D(double(X0 - 1) / kFarLowW, 1.0), FVector2D(double(X1 - X0) / kFarLowW, 1.0));      // 直向 1～2＝低解析度（AzrFar_Cell）
 	}
-	if (FarCam[FarBack].IsZero()) Begin(FarBack);
-
-	// 看得到的條
-	const double Pitch = FMath::Abs(Cam->GetCameraRotation().Pitch);
-	const double HalfDeg = Pitch > 55.0 ? 180.0 : (0.5 * Cam->GetFOVAngle() + 12.0) / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Pitch)), 0.5);      // 抬頭、壓坡度時看到的方位更寬
-	const double Mid = FMath::DegreesToRadians(Cam->GetCameraRotation().Yaw) / (2.0 * UE_DOUBLE_PI) * kFarStrips;
-	const int32 Half = FMath::Min(kFarStrips / 2, FMath::CeilToInt32(HalfDeg / 360.0 * kFarStrips) + 1);
-	const auto At = [&](int32 I) { const int32 S = (FMath::FloorToInt32(Mid) + ((I & 1) ? (I + 1) / 2 : -(I / 2))) % kFarStrips; return S < 0 ? S + kFarStrips : S; };      // 從正中間往兩側
-	const int32 Need = FMath::Min(kFarStrips, 2 * Half + 1);
-	const auto Fill = [&](int32 R, int32 Max) { int32 N = 0; for (int32 I = 0; I < Need && N < Max; I++) if (DrawFarStrip(R, At(I))) N++; for (int32 I = 0; I < Need; I++) if (!FarDone[R][At(I)]) return false; return true; };
-
-	if (!bFarReady)
-	{
-		if (Fill(FarBack, 6))
+	bool bAll = B.Low >= kFarLowStrips;
+	if (bAll && !B.bQuick)
+		for (int32 I = 0; I < Need; I++)
 		{
-			Swap(FarFront, FarBack);
-			FarPrev = FarFront;
-			FarFade = 1.0;
-			bFarReady = true;
-			FarCam[FarBack] = FVector::ZeroVector;
+			const int32 S = At(I);
+			if (B.Done[S]) continue;
+			if (Left <= 0) { bAll = false; break; }
+			DrawFarRect(FarBack, FVector2D(double(S * kFarW / kFarStrips), 0.0), FVector2D(double(kFarW / kFarStrips), double(kFarH)), FVector2D(double(S) / kFarStrips, 0.0), FVector2D(1.0 / kFarStrips, 1.0));
+			B.Done[S] = 1;
+			Left--;
 		}
+	if (bAll && !bFarReady)
+	{
+		Swap(FarFront, FarBack);
+		FarPrev = FarFront;
+		FarFade = 1.0;
+		bFarReady = true;
+		bFarHurry = true;      // 先頂著的是低解析度的，清楚的快點算
+		FarStaleSec = 0.0;
+		FarRounds[FarBack].bStarted = false;
 	}
-	else
+	else if (bAll && FarFade >= 1.0)
 	{
-		FarFade = FMath::Min(1.0, FarFade + GetWorld()->GetDeltaSeconds() / 0.3);
-		Fill(FarFront, kFarStrips);
-		if (FarFade < 1.0) Fill(FarPrev, kFarStrips);
-		if (Fill(FarBack, FMath::Clamp(CVarFarStrips.GetValueOnGameThread(), 1, 12)) && FarFade >= 1.0)
-		{
-			for (int32 I = 0; I < 4; I++) { DrawFarStrip(FarBack, FarIdleStrip); FarIdleStrip = (FarIdleStrip + 1) % kFarStrips; }
-			const int32 Free = FarPrev == FarFront ? 3 - FarFront - FarBack : FarPrev;
-			FarPrev = FarFront;
-			FarFront = FarBack;
-			FarBack = Free;
-			FarFade = 0.0;
-			Begin(FarBack);
-		}
+		const int32 Free = FarPrev == FarFront ? 3 - FarFront - FarBack : FarPrev;
+		FarPrev = FarFront;
+		FarFront = FarBack;
+		FarBack = Free;
+		FarFade = 0.0;
+		if (!bFarPending) { bFarHurry = false; FarStaleSec = 0.0; }
+		FarRounds[FarBack].bStarted = false;
 	}
 
 	static const FName TexN[2][3] = {{TEXT("FarA0"), TEXT("FarB0"), TEXT("FarC0")}, {TEXT("FarA1"), TEXT("FarB1"), TEXT("FarC1")}};
@@ -1296,10 +1330,12 @@ void AAzrWeatherDirector::UpdateFarPano()
 	{
 		const int32 R = S ? FarPrev : FarFront;
 		for (int32 K = 0; K < 3; K++) NightDomeMid->SetTextureParameterValue(TexN[S][K], FarRT[R * 3 + K]);
-		NightDomeMid->SetVectorParameterValue(S ? TEXT("FarCam1") : TEXT("FarCam0"), FLinearColor(F(FarCam[R].X), F(FarCam[R].Y), F(FarCam[R].Z), 0.f));
+		const FVector Ref = FarRef(R);
+		NightDomeMid->SetVectorParameterValue(S ? TEXT("FarCam1") : TEXT("FarCam0"), FLinearColor(F(Ref.X), F(Ref.Y), F(Ref.Z), 0.f));
 	}
 	NightDomeMid->SetScalarParameterValue(TEXT("FarFade"), F(FMath::SmoothStep(0.0, 1.0, FarFade)));
 	NightDomeMid->SetScalarParameterValue(TEXT("FarThin"), F(A[P::CloudRealKitThin]));
+	NightDomeMid->SetScalarParameterValue(TEXT("FarLayer"), F(A[P::CloudRealKitACov] > 0.0 ? A[P::CloudRealKitABaseM] + 0.4 * A[P::CloudRealKitAThickM] : A[P::CloudRealKitUCov] > 0.0 ? A[P::CloudRealKitUBaseM] + 0.4 * A[P::CloudRealKitUThickM] : A[P::CloudRealKitBBaseM]));
 	NightDomeMid->SetScalarParameterValue(TEXT("FarOn"), bFarReady ? 1.f : 0.f);
 	NightDomeMid->SetVectorParameterValue(TEXT("FarSunScale"), SunLight ? SunLight->CloudScatteredLuminanceScale : FLinearColor::White);
 }
