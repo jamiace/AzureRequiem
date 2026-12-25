@@ -767,7 +767,7 @@ float AzrKit_ClearTo(AzrKit K, float3 ray, float camZ, float dm)      //li45
 	}      //li45
 	return r;      //li45
 }      //li45
-// AzrKit_CDIn 只能在這裡寫一次：著色器會把函式整段攤開，寫三次，整支雲的程式就變成將近兩倍長（r44 正午慢一倍的頭號嫌疑）。要提早回的一律走 go，不要另外呼叫      //li47
+// AzrKit_CDIn 只能在這裡寫一次：著色器會把函式整段攤開，寫三次，整支雲的程式就變成將近兩倍長（實測看不出有變快，但維持短的寫法）。要提早回的一律走 go，不要另外呼叫      //li47
 float3 AzrKit_CD(AzrKit K, float3 RelCm, float3 CamCm, float2 wind, Texture2D Map, Texture2D Map2, SamplerState S)      //li44
 {      //li44
 	bool on = !(K.Far <= 0.0 || K.Front > 0.0 || !AzrFarOn || AZR_KIT_FS <= 0.0), go = true, sun = false, vw = false;      //li47
