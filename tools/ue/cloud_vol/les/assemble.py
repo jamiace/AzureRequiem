@@ -9,9 +9,18 @@ from numba import njit, prange
 from scipy.ndimage import gaussian_filter, maximum_filter, zoom
 
 NX, NZ, L = 2048, 64, 87100.0; DX = L / NX; M = 256; ZB, ZL0, ZS = 1060.0, 640.0, 1.15      # 遊戲雲底、模擬雲底、垂直壓扁
-d, files = sys.argv[1], sys.argv[2:]; SHARP = float(__import__('os').environ.get('SHARP', .9)); VEIL = float(__import__('os').environ.get('VEIL', .62)); SHELF = float(__import__('os').environ.get('SHELF', .7)); rng = np.random.default_rng(1226)
+d, files = sys.argv[1], sys.argv[2:]; SHARP = float(__import__('os').environ.get('SHARP', .6)); VEIL = float(__import__('os').environ.get('VEIL', .55)); SHELF = float(__import__('os').environ.get('SHELF', .7)); rng = np.random.default_rng(1226)
 T = np.fromfile(d + "/map.f32", "f4").reshape(NX, NX, 2)[..., 0]; T = gaussian_filter(T, 1100 / DX, mode="wrap"); T = (np.clip(T / np.percentile(T, 98), 0, 1) ** 1.35).astype("f4")
-E = np.stack([np.load(f)["e"].astype("f4") for f in files]); # 模擬的數值會把 100～300 m 的翻滾磨平：把這一段的起伏加回來（只放大模擬自己算出來的，不加雜訊），只動雲面附近
+
+
+def load(f):
+    """讀一塊。一層 50 m 的（G、H 大塔）以雲底為準壓矮成 1/1.55，塔頂才放得進 2,748 m，不會被切平"""
+    n = np.load(f); e = n["e"].astype("f4"); dz = float(n["dz"]) if "dz" in n.files else 40.0
+    if dz == 40: return e
+    z = np.clip((640 + (20 + 40 * np.arange(len(e)) - 640) * 1.55) / dz - .5, 0, len(e) - 1.001); k = z.astype(int); w = (z - k)[:, None, None].astype("f4"); return e[k] * (1 - w) + e[k + 1] * w
+
+
+E = np.stack([load(f) for f in files]); BIG = np.tile([any(c + "_" in f.split("/")[-1] for c in "GH") for f in files], 2); # 模擬的數值會把 100～300 m 的翻滾磨平：把這一段的起伏加回來（只放大模擬自己算出來的，不加雜訊），只動雲面附近
 for i, e in enumerate(E):
     e = e - e.mean((1, 2), keepdims=True); b = gaussian_filter(e, (1.0, 1.6, 1.6), mode=("nearest", "wrap", "wrap")); E[i] += SHARP * np.clip(e - b, -.9, .9) * np.clip((E[i] + 2.5) / 1.5, 0, 1)
 E = np.concatenate([E, E[:, :, ::-1]]); K = len(E); print("雲塊", K, flush=True)      # 垂直風向的那一軸可以鏡射
@@ -24,7 +33,7 @@ sh = np.arange(0, n8, 2); idx = [(k, a, b) for k in range(K) for a in sh for b i
 P = np.stack([c8[k][(a + o)[:, None] % n8, (b + o)[None] % n8].ravel() for k, a, b in idx]); P = P / np.percentile(C, 97); used = np.zeros(len(idx)); idx = np.array(idx)
 sy, sx, sk, oy, ox = [], [], [], [], []; order = rng.permutation(G * G); gy = (order // G + rng.uniform(.15, .85, G * G)) / G * NX; gx = (order % G + rng.uniform(.15, .85, G * G)) / G * NX
 for y, x in zip(gy, gx):
-    w = t8[(int(y / S8) + o)[:, None] % N8, (int(x / S8) + o)[None] % N8].ravel(); q = ((P - w) ** 2 * gw.ravel()).sum(1) + 0.06 * used + 0.03 * rng.random(len(P))
+    w = t8[(int(y / S8) + o)[:, None] % N8, (int(x / S8) + o)[None] % N8].ravel(); q = ((P - w) ** 2 * gw.ravel()).sum(1) + np.where(BIG[idx[:, 0]], -.12, .12) * (2 * w[len(w) // 2 + W // 2] - 1) + 0.06 * used + 0.03 * rng.random(len(P))
     for j in range(len(sk)):      # 11 km 內不准用到同一塊的同一帶
         a, b = abs(sy[j] - y), abs(sx[j] - x); a, b = min(a, NX - a), min(b, NX - b)
         if a * a + b * b < (15000 / DX) ** 2: q[(idx[:, 0] == sk[j]) & (np.abs((idx[:, 1] - oy[j] // S8 + n8 // 2) % n8 - n8 // 2) < 6) & (np.abs((idx[:, 2] - ox[j] // S8 + n8 // 2) % n8 - n8 // 2) < 6)] += 1
@@ -38,7 +47,7 @@ prof = np.interp(zg, [700, 1000, 1060, 1130, 1230, 1700, 2748], [0, 0.0, 1.0, 1.
 
 RN = sum(a * (lambda v: v / v.std())(gaussian_filter(rng.normal(size=(NX // 4, NX // 4)), w / DX / 4, mode='wrap')) for a, w in ((.6, 900), (.4, 350), (.25, 170))).astype('f4')      # 雲群邊緣的凹凸
 # 雲群中間高、外圍和群間低：同一塊模擬在群心原樣高，外圍壓矮（高度除以 ST）
-nz_ = lambda w, k=1: (lambda v: v / v.std())(gaussian_filter(rng.normal(size=(NX // k, NX // k)).astype("f4"), (w / DX / k, 1.7 * w / DX / k), mode="wrap"))
+nz_ = lambda w, k=1, asp=1.7: (lambda v: v / v.std())(gaussian_filter(rng.normal(size=(NX // k, NX // k)).astype("f4"), (w / DX / k, asp * w / DX / k), mode="wrap"))
 act = np.clip(.5 + .42 * (.75 * nz_(1500, 4) + .5 * nz_(650, 4)), 0, 1); act = act * np.clip(T[2::4, 2::4] * 1.6, 0, 1); ST = (1.75 - .7 * act * act * (3 - 2 * act)).astype("f4")
 
 @njit(parallel=True, fastmath=True)
@@ -86,7 +95,7 @@ core = binary_dilation(keep[lab], b6); print("雲塊", n, "留下", keep.sum(), 
 for z in range(NZ): F[z][~np.repeat(np.repeat(core[z], 2, 0), 2, 1)] = -3
 del b, lab, core, vol
 # 雲群之間和外緣的薄絮：很淡（濃度停在最低），順風拉長、疏密不一，透得到海
-near = np.clip(gaussian_filter(T, 1400 / DX, mode="wrap") * 2.6, 0, 1); v = .42 * nz_(1700, 4).repeat(4, 0).repeat(4, 1) + .34 * nz_(520, 2).repeat(2, 0).repeat(2, 1) + .30 * nz_(190) + .24 * nz_(75); v = .55 * v - 1.05 + VEIL * near
+near = np.clip(gaussian_filter(T, 1400 / DX, mode="wrap") * 2.6, 0, 1); v = .42 * nz_(1700, 4).repeat(4, 0).repeat(4, 1) + .34 * nz_(520, 2).repeat(2, 0).repeat(2, 1) + .32 * nz_(130, 1, 3) + .28 * nz_(55, 1, 2.5); v = .55 * v - 1.05 + VEIL * near
 for z in range(NZ):
     k = (zg[z] - 1110) / 42
     if abs(k) < 3: F[z] = np.maximum(F[z], np.minimum(v, .22) - .35 * k * k)
