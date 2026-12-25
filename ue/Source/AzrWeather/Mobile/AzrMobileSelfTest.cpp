@@ -183,7 +183,7 @@ namespace
 			for (int32 I = 0; I < 6; I++) Add(0.05, [this]() { MoveTo(1, Finger[1] + FVector2D(12, 0)); });
 			Add(0.5, [this]() { Up(1); }); Add(0.05, [this]() { Check(TEXT("拖畫面轉視角"), FMath::Abs(G()->Drone.heading - H0) > 0.005, FString::Printf(TEXT("方向變了 %.3f 弧度"), G()->Drone.heading - H0)); });
 			struct FLook { const TCHAR* Time; const TCHAR* Weather; const TCHAR* Shot; };
-			static const FLook Looks[] = {{TEXT("正午"), TEXT("晴"), TEXT("noon_clear")}, {TEXT("日落"), TEXT("晴"), TEXT("sunset_clear")}, {TEXT("夜晚"), TEXT("晴"), TEXT("night_clear")}, {TEXT("正午"), TEXT("雨"), TEXT("noon_rain")}};
+			static const FLook Looks[] = {{TEXT("正午"), TEXT("晴"), TEXT("noon_clear")}, {TEXT("日落"), TEXT("晴"), TEXT("sunset_clear")}, {TEXT("夜晚"), TEXT("晴"), TEXT("night_clear")}, {TEXT("正午"), TEXT("雨"), TEXT("noon_rain")}, {TEXT("正午"), TEXT("陰"), TEXT("noon_overcast")}, {TEXT("正午"), TEXT("多雲"), TEXT("noon_cloudy")}, {TEXT("正午"), TEXT("雷雨"), TEXT("noon_thunder")}, {TEXT("日出"), TEXT("晴"), TEXT("sunrise_clear")}};
 			for (const FLook& L : Looks)
 			{
 				Tap(L.Weather, 1); Tap(L.Time, 20); Ready(L.Shot);
@@ -193,6 +193,16 @@ namespace
 				Add(1, [this]() { G()->SetQuality(EAzrMobileQuality::High); });
 				Hold(EKeys::Tab, 0.2, []() {}); Add(0.5, [this]() { Check(TEXT("Tab 打開選單"), G()->bMenu, TEXT("")); });
 			}
+			// 峭壁、海島：位置照整合組拍照單 r44_shots.json 的 cliff1、cliff2、isl_low1、isl_high（呎；朝向、仰角是度）
+			struct FSpot { const TCHAR* Shot; double N, E, Z, Yaw, Pitch, Hour; };
+			static const FSpot Spots[] = {{TEXT("cliff1"), 4921.26, -4921.26, 1640.42, 250, -8, 9}, {TEXT("cliff2"), -8202.1, 8202.1, 820.21, 330, -4, 9}, {TEXT("isl_low1"), 9000, 9000, 1200, 215, -28, 14}, {TEXT("isl_high"), 9000, 9000, 3500, 235, -20, 14}};
+			Tap(TEXT("晴"), 12); Hold(EKeys::Tab, 0.2, []() {});
+			for (const FSpot& P : Spots)
+			{
+				Add(0.1, [this, &P]() { azrw::DroneState& D = G()->Drone; const int32 Step = int32(D.step); D = azrw::DroneState(); D.step = Step; D.x = P.N * 0.3048; D.y = P.E * 0.3048; D.z = P.Z * 0.3048; D.heading = FMath::DegreesToRadians(P.Yaw); D.pitch = FMath::DegreesToRadians(P.Pitch); G()->HourNow = P.Hour; });
+				Add(10, []() {}); Ready(P.Shot); Fps(P.Shot, 5); Shot(P.Shot);
+			}
+			Hold(EKeys::Tab, 0.2, []() {}); Add(1, []() {});
 			Tap(TEXT("日落後雲海"), 3); Add(0.05, [this]() { Check(TEXT("天空樣式"), FMath::Abs(G()->HourNow - 18.323) < 0.02, FString::Printf(TEXT("時間 %.2f"), G()->HourNow)); });
 			Hold(EKeys::Six, 0.2, []() {}); Hold(EKeys::Tab, 0.2, []() {}); Add(6, []() {}); Ready(TEXT("日落後雲海")); Fps(TEXT("日落後雲海 30,000 ft 100%"), 6); Shot(TEXT("sea_dusk_30k")); Hold(EKeys::Tab, 0.2, []() {}); Add(1, []() {});
 			Shot(TEXT("end_menu"));
