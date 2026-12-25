@@ -28,6 +28,7 @@
   X(SunIntensity,    Light, Float, FP, 0, 200000, 120000, 100, "太陽照度（大氣頂）", "lux", "網頁不是物理單位（曝光 10 的相對值）；【提案】UE 物理單位") \
   X(SunWeatherScale, Light, Float, FW, 0, 2, 1, 0.01,       "太陽強度倍率（天氣）", "倍", "晴天樣貌 sunK（預設 1）") \
   X(SunDiskAngle,    Light, Float, 0,  0, 5, 1.6071, 0.01,  "太陽視直徑", "°", "網頁 aerial.sunAngularRadius＝0.004675×3（半徑，弧度）→ 直徑 1.6071°（40.7 版放大三倍；亮度兩邊都是總照度不變）。UE 這個值同時決定陰影的柔邊寬度") \
+  X(SunDiskBrightness, Light, Float, FP, 0, 1, 1, 0.005, "太陽圓盤亮度倍率", "倍", "【提案】1＝原樣；只改看得到的圓盤，不改照明。圓盤比天空亮一千倍以上，雲透 1% 也還是全白；調低後薄雲處才會變暗、變柔") \
   X(SunWebColor,     Light, Bool,  0,  0, 1, 1, 1,          "日光顏色用網頁的大氣頂光譜", "開關", "開＝顏色 (1, 0.8939, 0.8777)（three-atmosphere solar_irradiance×SUN_SPECTRAL_RADIANCE_TO_LUMINANCE）、不用色溫；強度÷0.9153（亮度不變）。關＝用下面的日光色溫") \
   X(SunCloudShadowStrength, Light, Float, FW, 0, 1, 0.78, 0.01, "地面／海面雲影濃度", "0～1", "CS_K（WorldView.ts：晴 0.78、多雲 0.4、雨 0.2；沒列的天氣 0.6）× 太陽高度 smoothstep(0.07, 0.3, sin 仰角)（linear.ts cloudShadow）→ UE CloudShadowOnSurfaceStrength") \
   X(SunCloudShadowOnAtmosphere, Light, Float, FW, 0, 1, 0, 0.01, "雲影投在大氣（光束）", "0～1", "網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1") \

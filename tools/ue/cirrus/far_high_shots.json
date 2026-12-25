@@ -66,7 +66,8 @@
     "CloudRealKitHaze": 0,
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -140,7 +141,8 @@
     "CloudRealKitHaze": 0,
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -203,7 +205,8 @@
     "CloudRealKitTeal": 0.35,
     "CloudRealKitRound": 1,
     "CloudRealKitFar": 1,
-    "CloudTracingHighKm": 190
+    "CloudTracingHighKm": 190,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -450,7 +453,8 @@
     "PostWhiteTemp": 6000,
     "CloudRealKitCDir": 0.16,
     "CloudRealKitRound": 1,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -520,7 +524,8 @@
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitCDir": 0.2,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
