@@ -123,7 +123,7 @@ void AAzrOceanActor::Tick(float DeltaSeconds)
 void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 {
 	// 只在用得到時畫：新海面、日落日出的碎亮片開著、太陽在 −1.5～14 度（碎亮片只在這段出現）。不是會變化的天空時，導演程式寫進 MPC 的 OceanSea22Occ 是 0      //occ
-	static const FName NOcc(TEXT("OceanSea22Occ")), NSpark(TEXT("OceanSea22Spark")), NSun(TEXT("SunDirection")), NTex(TEXT("OceanSunVisTex")), NCam(TEXT("SunVisCamCm")), NMix(TEXT("SunVisMix"));
+	static const FName NOcc(TEXT("OceanSea22Occ")), NSpark(TEXT("OceanSea22Spark")), NSun(TEXT("SunDirection")), NTex(TEXT("OceanSunVisTex")), NCam(TEXT("SunVisCamCm")), NMix(TEXT("SunVisMix")), NFrame(TEXT("SunVisFrame"));
 	if (!MaterialV2 || !WeatherMPC) return;
 	APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const float SunEl = UKismetMaterialLibrary::GetVectorParameterValue(this, WeatherMPC, NSun).A;
@@ -149,6 +149,8 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 		const FVector C = Cam->GetCameraLocation();
 		const bool bCut = !bSunVisOn || FVector::DistSquared(C, SunVisCam) > FMath::Square(100000.0);      // 剛開始、或一格跳超過 1 km（換鏡頭）：直接換新的，不慢慢接
 		SunVisMat->SetVectorParameterValue(NCam, FLinearColor(float(C.X), float(C.Y), float(C.Z), 0.f));
+		SunVisMat->SetScalarParameterValue(NFrame, float(SunVisFrame));      // 每格換一組視線，累積起來才平均
+		SunVisFrame = (SunVisFrame + 1) % 256;
 		SunVisMat->SetScalarParameterValue(NMix, bCut ? 1.f : 1.f - FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / 0.6f));
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
 		SunVisCam = C;

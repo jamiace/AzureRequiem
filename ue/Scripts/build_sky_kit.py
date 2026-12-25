@@ -97,10 +97,12 @@ def sun_vis(mpc, art, kit, kitb, high, gnd, shape, detail):
     mix = g.node(U.MaterialExpressionScalarParameter, -1900)
     bw.setp(mix, "parameter_name", "SunVisMix")
     bw.setp(mix, "default_value", 1.0)
-    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("CamCm", cam), ("AzrKitMap", g.texobj(kit)), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail)), ("SunDirection", g.param("SunDirection"))]
+    frame = g.node(U.MaterialExpressionScalarParameter, -1900)
+    bw.setp(frame, "parameter_name", "SunVisFrame")
+    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Frame", frame), ("CamCm", cam), ("AzrKitMap", g.texobj(kit)), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail)), ("SunDirection", g.param("SunDirection"))]
     inp += [("K" + n, ga.param("Kit" + n)) for n, _ in KIT] + [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS] + [("CloudTraceMaxKm", g.param("CloudTraceMaxKm"))]
     code = (bw.params_code() + "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\n" % (gnd != kit)
-            + "return AzrSunVis_Ray(P, K, Uv, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), min(CloudTraceMaxKm, 200.0) * 1000.0, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler);")
+            + "return AzrSunVis_Ray(P, K, Uv, Frame, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), min(CloudTraceMaxKm, 200.0) * 1000.0, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler);")
     v = g.custom("太陽看得到幾成", code, inp, U.CustomMaterialOutputType.CMOT_FLOAT1, include="/Project/AzrWeather/AzrSunVis.ush")
     g.prop(v, U.MaterialProperty.MP_EMISSIVE_COLOR)
     g.prop(mix, U.MaterialProperty.MP_OPACITY)

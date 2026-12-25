@@ -371,7 +371,7 @@ static float AZR_SEA22_EVEN = 0.0;      //sea24
 static float AZR_SEA22_FAN = 0.0;      //sea24
 static float AZR_SEA22_REAL = 0.0;      // 材質節點寫入：總表 OceanSea22Real（0＝原樣）      //cu49
 static float AZR_SEA22_VIS = 1.0;      // 太陽從鏡頭看得到幾成（材質節點從 OcSunVis 讀，已乘 OceanSea22Occ）：1＝沒擋＝原樣      //occ
-static const float2 AZR_OCC_TH = float2(0.015, 0.065);      // 透光多少算「全被擋」「等於沒擋」：太陽露出一兩成就算看得到，倒影維持（量測見 OceanSea22Occ 說明）【提案】      //occ
+static const float2 AZR_OCC_TH = float2(0.0, 0.18);      // 透光多少算「全被擋」「等於沒擋」：露出近兩成倒影就維持，再少就慢慢變淡。要配 AzrSunVis.ush 每格換位置的取樣；認可的 08、09 離線量到 0.97、0.44 以上，都不受影響【提案】      //occ
 /** 4×4 小圖平均 → 看得到幾成 */      //occ
 float AzrV2_SunVis(Texture2D V, SamplerState S, float Occ)      //occ
 {      //occ
