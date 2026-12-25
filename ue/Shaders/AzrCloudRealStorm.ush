@@ -24,7 +24,7 @@ struct AzrRealArt
 	Texture3D LesTex; SamplerState LesS;
 	float Sky, SkyThick, SkyMid, SkyCir;              // 整片天空的布局圖（tools/ue/make_sky_layout.py，一張 102.4 km）：開關、低雲厚度、中層薄幕、卷雲
 	Texture2D PlaceTex;
-	Texture3D StormTex; float Storm;                  // 積雨雲（AzrStorm.ush）；Storm＝0 沒有
+	Texture3D StormTex; float Storm, StormGroup;      // 積雨雲（AzrStorm.ush）；Storm＝0 沒有；StormGroup＝1 塔群
 	Texture2D LowTex, HighTex; SamplerState LowS, HighS;
 	Texture2D SoftM4, SoftM5, SoftL; SamplerState SoftS;      // 先算好的平順內插（tools/ue/make_soft_maps.py）
 	float Ceil;                                       // 有破洞的薄雲頂疊在立體雲形上（0＝沒有；光從洞裡照下來才有一束一束的光柱）
@@ -132,6 +132,7 @@ float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 // 立體積雲：一塊塊雲堤（幾朵互相疊在一起連成一大片），擺位在表裡，AzrPlace 是地圖：每 2 km 一格記著這裡可能碰到哪幾朵（最多 4 朵）。
 //   每個取樣點只查那幾朵，朵數再多也不會變慢（2026-12-24：60 朵一朵朵比，28 變 93 毫秒）【試驗】
 #define AZR_BAKE_HD 1
+static const float3 AZR_GROUP_CLEAR = float3(20000.0, -3500.0, 21000.0);      // 塔群專用的空曠區：東、北、半徑（m），蓋住 group_shots.json 兩個機位【提案】
 #define AZR_BAKE_V 1
 static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)}, AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
 static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)}, AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
@@ -148,7 +149,9 @@ float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out
 	{
 		int c = (int)round(id[k]) - 1; if (c < 0) break;
 		int3 tc = int3((c % 64) * 2, 128 + c / 64, 0); float4 t0 = A.PlaceTex.Load(tc), t1 = A.PlaceTex.Load(tc + int3(1, 0, 0)); float kq = round(t1.w * 64.0);
-		float4 a = float4((round(t0.x * 256.0) + t0.y) * 2000.0 - 131072.0, (round(t0.z * 256.0) + t0.w) * 2000.0 - 131072.0, t1.x * 2048.0, t1.y * 64.0); float3 b = float3(t1.z * 8.0, floor(kq / 8.0), 1.0 + 0.5 * fmod(kq, 8.0)); if (c > 2 && frac(b.x * 3.77) < 0.22) continue; if (c > 2) b.z = 0.5 + 0.5 * b.z; float w = a.w; float2 d = p - a.xy; float dz = (z - a.z) * b.z;
+		float4 a = float4((round(t0.x * 256.0) + t0.y) * 2000.0 - 131072.0, (round(t0.z * 256.0) + t0.w) * 2000.0 - 131072.0, t1.x * 2048.0, t1.y * 64.0); float3 b = float3(t1.z * 8.0, floor(kq / 8.0), 1.0 + 0.5 * fmod(kq, 8.0)); if (c > 2 && frac(b.x * 3.77) < 0.22) continue;
+		if (A.StormGroup > 0.5 && (c == 1 || c == 2 || length(a.xy - AZR_GROUP_CLEAR.xy) < AZR_GROUP_CLEAR.z)) continue;      // 塔群：鏡頭頭頂和塔前面不放小積雲，整朵拿掉、不切一半（r31 塔群實拍：頭頂兩大團、左邊一塊，孤立又突兀）【提案】
+		if (c > 2) b.z = 0.5 + 0.5 * b.z; float w = a.w; float2 d = p - a.xy; float dz = (z - a.z) * b.z;
 		float q = max(length(d) - 126.0 * w, max(-dz, dz - 94.0 * w));
 		if (q > 0.0) { best = max(best, -q - 40.0); continue; }
 		float zz = dz / w, sn, cs; sincos(b.x, sn, cs); float2 g = AzrM2(cs, sn, -sn, cs, d) / w;
