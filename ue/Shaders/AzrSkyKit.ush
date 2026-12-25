@@ -452,11 +452,20 @@ bool AzrKit_UnderIn(AzrKit K, float z, float camZ, float distM)
 }
 // 連片雲遇到高山整塊抬高、蓋過山頂（跟著 Even 開）。以前怕雲切進地面，山區上面的雲整塊拿掉，島邊 5～10 km 抬頭常常全空。照真正的位置算，不看鏡頭遠近，飛近時雲不會上下移動【提案】
 static const float AZR_KIT_LIFT_MAX = 900.0;
+// 陰、雨、雷雨、霧（Full）也要：雲層低，台地上面以前整塊挖空，從旁邊看是一個十幾公里寬、邊緣像刀切的大洞【提案】
+float AzrKit_LiftK(AzrKit K) { return K.GndOn > 0.0 ? saturate(max(K.Even, K.Full)) : 0.0; }
+// 附近最高的地面（m）。蓋滿的雲層用抹順的：台地邊的雲才不是一道陡牆。圖是「900 m 內最高」，往外 800 m 取平均仍不低於那一點的地面。抬多高、削多少都用這一個，不然山頂旁會削出破洞【提案】
+float AzrKit_GndTop(AzrKit K, SamplerState S, float2 en)
+{
+	float g = AzrValleyFog_GroundTop(K.GndTex, S, en); if (K.Full <= 0.0) return g;
+	float q = g; [unroll] for (int i = 0; i < 4; i++) { float2 d; sincos(1.5708 * i + 0.4, d.x, d.y); q += AzrValleyFog_GroundTop(K.GndTex, S, en + 800.0 * d); }
+	return lerp(g, 0.2 * q, saturate(K.Full));
+}
 float AzrKit_LiftM(AzrKit K, SamplerState S, float2 en)
 {
-	if (K.Even <= 0.0 || K.GndOn <= 0.0 || abs(en.x + 6000.0) > 16500.0 || abs(en.y - 4000.0) > 16500.0) return 0.0;
-	float x = AzrValleyFog_GroundTop(K.GndTex, S, en) + 100.0 - (K.ABaseM - 0.35 * K.AThickM);
-	return x > 0.0 ? min(K.Even, 1.0) * min(x + 140.0 * (1.0 - exp(-x / 140.0)), AZR_KIT_LIFT_MAX) : 0.0;
+	if (AzrKit_LiftK(K) <= 0.0 || abs(en.x + 6000.0) > 16500.0 || abs(en.y - 4000.0) > 16500.0) return 0.0;
+	float x = AzrKit_GndTop(K, S, en) + 100.0 - (K.ABaseM - 0.35 * K.AThickM);
+	return x > 0.0 ? AzrKit_LiftK(K) * min(x + 140.0 * (1.0 - exp(-x / 140.0)), lerp(AZR_KIT_LIFT_MAX, 1700.0, saturate(K.Full))) : 0.0;      // 蓋滿的雲層比較低，要抬到 1,700 m 才蓋得過最高的山【提案】
 }
 float4 AzrKit_Edge(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float3 m, float3 cam, float2 wind, float distM)
 {
@@ -464,7 +473,7 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, floa
 	if (K.FarMid > 1.0) K.ABaseM = AzrKit_FarBase(K, distM);
 	AzrKit_LumpAt(K, distM);
 	if (fk > 0.0) { K.ACov += 0.30 * fk * K.ACov * (1.0 - K.ACov); K.BCov += 0.30 * fk * K.BCov * (1.0 - K.BCov); }      // 遠處密一點，空的地方不會一整段沒有雲
-	float mz0 = m.z; if (K.Even > 0.0 && K.ACov > 0.0 && m.z > K.ABaseM - 0.85 * K.AThickM - 120.0) m.z -= AzrKit_LiftM(K, S, m.xy);
+	float mz0 = m.z; if (AzrKit_LiftK(K) > 0.0 && K.ACov > 0.0 && m.z > K.ABaseM - 0.85 * K.AThickM - 120.0) m.z -= AzrKit_LiftM(K, S, m.xy);
 	if (K.ACov > 0.0 && m.z > K.ABaseM - 0.85 * K.AThickM - 120.0 && m.z < K.ABaseM + 1.3 * K.AThickM + 120.0 + AzrKit_Hi1(K, cam.z) * 1500.0)
 	{
 		float2 uv = AzrKit_Uv(p, K.AKm, K.ADir, K.AOffE, K.AOffN); float hk = AzrKit_Hi1(K, cam.z), l = max(lod + log2(64.0 / K.AKm), 0.0);
@@ -684,7 +693,7 @@ static const float AZR_GND_TOP_M = 2000.0;
 float AzrKit_OffGround(AzrKit K, SamplerState S, float4 e, float3 m, float distM)
 {
 	if (K.GndOn <= 0.0 || e.x <= 0.0 || m.z > AZR_GND_TOP_M || distM > 15000.0 || !(e.z == 1.0 || e.z == 4.0)) return e.x;
-	float g = AzrValleyFog_GroundTop(K.GndTex, S, m.xy); if (g < 25.0) return e.x;
+	float g = AzrKit_GndTop(K, S, m.xy); if (g < 25.0) return e.x;
 	float c = 0.7 * (m.z - g - AZR_GND_GAP_M);
 	return lerp(min(e.x, c), e.x, smoothstep(9000.0, 15000.0, distM));      // 削掉的地方留負值，空的地方照樣整段跳過
 }
@@ -785,7 +794,7 @@ bool AzrKit_SunOut(AzrKit K, float3 rm, float camZ)      //li46
 {      //li46
 	if (AZR_KIT_TIGHT <= 0.0 || K.FarMid > 1.0 || K.UCov > 0.0 || K.Fog > 0.0 || K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0 || K.Fan > 0.0 || K.Beam > 0.0 || AzrKit_Hi1(K, camZ) > 0.0) return false;      //li46
 	float z = camZ + rm.z + AzrKit_Bend(K, length(rm.xy)); if (K.CAmt > 0.0 && (z > 5990.0 || length(rm) > AZR_KIT_HF0 - 1000.0)) return false;      //li46
-	float2 a = AzrKit_Span(K, 0), b = AzrKit_Span(K, 1); if (K.Even > 0.0 && K.GndOn > 0.0) { float2 pc = AzrCloud_WorldM(float3(AzrCamXY + rm.xy * 100.0, 0.0)).xy; if (abs(pc.x + 6000.0) < 16500.0 && abs(pc.y - 4000.0) < 16500.0) a.y += AZR_KIT_LIFT_MAX; }      //li46
+	float2 a = AzrKit_Span(K, 0), b = AzrKit_Span(K, 1); if (AzrKit_LiftK(K) > 0.0) { float2 pc = AzrCloud_WorldM(float3(AzrCamXY + rm.xy * 100.0, 0.0)).xy; if (abs(pc.x + 6000.0) < 16500.0 && abs(pc.y - 4000.0) < 16500.0) a.y += AZR_KIT_LIFT_MAX; }      //li46
 	return !(K.ACov > 0.0 && z > a.x && z < a.y) && !(K.BCov > 0.0 && z > b.x && z < b.y);      //li46
 }      //li46
 // 視線從這一點往上走，到下一層雲之前的距離（m，從鏡頭算）；已經在某一層的高度裡回 0      //li45
@@ -796,7 +805,7 @@ float AzrKit_ClearTo(AzrKit K, float3 ray, float camZ, float dm)      //li45
 	for (int i = 0; i < 4; i++)      //li45
 	{      //li45
 		float lo = 1e9, hi = -1e9;      //li45
-		if (i == 0) { if (K.ACov > 0.0) { float2 sp = AzrKit_Span(K, 0); lo = sp.x; hi = sp.y + (K.Even > 0.0 && K.GndOn > 0.0 && AzrKit_LiftRay(ray) ? AZR_KIT_LIFT_MAX : 0.0); } }      //li45
+		if (i == 0) { if (K.ACov > 0.0) { float2 sp = AzrKit_Span(K, 0); lo = sp.x; hi = sp.y + (AzrKit_LiftK(K) > 0.0 && AzrKit_LiftRay(ray) ? AZR_KIT_LIFT_MAX : 0.0); } }      //li45
 		else if (i == 1) { if (K.BCov > 0.0) { float2 sp = AzrKit_Span(K, 1); lo = sp.x; hi = sp.y; } }      //li45
 		else if (K.CAmt > 0.0) { AzrKitHi L = AzrKit_Hi(K, i - 2); lo = max(L.BaseM - 60.0, 5990.0); hi = L.BaseM + 560.0; }      //li45
 		if (z >= lo && z <= hi) return 0.0;      //li45
