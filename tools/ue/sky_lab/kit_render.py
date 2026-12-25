@@ -56,7 +56,16 @@ def textures(R=None):
         np.save(f"{CACHE}/{n}.npy", np.concatenate(o).view("u4").ravel())
 
 
+_KC = {}      # 同一支程式連算很多張時沿用：工作程序、編好的著色器、貼圖
+
+
 def _shader():
+    src = tuple(open(f, encoding="utf-8").read() for f in [f"{ROOT}/ue/Shaders/{n}.ush" for n in ("AzrSkyKit", "AzrCloud", "AzrValleyFog")] + [HERE + "/kit_render.slang"])
+    if _KC.get("src") != src: _KC["sh"] = _shader_new(); _KC["src"] = src
+    return _KC["sh"]
+
+
+def _shader_new():
     d = tempfile.mkdtemp()
     for f in ("AzrSkyKit.ush", "AzrCloud.ush", "AzrValleyFog.ush"):
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read().replace("/Project/AzrWeather/", "")
@@ -69,11 +78,21 @@ def _shader():
 
 def _work(a):
     d, E, sun, px, far = a; import slangpy as sp
-    dev = sp.create_device(type=sp.DeviceType.cpu); s = dev.create_slang_session(sp.SlangCompilerOptions({"include_paths": [d], "defines": {"EXTK": "1.0"}})); m = s.load_module(d + "/r.slang")
-    k = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); U = sp.BufferUsage
-    b = lambda v: dev.create_buffer(element_count=v.size // (2 if v is px else 1), struct_size=8 if v is px else 4, usage=U.shader_resource, data=np.ascontiguousarray(v))
-    n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source); f = lambda x: b(np.load(f"{CACHE}/{x}.npy"))
-    k.dispatch([n, 1, 1], vars=dict(TexM=f("m"), TexB=f("b"), TexH=f("h"), TexS=f("s"), TexD=f("d"), E=b(E), Sun=b(sun), Px=b(px), Far=b(far), TexG=b(_gnd()), Out=o)); return o.to_numpy().view("f4").reshape(n, 2, 4)
+    U = sp.BufferUsage
+    if "dev" not in _KC: _KC["dev"] = sp.create_device(type=sp.DeviceType.cpu)
+    dev = _KC["dev"]; b = lambda v: dev.create_buffer(element_count=v.size // (2 if v is px else 1), struct_size=8 if v is px else 4, usage=U.shader_resource, data=np.ascontiguousarray(v))
+    if _KC.get("d") != d:
+        s = dev.create_slang_session(sp.SlangCompilerOptions({"include_paths": [d], "defines": {"EXTK": "1.0"}})); m = s.load_module(d + "/r.slang")
+        _KC["k"] = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); _KC["d"] = d
+    k_ = os.path.getmtime(f"{CACHE}/b.npy")
+    if _KC.get("tk") != k_: _KC["tk"] = k_; _KC["t"] = dict(TexG=b(_gnd()), **{t: b(np.load(f"{CACHE}/{x}.npy")) for t, x in dict(TexM="m", TexB="b", TexH="h", TexS="s", TexD="d").items()})
+    n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source)
+    _KC["k"].dispatch([n, 1, 1], vars=dict(E=b(E), Sun=b(sun), Px=b(px), Far=b(far), Out=o, **_KC["t"])); return o.to_numpy().view("f4").reshape(n, 2, 4)
+
+
+def _pool():
+    if "p" not in _KC: _KC["p"] = get_context("spawn").Pool(4)
+    return _KC["p"]
 
 
 def _gnd():
@@ -170,8 +189,9 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
-    a, e = np.radians(saz), np.radians(sel); E = np.zeros(121, "f4"); E[120] = p.get("CloudRealMsOcclusion", CLEAR["CloudRealMsOcclusion"]); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
+    a, e = np.radians(saz), np.radians(sel); E = np.zeros(130, "f4"); E[121:128] = shot.get("ue_march", [0] * 7); E[120] = p.get("CloudRealMsOcclusion", CLEAR["CloudRealMsOcclusion"]); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[32:32 + len(names)] = [K[n] for n in names]
     if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、實際取樣數，Unreal 是 CloudShadowSamples×10，白天通常 [3, 20]
+    # ue_march＝[步數, 滿步數距離 km, 空白處一次跳幾步, 雲層下界 m, 上界 m, 第幾格, 畫面寬]：照 Unreal 平分步長走，看顆粒和閃動用；不給就用細步
     if shot.get("wind_m"): E[117:119] = shot["wind_m"]      # 風把雲吹走的累積距離（東、北，m）
     E[119] = shot.get("evo_m", 0)      # 雲形演變的位移（m），Unreal 是時間×0.4
     night = shot.get("night")      # 夜裡：dict(amb=環境光, moon=月光, dir=指向月亮（東、北、上）)
@@ -179,7 +199,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if night: E[100:103] = night["amb"]; E[103:106] = night["moon"]; E[106:109] = night["dir"]
     sun = np.concatenate([s.sun_trans(z) * s.E * np.array(c["DirectionalLight"]["CloudScatteredLuminanceScale"]) for z in range(16)]).astype("f4")
     px = np.stack([np.radians(az), np.radians(el)], -1).reshape(-1, 2).astype("f4"); n = 4; order = np.arange(len(px)); far = np.full(len(px), 1e9, "f4") if shot.get("far_m") is None else np.asarray(shot["far_m"], "f4").ravel()      # far_m：地形擋住的距離（m），一個像素一個
-    with get_context("spawn").Pool(n) as po: R = po.map(_work, [(d, E, sun, px[order % n == i], far[order % n == i]) for i in range(n)], chunksize=1)
+    R = _pool().map(_work, [(d, np.r_[E[:128], np.float32([i, 0])].astype("f4"), sun, px[order % n == i], far[order % n == i]) for i in range(n)], chunksize=1)
     O = np.zeros((len(px), 2, 4), "f4")
     for i in range(n): O[order % n == i] = R[i]
     O = O.reshape(h, w, 2, 4); L, T, dist = O[..., 0, :3] * g0 + O[..., 1, :3] * g1, O[..., 0, 3:], O[..., 1, 3]; ra = (az - saz + 180) % 360 - 180; dip = np.degrees(np.sqrt(2 * hk / 6360)); sky_ = el > -dip      # 海照地球彎（和 AzrOceanV2_WPO 同一個半徑），海平線在水平線下面
