@@ -263,6 +263,7 @@
   X(CloudRealKitPano, CloudReal, Float, FW|FP, 0, 1, 0, 1, "約 65,000 ft（20 km）以外的雲改用遠景圖", "0／1", "【提案】0＝原樣；低空、KitFar 1、KitRound 1、追蹤 100 km 以上才有作用；AzrFarPano.ush") \
   X(CloudRealKitUpDet, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "抬頭看的近雲補細節", "0～2", "【提案】1～2＝雲腹裡面也加團塊；0＝原樣；約 16 km 內的連片雲邊收緊、大小團有明暗，不像失焦") \
   X(CloudRealKitAVary, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲打散（平順與鼓團、大小懸殊）", "倍", "【提案】0＝原樣；1＝去掉滿天一樣大的小坑（斜看像搓衣板）") \
+  X(CloudRealKitUJoin, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲堆長進底下的雲層", "倍", "【提案】0＝原樣；1＝雷雨雲塔的腳邊補緩坡和小雲堆，不是切齊的斷崖") \
   X(CloudRealKitThin, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲、中層雲厚薄（薄處透光）", "倍", "【提案】0＝原樣；1＝薄的地方半透明、看得到太陽輪廓，厚的地方才全擋") \
   X(CloudRealKitULow, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處的明暗：小雲塊頂上白、淺溝藍灰", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUNear, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海的雲堆近看：側面鼓進鼓出、暗面透光", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
