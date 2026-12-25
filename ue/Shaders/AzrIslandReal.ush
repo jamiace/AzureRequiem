@@ -70,6 +70,18 @@ float2 AzrIsland_Gully(Texture2D Map, SamplerState S, float u, float h, float se
 	return float2(a * 0.62 + b * 0.38, (a1 - a) * 70.0 / 15.0 + (b1 - b) * 20.0 / 4.6);
 }
 
+/** 樹的底色。Wcm＝這一點、t＝這棵樹的亂數、v＝明暗（0 內側～1 外側）【提案】 */
+float3 AzrGrove_Base(float3 Wcm, float t, float v)
+{
+	float2 o = Wcm.xy * 0.01; float n = AzrIsland_Noise(o / 90.0), s = AzrIsland_Noise(o / 260.0 + 17.0), q = AzrIsland_Noise(o / 19.0 + t * 7.0);
+	// 一棵棵不同：深綠、橄欖、黃綠，一帶一帶換樹種
+	float3 c = lerp(float3(0.020, 0.036, 0.012), float3(0.062, 0.078, 0.021), saturate(t * 0.65 + n * 0.45 - 0.05));
+	c = lerp(c, float3(0.052, 0.056, 0.026), 0.55 * smoothstep(0.50, 0.80, s * 0.6 + q * 0.4));      // 橄欖灰綠
+	c = lerp(c, float3(0.092, 0.090, 0.030), 0.55 * smoothstep(0.84, 0.98, t * 0.8 + q * 0.2));      // 少數黃綠
+	c = lerp(c, float3(0.084, 0.062, 0.036), 0.60 * smoothstep(0.965, 0.985, frac(t * 13.7 + q)));      // 很少的枯樹
+	return c * lerp(0.16, 1.25, v * v);
+}
+
 /** 山谷水氣：貼著低處、谷裡濃、稜上淡，一段有一段沒有；離鏡頭越遠疊得越厚（近處沒有）。回傳 0～1【提案】 */
 float AzrIsland_Vapour(Texture2D Map, SamplerState S, float3 Wcm, float3 Cam)
 {
@@ -103,6 +115,19 @@ float AzrIsland_Crag(Texture2D Map, SamplerState S, AzrIslandP P, float wx, floa
 	// 直的節理：橫向比縱向密；兩層用不同的歪斜，重複的格子才不會對齊
 	float a = AzrIsland_Side(Map, S, P, wx, 430.0, 0.13, 0.38, 0.22).x, b = AzrIsland_Side(Map, S, P, wx, 137.0, 0.41, 0.55, -0.13).x, c = AzrIsland_Side(Map, S, P, wx, 47.0, 0.77, 0.8, 0.0).x, e = AzrIsland_Side(Map, S, P, wx, 17.0, 0.31, 1.0, 0.0).y;
 	return (1.0 - abs(2.0 * a - 1.0)) * 24.0 + brk * ((1.0 - abs(2.0 * b - 1.0)) * 8.0 + c * 3.2) + e * 0.5;
+}
+
+/** 一叢叢矮灌木、草叢（近看用）：每格一顆大小不一的圓拱。x＝高低 0～1、yz＝往上長的方向的水平坡度。離遠了（一個像素比叢還大）由呼叫端淡掉【提案】 */
+float3 AzrIsland_Tuft(float2 q)
+{
+	int2 c = int2(floor(q)); float2 f = q - floor(q); float3 r = float3(0.0, 0.0, 0.0);
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)
+	{
+		int2 k = c + int2(i, j); float a = AzrIsland_Hash(k), b = AzrIsland_Hash(k + int2(57, 131)), w = 0.42 + 0.46 * AzrIsland_Hash(k + int2(911, 37));
+		float2 d = f - float2(float(i) + 0.15 + 0.7 * a, float(j) + 0.15 + 0.7 * b); float t = 1.0 - dot(d, d) / (w * w), h = t * (0.55 + 0.45 * a);
+		if (h > r.x) r = float3(h, d.x / w, d.y / w);
+	}
+	return r;
 }
 
 AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3 N0)
@@ -185,6 +210,24 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	// 溝裡長樹、積濕土，稜線露出淺色的草；整體提亮，背光時才看得出層次【提案】
 	c = lerp(c, lerp(float3(0.026, 0.044, 0.016), c * 0.55, 0.35), slope * smoothstep(0.62, 0.30, gully) * lerp(0.85, 0.65, rock));
 	c *= lerp(1.0, lerp(1.30, 1.75, rock), slope * smoothstep(0.50, 0.90, gully)) * lerp(1.0, 0.55, slope * smoothstep(0.45, 0.15, gully)) * 1.35;
+	// 近看的細部：林下和陡坡是一叢叢灌木、草地是小草叢、岩面是裂縫和碎稜。只在看得清楚時才算，平均亮度不變，遠看和以前一樣【提案】
+	float px = max(length(Dx), length(Dy)), near1 = 1.0 - smoothstep(0.7, 2.2, px), near2 = 1.0 - smoothstep(0.25, 0.8, px), green = (1.0 - rock) * smoothstep(8.0, 16.0, h);
+	if (green * near1 > 0.02)
+	{
+		float2 qw = m + 1.6 * float2(fine - 0.5, grit - 0.5) * 2.0; float3 b1 = AzrIsland_Tuft(qw / 4.3); float k1 = green * near1 * saturate(0.95 * forest + 0.70 * bush + 0.50 * heath + 0.55 * smoothstep(0.52, 0.66, n27 * 0.6 + mid * 0.4));
+		c *= lerp(1.0, 0.40 + 1.15 * b1.x + 0.35 * (fine - 0.5), k1); O.N = normalize(O.N + float3(b1.y, b1.z, 0.0) * smoothstep(0.0, 0.15, b1.x) * 0.75 * k1);
+		if (near2 > 0.02)
+		{
+			float3 b2 = AzrIsland_Tuft(qw / 1.15 + 31.7); float k2 = green * near2 * lerp(0.55, 0.75, forest);
+			c *= lerp(1.0, 0.55 + 0.90 * b2.x, k2); O.N = normalize(O.N + float3(b2.y, b2.z, 0.0) * smoothstep(0.0, 0.15, b2.x) * 0.45 * k2);
+		}
+	}
+	if (rock * near1 > 0.02)
+	{
+		float2 s1 = AzrIsland_Side(Map, S, P, wx, 26.0, 0.57, 0.62, 0.18), s2 = AzrIsland_Side(Map, S, P, wx, 7.3, 0.13, 0.80, -0.10);
+		float crack = smoothstep(0.86, 0.99, 1.0 - abs(2.0 * s1.x - 1.0)), chip = s2.y - 0.5;
+		c *= lerp(1.0, (1.06 - 0.55 * crack) * (1.0 + 0.55 * chip) * (1.0 + 0.35 * (s1.y - 0.5)), rock * near1);
+	}
 	// 沙灘與濕沙；水面下是沙底（淺水才會透出青綠色）
 	float beach = (1.0 - smoothstep(3.0, 9.0, h + (mid - 0.5) * 5.0)) * (1.0 - 0.8 * rock);
 	float3 sand = lerp(float3(0.34, 0.27, 0.185), float3(0.50, 0.42, 0.30), fine);

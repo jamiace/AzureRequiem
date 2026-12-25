@@ -402,6 +402,18 @@ bool KitRoundAir(const Params& p) {
   return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0 || p[P::CloudRealKitFar] > 0.0);
 }
 
+double KitFarTopM(const Params& p) {
+  if (p.I(P::CloudLook) != 1 || p[P::CloudRealKit] <= 0.5 || p[P::CloudRealKitRound] <= 0.5 || p[P::CloudRealKitFar] <= 0.0 || p[P::CloudRealKitCAmt] > 0.0) return 0.0;
+  double top = 500.0;
+  const auto up = [&top](double z) { if (z > top) top = z; };
+  if (p[P::CloudRealKitACov] > 0.0) up(p[P::CloudRealKitABaseM] + 1.3 * p[P::CloudRealKitAThickM] + 120.0 + 1500.0);      // ＋1,500：爬到雲上時換成高空那一套雲堆
+  if (p[P::CloudRealKitBCov] > 0.0) up(p[P::CloudRealKitBBaseM] + 1.3 * p[P::CloudRealKitBThickM] + 120.0);
+  if (p[P::CloudRealKitUCov] > 0.0) up(p[P::CloudRealKitUBaseM] + 1.1 * p[P::CloudRealKitUThickM] + 120.0);
+  if (p[P::CloudRealKitFog] > 0.0) up(p[P::CloudRealKitFogTopM] + 410.0);
+  if (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0) up(5200.0);      // 貼海的空氣層從鏡頭上方起算：鏡頭在一般雲頂 16,000 ft 以下都要包得到
+  return top;
+}
+
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double traceKm) {
   const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
   double bottom = lowest - 1500.0;
@@ -431,7 +443,11 @@ CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double tra
     const double deckNeedM = p[P::CloudTopFt] * kFt + d * d / (2.0 * R) * 1000.0 - top * kFt;
     r.flatMarginKm = (lowM > deckNeedM ? lowM : deckNeedM) / 1000.0;
   }
-  const double topM = top * kFt + 300.0 + r.flatMarginKm * 1000.0;
+  double cloudTopM = top * kFt;
+  // 遠雲（KitFar）又沒有高空雲：雲層頂收到真的有雲的高度，斜斜往上看的視線不再把步數花在上面十公里的空氣裡【提案】。
+  //   只在有給追蹤距離、又不是高空模式時收；沒給的呼叫（網頁天光用的雲層最高點）照舊
+  if (traceKm >= 0.0 && traceKm <= dLow) { const double k = KitFarTopM(p); if (k > 0.0 && k < cloudTopM) cloudTopM = k; }
+  const double topM = cloudTopM + 300.0 + r.flatMarginKm * 1000.0;
   r.bottomKm = bottom / 1000.0;
   r.heightKm = (topM - bottom) / 1000.0;
   if (r.heightKm < 0.1) r.heightKm = 0.1;

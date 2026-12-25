@@ -830,6 +830,7 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, f
 	if (hb <= 0.0 || ridge <= 0.0) return Miss;
 	float wd = min(Width, 0.6 * ridge);                         // 矮的岬角：柔邊不能比它自己還寬
 	Cover = smoothstep(-wd, wd, eb);
+	Cover *= lerp(1.0, saturate(ridge / (1.3 * Width)), AzrV2_gEven);      // 矮的岬角柔邊再窄也只有一兩個像素，會變成一顆顆黑點：越矮蓋得越淡【提案】      //sea37
 	if (Cover <= 0.0) return Miss;
 	float tc = th > 0.0 ? th : tb;
 	HitZ = th > 0.0 ? k * th : 0.94 * hb;

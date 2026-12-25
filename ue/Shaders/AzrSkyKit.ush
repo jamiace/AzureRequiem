@@ -73,7 +73,15 @@ float2 AzrKit_ULean(AzrKit K, float2 p, float z)
 }
 float2 AzrKit_UUv(AzrKit K, float2 p) { float2 uv = AzrKit_Uv(p, K.UKm, K.UDir, K.UOffE, K.UOffN); return AzrKit_UCalm(K) ? uv * float2(1.0, 3.0) : uv; }
 // 雲海低處剩多濃：厚度 T（m）越小越薄，pat（0～1）讓薄紗一塊濃一塊淡【提案】
-float AzrKit_UThin(AzrKit K, float T, float pat) { return lerp(1.0, lerp(0.03, 0.24, smoothstep(0.38, 0.62, pat)), K.UVeil * (1.0 - smoothstep(700.0, 1500.0, T))); }
+float AzrKit_UThin(AzrKit K, float T, float pat) { return lerp(1.0, lerp(0.02, 0.34, smoothstep(0.36, 0.66, pat)), K.UVeil * (1.0 - smoothstep(700.0, 1500.0, T))); }
+// 薄紗的花紋（0～1）：幾公里寬的疏密＋被風拉長的長條＋近處的細絲；長條先扭一下，不是平行的刷痕【提案】
+float AzrKit_UPat(AzrKit K, Texture3D Shape, SamplerState SS, float3 q, float distM)
+{
+	float dir = radians(K.UDir + 35.0); float2 al = float2(sin(dir), cos(dir)); float2 p = q.xy; float big = Shape.SampleLevel(SS, float3(p / 14000.0, 0.37), 0.0).r; p += (big - 0.5) * 3200.0 * float2(al.y, -al.x);
+	float2 u = float2(dot(p, al), dot(p, float2(al.y, -al.x))); float st = Shape.SampleLevel(SS, float3(u / float2(13000.0, 4600.0), 0.71 + q.z / 9000.0), max(0.0, log2(distM / 30000.0 + 1e-3))).r;
+	float fk = 1.0 - smoothstep(14000.0, 40000.0, distM), fi = fk > 0.0 ? Shape.SampleLevel(SS, float3(u / float2(4600.0, 1500.0), 0.13 + q.z / 3000.0), max(0.0, log2(distM / 10000.0 + 1e-3))).r : 0.5;
+	return saturate(0.40 + 1.0 * (big - 0.5) + 1.1 * (st - 0.5) + 0.7 * fk * (fi - 0.5));
+}
 float AzrKit_UH(float t) { t = max(t, 0.0); return pow(t, 0.85) + 0.12 * (1.0 - exp(-25.0 * t)) * exp(-8.0 * t); }
 // cr＝1 清楚的雲塔、0 柔的底（UTuft 0 時一律 1）
 float AzrKit_UT(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 p, float lod, float camZ, out float cr)
@@ -670,7 +678,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	AzrCloudUEOut O;
 	O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
 	if (CD.x <= 1.5e-5) return O;
-	float3 RawCm = RelCm; RelCm = AzrKit_RoundRel(K, RelCm);
+	float3 RawCm = RelCm; RelCm = AzrKit_RoundRel(K, RelCm); float vPat = 0.5;
 	float3 m = AzrCloud_WorldM(CamCm + RelCm); float distM = length(RelCm) * 0.01; bool bShadow = ShadowM > 0.0; if (K.Far > 0.0 && K.UCov > 0.0) K.UCov = AzrKit_UFar(K, distM);
 	if (CD.z >= 7.0) return AzrKit_ValleyFog(P, K, m, RelCm, CamCm, wind, MS, Shape, SS, SunDir, bShadow);
 	if (CD.z >= 6.0) return AzrKit_UnderAir(P, K, m, RawCm, CamCm, wind, Map, Map2, MS, SunDir, bShadow);
@@ -920,7 +928,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 			O.Extinction *= exp(-farK * (3.2 + 2.6 * lowF * exp(-sa * sa / 20.0)) - 3.0 * K.Far * lowF * smoothstep(28000.0, 60000.0, distM) * exp(-sa * sa / 3.0));
 		}
 		O.Extinction = max(O.Extinction, veil) * lerp(0.20, 1.0, cr) * (1.0 - 0.75 * K.UBelly * (cu ? (1.0 - smoothstep(0.25, 0.5, bd)) * (1.0 - smoothstep(900.0, 2400.0, T)) : 0.0));
-		if (cu && tuft && !sm && K.UVeil > 0.0) O.Extinction *= AzrKit_UThin(K, T, 0.7 * Shape.SampleLevel(SS, float3((m.xy - wind) / 14000.0, 0.37), 0.0).r + 0.3 * Shape.SampleLevel(SS, float3(AzrM2(0.8, 0.6, -0.6, 0.8, m.xy - wind) / float2(4200.0, 2600.0), m.z / 2600.0), max(0.0, log2(distM / 16000.0 + 1e-3))).g);
+		if (cu && tuft && !sm && K.UVeil > 0.0) { vPat = AzrKit_UPat(K, Shape, SS, float3(m.xy - wind, m.z), distM); O.Extinction *= AzrKit_UThin(K, T, vPat); }
 		if (cu && K.UBelly > 0.0) bellyK = lerp(1.0, 1.9 - 1.55 * bd, K.UBelly * (1.0 - smoothstep(0.0, 0.5, h)));
 	}
 	O.Extinction *= exp(-9.0 * smoothstep(lerp(0.6, 0.85, K.Round), 1.0, distM / (P.TraceMaxKm * 1000.0)));
@@ -1053,7 +1061,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	if (tuAo >= 0.0) { float tk = tuLit * lerp(1.0, 0.45, tuAo); O.AlbedoRGB *= lerp(id == 1 ? float3(0.92, 0.96, 1.02) : float3(0.80, 0.92, 1.10), float3(1.0, 1.0, 1.0), saturate(tk)) * tk; O.Emissive *= lerp(1.10, lerp(0.58, 0.82, low), tuAo); }
 	if (id == 4 && K.UTuft > 0.0 && tuAo >= 0.0 && !AzrKit_USmall(K)) O.AlbedoRGB *= lerp(1.0, min(1.0, 0.24 * exp2(0.6 * smoothstep(8000.0, 28000.0, CamCm.z * 0.0328084)) / max(K.Lit, 0.1) * lerp(1.0, 1.6, smoothstep(0.5, 1.0, f))), AZR_KIT_V7 * smoothstep(0.15, 0.32, SunDir.z) * smoothstep(K.UBaseM + 0.5 * K.UThickM, K.UBaseM + 0.9 * K.UThickM, CamCm.z * 0.01));      //v7 順光白天只降陽光那一份，天光不動；hv 已套時不加，免得降兩次
 	if (id == 4 && K.UTuft > 0.0 && tuAo >= 0.0 && !AzrKit_USmall(K)) O.AlbedoRGB *= lerp(1.0, lerp(0.22, 1.0, v7c) * v7s, AZR_KIT_V7 * low);      //v7 日落：低處平坦的霧面只淡淡染色，不出現一塊塊孤立的亮粉紅；雲堆的受光不動
-	if (K.UVeil > 0.0 && id == 4 && tuAo >= 0.0) { float vk = K.UVeil * (1.0 - smoothstep(600.0, 1700.0, T)); O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.50, 0.60, 0.76), float3(0.08, 0.16, 0.34), low), vk); O.Emissive *= lerp(float3(1.0, 1.0, 1.0), float3(0.66, 0.74, 0.90), vk); }      // 低處壓成藍灰，雲頂維持白；太陽低時斜光被雲堆擋住，照不太到低處【提案】
+	if (K.UVeil > 0.0 && id == 4 && tuAo >= 0.0) { float vk = K.UVeil * (1.0 - smoothstep(600.0, 1700.0, T)) * (1.0 - 0.4 * (1.0 - low) * smoothstep(0.52, 0.80, vPat)); O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.50, 0.60, 0.76), float3(0.08, 0.16, 0.34), low), vk); O.Emissive *= lerp(float3(1.0, 1.0, 1.0), float3(0.66, 0.74, 0.90), vk); }      // 低處壓成藍灰，雲頂維持白；太陽低時斜光被雲堆擋住，照不太到低處【提案】
 	if (lidK > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.36, 0.35, 0.35), lidK);
 	if (smOcc > 0.0) { O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.20, 0.23, 0.29), smOcc); O.Emissive *= lerp(1.12, 0.85, smOcc); }
 	if (hk > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), 0.76 * lerp(1.04 + 0.0 * K.Relief, 0.72, cav) * lerp(float3(1.0, 1.0, 1.0), float3(0.94, 0.98, 1.05), cav), hk);
