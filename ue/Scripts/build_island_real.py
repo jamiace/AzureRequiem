@@ -102,8 +102,8 @@ def terrain(g):
 
 def grove(g):
     wp, vn, uv = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800), g.node(U.MaterialExpressionTextureCoordinate, -1800)
-    base = g.custom("樹：底色", "return AzrGrove_Base(W, UV.x, 1.0 - UV.y);      // 匯入 OBJ 時 V 上下顛倒", [("W", wp), ("UV", uv)], F3, include=USH)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
+    base = g.custom("樹：底色", "return AzrGrove_Base(W, UV.x, AzrGrove_Vis(1.0 - UV.y, W, Cam, SunD.z));      // 匯入 OBJ 時 V 上下顛倒", [("W", wp), ("UV", uv), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
     base = g.custom("樹：遠處收成草坡的顏色", "return AzrGrove_Far(B, W, Cam, SunD.z);", [("B", base), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
     base = backlit(g, base, vn)
     bk = back(g, wp, cam)
@@ -114,6 +114,17 @@ def grove(g):
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
     g.prop(g.custom("樹：高光", "return 0.2 * (1.0 - 0.9 * K);", [("K", bk)], F1, include=USH), MP.MP_SPECULAR)
     g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, vn, vn), MP.MP_EMISSIVE_COLOR)
+
+
+def keep_area(ns, name):
+    """遠處簡化時保住葉子的總面積，不然小葉全被丟掉、只剩葉團裡的粗塊。UE 5.7 起 preserve_area 改名 shape_preservation；設不進去要報失敗，不可以默默跳過（r39 就是這樣）"""
+    try:
+        ns.set_editor_property("shape_preservation", U.NaniteShapePreservation.PRESERVE_AREA)
+        got = ns.get_editor_property("shape_preservation")
+        bw.log("%s：Nanite 遠處保形＝%s" % (name, got))
+        if got != U.NaniteShapePreservation.PRESERVE_AREA: bw.fail("%s：Nanite 保形設不進去，現在是 %s" % (name, got))
+    except Exception as e:
+        bw.fail("%s：Nanite 保形設不進去：%s" % (name, e))
 
 
 def meshes(mat):
@@ -132,10 +143,9 @@ def meshes(mat):
         try:
             ns = m.get_editor_property("nanite_settings")
             ns.set_editor_property("enabled", True)
-            for p in ("preserve_area",):      # 遠處的葉團不要越縮越小
-                try: ns.set_editor_property(p, True)
-                except Exception: pass
+            keep_area(ns, name)
             m.set_editor_property("nanite_settings", ns)
+            if m.get_editor_property("nanite_settings").get_editor_property("shape_preservation") != U.NaniteShapePreservation.PRESERVE_AREA: bw.fail("%s：網格上的 Nanite 保形沒有生效" % name)
         except Exception as e:
             bw.fail("開 Nanite：%s" % e)
         b = m.get_bounds()

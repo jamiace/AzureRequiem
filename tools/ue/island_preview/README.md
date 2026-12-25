@@ -41,3 +41,4 @@ ROG 重跑（依序）：
 - 遠樹：`AzrGrove_Far`，1.2 km 外慢慢收成草坡的顏色；太陽低於約 6 度完全不變。
 - 浪花：在海面著色器 `AzrOceanV2.ush`（`AzrV2_Surf`、`AzrV2_ShoreFoam`），不是島的材質。遠看時網紋淡掉、只剩門檻，切成實心白條；改成遠看用平均覆蓋率，寬窄沿著浪一直變。
 - 樹葉：貼到樹旁 30 m 內是大紙片，`make_grove_meshes.py` 改成一枝 5 片小葉（一叢 3.7～10.1 萬個三角形，靠 Nanite 遠看簡化）。手機沒有 Nanite，要用 `make_grove_meshes.py <資料夾> 1` 產生的省面版（0.8～2.4 萬個）。
+- r39 樹變黑圓球（推論，待 ROG 證實）：小葉遠看不到一個像素，Nanite 簡化時全丟掉，只剩葉團裡的暗粗塊；離線只畫粗塊就是同一個樣子。UE 5.7 起 `preserve_area` 改名 `shape_preservation`，原本的腳本設不進去又沒報錯。改成設定後讀回確認、失敗要報；另外 `AzrGrove_Vis` 讓粗塊在 120～500 m 外不再是黑的。
