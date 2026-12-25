@@ -807,15 +807,10 @@ float AzrKit_ClearTo(AzrKit K, float3 ray, float camZ, float dm)      //li45
 // AzrKit_CDIn 只能在這裡寫一次：著色器會把函式整段攤開，寫三次，整支雲的程式就變成將近兩倍長（r44 正午慢一倍的頭號嫌疑）。要提早回的一律走 go，不要另外呼叫      //li47
 float3 AzrKit_CD(AzrKit K, float3 RelCm, float3 CamCm, float2 wind, Texture2D Map, Texture2D Map2, SamplerState S)      //li44
 {      //li44
-<<<<<<< HEAD
-	AzrCamXY = CamCm.xy; AzrKitSun = false; if (K.Far <= 0.0 || K.Front > 0.0 || !AzrFarOn || AZR_KIT_FS <= 0.0) return AzrKit_CDIn(K, RelCm, CamCm, wind, Map, Map2, S);      //li44
-	float3 rm = RelCm * 0.01; float dm = max(length(rm), 0.01);      //li44
-	if (AzrVK > 0.0)      //li45
-=======
+	AzrCamXY = CamCm.xy;
 	bool on = !(K.Far <= 0.0 || K.Front > 0.0 || !AzrFarOn || AZR_KIT_FS <= 0.0), go = true, sun = false, vw = false;      //li47
 	float3 rm = RelCm * 0.01, r = float3(0.0, 0.0, 0.0); float dm = max(length(rm), 0.01);      //li47
 	if (on && AzrVK > 0.0)      //li45
->>>>>>> 88247ab
 	{      //li45
 		float3 dv = rm - AzrVRel; float ds = dot(dv, AzrVSun);      //li45
 		if (ds > 1.0 && length(dv - AzrVSun * ds) < 1.0 + 0.02 * ds)      //li45
