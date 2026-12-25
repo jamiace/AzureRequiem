@@ -206,7 +206,9 @@ void AAzrMobileGameMode::UpdateDirector(bool bForce)
 	if (bForce || SentHour != HourNow) { Director->SetParam(azrw::P::TimeHour, HourNow); SentHour = HourNow; }
 	if (bForce || SentWeather != WeatherIndex) { Director->SetWeatherType(WeatherIndex, bForce); SentWeather = WeatherIndex;
 		// 遠方的雲鋪到海平線：天空那邊拍圖用的值，不是總表預設。換天氣會把前兩項重設，所以每次換完都要再給一次
-		Director->SetParam(azrw::P::CloudRealKitRound, 1); Director->SetParam(azrw::P::CloudRealKitFar, 1); Director->SetParam(azrw::P::CloudTracingMaxKm, 190);
+		Director->SetParam(azrw::P::CloudRealKitRound, 1); Director->SetParam(azrw::P::CloudRealKitFar, 1);
+		// 190 km 是配晴天那套元件雲的；其他天氣用電腦版的原值
+		Director->SetParam(azrw::P::CloudTracingMaxKm, WeatherIndex == int32(azrw::EWeather::Clear) ? 190.0 : azrw::GameDefaults()[azrw::P::CloudTracingMaxKm]);
 	}
 	// 太陽低的時候圓盤亮度降到 0.25，雲才遮得住；高過 12° 是原樣，中間漸變。中段遠雲只在白天加【提案：0.25 是天空那邊給的，角度是這裡訂的】
 	const double K = FMath::SmoothStep(6.0, 12.0, Director->GetSun().elevationDeg);
