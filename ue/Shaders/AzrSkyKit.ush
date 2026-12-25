@@ -72,6 +72,8 @@ float AzrKit_Mass(Texture2D Map, SamplerState S, float2 uv, float l, float fine)
 static const float AZR_KIT_TOPD = 330.0;      // Top：雲頂的谷最多挖多深（m）
 static const float AZR_KIT_TOPA = 0.50;
 static const float AZR_KIT_TOPKM = 30.0;
+static const float AZR_KIT_TOPF = 280.0;
+static const float AZR_KIT_TOPB = 0.62;
 static const float AZR_KIT_HIW = 1.0;      //hi
 static const float AZR_KIT_HIM = 1.0;      // 從 15,000～25,000 呎以上看 Relief 的連片雲：大團（0＝關，和前一版一樣）      //hi
 static float AzrHiMw = 0.0;      //hi
@@ -1179,15 +1181,18 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 		else { s -= amp * sc * dig; s = max(s, 0.35 * (e - 60.0)); }
 		float ckK = id == 1 && nk < 1.0 ? (1.0 - nk) * AZR_KIT_CK * (1.0 - saturate(K.Full)) * min(K.UpDet, 1.0) * smoothstep(0.26, 0.42, SunDir.z) * (1.0 - smoothstep(14000.0, 26000.0, distM)) : 0.0;      //ck
 		if (ckK > 0.0) s -= ckK * 140.0 * (1.0 - smoothstep(60.0, 170.0, 0.565 * T - amp * sc * dig));      // 這一帶最厚的地方挖完大起伏還剩多少：剩很少的，再咬細邊就只留一顆顆碎屑，整塊往裡縮到沒有；大雲塊的邊剩得多，不動。只在白天：日落的柔邊會被收成硬塊【提案】      //ck
-		float tpK = !hiR && !bShadow && K.Top > 0.0 ? 1.0 - hk : 0.0, tpL = 0.0;
+		float tpK = !hiR && !bShadow && K.Top > 0.0 ? 1.0 - hk : 0.0, tpL = 0.0, tpG = 0.0;
 		if (tpK > 0.0 && hvT > 0.0 && s > 0.0)
 		{
 			// 雲頂的雲堆：借雲海那張有大有小的高度圖，縮成一半大，看它比周圍高還是低，只從雲頂往下挖出谷、照高低分明暗。雲在哪裡、多厚、雲底都不動，挖多深跟著鏡頭高度慢慢加，所以爬升時不會換成另一片雲【提案】
 			float2 uh = AzrKit_Uv(m.xy - wind, AZR_KIT_TOPKM, K.ADir + 24.0, 9.0, 17.0) + float2(0.68, 0.71); float lh = max(log2(max(distM * 0.0009 / (AZR_KIT_TOPKM * 0.244), 1e-3)), 0.0), ga = Map2.SampleLevel(MS, uh, lh).g;
 			float gm = Map2.SampleLevel(MS, uh, max(lh + 2.0, 6.0)).g, gs = Map2.SampleLevel(MS, uh + (AzrKit_Uv(SunDir.yx * 160.0, AZR_KIT_TOPKM, K.ADir + 24.0, 0.0, 0.0) - 0.5), lh).g, tp = smoothstep(0.30, 0.85, h);
 			float gd = (ga - gm) / (0.025 + 0.40 * gm);
-			s -= tpK * hvT * AZR_KIT_TOPD * tp * smoothstep(200.0, 560.0, T) * (1.0 - smoothstep(-0.8, 0.9, gd));
-			tpL = AZR_KIT_TOPA * (clamp(gd, -1.2, 1.2) - 0.30) + 1.2 * (ga - gs) / (0.05 + gm) * 0.5 + 0.3 * (saturate((m.z - K.ABaseM) / (1.1 * K.AThickM)) - 0.75); hiL = tpL;
+			// 小一級、約 200～600 m 的雲堆：同一張圖再縮小四倍、換個方向讀，讓大堆上面長出小堆【提案】
+			float2 uf = AzrKit_Uv(m.xy - wind, AZR_KIT_TOPKM * 0.27, K.ADir + 81.0, 3.0, 5.0); float lf = max(log2(max(distM * 0.0009 / (AZR_KIT_TOPKM * 0.27 * 0.244), 1e-3)), 0.0), gf = Map2.SampleLevel(MS, uf, lf).g, gn = Map2.SampleLevel(MS, uf, max(lf + 2.0, 6.0)).g;
+			float gq = clamp((gf - gn) / (0.03 + 0.40 * gn), -1.2, 1.2) * (1.0 - smoothstep(9000.0, 26000.0, distM)); tpG = smoothstep(-0.5, 0.5, gq + 0.5 * gd) * hvT * tpK;
+			s -= tpK * hvT * tp * (AZR_KIT_TOPD * smoothstep(200.0, 560.0, T) * (1.0 - smoothstep(-0.8, 0.9, gd)) + AZR_KIT_TOPF * smoothstep(120.0, 400.0, T) * (1.0 - smoothstep(-0.7, 0.8, gq)));
+			tpL = AZR_KIT_TOPA * (clamp(gd, -1.2, 1.2) - 0.30) + 1.2 * (ga - gs) / (0.05 + gm) * 0.5 + 0.3 * (saturate((m.z - K.ABaseM) / (1.1 * K.AThickM)) - 0.75); hiL = (tpL += AZR_KIT_TOPB * gq);
 		}
 		if (!hiR && hiv > 0.0 && s > 0.0 && s < 900.0)      //hi
 		{      //hi
@@ -1206,7 +1211,7 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 			// 花椰菜約 85、42、21 m 三級：減掉「離泡泡中心多遠」，泡泡一定朝外鼓、溝往裡凹，深度跟著大小走，三個方向一樣大，所以不會長尖刺、也不會拉成橫條。
 			// 凹處、平的地方和幾公里寬的「平順區」收掉，改成慢慢變薄的絮【提案】
 			float3 qt = float3(AzrM2(0.8, 0.6, -0.6, 0.8, m.xy - wind), m.z * 1.05 - P.EvolutionM) + 40.0 * (n.agb - 0.5); float lt = max(0.0, log2(distM / 2500.0 + 1e-3)), k2 = 1.0 - smoothstep(1800.0, 6000.0, distM), k3 = 1.0 - smoothstep(500.0, 1800.0, distM);
-			float g0 = smoothstep(0.35, 0.62, Shape.SampleLevel(SS, q / 5200.0, 0.0).r) * (1.0 - 0.75 * smoothstep(0.5, 0.85, ncv)) * lerp(0.2, 1.0, smoothstep(0.10, 0.55, slope)), a = tn * lerp(0.25, 1.0, g0) * amp; float3 wt = float3(105.0, 22.0 * k2, 0.0);
+			float g0 = smoothstep(0.35, 0.62, Shape.SampleLevel(SS, q / 5200.0, 0.0).r) * (1.0 - 0.75 * smoothstep(0.5, 0.85, ncv)) * lerp(0.2, 1.0, smoothstep(0.10, 0.55, slope)), a = tn * lerp(0.25, 1.0, g0 = max(g0, tpG)) * amp; float3 wt = float3(105.0, 22.0 * k2, 0.0);
 			float c = dot(Shape.SampleLevel(SS, qt / 620.0, lt).gba, wt); s -= a * (c - 45.0 * smoothstep(20.0, 110.0, e)); tnW = lerp(75.0, 28.0, g0);
 			if (s > 0.0) { float cs = dot(Shape.SampleLevel(SS, (qt + float3(AzrM2(0.8, 0.6, -0.6, 0.8, SunDir.yx), SunDir.z) * 50.0) / 620.0, lt).gba, wt); nearSun += a * (cs - c) / 90.0; nearSky += a * (0.5 - c / dot(wt, float3(1.0, 1.0, 1.0))) * 0.25; }
 		}

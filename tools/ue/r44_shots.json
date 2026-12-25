@@ -1720,7 +1720,8 @@
     "SunDiskBrightness": 0.02,
     "CloudRealKitThin": 1,
     "CloudRealKitCOffE": 25,
-    "CloudRealKitCOffN": 18
+    "CloudRealKitCOffN": 18,
+    "CloudRealKitEven": 1.5
    },
    "vfov": 50,
    "date": [
@@ -1756,8 +1757,8 @@
     "CloudRealKitAThickM": 900,
     "CloudRealKitAKm": 80,
     "CloudRealKitADir": 20,
-    "CloudRealKitAOffE": 1.9522914246283918,
-    "CloudRealKitAOffN": 3.825432709151741,
+    "CloudRealKitAOffE": 15.952291425,
+    "CloudRealKitAOffN": 13.825432709,
     "CloudRealKitBCov": 0,
     "CloudRealKitBBaseM": 4000,
     "CloudRealKitBThickM": 350,
@@ -1766,7 +1767,7 @@
     "CloudRealKitBMix": 1,
     "CloudRealKitWarm": 0.3,
     "CloudRealKitShade": 2.6,
-    "CloudRealKitARag": 1.5,
+    "CloudRealKitARag": 1.35,
     "CloudRealKitBKm": 66,
     "CloudRealKitBDir": 250,
     "CloudRealKitBOffE": 0,
@@ -1780,7 +1781,7 @@
     "CloudRealKitSplit": 0,
     "CloudRealKitBeam": 0,
     "CloudRealKitMapB": 0,
-    "CloudRealKitWide": 0.45,
+    "CloudRealKitWide": 0.65,
     "CloudRealKitBand": 0,
     "SkyDuskMieMin": 0,
     "SkyRealMie": 0.009,
@@ -1796,12 +1797,13 @@
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.23,
     "CloudRealKitFarMid": 2,
-    "CloudRealKitUpDet": 1.2,
+    "CloudRealKitUpDet": 0.5,
     "SunDiskBrightness": 0.02,
-    "CloudRealKitAVary": 1,
+    "CloudRealKitAVary": 2,
     "CloudRealKitThin": 1,
     "CloudRealKitCOffE": 0,
-    "CloudRealKitCOffN": 0
+    "CloudRealKitCOffN": 0,
+    "CloudRealKitEven": 1.5
    },
    "vfov": 50,
    "date": [
@@ -2024,7 +2026,8 @@
     "SunDiskBrightness": 0.02,
     "CloudRealKitThin": 1,
     "CloudRealKitCOffE": 25,
-    "CloudRealKitCOffN": 18
+    "CloudRealKitCOffN": 18,
+    "CloudRealKitEven": 1.5
    },
    "vfov": 50,
    "date": [
@@ -2060,8 +2063,8 @@
     "CloudRealKitAThickM": 900,
     "CloudRealKitAKm": 80,
     "CloudRealKitADir": 20,
-    "CloudRealKitAOffE": 1.9522914246283918,
-    "CloudRealKitAOffN": 3.825432709151741,
+    "CloudRealKitAOffE": 15.952291425,
+    "CloudRealKitAOffN": 13.825432709,
     "CloudRealKitBCov": 0,
     "CloudRealKitBBaseM": 4000,
     "CloudRealKitBThickM": 350,
@@ -2070,7 +2073,7 @@
     "CloudRealKitBMix": 1,
     "CloudRealKitWarm": 0.3,
     "CloudRealKitShade": 2.6,
-    "CloudRealKitARag": 1.5,
+    "CloudRealKitARag": 1.35,
     "CloudRealKitBKm": 66,
     "CloudRealKitBDir": 250,
     "CloudRealKitBOffE": 0,
@@ -2084,7 +2087,7 @@
     "CloudRealKitSplit": 0,
     "CloudRealKitBeam": 0,
     "CloudRealKitMapB": 0,
-    "CloudRealKitWide": 0.45,
+    "CloudRealKitWide": 0.65,
     "CloudRealKitBand": 0,
     "SkyDuskMieMin": 0,
     "SkyRealMie": 0.009,
@@ -2100,12 +2103,13 @@
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.23,
     "CloudRealKitFarMid": 2,
-    "CloudRealKitUpDet": 1.2,
+    "CloudRealKitUpDet": 0.5,
     "SunDiskBrightness": 0.02,
-    "CloudRealKitAVary": 1,
+    "CloudRealKitAVary": 2,
     "CloudRealKitThin": 1,
     "CloudRealKitCOffE": 0,
-    "CloudRealKitCOffN": 0
+    "CloudRealKitCOffN": 0,
+    "CloudRealKitEven": 1.5
    },
    "vfov": 50,
    "date": [
@@ -2328,7 +2332,8 @@
     "SunDiskBrightness": 0.02,
     "CloudRealKitThin": 1,
     "CloudRealKitCOffE": 25,
-    "CloudRealKitCOffN": 18
+    "CloudRealKitCOffN": 18,
+    "CloudRealKitEven": 1.5
    },
    "vfov": 50,
    "date": [
@@ -2364,8 +2369,8 @@
     "CloudRealKitAThickM": 900,
     "CloudRealKitAKm": 80,
     "CloudRealKitADir": 20,
-    "CloudRealKitAOffE": 1.9522914246283918,
-    "CloudRealKitAOffN": 3.825432709151741,
+    "CloudRealKitAOffE": 15.952291425,
+    "CloudRealKitAOffN": 13.825432709,
     "CloudRealKitBCov": 0,
     "CloudRealKitBBaseM": 4000,
     "CloudRealKitBThickM": 350,
@@ -2374,7 +2379,7 @@
     "CloudRealKitBMix": 1,
     "CloudRealKitWarm": 0.3,
     "CloudRealKitShade": 2.6,
-    "CloudRealKitARag": 1.5,
+    "CloudRealKitARag": 1.35,
     "CloudRealKitBKm": 66,
     "CloudRealKitBDir": 250,
     "CloudRealKitBOffE": 0,
@@ -2388,7 +2393,7 @@
     "CloudRealKitSplit": 0,
     "CloudRealKitBeam": 0,
     "CloudRealKitMapB": 0,
-    "CloudRealKitWide": 0.45,
+    "CloudRealKitWide": 0.65,
     "CloudRealKitBand": 0,
     "SkyDuskMieMin": 0,
     "SkyRealMie": 0.009,
@@ -2404,12 +2409,13 @@
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.23,
     "CloudRealKitFarMid": 2,
-    "CloudRealKitUpDet": 1.2,
+    "CloudRealKitUpDet": 0.5,
     "SunDiskBrightness": 0.02,
-    "CloudRealKitAVary": 1,
+    "CloudRealKitAVary": 2,
     "CloudRealKitThin": 1,
     "CloudRealKitCOffE": 0,
-    "CloudRealKitCOffN": 0
+    "CloudRealKitCOffN": 0,
+    "CloudRealKitEven": 1.5
    },
    "vfov": 50,
    "date": [

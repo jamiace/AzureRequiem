@@ -106,6 +106,7 @@ inline double SkyFull(P p) {
     case P::CloudRealKitDens: return 0.02;
     case P::PostExposureBias: return 2.0;      // 拉時刻時 1 級曝光約走 0.25 秒，不要一閃
     case P::PostRainDuskEV: return 1.6;      // 和 CloudRealKitFull（GreyDusk 收光）同時走完，中間不會先亮起來
+    case P::CloudRealKitEven: return 2.0;      // 補雲：和雲量同時走完，不要拖到換完天空以後
     case P::CloudRealKitARag: return 3.0;
     default: return 0.25 * (Desc(p).maxV - Desc(p).minV);
   }
