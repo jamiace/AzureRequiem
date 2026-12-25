@@ -1,4 +1,4 @@
-"""雲頂起伏圖第十版（第九版在 b55c58e、第八版在 ca24bd1、第七版在 heaps_v7.py）：直接用一顆顆圓球疊出雲堆（大球上長小球，三級），再墊一層平滑的低處。
+"""雲頂起伏圖第十一版（第十版在 944eefe、第九版在 b55c58e、第八版在 ca24bd1、第七版在 heaps_v7.py）：直接用一顆顆圓球疊出雲堆（大球上長小球，三級），再墊一層平滑的低處。
 大小照導演機上影片推算：少數大雲堆（十幾朵一公里多的胖團疊成，最高約 3 km）、中等成串、小的很多，低處是一片片小雲塊。
 用法：python heaps.py <輸出.npy> [種子]。4096 格＝64 km，值＝厚度經 AzrKit_UH 反算（UThickM 5000、UCov 1 時就是上面的公尺數）"""
 import sys
@@ -6,6 +6,7 @@ import numpy as np
 from numba import njit
 from scipy import ndimage as nd
 N, C, TH = 4096, 15.625, 5000.0
+SLOPE, FILL, BUMP, CREASE = 1.6, .55, 520., .8      # 雲堆側面坡度（高／寬）、往外墊與往內削的比例、單獨突出最多多高、球面細溝強度【提案】
 DET = ((330, 420, 2.2, .00030), (150, 230, 2.0, .0011))
 
 
@@ -53,6 +54,11 @@ def heap(g, cx, cy, R, H, az, el, n, r, e=1.4):
     top = H * (1 - q ** e) * g.uniform(.62, 1.08, n) + .18 * H * (1 - q); return np.c_[cx + u * s + v * c, cy + u * c - v * s, np.maximum(top, 250) - rr, rr]
 
 
+def cap(h, s, a, b):
+    """比四周平均高出 a 公尺以上的部分慢慢壓住，最多再高 b 公尺：尖山頭和單獨的雲柱變圓頂"""
+    m = nd.gaussian_filter(h, s, mode='wrap') + a; return np.where(h > m, m + b * (1 - np.exp(-np.maximum(h - m, 0) / b)), h).astype('f4')
+
+
 def noise(g, km, a=2.2):
     k = np.hypot(np.fft.fftfreq(N)[:, None], np.fft.rfftfreq(N)[None]) * N; k0 = 64 / km; x = np.fft.irfft2(np.fft.rfft2(g.standard_normal((N, N)).astype('f4')) * np.exp(-(k / k0) ** 2) * np.maximum(k, 1) ** (-a / 2), s=(N, N)); return ((x - x.mean()) / x.std()).astype('f4')
 
@@ -82,7 +88,11 @@ def make(seed=3):
     h = np.zeros((N, N), 'f4'); stamp(h, bud(g, np.vstack(mid))); stamp(h, bud(g0, np.vstack(big), 3, (22, 10, 7), .42))
     wx, wy = (900 * noise(g, 9, 3) + 230 * noise(g, 2.2, 3) + 75 * noise(g, .8, 2.4) for _ in range(2)); jj, ii = np.mgrid[0:N, 0:N].astype('f4'); h = nd.map_coordinates(h, [jj + wy / C, ii + wx / C], order=1, mode='wrap').astype('f4')      # 整堆的外框推歪，不要都是整齊的橢圓
     m = nd.gaussian_filter(h, 42, mode='wrap') + 420; e = np.maximum(h - m, 0); h = np.where(h > m, m + 300 * (1 - np.exp(-e / 300)), h).astype('f4')      # 比四周高太多的尖頂壓圓，不然遠看是一座座三角錐
+    h0 = h
     w0 = lean(h, 2.3); d = np.argwhere(w0 - h > 90); d = d[g.random(len(d)) < .0015]; r = 220 + 600 * g.random(len(d)) ** 2.2; stamp(w0, bud(g, np.c_[(d[:, 1] + .5) * C, (d[:, 0] + .5) * C, w0[d[:, 0], d[:, 1]] - .45 * r, r], 2, (11, 7))); h = lean(w0, 2.6)      # 斜坡上再長一層小圓包
+    # 第十一版：上面算出的直牆改掉。底形取「往外墊」和「往內削」的中間，抹圓、壓成圓頂，再長大小懸殊的團。前面的亂數照舊用掉，雲堆位置才不會跑
+    g4 = np.random.default_rng(seed + 94); h = nd.gaussian_filter(np.maximum(FILL * lean(h0, SLOPE) - (1 - FILL) * lean(-h0, SLOPE), 0), 9, mode='wrap'); h = cap(h, 40, 60, BUMP)
+    d = np.argwhere((np.abs(h - h0) > 90) & (h > 500)); d = d[g4.random(len(d)) < .0019]; r = 170 + 620 * g4.random(len(d)) ** 2.4; stamp(h, bud(g4, np.c_[(d[:, 1] + .5) * C, (d[:, 0] + .5) * C, h[d[:, 0], d[:, 1]] - .5 * r, r], 2, (11, 7)))
     a = noise(g, 7); b = noise(g, 1.6, 1.6); rg = noise(g, 2.4, 2.4); fl = 420 + 120 * a + 60 * b + 170 * np.maximum(rg, 0) * np.clip(.7 + .4 * noise(g, 12), 0, 1) + 130 / (1 + np.exp(-(z0 - q0) * 3.5)); fl = np.where(fl < 120, 120 * np.exp((fl - 120) / 90), fl) - 12      # 低處：平滑、慢慢起伏，最低的地方露出海
     # 低處：一片片軟軟的小雲塊，中間淺溝，順著風拉長一點；一塊有一塊沒有，不是一片平地【提案】
     g1 = np.random.default_rng(seed + 91); cel = lambda km: 1.25 * np.tanh(1.5 * np.abs(noise(g1, km, .4))) - .7; pa = np.clip(.65 + .5 * noise(g1, 6, 2.), 0, 1.2)
@@ -99,6 +109,9 @@ def make(seed=3):
     gy, gx = np.gradient(nd.gaussian_filter(h, 14, mode='wrap'), C); sl = np.hypot(gx, gy)      # 陡坡只長大團，不長小球：小球貼在直斜坡上像魚鱗
     for lo, sp, ex, de in DET:
         d = np.argwhere(pd * de * (1. if lo > 300 else np.clip(1.5 - 1.3 * sl, .08, 1)) > g2.random((N, N))); r = (lo + sp * g2.random(len(d)) ** ex) * np.clip(hs[d[:, 0], d[:, 1]] / 1600, .5, 1.15); z = nd.gaussian_filter(h, 4, mode='wrap')[d[:, 0], d[:, 1]] - g2.uniform(.35, .75, len(d)) * r; stamp(h, bud(g2, np.c_[(d[:, 1] + .5) * C, (d[:, 0] + .5) * C, z, r], 1, (9,), .42))
+    h = cap(h, 26, 200, 170)      # 單獨一根的雲柱壓低
+    # 圓球面上再刻細溝，近看才不是光滑的黏土
+    g3 = np.random.default_rng(seed + 93); cr = sum(A * (1.25 * np.tanh(1.5 * np.abs(noise(g3, k, .4))) - .85) for A, k in ((75, .55), (48, .27), (28, .14))); h = np.where(h > 60, h + CREASE * cr * np.clip((h - 450) / 500, 0, 1) * np.clip(.75 + .45 * noise(g3, 3, 2.), .25, 1.3), h)
     f1 = noise(g, 1.0, 1.4); f2 = noise(g, .35, 1.0); h = np.where(h > 60, h + 26 * f1 + 13 * f2, h); fl = fl + 28 * f1; h = np.where(h > 4300, 4300 + 500 * np.tanh((h - 4300) / 500), h)      # 不規則的小起伏：圓球才不會一顆顆像鱗片
     w = 70 + 130 * np.exp(-((np.minimum(h, fl) - 500) / 650.) ** 2); m = np.maximum(h, fl); o = m + w * np.log(np.exp((h - m) / w) + np.exp((fl - m) / w)); o = nd.gaussian_filter(np.clip(o - w * .15, 0, None), 1.3, mode='wrap'); return o.astype('f4'), h, fl
 
