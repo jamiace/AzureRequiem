@@ -5,7 +5,7 @@
 import os, struct, subprocess, sys, zlib
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-JOBS = [("make_sky08_veil.py", [4, 5], []), ("make_dusk_streaks.py", [6, 7], []), ("make_afterglow_veil.py", [8, 9], []), ("make_day_cirrus.py", [10], []), ("make_moon_veil.py", [12, 13], []), ("make_day05_highs.py", [14, 15], []), ("make_dawn_fire.py", [11, 16], [])]
+JOBS = [("make_sky08_veil.py", [4, 5], []), ("make_dusk_streaks.py", [6, 7], []), ("make_afterglow_veil.py", [8, 9], []), ("make_day_cirrus.py", [10], []), ("make_moon_veil.py", [12, 13], []), ("make_day05_highs.py", [14, 15], []), ("make_dawn_fire.py", [11, 16], []), ("make_fibre_cirrus.py", [17, 18, 19], [])]
 
 
 def png16(a, path):

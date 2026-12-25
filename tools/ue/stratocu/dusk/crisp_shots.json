@@ -64,7 +64,8 @@
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.14,
     "CloudRealKitFarMid": 2,
-    "CloudRealKitUpDet": 1
+    "CloudRealKitUpDet": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -136,7 +137,8 @@
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.14,
     "CloudRealKitFarMid": 2,
-    "CloudRealKitUpDet": 1
+    "CloudRealKitUpDet": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -208,7 +210,8 @@
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.14,
     "CloudRealKitFarMid": 2,
-    "CloudRealKitUpDet": 1
+    "CloudRealKitUpDet": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -281,7 +284,8 @@
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.14,
     "CloudRealKitFarMid": 1,
-    "CloudRealKitUpDet": 1
+    "CloudRealKitUpDet": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -352,7 +356,8 @@
     "CloudTracingMaxKm": 190,
     "CloudRealKitFar": 1,
     "CloudRealKitCDir": 0.14,
-    "CloudRealKitUpDet": 1
+    "CloudRealKitUpDet": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
