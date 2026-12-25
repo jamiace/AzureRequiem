@@ -17,6 +17,7 @@
 //      之後照常吃大氣透視、曝光、色調映射（CloudView.ts:52–71 gl_FragColor＝col；VolumetricSky.ts 場景 ×1/曝光 → 大氣透視 → ×曝光）。
 //      UE：只走 Emissive（× EyeAdaptationInverse＝不受曝光影響，等於網頁的「場景值」），不進 Base Color、Opacity。OceanGridWeb 0＝第三輪的舊畫法
 #pragma once
+#include "/Project/AzrWeather/AzrFarBend.ush"
 
 static const float AZR_G = 9.81;
 static const float AZR_TWO_PI = 6.2831853;
@@ -96,7 +97,7 @@ float3 AzrOcean_WPO(float3 PosCm, float3 CamRelCm, float T, float Hs, float Lmax
 	float fd = length(CamRelCm) * 0.01;
 	float cheb = max(abs(CamRelCm.x), abs(CamRelCm.y)) * 0.01;
 	float edge = 1.0 - smoothstep(RangeM * 0.7, RangeM, cheb);
-	if (edge <= 0.0 || Hs <= 0.0) return float3(0, 0, 0);
+	if (edge <= 0.0 || Hs <= 0.0) return float3(0, 0, -100.0 * AzrFarBend_DropM(length(CamRelCm.xy) * 0.01));      // 切回舊海面時島也還貼著海
 	float2 Wp, Jx, Jy, GrpGrad; float Grp; AzrOcean_Warp(P, T, Wp, Grp, Jx, Jy, GrpGrad);
 	float Q = AzrOcean_ChopEff(Hs * Grp, Lmax, Chop);      // 浪群把振幅放大時，水平位移比例跟著夾，仍不翻成迴圈
 	float down = WindFromDeg + 180.0;

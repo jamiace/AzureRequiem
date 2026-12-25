@@ -10,7 +10,7 @@ ROOT = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/..")
 def problems(p):
     c = p.get("CloudRealKitCDir", 60.); e, n = p.get("CloudRealKitCOffE") or 0, p.get("CloudRealKitCOffN") or 0; k = round((c - math.floor(c)) * 100) if c >= 0 else -1; o = []
     if c < 0: o.append("CDir 是負數，會退回舊薄雲")
-    elif not 1 <= k <= 24: o.append("沒指定天空編號，用的是舊的通用薄雲")
+    elif not 1 <= k <= 25: o.append("沒指定天空編號，用的是舊的通用薄雲")
     if c >= 320: o.append("CDir 320 以上會打開積雲的別的開關")
     if 1 <= k <= 20 and (e or n): o.append("編號 .20 以前不吃 COffE／COffN，位移沒有作用")
     return o, (k, int(c) % 360, e, n) if k > 20 else (k, 0, 0, 0)      # .20 以前整數和位移都沒作用，只看編號

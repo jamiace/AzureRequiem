@@ -6,13 +6,13 @@
 #ifndef AZR_OCC_N
 #define AZR_OCC_N 80      // 每層雲走幾步      //occ
 #endif
-static const float AZR_OCC_DEG = 1.6;      // 看太陽周圍幾度（半徑）：太小會一朵小雲就閃，太大就變成看整片天      //occ
-/** Uv＝小圖上的位置（0～1）；CamCm＝鏡頭（世界座標 cm）；Wind＝雲被風帶走的距離；Sun＝指向太陽（X 北、Y 東、Z 上）；MaxM＝雲最遠畫到哪（m） */
-float AzrSunVis_Ray(AzrCloudParams P, AzrKit K, float2 Uv, float3 CamCm, float2 Wind, float3 Sun, float MaxM, Texture2D Map, Texture2D Map2, SamplerState S, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS)
+static const float AZR_OCC_DEG = 1.0;      // 看太陽周圍幾度（半徑；圓盤約 0.8）。原本 1.6 有六成的視線看的是圓盤外面      //occ
+/** Uv＝小圖上的位置（0～1）；Frame＝第幾格（0～255）：每格轉換 16 條視線的位置，累積約 0.6 秒的平均才是真的露出幾成。位置固定時一條就佔 6%，雲縫飄過一條線，整條倒影就跟著開或關（12-25 日出 6:15 實拍）；CamCm＝鏡頭（世界座標 cm）；Wind＝雲被風帶走的距離；Sun＝指向太陽（X 北、Y 東、Z 上）；MaxM＝雲最遠畫到哪（m） */
+float AzrSunVis_Ray(AzrCloudParams P, AzrKit K, float2 Uv, float Frame, float3 CamCm, float2 Wind, float3 Sun, float MaxM, Texture2D Map, Texture2D Map2, SamplerState S, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS)
 {
 	AzrKit_FarReset(false);      // 自己決定步距，不用隔步取樣
 	K.CAmt = 0.0; K.Haze = 0.0; K.Under = 0.0; K.City = 0.0; K.Fan = 0.0; K.Beam = 0.0; K.Fog = 0.0;      // 只看會擋光的雲：高空薄雲、空氣層、光束不算      //occ
-	float2 i = floor(Uv * 4.0); float n = i.x + 4.0 * i.y, r = radians(AZR_OCC_DEG) * sqrt((n + 0.5) / 16.0), a = n * 2.39996;
+	float2 i = floor(Uv * 4.0); float n = i.x + 4.0 * i.y, r = radians(AZR_OCC_DEG) * sqrt((n + frac(0.5 + 0.61803 * Frame)) / 16.0), a = n * 2.39996 + 6.28319 * frac(0.75488 * Frame);
 	float2 h = normalize(float2(Sun.x, Sun.y) + 1e-6); float3 rt = float3(-h.y, h.x, 0.0), up = float3(-h.x * Sun.z, -h.y * Sun.z, sqrt(max(1.0 - Sun.z * Sun.z, 0.0)));
 	float3 d = Sun + rt * (r * cos(a)) + up * (r * sin(a)); d.z = max(d.z, 0.002); d = normalize(d);      // 貼海平線以下的不看：那裡是海      //occ
 	float od = 0.0, c0 = K.Round / AZR_KIT_2R, cz = CamCm.z * 0.01;
@@ -26,7 +26,7 @@ float AzrSunVis_Ray(AzrCloudParams P, AzrKit K, float2 Uv, float3 CamCm, float2 
 		// 走到高度 z 要多遠（地球是彎的，越遠雲越低）
 		float e0 = max(lo - cz, 0.0), e1 = hi - cz, s0 = 2.0 * e0 / (d.z + sqrt(d.z * d.z + 4.0 * c0 * e0)), s1 = min(2.0 * e1 / (d.z + sqrt(d.z * d.z + 4.0 * c0 * e1)), MaxM);
 		if (s1 <= s0) continue;
-		float ds = (s1 - s0) / float(AZR_OCC_N), jit = frac(0.5 + 0.61803 * n);
+		float ds = (s1 - s0) / float(AZR_OCC_N), jit = frac(0.5 + 0.61803 * n + 0.56984 * Frame);
 		for (int k = 0; k < AZR_OCC_N; k++)
 		{
 			float s = s0 + (float(k) + jit) * ds; float3 rel = d * (s * 100.0), cd = AzrKit_CD(K, rel, CamCm, Wind, Map, Map2, S);

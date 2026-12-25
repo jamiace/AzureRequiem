@@ -18,7 +18,10 @@
 未實測：整個腳本還沒在 UE 5.9 跑過（雲端沒有 UE）。不確定的 API 都有防護，失敗會印「【失敗】」並繼續。
 """
 import os
+import sys
 import unreal
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import azr_far_bend as far_bend
 
 MPC_DIR = "/Game/AzrWeather"
 MPC_NAME = "MPC_AzrWeather"
@@ -58,6 +61,7 @@ OCEAN_SCALARS = [
 #   build_weather_content.py 先跑、會照這份清單換（它從這個檔讀，見那邊的 _ground_mpc_lists），這裡再檢查一次
 MPC_DEFAULT_MIGRATIONS = [("OceanGridBrightness", 0.5, 1.0)]
 OCEAN_VECTORS = [
+    ("FarBendCamCm", (0.0, 0.0, 0.0, 0.0)),                    # 演員每格寫：遠處下彎用的鏡頭位置（公分）、w＝1 有人在寫（ue/docs/far-bend.md）
     ("OceanDeepColor", (0.012, 0.093, 0.223, 1.0)),            # 網頁版海水色 #1d5682 的線性值（一般材質退路用）
     ("OceanPackWave", (1.0, 60.0, 270.0, 7.0)),                # 演員每格寫：浪高、最長波長、浪的來向、風速
     ("OceanPackShape", (0.6, 1.0, 0.05, 0.2)),                 # 演員每格寫：尖銳度、法線強度、最小粗糙度、白浪
@@ -709,6 +713,7 @@ def build_terrain(mpc):
         return None
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    setp(mat, "used_with_nanite", True)      # 投影子的那份地形是 Nanite，也用這個材質（遠處要跟著下彎）
     g = Graph(mat, mpc)
     vc = g.node(unreal.MaterialExpressionVertexColor, -1400)
     lin = g.custom("頂點色 sRGB → 線性",
@@ -737,6 +742,8 @@ def build_terrain(mpc):
         g.prop(lin, unreal.MaterialProperty.MP_BASE_COLOR)
         g.prop(g.const(0.35), unreal.MaterialProperty.MP_SPECULAR)      # 【提案】
     g.prop(g.const(0.92), unreal.MaterialProperty.MP_ROUGHNESS)     # 【提案】
+    if mpc is not None:
+        far_bend.wire(g, mat)
     MEL.layout_material_expressions(mat)
     for err in (MEL.recompile_material(mat) or []):
         fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))

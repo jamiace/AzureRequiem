@@ -149,12 +149,12 @@ int main(int argc, char** argv) {
     const float3 v = normalize(c.f * c.k + c.r * (x + 0.5f - W * 0.5f) + c.u * (H * 0.5f - y - 0.5f)); const float zk = dot(v, c.f); const Pix& g = G[size_t(y) * W + x];
     float3 L; const float3 hz(0.42f, 0.56f, 0.74f), sky = lerp(hz * 1.05f, float3(0.09f, 0.20f, 0.45f), saturate(std::pow(std::max(v.z, 0.f), 0.5f) * 1.3f)); float d = 1e9f; const float ts = v.z < 0 ? -c.o.z / v.z : 1e9f; const bool land = g.id != -1 && g.z / zk < ts;
     if (land) {
-      d = g.z / zk; float3 p = c.o + v * d, N, A, sub(0, 0, 0);
+      d = g.z / zk; float3 p = c.o + v * d, N, A, sub(0, 0, 0), Nb(0, 0, 0);
       if (g.id >= 0) {
         const int* t = &m.t[size_t(g.id) * 3]; const float3 a = m.p[t[0]], e1 = m.p[t[1]] - a, e2 = m.p[t[2]] - a; float3 fn(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x); const float dn = dot(fn, fn) + 1e-12f;
         auto Hit = [&](float px, float py, float3& N0) { const float3 w = normalize(c.f * c.k + c.r * (px - W * 0.5f) + c.u * (H * 0.5f - py)); const float dd = dot(w, fn); const float tt = std::fabs(dd) < 0.03f * std::sqrt(dn) ? d : dot(a - c.o, fn) / dd; const float3 h = c.o + w * clamp(tt, d * 0.9f, d * 1.1f), q = h - a; const float3 c1(e1.y * q.z - e1.z * q.y, e1.z * q.x - e1.x * q.z, e1.x * q.y - e1.y * q.x), c2(q.y * e2.z - q.z * e2.y, q.z * e2.x - q.x * e2.z, q.x * e2.y - q.y * e2.x); const float w2 = saturate(dot(c1, fn) / dn), w1 = saturate(dot(c2, fn) / dn); N0 = normalize(m.n[t[0]] * std::max(0.f, 1 - w1 - w2) + m.n[t[1]] * w1 + m.n[t[2]] * w2); return h; };
         float3 n0, nx, ny; p = Hit(x + 0.5f, y + 0.5f, n0); const float3 px = Hit(x + 1.5f, y + 0.5f, nx), py = Hit(x + 0.5f, y + 1.5f, ny); t_dx = px - p; t_dy = py - p; t_dx *= 100.f; t_dy *= 100.f;
-        const float sk = std::getenv("AZR_STEEP_OFF") ? 0.f : AzrIsland_SteepK(p * 100, c.o * 100); t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; AzrIsland_Surface(Map, SS, px * 100, nx, c.o * 100, sk); t_pass = 1; t_i = 0; AzrIsland_Surface(Map, SS, py * 100, ny, c.o * 100, sk); t_pass = 2; t_i = 0; const AzrIslandOut o = AzrIsland_Surface(Map, SS, p * 100, n0, c.o * 100, sk); A = o.Base; N = o.N;
+        const float sk = std::getenv("AZR_STEEP_OFF") ? 0.f : AzrIsland_SteepK(p * 100, c.o * 100); t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; AzrIsland_Surface(Map, SS, px * 100, nx, c.o * 100, sk); t_pass = 1; t_i = 0; AzrIsland_Surface(Map, SS, py * 100, ny, c.o * 100, sk); t_pass = 2; t_i = 0; Nb = n0; const AzrIslandOut o = AzrIsland_Surface(Map, SS, p * 100, n0, c.o * 100, sk); A = o.Base; N = o.N;
 #ifdef AZR_ISL_NEAR
         if (near) { const float4 D = AzrIsland_Near(NG, SS, NR, SS, p * 100, n0, c.o * 100, o.Rock); A = AzrIsland_NearBase(A, D); N = AzrIsland_NearN(N, D); }
 #endif
@@ -166,6 +166,8 @@ int main(int argc, char** argv) {
       }
       if (mode == 3) { const float3 pc = p * 100, cc = c.o * 100; const float va = AzrIsland_Vapour(Map, SS, pc, cc) * AzrIsland_VapourK(S.z) * (g.id >= 0 ? 1.f : AzrIsland_VapourTree(S.z)); A = AzrIsland_VapourBase(A, va, S.z); if (g.id >= 0) N = AzrIsland_VapourN(N, pc, cc, va); }
       const float sh = Shadow(p + N * 2), nl = saturate(dot(N, S)); L = A * (float3(5.4f, 4.7f, 3.8f) * nl * sh + lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f)) + sub * float3(5.4f, 4.7f, 3.8f) * sh * 0.12f; if (mode == 1) L = A * 3;
+      static const float FK = std::getenv("AZR_FILL") ? float(std::atof(std::getenv("AZR_FILL"))) * smoothstep(12.f, 18.f, F(11)) : 0.f;      // AzrIsland_DayFill 的近似
+      if (FK > 0 && g.id >= 0 && mode != 1) { const float3 am = lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + float3(0.02f, 0.046f, 0.07f) * (1 - N.z); const float gy = am.x * 0.2126f + am.y * 0.7152f + am.z * 0.0722f, rl = saturate(0.6f + 0.55f * dot(N, normalize(float3(Nb.x, Nb.y, Nb.z + 0.8f)))); L += A * lerp(am, float3(1.06f, 1.f, 0.86f) * gy, 0.55f) * (AZR_FILL_GAIN * FK * lerp(1.f, AZR_FILL_LIT, smoothstep(0.f, 0.35f, dot(Nb, S))) * rl * rl); }
     } else if (v.z < 0) { d = ts; const float3 p = c.o + v * d; const float bed = RockH(p.x, p.y); const float fr = std::pow(1 - std::max(-v.z, 0.f), 5.f); L = lerp(lerp(float3(0.004f, 0.045f, 0.13f), float3(0.02f, 0.26f, 0.27f), smoothstep(-26.f, -1.f, bed)), hz, 0.5f * fr); }
     else L = sky;
     if (d < 1e8f && mode != 1) L = lerp(hz, L, std::exp(-d / 110000));
