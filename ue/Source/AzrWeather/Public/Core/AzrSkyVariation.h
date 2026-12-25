@@ -100,7 +100,7 @@ inline double SkyFull(P p) {
     case P::CloudRealKitACov: case P::CloudRealKitBCov: case P::CloudRealKitUCov: case P::CloudRealKitBMix: return 1.0;
     case P::CloudRealKitCAmt: return 1.5;
     case P::CloudRealKitFull: return 2.0;      // 轉陰、轉雨時雲要比光色先到，不然頭上先變成一片深藍
-    case P::CloudRealKitRain: case P::CloudRealKitSunSoft: case P::CloudRealKitTop: case P::SunDiskBrightness: case P::SkyIslandFill: return 1.0;
+    case P::CloudRealKitSunGap: case P::CloudRealKitRain: case P::CloudRealKitSunSoft: case P::CloudRealKitTop: case P::SunDiskBrightness: case P::SkyIslandFill: return 1.0;
     case P::CloudRealKitABaseM: case P::CloudRealKitBBaseM: case P::CloudRealKitUBaseM: case P::CloudRealKitCBaseM: return 800.0;
     case P::CloudRealKitAThickM: case P::CloudRealKitBThickM: return 400.0;
     case P::CloudRealKitUThickM: return 3000.0;

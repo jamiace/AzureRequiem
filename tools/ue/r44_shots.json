@@ -1858,7 +1858,7 @@
     "SkyOzone": 0.0005,
     "SkyRealMie": 0.055,
     "PostRealDuskEV": 0.2,
-    "PostExposureBias": 1.0,
+    "PostExposureBias": 1.6,
     "PostContrast": 1.1,
     "PostSaturation": 1.6,
     "SkyLightIntensity": 1.8,
@@ -1869,7 +1869,8 @@
     "CloudRealKitFar": 1,
     "CloudTracingHighKm": 190,
     "SunDiskBrightness": 0.05,
-    "SkyIslandBacklit": 0
+    "SkyIslandBacklit": 0,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [
@@ -2162,7 +2163,7 @@
     "SkyOzone": 0.0005,
     "SkyRealMie": 0.055,
     "PostRealDuskEV": 0.2,
-    "PostExposureBias": 1.0,
+    "PostExposureBias": 1.6,
     "PostContrast": 1.1,
     "PostSaturation": 1.6,
     "SkyLightIntensity": 1.8,
@@ -2173,7 +2174,8 @@
     "CloudRealKitFar": 1,
     "CloudTracingHighKm": 190,
     "SunDiskBrightness": 0.05,
-    "SkyIslandBacklit": 0
+    "SkyIslandBacklit": 0,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [
@@ -2466,7 +2468,7 @@
     "SkyOzone": 0.0005,
     "SkyRealMie": 0.055,
     "PostRealDuskEV": 0.2,
-    "PostExposureBias": 1.0,
+    "PostExposureBias": 1.6,
     "PostContrast": 1.1,
     "PostSaturation": 1.6,
     "SkyLightIntensity": 1.8,
@@ -2477,7 +2479,8 @@
     "CloudRealKitFar": 1,
     "CloudTracingHighKm": 190,
     "SunDiskBrightness": 0.05,
-    "SkyIslandBacklit": 0
+    "SkyIslandBacklit": 0,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [
@@ -2631,7 +2634,8 @@
     "SkyIslandBacklit": 0,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12,
-    "CloudRealKitUpDet": 1
+    "CloudRealKitUpDet": 1,
+    "CloudRealKitSunGap": 1
    },
    "vfov": 50,
    "date": [

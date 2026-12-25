@@ -28,6 +28,7 @@ struct AzrKit
 	float UpDet;     // 抬頭看的近雲（約 16 km 內）補細節：邊收緊、大小團有明暗，不然像失焦；0＝原樣【提案】
 	float BLong;     // 中層雲排成一整塊長雲時：底放平、頂上一團團、23 km 外變疏露出底下的亮帶（日落照片 09）；0＝原樣【提案】
 	float SunSoft;   // 太陽正前方的遠雲：邊緣參差、慢慢變薄、薄處燒成亮橘；0＝原樣【提案】
+	float SunGap;    // 低太陽正前方約 17 km 外的雲自然露一道縫（左右各約 3 度、邊緣參差），看得到太陽圓盤；兩旁的遠雲照舊；0＝原樣【提案】
 	float AVary;      // 連片雲打散：有的地方平順、有的地方鼓成大團，團的大小差好幾倍；不然滿天一樣大的小坑，斜看是一排排平行波紋；0＝原樣【提案】
 	float Thin;       // 連片雲、中層雲的厚薄：薄的地方真的薄（半透明，看得到太陽輪廓），往厚處慢慢變濃；0＝原樣（不是空的就是全擋死）【提案】
 	float Even;       // 到處都有雲：分布圖整片空著的地方（好幾十公里），照附近約十公里的平均補高，飛到哪裡雲量都差不多，不會抬頭全空、或雲只在半邊；0＝原樣【提案】
@@ -46,6 +47,7 @@ struct AzrKit
 static const float AZR_KIT_V7 = 1.0;      //v7 雲海：日落影子邊放軟、白天受光面不爆白，0＝關【提案】
 float AzrKit_Sheet(AzrKit K);
 float AzrKit_B10(AzrKit K) { return smoothstep(700.0, 880.0, K.AThickM) * (1.0 - smoothstep(0.9, 1.3, K.ARag)); }      //b10 日落 10 這類天空（厚的連片雲、邊緣不碎）；認可的 05、08、09 都是 0【提案】
+float AzrKit_B21(AzrKit K) { return AzrKit_B10(K) * smoothstep(700.0, 880.0, K.BThickM); }      //b21 上下兩層都厚的日落（選單 21、32）；其他天空都是 0【提案】
 float2 AzrKit_Uv(float2 p, float km, float deg, float offE, float offN)
 {
 	float s, c; sincos(radians(deg), s, c);      // 貼圖的橫軸＝雲的走向（方位角，0＝北）
@@ -1076,6 +1078,7 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 		gap = tuft ? 0.42 : 0.42 + 0.25 * (n.g - 0.42);      // 兩種大小混在一起，雲腹才不會像一格格棉被      //xp
 		if (mid) { float sg = 0.6 * AzrKit_Sheet(K); n.r = lerp(n.r, 0.55, 0.35 * sg); }      // 大片薄雲：收掉棉絮般的小顆粒，只留大塊濃淡（r19）【提案】      //xp
 		float dig = 190.0 * n.g * (0.5 + n.r) + (cu ? 130.0 : 70.0) * n.b;
+		if (AzrKit_B21(K) > 0.0 && (id == 1 || id == 2)) dig = lerp(dig, 0.30 * dig + 45.0, (id == 1 ? 1.0 : 0.4) * AzrKit_B21(K) * smoothstep(150.0, 520.0, T));      //b21 厚的地方雲底不挖成一道道深溝；薄的邊照舊扯碎【提案】
 		if (wk > 0.0)
 		{
 			// 一整片：3.6 km 的大圓格收小，換成順著走向、被風扭彎的絲帶起伏；越薄的地方撕得越開【提案】
@@ -1268,6 +1271,13 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 		float farS = id == 1 ? AzrKit_Sheet(K) * (1.0 - smoothstep(K.ABaseM - 500.0, K.ABaseM + 300.0, CamCm.z * 0.01)) * smoothstep(9000.0, 26000.0, distM) : 0.0;      // 遠處連片雲：雲底大塊起伏、往下慢慢變淡，彼此融在一起，不是一片片紙（r19）【提案】
 		if (farS > 0.0) s += farS * min(T, 500.0) * (0.9 * (Shape.SampleLevel(SS, float3(q.xy, q.z * 0.5) / 14000.0, 0.0).g - 0.5) + 0.75 * (Shape.SampleLevel(SS, float3(AzrM2(0.8, 0.6, -0.6, 0.8, q.xy), q.z) / 3000.0, max(0.0, log2(distM / 30000.0 + 1e-3))).b - 0.5) + 0.14) * smoothstep(0.0, 160.0, e);
 		// 太陽正前方的遠雲（SunSoft）：遠處雲邊在畫面上一像素就從全透變全擋，太陽被上下兩道平邊切成方塊。太陽周圍幾度內，邊緣加 700 m～3 km 的參差，再用兩、三百公尺慢慢變薄【提案】
+		if (K.SunGap > 0.0 && (id == 1 || id == 2) && SunDir.z < 0.20)
+		{
+			// 遠雲補到海平線以後，太陽貼海時一定被雲帶蓋掉。照認可的日落 08：太陽在兩片雲中間的縫裡。縫的寬窄跟著每塊雲變，不是切齊的一道【提案】
+			float2 gu = normalize(RelCm.xy + 1e-3), gs = normalize(SunDir.xy + 1e-5), gn = Shape.SampleLevel(SS, float3(q.xy / 13000.0, 0.31), 0.0).rg - 0.5;
+			float ga = abs(degrees(atan2(gu.x * gs.y - gu.y * gs.x, dot(gu, gs))) + 7.0 * gn.x), gw = 2.4 + 7.0 * max(gn.y + 0.12, 0.0);
+			s -= K.SunGap * (1.0 - smoothstep(0.10, 0.20, SunDir.z)) * smoothstep(17000.0, 30000.0, distM) * (1.0 - smoothstep(0.55 * gw, 1.6 * gw, ga)) * (330.0 + 0.25 * T); if (s <= 0.0) return O;
+		}
 		float sunS = K.SunSoft > 0.0 && !bShadow && (id == 1 || id == 2) ? K.SunSoft * (1.0 - smoothstep(0.08, 0.20, SunDir.z)) * smoothstep(10000.0, 20000.0, distM) : 0.0, sunA = 0.0;
 		if (id == 1 && AzrAFar * K.SunSoft > 0.0 && SunDir.z < 0.20)
 		{
@@ -1298,6 +1308,7 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 		float farSh = bShadow && farK > 0.0 ? smoothstep(0.20, 0.34, SunDir.z) * (1.0 - smoothstep(K.ABaseM - 500.0, K.ABaseM + 300.0, CamCm.z * 0.01)) : 0.0;      //li41
 		float d0 = saturate(s / (lerp(lerp(10.0, 105.0 + 20.0 * dvK, smoothstep(0.30, 0.75, n.r)) * sc * (1.0 - 0.5 * crisp) * (1.0 - 0.50 * dtK) * (1.0 - 0.65 * nearK - 0.5 * midK) * (id == 1 ? 1.0 + 1.6 * AzrKit_Sheet(K) : 1.0), tnW, tn) * (calm ? 2.2 : 1.0) * (cu && K.UTuft > 0.0 ? lerp(1.0, 0.55, cr) : 1.0) + (1.0 - cr) * 110.0 * lerp(1.0, 0.7, loK) + (cu ? 90.0 * AzrKit_JoinK(K, m.z) : 0.0) + distM * (0.0012 + 0.0030 * farK * (1.0 - 0.5 * farK * farSh))));      //wd
 		if (id == 1 && !bShadow) d0 = lerp(d0, saturate(s / (90.0 + min(distM, 40000.0) * 0.004)), 0.5 * AzrKit_B10(K) * (1.0 - tn));      //b10 雲邊慢慢變薄，兩片雲疊在一起才不是一道硬摺線【提案】
+		if ((id == 1 || id == 2) && !bShadow && AzrKit_B21(K) > 0.0) d0 = lerp(d0, saturate(s / (260.0 + min(distM, 40000.0) * 0.006)) * lerp(0.55, 1.0, smoothstep(0.30, 0.62, n.b)), (id == 1 ? 0.85 : 0.4) * lerp(0.35, 1.0, smoothstep(120.0, 480.0, T)) * AzrKit_B21(K));      //b21 雲腹是慢慢變濃的霧，不是一層繃緊的皮：一道道褶子才會融進去【提案】
 		if (K.BLong > 0.0 && id == 1) d0 = lerp(d0, saturate(s / (190.0 + min(distM, 40000.0) * 0.006)), 0.85 * K.BLong);      // 上層雲洞的邊平順變薄，不碎成一顆顆【提案】
 		if (avS > 0.0 && !bShadow) d0 = lerp(d0, saturate(s / (170.0 + min(distM, 40000.0) * 0.004)), 0.8 * avS);      // 平順的地方，雲邊一、兩百公尺慢慢變薄
 		if (K.Moon > 0.0 && id != 3 && !cu && !bShadow) d0 = lerp(d0, saturate(s / (lerp(80.0, 340.0, smoothstep(0.3, 0.7, n.g)) + min(distM, 40000.0) * 0.006)), 0.7 * saturate(K.Moon / 3.0));      // 月夜：雲洞邊緣慢慢變薄、有寬有窄，月光從薄處透出來，不是剪出來的硬邊【提案】
@@ -1335,6 +1346,7 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 	float3 skyE = AzrCloud_SkyERow(P, m.z) * (1.0 + K.Twi * (1.0 - smoothstep(-0.05, 0.02, SunDir.z))); float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722));
 	float over = T * (1.0 - h), low = 1.0 - smoothstep(0.08, 0.30, SunDir.z);
 	float open = lerp(0.42, 1.0, exp(-over / 320.0)) * lerp(1.22, 0.70, smoothstep(0.25, 0.75, gap)) * lerp(1.0, lerp(1.25, 0.72, smoothstep(0.3, 0.7, gap)), low);      // 雲腹有柔和的厚薄變化
+	if ((id == 1 || id == 2) && AzrKit_B21(K) > 0.0) open = lerp(open, lerp(0.42, 1.0, exp(-over / 320.0)) * lerp(1.12, 0.86, smoothstep(0.25, 0.75, gap)), (id == 1 ? 0.8 : 0.4) * AzrKit_B21(K) * low);      //b21 明暗跟著每個小坑走，看起來就是皺布；只留很淡的一層【提案】
 	open *= bellyK;      // 雲底：垂得深的暗、淺的亮
 	float f = 0.5 + 0.5 * dot(normalize(RelCm.xy + 1e-3), normalize(SunDir.xy + 1e-5));
 	float3 cool = lerp(float3(0.80, 1.00, 1.32), lerp(float3(0.62, 0.66, 1.35), float3(0.46, 1.02, 0.98), K.Teal), low), warm = float3(3.2, 1.25, 0.80);
