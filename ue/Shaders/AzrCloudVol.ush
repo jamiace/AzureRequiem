@@ -67,7 +67,8 @@ float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 	float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
 	return AZRV_EXT * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(0.45, 1.0, smoothstep(900.0, 1700.0, z)) * (smoothstep(-0.35 * w, w, s) * lerp(0.35, 0.985, smoothstep(0.0, lerp(50.0, 40.0, hard), s)) + 0.015 * smoothstep(-40.0, 0.0, s));
 }
-// 比貼圖細的凹縫收得到幾成光（鼓起的多一點）。陽光和天光要一起乘：只扣天光，凹縫會剩下偏暖的陽光，變成褐色裂紋；正午雲頂也看不到暗縫【提案】
+// 比貼圖細的凹縫收得到幾成光（鼓起的多一點）。陽光和天光要一起乘：只扣天光，凹縫會剩下偏暖的陽光，變成褐色裂紋；正午雲頂也看不到暗縫。
+// 幅度是畫面取捨，比光子追蹤的答案深（正午最鼓比最凹：陽光約 1.06～1.08、天光約 1.00），不要再加深；真正的深縫要靠雲形有更深的溝【提案】
 float AzrVol_Crease(float pit) { return lerp(1.20, 0.52, smoothstep(-66.0, 66.0, pit)); }
 // 看得到多少天、多少海。大範圍的遮蔽事先算好；比它細的凹縫看糊掉的雲面：糊掉後這一點埋在裡面多深，就少看到多少天
 float2 AzrVol_Vis(float3 m, float pit, AZRV_ARGS)
