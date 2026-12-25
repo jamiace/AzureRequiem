@@ -34,7 +34,7 @@ namespace
 		NFoam(TEXT("OceanFoam")), NGrid(TEXT("OceanGrid")), NFine(TEXT("OceanGridFineKm")), NCoarse(TEXT("OceanGridCoarseKm")),
 		NGridBright(TEXT("OceanGridBrightness")), NTimeScale(TEXT("OceanTimeScale")), NTimeSec(TEXT("OceanTimeSec")),
 		NDisplace(TEXT("OceanDisplaceRangeM")), NPackWave(TEXT("OceanPackWave")), NPackShape(TEXT("OceanPackShape")),
-		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm"));
+		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm")), NFarBendCam(TEXT("FarBendCamCm"));
 }
 
 AAzrOceanActor::AAzrOceanActor()
@@ -248,6 +248,12 @@ void AAzrOceanActor::PushParams(float DeltaSeconds)
 	SetVector(NSnapDelta, FLinearColor(float(SnapDeltaCm.X), float(SnapDeltaCm.Y), 0.f, 0.f));
 	// 網格原點：鏡頭所在、邊長＝兩種間距公倍數的格子角（公分）。材質用 世界座標 − 原點（LWC 相減，精度夠）
 	const double Q = azr::ground::GridQuantumCm(FineKm, CoarseKm);
+	// 遠處下彎用的鏡頭（島、樹、船、飛機的材質都讀；ue/docs/far-bend.md）：畫影子那幾趟也要用玩家的鏡頭，影子才跟本體對得上
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		const FVector C = Cam->GetCameraLocation();
+		SetVector(NFarBendCam, FLinearColor(float(C.X), float(C.Y), float(C.Z), 1.f));
+	}
 	const FVector L = GetActorLocation();
 	SetVector(NGridOrigin, FLinearColor(float(azr::ground::GridOrigin(L.X, Q)), float(azr::ground::GridOrigin(L.Y, Q)), 0.f, 0.f));
 }

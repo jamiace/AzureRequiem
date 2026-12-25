@@ -1,0 +1,28 @@
+{
+  "_說明": "遠處下彎的名單（tools/ue/far_bend_check.py、ue/Scripts/azr_far_bend.py 的 audit 都讀這份）。新材質一定要放進其中一格：bend＝已接上（寫哪個檔的哪個函式建的）、sea＝海面自己算、exempt＝不用接（寫原因）。沒登記會被檢查擋下來。",
+  "bend": {
+    "M_AzrIslandReal": "build_island_real.py:terrain",
+    "M_AzrGrove": "build_island_real.py:grove",
+    "M_AzrIslandTerrain": "build_ground_content.py:build_terrain"
+  },
+  "sea": {
+    "M_AzrOcean": "AzrOcean.ush:AzrOcean_WPO",
+    "M_AzrOceanV2": "AzrOceanV2.ush:AzrOceanV2_WPO"
+  },
+  "exempt": {
+    "M_AzrCloud": "體積雲：在雲自己的著色器裡彎（AzrSkyKit.ush 的 AzrKit_Bend）",
+    "M_AzrCloudDiag": "體積雲除錯用",
+    "M_AzrCloudKit": "體積雲，同 M_AzrCloud",
+    "M_AzrCloudKitDeck": "體積雲，同 M_AzrCloud",
+    "M_AzrCloudKitSea": "體積雲，同 M_AzrCloud",
+    "M_AzrCloudReal": "體積雲，同 M_AzrCloud",
+    "M_AzrSvtCloud": "體積雲試驗，沒有用在遊戲裡",
+    "M_AzrFarPano": "天空球上的遠景雲圖，自己照同一個半徑彎",
+    "M_AzrMoonCloudShadow": "月光的雲影，不是物體",
+    "M_AzrNightSky": "夜空球，無限遠",
+    "M_AzrRainLens": "鏡頭上的雨滴，畫面後製",
+    "M_AzrSunVis": "4×4 小圖，不畫在世界裡",
+    "M_AzrWebHaze": "畫面後製",
+    "M_AzrWebTonemap": "畫面後製"
+  }
+}

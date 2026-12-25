@@ -4,6 +4,7 @@
 //         隔一個格子大小的浪不相關（不重複）、順風方向的斜率比較大、粗糙度隨距離變大且有上下限、
 //         岸邊：100 m 內碧綠、往外漸漸深藍、淺水沒有長浪、碎浪只在岸邊、白浪跟著浪峰、遠處白浪＝平均覆蓋率
 #include "ocean_v2_shim.h"
+#include "AzrFarBend_cpu.h"
 #include "AzrOcean_cpu.h"
 #include "AzrOceanV2_cpu.h"
 #include <cstdio>

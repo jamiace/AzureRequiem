@@ -19,6 +19,7 @@
 //   語法限制（tools/ue/ground_run.sh 會把這個檔當 C++ 編譯測試）：只用 .x/.y/.z/.w/.xy/.rgb/.a 取分量、輸出參數只用「out float」、不用 inout、不用 [unroll] 之類的屬性。
 //   數值全部【提案】，未在 UE 實測。
 #pragma once
+#include "/Project/AzrWeather/AzrFarBend.ush"
 
 // ---- 三層浪的常數（tools/ue/ocean_v2_bake.py --check-ush 比對；AzrGroundCore.cpp 有同一份，ground_test 比對）
 static const float AZR_V2_L[3] = {2399.0, 199.3, 16.73};          // 一格幾公尺
@@ -1039,7 +1040,7 @@ float3 AzrOceanV2_WPO(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState
 	// 40 km 以外順著地球彎下去：平的海面一直鋪到天邊，日落後那一條看出去是大氣外面，變成海平線的黑線
 	// 彎的量＝d²/2R，和天空用的地球同一個半徑：少彎一點，高空的海面邊緣就會和天空錯開、多出一條淡色帶
 	float far = length(CamRelCm.xy) * 0.01;
-	if (edge <= 0.0) return float3(0, 0, -100.0 * min(far * far / 12720000.0 * smoothstep(40000.0, 100000.0, far), 2000000.0));
+	if (edge <= 0.0) return float3(0, 0, -100.0 * AzrFarBend_DropM(far));      // 島、樹、船、飛機也用同一條（AzrFarBend.ush）
 	AzrV2Warp K = AzrV2_WarpP(P);
 	AzrV2Shore S = AzrV2_Shore(ST, SS, PosCm.xy, Box);
 	float foot = max(Mi.z, 0.5);
