@@ -61,11 +61,11 @@ float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP
 // 消光（1/m）。雲邊寬度至少一個像素，遠處小雲變淡而不是整顆不見
 // 濃度由雲底往上變濃（上升的空氣一路凝出水），所以雲底軟、雲頂利
 // 雲面外 40 m 有很淡的水氣，所以飛進飛出雲是霧慢慢濃、慢慢散，不是兩三格就沒了【提案】
-// 裡面多快變濃看這裡是鼓面還是凹處：濃雲往外鼓的面一出頭就濃，小鼓包和捲邊才看得清楚；凹縫（pit 正）和薄層（den 小）50 m 才到最濃，邊是軟的【提案】
+// 裡面多快變濃看這裡是鼓面還是凹處：濃雲往外鼓的面 40 m 就到最濃而且更濃，小鼓包和捲邊才看得清楚；起點都是 .35，飛出雲時才不會一格就散；凹縫（pit 正）和薄層（den 小）50 m 才到最濃，邊是軟的【提案】
 float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 {
 	float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
-	return AZRV_EXT * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(0.45, 1.0, smoothstep(900.0, 1700.0, z)) * (smoothstep(-0.35 * w, w, s) * lerp(lerp(0.35, 0.5, hard), 0.985, smoothstep(0.0, lerp(50.0, 40.0, hard), s)) + 0.015 * smoothstep(-40.0, 0.0, s));
+	return AZRV_EXT * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(0.45, 1.0, smoothstep(900.0, 1700.0, z)) * (smoothstep(-0.35 * w, w, s) * lerp(0.35, 0.985, smoothstep(0.0, lerp(50.0, 40.0, hard), s)) + 0.015 * smoothstep(-40.0, 0.0, s));
 }
 // 看得到多少天、多少海。大範圍的遮蔽事先算好；比它細的凹縫看糊掉的雲面：糊掉後這一點埋在裡面多深，就少看到多少天
 float2 AzrVol_Vis(float3 m, float pit, AZRV_ARGS)
