@@ -1,0 +1,339 @@
+// =====================================================================================================
+// AzrMobile.ush：手機版的天空、雲、海、島（2026-12-25）。只給 ue/Source/AzrMobile 用，電腦版不會 include 這個檔。
+//   為什麼另外寫：UE 的手機渲染器不支援體積雲（官方功能表），也沒有 Lumen、Nanite、虛擬陰影。這裡全部畫在不受光的材質裡：
+//     M_AzrMobileSky  ＝鏡頭外面一顆大球，一次算出天空、日月星、雲、海；M_AzrMobileIsland ＝島的網格，自己打光、自己疊上前面的雲和空氣。
+//   單位：公尺，X 北、Y 東、Z 上。海面和雲層跟著地球彎（z ＋ 距離²／2R），海平線才會在對的高度、雲才會一路壓到海平線。
+//   每格不變的東西（太陽顏色、天光、曝光、天氣）在 AzrMobileSky.cpp 算好，打包成 P0～P11 傳進來；排法見 AzrM_Unpack，兩邊要一起改。
+//   預覽：tools/ue/mobile/preview.py（Slang 在 CPU 上直接跑這個檔）。數值全部【提案】。
+// =====================================================================================================
+#pragma once
+
+#define AZRM_R 6360000.0
+static const float3 AZRM_RAY = float3(5.8e-6, 13.5e-6, 33.1e-6);
+static const float3 AZRM_OZ = float3(0.65e-6, 1.881e-6, 0.085e-6);
+
+struct AzrM
+{
+	float3 Sun, SunCol, AmbTop, AmbLow, Moon;
+	float ACov, ABase, AThick, ARag, UCov, UBase, UThick, USea;
+	float2 Wind; float Time, Cirrus;
+	float Gray, Haze, Night, Rain;
+	float Exposure, Steps, Fog, Sat;
+	float MsK, Sigma, Mie, Glow, Frame, After, PixRad, OutScale;
+	float4 ShoreBox;      // 島的岸邊距離場：左下 X、Y、邊長（公尺）、有沒有
+};
+AzrM AzrM_Unpack(float4 P0, float4 P1, float4 P2, float4 P3, float4 P4, float4 P5, float4 P6, float4 P7, float4 P8, float4 P9, float4 P10, float4 P11)
+{
+	AzrM K;
+	K.Sun = P0.xyz; K.MsK = P0.w; K.SunCol = P1.xyz; K.Sigma = P1.w; K.AmbTop = P2.xyz; K.Mie = P2.w; K.AmbLow = P3.xyz; K.Glow = P3.w; K.Moon = P4.xyz; K.Sat = P4.w;
+	K.ACov = P5.x; K.ABase = P5.y; K.AThick = P5.z; K.ARag = P5.w; K.UCov = P6.x; K.UBase = P6.y; K.UThick = P6.z; K.USea = P6.w;
+	K.Wind = P7.xy; K.Time = P7.z; K.Cirrus = P7.w; K.Gray = P8.x; K.Haze = P8.y; K.Night = P8.z; K.Rain = P8.w;
+	K.Exposure = P9.x; K.Steps = P9.y; K.Fog = P9.z; K.ShoreBox = P10; K.Frame = P11.x; K.After = P11.y; K.PixRad = P11.z; K.OutScale = P11.w;
+	return K;
+}
+
+// ---- 空氣
+float AzrM_Bend(float d) { return d * d / (2.0 * AZRM_R); }
+/** 從高度 h（公尺）往仰角正弦 mu 看出去，尺度高度 H 的空氣有多厚（垂直一柱＝1）。Schüler 的 Chapman 近似 */
+float AzrM_Chap(float h, float H, float mu)
+{
+	float X = AZRM_R / H, y = max(h, 0.0) / H, c = sqrt(X + y);
+	if (mu >= 0.0) return c / (c * mu + 1.0) * exp(-y);
+	float x0 = sqrt(max(1.0 - mu * mu, 0.0)) * (X + y);
+	return min(2.0 * sqrt(x0) * exp(min(X - x0, 40.0)) - c / (1.0 - c * mu) * exp(-y), 1e4);
+}
+float3 AzrM_SunT(float h, float mu, float mie)
+{
+	return exp(-(AZRM_RAY * 8000.0 * AzrM_Chap(h, 8000.0, mu) + mie * 1200.0 * AzrM_Chap(h, 1200.0, mu) + AZRM_OZ * 20000.0 * min(AzrM_Chap(h, 20000.0, mu), 30.0)));
+}
+/** 給雲、海、島用的陽光顏色：太陽貼著海平線時留一點底，不然只剩純紅 */
+float3 AzrM_SunTs(float h, float mu, float mie) { float3 t = AzrM_SunT(h, mu, mie); float y = dot(t, float3(0.3, 0.55, 0.15)); return lerp(t, y * float3(1.45, 0.90, 0.42), 0.22 * (1.0 - smoothstep(0.08, 0.30, mu))); }
+float AzrM_HG(float g, float c) { return (1.0 - g * g) / (12.566 * pow(max(1.0 + g * g - 2.0 * g * c, 1e-3), 1.5)); }
+/** 沿視線的空氣：rgb＝空氣自己的亮度；Tr＝遠處的東西剩幾成。tmax＝看到多遠（公尺） */
+float3 AzrM_Air(AzrM K, float h0, float3 dir, float tmax, int n, out float3 Tr)
+{
+	float mu = dot(dir, K.Sun), bend = (1.0 - dir.z * dir.z) / (2.0 * AZRM_R), mie = K.Mie * (1.0 + 3.0 * K.Haze);
+	float pr = 0.0597 * (1.0 + mu * mu), pm = lerp(AzrM_HG(0.76, mu), 0.0796, 0.25 + 0.6 * K.Gray);
+	float3 L = float3(0.0, 0.0, 0.0), od = float3(0.0, 0.0, 0.0); float tp = 0.0;
+	for (int i = 0; i < n; i++)
+	{
+		float f = (float(i) + 1.0) / float(n), t = tmax * f * f, tm = 0.5 * (t + tp), ds = t - tp; tp = t;
+		float h = max(h0 + tm * dir.z + tm * tm * bend, 0.0);
+		float dr = exp(-h / 8000.0), dm = exp(-h / 1200.0), muS = K.Sun.z + tm * dot(dir.xy, K.Sun.xy) / AZRM_R;
+		float3 ext = (AZRM_RAY * dr + mie * 1.1 * dm + AZRM_OZ * max(0.0, 1.0 - abs(h - 25000.0) / 15000.0)) * ds;
+		float3 S = AzrM_SunT(h, muS, mie);
+		float3 src = (AZRM_RAY * dr * pr + mie * dm * pm) * S * (1.0 - 0.95 * K.Gray) * K.SunCol + (AZRM_RAY * dr + mie * dm) * K.AmbTop * K.MsK * lerp(1.0, 0.8, saturate(dir.z * 1.5));
+		L += src * exp(-(od + 0.5 * ext)) * ds; od += ext;
+	}
+	Tr = exp(-od);
+	return L;
+}
+
+// ---- 雲。分布圖 AzrMMap：R 連片的層積雲、G 雲海的高低、B 一朵朵的積雲、A 高空卷雲（tools/ue/mobile/make_assets.py 從已有的分布圖縮出來）
+float2 AzrM_Rot(float2 p, float km, float s, float c, float2 off) { p -= off * 1000.0; return float2(p.y * s + p.x * c, p.y * c - p.x * s) / (km * 1000.0) + 0.5; }
+float AzrM_Lod(float d) { return clamp(log2(max(d, 1.0) / 26000.0) + 1.0, 0.0, 5.0); }
+/** x＝離雲的表面多深（公尺，正＝雲裡面）、y＝在雲裡的高低 0～1 */
+float2 AzrM_Shape(AzrM K, Texture2D Map, SamplerState S, float2 p, float z, float lod)
+{
+	float2 r = float2(-1000.0, 0.5); p -= K.Wind;
+	if (K.ACov > 0.001 && z > K.ABase - 0.66 * K.AThick - 200.0 && z < K.ABase + K.AThick * 0.95 + 200.0)
+	{
+		// 和電腦版同一套形狀（AzrKit_Cover、AzrKit_Slab）：厚的地方往下垂、雲底高低隨大塊起伏
+		float4 m = Map.SampleLevel(S, AzrM_Rot(p, 58.0, -0.9070, 0.4210, float2(14.0, 30.0)), lod);
+		float x = saturate((m.r - 1.0 + K.ACov) / max(0.75, 0.25 + K.ACov)), rl = saturate(m.g * 1.7 + 0.16), T = K.AThick * pow(max(x, 1e-4), lerp(0.45, 0.95, smoothstep(0.25, 0.75, rl)));
+		float zb = K.ABase + (rl - 0.5) * 0.45 * K.AThick - 0.38 * T;
+		r = float2(x > 0.0 ? min(zb + T - z, (z - zb) * 1.3) : min(max((m.r - 1.0 + K.ACov) * 3000.0, -400.0), -abs(z - zb)), saturate((z - zb) / max(T, 1.0)));
+	}
+	if (K.UCov > 0.001 && z > K.UBase - 200.0 && z < K.UBase + K.UThick * 1.3 + 100.0)
+	{
+		float a = Map.SampleLevel(S, AzrM_Rot(p, lerp(22.0, 64.0, K.USea), 0.342, 0.940, float2(3.0, -7.0)), lod + 0.6).b, g = Map.SampleLevel(S, AzrM_Rot(p, 64.0, 0.342, 0.940, float2(3.0, -7.0)), lod).g;
+		float t = lerp(a, g * 0.8 + 0.12, K.USea) - (1.0 - K.UCov) * 0.45, T = K.UThick * pow(max(t, 1e-4), 0.8);
+		float d = t > 0.0 ? min(K.UBase + T - z, (z - K.UBase) * 1.2) : min(max(t * 3000.0, -400.0), -abs(z - K.UBase));
+		if (d > r.x) r = float2(d, saturate((z - K.UBase) / max(T, 1.0)));
+	}
+	return r;
+}
+float AzrM_Dens(AzrM K, Texture2D Map, Texture3D Noise, SamplerState S, float3 p, float lod, float far, float soft, out float hf)
+{
+	float2 s = AzrM_Shape(K, Map, S, p.xy, p.z, lod); hf = s.y;
+	if (s.x < -260.0 * K.ARag) return 0.0;
+	float3 q = float3(p.xy - K.Wind * 1.06, p.z - K.Time * 0.6);
+	float4 a = Noise.SampleLevel(S, q / 2300.0, max(lod - 1.0, 0.0));
+	float n = a.r * 0.62 + a.g * 0.38; 
+	if (far < 9000.0) n = lerp(n, n * 0.72 + 0.28 * Noise.SampleLevel(S, q / 430.0, 0.0).g, saturate((9000.0 - far) / 5000.0));
+	float d = s.x + (n - 0.52) * K.ARag * lerp(420.0, 620.0, hf);
+	return saturate(d / max(lerp(70.0, 130.0, hf), min(soft, 260.0))) * K.Sigma;
+}
+/** 太陽照得到多少：往太陽走兩步，只看分布圖 */
+float AzrM_Shade(AzrM K, Texture2D Map, SamplerState S, float3 p, float d0, float lod)
+{
+	float3 L = K.Sun.z > -0.06 ? normalize(float3(K.Sun.xy, max(K.Sun.z, 0.05))) : float3(K.Moon.xy, max(K.Moon.z, 0.2));
+	float od = 0.0;
+	od += saturate(AzrM_Shape(K, Map, S, p.xy + L.xy * 130.0, p.z + L.z * 130.0, lod + 0.5).x / 110.0) * 190.0;
+	od += saturate(AzrM_Shape(K, Map, S, p.xy + L.xy * 420.0, p.z + L.z * 420.0, lod + 1.2).x / 160.0) * 520.0;
+	return od * K.Sigma;
+}
+/** 視線和高度 z 的彎曲層相交的距離；near＝近的那個交點，沒有回傳 −1 */
+float AzrM_Hit(float h, float dz, float z, bool nearHit)
+{
+	float a = (1.0 - dz * dz) / (2.0 * AZRM_R), c = h - z;
+	if (a < 1e-12) { float t = -c / dz; return t > 0.0 ? t : -1.0; }
+	float D = dz * dz - 4.0 * a * c; if (D < 0.0) return -1.0;
+	float q = -0.5 * (dz + (dz >= 0.0 ? 1.0 : -1.0) * sqrt(D)), t0 = q / a, t1 = abs(q) > 1e-9 ? c / q : 0.0;
+	float lo = min(t0, t1), hi = max(t0, t1);
+	if (nearHit) return lo > 0.0 ? lo : hi > 0.0 ? hi : -1.0;
+	return hi > 0.0 ? hi : -1.0;
+}
+/** 雲：rgb＝雲的光（已含前面的空氣）、a＝後面剩幾成。tmax＝後面東西的距離 */
+float4 AzrM_Clouds(AzrM K, Texture2D Map, Texture3D Noise, SamplerState S, float3 cam, float3 dir, float tmax, float jitter, float steps)
+{
+	float lo = 1e9, hi = -1e9;
+	if (K.ACov > 0.001) { lo = K.ABase - 0.6 * K.AThick - 150.0; hi = K.ABase + K.AThick * 0.85 + 200.0; }
+	if (K.UCov > 0.001) { lo = min(lo, K.UBase - 120.0); hi = max(hi, K.UBase + K.UThick * lerp(0.62, 0.60, K.USea) + 160.0); }
+	float4 R = float4(0.0, 0.0, 0.0, 1.0);
+	float mu = dot(dir, K.Sun); 
+	float phase = lerp(AzrM_HG(0.80, mu) * 0.5 + AzrM_HG(-0.15, mu) * 0.5, 0.0796, 0.35 + 0.6 * K.Gray) * 12.566;
+	float a, b;
+	if (cam.z < lo) { a = AzrM_Hit(cam.z, dir.z, lo, false); b = AzrM_Hit(cam.z, dir.z, hi, false); if (dir.z < -0.02) a = -1.0; }
+	else if (cam.z > hi) { a = AzrM_Hit(cam.z, dir.z, hi, true); b = AzrM_Hit(cam.z, dir.z, lo, true); if (dir.z > 0.0) a = -1.0; if (b < 0.0) b = 9.0e5; if (b < a) b = a + 60000.0; }
+	else { a = 0.0; b = dir.z > 0.0 ? AzrM_Hit(cam.z, dir.z, hi, false) : AzrM_Hit(cam.z, dir.z, lo, true); if (b < 0.0) b = AzrM_Hit(cam.z, dir.z, hi, false); }
+	b = min(min(b, tmax), 3.2e5);
+	if (a < 0.0 || b <= a || hi < lo) return R;
+	b = min(b, a + 42000.0 + a);
+	int n = int(steps); float T = 1.0, dist = 0.0, w = 0.0; float3 C = float3(0.0, 0.0, 0.0);
+	// 近處步子小、遠處步子大：從 a 到 b 照比例放大
+	float k0 = a + 1500.0, ratio = (b + 1500.0) / k0, tp = a, bend = (1.0 - dir.z * dir.z) / (2.0 * AZRM_R);
+	for (int i = 0; i < n; i++)
+	{
+		float te = k0 * pow(ratio, (float(i) + 1.0) / float(n)) - 1500.0, ds = te - tp, t = tp + ds * jitter; tp = te;
+		float3 p = cam + dir * t; p.z += t * t * bend;
+		float lod = AzrM_Lod(max(t, ds * 7.0)), hf, dens = AzrM_Dens(K, Map, Noise, S, p, lod, max(t, ds * 5.0), ds * 0.45, hf);
+		if (dens <= 0.0) continue;
+		float od = dens * min(ds, 900.0), sh = AzrM_Shade(K, Map, S, p, 0.0, lod), al = 1.0 - exp(-od);
+		// 直射光一層層散進去（三階近似）＋天光：雲頂看得到整片天、雲底只看得到海
+		float lit = 0.85 * exp(-sh) * phase + 0.34 * exp(-sh * 0.25) * lerp(1.0, phase, 0.35) + 0.07 * exp(-sh * 0.06);
+		float3 s = K.SunCol * AzrM_SunTs(p.z, K.Sun.z, K.Mie) * lit * (1.0 - 0.93 * K.Gray) * 0.30 * smoothstep(-0.075, 0.0, K.Sun.z + 0.02)
+			+ lerp(K.AmbLow, K.AmbTop, 0.25 + 0.75 * hf * hf) * (0.62 + 0.38 * exp(-sh * 0.3)) + float3(0.55, 0.68, 1.0) * K.Night * 0.030 * lit * max(K.Moon.z, 0.0) * (1.0 - 0.9 * K.Gray);
+		C += s * T * al; dist += t * T * al; w += T * al; T *= 1.0 - al;
+		if (T < 0.02) { T = 0.0; break; }
+	}
+	if (w > 0.001)
+	{
+		float3 tr, air = AzrM_Air(K, cam.z, dir, dist / w, 4, tr);
+		C = C * tr + air * w;
+	}
+	return float4(C, T);
+}
+/** 高空卷雲：一片薄的，只查一次圖 */
+float4 AzrM_Cirrus(AzrM K, Texture2D Map, SamplerState S, float3 cam, float3 dir, float tmax)
+{
+	float t = AzrM_Hit(cam.z, dir.z, 11600.0, cam.z > 11600.0);
+	if (K.Cirrus <= 0.001 || t < 0.0 || t > min(tmax, 4.0e5) || (cam.z > 11600.0 && dir.z > 0.0)) return float4(0.0, 0.0, 0.0, 1.0);
+	float2 p = cam.xy + dir.xy * t - K.Wind * 1.8;
+	float a = Map.SampleLevel(S, AzrM_Rot(p, 96.0, 0.9903, 0.1392, float2(30.0, -22.0)), clamp(log2(t / 60000.0), 0.0, 4.0)).a;
+	a = saturate(a * K.Cirrus / max(abs(dir.z) * 2.2, 0.55)) * 0.85 * smoothstep(4.0e5, 1.6e5, t) * smoothstep(0.0, 700.0, abs(cam.z - 11600.0));
+	float mu = dot(dir, K.Sun); float3 tr, air = AzrM_Air(K, cam.z, dir, t, 4, tr);
+	float3 s = K.SunCol * AzrM_SunTs(11600.0, K.Sun.z + 0.02, K.Mie) * (0.17 + 0.5 * AzrM_HG(0.75, mu)) * (1.0 - 0.8 * K.Gray) + K.AmbTop * 0.7;
+	return float4((s * tr + air) * a, 1.0 - a);
+}
+
+// ---- 夜空
+float2 AzrM_Hash(float2 x) { float3 h = frac(float3(x.xyx) * float3(0.1031, 0.1030, 0.0973)); h += dot(h, h.yzx + 33.33); return frac((h.xx + h.yz) * h.zy); }
+float AzrM_Star(float2 uv, float grid, float px)
+{
+	float2 c = uv * grid, i = floor(c), h = AzrM_Hash(i); if (h.x < 0.93) return 0.0;
+	float2 p = c - i - (0.25 + 0.5 * AzrM_Hash(i + 13.0)); float r = max(0.035, px * grid);
+	return smoothstep(r, 0.0, length(p)) * lerp(0.15, 1.0, h.y * h.y * h.y) * min(1.0, 0.004 / max(r * r, 1e-6));
+}
+float3 AzrM_NightSky(AzrM K, float3 d, float px)
+{
+	float3 c = lerp(float3(0.0062, 0.0092, 0.0170), float3(0.0026, 0.0044, 0.0110), saturate(d.z * 1.4));
+	float spin = K.Time * 7.27e-5, s = sin(spin), co = cos(spin); float3 q = float3(d.x * co - d.y * s, d.x * s + d.y * co, d.z);
+	float3 a = abs(q); float2 uv = a.z > a.x && a.z > a.y ? q.xy / a.z : a.x > a.y ? q.yz / a.x + 3.0 : q.xz / a.y + 7.0;
+	float st = (AzrM_Star(uv, 60.0, px) + 0.7 * AzrM_Star(uv + 0.37, 130.0, px)) * smoothstep(0.0, 0.25, d.z);
+	c += st * float3(0.22, 0.25, 0.30);
+	float m = dot(d, K.Moon); c += float3(0.60, 0.70, 0.90) * (smoothstep(0.99992, 0.999945, m) * 0.9 + 0.020 * exp((m - 1.0) * 1400.0) + 0.0070 * exp((m - 1.0) * 60.0)) * step(0.0, K.Moon.z);
+	return c * K.Night;
+}
+/** 沒有雲的天空＋太陽 */
+float3 AzrM_Sky(AzrM K, float h, float3 dir, float px, int n, bool disk)
+{
+	float3 tr, L = AzrM_Air(K, h, dir, dir.z > 0.0 ? min(1.1e5 / max(dir.z, 0.09), 9.0e5) : 7.0e5, n, tr);
+	float mu = dot(dir, K.Sun);
+	if (disk) L += K.SunCol * tr * (smoothstep(0.99989, 0.99994, mu) * 60.0 + K.Glow * exp((mu - 1.0) * 900.0)) * (1.0 - K.Gray);
+	L += AzrM_NightSky(K, dir, px) * tr;
+	if (K.After > 0.0)      // 日出前、日落後貼著海平線的餘暉（形狀同電腦版 AzrNight_Afterglow）
+	{
+		float c = 0.5 + 0.5 * dot(normalize(dir.xy + 1e-5), normalize(K.Sun.xy)), w = c * c * c, e = max(dir.z, 0.0), lo = exp(-e / 0.05), hi = exp(-e / 0.17);
+		L += (float3(1.0, 0.36, 0.09) * 0.42 * w * w * lo + float3(0.80, 0.34, 0.28) * 0.20 * w * hi + float3(0.28, 0.18, 0.28) * 0.10 * hi) * K.After * (1.0 - K.Gray);
+	}
+	return lerp(L, (K.AmbTop * 0.8 + K.AmbLow * 0.2) * lerp(0.85, 0.62, saturate(dir.z * 1.5)), 0.92 * K.Gray);
+}
+
+// ---- 海
+float2 AzrM_Wave(Texture3D N, SamplerState S, float2 p, float t, float d)
+{
+	float l = log2(max(d, 1.0) / 420.0);
+	float2 pa = float2(p.x * 0.829 - p.y * 0.559, p.x * 0.559 + p.y * 0.829), pb = float2(p.x * 0.391 + p.y * 0.921, p.y * 0.391 - p.x * 0.921);      // 三層各轉一個角度，看不出一格格重複
+	float3 a = N.SampleLevel(S, float3(pa / 467.0 + float2(t * 0.010, 0.004 * t), t * 0.011), max(l - 1.3, 0.0)).bar - 0.5, b = N.SampleLevel(S, float3(pb / 113.0 - float2(t * 0.023, 0.01 * t), t * 0.027), max(l, 0.0)).bar - 0.5, c = N.SampleLevel(S, float3(p / 23.0 + float2(0.05 * t, -t * 0.041), t * 0.07), max(l + 2.0, 0.0)).bar - 0.5;
+	return a.xy * 0.26 + b.yx * 0.38 + c.xy * 0.34;
+}
+float4 AzrM_Shore(AzrM K, Texture2D Sh, SamplerState S, float2 p)      // x＝離岸多遠（公尺）、y＝水深
+{
+	float2 u = (p - K.ShoreBox.xy) / max(K.ShoreBox.z, 1.0);
+	if (K.ShoreBox.w < 0.5 || min(u.x, u.y) < 0.002 || max(u.x, u.y) > 0.998) return float4(5000.0, 200.0, 0.0, 0.0);
+	return Sh.SampleLevel(S, u, 0.0);
+}
+/** 雲影：那一點往太陽看，雲有多厚 */
+float AzrM_CloudShadow(AzrM K, Texture2D Map, SamplerState S, float3 p, float lod)
+{
+	float z = K.UCov * K.UThick > K.ACov * K.AThick ? K.UBase + 0.18 * K.UThick : K.ABase + 0.35 * K.AThick, k = (z - p.z) / max(K.Sun.z, 0.12);
+	if (k < 0.0) return 1.0;
+	return lerp(1.0, 0.30, saturate(AzrM_Shape(K, Map, S, p.xy + K.Sun.xy * k, z, lod + 1.0).x / 220.0) * smoothstep(0.02, 0.25, K.Sun.z));
+}
+float3 AzrM_Sea(AzrM K, Texture2D Map, Texture3D Noise, Texture2D Shore, SamplerState S, float3 cam, float3 dir, float t, float px)
+{
+	float2 p = cam.xy + dir.xy * t; float grz = max(-dir.z - t / AZRM_R, 0.0015), rough = saturate(t * px / 40.0 / max(grz, 0.02));
+	float2 w = AzrM_Wave(Noise, S, p, K.Time, t * px * 1100.0 / sqrt(max(grz, 0.01))) * (1.0 + 0.8 * K.Rain);
+	float3 n = normalize(float3(-w, 1.0)); float nv = max(dot(n, -dir), 0.02);
+	float slope = 0.10 * (1.0 - 0.0 * rough);      // 看不到的細浪：遠處把反射往上抬
+	float3 r = reflect(dir, n); r.z = abs(r.z) + slope * saturate(1.0 - grz * 4.0) * 0.8; r = normalize(r);
+	float F = 0.02 + 0.98 * pow(1.0 - max(nv, 0.10), 5.0) * 0.62;
+	float3 tr, sky = AzrM_Air(K, 0.0, r, min(1.1e5 / max(r.z, 0.09), 6.0e5), 5, tr);
+	sky = lerp(sky, (K.AmbTop * 0.8 + K.AmbLow * 0.2) * 0.75, 0.92 * K.Gray) + AzrM_NightSky(K, r, 0.02) * 0.5;
+	// 雲的倒影：反射線打到雲層的那一點，查一次圖
+	float zc = K.UCov * K.UThick > K.ACov * K.AThick ? K.UBase + 0.12 * K.UThick : K.ABase + 0.25 * K.AThick, kc = zc / r.z;
+	if (max(K.ACov, K.UCov) > 0.001)
+	{
+		float c = saturate(AzrM_Shape(K, Map, S, p + r.xy * kc, zc, AzrM_Lod(kc) + 2.5).x / 500.0) * 0.6 * exp(-kc / 30000.0);
+		float3 cc = K.SunCol * AzrM_SunTs(zc, K.Sun.z, K.Mie) * 0.16 * (1.0 - 0.93 * K.Gray) * smoothstep(-0.05, 0.02, K.Sun.z) + lerp(K.AmbLow, K.AmbTop, 0.5) * 0.8;
+		sky = lerp(sky, cc, c);
+	}
+	float sh = AzrM_CloudShadow(K, Map, S, float3(p, 0.0), AzrM_Lod(t));
+	float3 sunS = K.SunCol * AzrM_SunTs(0.0, K.Sun.z, K.Mie) * (1.0 - 0.95 * K.Gray), amb = K.AmbTop * 0.9;
+	// 水色：近岸翠綠，離岸約 100 公尺（328 呎）起轉藍、700 公尺（2,297 呎）全藍（導演 12-23 認可的漸層）
+	float4 so = AzrM_Shore(K, Shore, S, p); float g = 1.0 - smoothstep(100.0, 700.0, so.x);
+	float3 body = lerp(float3(0.0015, 0.021, 0.072), float3(0.012, 0.098, 0.074), g * g);
+	float3 c = body * (sunS * max(K.Sun.z, 0.0) * sh * 0.75 + amb * 1.5) + body * sunS * sh * 0.10 * smoothstep(-0.02, 0.1, K.Sun.z);
+	c = lerp(c, sky, F);
+	// 太陽的亮路：把看不到的細浪當成粗糙度
+	float3 L = K.Sun.z > -0.02 ? K.Sun : K.Moon, lc = K.Sun.z > -0.02 ? sunS : float3(0.55, 0.68, 1.0) * 0.030 * K.Night * (1.0 - K.Gray); float3 hv = normalize(L - dir); float a2 = lerp(0.0012, 0.006, rough);
+	float nh = saturate(dot(n, hv)), dd = nh * nh * (a2 - 1.0) + 1.0;
+	c += lc * sh * min(a2 / (3.14159 * dd * dd), 60.0) * (0.02 + 0.98 * pow(1.0 - saturate(dot(hv, L)), 5.0)) * 0.25 * (1.0 - K.Gray) / max(nv, 0.12) * smoothstep(0.0, 0.02, L.z);
+	// 岸邊的白浪：一道道往岸上推
+	float edge = saturate(1.0 - so.x / 34.0), wv = 0.5 + 0.5 * sin(so.x * 0.33 + K.Time * 0.9 + 9.0 * w.x + 3.0 * sin(p.x * 0.021 + p.y * 0.017));
+	float foam = saturate(edge * (0.35 + wv) - 0.25 + 1.6 * abs(w.y)) * edge * step(0.5, K.ShoreBox.w);
+	return lerp(c, 0.72 * (sunS * max(K.Sun.z, 0.03) * sh * 0.32 + amb), foam * 0.85);
+}
+/** 每個像素一個抖動值，每格再換一次（時間抗鋸齒會把它平均掉） */
+float AzrM_Jit(AzrM K, float2 pix) { return frac(52.9829189 * frac(dot(pix + 5.588238 * K.Frame, float2(0.06711056, 0.00583715)))); }
+/** 貼海的霧（越高越淡，尺度 200 公尺）和雨絲。t＝後面東西多遠、dz＝視線往上的程度 */
+float3 AzrM_FogRain(AzrM K, float3 L, float z, float dz, float t, float2 pix, bool fog, bool rain)
+{
+	float3 c = (K.AmbTop * 0.75 + K.AmbLow * 0.25) * 0.85; c = lerp(c, dot(c, float3(0.3, 0.55, 0.15)) * float3(1.22, 1.30, 1.38), 0.75);
+	if (K.Fog > 0.001 && fog)
+	{
+		float s = dz / 200.0, x = clamp(s * t, -30.0, 30.0), od = K.Fog / 650.0 * exp(-max(z, 0.0) / 200.0) * (abs(x) > 1e-3 ? (1.0 - exp(-x)) / s : t);
+		L = lerp(c, L, exp(-min(od, 30.0)));
+	}
+	if (K.Rain > 0.001 && rain)
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			float2 u = pix * K.PixRad / (i == 0 ? float2(0.0026, 0.11) : float2(0.0042, 0.19)); u.x += u.y * 1.6; float r = AzrM_Hash(float2(floor(u.x), float(i) * 7.0)).x;
+			u.y -= K.Time * (3.2 + 1.5 * r) + r * 17.0; float2 h = AzrM_Hash(floor(u) + float(i) * 31.0), f = frac(u);
+			L += c * K.Rain * step(0.72, h.x) * 0.10 * (1.0 - abs(f.x * 2.0 - 1.0)) * smoothstep(0.0, 0.5, f.y) * smoothstep(1.0, 0.8, f.y);
+		}
+	}
+	return L;
+}
+float3 AzrM_Out(AzrM K, float3 L, float2 pix)
+{
+	L = max(L, 0.0) * K.Exposure; float y = dot(L, float3(0.2126, 0.7152, 0.0722));
+	L = max(lerp(float3(y, y, y), L, K.Sat), 0.0);
+	// 三色各壓各的會把橘紅壓成死黃，和「照最亮的那一色一起壓」各一半
+	float m = max(max(L.r, L.g), max(L.b, 1e-5)); float3 a = (L * (2.51 * L + 0.03)) / (L * (2.43 * L + 0.59) + 0.14); L = lerp(L / m * (m * (2.51 * m + 0.03)) / (m * (2.43 * m + 0.59) + 0.14), a, 0.4);
+	return (saturate(L) + (AzrM_Jit(K, pix) - 0.5) / 255.0 * 0.5) * K.OutScale;
+}
+/** 天空球：天空、雲、海一次畫完。回傳要給 Emissive 的值（0～1，線性） */
+float3 AzrM_SkyPixel(AzrM K, Texture2D Map, Texture3D Noise, Texture2D Shore, SamplerState S, float3 cam, float3 dir, float2 pix, float px)
+{
+	float j = AzrM_Jit(K, pix);
+	float ts = AzrM_Hit(cam.z, dir.z, 0.0, true); if (dir.z >= 0.0) ts = -1.0;
+	float3 L; float tmax = 1.0e6;
+	if (ts > 0.0)
+	{
+		tmax = ts; float3 tr, air = AzrM_Air(K, cam.z, dir, ts, 6, tr);
+		L = AzrM_Sea(K, Map, Noise, Shore, S, cam, dir, ts, px) * tr + air;
+	}
+	else L = AzrM_Sky(K, cam.z, dir, px, 9, true);
+	bool above = cam.z > 500.0;      // 飛在霧的上面：霧先畫、雲再蓋上去
+	if (above) L = AzrM_FogRain(K, L, cam.z, dir.z, min(tmax, 60000.0), pix, true, false);
+	float4 ci = AzrM_Cirrus(K, Map, S, cam, dir, tmax), cl = AzrM_Clouds(K, Map, Noise, S, cam, dir, tmax, j, K.Steps);
+	if (cam.z < 11600.0) L = (L * ci.a + ci.rgb) * cl.a + cl.rgb; else L = (L * cl.a + cl.rgb) * ci.a + ci.rgb;
+	L = AzrM_FogRain(K, L, cam.z, dir.z, min(tmax, 60000.0), pix, !above, true);
+	return AzrM_Out(K, L, pix);
+}
+/** 島：view＝視線方向、vcol＝頂點色（線性）、nrm＝法線、wp＝世界位置（還沒往下彎） */
+float3 AzrM_IslandPixel(AzrM K, Texture2D Map, Texture3D Noise, Texture2D Shore, SamplerState S, float3 cam, float3 view, float3 wp, float3 nrm, float3 vcol, float2 pix)
+{
+	// 島的網格一直到海底：水面以下的部分畫海（和天空球同一段程式，接起來看不出邊）
+	if (wp.z < 0.0) return AzrM_SkyPixel(K, Map, Noise, Shore, S, cam, view, pix, K.PixRad);
+	float3 d = wp - cam; float t = length(d); float3 dir = d / max(t, 1.0); float j = AzrM_Jit(K, pix);
+	// 陡坡補綠：雜訊決定哪些地方長草、哪些露石頭（導演 12-25：峭壁不該毫無綠色）。三個方向投影，不會拉長、看不出重複
+	float3 w = abs(nrm); w = w / (w.x + w.y + w.z); float l = max(log2(max(t, 1.0) / 900.0), 0.0);
+	float a = Noise.SampleLevel(S, wp / 610.0, l).r * 0.6 + Noise.SampleLevel(S, wp.yzx / 143.0, l + 1.5).r * 0.4, b = Noise.SampleLevel(S, wp.zxy / 31.0, l + 3.2).g;
+	float steep = 1.0 - smoothstep(0.55, 0.86, nrm.z), low = smoothstep(4.0, 26.0, wp.z) * (1.0 - smoothstep(900.0, 1400.0, wp.z));
+	float3 green = lerp(float3(0.050, 0.085, 0.022), float3(0.095, 0.120, 0.038), b);
+	vcol = lerp(dot(vcol, float3(0.3, 0.55, 0.15)), vcol, 0.62) * float3(0.90, 0.80, 0.74);      // 頂點色在手機上太豔，收一點【提案】
+	// 平緩的地方：一叢叢深色的樹林和淺色的草地
+	float wood = smoothstep(0.42, 0.60, a * 0.55 + b * 0.45) * low * smoothstep(0.02, 0.10, vcol.g - vcol.r * 0.9); vcol = lerp(vcol * 1.18, float3(0.030, 0.062, 0.020), wood * 0.75);
+	float3 alb = lerp(vcol, green, steep * low * 0.85 * smoothstep(0.40, 0.58, a)); alb *= 0.72 + 0.56 * lerp(0.5, a * 0.5 + b * 0.5, 1.0);
+	float3 L = K.Sun.z > -0.03 ? K.Sun : K.Moon; float nl = saturate(dot(nrm, L)), sh = AzrM_CloudShadow(K, Map, S, wp, AzrM_Lod(t));
+	float3 lc = K.Sun.z > -0.03 ? K.SunCol * AzrM_SunTs(wp.z, K.Sun.z, K.Mie) * (1.0 - 0.95 * K.Gray) : float3(0.55, 0.68, 1.0) * 0.030 * K.Night * (1.0 - 0.9 * K.Gray);
+	float3 c = alb * (lc * nl * sh * 0.32 + lerp(K.AmbLow, K.AmbTop, 0.5 + 0.5 * nrm.z) * 0.95);
+	float3 tr, air = AzrM_Air(K, cam.z, dir, t, 5, tr); c = c * tr + air;
+	bool above = cam.z > 500.0; if (above) c = AzrM_FogRain(K, c, cam.z, dir.z, t, pix, true, false);
+	float4 cl = AzrM_Clouds(K, Map, Noise, S, cam, dir, t, j, max(K.Steps * 0.6, 8.0)); c = c * cl.a + cl.rgb;
+	return AzrM_Out(K, AzrM_FogRain(K, c, cam.z, dir.z, t, pix, !above, true), pix);
+}
