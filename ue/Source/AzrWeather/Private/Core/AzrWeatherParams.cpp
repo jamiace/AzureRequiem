@@ -116,7 +116,7 @@ std::vector<Ov> RealOverrides(int type) {
       o.insert(o.end(), {{P::CloudBaseFt, 3500}, {P::CloudLowFt, 3500}, {P::CloudRealVolKm, 60}, {P::CloudRealVolZ, 1.7}, {P::CloudRealVolGrow, 600}, {P::CloudRealVol2, 600}, {P::CloudTopFt, 7500}, {P::CloudTowerFt, 44000}, {P::CloudAltoBaseFt, 30000}, {P::CloudCirrusBaseFt, 44000}, {P::CloudCoverage, 0.8},
           {P::CloudRealMapKm, 60}, {P::CloudRealSlopeKm, 0.32}, {P::CloudRealDeck, 0}, {P::SkyRealMie, 0.015}, {P::SunWeatherScale, 0.3}, {P::SunRealShaftBloom, 0}, {P::CloudRealBaseRelief, 900}, {P::CloudRealCoverK, 1.1}, {P::CloudRealLump, 1}, {P::CloudRealCone, 0.7}, {P::CloudRealTowerH, 0}, {P::CloudRealStratAmt, 0.35}, {P::CloudRealCirAmt, 0.2}, {P::CloudRealGrey, 0.65}, {P::CloudRealAmbient, 1.4}, {P::CloudRealBounce, 1.4}, {P::CloudRealRainExt, 0.0011}, {P::CloudExposure, 0.95}});
       break;
-    case EWeather::Fog: o = {{P::SunCloudShadowStrength, 1}}; break;
+    case EWeather::Fog: o = {{P::SunCloudShadowStrength, 1}, {P::FogFromWebHaze, 0}, {P::FogDensity, 0}}; break;      // 引擎的高度霧只有貼海幾十公尺，像一張紙蓋在海上，海平線有黑邊、白帶；霧改由大氣的水氣做（WeatherSky 的 9006）【提案】
     default: o = {{P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 2.8}, {P::CloudRealAmbient, 1.85}, {P::CloudRealAmbFloor, 0.9}, {P::CloudRealMsOcclusion, 0.34}, {P::CloudRealVolKm, 0}, {P::CloudRealLesKm, 60}, {P::CloudRealLesGrow, 140}, {P::CloudRealLesThin, 0.3}, {P::CloudRealLesOffN, 3}, {P::CloudRealLesOffE, 7}, {P::CloudRealWarp, 0}, {P::CloudRealLump, 0.1}, {P::CloudRealBillow, 1.4}, {P::CloudRealFine, 2.2}, {P::CloudRealTorn, 0.8}, {P::CloudRealWispM, 220}, {P::SkyRealMie, 0.002}, {P::OceanRealTint, 0.6}, {P::OceanRoughness, 0.45}, {P::PostSaturation, 1.3}, {P::PostExposureBias, -0.2}, {P::PostContrast, 1.15}, {P::SkyRealAerial, 1.4}, {P::CloudRealGrey, 0}, {P::CloudRealCoverK, 1.22}, {P::CloudRealStratAmt, 0.1}, {P::CloudRealCirAmt, 0.2}, {P::SkyNightStars, 0.6}, {P::SkyNightGalaxy, 0.6},
           // r13 的海：倒影收淡（白雲的倒影抹在海面上會把漸層蓋成灰的）、浪加大、天光擷取加細
           {P::OceanWaveHeightM, 3.5}, {P::OceanWaveLengthM, 170}, {P::OceanV2Swell, 0.65}, {P::OceanChoppiness, 1.1}, {P::OceanV2Whitecap, 3}, {P::OceanV2Surf, 1}, {P::OceanV2ShoreFoam, 1.6}, {P::SkyLightCubemapRes, 1024}}; break;
@@ -403,15 +403,6 @@ double HorizonCumulusAmount(const Params& p) {
 
 bool KitRoundAir(const Params& p) {
   return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0 || p[P::CloudRealKitFar] > 0.0);
-}
-
-double KitSheetTopM(const Params& p) {
-  if (p.I(P::CloudLook) != 1 || p[P::CloudRealKit] <= 0.5 || p[P::CloudRealKitCSheet] <= 0.5 || p[P::CloudRealKitCAmt] <= 0.0) return 0.0;
-  // CDir 小數 .01～.25 那一組比較低的一層（m）；量是 0 的層不算
-  static const double kLow[25] = {11600, 7800, 8200, 11200, 11600, 8600, 7600, 10800, 11400, 12000, 11600, 10100, 11800, 11800, 11600, 11900, 11800, 11500, 11200, 11600, 11600, 11400, 11800, 11700, 11800};
-  const double c = p[P::CloudRealKitCDir];
-  const int n = static_cast<int>(std::floor((c - std::floor(c)) * 100.0 + 0.5)) - 1;
-  return (n < 0 || n > 24 ? p[P::CloudRealKitCBaseM] : kLow[n]) + 250.0 - 2000.0;      // 2,000＝AZR_KIT_SHEET1
 }
 
 double KitFarTopM(const Params& p) {

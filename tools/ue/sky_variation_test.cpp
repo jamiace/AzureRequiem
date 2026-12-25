@@ -373,13 +373,36 @@ int main(int argc, char** argv) {
   }
 
   {
+    // 選單切天氣（時刻停住）：六種兩兩切換，任何一格都不能整片換掉、不能跑出原本的舊雲
+    std::string bad;
+    for (double h : {6.3, 12.0, 17.9, 21.0}) for (int from = 0; from < 6; from++) for (int to = 0; to < 6; to++) {
+      if (from == to) continue;
+      SkyVariation s; Params p = Start(h, 0); ApplyWeatherType(p, from); p[P::WeatherSkyAuto] = 1;
+      WeatherBlender mix; Params a = p, base = p, last;
+      s.Tick(a, 1.0 / 30, false); s.Tick(a = p, 1.0 / 30, false);
+      base = p; ApplyWeatherType(p, to); p[P::WeatherSkyAuto] = 1; mix.Begin(base, p[P::WeatherTransitionSec]);
+      bool old = false; double step = 0, keyW = s.DuskKeyWeight();
+      for (int i = 0; i < 30 * 400; i++) {
+        last = a; mix.Tick(1.0 / 30); a = mix.Applied(p); s.Tick(a, 1.0 / 30, false); old = old || !(a[P::CloudRealKit] > 0.5);
+        for (P q : {P::PostExposureBias, P::PostContrast, P::SkyNightLate, P::CloudRealKitACov, P::CloudRealKitFull, P::SkyIslandFill, P::OceanSea22Day}) step = std::max(step, std::fabs(a[q] - last[q]) / (Desc(q).maxV - Desc(q).minV));
+        step = std::max(step, std::fabs(s.DuskKeyWeight() - keyW)); keyW = s.DuskKeyWeight();
+      }
+      if (old || step > 0.01 || s.Moving()) bad += Num("%.1f 點 ", h) + std::to_string(from) + "→" + std::to_string(to) + (old ? " 舊雲" : "") + (s.Moving() ? " 沒換完" : "") + Num(" %.3f；", step);
+    }
+    Ok("選單切天氣：六種兩兩切換、四個時刻，每格變化不超過 1%，不會出現舊雲，400 秒內換完", bad.empty(), bad.substr(0, 400));
+  }
+
+  {
     // 拍照單的天空：選到那個時刻就是它，時間自己流動時不會一直換
     const auto at = [](double h) { SkyVariation s; Params p = Start(h, 0); s.Tick(p, 0.016, false); return std::string(s.Current()->key); };
     Ok("剛打開：12 點藍天、16:12、17:36、17:50、17:58、18:00 各是照片那一套", at(12) == "r44_day" && at(16.2) == "day_1612" && at(17.6) == "dusk_1736" && at(17.83) == "dusk_1750" && at(17 + 58 / 60.0) == "dusk_1758" && at(18) == "r44_dusk");
     SkyVariation s; Params p = Start(17.6, 0), a = p; s.Tick(a, 0.016, false);
-    p[P::TimeHour] = 17.83; a = p; s.Tick(a, 0.016, false); Params d = p; SkyVariation z; z.Tick(d, 0.016, true);
-    Ok("選單把 17:36 改成 17:50：直接到位", a == d && !s.Moving() && s.DuskKeyWeight() == 0);
-    p[P::TimeHour] = 18.2; a = p; s.Tick(a, 0.016, false); Ok("再改成 18:12：回到會連續變色的日落", std::string(s.Current()->key) == "r44_dusk" && s.DuskKeyWeight() == 1 && !s.Moving());
+    // 拉時刻：不能一格就換掉（光、雲會跳），3 秒內要到位
+    const auto drag = [&](double h, double& step) { p[P::TimeHour] = h; for (int i = 0; i < 180; i++) { const double ev = a[P::PostExposureBias], cov = a[P::CloudRealKitACov]; a = p; s.Tick(a, 1.0 / 60, false); step = std::max({step, std::fabs(a[P::PostExposureBias] - ev), std::fabs(a[P::CloudRealKitACov] - cov)}); } };
+    double step = 0; drag(17.83, step); Params d = p; SkyVariation z; z.Tick(d, 0.016, true);
+    std::string diff; for (int i = 0; i < kParamCount; i++) if (a.v[i] != d.v[i]) diff += std::string(" ") + DescAt(i).key;
+    Ok("選單把 17:36 改成 17:50：3 秒內慢慢到位，每格不跳", a == d && !s.Moving() && s.DuskKeyWeight() == 0 && step < 0.08, Num("每格最多 %.4f", step) + diff + (s.Moving() ? " 還在動" : ""));
+    drag(18.2, step); Ok("再改成 18:12：回到會連續變色的日落", std::string(s.Current()->key) == "r44_dusk" && s.DuskKeyWeight() == 1 && !s.Moving());
     std::set<std::string> flow; SkyVariation f; Params q = Start(12, 60); for (int i = 0; i < 30 * 7 * 60; i++) { AdvanceClock(q, 1.0 / 30); a = q; f.Tick(a, 1.0 / 30, false); flow.insert(f.Current()->key); }
     Ok("從 12 點流動到 19 點：只有藍天和日落兩套", flow.size() == 2 && flow.count("r44_day") && flow.count("r44_dusk"));
     std::vector<std::string> order; SkyVariation g; q = Start(17.83, 1); double w = 0, jump = 0; for (int i = 0; i < 10 * 3600; i++) { AdvanceClock(q, 0.1); a = q; g.Tick(a, 0.1, false); if (order.empty() || order.back() != g.Current()->key) order.push_back(g.Current()->key); if (i) jump = std::max(jump, std::fabs(g.DuskKeyWeight() - w)); w = g.DuskKeyWeight(); }

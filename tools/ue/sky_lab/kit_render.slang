@@ -19,7 +19,7 @@ struct FT3
 		for (int c = 0; c < 8; c++) { int3 q = int3(c & 1, (c >> 1) & 1, c >> 2); r += at(o, n, i + q) * ((q.x == 1 ? f.x : 1 - f.x) * (q.y == 1 ? f.y : 1 - f.y) * (q.z == 1 ? f.z : 1 - f.z)); } return r; }
 	float4 SampleLevel(SamplerState s, float3 u, float l) { l = clamp(l, 0.0, d == 0 ? 7.0 : 6.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = tri(a, u); if (t > 0.05) r = lerp(r, tri(min(a + 1, d == 0 ? 7 : 6), u), t); return r; }
 };
-#include "AzrThin.ush"
+#include "AzrFarPano.ush"
 SamplerState S;
 float HG(float g, float c) { return (1.0 - g * g) / (4.0 * AZR_PI * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5)); }
 float3 SunAt(float zM) { float f = clamp(zM / 1000.0, 0.0, 15.0); int i = min(int(f), 14); f -= i; return lerp(float3(Sun[i*3], Sun[i*3+1], Sun[i*3+2]), float3(Sun[i*3+3], Sun[i*3+4], Sun[i*3+5]), f); }
@@ -37,7 +37,6 @@ void render(uint3 id : SV_DispatchThreadID)
 	float2 px = Px[id.x]; float ce = cos(px.y); float3 d = float3(ce * cos(px.x), ce * sin(px.x), sin(px.y));      // px＝方位（自北順時針）、仰角
 	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(E[117], E[118]);
 	float lo[3] = {K.ABaseM - 0.85 * K.AThickM - 120.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 7300.0}, hi[3] = {K.ABaseM + 1.3 * K.AThickM + 2100.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0}; bool on[3] = {K.ACov > 0.0, K.BCov > 0.0, K.CAmt > 0.0};
-	if (K.Far > 0.0 && K.FarMid > 1.0) lo[0] = min(lo[0], 1300.0 - 0.85 * K.AThickM - 120.0);      // 最遠的連片雲往下壓（AzrKit_FarBase）；以前有高空雲時剛好被第三層的範圍蓋到，薄雲搬走後海平線會空一條
 	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }
@@ -59,11 +58,6 @@ void render(uint3 id : SV_DispatchThreadID)
 	}
 	const float2 fr = float2(E[130], E[131]) * 1000.0; const float side = E[132];      // 遠景圖小樣：side 1＝只算近處（追到 fr.x，淡出照 AzrFar_W）、2＝只算遠處（從 fr.x 淡入）
 	if (side == 1.0) maxM = min(maxM, fr.x); if (side == 2.0) t = max(t, fr.x + (ueDt > 0.0 ? frac(t / ueDt) * ueDt : t));
-	if (side == 4.0)      // 高空薄雲（天空球那一份）：跑 ue/Shaders/AzrThin.ush 原文
-	{
-		AzrThinOut th = AzrThin_Eval(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2)); float hz = cam.z * 0.01 + d.z * th.D + th.D * th.D / 12720000.0;
-		Out[id.x * 2] = float4(th.Le * EXTK, th.T); Out[id.x * 2 + 1] = float4(th.Ls * SunAt(hz), th.D); return;
-	}
 	if (side == 3.0)      // 遠景圖：跑 ue/Shaders/AzrFarPano.ush 原文；日光照度用平均高度那一點的（引擎由天空球材質查）
 	{
 		AzrFarOut fo = AzrFar_March(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], maxM, float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2), E[110] > 0.0 ? float2(E[110] * 1000.0, E[111]) : float2(20000.0, 7.0), frac(sin(id.x * 12.9898 + E[133]) * 43758.5453), E[134] > 0.0 ? E[134] : 1.0, 1.0);

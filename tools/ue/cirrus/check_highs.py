@@ -3,7 +3,7 @@
 查五件事：CDir 寫錯會退回舊薄雲、位移寫了沒作用、用舊的通用薄雲、時刻或高度不同的機位用同一片、
 20,000 呎以上沒開 KitFar＋KitRound＋追蹤 190 km（低雲頂和高空雲之間會留一條空帶）。
 同一個拍照時刻、同一高度的左右轉和改前改後對照本來就該同一片，不算重複。"""
-import collections, glob, json, math, os, re, sys
+import collections, glob, json, math, os, sys
 ROOT = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/..")
 
 
@@ -16,17 +16,8 @@ def problems(p):
     return o, (k, int(c) % 360, e, n) if k > 20 else (k, 0, 0, 0)      # .20 以前整數和位移都沒作用，只看編號
 
 
-def low_table():
-    """導演程式 KitSheetTopM 的高度表（kLow）要和著色器 AZR_KIT_HI 每種天空較低那層一樣高，不然薄雲會太早或太晚交回體積雲"""
-    r = os.path.abspath(ROOT + "/../../ue"); u = open(r + "/Shaders/AzrSkyKit.ush", encoding="utf-8").read(); c = open(r + "/Source/AzrWeather/Private/Core/AzrWeatherParams.cpp", encoding="utf-8").read()
-    t = [[float(x) for x in v.split(",")] for v in re.findall(r"\{([-\d., ]+)\}", u[u.index("AZR_KIT_HI[50][11] = {"):u.index("AzrKitHi AzrKit_Hi(")])]; k = [float(x) for x in re.search(r"kLow\[25\] = \{([^}]*)\}", c)[1].split(",")]
-    return [".%02d 高度表是 %g m，著色器是 %g m" % (n + 1, k[n], z) for n in range(25) for z in [min(v[3] for v in t[2 * n:2 * n + 2] if v[1] > 0)] if z != k[n]]
-
-
 if __name__ == "__main__":
-    bad = 0
-    for x in low_table(): print("錯", x); bad += 1
-    G = collections.defaultdict(dict)
+    bad = 0; G = collections.defaultdict(dict)
     for f in sys.argv[1:] or sorted(glob.glob(ROOT + "/**/*.json", recursive=True)):
         try: d = json.load(open(f, encoding="utf-8"))
         except ValueError: continue
