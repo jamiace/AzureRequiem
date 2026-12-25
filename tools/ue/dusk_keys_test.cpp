@@ -77,6 +77,15 @@ int main(int argc, char** argv) {
     Params p = grey; GreyDusk(p, -0.5);
     Ok("灰天的日落：沒蓋滿、太陽 10 度以上不變；貼海時雲不受日光；連續", keep && p[P::SunCloudLight] == 0 && worst < 0.06);
   }
+  {      // NightLook：夜晚看得見海和島
+    Params clear = base, grey = base; clear[P::CloudRealKit] = grey[P::CloudRealKit] = 1; grey[P::CloudRealKitFull] = 1; bool keep = true; double worst = 0;
+    for (double el = -5; el <= 60; el += 0.25) { Params p = clear; NightLook(p, el); keep = keep && p == clear; if (el >= -2) { p = grey; NightLook(p, el); keep = keep && p == grey; } }
+    { Params p = clear; NightLook(p, -30, 0); keep = keep && p == clear; p = base; p[P::CloudRealKit] = 0; const Params q = p; NightLook(p, -30); keep = keep && p == q; }
+    for (const Params& from : {clear, grey}) { double pc = 0, pe = 0; for (double el = -20; el <= 5; el += 0.05) { Params p = from; NightLook(p, el); if (el > -20) worst = std::max({worst, std::fabs(p[P::PostContrast] - pc), std::fabs(p[P::PostExposureBias] - pe)}); pc = p[P::PostContrast]; pe = p[P::PostExposureBias]; } }
+    Params p = clear, g = grey; NightLook(p, -30); NightLook(g, -30);
+    Ok("夜晚：太陽 -5 度以上（灰天 -2 度）、自己帶光色的天空、沒有元件天空都不變；六種天氣都開夜海；灰天月光弱；連續",
+       keep && p[P::OceanSea22Night] == 1 && g[P::OceanSea22Night] == 1 && p[P::PostContrast] == 1 && g[P::MoonWebGround] < p[P::MoonWebGround] && worst < 0.03, json::NumberToString(worst));
+  }
 
   double worst = 0;
   for (double ft : {400.0, 20000.0, 30000.0}) for (double el = -16; el <= 20; el += 0.1) { Params p = base; BakeRealSkyDusk(p, el, ft); worst = std::max(worst, Diff(Effective(p, el, ft), Effective(base, el, ft))); }
@@ -110,7 +119,7 @@ int main(int argc, char** argv) {
   {
     Params a = base, b = base, c = base;
     k.Apply(a, -4.5); k.Apply(b, -14); k.Apply(c, -50);
-    Ok("走到關鍵點時等於檔案裡的值", std::fabs(a[P::PostExposureBias] - 4.34) < 1e-9 && std::fabs(b[P::PostWhiteTemp] - 10500) < 1e-9);
+    Ok("走到關鍵點時等於檔案裡的值", std::fabs(a[P::PostExposureBias] - 4.34) < 1e-9 && std::fabs(b[P::SkyNightStars] - 0.4) < 1e-9 && b[P::PostWhiteTemp] == base[P::PostWhiteTemp]);
     Ok("最後一個關鍵點以下維持不變", b == c);
   }
   {

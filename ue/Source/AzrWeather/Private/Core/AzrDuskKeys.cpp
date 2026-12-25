@@ -39,6 +39,21 @@ void GreyDusk(Params& p, double el) {
   p[P::PostExposureBias] = p[P::PostExposureBias] - 1.6 * k * (1.0 - Smooth(-1.0, 8.0, el)) * Smooth(-5.0, -1.0, el);
 }
 
+void NightLook(Params& p, double el, double weight) {
+  if (p.I(P::CloudLook) != 1 || !(p[P::CloudRealKit] > 0.5) || !(weight > 0)) return;
+  const bool grey = p[P::CloudRealKitFull] > 0.5;
+  const double k = weight * (grey ? 1.0 - Smooth(-8.0, -2.0, el) : 1.0 - Smooth(-11.0, -5.0, el));      // 灰天沒有晚霞，早一點接上，中間才不會先黑一段
+  if (!(k > 0)) return;
+  p[P::OceanSea22Night] = 1;      // 著色器自己依太陽 -4～-9 度漸入
+  const auto to = [&](P q, double v) { p[q] += (v - p[q]) * k; };
+  to(P::PostContrast, 1.0);
+  to(P::PostWhiteTemp, 8000);
+  to(P::PostSaturation, grey ? 0.8 : 1.05);
+  to(P::PostExposureBias, 0.7);
+  to(P::MoonWebGround, grey ? 0.03 : 0.24);      // 灰雲蓋滿：月亮透不下來，海上也沒有月光路（AzrOceanV2.ush 依照度收掉）
+  to(P::SkyNightFine, 1);
+}
+
 bool DuskKeys::Load(const std::string& text, std::string& err) {
   keys_.clear();
   used_.clear();

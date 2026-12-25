@@ -33,6 +33,7 @@ int main(int argc, char** argv) {
     sky.Tick(p, 0, true);
     const double el = DuskSunElevation(p);
     GreyDusk(p, el);
+    NightLook(p, el, sky.DuskKeyWeight());
     if (sky.DuskKeyWeight() > 0) keys.Apply(p, el, std::atof(argv[3]));
     // ev：曝光裡不在參數上的那幾項（kit_render.py 沒算）
     std::printf("%s{\"w\":%d,\"h\":%.4f,\"el\":%.4f,\"sky\":%d,\"ev\":%.4f,\"date\":[%d,%d,%d],\"p\":{", sep, weather, hour, el, sky.Current() ? sky.Current()->id : 0,

@@ -118,7 +118,7 @@ inline const SkyEntry* WeatherSky(int type) {
     K(ACov, 1), K(Full, 1), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(BCov, 0), K(CAmt, 0),
     K(DayTone, 0.6), K(Dens, 0.03), K(Round, 1), K(Far, 1), K(FarMid, 2),
     V(SkyRealMie, 0.03), V(SkyMieAnisotropy, 0.35), V(SkyRealAerial, 0.6), V(CloudTracingMaxKm, 190), V(SunCloudLight, 0.6),
-    V(CloudRealMsOcclusion, 0.85), V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0), V(MoonWebCloud, 0.02)};      // 雲蓋滿的夜裡月光只剩一點，不然半夜比黃昏還亮
+    V(CloudRealMsOcclusion, 0.85), V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0), V(OceanSea22Day, 1), V(MoonWebCloud, 0.02)};      // 雲蓋滿的夜裡月光只剩一點，不然半夜比黃昏還亮
   auto make = [](int id, const char* key, const char* label, std::vector<std::pair<P, double>> own) {
     own.insert(own.end(), common.begin(), common.end());
     return SkyEntry{id, key, label, Morning | Day | Dusk | Night, 0, own};
@@ -133,7 +133,7 @@ inline const SkyEntry* WeatherSky(int type) {
   static const SkyEntry thunder = make(9004, "thunder", "雷雨：厚暗雲底、濃雨幕、雲塔", {
     K(ABaseM, 950), K(AThickM, 1500), K(Shade, 1.7), K(Lit, 0.5), K(ARag, 1.15), K(UpDet, 1.2), K(Wide, 1), K(Gray, 0.6), K(Rain, 1),
     K(UCov, 0.9), K(UBaseM, 1100), K(UThickM, 5000), K(UKm, 64), K(UDir, 90), K(UOffE, -20), K(UOffN, 10), K(UTuft, 1), K(ULow, 0.8), K(UNear, 1),      // 從雲層裡翻上來的雲堆（和雲海同一套花椰菜），10,000 ft 以上看得到
-    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.25), V(PostSaturation, 0.5), V(PostRainDuskEV, 1.3)});
+    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.25), V(PostSaturation, 0.5), V(PostRainDuskEV, 1.6)});
   // 多雲：花樣用陰天那一塊（r44_day 那一塊雲量開到滿，頭上還是一大片藍天，試過不行），光、遠雲和 r44_day 相同；日落以後的光色照 AzrDuskKeys.json
   static const SkyEntry cloudy{9001, "cloudy", "多雲：連片雲佔大半、縫裡是藍天", Morning | Day | Dusk | Night, 0, {
     K(ACov, 0.97), K(ABaseM, 1300), K(AThickM, 820), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(ARag, 1),

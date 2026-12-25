@@ -128,6 +128,20 @@ def _ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * 
 def _night_amount(sel, late=0.): t = np.clip((np.sin(np.radians(sel)) + .15) / .49, 0, 1); return float((1 - t * t * (3 - 2 * t)) * (1 - late * (1 - _ss(-5, -11, sel))))      # AzrWebSky NightDomeAmount
 
 
+def _night_sea(F, sky_, el, az, dep, maz, mel, x, h, moon=1.):
+    """AzrOceanV2.ush 夜海：映同方位的夜空、最遠處接海平線的天、月光一段段橫向亮片。浪的明暗、水色、島的倒影沒算；沒化開的浪面起伏用 0.012（粗估）"""
+    tc = np.tan(np.radians(dep)); col = np.where(sky_[..., None], F, np.nan); hz = int(np.nonzero(sky_[:, 0])[0].max()); w = F.shape[1]
+    col = np.stack([nd.gaussian_filter1d(np.nan_to_num(col[..., j]), w / 45, axis=1) for j in range(3)], -1)
+    yy = np.interp(np.degrees(np.arctan(np.clip(.05 + 1.15 * tc, .04, .8))).ravel(), el[::-1, w // 2], np.arange(h)[::-1]).reshape(tc.shape)
+    s24 = np.stack([nd.map_coordinates(col[..., j], [np.minimum(yy, hz), x - .5], order=1, mode="nearest") for j in range(3)], -1)
+    h24 = np.broadcast_to(col[max(hz - max(int(h * .034), 1), 0)][None], F.shape); c = np.sin(np.radians(dep)) + .9 * .012 ** .5
+    f, far = (.02 + .98 * (1 - np.clip(c, 0, 1)) ** 5)[..., None], np.exp(-tc / .025)[..., None]; out = s24 * f + (h24 * .8 - s24 * f) * .75 * far
+    out = out + np.nanmean(np.where(sky_[..., None], F, np.nan), (0, 1)) * [.70, .95, 1.10] * .08 * (1 - .75 * far)      # AZR_SEA24_BODY；頭頂的天用整張平均代替
+    d = np.radians(np.abs((az - maz + 180) % 360 - 180)); wm = .016 + .24 * tc + .03 * np.radians(max(mel, 0))
+    g = (np.exp(-.5 * (d / wm) ** 2) + .16 * np.exp(-d / (2.2 * wm))) * _ss(.02, .10, np.sin(np.radians(mel))) * (.35 + .65 * np.exp(-tc / .12)) * (.25 + .75 * _ss(0, .02, tc))
+    return out + np.array([.88, .96, 1.12]) * (g * moon * .4 * 7 * np.nanmean(np.where(sky_, F.mean(-1), np.nan)))[..., None]      # 月亮那一帶的天用整張平均代替；亮片取平均 0.4
+
+
 def _afterglow(ra, el, sel):
     """AzrNight.ush AzrNight_Afterglow：畫面值與要蓋掉多少"""
     k = (1 - _ss(-3, 1, sel)) * _ss(-11, -4, sel); c = .5 + .5 * np.cos(np.radians(ra)); e = np.maximum(np.sin(np.radians(el)), 0); w = c ** 3; lo, hi = np.exp(-e / .05), np.exp(-e / .17)
@@ -252,6 +266,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
         fr = (.04 + .75 * np.exp(-dep / 12.))[..., None]; seaL = np.stack([nd.map_coordinates(G[..., j], [yy, x - .5], order=1, mode="nearest") for j in range(3)], -1) * fr * .8 + s.irradiance(hk) * np.array([.004, .012, .02])
         if cam[2] > 3000:      # 從高處看海，中間隔著一整層空氣，會變藍變亮
             sa, st = s.aerial(ra[::k, ::k], el[::k, ::k], np.maximum(cam[2] / np.sin(np.radians(np.maximum(-el[::k, ::k], 2.))) / 1000, .05), hk, 12); seaL = seaL * up4(st) + up4(sa)
+        n24 = p.get("OceanSea22Night", 0) * (1 - _ss(-9, -4, sel))
+        if n24 > 0 and cam[2] < 3000: seaL = seaL + (_night_sea(F, sky_, el, az, dep, maz, mel, x, h, float(p.get("MoonWebGround", .24) > .05)) - seaL) * n24      # 夜海（AzrOceanV2.ush 的 n24 那一段）
         F = np.where(sky_[..., None], F, seaL * T + L * at + al * (1 - T))
     for r in np.nonzero(np.abs(el[:, w // 2]) < .0)[0]:      # 小樣一列有 0.1 度高，剛好取到海平線本身的那一列蓋不到貼海空氣層，會變成一條假的亮線
         if r > 0: F[r] = F[r - 1]
