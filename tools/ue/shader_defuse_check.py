@@ -14,5 +14,13 @@ for path in sys.argv[1:] or sorted(glob.glob(os.path.dirname(os.path.abspath(__f
             if m.start() < pos:
                 print(f'{path}: {name} 在第 {t.count(chr(10), 0, m.start()) + 1} 行先用，第 {t.count(chr(10), 0, pos) + 1} 行才定義'); bad += 1
                 break
+# Unreal 編材質前會刪掉「沒用到」的全域變數，同一行宣告兩個以上時會連用到的一起刪（12-25 ROG 實測：AZR_KIT_SUNCUT、AZR_KIT_HISELF 編不過）
+for path in sys.argv[1:] or sorted(glob.glob(os.path.dirname(os.path.abspath(__file__)) + '/../../ue/Shaders/*.ush')):
+    for i, l in enumerate(open(path, encoding='utf-8').read().split('\n'), 1):
+        code = re.sub(r'//.*', '', l)
+        if not re.match(r'static\s', code) or code.count('{') != code.count('}'): continue
+        flat = code
+        while re.search(r'[({\[][^(){}\[\]]*[)}\]]', flat): flat = re.sub(r'[({\[][^(){}\[\]]*[)}\]]', '', flat)
+        if ',' in flat or flat.count(';') > 1: print(f'{path}: 第 {i} 行宣告了兩個以上的全域變數，要一行一個'); bad += 1
 print('先定義再用：' + ('全部通過' if not bad else f'{bad} 處不通過'))
 sys.exit(1 if bad else 0)

@@ -33,7 +33,7 @@ def component(A, el):
     ozd = A["SkyDuskOzone"] + .0012 * float(np.clip((el - 4) / 2, 0, 1))
     c0 = np.array([1, .8939, .8777]); lum0 = float(c0 @ [.2126, .7152, .0722]); c1 = c0 * [1 - .45 * low, 1 + .62 * low, 1 + 1.9 * low]
     k = A["SunCloudLight"] * (1 - .45 * low); sat = A["PostSaturation"] * (1 - .15 * low)
-    sf = [1.17031, 1.01932, .98248]
+    sf = [1.17031, 1.01932, .98248]; hil = max(low, float(np.clip(A.get("PostDuskHiSoft", 0.), 0, 1)))
     return {"SunElevationDeg": el,
             "DirectionalLight": {"Intensity": 120000. / lum0 * c1.max(), "LightColor": (c1 / c1.max()).tolist(), "CloudScatteredLuminanceScale": [k, k * (1 - .26 * low), k * (1 - .5 * low)]},
             "SkyAtmosphere": {"RayleighScatteringScale": lerp(A["SkyRayleighScale"], A["SkyDuskRayleigh"], air), "MieScatteringScale": max(A["SkyRealMie"], A.get("SkyDuskMieMin", .05) * low) if A["SkyRealMie"] > 0 else 0.,
@@ -41,7 +41,7 @@ def component(A, el):
                               "SkyAndAerialPerspectiveLuminanceFactor": sf, "AerialPespectiveViewDistanceScale": A["SkyRealAerial"] * .15},
             "Material": {"OceanReflection": A["OceanReflection"]},
             "PostProcess": {"FixedEV100": A["PostManualEV"], "AutoExposureBias": A["PostExposureBias"] + A["PostRealDuskEV"] * dusk_ev(el) + 1.25 * lift, "WhiteTemp": A["PostWhiteTemp"], "ColorSaturation": sat,
-                            "ColorContrast": lerp(A["PostContrast"], min(A["PostContrast"], 1.), lift), "ColorSaturationHighlights": lerp(1, A["DuskHiSat"], low), "ColorCorrectionHighlightsMin": lerp(.5, .25, low), "ExpandGamut": 1 - low}}
+                            "ColorContrast": lerp(A["PostContrast"], min(A["PostContrast"], 1.), lift), "ColorSaturationHighlights": lerp(1, A["DuskHiSat"], hil), "ColorCorrectionHighlightsMin": lerp(.5, .25, hil), "ExpandGamut": 1 - hil}}
 
 
 def view(w, h, S):

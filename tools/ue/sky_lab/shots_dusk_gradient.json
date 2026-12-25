@@ -522,7 +522,7 @@
     "CloudRealKitBCov": 0.6,
     "CloudRealKitBBaseM": 1300,
     "CloudRealKitBThickM": 520,
-    "CloudRealKitCAmt": 2,
+    "CloudRealKitCAmt": 1.1,
     "PostRealDuskEV": 0,
     "CloudRealKitBMix": 1,
     "CloudRealKitWarm": 1.1,
@@ -559,7 +559,10 @@
     "SunCloudLight": 1,
     "SkyNightLate": 1,
     "SkyMieAnisotropy": 0.717,
-    "CloudRealKitLit": 1.8
+    "CloudRealKitLit": 1.8,
+    "CloudRealKitCDir": 150.22,
+    "CloudRealKitCOffE": 20,
+    "CloudRealKitCOffN": -15
    },
    "vfov": 50,
    "date": [
@@ -596,7 +599,7 @@
     "CloudRealKitBCov": 0.6,
     "CloudRealKitBBaseM": 1300,
     "CloudRealKitBThickM": 520,
-    "CloudRealKitCAmt": 0.7,
+    "CloudRealKitCAmt": 1,
     "PostRealDuskEV": 0,
     "CloudRealKitBMix": 1,
     "CloudRealKitWarm": 0.9,
@@ -633,7 +636,8 @@
     "CloudRealKitLit": 2,
     "SkyNightLate": 1,
     "SkyMieAnisotropy": 0.717,
-    "CloudRealKitTwi": 0.5
+    "CloudRealKitTwi": 0.5,
+    "CloudRealKitCDir": 0.19
    },
    "vfov": 50,
    "date": [

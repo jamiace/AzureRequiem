@@ -51,14 +51,22 @@ namespace
 	{
 		return FMath::SmoothStep(0.69f, 0.76f, 0.62f * Noise01(X / 830.0 + 31.0, Y / 830.0 + 31.0) + 0.38f * Noise01(X / 240.0 + 7.0, Y / 240.0 + 7.0));
 	}
+	/** 樹集中在谷底與緩坡（AzrIslandReal.ush 的 AZR_ISL_EARTH 要一起改）；0＝原樣【提案】 */
+	constexpr float IslandValleyTrees = 1.f;
+	/** 這裡比四周（IslandValleyR 公尺外四個點的平均）低多少公尺 → 像不像谷底 0～1；平整的斜坡是 0，稜線是 0 */
+	constexpr double IslandValleyR = 75.0;
+	float ValleyAmount(float Below, float Nz)
+	{
+		return FMath::SmoothStep(1.5f, 9.f, Below) * FMath::SmoothStep(0.62f, 0.76f, Nz);
+	}
 	float ForestAmount(double X, double Y, float H, float Nz)
 	{
 		float N = 0.55f * Noise01(X / 1300.0, Y / 1300.0) + 0.3f * Noise01(X / 370.0 + 17.0, Y / 370.0 + 17.0) + 0.15f * Noise01(X / 110.0 + 53.0, Y / 110.0 + 53.0);
 		const float High = FMath::SmoothStep(950.f, 1350.f, H);      // 高處台地：樹林收成一叢叢
 		N = FMath::Lerp(N, float(0.40f * Noise01(X / 610.0 + 61.0, Y / 610.0 + 61.0) + 0.35f * Noise01(X / 170.0 + 29.0, Y / 170.0 + 29.0) + 0.25f * Noise01(X / 58.0 + 83.0, Y / 58.0 + 83.0)), High);
 		const float Band = FMath::SmoothStep(8.f, 60.f, H), Steep = 1.f - FMath::SmoothStep(0.80f, 0.92f, Nz);
-		const float Wet = 0.10f * FMath::SmoothStep(150.f, 700.f, H) + 0.10f * Steep;      // 陡坡沒人開墾，樹反而多
-		return FMath::SmoothStep(FMath::Lerp(0.40f, 0.70f, High), FMath::Lerp(0.52f, 0.78f, High), N + Wet) * Band * FMath::SmoothStep(0.60f, 0.71f, Nz) * (1.f - ScarAmount(X, Y) * Steep);
+		const float Wet = 0.10f * FMath::SmoothStep(150.f, 700.f, H) + 0.10f * Steep * (1.f - IslandValleyTrees);      // 以前陡坡樹反而多；現在陡坡只剩草和灌叢
+		return FMath::SmoothStep(FMath::Lerp(0.40f, 0.70f, High), FMath::Lerp(0.52f, 0.78f, High), N + Wet) * Band * FMath::SmoothStep(0.60f, 0.71f, Nz) * (1.f - ScarAmount(X, Y) * Steep) * FMath::Lerp(1.f, FMath::Lerp(0.62f, 1.f, FMath::SmoothStep(0.70f, 0.84f, Nz)), IslandValleyTrees);
 	}
 
 	/** 鏡頭位置、水平視角（度）、畫面寬（像素） */
@@ -422,9 +430,10 @@ void AAzrIslandActor::PlantGroves()
 			const float Z = H(X, Y);
 			if (Z < 6.f) continue;
 			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();
-			const float F = ForestAmount(X, Y, Z, float(Nrm.Z));
+			const float Valley = ValleyAmount(0.25f * (H(X - IslandValleyR, Y) + H(X + IslandValleyR, Y) + H(X, Y - IslandValleyR) + H(X, Y + IslandValleyR)) - Z, float(Nrm.Z)) * FMath::SmoothStep(8.f, 30.f, Z), F0 = ForestAmount(X, Y, Z, float(Nrm.Z));
+			const float F = FMath::Lerp(F0, FMath::Max(F0 * FMath::Lerp(0.88f, 1.f, Valley), 0.92f * Valley), IslandValleyTrees);      // 谷底連成一條林帶，坡面上變疏
 			// 林子裡種滿；陡坡上散著灌叢；草地上零星幾叢
-			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(0.16f, 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * FMath::Lerp(1.f, 2.4f * FMath::SmoothStep(0.45f, 0.75f, float(Noise01(X / 230.0 + 3.0, Y / 230.0 + 3.0))), FMath::SmoothStep(950.f, 1350.f, Z));      // 高處的散樹一群一群，中間留空地
+			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(FMath::Lerp(0.16f, 0.13f, IslandValleyTrees), 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * FMath::Lerp(1.f, 2.4f * FMath::SmoothStep(0.45f, 0.75f, float(Noise01(X / 230.0 + 3.0, Y / 230.0 + 3.0))), FMath::SmoothStep(950.f, 1350.f, Z));      // 高處的散樹一群一群，中間留空地
 			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
 			const float K = Hash01(I + 41, J + 97);
 			// 樹種一帶一帶換；林緣、陡坡、零星的多半是灌叢；高處松多

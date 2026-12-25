@@ -1,5 +1,5 @@
 // 日落到入夜（清晨反過來）的光色連續變化：照太陽仰角在 ue/Config/AzrDuskKeys.json 的關鍵點之間內插（純 C++，不依賴 UE；測試 tools/ue/dusk_keys_test.cpp）。
-//   預設關閉（enabled＝false）：完全不碰參數。只改光色，不改雲形、時刻、天氣。
+//   遊戲由 azr.DuskKeys 打開（預設 1）；enabled＝false 時完全不碰參數。只改光色，不改雲形、時刻、天氣。
 //   只在寫實外觀、晴天、元件天空（CloudRealKit）作用；太陽高於 startEl（8 度）也不作用，所以認可的平常白天不變。
 //   用法：SkyVar.Tick 之後呼叫 Apply(AppliedParams, 太陽仰角, 鏡頭高度 ft)。每格都從原本的參數重算，不累積。
 #pragma once
