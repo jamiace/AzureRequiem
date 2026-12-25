@@ -91,3 +91,8 @@ side_left、side_right、deck_strip、band_pink、band_fire 不要再拍。Band 
 - 17:54 頭頂像油畫塗抹、中段像搓衣板（r39 實拍）：主因是雲底只有 1,600 m，團塊被看得太大。`overcast_gaps_e` 雲底改 2,700 m。
 - `CloudRealKitFarMid` 1～2 多一件事：最遠的連片雲往下壓到約 1,300 m，雲底高的天空才接得到海平線（否則露出約 0.5 度的亮帶）。
 - 17:51 `broken_side_d`：`Wide` 0、`ACov` 0.9，碎雲併成大片；`FarMid` 1.5 補滿海平線。`Wide` 調大會更碎。
+
+## 厚雲第五版（crisp4_shots.json，未在 Unreal 實拍）
+- 搓衣板波紋不是雲底高度造成的：雲底改 2,700 m 重算，波紋還在。原因是每 3.6 km 一輪、一樣大的坑鋪滿整片天，斜看成排。
+- 新開關 `CloudRealKitAVary`（預設 0）：二十幾公里寬的區域分成平順和鼓團，大團約 9 km；近處雲底加順走向的絲。
+- `overcast_gaps_f`：`AVary` 1、`Wide` 0.45、`UpDet` 1.2。`Wide` 調小雲會連成一片，波紋又跑出來；平順區再多也一樣。要更滿最多降到 0.35。

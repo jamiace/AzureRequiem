@@ -25,6 +25,7 @@ struct AzrKit
 	float Far;        // 遠處的雲一路壓到海平線：越遠越密、越平順、越淡；要和 Round 1、追蹤 190 km 一起用；0＝原樣【提案】
 	float FarMid;     // 中距離（約 9 km 以外）空著的地方，拿分布圖另一塊補上扁雲；近處不動。要和 Far 一起開；1～2＝補的範圍往近處拉到約 3.5 km、貼海平線的不再淡掉；0＝原樣【提案】
 	float UpDet;     // 抬頭看的近雲（約 16 km 內）補細節：邊收緊、大小團有明暗，不然像失焦；0＝原樣【提案】
+	float AVary;      // 連片雲打散：有的地方平順、有的地方鼓成大團，團的大小差好幾倍；不然滿天一樣大的小坑，斜看是一排排平行波紋；0＝原樣【提案】
 	float ULow;       // 雲海低處的明暗：小雲塊頂上白、淺溝裡藍灰，順光時不是一片灰平地；0＝原樣【提案】
 	float UVeil;      // 雲海低處變薄：只剩一層半透明的藍灰，透出底下的海，雲頂才是白的（導演的客機影片、照片 96）；0＝原樣【提案】
 	float UNear;      // 雲海的雲堆近看：側面隨高度鼓進鼓出（不是直立的切面）、背光的暗面透一點天光；0＝原樣【提案】
@@ -852,7 +853,7 @@ AzrCloudUEOut AzrKit_MediaCore(AzrCloudParams P, AzrKit K, float3 RelCm, float3 
 		float4 n = float4(0.5, 0.5, 0.5, 0.5);
 		if (!tuft) n = Shape.SampleLevel(SS, q / (3600.0 * sc), max(0.0, log2(distM / 30000.0 + 1e-3)));
 		float wk = id == 1 ? K.Wide * (1.0 - hk) : 0.0;
-		bool dry = !tuft && nk <= 0.0 && tn <= 0.0 && !(id == 2 && K.Fan > 0.0) && (id != 1 || (K.Far * max(K.FarMid - 1.0, 0.0) * step(20000.0, distM) <= 0.0 && AzrKit_Sheet(K) * step(9000.0, distM) <= 0.0 && (bShadow || K.DayVeil <= 0.0)));      // 後面不會再把雲加回來的情形：挖掉邊緣以後沒剩就提早走，不用再讀圖（畫面一樣）【提案】
+		bool dry = !tuft && nk <= 0.0 && tn <= 0.0 && !(id == 2 && K.Fan > 0.0) && (id != 1 || (K.AVary <= 0.0 && K.Far * max(K.FarMid - 1.0, 0.0) * step(20000.0, distM) <= 0.0 && AzrKit_Sheet(K) * step(9000.0, distM) <= 0.0 && (bShadow || K.DayVeil <= 0.0)));      // 後面不會再把雲加回來的情形：挖掉邊緣以後沒剩就提早走，不用再讀圖（畫面一樣）【提案】
 		if (dry && wk <= 0.0 && e <= 60.0) { float nr = mid ? lerp(n.r, 0.55, 0.21 * AzrKit_Sheet(K)) : n.r; if (s - amp * sc * (190.0 * n.g * (0.5 + nr) + 70.0 * n.b) <= 0.0) return O; }
 		if (!bShadow || tuft || cu || mid) gap = tuft ? 0.42 : cu ? 0.42 + 0.25 * (n.g - 0.42) : 0.30 * n.g + 0.25 * lerp(n.b, n.a, 0.4) + 0.45 * Shape.SampleLevel(SS, float3(AzrM2(0.7, -0.7, 0.7, 0.7, q.xy), q.z) / (9100.0 * sc), 1.0).r;      // 兩種大小混在一起，雲腹才不會像一格格棉被
 		if (mid) { float sg = 0.6 * AzrKit_Sheet(K); gap = lerp(gap, Shape.SampleLevel(SS, float3(AzrM2(0.7, -0.7, 0.7, 0.7, q.xy), q.z) / 5000.0, 1.5).r, sg); n.r = lerp(n.r, 0.55, 0.35 * sg); }      // 大片薄雲：收掉棉絮般的小顆粒，只留大塊濃淡（r19）【提案】
@@ -864,6 +865,16 @@ AzrCloudUEOut AzrKit_MediaCore(AzrCloudParams P, AzrKit K, float3 RelCm, float3 
 			float4 w1 = Shape.SampleLevel(SS, qw / 5200.0, lw);
 			dig = dig * (1.0 - wk * (0.35 + 0.35 * thk)) + wk * ((110.0 * w1.b + 60.0 * w1.a) * (1.0 - 0.35 * thk) + 210.0 * (1.0 - thk) * max(0.55 * w1.b + 0.30 * w1.a + 1.1 * (w1.r - 0.5) + 0.1, 0.0)); amp = lerp(amp, 1.0, 0.7 * wk);
 			if (dry && e <= 60.0 && s - amp * sc * dig <= 0.0) return O;
+		}
+		float av = id == 1 && !tuft ? K.AVary * (1.0 - hk) : 0.0, avS = 0.0;
+		if (av > 0.0)
+		{
+			// 原本每 3.6 km 一輪、一樣大的坑鋪滿整片天，斜看就是搓衣板。改成：二十幾公里寬的區域決定平順或鼓成團，團用約 9 km 的大塊帶頭，小坑只留在鼓的地方【提案】
+			float3 qb = float3(AzrM2(0.86, 0.51, -0.51, 0.86, q.xy), q.z * 0.7); float4 v0 = Shape.SampleLevel(SS, float3(qb.xy, qb.z * 0.4) / 23000.0 + 0.23, 0.0);
+			float4 v1 = Shape.SampleLevel(SS, (qb + (v0.rgb - 0.5) * 5200.0) / 9400.0, max(0.0, log2(distM / 80000.0 + 1e-3)));
+			float lump = smoothstep(0.40, 0.60, 0.65 * v0.r + 0.35 * v1.r); avS = av * (1.0 - lump);
+			float d1 = 330.0 * v1.g * (0.4 + v1.r) + 60.0 * v1.b;
+			dig = lerp(dig, lerp(0.75 * d1 + 0.12 * dig, 0.75 * d1 + 0.55 * dig, lump), av); gap = lerp(gap, lerp(0.5, gap, 0.25 + 0.35 * lump) + 0.9 * (v1.g - 0.5) * 0.6, av);
 		}
 		if (tuft)
 		{
@@ -994,6 +1005,13 @@ AzrCloudUEOut AzrKit_MediaCore(AzrCloudParams P, AzrKit K, float3 RelCm, float3 
 			float u1 = dot(Shape.SampleLevel(SS, qu / 1050.0, lu).gba, wu), u1s = dot(Shape.SampleLevel(SS, (qu + su) / 1050.0, lu).gba, wu);
 			s -= uk * (1.0 - smoothstep(120.0, 420.0, s)) * 190.0 * (u1 - 0.42); nearSun += uk * 1.5 * (u1s - u1); nearSky += uk * 0.9 * (0.47 - u1);
 		}
+		if (avS + av > 0.0 && !bShadow && s > 0.0 && distM < 24000.0)
+		{
+			// 近處雲底的絲：順走向拉長、被大塊扭彎，兩種粗細；邊緣扯成絲，雲腹裡只有淡淡的明暗【提案】
+			float fa = radians(K.ADir); float2 al = float2(sin(fa), cos(fa)); float fx = dot(q.xy, al), fy = q.x * al.y - q.y * al.x + 1100.0 * (n.r - 0.5), lf = max(0.0, log2(distM / 9000.0 + 1e-3)), fk = av * (1.0 - smoothstep(9000.0, 24000.0, distM));
+			float fb = 0.6 * Shape.SampleLevel(SS, float3(fx / 3400.0, fy / 1100.0, q.z / 900.0) + 0.41, lf).g + 0.4 * Shape.SampleLevel(SS, float3(fx / 1300.0, fy / 480.0, q.z / 500.0) , lf).g - 0.5;
+			s -= fk * (1.0 - smoothstep(60.0, 380.0, s)) * 210.0 * fb; nearSky -= fk * 0.7 * fb;
+		}
 		float farU = id == 1 ? K.Far * max(K.FarMid - 1.0, 0.0) * smoothstep(20000.0, 45000.0, distM) : 0.0;      // FarMid 1～2：遠處扁雲的上下緣要高低不齊，不然一層層平行直線，把太陽切成長方形（r38 實拍）【提案】
 		if (farU > 0.0) s += farU * min(T, 600.0) * (1.8 * (Shape.SampleLevel(SS, float3(q.xy, q.z * 0.6) / 11000.0, 0.0).g - 0.5) + 1.2 * (Shape.SampleLevel(SS, float3(AzrM2(0.8, 0.6, -0.6, 0.8, q.xy), q.z) / 4200.0, max(0.0, log2(distM / 40000.0 + 1e-3))).b - 0.5) + 0.15) * smoothstep(0.0, 160.0, e);
 		float farS = id == 1 ? AzrKit_Sheet(K) * (1.0 - smoothstep(K.ABaseM - 500.0, K.ABaseM + 300.0, CamCm.z * 0.01)) * smoothstep(9000.0, 26000.0, distM) : 0.0;      // 遠處連片雲：雲底大塊起伏、往下慢慢變淡，彼此融在一起，不是一片片紙（r19）【提案】
@@ -1010,6 +1028,7 @@ AzrCloudUEOut AzrKit_MediaCore(AzrCloudParams P, AzrKit K, float3 RelCm, float3 
 		s = max(s, 0.0);
 		float d0 = saturate(s / (lerp(lerp(10.0, 105.0 + 20.0 * dvK, smoothstep(0.30, 0.75, n.r)) * sc * (1.0 - 0.5 * crisp) * (1.0 - 0.50 * dtK) * (1.0 - 0.65 * nearK - 0.5 * midK) * (id == 1 ? 1.0 + 1.6 * AzrKit_Sheet(K) : 1.0), tnW, tn) * (calm ? 2.2 : 1.0) * (cu && K.UTuft > 0.0 ? lerp(1.0, 0.55, cr) : 1.0) + (1.0 - cr) * 110.0 + distM * (0.0012 + 0.0030 * farK)));
 		if (id == 1 && !bShadow) d0 = lerp(d0, saturate(s / (90.0 + min(distM, 40000.0) * 0.004)), 0.5 * AzrKit_B10(K) * (1.0 - tn));      //b10 雲邊慢慢變薄，兩片雲疊在一起才不是一道硬摺線【提案】
+		if (avS > 0.0 && !bShadow) d0 = lerp(d0, saturate(s / (170.0 + min(distM, 40000.0) * 0.004)), 0.8 * avS);      // 平順的地方，雲邊一、兩百公尺慢慢變薄
 		if (K.Moon > 0.0 && id != 3 && !cu && !bShadow) d0 = lerp(d0, saturate(s / (lerp(80.0, 340.0, smoothstep(0.3, 0.7, n.g)) + min(distM, 40000.0) * 0.006)), 0.7 * saturate(K.Moon / 3.0));      // 月夜：雲洞邊緣慢慢變薄、有寬有窄，月光從薄處透出來，不是剪出來的硬邊【提案】
 		if (hk > 0.0) d0 = lerp(d0, saturate(s / (170.0 + min(distM, 60000.0) * 0.003)) * lerp(0.05, 1.0, smoothstep(40.0, 330.0, T + 160.0 * (n.g - 0.5))), 0.85 * hk * (1.0 - 0.8 * tn) * (rel ? 1.0 - 0.9 * smoothstep(0.55, 0.95, cr) : 1.0));      // 從高處看：邊緣一、兩百公尺慢慢變薄，靠海的薄處透出海的藍
 		O.Extinction = K.Dens * d0 * lerp(d0, 1.0, 0.25) * (mid ? 0.8 : 1.0) * (cu ? 1.0 : lerp(0.10, 1.0, smoothstep(30.0, lerp(330.0, 170.0, smoothstep(0.08, 0.30, SunDir.z)), T + 90.0 * (n.r - 0.5)))) * lerp(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.5, h), farS);      // 薄的地方透光：洞的邊緣慢慢變薄，不是剪紙般的硬邊
