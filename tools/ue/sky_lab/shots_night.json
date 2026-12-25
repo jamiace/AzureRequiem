@@ -59,7 +59,8 @@
     "OceanDeepB": 0.08,
     "SkyNightStars": 0.4,
     "SkyNightGalaxy": 0,
-    "MoonWebCloud": 0.05
+    "MoonWebCloud": 0.05,
+    "SkyNightFine": 1
    },
    "vfov": 50,
    "date": [
@@ -121,7 +122,8 @@
     "OceanDeepB": 0.08,
     "SkyNightStars": 0.4,
     "SkyNightGalaxy": 0,
-    "MoonWebCloud": 0.035
+    "MoonWebCloud": 0.035,
+    "SkyNightFine": 1
    },
    "vfov": 50,
    "date": [
@@ -194,7 +196,8 @@
     "OceanDeepG": 0.05,
     "OceanDeepB": 0.08,
     "SkyNightStars": 0.4,
-    "SkyNightGalaxy": 0
+    "SkyNightGalaxy": 0,
+    "SkyNightFine": 1
    },
    "vfov": 50,
    "date": [
@@ -264,7 +267,8 @@
     "OceanDeepG": 0.05,
     "OceanDeepB": 0.08,
     "SkyNightStars": 0.4,
-    "SkyNightGalaxy": 0
+    "SkyNightGalaxy": 0,
+    "SkyNightFine": 1
    },
    "vfov": 50,
    "date": [

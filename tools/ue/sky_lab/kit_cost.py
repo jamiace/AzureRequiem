@@ -43,7 +43,8 @@ def run(shot,ush,w=128,po=None):
     lo,top=extent(K,hi)
     fog=K.get('Fog',0)>0
     if fog: lo=min(lo,K['FogTopM']-570); top=max(top,K['FogTopM']+410)
-    E[112:117]=[max(lo,20 if fog else 150),top,*steps(hi,sel)]
+    if K.get('Far',0)>0: lo=20      # 遠雲彎到海平線：雲層下界放到 20 m（KitRoundAir）
+    E[112:117]=[max(lo,20 if fog or K.get('Far',0)>0 else 150),top,*steps(hi,sel)]
     px=np.stack([az,el],-1).reshape(-1,2).astype('f4'); n=4; od=np.arange(len(px)); sun=np.ones(48,'f4')
     r=po.map(R._work,[(d,E,sun,px[od%n==i],np.full((od%n==i).sum(),1e9,'f4')) for i in range(n)],chunksize=1); O=np.zeros((len(px),2,4),'f4')
     for i in range(n): O[od%n==i]=r[i]
