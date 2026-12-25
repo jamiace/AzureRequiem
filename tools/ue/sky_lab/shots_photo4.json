@@ -157,8 +157,8 @@
     "OceanGrid": 0,
     "PostBloom": 0.3,
     "CloudRealKit": 1,
-    "CloudRealKitCAmt": 2.6,
-    "CloudRealKitCDir": 20.04,
+    "CloudRealKitCAmt": 0.8,
+    "CloudRealKitCDir": 20.22,
     "CloudRealKitUCov": 0,
     "CloudRealKitACov": 0.3,
     "CloudRealKitABaseM": 2900,
@@ -369,7 +369,7 @@
     "OceanGrid": 0,
     "PostBloom": 0.3,
     "CloudRealKit": 1,
-    "CloudRealKitCAmt": 0.6,
+    "CloudRealKitCAmt": 0.8,
     "CloudRealKitUCov": 0,
     "CloudRealKitACov": 0.55,
     "CloudRealKitABaseM": 2300,
@@ -418,7 +418,10 @@
     "OceanDeepG": 0.08,
     "OceanDeepB": 0.16,
     "CloudRealKitTwi": 0.7,
-    "CloudRealKitTeal": 0.1
+    "CloudRealKitTeal": 0.1,
+    "CloudRealKitCDir": 100.23,
+    "CloudRealKitCOffE": -12,
+    "CloudRealKitCOffN": 30
    },
    "vfov": 50,
    "date": [

@@ -4,7 +4,10 @@
 //     雲還在、花樣沒換的層，高度、厚度、連片程度連續變；雲量已經 0 的層直接換。
 //   不經過過渡、直接到位：剛打開、改時刻或日期（跳超過 15 分鐘）、拍圖（雲的時鐘凍住）。
 //   固定值優先：Pin 過的參數（面板拖過、拍圖清單寫的）不會被天空表蓋掉。
-//   只在寫實外觀的晴天作用；其他天氣沒有元件天空，用原本的。關掉時完全不碰參數，畫面和沒有這個功能一樣。
+//   只在寫實外觀作用。晴天：WeatherSkyAuto／WeatherSkyPick 打開才換。多雲：一定用 WeatherSky() 的天空，和晴天之間不用灰雲幕，一層一層換。關掉時完全不碰參數，畫面和沒有這個功能一樣。
+//   陰、雨、雷雨、霧：一定用 WeatherSky() 的天空。換過去時（原本的雲、元件天空都一樣）：高處先長出一層灰雲幕把天遮滿 → 舊雲在它下面淡掉 → 換材質 → 低灰雲從 0 長滿 → 灰雲幕收掉（已經看不到）；換回來反過來，最後才露出藍天。
+//     全程天空被雲遮住的程度只增不減（換回來只減不增）。灰雲幕只有一層平的薄板，不用兩種雲同時畫。
+//     過渡時間用 WeatherTransitionSec（0＝直接到位）。雲長到夠厚才下雨、打雷，雲散之前雨先停。
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -18,6 +21,8 @@ namespace azrw {
 constexpr double kSkyMinRealSec = 120.0;      // 時間流速再快，一次過渡至少這麼多現實秒【提案】
 constexpr double kSkyMaxStepSec = 0.1;        // 卡頓時一格最多當成這麼久
 constexpr double kSkyJumpHours = 0.25;        // 時刻跳超過這麼多＝不是正常流動
+constexpr double kSkyHandHours = 0.02;      // 時刻和正常流動差超過這麼多＝有人用選單改的
+constexpr double kSkyHandSec = 1.0;      // 用選單拉時刻時換天空：一次過渡的現實秒（雲要先散再長的話最多約 2.5 秒）；不要一格就換掉，光和雲會跳【提案】
 constexpr double kSkyMinUThickM = 100.0;      // 散布積雲消失前先壓到這麼薄（總表下限）
 /** AzrSkyKit.ush 的細節拉伸方向三層共用 ADir：換 A 的走向時，B、U 還看得到的話要先把扯邊（ARag）收到 0。著色器改成各層用自己的走向後，這裡改 false */
 constexpr bool kSkyADirShared = true;
@@ -94,10 +99,13 @@ inline double SkyFull(P p) {
   switch (p) {
     case P::CloudRealKitACov: case P::CloudRealKitBCov: case P::CloudRealKitUCov: case P::CloudRealKitBMix: return 1.0;
     case P::CloudRealKitCAmt: return 1.5;
+    case P::CloudRealKitFull: case P::CloudRealKitRain: case P::CloudRealKitSunSoft: case P::CloudRealKitSunGap: case P::CloudRealKitTop: case P::SunDiskBrightness: case P::SkyIslandFill: return 1.0;
     case P::CloudRealKitABaseM: case P::CloudRealKitBBaseM: case P::CloudRealKitUBaseM: case P::CloudRealKitCBaseM: return 800.0;
     case P::CloudRealKitAThickM: case P::CloudRealKitBThickM: return 400.0;
     case P::CloudRealKitUThickM: return 3000.0;
     case P::CloudRealKitDens: return 0.02;
+    case P::PostExposureBias: return 2.0;      // 拉時刻時 1 級曝光約走 0.25 秒，不要一閃
+    case P::PostRainDuskEV: return 1.6;      // 和 CloudRealKitFull（GreyDusk 收光）同時走完，中間不會先亮起來
     case P::CloudRealKitARag: return 3.0;
     default: return 0.25 * (Desc(p).maxV - Desc(p).minV);
   }
@@ -109,15 +117,21 @@ public:
     for (int i = 0; i < kParamCount; i++) if (std::strncmp(DescAt(i).key, "CloudRealKit", 12) == 0) Control(static_cast<P>(i));
     for (const auto& o : SkyCommon()) Control(o.first);
     for (const SkyEntry& e : table) for (const auto& o : e.ov) Control(o.first);
+    for (int t = 0; t < static_cast<int>(EWeather::Count); t++) if (const SkyEntry* e = WeatherSky(t)) for (const auto& o : e->ov) Control(o.first);
   }
   /** 天空表會改到的參數 */
   bool Controls(P p) const { return controlled_[static_cast<int>(p)]; }
   void Pin(P p) { pinned_[static_cast<int>(p)] = true; }
   void ClearPins() { for (bool& b : pinned_) b = false; }
   /** 下一格直接到位（重設、A/B 切換、讀檔） */
-  void Restart() { entry_ = nullptr; }
-  bool Active() const { return entry_ != nullptr; }
+  void Restart() { entry_ = nullptr; swap_ = primed_ = false; }
+  /** 正在蓋參數（包括元件雲和原本的雲之間的交接） */
+  bool Active() const { return entry_ != nullptr || swap_; }
   const SkyEntry* Current() const { return entry_; }
+  /** AzrDuskKeys.json 的光色套幾成：這套天空自己帶光色、或灰雲蓋滿時 0，過渡中慢慢變 */
+  double DuskKeyWeight() const { return keyW_; }
+  /** 夜晚的光色（NightLook）套幾成：只有自己帶光色的天空是 0 */
+  double NightLookWeight() const { return lookW_; }
   /** 還在過渡 */
   bool Moving() const { return moving_; }
 
@@ -132,14 +146,30 @@ public:
   /** a：進來是遊戲原本要套的參數，出去是蓋上天空之後的。snap＝直接到位（拍圖） */
   void Tick(Params& a, double realDt, bool snap) {
     const SkyEntry* want = Want(a, realDt, snap);
-    if (!want) { entry_ = nullptr; moving_ = false; return; }
+    const bool weather = swap_ || IsFixedSky(want) || IsFixedSky(entry_);      // 天氣在換：用天氣的過渡時間
+    if (weather && !(a[P::WeatherTransitionSec] > 0)) snap = true;
+    const double dt = realDt < 0 ? 0 : realDt > kSkyMaxStepSec ? kSkyMaxStepSec : realDt, ds = dt / (weather && !snap ? a[P::WeatherTransitionSec] : handT_ > 0 ? kSkyHandSec : BlendRealSec(a));
+    handT_ = handT_ > dt ? handT_ - dt : 0;
+    const bool real = a.I(P::CloudLook) == 1;
+    if (!snap && real && (swap_ || ((entry_ || primed_) && IsWeatherSky(want) != IsWeatherSky(entry_)))) {
+      if (!swap_) {
+        swap_ = true; old_ = entry_ ? 0 : 1; front_ = 0;
+        if (!entry_) for (P p : list_) cur_[p] = a[p];
+      }
+      Swap(want, a, ds);
+      return;
+    }
+    swap_ = false;
+    primed_ = real && !want;
+    if (!want) { entry_ = nullptr; moving_ = false; keyW_ = lookW_ = 1; return; }
+    if (IsWeatherSky(entry_) && !IsWeatherSky(want)) wetTail_ = true;
     if (!entry_) snap = true;
     entry_ = want;
     const Params to = Resolve(*want, a);
-    if (snap) cur_ = to;
-    else Step(to, (realDt < 0 ? 0 : realDt > kSkyMaxStepSec ? kSkyMaxStepSec : realDt) / BlendRealSec(a));
-    moving_ = false;
+    if (snap) cur_ = to; else Step(to, ds);
+    moving_ = Weights(want, snap ? 1.0 : 2.0 * ds);
     for (P p : list_) { if (cur_[p] != to[p]) moving_ = true; a[p] = cur_[p]; }
+    GateRain(a);
   }
 
   /** 這一套天空的完整目標值；base＝遊戲原本的值 */
@@ -155,18 +185,110 @@ public:
   }
 
 private:
+  /** 光色權重往目標走 step；回傳還沒到 */
+  bool Weights(const SkyEntry* want, double step) {
+    const auto go = [step](double& w, double to) { w = w < to ? std::fmin(to, w + step) : std::fmax(to, w - step); return w != to; };
+    const bool own = want && want->ownLight, k = go(keyW_, own || IsWeatherSky(want) ? 0.0 : 1.0), l = go(lookW_, own ? 0.0 : 1.0);
+    return k || l;
+  }
+  /** 灰雲蓋滿的天空（陰、雨、雷雨、霧）：和其他天空之間用灰雲幕交接。多雲不算，它和晴天一樣是一般的元件天空 */
+  static bool IsWeatherSky(const SkyEntry* e) { return e && e != WeatherSky(static_cast<int>(EWeather::Cloudy)) && IsFixedSky(e); }
+  /** 由天氣決定的天空（多雲、陰、雨、雷雨、霧）：換過去、換回來都用天氣的過渡時間 */
+  static bool IsFixedSky(const SkyEntry* e) {
+    for (int t = 0; e && t < static_cast<int>(EWeather::Count); t++) if (e == WeatherSky(t)) return true;
+    return false;
+  }
+  static bool IsKit(P p) { return std::strncmp(Desc(p).key, "CloudRealKit", 12) == 0; }
+  static bool IsCover(P p) { return p == P::CloudRealKitACov || p == P::CloudRealKitBCov || p == P::CloudRealKitUCov || p == P::CloudRealKitCAmt || p == P::CloudRealKitRain; }
+
+  /** 雲夠厚才下雨、打雷 */
+  void GateRain(Params& a) {
+    if (!IsWeatherSky(entry_)) {      // 剛從雨天換過來：灰雲已經散了，還在退的雨不要落在藍天下
+      if (!(a[P::WeatherRain] > 0) && !(a[P::WeatherLightning] > 0)) wetTail_ = false;
+      if (wetTail_) a[P::WeatherRain] = a[P::WeatherLightning] = 0;
+      return;
+    }
+    wetTail_ = false;
+    const double k = Ease((cur_[P::CloudRealKitACov] - 0.5) / 0.4);
+    if (k >= 1 || Pinned(P::CloudRealKitACov)) return;
+    a[P::WeatherRain] *= k;
+    a[P::WeatherLightning] *= k;
+  }
+
+  /** 一般天氣 ↔ 陰雨的交接。灰雲幕（front_）沒滿以前，下面的雲只會變多、不會變少；兩種雲是兩個材質，一邊到 0 才換另一邊 */
+  void Swap(const SkyEntry* want, Params& a, double ds) {
+    if (IsWeatherSky(entry_) && !IsWeatherSky(want)) wetTail_ = true;
+    const double rain = a[P::WeatherRain];
+    const bool grey = IsWeatherSky(want);
+    entry_ = want;
+    moving_ = true;
+    Params to = want ? Resolve(*want, a) : a;
+    if (want && !(to[P::CloudRealKit] > 0.5)) { swap_ = false; return; }      // 拍圖清單固定用原本的雲
+    bool on = cur_[P::CloudRealKit] > 0.5, below = false;      // below＝下面的雲已經是目標的樣子
+    const bool covered = front_ >= 1;
+    if (want && on) {
+      bool same = true;
+      for (P p : list_) same = same && (cur_[p] == to[p] || p == P::CloudRealKitFront);
+      below = same || (grey && cur_[P::CloudRealKitACov] >= 1 && cur_[P::CloudRealKitFull] >= 1 && SamePattern(to));
+      if (covered || below) { Step(to, ds); Weights(want, 2.0 * ds); }      // 光色和雲同時換，中間不會一下亮一下暗
+      if (same && front_ <= 0) { swap_ = false; moving_ = false; }
+    } else if (want) {      // 舊雲淡掉，換成元件雲
+      Weights(want, 1.0);      // 元件雲還沒出來，光色檔本來就沒有作用
+      for (P p : list_) if (!IsKit(p)) Move(p, to[p], ds);
+      if (covered) old_ -= 5.0 * ds;
+      if (old_ <= 0) {      // 元件雲的樣子直接到位，雲量從 0 開始
+        old_ = 0;
+        for (P p : list_) if (IsKit(p)) cur_[p] = IsCover(p) && !Pinned(p) ? 0.0 : to[p];
+        if (!Pinned(P::CloudRealKitUThickM)) cur_[P::CloudRealKitUThickM] = kSkyMinUThickM;
+      }
+    } else if (on) {      // 元件雲散掉，換回原本的雲
+      if (covered) {
+        bool gone = true;
+        for (P p : list_) if (IsKit(p)) to[p] = IsCover(p) ? 0.0 : cur_[p];
+        Step(to, ds);
+        for (P p : list_) gone = gone && !(IsCover(p) && cur_[p] > 0);
+        if (gone) { cur_[P::CloudRealKit] = 0; old_ = 0; }
+      }
+    } else {
+      old_ = old_ + 5.0 * ds < 1 ? old_ + 5.0 * ds : 1;
+      bool same = true;
+      for (P p : list_) if (!IsKit(p)) { Move(p, a[p], ds); same = same && cur_[p] == a[p]; }
+      below = old_ >= 1;
+      if (below && same && front_ <= 0 && (rain <= 0 || rain == lastRain_)) { swap_ = false; primed_ = true; moving_ = false; lastRain_ = rain; return; }      // 原本的雨還在退：等它退完
+    }
+    front_ += (below ? -4.0 : 4.0) * ds;
+    front_ = front_ < 0 ? 0 : front_ > 1 ? 1 : front_;
+    lastRain_ = rain;
+    on = cur_[P::CloudRealKit] > 0.5;
+    for (P p : list_) if (on || !IsKit(p)) a[p] = cur_[p];
+    a[P::CloudRealKit] = on ? 1 : 0;
+    a[P::CloudRealKitFront] = front_;
+    const double k = on ? Ease((cur_[P::CloudRealKitACov] - 0.5) / 0.4) * cur_[P::CloudRealKitFull] : 0.0;
+    a[P::WeatherRain] *= k;
+    a[P::WeatherLightning] *= k;
+    if (!on) for (P p : {P::CloudRealDens, P::CloudRealSkyMid, P::CloudRealSkyCir, P::CloudRealCirAmt, P::CloudRealRainExt}) a[p] *= Ease(old_);
+  }
+  bool SamePattern(const Params& to) const {
+    for (P p : SkyLayers()[0].pattern) if (cur_[p] != to[p]) return false;
+    return true;
+  }
+
   bool Pinned(P p) const { return pinned_[static_cast<int>(p)]; }
   void Control(P p) { bool& c = controlled_[static_cast<int>(p)]; if (!c) { c = true; list_.push_back(p); } }
 
   const SkyEntry* Want(const Params& a, double realDt, bool& snap) {
     const int pick = a.I(P::WeatherSkyPick);
-    if (!a.B(P::WeatherSkyAuto) && pick == 0) return nullptr;
-    if (a.I(P::CloudLook) != 1 || a.I(P::WeatherType) != 0 || a[P::WeatherRain] > 0) return nullptr;
+    if (a.I(P::CloudLook) != 1) return nullptr;
     const SkyTime t = ToSkyTime(a);
     const long long day = SkyDayNumber(t.year, t.month, t.day);
     const double now = static_cast<double>(day) * 24.0 + t.hourLocal, rate = a[P::TimeRate] > 0 ? a[P::TimeRate] : 0;
-    if (std::fabs(now - lastHours_ - realDt * rate / 3600.0) > kSkyJumpHours) snap = true;
-    lastHours_ = now;
+    const double off = std::fabs(now - lastHours_ - realDt * rate / 3600.0);
+    const bool hand = off > kSkyHandHours;
+    lastHours_ = now;      // 固定用一種天空的天氣也要記：不然切回晴天時會以為時刻跳了好幾個小時，整片天空一格就換掉
+    if (hand && entry_) handT_ = 3.0 * kSkyHandSec;
+    if (const SkyEntry* w = WeatherSky(a.I(P::WeatherType))) return w;
+    if ((!a.B(P::WeatherSkyAuto) && pick == 0) || a.I(P::WeatherType) != 0) return nullptr;
+    if (off > kSkyJumpHours && !swap_ && !IsFixedSky(entry_)) snap = true;
     if (pick > 0) {
       for (const SkyEntry& e : *table_) if (e.id == pick) return &e;
       return nullptr;      // 沒有這個編號：用原本的天空
@@ -175,6 +297,11 @@ private:
     if (std::memcmp(key, sunKey_, sizeof key) != 0) { sun_ = SunHoursFor(a); std::memcpy(sunKey_, key, sizeof key); }
     double lead = snap ? 0.0 : BlendRealSec(a) * rate / 3600.0;
     if (lead > 2.5) lead = 2.5;
+    // 拍照單的天空：剛打開、用選單改時刻、從陰雨換回晴天時，照時刻挑；之後在它的範圍內維持不變
+    const double rel = t.hourLocal - sun_.set;
+    const auto in = [rel](const SkyEntry& e) { return rel >= e.from && rel < e.to; };
+    if (entry_ && !snap && !hand && !IsWeatherSky(entry_) && in(*entry_)) return entry_;
+    if (snap || hand || !entry_ || IsFixedSky(entry_)) for (const SkyEntry& e : *table_) if (in(e)) return &e;
     return PickSky(*table_, a.I(P::WeatherSkySeed), SkySlotAt(day, t.hourLocal, sun_, lead));
   }
 
@@ -238,7 +365,10 @@ private:
   Params cur_;
   const SkyEntry* entry_ = nullptr;
   bool moving_ = false;
-  double lastHours_ = 0;
+  bool swap_ = false, primed_ = false;      // 正在和原本的雲交接；上一格是原本的雲（剛打開時不是，直接到位）
+  double old_ = 1, front_ = 0, lastRain_ = 0;      // 原本的雲剩多少、灰雲幕多滿
+  double lastHours_ = 0, keyW_ = 1, lookW_ = 1, handT_ = 0;
+  bool wetTail_ = false;      // 換掉雨天的天空了，遊戲原本的雨還在退
   SunHours sun_;
   double sunKey_[4] = {-1, -1, -1, -1};
 };

@@ -76,6 +76,7 @@ std::vector<Ov> WeatherOverrides(int type) {
   }
 }
 
+// 陰、雨、雷雨的雲和光色在 AzrSkyTable.h 的 WeatherSky()（SkyVariation 蓋上去）；下面這三種的 CloudReal* 只在拍圖清單寫 CloudRealKit 0 時看得到。
 // 寫實外觀（CloudLook 1）各天氣相對網頁值的改動。全部【提案】；2026-12-23 對著導演給的參考圖調
 // 晴天的布局天空＋大積雲：白天過關時拍照用的整組數值（r12～r13）搬進遊戲預設。0＝關（其他天氣、天空心情用原本的雲）【提案】
 const std::vector<Ov>& RealSkyOverrides() {
@@ -102,7 +103,8 @@ std::vector<Ov> RealOverrides(int type) {
       break;
     case EWeather::Overcast:
       o = {{P::CloudBaseFt, 4500}, {P::CloudLowFt, 4500}, {P::CloudRealVolKm, 44}, {P::CloudRealVolZ, 0.7}, {P::CloudRealVolGrow, 100}, {P::CloudRealVol2, 0}, {P::CloudRealTowerH, 0}, {P::CloudTopFt, 9000}, {P::CloudTowerFt, 20000}, {P::CloudAltoBaseFt, 20000}, {P::CloudCirrusBaseFt, 33000}, {P::CloudCoverage, 0.95},
-          {P::CloudRealDeck, 1}, {P::CloudRealBaseRelief, 500}, {P::CloudRealStratAmt, 0}, {P::CloudRealCirAmt, 0}, {P::CloudRealGrey, 0.8}, {P::CloudRealAmbient, 1.3}, {P::CloudRealBounce, 1.5}, {P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 0.5}, {P::CloudExposure, 1.25}};
+          {P::CloudRealDeck, 1}, {P::CloudRealBaseRelief, 500}, {P::CloudRealStratAmt, 0}, {P::CloudRealCirAmt, 0}, {P::CloudRealGrey, 0.8}, {P::CloudRealAmbient, 1.3}, {P::CloudRealBounce, 1.5}, {P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 0.5}, {P::CloudExposure, 1.25},
+          {P::FogFromWebHaze, 0}, {P::FogDensity, 0}};      // 同雨、雷雨：高度霧會在海平線留一條暗帶；遠方灰白由大氣做【提案】
       break;
     case EWeather::Rain:
       o = shafts;
@@ -114,7 +116,7 @@ std::vector<Ov> RealOverrides(int type) {
       o.insert(o.end(), {{P::CloudBaseFt, 3500}, {P::CloudLowFt, 3500}, {P::CloudRealVolKm, 60}, {P::CloudRealVolZ, 1.7}, {P::CloudRealVolGrow, 600}, {P::CloudRealVol2, 600}, {P::CloudTopFt, 7500}, {P::CloudTowerFt, 44000}, {P::CloudAltoBaseFt, 30000}, {P::CloudCirrusBaseFt, 44000}, {P::CloudCoverage, 0.8},
           {P::CloudRealMapKm, 60}, {P::CloudRealSlopeKm, 0.32}, {P::CloudRealDeck, 0}, {P::SkyRealMie, 0.015}, {P::SunWeatherScale, 0.3}, {P::SunRealShaftBloom, 0}, {P::CloudRealBaseRelief, 900}, {P::CloudRealCoverK, 1.1}, {P::CloudRealLump, 1}, {P::CloudRealCone, 0.7}, {P::CloudRealTowerH, 0}, {P::CloudRealStratAmt, 0.35}, {P::CloudRealCirAmt, 0.2}, {P::CloudRealGrey, 0.65}, {P::CloudRealAmbient, 1.4}, {P::CloudRealBounce, 1.4}, {P::CloudRealRainExt, 0.0011}, {P::CloudExposure, 0.95}});
       break;
-    case EWeather::Fog: o = {{P::SunCloudShadowStrength, 1}}; break;
+    case EWeather::Fog: o = {{P::SunCloudShadowStrength, 1}, {P::FogFromWebHaze, 0}, {P::FogDensity, 0}}; break;      // 引擎的高度霧只有貼海幾十公尺，像一張紙蓋在海上，海平線有黑邊、白帶；霧改由大氣的水氣做（WeatherSky 的 9006）【提案】
     default: o = {{P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 2.8}, {P::CloudRealAmbient, 1.85}, {P::CloudRealAmbFloor, 0.9}, {P::CloudRealMsOcclusion, 0.34}, {P::CloudRealVolKm, 0}, {P::CloudRealLesKm, 60}, {P::CloudRealLesGrow, 140}, {P::CloudRealLesThin, 0.3}, {P::CloudRealLesOffN, 3}, {P::CloudRealLesOffE, 7}, {P::CloudRealWarp, 0}, {P::CloudRealLump, 0.1}, {P::CloudRealBillow, 1.4}, {P::CloudRealFine, 2.2}, {P::CloudRealTorn, 0.8}, {P::CloudRealWispM, 220}, {P::SkyRealMie, 0.002}, {P::OceanRealTint, 0.6}, {P::OceanRoughness, 0.45}, {P::PostSaturation, 1.3}, {P::PostExposureBias, -0.2}, {P::PostContrast, 1.15}, {P::SkyRealAerial, 1.4}, {P::CloudRealGrey, 0}, {P::CloudRealCoverK, 1.22}, {P::CloudRealStratAmt, 0.1}, {P::CloudRealCirAmt, 0.2}, {P::SkyNightStars, 0.6}, {P::SkyNightGalaxy, 0.6},
           // r13 的海：倒影收淡（白雲的倒影抹在海面上會把漸層蓋成灰的）、浪加大、天光擷取加細
           {P::OceanWaveHeightM, 3.5}, {P::OceanWaveLengthM, 170}, {P::OceanV2Swell, 0.65}, {P::OceanChoppiness, 1.1}, {P::OceanV2Whitecap, 3}, {P::OceanV2Surf, 1}, {P::OceanV2ShoreFoam, 1.6}, {P::SkyLightCubemapRes, 1024}}; break;
@@ -326,6 +328,7 @@ void ApplyLook(Params& p, int look) {
   ApplyWeatherType(p, p.I(P::WeatherType));
 }
 Params GameDefaults() { Params p; ApplyLook(p, 1); return p; }
+double RainDuskEV(double el) { return Ease((18.0 - el) / 11.0) * Ease((el + 10.0) / 8.0); }
 double RealDuskEV(double el) {
   auto s = [](double a, double b, double x) { return Ease((x - a) / (b - a)); };
   // 太陽下去以後少補一點（原本 -3 度補到最多，天空反而比日落亮，像白天）；太陽還在時和 -13 度以下不變【提案】
@@ -409,9 +412,21 @@ double KitFarTopM(const Params& p) {
   if (p[P::CloudRealKitACov] > 0.0) up(p[P::CloudRealKitABaseM] + 1.3 * p[P::CloudRealKitAThickM] + 120.0 + 1500.0);      // ＋1,500：爬到雲上時換成高空那一套雲堆
   if (p[P::CloudRealKitBCov] > 0.0) up(p[P::CloudRealKitBBaseM] + 1.3 * p[P::CloudRealKitBThickM] + 120.0);
   if (p[P::CloudRealKitUCov] > 0.0) up(p[P::CloudRealKitUBaseM] + 1.1 * p[P::CloudRealKitUThickM] + 120.0);
+  if (p[P::CloudRealKitFront] > 0.0) up(4300.0 + 100.0);
   if (p[P::CloudRealKitFog] > 0.0) up(p[P::CloudRealKitFogTopM] + 410.0);
   if (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0) up(5200.0);      // 貼海的空氣層從鏡頭上方起算：鏡頭在一般雲頂 16,000 ft 以下都要包得到
   return top;
+}
+
+int KitLite(const Params& p) {
+  static const P both[] = {P::CloudRealKitFog, P::CloudRealKitUnder, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitFan, P::CloudRealKitBeam, P::CloudRealKitFront, P::CloudRealKitRain, P::CloudRealKitBand, P::CloudRealKitDayVeil, P::CloudRealKitRelief, P::CloudRealKitUBelly, P::CloudRealKitUJoin};
+  static const P deck[] = {P::CloudRealKitUCov, P::CloudRealKitUTuft, P::CloudRealKitUNear, P::CloudRealKitUVeil, P::CloudRealKitULow};
+  static const P sea[] = {P::CloudRealKitFull, P::CloudRealKitBLong, P::CloudRealKitSunSoft, P::CloudRealKitSplit, P::CloudRealKitFarMid, P::CloudRealKitAVary, P::CloudRealKitThin};
+  for (P q : both) if (p[q] != 0.0) return 0;
+  bool d = true, s = true;
+  for (P q : deck) d = d && p[q] == 0.0;
+  for (P q : sea) s = s && p[q] == 0.0;
+  return d ? 1 : s ? 2 : 0;
 }
 
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double traceKm) {

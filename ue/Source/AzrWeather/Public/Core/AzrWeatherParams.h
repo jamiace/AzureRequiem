@@ -107,6 +107,8 @@ void ApplyLook(Params& p, int look);
 Params GameDefaults();
 /** 寫實外觀的補曝光（EV）：太陽 6° 以下開始加，−4° 左右最多（暮光），月亮照亮後收回一部分 */
 double RealDuskEV(double sunElevationDeg);
+/** 陰雨天傍晚補曝光的曲線（乘 PostRainDuskEV）：太陽 18 度開始、7 度補滿，-2 度以下慢慢收、-10 度收完（夜晚不變）【提案】 */
+double RainDuskEV(double sunElevationDeg);
 
 /** 時間流動：依 TimeRate（遊戲秒／現實秒）前進 realSeconds，跨午夜會換日、換月、換年（含閏年） */
 void AdvanceClock(Params& p, double realSeconds);
@@ -148,6 +150,8 @@ bool KitRoundAir(const Params& p);
 double HorizonCumulusAmount(const Params& p);
 /** 元件天空開著遠雲、又沒有高空雲（KitCAmt 0）時，雲真正的最高點（m）；其他情況回傳 0＝不收 */
 double KitFarTopM(const Params& p);
+/** 元件天空的精簡版材質能不能用：1＝層雲版、2＝雲海版、0＝要用完整版。精簡版把用不到的參數寫死成 0（build_sky_kit.py 的 LITE），這裡確認那些參數真的全是 0【提案】 */
+int KitLite(const Params& p);
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm = kDefaultPlanetRadiusKm, double traceKm = -1.0);
 
 /**

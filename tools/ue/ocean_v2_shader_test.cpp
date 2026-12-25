@@ -227,9 +227,15 @@ int main() {
   {
     Cfg c = Base(); g_ddx = 30.f;
     auto tilt = [&](float zM, float el, float dM = 10000.f) { double t = 0; for (int i = 0; i < 200; i++) { const AzrV2Out o = Surf(c, 300 + i * 71.3, 500 + i * 37.7, T, float3(-dM * 100, 0, -zM * 100), el); t += o.Normal.x / o.Normal.z / 200; } return t; };
-    const double farLow = tilt(50, 2.f), farDay = tilt(50, 40.f), nearLow = tilt(2000, 2.f), nearDay = tilt(2000, 40.f), hiLow = tilt(1500, 2.f, 300000.f), hiDay = tilt(1500, 40.f, 300000.f);
+    const double farLow = tilt(50, 2.f), farDay = tilt(50, 25.f), nearLow = tilt(2000, 2.f), nearDay = tilt(2000, 25.f),      // 白天取太陽 25 度：26 度以上往下看的海故意改了粗糙度（cu44、cu45），另外在下面查
+                  hiLow = tilt(1500, 2.f, 300000.f), hiDay = tilt(1500, 40.f, 300000.f);
     std::printf("  朝鏡頭的平均傾斜：貼海平線 日落 %.3f／白天 %.3f，往下看 日落 %.3f／白天 %.3f，高空貼海平線 日落 %.3f／白天 %.3f\n", farLow, farDay, nearLow, nearDay, hiLow, hiDay);
     check(farDay > 0.05 && std::fabs(farLow - farDay) < 1e-6 && std::fabs(nearLow - nearDay) < 1e-6 && hiLow < 0.35 * hiDay, "低空日落與往下看同白天（認可版的碎亮點），高空日落的遠海不朝鏡頭傾");
+    // 白天的海灰斑（cu45）：太陽 40 度、往下看，陣風濃淡不可以讓相鄰海面的粗糙度跳好幾倍；貼海平線看時和 25 度完全相同
+    auto rough = [&](float zM, float dM, float el) { Cfg d = Base(); std::pair<double, double> r(1e9, 0); for (int i = 0; i < 400; i++) { const double v = Surf(d, 300 + i * 71.3, 500 + i * 37.7, T, float3(-dM * 100, 0, -zM * 100), el).Rough; r.first = std::min(r.first, v); r.second = std::max(r.second, v); } return r; };
+    g_ddx = 2.f; const auto rd = rough(213, 1060, 40.f), rf = rough(50, 10000, 40.f), rf0 = rough(50, 10000, 25.f);
+    std::printf("  太陽 40 度往下看的粗糙度 %.3f～%.3f；貼海平線 %.4f～%.4f（25 度 %.4f～%.4f）\n", rd.first, rd.second, rf.first, rf.second, rf0.first, rf0.second);
+    check(rd.first > 0 && rd.second < 2.0 * rd.first && rf == rf0, "白天往下看的海粗糙度連續、沒有灰斑；貼海平線不受影響");
   }
   // 9. 浪頭透光：太陽在浪背後才亮、浪谷不亮
   {

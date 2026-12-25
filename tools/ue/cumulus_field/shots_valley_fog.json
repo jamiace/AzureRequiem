@@ -19,11 +19,12 @@
     "CloudRealKit": 1,
     "CloudRealKitACov": 0,
     "CloudRealKitBCov": 0,
-    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitCAmt": 1,
     "CloudRealKitDens": 0.03,
     "CloudRealKitLit": 0.6,
     "CloudRealKitShade": 1.5,
-    "CloudRealKitFog": 1
+    "CloudRealKitFog": 1,
+    "CloudRealKitCDir": 0.2
    },
    "vfov": 42,
    "date": [
@@ -50,11 +51,13 @@
     "CloudRealKit": 1,
     "CloudRealKitACov": 0,
     "CloudRealKitBCov": 0,
-    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitCAmt": 1,
     "CloudRealKitDens": 0.03,
     "CloudRealKitLit": 0.6,
     "CloudRealKitShade": 1.5,
-    "CloudRealKitFog": 1
+    "CloudRealKitFog": 1,
+    "CloudRealKitCDir": 170.21,
+    "CloudRealKitCOffN": 15
    },
    "vfov": 42,
    "date": [
@@ -81,11 +84,13 @@
     "CloudRealKit": 1,
     "CloudRealKitACov": 0,
     "CloudRealKitBCov": 0,
-    "CloudRealKitCAmt": 0.5,
+    "CloudRealKitCAmt": 1,
     "CloudRealKitDens": 0.03,
     "CloudRealKitLit": 0.6,
     "CloudRealKitShade": 1.5,
-    "CloudRealKitFog": 1
+    "CloudRealKitFog": 1,
+    "CloudRealKitCDir": 200.21,
+    "CloudRealKitCOffN": 15
    },
    "vfov": 45,
    "date": [
@@ -116,7 +121,8 @@
     "CloudRealKitDens": 0.03,
     "CloudRealKitLit": 0.6,
     "CloudRealKitShade": 1.5,
-    "CloudRealKitFog": 1
+    "CloudRealKitFog": 1,
+    "CloudRealKitCDir": 240.21
    },
    "vfov": 42,
    "date": [
