@@ -1,4 +1,5 @@
-// 見 SAzrMobileHud.h。未實測（雲端沒有 UE）。尺寸單位＝1080 高的畫面（引擎依手機大小縮放）。
+// 見 SAzrMobileHud.h。未實測（雲端沒有 UE）。尺寸單位見 azrm::UiShortUnits：細長螢幕短邊 672、接近正方形 1330。
+//   每一格都照當時的螢幕重排：摺疊機展開、摺起、直拿、橫拿都用同一套介面。
 #include "SAzrMobileHud.h"
 
 #include "AzrMobileGameMode.h"
@@ -11,7 +12,8 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSafeZone.h"
-#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SLeafWidget.h"
@@ -30,10 +32,18 @@ namespace
 	public:
 		SLATE_BEGIN_ARGS(SAzrTouchPad) {}
 			SLATE_ARGUMENT(TWeakObjectPtr<AAzrMobileGameMode>, Game)
+			SLATE_ATTRIBUTE(float, BottomInset)
 		SLATE_END_ARGS()
-		void Construct(const FArguments& A) { Game = A._Game; Ring = FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.10f), StickR, FLinearColor(1, 1, 1, 0.55f), 3.f); Knob = FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.80f), 52.f); }
+		void Construct(const FArguments& A) { Game = A._Game; Inset = A._BottomInset; Ring = FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.10f), StickR, FLinearColor(1, 1, 1, 0.55f), 3.f); Knob = FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.80f), 52.f); }
 		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(1920, 1080); }
 
+		virtual void Tick(const FGeometry& G, const double, const float) override
+		{
+			// 展開、摺起、轉向：手指的座標全變了，先當作都放開，不然會一直往舊的方向飛
+			const FVector2D S(G.GetLocalSize()); if (S.Equals(Size, 1.0)) return;
+			Size = S; StickId = LookId = INDEX_NONE;
+			if (AAzrMobileGameMode* M = Game.Get()) { M->Stick.Up(); M->LookDX = M->LookDY = 0; M->bUp = M->bDown = false; }
+		}
 		virtual FReply OnTouchStarted(const FGeometry& G, const FPointerEvent& E) override { return Down(G, E); }
 		virtual FReply OnTouchMoved(const FGeometry& G, const FPointerEvent& E) override { return Move(G, E); }
 		virtual FReply OnTouchEnded(const FGeometry& G, const FPointerEvent& E) override { return Up(E.GetPointerIndex()); }
@@ -56,7 +66,7 @@ namespace
 		}
 
 	private:
-		static FVector2D Home(const FVector2D& S) { return FVector2D(250.0, S.Y - 410.0); }
+		FVector2D Home(const FVector2D& S) const { return FVector2D(210.0, S.Y - Inset.Get(0.f) - 22.0 - StickR - 24.0); }
 		FReply Down(const FGeometry& G, const FPointerEvent& E)
 		{
 			AAzrMobileGameMode* M = Game.Get(); if (!M || M->Phase != EAzrMobilePhase::Fly) return FReply::Unhandled();
@@ -84,13 +94,17 @@ namespace
 		}
 		TWeakObjectPtr<AAzrMobileGameMode> Game;
 		int32 StickId = INDEX_NONE, LookId = INDEX_NONE;
-		FVector2D Last = FVector2D::ZeroVector;
+		FVector2D Last = FVector2D::ZeroVector, Size = FVector2D::ZeroVector;
+		TAttribute<float> Inset;
 		FSlateBrush Ring, Knob;
 	};
 }
 
 AAzrMobileGameMode* SAzrMobileHud::Alive() const { return Game.Get(); }
 bool SAzrMobileHud::Flying() const { const AAzrMobileGameMode* G = Alive(); return G && G->Phase == EAzrMobilePhase::Fly; }
+
+FVector2D SAzrMobileHud::Pixels() const { const FVector2D S(GetTickSpaceGeometry().GetLocalSize()); return S.X > 1 && S.Y > 1 ? S : FVector2D(1920, 1080); }
+bool SAzrMobileHud::Narrow() const { const FVector2D S = Pixels(); return azrm::UiNarrow(S.X, S.Y); }
 
 TSharedRef<SWidget> SAzrMobileHud::Chip(const FString& Label, TFunction<bool()> On, TFunction<void()> Do, float MinW)
 {
@@ -116,12 +130,16 @@ void SAzrMobileHud::Construct(const FArguments& Args)
 	TimeStyle.SetNormalBarImage(BarBack).SetHoveredBarImage(BarBack).SetNormalThumbImage(Thumb).SetHoveredThumbImage(Thumb).SetBarThickness(14.f);
 	LoadStyle.SetBackgroundImage(BarBack).SetFillImage(BarFill).SetMarqueeImage(BarFill);
 	SetVisibility(EVisibility::SelfHitTestInvisible);
+	const TSharedRef<SWidget> Controls = MakeControls();
 	ChildSlot
 	[
+		SNew(SDPIScaler).DPIScale_Lambda([this]() { const FVector2D S = Pixels(); return float(FMath::Min(S.X, S.Y) / azrm::UiShortUnits(S.X, S.Y)); })
+		[
 		SNew(SOverlay)
-		+ SOverlay::Slot() [ SNew(SAzrTouchPad).Game(Game) ]
-		+ SOverlay::Slot() [ SNew(SSafeZone).IsTitleSafe(true).Padding(FMargin(28, 22)).Visibility_Lambda([this]() { return Flying() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }) [ MakeControls() ] ]
+		+ SOverlay::Slot() [ SNew(SAzrTouchPad).Game(Game).BottomInset_Lambda([this]() { return Bottom.IsValid() && !bHidden ? float(Bottom->GetDesiredSize().Y) : 0.f; }) ]
+		+ SOverlay::Slot() [ SNew(SSafeZone).IsTitleSafe(true).Padding(FMargin(28, 22)).Visibility_Lambda([this]() { return Flying() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }) [ Controls ] ]
 		+ SOverlay::Slot() [ SNew(SBorder).BorderImage(&Cover).Padding(0).Visibility_Lambda([this]() { return Flying() ? EVisibility::Collapsed : EVisibility::Visible; }) [ MakeLoading() ] ]
+		]
 	];
 }
 
@@ -138,72 +156,77 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 				[ SNew(SBox).WidthOverride(132).HeightOverride(124).HAlign(HAlign_Center).VAlign(VAlign_Center) [ SNew(STextBlock).Text(FText::FromString(L)).Font(Font(30, true)).ColorAndOpacity(Ink) ] ] ];
 	};
 
-	const TSharedRef<SHorizontalBox> Weather = SNew(SHorizontalBox);
+	const TSharedRef<SWrapBox> Weather = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(12, 12));
 	for (int32 I = 0; I < azrm::kWeatherCount; I++)
-		Weather->AddSlot().AutoWidth().Padding(0, 0, 12, 0) [ Chip(UTF8_TO_TCHAR(azrm::kWeathers[I].label), [this, I]() { const AAzrMobileGameMode* G = Alive(); return G && G->WeatherIndex == I; }, [this, I]() { if (AAzrMobileGameMode* G = Alive()) G->SetWeather(I); }, 76) ];
+		Weather->AddSlot() [ Chip(UTF8_TO_TCHAR(azrm::kWeathers[I].label), [this, I]() { const AAzrMobileGameMode* G = Alive(); return G && G->WeatherIndex == I; }, [this, I]() { if (AAzrMobileGameMode* G = Alive()) G->SetWeather(I); }, 76) ];
 
-	return SNew(SOverlay)
-		// 左上：高度、速度
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
-		[
-			SNew(SBorder).BorderImage(&Panel).Padding(FMargin(28, 14)).Visibility_Lambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
-			[ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? G->StatusText() : FText::GetEmpty(); }) ]
-		]
-		// 右上：畫質、收起介面
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top)
+	// 快捷時刻：3 月 20 日台北，日出約 06:01、日落約 18:09【提案】。橫的接在滑桿右邊，直的自己一排
+	auto Quick = [this, Hour](bool bNarrowOne)
+	{
+		const TSharedRef<SWrapBox> B = SNew(SWrapBox).UseAllottedSize(bNarrowOne).PreferredSize(2000).InnerSlotPadding(FVector2D(12, 12)).Visibility_Lambda([this, bNarrowOne]() { return Narrow() == bNarrowOne ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; });
+		B->AddSlot() [ Hour(TEXT("日出"), 6.25) ]; B->AddSlot() [ Hour(TEXT("正午"), 12.0) ]; B->AddSlot() [ Hour(TEXT("日落"), 17.75) ]; B->AddSlot() [ Hour(TEXT("夜晚"), 22.0) ];
+		B->AddSlot() [ Chip(TEXT("時間流動"), [this]() { const AAzrMobileGameMode* G = Alive(); return G && G->bTimeFlow; }, [this]() { if (AAzrMobileGameMode* G = Alive()) G->bTimeFlow = !G->bTimeFlow; }, 120) ];
+		return B;
+	};
+	auto Small = [this](TFunction<FText()> Label, TFunction<void()> Do)
+	{
+		return SNew(SButton).ButtonStyle(&Clear).ContentPadding(FMargin(0)).IsFocusable(false).OnClicked_Lambda([Do]() { Do(); return FReply::Handled(); })
+			[ SNew(SBorder).BorderImage(&Panel).Padding(FMargin(26, 18)) [ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Ink).Text_Lambda([Label]() { return Label(); }) ] ];
+	};
+	const TSharedRef<SWidget> Quality = Small([this]() { static const TCHAR* N[] = {TEXT("畫質 低"), TEXT("畫質 中"), TEXT("畫質 高")}; const AAzrMobileGameMode* G = Alive(); return FText::FromString(N[G ? int32(G->Quality) : 1]); },
+		[this]() { if (AAzrMobileGameMode* G = Alive()) G->SetQuality(EAzrMobileQuality((int32(G->Quality) + 1) % int32(EAzrMobileQuality::Count))); });
+	Quality->SetVisibility(TAttribute<EVisibility>::CreateLambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::Visible; }));
+
+	SAssignNew(Bottom, SBorder).BorderImage(&Panel).Padding(FMargin(26, 16)).Visibility_Lambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::Visible; })
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center) [ SNew(SBox).WidthOverride(128) [ SNew(STextBlock).Font(Font(34, true)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return FText::FromString(UTF8_TO_TCHAR(azrm::HourText(G ? G->HourNow : 0).c_str())); }) ] ]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(8, 0, 20, 0)
 			[
-				SNew(SButton).ButtonStyle(&Clear).ContentPadding(FMargin(0)).IsFocusable(false).Visibility_Lambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::Visible; })
-				.OnClicked_Lambda([this]() { if (AAzrMobileGameMode* G = Alive()) G->SetQuality(EAzrMobileQuality((int32(G->Quality) + 1) % int32(EAzrMobileQuality::Count))); return FReply::Handled(); })
-				[ SNew(SBorder).BorderImage(&Panel).Padding(FMargin(28, 18)) [ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Ink).Text_Lambda([this]() { static const TCHAR* N[] = {TEXT("畫質 低"), TEXT("畫質 中"), TEXT("畫質 高")}; const AAzrMobileGameMode* G = Alive(); return FText::FromString(N[G ? int32(G->Quality) : 1]); }) ] ]
+				SNew(SBox).HeightOverride(84) [ SNew(SSlider).Style(&TimeStyle).IsFocusable(false).IndentHandle(true).PreventThrottling(true)
+					.Value_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? float(azrm::HourToSlider(G->HourNow)) : 0.f; })
+					.OnValueChanged_Lambda([this](float V) { if (AAzrMobileGameMode* G = Alive()) G->HourNow = azrm::SliderToHour(V); }) ]
 			]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				SNew(SButton).ButtonStyle(&Clear).ContentPadding(FMargin(0)).IsFocusable(false).OnClicked_Lambda([this]() { bHidden = !bHidden; return FReply::Handled(); })
-				[ SNew(SBorder).BorderImage(&Panel).Padding(FMargin(28, 18)) [ SNew(STextBlock).Font(Font(24)).ColorAndOpacity_Lambda([this]() { return FSlateColor(bHidden ? Dim : Ink); }).Text_Lambda([this]() { return FText::FromString(bHidden ? TEXT("顯示") : TEXT("收起")); }) ] ]
-			]
+			+ SHorizontalBox::Slot().AutoWidth() [ Quick(false) ]
 		]
-		// 右邊：升、降、速度
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center)
+		+ SVerticalBox::Slot().AutoHeight() [ Quick(true) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0) [ Weather ]
+	];
+
+	// 由上到下：數字與小按鈕、中間（升降、速度靠右下）、下面的面板。中間自己伸縮，兩塊不會疊在一起
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SVerticalBox).Visibility_Lambda(Shown)
-			+ SVerticalBox::Slot().AutoHeight() [ Hold(TEXT("升"), &AAzrMobileGameMode::bUp) ]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 16) [ Hold(TEXT("降"), &AAzrMobileGameMode::bDown) ]
-			+ SVerticalBox::Slot().AutoHeight()
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top)
+			[
+				SNew(SBorder).BorderImage(&Panel).Padding(FMargin(26, 14)).Visibility_Lambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+				[ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? G->StatusText(Narrow()) : FText::GetEmpty(); }) ]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1) [ SNullWidget::NullWidget ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 0, 12, 0) [ Quality ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top) [ Small([this]() { return FText::FromString(bHidden ? TEXT("顯示") : TEXT("收起")); }, [this]() { bHidden = !bHidden; }) ]
+		]
+		+ SVerticalBox::Slot().FillHeight(1).HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0, 0, 0, 18)
+		[
+			SNew(SHorizontalBox).Visibility_Lambda(Shown)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(0, 0, 16, 0)
 			[
 				SNew(SButton).ButtonStyle(&Clear).ContentPadding(FMargin(0)).IsFocusable(false).OnClicked_Lambda([this]() { if (AAzrMobileGameMode* G = Alive()) G->NextSpeed(); return FReply::Handled(); })
 				[ SNew(SBorder).BorderImage(&Panel).HAlign(HAlign_Center).VAlign(VAlign_Center) [ SNew(SBox).WidthOverride(132).HeightOverride(124).HAlign(HAlign_Center).VAlign(VAlign_Center)
 					[ SNew(STextBlock).Justification(ETextJustify::Center).Font(Font(25)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return FText::FromString(FString::Printf(TEXT("速度\n×%d"), G ? int32(azrw::kSpeedSteps[G->Drone.step]) : 1)); }) ] ] ]
 			]
-		]
-		// 下面：時間一排、天氣一排
-		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom)
-		[
-			SNew(SBorder).BorderImage(&Panel).Padding(FMargin(26, 16)).Visibility_Lambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::Visible; })
+			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center) [ SNew(SBox).WidthOverride(128) [ SNew(STextBlock).Font(Font(34, true)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return FText::FromString(UTF8_TO_TCHAR(azrm::HourText(G ? G->HourNow : 0).c_str())); }) ] ]
-					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(8, 0, 24, 0)
-					[
-						SNew(SBox).HeightOverride(84) [ SNew(SSlider).Style(&TimeStyle).IsFocusable(false).IndentHandle(true).PreventThrottling(true)
-							.Value_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? float(azrm::HourToSlider(G->HourNow)) : 0.f; })
-							.OnValueChanged_Lambda([this](float V) { if (AAzrMobileGameMode* G = Alive()) G->HourNow = azrm::SliderToHour(V); }) ]
-					]
-					// 快捷時刻：3 月 20 日台北，日出約 06:01、日落約 18:09【提案】
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0) [ Hour(TEXT("日出"), 6.25) ]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0) [ Hour(TEXT("正午"), 12.0) ]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0) [ Hour(TEXT("日落"), 17.75) ]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0) [ Hour(TEXT("夜晚"), 22.0) ]
-					+ SHorizontalBox::Slot().AutoWidth() [ Chip(TEXT("時間流動"), [this]() { const AAzrMobileGameMode* G = Alive(); return G && G->bTimeFlow; }, [this]() { if (AAzrMobileGameMode* G = Alive()) G->bTimeFlow = !G->bTimeFlow; }, 120) ]
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0) [ SNew(SScrollBox).Orientation(Orient_Horizontal).ScrollBarVisibility(EVisibility::Collapsed) + SScrollBox::Slot() [ Weather ] ]
+				+ SVerticalBox::Slot().AutoHeight() [ Hold(TEXT("升"), &AAzrMobileGameMode::bUp) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0) [ Hold(TEXT("降"), &AAzrMobileGameMode::bDown) ]
 			]
-		];
+		]
+		+ SVerticalBox::Slot().AutoHeight() [ Bottom.ToSharedRef() ];
 }
 
 TSharedRef<SWidget> SAzrMobileHud::MakeLoading()
@@ -216,10 +239,10 @@ TSharedRef<SWidget> SAzrMobileHud::MakeLoading()
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 70, 0, 0) [ SNew(STextBlock).Font(Font(30)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? G->PhaseTitle() : FText::GetEmpty(); }) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 26, 0, 0)
 		[
-			SNew(SBox).WidthOverride(900).HeightOverride(14).Visibility_Lambda([Failed]() { return Failed() ? EVisibility::Hidden : EVisibility::HitTestInvisible; })
+			SNew(SBox).WidthOverride(560).HeightOverride(14).Visibility_Lambda([Failed]() { return Failed() ? EVisibility::Hidden : EVisibility::HitTestInvisible; })
 			[ SNew(SProgressBar).Style(&LoadStyle).FillColorAndOpacity(FLinearColor::White).Percent_Lambda([this]() -> TOptional<float> { const AAzrMobileGameMode* G = Alive(); const float P = G ? G->PhaseProgress() : -1.f; return P < 0 ? TOptional<float>() : TOptional<float>(P); }) ]
 		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 22, 0, 0) [ SNew(SBox).MaxDesiredWidth(1300) [ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Dim).AutoWrapText(true).Justification(ETextJustify::Center).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? G->PhaseDetail() : FText::GetEmpty(); }) ] ]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 22, 0, 0) [ SNew(SBox).MaxDesiredWidth(600) [ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Dim).AutoWrapText(true).Justification(ETextJustify::Center).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? G->PhaseDetail() : FText::GetEmpty(); }) ] ]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 44, 0, 0)
 		[ SNew(SBox).Visibility_Lambda([Failed]() { return Failed() ? EVisibility::Visible : EVisibility::Hidden; }) [ Chip(TEXT("再試一次"), []() { return true; }, [this]() { if (AAzrMobileGameMode* G = Alive()) G->Retry(); }, 200) ] ]
 	];

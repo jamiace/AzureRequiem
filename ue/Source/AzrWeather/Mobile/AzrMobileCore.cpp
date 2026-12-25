@@ -114,6 +114,16 @@ std::string HourText(double h) {
   char b[16]; std::snprintf(b, sizeof b, "%02d:%02d", m / 60, m % 60); return b;
 }
 
+double UiShortUnits(double w, double h) {
+  const double a = std::max(w, h) / std::max(std::min(w, h), 1.0);
+  return 1330 + (672 - 1330) * Smooth(1.25, 1.75, a);      // 正方形約 5.3 吋寬、細長約 2.6 吋寬：84 單位的按鈕都約 8.5 公釐
+}
+bool UiNarrow(double w, double h) { return UiShortUnits(w, h) * w / std::max(std::min(w, h), 1.0) < 1100; }
+double CameraHFovDeg(double aspect) {
+  const double r = kPi / 360, a = std::max(aspect, 0.2), wide = 2 * std::atan(std::tan(60 * r) * a) / (2 * r), cap = 2 * std::atan(std::tan(95 * r) * a) / (2 * r);
+  return std::max(wide, std::min(66.0, cap));      // 垂直最多 95°
+}
+
 int64_t Manifest::TotalBytes() const { int64_t n = 0; for (const AssetFile& f : files) n += f.bytes; return n; }
 const AssetFile* Manifest::Find(const std::string& name) const { for (const AssetFile& f : files) if (f.name == name) return &f; return nullptr; }
 

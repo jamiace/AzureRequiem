@@ -52,6 +52,14 @@ double HourToSlider(double hour);
 /** 「17:45」 */
 std::string HourText(double hour);
 
+// ---- 各種螢幕（細長的外螢幕、接近正方形的內螢幕、直拿橫拿）
+/** 畫面短邊當成幾個介面單位。細長的手機螢幕小、接近正方形的（摺疊機展開、平板）大：讓按鈕在兩種螢幕上實際大小差不多【提案】 */
+double UiShortUnits(double w, double h);
+/** 太窄，時間和快捷要分兩排放（w、h＝像素，比例對就好） */
+bool UiNarrow(double w, double h);
+/** 水平視角（度）：橫的照垂直 60°；螢幕越窄越放寬，直拿也不會像用望遠鏡看【提案】 */
+double CameraHFovDeg(double aspect);
+
 // ---- 下載清單（R2 上的 mobile/manifest.json）
 struct AssetFile { std::string name, url, sha256; int64_t bytes = 0; };
 struct Manifest { std::string version; std::vector<AssetFile> files; int64_t TotalBytes() const; const AssetFile* Find(const std::string& name) const; };

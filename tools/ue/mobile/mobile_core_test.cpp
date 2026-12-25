@@ -29,6 +29,12 @@ int main() {
   // 搖桿：推滿不超過 1、往上推為正、放開歸零
   Stick s; s.Down(100, 100); s.Move(100, 0, 50); Ok(Near(s.x, 0) && Near(s.y, 1), "搖桿往上"); s.Move(1000, 1000, 50); Ok(Near(std::hypot(s.x, s.y), 1, 1e-5) && s.y < 0, "搖桿夾住"); s.Up(); Ok(s.x == 0 && s.y == 0 && !s.on, "搖桿放開"); s.Move(0, 0, 50); Ok(s.x == 0, "沒按不動");
 
+  // 螢幕：Galaxy Z Fold7 外螢幕 2520×1080、內螢幕 2184×1968，橫直都算；一般 16:9 也算
+  Ok(UiShortUnits(2520, 1080) == 672 && UiShortUnits(1080, 2520) == 672 && UiShortUnits(2184, 1968) == 1330, "介面大小");
+  Ok(!UiNarrow(2520, 1080) && !UiNarrow(2184, 1968) && !UiNarrow(1920, 1080), "橫的放一排"); Ok(UiNarrow(1080, 2520) && !UiNarrow(1968, 2184), "細長直拿才分兩排");
+  { const double mm[][3] = {{2520, 1080, 422}, {2184, 1968, 368}}; for (const auto& m2 : mm) { const double b = 84 * m2[1] / UiShortUnits(m2[0], m2[1]) / m2[2] * 25.4; Ok(b > 7.5 && b < 10, "按鈕 7.5～10 公釐"); } }
+  { double last = 0; for (double a = 0.4; a < 2.6; a += 0.01) { const double f = CameraHFovDeg(a), v = 2 * std::atan(std::tan(f * 3.14159265358979 / 360) / a) * 180 / 3.14159265358979; Ok(f >= last - 1e-9 && (last == 0 || f - last < 1.5) && v < 95.01 && v > 59.9, "視角連續"); last = f; } }
+
   // 時間：滑桿 5 分鐘一格、拖到底不會跳回 0 點
   Ok(Near(SliderToHour(0.5), 12) && Near(SliderToHour(0), 0) && SliderToHour(1) < 24, "滑桿"); Ok(HourText(17.75) == "17:45" && HourText(24) == "00:00" && HourText(SliderToHour(1)) == "23:55", "時刻文字");
   for (int i = 0; i < 288; i++) Ok(Near(SliderToHour(HourToSlider(i / 12.0)), i / 12.0, 1e-9), "滑桿來回");

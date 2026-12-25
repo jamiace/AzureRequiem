@@ -20,12 +20,16 @@ public:
 private:
 	AAzrMobileGameMode* Alive() const;
 	bool Flying() const;
+	/** 直拿或太窄：時間和快捷分兩排、左上的數字疊三行 */
+	bool Narrow() const;
+	FVector2D Pixels() const;
 	/** 圓角按鈕；On＝現在是不是選中 */
 	TSharedRef<SWidget> Chip(const FString& Label, TFunction<bool()> On, TFunction<void()> Do, float MinW);
 	TSharedRef<SWidget> MakeControls();
 	TSharedRef<SWidget> MakeLoading();
 
 	TWeakObjectPtr<AAzrMobileGameMode> Game;
+	TSharedPtr<SWidget> Bottom;      // 下面那塊面板，搖桿的提示圈要畫在它上面
 	bool bHidden = false;      // 收起介面（只剩一顆「顯示」）
 	FSlateBrush Panel, ChipOff, ChipOn, Cover, BarBack, BarFill, Thumb;
 	FButtonStyle Clear;

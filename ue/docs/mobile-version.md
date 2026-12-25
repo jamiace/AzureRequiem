@@ -33,7 +33,13 @@ R2 路徑：`azure-requiem/mobile/`（網址 https://acehighlander.com/azure_req
 
 步驟：工作樹 `D:\Azure_Unreal\mobile_wt`（Content 是空的就好，不要複製電腦版的，不然會一起打包）→ `package.ps1 -Step content` → `-Step preview` 看一次 → `-Step apk` → `upload.py`。
 
+## 導演的手機：Samsung Galaxy Z Fold7
+外螢幕 6.5 吋 2520×1080、內螢幕 8.0 吋 2184×1968、Snapdragon 8 Elite、12／16 GB、Android 16（GSMArena）。
+- 介面依當下的螢幕比例重排：`UiShortUnits` 讓按鈕兩個螢幕都約 8.5 公釐；直拿時時間、快捷、天氣分開排，天氣放不下就換行。
+- 玩到一半展開、摺起、轉向：手指當作全放開，視角每格重算；萬一系統把程式關掉重開，10 分鐘內回來會接著原本的位置、時間、天氣。
+
 ## 第一次在實機要查的
+- 外螢幕、內螢幕、直拿、橫拿各看一次；飛行中展開再摺起，看畫面有沒有拉長、留黑邊、按鈕還能不能按。產生的 AndroidManifest 要有 `configChanges` 的 `screenSize|smallestScreenSize|screenLayout|density`，沒有就會重開。
 - 亮度：畫面若整體偏亮或偏暗，先看引擎的手動曝光是不是 1 倍（主控台 `azr.MobileOutScale` 可修）。
 - 雲邊的顆粒：靠時間抗鋸齒平均；若沒開成功會看到一點一點的。
 - 幀率沒有量過，不保證。慢就用畫質「低」，再不夠就減雲的步數（`SkyInput::steps`）。

@@ -16,6 +16,8 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "PipelineStateCache.h"
@@ -103,7 +105,9 @@ void AAzrMobileGameMode::StartPlay()
 	}
 	SAssignNew(Hud, SAzrMobileHud).Game(this);
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
+	LoadState();
 	SetQuality(Quality);
+	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &AAzrMobileGameMode::SaveState);
 	FParse::Value(FCommandLine::Get(), TEXT("AzrMobileUrl="), AssetBaseUrl);
 	Loader = MakeShared<FAzrMobileLoader>();
 	Retry();
@@ -111,6 +115,8 @@ void AAzrMobileGameMode::StartPlay()
 
 void AAzrMobileGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(BackgroundHandle);
+	SaveState();
 	if (Loader) Loader->Cancel();
 	if (Hud) { Hud->Detach(); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->RemoveViewportWidgetContent(Hud.ToSharedRef()); }
 	Hud.Reset();
@@ -180,8 +186,7 @@ void AAzrMobileGameMode::ApplyCamera(const FVector& Loc, const FRotator& Rot)
 	if (SkyBall) SkyBall->SetWorldLocation(Loc);
 	if (UCameraComponent* C = CastChecked<AAzrMobilePawn>(P)->Camera)
 	{
-		FVector2D S(16, 9); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
-		C->SetFieldOfView(float(azrw::HorizontalFovDeg(60.0, S.Y > 1 ? S.X / S.Y : 16.0 / 9.0)));
+		const FVector2D S = ViewSize(); C->SetFieldOfView(float(azrm::CameraHFovDeg(S.X / S.Y)));      // 每格重算：展開、摺起、轉向都跟著變
 	}
 }
 
@@ -192,10 +197,9 @@ void AAzrMobileGameMode::UpdateSky(double Dt)
 	azrm::SkyInput In; azrm::SunMoonAt(HourNow, In.sun, In.moon);
 	In.windNorthM = WindN; In.windEastM = WindE; In.timeSec = TimeSec; In.frame = FrameNo; In.camZ = Drone.z;
 	In.steps = Quality == EAzrMobileQuality::Low ? 15 : Quality == EAzrMobileQuality::Mid ? 22 : 32;      // 【提案】
-	FVector2D S(1920, 1080); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
 	static IConsoleVariable* Sp = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
-	const double Px = FMath::Max(S.Y, 1.0) * (Sp && Sp->GetFloat() > 0 ? Sp->GetFloat() / 100.0 : 1.0);
-	In.pixRad = 2 * FMath::Tan(FMath::DegreesToRadians(30.0)) / Px;
+	const FVector2D S = ViewSize(); const double Px = S.X * (Sp && Sp->GetFloat() > 0 ? Sp->GetFloat() / 100.0 : 1.0);
+	In.pixRad = 2 * FMath::Tan(FMath::DegreesToRadians(azrm::CameraHFovDeg(S.X / S.Y) / 2)) / Px;
 	if (Island) { const FVector4 B = Island->GetShoreBoxCm(); In.shoreX = B.X / 100; In.shoreY = B.Y / 100; In.shoreSize = B.Z / 100; In.shoreOn = B.W > 0.5; }
 	azrm::SkyFrame F = azrm::BuildSky(Now, In);
 	F.p[11][3] = CVarOut.GetValueOnGameThread();
@@ -259,6 +263,36 @@ void AAzrMobileGameMode::StartFlying()
 	UE_LOG(LogAzrMobile, Log, TEXT("開始飛行；島：%s"), Island ? *Island->BuildReport : TEXT("無"));
 }
 
+FVector2D AAzrMobileGameMode::ViewSize() const
+{
+	FVector2D S(0, 0); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
+	return S.X > 1 && S.Y > 1 ? S : FVector2D(1920, 1080);      // 換螢幕的瞬間可能是 0
+}
+
+void AAzrMobileGameMode::SaveState() const
+{
+	if (Phase != EAzrMobilePhase::Fly) return;
+	const TCHAR* Sec = TEXT("AzrMobileState");
+	auto Put = [Sec](const TCHAR* K, double V) { GConfig->SetString(Sec, K, *FString::Printf(TEXT("%.6f"), V), GGameUserSettingsIni); };
+	Put(TEXT("When"), double(FDateTime::UtcNow().ToUnixTimestamp())); Put(TEXT("X"), Drone.x); Put(TEXT("Y"), Drone.y); Put(TEXT("Z"), Drone.z); Put(TEXT("Heading"), Drone.heading); Put(TEXT("Pitch"), Drone.pitch);
+	Put(TEXT("Step"), Drone.step); Put(TEXT("Hour"), HourNow); Put(TEXT("Flow"), bTimeFlow ? 1 : 0); Put(TEXT("Weather"), WeatherIndex); Put(TEXT("Quality"), double(Quality));
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void AAzrMobileGameMode::LoadState()
+{
+	auto Get = [](const TCHAR* K, double Lo, double Hi, double& Out) { FString S; if (!GConfig->GetString(TEXT("AzrMobileState"), K, S, GGameUserSettingsIni)) return false; const double V = FCString::Atod(*S); if (!(V >= Lo && V <= Hi)) return false; Out = V; return true; };
+	double When = 0, V = 0; const double T = double(FDateTime::UtcNow().ToUnixTimestamp());
+	if (Get(TEXT("Quality"), 0, int32(EAzrMobileQuality::Count) - 1, V)) Quality = EAzrMobileQuality(int32(V));      // 畫質一直記住
+	if (!Get(TEXT("When"), T - 600, T + 1, When)) return;
+	double X, Y, Z, H, P;
+	if (Get(TEXT("X"), -1e7, 1e7, X) && Get(TEXT("Y"), -1e7, 1e7, Y) && Get(TEXT("Z"), 0, azrw::kDroneMaxAltM, Z) && Get(TEXT("Heading"), -7, 7, H) && Get(TEXT("Pitch"), -1.6, 1.6, P)) { Drone.x = X; Drone.y = Y; Drone.z = Z; Drone.heading = H; Drone.pitch = P; }
+	if (Get(TEXT("Step"), 0, azrw::kSpeedStepCount - 1, V)) Drone.step = int32(V);
+	if (Get(TEXT("Hour"), 0, 24, V)) HourNow = V;
+	if (Get(TEXT("Flow"), 0, 1, V)) bTimeFlow = V > 0.5;
+	if (Get(TEXT("Weather"), 0, azrm::kWeatherCount - 1, V)) { WeatherIndex = int32(V); From = Now = azrm::kWeathers[WeatherIndex]; }
+}
+
 void AAzrMobileGameMode::NextSpeed() { Drone.step = (Drone.step + 1) % azrw::kSpeedStepCount; }
 
 void AAzrMobileGameMode::SetWeather(int32 I)
@@ -314,8 +348,9 @@ float AAzrMobileGameMode::PhaseProgress() const
 	return -1.f;
 }
 
-FText AAzrMobileGameMode::StatusText() const
+FText AAzrMobileGameMode::StatusText(bool bStacked) const
 {
 	const double V = FMath::Sqrt(Drone.vx * Drone.vx + Drone.vy * Drone.vy + Drone.vz * Drone.vz);
-	return FText::FromString(FString::Printf(TEXT("%s ft（%s 公尺）　%.0f km/h"), *FText::AsNumber(int32(Drone.z / 0.3048)).ToString(), *FText::AsNumber(int32(Drone.z)).ToString(), V * 3.6));
+	const FString Ft = FText::AsNumber(int32(Drone.z / 0.3048)).ToString(), M = FText::AsNumber(int32(Drone.z)).ToString();
+	return FText::FromString(bStacked ? FString::Printf(TEXT("%s ft\n%s 公尺\n%.0f km/h"), *Ft, *M, V * 3.6) : FString::Printf(TEXT("%s ft（%s 公尺）　%.0f km/h"), *Ft, *M, V * 3.6));
 }

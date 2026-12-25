@@ -48,7 +48,7 @@ public:
 
 	// ---- 給介面用
 	EAzrMobilePhase Phase = EAzrMobilePhase::Download;
-	FText PhaseTitle() const, PhaseDetail() const, StatusText() const;
+	FText PhaseTitle() const, PhaseDetail() const, StatusText(bool bStacked) const;
 	/** 0～1；算不出來＝-1（畫面顯示「進行中」，不裝假進度） */
 	float PhaseProgress() const;
 	void Retry();
@@ -70,6 +70,11 @@ private:
 	void UpdateSky(double Dt);
 	void ApplyCamera(const FVector& Loc, const FRotator& Rot);
 	void StartFlying();
+	/** 記住位置、時間、天氣、畫質：有些手機展開、摺起時會把程式關掉重開，10 分鐘內回來就接著飛【提案】 */
+	void SaveState() const;
+	void LoadState();
+	FVector2D ViewSize() const;
+	FDelegateHandle BackgroundHandle;
 
 	TSharedPtr<FAzrMobileLoader> Loader;
 	TSharedPtr<SAzrMobileHud> Hud;
