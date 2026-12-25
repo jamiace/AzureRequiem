@@ -82,6 +82,19 @@ float3 AzrGrove_Base(float3 Wcm, float t, float v)
 	return c * lerp(0.16, 1.25, v * v);
 }
 
+/** 遠處的樹：一棵只剩一兩個像素時，暗的內側和自己的影子會讓整棵變成黑點；越遠越收成「這一帶草坡再深一點」的顏色。
+ *  1.2 km 內不變；太陽低於約 6 度完全不變（日落的剪影照舊），14 度到滿【提案】 */
+static const float AZR_GROVE_FAR = 0.80;      // 最遠收掉幾成；0＝關
+static const float AZR_GROVE_FARGAIN = 1.0;      // 收過去的顏色多亮
+float3 AzrGrove_Far(float3 B, float3 Wcm, float3 Cam, float Sz)
+{
+	float k = AZR_GROVE_FAR * smoothstep(1200.0, 4500.0, length(Wcm - Cam) * 0.01) * smoothstep(0.10, 0.24, Sz);
+	if (k <= 0.0) return B;
+	float2 m = Wcm.xy * 0.01; float n = AzrIsland_Noise(m / 260.0 + 17.0), hi = smoothstep(700.0, 1200.0, Wcm.z * 0.01);
+	float3 g = lerp(lerp(float3(0.050, 0.070, 0.024), float3(0.068, 0.084, 0.030), n), lerp(float3(0.072, 0.080, 0.032), float3(0.096, 0.092, 0.044), n), hi);      // 山坡偏綠、高處台地偏乾草色
+	return lerp(B, g * AZR_GROVE_FARGAIN, k);
+}
+
 /** 山谷水氣：貼著低處、谷裡濃、稜上淡，一段有一段沒有；離鏡頭越遠疊得越厚（近處沒有）。回傳 0～1【提案】 */
 float AzrIsland_Vapour(Texture2D Map, SamplerState S, float3 Wcm, float3 Cam)
 {
@@ -226,7 +239,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	{
 		float2 s1 = AzrIsland_Side(Map, S, P, wx, 26.0, 0.57, 0.62, 0.18), s2 = AzrIsland_Side(Map, S, P, wx, 7.3, 0.13, 0.80, -0.10);
 		float crack = smoothstep(0.86, 0.99, 1.0 - abs(2.0 * s1.x - 1.0)), chip = s2.y - 0.5;
-		c *= lerp(1.0, (1.06 - 0.55 * crack) * (1.0 + 0.55 * chip) * (1.0 + 0.35 * (s1.y - 0.5)), rock * near1);
+		c *= lerp(1.0, (1.03 - 0.25 * crack) * (1.0 + 0.55 * chip) * (1.0 + 0.35 * (s1.y - 0.5)), rock * near1);
 	}
 	// 沙灘與濕沙；水面下是沙底（淺水才會透出青綠色）
 	float beach = (1.0 - smoothstep(3.0, 9.0, h + (mid - 0.5) * 5.0)) * (1.0 - 0.8 * rock);
