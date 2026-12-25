@@ -31,7 +31,7 @@ static Col column(float2 uv)
 		c.soft = lerp(1.f, 0.30f, smoothstep(0.46f, 0.58f, Sh.at(F3(c.p.x / 17000, c.p.y / 17000, 0.77f)).x) * (1 - smoothstep(0.30f, 0.62f, c.t)));
 	}
 	c.T = THICK * c.t; c.zb = BASE + (c.rl - 0.5f) * 0.55f * THICK - 0.38f * THICK * c.t + dz * min(1, c.T / 300);
-	if (c.t > 0) { float4 k = Sh.at(F3(c.p.x / 1900, c.p.y / 1900, 0.62f)), k2 = Sh.at(F3(c.p.y / 5300, c.p.x / 5300, 0.19f)); c.cap = c.zb + 90 + 230 * c.t + 520 * (k2.x - 0.5f) * c.t + 150 * (0.55f - k.y) + 70 * (0.55f - k.z); }      // 底層頂部：切薄，高低跟著幾公里和幾百公尺的起伏走
+	if (c.t > 0) { float4 k = Sh.at(F3(c.p.x / 1900, c.p.y / 1900, 0.62f)), k2 = Sh.at(F3(c.p.y / 5300, c.p.x / 5300, 0.19f)); c.cap = c.zb + 60 + 130 * c.t + 520 * (k2.x - 0.5f) * c.t + 150 * (0.55f - k.y) + 70 * (0.55f - k.z); }      // 底層頂部：切薄，高低跟著幾公里和幾百公尺的起伏走
 	return c;
 }
 // 這一點在雲裡多深（m，負＝外面）
@@ -61,7 +61,7 @@ static std::vector<Ball> towers(const std::vector<float> &TT, const std::vector<
 		{
 			float k = saturate((z - zs) / max(H, 1)), rr = R0 * lerp(1.0f, 0.62f, k * k) * lerp(0.78f, 1.12f, h01(h)); if (z + rr > top) z = max(top - rr, zs);
 			float3 c = F3(x0 + ax * (z - zs) + (h01(h) - 0.5f) * 0.7f * R0, y0 + ay * (z - zs) + (h01(h) - 0.5f) * 0.7f * R0, z); B.push_back({c.x, c.y, c.z, rr, den});
-			int m = 9 + (int)(h01(h) * 7); for (int i = 0; i < m; i++) { float3 d = dirUp(h, -0.25f); float u = h01(h), r1 = rr * lerp(0.22f, 0.62f, u * u); float3 c1 = c + d * (rr * lerp(0.80f, 1.0f, h01(h))); r1 = min(r1, Z0 + NZ * DZ - 45 - c1.z); if (r1 < 30) continue; B.push_back({c1.x, c1.y, c1.z, r1, den}); if (r1 < 105) continue;
+			int m = 9 + (int)(h01(h) * 7); for (int i = 0; i < m; i++) { float3 d = dirUp(h, -0.25f); float u = h01(h), r1 = rr * lerp(0.28f, 0.72f, u * u); float3 c1 = c + d * (rr * lerp(0.80f, 1.0f, h01(h))); r1 = min(r1, Z0 + NZ * DZ - 45 - c1.z); if (r1 < 30) continue; B.push_back({c1.x, c1.y, c1.z, r1, den}); if (r1 < 125) continue;
 				int g = 4 + (int)(h01(h) * 5); for (int j = 0; j < g; j++) { float3 e = normalize(dirUp(h, -0.4f) + d * 0.9f); float w = h01(h), r2 = r1 * lerp(0.30f, 0.70f, w * w); float3 c2 = c1 + e * (r1 * 0.92f); if (r2 > 38 && c2.z + r2 < Z0 + NZ * DZ - 50) B.push_back({c2.x, c2.y, c2.z, r2, den}); } }
 			if (n == 0) for (int i = 2 + (int)(h01(h) * 4); i > 0; i--) { float a = h01(h) * 6.2832f, d = R0 * lerp(0.6f, 1.5f, h01(h)), r1 = R0 * lerp(0.35f, 0.8f, h01(h)); float3 c1 = F3(x0 + d * cosf(a), y0 + d * sinf(a), zs - R0 * 0.1f); B.push_back({c1.x, c1.y, c1.z, r1, den}); for (int j = 0; j < 9; j++) { float3 e = dirUp(h, -0.1f); float w = h01(h), r2 = r1 * lerp(0.25f, 0.6f, w * w); if (r2 > 30) B.push_back({c1.x + e.x * r1 * 0.9f, c1.y + e.y * r1 * 0.9f, c1.z + e.z * r1 * 0.9f, r2, den}); } }      // 塔腳攤開，底才寬，不會像一顆球
 			if (z + rr >= top - 5) break; z += rr * lerp(0.55f, 0.95f, h01(h));
@@ -78,12 +78,12 @@ static std::vector<Ball> towers(const std::vector<float> &TT, const std::vector<
 	}
 	// 離雲塔群中心多近（1＝正中、0＝外面）
 	for (const Ball &b : Veil) for (int y = (int)((b.y - b.r) / DX); y <= (int)((b.y + b.r) / DX); y++) for (int x = (int)((b.x - b.r) / DX); x <= (int)((b.x + b.r) / DX); x++) { float ex = ((x + 0.5f) * DX - b.x) / b.r, ey = ((y + 0.5f) * DX - b.y) / b.r, k = 1 - ex * ex - ey * ey; float &q = VE[(size_t)(y & (NX - 1)) * NX + (x & (NX - 1))]; if (k > q) q = k; }
-	// 底層的小雲頂：到處都有，大小差很多；越靠近雲塔越大越高，一路堆上去，塔才不會像插在平地上
+	// 底層的小雲頂：到處都有，大小差很多，而且成簇，簇和簇之間露出薄薄的底層當谷；越靠近雲塔越大越高，一路堆上去，塔才不會像插在平地上
 	const int M = 200; for (int j = 0; j < M; j++) for (int i = 0; i < M; i++)
 	{
-		uint32_t h = hsh(i, j, 913); float x = (i + h01(h)) * L / M, y = (j + h01(h)) * L / M, tt = at(TT, x, y), e = max(at(VE, x, y), 0), lo = Sh.at(F3(x / L * 17, y / L * 17, 0.53f)).x, u = h01(h);
-		float g = smoothstep(0.38f, 0.62f, lo), base = max(smoothstep(0.08f, 0.45f, tt), 0.8f * smoothstep(0.3f, 0.85f, e)); if (h01(h) > lerp(0.06f, 0.92f, base) * lerp(0.35f, 1.f, g)) continue;
-		float r0 = lerp(48, lerp(130, 340, e * g), u * u * u) * lerp(0.8f, 1.25f, g); tower(hsh(i, j, 77), x, y, r0, r0 * lerp(0.2f, 0.7f + 0.9f * e, h01(h)), lerp(0.12f, 0.9f, smoothstep(55, 150, r0)));
+		uint32_t h = hsh(i, j, 913); float x = (i + h01(h)) * L / M, y = (j + h01(h)) * L / M, tt = at(TT, x, y), e = max(at(VE, x, y), 0), lo = 0.55f * Sh.at(F3(x / L * 17, y / L * 17, 0.53f)).x + 0.45f * Sh.at(F3(y / L * 41, x / L * 41, 0.31f)).x, u = h01(h);
+		float g = smoothstep(0.45f, 0.57f, lo), base = max(smoothstep(0.08f, 0.45f, tt), 0.8f * smoothstep(0.3f, 0.85f, e)); if (h01(h) > lerp(0.06f, 0.92f, base) * lerp(0.05f, 1.f, g)) continue;
+		float r0 = lerp(48, lerp(150, 400, e * g), u * u * u) * lerp(0.8f, 1.25f, g); tower(hsh(i, j, 77), x, y, r0, r0 * lerp(0.2f, 0.7f + 0.9f * e, h01(h)), lerp(0.12f, 0.9f, smoothstep(55, 150, r0)));
 	}
 	return B;
 }
@@ -119,7 +119,7 @@ int main(int c, char **v)
 		redist(true); std::vector<float> VE(N); std::vector<Ball> B = towers(TT, ZB, VE);
 		par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float u = (x + 0.5f) / NX, w = (y + 0.5f) / NX; float4 a = Sh.at(F3(u * 14, w * 14, 0.4f)), b = Sh.at(F3(w * 47, u * 47, 0.2f)); float &q = VE[(size_t)y * NX + x]; q = 260 * (min(q, 0.6f) + 2.6f * (a.x - 0.5f) + 0.9f * (b.x - 0.5f) + 0.35f * (0.5f - b.y) - 0.45f); } });      // 雲塔之間鋪的灰薄雲，有破洞 fprintf(stderr, "泡泡 %zu 顆\n", B.size());
 		par(NZ, [&](int z) { float h = Z0 + (z + 0.5f) * DZ; std::vector<float> Q(N, -200.f), W(N, 1.f); for (const Ball &b : B) { float R = b.r + 80, dz = h - b.z, k = R * R - dz * dz; if (k <= 0) continue; k = sqrtf(k); for (int y = (int)ceilf((b.y - k) / DX - 0.5f); y <= (int)floorf((b.y + k) / DX - 0.5f); y++) for (int x = (int)ceilf((b.x - k) / DX - 0.5f); x <= (int)floorf((b.x + k) / DX - 0.5f); x++) { float ex = (x + 0.5f) * DX - b.x, ey = (y + 0.5f) * DX - b.y, d = b.r - sqrtf(ex * ex + ey * ey + dz * dz); size_t i = (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); float &q = Q[i], g = max(24 - fabsf(d - q), 0) / 24; if (d > q) { W[i] = b.den; q = d; } q += g * g * 6; } }
-			for (size_t i = 0; i < N; i++) { size_t o = (size_t)z * N + i; float q = min(Q[i], (h - ZB[i] + 60) * 1.2f), thin = lerp(0.0f, 0.13f, smoothstep(0.25f, 0.95f, TT[i])); float v = min(VE[i], 130) - fabsf(h - ZB[i] - 110) * 1.1f; if (v > D[o]) thin = 0.03f; S[o] = max(max(D[o], v), q); DE[o] = (uint8_t)lrintf(255 * lerp(thin, max(W[i], thin), smoothstep(-70, 45, q))); } });
+			for (size_t i = 0; i < N; i++) { size_t o = (size_t)z * N + i; float q = min(Q[i], (h - ZB[i] + 60) * 1.2f), thin = lerp(0.0f, 0.13f, smoothstep(0.25f, 0.95f, TT[i])); float v = min(VE[i], 85) - fabsf(h - ZB[i] - 110) * 1.1f; if (v > D[o]) thin = 0.03f; S[o] = max(max(D[o], v), q); DE[o] = (uint8_t)lrintf(255 * lerp(thin, max(W[i], thin), smoothstep(-70, 45, q))); } });
 	}
 	redist(true); size_t in1 = 0; for (float s : D) in1 += s > 0; fprintf(stderr, "雲佔 %.3f\n", in1 / double(D.size()));
 	std::vector<uint8_t> O(D.size()); par((int)D.size() / NX, [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float s = D[o + x] * lerp(min(SO[o % N + x], 0.55f), 1.f, sqrtf(DE[o + x] / 255.f)); O[o + x] = (uint8_t)lrintf(clamp((s + 384) / 640, 0, 1) * 255); } });
