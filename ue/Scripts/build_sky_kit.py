@@ -7,7 +7,7 @@ import build_weather_content as bw
 import build_real_cloud as rc
 
 USH = "/Project/AzrWeather/AzrSkyKit.ush"
-KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('BLong', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0)]
+KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('BLong', 0), ('SunSoft', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0)]
 
 def material(mpc, art, kit, kitb, high, gnd, shape, detail):
     U = unreal
@@ -25,6 +25,12 @@ def material(mpc, art, kit, kitb, high, gnd, shape, detail):
     tk = g.texobj(kit)
     base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
     kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)      # GndOn：沒有匯入地面高度圖（接分布圖佔位）就不削貼地的雲
+    # 中繼畫布（r.VolumetricRenderTarget 1，模式 1）把 TSR 的抖動拿掉，每一格都射同一組光線，遠雲脊和雲邊就成階梯。這裡把取樣點照這一格的抖動挪回去。
+    #   直接畫時投影本來就有抖動（TemporalAAJitter 不是 0），這段不動作；模式 0、2 自己有輪流取樣，模式 2 每 16 格有一格也會是 0，正式用模式 2 時要拿掉這段【提案】      # li43
+    jit = ("if (all(ResolvedView.TemporalAAJitter.xy == 0.0))\n{\n"      # li43
+           "  float2 AzrJ = ResolvedView.TemporalAAParams.zw * float2(1.0, -1.0) * ResolvedView.ViewSizeAndInvSize.zw;\n"      # li43  像素 → NDC：×2 ÷ 全寬，全寬＝追蹤寬 × 2
+           "  RelCm -= dot(RelCm, ResolvedView.ViewForward) * (AzrJ.x / ResolvedView.ViewToClip[0][0] * ResolvedView.ViewRight + AzrJ.y / ResolvedView.ViewToClip[1][1] * ResolvedView.ViewUp);\n}\n")      # li43
+    kc += jit      # li43
     cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapB, AzrKitMapSampler);", base, F3, include=USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in bw.VAO_SETTINGS:

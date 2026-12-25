@@ -201,8 +201,10 @@ H += (noise2(X, Y, 520.0, 41, 5) - 0.5) * 110 * land * (0.10 + 0.90 * steep) + (
 E1 = erode(H.copy(), Hb, dx, 0.016, 24); log("沖溝", np.percentile(H - E1, [50, 90, 99]).round(1))
 D1 = nd.gaussian_filter(np.clip(E1 - Hb, -110, 40), 0.8); D1 = np.maximum(D1, nd.gaussian_filter(D1, 2.5) - SLOT_WIDE); H = Hb + D1 * land * (0.05 + 0.95 * ss(0.965, 0.80, nz)); SC = scar(X, Y)
 # 2 台階：硬岩直、軟岩緩
-n1 = noise2(X, Y, 900.0, 61, 3); hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] + 60 * (n1 - 0.5); T = 62.0
-f = hb / T - np.floor(hb / T); g = ss(0.38, 0.80, f); k = (0.08 + 0.54 * SC) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H); H = H + (g - f) * T * k
+n1 = noise2(X, Y, 900.0, 61, 3); hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] + 60 * (n1 - 0.5)
+# 每層厚薄不一（25～130 m）、有的硬有的軟、沿著山壁走一段就崩掉：以前每 62 m 一階、階階一樣高，遠看像梯田、像貼圖重複【提案】      //cu43
+rb = np.random.default_rng(62); TB = 25 + 105 * rb.random(60) ** 1.6; EB = np.concatenate([[-400.0], -400 + np.cumsum(TB)]); AB = 0.25 + 0.75 * rb.random(60); ib = np.clip(np.searchsorted(EB, hb, side='right') - 1, 0, 59); T = TB[ib]      #cu43
+f = np.clip((hb - EB[ib]) / T, 0, 1); g = ss(0.38, 0.80, f); k = (0.08 + 0.44 * SC) * AB[ib] * (0.10 + 0.90 * ss(0.40, 0.60, noise2(X, Y, 300.0, 71, 3))) * np.minimum(1.0, 62.0 / T) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H); H = H + (g - f) * T * k
 sl_ = ss(3.0, 40.0, H)
 for _ in range(3): H = H + sl_ * np.maximum(nd.gaussian_filter(H, 1.6) - SLOT - H, 0.0)      # 只墊高太窄太深的溝，坡面和稜線不動
 # 3,500 呎海岸機位右下、沙灘上方：一小塊崩落的凹口，太陽在後面時整塊黑，像缺角。填回削緩後的坡，邊緣 60 m 內漸變【提案】      //cu42

@@ -177,6 +177,7 @@ float AzrIsland_SteepK(float3 Wcm, float3 Cam)      //cu41
 float AzrIsland_Mix(float a, float b, float w, float K) { return saturate(0.5 + (lerp(a, b, w) - 0.5) * lerp(1.0, 1.0 / sqrt(w * w + (1.0 - w) * (1.0 - w)), K)); }      //cu41
 
 // SteepK＝AzrIsland_SteepK      //cu41
+static const float AZR_ISL_GREEN = 1.0;      // 岩面的綠化：站得住土的地方長回草皮、交界碎開、草收掉螢光綠；0＝原樣【提案】      //cu43
 AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK)      //cu41
 {
 	AzrIslandOut O; AzrIslandP P;
@@ -264,8 +265,13 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	rk *= lerp(1.0, lerp(0.62, 1.18, smoothstep(9.0, 28.0, crag)), wall);      // 裂縫裡暗、凸出來的岩塊亮
 	// 舊岩面上的草皮：平台和裂縫裡一塊塊；新崩塌的疤比較乾淨
 	float moss = smoothstep(0.52, 0.70, 0.40 * AzrIsland_Noise(m / 38.0 + 21.0) + 0.35 * mid + 0.25 * (1.0 - smoothstep(9.0, 28.0, crag)) + 0.10 * (ledge - 0.5)) * (1.0 - 0.8 * scar);
+	// 崩過的面也會從兩側和溝裡一片片長回來，只有最陡的和剛崩的中間還是石頭      //cu43
+	float turf = 0.38 * AzrIsland_Noise(m / 88.0 + 63.0) + 0.27 * AzrIsland_Noise(m / 38.0 + 21.0) + 0.20 * mid + 0.15 * fine + 0.10 * (0.5 - gully);      //cu43
+	turf = AZR_ISL_GREEN * smoothstep(0.02, -0.02, lerp(0.44, 0.52, scar) - turf - 0.03 * (grit - 0.5) - 0.05) * smoothstep(0.46, 0.64, N.z);      //cu43
 	rk = lerp(rk, lerp(float3(0.030, 0.044, 0.015), float3(0.062, 0.074, 0.028), fine), 0.85 * moss);
-	c = lerp(c, rk, rock);
+	{ float gy = dot(c, float3(0.30, 0.59, 0.11)); c = lerp(c, gy * float3(1.02, 1.06, 0.62), 0.45 * AZR_ISL_GREEN * steep * (1.0 - forest)); }      // 陡坡上的草偏橄欖      //cu43
+	float3 tf = lerp(float3(0.036, 0.047, 0.019), float3(0.074, 0.080, 0.036), 0.6 * fine + 0.4 * grit);      //cu43
+	c = lerp(c, lerp(rk, tf, 0.85 * turf), lerp(rock, saturate(rock + 6.4 * rock * (1.0 - rock) * (0.6 * fine + 0.4 * grit - 0.5)), AZR_ISL_GREEN));      // 交界是一塊石頭一塊草，不是一條邊；只改顏色，不動起伏      //cu43
 	// 溝裡長樹、積濕土，稜線露出淺色的草；整體提亮，背光時才看得出層次【提案】
 	c = lerp(c, lerp(float3(0.026, 0.044, 0.016), c * 0.55, 0.35), slope * smoothstep(0.62, 0.30, gully) * lerp(0.85, 0.65, rock));
 	c *= lerp(1.0, lerp(1.30, 1.75, rock), slope * smoothstep(0.50, 0.90, gully)) * lerp(1.0, 0.55, slope * smoothstep(0.45, 0.15, gully)) * 1.35;
@@ -394,9 +400,19 @@ float3 AzrIsland_NightBase(float3 B, float4 S)
 	float k = AZR_NIGHT_ON * smoothstep(-7.0, -12.0, S.w);
 	return k <= 0.0 ? B : lerp(B, lerp(dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(0.86, 1.0, 1.22), float3(0.050, 0.058, 0.072), AZR_NIGHT_FLAT) * AZR_NIGHT_DARK, k);
 }
+// 白天背光的岩壁：只剩天光照，灰褐的石頭被藍天染成藍紫，像一層霧面塑膠。真的背光岩壁還有對面坡、海面、雲反過來的暖光。      //cu46
+//   只在背著太陽的岩面把底色往暖收（亮度大致不變）；向陽面、草、樹不動；太陽 26 度以下完全不變，36 度到滿【提案】      //cu46
+static const float AZR_SHADE_WARM = 1.0;      // 0＝原樣      //cu46
+float3 AzrIsland_ShadeBase(float3 B, float3 N, float4 S)      //cu46
+{      //cu46
+	float k = AZR_SHADE_WARM * smoothstep(26.0, 36.0, S.w);      //cu46
+	if (k <= 0.0) return B;      //cu46
+	k *= smoothstep(0.35, -0.05, dot(normalize(N), normalize(S.xyz))) * smoothstep(-0.04, 0.12, (B.r - B.g) / max(B.g, 1e-4));      // 背著太陽的程度 × 是不是石頭      //cu46
+	return B * lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.00, 0.60), k);      //cu46
+}      //cu46
 float3 AzrIsland_BackBase(float3 B, float3 N, float3 Wcm, float3 Cam, float4 S, float K)
 {
-	B = AzrIsland_NightBase(B, S);
+	B = AzrIsland_NightBase(AzrIsland_ShadeBase(B, N, S), S);      //cu46
 	if (K <= 0.0) return B;
 	float gr = 1.0 - saturate(dot(N, normalize(Cam - Wcm)));
 	float rim = AZR_BACK_RIM * smoothstep(0.05, 0.35, dot(N, S.xyz)) * smoothstep(0.55, 0.90, gr) * smoothstep(-1.0, 1.0, S.w);
@@ -432,6 +448,7 @@ float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float Fill)   
 	float3 up = AzrIsland_FillSH(float3(0.0, 0.0, 1.0)), E = AzrIsland_FillSH(N) + up * float3(0.10, 0.16, 0.16) * (1.0 - N.z);      // 天光＋海面往上的反光      //cu35
 	E = lerp(E, dot(E, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 1.00, 0.86), AZR_FILL_NEUTRAL);      //cu35
 	float shade = lerp(1.0, AZR_FILL_LIT, smoothstep(0.0, 0.35, dot(N0, normalize(S.xyz))));      // 背著太陽才補滿      //cu35
+	B = AzrIsland_ShadeBase(B, N0, S);      //cu46
 	float relief = saturate(0.60 + 0.55 * dot(N, normalize(float3(N0.xy, N0.z + 0.8))));      // 岩縫、朝下的面留暗，保住明暗對比      //cu35
 	return B * E * (AZR_FILL_GAIN * k * shade * relief * relief);      //cu35
 #endif      //cu35

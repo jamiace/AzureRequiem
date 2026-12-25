@@ -86,3 +86,8 @@ side_left、side_right、deck_strip、band_pink、band_fire 不要再拍。Band 
 ## 厚雲壓頂第三版（crisp2_shots.json，未在 Unreal 實拍）
 - `CloudRealKitFarMid` 1～2：補雲從約 3.5 km 起、多補一塊；貼海平線的遠雲日落不再淡掉；遠雲上下緣高低不齊，太陽不會被切成長方形（r38 實拍）。0～1 不受影響。
 - `CloudRealKitUpDet` 1～2：雲腹裡面也加團塊。這份清單用 1.5；太碎就降回 1。
+
+## 厚雲、破雲第四版（crisp3_shots.json，未在 Unreal 實拍）
+- 17:54 頭頂像油畫塗抹、中段像搓衣板（r39 實拍）：主因是雲底只有 1,600 m，團塊被看得太大。`overcast_gaps_e` 雲底改 2,700 m。
+- `CloudRealKitFarMid` 1～2 多一件事：最遠的連片雲往下壓到約 1,300 m，雲底高的天空才接得到海平線（否則露出約 0.5 度的亮帶）。
+- 17:51 `broken_side_d`：`Wide` 0、`ACov` 0.9，碎雲併成大片；`FarMid` 1.5 補滿海平線。`Wide` 調大會更碎。
