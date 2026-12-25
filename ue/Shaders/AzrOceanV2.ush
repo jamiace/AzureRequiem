@@ -380,6 +380,9 @@ float AzrV2_SunVis(Texture2D V, SamplerState S, float Occ)      //occ
 	float a = 0.25 * (V.SampleLevel(S, float2(0.25, 0.25), 0.0).r + V.SampleLevel(S, float2(0.75, 0.25), 0.0).r + V.SampleLevel(S, float2(0.25, 0.75), 0.0).r + V.SampleLevel(S, float2(0.75, 0.75), 0.0).r);      //occ
 	return lerp(1.0, smoothstep(AZR_OCC_TH.x, AZR_OCC_TH.y, a), saturate(Occ));      //occ
 }      //occ
+/** 太陽倒影的顏色（亮度 1）：太陽 8 度以上用陽光穿過大氣後的顏色（tools/ue/sunlight/light.py 同一個大氣算的海平面透射率，8 度、14 度各一個），3 度以下維持日落調好的橘金 Dusk。
+    原本不管幾度都摻六成以上的橘，17:22 天還是白的、倒影卻是橘紅；MPC 的 SunE 是舊網頁大氣，9 度仍偏橘，所以不用它【提案】 */
+float3 AzrV2_GlintHue(float3 Dusk, float SunElDeg) { return lerp(Dusk, lerp(float3(1.34, 0.955, 0.455), float3(1.19, 0.98, 0.64), saturate((SunElDeg - 8.0) / 6.0)), smoothstep(3.0, 8.0, SunElDeg)); }
 static float AZR_SEA55_ON = 0.0;      // 材質節點寫入（像素、頂點兩邊都要）：AzrV2_On55(太陽仰角)；0＝原樣      //cu55
 /** 從一百多公尺以上往下看的白天海面：太陽 26 度以上漸入、36 度全開。總開關就是這裡的 1.0（0＝原樣）【提案】 */
 static const float AZR_SEA55_SWELL = 1.0;      //cu55
@@ -808,7 +811,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			if (gl > 0.002)      //sea22
 			{      //sea22
 				float3 hue = SunE / max(dot(SunE, float3(0.2126, 0.7152, 0.0722)), 1e-3), ref = AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.10)), 0.30);      //sea22
-				hue = lerp(float3(1.9, 0.80, 0.22), float3(min(hue.x, 2.5), min(hue.y, 1.2), min(hue.z, 0.8)), 0.4);      //sea22
+				hue = lerp(float3(1.9, 0.80, 0.22), float3(min(hue.x, 2.5), min(hue.y, 1.2), min(hue.z, 0.8)), 0.4); hue = AzrV2_GlintHue(hue, SunDir.w);      //sea22
 				O.Sss += hue * (dot(ref, float3(0.2126, 0.7152, 0.0722)) * AZR_SEA22_AMP * gl * lerp(AzrV2_Spark(P, sh, max(fx, fy), min(fx, fy), T, th36, 1.0), 0.8, 0.5 * oc22));      //sea22
 			}      //sea22
 		}      //sea22
@@ -886,7 +889,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			float a49 = saturate(0.42 + 0.34 * wv) * 0.50 + gr54 * 0.50;      // 浪面背向鏡頭的窄面、再切成一粒粒      //cu54
 			// 遠處一個像素裡有很多浪面：畫「有幾成映到太陽」的連續平均，只帶細橫紋；近處看得到單一道浪了，才拆成一粒粒      //cu49
 			float sf49 = lerp(0.48, 0.16, smoothstep(0.02, 0.15, tanC)), th49 = lerp(1.0 + sf49, 0.36 - 0.5 * sf49, lerp(pr49, sqrt(pr49), 0.6 * nr)), sp49 = smoothstep(th49 - sf49, th49 + sf49, a49) * smoothstep(-1.2, -0.1, SunDir.w), hg54 = lerp(1.0, sp49 * lerp(0.45, 1.45, smoothstep(0.35, 0.80, gr54)), smoothstep(0.06, 0.19, tanC));      // 近處每一粒亮度不一：強的近白、弱的橘      //cu54
-			float3 hue = SunE / max(dot(SunE, W49), 1e-3); hue = lerp(float3(2.90, 0.53, 0.02), float3(min(hue.x, 2.5), min(hue.y, 1.2), min(hue.z, 0.8)), 0.02 + 0.44 * G49 * G49 * hg54);      // 弱的橘金、強的黃、最強的才接近白：交給色調處理，不先夾掉      //cu57
+			float3 hue = SunE / max(dot(SunE, W49), 1e-3); hue = lerp(float3(2.90, 0.53, 0.02), float3(min(hue.x, 2.5), min(hue.y, 1.2), min(hue.z, 0.8)), 0.02 + 0.44 * G49 * G49 * hg54); hue = AzrV2_GlintHue(hue, SunDir.w);      // 弱的橘金、強的黃、最強的才接近白：交給色調處理，不先夾掉      //cu57
 			float ls49 = min(max(dot(AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.10)), 0.30), W49), lr), 3.0 * cap);      //cu49
 			o49 = o49 * (1.0 - 0.8 * sp49) + hue * (ls49 * (0.55 + 2.9 * G49 + 3.4 * G49 * G49 * G49 * smoothstep(0.55, 1.0, sp49 * min(hg54, 1.0))) * sp49 * hg54 * lerp(0.70, 1.6, exp(-tanC / 0.08)));      //cu57
 		}      //cu49
