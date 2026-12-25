@@ -105,7 +105,7 @@ AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float S
 	P.pix = max(length(RelCm) * 0.01 * PixK, min(ShadowCm * 0.0003, AZRV_VOX)); P.run = 0.0; return P;      // 往光源取樣最糊只到一格，見 AzrVol_LightExt
 }
 // 往光源取樣時補上方向和步長。引擎取 48 點、間距照平方（AzrTrueSun.h 的 kTrueSunShadowSamples）、總長 TrueSunShadowKm；那兩個改了，這裡要一起改
-AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { if (ShadowCm > 0.0) { P.d = L; P.run = 2.0 * sqrt(ShadowCm * 0.01 * min(2887.5 / max(L.z, 0.02), 60000.0)) / 48.0; } return P; }
+AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { if (ShadowCm > 0.0) { P.d = L; P.run = 2.0 * sqrt(ShadowCm * 0.01 * min(2887.5 / max(L.z, 0.02), 47000.0)) / 48.0; } return P; }
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度。空的地方一次跳 4 步（100 m），雲面往外還會鼓約 45 m、再加 40 m 薄水氣，所以 185 m 外就要開始細看；只留 105 m 時薄霧有的被跳過，近雲上會多一條平滑的弧線
 float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -185.0 - P.pix ? 1.0 : 0.0; }
 // 這一步的平均消光（1/m）和凹縫。一步 25 m、雲邊只有幾公尺寬：只看一個點會起顆粒，飛出雲時薄霧一格就不見。看畫面的取樣在這一步裡平均取四點；往太陽的取樣只看一點
