@@ -83,13 +83,19 @@ float2 AzrVol_Vis(float3 m, float pit, AZRV_ARGS)
 }
 #ifndef AZR_CPP
 // ---- Unreal 材質用（ue/Scripts/build_cloud_vol.py）。RelCm、CamCm：引擎座標（X＝北、Y＝東，cm）；WindM：東、北（m）；PixK：1 m 外一個像素多寬（m）
-struct AzrVolPt { float3 m; float pix; float3 d; float t; float fine; };      // fine＝往太陽取樣時細起伏讀多糊；d＝視線方向（東、北、高）、t＝離鏡頭多遠（m）
+struct AzrVolPt { float3 m; float pix; float3 d; float t; float fine; float rise; };      // rise＝往光源取樣時這一步升高多少（m）      // fine＝往太陽取樣時細起伏讀多糊；d＝視線方向（東、北、高）、t＝離鏡頭多遠（m）
 AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float ShadowCm)
 {
 	AzrVolPt P; float3 w = (CamCm + RelCm) * 0.01; float g = length(RelCm.xy) * 0.01;
 	float R = max(length(RelCm), 1.0); P.t = R * 0.01; P.d = F3(RelCm.y, RelCm.x, RelCm.z) / R;
 	P.m = F3(w.y - WindM.x, w.x - WindM.y, w.z + g * g / 12720000.0);      // 跟著地球彎，和海面同一個半徑
-	P.pix = max(length(RelCm) * 0.01 * PixK, ShadowCm * 0.0035); P.fine = max(length(RelCm) * 0.01 * PixK, ShadowCm * 0.001); return P;      // 往太陽取樣越走越粗，讀糊一點的縮小層；離得近的那幾百公尺要讀細一點，溝才會有影子
+	P.pix = max(length(RelCm) * 0.01 * PixK, ShadowCm * 0.0035); P.fine = max(length(RelCm) * 0.01 * PixK, ShadowCm * 0.001); P.rise = 0.0; return P;      // 往太陽取樣越走越粗，讀糊一點的縮小層；離得近的那幾百公尺要讀細一點，溝才會有影子
+}
+// 往光源取樣時算這一步升高多少。引擎取 48 點、間距照平方（AzrTrueSun.h 的 kTrueSunShadowSamples）、總長 TrueSunShadowKm；那兩個改了，這裡要一起改
+AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L)
+{
+	if (ShadowCm > 0.0) P.rise = 2.0 * sqrt(ShadowCm * 0.01 * min(2887.5 / max(L.z, 0.02), 60000.0)) / 48.0 * max(L.z + P.t * (P.d.x * L.x + P.d.y * L.y) / 6360000.0, 0.0);
+	return P;
 }
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度。空的地方一次跳 4 步（100 m），雲面往外還會鼓約 45 m、再加 40 m 薄水氣，所以 185 m 外就要開始細看；只留 105 m 時薄霧有的被跳過，近雲上會多一條平滑的弧線
 float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -185.0 - P.pix ? 1.0 : 0.0; }
@@ -97,7 +103,14 @@ float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_P
 float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
 	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS); float den = AzrVol_Den(P.m, P.pix, AZRV_PASS);
-	if (bShadow) { if (s < -120.0 - P.pix || s > 170.0) P.fine = P.pix; else s = AzrVol_Dist(P.m, P.fine, AZRV_PASS); float2 h = AzrVol_FineP(P.m, s, P.fine, AZRV_PASS); return float2(AzrVol_Ext(h.x, P.fine, P.m.z, den, h.y), h.y); }
+	if (bShadow)
+	{
+		// 雲層頂以上和以下讀到的距離差一截。太陽低時一步升高幾十公尺，取樣點一個個跨過去，陽光就一階一階變，雲上出現世界水平的暗條紋。改成照這一步有幾成在頂以下，兩邊混起來，平均遮光量不變
+		float top = AZRV_Z0 + AZRV_H - 1.0, part = saturate((top - P.m.z) / max(P.rise, 1.0) + 0.5), e = 0.0, y = 0.0;
+		if (part > 0.0) { float3 m = P.m; m.z = min(m.z, top); float g = AzrVol_Dist(m, P.pix, AZRV_PASS), f = P.fine; if (g < -120.0 - P.pix || g > 170.0) f = P.pix; else g = AzrVol_Dist(m, f, AZRV_PASS); float2 h = AzrVol_FineP(m, g, f, AZRV_PASS); e = part * AzrVol_Ext(h.x, f, m.z, den, h.y); y = h.y; }
+		if (part < 1.0) { float g = -AZRV_OUT * 0.5 - max(P.m.z - top, 0.0); e += (1.0 - part) * AzrVol_Ext(g, g < -120.0 - P.pix ? P.pix : P.fine, P.m.z, den, 0.0); }
+		return F2(e, y);
+	}
 	if (s < -120.0 - P.pix || s > 170.0) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
 	// 引擎的第一點落在鏡頭前 0～1 步的隨機位置，卻都當成一整步：人在雲裡時每個像素的霧差到一步，就是滿天顆粒。第一點改算「鏡頭到這一步結束」的真實長度
 	float a = max(P.t - 0.5 * StepM, 0.0), len = P.t + 0.5 * StepM - a; float e = 0.0, pit = 0.0;
