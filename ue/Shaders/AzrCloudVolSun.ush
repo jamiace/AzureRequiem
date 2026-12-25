@@ -1,0 +1,33 @@
+// =====================================================================================================
+// AzrCloudVolSun.ush：固定立體雲（AzrCloudVol.ush）接上真的太陽光（AzrSunLight.ush）。雲形一個字都不改，這裡只回答：這一點的反照率、收到多少天空光。
+//   VolG0（RGBA8）、VolG1（RGBA8，用前兩個通道）：512×512×32，涵蓋範圍和 VolS 一樣。存的是往六個方向「走得出去的容易度」G（0～1）：
+//     G0＝上、下、＋U、－U；G1＝－V、＋V。U、V 是貼圖自己的兩軸（世界方位 294.9、24.9 度）。由 tools/ue/sunlight/bake_g.cpp 從 VolS 算出來，和太陽、鏡頭無關。
+//   六個天空亮度也用同一組方向（導演程式每格送），所以雲怎麼轉、太陽在哪都對得上。
+// =====================================================================================================
+#pragma once
+#include "AzrSunLight.ush"
+#ifndef AZR_CPP
+#include "AzrCloudVol.ush"
+#define AZRS_G0(uvw, l) VolG0.SampleLevel(Smp, uvw, l)
+#define AZRS_G1(uvw, l) VolG1.SampleLevel(Smp, uvw, l)
+#define AZRS_ARGS Texture3D VolG0, Texture3D VolG1, SamplerState Smp
+#define AZRS_PASS VolG0, VolG1, Smp
+#endif
+static const float AZRS_VOX = 170.1;      // 水平一格（m）
+
+struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝這一點收到的天空光（cd/m²），還沒乘消光
+// Six 的 Sun、Anti、Left、Right 在這裡＝＋U、－U、－V、＋V
+AzrVolSunPt AzrVolSun_At(float3 m, float pix, AzrSkySix Six, AZRS_ARGS)
+{
+	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
+	o.Alb = AzrSunLight_AlbedoG(a, b2); o.Sky = AzrSunLight_SkyG(Six, a, b2); return o;
+}
+#ifndef AZR_CPP
+// Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。StepM＝這一步多長（m）
+float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolG0, Texture3D VolG1, Texture3D Shape, SamplerState Smp)
+{
+	Albedo = 1.0; Emissive = 0.0;
+	float s = AzrVol_Fine(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolS, Shape, Smp), P.pix, VolS, VolS, Shape, Smp), e = AzrVol_Ext(s, P.pix); if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
+	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, Six, VolG0, VolG1, Smp); Albedo = o.Alb; Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
+}
+#endif

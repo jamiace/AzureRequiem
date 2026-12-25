@@ -12,6 +12,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetRenderingLibrary.h"
+#include "Core/AzrTrueSun.h"
 #include "Core/AzrJsonLite.h"
 #include "Core/AzrWeatherMpc.h"
 #include "Core/AzrWebSky.h"
@@ -430,6 +431,7 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad());
 	KitCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKit.M_AzrCloudKit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	VolCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVol.M_AzrCloudVol"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	SunMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/AzrWeather/Materials/MPC_AzrTrueSun.MPC_AzrTrueSun"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	KitDeckMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKitDeck.M_AzrCloudKitDeck"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	KitSeaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKitSea.M_AzrCloudKitSea"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	ArtMPC = Cast<UMaterialParameterCollection>(RealArtMPCPath.TryLoad());
@@ -496,8 +498,14 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	CloudFrameIndex = (CloudFrameIndex + 1) % 64;      // 雲的細節侵蝕每像素抖動：每格換花樣（IGN 平移），64 格折回（float 不會越來越大）
 	UpdatePlanetUnderCamera();
 	UpdateSunMoon();
+	// 真的太陽光（azr.CloudVol 1）：開、關的那一格整組重設一次，之後舊的日落染色、曝光各段都不跑
+	const bool bSun = TrueSun();
+	const bool bSunSwitched = bSun != bTrueSunWas;
+	bTrueSunWas = bSun;
+	if (bSunSwitched && !bSun) EndTrueSun();
 	UpdateFarPano();
-	ApplyToScene(false);
+	ApplyToScene(bSunSwitched);
+	if (bSun) ApplyTrueSun(bSunSwitched);
 	PushMPC();
 	UpdateNightDome();
 }

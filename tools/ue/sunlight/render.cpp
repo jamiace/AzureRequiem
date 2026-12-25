@@ -2,7 +2,7 @@
 //   ue   照 UE 5.9 體積雲的打光（視線步進、往太陽平方分布取樣、兩階多重散射）＋ AzrSunLight.ush 原文的天空光
 //   pt   逐顆光子追蹤，當標準答案
 // 編譯：g++ -std=c++17 -O3 -march=native -ffast-math -fopenmp -I../../../ue/Shaders render.cpp -o render
-// 用法：render <工作檔（float32）> <雲 .u8> <輸出 .f32> ue|pt [每像素光子數]；由 light.py 呼叫
+// 用法：render <雲>，由 light.py 啟動，一行一格
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -22,7 +22,37 @@ static inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z
 static inline float3 norm(float3 a) { return a / std::sqrt(dot(a, a)); }
 using std::exp; using std::max; using std::min;
 static inline float max(float a, double b) { return std::max(a, (float)b); }
+static float ESC = .884f;
+#define AZR_SL_ESC ESC
 #include "AzrSunLight.ush"
+#ifdef AZR_VOL      // 固定立體雲：直接編譯遊戲用的 AzrCloudVol.ush、AzrCloudVolSun.ush。要用 clang++ 加 -DAZR_VOL -pthread，<雲> 改成放 S.u8、G0.u8、G1.u8、shape.u8 的資料夾
+#include <atomic>
+#include <string>
+#include <thread>
+namespace tx {
+#include "../cloud_vol/tex.h"
+}
+#undef F2
+#undef F3
+#define F2(a, b) (float2{(float)(a), (float)(b)})
+#define F3(a, b, c) (float3((float)(a), (float)(b), (float)(c)))
+using tx::smoothstep; using std::log2;
+static tx::Vol VS, VG0, VG1; static tx::Noise SH;
+static inline tx::float3 T3(float3 a) { return (tx::float3){a.x, a.y, a.z}; }
+static inline float4 rgba(const tx::Vol& V, float3 u, float l) { return {V.at(T3(u), l, 0), V.at(T3(u), l, 1), V.at(T3(u), l, 2), V.at(T3(u), l, 3)}; }
+static inline float4 noise4(float3 u, float l) { auto a = SH.at(T3(u), l); return {a.x, a.y, a.z, a.w}; }
+#define AZR_CPP
+#define AZRV_S(u, l) VS.at(T3(u), l, 0)
+#define AZRV_V(u, l) F2(1, 1)
+#define AZRV_N(u, l) noise4(u, l)
+#define AZRV_ARGS int _
+#define AZRV_PASS 0
+#define AZRS_G0(u, l) rgba(VG0, u, l)
+#define AZRS_G1(u, l) rgba(VG1, u, l)
+#define AZRS_ARGS int _
+#include "AzrCloudVol.ush"
+#include "AzrCloudVolSun.ush"
+#endif
 
 const int N = 1024, NZ = 160, B = 8; const float DX = 31.25f, PI = 3.14159265f, R = 6360000.f;
 std::vector<uint8_t> F, M, C; std::vector<float> Nz;      // 雲、8³ 一塊的最大值、4³ 平均（天空光用的粗雲）
@@ -60,6 +90,11 @@ static float shade(float3 p, float3 s, float D, int n) { float od = 0; for (int 
 // 天空光用的六向光學厚度：讀粗的雲（125 m 一格），每方向 4 點；雲裡雲外同一套
 static void six(float3 p, float4& a, float2& b, const float3* ax) { float o[6]; const float t[5] = {0, 160, 480, 1200, 2800}; for (int k = 0; k < 6; k++) { o[k] = 0; for (int i = 0; i < 4; i++) { float3 q = bend(p + ax[k] * ((t[i] + t[i + 1]) * .5f)); o[k] += cell(C, N / 4, NZ / 4, DX * 4, q) * EXT * (t[i + 1] - t[i]); } } a = {o[0], o[1], o[2], o[3]}; b = {o[4], o[5]}; }
 
+#ifdef AZR_VOL
+static inline float3 wpos(float3 p) { p.z += (p.x * p.x + p.y * p.y) / 12720000.f; p.x += J[59]; p.y += J[60]; return p; }
+static inline float vext(float3 m, float pix) { float s = AzrVol_Dist(m, pix, 0); if (s < -60 - pix) return 0; return AzrVol_Ext(AzrVol_Fine(m, s, pix, 0), pix); }
+static float vshade(float3 p, float3 s, float D, int n, float pix) { float od = 0; for (int i = 0; i < n; i++) { float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 m = wpos(p + s * h); if (m.z > AZRV_Z0 + AZRV_H && s.z >= 0) break; od += vext(m, max(pix, h * .35f * 1.f * .01f)) * (t1 - t0); if (od > 400) break; } return od; }
+#endif
 struct Rng { uint64_t s; float f() { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; return (uint32_t)((s * 2685821657736338717ull) >> 32) * 2.3283064e-10f; } };
 // 下一個碰撞點（逐塊最大值的 Woodcock 追蹤）；沒有碰到回 false。trans＝true 時只問有沒有被擋
 static bool hit(float3& p, float3 d, float tmax, Rng& g)
@@ -79,21 +114,14 @@ static float PG[3] = {.88f, -.25f, .94f};      // 標準答案用的雲滴相位
 static inline float ph(float c) { return PG[2] * hg(PG[0], c) + (1 - PG[2]) * hg(PG[1], c); }
 static float3 turn(float3 d, Rng& r) { float g = r.f() < PG[2] ? PG[0] : PG[1], u = r.f(), q = (1 - g * g) / (1 - g + 2 * g * u), c = (1 + g * g - q * q) / (2 * g), s = sqrtf(max(0.f, 1 - c * c)), f = 2 * PI * r.f(); float3 a = fabsf(d.z) < .9f ? norm(float3(-d.y, d.x, 0)) : norm(float3(0, -d.z, d.y)), b(d.y * a.z - d.z * a.y, d.z * a.x - d.x * a.z, d.x * a.y - d.y * a.x); return norm(d * c + a * (s * cosf(f)) + b * (s * sinf(f))); }
 
-int main(int c, char** v)
+static void frame(const char* job, const char* out, bool pt, int spp)
 {
-	FILE* f = fopen(v[1], "rb"); size_t got = fread(J, 4, 100, f); got += fread(TL, 4, 64 * 128 * 3, f); fclose(f); F.resize((size_t)N * N * NZ); f = fopen(v[2], "rb"); if (fread(F.data(), 1, F.size(), f) != F.size()) return 1; fclose(f);
-	int n = N / B; std::vector<uint8_t> m0((size_t)n * n * (NZ / B)); M.resize(m0.size()); C.resize((size_t)(N / 4) * (N / 4) * (NZ / 4));
-	#pragma omp parallel for
-	for (int k = 0; k < NZ / B; k++) for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { int m = 0; for (int z = max(k * B - 1, 0); z <= min(k * B + B, NZ - 1); z++) for (int y = -1; y <= B; y++) for (int x = -1; x <= B; x++) m = max(m, (int)F[((size_t)z * N + wr(j * B + y, N)) * N + wr(i * B + x, N)]); M[((size_t)k * n + j) * n + i] = m; }
-	#pragma omp parallel for
-	for (int k = 0; k < NZ / 4; k++) for (int j = 0; j < N / 4; j++) for (int i = 0; i < N / 4; i++) { int m = 0; for (int z = 0; z < 4; z++) for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) m += F[((size_t)(k * 4 + z) * N + j * 4 + y) * N + i * 4 + x]; C[((size_t)k * (N / 4) + j) * (N / 4) + i] = m / 64; }
-	{ Nz.resize(64 * 64 * 64); Rng g{88172645463325252ull}; std::vector<float> a(64 * 64 * 64); for (auto& q : a) q = g.f(); for (int i = 0; i < 64 * 64 * 64; i++) { int x = i & 63, y = i >> 6 & 63, z = i >> 12; float s = 0; for (int k = 0; k < 27; k++) s += a[(((z + k / 9 - 1) & 63) * 64 + ((y + k / 3 % 3 - 1) & 63)) * 64 + ((x + k % 3 - 1) & 63)] * ((k / 9 == 1 ? 2 : 1) * (k / 3 % 3 == 1 ? 2 : 1) * (k % 3 == 1 ? 2 : 1)); s /= 64; Nz[i] = min(max((s - .5f) * 2.6f + .5f, 0.f), 1.f); } }
-	EXT = J[46]; EROD = J[47]; sun = {J[3], J[4], J[5]}; moon = {J[49], J[50], J[51]}; int W = J[6], H = J[7]; bool pt = v[4][0] == 'p'; int spp = c > 5 ? atoi(v[5]) : 64; float3 cam(J[0], J[1], J[2]);
+	FILE* f = fopen(job, "rb"); size_t got = fread(J, 4, 100, f); got += fread(TL, 4, 64 * 128 * 3, f); fclose(f);
+	ESC = J[54]; EXT = J[46]; EROD = J[47]; sun = {J[3], J[4], J[5]}; moon = {J[49], J[50], J[51]}; int W = J[6], H = J[7]; float3 cam(J[0], J[1], J[2]);
 	AzrSkySix S; float3* sp[6] = {&S.Up, &S.Down, &S.Sun, &S.Anti, &S.Left, &S.Right}; for (int k = 0; k < 6; k++) *sp[k] = float3(J[28 + k * 3], J[29 + k * 3], J[30 + k * 3]) * J[53];
 	float3 hs = norm(float3(sun.x, sun.y, 0)), hl(-hs.y, hs.x, 0), ax[6] = {float3(0, 0, 1), float3(0, 0, -1), hs, hs * -1.f, hl, hl * -1.f}; std::vector<float> O((size_t)W * H * 8);
 	const float sg[3] = {1, J[19], J[19] * J[19] * J[19]}, sc[3] = {1, J[18], J[18] * J[18] * J[18]}, se[3] = {1, J[20], J[20] * J[20] * J[20]};
-	#pragma omp parallel for schedule(dynamic, 1)
-	for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+	auto row = [&](int y) { for (int x = 0; x < W; x++)
 	{
 		Rng g{(uint64_t)(y * W + x + 1) * 0x9E3779B97F4A7C15ull}; for (int i = 0; i < 8; i++) g.f(); float* o = &O[((size_t)y * W + x) * 8];
 		auto ray = [&](float jx, float jy) { float a = (x + jx) / W * 2 - 1, b = 1 - (y + jy) / H * 2; return norm(float3(J[8], J[9], J[10]) * a + float3(J[11], J[12], J[13]) * b + float3(J[14], J[15], J[16])); };
@@ -114,6 +142,25 @@ int main(int c, char** v)
 			Ls = Ls / spp; Le = Le / spp; o[0] = Ls.x; o[1] = Ls.y; o[2] = Ls.z; o[3] = 1 - al / spp; o[4] = Le.x; o[5] = Le.y; o[6] = Le.z; o[7] = al > 0 ? dm / al : 0; continue;
 		}
 		float3 d = ray(.5f, .5f), Ls, Le; float T = 1, t = 5 + g.f() * J[27], dm = 0, dw = 0; float phs[2][3]; for (int k = 0; k < 2; k++) for (int m = 0; m < 3; m++) { float cs = dot(d, k ? moon : sun); phs[k][m] = hg(J[21] * se[m], cs) * (1 - J[23]) + hg(J[22] * se[m], cs) * J[23]; }
+#ifdef AZR_VOL      // 走法同 cloud_vol/fly.cpp：離雲面多遠就跳多遠；取樣點固定在每條視線自己的格子上
+		{
+			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float lit = -1e9f; float3 Q[3], E; t = 0; Q[0] = Q[1] = Q[2] = E;
+			for (int it = 0; it < 3000 && t < J[17] * 1000 && T > .01f; it++)
+			{
+				float3 p = cam + d * t, m = wpos(p); if (m.z > AZRV_Z0 + AZRV_H && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
+				float pix = t * pw, fine = max(14.f, t * .0011f), s = AzrVol_Dist(m, pix, 0); if (it == 0) { t += jit * fine; continue; } if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }
+				float e = AzrVol_Ext(AzrVol_Fine(m, s, pix, 0), pix), dt = s > -40 ? max(T > .5f ? 7.f : 14.f, t * .0009f) : fine; if (e <= 1e-6f) { t += dt; continue; }
+				float tr = exp(-e * dt); if (t - lit > max(18.f, t * .0012f))
+				{
+					lit = t; AzrVolSunPt o = AzrVolSun_At(m, pix, S, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
+					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < 3; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); }
+				}
+				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < 3; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
+				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt;
+			}
+			o[0] = Ls.x; o[1] = Ls.y; o[2] = Ls.z; o[3] = T; o[4] = Le.x; o[5] = Le.y; o[6] = Le.z; o[7] = dw > 0 ? dm / dw : 0; continue;
+		}
+#endif
 		float last = -1; float4 t0 = {}; float2 t1 = {};
 		while (t < J[17] * 1000 && T > .003f)
 		{
@@ -122,14 +169,37 @@ int main(int c, char** v)
 			float e = ext(q); if (e > 0)
 			{
 				float tr = exp(-e * dt); if (t - last > 60) { six(p, t0, t1, ax); last = t; }
-				float I0 = (1 - tr) / e * T, alb = AzrSunLight_Albedo(t0, t1); Le = Le + AzrSunLight_Sky(S, t0, t1) * (AZR_SL_ALBEDO * e * I0);
-				for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float E = k ? J[52] : J[48]; if (E <= 0) continue; float3 l = tint(light(p, u, E), k); if (l.x + l.y + l.z <= 0) continue; float od = shade(p, u, J[25] * 1000, (int)J[26]);
+				float I0 = (1 - tr) / e * T; Le = Le + AzrSunLight_Sky(S, t0, t1) * (AZR_SL_ALBEDO * e * I0);
+				for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float E = k ? J[52] : J[48]; if (E <= 0) continue; float3 l = tint(light(p, u, E), k); if (l.x + l.y + l.z <= 0) continue; float alb = AzrSunLight_Albedo(t0, t1), od = shade(p, u, J[25] * 1000, (int)J[26]);
 					for (int m = 0; m < 3; m++) { float x2 = e * sg[m], I = (1 - exp(-x2 * dt)) / x2 * T; Ls = Ls + l * (J[24] * alb * e * sc[m] * phs[k][m] * exp(-od * sg[m]) * I); } }
 				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr;
 			}
 			t += dt;
 		}
 		o[0] = Ls.x; o[1] = Ls.y; o[2] = Ls.z; o[3] = T; o[4] = Le.x; o[5] = Le.y; o[6] = Le.z; o[7] = dw > 0 ? dm / dw : 0;
-	}
-	f = fopen(v[3], "wb"); fwrite(O.data(), 4, O.size(), f); fclose(f);
+	} };
+#ifdef AZR_VOL
+	tx::par(H, row);
+#else
+	#pragma omp parallel for schedule(dynamic, 1)
+	for (int y = 0; y < H; y++) row(y);
+#endif
+	f = fopen(out, "wb"); fwrite(O.data(), 4, O.size(), f); fclose(f);
+}
+
+int main(int, char** v)      // 雲只讀一次，之後每行一格：工作檔 輸出 ue|pt 光子數
+{
+	FILE* f; 
+#ifdef AZR_VOL
+	{ std::string a = v[1]; VS.load(a + "/S.u8", 2048, 64, 1); VG0.load(a + "/G0.u8", 512, 32, 4); VG1.load(a + "/G1.u8", 512, 32, 4); SH.load(a + "/shape.u8", 128); }
+#else
+	F.resize((size_t)N * N * NZ); f = fopen(v[1], "rb"); if (fread(F.data(), 1, F.size(), f) != F.size()) return 1; fclose(f);
+	int n = N / B; std::vector<uint8_t> m0((size_t)n * n * (NZ / B)); M.resize(m0.size()); C.resize((size_t)(N / 4) * (N / 4) * (NZ / 4));
+	#pragma omp parallel for
+	for (int k = 0; k < NZ / B; k++) for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { int m = 0; for (int z = max(k * B - 1, 0); z <= min(k * B + B, NZ - 1); z++) for (int y = -1; y <= B; y++) for (int x = -1; x <= B; x++) m = max(m, (int)F[((size_t)z * N + wr(j * B + y, N)) * N + wr(i * B + x, N)]); M[((size_t)k * n + j) * n + i] = m; }
+	#pragma omp parallel for
+	for (int k = 0; k < NZ / 4; k++) for (int j = 0; j < N / 4; j++) for (int i = 0; i < N / 4; i++) { int m = 0; for (int z = 0; z < 4; z++) for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) m += F[((size_t)(k * 4 + z) * N + j * 4 + y) * N + i * 4 + x]; C[((size_t)k * (N / 4) + j) * (N / 4) + i] = m / 64; }
+	{ Nz.resize(64 * 64 * 64); Rng g{88172645463325252ull}; std::vector<float> a(64 * 64 * 64); for (auto& q : a) q = g.f(); for (int i = 0; i < 64 * 64 * 64; i++) { int x = i & 63, y = i >> 6 & 63, z = i >> 12; float s = 0; for (int k = 0; k < 27; k++) s += a[(((z + k / 9 - 1) & 63) * 64 + ((y + k / 3 % 3 - 1) & 63)) * 64 + ((x + k % 3 - 1) & 63)] * ((k / 9 == 1 ? 2 : 1) * (k / 3 % 3 == 1 ? 2 : 1) * (k % 3 == 1 ? 2 : 1)); s /= 64; Nz[i] = min(max((s - .5f) * 2.6f + .5f, 0.f), 1.f); } }
+#endif
+	char a[512], b[512], md[8]; int spp; while (scanf("%511s %511s %7s %d", a, b, md, &spp) == 4) { frame(a, b, md[0] == 'p', spp); puts("ok"); fflush(stdout); }
 }

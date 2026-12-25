@@ -1,0 +1,67 @@
+#include "Core/AzrTrueSun.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace azrw {
+namespace {
+#include "AzrTrueSunTable.inc"
+
+constexpr double kDeg = 3.14159265358979323846 / 180.0;
+constexpr double kHoldEl = -6.5;      // 引擎的天空從這裡往下掉得比真的快
+constexpr double kUAxisAz = 294.9;
+
+// 查表（亮度跨好幾個數量級，取對數內插）
+void Row(double el, double out[24]) {
+  el = std::clamp(el, kTrueSun[0][0], kTrueSun[kTrueSunRows - 1][0]);
+  int i = 0;
+  while (i < kTrueSunRows - 2 && kTrueSun[i + 1][0] < el) i++;
+  const double t = (el - kTrueSun[i][0]) / (kTrueSun[i + 1][0] - kTrueSun[i][0]);
+  for (int c = 0; c < 24; c++) out[c] = std::exp(std::log(kTrueSun[i][c + 1]) * (1 - t) + std::log(kTrueSun[i + 1][c + 1]) * t);
+}
+
+// 一盞光（太陽或月亮）照亮的天空，轉到固定的四個水平方向
+void AddSky(double az, double el, double lux, const double col[3], TrueSunLight& o, double& meter) {
+  if (lux <= 0) return;
+  double r[24];
+  Row(el, r);
+  static const double lum[3] = {.2126, .7152, .0722};
+  for (int c = 0; c < 3; c++) {
+    const double k = lux * col[c], *q = r + 6 + c;
+    o.sky[0][c] += k * r[c];
+    o.sky[1][c] += k * r[3 + c];
+    double h[5];      // 五個方位的值 → 餘弦級數（左右對稱），任何方位都查得到
+    for (int n = 0; n < 5; n++) {
+      h[n] = q[0] + (n & 1 ? -q[12] : q[12]);
+      for (int i = 1; i < 4; i++) h[n] += 2 * q[3 * i] * std::cos(45 * i * n * kDeg);
+      h[n] /= n == 0 || n == 4 ? 8 : 4;
+    }
+    const double axis[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
+    for (int i = 0; i < 4; i++) {
+      const double f = (axis[i] - az) * kDeg;
+      double v = 0;
+      for (int n = 0; n < 5; n++) v += h[n] * std::cos(n * f);
+      o.sky[2 + i][c] += k * std::max(v, 0.0);
+    }
+    meter += k * r[21 + c] * lum[c];
+  }
+}
+}  // namespace
+
+TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double moonEl) {
+  TrueSunLight o;
+  o.sunElevationDeg = std::max(sunEl, kHoldEl);
+  o.sunLux = 120000.0 * std::pow(10.0, .4 * 1.057 * std::min(std::max(sunEl, -18.0) - kHoldEl, 0.0));      // 每低一度暗 1.057 星等：實測天頂亮度 hnsky.org/sqm_twilight.htm
+  o.moonLux = moonEl > -1.0 && sunEl < 3.0 ? .32 : 0.0;      // 滿月的照度，不分月相
+  double meter = 0;
+  const double white[3] = {1, 1, 1}, night[3] = {.003 * .55, .003 * .80, .003 * 1.25};      // 夜空底光（星光、氣輝）
+  AddSky(sunAz, o.sunElevationDeg, o.sunLux, white, o, meter);
+  AddSky(moonAz, moonEl, o.moonLux, kTrueSunMoonColor, o, meter);
+  for (int i = 0; i < 6; i++) if (i != 1) for (int c = 0; c < 3; c++) o.sky[i][c] += night[c] * (i < 1 ? 1.0 : 0.5);
+  meter += 3.14159265 * (night[0] * .2126 + night[1] * .7152 + night[2] * .0722);
+  const double x = std::log2(meter / 60000.0), knee = -8.0;
+  o.ev100 = 14.6 + .76 * std::max(x, knee) + .90 * std::min(x - knee, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
+  return o;
+}
+
+}  // namespace azrw
