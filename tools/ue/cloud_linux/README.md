@@ -32,7 +32,7 @@ su ue -c "/opt/azr/shoot.sh $P /opt/azr/shots_1612.json /opt/azr/out/a"      # 5
 python3 tools/ue/sky_world/flight_path.py climb_only /opt/azr/climb.csv     # 6. 錄爬升，每秒 5 格
 su ue -c "/opt/azr/fly.sh $P /opt/azr/climb.csv /opt/azr/out/f 5 '-ExecCmds=azr.CloudVol 1'"
 ```
-錄影加 `-AzrFlySettle=48`：起飛前預設暖機 240 格，CPU 要白等約 10 分鐘（這個參數在本分支才有）。每秒 2 格就看得出有沒有換雲。`round.sh <第幾份> S V M shots watch noon` 可以把整輪接著跑完。
+錄影加 `-AzrFlySettle=48`：起飛前預設暖機 240 格，CPU 要白等約 10 分鐘（這個參數在本分支才有）。每秒不要低於 2.5 格：Unreal 每格最多只前進 0.4 秒，太低路線會走慢（`round.sh` 用 4）。錄影時雲會隨風飄，位移在 `fly_frames.csv`；拍照時雲是凍住的。`round.sh <第幾份> S V M shots watch noon` 可以把整輪接著跑完。
 
 只改 `.ush`：重跑第 4 步的 M。換貼圖：重跑 S、V、M（資料夾用 `AZR_VOL_DIR` 指定）。只有改 C++ 才要 `build.sh`。
 
@@ -53,6 +53,7 @@ su ue -c "/opt/azr/fly.sh $P /opt/azr/climb.csv /opt/azr/out/f 5 '-ExecCmds=azr.
 - 每秒 5 格的錄影，相鄰兩格差很遠，雲的時間累積會比 30 格的差。判斷「有沒有換雲」可以，判斷閃爍不行。
 - 18:56 的海面在雲端爆成死白（63993b4），ROG 同版同時刻是正常深色；19:29 在雲端正常。中間哪些時刻會爆沒查，日落後的海面以 ROG 為準。
 - 用 640×360 或高度是 8 的倍數的尺寸：480×270 最底 7 列會少掉藍色（變黃邊），640×360 沒有；原因未確認。
+- 時間（640×360、一步 25 m）：看遠處一張約 2～4 分鐘，貼近大雲一張約 5 分鐘；換雲形重建全部約 5 分鐘，只換著色器約 3 分鐘。記錄裡的「截圖逾時」多半只是寫檔慢，圖是完整的，先開圖看。
 - 這裡的速度沒有意義，不要拿來講遊戲速度。
 
 ## 注意

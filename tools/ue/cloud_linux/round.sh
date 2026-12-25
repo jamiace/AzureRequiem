@@ -6,5 +6,5 @@ for t in "$@"; do s $t; case $t in
  build) /opt/azr/build.sh $P > $L/build.log 2>&1 || { s 編譯失敗; exit 1; };;
  S|V|M) N=1; [ $t = M ] && N=; AZR_NULLRHI=$N AZR_STEP=$t timeout 400 /opt/azr/py.sh $P /opt/azr/vol_steps.py > $L/$t.log 2>&1; grep -aq "vol_steps\] $t 完成" $L/$t.log || { s $t 失敗; exit 1; };;
  shots) timeout 900 /opt/azr/shoot.sh $P /opt/azr/shots_m.json $O/shots > $L/shots.log 2>&1;;
- *) timeout 1800 /opt/azr/fly.sh $P /opt/azr/$t.csv $O/$t 2 -AzrFlySettle=48 '-ExecCmds=azr.CloudVol 1' > $L/$t.log 2>&1;;
+ *) timeout 1800 /opt/azr/fly.sh $P /opt/azr/$t.csv $O/$t 4 -AzrFlySettle=48 '-ExecCmds=azr.CloudVol 1' > $L/$t.log 2>&1;;
 esac; done; s 完
