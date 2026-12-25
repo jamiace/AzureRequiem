@@ -1479,6 +1479,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		if (UMaterialParameterCollectionInstance* Inst = W->GetParameterCollectionInstance(SunMPC))
 		{
 			static const FName Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
+			Inst->SetVectorParameterValue(TEXT("AwayA"), FLinearColor(F(T.away[0]), F(T.away[1]), F(T.away[2]), F(T.away[3])));
+			Inst->SetVectorParameterValue(TEXT("AwayB"), FLinearColor(F(T.away[4]), F(T.away[5]), 0.f, 0.f));
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 

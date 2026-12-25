@@ -132,6 +132,11 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 	ESC = J[54]; EXT = J[46]; EROD = J[47]; sun = {J[3], J[4], J[5]}; moon = {J[49], J[50], J[51]}; int W = J[6], H = J[7]; float3 cam(J[0], J[1], J[2]);
 	AzrSkySix S; float3* sp[6] = {&S.Up, &S.Down, &S.Sun, &S.Anti, &S.Left, &S.Right}; for (int k = 0; k < 6; k++) *sp[k] = float3(J[28 + k * 3], J[29 + k * 3], J[30 + k * 3]) * J[53];
 	float3 hs = norm(float3(sun.x, sun.y, 0)), hl(-hs.y, hs.x, 0), ax[6] = {float3(0, 0, 1), float3(0, 0, -1), hs, hs * -1.f, hl, hl * -1.f}; std::vector<float> O((size_t)W * H * 8);
+	{ float3 l = J[48] > 0 ? sun : moon, A[6]; for (int k = 0; k < 6; k++) A[k] = ax[k];
+#ifdef AZR_VOL
+	A[2] = float3(-.907044f, .421036f, 0); A[3] = A[2] * -1.f; A[5] = float3(.421036f, .907044f, 0); A[4] = A[5] * -1.f;
+#endif
+	float w[6]; for (int k = 0; k < 6; k++) { w[k] = max(-dot(l, A[k]), 0.f); w[k] *= w[k]; } S.AwayA = {w[0], w[1], w[2], w[3]}; S.AwayB = {w[4], w[5]}; }
 	const float sg[3] = {1, J[19], J[19] * J[19] * J[19]}, sc[3] = {1, J[18], J[18] * J[18] * J[18]}, se[3] = {1, J[20], J[20] * J[20] * J[20]};
 	auto row = [&](int y) { for (int x = 0; x < W; x++)
 	{
@@ -182,7 +187,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 			{
 				float tr = exp(-e * dt); if (t - last > 60) { six(p, t0, t1, ax); last = t; }
 				float I0 = (1 - tr) / e * T; Le = Le + AzrSunLight_Sky(S, t0, t1) * (AZR_SL_ALBEDO * e * I0);
-				for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float E = k ? J[52] : J[48]; if (E <= 0) continue; float3 l = tint(light(p, u, E), k); if (l.x + l.y + l.z <= 0) continue; float alb = AzrSunLight_Albedo(t0, t1), od = shade(p, u, J[25] * 1000, (int)J[26]);
+				for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float E = k ? J[52] : J[48]; if (E <= 0) continue; float3 l = tint(light(p, u, E), k); if (l.x + l.y + l.z <= 0) continue; float alb = AzrSunLight_Albedo(S, t0, t1), od = shade(p, u, J[25] * 1000, (int)J[26]);
 					for (int m = 0; m < 3; m++) { float x2 = e * sg[m], I = (1 - exp(-x2 * dt)) / x2 * T; Ls = Ls + l * (J[24] * alb * e * sc[m] * phs[k][m] * exp(-od * sg[m]) * I); } }
 				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr;
 			}

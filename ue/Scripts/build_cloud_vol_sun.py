@@ -10,15 +10,16 @@ import build_cloud_vol as cv
 
 USH = "/Project/AzrWeather/AzrCloudVolSun.ush"
 SKY = ("SkyUp", "SkyDown", "SkyUPos", "SkyUNeg", "SkyVNeg", "SkyVPos")      # 名稱同 AzrWeatherDirector.cpp 的 ApplyTrueSun
-OCC = 0.270      # Multi Scattering Occlusion
-VAO = (("multi_scattering_approximation_octave_count", 2), ("const_multi_scattering_contribution", 0.542), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.693),
-       ("const_phase_g", 0.897), ("const_phase_g2", -0.255), ("const_phase_blend", 0.312), ("ray_march_volume_shadow", True))      # 同 tools/ue/sunlight/light.py 的 SET（對光子追蹤校準）【提案】
+AWAY = ("AwayA", "AwayB")      # 光往哪邊穿過去
+OCC = 0.324      # Multi Scattering Occlusion
+VAO = (("multi_scattering_approximation_octave_count", 2), ("const_multi_scattering_contribution", 0.773), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.501),
+       ("const_phase_g", 0.852), ("const_phase_g2", -0.46), ("const_phase_blend", 0.096), ("ray_march_volume_shadow", True))      # 同 tools/ue/sunlight/light.py 的 SET（對光子追蹤校準）【提案】
 
 
 def sun_mpc():
     c = bw.load_or_create(bw.ROOT + "/Materials/MPC_AzrTrueSun", U.MaterialParameterCollection, U.MaterialParameterCollectionFactoryNew())
     have = {str(p.get_editor_property("parameter_name")): p for p in c.get_editor_property("vector_parameters")}; lst = []
-    for n in SKY:
+    for n in SKY + AWAY:
         p = have.get(n) or U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(0, 0, 0, 1)); lst.append(p)
     c.set_editor_property("vector_parameters", lst); bw.EAL.save_loaded_asset(c); return c
 
@@ -35,8 +36,8 @@ def material(mpc, smpc, vs, vv, g0, g1, shape):
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in VAO: bw.setp(vao, k, v)
     g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
-    sky = [(n, gs.param(n)) for n in SKY]
-    code = pt % "AzrShadowCm" + "AzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb;\n"
+    sky = [(n, gs.param(n)) for n in SKY + AWAY]
+    code = pt % "AzrShadowCm" + "AzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;\n"
     code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, CloudStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, AzrShape, VolSSampler);\nAzrAlbedo = A; AzrSkyLight = Em; return E;" % OCC
     ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1)), ("CloudStepM", g.param("CloudStepM"))] + sky, T.CMOT_FLOAT1, include=USH)
     outs = []

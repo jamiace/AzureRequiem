@@ -21,7 +21,7 @@ struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝�
 AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, AZRS_ARGS)
 {
 	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
-	o.Alb = AzrSunLight_AlbedoG(a, b2); o.Sky = AzrSunLight_SkyG(Six, a, b2) * lerp(1.16, 0.70, smoothstep(-45.0, 45.0, pit)); return o;
+	float d = smoothstep(-45.0, 45.0, pit); o.Alb = AzrSunLight_AlbedoG(Six, a, b2); o.Sky = AzrSunLight_SkyG(Six, a, b2) * lerp(1.16, 0.70, d); return o;
 }
 #ifndef AZR_CPP
 // Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。StepM＝這一步多長（m）
