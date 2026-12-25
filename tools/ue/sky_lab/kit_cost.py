@@ -34,11 +34,12 @@ def extent(K,hi):
     if K['UCov']>0: lo=min(lo,K['UBaseM']-200); top=max(top,K['UBaseM']+1.1*K['UThickM']+120)
     if K['BCov']>0: lo=min(lo,K['BBaseM']-.85*K['BThickM']-120); top=max(top,K['BBaseM']+1.3*K['BThickM']+120)
     if K['CAmt']>0: top=max(top,13600)
+    if K.get('Far',0)>0 and K.get('Round',0)>.5 and not hi: top=(16002 if K['CAmt']>0 else max(top,K['ABaseM']+1.3*K['AThickM']+1620 if K['ACov']>0 else 0))+300+190**2/12.72      # 照 CloudLayerExtent、KitFarTopM：遠雲追 190 km，地球彎多留 2.8 km；有高空薄雲時層頂不收低
     return lo,top
 FAR_STEP=float(os.environ.get('FAR_STEP',0.7))      # azr.KitFarStep
 def steps(hi,sel,K,p):      # 步數上限、滿步數的距離 km、空的地方一次跳幾步；遠雲（KitFar）照 AzrWeatherDirector.cpp 的 KitFarK
     k=max(1.,min(2.68,p.get('CloudTracingMaxKm',100)*2.68/190)) if not hi and K.get('Far',0)>0 and K.get('Round',0)>.5 else 1.
-    if k>1: k=max(1.001,k*FAR_STEP); return 1007*k,63.,max(2,round((6 if K.get('UCov',0)<=0 else 3)*FAR_STEP))
+    if k>1: k=max(1.001,k*FAR_STEP); return 1007*k,85.,max(2,round((6 if K.get('UCov',0)<=0 else 3)*FAR_STEP))
     return (1075,89.6,4 if sel>15 else 2) if hi else (1007,4.,2)      # 低空白天、日落同一組（導演程式 bDuskSteps＝bLow || 日落）
 def run(shot,ush,w=128,po=None):
     R.textures(); p=shot['params']; d,names=shader(ush); K={n:p.get('CloudRealKit'+n,R.KIT.get(n,0.)) for n in names}; saz,sel,_,_=R.sun_of(shot); saz,sel=shot.get('sun',(saz,sel)); h=w*9//16

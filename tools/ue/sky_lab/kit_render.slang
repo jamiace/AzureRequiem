@@ -56,11 +56,11 @@ void render(uint3 id : SV_DispatchThreadID)
 		uint pi = id.x * 4 + uint(E[128]); float2 pq = float2(pi % uint(E[127]), pi / uint(E[127])) + 5.588238 * E[126]; float jn = frac(52.9829189 * frac(dot(pq, float2(0.06711056, 0.00583715))));
 		t = a0 + jn * ueDt;
 	}
-	const float2 fr = float2(E[130], E[131]) * 1000.0; const float side = E[132];      // 遠景圖小樣：side 1＝只算近處（淡出到 fr.y）、2＝只算遠處（從 fr.x 淡入）
-	if (side == 1.0) maxM = min(maxM, fr.y); if (side == 2.0) t = max(t, fr.x + (ueDt > 0.0 ? frac(t / ueDt) * ueDt : t));
+	const float2 fr = float2(E[130], E[131]) * 1000.0; const float side = E[132];      // 遠景圖小樣：side 1＝只算近處（追到 fr.x，淡出照 AzrFar_W）、2＝只算遠處（從 fr.x 淡入）
+	if (side == 1.0) maxM = min(maxM, fr.x); if (side == 2.0) t = max(t, fr.x + (ueDt > 0.0 ? frac(t / ueDt) * ueDt : t));
 	if (side == 3.0)      // 遠景圖：跑 ue/Shaders/AzrFarPano.ush 原文；日光照度用平均高度那一點的（引擎由天空球材質查）
 	{
-		AzrFarOut fo = AzrFar_March(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], maxM, float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2), E[110] > 0.0 ? float2(E[110] * 1000.0, E[111]) : float2(20000.0, 7.0), frac(sin(id.x * 12.9898 + E[133]) * 43758.5453), E[134] > 0.0 ? E[134] : 1.0);
+		AzrFarOut fo = AzrFar_March(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], maxM, float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2), E[110] > 0.0 ? float2(E[110] * 1000.0, E[111]) : float2(20000.0, 7.0), frac(sin(id.x * 12.9898 + E[133]) * 43758.5453), E[134] > 0.0 ? E[134] : 1.0, 1.0);
 		float fd = fo.D / max(1.0 - fo.T, 1e-5), fz = cam.z * 0.01 + d.z * fd + fd * fd / 12720000.0;
 		Out[id.x * 2] = float4(fo.Le * EXTK, fo.T); Out[id.x * 2 + 1] = float4(fo.Ls * SunAt(fz), fo.T < 0.9999 ? fd : 0.0); return;
 	}
@@ -76,7 +76,7 @@ void render(uint3 id : SV_DispatchThreadID)
 		if (ueDt > 0.0) dt = ueDt; float3 rel = d * ((t + (ueDt > 0.0 ? 0.0 : jit * dt)) * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
 		if (cd.x <= 0.0) { t += dt * (ueDt > 0.0 ? E[123] : hiL ? 1.0 : 1.7); continue; }
 		AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, E[109]);
-		if (side > 0.0) { float fw = smoothstep(fr.x, fr.y, t); if (side == 1.0) fw = 1.0 - fw; O.Extinction *= fw; O.Emissive *= fw; }
+		if (side > 0.0) { float fw = AzrFar_W(t, d.z); if (side == 1.0) fw = 1.0 - fw; O.Extinction *= fw; O.Emissive *= fw; }
 		float ex = O.Extinction * EXTK;
 		if (ex > 1e-8)
 		{
