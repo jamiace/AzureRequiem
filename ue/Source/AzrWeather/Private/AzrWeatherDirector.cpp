@@ -1429,6 +1429,19 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	const double MoonMax = azrw::kTrueSunMoonColor[2];      // 燈的顏色存不下大於 1 的值：除下來乘進照度
 	MoonLight->SetIntensity(F(T.moonLux * MoonMax));
 	CloudK(MoonLight, MoonState.elevationDeg, LastMoonCloudK);
+	// 引擎給海、島、飛機的直射只看海平面的大氣，太陽沉下去以後還會紅好幾分鐘：照太陽盤露出幾成收掉。雲和天空不吃這兩個值
+	const auto Surf = [bFirst](UDirectionalLightComponent* L, double V, float& Last)
+	{
+		const float K = F(FMath::RoundToDouble(V * 256.0) / 256.0);
+		if (!bFirst && K == Last) return;
+		SetFloatByName(L, TEXT("DiffuseScale"), K);
+		L->SetSpecularScale(K);
+		L->MarkRenderStateDirty();
+		Last = K;
+	};
+	Surf(SunLight, T.sunOnSea, LastSunSurf);
+	Surf(MoonLight, T.moonOnSea, LastMoonSurf);
+	TrueSunOnSea = F(T.sunOnSea);
 
 	if (bFirst)
 	{
@@ -1436,7 +1449,6 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->SetUseTemperature(false);
 		SunLight->SetLightColor(FLinearColor::White);
 		SunLight->SetIndirectLightingIntensity(1.f);
-		SunLight->SetSpecularScale(1.f);
 		SunLight->SetEnableLightShaftBloom(false);
 		SunLight->SetLightSourceAngle(0.54f);
 		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(.02f, .02f, .02f, 1.f));      // 太陽盤壓低 50 倍，免得泛白【提案】
@@ -1488,6 +1500,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			static const FName Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
 			Inst->SetVectorParameterValue(TEXT("AwayA"), FLinearColor(F(T.away[0]), F(T.away[1]), F(T.away[2]), F(T.away[3])));
 			Inst->SetVectorParameterValue(TEXT("AwayB"), FLinearColor(F(T.away[4]), F(T.away[5]), 0.f, 0.f));
+			const bool bSunLimb = SunState.elevationDeg > -4.0;      // 太陽 −4 度以下連 100 km 外的雲都照不到了，換成月亮
+			const double LAz = FMath::DegreesToRadians(bSunLimb ? SunState.azimuthDeg : MoonState.azimuthDeg), LEl = FMath::DegreesToRadians(bSunLimb ? SunState.elevationDeg : MoonState.elevationDeg);
+			Inst->SetVectorParameterValue(TEXT("LimbDir"), FLinearColor(F(FMath::Sin(LAz) * FMath::Cos(LEl)), F(FMath::Cos(LAz) * FMath::Cos(LEl)), F(FMath::Sin(LEl)), 0.f));
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 
@@ -1513,6 +1528,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 void AAzrWeatherDirector::EndTrueSun()
 {
 	if (PostVolume) { PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
+	LastSunSurf = LastMoonSurf = -1.f;
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;
 	LastDuskGlow = 1.0;
 	LastSunRot = LastMoonRot = FRotator(1e9, 0, 0);
@@ -1707,7 +1724,7 @@ void AAzrWeatherDirector::PushMPC()
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
 		{NameCloudWindDirection, FLinearColor(F(FMath::Cos(To)), F(FMath::Sin(To)), F(A[P::CloudWindKt] * 0.514444), 0.f)},
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},
-		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f)},
+		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) * (bTrueSunWas ? TrueSunOnSea : 1.f)},
 		// 遠景薄霧（網頁 DIST_HAZE，海面與島材質；ue/Shaders/AzrHaze.ush）：k＝11.4×haze/0.4（VolumetricSky.ts:1888），關掉＝0。
 		//   光學厚度用和 UE 大氣相同的係數（瑞利顏色是 UE 預設 (0.175287, 0.409607, 1)，這裡沒有改它；米氏同 ApplyToScene）
 		{NameSkyHazeParams, FLinearColor(A.B(P::SkyDistHaze) ? F(11.4 * A[P::SkyHaze] / 0.4) : 0.f, 0.375f, 1.9f, 0.45f)},

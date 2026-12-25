@@ -49,7 +49,7 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
 }  // namespace
 
 double TrueSunCloudScale(double el) {
-  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.609, .785, .951, 1.081};      // light.py 的 SUNK
+  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.546, .743, .898, 1.017};      // light.py 的 SUNK
   int i = 0;
   while (i < 2 && el > x[i + 1]) i++;
   return 2.487 * (y[i] + (y[i + 1] - y[i]) * std::clamp((el - x[i]) / (x[i + 1] - x[i]), 0.0, 1.0));
@@ -61,7 +61,10 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   TrueSunLight o;
   o.sunElevationDeg = std::max(sunEl, kHoldEl);
   o.sunLux = 120000.0 * std::pow(10.0, .4 * 1.057 * std::min(std::max(sunEl, -18.0) - kHoldEl, 0.0));      // 每低一度暗 1.057 星等：實測天頂亮度 hnsky.org/sqm_twilight.htm
-  o.moonLux = moonEl > -1.0 && sunEl < 3.0 ? .32 : 0.0;      // 滿月的照度，不分月相
+  o.moonLux = moonEl > -1.0 && sunEl < 3.0 ? .20 : 0.0;      // 月光照度，不分月相；真的滿月約 .3，壓低才不會比日落後的暮色亮【提案】
+  const auto Disc = [](double El) { const double d = std::clamp(El / .54 + .5, 0.0, 1.0); return d * d * (3 - 2 * d); };
+  o.sunOnSea = Disc(sunEl);
+  o.moonOnSea = Disc(moonEl);
   double meter = 0;
   const double white[3] = {1, 1, 1}, night[3] = {.003 * .55, .003 * .80, .003 * 1.25};      // 夜空底光（星光、氣輝）
   AddSky(sunAz, o.sunElevationDeg, o.sunLux, white, o, meter);
@@ -72,7 +75,11 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   const double el = (sun ? sunEl : moonEl) * kDeg, az = (sun ? sunAz : moonAz) * kDeg, v = -std::sin(el), h[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
   const double x = std::log2(meter / 60000.0) + 4.8;
-  o.ev100 = 12.48 + .42 * std::max(x, 0.0) + .95 * std::min(x, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
+  // light.py 的 EVX：照度 → EV，折線、連續；引擎的 EV100 0 是 1 ÷ 1.2
+  constexpr double X[6] = {-30, -17, -13, -4.2, 0, 10}, V[6] = {-10.3, -2.6, 0, 8, 11.7, 17.3};
+  int k = 0;
+  while (k < 4 && x > X[k + 1]) k++;
+  o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2);
   return o;
 }
 
