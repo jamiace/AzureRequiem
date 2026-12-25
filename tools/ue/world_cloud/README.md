@@ -30,3 +30,21 @@
 - Unreal 未編譯、未實拍。離線的天空和海是簡單近似，顏色不能當成 Unreal 的結果。
 - 沒有中層雲、高空薄雲、島。
 - 離線走步跨太大，陡坡會出現平行細紋（步伐改小就消失）。Unreal 的步數設定要注意同一件事。
+
+## 第二輪：雲塔群（`bake_towers.cpp`）
+
+只換固定立體雲（分支 `claude/project-thread-4glxs2` 的 `tools/ue/cloud_vol`）讀的三個檔：`S.u8`（離雲面多遠）、`V.u8`（看得到多少天、海）、`D.u8`（多濃）。讀取程式和材質不動。
+
+- 擺放：疏密圖（順風拉長）→ 群 → 群裡的堆 → 塔 → 熱氣泡疊成塔，泡上再長兩代小泡。每一層大小都照冪次分布：小的多、大的少。底部照起伏的凝結高度切平。
+- 刻：先把泡泡扭一點，再由外往內刻兩級立體雜訊；比一格細的由共用的 `AzrCloudVol.ush` 加。
+- 塔之間：很薄、很淡的一層，透得到海。
+- 全部只看世界座標、一圈 87.1 km 頭尾相接，沒有鏡頭、沒有自發光。
+
+```
+C=<4glxs2>/tools/ue/cloud_vol
+python3 $C/export_tex.py <現用R_4096.npy> <雜訊資料夾>
+clang++ -O3 -march=native -ffast-math -std=c++17 -pthread -I$C bake_towers.cpp -o bake_towers
+bake_towers <雜訊資料夾> <輸出資料夾> [cov .24] [h 1.6] [den 1.1] [sd .4] [carve 1.4] [seed 1]
+```
+
+約 20 秒。`cov`＝雲塔群蓋多少、`h`＝多高、`den`＝一堆佔幾平方公里、`sd`＝薄層多濃。數值全部【提案】。
