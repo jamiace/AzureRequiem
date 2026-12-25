@@ -370,14 +370,14 @@ float AzrKit_Gone(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float
 // 雲下的光帶、貼海的空氣層，都放在鏡頭上方 45～245 m 這一層：追蹤 45 km 時仰角 0.06° 以上都蓋得到
 // ---- 固定在世界裡的連片雲（Top 大於 0）：形狀與明暗只看世界座標。鏡頭只影響一件事：太遠、看不見的細節用平均值代替（省讀圖，厚度不變）【提案】----
 // 雲團往上長多高（m）：只長在底下已經有雲的地方，所以從下面看到的雲，飛上去就是它的頂。x＝高度、y＝這一帶多碎（0 平順～1 花椰菜）
-static const float AZR_FIX_TOP_M = 1000.0;
+static const float AZR_FIX_TOP_M = 1500.0;
 static const float AZR_FIX_TOP_KM = 41.0;
 float2 AzrKit_FixTop(AzrKit K, Texture2D Map2, SamplerState S, float2 p, float t, float lod)
 {
 	float2 uv = AzrKit_Uv(p, AZR_FIX_TOP_KM, K.ADir + 24.0, 9.0, 17.0) + float2(0.68, 0.71);
-	float g = Map2.SampleLevel(S, uv, max(lod + 0.64, 2.6)).g, b = Map2.SampleLevel(S, uv.yx * 1.9 + 0.37, max(lod + 1.57, 3.2)).g, in0 = smoothstep(0.25, 0.95, t);
+	float g = Map2.SampleLevel(S, uv, max(lod + 0.64, 4.2)).g, b = Map2.SampleLevel(S, uv.yx * 1.9 + 0.37, max(lod + 1.57, 4.8)).g, in0 = smoothstep(0.25, 0.95, t);
 	float u = saturate((0.62 * g + 0.38 * b - 0.05) / 0.36);
-	return float2(AZR_FIX_TOP_M * in0 * pow(u, 1.25), smoothstep(0.05, 0.40, u));
+	return float2(AZR_FIX_TOP_M * (0.24 * smoothstep(0.10, 0.65, t) + in0 * (0.10 * u + 0.66 * u * u)), smoothstep(0.05, 0.40, u));
 }
 float AzrKit_UnderLo(float camZ) { return max(camZ + 45.0, 170.0); }
 // 地球彎下去的量（m），半徑和海面的 AzrOceanV2_WPO 相同。海平線在水平線下面（400 ft 時 0.35 度、3,000 ft 時 1 度），
@@ -454,7 +454,7 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, floa
 	if (K.ACov > 0.0 && m.z > K.ABaseM - 0.85 * K.AThickM - 120.0 && m.z < K.ABaseM + 1.3 * K.AThickM + 120.0 + (K.Top > 0.0 ? AZR_FIX_TOP_M : 0.0))
 	{
 		float2 uv = AzrKit_Uv(p, K.AKm, K.ADir, K.AOffE, K.AOffN); float l = max(lod + log2(64.0 / K.AKm), 0.0);
-		float rl = AzrKit_R(K, Map, Map2, S, uv.yx * 1.7 + 0.31, max(l, 5.0)), t = AzrKit_AT(K, Map, Map2, S, uv, max(l, 7.0 * AzrAFar), rl, fill); float2 ab = AzrKit_ABase(K);
+		float rl = AzrKit_R(K, Map, Map2, S, uv.yx * 1.7 + 0.31, max(l, 5.0)), t = AzrKit_AT(K, Map, Map2, S, uv, max(l, K.Top > 0.0 ? 4.6 : 7.0 * AzrAFar), rl, fill); float2 ab = AzrKit_ABase(K);
 		if (K.BLong > 0.0 && t > 0.0) t *= lerp(1.0, smoothstep(0.08, 0.28, AzrKit_R(K, Map, Map2, S, uv, max(l, 7.2)) - 1.0 + K.ACov), K.BLong * (1.0 - smoothstep(16000.0, 30000.0, distM)));      // 周圍一公里都稀的地方不留小碎片【提案】
 		float3 e = t > 0.0 ? AzrKit_Slab(t, 0.5 + (rl - 0.5) * ab.x, m.z, K.ABaseM, K.AThickM, ab.y) : float3(AzrKit_Gone(K, Map, Map2, S, p, uv, l, rl, false, fill, m.z), 0.0, 0.0);
 		if (K.Top > 0.0 && t > 0.0)
@@ -954,7 +954,7 @@ AzrCloudUEOut AzrKit_FixMedia(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm
 {
 	AzrCloudUEOut O; O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
 	float distM = length(RelCm) * 0.01, e = CD.x * 1000.0, T = CD.y * 1000.0, h = frac(CD.z) / 0.49, over = T * (1.0 - h), rough = saturate((T - 500.0) / 900.0); float3 q = float3(m.xy - wind, m.z * 1.1 - P.EvolutionM);
-	float amp = lerp(0.30, 1.0, smoothstep(80.0, 700.0, T)), c = AzrKit_FixCarve(Shape, SS, q, distM, h, rough, !bShadow), s = e - amp * (c - 122.0 * smoothstep(0.0, 170.0, e)) + 0.0010 * min(distM, 60000.0) * smoothstep(0.0, 170.0, e);
+	float amp = lerp(0.55, 1.0, smoothstep(80.0, 700.0, T)), c = AzrKit_FixCarve(Shape, SS, q, distM, h, rough, !bShadow), s = e - amp * (c + 15.0 * smoothstep(0.0, 170.0, e)) + 0.0010 * min(distM, 60000.0) * smoothstep(0.0, 170.0, e);
 	if (s <= -40.0) return O;
 	float w = 30.0 + 0.0022 * distM;
 	if (!bShadow && s < 160.0)
@@ -973,8 +973,8 @@ AzrCloudUEOut AzrKit_FixMedia(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm
 #endif
 	if (O.Extinction <= 0.0 || bShadow) return O;
 	// 天光：頂上看得到整片天；越往下、越靠近團和團之間的溝，看到的天越少；雲底另外吃到海面反上來和雲裡散射下來的光。陽光完全交給引擎算（含雲擋雲）
-	float3 skyE = AzrCloud_SkyERow(P, m.z); float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722)), cv = saturate((c - 230.0) / 330.0);
-	float open = lerp(0.50, 1.0, exp(-(over + 0.6 * s) / 320.0)) * lerp(1.25, 0.66, cv), belly = K.Shade * lerp(1.0, 0.62, smoothstep(0.15, 0.65, h) * smoothstep(250.0, 700.0, T));
+	float3 skyE = AzrCloud_SkyERow(P, m.z); float lum = dot(skyE, float3(0.2126, 0.7152, 0.0722)), cv = saturate((c - 290.0) / 380.0);
+	float open = lerp(0.60, 1.0, exp(-(over + 0.6 * s) / 520.0)) * lerp(1.55, 0.50, cv), belly = K.Shade * lerp(1.0, 0.62, smoothstep(0.15, 0.65, h) * smoothstep(250.0, 700.0, T));
 	float3 amb = lum * float3(0.80, 1.00, 1.32) * (open * belly / (2.0 * AZR_PI)) + (P.SkyE[0] * 0.5 + P.SunGround) * float3(0.05, 0.065, 0.085) * ((1.0 - h) / (2.0 * AZR_PI));
 	O.Emissive = amb * (O.Extinction * AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction));
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB = seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction)); }
@@ -1196,7 +1196,7 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 			// 凹處、平的地方和幾公里寬的「平順區」收掉，改成慢慢變薄的絮【提案】
 			float3 qt = float3(AzrM2(0.8, 0.6, -0.6, 0.8, m.xy - wind), m.z * 1.05 - P.EvolutionM) + 40.0 * (n.agb - 0.5); float lt = max(0.0, log2(distM / 2500.0 + 1e-3)), k2 = 1.0 - smoothstep(1800.0, 6000.0, distM), k3 = 1.0 - smoothstep(500.0, 1800.0, distM);
 			float g0 = smoothstep(0.35, 0.62, Shape.SampleLevel(SS, q / 5200.0, 0.0).r) * (1.0 - 0.75 * smoothstep(0.5, 0.85, ncv)) * lerp(0.2, 1.0, smoothstep(0.10, 0.55, slope)), a = tn * lerp(0.25, 1.0, g0) * amp; float3 wt = float3(105.0, 22.0 * k2, 0.0);
-			float c = dot(Shape.SampleLevel(SS, qt / 620.0, lt).gba, wt); s -= a * (c - 45.0 * smoothstep(20.0, 110.0, e)); tnW = lerp(75.0, 28.0, g0);
+			float c = dot(Shape.SampleLevel(SS, qt / 620.0, lt).gba, wt); s -= a * (c + 15.0 * smoothstep(20.0, 110.0, e)); tnW = lerp(75.0, 28.0, g0);
 			if (s > 0.0) { float cs = dot(Shape.SampleLevel(SS, (qt + float3(AzrM2(0.8, 0.6, -0.6, 0.8, SunDir.yx), SunDir.z) * 50.0) / 620.0, lt).gba, wt); nearSun += a * (cs - c) / 90.0; nearSky += a * (0.5 - c / dot(wt, float3(1.0, 1.0, 1.0))) * 0.25; }
 		}
 		if (tn > 0.0 && tnW <= 0.0) tnW = tuft ? lerp(110.0, lerp(26.0, 120.0, smoothstep(0.50, 0.72, n.r)), cr) : 60.0;
