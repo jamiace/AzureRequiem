@@ -1401,6 +1401,20 @@ bool AAzrWeatherDirector::TrueSun() const
 	return VolSunMat && SunMPC && ArtMPC && RealCloudMat && SunLight && MoonLight && SkyComp && CloudComp && PostVolume && CVarCloudVol.GetValueOnGameThread() > 0 && CVarTrueSun.GetValueOnGameThread() > 0 && RealLook(AppliedParams) && AppliedParams[P::CloudRealKit] > 0.5;
 }
 
+/** 泛光六層的比重；null＝不管，用引擎預設 */
+static void SetBloomTints(FPostProcessSettings& S, const double* T)
+{
+	static const FPostProcessSettings Def;
+	const auto C = [T](int32 I, const FLinearColor& D) { return T ? FLinearColor(F(T[I]), F(T[I]), F(T[I]), 1.f) : D; };
+	S.bOverride_Bloom1Tint = S.bOverride_Bloom2Tint = S.bOverride_Bloom3Tint = S.bOverride_Bloom4Tint = S.bOverride_Bloom5Tint = S.bOverride_Bloom6Tint = T != nullptr;
+	S.Bloom1Tint = C(0, Def.Bloom1Tint);
+	S.Bloom2Tint = C(1, Def.Bloom2Tint);
+	S.Bloom3Tint = C(2, Def.Bloom3Tint);
+	S.Bloom4Tint = C(3, Def.Bloom4Tint);
+	S.Bloom5Tint = C(4, Def.Bloom5Tint);
+	S.Bloom6Tint = C(5, Def.Bloom6Tint);
+}
+
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
 void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 {
@@ -1451,7 +1465,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->SetIndirectLightingIntensity(1.f);
 		SunLight->SetEnableLightShaftBloom(false);
 		SunLight->SetLightSourceAngle(0.54f);
-		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(.02f, .02f, .02f, 1.f));      // 太陽盤壓低 50 倍，免得泛白【提案】
+		const float Disc = F(azrw::kTrueSunDisc);
+		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc, Disc, 1.f));
 		SunLight->bCastCloudShadows = true;
 		SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), 0.0);
 		SetFloatByName(SunLight, TEXT("CloudShadowExtent"), AppliedParams[P::SunRealShadowKm]);
@@ -1522,12 +1537,16 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
+	// 太陽的光暈：引擎的泛光，細的幾層收小、寬的加大
+	S.bOverride_BloomIntensity = true;
+	S.BloomIntensity = F(azrw::kTrueSunBloom);
+	SetBloomTints(S, azrw::kTrueSunBloomTint);
 }
 
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
-	if (PostVolume) { PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
 	LastSunSurf = LastMoonSurf = -1.f;
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;

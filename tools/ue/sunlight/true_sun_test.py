@@ -5,6 +5,6 @@ S = L.HERE + "/../../../ue/Source/AzrWeather"; e = L.TMP + "/true_sun_test"; sub
 H = [12, 16.2, 17, 17.5, 17.8, 17.95, 18.07, 18.12, 18.3, 18.5, 18.7, 19.03, 19.5, 21]; W = [L.when(h) for h in H]
 o = np.array([l.split() for l in subprocess.check_output([e], input="\n".join("%r %r %r %r" % tuple(w) for w in W), text=True).splitlines()], float); bad = 0
 for h, w, r in zip(H, W, o):
-    P = L.SET; el, Es = L.dusk(w[1], P["sun"]); airs = [L.Air(w[0], el, Es)] + ([L.Air(w[2], w[3], P["moon"], L.MOON)] if w[3] > -1 and w[1] < 3 else []); k = L.six(airs, 294.9, 1.8, .35, P); ev = L.exposure(L.meter(airs, P), P) - np.log2(1.2)
+    P = L.SET; el, Es = L.dusk(w[1], P["sun"]); airs = [L.Air(w[0], el, Es)] + ([L.Air(w[2], w[3], L.moonlux(w[3], P), L.MOON)] if w[3] > 3 and w[1] < 3 else []); k = L.six(airs, 294.9, 1.8, .35, P); ev = L.exposure(L.meter(airs, P), P) - np.log2(1.2)
     d = (abs(r[3:].reshape(6, 3) - k) / k.mean(0)).max(); b = d > .05 or abs(ev - r[2]) > .05; bad += b; print("%s %5.2f 時 天空最多差平均的 %.1f%%、曝光差 %.3f 級" % ("不通過" if b else "通過", h, d * 100, r[2] - ev))
 sys.exit(int(bad > 0))
