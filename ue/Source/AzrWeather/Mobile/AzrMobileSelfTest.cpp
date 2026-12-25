@@ -170,7 +170,7 @@ namespace
 			Add(15, []() {}); Shot(TEXT("rain35"));
 			Add(0.1, [this]() { AZR_SAY(TEXT("[走查] 結束：%d 項沒過"), Bad); FPlatformMisc::RequestExit(false); });
 		}
-		/** 電腦版（鍵盤滑鼠）：操作各試一次、各時刻天氣拍圖，並量三種解析度的張數。只量，不替人改設定（最後回到 100%） */
+		/** 電腦版（鍵盤滑鼠）：操作各試一次、各時刻天氣拍圖。不量張數（導演 2026-12-25：不要再做效能的事） */
 		void BuildPc()
 		{
 			AZR_SAY(TEXT("[走查] 電腦版開始；渲染 %s／%s，視窗 %s"), GDynamicRHI ? GDynamicRHI->GetName() : TEXT("無"), *LexToString(GMaxRHIShaderPlatform), GEngine->GameViewport ? *GEngine->GameViewport->Viewport->GetSizeXY().ToString() : TEXT("?"));
@@ -189,8 +189,6 @@ namespace
 				Tap(L.Weather, 1); Tap(L.Time, 20); Ready(L.Shot);
 				// 收起選單拍乾淨的畫面，再打開
 				Hold(EKeys::Tab, 0.2, []() {}); Add(0.5, [this]() { Check(TEXT("Tab 收起選單"), !G()->bMenu, TEXT("")); }); Add(5, []() {}); Shot(L.Shot);
-				for (const EAzrMobileQuality Q : {EAzrMobileQuality::High, EAzrMobileQuality::Mid, EAzrMobileQuality::Low}) { Add(3, [this, Q]() { G()->SetQuality(Q); }); Ready(L.Shot); Fps(Q == EAzrMobileQuality::High ? TEXT("100%") : Q == EAzrMobileQuality::Mid ? TEXT("75%") : TEXT("50%"), 6); }
-				Add(1, [this]() { G()->SetQuality(EAzrMobileQuality::High); });
 				Hold(EKeys::Tab, 0.2, []() {}); Add(0.5, [this]() { Check(TEXT("Tab 打開選單"), G()->bMenu, TEXT("")); });
 			}
 			// 峭壁、海島：位置照整合組拍照單 r44_shots.json 的 cliff1、cliff2、isl_low1、isl_high（呎；朝向、仰角是度）
@@ -203,11 +201,11 @@ namespace
 			for (const FSpot& P : Spots)
 			{
 				Add(0.1, [this, &P]() { azrw::DroneState& D = G()->Drone; const int32 Step = int32(D.step); D = azrw::DroneState(); D.step = Step; D.x = P.N * 0.3048; D.y = P.E * 0.3048; D.z = P.Z * 0.3048; D.heading = FMath::DegreesToRadians(P.Yaw); D.pitch = FMath::DegreesToRadians(P.Pitch); G()->TestVFovDeg = P.VFov; G()->PickSky(P.Sky); G()->HourNow = P.Hour; });
-				Add(10, []() {}); Ready(P.Shot); Fps(P.Shot, 5); Shot(P.Shot);
+				Add(10, []() {}); Ready(P.Shot); Shot(P.Shot);
 			}
 			Add(0.1, [this]() { G()->TestVFovDeg = 0; }); Hold(EKeys::Tab, 0.2, []() {}); Add(1, []() {});
 			Tap(TEXT("日落後雲海"), 3); Add(0.05, [this]() { Check(TEXT("天空樣式"), FMath::Abs(G()->HourNow - 18.323) < 0.02, FString::Printf(TEXT("時間 %.2f"), G()->HourNow)); });
-			Hold(EKeys::Six, 0.2, []() {}); Hold(EKeys::Tab, 0.2, []() {}); Add(6, []() {}); Ready(TEXT("日落後雲海")); Fps(TEXT("日落後雲海 30,000 ft 100%"), 6); Shot(TEXT("sea_dusk_30k")); Hold(EKeys::Tab, 0.2, []() {}); Add(1, []() {});
+			Hold(EKeys::Six, 0.2, []() {}); Hold(EKeys::Tab, 0.2, []() {}); Add(6, []() {}); Ready(TEXT("日落後雲海")); Shot(TEXT("sea_dusk_30k")); Hold(EKeys::Tab, 0.2, []() {}); Add(1, []() {});
 			Shot(TEXT("end_menu"));
 			Add(0.1, [this]() { AZR_SAY(TEXT("[走查] 結束：%d 項沒過"), Bad); FPlatformMisc::RequestExit(false); });
 		}
