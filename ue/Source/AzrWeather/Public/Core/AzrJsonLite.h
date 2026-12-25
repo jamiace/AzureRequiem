@@ -13,6 +13,8 @@ enum class Type { Null, Bool, Number, String, Array, Object };
 
 class Value {
 public:
+  // 特殊成員寫在類別外面：Linux 版 clang／libc++ 不接受在 Value 還沒定義完時展開 vector<pair<…, Value>>
+  Value(); ~Value(); Value(const Value&); Value(Value&&) noexcept; Value& operator=(const Value&); Value& operator=(Value&&) noexcept;
   Type type = Type::Null;
   bool b = false;
   double num = 0;
@@ -30,6 +32,12 @@ public:
   const Value* Find(const std::string& key) const;
   double NumberOr(double fallback) const { return type == Type::Number ? num : fallback; }
 };
+inline Value::Value() = default;
+inline Value::~Value() = default;
+inline Value::Value(const Value&) = default;
+inline Value::Value(Value&&) noexcept = default;
+inline Value& Value::operator=(const Value&) = default;
+inline Value& Value::operator=(Value&&) noexcept = default;
 
 /** 解析；失敗回傳 false，err 寫出原因與位置（第幾個位元組） */
 bool Parse(const std::string& text, Value& out, std::string& err);
