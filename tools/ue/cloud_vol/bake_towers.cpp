@@ -25,7 +25,7 @@ static float baseZ(float2 uv) { return 1130 + 170 * (pn(uv, 6, 6, 20) - .5f) + 9
 // 大氣模擬切出來的塔庫（les/cut_towers.py）：最大的那些雲堆用它，不用泡泡。位置、亂數順序都不變
 struct Les { int nx, ny, nz; float R, H; std::vector<int8_t> d; };
 struct Spot { float x, y, zb, sh, sv; int k; bool flip; };
-static std::vector<Les> LB; static std::vector<Spot> SP; static float LESR = 420, LESH = 560, LESK = .45f;
+static std::vector<Les> LB; static std::vector<Spot> SP; static float SLIM = 2.1f; static float LESR = 420, LESH = 560, LESK = .45f;
 static void loadLes(const std::string &p) { FILE *f = fopen(p.c_str(), "rb"); int n = 0; if (!f || fread(&n, 4, 1, f) != 1) { fprintf(stderr, "讀不到塔庫 %s\n", p.c_str()); exit(1); } LB.resize(n); for (auto &l : LB) { if (fread(&l.nx, 4, 3, f) != 3 || fread(&l.R, 4, 2, f) != 2) exit(1); l.d.resize((size_t)l.nx * l.ny * l.nz); if (fread(l.d.data(), 1, l.d.size(), f) != l.d.size()) exit(1); } fclose(f); }
 // 挑比例最合、附近沒用過的；水平、垂直放大的倍數差不超過兩成五，塔才不會被拉長壓扁
 static bool pickLes(float x, float y, float zb, float R, float H, int it)
@@ -74,7 +74,10 @@ static void place()
 			for (int i = 0; i < n; i++)
 			{
 			float t = g.r(0, 6.2832f), e = i ? sqrtf(g.u()) * .95f : 0, px = sx + cosf(t) * e * Rs * 1.15f, py = sy + sinf(t) * e * Rs * .9f, x = c.x * L + px * ca - py * sa, y = c.y * L + px * sa + py * ca;
-			float R = i ? min(75 * powf(max(g.u(), 1e-4f), -1 / 2.1f), max(110, .42f * Rs)) : clamp(.5f * Rs, 80, 480), H = clamp(Hs * (1 - .7f * e * e) * g.r(.55f, 1.05f) * (i ? powf(min(R / 200, 1.3f), .4f) : 1), R * .8f, 1500); H = H / powf(1 + powf(H / 1250, 4), .25f); R = min(R, 90 + .75f * H); tower(g, x, y, R, H, dn * (q > .85f ? g.r(.4f, 1) : 1)); towers++; hmax = max(hmax, H + .4f * R);
+			float R = i ? min(75 * powf(max(g.u(), 1e-4f), -1 / 2.1f), max(110, .42f * Rs)) : clamp(.5f * Rs, 80, 480), H = clamp(Hs * (1 - .7f * e * e) * g.r(.55f, 1.05f) * (i ? powf(min(R / 200, 1.3f), .4f) : 1), R * .8f, 1500); H = H / powf(1 + powf(H / 1250, 4), .25f); R = min(R, 90 + .75f * H); float td = dn * (q > .85f ? g.r(.4f, 1) : 1); tower(g, x, y, R, H, td); towers++;
+			// 又高又細的塔旁邊補高矮不同的肩膀，不然遠看是插在雲上的柱子。用自己的亂數，別的雲不會動
+			if (SLIM > 0 && H > SLIM * R && H > 350) { Rng h{(uint32_t)it * 2654435761u + (uint32_t)(k * 97 + i) * 7919u}; int m = 3 + (int)(h.u() * 3); float a0 = h.r(0, 6.2832f); for (int j = 0; j < m; j++) { float w = a0 + 6.2832f * (j + h.r(-.3f, .3f)) / m, o = R * h.r(.75f, 1.45f), e = H * h.r(.3f, .78f) * (o > 1.1f * R ? .75f : 1.f); tower(h, x + cosf(w) * o, y + sinf(w) * o, max(R * h.r(.5f, .95f), .36f * e), e, td); } }
+			 hmax = max(hmax, H + .4f * R);
 			int X = (int)floorf(x / L * M), Y = (int)floorf(y / L * M), w = (int)(R * 1.35f / (L / M)) + 0; for (int j = -w; j <= w; j++) for (int k = -w; k <= w; k++) if (j * j + k * k <= w * w) { uint8_t &o = cov[(size_t)((Y + j) & (M - 1)) * M + ((X + k) & (M - 1))]; if (!o) o = 1, full++; }
 			}
 			// 大的雲堆整堆換成模擬的塔；原本的泡泡只留貼著雲底的一圈，讓塔根和旁邊的雲、薄層連在一起
@@ -88,7 +91,7 @@ static void place()
 }
 int main(int c, char **v)
 {
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"lesr", &LESR}, {"lesh", &LESH}, {"lesk", &LESK}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"lesr", &LESR}, {"lesh", &LESH}, {"lesk", &LESK}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	const char *lesf = nullptr; for (int i = 3; i + 1 < c; i += 2) if (!strcmp(v[i], "les")) lesf = v[i + 1];
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); if (lesf) loadLes(lesf); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
