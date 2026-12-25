@@ -58,7 +58,7 @@ namespace
 		N = FMath::Lerp(N, float(0.40f * Noise01(X / 610.0 + 61.0, Y / 610.0 + 61.0) + 0.35f * Noise01(X / 170.0 + 29.0, Y / 170.0 + 29.0) + 0.25f * Noise01(X / 58.0 + 83.0, Y / 58.0 + 83.0)), High);
 		const float Band = FMath::SmoothStep(8.f, 60.f, H), Steep = 1.f - FMath::SmoothStep(0.80f, 0.92f, Nz);
 		const float Wet = 0.10f * FMath::SmoothStep(150.f, 700.f, H) + 0.10f * Steep;      // 陡坡沒人開墾，樹反而多
-		return FMath::SmoothStep(FMath::Lerp(0.40f, 0.70f, High), FMath::Lerp(0.52f, 0.78f, High), N + Wet) * Band * FMath::SmoothStep(0.60f, 0.71f, Nz) * (1.f - ScarAmount(X, Y) * Steep);
+		return FMath::SmoothStep(FMath::Lerp(0.40f, 0.70f, High), FMath::Lerp(0.52f, 0.78f, High), N + Wet) * Band * FMath::SmoothStep(0.60f, 0.71f, Nz) * (1.f - ScarAmount(X, Y) * FMath::SmoothStep(0.f, 1.f, (0.84f - Nz) / 0.14f));      // 崩塌的疤裡，凹處和平緩的地方站得住樹（12/25）
 	}
 
 	/** 鏡頭位置、水平視角（度）、畫面寬（像素） */
