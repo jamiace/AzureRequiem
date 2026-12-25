@@ -447,6 +447,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	Blender.Tick(Dt);
 	AppliedParams = BaseApplied = Blender.Applied(Slots[ActiveSlot]);
 	SkyVar.Tick(AppliedParams, Dt, bCloudClockFrozen);      // 關著的時候完全不改；拍圖（雲的時鐘凍住）直接到位
+	azrw::GreyDusk(AppliedParams, azrw::DuskSunElevation(AppliedParams));      // 灰雲蓋滿時的日出、日落；拍圖也套
 	DuskKeys.enabled = CVarDuskKeys.GetValueOnGameThread() != 0;
 	if (DuskKeys.enabled && (!bCloudClockFrozen || CVarDuskKeys.GetValueOnGameThread() >= 2 || AppliedParams.B(P::WeatherSkyAuto) || AppliedParams.I(P::WeatherSkyPick) > 0))      // 拍圖（雲的時鐘凍住）不套，清單的光色照原樣；照遊戲的天空拍（WeatherSkyAuto／Pick）時和遊戲一樣要套；每格從原本的參數重算，不累積
 	{

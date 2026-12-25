@@ -65,10 +65,18 @@ int main(int argc, char** argv) {
   for (double el = k.StartEl(); el <= 80; el += 0.25) { Params p = base; k.Apply(p, el); same = same && p == base; }
   Ok("打開：開始角以上逐位元不變（平常白天 05）", same);
   same = true;
-  for (int w = 1; w < 6; w++) { Params q = base; ApplyWeatherType(q, w); q[P::CloudRealKit] = 1; Params p = q; k.Apply(p, -3); same = same && p == q; }
+  for (int w = 2; w < 6; w++) { Params q = base; ApplyWeatherType(q, w); q[P::CloudRealKit] = 1; Params p = q; k.Apply(p, -3); same = same && p == q; }
   { Params q = base; q[P::CloudRealKit] = 0; Params p = q; k.Apply(p, -3); same = same && p == q; }
   { Params q = base; q[P::CloudLook] = 0; Params p = q; k.Apply(p, -3); same = same && p == q; }
-  Ok("打開：其他天氣、沒有元件天空、網頁外觀都不變", same);
+  Ok("打開：陰、雨、雷雨、霧、沒有元件天空、網頁外觀都不變", same);
+  { Params q = base; ApplyWeatherType(q, 1); q[P::CloudRealKit] = 1; q[P::WeatherRain] = 0; Params p = q; k.Apply(p, -3); Ok("打開：多雲的日落和晴天用同一組光色", !(p == q) && k.Affects(q, -3)); }
+  {      // GreyDusk：雲蓋滿的天空
+    Params clear = base, grey = base; grey[P::CloudRealKit] = 1; grey[P::CloudRealKitFull] = 1; bool keep = true; double worst = 0, prev = 0;
+    for (double el = -40; el <= 60; el += 0.5) { Params p = clear; GreyDusk(p, el); keep = keep && p == clear; if (el >= 10) { p = grey; GreyDusk(p, el); keep = keep && p == grey; } }
+    for (double el = -20; el <= 20; el += 0.05) { Params p = grey; GreyDusk(p, el); if (el > -20) worst = std::max(worst, std::fabs(p[P::PostExposureBias] - prev)); prev = p[P::PostExposureBias]; }
+    Params p = grey; GreyDusk(p, -0.5);
+    Ok("灰天的日落：沒蓋滿、太陽 10 度以上不變；貼海時雲不受日光；連續", keep && p[P::SunCloudLight] == 0 && worst < 0.06);
+  }
 
   double worst = 0;
   for (double ft : {400.0, 20000.0, 30000.0}) for (double el = -16; el <= 20; el += 0.1) { Params p = base; BakeRealSkyDusk(p, el, ft); worst = std::max(worst, Diff(Effective(p, el, ft), Effective(base, el, ft))); }
@@ -102,7 +110,7 @@ int main(int argc, char** argv) {
   {
     Params a = base, b = base, c = base;
     k.Apply(a, -4.5); k.Apply(b, -14); k.Apply(c, -50);
-    Ok("走到關鍵點時等於檔案裡的值", std::fabs(a[P::PostExposureBias] - 4.1962) < 1e-9 && std::fabs(b[P::PostWhiteTemp] - 10500) < 1e-9);
+    Ok("走到關鍵點時等於檔案裡的值", std::fabs(a[P::PostExposureBias] - 4.34) < 1e-9 && std::fabs(b[P::PostWhiteTemp] - 10500) < 1e-9);
     Ok("最後一個關鍵點以下維持不變", b == c);
   }
   {

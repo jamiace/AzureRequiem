@@ -35,8 +35,8 @@ void BakeRealSkyDusk(Params& p, double el, double camFt) {
 void GreyDusk(Params& p, double el) {
   const double k = p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 ? p[P::CloudRealKitFull] : 0.0;
   if (!(k > 0)) return;
-  p[P::SunCloudLight] = p[P::SunCloudLight] * (1.0 - k * (1.0 - Smooth(0.0, 9.0, el)));
-  p[P::PostExposureBias] = p[P::PostExposureBias] - 2.0 * k * (1.0 - Smooth(0.0, 7.0, el)) * Smooth(-5.0, -1.0, el);
+  p[P::SunCloudLight] = p[P::SunCloudLight] * (1.0 - k * (1.0 - Smooth(0.0, 10.0, el)));
+  p[P::PostExposureBias] = p[P::PostExposureBias] - 2.0 * k * (1.0 - Smooth(0.0, 10.0, el)) * Smooth(-5.0, -1.0, el);
 }
 
 bool DuskKeys::Load(const std::string& text, std::string& err) {
@@ -94,6 +94,9 @@ void DuskKeys::Apply(Params& p, double elIn, double camFt) const {
     const double base = p[q], a = i == 0 ? base : Value(keys_[i - 1], q, base), b = i == keys_.size() ? a : Value(keys_[i], q, base);
     p[q] = Mix(a, b, t);
   }
+  // 關鍵點的雲底亮度是照晴天的碎雲配的；多雲幾乎蓋滿，太陽 9 度前後雲底會黑成一片，至少補到 3【提案】。用雲量當開關，換天氣時才不會跳
+  const double lit = 3.0 * Smooth(0.90, 0.96, p[P::CloudRealKitACov]) * (1.0 - Smooth(8.5, startEl_, el)) * Smooth(-4.0, 0.0, el);
+  if (p[P::CloudRealKitShade] < lit) p[P::CloudRealKitShade] = lit;
 }
 
 }  // namespace azrw
