@@ -18,6 +18,17 @@ double DuskSunElevation(const Params& p);
  *   關鍵點的值是照 CloudRealSky 0 配的，不先這樣換，開始淡入的那一刻會跳。導演程式那幾條曲線改了，這裡要跟著改。
  */
 void BakeRealSkyDusk(Params& p, double sunElDeg, double camFt = 0.0);
+/**
+ * 雲蓋滿的天空（CloudRealKitFull：陰、雨、雷雨、霧）在日出、日落前後的光：太陽貼海時會從雲底下照進來，把灰雲底照得比白天還亮；真實的雲蓋到海平線外，照不到。
+ *   所以太陽 10 度到 0 度把雲受的日光收掉。日落用的自動加亮（最多約 3.5 級）是給晴天的，灰天會變成越晚越亮，太陽 0 度附近收回 1.6 級，讓亮度一路往下。拍圖也套，畫面才和遊戲一樣。太陽 10 度以上、沒蓋滿的天空完全不改【提案】
+ */
+void GreyDusk(Params& p, double sunElDeg);
+/** 夜晚看得見海和島：打開夜海、放低對比（暗部不被壓成黑）、月光照地面，六種天氣同一套；太陽 -5 度漸入、-11 度到滿（灰雲蓋滿時 -2～-8 度），-2 度以上逐位元不變。
+    夜空、雲的環境光和曝光無關（NightDisplayToLum 會抵銷），PostExposureBias 只提亮月光照到的地方。weight：天空自己帶光色時 0【提案】 */
+void NightLook(Params& p, double sunElDeg, double weight = 1.0);
+/** 爬升穿出連片雲時的雲頂：白天打開 CloudRealKitTop（不然一片死白；它只在鏡頭高過雲底時有作用），夜裡在雲上收月光（NightLook 調亮後雲頂會白得像白天）。
+    灰雲蓋滿、自己帶光色的天空不變；隨高度連續。放在 DuskKeys 之後【提案】 */
+void CloudTopLight(Params& p, double sunElDeg, double camFt, double weight = 1.0);
 
 class DuskKeys {
 public:
