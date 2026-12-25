@@ -67,6 +67,9 @@ void CloudTopLight(Params& p, double el, double camFt, double weight) {
   const double night = kit * (1.0 - Smooth(-14.0, -8.0, el));
   const double in = open * Smooth(-300.0, 500.0, h);
   p[P::CloudRealKitTop] = std::max(p[P::CloudRealKitTop], kit);      // 白天的雲頂明暗只交給著色器的 KitTop（它自己依鏡頭高度、太陽高度漸入），這裡不再另外收日光
+  // 多雲（連片雲蓋九成以上）的下午：關鍵格的光色是替開闊的天配的，雲底只剩藍天光，一片寶藍；補一點暖、轉灰。太陽貼海時本來就有夕陽，收掉
+  const double cloudy = kit * Smooth(0.88, 0.96, p[P::CloudRealKitACov]) * (1.0 - Smooth(9.0, 15.0, el)) * Smooth(0.5, 4.0, el);
+  if (cloudy > 0) { p[P::CloudRealKitTeal] = Mix(p[P::CloudRealKitTeal], 0.6, cloudy); p[P::CloudRealKitWarm] = Mix(p[P::CloudRealKitWarm], 0.8, cloudy); }
   if (night > 0) p[P::MoonWebCloud] = p[P::MoonWebCloud] * Mix(1.0, Mix(0.55, 0.25, in), night);
 }
 

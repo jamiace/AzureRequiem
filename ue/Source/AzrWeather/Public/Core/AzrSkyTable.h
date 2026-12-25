@@ -143,7 +143,7 @@ inline const SkyEntry* WeatherSky(int type) {
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.25), V(PostSaturation, 0.5), V(PostRainDuskEV, 1.6)});
   // 多雲：花樣用陰天那一塊（r44_day 那一塊雲量開到滿，頭上還是一大片藍天，試過不行），光、遠雲和 r44_day 相同；日落以後的光色照 AzrDuskKeys.json
   static const SkyEntry cloudy{9001, "cloudy", "多雲：連片雲佔大半、縫裡是藍天", Morning | Day | Dusk | Night, 0, {
-    K(ACov, 0.97), K(ABaseM, 1300), K(AThickM, 820), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(ARag, 1),
+    K(ACov, 0.97), K(ABaseM, 1300), K(AThickM, 820), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(ARag, 0.5),
     K(BCov, 0.35), K(BBaseM, 3900), K(BThickM, 220), K(BMix, 1), K(CAmt, 0.4), K(CDir, 200.22), K(COffE, 30), K(COffN, -20), K(Shade, 2.2), K(Dens, 0.024),
     K(DayTone, 0), K(DayVeil, 0), K(Round, 1), K(Far, 1), K(FarMid, 1), K(UpDet, 1), K(Top, 1), K(SunSoft, 1), V(CloudTracingMaxKm, 190), V(CloudTracingHighKm, 190), V(SkyRealHorizon, 3),
     V(SkyIslandFill, 1), V(SunDiskBrightness, 0.02), V(SunCloudLight, 4), V(CloudRealMsOcclusion, 0.85), V(SkyRealMie, 0.0015), V(SkyRealAerial, 0.6),
