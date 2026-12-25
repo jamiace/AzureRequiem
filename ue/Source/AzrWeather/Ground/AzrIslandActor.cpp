@@ -3,6 +3,7 @@
 #include "AzrWeatherDirector.h"
 #include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -446,7 +447,8 @@ void AAzrIslandActor::PlantGroves()
 	{
 		TArray<FTransform> All;
 		for (TArray<FTransform>& R : Rows[K]) All.Append(R);
-		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+		// 有 Nanite 時引擎自己依遠近簡化；沒有的平台（手機）改用會依距離換網格、整群剔除的元件，不然每一叢都畫滿
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, DoesPlatformSupportNanite(GMaxRHIShaderPlatform) ? UInstancedStaticMeshComponent::StaticClass() : UHierarchicalInstancedStaticMeshComponent::StaticClass());
 		C->SetStaticMesh(Meshes[K]);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetupAttachment(RootComponent);
