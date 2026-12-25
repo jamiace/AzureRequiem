@@ -351,6 +351,15 @@ float4 AzrV2_HazeBank(float Az, float El, float SunEl)      //sea24
 }      //sea24
 static float AzrV2_gGlow = 0.0;      // 遠海換成天色的程度（只有太陽低、低空才有；材質節點讀）      //sea24
 // 同方位的低空天色，左右各約 16° 平均：雲縫、雲邊不會在海上變成一道直的邊界      //sea24
+static float3 AZR_SEA22_CITY = float3(0.0, 0.0, 0.0); static float AZR_SEA22_CITYLUM = 0.0;      // 材質節點寫入：總表 CloudRealKitCity、CityE、CityN；夜空環境光換算的亮度      //sea24
+// 城市方向低空的暖光，算法同 AzrSkyKit.ush 的 AzrKit_CityDome（天光擷取裡沒有這一團）：CamM＝鏡頭（北、東，公尺）、d＝看出去的水平方向（北、東）、El＝仰角幾度。rgb＝亮度、a＝遮住多少      //sea24
+float4 AzrV2_CityDome(float2 CamM, float2 d, float El)      //sea24
+{      //sea24
+	float2 to = float2(AZR_SEA22_CITY.z * 1000.0 - CamM.x, AZR_SEA22_CITY.y * 1000.0 - CamM.y); float L = length(to), D = max(L, 3000.0);      //sea24
+	float az = 57.29578 * acos(clamp(dot(d, to) / max(L, 1.0), -1.0, 1.0)), w = 57.29578 * atan(14000.0 / D) + 8.0, top = 57.29578 * atan(3000.0 / D) + 2.0;      //sea24
+	float cl = max(AZR_SEA22_CITY.x, 1.0) * AZR_SEA22_CITYLUM;      //sea24
+	return float4(0.40 * cl, 0.28 * cl, 0.17 * cl, min(0.85 * exp(-(az * az) / (w * w)) * exp(-max(El, 0.0) / top) * min(AZR_SEA22_CITY.x, 1.0) / (1.0 + D * D / 1.6e9), 0.95));      //sea24
+}      //sea24
 float3 AzrV2_SkyBand(float2 d, float z, float rough)      //sea24
 {      //sea24
 	float3 r = float3(0.0, 0.0, 0.0);      //sea24
@@ -656,9 +665,15 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	if (w24 > 0.0)      //sea24
 	{      //sea24
 		float c24 = saturate(dot(V, gN)) + 0.9 * sqrt(unres), f24 = 0.02 + 0.98 * pow(1.0 - saturate(c24), 5.0), rp24 = AzrV2_Ripple(P, max(fx, fy), T, tanC);      //sea24
-		float far24 = exp(-tanC / 0.025), k24 = w24 * lerp(1.0, 0.45, d24 * (1.0 - far24));      // 白天近處留一半引擎的倒影（太陽碎光）      //sea24
+		float far24 = exp(-tanC / 0.025), k24 = w24 * lerp(1.0, lerp(0.45, 0.85, ov24), d24 * (1.0 - far24));      // 白天近處留一半引擎的倒影（太陽碎光）      //sea24
 		float3 s24 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, clamp(0.050 + 1.15 * tanC + 0.08 * rp24, 0.04, 0.80))), 0.22) * (1.0 + 0.45 * rp24);      //sea24
 		float3 h24 = AzrV2_SkyBand(-vh, 0.030, 0.08);      // 緊貼海平線的天      //sea24
+		if (n24 > 0.0 && AZR_SEA22_CITY.x > 0.0)      //sea24
+		{      //sea24
+			float2 cm34 = P - CamRelCm.xy * 0.01, dv34 = float2(-vh.x, -vh.y); float hf34 = 1.0 - smoothstep(4000.0, 9000.0, -CamRelCm.z * 0.01);      //sea24
+			float4 cs34 = AzrV2_CityDome(cm34, dv34, 57.29578 * atan(0.050 + 1.15 * tanC + 0.08 * rp24)), ch34 = AzrV2_CityDome(cm34, dv34, 0.0);      //sea24
+			s24 = lerp(s24, cs34.rgb * (1.0 + 0.45 * rp24), cs34.a * hf34 * n24); h24 = lerp(h24, ch34.rgb, ch34.a * hf34 * n24);      // 城市那一側的海映到暖光      //sea24
+		}      //sea24
 		O.Sss += lerp(s24 * f24, h24 * 0.80, 0.75 * far24) * lerp(float3(1.0, 1.0, 1.0), float3(1.07, 1.02, 0.84), d24 > 0.0 ? ov24 : 0.0) * k24;      //sea24
 		O.Scat *= 1.0 - 0.75 * far24 * w24;      //sea24
 		AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - lerp(k24, w24, n24));      //sea24

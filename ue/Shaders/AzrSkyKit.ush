@@ -23,6 +23,7 @@ struct AzrKit
 	float Lid;        // 夾在兩層雲中間：下面的連片雲被上面的中層雲擋光，雲頂轉灰、不透天藍（照片 95）；0＝原樣【提案】
 	float Round;      // 1＝雲和貼海的空氣層跟著地球彎，一直接到真正的海平線；0＝平的（原樣）【提案】
 	float Far;        // 遠處的雲一路壓到海平線：越遠越密、越平順、越淡；要和 Round 1、追蹤 190 km 一起用；0＝原樣【提案】
+	float ULow;       // 雲海低處的明暗：小雲塊頂上白、淺溝裡藍灰，順光時不是一片灰平地；0＝原樣【提案】
 	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
 	Texture2D GndTex;      // 霧用的地面高度 T_AzrFogGround
 	Texture2D HiTex;            // 每種天空自己的高空雲（T_AzrKitHigh，RGBA 各四格＝16 種，類型 4～19；tools/ue/cirrus/make_sky_highs.py）【提案】
@@ -193,11 +194,11 @@ float AzrKit_Hi1(AzrKit K, float camZ) { if (K.ACov <= 0.0) return 0.0; float c 
 //   A 當成起伏、雲塊中央水位低、邊上水位高：中央連成大團，邊緣自然散成大小不一的小朵。不再用一格格的立體雜訊刻圓團。
 static const float AZR_KIT_HI_KM = 66.0, AZR_KIT_HI_DOME = 2000.0, AZR_KIT_HI_LV0 = 0.10, AZR_KIT_HI_LV1 = 0.17;
 float AzrKit_HiKm(AzrKit K) { return lerp(AZR_KIT_HI_KM, 58.0, K.Relief); }      // Relief：雲堆縮小、排密，谷才多【提案】
-float2 AzrKit_HiUv(AzrKit K, float2 p) { return AzrKit_Uv(p, AzrKit_HiKm(K), K.ADir + 24.0, 9.0, 17.0); }
+float2 AzrKit_HiUv(AzrKit K, float2 p) { return AzrKit_Uv(p, AzrKit_HiKm(K), K.ADir + 24.0, 9.0, 17.0) + (K.Relief > 0.0 ? float2(0.68, 0.71) : float2(0.0, 0.0)); }      // 借雲海圖時換一個位置：原點附近剛好是一大片平的，飛上去第一眼就看到【提案】
 // 一整條雲帶（Band＝半寬 km，0＝關）：沿 ADir 無限長，中線過 (AOffE, AOffN)，帶子外面沒雲。回傳 0～1；邊緣用分布圖自己的起伏歪開，不是直線【提案】
 float AzrKit_BandK(AzrKit K, float2 uv, float r, float rl) { float w = 1.0 - smoothstep(10.0, 15.0, K.Band), d = abs((uv.y - 0.5) * K.AKm + (rl - 0.5) * lerp(3.0, 6.0, w)) + (0.5 - r) * lerp(2.2, 14.0, w); return 1.0 - smoothstep(lerp(-1.3, -5.0, w), lerp(0.5, 1.5, w), d - K.Band); }      // 窄的雲帶（10 km 以內）邊歪得多、慢慢變薄，不然從下面看上緣是一堵平牆【提案】
 // 從高處看用哪張起伏圖：Relief 開著時換成第二張圖的 G（大小懸殊的雲堆），團才小、才密【提案】
-float AzrKit_HiA(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 uv, float l) { if (K.Relief > 0.0) { float g = Map2.SampleLevel(S, uv, l).g, gm = Map2.SampleLevel(S, uv * float2(1.6, 2.6) + float2(0.37, 0.61), max(l + 1.5, 7.4)).g, gl = Map2.SampleLevel(S, uv * float2(1.0, 2.0) + 0.23, max(l, 5.5)).g; return lerp(0.075 + 0.35 * gl + 0.18 * g, 1.25 * g + 0.05 * (1.0 - exp(-30.0 * g)), smoothstep(0.05, 0.24, gm)); } return Map.SampleLevel(S, uv, l).a; }
+float AzrKit_HiA(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 uv, float l) { if (K.Relief > 0.0) { float g = Map2.SampleLevel(S, uv, l).g, gm = Map2.SampleLevel(S, uv * float2(1.6, 2.6) + float2(0.37, 0.61), max(l + 1.5, 7.4)).g, gl = Map2.SampleLevel(S, uv * float2(1.0, 2.0) + 0.23, max(l, 5.5)).g; return lerp(0.075 + 0.35 * gl + 0.18 * g, 1.45 * g + 0.05 * (1.0 - exp(-30.0 * g)), lerp(0.5, 1.0, smoothstep(0.05, 0.24, gm))); } return Map.SampleLevel(S, uv, l).a; }
 // 回傳 x＝雲底高度（m）、y＝厚度（m）、z＝起伏圖換成厚度的倍率（m，算坡度用）；沒雲時 y＝0
 float3 AzrKit_HiTop(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 p, float lod)
 {
@@ -664,13 +665,13 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	}
 	else
 	{
-		float3 q = float3(m.xy - wind, m.z * (id == 4 ? 1.15 : 1.5) - P.EvolutionM); bool mid = id == 2, cu = id == 4, calm = cu && AzrKit_UCalm(K), sm = cu && AzrKit_USmall(K); float slopeU = 0.35, cr = 1.0, bd = 0.0; float2 gU = float2(0.0, 0.0);
+		float3 q = float3(m.xy - wind, m.z * (id == 4 ? 1.15 : 1.5) - P.EvolutionM); bool mid = id == 2, cu = id == 4, calm = cu && AzrKit_UCalm(K), sm = cu && AzrKit_USmall(K); float slopeU = 0.35, cr = 1.0, bd = 0.0, lowU = 0.0; float2 gU = float2(0.0, 0.0);
 		if (cu)
 		{
 			// 分布圖是一根根柱子的高度：陡的側面要用「離斜面多遠」而不是「離頂多遠」，雜訊才咬得動側面，不會像窗簾
 			float w = max(60.0, distM * 0.002), l = log2(max(distM * 0.0009 / 15.6, 1e-3)); if (K.UTuft > 0.0 && !calm && !sm) { float dp = smoothstep(80.0, 700.0, (1.0 - h) * T); w = max(w, 220.0 * dp); l = max(l, 3.0 * dp); }      // 側面越往下看越寬的坡度，不然一根根直紋
 			float2 pu = AzrKit_ULean(K, m.xy - wind, m.z);
-			float cx, cy, tx = AzrKit_UT(K, Map, Map2, MS, pu + float2(w, 0.0), l, CamCm.z * 0.01, cx), ty = AzrKit_UT(K, Map, Map2, MS, pu + float2(0.0, w), l, CamCm.z * 0.01, cy); cr = 0.5 * (cx + cy); if (K.UBelly > 0.0) bd = AzrKit_UBellyAt(K, Map, MS, pu, l).y;
+			float cx, cy, tx = AzrKit_UT(K, Map, Map2, MS, pu + float2(w, 0.0), l, CamCm.z * 0.01, cx), ty = AzrKit_UT(K, Map, Map2, MS, pu + float2(0.0, w), l, CamCm.z * 0.01, cy); cr = 0.5 * (cx + cy); lowU = sm || calm ? 0.0 : K.ULow * (1.0 - cr); cr += 0.55 * lowU; if (K.UBelly > 0.0) bd = AzrKit_UBellyAt(K, Map, MS, pu, l).y;
 			float2 g = (K.UThickM * float2(AzrKit_UH(tx), AzrKit_UH(ty)) - T) / w;
 			s = min(s, (1.0 - h) * T / sqrt(1.0 + dot(g, g))); e = s; slopeU = length(g); gU = g; hzS = -dot(g, normalize(SunDir.yx + 1e-5)) / sqrt(1.0 + dot(g, g)); //hz
 		}
@@ -733,7 +734,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 			if (!sm)
 			{
 				// 烤好的遮蔽：溝裡、雲堆腳下暗；再照坡面朝不朝太陽分明暗。順光時整堆才不會一片白，像石頭【提案】
-				tuAo = smoothstep(0.02, 0.42, ncv); float nd = saturate((SunDir.z - dot(gU, SunDir.yx)) / sqrt(1.0 + dot(gU, gU))); tuLit = lerp(0.42, 1.0, smoothstep(0.0, 0.85, nd)); tuLit *= lerp(0.48, 1.0, cr); float dp = smoothstep(60.0, 500.0, (1.0 - h) * T); tuAo = lerp(tuAo, 0.55, 0.6 * dp); tuLit = lerp(tuLit, 0.72, 0.6 * dp); ncv = tuAo;      // 陡的側面往中間值收：直的溝不要從頂黑到底
+				tuAo = lerp(smoothstep(0.02, 0.42, ncv), smoothstep(0.0, 0.32, ncv), lowU); float nd = saturate((SunDir.z - dot(gU, SunDir.yx)) / sqrt(1.0 + dot(gU, gU))); tuLit = lerp(0.42, 1.0, smoothstep(0.0, 0.85, nd)); tuLit *= lerp(0.48, 1.0, cr) * (1.0 - 0.28 * lowU); float dp = smoothstep(60.0, 500.0, (1.0 - h) * T); tuAo = lerp(tuAo, 0.55, 0.6 * dp); tuLit = lerp(tuLit, 0.72, 0.6 * dp); ncv = tuAo;      // 陡的側面往中間值收：直的溝不要從頂黑到底
 			}
 			if (rel) { float lk1 = smoothstep(230.0, 560.0, T); tuAo *= lerp(0.6, 1.0, lk1); tuLit = lerp(0.5 + 0.5 * (tuLit - 0.6), tuLit, lk1); ncv = tuAo; }
 			cav = saturate(ncv) * lerp(1.0, 0.8, cr) + (sm ? 0.55 : 0.30) * (1.0 - cr); tnW = 0.0;
@@ -741,6 +742,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 			{
 				float da = radians(K.UDir + 40.0); float2 al = float2(sin(da), cos(da)); float3 qa = float3(dot(q.xy, al), q.x * al.y - q.y * al.x, q.z);
 				n = Shape.SampleLevel(SS, qa / lerp(float3(5200.0, 2300.0, 1300.0), float3(1500.0, 1500.0, 1500.0), step(0.5, cr)), max(0.0, log2(distM / 16000.0 + 1e-3)));
+				if (cu && !sm && cr > 0.3 && cr < 0.6) { float4 n2 = Shape.SampleLevel(SS, qa / (cr < 0.5 ? float3(1500.0, 1500.0, 1500.0) : float3(5200.0, 2300.0, 1300.0)), max(0.0, log2(distM / 16000.0 + 1e-3))); float kn = smoothstep(0.3, 0.6, cr); n = lerp(n, n2, cr < 0.5 ? kn : 1.0 - kn); }      // 柔的低處和清楚的雲堆用不同大小的雜訊：交界慢慢換，不然雲海近處有一道刀切的直邊
 				if (hiF > 0.0) n = lerp(n, float4(n.r, lerp(0.53, Shape.SampleLevel(SS, q / 5200.0, max(0.0, log2(distM / 30000.0 + 1e-3))).g, 0.8), 0.50, n.a), 0.85 * hiF);      //hi
 				nearSky += cr * (sm ? 1.0 : 1.0 + 1.3 * smoothstep(60.0, 500.0, (1.0 - h) * T)) * (0.32 * (0.53 - n.g) + 0.16 * (0.50 - n.b));      // 立體的團：和高度圖無關，側面才不會只有直紋
 				s -= (1.0 - s / 420.0) * lerp(120.0 * amp * saturate(1.8 * n.r - 0.4) * smoothstep(0.0, 0.3, K.UTuft), 70.0 * n.g + 35.0 * n.b, cr);

@@ -43,7 +43,8 @@
     "SkyRealHorizon": 3,
     "PostExposureBias": -0.75,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [
@@ -95,7 +96,8 @@
     "SkyRealHorizon": 3,
     "PostExposureBias": -0.75,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [
@@ -145,7 +147,8 @@
     "PostExposureBias": -1.2,
     "CloudRealKitRound": 1,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [
@@ -195,7 +198,8 @@
     "PostExposureBias": -1.2,
     "CloudRealKitRound": 1,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [
@@ -245,7 +249,8 @@
     "PostExposureBias": -1.2,
     "CloudRealKitRound": 1,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [
@@ -295,7 +300,8 @@
     "PostExposureBias": -1.2,
     "CloudRealKitRound": 1,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [
@@ -345,7 +351,8 @@
     "PostExposureBias": -0.95,
     "CloudRealKitRound": 1,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [
@@ -395,7 +402,8 @@
     "PostExposureBias": -0.95,
     "CloudRealKitRound": 1,
     "CloudRealKitGray": 0.6,
-    "PostWhiteTemp": 6600
+    "PostWhiteTemp": 6600,
+    "CloudRealKitULow": 0.8
    },
    "vfov": 50,
    "date": [

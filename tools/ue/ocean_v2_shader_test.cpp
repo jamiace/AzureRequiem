@@ -302,6 +302,13 @@ int main() {
       check(n1.x / n1.z > 0.25 && n1.y / n1.z > 0.5 && n1.z < n0.z, "夜晚的海：水色是很暗的藍黑，不是純藍");
       check(s1.x == s0.x && s1.z == s0.z && d1.x == d0.x && d1.z == d0.z && n2.z == n0.z && s2.z == s0.z, "夜晚的海只在夜裡、陰霧白天的海只在白天");
     }
+    {      // 夜晚的海映到城市光：城市那一側變亮、背面幾乎不變；夜晚的海沒開、白天都完全不變
+      auto cy = [&](float v) { AZR_SEA22_CITY = float3(v, 59.26f, 34.57f); AZR_SEA22_CITYLUM = v > 0 ? 20.f : 0.f; };
+      const double x0 = lum(6000, 1, -20, 0, 0), dd0 = lum(4000, 1, 30, 0, 0); cy(0.6f); const double x1 = lum(6000, 1, -20, 0, 0), dd1 = lum(4000, 1, 30, 0, 0); cy(0);
+      AZR_SEA22_NIGHT = 1; const double a0 = lum(6000, 1, -20, 0, 0), b0 = lum(6000, -1, -20, 0, 0); cy(0.6f); const double a1 = lum(6000, 1, -20, 0, 0), b1 = lum(6000, -1, -20, 0, 0); cy(0); AZR_SEA22_NIGHT = 0;
+      std::printf("  城市光：對城市 %.4g → %.4g、背城市 %.4g → %.4g\n", a0, a1, b0, b1);
+      check(a1 > 1.2 * a0 && std::fabs(b1 - b0) < 0.01 * b0 && x1 == x0 && dd1 == dd0, "夜晚的海只在城市那一側映到暖光，白天不變");
+    }
     {      // 高空日落的水色：高空變、400 呎完全不變
       auto sh = [&](float zcm, float el) { const AzrV2Out o = Surf(c, 50000, 50000, 7.3f, float3(60000, 20000, zcm), el); return float3(o.Scat.x + o.Sss.x, o.Scat.y + o.Sss.y, o.Scat.z + o.Sss.z); };
       const float3 l0 = sh(-12000, 1), h0 = sh(-457200, 5), y0 = sh(-457200, 40); AZR_SEA22_HIGH = 1; const float3 l1 = sh(-12000, 1), h1 = sh(-457200, 5), y1 = sh(-457200, 40); AZR_SEA22_HIGH = 0;
