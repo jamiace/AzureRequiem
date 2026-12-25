@@ -236,7 +236,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
         pp = s.p["PostProcess"]; expo = 2. ** (pp["AutoExposureBias"] - pp["FixedEV100"]); nv = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1), p.get("SkyNightFine", 0)); ag = _afterglow(ra, el, sel) * (1 - late)
         ag_ = AIR_GAIN * 2. ** (14.5 - pp["FixedEV100"]) if ue else np.array([.86, .73, .60]) * 2. ** (pp["FixedEV100"] - A["PostManualEV"])
         B = (B * ag_ * (1 - N) + nv * (N / expo)) * (1 - ag[..., 3:]) + ag[..., :3] / expo
-        L = L + np.array([.012, .021, .034]) * (N / expo) * (1 - T)      # CloudNightAmbient
+        L = L + np.array([.012, .021, .034]) * (NIGHT_GAIN * N / expo) * (1 - T)      # CloudNightAmbient；倍率和夜裡那一段相同，太陽 -8 度前後才接得起來
     ang = np.hypot(ra * np.cos(np.radians(sel)), el - sel); B = B + (s.sun_trans(hk) * s.E)[None] * .35 / (1 + (ang / .5) ** 2)[..., None] ** 1.5      # 太陽旁的泛光（粗估）
     R_ = p.get("SunDiskAngle", 1.6071) / 2; edge = np.clip(2 * (1 - (ang / R_) ** 2), 0, 1)      # 太陽盤：亮度＝照度 ÷ 圓盤的立體角（和引擎相同），所以雲要透不到千分之一才蓋得住；邊緣往外收
     B = B + (s.sun_trans(hk) * s.E)[None] * (p.get("SunDiskBrightness", 1.) * edge * (T[..., 0] >= shot.get("stop_t", .0002 if p.get("CloudRealKitThin", 0) > 0 else .005)) / (np.pi * np.radians(R_) ** 2))[..., None]      # 透光低於千分之五（KitThin 開著時萬分之二，導演程式 kThinStopT）當成全擋：r32 逆光實拍，厚雲後面看不到圓盤

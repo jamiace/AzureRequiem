@@ -32,6 +32,13 @@ void BakeRealSkyDusk(Params& p, double el, double camFt) {
   p[P::CloudRealSky] = 0.0;
 }
 
+void GreyDusk(Params& p, double el) {
+  const double k = p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 ? p[P::CloudRealKitFull] : 0.0;
+  if (!(k > 0)) return;
+  p[P::SunCloudLight] = p[P::SunCloudLight] * (1.0 - k * (1.0 - Smooth(0.0, 9.0, el)));
+  p[P::PostExposureBias] = p[P::PostExposureBias] - 2.0 * k * (1.0 - Smooth(0.0, 7.0, el)) * Smooth(-5.0, -1.0, el);
+}
+
 bool DuskKeys::Load(const std::string& text, std::string& err) {
   keys_.clear();
   used_.clear();
@@ -73,7 +80,7 @@ double DuskKeys::Value(const Key& k, P p, double base) {
 }
 
 bool DuskKeys::Affects(const Params& p, double el) const {
-  return enabled && !keys_.empty() && el < startEl_ && p.I(P::CloudLook) == 1 && p.I(P::WeatherType) == 0 && !(p[P::WeatherRain] > 0) && p[P::CloudRealKit] > 0.5;
+  return enabled && !keys_.empty() && el < startEl_ && p.I(P::CloudLook) == 1 && p.I(P::WeatherType) <= 1 && !(p[P::WeatherRain] > 0) && p[P::CloudRealKit] > 0.5;
 }
 
 void DuskKeys::Apply(Params& p, double elIn, double camFt) const {

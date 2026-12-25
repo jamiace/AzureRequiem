@@ -57,7 +57,7 @@ inline const SkyEntry* WeatherSky(int type) {
     K(ACov, 1), K(Full, 1), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(BCov, 0), K(CAmt, 0),
     K(DayTone, 0.6), K(Dens, 0.03), K(Round, 1), K(Far, 1), K(FarMid, 2),
     V(SkyRealMie, 0.03), V(SkyMieAnisotropy, 0.35), V(SkyRealAerial, 0.6), V(CloudTracingMaxKm, 190), V(SunCloudLight, 0.6),
-    V(CloudRealMsOcclusion, 0.85), V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0)};
+    V(CloudRealMsOcclusion, 0.85), V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0), V(MoonWebCloud, 0.02)};      // 雲蓋滿的夜裡月光只剩一點，不然半夜比黃昏還亮
   auto make = [](int id, const char* key, const char* label, std::vector<std::pair<P, double>> own) {
     own.insert(own.end(), common.begin(), common.end());
     return SkyEntry{id, key, label, Morning | Day | Dusk | Night, 0, own};
@@ -73,7 +73,19 @@ inline const SkyEntry* WeatherSky(int type) {
     K(ABaseM, 950), K(AThickM, 1500), K(Shade, 1.7), K(Lit, 0.5), K(ARag, 1.15), K(UpDet, 1.2), K(Wide, 1), K(Gray, 0.6), K(Rain, 1),
     K(UCov, 0.9), K(UBaseM, 1100), K(UThickM, 5000), K(UKm, 64), K(UDir, 90), K(UOffE, -20), K(UOffN, 10), K(UTuft, 1), K(ULow, 0.8), K(UNear, 1),      // 從雲層裡翻上來的雲堆（和雲海同一套花椰菜），10,000 ft 以上看得到
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.25), V(PostSaturation, 0.5)});
+  // 多雲：和晴天同一種空氣、曝光、海色，雲多很多；日落以後的光色照 AzrDuskKeys.json（DuskKeys::Affects 把多雲算進去）
+  static const SkyEntry cloudy{9001, "cloudy", "多雲：連片雲佔大半、縫裡是藍天", Morning | Day | Dusk | Night, 0, {
+    K(ACov, 0.93), K(ABaseM, 1500), K(AThickM, 800), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(ARag, 1.1), K(UpDet, 0.4),
+    K(BCov, 0.35), K(BBaseM, 4200), K(BThickM, 220), K(BMix, 1), K(CAmt, 0.4), K(Shade, 2.2), K(Dens, 0.025), K(Round, 1), K(Far, 1), K(FarMid, 2),
+    V(CloudTracingMaxKm, 190), V(SunCloudLight, 4), V(CloudRealMsOcclusion, 0.85), V(SkyRealMie, 0.0015), V(SkyRealAerial, 0.6),
+    V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0), V(OceanRealTint, 0.6), V(PostExposureBias, -0.6), V(PostContrast, 1.18), V(PostSaturation, 1.25)}};
+  // 霧：低灰雲貼近海面；濃霧本身仍由 UE 的高度霧畫（FogDensity），這裡只換雲和空氣
+  static const SkyEntry fog = make(9006, "fog", "霧：低灰雲、灰白空氣", {
+    K(ABaseM, 600), K(AThickM, 700), K(Shade, 1.6), K(ARag, 0.8), K(UpDet, 0.3), K(Wide, 1), K(Gray, 1), K(Rain, 0.5),
+    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.5), V(PostContrast, 1.05), V(PostSaturation, 0.6)});
   switch (static_cast<EWeather>(type)) {
+    case EWeather::Cloudy: return &cloudy;
+    case EWeather::Fog: return &fog;
     case EWeather::Overcast: return &overcast;
     case EWeather::Rain: return &rain;
     case EWeather::Thunderstorm: return &thunder;
