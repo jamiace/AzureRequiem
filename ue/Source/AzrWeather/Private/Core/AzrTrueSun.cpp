@@ -55,27 +55,21 @@ double TrueSunCloudScale(double el) {
   return 2.487 * (y[i] + (y[i + 1] - y[i]) * std::clamp((el - x[i]) / (x[i + 1] - x[i]), 0.0, 1.0));
 }
 
-double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 60.0); }      // 2.75 km＝固定立體雲的雲頂
+double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
 
 TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double moonEl) {
   TrueSunLight o;
   o.sunElevationDeg = std::max(sunEl, kHoldEl);
   o.sunLux = 120000.0 * std::pow(10.0, .4 * 1.057 * std::min(std::max(sunEl, -18.0) - kHoldEl, 0.0));      // 每低一度暗 1.057 星等：實測天頂亮度 hnsky.org/sqm_twilight.htm
-  const double rise = std::clamp((moonEl - 1) / 4.5, 0.0, 1.0);      // 月亮 1～5.5 度漸亮【提案】
+  const double rise = std::clamp((moonEl - 3.0) / 7.0, 0.0, 1.0);      // 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
   o.moonLux = sunEl < 3.0 ? .20 * rise * rise * (3 - 2 * rise) : 0.0;      // 月光照度，不分月相；真的滿月約 .3，壓低才不會比日落後的暮色亮【提案】
-  // 月光顏色：眼睛在暗處偏藍。貼地平線的月光被大氣染成橘褐色，照在暮色的藍灰雲上會髒：10 度以下把濾掉的藍綠補回來，到雲上（2 km 高）接近中性白、不褐也不藍得發亮。數字同 light.py 的 MOONCOL【提案】
-  static const double me[9] = {1.5, 2, 2.5, 3, 4, 5, 6, 8, 10}, mc[9][3] = {{1.25, 3.2, 16.1}, {1.09, 2.57, 10.8}, {0.977, 2.14, 7.89}, {0.889, 1.85, 6.1}, {0.764, 1.46, 4.13}, {0.681, 1.24, 3.13}, {0.622, 1.08, 2.55}, {0.546, 0.903, 1.92}, {0.5, 0.8, 1.6}};
-  int m = 0;
-  while (m < 7 && moonEl > me[m + 1]) m++;
-  const double mt = std::clamp((moonEl - me[m]) / (me[m + 1] - me[m]), 0.0, 1.0);
-  for (int c = 0; c < 3; c++) o.moonColor[c] = std::exp(std::log(mc[m][c]) * (1 - mt) + std::log(mc[m + 1][c]) * mt);
   const auto Disc = [](double El) { const double d = std::clamp(El / .54 + .5, 0.0, 1.0); return d * d * (3 - 2 * d); };
   o.sunOnSea = Disc(sunEl);
   o.moonOnSea = Disc(moonEl);
   double meter = 0;
   const double white[3] = {1, 1, 1}, night[3] = {.003 * .55, .003 * .80, .003 * 1.25};      // 夜空底光（星光、氣輝）
   AddSky(sunAz, o.sunElevationDeg, o.sunLux, white, o, meter);
-  AddSky(moonAz, moonEl, o.moonLux, o.moonColor, o, meter);
+  AddSky(moonAz, moonEl, o.moonLux, kTrueSunMoonColor, o, meter);
   for (int i = 0; i < 6; i++) if (i != 1) for (int c = 0; c < 3; c++) o.sky[i][c] += night[c] * (i < 1 ? 1.0 : 0.5);
   meter += 3.14159265 * (night[0] * .2126 + night[1] * .7152 + night[2] * .0722);
   const bool sun = sunEl > -1.0;      // 太陽下山後看月亮

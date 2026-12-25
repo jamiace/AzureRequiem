@@ -26,7 +26,9 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, AZRS_ARG
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
 // h＝離海面多高（m，已跟著地球彎）；rel＝離鏡頭多遠（m，東、北）；L＝往光源的方向（東、北、高）。星球中心在鏡頭正下方（UpdatePlanetUnderCamera）
-float AzrVolSun_Limb(float h, float2 rel, float3 L) { return smoothstep(0.0, 0.0094, L.z + (rel.x * L.x + rel.y * L.y) / 6360000.0 + sqrt(max(h, 0.0) / 3180000.0)); }
+// 往太陽的擋光只取樣到 47 km；太陽貼近海平線時，光要橫穿更遠的同一層雲。所以地平線不是海面，是遠方雲層的下緣（900 m）：日落時低處先暗、雲塔頂最後亮，
+// 不會有光從海面下斜穿上來，把雲底照成一片紅。太陽高於 0.54 度時完全沒有影響【提案】
+float AzrVolSun_Limb(float h, float2 rel, float3 L) { return smoothstep(0.0, 0.0094, L.z + (rel.x * L.x + rel.y * L.y) / 6360000.0 + sqrt(max(h - 900.0, 0.0) / 3180000.0)); }
 #ifndef AZR_CPP
 // Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。StepM＝這一步多長（m）
 float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, Texture3D Shape, SamplerState Smp)

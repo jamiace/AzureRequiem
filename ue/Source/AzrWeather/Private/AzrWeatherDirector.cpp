@@ -1440,9 +1440,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	const bool bMoon = T.moonLux > 0.0;
 	Aim(MoonLight, MoonState.azimuthDeg, MoonState.elevationDeg, LastMoonRot);
 	if (MoonLight->IsVisible() != bMoon) MoonLight->SetVisibility(bMoon);
-	const double MoonMax = T.moonColor[2];      // 燈的顏色存不下大於 1 的值：除下來乘進照度
+	const double MoonMax = azrw::kTrueSunMoonColor[2];      // 燈的顏色存不下大於 1 的值：除下來乘進照度
 	MoonLight->SetIntensity(F(T.moonLux * MoonMax));
-	MoonLight->SetLightColor(FLinearColor(F(T.moonColor[0] / MoonMax), F(T.moonColor[1] / MoonMax), 1.f), false);      // 不轉 sRGB：顏色每格慢慢變
 	CloudK(MoonLight, MoonState.elevationDeg, LastMoonCloudK);
 	// 引擎給海、島、飛機的直射只看海平面的大氣，太陽沉下去以後還會紅好幾分鐘：照太陽盤露出幾成收掉。雲和天空不吃這兩個值
 	const auto Surf = [bFirst](UDirectionalLightComponent* L, double V, float& Last)
@@ -1474,6 +1473,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->MarkRenderStateDirty();
 		MoonLight->SetAtmosphereSunLight(true);
 		MoonLight->SetUseTemperature(false);
+		MoonLight->SetLightColor(FLinearColor(F(azrw::kTrueSunMoonColor[0] / MoonMax), F(azrw::kTrueSunMoonColor[1] / MoonMax), 1.f));
 		MoonLight->SetLightSourceAngle(0.54f);
 		MoonLight->SetAtmosphereSunDiskColorScale(FLinearColor(1.f, 1.f, 1.f, 1.f));
 		MoonLight->SetCastShadows(true);
