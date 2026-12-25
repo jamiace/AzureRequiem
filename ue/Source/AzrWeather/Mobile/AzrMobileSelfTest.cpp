@@ -122,6 +122,18 @@ namespace
 			Tap(TEXT("收起"), 1); Shot(TEXT("hidden")); Tap(TEXT("顯示"), 1); Tap(TEXT("晴"), 1);
 			Add(0.1, [this]() { UE_LOG(LogAzrMobileTest, Display, TEXT("[走查] 結束：%d 項沒過"), Bad); FPlatformMisc::RequestExit(false); });
 		}
+		/** 短測（再加 -AzrMobileShort）：正午量兩次 GPU 各項時間（寫進記錄檔）、按「雨」等 15 秒以上再拍。只量，不改畫質設定 */
+		void BuildShort()
+		{
+			auto Exec = [this](const TCHAR* C) { if (GEngine && G()) GEngine->Exec(G()->GetWorld(), C); };
+			Add(6, []() {}); Tap(TEXT("正午"), 14);
+			Add(0.1, [Exec]() { Exec(TEXT("r.ProfileGPU.ShowUI 0")); Exec(TEXT("r.ScreenPercentage")); });
+			Fps(TEXT("正午晴"), 5); Shot(TEXT("day"));
+			for (int32 I = 0; I < 2; I++) Add(3, [Exec, I]() { UE_LOG(LogAzrMobileTest, Display, TEXT("[走查] ProfileGPU 第 %d 次"), I + 1); Exec(TEXT("ProfileGPU")); });
+			Tap(TEXT("雨"), 17); Add(0.05, [this]() { Check(TEXT("雨"), G()->WeatherLabel(G()->WeatherIndex) == TEXT("雨"), TEXT("按下後 17 秒")); }); Shot(TEXT("rain17"));
+			Add(15, []() {}); Shot(TEXT("rain35"));
+			Add(0.1, [this]() { UE_LOG(LogAzrMobileTest, Display, TEXT("[走查] 結束：%d 項沒過"), Bad); FPlatformMisc::RequestExit(false); });
+		}
 		bool Tick(float Dt)
 		{
 			if (!Game.IsValid()) return false;
@@ -139,7 +151,7 @@ void AzrMobileSelfTestStart(AAzrMobileGameMode* Game)
 	static bool bOnce = false; FString Dir;
 	if (bOnce || !Game || !FParse::Value(FCommandLine::Get(), TEXT("AzrMobileTest="), Dir)) return;
 	bOnce = true;
-	const TSharedRef<FMobileTest> T = MakeShared<FMobileTest>(); T->Game = Game; T->Dir = Dir; T->Build();
+	const TSharedRef<FMobileTest> T = MakeShared<FMobileTest>(); T->Game = Game; T->Dir = Dir; if (FParse::Param(FCommandLine::Get(), TEXT("AzrMobileShort"))) T->BuildShort(); else T->Build();
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([T](float Dt) { return T->Tick(Dt); }));
 }
 #else
