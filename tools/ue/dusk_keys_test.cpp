@@ -81,10 +81,10 @@ int main(int argc, char** argv) {
   {      // CloudTopLight：爬升穿出雲頂
     Params day = base; day[P::CloudRealKit] = 1; day[P::CloudRealKitACov] = 0.6; day[P::CloudRealKitABaseM] = 1300; Params grey = day; grey[P::CloudRealKitFull] = 1;
     bool keep = true; double worst = 0;
-    for (double el : {-3.0, 0.7, 5.0, 25.0, 60.0}) { Params p = day; CloudTopLight(p, el, 400); keep = keep && p == day; p = grey; CloudTopLight(p, el, 8000); keep = keep && p == grey; p = day; CloudTopLight(p, el, 8000, 0); keep = keep && p == day; }
-    for (double el : {60.0, -40.0}) { Params q = day; CloudTopLight(q, el, 0); for (double ft = 20; ft <= 30000; ft += 20) { Params p = day; CloudTopLight(p, el, ft); worst = std::max({worst, std::fabs(p[P::SunCloudLight] - q[P::SunCloudLight]) / day[P::SunCloudLight], std::fabs(p[P::MoonWebCloud] - q[P::MoonWebCloud]) / day[P::MoonWebCloud]}); q = p; } }
+    for (double el : {-3.0, 0.7, 5.0, 25.0, 60.0}) { Params p = day; CloudTopLight(p, el, 400); p[P::CloudRealKitTop] = day[P::CloudRealKitTop]; keep = keep && p == day; p = grey; CloudTopLight(p, el, 8000); keep = keep && p == grey; p = day; CloudTopLight(p, el, 8000, 0); keep = keep && p == day; }
+    for (double el : {60.0, -40.0}) { Params q = day; CloudTopLight(q, el, 0); for (double ft = 20; ft <= 30000; ft += 20) { Params p = day; CloudTopLight(p, el, ft); worst = std::max({worst, std::fabs(p[P::CloudRealKitTop] - q[P::CloudRealKitTop]), std::fabs(p[P::MoonWebCloud] - q[P::MoonWebCloud]) / day[P::MoonWebCloud]}); q = p; } }
     Params p = day; CloudTopLight(p, 60, 8000);
-    Ok("雲頂收光：400 ft、灰天、自己帶光色的天空都不變；每爬 20 ft 變化不到 1.5%", keep && worst < 0.015 && p[P::SunCloudLight] < day[P::SunCloudLight], json::NumberToString(worst));
+    Ok("雲頂收光：400 ft、灰天、自己帶光色的天空都不變；每爬 20 ft 變化不到 1.5%", keep && worst < 0.015 && p[P::CloudRealKitTop] == 1 && p[P::SunCloudLight] == day[P::SunCloudLight], json::NumberToString(worst));
   }
   {      // NightLook：夜晚看得見海和島
     Params clear = base, grey = base; clear[P::CloudRealKit] = grey[P::CloudRealKit] = 1; grey[P::CloudRealKitFull] = 1; bool keep = true; double worst = 0;

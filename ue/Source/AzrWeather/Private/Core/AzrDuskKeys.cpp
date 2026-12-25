@@ -58,11 +58,8 @@ void CloudTopLight(Params& p, double el, double camFt, double weight) {
   if (p.I(P::CloudLook) != 1 || !(p[P::CloudRealKit] > 0.5)) return;
   const double kit = weight * (1.0 - p[P::CloudRealKitFull]), open = Smooth(0.0, 0.4, p[P::CloudRealKitACov]), h = camFt * 0.3048 - p[P::CloudRealKitABaseM];
   const double night = kit * (1.0 - Smooth(-14.0, -8.0, el));
-  const double in = open * Smooth(-300.0, 500.0, h), day = kit * in * (1.0 - Smooth(1400.0, 1900.0, h)) * Smooth(8.0, 20.0, el);
-  if (day > 0) {
-    p[P::SunCloudLight] = p[P::SunCloudLight] * (1.0 - 0.5 * day);
-    p[P::CloudRealKitLit] = p[P::CloudRealKitLit] * (1.0 - 0.33 * day);
-  }
+  const double in = open * Smooth(-300.0, 500.0, h);
+  p[P::CloudRealKitTop] = std::max(p[P::CloudRealKitTop], kit);      // 白天的雲頂明暗只交給著色器的 KitTop（它自己依鏡頭高度、太陽高度漸入），這裡不再另外收日光
   if (night > 0) p[P::MoonWebCloud] = p[P::MoonWebCloud] * Mix(1.0, Mix(0.55, 0.25, in), night);
 }
 
