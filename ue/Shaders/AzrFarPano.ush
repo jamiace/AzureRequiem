@@ -1,0 +1,92 @@
+// =====================================================================================================
+// AzrFarPano.ush：遠景圖。65,600 ft（20 km）以外的雲不再每個像素每一格都算，先沿著方位、仰角算成一圈圖，幾秒更新一輪、一次只算一小條；
+//   天空球（M_AzrNightSky）照距離移到現在的位置貼出來，體積雲只算 AZR_FAR_A～B 以內（兩邊在這一段互相淡入淡出，濃度加起來不變）。【提案，2026-12-25】
+// 形狀、濃度、天光全部呼叫 AzrSkyKit.ush 原本的函式；往太陽的遮光、多重散射、相位照 UE VolumetricCloud 的寫法。只給低空、KitFar＋KitRound 都開的元件天空用。
+// 開關 CloudRealKitPano（預設 0）。離線小樣：tools/ue/sky_lab/kit_render.py，拍圖清單加 "pano"。未在 Unreal 編譯。
+// 座標同 AzrSkyKit.ush：公分、X＝北、Y＝東；方位自北順時針。
+// =====================================================================================================
+#pragma once
+#include "/Project/AzrWeather/AzrSkyKit.ush"
+
+#define AZR_FAR_A 17000.0      // 交界（m）：從這裡開始換成遠景圖
+#define AZR_FAR_B 23000.0      // 到這裡全部是遠景圖；和 AzrWeatherDirector.cpp kFarPanoKm 同一個數
+#define AZR_FAR_LE 1024.0      // 自發光存之前除的倍率：半精度浮點最大 65504
+
+// 圖的直向：海平線附近一格約 0.036 度，越高越粗；最低 -2 度（4,000 ft 看得到的海平線約低 1.1 度）、最高 34 度
+float AzrFar_El(float v) { return radians(-2.0 + 14.0 * v + 22.0 * v * v); }
+float AzrFar_V(float el) { float e = max(degrees(el) + 2.0, 0.0); return (sqrt(196.0 + 88.0 * e) - 14.0) / 44.0; }
+float3 AzrFar_Dir(float2 uv) { float a = uv.x * 6.2831853, e = AzrFar_El(uv.y), c = cos(e); return float3(c * cos(a), c * sin(a), sin(e)); }
+float2 AzrFar_Uv(float3 d) { float a = atan2(d.y, d.x) / 6.2831853; return float2(a - floor(a), AzrFar_V(asin(clamp(d.z, -1.0, 1.0)))); }
+
+/** 體積雲這一側：交界以外淡掉。On＝遠景圖已經可以用；日光遮蔽與雲影圖不能淡，不然雲會少影子 */
+AzrCloudUEOut AzrFar_Near(AzrCloudUEOut O, float3 RelCm, float On, float ShadowM)
+{
+#if !defined(SHADER_SHADOW_PS)
+	if (On > 0.5 && ShadowM <= 0.0) { float k = 1.0 - smoothstep(AZR_FAR_A, AZR_FAR_B, length(RelCm) * 0.01); O.Extinction *= k; O.Emissive *= k; }
+#endif
+	return O;
+}
+
+float AzrFar_HG(float g, float c) { return (1.0 - g * g) / (4.0 * AZR_PI * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5)); }
+struct AzrFarOut { float3 Ls; float3 Le; float T; float D; };      // Ls＝日光照度 1 時的散射、Le＝天光等自發光、T＝透過率、D＝距離（m，乘過不透明度）
+
+/** 一條視線從 AZR_FAR_A 走到 MaxM。Ms＝（貢獻、遮蔽、方向性、兩種散射的比例）、Gs＝（向光、背光）、Shadow＝（往太陽走幾公尺、取幾點）、Seed 0～1＝起點錯開 */
+AzrFarOut AzrFar_March(AzrCloudParams P, AzrKit K, float3 CamCm, float3 d, float2 wind, Texture2D Map, Texture2D Map2, SamplerState S, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS,
+	float3 SunDir, float NightW, float MaxM, float4 Ms, float2 Gs, float2 Shadow, float Seed, float StepK)
+{
+	AzrFarOut R; R.Ls = float3(0.0, 0.0, 0.0); R.Le = float3(0.0, 0.0, 0.0); R.T = 1.0; R.D = 0.0;
+	P.StepM = 0.0; P.ApNear = float4(0.0, 0.0, 0.0, 1.0); P.AerialExtra = 0.0;      // 自發光只加一次；空氣由天空球貼的時候再套
+	// 三層的上下界（m，地球彎過以後的高度）：0＝連片雲＋小積雲＋貼海的空氣、1＝中層雲、2＝高空雲（90 km 外任何高度都可能有）
+	float3 lo = float3(15.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 15.0), hi = float3(200.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0);
+	if (K.ACov > 0.0) hi.x = max(hi.x, K.ABaseM + 1.3 * K.AThickM + 120.0);
+	if (K.UCov > 0.0) hi.x = max(hi.x, K.UBaseM + 1.1 * K.UThickM + 120.0);
+	if (K.BCov <= 0.0) { lo.y = 1e9; hi.y = -1e9; }
+	if (K.CAmt <= 0.0) { lo.z = 1e9; hi.z = -1e9; }
+	float zc = CamCm.z * 0.01, top = max(hi.x, max(hi.y, hi.z)), t = AZR_FAR_A, cs = dot(d, SunDir), occ = Ms.y; bool sunUp = SunDir.z > -0.06;
+	float3 sg = float3(1.0, occ, occ * occ * occ), sc = float3(1.0, Ms.x, Ms.x * Ms.x * Ms.x), se = float3(1.0, Ms.z, Ms.z * Ms.z * Ms.z), ph;
+	ph.x = lerp(AzrFar_HG(Gs.x, cs), AzrFar_HG(Gs.y, cs), Ms.w); ph.y = lerp(AzrFar_HG(Gs.x * se.y, cs), AzrFar_HG(Gs.y * se.y, cs), Ms.w); ph.z = lerp(AzrFar_HG(Gs.x * se.z, cs), AzrFar_HG(Gs.y * se.z, cs), Ms.w);
+	bool first = true;
+	[loop] for (int it = 0; it < 900 && t < MaxM && R.T >= 0.005; it++)
+	{
+		float z = zc + d.z * t + t * t / 12720000.0;
+		if (z < 0.0 || (d.z >= 0.0 && z > top)) break;
+		bool in2 = z >= lo.z && z <= hi.z && !(z < 7300.0 && t < 88000.0), in01 = (z >= lo.x && z <= hi.x) || (z >= lo.y && z <= hi.y);
+		if (!in01 && !in2) { t += 150.0 + 0.01 * t; continue; }
+		float dt = StepK * (in01 ? clamp(49.0 * (1.0 + t / 14000.0), 28.0, 490.0) : clamp(8.0 / max(abs(d.z), 0.02), 40.0, 400.0));
+		if (first) { t += Seed * dt; first = false; }
+		float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, CamCm, wind, Map, Map2, S);
+		if (cd.x <= 0.0) { t += dt * (in01 ? 1.7 : 1.0); continue; }
+		AzrCloudUEOut O = AzrKit_Media(P, K, rel, CamCm, wind, cd, Map, Map2, S, Shape, SS, Detail, DS, 0.0, SunDir, NightW);
+		float w = smoothstep(AZR_FAR_A, AZR_FAR_B, t), ex = O.Extinction * w;
+		if (ex > 1e-8)
+		{
+			float od = 0.0; bool lit = sunUp && dot(O.AlbedoRGB, float3(1.0, 1.0, 1.0)) > 0.0; int n = int(Shadow.y + 0.5);
+			if (lit) [loop] for (int j = 0; j < n; j++)
+			{
+				float a = float(j) / n, b = float(j + 1) / n, s0 = Shadow.x * a * a, s1 = Shadow.x * b * b; float3 r2 = rel + SunDir * ((s0 + s1) * 50.0), c2 = AzrKit_CD(K, r2, CamCm, wind, Map, Map2, S, 1.0);
+				if (c2.x > 1.5e-5) od += AzrKit_Media(P, K, r2, CamCm, wind, c2, Map, Map2, S, Shape, SS, Detail, DS, 100.0, SunDir, 0.0).Extinction * (s1 - s0);
+			}
+			float tr0 = exp(-ex * dt), I0 = (1.0 - tr0) / ex * R.T; float3 x = ex * sg, I = (1.0 - exp(-x * dt)) / x * R.T;
+			if (lit) R.Ls += O.AlbedoRGB * dot(ex * sc * ph * exp(-od * sg), I);
+			R.Le += O.Emissive * (w * I0); R.D += t * (1.0 - tr0) * R.T; R.T *= tr0;
+		}
+		t += dt;
+	}
+	return R;
+}
+
+/** 照距離移到現在的位置：CamM＝現在的鏡頭、RefM＝算圖時的鏡頭（m，北、東、高）。回傳 xy＝圖上的位置、z＝距離（m） */
+float3 AzrFar_Find(Texture2D TexC, SamplerState S, float3 d, float3 CamM, float3 RefM)
+{
+	float2 uv = AzrFar_Uv(d); float3 mv = CamM - RefM; float D = 60000.0;
+	[loop] for (int i = 0; i < 3; i++) { float2 q = TexC.SampleLevel(S, uv, 0.0).rg; D = q.r < 0.997 ? q.g * 1000.0 / max(1.0 - q.r, 0.003) : 60000.0; uv = AzrFar_Uv(normalize(d * D + mv)); }
+	return float3(uv, D);
+}
+/** 天空球貼圖：前後兩輪淡入淡出。uv0＝新的一輪、uv1＝前一輪、f＝新的佔幾成；Sky＝原本的天空（含日盤）、Ill＝日光照度×雲受光倍率、Ap＝空氣（rgb 散射、a 透射） */
+float3 AzrFar_Over(Texture2D A0, Texture2D B0, Texture2D C0, Texture2D A1, Texture2D B1, Texture2D C1, SamplerState S, float2 uv0, float2 uv1, float f, float3 Sky, float3 Ill, float4 Ap)
+{
+	float T = lerp(C1.SampleLevel(S, uv1, 0.0).r, C0.SampleLevel(S, uv0, 0.0).r, f);
+	if (T > 0.9995) return Sky;
+	float3 Ls = lerp(A1.SampleLevel(S, uv1, 0.0).rgb, A0.SampleLevel(S, uv0, 0.0).rgb, f), Le = lerp(B1.SampleLevel(S, uv1, 0.0).rgb, B0.SampleLevel(S, uv0, 0.0).rgb, f) * AZR_FAR_LE;
+	return Sky * (T < 0.006 ? 0.0 : T) + (Ls * Ill + Le) * Ap.a + Ap.rgb * (1.0 - T);
+}
