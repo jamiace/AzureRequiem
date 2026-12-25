@@ -82,3 +82,7 @@ side_left、side_right、deck_strip、band_pink、band_fire 不要再拍。Band 
 ## 厚雲縫補空帶、近雲補細節（crisp_shots.json，未在 Unreal 實拍）
 - `CloudRealKitFarMid` 範圍改 0～2：1 以上把補雲的範圍往近處拉（2＝約 5 km 起）。17:54 用 2，厚雲下緣和遠雲之間不再有整條空天。
 - `CloudRealKitUpDet`（預設 0）：抬頭看的連片雲原本不走補細節那一段，加上這幾個天空雲底只有 1,600 m（09 是 2,400 m），放大後像失焦。開 1 收緊雲邊、加大小團明暗；離線看改善幅度中等。
+
+## 厚雲壓頂第三版（crisp2_shots.json，未在 Unreal 實拍）
+- `CloudRealKitFarMid` 1～2：補雲從約 3.5 km 起、多補一塊；貼海平線的遠雲日落不再淡掉；遠雲上下緣高低不齊，太陽不會被切成長方形（r38 實拍）。0～1 不受影響。
+- `CloudRealKitUpDet` 1～2：雲腹裡面也加團塊。這份清單用 1.5；太碎就降回 1。
