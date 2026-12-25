@@ -10,7 +10,7 @@ from scipy.ndimage import gaussian_filter, maximum_filter, zoom
 
 NX, NZ, L = 2048, 64, 87100.0; DX = L / NX; M = 256; ZB, ZL0, ZS = 1060.0, 640.0, 1.15      # 遊戲雲底、模擬雲底、垂直壓扁
 d, files = sys.argv[1], sys.argv[2:]; SHARP = float(__import__('os').environ.get('SHARP', 1.3)); SHELF = float(__import__('os').environ.get('SHELF', .7)); rng = np.random.default_rng(1226)
-T = np.fromfile(d + "/map.f32", "f4").reshape(NX, NX, 2)[..., 0]; T = gaussian_filter(T, 1100 / DX, mode="wrap"); T = np.clip(T / np.percentile(T, 97), 0, 1).astype("f4")
+T = np.fromfile(d + "/map.f32", "f4").reshape(NX, NX, 2)[..., 0]; T = gaussian_filter(T, 1100 / DX, mode="wrap"); T = (np.clip(T / np.percentile(T, 98), 0, 1) ** 1.35).astype("f4")
 E = np.stack([np.load(f)["e"].astype("f4") for f in files]); # 模擬的數值會把 100～300 m 的翻滾磨平：把這一段的起伏加回來（只放大模擬自己算出來的，不加雜訊），只動雲面附近
 for i, e in enumerate(E):
     e = e - e.mean((1, 2), keepdims=True); b = gaussian_filter(e, (1.0, 1.6, 1.6), mode=("nearest", "wrap", "wrap")); E[i] += SHARP * np.clip(e - b, -.9, .9) * np.clip((E[i] + 2.5) / 1.5, 0, 1)
@@ -56,9 +56,31 @@ def put(E, C, T, sy, sx, sk, oy, ox, zl, prof, dry, cap, A, B):
     return F, Q
 
 
-F, Q = put(E, C, T, sy.astype("f8"), sx.astype("f8"), sk, oy, ox, zl, prof, dry, cap, A=float(__import__('os').environ.get('A', 1.2)), B=1.6)
+F, Q = put(E, C, T, sy.astype("f8"), sx.astype("f8"), sk, oy, ox, zl, prof, dry, cap, A=float(__import__('os').environ.get('A', 1.15)), B=1.6)
+@njit(parallel=True, fastmath=True)
+def solid(F, Q, T, zg, G, H):
+    """雲群補成大團（G：每一柱附近雲有多密，1/4 解析度；H：那附近雲頂多高），濃的雲往下長到共同的雲底"""
+    for y in prange(NX):
+        for x in range(NX):
+            fy, fx = max(min((y + .5) / 4 - .5, NX / 4 - 1.001), 0), max(min((x + .5) / 4 - .5, NX / 4 - 1.001), 0); a, b = int(fy), int(fx); fy -= a; fx -= b
+            g = (G[a, b] * (1 - fx) + G[a, b + 1] * fx) * (1 - fy) + (G[a + 1, b] * (1 - fx) + G[a + 1, b + 1] * fx) * fy; h = (H[a, b] * (1 - fx) + H[a, b + 1] * fx) * (1 - fy) + (H[a + 1, b] * (1 - fx) + H[a + 1, b + 1] * fx) * fy
+            for z in range(NZ - 2, -1, -1):
+                if zg[z] < 1020: break
+                k = FILL * min(max((g - .18) / .30, 0), 1) * min(max((h - zg[z]) / 220, 0), 1); F[z, y, x] += k; Q[z, y, x] += .1 * k      # 雲群裡面比較濕，只補到附近雲頂的高度
+                F[z, y, x] = max(F[z, y, x], min(F[z + 1, y, x], 1.8) - .36); Q[z, y, x] = max(Q[z, y, x], min(Q[z + 1, y, x], 1.8) - .36)
+
+
+FILL = float(__import__('os').environ.get('FILL', .5))
+f4 = F[:, 1::4, 1::4] > 0; m = f4[14:].any(0).astype("f4"); G = gaussian_filter(m, 420 / DX / 4, mode="wrap"); top = np.where(f4.any(0), zg[NZ - 1 - f4[::-1].argmax(0)], 0).astype("f4"); H = gaussian_filter(top * m, 420 / DX / 4, mode="wrap") / np.maximum(G, 1e-3); print("雲群 %.3f" % (G > .33).mean(), flush=True)
+solid(F, Q, T, zg, G.astype("f4"), H.astype("f4"))
+# 刪掉懸空的塊、磨掉細柱：半解析度先侵蝕一格再長回來，只留得到雲底的
+from scipy.ndimage import binary_erosion, binary_dilation, label, generate_binary_structure
+b = F.reshape(NZ, 1024, 2, 1024, 2).max((2, 4)) > 0; b6 = generate_binary_structure(3, 1); lay = zg < 1330
+core = binary_erosion(b, b6, border_value=1); lab, n = label(core); keep = np.zeros(n + 1, bool); keep[np.unique(lab[lay])] = True; keep[0] = False; core = binary_dilation(keep[lab], generate_binary_structure(3, 2), iterations=2); core[lay] = True; print("刪掉懸空塊", n - keep.sum(), flush=True)
+for z in range(NZ): F[z][~np.repeat(np.repeat(core[z], 2, 0), 2, 1)] = -3
+del b, lab, core
 for z in range(4, NZ, 6): print(int(zg[z]), "雲量 %.3f" % (F[z] > 0).mean())
 c = (F > 0).any(0); print("從上看雲量 %.3f；分布圖濃處 %.3f、疏處 %.3f" % (c.mean(), c[T > .6].mean(), c[T < .15].mean()), flush=True)
 # 多濃：只看模擬原本凝出來的雲水（塔濃），加濕才出現的薄層淡，看得穿
-R = Q.reshape(32, 2, 1024, 2, 1024, 2).max((1, 3, 5)); del Q; R = maximum_filter(R, (3, 3, 3), mode=("nearest", "wrap", "wrap")); q = np.clip((R - 0.05) / 0.9, 0, 1); q = 0.05 + 0.95 * q * q * (3 - 2 * q)
+R = Q.reshape(32, 2, 1024, 2, 1024, 2).max((1, 3, 5)); del Q; R = maximum_filter(R, (3, 3, 3), mode=("nearest", "wrap", "wrap")); q = np.clip((R - 0.1) / 1.0, 0, 1); q = 0.03 + 0.97 * q * q * (3 - 2 * q)
 (q * 255).astype("u1").tofile(d + "/D.u8"); c = np.minimum((F.clip(0) * 32).sum(0), 900)[::2, ::2]; __import__('PIL.Image').Image.fromarray((c / 900 * 255).astype('u1')).save(d + '/top.png'); np.clip(F * 200, -600, 600).astype("f4").tofile(d + "/F.f32")

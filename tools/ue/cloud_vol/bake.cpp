@@ -1,7 +1,7 @@
 // 把 AzrSkyKit 的 16:12 連片雲（認可的 05）算成一塊固定在世界座標的立體資料。
 // 形狀算式照 AzrSkyKit.ush 的 AzrKit_AT、AzrKit_Slab、AzrKit_MediaIn，只留和鏡頭無關的部分；鏡頭距離、高度一律不進算式。
 // 輸出 S.u8（離雲面的距離 m，正＝裡面：(v / 255) * 640 - 384）、V.u8（兩通道：往上看得到多少天、往下看得到多少海，0～255）。
-// 用法：bake <雜訊資料夾> <輸出資料夾> [topK | map | 外部雲形.f32]
+// 用法：bake <雜訊資料夾> <輸出資料夾> [topK | map | 外部雲形.f32 [小翻滾 1]]
 #include "tex.h"
 static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, U0 = 0.f, V0 = -0.30f;      // 從分布圖的哪裡切開（接縫離起點遠一點）
@@ -77,9 +77,10 @@ int main(int c, char **v)
 		par((int)S.size() / NX, [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float d = min(sqrtf(E[o + x]), FAR); if (G[o + x] < 1e8f) d = G[o + x]; D[o + x] = S[o + x] > 0 ? d : -d; } });
 	};
 	// 沿雲面一級一級往外鼓（約 900、380、160 m），每級重算距離。只長在上半部和朝上的面，雲底維持原樣
-	if (TOPK > 0) for (int lv = 0; lv < 3; lv++)
+	if (ext) TOPK = c > 4 ? atof(v[4]) : 1;      // 外部雲形：模擬解析不到 250 m 以下的翻滾，只補後兩級、幅度小
+	if (TOPK > 0) for (int lv = ext ? 1 : 0; lv < 3; lv++)
 	{
-		redist(true); const float cell[3] = {820, 360, 165}, amp[3] = {230, 120, 38}; float C = cell[lv], A = amp[lv] * min(TOPK, 1.f), P = L;
+		redist(true); const float cell[3] = {820, ext ? 290.f : 360.f, ext ? 150.f : 165.f}, amp[3] = {230, ext ? 105.f : 120.f, ext ? 62.f : 38.f}; float C = cell[lv], A = amp[lv] * (ext ? TOPK : min(TOPK, 1.f)), P = L;
 		par(NX, [&](int y) { std::vector<float> zb(NX); for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) { size_t o = id(x, y, z); float d = D[o]; S[o] = d; if (fabsf(d) > A + 60) continue; float h = Z0 + (z + 0.5f) * DZ; float nz = (D[id(x, y, std::min(z + 1, NZ - 1))] - D[id(x, y, std::max(z - 1, 0))]) / (2 * DZ), k = smoothstep(1250, 1650, h) * smoothstep(0.35f, -0.45f, nz); if (k <= 0) continue;
 			float2 f = F2((x + 0.5f) / NX, (y + 0.5f) / NX); float wx = smoothstep(0, 0.05f, f.x), wy = smoothstep(0, 0.05f, f.y), n = 0, act = 0; for (int i = 0; i < 4; i++) { float w = (i & 1 ? 1 - wx : wx) * (i & 2 ? 1 - wy : wy); if (w <= 0) continue; float3 q = F3((f.x + (i & 1)) * P, (f.y + (i >> 1)) * P, h); float4 b = Sh.at(q / 2900.f); q += (F3(b.x, b.y, b.z) - 0.5f) * (0.5f * C); n += w * cellD(q / C, lv * 101 + 7); act += w * Sh.at(q / F3(9000, 9000, 9000) + 0.2f).x; }
 			S[o] = d + k * A * lerp(0.35f, 1.25f, smoothstep(0.38f, 0.62f, act)) * (0.52f - n); } });
