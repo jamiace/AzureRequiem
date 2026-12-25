@@ -109,6 +109,14 @@ int main(int c, char **v)
 			Q[id(x, y, z)] = clamp(s, -FAR, 256);
 		}
 	} });
+	// 起飛點左上方那座雲塔的側面有一塊凹角，濃、邊利，從旁邊的薄層後面露出來像貼上去的。只在這一小塊把形狀揉圓、濃度漸漸降到接得上薄層，別處一格都不動
+	{
+		const float cu = .5217f * NX, cv = .2500f * NX, cz = 1740; const int W = 18; std::vector<float> P((2 * W + 1) * (2 * W + 1) * NZ, 0.f);
+		auto wt = [&](int x, int y, int z) { float dx = (x + .5f - cu) * DX, dy = (y + .5f - cv) * DX, dz = (Z0 + (z + .5f) * DZ - cz) * 1.4f; return 1 - smoothstep(380, 740, sqrtf(dx * dx + dy * dy + dz * dz)); };
+		int X0 = (int)cu - W, Y0 = (int)cv - W;
+		for (int z = 0; z < NZ; z++) for (int j = 0; j <= 2 * W; j++) for (int i = 0; i <= 2 * W; i++) { int x = X0 + i, y = Y0 + j; float w = wt(x, y, z), q = Q[id(x, y, z)]; if (w > 0) { float t = 0, n = 0; for (int c = -2; c <= 2; c++) for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) { float g = expf(-(a * a + b * b + c * c) / 6.f); t += g * Q[id(x + a, y + b, std::clamp(z + c, 0, NZ - 1))]; n += g; } q = lerp(q, t / n - 25, w); } P[((size_t)z * (2 * W + 1) + j) * (2 * W + 1) + i] = q; }
+		for (int z = 0; z < NZ; z++) for (int j = 0; j <= 2 * W; j++) for (int i = 0; i <= 2 * W; i++) { int x = X0 + i, y = Y0 + j; Q[id(x, y, z)] = P[((size_t)z * (2 * W + 1) + j) * (2 * W + 1) + i]; if (z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = lerp(e, min(e, .12f), wt(x, y, z)); } }
+	}
 	S.swap(Q); Q.clear(); Q.shrink_to_fit(); size_t n1 = 0; for (float s : S) n1 += s > 0; fprintf(stderr, "刻好 雲佔 %.3f\n", n1 / double(S.size())); D.resize(S.size());
 	// 換成真的離雲面多遠（同 cloud_vol/bake.cpp 的 redist）
 	{

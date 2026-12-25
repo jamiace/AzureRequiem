@@ -35,11 +35,11 @@ int main(int c, char **v)
 				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(clamp(t * .05f, 3.f, 14.f), t * .0011f); if (it == 0) { t += jit * fine; continue; }
 				if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }      // 取樣點固定在每條視線自己的格子上，不跟著雲面走，才不會有等高線般的細紋
 				
-				float2 fp = AzrVol_FineP(m, s, pix, AZRV_PASS); s = fp.x; float ex = AzrVol_Ext(s, pix, m.z, AzrVol_Den(m, pix, AZRV_PASS)); float dt = s > -40 ? max(T > .5f ? 6.f : 12.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
+				float2 fp = AzrVol_FineP(m, s, pix, AZRV_PASS); s = fp.x; float ex = AzrVol_Ext(s, pix, m.z, AzrVol_Den(m, pix, AZRV_PASS), fp.y); float dt = s > -40 ? max(T > .5f ? 3.f : 6.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
 				if (t - litT > max(8.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
 				{
 					litT = t;
-					float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); if (j < 2) s2 = AzrVol_Fine(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(s2, pp, q.z, AzrVol_Den(q, pp, AZRV_PASS)) * st; }
+					float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); float2 q2 = F2(s2, 0); if (j < 2) q2 = AzrVol_FineP(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(q2.x, pp, q.z, AzrVol_Den(q, pp, AZRV_PASS), q2.y) * st; }
 					float2 vis = AzrVol_Vis(m, fp.y, AZRV_PASS); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
 				}
 				float tr = expf(-ex * dt); L += S * (T * (1 - tr)); wd += T * (1 - tr) * t; wm += T * (1 - tr); T *= tr; t += dt;
