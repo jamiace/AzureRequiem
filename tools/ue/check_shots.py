@@ -1,6 +1,6 @@
 """拍照單檢查：給導演看的機位，每一張都要是最新整合，不能有舊設定。
 用法：python tools/ue/check_shots.py [拍照單.json]（預設 tools/ue/r44_shots.json）。有問題時結束碼 1；「待定」只列出，不算錯，但沒解決前不能放進給導演的資料夾。
-每張的 "check" 欄寫它該有的項目：thin 薄雲透光、thick 厚雲對照、vary 17:54 厚雲第五版、long 17:58 長雲、sea 雲海、rags 18:00～18:19 碎雲併大片、weather 陰雨、approved 導演認可的基準（要和 r18 一模一樣）。"""
+每張的 "check" 欄寫它該有的項目：thin 薄雲透光、thick 厚雲對照、vary 17:54 厚雲第五版、long 17:58 長雲、sea 雲海、rags 18:00～18:19 碎雲併大片、weather 陰雨、soft 照認可的 08 雲、不加近雲細節、approved 導演認可的基準（要和 r18 一模一樣）。"""
 import json, os, re, sys
 R = os.path.dirname(os.path.abspath(__file__)); U = R + '/../../ue/Source/AzrWeather/Public/Core/'
 TAB = open(U + 'AzrWeatherParamTable.h', encoding='utf-8').read(); SKY = open(U + 'AzrSkyTable.h', encoding='utf-8').read()
@@ -22,6 +22,8 @@ def check(shots):
         if 'approved' in tag:      # 導演認可的基準：鏡頭和參數要和 r18 清單一樣，海用最新版（不准關）
             r = R18['f05']; q = {k: v for k, v in p.items() }; q.pop(K + 'UpDet', None)
             w = {k: v for k, v in r['params'].items() if k != K + 'UpDet'}
+            FAR = {'CloudRealKitFar', 'CloudRealKitFarMid', 'CloudRealKitRound', 'CloudTracingMaxKm', 'CloudTracingHighKm', 'CloudRealKitTop'}      # 遠方的雲補到海平線（2026-12-25），其他仍要和 r18 一樣
+            q, w = ({k: v for k, v in d.items() if k not in FAR} for d in (q, w))
             if q != w or g('UpDet') or any(x[k] != r[k] for k in ('time', 'pos_ft', 'yaw', 'pitch')): no('和認可的 r18 f05 不一樣')
             continue
         if 'game' in tag:      # 直接照遊戲預設拍
@@ -35,7 +37,7 @@ def check(shots):
         if K + 'UpDet' not in p: no('UpDet 沒寫明（拍照程式會補 1，陰雨和遊戲不同）')
         elif 'weather' in tag:
             if abs(g('UpDet') - UPDET[x['preset']]) > 1e-6: no(f"UpDet {g('UpDet'):g}，遊戲是 {UPDET[x['preset']]:g}")
-        elif g('UpDet') <= 0: no('UpDet 0：近雲沒有細節')
+        elif g('UpDet') <= 0 and 'soft' not in tag: no('UpDet 0：近雲沒有細節')
         if 'weather' in tag: continue
         if x['pos_ft'][2] < 10000 and (g('Far') < 1 or p.get('CloudTracingMaxKm', 0) < 160): no('遠雲沒開滿：海平線會空一圈')
         if g('CAmt') > 0:

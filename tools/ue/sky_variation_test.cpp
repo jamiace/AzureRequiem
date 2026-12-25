@@ -151,8 +151,8 @@ int main(int argc, char** argv) {
     Ok("再關掉：逐位元回到原本的天空", a == p && !s.Active());
     bool ok = true;
     p[P::WeatherSkyAuto] = 1;
-    for (int t : {1, 5}) { Params q = p; ApplyWeatherType(q, t); a = q; s.Tick(a, 0.016, false); ok = ok && a == q; }
-    Ok("多雲、霧：不作用", ok);
+    for (int t = 1; t <= 5; t++) { Params q = p; ApplyWeatherType(q, t); a = q; SkyVariation z; z.Tick(a, 0.016, false); ok = ok && z.Current() == WeatherSky(t) && WeatherSky(t) && a[P::CloudRealKit] == 1; }
+    Ok("選單上除了晴，每種天氣都用自己的元件天空", ok && !WeatherSky(0));
     Params q = p; ApplyLook(q, 0); a = q; s.Tick(a, 0.016, false);
     Ok("網頁雲外觀：不作用", a == q);
     q = p; q[P::WeatherSkyPick] = 999; a = q; s.Tick(a, 0.016, false);
@@ -277,8 +277,8 @@ int main(int argc, char** argv) {
   }
   // ---- 陰、雨、雷雨
   {
-    const char* names[] = {"", "", "陰", "雨", "雷雨"};
-    for (int t = 2; t <= 4; t++) {
+    const char* names[] = {"", "", "陰", "雨", "雷雨", "霧"};
+    for (int t = 2; t <= 5; t++) {
       const SkyEntry& e = *WeatherSky(t);
       std::set<int> once; std::string bad;
       for (const auto& o : e.ov) if (Desc(o.first).kind != EKind::Float && Desc(o.first).kind != EKind::Angle) bad += Desc(o.first).key; else if (!once.insert(static_cast<int>(o.first)).second || ClampParam(o.first, o.second) != o.second) bad += std::string(Desc(o.first).key) + " ";
@@ -326,7 +326,7 @@ int main(int argc, char** argv) {
       double Finish() { const double t0 = t; Step(); while ((s.Moving() || b.Active()) && t - t0 < 2000) Step(); return t - t0; }
       Params Direct() const { SkyVariation z; Params q = slot; z.Tick(q, 0.016, true); return q; }
     };
-    for (int t = 2; t <= 4; t++) {
+    for (int t = 2; t <= 5; t++) {
       Sim m; m.Run(1); m.dir = 1; m.To(t); const double up = m.Finish(); const bool arrived = m.a == m.Direct();
       const int once = m.swaps; m.dir = -1; m.To(0); const double down = m.Finish(); m.Run(1);
       Ok((std::string("晴 → ") + names[t] + " → 晴：會走完、結果和直接切換相同、換材質時下面沒有雲、上面灰雲幕全滿，雲量不會中途倒退、沒有跳動").c_str(),
@@ -342,12 +342,18 @@ int main(int argc, char** argv) {
       Sim r; r.Run(1); r.To(3); r.Run(cut); r.To(0); r.Run(cut2); r.To(4); r.Finish();
       const bool there = r.a == r.Direct();
       r.To(0); r.Run(cut2); r.To(1); r.Finish(); r.Run(1);
-      if (!there || !(r.a == r.slot) || !r.bad.empty() || r.jump > 0.004) bad += Num("%.0f/%.0f 每格 %.4f ", cut, cut2, r.jump) + r.jumpKey + r.bad.substr(0, 60) + (there ? "" : "沒到位 ") + (r.a == r.slot ? "" : "沒回原樣 ") + "; ";
+      if (!there || !(r.a == r.Direct()) || !r.bad.empty() || r.jump > 0.004) bad += Num("%.0f/%.0f 每格 %.4f ", cut, cut2, r.jump) + r.jumpKey + r.bad.substr(0, 60) + (there ? "" : "沒到位 ") + (r.a == r.Direct() ? "" : "最後沒到位 ") + "; ";
     }
     Ok("換到一半改變主意：不跳、都會到位", bad.empty(), bad.substr(0, 500));
     {      // 元件天空（平常的藍天）↔ 雨
       Sim q; q.slot[P::WeatherSkyPick] = 1; q.Run(1); q.dir = 1; q.To(3); q.Finish(); const bool there = q.a == q.Direct(); q.dir = 0; q.To(0); q.Finish(); q.Run(1);
       Ok("平常的藍天（元件）→ 雨 → 藍天：不換材質、雲量不會中途倒退、都到位", there && q.swaps == 0 && q.bad.empty() && q.a == q.Direct() && q.jump < 0.004, Num("每格最大 %.4f ", q.jump) + q.jumpKey + q.bad.substr(0, 80));
+    }
+    {      // 晴天（自動換天空）↔ 多雲：一層一層換、不用灰雲幕，用天氣的過渡時間
+      Sim q; q.slot[P::WeatherSkyAuto] = 1; q.slot[P::TimeHour] = 14; q.Run(1); double low = 9; q.To(1); const double t0 = q.t; q.Step();
+      while (q.s.Moving() || q.b.Active()) { q.Step(); low = std::min(low, q.a[P::CloudRealKitACov] + q.a[P::CloudRealKitBCov] + q.a[P::CloudRealKitCAmt]); if (q.t - t0 > 1000) break; }
+      const double up = q.t - t0; const bool there = q.a == q.Direct(); q.To(0); q.Finish(); q.Run(1);
+      Ok("晴 → 多雲 → 晴：不換材質、天空不會全空、都到位", there && q.swaps == 0 && q.bad.empty() && low > 0.2 && q.a == q.Direct() && q.jump < 0.004 && up <= 2 * q.slot[P::WeatherTransitionSec], Num("去 %.0f 秒、雲量最低 %.3f、每格最大 %.4f ", up, low, q.jump) + q.jumpKey + " " + q.bad.substr(0, 80));
     }
     Ok("陰雨傍晚補曝光：正午 0、7 度補滿、-10 度以下 0", RainDuskEV(45) == 0 && RainDuskEV(7) == 1 && RainDuskEV(-10) == 0);
     Params p = GameDefaults(); p[P::WeatherTransitionSec] = 0; SkyVariation z; Params a = p; z.Tick(a, 0.016, false); ApplyWeatherType(p, 3); a = p; z.Tick(a, 0.016, false);

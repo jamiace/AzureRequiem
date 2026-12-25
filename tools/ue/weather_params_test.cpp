@@ -410,6 +410,34 @@ int main(int argc, char** argv) {
     Ok("blender 0 s = instant", !inst.Active() && inst.Applied(to) == to);
   }
 
+  // ---- 元件天空的精簡版材質：build_sky_kit.py 寫死成 0 的名單，和 KitLite 檢查的名單要一樣
+  if (argc > 1) {
+    std::ifstream f(std::string(argv[1]) + "/ue/Scripts/build_sky_kit.py", std::ios::binary);
+    std::stringstream ss; ss << f.rdbuf();
+    const std::string py = ss.str();
+    const char* mats[] = {"\"M_AzrCloudKitDeck\": (", "\"M_AzrCloudKitSea\": ("};
+    for (int v = 0; v < 2; v++) {
+      const size_t at = py.find(mats[v]);
+      std::set<std::string> off;
+      if (at != std::string::npos) {
+        const std::string l = py.substr(at + std::strlen(mats[v]), py.find(')', at) - at - std::strlen(mats[v]));
+        for (size_t i = l.find('"'); i != std::string::npos; i = l.find('"', l.find('"', i + 1) + 1)) off.insert("CloudRealKit" + l.substr(i + 1, l.find('"', i + 1) - i - 1));
+      }
+      std::string bad;
+      Params base;
+      for (int i = 0; i < kParamCount; i++) if (off.count(DescAt(i).key)) base[static_cast<P>(i)] = 0;
+      base[v == 0 ? P::CloudRealKitThin : P::CloudRealKitUTuft] = 1;      // 只剩這一種版本能用
+      if (off.empty() || KitLite(base) != v + 1) bad += "base ";
+      for (int i = 0; i < kParamCount; i++) {
+        Params q = base; const std::string key = DescAt(i).key;
+        if (key.rfind("CloudRealKit", 0) != 0 || q[static_cast<P>(i)] != 0) continue;
+        q[static_cast<P>(i)] = 0.01;
+        if ((KitLite(q) == v + 1) == (off.count(key) > 0)) bad += key + " ";
+      }
+      Ok(v == 0 ? "kit lite deck list matches build_sky_kit.py" : "kit lite sea list matches build_sky_kit.py", bad.empty(), bad);
+    }
+  }
+
   // ---- 雲層上下界
   {
     const Params p;

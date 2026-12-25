@@ -34,7 +34,13 @@
     "CloudRealKitBMix": 1,
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
-    "CloudRealKitUpDet": 0.0
+    "CloudRealKitUpDet": 0.0,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 190,
+    "CloudRealKitFar": 1,
+    "CloudTracingHighKm": 190,
+    "CloudRealKitFarMid": 1,
+    "CloudRealKitTop": 1
    },
    "vfov": 50,
    "date": [
@@ -1187,7 +1193,7 @@
     "SunDiskBrightness": 0.05,
     "CloudRealKitRim": 0.8,
     "CloudRealKitBeam": 0,
-    "CloudRealKitBLong": 1,
+    "CloudRealKitBLong": 0,
     "PostWhiteTemp": 5900,
     "CloudRealKitFarMid": 1.7,
     "CloudRealKitSunSoft": 1.0,
@@ -1201,9 +1207,7 @@
     20
    ],
    "label": "17-35_長雲日落_400呎",
-   "check": [
-    "long"
-   ]
+   "check": []
   },
   {
    "name": "dusk_1736",
@@ -1829,6 +1833,73 @@
     "OceanGrid": 0,
     "PostBloom": 0.3,
     "CloudRealKit": 1,
+    "CloudRealKitCAmt": 0,
+    "CloudRealKitUCov": 0,
+    "CloudRealKitACov": 0.66,
+    "CloudRealKitABaseM": 2300,
+    "CloudRealKitAThickM": 650,
+    "CloudRealKitAKm": 54.2,
+    "CloudRealKitADir": 295.4,
+    "CloudRealKitAOffE": 29.69,
+    "CloudRealKitAOffN": 10.86,
+    "CloudRealKitBCov": 0.44,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitBBaseM": 4200,
+    "CloudRealKitBThickM": 450,
+    "CloudRealKitBKm": 69.9,
+    "CloudRealKitBDir": 143,
+    "CloudRealKitBOffE": -4.87,
+    "CloudRealKitBOffN": 27.39,
+    "CloudRealKitARag": 0.7,
+    "CloudRealKitShade": 0.9,
+    "CloudRealKitWarm": 0.15,
+    "CloudRealSky": 0,
+    "SkyRayleighScale": 0.05,
+    "SkyOzone": 0.0005,
+    "SkyRealMie": 0.055,
+    "PostRealDuskEV": 0.2,
+    "PostExposureBias": 1.0,
+    "PostContrast": 1.1,
+    "PostSaturation": 1.6,
+    "SkyLightIntensity": 1.8,
+    "CloudTracingMaxKm": 190,
+    "PostWhiteTemp": 6000,
+    "CloudRealKitUpDet": 0,
+    "CloudRealKitRound": 1,
+    "CloudRealKitFar": 1,
+    "CloudTracingHighKm": 190,
+    "SunDiskBrightness": 0.05,
+    "SkyIslandBacklit": 0
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-58_日落_400呎",
+   "check": [
+    "soft"
+   ]
+  },
+  {
+   "name": "dusk_long",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.96,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
     "CloudRealKitACov": 0.5,
     "CloudRealKitABaseM": 3400,
     "CloudRealKitAThickM": 950,
@@ -1870,7 +1941,7 @@
     "SunDiskBrightness": 0.05,
     "CloudRealKitRim": 0.8,
     "CloudRealKitBeam": 0,
-    "CloudRealKitBLong": 1,
+    "CloudRealKitBLong": 0,
     "PostWhiteTemp": 6000,
     "CloudRealKitFarMid": 1.7,
     "CloudRealKitSunSoft": 1.0,
@@ -1882,10 +1953,8 @@
     3,
     20
    ],
-   "label": "17-58_長雲日落_400呎",
-   "check": [
-    "long"
-   ]
+   "label": "17-58_厚雲日落_400呎",
+   "check": []
   },
   {
    "name": "broken_side_f_L90",
@@ -2068,6 +2137,73 @@
     "OceanGrid": 0,
     "PostBloom": 0.3,
     "CloudRealKit": 1,
+    "CloudRealKitCAmt": 0,
+    "CloudRealKitUCov": 0,
+    "CloudRealKitACov": 0.66,
+    "CloudRealKitABaseM": 2300,
+    "CloudRealKitAThickM": 650,
+    "CloudRealKitAKm": 54.2,
+    "CloudRealKitADir": 295.4,
+    "CloudRealKitAOffE": 29.69,
+    "CloudRealKitAOffN": 10.86,
+    "CloudRealKitBCov": 0.44,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitBBaseM": 4200,
+    "CloudRealKitBThickM": 450,
+    "CloudRealKitBKm": 69.9,
+    "CloudRealKitBDir": 143,
+    "CloudRealKitBOffE": -4.87,
+    "CloudRealKitBOffN": 27.39,
+    "CloudRealKitARag": 0.7,
+    "CloudRealKitShade": 0.9,
+    "CloudRealKitWarm": 0.15,
+    "CloudRealSky": 0,
+    "SkyRayleighScale": 0.05,
+    "SkyOzone": 0.0005,
+    "SkyRealMie": 0.055,
+    "PostRealDuskEV": 0.2,
+    "PostExposureBias": 1.0,
+    "PostContrast": 1.1,
+    "PostSaturation": 1.6,
+    "SkyLightIntensity": 1.8,
+    "CloudTracingMaxKm": 190,
+    "PostWhiteTemp": 6000,
+    "CloudRealKitUpDet": 0,
+    "CloudRealKitRound": 1,
+    "CloudRealKitFar": 1,
+    "CloudTracingHighKm": 190,
+    "SunDiskBrightness": 0.05,
+    "SkyIslandBacklit": 0
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-58_日落_400呎_左轉90度",
+   "check": [
+    "soft"
+   ]
+  },
+  {
+   "name": "dusk_long_L90",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 191,
+   "pitch": 14,
+   "time": 17.96,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
     "CloudRealKitACov": 0.5,
     "CloudRealKitABaseM": 3400,
     "CloudRealKitAThickM": 950,
@@ -2109,7 +2245,7 @@
     "SunDiskBrightness": 0.05,
     "CloudRealKitRim": 0.8,
     "CloudRealKitBeam": 0,
-    "CloudRealKitBLong": 1,
+    "CloudRealKitBLong": 0,
     "PostWhiteTemp": 6000,
     "CloudRealKitFarMid": 1.7,
     "CloudRealKitSunSoft": 1.0,
@@ -2121,10 +2257,8 @@
     3,
     20
    ],
-   "label": "17-58_長雲日落_400呎_左轉90度",
-   "check": [
-    "long"
-   ]
+   "label": "17-58_厚雲日落_400呎_左轉90度",
+   "check": []
   },
   {
    "name": "broken_side_f_R90",
@@ -2307,6 +2441,73 @@
     "OceanGrid": 0,
     "PostBloom": 0.3,
     "CloudRealKit": 1,
+    "CloudRealKitCAmt": 0,
+    "CloudRealKitUCov": 0,
+    "CloudRealKitACov": 0.66,
+    "CloudRealKitABaseM": 2300,
+    "CloudRealKitAThickM": 650,
+    "CloudRealKitAKm": 54.2,
+    "CloudRealKitADir": 295.4,
+    "CloudRealKitAOffE": 29.69,
+    "CloudRealKitAOffN": 10.86,
+    "CloudRealKitBCov": 0.44,
+    "CloudRealKitBMix": 1,
+    "CloudRealKitBBaseM": 4200,
+    "CloudRealKitBThickM": 450,
+    "CloudRealKitBKm": 69.9,
+    "CloudRealKitBDir": 143,
+    "CloudRealKitBOffE": -4.87,
+    "CloudRealKitBOffN": 27.39,
+    "CloudRealKitARag": 0.7,
+    "CloudRealKitShade": 0.9,
+    "CloudRealKitWarm": 0.15,
+    "CloudRealSky": 0,
+    "SkyRayleighScale": 0.05,
+    "SkyOzone": 0.0005,
+    "SkyRealMie": 0.055,
+    "PostRealDuskEV": 0.2,
+    "PostExposureBias": 1.0,
+    "PostContrast": 1.1,
+    "PostSaturation": 1.6,
+    "SkyLightIntensity": 1.8,
+    "CloudTracingMaxKm": 190,
+    "PostWhiteTemp": 6000,
+    "CloudRealKitUpDet": 0,
+    "CloudRealKitRound": 1,
+    "CloudRealKitFar": 1,
+    "CloudTracingHighKm": 190,
+    "SunDiskBrightness": 0.05,
+    "SkyIslandBacklit": 0
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-58_日落_400呎_右轉90度",
+   "check": [
+    "soft"
+   ]
+  },
+  {
+   "name": "dusk_long_R90",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 11,
+   "pitch": 14,
+   "time": 17.96,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealKit": 1,
     "CloudRealKitACov": 0.5,
     "CloudRealKitABaseM": 3400,
     "CloudRealKitAThickM": 950,
@@ -2348,7 +2549,7 @@
     "SunDiskBrightness": 0.05,
     "CloudRealKitRim": 0.8,
     "CloudRealKitBeam": 0,
-    "CloudRealKitBLong": 1,
+    "CloudRealKitBLong": 0,
     "PostWhiteTemp": 6000,
     "CloudRealKitFarMid": 1.7,
     "CloudRealKitSunSoft": 1.0,
@@ -2360,10 +2561,8 @@
     3,
     20
    ],
-   "label": "17-58_長雲日落_400呎_右轉90度",
-   "check": [
-    "long"
-   ]
+   "label": "17-58_厚雲日落_400呎_右轉90度",
+   "check": []
   },
   {
    "name": "dusk_1758_purple",
@@ -2882,6 +3081,9 @@
     "CloudRealKitULow": 0.8,
     "CloudRealKitUVeil": 1,
     "CloudRealKitUNear": 1,
+    "CloudTracingMaxKm": 190,
+    "CloudRealKitFar": 1,
+    "CloudTracingHighKm": 190,
     "CloudRealKitCOffE": 0,
     "CloudRealKitCOffN": 0,
     "SkyIslandBacklit": 0,
