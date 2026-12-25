@@ -9,3 +9,10 @@
 
 編譯：`clang++ -O3 -march=native -ffast-math -std=c++17 -pthread bake_les.cpp -o bake_les`。
 離線看過；Unreal 未實拍。第三版：外圍壓矮、群心長高，另加透得到海的薄絮，刪掉約 340 m 以下的孤塊；26 個時刻。A 1.0、FILL .5、SHARP .9、SHELF .7、VEIL .62 都是【提案】。
+
+## 第四版：模擬的塔種進雲塔群（交件用這個）
+
+`bake_towers <雜訊資料夾> <輸出資料夾> les <towers.bin>`。雲的位置、薄層、碎雲和沒加 `les` 時相同，只把最大的雲堆（約 18%）換成模擬的塔。沒有 `les` 時結果不變。
+- 塔庫 `towers.bin`（約 3 MB，不放 GitHub）在共用資料夾 `Azure_Requiem/ue_cloud_out/評審/大氣模擬雲塔_第四版/`。ROG 重跑只要這個檔，不必重跑模擬。
+- 重做塔庫：`run_les.py` 跑 A、B、E、F 和 G、H（大塔），再 `cut_towers.py towers.bin 預覽.png <雲塊.npz…>`。
+- 選項：`lesr` 換掉多大半徑以上（420 m）、`lesh` 多高以上（560 m）、`lesk` 塔上少刻多少（.45）。都是【提案】。

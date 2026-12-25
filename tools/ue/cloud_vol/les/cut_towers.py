@@ -24,10 +24,14 @@ def cut(f):
         if v.max() < 200: continue
         q = q == v.argmax(); b = np.where(q | binary_dilation(q), b, np.minimum(b, -.5)); nzt = q.any((1, 2)); lo, hi = np.flatnonzero(nzt)[[0, -1]]; H = (hi + 1) * DZ; area = q.any(0).sum(); R = np.sqrt(area / np.pi) * DX
         foot = q[2:9].any(0).sum() / area; fill = q.sum() / (area * (hi + 1))      # 底有沒有站穩、是不是實心
-        if lo > 5 or H < 550 or not 230 < R < 1700 or foot < .4 or fill < .28 or H / R > 3.6: continue
+        R0 = np.sqrt(q.any(0).sum() / np.pi) * DX; ar = q.sum((1, 2)); m = max(int((hi + 1) * .45), 3); over = ar[m:].max() / max(ar[:m].max(), 1)      # 上半比下半寬＝像屋簷、像香菇，不收
+        if over > (1.1 if R0 < 600 else .9): continue
+        if lo > 5 or H < 550 or not 230 < R < 1300 or foot < .45 or fill < (.30 if R < 600 else .38) or H / R > 3.6: continue
         h = hi + 6; b = b[:h] if h <= len(b) else np.pad(b, ((0, h - len(b)), (0, 0), (0, 0)), constant_values=-3)
         gz, gy, gx = np.gradient(b, DZ, DX, DX); near = b / np.maximum(np.sqrt(gz ** 2 + gy ** 2 + gx ** 2), 2e-3); pad = np.pad(b > 0, ((4, 0), (0, 0), (0, 0)), mode="edge"); far = (edt(pad, (DZ, DX, DX)) - edt(~pad, (DZ, DX, DX)))[4:]
-        s_ = np.where(np.abs(far) < 60, np.clip(near, far - 40, far + 40), far); out.append((R, H, foot * fill * min(H / R, 1.6), np.clip(np.round(s_ / 4), -127, 127).astype("i1")))
+        s_ = np.where(np.abs(far) < 60, np.clip(near, far - 40, far + 40), far)
+        for k in range(len(s_) - 2, -1, -1): s_[k] = np.maximum(s_[k], s_[k + 1] - 15)      # 往外伸的部分由下面漸縮的雲撐住，不留屋簷、香菇、拱洞
+        out.append((R, H, foot * fill * min(H / R, 1.6), np.clip(np.round(s_ / 4), -127, 127).astype("i1")))
     return out
 
 
@@ -35,8 +39,8 @@ out, pv, files = sys.argv[1], sys.argv[2], sys.argv[3:]
 with ThreadPoolExecutor(2) as ex: L = [t + (f,) for f, r in zip(files, ex.map(cut, files)) for t in r]
 print("切出", len(L)); 
 # 小、中、大各留最好的，大小都有得挑
-K = []
-for a, b, n in ((230, 420, 24), (420, 650, 30), (650, 1000, 26), (1000, 1700, 14)): g = sorted((t for t in L if a <= t[0] < b), key=lambda t: -t[2])[:n]; K += g; print("%d～%d m 半徑：%d 座" % (a, b, len(g)))
+K = []; print('\n'.join('%5.0f %5.0f %.2f %s' % (t[0], t[1], t[2], t[4].split('/')[-2:]) for t in sorted(L, key=lambda t: -t[0])[:12]))
+for a, b, n in ((230, 420, 24), (420, 650, 30), (650, 1000, 26), (1000, 1300, 6)): g = sorted((t for t in L if a <= t[0] < b), key=lambda t: -t[2])[:n]; K += g; print("%d～%d m 半徑：%d 座" % (a, b, len(g)))
 with open(out, "wb") as fo:
     np.int32(len(K)).tofile(fo)
     for R, H, _, a, _ in K: np.array(a.shape[::-1], "i4").tofile(fo); np.array([R, H], "f4").tofile(fo); a.tofile(fo)
