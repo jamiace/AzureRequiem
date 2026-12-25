@@ -9,7 +9,7 @@ static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, DX = L / NX;
 static const size_t N = (size_t)NX * NX;
 static Noise Sh, De;
-static float COV = 0.24f, SHEET = 1.f, CARVE = .7f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1;
+static float COV = 0.24f, SHEET = 1.f, CARVE = .7f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, CALM = 1;
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 struct Rng { uint32_t h; float u() { h = h * 1664525u + 1013904223u; uint32_t x = h ^ (h >> 15); x *= 2246822519u; x ^= x >> 13; return (x >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * u(); } };
@@ -21,6 +21,9 @@ static float pn(float2 uv, int fx, int fy, int seed)
 }
 static float field(float2 uv) { uv += F2(pn(uv, 11, 11, 90) - .5f, pn(uv, 11, 11, 91) - .5f) * .05f; return .20f * pn(uv, 5, 8, 1) + .36f * pn(uv, 11, 19, 2) + .28f * pn(uv, 24, 41, 3) + .16f * pn(uv, 55, 85, 4); }
 static float baseZ(float2 uv) { return 1130 + 170 * (pn(uv, 6, 6, 20) - .5f) + 90 * (pn(uv, 31, 31, 21) - .5f) + 60 * (pn(uv, 90, 90, 22) - .5f); }
+
+// 平靜區（0～1，幾公里到十幾公里一片）：那裡只有平平的薄層，不長小雲塔。真的雲海是一區冒得很密、一區很平，不是到處一樣碎
+static float calm(float2 uv) { return CALM * smoothstep(.485f, .55f, field(uv)) * smoothstep(.50f, .60f, pn(uv, 10, 16, 80) * .75f + pn(uv, 27, 43, 81) * .25f); }
 
 static float SLIM = 2.1f;      // 高度超過半徑幾倍就補肩膀，0＝關
 struct Ball { float x, y, z, r, d; };
@@ -54,6 +57,7 @@ static void place()
 	{
 		float2 c = F2(g.u(), g.u()); float f = field(c), Rg = min(260 * powf(max(g.u(), 1e-5f), -1 / 1.35f), 2700), need = lerp(.44f, .54f, saturate(Rg / 1800)); float life = g.u(); if (g.u() > smoothstep(need - .08f, need + .12f, f) * (cov[(size_t)(c.y * M) * M + (size_t)(c.x * M)] ? KEEP : 1.f)) continue; groups++;
 		float el = g.r(1.f, 1.9f), an = g.r(-.5f, .5f), ca = cosf(an), sa = sinf(an), Hg = HMUL * lerp(230, 1250, powf(saturate(Rg / 2200), .75f)) * lerp(.45f, 1.15f, life), dn = life < .22f ? .45f : 1.f; int sd = (int)(g.u() * 1e6f);
+		const size_t b0 = B.size();
 		// 群裡再分幾堆：堆和堆之間留溝，每堆自己的大小、高矮差很多
 		int ns = (int)(1 + Rg * Rg * el * 3.1416f / (DEN * 1e6f));
 		for (int k = 0; k < ns; k++)
@@ -69,15 +73,18 @@ static void place()
 			int X = (int)floorf(x / L * M), Y = (int)floorf(y / L * M), w = (int)(R * 1.35f / (L / M)) + 0; for (int j = -w; j <= w; j++) for (int k = -w; k <= w; k++) if (j * j + k * k <= w * w) { uint8_t &o = cov[(size_t)((Y + j) & (M - 1)) * M + ((X + k) & (M - 1))]; if (!o) o = 1, full++; }
 			}
 		}
+		// 平靜區裡的小群、中群拿掉，大群照留。蓋完才拿，亂數照樣抽過，別的雲不會換位置
+		const float cg = calm(c); const bool gone = Rg < 1200 && Rng{(uint32_t)it * 1274126177u}.u() < (Rg < 520 ? smoothstep(.05f, .35f, cg) : cg); if (gone) B.resize(b0);
 		// 群邊緣剝落的碎雲：小、淡、大小差很多
-		int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); bool alone = field(F2(x / L, y / L)) < .48f;      // 底下沒有薄層托著＝孤零零的
+		const size_t b1 = B.size(); int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); bool alone = field(F2(x / L, y / L)) < .48f;      // 底下沒有薄層托著＝孤零零的
 			for (int j = 0; j < k; j++) { Ball b = {x + g.r(-1.6f, 1.6f) * r, y + g.r(-1, 1) * r, zb + g.r(.2f, 1.3f) * r, r * g.r(.6f, 1), g.r(.15f, .5f)}; if (!alone) B.push_back(b); } if (alone) shred(Rng{(uint32_t)it * 2654435761u + (uint32_t)i}, x, y, zb, r); }
+		if (gone) B.resize(b1);      // 主人不在了，剝落的碎雲也不留，不然像雪地上散著小球
 	}
 	fprintf(stderr, "群 %d 塔 %d 泡 %zu\n", groups, towers, B.size());
 }
 int main(int c, char **v)
 {
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"calm", &CALM}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -93,8 +100,9 @@ int main(int c, char **v)
 	par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
 		float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float f = field(uv), zb = baseZ(uv); float2 wuv = uv + F2(pn(uv, 40, 40, 60) - .5f, pn(uv, 40, 40, 61) - .5f) * .012f;
 		// 薄層：疏密圖中等以上的地方才有。底平、頂上一團團鼓起；離中心越遠越薄，先裂成一朵朵再散掉，邊緣不會是一刀切
-		float4 c1 = Sh.at(F3(wuv.x * 26, wuv.y * 34, .37f)), c2 = Sh.at(F3(uv.x * 90 + .1f * c1.y, uv.y * 110 + .1f * c1.z, .71f)); float core = 1000 * (f - .475f);
-		float th = SHEET * (core + 200 * (pn(wuv, 48, 100, 40) - .5f) + 420 * (c1.y - .54f) + 260 * (c2.y - .53f) + 110 * (c2.z - .53f)); th = 300 * (1 - expf(-max(th, 0) / 260)) - (th < 0 ? -th : 0);
+		float4 c1 = Sh.at(F3(wuv.x * 26, wuv.y * 34, .37f)), c2 = Sh.at(F3(uv.x * 90 + .1f * c1.y, uv.y * 110 + .1f * c1.z, .71f)); float cm = calm(uv), core = 1000 * (f - .475f), fine = 1 - .6f * cm;      // 平靜區只留公里級的起伏和裂口，細碎的收掉，才像一片片薄雲
+		{ float du = (uv.x - .0463f) * L, dv = (uv.y - .6021f) * L; core -= 700 * (1 - smoothstep(300, 750, sqrtf(du * du + dv * dv))); }      // 這一小塊薄層孤零零的，從低空看是倒三角，拿掉
+		float th = SHEET * (core + 200 * (pn(wuv, 48, 100, 40) - .5f) + (1 - .7f * cm) * 420 * (c1.y - .54f) + 260 * cm * (pn(wuv, 36, 110, 83) - .5f) + fine * (260 * (c2.y - .53f) + 110 * (c2.z - .53f))); th = 300 * (1 - expf(-max(th, 0) / 260)) - (th < 0 ? -th : 0);
 		float zs = zb + 20 + 80 * (pn(uv, 25, 25, 43) - .5f), dsh = SD * lerp(.02f, .16f, saturate(pn(wuv, 45, 90, 44) * 1.2f - .4f + th / 400));
 		for (int z = 0; z < NZ; z++)
 		{
