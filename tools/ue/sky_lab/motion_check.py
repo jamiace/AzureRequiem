@@ -3,7 +3,7 @@
 離線的起點花紋是 8 格一輪的交錯雜訊，和引擎用的不一定一樣；「混合後」假設每格新的佔 1/8、不搬移，只能比大小，不是 Unreal 的實際畫面。
 只算海平線附近一小塊，一個像素和 1440p 的一個像素一樣大。
 用法：python3 motion_check.py <清單.json> <名稱> <步數> <滿步數距離 km> <空白跳幾步> [格數] [爬升 m/格] [yaw] [pitch] [param=值 …]
-低空的步數（AzrWeatherDirector.cpp）：沒開遠雲 1007 步、4 km、2 步；遠雲（追蹤 190 km）2700 步、120 km、連片雲 6 步，小積雲 3 步；沒有高空雲時雲層頂也收低，要比的話改 frame 的 layer。準備同 kit_render.py。"""
+低空的步數（AzrWeatherDirector.cpp）：沒開遠雲 1007 步、4 km、2 步；遠雲（追蹤 190 km）2700 步、63 km、連片雲 6 步，小積雲 3 步；沒有高空雲時雲層頂也收低，要比的話改 frame 的 layer。準備同 kit_render.py。"""
 import sys, os, json, copy, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_render as KR

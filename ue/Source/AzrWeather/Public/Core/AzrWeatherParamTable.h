@@ -257,6 +257,7 @@
   X(CloudRealKitLid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "兩層雲中間：下層雲頂被上層擋光轉灰", "0～1", "【提案】0＝原樣；照片 95 用 1") \
   X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
   X(CloudRealKitFar, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "遠處的雲一路壓到海平線：越遠越密、越平順、越淡", "0～1", "【提案】0＝原樣；要和 KitRound 1、CloudTracingMaxKm 190 一起用") \
+  X(CloudRealKitFarMid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "約 9 km 以外空著的地方補扁雲，近處不動", "0～1", "【提案】0＝原樣；要和 KitFar 一起開；白天 05 用 1") \
   X(CloudRealKitULow, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處的明暗：小雲塊頂上白、淺溝藍灰", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUNear, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海的雲堆近看：側面鼓進鼓出、暗面透光", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUVeil, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處變薄：半透明藍灰、透出海，雲頂才白", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用，和 ULow 可同時開") \

@@ -73,3 +73,8 @@
 導演：「不會剛好太陽那個高度完全沒有雲」「半邊雲，更假」。原因是 `CloudRealKitBand`：帶子外面一律沒雲，邊界整齊、海平線空一圈。
 改用 `noband_shots.json`（Band 0、自然疏密、遠雲開）：overcast_gaps 取代 deck_strip、broken_side 取代 side_left、broken_right 取代 side_right，前兩個附左右 90 度。
 side_left、side_right、deck_strip、band_pink、band_fire 不要再拍。Band 大於 0 又開 KitFar 時，帶子外面現在也會留零星雲，但邊仍偏整齊。離線看過，Unreal 未實拍。
+
+## 白天左半邊遠雲、逆光去洞（far3_shots.json，未在 Unreal 實拍）
+- `CloudRealKitFarMid`（預設 0，和 Far 一起開）：約 9 km 以外分布圖空著的地方，拿同一張圖另一塊補扁雲；只加不減，9 km 內完全不動。
+- `bk_f09_b`：09 逆光換位置、關掉 B 層，雲中間不再有洞。`backlit_layers`：改用第一張分布圖、雲底 2,200 m，一層層扁雲，取代像破布的 `backlit`。
+- `azr.KitFarDist` 120 → 63：抬頭看近雲的步長回到沒開遠雲時的細度（近處雲邊顆粒，r34 實拍）。
