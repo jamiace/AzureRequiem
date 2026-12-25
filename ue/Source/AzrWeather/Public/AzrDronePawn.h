@@ -40,6 +40,8 @@ public:
 	/** HUD 顯示的短訊息（截圖路徑等）與到期時間 */
 	FString StatusText;
 	double StatusUntil = 0;
+	/** 鏡頭左右傾斜（度，往右為正）；只有自動錄飛行用 */
+	double RollDeg = 0;
 
 	/** F9 截圖的資料夾（DefaultGame.ini [/Script/AzrWeather.AzrDronePawn] ScreenshotDir=；命令列 -AzrShotDir= 優先） */
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")

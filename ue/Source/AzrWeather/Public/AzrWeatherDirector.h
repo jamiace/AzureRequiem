@@ -80,6 +80,8 @@ public:
 	// ---- 時鐘
 	/** 雲的演變時鐘與風的位移：自動截圖時固定（bFreeze＝true），回到 false 才繼續走 */
 	void SetCloudClock(double TimeSec, bool bFreeze);
+	/** 風把雲吹走的累積距離（m；X＝北、Y＝東），錄飛行時記進 csv 給逐格檢查用 */
+	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);
 	bool IsTransitioning() const { return Blender.Active(); }

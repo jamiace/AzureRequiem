@@ -136,7 +136,7 @@ void AAzrDronePawn::SyncTransform()
 {
 	SetActorLocation(FVector(Drone.x * 100.0, Drone.y * 100.0, Drone.z * 100.0));
 	// UE：Yaw 0＝+X（北）、90＝+Y（東）＝羅盤方位；Pitch 往上為正
-	Camera->SetWorldRotation(FRotator(FMath::RadiansToDegrees(Drone.pitch), FMath::RadiansToDegrees(Drone.heading), 0.0));
+	Camera->SetWorldRotation(FRotator(FMath::RadiansToDegrees(Drone.pitch), FMath::RadiansToDegrees(Drone.heading), RollDeg));
 	FVector2D Size(16.0, 9.0);
 	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Size);
 	const double Aspect = Size.Y > 0 ? Size.X / Size.Y : 16.0 / 9.0;

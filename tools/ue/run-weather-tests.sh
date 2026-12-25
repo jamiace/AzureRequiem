@@ -14,8 +14,9 @@ g++ $FLAGS -I"$INC" "$ROOT/tools/ue/weather_params_test.cpp" "$SRC/AzrWeatherPar
   "$SRC/AzrShotList.cpp" "$SRC/AzrSunMoon.cpp" "$SRC/AzrDroneCore.cpp" "$SRC/AzrWebSky.cpp" -o "$OUT/weather_params_test"
 g++ $FLAGS -I"$INC" "$ROOT/tools/ue/sky_variation_test.cpp" "$SRC/AzrWeatherParams.cpp" "$SRC/AzrJsonLite.cpp" "$SRC/AzrSunMoon.cpp" -o "$OUT/sky_variation_test"
 g++ $FLAGS -I"$INC" "$ROOT/tools/ue/dusk_keys_test.cpp" "$SRC/AzrDuskKeys.cpp" "$SRC/AzrWeatherParams.cpp" "$SRC/AzrJsonLite.cpp" "$SRC/AzrSunMoon.cpp" -o "$OUT/dusk_keys_test"
+g++ $FLAGS -I"$INC" -I"$ROOT/ue/Source/AzrWeather" "$ROOT/tools/ue/mobile/mobile_core_test.cpp" "$ROOT/ue/Source/AzrWeather/Mobile/AzrMobileCore.cpp" "$SRC/AzrJsonLite.cpp" "$SRC/AzrSunMoon.cpp" -o "$OUT/mobile_core_test"
 rc=0
-for t in weather_sunmoon_test weather_drone_test weather_params_test sky_variation_test dusk_keys_test; do
+for t in weather_sunmoon_test weather_drone_test weather_params_test sky_variation_test dusk_keys_test mobile_core_test; do
   if "$OUT/$t" "$ROOT" > "$OUT/$t.log" 2>&1; then echo "$t: $(tail -1 "$OUT/$t.log")"
   else echo "$t 失敗：" ; grep FAIL "$OUT/$t.log" || tail -5 "$OUT/$t.log"; rc=1; fi
 done
