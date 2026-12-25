@@ -289,3 +289,10 @@ r25～r28 高空往下看死白，全是第五、六版雲海；小樣卻算得�
 
 ## r24 修正（2026-12-25）
 海平線亮線的原因與 `CloudRealKitRound`、逆光的島 `SkyIslandBacklit`、各清單改了什麼：見 `HANDOVER_r24.md`。未在 Unreal 編譯、實拍。
+
+## 陰、雨、雷雨的天空（2026-12-25，數值【提案】，未在 Unreal 實拍、計時）
+
+- 數值在 `ue/Source/AzrWeather/Public/Core/AzrSkyTable.h` 的 `WeatherSky()`；換到這三種天氣就會用，不必開 `WeatherSkyAuto`。拍照單 `shots_weather.json` 只寫 `preset`。
+- `CloudRealKitFull` 1＝連片雲沒有破洞（從下面、從高空看都是）；`CloudRealKitRain`＝遠方雨幕。都預設 0。
+- 晴轉雨（`WeatherTransitionSec` 120 秒）：前 30 秒舊雲淡掉，接著元件雲長滿，雲量過半才開始下雨。拍圖或轉換時間 0 直接到位。
+- 要看舊的雨天雲：拍照單寫 `CloudRealKit` 0。

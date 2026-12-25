@@ -133,8 +133,8 @@ int main(int argc, char** argv) {
     Ok("再關掉：逐位元回到原本的天空", a == p && !s.Active());
     bool ok = true;
     p[P::WeatherSkyAuto] = 1;
-    for (int t = 1; t < 6; t++) { Params q = p; ApplyWeatherType(q, t); a = q; s.Tick(a, 0.016, false); ok = ok && a == q; }
-    Ok("其他五種天氣：不作用", ok);
+    for (int t : {1, 5}) { Params q = p; ApplyWeatherType(q, t); a = q; s.Tick(a, 0.016, false); ok = ok && a == q; }
+    Ok("多雲、霧：不作用", ok);
     Params q = p; ApplyLook(q, 0); a = q; s.Tick(a, 0.016, false);
     Ok("網頁雲外觀：不作用", a == q);
     q = p; q[P::WeatherSkyPick] = 999; a = q; s.Tick(a, 0.016, false);
@@ -256,6 +256,71 @@ int main(int argc, char** argv) {
     }
     SkyVariation u; Params r = Start(17.75, 60); r[P::WeatherSkyBlendMin] = 6;
     Ok("過渡時間：1 倍 360 秒、60 倍 120 秒、停住 120 秒", [&] { bool ok = SkyVariation::BlendRealSec(r) == 120; r[P::TimeRate] = 1; ok = ok && SkyVariation::BlendRealSec(r) == 360; r[P::TimeRate] = 0; return ok && SkyVariation::BlendRealSec(r) == 120; }());
+  }
+  // ---- 陰、雨、雷雨
+  {
+    const char* names[] = {"", "", "陰", "雨", "雷雨"};
+    for (int t = 2; t <= 4; t++) {
+      const SkyEntry& e = *WeatherSky(t);
+      std::set<int> once; std::string bad;
+      for (const auto& o : e.ov) if (Desc(o.first).kind != EKind::Float && Desc(o.first).kind != EKind::Angle) bad += Desc(o.first).key; else if (!once.insert(static_cast<int>(o.first)).second || ClampParam(o.first, o.second) != o.second) bad += std::string(Desc(o.first).key) + " ";
+      Params p = GameDefaults(); ApplyWeatherType(p, t); Params a = p; SkyVariation s; s.Tick(a, 0.016, true);
+      bool ok = a[P::CloudRealKit] == 1 && a[P::CloudRealKitFull] == 1 && a[P::WeatherRain] == p[P::WeatherRain] && a[P::SunRealShaftBloom] == 0 && a[P::SunCloudShadowOnAtmosphere] == 0;
+      for (const auto& o : e.ov) ok = ok && a[o.first] == o.second;
+      Ok((std::string(names[t]) + "：不用打開天空表就有整片灰雲、沒有光柱，數值和表相同").c_str(), ok && bad.empty(), bad);
+      Params b = p; SkyVariation z; z.Tick(b, 0.016, false);
+      Ok((std::string(names[t]) + "：一開場就是這種天氣時直接到位").c_str(), b == a);
+    }
+    // 照遊戲的方式換天氣：Blender 換原本的參數，SkyVariation 蓋天空
+    struct Sim {
+      SkyVariation s; WeatherBlender b; Params slot = GameDefaults(), base, a, prev; double t = 0; bool first = true;
+      std::string bad; double minAll = 9, jump = 0; std::string jumpKey; int swaps = 0;
+      void To(int type) { ApplyWeatherType(slot, type); b.Begin(s.Active() ? base : a, slot[P::WeatherTransitionSec]); }
+      void Step() {
+        const double dt = 1.0 / 60; b.Tick(dt); a = base = b.Applied(slot); s.Tick(a, dt, false); t += dt;
+        const double cover = a[P::CloudRealKitACov] + a[P::CloudRealKitBCov] + a[P::CloudRealKitCAmt] + a[P::CloudRealKitRain];
+        if (!first) {
+          if ((a[P::CloudRealKit] > 0.5) != (prev[P::CloudRealKit] > 0.5)) {
+            swaps++;
+            const Params& kit = a[P::CloudRealKit] > 0.5 ? a : prev; const Params& old = a[P::CloudRealKit] > 0.5 ? prev : a;
+            if (kit[P::CloudRealKitACov] + kit[P::CloudRealKitBCov] + kit[P::CloudRealKitRain] > 0.02 || old[P::CloudRealDens] > 0.0012 || old[P::CloudRealSkyMid] > 0.001) bad += "換材質時還有雲 ";
+          }
+          for (P p : {P::PostExposureBias, P::PostSaturation, P::PostContrast, P::SkyRayleighScale, P::SkyRealMie, P::SunCloudLight, P::WeatherRain}) {
+            const double j = std::fabs(a[p] - prev[p]) / (Desc(p).maxV - Desc(p).minV); if (j > jump) { jump = j; jumpKey = Desc(p).key; }
+          }
+          if (a[P::WeatherRain] > 0.01 && a[P::CloudRealKit] > 0.5 && a[P::CloudRealKitACov] < 0.5) bad += "雲還沒長滿就下雨 ";
+          if (a[P::WeatherRain] > 0.01 && a[P::CloudRealKit] < 0.5 && s.Active()) bad += "沒有雲卻下雨 ";
+        }
+        if (a[P::CloudRealKit] > 0.5) minAll = std::min(minAll, cover);
+        prev = a; first = false;
+      }
+      void Run(double sec) { for (int i = 0; i < static_cast<int>(sec * 60); i++) Step(); }
+      double Finish() { const double t0 = t; Step(); while ((s.Moving() || b.Active()) && t - t0 < 2000) Step(); return t - t0; }
+      Params Direct() const { SkyVariation z; Params q = slot; z.Tick(q, 0.016, true); return q; }
+    };
+    for (int t = 2; t <= 4; t++) {
+      Sim m; m.Run(1); m.To(t); const double up = m.Finish(); const bool arrived = m.a == m.Direct();
+      const int once = m.swaps; m.To(0); const double down = m.Finish(); m.Run(1);
+      Ok((std::string("晴 → ") + names[t] + " → 晴：會走完、結果和直接切換相同、換材質時沒有雲、沒有跳動").c_str(),
+         arrived && once == 1 && m.swaps == 2 && m.a == m.slot && m.bad.empty() && m.jump < 0.004 && up < 300 && down < 300,
+         Num("去 %.0f 秒、回 %.0f 秒、每格最大 %.4f ", up, down, m.jump) + m.jumpKey + " " + m.bad.substr(0, 80));
+    }
+    Sim m; m.To(2); m.first = true; m.s.Restart(); m.b.Cancel(); m.Run(1); m.minAll = 9;
+    m.To(3); m.Finish(); m.To(4); m.Finish(); m.To(2); m.Finish();
+    Ok("陰 → 雨 → 雷雨 → 陰：雲一直蓋滿，不會先散開", m.swaps == 0 && m.minAll >= 1 - 1e-9 && m.a == m.Direct() && m.jump < 0.004, Num("雲量最低 %.3f、每格最大 %.4f ", m.minAll, m.jump) + m.jumpKey);
+    // 中途反悔：每個時間點都試
+    std::string bad;
+    for (double cut : {5.0, 20.0, 40.0, 70.0, 110.0}) for (double cut2 : {8.0, 35.0, 80.0}) {
+      Sim r; r.Run(1); r.To(3); r.Run(cut); r.To(0); r.Run(cut2); r.To(4); r.Finish();
+      const bool there = r.a == r.Direct();
+      r.To(0); r.Run(cut2); r.To(1); r.Finish(); r.Run(1);
+      if (!there || !(r.a == r.slot) || !r.bad.empty() || r.jump > 0.004) bad += Num("%.0f/%.0f 每格 %.4f ", cut, cut2, r.jump) + r.jumpKey + r.bad.substr(0, 60) + (there ? "" : "沒到位 ") + (r.a == r.slot ? "" : "沒回原樣 ") + "; ";
+    }
+    Ok("換到一半改變主意：不跳、都會到位", bad.empty(), bad.substr(0, 500));
+    Params p = GameDefaults(); p[P::WeatherTransitionSec] = 0; SkyVariation z; Params a = p; z.Tick(a, 0.016, false); ApplyWeatherType(p, 3); a = p; z.Tick(a, 0.016, false);
+    Ok("轉換時間 0：直接到位", a[P::CloudRealKitACov] == 1 && !z.Moving());
+    if (argc > 2 && !std::strcmp(argv[2], "--json")) for (int t = 0; t <= 4; t++) { Params q = GameDefaults(); ApplyWeatherType(q, t); SkyVariation y; y.Tick(q, 0.016, true); if (FILE* f = std::fopen((std::string(argv[3]) + "/w" + char('0' + t) + ".json").c_str(), "w")) { std::fputs(ToJson(q, names[t]).c_str(), f); std::fclose(f); } }
+    if (argc > 2 && !std::strcmp(argv[2], "--json")) { Sim q; q.Run(1); q.To(3); for (int i = 0; i <= 9; i++) { if (FILE* f = std::fopen((std::string(argv[3]) + "/t" + char('0' + i) + ".json").c_str(), "w")) { std::fputs(ToJson(q.a, "t").c_str(), f); std::fclose(f); } q.Run(20); } }
   }
   {
     // 日落前 21 分鐘（太陽約 4 度）黃昏的天空要已經換好
