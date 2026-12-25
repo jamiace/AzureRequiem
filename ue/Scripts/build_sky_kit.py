@@ -106,6 +106,7 @@ def sun_vis(mpc, art, kit, kitb, high, gnd, shape, detail):
     g.prop(mix, U.MaterialProperty.MP_OPACITY)
     for err in (bw.MEL.recompile_material(mat) or []):
         bw.fail("材質編譯錯誤 M_AzrSunVis: %s" % err)
+    bw.EAL.save_loaded_asset(mat)      # 以前漏了：檔案停在舊的參數，著色器讀到沒給值的 K.Rain，編不過就退回引擎預設材質
 
 
 def far_pano_material(mpc, art, kit, kitb, high, gnd, shape, detail):

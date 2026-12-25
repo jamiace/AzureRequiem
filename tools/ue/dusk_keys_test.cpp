@@ -9,6 +9,7 @@
 #include <string>
 
 #include "Core/AzrDuskKeys.h"
+#include "Core/AzrSkyVariation.h"
 #include "Core/AzrJsonLite.h"
 
 using namespace azrw;
@@ -65,7 +66,7 @@ int main(int argc, char** argv) {
   for (double el = k.StartEl(); el <= 80; el += 0.25) { Params p = base; k.Apply(p, el); same = same && p == base; }
   Ok("打開：開始角以上逐位元不變（平常白天 05）", same);
   same = true;
-  for (int w = 2; w < 6; w++) { Params q = base; ApplyWeatherType(q, w); q[P::CloudRealKit] = 1; Params p = q; k.Apply(p, -3); same = same && p == q; }
+  for (int w = 2; w < 6; w++) { Params q = base; ApplyWeatherType(q, w); q.Set(P::WeatherSkyAuto, 1); SkyVariation v; v.Tick(q, 0, true); same = same && v.DuskKeyWeight() == 0 && v.NightLookWeight() == 1; }      // 由天氣的天空決定不套（導演程式照這個比例混）
   { Params q = base; q[P::CloudRealKit] = 0; Params p = q; k.Apply(p, -3); same = same && p == q; }
   { Params q = base; q[P::CloudLook] = 0; Params p = q; k.Apply(p, -3); same = same && p == q; }
   Ok("打開：陰、雨、雷雨、霧、沒有元件天空、網頁外觀都不變", same);
@@ -77,10 +78,25 @@ int main(int argc, char** argv) {
     Params p = grey; GreyDusk(p, -0.5);
     Ok("灰天的日落：沒蓋滿、太陽 10 度以上不變；貼海時雲不受日光；連續", keep && p[P::SunCloudLight] == 0 && worst < 0.06);
   }
+  {      // 霧天：濃水氣隨太陽高度連續收淡；其他灰天（水氣 0.03）不變
+    Params mist = base; mist[P::CloudRealKit] = 1; mist[P::CloudRealKitFull] = 1; mist[P::SkyRealMie] = 0.3; mist[P::SkyRealAerial] = 3; Params o = mist; o[P::SkyRealMie] = 0.03;
+    double worst = 0; bool keepGrey = true; Params q = mist; GreyDusk(q, -20);
+    for (double el = -19.98; el < 30; el += 0.02) { Params p = mist; GreyDusk(p, el); worst = std::max({worst, std::fabs(p[P::SkyRealMie] - q[P::SkyRealMie]) / 0.3, std::fabs(p[P::SkyRealAerial] - q[P::SkyRealAerial]) / 5, std::fabs(p[P::PostExposureBias] - q[P::PostExposureBias])}); q = p; Params g = o; GreyDusk(g, el); keepGrey = keepGrey && g[P::SkyRealMie] == o[P::SkyRealMie] && g[P::SkyRealAerial] == o[P::SkyRealAerial]; }
+    Params p = mist; GreyDusk(p, 30);
+    Ok("霧天水氣：白天濃、傍晚收淡，太陽每動 0.02 度變化不到 1.5%；陰雨不變", worst < 0.015 && keepGrey && p[P::SkyRealMie] == 0.3 && p[P::SkyRealAerial] == 3, json::NumberToString(worst));
+  }
+  {      // CloudTopLight：爬升穿出雲頂
+    Params day = base; day[P::CloudRealKit] = 1; day[P::CloudRealKitACov] = 0.6; day[P::CloudRealKitABaseM] = 1300; Params grey = day; grey[P::CloudRealKitFull] = 1;
+    bool keep = true; double worst = 0;
+    for (double el : {-3.0, 0.7, 5.0, 25.0, 60.0}) { Params p = day; CloudTopLight(p, el, 400); p[P::CloudRealKitTop] = day[P::CloudRealKitTop]; keep = keep && p == day; p = grey; CloudTopLight(p, el, 8000); keep = keep && p == grey; p = day; CloudTopLight(p, el, 8000, 0); keep = keep && p == day; }
+    for (double el : {60.0, -40.0}) { Params q = day; CloudTopLight(q, el, 0); for (double ft = 20; ft <= 30000; ft += 20) { Params p = day; CloudTopLight(p, el, ft); worst = std::max({worst, std::fabs(p[P::CloudRealKitTop] - q[P::CloudRealKitTop]), std::fabs(p[P::MoonWebCloud] - q[P::MoonWebCloud]) / day[P::MoonWebCloud]}); q = p; } }
+    Params p = day; CloudTopLight(p, 60, 8000);
+    Ok("雲頂收光：400 ft、灰天、自己帶光色的天空都不變；每爬 20 ft 變化不到 1.5%", keep && worst < 0.015 && p[P::CloudRealKitTop] == 1 && p[P::SunCloudLight] == day[P::SunCloudLight], json::NumberToString(worst));
+  }
   {      // NightLook：夜晚看得見海和島
     Params clear = base, grey = base; clear[P::CloudRealKit] = grey[P::CloudRealKit] = 1; grey[P::CloudRealKitFull] = 1; bool keep = true; double worst = 0;
-    for (double el = -5; el <= 60; el += 0.25) { Params p = clear; NightLook(p, el); keep = keep && p == clear; if (el >= -2) { p = grey; NightLook(p, el); keep = keep && p == grey; } }
-    { Params p = clear; NightLook(p, -30, 0); keep = keep && p == clear; p = base; p[P::CloudRealKit] = 0; const Params q = p; NightLook(p, -30); keep = keep && p == q; }
+    for (double el = -5; el <= 60; el += 0.25) { Params p = clear; NightLook(p, el); p[P::OceanSea22Night] = 0; keep = keep && p == clear; if (el >= -2) { p = grey; NightLook(p, el); keep = keep && p == grey; } }
+    { Params p = clear; NightLook(p, -30, 0); keep = keep && p == clear; NightLook(p, -2); keep = keep && p == clear; p = base; p[P::CloudRealKit] = 0; const Params q = p; NightLook(p, -30); keep = keep && p == q; }
     for (const Params& from : {clear, grey}) { double pc = 0, pe = 0; for (double el = -20; el <= 5; el += 0.05) { Params p = from; NightLook(p, el); if (el > -20) worst = std::max({worst, std::fabs(p[P::PostContrast] - pc), std::fabs(p[P::PostExposureBias] - pe)}); pc = p[P::PostContrast]; pe = p[P::PostExposureBias]; } }
     Params p = clear, g = grey; NightLook(p, -30); NightLook(g, -30);
     Ok("夜晚：太陽 -5 度以上（灰天 -2 度）、自己帶光色的天空、沒有元件天空都不變；六種天氣都開夜海；灰天月光弱；連續",
