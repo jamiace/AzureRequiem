@@ -9,11 +9,11 @@ import sys
 import numpy as np
 
 FT, HZ = 0.3048, 60
-# 每段：秒、俯仰（度）、轉彎速率（度/秒）、[選填] look＝(北 m, 東 m, 高 m)。start＝(北 ft, 東 ft, 高 ft, 方位)；ms＝速度；hour＝[(秒, 時刻), …]
+# 每段：秒、俯仰（度）、轉彎速率（度/秒）、[選填] "look"＝這段鏡頭看著路線的 look 點（北 m, 東 m, 高 m）、"orbit"＝整條盤旋看圓心。start＝(北 ft, 東 ft, 高 ft, 方位)；ms＝速度；hour＝[(秒, 時刻), …]
 ROUTES = {
-    # 第一個要過的：海面爬到 10,000 ft，轉一圈，俯衝，再鑽進雲裡出來
-    "climb": dict(start=(-98425, 32808, 400, 335), ms=230, hour=[(0, 16.2)],
-                  legs=[(6, 3, 0), (52, 15.6, 0), (6, 0, 0), (40, -4, 9), (24, -24, 0), (8, 0, 0), (26, 9, 3), (14, 0, 0)]),
+    # 第一個要過的：海面爬到約 29,000 ft，途中穿過一朵雲，鏡頭一路看著同一群雲（飛高雲會不會換掉）；最高點看雲海，再從雲縫俯衝回海面。照第十三份雲（5bb390a）挑的
+    "climb": dict(start=(-98425, 32808, 400, 392), ms=290, hour=[(0, 16.2)], look=(-30932, 19542, 1500),
+                  legs=[(6, 3, 0, "look"), (16.9, 22.4, 1.9, "look"), (60.8, 22.4, 1.7, "look"), (9, 0, 1.7, "look"), (8.9, 0, 1.7), (24, -36.2, 0.4), (20, -36.2, 1.8), (8, -12, 1.8), (12, -9, 1.8), (10.3, 2, 1.8)]),
     # 繞著同一塊雲盤旋爬升，鏡頭一直看著它
     "watch": dict(start=(-98425, 32808, 400, 335), ms=230, hour=[(0, 16.2)],
                   legs=[(90, 8.2, 3.0, "orbit")]),
@@ -26,7 +26,7 @@ ROUTES = {
     # 正午：從雲頂上方往下降，貼著雲頂飛進雲塔之間；曬得到太陽的雲頂要是白的。同樣照第十三份雲挑的
     "noon": dict(start=(-98425, 32808, 9500, 335), ms=200, hour=[(0, 12.0)],
                  legs=[(5, -3, 0), (10, -10, 3), (10, -10, 6), (5, -6, 3), (5, -6, 6), (10, 0, 6), (5, 0, 3), (5, 3, 3), (5, 3, 0), (10, 3, -3)]),
-    # 只飛 climb 的前 70 秒：海面到 10,000 ft
+    # 短的試飛：海面爬到約 11,000 ft，鏡頭看機頭前方
     "climb_only": dict(start=(-98425, 32808, 400, 335), ms=230, hour=[(0, 16.2)], legs=[(6, 3, 0), (52, 15.6, 0), (12, -3, 0)]),
 }
 
@@ -44,9 +44,13 @@ def build(r):
     n0, e0, z0, y0 = r["start"]; yaw = y0 + np.cumsum(rate) / HZ; p, y = np.radians(pitch), np.radians(yaw); ds = r["ms"] / HZ
     P = np.stack([n0 * FT + np.cumsum(np.cos(p) * np.cos(y)) * ds, e0 * FT + np.cumsum(np.cos(p) * np.sin(y)) * ds, z0 * FT + np.cumsum(np.sin(p)) * ds], 1)
     roll = np.degrees(np.arctan(np.radians(rate) * r["ms"] / 9.81)) * .55      # 真機 9 度/秒要壓 75 度；鏡頭只傾一半多，看得舒服【提案】
-    if len(r["legs"][0]) > 3:      # 盤旋：中心在轉彎半徑的圓心，鏡頭看著雲層中間
+    if r["legs"][0][3:4] == ("orbit",):      # 盤旋：中心在轉彎半徑的圓心，鏡頭看著雲層中間
         w = np.radians(r["legs"][0][2]); R = r["ms"] * np.cos(p.mean()) / w; c = np.array([P[0, 0] - np.sin(y[0]) * R, P[0, 1] + np.cos(y[0]) * R, 1500.])
         d = c - P; yaw = np.degrees(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))); pitch = np.degrees(np.arctan2(d[:, 2], np.hypot(d[:, 0], d[:, 1]))); roll = roll * 0
+    elif "look" in r:      # 有標 look 的段鏡頭看著同一群雲，其他段看機頭前方，中間約 10 秒慢慢轉過去
+        w = smooth(np.concatenate([np.full(int(l[0] * HZ), float(l[3:4] == ("look",))) for l in r["legs"]]), 6.0); d = np.array(r["look"], float) - P
+        a = np.degrees(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))); a += 360 * np.round((yaw[0] - a[0]) / 360)
+        yaw = yaw + (a - yaw) * w; pitch = pitch + (np.degrees(np.arctan2(d[:, 2], np.hypot(d[:, 0], d[:, 1]))) - pitch) * w; roll = roll * (1 - w)
     h = r["hour"]; hour = np.interp(t, [a for a, _ in h], [b for _, b in h])
     if P[:, 2].min() < 60: raise SystemExit("路線低於 200 ft，會撞海：最低 %.0f m" % P[:, 2].min())
     return np.column_stack([t, P, yaw, pitch, roll, hour])
