@@ -136,8 +136,10 @@ float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 static const float3 AZR_GROUP_FRONT = float3(9500.0, 15900.0, 9000.0);      // 塔群右下、疊在塔前面的亮白小雲（r33 兩個機位交會算出的位置）【提案】
 static const float3 AZR_GROUP_CLEAR = float3(20000.0, -3500.0, 21000.0);      // 塔群專用的空曠區：東、北、半徑（m），蓋住 group_shots.json 兩個機位【提案】
 #define AZR_BAKE_V 1
-static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)}, AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
-static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)}, AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
+static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)};
+static const float4 AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
+static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)};
+static const float4 AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
 #define AZR_SPD_THIN 1.0      // 白天高空薄雲只算三分之一厚、濃三倍（看起來一樣、省時間）。0＝關 //spd
 #define AZR_FLAT_BOX 1.0      // 遠處扁雲一步取 6 點平均，不會八格跳一下。0＝關 //flat
 float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out float H)

@@ -92,6 +92,11 @@ bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
       if (sp.fixedExposure < 0) { err = where + "exposure 要是 \"fixed\" 或 \"auto\""; return false; }
     }
     if (!ReadNumbers(s.Find("params"), sp.params) || !ReadNumbers(s.Find("cvars"), sp.cvars)) { err = where + "params／cvars 要是 {名稱: 數字}"; return false; }
+    // 近雲細節：清單沒寫就開，免得漏開拍成糊的。要維持原樣的（r18_shots.json 三張基準）明寫 0【提案】
+    //   照遊戲預設拍的（WeatherSkyAuto／WeatherSkyPick）不補：要看到玩家看到的樣子
+    bool hasUpDet = false;
+    for (const auto& kv : sp.params) hasUpDet = hasUpDet || kv.first == "CloudRealKitUpDet" || ((kv.first == "WeatherSkyAuto" || kv.first == "WeatherSkyPick") && kv.second > 0);
+    if (!hasUpDet) sp.params.emplace_back("CloudRealKitUpDet", 1.0);
     if (!ReadNumbers(s.Find("art"), sp.art) || !ReadNumbers(s.Find("props"), sp.props)) { err = where + "art／props 要是 {名稱: 數字}"; return false; }
     if (!ReadNumbers(s.Find("hv"), sp.hv)) { err = where + "hv 要是 {名稱: 數字}"; return false; }
     if (const json::Value* v = s.Find("hv_material")) { if (v->IsString()) sp.hvMaterial = v->str; }

@@ -523,8 +523,14 @@ int main(int argc, char** argv) {
       ShotList e; std::string er;
       bool okE = ParseShotList(R"([{"pos_ft":[0,0,1000],"exec":["profilegpu","stat unit"],"cvars":{"r.VolumetricFog":0},"params":{"CloudDebugNoiseSwap":1,"SkyAerialMode":1}}])", e, er);
       Ok("shots: exec / cvars / params parsed", okE && e.shots[0].exec.size() == 2 && e.shots[0].exec[0] == "profilegpu" && e.shots[0].cvars.size() == 1 &&
-         e.shots[0].params.size() == 2 && FindParam(e.shots[0].params[0].first) >= 0 && FindParam(e.shots[0].params[1].first) >= 0, er);
+         e.shots[0].params.size() == 3 && FindParam(e.shots[0].params[0].first) >= 0 && FindParam(e.shots[0].params[1].first) >= 0, er);
       Ok("shots: exec must be string array", !ParseShotList(R"([{"pos_ft":[0,0,1000],"exec":[1]}])", e, er));
+    }
+    {
+      ShotList u; std::string er;
+      auto up = [](const ShotSpec& s) { double v = -1; for (const auto& kv : s.params) if (kv.first == "CloudRealKitUpDet") v = kv.second; return v; };
+      const bool okU = ParseShotList(R"([{"name":"a","pos_ft":[0,0,400]},{"name":"b","pos_ft":[0,0,400],"params":{"CloudRealKitUpDet":0}},{"name":"c","pos_ft":[0,0,400],"params":{"CloudRealKitUpDet":2}}])", u, er);
+      Ok("shots: near cloud detail defaults to 1, explicit value kept", okU && up(u.shots[0]) == 1 && up(u.shots[1]) == 0 && up(u.shots[2]) == 2, er);
     }
     Ok("shots: bare array accepted", ParseShotList(R"([{"pos_ft":[0,0,1000]}])", l, err) && l.shots[0].name == "shot1", err);
     Ok("shots: missing pos rejected", !ParseShotList(R"([{"name":"a"}])", l, err));

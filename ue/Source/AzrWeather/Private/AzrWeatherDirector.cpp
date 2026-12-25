@@ -241,13 +241,15 @@ FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeD
 TAutoConsoleVariable<int32> CVarRealHighMode(TEXT("azr.RealHighMode"), 1, TEXT("寫實雲高空解析度模式"));
 static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 0.5f, TEXT("（azr.KitFast 1 才生效）元件天空、白天、鏡頭在雲頂以上：看畫面的步數倍率（1＝不變）"));
 static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 2.0f, TEXT("同上：沒有雲的地方一次跳幾步（4＝不變）。步數減半時要一起改 2，不然會跳過高空薄雲，出現一條條橫線"));
-static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 0, TEXT("日落到入夜的光色照 AzrDuskKeys.json 的關鍵點連續變化：0＝關（原樣）、1＝開。開著時太陽低於 8 度的光色由關鍵點決定，認可的日落 08、09 會變【提案】"));
+static TAutoConsoleVariable<int32> CVarKitWetMode(TEXT("azr.KitWetMode"), 0, TEXT("陰、雨、雷雨的雲：-1＝全解析度直接畫、0＝四分之一解析度累積、1＝二分之一"));
+static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 1, TEXT("日落到入夜的光色照 AzrDuskKeys.json 的關鍵點連續變化：0＝關、1＝開（遊戲預設；拍圖不套）、2＝拍圖也套（拍玩家看到的樣子）。開著時太陽低於 8 度的光色由關鍵點決定，認可的日落 08、09 會變【提案】"));
 static TAutoConsoleVariable<float> CVarKitNearMax(TEXT("azr.KitNearMax"), 1.4f, TEXT("元件天空、白天、貼近最低雲底（400 m 內）與在雲裡：看畫面的步數最多乘幾倍（1＝不加；3＝原本寫死的值，多約 20 毫秒）"));
 static double GKitNearK = 1.0;      // 這一格實際用的倍率：自發光校正的步長要用同一個
 // 高空提速總開關，只在鏡頭高過 CloudTopFt＋300 m 生效。白天、有連片雲或中層雲：步數減半、空處跳步 4→2；日落、只有散布積雲：滿步數距離 32→64 km，27,000 呎以上 128 km（18,000、22,000 呎用 128 受光的雲面會起細砂點）。0＝退回原樣（2026-12-25）【提案】
 TAutoConsoleVariable<int32> CVarKitFast(TEXT("azr.KitFast"), 0, TEXT("元件天空高空提速：0＝關（原樣）、1＝開"));
 TAutoConsoleVariable<float> CVarKitHighDist(TEXT("azr.KitHighDist"), 32.f, TEXT("元件天空高空滿步數距離 km；小＝步子細、砂點少、較慢"));
-TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 63.f, TEXT("元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；63＝抬頭看近雲和沒開遠雲時一樣細，再大近處雲邊會起顆粒；4＝和沒開遠雲時一樣"));
+TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 85.f, TEXT("（白天、夜裡；日出日落另有 azr.KitFarDistDusk。2026-12-25 離線量 63→85：白天省約兩成，疊完幀的閃動和 63 幾乎一樣）元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；63＝抬頭看近雲和沒開遠雲時一樣細，再大近處雲邊會起顆粒；4＝和沒開遠雲時一樣"));
+TAutoConsoleVariable<float> CVarKitFarDistDusk(TEXT("azr.KitFarDistDusk"), 85.f, TEXT("同上，日出日落（導演程式放細步的那段：太陽約 -16～16 度）用的值"));      //li46
 TAutoConsoleVariable<int32> CVarFarStrips(TEXT("azr.FarPanoStrips"), 1, TEXT("遠景圖（CloudRealKitPano）：平常每格算幾條（清楚的一圈 96 條）；多＝更新快、較慢"));
 constexpr double kFarFadeSec = 0.3, kFarQuickFadeSec = 0.15;      // 遠景圖換輪淡過去幾秒；換時間、換天空時先換低解析度的，淡得快
 constexpr double kFarPanoKm = 14.0, kFarPanoHighKm = 25.0;      // 體積雲只追到這裡；和 AzrFarPano.ush AZR_FAR_B 同一個數。有高空雲時追到 25 km：抬頭 33 度以上圖上沒有，高空雲還要體積雲畫
@@ -448,10 +450,16 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	AppliedParams = BaseApplied = Blender.Applied(Slots[ActiveSlot]);
 	SkyVar.Tick(AppliedParams, Dt, bCloudClockFrozen);      // 關著的時候完全不改；拍圖（雲的時鐘凍住）直接到位
 	DuskKeys.enabled = CVarDuskKeys.GetValueOnGameThread() != 0;
-	if (DuskKeys.enabled && !bCloudClockFrozen)      // 拍圖（雲的時鐘凍住）不套，清單的光色照原樣；每格從原本的參數重算，不累積
+	if (DuskKeys.enabled && (!bCloudClockFrozen || CVarDuskKeys.GetValueOnGameThread() >= 2 || AppliedParams.B(P::WeatherSkyAuto) || AppliedParams.I(P::WeatherSkyPick) > 0))      // 拍圖（雲的時鐘凍住）不套，清單的光色照原樣；照遊戲的天空拍（WeatherSkyAuto／Pick）時和遊戲一樣要套；每格從原本的參數重算，不累積
 	{
 		const APlayerCameraManager* DuskCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
-		DuskKeys.Apply(AppliedParams, azrw::DuskSunElevation(AppliedParams), DuskCam ? DuskCam->GetCameraLocation().Z / 30.48 : 0.0);
+		const double KeyW = SkyVar.DuskKeyWeight();      // 拍照單的天空自己帶光色：不套；過渡中按比例混
+		if (KeyW > 0.0)
+		{
+			const azrw::Params Before = AppliedParams;
+			DuskKeys.Apply(AppliedParams, azrw::DuskSunElevation(AppliedParams), DuskCam ? DuskCam->GetCameraLocation().Z / 30.48 : 0.0);
+			if (KeyW < 1.0) for (int32 i = 0; i < azrw::kParamCount; i++) { const P Q = static_cast<P>(i); AppliedParams[Q] = FMath::Lerp(Before[Q], AppliedParams[Q], KeyW); }
+		}
 	}
 	if (const int32 SkyId = SkyVar.Current() ? SkyVar.Current()->id : 0; SkyId != LoggedSkyId)
 	{
@@ -864,7 +872,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		//   打光的時間跟著步數走（顯示卡 32 個像素一組，步數少三成，一組打光的次數也少約三成）→ 2,700 改 1,890 步。離線量單格顆粒：08、09、正午都比 2,700 步粗，但不比沒開遠雲時粗【提案，未在 Unreal 量】
 		const double KitFarStep = FMath::Clamp(double(CVarKitFarStep.GetValueOnGameThread()), 0.3, 1.0);
 		const double KitFarK = bLow && A[P::CloudRealKit] > 0.5 && A[P::CloudRealKitRound] > 0.5 && A[P::CloudRealKitFar] > 0.0 && A[P::CloudTracingMaxKm] > 100.0 ? FMath::Max(1.001, FMath::Clamp(A[P::CloudTracingMaxKm] * (2.68 / 190.0), 1.0, 2.68) * KitFarStep) : 1.0;
-		const float DistKey = CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread() + (bKitFast ? 0.5f : 0.f) + 0.01f * KitFastKm + 0.001f * CVarKitFarDist.GetValueOnGameThread();
+		const float KitFarDist = DuskGrow(A, SunState.elevationDeg) > 0.0005 ? CVarKitFarDistDusk.GetValueOnGameThread() : CVarKitFarDist.GetValueOnGameThread();      // 只有遠雲開著（KitFarK > 1）才會用到      //li46
+		const float DistKey = CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread() + (bKitFast ? 0.5f : 0.f) + 0.01f * KitFastKm + 0.001f * KitFarDist;
 		static float LastRealHighDist = -1.f;
 		static bool bFarWas = false;
 		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps || LastRealHighDist != DistKey || KitFarK != GKitFarK || bFarReady != bFarWas;
@@ -882,11 +891,13 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 元件天空在雲裡和雲上：模式 0 在 6 km 內不沿用上一格，近雲只剩四分之一解析度（糊、雲緣鋸齒）。白天改 1（二分之一）、日落改 3（全解析度）；多的時間由下面 64 km 的步長省回來（2026-12-24 對照）【提案】
 		const bool bKitHigh = RealLook(A) && !bLow && A[P::CloudRealKit] > 0.5;
 		// 只有散布積雲的天空：遠處的小雲在二分之一解析度會糊成一條條短橫線，改全解析度；時間由 128 km 的步長省回來（步長細四倍畫面一樣）【提案】
+		// 陰、雨、雷雨：雲整片又糊，改用中繼畫布的四分之一解析度、每格沿用上一格補滿（16 格補齊）；飛很快時雲邊可能拖影。azr.KitWetMode -1＝照舊直接畫滿、0＝四分之一、1＝二分之一【提案，未在 Unreal 量】
+		const int32 WetMode = RealLook(A) && A[P::CloudRealKit] > 0.5 && A[P::CloudRealKitFull] >= 1.0 && A[P::CloudRealKitACov] >= 1.0 && A[P::CloudRealKitFront] <= 0.0 && A.I(P::WeatherType) >= 2 && A.I(P::WeatherType) <= 4 ? CVarKitWetMode.GetValueOnGameThread() : -1;
 		const bool bKitCu = bKitHigh && A[P::CloudRealKitUCov] > 0.0 && A[P::CloudRealKitACov] <= 0.0 && A[P::CloudRealKitBCov] <= 0.0;
-		if (static IConsoleVariable* KitMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode")); KitMode && RealLook(A)) if (const int32 Want = bLow ? 1 : bKitHigh ? (bDuskSteps || bKitCu ? 3 : 1) : CVarRealHighMode.GetValueOnGameThread(); KitMode->GetInt() != Want) KitMode->Set(Want, ECVF_SetByCode);
+		if (static IConsoleVariable* KitMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode")); KitMode && RealLook(A)) if (const int32 Want = WetMode >= 0 ? WetMode : bLow ? 1 : bKitHigh ? (bDuskSteps || bKitCu ? 3 : 1) : CVarRealHighMode.GetValueOnGameThread(); KitMode->GetInt() != Want) KitMode->Set(Want, ECVF_SetByCode);
 		bCloudLowMode = bLow;
 		// 元件天空在雲底下飛：雲便宜，用全解析度畫，雲邊和逆光的金邊才不會一格一格（多約 9 毫秒）。在雲上也直接畫：經過中繼畫布時，遠處雲脊到海平線全是階梯鋸齒（導演 2026-12-25「雲頂有很多小小尖尖的東西」，一次關一項查到）；現在步長 64 km，日落 10,000 呎 39.2 對 39.9 毫秒，幾乎不花時間【提案】
-		if (static IConsoleVariable* RT = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget")); RT) if (const int32 Want = RealLook(A) && A[P::CloudRealKit] > 0.5 ? 0 : 1; RT->GetInt() != Want) RT->Set(Want, ECVF_SetByCode);
+		if (static IConsoleVariable* RT = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget")); RT) if (const int32 Want = WetMode < 0 && RealLook(A) && A[P::CloudRealKit] > 0.5 ? 0 : 1; RT->GetInt() != Want) RT->Set(Want, ECVF_SetByCode);
 		bCloudTraceHigh = bHigh;
 		bHaveCloudTraceMode = true;
 		// 穿雲：鏡頭貼近雲層時，雲和天空都不沿用上一格（沿用會留下鋸齒缺口和直影）；離開雲層一、兩千呎慢慢恢復成只有 6 km 內不沿用，遠處維持最清楚的畫法【提案】
@@ -903,7 +914,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 				const double D = FMath::Sqrt(FMath::Square(CamM.Y - WindOffsetYM - B.X) + FMath::Square(CamM.X - WindOffsetXM - B.Y)) - B.Z;
 				In = FMath::Max(In, (1.0 - FMath::SmoothStep(4000.0, 7000.0, D)) * (1.0 - FMath::SmoothStep(A[P::CloudBaseFt] + 9000.0, A[P::CloudBaseFt] + 12000.0, CamFt)) * FMath::SmoothStep(A[P::CloudBaseFt] - 2500.0, A[P::CloudBaseFt] - 1000.0, CamFt));
 			}
-			const float Km = In > 0.99 ? 100000.f : F(6.0 * FMath::Pow(20.0, In));
+			const float Km = WetMode >= 0 ? 0.01f : In > 0.99 ? 100000.f : F(6.0 * FMath::Pow(20.0, In));
 			if (ReprojCVar && FMath::Abs(ReprojCVar->GetFloat() - Km) > 0.02f * Km) ReprojCVar->Set(Km, ECVF_SetByCode);
 		}
 		// 寫實外觀：視線往天空和往海面的長度差好幾倍，步長跟著差好幾倍 → 飛進雲裡時畫面在海平線高度有一條橫線、上半部有細顆粒
@@ -916,6 +927,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const auto KitNearK = [&]() -> double
 		{
 			if (!bReal || !bLow || A[P::CloudRealKit] < 0.5) return 1.0;
+			if (A[P::CloudRealKitFull] >= 1.0) return 1.0;      // 陰雨：整片灰雲底，沒有近處的白雲邊，不用加步數      //li46
 			double BaseM = 1e9;
 			if (A[P::CloudRealKitACov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitABaseM] - 0.6 * A[P::CloudRealKitAThickM]);
 			if (A[P::CloudRealKitBCov] > 0.0) BaseM = FMath::Min(BaseM, A[P::CloudRealKitBBaseM] - 0.6 * A[P::CloudRealKitBThickM]);
@@ -948,7 +960,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			static IConsoleVariable* DistCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
 			const int32 CapBase = OrigViewRayMax >= 0 ? OrigViewRayMax : (CapCVar ? CapCVar->GetInt() : 2048);
 			// 寫實雲：8 km 以上的光線就用滿步數（原本要到追蹤上限才滿，近處的雲每一步太長 → 雲面一粒粒的砂紙雜點，r13d 對照拍過）【提案】
-			const float DistBase = bReal ? FMath::Min(bKitHigh ? (bKitCu && !bDuskSteps ? 128.f : bKitCu && KitFastKm > 0.f ? KitFastKm : CVarKitHighDist.GetValueOnGameThread()) : bLow ? (KitFarK > 1.0 ? F(CVarKitFarDist.GetValueOnGameThread() / SampleK) : 8.f) : CVarRealHighDist.GetValueOnGameThread(), F(A[P::CloudTracingMaxKm])) : OrigDistToSampleMax >= 0.f ? OrigDistToSampleMax : (DistCVar ? DistCVar->GetFloat() : 50.f);
+			const float DistBase = bReal ? FMath::Min(bKitHigh ? (bKitCu && !bDuskSteps ? 128.f : bKitCu && KitFastKm > 0.f ? KitFastKm : CVarKitHighDist.GetValueOnGameThread()) : bLow ? (KitFarK > 1.0 ? F(KitFarDist / SampleK) : 8.f) : CVarRealHighDist.GetValueOnGameThread(), F(A[P::CloudTracingMaxKm])) : OrigDistToSampleMax >= 0.f ? OrigDistToSampleMax : (DistCVar ? DistCVar->GetFloat() : 50.f);
 			ApplyCVarAB(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"), FMath::RoundToInt(CapBase * SampleK), SampleK > 1.0001, OrigViewRayMax);
 			ApplyCVarFloatAB(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"), F(DistBase * SampleK), bReal || SampleK > 1.0001, OrigDistToSampleMax);
 			CloudComp->SetViewSampleCountScale(ViewScale);
@@ -1028,12 +1040,14 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.bOverride_ColorSaturation = true;
 		S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 		// 太陽低時，太陽旁邊的天空紅、綠都到頂、藍是 0，變成一片死黃：只把亮部的飽和度收一點，並且不讓引擎把顏色再往外撐【提案】
+		// Low 要到太陽 6 度以下才開始，17:15～17:50 的太陽旁邊還是死黃：PostDuskHiSoft 讓這一段也收（0＝原樣）【提案】
+		const double HiLow = RealLook(A) ? FMath::Max(Low, FMath::Clamp((double)A[P::PostDuskHiSoft], 0.0, 1.0)) : Low;
 		S.bOverride_ColorSaturationHighlights = true;
-		{ const double Hs = FMath::Lerp(1.0, (double)CVarAzrDuskHiSat.GetValueOnGameThread(), Low); S.ColorSaturationHighlights = FVector4(Hs, Hs, Hs, 1.0); }
+		{ const double Hs = FMath::Lerp(1.0, (double)CVarAzrDuskHiSat.GetValueOnGameThread(), HiLow); S.ColorSaturationHighlights = FVector4(Hs, Hs, Hs, 1.0); }
 		S.bOverride_ColorCorrectionHighlightsMin = true;
-		S.ColorCorrectionHighlightsMin = F(FMath::Lerp(0.5, 0.25, Low));
+		S.ColorCorrectionHighlightsMin = F(FMath::Lerp(0.5, 0.25, HiLow));
 		S.bOverride_ExpandGamut = true;
-		S.ExpandGamut = F(1.0 - Low);
+		S.ExpandGamut = F(1.0 - HiLow);
 		S.bOverride_ColorContrast = true;
 		S.ColorContrast = FVector4(Con, Con, Con, 1.f);
 		S.bOverride_ColorGamma = true;
@@ -1431,7 +1445,7 @@ void AAzrWeatherDirector::PushMPC()
 	TArray<float>& Values = MpcValues;
 	Values.Reset(ScalarNames.Num());      // 保留上一格的配置
 	for (int32 I = 0; I < azrw::kParamCount; I++)
-		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyHorizonCumulus) ? azrw::HorizonCumulusAmount(A) : A.v[I]));
+		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyHorizonCumulus) ? azrw::HorizonCumulusAmount(A) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
 	// 雲視線每一步的長度：材質用它把 Emissive 校正成「只算一次」（UE 5.9 VolumetricCloud.usf 每一階多重散射都各加一次 Emissive，見 AzrCloud.ush AzrCloud_UE_EmissiveFix）
 	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
 	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));

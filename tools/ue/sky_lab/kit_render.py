@@ -221,6 +221,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     a, e = np.radians(saz), np.radians(sel); E = np.zeros(260, "f4"); E[121:128] = shot.get("ue_march", [0] * 7); E[120] = p.get("CloudRealMsOcclusion", CLEAR["CloudRealMsOcclusion"]); E[:3] = [cam[1], cam[0], cam[2]]; E[3:6] = [np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]; E[6] = p.get("CloudTracingMaxKm", 100 if cam[2] < 3000 else 300); E[7] = q; E[8:32] = irr; E[140:140 + len(names)] = [K[n] for n in names]
     if shot.get("ue_shadow"): E[110:112] = shot["ue_shadow"]      # （公里、取樣數）＝CloudShadowTracingKm、實際取樣數，Unreal 是 CloudShadowSamples×10，白天通常 [3, 20]
     # ue_march＝[步數, 滿步數距離 km, 空白處一次跳幾步, 雲層下界 m, 上界 m, 第幾格, 畫面寬]：照 Unreal 平分步長走，看顆粒和閃動用；不給就用細步
+    # 有高空雲的畫面，空白處只能跳 1～2 步：跳 4（一次 250～330 m）會跨過薄雲層，出現一圈圈同心紋，8 格平均也去不掉。同機位實拍（r43 n3_14k）沒有這種紋，不是貼圖的問題
     if shot.get("wind_m"): E[117:119] = shot["wind_m"]      # 風把雲吹走的累積距離（東、北，m）
     E[119] = shot.get("evo_m", 0)      # 雲形演變的位移（m），Unreal 是時間×0.4
     night = shot.get("night")      # 夜裡：dict(amb=環境光, moon=月光, dir=指向月亮（東、北、上）)

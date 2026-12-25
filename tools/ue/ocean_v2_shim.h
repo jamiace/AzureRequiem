@@ -8,6 +8,8 @@
 #include <vector>
 using std::log2; using std::atan; using std::tan;
 inline float2 lerp(float2 a, float2 b, float t) { return float2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t); }
+// 海面 //cu44 讀引擎的貼圖補償：-0.3＝100% 解析度，測試照這個算，等於不變
+using std::exp2; inline float lerp(float a, double b, float t) { return a + ((float)b - a) * t; }
 inline float4 operator*(float4 a, float b) { return float4(a.x * b, a.y * b, a.z * b, a.w * b); }
 inline float4 operator+(float4 a, float4 b) { return float4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w); }
 
@@ -93,5 +95,5 @@ inline float3 refract(float3 i, float3 n, float eta) {
   const float c = dot(n, i), k = 1.f - eta * eta * (1.f - c * c);
   return k < 0.f ? float3(0, 0, 0) : i * eta - n * (eta * c + std::sqrt(k));
 }
-struct AzrTestView { float3 DirectionalLightDirection = float3(0, 0, -1); float4 DirectionalLightColor; float4 SkyIrradianceEnvironmentMap[7]; float4 SkyLightColor; };
+struct AzrTestView { float3 DirectionalLightDirection = float3(0, 0, -1); float4 DirectionalLightColor; float4 SkyIrradianceEnvironmentMap[7]; float4 SkyLightColor; float MaterialTextureMipBias = -0.3f; };
 static AzrTestView View;
