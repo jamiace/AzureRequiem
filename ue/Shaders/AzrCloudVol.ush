@@ -39,7 +39,12 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	return AZRV_S(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT;
 }
 // 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
-float AzrVol_Den(float3 m, float pix, AZRV_ARGS) { return lerp(0.05, 1.0, AZRV_D(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0))); }
+// 濃度圖在雲塔團塊的邊上一格（85 m）就從 1 掉到接近 0，薄層會被切成筆直的一刀。所以再讀糊過的一份往外接：貼著團塊還是 1，往外約 300 m 慢慢降到薄層的淡【提案】
+float AzrVol_Den(float3 m, float pix, AZRV_ARGS)
+{
+	float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0);
+	return lerp(0.05, 1.0, max(AZRV_D(u, l), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
+}
 // 加上比一格還小的起伏（約 90 到 7 m）。也是固定在世界座標；細到一個像素看不出來時才淡掉，雲量幾乎不變（check.cpp 會量）
 // 傳回 x＝加過起伏的離雲面距離、y＝這裡是凹縫（正，m）還是鼓起（負）。明暗也用 y：凹縫看到的天少，所以雲腹、暗面近看也有細節
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
