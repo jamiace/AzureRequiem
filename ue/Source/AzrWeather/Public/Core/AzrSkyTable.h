@@ -49,6 +49,37 @@ inline const std::vector<SkyEntry>& SkyTable() {
   };
   return t;
 }
+/** 陰、雨、雷雨固定用的天空：換到這種天氣時一定用它（不看 WeatherSkyAuto／WeatherSkyPick）。其他天氣回傳 nullptr。數值全部【提案】
+ *  三種的雲用同一份花樣（AKm、ADir、位移相同）：陰→雨→雷雨之間雲不用先散掉，直接變低、變厚、變暗
+ *  共同點：連片雲蓋滿（Full 1，只用一層：從下面看和墊兩層一樣，少算一層）、空氣灰（瑞利低、水氣淡而散）、不投光柱 */
+inline const SkyEntry* WeatherSky(int type) {
+  static const std::vector<std::pair<P, double>> common = {
+    K(ACov, 1), K(Full, 1), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(BCov, 0), K(CAmt, 0),
+    K(DayTone, 0.6), K(Dens, 0.03), K(Round, 1), K(Far, 1), K(FarMid, 2),
+    V(SkyRealMie, 0.03), V(SkyMieAnisotropy, 0.35), V(SkyRealAerial, 0.6), V(CloudTracingMaxKm, 190), V(SunCloudLight, 0.6),
+    V(CloudRealMsOcclusion, 0.85), V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0)};
+  auto make = [](int id, const char* key, const char* label, std::vector<std::pair<P, double>> own) {
+    own.insert(own.end(), common.begin(), common.end());
+    return SkyEntry{id, key, label, Morning | Day | Dusk | Night, 0, own};
+  };
+  static const SkyEntry overcast = make(9002, "overcast", "陰天：整片灰雲", {
+    K(ABaseM, 1250), K(AThickM, 850), K(Shade, 2.6), K(ARag, 0.9), K(UpDet, 0.4), K(Wide, 1), K(Gray, 1), K(Rain, 0.25),      // 很淡的遠方雨霧：傍晚貼海那條才不會被夕陽染紅
+   
+    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.4), V(PostContrast, 1.15), V(PostSaturation, 0.8)});
+  static const SkyEntry rain = make(9003, "rain", "雨：低灰雲、遠方雨幕", {
+    K(ABaseM, 900), K(AThickM, 1000), K(Shade, 2), K(ARag, 1.1), K(UpDet, 0.8), K(Wide, 1), K(Gray, 1), K(Rain, 0.7),
+    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.65), V(PostContrast, 1.2), V(PostSaturation, 0.6)});
+  static const SkyEntry thunder = make(9004, "thunder", "雷雨：厚暗雲底、濃雨幕、雲塔", {
+    K(ABaseM, 950), K(AThickM, 1500), K(Shade, 1.7), K(Lit, 0.5), K(ARag, 1.15), K(UpDet, 1.2), K(Wide, 1), K(Gray, 0.6), K(Rain, 1),
+    K(UCov, 0.9), K(UBaseM, 1100), K(UThickM, 5000), K(UKm, 64), K(UDir, 90), K(UOffE, -20), K(UOffN, 10), K(UTuft, 1), K(ULow, 0.8), K(UNear, 1),      // 從雲層裡翻上來的雲堆（和雲海同一套花椰菜），10,000 ft 以上看得到
+    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.25), V(PostSaturation, 0.5)});
+  switch (static_cast<EWeather>(type)) {
+    case EWeather::Overcast: return &overcast;
+    case EWeather::Rain: return &rain;
+    case EWeather::Thunderstorm: return &thunder;
+    default: return nullptr;
+  }
+}
 #undef K
 #undef V
 // clang-format on

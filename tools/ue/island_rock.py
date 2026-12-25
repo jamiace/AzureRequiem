@@ -2,6 +2,8 @@
 原本的岩壁像布幕，是因為底下只有光滑的大面；這裡依序做：雨水沖溝 → 岩層台階 → 有稜角的岩塊（沿法線推出去），陡的地方自動切細。
 輸出在 D:/azr_store/island_rock（不進 GitHub）：tile_*.bin（位置、法線、三角形）、height.bin（種樹用的高度）、preview.png。
 12/25（導演：峭壁修緩、加綠化）：高度先經過 soften_islands.py 削緩；岩塊只留在還很陡的地方和少數新崩塌的疤（Scar，和 AzrIslandReal.ush 的 AzrIsland_Scar 同一條式子），其餘是長得住草木的坡。
+12/25 晚（導演看到岩面有黑色裂口、兩層殼）：岩塊往旁邊推的時候，窄溝兩側會互相穿過去、三角形翻面。改成：太窄的溝先墊寬；推完逐個三角形檢查，翻面或太陡的地方把推出量收小，直到一個都沒有
+（從正上方看每個三角形都沒翻面，地表就不會重疊）；整座島存成一塊，沒有接縫也就不用裙邊；height.bin 直接從成品網格量，樹才貼地。要切塊就設環境變數 AZR_ROCK_TILES=8。
 用法：python tools/ue/island_rock.py [輸出資料夾] [高度檔]　高度檔預設 islands_soft.bin；給原本的 islands.bin 就是沒削緩的地形"""
 import os, sys, time, json
 import numpy as np
@@ -13,7 +15,11 @@ SRC = sys.argv[2] if len(sys.argv) > 2 else "D:/azr_store/assets_source/terrain/
 N0, B, OFF, Z0 = 606, 16625.0, 0, -100.0            # El Hierro（AzrIslandData.generated.h）
 CX, CY = 4000.0, -6000.0                             # 島中心：UE X（北）、Y（東），公尺
 K = 4                                                # 底網格：每格切幾份（13.7 m）
-TILES = 8
+TILES = int(os.environ.get("AZR_ROCK_TILES", "1"))      # 1＝整座島一塊（沒有接縫）
+SLOT = 11.0                                          # 溝底最多比四周平均低這麼多（m），更深更窄的墊起來【提案】
+FACET_K = 24.0                                       # 岩塊之間接得多快：越大越銳利【提案】
+SLOT_WIDE = 18.0                                     # 沖溝最多比周圍（約 35 m 內的平均）深幾公尺【提案】
+MIN_AREA, MIN_NZ = 0.15, 0.20                        # 推完以後：俯視面積至少留 15%、最陡約 78 度【提案】
 SKIRT = 40.0                                         # 裙邊深度（m）：25 km 外一個像素約 20 m，要比它深【提案】
 t0 = time.time()
 def log(*a): print("%6.1fs" % (time.time() - t0), *a, flush=True)
@@ -47,14 +53,16 @@ def fbm(x, y, z, s, o):
 @njit(cache=True)
 def facet(x, y, z, s):
     """碎岩：每一塊有自己的凸出量和傾斜的平面；回傳（平面高度 -1～1、離裂縫多遠）"""
-    i, j, k = int(np.floor(x)), int(np.floor(y)), int(np.floor(z)); d1 = 9.0; d2 = 9.0; r = 0.0
+    i, j, k = int(np.floor(x)), int(np.floor(y)), int(np.floor(z)); d1 = 9.0; d2 = 9.0; r = 0.0; t = 0.0
     for a in range(-1, 2):
         for b in range(-1, 2):
             for c in range(-1, 2):
                 h = hsh(i + a, j + b, k + c, s); px = i + a + h[0] - x; py = j + b + h[1] - y; pz = k + c + h[2] - z; d = px * px + py * py + pz * pz
-                if d < d1:
-                    d2 = d1; d1 = d; g = hsh(i + a, j + b, k + c, s + 31); r = (g[0] * 2 - 1) * 0.75 - (px * (g[1] - 0.5) + py * (g[2] - 0.5) + pz * (h[0] * 1.6 - 1.1)) * 1.3
+                g = hsh(i + a, j + b, k + c, s + 31); w = np.exp(-FACET_K * d); t += w      # 相鄰兩塊在裂縫兩邊慢慢接起來：高低差一步跳過去，網格會折成薄片和尖刺
+                r += w * ((g[0] * 2 - 1) * 0.75 - (px * (g[1] - 0.5) + py * (g[2] - 0.5) + pz * (h[0] * 1.6 - 1.1)) * 1.3)
+                if d < d1: d2 = d1; d1 = d
                 elif d < d2: d2 = d
+    r /= t + 1e-30
     return r, np.sqrt(d2) - np.sqrt(d1)
 
 @njit(parallel=True, cache=True)
@@ -76,6 +84,19 @@ def n01(x, y):
     """AzrIsland_Noise"""
     i, j = int(np.floor(x)), int(np.floor(y)); u, v = x - i, y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v)
     return (h01(i, j) * (1 - u) + h01(i + 1, j) * u) * (1 - v) + (h01(i, j + 1) * (1 - u) + h01(i + 1, j + 1) * u) * v
+
+@njit(parallel=True, cache=True)
+def beds(hb, X, Y):
+    """岩階要加高多少（m）。每層的界線各自上下錯，厚 15～80 m；每層有自己的硬度，而且只在崖面的某幾段露出來。界線上是 0，所以上下層接得起來"""
+    R = np.empty(hb.shape); T = 46.0
+    for i in prange(len(X)):
+        for j in range(len(Y)):
+            t = hb[i, j] / T; q = int(np.floor(t)); a = q + 0.7 * hsh(q, 3, 5, 81)[0]
+            if t < a: q -= 1; b = a; a = q + 0.7 * hsh(q, 3, 5, 81)[0]
+            else: b = q + 1 + 0.7 * hsh(q + 1, 3, 5, 81)[0]
+            f = (t - a) / (b - a); g = min(max((f - 0.38) / 0.42, 0.0), 1.0); g = g * g * (3 - 2 * g)
+            m = min(max((fbm(X[i] / 170, Y[j] / 170, q * 7.3, 83, 2) - 0.50) / 0.14, 0.0), 1.0); R[i, j] = (g - f) * (b - a) * T * m * (0.3 + 0.9 * hsh(q, 9, 2, 85)[1])
+    return R
 
 @njit(parallel=True, cache=True)
 def scar(X, Y):
@@ -115,21 +136,67 @@ def bil(F, u, v):
     return (F[i, j] * (1 - a) + F[i + 1, j] * a) * (1 - b) + (F[i, j + 1] * (1 - a) + F[i + 1, j + 1] * a) * b
 
 @njit(parallel=True, cache=True)
-def place(P, H, NX, NY, NZ, W, x0, y0, dx, O):
+def place(P, H, NX, NY, NZ, W, x0, y0, dx, O, B0):
     """格點 (x, y) → 地表位置，再沿法線推出岩塊。W＝岩壁程度"""
     for q in prange(len(P)):
         x, y = P[q, 0], P[q, 1]; u, v = (x - x0) / dx, (y - y0) / dx
-        h = bil(H, u, v); w = bil(W, u, v); a, b, c = bil(NX, u, v), bil(NY, u, v), bil(NZ, u, v); l = np.sqrt(a * a + b * b + c * c) + 1e-6; a /= l; b /= l; c /= l; d = 0.0; sh = 0.0
+        h = cub(H, u, v); w = bil(W, u, v); a, b, c = bil(NX, u, v), bil(NY, u, v), bil(NZ, u, v); l = np.sqrt(a * a + b * b + c * c) + 1e-6; a /= l; b /= l; c /= l; d = 0.0; sh = 0.0
         if w > 0.01:
             wx = 26 * (fbm(x / 90, y / 90, h / 90, 3, 2) - 0.5); wy = 26 * (fbm(x / 90, y / 90, h / 90, 5, 2) - 0.5); wz = 16 * (fbm(x / 90, y / 90, h / 90, 7, 2) - 0.5); X, Y, Z = x + wx, y + wy, h + wz
             br = fbm(x / 420, y / 420, h / 300, 11, 3); br = min(max((br - 0.36) / 0.22, 0.0), 1.0)      # 有的地方碎、有的地方是整片岩面
             f1, e1 = facet(X / 74, Y / 74, Z / 120, 1); f2, e2 = facet(X / 31, Y / 31, Z / 46, 2); f3, e3 = facet(X / 13, Y / 13, Z / 15, 4)
             d = 13.0 * f1 - 7.0 * np.exp(-e1 * 14) + (0.35 + 0.65 * br) * (5.2 * f2 - 3.0 * np.exp(-e2 * 12)) + (0.25 + 0.75 * br) * 2.0 * f3 + 5.0
-            # 岩層：硬的凸、軟的縮，厚薄不一
-            hb = h + 0.05 * x - 0.03 * y + 18 * (fbm(x / 600, y / 600, 0.3, 21, 2) - 0.5); s1 = vnoise(hb / 27, 0.5, 0.5, 23); s2 = vnoise(hb / 9.5, 0.5, 0.5, 25)
-            d += 7.0 * (min(max((s1 - 0.42) / 0.12, 0.0), 1.0) - 0.5) + 2.4 * (min(max((s2 - 0.45) / 0.1, 0.0), 1.0) - 0.5)
+            # 岩層：硬的凸、軟的縮，厚薄不一；沿著崖面約 85 m、25 m 就換一段，不會一條橫線拉到底
+            hb = h + 0.05 * x - 0.03 * y + 18 * (fbm(x / 600, y / 600, 0.3, 21, 2) - 0.5) + 1.2 * wz; s1 = vnoise(hb / 27, x / 85, y / 85, 23); s2 = vnoise(hb / 9.5, x / 25, y / 25, 25)
+            d += 4.0 * (min(max((s1 - 0.40) / 0.20, 0.0), 1.0) - 0.5) + 2.0 * (min(max((s2 - 0.42) / 0.16, 0.0), 1.0) - 0.5)
             sh = min(max((h - 1.0) / 14.0, 0.18), 1.0); d *= w * sh
-        O[q, 0] = x + a * d; O[q, 1] = y + b * d; O[q, 2] = h + c * d * 0.6
+        B0[q] = h; O[q, 0] = x + a * d; O[q, 1] = y + b * d; O[q, 2] = h + c * d * 0.6
+
+@njit(cache=True)
+def cub(F, u, v):
+    """Catmull-Rom：通過每個格點，格點之間是圓滑的，溝底和稜線才不會是一片片大三角形"""
+    n, m = F.shape; u = min(max(u, 1.0), n - 2.001); v = min(max(v, 1.0), m - 2.001); i = int(u); j = int(v); a = u - i; b = v - j; r = 0.0
+    wa = (0.5 * (-a + 2 * a * a - a * a * a), 0.5 * (2 - 5 * a * a + 3 * a * a * a), 0.5 * (a + 4 * a * a - 3 * a * a * a), 0.5 * (-a * a + a * a * a)); wb = (0.5 * (-b + 2 * b * b - b * b * b), 0.5 * (2 - 5 * b * b + 3 * b * b * b), 0.5 * (b + 4 * b * b - 3 * b * b * b), 0.5 * (-b * b + b * b * b))
+    for p in range(4):
+        for q in range(4): r += wa[p] * wb[q] * F[i + p - 1, j + q - 1]
+    lo = min(F[i, j], F[i + 1, j], F[i, j + 1], F[i + 1, j + 1]); hi = max(F[i, j], F[i + 1, j], F[i, j + 1], F[i + 1, j + 1]); return r if lo > 12.0 else F[i, j] * (1 - a) * (1 - b) + F[i + 1, j] * a * (1 - b) + F[i, j + 1] * (1 - a) * b + F[i + 1, j + 1] * a * b      # 海邊照舊，海岸線不動
+
+@njit(cache=True)
+def bad_tris(P, B0, O, s, tri, area, nzmin, bad):
+    """推出量乘上 s 之後，哪些三角形從上面看翻面、被壓扁或太陡；回傳（不合格數、真的翻面數）"""
+    c = 0; f = 0
+    for q in range(len(tri)):
+        a, b, d = tri[q]
+        ax = P[a, 0] + s[a] * (O[a, 0] - P[a, 0]); ay = P[a, 1] + s[a] * (O[a, 1] - P[a, 1]); az = B0[a] + s[a] * (O[a, 2] - B0[a])
+        ux = P[b, 0] + s[b] * (O[b, 0] - P[b, 0]) - ax; uy = P[b, 1] + s[b] * (O[b, 1] - P[b, 1]) - ay; uz = B0[b] + s[b] * (O[b, 2] - B0[b]) - az
+        vx = P[d, 0] + s[d] * (O[d, 0] - P[d, 0]) - ax; vy = P[d, 1] + s[d] * (O[d, 1] - P[d, 1]) - ay; vz = B0[d] + s[d] * (O[d, 2] - B0[d]) - az
+        nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; k = ux * vy - uy * vx; k0 = (P[b, 0] - P[a, 0]) * (P[d, 1] - P[a, 1]) - (P[b, 1] - P[a, 1]) * (P[d, 0] - P[a, 0]); g = 1.0 if k0 > 0 else -1.0
+        if k * g <= 0: f += 1
+        if k * g < area * abs(k0) or k * g < nzmin * np.sqrt(nx * nx + ny * ny + k * k):
+            c += 1; bad[a] = bad[b] = bad[d] = 1
+    return c, f
+
+@njit(cache=True)
+def relax(s, bad, tri, step):
+    """不合格的點收小；旁邊的點跟著漸變，不會收出一個個尖坑"""
+    n = len(s); S = np.zeros(n); C = np.zeros(n)
+    for i in range(n):
+        if bad[i]: s[i] = s[i] * 0.72 if s[i] > 0.04 else 0.0
+    for q in range(len(tri)):
+        a, b, d = tri[q]; S[a] += s[b] + s[d]; S[b] += s[a] + s[d]; S[d] += s[a] + s[b]; C[a] += 2; C[b] += 2; C[d] += 2
+    for i in range(n): s[i] = min(s[i], S[i] / max(C[i], 1.0) + step)
+
+@njit(cache=True)
+def top_z(O, tri, x0, y0, dx, H):
+    """成品網格在每個格點正上方的高度"""
+    n, m = H.shape
+    for q in range(len(tri)):
+        a, b, c = tri[q]; ax = (O[a, 0] - x0) / dx; ay = (O[a, 1] - y0) / dx; bx = (O[b, 0] - x0) / dx; by = (O[b, 1] - y0) / dx; cx = (O[c, 0] - x0) / dx; cy = (O[c, 1] - y0) / dx; k = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        if k == 0: continue
+        for i in range(max(int(np.ceil(min(ax, bx, cx) - 1e-6)), 0), min(int(np.floor(max(ax, bx, cx) + 1e-6)), n - 1) + 1):
+            for j in range(max(int(np.ceil(min(ay, by, cy) - 1e-6)), 0), min(int(np.floor(max(ay, by, cy) + 1e-6)), m - 1) + 1):
+                w0 = ((bx - i) * (cy - j) - (by - j) * (cx - i)) / k; w1 = ((cx - i) * (ay - j) - (cy - j) * (ax - i)) / k; w2 = 1 - w0 - w1
+                if w0 > -1e-6 and w1 > -1e-6 and w2 > -1e-6: H[i, j] = w0 * O[a, 2] + w1 * O[b, 2] + w2 * O[c, 2]
 
 def grads(H, dx): gx, gy = np.gradient(H, dx); l = 1 / np.sqrt(gx * gx + gy * gy + 1); return (-gx * l).astype(np.float32), (-gy * l).astype(np.float32), l.astype(np.float32)
 
@@ -145,25 +212,34 @@ nz = grads(nd.gaussian_filter(H, 2.0), dx)[2]; steep = ss(0.90, 0.72, nz); land 
 # 1 沖溝：先加一點起伏，水才會找到路
 H += (noise2(X, Y, 520.0, 41, 5) - 0.5) * 110 * land * (0.10 + 0.90 * steep) + (noise2(X, Y, 210.0, 43, 4) - 0.5) * 60 * land * steep + (noise2(X, Y, 95.0, 47, 3) - 0.5) * 16 * land * steep
 E1 = erode(H.copy(), Hb, dx, 0.016, 24); log("沖溝", np.percentile(H - E1, [50, 90, 99]).round(1))
-D1 = nd.gaussian_filter(np.clip(E1 - Hb, -110, 40), 0.8); H = Hb + D1 * land * (0.05 + 0.95 * ss(0.965, 0.80, nz)); SC = scar(X, Y)
-# 2 台階：硬岩直、軟岩緩
-n1 = noise2(X, Y, 900.0, 61, 3); hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] + 60 * (n1 - 0.5); T = 62.0
-f = hb / T - np.floor(hb / T); g = ss(0.38, 0.80, f); k = (0.08 + 0.54 * SC) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H); H = H + (g - f) * T * k
-NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), SC * ss(0.92, 0.80, NZ)), 0.8).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32)
+D1 = nd.gaussian_filter(np.clip(E1 - Hb, -110, 40), 0.8); D1 = np.maximum(D1, nd.gaussian_filter(D1, 2.5) - SLOT_WIDE); H = Hb + D1 * land * (0.05 + 0.95 * ss(0.965, 0.80, nz)); SC = scar(X, Y)
+# 2 岩階：硬岩直、軟岩緩。以前是每 62 m 一階、整片崖同一個高度，看起來像梯田（12/25 r40 實拍）。現在每層厚薄不同、只有少數幾層夠硬，每一階沿著崖面斷成一段一段，各段高低錯開【提案】
+hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] + 90 * (noise2(X, Y, 900.0, 61, 3) - 0.5) + 70 * (noise2(X, Y, 230.0, 63, 2) - 0.5); H = H + beds(hb, X, Y) * (0.06 + 0.40 * SC) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H)
+sl_ = ss(3.0, 40.0, H)
+for _ in range(3): H = H + sl_ * np.maximum(nd.gaussian_filter(H, 1.6) - SLOT - H, 0.0)      # 只墊高太窄太深的溝，坡面和稜線不動
+NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), SC * ss(0.92, 0.80, NZ)), 0.8).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))
 # 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 6 m
 keep = H > -45; q = keep[:-1, :-1] | keep[1:, :-1] | keep[:-1, 1:] | keep[1:, 1:]; I, J = np.nonzero(q); a = I * n + J; b, c, d = a + n, a + 1, a + n + 1
 alt = ((I + J) & 1)[:, None] > 0; tri = np.concatenate([np.where(alt, np.stack([a, b, c], 1), np.stack([a, b, d], 1)), np.where(alt, np.stack([b, d, c], 1), np.stack([a, d, c], 1))]).astype(np.int64)
-u, tri = np.unique(tri, return_inverse=True); tri = tri.reshape(-1, 3); P = np.stack([X[u // n], Y[u % n]], 1).astype(np.float64); O = np.empty((len(P), 3)); place(P, H, NX, NY, NZ, W, X[0], Y[0], dx, O)
+u, tri = np.unique(tri, return_inverse=True); tri = tri.reshape(-1, 3); P = np.stack([X[u // n], Y[u % n]], 1).astype(np.float64); O = np.empty((len(P), 3)); B0 = np.empty(len(P)); place(P, H, NX, NY, NZ, W, X[0], Y[0], dx, O, B0)
 log("底網格", len(P), len(tri))
 for it, lim in enumerate((13.0, 9.5, 8.0)):
     e = np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1); key = e[:, 0] * len(P) + e[:, 1]; uk, inv = np.unique(key, return_inverse=True); ea, eb = uk // len(P), uk % len(P)
     pm = (P[ea] + P[eb]) / 2; wm = nd.map_coordinates(W, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1); zz = (O[ea, 2] + O[eb, 2]) / 2
-    cut = (np.linalg.norm(O[ea] - O[eb], axis=1) > lim) & (wm > 0.12) & (zz > -6); ni = np.full(len(uk), -1); ni[cut] = len(P) + np.arange(cut.sum()); m = ni[inv].reshape(3, -1).T      # 每個三角形三條邊的新點（沒切＝-1）
-    Q = np.empty((cut.sum(), 3)); place(pm[cut], H, NX, NY, NZ, W, X[0], Y[0], dx, Q); P = np.concatenate([P, pm[cut]]); O = np.concatenate([O, Q]); A, B_, C = tri.T; x, y, z = m.T; s = (x >= 0) * 1 + (y >= 0) * 2 + (z >= 0) * 4; out = [tri[s == 0]]
+    cut = (np.linalg.norm(O[ea] - O[eb], axis=1) > lim) & ((wm > 0.12) | ((it == 0) & (nd.map_coordinates(BD, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1) > 0.3))) & (zz > -6); ni = np.full(len(uk), -1); ni[cut] = len(P) + np.arange(cut.sum()); m = ni[inv].reshape(3, -1).T      # 每個三角形三條邊的新點（沒切＝-1）
+    Q = np.empty((cut.sum(), 3)); QB = np.empty(len(Q)); place(pm[cut], H, NX, NY, NZ, W, X[0], Y[0], dx, Q, QB); B0 = np.concatenate([B0, QB]); P = np.concatenate([P, pm[cut]]); O = np.concatenate([O, Q]); A, B_, C = tri.T; x, y, z = m.T; s = (x >= 0) * 1 + (y >= 0) * 2 + (z >= 0) * 4; out = [tri[s == 0]]
     def add(sel, *T3): out.extend(np.stack([t[sel] for t in T], 1) for T in T3)
     add(s == 7, (A, x, z), (x, B_, y), (z, y, C), (x, y, z)); add(s == 1, (A, x, C), (x, B_, C)); add(s == 2, (B_, y, A), (y, C, A)); add(s == 4, (C, z, B_), (z, A, B_))
     add(s == 3, (B_, y, x), (A, x, y), (A, y, C)); add(s == 6, (C, z, y), (B_, y, z), (B_, z, A)); add(s == 5, (A, x, z), (C, z, x), (C, x, B_)); tri = np.concatenate(out); log("切細", it, len(P), len(tri))
+# 不可翻面、不可重疊
+s = np.ones(len(P)); bad = np.zeros(len(P), np.uint8); hist = []
+for it in range(160):
+    bad[:] = 0; lim = it < 110; c, f = bad_tris(P, B0, O, s, tri, MIN_AREA if lim else 0.05, MIN_NZ if lim else 0.0, bad); hist.append((c, f))      # 底面自己就陡過 78 度的收到 0 也不會過，最後只要求不翻面
+    if c == 0: break
+    relax(s, bad, tri, 0.25)
+log("翻面：推完 %d 個 → %d 個；不合格 %d → %d；收小過的點 %.1f%%，跑 %d 輪" % (hist[0][1], hist[-1][1], hist[0][0], hist[-1][0], 100 * (s < 0.99).mean(), len(hist)))
+O[:, :2] = P + s[:, None] * (O[:, :2] - P); O[:, 2] = B0 + s * (O[:, 2] - B0); H = H.copy(); top_z(O, tri, X[0], Y[0], dx, H)
 fn = np.cross(O[tri[:, 1]] - O[tri[:, 0]], O[tri[:, 2]] - O[tri[:, 0]]); Nn = np.stack([np.bincount(tri.ravel(), np.repeat(fn[:, k], 3), len(P)) for k in range(3)], 1); sg = np.sign(Nn[:, 2].sum()); Nn /= np.linalg.norm(Nn, axis=1)[:, None] + 1e-9; Nn *= sg
 log("法線方向", sg)
 # 4 輸出：單位公分、相對島中心
@@ -173,9 +249,10 @@ cen = P[tri].mean(1); ti = np.clip(((cen[:, 0] - X[0]) / (2 * B) * TILES).astype
 for k in np.unique(ti):
     T3 = tri[ti == k]; u, r = np.unique(T3, return_inverse=True); v = O[u] - [CX, CY, 0]; nu = Nn[u]; r = r.reshape(-1, 3)
     # 裙邊：每塊的邊往地下折一圈（正反兩面）。Nanite 把各塊分開簡化，遠看接縫會裂開不到一個像素，日落背光時漏出後面的天空變成小亮點
-    e = np.concatenate([r[:, [0, 1]], r[:, [1, 2]], r[:, [2, 0]]]); _, i, c = np.unique(np.sort(e, 1) @ [len(u), 1], return_index=True, return_counts=True); e = e[i[c == 1]]; bu, be = np.unique(e, return_inverse=True); be = be.reshape(-1, 2) + len(u)
-    dn = -nu[bu] - [0, 0, 1]; dn /= np.linalg.norm(dn, axis=1)[:, None] + 1e-9; v = np.concatenate([v, v[bu] + SKIRT * dn]); nu = np.concatenate([nu, nu[bu]])
-    q = np.concatenate([np.stack([e[:, 1], e[:, 0], be[:, 0]], 1), np.stack([e[:, 1], be[:, 0], be[:, 1]], 1)]); r = np.concatenate([r, q, q[:, ::-1]])
+    if TILES > 1:
+        e = np.concatenate([r[:, [0, 1]], r[:, [1, 2]], r[:, [2, 0]]]); _, i, c = np.unique(np.sort(e, 1) @ [len(u), 1], return_index=True, return_counts=True); e = e[i[c == 1]]; bu, be = np.unique(e, return_inverse=True); be = be.reshape(-1, 2) + len(u)
+        dn = -nu[bu] - [0, 0, 1]; dn /= np.linalg.norm(dn, axis=1)[:, None] + 1e-9; v = np.concatenate([v, v[bu] + SKIRT * dn]); nu = np.concatenate([nu, nu[bu]])
+        q = np.concatenate([np.stack([e[:, 1], e[:, 0], be[:, 0]], 1), np.stack([e[:, 1], be[:, 0], be[:, 1]], 1)]); r = np.concatenate([r, q, q[:, ::-1]])
     with open(OUT + "/tile_%02d.bin" % k, "wb") as fo: fo.write(np.array([len(v), len(r)], "<i4").tobytes()); fo.write((v * 100).astype("<f4").tobytes()); fo.write(nu.astype("<f4").tobytes()); fo.write(r.astype("<i4").tobytes())
     cnt += 1
 with open(OUT + "/height.bin", "wb") as fo: fo.write(np.array([n], "<i4").tobytes()); fo.write(np.array([X[0], Y[0], dx], "<f4").tobytes()); fo.write(H.astype("<f4").tobytes())

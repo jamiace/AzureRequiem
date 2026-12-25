@@ -16,7 +16,7 @@ def patch(shot, ush):
 	if (d.z < 0.0) tb = min(tb, -z0 / d.z); float UL = max(tb - ta, 0.0), ueDt = max(UL / max(floor({n:.1f} * saturate(UL / {dist * 1000:.1f})), 1.0), 0.01); t = ta; maxM = tb;
 """ + f.replace("1600", "1100"))
     f = "t += dt * (hiL ? 1.0 : 1.7)"; assert s.count(f) == 1; s = s.replace(f, f"t += dt * {skip:.1f}")
-    d, names = C.shader(ush); return d, names, s.replace("//KITSET", "".join(f"K.{m} = E[{32 + i}];" for i, m in enumerate(names)))
+    d, names = C.shader(ush); return d, names, s.replace("//KITSET", "".join(f"K.{m} = E[{140 + i}];" for i, m in enumerate(names)))
 
 
 def img(shot, ush, w):

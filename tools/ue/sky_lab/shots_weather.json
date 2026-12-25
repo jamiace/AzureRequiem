@@ -1,0 +1,298 @@
+{
+ "shots": [
+  {
+   "name": "overcast_1430_400ft_a",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 300.7,
+   "pitch": 12,
+   "params": {},
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "overcast_1430_400ft_b",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 30,
+   "pitch": 6,
+   "params": {},
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "overcast_1430_10k",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    10000
+   ],
+   "yaw": 300.7,
+   "pitch": 0,
+   "params": {},
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "overcast_1430_30k",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    30000
+   ],
+   "yaw": 300.7,
+   "pitch": -8,
+   "params": {},
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "overcast_1736_400ft",
+   "time": 17.6,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 270,
+   "pitch": 10,
+   "params": {},
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "rain_1430_400ft_a",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 300.7,
+   "pitch": 12,
+   "params": {},
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "rain_1430_400ft_b",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 30,
+   "pitch": 6,
+   "params": {},
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "rain_1430_10k",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    10000
+   ],
+   "yaw": 300.7,
+   "pitch": 0,
+   "params": {},
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "rain_1430_30k",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    30000
+   ],
+   "yaw": 300.7,
+   "pitch": -8,
+   "params": {},
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "rain_1736_400ft",
+   "time": 17.6,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 270,
+   "pitch": 10,
+   "params": {},
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "thunder_1430_400ft_a",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 300.7,
+   "pitch": 12,
+   "params": {},
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "thunder_1430_400ft_b",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 30,
+   "pitch": 6,
+   "params": {},
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "thunder_1430_10k",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    10000
+   ],
+   "yaw": 300.7,
+   "pitch": 0,
+   "params": {},
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "thunder_1430_30k",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    30000
+   ],
+   "yaw": 300.7,
+   "pitch": -8,
+   "params": {},
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "thunder_1736_400ft",
+   "time": 17.6,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 270,
+   "pitch": 10,
+   "params": {},
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "thunder_1736_400ft_提亮候選",
+   "time": 17.6,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 270,
+   "pitch": 10,
+   "params": {
+    "PostRainDuskEV": 1.1
+   },
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "轉換_灰雲幕半開_舊雲",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 300.7,
+   "pitch": 12,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKitFront": 0.5
+   }
+  },
+  {
+   "name": "轉換_灰雲幕全滿_舊雲",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 300.7,
+   "pitch": 12,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKitFront": 1
+   }
+  }
+ ]
+}

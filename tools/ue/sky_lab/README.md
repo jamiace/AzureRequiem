@@ -289,3 +289,19 @@ r25～r28 高空往下看死白，全是第五、六版雲海；小樣卻算得�
 
 ## r24 修正（2026-12-25）
 海平線亮線的原因與 `CloudRealKitRound`、逆光的島 `SkyIslandBacklit`、各清單改了什麼：見 `HANDOVER_r24.md`。未在 Unreal 編譯、實拍。
+
+## 陰、雨、雷雨的天空（2026-12-25，數值【提案】，未在 Unreal 實拍、計時）
+
+- 數值在 `ue/Source/AzrWeather/Public/Core/AzrSkyTable.h` 的 `WeatherSky()`；換到這三種天氣就會用，不必開 `WeatherSkyAuto`。拍照單 `shots_weather.json` 只寫 `preset`。
+- `CloudRealKitFull` 1＝連片雲沒有破洞（從下面、從高空看都是）；`CloudRealKitRain`＝遠方雨幕。都預設 0。
+- 晴轉雨（`WeatherTransitionSec` 120 秒）：0～30 秒高處長出灰雲幕（`CloudRealKitFront`，3,600～4,300 m）把天遮滿 → 30～55 秒舊雲在它下面淡掉 → 換材質 → 約 55～115 秒低灰雲長滿，雲量過半才下雨 → 灰雲幕收掉。雨轉晴反過來。拍圖或轉換時間 0 直接到位。
+- 灰雲幕的算式在 `AzrCloud.ush` 的 `AzrCloud_Front`，新舊兩個雲材質共用，改了兩個材質都要重建（build_real_cloud.py、build_sky_kit.py）。
+- `PostRainDuskEV`：陰雨傍晚補曝光，預設 0；雷雨候選 1.1。
+- 2026-12-25 起 kit_render.py 的元件參數放在 E[140] 以後：原本和夜光的欄位（E[100]～）重疊，元件參數超過 68 個以後顏色會錯。
+- 要看舊的雨天雲：拍照單寫 `CloudRealKit` 0。
+
+## 薄雲擋太陽：透光、看得到太陽輪廓（2026-12-25）
+- 原因：太陽圓盤比旁邊的天空亮五百倍（日落）到上萬倍（白天），雲透 1% 圓盤還是全白，像貼在雲前面。
+- 做法：圓盤收暗（`SunDiskBrightness` 白天 0.004、日落 0.02，薄雲日落 0.16），晴空的圓盤還是白的；雲要有半透明的地方（`CloudRealKitThin`，或整片薄雲 `CloudRealKitDens` 0.003～0.006）。太陽旁雲的亮光引擎的散射本來就有，不用另外加。
+- `Thin` 開著時，太陽正前方遠雲的加厚收掉七成。
+- 清單 `shots_sun_thru.json`：日落三張、白天兩張，各配一張厚雲全擋的對照。數值都是【提案】，未在 Unreal 編譯、實拍。
