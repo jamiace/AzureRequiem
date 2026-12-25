@@ -6,7 +6,7 @@
 #include "tex.h"
 static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, DX = L / NX, U0 = 0.f, V0 = -0.30f;      // 從分布圖的哪裡切開（接縫離起點遠一點）
-static const float COV = 0.84f, BASE = 1300.f, THICK = 720.f, DIR = 294.9f, OFFE = 30000.f, OFFN = 14000.f, RAG = 1.4f;
+static const float COV = 0.84f, BASE = 1300.f, THICK = 720.f, DIR = 294.9f, OFFE = 30000.f, OFFN = 14000.f, RAG = 1.4f, CARVE = 1.2f;
 static Map2D R; static Noise Sh, De; 
 static float3 rot(float a, float b, float c, float d, float3 q) { return F3(a * q.x + b * q.y, c * q.x + d * q.y, q.z); }
 struct Col { float t, rl, zb, T, soft, cap; float2 p; };
@@ -83,7 +83,7 @@ static std::vector<Ball> towers(const std::vector<float> &TT, const std::vector<
 	{
 		uint32_t h = hsh(i, j, 913); float x = (i + h01(h)) * L / M, y = (j + h01(h)) * L / M, tt = at(TT, x, y), e = max(at(VE, x, y), 0), lo = 0.55f * Sh.at(F3(x / L * 17, y / L * 17, 0.53f)).x + 0.45f * Sh.at(F3(y / L * 41, x / L * 41, 0.31f)).x, u = h01(h);
 		float g = smoothstep(0.45f, 0.57f, lo), base = max(smoothstep(0.08f, 0.45f, tt), 0.8f * smoothstep(0.3f, 0.85f, e)); if (h01(h) > lerp(0.06f, 0.92f, base) * lerp(0.05f, 1.f, g)) continue;
-		float r0 = lerp(48, lerp(150, 400, e * g), u * u * u) * lerp(0.8f, 1.25f, g); tower(hsh(i, j, 77), x, y, r0, r0 * lerp(0.2f, 0.7f + 0.9f * e, h01(h)), lerp(0.12f, 0.9f, smoothstep(55, 150, r0)));
+		float r0 = lerp(38, lerp(150, 400, e * g), u * u * u) * lerp(0.8f, 1.25f, g); tower(hsh(i, j, 77), x, y, r0, r0 * lerp(0.2f, 0.7f + 0.9f * e, h01(h)), lerp(0.10f, 0.9f, smoothstep(60, 170, r0)));
 	}
 	return B;
 }
@@ -121,6 +121,23 @@ int main(int c, char **v)
 		par(NZ, [&](int z) { float h = Z0 + (z + 0.5f) * DZ; std::vector<float> Q(N, -200.f), W(N, 1.f); for (const Ball &b : B) { float R = b.r + 80, dz = h - b.z, k = R * R - dz * dz; if (k <= 0) continue; k = sqrtf(k); for (int y = (int)ceilf((b.y - k) / DX - 0.5f); y <= (int)floorf((b.y + k) / DX - 0.5f); y++) for (int x = (int)ceilf((b.x - k) / DX - 0.5f); x <= (int)floorf((b.x + k) / DX - 0.5f); x++) { float ex = (x + 0.5f) * DX - b.x, ey = (y + 0.5f) * DX - b.y, d = b.r - sqrtf(ex * ex + ey * ey + dz * dz); size_t i = (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); float &q = Q[i], g = max(24 - fabsf(d - q), 0) / 24; if (d > q) { W[i] = b.den; q = d; } q += g * g * 6; } }
 			for (size_t i = 0; i < N; i++) { size_t o = (size_t)z * N + i; float q = min(Q[i], (h - ZB[i] + 60) * 1.2f), thin = lerp(0.0f, 0.13f, smoothstep(0.25f, 0.95f, TT[i])); float v = min(VE[i], 85) - fabsf(h - ZB[i] - 110) * 1.1f; if (v > D[o]) thin = 0.03f; S[o] = max(max(D[o], v), q); DE[o] = (uint8_t)lrintf(255 * lerp(thin, max(W[i], thin), smoothstep(-70, 45, q))); } });
 	}
+	// 扭一點（圓球感不見），再由外往內刻三級（約 840、370 m 和更細），花椰菜的瓣和凹溝就出來了；雲底和薄層刻淺。做法取自 bake_towers.cpp
+	{
+		std::vector<float> Q(S.size()); std::vector<uint8_t> DQ(S.size());
+		par(NX, [&](int y) { for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++)
+		{
+			float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float h = Z0 + (z + .5f) * DZ, zb = ZB[(size_t)y * NX + x]; size_t o = id(x, y, z); const int P1 = 34, P2 = 104, P3 = 236; if (D[o] <= -380 && S[o] <= -190) { Q[o] = S[o]; DQ[o] = DE[o]; continue; }
+			float4 a = Sh.at(F3(uv.x * P1, uv.y * P1, h * P1 / L)); float3 w = (F3(a.y, a.z, a.w) - .52f) * 230.f; float X = x + w.x / DX, Y = y + w.y / DX, Z = clamp(z + w.z * .6f / DZ, 0, NZ - 1.001f); int xi = (int)floorf(X), yi = (int)floorf(Y), zi = (int)Z; float u = X - xi, v = Y - yi, t = Z - zi;
+			auto pl = [&](int k) { return lerp(lerp(S[id(xi, yi, k)], S[id(xi + 1, yi, k)], u), lerp(S[id(xi, yi + 1, k)], S[id(xi + 1, yi + 1, k)], u), v); }; float s = lerp(pl(zi), pl(std::min(zi + 1, NZ - 1)), t); DQ[o] = DE[id((int)roundf(X), (int)roundf(Y), (int)roundf(Z))];
+			if (s > -60 && s < 200)
+			{
+				float4 b = Sh.at(F3(uv.x * P2 + .13f * a.y, uv.y * P2 + .13f * a.z, h * P2 / L)), e = Sh.at(F3(uv.y * P3 + .1f * b.y, uv.x * P3 + .1f * b.z, h * P3 / L)); float up = smoothstep(zb + 20, zb + 420, h), ed = (1 - smoothstep(40, 200, s)) * lerp(.30f, 1.f, up) * lerp(.35f, 1.f, DQ[o] / 255.f);
+				s -= CARVE * ed * (150 * (b.y - .49f) + 90 * (b.z - .50f) + lerp(35.f, 70.f, up) * (e.y - .50f) + 45 * (e.z - .5f));
+			}
+			Q[o] = min(s, (h - zb + 90) * 1.1f);
+		} });
+		S.swap(Q); DE.swap(DQ);
+	}
 	redist(true); size_t in1 = 0; for (float s : D) in1 += s > 0; fprintf(stderr, "雲佔 %.3f\n", in1 / double(D.size()));
 	std::vector<uint8_t> O(D.size()); par((int)D.size() / NX, [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float s = D[o + x] * lerp(min(SO[o % N + x], 0.55f), 1.f, sqrtf(DE[o + x] / 255.f)); O[o + x] = (uint8_t)lrintf(clamp((s + 384) / 640, 0, 1) * 255); } });
 	wr(out + "/S.u8", O); fprintf(stderr, "距離完成\n");
@@ -128,6 +145,6 @@ int main(int c, char **v)
 	size_t A = (size_t)AX * AX; std::vector<uint8_t> C(A * AZ), DO(A * AZ); par(AZ, [&](int z) { for (int y = 0; y < AX; y++) for (int x = 0; x < AX; x++) { float s = 0, e = 0; for (int k = 0; k < 8; k++) { size_t o = id(x * 2 + (k & 1), y * 2 + ((k >> 1) & 1), z * 2 + (k >> 2)); s += saturate(D[o] / 60.f) * lerp(0.05f, 1.f, DE[o] / 255.f); e += DE[o]; } DO[(size_t)z * A + (size_t)y * AX + x] = (uint8_t)(e / 8); C[(size_t)z * A + (size_t)y * AX + x] = (uint8_t)(s / 8 * 255); } });
 	float3 dir[9]; for (int i = 0; i < 9; i++) { float el = i == 0 ? 90 : i < 5 ? 52 : 22, az = i == 0 ? 0 : i < 5 ? 90 * i + 20 : 90 * (i - 5) + 65; el *= M_PI / 180; az *= M_PI / 180; dir[i] = F3(cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)); }
 	const float wd[9] = {0.24f, 0.13f, 0.13f, 0.13f, 0.13f, 0.06f, 0.06f, 0.06f, 0.06f}; std::vector<uint8_t> V(A * AZ * 2);
-	par(AX, [&](int y) { for (int z = 0; z < AZ; z++) for (int x = 0; x < AX; x++) for (int up = 0; up < 2; up++) { float vis = 0; for (int i = 0; i < 9; i++) { float od = 0, t = 0; for (int k = 0; k < 9; k++) { float dt = 40 * powf(1.32f, k), h = t + dt * 0.5f; t += dt; float zz = z + (up ? 1 : -1) * dir[i].z * h / (2 * DZ); int zi = (int)lrintf(zz); if (zi < 0 || zi >= AZ) break; int xi = (int)lrintf(x + dir[i].x * h / (2 * DX)) & (AX - 1), yi = (int)lrintf(y + dir[i].y * h / (2 * DX)) & (AX - 1); od += C[(size_t)zi * A + (size_t)yi * AX + xi] / 255.f * dt; } vis += wd[i] * expf(-od * 0.0027f); } V[((size_t)z * A + (size_t)y * AX + x) * 2 + 1 - up] = (uint8_t)lrintf(saturate(vis) * 255); } });
+	par(AX, [&](int y) { for (int z = 0; z < AZ; z++) for (int x = 0; x < AX; x++) for (int up = 0; up < 2; up++) { float vis = 0; for (int i = 0; i < 9; i++) { float od = 0, t = 0; for (int k = 0; k < 9; k++) { float dt = 40 * powf(1.32f, k), h = t + dt * 0.5f; t += dt; float zz = z + (up ? 1 : -1) * dir[i].z * h / (2 * DZ); int zi = (int)lrintf(zz); if (zi < 0 || zi >= AZ) break; int xi = (int)lrintf(x + dir[i].x * h / (2 * DX)) & (AX - 1), yi = (int)lrintf(y + dir[i].y * h / (2 * DX)) & (AX - 1); od += C[(size_t)zi * A + (size_t)yi * AX + xi] / 255.f * dt; } vis += wd[i] * expf(-od * 0.0034f); } V[((size_t)z * A + (size_t)y * AX + x) * 2 + 1 - up] = (uint8_t)lrintf(saturate(vis) * 255); } });
 	wr(out + "/V.u8", V); wr(out + "/D.u8", DO); return 0;
 }
