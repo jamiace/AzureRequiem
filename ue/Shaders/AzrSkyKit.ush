@@ -25,6 +25,7 @@ struct AzrKit
 	float Far;        // 遠處的雲一路壓到海平線：越遠越密、越平順、越淡；要和 Round 1、追蹤 190 km 一起用；0＝原樣【提案】
 	float ULow;       // 雲海低處的明暗：小雲塊頂上白、淺溝裡藍灰，順光時不是一片灰平地；0＝原樣【提案】
 	float UVeil;      // 雲海低處變薄：只剩一層半透明的藍灰，透出底下的海，雲頂才是白的（導演的客機影片、照片 96）；0＝原樣【提案】
+	float UNear;      // 雲海的雲堆近看：側面隨高度鼓進鼓出（不是直立的切面）、背光的暗面透一點天光；0＝原樣【提案】
 	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
 	Texture2D GndTex;      // 霧用的地面高度 T_AzrFogGround
 	float GndOn;           // 1＝GndTex 真的是地面高度圖，低雲不貼到島的地面（AzrKit_OffGround）；0＝沒有匯入那張圖，不跑【提案】
@@ -59,7 +60,13 @@ bool AzrKit_USmall(AzrKit K) { return K.UKm < 30.0; }
 bool AzrKit_UCalm(AzrKit K) { return K.UKm >= 130.0; }
 float2 AzrKit_ULean(AzrKit K, float2 p, float z)
 {
-	if (!AzrKit_USmall(K)) return p;
+	if (!AzrKit_USmall(K))
+	{
+		if (K.UNear <= 0.0 || K.UTuft <= 0.0 || AzrKit_UCalm(K)) return p;
+		// 高度圖的側面是一根柱子：查圖的位置隨高度擺動，側面才會一團一團鼓出來、收進去。兩種大小，相位隨位置變，不會排成一圈圈橫紋。不多讀圖【提案】
+		float2 q0 = float2(z / 125.0 + p.y / 520.0 + 1.9 * sin(p.x / 830.0), z / 104.0 + p.x / 610.0 + 1.9 * sin(p.y / 710.0)), q1 = float2(z / 41.0 + p.x / 190.0 + 1.7 * sin(p.y / 310.0), z / 47.0 - p.y / 230.0 + 1.7 * sin(p.x / 270.0));
+		return p + K.UNear * smoothstep(350.0, 900.0, z - K.UBaseM) * (50.0 * sin(q0) + 5.0 * sin(q1));
+	}
 	float u = max(z - K.UBaseM - 150.0, 0.0); p -= 0.15 * u * float2(0.9397, 0.3420);
 	if (K.UTuft > 0.0)
 	{
@@ -987,7 +994,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	if (id == 2) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.42, 0.25, 0.19), low * AzrKit_B10(K) * (1.0 - 0.8 * smoothstep(160.0, 420.0, T)));      //b10 中層雲的薄邊：玫瑰金，不是白【提案】
 	if (id == 4) O.AlbedoRGB *= lerp(1.06, 0.60, cav) * lerp(float3(1.0, 1.0, 1.0), float3(0.94, 0.98, 1.05), cav);
 	if (id == 4 && K.UTuft > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.84, 0.91, 1.03), K.UTuft * smoothstep(0.75, 1.15, cav));      // 低處壓成藍灰，雲塔才跳得出來（影片裡就是這樣）【提案】
-	if (tuAo >= 0.0) { float tk = tuLit * lerp(1.0, 0.45, tuAo); O.AlbedoRGB *= lerp(id == 1 ? float3(0.92, 0.96, 1.02) : float3(0.80, 0.92, 1.10), float3(1.0, 1.0, 1.0), saturate(tk)) * tk; O.Emissive *= lerp(1.10, lerp(0.58, 0.82, low), tuAo); }
+	if (tuAo >= 0.0) { float tk = tuLit * lerp(1.0, 0.45, tuAo); O.AlbedoRGB *= lerp(id == 1 ? float3(0.92, 0.96, 1.02) : float3(0.80, 0.92, 1.10), float3(1.0, 1.0, 1.0), saturate(tk)) * tk; O.Emissive *= lerp(1.10, lerp(0.58, 0.82, low), tuAo); if (K.UNear > 0.0 && id == 4) O.Emissive *= 1.0 + K.UNear * float3(0.78, 0.96, 1.20) * (1.0 - low) * smoothstep(0.15, 0.8, tuAo); }
 	if (K.UVeil > 0.0 && id == 4 && tuAo >= 0.0) { float vk = K.UVeil * (1.0 - smoothstep(600.0, 1700.0, T)) * (1.0 - 0.4 * (1.0 - low) * smoothstep(0.52, 0.80, vPat)); O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.50, 0.60, 0.76), float3(0.08, 0.16, 0.34), low), vk); O.Emissive *= lerp(float3(1.0, 1.0, 1.0), float3(0.66, 0.74, 0.90), vk); }      // 低處壓成藍灰，雲頂維持白；太陽低時斜光被雲堆擋住，照不太到低處【提案】
 	if (lidK > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.36, 0.35, 0.35), lidK);
 	if (smOcc > 0.0) { O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.20, 0.23, 0.29), smOcc); O.Emissive *= lerp(1.12, 0.85, smOcc); }
