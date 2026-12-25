@@ -55,8 +55,8 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP(m, s, pix, AZRV_PASS).x; }
 // 消光（1/m）。雲邊寬度至少一個像素，遠處小雲變淡而不是整顆不見
 // 濃度由雲底往上變濃（上升的空氣一路凝出水），所以雲底軟、雲頂利
-// 雲面是利的；雲面外 40 m 有很淡的水氣、裡面 45 m 才到最濃，所以飛進飛出雲是霧慢慢濃、慢慢散，不是兩三格就沒了【提案】
-float AzrVol_Ext(float s, float pix, float z, float den) { float w = 5.0 + pix; return AZRV_EXT * den * lerp(0.45, 1.0, smoothstep(900.0, 1700.0, z)) * (smoothstep(-0.35 * w, w, s) * lerp(0.6, 0.985, smoothstep(0.0, 45.0, s)) + 0.015 * smoothstep(-40.0, 0.0, s)); }
+// 雲面是利的；雲面外 40 m 有很淡的水氣、裡面 50 m 才到最濃，所以飛進飛出雲是霧慢慢濃、慢慢散，不是兩三格就沒了【提案】
+float AzrVol_Ext(float s, float pix, float z, float den) { float w = 5.0 + pix; return AZRV_EXT * den * lerp(0.45, 1.0, smoothstep(900.0, 1700.0, z)) * (smoothstep(-0.35 * w, w, s) * lerp(0.35, 0.985, smoothstep(0.0, 50.0, s)) + 0.015 * smoothstep(-40.0, 0.0, s)); }
 // 看得到多少天、多少海。大範圍的遮蔽事先算好；比它細的凹縫看糊掉的雲面：糊掉後這一點埋在裡面多深，就少看到多少天
 float2 AzrVol_Vis(float3 m, float pit, AZRV_ARGS)
 {
