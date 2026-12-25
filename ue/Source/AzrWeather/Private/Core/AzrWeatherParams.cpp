@@ -427,6 +427,17 @@ double KitFarTopM(const Params& p) {
   return top;
 }
 
+int KitLite(const Params& p) {
+  static const P both[] = {P::CloudRealKitFog, P::CloudRealKitUnder, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitFan, P::CloudRealKitBeam, P::CloudRealKitFront, P::CloudRealKitRain, P::CloudRealKitBand, P::CloudRealKitDayVeil, P::CloudRealKitRelief, P::CloudRealKitUBelly, P::CloudRealKitUJoin};
+  static const P deck[] = {P::CloudRealKitUCov, P::CloudRealKitUTuft, P::CloudRealKitUNear, P::CloudRealKitUVeil, P::CloudRealKitULow};
+  static const P sea[] = {P::CloudRealKitFull, P::CloudRealKitBLong, P::CloudRealKitSunSoft, P::CloudRealKitSplit, P::CloudRealKitFarMid, P::CloudRealKitAVary, P::CloudRealKitThin};
+  for (P q : both) if (p[q] != 0.0) return 0;
+  bool d = true, s = true;
+  for (P q : deck) d = d && p[q] == 0.0;
+  for (P q : sea) s = s && p[q] == 0.0;
+  return d ? 1 : s ? 2 : 0;
+}
+
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double traceKm) {
   const double lowest = (p[P::CloudLowFt] < p[P::CloudBaseFt] ? p[P::CloudLowFt] : p[P::CloudBaseFt]) * kFt;
   double bottom = lowest - 1500.0;

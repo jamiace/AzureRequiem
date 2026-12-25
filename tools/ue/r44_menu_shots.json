@@ -1,0 +1,452 @@
+{
+ "shots": [
+  {
+   "name": "menu_11_day_1612",
+   "pos_ft": [
+    -98425,
+    32808,
+    400
+   ],
+   "yaw": 335,
+   "pitch": 17,
+   "time": 16.2,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 11
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "16-12_白天_400呎_選單11",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_21_dusk_1735",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.58,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 21
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-35_長雲日落_400呎_選單21",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_12_dusk_1736",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.6,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "params": {
+    "WeatherSkyPick": 12
+   },
+   "label": "17-36_日落_400呎_選單12",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_22_dusk_thin_a",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 267.4,
+   "pitch": 12,
+   "time": 17.625,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 22
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-37_薄雲透出太陽_400呎_a_選單22",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_23_dusk_thick",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 267.4,
+   "pitch": 12,
+   "time": 17.625,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 23
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-37_厚雲全擋_400呎_選單23",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_13_dusk_1750",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.84,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 13
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-50_日落_400呎_選單13",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_24_broken_side_f",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 275,
+   "pitch": 14,
+   "time": 17.85,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 24
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-51_長雲橫過太陽_400呎_選單24",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_25_overcast_gaps_h",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 268,
+   "pitch": 10,
+   "time": 17.9,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 25
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-54_滿天雲縫_400呎_選單25",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_14_dusk_1758",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.96,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 14
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-58_日落_400呎_選單14",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_32_dusk_long",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.96,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 32
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-58_厚雲日落_400呎_選單32",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_26_dusk_1758_purple",
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 281,
+   "pitch": 14,
+   "time": 17.96,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 26
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-58_紫橘日落_400呎_選單26",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_30_high_dusk_30k_1804",
+   "pos_ft": [
+    -40250,
+    10790,
+    30000
+   ],
+   "yaw": 292,
+   "pitch": 2,
+   "time": 18.0667,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 30
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "18-04_日落後雲海_30000呎_選單30",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_31_high_dusk_30k",
+   "pos_ft": [
+    -40250,
+    10790,
+    30000
+   ],
+   "yaw": 292,
+   "pitch": 2,
+   "time": 18.323,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 31
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "18-19_日落後雲海_30000呎_選單31",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_29_sea_30k_1736",
+   "pos_ft": [
+    -40250,
+    10790,
+    30000
+   ],
+   "yaw": 250,
+   "pitch": 2,
+   "time": 17.6,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 29
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "17-36_日落雲海_30000呎_選單29",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_27_sea_14k",
+   "pos_ft": [
+    -40250,
+    10790,
+    14000
+   ],
+   "yaw": 250,
+   "pitch": -8,
+   "time": 16.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 27
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "16-30_雲海_14000呎_選單27",
+   "check": [
+    "game"
+   ]
+  },
+  {
+   "name": "menu_28_sea_20k_a",
+   "pos_ft": [
+    -40250,
+    10790,
+    20000
+   ],
+   "yaw": 240,
+   "pitch": -10,
+   "time": 16.5,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "WeatherSkyPick": 28
+   },
+   "vfov": 50,
+   "date": [
+    2026,
+    3,
+    20
+   ],
+   "label": "16-30_雲海_20000呎_a_選單28",
+   "check": [
+    "game"
+   ]
+  }
+ ]
+}

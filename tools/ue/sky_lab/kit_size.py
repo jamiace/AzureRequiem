@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """雲的著色器攤開後有多長：顯示卡的編譯器會把函式整段攤開，同一個大函式多寫一次呼叫，整支就長一大截，每一步都變慢。改 AzrSkyKit.ush 後跑一次，和改之前比。
 迴圈照 Unreal 的樣子寫：視線一步＋往太陽 20 點。只看得出長短，不是毫秒。12-25：r39 26,928、r44 52,265（AzrKit_CDIn 被攤三份）、修正後 36,295。
-用法：python3 kit_size.py <ue/Shaders 資料夾> [另一個資料夾…]（要有 spirv-opt、spirv-dis）"""
+用法：python3 kit_size.py <ue/Shaders 資料夾> [另一個資料夾…] [--lite：加算兩種精簡版材質]（要有 spirv-opt、spirv-dis）"""
 import ctypes as C,re,sys,os,subprocess,collections,tempfile
 import slangpy,glob; S=C.CDLL([f for f in glob.glob(os.path.dirname(slangpy.__file__)+'/libslang*') if 'compiler' in f][0]); V=C.c_void_p; I=C.c_int; B=C.c_char_p
 def fn(n,r,*a): f=getattr(S,n); f.restype=r; f.argtypes=a; return f
@@ -9,12 +9,12 @@ def inc(D,f,seen):
     if f in seen: return ''
     seen.add(f); t=open(os.path.join(D,f),encoding='utf-8').read().replace('#pragma once','')
     return re.sub(r'#include "[^"]*/([^/"]+)"',lambda m: inc(D,m[1],seen) if os.path.exists(os.path.join(D,m[1])) else '',t)+'\n'
-def go(tag,D,defs=()):
+def go(tag,D,defs=(),off=()):
     b=inc(D,'AzrSkyKit.ush',set())
     for a,v in defs: b,n=re.subn(r'(static const float %s = )[\d.]+'%a,r'\g<1>'+v,b); assert n==1,a
     st=re.search(r"struct AzrKit\s*\{(.*?)\};",re.sub(r"//.*","",b),re.S)[1]; names=[n.strip() for l in st.split(";") if 'float ' in l for n in l.replace('float','').split(',') if n.strip()]
     ks=''.join('K.%s=KB[%d];'%(n,i) for i,n in enumerate(names) if n!='Thin' or 'FarReset(bool on) {}' not in b)
-    tx=''.join('K.%s=M;'%n.strip() for l in st.split(";") if 'Texture2D' in l for n in l.replace('Texture2D','').split(','))
+    ks+=''.join('K.%s=0.0;'%n for n in off); tx=''.join('K.%s=M;'%n.strip() for l in st.split(";") if 'Texture2D' in l for n in l.replace('Texture2D','').split(','))
     src='struct RV{float RealTimeReflectionCapture;}; static RV ResolvedView;\n'+b+'''
 Texture2D M,M2; Texture3D Sh,De; SamplerState s0; RWStructuredBuffer<float4> Out; StructuredBuffer<AzrCloudParams> PB; StructuredBuffer<float> KB; StructuredBuffer<float4> In;
 [shader("compute")] [numthreads(8,8,1)] void main(uint3 id : SV_DispatchThreadID)
@@ -32,4 +32,8 @@ Texture2D M,M2; Texture3D Sh,De; SamplerState s0; RWStructuredBuffer<float4> Out
     subprocess.run(['spirv-opt','-O',f,'-o',f],check=True); t=subprocess.run(['spirv-dis',f],capture_output=True,text=True).stdout; ops=collections.Counter(re.findall(r'^\s+(?:%\w+ = )?(Op\w+)',t,re.M)); n=sum(v for k,v in ops.items() if not re.match('Op(Name|Member|Decor|Type|Const|Source|Ext|Cap)',k))
     print(tag,'指令 %d 讀圖 %d 分支 %d 迴圈 %d Phi %d 變數 %d'%(n,sum(v for k,v in ops.items() if 'ImageSample' in k),ops['OpBranchConditional'],ops['OpLoopMerge'],ops['OpPhi'],ops['OpVariable']),flush=True)
 if __name__=='__main__':
-    for a in sys.argv[1:]: go(a,a)
+    a=[x for x in sys.argv[1:] if x!='--lite']
+    for d in a: go(d,d)
+    if '--lite' in sys.argv:
+        t=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../ue/Scripts/build_sky_kit.py'),encoding='utf-8').read(); ns={}; exec(t[t.index('LITE = {'):t.index('def material(')],ns)
+        for k,l in ns['LITE'].items(): go(k,a[0],off=l)
