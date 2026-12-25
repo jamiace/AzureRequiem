@@ -49,7 +49,7 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
 }  // namespace
 
 double TrueSunCloudScale(double el) {
-  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.408, .688, .804, .946};      // light.py 的 SUNK
+  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.609, .785, .951, 1.081};      // light.py 的 SUNK
   int i = 0;
   while (i < 2 && el > x[i + 1]) i++;
   return 2.487 * (y[i] + (y[i + 1] - y[i]) * std::clamp((el - x[i]) / (x[i + 1] - x[i]), 0.0, 1.0));
@@ -71,8 +71,8 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   const bool sun = sunEl > -1.0;      // 太陽下山後看月亮
   const double el = (sun ? sunEl : moonEl) * kDeg, az = (sun ? sunAz : moonAz) * kDeg, v = -std::sin(el), h[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
-  const double x = std::log2(meter / 60000.0), knee = -8.0;
-  o.ev100 = 13.8 + .66 * std::max(x, knee) + .90 * std::min(x - knee, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
+  const double x = std::log2(meter / 60000.0);
+  o.ev100 = 14.0 + .45 * std::max(x, -4.0) + .88 * std::clamp(x + 4, -5.0, 0.0) + .85 * std::min(x + 9, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
   return o;
 }
 

@@ -161,17 +161,15 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 		float3 d = ray(.5f, .5f), Ls, Le; float T = 1, t = 5 + g.f() * J[27], dm = 0, dw = 0; float phs[2][3]; for (int k = 0; k < 2; k++) for (int m = 0; m < 3; m++) { float cs = dot(d, k ? moon : sun); phs[k][m] = hg(J[21] * se[m], cs) * (1 - J[23]) + hg(J[22] * se[m], cs) * J[23]; }
 #ifdef AZR_VOL      // 走法同 cloud_vol/fly.cpp：離雲面多遠就跳多遠；取樣點固定在每條視線自己的格子上
 		{
-			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float lit = -1e9f; float3 Q[3], E; t = 0; Q[0] = Q[1] = Q[2] = E;
+			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float3 Q[3], E; t = 0; Q[0] = Q[1] = Q[2] = E;
 			for (int it = 0; it < 3000 && t < J[17] * 1000 && T > .01f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > AZRV_Z0 + AZRV_H && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
-				float pix = t * pw, fine = max(14.f, t * .0011f), s = AzrVol_Dist(m, pix, 0); if (it == 0) { t += jit * fine; continue; } if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }
-				float2 fp = AzrVol_FineP(m, s, pix, 0); float e = AzrVol_Ext(fp.x, pix, m.z, AzrVol_Den(m, pix, 0)), dt = s > -40 ? max(T > .5f ? 7.f : 14.f, t * .0009f) : fine; if (e <= 1e-6f) { t += dt; continue; }
-				float tr = exp(-e * dt); if (t - lit > max(18.f, t * .0012f))
-				{
-					lit = t; AzrVolSunPt o = AzrVolSun_At(m, pix, fp.y, S, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
-					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < 3; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); }
-				}
+				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
+				const float dt = J[27]; if (it == 0) { t += jit * dt; continue; } float pix = t * pw, s = AzrVol_Dist(m, pix, 0); if (s < -105 - pix) { t += dt * 4; continue; }
+				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < 4; k++) { float3 q = wpos(cam + d * max(t + (k - 1.5f) * .25f * dt, 0.f)); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, 0), pix, 0); float x = AzrVol_Ext(f.x, pix, q.z, den); e += x / 4; pit += x / 4 * f.y; } if (e <= 1e-6f) { t += dt; continue; }
+				float tr = exp(-e * dt); { AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
+					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < 3; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < 3; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
 				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt;
 			}
