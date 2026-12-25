@@ -3,7 +3,7 @@
 用法：UnrealEditor-Cmd.exe <repo>/ue/AzureRequiem.uproject -ExecutePythonScript=<repo>/ue/Scripts/build_mobile_content.py -unattended -RenderOffscreen（不能加 -nullrhi：建材質要有繪圖；不能用 -run=pythonscript：拿不到 StaticMeshEditorSubsystem）
 建：/Game/AzrMobile/M_AzrMobileSky、M_AzrMobileIsland、T_AzrMobileBlank、VT_AzrMobileBlank、Maps/MobileFly、/Game/AzrWeather/PAL_AzrMobileChunk
 著色器本體在 ue/Shaders/AzrMobile.ush；參數由 AAzrMobileGameMode 每格寫。未實測：還沒在 UE 5.9 跑過。"""
-import os, struct, tempfile, zlib
+import json, os, struct, tempfile, zlib
 import unreal as U
 
 MEL, EAL, AT = U.MaterialEditingLibrary, U.EditorAssetLibrary, U.AssetToolsHelpers.get_asset_tools()
@@ -114,23 +114,37 @@ def label():
     setp(a, "rules", r); setp(a, "label_assets_in_my_directory", True); EAL.save_loaded_asset(a)
 
 
+TMP = "/Game/AzrMobile/Tmp"      # 只在記憶體裡，不存檔
+GROVES = ["SM_AzrGrove_" + k for k in "ABCDE"]
+GROVE_LODS = os.environ.get("AZR_GROVE_LOD_DIR", "D:/azr_store/mobile_out/grove_lods")      # tools/ue/mobile/make_grove_lods.py 的輸出
+
+
+def grove_lods(SM, a):
+    """遠看用的三層樹。不用引擎的自動簡化：它會先丟掉小葉，只剩葉團裡的暗粗塊。近處那層不動；換層的大小是【提案】"""
+    name = a.get_name(); info = os.path.join(GROVE_LODS, "grove_lods.json")
+    if not os.path.isfile(info): bad.append("沒有 %s（先跑 tools/ue/mobile/make_grove_lods.py）" % info); return
+    with open(info) as f: want = json.load(f)[name[-1]]
+    if a.get_num_triangles(0) != want[0]: bad.append("%s 有 %d 個三角形，遠樹是照 %d 個的那一版做的：樹的版本不同" % (name, a.get_num_triangles(0), want[0])); return
+    for i in (1, 2, 3):
+        t = U.AssetImportTask(); src = "%s_L%d" % (name, i)
+        for k, v in (("filename", "%s/%s.obj" % (GROVE_LODS, src)), ("destination_path", TMP), ("destination_name", src), ("automated", True), ("replace_existing", True), ("save", False)): t.set_editor_property(k, v)
+        U.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t]); m = EAL.load_asset(TMP + "/" + src)
+        if not isinstance(m, U.StaticMesh) or SM.set_lod_from_static_mesh(a, i, m, 0, True) != i: bad.append("%s：第 %d 層放不進去" % (name, i)); return
+    if not SM.set_lod_screen_sizes(a, [1.0, 0.12, 0.045, 0.015]): bad.append("%s：換層大小設不進去" % name)
+    got = [a.get_num_triangles(i) for i in range(a.get_num_lods())]; U.log("[build_mobile_content] %s：%s" % (name, got))
+    if got != want: bad.append("%s：各層三角形 %s，應該是 %s" % (name, got, want))
+
+
 def meshes():
-    """手機沒有 Nanite，會改畫替代網格；電腦版的岩石替代網格只留 1% 的三角形，在手機上會變成幾塊大平面。這裡只改這份複製過來的內容：岩石改成 100%，樹叢改成四層遠近網格"""
+    """手機沒有 Nanite，會改畫替代網格；電腦版的岩石替代網格只留 1% 的三角形，在手機上會變成幾塊大平面。這裡只改這份複製過來的內容：岩石改成 100%，樹叢加上三層遠看用的網格"""
     n = tris = 0; SM = U.get_editor_subsystem(U.StaticMeshEditorSubsystem)
     for d in ("/Game/AzrWeather/Ground/Rock", "/Game/AzrWeather/Meshes"):
         for p in EAL.list_assets(d, recursive=True):
             a = EAL.load_asset(p)
             if not isinstance(a, U.StaticMesh): continue
             s = SM.get_nanite_settings(a)
-            if "SM_AzrGrove_" in p:
-                # 幾十萬叢樹不能都畫滿：Nanite 在電腦上做的事（遠的少畫幾個三角形），手機用四層網格換。近處 100% 不變【提案】
-                s.set_editor_property("enabled", False); SM.set_nanite_settings(a, s, True)
-                o = U.StaticMeshReductionOptions(); o.set_editor_property("auto_compute_lod_screen_size", False); L = []
-                for pct, size in ((1.0, 1.0), (0.25, 0.12), (0.06, 0.045), (0.01, 0.015)):
-                    r = U.StaticMeshReductionSettings(); r.set_editor_property("percent_triangles", pct); r.set_editor_property("screen_size", size); L.append(r)
-                o.set_editor_property("reduction_settings", L)
-                if SM.set_lods(a, o) != 4: bad.append("%s：建不出四層網格" % p)
-                EAL.save_loaded_asset(a); U.log("[build_mobile_content] %s：%s" % (a.get_name(), [a.get_num_triangles(i) for i in range(a.get_num_lods())]))
+            if a.get_name() in GROVES:
+                s.set_editor_property("enabled", False); SM.set_nanite_settings(a, s, True); grove_lods(SM, a); EAL.save_loaded_asset(a)
             elif s.get_editor_property("enabled") and s.get_editor_property("fallback_percent_triangles") < 1.0:
                 s.set_editor_property("fallback_target", U.NaniteFallbackTarget.PERCENT_TRIANGLES); s.set_editor_property("fallback_percent_triangles", 1.0); SM.set_nanite_settings(a, s, True); EAL.save_loaded_asset(a)
             n += 1; tris += a.get_num_triangles(0)
