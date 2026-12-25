@@ -18,8 +18,9 @@
 
 ## 進 Unreal（未編譯、未實拍）
 
-1. `python3 pack.py <資料夾> <輸出>`，把兩張圖放到 `D:/Azure_Unreal/ue_import/cloud_vol`。
+1. `python3 pack.py <資料夾> <輸出>`，把兩張圖（和 `make_real_cloud_textures.py` 的 T_AzrRealShape_Atlas.png）放到 `D:/Azure_Unreal/ue_import/cloud_vol`。
 2. 編 C++，跑 `ue/Scripts/build_cloud_vol.py`。
+   現成的圖在共用資料夾 `Azure_Requiem/ue_cloud_out/固定立體雲/第一份/`（共約 74 MB）。
 3. 主控台 `azr.CloudVol 1`。預設 0，舊的雲不變。
 
 ## 已知限制

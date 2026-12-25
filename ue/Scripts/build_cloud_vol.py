@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """固定立體雲的材質 M_AzrCloudVol（ue/Shaders/AzrCloudVol.ush）。舊的雲材質不動；遊戲裡用 azr.CloudVol 1 換上。
-先跑：tools/ue/cloud_vol/build.sh（產生 T_AzrVolS.png、T_AzrVolV.png）和 build_real_cloud.py。環境變數 AZR_VOL_DIR＝放圖的資料夾。
+先跑：build_weather_content.py（MPC），把 T_AzrVolS.png、T_AzrVolV.png、T_AzrRealShape_Atlas.png 放進 AZR_VOL_DIR（tools/ue/cloud_vol/build.sh、pack.py 產生）。環境變數 AZR_VOL_DIR＝放圖的資料夾。
 失敗會丟出例外，結束碼不是 0。"""
 import os, sys
 import unreal as U
@@ -43,6 +43,7 @@ def material(mpc, art, vs, vv, shape):
 
 if __name__ == "__main__":
     mpc = bw.EAL.load_asset(bw.MPC_PATH); art = rc.art_mpc(); bw.TEX_DIR = bw.ROOT + "/Textures/CloudsReal"
-    material(mpc, art, volume("T_AzrVolS.png", "VT_AzrVolS", 2048, True), volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"))
+    shape = bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape") or volume("T_AzrRealShape_Atlas.png", "VT_AzrRealShape", 128, False)
+    material(mpc, art, volume("T_AzrVolS.png", "VT_AzrVolS", 2048, True), volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False), shape)
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_cloud_vol] 完成")
