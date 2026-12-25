@@ -66,8 +66,8 @@ def terrain(g):
     # 山谷水氣：底色和法線往水氣靠，明暗交給引擎（日落時自然是天色）
     cam = g.node(U.MaterialExpressionCameraPositionWS, -1800)
     bk = back(g, wp, cam)
-    va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * 1.0 * lerp(0.12, 0.85, smoothstep(0.55, 0.10, SunD.z)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, SunD.z));      // 水氣清晨、傍晚濃，中午曬散", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
-    bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
+    va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
+    bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A, SunD.z);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
     g.prop(back_base(g, bv, vn, wp, cam, bk), MP.MP_BASE_COLOR)
     nv = g.custom("法線＋水氣", "return AzrIsland_VapourN(N, W, Cam, A);", [("N", nrm), ("W", wp), ("Cam", cam), ("A", va)], F3, include=USH)
     g.prop(g.custom("逆光：法線", "return AzrIsland_BackN(N, N0, K);", [("N", nv), ("N0", vn), ("K", bk)], F3, include=USH), MP.MP_NORMAL)
@@ -86,8 +86,8 @@ return c * lerp(0.16, 1.25, v * v);""", [("W", wp), ("UV", uv)], F3, include=USH
     base = backlit(g, base, vn)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
     bk = back(g, wp, cam)
-    va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * 0.6 * lerp(0.12, 0.85, smoothstep(0.55, 0.10, SunD.z)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, SunD.z));      // 水氣清晨、傍晚濃，中午曬散", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
-    bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
+    va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * AzrIsland_VapourTree(SunD.z) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
+    bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A, SunD.z);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
     g.prop(back_base(g, bv, vn, wp, cam, bk), MP.MP_BASE_COLOR)
     g.prop(g.custom("樹：透光", "return B * float3(0.9, 1.1, 0.45) * (1.0 - 0.6 * K);", [("B", base), ("K", bk)], F3, include=USH), MP.MP_SUBSURFACE_COLOR)
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
@@ -124,7 +124,8 @@ def meshes(mat):
 
 def main():
     mpc = bw.EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")
-    material("M_AzrIslandReal", mpc, terrain, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
+    # 雙面：各塊分開簡化後接縫會裂開不到一個像素，單面時從裂縫鑽進去只看得到背面、一路穿到天空（日落的亮點、白天暗崖上的細白線）
+    material("M_AzrIslandReal", mpc, terrain, two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
     meshes(material("M_AzrGrove", mpc, grove, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True,
                     used_with_nanite=True, used_with_instanced_static_meshes=True))
     bw.log("島與樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))
