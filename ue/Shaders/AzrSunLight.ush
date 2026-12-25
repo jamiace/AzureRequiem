@@ -3,7 +3,7 @@
 //
 // 接法：雲形那邊只要交一個「世界座標 → 消光（1/公尺）」，形狀不准看鏡頭、不准看太陽。
 //   Extinction    ＝ 雲形的消光
-//   Albedo        ＝ AzrSunLight_Albedo(t0, t1)（只看這一點埋在雲裡多深，不看時刻、方位、天空編號；不會大於 1）
+//   Albedo        ＝ AzrSunLight_Albedo(S, t0, t1)（這一點離雲的另一面多遠、離雲邊多遠；不看鏡頭、天空編號；不會大於 1）
 //   EmissiveColor ＝ AzrSunLight_Emissive(…)（只有天空光；天空表全 0 時一定是 0）
 //   AmbientOcclusion ＝ 0（引擎自己那份沒有方向的天光關掉，不然算兩次）
 //   引擎端的值在 tools/ue/sunlight/README.md。
@@ -16,23 +16,28 @@
 
 static const float AZR_SL_ALBEDO = 1.0;      // 天空光用：水滴幾乎不吸光
 #ifndef AZR_SL_ESC      // 校準程式會自己定義
-#define AZR_SL_ESC 0.744      // 見 AzrSunLight_Albedo；對光子追蹤校準出來的
+#define AZR_SL_ESC 0.716      // 見 AzrSunLight_Albedo；對光子追蹤校準出來的
 #endif
 static const float AZR_SL_K = 0.1125;      // 0.75 × (1 − 0.85)；0.85＝雲滴的平均前向程度
 
 // 六個方向的天空亮度（cd/m²），由導演程式每格照當下的大氣算好傳進來：上、下（海面反光）、朝太陽、背太陽、太陽左、太陽右
 // 四個水平方向也可以換成任何互相垂直的固定方向（例如事先算好的立體貼圖用貼圖自己的兩軸），只要六個亮度和六個厚度用同一組方向
-struct AzrSkySix { float3 Up, Down, Sun, Anti, Left, Right; };
+// AwayA、AwayB：光往哪邊穿過去。六個方向各佔幾成＝(−光源方向 · 那個方向) 取正再平方，加起來剛好 1；由導演程式每格算
+struct AzrSkySix { float3 Up, Down, Sun, Anti, Left, Right; float4 AwayA; float2 AwayB; };
 
 float AzrSunLight_G(float tau) { return 1.0 / (1.0 + AZR_SL_K * max(tau, 0.0)); }
 
-// 引擎只算兩階多重散射，不知道靠近雲面的光會從旁邊漏掉：同樣一段往太陽的厚度，雲塊正中間比雲邊亮。這裡用同一組「出去的容易度」補回來：越靠雲面漏越多
-// 名字有 G 的兩支直接吃六個 G（事先算好存成貼圖時用）
-float AzrSunLight_AlbedoG(float4 a, float2 b) { return 1.0 - AZR_SL_ESC * (a.x + a.y + a.z + a.w + b.x + b.y) / 6.0; }
-float AzrSunLight_Albedo(float4 t0, float2 t1)
+// 引擎只算兩階多重散射，不知道光會從雲的另一面漏掉：同樣被太陽正照，底下雲薄的地方光穿過去了，比較暗；底下雲厚的地方光被彈回來，比較亮
+//   平板雲的雙流近似：彈回來的比例 ＝ 1 − G（往光穿過去的那一面）。光子追蹤量到的也是這樣（正午雲頂的明暗和這個 G 相關 −.8～−.9，2026-12-26）
+float AzrSunLight_AlbedoG(AzrSkySix S, float4 a, float2 b)
+{
+	float away = a.x * S.AwayA.x + a.y * S.AwayA.y + a.z * S.AwayA.z + a.w * S.AwayA.w + b.x * S.AwayB.x + b.y * S.AwayB.y;
+	return 1.0 - AZR_SL_ESC * away;
+}
+float AzrSunLight_Albedo(AzrSkySix S, float4 t0, float2 t1)
 {
 	float4 a = t0; float2 b = t1; a.x = AzrSunLight_G(t0.x); a.y = AzrSunLight_G(t0.y); a.z = AzrSunLight_G(t0.z); a.w = AzrSunLight_G(t0.w); b.x = AzrSunLight_G(t1.x); b.y = AzrSunLight_G(t1.y);
-	return AzrSunLight_AlbedoG(a, b);
+	return AzrSunLight_AlbedoG(S, a, b);
 }
 
 // t0＝上、下、朝太陽、背太陽；t1＝左、右：這一點往六個方向各隔著多少光學厚度
