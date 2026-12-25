@@ -1480,11 +1480,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		if (SkyLightComp) SkyLightComp->SetIntensity(1.f);
 	}
 
+	TrueSunSkyE = FLinearColor(F(T.sky[0][0] * UE_DOUBLE_PI), F(T.sky[0][1] * UE_DOUBLE_PI), F(T.sky[0][2] * UE_DOUBLE_PI), 0.f);
 	// ---- 六個方向的天空亮度 → 雲材質
 	if (UWorld* W = GetWorld())
 		if (UMaterialParameterCollectionInstance* Inst = W->GetParameterCollectionInstance(SunMPC))
 		{
 			static const FName Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
+			Inst->SetVectorParameterValue(TEXT("AwayA"), FLinearColor(F(T.away[0]), F(T.away[1]), F(T.away[2]), F(T.away[3])));
+			Inst->SetVectorParameterValue(TEXT("AwayB"), FLinearColor(F(T.away[4]), F(T.away[5]), 0.f, 0.f));
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 
@@ -1519,10 +1522,11 @@ void AAzrWeatherDirector::UpdateNightDome()
 {
 	const azrw::Params& A = AppliedParams;
 	// 剛建好先畫幾格暖身：引擎第一次畫這個材質時管線還沒備好會跳過不畫，天空就黑一格；放在開場就看不到【提案】
-	const bool bWant = !bTrueSunWas && A.B(P::SkyNightDome) && (azrw::WebNightAmount(SunState.elevationDeg) > 1e-3 || azrw::HorizonCumulusAmount(A) > 1e-3 /* 白天也要這顆球：遠方積雲畫在上面 */ || bFarReady /* 遠景圖也貼在上面 */ || (NightDome && NightDomeWarm < 30));
+	// 真的太陽光：這顆球只多畫星星和月面，天空照引擎的大氣；太陽 3 度以下才擺上（那時星星比天空暗幾萬倍，看不出接手）
+	const bool bWant = bTrueSunWas ? SunState.elevationDeg < 3.0 || (NightDome && NightDomeWarm < 30) : A.B(P::SkyNightDome) && (azrw::WebNightAmount(SunState.elevationDeg) > 1e-3 || azrw::HorizonCumulusAmount(A) > 1e-3 /* 白天也要這顆球：遠方積雲畫在上面 */ || bFarReady /* 遠景圖也貼在上面 */ || (NightDome && NightDomeWarm < 30));
 	if (NightDome && NightDomeWarm < 30) NightDomeWarm++;
 	// 一開始就建好藏著：傍晚要用到才建的話，球的網格第一格還沒備好，天空會整片黑一格（2026-12-24 連續錄影抓到，16:36）
-	if (!NightDome && A.B(P::SkyNightDome) && !bNightDomeTried)
+	if (!NightDome && (bTrueSunWas || A.B(P::SkyNightDome)) && !bNightDomeTried)
 	{
 		bNightDomeTried = true;
 		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -1562,7 +1566,7 @@ void AAzrWeatherDirector::UpdateNightDome()
 			if (!NightDome->GetComponentLocation().Equals(C, 100.0)) NightDome->SetWorldLocation(C);
 			// 寫實外觀：球縮到看得到的海面盡頭（低空 65 km、越高越遠），蓋住更遠那一條全黑的海 → 海面接到地平線的天空色，沒有黑帶。
 			//   高度每 250 m 一格才換大小，不會每格重設
-			const double RKm = RealLook(A) ? 65.0 + 25.0 * FMath::RoundToDouble(FMath::Max(0.0, C.Z * 1e-5) * 4.0) / 4.0 : 20000.0;
+			const double RKm = RealLook(A) && !bTrueSunWas ? 65.0 + 25.0 * FMath::RoundToDouble(FMath::Max(0.0, C.Z * 1e-5) * 4.0) / 4.0 : 20000.0;
 			const FVector Sc(RKm * 1e5 / 50.0);
 			if (!NightDome->GetComponentScale().Equals(Sc, 1.0)) NightDome->SetWorldScale3D(Sc);
 		}
@@ -1606,7 +1610,7 @@ void AAzrWeatherDirector::PushMPC()
 	TArray<float>& Values = MpcValues;
 	Values.Reset(ScalarNames.Num());      // 保留上一格的配置
 	for (int32 I = 0; I < azrw::kParamCount; I++)
-		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyHorizonCumulus) ? azrw::HorizonCumulusAmount(A) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
+		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyHorizonCumulus) ? (bTrueSunWas ? 0.0 : azrw::HorizonCumulusAmount(A)) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
 	// 雲視線每一步的長度：材質用它把 Emissive 校正成「只算一次」（UE 5.9 VolumetricCloud.usf 每一階多重散射都各加一次 Emissive，見 AzrCloud.ush AzrCloud_UE_EmissiveFix）
 	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
 	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
@@ -1614,8 +1618,9 @@ void AAzrWeatherDirector::PushMPC()
 	const double Steps = FMath::Max(2.0, FMath::Min(96.0 * A[P::CloudViewSamples] * RealRainK(A) * (bCloudDuskSteps ? 0.488 : 1.0) * (RealLook(A) ? FMath::Min(2.0, azrw::CloudTraceSampleK(A, bCloudTraceHigh)) * (bCloudLowMode ? 0.5 : 1.0) * GKitNearK * GKitFarK : azrw::CloudTraceSampleK(A, bCloudTraceHigh)), CapVar ? double(CapVar->GetInt()) : 768.0));
 	const double StepM = (VolCloudMat || VolSunMat) && CVarCloudVol.GetValueOnGameThread() > 0 ? VolStepM() : CVarAzrCloudEmissiveFix.GetValueOnGameThread() != 0 ? StepFullKm * 1000.0 / Steps : 0.0;
 	// 第七輪：網頁夜空（NightSky.ts）的輸入
-	const double NightN = A.B(P::SkyNightDome) ? azrw::NightDomeAmount(SunState.elevationDeg, A[P::SkyNightLate]) : 0.0;
-	const double NightToLum = NightDisplayToLum(A, SunState.elevationDeg);
+	// 真的太陽光：網頁那一套夜景（把海、島、雲墊亮）全部關掉，海和島的光只來自月亮和天空。SkyNightWeb 給負數＝夜空球只加星星，數字是亮度
+	const double NightN = bTrueSunWas ? 0.0 : A.B(P::SkyNightDome) ? azrw::NightDomeAmount(SunState.elevationDeg, A[P::SkyNightLate]) : 0.0;
+	const double NightToLum = bTrueSunWas ? 0.0 : NightDisplayToLum(A, SunState.elevationDeg);
 	// 第八輪：月光雲影強度（月光沒亮、真實月亮模式、開關關＝0）
 	const bool bMoonLit = MoonLight && MoonLight->IsVisible();
 	const double MoonShadowK = (A.B(P::MoonCloudShadow) && A.B(P::MoonWebSchedule) && bMoonLit)
@@ -1625,7 +1630,7 @@ void AAzrWeatherDirector::PushMPC()
 	                          SunState.elevationDeg, SunState.azimuthDeg, MoonState.elevationDeg, MoonState.azimuthDeg, MoonState.illumination,
 	                          Night, Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, double(CloudFrameIndex), StepM, StepFullKm, azrw::CloudTraceKm(A, bCloudTraceHigh),
 	                          GetPlanetRadiusKm(), CloudAerialK(A), AerialScaleUE(A, SunState.elevationDeg, AerialCamM), A[P::SkyAerial] * kWebAerialToUE,
-	                          NightN, NightToLum, A[P::TimeHour] * UE_DOUBLE_PI / 12.0,
+	                          bTrueSunWas ? -azrw::kTrueSunStarLum : NightN, NightToLum, A[P::TimeHour] * UE_DOUBLE_PI / 12.0,
 	                          A[P::SkyNightStars] * azrw::WebTwilight(SunState.elevationDeg, -3.0, -8.0),
 	                          A[P::SkyNightGalaxy] * azrw::WebTwilight(SunState.elevationDeg, -12.0, -18.0),
 	                          MoonShadowK};
@@ -1713,7 +1718,7 @@ void AAzrWeatherDirector::PushMPC()
 		{NamePostWebLookH, FLinearColor(F(Look.h[0]), F(Look.h[1]), F(Look.h[2]), F(Look.h[3]))},
 		{NamePostWebLookV, FLinearColor(F(Look.vignette), 0.f, A.B(P::PostWebLook) ? 1.f : 0.f, 0.f)},
 		// 第七輪：網頁的月光照雲（MoonWebSchedule 關＝0，雲材質整段不跑）與夜間雲的環境光（夜晚程度 0＝0）
-		{NameMoonCloudLight, A.B(P::MoonWebSchedule) ? Lin(azrw::WebMoonCloudColor(A[P::SunIntensity], SunState.elevationDeg, MoonState.elevationDeg, A[P::MoonWebCloud])) * FLinearColor(1.f, 1.f, 1.f, 0.f) + FLinearColor(0.f, 0.f, 0.f, 3.f)
+		{NameMoonCloudLight, A.B(P::MoonWebSchedule) && !bTrueSunWas ? Lin(azrw::WebMoonCloudColor(A[P::SunIntensity], SunState.elevationDeg, MoonState.elevationDeg, A[P::MoonWebCloud])) * FLinearColor(1.f, 1.f, 1.f, 0.f) + FLinearColor(0.f, 0.f, 0.f, 3.f)
 		                                             : FLinearColor(0.f, 0.f, 0.f, 3.f)},
 		{NameCloudNightAmbient, FLinearColor(F(0.012 * NightN * NightToLum), F(0.021 * NightN * NightToLum), F(0.034 * NightN * NightToLum), RealLook(A) ? 1.f / 45000.f : 0.f)},
 	};
@@ -1750,7 +1755,7 @@ void AAzrWeatherDirector::PushMPC()
 	for (int32 K = 0; K < azrw::kWebSkyIrrRows; K++)
 	{
 		const double Hkm = K * azrw::kWebSkyIrrRowKm;
-		SetVec(NameCloudSkyIrr[K], Lin(azrw::WebSkyIrradianceLux(A[P::SunIntensity], Hkm, SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) +
+		SetVec(NameCloudSkyIrr[K], bTrueSunWas ? TrueSunSkyE + FLinearColor(0.f, 0.f, 0.f, F(Hkm)) : Lin(azrw::WebSkyIrradianceLux(A[P::SunIntensity], Hkm, SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) +
 		                               FLinearColor(0.f, 0.f, 0.f, F(Hkm)));
 	}
 	// 第八輪 SkyHazeSkySource 1：網頁薄霧的天空色（鏡頭高度、太陽仰角，相對太陽方位每 22.5° 一格；材質依方位內插，見 AzrHaze.ush AzrHaze_WebSkyC）。
@@ -1766,7 +1771,7 @@ void AAzrWeatherDirector::PushMPC()
 	}
 	// 第八輪：網頁夜間環境光（島材質 Emissive；SkyGroundNightAmbient 0＝0）
 	{
-		const double Gk = A[P::SkyGroundNightAmbient];
+		const double Gk = bTrueSunWas ? 0.0 : A[P::SkyGroundNightAmbient];
 		const azrw::WebGroundAmbient Ga = Gk > 0.0 ? azrw::WebGroundAmbientLux(A[P::SunIntensity], SunState.elevationDeg, A[P::PostWebStorm], A[P::SunWeatherScale], true)
 		                                           : azrw::WebGroundAmbient{};
 		SetVec(NameGroundWebAmbientSky, FLinearColor(F(Ga.sky.r * Gk), F(Ga.sky.g * Gk), F(Ga.sky.b * Gk), 0.f));

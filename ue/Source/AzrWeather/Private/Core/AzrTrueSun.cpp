@@ -8,7 +8,7 @@ namespace {
 #include "AzrTrueSunTable.inc"
 
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
-constexpr double kHoldEl = -6.5;      // 引擎的天空從這裡往下掉得比真的快
+constexpr double kHoldEl = -5.0;      // 引擎的天空從這裡往下掉得比真的快
 constexpr double kUAxisAz = 294.9;
 
 // 查表（亮度跨好幾個數量級，取對數內插）
@@ -49,10 +49,10 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
 }  // namespace
 
 double TrueSunCloudScale(double el) {
-  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.403, .669, .749, .914};      // light.py 的 SUNK
+  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.609, .785, .951, 1.081};      // light.py 的 SUNK
   int i = 0;
   while (i < 2 && el > x[i + 1]) i++;
-  return 3.913 * (y[i] + (y[i + 1] - y[i]) * std::clamp((el - x[i]) / (x[i + 1] - x[i]), 0.0, 1.0));
+  return 2.487 * (y[i] + (y[i + 1] - y[i]) * std::clamp((el - x[i]) / (x[i + 1] - x[i]), 0.0, 1.0));
 }
 
 double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 60.0); }      // 2.75 km＝固定立體雲的雲頂
@@ -68,8 +68,11 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   AddSky(moonAz, moonEl, o.moonLux, kTrueSunMoonColor, o, meter);
   for (int i = 0; i < 6; i++) if (i != 1) for (int c = 0; c < 3; c++) o.sky[i][c] += night[c] * (i < 1 ? 1.0 : 0.5);
   meter += 3.14159265 * (night[0] * .2126 + night[1] * .7152 + night[2] * .0722);
-  const double x = std::log2(meter / 60000.0), knee = -8.0;
-  o.ev100 = 13.8 + .66 * std::max(x, knee) + .90 * std::min(x - knee, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
+  const bool sun = sunEl > -1.0;      // 太陽下山後看月亮
+  const double el = (sun ? sunEl : moonEl) * kDeg, az = (sun ? sunAz : moonAz) * kDeg, v = -std::sin(el), h[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
+  for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
+  const double x = std::log2(meter / 60000.0);
+  o.ev100 = 14.4 + .55 * std::max(x, -4.0) + .88 * std::clamp(x + 4, -5.0, 0.0) + .85 * std::min(x + 9, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
   return o;
 }
 
