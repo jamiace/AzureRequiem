@@ -1311,7 +1311,11 @@ void AAzrWeatherDirector::UpdateFarPano()
 	const bool bLook = FMath::Abs(SunEl - FarLastSunEl) > 0.5 || (Key != FarKey && !bSlow) || (bFarReady && FMath::Abs(SunEl - FarRounds[FarRounds[FarBack].bStarted ? FarBack : FarFront].SunEl) > 1.0);
 	const FVector Rel = C - FVector(WindOffsetXM, WindOffsetYM, 0.0);      // 對著雲的位置：瞬間移動、風的累積歸零都算
 	const bool bGo = bFarPending;      // 上一格就等著重算。材質參數（MPC）在這之後才送出去，跳的那一格就算會拿到舊的日光，所以晚一格開始
-	if (FVector::Dist(Rel, FarLastCam) > 1500.0) ResetFarPano();
+	// 薄雲搬到天空球、或搬回體積雲（VolumeParams 的薄雲量一下子差很多）：舊圖裡的薄雲會疊成兩份或不見，整張重來；慢慢變的照舊一輪一輪更新
+	const double ThinIn = VolumeParams()[P::CloudRealKitCAmt];
+	const bool bThinJump = FMath::Abs(ThinIn - FarThinIn) > 0.05;
+	FarThinIn = ThinIn;
+	if (bThinJump || FVector::Dist(Rel, FarLastCam) > 1500.0) ResetFarPano();
 	else if (bLook) { bFarPending = true; if (!bFarReady) FarRounds[FarBack].bStarted = false; }
 	FarYawRate += (FMath::Clamp(FMath::FindDeltaAngleDegrees(FarLastYaw, Yaw) / Dt, -180.0, 180.0) - FarYawRate) * FMath::Min(Dt / 0.2, 1.0);
 	FarKey = Key;

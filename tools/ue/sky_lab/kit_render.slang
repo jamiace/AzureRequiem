@@ -37,6 +37,7 @@ void render(uint3 id : SV_DispatchThreadID)
 	float2 px = Px[id.x]; float ce = cos(px.y); float3 d = float3(ce * cos(px.x), ce * sin(px.x), sin(px.y));      // px＝方位（自北順時針）、仰角
 	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(E[117], E[118]);
 	float lo[3] = {K.ABaseM - 0.85 * K.AThickM - 120.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 7300.0}, hi[3] = {K.ABaseM + 1.3 * K.AThickM + 2100.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0}; bool on[3] = {K.ACov > 0.0, K.BCov > 0.0, K.CAmt > 0.0};
+	if (K.Far > 0.0 && K.FarMid > 1.0) lo[0] = min(lo[0], 1300.0 - 0.85 * K.AThickM - 120.0);      // 最遠的連片雲往下壓（AzrKit_FarBase）；以前有高空雲時剛好被第三層的範圍蓋到，薄雲搬走後海平線會空一條
 	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }

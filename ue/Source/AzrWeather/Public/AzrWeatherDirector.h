@@ -181,6 +181,7 @@ private:
 	FVector FarLastCam = FVector::ZeroVector;       // 上一格鏡頭對著雲的位置（扣掉風）
 	int32 FarPrev = 0, FarFront = 1, FarBack = 2;
 	double FarFade = 1.0, FarLastSunEl = 1e9, FarLastYaw = 0.0, FarYawRate = 0.0;
+	double FarThinIn = 0.0;      // 遠景圖裡的薄雲量（上一格）
 	uint32 FarKey = 0;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;

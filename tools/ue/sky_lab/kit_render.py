@@ -25,6 +25,7 @@ def textures(R=None):
     os.makedirs(CACHE, exist_ok=True)
     if not os.path.exists(CACHE + "/h.npy"):      # 每種天空自己的高空雲：環境變數 AZR_KIT_HIGH＝make_sky_highs.py 的輸出資料夾，沒給就空白
         H = np.zeros((4096, 4096, 4), "f4"); g = os.environ.get("AZR_KIT_HIGH"); o = []
+        if not g: print("注意：沒給 AZR_KIT_HIGH，高空薄雲（CDir 有小數的）會是空白，次數和畫面都少了薄雲")
         for k in range(16):
             if g and os.path.exists(f"{g}/tiles/{k + 4}.npy"): y, x = k % 4 // 2 * 2048, k % 2 * 2048; H[y:y + 2048, x:x + 2048, k // 4] = np.load(f"{g}/tiles/{k + 4}.npy")
         while True:
