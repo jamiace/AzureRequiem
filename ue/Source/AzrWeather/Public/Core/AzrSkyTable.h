@@ -123,7 +123,11 @@ inline const SkyEntry* WeatherSky(int type) {
     V(SkyRealMie, 0.03), V(SkyMieAnisotropy, 0.35), V(SkyRealAerial, 0.6), V(CloudTracingMaxKm, 190), V(SunCloudLight, 0.6),
     V(CloudRealMsOcclusion, 0.85), V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0), V(OceanSea22Day, 1), V(MoonWebCloud, 0.02)};      // 雲蓋滿的夜裡月光只剩一點，不然半夜比黃昏還亮
   auto make = [](int id, const char* key, const char* label, std::vector<std::pair<P, double>> own) {
-    own.insert(own.end(), common.begin(), common.end());
+    for (const auto& c : common) {      // 自己寫了的不用共同值
+      bool has = false;
+      for (const auto& o : own) if (o.first == c.first) has = true;
+      if (!has) own.push_back(c);
+    }
     return SkyEntry{id, key, label, Morning | Day | Dusk | Night, 0, own};
   };
   static const SkyEntry overcast = make(9002, "overcast", "陰天：整片灰雲", {
@@ -144,9 +148,10 @@ inline const SkyEntry* WeatherSky(int type) {
     K(DayTone, 0), K(DayVeil, 0), K(Round, 1), K(Far, 1), K(FarMid, 1), K(UpDet, 1), K(Top, 1), K(SunSoft, 1), V(CloudTracingMaxKm, 190), V(CloudTracingHighKm, 190), V(SkyRealHorizon, 3),
     V(SkyIslandFill, 1), V(SunDiskBrightness, 0.02), V(SunCloudLight, 4), V(CloudRealMsOcclusion, 0.85), V(SkyRealMie, 0.0015), V(SkyRealAerial, 0.6),
     V(SunCloudShadowOnAtmosphere, 0), V(SunRealShaftBloom, 0), V(OceanRealTint, 0.6), V(SkyDuskOzone, 0.003), V(PostExposureBias, -0.55), V(PostContrast, 1.18), V(PostSaturation, 1.25)}};
-  // 霧：低灰雲貼近海面；濃霧本身仍由 UE 的高度霧畫（FogDensity），這裡只換雲和空氣
+  // 霧：低灰雲、又濃又低的水氣，天和海一起淡進灰白（不用 UE 的高度霧）；傍晚的水氣在 GreyDusk() 收淡
   static const SkyEntry fog = make(9006, "fog", "霧：低灰雲、灰白空氣", {
-    K(ABaseM, 600), K(AThickM, 700), K(Shade, 1.6), K(ARag, 0.8), K(UpDet, 0.3), K(Wide, 1), K(Gray, 1), K(Rain, 0.5),
+    K(ABaseM, 600), K(AThickM, 700), K(Shade, 1.6), K(ARag, 0.3), K(UpDet, 0), K(Wide, 1), K(Gray, 1), K(Rain, 0.5),
+    V(SkyRealMie, 0.3), V(SkyMieHeight, 0.4), V(SkyRealAerial, 3), V(SkyDuskMieMin, 0),
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.5), V(PostContrast, 1.05), V(PostSaturation, 0.6), V(PostRainDuskEV, 0.4)});
   switch (static_cast<EWeather>(type)) {
     case EWeather::Cloudy: return &cloudy;
