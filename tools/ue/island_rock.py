@@ -1,5 +1,5 @@
 """把 55 公尺一格的島，離線算成有真立體岩壁的網格（2026-12-24【提案】）。
-原本的岩壁像布幕，是因為底下只有光滑的大面；這裡依序做：雨水沖溝 → 岩層台階 → 有稜角的岩塊（沿法線推出去），陡的地方自動切細。
+原本的岩壁像布幕，是因為底下只有光滑的大面；這裡依序做：雨水沖溝 → 有稜角的大岩塊（沿法線推出去），陡的地方自動切細。
 輸出在 D:/azr_store/island_rock（不進 GitHub）：tile_*.bin（位置、法線、三角形）、height.bin（種樹用的高度）、preview.png。
 12/25（導演：峭壁修緩、加綠化）：高度先經過 soften_islands.py 削緩；岩塊只留在還很陡的地方和少數新崩塌的疤（Scar，和 AzrIslandReal.ush 的 AzrIsland_Scar 同一條式子），其餘是長得住草木的坡。
 12/25 晚（導演看到岩面有黑色裂口、兩層殼）：岩塊往旁邊推的時候，窄溝兩側會互相穿過去、三角形翻面。改成：太窄的溝先墊寬；推完逐個三角形檢查，翻面或太陡的地方把推出量收小，直到一個都沒有
@@ -17,7 +17,6 @@ CX, CY = 4000.0, -6000.0                             # 島中心：UE X（北）
 K = 4                                                # 底網格：每格切幾份（13.7 m）
 TILES = int(os.environ.get("AZR_ROCK_TILES", "1"))      # 1＝整座島一塊（沒有接縫）
 SLOT = 11.0                                          # 溝底最多比四周平均低這麼多（m），更深更窄的墊起來【提案】
-FACET_K = 24.0                                       # 岩塊之間接得多快：越大越銳利【提案】
 SLOT_WIDE = 18.0                                     # 沖溝最多比周圍（約 35 m 內的平均）深幾公尺【提案】
 MIN_AREA, MIN_NZ = 0.15, 0.20                        # 推完以後：俯視面積至少留 15%、最陡約 78 度【提案】
 GULLY = float(os.environ.get("AZR_ROCK_GULLY", "1"))      # 從崖頂到山腳的大溝和尖脊；0＝原樣【提案】
@@ -27,8 +26,8 @@ BLUFF = 0.12                                          # 崖面有幾成是真的
 BLUFF_AT = ((1080.0, -2560.0, 380.0),)                # 一定要有崖的地方（北、東、半徑 m）：近看崖面的機位 cliff1【提案】
 BLUFF_NO = ((2700.0, 560.0, 520.0), (2725.0, -2600.0, 450.0))      # 不要崖的地方：岸邊緊貼高山的矮丘，背光時像黑色坑洞；導演圈的那片右上【提案】
 SLOPE_MAX = 1.55                                     # 地形本身最陡 57 度（岩塊推出來後會再陡一些）【提案】
-LAYER, LAYER_K = 22.0, float(os.environ.get("AZR_ROCK_LAYER", "0.65"))      # 岩層平均幾公尺厚、多明顯（0＝沒有層）【提案】
-EDGE_ROCK = float(os.environ.get("AZR_ROCK_EDGE", "7.5"))      # 岩面最後再切細到幾公尺；9.5＝不再切【提案】
+BLOCK, BLOCK_K = 72.0, float(os.environ.get("AZR_ROCK_BLOCK", "0.55"))      # 大岩塊平均幾公尺、凸多少【提案】
+EDGE_ROCK = float(os.environ.get("AZR_ROCK_EDGE", "9.5"))      # 岩面最後再切細到幾公尺；9.5＝不再切【提案】
 SKIRT = 40.0                                         # 裙邊深度（m）：25 km 外一個像素約 20 m，要比它深【提案】
 t0 = time.time()
 def log(*a): print("%6.1fs" % (time.time() - t0), *a, flush=True)
@@ -60,19 +59,16 @@ def fbm(x, y, z, s, o):
     return r / t
 
 @njit(cache=True)
-def facet(x, y, z, s):
-    """碎岩：每一塊有自己的凸出量和傾斜的平面；回傳（平面高度 -1～1、離裂縫多遠）"""
-    i, j, k = int(np.floor(x)), int(np.floor(y)), int(np.floor(z)); d1 = 9.0; d2 = 9.0; r = 0.0; t = 0.0
+def block(x, y, z, s):
+    """大岩塊：每塊是一個歪著的多面體，取最凸的那一塊。面是平的、交界是一條折線，沒有高低差，網格不用切細也撐得住稜角。每塊朝向都不同，排不成橫線。回傳約 -0.5～0.5"""
+    i, j, k = int(np.floor(x)), int(np.floor(y)), int(np.floor(z)); r = -9.0
     for a in range(-1, 2):
         for b in range(-1, 2):
             for c in range(-1, 2):
-                h = hsh(i + a, j + b, k + c, s); px = i + a + h[0] - x; py = j + b + h[1] - y; pz = k + c + h[2] - z; d = px * px + py * py + pz * pz
-                g = hsh(i + a, j + b, k + c, s + 31); w = np.exp(-FACET_K * d); t += w      # 相鄰兩塊在裂縫兩邊慢慢接起來：高低差一步跳過去，網格會折成薄片和尖刺
-                r += w * ((g[0] * 2 - 1) * 0.75 - (px * (g[1] - 0.5) + py * (g[2] - 0.5) + pz * (h[0] * 1.6 - 1.1)) * 1.3)
-                if d < d1: d2 = d1; d1 = d
-                elif d < d2: d2 = d
-    r /= t + 1e-30
-    return r, np.sqrt(d2) - np.sqrt(d1)
+                h = hsh(i + a, j + b, k + c, s); g = hsh(i + a, j + b, k + c, s + 31); px = x - i - a - h[0]; py = y - j - b - h[1]; pz = z - k - c - h[2]
+                an = 6.2831853 * g[0]; cz = (g[1] * 2 - 1) * 0.35; cz += 0.45 if cz >= 0 else -0.45; sz = np.sqrt(1 - cz * cz); ux = np.cos(an) * sz; uy = np.sin(an) * sz; vx = -np.sin(an); vy = np.cos(an)      # u、v、n 互相垂直；頂面一定歪 27～53 度：水平的頂面切過坡面，就是一條橫線
+                m = max(abs(px * ux + py * uy + pz * cz) * 0.8, abs(px * vx + py * vy), abs(-px * vy * cz + py * vx * cz + pz * sz) * 0.9); r = max(r, 0.45 * g[2] - m)
+    return r + 0.12
 
 @njit(parallel=True, cache=True)
 def noise2(X, Y, sc, s, o):
@@ -216,13 +212,9 @@ def place(P, H, NX, NY, NZ, W, x0, y0, dx, O, B0):
         if w > 0.01:
             wx = 26 * (fbm(x / 90, y / 90, h / 90, 3, 2) - 0.5); wy = 26 * (fbm(x / 90, y / 90, h / 90, 5, 2) - 0.5); wz = 16 * (fbm(x / 90, y / 90, h / 90, 7, 2) - 0.5); X, Y, Z = x + wx, y + wy, h + wz
             br = fbm(x / 420, y / 420, h / 300, 11, 3); br = min(max((br - 0.36) / 0.22, 0.0), 1.0)      # 有的地方碎、有的地方是整片岩面
-            f1, e1 = facet(X / 74, Y / 74, Z / 150, 1); f2, e2 = facet(X / 31, Y / 31, Z / 62, 2); f3, e3 = facet(X / 13, Y / 13, Z / 19, 4)
-            d = 13.0 * f1 - 7.0 * np.exp(-e1 * 14) + (0.35 + 0.65 * br) * (4.6 * f2 - 3.0 * np.exp(-e2 * 12)) + (0.25 + 0.75 * br) * 0.8 * f3 + 5.0
-            sh = min(max((h - 1.0) / 14.0, 0.18), 1.0); d *= w * sh; h += (2.0 * f2 + 0.6 * f3) * w * sh      # 直接上下動的碎稜不會折疊：窄溝裡岩塊推不出來的地方，才不會剩一塊光滑的面
-            # 岩層（對照夏威夷 Na Pali 的照片）：硬的一層陡、露石頭，軟的一層緩、站得住草。只把坡重新分配，總高度不變。每層厚薄、硬度都不同，沿著崖面斷斷續續；層會彎、會被裂塊錯開，不會一條線拉到底像梯田【提案】
-            hb = h + 0.05 * x - 0.03 * y + 26 * (fbm(x / 700, y / 700, 0.3, 21, 2) - 0.5) + 34.0 * (fbm(x / 120, y / 120, 0.7, 33, 2) - 0.5) + 20.0 * (fbm(x / 42, y / 42, 0.9, 35, 2) - 0.5) + 5.0 * f1; tb = hb / LAYER + 1.5 * vnoise(hb / 55.0, 0.5, 0.5, 23); lb = np.floor(tb); fr = tb - lb; hh = hsh(int(lb), 7, 3, 27); hf = 0.24 + 0.22 * hh[0]
-            on = min(max((fbm(x / 62, y / 62, lb * 3.7, 29, 2) - 0.47) / 0.12, 0.0), 1.0) * min(max(1.6 * hh[1] - 0.15, 0.0), 1.0)
-            q0 = min(fr / hf, 1.0); q0 = q0 * q0 * (3 - 2 * q0) * 0.5 + q0 * 0.5; h += LAYER * LAYER_K * on * (q0 - fr) * w * sh
+            # 對照夏威夷 Na Pali 的照片：一塊塊幾十公尺、有稜角的深色岩塊從草坡裡凸出來。順坡方向拉長一點。沒有橫的岩層：遠看會連成梯田（導演圈過的那片）【提案】
+            b1 = block(X / BLOCK, Y / BLOCK, Z / (1.35 * BLOCK), 1); b2 = block(X / (0.4 * BLOCK), Y / (0.4 * BLOCK), Z / (0.5 * BLOCK), 2)
+            sh = min(max((h - 1.0) / 14.0, 0.18), 1.0); d = (BLOCK_K * BLOCK * (b1 + (0.12 + 0.28 * br) * b2) + 3.0) * w * sh; h += 0.10 * BLOCK * (b1 + 0.4 * b2) * w * sh      # 直接上下動的不會折疊：窄溝裡岩塊推不出來的地方，才不會剩一塊光滑的面
         B0[q] = h; O[q, 0] = x + a * d; O[q, 1] = y + b * d; O[q, 2] = h + c * d * 0.6
 
 @njit(cache=True)
