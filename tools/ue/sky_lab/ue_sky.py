@@ -111,7 +111,7 @@ def _T(T, r, mu, RT, out):
 
 
 @njit(cache=True, parallel=True)
-def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20):
+def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20, even=False):
     RT = RB + A[16]
     out = np.zeros((NMS, NMS, 3))
     for ij in prange(NMS * NMS):
@@ -120,6 +120,8 @@ def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20):
         mus = -1.0 + 2.0 * j / (NMS - 1)
         # 太陽在地平線附近的格子要密
         mus = np.sign(mus) * abs(mus) ** 2.0
+        if even:      # 引擎的格子：海拔、太陽高度都等距（r.SkyAtmosphere.MultiScatteringLUT.HighQuality 1 仍是這種格子，只是方向取得多）
+            r = RB + 0.001 + (A[16] - 0.002) * i / (NMS - 1); mus = -1.0 + 2.0 * j / (NMS - 1)
         L2 = np.zeros(3); F = np.zeros(3); sR = np.zeros(3); sM = np.zeros(3); e = np.zeros(3); Ts = np.zeros(3)
         ss = np.sqrt(max(0.0, 1 - mus * mus))
         for a in range(ND):
@@ -247,7 +249,7 @@ def _scatter(dirs, dist, h0, sun, A, T, M, msf, g, apScale, n):
 
 
 class Sky:
-    def __init__(self, over, fast=False, ue=False):
+    def __init__(self, over, fast=False, ue=False, ue_hq=0):      # ue_hq＝引擎表的邊長（r.SkyAtmosphere.MultiScatteringLUT.Width、.Height；HighQuality 1、SampleCount 30）
         """ue＝多重散射照引擎的粗表算（見 _ms_lut_ue）；fast＝查表用低解析度（找參數時用；和細的差多少見 README）"""
         self.p = p = merged(over)
         a = p["SkyAtmosphere"]
@@ -261,7 +263,7 @@ class Sky:
         self.A = A
         self.T = _trans_lut(A, 32, 96, 40) if fast else _trans_lut(A)
         g = float(a["GroundAlbedoLinear"])
-        self.M = _ms_resample(_ms_lut_ue(A, self.T, g), A[16]) if ue else _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
+        self.M = _ms_resample(_ms_lut(A, self.T, g, int(ue_hq), 8, 30, True), A[16]) if ue_hq else _ms_resample(_ms_lut_ue(A, self.T, g), A[16]) if ue else _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
         el = np.radians(p["SunElevationDeg"])
         self.sun = np.array([np.cos(el), 0.0, np.sin(el)])      # 太陽固定在方位 0
         L = p["DirectionalLight"]
