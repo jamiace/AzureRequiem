@@ -104,7 +104,7 @@ float AzrKit_UG(AzrKit K, Texture2D Map2, SamplerState S, float2 uv, float l)
 	float g = Map2.SampleLevel(S, uv, l).g, lo = 1.0 - K.UCov; if (K.UJoin <= 0.0 || g > lo + 0.30) return g;
 	float2 u = uv.yx * 2.7 + float2(0.37, 0.19); float eq = min(Map2.SampleLevel(S, u, l + 1.43).g / (Map2.SampleLevel(S, u, max(l + 1.43, 7.5)).g + 0.01), 2.2);
 	float2 w = uv + (float2(eq, g * 6.0) - 0.7) * 0.007; float mn = 0.35 * Map2.SampleLevel(S, w, max(l, 5.6)).g + 0.35 * Map2.SampleLevel(S, w, max(l, 6.6)).g + 0.30 * Map2.SampleLevel(S, w, max(l, 7.6)).g - lo + 0.1, env = smoothstep(0.05, 0.20, mn);
-	float foot = lo + K.UJoin * (0.005 + (0.10 * env + 0.35 * max(mn - 0.14, 0.0)) * (0.45 + 0.55 * eq)), d = max(0.04 - abs(g - foot), 0.0) / 0.04;
+	float foot = lo + K.UJoin * (0.005 + 0.035 * smoothstep(0.02, 0.12, mn) * smoothstep(0.3, 1.0, eq) + (0.10 * env + 0.35 * max(mn - 0.14, 0.0)) * (0.45 + 0.55 * eq)), d = max(0.04 - abs(g - foot), 0.0) / 0.04;
 	return max(g, foot) + 0.010 * d * d * K.UJoin;
 }
 // 離底下那層雲的雲頂多近（1＝貼著、往上 800 m 到 0）：雲堆的腳邊散開、轉成和雲層一樣的灰【提案】
