@@ -4,6 +4,7 @@
   "scalars": [
     { "name": "MoonCloudShadow", "default": 1, "note": "月光的雲影（地面、海面）" },
     { "name": "SkyIslandBacklit", "default": 0, "note": "逆光的島壓暗（0～1）" },
+    { "name": "SkyIslandFill", "default": 0, "note": "白天島背光坡的補光（0～1）" },
     { "name": "SkyHorizonCumulus", "default": 0, "note": "海平線遠方積雲（0～1）" },
     { "name": "SkyHorizonHaze", "default": 1, "note": "遠方積雲的霧（倍）" },
     { "name": "SkyNightLate", "default": 0, "note": "夜空晚一點才蓋上（0～1）" },

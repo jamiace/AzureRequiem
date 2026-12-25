@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
   k.enabled = true;
   same = true;
   for (double el = k.StartEl(); el <= 80; el += 0.25) { Params p = base; k.Apply(p, el); same = same && p == base; }
-  Ok("打開：太陽 8 度以上逐位元不變（平常白天 05）", same);
+  Ok("打開：開始角以上逐位元不變（平常白天 05）", same);
   same = true;
   for (int w = 1; w < 6; w++) { Params q = base; ApplyWeatherType(q, w); q[P::CloudRealKit] = 1; Params p = q; k.Apply(p, -3); same = same && p == q; }
   { Params q = base; q[P::CloudRealKit] = 0; Params p = q; k.Apply(p, -3); same = same && p == q; }
@@ -74,13 +74,13 @@ int main(int argc, char** argv) {
   for (double ft : {400.0, 20000.0, 30000.0}) for (double el = -16; el <= 20; el += 0.1) { Params p = base; BakeRealSkyDusk(p, el, ft); worst = std::max(worst, Diff(Effective(p, el, ft), Effective(base, el, ft))); }
   Ok("換成 CloudRealSky 0 前後，送進引擎的值相同", worst < 1e-9, json::NumberToString(worst));
 
-  // 由 9 度走到 -20 度，每 0.01 度一步：每個參數每步的變化都很小（沒有跳），CloudRealSky 以外的整數、開關不變
+  // 由開始角上面 1 度走到 -20 度，每 0.01 度一步：每個參數每步的變化都很小（沒有跳），CloudRealSky 以外的整數、開關不變
   for (double ft : {400.0, 30000.0}) {
     double jump = 0, effJump = 0;
     std::string who;
     bool disc = true;
     Params prev = base;
-    for (int i = 900; i >= -2000; i--) {
+    for (int i = static_cast<int>(k.StartEl() * 100) + 100; i >= -2000; i--) {
       const double el = i * 0.01;
       Params p = base;
       k.Apply(p, el, ft);
@@ -95,8 +95,8 @@ int main(int argc, char** argv) {
       }
       prev = p;
     }
-    Ok("9 度到 -20 度：每 0.01 度的變化不超過滑桿全長的 0.5%", jump < 0.005, who + " " + json::NumberToString(jump));
-    Ok("9 度到 -20 度：曝光、散射、對比、天光、海面反光沒有跳", effJump < 0.03, json::NumberToString(effJump));
+    Ok("開始角上面 1 度到 -20 度：每 0.01 度的變化不超過滑桿全長的 0.5%", jump < 0.005, who + " " + json::NumberToString(jump));
+    Ok("開始角上面 1 度到 -20 度：曝光、散射、對比、天光、海面反光沒有跳", effJump < 0.03, json::NumberToString(effJump));
     Ok("整數、開關都不變", disc);
   }
   {

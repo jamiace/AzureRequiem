@@ -43,6 +43,11 @@ def back_glow(g, e, wp, cam, k):
     return g.custom("逆光：遠處融進天色", "return E + AzrIsland_BackSky(W, Cam, K);", [("E", e), ("W", wp), ("Cam", cam), ("K", k)], F3, include=USH)
 
 
+def day_fill(g, e, base, n, n0):
+    """白天背光坡的天光補光；SkyIslandFill＝0 或太陽 12 度以下時原樣【提案】"""
+    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, K);", [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("K", g.param("SkyIslandFill"))], F3, include=USH)
+
+
 def backlit(g, base, n):
     """低太陽逆光：背光面和岸邊淺色的沙石壓暗，不要像積雪（r24）；SkyIslandBacklit＝0 時原樣【提案】"""
     return g.custom("逆光的島", "float K = Bk * smoothstep(0.30, 0.06, SunD.z), Face = saturate(dot(normalize(N), normalize(SunD.xyz)) * 1.5 + 0.1), Y = dot(Base, float3(0.2126, 0.7152, 0.0722)); "
@@ -68,7 +73,7 @@ def terrain(g):
     g.prop(g.custom("逆光：法線", "return AzrIsland_BackN(N, N0, K);", [("N", nv), ("N0", vn), ("K", bk)], F3, include=USH), MP.MP_NORMAL)
     g.prop(out("粗糙度", "Rough", F1), MP.MP_ROUGHNESS)
     g.prop(g.custom("逆光：高光", "return S * (1.0 - 0.9 * K);", [("S", out("高光", "Spec", F1)), ("K", bk)], F1, include=USH), MP.MP_SPECULAR)
-    g.prop(back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
+    g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, nv, vn), MP.MP_EMISSIVE_COLOR)
 
 
 def grove(g):
@@ -87,7 +92,7 @@ return c * lerp(0.16, 1.25, v * v);""", [("W", wp), ("UV", uv)], F3, include=USH
     g.prop(g.custom("樹：透光", "return B * float3(0.9, 1.1, 0.45) * (1.0 - 0.6 * K);", [("B", base), ("K", bk)], F3, include=USH), MP.MP_SUBSURFACE_COLOR)
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
     g.prop(g.custom("樹：高光", "return 0.2 * (1.0 - 0.9 * K);", [("K", bk)], F1, include=USH), MP.MP_SPECULAR)
-    g.prop(back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR)
+    g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, vn, vn), MP.MP_EMISSIVE_COLOR)
 
 
 def meshes(mat):

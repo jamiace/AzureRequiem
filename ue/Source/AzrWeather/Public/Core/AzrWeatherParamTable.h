@@ -50,6 +50,7 @@
   /* ---------------- 打光 ---------------- */ \
   X(SkyLightIntensity, Fill, Float, 0, 0, 10, 1, 0.01,      "天光強度", "倍", "UE 預設 1（即時擷取天空）") \
   X(SkyIslandBacklit,   Fill, Float, FM|FP, 0, 1, 0, 0.01,     "逆光的島壓暗", "0～1", "【提案】0＝原樣；1＝太陽低於約 17 度時，島的背光面和岸邊沙石壓到約三成") \
+  X(SkyIslandFill,      Fill, Float, FM|FP, 0, 1, 0, 0.01,     "白天島背光坡的補光", "0～1", "【提案】0＝原樣；1＝太陽高於 18 度時背光坡補天光與海面反光，12 度以下完全不作用") \
   X(SkyLightCaptureClouds, Fill, Bool, FP, 0, 1, 1, 1,       "天光擷取包含雲", "開關", "【提案】開（UE 預設，2026-12-22 第四輪改回）：雲的天光已改走網頁天光表（CloudSkyIrradiance 1，不讀 UE 天光），開關不影響雲的光照；開＝海面、地面的天光與反射裡有雲（海面看得到雲的倒影、陰雨天地面被雲擋暗；網頁沒有這兩項＝只會更好）。關＝第三輪的做法（天光是沒有雲的大氣，海面沒有雲的倒影）") \
   X(SkyLightCubemapRes, Fill, Int, 0, 0, 2048, 0, 32,        "天光擷取解析度", "px", "第五輪 ROG A/B 用（海面倒影的網點紋）：0＝不改（UE 天光元件的 CubemapResolution 預設）；其他值＝每面的像素數（要 2 的次方，例如 128、256、512），改了會重新擷取。網頁沒有（網頁海面不反射雲）") \
   X(SkyLightCaptureTimeSlice, Fill, Enum, 0, 0, 2, 0, 1,    "天光即時擷取分格做", "", "第五輪 ROG A/B 用：r.SkyLight.RealTimeReflectionCapture.TimeSlice。0＝不改（UE 預設）、1＝關（每格整張重拍）、2＝開；離開 0 時還原成原本的值") \

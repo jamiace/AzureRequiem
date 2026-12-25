@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """山谷雲霧用的地面高度圖 T_AzrFogGround.png（1024×1024，RGBA 8 位元；列＝由北往南、欄＝由西往東）。
-R＝高度／2,000 m、G＝糊開約 700 m 的高度／2,000 m。範圍和 make_shore_map.py 相同（El Hierro，半寬 16,625 m）。
+R＝高度／2,000 m、G＝糊開約 700 m 的高度／2,000 m、B＝附近 900 m 內最高的地面（再抹順）／2,000 m，低雲不貼到島用（AzrSkyKit.ush 的 AzrKit_OffGround）。範圍和 make_shore_map.py 相同（El Hierro，半寬 16,625 m）。
 用法：python fog_ground.py <islands_soft.bin（沒有就 islands.bin）> <AZR_KIT_DIR>"""
 import os, sys
 import numpy as np
@@ -18,7 +18,12 @@ def ground(path):
     return H, nd.gaussian_filter(H, 700 / (2 * HALF / N))
 
 
+def envelope(H, r=900, s=250):
+    """附近 r 公尺內最高的地面，再抹順 s 公尺：崖邊外側也算高，雲才不會貼著崖壁"""
+    c = 2 * HALF / N; k = int(r / c); y, x = np.mgrid[-k:k + 1, -k:k + 1]; return nd.gaussian_filter(nd.maximum_filter(H, footprint=x * x + y * y <= k * k), s / c)
+
+
 if __name__ == "__main__":
-    q = [np.uint8(np.clip(v / 2000, 0, 1) * 255 + .5) for v in ground(sys.argv[1])]
-    Image.fromarray(np.stack([*q, 0 * q[0], 0 * q[0] + 255], -1), "RGBA").save(os.path.join(sys.argv[2], "T_AzrFogGround.png"))
+    H, B = ground(sys.argv[1]); q = [np.uint8(np.clip(v / 2000, 0, 1) * 255 + .5) for v in (H, B, envelope(H))]
+    Image.fromarray(np.stack([*q, 0 * q[0] + 255], -1), "RGBA").save(os.path.join(sys.argv[2], "T_AzrFogGround.png"))
     print("最高 %.0f m" % (q[0].max() / 255 * 2000))

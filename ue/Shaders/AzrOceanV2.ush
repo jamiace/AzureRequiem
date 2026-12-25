@@ -329,6 +329,7 @@ float3 AzrV2_SkyDir(float3 n)      //sea22
 }      //sea22
 static float AZR_SEA22_SKY = 0.0, AZR_SEA22_SPARK = 0.0, AZR_SEA22_TROUGH = 0.0, AZR_SEA22_ISLE = 0.0, AZR_SEA22_HAZE = 0.0, AZR_SEA22_NEAR = 0.0, AZR_SEA22_LINE = 0.0, AZR_SEA22_FLY = 0.0, AZR_SEA22_GRAD = 0.0, AZR_SEA22_RIPPLE = 0.0;      // 材質節點寫入：總表 OceanSea22*（0＝關）【提案】      //sea22
 static float AZR_SEA22_NIGHT = 0.0, AZR_SEA22_DAY = 0.0, AZR_SEA22_GLOW = 0.0, AZR_SEA22_RICH = 0.0, AZR_SEA22_SHORE = 0.0, AZR_SEA22_HIGH = 0.0;      // 材質節點寫入：總表 OceanSea22Night／Day／Glow（0＝關）【提案】      //sea24
+static const float AZR_SEA_BK = 1.0;      // 太陽 6～14 度：日落的海與白天的海兩段平分，不重複疊加；0＝原樣【提案】      //bk
 static const float AZR_SEA24_MOON = 7.0;      // 月光亮片有多亮（那一帶天空的幾倍）【提案】      //sea24
 static const float AZR_SEA22_AMP = 2.0;      // 碎亮片有多亮（那一帶天空的幾倍）【提案】      //sea22
 static const float AZR_SEA22_FRAG = 0.000, AZR_SEA22_GREEN = 0.000;      // 左右跟著天空、倒影碎片與周圍淡紫灰、暗波谷、近岸翠綠、島倒影變暗、霧（0＝關）【提案】      //sea22
@@ -545,6 +546,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	O.Scat = O.Scat * aftT;
 	// 夜晚：水色改成很暗的藍黑（原本的藍超出螢幕能顯示的範圍，紅綠會被夾成 0）；陰天、霧白的白天：水色跟著天空變灰【提案】      //sea24
 	float n24 = AZR_SEA22_NIGHT * (1.0 - smoothstep(-9.0, -4.0, SunDir.w)), d24 = AZR_SEA22_DAY * smoothstep(6.0, 12.0, SunDir.w), ov24 = 0.0;      //sea24
+	d24 *= 1.0 - AZR_SEA_BK * max(AZR_SEA22_SKY, AZR_SEA22_GLOW) * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * (1.0 - hiCam);      // 逆光時兩段都把海換成地平線的天色，加起來比天還亮，整片發白      //bk
 	n24 = max(n24, AZR_SEA22_SHORE * (1.0 - hi24) * (1.0 - smoothstep(0.0, 9.0, SunDir.w)));      // 日落日出的水色也是超出螢幕範圍的藍，島腳映不到天的地方會露出一條純藍      //sea24
 	if (n24 > 0.0) O.Scat = lerp(O.Scat, O.Abs * float3(0.012, 0.022, 0.034) * lift, n24);      //sea24
 	if (d24 > 0.0)      //sea24
