@@ -293,8 +293,8 @@ void AAzrWeatherDirector::BeginPlay()
 	{
 		const FString DuskPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("AzrDuskKeys.json"));
 		FString Text; std::string Err;
-		if (!FFileHelper::LoadFileToString(Text, *DuskPath)) UE_LOG(LogAzrWeather, Log, TEXT("沒有 %s：日落到入夜的連續變化不作用"), *DuskPath);
-		else if (!DuskKeys.Load(FStringToUtf8(Text), Err)) UE_LOG(LogAzrWeather, Warning, TEXT("讀 AzrDuskKeys.json 失敗：%s"), *Utf8ToFString(Err));
+		if (!FFileHelper::LoadFileToString(Text, *DuskPath)) { UE_LOG(LogAzrWeather, Log, TEXT("沒有 %s：日落到入夜的連續變化不作用"), *DuskPath); }
+		else if (!DuskKeys.Load(FStringToUtf8(Text), Err)) { UE_LOG(LogAzrWeather, Warning, TEXT("讀 AzrDuskKeys.json 失敗：%s"), *Utf8ToFString(Err)); }
 	}
 	FindOrCreateSceneActors();
 	UpdateSunMoon();

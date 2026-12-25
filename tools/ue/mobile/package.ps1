@@ -1,4 +1,4 @@
-# 手機版打包（ROG 上跑；先裝好 Android 工具，見 ue/docs/mobile-version.md）。只動 $Wt、$Out 兩個資料夾，不碰別人的工作樹。
+﻿# 手機版打包（ROG 上跑；先裝好 Android 工具，見 ue/docs/mobile-version.md）。只動 $Wt、$Out 兩個資料夾，不碰別人的工作樹。
 #   powershell -ExecutionPolicy Bypass -File tools\ue\mobile\package.ps1 [-Step sync|content|preview|apk|all]
 #   sync＝把電腦版的內容（$From\ue\Content\AzrWeather）複製一份過來，不動原本的；apk 之後會把 chunk 1 整理到 $Assets
 param(
@@ -27,7 +27,7 @@ if ($Step -in "sync", "all") {
 if ($Step -in "content", "all") {
   # 編輯器模組要先編過，建材質的腳本才找得到遊戲模式
   Run "$Ue\Engine\Build\BatchFiles\Build.bat" @("AzureRequiemEditor", "Win64", "Development", "-Project=$Proj", "-WaitMutex")
-  Run $Cmd @($Proj, "-run=pythonscript", "-script=$Wt\ue\Scripts\build_mobile_content.py", "-unattended", "-nosplash", "-nullrhi")
+  Run $Cmd @($Proj, "-ExecutePythonScript=$Wt\ue\Scripts\build_mobile_content.py", "-unattended", "-nosplash", "-RenderOffscreen")
   if (!(Test-Path "$Wt\ue\Content\AzrMobile\Maps\MobileFly.umap")) { throw "沒有建出手機版的地圖，看上面的【失敗】" }
 }
 if ($Step -eq "preview") {

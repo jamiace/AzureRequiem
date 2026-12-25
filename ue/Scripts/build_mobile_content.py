@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """手機版的資產：開機用的空地圖、打包標籤（電腦版內容＝chunk 1），和備用簡化版的兩張不受光材質。重跑安全（材質整張圖重建）。
-用法：UnrealEditor-Cmd.exe <repo>/ue/AzureRequiem.uproject -run=pythonscript -script=<repo>/ue/Scripts/build_mobile_content.py
+用法：UnrealEditor-Cmd.exe <repo>/ue/AzureRequiem.uproject -ExecutePythonScript=<repo>/ue/Scripts/build_mobile_content.py -unattended -RenderOffscreen（不能加 -nullrhi：建材質要有繪圖；不能用 -run=pythonscript：拿不到 StaticMeshEditorSubsystem）
 建：/Game/AzrMobile/M_AzrMobileSky、M_AzrMobileIsland、T_AzrMobileBlank、VT_AzrMobileBlank、Maps/MobileFly、/Game/AzrWeather/PAL_AzrMobileChunk
 著色器本體在 ue/Shaders/AzrMobile.ush；參數由 AAzrMobileGameMode 每格寫。未實測：還沒在 UE 5.9 跑過。"""
 import os, struct, tempfile, zlib
