@@ -84,6 +84,7 @@ public:
 	double LookDX = 0, LookDY = 0;      // 這一格手指拖了多少（介面單位）
 	bool bUp = false, bDown = false;
 	azrw::DroneState Drone;
+	double TestVFovDeg = 0;      // 只給自動走查：照拍照單的垂直視角拍；0＝平常的視角
 	void NextSpeed();
 	double HourNow = 16.2;
 	bool bTimeFlow = false;

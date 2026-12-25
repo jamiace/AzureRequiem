@@ -318,7 +318,7 @@ void AAzrMobileGameMode::ApplyCamera(const FVector& Loc, const FRotator& Rot)
 	if (SkyBall) SkyBall->SetWorldLocation(Loc);
 	if (UCameraComponent* C = CastChecked<AAzrMobilePawn>(P)->Camera)
 	{
-		const FVector2D S = ViewSize(); C->SetFieldOfView(float(azrm::CameraHFovDeg(S.X / S.Y)));      // 每格重算：展開、摺起、轉向都跟著變
+		const FVector2D S = ViewSize(); C->SetFieldOfView(float(TestVFovDeg > 0 ? azrw::HorizontalFovDeg(TestVFovDeg, S.X / S.Y) : azrm::CameraHFovDeg(S.X / S.Y)));      // 每格重算：展開、摺起、轉向都跟著變
 	}
 }
 
