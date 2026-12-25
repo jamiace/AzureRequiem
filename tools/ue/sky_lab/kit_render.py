@@ -111,6 +111,7 @@ def sun_of(shot):
     v = subprocess.check_output([_tool(), "sun", str(shot["time"]), *map(str, shot.get("date", [2026, 3, 20]))], text=True).split(); return [float(x) for x in v]      # 太陽方位、仰角、月亮方位、仰角
 
 
+AIR_GAIN = np.exp2([1.35, 1.30, 1.29])      # 日落天空的亮度倍率（ue_air 用）：18:00、18:12、18:19 三張實拍對出來的，三色幾乎一樣，表示顏色本身沒有再偏（2026-12-25）
 NIGHT_GAIN = 2.05      # 夜裡雲的亮度，對 r25 月亮破雲實拍出來的（2026-12-25）
 NIGHT_LUM = 6855.      # 夜裡畫面值 1 對應的亮度；預覽最後會除回來，數字多少不影響結果
 
@@ -151,6 +152,13 @@ def night_sky(az, el, maz, mel, sel, hour, pix, stars=1., fine=0.):
         (b0, h0), (b1, _) = lay(f, 40., .93), lay(f + 6, 90., .95); sky = sky + fine * stars * ab * _ss(-3, -8, sel) * _ss(0, .1, 1 - d @ m)[..., None] * ((np.array([1, .8, .62]) * (1 - h0) + np.array([.74, .86, 1]) * h0) * b0 + np.array([.86, .92, 1]) * b1 * .3)
     r = np.degrees(np.arccos(np.clip(d @ m, -1, 1))) / np.degrees(.0094); ma = _ss(-.018, .12, m[1]); aa = np.clip(pix / .0094, .015, .65)
     return sky + ma * (np.array([.8, .83, .9]) * ((1 - _ss(1 - aa, 1 + aa, r)) * .82 * 1.45)[..., None] + ab * np.array([.12, .19, .34]) * (np.exp(-r * .34) * .35)[..., None] * (r < 26)[..., None])
+
+
+def _bloom(F, amt):
+    """引擎的泛光：六層大小不同的模糊疊加（畫面寬的 0.3～64%）。寬的幾層會把上方的藍天帶一點到貼海的橘色裡"""
+    w = F.shape[1]; G = np.minimum(F, np.percentile(F, 99.7)); o = F.copy()
+    for t, z in ((.3465, .3), (.138, 1), (.1176, 2), (.066, 10), (.066, 30), (.061, 64)): o = o + amt * t * np.stack([nd.gaussian_filter(G[..., j], z / 600 * w, mode="nearest") for j in range(3)], -1)
+    return o
 
 
 def clamp(p):
@@ -200,7 +208,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if p.get("SkyRealAerialHigh", 0) > 0:      # 導演程式 AerialHighK：高空的空氣遠近
         t = np.clip((shot["pos_ft"][2] * .3048 - 2500) / 4500, 0, 1); a_ = c["SkyAtmosphere"]; a_["AerialPespectiveViewDistanceScale"] += (p["SkyRealAerialHigh"] - a_["AerialPespectiveViewDistanceScale"]) * t * t * (3 - 2 * t)
     g0, g1 = [np.array(g) * 2. ** (c["PostProcess"]["FixedEV100"] - A["PostManualEV"]) for g in GAIN]      # 倍率是在引擎的曝光下對的；日落的天空另外用 14.5 級，雲要一起換
-    s = Sky(c, fast=True); h = shot.get("h") or w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
+    ue = bool(shot.get("ue_air")) and p.get("SkyNightLate", 0) > .5 and sel < 6      # 日落的空氣照引擎算（粗的多重散射表＋泛光），見 README「貼海那一條」
+    s = Sky(c, fast=True, ue=ue); h = shot.get("h") or w * 9 // 16; cam = [shot["pos_ft"][0] * .3048, shot["pos_ft"][1] * .3048, shot["pos_ft"][2] * .3048]; hk = cam[2] / 1000
     f = h / 2 / np.tan(np.radians(shot["vfov"] / 2)); y, x = np.mgrid[0:h, 0:w] + .5; P = np.radians(shot["pitch"]); cx, cy = (x - w / 2) / f, (h / 2 - y) / f
     fw, up = np.cos(P) - cy * np.sin(P), np.sin(P) + cy * np.cos(P); az = shot["yaw"] + np.degrees(np.arctan2(cx, fw)); el = np.degrees(np.arctan2(up, np.hypot(cx, fw)))
     irr = np.array(subprocess.check_output([_tool(), "irr", "120000", str(sel)], text=True).split(), "f4"); d, names = _shader(); K = {n: p.get("CloudRealKit" + n, KIT.get(n, 0.)) for n in names}
@@ -225,13 +234,15 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     late = p.get("SkyNightLate", 0); N = _night_amount(sel, late) if p.get("SkyNightDome", 1) > .5 else 0.
     if _night_amount(sel) > 1e-4 and not (night and "n" in night):      # 引擎的夜空球：太陽低於約 20 度就開始蓋，天空＝混合(物理天空, 夜空, N)，再加餘暉（AzrNight.ush）。之前沒算這層，用曝光 14.5 和 FIX 補（2026-12-25 查出）。物理天空的三色倍率是對四張實拍（08、09、清澈日落、清晨粉彩）取的平均
         pp = s.p["PostProcess"]; expo = 2. ** (pp["AutoExposureBias"] - pp["FixedEV100"]); nv = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1), p.get("SkyNightFine", 0)); ag = _afterglow(ra, el, sel) * (1 - late)
-        B = (B * np.array([.86, .73, .60]) * 2. ** (pp["FixedEV100"] - A["PostManualEV"]) * (1 - N) + nv * (N / expo)) * (1 - ag[..., 3:]) + ag[..., :3] / expo
+        ag_ = AIR_GAIN * 2. ** (14.5 - pp["FixedEV100"]) if ue else np.array([.86, .73, .60]) * 2. ** (pp["FixedEV100"] - A["PostManualEV"])
+        B = (B * ag_ * (1 - N) + nv * (N / expo)) * (1 - ag[..., 3:]) + ag[..., :3] / expo
         L = L + np.array([.012, .021, .034]) * (N / expo) * (1 - T)      # CloudNightAmbient
     ang = np.hypot(ra * np.cos(np.radians(sel)), el - sel); B = B + (s.sun_trans(hk) * s.E)[None] * .35 / (1 + (ang / .5) ** 2)[..., None] ** 1.5      # 太陽旁的泛光（粗估）
     R_ = p.get("SunDiskAngle", 1.6071) / 2; edge = np.clip(2 * (1 - (ang / R_) ** 2), 0, 1)      # 太陽盤：亮度＝照度 ÷ 圓盤的立體角（和引擎相同），所以雲要透不到千分之一才蓋得住；邊緣往外收
     B = B + (s.sun_trans(hk) * s.E)[None] * (p.get("SunDiskBrightness", 1.) * edge * (T[..., 0] >= shot.get("stop_t", .0002 if p.get("CloudRealKitThin", 0) > 0 else .005)) / (np.pi * np.radians(R_) ** 2))[..., None]      # 透光低於千分之五（KitThin 開著時萬分之二，導演程式 kThinStopT）當成全擋：r32 逆光實拍，厚雲後面看不到圓盤
     near_d = dist if (dist > 1).all() or not (dist > 1).any() else dist[tuple(nd.distance_transform_edt(dist <= 1, return_distances=False, return_indices=True))]      # 沒有雲的點借最近的雲的距離，不然縮放時雲邊會少算空氣、冒出藍邊
     al, at = s.aerial(ra[::k, ::k], el[::k, ::k], np.maximum(near_d[::k, ::k] / 1000, .05), hk, 12); up4 = lambda v: np.stack([nd.zoom(v[..., j], k, order=1)[:h, :w] for j in range(3)], -1); al, at = up4(al), up4(at)
+    if ue: al = al * AIR_GAIN
     if night and "n" in night:      # 夜空蓋掉物理天空；雲只有自己的光（NightAmb、月光、城市），不乘白天對出來的倍率
         B = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1), p.get("SkyNightFine", 0)) * NIGHT_LUM; L = O[..., 0, :3] * NIGHT_GAIN; al = 0. * al; at = 0. * at + 1
     F = np.where(sky_[..., None], B * T + L * at + al * (1 - T), 0.)
@@ -246,6 +257,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if night and "n" in night:
         from ue_sky import post
         im = np.uint8(np.clip(post(np.maximum(F / NIGHT_LUM, 1e-5), s.p["PostProcess"]), 0, 1) * 255 + .5); return (im, dict(F=F, L=L, T=T, s=s, dist=dist, ra=ra, el=el)) if parts else im
+    if ue: F = _bloom(F, p.get("PostBloom", 0))
     im = np.uint8(np.clip(s.display(np.maximum(F, 1e-4)), 0, 1) * 255 + .5); return (im, dict(F=F, Le=O[..., 0, :3], Ls=O[..., 1, :3], al=al, at=at, L=L, T=T, B=B, dist=dist, s=s, ra=ra, el=el)) if parts else im
 
 
