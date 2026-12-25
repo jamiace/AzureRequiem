@@ -18,18 +18,26 @@
 
 ## 引擎端的值（全時刻同一組）
 
-- 多重散射：Contribution .632、Occlusion .362、Eccentricity .755；Phase G .901、G2 −.077、Blend .403；兩階。
-- 太陽、月亮的 Cloud Scattered Luminance Scale 2.331；太陽 120,000 lux、月亮 .32 lux × 受光比例；月亮當第二盞大氣燈。陰影追 20 km、每條 24 點。
+- 多重散射：Contribution .542、Occlusion .270、Eccentricity .693；Phase G .897、G2 −.255、Blend .312；兩階。
+- 太陽、月亮的 Cloud Scattered Luminance Scale ＝ 3.913 × 一條只看光源仰角的倍率（5／24.6／45／65 度：.403／.669／.749／.914，見 `SUNK`）。原因：引擎只算兩階多重散射，光源越高漏掉的光越多；倍率由光子追蹤量出來，灰階，不看鏡頭、方位、天空編號。
+- 太陽 120,000 lux、月亮 .32 lux（不分月相）；月亮當第二盞大氣燈。往光源取 48 點，距離剛好走出雲頂（`shadow()`）：高太陽約 3 km，低太陽最多 60 km。追太短會漏光，點太少會漏掉中間的雲。
 - 大氣：`light.py` 的 `ATMO`。引擎預設係數對應 680／550／440 nm，日落後天空會發桃紅；這組換成接近螢幕三原色的波長。
 - `r.SkyAtmosphere.MultiScatteringLUT.HighQuality 1`。
 - 太陽低於 −6.5 度：引擎的天空掉得比真的快，−9～−10 度頭頂整片變黑。燈的角度停在 −6.5 度，亮度每低一度除以 2.65（實測天頂亮度，hnsky.org/sqm_twilight.htm），見 `light.py` 的 `dusk()`。
-- 曝光：一條只看照度的曲線，見 `exposure()`、`meter()`。
+- 曝光：一條只看天空和直射有多亮的線，見 `exposure()`、`meter()`。
+
+## 接固定立體雲（azr.CloudVol 1）
+
+1. `tools/ue/cloud_vol/build.sh <資料夾> <現用R_4096.npy>`，再跑 `bake_g <資料夾>`（六個方向出去的容易度）、`pack_g.py <資料夾> <輸出>`。
+2. Unreal 裡先跑 `build_cloud_vol.py`，再把 T_AzrVolG0／G1.png 放進 AZR_VOL_DIR 跑 `build_cloud_vol_sun.py`（材質 M_AzrCloudVolSun、參數集 MPC_AzrTrueSun）。
+3. 導演程式：`azr.CloudVol 1` 就用真的太陽光；`azr.TrueSun 0` 換回舊的打光。算式在 `Core/AzrTrueSun.cpp`，表由 `make_table.py` 產生，`true_sun_test.py` 對離線工具（14 個時刻，天空差平均的 1.6% 以內、曝光差 .006 級以內）。
+4. 開著時夜空球（星星）、遠景圖、舊的日落染色都不跑。
 
 ## 工具
 
 ```
 python3 field.py both.u8 both                       # 測試用的雲（形狀不拿來評）
-python3 run_day.py sheet|film both.u8 輸出 [方位 高度m 俯仰]
+python3 run_day.py sheet|fly|check 雲 輸出 [方位 高度m 俯仰]
 python3 run_day.py check both.u8 x                  # 自動檢查，約 30 秒
 python3 calib.py cu.u8 make 128 ; python3 calib.py cu.u8 fit|check
 ```
@@ -39,11 +47,12 @@ python3 calib.py cu.u8 make 128 ; python3 calib.py cu.u8 fit|check
 
 - 白爐：四周一樣亮時，九個場面的雲都等於天空亮度（1.00），公式和光子追蹤都是。
 - 太陽和天空都關掉，雲全黑；只關太陽，日光項全黑；全程遮蔽一模一樣。
-- 對光子追蹤（九個場面）：日光平均差 24～45%（校準前 20～72%）。
+- AzrCloudVolSun.ush 用 slang 編譯過（材質那一段原樣貼進去）；C++ 除了 AzrTrueSun.cpp 都還沒編過。
 
 ## 還沒過、還沒做
 
-- 太陽在背後時，亮面比標準答案暗約三成（.110 對 .160）。
+- 暗面比標準答案亮、反差比較小：引擎只有兩階散射，亮面和暗面沒辦法同時對準。
+- 夜空沒有星星。
 - 日落後有兩分鐘亮度回升 1.1 階（255 階制），來自示意用的海面。
 - 日落那幾分鐘每 2 分鐘整張平均變 12.7 階，切細後是連續的，不是跳。
 - 沒有在 Unreal 編譯或實拍；還沒有別人對照真實照片評過。

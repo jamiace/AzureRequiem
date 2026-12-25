@@ -13,13 +13,16 @@ struct TrueSunLight {
 };
 
 inline constexpr double kTrueSunMoonColor[3] = {.70, .84, 1.15};      // 月光顏色（和雲、天空同一個）
-inline constexpr double kTrueSunCloudScale = 2.331;                   // Cloud Scattered Luminance Scale（太陽、月亮都是）
-inline constexpr double kTrueSunShadowKm = 20.0, kTrueSunShadowSamples = 2.4;      // 引擎的底是 10 點 × 倍率
+inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點（引擎的底是 10 點 × 倍率）
 // 大氣（每公里）：接近螢幕三原色的波長；引擎預設 680／550／440 nm 日落後會發桃紅
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.00268, .00188, .0002};
 inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
 inline constexpr double kTrueSunContrast = 1.12, kTrueSunSaturation = 1.12;
 
+/** Cloud Scattered Luminance Scale（太陽、月亮都是）：引擎只算兩階多重散射，光源越高漏掉的光越多；倍率由光子追蹤量出來，只看光源仰角、灰階，雲擋住時照樣是 0 */
+double TrueSunCloudScale(double elDeg);
+/** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
+double TrueSunShadowKm(double elDeg);
 /** 角度全部是度，方位從正北順時針 */
 TrueSunLight ComputeTrueSun(double sunAzDeg, double sunElDeg, double moonAzDeg, double moonElDeg);
 

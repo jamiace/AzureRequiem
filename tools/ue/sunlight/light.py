@@ -7,7 +7,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=.542, O=.270, E=.693, g1=.897, g2=-.255, blend=.312, scale=3.913, esc=.744, step=30., ext=.05, erode=.55,      # 雲
-           sun=120000., moon=.32, ev=14.6, adapt=.76, knee=-8., adapt2=.90, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
+           sun=120000., moon=.32, ev=13.8, adapt=.66, knee=-8., adapt2=.90, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.00268, .00188, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
 MOON = [.70, .84, 1.15]      # 月光的顏色（沿用專案原本的值）
 GRADE = dict(ColorContrast=1.12, ColorSaturation=1.12)      # 最後調色：全時刻同一組
@@ -24,8 +24,11 @@ SUNK = ([5., 24.6, 45., 65.], [.403, .669, .749, .914])      # 引擎只算兩�
 def sunk(el, P): return float(np.interp(el, *SUNK)) if P.get("sunk", 1) else 1.
 
 
+SHN = 48
+
+
 def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走出雲層頂（top km）。太陽低時要穿過一長串雲，追太短會漏光、點太少會漏掉中間的雲
-    D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 60.); return D, int(np.clip(12 * np.sqrt(D), 24, 72))
+    D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 60.); return D, SHN
 
 
 def exposure(E, P): x = np.log2(E / P["e0"]); return P["ev"] + P["adapt"] * max(x, P["knee"]) + P["adapt2"] * min(x - P["knee"], 0)      # 只看照度的一條曲線：暗一級，鏡頭補 adapt 級；比日落後再暗（knee 以下）眼睛幾乎全補

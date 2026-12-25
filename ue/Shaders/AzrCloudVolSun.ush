@@ -17,17 +17,18 @@ static const float AZRS_VOX = 170.1;      // 水平一格（m）
 
 struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝這一點收到的天空光（cd/m²），還沒乘消光
 // Six 的 Sun、Anti、Left、Right 在這裡＝＋U、－U、－V、＋V
-AzrVolSunPt AzrVolSun_At(float3 m, float pix, AzrSkySix Six, AZRS_ARGS)
+// pit＝凹縫深淺（AzrVol_FineP 的 y）：凹縫看到的天比較少、鼓起的比較多，雲腹和暗面近看才有細節
+AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, AZRS_ARGS)
 {
 	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
-	o.Alb = AzrSunLight_AlbedoG(a, b2); o.Sky = AzrSunLight_SkyG(Six, a, b2); return o;
+	o.Alb = AzrSunLight_AlbedoG(a, b2); o.Sky = AzrSunLight_SkyG(Six, a, b2) * lerp(1.16, 0.70, smoothstep(-45.0, 45.0, pit)); return o;
 }
 #ifndef AZR_CPP
 // Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。StepM＝這一步多長（m）
-float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolG0, Texture3D VolG1, Texture3D Shape, SamplerState Smp)
+float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, Texture3D Shape, SamplerState Smp)
 {
 	Albedo = 1.0; Emissive = 0.0;
-	float s = AzrVol_Fine(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolS, Shape, Smp), P.pix, VolS, VolS, Shape, Smp), e = AzrVol_Ext(s, P.pix); if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
-	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, Six, VolG0, VolG1, Smp); Albedo = o.Alb; Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
+	float2 f = AzrVol_FineP(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), P.pix, VolS, VolV, Shape, Smp); float e = AzrVol_Ext(f.x, P.pix, P.m.z, AzrVol_Den(P.m, P.pix, VolS, VolV, Shape, Smp)); if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
+	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, f.y, Six, VolG0, VolG1, Smp); Albedo = o.Alb; Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
 }
 #endif
