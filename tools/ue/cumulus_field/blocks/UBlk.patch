@@ -1,0 +1,247 @@
+diff --git a/tools/ue/sky_lab/kit_cost.py b/tools/ue/sky_lab/kit_cost.py
+index 4e8cf86..9ddbdc9 100644
+--- a/tools/ue/sky_lab/kit_cost.py
++++ b/tools/ue/sky_lab/kit_cost.py
+@@ -26,7 +26,7 @@ def shader(ush):
+     for f,p in (("AzrSkyKit.ush",ush),("AzrCloud.ush",R.ROOT+"/ue/Shaders/AzrCloud.ush"),("AzrValleyFog.ush",R.ROOT+"/ue/Shaders/AzrValleyFog.ush")):
+         s=open(p,encoding='utf-8').read().replace("/Project/AzrWeather/",""); open(d+'/'+f,'w',encoding='utf-8').write(s.replace("Texture2D ","FT2 ").replace("Texture3D ","FT3 ") if "Kit" in f or "Fog" in f else s)
+     u=open(d+'/AzrSkyKit.ush',encoding='utf-8').read()
+-    names=[n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};",re.sub(r"//.*","",u),re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float","").split(",") if n.strip()]
++    names=[n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};",re.sub(r"//.*","",u),re.S)[1].split(";") if "2D" not in l and "FT2" not in l and "3 BlkTex" not in l for n in l.replace("float","").split(",") if n.strip()]
+     s=(SL[:a]+BODY+SL[b:]).replace("//KITSET","".join(f"K.{n} = E[{32+i}];" for i,n in enumerate(names))); open(d+'/r.slang','w',encoding='utf-8').write(s); return d,names
+ def extent(K,hi):
+     lo,top=1e9,0
+diff --git a/tools/ue/sky_lab/kit_render.py b/tools/ue/sky_lab/kit_render.py
+index cc26ed7..dee695e 100644
+--- a/tools/ue/sky_lab/kit_render.py
++++ b/tools/ue/sky_lab/kit_render.py
+@@ -71,7 +71,7 @@ def _shader_new():
+         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read().replace("/Project/AzrWeather/", "")
+         open(f"{d}/{f}", "w", encoding="utf-8").write(s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ") if "Kit" in f or "Fog" in f else s)
+     s = open(HERE + "/kit_render.slang", encoding="utf-8").read(); u = open(f"{d}/AzrSkyKit.ush", encoding="utf-8").read()
+-    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", re.sub(r"//.*", "", u), re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float", "").split(",") if n.strip()]
++    names = [n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};", re.sub(r"//.*", "", u), re.S)[1].split(";") if "2D" not in l and "FT2" not in l and "3 BlkTex" not in l for n in l.replace("float", "").split(",") if n.strip()]
+     s = s.replace("//KITSET", "".join(f"K.{n} = E[{32 + i}];" for i, n in enumerate(names)))
+     open(d + "/r.slang", "w", encoding="utf-8").write(s); return d, names
+ 
+@@ -85,7 +85,7 @@ def _work(a):
+         s = dev.create_slang_session(sp.SlangCompilerOptions({"include_paths": [d], "defines": {"EXTK": "1.0"}})); m = s.load_module(d + "/r.slang")
+         _KC["k"] = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); _KC["d"] = d
+     k_ = os.path.getmtime(f"{CACHE}/b.npy")
+-    if _KC.get("tk") != k_: _KC["tk"] = k_; _KC["t"] = dict(TexG=b(_gnd()), **{t: b(np.load(f"{CACHE}/{x}.npy")) for t, x in dict(TexM="m", TexB="b", TexH="h", TexS="s", TexD="d").items()})
++    if _KC.get("tk") != k_: _KC["tk"] = k_; _KC["t"] = dict(TexG=b(_gnd()), TexV=b(_blk()), **{t: b(np.load(f"{CACHE}/{x}.npy")) for t, x in dict(TexM="m", TexB="b", TexH="h", TexS="s", TexD="d").items()})
+     n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source)
+     _KC["k"].dispatch([n, 1, 1], vars=dict(E=b(E), Sun=b(sun), Px=b(px), Far=b(far), Out=o, **_KC["t"])); return o.to_numpy().view("f4").reshape(n, 2, 4)
+ 
+@@ -99,6 +99,10 @@ def _gnd():
+     p = os.environ.get("AZR_FOG_GND", OUTD + "/島嶼/地面高度圖/T_AzrFogGround.png"); return np.array(Image.open(p).convert("RGBA")).view("u4").ravel() if os.path.exists(p) else np.zeros(1024 * 1024, "u4")
+ 
+ 
++def _blk():
++    p = os.environ.get("AZR_KIT_BLK"); return np.load(p).reshape(-1, 4).view("u4").ravel() if p else np.zeros(1024 * 1024 * 32, "u4")      # bake_blocks.py 的 blocks.npy
++
++
+ def _tool():
+     """太陽位置、網頁天光表（和導演程式同一份 C++）"""
+     o = "/tmp/kit_render_sun"
+diff --git a/tools/ue/sky_lab/kit_render.slang b/tools/ue/sky_lab/kit_render.slang
+index 1612aeb..73e2511 100644
+--- a/tools/ue/sky_lab/kit_render.slang
++++ b/tools/ue/sky_lab/kit_render.slang
+@@ -1,5 +1,5 @@
+ // kit_render.py 用：直接 include ue/Shaders/AzrSkyKit.ush，在 CPU 上沿視線積分。形狀、Emissive、AlbedoRGB 都是著色器原文；日光遮蔽、多重散射、相位照 UE VolumetricCloud 的寫法重做。
+-StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; StructuredBuffer<float> Far; StructuredBuffer<uint> TexG; RWStructuredBuffer<float4> Out;
++StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; StructuredBuffer<float> Far; StructuredBuffer<uint> TexG; StructuredBuffer<uint> TexV; RWStructuredBuffer<float4> Out;
+ int wrapi(int a, int n) { int r = a % n; return r < 0 ? r + n : r; }
+ float4 un8(uint a) { return float4(a & 255, (a >> 8) & 255, (a >> 16) & 255, a >> 24) / 255.0; }
+ struct FT2
+@@ -13,11 +13,13 @@ struct FT2
+ };
+ struct FT3
+ {
+-	int d;      // 0＝形狀 128³、1＝細節 64³
++	int d;      // 0＝形狀 128³、1＝細節 64³、2＝立體雲塊 1024×1024×64（環境變數 AZR_KIT_BLK，沒給就空白）
++	float4 blk(float3 u) { float3 p = float3(u.xy - floor(u.xy), saturate(u.z)) * float3(1024.0, 1024.0, 64.0) - 0.5, f = floor(p); int3 i = int3(f); f = p - f; float4 r = 0;
++		for (int c = 0; c < 8; c++) { int3 q = int3(c & 1, (c >> 1) & 1, c >> 2), a = i + q; uint n = (uint(clamp(a.z, 0, 63)) * 1024 + wrapi(a.y, 1024)) * 1024 + wrapi(a.x, 1024), v = (TexV[n >> 1] >> ((n & 1) * 16)) & 65535; r.xy += float2(v & 255, v >> 8) / 255.0 * ((q.x == 1 ? f.x : 1 - f.x) * (q.y == 1 ? f.y : 1 - f.y) * (q.z == 1 ? f.z : 1 - f.z)); } return r; }
+ 	float4 at(int o, int n, int3 p) { int i = o + (wrapi(p.z, n) * n + wrapi(p.y, n)) * n + wrapi(p.x, n); return un8(d == 0 ? TexS[i] : TexD[i]); }
+ 	float4 tri(int l, float3 u) { int N = d == 0 ? 128 : 64, n = N >> l, o = 0; for (int k = 0; k < l; k++) { int m = N >> k; o += m * m * m; } float3 p = u * n - 0.5, f = floor(p); int3 i = int3(f); f = p - f; float4 r = 0;
+ 		for (int c = 0; c < 8; c++) { int3 q = int3(c & 1, (c >> 1) & 1, c >> 2); r += at(o, n, i + q) * ((q.x == 1 ? f.x : 1 - f.x) * (q.y == 1 ? f.y : 1 - f.y) * (q.z == 1 ? f.z : 1 - f.z)); } return r; }
+-	float4 SampleLevel(SamplerState s, float3 u, float l) { l = clamp(l, 0.0, d == 0 ? 7.0 : 6.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = tri(a, u); if (t > 0.05) r = lerp(r, tri(min(a + 1, d == 0 ? 7 : 6), u), t); return r; }
++	float4 SampleLevel(SamplerState s, float3 u, float l) { if (d == 2) return blk(u); l = clamp(l, 0.0, d == 0 ? 7.0 : 6.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = tri(a, u); if (t > 0.05) r = lerp(r, tri(min(a + 1, d == 0 ? 7 : 6), u), t); return r; }
+ };
+ #include "AzrSkyKit.ush"
+ SamplerState S;
+@@ -29,7 +31,7 @@ void render(uint3 id : SV_DispatchThreadID)
+ {
+ 	AzrKit K; K = (AzrKit)0; int o = 32;
+ 	//KITSET
+-	K.HiTex.d = 2; K.GndTex.d = 3;
++	K.HiTex.d = 2; K.GndTex.d = 3; K.BlkTex.d = 2;
+ 	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < 7; i++) P.SkyE[i] = float3(E[8+i*3], E[9+i*3], E[10+i*3]);
+ 	P.TraceMaxKm = E[6]; P.EvolutionM = E[119]; P.MsOcclusion = 0.3; P.ApNear = float4(0, 0, 0, 1); P.SunGround = float3(E[29], E[30], E[31]);
+ 	P.NightAmb = float3(E[100], E[101], E[102]); P.MoonCol = float3(E[103], E[104], E[105]); P.MoonDir = float3(E[106], E[107], E[108]);
+diff --git a/ue/Scripts/build_sky_kit.py b/ue/Scripts/build_sky_kit.py
+index 541a511..0474a43 100644
+--- a/ue/Scripts/build_sky_kit.py
++++ b/ue/Scripts/build_sky_kit.py
+@@ -7,9 +7,9 @@ import build_weather_content as bw
+ import build_real_cloud as rc
+ 
+ USH = "/Project/AzrWeather/AzrSkyKit.ush"
+-KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0)]
++KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('UBlk', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0)]
+ 
+-def material(mpc, art, kit, kitb, high, gnd, shape, detail):
++def material(mpc, art, kit, kitb, high, gnd, blk, shape, detail):
+     U = unreal
+     F1, F3 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3
+     path = bw.ROOT + "/Materials/M_AzrCloudKit"
+@@ -23,8 +23,8 @@ def material(mpc, art, kit, kitb, high, gnd, shape, detail):
+     g.connect(wp, "", rel, "A")
+     g.connect(cam, "", rel, "B")
+     tk = g.texobj(kit)
+-    base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
+-    kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)      # GndOn：沒有匯入地面高度圖（接分布圖佔位）就不削貼地的雲
++    base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrSeaBlk", g.texobj(blk)), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
++    kc = "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.BlkTex = AzrSeaBlk;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)      # GndOn：沒有匯入地面高度圖（接分布圖佔位）就不削貼地的雲
+     cd = g.custom("天空元件：雲在哪裡", kc + "return AzrKit_CD(K, RelCm, CamCm, WindM, AzrKitMap, AzrKitMapB, AzrKitMapSampler);", base, F3, include=USH)
+     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
+     for k, v in bw.VAO_SETTINGS:
+@@ -93,5 +93,17 @@ if __name__ == "__main__":
+         bw.EAL.save_loaded_asset(gnd)
+     else:
+         gnd = t; print("[build_sky_kit] 沒有 T_AzrFogGround.png：CloudRealKitFog 要留 0")
+-    material(mpc, art, t, tb, hi, gnd, bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealDetail"))
++    # 雲海近處的立體雲塊（tools/ue/cumulus_field/blocks/bake_blocks.py，1024×1024×64）。沒有這張圖就先接形狀雜訊佔位，CloudRealKitUBlk 要留 0
++    blk = bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape")
++    if os.path.exists(os.path.join(d, "T_AzrSeaBlocks_Atlas.png")):
++        a = bw.import_texture(d, "T_AzrSeaBlocks_Atlas.png", "T_AzrSeaBlocks_Atlas")
++        bw.set_texture_settings(a, gray=False, mips=False)
++        blk = bw.build_volume(a, "VT_AzrSeaBlocks", 1024)
++        bw.set_texture_settings(blk, gray=False, mips=False)
++        if os.environ.get("AZR_BLK_BC7"):      # 268 MB → 約 67 MB；先用不壓縮的確認畫面，再開這個比一次
++            bw.setp(blk, "compression_settings", bw.enum("TextureCompressionSettings", "TC_BC7"))
++        bw.EAL.save_loaded_asset(blk)
++    else:
++        print("[build_sky_kit] 沒有 T_AzrSeaBlocks_Atlas.png：CloudRealKitUBlk 要留 0")
++    material(mpc, art, t, tb, hi, gnd, blk, bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealDetail"))
+     print("[build_sky_kit] 完成，失敗 %d 項: %s" % (len(bw.FAILS), bw.FAILS))
+diff --git a/ue/Shaders/AzrSkyKit.ush b/ue/Shaders/AzrSkyKit.ush
+index 8d15fc2..50dde4f 100644
+--- a/ue/Shaders/AzrSkyKit.ush
++++ b/ue/Shaders/AzrSkyKit.ush
+@@ -28,7 +28,9 @@ struct AzrKit
+ 	float ULow;       // 雲海低處的明暗：小雲塊頂上白、淺溝裡藍灰，順光時不是一片灰平地；0＝原樣【提案】
+ 	float UVeil;      // 雲海低處變薄：只剩一層半透明的藍灰，透出底下的海，雲頂才是白的（導演的客機影片、照片 96）；0＝原樣【提案】
+ 	float UNear;      // 雲海的雲堆近看：側面隨高度鼓進鼓出（不是直立的切面）、背光的暗面透一點天光；0＝原樣【提案】
++	float UBlk;      // 近處（約 9 km 內）的雲海雲堆換成立體雲塊 BlkTex；0＝原樣【提案】
+ 	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
++	Texture3D BlkTex;      // 立體雲塊 VT_AzrSeaBlocks；沒匯入時接佔位圖，UBlk 要留 0
+ 	Texture2D GndTex;      // 霧用的地面高度 T_AzrFogGround
+ 	float GndOn;           // 1＝GndTex 真的是地面高度圖，低雲不貼到島的地面（AzrKit_OffGround）；0＝沒有匯入那張圖，不跑【提案】
+ 	Texture2D HiTex;            // 每種天空自己的高空雲（T_AzrKitHigh，RGBA 各四格＝16 種，類型 4～19；tools/ue/cirrus/make_sky_highs.py）【提案】
+@@ -91,6 +93,13 @@ float AzrKit_UPat(AzrKit K, Texture3D Shape, SamplerState SS, float3 q, float di
+ 	float fk = 1.0 - smoothstep(14000.0, 40000.0, distM), fi = fk > 0.0 ? Shape.SampleLevel(SS, float3(u / float2(4600.0, 1500.0), 0.13 + q.z / 3000.0), max(0.0, log2(distM / 10000.0 + 1e-3))).r : 0.5;
+ 	return saturate(0.40 + 1.0 * (big - 0.5) + 1.1 * (st - 0.5) + 0.7 * fk * (fi - 0.5));
+ }
++// 近處立體雲塊（開關 UBlk，tools/ue/cumulus_field/blocks/）：同一張雲海高度圖做成的立體距離場，側面有往外翻的雲簷。x＝到雲面的距離 m（正＝裡面）、y＝空曠程度 0～1【提案】
++float2 AzrKit_Blk(AzrKit K, SamplerState S, float2 p, float z)
++{
++	float k = K.UThickM / 5000.0, w = (z - K.UBaseM) / (4000.0 * k); if (w > 0.99) return float2(-60.0 - (w - 0.99) * 4000.0 * k, 1.0);
++	float2 v = K.BlkTex.SampleLevel(S, float3(AzrKit_UUv(K, p), max(w, 0.008)), 0.0).rg; return float2((v.x - 0.5) * 640.0 * min(k, 1.0), v.y);
++}
++float AzrKit_BlkK(AzrKit K, float distM) { return K.UBlk > 0.0 && distM < 16000.0 && K.UTuft > 0.0 && K.UCov > 0.99 && !AzrKit_USmall(K) && !AzrKit_UCalm(K) ? K.UBlk * (1.0 - smoothstep(9000.0, 16000.0, distM)) : 0.0; }
+ float AzrKit_UH(float t) { t = max(t, 0.0); return pow(t, 0.85) + 0.12 * (1.0 - exp(-25.0 * t)) * exp(-8.0 * t); }
+ // cr＝1 清楚的雲塔、0 柔的底（UTuft 0 時一律 1）
+ float AzrKit_UT(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 p, float lod, float camZ, out float cr)
+@@ -415,7 +424,7 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, floa
+ 	if (K.Far > 0.0 && K.UCov > 0.0) K.UCov = AzrKit_UFar(K, distM);
+ 	if (K.UCov > 0.0 && m.z > K.UBaseM - 200.0 - 480.0 * K.UBelly && m.z < K.UBaseM + 1.1 * K.UThickM + 120.0 && R.x < 0.0)
+ 	{
+-		float2 pl = AzrKit_ULean(K, p, m.z); float cr, t = AzrKit_UT(K, Map, Map2, S, pl, lod, cam.z, cr);      // 圖＝起伏，雲量＝水面淹到哪：多的時候連成雲海、少的時候剩下一群群
++		float kb = AzrKit_BlkK(K, distM); float2 pl = AzrKit_ULean(K, p, m.z); if (kb > 0.0) pl = lerp(pl, p, kb); float cr, t = AzrKit_UT(K, Map, Map2, S, pl, lod, cam.z, cr);      // 圖＝起伏，雲量＝水面淹到哪：多的時候連成雲海、少的時候剩下一群群
+ 		if (t > 0.0)
+ 		{
+ 			float zb0 = K.UBaseM + 130.0 * exp(-t * 20.0); float3 e = AzrKit_Slab(AzrKit_UH(t), 0.5, m.z, zb0, K.UThickM, 0.032);
+@@ -426,6 +435,14 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, floa
+ 			}
+ 			if (e.x > R.x) R = float4(e.x, e.y, 4.0, e.z);
+ 		}
++		if (kb > 0.0)
++		{
++			// 立體雲塊：近處整個換掉，9～16 km 兩種形狀慢慢混。外面要回報真正的距離，寫死很小的負數會害空氣被當成雲細算
++			float sb = min(AzrKit_Blk(K, S, p, m.z).x, (m.z - K.UBaseM) * 1.3), Tb = max(R.y, m.z - K.UBaseM + 1.0);
++			if (kb >= 1.0 || R.x <= 0.0) R = sb > 0.0 ? float4(sb * kb, Tb, 4.0, saturate((m.z - K.UBaseM) / Tb)) : float4(kb >= 1.0 ? min(sb, -0.01) : R.x, 0.0, 4.0, 0.0);
++			else { R.x = lerp(R.x, sb, kb); if (R.x <= 0.0) R = float4(min(R.x, -0.01), 0.0, 4.0, 0.0); }      // 立體雲塊掏掉的地方跟著慢慢變空，全開那一刻才不會跳一下
++		}
++
+ 	}
+ 	if (K.BCov > 0.0 && R.x < 0.0 && m.z > K.BBaseM - 0.85 * K.BThickM - 120.0 && m.z < K.BBaseM + 1.3 * K.BThickM + 120.0)
+ 	{
+@@ -736,7 +753,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
+ 	float hiv = 0.0, hiL = 0.0; bool hiR = false; float hiF = 0.0; float hiMw = 0.0;      //hi
+ 	float v7c = 1.0, v7s = 1.0;      //v7
+ 	int id = int(floor(CD.z)); float hk = id == 1 ? AzrKit_Hi1(K, CamCm.z * 0.01) : 0.0, h = frac(CD.z) / 0.49, T = CD.y * 1000.0, e = CD.x * 1000.0, s = e, gap = 0.5, cav = 0.0, crisp = 0.0;
+-	float nearK = bShadow || id == 3 ? 0.0 : (1.0 - smoothstep(2000.0, 7000.0, distM)) * max(1.0 - smoothstep(0.0, 0.2, RelCm.z * 0.01 / max(distM, 1.0)), 1.0 - smoothstep(250.0, 800.0, distM)), nearSun = 0.0, nearSky = 0.0, fineSky = 0.0, bellyK = 1.0, tn = 0.0, tnW = 0.0, smOcc = 0.0, tuAo = -1.0, tuLit = 1.0, ncK = 0.0, ncC = 0.0;
++	float nearK = bShadow || id == 3 ? 0.0 : (1.0 - smoothstep(2000.0, 7000.0, distM)) * max(1.0 - smoothstep(0.0, 0.2, RelCm.z * 0.01 / max(distM, 1.0)), 1.0 - smoothstep(250.0, 800.0, distM)), nearSun = 0.0, nearSky = 0.0, fineSky = 0.0, bellyK = 1.0, tn = 0.0, tnW = 0.0, smOcc = 0.0, tuAo = -1.0, tuLit = 1.0, blkK = 0.0, blkAo = 0.5, blkNd = 0.5, ncK = 0.0, ncC = 0.0;
+ 	float midK = (id == 1 ? min(K.UpDet, 1.0) : 0.0) * (bShadow || id == 3 ? 0.0 : (1.0 - smoothstep(4000.0, 16000.0, distM)) * smoothstep(0.02, 0.15, RelCm.z * 0.01 / max(distM, 1.0)) * (1.0 - nearK));      // 抬頭看的雲：補大一點、軟的瘤（約 175、87 m），不然邊緣一片糊、順著走向拉絲【提案】
+ 	// 近處細節：7 km 內慢慢加進來；從下面抬頭看的雲腹不加（會變成一粒粒），真的貼到 800 m 內才加【提案】
+ 	float hiNear = 0.0, hzS = 0.0; //hz
+@@ -772,10 +789,17 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
+ 		{
+ 			// 分布圖是一根根柱子的高度：陡的側面要用「離斜面多遠」而不是「離頂多遠」，雜訊才咬得動側面，不會像窗簾
+ 			float w = max(60.0, distM * 0.002), l = log2(max(distM * 0.0009 / 15.6, 1e-3)); if (K.UTuft > 0.0 && !calm && !sm) { float dp = smoothstep(80.0, 700.0, (1.0 - h) * T); w = max(w, 220.0 * dp); l = max(l, 3.0 * dp); }      // 側面越往下看越寬的坡度，不然一根根直紋
+-			float2 pu = AzrKit_ULean(K, m.xy - wind, m.z);
++			blkK = AzrKit_BlkK(K, distM); float2 pu = AzrKit_ULean(K, m.xy - wind, m.z); if (blkK > 0.0) pu = lerp(pu, m.xy - wind, blkK);
+ 			float cx, cy, tx = AzrKit_UT(K, Map, Map2, MS, pu + float2(w, 0.0), l, CamCm.z * 0.01, cx), ty = AzrKit_UT(K, Map, Map2, MS, pu + float2(0.0, w), l, CamCm.z * 0.01, cy); cr = 0.5 * (cx + cy); lowU = sm || calm ? 0.0 : K.ULow * (1.0 - cr); cr += 0.55 * lowU; if (K.UBelly > 0.0) bd = AzrKit_UBellyAt(K, Map, MS, pu, l).y;
+ 			float2 g = (K.UThickM * float2(AzrKit_UH(tx), AzrKit_UH(ty)) - T) / w;
+-			s = min(s, (1.0 - h) * T / sqrt(1.0 + dot(g, g))); e = s; slopeU = length(g); gU = g; hzS = -dot(g, normalize(SunDir.yx + 1e-5)) / sqrt(1.0 + dot(g, g)); //hz
++			s = min(s, (1.0 - h) * T / sqrt(1.0 + dot(g, g)));
++			if (blkK > 0.0)
++			{
++				float2 b = AzrKit_Blk(K, MS, m.xy - wind, m.z); float in_ = blkK * max(smoothstep(250.0, 650.0, m.z - K.UBaseM), 1.0 - smoothstep(0.34, 0.46, b.y));
++				s = lerp(s, min(b.x, (m.z - K.UBaseM) * 1.3), blkK); cr = max(cr, in_); blkAo = b.y;
++				if (!bShadow) { T = max(T, 1500.0 * in_); float3 sd = float3(SunDir.yx, SunDir.z) * 90.0; blkNd = (b.x - AzrKit_Blk(K, MS, m.xy - wind + sd.xy, m.z + sd.z).x) / 62.0; }      // 往太陽走 90 m，離雲面近了多少＝這一面朝不朝太陽
++			}
++			e = s; slopeU = length(g); gU = g; if (blkK > 0.0) { gU *= 1.0 - 0.75 * blkK; slopeU = length(gU); } hzS = -dot(g, normalize(SunDir.yx + 1e-5)) / sqrt(1.0 + dot(g, g)); //hz
+ 		}
+ 		// 飛到雲層的高度以上才有的近處雲頂細節（tn）；從下面看完全不動【提案】
+ 		if (!bShadow && !mid) tn = (1.0 - smoothstep(4000.0, 13000.0, distM)) * (calm ? 0.35 : 1.0) * lerp(0.45, 1.0, cr) * (cu ? smoothstep(K.UBaseM, K.UBaseM + 0.3 * K.UThickM, CamCm.z * 0.01) : smoothstep(K.ABaseM, K.ABaseM + 0.6 * K.AThickM, CamCm.z * 0.01));
+@@ -847,7 +871,8 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
+ 			if (!sm)
+ 			{
+ 				// 烤好的遮蔽：溝裡、雲堆腳下暗；再照坡面朝不朝太陽分明暗。順光時整堆才不會一片白，像石頭【提案】
+-				tuAo = lerp(smoothstep(0.02, 0.42, ncv), smoothstep(0.0, 0.32, ncv), lowU); float nd = saturate((SunDir.z - dot(gU, SunDir.yx)) / sqrt(1.0 + dot(gU, gU))); tuLit = lerp(0.42, 1.0, smoothstep(0.0, 0.85, nd)); tuLit *= lerp(0.48, 1.0, cr) * (1.0 - 0.28 * lowU); float dp = smoothstep(60.0, 500.0, (1.0 - h) * T); tuAo = lerp(tuAo, 0.55, 0.6 * dp); tuLit = lerp(tuLit, 0.72, 0.6 * dp); ncv = tuAo;      // 陡的側面往中間值收：直的溝不要從頂黑到底
++				if (blkK > 0.0) ncv = lerp(ncv, 0.45 * (1.0 - smoothstep(0.18, 0.56, blkAo)), blkK);
++				tuAo = lerp(smoothstep(0.02, 0.42, ncv), smoothstep(0.0, 0.32, ncv), lowU); float nd = saturate((SunDir.z - dot(gU, SunDir.yx)) / sqrt(1.0 + dot(gU, gU))); if (blkK > 0.0) nd = lerp(nd, saturate(blkNd), blkK); tuLit = lerp(0.42, 1.0, smoothstep(0.0, 0.85, nd)); tuLit *= lerp(0.48, 1.0, cr) * (1.0 - 0.28 * lowU); float dp = (1.0 - blkK) * smoothstep(60.0, 500.0, (1.0 - h) * T); tuAo = lerp(tuAo, 0.55, 0.6 * dp); tuLit = lerp(tuLit, 0.72, 0.6 * dp); ncv = tuAo;      // 陡的側面往中間值收：直的溝不要從頂黑到底
+ 			}
+ 			if (rel) { float lk1 = smoothstep(230.0, 560.0, T); tuAo *= lerp(0.6, 1.0, lk1); tuLit = lerp(0.5 + 0.5 * (tuLit - 0.6), tuLit, lk1); ncv = tuAo; }
+ 			cav = saturate(ncv) * lerp(1.0, 0.8, cr) + (sm ? 0.55 : 0.30) * (1.0 - cr); tnW = 0.0;
+@@ -879,7 +904,14 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
+ 				float pz = smoothstep(0.36, 0.62, n.r), c = 150.0 * (c1.b - 0.42) + 72.0 * ka * (c1.a - 0.42); ncC = 0.62 * c1.b + 0.38 * lerp(0.5, c1.a, ka);
+ 				if (k3 > 0.0) { float2 c2 = Shape.SampleLevel(SS, qn / 270.0 + 0.37, max(0.0, log2(distM / 2000.0 + 1e-3))).ba; c += k3 * (40.0 * (c2.x - 0.42) + 18.0 * (c2.y - 0.42)); ncC = lerp(ncC, 0.5 * ncC + 0.32 * c2.x + 0.18 * c2.y, k3); }
+ 				c = max(c, -6.0) * lerp(1.0, 0.45, smoothstep(0.9, 2.6, slope));      // 只往內咬、幾乎不往外加，陡坡咬淺一點；不然稜線上會冒出脫離的小碎片
+-				s -= ncK * (c * lerp(0.55, 1.15, pz) + (1.0 - pz) * 60.0 * saturate(1.4 * c0.a - 0.35)); tnW = ncK * max(lerp(110.0, 55.0, pz), min(0.005 * distM, 60.0));
++				if (blkK > 0.0)
++				{
++					// 立體雲塊：一區大團、一區細碎、一區幾乎光滑，邊緣有的清楚、有的散成薄絲，不然順光時一顆顆一樣大像爆米花【提案】
++					float g1 = smoothstep(0.34, 0.66, n.r), g2 = smoothstep(0.40, 0.64, c0.g * 0.5 + n.g * 0.5), wz = 1.0 - smoothstep(0.30, 0.55, n.r);
++					float cb = 190.0 * lerp(0.35, 1.25, g1) * (c1.b - 0.42) + 95.0 * ka * g2 * (c1.a - 0.42); cb = max(cb, -10.0) * lerp(1.0, 0.6, smoothstep(0.9, 2.6, slope));
++					cb += 170.0 * wz * saturate(1.8 * c0.a - 0.55); s -= ncK * lerp(c * lerp(0.55, 1.15, pz) + (1.0 - pz) * 60.0 * saturate(1.4 * c0.a - 0.35), cb, blkK); tnW = ncK * max(lerp(lerp(110.0, 55.0, pz), lerp(60.0, 230.0, wz), blkK), min(0.005 * distM, 60.0)); pz = lerp(pz, g1, blkK);
++				}
++				else { s -= ncK * (c * lerp(0.55, 1.15, pz) + (1.0 - pz) * 60.0 * saturate(1.4 * c0.a - 0.35)); tnW = ncK * max(lerp(110.0, 55.0, pz), min(0.005 * distM, 60.0)); }
+ 				float2 cs = Shape.SampleLevel(SS, (qn + 34.0 * float3(AzrM2(0.6, -0.8, 0.8, 0.6, SunDir.yx), SunDir.z)) / 1000.0, max(0.0, log2(distM / 7000.0 + 1e-3))).ba;      // 小團朝太陽那側亮、背太陽那側暗
+ 				ncC = ((ncC - 0.50) + 1.1 * (0.6 * (c1.b - cs.x) + 0.4 * ka * (c1.a - cs.y))) * lerp(0.6, 1.25, pz);
+ 			}
+diff --git a/ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h b/ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h
+index 1fb30ae..fad6000 100644
+--- a/ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h
++++ b/ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h
+@@ -263,6 +263,7 @@
+   X(CloudRealKitUpDet, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "抬頭看的近雲補細節", "0～2", "【提案】1～2＝雲腹裡面也加團塊；0＝原樣；約 16 km 內的連片雲邊收緊、大小團有明暗，不像失焦") \
+   X(CloudRealKitULow, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處的明暗：小雲塊頂上白、淺溝藍灰", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
+   X(CloudRealKitUNear, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海的雲堆近看：側面鼓進鼓出、暗面透光", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
++  X(CloudRealKitUBlk, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海近處的雲堆換成立體雲塊：側面有往外翻的雲簷", "0～1", "【提案】0＝原樣；UTuft 1、UCov 1 的雲海才有作用；要先匯入 T_AzrSeaBlocks_Atlas") \
+   X(CloudRealKitUVeil, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處變薄：半透明藍灰、透出海，雲頂才白", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用，和 ULow 可同時開") \
+   X(CloudRealKitUTuft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、小積雲改看第二張分布圖：大小懸殊的雲堆", "0～1", "【提案】0＝原樣") \
+   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
