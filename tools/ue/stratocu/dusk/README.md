@@ -102,3 +102,8 @@ side_left、side_right、deck_strip、band_pink、band_fire 不要再拍。Band 
 - 新開關 `CloudRealKitThin`（預設 0）：連片雲、中層雲照厚度分級變濃，再加約 12 km 的厚薄不均。`overcast_gaps_g`、`broken_side_e` 用 1；空帶太多就降到 0.5。
 - 這裡只管厚薄分布；太陽圓盤與光暈怎麼透過雲，由天空光色組改。
 - 第二版 crisp6_shots.json：`SunDiskBrightness` 0.12 改 0.02（天空光色組 3a042da），圓盤隨雲的厚薄變暗；`broken_side_f` 把雲移到薄處蓋在太陽前（`AOffE` +16.5、`AOffN` +5.3），構圖和 crisp5 不同。
+
+## 厚雲中遠處併成大片（crisp7_shots.json，未在 Unreal 實拍）
+- `CloudRealKitAVary` 範圍改 0～2：1～2 只動約 6 km 以外的連片雲。小碎片併掉、大片的坑幾乎填平、片和片之間挖開，雲腹一整片一起亮暗。0～1 不受影響。
+- 遠處顯得碎，一半是形狀、一半是雲腹明暗：`AzrKit_Belly` 看每個小坑的坡度，斜看是一條條橘紫相間。只改形狀效果很小。
+- `overcast_gaps_i`：`AVary` 2、`Wide` 0.35，其餘同 crisp6 的 `overcast_gaps_h`。
