@@ -53,10 +53,12 @@ namespace
 	}
 	float ForestAmount(double X, double Y, float H, float Nz)
 	{
-		const float N = 0.55f * Noise01(X / 1300.0, Y / 1300.0) + 0.3f * Noise01(X / 370.0 + 17.0, Y / 370.0 + 17.0) + 0.15f * Noise01(X / 110.0 + 53.0, Y / 110.0 + 53.0);
-		const float Band = FMath::SmoothStep(8.f, 60.f, H) * (1.f - FMath::SmoothStep(1050.f, 1400.f, H)), Steep = 1.f - FMath::SmoothStep(0.80f, 0.92f, Nz);
+		float N = 0.55f * Noise01(X / 1300.0, Y / 1300.0) + 0.3f * Noise01(X / 370.0 + 17.0, Y / 370.0 + 17.0) + 0.15f * Noise01(X / 110.0 + 53.0, Y / 110.0 + 53.0);
+		const float High = FMath::SmoothStep(950.f, 1350.f, H);      // 高處台地：樹林收成一叢叢
+		N = FMath::Lerp(N, float(0.40f * Noise01(X / 610.0 + 61.0, Y / 610.0 + 61.0) + 0.35f * Noise01(X / 170.0 + 29.0, Y / 170.0 + 29.0) + 0.25f * Noise01(X / 58.0 + 83.0, Y / 58.0 + 83.0)), High);
+		const float Band = FMath::SmoothStep(8.f, 60.f, H), Steep = 1.f - FMath::SmoothStep(0.80f, 0.92f, Nz);
 		const float Wet = 0.10f * FMath::SmoothStep(150.f, 700.f, H) + 0.10f * Steep;      // 陡坡沒人開墾，樹反而多
-		return FMath::SmoothStep(0.40f, 0.52f, N + Wet) * Band * FMath::SmoothStep(0.60f, 0.71f, Nz) * (1.f - ScarAmount(X, Y) * Steep);
+		return FMath::SmoothStep(FMath::Lerp(0.40f, 0.70f, High), FMath::Lerp(0.52f, 0.78f, High), N + Wet) * Band * FMath::SmoothStep(0.60f, 0.71f, Nz) * (1.f - ScarAmount(X, Y) * Steep);
 	}
 
 	/** 鏡頭位置、水平視角（度）、畫面寬（像素） */
@@ -422,7 +424,7 @@ void AAzrIslandActor::PlantGroves()
 			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();
 			const float F = ForestAmount(X, Y, Z, float(Nrm.Z));
 			// 林子裡種滿；陡坡上散著灌叢；草地上零星幾叢
-			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(0.16f, 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * (1.f - FMath::SmoothStep(1100.f, 1400.f, Z));
+			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(0.16f, 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * FMath::Lerp(1.f, 2.4f * FMath::SmoothStep(0.45f, 0.75f, float(Noise01(X / 230.0 + 3.0, Y / 230.0 + 3.0))), FMath::SmoothStep(950.f, 1350.f, Z));      // 高處的散樹一群一群，中間留空地
 			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
 			const float K = Hash01(I + 41, J + 97);
 			const int32 Kind = K < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : (K * 1000.f - FMath::FloorToFloat(K * 1000.f) < 0.5f ? 0 : 1);
