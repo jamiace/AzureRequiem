@@ -35,7 +35,10 @@ def extent(K,hi):
     if K['BCov']>0: lo=min(lo,K['BBaseM']-.85*K['BThickM']-120); top=max(top,K['BBaseM']+1.3*K['BThickM']+120)
     if K['CAmt']>0: top=max(top,13600)
     return lo,top
-def steps(hi,sel): return 1075 if hi else 768,89.6 if hi else 4.,4 if sel>15 else 2      # 步數上限、滿步數的距離 km、空的地方一次跳幾步
+def steps(hi,sel,K,p):      # 步數上限、滿步數的距離 km、空的地方一次跳幾步；遠雲（KitFar）照 AzrWeatherDirector.cpp 的 KitFarK
+    k=max(1.,min(2.68,p.get('CloudTracingMaxKm',100)*2.68/190)) if not hi and K.get('Far',0)>0 and K.get('Round',0)>.5 else 1.
+    if k>1: return min(3072,1008*k),63.,4 if sel>15 else 6 if K.get('UCov',0)<=0 else 3
+    return 1075 if hi else 768,89.6 if hi else 4.,4 if sel>15 else 2
 def run(shot,ush,w=128,po=None):
     R.textures(); p=shot['params']; d,names=shader(ush); K={n:p.get('CloudRealKit'+n,R.KIT.get(n,0.)) for n in names}; saz,sel,_,_=R.sun_of(shot); saz,sel=shot.get('sun',(saz,sel)); h=w*9//16
     cam=[x*.3048 for x in shot['pos_ft']]; f=h/2/np.tan(np.radians(shot['vfov']/2)); y,x=np.mgrid[0:h,0:w]+.5; P=np.radians(shot['pitch']); cx,cy=(x-w/2)/f,(h/2-y)/f; fw,up=np.cos(P)-cy*np.sin(P),np.sin(P)+cy*np.cos(P); az=np.radians(shot['yaw'])+np.arctan2(cx,fw); el=np.arctan2(up,np.hypot(cx,fw))
@@ -44,7 +47,7 @@ def run(shot,ush,w=128,po=None):
     fog=K.get('Fog',0)>0
     if fog: lo=min(lo,K['FogTopM']-570); top=max(top,K['FogTopM']+410)
     if K.get('Far',0)>0: lo=20      # 遠雲彎到海平線：雲層下界放到 20 m（KitRoundAir）
-    E[112:117]=[max(lo,20 if fog or K.get('Far',0)>0 else 150),top,*steps(hi,sel)]
+    E[112:117]=[max(lo,20 if fog or K.get('Far',0)>0 else 150),top,*steps(hi,sel,K,p)]
     px=np.stack([az,el],-1).reshape(-1,2).astype('f4'); n=4; od=np.arange(len(px)); sun=np.ones(48,'f4')
     r=po.map(R._work,[(d,E,sun,px[od%n==i],np.full((od%n==i).sum(),1e9,'f4')) for i in range(n)],chunksize=1); O=np.zeros((len(px),2,4),'f4')
     for i in range(n): O[od%n==i]=r[i]

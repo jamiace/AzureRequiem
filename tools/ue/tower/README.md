@@ -209,3 +209,9 @@ python tools/ue/tower/tower_congestus.py D:/Azure_Unreal/ue_import/congestus_v2 
 - 雲塔的立體雲和 `AzrStorm.ush` 完全沒動。天空像素多讀 1 次貼圖（原本最多 3 次）。
 - 開法：匯入 `T_AzrHorizon.png`、重跑 `build_weather_content.py`、重編 C++，拍圖參數 `SkyHorizonCumulus` 1、`SkyHorizonHaze` 1。塔群清單 `group_far_shots.json`。
 - 沒有在 Unreal 編譯、實拍、量毫秒。限制：遠雲是貼在天空上的圖，只在海平線那條；15,000 ft 往下看，60 km 到海平線之間的海面上雲還是疏。
+
+### 遠雲加速（12-25，AzrSkyKit.ush，畫面不變的省法；未在 Unreal 編譯、實拍、計時）
+- 離線數讀圖次數：45 km 以外只占約 10～25%，所以「遠處步子放大」省不多；大半是近處空氣裡找雲、雲邊挖掉後沒剩的點、往太陽算遮光。
+- 四處：①`AzrKit_Gone` 附近有雲時再看高度，上下差 420 m 以上照樣大步跳 ②往太陽的取樣不查附近有沒有雲 ③雲邊挖掉後確定沒剩就提早走（`dry`；遠雲補雲、碎絮、霧幕會把雲加回來的情形除外）④白天遠雲、沒有小積雲時空白處一次跳 4 步改 6 步（`azr.KitFarDayZero`）。
+- 讀圖合計約少 3～20%（厚雲壓頂最少，空天多的最多）。照 Unreal 走法逐像素比 7 個畫面，最大差 3／255，認可的三張最大差 1；原本相鄰兩格的顆粒差平均就有 0.5～1.8。
+- 比對新舊一定要給 shot["ue_march"]：kit_render 預設的走法空白處步長不同，雲邊會整片假差異。計時清單 far_cost_shots.json。
