@@ -18,6 +18,8 @@ using Array = std::vector<Value>;
 /** 保留插入順序的物件（JS 物件） */
 class Object {
 public:
+  // 特殊成員等 Value 定義完才展開（Linux 版 clang／libc++ 需要）
+  Object(); ~Object(); Object(const Object&); Object(Object&&) noexcept; Object& operator=(const Object&); Object& operator=(Object&&) noexcept;
   std::vector<std::pair<std::string, Value>> items;
   const Value* find(const std::string& k) const;
   Value* find(const std::string& k);
@@ -26,7 +28,7 @@ public:
   bool erase(const std::string& k);
   /** JS Object.keys 的順序 */
   std::vector<std::string> keys() const;
-  size_t size() const { return items.size(); }
+  size_t size() const;
 };
 
 enum class Type { Null, Bool, Number, String, ArrayT, ObjectT };      // ArrayT／ObjectT：避免和型別別名 Array／Object 同名
@@ -92,6 +94,13 @@ private:
   std::shared_ptr<Array> a_;
   std::shared_ptr<Object> o_;
 };
+inline size_t Object::size() const { return items.size(); }
+inline Object::Object() = default;
+inline Object::~Object() = default;
+inline Object::Object(const Object&) = default;
+inline Object::Object(Object&&) noexcept = default;
+inline Object& Object::operator=(const Object&) = default;
+inline Object& Object::operator=(Object&&) noexcept = default;
 
 /** 解析 JSON 文字；格式錯誤時丟出 std::runtime_error（訊息含位置） */
 Value parse(const std::string& text);

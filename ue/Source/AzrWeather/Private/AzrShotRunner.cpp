@@ -145,9 +145,9 @@ static UObject* AzrShotComp(UWorld* W, const FString& Key)
 		for (TActorIterator<ADirectionalLight> It(W); It; ++It)
 			if (UDirectionalLightComponent* L = It->FindComponentByClass<UDirectionalLightComponent>()) if (L->GetAtmosphereSunLightIndex() == 0) return L;
 	}
-	else if (Key == TEXT("Cloud")) { for (TActorIterator<AVolumetricCloud> It(W); It; ++It) return It->FindComponentByClass<UVolumetricCloudComponent>(); }
-	else if (Key == TEXT("Fog")) { for (TActorIterator<AExponentialHeightFog> It(W); It; ++It) return It->FindComponentByClass<UExponentialHeightFogComponent>(); }
-	else if (Key == TEXT("Sky")) { for (TActorIterator<ASkyAtmosphere> It(W); It; ++It) return It->FindComponentByClass<USkyAtmosphereComponent>(); }
+	else if (Key == TEXT("Cloud")) { TActorIterator<AVolumetricCloud> It(W); return It ? It->FindComponentByClass<UVolumetricCloudComponent>() : nullptr; }
+	else if (Key == TEXT("Fog")) { TActorIterator<AExponentialHeightFog> It(W); return It ? It->FindComponentByClass<UExponentialHeightFogComponent>() : nullptr; }
+	else if (Key == TEXT("Sky")) { TActorIterator<ASkyAtmosphere> It(W); return It ? It->FindComponentByClass<USkyAtmosphereComponent>() : nullptr; }
 	return nullptr;
 }
 static void AzrSetProp(UObject* O, const FString& Name, double V, double& Old)

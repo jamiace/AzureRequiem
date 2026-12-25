@@ -278,8 +278,8 @@ AAzrWeatherDirector::AAzrWeatherDirector()
 AAzrWeatherDirector* AAzrWeatherDirector::Find(const UWorld* World)
 {
 	if (!World) return nullptr;
-	for (TActorIterator<AAzrWeatherDirector> It(const_cast<UWorld*>(World)); It; ++It) return *It;
-	return nullptr;
+	TActorIterator<AAzrWeatherDirector> It(const_cast<UWorld*>(World));
+	return It ? *It : nullptr;
 }
 
 AAzrWeatherDirector* AAzrWeatherDirector::FindOrSpawn(UWorld* World)
