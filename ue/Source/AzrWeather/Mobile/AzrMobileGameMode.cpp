@@ -201,7 +201,13 @@ void AAzrMobileGameMode::UpdateDirector(bool bForce)
 {
 	if (!Director) return;
 	if (bForce || SentHour != HourNow) { Director->SetParam(azrw::P::TimeHour, HourNow); SentHour = HourNow; }
-	if (bForce || SentWeather != WeatherIndex) { Director->SetWeatherType(WeatherIndex, bForce); SentWeather = WeatherIndex; }
+	if (bForce || SentWeather != WeatherIndex) { Director->SetWeatherType(WeatherIndex, bForce); SentWeather = WeatherIndex;
+		// 遠方的雲鋪到海平線：天空那邊拍圖用的值，不是總表預設。換天氣會把前兩項重設，所以每次換完都要再給一次
+		Director->SetParam(azrw::P::CloudRealKitRound, 1); Director->SetParam(azrw::P::CloudRealKitFar, 1); Director->SetParam(azrw::P::CloudTracingMaxKm, 190);
+	}
+	// 太陽低的時候圓盤亮度降到 0.12，雲才遮得住；高過 12° 是原樣，中間漸變【提案：0.12 是天空那邊給的，角度是這裡訂的】
+	const double K = FMath::SmoothStep(6.0, 12.0, Director->GetSun().elevationDeg), Disk = FMath::Lerp(0.12, 1.0, K);
+	if (bForce || FMath::Abs(Disk - Director->Target()[azrw::P::SunDiskBrightness]) > 0.004) Director->SetParam(azrw::P::SunDiskBrightness, Disk);
 }
 
 double AAzrMobileGameMode::FloorBelow() const
