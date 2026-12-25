@@ -193,8 +193,8 @@ namespace
 				Add(1, [this]() { G()->SetQuality(EAzrMobileQuality::High); });
 				Hold(EKeys::Tab, 0.2, []() {}); Add(0.5, [this]() { Check(TEXT("Tab 打開選單"), G()->bMenu, TEXT("")); });
 			}
-			Tap(TEXT("日落雲海"), 3); Add(0.05, [this]() { Check(TEXT("天空樣式"), FMath::Abs(G()->HourNow - 18.0667) < 0.02, FString::Printf(TEXT("時間 %.2f"), G()->HourNow)); });
-			Hold(EKeys::Six, 0.2, []() {}); Hold(EKeys::Tab, 0.2, []() {}); Add(6, []() {}); Ready(TEXT("日落雲海")); Fps(TEXT("日落雲海 30,000 ft 100%"), 6); Shot(TEXT("sea_dusk_30k")); Hold(EKeys::Tab, 0.2, []() {}); Add(1, []() {});
+			Tap(TEXT("日落後雲海"), 3); Add(0.05, [this]() { Check(TEXT("天空樣式"), FMath::Abs(G()->HourNow - 18.323) < 0.02, FString::Printf(TEXT("時間 %.2f"), G()->HourNow)); });
+			Hold(EKeys::Six, 0.2, []() {}); Hold(EKeys::Tab, 0.2, []() {}); Add(6, []() {}); Ready(TEXT("日落後雲海")); Fps(TEXT("日落後雲海 30,000 ft 100%"), 6); Shot(TEXT("sea_dusk_30k")); Hold(EKeys::Tab, 0.2, []() {}); Add(1, []() {});
 			Shot(TEXT("end_menu"));
 			Add(0.1, [this]() { AZR_SAY(TEXT("[走查] 結束：%d 項沒過"), Bad); FPlatformMisc::RequestExit(false); });
 		}
