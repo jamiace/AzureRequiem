@@ -77,7 +77,7 @@ side_left、side_right、deck_strip、band_pink、band_fire 不要再拍。Band 
 ## 白天左半邊遠雲、逆光去洞（far3_shots.json，未在 Unreal 實拍）
 - `CloudRealKitFarMid`（預設 0，和 Far 一起開）：約 9 km 以外分布圖空著的地方，拿同一張圖另一塊補扁雲；只加不減，9 km 內完全不動。
 - `bk_f09_b`：09 逆光換位置、關掉 B 層，雲中間不再有洞。`backlit_layers`：改用第一張分布圖、雲底 2,200 m，一層層扁雲，取代像破布的 `backlit`。
-- `azr.KitFarDist` 120 → 63：抬頭看近雲的步長回到沒開遠雲時的細度（近處雲邊顆粒，r34 實拍）。
+- `azr.KitFarDist` 120 → 63：抬頭看近雲的步長回到沒開遠雲時的細度（近處雲邊顆粒，r34 實拍）。 2026-12-25 起白天、日落都改成 30（步數倍率 0.7 時每步約 16 m）：日出 6.25 時薄雲邊的顆粒，離線要到 30 才乾淨；低空的薄雲邊另外放寬（`AZR_KIT_EVSOFT`，只在 Even 大於 1 時有）。雲的計算變多，未實測。
 
 ## 厚雲縫補空帶、近雲補細節（crisp_shots.json，未在 Unreal 實拍）
 - `CloudRealKitFarMid` 範圍改 0～2：1 以上把補雲的範圍往近處拉（2＝約 5 km 起）。17:54 用 2，厚雲下緣和遠雲之間不再有整條空天。

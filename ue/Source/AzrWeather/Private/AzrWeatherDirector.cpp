@@ -249,8 +249,8 @@ static double GKitNearK = 1.0;      // 這一格實際用的倍率：自發光�
 // 高空提速總開關，只在鏡頭高過 CloudTopFt＋300 m 生效。白天、有連片雲或中層雲：步數減半、空處跳步 4→2；日落、只有散布積雲：滿步數距離 32→64 km，27,000 呎以上 128 km（18,000、22,000 呎用 128 受光的雲面會起細砂點）。0＝退回原樣（2026-12-25）【提案】
 TAutoConsoleVariable<int32> CVarKitFast(TEXT("azr.KitFast"), 0, TEXT("元件天空高空提速：0＝關（原樣）、1＝開"));
 TAutoConsoleVariable<float> CVarKitHighDist(TEXT("azr.KitHighDist"), 32.f, TEXT("元件天空高空滿步數距離 km；小＝步子細、砂點少、較慢"));
-TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 85.f, TEXT("（白天、夜裡；日出日落另有 azr.KitFarDistDusk。2026-12-25 離線量 63→85：白天省約兩成，疊完幀的閃動和 63 幾乎一樣）元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；63＝抬頭看近雲和沒開遠雲時一樣細，再大近處雲邊會起顆粒；4＝和沒開遠雲時一樣"));
-TAutoConsoleVariable<float> CVarKitFarDistDusk(TEXT("azr.KitFarDistDusk"), 85.f, TEXT("同上，日出日落（導演程式放細步的那段：太陽約 -16～16 度）用的值"));      //li46
+TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 30.f, TEXT("（2026-12-25 改 85→30：抬頭每步 45→16 m，日出小雲邊緣的細顆粒離線要到 30 才乾淨；雲的計算會變多，未實測）（白天、夜裡；日出日落另有 azr.KitFarDistDusk。2026-12-25 離線量 63→85：白天省約兩成，疊完幀的閃動和 63 幾乎一樣）元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；63＝抬頭看近雲和沒開遠雲時一樣細，再大近處雲邊會起顆粒；4＝和沒開遠雲時一樣"));
+TAutoConsoleVariable<float> CVarKitFarDistDusk(TEXT("azr.KitFarDistDusk"), 30.f, TEXT("同上，日出日落（導演程式放細步的那段：太陽約 -16～16 度）用的值"));      //li46
 TAutoConsoleVariable<int32> CVarFarStrips(TEXT("azr.FarPanoStrips"), 1, TEXT("遠景圖（CloudRealKitPano）：平常每格算幾條（清楚的一圈 96 條）；多＝更新快、較慢"));
 constexpr double kFarFadeSec = 0.3, kFarQuickFadeSec = 0.15;      // 遠景圖換輪淡過去幾秒；換時間、換天空時先換低解析度的，淡得快
 constexpr double kFarPanoKm = 14.0, kFarPanoHighKm = 25.0;      // 體積雲只追到這裡；和 AzrFarPano.ush AZR_FAR_B 同一個數。有高空雲時追到 25 km：抬頭 33 度以上圖上沒有，高空雲還要體積雲畫

@@ -72,6 +72,7 @@ float AzrKit_Mass(Texture2D Map, SamplerState S, float2 uv, float l, float fine)
 static const float AZR_KIT_TOPD = 330.0;      // Top：雲頂的谷最多挖多深（m）
 static const float AZR_KIT_TOPA = 0.50;
 static const float AZR_KIT_TOPKM = 30.0;
+static const float AZR_KIT_EVSOFT = 110.0;
 static const float AZR_KIT_TOPF = 280.0;
 static const float AZR_KIT_TOPB = 0.62;
 static const float AZR_KIT_HIW = 1.0;      //hi
@@ -1315,7 +1316,8 @@ AzrCloudUEOut AzrKit_MediaIn(AzrCloudParams P, AzrKit K, float3 RelCm, float3 Ca
 		if (av > 0.0 && !bShadow) gap = lerp(gap, lerp(0.5, gap, 0.25 + 0.35 * avL) + 0.9 * (avG - 0.5) * 0.6, av);
 		// 白天從雲下看的遠雲（KitFar）：看過去可以淡，往太陽量厚度時不能跟著變薄，不然每一點都曬得到太陽，海平線上疊成一片平的白。太陽 11.5 度以下、鏡頭在雲底以上都是 0【提案】      //li41
 		float farSh = bShadow && farK > 0.0 ? smoothstep(0.20, 0.34, SunDir.z) * (1.0 - smoothstep(K.ABaseM - 500.0, K.ABaseM + 300.0, CamCm.z * 0.01)) : 0.0;      //li41
-		float d0 = saturate(s / (lerp(lerp(10.0, 105.0 + 20.0 * dvK, smoothstep(0.30, 0.75, n.r)) * sc * (1.0 - 0.5 * crisp) * (1.0 - 0.50 * dtK) * (1.0 - 0.65 * nearK - 0.5 * midK) * (id == 1 ? 1.0 + 1.6 * AzrKit_Sheet(K) : 1.0), tnW, tn) * (calm ? 2.2 : 1.0) * (cu && K.UTuft > 0.0 ? lerp(1.0, 0.55, cr) : 1.0) + (1.0 - cr) * 110.0 * lerp(1.0, 0.7, loK) + (cu ? 90.0 * AzrKit_JoinK(K, m.z) : 0.0) + distM * (0.0012 + 0.0030 * farK * (1.0 - 0.5 * farK * farSh))));      //wd
+		float evS = id == 1 && !bShadow ? AZR_KIT_EVSOFT * (1.0 - hk) * saturate(K.Even - 1.0) * (1.0 - smoothstep(250.0, 600.0, T)) * (1.0 - smoothstep(12000.0, 25000.0, distM)) : 0.0;      // 補上的小雲塊薄，雲邊比一步還窄，有的像素踩到、有的跳過，就成了細顆粒：薄的地方雲邊放寬慢慢變淡【提案】
+		float d0 = saturate(s / (lerp(lerp(10.0, 105.0 + 20.0 * dvK, smoothstep(0.30, 0.75, n.r)) * sc * (1.0 - 0.5 * crisp) * (1.0 - 0.50 * dtK) * (1.0 - 0.65 * nearK - 0.5 * midK) * (id == 1 ? 1.0 + 1.6 * AzrKit_Sheet(K) : 1.0), tnW, tn) * (calm ? 2.2 : 1.0) * (cu && K.UTuft > 0.0 ? lerp(1.0, 0.55, cr) : 1.0) + (1.0 - cr) * 110.0 * lerp(1.0, 0.7, loK) + (cu ? 90.0 * AzrKit_JoinK(K, m.z) : 0.0) + evS + distM * (0.0012 + 0.0030 * farK * (1.0 - 0.5 * farK * farSh))));      //wd
 		if (id == 1 && !bShadow) d0 = lerp(d0, saturate(s / (90.0 + min(distM, 40000.0) * 0.004)), 0.5 * AzrKit_B10(K) * (1.0 - tn));      //b10 雲邊慢慢變薄，兩片雲疊在一起才不是一道硬摺線【提案】
 		if (K.BLong > 0.0 && id == 1) d0 = lerp(d0, saturate(s / (190.0 + min(distM, 40000.0) * 0.006)), 0.85 * K.BLong);      // 上層雲洞的邊平順變薄，不碎成一顆顆【提案】
 		if (avS > 0.0 && !bShadow) d0 = lerp(d0, saturate(s / (170.0 + min(distM, 40000.0) * 0.004)), 0.8 * avS);      // 平順的地方，雲邊一、兩百公尺慢慢變薄
