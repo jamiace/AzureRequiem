@@ -49,7 +49,7 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
 }  // namespace
 
 double TrueSunCloudScale(double el) {
-  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.546, .743, .898, 1.017};      // light.py 的 SUNK
+  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.546, .743, .85, .87};      // light.py 的 SUNK：後兩個照 Unreal 正午實拍收過（比離線亮約 1.4 倍，原因未查出）
   int i = 0;
   while (i < 2 && el > x[i + 1]) i++;
   return 2.487 * (y[i] + (y[i + 1] - y[i]) * std::clamp((el - x[i]) / (x[i + 1] - x[i]), 0.0, 1.0));
@@ -76,9 +76,9 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
   const double x = std::log2(meter / 60000.0) + 4.8;
   // light.py 的 EVX：照度 → EV，折線、連續；引擎的 EV100 0 是 1 ÷ 1.2
-  constexpr double X[6] = {-30, -17, -13, -4.2, 0, 10}, V[6] = {-10.3, -2.6, 0, 8, 11.7, 17.3};
+  constexpr double X[8] = {-30, -17, -13, -4.2, 0, 2.2, 4.4, 10}, V[8] = {-10.3, -2.6, 0, 8, 11.7, 13.2, 14.15, 17.3};
   int k = 0;
-  while (k < 4 && x > X[k + 1]) k++;
+  while (k < 6 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2);
   return o;
 }
