@@ -79,8 +79,14 @@ float AzrIsland_Vapour(Texture2D Map, SamplerState S, float3 Wcm, float3 Cam)
 	float far = 1.0 - exp(-max(d - 800.0, 0.0) / 5500.0);
 	return saturate(far * (0.90 * exp(-h / top) * smoothstep(0.24, 0.60, n) + 0.12));
 }
+/** 水氣的濃度跟著太陽高度（Sz＝SunDirection.z）：清晨、傍晚濃，中午曬散 */
+float AzrIsland_VapourK(float Sz) { return lerp(0.12, 0.85, smoothstep(0.55, 0.10, Sz)) * lerp(1.0, 0.45, smoothstep(-0.15, -0.35, Sz)); }
+/** 太陽低於約 23 度開始換、14 度以下換完：水氣濃，地面用淺色、樹又比地面淡，島腳會像積雪（r33 塔群 17:04）。高太陽 1＝原樣【提案】 */
+float AzrIsland_VapourHigh(float Sz) { return smoothstep(0.25, 0.40, Sz); }
+/** 樹蓋多少（地面＝1）：低太陽時和地面一樣，才不會白地黑樹 */
+float AzrIsland_VapourTree(float Sz) { return lerp(1.0, 0.6, AzrIsland_VapourHigh(Sz)); }
 /** 水氣的顏色交給引擎照光：白天淡藍灰、日落跟著天色 */
-float3 AzrIsland_VapourBase(float3 Base, float A) { return lerp(Base, float3(0.34, 0.37, 0.42), A); }
+float3 AzrIsland_VapourBase(float3 Base, float A, float Sz) { return lerp(Base, lerp(float3(0.078, 0.092, 0.112), float3(0.34, 0.37, 0.42), AzrIsland_VapourHigh(Sz)), A); }
 float3 AzrIsland_VapourN(float3 N, float3 Wcm, float3 Cam, float A) { return normalize(lerp(N, normalize(normalize(Cam - Wcm) + float3(0.0, 0.0, 1.0)), A)); }
 
 // 直立的岩壁從側面貼（沿著壁面走、照高度往上）：從正上方貼的話，紋路會被拉成一條條、打成捲【提案】。yh＝高度方向壓扁多少、sk＝歪斜
