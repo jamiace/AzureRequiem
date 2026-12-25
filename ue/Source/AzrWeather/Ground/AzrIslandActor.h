@@ -28,6 +28,9 @@ public:
 	/** 高度圖資料檔（網頁版 assets/terrain/islands.bin）；相對路徑以專案資料夾為準 */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "高度圖檔"))
 	FString IslandsBinPath = TEXT("D:/azr_store/assets_source/terrain/islands.bin");
+	/** 峭壁削緩過的高度圖（tools/ue/soften_islands.py 產生，格式相同、海岸線相同）；清空或檔案不在＝用上面的原檔 */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "削緩過的高度圖檔"))
+	FString SoftIslandsBinPath = TEXT("D:/azr_store/assets_source/terrain/islands_soft.bin");
 
 	/** 第一關第幾座島（0 El Hierro、1 Faial、2 La Gomera、3 Fogo、4 Santorini、5 Tristan da Cunha、6 Nevis）；-1 = 最大的那座 */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "島嶼編號", ClampMin = "-1", ClampMax = "6"))

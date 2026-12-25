@@ -46,11 +46,17 @@ namespace
 		U = U * U * (3.f - 2.f * U); V = V * V * (3.f - 2.f * V);
 		return FMath::Lerp(FMath::Lerp(Hash01(I, J), Hash01(I + 1, J), U), FMath::Lerp(Hash01(I, J + 1), Hash01(I + 1, J + 1), U), V);
 	}
+	/** 新崩塌的疤：AzrIsland_Scar */
+	float ScarAmount(double X, double Y)
+	{
+		return FMath::SmoothStep(0.69f, 0.76f, 0.62f * Noise01(X / 830.0 + 31.0, Y / 830.0 + 31.0) + 0.38f * Noise01(X / 240.0 + 7.0, Y / 240.0 + 7.0));
+	}
 	float ForestAmount(double X, double Y, float H, float Nz)
 	{
 		const float N = 0.55f * Noise01(X / 1300.0, Y / 1300.0) + 0.3f * Noise01(X / 370.0 + 17.0, Y / 370.0 + 17.0) + 0.15f * Noise01(X / 110.0 + 53.0, Y / 110.0 + 53.0);
-		const float Band = FMath::SmoothStep(8.f, 60.f, H) * (1.f - FMath::SmoothStep(1050.f, 1400.f, H));
-		return FMath::SmoothStep(0.40f, 0.52f, N + 0.10f * FMath::SmoothStep(150.f, 700.f, H)) * Band * FMath::SmoothStep(0.70f, 0.84f, Nz);
+		const float Band = FMath::SmoothStep(8.f, 60.f, H) * (1.f - FMath::SmoothStep(1050.f, 1400.f, H)), Steep = 1.f - FMath::SmoothStep(0.80f, 0.92f, Nz);
+		const float Wet = 0.10f * FMath::SmoothStep(150.f, 700.f, H) + 0.10f * Steep;      // 陡坡沒人開墾，樹反而多
+		return FMath::SmoothStep(0.40f, 0.52f, N + Wet) * Band * FMath::SmoothStep(0.60f, 0.71f, Nz) * (1.f - ScarAmount(X, Y) * Steep);
 	}
 
 	/** 鏡頭位置、水平視角（度）、畫面寬（像素） */
@@ -105,6 +111,7 @@ bool AAzrIslandActor::RebuildIsland()
 	ClearTiles();
 	BuildReport.Reset();
 	FString Path = IslandsBinPath;
+	if (!SoftIslandsBinPath.IsEmpty() && FPaths::FileExists(SoftIslandsBinPath)) Path = SoftIslandsBinPath;      // 峭壁削緩過的高度（只有 Unreal 用）
 	if (FPaths::IsRelative(Path)) Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path);
 	TArray<uint8> BinBytes;      // 解碼成 float 之後就不需要了
 	if (!FFileHelper::LoadFileToArray(BinBytes, *Path))
@@ -414,8 +421,8 @@ void AAzrIslandActor::PlantGroves()
 			if (Z < 6.f) continue;
 			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();
 			const float F = ForestAmount(X, Y, Z, float(Nrm.Z));
-			// 林子裡種滿；草地上零星幾叢
-			const float Pick = Hash01(I + 313, J + 717), Scatter = 0.035f * FMath::SmoothStep(0.72f, 0.86f, float(Nrm.Z)) * (1.f - FMath::SmoothStep(1100.f, 1400.f, Z));
+			// 林子裡種滿；陡坡上散著灌叢；草地上零星幾叢
+			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(0.16f, 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * (1.f - FMath::SmoothStep(1100.f, 1400.f, Z));
 			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
 			const float K = Hash01(I + 41, J + 97);
 			const int32 Kind = K < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : (K * 1000.f - FMath::FloorToFloat(K * 1000.f) < 0.5f ? 0 : 1);

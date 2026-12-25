@@ -34,8 +34,8 @@ def finish(T, k, cap):
     T = np.maximum(T * k - .012, 0); T = cap * (1 - np.exp(-T / cap)); T *= ss(0, .015, T); return (1 - np.exp(-T)).astype(np.float32)
 
 
-def main(): return finish(layer(2100, 3.2, 5.5, .25, .34, .30), .15, .55)
-def second(): return finish(layer(2200, 5.0, 3.0, 1.1, .42, .16), .17, .5)
+def main(): return finish(layer(2100, 3.2, 5.5, .25, .34, .62), .15, .55)
+def second(): return finish(layer(2200, 5.0, 3.0, 1.1, .42, .42), .17, .5)
 
 
 if __name__ == '__main__':

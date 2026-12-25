@@ -523,6 +523,12 @@ int main(int argc, char** argv) {
     Ok("shots: exposure auto + per-shot fixed + ocean_time + max wait", ParseShotList(R"({"exposure":"auto","max_wait_seconds":90,"shots":[{"pos_ft":[0,0,1],"exposure":"fixed","ocean_time":12.5}]})", l, err)
        && !l.fixedExposure && l.maxWaitSeconds == 90 && l.shots[0].fixedExposure == 1 && l.shots[0].oceanTimeSec == 12.5, err);
     Ok("shots: bad exposure rejected", !ParseShotList(R"({"exposure":"manual","shots":[{"pos_ft":[0,0,1]}]})", l, err));
+    {
+      Params h; h[P::SkyHorizonCumulus] = 1; h[P::CloudLook] = 1; h[P::CloudRealKit] = 0; h[P::CloudRealKitFar] = 1;
+      Ok("horizon cumulus: storm sky keeps it", HorizonCumulusAmount(h) == 1);
+      h[P::CloudRealKit] = 1; Ok("horizon cumulus: off when KitFar draws real far clouds", HorizonCumulusAmount(h) == 0);
+      h[P::CloudRealKitFar] = 0; Ok("horizon cumulus: kit without KitFar keeps it", HorizonCumulusAmount(h) == 1);
+    }
     const ShotList bm = BookmarkShotList();
     Ok("bookmark shot list = 6", bm.shots.size() == 6 && bm.shots[2].name == "mid_down");
   }

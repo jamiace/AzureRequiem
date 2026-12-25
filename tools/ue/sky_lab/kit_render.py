@@ -134,11 +134,19 @@ def night_sky(az, el, maz, mel, sel, hour, pix, stars=1., fine=0.):
     return sky + ma * (np.array([.8, .83, .9]) * ((1 - _ss(1 - aa, 1 + aa, r)) * .82 * 1.45)[..., None] + ab * np.array([.12, .19, .34]) * (np.exp(-r * .34) * .35)[..., None] * (r < 26)[..., None])
 
 
+def clamp(p):
+    """引擎的參數表會把超出範圍的值夾回上下限；這裡照做並印出來，不然小樣會比 Unreal 亮"""
+    t = {m[1]: (float(m[2]), float(m[3])) for m in re.finditer(r"X\((\w+),\s*\w+,\s*\w+,\s*[^,]+,\s*(-?[\d.]+),\s*(-?[\d.]+),", open(ROOT + "/ue/Source/AzrWeather/Public/Core/AzrWeatherParamTable.h", encoding="utf8").read())}; o = dict(p)
+    for k, v in p.items():
+        if k in t and not t[k][0] <= v <= t[k][1]: o[k] = min(max(v, t[k][0]), t[k][1]); print(f"超出引擎範圍：{k} {v} → {o[k]}")
+    return o
+
+
 def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     """shot＝拍圖清單的一張。sky＝(ue_sky 參數) 可指定大氣元件的值，不給就照導演程式換算"""
     from base_ue import component
     from ue_sky import Sky, merged
-    textures(); p = shot["params"]; A = {n: p.get(n, DEF.get(n, 0.)) for n in ("SkyRayleighScale", "SkyDuskRayleigh", "SkyOzone", "SkyDuskOzone", "SkyRealMie", "SkyMieAnisotropy", "SkyMieHeight", "SkyRealAerial", "PostRealDuskEV", "PostExposureBias", "PostContrast", "PostSaturation",
+    textures(); p = clamp(shot["params"]); A = {n: p.get(n, DEF.get(n, 0.)) for n in ("SkyRayleighScale", "SkyDuskRayleigh", "SkyOzone", "SkyDuskOzone", "SkyRealMie", "SkyMieAnisotropy", "SkyMieHeight", "SkyRealAerial", "PostRealDuskEV", "PostExposureBias", "PostContrast", "PostSaturation",
                                                                                        "PostWhiteTemp", "OceanReflection", "CloudRealSky", "SunCloudLight", "PostManualEV", "SkyDuskMieMin")}
     A["DuskHiSat"] = .5; saz, sel, maz, mel = sun_of(shot); saz, sel = shot.get("sun", (saz, sel)); c = merged(component(A, sel)); c["PostProcess"]["FixedEV100"] = ev or float(np.interp(sel, [7, 18], [14.5, A["PostManualEV"]]))      # 日落照認可的 08、09 對出來（relight.EV）；白天用引擎的值（和 r22 20,000 ft 實拍的天空差不到 0.3 級）
     ft = shot["pos_ft"][2]; ss = lambda a, b: (lambda t: t * t * (3 - 2 * t))(float(np.clip((ft - a) / (b - a), 0, 1)))      # 導演程式：爬高收曝光（8,000～28,000 呎收 0.6 級）、PostHighDim（5,000～14,000 呎），只在白天
