@@ -107,6 +107,7 @@
     { "name": "OceanSea22High", "default": 0, "note": "日落日出的海：高空往下看（0～1）" },
     { "name": "OceanSea22Even", "default": 1, "note": "日落日出的海：整片同一套波浪（0～1）" },
     { "name": "OceanSea22Fan", "default": 1, "note": "日落日出的海：太陽倒影越近越散（0～1）" },
+    { "name": "OceanSea22Real", "default": 1, "note": "日落日出的海：照真實照片重畫（0～1）" },
     { "name": "OceanSea22Occ", "default": 1, "note": "日落日出的海：太陽被雲擋住時倒影變暗散開（0～1）" },
     { "name": "CloudLayerBottomKm", "default": 0.15, "note": "UE 雲層下界（km，海平面起算）＝CloudLayerExtent" },
     { "name": "CloudLayerHeightKm", "default": 15.85, "note": "UE 雲層厚度（km）" },

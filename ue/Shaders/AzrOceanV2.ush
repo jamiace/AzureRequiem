@@ -339,6 +339,7 @@ float3 AzrV2_SkyDir(float3 n)      //sea22
 }      //sea22
 static float AZR_SEA22_SKY = 0.0, AZR_SEA22_SPARK = 0.0, AZR_SEA22_TROUGH = 0.0, AZR_SEA22_ISLE = 0.0, AZR_SEA22_HAZE = 0.0, AZR_SEA22_NEAR = 0.0, AZR_SEA22_LINE = 0.0, AZR_SEA22_FLY = 0.0, AZR_SEA22_GRAD = 0.0, AZR_SEA22_RIPPLE = 0.0;      // 材質節點寫入：總表 OceanSea22*（0＝關）【提案】      //sea22
 static float AZR_SEA22_NIGHT = 0.0, AZR_SEA22_DAY = 0.0, AZR_SEA22_GLOW = 0.0, AZR_SEA22_RICH = 0.0, AZR_SEA22_SHORE = 0.0, AZR_SEA22_HIGH = 0.0, AZR_SEA22_EVEN = 0.0, AZR_SEA22_FAN = 0.0;      // 材質節點寫入：總表 OceanSea22Night／Day／Glow（0＝關）【提案】      //sea24
+static float AZR_SEA22_REAL = 0.0;      // 材質節點寫入：總表 OceanSea22Real（0＝原樣）      //cu49
 static float AZR_SEA22_VIS = 1.0;      // 太陽從鏡頭看得到幾成（材質節點從 OcSunVis 讀，已乘 OceanSea22Occ）：1＝沒擋＝原樣      //occ
 static const float2 AZR_OCC_TH = float2(0.015, 0.065);      // 透光多少算「全被擋」「等於沒擋」：太陽露出一兩成就算看得到，倒影維持（量測見 OceanSea22Occ 說明）【提案】      //occ
 /** 4×4 小圖平均 → 看得到幾成 */      //occ
@@ -348,6 +349,7 @@ float AzrV2_SunVis(Texture2D V, SamplerState S, float Occ)      //occ
 	float a = 0.25 * (V.SampleLevel(S, float2(0.25, 0.25), 0.0).r + V.SampleLevel(S, float2(0.75, 0.25), 0.0).r + V.SampleLevel(S, float2(0.25, 0.75), 0.0).r + V.SampleLevel(S, float2(0.75, 0.75), 0.0).r);      //occ
 	return lerp(1.0, smoothstep(AZR_OCC_TH.x, AZR_OCC_TH.y, a), saturate(Occ));      //occ
 }      //occ
+static const float AZR_SEA45_GUST = 1.0;      // 白天離岸較遠、往下看的海：陣風濃淡只乘看不清的浪，粗糙度不跳階（一塊塊灰斑）；0＝原樣【提案】      //cu45
 static const float AZR_SEA44_RES = 1.0;      // 白天的海：低解析度算圖時，浪和粗糙度照輸出解析度算；0＝原樣【提案】      //cu44
 static const float AZR_SEA42_FOOT = 1.0;      // 島腳的純藍邊：只在島的倒影裡把水色換成暗的中性色，太陽 9 度以上、沒開 Isle 或 Glow 時完全不變；0＝原樣【提案】      //cu42
 static const float AZR_SEA_BK = 1.0;      // 太陽 6～14 度：日落的海與白天的海兩段平分，不重複疊加；0＝原樣【提案】      //bk
@@ -383,11 +385,17 @@ float4 AzrV2_CityDome(float2 CamM, float2 d, float El)      //sea24
 	float cl = max(AZR_SEA22_CITY.x, 1.0) * AZR_SEA22_CITYLUM;      //sea24
 	return float4(0.40 * cl, 0.28 * cl, 0.17 * cl, min(0.85 * exp(-(az * az) / (w * w)) * exp(-max(El, 0.0) / top) * min(AZR_SEA22_CITY.x, 1.0) / (1.0 + D * D / 1.6e9), 0.95));      //sea24
 }      //sea24
+static const float AZR_SEA47_BAND = 1.0;      // 太陽被雲擋住時，遠海直條的修正；0＝原樣【提案】      //cu47
 float3 AzrV2_SkyBand(float2 d, float z, float rough)      //sea24
 {      //sea24
 	float3 r = float3(0.0, 0.0, 0.0);      //sea24
 	for (int i = -2; i <= 2; i++) { float a = 0.14 * float(i); r += AzrV2_SkyAt(normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), rough) * (3.0 - abs(float(i))); }      //sea24
-	return r / 9.0;      //sea24
+	// 太陽被雲擋住時只剩這一層柔光：5 點各隔 8 度，天邊一個暗雲縫會在海上重複印出 5 道直條（間隔約 165 像素）。改成 25 點、各隔 2 度、平滑收邊      //cu47
+	float k47 = AZR_SEA47_BAND * smoothstep(0.0, 0.3, 1.0 - AZR_SEA22_VIS);      // 太陽沒被擋（vis＝1）完全不變      //cu47
+	if (k47 <= 0.0) return r / 9.0;      //cu47
+	float3 r47 = float3(0.0, 0.0, 0.0); float w47 = 0.0;      //cu47
+	for (int j = -12; j <= 12; j++) { float a = 0.035 * float(j), c = cos(float(j) * 0.120830), w = c * c; r47 += AzrV2_SkyAt(normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), rough) * w; w47 += w; }      //cu47
+	return lerp(r / 9.0, r47 / w47, k47);      //cu47
 }      //sea24
 // 遠海的碎亮片：釘在海面上的橫向小格，大小跟著像素換級（兩級之間漸變），每格自己慢慢明滅，所以會動、不閃爍。平均約 1      //sea22
 float AzrV2_Spark(float2 P, float2 along, float FR, float FW, float T, float Thin, float Bend)      //sea22  Bend 1＝近處的亮片拉長、彎曲（格子的方塊不露出來），0＝原樣 //sp39  Thin 0～1：越大亮片越疏、越小      //sea36
@@ -419,6 +427,41 @@ float AzrV2_Ripple(float2 P, float FR, float T, float TanC)      //sea22
 	}      //sea22
 	return r * (0.45 + 1.1 * AzrOcean_Noise(float2(P.x / 900.0 + 3.1, P.y / 900.0 + T * 0.004))) * lerp(0.25, 1.0, smoothstep(0.0, 0.06, TanC)) * (1.0 - smoothstep(0.12, 0.30, TanC));      //sea22
 }      //sea22
+// 浪紋專用的雜訊：格子編號全用整數範圍內的浮點數算，每種顯示卡結果都一樣。原本用 sin 的亂數，座標大時相鄰兩格會算出不同值，浪紋會有一刀切斷的直邊      //cu49
+float AzrV2_RowHash(float2 i)      //cu49
+{      //cu49
+	i -= floor(i / 289.0) * 289.0; float a = (34.0 * i.x + 1.0) * i.x; a -= floor(a / 289.0) * 289.0; a += i.y;      //cu49
+	a -= floor(a / 289.0) * 289.0; a = (34.0 * a + 1.0) * a; a -= floor(a / 289.0) * 289.0; return 1.0 - abs(a * (2.0 / 289.0) - 1.0);      //cu49
+}      //cu49
+float AzrV2_RowNoise(float2 p)      //cu49
+{      //cu49
+	float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);      //cu49
+	return lerp(lerp(AzrV2_RowHash(i), AzrV2_RowHash(i + float2(1.0, 0.0)), f.x), lerp(AzrV2_RowHash(i + float2(0.0, 1.0)), AzrV2_RowHash(i + float2(1.0, 1.0)), f.x), f.y);      //cu49
+}      //cu49
+// 日落日出的浪紋（照真實照片）：橫向長紋一行一行，釘在海面上、慢慢往前走。每一級的大小是定值，照像素大小換級（漸變），遠處自動變成細密的平均。      //cu49
+// x＝浪面背向鏡頭多少（約 -1～1、平均 0；亮面寬、暗谷窄），y＝把一道浪切成一段段（0～1）      //cu49
+float2 AzrV2_Rows(float2 P, float2 Al, float FR, float FW, float T)      //cu49
+{      //cu49
+	float l = log2(max(FR * 0.7, 0.3)), k = floor(l), q = l - k, h = log2(clamp(9.0 * FW / max(FR, 1e-3), 0.25, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;      //cu49
+	float2 r = float2(0.0, 0.0), b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);      //cu49
+	for (int i = 1; i <= 3; i++)      //cu49
+	{      //cu49
+		float x = float(i) - q, w = min(x, 1.0) * min(3.0 - x, 1.0) * exp2(-0.5 * max(x - 1.0, 0.0)), kk = k + float(i), c = exp2(kk), a = 0.16 * sin(kk * 2.4), s = T * 1.25 / sqrt(c), v = 0.0, y = 0.0;      //cu49
+		if (w <= 0.0) continue;      //cu49
+		float2 b = float2(b0.x + a * b0.y, b0.y - a * b0.x) / c;      //cu49
+		for (int m = 0; m < 2; m++)      //cu49
+		{      //cu49
+			float g = m == 0 ? 1.0 - hq : hq, as = exp2(hk + float(m)); if (g <= 0.0) continue;      //cu49
+			// 一道道浪：間距大致固定，浪峰線彎彎曲曲、會斷、會錯開      //cu49
+			float n1 = AzrV2_RowNoise(float2(b.x * 0.45 + 0.45 * s + 3.7 * kk, b.y / (2.4 * as) + 5.7 * (hk + float(m)))), n2 = AzrV2_RowNoise(float2(b.x * 0.9 + 0.9 * s + 11.3 * kk, b.y / as + 2.9 * (hk + float(m)) + 3.3 * kk));      //cu49
+			float cr = 0.5 + 0.5 * cos(AZR_TWO_PI * (0.5 * (b.x + s) + 0.9 * n1));      //cu49
+			float n3 = AzrV2_RowNoise(float2(b.x * 0.6 + 0.6 * s + 41.0, b.y * 3.4 / as + 7.7));      // 沿浪峰的細碎：暗線有斷續、有粗細      //cu49
+			v += g * (0.36 - cr * cr * (0.20 + 1.75 * smoothstep(0.15, 0.85, n2)) * (0.40 + 1.2 * n3)); y += g * n3;      //cu49
+		}      //cu49
+		r.x += w * v; sw += w * w; r.y += y * (i == 1 ? 1.0 - q : i == 2 ? q : 0.0);      //cu49
+	}      //cu49
+	r.x *= 1.6 / sqrt(max(sw, 1e-3)); return r;      //cu49
+}      //cu49
 float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ);      //sea22
 float AzrV2_ReflWidth(float Rough, float DistM);      //sea22
 static float AzrV2_gBack = 0.0;      // 島逆光的程度（AzrV2_IslandReflect 寫，AzrV2_ReflTint 讀）      //sea22
@@ -511,6 +554,14 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	gg += 0.35 * (AzrOcean_Noise(float2(0.80 * P.x + 0.60 * P.y, 0.80 * P.y - 0.60 * P.x) / 1430.0 + 6.1) - 0.5) * (1.0 - smoothstep(180.0, 650.0, FootL));
 	gg += 0.25 * (AzrOcean_Noise(P / 7300.0 + float2(3.3, 8.1)) - 0.5) * (1.0 - smoothstep(900.0, 3300.0, FootL));
 	float unres = max(sig * sig * exp(gg) - A.res, 2.5e-4);
+	// 上一行把陣風濃淡乘在「總量」上再相減：兩個數字差不多大時，陣風大一點點，剩下的就從 0 變成好幾倍，太陽反光一塊清楚、一塊灰白。改成先相減（在 0 附近圓滑過渡）再乘濃淡。      //cu45
+	// 只給離岸 150 m 外（500 m 全開）、往下看 3.5 度以上（9 度全開）、太陽 26 度以上（36 度全開）【提案】      //cu45
+	float wg45 = AZR_SEA45_GUST * smoothstep(150.0, 500.0, S.dist) * smoothstep(0.06, 0.16, -CamRelCm.z * 0.01 / max(dcam, 1.0)) * smoothstep(26.0, 36.0, SunDir.w);      //cu45
+	if (wg45 > 0.0)      //cu45
+	{      //cu45
+		float q45 = sig * sig - A.res, e45 = (0.03 + 0.25 * smoothstep(0.4, 2.2, FootM)) * sig * sig;      //cu45
+		unres = lerp(unres, max(0.5 * (q45 + sqrt(q45 * q45 + e45 * e45)) * exp(gg), 2.5e-4), wg45);      //cu45
+	}      //cu45
 	AzrV2_gUnres = saturate(unres / (sig * sig));
 	// 斜著看只看得到朝自己的浪面：高斯斜率以「斜率＋視線仰角」加權的平均與變異數（同 Bruneton 2010 的可見斜率）。
 	// 往下看時自動趨近 0；貼著海平線時映到的是高一點的天空，不是海平線那一條
@@ -527,7 +578,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 白天近島的太陽碎光（li40）：近岸把倒影糊開（inSh）會連太陽一起糊成一片灰白。只在朝太陽的那一道、比太陽鏡面點遠的海面收回一半；左右和遠近都柔柔淡出，離島 2.8 km 外、太陽低於 28° 都是 0【提案】      //li40
 	float glK = inSh * smoothstep(28.0, 36.0, SunDir.w) * smoothstep(0.77, 0.97, -dot(tc, SunDir.xy / max(length(SunDir.xy), 1e-3))) * (1.0 - smoothstep(0.55, 0.95, tanC / sqrt(1.0 + tanC * tanC) / max(sin(radians(SunDir.w)), 0.1)));      //li40
-	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh * (1.0 - 0.5 * glK));      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
+	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh * (1.0 - (0.5 + 0.4 * wg45 * smoothstep(0.6, 1.4, FootM)) * glK));      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
 	// 白浪（Jacobian）＋ 0.7 秒前的 J（泡沫留在浪峰經過的地方）
 	float sigJ = max(Fm.y, 1e-4);
 	float fw = saturate((Fm.x - J) / (0.6 * sigJ));
@@ -616,6 +667,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float cuLat = (vh.x * sh.y - vh.y * sh.x) / (0.022 + 0.20 * saturate(V.z)), cuGlow = exp(-cuLat * cuLat) * smoothstep(0.0, 0.5, -dot(vh, sh));      //cu21
 	if (cuHi > 0.0) { AzrV2_gGust = lerp(AzrV2_gGust, lerp(0.975, 0.83, cuGlow), cuHi); O.Sss += shSky * lerp(float3(0.030, 0.036, 0.095), float3(0.022, 0.048, 0.062), hi24) * (cuHi / PI); }      //cu21
 	// 日落的海（太陽 14° 以下漸入，低空）：各項可單獨關；白天是 0（2026-12-25）【提案】      //sea22
+	float i49 = 0.0; float3 is49 = float3(0.0, 0.0, 0.0);      //cu49
 	float s22 = (1.0 - hiCam) * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * smoothstep(-8.0, -3.0, SunDir.w) * (1.0 - O.Foam);      //sea22
 	if (s22 * (AZR_SEA22_SKY + AZR_SEA22_FRAG + AZR_SEA22_TROUGH + AZR_SEA22_GREEN + AZR_SEA22_HAZE + AZR_SEA22_SPARK + AZR_SEA22_NEAR) > 0.0 || AZR_SEA22_GLOW * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * smoothstep(-12.0, -7.0, SunDir.w) > 0.0)      //sea22
 	{      //sea22
@@ -663,6 +715,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			float z22 = 0.0; float3 r22 = O.NormalIsl * (2.0 * dot(V, O.NormalIsl)) - V; r22.z = abs(r22.z);      //sea22
 			AzrV2_IslandReflect(ST, SS, P, r22, Box, normalize(float3(SunDir.x, SunDir.y, SunDir.z)), float3(0, 0, 0), float3(0, 0, 0), AzrV2_ReflWidth(O.Rough, dcam), 0.5, i22, z22);      //sea22
 			i22 *= AZR_SEA22_ISLE;      //sea22
+			i49 = i22; is49 = is24 * f22;      //cu49
 		}      //sea22
 		float ft42 = AZR_SEA42_FOOT * (1.0 - AZR_SEA22_SHORE) * AZR_SEA22_GLOW * gd24 * i22 * (1.0 - hi24) * (1.0 - smoothstep(0.0, 9.0, SunDir.w));      // OceanSea22Shore 會把整片海的水色都換掉，這裡只換島的倒影那一塊      //cu42
 		if (ft42 > 0.0) O.Scat = lerp(O.Scat, O.Abs * float3(0.012, 0.022, 0.034) * lift, ft42) * (1.0 - 0.6 * ft42 * f22);      //cu42
@@ -737,6 +790,41 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		}      //sea24
 	}      //sea24
 	O.Abs += O.Scat * shF; O.Scat *= 1.0 - shF;
+	// 日落日出的海，照真實照片重做：整片海同一套橫向浪紋，亮柱只是同一片海裡剛好映到太陽的浪面。原本疊上去的天光、亮片、引擎的倒影全部換掉【提案】      //cu49
+	float k49 = AZR_SEA22_REAL * (1.0 - hiCam) * (1.0 - smoothstep(9.0, 15.0, SunDir.w)) * smoothstep(-9.0, -4.0, SunDir.w);      //cu49
+	if (k49 > 0.0)      //cu49
+	{      //cu49
+		const float3 W49 = float3(0.2126, 0.7152, 0.0722);      //cu49
+		// 浪峰橫在眼前，方向取固定的 18 個方位之一（交界處兩邊漸變）：不跟著太陽轉，太陽移動時整片浪才不會跟著滑      //cu49
+		float n49 = atan2(vh.y, vh.x) / 0.3490659, m49 = round(n49), d49 = n49 - m49, a0 = m49 * 0.3490659, a1 = a0 + (d49 < 0.0 ? -0.3490659 : 0.3490659), x0 = 0.5 * smoothstep(0.36, 0.5, abs(d49));      //cu49
+		float2 rw = AzrV2_Rows(P, float2(cos(a0), sin(a0)), max(fx, fy), min(fx, fy), T);      //cu49
+		if (x0 > 0.0) { float2 r1 = AzrV2_Rows(P, float2(cos(a1), sin(a1)), max(fx, fy), min(fx, fy), T); rw = float2(lerp(rw.x, r1.x, x0) / sqrt((1.0 - x0) * (1.0 - x0) + x0 * x0), lerp(rw.y, r1.y, x0)); }      //cu49
+		float nr = smoothstep(0.0, 0.20, tanC), wv = rw.x + 2.5 * nr * clamp(dot(st, vh), -0.25, 0.25);      // 浪面背向鏡頭多少：大＝映天（亮）、小＝看進水裡（暗谷）      //cu49
+		float x49 = tanC - wv * lerp(0.010, 0.060, nr), e0 = 0.010 + 0.05 * nr, g49 = 0.5 * (x49 + sqrt(x49 * x49 + e0 * e0)), f49 = pow(1.0 - saturate(g49 / sqrt(1.0 + g49 * g49) + 0.25 * sqrt(unres)), 5.0);      //cu49
+		// 底色跟著自己的天空走：遠海＝海平線邊那段天的顏色（略暗一點），往鏡頭連續轉成較高處天空的顏色，再加水色      //cu49
+		float fr49 = smoothstep(0.0, 0.14, tanC); float3 rf49 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.55)), 1.0), sk49 = AzrV2_SkyBand(-vh, clamp(0.045 + 0.7 * tanC, 0.03, 0.75), 0.30);      //cu49
+		float lr = dot(rf49, W49), cap = max(0.72 * lr, 0.32 * dot(sk49, W49));      //cu49
+		float3 hz49 = float3(0.0, 0.0, 0.0); for (int j = -4; j <= 4; j++) { float a = 0.07 * float(j), c = cos(float(j) * 0.314159); hz49 += AzrV2_SkyAt(normalize(float3(-vh.x + vh.y * a, -vh.y - vh.x * a, 0.034)), 0.16) * (c * c * 0.2); }      // 左右 16 度平滑平均，天邊的雲縫才不會在海上印出直條      //cu49
+		float lh = dot(hz49, W49), ls = max(dot(sk49, W49), 1e-6);      // 海平線邊那一小段天有多亮：遠海不可以比它亮      //cu49
+		sk49 = lerp(lerp(sk49 * min(1.0, lh / ls), hz49, 0.5), rf49 * min(1.0, 1.1 * lh / max(lr, 1e-6)), 0.70 * smoothstep(0.0, 0.30, tanC));      //cu49
+		float dk = lerp(1.0, smoothstep(-0.95, 0.95, wv), lerp(0.38, 0.97, nr));      // 暗谷：遠處淡、近處接近黑      //cu49
+		float3 o49 = sk49 * (lerp(0.86, 0.95 * f49, fr49) * dk);      //cu49
+		if (AZR_SEA22_VIS > 0.0 && SunDir.w > -1.2)      //cu49
+		{      //cu49
+			// 太陽的倒影：柱寬照照片量的（海平線約 1 個太陽寬、畫面底約 2 個），邊緣和近處靠亮片變少收掉，不是整條變淡      //cu49
+			float az49 = acos(clamp(-dot(vh, sh), -1.0, 1.0)), oc49 = 1.0 - AZR_SEA22_VIS, e49 = radians(max(SunDir.w, 0.0));      //cu49
+			float wd49 = (0.0110 + 0.115 * tanC + 0.02 * e49) * (1.0 + 0.9 * oc49), u49 = az49 / wd49, G49 = lerp(exp(-0.5 * u49 * u49), exp(-0.125 * u49 * u49), 0.10 + 0.25 * nr);      // 主柱＋外圍零星亮點      //cu49
+			float pr49 = G49 * lerp(0.62, 1.0, exp(-tanC / 0.08)) * lerp(0.25, 1.0, AZR_SEA22_VIS) * smoothstep(0.0, 0.08, AZR_SEA22_VIS);      // 這裡有幾成的浪面映得到太陽      //cu49
+			float a49 = saturate(0.42 + 0.34 * wv) * 0.55 + rw.y * 0.45;      // 浪面背向鏡頭的窄面、再切成一段段      //cu49
+			// 遠處一個像素裡有很多浪面：畫「有幾成映到太陽」的連續平均，只帶細橫紋；近處看得到單一道浪了，才拆成一粒粒      //cu49
+			float sf49 = lerp(0.42, 0.15, smoothstep(0.02, 0.15, tanC)), th49 = lerp(1.0 + sf49, 0.36 - 0.5 * sf49, lerp(pr49, sqrt(pr49), 0.6 * nr)), sp49 = smoothstep(th49 - sf49, th49 + sf49, a49) * smoothstep(-1.2, -0.1, SunDir.w);      //cu49
+			float3 hue = SunE / max(dot(SunE, W49), 1e-3); hue = lerp(float3(2.90, 0.53, 0.02), float3(min(hue.x, 2.5), min(hue.y, 1.2), min(hue.z, 0.8)), 0.02 + 0.30 * G49 * G49);      // 弱的橘金、強的黃、最強的才接近白：交給色調處理，不先夾掉      //cu49
+			float ls49 = min(max(dot(AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.10)), 0.30), W49), lr), 3.0 * cap);      //cu49
+			o49 = o49 * (1.0 - 0.8 * sp49) + hue * (ls49 * (0.55 + 2.9 * G49) * sp49 * lerp(0.70, 1.0, exp(-tanC / 0.08)));      //cu49
+		}      //cu49
+		O.Sss = lerp(O.Sss, (o49 * (1.0 - i49) + is49 * i49) * (1.0 - O.Foam), k49);      //cu49
+		O.Scat *= lerp(1.0, 0.7, k49); AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - k49);      // 引擎自己的倒影和太陽亮點關掉，不重複疊      //cu49
+	}      //cu49
 	return O;
 }
 

@@ -259,9 +259,10 @@
   X(CloudRealKitLid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "兩層雲中間：下層雲頂被上層擋光轉灰", "0～1", "【提案】0＝原樣；照片 95 用 1") \
   X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
   X(CloudRealKitFar, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "遠處的雲一路壓到海平線：越遠越密、越平順、越淡", "0～1", "【提案】0＝原樣；要和 KitRound 1、CloudTracingMaxKm 190 一起用") \
-  X(CloudRealKitFarMid, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "約 9 km 以外空著的地方補扁雲，近處不動", "0～2", "【提案】1～2＝往近處拉到約 3.5 km、貼海平線的不再淡掉；0＝原樣；要和 KitFar 一起開；白天 05 用 1") \
+  X(CloudRealKitFarMid, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "約 9 km 以外空著的地方補扁雲，近處不動", "0～2", "【提案】1～2＝往近處拉到約 3.5 km、貼海平線的不再淡掉、最遠的連片雲往下壓到海平線；0＝原樣；要和 KitFar 一起開；白天 05 用 1") \
   X(CloudRealKitUpDet, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "抬頭看的近雲補細節", "0～2", "【提案】1～2＝雲腹裡面也加團塊；0＝原樣；約 16 km 內的連片雲邊收緊、大小團有明暗，不像失焦") \
   X(CloudRealKitBLong, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "中層雲當一整塊長雲：底平、頂上一團團", "0～1", "【提案】0＝原樣；日落照片 09 的長雲用 1") \
+  X(CloudRealKitSunSoft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "太陽正前方的遠雲：邊緣參差、慢慢變薄、薄處燒成亮橘", "0～1", "【提案】0＝原樣；低太陽、12 km 外、太陽周圍約 5 度內才有作用") \
   X(CloudRealKitULow, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處的明暗：小雲塊頂上白、淺溝藍灰", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUNear, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海的雲堆近看：側面鼓進鼓出、暗面透光", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUVeil, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處變薄：半透明藍灰、透出海，雲頂才白", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用，和 ULow 可同時開") \
@@ -363,6 +364,7 @@
   X(OceanSea22High, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落日出的海：高空往下看", "0～1", "【提案】3,300～8,900 呎漸入：雲塔底下的海是深藍，不是暗紫塊；低空不變；0＝關") \
   X(OceanSea22Even, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落日出的海：整片同一套波浪", "0～1", "【提案】亮的一側也看得到浪的明暗；島的倒影柔邊、沒有硬邊黑點；太陽 14° 以上不變；0＝關") \
   X(OceanSea22Fan, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落日出的海：太陽倒影越近越散", "0～1", "【提案】從海平線往鏡頭散開成梯形，兩側與近處亮片變疏；要開 Spark；0＝關") \
+  X(OceanSea22Real, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落日出的海：照真實照片重畫", "0～1", "【提案】整片海同一套橫向細浪和暗谷，海色跟著天空由遠到近漸變，太陽倒影是窄柱、近處拆成短橫亮片；取代 Sky／Glow／Spark／Fan 疊上去的光。這三項全 0 時不作用；0＝關") \
   X(OceanSea22Occ, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落日出的海：太陽被雲擋住時倒影變暗散開", "0～1", "【提案】照鏡頭往太陽看出去的雲有多厚：露出一兩成以上倒影不變，全被擋才變成一大片柔光；要開 Spark、用會變化的天空；0＝關") \
   /* ---------------- 曝光與調色（UE Post Process Volume） ---------------- */ \
   X(PostExposureMode, Post, Enum,  0, 0, 2, 2, 1,             "曝光模式", "", "0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h）") \
