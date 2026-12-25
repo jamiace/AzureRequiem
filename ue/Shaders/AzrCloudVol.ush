@@ -67,10 +67,10 @@ AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float S
 }
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度
 float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -60.0 - P.pix ? 1.0 : 0.0; }
-// x＝消光（1/m）、y＝看得到多少天（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
+// x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
 float2 AzrVol_Media(AzrVolPt P, AZRV_ARGS)
 {
 	float s = AzrVol_Fine(P.m, AzrVol_Dist(P.m, P.pix, AZRV_PASS), P.pix, AZRV_PASS), e = AzrVol_Ext(s, P.pix, P.m.z); if (e <= 1e-6) return float2(0.0, 1.0);
-	return float2(e, AzrVol_Vis(P.m, AZRV_PASS).x);
+	float2 v = AzrVol_Vis(P.m, AZRV_PASS); return float2(e, saturate(v.x + 0.45 * v.y));      // 海面和下方空氣反上來的光約是天空的 .45（和 fly.cpp 的 K.sea／K.up 同一比例）。只接天空時，雲腹在 Unreal 會變全黑
 }
 #endif
