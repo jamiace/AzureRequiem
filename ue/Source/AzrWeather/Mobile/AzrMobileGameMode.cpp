@@ -250,7 +250,9 @@ double AAzrMobileGameMode::FloorBelow() const
 	return GetWorld()->LineTraceSingleByChannel(Hit, P, P - FVector(0, 0, 500000.0), ECC_WorldStatic) ? FMath::Max(0.0, Hit.ImpactPoint.Z / 100.0) : 0.0;
 }
 
-int32 AAzrMobileGameMode::WeatherCount() const { return bDesktopLook ? int32(azrw::EWeather::Count) : azrm::kWeatherCount; }
+// 電腦版先不放「霧」（排在最後一種）：實拍沒過關，修好再改回 Count（2026-12-25）
+static_assert(int32(azrw::EWeather::Fog) + 1 == int32(azrw::EWeather::Count));
+int32 AAzrMobileGameMode::WeatherCount() const { return !bDesktopLook ? azrm::kWeatherCount : bPc ? int32(azrw::EWeather::Fog) : int32(azrw::EWeather::Count); }
 FString AAzrMobileGameMode::WeatherLabel(int32 I) const { return UTF8_TO_TCHAR(bDesktopLook ? azrw::WeatherLabel(I) : azrm::kWeathers[I].label); }
 
 FString AAzrMobileGameMode::QualityLabel() const

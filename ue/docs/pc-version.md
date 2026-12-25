@@ -18,5 +18,9 @@
 5. 下載程式測試：本機開一個檔案伺服器指到 `download`，`Launcher.exe --url=http://127.0.0.1:…/manifest.json --dir=<暫存>`，看它下載、開遊戲、自己關掉。
 6. `upload.py <download> <Launcher.exe> --wrangler <wrangler.js> --go`；再從正式網址下載一次、跑一次。
 
+## 已知問題（交給導演時要講）
+- 天氣沒有「霧」：實拍沒過關，選單先拿掉，程式留著，下一版修好再加回來（`AAzrMobileGameMode::WeatherCount`）。
+- 天空樣式少了 6 種（21、22、23、28、29、30），原因同上；高空雲海目前只有白天和日落後各一種。
+
 ## 【提案】值
 選單大小、十字鍵換時間的速度、提示字 4 秒、換天氣 8 秒（天氣系統預設 120 秒）、視窗大小是桌面的三分之二、預設資料夾 `C:\AceHighlander\AzureRequiemUE`、起點位置。
