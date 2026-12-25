@@ -205,9 +205,10 @@ void AAzrMobileGameMode::UpdateDirector(bool bForce)
 		// 遠方的雲鋪到海平線：天空那邊拍圖用的值，不是總表預設。換天氣會把前兩項重設，所以每次換完都要再給一次
 		Director->SetParam(azrw::P::CloudRealKitRound, 1); Director->SetParam(azrw::P::CloudRealKitFar, 1); Director->SetParam(azrw::P::CloudTracingMaxKm, 190);
 	}
-	// 太陽低的時候圓盤亮度降到 0.12，雲才遮得住；高過 12° 是原樣，中間漸變【提案：0.12 是天空那邊給的，角度是這裡訂的】
-	const double K = FMath::SmoothStep(6.0, 12.0, Director->GetSun().elevationDeg), Disk = FMath::Lerp(0.12, 1.0, K);
-	if (bForce || FMath::Abs(Disk - Director->Target()[azrw::P::SunDiskBrightness]) > 0.004) Director->SetParam(azrw::P::SunDiskBrightness, Disk);
+	// 太陽低的時候圓盤亮度降到 0.25，雲才遮得住；高過 12° 是原樣，中間漸變。中段遠雲只在白天加【提案：0.25 是天空那邊給的，角度是這裡訂的】
+	const double K = FMath::SmoothStep(6.0, 12.0, Director->GetSun().elevationDeg);
+	auto Follow = [this, bForce](azrw::P Param, double V) { if (bForce || FMath::Abs(V - Director->Target()[Param]) > 0.004) Director->SetParam(Param, V); };
+	Follow(azrw::P::SunDiskBrightness, FMath::Lerp(0.25, 1.0, K)); Follow(azrw::P::CloudRealKitFarMid, K);
 }
 
 double AAzrMobileGameMode::FloorBelow() const
