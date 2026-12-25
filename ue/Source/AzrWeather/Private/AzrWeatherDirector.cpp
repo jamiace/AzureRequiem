@@ -229,7 +229,7 @@ double SkyOzoneAt(const azrw::Params& A, double El) { return FMath::Lerp(A[P::Sk
 double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 {
 	const double EV = A.I(P::PostExposureMode) == 1 ? A[P::PostManualEV] : azrw::WebFixedEV100(A[P::SunIntensity]);
-	return azrw::WebDisplayToLuminance(EV, A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * FMath::Min(1.0, azrw::RealDuskEV(SunElDeg)) : 0.0) + DuskLiftEV * DuskLift(A, SunElDeg));
+	return azrw::WebDisplayToLuminance(EV, A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * FMath::Min(1.0, azrw::RealDuskEV(SunElDeg)) + A[P::PostRainDuskEV] * azrw::RainDuskEV(SunElDeg) : 0.0) + DuskLiftEV * DuskLift(A, SunElDeg));
 }
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
@@ -926,7 +926,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (bTraceModeChanged || Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
 		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm, P::CloudRealFloorM,
 		             P::CloudLook, P::CloudRealKit, P::CloudRealKitRound, P::CloudRealKitFar, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitUnder, P::CloudRealKitFog, P::CloudRealKitFogTopM,
-		             P::CloudRealKitCAmt, P::CloudRealKitACov, P::CloudRealKitABaseM, P::CloudRealKitAThickM, P::CloudRealKitBCov, P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitUCov, P::CloudRealKitUBaseM, P::CloudRealKitUThickM}))
+		             P::CloudRealKitCAmt, P::CloudRealKitACov, P::CloudRealKitABaseM, P::CloudRealKitAThickM, P::CloudRealKitBCov, P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitUCov, P::CloudRealKitUBaseM, P::CloudRealKitUThickM, P::CloudRealKitFront}))
 		{
 			const azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
@@ -972,7 +972,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
 		S.bOverride_AutoExposureBias = true;
 		// 網頁整個畫面的曝光 EXPOSURE 10 × 天氣 exp：exp 走曝光補償 log2(exp)（三種模式都算）
-		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * azrw::RealDuskEV(SunState.elevationDeg) : 0.0) + DuskLiftEV * DuskLift(A, SunState.elevationDeg));
+		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * azrw::RealDuskEV(SunState.elevationDeg) + A[P::PostRainDuskEV] * azrw::RainDuskEV(SunState.elevationDeg) : 0.0) + DuskLiftEV * DuskLift(A, SunState.elevationDeg));
 		// 布局天空：爬高以後畫面幾乎全是被太陽直射的雲頂，像相機一樣收光（8,000 呎起、28,000 呎收 0.6 級），雲頂才有起伏、不會一片死白；只在白天【提案】
 		if (RealLook(A) && A[P::CloudRealSky] > 0.5)
 		{
@@ -1182,7 +1182,7 @@ void AAzrWeatherDirector::UpdateFarPano()
 {
 	const azrw::Params& A = AppliedParams;
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
-	const bool bWant = Cam && ArtMPC && KitCloudMat && NightDome && RealLook(A) && bCloudLowMode && A[P::CloudRealKit] > 0.5 && A[P::CloudRealKitPano] > 0.5 && A[P::CloudRealKitFar] > 0.0 && A[P::CloudRealKitRound] > 0.5 && A[P::CloudTracingMaxKm] > 100.0;
+	const bool bWant = Cam && ArtMPC && KitCloudMat && NightDome && RealLook(A) && bCloudLowMode && A[P::CloudRealKit] > 0.5 && A[P::CloudRealKitPano] > 0.5 && A[P::CloudRealKitFar] > 0.0 && A[P::CloudRealKitRound] > 0.5 && A[P::CloudTracingMaxKm] > 100.0 && A[P::CloudRealKitFront] <= 0.0;      // 鋒面的雨牆不走遠景圖
 	if (!bWant)
 	{
 		if (bFarReady) ResetFarPano();

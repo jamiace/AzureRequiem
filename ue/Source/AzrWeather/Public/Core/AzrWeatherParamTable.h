@@ -275,6 +275,9 @@
   X(CloudRealKitCity, CloudReal, Float, FW|FM|FP, 0, 3, 0, 0.01, "夜晚：城市燈光照亮雲底和低空", "倍", "【提案】0＝沒有") \
   X(CloudRealKitCityE, CloudReal, Float, FW|FM|FP, -200, 200, 0, 0.1, "城市的位置：東", "km", "【提案】") \
   X(CloudRealKitCityN, CloudReal, Float, FW|FM|FP, -200, 200, 0, 0.1, "城市的位置：北", "km", "【提案】") \
+  X(CloudRealKitFull, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "陰雨天：連片雲蓋滿整片天，不露藍天", "0～1", "【提案】0＝原樣；要和 Wide 1 一起用") \
+  X(CloudRealKitFront, CloudReal, Float, FP, 0, 1, 0, 0.01, "變天時高處的灰雲幕", "0～1", "【提案】平常 0；晴和陰雨互換時由 SkyVariation 自己開關，不用手動調") \
+  X(CloudRealKitRain, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "遠方的雨幕", "0～1", "【提案】0＝沒有；雲底掛到海面的灰簾，近處的雨絲是鏡頭特效") \
   X(CloudRealKitFog, CloudReal, Float, FW|FP, 0, 3, 0, 0.01, "山谷雲霧：半山腰一層薄雲，迎坡往上爬", "倍", "【提案】0＝沒有；只在參考島附近") \
   X(CloudRealKitFogTopM, CloudReal, Float, FW|FP, 300, 1600, 620, 10, "山谷雲霧的上緣高度", "m", "【提案】620 約 2,000 ft") \
   X(SkyRealMie, CloudReal, Float, FW|FP, 0, 0.3, 0.004, 0.001, "空氣中的水氣（米氏散射）", "1/km", "【提案】寫實外觀才用") \
@@ -287,6 +290,7 @@
   X(SkyRealHorizon, CloudReal, Float, FW|FP, 0, 3, 1.8, 0.05, "地平線從米白改成淡藍白", "倍", "【提案】寫實外觀的白天才用；0＝不改") \
   X(SunRealShaftBloom, CloudReal, Float, FW|FP, 0, 1, 0, 0.005, "太陽旁光束柔光", "", "【提案】寫實外觀才用（UE Light Shaft Bloom）") \
   X(SunRealShadowKm, CloudReal, Float, FW|FP, 10, 300, 60, 1, "雲影圖範圍（半徑）", "km", "【提案】寫實外觀才用；UE 預設 150。150 時地面雲影被切成一條直線（2026-12-23 單一改動對照確認）") \
+  X(PostRainDuskEV, CloudReal, Float, FW|FP, 0, 3, 0, 0.05, "陰雨傍晚補曝光", "EV", "【提案】0＝原樣；曲線見 RainDuskEV，正午和夜晚不變") \
   X(PostRealDuskEV, CloudReal, Float, FW|FP, 0, 3, 1.35, 0.01, "日落後補曝光", "倍", "【提案】寫實外觀才用；曲線見 RealDuskEV") \
   X(PostHighDim, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "高空收光", "級", "【提案】寫實外觀的白天才用；5,000～14,000 呎之間慢慢收光，雲頂才看得出起伏；0＝關，5,000 呎以下永遠不變") \
   X(PostRealDuskGlow, CloudReal, Float, FW|FP, 0, 5, 2.2, 0.01, "日落餘暉照在雲上", "倍", "【提案】寫實外觀才用") \
