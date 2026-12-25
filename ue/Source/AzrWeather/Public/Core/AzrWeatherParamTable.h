@@ -268,7 +268,7 @@
   X(CloudRealKitUJoin, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲堆長進底下的雲層", "倍", "【提案】0＝原樣；1＝雷雨雲塔的腳邊補緩坡和小雲堆，不是切齊的斷崖") \
   X(CloudRealKitThin, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲、中層雲厚薄（薄處透光）", "倍", "【提案】0＝原樣；1＝薄的地方半透明、看得到太陽輪廓，厚的地方才全擋") \
   X(CloudRealKitEven, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "連片雲到處都有（補空著的大片）", "0～2", "【提案】0＝原樣；1＝飛到哪裡抬頭多半有雲，原本有雲的地方不動；1～2＝再補滿一點、太滿的地方收一點；17:54 厚雲不要超過約 0.35") \
-  X(CloudRealKitTop, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天剛穿出雲頂：雲頂分明暗、收亮", "倍", "【提案】0＝原樣；1＝連片雲頂不再一片死白；只在鏡頭高過雲底時有作用，雲的形狀不變") \
+  X(CloudRealKitTop, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "白天剛穿出雲頂：雲頂分成大小雲堆", "倍", "【提案】0＝原樣；1＝雲頂有大有小的雲堆、谷是藍灰色，雲的位置不變；2＝再加上爬過雲頂後腳下的雲不會少一半，9,000～15,000 ft 較貴；只在鏡頭高過雲底時有作用") \
   X(CloudRealKitULow, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處的明暗：小雲塊頂上白、淺溝藍灰", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUNear, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海的雲堆近看：側面鼓進鼓出、暗面透光", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUVeil, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處變薄：半透明藍灰、透出海，雲頂才白", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用，和 ULow 可同時開") \
