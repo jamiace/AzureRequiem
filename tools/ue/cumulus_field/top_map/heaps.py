@@ -1,5 +1,5 @@
-"""雲頂起伏圖第八版（第七版在 heaps_v7.py）：直接用一顆顆圓球疊出雲堆（大球上長小球，三級），再墊一層平滑的低處。
-少數大雲堆（十幾朵一公里多的胖團疊成，最高約 2.6 km）、中等成串、小的很多，其餘是平滑低處。
+"""雲頂起伏圖第九版（第八版在 ca24bd1、第七版在 heaps_v7.py）：直接用一顆顆圓球疊出雲堆（大球上長小球，三級），再墊一層平滑的低處。
+大小照導演機上影片推算：少數大雲堆（十幾朵一公里多的胖團疊成，最高約 3 km）、中等成串、小的很多，低處是一片片小雲塊。
 用法：python heaps.py <輸出.npy> [種子]。4096 格＝64 km，值＝厚度經 AzrKit_UH 反算（UThickM 5000、UCov 1 時就是上面的公尺數）"""
 import sys
 import numpy as np
@@ -83,6 +83,9 @@ def make(seed=3):
     m = nd.gaussian_filter(h, 42, mode='wrap') + 420; e = np.maximum(h - m, 0); h = np.where(h > m, m + 300 * (1 - np.exp(-e / 300)), h).astype('f4')      # 比四周高太多的尖頂壓圓，不然遠看是一座座三角錐
     w0 = lean(h, 2.3); d = np.argwhere(w0 - h > 90); d = d[g.random(len(d)) < .0015]; r = 220 + 600 * g.random(len(d)) ** 2.2; stamp(w0, bud(g, np.c_[(d[:, 1] + .5) * C, (d[:, 0] + .5) * C, w0[d[:, 0], d[:, 1]] - .45 * r, r], 2, (11, 7))); h = lean(w0, 2.6)      # 斜坡上再長一層小圓包
     a = noise(g, 7); b = noise(g, 1.6, 1.6); rg = noise(g, 2.4, 2.4); fl = 420 + 120 * a + 60 * b + 170 * np.maximum(rg, 0) * np.clip(.7 + .4 * noise(g, 12), 0, 1) + 130 / (1 + np.exp(-(z0 - q0) * 3.5)); fl = np.where(fl < 120, 120 * np.exp((fl - 120) / 90), fl) - 12      # 低處：平滑、慢慢起伏，最低的地方露出海
+    # 低處：一片片軟軟的小雲塊，中間淺溝，順著風拉長一點；一塊有一塊沒有，不是一片平地【提案】
+    g1 = np.random.default_rng(seed + 91); cel = lambda km: 1.25 * np.tanh(1.5 * np.abs(noise(g1, km, .4))) - .7; pa = np.clip(.65 + .5 * noise(g1, 6, 2.), 0, 1.2)
+    fl = fl + pa * (95 * cel(1.7) + .6 * 95 * cel(.75) + .3 * 95 * cel(.36))
     so = 1 / (1 + np.exp(-(noise(g, 3.6, 2.) - .25) * 5)); h = h + (nd.gaussian_filter(h, 17, mode='wrap') - 45 - h) * (.85 * so)      # 三成左右的地方已經在消散：小團糊掉、矮一點，清楚和朦朧交錯
     # 雲堆腳下：一圈慢慢變矮的雲（寬幾公里、斷斷續續），上面再散一群小圓包，越靠近越多越高。這樣是從低處長出來，不是石頭放在平地上
     k1, k2, k3 = (nd.gaussian_filter(h, q, mode='wrap') for q in (14, 42, 110)); br = np.clip(1 + .45 * noise(g, 3.2, 1.8), .25, 1.9); apr = (.12 * k1 + .30 * k2 + .30 * k3) * br; apr = 420 * np.tanh(apr / 420); fl = fl + apr
