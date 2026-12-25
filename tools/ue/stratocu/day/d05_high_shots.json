@@ -36,7 +36,10 @@
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 1,
-    "CloudRealKitRelief": 1
+    "CloudRealKitRelief": 1,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 190,
+    "CloudRealKitFar": 1
    },
    "vfov": 50,
    "date": [
@@ -80,7 +83,10 @@
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 1,
-    "CloudRealKitRelief": 1
+    "CloudRealKitRelief": 1,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 190,
+    "CloudRealKitFar": 1
    },
    "vfov": 50,
    "date": [
@@ -124,7 +130,10 @@
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 1,
-    "CloudRealKitRelief": 1
+    "CloudRealKitRelief": 1,
+    "CloudRealKitRound": 1,
+    "CloudTracingMaxKm": 190,
+    "CloudRealKitFar": 1
    },
    "vfov": 50,
    "date": [
