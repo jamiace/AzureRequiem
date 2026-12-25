@@ -193,7 +193,8 @@
     "CloudTracingMaxKm": 190,
     "CloudRealKitFar": 1,
     "CloudRealKitFarMid": 1,
-    "CloudRealKitEven": 1
+    "CloudRealKitEven": 1,
+    "CloudRealKitTop": 1
    },
    "vfov": 50,
    "date": [

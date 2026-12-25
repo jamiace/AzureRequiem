@@ -267,6 +267,7 @@
   X(CloudRealKitAVary, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "連片雲打散（平順與鼓團、大小懸殊）", "0～2", "【提案】0＝原樣；1＝去掉滿天一樣大的小坑（斜看像搓衣板）；1～2＝中遠處的碎雲再併成大片") \
   X(CloudRealKitThin, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲、中層雲厚薄（薄處透光）", "倍", "【提案】0＝原樣；1＝薄的地方半透明、看得到太陽輪廓，厚的地方才全擋") \
   X(CloudRealKitEven, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲到處都有（補空著的大片）", "倍", "【提案】0＝原樣；0.6～0.9＝飛到哪裡抬頭都有雲，越大補越多") \
+  X(CloudRealKitTop, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天剛穿出雲頂：雲頂分明暗、收亮", "倍", "【提案】0＝原樣；1＝連片雲頂不再一片死白；只在鏡頭高過雲底時有作用，雲的形狀不變") \
   X(CloudRealKitULow, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處的明暗：小雲塊頂上白、淺溝藍灰", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUNear, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海的雲堆近看：側面鼓進鼓出、暗面透光", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUVeil, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處變薄：半透明藍灰、透出海，雲頂才白", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用，和 ULow 可同時開") \
