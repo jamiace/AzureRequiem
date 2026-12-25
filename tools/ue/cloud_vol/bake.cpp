@@ -1,7 +1,7 @@
 // 把 AzrSkyKit 的 16:12 連片雲（認可的 05）算成一塊固定在世界座標的立體資料。
 // 形狀算式照 AzrSkyKit.ush 的 AzrKit_AT、AzrKit_Slab、AzrKit_MediaIn，只留和鏡頭無關的部分；鏡頭距離、高度一律不進算式。
 // 輸出 S.u8（離雲面的距離 m，正＝裡面：(v / 255) * 640 - 384）、V.u8（兩通道：往上看得到多少天、往下看得到多少海，0～255）。
-// 用法：bake <雜訊資料夾> <輸出資料夾> [topK]
+// 用法：bake <雜訊資料夾> <輸出資料夾> [topK | map | 外部雲形.f32]
 #include "tex.h"
 static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, U0 = 0.f, V0 = -0.30f;      // 從分布圖的哪裡切開（接縫離起點遠一點）
@@ -58,7 +58,9 @@ static float shape(const Col &c, float z)
 int main(int c, char **v)
 {
 	std::string in = v[1], out = v[2]; if (c > 3) TOPK = atof(v[3]); R.load(in + "/R.f32", 4096); Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); size_t N = (size_t)NX * NX; std::vector<float> S(N * NZ), SO(N);
-	par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
+	if (c > 3 && std::string(v[3]) == "map") { std::vector<float> M(N * 2); par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float2 f = F2((x + 0.5f) / NX, (y + 0.5f) / NX); const float W = 0.05f; float wx = smoothstep(0, W, f.x), wy = smoothstep(0, W, f.y); for (int i = 0; i < 4; i++) { float w = (i & 1 ? 1 - wx : wx) * (i & 2 ? 1 - wy : wy); if (w <= 0) continue; Col k = column(F2(U0 + f.x + (i & 1), V0 + f.y + (i >> 1))); M[((size_t)y * NX + x) * 2] += w * k.t; M[((size_t)y * NX + x) * 2 + 1] += w * k.rl; } } }); wr(out + "/map.f32", M); return 0; }      // 只要疏密（t、大範圍疏密），給 les/assemble.py
+	const bool ext = c > 3 && !isdigit(v[3][0]); if (ext) { FILE *f = fopen(v[3], "rb"); if (!f || fread(S.data(), 4, S.size(), f) != S.size()) { fprintf(stderr, "讀不到 %s\n", v[3]); return 1; } fclose(f); std::fill(SO.begin(), SO.end(), 1.f); TOPK = 0; }      // 外面算好的「裡正外負」（例如大氣模擬拼的），只做距離和遮蔽
+	else par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
 		float2 f = F2((x + 0.5f) / NX, (y + 0.5f) / NX); const float M = 0.05f; float wx = smoothstep(0, M, f.x), wy = smoothstep(0, M, f.y);      // 前 5% 和對面那一邊漸變，重複鋪時沒有接縫
 		for (int i = 0; i < 4; i++) { float w = (i & 1 ? 1 - wx : wx) * (i & 2 ? 1 - wy : wy); if (w <= 0) continue; Col k = column(F2(U0 + f.x + (i & 1), V0 + f.y + (i >> 1))); SO[(size_t)y * NX + x] += w * k.soft; for (int z = 0; z < NZ; z++) S[(z * N) + (size_t)y * NX + x] += w * shape(k, Z0 + (z + 0.5f) * DZ); } } });
 	size_t in1 = 0; for (float s : S) in1 += s > 0; fprintf(stderr, "雲佔 %.3f\n", in1 / double(S.size()));
