@@ -873,7 +873,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float lh = dot(hz49, W49), ls = max(dot(sk49, W49), 1e-6);      // 海平線邊那一小段天有多亮：遠海不可以比它亮      //cu49
 		sk49 = lerp(lerp(sk49 * min(1.0, lh / ls), hz49, 0.5), rf49 * min(1.0, 1.1 * lh / max(lr, 1e-6)), lerp(0.70 * smoothstep(0.0, 0.30, tanC), 0.90, aw * smoothstep(0.0, 0.09, tanC)));      //cu49
 		float dk = lerp(1.0, smoothstep(-0.95 + 0.30 * nr, 0.95 + 0.10 * nr, wv), lerp(0.38, 0.985, nr));      // 暗谷：遠處淡、近處接近黑      //cu57
-		float3 o49 = sk49 * (lerp(0.86, 0.95 * f49, fr49) * dk) + up49 * (0.05 * nr * (1.0 - dk));      // 暗谷朝上，看到的是頭頂的天和水：偏冷      //cu57
+		float far49 = lerp(lerp(0.52, 0.38, aw), 0.86, AZR_SEA22_DAY);      // 遠海比天暗，海平線才分得出來；靠太陽那一側亮一點。原本 0.86，17:50 實拍海和天一樣亮（量到 0.8～1.3 倍），導演認可的「海面新版」是 0.33～0.38 倍。灰天不變【提案】      //sf26
+		float3 o49 = sk49 * (lerp(far49, 0.95 * f49, fr49) * dk) + up49 * (0.05 * nr * (1.0 - dk));      // 暗谷朝上，看到的是頭頂的天和水：偏冷      //cu57
 		if (AZR_SEA22_VIS > 0.0 && SunDir.w > -1.2)      //cu49
 		{      //cu49
 			// 太陽的倒影：柱寬照照片量的（海平線約 1 個太陽寬、畫面底約 2 個），邊緣和近處靠亮片變少收掉，不是整條變淡      //cu49

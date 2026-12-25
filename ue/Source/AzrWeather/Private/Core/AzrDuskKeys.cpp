@@ -36,6 +36,8 @@ void BakeRealSkyDusk(Params& p, double el, double camFt) {
 void GreyDusk(Params& p, double el) {
   const double k = p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 ? p[P::CloudRealKitFull] : 0.0;
   if (!(k > 0)) return;
+  // 轉陰、轉雨時雲約 10 秒就蓋滿，海的灰天水色卻要一分鐘才換完，灰天底下留著一片藍（晴轉雨第 5 秒實拍）：跟著雲蓋滿的程度提早換。灰天本身已是 1、雲散開時不變【提案】
+  p[P::OceanSea22Day] = std::max(p[P::OceanSea22Day], Smooth(0.03, 0.30, k) * Smooth(0.82, 0.97, p[P::CloudRealKitACov]));
   const double fog = k * Smooth(0.03, 0.15, p[P::SkyRealMie]) * (1.0 - Smooth(2.0, 14.0, el));      // 霧天的濃水氣：太陽低時光走不進來，會一片黑，收淡、改靠雨霧那層灰【提案】
   if (fog > 0) {
     const double d = Smooth(-5.0, -0.5, el);      // 太陽下山後沒有陽光照亮水氣：和其他灰天一樣淡，不然海平線一條深藍黑帶（6c3007f 實拍 18:30）

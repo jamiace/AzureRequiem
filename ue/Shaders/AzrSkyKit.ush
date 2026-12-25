@@ -692,10 +692,13 @@ float AzrKit_OffGround(AzrKit K, SamplerState S, float4 e, float3 m, float distM
 }
 static float AzrEdgeX = 0.0;      //li45
 // 雨幕：這一帶下多大（0～1）。雨腳順風斜著，一區 5～15 km；整片都有一點淡淡的雨氣【提案】
+// 用幾道互相扭曲、方向不同的長波。原本取雲分布圖的粗階：一格 2～4 km、全部對齊座標軸，門檻又窄，雨區變成一塊塊直邊方塊，海平線上看得到（正午雨、雷雨實拍）      //rn26
 float AzrKit_RainAt(AzrKit K, Texture2D Map, SamplerState S, float2 p, float z)
 {
-	float2 q = p + float2(0.8, 0.6) * (0.35 * (K.ABaseM - z)); float r = 0.6 * Map.SampleLevel(S, q / 71000.0 + 0.23, 7.4).r + 0.4 * Map.SampleLevel(S, q.yx / 29000.0 + 0.61, 7.0).r, th = lerp(0.70, 0.44, saturate(K.Rain));
-	return 0.10 + 0.90 * smoothstep(th - 0.06, th + 0.14, r);
+	float2 q = (p + float2(0.8, 0.6) * (0.35 * (K.ABaseM - z))) * 0.001; float th = lerp(0.70, 0.44, saturate(K.Rain));      // 公里
+	float2 v = q + 2.6 * float2(sin(dot(q, float2(0.131, 0.217)) + 1.7), sin(dot(q, float2(-0.243, 0.109)) + 4.1)) + 0.9 * float2(sin(dot(q, float2(0.457, -0.371)) + 0.6), sin(dot(q, float2(0.319, 0.523)) + 2.9));
+	float r = 0.5 + 0.17 * sin(dot(v, float2(0.236, 0.171)) + 0.4) + 0.15 * sin(dot(v, float2(-0.198, 0.327)) + 2.2) + 0.09 * sin(dot(v, float2(0.541, 0.263)) + 5.0);
+	return 0.10 + 0.90 * smoothstep(th - 0.20, th + 0.28, r);
 }
 AzrCloudUEOut AzrKit_RainMedia(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm, float3 CamCm, float2 wind, Texture2D Map, SamplerState MS, Texture3D Shape, SamplerState SS, bool bShadow)
 {
