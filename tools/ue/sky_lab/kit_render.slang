@@ -19,7 +19,7 @@ struct FT3
 		for (int c = 0; c < 8; c++) { int3 q = int3(c & 1, (c >> 1) & 1, c >> 2); r += at(o, n, i + q) * ((q.x == 1 ? f.x : 1 - f.x) * (q.y == 1 ? f.y : 1 - f.y) * (q.z == 1 ? f.z : 1 - f.z)); } return r; }
 	float4 SampleLevel(SamplerState s, float3 u, float l) { l = clamp(l, 0.0, d == 0 ? 7.0 : 6.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = tri(a, u); if (t > 0.05) r = lerp(r, tri(min(a + 1, d == 0 ? 7 : 6), u), t); return r; }
 };
-#include "AzrSkyKit.ush"
+#include "AzrFarPano.ush"
 SamplerState S;
 float HG(float g, float c) { return (1.0 - g * g) / (4.0 * AZR_PI * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5)); }
 float3 SunAt(float zM) { float f = clamp(zM / 1000.0, 0.0, 15.0); int i = min(int(f), 14); f -= i; return lerp(float3(Sun[i*3], Sun[i*3+1], Sun[i*3+2]), float3(Sun[i*3+3], Sun[i*3+4], Sun[i*3+5]), f); }
@@ -40,6 +40,8 @@ void render(uint3 id : SV_DispatchThreadID)
 	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }
+	if (K.Front > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], AZR_FRONT_LO); hi[0] = max(hi[0], AZR_FRONT_HI + 750.0); }
+	if (K.Rain > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = K.ABaseM; } on[0] = true; lo[0] = min(lo[0], 1.0); }
 	bool hf = K.Far > 0.0 && K.Round > 0.0 && K.CAmt > 0.0; if (hf) lo[2] = 15.0;      // 高空雲壓到海平線：90 km 外任何高度都可能有
 	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[1] = {1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float mo = E[120] > 0.0 ? E[120] : 0.3; const float sg[3] = {1.0, mo, mo * mo * mo}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};      // 遮蔽＝CloudRealMsOcclusion（晴天預設 0.85，不是總表的 0.3）
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
@@ -54,7 +56,15 @@ void render(uint3 id : SV_DispatchThreadID)
 		uint pi = id.x * 4 + uint(E[128]); float2 pq = float2(pi % uint(E[127]), pi / uint(E[127])) + 5.588238 * E[126]; float jn = frac(52.9829189 * frac(dot(pq, float2(0.06711056, 0.00583715))));
 		t = a0 + jn * ueDt;
 	}
-	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] >= 0.005; it++)
+	const float2 fr = float2(E[130], E[131]) * 1000.0; const float side = E[132];      // 遠景圖小樣：side 1＝只算近處（淡出到 fr.y）、2＝只算遠處（從 fr.x 淡入）
+	if (side == 1.0) maxM = min(maxM, fr.y); if (side == 2.0) t = max(t, fr.x + (ueDt > 0.0 ? frac(t / ueDt) * ueDt : t));
+	if (side == 3.0)      // 遠景圖：跑 ue/Shaders/AzrFarPano.ush 原文；日光照度用平均高度那一點的（引擎由天空球材質查）
+	{
+		AzrFarOut fo = AzrFar_March(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], maxM, float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2), E[110] > 0.0 ? float2(E[110] * 1000.0, E[111]) : float2(20000.0, 7.0), frac(sin(id.x * 12.9898 + E[133]) * 43758.5453), E[134] > 0.0 ? E[134] : 1.0);
+		float fd = fo.D / max(1.0 - fo.T, 1e-5), fz = cam.z * 0.01 + d.z * fd + fd * fd / 12720000.0;
+		Out[id.x * 2] = float4(fo.Le * EXTK, fo.T); Out[id.x * 2 + 1] = float4(fo.Ls * SunAt(fz), fo.T < 0.9999 ? fd : 0.0); return;
+	}
+	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] >= E[129]; it++)
 	{
 		float z = cam.z * 0.01 + d.z * t, sea = z + t * t / 12720000.0; if (K.Round > 0.0) z = sea; bool in0 = false, hiL = false; float nx = 1e9;
 		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k] && !(k == 2 && hf && z < 7300.0 && t < 88000.0)) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
@@ -66,6 +76,7 @@ void render(uint3 id : SV_DispatchThreadID)
 		if (ueDt > 0.0) dt = ueDt; float3 rel = d * ((t + (ueDt > 0.0 ? 0.0 : jit * dt)) * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
 		if (cd.x <= 0.0) { t += dt * (ueDt > 0.0 ? E[123] : hiL ? 1.0 : 1.7); continue; }
 		AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, E[109]);
+		if (side > 0.0) { float fw = smoothstep(fr.x, fr.y, t); if (side == 1.0) fw = 1.0 - fw; O.Extinction *= fw; O.Emissive *= fw; }
 		float ex = O.Extinction * EXTK;
 		if (ex > 1e-8)
 		{
@@ -74,7 +85,7 @@ void render(uint3 id : SV_DispatchThreadID)
 			{
 				float len = min(20000.0, sunW.z > 0.0 ? max(hi[0] > z && on[0] ? hi[0] - z : 0.0, on[1] ? hi[1] - z : 0.0) / max(sunW.z, 0.02) + 300.0 : 20000.0); int n = 7; if (E[110] > 0.0) { len = E[110] * 1000.0; n = int(E[111] + 0.5); }      // 有給就照 Unreal 的日光遮蔽取樣：距離、取樣數
 				
-				for (int j = 0; j < n; j++) { float a = float(j) / n, b = float(j + 1) / n, s0 = len * a * a, s1 = len * b * b; float3 r2 = rel + sunW * ((s0 + s1) * 50.0); float3 c2 = AzrKit_CD(K, r2, cam, w, Map, Map2, S, 1.0); if (c2.x > 1.5e-5) od += AzrKit_Media(P, K, r2, cam, w, c2, Map, Map2, S, Shape, S, Detail, S, 100.0, sunW, 0.0).Extinction * EXTK * (s1 - s0); }
+				for (int j = 0; j < n; j++) { float a = float(j) / n, b = float(j + 1) / n, s0 = len * a * a, s1 = len * b * b; float3 r2 = rel + sunW * ((s0 + s1) * 50.0); float3 c2 = AzrKit_CD(K, r2, cam, w, Map, Map2, S, 1.0); if (c2.x > 1.5e-5) od += AzrKit_Media(P, K, r2, cam, w, c2, Map, Map2, S, Shape, S, Detail, S, max((s0 + s1) * 0.5, 1.0), sunW, 0.0).Extinction * EXTK * (s1 - s0); }
 			}
 			float3 sl = lit ? SunAt(z) : float3(0, 0, 0); float tr0 = 1.0;
 			for (int m = 0; m < 3; m++)

@@ -10,6 +10,7 @@ static const float AZR_OCC_DEG = 1.6;      // 看太陽周圍幾度（半徑）�
 /** Uv＝小圖上的位置（0～1）；CamCm＝鏡頭（世界座標 cm）；Wind＝雲被風帶走的距離；Sun＝指向太陽（X 北、Y 東、Z 上）；MaxM＝雲最遠畫到哪（m） */
 float AzrSunVis_Ray(AzrCloudParams P, AzrKit K, float2 Uv, float3 CamCm, float2 Wind, float3 Sun, float MaxM, Texture2D Map, Texture2D Map2, SamplerState S, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS)
 {
+	AzrKit_FarReset(false);      // 自己決定步距，不用隔步取樣
 	K.CAmt = 0.0; K.Haze = 0.0; K.Under = 0.0; K.City = 0.0; K.Fan = 0.0; K.Beam = 0.0; K.Fog = 0.0;      // 只看會擋光的雲：高空薄雲、空氣層、光束不算      //occ
 	float2 i = floor(Uv * 4.0); float n = i.x + 4.0 * i.y, r = radians(AZR_OCC_DEG) * sqrt((n + 0.5) / 16.0), a = n * 2.39996;
 	float2 h = normalize(float2(Sun.x, Sun.y) + 1e-6); float3 rt = float3(-h.y, h.x, 0.0), up = float3(-h.x * Sun.z, -h.y * Sun.z, sqrt(max(1.0 - Sun.z * Sun.z, 0.0)));

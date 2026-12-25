@@ -51,6 +51,7 @@ CLOUD_USH = "/Project/AzrWeather/AzrCloud.ush"
 POST_USH = "/Project/AzrWeather/AzrPost.ush"
 HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 NIGHT_USH = "/Project/AzrWeather/AzrNight.ush"
+FAR_USH = "/Project/AzrWeather/AzrFarPano.ush"      # 20 km 以外的雲的遠景圖，也疊在夜空球上
 HORIZON_USH = "/Project/AzrWeather/AzrHorizon.ush"      # 海平線遠方積雲，疊在夜空球上
 NIGHT_PATH = ROOT + "/Materials/M_AzrNightSky"      # 第七輪：網頁夜空球（AAzrWeatherDirector NightSkyMaterialPath）
 SKY_TEX_DIR = ROOT + "/Textures/Sky"
@@ -806,6 +807,43 @@ def import_horizon_texture():
     return tex
 
 
+def far_pano_over(g, cv, sky):
+    """把遠景圖（AzrFarPano.ush）疊在天空上。圖、鏡頭位置、開關都由導演程式 UpdateFarPano 寫進材質實例；沒寫時 FarOn 0＝原本的天空。
+    空氣用引擎的 Sky Atmosphere Aerial Perspective、日光照度用 Sky Atmosphere Light Illuminance，都取雲所在的位置（和引擎對體積雲的做法相同；未實測）"""
+    ap_cls, li_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereAerialPerspective", None), getattr(unreal, "MaterialExpressionSkyAtmosphereLightIlluminance", None)
+    if ap_cls is None or li_cls is None:
+        fail("找不到大氣透視或日光照度節點：遠景圖沒有接，CloudRealKitPano 要留 0 / no aerial perspective or light illuminance node")
+        return sky
+    F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
+    path = ROOT + "/Textures/RT_AzrFarDefault"      # 佔位：材質的貼圖參數要有一張線性的圖
+    rt = EAL.load_asset(path) if EAL.does_asset_exist(path) else unreal.AssetToolsHelpers.get_asset_tools().create_asset("RT_AzrFarDefault", ROOT + "/Textures", unreal.TextureRenderTarget2D, unreal.TextureRenderTargetFactoryNew())
+    if rt is None:
+        fail("建不出 RT_AzrFarDefault：遠景圖沒有接 / cannot create far pano placeholder")
+        return sky
+    for k, v in (("render_target_format", unreal.TextureRenderTargetFormat.RTF_RGBA16F), ("size_x", 4), ("size_y", 4), ("address_x", unreal.TextureAddress.TA_WRAP), ("address_y", unreal.TextureAddress.TA_CLAMP)):
+        setp(rt, k, v)
+    EAL.save_loaded_asset(rt)
+
+    def par(cls, name, **kw):
+        e = g.node(cls, -900)
+        setp(e, "parameter_name", name)
+        for k, v in kw.items():
+            setp(e, k, v)
+        return e
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS, -900)
+    on, fade = par(unreal.MaterialExpressionScalarParameter, "FarOn", default_value=0.0), par(unreal.MaterialExpressionScalarParameter, "FarFade", default_value=1.0)
+    tx = {n: par(unreal.MaterialExpressionTextureObjectParameter, "Far" + n, texture=rt, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for n in ("A0", "B0", "C0", "A1", "B1", "C1")}
+    find = [g.custom("遠景圖：找位置與距離 %d" % k, "if (FarOn < 0.5) return float3(0.0, 0.0, 60000.0);\nreturn AzrFar_Find(TexC, TexCSampler, -normalize(CamVec), CamCm * 0.01, FarCam.xyz);",
+                     [("CamVec", cv), ("CamCm", cam), ("FarOn", on), ("TexC", tx["C%d" % k]), ("FarCam", par(unreal.MaterialExpressionVectorParameter, "FarCam%d" % k))], F3, include=FAR_USH) for k in (0, 1)]
+    pos = g.custom("遠景圖：雲在哪裡", "return CamCm - normalize(CamVec) * (lerp(F1.z, F0.z, FarFade) * 100.0);", [("CamVec", cv), ("CamCm", cam), ("F0", find[0]), ("F1", find[1]), ("FarFade", fade)], F3, include=FAR_USH)
+    ap, li = g.node(ap_cls, -900), g.node(li_cls, -900)
+    g.connect(pos, "", ap, ["WorldPosition", "World Position"])
+    g.connect(pos, "", li, ["WorldPosition", "World Position"])
+    setp(li, "light_index", 0)
+    ins = [("Sky", sky), ("F0", find[0]), ("F1", find[1]), ("FarOn", on), ("FarFade", fade), ("FarThin", par(unreal.MaterialExpressionScalarParameter, "FarThin", default_value=0.0)), ("Ap", ap), ("Ill", li), ("SunScale", par(unreal.MaterialExpressionVectorParameter, "FarSunScale", default_value=unreal.LinearColor(1.0, 1.0, 1.0, 1.0)))]
+    return g.custom("遠景圖：疊在天空上", "if (FarOn < 0.5) return Sky;\nreturn AzrFar_Over(A0, B0, C0, A1, B1, C1, A0Sampler, F0.xy, F1.xy, FarFade, Sky, Ill.rgb * SunScale.rgb, Ap, FarThin);", ins + list(tx.items()), F3, include=FAR_USH)
+
+
 def build_night_sky_material(mpc):
     """M_AzrNightSky：Surface、Unlit、Is Sky、雙面（鏡頭在球裡面）。導演程式把它貼在跟著鏡頭的 20,000 km 球上，夜晚程度 > 0 才顯示。
     Emissive＝mix(UE 物理天空（Sky Atmosphere View Luminance＋太陽 Light Disk Luminance）, 網頁 renderNightSky × SkyNightToLum, SkyNightWeb)。
@@ -881,6 +919,7 @@ def build_night_sky_material(mpc):
                 "  GlowLum.rgb * (1.0 - n) + Bare * 0.3 * n, UpLum.rgb * (1.0 - n) + Bare * 0.5 * n, SkyHorizonCumulus, SkyHorizonHaze, max(0.0, log2(px * 8192.0 / 6.2831853)));")
         ns = g.custom("海平線遠方積雲 / horizon cumulus", code, [("CamVec", cv), ("CamCm", g.node(unreal.MaterialExpressionCameraPositionWS, -900)), ("Sky", ns), ("DiskLum", ld), ("GlowLum", lum[0]), ("UpLum", lum[1]), ("Horizon", g.texobj(hz))]
                       + [(n, g.param(n)) for n in ("SunDirection", "SkyNightWeb", "SkyHorizonCumulus", "SkyHorizonHaze")], F3, include=HORIZON_USH)
+    ns = far_pano_over(g, cv, ns)
     g.prop(ns, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
         fail("網頁夜空材質編譯錯誤 / night sky material error: %s" % err)

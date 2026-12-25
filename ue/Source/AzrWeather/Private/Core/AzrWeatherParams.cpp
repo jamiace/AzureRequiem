@@ -76,6 +76,7 @@ std::vector<Ov> WeatherOverrides(int type) {
   }
 }
 
+// 陰、雨、雷雨的雲和光色在 AzrSkyTable.h 的 WeatherSky()（SkyVariation 蓋上去）；下面這三種的 CloudReal* 只在拍圖清單寫 CloudRealKit 0 時看得到。
 // 寫實外觀（CloudLook 1）各天氣相對網頁值的改動。全部【提案】；2026-12-23 對著導演給的參考圖調
 // 晴天的布局天空＋大積雲：白天過關時拍照用的整組數值（r12～r13）搬進遊戲預設。0＝關（其他天氣、天空心情用原本的雲）【提案】
 const std::vector<Ov>& RealSkyOverrides() {
@@ -102,7 +103,8 @@ std::vector<Ov> RealOverrides(int type) {
       break;
     case EWeather::Overcast:
       o = {{P::CloudBaseFt, 4500}, {P::CloudLowFt, 4500}, {P::CloudRealVolKm, 44}, {P::CloudRealVolZ, 0.7}, {P::CloudRealVolGrow, 100}, {P::CloudRealVol2, 0}, {P::CloudRealTowerH, 0}, {P::CloudTopFt, 9000}, {P::CloudTowerFt, 20000}, {P::CloudAltoBaseFt, 20000}, {P::CloudCirrusBaseFt, 33000}, {P::CloudCoverage, 0.95},
-          {P::CloudRealDeck, 1}, {P::CloudRealBaseRelief, 500}, {P::CloudRealStratAmt, 0}, {P::CloudRealCirAmt, 0}, {P::CloudRealGrey, 0.8}, {P::CloudRealAmbient, 1.3}, {P::CloudRealBounce, 1.5}, {P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 0.5}, {P::CloudExposure, 1.25}};
+          {P::CloudRealDeck, 1}, {P::CloudRealBaseRelief, 500}, {P::CloudRealStratAmt, 0}, {P::CloudRealCirAmt, 0}, {P::CloudRealGrey, 0.8}, {P::CloudRealAmbient, 1.3}, {P::CloudRealBounce, 1.5}, {P::SunCloudShadowStrength, 1}, {P::SunCloudLight, 0.5}, {P::CloudExposure, 1.25},
+          {P::FogFromWebHaze, 0}, {P::FogDensity, 0}};      // 同雨、雷雨：高度霧會在海平線留一條暗帶；遠方灰白由大氣做【提案】
       break;
     case EWeather::Rain:
       o = shafts;
@@ -326,6 +328,7 @@ void ApplyLook(Params& p, int look) {
   ApplyWeatherType(p, p.I(P::WeatherType));
 }
 Params GameDefaults() { Params p; ApplyLook(p, 1); return p; }
+double RainDuskEV(double el) { return Ease((18.0 - el) / 11.0) * Ease((el + 10.0) / 8.0); }
 double RealDuskEV(double el) {
   auto s = [](double a, double b, double x) { return Ease((x - a) / (b - a)); };
   // 太陽下去以後少補一點（原本 -3 度補到最多，天空反而比日落亮，像白天）；太陽還在時和 -13 度以下不變【提案】
@@ -409,6 +412,7 @@ double KitFarTopM(const Params& p) {
   if (p[P::CloudRealKitACov] > 0.0) up(p[P::CloudRealKitABaseM] + 1.3 * p[P::CloudRealKitAThickM] + 120.0 + 1500.0);      // ＋1,500：爬到雲上時換成高空那一套雲堆
   if (p[P::CloudRealKitBCov] > 0.0) up(p[P::CloudRealKitBBaseM] + 1.3 * p[P::CloudRealKitBThickM] + 120.0);
   if (p[P::CloudRealKitUCov] > 0.0) up(p[P::CloudRealKitUBaseM] + 1.1 * p[P::CloudRealKitUThickM] + 120.0);
+  if (p[P::CloudRealKitFront] > 0.0) up(4300.0 + 100.0);
   if (p[P::CloudRealKitFog] > 0.0) up(p[P::CloudRealKitFogTopM] + 410.0);
   if (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0) up(5200.0);      // 貼海的空氣層從鏡頭上方起算：鏡頭在一般雲頂 16,000 ft 以下都要包得到
   return top;

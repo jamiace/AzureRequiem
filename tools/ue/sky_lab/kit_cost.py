@@ -7,13 +7,13 @@ import sys,os,re,json,numpy as np
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import kit_render as R
 from multiprocessing import get_context
 SL=open(R.HERE+'/kit_render.slang',encoding='utf-8').read()
-a=SL.index('	float lo[3]'); b=SL.index('	Out[id.x * 2]')
+a=SL.index('	float lo[3]'); b=SL.rindex('\n	Out[id.x * 2]')+1
 BODY='''
 	float B0 = E[112], T0 = E[113], z0 = cam.z * 0.01, ta = 0.0, tb = E[6] * 1000.0; if (d.z != 0.0) { float a = (B0 - z0) / d.z, b = (T0 - z0) / d.z; ta = max(min(a, b), 0.0); tb = min(max(a, b), tb); } else if (z0 < B0 || z0 > T0) tb = -1.0;
 	if (d.z < 0.0) tb = min(tb, -z0 / d.z);
 	float4 o0 = float4(0, 0, 0, 1), o1 = 0;
 	if (tb > ta) { float L = tb - ta; int N = max(int(E[114] * saturate(L / (E[115] * 1000.0))), 1); float dt = L / N, jit = frac(sin(id.x * 78.233) * 9631.77); int skip = int(E[116]), last = -99;
-		for (int i = 0; i < N && o0.w > 0.005; i++) { float t = ta + (i + jit) * dt; float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
+		for (int i = 0; i < N && o0.w > (K.Thin > 0.0 ? 0.0002 : 0.005); i++) { float t = ta + (i + jit) * dt; float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
 			if (cd.x <= 0.0) { o0.x += 1; i += skip - 1; continue; }
 			if (cd.x <= 1.5e-5) { o0.y += 1; o1.y += dt * 0.001; float z = z0 + d.z * t; if (z < 6000.0) o1.z += 1; continue; }
 			o0.z += 1; if (cd.z > 5.0) o1.x += 1; AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, 0.0); o0.w *= exp(-max(O.Extinction, 0.0) * dt); if (O.Extinction <= 0.0) o1.w += 1; }
@@ -23,11 +23,11 @@ BODY='''
 def shader(ush):
     import tempfile
     d=tempfile.mkdtemp()
-    for f,p in (("AzrSkyKit.ush",ush),("AzrCloud.ush",R.ROOT+"/ue/Shaders/AzrCloud.ush"),("AzrValleyFog.ush",R.ROOT+"/ue/Shaders/AzrValleyFog.ush")):
-        s=open(p,encoding='utf-8').read().replace("/Project/AzrWeather/",""); open(d+'/'+f,'w',encoding='utf-8').write(s.replace("Texture2D ","FT2 ").replace("Texture3D ","FT3 ") if "Kit" in f or "Fog" in f else s)
+    for f,p in (("AzrSkyKit.ush",ush),("AzrCloud.ush",R.ROOT+"/ue/Shaders/AzrCloud.ush"),("AzrValleyFog.ush",R.ROOT+"/ue/Shaders/AzrValleyFog.ush"),("AzrFarPano.ush",R.ROOT+"/ue/Shaders/AzrFarPano.ush")):
+        s=open(p,encoding='utf-8').read().replace("/Project/AzrWeather/",""); open(d+'/'+f,'w',encoding='utf-8').write(s.replace("Texture2D ","FT2 ").replace("Texture3D ","FT3 ") if "Kit" in f or "Fog" in f or "Far" in f else s)
     u=open(d+'/AzrSkyKit.ush',encoding='utf-8').read()
     names=[n.strip() for l in re.search(r"struct AzrKit\s*\{(.*?)\};",re.sub(r"//.*","",u),re.S)[1].split(";") if "2D" not in l and "FT2" not in l for n in l.replace("float","").split(",") if n.strip()]
-    s=(SL[:a]+BODY+SL[b:]).replace("//KITSET","".join(f"K.{n} = E[{32+i}];" for i,n in enumerate(names))); open(d+'/r.slang','w',encoding='utf-8').write(s); return d,names
+    s=(SL[:a]+BODY+SL[b:]).replace("//KITSET","".join(f"K.{n} = E[{140+i}];" for i,n in enumerate(names))); open(d+'/r.slang','w',encoding='utf-8').write(s); return d,names
 def extent(K,hi):
     lo,top=1e9,0
     if K['ACov']>0: lo=min(lo,K['ABaseM']-.85*K['AThickM']-120); top=max(top,K['ABaseM']+1.3*K['AThickM']+(2100 if hi else 120))
@@ -43,7 +43,7 @@ def steps(hi,sel,K,p):      # 步數上限、滿步數的距離 km、空的地�
 def run(shot,ush,w=128,po=None):
     R.textures(); p=shot['params']; d,names=shader(ush); K={n:p.get('CloudRealKit'+n,R.KIT.get(n,0.)) for n in names}; saz,sel,_,_=R.sun_of(shot); saz,sel=shot.get('sun',(saz,sel)); h=w*9//16
     cam=[x*.3048 for x in shot['pos_ft']]; f=h/2/np.tan(np.radians(shot['vfov']/2)); y,x=np.mgrid[0:h,0:w]+.5; P=np.radians(shot['pitch']); cx,cy=(x-w/2)/f,(h/2-y)/f; fw,up=np.cos(P)-cy*np.sin(P),np.sin(P)+cy*np.cos(P); az=np.radians(shot['yaw'])+np.arctan2(cx,fw); el=np.arctan2(up,np.hypot(cx,fw))
-    E=np.zeros(120,'f4'); E[:3]=[cam[1],cam[0],cam[2]]; aa,e=np.radians(saz),np.radians(sel); E[3:6]=[np.cos(e)*np.cos(aa),np.cos(e)*np.sin(aa),np.sin(e)]; hi=cam[2]>3000; E[6]=p.get('CloudTracingHighKm',300) if hi else p.get('CloudTracingMaxKm',100); E[7]=1; E[32:32+len(names)]=[K[n] for n in names]
+    E=np.zeros(260,'f4'); E[:3]=[cam[1],cam[0],cam[2]]; aa,e=np.radians(saz),np.radians(sel); E[3:6]=[np.cos(e)*np.cos(aa),np.cos(e)*np.sin(aa),np.sin(e)]; hi=cam[2]>3000; E[6]=p.get('CloudTracingHighKm',300) if hi else p.get('CloudTracingMaxKm',100); E[7]=1; E[140:140+len(names)]=[K[n] for n in names]
     lo,top=extent(K,hi)
     fog=K.get('Fog',0)>0
     if fog: lo=min(lo,K['FogTopM']-570); top=max(top,K['FogTopM']+410)
