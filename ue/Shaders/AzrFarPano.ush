@@ -11,6 +11,7 @@
 #define AZR_FAR_A 17000.0      // 交界（m）：從這裡開始換成遠景圖
 #define AZR_FAR_B 23000.0      // 到這裡全部是遠景圖；和 AzrWeatherDirector.cpp kFarPanoKm 同一個數
 #define AZR_FAR_LE 1024.0      // 自發光存之前除的倍率：半精度浮點最大 65504
+#define AZR_FAR_STOP 0.0002      // 透光低於這個就當成全擋（KitThin 開著時；和導演程式給體積雲的 kThinStopT 一樣）。0.005 時太陽被雲切到的地方是一刀切的鋸齒
 
 // 圖的直向：海平線附近一格約 0.036 度，越高越粗；最低 -2 度（4,000 ft 看得到的海平線約低 1.1 度）、最高 34 度
 float AzrFar_El(float v) { return radians(-2.0 + 14.0 * v + 22.0 * v * v); }
@@ -46,7 +47,7 @@ AzrFarOut AzrFar_March(AzrCloudParams P, AzrKit K, float3 CamCm, float3 d, float
 	float3 sg = float3(1.0, occ, occ * occ * occ), sc = float3(1.0, Ms.x, Ms.x * Ms.x * Ms.x), se = float3(1.0, Ms.z, Ms.z * Ms.z * Ms.z), ph;
 	ph.x = lerp(AzrFar_HG(Gs.x, cs), AzrFar_HG(Gs.y, cs), Ms.w); ph.y = lerp(AzrFar_HG(Gs.x * se.y, cs), AzrFar_HG(Gs.y * se.y, cs), Ms.w); ph.z = lerp(AzrFar_HG(Gs.x * se.z, cs), AzrFar_HG(Gs.y * se.z, cs), Ms.w);
 	bool first = true;
-	[loop] for (int it = 0; it < 900 && t < MaxM && R.T >= 0.005; it++)
+	[loop] for (int it = 0; it < 900 && t < MaxM && R.T >= (K.Thin > 0.0 ? AZR_FAR_STOP : 0.005); it++)
 	{
 		float z = zc + d.z * t + t * t / 12720000.0;
 		if (z < 0.0 || (d.z >= 0.0 && z > top)) break;
@@ -83,10 +84,10 @@ float3 AzrFar_Find(Texture2D TexC, SamplerState S, float3 d, float3 CamM, float3
 	return float3(uv, D);
 }
 /** 天空球貼圖：前後兩輪淡入淡出。uv0＝新的一輪、uv1＝前一輪、f＝新的佔幾成；Sky＝原本的天空（含日盤）、Ill＝日光照度×雲受光倍率、Ap＝空氣（rgb 散射、a 透射） */
-float3 AzrFar_Over(Texture2D A0, Texture2D B0, Texture2D C0, Texture2D A1, Texture2D B1, Texture2D C1, SamplerState S, float2 uv0, float2 uv1, float f, float3 Sky, float3 Ill, float4 Ap)
+float3 AzrFar_Over(Texture2D A0, Texture2D B0, Texture2D C0, Texture2D A1, Texture2D B1, Texture2D C1, SamplerState S, float2 uv0, float2 uv1, float f, float3 Sky, float3 Ill, float4 Ap, float Thin)
 {
 	float T = lerp(C1.SampleLevel(S, uv1, 0.0).r, C0.SampleLevel(S, uv0, 0.0).r, f);
 	if (T > 0.9995) return Sky;
 	float3 Ls = lerp(A1.SampleLevel(S, uv1, 0.0).rgb, A0.SampleLevel(S, uv0, 0.0).rgb, f), Le = lerp(B1.SampleLevel(S, uv1, 0.0).rgb, B0.SampleLevel(S, uv0, 0.0).rgb, f) * AZR_FAR_LE;
-	return Sky * (T < 0.006 ? 0.0 : T) + (Ls * Ill + Le) * Ap.a + Ap.rgb * (1.0 - T);
+	return Sky * (T < (Thin > 0.0 ? AZR_FAR_STOP * 1.2 : 0.006) ? 0.0 : T) + (Ls * Ill + Le) * Ap.a + Ap.rgb * (1.0 - T);
 }

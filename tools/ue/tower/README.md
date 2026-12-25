@@ -232,3 +232,10 @@ python tools/ue/tower/tower_congestus.py D:/Azure_Unreal/ue_import/congestus_v2 
 - 小樣：拍圖清單加 `"pano": {"back_m": 460, "back_yaw": 60}` 跑 kit_render.py。
 - 限制：遠雲畫在天空球上，所以 23 km 外的雲擋不到更遠的島。轉頭很快時會當格補好幾條，可能頓一下。每格多的花費沒量。
 - 重建：build_weather_content.py、build_sky_kit.py 都要重跑，C++ 要重編。拍圖 `far_pano_shots.json`（每個機位關、開各一張）。
+
+薄雲擋太陽（12-25，導演要求透光、看得到太陽輪廓；`CloudRealKitThin` 大於 0 才作用；未在 Unreal 編譯、實拍）：
+
+- 用 `tools/ue/sky_lab/shots_sun_thru.json` 開、關遠景圖各算一次，太陽圓盤內的透過率逐點平均差最多 0.008；白天三張太陽前的雲在 2～3 km，不走遠景圖，完全相同。
+- 引擎把透過率低於 0.005 的地方當成全擋，太陽很亮，被雲切到的地方就成了一刀切的鋸齒。`KitThin` 開著時改成 0.0002（導演程式 `kThinStopT`、`AzrFarPano.ush` 的 `AZR_FAR_STOP`，兩個要一起改），太陽會慢慢淡進厚雲。
+- 代價：往太陽打光的次數，「日落_薄雲透出太陽_b」一組 37.3 → 44.2（多 19%，是次數不是毫秒）。`KitThin` 0 的天空不變，08、09、05 逐像素相同。
+- `kit_cost.py`、`kit_wave.py` 在加遠景圖那次壞掉（少複製一個檔、切錯位置），已修。

@@ -11,7 +11,7 @@ BODY='''
 	if (d.z < 0.0) tb = min(tb, -z0 / d.z);
 	uint bt[8] = {0,0,0,0,0,0,0,0}; float tr = 1.0;
 	if (tb > ta) { float L = tb - ta; int N = max(int(E[114] * saturate(L / (E[115] * 1000.0))), 1); float dt = L / N, jit = frac(sin(id.x * 78.233) * 9631.77); int skip = int(E[116]), it = 0, w0 = int(E[117]), md = int(E[118]);
-		for (int i = 0; i < N && tr > 0.005; i++, it++) { float t = ta + (i + jit) * dt; float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S); bool hit = md == 0;
+		for (int i = 0; i < N && tr > (K.Thin > 0.0 ? 0.0002 : 0.005); i++, it++) { float t = ta + (i + jit) * dt; float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S); bool hit = md == 0;
 			if (cd.x <= 0.0) i += skip - 1;
 			else if (cd.x > 1.5e-5) { if (md == 1) hit = true; AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, 0.0); tr *= exp(-max(O.Extinction, 0.0) * dt); if (O.Extinction > 0.0 && md == 2) hit = true; }
 			int q = it - w0; if (hit && q >= 0 && q < 192) bt[q / 24] |= 1u << (q % 24); }
