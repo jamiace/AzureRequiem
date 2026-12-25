@@ -2,20 +2,27 @@
 #include "AzrMobileGameMode.h"
 
 #include "AzrMobileLoader.h"
+#include "AzrMobileSelfTest.h"
 #include "SAzrMobileHud.h"
 #include "AzrWeatherDirector.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Ground/AzrIslandActor.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
+#include "InputCoreTypes.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -43,6 +50,7 @@ namespace
 	constexpr double TimeFlowHoursPerSec = 2.0 / 60.0;            // 時間流動：1 秒＝2 分鐘【提案】
 	constexpr double LookRadPerUnit = 0.0030;                     // 拖一個介面單位轉多少【提案】
 	constexpr double FullWeatherBlendSec = 8.0;                   // 電腦版畫面換天氣花幾秒（電腦上預設 120 秒，手機上等太久）【提案】
+	constexpr double PadHoursPerSec = 1.5, HintSec = 4.0;          // 電腦版：十字鍵左右按住，一秒走幾小時；提示字留幾秒【提案】
 	constexpr int32 PakOrder = 100;
 	constexpr int32 WarmFrames = 24;                              // 讀取畫面後面先畫幾格：朝天空、海面、島各看一輪
 
@@ -108,19 +116,26 @@ AAzrMobileGameMode::AAzrMobileGameMode()
 void AAzrMobileGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrMobileSimple"))) bDesktopLook = false;
+	bPc = PLATFORM_DESKTOP && !FParse::Param(FCommandLine::Get(), TEXT("AzrTouch"));
 	bFull = bDesktopLook && UGameplayStatics::HasOption(Options, TEXT("AzrFull"));
 	Super::InitGame(MapName, Options, ErrorMessage);
 }
 
 void AAzrMobileGameMode::StartPlay()
 {
+	if (bPc)
+	{
+		// 打包版：島的高度圖放在遊戲資料夾裡（tools/ue/pc/package.ps1 放的）；開發時沒有這個檔，照原本的 D 槽路徑
+		const FString F = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("AzrWeather/Ground/islands.bin"));
+		if (FPaths::FileExists(F)) if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.IslandFile"))) C->Set(*F, ECVF_SetByGameSetting);
+	}
 	// 和電腦版的遊戲模式同樣的順序：導演先在，其他東西開始時才找得到
 	if (bFull) Director = AAzrWeatherDirector::FindOrSpawn(GetWorld());
 	Super::StartPlay();
 	if (bFull && Director)
 	{
 		Director->InitSkyVariation(false);
-		Director->SetParam(azrw::P::WeatherSkyAuto, 1);      // 照時刻換成導演看過的白天、日落天空【提案：電腦版預設還是關】
+		if (!bPc) Director->SetParam(azrw::P::WeatherSkyAuto, 1);      // 照時刻換成導演看過的白天、日落天空【提案：電腦版預設還是關】
 		Director->SetParam(azrw::P::WeatherTransitionSec, FullWeatherBlendSec);
 		Director->SetParam(azrw::P::TimeRate, 0);      // 時間由介面的滑桿決定
 	}
@@ -129,7 +144,7 @@ void AAzrMobileGameMode::StartPlay()
 	{
 		PC->ActivateTouchInterface(nullptr);      // 不要引擎內建的兩個虛擬搖桿
 		PC->bShowMouseCursor = true;
-		PC->SetInputMode(FInputModeUIOnly());
+		if (bPc) SetMenu(true); else PC->SetInputMode(FInputModeUIOnly());
 	}
 	if (!bDesktopLook) if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) if (AAzrMobilePawn* P = Cast<AAzrMobilePawn>(PC->GetPawn())) P->UseMaterialColours();
 	if (bDesktopLook)
@@ -138,6 +153,7 @@ void AAzrMobileGameMode::StartPlay()
 		// 引擎的 Android 設定檔會把各項品質降到「高」以下；這裡調回和電腦版一樣的「最高」（3）
 		for (const TCHAR* G : {TEXT("sg.ViewDistanceQuality"), TEXT("sg.AntiAliasingQuality"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality"), TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"), TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality")}) SetCVar(G, 3.f);
 	}
+	GAreScreenMessagesEnabled = false;      // 開發版會把引擎的除錯字疊在畫面上，和介面重疊；記錄檔照樣有
 	SAssignNew(Hud, SAzrMobileHud).Game(this);
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
 	LoadState();
@@ -202,11 +218,13 @@ void AAzrMobileGameMode::UpdateDirector(bool bForce)
 	if (!Director) return;
 	if (bForce || SentHour != HourNow) { Director->SetParam(azrw::P::TimeHour, HourNow); SentHour = HourNow; }
 	if (bForce || SentWeather != WeatherIndex) { Director->SetWeatherType(WeatherIndex, bForce); SentWeather = WeatherIndex;
+		if (bPc) return;      // 電腦版：天空全照遊戲自己的天空表，這裡只給時間和天氣，不覆蓋任何雲的參數
 		// 遠方的雲鋪到海平線：天空那邊拍圖用的值，不是總表預設。換天氣會把前兩項重設，所以每次換完都要再給一次
 		Director->SetParam(azrw::P::CloudRealKitRound, 1); Director->SetParam(azrw::P::CloudRealKitFar, 1);
 		// 190 km 是配晴天那套元件雲的；其他天氣用電腦版的原值
 		Director->SetParam(azrw::P::CloudTracingMaxKm, WeatherIndex == int32(azrw::EWeather::Clear) ? 190.0 : azrw::GameDefaults()[azrw::P::CloudTracingMaxKm]);
 	}
+	if (bPc) return;
 	// 太陽低的時候圓盤亮度降到 0.25，雲才遮得住；高過 12° 是原樣，中間漸變。中段遠雲只在白天加【提案：0.25 是天空那邊給的，角度是這裡訂的】
 	const double K = FMath::SmoothStep(6.0, 12.0, Director->GetSun().elevationDeg);
 	auto Follow = [this, bForce](azrw::P Param, double V) { if (bForce || FMath::Abs(V - Director->Target()[Param]) > 0.004) Director->SetParam(Param, V); };
@@ -355,6 +373,7 @@ void AAzrMobileGameMode::Tick(float DeltaSeconds)
 	const double K = LookRadPerUnit / 0.0023;      // DroneStep 裡每單位 0.0023 弧度
 	// 手指往哪拖，鏡頭就往哪轉（一般手機遊戲的習慣）【提案】
 	In.mouseDX = LookDX * K; In.mouseDY = LookDY * K; LookDX = LookDY = 0;
+	if (bPc) ReadKeys(In, Dt);
 	azrw::DroneStep(Drone, In, Dt, FloorBelow());
 	ApplyCamera(FVector(Drone.x, Drone.y, Drone.z) * 100.0, FRotator(FMath::RadiansToDegrees(Drone.pitch), FMath::RadiansToDegrees(Drone.heading), 0));
 	FrameMs += (double(DeltaSeconds) * 1000.0 - FrameMs) * FMath::Min(1.0, double(DeltaSeconds) * 2.0);
@@ -365,6 +384,8 @@ void AAzrMobileGameMode::StartFlying()
 {
 	Phase = EAzrMobilePhase::Fly; PhaseFrame = 0; PhaseSec = 0;
 	UE_LOG(LogAzrMobile, Log, TEXT("開始飛行；島：%s"), Island ? *Island->BuildReport : TEXT("無"));
+	if (bPc) SetMenu(true);
+	AzrMobileSelfTestStart(this);
 }
 
 FVector2D AAzrMobileGameMode::ViewSize() const
@@ -388,6 +409,7 @@ void AAzrMobileGameMode::LoadState()
 	auto Get = [](const TCHAR* K, double Lo, double Hi, double& Out) { FString S; if (!GConfig->GetString(TEXT("AzrMobileState"), K, S, GGameUserSettingsIni)) return false; const double V = FCString::Atod(*S); if (!(V >= Lo && V <= Hi)) return false; Out = V; return true; };
 	double When = 0, V = 0; const double T = double(FDateTime::UtcNow().ToUnixTimestamp());
 	if (Get(TEXT("Quality"), 0, int32(EAzrMobileQuality::Count) - 1, V)) Quality = EAzrMobileQuality(int32(V));      // 畫質一直記住
+	if (bPc) return;      // 電腦版每次都從同一個起點開始；只有手機展開、摺起被系統關掉才需要接著飛
 	if (!Get(TEXT("When"), T - 600, T + 1, When)) return;
 	double X, Y, Z, H, P;
 	if (Get(TEXT("X"), -1e7, 1e7, X) && Get(TEXT("Y"), -1e7, 1e7, Y) && Get(TEXT("Z"), 0, azrw::kDroneMaxAltM, Z) && Get(TEXT("Heading"), -7, 7, H) && Get(TEXT("Pitch"), -1.6, 1.6, P)) { Drone.x = X; Drone.y = Y; Drone.z = Z; Drone.heading = H; Drone.pitch = P; }
@@ -395,6 +417,63 @@ void AAzrMobileGameMode::LoadState()
 	if (Get(TEXT("Hour"), 0, 24, V)) HourNow = V;
 	if (Get(TEXT("Flow"), 0, 1, V)) bTimeFlow = V > 0.5;
 	if (Get(TEXT("Weather"), 0, WeatherCount() - 1, V)) { WeatherIndex = int32(V); if (!bDesktopLook) From = Now = azrm::kWeathers[WeatherIndex]; }
+}
+
+void AAzrMobileGameMode::SetMenu(bool bOn)
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController(); if (!PC) return;
+	bMenu = bOn; PC->bShowMouseCursor = bOn; LookDX = LookDY = 0;
+	if (bOn)
+	{
+		FInputModeGameAndUI M; M.SetHideCursorDuringCapture(false); M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock); PC->SetInputMode(M);
+	}
+	else { PC->SetInputMode(FInputModeGameOnly()); HintUntil = FPlatformTime::Seconds() + HintSec; }
+	FSlateApplication::Get().SetAllUserFocusToGameViewport();      // 鍵盤一直歸飛行用，不會停在按鈕上
+}
+
+void AAzrMobileGameMode::ReadKeys(azrw::DroneInput& In, double Dt)
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController(); if (!PC) return;
+	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
+	auto Hit = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
+	auto Axis = [PC](const FKey& K) { return double(PC->GetInputAnalogKeyState(K)); };
+	// 按鍵和天氣系統的空拍機（AzrDronePawn）相同
+	In.kW = Down(EKeys::W); In.kS = Down(EKeys::S); In.kA = Down(EKeys::A); In.kD = Down(EKeys::D); In.kE = Down(EKeys::E); In.kQ = Down(EKeys::Q);
+	In.kLeft = Down(EKeys::Left); In.kRight = Down(EKeys::Right); In.kUp = Down(EKeys::Up); In.kDown = Down(EKeys::Down);
+	In.kShift = Down(EKeys::LeftShift) || Down(EKeys::RightShift); In.kV = Down(EKeys::V);
+	In.padLX = Axis(EKeys::Gamepad_LeftX); In.padLY = Axis(EKeys::Gamepad_LeftY); In.padRX = Axis(EKeys::Gamepad_RightX); In.padRY = Axis(EKeys::Gamepad_RightY);
+	In.padLT = Axis(EKeys::Gamepad_LeftTriggerAxis); In.padRT = Axis(EKeys::Gamepad_RightTriggerAxis);
+	In.padLB = Down(EKeys::Gamepad_LeftShoulder); In.padRB = Down(EKeys::Gamepad_RightShoulder); In.padL3 = Down(EKeys::Gamepad_LeftThumbstick); In.padSpeed = Down(EKeys::Gamepad_Special_Left);
+	if (!bMenu)
+	{
+		float X = 0, Y = 0; PC->GetInputMouseDelta(X, Y);
+		In.mouseDX += X; In.mouseDY -= Y;      // UE 的滑鼠往上為正
+	}
+	const FKey Digits[azrw::kBookmarkCount] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six};
+	for (int32 I = 0; I < azrw::kBookmarkCount; I++) if (Hit(Digits[I])) azrw::ApplyBookmark(Drone, I);
+	// 手把的十字鍵：左右＝時間、上下＝天氣，不用打開選單
+	if (const double T = double(Down(EKeys::Gamepad_DPad_Right)) - double(Down(EKeys::Gamepad_DPad_Left)); T != 0) { HourNow = FMath::Fmod(HourNow + T * Dt * PadHoursPerSec + 24.0, 24.0); HintUntil = FPlatformTime::Seconds() + HintSec; }
+	if (const int32 W = int32(Hit(EKeys::Gamepad_DPad_Down)) - int32(Hit(EKeys::Gamepad_DPad_Up)); W != 0) { SetWeather((WeatherIndex + W + WeatherCount()) % WeatherCount()); HintUntil = FPlatformTime::Seconds() + HintSec; }
+	if (Hit(EKeys::Tab) || Hit(EKeys::Gamepad_Special_Right)) SetMenu(!bMenu);
+	else if (Hit(EKeys::Escape) && !bMenu) SetMenu(true);
+	if (Hit(EKeys::F11)) ToggleFullscreen();
+}
+
+void AAzrMobileGameMode::ToggleFullscreen()
+{
+	UGameUserSettings* S = GEngine ? GEngine->GetGameUserSettings() : nullptr; if (!S) return;
+	const bool bWindow = S->GetFullscreenMode() != EWindowMode::Windowed; const FIntPoint D = S->GetDesktopResolution();
+	S->SetFullscreenMode(bWindow ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
+	S->SetScreenResolution(bWindow ? D * 2 / 3 : D);      // 視窗＝桌面的三分之二【提案】
+	S->ApplyResolutionSettings(false); S->SaveSettings();
+}
+
+void AAzrMobileGameMode::ExitGame() { SaveState(); FPlatformMisc::RequestExit(false); }
+
+FText AAzrMobileGameMode::HintText() const
+{
+	if (!bPc || bMenu || Phase != EAzrMobilePhase::Fly || FPlatformTime::Seconds() > HintUntil) return FText::GetEmpty();
+	return FText::FromString(FString::Printf(TEXT("%s　%s　　Tab（手把 Start）開選單"), UTF8_TO_TCHAR(azrm::HourText(HourNow).c_str()), *WeatherLabel(WeatherIndex)));
 }
 
 void AAzrMobileGameMode::NextSpeed() { Drone.step = (Drone.step + 1) % azrw::kSpeedStepCount; }

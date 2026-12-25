@@ -1,6 +1,7 @@
 // 手機版空拍機：遊戲模式、鏡頭、場景（天空球、島、讀取流程）。介面在 SAzrMobileHud。
 //   bDesktopLook＝true（預設，導演 2026-12-25「畫質不要簡化」）：和電腦版同一張地圖、同一個天氣導演、同樣的雲、光、海、島，走 Vulkan 桌面渲染器。
 //     分兩段：開機地圖（MobileFly，空的）下載內容包並掛載 → 開 FlyMap（同一個遊戲模式，網址帶 AzrFull）→ 編譯著色器 → 飛行。
+//   在 Windows 上（bPc）：同一套流程與選單，換成鍵盤滑鼠、手把操作；內容整包都在硬碟裡，不下載。命令列 -AzrTouch 可以在電腦上看手機的介面。
 //   bDesktopLook＝false：備用的簡化版，天空、雲、海全在 M_AzrMobileSky 裡算（ue/Shaders/AzrMobile.ush）。不會自動切過去。
 #pragma once
 #include "CoreMinimal.h"
@@ -63,6 +64,16 @@ public:
 	float PhaseProgress() const;
 	void Retry();
 
+	// ---- 電腦版：鍵盤滑鼠、手把
+	bool bPc = false;
+	/** 選單開著＝有滑鼠游標，按住拖曳轉視角；收起來＝滑鼠直接轉視角 */
+	bool bMenu = true;
+	void SetMenu(bool bOn);
+	void ToggleFullscreen();
+	void ExitGame();
+	/** 選單收起時短暫顯示的字（剛換的時間、天氣、按鍵提示）；空＝不顯示 */
+	FText HintText() const;
+
 	azrm::Stick Stick;
 	double LookDX = 0, LookDY = 0;      // 這一格手指拖了多少（介面單位）
 	bool bUp = false, bDown = false;
@@ -84,6 +95,8 @@ private:
 	/** 引擎實際開的是不是電腦版渲染器；不是就說清楚，不偷偷用比較差的畫面 */
 	bool DesktopRendererOn(FString& Why) const;
 	void UpdateDirector(bool bForce);
+	void ReadKeys(azrw::DroneInput& In, double Dt);
+	double HintUntil = 0;
 	double FloorBelow() const;
 	bool BuildScene();
 	void UpdateSky(double Dt);

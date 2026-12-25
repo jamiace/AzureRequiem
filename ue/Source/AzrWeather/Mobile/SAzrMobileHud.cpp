@@ -55,7 +55,7 @@ namespace
 
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
 		{
-			const AAzrMobileGameMode* M = Game.Get(); if (!M || M->Phase != EAzrMobilePhase::Fly) return Layer;
+			const AAzrMobileGameMode* M = Game.Get(); if (!M || M->bPc || M->Phase != EAzrMobilePhase::Fly) return Layer;
 			const FVector2D S(G.GetLocalSize());
 			// 沒按的時候在左下角畫一個淡淡的圈，讓人知道搖桿在哪
 			const FVector2D C = M->Stick.on ? FVector2D(M->Stick.cx, M->Stick.cy) : Home(S);
@@ -71,7 +71,7 @@ namespace
 		{
 			AAzrMobileGameMode* M = Game.Get(); if (!M || M->Phase != EAzrMobilePhase::Fly) return FReply::Unhandled();
 			const FVector2D P(G.AbsoluteToLocal(E.GetScreenSpacePosition())); const int32 I = int32(E.GetPointerIndex());
-			if (P.X < G.GetLocalSize().X * 0.42 && StickId == INDEX_NONE) { StickId = I; M->Stick.Down(float(P.X), float(P.Y)); }
+			if (!M->bPc && P.X < G.GetLocalSize().X * 0.42 && StickId == INDEX_NONE) { StickId = I; M->Stick.Down(float(P.X), float(P.Y)); }
 			else if (LookId == INDEX_NONE) { LookId = I; Last = P; }
 			else return FReply::Handled();
 			return FReply::Handled().CaptureMouse(SharedThis(this));
@@ -103,6 +103,9 @@ namespace
 AAzrMobileGameMode* SAzrMobileHud::Alive() const { return Game.Get(); }
 bool SAzrMobileHud::Flying() const { const AAzrMobileGameMode* G = Alive(); return G && G->Phase == EAzrMobilePhase::Fly; }
 
+bool SAzrMobileHud::Pc() const { const AAzrMobileGameMode* G = Alive(); return G && G->bPc; }
+bool SAzrMobileHud::Hidden() const { const AAzrMobileGameMode* G = Alive(); return G && G->bPc ? !G->bMenu : bHidden; }
+
 FVector2D SAzrMobileHud::Pixels() const { const FVector2D S(GetTickSpaceGeometry().GetLocalSize()); return S.X > 1 && S.Y > 1 ? S : FVector2D(1920, 1080); }
 bool SAzrMobileHud::Narrow() const { const FVector2D S = Pixels(); return azrm::UiNarrow(S.X, S.Y); }
 
@@ -133,11 +136,16 @@ void SAzrMobileHud::Construct(const FArguments& Args)
 	const TSharedRef<SWidget> Controls = MakeControls();
 	ChildSlot
 	[
-		SNew(SDPIScaler).DPIScale_Lambda([this]() { const FVector2D S = Pixels(); return float(FMath::Min(S.X, S.Y) / azrm::UiShortUnits(S.X, S.Y)); })
+		SNew(SDPIScaler).DPIScale_Lambda([this]() { const FVector2D S = Pixels(); return Pc() ? float(S.Y / 1400.0) : float(FMath::Min(S.X, S.Y) / azrm::UiShortUnits(S.X, S.Y)); })
 		[
 		SNew(SOverlay)
-		+ SOverlay::Slot() [ SNew(SAzrTouchPad).Game(Game).BottomInset_Lambda([this]() { return Bottom.IsValid() && !bHidden ? float(Bottom->GetDesiredSize().Y) : 0.f; }) ]
+		+ SOverlay::Slot() [ SNew(SAzrTouchPad).Game(Game).Visibility_Lambda([this]() { return Pc() && Hidden() ? EVisibility::HitTestInvisible : EVisibility::Visible; }).BottomInset_Lambda([this]() { return Bottom.IsValid() && !Hidden() ? float(Bottom->GetDesiredSize().Y) : 0.f; }) ]
 		+ SOverlay::Slot() [ SNew(SSafeZone).IsTitleSafe(true).Padding(FMargin(28, 22)).Visibility_Lambda([this]() { return Flying() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }) [ Controls ] ]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 40)
+		[
+			SNew(SBorder).BorderImage(&Panel).Padding(FMargin(26, 14)).Visibility_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G && !G->HintText().IsEmpty() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			[ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? G->HintText() : FText::GetEmpty(); }) ]
+		]
 		+ SOverlay::Slot() [ SNew(SBorder).BorderImage(&Cover).Padding(0).Visibility_Lambda([this]() { return Flying() ? EVisibility::Collapsed : EVisibility::Visible; }) [ MakeLoading() ] ]
 		]
 	];
@@ -145,7 +153,7 @@ void SAzrMobileHud::Construct(const FArguments& Args)
 
 TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 {
-	auto Shown = [this]() { return bHidden ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; };
+	auto Shown = [this]() { return Hidden() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; };
 	auto Hour = [this](const TCHAR* L, double H) { return Chip(L, [this, H]() { const AAzrMobileGameMode* G = Alive(); return G && FMath::Abs(G->HourNow - H) < 0.05; }, [this, H]() { if (AAzrMobileGameMode* G = Alive()) G->HourNow = H; }, 76); };
 	// 按住就一直升／降
 	auto Hold = [this](const TCHAR* L, bool AAzrMobileGameMode::* F)
@@ -175,9 +183,10 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 	};
 	const TSharedRef<SWidget> Quality = Small([this]() { const AAzrMobileGameMode* G = Alive(); return G ? FText::FromString(G->QualityLabel()) : FText::GetEmpty(); },
 		[this]() { if (AAzrMobileGameMode* G = Alive()) G->SetQuality(EAzrMobileQuality((int32(G->Quality) + 1) % int32(EAzrMobileQuality::Count))); });
-	Quality->SetVisibility(TAttribute<EVisibility>::CreateLambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::Visible; }));
+	Quality->SetVisibility(TAttribute<EVisibility>::CreateLambda([this]() { return Hidden() ? EVisibility::Collapsed : EVisibility::Visible; }));
 
-	SAssignNew(Bottom, SBorder).BorderImage(&Panel).Padding(FMargin(26, 16)).Visibility_Lambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::Visible; })
+	const EVisibility PcOnly = Pc() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+	SAssignNew(Bottom, SBorder).BorderImage(&Panel).Padding(FMargin(26, 16)).Visibility_Lambda([this]() { return Hidden() ? EVisibility::Collapsed : EVisibility::Visible; })
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
@@ -194,21 +203,28 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 		]
 		+ SVerticalBox::Slot().AutoHeight() [ Quick(true) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0) [ Weather ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(4, 14, 0, 0)
+		[
+			SNew(STextBlock).Visibility(Pc() ? EVisibility::HitTestInvisible : EVisibility::Collapsed).Font(Font(18)).ColorAndOpacity(Dim).AutoWrapText(true)
+				.Text(FText::FromString(TEXT("鍵盤：W A S D 飛、E Q 升降、V 換速度、Shift 再快 4 倍、1～6 固定位置；按住滑鼠拖曳轉視角，收起選單後滑鼠直接轉視角\n手把：左搖桿飛、右搖桿左右轉和升降、LT RT 抬頭低頭、View 換速度、十字鍵左右換時間、上下換天氣、Start 開關選單")))
+		]
 	];
 
 	// 由上到下：數字與小按鈕、中間（升降、速度靠右下）、下面的面板。中間自己伸縮，兩塊不會疊在一起
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SHorizontalBox)
+			SNew(SHorizontalBox).Visibility_Lambda([this]() { return Pc() && Hidden() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top)
 			[
-				SNew(SBorder).BorderImage(&Panel).Padding(FMargin(26, 14)).Visibility_Lambda([this]() { return bHidden ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+				SNew(SBorder).BorderImage(&Panel).Padding(FMargin(26, 14)).Visibility_Lambda([this]() { return Hidden() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 				[ SNew(STextBlock).Font(Font(24)).ColorAndOpacity(Ink).Text_Lambda([this]() { const AAzrMobileGameMode* G = Alive(); return G ? G->StatusText(Narrow()) : FText::GetEmpty(); }) ]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1) [ SNullWidget::NullWidget ]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 0, 12, 0) [ Quality ]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top) [ Small([this]() { return FText::FromString(bHidden ? TEXT("顯示") : TEXT("收起")); }, [this]() { bHidden = !bHidden; }) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top) [ Small([this]() { return FText::FromString(Pc() ? TEXT("收起選單 Tab") : bHidden ? TEXT("顯示") : TEXT("收起")); }, [this]() { AAzrMobileGameMode* G = Alive(); if (G && G->bPc) G->SetMenu(!G->bMenu); else bHidden = !bHidden; }) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(12, 0, 0, 0) [ SNew(SBox).Visibility(PcOnly) [ Small([]() { return FText::FromString(TEXT("全螢幕／視窗 F11")); }, [this]() { if (AAzrMobileGameMode* G = Alive()) G->ToggleFullscreen(); }) ] ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(12, 0, 0, 0) [ SNew(SBox).Visibility(PcOnly) [ Small([]() { return FText::FromString(TEXT("離開")); }, [this]() { if (AAzrMobileGameMode* G = Alive()) G->ExitGame(); }) ] ]
 		]
 		+ SVerticalBox::Slot().FillHeight(1).HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0, 0, 0, 18)
 		[
@@ -221,7 +237,7 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SVerticalBox)
+				SNew(SVerticalBox).Visibility(Pc() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible)      // 電腦用 E、Q
 				+ SVerticalBox::Slot().AutoHeight() [ Hold(TEXT("升"), &AAzrMobileGameMode::bUp) ]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0) [ Hold(TEXT("降"), &AAzrMobileGameMode::bDown) ]
 			]

@@ -20,6 +20,8 @@ public:
 private:
 	AAzrMobileGameMode* Alive() const;
 	bool Flying() const;
+	/** 電腦版（鍵盤滑鼠）；選單收起來了沒 */
+	bool Pc() const, Hidden() const;
 	/** 直拿或太窄：時間和快捷分兩排、左上的數字疊三行 */
 	bool Narrow() const;
 	FVector2D Pixels() const;

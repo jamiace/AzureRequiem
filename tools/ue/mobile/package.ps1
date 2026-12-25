@@ -34,7 +34,7 @@ if ($Step -in "content", "all") {
 }
 if ($Step -eq "preview") {
   # 電腦上走一遍流程（電腦版畫面＋觸控介面，不連網，讀 $Assets；內容直接用專案裡的）。視窗放第二畫面下半部：座標照當時的螢幕配置給
-  Start-Process "$Ue\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList "`"$Proj`"", "/Game/AzrMobile/Maps/MobileFly", "-game", "-windowed", "-ResX=1280", "-ResY=590", "-AzrMobileLocal=$Assets"
+  Start-Process "$Ue\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList "`"$Proj`"", "/Game/AzrMobile/Maps/MobileFly", "-game", "-AzrTouch", "-windowed", "-ResX=1280", "-ResY=590", "-AzrMobileLocal=$Assets"
 }
 if ($Step -in "apk", "all") {
   if (!(Test-Path "$Sdk\ndk") -or !(Test-Path "$Jdk\bin\java.exe")) { throw "Android 工具還沒裝好：$Sdk、$Jdk" }
