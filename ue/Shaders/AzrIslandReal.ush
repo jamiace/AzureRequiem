@@ -186,6 +186,7 @@ float AzrIsland_SteepK(float3 Wcm, float3 Cam)      //cu41
 // 兩張不相干的花紋各半混在一起會變淡：補回對比，過渡帶才不會有一圈特別糊。K＝補多少      //cu41
 float AzrIsland_Mix(float a, float b, float w, float K) { return saturate(0.5 + (lerp(a, b, w) - 0.5) * lerp(1.0, 1.0 / sqrt(w * w + (1.0 - w) * (1.0 - w)), K)); }      //cu41
 
+static const float AZR_ISL_SHORE = 1.0;      // 陡岸換成濕岩石；0＝原樣【提案】      //cu60
 // SteepK＝AzrIsland_SteepK      //cu41
 static const float AZR_ISL_GREEN = 1.0;      // 岩面的綠化：站得住土的地方長回草皮、交界碎開、草收掉螢光綠；0＝原樣【提案】      //cu43
 // 草坡斜對著鏡頭時，溝紋和色斑會被壓成順著坡的亮暗長條：越斜越收淡（1＝不收）；岩面、緩地不動【提案】      //cu59
@@ -319,13 +320,13 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	{
 		float2 qw = m + 1.6 * float2(fine0 - 0.5, grit0 - 0.5) * 2.0; float4 b1 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = AzrIsland_Tuft(qw / 4.3); b1 = float4(t.x, t.y, t.z, 0.0); }      //cu41
 		float3 vw = normalize(Wcm - Cam), q3 = float3(m.x + 3.2 * (fineS - 0.5), m.y + 3.2 * (gritS - 0.5), h + 3.2 * (0.5 - fineS)); if (s3 > 0.0) b1 = lerp(b1, AzrIsland_Tuft3(q3 / 4.3, vw), s3);      //cu41
-		 float k1 = green * near1 * saturate(0.95 * forest + 0.70 * bush + 0.50 * heath + 0.55 * smoothstep(0.52, 0.66, n27 * 0.6 + mid * 0.4)); k1 = lerp(k1, max(k1, 0.75 * green * near1), s3);
+		 float k1 = green * near1 * saturate(0.95 * forest + 0.70 * bush + 0.50 * heath + 0.55 * smoothstep(0.52, 0.66, n27 * 0.6 + mid * 0.4)); k1 = lerp(k1, max(k1, 0.75 * green * near1), s3); k1 *= 1.0 - 0.85 * red * (1.0 - 0.75 * bush);      // 紅土是禿的：草叢的圓拱染成紅色會像一片片魚鱗      //cu60
 		c *= lerp(1.0, 0.40 + 1.15 * b1.x + 0.35 * (fine - 0.5), k1); O.N = normalize(O.N + float3(b1.y, b1.z, b1.w) * smoothstep(0.0, 0.15, b1.x) * 0.75 * k1);
 		if (near2 > 0.02)
 		{
 			float4 b2 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = AzrIsland_Tuft(qw / 1.15 + 31.7); b2 = float4(t.x, t.y, t.z, 0.0); }      //cu41
 			if (s3 > 0.0) b2 = lerp(b2, AzrIsland_Tuft3(q3 / 1.15 + 31.7, vw), s3);      //cu41
-			 float k2 = green * near2 * lerp(0.55, 0.75, forest);
+			 float k2 = green * near2 * lerp(0.55, 0.75, forest) * (1.0 - 0.85 * red * (1.0 - 0.75 * bush));      //cu60
 			c *= lerp(1.0, 0.55 + 0.90 * b2.x, k2); O.N = normalize(O.N + float3(b2.y, b2.z, b2.w) * smoothstep(0.0, 0.15, b2.x) * 0.45 * k2);
 		}
 	}
@@ -342,6 +343,9 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	float top5 = lerp(0.9, 3.4, 0.65 * AzrIsland_Noise(m / 85.0 + float2(1.7, 5.2)) + 0.35 * AzrIsland_Noise(m / 21.0 + float2(4.4, 0.8))), wet = 1.0 - smoothstep(0.55 * top5, top5, h);      //cu50
 	sand *= lerp(float3(1.0, 1.0, 1.0), float3(0.36, 0.34, 0.33), wet);      //cu50
 	if (h < 0.0) sand = lerp(float3(0.42, 0.36, 0.26), float3(0.10, 0.10, 0.075), smoothstep(0.45, 0.7, mid));
+	// 陡的岸沒有沙，是浪打濕的深色岩石；平緩的沙灘不變【提案】      //cu60
+	float shoreR = AZR_ISL_SHORE * smoothstep(0.955, 0.88, N.z + 0.05 * (mid - 0.5)) * (h < 0.0 ? 0.0 : 1.0);      //cu60
+	if (shoreR > 0.0) sand = lerp(sand, lerp(float3(0.034, 0.030, 0.027), float3(0.105, 0.090, 0.075), saturate(0.5 * grit + 0.3 * mid + 0.4 * smoothstep(1.0, 7.0, h))), shoreR);      //cu60
 	c = lerp(c, sand, beach);
 	O.Base = c * lerp(0.82, 1.18, grit);
 	O.Rough = lerp(lerp(0.95, 0.78, rock), 0.35, beach * wet);
@@ -473,7 +477,7 @@ float3 AzrIsland_BackSky(float3 Wcm, float3 Cam, float K)
 //   加到自發光。Fill＝總表 SkyIslandFill（0＝原樣）；太陽 12 度以下完全是 0，日落的剪影不變；18 度到滿      //cu35
 static const float AZR_FILL_GAIN = 1.60;      // 滿開時補幾倍天光      //cu35
 static const float AZR_FILL_NEUTRAL = 0.55;      // 天光的藍中和幾成（地面、雲的反光偏暖）      //cu35
-static const float AZR_FILL_LIT = 0.25;      // 向陽面留幾成：落在別座山影子裡的坡也要看得到      //cu35
+static const float AZR_FILL_LIT = 0.70;      // 朝著太陽的坡留幾成：深溝裡朝太陽、但被對面山擋住的坡也要看得到（原本 0.25 會死黑）；曬得到太陽時只多亮幾 %【提案】      //cu35
 float3 AzrIsland_FillSH(float3 N) { float4 d = float4(N, 1.0); return max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb; }      //cu35
 // B＝底色、N＝帶細節的法線、N0＝大地形的法線、S＝SunDirection（w 仰角度數）      //cu35
 float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float Fill)      //cu35
