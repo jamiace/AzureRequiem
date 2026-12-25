@@ -14,6 +14,7 @@ N0, B, OFF, Z0 = 606, 16625.0, 0, -100.0            # El Hierro（AzrIslandData.
 CX, CY = 4000.0, -6000.0                             # 島中心：UE X（北）、Y（東），公尺
 K = 4                                                # 底網格：每格切幾份（13.7 m）
 TILES = 8
+SKIRT = 40.0                                         # 裙邊深度（m）：25 km 外一個像素約 20 m，要比它深【提案】
 t0 = time.time()
 def log(*a): print("%6.1fs" % (time.time() - t0), *a, flush=True)
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -170,8 +171,12 @@ for old in os.listdir(OUT):
     if old.startswith("tile_") and old.endswith(".bin"): os.remove(OUT + "/" + old)
 cen = P[tri].mean(1); ti = np.clip(((cen[:, 0] - X[0]) / (2 * B) * TILES).astype(int), 0, TILES - 1) * TILES + np.clip(((cen[:, 1] - Y[0]) / (2 * B) * TILES).astype(int), 0, TILES - 1); cnt = 0
 for k in np.unique(ti):
-    T3 = tri[ti == k]; u, r = np.unique(T3, return_inverse=True); v = O[u] - [CX, CY, 0]
-    with open(OUT + "/tile_%02d.bin" % k, "wb") as fo: fo.write(np.array([len(u), len(T3)], "<i4").tobytes()); fo.write((v * 100).astype("<f4").tobytes()); fo.write(Nn[u].astype("<f4").tobytes()); fo.write(r.reshape(-1, 3).astype("<i4").tobytes())
+    T3 = tri[ti == k]; u, r = np.unique(T3, return_inverse=True); v = O[u] - [CX, CY, 0]; nu = Nn[u]; r = r.reshape(-1, 3)
+    # 裙邊：每塊的邊往地下折一圈（正反兩面）。Nanite 把各塊分開簡化，遠看接縫會裂開不到一個像素，日落背光時漏出後面的天空變成小亮點
+    e = np.concatenate([r[:, [0, 1]], r[:, [1, 2]], r[:, [2, 0]]]); _, i, c = np.unique(np.sort(e, 1) @ [len(u), 1], return_index=True, return_counts=True); e = e[i[c == 1]]; bu, be = np.unique(e, return_inverse=True); be = be.reshape(-1, 2) + len(u)
+    dn = -nu[bu] - [0, 0, 1]; dn /= np.linalg.norm(dn, axis=1)[:, None] + 1e-9; v = np.concatenate([v, v[bu] + SKIRT * dn]); nu = np.concatenate([nu, nu[bu]])
+    q = np.concatenate([np.stack([e[:, 1], e[:, 0], be[:, 0]], 1), np.stack([e[:, 1], be[:, 0], be[:, 1]], 1)]); r = np.concatenate([r, q, q[:, ::-1]])
+    with open(OUT + "/tile_%02d.bin" % k, "wb") as fo: fo.write(np.array([len(v), len(r)], "<i4").tobytes()); fo.write((v * 100).astype("<f4").tobytes()); fo.write(nu.astype("<f4").tobytes()); fo.write(r.astype("<i4").tobytes())
     cnt += 1
 with open(OUT + "/height.bin", "wb") as fo: fo.write(np.array([n], "<i4").tobytes()); fo.write(np.array([X[0], Y[0], dx], "<f4").tobytes()); fo.write(H.astype("<f4").tobytes())
 log("輸出 %d 塊、%d 頂點、%d 三角形" % (cnt, len(P), len(tri)))

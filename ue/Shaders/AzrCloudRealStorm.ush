@@ -24,7 +24,7 @@ struct AzrRealArt
 	Texture3D LesTex; SamplerState LesS;
 	float Sky, SkyThick, SkyMid, SkyCir;              // 整片天空的布局圖（tools/ue/make_sky_layout.py，一張 102.4 km）：開關、低雲厚度、中層薄幕、卷雲
 	Texture2D PlaceTex;
-	Texture3D StormTex; float Storm;                  // 積雨雲（AzrStorm.ush）；Storm＝0 沒有
+	Texture3D StormTex; float Storm, StormGroup;      // 積雨雲（AzrStorm.ush）；Storm＝0 沒有；StormGroup＝1 塔群
 	Texture2D LowTex, HighTex; SamplerState LowS, HighS;
 	Texture2D SoftM4, SoftM5, SoftL; SamplerState SoftS;      // 先算好的平順內插（tools/ue/make_soft_maps.py）
 	float Ceil;                                       // 有破洞的薄雲頂疊在立體雲形上（0＝沒有；光從洞裡照下來才有一束一束的光柱）
@@ -132,6 +132,8 @@ float3 AzrReal_Band(AzrRealArt A, Texture2D Map, SamplerState S, float2 p, float
 // 立體積雲：一塊塊雲堤（幾朵互相疊在一起連成一大片），擺位在表裡，AzrPlace 是地圖：每 2 km 一格記著這裡可能碰到哪幾朵（最多 4 朵）。
 //   每個取樣點只查那幾朵，朵數再多也不會變慢（2026-12-24：60 朵一朵朵比，28 變 93 毫秒）【試驗】
 #define AZR_BAKE_HD 1
+static const float3 AZR_GROUP_FRONT = float3(9500.0, 15900.0, 9000.0);      // 塔群右下、疊在塔前面的亮白小雲（r33 兩個機位交會算出的位置）【提案】
+static const float3 AZR_GROUP_CLEAR = float3(20000.0, -3500.0, 21000.0);      // 塔群專用的空曠區：東、北、半徑（m），蓋住 group_shots.json 兩個機位【提案】
 #define AZR_BAKE_V 1
 static const float4 AZR_BAKE_E[AZR_BAKE_V] = {float4(-8774.0, -1500.0, 5200.0, 900000.0)}, AZR_BAKE_NO[AZR_BAKE_V] = {float4(5346.0, 3500.0, -2200.0, 900000.0)};
 static const float4 AZR_BAKE_Z[AZR_BAKE_V] = {float4(900.0, 0.0, 0.0, 0.0)}, AZR_BAKE_W[AZR_BAKE_V] = {float4(36.0, 22.0, 24.0, 0.001)};
@@ -148,7 +150,9 @@ float AzrReal_Bake(AzrRealArt A, float2 p, float z, float mip, out float4 T, out
 	{
 		int c = (int)round(id[k]) - 1; if (c < 0) break;
 		int3 tc = int3((c % 64) * 2, 128 + c / 64, 0); float4 t0 = A.PlaceTex.Load(tc), t1 = A.PlaceTex.Load(tc + int3(1, 0, 0)); float kq = round(t1.w * 64.0);
-		float4 a = float4((round(t0.x * 256.0) + t0.y) * 2000.0 - 131072.0, (round(t0.z * 256.0) + t0.w) * 2000.0 - 131072.0, t1.x * 2048.0, t1.y * 64.0); float3 b = float3(t1.z * 8.0, floor(kq / 8.0), 1.0 + 0.5 * fmod(kq, 8.0)); if (c > 2 && frac(b.x * 3.77) < 0.22) continue; if (c > 2) b.z = 0.5 + 0.5 * b.z; float w = a.w; float2 d = p - a.xy; float dz = (z - a.z) * b.z;
+		float4 a = float4((round(t0.x * 256.0) + t0.y) * 2000.0 - 131072.0, (round(t0.z * 256.0) + t0.w) * 2000.0 - 131072.0, t1.x * 2048.0, t1.y * 64.0); float3 b = float3(t1.z * 8.0, floor(kq / 8.0), 1.0 + 0.5 * fmod(kq, 8.0)); if (c > 2 && frac(b.x * 3.77) < 0.22) continue;
+		if (A.StormGroup > 0.5 && (c == 1 || c == 2 || length(a.xy - AZR_GROUP_CLEAR.xy) < AZR_GROUP_CLEAR.z || length(a.xy - AZR_GROUP_FRONT.xy) < AZR_GROUP_FRONT.z)) continue;      // 塔群：鏡頭頭頂和塔前面不放小積雲，整朵拿掉、不切一半（r31 塔群實拍：頭頂兩大團、左邊一塊，孤立又突兀）【提案】
+		if (c > 2) b.z = 0.5 + 0.5 * b.z; float w = a.w; float2 d = p - a.xy; float dz = (z - a.z) * b.z;
 		float q = max(length(d) - 126.0 * w, max(-dz, dz - 94.0 * w));
 		if (q > 0.0) { best = max(best, -q - 40.0); continue; }
 		float zz = dz / w, sn, cs; sincos(b.x, sn, cs); float2 g = AzrM2(cs, sn, -sn, cs, d) / w;
@@ -257,13 +261,15 @@ float3 AzrReal_Edge(AzrCloudParams P, AzrRealArt A, Texture2D Map, SamplerState 
 		if (R.x > 0.0) return R;
 		if (m.z < 1700.0) { float rn = min(AzrStorm_Rain(AzrStorm_Local(m)), 40.0); if (rn > R.x) R = float3(rn, 0.5, 8.0); }      // 雨幕（CD.z＝8）。封頂 40 m：別的雲拿這個值估遮光，雨不可以當成厚雲【提案】
 		float hk = smoothstep(5000.0, 8000.0, camM.z), far = length(m.xy - camM.xy), towerK = -1.0;
+		float hiAlto = smoothstep(15000.0 * AZR_FT, 18000.0 * AZR_FT, camM.z);      // 中層薄雲：鏡頭 15,000 呎以上才慢慢抬到 26,000 呎（18,000 呎抬完），不會貼著鏡頭高度疊成細白線；15,000 呎以下完全照原值（r31 同機位比過，26,000 較好）【提案】
 		for (int i = 0; i < 2; i++)
 		{
-			float z0 = (i == 0 ? P.AltoBaseFt : P.CirrusBaseFt) * AZR_FT, zs = z0 + 350.0, dz = m.z - camM.z;
+			float z0 = (i == 0 ? lerp(P.AltoBaseFt, max(P.AltoBaseFt, 26000.0), hiAlto) : P.CirrusBaseFt) * AZR_FT, zs = z0 + 350.0, dz = m.z - camM.z;
 			if (R.x > 0.0 || m.z < z0 + 0.0 || m.z > z0 + 700.0) continue;      // 薄片只剩三分之一厚、濃三倍：看起來一樣，步長變細後不用多算三倍【提案】
 			// 先算不用查圖的部分：一定畫不出東西的地方（鏡頭很高、太遠）直接當空的跳過。以前整層都回報「附近有雲」，高空一條視線白走幾十到幾百步、每步都把整套材質算一遍【提案】
 			float wk = (1.0 - hk * smoothstep(25000.0, 60000.0, far)) * (i == 0 ? 1.0 - hk : 1.0);      // 從上往下看，薄雲會抹成海上的長條、在地平線疊成一道白 → 高空收掉
 			wk *= lerp(1.0, 1.0 - smoothstep(22000.0, 60000.0, far), smoothstep(3200.0, 1600.0, abs(zs - camM.z)));      // 鏡頭和薄雲差不多高：遠處的薄雲疊成一條又直又細的白線橫過海平線 → 越遠越淡，融進空氣裡【提案】
+			if (i == 0) { float up = max(abs(zs - camM.z), 350.0); wk *= lerp(1.0, 1.0 - smoothstep(5.0 * up, 12.0 * up, far), smoothstep(2000.0, 1000.0, up)); }      // 中層薄雲：鏡頭離它不到 2,000 m（約 21,000 呎以上）時照仰角收，11 度開始淡、5 度以下不畫，飛到薄雲高度也不會有細白線（4cde836 改寫；20,000 呎那張不受影響）【提案】
 			if (wk < 0.002) continue;
 			if (towerK < 0.0)
 			{
