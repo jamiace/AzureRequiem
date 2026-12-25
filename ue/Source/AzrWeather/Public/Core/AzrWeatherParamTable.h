@@ -28,6 +28,7 @@
   X(SunIntensity,    Light, Float, FP, 0, 200000, 120000, 100, "太陽照度（大氣頂）", "lux", "網頁不是物理單位（曝光 10 的相對值）；【提案】UE 物理單位") \
   X(SunWeatherScale, Light, Float, FW, 0, 2, 1, 0.01,       "太陽強度倍率（天氣）", "倍", "晴天樣貌 sunK（預設 1）") \
   X(SunDiskAngle,    Light, Float, 0,  0, 5, 1.6071, 0.01,  "太陽視直徑", "°", "網頁 aerial.sunAngularRadius＝0.004675×3（半徑，弧度）→ 直徑 1.6071°（40.7 版放大三倍；亮度兩邊都是總照度不變）。UE 這個值同時決定陰影的柔邊寬度") \
+  X(SunDiskBrightness, Light, Float, FP, 0, 1, 1, 0.005, "太陽圓盤亮度倍率", "倍", "【提案】1＝原樣；只改看得到的圓盤，不改照明。圓盤比天空亮一千倍以上，雲透 1% 也還是全白；調低後薄雲處才會變暗、變柔") \
   X(SunWebColor,     Light, Bool,  0,  0, 1, 1, 1,          "日光顏色用網頁的大氣頂光譜", "開關", "開＝顏色 (1, 0.8939, 0.8777)（three-atmosphere solar_irradiance×SUN_SPECTRAL_RADIANCE_TO_LUMINANCE）、不用色溫；強度÷0.9153（亮度不變）。關＝用下面的日光色溫") \
   X(SunCloudShadowStrength, Light, Float, FW, 0, 1, 0.78, 0.01, "地面／海面雲影濃度", "0～1", "CS_K（WorldView.ts：晴 0.78、多雲 0.4、雨 0.2；沒列的天氣 0.6）× 太陽高度 smoothstep(0.07, 0.3, sin 仰角)（linear.ts cloudShadow）→ UE CloudShadowOnSurfaceStrength") \
   X(SunCloudShadowOnAtmosphere, Light, Float, FW, 0, 1, 0, 0.01, "雲影投在大氣（光束）", "0～1", "網頁 lightShafts 關（applyQuality）→ 0；UE 預設 1") \
@@ -258,7 +259,10 @@
   X(CloudRealKitLid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "兩層雲中間：下層雲頂被上層擋光轉灰", "0～1", "【提案】0＝原樣；照片 95 用 1") \
   X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
   X(CloudRealKitFar, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "遠處的雲一路壓到海平線：越遠越密、越平順、越淡", "0～1", "【提案】0＝原樣；要和 KitRound 1、CloudTracingMaxKm 190 一起用") \
+  X(CloudRealKitFarMid, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "約 9 km 以外空著的地方補扁雲，近處不動", "0～2", "【提案】1～2＝往近處拉到約 5 km；0＝原樣；要和 KitFar 一起開；白天 05 用 1") \
+  X(CloudRealKitUpDet, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "抬頭看的近雲補細節", "0～1", "【提案】0＝原樣；約 16 km 內的連片雲邊收緊、大小團有明暗，不像失焦") \
   X(CloudRealKitULow, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處的明暗：小雲塊頂上白、淺溝藍灰", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
+  X(CloudRealKitUNear, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海的雲堆近看：側面鼓進鼓出、暗面透光", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用") \
   X(CloudRealKitUVeil, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海低處變薄：半透明藍灰、透出海，雲頂才白", "0～1", "【提案】0＝原樣；UTuft 1 的雲海才有作用，和 ULow 可同時開") \
   X(CloudRealKitUTuft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、小積雲改看第二張分布圖：大小懸殊的雲堆", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
