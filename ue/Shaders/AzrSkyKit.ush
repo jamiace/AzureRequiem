@@ -736,7 +736,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	float hiv = 0.0, hiL = 0.0; bool hiR = false; float hiF = 0.0; float hiMw = 0.0;      //hi
 	float v7c = 1.0, v7s = 1.0;      //v7
 	int id = int(floor(CD.z)); float hk = id == 1 ? AzrKit_Hi1(K, CamCm.z * 0.01) : 0.0, h = frac(CD.z) / 0.49, T = CD.y * 1000.0, e = CD.x * 1000.0, s = e, gap = 0.5, cav = 0.0, crisp = 0.0;
-	float nearK = bShadow || id == 3 ? 0.0 : (1.0 - smoothstep(2000.0, 7000.0, distM)) * max(1.0 - smoothstep(0.0, 0.2, RelCm.z * 0.01 / max(distM, 1.0)), 1.0 - smoothstep(250.0, 800.0, distM)), nearSun = 0.0, nearSky = 0.0, fineSky = 0.0, bellyK = 1.0, tn = 0.0, tnW = 0.0, smOcc = 0.0, tuAo = -1.0, tuLit = 1.0;
+	float nearK = bShadow || id == 3 ? 0.0 : (1.0 - smoothstep(2000.0, 7000.0, distM)) * max(1.0 - smoothstep(0.0, 0.2, RelCm.z * 0.01 / max(distM, 1.0)), 1.0 - smoothstep(250.0, 800.0, distM)), nearSun = 0.0, nearSky = 0.0, fineSky = 0.0, bellyK = 1.0, tn = 0.0, tnW = 0.0, smOcc = 0.0, tuAo = -1.0, tuLit = 1.0, ncK = 0.0, ncC = 0.0;
 	float midK = (id == 1 ? min(K.UpDet, 1.0) : 0.0) * (bShadow || id == 3 ? 0.0 : (1.0 - smoothstep(4000.0, 16000.0, distM)) * smoothstep(0.02, 0.15, RelCm.z * 0.01 / max(distM, 1.0)) * (1.0 - nearK));      // 抬頭看的雲：補大一點、軟的瘤（約 175、87 m），不然邊緣一片糊、順著走向拉絲【提案】
 	// 近處細節：7 km 內慢慢加進來；從下面抬頭看的雲腹不加（會變成一粒粒），真的貼到 800 m 內才加【提案】
 	float hiNear = 0.0, hzS = 0.0; //hz
@@ -866,9 +866,22 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 					float k2 = 1.0 - smoothstep(1800.0, 6000.0, distM); float3 wt = float3(120.0, 52.0 * k2, 22.0 * k2 * k2);
 					if (sm) wt = float3(165.0, 70.0 * k2, 30.0 * k2 * k2); else if (rel) wt = float3(170.0, 95.0, 40.0 * k2); else wt *= 1.0 + 0.7 * (1.0 - smoothstep(900.0, 2800.0, distM));      // 貼近時小團咬深一點，不要像圓石頭【提案】
 					float3 qk = float3(AzrM2(0.8, 0.6, -0.6, 0.8, m.xy - wind), m.z * 1.05 - P.EvolutionM) + 60.0 * (n.agb - 0.5); float kk = sm ? 760.0 : 520.0, lk = max(0.0, log2(distM / 2500.0 + 1e-3)), c = dot(Shape.SampleLevel(SS, qk / kk, lk).gba, wt);
-					float g0 = tn * cr * (sm ? 1.0 : lerp(0.35, 1.0, smoothstep(0.30, 0.65, n.r))) * (sm ? smoothstep(0.15, 0.7, slope) : lerp(lerp(0.35, 0.85, K.UNear), 1.0, smoothstep(0.15, 0.7, slope))); s -= g0 * (c - (sm ? 55.0 : 45.0)); nearSky += (sm ? 1.1 : cu ? 0.35 + 0.55 * K.UNear * smoothstep(0.46, 0.72, n.r) * (1.0 - smoothstep(4000.0, 11000.0, distM)) : 0.75) * g0 * (0.45 - c / dot(wt, float3(1.0, 1.0, 1.0)));
+					float g0 = tn * cr * (cu && !sm ? 1.0 - 0.6 * K.UNear : 1.0) * (sm ? 1.0 : lerp(0.35, 1.0, smoothstep(0.30, 0.65, n.r))) * (sm ? smoothstep(0.15, 0.7, slope) : lerp(lerp(0.35, 0.85, K.UNear), 1.0, smoothstep(0.15, 0.7, slope))); s -= g0 * (c - (sm ? 55.0 : 45.0)); nearSky += (sm ? 1.1 : cu ? 0.35 + 0.55 * K.UNear * smoothstep(0.46, 0.72, n.r) * (1.0 - smoothstep(4000.0, 11000.0, distM)) : 0.75) * g0 * (0.45 - c / dot(wt, float3(1.0, 1.0, 1.0)));
 					if ((sm || rel) && s > 0.0) nearSun += 1.6 * g0 * (dot(Shape.SampleLevel(SS, (qk + float3(AzrM2(0.8, 0.6, -0.6, 0.8, SunDir.yx), SunDir.z) * 40.0) / kk, lk).gba, wt) - c) / dot(wt, float3(1.0, 1.0, 1.0));      // 向陽的小團亮、背陽的暗 nearSky += g0 * (0.5 - c / dot(wt, float3(1.0, 1.0, 1.0))) * 0.12;
 				}
+			}
+			if (K.UNear > 0.0 && cu && !sm && !bShadow && distM < 26000.0 && s < 300.0)
+			{
+				// 近處的雲堆：再咬兩級花椰菜（格子約 170、80 m，更近再加 45、20 m），一區脆一區糊；糊的地方邊緣慢慢變薄成絮。格子雜訊的牆很細，咬下去就是一顆顆鼓起、縫很窄【提案】
+				ncK = K.UNear * cr * cr * (1.0 - smoothstep(10000.0, 26000.0, distM)); float k3 = 1.0 - smoothstep(2500.0, 7000.0, distM);
+				float3 qn = float3(AzrM2(0.6, -0.8, 0.8, 0.6, m.xy - wind), m.z * 1.1 - P.EvolutionM); float4 c0 = Detail.SampleLevel(DS, qn / 620.0, max(0.0, log2(distM / 9000.0 + 1e-3)));
+				qn += 46.0 * (c0.agr - 0.5); float4 c1 = Shape.SampleLevel(SS, qn / 1000.0, max(0.0, log2(distM / 7000.0 + 1e-3)));
+				float pz = smoothstep(0.36, 0.62, n.r), c = 150.0 * (c1.b - 0.42) + 72.0 * (c1.a - 0.42); ncC = 0.62 * c1.b + 0.38 * c1.a;
+				if (k3 > 0.0) { float2 c2 = Shape.SampleLevel(SS, qn / 270.0 + 0.37, max(0.0, log2(distM / 2000.0 + 1e-3))).ba; c += k3 * (40.0 * (c2.x - 0.42) + 18.0 * (c2.y - 0.42)); ncC = lerp(ncC, 0.5 * ncC + 0.32 * c2.x + 0.18 * c2.y, k3); }
+				c = max(c, -6.0) * lerp(1.0, 0.45, smoothstep(0.9, 2.6, slope));      // 只往內咬、幾乎不往外加，陡坡咬淺一點；不然稜線上會冒出脫離的小碎片
+				s -= ncK * (c * lerp(0.55, 1.15, pz) + (1.0 - pz) * 60.0 * saturate(1.4 * c0.a - 0.35)); tnW = ncK * lerp(95.0, 24.0, pz);
+				float2 cs = Shape.SampleLevel(SS, (qn + 34.0 * float3(AzrM2(0.6, -0.8, 0.8, 0.6, SunDir.yx), SunDir.z)) / 1000.0, max(0.0, log2(distM / 7000.0 + 1e-3))).ba;      // 小團朝太陽那側亮、背太陽那側暗
+				ncC = ((ncC - 0.50) + 1.1 * (0.6 * (c1.b - cs.x) + 0.4 * (c1.a - cs.y))) * lerp(0.6, 1.25, pz);
 			}
 			if (rel && !bShadow) tuLit *= lerp(0.8, 1.0, cr);      // 受光面拉亮，和溝裡、低處分開【提案】
 		}
@@ -1089,6 +1102,11 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		amb = amb * bmul + lum * K.Lit * (id == 1 && K.BCov > 0.0 && K.BBaseM < K.ABaseM ? 0.0 : 1.0 - spl.x) * bl3;      // 中層雲比連片雲低（日落 09）：前面那層空氣已經加過光，後面的雲不再加一次
 	}
 	if (K.Gray > 0.0) amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)) * float3(1.04, 0.99, 0.98), K.Gray * (1.0 - low));      // 雲海的谷底照到的多半是旁邊白雲反射的光，不是藍天
+	if (ncK > 0.0)
+	{
+		// 近處雲堆的暗面：柔和的藍灰，不是灰褐也不到黑；細縫再深一點點，小團的頂亮一點【提案】
+		float dk = ncK * (1.0 - low) * smoothstep(0.15, 0.75, max(tuAo, 1.0 - tuLit)); amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)) * float3(0.86, 1.0, 1.24) * 1.12, dk); amb *= exp(-1.3 * ncK * (1.0 - 0.5 * low) * clamp(ncC, -0.22, 0.34));
+	}
 	float lidK = 0.0;      // 上面有雲蓋著：頭頂不是藍天，是灰白的雲底；陽光也被擋掉一部分
 	if (id == 1 && K.Lid > 0.0 && K.BCov > 0.0 && K.BBaseM > K.ABaseM)
 	{
@@ -1120,6 +1138,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 	if (smOcc > 0.0) { O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), float3(0.20, 0.23, 0.29), smOcc); O.Emissive *= lerp(1.12, 0.85, smOcc); }
 	if (hk > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), 0.76 * lerp(1.04 + 0.0 * K.Relief, 0.72, cav) * lerp(float3(1.0, 1.0, 1.0), float3(0.94, 0.98, 1.05), cav), hk);
 	O.AlbedoRGB *= exp(clamp(3.5 * nearSun + 1.6 * nearSky, -0.8, 0.12));
+	if (ncK > 0.0) O.AlbedoRGB *= lerp(float3(1.0, 1.0, 1.0), exp(-ncK * clamp(ncC, -0.25, 0.35) * float3(5.0, 4.5, 3.7)), 1.0 - 0.5 * low);
 	if (hiv > 0.0)      //hi
 	{      //hi
 		float xv = exp(clamp(hiL, -0.95, 0.18)), ex = exp2(0.6 * smoothstep(8000.0, 28000.0, CamCm.z * 0.0328084));      //hi
