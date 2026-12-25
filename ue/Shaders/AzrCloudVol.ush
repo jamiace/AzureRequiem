@@ -3,7 +3,7 @@
 //   規則：1. 形狀只看世界座標。鏡頭遠近只決定讀多糊的縮小層（和一般貼圖一樣），不看鏡頭高度、不換另一套雲。
 //         2. 沒有自發光。陽光、雲和雲互相遮光都由引擎沿太陽方向算；這裡只另外給「看得到多少天、多少海」。
 //   VolS：R8 線性，2048×2048×64。離雲面多遠（m，正＝裡面）＝值 × 640 − 384。水平一圈 87.1 km、會重複；高度 700～2,748 m。
-//   VolV：RG8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海（0～1）。
+//   VolV：RG8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海、B＝多濃（0＝薄紗、1＝最濃；沒有 D.u8 時全部 1）。
 // 離線飛行工具（tools/ue/cloud_vol/fly.cpp）直接編譯這個檔，所以向量一律用 F2、F3 寫。數值全部【提案】。
 // =====================================================================================================
 #pragma once
@@ -12,6 +12,7 @@
 #define F3 float3
 #define AZRV_S(uvw, l) VolS.SampleLevel(Smp, uvw, l).r
 #define AZRV_V(uvw, l) VolV.SampleLevel(Smp, uvw, l).rg
+#define AZRV_D(uvw, l) VolV.SampleLevel(Smp, uvw, l).b
 #define AZRV_N(uvw, l) Shape.SampleLevel(Smp, uvw, l)
 #define AZRV_ARGS Texture3D VolS, Texture3D VolV, Texture3D Shape, SamplerState Smp
 #define AZRV_PASS VolS, VolV, Shape, Smp
@@ -49,7 +50,9 @@ float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS)
 }
 // 消光（1/m）。雲邊寬度至少一個像素，遠處小雲變淡而不是整顆不見
 // 濃度由雲底往上變濃（上升的空氣一路凝出水），所以雲底軟、雲頂利
-float AzrVol_Ext(float s, float pix, float z) { float w = 9.0 + pix; return AZRV_EXT * lerp(0.25, 1.0, smoothstep(900.0, 1700.0, z)) * smoothstep(-0.35 * w, w, s); }
+float AzrVol_Ext(float s, float pix, float z, float den) { float w = 9.0 + pix; return AZRV_EXT * den * lerp(0.25, 1.0, smoothstep(900.0, 1700.0, z)) * smoothstep(-0.35 * w, w, s); }
+// 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
+float AzrVol_Den(float3 m, float pix, AZRV_ARGS) { return lerp(0.05, 1.0, AZRV_D(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0))); }
 // 看得到多少天、多少海。大範圍的遮蔽事先算好；比它細的凹縫看糊掉的雲面：糊掉後這一點埋在裡面多深，就少看到多少天
 float2 AzrVol_Vis(float3 m, AZRV_ARGS)
 {
@@ -70,7 +73,7 @@ float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_P
 // x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
 float2 AzrVol_Media(AzrVolPt P, AZRV_ARGS)
 {
-	float s = AzrVol_Fine(P.m, AzrVol_Dist(P.m, P.pix, AZRV_PASS), P.pix, AZRV_PASS), e = AzrVol_Ext(s, P.pix, P.m.z); if (e <= 1e-6) return float2(0.0, 1.0);
+	float s = AzrVol_Fine(P.m, AzrVol_Dist(P.m, P.pix, AZRV_PASS), P.pix, AZRV_PASS), e = AzrVol_Ext(s, P.pix, P.m.z, AzrVol_Den(P.m, P.pix, AZRV_PASS)); if (e <= 1e-6) return float2(0.0, 1.0);
 	float2 v = AzrVol_Vis(P.m, AZRV_PASS); return float2(e, saturate(v.x + 0.45 * v.y));      // 海面和下方空氣反上來的光約是天空的 .45（和 fly.cpp 的 K.sea／K.up 同一比例）。只接天空時，雲腹在 Unreal 會變全黑
 }
 #endif
