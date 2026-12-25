@@ -7,6 +7,7 @@
 #include "AzrWeatherDirector.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -139,6 +140,7 @@ void AAzrMobileGameMode::StartPlay()
 		// 引擎的 Android 設定檔會把各項品質降到「高」以下；這裡調回和電腦版一樣的「最高」（3）
 		for (const TCHAR* G : {TEXT("sg.ViewDistanceQuality"), TEXT("sg.AntiAliasingQuality"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality"), TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"), TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality")}) SetCVar(G, 3.f);
 	}
+	GAreScreenMessagesEnabled = false;      // 開發版會把引擎的除錯字疊在畫面上，和介面重疊；記錄檔照樣有
 	SAssignNew(Hud, SAzrMobileHud).Game(this);
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
 	LoadState();
