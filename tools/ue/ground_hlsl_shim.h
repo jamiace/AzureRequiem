@@ -27,6 +27,7 @@ struct float4 {
   float4() : x(0), y(0), z(0), w(0) {}
   float4(float a, float b, float c, float d) : x(a), y(b), z(c), w(d) {}
   float4(const float3& a, float d) : x(a.x), y(a.y), z(a.z), w(d) {}
+  float2 gb() const { return float2(y, z); }
   float2 xy() const { return float2(x, y); }
   float3 xyz() const { return float3(x, y, z); }
 };

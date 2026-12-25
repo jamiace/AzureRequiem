@@ -9,16 +9,22 @@
 // =====================================================================================================
 #pragma once
 
-static const float3 AZR_HZ_R = float3(45000.0, 80000.0, 140000.0), AZR_HZ_V0 = float3(0.0, 264.0, 400.0), AZR_HZ_NV = float3(256.0, 128.0, 96.0);      // 半徑、圖裡的起始列、列數：和 far_row.py 的 RING 同一套
+static const float3 AZR_HZ_R = float3(62000.0, 95000.0, 140000.0), AZR_HZ_V0 = float3(0.0, 264.0, 400.0), AZR_HZ_NV = float3(256.0, 128.0, 96.0);      // 半徑、圖裡的起始列、列數：和 far_row.py 的 RING 同一套
+static const float AZR_HZ_2RE = 12720000.0;      // 地球直徑（m），和 AzrSkyKit.ush 的 KitRound 同一個數
 static const float AZR_HZ_BASE = 1000.0, AZR_HZ_LOW = 600.0, AZR_HZ_FOLLOW = 0.75;      // 雲底高、圖最下面一列在雲底下幾公尺、圓柱中心跟著鏡頭走幾成（飛過去時雲會慢慢移動，但永遠到不了）
 
 /** 一圈：回傳預乘的顏色與不透明度。sun2＝太陽水平方位（東、北）、glow＝太陽那邊低空的天空亮度、up＝頭頂偏低處的天空亮度、sky＝這條視線原本的天空亮度 */
 float4 AzrHorizon_Ring(Texture2D Tex, SamplerState S, int k, float3 d, float3 camM, float3 sun, float3 glow, float3 up, float3 sky, float haze, float lod)
 {
-	float R = AZR_HZ_R[k], tx = 6.2831853 * R / 8192.0; float2 h = d.xy / max(length(d.xy), 1e-4), c = camM.xy * (1.0 - AZR_HZ_FOLLOW);
-	float b = dot(c, h), dist = -b + sqrt(max(b * b - dot(c, c) + R * R, 0.0)); float2 p = c + h * dist; float z = camM.z + d.z / max(length(d.xy), 1e-4) * dist;
-	float v = (AZR_HZ_BASE - AZR_HZ_LOW + AZR_HZ_NV[k] * tx - z) / tx; if (v < 0.5 || v > AZR_HZ_NV[k] - 0.5) return float4(0.0, 0.0, 0.0, 0.0);
-	float4 t = Tex.SampleLevel(S, float2(atan2(p.x, p.y) / 6.2831853, (AZR_HZ_V0[k] + v) / 512.0), min(lod, 2.0));
+	// 最遠那圈放在「雲底剛好碰到海平線」的距離：鏡頭越高、看得越遠，圈就越大（400 ft 約 150 km、15,000 ft 約 350 km），海平線和雲之間才不會空一條（導演 2026-12-25）【提案】
+	float far = k == 3 ? 1.13 : 1.0; int row = min(k, 2);      // 第四圈＝第三圈的圖轉半圈再往外一點，把第三圈的缺口補滿
+	float R = k >= 2 ? far * max(AZR_HZ_R.z, 0.97 * sqrt(AZR_HZ_2RE) * (sqrt(max(camM.z, 0.0)) + sqrt(AZR_HZ_BASE))) : AZR_HZ_R[row], tx = 6.2831853 * R / 8192.0 * (k < 2 ? 0.62 : 0.85);      // 直的方向壓扁一點：遠雲是一條低低的帶子，不跟主塔搶高
+	 float2 h = d.xy / max(length(d.xy), 1e-4), c = camM.xy * (1.0 - AZR_HZ_FOLLOW);
+	float b = dot(c, h), dist = -b + sqrt(max(b * b - dot(c, c) + R * R, 0.0)); float2 p = c + h * dist; float z = camM.z + d.z / max(length(d.xy), 1e-4) * dist + dist * dist / AZR_HZ_2RE;      // 最後一項＝地球彎下去：海面是彎的，雲不跟著彎就會浮在海平線上面
+	if (k >= 2) z += 0.0028 * R;      // 最遠兩圈往下沉 0.16 度：雲底藏到海面邊緣後面
+	float v = (AZR_HZ_BASE - AZR_HZ_LOW + AZR_HZ_NV[row] * tx - z) / tx; if (k >= 2 && z > -6000.0) v = min(v, AZR_HZ_NV[row] - 9.0);      // 最遠兩圈：雲底以下照樣是雲，一路蓋到海面邊緣，不露出一絲亮線
+	if (v < 0.5 || v > AZR_HZ_NV[row] - 0.5) return float4(0.0, 0.0, 0.0, 0.0);
+	float4 t = Tex.SampleLevel(S, float2(atan2(p.x, p.y) / 6.2831853 + (k == 3 ? 0.437 : 0.0), (AZR_HZ_V0[row] + v) / 512.0), min(lod, 2.0));
 	if (t.a < 0.004) return float4(0.0, 0.0, 0.0, 0.0);
 	float tr = 1.0 - t.a; tr *= tr; tr *= tr;      // 透過率
 	float2 s2 = normalize(sun.xy + 1e-5); float f = dot(h, s2), side = h.y * s2.x - h.x * s2.y;      // f＝1 正對太陽、side＞0 太陽在右邊
@@ -30,7 +36,7 @@ float4 AzrHorizon_Ring(Texture2D Tex, SamplerState S, int k, float3 d, float3 ca
 	float3 body = lerp(up, dot(up, float3(0.2126, 0.7152, 0.0722)) * float3(0.98, 1.14, 1.36), 0.8 * day) * lerp(0.08 + 0.46 * t.b, 0.46 + 0.34 * t.b, day) + sky * 0.07 * lerp(1.0, 0.4, back);      // 雲身：天空的藍灰光，加一點四周天空的顏色
 	float3 col = body + sc * lit * (g * lerp(1.0, lerp(0.6, 0.85, day), smoothstep(0.3, 0.95, f))) + glow * lit * rim * 2.0 * (1.0 - 0.6 * day);
 	// 空氣：越遠、越貼海越淡，直接淡進這條視線原本的天空色 → 雲底和海之間是霧，不是一條乾淨的切線
-	float T = exp(-haze * R / 45000.0 * (0.07 + 0.42 * exp(-max(z - 300.0, 0.0) / 1200.0)));
+	float T = exp(-haze * min(R, 110000.0) / 45000.0 * (0.17 + 0.26 * exp(-max((k >= 2 ? max(z, 1400.0) : z) - 300.0, 0.0) / 1000.0)));
 	float a = (1.0 - tr) * T * smoothstep(9000.0, 24000.0, dist);
 	return float4(col * a, a);
 }
@@ -39,7 +45,8 @@ float4 AzrHorizon_Ring(Texture2D Tex, SamplerState S, int k, float3 d, float3 ca
 float3 AzrHorizon_Over(Texture2D Tex, SamplerState S, float3 Dir, float3 camM, float3 SunDir, float3 sky, float3 skyNoDisk, float3 glow, float3 up, float amt, float haze, float lod)
 {
 	if (amt <= 0.001 || Dir.z > 0.30 || Dir.z < -0.25) return sky;
-	float3 d = float3(Dir.y, Dir.x, Dir.z), s = float3(SunDir.y, SunDir.x, SunDir.z), c = sky; float fade = amt * (1.0 - smoothstep(3500.0, 7000.0, camM.z));      // 飛到雲頂那麼高，長條圖會露餡：收掉，由真的立體雲接手
-	for (int k = 2; k >= 0; k--) { float4 q = AzrHorizon_Ring(Tex, S, k, d, camM, s, glow, up, skyNoDisk, haze, lod); c = c * (1.0 - q.a * fade) + q.rgb * fade; }
+	float3 d = float3(Dir.y, Dir.x, Dir.z), s = float3(SunDir.y, SunDir.x, SunDir.z), c = sky; float fd = 0.0;
+	for (int k = 3; k >= 0; k--) { fd = amt * (1.0 - (k == 0 ? smoothstep(1500.0, 4500.0, camM.z) : k == 1 ? smoothstep(3000.0, 7000.0, camM.z) : smoothstep(10000.0, 15000.0, camM.z))); if (fd < 0.002) continue;      // 飛高了，近的兩圈會露餡先收掉；最遠兩圈跟著海平線退遠，留著
+		float4 q = AzrHorizon_Ring(Tex, S, k, d, camM, s, glow, up, skyNoDisk, haze, lod); c = c * (1.0 - q.a * fd) + q.rgb * fd; }
 	return c;
 }
