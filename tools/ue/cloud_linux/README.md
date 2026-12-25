@@ -61,10 +61,10 @@ su ue -c "/opt/azr/fly.sh $P /opt/azr/climb.csv /opt/azr/out/f 5 '-ExecCmds=azr.
 - 不能用的替代：自己編整套引擎（要 300 GB 以上硬碟）。
 
 ## 不用重編：共用資料夾的現成檔
-`Azure_Requiem/ue_cloud_out/評審/雲端Unreal_工具/`
+`Azure_Requiem/ue_cloud_out/評審/雲端Unreal_工具/cloud_linux/`
 - `專案_編好的程式.tar`：`ue/Binaries`，對應的 commit 寫在 `版本.txt`。解到 worktree 的根目錄。C++ 和那個 commit 不同就要 `build.sh` 重編（約 1～2 分鐘，不是整套引擎）。
 - `專案_場景與雲素材.tar`：`ue/Content`，含固定立體雲第二份。解了就可以跳過第 2～4 步直接拍。
-- `著色器快取.tar`：解到 `/opt/azr/`，省第一次的編譯時間。
+- `著色器快取.tar.gz.aa`、`.ab`…：`cat 著色器快取.tar.gz.* | tar xzf - -C /opt/azr`，省第一次的編譯時間。
 - 解完 `chown -R ue:ue /opt/azr`。搬到別台還沒有實測；開不起來就照步驟自己編。
 
 ## 別的雲（舊雲 KitTop、n9624e、160meo）
