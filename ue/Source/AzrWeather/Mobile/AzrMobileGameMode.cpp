@@ -568,6 +568,6 @@ FText AAzrMobileGameMode::StatusText(bool bStacked) const
 {
 	const double V = FMath::Sqrt(Drone.vx * Drone.vx + Drone.vy * Drone.vy + Drone.vz * Drone.vz);
 	const FString Ft = FText::AsNumber(int32(Drone.z / 0.3048)).ToString(), M = FText::AsNumber(int32(Drone.z)).ToString();
-	const FString Fps = bDesktopLook && FrameMs > 0 ? FString::Printf(TEXT("%.0f 張/秒"), 1000.0 / FrameMs) : FString();
+	const FString Fps = !bPc && bDesktopLook && FrameMs > 0 ? FString::Printf(TEXT("%.0f 張/秒"), 1000.0 / FrameMs) : FString();
 	return FText::FromString(bStacked ? FString::Printf(TEXT("%s ft\n%s 公尺\n%.0f km/h\n%s"), *Ft, *M, V * 3.6, *Fps) : FString::Printf(TEXT("%s ft（%s 公尺）　%.0f km/h　%s"), *Ft, *M, V * 3.6, *Fps));
 }

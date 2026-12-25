@@ -200,9 +200,9 @@ public class MainForm : Form
         title.SetBounds(28, 22, 500, 40); title.Font = new Font(Font.FontFamily, 18f, FontStyle.Bold); title.Text = "蒼藍鎮魂曲　空拍機";
         what.SetBounds(28, 76, 500, 26); detail.SetBounds(28, 142, 504, 44); detail.ForeColor = Color.FromArgb(180, 195, 215);
         bar.SetBounds(28, 108, 504, 20); bar.Maximum = 1000;
-        where.SetBounds(28, 196, 380, 44); where.ForeColor = Color.FromArgb(150, 165, 185); where.AutoEllipsis = true;
+        where.SetBounds(28, 196, 344, 44); where.ForeColor = Color.FromArgb(150, 165, 185); where.AutoEllipsis = true;
         foreach (Button b in new[] { go, pick }) { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Color.FromArgb(32, 48, 74); }
-        pick.SetBounds(420, 194, 112, 30); pick.Text = "換資料夾…"; go.SetBounds(28, 138, 504, 44); go.Text = "下載並開始"; go.BackColor = Color.FromArgb(214, 120, 40);
+        pick.SetBounds(384, 194, 148, 32); pick.Text = "換資料夾…"; go.SetBounds(28, 138, 504, 44); go.Text = "下載並開始"; go.BackColor = Color.FromArgb(214, 120, 40);
         Controls.AddRange(new Control[] { title, what, bar, detail, where, go, pick });
         pick.Click += delegate
         {
