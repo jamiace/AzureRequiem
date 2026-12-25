@@ -43,16 +43,28 @@ void render(uint3 id : SV_DispatchThreadID)
 	bool hf = K.Far > 0.0 && K.Round > 0.0 && K.CAmt > 0.0; if (hf) lo[2] = 15.0;      // 高空雲壓到海平線：90 km 外任何高度都可能有
 	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[1] = {1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float mo = E[120] > 0.0 ? E[120] : 0.3; const float sg[3] = {1.0, mo, mo * mo * mo}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};      // 遮蔽＝CloudRealMsOcclusion（晴天預設 0.85，不是總表的 0.3）
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
-	for (int it = 0; it < 1600 && t < maxM && TT[0] > 0.01; it++)
+	float ueDt = 0.0;      // 有給 shot["ue_march"] 就照 Unreal 的走法：整條視線平分、空白處一次跳幾步、每像素每格起點不同（motion_check.py 用）
+	if (E[121] > 0.0)
+	{
+		float R2 = 12720000.0, h = cam.z * 0.01, a0 = 0.0, a1 = maxM, disc = d.z * d.z - 4.0 / R2 * (h - E[125]);
+		if (h > E[125]) { if (d.z >= 0.0 || disc < 0.0) a1 = 0.0; else { a0 = (-d.z - sqrt(disc)) * R2 * 0.5; } }
+		else a1 = min(a1, (-d.z + sqrt(max(disc, 0.0))) * R2 * 0.5);
+		float db = d.z * d.z - 4.0 / R2 * (h - E[124]); if (d.z < 0.0 && db > 0.0) a1 = min(a1, (-d.z - sqrt(db)) * R2 * 0.5);
+		float ln = max(a1 - a0, 1.0), n = max(16.0, floor(E[121] * saturate(ln / (E[122] * 1000.0)))); ueDt = ln / n; maxM = a1;
+		uint pi = id.x * 4 + uint(E[128]); float2 pq = float2(pi % uint(E[127]), pi / uint(E[127])) + 5.588238 * E[126]; float jn = frac(52.9829189 * frac(dot(pq, float2(0.06711056, 0.00583715))));
+		t = a0 + jn * ueDt;
+	}
+	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] > 0.01; it++)
 	{
 		float z = cam.z * 0.01 + d.z * t, sea = z + t * t / 12720000.0; if (K.Round > 0.0) z = sea; bool in0 = false, hiL = false; float nx = 1e9;
 		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k] && !(k == 2 && hf && z < 7300.0 && t < 88000.0)) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
 		if (sea < 0.0) break;
+		if (!in0 && ueDt > 0.0) { t += ueDt * E[123]; continue; }
 		if (!in0 && K.Round > 0.0) { if (d.z >= 0.0 && z > max(hi[0], max(hi[1], hi[2]))) break; t += 150.0 + 0.01 * t; continue; }
 		if (!in0) { if (nx > 1e8) break; t += nx + 1.0; continue; }
 		float dt = hiL ? clamp(8.0 / max(abs(d.z), 0.02), 40.0, 400.0) : clamp(70.0 * q * (1.0 + t / 14000.0), 40.0 * q, 700.0 * q);
-		float3 rel = d * ((t + jit * dt) * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
-		if (cd.x <= 0.0) { t += dt * (hiL ? 1.0 : 1.7); continue; }
+		if (ueDt > 0.0) dt = ueDt; float3 rel = d * ((t + (ueDt > 0.0 ? 0.0 : jit * dt)) * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
+		if (cd.x <= 0.0) { t += dt * (ueDt > 0.0 ? E[123] : hiL ? 1.0 : 1.7); continue; }
 		AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, E[109]);
 		float ex = O.Extinction * EXTK;
 		if (ex > 1e-8)
