@@ -71,6 +71,12 @@ public:
 	void SetMenu(bool bOn);
 	void ToggleFullscreen();
 	void ExitGame();
+	/** 晴天的天空樣式（天空表 AzrSkyTable.h 的編號）；第 0 個＝自動，照時刻換 */
+	int32 SkyCount() const;
+	FString SkyLabel(int32 I) const;
+	bool SkyIsOn(int32 I) const;
+	/** 選一種：時刻跳到那片天空拍照時的時刻；之後時間離開太遠就回到自動（別的時刻那組光色不對） */
+	void PickSky(int32 I);
 	/** 選單收起時短暫顯示的字（剛換的時間、天氣、按鍵提示）；空＝不顯示 */
 	FText HintText() const;
 
@@ -97,6 +103,7 @@ private:
 	void UpdateDirector(bool bForce);
 	void ReadKeys(azrw::DroneInput& In, double Dt);
 	double HintUntil = 0;
+	int32 SkyIndex = 0;
 	double FloorBelow() const;
 	bool BuildScene();
 	void UpdateSky(double Dt);

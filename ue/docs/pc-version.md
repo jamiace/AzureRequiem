@@ -5,6 +5,7 @@
 
 ## 做法
 - 遊戲＝整合版的 WeatherLab，畫面、天空表、天氣完全照整合版。介面和流程用手機版那一套（`ue/Source/AzrWeather/Mobile/`，`AAzrMobileGameMode::bPc`），換成鍵盤滑鼠、手把；**不寫任何雲的參數**，只呼叫 `SetWeatherType` 和改時間。
+- 選單的「天空樣式」：天空表的編號（`AzrMobileGameMode.cpp` 的 `Skies`），選了會把時刻帶到那張照片的時刻，時間離開太遠或換成別的天氣就回到自動【提案】。
 - 導演只下載一個小 exe（`tools/ue/pc/Launcher.cs`）：下載整個遊戲（分片、SHA-256、可續傳）→ 開遊戲 → 編譯著色器（畫面有進度）→ 飛。之後再點只抓有變的檔。不用裝 Unreal、不用管理員權限。
 - 交出去的是 Shipping。自動走查也編在裡面（命令列 `-AzrMobileTest=資料夾` 才會跑），測的和給出去的是同一個檔。
 

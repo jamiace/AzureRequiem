@@ -168,6 +168,11 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 	for (int32 I = 0; I < (Alive() ? Alive()->WeatherCount() : 0); I++)
 		Weather->AddSlot() [ Chip(*Alive()->WeatherLabel(I), [this, I]() { const AAzrMobileGameMode* G = Alive(); return G && G->WeatherIndex == I; }, [this, I]() { if (AAzrMobileGameMode* G = Alive()) G->SetWeather(I); }, 76) ];
 
+	// 電腦版：晴天的天空樣式
+	const TSharedRef<SWrapBox> Sky = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(12, 12));
+	for (int32 I = 0; I < (Alive() ? Alive()->SkyCount() : 0); I++)
+		if (const FString L = Alive()->SkyLabel(I); !L.IsEmpty()) Sky->AddSlot() [ Chip(I == 0 ? FString(TEXT("天空 自動")) : L, [this, I]() { const AAzrMobileGameMode* G = Alive(); return G && G->SkyIsOn(I); }, [this, I]() { if (AAzrMobileGameMode* G = Alive()) G->PickSky(I); }, 60) ];
+
 	// 快捷時刻：3 月 20 日台北，日出約 06:01、日落約 18:09【提案】。橫的接在滑桿右邊，直的自己一排
 	auto Quick = [this, Hour](bool bNarrowOne)
 	{
@@ -203,10 +208,11 @@ TSharedRef<SWidget> SAzrMobileHud::MakeControls()
 		]
 		+ SVerticalBox::Slot().AutoHeight() [ Quick(true) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0) [ Weather ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, Pc() ? 14 : 0, 0, 0) [ Sky ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(4, 14, 0, 0)
 		[
 			SNew(STextBlock).Visibility(Pc() ? EVisibility::HitTestInvisible : EVisibility::Collapsed).Font(Font(18)).ColorAndOpacity(Dim).AutoWrapText(true)
-				.Text(FText::FromString(TEXT("鍵盤：W A S D 飛、E Q 升降、V 換速度、Shift 再快 4 倍、1～6 固定位置；按住滑鼠拖曳轉視角，收起選單後滑鼠直接轉視角\n手把：左搖桿飛、右搖桿左右轉和升降、LT RT 抬頭低頭、View 換速度、十字鍵左右換時間、上下換天氣、Start 開關選單")))
+				.Text(FText::FromString(TEXT("鍵盤：W A S D 飛、E Q 升降、V 換速度、Shift 再快 4 倍、1～6 固定位置；按住滑鼠拖曳轉視角，收起選單後滑鼠直接轉視角\n手把：左搖桿飛、右搖桿左右轉和升降、LT RT 抬頭低頭、View 換速度、十字鍵左右換時間、上下換天氣、Start 開關選單\\n雲海要從上面看：選了以後按 6 直接到 30,000 ft（9,144 公尺）")))
 		]
 	];
 

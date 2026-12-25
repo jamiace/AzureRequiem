@@ -5,6 +5,7 @@
 #include "AzrMobileSelfTest.h"
 #include "SAzrMobileHud.h"
 #include "AzrWeatherDirector.h"
+#include "Core/AzrSkyTable.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -55,6 +56,10 @@ namespace
 	constexpr int32 WarmFrames = 24;                              // 讀取畫面後面先畫幾格：朝天空、海面、島各看一輪
 
 	TAutoConsoleVariable<float> CVarOut(TEXT("azr.MobileOutScale"), 1.0f, TEXT("手機版：輸出亮度倍率（抵銷引擎曝光的常數，正常＝1）"));
+
+	// 電腦版選單的「天空樣式」：編號、時刻、時間可以離開多久（小時）【提案】。時刻＝拍照單 tools/ue/r44_shots.json 那一張的；名稱用天空表的
+	struct FSkyChoice { int32 Id; double Hour, Range; };
+	constexpr FSkyChoice Skies[] = {{0, 0, 24}, {27, 16.5, 2.5}, {28, 16.5, 2.5}, {29, 17.6, 0.5}, {30, 18.0667, 0.3}, {31, 18.323, 0.3}, {23, 17.625, 0.5}, {22, 17.625, 0.5}, {21, 17.58, 0.5}, {24, 17.85, 0.4}, {25, 17.9, 0.4}, {14, 17.96, 0.4}, {13, 17.84, 0.4}, {26, 17.96, 0.4}};
 
 	template <class TTex> void FinishTexture(TTex* T, int32 Mips)
 	{
@@ -224,7 +229,11 @@ void AAzrMobileGameMode::UpdateDirector(bool bForce)
 		// 190 km 是配晴天那套元件雲的；其他天氣用電腦版的原值
 		Director->SetParam(azrw::P::CloudTracingMaxKm, WeatherIndex == int32(azrw::EWeather::Clear) ? 190.0 : azrw::GameDefaults()[azrw::P::CloudTracingMaxKm]);
 	}
-	if (bPc) return;
+	if (bPc)
+	{
+		if (SkyIndex > 0 && (WeatherIndex != int32(azrw::EWeather::Clear) || FMath::Abs(HourNow - Skies[SkyIndex].Hour) > Skies[SkyIndex].Range)) { SkyIndex = 0; Director->SetParam(azrw::P::WeatherSkyPick, 0); }
+		return;
+	}
 	// 太陽低的時候圓盤亮度降到 0.25，雲才遮得住；高過 12° 是原樣，中間漸變。中段遠雲只在白天加【提案：0.25 是天空那邊給的，角度是這裡訂的】
 	const double K = FMath::SmoothStep(6.0, 12.0, Director->GetSun().elevationDeg);
 	auto Follow = [this, bForce](azrw::P Param, double V) { if (bForce || FMath::Abs(V - Director->Target()[Param]) > 0.004) Director->SetParam(Param, V); };
@@ -457,6 +466,25 @@ void AAzrMobileGameMode::ReadKeys(azrw::DroneInput& In, double Dt)
 	if (Hit(EKeys::Tab) || Hit(EKeys::Gamepad_Special_Right)) SetMenu(!bMenu);
 	else if (Hit(EKeys::Escape) && !bMenu) SetMenu(true);
 	if (Hit(EKeys::F11)) ToggleFullscreen();
+}
+
+int32 AAzrMobileGameMode::SkyCount() const { return bPc ? int32(UE_ARRAY_COUNT(Skies)) : 0; }
+FString AAzrMobileGameMode::SkyLabel(int32 I) const
+{
+	if (Skies[I].Id == 0) return TEXT("自動");
+	for (const azrw::SkyEntry& E : azrw::SkyTable()) if (E.id == Skies[I].Id) return UTF8_TO_TCHAR(E.label);
+	return FString();      // 天空表沒有這個編號：介面不放這顆
+}
+bool AAzrMobileGameMode::SkyIsOn(int32 I) const { return WeatherIndex == int32(azrw::EWeather::Clear) && SkyIndex == I; }
+
+void AAzrMobileGameMode::PickSky(int32 I)
+{
+	if (!Director || I < 0 || I >= SkyCount() || SkyIsOn(I)) return;
+	const bool bWasClear = WeatherIndex == int32(azrw::EWeather::Clear);
+	SkyIndex = I; WeatherIndex = int32(azrw::EWeather::Clear); if (I > 0) HourNow = Skies[I].Hour;
+	UpdateDirector(false);
+	Director->SetParam(azrw::P::WeatherSkyPick, Skies[I].Id);
+	if (bWasClear) Director->SetAllParams(Director->Target(), true);      // 晴天換晴天：直接到位（天空自己過渡至少要半分鐘，按了像沒反應）；從陰雨換回來走天氣的過渡
 }
 
 void AAzrMobileGameMode::ToggleFullscreen()
