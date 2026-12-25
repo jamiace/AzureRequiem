@@ -94,7 +94,7 @@ static void Raster(const Cam& c, const Mesh& m, const std::vector<Ball>& B, std:
 }
 static Cam Look(float3 o, float yaw, float pitch, float vfov, int W, int H) { Cam c; const float a = radians(yaw), b = radians(pitch); c.o = o; c.f = float3(cos(a) * cos(b), sin(a) * cos(b), sin(b)); c.r = float3(-sin(a), cos(a), 0); c.u = float3(-cos(a) * sin(b), -sin(a) * sin(b), cos(b)); c.k = H * 0.5f / std::tan(radians(vfov) * 0.5f); c.W = W; c.H = H; c.ortho = false; c.half = 0; return c; }
 
-// 用法：island_preview <網格資料夾> <T_AzrRealMap.rgba 1024> <輸出.ppm> 北m 東m 高m yaw pitch vfov 太陽方位 太陽仰角 寬 高 [模式：0 完整、1 只有底色、2 不畫樹]
+// 用法：island_preview <網格資料夾> <T_AzrRealMap.rgba 1024> <輸出.ppm> 北m 東m 高m yaw pitch vfov 太陽方位 太陽仰角 寬 高 [模式：0 完整、1 只有底色、2 不畫樹、3 加山谷水氣]
 int main(int argc, char** argv) {
   if (argc < 14) return 2;
   const std::string D = argv[1]; Texture2D Map; if (!Map.Load(argv[2], 1024)) { std::puts("讀不到貼圖"); return 1; }
@@ -124,6 +124,7 @@ int main(int argc, char** argv) {
       } else {
         const Ball& b = B[size_t(-2 - g.id)]; N = normalize(p - b.c); const float n = AzrIsland_Noise(float2(b.c.x, b.c.y) / 90.0f); A = lerp(float3(0.022f, 0.040f, 0.011f), float3(0.058f, 0.078f, 0.020f), saturate(b.rnd * 0.7f + n * 0.5f - 0.1f)); A = lerp(A, float3(0.085f, 0.080f, 0.028f), 0.5f * smoothstep(0.86f, 1.0f, b.rnd)); const float vv = saturate(b.v * (0.75f + 0.35f * N.z)); A *= lerp(0.16f, 1.25f, vv * vv); sub = A * float3(0.9f, 1.1f, 0.45f);
       }
+      if (mode == 3) { const float3 pc = p * 100, cc = c.o * 100; const float va = AzrIsland_Vapour(Map, SS, pc, cc) * AzrIsland_VapourK(S.z) * (g.id >= 0 ? 1.f : AzrIsland_VapourTree(S.z)); A = AzrIsland_VapourBase(A, va, S.z); if (g.id >= 0) N = AzrIsland_VapourN(N, pc, cc, va); }
       const float sh = Shadow(p + N * 2), nl = saturate(dot(N, S)); L = A * (float3(5.4f, 4.7f, 3.8f) * nl * sh + lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f)) + sub * float3(5.4f, 4.7f, 3.8f) * sh * 0.12f; if (mode == 1) L = A * 3;
     } else if (v.z < 0) { d = ts; const float3 p = c.o + v * d; const float bed = RockH(p.x, p.y); const float fr = std::pow(1 - std::max(-v.z, 0.f), 5.f); L = lerp(lerp(float3(0.004f, 0.045f, 0.13f), float3(0.02f, 0.26f, 0.27f), smoothstep(-26.f, -1.f, bed)), hz, 0.5f * fr); }
     else L = sky;
