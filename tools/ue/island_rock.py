@@ -27,8 +27,10 @@ BLUFF_AT = ((1080.0, -2560.0, 380.0),)                # 一定要有崖的地方
 BLUFF_NO = ((2700.0, 560.0, 520.0), (2725.0, -2600.0, 450.0))      # 不要崖的地方：岸邊緊貼高山的矮丘，背光時像黑色坑洞；導演圈的那片右上【提案】
 SLOPE_MAX = 1.55                                     # 地形本身最陡 57 度（岩塊推出來後會再陡一些）【提案】
 BLOCK, BLOCK_K, LIFT = 84.0, float(os.environ.get("AZR_ROCK_BLOCK", "0.66")), float(os.environ.get("AZR_ROCK_LIFT", "9"))      # 岩體：大岩塊平均幾公尺、凸多少；整塊岩體比旁邊的草坡高出幾公尺【提案】
+CALM = (((-30000.0, 10000.0, 122.0), 335.0), ((-12268.0, 3289.0, 122.0), 281.0))      # 導演認可的 05、08／09 機位（北、東、高，公尺；朝向）：這些畫面裡看得到的崖面，岩體收小，明暗才不會變【提案】
+CALM_K, CALM_NO = float(os.environ.get("AZR_ROCK_CALM", "1")), (2280.0, -2450.0, 1150.0)      # 收多少（0＝不收）；不收的地方（北、東、半徑 m）：導演圈的那片，05 在 32 km 外也看得到【提案】
 BULGE = float(os.environ.get("AZR_ROCK_BULGE", "60"))      # 大岩體往上隆起多少公尺【提案】
-EDGE_ROCK = float(os.environ.get("AZR_ROCK_EDGE", "7.9"))      # 岩面最後再切細到幾公尺；9.5＝不再切。岩體只占一部分，省下來的三角形用在這裡【提案】
+EDGE_ROCK = float(os.environ.get("AZR_ROCK_EDGE", "8.9"))      # 岩面最後再切細到幾公尺；9.5＝不再切。岩體只占一部分，省下來的三角形用在這裡【提案】
 SKIRT = 40.0                                         # 裙邊深度（m）：25 km 外一個像素約 20 m，要比它深【提案】
 t0 = time.time()
 def log(*a): print("%6.1fs" % (time.time() - t0), *a, flush=True)
@@ -90,6 +92,23 @@ def n01(x, y):
     """AzrIsland_Noise"""
     i, j = int(np.floor(x)), int(np.floor(y)); u, v = x - i, y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v)
     return (h01(i, j) * (1 - u) + h01(i + 1, j) * u) * (1 - v) + (h01(i, j + 1) * (1 - u) + h01(i + 1, j + 1) * u) * v
+
+@njit(parallel=True, cache=True)
+def seen(h, x0, y0, D, cx, cy, cz, yaw):
+    """從機位看得到哪些格子（視角左右各 41 度）"""
+    n, m = h.shape; V = np.zeros((n, m), np.float32)
+    for i in prange(n):
+        for j in range(m):
+            x = x0 + i * D; y = y0 + j * D; L = np.hypot(cx - x, cy - y); u = (cx - x) / L; v = (cy - y) / L
+            if h[i, j] < 3 or -(u * np.cos(yaw) + v * np.sin(yaw)) < 0.755: continue
+            sl = (cz - h[i, j]) / L; t = 2 * D; ok = 1.0
+            while t < L:
+                a = (x + u * t - x0) / D; b = (y + v * t - y0) / D
+                if a < 0 or b < 0 or a >= n - 1 or b >= m - 1: break
+                if h[int(a), int(b)] > h[i, j] + sl * t + 4: ok = 0.0; break
+                t += D
+            V[i, j] = ok
+    return V
 
 @njit(parallel=True, cache=True)
 def masses(X, Y):
@@ -330,21 +349,26 @@ for _ in range(3): H = H + sl_ * np.maximum(nd.gaussian_filter(H, 1.6) - SLOT - 
 # 3,500 呎海岸機位右下、沙灘上方：一小塊崩落的凹口，太陽在後面時整塊黑，像缺角。填回削緩後的坡，邊緣 60 m 內漸變【提案】      //cu42
 for cx_, cy_, r_ in ((2672.0, 1395.0, 120.0),): w_ = (1 - ss(r_ - 60.0, r_, np.hypot(X[:, None] - cx_, Y[None, :] - cy_))) * ss(18.0, 32.0, H); H = H * (1 - w_) + nd.gaussian_filter(H, 5.0) * w_
 # 岩體以外的陡坡是乾淨的草坡：抹掉幾十公尺以下的碎起伏，大溝和大稜留著【提案】
-RM = ss(0.47, 0.54, masses(X, Y)); cl_ = ss(25.0, 60.0, H) * (1 - nd.gaussian_filter(RM, 2.0)) * ss(0.95, 0.85, grads(nd.gaussian_filter(H, 2.0), dx)[2]); H = H + 0.45 * cl_ * (nd.gaussian_filter(H, 4.0) - H)
+RM = ss(0.47, 0.54, masses(X, Y)); CA = np.zeros_like(H)
+for (cx_, cy_, cz_), yw_ in CALM: CA[::4, ::4] = np.maximum(CA[::4, ::4], seen(H[::4, ::4].astype(np.float64), X[0], Y[0], 4 * dx, cx_, cy_, cz_, np.deg2rad(yw_)))
+CA = nd.gaussian_filter(nd.maximum_filter(nd.zoom(CA[::4, ::4], 4, order=0)[:H.shape[0], :H.shape[1]], 9), 5.0); CA = CALM_K * CA * ss(0.75 * CALM_NO[2], 1.1 * CALM_NO[2], np.hypot(X[:, None] - CALM_NO[0], Y[None, :] - CALM_NO[1]))
+nz_ = grads(nd.gaussian_filter(H, 2.0), dx)[2]; H = H + 0.4 * CA * rk_ * D2      # 收小的地方照原來的細溝
+cl_ = ss(25.0, 60.0, H) * (1 - nd.gaussian_filter(RM, 2.0)) * ss(0.95, 0.85, nz_) * (1 - CA); H = H + 0.45 * cl_ * (nd.gaussian_filter(H, 4.0) - H)
+H = H + cl_ * ((noise2(X, Y, 130.0, 161, 3) - 0.5) * 26 + (noise2(X, Y, 48.0, 163, 2) - 0.5) * 9)      # 草坡有緩緩的鼓起和凹溝，不是一片平板【提案】
 # 岩體在地形上真的隆起：離邊越遠越高，寬的變成大岩壁、窄的變成刀脊；高低再乘上大小不一的變化【提案】
 nz_ = grads(nd.gaussian_filter(H, 4.0), dx)[2]; sr_ = nd.gaussian_filter(ss(0.88, 0.76, nz_) * ss(45.0, 130.0, H) * (keep_ if GULLY > 0 else 1.0), 6.0)
-DI = nd.distance_transform_edt((RM > 0.5) & (sr_ > 0.25)) * dx; UP = np.minimum(0.85 * DI, BULGE * (0.35 + 1.3 * ss(0.30, 0.70, noise2(X, Y, 260.0, 157, 3)))); UP = nd.gaussian_filter(UP, 0.8) * sr_; H = H + UP; log("岩體隆起 中位 %.0f、九成 %.0f、最多 %.0f m" % (*np.percentile(UP[UP > 1], [50, 90]), UP.max()))
+DI = nd.distance_transform_edt((RM > 0.5) & (sr_ > 0.25)) * dx; UP = np.minimum(0.85 * DI, BULGE * (0.35 + 1.3 * ss(0.30, 0.70, noise2(X, Y, 260.0, 157, 3)))); UP = nd.gaussian_filter(UP, 0.8) * sr_ * (1 - CA); H = H + UP; log("岩體隆起 中位 %.0f、九成 %.0f、最多 %.0f m" % (*np.percentile(UP[UP > 1], [50, 90]), UP.max()))
 H = H + ss(1.0, 6.0, UP) * (0.5 * (cone(H, 2.0 * dx, 1.0) + cone(H, 2.0 * dx, -1.0)) - H)
-NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), np.maximum(SC * ss(0.92, 0.80, NZ), CL * ss(0.84, 0.70, NZ))), 0.8).astype(np.float32); log("岩體占岩壁 %.0f%%" % (100 * RM[W > 0.3].mean())); W = (W * RM).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
+NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), np.maximum(SC * ss(0.92, 0.80, NZ), np.maximum(CL * ss(0.84, 0.70, NZ), RM * (1 - CA) * ss(0.80, 0.68, NZ)))), 0.8).astype(np.float32); log("岩體占岩壁 %.0f%%" % (100 * RM[W > 0.3].mean())); W = (W * np.maximum(RM, CA)).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))
 # 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 9.5 m，裸岩再切到 EDGE_ROCK
 keep = H > -45; q = keep[:-1, :-1] | keep[1:, :-1] | keep[:-1, 1:] | keep[1:, 1:]; I, J = np.nonzero(q); a = I * n + J; b, c, d = a + n, a + 1, a + n + 1
 alt = ((I + J) & 1)[:, None] > 0; tri = np.concatenate([np.where(alt, np.stack([a, b, c], 1), np.stack([a, b, d], 1)), np.where(alt, np.stack([b, d, c], 1), np.stack([a, d, c], 1))]).astype(np.int64)
 u, tri = np.unique(tri, return_inverse=True); tri = tri.reshape(-1, 3); P = np.stack([X[u // n], Y[u % n]], 1).astype(np.float64); O = np.empty((len(P), 3)); B0 = np.empty(len(P)); place(P, H, NX, NY, NZ, W, X[0], Y[0], dx, O, B0)
 log("底網格", len(P), len(tri))
-for it, lim in enumerate(((13.0, 10.5, 9.5) if GULLY > 0 else (13.0, 9.5, 8.0)) + ((EDGE_ROCK * 1.25, EDGE_ROCK) if EDGE_ROCK < 9.0 else ())):
+for it, lim in enumerate(((13.0, 12.0, 11.2) if GULLY > 0 else (13.0, 9.5, 8.0)) + ((EDGE_ROCK,) if EDGE_ROCK < 9.0 else ())):
     e = np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), 1); key = e[:, 0] * len(P) + e[:, 1]; uk, inv = np.unique(key, return_inverse=True); ea, eb = uk // len(P), uk % len(P)
-    pm = (P[ea] + P[eb]) / 2; wm = nd.map_coordinates(W, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1); zz = (O[ea, 2] + O[eb, 2]) / 2
+    pm = (P[ea] + P[eb]) / 2; wm = nd.map_coordinates(W, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1); wm = nd.map_coordinates(RM * (1 - CA), [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1) * wm if it > 2 else wm; zz = (O[ea, 2] + O[eb, 2]) / 2
     cut = (np.linalg.norm(O[ea] - O[eb], axis=1) > lim) & ((wm > (0.45 if it > 2 else 0.20 if GULLY > 0 else 0.12)) | ((it == 0) & (nd.map_coordinates(BD, [(pm[:, 0] - X[0]) / dx, (pm[:, 1] - Y[0]) / dx], order=1) > 0.3))) & (zz > -6); ni = np.full(len(uk), -1); ni[cut] = len(P) + np.arange(cut.sum()); m = ni[inv].reshape(3, -1).T      # 每個三角形三條邊的新點（沒切＝-1）
     Q = np.empty((cut.sum(), 3)); QB = np.empty(len(Q)); place(pm[cut], H, NX, NY, NZ, W, X[0], Y[0], dx, Q, QB); B0 = np.concatenate([B0, QB]); P = np.concatenate([P, pm[cut]]); O = np.concatenate([O, Q]); A, B_, C = tri.T; x, y, z = m.T; s = (x >= 0) * 1 + (y >= 0) * 2 + (z >= 0) * 4; out = [tri[s == 0]]
     def add(sel, *T3): out.extend(np.stack([t[sel] for t in T], 1) for T in T3)
