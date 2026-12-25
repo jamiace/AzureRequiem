@@ -39,7 +39,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 // 加上比一格還小的起伏（約 90、45、20 m）。也是固定在世界座標；細到一個像素看不出來時才淡掉，雲量幾乎不變（check.cpp 會量）
 float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS)
 {
-	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -90.0 || s > 170.0) return s;
+	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return s;
 	float3 q = F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
 	float d = 85.0 * (a.y - 0.514) + 62.0 * (a.z - 0.523) + 36.0 * (a.w - 0.520), w2 = 1.0 - smoothstep(4.0, 16.0, pix);
 	if (w2 > 0.0) { float4 b = AZRV_N(F3(q.y + 40.0 * a.y, q.z, q.x + 40.0 * a.z) / 193.0, 0.0); d += w2 * (32.0 * (b.y - 0.514) + 22.0 * (b.z - 0.523) + 13.0 * (b.w - 0.520)); }
@@ -58,7 +58,7 @@ AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float S
 	P.pix = max(length(RelCm) * 0.01 * PixK, ShadowCm * 0.0035); return P;      // 往太陽取樣越走越粗，讀糊一點的縮小層
 }
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度
-float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -95.0 - P.pix ? 1.0 : 0.0; }
+float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -60.0 - P.pix ? 1.0 : 0.0; }
 // x＝消光（1/m）、y＝看得到多少天（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
 float2 AzrVol_Media(AzrVolPt P, AZRV_ARGS)
 {
