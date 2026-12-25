@@ -8,14 +8,14 @@ static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, U0 = 0.f, V0 = -0.30f;   
 static const float COV = 0.84f, BASE = 1300.f, THICK = 720.f, DIR = 294.9f, OFFE = 30000.f, OFFN = 14000.f, RAG = 1.4f;
 static Map2D R; static Noise Sh, De; static float TOPK = 1.f;
 static float3 rot(float a, float b, float c, float d, float3 q) { return F3(a * q.x + b * q.y, c * q.x + d * q.y, q.z); }
-struct Col { float t, rl, up; float2 p; };
+struct Col { float t, rl, up, soft, dz; float2 p; };
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 static float h01(uint32_t &h) { h = h * 1664525u + 1013904223u; return (h >> 8) / 16777216.f; }
 // 雲頂往上長的大團：半徑差好幾倍、高低不同、有的地方完全不長。只往上加，雲底和外形不動
 static float domes(float2 p, float cell, float r0, float r1, int seed)
 {
-	float2 g = p / cell; int X = (int)floorf(g.x), Y = (int)floorf(g.y); float o = 0; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { uint32_t h = hsh(X + i, Y + j, seed); float jx = h01(h), jy = h01(h), k = h01(h), a = h01(h), e = h01(h); float r = lerp(r0, r1, k * k * k), A = r * lerp(0.55f, 1.15f, a); float2 d = p - F2((X + i + jx) * cell, (Y + j + jy) * cell); d.x *= lerp(0.8f, 1.25f, e); float q = 1 - dot(d, d) / (r * r); if (q > 0) { float v = A * powf(q, 0.6f); o = o > v ? o + 0.15f * v : v + 0.15f * o; } } return o;
+	float2 g = p / cell; int X = (int)floorf(g.x), Y = (int)floorf(g.y); float o = 0; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { uint32_t h = hsh(X + i, Y + j, seed); float jx = h01(h), jy = h01(h), k = h01(h), a = h01(h), e = h01(h); float r = lerp(r0, r1, k * k * k), A = r * lerp(0.55f, 1.15f, a); float2 d = p - F2((X + i + jx) * cell, (Y + j + jy) * cell); d.x *= lerp(0.8f, 1.25f, e); float q = 1 - dot(d, d) / (r * r); if (q > 0) { float v = A * powf(q, 0.42f); o = o > v ? o + 0.10f * v : v + 0.10f * o; } } return o;
 }
 // 離最近的泡泡中心多遠（0～約 1）：減掉它，表面就一顆顆往外鼓、縫往裡凹
 static float cellD(float3 q, int seed)
@@ -27,17 +27,25 @@ static Col column(float2 uv)
 	Col c; float s = sinf(DIR * M_PI / 180), k = cosf(DIR * M_PI / 180); float2 d = (uv - 0.5f) * L; c.p = F2(d.x * s + d.y * k + OFFE, d.x * k - d.y * s + OFFN);
 	c.rl = R.at(F2(uv.y * 1.7f + 0.31f, uv.x * 1.7f + 0.31f), 5); float fine = R.at(uv, 0), a = R.at(uv, 8.3f), b = R.at(uv, 6.6f);
 	float r = lerp(fine, saturate(0.5f + (a - 0.5f) * 1.7f + (b - 0.5f) * 0.9f), 0.62f), x = saturate((r - 1 + COV) / max(0.75f, 0.25f + COV)); c.t = x > 0 ? powf(x, lerp(0.45f, 1.10f, smoothstep(0.25f, 0.75f, c.rl))) : 0; c.up = 0;
+	c.soft = 1; c.dz = 0; if (c.t > 0)
+	{
+		// 約 2 公里寬的厚薄差：大塊雲不會整片一樣厚；雲底跟著有高有低
+		float4 m = Sh.at(F3(c.p.x / 6400, c.p.y / 6400, 0.45f)), m2 = Sh.at(F3(c.p.y / 2600, c.p.x / 2600, 0.27f)); c.t *= lerp(0.62f, 1.12f, smoothstep(0.38f, 0.60f, m.x)); c.dz = 150 * (m2.x - 0.5f) + 110 * (0.5f - m2.y) + 60 * (0.5f - m2.z);
+		// 有些區域的薄雲邊緣是散的：把距離壓緩，邊就寬、近處細節就會把它撕成絮
+		c.soft = lerp(1.f, 0.30f, smoothstep(0.46f, 0.58f, Sh.at(F3(c.p.x / 17000, c.p.y / 17000, 0.77f)).x) * (1 - smoothstep(0.30f, 0.62f, c.t)));
+	}
 	if (c.t > 0.05f)
 	{
-		float2 w = c.p + F2(Sh.at(F3(c.p.x / 5200, c.p.y / 5200, 0.3f)).x - 0.5f, Sh.at(F3(c.p.y / 5200, c.p.x / 5200, 0.8f)).x - 0.5f) * 900.f; float g = 0.6f * Sh.at(F3(c.p.x / 31000, c.p.y / 31000, 0.13f)).x + 0.4f * Sh.at(F3(c.p.y / 14000, c.p.x / 14000, 0.61f)).x, act = smoothstep(0.47f, 0.60f, g);      // 幾公里寬的區域：有的冒得高、有的平
-		float in = smoothstep(0.28f, 0.75f, c.t); c.up = in * TOPK * (lerp(0.12f, 0.95f, act) * domes(w, 2600, 380, 1150, 1) + lerp(0.35f, 0.8f, act) * domes(w, 900, 160, 430, 2)); c.up = min(c.up, 1050);
+		// 雲堆：先決定哪幾公里在往上冒（成群），再放三種大小差很多的圓頂。孤零零一座尖塔不會出現，因為大的只長在成群的地方
+		float2 w = c.p + F2(Sh.at(F3(c.p.x / 5200, c.p.y / 5200, 0.3f)).x - 0.5f, Sh.at(F3(c.p.y / 5200, c.p.x / 5200, 0.8f)).x - 0.5f) * 900.f; float g = 0.6f * Sh.at(F3(c.p.x / 31000, c.p.y / 31000, 0.13f)).x + 0.4f * Sh.at(F3(c.p.y / 14000, c.p.x / 14000, 0.61f)).x, act = smoothstep(0.43f, 0.60f, g);
+		float in = smoothstep(0.16f, 0.60f, c.t), a = act * domes(w, 2300, 420, 980, 1), b2 = lerp(0.30f, 0.95f, act) * domes(w, 1250, 230, 620, 2), d2 = lerp(0.45f, 0.75f, act) * domes(w, 620, 110, 300, 3); c.up = max(a, b2) + 0.45f * min(a, b2) + 0.6f * d2; c.up = in * TOPK * 820 * (1 - expf(-c.up / 820));
 	}
 	return c;
 }
 // 這一點在雲裡多深（m，負＝外面）
 static float shape(const Col &c, float z)
 {
-	if (c.t <= 0) return -384; float T = THICK * c.t, zb = BASE + (c.rl - 0.5f) * 0.55f * THICK - 0.38f * T, a = zb + T + c.up - z, b = z - zb, e = min(a, b * 1.3f); if (e <= -60) return max(e, -384);
+	if (c.t <= 0) return -384; float T = THICK * c.t, zb = BASE + (c.rl - 0.5f) * 0.55f * THICK - 0.38f * T + c.dz * min(1, T / 300), a = zb + T + c.up - z, b = z - zb, e = min(a, b * 1.3f); if (e <= -60) return max(e, -384);
 	float3 q = F3(c.p.x, c.p.y, z * 1.5f); float4 n = Sh.at(q / 3600.f); float amp = min(1, T / 420), dig = 190 * n.y * (0.5f + n.x) + 70 * n.z, s = max(e - amp * dig * lerp(1.f, 0.45f, smoothstep(0.35f, 0.8f, b / max(T + c.up, 1)) * saturate(c.up / 300)), 0.35f * (e - 60));
 	if (s > -40 && s < 260)
 	{
@@ -49,10 +57,10 @@ static float shape(const Col &c, float z)
 }
 int main(int c, char **v)
 {
-	std::string in = v[1], out = v[2]; if (c > 3) TOPK = atof(v[3]); R.load(in + "/R.f32", 4096); Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); size_t N = (size_t)NX * NX; std::vector<float> S(N * NZ);
+	std::string in = v[1], out = v[2]; if (c > 3) TOPK = atof(v[3]); R.load(in + "/R.f32", 4096); Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); size_t N = (size_t)NX * NX; std::vector<float> S(N * NZ), SO(N);
 	par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
 		float2 f = F2((x + 0.5f) / NX, (y + 0.5f) / NX); const float M = 0.05f; float wx = smoothstep(0, M, f.x), wy = smoothstep(0, M, f.y);      // 前 5% 和對面那一邊漸變，重複鋪時沒有接縫
-		for (int i = 0; i < 4; i++) { float w = (i & 1 ? 1 - wx : wx) * (i & 2 ? 1 - wy : wy); if (w <= 0) continue; Col k = column(F2(U0 + f.x + (i & 1), V0 + f.y + (i >> 1))); for (int z = 0; z < NZ; z++) S[(z * N) + (size_t)y * NX + x] += w * shape(k, Z0 + (z + 0.5f) * DZ); } } });
+		for (int i = 0; i < 4; i++) { float w = (i & 1 ? 1 - wx : wx) * (i & 2 ? 1 - wy : wy); if (w <= 0) continue; Col k = column(F2(U0 + f.x + (i & 1), V0 + f.y + (i >> 1))); SO[(size_t)y * NX + x] += w * k.soft; for (int z = 0; z < NZ; z++) S[(z * N) + (size_t)y * NX + x] += w * shape(k, Z0 + (z + 0.5f) * DZ); } } });
 	size_t in1 = 0; for (float s : S) in1 += s > 0; fprintf(stderr, "雲佔 %.3f\n", in1 / double(S.size()));
 	const float DX = L / NX, FAR = 384; auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); }; std::vector<float> D(S.size());
 	// 把任意的「裡正外負」換成真的離雲面多遠（m，±FAR 以內）；雲面旁邊那一格用原值除以坡度，位置準到一格以下
@@ -69,13 +77,13 @@ int main(int c, char **v)
 	// 沿雲面一級一級往外鼓（約 900、380、160 m），每級重算距離。只長在上半部和朝上的面，雲底維持原樣
 	if (TOPK > 0) for (int lv = 0; lv < 3; lv++)
 	{
-		redist(true); const float cell[3] = {820, 360, 165}, amp[3] = {230, 120, 52}; float C = cell[lv], A = amp[lv] * min(TOPK, 1.f), P = L;
+		redist(true); const float cell[3] = {820, 360, 165}, amp[3] = {230, 120, 38}; float C = cell[lv], A = amp[lv] * min(TOPK, 1.f), P = L;
 		par(NX, [&](int y) { std::vector<float> zb(NX); for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++) { size_t o = id(x, y, z); float d = D[o]; S[o] = d; if (fabsf(d) > A + 60) continue; float h = Z0 + (z + 0.5f) * DZ; float nz = (D[id(x, y, std::min(z + 1, NZ - 1))] - D[id(x, y, std::max(z - 1, 0))]) / (2 * DZ), k = smoothstep(1250, 1650, h) * smoothstep(0.35f, -0.45f, nz); if (k <= 0) continue;
 			float2 f = F2((x + 0.5f) / NX, (y + 0.5f) / NX); float wx = smoothstep(0, 0.05f, f.x), wy = smoothstep(0, 0.05f, f.y), n = 0, act = 0; for (int i = 0; i < 4; i++) { float w = (i & 1 ? 1 - wx : wx) * (i & 2 ? 1 - wy : wy); if (w <= 0) continue; float3 q = F3((f.x + (i & 1)) * P, (f.y + (i >> 1)) * P, h); float4 b = Sh.at(q / 2900.f); q += (F3(b.x, b.y, b.z) - 0.5f) * (0.5f * C); n += w * cellD(q / C, lv * 101 + 7); act += w * Sh.at(q / F3(9000, 9000, 9000) + 0.2f).x; }
 			S[o] = d + k * A * lerp(0.35f, 1.25f, smoothstep(0.38f, 0.62f, act)) * (0.52f - n); } });
 	}
 	redist(true);
-	std::vector<uint8_t> O(D.size()); par((int)D.size() / NX, [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float s = D[o + x]; O[o + x] = (uint8_t)lrintf(clamp((s + 384) / 640, 0, 1) * 255); } });
+	std::vector<uint8_t> O(D.size()); par((int)D.size() / NX, [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float s = D[o + x] * SO[o % N + x]; O[o + x] = (uint8_t)lrintf(clamp((s + 384) / 640, 0, 1) * 255); } });
 	wr(out + "/S.u8", O); fprintf(stderr, "距離完成\n");
 	// 看得到多少天、多少海：半解析度，上下各 9 個方向各走 9 步。只有雲擋光，和太陽、鏡頭無關
 	size_t A = (size_t)AX * AX; std::vector<uint8_t> C(A * AZ); par(AZ, [&](int z) { for (int y = 0; y < AX; y++) for (int x = 0; x < AX; x++) { float s = 0; for (int k = 0; k < 8; k++) s += saturate((D[id(x * 2 + (k & 1), y * 2 + ((k >> 1) & 1), z * 2 + (k >> 2))]) / 60.f); C[(size_t)z * A + (size_t)y * AX + x] = (uint8_t)(s / 8 * 255); } });
