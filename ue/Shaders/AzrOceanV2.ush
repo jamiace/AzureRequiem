@@ -389,6 +389,7 @@ static const float AZR_SEA45_GUST = 1.0;      // 白天離岸較遠、往下看�
 static const float AZR_SEA44_RES = 1.0;      // 白天的海：低解析度算圖時，浪和粗糙度照輸出解析度算；0＝原樣【提案】      //cu44
 static const float AZR_SEA42_FOOT = 1.0;      // 島腳的純藍邊：只在島的倒影裡把水色換成暗的中性色，太陽 9 度以上、沒開 Isle 或 Glow 時完全不變；0＝原樣【提案】      //cu42
 static const float AZR_SEA_BK = 1.0;      // 太陽 6～14 度：日落的海與白天的海兩段平分，不重複疊加；0＝原樣【提案】      //bk
+static const float AZR_SEA24_BODY = 0.08;      // 夜裡近處的海至少有頭頂夜空的幾成亮【提案】      //nt25
 static const float AZR_SEA24_MOON = 7.0;      // 月光亮片有多亮（那一帶天空的幾倍）【提案】      //sea24
 static const float AZR_SEA22_AMP = 2.0;      // 碎亮片有多亮（那一帶天空的幾倍）【提案】      //sea22
 static const float AZR_SEA22_FRAG = 0.000;      // 左右跟著天空、倒影碎片與周圍淡紫灰、暗波谷、近岸翠綠、島倒影變暗、霧（0＝關）【提案】      //sea22
@@ -826,6 +827,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			float4 cs34 = AzrV2_CityDome(cm34, dv34, 57.29578 * atan(0.050 + 1.15 * tanC + 0.08 * rp24)), ch34 = AzrV2_CityDome(cm34, dv34, 0.0);      //sea24
 			s24 = lerp(s24, cs34.rgb * (1.0 + 0.45 * rp24), cs34.a * hf34 * n24); h24 = lerp(h24, ch34.rgb, ch34.a * hf34 * n24);      // 城市那一側的海映到暖光      //sea24
 		}      //sea24
+		// 夜裡近處：浪面朝四面八方，加上水裡散回來的天光，不會只剩正下方那 2～5 % 的反射；補上頭頂夜空的一小份，海才不會全黑【提案】      //nt25
+		if (n24 > 0.0) O.Sss += AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 1.0)), 0.6) * float3(0.70, 0.95, 1.10) * (AZR_SEA24_BODY * (1.0 + 0.6 * rp24) * (1.0 - 0.75 * far24) * n24 * (1.0 - O.Foam));      //nt25
 		O.Sss += lerp(s24 * f24, h24 * 0.80, 0.75 * far24) * lerp(float3(1.0, 1.0, 1.0), float3(1.07, 1.02, 0.84), d24 > 0.0 ? ov24 : 0.0) * k24;      //sea24
 		O.Scat *= 1.0 - 0.75 * far24 * w24;      //sea24
 		AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - lerp(k24, w24, n24));      //sea24
@@ -839,7 +842,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			{      //sea24
 				float ml = dot(AzrV2_SkyAt(normalize(m24), 0.35), float3(0.2126, 0.7152, 0.0722));      //sea24
 				float sp = lerp(AzrV2_Spark(P, mh, max(fx, fy), min(fx, fy), T, 0.0, 0.0), 0.55, 0.85 * hiCam), cr = smoothstep(-0.02, 0.05, dot(A.s, vh));      // 只有朝鏡頭傾的浪面映得到月亮      //sea24
-				O.Sss += float3(0.88, 0.96, 1.12) * (ml * AZR_SEA24_MOON * g24 * sp * lerp(1.0, cr, 1.0 - smoothstep(600.0, 3000.0, dcam)) * n24 * (1.0 - O.Foam));      //sea24
+				O.Sss += float3(0.88, 0.96, 1.12) * (ml * AZR_SEA24_MOON * g24 * sp * lerp(1.0, cr, 1.0 - smoothstep(600.0, 3000.0, dcam)) * n24 * (1.0 - O.Foam)
+					* smoothstep(1200.0, 2400.0, dot(View.DirectionalLightColor.rgb, float3(0.2126, 0.7152, 0.0722))));      // 滿天灰雲時月光很弱（NightLook 給 0.03）：海上沒有月亮的倒影      //nt25
 			}      //sea24
 		}      //sea24
 	}      //sea24
