@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""自己算出來的樹叢網格（不用任何外部素材）：每個檔是一叢 5～6 棵樹（樹幹＋很多小葉團），給島的植被用。
+"""自己算出來的樹叢網格（不用任何外部素材）：每個檔是一叢樹（樹幹、枝條、一片片小枝葉、林下灌木），給島的植被用。
+  A 闊葉混合、B 平頂寬冠、C 松、D 灌叢（陡坡、林緣、草地）、E 高矮差很多的雜木
+樹冠＝好幾團大小不一的葉叢，每團是許多朝外、有點歪的小枝葉（兩個三角形，0.3～0.8 m），裡面墊一顆暗的粗塊擋住空隙。近看是碎葉，不是光滑圓球（r34 近看退件）。數值都是【提案】
 
-用法：python tools/ue/make_grove_meshes.py <輸出資料夾>   → SM_AzrGrove_A/B/C.obj（單位 cm、Z 向上）
+用法：python tools/ue/make_grove_meshes.py <輸出資料夾>   → SM_AzrGrove_A～E.obj（單位 cm、Z 向上）
 UV：u＝這棵樹的亂數（顏色變化）、v＝明暗（0 樹幹與葉叢內側、1 樹頂外側）。輸出是產生物，不進 git。
 """
 import os
@@ -9,71 +11,87 @@ import sys
 
 import numpy as np
 
-
-def ico():
-    p = (1 + 5 ** .5) / 2
-    v = np.array([[-1, p, 0], [1, p, 0], [-1, -p, 0], [1, -p, 0], [0, -1, p], [0, 1, p], [0, -1, -p], [0, 1, -p], [p, 0, -1], [p, 0, 1], [-p, 0, -1], [-p, 0, 1]], float)
-    f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-         [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]]
-    v = [x / np.linalg.norm(x) for x in v]
-    mid, out = {}, []
-
-    def m(a, b):
-        k = (min(a, b), max(a, b))
-        if k not in mid:
-            x = v[a] + v[b]
-            v.append(x / np.linalg.norm(x))
-            mid[k] = len(v) - 1
-        return mid[k]
-    for a, b, c in f:
-        x, y, z = m(a, b), m(b, c), m(c, a)
-        out += [[a, x, z], [b, y, x], [c, z, y], [x, y, z]]
-    return np.array(v), np.array(out)
+P_ = (1 + 5 ** .5) / 2
+ICO_V = np.array([[-1, P_, 0], [1, P_, 0], [-1, -P_, 0], [1, -P_, 0], [0, -1, P_], [0, 1, P_], [0, -1, -P_], [0, 1, -P_], [P_, 0, -1], [P_, 0, 1], [-P_, 0, -1], [-P_, 0, 1]]) / np.hypot(1, P_)
+ICO_F = np.array([[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+                  [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]])
 
 
-def grove(seed, count, pine):
-    r = np.random.default_rng(seed)
-    iv, iface = ico()
-    V, N, T, F, n = [], [], [], [], 0
-    for t in range(count):
-        ang, rad = t * 2.4 + r.uniform(-.4, .4), (t / max(count - 1, 1)) ** .5 * 9.5
-        cx, cy = np.cos(ang) * rad, np.sin(ang) * rad
-        H = r.uniform(7.5, 12.5) * (1.25 if pine else 1)
-        R = r.uniform(3.4, 5.0) * (.62 if pine else 1)
-        rnd = r.uniform()
-        # 樹幹（往地下多埋 4 m，斜坡上才不會懸空）
-        a = np.arange(6) / 6 * 2 * np.pi
-        ring = np.stack([np.cos(a), np.sin(a), 0 * a], 1)
-        tv = np.concatenate([ring * .38 + [cx, cy, -4], ring * .2 + [cx, cy, H * .7]])
-        tf = np.array([[i, (i + 1) % 6, 6 + i] for i in range(6)] + [[(i + 1) % 6, 6 + (i + 1) % 6, 6 + i] for i in range(6)])
-        V.append(tv); N.append(np.concatenate([ring, ring])); T.append(np.tile([rnd, .02], (12, 1))); F.append(tf + n); n += 12
-        k = 34
-        for b in range(k):
-            u, w = r.uniform(-.55, 1), r.uniform(0, 2 * np.pi)
-            s = np.sqrt(max(0, 1 - u * u))
-            d = np.array([s * np.cos(w), s * np.sin(w), u])
-            if pine:
-                hh = (b + .5) / k
-                c = np.array([cx, cy, H * (.22 + .78 * hh)]) + np.array([np.cos(w), np.sin(w), 0]) * R * (1 - hh) * r.uniform(.6, 1)
-                br = (.55 + 1.0 * (1 - hh)) * r.uniform(.8, 1.2)
-                vis = .35 + .65 * hh
-            else:
-                c = np.array([cx, cy, H * .68]) + d * np.array([R, R, H * .34]) * r.uniform(.6, 1)
-                br = R * r.uniform(.22, .36)
-                vis = .3 + .7 * (u + .55) / 1.55
-            bump = 1 + .55 * (r.random(len(iv)) - .5)
-            p = iv * bump[:, None] * br * [1, 1, .75]
-            nn = iv * .55 + d * .45 + [0, 0, .15]
-            V.append(p + c); N.append(nn / np.linalg.norm(nn, axis=1)[:, None])
-            T.append(np.stack([np.full(len(iv), rnd), np.clip(vis * (.6 + .4 * iv[:, 2]) + .12, .05, 1)], 1))
-            F.append(iface + n); n += len(iv)
-    return np.concatenate(V) * 100, np.concatenate(N), np.concatenate(T), np.concatenate(F)
+def unit(v):
+    return v / (np.linalg.norm(v, axis=-1, keepdims=True) + 1e-9)
+
+
+class Mesh:
+    def __init__(self):
+        self.v, self.n, self.t, self.f, self.k = [], [], [], [], 0
+
+    def add(self, v, n, u, vis, f):
+        self.v.append(v); self.n.append(n); self.t.append(np.stack([np.full(len(v), u), np.broadcast_to(np.clip(vis, .02, 1), len(v))], 1)); self.f.append(f + self.k); self.k += len(v)
+
+    def stick(self, a, b, ra, rb, u):
+        """樹幹、枝條：五角柱"""
+        d = unit(b - a); x = unit(np.cross(d, [.3, .9, .2])); y = np.cross(d, x); w = np.arange(5) * 2 * np.pi / 5; ring = np.cos(w)[:, None] * x + np.sin(w)[:, None] * y
+        i = np.arange(5); j = (i + 1) % 5; self.add(np.concatenate([a + ring * ra, b + ring * rb]), np.concatenate([ring, ring]), u, .02, np.concatenate([np.stack([i, j, i + 5], 1), np.stack([j, j + 5, i + 5], 1)]))
+
+    def clump(self, r, c, rad, n, size, u, top, low, squash=.72):
+        """一團葉叢：中心 c、半徑 rad、n 片小枝葉。top、low＝整棵樹的頂和底，決定明暗"""
+        core = ICO_V * rad * .80 * [1, 1, squash] * (1 + .3 * (r.random((12, 1)) - .5)) + c; self.add(core, ICO_V, u, .30, ICO_F)
+        d = unit(r.normal(size=(n, 3)) + [0, 0, .35]); rr = rad * (.72 + .42 * r.random(n) ** .8) * (1 + .16 * np.sin(3 * np.arctan2(d[:, 1], d[:, 0]) + 6.3 * r.random()))
+        p = c + d * rr[:, None] * [1, 1, squash]; m = unit(d + .85 * r.normal(size=(n, 3)) * .6); x = unit(np.cross(m, r.normal(size=(n, 3)))); y = np.cross(m, x); s = size * r.uniform(.6, 1.35, n)[:, None]
+        q = np.stack([p - x * s * .5, p - y * s * .28 + m * s * .10, p + x * s * .62, p + y * s * .30 + m * s * .06], 1).reshape(-1, 3)      # 菱形小枝：四個角不在同一平面，亮暗才會碎
+        nn = np.repeat(unit(d * .75 + m * .45 + [0, 0, .15]), 4, 0); h = np.clip((p[:, 2] - low) / max(top - low, .1), 0, 1); vis = np.repeat((.50 + .32 * h + .22 * np.clip(d[:, 2], -.6, 1)) * r.uniform(.84, 1.10, n), 4)
+        i = np.arange(n)[:, None] * 4; self.add(q, nn, u, vis, np.concatenate([i + [0, 1, 2], i + [0, 2, 3]]))
+
+    def arrays(self):
+        return np.concatenate(self.v) * 100, np.concatenate(self.n), np.concatenate(self.t), np.concatenate(self.f)
+
+
+def broad(M, r, x, y, H, R, flat=0.):
+    """闊葉樹：主幹分叉，每根枝條頂著一團葉叢；flat＝1 平頂寬冠"""
+    u = r.uniform(); lean = r.normal(size=2) * .06 * H; z0 = H * r.uniform(.30, .42); fork = np.array([x + lean[0] * .4, y + lean[1] * .4, z0]); M.stick(np.array([x, y, -4.]), fork, .035 * H, .024 * H, u)
+    k = int(r.integers(9, 14)); w0 = r.uniform(0, 6.3); low = H * (.62 if flat else .30)
+    for i in range(k):
+        t = i / k; w = w0 + i * 2.4 + r.uniform(-.5, .5); q = R * (t ** .5) * r.uniform(.72, 1.08); top = (.90 - .22 * (q / R) ** 2 if flat else .84 - .46 * (q / R) ** 1.6) * r.uniform(.88, 1.1)
+        c = np.array([x + lean[0] + np.cos(w) * q, y + lean[1] + np.sin(w) * q, H * top]); rad = R * r.uniform(.36, .60) * (1 - .25 * t)
+        if i % 3 == 0: M.stick(fork, c - [0, 0, rad * .3], .014 * H, .006 * H, u)
+        M.clump(r, c, rad, int(np.clip(44 * rad ** 1.5, 34, 150)), .74 + .06 * R, u, H, low, .52 if flat else .74)
+
+
+def pine(M, r, x, y, H, R):
+    """松：一層層往外平伸、下大上小、層間有空隙"""
+    u = r.uniform(); M.stick(np.array([x, y, -4.]), np.array([x, y, H * .95]), .026 * H, .004 * H, u); k = int(r.integers(7, 10))
+    for i in range(k):
+        t = i / (k - 1); z = H * (.24 + .72 * t); ro = R * (1 - t) ** .8 * r.uniform(.8, 1.12) + .25; m = max(1, int(round(6 * (1 - t) + .6)))
+        for j in range(m):
+            w = i * 1.3 + j * 6.283 / m + r.uniform(-.35, .35); c = np.array([x + np.cos(w) * ro * .62, y + np.sin(w) * ro * .62, z - .10 * ro]); M.clump(r, c, max(ro * .48, .4), int(np.clip(30 * ro ** 1.2, 14, 44)), .55, u, H, H * .1, .42)
+
+
+def shrub(M, r, x, y, H):
+    u = r.uniform(); k = int(r.integers(2, 5))
+    for i in range(k): M.clump(r, np.array([x + r.normal() * H * .42, y + r.normal() * H * .42, H * r.uniform(.30, .52)]), H * r.uniform(.42, .68), int(np.clip(38 * H, 30, 80)), .34 + .07 * H, u, H, -.2, .70)
+
+
+def ring(r, i, n, R):
+    w = i * 2.4 + r.uniform(-.45, .45); q = (i / max(n - 1, 1)) ** .5 * R; return np.cos(w) * q, np.sin(w) * q
+
+
+def grove(kind, seed):
+    r = np.random.default_rng(seed); M = Mesh(); n = dict(A=6, B=4, C=7, D=0, E=8)[kind]
+    for i in range(n):
+        x, y = ring(r, i, n, 9.5)
+        if kind == "A": H = r.uniform(6.5, 12.5); broad(M, r, x, y, H, H * r.uniform(.38, .52))
+        elif kind == "B": H = r.uniform(7.5, 11.5); broad(M, r, x, y, H, H * r.uniform(.50, .64), 1.)
+        elif kind == "C": H = r.uniform(7., 16.); pine(M, r, x, y, H, H * r.uniform(.20, .27))
+        else: H = (14.5, 5., 9.5, 4., 7., 11.5, 3.6, 5.5)[i] * r.uniform(.88, 1.12); broad(M, r, x, y, H, H * r.uniform(.32, .46))
+    for i in range(16 if kind == "D" else 7):      # 灌木：D 整叢都是；其他種在樹腳外圍，填林下的空地
+        x, y = ring(r, i, 16, 9.5) if kind == "D" else (lambda w, q: (np.cos(w) * q, np.sin(w) * q))(r.uniform(0, 6.3), r.uniform(5., 13.)); shrub(M, r, x, y, r.uniform(1.1, 3.4) if kind == "D" else r.uniform(.9, 2.2))
+    return M.arrays()
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    for name, seed, count, pine in (("A", 3, 6, False), ("B", 11, 5, False), ("C", 29, 6, True)):
-        v, nr, t, f = grove(seed, count, pine)
+    for name, seed in (("A", 3), ("B", 11), ("C", 29), ("D", 41), ("E", 57)):
+        v, nr, t, f = grove(name, seed)
         with open(os.path.join(out, "SM_AzrGrove_%s.obj" % name), "w", newline="\n") as o:
             o.write("o SM_AzrGrove_%s\n" % name)
             o.writelines("v %.1f %.1f %.1f\n" % tuple(x) for x in v)
@@ -83,4 +101,5 @@ def main(out):
         print(name, len(v), "頂點", len(f), "三角形")
 
 
-main(sys.argv[1])
+if __name__ == "__main__":
+    main(sys.argv[1])

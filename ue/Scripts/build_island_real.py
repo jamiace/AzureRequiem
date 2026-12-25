@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""島的寫實地表與樹（第九輪，CloudLook 1 用）：M_AzrIslandReal、M_AzrGrove、SM_AzrGrove_A/B/C（Nanite）。先跑過 build_weather_content.py、build_real_cloud.py。
+"""島的寫實地表與樹（第九輪，CloudLook 1 用）：M_AzrIslandReal、M_AzrGrove、SM_AzrGrove_A～E（Nanite）。先跑過 build_weather_content.py、build_real_cloud.py。
   樹的網格自己算：python tools/ue/make_grove_meshes.py D:/Azure_Unreal/ue_data/grove（沒有用任何外部素材）"""
 import os, sys
 import unreal as U
@@ -73,11 +73,7 @@ def terrain(g):
 
 def grove(g):
     wp, vn, uv = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800), g.node(U.MaterialExpressionTextureCoordinate, -1800)
-    base = g.custom("樹：底色", """float n = AzrIsland_Noise(W.xy * 0.01 / 90.0), t = UV.x;
-float v = 1.0 - UV.y;      // 匯入 OBJ 時 V 上下顛倒
-float3 c = lerp(float3(0.022, 0.040, 0.011), float3(0.058, 0.078, 0.020), saturate(t * 0.7 + n * 0.5 - 0.1));
-c = lerp(c, float3(0.085, 0.080, 0.028), 0.5 * smoothstep(0.86, 1.0, t));
-return c * lerp(0.16, 1.25, v * v);""", [("W", wp), ("UV", uv)], F3, include=USH)
+    base = g.custom("樹：底色", "return AzrGrove_Base(W, UV.x, 1.0 - UV.y);      // 匯入 OBJ 時 V 上下顛倒", [("W", wp), ("UV", uv)], F3, include=USH)
     base = backlit(g, base, vn)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
     bk = back(g, wp, cam)
@@ -91,7 +87,7 @@ return c * lerp(0.16, 1.25, v * v);""", [("W", wp), ("UV", uv)], F3, include=USH
 
 
 def meshes(mat):
-    for k in "ABC":
+    for k in "ABCDE":
         name = "SM_AzrGrove_" + k
         t = U.AssetImportTask()
         for a, b in (("filename", SRC + "/" + name + ".obj"), ("destination_path", bw.ROOT + "/Meshes"), ("destination_name", name), ("automated", True), ("replace_existing", True), ("save", True)):

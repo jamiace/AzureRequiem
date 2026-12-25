@@ -405,13 +405,13 @@ void AAzrIslandActor::UpdateLook()
 void AAzrIslandActor::PlantGroves()
 {
 	TArray<UStaticMesh*> Meshes;
-	for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C")})
+	for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")})      // 闊葉混合、平頂寬冠、松、灌叢、高矮雜木（tools/ue/make_grove_meshes.py）
 		if (UStaticMesh* S = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Meshes/SM_AzrGrove_%s.SM_AzrGrove_%s"), K, K), nullptr, LOAD_Quiet | LOAD_NoWarn)) Meshes.Add(S);
-	if (Meshes.Num() < 3) { UE_LOG(LogAzrIsland, Warning, TEXT("沒有樹的網格（先跑 ue/Scripts/build_island_real.py）：島上不種樹")); return; }
+	if (Meshes.Num() < 5) { UE_LOG(LogAzrIsland, Warning, TEXT("沒有樹的網格（先跑 ue/Scripts/build_island_real.py）：島上不種樹")); return; }
 	const FVector C0 = GetActorLocation() * 0.01;
 	const double Step = GroveSpacingM;
 	const int32 N = FMath::CeilToInt32(2.0 * IslandHalfM / Step);
-	TArray<TArray<FTransform>> Rows[3];
+	TArray<TArray<FTransform>> Rows[5];
 	for (auto& R : Rows) R.SetNum(N);
 	ParallelFor(N, [&](int32 J)
 	{
@@ -427,13 +427,15 @@ void AAzrIslandActor::PlantGroves()
 			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(0.16f, 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * FMath::Lerp(1.f, 2.4f * FMath::SmoothStep(0.45f, 0.75f, float(Noise01(X / 230.0 + 3.0, Y / 230.0 + 3.0))), FMath::SmoothStep(950.f, 1350.f, Z));      // 高處的散樹一群一群，中間留空地
 			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
 			const float K = Hash01(I + 41, J + 97);
-			const int32 Kind = K < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : (K * 1000.f - FMath::FloorToFloat(K * 1000.f) < 0.5f ? 0 : 1);
+			// 樹種一帶一帶換；林緣、陡坡、零星的多半是灌叢；高處松多
+			const float K2 = Hash01(I + 71, J + 139), Zone = float(Noise01(X / 340.0 + 53.0, Y / 340.0 + 53.0)) + 0.25f * (K2 - 0.5f), Low = FMath::Lerp(0.62f, 0.10f, FMath::SmoothStep(0.25f, 0.75f, F)) + 0.25f * FMath::SmoothStep(0.80f, 0.66f, float(Nrm.Z));
+			const int32 Kind = K < Low ? 3 : Hash01(I + 613, J + 11) < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : Zone < 0.42f ? 1 : Zone < 0.58f ? 4 : 0;
 			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Nrm) * FQuat(FVector::UpVector, Hash01(I, J) * UE_TWO_PI);
 			Rows[Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
 		}
 	});
 	int32 Total = 0;
-	for (int32 K = 0; K < 3; K++)
+	for (int32 K = 0; K < 5; K++)
 	{
 		TArray<FTransform> All;
 		for (TArray<FTransform>& R : Rows[K]) All.Append(R);
@@ -449,7 +451,7 @@ void AAzrIslandActor::PlantGroves()
 		Groves.Add(C);
 		Total += All.Num();
 	}
-	UE_LOG(LogAzrIsland, Log, TEXT("樹叢 %d 叢（每叢 5～6 棵）"), Total);
+	UE_LOG(LogAzrIsland, Log, TEXT("樹叢 %d 叢（五種網格，每叢 4～8 棵加灌木；灌叢沒有喬木）"), Total);
 }
 
 void AAzrIslandActor::Tick(float DeltaSeconds)
