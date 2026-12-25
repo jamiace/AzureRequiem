@@ -1,0 +1,101 @@
+{
+ "note": "塔群（AZR_STORM_SET=Group）配光色組 dusk_04_teal 的天空。天空、後製、時刻照抄；太陽在畫面左邊約 42 度（b 約 26 度）。未在 Unreal 拍過，鏡頭前有沒有島沒查【提案】",
+ "shots": [
+  {
+   "name": "group_04",
+   "pos_ft": [
+    -24711,
+    58352,
+    400
+   ],
+   "yaw": 306,
+   "pitch": 11,
+   "time": 17.07,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealSky": 0,
+    "SkyRayleighScale": 0.07166,
+    "SkyOzone": 1e-05,
+    "SkyRealMie": 0.00193,
+    "PostRealDuskEV": 0,
+    "PostExposureBias": -0.1,
+    "PostContrast": 1.24719,
+    "PostSaturation": 1.22995,
+    "OceanReflection": 1.0,
+    "SkyLightIntensity": 1.8,
+    "CloudTracingMaxKm": 100,
+    "PostWhiteTemp": 4503,
+    "SkyDuskRayleigh": 0.07166,
+    "SkyDuskOzone": 1e-05,
+    "SkyMieHeight": 3.95074,
+    "SkyMultiScatter": 0.59669,
+    "SkyDuskMieMin": 0.0,
+    "SkyDuskGlow": 0,
+    "SkyIslandBacklit": 1,
+    "SkyMieAnisotropy": 0.89933,
+    "SkyRealAerial": 0.6,
+    "CloudTracingHighKm": 100,
+    "CloudRealFloorM": 20
+   },
+   "vfov": 45,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  },
+  {
+   "name": "group_04b",
+   "pos_ft": [
+    1897,
+    72500,
+    400
+   ],
+   "yaw": 290,
+   "pitch": 11,
+   "time": 17.07,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "OceanGrid": 0,
+    "PostBloom": 0.3,
+    "CloudRealSky": 0,
+    "SkyRayleighScale": 0.07166,
+    "SkyOzone": 1e-05,
+    "SkyRealMie": 0.00193,
+    "PostRealDuskEV": 0,
+    "PostExposureBias": -0.1,
+    "PostContrast": 1.24719,
+    "PostSaturation": 1.22995,
+    "OceanReflection": 1.0,
+    "SkyLightIntensity": 1.8,
+    "CloudTracingMaxKm": 100,
+    "PostWhiteTemp": 4503,
+    "SkyDuskRayleigh": 0.07166,
+    "SkyDuskOzone": 1e-05,
+    "SkyMieHeight": 3.95074,
+    "SkyMultiScatter": 0.59669,
+    "SkyDuskMieMin": 0.0,
+    "SkyDuskGlow": 0,
+    "SkyIslandBacklit": 1,
+    "SkyMieAnisotropy": 0.89933,
+    "SkyRealAerial": 0.6,
+    "CloudTracingHighKm": 100,
+    "CloudRealFloorM": 20
+   },
+   "vfov": 45,
+   "date": [
+    2026,
+    3,
+    20
+   ]
+  }
+ ]
+}

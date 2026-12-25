@@ -75,6 +75,7 @@
   X(SkyHorizonCumulus, Atmos, Float, FW|FM|FP, 0, 1, 0, 0.01, "海平線遠方積雲", "0～1", "【提案】0＝關；45 km 以外的一整排積雲畫在天空球上（AzrHorizon.ush、T_AzrHorizon），太陽一動受光跟著變") \
   X(SkyHorizonHaze,  Atmos, Float, FW|FM|FP, 0, 5, 1, 0.05,  "遠方積雲的霧", "倍", "【提案】1＝平常；2～3＝底部整個化進貼海的霧（照片 25、28）") \
   X(SkyNightLate,    Atmos, Float, FW|FM, 0, 1, 0, 0.01,    "夜空晚一點才蓋上", "0～1", "【提案】0＝照網頁（太陽 20 度就開始混進夜空、0 度已 78%）；1＝太陽 -5 度才開始、-11 度蓋滿，中間全是物理天空，也不加畫上去的餘暉") \
+  X(SkyNightFine,    Atmos, Float, FW|FM, 0, 1, 0, 0.01,    "星星改成細點", "0～1", "【提案】0＝照網頁的星星（近看又大又亮，像下雪）；1＝每顆一兩個像素，暗的多、亮的少，月亮附近看不到") \
   X(SkyNightStars,   Atmos, Float, FW, 0, 1, 1, 0.01,       "星星清晰度", "0～1", "網頁 uNightClarity.x（WorldView.ts:2277）：晴 1、多雲 0.24、雨 0；× 暮光 smoothstep(太陽 −3°～−8°)。陰 0、雷雨 0、霧 0.24 是【提案】（網頁沒有這三種天氣）") \
   X(SkyNightGalaxy,  Atmos, Float, FW, 0, 1, 1, 0.01,       "銀河清晰度", "0～1", "網頁 uNightClarity.y：晴 1、多雲 0、雨 0；× 暮光 smoothstep(太陽 −12°～−18°)。陰、雷雨、霧 0 是【提案】") \
   X(SkyHazeMode,     Atmos, Enum,  0, 0, 1, 0, 1,          "takram 薄霧的做法", "", "網頁 takram approximateHaze（clouds.frag:654、合成 994：mix(color, haze.rgb, haze.a)，haze.rgb 已乘 a → 加上去的光是 a²）。0＝UE 高度霧（FogFromWebHaze，第四輪；加上去的光是 a）；1＝後製材質 M_AzrWebHaze 照網頁算（AzrHaze.ush AzrHaze_UE_TakramPost，UE 高度霧濃度設 0）。第五輪 ROG 實拍：1 讀不到雲的距離，會把海面遠處的霧蓋在雲上、在地平線切出橫線 → 預設 0；高空的淡褐線改由網頁的密度門檻（WebHazeCutoff）解決") \
@@ -252,6 +253,7 @@
   X(CloudRealKitUBelly, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、散布積雲：雲底柔的垂團、薄處透光", "0～1", "【提案】0＝原樣；最多往下垂約 480 m") \
   X(CloudRealKitTwi, CloudReal, Float, FW|FP, 0, 20, 0, 0.1, "日落後雲的天光", "倍", "【提案】0＝原樣；太陽低於 +1 度開始、-3 度加滿") \
   X(CloudRealKitTeal, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "日落雲腹偏青灰", "0～1", "【提案】0＝藍紫（原樣）、1＝青灰") \
+  X(CloudRealKitGray, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天雲的暗面偏灰", "0～1", "【提案】0＝偏藍（原樣）、1＝中性灰；高空看雲海用") \
   X(CloudRealKitLid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "兩層雲中間：下層雲頂被上層擋光轉灰", "0～1", "【提案】0＝原樣；照片 95 用 1") \
   X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
   X(CloudRealKitUTuft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、小積雲改看第二張分布圖：大小懸殊的雲堆", "0～1", "【提案】0＝原樣") \
@@ -333,19 +335,22 @@
   X(OceanV2DeepM,    Ocean, Float, FM|FP, 50, 5000, 700, 10,  "離岸幾公尺完全深藍", "m", "【提案】") \
   X(OceanV2CrestSSS, Ocean, Float, FW|FM|FP, 0, 4, 1, 0.01,   "浪頭透光", "倍", "【提案】逆光時浪峰薄處透出的碧綠光") \
   X(OceanV2MinRough, Ocean, Float, FM|FP, 0, 1, 0.03, 0.001,  "新海面最小粗糙度", "", "【提案】新海面的粗糙度由物理算（Cox–Munk 扣掉看得到的浪），這是下限；舊海面的 OceanRoughness 不用") \
-  X(OceanSea22Sky,   Ocean, Float, FM|FP, 0, 1, 0, 0.01,      "日落的海：遠海映同方位的天", "0～1", "【提案】太陽 14° 以下、低空：遠海的倒影換成同一方位、仰角約 7.5° 的天色，天空怎麼變海就跟著變；0＝關") \
-  X(OceanSea22Spark, Ocean, Float, FM|FP, 0, 1, 0, 0.01,      "日落的海：太陽倒影的碎亮片", "倍", "【提案】越靠近海平線越亮，由很多細碎亮片排成；0＝關") \
-  X(OceanSea22Trough, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：波谷更暗", "0～1", "【提案】朝鏡頭的浪面看進水裡，比較暗；0＝關") \
-  X(OceanSea22Isle, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：島的倒影", "0～1", "【提案】島逆光時倒影和剪影同色、再暗一點，邊緣跟著波紋碎開；倒影裡不再疊天色；0＝關") \
+  X(OceanSea22Sky,   Ocean, Float, FM|FP, 0, 1, 1, 0.01,      "日落的海：遠海映同方位的天", "0～1", "【提案】太陽 14° 以下、低空：遠海的倒影換成同一方位、仰角約 7.5° 的天色，天空怎麼變海就跟著變；0＝關") \
+  X(OceanSea22Spark, Ocean, Float, FM|FP, 0, 1, 1, 0.01,      "日落的海：太陽倒影的碎亮片", "倍", "【提案】越靠近海平線越亮，由很多細碎亮片排成；0＝關") \
+  X(OceanSea22Trough, Ocean, Float, FM|FP, 0, 1, 0.7, 0.01, "日落的海：波谷更暗", "0～1", "【提案】朝鏡頭的浪面看進水裡，比較暗；0＝關") \
+  X(OceanSea22Isle, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落的海：島的倒影", "0～1", "【提案】島逆光時倒影和剪影同色、再暗一點，邊緣跟著波紋碎開；倒影裡不再疊天色；0＝關") \
   X(OceanSea22Haze, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：霧", "0～1", "【提案】遠海融進海平線的天色，海天幾乎接在一起；要配合天空的霧才開；0＝關") \
-  X(OceanSea22Near, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：近景暗藍綠", "0～1", "【提案】近處浪面少一點橘、多一點暗藍綠，太陽那一道不變；0＝關") \
+  X(OceanSea22Near, Ocean, Float, FM|FP, 0, 1, 0.7, 0.01, "日落的海：近景暗藍綠", "0～1", "【提案】近處浪面少一點橘、多一點暗藍綠，太陽那一道不變；0＝關") \
   X(OceanSea22Line, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：海平線壓暗", "0～1", "【提案】貼海平線的海比天暗一點，留一條乾淨的界線；0＝關") \
-  X(OceanSea22Fly, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：碎亮片換高度不跳格", "0～1", "【提案】爬升、下降時亮片大小兩級之間漸變；0＝關") \
-  X(OceanSea22Grad, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：遠海上下漸層", "0～1", "【提案】遠海映的天隨遠近換仰角：海平線映最低的天，往下慢慢映到較高的天；左右照同方位；0＝關") \
-  X(OceanSea22Ripple, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落的海：遠海細浪紋", "0～1", "【提案】很細的橫向明暗，越遠越密越淡；0＝關") \
+  X(OceanSea22Fly, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落的海：碎亮片換高度不跳格", "0～1", "【提案】爬升、下降時亮片大小兩級之間漸變；0＝關") \
+  X(OceanSea22Grad, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落的海：遠海上下漸層", "0～1", "【提案】遠海映的天隨遠近換仰角：海平線映最低的天，往下慢慢映到較高的天；左右照同方位；0＝關") \
+  X(OceanSea22Ripple, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落的海：遠海細浪紋", "0～1", "【提案】很細的橫向明暗，越遠越密越淡；0＝關") \
   X(OceanSea22Night, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "夜晚的海", "0～1", "【提案】太陽 −4°～−9° 漸入：水色改成很暗的藍黑、映同方位的夜空、月光倒影碎成橫向亮片；0＝關") \
   X(OceanSea22Day, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "陰天與霧白天的海", "0～1", "【提案】白天：天越灰、越白，水色越灰，遠海接到低空的天色；0＝關") \
-  X(OceanSea22Glow, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落日出的海：太陽那側遠海更亮", "0～1", "【提案】遠海映緊貼海平線、同方位的天，越靠近太陽越亮，往兩側往近處淡掉；太陽在海平線下也有；0＝關") \
+  X(OceanSea22Glow, Ocean, Float, FM|FP, 0, 1, 1, 0.01, "日落日出的海：太陽那側遠海更亮", "0～1", "【提案】遠海映緊貼海平線、同方位的天，越靠近太陽越亮，往兩側往近處淡掉；太陽在海平線下也有；0＝關") \
+  X(OceanSea22Rich, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落日出的海：遠海顏色", "0～1", "【提案】遠海顏色濃一點，近太陽亮、兩側暗（要開 Glow）；0＝關") \
+  X(OceanSea22Shore, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落日出的海：水色與逆光", "0～1", "【提案】島腳不再有純藍邊、太陽 6～18° 的逆光海面不發白；0＝關") \
+  X(OceanSea22High, Ocean, Float, FM|FP, 0, 1, 0, 0.01, "日落日出的海：高空往下看", "0～1", "【提案】3,300～8,900 呎漸入：雲塔底下的海是深藍，不是暗紫塊；低空不變；0＝關") \
   /* ---------------- 曝光與調色（UE Post Process Volume） ---------------- */ \
   X(PostExposureMode, Post, Enum,  0, 0, 2, 2, 1,             "曝光模式", "", "0 自動（直方圖）、1 固定 EV100、2 網頁（固定，EV100＝log2(太陽照度÷1.7505÷12)＋log2(CloudExposure)，網頁 EXPOSURE 10×exp，見 AzrWebSky.h）") \
   X(PostExposureBias, Post, Float, FW, -10, 10, 0, 0.05,       "曝光補償", "EV", "網頁 exp 另有雲曝光倍率；UE 預設 0") \

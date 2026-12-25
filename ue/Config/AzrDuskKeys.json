@@ -16,7 +16,7 @@
     "PostContrast": 1.10114,
     "PostExposureBias": 1.17,
     "PostRealDuskEV": 0.0,
-    "PostSaturation": 1.724,
+    "PostSaturation": 1.45,
     "PostWhiteTemp": 6500.0,
     "SkyDuskGlow": 0.0,
     "SkyDuskMieMin": 0.0,
@@ -54,6 +54,7 @@
     "SkyLightIntensity": 2.5,
     "SkyMieHeight": 1.583,
     "SkyMultiScatter": 0.521,
+    "SkyNightFine": 1.0,
     "SkyNightGalaxy": 0.0,
     "SkyNightLate": 1.0,
     "SkyNightStars": 0.0,
@@ -87,6 +88,7 @@
     "SkyLightIntensity": 1.8,
     "SkyMieHeight": 2.15514,
     "SkyMultiScatter": 1.99846,
+    "SkyNightFine": 1.0,
     "SkyNightGalaxy": 0.0,
     "SkyNightLate": 1.0,
     "SkyNightStars": 0.0,
@@ -120,6 +122,7 @@
     "SkyLightIntensity": 1.8,
     "SkyMieHeight": 2.15514,
     "SkyMultiScatter": 1.99846,
+    "SkyNightFine": 1.0,
     "SkyNightGalaxy": 0.0,
     "SkyNightLate": 1.0,
     "SkyNightStars": 0.0,
@@ -150,6 +153,7 @@
     "PostExposureBias": 4.0,
     "PostSaturation": 0.75,
     "PostWhiteTemp": 6500.0,
+    "SkyNightFine": 1.0,
     "SkyNightGalaxy": 0.0,
     "SkyNightLate": 1.0,
     "SkyNightStars": 0.4
@@ -177,6 +181,7 @@
     "PostExposureBias": -0.2,
     "PostSaturation": 1.0,
     "PostWhiteTemp": 10500.0,
+    "SkyNightFine": 1.0,
     "SkyNightGalaxy": 0.0,
     "SkyNightStars": 0.4
    }

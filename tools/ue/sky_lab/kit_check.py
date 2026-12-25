@@ -9,10 +9,11 @@ TMP = tempfile.mkdtemp()
 MAP2 = {}; NIGHT = {}
 for v in ("new", "old"):
     os.makedirs(f"{TMP}/{v}")
-    for f in ("AzrSkyKit.ush", "AzrCloud.ush"):
+    for f in ("AzrSkyKit.ush", "AzrCloud.ush", "AzrValleyFog.ush"):
         s = open(f"{ROOT}/ue/Shaders/{f}", encoding="utf-8").read() if v == "new" else subprocess.check_output(["git", "-C", ROOT, "show", f"{OLD}:ue/Shaders/{f}"], text=True)
         s = s.replace("/Project/AzrWeather/", "")
-        if f == "AzrSkyKit.ush": MAP2[v] = "Texture2D Map2" in s; NIGHT[v] = "CityDome" in s; s = s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ")      # 2026-12-25 起雲的函式多收第二張分布圖
+        if f == "AzrSkyKit.ush": MAP2[v] = "Texture2D Map2" in s; NIGHT[v] = "CityDome" in s
+        if f != "AzrCloud.ush": s = s.replace("Texture2D ", "FT2 ").replace("Texture3D ", "FT3 ")      # 2026-12-25 起雲的函式多收第二張分布圖
         open(f"{TMP}/{v}/{f}", "w", encoding="utf-8").write(s)
 SRC = r"""struct FT2 { int d; float4 SampleLevel(SamplerState s, float2 u, float l) { float a = exp2(-max(l - 5.0, 0.0) * 0.5); u *= 6.2831853; return 0.5 + a * float4(0.28*sin(7*u.x+2*sin(5*u.y))+0.2*sin(23*u.y+3*u.x), 0.4*sin(9*u.y+u.x), 0.4*sin(11*u.x-6*u.y), 0.4*sin(6*u.x+8*u.y)); } };
 struct FT3 { int d; float4 SampleLevel(SamplerState s, float3 u, float l) { float a = exp2(-l); u *= 6.2831853; return 0.5 + a * 0.45 * float4(sin(3*u.x+u.y)*sin(4*u.z), sin(5*u.y+2*u.z)*cos(3*u.x), sin(7*u.x)*cos(6*u.y+u.z), sin(9*u.z+4*u.x)*cos(8*u.y)); } };
