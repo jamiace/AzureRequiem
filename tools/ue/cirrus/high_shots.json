@@ -1445,7 +1445,9 @@
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "SkyLightIntensity": 2.2,
-    "CloudRealKitCDir": 0.19
+    "CloudRealKitCDir": 0.19,
+    "SunCloudLight": 0.5,
+    "CloudRealKitLit": 1.1
    },
    "vfov": 50,
    "date": [
@@ -1516,7 +1518,8 @@
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "SkyLightIntensity": 2.2,
-    "CloudRealKitCDir": 0.19
+    "CloudRealKitCDir": 0.19,
+    "SunCloudLight": 1
    },
    "vfov": 50,
    "date": [
@@ -1586,7 +1589,9 @@
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "SkyLightIntensity": 2.2,
-    "CloudRealKitCDir": 0.19
+    "CloudRealKitCDir": 0.19,
+    "SunCloudLight": 0.5,
+    "CloudRealKitLit": 1.1
    },
    "vfov": 50,
    "date": [
@@ -1631,7 +1636,7 @@
     "CloudRealKitBOffE": -4.87,
     "CloudRealKitBOffN": 27.39,
     "CloudRealKitARag": 0.7,
-    "CloudRealKitShade": 0.9,
+    "CloudRealKitShade": 1.6,
     "CloudRealKitWarm": 0.15,
     "CloudRealSky": 0,
     "SkyRayleighScale": 0.05,
@@ -1652,7 +1657,7 @@
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0.15,
-    "CloudRealKitLit": 0.12,
+    "CloudRealKitLit": 0.2,
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitCDir": 0.2

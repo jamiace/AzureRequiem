@@ -127,7 +127,7 @@ def night_sky(az, el, maz, mel, sel, hour, pix, stars=1., fine=0.):
     if fine > 0:      # 細星星（AzrNight_StarsFine）
         A = np.abs(st); f = np.argmax(A, -1); q = np.where((f == 0)[..., None], st[..., [1, 2]], np.where((f == 1)[..., None], st[..., [0, 2]], st[..., [0, 1]])) / np.max(A, -1)[..., None]; f = 2 * f + (np.take_along_axis(st, f[..., None], -1)[..., 0] <= 0)
         def lay(f, g, ch):
-            c = (q * .5 + .5) * g; i = np.floor(c); X, Y = i[..., 0] + f * 61, i[..., 1] + f * 113; hx, hy = hsh(X + 7, Y + 7); ox, oy = hsh(X + 29, Y + 29); l = np.hypot(c[..., 0] - i[..., 0] - .2 - .6 * ox, c[..., 1] - i[..., 1] - .2 - .6 * oy) * 1.5708 / g
+            c = (q * .5 + .5) * g; i = np.floor(c); X, Y = i[..., 0] + f * 61, i[..., 1] + f * 113; hx, hy = hsh(X + 7, Y + 7); ox, oy = hsh(X + 29, Y + 29); U = lambda a, b: np.stack([a, b, np.ones_like(a)], -1) / np.sqrt(a * a + b * b + 1)[..., None]; l = np.linalg.norm(U(q[..., 0], q[..., 1]) - U((i[..., 0] + .2 + .6 * ox) / g * 2 - 1, (i[..., 1] + .2 + .6 * oy) / g * 2 - 1), axis=-1)
             return np.where(hx < ch, 0, np.exp(-l * l / (2 * max(pix * .62, .00035) ** 2)) * (.1 + .9 * hy ** 7))[..., None], _ss(0, .6, hx * 131 % 1)[..., None]
         (b0, h0), (b1, _) = lay(f, 40., .93), lay(f + 6, 90., .95); sky = sky + fine * stars * ab * _ss(-3, -8, sel) * _ss(0, .1, 1 - d @ m)[..., None] * ((np.array([1, .8, .62]) * (1 - h0) + np.array([.74, .86, 1]) * h0) * b0 + np.array([.86, .92, 1]) * b1 * .3)
     r = np.degrees(np.arccos(np.clip(d @ m, -1, 1))) / np.degrees(.0094); ma = _ss(-.018, .12, m[1]); aa = np.clip(pix / .0094, .015, .65)
