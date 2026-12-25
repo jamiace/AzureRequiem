@@ -14,7 +14,7 @@ struct TrueSunLight {
   double ev100 = 0;                // 固定曝光
 };
 
-inline constexpr double kTrueSunMoonColor[3] = {.42, .78, 1.90};      // 月光顏色（和雲、天空同一個）：眼睛在暗處偏藍，低月才不會把雲照成泥黃【提案】
+inline constexpr double kTrueSunMoonColor[3] = {.50, .80, 1.60};      // 月光顏色（和雲、天空同一個）：眼睛在暗處偏藍，低月才不會把雲照成泥黃【提案】
 inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點（引擎的底是 10 點 × 倍率）
 // 大氣（每公里）：接近螢幕三原色的波長；引擎預設 680／550／440 nm 日落後會發桃紅
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.0024, .0020, .0002};

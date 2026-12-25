@@ -9,7 +9,7 @@ TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=.773, O=.324, E=.501, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=25., ext=.05, erode=.55,      # 雲
            sun=120000., moon=.20, ev=0., e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
-MOON = [.42, .78, 1.90]      # 月光的顏色：暗處眼睛偏藍，同 kTrueSunMoonColor
+MOON = [.50, .80, 1.60]      # 月光的顏色：暗處眼睛偏藍，同 kTrueSunMoonColor
 GRADE = dict(ColorContrast=1.35, ColorContrastShadows=.76, ColorSaturation=1.12)      # 最後調色：全時刻同一組
 HQ = 32      # 多次散射表邊長（引擎預設 32，HighQuality 1、SampleCount 30）
 
@@ -31,7 +31,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
     D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 60.); return D, SHN
 
 
-EVX = ([-30., -17., -13., -4.2, 0., 2.2, 4.4, 10.], [-10.3, -2.6, 0., 8., 11.7, 13.2, 14.15, 17.3])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後幾乎全補，像眼睛適應黑暗；入夜補六成，夜才暗得下來
+EVX = ([-30., -17., -14., -10., -4.2, -1.2, 0., 2.2, 4.4, 10.], [-11.2, -3.4, -1.25, 2.5, 8., 10.85, 12.4, 13.3, 14.15, 17.3])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後幾乎全補，像眼睛適應黑暗；入夜補六成，夜才暗得下來
 def exposure(E, P): return P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX)
 
 
