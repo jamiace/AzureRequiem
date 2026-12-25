@@ -29,7 +29,7 @@
     "CloudRealKitBBaseM": 3900,
     "CloudRealKitBThickM": 220,
     "CloudRealKitCAmt": 1.6,
-    "CloudRealKitShade": 3.0,
+    "CloudRealKitShade": 0.8,
     "CloudRealKitDens": 0.022,
     "CloudRealKitBMix": 1,
     "CloudRealKitARag": 1.4,
@@ -37,9 +37,11 @@
     "CloudRealKitRim": 1.0,
     "CloudRealKitCDir": 250.06,
     "SkyRealMie": 0.012,
-    "PostExposureBias": -1.25,
+    "PostExposureBias": -1.7,
     "CloudRealKitRound": 1,
-    "CloudTracingMaxKm": 150
+    "CloudTracingMaxKm": 150,
+    "CloudRealKitLit": 0.5,
+    "SunCloudLight": 2.5
    },
    "vfov": 50,
    "date": [
