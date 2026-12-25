@@ -389,6 +389,7 @@ static const float AZR_SEA45_GUST = 1.0;      // 白天離岸較遠、往下看�
 static const float AZR_SEA44_RES = 1.0;      // 白天的海：低解析度算圖時，浪和粗糙度照輸出解析度算；0＝原樣【提案】      //cu44
 static const float AZR_SEA42_FOOT = 1.0;      // 島腳的純藍邊：只在島的倒影裡把水色換成暗的中性色，太陽 9 度以上、沒開 Isle 或 Glow 時完全不變；0＝原樣【提案】      //cu42
 static const float AZR_SEA_BK = 1.0;      // 太陽 6～14 度：日落的海與白天的海兩段平分，不重複疊加；0＝原樣【提案】      //bk
+static const float AZR_SEA26_GLARE = 1.0;      // 白天面向太陽的反光收成一粒粒；0＝原樣【提案】      //gl26
 static const float AZR_SEA24_BODY = 0.08;      // 夜裡近處的海至少有頭頂夜空的幾成亮【提案】      //nt25
 static const float AZR_SEA24_MOON = 7.0;      // 月光亮片有多亮（那一帶天空的幾倍）【提案】      //sea24
 static const float AZR_SEA22_AMP = 2.0;      // 碎亮片有多亮（那一帶天空的幾倍）【提案】      //sea22
@@ -890,6 +891,21 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		O.Sss = lerp(O.Sss, (o49 * (1.0 - i49) + is49 * i49) * (1.0 - O.Foam), k49);      //cu49
 		O.Scat *= lerp(1.0, 0.7, k49); AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - k49);      // 引擎自己的倒影和太陽亮點關掉，不重複疊      //cu49
 	}      //cu49
+	// 白天面向太陽：引擎的太陽反光整塊超過白、糊成一片死白（多雲 16:30 實拍）。太陽那一側平均留四成多，並照小浪面有亮有暗，看得出是一粒粒閃光。背對太陽、灰天、日落日出不變【提案】      //gl26
+	float k26 = AZR_SEA26_GLARE * (1.0 - AZR_SEA22_DAY) * smoothstep(9.0, 15.0, SunDir.w) * (1.0 - smoothstep(60.0, 75.0, SunDir.w));      //gl26
+	if (k26 > 0.0)      //gl26
+	{      //gl26
+		float az26 = acos(clamp(-dot(vh, sh), -1.0, 1.0)), el26 = tan(radians(min(SunDir.w, 76.0))), dn26 = max(tanC - el26, 0.0) / (0.35 + 0.5 * el26);      // 比太陽的倒影更往下看就漸漸不管      //gl26
+		float w26 = k26 * exp(-0.5 * az26 * az26 / 0.05) * exp(-dn26 * dn26);      //gl26
+		if (w26 > 0.01)      //gl26
+		{      //gl26
+			// 橫向的方位取固定 18 格之一、交界漸變：同日落那一套，太陽移動時閃光不會跟著滑      //gl26
+			float n26 = atan2(vh.y, vh.x) / 0.3490659, m26 = round(n26), d26 = n26 - m26, x26 = 0.5 * smoothstep(0.36, 0.5, abs(d26)), a26 = m26 * 0.3490659, b26 = a26 + (d26 < 0.0 ? -0.3490659 : 0.3490659);      //gl26
+			float gr26 = AzrV2_Grain(P, float2(cos(a26), sin(a26)), max(fx, fy), min(fx, fy), T); if (x26 > 0.0) gr26 = lerp(gr26, AzrV2_Grain(P, float2(cos(b26), sin(b26)), max(fx, fy), min(fx, fy), T), x26);      //gl26
+			float keep26 = lerp(0.42, lerp(0.14, 0.80, smoothstep(0.38, 0.74, gr26)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)));      // 遠處一個像素有很多浪面，只留淡淡的紋      //gl26
+			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, keep26, w26);      //gl26
+		}      //gl26
+	}      //gl26
 	return O;
 }
 

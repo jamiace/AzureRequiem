@@ -40,8 +40,8 @@ void GreyDusk(Params& p, double el) {
   if (fog > 0) {
     const double d = Smooth(-5.0, -0.5, el);      // 太陽下山後沒有陽光照亮水氣：和其他灰天一樣淡，不然海平線一條深藍黑帶（6c3007f 實拍 18:30）
     p[P::SkyRealMie] = Mix(p[P::SkyRealMie], Mix(0.03, 0.05, d), fog); p[P::SkyRealAerial] = Mix(p[P::SkyRealAerial], Mix(0.6, 1.5, d), fog);
-    p[P::SkyMultiScatter] = Mix(p[P::SkyMultiScatter], Mix(1.0, 2.0, d), fog); p[P::CloudRealKitRain] = Mix(p[P::CloudRealKitRain], Mix(0.5, 1.0, d), fog);
-    p[P::PostExposureBias] = p[P::PostExposureBias] + 0.7 * fog * d;
+    p[P::SkyMultiScatter] = Mix(p[P::SkyMultiScatter], Mix(1.0, 2.0, d), fog); p[P::CloudRealKitRain] = Mix(p[P::CloudRealKitRain], Mix(0.0, 1.0, d), fog);      // 太陽下山後不要遠方雨幕：雨幕比雲暗，海平線上一段一段的黑帶就是它（18:30 實拍，暗的方位和雨幕完全對得上）
+    p[P::PostExposureBias] = p[P::PostExposureBias] + (0.7 * d - 1.0) * fog;      // -1：白天的底加亮了 1 級，傍晚維持原本的亮度
   }
   p[P::SunCloudLight] = p[P::SunCloudLight] * (1.0 - k * (1.0 - Smooth(0.0, 10.0, el)));
   p[P::PostExposureBias] = p[P::PostExposureBias] - 1.6 * k * (1.0 - Smooth(-1.0, 8.0, el)) * Smooth(-5.0, -1.0, el);
