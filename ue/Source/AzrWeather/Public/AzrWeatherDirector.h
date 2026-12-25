@@ -183,6 +183,7 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolCloudMat;      // 固定在世界座標的立體雲（azr.CloudVol＝1）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitCloudMat;      // 會變化的天空（CloudRealKit＝1；ue/Scripts/build_sky_kit.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitDeckMat;      // 同上的精簡版（azr.KitLite）：層雲
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitSeaMat;      // 精簡版：雲海
