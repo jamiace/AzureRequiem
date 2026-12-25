@@ -36,6 +36,13 @@ void BakeRealSkyDusk(Params& p, double el, double camFt) {
 void GreyDusk(Params& p, double el) {
   const double k = p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 ? p[P::CloudRealKitFull] : 0.0;
   if (!(k > 0)) return;
+  const double fog = k * Smooth(0.03, 0.3, p[P::SkyRealMie]) * (1.0 - Smooth(2.0, 14.0, el));      // 霧天的濃水氣：太陽低時光走不進來，會一片黑，收淡、改靠雨霧那層灰【提案】
+  if (fog > 0) {
+    const double d = Smooth(-10.0, -4.0, el);      // 夜裡沒有陽光照亮水氣：和其他灰天一樣淡，不然海平線一條黑帶
+    p[P::SkyRealMie] = Mix(p[P::SkyRealMie], Mix(0.03, 0.05, d), fog); p[P::SkyRealAerial] = Mix(p[P::SkyRealAerial], Mix(0.6, 5.0, d), fog);
+    p[P::SkyMultiScatter] = Mix(p[P::SkyMultiScatter], Mix(1.0, 2.0, d), fog); p[P::CloudRealKitRain] = Mix(p[P::CloudRealKitRain], Mix(0.5, 1.0, d), fog);
+    p[P::PostExposureBias] = p[P::PostExposureBias] + 0.7 * fog * d;
+  }
   p[P::SunCloudLight] = p[P::SunCloudLight] * (1.0 - k * (1.0 - Smooth(0.0, 10.0, el)));
   p[P::PostExposureBias] = p[P::PostExposureBias] - 1.6 * k * (1.0 - Smooth(-1.0, 8.0, el)) * Smooth(-5.0, -1.0, el);
 }
