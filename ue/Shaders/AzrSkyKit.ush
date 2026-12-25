@@ -870,9 +870,9 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		O.Extinction = K.Dens * d0 * lerp(d0, 1.0, 0.25) * (mid ? 0.8 : 1.0) * (cu ? 1.0 : lerp(0.10, 1.0, smoothstep(30.0, lerp(330.0, 170.0, smoothstep(0.08, 0.30, SunDir.z)), T + 90.0 * (n.r - 0.5)))) * lerp(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.5, h), farS);      // 薄的地方透光：洞的邊緣慢慢變薄，不是剪紙般的硬邊
 		if (farK > 0.0)
 		{
-			// 越遠越淡，一層層融進天色。低太陽那幾度再薄一點：日落的太陽要看得到，不能被一百公里外的雲整個蓋掉
+			// 越遠越淡，一層層融進天色。低太陽正前方不變淡那麼多：太陽圓盤比天空亮一千倍以上，雲太薄就整顆透出來，看起來像在雲的前面（導演 2026-12-25）【提案】
 			float lowF = 1.0 - smoothstep(0.08, 0.30, SunDir.z), sa = degrees(acos(clamp(dot(RelCm, SunDir) / max(length(RelCm), 1.0), -1.0, 1.0)));
-			O.Extinction *= exp(-farK * (3.2 - 1.6 * K.FarMid * (1.0 - lowF) + 2.6 * lowF * exp(-sa * sa / 20.0)) - 3.0 * K.Far * lowF * smoothstep(28000.0, 60000.0, distM) * exp(-sa * sa / 3.0));
+			O.Extinction *= exp(-farK * (3.2 - 1.6 * K.FarMid * (1.0 - lowF) - 2.0 * lowF * exp(-sa * sa / 12.0)));      // 合併：白天補遠雲（FarMid）＋太陽正前方遠雲加厚（光色 b5974ef）
 		}
 		O.Extinction = max(O.Extinction, veil) * lerp(0.20, 1.0, cr) * (1.0 - 0.75 * K.UBelly * (cu ? (1.0 - smoothstep(0.25, 0.5, bd)) * (1.0 - smoothstep(900.0, 2400.0, T)) : 0.0));
 		if (cu && tuft && !sm && K.UVeil > 0.0) { vPat = AzrKit_UPat(K, Shape, SS, float3(m.xy - wind, m.z), distM); O.Extinction *= AzrKit_UThin(K, T, vPat); }
