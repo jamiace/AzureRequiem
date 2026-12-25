@@ -1,0 +1,57 @@
+// 雲的光（2026-12-26 起）：雲自己不發光。陽光、月光全部由引擎的體積雲打光算（視線步進＋往光源步進遮蔽＋兩階多重散射＋逐點大氣透射），
+//   這支只回答引擎不會算的那一項：從四面八方來的天空光，在雲裡某一點剩多少。
+//
+// 接法：雲形那邊只要交一個「世界座標 → 消光（1/公尺）」，形狀不准看鏡頭、不准看太陽。
+//   Extinction    ＝ 雲形的消光
+//   Albedo        ＝ AzrSunLight_Albedo(t0, t1)（只看這一點埋在雲裡多深，不看時刻、方位、天空編號；不會大於 1）
+//   EmissiveColor ＝ AzrSunLight_Emissive(…)（只有天空光；天空表全 0 時一定是 0）
+//   AmbientOcclusion ＝ 0（引擎自己那份沒有方向的天光關掉，不然算兩次）
+//   引擎端的值在 tools/ue/sunlight/README.md。
+//
+// 天空光的算法（沒有可以調色的係數）：水滴幾乎不吸光，光子在雲裡亂走，最後從某個方向走出去。
+//   反過來看，這一點收到的天空光＝各方向天空亮度 × 光子從那個方向走出去的機率。
+//   擴散近似：往某方向隔著光學厚度 tau，出去的容易度 G＝1 ÷ (1 + 0.75·(1−g)·tau)；機率＝G ÷ 六個方向的 G 總和。
+//   上下兩面的平板雲，這條式子就是雙流近似的精確解。四周天空一樣亮時，雲裡任何一點都等於天空亮度（白爐檢查）。
+#pragma once
+
+static const float AZR_SL_ALBEDO = 1.0;      // 天空光用：水滴幾乎不吸光
+#ifndef AZR_SL_ESC      // 校準程式會自己定義
+#define AZR_SL_ESC 0.744      // 見 AzrSunLight_Albedo；對光子追蹤校準出來的
+#endif
+static const float AZR_SL_K = 0.1125;      // 0.75 × (1 − 0.85)；0.85＝雲滴的平均前向程度
+
+// 六個方向的天空亮度（cd/m²），由導演程式每格照當下的大氣算好傳進來：上、下（海面反光）、朝太陽、背太陽、太陽左、太陽右
+// 四個水平方向也可以換成任何互相垂直的固定方向（例如事先算好的立體貼圖用貼圖自己的兩軸），只要六個亮度和六個厚度用同一組方向
+struct AzrSkySix { float3 Up, Down, Sun, Anti, Left, Right; };
+
+float AzrSunLight_G(float tau) { return 1.0 / (1.0 + AZR_SL_K * max(tau, 0.0)); }
+
+// 引擎只算兩階多重散射，不知道靠近雲面的光會從旁邊漏掉：同樣一段往太陽的厚度，雲塊正中間比雲邊亮。這裡用同一組「出去的容易度」補回來：越靠雲面漏越多
+// 名字有 G 的兩支直接吃六個 G（事先算好存成貼圖時用）
+float AzrSunLight_AlbedoG(float4 a, float2 b) { return 1.0 - AZR_SL_ESC * (a.x + a.y + a.z + a.w + b.x + b.y) / 6.0; }
+float AzrSunLight_Albedo(float4 t0, float2 t1)
+{
+	float4 a = t0; float2 b = t1; a.x = AzrSunLight_G(t0.x); a.y = AzrSunLight_G(t0.y); a.z = AzrSunLight_G(t0.z); a.w = AzrSunLight_G(t0.w); b.x = AzrSunLight_G(t1.x); b.y = AzrSunLight_G(t1.y);
+	return AzrSunLight_AlbedoG(a, b);
+}
+
+// t0＝上、下、朝太陽、背太陽；t1＝左、右：這一點往六個方向各隔著多少光學厚度
+float3 AzrSunLight_SkyG(AzrSkySix S, float4 a, float2 b) { return (S.Up * a.x + S.Down * a.y + S.Sun * a.z + S.Anti * a.w + S.Left * b.x + S.Right * b.y) / max(a.x + a.y + a.z + a.w + b.x + b.y, 1e-4); }
+float3 AzrSunLight_Sky(AzrSkySix S, float4 t0, float2 t1)
+{
+	float4 a = t0; float2 b = t1; a.x = AzrSunLight_G(t0.x); a.y = AzrSunLight_G(t0.y); a.z = AzrSunLight_G(t0.z); a.w = AzrSunLight_G(t0.w); b.x = AzrSunLight_G(t1.x); b.y = AzrSunLight_G(t1.y);
+	return AzrSunLight_SkyG(S, a, b);
+}
+
+// 引擎每一階多重散射都會各加一次 Emissive（UE 5.9 VolumetricCloud.usf），這裡先除掉。StepM＝這一步多長；MsOcc＝同一個 Multi Scattering Occlusion
+float AzrSunLight_EmissiveOnce(float Ext, float StepM, float MsOcc)
+{
+	float x = max(Ext * StepM, 1e-4), y = max(x * MsOcc, 1e-4), z = max(x * MsOcc * MsOcc * MsOcc, 1e-4);
+	float p = (1.0 - exp(-x)) / x, q = (1.0 - exp(-y)) / y, r = (1.0 - exp(-z)) / z;
+	return p / (p + q + r);
+}
+
+float3 AzrSunLight_Emissive(AzrSkySix S, float4 t0, float2 t1, float Ext, float StepM, float MsOcc)
+{
+	return AzrSunLight_Sky(S, t0, t1) * (AZR_SL_ALBEDO * Ext * AzrSunLight_EmissiveOnce(Ext, StepM, MsOcc));
+}

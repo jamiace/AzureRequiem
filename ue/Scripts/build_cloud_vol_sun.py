@@ -1,0 +1,57 @@
+# -*- coding: utf-8 -*-
+"""固定立體雲接真的太陽光：材質 M_AzrCloudVolSun（ue/Shaders/AzrCloudVolSun.ush）與參數集 MPC_AzrTrueSun。遊戲裡 azr.CloudVol 1 就會用（azr.TrueSun 0 換回舊的打光比較）。
+先跑 build_cloud_vol.py（這裡直接用它匯好的 VT_AzrVolS、VT_AzrVolV、VT_AzrRealShape），再把 T_AzrVolG0.png、T_AzrVolG1.png 放進 AZR_VOL_DIR（tools/ue/sunlight/bake_g.cpp、pack_g.py 產生）。
+失敗會丟出例外，結束碼不是 0。"""
+import os, sys
+import unreal as U
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_weather_content as bw
+import build_cloud_vol as cv
+
+USH = "/Project/AzrWeather/AzrCloudVolSun.ush"
+SKY = ("SkyUp", "SkyDown", "SkyUPos", "SkyUNeg", "SkyVNeg", "SkyVPos")      # 名稱同 AzrWeatherDirector.cpp 的 ApplyTrueSun
+OCC = 0.270      # Multi Scattering Occlusion
+VAO = (("multi_scattering_approximation_octave_count", 2), ("const_multi_scattering_contribution", 0.542), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.693),
+       ("const_phase_g", 0.897), ("const_phase_g2", -0.255), ("const_phase_blend", 0.312), ("ray_march_volume_shadow", True))      # 同 tools/ue/sunlight/light.py 的 SET（對光子追蹤校準）【提案】
+
+
+def sun_mpc():
+    c = bw.load_or_create(bw.ROOT + "/Materials/MPC_AzrTrueSun", U.MaterialParameterCollection, U.MaterialParameterCollectionFactoryNew())
+    have = {str(p.get_editor_property("parameter_name")): p for p in c.get_editor_property("vector_parameters")}; lst = []
+    for n in SKY:
+        p = have.get(n) or U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(0, 0, 0, 1)); lst.append(p)
+    c.set_editor_property("vector_parameters", lst); bw.EAL.save_loaded_asset(c); return c
+
+
+def material(mpc, smpc, vs, vv, g0, g1, shape):
+    T = U.CustomMaterialOutputType; mat = bw.load_or_create(bw.ROOT + "/Materials/M_AzrCloudVolSun", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
+    for k, v in (("blend_mode", U.BlendMode.BLEND_ADDITIVE), ("material_domain", U.MaterialDomain.MD_VOLUME), ("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("used_with_volumetric_cloud", True)): bw.setp(mat, k, v)
+    g, gs = bw.Graph(mat, mpc), bw.Graph(mat, smpc); gs.y = 3000
+    wp, cam, rel = g.node(U.MaterialExpressionWorldPosition, -1900), g.node(U.MaterialExpressionCameraPositionWS, -1900), g.node(U.MaterialExpressionSubtract, -1750); g.connect(wp, "", rel, "A"); g.connect(cam, "", rel, "B")
+    csa = g.node(U.MaterialExpressionCloudSampleAttribute, -1900)
+    inp = [("RelCm", rel), ("CamCm", cam), ("VolS", g.texobj(vs)), ("VolV", g.texobj(vv)), ("AzrShape", g.texobj(shape)), ("AzrShadowCm", (csa, "ShadowSampleDistance")), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))]
+    pt = "AzrVolPt P = AzrVol_Pt(RelCm, CamCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y), %s);\n"
+    cd = g.custom("固定立體雲：哪裡有雲", pt % "0.0" + "return AzrVol_Near(P, VolS, VolV, AzrShape, VolSSampler);", inp, T.CMOT_FLOAT1, include=USH)
+    vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
+    for k, v in VAO: bw.setp(vao, k, v)
+    g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
+    sky = [(n, gs.param(n)) for n in SKY]
+    code = pt % "AzrShadowCm" + "AzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb;\n"
+    code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, CloudStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, AzrShape, VolSSampler);\nAzrAlbedo = A; AzrSkyLight = Em; return E;" % OCC
+    ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1)), ("CloudStepM", g.param("CloudStepM"))] + sky, T.CMOT_FLOAT1, include=USH)
+    outs = []
+    for n, t in (("AzrAlbedo", T.CMOT_FLOAT1), ("AzrSkyLight", T.CMOT_FLOAT3)): o = U.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
+    bw.setp(ext, "additional_outputs", outs); P = U.MaterialProperty
+    g.prop(ext, P.MP_SUBSURFACE_COLOR); g.prop(ext, P.MP_BASE_COLOR, "AzrAlbedo"); g.prop(ext, P.MP_EMISSIVE_COLOR, "AzrSkyLight")      # 自發光這一格只放天空光；太陽光全部由引擎打
+    ao = g.node(U.MaterialExpressionConstant, -400, 600); bw.setp(ao, "r", 0.0); g.prop(ao, P.MP_AMBIENT_OCCLUSION)      # 引擎自己那份沒有方向的天光關掉，不然算兩次
+    err = list(bw.MEL.recompile_material(mat) or [])
+    if err: raise RuntimeError("M_AzrCloudVolSun 編譯錯誤：%s" % err)
+    bw.EAL.save_loaded_asset(mat)
+
+
+if __name__ == "__main__":
+    bw.TEX_DIR = bw.ROOT + "/Textures/CloudsReal"; mpc = bw.EAL.load_asset(bw.MPC_PATH); tex = [bw.EAL.load_asset(bw.TEX_DIR + "/" + n) for n in ("VT_AzrVolS", "VT_AzrVolV")]; shape = bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape")
+    if not mpc or not shape or not all(tex): raise RuntimeError("缺 MPC_AzrWeather、VT_AzrVolS、VT_AzrVolV 或 VT_AzrRealShape：先跑 build_weather_content.py、build_cloud_vol.py")
+    material(mpc, sun_mpc(), *tex, cv.volume("T_AzrVolG0.png", "VT_AzrVolG0", 512, False), cv.volume("T_AzrVolG1.png", "VT_AzrVolG1", 512, False), shape)
+    if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
+    print("[build_cloud_vol_sun] 完成")
