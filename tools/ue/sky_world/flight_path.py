@@ -1,0 +1,51 @@
+# -*- coding: utf-8 -*-
+"""飛行路線：產生 -AzrFly=@檔案 讀的 csv（秒、北 m、東 m、高 m、方位、俯仰、傾斜、時刻），每秒 60 列。
+飛機照機頭方向走，轉彎會壓坡度；look 段鏡頭改成一直看著世界上某一點（看同一朵雲用）。
+
+  python3 flight_path.py <路線名> <輸出.csv>      路線名見 ROUTES
+  python3 flight_path.py --list
+"""
+import sys
+import numpy as np
+
+FT, HZ = 0.3048, 60
+# 每段：秒、俯仰（度）、轉彎速率（度/秒）、[選填] look＝(北 m, 東 m, 高 m)。start＝(北 ft, 東 ft, 高 ft, 方位)；ms＝速度；hour＝[(秒, 時刻), …]
+ROUTES = {
+    # 第一個要過的：海面爬到 10,000 ft，轉一圈，俯衝，再鑽進雲裡出來
+    "climb": dict(start=(-98425, 32808, 400, 335), ms=230, hour=[(0, 16.2)],
+                  legs=[(6, 3, 0), (52, 15.6, 0), (6, 0, 0), (40, -4, 9), (24, -24, 0), (8, 0, 0), (26, 9, 3), (14, 0, 0)]),
+    # 繞著同一塊雲盤旋爬升，鏡頭一直看著它
+    "watch": dict(start=(-98425, 32808, 400, 335), ms=230, hour=[(0, 16.2)],
+                  legs=[(90, 8.2, 3.0, "orbit")]),
+    # 只飛 climb 的前 70 秒：海面到 10,000 ft
+    "climb_only": dict(start=(-98425, 32808, 400, 335), ms=230, hour=[(0, 16.2)], legs=[(6, 3, 0), (52, 15.6, 0), (12, -3, 0)]),
+}
+
+
+def smooth(v, sec):
+    """指令變化太硬會像機器：前後各補邊，做兩次移動平均"""
+    n = max(int(sec * HZ) | 1, 3); k = np.ones(n) / n
+    for _ in range(2): v = np.convolve(np.pad(v, n // 2, mode="edge"), k, "valid")
+    return v
+
+
+def build(r):
+    pitch = np.concatenate([np.full(int(l[0] * HZ), float(l[1])) for l in r["legs"]]); rate = np.concatenate([np.full(int(l[0] * HZ), float(l[2])) for l in r["legs"]])
+    pitch, rate = smooth(pitch, 3.0), smooth(rate, 2.5); n = len(pitch); t = np.arange(n) / HZ
+    n0, e0, z0, y0 = r["start"]; yaw = y0 + np.cumsum(rate) / HZ; p, y = np.radians(pitch), np.radians(yaw); ds = r["ms"] / HZ
+    P = np.stack([n0 * FT + np.cumsum(np.cos(p) * np.cos(y)) * ds, e0 * FT + np.cumsum(np.cos(p) * np.sin(y)) * ds, z0 * FT + np.cumsum(np.sin(p)) * ds], 1)
+    roll = np.degrees(np.arctan(np.radians(rate) * r["ms"] / 9.81)) * .55      # 真機 9 度/秒要壓 75 度；鏡頭只傾一半多，看得舒服【提案】
+    if len(r["legs"][0]) > 3:      # 盤旋：中心在轉彎半徑的圓心，鏡頭看著雲層中間
+        w = np.radians(r["legs"][0][2]); R = r["ms"] * np.cos(p.mean()) / w; c = np.array([P[0, 0] - np.sin(y[0]) * R, P[0, 1] + np.cos(y[0]) * R, 1500.])
+        d = c - P; yaw = np.degrees(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))); pitch = np.degrees(np.arctan2(d[:, 2], np.hypot(d[:, 0], d[:, 1]))); roll = roll * 0
+    h = r["hour"]; hour = np.interp(t, [a for a, _ in h], [b for _, b in h])
+    if P[:, 2].min() < 60: raise SystemExit("路線低於 200 ft，會撞海：最低 %.0f m" % P[:, 2].min())
+    return np.column_stack([t, P, yaw, pitch, roll, hour])
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["--list"] or len(a) != 2:
+        for k, r in ROUTES.items(): q = build(r); print("%-12s %4.0f 秒，高度 %5.0f～%5.0f ft，終點 %5.0f ft" % (k, q[-1, 0], q[:, 3].min() / FT, q[:, 3].max() / FT, q[-1, 3] / FT))
+        sys.exit(0 if a[:1] == ["--list"] else 2)
+    q = build(ROUTES[a[0]]); np.savetxt(a[1], q, "%.5f", ",", header="t,x_m,y_m,z_m,yaw,pitch,roll,hour", comments=""); print(a[1], len(q), "列")
