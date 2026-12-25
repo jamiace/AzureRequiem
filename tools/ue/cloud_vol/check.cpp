@@ -12,7 +12,7 @@ static Vol VS, VV; static Noise SH;
 #include "../../../ue/Shaders/AzrCloudVol.ush"
 int main(int, char **v)
 {
-	std::string d = v[1]; VS.load(d + "/S.u8", 2048, 64, 1); SH.load(d + "/shape.u8", 128); const int W = 256, H = 128; const float ft[] = {400, 3000, 5000, 7000, 10000, 20000, 30000}; std::vector<double> T0; int bad = 0;
+	std::string d = v[1]; VS.load(d + "/S.u8", 2048, 64, 1); SH.load(d + "/shape.u8", 128); VV.loadV(d); const int W = 256, H = 128; const float ft[] = {400, 3000, 5000, 7000, 10000, 20000, 30000}; std::vector<double> T0; int bad = 0;
 	for (float f : ft)
 	{
 		std::vector<double> T(W * H); float3 cam = F3(10000, -30000, f * .3048f); par(H, [&](int y) { for (int x = 0; x < W; x++) { double od = 0; for (float z = 700; z < 2748; z += 16) { float3 m = F3(2000 + 16000.f * x / W, -26000 + 8000.f * y / H, z); float pix = length(m - cam) * tanf(25 * M_PI / 180) * 2 / 1080; od += AzrVol_Ext(AzrVol_Fine(m, AzrVol_Dist(m, pix, 0), pix, 0), pix, m.z, AzrVol_Den(m, pix, 0)) * 16; } T[y * W + x] = exp(-od); } });
