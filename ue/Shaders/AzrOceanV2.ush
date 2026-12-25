@@ -239,14 +239,14 @@ float4 AzrV2_Surf(float2 P, AzrV2Shore S, float T, float HeightM)
 	float mean = 0.5 * pow(p, -0.43);
 	float h = A * (pow(cc, p) - mean);
 	float dh = A * p * pow(max(cc, 1e-4), p - 1.0) * (-0.5 * sin(ph)) * k;
-	// 碎浪泡沫：浪峰（q＝0）剛過、往外海拖一段；只在離岸 80 m 內。前緣加一點雜訊、也有斜坡（r13d：以前是一刀切，像紙片）
-	float q = frac(ph / AZR_TWO_PI + 0.14 * (AzrOcean_Noise(P / 7.7 + 1.3) - 0.5));
+	// 碎浪泡沫：浪峰（q＝0）剛過、往外海拖一段；只在離岸 80 m 內。寬窄、濃淡沿著浪峰一直變，前緣是斜坡：全部一樣寬會變成一條條硬白線【提案】
+	float ragged = 0.30 * (AzrOcean_Noise(P / 7.7 + 1.3) - 0.5) + 0.34 * (AzrOcean_Noise(P / 23.0 + float2(5.9, T * 0.05)) - 0.5);
+	float q = frac(ph / AZR_TWO_PI + ragged);
 	float zone = (1.0 - smoothstep(45.0, 120.0, d)) * smoothstep(0.5, 6.0, d);
-	// 沿岸有濃有淡但不斷掉；全部一樣濃會變成一圈圈細線【提案】
-	float seg = lerp(0.40, 1.0, smoothstep(0.30, 0.75, AzrOcean_Noise(P / 55.0 + float2(T * 0.03, 7.7))));
-	float brk = smoothstep(0.0, 0.10, q) * exp(-q / lerp(0.18, 0.60, seg)) * (1.0 - smoothstep(0.80, 1.0, q)) * zone * saturate(HeightM / 0.4) * seg;
+	float seg = smoothstep(0.24, 0.66, 0.62 * AzrOcean_Noise(P / 47.0 + float2(T * 0.03, 7.7)) + 0.38 * AzrOcean_Noise(P / 17.0 + float2(2.4, T * 0.04)));      // 0＝這一段浪沒碎、1＝整排翻白
+	float brk = smoothstep(0.0, 0.22, q) * exp(-q / lerp(0.08, 0.62, seg * seg)) * (1.0 - smoothstep(0.70, 1.0, q)) * zone * saturate(HeightM / 0.4) * lerp(0.15, 1.15, seg);
 	// 沖刷：岸邊連續的一條，跟著浪來回；寬窄慢慢變【提案】
-	float wide = lerp(9.0, 20.0, AzrOcean_Noise(P / 38.0 + 2.2)) * (0.75 + 0.25 * sin(w * T + along * 6.0));
+	float wide = lerp(4.0, 24.0, smoothstep(0.25, 0.75, 0.6 * AzrOcean_Noise(P / 38.0 + 2.2) + 0.4 * AzrOcean_Noise(P / 13.0 + 8.6))) * (0.75 + 0.25 * sin(w * T + along * 6.0));
 	float sw = smoothstep(-4.0, 0.0, S.dist) * (1.0 - smoothstep(0.15 * wide, wide, d)) * (0.80 + 0.20 * sin(w * T + along * 6.0));
 	return float4(h, dh, brk, sw);
 }
@@ -317,6 +317,16 @@ float AzrV2_Lace(float2 P, float T, float FootM)
 	return 0.42 * a + 0.36 * b + 0.22 * c;
 }
 
+/** 岸邊泡沫的覆蓋率：近看是一張破洞的網，遠看（一個像素比網眼大）是這一塊平均有多白，不再用門檻切成實心白條【提案】 */
+float AzrV2_ShoreFoam(float2 P, float T, float FootM, float4 Sf)
+{
+	float c = saturate(max(Sf.z, Sf.w) + 0.35 * min(Sf.z, Sf.w));
+	if (c <= 0.001) return 0.0;
+	float net = smoothstep(0.0, 0.60, AzrV2_Lace(P, T, FootM) - (1.0 - c) * 0.85) * smoothstep(0.0, 0.25, c);
+	float avg = c * (0.25 + 0.75 * c) * (0.40 + 0.60 * AzrOcean_Noise(P / 9.0 + float2(1.8, T * 0.05)));
+	return (1.0 - smoothstep(6.0, 25.0, FootM)) * lerp(net, avg, smoothstep(0.35, 1.6, FootM));      // 太遠畫不出來的碎浪不畫，不然變成一顆顆白點
+}
+
 // ---- 輸出
 static float AzrV2_gUnres = 1.0;                               // 這個像素有幾成的浪小於像素（AzrOceanV2_Surface 寫，AzrV2_ReflRough 讀；材質節點不用改）
 static float AzrV2_gGust = 0.0;                                  // 高空日落：陣風大的地方少映一點天光（AzrOceanV2_Surface 寫，AzrV2_ReflDown 讀；材質節點不用改）
@@ -369,7 +379,7 @@ float3 AzrV2_SkyBand(float2 d, float z, float rough)      //sea24
 	return r / 9.0;      //sea24
 }      //sea24
 // 遠海的碎亮片：釘在海面上的橫向小格，大小跟著像素換級（兩級之間漸變），每格自己慢慢明滅，所以會動、不閃爍。平均約 1      //sea22
-float AzrV2_Spark(float2 P, float2 along, float FR, float FW, float T, float Thin)      //sea22  Thin 0～1：越大亮片越疏、越小      //sea36
+float AzrV2_Spark(float2 P, float2 along, float FR, float FW, float T, float Thin, float Bend)      //sea22  Bend 1＝近處的亮片拉長、彎曲（格子的方塊不露出來），0＝原樣 //sp39  Thin 0～1：越大亮片越疏、越小      //sea36
 {      //sea22
 	float l = log2(max(FR * 1.6, 1.0)), k = floor(l), q = l - k, hl = 2.0 * log2(max(FW / sqrt(max(FR, 1e-3)), 1e-4)), hq = AZR_SEA22_FLY * (hl - floor(hl)), r = 0.0;      //sea22
 	float2 p = float2(dot(P, along), P.x * along.y - P.y * along.x);      //sea22
@@ -377,7 +387,9 @@ float AzrV2_Spark(float2 P, float2 along, float FR, float FW, float T, float Thi
 	{      //sea22
 		int i = j & 1, m = j >> 1; float w = (i == 0 ? 1.0 - q : q) * (m == 0 ? 1.0 - hq : hq);      //sea22
 		if (w <= 0.0) continue;      //sea22
-		float cr = exp2(k + float(i)), cw = max(4.5 * exp2(0.5 * (floor(hl) + float(m))) * sqrt(cr), 3.0); float2 u = float2(p.x / cr, p.y / cw + 17.0 * float(i));      //sea22
+		float cr = exp2(k + float(i)), cw = max(4.5 * exp2(0.5 * (floor(hl) + float(m))) * sqrt(cr), 3.0); float nb = Bend * saturate(2.0 - 0.5 * (k + float(i))); if (nb > 0.0) cw /= lerp(1.0, 0.55, nb);      // 只有深 4 m 以下的細格全套、8 m 一半、16 m 以上不變；每級是定值，不會滑動【提案】      //sp39
+		float2 u = float2(p.x / cr, p.y / cw + 17.0 * float(i));      //sea22
+		if (nb > 0.0) { u.x += 0.6 * nb * sin(2.1 * u.y + 1.7 * sin(0.77 * u.y)); u.y += 0.3 * nb * sin(1.3 * u.x + 1.9 * sin(0.43 * u.x)); }      // 兩次斜切：面積不變＝平均亮度不變；釘在海面、不隨時間動＝不多閃      //sp39
 		float a = AzrOcean_Noise(u), b = AzrOcean_Noise(float2(u.x * 0.71 + 31.7, u.y * 0.83 + 5.3));      //sea22
 		float c = AzrOcean_Noise(float2(u.x * 0.23 + 7.1, u.y * 0.31 + 2.9));      // 成群      //sea22
 		float g = smoothstep(0.46 + 0.17 * Thin, 0.84 + 0.05 * Thin, a) * (0.25 + 1.5 * smoothstep(0.25, 0.75, c)) * (0.35 + 1.3 * (0.5 + 0.5 * sin(AZR_TWO_PI * (T * 0.35 + 3.0 * b))));      //sea22
@@ -513,8 +525,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float gust = smoothstep(0.42, 0.75, AzrOcean_Noise(P / 260.0 + float2(T * 0.02, 4.4)));      // 白浪一群一群，不是平均撒
 	float caps = saturate(max(fw, fl) * (1.1 + 1.6 * gust + 0.5 * clamp(sw.w, 0.0, 1.0)) - (1.0 - brk) * 0.8);
 	caps = lerp(Fm.z, caps, seen);                                     // 看不清楚的距離：用平均覆蓋率
-	float shoreC = saturate(max(sf.z, sf.w) + 0.35 * min(sf.z, sf.w)), shoreF = 0.0;
-	if (shoreC > 0.001) shoreF = (1.0 - smoothstep(6.0, 25.0, FootM)) * smoothstep(0.0, 0.60, AzrV2_Lace(P, T, FootM) - (1.0 - shoreC) * 0.85) * smoothstep(0.0, 0.25, shoreC) * Fm.w;      // 太遠畫不出來的碎浪不畫，不然變成一顆顆白點
+	float shoreF = AzrV2_ShoreFoam(P, T, FootM, sf) * Fm.w;
 	O.Foam = saturate(max(caps, shoreF));
 	// 顏色：離岸距離 → 碧綠 → 深藍；碎浪帶的水比較混濁（多一點散射）
 	O.Deep = smoothstep(Sh.y, max(Sh.z, Sh.y + 1.0), S.dist + 160.0 * (AzrOcean_Noise(P / 420.0 + 3.3) - 0.5) * smoothstep(60.0, 300.0, S.dist));      // 邊界不要和岸線平行（同 r12）
@@ -664,7 +675,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			{      //sea22
 				float3 hue = SunE / max(dot(SunE, float3(0.2126, 0.7152, 0.0722)), 1e-3), ref = AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.10)), 0.30);      //sea22
 				hue = lerp(float3(1.9, 0.80, 0.22), float3(min(hue.x, 2.5), min(hue.y, 1.2), min(hue.z, 0.8)), 0.4);      //sea22
-				O.Sss += hue * (dot(ref, float3(0.2126, 0.7152, 0.0722)) * AZR_SEA22_AMP * gl * AzrV2_Spark(P, sh, max(fx, fy), min(fx, fy), T, th36));      //sea22
+				O.Sss += hue * (dot(ref, float3(0.2126, 0.7152, 0.0722)) * AZR_SEA22_AMP * gl * AzrV2_Spark(P, sh, max(fx, fy), min(fx, fy), T, th36, 1.0));      //sea22
 			}      //sea22
 		}      //sea22
 		O.Sss += lum22 * float3(0.016, 0.046, 0.058) * (AZR_SEA22_FRAG * s22 * side22 * (1.0 - f22));      // 兩側往下看進水裡：暗藍綠      //sea22
@@ -700,7 +711,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			if (g24 > 0.002 && dot(View.DirectionalLightColor.rgb, float3(1.0, 1.0, 1.0)) > 0.0)      //sea24
 			{      //sea24
 				float ml = dot(AzrV2_SkyAt(normalize(m24), 0.35), float3(0.2126, 0.7152, 0.0722));      //sea24
-				float sp = lerp(AzrV2_Spark(P, mh, max(fx, fy), min(fx, fy), T, 0.0), 0.55, 0.85 * hiCam), cr = smoothstep(-0.02, 0.05, dot(A.s, vh));      // 只有朝鏡頭傾的浪面映得到月亮      //sea24
+				float sp = lerp(AzrV2_Spark(P, mh, max(fx, fy), min(fx, fy), T, 0.0, 0.0), 0.55, 0.85 * hiCam), cr = smoothstep(-0.02, 0.05, dot(A.s, vh));      // 只有朝鏡頭傾的浪面映得到月亮      //sea24
 				O.Sss += float3(0.88, 0.96, 1.12) * (ml * AZR_SEA24_MOON * g24 * sp * lerp(1.0, cr, 1.0 - smoothstep(600.0, 3000.0, dcam)) * n24 * (1.0 - O.Foam));      //sea24
 			}      //sea24
 		}      //sea24

@@ -124,13 +124,16 @@ static Cam Look(float3 o, float yaw, float pitch, float vfov, int W, int H) { Ca
 int main(int argc, char** argv) {
   if (argc < 14) return 2;
   const std::string D = argv[1]; Texture2D Map; if (!Map.Load(argv[2], 1024)) { std::puts("讀不到貼圖"); return 1; }
+#ifdef AZR_ISL_NEAR
+  Texture2D NG, NR; const char* nr = std::getenv("AZR_NEAR_RAW"); const bool near = nr && NG.Load((std::string(nr) + "/nearGrass.rgba").c_str(), 512) && NR.Load((std::string(nr) + "/nearRock.rgba").c_str(), 512);
+#endif
   auto F = [&](int i) { return float(std::atof(argv[i])); };
   const int W = std::atoi(argv[12]), H = std::atoi(argv[13]), mode = argc > 14 ? std::atoi(argv[14]) : 0; Mesh m;
-  for (int k = 0; k < 64; k++) { char f[600]; std::snprintf(f, 600, "%s/tile_%02d.bin", D.c_str(), k); FILE* fp = std::fopen(f, "rb"); if (!fp) continue; int h[2]; if (std::fread(h, 4, 2, fp) != 2) return 1; const size_t b = m.p.size(), t = m.t.size(); m.p.resize(b + h[0]); m.n.resize(b + h[0]); m.t.resize(t + size_t(h[1]) * 3); if (std::fread(&m.p[b], 12, h[0], fp) + std::fread(&m.n[b], 12, h[0], fp) + std::fread(&m.t[t], 12, h[1], fp) == 0) return 1; std::fclose(fp); for (size_t i = b; i < m.p.size(); i++) { m.p[i] = m.p[i] * 0.01f + float3(CX, CY, 0); } for (size_t i = t; i < m.t.size(); i++) m.t[i] += int(b); }
+  for (int k = 0; k < 64; k++) { char f[600]; std::snprintf(f, 600, "%s/tile_%02d.bin", D.c_str(), k); FILE* fp = std::fopen(f, "rb"); if (!fp) continue; int h[2]; if (std::fread(h, 4, 2, fp) != 2) return 1; const size_t b = m.p.size(), t = m.t.size(); m.p.resize(b + h[0]); m.n.resize(b + h[0]); m.t.resize(t + size_t(h[1]) * 3); std::fread(&m.p[b], 12, h[0], fp); std::fread(&m.n[b], 12, h[0], fp); std::fread(&m.t[t], 12, h[1], fp); std::fclose(fp); for (size_t i = b; i < m.p.size(); i++) { m.p[i] = m.p[i] * 0.01f + float3(CX, CY, 0); } for (size_t i = t; i < m.t.size(); i++) m.t[i] += int(b); }
   { FILE* fp = std::fopen((D + "/height.bin").c_str(), "rb"); if (!fp || std::fread(&HN, 4, 1, fp) != 1 || std::fread(HO, 4, 3, fp) != 3) return 1; HH.resize(size_t(HN) * HN); if (std::fread(HH.data(), 4, HH.size(), fp) != HH.size()) return 1; std::fclose(fp); }
   const Cam c = Look(float3(F(4), F(5), F(6)), F(7), F(8), F(9), W, H);
   std::vector<Ball> B; size_t groves = 0; std::vector<Inst> NI;
-  if (const char* gd = std::getenv("AZR_GROVE_BIN")) for (char k : std::string("ABCDE")) { FILE* fp = std::fopen((std::string(gd) + "/" + k + ".bin").c_str(), "rb"); if (!fp) break; int h[2]; GMesh g; if (std::fread(h, 4, 2, fp) == 2) { g.p.resize(h[0]); g.n.resize(h[0]); g.uv.resize(h[0]); g.t.resize(size_t(h[1]) * 3); if (std::fread(g.p.data(), 12, h[0], fp) + std::fread(g.n.data(), 12, h[0], fp) + std::fread(g.uv.data(), 8, h[0], fp) + std::fread(g.t.data(), 4, g.t.size(), fp) != size_t(h[0]) * 3 + g.t.size()) return 1; GM.push_back(std::move(g)); } std::fclose(fp); }
+  if (const char* gd = std::getenv("AZR_GROVE_BIN")) for (char k : std::string("ABCDE")) { FILE* fp = std::fopen((std::string(gd) + "/" + k + ".bin").c_str(), "rb"); if (!fp) break; int h[2]; GMesh g; if (std::fread(h, 4, 2, fp) == 2) { g.p.resize(h[0]); g.n.resize(h[0]); g.uv.resize(h[0]); g.t.resize(size_t(h[1]) * 3); std::fread(g.p.data(), 12, h[0], fp); std::fread(g.n.data(), 12, h[0], fp); std::fread(g.uv.data(), 8, h[0], fp); std::fread(g.t.data(), 4, g.t.size(), fp); GM.push_back(std::move(g)); } std::fclose(fp); }
   if (mode != 2) {
 #include "island_plant.h"
   }
@@ -151,11 +154,15 @@ int main(int argc, char** argv) {
         const int* t = &m.t[size_t(g.id) * 3]; const float3 a = m.p[t[0]], e1 = m.p[t[1]] - a, e2 = m.p[t[2]] - a; float3 fn(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x); const float dn = dot(fn, fn) + 1e-12f;
         auto Hit = [&](float px, float py, float3& N0) { const float3 w = normalize(c.f * c.k + c.r * (px - W * 0.5f) + c.u * (H * 0.5f - py)); const float dd = dot(w, fn); const float tt = std::fabs(dd) < 0.03f * std::sqrt(dn) ? d : dot(a - c.o, fn) / dd; const float3 h = c.o + w * clamp(tt, d * 0.9f, d * 1.1f), q = h - a; const float3 c1(e1.y * q.z - e1.z * q.y, e1.z * q.x - e1.x * q.z, e1.x * q.y - e1.y * q.x), c2(q.y * e2.z - q.z * e2.y, q.z * e2.x - q.x * e2.z, q.x * e2.y - q.y * e2.x); const float w2 = saturate(dot(c1, fn) / dn), w1 = saturate(dot(c2, fn) / dn); N0 = normalize(m.n[t[0]] * std::max(0.f, 1 - w1 - w2) + m.n[t[1]] * w1 + m.n[t[2]] * w2); return h; };
         float3 n0, nx, ny; p = Hit(x + 0.5f, y + 0.5f, n0); const float3 px = Hit(x + 1.5f, y + 0.5f, nx), py = Hit(x + 0.5f, y + 1.5f, ny); t_dx = px - p; t_dy = py - p; t_dx *= 100.f; t_dy *= 100.f;
-        t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; AzrIsland_Surface(Map, SS, px * 100, nx); t_pass = 1; t_i = 0; AzrIsland_Surface(Map, SS, py * 100, ny); t_pass = 2; t_i = 0; const AzrIslandOut o = AzrIsland_Surface(Map, SS, p * 100, n0); A = o.Base; N = o.N; g_px++; g_taps += t_taps; t_taps = 0;
+        t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; AzrIsland_Surface(Map, SS, px * 100, nx); t_pass = 1; t_i = 0; AzrIsland_Surface(Map, SS, py * 100, ny); t_pass = 2; t_i = 0; const AzrIslandOut o = AzrIsland_Surface(Map, SS, p * 100, n0); A = o.Base; N = o.N;
+#ifdef AZR_ISL_NEAR
+        if (near) { const float4 D = AzrIsland_Near(NG, SS, NR, SS, p * 100, n0, c.o * 100, o.Rock); A = AzrIsland_NearBase(A, D); N = AzrIsland_NearN(N, D); }
+#endif
+        g_px++; g_taps += t_taps; t_taps = 0;
       } else if (g.id == NEAR_ID) {
-        const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Base(p * 100, q.u, q.v); sub = A * float3(0.9f, 1.1f, 0.45f);
+        const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Far(AzrGrove_Base(p * 100, q.u, q.v), p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else {
-        const Ball& b = B[size_t(-2 - g.id)]; N = normalize(p - b.c); const float n = AzrIsland_Noise(float2(b.c.x, b.c.y) / 90.0f); A = lerp(float3(0.022f, 0.040f, 0.011f), float3(0.058f, 0.078f, 0.020f), saturate(b.rnd * 0.7f + n * 0.5f - 0.1f)); A = lerp(A, float3(0.085f, 0.080f, 0.028f), 0.5f * smoothstep(0.86f, 1.0f, b.rnd)); const float vv = saturate(b.v * (0.75f + 0.35f * N.z)); A *= lerp(0.16f, 1.25f, vv * vv); sub = A * float3(0.9f, 1.1f, 0.45f);
+        const Ball& b = B[size_t(-2 - g.id)]; N = normalize(p - b.c); const float n = AzrIsland_Noise(float2(b.c.x, b.c.y) / 90.0f); A = lerp(float3(0.022f, 0.040f, 0.011f), float3(0.058f, 0.078f, 0.020f), saturate(b.rnd * 0.7f + n * 0.5f - 0.1f)); A = lerp(A, float3(0.085f, 0.080f, 0.028f), 0.5f * smoothstep(0.86f, 1.0f, b.rnd)); const float vv = saturate(b.v * (0.75f + 0.35f * N.z)); A *= lerp(0.16f, 1.25f, vv * vv); A = AzrGrove_Far(A, p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       }
       if (mode == 3) { const float3 pc = p * 100, cc = c.o * 100; const float va = AzrIsland_Vapour(Map, SS, pc, cc) * AzrIsland_VapourK(S.z) * (g.id >= 0 ? 1.f : AzrIsland_VapourTree(S.z)); A = AzrIsland_VapourBase(A, va, S.z); if (g.id >= 0) N = AzrIsland_VapourN(N, pc, cc, va); }
       const float sh = Shadow(p + N * 2), nl = saturate(dot(N, S)); L = A * (float3(5.4f, 4.7f, 3.8f) * nl * sh + lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f)) + sub * float3(5.4f, 4.7f, 3.8f) * sh * 0.12f; if (mode == 1) L = A * 3;

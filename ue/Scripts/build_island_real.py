@@ -8,7 +8,7 @@ import build_weather_content as bw
 
 SRC = os.environ.get("AZR_GROVE_DIR", "D:/Azure_Unreal/ue_data/grove")
 USH, HAZE = "/Project/AzrWeather/AzrIslandReal.ush", "/Project/AzrWeather/AzrHaze.ush"
-F1, F3 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3
+F1, F3, F4 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3, U.CustomMaterialOutputType.CMOT_FLOAT4
 MP = U.MaterialProperty
 
 
@@ -63,6 +63,21 @@ def inner(g, x, t):
     return x if ISLE_INNER >= 1.0 else g.custom("背面壓暗", "return X * (F > 0.0 ? 1.0 : %.3f);" % ISLE_INNER, [("X", x), ("F", g.node(U.MaterialExpressionTwoSidedSign, -1800))], t, include=None)
 
 
+def near(g, base, nrm, rock, wp, vn):
+    """2 km 內疊草叢、碎石、岩面細紋；圖由 tools/ue/make_island_detail.py 產生，沒有圖就照舊"""
+    d = os.environ.get("AZR_ISLE_NEAR_DIR", "D:/Azure_Unreal/ue_import/island_near"); t = []
+    for k in ("Grass", "Rock"):
+        x = bw.import_texture(d, "T_AzrIsleNear%s.png" % k, "T_AzrIsleNear%s" % k)
+        if x is None:
+            return base, nrm
+        bw.set_texture_settings(x, gray=False, mips=True)
+        bw.EAL.save_loaded_asset(x)
+        t.append(g.texobj(x))
+    dd = g.custom("近景細節", "return AzrIsland_Near(Grs, GrsSampler, Rck, RckSampler, W, N0, Cam, Rock);", [("Grs", t[0]), ("Rck", t[1]), ("W", wp), ("N0", vn), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("Rock", rock)], F4, include=USH)
+    return (g.custom("近景細節：底色", "return AzrIsland_NearBase(B, D);", [("B", base), ("D", dd)], F3, include=USH),
+            g.custom("近景細節：法線", "return AzrIsland_NearN(N, D);", [("N", nrm), ("D", dd)], F3, include=USH))
+
+
 def terrain(g):
     wp, vn = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
@@ -70,6 +85,7 @@ def terrain(g):
     def out(d, field, t):
         return g.custom("島：" + d, "return AzrIsland_Surface(Map, MapSampler, W, N0).%s;" % field, ins, t, include=USH)
     base, nrm = out("底色", "Base", F3), out("法線", "N", F3)
+    base, nrm = near(g, base, nrm, out("岩石程度", "Rock", F1), wp, vn)
     base = backlit(g, base, vn)
     # 山谷水氣：底色和法線往水氣靠，明暗交給引擎（日落時自然是天色）
     cam = g.node(U.MaterialExpressionCameraPositionWS, -1800)
@@ -87,8 +103,9 @@ def terrain(g):
 def grove(g):
     wp, vn, uv = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800), g.node(U.MaterialExpressionTextureCoordinate, -1800)
     base = g.custom("樹：底色", "return AzrGrove_Base(W, UV.x, 1.0 - UV.y);      // 匯入 OBJ 時 V 上下顛倒", [("W", wp), ("UV", uv)], F3, include=USH)
-    base = backlit(g, base, vn)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
+    base = g.custom("樹：遠處收成草坡的顏色", "return AzrGrove_Far(B, W, Cam, SunD.z);", [("B", base), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
+    base = backlit(g, base, vn)
     bk = back(g, wp, cam)
     va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * AzrIsland_VapourTree(SunD.z) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
     bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A, SunD.z);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
