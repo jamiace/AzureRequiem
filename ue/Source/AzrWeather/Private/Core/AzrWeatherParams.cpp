@@ -394,6 +394,10 @@ Params WeatherBlender::Applied(const Params& target) const {
   return Lerp(from_, target, Ease(Progress()), FW);
 }
 
+double HorizonCumulusAmount(const Params& p) {
+  return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitFar] > 0.0 ? 0.0 : p[P::SkyHorizonCumulus];
+}
+
 bool KitRoundAir(const Params& p) {
   return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0 || p[P::CloudRealKitFar] > 0.0);
 }

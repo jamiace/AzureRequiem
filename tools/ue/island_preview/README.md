@@ -1,0 +1,18 @@
+# 島：峭壁修緩、綠化、打散重複（12-25；只有離線小樣，未在 Unreal 編譯、實拍、計時）
+數值全部【提案】。導演 12-25：地面和峭壁看得出貼圖重複、峭壁修緩一些並加綠化帶、只有最近崩落的地方露石頭。
+
+ROG 重跑（依序）：
+1. `python tools/ue/soften_islands.py D:/azr_store/assets_source/terrain/islands.bin D:/azr_store/assets_source/terrain/islands_soft.bin`（原檔不動；約 2 秒）
+2. `python tools/ue/island_rock.py`（預設就讀 islands_soft.bin；要保留舊的立體島先把 `D:/azr_store/island_rock` 和 `Content/AzrWeather/Ground` 複製一份）
+3. 編譯 C++（AzrIslandActor 改了種樹規則、多一個 `SoftIslandsBinPath`）
+4. `save_shadow_tiles.py`、`save_rock_tiles.py`、`build_island_real.py`
+5. 山谷雲霧要開時：`fog_ground.py` 的輸入改給 islands_soft.bin 重產 T_AzrFogGround
+
+切回舊樣：`SoftIslandsBinPath` 清空、`island_rock.py D:/azr_store/island_rock <islands.bin>` 重跑第 4 步；地表材質退回改之前的 AzrIslandReal.ush。
+
+- 海岸線（高度 0 的格子）和原檔完全相同，岸邊距離場不用重烘。只削低、不墊高，最高點不變。第一關主島：超過 45 度的陸地 6.4% → 4.1%，超過 55 度 2.2% → 0%（55 m 格）。
+- 疤（露石頭的地方）三處同一條式子：AzrIsland_Scar、ScarAmount、island_rock.py 的 scar。林地：AzrIsland_Forest、ForestAmount。改一處要一起改。
+- 遊戲規則（Sim/AzrTerrain）仍讀原檔，峭壁處和畫面會差最多約 580 m；做關卡時要決定改讀 islands_soft.bin。
+- 地面每像素平均取樣：63 次 → 27～52 次（離線數的，不是毫秒）；立體島三角形 1,104 萬 → 590 萬；樹叢 26.1 萬 → 29.8 萬。
+- 小樣：`python tools/ue/island_preview/run.py <網格資料夾> <T_AzrRealMap.png> <輸出.png> 北m 東m 高m yaw pitch vfov 太陽方位 太陽仰角`。天空、海、光線是假色。
+- 沒看過：Unreal 的光線與陰影、樹在陡坡上會不會懸空、飛行中遠近切換、動態。

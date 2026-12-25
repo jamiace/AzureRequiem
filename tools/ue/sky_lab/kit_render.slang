@@ -40,6 +40,7 @@ void render(uint3 id : SV_DispatchThreadID)
 	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }
+	bool hf = K.Far > 0.0 && K.Round > 0.0 && K.CAmt > 0.0; if (hf) lo[2] = 15.0;      // 高空雲壓到海平線：90 km 外任何高度都可能有
 	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[1] = {1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float mo = E[120] > 0.0 ? E[120] : 0.3; const float sg[3] = {1.0, mo, mo * mo * mo}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};      // 遮蔽＝CloudRealMsOcclusion（晴天預設 0.85，不是總表的 0.3）
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
 	float ueDt = 0.0;      // 有給 shot["ue_march"] 就照 Unreal 的走法：整條視線平分、空白處一次跳幾步、每像素每格起點不同（motion_check.py 用）
@@ -56,7 +57,7 @@ void render(uint3 id : SV_DispatchThreadID)
 	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] > 0.01; it++)
 	{
 		float z = cam.z * 0.01 + d.z * t, sea = z + t * t / 12720000.0; if (K.Round > 0.0) z = sea; bool in0 = false, hiL = false; float nx = 1e9;
-		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k]) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
+		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k] && !(k == 2 && hf && z < 7300.0 && t < 88000.0)) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
 		if (sea < 0.0) break;
 		if (!in0 && ueDt > 0.0) { t += ueDt * E[123]; continue; }
 		if (!in0 && K.Round > 0.0) { if (d.z >= 0.0 && z > max(hi[0], max(hi[1], hi[2]))) break; t += 150.0 + 0.01 * t; continue; }

@@ -1,13 +1,15 @@
 """把 55 公尺一格的島，離線算成有真立體岩壁的網格（2026-12-24【提案】）。
 原本的岩壁像布幕，是因為底下只有光滑的大面；這裡依序做：雨水沖溝 → 岩層台階 → 有稜角的岩塊（沿法線推出去），陡的地方自動切細。
 輸出在 D:/azr_store/island_rock（不進 GitHub）：tile_*.bin（位置、法線、三角形）、height.bin（種樹用的高度）、preview.png。
-用法：python tools/ue/island_rock.py"""
+12/25（導演：峭壁修緩、加綠化）：高度先經過 soften_islands.py 削緩；岩塊只留在還很陡的地方和少數新崩塌的疤（Scar，和 AzrIslandReal.ush 的 AzrIsland_Scar 同一條式子），其餘是長得住草木的坡。
+用法：python tools/ue/island_rock.py [輸出資料夾] [高度檔]　高度檔預設 islands_soft.bin；給原本的 islands.bin 就是沒削緩的地形"""
 import os, sys, time, json
 import numpy as np
 from numba import njit, prange
 from scipy import ndimage as nd
 
-OUT = "D:/azr_store/island_rock"
+OUT = sys.argv[1] if len(sys.argv) > 1 else "D:/azr_store/island_rock"
+SRC = sys.argv[2] if len(sys.argv) > 2 else "D:/azr_store/assets_source/terrain/islands_soft.bin"
 N0, B, OFF, Z0 = 606, 16625.0, 0, -100.0            # El Hierro（AzrIslandData.generated.h）
 CX, CY = 4000.0, -6000.0                             # 島中心：UE X（北）、Y（東），公尺
 K = 4                                                # 底網格：每格切幾份（13.7 m）
@@ -62,6 +64,28 @@ def noise2(X, Y, sc, s, o):
     return R
 
 @njit(cache=True)
+def h01(i, j):
+    """AzrIsland_Hash"""
+    x = np.uint32(i) * np.uint32(1664525) + np.uint32(1013904223); y = np.uint32(j) * np.uint32(1664525) + np.uint32(1013904223)
+    x = np.uint32(x + y * np.uint32(1664525)); y = np.uint32(y + x * np.uint32(1664525)); x = np.uint32(x ^ (x >> np.uint32(16))); y = np.uint32(y ^ (y >> np.uint32(16))); x = np.uint32(x + y * np.uint32(1664525)); x = np.uint32(x ^ (x >> np.uint32(16)))
+    return float(x & np.uint32(0xffffff)) / 16777215.0
+
+@njit(cache=True)
+def n01(x, y):
+    """AzrIsland_Noise"""
+    i, j = int(np.floor(x)), int(np.floor(y)); u, v = x - i, y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v)
+    return (h01(i, j) * (1 - u) + h01(i + 1, j) * u) * (1 - v) + (h01(i, j + 1) * (1 - u) + h01(i + 1, j + 1) * u) * v
+
+@njit(parallel=True, cache=True)
+def scar(X, Y):
+    """新崩塌的疤 0～1：AzrIsland_Scar"""
+    R = np.empty((len(X), len(Y)), np.float32)
+    for i in prange(len(X)):
+        for j in range(len(Y)):
+            t = min(max((0.62 * n01(X[i] / 830 + 31, Y[j] / 830 + 31) + 0.38 * n01(X[i] / 240 + 7, Y[j] / 240 + 7) - 0.69) / 0.07, 0.0), 1.0); R[i, j] = t * t * (3 - 2 * t)
+    return R
+
+@njit(cache=True)
 def erode(h, h0, dx, kf, its):
     """水沿最陡的方向往下流、越匯越多，流量大又陡的地方往下切：谷、稜、扶壁"""
     n, m = h.shape; f = h.ravel(); N = n * m; rc = np.empty(N, np.int64); L = np.empty(N, np.float32); A = np.empty(N, np.float64)
@@ -108,10 +132,11 @@ def place(P, H, NX, NY, NZ, W, x0, y0, dx, O):
 
 def grads(H, dx): gx, gy = np.gradient(H, dx); l = 1 / np.sqrt(gx * gx + gy * gy + 1); return (-gx * l).astype(np.float32), (-gy * l).astype(np.float32), l.astype(np.float32)
 
-raw = np.fromfile("D:/azr_store/assets_source/terrain/islands.bin", "<u2", N0 * N0, offset=OFF * 2).reshape(N0, N0) * 0.1 + Z0
+raw = np.fromfile(SRC, "<u2", N0 * N0, offset=OFF * 2).reshape(N0, N0) * 0.1 + Z0
 raw = raw[::-1]                                      # 第 0 軸改成 UE X（北）由小到大；第 1 軸＝UE Y（東）
 n = (N0 - 1) * K + 1; dx = 2 * B / (n - 1)
 H = nd.zoom(raw, n / N0, order=3, mode="nearest", grid_mode=False).astype(np.float64); assert H.shape == (n, n)
+bl = nd.zoom(raw, n / N0, order=1, mode="nearest", grid_mode=False); H = np.where(bl > 0, np.maximum(H, np.minimum(bl, 0.5)), np.minimum(H, 0.0))      # 海岸線照雙線性內插，和岸邊距離場一致；三次內插在陡岸會凹到海面下
 X = CX - B + np.arange(n) * dx; Y = CY - B + np.arange(n) * dx
 t = np.clip(H / 8, 0, 1); H = np.where(H < 0, np.maximum(-120, 1.5 + H * 1.6), H + 1.5 + 12.5 * t * t * (3 - 2 * t)); Hb = H.copy()
 log("底", H.shape, "一格 %.1f m" % dx, "最高 %.0f" % H.max())
@@ -119,11 +144,11 @@ nz = grads(nd.gaussian_filter(H, 2.0), dx)[2]; steep = ss(0.90, 0.72, nz); land 
 # 1 沖溝：先加一點起伏，水才會找到路
 H += (noise2(X, Y, 520.0, 41, 5) - 0.5) * 110 * land * (0.10 + 0.90 * steep) + (noise2(X, Y, 210.0, 43, 4) - 0.5) * 60 * land * steep + (noise2(X, Y, 95.0, 47, 3) - 0.5) * 16 * land * steep
 E1 = erode(H.copy(), Hb, dx, 0.016, 24); log("沖溝", np.percentile(H - E1, [50, 90, 99]).round(1))
-D1 = nd.gaussian_filter(np.clip(E1 - Hb, -110, 40), 0.8); H = Hb + D1 * land * (0.05 + 0.95 * ss(0.965, 0.80, nz))
+D1 = nd.gaussian_filter(np.clip(E1 - Hb, -110, 40), 0.8); H = Hb + D1 * land * (0.05 + 0.95 * ss(0.965, 0.80, nz)); SC = scar(X, Y)
 # 2 台階：硬岩直、軟岩緩
 n1 = noise2(X, Y, 900.0, 61, 3); hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] + 60 * (n1 - 0.5); T = 62.0
-f = hb / T - np.floor(hb / T); g = ss(0.38, 0.80, f); k = 0.62 * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H); H = H + (g - f) * T * k
-NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(ss(0.86, 0.70, NZ), 0.8).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32)
+f = hb / T - np.floor(hb / T); g = ss(0.38, 0.80, f); k = (0.08 + 0.54 * SC) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H); H = H + (g - f) * T * k
+NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), SC * ss(0.92, 0.80, NZ)), 0.8).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32)
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))
 # 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 6 m
 keep = H > -45; q = keep[:-1, :-1] | keep[1:, :-1] | keep[:-1, 1:] | keep[1:, 1:]; I, J = np.nonzero(q); a = I * n + J; b, c, d = a + n, a + 1, a + n + 1

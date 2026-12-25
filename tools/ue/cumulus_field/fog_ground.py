@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """山谷雲霧用的地面高度圖 T_AzrFogGround.png（1024×1024，RGBA 8 位元；列＝由北往南、欄＝由西往東）。
 R＝高度／2,000 m、G＝糊開約 700 m 的高度／2,000 m。範圍和 make_shore_map.py 相同（El Hierro，半寬 16,625 m）。
-用法：python fog_ground.py <islands.bin> <AZR_KIT_DIR>"""
+用法：python fog_ground.py <islands_soft.bin（沒有就 islands.bin）> <AZR_KIT_DIR>"""
 import os, sys
 import numpy as np
 from PIL import Image
