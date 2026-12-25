@@ -43,7 +43,7 @@ su ue -c "/opt/azr/fly.sh $P /opt/azr/climb.csv /opt/azr/out/f 5 '-ExecCmds=azr.
 | `-AllowSoftwareRendering`、`VK_ICD_FILENAMES` 指 lavapipe | 不接受 CPU 當顯示卡 |
 | `-vulkan -sm5 -RenderOffScreen` | 沒有螢幕，開不了視窗 |
 | `-ddc=(EnginePak=InstalledEnginePak,Local)` | Zen 快取伺服器在容器裡起不來，開機就停 |
-| 大貼圖分段建 | 兩張擠同一個程式，記憶體爆掉被系統關掉 |
+| 大貼圖分段建 | 兩張擠同一個程式，記憶體爆掉被系統關掉。換貼圖時再加環境變數 `AZR_NULLRHI=1`（不開繪圖，省好幾 GB），`round.sh` 已內建 |
 | `standin.py` | 舊雲的兩個材質是 ROG 才有；程式要它們存在才會換上新雲。它把新雲複製成替身 |
 
 ## 跟 ROG 不一樣的地方（看圖前先知道）
