@@ -1,5 +1,5 @@
 // kit_render.py 用：直接 include ue/Shaders/AzrSkyKit.ush，在 CPU 上沿視線積分。形狀、Emissive、AlbedoRGB 都是著色器原文；日光遮蔽、多重散射、相位照 UE VolumetricCloud 的寫法重做。
-StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; StructuredBuffer<float> Far; StructuredBuffer<uint> TexG; RWStructuredBuffer<float4> Out;
+StructuredBuffer<uint> TexM; StructuredBuffer<uint> TexB; StructuredBuffer<uint> TexH; StructuredBuffer<uint> TexS; StructuredBuffer<uint> TexD; StructuredBuffer<float> E; StructuredBuffer<float> Sun; StructuredBuffer<float2> Px; StructuredBuffer<float> Far; StructuredBuffer<uint> TexG; StructuredBuffer<uint> TexT; RWStructuredBuffer<float4> Out;
 int wrapi(int a, int n) { int r = a % n; return r < 0 ? r + n : r; }
 float4 un8(uint a) { return float4(a & 255, (a >> 8) & 255, (a >> 16) & 255, a >> 24) / 255.0; }
 struct FT2
@@ -9,7 +9,8 @@ struct FT2
 	float4 bil(int l, float2 u) { int n = 4096 >> l, o = 0; for (int k = 0; k < l; k++) { int m = 4096 >> k; o += m * m; } float2 p = u * n - 0.5, f = floor(p); int2 i = int2(f); f = p - f;
 		return lerp(lerp(at(o, n, i.x, i.y), at(o, n, i.x + 1, i.y), f.x), lerp(at(o, n, i.x, i.y + 1), at(o, n, i.x + 1, i.y + 1), f.x), f.y); }
 	float4 gnd(float2 u) { float2 p = u * 1024.0 - 0.5, f = floor(p); int2 i = int2(f); f = p - f; uint a[4]; for (int k = 0; k < 4; k++) a[k] = TexG[wrapi(i.y + (k >> 1), 1024) * 1024 + wrapi(i.x + (k & 1), 1024)]; return lerp(lerp(un8(a[0]), un8(a[1]), f.x), lerp(un8(a[2]), un8(a[3]), f.x), f.y); }
-	float4 SampleLevel(SamplerState s, float2 u, float l) { if (d == 3) return gnd(u); l = clamp(l, 0.0, 12.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = bil(a, u); if (t > 0.01) r = lerp(r, bil(min(a + 1, 12), u), t); return r; }
+	float4 th1(int l, float2 u) { int n = 2048 >> l, o = 0; for (int k = 0; k < l; k++) { int m = 2048 >> k; o += m * m; } float2 p = u * n - 0.5, f = floor(p); int2 i = int2(f); f = p - f; float2 a[4]; for (int c = 0; c < 4; c++) { uint v = TexT[o + wrapi(i.y + (c >> 1), n) * n + wrapi(i.x + (c & 1), n)]; a[c] = float2(v & 65535, v >> 16) / 65535.0; } return float4(lerp(lerp(a[0], a[1], f.x), lerp(a[2], a[3], f.x), f.y), 1.0, 1.0); }
+	float4 SampleLevel(SamplerState s, float2 u, float l) { if (d == 3) return gnd(u); if (d == 4) { l = clamp(l, 0.0, 11.0); u -= floor(u); int b = int(l); return lerp(th1(b, u), th1(min(b + 1, 11), u), l - b); } l = clamp(l, 0.0, 12.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = bil(a, u); if (t > 0.01) r = lerp(r, bil(min(a + 1, 12), u), t); return r; }
 };
 struct FT3
 {
@@ -19,7 +20,7 @@ struct FT3
 		for (int c = 0; c < 8; c++) { int3 q = int3(c & 1, (c >> 1) & 1, c >> 2); r += at(o, n, i + q) * ((q.x == 1 ? f.x : 1 - f.x) * (q.y == 1 ? f.y : 1 - f.y) * (q.z == 1 ? f.z : 1 - f.z)); } return r; }
 	float4 SampleLevel(SamplerState s, float3 u, float l) { l = clamp(l, 0.0, d == 0 ? 7.0 : 6.0); u -= floor(u); int a = int(l); float t = l - a; float4 r = tri(a, u); if (t > 0.05) r = lerp(r, tri(min(a + 1, d == 0 ? 7 : 6), u), t); return r; }
 };
-#include "AzrThin.ush"
+#include "AzrFarPano.ush"
 SamplerState S;
 float HG(float g, float c) { return (1.0 - g * g) / (4.0 * AZR_PI * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5)); }
 float3 SunAt(float zM) { float f = clamp(zM / 1000.0, 0.0, 15.0); int i = min(int(f), 14); f -= i; return lerp(float3(Sun[i*3], Sun[i*3+1], Sun[i*3+2]), float3(Sun[i*3+3], Sun[i*3+4], Sun[i*3+5]), f); }
@@ -29,7 +30,7 @@ void render(uint3 id : SV_DispatchThreadID)
 {
 	AzrKit K; K = (AzrKit)0; int o = 32;
 	//KITSET
-	K.HiTex.d = 2; K.GndTex.d = 3;
+	K.HiTex.d = 2; K.GndTex.d = 3; K.ThTex.d = 4;
 	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < 7; i++) P.SkyE[i] = float3(E[8+i*3], E[9+i*3], E[10+i*3]);
 	P.TraceMaxKm = E[6]; P.EvolutionM = E[119]; P.MsOcclusion = 0.3; P.ApNear = float4(0, 0, 0, 1); P.SunGround = float3(E[29], E[30], E[31]);
 	P.NightAmb = float3(E[100], E[101], E[102]); P.MoonCol = float3(E[103], E[104], E[105]); P.MoonDir = float3(E[106], E[107], E[108]);
@@ -37,7 +38,6 @@ void render(uint3 id : SV_DispatchThreadID)
 	float2 px = Px[id.x]; float ce = cos(px.y); float3 d = float3(ce * cos(px.x), ce * sin(px.x), sin(px.y));      // px＝方位（自北順時針）、仰角
 	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(E[117], E[118]);
 	float lo[3] = {K.ABaseM - 0.85 * K.AThickM - 120.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 7300.0}, hi[3] = {K.ABaseM + 1.3 * K.AThickM + 2100.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0}; bool on[3] = {K.ACov > 0.0, K.BCov > 0.0, K.CAmt > 0.0};
-	if (K.Far > 0.0 && K.FarMid > 1.0) lo[0] = min(lo[0], 1300.0 - 0.85 * K.AThickM - 120.0);      // 最遠的連片雲往下壓（AzrKit_FarBase）；以前有高空雲時剛好被第三層的範圍蓋到，薄雲搬走後海平線會空一條
 	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }
@@ -59,11 +59,6 @@ void render(uint3 id : SV_DispatchThreadID)
 	}
 	const float2 fr = float2(E[130], E[131]) * 1000.0; const float side = E[132];      // 遠景圖小樣：side 1＝只算近處（追到 fr.x，淡出照 AzrFar_W）、2＝只算遠處（從 fr.x 淡入）
 	if (side == 1.0) maxM = min(maxM, fr.x); if (side == 2.0) t = max(t, fr.x + (ueDt > 0.0 ? frac(t / ueDt) * ueDt : t));
-	if (side == 4.0)      // 高空薄雲（天空球那一份）：跑 ue/Shaders/AzrThin.ush 原文
-	{
-		AzrThinOut th = AzrThin_Eval(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2)); float hz = cam.z * 0.01 + d.z * th.D + th.D * th.D / 12720000.0;
-		Out[id.x * 2] = float4(th.Le * EXTK, th.T); Out[id.x * 2 + 1] = float4(th.Ls * SunAt(hz), th.D); return;
-	}
 	if (side == 3.0)      // 遠景圖：跑 ue/Shaders/AzrFarPano.ush 原文；日光照度用平均高度那一點的（引擎由天空球材質查）
 	{
 		AzrFarOut fo = AzrFar_March(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], maxM, float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2), E[110] > 0.0 ? float2(E[110] * 1000.0, E[111]) : float2(20000.0, 7.0), frac(sin(id.x * 12.9898 + E[133]) * 43758.5453), E[134] > 0.0 ? E[134] : 1.0, 1.0);

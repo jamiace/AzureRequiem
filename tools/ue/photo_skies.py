@@ -7,10 +7,10 @@ S = {s['name']: s for s in json.load(open(R + '/r44_shots.json', encoding='utf-8
 N = {'CloudRealKit', 'PostBloom', 'CloudWindKt'}
 # 編號、拍照單的名字、選單名稱、時段、相對日落幾小時（從、到；None＝只能指定）
 T = [(11, 'day_1612', '下午藍天', 'Day', -3.0, -1.1), (12, 'dusk_1736', '日落前，長條高空雲', 'Dusk', -1.1, -0.42), (13, 'dusk_1750', '紫橘日落', 'Dusk', -0.42, -0.2),
-     (14, 'dusk_1758', '金色日落，厚雲開口', 'Dusk', -0.2, -0.1), (21, 'dusk_1735', '日落前，厚雲開口', 'Dusk', None, None), (22, 'dusk_thin_a', '薄雲透出太陽', 'Dusk', None, None),
+     (14, 'dusk_1758', '金色日落', 'Dusk', -0.2, -0.1), (21, 'dusk_1735', '日落前，厚雲開口', 'Dusk', None, None), (22, 'dusk_thin_a', '薄雲透出太陽', 'Dusk', None, None),
      (23, 'dusk_thick', '厚雲擋住太陽', 'Dusk', None, None), (24, 'broken_side_f', '碎雲側光', 'Dusk', None, None), (25, 'overcast_gaps_h', '滿天厚雲留縫', 'Dusk', None, None),
      (26, 'dusk_1758_purple', '淡紫日落', 'Dusk', None, None), (27, 'sea_14k', '白天雲海', 'Day', None, None), (28, 'sea_20k_a', '白天雲海，更高', 'Day', None, None),
-     (29, 'sea_30k_1736', '日落前雲海', 'Dusk', None, None), (30, 'high_dusk_30k_1804', '日落雲海', 'Dusk', None, None), (31, 'high_dusk_30k', '日落後雲海', 'Dusk', None, None)]
+     (29, 'sea_30k_1736', '日落前雲海', 'Dusk', None, None), (30, 'high_dusk_30k_1804', '日落雲海', 'Dusk', None, None), (31, 'high_dusk_30k', '日落後雲海', 'Dusk', None, None), (32, 'dusk_long', '厚雲開口', 'Dusk', None, None)]
 o = []
 for i, n, label, slot, a, b in T:
     p = dict(S[n]['params']); p.setdefault('CloudRealKitUpDet', 1.0)

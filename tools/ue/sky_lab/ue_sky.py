@@ -159,6 +159,47 @@ def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20):
     return out
 
 
+@njit(cache=True, parallel=True)
+def _ms_lut_ue(A, T, albedo):
+    """引擎預設的多重散射表：32×32 格（太陽高度、海拔都等距）、只往正上和正下兩個方向各取 15 點。
+    比 _ms_lut 粗很多：太陽貼著地平線時，貼海那一條會比較紅、比較藍，日落要用這一份才和實拍對得上（2026-12-25，5 張實拍）"""
+    RT = RB + A[16]; N = 32; n = 15
+    out = np.zeros((N, N, 3))
+    for ij in prange(N * N):
+        i = ij // N; j = ij % N
+        r = RB + 0.001 + (A[16] - 0.002) * i / (N - 1); mus = -1.0 + 2.0 * j / (N - 1)
+        L2 = np.zeros(3); F = np.zeros(3); sR = np.zeros(3); sM = np.zeros(3); e = np.zeros(3); Ts = np.zeros(3)
+        for a in range(2):
+            mv = 1.0 if a == 0 else -1.0
+            d = RT - r if a == 0 else r - RB
+            th = np.ones(3); t = 0.0
+            for k in range(n):
+                nt = d * (k + 0.3) / n; dt = nt - t; t = nt; r2 = r + mv * t
+                _ext(r2 - RB, A, sR, sM, e)
+                if _dground(r2, mus) > 0:
+                    Ts[:] = 0.0
+                else:
+                    _T(T, r2, mus, RT, Ts)
+                for c in range(3):
+                    st = np.exp(-e[c] * dt); s = sR[c] + sM[c]; w = th[c] * (1 - st) / max(e[c], 1e-12)
+                    L2[c] += w * s * Ts[c] / (4 * np.pi); F[c] += w * s; th[c] *= st
+            if a == 1 and mus > 0:
+                _T(T, RB, mus, RT, Ts)
+                for c in range(3):
+                    L2[c] += th[c] * Ts[c] * mus * albedo / np.pi
+        for c in range(3):
+            out[i, j, c] = L2[c] / 2 / (1 - F[c] / 2)
+    return out
+
+
+def _ms_resample(M, top, N=192):
+    """把引擎的等距表換成 _MS 讀的格子（中間直線內插）"""
+    k = M.shape[0] - 1; q = np.arange(N) / (N - 1)
+    x = np.clip((0.01 + (top - 0.02) * q ** 1.5 - 0.001) / (top - 0.002), 0, 1) * k; m = 2 * q - 1; y = (np.sign(m) * m * m + 1) / 2 * k
+    i = np.minimum(x.astype(int), k - 1); j = np.minimum(y.astype(int), k - 1); fx = (x - i)[:, None, None]; fy = (y - j)[None, :, None]; g = lambda a, b: M[np.ix_(a, b)]
+    return (g(i, j) * (1 - fy) + g(i, j + 1) * fy) * (1 - fx) + (g(i + 1, j) * (1 - fy) + g(i + 1, j + 1) * fy) * fx
+
+
 @njit(cache=True)
 def _MS(M, h, mus, top, out):
     NMS = M.shape[0]
@@ -206,8 +247,8 @@ def _scatter(dirs, dist, h0, sun, A, T, M, msf, g, apScale, n):
 
 
 class Sky:
-    def __init__(self, over, fast=False):
-        """fast＝查表用低解析度（找參數時用；和細的差多少見 README）"""
+    def __init__(self, over, fast=False, ue=False):
+        """ue＝多重散射照引擎的粗表算（見 _ms_lut_ue）；fast＝查表用低解析度（找參數時用；和細的差多少見 README）"""
         self.p = p = merged(over)
         a = p["SkyAtmosphere"]
         v = np.array
@@ -220,7 +261,7 @@ class Sky:
         self.A = A
         self.T = _trans_lut(A, 32, 96, 40) if fast else _trans_lut(A)
         g = float(a["GroundAlbedoLinear"])
-        self.M = _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
+        self.M = _ms_resample(_ms_lut_ue(A, self.T, g), A[16]) if ue else _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
         el = np.radians(p["SunElevationDeg"])
         self.sun = np.array([np.cos(el), 0.0, np.sin(el)])      # 太陽固定在方位 0
         L = p["DirectionalLight"]
