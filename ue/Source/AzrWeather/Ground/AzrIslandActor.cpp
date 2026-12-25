@@ -16,6 +16,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#include "RenderUtils.h"
+#include "RHIGlobals.h"
 #include "Components/StaticMeshComponent.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
@@ -161,7 +163,7 @@ bool AAzrIslandActor::RebuildIsland()
 		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this, MakeUniqueObjectName(this, UProceduralMeshComponent::StaticClass(), *FString::Printf(TEXT("IslandTile_%d_%d"), T.tx, T.tz)));      // 重建時舊元件還沒被回收，名稱要唯一
 		C->SetupAttachment(RootComponent);
 		C->bUseAsyncCooking = true;
-		C->SetCastShadow(false);      // 影子交給 ShadowTiles
+		C->SetCastShadow(!DoesPlatformSupportNanite(GMaxRHIShaderPlatform));      // 影子交給 ShadowTiles；沒有 Nanite 的平台（手機）沒有虛擬陰影，地形自己投
 		C->RegisterComponent();
 		AddInstanceComponent(C);
 
@@ -236,6 +238,7 @@ void AAzrIslandActor::AddShadowTile(const TArray<FVector>& V, const TArray<FVect
 	// 用一份簡化的 Nanite 網格投影子；一般靜態網格實拍也不投（原因未查到）。Nanite 只有編輯器版能當場建，打包版讀先存好的資產（SaveShadowTiles）
 	double Top = -1e9; for (const FVector& P : V) Top = FMath::Max(Top, P.Z);
 	if (Top < 800.0) return;      // 整塊在水下：不投影子
+	if (!DoesPlatformSupportNanite(GMaxRHIShaderPlatform)) return;      // 手機：地形自己投影子
 	const FString Path = TEXT("/Game/AzrWeather/Ground/Shadow/") + Name;
 	UStaticMesh* SM = GAzrSaveShadow ? nullptr : LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 #if WITH_EDITOR

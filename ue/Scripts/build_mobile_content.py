@@ -114,6 +114,20 @@ def label():
     setp(a, "rules", r); setp(a, "label_assets_in_my_directory", True); EAL.save_loaded_asset(a)
 
 
-label(); tex, vol = blank(); sky(tex, vol); island(tex, vol); level()
+def meshes():
+    """手機沒有 Nanite，會改畫替代網格；電腦版的岩石替代網格只留 1% 的三角形，在手機上會變成幾塊大平面。這裡只改這份複製過來的內容，改成 100%"""
+    n = tris = 0; SM = U.get_editor_subsystem(U.StaticMeshEditorSubsystem)
+    for d in ("/Game/AzrWeather/Ground/Rock", "/Game/AzrWeather/Meshes"):
+        for p in EAL.list_assets(d, recursive=True):
+            a = EAL.load_asset(p)
+            if not isinstance(a, U.StaticMesh): continue
+            s = SM.get_nanite_settings(a)
+            if s.get_editor_property("enabled") and s.get_editor_property("fallback_percent_triangles") < 1.0:
+                s.set_editor_property("fallback_target", U.NaniteFallbackTarget.PERCENT_TRIANGLES); s.set_editor_property("fallback_percent_triangles", 1.0); SM.set_nanite_settings(a, s, True); EAL.save_loaded_asset(a)
+            n += 1; tris += a.get_num_triangles(0)
+    U.log("[build_mobile_content] 手機要直接畫的網格 %d 個、共 %d 個三角形" % (n, tris))
+
+
+label(); meshes(); tex, vol = blank(); sky(tex, vol); island(tex, vol); level()
 for b in bad: U.log_error("[build_mobile_content]【失敗】" + b)
 U.log("[build_mobile_content] " + ("有 %d 項失敗" % len(bad) if bad else "完成"))
