@@ -408,7 +408,7 @@ def post(lin, P):
     g = np.asarray(P["ColorGain"], float)
     sat, con, gam = P["ColorSaturation"], P["ColorContrast"], P["ColorGamma"]
     sw = 1 - _ss(0, P["ColorCorrectionShadowsMax"], l); hw = _ss(P["ColorCorrectionHighlightsMin"], P["ColorCorrectionHighlightsMax"], l)
-    c = (_cc(c, sat * P["ColorSaturationShadows"], con, gam, g * np.asarray(P["ColorGainShadows"])) * sw[..., None]
+    c = (_cc(c, sat * P["ColorSaturationShadows"], con * P.get("ColorContrastShadows", 1), gam, g * np.asarray(P["ColorGainShadows"])) * sw[..., None]
          + _cc(c, sat, con, gam, g * np.asarray(P["ColorGainMidtones"])) * (1 - sw - hw)[..., None]
          + _cc(c, sat * P["ColorSaturationHighlights"], con, gam, g * np.asarray(P["ColorGainHighlights"])) * hw[..., None])
     c = c + (c @ BC.T - c) * P["BlueCorrection"]

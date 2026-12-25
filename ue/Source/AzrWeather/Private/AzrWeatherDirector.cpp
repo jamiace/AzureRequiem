@@ -1501,6 +1501,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	const float Con = F(azrw::kTrueSunContrast), Sat = F(azrw::kTrueSunSaturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
+	const float ConS = F(azrw::kTrueSunShadowContrast);
+	S.bOverride_ColorContrastShadows = true;
+	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
@@ -1509,6 +1512,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
+	if (PostVolume) { PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;
 	LastDuskGlow = 1.0;
 	LastSunRot = LastMoonRot = FRotator(1e9, 0, 0);
