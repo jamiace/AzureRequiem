@@ -29,6 +29,7 @@ struct AzrKit
 	float UVeil;      // 雲海低處變薄：只剩一層半透明的藍灰，透出底下的海，雲頂才是白的（導演的客機影片、照片 96）；0＝原樣【提案】
 	float UNear;      // 雲海的雲堆近看：側面隨高度鼓進鼓出（不是直立的切面）、背光的暗面透一點天光；0＝原樣【提案】
 	float Full;       // 陰雨天：連片雲蓋滿整片天，破洞也補成薄一點的雲，不露藍天；要和 Wide 1 一起用；0＝原樣【提案】
+	float Front;      // 變天時高處的灰雲幕（AzrCloud.ush AzrCloud_Front），平常 0；只由 SkyVariation 寫
 	float Rain;       // 遠方的雨幕：雲底掛到海面的灰簾，一區一區濃淡不同；近處的雨絲是鏡頭特效；0＝沒有【提案】
 	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
 	Texture2D GndTex;      // 霧用的地面高度 T_AzrFogGround
@@ -610,17 +611,18 @@ AzrCloudUEOut AzrKit_RainMedia(AzrCloudParams P, AzrKit K, float3 m, float3 RelC
 	O.Extinction = 0.0006 * K.Rain * smoothstep(0.5, 0.95, K.ACov) * k * lerp(1.0, saturate(0.35 + 1.3 * n), 0.7 * k) * lerp(0.7, 1.0, h) * smoothstep(1500.0, 7000.0, distM);      // 近處交給鏡頭前的雨絲
 	if (O.Extinction <= 0.0) return O;
 	float fix = AzrCloud_UE_EmissiveFix(P, AzrCloud_Layers(P), RelCm, CamCm.z * 0.01, O.Extinction), lum = dot(AzrCloud_SkyERow(P, m.z), float3(0.2126, 0.7152, 0.0722));
-	O.Emissive = (lum * float3(0.74, 1.02, 1.12) * (lerp(1.55, 0.95, h) * lerp(1.0, 0.36, k) * min(K.Shade, 2.0) / (2.0 * AZR_PI)) + P.NightAmb * 0.7) * (O.Extinction * fix);      // 雨大的地方暗；越靠海面吃到越多旁邊的天光
+	O.Emissive = (lum * float3(0.93, 1.0, 1.06) * (lerp(1.55, 0.95, h) * lerp(1.0, 0.36, k) * min(K.Shade, 2.0) / (2.0 * AZR_PI)) + P.NightAmb * 0.7) * (O.Extinction * fix);      // 雨大的地方暗；越靠海面吃到越多旁邊的天光
 	if (P.AerialExtra > 0.5) { AzrCloudAerial seg = AzrCloud_UE_AerialSegRGB(P.ApNear, P.AerialExtra); O.AlbedoRGB *= seg.T; O.Emissive = O.Emissive * seg.T + seg.S * (O.Extinction * fix); }
 	return O;
 }
 float3 AzrKit_CDIn(AzrKit K, float3 RelCm, float3 CamCm, float2 wind, Texture2D Map, Texture2D Map2, SamplerState S)
 {
-	RelCm = AzrKit_RoundRel(K, RelCm);
+	float3 RawF = RelCm; RelCm = AzrKit_RoundRel(K, RelCm);
 	float4 e = AzrKit_Edge(K, Map, Map2, S, AzrCloud_WorldM(CamCm + RelCm), AzrCloud_WorldM(CamCm), wind, length(RelCm) * 0.01);
 	e.x = AzrKit_OffGround(K, S, e, AzrCloud_WorldM(CamCm + RelCm), length(RelCm) * 0.01);
 	if (e.x > 0.0) return float3(e.x * 0.001, e.y * 0.001, e.z + 0.98 * e.w * 0.5);
 	if (K.Fog > 0.0) { float3 mf = AzrCloud_WorldM(CamCm + RelCm); if (AzrValleyFog_In(K.GndTex, S, K.FogTopM, mf.xy, mf.z)) return float3(0.001, 0.0, 7.0); }
+	if (K.Front > 0.0 && AzrCloud_FrontIn(K.Front, AzrCloud_WorldM(CamCm + RawF).z)) return float3(0.001, 0.0, 9.0);
 	if (K.Rain > 0.0 && !AzrKitSun) { float zr = AzrCloud_WorldM(CamCm + RelCm).z; if (zr > 0.0 && zr < K.ABaseM) return float3(0.001, 0.0, 8.0); }
 	return e.x > (AzrKit_Hi1(K, CamCm.z * 0.01) > 0.5 ? -12.0 : -110.0) ? float3(1e-5, 0.0, 1.0) : float3(0.0, 0.0, 0.0);
 }
@@ -736,7 +738,7 @@ AzrCloudUEOut AzrKit_ValleyFog(AzrCloudParams P, AzrKit K, float3 m, float3 RelC
 	if (P.NightAmb.z > 1e-6) O.Emissive += (P.NightAmb * 0.9 + AzrCloud_WebMoonRadiance(P.MoonCol, 0.8, dot(P.MoonDir, normalize(float3(RelCm.y, RelCm.x, RelCm.z))), distM)) * (O.Extinction * fix);
 	return O;
 }
-AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamCm, float2 wind, float3 CD, Texture2D Map, Texture2D Map2, SamplerState MS, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float NightHazeK)
+AzrCloudUEOut AzrKit_MediaCore(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamCm, float2 wind, float3 CD, Texture2D Map, Texture2D Map2, SamplerState MS, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float NightHazeK)
 {
 	AzrCloudUEOut O;
 	O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
@@ -1259,5 +1261,17 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		}
 		if (NightHazeK > 0.0) O.Emissive = lerp(O.Emissive, P.NightAmb * (3.4 * O.Extinction * fix / clamp(P.ApNear.a, 0.04, 1.0)), (1.0 - exp(-distM * NightHazeK)) * smoothstep(0.06, -0.08, SunDir.z));
 	}
+	return O;
+}
+// 灰雲幕疊在雲上面：同一點兩種都有時濃度相加，舊雲淡掉以後那裡不會留一個洞
+AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamCm, float2 wind, float3 CD, Texture2D Map, Texture2D Map2, SamplerState MS, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS, float ShadowM, float3 SunDir, float NightHazeK)
+{
+	AzrCloudUEOut O; O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
+	if (!(CD.z >= 9.0)) O = AzrKit_MediaCore(P, K, RelCm, CamCm, wind, CD, Map, Map2, MS, Shape, SS, Detail, DS, ShadowM, SunDir, NightHazeK);
+	if (K.Front <= 0.0) return O;
+	float3 mf = AzrCloud_WorldM(CamCm + RelCm); if (!AzrCloud_FrontIn(K.Front, mf.z)) return O;
+	AzrCloudUEOut F = AzrCloud_Front(P, K.Front, mf, RelCm, CamCm, Shape.SampleLevel(SS, AzrCloud_FrontUv(mf.xy - wind, 0), 0.0).r, Shape.SampleLevel(SS, AzrCloud_FrontUv(mf.xy - wind, 1), 0.0).g, SunDir, ShadowM > 0.0);
+	if (F.Extinction <= 0.0) return O;
+	O.AlbedoRGB = (O.AlbedoRGB * O.Extinction + F.AlbedoRGB * F.Extinction) / (O.Extinction + F.Extinction); O.Emissive += F.Emissive; O.Extinction += F.Extinction;
 	return O;
 }

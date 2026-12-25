@@ -274,8 +274,13 @@ int main(int argc, char** argv) {
     // 照遊戲的方式換天氣：Blender 換原本的參數，SkyVariation 蓋天空
     struct Sim {
       SkyVariation s; WeatherBlender b; Params slot = GameDefaults(), base, a, prev; double t = 0; bool first = true;
-      std::string bad; double minAll = 9, jump = 0; std::string jumpKey; int swaps = 0;
+      std::string bad; double minAll = 9, jump = 0; std::string jumpKey; int swaps = 0; double shut = -1, shutMin = 9; int dir = 0;
       void To(int type) { ApplyWeatherType(slot, type); b.Begin(s.Active() ? base : a, slot[P::WeatherTransitionSec]); }
+      /** 天空被遮住多少：灰雲幕、元件連片雲、原本的雲（剩幾成）取大的 */
+      double Shut() const {
+        const double old = a[P::CloudRealKit] > 0.5 ? 0 : 0.5 * a[P::CloudRealDens] / std::max(base[P::CloudRealDens], 1e-9);      // 原本的雲只遮得住一部分
+        return std::max(a[P::CloudRealKitFront], std::max(old, a[P::CloudRealKit] > 0.5 ? a[P::CloudRealKitACov] : 0.0));
+      }
       void Step() {
         const double dt = 1.0 / 60; b.Tick(dt); a = base = b.Applied(slot); s.Tick(a, dt, false); t += dt;
         const double cover = a[P::CloudRealKitACov] + a[P::CloudRealKitBCov] + a[P::CloudRealKitCAmt] + a[P::CloudRealKitRain];
@@ -284,6 +289,7 @@ int main(int argc, char** argv) {
             swaps++;
             const Params& kit = a[P::CloudRealKit] > 0.5 ? a : prev; const Params& old = a[P::CloudRealKit] > 0.5 ? prev : a;
             if (kit[P::CloudRealKitACov] + kit[P::CloudRealKitBCov] + kit[P::CloudRealKitRain] > 0.02 || old[P::CloudRealDens] > 0.0012 || old[P::CloudRealSkyMid] > 0.001) bad += "換材質時還有雲 ";
+            if (a[P::CloudRealKitFront] < 1 || prev[P::CloudRealKitFront] < 1) bad += "換材質時灰雲幕沒滿 ";
           }
           for (P p : {P::PostExposureBias, P::PostSaturation, P::PostContrast, P::SkyRayleighScale, P::SkyRealMie, P::SunCloudLight, P::WeatherRain}) {
             const double j = std::fabs(a[p] - prev[p]) / (Desc(p).maxV - Desc(p).minV); if (j > jump) { jump = j; jumpKey = Desc(p).key; }
@@ -292,6 +298,10 @@ int main(int argc, char** argv) {
           if (a[P::WeatherRain] > 0.01 && a[P::CloudRealKit] < 0.5 && s.Active()) bad += "沒有雲卻下雨 ";
         }
         if (a[P::CloudRealKit] > 0.5) minAll = std::min(minAll, cover);
+        const double now = Shut();
+        if (!first && dir > 0 && now < shut - 1e-9) bad += "中途雲變少 ";
+        if (!first && dir < 0 && now > std::max(shut, 0.5) + 1e-9) bad += "中途雲變多 ";
+        shut = now;
         prev = a; first = false;
       }
       void Run(double sec) { for (int i = 0; i < static_cast<int>(sec * 60); i++) Step(); }
@@ -299,9 +309,9 @@ int main(int argc, char** argv) {
       Params Direct() const { SkyVariation z; Params q = slot; z.Tick(q, 0.016, true); return q; }
     };
     for (int t = 2; t <= 4; t++) {
-      Sim m; m.Run(1); m.To(t); const double up = m.Finish(); const bool arrived = m.a == m.Direct();
-      const int once = m.swaps; m.To(0); const double down = m.Finish(); m.Run(1);
-      Ok((std::string("晴 → ") + names[t] + " → 晴：會走完、結果和直接切換相同、換材質時沒有雲、沒有跳動").c_str(),
+      Sim m; m.Run(1); m.dir = 1; m.To(t); const double up = m.Finish(); const bool arrived = m.a == m.Direct();
+      const int once = m.swaps; m.dir = -1; m.To(0); const double down = m.Finish(); m.Run(1);
+      Ok((std::string("晴 → ") + names[t] + " → 晴：會走完、結果和直接切換相同、換材質時下面沒有雲、上面灰雲幕全滿，雲量不會中途倒退、沒有跳動").c_str(),
          arrived && once == 1 && m.swaps == 2 && m.a == m.slot && m.bad.empty() && m.jump < 0.004 && up < 300 && down < 300,
          Num("去 %.0f 秒、回 %.0f 秒、每格最大 %.4f ", up, down, m.jump) + m.jumpKey + " " + m.bad.substr(0, 80));
     }
@@ -317,6 +327,11 @@ int main(int argc, char** argv) {
       if (!there || !(r.a == r.slot) || !r.bad.empty() || r.jump > 0.004) bad += Num("%.0f/%.0f 每格 %.4f ", cut, cut2, r.jump) + r.jumpKey + r.bad.substr(0, 60) + (there ? "" : "沒到位 ") + (r.a == r.slot ? "" : "沒回原樣 ") + "; ";
     }
     Ok("換到一半改變主意：不跳、都會到位", bad.empty(), bad.substr(0, 500));
+    {      // 元件天空（平常的藍天）↔ 雨
+      Sim q; q.slot[P::WeatherSkyPick] = 1; q.Run(1); q.dir = 1; q.To(3); q.Finish(); const bool there = q.a == q.Direct(); q.dir = 0; q.To(0); q.Finish(); q.Run(1);
+      Ok("平常的藍天（元件）→ 雨 → 藍天：不換材質、雲量不會中途倒退、都到位", there && q.swaps == 0 && q.bad.empty() && q.a == q.Direct() && q.jump < 0.004, Num("每格最大 %.4f ", q.jump) + q.jumpKey + q.bad.substr(0, 80));
+    }
+    Ok("陰雨傍晚補曝光：正午 0、7 度補滿、-10 度以下 0", RainDuskEV(45) == 0 && RainDuskEV(7) == 1 && RainDuskEV(-10) == 0);
     Params p = GameDefaults(); p[P::WeatherTransitionSec] = 0; SkyVariation z; Params a = p; z.Tick(a, 0.016, false); ApplyWeatherType(p, 3); a = p; z.Tick(a, 0.016, false);
     Ok("轉換時間 0：直接到位", a[P::CloudRealKitACov] == 1 && !z.Moving());
     if (argc > 2 && !std::strcmp(argv[2], "--json")) for (int t = 0; t <= 4; t++) { Params q = GameDefaults(); ApplyWeatherType(q, t); SkyVariation y; y.Tick(q, 0.016, true); if (FILE* f = std::fopen((std::string(argv[3]) + "/w" + char('0' + t) + ".json").c_str(), "w")) { std::fputs(ToJson(q, names[t]).c_str(), f); std::fclose(f); } }

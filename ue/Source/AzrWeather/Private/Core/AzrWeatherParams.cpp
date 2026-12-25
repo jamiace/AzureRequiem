@@ -328,6 +328,7 @@ void ApplyLook(Params& p, int look) {
   ApplyWeatherType(p, p.I(P::WeatherType));
 }
 Params GameDefaults() { Params p; ApplyLook(p, 1); return p; }
+double RainDuskEV(double el) { return Ease((18.0 - el) / 11.0) * Ease((el + 10.0) / 8.0); }
 double RealDuskEV(double el) {
   auto s = [](double a, double b, double x) { return Ease((x - a) / (b - a)); };
   // 太陽下去以後少補一點（原本 -3 度補到最多，天空反而比日落亮，像白天）；太陽還在時和 -13 度以下不變【提案】
@@ -411,6 +412,7 @@ double KitFarTopM(const Params& p) {
   if (p[P::CloudRealKitACov] > 0.0) up(p[P::CloudRealKitABaseM] + 1.3 * p[P::CloudRealKitAThickM] + 120.0 + 1500.0);      // ＋1,500：爬到雲上時換成高空那一套雲堆
   if (p[P::CloudRealKitBCov] > 0.0) up(p[P::CloudRealKitBBaseM] + 1.3 * p[P::CloudRealKitBThickM] + 120.0);
   if (p[P::CloudRealKitUCov] > 0.0) up(p[P::CloudRealKitUBaseM] + 1.1 * p[P::CloudRealKitUThickM] + 120.0);
+  if (p[P::CloudRealKitFront] > 0.0) up(4300.0 + 100.0);
   if (p[P::CloudRealKitFog] > 0.0) up(p[P::CloudRealKitFogTopM] + 410.0);
   if (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0) up(5200.0);      // 貼海的空氣層從鏡頭上方起算：鏡頭在一般雲頂 16,000 ft 以下都要包得到
   return top;

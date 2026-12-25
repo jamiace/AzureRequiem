@@ -239,6 +239,60 @@
    "cloud_time": 0,
    "ocean_time": 0,
    "exposure": "fixed"
+  },
+  {
+   "name": "thunder_1736_400ft_提亮候選",
+   "time": 17.6,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 270,
+   "pitch": 10,
+   "params": {
+    "PostRainDuskEV": 1.1
+   },
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "轉換_灰雲幕半開_舊雲",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 300.7,
+   "pitch": 12,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKitFront": 0.5
+   }
+  },
+  {
+   "name": "轉換_灰雲幕全滿_舊雲",
+   "time": 14.5,
+   "pos_ft": [
+    -40250,
+    10790,
+    400
+   ],
+   "yaw": 300.7,
+   "pitch": 12,
+   "preset": "clear",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed",
+   "params": {
+    "CloudRealKitFront": 1
+   }
   }
  ]
 }
