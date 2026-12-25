@@ -79,11 +79,11 @@ int main(int argc, char** argv) {
     Ok("灰天的日落：沒蓋滿、太陽 10 度以上不變；貼海時雲不受日光；連續", keep && p[P::SunCloudLight] == 0 && worst < 0.06);
   }
   {      // 霧天：濃水氣隨太陽高度連續收淡；其他灰天（水氣 0.03）不變
-    Params mist = base; mist[P::CloudRealKit] = 1; mist[P::CloudRealKitFull] = 1; mist[P::SkyRealMie] = 0.15; mist[P::SkyRealAerial] = 0.8; Params o = mist; o[P::SkyRealMie] = 0.03;
+    Params mist = base; mist[P::CloudRealKit] = 1; mist[P::CloudRealKitFull] = 1; mist[P::SkyRealMie] = 0.15; mist[P::SkyRealAerial] = 0.55; Params o = mist; o[P::SkyRealMie] = 0.03;
     double worst = 0; bool keepGrey = true; Params q = mist; GreyDusk(q, -20);
     for (double el = -19.98; el < 30; el += 0.02) { Params p = mist; GreyDusk(p, el); worst = std::max({worst, std::fabs(p[P::SkyRealMie] - q[P::SkyRealMie]) / 0.3, std::fabs(p[P::SkyRealAerial] - q[P::SkyRealAerial]) / 5, std::fabs(p[P::PostExposureBias] - q[P::PostExposureBias])}); q = p; Params g = o; GreyDusk(g, el); keepGrey = keepGrey && g[P::SkyRealMie] == o[P::SkyRealMie] && g[P::SkyRealAerial] == o[P::SkyRealAerial]; }
     Params p = mist; GreyDusk(p, 30);
-    Ok("霧天水氣：白天濃、傍晚收淡，太陽每動 0.02 度變化不到 1.5%；陰雨不變", worst < 0.015 && keepGrey && p[P::SkyRealMie] == 0.15 && p[P::SkyRealAerial] == 0.8, json::NumberToString(worst));
+    Ok("霧天水氣：白天濃、傍晚收淡，太陽每動 0.02 度變化不到 1.5%；陰雨不變", worst < 0.015 && keepGrey && p[P::SkyRealMie] == 0.15 && p[P::SkyRealAerial] == 0.55, json::NumberToString(worst));
   }
   {      // CloudTopLight：爬升穿出雲頂
     Params day = base; day[P::CloudRealKit] = 1; day[P::CloudRealKitACov] = 0.6; day[P::CloudRealKitABaseM] = 1300; Params grey = day; grey[P::CloudRealKitFull] = 1;
