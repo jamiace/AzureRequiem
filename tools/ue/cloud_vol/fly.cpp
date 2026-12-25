@@ -7,6 +7,7 @@
 static Vol VS, VV; static Noise SH;
 #define AZRV_S(u, l) VS.at(u, l, 0)
 #define AZRV_V(u, l) F2(VV.at(u, l, 0), VV.at(u, l, 1))
+#define AZRV_D(u, l) VV.at(u, l, 2)
 #define AZRV_N(u, l) SH.at(u, l)
 #define AZRV_ARGS int _
 #define AZRV_PASS 0
@@ -17,7 +18,7 @@ static float3 exp3(float3 a) { return F3(expf(a.x), expf(a.y), expf(a.z)); }
 struct Sky { float3 sun, sunC, up, sea; float3 at(float3 d) const { float h = max(d.z, 0), c = max(dot(d, sun), 0); float3 z = F3(.060f, .165f, .46f), o = F3(.50f, .68f, .90f); float3 s = lerp(z, o, expf(-h * 5.5f)); return s + sunC * (0.010f * powf(c, 12) + 0.03f * powf(c, 120)); } };
 int main(int c, char **v)
 {
-	std::string in = v[1]; VS.load(in + "/S.u8", 2048, 64, 1); VV.load(in + "/V.u8", 1024, 32, 2); SH.load(in + "/shape.u8", 128); int W = atoi(v[4]), H = atoi(v[5]); FILE *pf = fopen(v[2], "r"), *of = fopen(v[3], "wb"), *af = c > 6 ? fopen(v[6], "wb") : nullptr; if (!pf || !of) return 1;
+	std::string in = v[1]; VS.load(in + "/S.u8", 2048, 64, 1); VV.loadV(in); SH.load(in + "/shape.u8", 128); int W = atoi(v[4]), H = atoi(v[5]); FILE *pf = fopen(v[2], "r"), *of = fopen(v[3], "wb"), *af = c > 6 ? fopen(v[6], "wb") : nullptr; if (!pf || !of) return 1;
 	float a[8]; std::vector<uint8_t> px(W * H * 3); std::vector<float> al(W * H);
 	while (fscanf(pf, "%f %f %f %f %f %f %f %f", a, a + 1, a + 2, a + 3, a + 4, a + 5, a + 6, a + 7) == 8)
 	{
@@ -34,12 +35,12 @@ int main(int c, char **v)
 				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(clamp(t * .05f, 3.f, 14.f), t * .0011f); if (it == 0) { t += jit * fine; continue; }
 				if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }      // 取樣點固定在每條視線自己的格子上，不跟著雲面走，才不會有等高線般的細紋
 				
-				s = AzrVol_Fine(m, s, pix, AZRV_PASS); float ex = AzrVol_Ext(s, pix, m.z); float dt = s > -40 ? max(T > .5f ? 6.f : 12.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
-				if (t - litT > max(16.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
+				float2 fp = AzrVol_FineP(m, s, pix, AZRV_PASS); s = fp.x; float ex = AzrVol_Ext(s, pix, m.z, AzrVol_Den(m, pix, AZRV_PASS)); float dt = s > -40 ? max(T > .5f ? 6.f : 12.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
+				if (t - litT > max(8.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
 				{
 					litT = t;
-					float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); if (j < 2) s2 = AzrVol_Fine(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(s2, pp, q.z) * st; }
-					float2 vis = AzrVol_Vis(m, AZRV_PASS); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
+					float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); if (j < 2) s2 = AzrVol_Fine(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(s2, pp, q.z, AzrVol_Den(q, pp, AZRV_PASS)) * st; }
+					float2 vis = AzrVol_Vis(m, fp.y, AZRV_PASS); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
 				}
 				float tr = expf(-ex * dt); L += S * (T * (1 - tr)); wd += T * (1 - tr) * t; wm += T * (1 - tr); T *= tr; t += dt;
 			}
