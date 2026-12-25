@@ -102,7 +102,9 @@ namespace
 		void Hold(const FKey& K, double Sec, TFunction<void()> After) { Add(0.2, [this, K]() { Mark(); Key(K, true); }); Add(Sec, []() {}); Add(0.05, [this, K, After]() { After(); Key(K, false); }); }
 		void Press(const TCHAR* Label) { FSlateRect R; if (Find(Label, TEXT("STextBlock"), R)) Down(0, FVector2D((R.Left + R.Right) / 2, (R.Top + R.Bottom) / 2)); else Check(Label, false, TEXT("畫面上找不到這顆按鈕")); }
 		void Tap(const TCHAR* Label, double Wait) { Add(0.15, [this, Label]() { Press(Label); }); Add(Wait, [this]() { Up(0); }); }
-		void Shot(const TCHAR* Name) { Add(1.5, [this, Name]() { FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString(Name) + TEXT(".png")), true, false); }); }
+		void Shot(const TCHAR* Name) { Add(1.5, [this, Name]() { FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString(Name) + TEXT(".png")), true, false);
+			const azrw::DroneState& D = G()->Drone;
+			AZR_SAY(TEXT("[機位] %s：北 %.0f、東 %.0f、高 %.0f 呎，方向 %.1f、仰角 %.1f 度，%.3f 時，天氣 %s，指定視角 %.0f 度（0＝平常）"), Name, D.x / 0.3048, D.y / 0.3048, D.z / 0.3048, FMath::RadiansToDegrees(D.heading), FMath::RadiansToDegrees(D.pitch), G()->HourNow, *G()->WeatherLabel(G()->WeatherIndex), G()->TestVFovDeg); }); }
 		void Fps(const TCHAR* Name, double Sec)
 		{
 			Add(Sec, [this]() { Frames = 0; Secs = Worst = 0; });
