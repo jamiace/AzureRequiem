@@ -7,10 +7,10 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=.773, O=.324, E=.501, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=25., ext=.05, erode=.55,      # 雲
-           sun=120000., moon=.32, ev=14., e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
-ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.00268, .00188, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
+           sun=120000., moon=.32, ev=12.48, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
+ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
 MOON = [.70, .84, 1.15]      # 月光的顏色（沿用專案原本的值）
-GRADE = dict(ColorContrast=1.12, ColorSaturation=1.12)      # 最後調色：全時刻同一組
+GRADE = dict(ColorContrast=1.35, ColorContrastShadows=.76, ColorSaturation=1.12)      # 最後調色：全時刻同一組
 HQ = 32      # 多次散射表邊長（引擎預設 32，HighQuality 1、SampleCount 30）
 
 
@@ -31,7 +31,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
     D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 60.); return D, SHN
 
 
-def exposure(E, P): x = np.log2(E / P["e0"]); return P["ev"] + .45 * max(x, -4.) + .88 * np.clip(x + 4, -5, 0) + .85 * min(x + 9, 0)      # 只看照度的一條曲線：照度每暗一級，白天鏡頭補不到半級（太陽旁邊才不會整片泛白），日落後補八成多（才看得到餘光）
+def exposure(E, P): x = np.log2(E / P["e0"]) + 4.8; return P["ev"] + .42 * max(x, 0.) + .95 * min(x, 0.)      # 只看照度的一條曲線：太陽還在天上時，照度每暗一級鏡頭補不到半級，太陽旁邊才留得住顏色；日落以後幾乎全補，像眼睛適應黑暗
 
 
 LUM = np.array([.2126, .7152, .0722])

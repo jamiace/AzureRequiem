@@ -71,8 +71,8 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   const bool sun = sunEl > -1.0;      // 太陽下山後看月亮
   const double el = (sun ? sunEl : moonEl) * kDeg, az = (sun ? sunAz : moonAz) * kDeg, v = -std::sin(el), h[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
-  const double x = std::log2(meter / 60000.0);
-  o.ev100 = 14.0 + .45 * std::max(x, -4.0) + .88 * std::clamp(x + 4, -5.0, 0.0) + .85 * std::min(x + 9, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
+  const double x = std::log2(meter / 60000.0) + 4.8;
+  o.ev100 = 12.48 + .42 * std::max(x, 0.0) + .95 * std::min(x, 0.0) - std::log2(1.2);      // light.py 的 exposure()；引擎的 EV100 0 是 1 ÷ 1.2
   return o;
 }
 
