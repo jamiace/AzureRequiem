@@ -276,7 +276,8 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     if night and "n" in night:      # 夜空蓋掉物理天空；雲只有自己的光（NightAmb、月光、城市），不乘白天對出來的倍率
         B = night_sky(az, np.where(sky_, el, .05), maz, mel, sel, shot["time"], np.radians(shot["vfov"] / h), p.get("SkyNightStars", 1), p.get("SkyNightFine", 0)) * NIGHT_LUM; L = O[..., 0, :3] * NIGHT_GAIN; al = 0. * al; at = 0. * at + 1
     F = np.where(sky_[..., None], B * T + L * at + al * (1 - T), 0.)
-    if cam[2] < 3000 or (~sky_).any():      # 海：把天空倒過來、加糊、乘反射率（粗估，只用來看整體顏色）
+    if not sky_.any(): F = s.irradiance(hk) * np.array([.004, .012, .02]) * T + L * at + al * (1 - T)      # 整張都看不到海平線（往下拉近看）：沒有天空可倒映，海用固定顏色
+    elif cam[2] < 3000 or (~sky_).any():      # 海：把天空倒過來、加糊、乘反射率（粗估，只用來看整體顏色）
         dep = np.maximum(-el - dip, .05); yy = np.interp(np.clip(dep * 1.6 + .6, 0, el.max()).ravel(), el[::-1, w // 2], np.arange(h)[::-1]).reshape(h, w); G = np.stack([nd.gaussian_filter(np.where(sky_, F[..., j], F[..., j][sky_].mean()), (h / 40, w / 30)) for j in range(3)], -1)
         fr = (.04 + .75 * np.exp(-dep / 12.))[..., None]; seaL = np.stack([nd.map_coordinates(G[..., j], [yy, x - .5], order=1, mode="nearest") for j in range(3)], -1) * fr * .8 + s.irradiance(hk) * np.array([.004, .012, .02])
         if cam[2] > 3000:      # 從高處看海，中間隔著一整層空氣，會變藍變亮
