@@ -8,7 +8,7 @@ import build_real_cloud as rc
 
 USH = "/Project/AzrWeather/AzrSkyKit.ush"
 FAR_USH = "/Project/AzrWeather/AzrFarPano.ush"      # 遠景圖（會自己 include AzrSkyKit.ush）
-KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('BLong', 0), ('SunSoft', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Full', 0), ('Front', 0), ('Rain', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0), ('AVary', 0), ('Thin', 0)]
+KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('BLong', 0), ('SunSoft', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Full', 0), ('Front', 0), ('Rain', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0), ('AVary', 0), ('Thin', 0), ('UJoin', 0)]
 
 def material(mpc, art, kit, kitb, high, gnd, shape, detail):
     U = unreal
@@ -55,8 +55,9 @@ def material(mpc, art, kit, kitb, high, gnd, shape, detail):
     code += ("P.StepM = CloudStepM; P.StepFullKm = KitPano > 0.5 ? 1e6 : CloudStepFullKm; P.TraceMaxKm = CloudTraceMaxKm; P.MsOcclusion = AMsOcc;\nP.SunGround = SunGroundIlluminance.rgb;\n"
              "P.MoonDir = normalize(float3(MoonDirection.y, MoonDirection.x, MoonDirection.z) + float3(0.0, 0.0, 1e-6)); P.MoonCol = MoonCloudLight.rgb; P.NightAmb = CloudNightAmbient.rgb;\n"
              "P.ApNear = AzrApNear; P.AerialExtra = CloudAerialK > 1.0001 ? CloudAerialK : 0.0;\n"
+             "if (AzrFar_Skip(RelCm, KitPano, AzrShadowCm)) { AzrAlbedo = float3(0.0, 0.0, 0.0); AzrEmissive = float3(0.0, 0.0, 0.0); return 0.0; }\n"
              "AzrCloudUEOut O = AzrKit_Media(P, K, RelCm, CamCm, WindM, AzrCD.xyz, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler, AzrShadowCm * 0.01, SunDirection.xyz, CloudNightAmbient.w);\n"
-             "O = AzrFar_Near(O, RelCm, KitPano, AzrShadowCm);\n"      # 遠景圖可用時（KitPano 1），約 20 km 外交給遠景圖
+             "O = AzrFar_Near(O, RelCm, KitPano, AzrShadowCm);\n"      # 遠景圖可用時（KitPano 1），約 12 km 外交給遠景圖
              "AzrAlbedo = O.AlbedoRGB;\nAzrEmissive = O.Emissive;\nreturn O.Extinction;")
     ext = g.custom("天空元件：濃度＋天光", code, inp, F1, include=FAR_USH)
     outs = []
@@ -130,10 +131,9 @@ def far_pano_material(mpc, art, kit, kitb, high, gnd, shape, detail):
     inp += [("A" + n, ga.param(n)) for n in ("MsContribution", "MsOcclusion", "MsEccentricity", "PhaseG", "PhaseG2", "PhaseBlend")]
     code += ("P.TraceMaxKm = CloudTraceMaxKm; P.MsOcclusion = AMsOcclusion;\nP.SunGround = SunGroundIlluminance.rgb;\n"
              "P.MoonDir = normalize(float3(MoonDirection.y, MoonDirection.x, MoonDirection.z) + float3(0.0, 0.0, 1e-6)); P.MoonCol = MoonCloudLight.rgb; P.NightAmb = CloudNightAmbient.rgb;\n"
-             "float2 Cell = floor(Uv * float2(6144.0, 384.0)); float Seed = frac(52.9829189 * frac(dot(Cell, float2(0.06711056, 0.00583715))));\n"      # 每一輪同一格的起點都一樣，換輪時才不會閃
-             "AzrFarOut R = AzrFar_March(P, K, FarCam.xyz * 100.0, AzrFar_Dir(Uv), WindM, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler, SunDirection.xyz, CloudNightAmbient.w,\n"
-             "  CloudTraceMaxKm * 1000.0, float4(AMsContribution, AMsOcclusion, AMsEccentricity, APhaseBlend), float2(APhaseG, APhaseG2), float2(FarShadowKm * 1000.0, FarShadowN), Seed, 1.0);\n"
-             "return FarOut < 0.5 ? R.Ls : FarOut < 1.5 ? R.Le / AZR_FAR_LE : float3(R.T, R.D * 0.001, 0.0);")
+             "AzrFarOut R = AzrFar_March(P, K, FarCam.xyz * 100.0, AzrFar_Dir(AzrFar_Cell(Uv)), WindM, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler, SunDirection.xyz, CloudNightAmbient.w,\n"
+             "  CloudTraceMaxKm * 1000.0, float4(AMsContribution, AMsOcclusion, AMsEccentricity, APhaseBlend), float2(APhaseG, APhaseG2), float2(FarShadowKm * 1000.0, FarShadowN), AzrFar_Seed(Uv), 1.0, FarOut < 0.5 ? 1.0 : 0.0);\n"
+             "return FarOut < 0.5 ? R.Ls : FarOut < 1.5 ? R.Le / AZR_FAR_LE : float3(R.T, R.D * 0.001, 1.0);")      # 藍色 1＝這一格算過了
     g.prop(g.custom("遠景圖的一小條", code, inp, F3, include=FAR_USH), U.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (bw.MEL.recompile_material(mat) or []):
         bw.fail("遠景圖材質編譯錯誤: %s" % err)

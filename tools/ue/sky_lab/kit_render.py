@@ -161,18 +161,32 @@ def clamp(p):
     return o
 
 
+_PANO = {}
+
+
 def _pano(march, E, px, far, pn, yaw):
-    """遠景圖小樣（ue/Shaders/AzrFarPano.ush）。pn：back_m、back_yaw＝圖是在幾公尺前、往哪個方向拍的；w、h＝圖多大（預設同引擎）；seed＝第幾輪；step＝步長倍率。只算畫面用得到的那一塊"""
-    fr = (17, 23); W, H = pn.get("w", 6144), pn.get("h", 384); N = march(E, px, far, 1, fr); y = np.radians(yaw + pn.get("back_yaw", 0)); mv = np.array([np.sin(y), np.cos(y), 0]) * pn.get("back_m", 0)
-    vf = lambda e: (np.sqrt(196 + 88 * np.maximum(np.degrees(e) + 2, 0)) - 14) / 44 * H - .5; uf = lambda a: a / (2 * np.pi) * W - .5
-    m = .05; c0, c1 = int(uf(px[:, 0].min() - m)), int(uf(px[:, 0].max() + m)) + 2; r0, r1 = max(int(vf(px[:, 1].min() - m)), 0), min(int(vf(px[:, 1].max() + m)) + 2, H)
-    rr, cc = np.mgrid[r0:r1, c0:c1]; v = (rr + .5) / H; E2 = E.copy(); E2[0:3] -= mv.astype("f4")      # E[:3]＝東、北、高
-    G = march(E2, np.stack([(cc + .5) / W * 2 * np.pi, np.radians(-2 + 14 * v + 22 * v * v)], -1).reshape(-1, 2).astype("f4"), np.full(rr.size, 1e9, "f4"), 3, (pn.get("seed", 0), pn.get("step", 1))).reshape(*rr.shape, 8)
-    G[..., 7] *= 1 - G[..., 3]; smp = lambda a, e: np.stack([nd.map_coordinates(G[..., k], [vf(e) - r0, uf(a) - c0], order=1, mode="nearest") for k in range(8)], -1); ce = np.cos(px[:, 1])
-    d = np.stack([ce * np.sin(px[:, 0]), ce * np.cos(px[:, 0]), np.sin(px[:, 1])], -1); a, e = px[:, 0].copy(), px[:, 1].copy()
-    for _ in range(3 if pn.get("back_m") else 0):      # AzrFar_Find
-        q = smp(a, e); D = np.where(q[:, 3] < .997, q[:, 7] / np.maximum(1 - q[:, 3], .003), 60000.)[:, None]; w = d * D + mv; a, e = np.arctan2(w[:, 0], w[:, 1]), np.arcsin(w[:, 2] / np.linalg.norm(w, axis=1)); a += 2 * np.pi * np.round((px[:, 0] - a) / (2 * np.pi))
-    q = smp(a, e); Tf = q[:, 3:4]; Tn = N[:, 0, 3:4]; O = np.zeros_like(N); O[:, 0, :3] = N[:, 0, :3] + Tn * q[:, :3]; O[:, 1, :3] = N[:, 1, :3] + Tn * q[:, 4:7]; O[:, 0, 3:] = Tn * Tf; an, af = 1 - Tn[:, 0], Tn[:, 0] * (1 - Tf[:, 0])
+    """遠景圖小樣（ue/Shaders/AzrFarPano.ush）。pn：back_m、back_yaw＝圖是在幾公尺前、往哪個方向拍的；w、h＝圖多大（預設同引擎；低解析度那一圈是 1536×96）；seed＝第幾輪；step＝步長倍率。
+    看連續畫面：rounds＝[新的一輪, 前一輪]，各一個 dict（back_m、w、h…，加 key 就記住那張圖，下一格同一個 key 不重算）、fade＝新的佔幾成；margin＝圖比畫面多算幾度。只算畫面用得到的那一塊"""
+    fr = (25, 10); N = march(E, px, far, 1, fr); Tn = N[:, 0, 3:4]; d = np.stack([np.cos(px[:, 1]) * np.sin(px[:, 0]), np.cos(px[:, 1]) * np.cos(px[:, 0]), np.sin(px[:, 1])], -1)
+
+    def one(r):
+        W, H = r.get("w", 6144), r.get("h", 384); y = np.radians(r.get("yaw", yaw) + r.get("back_yaw", 0)); mv = np.array([np.sin(y), np.cos(y), 0]) * r.get("back_m", 0)
+        vf = lambda e: (np.sqrt(196 + 88 * np.maximum(np.degrees(e) + 2, 0)) - 14) / 44 * H - .5; uf = lambda a: a / (2 * np.pi) * W - .5
+        if r.get("key") in _PANO: G, r0, c0 = _PANO[r["key"]]
+        else:
+            m = np.radians(r.get("margin", 2.9)); c0, c1 = int(np.floor(uf(px[:, 0].min() - m))), int(uf(px[:, 0].max() + m)) + 2; r0, r1 = max(int(vf(px[:, 1].min() - m)), 0), min(int(vf(px[:, 1].max() + m)) + 2, H)
+            rr, cc = np.mgrid[r0:r1, c0:c1]; v = (rr + .5) / H; E2 = E.copy(); E2[0:3] -= mv.astype("f4")      # E[:3]＝東、北、高
+            G = march(E2, np.stack([(cc + .5) / W * 2 * np.pi, np.radians(-2 + 14 * v + 22 * v * v)], -1).reshape(-1, 2).astype("f4"), np.full(rr.size, 1e9, "f4"), 3, (r.get("seed", 0), r.get("step", 1))).reshape(*rr.shape, 8); G[..., 7] *= 1 - G[..., 3]
+            if r.get("key") is not None: _PANO[r["key"]] = G, r0, c0
+        smp = lambda a, e: np.stack([nd.map_coordinates(G[..., k], [vf(e) - r0, uf(a) - c0], order=1, mode="nearest") for k in range(8)], -1); k = lambda n: E[140 + _shader()[1].index(n)]; lay = k("ABaseM") + .4 * k("AThickM") if k("ACov") > 0 else k("UBaseM") + .4 * k("UThickM") if k("UCov") > 0 else k("BBaseM")
+        def move(D):
+            w = d * D + mv; e = np.arcsin(w[:, 2] / np.linalg.norm(w, axis=1)); a = np.arctan2(w[:, 0], w[:, 1]); return a + 2 * np.pi * np.round((px[:, 0] - a) / (2 * np.pi)), e
+        up = np.maximum(d[:, 2], -.02); Dl = np.clip((np.sqrt(up * up + max(lay - E[2], 100.) / 3180000.) - up) * 6360000., 10000., 90000.); a, e = move(Dl[:, None]) if r.get("back_m") else (px[:, 0], px[:, 1])
+        for _ in range(3 if r.get("back_m") else 0):      # AzrFar_Find
+            q = smp(a, e); D = np.where(q[:, 3] < .997, q[:, 7] / np.maximum(1 - q[:, 3], .003), Dl)[:, None]; a, e = move(D)
+        return smp(a, e)
+    R = pn.get("rounds", [pn]); f = pn.get("fade", 1.); q = one(R[0]) if len(R) < 2 or f >= 1 else one(R[0]) * f + one(R[1]) * (1 - f); Tf = q[:, 3:4]; O = np.zeros_like(N)
+    O[:, 0, :3] = N[:, 0, :3] + Tn * q[:, :3]; O[:, 1, :3] = N[:, 1, :3] + Tn * q[:, 4:7]; O[:, 0, 3:] = Tn * Tf; an, af = 1 - Tn[:, 0], Tn[:, 0] * (1 - Tf[:, 0])
     O[:, 1, 3] = np.where(an + af > 1e-4, (N[:, 1, 3] * an + q[:, 7] / np.maximum(1 - Tf[:, 0], 1e-4) * af) / np.maximum(an + af, 1e-4), 0); return O
 
 
