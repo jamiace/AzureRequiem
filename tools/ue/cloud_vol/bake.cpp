@@ -49,21 +49,21 @@ static float shape(const Col &c, float z)
 }
 // ---- 雲塔。先決定哪裡成群（幾公里），每群放大小差很多的塔，塔由幾顆大泡泡疊上去；大泡泡表面長中泡泡、中泡泡表面再長小泡泡，都偏向上和向外。
 //      位置都在一圈 87.1 km 裡面繞回來，沒有接縫
-struct Ball { float x, y, z, r; };
-static std::vector<Ball> towers(const std::vector<float> &TT, const std::vector<float> &ZB)
+struct Ball { float x, y, z, r, den; };      // den＝多濃
+static std::vector<Ball> towers(const std::vector<float> &TT, const std::vector<float> &ZB, std::vector<Ball> &Veil)
 {
 	std::vector<Ball> B; auto at = [&](const std::vector<float> &m, float x, float y) { int X = (int)floorf(x / L * NX) & (NX - 1), Y = (int)floorf(y / L * NX) & (NX - 1); return m[(size_t)Y * NX + X]; };
 	auto dirUp = [&](uint32_t &h, float lo) { float z = lerp(lo, 1.f, h01(h)), a = h01(h) * 6.2832f, k = sqrtf(max(1 - z * z, 0)); return F3(k * cosf(a), k * sinf(a), z); };
-	auto tower = [&](uint32_t h, float x, float y, float R0, float H)      // R0＝塔身半徑、H＝高出底層多少
+	auto tower = [&](uint32_t h, float x, float y, float R0, float H, float den)      // R0＝塔身半徑、H＝高出底層多少
 	{
-		float z = at(ZB, x, y) + R0 * 0.25f, top = min(z + H, Z0 + NZ * DZ - 60); float ax = (h01(h) - 0.5f) * 0.5f, ay = (h01(h) - 0.5f) * 0.5f, x0 = x, y0 = y, zs = z;
+		float z = at(ZB, x, y) + R0 * 0.25f, top = z + min(H, (Z0 + NZ * DZ - 130 - z) * lerp(0.68f, 1.f, h01(h))); float ax = (h01(h) - 0.5f) * 0.5f, ay = (h01(h) - 0.5f) * 0.5f, x0 = x, y0 = y, zs = z;
 		for (int n = 0; n < 14; n++)
 		{
 			float k = saturate((z - zs) / max(H, 1)), rr = R0 * lerp(1.0f, 0.62f, k * k) * lerp(0.78f, 1.12f, h01(h)); if (z + rr > top) z = max(top - rr, zs);
-			float3 c = F3(x0 + ax * (z - zs) + (h01(h) - 0.5f) * 0.7f * R0, y0 + ay * (z - zs) + (h01(h) - 0.5f) * 0.7f * R0, z); B.push_back({c.x, c.y, c.z, rr});
-			int m = 9 + (int)(h01(h) * 7); for (int i = 0; i < m; i++) { float3 d = dirUp(h, -0.25f); float u = h01(h), r1 = rr * lerp(0.22f, 0.62f, u * u); float3 c1 = c + d * (rr * lerp(0.80f, 1.0f, h01(h))); if (c1.z + r1 > top + 50) continue; B.push_back({c1.x, c1.y, c1.z, r1}); if (r1 < 62) continue;
-				int g = 5 + (int)(h01(h) * 6); for (int j = 0; j < g; j++) { float3 e = normalize(dirUp(h, -0.4f) + d * 0.9f); float w = h01(h), r2 = r1 * lerp(0.25f, 0.62f, w * w); float3 c2 = c1 + e * (r1 * 0.92f); if (r2 > 26 && c2.z + r2 < top + 60) B.push_back({c2.x, c2.y, c2.z, r2}); } }
-			if (n == 0) for (int i = 2 + (int)(h01(h) * 4); i > 0; i--) { float a = h01(h) * 6.2832f, d = R0 * lerp(0.6f, 1.5f, h01(h)), r1 = R0 * lerp(0.35f, 0.8f, h01(h)); float3 c1 = F3(x0 + d * cosf(a), y0 + d * sinf(a), zs - R0 * 0.1f); B.push_back({c1.x, c1.y, c1.z, r1}); for (int j = 0; j < 9; j++) { float3 e = dirUp(h, -0.1f); float w = h01(h), r2 = r1 * lerp(0.25f, 0.6f, w * w); if (r2 > 26) B.push_back({c1.x + e.x * r1 * 0.9f, c1.y + e.y * r1 * 0.9f, c1.z + e.z * r1 * 0.9f, r2}); } }      // 塔腳攤開，底才寬，不會像一顆球
+			float3 c = F3(x0 + ax * (z - zs) + (h01(h) - 0.5f) * 0.7f * R0, y0 + ay * (z - zs) + (h01(h) - 0.5f) * 0.7f * R0, z); B.push_back({c.x, c.y, c.z, rr, den});
+			int m = 9 + (int)(h01(h) * 7); for (int i = 0; i < m; i++) { float3 d = dirUp(h, -0.25f); float u = h01(h), r1 = rr * lerp(0.22f, 0.62f, u * u); float3 c1 = c + d * (rr * lerp(0.80f, 1.0f, h01(h))); if (c1.z + r1 > Z0 + NZ * DZ - 50) continue; B.push_back({c1.x, c1.y, c1.z, r1, den}); if (r1 < 90) continue;
+				int g = 4 + (int)(h01(h) * 5); for (int j = 0; j < g; j++) { float3 e = normalize(dirUp(h, -0.4f) + d * 0.9f); float w = h01(h), r2 = r1 * lerp(0.25f, 0.62f, w * w); float3 c2 = c1 + e * (r1 * 0.92f); if (r2 > 38 && c2.z + r2 < Z0 + NZ * DZ - 50) B.push_back({c2.x, c2.y, c2.z, r2, den}); } }
+			if (n == 0) for (int i = 2 + (int)(h01(h) * 4); i > 0; i--) { float a = h01(h) * 6.2832f, d = R0 * lerp(0.6f, 1.5f, h01(h)), r1 = R0 * lerp(0.35f, 0.8f, h01(h)); float3 c1 = F3(x0 + d * cosf(a), y0 + d * sinf(a), zs - R0 * 0.1f); B.push_back({c1.x, c1.y, c1.z, r1, den}); for (int j = 0; j < 9; j++) { float3 e = dirUp(h, -0.1f); float w = h01(h), r2 = r1 * lerp(0.25f, 0.6f, w * w); if (r2 > 30) B.push_back({c1.x + e.x * r1 * 0.9f, c1.y + e.y * r1 * 0.9f, c1.z + e.z * r1 * 0.9f, r2, den}); } }      // 塔腳攤開，底才寬，不會像一顆球
 			if (z + rr >= top - 5) break; z += rr * lerp(0.55f, 0.95f, h01(h));
 		}
 	};
@@ -71,11 +71,12 @@ static std::vector<Ball> towers(const std::vector<float> &TT, const std::vector<
 	{
 		uint32_t h = hsh(i, j, 71); float x = (i + h01(h)) * L / G, y = (j + h01(h)) * L / G; float3 f = F3(x / L, y / L, 0.37f); float act = smoothstep(0.42f, 0.60f, 0.6f * Sh.at(F3(f.x * 3, f.y * 3, f.z)).x + 0.4f * Sh.at(F3(f.y * 7, f.x * 7, 0.71f)).x), big = h01(h); if (h01(h) > lerp(0.25f, 1.0f, act) || at(TT, x, y) < 0.10f) continue;
 		float spread = lerp(500, 1700, h01(h)); int n = 4 + (int)(lerp(5, 22, act) * h01(h)); big = lerp(0.35f, 1.f, big * big * 0.6f + act * 0.4f);
-		for (int k = 0; k < n; k++) { float a = h01(h) * 6.2832f, d = spread * powf(h01(h), 0.8f), fall = 1 - 0.55f * d / 1700, u = h01(h), R0 = (k == 0 ? 1.f : lerp(0.28f, 0.85f, u * u)) * 520 * big * fall, X = x + d * cosf(a) * 1.35f, Y = y + d * sinf(a) * 0.8f; if (k == 0) X = x, Y = y; if (R0 < 60 || at(TT, X, Y) < 0.06f) continue; tower(hsh(i * 64 + k, j, 5), X, Y, R0, R0 * lerp(0.9f, lerp(1.2f, 3.2f, smoothstep(120, 380, R0)), h01(h))); }
+		for (int k = 0; k < n; k++) { float a = h01(h) * 6.2832f, d = spread * powf(h01(h), 0.8f), fall = 1 - 0.55f * d / 1700, u = h01(h), R0 = (k == 0 ? 1.f : lerp(0.28f, 0.85f, u * u)) * 520 * big * fall, X = x + d * cosf(a) * 1.35f, Y = y + d * sinf(a) * 0.8f; if (k == 0) X = x, Y = y; if (R0 < 60 || at(TT, X, Y) < 0.06f) continue; tower(hsh(i * 64 + k, j, 5), X, Y, R0, R0 * lerp(0.9f, lerp(1.2f, 3.2f, smoothstep(120, 380, R0)), h01(h)), lerp(0.55f, 1.f, smoothstep(90, 220, R0))); }
+		Veil.push_back({x, y, 0, spread * lerp(1.6f, 2.6f, h01(h)), 1});
 	}
-	const int M = 110; for (int j = 0; j < M; j++) for (int i = 0; i < M; i++)      // 群和群之間的零星小積雲
+	const int M = 110; for (int j = 0; j < M; j++) for (int i = 0; i < M; i++)      // 零星小積雲；底層厚的地方多長一些，才不會是一片平的白
 	{
-		uint32_t h = hsh(i, j, 913); float x = (i + h01(h)) * L / M, y = (j + h01(h)) * L / M, r0, p = Sh.at(F3(x / L * 11, y / L * 11, 0.53f)).x, u = h01(h); if (h01(h) > smoothstep(0.42f, 0.62f, p) * 0.6f || at(TT, x, y) < 0.10f) continue; r0 = lerp(55, 190, u * u); tower(hsh(i, j, 77), x, y, r0, r0 * lerp(0.3f, 1.1f, h01(h)));
+		uint32_t h = hsh(i, j, 913); float x = (i + h01(h)) * L / M, y = (j + h01(h)) * L / M, r0, tt = at(TT, x, y), p = Sh.at(F3(x / L * 11, y / L * 11, 0.53f)).x, u = h01(h); if (h01(h) > max(smoothstep(0.44f, 0.64f, p) * 0.5f, 0.75f * smoothstep(0.35f, 0.7f, tt)) || tt < 0.08f) continue; r0 = lerp(45, lerp(150, 300, smoothstep(0.35f, 0.7f, tt)), u * u); tower(hsh(i, j, 77), x, y, r0, r0 * lerp(0.2f, 1.0f, h01(h)), lerp(0.10f, 0.8f, smoothstep(60, 190, r0)));      // 小的又淡又散，不會像一顆顆棉花
 	}
 	return B;
 }
@@ -108,12 +109,14 @@ int main(int c, char **v)
 	// 雲塔疊上去：雲面取兩者的外緣，泡泡之間留下銳利的凹縫；底部切平在雲底。同時記下多濃：塔 1，底層依厚薄 0～.13
 	std::vector<uint8_t> DE(D.size());
 	{
-		redist(true); std::vector<Ball> B = towers(TT, ZB); fprintf(stderr, "泡泡 %zu 顆\n", B.size());
-		par(NZ, [&](int z) { float h = Z0 + (z + 0.5f) * DZ; std::vector<float> Q(N, -200.f); for (const Ball &b : B) { float R = b.r + 80, dz = h - b.z, k = R * R - dz * dz; if (k <= 0) continue; k = sqrtf(k); for (int y = (int)ceilf((b.y - k) / DX - 0.5f); y <= (int)floorf((b.y + k) / DX - 0.5f); y++) for (int x = (int)ceilf((b.x - k) / DX - 0.5f); x <= (int)floorf((b.x + k) / DX - 0.5f); x++) { float ex = (x + 0.5f) * DX - b.x, ey = (y + 0.5f) * DX - b.y, d = b.r - sqrtf(ex * ex + ey * ey + dz * dz); float &q = Q[(size_t)(y & (NX - 1)) * NX + (x & (NX - 1))]; if (d > q) q = d; } }
-			for (size_t i = 0; i < N; i++) { size_t o = (size_t)z * N + i; float q = min(Q[i], (h - ZB[i] + 60) * 1.2f), thin = lerp(0.0f, 0.13f, smoothstep(0.25f, 0.95f, TT[i])); S[o] = max(D[o], q); DE[o] = (uint8_t)lrintf(255 * lerp(thin, 1.f, smoothstep(-70, 45, q))); } });
+		redist(true); std::vector<Ball> VB, B = towers(TT, ZB, VB); std::vector<float> VE(N);
+		for (const Ball &b : VB) for (int y = (int)((b.y - b.r) / DX); y <= (int)((b.y + b.r) / DX); y++) for (int x = (int)((b.x - b.r) / DX); x <= (int)((b.x + b.r) / DX); x++) { float ex = ((x + 0.5f) * DX - b.x) / b.r, ey = ((y + 0.5f) * DX - b.y) / b.r, k = 1 - ex * ex - ey * ey; float &q = VE[(size_t)(y & (NX - 1)) * NX + (x & (NX - 1))]; if (k > q) q = k; }
+		par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float u = (x + 0.5f) / NX, w = (y + 0.5f) / NX; float4 a = Sh.at(F3(u * 14, w * 14, 0.4f)), b = Sh.at(F3(w * 47, u * 47, 0.2f)); float &q = VE[(size_t)y * NX + x]; q = 260 * (min(q, 0.6f) + 2.6f * (a.x - 0.5f) + 0.9f * (b.x - 0.5f) + 0.35f * (0.5f - b.y) - 0.45f); } });      // 雲塔之間鋪的灰薄雲，有破洞 fprintf(stderr, "泡泡 %zu 顆\n", B.size());
+		par(NZ, [&](int z) { float h = Z0 + (z + 0.5f) * DZ; std::vector<float> Q(N, -200.f), W(N, 1.f); for (const Ball &b : B) { float R = b.r + 80, dz = h - b.z, k = R * R - dz * dz; if (k <= 0) continue; k = sqrtf(k); for (int y = (int)ceilf((b.y - k) / DX - 0.5f); y <= (int)floorf((b.y + k) / DX - 0.5f); y++) for (int x = (int)ceilf((b.x - k) / DX - 0.5f); x <= (int)floorf((b.x + k) / DX - 0.5f); x++) { float ex = (x + 0.5f) * DX - b.x, ey = (y + 0.5f) * DX - b.y, d = b.r - sqrtf(ex * ex + ey * ey + dz * dz); size_t i = (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); float &q = Q[i], g = max(24 - fabsf(d - q), 0) / 24; if (d > q) { W[i] = b.den; q = d; } q += g * g * 6; } }
+			for (size_t i = 0; i < N; i++) { size_t o = (size_t)z * N + i; float q = min(Q[i], (h - ZB[i] + 60) * 1.2f), thin = lerp(0.0f, 0.13f, smoothstep(0.25f, 0.95f, TT[i])); float v = min(VE[i], 130) - fabsf(h - ZB[i] - 110) * 1.1f; if (v > D[o]) thin = 0.03f; S[o] = max(max(D[o], v), q); DE[o] = (uint8_t)lrintf(255 * lerp(thin, max(W[i], thin), smoothstep(-70, 45, q))); } });
 	}
 	redist(true); size_t in1 = 0; for (float s : D) in1 += s > 0; fprintf(stderr, "雲佔 %.3f\n", in1 / double(D.size()));
-	std::vector<uint8_t> O(D.size()); par((int)D.size() / NX, [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float s = D[o + x] * lerp(SO[o % N + x], 1.f, DE[o + x] / 255.f); O[o + x] = (uint8_t)lrintf(clamp((s + 384) / 640, 0, 1) * 255); } });
+	std::vector<uint8_t> O(D.size()); par((int)D.size() / NX, [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float s = D[o + x] * lerp(min(SO[o % N + x], 0.55f), 1.f, sqrtf(DE[o + x] / 255.f)); O[o + x] = (uint8_t)lrintf(clamp((s + 384) / 640, 0, 1) * 255); } });
 	wr(out + "/S.u8", O); fprintf(stderr, "距離完成\n");
 	// 看得到多少天、多少海：半解析度，上下各 9 個方向各走 9 步。只有雲擋光，和太陽、鏡頭無關
 	size_t A = (size_t)AX * AX; std::vector<uint8_t> C(A * AZ), DO(A * AZ); par(AZ, [&](int z) { for (int y = 0; y < AX; y++) for (int x = 0; x < AX; x++) { float s = 0, e = 0; for (int k = 0; k < 8; k++) { size_t o = id(x * 2 + (k & 1), y * 2 + ((k >> 1) & 1), z * 2 + (k >> 2)); s += saturate(D[o] / 60.f) * lerp(0.05f, 1.f, DE[o] / 255.f); e += DE[o]; } DO[(size_t)z * A + (size_t)y * AX + x] = (uint8_t)(e / 8); C[(size_t)z * A + (size_t)y * AX + x] = (uint8_t)(s / 8 * 255); } });
