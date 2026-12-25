@@ -3,5 +3,5 @@
 set -euo pipefail; cd "$(dirname "$0")"; D=$1; mkdir -p "$D" /tmp/realtex
 [ -f /tmp/realtex/T_AzrRealShape_Atlas.png ] || python3 ../make_real_cloud_textures.py /tmp/realtex
 python3 export_tex.py "$2" "$D"
-for f in bake fly; do clang++ -O3 -march=native -ffast-math -std=c++17 -pthread $f.cpp -o "$D/$f"; done
-"$D/bake" "$D" "$D"
+for f in bake_towers fly; do clang++ -O3 -march=native -ffast-math -std=c++17 -pthread $f.cpp -o "$D/$f"; done
+"$D/bake_towers" "$D" "$D"
