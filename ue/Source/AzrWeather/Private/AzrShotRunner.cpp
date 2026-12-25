@@ -522,6 +522,8 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 	FlyPreset = TEXT("clear");
 	FParse::Value(FCommandLine::Get(), TEXT("AzrPreset="), FlyPreset);
 	bFlyDump = FParse::Param(FCommandLine::Get(), TEXT("AzrFlyDump"));
+	FParse::Value(FCommandLine::Get(), TEXT("AzrFlyEvery="), FlyEvery);
+	FlyEvery = FMath::Max(1, FlyEvery);
 	OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto");
 	FParse::Value(FCommandLine::Get(), TEXT("AzrShotDir="), OutDir);
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
@@ -612,10 +614,20 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		if (bFlyDump && GJpgPending > 24) return;
 		FlyTime += DeltaSeconds;
 		PlaceFly(FlyTime);
+		// -AzrFlyWeather=rain@5：飛到第 5 秒時切成這種天氣，照遊戲裡的過渡慢慢變（錄晴轉雨用）
+		FString FW, FWName, FWAt;
+		if (!bFlyWeatherDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyWeather="), FW, false) && FW.Split(TEXT("@"), &FWName, &FWAt) && FlyTime >= FCString::Atod(*FWAt))
+		{
+			bFlyWeatherDone = true;
+			FString Msg;
+			AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
+			const bool bOk = Dir && Dir->ApplyPresetByName(FWName, false, Msg);
+			UE_LOG(LogAzrShots, Log, TEXT("錄影第 %.1f 秒切天氣 %s：%s %s"), FlyTime, *FWName, bOk ? TEXT("成功") : TEXT("失敗"), *Msg);
+		}
 		FlyCsv += FString::Printf(TEXT("%d,%.4f,%.0f,%.3f\n"), Frames, FlyTime,
 		                          FindDrone() ? FindDrone()->GetActorLocation().Z / 30.48 : 0.0, (Now - FlyLastReal) * 1000.0);
 		FlyLastReal = Now;
-		if (bFlyDump) RequestJpg(FPaths::Combine(OutDir, FString::Printf(TEXT("fly_%05d.jpg"), Frames)));
+		if (bFlyDump && Frames % FlyEvery == 0) RequestJpg(FPaths::Combine(OutDir, FString::Printf(TEXT("fly_%05d.jpg"), Frames)));
 		Frames++;
 		if (FlyTime < FlyArgs[2]) return;
 		FFileHelper::SaveStringToFile(FlyCsv, *FPaths::Combine(OutDir, TEXT("fly_frames.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);

@@ -3,7 +3,9 @@
 // 只在島的附近有。CloudRealKitFog＝0 時完全不跑。全部【提案】，未在 Unreal 編譯、實拍
 #pragma once
 static const float AZR_FOG_HALF_M = 16625.0;      // 高度圖的半寬，同 AzrOcean.ush 的 AZR_SHORE_HALF_M
-static const float AZR_FOG_WAVE_M = 75.0, AZR_FOG_FADE_M = 70.0, AZR_FOG_CLIMB_M = 260.0;
+static const float AZR_FOG_WAVE_M = 75.0;
+static const float AZR_FOG_FADE_M = 70.0;
+static const float AZR_FOG_CLIMB_M = 260.0;
 // en＝世界（東、北，m）。x＝地面高度、y＝糊開的高度（m）
 float2 AzrValleyFog_Ground(Texture2D Gnd, SamplerState S, float2 en)
 {

@@ -183,7 +183,7 @@ private:
 	azrw::Params BaseApplied;          // 還沒蓋上會變的天空的值（換天氣從這裡開始內插，不從天空表的走向開始轉）
 	azrw::SkyVariation SkyVar;
 	int32 LoggedSkyId = 0;
-	azrw::DuskKeys DuskKeys;      // 日落到入夜的光色關鍵點（ue/Config/AzrDuskKeys.json）；開關 azr.DuskKeys，預設關
+	azrw::DuskKeys DuskKeys;      // 日落到入夜的光色關鍵點（ue/Config/AzrDuskKeys.json）；開關 azr.DuskKeys，遊戲預設開；拍圖要設 2 才套
 	void BeginBlend(double Seconds) { Blender.Begin(SkyVar.Active() ? BaseApplied : AppliedParams, Seconds); }
 	azrw::Params LastApplied;
 	bool bHaveLastApplied = false;

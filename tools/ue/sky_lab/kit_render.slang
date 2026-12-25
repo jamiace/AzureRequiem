@@ -45,7 +45,7 @@ void render(uint3 id : SV_DispatchThreadID)
 	bool hf = K.Far > 0.0 && K.Round > 0.0 && K.CAmt > 0.0; if (hf) lo[2] = 15.0;      // 高空雲壓到海平線：90 km 外任何高度都可能有
 	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[1] = {1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float mo = E[120] > 0.0 ? E[120] : 0.3; const float sg[3] = {1.0, mo, mo * mo * mo}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};      // 遮蔽＝CloudRealMsOcclusion（晴天預設 0.85，不是總表的 0.3）
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
-	float ueDt = 0.0;      // 有給 shot["ue_march"] 就照 Unreal 的走法：整條視線平分、空白處一次跳幾步、每像素每格起點不同（motion_check.py 用）
+	AzrKit_FarReset(E[121] > 0.0); float ueDt = 0.0;      // 有給 shot["ue_march"] 就照 Unreal 的走法：整條視線平分、空白處一次跳幾步、每像素每格起點不同（motion_check.py 用）
 	if (E[121] > 0.0)
 	{
 		float R2 = 12720000.0, h = cam.z * 0.01, a0 = 0.0, a1 = maxM, disc = d.z * d.z - 4.0 / R2 * (h - E[125]);
@@ -85,7 +85,7 @@ void render(uint3 id : SV_DispatchThreadID)
 			{
 				float len = min(20000.0, sunW.z > 0.0 ? max(hi[0] > z && on[0] ? hi[0] - z : 0.0, on[1] ? hi[1] - z : 0.0) / max(sunW.z, 0.02) + 300.0 : 20000.0); int n = 7; if (E[110] > 0.0) { len = E[110] * 1000.0; n = int(E[111] + 0.5); }      // 有給就照 Unreal 的日光遮蔽取樣：距離、取樣數
 				
-				for (int j = 0; j < n; j++) { float a = float(j) / n, b = float(j + 1) / n, s0 = len * a * a, s1 = len * b * b; float3 r2 = rel + sunW * ((s0 + s1) * 50.0); float3 c2 = AzrKit_CD(K, r2, cam, w, Map, Map2, S, 1.0); if (c2.x > 1.5e-5) od += AzrKit_Media(P, K, r2, cam, w, c2, Map, Map2, S, Shape, S, Detail, S, 100.0, sunW, 0.0).Extinction * EXTK * (s1 - s0); }
+				for (int j = 0; j < n; j++) { float a = float(j) / n, b = float(j + 1) / n, s0 = len * a * a, s1 = len * b * b; float3 r2 = rel + sunW * ((s0 + s1) * 50.0); float3 c2 = AzrKit_CD(K, r2, cam, w, Map, Map2, S, 1.0); if (c2.x > 1.5e-5) od += AzrKit_Media(P, K, r2, cam, w, c2, Map, Map2, S, Shape, S, Detail, S, max((s0 + s1) * 0.5, 1.0), sunW, 0.0).Extinction * EXTK * (s1 - s0); }
 			}
 			float3 sl = lit ? SunAt(z) : float3(0, 0, 0); float tr0 = 1.0;
 			for (int m = 0; m < 3; m++)
