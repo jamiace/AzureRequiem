@@ -193,10 +193,8 @@ namespace
 			}
 			// 峭壁、海島：位置照整合組拍照單 r44_shots.json 的 cliff1、cliff2、isl_low1、isl_high（呎；朝向、仰角是度）
 			struct FSpot { const TCHAR* Shot; double N, E, Z, Yaw, Pitch, Hour, VFov; int32 Sky; };      // Sky＝天空樣式選單的第幾個（0＝自動）
-			int32 Gold = 0; for (int32 I = 0; I < G()->SkyCount(); I++) if (G()->SkyLabel(I).StartsWith(TEXT("金色日落"))) Gold = I;
-			static const int32 SkyGold = Gold;
 			static const FSpot Spots[] = {{TEXT("cliff1"), 4921.26, -4921.26, 1640.42, 250, -8, 9, 55, 0}, {TEXT("cliff2"), -8202.1, 8202.1, 820.21, 330, -4, 9, 55, 0}, {TEXT("isl_low1"), 9000, 9000, 1200, 215, -28, 14, 60, 0}, {TEXT("isl_high"), 9000, 9000, 3500, 235, -20, 14, 60, 0},
-				{TEXT("cliff_director_1400_3500ft"), 9000, 9000, 3500, 265, -1.3, 14, 11, 0}, {TEXT("day_1612"), -98425, 32808, 400, 335, 17, 16.2, 50, 0}, {TEXT("dusk08_1758"), -40250, 10790, 400, 281, 14, 17.96, 50, SkyGold}};
+				{TEXT("cliff_director_1400_3500ft"), 9000, 9000, 3500, 265, -1.3, 14, 11, 0}, {TEXT("day_1612"), -98425, 32808, 400, 335, 17, 16.2, 50, 0}, {TEXT("dusk08_1758"), -40250, 10790, 400, 281, 14, 17.96, 50, 0}};
 			Tap(TEXT("晴"), 12); Hold(EKeys::Tab, 0.2, []() {});
 			for (const FSpot& P : Spots)
 			{
