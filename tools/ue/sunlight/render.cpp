@@ -132,6 +132,11 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 	ESC = J[54]; EXT = J[46]; EROD = J[47]; sun = {J[3], J[4], J[5]}; moon = {J[49], J[50], J[51]}; int W = J[6], H = J[7]; float3 cam(J[0], J[1], J[2]);
 	AzrSkySix S; float3* sp[6] = {&S.Up, &S.Down, &S.Sun, &S.Anti, &S.Left, &S.Right}; for (int k = 0; k < 6; k++) *sp[k] = float3(J[28 + k * 3], J[29 + k * 3], J[30 + k * 3]) * J[53];
 	float3 hs = norm(float3(sun.x, sun.y, 0)), hl(-hs.y, hs.x, 0), ax[6] = {float3(0, 0, 1), float3(0, 0, -1), hs, hs * -1.f, hl, hl * -1.f}; std::vector<float> O((size_t)W * H * 8);
+	{ float3 l = J[48] > 0 ? sun : moon, A[6]; for (int k = 0; k < 6; k++) A[k] = ax[k];
+#ifdef AZR_VOL
+	A[2] = float3(-.907044f, .421036f, 0); A[3] = A[2] * -1.f; A[5] = float3(.421036f, .907044f, 0); A[4] = A[5] * -1.f;
+#endif
+	float w[6]; for (int k = 0; k < 6; k++) { w[k] = max(-dot(l, A[k]), 0.f); w[k] *= w[k]; } S.AwayA = {w[0], w[1], w[2], w[3]}; S.AwayB = {w[4], w[5]}; }
 	const float sg[3] = {1, J[19], J[19] * J[19] * J[19]}, sc[3] = {1, J[18], J[18] * J[18] * J[18]}, se[3] = {1, J[20], J[20] * J[20] * J[20]};
 	auto row = [&](int y) { for (int x = 0; x < W; x++)
 	{
@@ -156,17 +161,15 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 		float3 d = ray(.5f, .5f), Ls, Le; float T = 1, t = 5 + g.f() * J[27], dm = 0, dw = 0; float phs[2][3]; for (int k = 0; k < 2; k++) for (int m = 0; m < 3; m++) { float cs = dot(d, k ? moon : sun); phs[k][m] = hg(J[21] * se[m], cs) * (1 - J[23]) + hg(J[22] * se[m], cs) * J[23]; }
 #ifdef AZR_VOL      // 走法同 cloud_vol/fly.cpp：離雲面多遠就跳多遠；取樣點固定在每條視線自己的格子上
 		{
-			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float lit = -1e9f; float3 Q[3], E; t = 0; Q[0] = Q[1] = Q[2] = E;
+			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); float3 Q[3], E; t = 0; Q[0] = Q[1] = Q[2] = E;
 			for (int it = 0; it < 3000 && t < J[17] * 1000 && T > .01f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > AZRV_Z0 + AZRV_H && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
-				float pix = t * pw, fine = max(14.f, t * .0011f), s = AzrVol_Dist(m, pix, 0); if (it == 0) { t += jit * fine; continue; } if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }
-				float2 fp = AzrVol_FineP(m, s, pix, 0); float e = AzrVol_Ext(fp.x, pix, m.z, AzrVol_Den(m, pix, 0)), dt = s > -40 ? max(T > .5f ? 7.f : 14.f, t * .0009f) : fine; if (e <= 1e-6f) { t += dt; continue; }
-				float tr = exp(-e * dt); if (t - lit > max(18.f, t * .0012f))
-				{
-					lit = t; AzrVolSunPt o = AzrVolSun_At(m, pix, fp.y, S, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
-					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < 3; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); }
-				}
+				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
+				const float dt = J[27]; if (it == 0) { t += jit * dt; continue; } float pix = t * pw, s = AzrVol_Dist(m, pix, 0); if (s < -105 - pix) { t += dt * 4; continue; }
+				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < 4; k++) { float3 q = wpos(cam + d * max(t + (k - 1.5f) * .25f * dt, 0.f)); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, 0), pix, 0); float x = AzrVol_Ext(f.x, pix, q.z, den); e += x / 4; pit += x / 4 * f.y; } if (e <= 1e-6f) { t += dt; continue; }
+				float tr = exp(-e * dt); { AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
+					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < 3; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < 3; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
 				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt;
 			}
@@ -182,7 +185,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 			{
 				float tr = exp(-e * dt); if (t - last > 60) { six(p, t0, t1, ax); last = t; }
 				float I0 = (1 - tr) / e * T; Le = Le + AzrSunLight_Sky(S, t0, t1) * (AZR_SL_ALBEDO * e * I0);
-				for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float E = k ? J[52] : J[48]; if (E <= 0) continue; float3 l = tint(light(p, u, E), k); if (l.x + l.y + l.z <= 0) continue; float alb = AzrSunLight_Albedo(t0, t1), od = shade(p, u, J[25] * 1000, (int)J[26]);
+				for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float E = k ? J[52] : J[48]; if (E <= 0) continue; float3 l = tint(light(p, u, E), k); if (l.x + l.y + l.z <= 0) continue; float alb = AzrSunLight_Albedo(S, t0, t1), od = shade(p, u, J[25] * 1000, (int)J[26]);
 					for (int m = 0; m < 3; m++) { float x2 = e * sg[m], I = (1 - exp(-x2 * dt)) / x2 * T; Ls = Ls + l * (J[24] * alb * e * sc[m] * phs[k][m] * exp(-od * sg[m]) * I); } }
 				dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr;
 			}

@@ -5,10 +5,11 @@
 namespace azrw {
 
 struct TrueSunLight {
-  double sunElevationDeg = 0;      // 太陽燈要擺的仰角（低於 −6.5 度時停在 −6.5，改用亮度往下降）
+  double sunElevationDeg = 0;      // 太陽燈要擺的仰角（低於 −5 度時停在 −5，改用亮度往下降）
   double sunLux = 0;
   double moonLux = 0;
   double sky[6][3] = {};           // 天空亮度（cd/m²）：上、下、＋U、−U、−V、＋V（U、V＝固定立體雲貼圖的兩軸，世界方位 294.9、24.9 度）
+  double away[6] = {};             // 光往哪邊穿過去：同樣六個方向各佔幾成（加起來 1），雲材質用來算光從雲的另一面漏掉多少
   double ev100 = 0;                // 固定曝光
 };
 
@@ -17,6 +18,7 @@ inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點
 // 大氣（每公里）：接近螢幕三原色的波長；引擎預設 680／550／440 nm 日落後會發桃紅
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.00268, .00188, .0002};
 inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
+inline constexpr double kTrueSunStarLum = 1.5;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.12, kTrueSunSaturation = 1.12;
 
 /** Cloud Scattered Luminance Scale（太陽、月亮都是）：引擎只算兩階多重散射，光源越高漏掉的光越多；倍率由光子追蹤量出來，只看光源仰角、灰階，雲擋住時照樣是 0 */
