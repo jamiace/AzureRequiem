@@ -7,9 +7,9 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=.773, O=.324, E=.501, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=25., ext=.05, erode=.55,      # 雲
-           sun=120000., moon=.32, ev=12.48, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
+           sun=120000., moon=.20, ev=0., e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
-MOON = [.70, .84, 1.15]      # 月光的顏色（沿用專案原本的值）
+MOON = [.42, .78, 1.90]      # 月光的顏色：暗處眼睛偏藍，同 kTrueSunMoonColor
 GRADE = dict(ColorContrast=1.35, ColorContrastShadows=.76, ColorSaturation=1.12)      # 最後調色：全時刻同一組
 HQ = 32      # 多次散射表邊長（引擎預設 32，HighQuality 1、SampleCount 30）
 
@@ -18,7 +18,7 @@ def dusk(el, E):      # 太陽低於 −5 度：引擎的天空會掉得比真�
     return max(el, -5.), E * 10 ** (.4 * 1.057 * min(max(el, -18.) + 5., 0.))
 
 
-SUNK = ([5., 24.6, 45., 65.], [.609, .785, .951, 1.081])      # 引擎只算兩階多重散射，太陽越高漏掉的光越多：對光子追蹤量出來要補幾倍（只看太陽仰角的灰階倍率，仍是太陽光、照樣被雲擋）
+SUNK = ([5., 24.6, 45., 65.], [.546, .743, .85, .87])      # 引擎只算兩階多重散射，太陽越高漏掉的光越多：對光子追蹤量出來要補幾倍，45、65 度再照 Unreal 實拍（正午雲頂比離線亮約 1.4 倍，原因未查出）收 5%、14%（只看太陽仰角的灰階倍率，仍是太陽光、照樣被雲擋）
 
 
 def sunk(el, P): return float(np.interp(el, *SUNK)) if P.get("sunk", 1) else 1.
@@ -31,7 +31,8 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
     D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 60.); return D, SHN
 
 
-def exposure(E, P): x = np.log2(E / P["e0"]) + 4.8; return P["ev"] + .42 * max(x, 0.) + .95 * min(x, 0.)      # 只看照度的一條曲線：太陽還在天上時，照度每暗一級鏡頭補不到半級，太陽旁邊才留得住顏色；日落以後幾乎全補，像眼睛適應黑暗
+EVX = ([-30., -17., -13., -4.2, 0., 2.2, 4.4, 10.], [-10.3, -2.6, 0., 8., 11.7, 13.2, 14.15, 17.3])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後幾乎全補，像眼睛適應黑暗；入夜補六成，夜才暗得下來
+def exposure(E, P): return P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX)
 
 
 LUM = np.array([.2126, .7152, .0722])
@@ -102,11 +103,14 @@ def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sk
     n = tempfile.mktemp(dir=TMP); np.concatenate([J, T.astype("f4").ravel()]).astype("f4").tofile(n + ".j"); run(vol, "%s.j %s.o %s %d\n" % (n, n, mode, spp)); a = np.fromfile(n + ".o", "f4").reshape(h, w, 8); os.remove(n + ".j"); os.remove(n + ".o"); return a
 
 
-def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格子；被地球擋住＝0，邊界照太陽盤半徑 0.27 度漸變
+ss = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+
+
+def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格子；被地球擋住＝0，盤心高出地平線 0.54 度以內漸漸收掉（同 AzrVolSun_Limb）
     RT = U.RB + sk.A[16]; o = np.zeros((64, 128, 3)); t = np.zeros(3)
     for i in range(64):
         h = 16. * (i / 63) ** 2; r = U.RB + h; mh = -np.sqrt(max(0, 1 - (U.RB / r) ** 2))
-        for j in range(128): m = (j / 127 - .5) * 2; m = np.sign(m) * m * m; U._T(sk.T, r, max(m, mh + 1e-4), RT, t); o[i, j] = t * np.clip((m - mh) / .0094 + .5, 0, 1)
+        for j in range(128): m = (j / 127 - .5) * 2; m = np.sign(m) * m * m; U._T(sk.T, r, max(m, mh + 1e-4), RT, t); o[i, j] = t * ss((m - mh) / .0094)
     return o
 
 
