@@ -146,6 +146,8 @@ constexpr double kDefaultPlanetRadiusKm = 6360.0;      // UE SkyAtmosphere 預�
 bool KitRoundAir(const Params& p);
 /** 海平線遠方積雲（畫在天空球上的長條圖）實際開多少：元件天空已經用 CloudRealKitFar 把真的雲鋪到海平線時一律 0，兩套不會疊成兩條帶子【提案】 */
 double HorizonCumulusAmount(const Params& p);
+/** 元件天空開著遠雲、又沒有高空雲（KitCAmt 0）時，雲真正的最高點（m）；其他情況回傳 0＝不收 */
+double KitFarTopM(const Params& p);
 CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm = kDefaultPlanetRadiusKm, double traceKm = -1.0);
 
 /**
