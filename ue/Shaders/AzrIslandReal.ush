@@ -302,7 +302,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	float moss = smoothstep(0.52, 0.70, 0.40 * AzrIsland_Noise(ms / 38.0 + 21.0) + 0.35 * mid + 0.25 * (1.0 - smoothstep(9.0, 28.0, crag)) + 0.10 * (ledge - 0.5)) * (1.0 - 0.8 * scar);
 	// 崩過的面也會從兩側和溝裡一片片長回來，只有最陡的和剛崩的中間還是石頭      //cu43
 	float turf = 0.38 * AzrIsland_Noise(ms / 88.0 + 63.0) + 0.27 * AzrIsland_Noise(ms / 38.0 + 21.0) + 0.20 * mid + 0.15 * fine + 0.10 * (0.5 - gully);      //cu43
-	turf = AZR_ISL_GREEN * smoothstep(0.02, -0.02, lerp(0.44, 0.52, scar) - turf - 0.03 * (grit - 0.5) - 0.05) * smoothstep(0.52, 0.76, N.z);      //cu43 //cu58
+	turf = AZR_ISL_GREEN * smoothstep(0.02, -0.02, lerp(0.44, 0.475, scar) - turf - 0.03 * (grit - 0.5) - 0.05) * smoothstep(0.50, 0.70, N.z);      //cu43 //cu58
 	rk = lerp(rk, lerp(lerp(float3(0.030, 0.044, 0.015), float3(0.062, 0.074, 0.028), fine), lerp(float3(0.027, 0.034, 0.014), float3(0.056, 0.062, 0.027), fine), AZR_ISL_EARTH), 0.85 * moss * lerp(1.0, smoothstep(0.52, 0.76, N.z), 0.7 * AZR_ISL_EARTH));      // 陡到掛不住土的崖面草皮少，露出暗色岩石      //cu58
 	{ float gy = dot(c, float3(0.30, 0.59, 0.11)); c = lerp(c, gy * float3(1.02, 1.06, 0.62), 0.45 * AZR_ISL_GREEN * steep * (1.0 - forest)); }      // 陡坡上的草偏橄欖      //cu43
 	float3 tf = lerp(float3(0.036, 0.047, 0.019), float3(0.074, 0.080, 0.036), 0.6 * fine + 0.4 * grit);      //cu43
