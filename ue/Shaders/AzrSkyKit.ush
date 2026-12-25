@@ -23,6 +23,7 @@ struct AzrKit
 	float Lid;        // 夾在兩層雲中間：下面的連片雲被上面的中層雲擋光，雲頂轉灰、不透天藍（照片 95）；0＝原樣【提案】
 	float Round;      // 1＝雲和貼海的空氣層跟著地球彎，一直接到真正的海平線；0＝平的（原樣）【提案】
 	float Far;        // 遠處的雲一路壓到海平線：越遠越密、越平順、越淡；要和 Round 1、追蹤 190 km 一起用；0＝原樣【提案】
+	float FarMid;     // 中距離（約 9 km 以外）空著的地方，拿分布圖另一塊補上扁雲；近處不動。要和 Far 一起開；0＝原樣【提案】
 	float ULow;       // 雲海低處的明暗：小雲塊頂上白、淺溝裡藍灰，順光時不是一片灰平地；0＝原樣【提案】
 	float UVeil;      // 雲海低處變薄：只剩一層半透明的藍灰，透出底下的海，雲頂才是白的（導演的客機影片、照片 96）；0＝原樣【提案】
 	float Fog, FogTopM;      // 山谷雲霧（AzrValleyFog.ush）：濃淡倍率、上緣高度；0＝沒有【提案】
@@ -256,11 +257,13 @@ float AzrKit_Cavity(Texture2D Map, Texture2D Map2, SamplerState S, float2 uv, fl
 	return saturate(0.5 + 5.0 * (b - a) + 2.5 * (c - b));
 }
 // 連片雲（A）這裡多厚（0～1）。Wide＝鋪成一整片：輪廓直接照分布圖、邊緣慢慢變薄，不再切成一塊塊圓邊【提案】
+static const float2 AZR_KIT_MID = float2(0.31, 0.17);
 // fill＝遠處的雲帶外面也補一些雲（0～1）：起伏高的地方先長出來，不是一條界線【提案】
 float AzrKit_AT(AzrKit K, Texture2D Map, Texture2D Map2, SamplerState S, float2 uv, float l, float rl, float fill)
 {
 	float fine = AzrKit_R(K, Map, Map2, S, uv, l), r; if (K.MapB > 0.5) r = AzrKit_Mass(Map2, S, uv, l, fine); else r = AzrKit_Mass(Map, S, uv, l, fine);
 	if (K.Band > 0.0) r = lerp(r - 1.0, 0.72 + 0.28 * r, max(AzrKit_BandK(K, uv, fine, rl), fill));
+	else if (fill > 0.0) { float2 u2 = uv * 0.93 + AZR_KIT_MID; r = max(r, AzrKit_Mass(Map, S, u2, l, Map.SampleLevel(S, u2, l).r) - 0.6 * (1.0 - fill)); }      // 沒有雲帶：只加不減，原本有雲的地方照舊
 	if (K.Wide <= 0.0) return AzrKit_Cover(r, K.ACov, rl);
 	r = lerp(r, fine + (r - fine) * 0.48, K.Wide); float x = saturate((r - 1.0 + K.ACov) / max(0.75, 0.25 + K.ACov));
 	return x > 0.0 ? pow(x, lerp(lerp(0.45, 1.10, smoothstep(0.25, 0.75, rl)), 1.2, K.Wide)) : 0.0;
@@ -297,7 +300,7 @@ float AzrKit_Bend(AzrKit K, float distM) { return K.Round * distM * distM / AZR_
 // 遠處的雲一路壓到海平線（導演 2026-12-25：海平面到雲層中間有一條空白）。0＝近處照原樣、1＝最遠；每一層都用這一個，遠近才一致【提案】
 float AzrKit_FarK(AzrKit K, float distM) { return K.Far > 0.0 ? K.Far * smoothstep(30000.0, 110000.0, distM) : 0.0; }
 // 小積雲的遠處（KitFar）：雲量隨距離加到幾乎連成一片，一路疊到海平線。圖不變，所以近處的雲原地不動；雲海（UKm 30 以上）本來就鋪滿，不用【提案】
-float AzrKit_FarFill(AzrKit K, float distM) { return K.Band > 0.0 && K.Far > 0.0 ? K.Far * lerp(0.34, 0.62, smoothstep(16000.0, 62000.0, distM)) : 0.0; }      // 近處也留一點：雲帶外面要有零星的雲，不能是一刀切開的空天（導演 2026-12-25）
+float AzrKit_FarFill(AzrKit K, float distM) { return K.Band > 0.0 && K.Far > 0.0 ? K.Far * lerp(0.34, 0.62, smoothstep(16000.0, 62000.0, distM)) : K.Far * K.FarMid * smoothstep(9000.0, 20000.0, distM); }      // 近處也留一點：雲帶外面要有零星的雲，不能是一刀切開的空天（導演 2026-12-25）
 float AzrKit_UFar(AzrKit K, float distM) { return AzrKit_USmall(K) ? lerp(K.UCov, max(K.UCov, 1.02), pow(AzrKit_FarK(K, distM), 0.45)) : K.UCov; }
 float3 AzrKit_RoundRel(AzrKit K, float3 RelCm) { if (K.Round > 0.0) RelCm.z += 100.0 * AzrKit_Bend(K, length(RelCm.xy) * 0.01); return RelCm; }
 // 跟著地球彎時，貼海空氣層在這條視線的哪一段（m）：往上看照舊從鏡頭上方 lo 開始；越接近海平線越遠，最遠放在 6～16 km，
@@ -852,7 +855,7 @@ AzrCloudUEOut AzrKit_Media(AzrCloudParams P, AzrKit K, float3 RelCm, float3 CamC
 		{
 			// 越遠越淡，一層層融進天色。低太陽那幾度再薄一點：日落的太陽要看得到，不能被一百公里外的雲整個蓋掉
 			float lowF = 1.0 - smoothstep(0.08, 0.30, SunDir.z), sa = degrees(acos(clamp(dot(RelCm, SunDir) / max(length(RelCm), 1.0), -1.0, 1.0)));
-			O.Extinction *= exp(-farK * (3.2 + 2.6 * lowF * exp(-sa * sa / 20.0)) - 3.0 * K.Far * lowF * smoothstep(28000.0, 60000.0, distM) * exp(-sa * sa / 3.0));
+			O.Extinction *= exp(-farK * (3.2 - 1.6 * K.FarMid * (1.0 - lowF) + 2.6 * lowF * exp(-sa * sa / 20.0)) - 3.0 * K.Far * lowF * smoothstep(28000.0, 60000.0, distM) * exp(-sa * sa / 3.0));
 		}
 		O.Extinction = max(O.Extinction, veil) * lerp(0.20, 1.0, cr) * (1.0 - 0.75 * K.UBelly * (cu ? (1.0 - smoothstep(0.25, 0.5, bd)) * (1.0 - smoothstep(900.0, 2400.0, T)) : 0.0));
 		if (cu && tuft && !sm && K.UVeil > 0.0) O.Extinction *= AzrKit_UThin(K, T, 0.7 * Shape.SampleLevel(SS, float3((m.xy - wind) / 14000.0, 0.37), 0.0).r + 0.3 * Shape.SampleLevel(SS, float3(AzrM2(0.8, 0.6, -0.6, 0.8, m.xy - wind) / float2(4200.0, 2600.0), m.z / 2600.0), max(0.0, log2(distM / 16000.0 + 1e-3))).g);
