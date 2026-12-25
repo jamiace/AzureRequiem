@@ -32,6 +32,8 @@ su ue -c "/opt/azr/shoot.sh $P /opt/azr/shots_1612.json /opt/azr/out/a"      # 5
 python3 tools/ue/sky_world/flight_path.py climb_only /opt/azr/climb.csv     # 6. 錄爬升，每秒 5 格
 su ue -c "/opt/azr/fly.sh $P /opt/azr/climb.csv /opt/azr/out/f 5 '-ExecCmds=azr.CloudVol 1'"
 ```
+錄影加 `-AzrFlySettle=48`：起飛前預設暖機 240 格，CPU 要白等約 10 分鐘（這個參數在本分支才有）。每秒 2 格就看得出有沒有換雲。`round.sh <第幾份> S V M shots watch noon` 可以把整輪接著跑完。
+
 只改 `.ush`：重跑第 4 步的 M。換貼圖：重跑 S、V、M（資料夾用 `AZR_VOL_DIR` 指定）。只有改 C++ 才要 `build.sh`。
 
 ## 一定要的設定（少一個就開不起來）
@@ -49,6 +51,7 @@ su ue -c "/opt/azr/fly.sh $P /opt/azr/climb.csv /opt/azr/out/f 5 '-ExecCmds=azr.
 - 關掉 Lumen、虛擬陰影、距離場。雲的取樣數沒有改，用專案原本的。
 - 沒有銀河照片、海面材質、島、F-14，除非另外放素材。
 - 每秒 5 格的錄影，相鄰兩格差很遠，雲的時間累積會比 30 格的差。判斷「有沒有換雲」可以，判斷閃爍不行。
+- 用 640×360 或高度是 8 的倍數的尺寸：480×270 最底 7 列會少掉藍色（變黃邊），640×360 沒有；原因未確認。
 - 這裡的速度沒有意義，不要拿來講遊戲速度。
 
 ## 注意
