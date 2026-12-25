@@ -6,19 +6,19 @@ import atexit, os, subprocess, sys, tempfile, threading
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
-SET = dict(C=.542, O=.270, E=.693, g1=.897, g2=-.255, blend=.312, scale=3.913, esc=.744, step=30., ext=.05, erode=.55,      # 雲
-           sun=120000., moon=.32, ev=13.8, adapt=.66, knee=-8., adapt2=.90, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
-ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.00268, .00188, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
+SET = dict(C=.773, O=.324, E=.501, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=25., ext=.05, erode=.55,      # 雲
+           sun=120000., moon=.32, ev=12.48, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
+ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
 MOON = [.70, .84, 1.15]      # 月光的顏色（沿用專案原本的值）
-GRADE = dict(ColorContrast=1.12, ColorSaturation=1.12)      # 最後調色：全時刻同一組
+GRADE = dict(ColorContrast=1.35, ColorContrastShadows=.76, ColorSaturation=1.12)      # 最後調色：全時刻同一組
 HQ = 32      # 多次散射表邊長（引擎預設 32，HighQuality 1、SampleCount 30）
 
 
-def dusk(el, E):      # 太陽低於 −6.5 度：引擎的天空會掉得比真的快（它的多次散射只看附近的空氣，頭頂在 −9～−10 度整片變黑），所以燈的角度停在 −6.5 度、亮度照實測天頂亮度往下降（hnsky.org/sqm_twilight.htm：每低一度暗 1.057 星等＝2.65 倍）。雲在這個角度已照不到直射，只影響天空光
-    return max(el, -6.5), E * 10 ** (.4 * 1.057 * min(max(el, -18.) + 6.5, 0.))
+def dusk(el, E):      # 太陽低於 −5 度：引擎的天空會掉得比真的快（它的多次散射只看附近的空氣，頭頂在 −9～−10 度整片變黑），所以燈的角度停在 −5 度、亮度照實測天頂亮度往下降（hnsky.org/sqm_twilight.htm：每低一度暗 1.057 星等＝2.65 倍）。雲在這個角度已照不到直射，只影響天空光
+    return max(el, -5.), E * 10 ** (.4 * 1.057 * min(max(el, -18.) + 5., 0.))
 
 
-SUNK = ([5., 24.6, 45., 65.], [.403, .669, .749, .914])      # 引擎只算兩階多重散射，太陽越高漏掉的光越多：對光子追蹤量出來要補幾倍（只看太陽仰角的灰階倍率，仍是太陽光、照樣被雲擋）
+SUNK = ([5., 24.6, 45., 65.], [.609, .785, .951, 1.081])      # 引擎只算兩階多重散射，太陽越高漏掉的光越多：對光子追蹤量出來要補幾倍（只看太陽仰角的灰階倍率，仍是太陽光、照樣被雲擋）
 
 
 def sunk(el, P): return float(np.interp(el, *SUNK)) if P.get("sunk", 1) else 1.
@@ -31,7 +31,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
     D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 60.); return D, SHN
 
 
-def exposure(E, P): x = np.log2(E / P["e0"]); return P["ev"] + P["adapt"] * max(x, P["knee"]) + P["adapt2"] * min(x - P["knee"], 0)      # 只看照度的一條曲線：暗一級，鏡頭補 adapt 級；比日落後再暗（knee 以下）眼睛幾乎全補
+def exposure(E, P): x = np.log2(E / P["e0"]) + 4.8; return P["ev"] + .42 * max(x, 0.) + .95 * min(x, 0.)      # 只看照度的一條曲線：太陽還在天上時，照度每暗一級鏡頭補不到半級，太陽旁邊才留得住顏色；日落以後幾乎全補，像眼睛適應黑暗
 
 
 LUM = np.array([.2126, .7152, .0722])
