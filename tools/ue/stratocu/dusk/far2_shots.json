@@ -55,7 +55,8 @@
     "SkyNightLate": 1,
     "PostExposureBias": -1.2,
     "CloudRealKitLit": 1.7,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -125,7 +126,8 @@
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudTracingMaxKm": 190,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -199,7 +201,8 @@
     "CloudRealKitHaze": 0,
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [

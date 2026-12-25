@@ -241,7 +241,7 @@ static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 0, TEXT("�
 static TAutoConsoleVariable<float> CVarKitNearMax(TEXT("azr.KitNearMax"), 1.4f, TEXT("元件天空、白天、貼近最低雲底（400 m 內）與在雲裡：看畫面的步數最多乘幾倍（1＝不加；3＝原本寫死的值，多約 20 毫秒）"));
 static double GKitNearK = 1.0;      // 這一格實際用的倍率：自發光校正的步長要用同一個
 TAutoConsoleVariable<float> CVarKitHighDist(TEXT("azr.KitHighDist"), 32.f, TEXT("元件天空高空滿步數距離 km；小＝步子細、砂點少、較慢"));
-TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 120.f, TEXT("元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；4＝和沒開遠雲時一樣"));
+TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 63.f, TEXT("元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；63＝抬頭看近雲和沒開遠雲時一樣細，再大近處雲邊會起顆粒；4＝和沒開遠雲時一樣"));
 static double GKitFarK = 1.0;      // 這一格遠雲的步數倍率：自發光校正的步長要用同一個
 TAutoConsoleVariable<float> CVarRealHighDist(TEXT("azr.RealHighDist"), 64.f, TEXT("寫實雲高空滿步數距離 km"));
 }  // namespace
@@ -573,7 +573,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		// 太陽在地平線下 10° 以下關燈（大氣透射本來就是 0，只省掉陰影計算）【提案】
 		const bool bVisible = SunState.elevationDeg > -10.0;
 		if (SunLight->IsVisible() != bVisible) SunLight->SetVisibility(bVisible);
-		if (Changed({P::SunIntensity, P::SunWeatherScale, P::SunTemperature, P::SunWebColor, P::SunDiskAngle, P::SunIndirect, P::SunSpecular, P::SunVolumetricScatter, P::CloudLook, P::SunRealShaftBloom}))
+		if (Changed({P::SunIntensity, P::SunWeatherScale, P::SunTemperature, P::SunWebColor, P::SunDiskAngle, P::SunDiskBrightness, P::SunIndirect, P::SunSpecular, P::SunVolumetricScatter, P::CloudLook, P::SunRealShaftBloom}))
 		{
 			// 網頁日光顏色：three-atmosphere 的大氣頂光譜 (1, 0.8939, 0.8777)，不用色溫；強度 ÷ 顏色亮度 0.9153（照度不變）
 			const bool bWebColor = A.B(P::SunWebColor);
@@ -583,6 +583,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			SunLight->SetTemperature(F(A[P::SunTemperature]));
 			LastLowSun = -1.0;
 			SunLight->SetLightSourceAngle(F(A[P::SunDiskAngle]));
+			const float DiskK = F(A[P::SunDiskBrightness]);
+			SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(DiskK, DiskK, DiskK, 1.f));
 			SunLight->SetIndirectLightingIntensity(F(A[P::SunIndirect]));
 			SunLight->SetSpecularScale(F(A[P::SunSpecular]));
 			SunLight->SetVolumetricScatteringIntensity(F(A[P::SunVolumetricScatter]));
@@ -840,7 +842,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		};
 		if (bHaveCloudTraceMode && CloudComp->ShadowTracingDistance != ShadowKm()) CloudComp->SetShadowTracingDistance(ShadowKm());
 		// 遠雲（KitFar）在低空：追蹤從 100 km 拉到 190 km、步數沒變時，每步 99 → 189 m，雲上每格起伏變成四倍以上、亮面變暗（離線連續小樣）。
-		//   步數跟追蹤距離一起加，連片雲的空白處一次跳 6 步（跳的距離和原本差不多）；小積雲 3 步，跳太遠會落在雲裡，亮面變暗；120 km 內每步約 44 m（導演認可的日落 08 原本約 45 m），海平線約 70 m。
+		//   步數跟追蹤距離一起加，連片雲的空白處一次跳 6 步（跳的距離和原本差不多）；小積雲 3 步，跳太遠會落在雲裡，亮面變暗；63 km 內每步約 23 m（沒開遠雲、抬頭 35 度原本約 26 m），海平線約 70 m；原本 120 會讓抬頭看的近雲邊起顆粒。
 		//   190 km 時 2,700 步。多的步數由雲層頂收低（KitFarTopM）省回一部分。離線量：日落 08 遠雲的逐格閃動約剩三分之一，材質多算約一成半。遠雲沒開時全部照舊【提案，未在 Unreal 量】
 		const double KitFarK = bLow && A[P::CloudRealKit] > 0.5 && A[P::CloudRealKitRound] > 0.5 && A[P::CloudRealKitFar] > 0.0 && A[P::CloudTracingMaxKm] > 100.0 ? FMath::Clamp(A[P::CloudTracingMaxKm] * (2.68 / 190.0), 1.0, 2.68) : 1.0;
 		const float DistKey = CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread() + 0.001f * CVarKitFarDist.GetValueOnGameThread();
