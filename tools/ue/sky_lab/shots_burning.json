@@ -61,7 +61,8 @@
     "CloudRealKitFan": 0.6,
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
-    "SkyLightIntensity": 2.2
+    "SkyLightIntensity": 2.2,
+    "SunCloudLight": 1
    },
    "vfov": 50,
    "date": [
@@ -130,7 +131,9 @@
     "CloudRealKitRim": 0,
     "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
-    "SkyLightIntensity": 2.2
+    "SkyLightIntensity": 2.2,
+    "SunCloudLight": 0.5,
+    "CloudRealKitLit": 1.1
    },
    "vfov": 50,
    "date": [
