@@ -1,0 +1,24 @@
+// 固定立體雲把太陽擋住幾成（0＝全擋、1＝沒擋）：給海面的太陽倒影用，和 AzrSunVis.ush 同一個位置（4×4 小圖，每格一張、約 0.6 秒平均），只是改看真正畫在天上的那片雲（AzrCloudVol.ush）。
+// 視線從海面上「倒影的中心」出發往太陽走，不從鏡頭：在雲上面飛時，鏡頭看得到太陽，海面卻可能在雲影裡。      【提案】
+#pragma once
+#include "AzrCloudVol.ush"
+static const float AZRV_VIS_DEG = 0.5;      // 看太陽周圍幾度（半徑）
+/** Uv＝小圖上的位置（0～1）；Frame＝第幾格：每格換 16 條視線；CamCm＝鏡頭（引擎座標 cm）；WindM＝東、北；Sun＝指向太陽（X 北、Y 東、Z 上） */
+float AzrVolVis_Ray(float2 Uv, float Frame, float3 CamCm, float2 WindM, float3 Sun, AZRV_ARGS)
+{
+	float n = floor(Uv.x * 4.0) + 4.0 * floor(Uv.y * 4.0), r = radians(AZRV_VIS_DEG) * sqrt((n + frac(0.5 + 0.61803 * Frame)) / 16.0), a = n * 2.39996 + 6.28319 * frac(0.75488 * Frame);
+	float3 L = F3(Sun.y, Sun.x, Sun.z); float hr = max(sqrt(L.x * L.x + L.y * L.y), 1e-6); float2 h = F2(L.x / hr, L.y / hr); float3 rt = F3(h.y, -h.x, 0.0), up = F3(-h.x * L.z, -h.y * L.z, hr);
+	float3 d = L + rt * (r * cos(a)) + up * (r * sin(a)); d.z = max(d.z, 0.002);      // 差不到萬分之一，不用再縮成單位長
+	float cz = max(CamCm.z * 0.01, 0.0), g0 = min(cz / max(L.z, 0.02), 30000.0);      // 倒影中心離鏡頭多遠（水平，m）
+	float3 o = F3(CamCm.y * 0.01 - WindM.x + h.x * g0, CamCm.x * 0.01 - WindM.y + h.y * g0, 0.0);
+	float t0 = 2.0 * AZRV_Z0 / (d.z + sqrt(d.z * d.z + 2.0 * AZRV_Z0 / 6360000.0)), t = t0, od = 0.0, jit = frac(0.5 + 0.61803 * n + 0.56984 * Frame);      // 走到雲層底要多遠（地球是彎的）
+	[loop] for (int k = 0; k < 160; k++)
+	{
+		float3 m = o + d * t; m.z += t * t / 12720000.0; if (m.z > AZRV_Z0 + AZRV_H || od > 6.0) break;
+		float pix = max(t * 0.0015, 10.0), s = AzrVol_Dist(m, pix, AZRV_PASS), st = max(60.0, t * 0.003);
+		if (s < -120.0 - pix) { t += max(-s - 60.0, st) * (k == 0 ? jit : 1.0); continue; }
+		float2 f = AzrVol_FineP(m, s, pix, AZRV_PASS); float ds = st * (k == 0 ? jit : 1.0);
+		od += ds * AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, AZRV_PASS), f.y); t += ds;
+	}
+	return exp(-od);
+}

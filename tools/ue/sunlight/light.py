@@ -7,7 +7,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=.773, O=.324, E=.501, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=25., ext=.05, erode=.55,      # 雲
-           sun=120000., moon=.20, ev=0., e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
+           sun=120000., moon=.20, ev=-.17, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
 MOON = [.50, .80, 1.60]      # 月光的顏色：暗處眼睛偏藍，同 kTrueSunMoonColor
 GRADE = dict(ColorContrast=1.35, ColorContrastShadows=.76, ColorSaturation=1.12)      # 最後調色：全時刻同一組
@@ -31,7 +31,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
     D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 60.); return D, SHN
 
 
-EVX = ([-30., -17., -14., -10., -4.2, -1.2, 0., 2.2, 4.4, 10.], [-11.2, -3.4, -1.25, 2.5, 8., 10.85, 12.4, 13.3, 14.22, 18.2])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後幾乎全補，像眼睛適應黑暗；入夜補六成，夜才暗得下來
+EVX = ([-30., -18.5, -17., -14., -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-11.8, -4.9, -3.4, -1.25, 2.5, 8., 10.85, 12.4, 12.89, 13.8, 14.3, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後幾乎全補，像眼睛適應黑暗；入夜補六成，夜才暗得下來
 def exposure(E, P): return P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX)
 
 
@@ -84,6 +84,14 @@ class Air:
     def ground(s): return s.k.E * s.k.sun_trans(0.0) * max(np.sin(np.radians(s.el)), 0) + s.k.irradiance(0.0)
 
 
+BLOOM = (.10, (.30, .12, .10, .10, .25, .10)); DISC = .05      # 泛光強度、六層各佔多少；太陽盤壓低後剩幾成【提案】
+
+
+def bloom(F, amt, tint):      # 引擎的泛光：六層大小不同的模糊疊加（同 sky_lab/kit_render.py 的 _bloom）；大片雲會因此整片變亮 1＋amt×Σtint 倍
+    from scipy.ndimage import gaussian_filter
+    w = F.shape[1]; return F + amt * sum(t * gaussian_filter(F, (z / 600 * w, z / 600 * w, 0), mode="nearest") for t, z in zip(tint, (.3, 1, 2, 10, 30, 64)))
+
+
 def disc(A, h):      # 太陽盤露出地平線幾成 × 透射：太陽是一個 0.54 度寬的圓，慢慢沉下去，不是一瞬間不見
     t = np.zeros(3); m = -np.sqrt(max(0., 1 - (U.RB / (U.RB + h)) ** 2)); s = np.sin(np.radians(A.el)); U._T(A.k.T, U.RB + h, max(s, m + 1e-4), U.RB + A.k.A[16], t); return t * np.clip((s - m) / .0094 + .5, 0, 1)
 
@@ -114,8 +122,11 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
     return o
 
 
+def moonlux(mel, P): return P["moon"] * float(ss((mel - 3) / 7))      # 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
+
+
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
-    P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es)]; Em = P["moon"] if mel > -1 else 0.
+    P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es)]; Em = moonlux(mel, P)
     if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON))
     else: Em = 0.
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)
@@ -127,7 +138,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3))
     for A, s, r in [(A, vec(A.az, A.el), A.E) for A in airs]:
         S = A.sky(a4, np.maximum(e4, -dip + .02), hk); bg += np.where(sea[..., None], 0, Z(S)); m = d @ s; t = disc(A, hk)
-        if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None] & ~sea[..., None], t * r / 6.8e-5 * .02, 0)      # 太陽盤（壓低 50 倍，免得泛白）
+        if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None] & ~sea[..., None], t * r / 6.8e-5 * DISC, 0)      # 太陽盤壓低，光暈由泛光長出來
         if sea.any():
             dist = np.where(sea, cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3), 1.); dist = np.minimum(dist, np.sqrt(2 * U.RB * hk)); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
             ref = Z(A.sky(a4, np.clip(np.abs(e4) + 5, 2, 80), .01)); H = s - d; H /= np.linalg.norm(H, axis=-1, keepdims=True); tn = (1 - H[..., 2] ** 2) / H[..., 2] ** 2; gl = np.exp(-tn / .035) / (np.pi * .035 * H[..., 2] ** 4) / (4 * np.maximum(-d[..., 2], .03)) * F * .5
@@ -136,7 +147,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]; E = meter(airs, P); ev = exposure(E, P)
-    out = airs[0].k.p["PostProcess"]; img = U.post(L * 2. ** -ev / 1.0, out)
+    out = airs[0].k.p["PostProcess"]; img = U.post(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), out)
     return (img, dict(L=L, c=c, ev=ev, E=E, six=k6, sel=sel0, saz=saz, th=th, ins=ins, bg=bg)) if parts else img
 
 

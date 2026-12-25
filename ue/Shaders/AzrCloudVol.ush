@@ -66,6 +66,8 @@ float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP
 // 濃度由雲底往上變濃（上升的空氣一路凝出水），所以雲底軟、雲頂利
 // 雲面外 40 m 有很淡的水氣，所以飛進飛出雲是霧慢慢濃、慢慢散，不是兩三格就沒了【提案】
 // 裡面多快變濃看這裡是鼓面還是凹處：濃雲往外鼓的面 40 m 就到最濃而且更濃，小鼓包和捲邊才看得清楚；起點都是 .35，飛出雲時才不會一格就散；凹縫（pit 正）和薄層（den 小）50 m 才到最濃，邊是軟的【提案】
+// 看畫面用的像素寬：遠處（正式解析度約 1.5～15 km）雲邊漸漸放軟到最多寬 110 m，高空看下去小雲邊才不會粒粒一樣硬，像爆米花。雲的位置和大小不變；往太陽取樣不用它，影子照樣利【提案】
+float AzrVol_Soft(float pix) { return pix + min(6.0 * max(pix - 1.5, 0.0), 110.0); }
 float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 {
 	float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
@@ -106,10 +108,10 @@ float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
 	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS); float den = AzrVol_Den(P.m, P.pix, AZRV_PASS);
 	if (bShadow) return float2(AzrVol_LightExt(P.m, P.d, P.run, P.pix, AZRV_PASS), 0.0);
-	if (s < -120.0 - P.pix || s > 170.0) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, P.pix, P.m.z, den, f.y), f.y); }
+	if (s < -120.0 - P.pix || s > 170.0) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
 	// 引擎的第一點落在鏡頭前 0～1 步的隨機位置，卻都當成一整步：人在雲裡時每個像素的霧差到一步，就是滿天顆粒。第一點改算「鏡頭到這一步結束」的真實長度
 	float a = max(P.t - 0.5 * StepM, 0.0), len = P.t + 0.5 * StepM - a; float e = 0.0, pit = 0.0;
-	[unroll] for (int k = 0; k < 4; k++) { float3 m = P.m + P.d * (a + (float(k) + 0.5) * 0.25 * len - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, P.pix, m.z, den, f.y) * (len / StepM); e += x; pit += x * f.y; }
+	[unroll] for (int k = 0; k < 4; k++) { float3 m = P.m + P.d * (a + (float(k) + 0.5) * 0.25 * len - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM); e += x; pit += x * f.y; }
 	return float2(e * 0.25, e > 1e-6 ? pit / e : 0.0);
 }
 // x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）

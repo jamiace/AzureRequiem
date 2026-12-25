@@ -94,7 +94,7 @@ static void six(float3 p, float4& a, float2& b, const float3* ax) { float o[6]; 
 #ifdef AZR_VOL
 static inline float3 wpos(float3 p) { p.z += (p.x * p.x + p.y * p.y) / 12720000.f; p.x += J[59]; p.y += J[60]; return p; }
 static inline float vext(float3 m, float pix) { float s = AzrVol_Dist(m, pix, 0); if (s < -90 - pix) return 0; float2 f = AzrVol_FineP(m, s, pix, 0); return AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, 0), f.y); }
-static float vshade(float3 p, float3 s, float D, int n, float pix) { float od = 0; for (int i = 0; i < n; i++) { float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 m = wpos(p + s * h); if (m.z > AZRV_Z0 + AZRV_H && s.z >= 0) break; od += vext(m, max(pix, h * .35f * 1.f * .01f)) * (t1 - t0); if (od > 400) break; } return od; }
+static float vshade(float3 p, float3 s, float D, int n, float pix) { float od = 0; for (int i = 0; i < n; i++) { float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 m = wpos(p + s * h); if (m.z > AZRV_Z0 + AZRV_H && s.z >= 0) break; float pp = max(pix, h * .0035f), s0 = AzrVol_Dist(m, pp, 0); od += vext(m, s0 < -120 - pp || s0 > 170 ? pp : max(pix, h * .001f)) * (t1 - t0);      /* 粗細照 AzrVol_Density 的 bShadow */ if (od > 400) break; } return od; }
 #endif
 struct Rng { uint64_t s; float f() { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; return (uint32_t)((s * 2685821657736338717ull) >> 32) * 2.3283064e-10f; } };
 // 下一個碰撞點（逐塊最大值的 Woodcock 追蹤）；沒有碰到回 false。trans＝true 時只問有沒有被擋

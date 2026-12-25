@@ -35,7 +35,7 @@ int main(int c, char **v)
 				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(clamp(t * .05f, 3.f, 14.f), t * .0011f); if (it == 0) { t += jit * fine; continue; }
 				if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }      // 取樣點固定在每條視線自己的格子上，不跟著雲面走，才不會有等高線般的細紋
 				
-				float2 fp = AzrVol_FineP(m, s, pix, AZRV_PASS); s = fp.x; float ex = AzrVol_Ext(s, pix, m.z, AzrVol_Den(m, pix, AZRV_PASS), fp.y); float dt = s > -40 ? max(T > .5f ? 3.f : 6.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
+				float2 fp = AzrVol_FineP(m, s, pix, AZRV_PASS); s = fp.x; float ex = AzrVol_Ext(s, AzrVol_Soft(pix), m.z, AzrVol_Den(m, pix, AZRV_PASS), fp.y); float dt = s > -40 ? max(T > .5f ? 3.f : 6.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
 				if (t - litT > max(8.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
 				{
 					litT = t;

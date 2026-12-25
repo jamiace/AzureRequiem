@@ -50,9 +50,26 @@ def material(mpc, smpc, vs, vv, g0, g1, shape):
     bw.EAL.save_loaded_asset(mat)
 
 
+
+def sun_vis(mpc, vs, vv, shape):
+    """M_AzrCloudVolVis：太陽被固定立體雲擋住幾成（ue/Shaders/AzrCloudVolVis.ush），畫在海面演員的 4×4 小圖上；azr.CloudVol 0 時海面仍用舊的 M_AzrSunVis。參數名稱兩個材質一樣"""
+    mat = bw.load_or_create(bw.ROOT + "/Materials/M_AzrCloudVolVis", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
+    for k, v in (("material_domain", U.MaterialDomain.MD_SURFACE), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("shading_model", U.MaterialShadingModel.MSM_UNLIT)): bw.setp(mat, k, v)
+    g = bw.Graph(mat, mpc); cam, mix, frame = g.node(U.MaterialExpressionVectorParameter, -1900), g.node(U.MaterialExpressionScalarParameter, -1900), g.node(U.MaterialExpressionScalarParameter, -1900)
+    for n, name in ((cam, "SunVisCamCm"), (mix, "SunVisMix"), (frame, "SunVisFrame")): bw.setp(n, "parameter_name", name)
+    bw.setp(mix, "default_value", 1.0)
+    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Frame", frame), ("CamCm", cam), ("VolS", g.texobj(vs)), ("VolV", g.texobj(vv)), ("AzrShape", g.texobj(shape))] + [(n, g.param(n)) for n in ("CloudWindOffsetYM", "CloudWindOffsetXM", "SunDirection")]
+    v = g.custom("太陽看得到幾成（固定立體雲）", "return AzrVolVis_Ray(Uv, Frame, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), VolS, VolV, AzrShape, VolSSampler);", inp, U.CustomMaterialOutputType.CMOT_FLOAT1, include="/Project/AzrWeather/AzrCloudVolVis.ush")
+    g.prop(v, U.MaterialProperty.MP_EMISSIVE_COLOR); g.prop(mix, U.MaterialProperty.MP_OPACITY)
+    err = list(bw.MEL.recompile_material(mat) or [])
+    if err: raise RuntimeError("M_AzrCloudVolVis 編譯錯誤：%s" % err)
+    bw.EAL.save_loaded_asset(mat)
+
+
 if __name__ == "__main__":
     bw.TEX_DIR = bw.ROOT + "/Textures/CloudsReal"; mpc = bw.EAL.load_asset(bw.MPC_PATH); tex = [bw.EAL.load_asset(bw.TEX_DIR + "/" + n) for n in ("VT_AzrVolS", "VT_AzrVolV")]; shape = bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape")
     if not mpc or not shape or not all(tex): raise RuntimeError("缺 MPC_AzrWeather、VT_AzrVolS、VT_AzrVolV 或 VT_AzrRealShape：先跑 build_weather_content.py、build_cloud_vol.py")
     material(mpc, sun_mpc(), *tex, cv.volume("T_AzrVolG0.png", "VT_AzrVolG0", 512, False), cv.volume("T_AzrVolG1.png", "VT_AzrVolG1", 512, False), shape)
+    sun_vis(mpc, *tex, shape)
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_cloud_vol_sun] 完成")
