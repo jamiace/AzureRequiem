@@ -954,7 +954,7 @@ AzrCloudUEOut AzrKit_FixMedia(AzrCloudParams P, AzrKit K, float3 m, float3 RelCm
 {
 	AzrCloudUEOut O; O.Extinction = 0.0; O.Albedo = 1.0; O.AO = 0.0; O.Emissive = float3(0.0, 0.0, 0.0); O.AlbedoRGB = float3(1.0, 1.0, 1.0);
 	float distM = length(RelCm) * 0.01, e = CD.x * 1000.0, T = CD.y * 1000.0, h = frac(CD.z) / 0.49, over = T * (1.0 - h), rough = saturate((T - 500.0) / 900.0); float3 q = float3(m.xy - wind, m.z * 1.1 - P.EvolutionM);
-	float amp = lerp(0.55, 1.0, smoothstep(80.0, 700.0, T)), c = AzrKit_FixCarve(Shape, SS, q, distM, h, rough, !bShadow), s = e - amp * (c + 15.0 * smoothstep(0.0, 170.0, e)) + 0.0010 * min(distM, 60000.0) * smoothstep(0.0, 170.0, e);
+	float amp = lerp(0.55, 1.0, smoothstep(80.0, 700.0, T)), c = AzrKit_FixCarve(Shape, SS, q, distM, h, rough, !bShadow), s = e - amp * (c + 15.0 * smoothstep(0.0, 170.0, e)) + 0.0004 * min(distM, 60000.0) * smoothstep(0.0, 170.0, e);
 	if (s <= -40.0) return O;
 	float w = 30.0 + 0.0022 * distM;
 	if (!bShadow && s < 160.0)

@@ -56,6 +56,7 @@ if __name__=='__main__':
     import copy; from concurrent.futures import ThreadPoolExecutor
     s0=json.load(open(R.ROOT+'/tools/ue/r44_compare_shots.json'))['shots'][0]; s0['params'].update(json.loads(os.environ.get('KIT','{"CloudRealKitTop":1}'))); X,Y,Z=[x*.3048 for x in s0['pos_ft']]; n0,e0=X/1000,Y/1000; s0['grid']=[n0+4,n0+12,e0-8,e0+8]
     P=[('%d ft'%f,[Y,X,f*.3048]) for f in (2000,5000,7000,10000,20000,30000)]+[('水平退 %d km、10,000 ft'%k,[Y,X-k*1000,3048.]) for k in (15,30,50)]
+    if os.environ.get('ONLY'): P=[x for x in P if os.environ['ONLY'] in x[0]]
     with get_context('spawn').Pool(4) as po:
         for ush in sys.argv[1:]:
             for n,c in P:
