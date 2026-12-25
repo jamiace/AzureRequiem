@@ -31,9 +31,10 @@ int main(int c, char **v)
 			for (int it = 0; it < 3000 && t < tmax && T > .004f; it++)
 			{
 				float3 m = cam + d * t; m.z += t * t / R2; if (m.z > zt && d.z >= 0) break; if (m.z < AZRV_Z0 && d.z + 2 * t / R2 <= 0 && t > 1) { break; }
-				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(22.f, t * .0011f + 0.f); if (it == 0) { t += jit * fine; continue; }
-				if (s < -75 - pix) { t += max((-s - 70) * .9f, fine); continue; }
-				s = AzrVol_Fine(m, s, pix, AZRV_PASS); float ex = AzrVol_Ext(s, pix); float dt = fine; if (ex <= 1e-6f) { t += dt; continue; }
+				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(14.f, t * .0011f); if (it == 0) { t += jit * fine; continue; }
+				if (s < -95 - pix) { t += max((-s - 85) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }      // 取樣點固定在每條視線自己的格子上，不跟著雲面走，才不會有等高線般的細紋
+				
+				s = AzrVol_Fine(m, s, pix, AZRV_PASS); float ex = AzrVol_Ext(s, pix); float dt = s > -40 ? max(6.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
 				float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); if (j < 3) s2 = AzrVol_Fine(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(s2, pp) * st; }
 				float2 vis = AZRV_V(AzrVol_Uvw(m), 0.f); float3 S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
 				float tr = expf(-ex * dt); L += S * (T * (1 - tr)); wd += T * (1 - tr) * t; wm += T * (1 - tr); T *= tr; t += dt;
