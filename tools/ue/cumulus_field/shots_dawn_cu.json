@@ -67,7 +67,8 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitUOffE": 13.4,
     "CloudRealKitUOffN": 7.4,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -144,7 +145,8 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitUOffE": 13.4,
     "CloudRealKitUOffN": 7.4,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [

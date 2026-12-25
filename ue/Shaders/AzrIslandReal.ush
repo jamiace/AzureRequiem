@@ -30,7 +30,7 @@ float AzrIsland_Forest(float2 m, float h, float nz)
 	return smoothstep(lerp(0.40, 0.70, high), lerp(0.52, 0.78, high), n + wet) * band * smoothstep(0.60, 0.71, nz) * (1.0 - AzrIsland_Scar(m) * smoothstep(0.92, 0.80, nz));
 }
 
-struct AzrIslandOut { float3 Base; float3 N; float Rough; float Spec; };
+struct AzrIslandOut { float3 Base; float3 N; float Rough; float Spec; float Rock; };
 
 // 位置和它在畫面上相鄰像素的差（公尺）：分支裡取樣要自己給梯度
 struct AzrIslandP { float2 m; float h; float2 mx; float2 my; float hx; float hy; };
@@ -80,6 +80,19 @@ float3 AzrGrove_Base(float3 Wcm, float t, float v)
 	c = lerp(c, float3(0.092, 0.090, 0.030), 0.55 * smoothstep(0.84, 0.98, t * 0.8 + q * 0.2));      // 少數黃綠
 	c = lerp(c, float3(0.084, 0.062, 0.036), 0.60 * smoothstep(0.965, 0.985, frac(t * 13.7 + q)));      // 很少的枯樹
 	return c * lerp(0.16, 1.25, v * v);
+}
+
+/** 遠處的樹：一棵只剩一兩個像素時，暗的內側和自己的影子會讓整棵變成黑點；越遠越收成「這一帶草坡再深一點」的顏色。
+ *  1.2 km 內不變；太陽低於約 6 度完全不變（日落的剪影照舊），14 度到滿【提案】 */
+static const float AZR_GROVE_FAR = 0.80;      // 最遠收掉幾成；0＝關
+static const float AZR_GROVE_FARGAIN = 1.0;      // 收過去的顏色多亮
+float3 AzrGrove_Far(float3 B, float3 Wcm, float3 Cam, float Sz)
+{
+	float k = AZR_GROVE_FAR * smoothstep(1200.0, 4500.0, length(Wcm - Cam) * 0.01) * smoothstep(0.10, 0.24, Sz);
+	if (k <= 0.0) return B;
+	float2 m = Wcm.xy * 0.01; float n = AzrIsland_Noise(m / 260.0 + 17.0), hi = smoothstep(700.0, 1200.0, Wcm.z * 0.01);
+	float3 g = lerp(lerp(float3(0.050, 0.070, 0.024), float3(0.068, 0.084, 0.030), n), lerp(float3(0.072, 0.080, 0.032), float3(0.096, 0.092, 0.044), n), hi);      // 山坡偏綠、高處台地偏乾草色
+	return lerp(B, g * AZR_GROVE_FARGAIN, k);
 }
 
 /** 山谷水氣：貼著低處、谷裡濃、稜上淡，一段有一段沒有；離鏡頭越遠疊得越厚（近處沒有）。回傳 0～1【提案】 */
@@ -226,7 +239,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	{
 		float2 s1 = AzrIsland_Side(Map, S, P, wx, 26.0, 0.57, 0.62, 0.18), s2 = AzrIsland_Side(Map, S, P, wx, 7.3, 0.13, 0.80, -0.10);
 		float crack = smoothstep(0.86, 0.99, 1.0 - abs(2.0 * s1.x - 1.0)), chip = s2.y - 0.5;
-		c *= lerp(1.0, (1.06 - 0.55 * crack) * (1.0 + 0.55 * chip) * (1.0 + 0.35 * (s1.y - 0.5)), rock * near1);
+		c *= lerp(1.0, (1.03 - 0.25 * crack) * (1.0 + 0.55 * chip) * (1.0 + 0.35 * (s1.y - 0.5)), rock * near1);
 	}
 	// 沙灘與濕沙；水面下是沙底（淺水才會透出青綠色）
 	float beach = (1.0 - smoothstep(3.0, 9.0, h + (mid - 0.5) * 5.0)) * (1.0 - 0.8 * rock);
@@ -237,8 +250,66 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	O.Base = c * lerp(0.82, 1.18, grit);
 	O.Rough = lerp(lerp(0.95, 0.78, rock), 0.35, beach * (1.0 - smoothstep(0.3, 1.6, h)));
 	O.Spec = lerp(0.25, 0.4, rock);
+	O.Rock = rock;      //cu40
 	return O;
 }
+
+// ---- 近景細節（2 km 內）【提案】：T_AzrRealMap 是雲用的柔和起伏圖，放大到幾公尺一格只剩一團團的漸層，500 m～1 km 看像油彩。      //cu40
+//   這裡疊上空拍的草地、岩石細紋（tools/ue/make_island_detail.py）：只加細的明暗和法線，平均亮度不變；離鏡頭 2 km 以外完全不取樣、逐像素和以前一樣      //cu40
+#define AZR_ISL_NEAR 1      //cu40
+static const float2 AZR_NEAR_FADE = float2(1300.0, 2000.0), AZR_NEAR_FADE2 = float2(450.0, 900.0);      // 粗、細兩層各從幾公尺淡到幾公尺      //cu40
+static const float AZR_NEAR_LUM = 0.65, AZR_NEAR_N = 0.75;      // 明暗、凹凸多強；都改 0＝關      //cu40
+// 和 AzrIsland_Tap 同一招：一塊塊換不同的偏移，交界照圖案明暗，看不到格子      //cu40
+float3 AzrIsland_NearTap(Texture2D Map, SamplerState S, float2 uv, float2 gx, float2 gy)      //cu40
+{      //cu40
+	float k = 8.0 * AzrIsland_Noise(uv * 1.37 + 5.1), i = floor(k), f = k - i; float4 a = float4(0.5, 0.5, 0.5, 1.0), b = a;      //cu40
+	if (f < 0.75) a = Map.SampleGrad(S, uv + float2(AzrIsland_Hash(int2(int(i), 71)), AzrIsland_Hash(int2(int(i), 173))), gx, gy);      //cu40
+	if (f > 0.25) b = Map.SampleGrad(S, uv + float2(AzrIsland_Hash(int2(int(i) + 1, 71)), AzrIsland_Hash(int2(int(i) + 1, 173))), gx, gy);      //cu40
+	float t = f <= 0.25 ? 0.0 : f >= 0.75 ? 1.0 : smoothstep(0.35, 0.65, f - 0.25 * (a.x - b.x) * smoothstep(0.25, 0.40, f) * smoothstep(0.75, 0.60, f));      //cu40
+	return float3(lerp(a.x, b.x, t) - 0.5, lerp(a.y, b.y, t) - 0.5, lerp(a.z, b.z, t) - 0.5) * 2.0;      //cu40
+}      //cu40
+// 從上往下貼（轉 cs 角度）；回傳法線要加的量（xyz）、明暗（w）      //cu40
+float4 AzrIsland_NearTop(Texture2D Map, SamplerState S, AzrIslandP P, float sc, float2 cs)      //cu40
+{      //cu40
+	float3 r = AzrIsland_NearTap(Map, S, float2(P.m.x * cs.x - P.m.y * cs.y, P.m.x * cs.y + P.m.y * cs.x) / sc, float2(P.mx.x * cs.x - P.mx.y * cs.y, P.mx.x * cs.y + P.mx.y * cs.x) / sc, float2(P.my.x * cs.x - P.my.y * cs.y, P.my.x * cs.y + P.my.y * cs.x) / sc);      //cu40
+	return float4(r.y * cs.x - r.z * cs.y, -r.y * cs.y - r.z * cs.x, 0.0, r.x);      // 法線圖的上＝貼圖座標往下，所以 z 要反號      //cu40
+}      //cu40
+// 岩壁從側面貼      //cu40
+float4 AzrIsland_NearSide(Texture2D Map, SamplerState S, AzrIslandP P, float wx, float sc)      //cu40
+{      //cu40
+	float4 r = float4(0.0, 0.0, 0.0, 0.0); float w0 = wx < 0.98 ? 1.0 - wx : 0.0, w1 = wx > 0.02 ? wx : 0.0;      //cu40
+	if (w0 > 0.0) { float3 a = AzrIsland_NearTap(Map, S, float2(P.m.y, -P.h) / sc, float2(P.mx.y, -P.hx) / sc, float2(P.my.y, -P.hy) / sc); r = r + float4(0.0, a.y, a.z, a.x) * w0; }      //cu40
+	if (w1 > 0.0) { float3 a = AzrIsland_NearTap(Map, S, float2(P.m.x, -P.h) / sc + 0.5, float2(P.mx.x, -P.hx) / sc, float2(P.my.x, -P.hy) / sc); r = r + float4(a.y, 0.0, a.z, a.x) * w1; }      //cu40
+	return r * (1.0 / (w0 + w1));      //cu40
+}      //cu40
+// 一層：緩坡從上貼、陡坡從側面貼（草坡也一樣，不然會拉成一條條）。K＝多強，0 就不取樣      //cu40
+float4 AzrIsland_NearLay(Texture2D Map, SamplerState S, AzrIslandP P, float wx, float side, float sc, float2 cs, float K)      //cu40
+{      //cu40
+	float4 r = float4(0.0, 0.0, 0.0, 0.0); if (K <= 0.0) return r;      //cu40
+	if (side < 0.98) r = r + AzrIsland_NearTop(Map, S, P, sc, cs) * (1.0 - side);      //cu40
+	if (side > 0.02) r = r + AzrIsland_NearSide(Map, S, P, wx, sc) * side;      //cu40
+	return r * K;      //cu40
+}      //cu40
+// Rock＝AzrIsland_Surface 的岩石程度。xyz＝法線要加的量、w＝明暗（−1～1，0＝不變）      //cu40
+float4 AzrIsland_Near(Texture2D Grs, SamplerState GS, Texture2D Rck, SamplerState RS, float3 Wcm, float3 N0, float3 Cam, float Rock)      //cu40
+{      //cu40
+	float4 r = float4(0.0, 0.0, 0.0, 0.0);      //cu40
+	AzrIslandP P; float3 Dx = ddx(Wcm) * 0.01, Dy = ddy(Wcm) * 0.01; P.m = Wcm.xy * 0.01; P.h = Wcm.z * 0.01; P.mx = Dx.xy; P.my = Dy.xy; P.hx = Dx.z; P.hy = Dy.z;      //cu40
+#if LUMEN_CARD_CAPTURE      //cu40
+	return r;      // Lumen 的底色卡和鏡頭無關      //cu40
+#else      //cu40
+	float d = length(Wcm - Cam) * 0.01, k1 = 1.0 - smoothstep(AZR_NEAR_FADE.x, AZR_NEAR_FADE.y, d), k2 = 1.0 - smoothstep(AZR_NEAR_FADE2.x, AZR_NEAR_FADE2.y, d), land = smoothstep(7.0, 14.0, P.h);      //cu40
+	if (k1 * land <= 0.0) return r;      //cu40
+	float3 N = normalize(N0); float2 dh = abs(N.xy) / max(length(N.xy), 1e-4); float wx = smoothstep(0.35, 0.65, dh.y * dh.y), side = smoothstep(0.80, 0.62, N.z);      //cu40
+	// 三層大小接力：越遠用越大的紋路，一個像素裡才還有明暗（太細的在遠處會被平均掉）      //cu40
+	float ka = 1.0 - smoothstep(800.0, 1300.0, d), kc = k1 * smoothstep(350.0, 800.0, d);      //cu40
+	if (Rock < 0.98) { r = r + AzrIsland_NearLay(Grs, GS, P, wx, side, 330.0, AZR_ISL_R2, 1.25 * kc) + AzrIsland_NearLay(Grs, GS, P, wx, side, 121.0, AZR_ISL_R1, 0.75 * ka) + AzrIsland_NearLay(Grs, GS, P, wx, side, 37.0, AZR_ISL_R3, 0.5 * k2); r = r * (1.0 - Rock); }      //cu40
+	if (Rock > 0.02) r = r + (AzrIsland_NearLay(Rck, RS, P, wx, side, 230.0, AZR_ISL_R3, 1.1 * kc) + AzrIsland_NearLay(Rck, RS, P, wx, side, 88.0, AZR_ISL_R2, 0.85 * ka) + AzrIsland_NearLay(Rck, RS, P, wx, side, 27.0, AZR_ISL_R4, 0.6 * k2)) * Rock;      //cu40
+	return r * land;      //cu40
+#endif      //cu40
+}      //cu40
+float3 AzrIsland_NearBase(float3 B, float4 D) { return B * clamp(1.0 + AZR_NEAR_LUM * D.w, 0.40, 1.9); }      //cu40
+float3 AzrIsland_NearN(float3 N, float4 D) { float3 d = float3(D.x, D.y, D.z); return dot(d, d) <= 0.0 ? N : normalize(N + d * AZR_NEAR_N); }      // 沒有細節時原封不動      //cu40
 
 // ---- 逆光剪影（12/25 導演日出日落照【提案】）：太陽低、又朝太陽看的時候，島收暗、收平，只留迎著太陽的薄邊，越遠越融進那個方向的天色。
 //   白天、背著太陽看：AzrIsland_Back＝0，每一項都原封不動。關掉：AZR_BACK_ON 改 0（改完重編 M_AzrIslandReal、M_AzrGrove）
@@ -289,3 +360,26 @@ float3 AzrIsland_BackSky(float3 Wcm, float3 Cam, float K)
 	float3 E = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb;
 	return E / 3.14159265 * AzrIsland_BackFade(Wcm, Cam, K);
 }
+
+// ---- 白天背光坡的補光【提案】：真的背光坡有天光和海面、對面坡的反光，看得到綠色和岩色；引擎的天光加上色調對比後近乎全黑。      //cu35
+//   加到自發光。Fill＝總表 SkyIslandFill（0＝原樣）；太陽 12 度以下完全是 0，日落的剪影不變；18 度到滿      //cu35
+static const float AZR_FILL_GAIN = 1.60;      // 滿開時補幾倍天光      //cu35
+static const float AZR_FILL_NEUTRAL = 0.55;      // 天光的藍中和幾成（地面、雲的反光偏暖）      //cu35
+static const float AZR_FILL_LIT = 0.25;      // 向陽面留幾成：落在別座山影子裡的坡也要看得到      //cu35
+float3 AzrIsland_FillSH(float3 N) { float4 d = float4(N, 1.0); return max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb; }      //cu35
+// B＝底色、N＝帶細節的法線、N0＝大地形的法線、S＝SunDirection（w 仰角度數）      //cu35
+float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float Fill)      //cu35
+{      //cu35
+#if LUMEN_CARD_CAPTURE      //cu35
+	return 0.0;      // 不讓補光再被 Lumen 彈一次      //cu35
+#else      //cu35
+	float k = saturate(Fill) * smoothstep(12.0, 18.0, S.w);      //cu35
+	if (k <= 0.0) return 0.0;      //cu35
+	N = normalize(N); N0 = normalize(N0);      //cu35
+	float3 up = AzrIsland_FillSH(float3(0.0, 0.0, 1.0)), E = AzrIsland_FillSH(N) + up * float3(0.10, 0.16, 0.16) * (1.0 - N.z);      // 天光＋海面往上的反光      //cu35
+	E = lerp(E, dot(E, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 1.00, 0.86), AZR_FILL_NEUTRAL);      //cu35
+	float shade = lerp(1.0, AZR_FILL_LIT, smoothstep(0.0, 0.35, dot(N0, normalize(S.xyz))));      // 背著太陽才補滿      //cu35
+	float relief = saturate(0.60 + 0.55 * dot(N, normalize(float3(N0.xy, N0.z + 0.8))));      // 岩縫、朝下的面留暗，保住明暗對比      //cu35
+	return B * E * (AZR_FILL_GAIN * k * shade * relief * relief);      //cu35
+#endif      //cu35
+}      //cu35

@@ -597,7 +597,11 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 			SetRenderSize(RX, RY);
 		}
 		PlaceFly(0.0);
-		if (Frames < 240 || Now - StageStart < 6.0) return;      // 起飛前讓曝光、雲的歷史穩定
+		// 著色器沒編完，雲整層不會畫：跟拍照一樣等編完（最多 15 分鐘），編完再等 240 格讓曝光、雲的歷史穩定
+		int32 NSh = 0, NPso = 0, NStr = 0; PendingWork(NSh, NPso, NStr);
+		if (NSh > 0 && Now - StageStart < 900.0) { if (Frames % 600 == 1) UE_LOG(LogAzrShots, Log, TEXT("起飛前等著色器：剩 %d"), NSh); Frames = 1 + Frames % 600; ReadyAt = 0; return; }
+		if (ReadyAt == 0) { ReadyAt = Now; Frames = 1; UE_LOG(LogAzrShots, Log, TEXT("著色器剩 %d，等了 %.0f 秒，準備起飛"), NSh, Now - StageStart); }
+		if (Frames < 240 || Now - ReadyAt < 6.0) return;
 		Frames = 0;
 		FlyLastReal = Now;
 		Stage = EStage::Fly;

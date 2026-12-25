@@ -13,7 +13,7 @@ TMP = os.environ.get("AZR_TMP", tempfile.gettempdir() + "/azr_island_preview")
 
 def build():
     s = open(USH, encoding="utf-8").read().split("// ---- 逆光剪影")[0].replace("#pragma once", ""); a = open(ACT, encoding="utf-8").read()
-    for p, q in ((r"\.xy\b", ".xy()"), (r"\.rgb\b", ".xyz()"), (r"\.rg\b", ".xy()"), (r"\.gb\b", ".gb()"), (r"\.g\b", ".y"), (r"\.b\b", ".z"), (r"\.r\b", ".x"), (r"\.a\b", ".w"), (r"\bout (float[234]?) ", r"\1& "), (r"\bTexture2D Map\b", "const Texture2D& Map")): s = re.sub(p, q, s)
+    for p, q in ((r"\.xy\b", ".xy()"), (r"\.rgb\b", ".xyz()"), (r"\.rg\b", ".xy()"), (r"\.gb\b", ".gb()"), (r"\.g\b", ".y"), (r"\.b\b", ".z"), (r"\.r\b", ".x"), (r"\.a\b", ".w"), (r"\bout (float[234]?) ", r"\1& "), (r"\bTexture2D (\w+)(?=[,)])", r"const Texture2D& \1")): s = re.sub(p, q, s)
     s = re.sub(r"(?<![\w.])(\d+\.\d+)(?![\w.])", r"\1f", s)
     forest = "".join(re.findall(r"\tfloat (?:Scar|Forest)Amount\(.*?\n\t}\n", a, re.S)); loop = re.search(r"\t\t\tconst double X = C0\.X.*?(?=\t\t\tRows\[Kind\]\[J\]\.Emplace)", a, re.S).group(0); emit = re.search(r"Rows\[Kind\]\[J\]\.Emplace\(.*?\n", a).group(0)
     os.makedirs(TMP, exist_ok=True)
@@ -52,5 +52,9 @@ def groves(d):
 
 if __name__ == "__main__":
     if os.environ.get("AZR_GROVE"): os.environ["AZR_GROVE_BIN"] = groves(os.environ["AZR_GROVE"])
-    exe = build(); raw = TMP + "/T_AzrRealMap.rgba"; np.asarray(Image.open(sys.argv[2]).convert("RGBA")).tofile(raw); a = sys.argv[4:]; a += ["1920", "1080", "0"][len(a) - 8:] if len(a) < 11 else []
+    exe = build(); nd_ = os.environ.get("AZR_ISLE_NEAR_DIR", "D:/Azure_Unreal/ue_import/island_near")
+    if os.path.exists(nd_ + "/T_AzrIsleNearGrass.png"):
+        for k in ("Grass", "Rock"): np.asarray(Image.open("%s/T_AzrIsleNear%s.png" % (nd_, k)).convert("RGBA")).tofile(TMP + "/near%s.rgba" % k)
+        os.environ["AZR_NEAR_RAW"] = TMP
+    raw = TMP + "/T_AzrRealMap.rgba"; np.asarray(Image.open(sys.argv[2]).convert("RGBA")).tofile(raw); a = sys.argv[4:]; a += ["1920", "1080", "0"][len(a) - 8:] if len(a) < 11 else []
     ppm = "%s/out_%d.ppm" % (TMP, os.getpid()); subprocess.check_call([exe, sys.argv[1], raw, ppm] + a); Image.open(ppm).save(sys.argv[3]); os.remove(ppm)

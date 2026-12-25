@@ -98,7 +98,8 @@
     "CloudTracingMaxKm": 190,
     "PostWhiteTemp": 6000,
     "CloudRealKitRound": 1,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [
@@ -155,7 +156,8 @@
     "CloudRealKitBeam": 0.9,
     "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 190,
-    "CloudRealKitFar": 1
+    "CloudRealKitFar": 1,
+    "SunDiskBrightness": 0.12
    },
    "vfov": 50,
    "date": [

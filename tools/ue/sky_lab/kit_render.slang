@@ -54,7 +54,7 @@ void render(uint3 id : SV_DispatchThreadID)
 		uint pi = id.x * 4 + uint(E[128]); float2 pq = float2(pi % uint(E[127]), pi / uint(E[127])) + 5.588238 * E[126]; float jn = frac(52.9829189 * frac(dot(pq, float2(0.06711056, 0.00583715))));
 		t = a0 + jn * ueDt;
 	}
-	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] > 0.01; it++)
+	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] >= 0.005; it++)
 	{
 		float z = cam.z * 0.01 + d.z * t, sea = z + t * t / 12720000.0; if (K.Round > 0.0) z = sea; bool in0 = false, hiL = false; float nx = 1e9;
 		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k] && !(k == 2 && hf && z < 7300.0 && t < 88000.0)) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }

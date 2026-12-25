@@ -9,6 +9,17 @@
 // =====================================================================================================
 #pragma once
 
+// 天空球取天空色的方向：真正的地平線（海面盡頭）以下夾住，那裡是行星地面，暮光時會是一條黑帶。
+// 飛得越高，地平線越低（30,000 呎約低 3.1 度）。原本一律夾在水平線上 0.34 度，高空就多出一整條同色的灰帶。
+// 1,200 m 以下和原本完全相同，3,500 m 以上照真正的地平線。AZR_SKY_DIP＝0 關掉【提案】
+static const float AZR_SKY_DIP = 1.0;
+float3 AzrHorizon_SkyDir(float3 d, float camZM)
+{
+	float h = max(camZM, 0.0);
+	d.z = max(d.z, 0.006 - AZR_SKY_DIP * smoothstep(1200.0, 3500.0, h) * sqrt(2.0 * h / (6360000.0 + h)));
+	return normalize(d);
+}
+
 static const float3 AZR_HZ_R = float3(62000.0, 95000.0, 140000.0), AZR_HZ_V0 = float3(0.0, 264.0, 400.0), AZR_HZ_NV = float3(256.0, 128.0, 96.0);      // 半徑、圖裡的起始列、列數：和 far_row.py 的 RING 同一套
 static const float AZR_HZ_2RE = 12720000.0;      // 地球直徑（m），和 AzrSkyKit.ush 的 KitRound 同一個數
 static const float AZR_HZ_BASE = 1000.0, AZR_HZ_LOW = 600.0, AZR_HZ_FOLLOW = 0.75;      // 雲底高、圖最下面一列在雲底下幾公尺、圓柱中心跟著鏡頭走幾成（飛過去時雲會慢慢移動，但永遠到不了）
