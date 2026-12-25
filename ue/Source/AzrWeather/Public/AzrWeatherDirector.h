@@ -185,6 +185,15 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
+	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
+	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
+	bool TrueSun() const;
+	void ApplyTrueSun(bool bFirst);
+	void EndTrueSun();
+	bool bTrueSunWas = false;
+	int32 OrigMsHQ = -1, OrigMsSamples = -1;
+	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolCloudMat;      // 固定在世界座標的立體雲（azr.CloudVol＝1）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitCloudMat;      // 會變化的天空（CloudRealKit＝1；ue/Scripts/build_sky_kit.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> KitDeckMat;      // 同上的精簡版（azr.KitLite）：層雲
