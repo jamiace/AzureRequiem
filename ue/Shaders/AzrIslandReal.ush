@@ -420,8 +420,8 @@ static const float AZR_BACK_ON = 1.0;
 static const float2 AZR_BACK_EL = float2(9.0, 6.0);           // 太陽仰角（度）：9 度開始、6 度到滿
 static const float2 AZR_BACK_NIGHT = float2(-12.0, -7.0);     // 太陽落到 −7 度開始退、−12 度交還給夜景
 static const float2 AZR_BACK_AZ = float2(0.17, 0.64);         // 視線和太陽方位的夾角（cos）：80 度開始、50 度到滿
-static const float AZR_BACK_DARK = 0.30;      // 底色剩幾成、斑駁收掉幾成
-static const float AZR_BACK_FLAT = 0.90;
+static const float AZR_BACK_DARK = 0.50;      // 底色剩幾成、斑駁收掉幾成。原本 0.30、0.90：17:58 實拍島幾乎全黑，認可的 08 看得到坡面和岩石
+static const float AZR_BACK_FLAT = 0.60;
 static const float AZR_BACK_RIM = 0.40;                       // 受光薄邊留多少
 static const float AZR_BACK_FADE = 0.55;      // 遠處最多融掉幾成、從幾公尺開始、多遠變濃
 static const float AZR_BACK_FADE0 = 4000.0;
@@ -468,7 +468,7 @@ float3 AzrIsland_BackBase(float3 B, float3 N, float3 Wcm, float3 Cam, float4 S, 
 	float3 flat = lerp(dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(0.86, 1.0, 1.22), float3(0.043, 0.050, 0.062), AZR_BACK_FLAT) * AZR_BACK_DARK;      // 岩壁、沙地的暖色收成藍灰，和旁邊的坡一樣暗
 	return lerp(B, flat, K * (1.0 - saturate(rim))) * (1.0 - AzrIsland_BackFade(Wcm, Cam, K));
 }
-float3 AzrIsland_BackN(float3 N, float3 N0, float K) { return K <= 0.0 ? N : normalize(lerp(N, normalize(N0), 0.9 * K)); }
+float3 AzrIsland_BackN(float3 N, float3 N0, float K) { return K <= 0.0 ? N : normalize(lerp(N, normalize(N0), 0.5 * K)); }
 // 加到自發光：視線那個方向的天色（天光擷取的球諧，方向很糊，沒有雲的花紋）
 float3 AzrIsland_BackSky(float3 Wcm, float3 Cam, float K)
 {

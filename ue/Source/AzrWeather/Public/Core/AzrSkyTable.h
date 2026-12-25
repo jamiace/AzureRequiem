@@ -140,7 +140,7 @@ inline const SkyEntry* WeatherSky(int type) {
   static const SkyEntry thunder = make(9004, "thunder", "雷雨：厚暗雲底、濃雨幕、雲塔", {
     K(ABaseM, 950), K(AThickM, 1500), K(Shade, 1.7), K(Lit, 0.5), K(ARag, 1.15), K(UpDet, 1.2), K(Wide, 1), K(Gray, 0.6), K(Rain, 1),
     K(UCov, 0.9), K(UBaseM, 1100), K(UThickM, 5000), K(UKm, 64), K(UDir, 90), K(UOffE, -20), K(UOffN, 10), K(UTuft, 1), K(ULow, 0.8), K(UNear, 1),      // 從雲層裡翻上來的雲堆（和雲海同一套花椰菜），10,000 ft 以上看得到
-    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.2), V(PostSaturation, 0.5), V(PostRainDuskEV, 1.9)});
+    V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.2), V(PostContrast, 1.2), V(PostSaturation, 0.5), V(PostRainDuskEV, 1.38)});
   // 多雲：花樣用陰天那一塊（r44_day 那一塊雲量開到滿，頭上還是一大片藍天，試過不行），光、遠雲和 r44_day 相同；日落以後的光色照 AzrDuskKeys.json
   static const SkyEntry cloudy{9001, "cloudy", "多雲：連片雲佔大半、縫裡是藍天", Morning | Day | Dusk | Night, 0, {
     K(ACov, 0.97), K(ABaseM, 1300), K(AThickM, 820), K(AKm, 90), K(ADir, 268.8), K(AOffE, 3), K(ARag, 0.2),
