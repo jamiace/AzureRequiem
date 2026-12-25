@@ -201,6 +201,15 @@ float AzrIsland_Graze(float3 N, float3 Wcm, float3 Cam, float Wall)      //cu59
 	return lerp(1.0, smoothstep(0.12, 0.60, abs(dot(N, normalize(Wcm - Cam)))), AZR_ISL_STRETCH * (1.0 - Wall) * smoothstep(0.96, 0.86, N.z));      //cu59
 #endif      //cu59
 }      //cu59
+// 岩體在哪裡（0.5 左右是邊）：和 tools/ue/island_rock.py 的 masses 同一條式子，要一起改      //cu63
+float AzrIsland_Mass(float2 m)      //cu63
+{      //cu63
+	float2 q = m + 120.0 * (float2(AzrIsland_Noise(m / 150.0 + 7.0), AzrIsland_Noise(m / 150.0 + 31.0)) - 0.5) + 46.0 * (float2(AzrIsland_Noise(m / 47.0 + 61.0), AzrIsland_Noise(m / 47.0 + 83.0)) - 0.5);      //cu63
+	float2 a = float2(0.80 * q.x - 0.60 * q.y, 0.60 * q.x + 0.80 * q.y), b = float2(0.45 * q.x + 0.89 * q.y, -0.89 * q.x + 0.45 * q.y);      //cu63
+	float big = AzrIsland_Noise(a / 900.0 + 43.0) - 0.55, rib = 0.62 - 2.0 * abs(0.75 * AzrIsland_Noise(a / 430.0 + 17.0) + 0.25 * AzrIsland_Noise(b / 170.0 + 71.0) - 0.5) + 0.35 * big;      //cu63
+	float blob = 0.62 * AzrIsland_Noise(b / 290.0 + 53.0) + 0.38 * AzrIsland_Noise(a / 105.0 + 11.0) - 0.09 + 0.15 * big, crop = 0.62 * AzrIsland_Noise(b / 62.0 + 97.0) + 0.38 * AzrIsland_Noise(a / 210.0 + 29.0) - 0.26;      //cu63
+	return max(max(rib, blob), crop);      //cu63
+}      //cu63
 AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK)      //cu41
 {
 	AzrIslandOut O; AzrIslandP P;
@@ -216,9 +225,9 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	// 陡面用的平面座標：跟著高度斜著走，從上往下貼的花紋在直面上才不會拉成直條；緩坡（steep＝0）和以前一樣【提案】
 	float2 ms = m + steep * h * float2(0.83, -0.71);
 	float knob = smoothstep(0.66, 0.80, AzrIsland_Noise(ms / 63.0 + 5.0) * 0.6 + mid * 0.4) * steep;
-	// 石頭連成一大片、草也連成一大片（約 100～200 m），不是每個小面各露一塊像豹紋【提案】      //cu62
-	float mass = AZR_ISL_SEP * steep * lerp(0.085, -0.075, smoothstep(0.42, 0.60, 0.65 * AzrIsland_Noise(ms / 190.0 + 83.0) + 0.35 * AzrIsland_Noise(ms / 67.0 + 19.0)));      //cu62
-	float rock = saturate(max(max(1.0 - smoothstep(0.56, 0.68, N.z + mass + (mid - 0.5) * 0.14 - 0.035 * AZR_ISL_EARTH), scar * smoothstep(0.25, 0.55, scar + (mid - 0.5) * 0.6)), 0.8 * knob));
+	// 石頭只在岩體上，其餘是乾淨的草坡，除非很陡【提案】      //cu63
+	float rm = smoothstep(0.42, 0.52, AzrIsland_Mass(m)), mass = AZR_ISL_SEP * steep * lerp(0.10, -0.10, rm); knob *= lerp(1.0, rm, AZR_ISL_SEP);      //cu63
+	float rock = saturate(max(max(1.0 - smoothstep(0.56, 0.68, N.z + mass + (mid - 0.5) * 0.14 - 0.035 * AZR_ISL_EARTH), scar * smoothstep(0.25, 0.55, scar + (mid - 0.5) * 0.6) * lerp(1.0, 0.35 + 0.65 * rm, AZR_ISL_SEP)), 0.8 * knob));
 	float2 dh = abs(N0.xy) / max(length(N0.xy), 1e-4); float wx = smoothstep(0.35, 0.65, dh.y * dh.y), wall = smoothstep(0.22, 0.45, 1.0 - N.z) * rock;
 	// 2 km 內的陡坡（草坡也算）：細紋改從側面貼、草叢改成立體的（AzrIsland_Tuft3）。樹林、岩石、溝的位置都不動      //cu41
 	float wt = SteepK * smoothstep(0.80, 0.64, N.z), s3 = SteepK * smoothstep(0.93, 0.85, N.z), fineS = 0.5, gritS = 0.5;      //cu41
