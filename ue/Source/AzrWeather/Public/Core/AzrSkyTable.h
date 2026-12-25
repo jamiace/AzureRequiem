@@ -63,14 +63,15 @@ inline const SkyEntry* WeatherSky(int type) {
     return SkyEntry{id, key, label, Morning | Day | Dusk | Night, 0, own};
   };
   static const SkyEntry overcast = make(9002, "overcast", "陰天：整片灰雲", {
-    K(ABaseM, 1250), K(AThickM, 850), K(Shade, 2.6), K(ARag, 0.9), K(UpDet, 0.4), K(Wide, 1), K(Gray, 1),
+    K(ABaseM, 1250), K(AThickM, 850), K(Shade, 2.6), K(ARag, 0.9), K(UpDet, 0.4), K(Wide, 1), K(Gray, 1), K(Rain, 0.25),      // 很淡的遠方雨霧：傍晚貼海那條才不會被夕陽染紅
+   
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.4), V(PostContrast, 1.15), V(PostSaturation, 0.8)});
   static const SkyEntry rain = make(9003, "rain", "雨：低灰雲、遠方雨幕", {
     K(ABaseM, 900), K(AThickM, 1000), K(Shade, 2), K(ARag, 1.1), K(UpDet, 0.8), K(Wide, 1), K(Gray, 1), K(Rain, 0.7),
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.65), V(PostContrast, 1.2), V(PostSaturation, 0.6)});
   static const SkyEntry thunder = make(9004, "thunder", "雷雨：厚暗雲底、濃雨幕、雲塔", {
     K(ABaseM, 950), K(AThickM, 1500), K(Shade, 1.7), K(Lit, 0.5), K(ARag, 1.15), K(UpDet, 1.2), K(Wide, 1), K(Gray, 0.6), K(Rain, 1),
-    K(UCov, 0.45), K(UBaseM, 1400), K(UThickM, 5000), K(UKm, 80), K(UDir, 290),      // 積雨雲塔：從雲層裡穿出去，10,000 ft 以上看得到
+    K(UCov, 0.9), K(UBaseM, 1100), K(UThickM, 5000), K(UKm, 64), K(UDir, 90), K(UOffE, -20), K(UOffN, 10), K(UTuft, 1), K(ULow, 0.8), K(UNear, 1),      // 從雲層裡翻上來的雲堆（和雲海同一套花椰菜），10,000 ft 以上看得到
     V(SkyRayleighScale, 0.012), V(PostExposureBias, -0.72), V(PostContrast, 1.25), V(PostSaturation, 0.5)});
   switch (static_cast<EWeather>(type)) {
     case EWeather::Overcast: return &overcast;
