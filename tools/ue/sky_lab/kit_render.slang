@@ -64,7 +64,7 @@ void render(uint3 id : SV_DispatchThreadID)
 		float fd = fo.D / max(1.0 - fo.T, 1e-5), fz = cam.z * 0.01 + d.z * fd + fd * fd / 12720000.0;
 		Out[id.x * 2] = float4(fo.Le * EXTK, fo.T); Out[id.x * 2 + 1] = float4(fo.Ls * SunAt(fz), fo.T < 0.9999 ? fd : 0.0); return;
 	}
-	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] >= 0.005; it++)
+	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] >= E[129]; it++)
 	{
 		float z = cam.z * 0.01 + d.z * t, sea = z + t * t / 12720000.0; if (K.Round > 0.0) z = sea; bool in0 = false, hiL = false; float nx = 1e9;
 		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k] && !(k == 2 && hf && z < 7300.0 && t < 88000.0)) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }

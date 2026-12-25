@@ -840,8 +840,8 @@ def far_pano_over(g, cv, sky):
     g.connect(pos, "", ap, ["WorldPosition", "World Position"])
     g.connect(pos, "", li, ["WorldPosition", "World Position"])
     setp(li, "light_index", 0)
-    ins = [("Sky", sky), ("F0", find[0]), ("F1", find[1]), ("FarOn", on), ("FarFade", fade), ("Ap", ap), ("Ill", li), ("SunScale", par(unreal.MaterialExpressionVectorParameter, "FarSunScale", default_value=unreal.LinearColor(1.0, 1.0, 1.0, 1.0)))]
-    return g.custom("遠景圖：疊在天空上", "if (FarOn < 0.5) return Sky;\nreturn AzrFar_Over(A0, B0, C0, A1, B1, C1, A0Sampler, F0.xy, F1.xy, FarFade, Sky, Ill.rgb * SunScale.rgb, Ap);", ins + list(tx.items()), F3, include=FAR_USH)
+    ins = [("Sky", sky), ("F0", find[0]), ("F1", find[1]), ("FarOn", on), ("FarFade", fade), ("FarThin", par(unreal.MaterialExpressionScalarParameter, "FarThin", default_value=0.0)), ("Ap", ap), ("Ill", li), ("SunScale", par(unreal.MaterialExpressionVectorParameter, "FarSunScale", default_value=unreal.LinearColor(1.0, 1.0, 1.0, 1.0)))]
+    return g.custom("遠景圖：疊在天空上", "if (FarOn < 0.5) return Sky;\nreturn AzrFar_Over(A0, B0, C0, A1, B1, C1, A0Sampler, F0.xy, F1.xy, FarFade, Sky, Ill.rgb * SunScale.rgb, Ap, FarThin);", ins + list(tx.items()), F3, include=FAR_USH)
 
 
 def build_night_sky_material(mpc):

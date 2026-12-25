@@ -923,6 +923,12 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		};
 		const float ViewScale = F(A[P::CloudViewSamples] * SampleK * RealRainK(A) * (bCloudDuskSteps ? 0.488 : bKitFastDay ? FMath::Clamp(double(CVarKitDayViewK.GetValueOnGameThread()), 0.1, 2.0) : 1.0) * (GKitNearK = KitNearK()) * KitFarK);
 		if (bReal && A[P::CloudRealKit] > 0.5 && CloudComp->ViewSampleCountScale != ViewScale) CloudComp->SetViewSampleCountScale(ViewScale);
+		{
+			// 【提案】薄雲透光（KitThin）開著時，透光低到 0.0002 才當成全擋。引擎預設 0.005：太陽圓盤比天空亮太多，被雲切到的地方會是一刀切的鋸齒。KitThin 0 時不動（認可的天空不變）
+			constexpr float kThinStopT = 0.0002f;      // 和 AzrFarPano.ush 的 AZR_FAR_STOP 一樣
+			const float StopT = bReal && A[P::CloudRealKit] > 0.5 && A[P::CloudRealKitThin] > 0.0 ? kThinStopT : GetDefault<UVolumetricCloudComponent>()->StopTracingTransmittanceThreshold;
+			if (CloudComp->StopTracingTransmittanceThreshold != StopT) CloudComp->SetStopTracingTransmittanceThreshold(StopT);
+		}
 		if (bTraceModeChanged || Changed({P::CloudLowFt, P::CloudBaseFt, P::CloudTopFt, P::CloudTowerFt, P::CloudAltoAmount, P::CloudAltoBaseFt, P::CloudAltoThickFt,
 		             P::CloudCirrusAmount, P::CloudCirrusBaseFt, P::CloudCirrusThickFt, P::CloudTracingMaxKm, P::CloudTracingHighKm, P::CloudRealFloorM,
 		             P::CloudLook, P::CloudRealKit, P::CloudRealKitRound, P::CloudRealKitFar, P::CloudRealKitHaze, P::CloudRealKitCity, P::CloudRealKitUnder, P::CloudRealKitFog, P::CloudRealKitFogTopM,
@@ -1293,6 +1299,7 @@ void AAzrWeatherDirector::UpdateFarPano()
 		NightDomeMid->SetVectorParameterValue(S ? TEXT("FarCam1") : TEXT("FarCam0"), FLinearColor(F(FarCam[R].X), F(FarCam[R].Y), F(FarCam[R].Z), 0.f));
 	}
 	NightDomeMid->SetScalarParameterValue(TEXT("FarFade"), F(FMath::SmoothStep(0.0, 1.0, FarFade)));
+	NightDomeMid->SetScalarParameterValue(TEXT("FarThin"), F(A[P::CloudRealKitThin]));
 	NightDomeMid->SetScalarParameterValue(TEXT("FarOn"), bFarReady ? 1.f : 0.f);
 	NightDomeMid->SetVectorParameterValue(TEXT("FarSunScale"), SunLight ? SunLight->CloudScatteredLuminanceScale : FLinearColor::White);
 }

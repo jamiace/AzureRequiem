@@ -215,7 +215,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
     sun = np.concatenate([s.sun_trans(z) * s.E * np.array(c["DirectionalLight"]["CloudScatteredLuminanceScale"]) for z in range(16)]).astype("f4")
     px = np.stack([np.radians(az), np.radians(el)], -1).reshape(-1, 2).astype("f4"); n = 4; order = np.arange(len(px)); far = np.full(len(px), 1e9, "f4") if shot.get("far_m") is None else np.asarray(shot["far_m"], "f4").ravel()      # far_m：地形擋住的距離（m），一個像素一個
     def march(E, px, far, side=0, fr=(0, 0)):
-        o_ = np.arange(len(px)); R = _pool().map(_work, [(d, np.r_[E[:128], np.float32([i, 0, *(fr if side < 3 else (0, 0)), side, *(fr if side == 3 else (0, 0))]), E[135:]].astype("f4"), sun, px[o_ % n == i], far[o_ % n == i]) for i in range(n)], chunksize=1); O = np.zeros((len(px), 2, 4), "f4")
+        o_ = np.arange(len(px)); R = _pool().map(_work, [(d, np.r_[E[:128], np.float32([i, shot.get("stop_t", .0002 if p.get("CloudRealKitThin", 0) > 0 else .005), *(fr if side < 3 else (0, 0)), side, *(fr if side == 3 else (0, 0))]), E[135:]].astype("f4"), sun, px[o_ % n == i], far[o_ % n == i]) for i in range(n)], chunksize=1); O = np.zeros((len(px), 2, 4), "f4")
         for i in range(n): O[o_ % n == i] = R[i]
         return O
     pn = shot.get("pano")      # 遠景圖小樣：見 _pano，{} 就是預設）
@@ -229,7 +229,7 @@ def render(shot, w=640, sky=None, q=1., ev=None, parts=False):
         L = L + np.array([.012, .021, .034]) * (N / expo) * (1 - T)      # CloudNightAmbient
     ang = np.hypot(ra * np.cos(np.radians(sel)), el - sel); B = B + (s.sun_trans(hk) * s.E)[None] * .35 / (1 + (ang / .5) ** 2)[..., None] ** 1.5      # 太陽旁的泛光（粗估）
     R_ = p.get("SunDiskAngle", 1.6071) / 2; edge = np.clip(2 * (1 - (ang / R_) ** 2), 0, 1)      # 太陽盤：亮度＝照度 ÷ 圓盤的立體角（和引擎相同），所以雲要透不到千分之一才蓋得住；邊緣往外收
-    B = B + (s.sun_trans(hk) * s.E)[None] * (p.get("SunDiskBrightness", 1.) * edge * (T[..., 0] >= .005) / (np.pi * np.radians(R_) ** 2))[..., None]      # 透光低於千分之五當成全擋：r32 逆光實拍，厚雲後面看不到圓盤
+    B = B + (s.sun_trans(hk) * s.E)[None] * (p.get("SunDiskBrightness", 1.) * edge * (T[..., 0] >= shot.get("stop_t", .0002 if p.get("CloudRealKitThin", 0) > 0 else .005)) / (np.pi * np.radians(R_) ** 2))[..., None]      # 透光低於千分之五（KitThin 開著時萬分之二，導演程式 kThinStopT）當成全擋：r32 逆光實拍，厚雲後面看不到圓盤
     near_d = dist if (dist > 1).all() or not (dist > 1).any() else dist[tuple(nd.distance_transform_edt(dist <= 1, return_distances=False, return_indices=True))]      # 沒有雲的點借最近的雲的距離，不然縮放時雲邊會少算空氣、冒出藍邊
     al, at = s.aerial(ra[::k, ::k], el[::k, ::k], np.maximum(near_d[::k, ::k] / 1000, .05), hk, 12); up4 = lambda v: np.stack([nd.zoom(v[..., j], k, order=1)[:h, :w] for j in range(3)], -1); al, at = up4(al), up4(at)
     if night and "n" in night:      # 夜空蓋掉物理天空；雲只有自己的光（NightAmb、月光、城市），不乘白天對出來的倍率
