@@ -23,9 +23,12 @@ void BakeRealSkyDusk(Params& p, double sunElDeg, double camFt = 0.0);
  *   所以太陽 10 度到 0 度把雲受的日光收掉。日落用的自動加亮（最多約 3.5 級）是給晴天的，灰天會變成越晚越亮，太陽 0 度附近收回 1.6 級，讓亮度一路往下。拍圖也套，畫面才和遊戲一樣。太陽 10 度以上、沒蓋滿的天空完全不改【提案】
  */
 void GreyDusk(Params& p, double sunElDeg);
-/** 夜晚看得見海和島：打開夜海、放低對比（暗部不被壓成黑）、月光照地面，六種天氣同一套；太陽 -5 度漸入、-11 度到滿（灰雲蓋滿時 -2～-8 度），之前逐位元不變。
+/** 夜晚看得見海和島：打開夜海、放低對比（暗部不被壓成黑）、月光照地面，六種天氣同一套；太陽 -5 度漸入、-11 度到滿（灰雲蓋滿時 -2～-8 度），-2 度以上逐位元不變。
     夜空、雲的環境光和曝光無關（NightDisplayToLum 會抵銷），PostExposureBias 只提亮月光照到的地方。weight：天空自己帶光色時 0【提案】 */
 void NightLook(Params& p, double sunElDeg, double weight = 1.0);
+/** 爬升穿出連片雲時的雲頂：白天鏡頭在雲底到雲頂上方約 1,900 m 之間收雲上的日光（不然一片死白），夜裡在雲上收月光（NightLook 調亮後雲頂會白得像白天）。
+    雲底以下的白天、灰雲蓋滿的天空都不變；隨高度連續。放在 DuskKeys 之後【提案】 */
+void CloudTopLight(Params& p, double sunElDeg, double camFt, double weight = 1.0);
 
 class DuskKeys {
 public:
