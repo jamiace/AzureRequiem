@@ -36,7 +36,7 @@ int main(int c, char **v)
 				if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }      // 取樣點固定在每條視線自己的格子上，不跟著雲面走，才不會有等高線般的細紋
 				
 				float2 fp = AzrVol_FineP(m, s, pix, AZRV_PASS); s = fp.x; float ex = AzrVol_Ext(s, AzrVol_Soft(pix), m.z, AzrVol_Den(m, pix, AZRV_PASS), fp.y); float dt = s > -40 ? max(T > .5f ? 3.f : 6.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
-				if (t - litT > max(8.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
+				if (t - litT > max(T > .3f ? 1.f : 8.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
 				{
 					litT = t;
 					float od = 0; const float len = min(2887.5f / max(K.sun.z, .02f), 60000.f); for (int j = 0; j < 48 && od < 30; j++) { float a = j / 48.f, b = (j + 1) / 48.f, st = len * (b * b - a * a), h = len * a * a + st * .5f; float3 q = m + K.sun * h; q.z += h * h / R2; if (q.z > zt) break; od += AzrVol_LightExt(q, K.sun, st, max(pix, min(h * .03f, AZRV_VOX)), AZRV_PASS) * st; }      // 和引擎一樣：48 點、間距照平方
