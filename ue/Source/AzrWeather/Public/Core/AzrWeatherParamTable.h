@@ -256,6 +256,7 @@
   X(CloudRealKitGray, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天雲的暗面偏灰", "0～1", "【提案】0＝偏藍（原樣）、1＝中性灰；高空看雲海用") \
   X(CloudRealKitLid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "兩層雲中間：下層雲頂被上層擋光轉灰", "0～1", "【提案】0＝原樣；照片 95 用 1") \
   X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
+  X(CloudRealKitFar, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "遠處的雲一路壓到海平線：越遠越密、越平順、越淡", "0～1", "【提案】0＝原樣；要和 KitRound 1、CloudTracingMaxKm 190 一起用") \
   X(CloudRealKitUTuft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "雲海、小積雲改看第二張分布圖：大小懸殊的雲堆", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitWide, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "連片雲鋪成一整片（邊緣慢慢變薄、撕開）", "0～1", "【提案】0＝原樣") \
   X(CloudRealKitMapB, CloudReal, Float, FW|FP, 0, 1, 0, 1, "連片雲用第二張分布圖", "0／1", "【提案】0＝原樣") \
