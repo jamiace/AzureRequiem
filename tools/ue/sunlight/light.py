@@ -107,7 +107,7 @@ def six(airs, saz, h, cover, P):
 
 
 def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sky=1.):
-    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"], P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, 2.75 if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0)
+    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"], P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, 2.75 if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = mooncol(np.degrees(np.arcsin(mdir[2]))); J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[63] = P.get("blur", 0)
     n = tempfile.mktemp(dir=TMP); np.concatenate([J, T.astype("f4").ravel()]).astype("f4").tofile(n + ".j"); run(vol, "%s.j %s.o %s %d\n" % (n, n, mode, spp)); a = np.fromfile(n + ".o", "f4").reshape(h, w, 8); os.remove(n + ".j"); os.remove(n + ".o"); return a
 
 
@@ -122,12 +122,18 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
     return o
 
 
-def moonlux(mel, P): return P["moon"] * float(ss((mel - 3) / 7))      # 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
+MOONEL, MOONCOL = [1.5, 2, 2.5, 3, 4, 5, 6, 8, 10], np.array([[1.25, 3.2, 16.1], [1.09, 2.57, 10.8], [0.977, 2.14, 7.89], [0.889, 1.85, 6.1], [0.764, 1.46, 4.13], [0.681, 1.24, 3.13], [0.622, 1.08, 2.55], [0.546, 0.903, 1.92], [0.5, 0.8, 1.6]])
+
+
+def moonlux(mel, P): return P["moon"] * float(ss((mel - 1) / 4.5))      # 月亮 1～5.5 度漸亮【提案】
+
+
+def mooncol(mel): return [float(np.exp(np.interp(mel, MOONEL, np.log(MOONCOL[:, c])))) for c in range(3)]      # 貼地平線的月光被大氣染成橘褐色，照在暮色的藍灰雲上會髒：10 度以下把濾掉的藍綠補回來，到雲上（2 km 高）接近中性白、不褐也不藍得發亮【提案】
 
 
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
     P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es)]; Em = moonlux(mel, P)
-    if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON))
+    if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, mooncol(mel)))
     else: Em = 0.
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)
     k6 = six(airs, 294.9 if os.path.isdir(vol) else saz, 1.8, cover, P); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky)
