@@ -518,6 +518,7 @@ float AzrV2_Grain(float2 P, float2 Al, float FR, float FW, float T)      //cu54
 float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ);      //sea22
 float AzrV2_ReflWidth(float Rough, float DistM);      //sea22
 static float AzrV2_gBack = 0.0;      // 島逆光的程度（AzrV2_IslandReflect 寫，AzrV2_ReflTint 讀）      //sea22
+static const float2 AZR_V2_BACK_DARK = float2(0.50, 1.00);      // 等於 AzrIslandReal.ush 的 AZR_BACK_DARK，兩邊要一起改
 // 島逆光的程度 0～1：太陽仰角與方位的算法和 AzrIslandReal.ush 的 AZR_BACK_* 相同；D＝倒影的方向（水平方位和視線相同）      //sea22
 float AzrV2_Back(float3 D, float3 L)      //sea22
 {      //sea22
@@ -684,6 +685,9 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float n24 = AZR_SEA22_NIGHT * (1.0 - smoothstep(-9.0, -4.0, SunDir.w)), d24 = AZR_SEA22_DAY * smoothstep(6.0, 12.0, SunDir.w), ov24 = 0.0;      //sea24
 	d24 *= 1.0 - AZR_SEA_BK * max(AZR_SEA22_SKY, AZR_SEA22_GLOW) * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * (1.0 - hiCam);      // 逆光時兩段都把海換成地平線的天色，加起來比天還亮，整片發白      //bk
 	n24 = max(n24, AZR_SEA22_SHORE * (1.0 - hi24) * (1.0 - smoothstep(0.0, 9.0, SunDir.w)));      // 日落日出的水色也是超出螢幕範圍的藍，島腳映不到天的地方會露出一條純藍      //sea24
+	// 灰天的傍晚（OceanSea22Day 只有陰、雨、雷雨、霧是 1）：上面把低太陽的水色染成藍紫，灰天底下就露出一片紫藍。水色改灰，太陽 12 度以上原本就有的那份接手；入夜交給 n24。只動水色，倒影不動      //gd26
+	float gd26 = AZR_SEA22_DAY * (1.0 - smoothstep(6.0, 12.0, SunDir.w)) * smoothstep(-9.0, -4.0, SunDir.w);      //gd26
+	if (gd26 > 0.0) O.Scat = lerp(O.Scat, O.Abs * float3(0.028, 0.050, 0.050) * lift, gd26);      //gd26
 	if (n24 > 0.0) O.Scat = lerp(O.Scat, O.Abs * float3(0.012, 0.022, 0.034) * lift, n24);      //sea24
 	if (d24 > 0.0)      //sea24
 	{      //sea24
@@ -1022,7 +1026,7 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, f
 	float rock = smoothstep(0.35, 0.75, 1.0 - n.z * n.z);
 	float3 alb = lerp(float3(0.050, 0.075, 0.026), float3(0.17, 0.125, 0.105), rock);
 	float3 c = alb * (SunN * (1.0 / 3.14159265) * saturate(dot(n, L)) + SkyL * (0.6 + 0.4 * n.z));
-	c = c * lerp(1.0, 0.50, AzrV2_gBack);      // 島變剪影，倒影跟著暗（0.50＝AzrIslandReal.ush 的 AZR_BACK_DARK，兩邊要一起改）      //sea22
+	c = c * lerp(1.0, lerp(AZR_V2_BACK_DARK.x, AZR_V2_BACK_DARK.y, smoothstep(-2.5, 0.5, 57.29578 * asin(clamp(L.z, -1.0, 1.0)))), AzrV2_gBack);      // 餘暉時島是剪影，倒影跟著暗      //sea22
 	return float4(c, max(tc, 1.0));
 }
 

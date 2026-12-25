@@ -306,7 +306,9 @@ int main() {
       AZR_SEA22_DAY = 1; const float3 n2 = rb(-20), s2 = rb(-2); AZR_SEA22_DAY = 0;
       std::printf("  夜晚水色 紅／藍 %.3f → %.3f、綠／藍 %.3f → %.3f\n", n0.x / n0.z, n1.x / n1.z, n0.y / n0.z, n1.y / n1.z);
       check(n1.x / n1.z > 0.25 && n1.y / n1.z > 0.5 && n1.z < n0.z, "夜晚的海：水色是很暗的藍黑，不是純藍");
-      check(s1.x == s0.x && s1.z == s0.z && d1.x == d0.x && d1.z == d0.z && n2.z == n0.z && s2.z == s0.z, "夜晚的海只在夜裡、陰霧白天的海只在白天");
+      check(s1.x == s0.x && s1.z == s0.z && d1.x == d0.x && d1.z == d0.z && n2.z == n0.z, "夜晚的海只在夜裡、陰霧的海不在夜裡");
+      std::printf("  灰天傍晚水色 紅／藍 %.3f → %.3f、綠／藍 %.3f → %.3f\n", s0.x / s0.z, s2.x / s2.z, s0.y / s0.z, s2.y / s2.z);
+      check(s2.y / s2.z > 0.85 && s2.x / s2.z > 0.4 && s2.x < s2.y, "灰天的傍晚：水色偏灰綠，不是藍紫");
     }
     {      // 夜晚的海映到城市光：城市那一側變亮、背面幾乎不變；夜晚的海沒開、白天都完全不變
       auto cy = [&](float v) { AZR_SEA22_CITY = float3(v, 59.26f, 34.57f); AZR_SEA22_CITYLUM = v > 0 ? 20.f : 0.f; };

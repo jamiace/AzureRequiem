@@ -95,7 +95,7 @@ def terrain(g):
     bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A, SunD.z);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
     g.prop(inner(g, back_base(g, bv, vn, wp, cam, bk), F3), MP.MP_BASE_COLOR)
     nv = g.custom("法線＋水氣", "return AzrIsland_VapourN(N, W, Cam, A);", [("N", nrm), ("W", wp), ("Cam", cam), ("A", va)], F3, include=USH)
-    g.prop(g.custom("逆光：法線", "return AzrIsland_BackN(N, N0, K);", [("N", nv), ("N0", vn), ("K", bk)], F3, include=USH), MP.MP_NORMAL)
+    g.prop(g.custom("逆光：法線", "return AzrIsland_BackN(N, N0, K, SunD);", [("N", nv), ("N0", vn), ("K", bk), ("SunD", g.param("SunDirection"))], F3, include=USH), MP.MP_NORMAL)
     g.prop(out("粗糙度", "Rough", F1), MP.MP_ROUGHNESS)
     g.prop(inner(g, g.custom("逆光：高光", "return S * (1.0 - 0.9 * K);", [("S", out("高光", "Spec", F1)), ("K", bk)], F1, include=USH), F1), MP.MP_SPECULAR)
     g.prop(inner(g, day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, nv, vn), F3), MP.MP_EMISSIVE_COLOR)
