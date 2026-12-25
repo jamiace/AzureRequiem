@@ -148,3 +148,11 @@
 `python make_cirrus_map.py <輸出> --seed 77 --ref <參考18.jpg> <參考02.jpg>`（1～2 分鐘，`--cover` 越大雲越少、`--seed` 換一片天空）
 `python make_anvil.py <輸出> --seed 7 --save`（約 1 分鐘；**沒加 --save 不會存密度**）、`python cirrus_fly.py <cirrus_B.npy> <輸出.jpg>`
 需要 numpy、scipy、numba、Pillow。
+
+## 高空雲一路接到海平線（KitFar，2026-12-25，未在 Unreal 編譯、實拍）
+導演：真實世界看得到很遠的雲，因為角度積壓在地平線附近，形成連綿的包圍感。原本高空雲 45～130 km 就淡出，海平線上空著。
+- 開關沿用層積雲組的 `CloudRealKitFar 1`＋`CloudRealKitRound 1`＋`CloudTracingMaxKm 190`，預設關；關著時 05、08、09、日落 08、白天卷雲主角逐像素相同。拍照清單 `far_high_shots.json`。
+- 高空雲沉到海平線要四百多公里（30,000 ft 看要七百），追蹤只有 190 km。`AzrKit_HiFar` 把真正的 90 km～海平線壓進 90～155 km：仰角和圖上的位置照真正的距離算，只是擺近。
+- 貼平看時圖要跟著糊（一個像素蓋住好幾公里），不然疊成一排平行細線；薄層至少留 30 m，不然是一排雜點。
+- 走步數（kit_cost，不是毫秒）：400 ft 日落 43.0→44.6、白天 27.8→28.4；30,000 ft 白天卷雲主角 2.6→6.7。這是同樣追 190 km 的比較，追蹤加長本身的花費沒算。
+- 改完著色器除了 shader_defuse_check 也要讓 kit_render 編譯過：這次行中間的 `//` 註解蓋掉後面的宣告，檢查工具沒抓到。
