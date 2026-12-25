@@ -855,10 +855,12 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	{
 		// 第六輪：鏡頭在一般雲頂以上時加長追蹤距離（CloudTracingHighKm，azrw::CloudTraceHigh；雲頂以下和第五輪相同）。讀上一格的鏡頭位置
 		const APlayerCameraManager* TraceCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
-		const bool bHigh = azrw::CloudTraceHigh(A, TraceCam ? TraceCam->GetCameraLocation().Z * 0.01 : 0.0, bCloudTraceHigh);
+		// 固定立體雲：從低到高是同一片，取樣也用同一組（舊雲 10,000 呎的那組），不隨鏡頭高度換，爬升時顆粒和濃淡才不會在某個高度跳一下【提案，未在 Unreal 飛過】
+		const bool bFixedVol = VolCloudMat && CVarCloudVol.GetValueOnGameThread() > 0;
+		const bool bHigh = bFixedVol || azrw::CloudTraceHigh(A, TraceCam ? TraceCam->GetCameraLocation().Z * 0.01 : 0.0, bCloudTraceHigh);
 		// 雲底以下：合成模式 0 會把山後面的雲塗到山稜上，留下一格格黑階梯（2026-12-24 四種設定對照）→ 改用 1；進雲以後回到 0。上下各留幾百呎，不會來回跳【提案】
-		const double LowCamFt = TraceCam ? TraceCam->GetCameraLocation().Z / 30.48 : 0.0;
-		const bool bLow = RealLook(A) && TraceCam && LowCamFt < A[P::CloudBaseFt] + (bCloudLowMode ? 200.0 : -300.0);
+		const double LowCamFt = bFixedVol ? 10000.0 : TraceCam ? TraceCam->GetCameraLocation().Z / 30.48 : 0.0;
+		const bool bLow = !bFixedVol && RealLook(A) && TraceCam && LowCamFt < A[P::CloudBaseFt] + (bCloudLowMode ? 200.0 : -300.0);
 		// 日落用原本那套雲和原本的步長；白天的立體雲才用細步（跳的步數跟著改，跳的距離一樣）【提案】
 		// 白天在雲底以下也用同一套：看畫面的步數減半、空白處改細步（跳的距離一樣）。中午風暴 47 → 31 毫秒，靜態放大對照看不出差別（2026-12-24）【提案】
 		const bool bDuskSteps = bLow || DuskGrow(A, SunState.elevationDeg) > 0.0005;
@@ -968,7 +970,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		             P::CloudRealKitCAmt, P::CloudRealKitACov, P::CloudRealKitABaseM, P::CloudRealKitAThickM, P::CloudRealKitBCov, P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitUCov, P::CloudRealKitUBaseM, P::CloudRealKitUThickM, P::CloudRealKitFront}))
 		{
 			azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
-			if (VolCloudMat && CVarCloudVol.GetValueOnGameThread() > 0) { L.bottomKm = 0.02; L.heightKm = 2.75; }      // 立體雲高 700～2,748 m；遠處跟著地球彎，最低到海面
+			if (bFixedVol) { L.bottomKm = 0.02; L.heightKm = 2.75; }      // 立體雲高 700～2,748 m；遠處跟著地球彎，最低到海面
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
 			CloudComp->SetLayerHeight(F(L.heightKm));
 		}

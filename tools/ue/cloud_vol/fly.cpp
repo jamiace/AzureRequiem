@@ -22,7 +22,7 @@ int main(int c, char **v)
 	while (fscanf(pf, "%f %f %f %f %f %f %f %f", a, a + 1, a + 2, a + 3, a + 4, a + 5, a + 6, a + 7) == 8)
 	{
 		const float rad = M_PI / 180, f = H / 2.f / tanf(a[5] * rad / 2), pw = 1 / f; float3 cam = F3(a[0], a[1], a[2]); Sky K; K.sun = F3(cosf(a[7] * rad) * sinf(a[6] * rad), cosf(a[7] * rad) * cosf(a[6] * rad), sinf(a[7] * rad)); float am = 1 / max(K.sun.z + .02f, .03f);
-		K.sunC = F3(4.1f, 3.93f, 3.7f) * exp3(-F3(.035f, .085f, .19f) * min(am, 25)); K.up = F3(.20f, .29f, .46f); K.sea = F3(.075f, .115f, .17f) + K.sunC * 0.010f;
+		K.sunC = F3(2.55f, 2.44f, 2.3f) * exp3(-F3(.035f, .085f, .19f) * min(am, 25)); K.up = F3(.20f, .29f, .46f); K.sea = F3(.075f, .115f, .17f) + K.sunC * 0.010f;
 		par(H, [&](int y) { for (int x = 0; x < W; x++) {
 			float cx = (x + .5f - W / 2.f) / f, cy = (H / 2.f - y - .5f) / f, P = a[4] * rad, A = a[3] * rad, fw = cosf(P) - cy * sinf(P), up = sinf(P) + cy * cosf(P); float3 d = normalize(F3(fw * sinf(A) + cx * cosf(A), fw * cosf(A) - cx * sinf(A), up));
 			// 地球彎：z ＋ 距離²／2R；碰到海或離開雲層就停
@@ -31,15 +31,15 @@ int main(int c, char **v)
 			for (int it = 0; it < 3000 && t < tmax && T > .012f; it++)
 			{
 				float3 m = cam + d * t; m.z += t * t / R2; if (m.z > zt && d.z >= 0) break; if (m.z < AZRV_Z0 && d.z + 2 * t / R2 <= 0 && t > 1) { break; }
-				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(14.f, t * .0011f); if (it == 0) { t += jit * fine; continue; }
+				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(clamp(t * .05f, 3.f, 14.f), t * .0011f); if (it == 0) { t += jit * fine; continue; }
 				if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }      // 取樣點固定在每條視線自己的格子上，不跟著雲面走，才不會有等高線般的細紋
 				
-				s = AzrVol_Fine(m, s, pix, AZRV_PASS); float ex = AzrVol_Ext(s, pix); float dt = s > -40 ? max(T > .5f ? 6.f : 12.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
+				s = AzrVol_Fine(m, s, pix, AZRV_PASS); float ex = AzrVol_Ext(s, pix, m.z); float dt = s > -40 ? max(T > .5f ? 6.f : 12.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
 				if (t - litT > max(16.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
 				{
 					litT = t;
-					float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); if (j < 2) s2 = AzrVol_Fine(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(s2, pp) * st; }
-					float2 vis = AZRV_V(AzrVol_Uvw(m), 0.f); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
+					float od = 0, h = 0; for (int j = 0; j < 9; j++) { float st = 24 * powf(1.55f, j); float3 q = m + K.sun * (h + st * .5f); h += st; if (q.z > zt) break; float pp = max(pix, st * .35f), s2 = AzrVol_Dist(q, pp, AZRV_PASS); if (j < 2) s2 = AzrVol_Fine(q, s2, pp, AZRV_PASS); od += AzrVol_Ext(s2, pp, q.z) * st; }
+					float2 vis = AzrVol_Vis(m, AZRV_PASS); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
 				}
 				float tr = expf(-ex * dt); L += S * (T * (1 - tr)); wd += T * (1 - tr) * t; wm += T * (1 - tr); T *= tr; t += dt;
 			}
