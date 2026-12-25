@@ -241,6 +241,7 @@ FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeD
 TAutoConsoleVariable<int32> CVarRealHighMode(TEXT("azr.RealHighMode"), 1, TEXT("寫實雲高空解析度模式"));
 static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 0.5f, TEXT("（azr.KitFast 1 才生效）元件天空、白天、鏡頭在雲頂以上：看畫面的步數倍率（1＝不變）"));
 static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 2.0f, TEXT("同上：沒有雲的地方一次跳幾步（4＝不變）。步數減半時要一起改 2，不然會跳過高空薄雲，出現一條條橫線"));
+static TAutoConsoleVariable<int32> CVarKitLite(TEXT("azr.KitLite"), 0, TEXT("元件天空的雲用精簡版材質：1＝用得到的時候換上（用不到的功能從著色器裡拿掉，畫面照理一樣）、0＝一律完整版【提案，未在 Unreal 量】"));
 static TAutoConsoleVariable<int32> CVarKitWetMode(TEXT("azr.KitWetMode"), 0, TEXT("陰、雨、雷雨的雲：-1＝全解析度直接畫、0＝四分之一解析度累積、1＝二分之一"));
 static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 1, TEXT("日落到入夜的光色照 AzrDuskKeys.json 的關鍵點連續變化：0＝關、1＝開（遊戲預設；拍圖不套）、2＝拍圖也套（拍玩家看到的樣子）。開著時太陽低於 8 度的光色由關鍵點決定，認可的日落 08、09 會變【提案】"));
 static TAutoConsoleVariable<float> CVarKitNearMax(TEXT("azr.KitNearMax"), 1.4f, TEXT("元件天空、白天、貼近最低雲底（400 m 內）與在雲裡：看畫面的步數最多乘幾倍（1＝不加；3＝原本寫死的值，多約 20 毫秒）"));
@@ -427,6 +428,8 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 	if (CloudComp) WebCloudMat = CloudComp->Material.LoadSynchronous();
 	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad());
 	KitCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKit.M_AzrCloudKit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	KitDeckMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKitDeck.M_AzrCloudKitDeck"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	KitSeaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKitSea.M_AzrCloudKitSea"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	ArtMPC = Cast<UMaterialParameterCollection>(RealArtMPCPath.TryLoad());
 	if (!RealCloudMat || !ArtMPC) UE_LOG(LogAzrWeather, Warning, TEXT("找不到寫實雲的材質或參數（先跑 ue/Scripts/build_real_cloud.py）：畫面用網頁雲"));
 	// 每個取樣點各自算大氣透射（日落時雲塔頂被照紅、雲底已經沒光：網頁每一步都依高度查日光，見 clouds.frag getCloudsSunSkyIrradiance）
@@ -540,6 +543,13 @@ bool AAzrWeatherDirector::Changed(std::initializer_list<P> List) const
 	return false;
 }
 
+UMaterialInterface* AAzrWeatherDirector::KitMaterial() const
+{
+	const int32 Lite = CVarKitLite.GetValueOnGameThread() > 0 ? azrw::KitLite(AppliedParams) : 0;
+	UMaterialInterface* M = Lite == 1 ? KitDeckMat.Get() : Lite == 2 ? KitSeaMat.Get() : nullptr;
+	return M ? M : KitCloudMat.Get();
+}
+
 void AAzrWeatherDirector::ApplyToScene(bool bForce)
 {
 	const azrw::Params& A = AppliedParams;
@@ -549,10 +559,12 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	if (Changed({P::CloudLook, P::CloudRealKit}))
 	{
 		const bool bReal = RealLook(A) && RealCloudMat && ArtMPC;
-		if (CloudComp) if (UMaterialInterface* M = bReal ? (A[P::CloudRealKit] > 0.5 && KitCloudMat ? KitCloudMat.Get() : RealCloudMat.Get()) : WebCloudMat.Get()) CloudComp->SetMaterial(M);
+		if (CloudComp) if (UMaterialInterface* M = bReal ? (A[P::CloudRealKit] > 0.5 && KitCloudMat ? KitMaterial() : RealCloudMat.Get()) : WebCloudMat.Get()) CloudComp->SetMaterial(M);
 		for (FRealCVarI& C : GRealCVars) ApplyCVarAB(C.Name, C.V, bReal, C.Orig);
 		for (FRealCVarF& C : GRealCVarsF) ApplyCVarFloatAB(C.Name, C.V, bReal, C.Orig);
 	}
+	// 精簡版：天空的內容變了、或開關改了就重選；元件自己會略過同一個材質，這裡先比是為了不要每格重設
+	if (CloudComp && KitCloudMat && RealLook(A) && RealCloudMat && ArtMPC && A[P::CloudRealKit] > 0.5) if (UMaterialInterface* M = KitMaterial(); CloudComp->Material.Get() != M) CloudComp->SetMaterial(M);
 
 	// ---- 太陽（每格：方向會跟時間走）
 	if (SunLight)
