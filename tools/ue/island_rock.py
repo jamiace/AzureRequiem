@@ -205,6 +205,8 @@ n1 = noise2(X, Y, 900.0, 61, 3); hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] 
 f = hb / T - np.floor(hb / T); g = ss(0.38, 0.80, f); k = (0.08 + 0.54 * SC) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H); H = H + (g - f) * T * k
 sl_ = ss(3.0, 40.0, H)
 for _ in range(3): H = H + sl_ * np.maximum(nd.gaussian_filter(H, 1.6) - SLOT - H, 0.0)      # 只墊高太窄太深的溝，坡面和稜線不動
+# 3,500 呎海岸機位右下、沙灘上方：一小塊崩落的凹口，太陽在後面時整塊黑，像缺角。填回削緩後的坡，邊緣 60 m 內漸變【提案】      //cu42
+for cx_, cy_, r_ in ((2672.0, 1395.0, 120.0),): w_ = (1 - ss(r_ - 60.0, r_, np.hypot(X[:, None] - cx_, Y[None, :] - cy_))) * ss(18.0, 32.0, H); H = H * (1 - w_) + nd.gaussian_filter(H, 5.0) * w_
 NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), SC * ss(0.92, 0.80, NZ)), 0.8).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))
 # 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 6 m

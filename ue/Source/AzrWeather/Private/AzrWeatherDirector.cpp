@@ -244,6 +244,7 @@ static double GKitNearK = 1.0;      // 這一格實際用的倍率：自發光�
 TAutoConsoleVariable<int32> CVarKitFast(TEXT("azr.KitFast"), 0, TEXT("元件天空高空提速：0＝關（原樣）、1＝開"));
 TAutoConsoleVariable<float> CVarKitHighDist(TEXT("azr.KitHighDist"), 32.f, TEXT("元件天空高空滿步數距離 km；小＝步子細、砂點少、較慢"));
 TAutoConsoleVariable<float> CVarKitFarDist(TEXT("azr.KitFarDist"), 63.f, TEXT("元件天空、低空、遠雲（KitFar）開著：滿步數距離 km；63＝抬頭看近雲和沒開遠雲時一樣細，再大近處雲邊會起顆粒；4＝和沒開遠雲時一樣"));
+TAutoConsoleVariable<float> CVarKitFarDayZero(TEXT("azr.KitFarDayZero"), 6.f, TEXT("白天、低空、遠雲開著、沒有小積雲：空的地方一次跳幾步；4＝原本"));
 static double GKitFarK = 1.0;      // 這一格遠雲的步數倍率：自發光校正的步長要用同一個
 TAutoConsoleVariable<float> CVarRealHighDist(TEXT("azr.RealHighDist"), 64.f, TEXT("寫實雲高空滿步數距離 km"));
 }  // namespace
@@ -856,7 +857,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		LastRealHighDist = DistKey;
 		GKitFarK = KitFarK;
 		bCloudDuskSteps = bDuskSteps;
-		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bDuskSteps ? (KitFarK > 1.0 && A[P::CloudRealKitUCov] <= 0.0 ? 6.f : KitFarK > 1.0 ? 3.f : 2.f) : bKitFastDay ? CVarKitDayZero.GetValueOnGameThread() : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
+		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bDuskSteps ? (KitFarK > 1.0 && A[P::CloudRealKitUCov] <= 0.0 ? 6.f : KitFarK > 1.0 ? 3.f : 2.f) : bKitFastDay ? CVarKitDayZero.GetValueOnGameThread() : KitFarK > 1.0 && A[P::CloudRealKitUCov] <= 0.0 ? CVarKitFarDayZero.GetValueOnGameThread() : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
 		if (RealLook(A) && (!bHaveCloudTraceMode || bLow != bCloudLowMode))
 		{
 			if (IConsoleVariable* ModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode"))) ModeCVar->Set(bLow ? 1 : 0, ECVF_SetByCode);
@@ -1006,12 +1007,14 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.bOverride_ColorSaturation = true;
 		S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 		// 太陽低時，太陽旁邊的天空紅、綠都到頂、藍是 0，變成一片死黃：只把亮部的飽和度收一點，並且不讓引擎把顏色再往外撐【提案】
+		// Low 要到太陽 6 度以下才開始，17:15～17:50 的太陽旁邊還是死黃：PostDuskHiSoft 讓這一段也收（0＝原樣）【提案】
+		const double HiLow = RealLook(A) ? FMath::Max(Low, FMath::Clamp((double)A[P::PostDuskHiSoft], 0.0, 1.0)) : Low;
 		S.bOverride_ColorSaturationHighlights = true;
-		{ const double Hs = FMath::Lerp(1.0, (double)CVarAzrDuskHiSat.GetValueOnGameThread(), Low); S.ColorSaturationHighlights = FVector4(Hs, Hs, Hs, 1.0); }
+		{ const double Hs = FMath::Lerp(1.0, (double)CVarAzrDuskHiSat.GetValueOnGameThread(), HiLow); S.ColorSaturationHighlights = FVector4(Hs, Hs, Hs, 1.0); }
 		S.bOverride_ColorCorrectionHighlightsMin = true;
-		S.ColorCorrectionHighlightsMin = F(FMath::Lerp(0.5, 0.25, Low));
+		S.ColorCorrectionHighlightsMin = F(FMath::Lerp(0.5, 0.25, HiLow));
 		S.bOverride_ExpandGamut = true;
-		S.ExpandGamut = F(1.0 - Low);
+		S.ExpandGamut = F(1.0 - HiLow);
 		S.bOverride_ColorContrast = true;
 		S.ColorContrast = FVector4(Con, Con, Con, 1.f);
 		S.bOverride_ColorGamma = true;
@@ -1228,7 +1231,7 @@ void AAzrWeatherDirector::PushMPC()
 	TArray<float>& Values = MpcValues;
 	Values.Reset(ScalarNames.Num());      // 保留上一格的配置
 	for (int32 I = 0; I < azrw::kParamCount; I++)
-		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyHorizonCumulus) ? azrw::HorizonCumulusAmount(A) : A.v[I]));
+		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyHorizonCumulus) ? azrw::HorizonCumulusAmount(A) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
 	// 雲視線每一步的長度：材質用它把 Emissive 校正成「只算一次」（UE 5.9 VolumetricCloud.usf 每一階多重散射都各加一次 Emissive，見 AzrCloud.ush AzrCloud_UE_EmissiveFix）
 	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
 	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));

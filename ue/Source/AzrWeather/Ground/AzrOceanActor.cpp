@@ -4,11 +4,13 @@
 #include "AzrIslandActor.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMaterialLibrary.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -115,6 +117,43 @@ void AAzrOceanActor::Tick(float DeltaSeconds)
 	FollowCamera();
 	PushParams(DeltaSeconds);
 	UpdateV2();
+	UpdateSunVis(DeltaSeconds);
+}
+
+void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
+{
+	// 只在用得到時畫：新海面、日落日出的碎亮片開著、太陽在 −1.5～14 度（碎亮片只在這段出現）。不是會變化的天空時，導演程式寫進 MPC 的 OceanSea22Occ 是 0      //occ
+	static const FName NOcc(TEXT("OceanSea22Occ")), NSpark(TEXT("OceanSea22Spark")), NSun(TEXT("SunDirection")), NTex(TEXT("OceanSunVisTex")), NCam(TEXT("SunVisCamCm")), NMix(TEXT("SunVisMix"));
+	if (!MaterialV2 || !WeatherMPC) return;
+	APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const float SunEl = UKismetMaterialLibrary::GetVectorParameterValue(this, WeatherMPC, NSun).A;
+	const bool bOn = Cam && AppliedV2 == 1 && GetScalar(NOcc, 0.f) > 0.f && GetScalar(NSpark, 0.f) > 0.f && SunEl > -1.5f && SunEl < 14.f;
+	if (bOn && !bSunVisTried)
+	{
+		bSunVisTried = true;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrSunVis.M_AzrSunVis")))
+		{
+			SunVisMat = UMaterialInstanceDynamic::Create(M, this);
+			SunVisRT = UKismetRenderingLibrary::CreateRenderTarget2D(this, 4, 4, RTF_R16f, FLinearColor::White);
+		}
+		else UE_LOG(LogAzrOcean, Warning, TEXT("找不到 M_AzrSunVis（先跑 ue/Scripts/build_sky_kit.py）；太陽倒影不看雲有沒有擋住"));
+	}
+	const bool bDraw = bOn && SunVisMat && SunVisRT;
+	if (bDraw != bSunVisOn)      // 沒在畫時接回白圖＝沒擋
+	{
+		UTexture* T = bDraw ? static_cast<UTexture*>(SunVisRT) : LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		if (T) MaterialV2->SetTextureParameterValue(NTex, T);
+	}
+	if (bDraw)
+	{
+		const FVector C = Cam->GetCameraLocation();
+		const bool bCut = !bSunVisOn || FVector::DistSquared(C, SunVisCam) > FMath::Square(100000.0);      // 剛開始、或一格跳超過 1 km（換鏡頭）：直接換新的，不慢慢接
+		SunVisMat->SetVectorParameterValue(NCam, FLinearColor(float(C.X), float(C.Y), float(C.Z), 0.f));
+		SunVisMat->SetScalarParameterValue(NMix, bCut ? 1.f : 1.f - FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / 0.6f));
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
+		SunVisCam = C;
+	}
+	bSunVisOn = bDraw;
 }
 
 void AAzrOceanActor::UpdateV2()

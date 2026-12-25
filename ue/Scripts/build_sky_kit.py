@@ -7,7 +7,7 @@ import build_weather_content as bw
 import build_real_cloud as rc
 
 USH = "/Project/AzrWeather/AzrSkyKit.ush"
-KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0)]
+KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('BLong', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0)]
 
 def material(mpc, art, kit, kitb, high, gnd, shape, detail):
     U = unreal
@@ -66,6 +66,33 @@ def material(mpc, art, kit, kitb, high, gnd, shape, detail):
         bw.fail("材質編譯錯誤: %s" % err)
     bw.EAL.save_loaded_asset(mat)
 
+
+def sun_vis(mpc, art, kit, kitb, high, gnd, shape, detail):
+    """M_AzrSunVis：畫在 4×4 小圖上，太陽從鏡頭看得到幾成（ue/Shaders/AzrSunVis.ush；海面演員每格畫，OceanSea22Occ 用）。鏡頭位置和混合比例由程式給"""      # occ
+    U = unreal
+    mat = bw.load_or_create(bw.ROOT + "/Materials/M_AzrSunVis", U.Material, U.MaterialFactoryNew())
+    bw.MEL.delete_all_material_expressions(mat)
+    for k, v in (("material_domain", U.MaterialDomain.MD_SURFACE), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("shading_model", U.MaterialShadingModel.MSM_UNLIT)):
+        bw.setp(mat, k, v)
+    g, ga = bw.Graph(mat, mpc), bw.Graph(mat, art)
+    ga.y = 3000
+    cam = g.node(U.MaterialExpressionVectorParameter, -1900)
+    bw.setp(cam, "parameter_name", "SunVisCamCm")
+    mix = g.node(U.MaterialExpressionScalarParameter, -1900)
+    bw.setp(mix, "parameter_name", "SunVisMix")
+    bw.setp(mix, "default_value", 1.0)
+    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("CamCm", cam), ("AzrKitMap", g.texobj(kit)), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail)), ("SunDirection", g.param("SunDirection"))]
+    inp += [("K" + n, ga.param("Kit" + n)) for n, _ in KIT] + [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS] + [("CloudTraceMaxKm", g.param("CloudTraceMaxKm"))]
+    code = (bw.params_code() + "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\n" % (gnd != kit)
+            + "return AzrSunVis_Ray(P, K, Uv, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), min(CloudTraceMaxKm, 200.0) * 1000.0, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler);")
+    v = g.custom("太陽看得到幾成", code, inp, U.CustomMaterialOutputType.CMOT_FLOAT1, include="/Project/AzrWeather/AzrSunVis.ush")
+    g.prop(v, U.MaterialProperty.MP_EMISSIVE_COLOR)
+    g.prop(mix, U.MaterialProperty.MP_OPACITY)
+    for err in (bw.MEL.recompile_material(mat) or []):
+        bw.fail("材質編譯錯誤 M_AzrSunVis: %s" % err)
+    bw.EAL.save_loaded_asset(mat)
+
+
 if __name__ == "__main__":
     mpc = bw.EAL.load_asset(bw.MPC_PATH)
     rc.ART += [("Kit" + n, v) for n, v in KIT]
@@ -94,4 +121,5 @@ if __name__ == "__main__":
     else:
         gnd = t; print("[build_sky_kit] 沒有 T_AzrFogGround.png：CloudRealKitFog 要留 0")
     material(mpc, art, t, tb, hi, gnd, bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealDetail"))
+    sun_vis(mpc, art, t, tb, hi, gnd, bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape"), bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealDetail"))
     print("[build_sky_kit] 完成，失敗 %d 項: %s" % (len(bw.FAILS), bw.FAILS))
