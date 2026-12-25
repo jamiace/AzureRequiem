@@ -36,6 +36,16 @@ static void tower(Rng &g, float x, float y, float R, float H, float d)
 	for (;; k++) { float t = H > 1 ? clamp((z - zb) / H, 0, 1) : 0, r = R * lerp(1.12f, .72f, t) * g.r(.82f, 1.15f); if (z >= top) z = top; grow(g, x + dx, y + dy, z, r, d, 2); if (z >= top || k > 12) break; z += r * g.r(.55f, .8f); dx += R * g.r(-.18f, .34f); dy += R * g.r(-.24f, .24f); }
 	int skirt = 2 + (int)(g.u() * 4); for (int i = 0; i < skirt; i++) { float a = g.r(0, 6.2832f), r = R * g.r(.35f, .75f); grow(g, x + cosf(a) * R * 1.1f, y + sinf(a) * R * 1.1f, zb + r * g.r(.1f, .5f), r, d, 1); }
 }
+// 一小片碎雲：順風拉長的淡絮，由兩三條接在一起的小泡串成，中間厚兩端細，不會是一顆光滑的球
+static void shred(Rng g, float x, float y, float zb, float r)
+{
+	float an = g.r(-.6f, .6f), d = g.r(.03f, .15f); int m = 2 + (int)(g.u() * 3);
+	for (int k = 0; k < m; k++)
+	{
+		int n = 7 + (int)(g.u() * 9); float px = x + g.r(-.7f, .7f) * r, py = y + g.r(-.7f, .7f) * r, pz = zb + r * .45f * g.u(), a = an + g.r(-.5f, .5f);
+		for (int i = 0; i < n; i++) { float t = (i + .5f) / n, q = max(r * lerp(.16f, .42f, 4 * t * (1 - t)) * g.r(.6f, 1.25f), 26); B.push_back({px, py, pz + q * .3f, q, d}); a += g.r(-.7f, .7f); px += cosf(a) * q * .95f; py += sinf(a) * q * .95f; pz += g.r(-.2f, .25f) * q; }
+	}
+}
 static void place()
 {
 	const int M = 1024; std::vector<uint8_t> cov(M * M); size_t full = 0, want = (size_t)(COV * M * M); Rng g{(uint32_t)SEED * 7919u + 17}; int groups = 0, towers = 0;
@@ -57,7 +67,8 @@ static void place()
 			}
 		}
 		// 群邊緣剝落的碎雲：小、淡、大小差很多
-		int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); for (int j = 0; j < k; j++) B.push_back({x + g.r(-1.6f, 1.6f) * r, y + g.r(-1, 1) * r, zb + g.r(.2f, 1.3f) * r, r * g.r(.6f, 1), g.r(.15f, .5f)}); }
+		int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); bool alone = field(F2(x / L, y / L)) < .48f;      // 底下沒有薄層托著＝孤零零的
+			for (int j = 0; j < k; j++) { Ball b = {x + g.r(-1.6f, 1.6f) * r, y + g.r(-1, 1) * r, zb + g.r(.2f, 1.3f) * r, r * g.r(.6f, 1), g.r(.15f, .5f)}; if (!alone) B.push_back(b); } if (alone) shred(Rng{(uint32_t)it * 2654435761u + (uint32_t)i}, x, y, zb, r); }
 	}
 	fprintf(stderr, "群 %d 塔 %d 泡 %zu\n", groups, towers, B.size());
 }
