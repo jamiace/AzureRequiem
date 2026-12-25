@@ -86,6 +86,19 @@ def n01(x, y):
     return (h01(i, j) * (1 - u) + h01(i + 1, j) * u) * (1 - v) + (h01(i, j + 1) * (1 - u) + h01(i + 1, j + 1) * u) * v
 
 @njit(parallel=True, cache=True)
+def beds(hb, X, Y):
+    """岩階要加高多少（m）。每層的界線各自上下錯，厚 15～80 m；每層有自己的硬度，而且只在崖面的某幾段露出來。界線上是 0，所以上下層接得起來"""
+    R = np.empty(hb.shape); T = 46.0
+    for i in prange(len(X)):
+        for j in range(len(Y)):
+            t = hb[i, j] / T; q = int(np.floor(t)); a = q + 0.7 * hsh(q, 3, 5, 81)[0]
+            if t < a: q -= 1; b = a; a = q + 0.7 * hsh(q, 3, 5, 81)[0]
+            else: b = q + 1 + 0.7 * hsh(q + 1, 3, 5, 81)[0]
+            f = (t - a) / (b - a); g = min(max((f - 0.38) / 0.42, 0.0), 1.0); g = g * g * (3 - 2 * g)
+            m = min(max((fbm(X[i] / 170, Y[j] / 170, q * 7.3, 83, 2) - 0.50) / 0.14, 0.0), 1.0); R[i, j] = (g - f) * (b - a) * T * m * (0.3 + 0.9 * hsh(q, 9, 2, 85)[1])
+    return R
+
+@njit(parallel=True, cache=True)
 def scar(X, Y):
     """新崩塌的疤 0～1：AzrIsland_Scar"""
     R = np.empty((len(X), len(Y)), np.float32)
@@ -133,9 +146,9 @@ def place(P, H, NX, NY, NZ, W, x0, y0, dx, O, B0):
             br = fbm(x / 420, y / 420, h / 300, 11, 3); br = min(max((br - 0.36) / 0.22, 0.0), 1.0)      # 有的地方碎、有的地方是整片岩面
             f1, e1 = facet(X / 74, Y / 74, Z / 120, 1); f2, e2 = facet(X / 31, Y / 31, Z / 46, 2); f3, e3 = facet(X / 13, Y / 13, Z / 15, 4)
             d = 13.0 * f1 - 7.0 * np.exp(-e1 * 14) + (0.35 + 0.65 * br) * (5.2 * f2 - 3.0 * np.exp(-e2 * 12)) + (0.25 + 0.75 * br) * 2.0 * f3 + 5.0
-            # 岩層：硬的凸、軟的縮，厚薄不一
-            hb = h + 0.05 * x - 0.03 * y + 18 * (fbm(x / 600, y / 600, 0.3, 21, 2) - 0.5); s1 = vnoise(hb / 27, 0.5, 0.5, 23); s2 = vnoise(hb / 9.5, 0.5, 0.5, 25)
-            d += 7.0 * (min(max((s1 - 0.42) / 0.12, 0.0), 1.0) - 0.5) + 2.4 * (min(max((s2 - 0.45) / 0.1, 0.0), 1.0) - 0.5)
+            # 岩層：硬的凸、軟的縮，厚薄不一；沿著崖面約 85 m、25 m 就換一段，不會一條橫線拉到底
+            hb = h + 0.05 * x - 0.03 * y + 18 * (fbm(x / 600, y / 600, 0.3, 21, 2) - 0.5) + 1.2 * wz; s1 = vnoise(hb / 27, x / 85, y / 85, 23); s2 = vnoise(hb / 9.5, x / 25, y / 25, 25)
+            d += 4.0 * (min(max((s1 - 0.40) / 0.20, 0.0), 1.0) - 0.5) + 2.0 * (min(max((s2 - 0.42) / 0.16, 0.0), 1.0) - 0.5)
             sh = min(max((h - 1.0) / 14.0, 0.18), 1.0); d *= w * sh
         B0[q] = h; O[q, 0] = x + a * d; O[q, 1] = y + b * d; O[q, 2] = h + c * d * 0.6
 
@@ -200,9 +213,8 @@ nz = grads(nd.gaussian_filter(H, 2.0), dx)[2]; steep = ss(0.90, 0.72, nz); land 
 H += (noise2(X, Y, 520.0, 41, 5) - 0.5) * 110 * land * (0.10 + 0.90 * steep) + (noise2(X, Y, 210.0, 43, 4) - 0.5) * 60 * land * steep + (noise2(X, Y, 95.0, 47, 3) - 0.5) * 16 * land * steep
 E1 = erode(H.copy(), Hb, dx, 0.016, 24); log("沖溝", np.percentile(H - E1, [50, 90, 99]).round(1))
 D1 = nd.gaussian_filter(np.clip(E1 - Hb, -110, 40), 0.8); D1 = np.maximum(D1, nd.gaussian_filter(D1, 2.5) - SLOT_WIDE); H = Hb + D1 * land * (0.05 + 0.95 * ss(0.965, 0.80, nz)); SC = scar(X, Y)
-# 2 台階：硬岩直、軟岩緩
-n1 = noise2(X, Y, 900.0, 61, 3); hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] + 60 * (n1 - 0.5); T = 62.0
-f = hb / T - np.floor(hb / T); g = ss(0.38, 0.80, f); k = (0.08 + 0.54 * SC) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H); H = H + (g - f) * T * k
+# 2 岩階：硬岩直、軟岩緩。以前是每 62 m 一階、整片崖同一個高度，看起來像梯田（12/25 r40 實拍）。現在每層厚薄不同、只有少數幾層夠硬，每一階沿著崖面斷成一段一段，各段高低錯開【提案】
+hb = H + 0.05 * X[:, None] - 0.03 * Y[None, :] + 90 * (noise2(X, Y, 900.0, 61, 3) - 0.5) + 70 * (noise2(X, Y, 230.0, 63, 2) - 0.5); H = H + beds(hb, X, Y) * (0.06 + 0.40 * SC) * steep * ss(0.36, 0.56, noise2(X, Y, 1500.0, 67, 3)) * ss(6.0, 50.0, H)
 sl_ = ss(3.0, 40.0, H)
 for _ in range(3): H = H + sl_ * np.maximum(nd.gaussian_filter(H, 1.6) - SLOT - H, 0.0)      # 只墊高太窄太深的溝，坡面和稜線不動
 # 3,500 呎海岸機位右下、沙灘上方：一小塊崩落的凹口，太陽在後面時整塊黑，像缺角。填回削緩後的坡，邊緣 60 m 內漸變【提案】      //cu42
