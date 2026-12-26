@@ -3,6 +3,7 @@
 
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
+#include "AzrCloudPass.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -515,6 +516,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	ApplyToScene(bSunSwitched);
 	if (bSun) ApplyTrueSun(bSunSwitched);
 	PushMPC();
+	PushCloudPass();
 	UpdateNightDome();
 }
 
@@ -1428,6 +1430,36 @@ static void SetBloomTints(FPostProcessSettings& S, const double* T)
 	S.Bloom4Tint = C(3, Def.Bloom4Tint);
 	S.Bloom5Tint = C(4, Def.Bloom5Tint);
 	S.Bloom6Tint = C(5, Def.Bloom6Tint);
+}
+
+// 自己的雲繪製步驟（AzrWeatherShaders/AzrCloudPass）：開著時，主畫面的雲不給引擎畫；海面倒影、雲影圖照舊由引擎算
+void AAzrWeatherDirector::PushCloudPass()
+{
+	FAzrCloudPassInput In;
+	In.bOn = bTrueSunWas && AzrCloudPassWanted();
+	if (In.bOn && CloudPassTex.Num() == 0)
+		for (const TCHAR* N : {TEXT("VT_AzrVolS"), TEXT("VT_AzrVolV"), TEXT("VT_AzrVolG0"), TEXT("VT_AzrVolG1"), TEXT("VT_AzrRealShape"), TEXT("T_AzrVolHi")})
+		{
+			CloudPassTex.Add(LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/CloudsReal/%s.%s"), N, N)));
+			if (!CloudPassTex.Last()) UE_LOG(LogAzrWeather, Error, TEXT("azr.CloudPass 開不了：沒有貼圖 %s"), N);
+		}
+	for (const TObjectPtr<UTexture>& T : CloudPassTex) if (!T) In.bOn = false;
+	if (CloudComp && CloudComp->bRenderInMainPass == In.bOn) CloudComp->SetRenderInMainPass(!In.bOn);
+	if (In.bOn)
+	{
+		In.VolS = CloudPassTex[0]; In.VolV = CloudPassTex[1]; In.VolG0 = CloudPassTex[2]; In.VolG1 = CloudPassTex[3]; In.Shape = CloudPassTex[4]; In.VolHi = CloudPassTex[5];
+		In.WindM = GetCloudWindOffsetM();
+		// 和雲材質讀同一份參數（ApplyTrueSun 剛寫進去的），兩邊的光才會一模一樣
+		const UWorld* W = GetWorld(); UMaterialParameterCollectionInstance* Inst = W ? const_cast<UWorld*>(W)->GetParameterCollectionInstance(SunMPC) : nullptr;
+		const auto V = [Inst](const TCHAR* N) { FLinearColor C(ForceInitToZero); if (Inst) Inst->GetVectorParameterValue(N, C); return FVector4f(C); };
+		static const TCHAR* const Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
+		for (int32 I = 0; I < 6; I++) In.Sky[I] = V(Names[I]);
+		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
+		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.bHigh = L.W > .5f;
+		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
+		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
+	}
+	AzrSetCloudPass(In);
 }
 
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
