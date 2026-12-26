@@ -347,26 +347,6 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 	f = fopen(out, "wb"); fwrite(O.data(), 4, O.size(), f); fclose(f);
 }
 
-#ifdef AZR_VOL
-template<class A, class B, class C> static inline float clamp(A a, B b, C c) { return a < b ? b : a > c ? c : a; }
-#include "AzrSeaShadow.ush"
-// 雲影圖（同遊戲的 AzrSM_Draw）：工作檔 7 個 float＝往太陽的方向（東北上）、中心東、中心北、邊長 m、含不含上層雲；n＝幾格見方。每格＝陽光穿過 AZRSM_ZA 高度那一點剩幾成
-static void shadowmap(const char* in, const char* out, int n)
-{
-	float q[7]; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 7, f) != 7) exit(3); fclose(f);
-	std::vector<float> o((size_t)n * n); float3 L(q[0], q[1], q[2]); float k = 1300.f / L.z, HiKind = 0;
-	tx::par(n, [&](int y) { for (int x = 0; x < n; x++) { float3 M = F3(q[3] + ((x + .5f) / n - .5f) * q[5] - L.x * k, q[4] + ((y + .5f) / n - .5f) * q[5] - L.y * k, 0); float v = AzrSea_Through(AzrSea_Tau(M, L, 0), L.z); if (q[6] > 0) v *= AzrHi_Through(M, L, HiKind); o[(size_t)y * n + x] = v; } });
-	f = fopen(out, "wb"); fwrite(o.data(), 4, o.size(), f); fclose(f);
-}
-// 雲底下的空氣曬得到幾成太陽（同 AzrCloudPass.usf 的 LitCS）：工作檔 3 個 float＝往太陽的方向；輸出 9 個 float（第九個＝雲打散後漏到雲底下的光）
-static void litmean(const char* in, const char* out)
-{
-	float q[3], o[9] = {}; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 3, f) != 3) exit(3); fclose(f); std::vector<float> r(8 * 144);
-	tx::par(8 * 144, [&](int i) { r[i] = AzrSea_TauN(F3((i % 12 + .5f) / 12 * AZRV_L, (i / 12 % 12 + .5f) / 12 * AZRV_L, i / 144 * 700.f), F3(q[0], q[1], q[2]), 600, 0); });
-	for (int i = 0; i < 8 * 144; i++) { const float d = exp(-r[i]); o[i / 144] += d / 144; if (i < 144) o[8] += 16.94f * q[2] * (1 / (1 + 1.447f * r[i] * pow(std::max(q[2], .001f), .268f)) - d) / 144; } o[8] = std::max(o[8], 0.f);
-	f = fopen(out, "wb"); fwrite(o, 4, 9, f); fclose(f);
-}
-#endif
 int main(int argc, char** v)      // 雲只讀一次，之後每行一格：工作檔 輸出 ue|pt 光子數
 {
 	FILE* f; 
@@ -385,8 +365,6 @@ int main(int argc, char** v)      // 雲只讀一次，之後每行一格：工�
 	char a[512], b[512], md[32]; int spp; while (scanf("%511s %511s %31s %d", a, b, md, &spp) == 4) { GLit = 0;
 #ifdef AZR_VOL
 		if (md[0] == 's') { solve(a, b, spp, v[1]); puts("ok"); fflush(stdout); continue; }
-		if (md[0] == 'l') { litmean(a, b); puts("ok"); fflush(stdout); continue; }
-		if (md[0] == 'm') { shadowmap(a, b, spp); puts("ok"); fflush(stdout); continue; }
 		if (md[0] == 'b') { bake(a, b, spp, v[1]); puts("ok"); fflush(stdout); continue; }
 #endif
 		{      // 模式 ue:<時刻 A>:<時刻 B>:<混多少>＝讀預先算好的陽光
