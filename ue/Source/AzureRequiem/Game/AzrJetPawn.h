@@ -60,7 +60,7 @@ private:
 	azr::StickWizard Wizard;
 	azr::RumbleMix Shake;
 	azr::StickOut Was;
-	TArray<FString> BaseHelp;
+	TArray<FString> BaseHelp; bool bHelpPinned = false; double HelpUntil = 0; int32 StickCount = 0;
 	double PadLost = 0, ViewAt = 0, KeyLookX = 0, KeyLookY = 0, LastMach = 0, BoomAt = -99, TestAt = -1;
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
