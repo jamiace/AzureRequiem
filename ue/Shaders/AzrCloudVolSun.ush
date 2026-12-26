@@ -9,6 +9,7 @@
 #ifndef AZR_CPP
 #include "AzrCloudVol.ush"
 #include "AzrCloudVolHigh.ush"
+#include "AzrPlaneShade.ush"
 #define AZRS_G0(uvw, l) VolG0.SampleLevel(Smp, uvw, l)
 #define AZRS_G1(uvw, l) VolG1.SampleLevel(Smp, uvw, l)
 #define AZRS_ARGS Texture3D VolG0, Texture3D VolG1, SamplerState Smp
@@ -93,5 +94,11 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 	}
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
 	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp), VolG0, VolG1, Smp); Albedo = o.Alb * (LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS)); Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, Real, MsOcc)); return e;
+}
+// 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深
+float AzrVolSun_Plane(AzrVolPt P, float3 W, float3 L, float4 Pos, float4 Fwd, float4 Up, AZRV_ARGS)
+{
+	if (AzrPlane_Sun(W - Pos.xyz, L, 0.0, Pos, Fwd, Up) > 0.995) return 1.0;
+	return AzrPlane_Sun(W - Pos.xyz, L, P.m.z > AZRH_Z0 ? 0.0 : AzrVol_Dist(P.m, P.pix, AZRV_PASS), Pos, Fwd, Up);
 }
 #endif
