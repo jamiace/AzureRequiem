@@ -1,6 +1,7 @@
 // azrw 日月位置實作（純 C++）。公式出處見 AzrSunMoon.h；對照值見 tools/ue/weather_sunmoon_test.cpp。
 #include "Core/AzrSunMoon.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace azrw {
@@ -238,6 +239,12 @@ void DirectionFromAzEl(double azDeg, double elDeg, double& x, double& y, double&
 void LightRotationFromAzEl(double azDeg, double elDeg, double& pitchDeg, double& yawDeg) {
   pitchDeg = -elDeg;
   yawDeg = Wrap360(azDeg + 180.0);
+}
+
+double SunElevationForClouds(double geom, double app) {
+  if (geom > -0.575) return app;
+  const double t = std::clamp((-1.7 - geom) / 3.3, 0.0, 1.0), w = 1 - t * t * (3 - 2 * t);
+  return app + (std::max(geom + .575, app) - app) * w;
 }
 
 }  // namespace azrw

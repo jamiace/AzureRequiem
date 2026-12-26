@@ -18,7 +18,7 @@ inline constexpr double kTrueSunDisc = .05;      // 太陽盤壓低後剩幾成�
 inline constexpr double kTrueSunBloom = .10;      // 泛光強度
 inline constexpr double kTrueSunBloomTint[6] = {.30, .12, .10, .10, .25, .10};      // 泛光由小到大六層各佔多少：加重 30% 那層，光暈才會柔和散開
 inline constexpr double kTrueSunBloomEv = -.17;      // 泛光從 .3 收到 .1，大片雲和天空少掉的亮度由曝光補回，其他時刻看起來一樣亮
-inline constexpr double kTrueSunMoonColor[3] = {.50, .80, 1.60};      // 月光顏色（和雲、天空同一個）：眼睛在暗處偏藍，低月才不會把雲照成泥黃【提案】
+inline constexpr double kTrueSunMoonColor[3] = {.64, .81, 1.12};      // 月光顏色（和雲、天空同一個），只比白光冷一點：空氣散射本來就會把天空變藍，月光先染藍（原本 .5／.8／1.6）等於藍兩次，整張夜景會像套藍濾鏡【提案】
 inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點（引擎的底是 10 點 × 倍率）
 // 大氣（每公里）：接近螢幕三原色的波長；引擎預設 680／550／440 nm 日落後會發桃紅
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.0024, .0020, .0002};
