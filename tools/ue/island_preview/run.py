@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """島的離線小樣（只看地面與峭壁，不是 Unreal 的畫面）。要 g++、numpy、Pillow。
 python tools/ue/island_preview/run.py <網格資料夾> <T_AzrRealMap.png> <輸出.png> 北m 東m 高m yaw pitch vfov 太陽方位 太陽仰角 [寬 高 模式]
-環境變數 AZR_USH＝改用別份 AzrIslandReal.ush、AZR_ACTOR＝改用別份 AzrIslandActor.cpp（比改前改後用）、AZR_FILL＝SkyIslandFill（背光坡補光的近似，天光用小樣自己的）、AZR_FAST＝坡度圖資料夾（用少讀圖的版本）、AZR_TMP＝暫存資料夾。"""
+環境變數 AZR_USH＝改用別份 AzrIslandReal.ush、AZR_ACTOR＝改用別份 AzrIslandActor.cpp（比改前改後用）、AZR_FILL＝SkyIslandFill（背光坡補光的近似，天光用小樣自己的）、AZR_FAST＝坡度圖資料夾（用少讀圖的版本）、AZR_AMB＝天光遮蔽圖（azr.IsleAmbient 的近似）、AZR_TMP＝暫存資料夾。"""
 import os, re, subprocess, sys, tempfile, hashlib
 import numpy as np
 from PIL import Image
@@ -61,5 +61,7 @@ if __name__ == "__main__":
     if os.environ.get("AZR_FAST"):      # 資料夾＝make_island_slope.py 的輸出
         for k in "GB": np.asarray(Image.open("%s/T_AzrIsleSlope%s.png" % (os.environ["AZR_FAST"], k)).convert("RGBA")).tofile(TMP + "/slope%s.rgba" % k)
         os.environ["AZR_FAST_DIR"] = TMP
+    if os.environ.get("AZR_AMB"):      # make_island_ambient.py 的 T_AzrIsleAmb.png
+        np.asarray(Image.open(os.environ["AZR_AMB"]).convert("RGBA")).tofile(TMP + "/amb.rgba"); os.environ["AZR_AMB_RAW"] = TMP + "/amb.rgba"
     raw = TMP + "/T_AzrRealMap.rgba"; np.asarray(Image.open(sys.argv[2]).convert("RGBA")).tofile(raw); a = sys.argv[4:]; a += ["1920", "1080", "0"][len(a) - 8:] if len(a) < 11 else []
     ppm = "%s/out_%d.ppm" % (TMP, os.getpid()); subprocess.check_call([exe, sys.argv[1], raw, ppm] + a); Image.open(ppm).save(sys.argv[3]); os.remove(ppm)
