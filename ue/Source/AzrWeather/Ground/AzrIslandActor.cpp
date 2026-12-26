@@ -39,7 +39,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarTreeShadow(TEXT("azr.IsleTreeShadow"), 1, TEXT("樹投影子：1 投、0 不投"));
 	TAutoConsoleVariable<int32> CVarRock(TEXT("azr.IsleRock"), 1, TEXT("立體島（岩壁和地面）：1 畫、0 不畫"));
 	TAutoConsoleVariable<int32> CVarRockShadow(TEXT("azr.IsleRockShadow"), 1, TEXT("立體島投影子：1 投、0 不投"));
-	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 0, TEXT("地面材質：0 現在的、1 五個輸出一次算完（畫面應該相同）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）"));
+	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 1, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）"));
 	TAutoConsoleVariable<int32> CVarTreeMesh(TEXT("azr.IsleTreeMesh"), 0, TEXT("樹的網格：0 現在的（遠處保面積）、1 遠處換成 Unreal 內建的體素替身"));
 	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 1, TEXT("樹分成幾乘幾塊：1 整座島一份（現在的）、8 分 64 塊"));
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
@@ -432,7 +432,7 @@ void AAzrIslandActor::UpdateLook()
 	{
 		const TCHAR* Path = Ground == 1 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_One.M_AzrIslandReal_One") : TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_NoNear.M_AzrIslandReal_NoNear");
 		if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, Path)) Real = T;
-		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（先用 AZR_ISLE_TESTS=1 跑 build_island_real.py）"), Path);
+		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（1 要先跑 build_island_real.py，2 要加 AZR_ISLE_TESTS=1）"), Path);
 	}
 	else if (Real && Ground == 3) if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial)) Real = T;
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);

@@ -175,9 +175,9 @@ def main():
     grove_mat = material("M_AzrGrove", mpc, grove, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True,
                     used_with_nanite=True, used_with_instanced_static_meshes=True)
     meshes(grove_mat)
+    isle = dict(two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
+    material("M_AzrIslandReal_One", mpc, lambda g: terrain(g, one=True), **isle)      # 遊戲預設用這個（azr.IsleGround 1）；上面那份留著當對照
     if TESTS:      # 省時間的候選與量測用（tools/ue/island_perf/README.md）；遊戲預設不用，量過、並排過才換上
-        isle = dict(two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
-        material("M_AzrIslandReal_One", mpc, lambda g: terrain(g, one=True), **isle)
         material("M_AzrIslandReal_NoNear", mpc, lambda g: terrain(g, detail=False), **isle)
         meshes(grove_mat, "SM_AzrGroveVox_", U.NaniteShapePreservation.VOXELIZE)
     for p in far_bend.audit():
