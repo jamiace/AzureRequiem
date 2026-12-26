@@ -22,9 +22,6 @@ inline constexpr double kTrueSunBloom = .10;      // 泛光強度
 inline constexpr double kTrueSunBloomTint[6] = {.30, .12, .10, .10, .25, .10};      // 泛光由小到大六層各佔多少：加重 30% 那層，光暈才會柔和散開
 inline constexpr double kTrueSunBloomEv = -.17;      // 泛光從 .3 收到 .1，大片雲和天空少掉的亮度由曝光補回，其他時刻看起來一樣亮
 inline constexpr double kTrueSunMoonColor[3] = {.64, .81, 1.12};      // 月光顏色（和雲、天空同一個），只比白光冷一點：空氣散射本來就會把天空變藍，月光先染藍（原本 .5／.8／1.6）等於藍兩次，整張夜景會像套藍濾鏡【提案】
-// 只照地面的月光的顏色：網頁版月光 .55/.68/1.0（skyLight.ts）× 夜裡整張畫面的調色 .76/.90/1.20（PostFX.ts setLook 的 night，螢幕值，換成線性再乘），亮度和 kTrueSunMoonColor 一樣。
-// 網頁版的夜景偏藍有一半來自那層調色；Unreal 夜裡沒有，草地會發褐綠
-inline constexpr double kTrueSunMoonGround[3] = {.43, .77, 2.13};
 inline constexpr double kVolTopKm = 5.35;      // 固定立體雲的頂（km），同 AzrCloudVol.ush 的 AZRV_Z0＋AZRV_H（check_vol_const.py 會比）
 inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點（引擎的底是 10 點 × 倍率）
 // 大氣（每公里）：接近螢幕三原色的波長；引擎預設 680／550／440 nm 日落後會發桃紅

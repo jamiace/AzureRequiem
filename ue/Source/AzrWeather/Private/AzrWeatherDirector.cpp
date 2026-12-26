@@ -1678,14 +1678,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			MoonGroundLight->SetSpecularScale(0.f);      // 海面和岩石的反光照舊由真的月亮算
 			MoonGroundLight->SetLightSourceAngle(0.54f);
 			MoonGroundLight->ForwardShadingPriority = -1;
-			MoonGroundLight->SetLightColor(FLinearColor(F(azrw::kTrueSunMoonGround[0] / azrw::kTrueSunMoonGround[2]), F(azrw::kTrueSunMoonGround[1] / azrw::kTrueSunMoonGround[2]), 1.f));
+			MoonGroundLight->SetLightColor(FLinearColor(F(azrw::kTrueSunMoonColor[0] / MoonMax), F(azrw::kTrueSunMoonColor[1] / MoonMax), 1.f));
 			MoonGroundLight->SetupAttachment(GetRootComponent());
 			MoonGroundLight->SetAbsolute(true, true, true);
 			MoonGroundLight->RegisterComponent();
 		}
 		const bool bShow = bGround && T.moonGroundLux > 1e-4;
 		if (MoonGroundLight->IsVisible() != bShow) MoonGroundLight->SetVisibility(bShow);
-		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(T.moonGroundLux * azrw::kTrueSunMoonGround[2])); }
+		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(T.moonGroundLux * MoonMax)); }
 	}
 	TrueSunOnSea = F(T.sunOnSea);
 	if (const int32 ByH = CVarSunByHeight.GetValueOnGameThread() > 0 ? 1 : 0; bFirst || ByH != LastSunByHeight)
