@@ -63,7 +63,7 @@ static void shred(Rng g, float x, float y, float zb, float r)
 }
 // 雲海：少數連成山脊的大雲堆，加上一群一群長在底層上的小雲頂。群和群之間留平
 // 雲海的雲頂高度圖：底層的大起伏＋成片成條的雲群＋長條大雲堆，全部連成同一片（不是一顆顆球疊起來）。Top＝雲頂高度，Hp＝比底層高出多少
-static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f; static std::vector<float> Top, Hp;
+static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1; static std::vector<float> Top, Hp, Tf;
 // 一格一朵圓頂，大小和高矮差很多，鄰居互相接起來
 static float dome(float2 uv, int f, int seed)
 {
@@ -73,7 +73,7 @@ static float dome(float2 uv, int f, int seed)
 }
 static void seaTops()
 {
-	Top.assign((size_t)NX * NX, 0); Hp.assign((size_t)NX * NX, 0); struct Ln { float x, y, an, len, wd, h, bend, ph; }; std::vector<Ln> P; Rng g{(uint32_t)SEED * 104729u + 5}; const float dir = .55f; auto wrap = [](float a) { return a - L * roundf(a / L); };
+	Top.assign((size_t)NX * NX, 0); Hp.assign((size_t)NX * NX, 0); Tf.assign((size_t)NX * NX, 0); struct Ln { float x, y, an, len, wd, h, bend, ph; }; std::vector<Ln> P; Rng g{(uint32_t)SEED * 104729u + 5}; const float dir = .55f; auto wrap = [](float a) { return a - L * roundf(a / L); };
 	for (int it = 0; it < 20000 && (int)P.size() < (int)WALL; it++) { Ln q{g.u() * L, g.u() * L, .26f + g.r(-.35f, .35f), g.r(12000, 22000), g.r(3000, 5000), g.r(2300, 3400), g.r(-.35f, .35f), g.r(0, 6.28f)}; if (seaM(F2(q.x / L, q.y / L)) < .97f) continue; bool ok = true; for (auto &p : P) ok &= hypotf(wrap(p.x - q.x), wrap(p.y - q.y)) > 13500; if (ok) { P.push_back(q); if (getenv("AZR_TOP")) { float X = (q.x / L - .5f) , Y = (q.y / L - .8f); fprintf(stdout, "牆 東 %.0f 北 %.0f 長 %.0f 高 %.0f\n", 30000 + L * (-.907044f * X + .421036f * Y), 14000 + L * (.421036f * X + .907044f * Y), q.len, q.h); } } }
 	par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
 		float2 uv = F2((x + .5f) / NX, (y + .5f) / NX), w = uv + F2(pn(uv, 60, 60, 60) - .5f, pn(uv, 60, 60, 61) - .5f) * .005f + F2(pn(uv, 190, 190, 62) - .5f, pn(uv, 190, 190, 63) - .5f) * .0012f;
@@ -82,10 +82,10 @@ static void seaTops()
 		// 長條大雲堆：頂高低差很多，一側陡一側緩，腳慢慢化進底層
 		float wall = 0; for (auto &q : P) { float dx = wrap(w.x * L - q.x), dy = wrap(w.y * L - q.y), a = dx * cosf(q.an) + dy * sinf(q.an), b = -dx * sinf(q.an) + dy * cosf(q.an), t = a / (q.len * .5f); if (fabsf(t) > 1.1f) continue; b += q.bend * q.len * .35f * (t * t - .4f) + 900 * sinf(q.ph + t * 5); float e = max(1 - t * t, 0), W = q.wd * (.35f + .65f * sqrtf(e)), v = b / W * (b > 0 ? 2.1f : .8f), c = max(1 - v * v, 0); wall = max(wall, q.h * powf(e, .35f) * powf(c, .5f) * (.84f + .16f * sinf(q.ph * 2 + t * 9))); }
 		// 雲群：沿風向拉長的帶，帶和帶之間是平的薄紗
-		float band = .48f * pn(w, 9, 14, 75) + .42f * pn(w, 21, 34, 76) + .10f * pn(w, 52, 80, 77), A = smoothstep(.37f, .50f, band), heap = HEAP * 800 * A * (.2f + 1.6f * pn(w, 16, 16, 79));
+		float band = .26f * pn(w, 9, 14, 75) + .56f * pn(w, 26, 44, 76) + .18f * pn(w, 60, 96, 77), A = lerp(smoothstep(.42f, .55f, band), smoothstep(.37f, .50f, .48f * pn(w, 9, 14, 75) + .42f * pn(w, 21, 34, 76) + .10f * pn(w, 52, 80, 77)), smoothstep(60, 500, wall)), heap = HEAP * 800 * A * (.2f + 1.6f * pn(w, 16, 16, 79));
 		float r1 = dome(w, 34, 1), r2 = dome(w, 97, 2), r3 = dome(w, 211, 3), r4 = dome(w, 431, 4), h1 = dome(w, 176, 5);
-		float cl = heap * (.62f * r1 * r1 + (.16f + .62f * pn(w, 19, 19, 87) * r1) * r2 + BITS * (.36f * h1 + .26f * r3 + .13f * r4)) + wall * (.22f + .58f * r1 + .36f * r2 + BITS * (.08f * r3 + .03f * r4));
-		size_t i = (size_t)y * NX + x; Hp[i] = cl; Top[i] = min(base + cl + 18 * (pn(w, 150, 150, 80) - .5f) * (1 - A), 4850.f); } });
+		float tf = TUFT * smoothstep(.45f, .53f, .6f * pn(w, 24, 40, 88) + .4f * pn(w, 60, 96, 89)) * smoothstep(.15f, .7f, A) * (1 - smoothstep(150, 700, wall)), cl = heap * (.62f * r1 * r1 + (.16f + .62f * pn(w, 19, 19, 87) * r1) * r2 + BITS * (.36f * h1 + .26f * r3 + .13f * r4)) + tf * (60 + 380 * h1 * lerp(.4f, 1.f, r2) + 260 * r3 * lerp(.4f, 1.f, h1) + 130 * r4) + wall * (.22f + .58f * r1 + .36f * r2 + BITS * (.08f * r3 + .03f * r4));
+		size_t i = (size_t)y * NX + x; Hp[i] = cl; Tf[i] = tf; Top[i] = min(base + cl + 18 * (pn(w, 150, 150, 80) - .5f) * (1 - A), 4850.f); } });
 }
 static void seaPlace()
 {
@@ -181,7 +181,7 @@ static void clouds(const std::vector<uint8_t> &S, const std::string &out)
 int main(int c, char **v)
 {
 	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -212,7 +212,7 @@ int main(int c, char **v)
 			float4 a = Sh.at(F3(uv.x * P1, uv.y * P1, h * P1 / L)); float3 w = (F3(a.y, a.z, a.w) - .52f) * (WARP * 230.f);
 			{ float X = (q.x + w.x) / DX - .5f, Y = (q.y + w.y) / DX - .5f, Z = clamp((h + w.z * .6f - Z0) / DZ - .5f, 0, NZ - 1.001f); int xi = (int)floorf(X), yi = (int)floorf(Y), zi = (int)Z; float u = X - xi, vv = Y - yi, t = Z - zi; auto pl = [&](int k) { return lerp(lerp(S[id(xi, yi, k)], S[id(xi + 1, yi, k)], u), lerp(S[id(xi, yi + 1, k)], S[id(xi + 1, yi + 1, k)], u), vv); }; s = lerp(pl(zi), pl(std::min(zi + 1, NZ - 1)), t);
 				if (sm > .02f) { auto tp = [&](const std::vector<float> &T) { auto g = [&](int i, int j) { return T[(size_t)(j & (NX - 1)) * NX + (i & (NX - 1))]; }; return lerp(lerp(g(xi, yi), g(xi + 1, yi), u), lerp(g(xi, yi + 1), g(xi + 1, yi + 1), u), vv); };
-					float hp = tp(Hp) - 1400 * (1 - sm), tz = tp(Top); crisp = smoothstep(.48f, .84f, 1 - (tz - h) / max(hp + 60, 220) + .9f * (a.x - .5f)); fm = lerp(1.f, lerp(.06f, .9f, crisp * smoothstep(.50f, .62f, c2.y)), saturate(sm * 2)); float p = min(tz - 1400 * (1 - sm) + w.z * .5f - h, h - sb) * .62f - 90 * (1 - smoothstep(30, 200, hp)); if (p > s) s = p;
+					float hp = tp(Hp) - 1400 * (1 - sm), tz = tp(Top); crisp = smoothstep(.48f, .84f, 1 - (tz - h) / max(hp + 60, 220) + .9f * (a.x - .5f)); fm = lerp(1.f, max(lerp(.05f, .7f, crisp * smoothstep(.54f, .64f, c2.y)), 1.5f * tp(Tf)), saturate(sm * 2)); crisp = max(crisp, saturate(1.5f * tp(Tf))); float p = min(tz - 1400 * (1 - sm) + w.z * .5f - h, h - sb) * .62f - 90 * (1 - smoothstep(30, 200, hp)); if (p > s) s = p;
 					if (p > -45 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, saturate((p + 45) / 55) * lerp(VEIL * lerp(.25f, 1.2f, smoothstep(.32f, .68f, .7f * pn(wuv, 12, 34, 85) + .3f * pn(wuv, 30, 84, 86))), 1.f, smoothstep(60, 300, hp) * lerp(1.f, crisp, FLANK))); } } }
 			if (s > -60 && s < 200)
 			{
