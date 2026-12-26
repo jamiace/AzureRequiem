@@ -264,6 +264,9 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	if (Jet)
 	{
 		Jet->SetActorHiddenInGame(Chase.noseView); Jet->Apply(S);
-		const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, 1.0 - azrw::plane::Smooth(-6, 4, Dir ? Dir->SunElevationDeg() : 30.0));
+		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
+		// 導演認可的穿雲影片裡鏡頭離飛機約 27 m、鏡頭前 24 m 內的雲比較淡；這裡鏡頭遠很多，照同樣比例放長，飛機在雲裡才會和影片一樣清楚【提案】
+		if (Dir) Dir->VolNearFadeM = Chase.noseView ? 24.f : 24.f * float(FMath::Clamp(FVector::Dist(FVector(P.x, P.y, P.z), FVector(S.pos.x, S.pos.y, S.pos.z)) / 27.0, 1.0, 2.5));
+		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, 1.0 - azrw::plane::Smooth(-6, 4, Dir ? Dir->SunElevationDeg() : 30.0));
 	}
 }

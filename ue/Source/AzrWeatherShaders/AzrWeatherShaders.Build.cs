@@ -13,6 +13,8 @@ public class AzrWeatherShaders : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "RHI", "RenderCore" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "CoreUObject", "Engine", "Renderer" });
-		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("Renderer"), "Private"));      // BlueNoise.h
+		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("Renderer"), "Private"));      // BlueNoise.h、ScenePrivate.h
+		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("Renderer"), "Internal"));      // ScenePrivate.h 會用到
+		PrivateIncludePathModuleNames.Add("Shaders");
 	}
 }
