@@ -1,9 +1,11 @@
 // 雲塔群：統計擺放的雲塔＋塔間薄層，烤成固定立體雲共用的三個檔（格式見 tools/ue/cloud_vol/bake.cpp、評審規格第二輪）。
 //   2026-12-26 導演：雲底像刀切。雲底不再用同一個高度切平，和凝結高度圓順接起來（round，m），那個高度有公里級的緩起伏（wave，m）。
-//     雲塔位置、高矮、雲量不變。要還原舊版：round 0。數值是【提案】。這一件單獨盲評贏原版 9 勝 1 敗 2 平
-//   還沒採用、預設關著的：
-//     小球感（leaf 1 blend 36 fill .5 nub 1 carve .35）：最小一代泡不畫、泡融成一體、小鼓包改由雜訊長出來。單獨贏，和 round 疊起來輸（雲底出現一排排波紋）
-//     減薄層（thin .54）：單獨贏，但海平線的橫線沒有改善。減碎雲（frag .3）、雲群壓低（low、tall）：輸
+//     雲塔位置、高矮不變。單獨盲評贏原版 9 勝 1 敗 2 平
+//   碎雲：塔和塔之間的薄片，薄到只剩一片的地方不要，留下來的邊緣陡、頂上鼓，成一朵朵小積雲（lump）。盲評贏只改雲底那版 9 勝 2 敗 1 平；海平線疊成橫線沒有解決
+//   小球感：最小一代泡不畫（leaf）、泡和泡融成一體（blend、fill），一級級小鼓包改由雜訊從大團表面長出來（nub、carve）。rag 是雲底自己的碎高低，不加的話雲底太光滑，會出現一排排波紋。
+//     盲評贏沒有這件的那版 8 勝 3 敗 1 平；金光那座大雲塔的頂變平、右緣變直，是已知缺點
+//     要還原舊版：round 0 lump 0 leaf 0 blend 0 nub 0 rag 0 carve .7 fill .3。數值都是【提案】
+//     試過會輸的：減碎雲（frag .3，完整的雲也被打薄）、雲群壓低（low、tall）
 //   擺放：疏密圖（順風拉長）→ 群（大小照冪次分布，小的多、大的少）→ 塔（同樣小的多、大的少，群中央高）→ 每座塔由往上長的熱氣泡疊成，
 //         泡上再長泡（兩代），底部切平。之後整體扭一點、由外往內刻，再換成真的距離。
 //   塔之間：很薄的一層，D 低所以透得到海。全部在一圈 87.1 km 內頭尾相接，沒有接縫，也不讀鏡頭。
@@ -14,7 +16,7 @@ static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, DX = L / NX;
 static const size_t N = (size_t)NX * NX;
 static Noise Sh, De;
-static float COV = 0.24f, SHEET = 1.f, CARVE = .7f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 0, BLEND = 0, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .3f, WAVE = 220, NUB = 0;
+static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2;
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 struct Rng { uint32_t h; float u() { h = h * 1664525u + 1013904223u; uint32_t x = h ^ (h >> 15); x *= 2246822519u; x ^= x >> 13; return (x >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * u(); } };
@@ -82,7 +84,7 @@ static void place()
 }
 int main(int c, char **v)
 {
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -100,7 +102,9 @@ int main(int c, char **v)
 		float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float f = field(uv), zb = baseZ(uv); float2 wuv = uv + F2(pn(uv, 40, 40, 60) - .5f, pn(uv, 40, 40, 61) - .5f) * .012f;
 		// 薄層：疏密圖中等以上的地方才有。底平、頂上一團團鼓起；離中心越遠越薄，先裂成一朵朵再散掉，邊緣不會是一刀切
 		float4 c1 = Sh.at(F3(wuv.x * 26, wuv.y * 34, .37f)), c2 = Sh.at(F3(uv.x * 90 + .1f * c1.y, uv.y * 110 + .1f * c1.z, .71f)); float core = 1000 * (f - THIN);
-		float th = SHEET * (core + 200 * (pn(wuv, 48, 100, 40) - .5f) + 420 * (c1.y - .54f) + 260 * (c2.y - .53f) + 110 * (c2.z - .53f)); th = 300 * (1 - expf(-max(th, 0) / 260)) - (th < 0 ? -th : 0);
+		float th = SHEET * (core + 200 * (pn(wuv, 48, 100, 40) - .5f) + 420 * (c1.y - .54f) + 260 * (c2.y - .53f) + 110 * (c2.z - .53f));
+		if (LUMP > 0) { th = LUMP * (th - 110); th = 420 * (1 - expf(-max(th, 0) / 380)) - (th < 0 ? -th : 0); }      // 薄到只剩一片的地方不要，留下來的邊緣陡、頂上鼓：遠看是一朵朵小積雲，不是一條條橫線
+		else th = 300 * (1 - expf(-max(th, 0) / 260)) - (th < 0 ? -th : 0);
 		float zs = zb + 20 + 80 * (pn(uv, 25, 25, 43) - .5f), dsh = SD * lerp(.02f, .16f, saturate(pn(wuv, 45, 90, 44) * 1.2f - .4f + th / 400));
 		for (int z = 0; z < NZ; z++)
 		{
@@ -110,10 +114,16 @@ int main(int c, char **v)
 			if (s > -60 && s < 200)
 			{
 				float4 b = Sh.at(F3(uv.x * P2 + .13f * a.y, uv.y * P2 + .13f * a.z, h * P2 / L)), e = Sh.at(F3(uv.y * P3 + .1f * b.y, uv.x * P3 + .1f * b.z, h * P3 / L)); float up = smoothstep(zb, zb + 350, h), ed = 1 - smoothstep(40, 200, s);
-				if (NUB > 0) { float4 n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); }; s += NUB * up * (110 * (bil(n.x) - .55f) + 60 * (bil(b.x) - .55f) + 34 * (bil(e.x) - .55f)); }
+				if (NUB > 0) { float4 n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); }; float top = smoothstep(zb + 500, zb + 1500, h); s += NUB * up * (110 * lerp(1.f, 1.35f, top) * (bil(n.x) - .55f) + 60 * lerp(1.f, 1.7f, top) * (bil(b.x) - .55f) + 34 * lerp(1.f, 1.7f, top) * (bil(e.x) - .55f)); }      // 高處對流強，鼓包大一點，塔頂才不會平、側邊才不會直
 				s -= CARVE * ed * (150 * (b.y - .47f) + 90 * (b.z - .49f) + lerp(35.f, 70.f, up) * (e.y - .50f) + 45 * (e.z - .5f));
 			}
-			if (ROUND > 0) { float bot = h - zb - WAVE * (c1.z - .52f) - .5f * WAVE * (a.y - .52f), hb = max(ROUND - fabsf(s - bot), 0); s = min(s, bot) - hb * hb / (4 * ROUND); } else s = min(s, (h - zb) * .8f + 22 * (a.x - .5f));
+			if (ROUND > 0)
+			{
+				// 小球感那套會讓雲底變太光滑，緩起伏的弧線整條露出來變成波紋；rag 讓雲底自己有大小不一的碎高低，弧線就看不成排
+				float bot = h - zb - WAVE * (c1.z - .52f) - (RAG > 0 ? .2f : .5f) * WAVE * (a.y - .52f), R = ROUND;
+				if (RAG > 0 && fabsf(h - zb) < 400) { float4 g = Sh.at(F3(uv.x * 71 + .3f * a.y, uv.y * 71 + .3f * a.w, h * 71 / L)), k = Sh.at(F3(uv.y * 190 + .15f * g.y, uv.x * 190 + .15f * g.z, h * 190 / L)); bot -= RAG * (130 * (g.y - .5f) + 90 * (g.z - .5f) + 70 * (k.y - .5f) + 40 * (k.z - .5f)); R = lerp(.4f, 1.f, saturate(s / 200)) * ROUND; }
+				float hb = max(R - fabsf(s - bot), 0); s = min(s, bot) - hb * hb / (4 * R);
+			} else s = min(s, (h - zb) * .8f + 22 * (a.x - .5f));
 			float sh = th < 0 ? th * .5f - fabsf(h - zs) : min((h - zs) * .8f, (zs + th - h) * .8f); if (sh > s) { s = sh; }
 			if (sh > -30 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, dsh * saturate((sh + 30) / 40)); }
 			Q[id(x, y, z)] = clamp(s, -FAR, 256);
