@@ -148,9 +148,10 @@ float3 AzrHi_CiExt(float3 m, float dz, float pix, AZRH_ARGS)
 		// 細節一定要是立體的（跟高度也有關）：只看東西南北的話，這 400 m 厚的一層裡每個細節都是一根直立的柱子，抬頭看全部朝頭頂集中，成了放射狀直紋（12-27 找到的原因）
 		//   也不能有固定走向。小的跟著大的推歪；每一處濃淡不同，有的地方平順、有的地方碎
 		float k1 = AZRH_T(F2(m.x / 41000.0 + 0.13, m.y / 41000.0 + 0.58), 3.0).w - 0.5, k2 = AZRH_T(F2(m.y / 33000.0 + 0.71, m.x / 33000.0 + 0.27), 3.0).w - 0.5; w *= 0.35 + 0.65 * smoothstep(-0.15, 0.20, k2 - 0.4 * k1);
-		float4 p = AZRH_N(AzrHi_Weave3(m, 3100.0, 0.3), 0.0); float3 e = F3(m.x + 700.0 * (p.x - 0.5), m.y + 700.0 * (p.y - 0.514), m.z);
-		float4 q = AZRH_N(AzrHi_Weave3(e, 1500.0, 0.7), 0.0), r1 = AZRH_N(AzrHi_Weave3(e, 640.0, 0.1), 0.0);
-		float n = 0.5 * (p.y - 0.514) + 0.4 * (p.z - 0.523) + 0.75 * (q.y - 0.514) + 0.55 * (q.z - 0.523) + (1.0 - smoothstep(8.0, 28.0, pix)) * (0.75 * (r1.y - 0.514) + 0.55 * (r1.z - 0.523));
+		float4 p = AZRH_N(AzrHi_Weave3(m, 5200.0, 0.3), 0.0); float3 e = F3(m.x + 260.0 * (p.x - 0.5), m.y + 260.0 * (p.y - 0.514), m.z);      // 推歪只推一點：推 700 m 會把小花紋拉成一圈圈平行的弧線，像指紋
+		float4 q = AZRH_N(AzrHi_Weave3(e, 1900.0, 0.7), 0.0), r1 = AZRH_N(AzrHi_Weave3(F3(e.y * 0.8 - e.x * 0.6, e.x * 0.8 + e.y * 0.6, e.z), 830.0, 0.1), 0.0);
+		float rough = smoothstep(0.38, 0.62, p.z), a1 = smoothstep(0.35, 0.65, q.x);      // 有的地方碎、有的地方平順，深淺也不一樣，看久才不會像花紋
+		float n = 0.7 * (p.y - 0.514) + 0.5 * (p.z - 0.523) + lerp(0.35, 1.0, rough) * (0.75 * (q.y - 0.514) + 0.5 * (q.z - 0.523)) + rough * a1 * (1.0 - smoothstep(8.0, 28.0, pix)) * (0.9 * (r1.y - 0.514) + 0.7 * (r1.z - 0.523));
 		f = max(f * (1.0 + w * n), 0.0); g = max(g * (1.0 + 1.3 * w * n), 0.0);
 	}
 	return AzrHi_Slab(m.z, dz, z1, 170.0, AZRH_TAU1 * g) + AzrHi_Slab(m.z, dz, z2, 210.0, AZRH_TAU2 * f);
