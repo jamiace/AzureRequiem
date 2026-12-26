@@ -16,7 +16,8 @@ static void check(bool ok, const std::string& w) { g_n++; if (!ok) { g_fail++; s
 
 struct Mode { int iu, iv; float a, ph; };
 static Texture3D g_A[3], g_B[3];
-static Texture2D g_shore;
+static Texture2D g_shore, g_sky2;
+static Texture3D g_isle;
 static SamplerState g_s;
 
 /** 合成第 c 層：幾道貼圖格子上的週期浪（u 軸＝順風；高度標準差 1 m），編碼成和烘焙檔一樣的 [0,1] */
@@ -61,7 +62,7 @@ static float3 Wpo(const Cfg& c, double xM, double yM, float T) {
   return AzrOceanV2_WPO(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), float3(0, 0, 0), T, c.W, c.Gain, c.Sh, c.Mi, c.Box, 1e7f);
 }
 static AzrV2Out Surf(const Cfg& c, double xM, double yM, float T, float3 camRel = float3(0, 0, -30000), float sunElev = 30.f) {
-  return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
+  return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, g_isle, g_s, g_sky2, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
                             c.W, c.Gain, c.Fm, c.Sh, c.Mi, c.Box, float3(0.0001f, 0.0002f, 0.0003f), float3(0.00004f, 0.0001f, 0.0003f), float3(0.004f, 0.0009f, 0.001f), float3(0.0033f, 0.0016f, 0.0011f),
                             float4(-0.5f, 0.3f, 0.5f, sunElev), float3(60000, 60000, 60000));
 }
@@ -262,12 +263,12 @@ int main() {
     float prev = 1, step1 = 0, lowC = 0, highC = 1, c0 = 0, z = 0; bool mono = true;
     for (int i = 0; i <= 200; i++) {
       const float k = 0.03f + i * 0.002f;
-      AzrV2_IslandReflect(g_shore, g_s, float2(0, 0), normalize(float3(1, 0, k)), Box, L, SunN, SkyL, 0.06f, 0.5f, c0, z);
+      AzrV2_IslandReflect(g_shore, g_s, g_isle, g_s, float2(0, 0), normalize(float3(1, 0, k)), Box, L, SunN, SkyL, 0.06f, 0.5f, c0, z);
       if (i == 0) lowC = c0;
       if (i > 0) { step1 = std::max(step1, std::fabs(prev - c0)); if (c0 > prev + 0.02f) mono = false; }
       prev = c0; highC = c0;
     }
-    float back = 0; AzrV2_IslandReflect(g_shore, g_s, float2(0, 0), normalize(float3(-1, 0, 0.05f)), Box, L, SunN, SkyL, 0.06f, 0.5f, back, z);
+    float back = 0; AzrV2_IslandReflect(g_shore, g_s, g_isle, g_s, float2(0, 0), normalize(float3(-1, 0, 0.05f)), Box, L, SunN, SkyL, 0.06f, 0.5f, back, z);
     std::printf("  島倒影覆蓋：低仰角 %.2f、高仰角 %.2f、相鄰 0.11° 最大差 %.3f；背對島 %.2f\n", lowC, highC, step1, back);
     check(lowC > 0.99f && highC == 0 && back == 0 && mono && step1 < 0.08f, "島倒影的邊是柔的（單調、沒有跳階）");
     // 近處的倒影法線：浪坡連續變化時，倒影仰角單調、不夾平、不翻折
