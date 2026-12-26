@@ -52,10 +52,10 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 	col *= P3.x * flick; return max(col / (1.0 + 0.3 * col), 0.0);
 }
 // 網頁的 0～1 是畫面亮度，這裡要換成真的亮度。完全跟著曝光走，白天晚上一樣亮就假了；固定一個值，正午看不到、夜裡整片白。取中間：天越亮火焰相對越淡【提案】
-float AzrFx_FlameNits(float White) { return 1.6 * pow(max(White, 1e-3), 0.7) * pow(2000.0, 0.3); }
+float AzrFx_FlameNits(float White) { return 1.6 * pow(max(White, 1e-3), 0.7) * pow(2000.0, 0.3) * lerp(1.0, 2.5, smoothstep(200.0, 3000.0, White)); }      // 白天再亮 2.5 倍，靠近噴口才會像網頁版一樣亮成一團；傍晚、夜晚照舊【提案】
 
-// 火焰擋掉多少背後的東西（0～1）。只用加的，後面是白雲時再加也還是白，看不出有火（522f314 的影片）；真的火焰裡發光的熱氣也會擋光。最多擋七成，越亮的地方擋越多，邊緣一樣淡到 0【提案】
-float AzrFx_FlameCover(float3 Col) { return 0.7 * (1.0 - exp(-2.2 * max(Col.r, max(Col.g, Col.b)))); }
+// 火焰擋掉多少背後的東西（0～1）。只用加的，後面是白雲時再加也還是白，看不出有火（522f314 的影片）；真的火焰裡發光的熱氣也會擋光。最多擋八成，越亮的地方擋越多，邊緣一樣淡到 0【提案】
+float AzrFx_FlameCover(float3 Col) { return 0.8 * (1.0 - exp(-2.2 * max(Col.r, max(Col.g, Col.b)))); }
 
 // Kind.x：0 煙團（Kind.y 第幾種）、1 翼尖尾跡、2 音爆傘、3 傘口的水氣盤、4 往後擴散的一圈。回傳多不透明
 float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time, Texture2D Puff, SamplerState SP)
