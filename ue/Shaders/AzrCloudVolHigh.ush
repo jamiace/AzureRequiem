@@ -154,20 +154,23 @@ float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { if (k < 0.5) return 
 //   每種週期都斜切整塊雜訊（第三個座標跟著走），不會一格一格重複
 float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZRH_ARGS)
 {
-	float y0 = AzrHi_CiOf(kind, p, pix, AZRH_PASS); if (y0 < 0.002) return 0.0;
+	const float g3 = AZRH_N(F3((p.x * 0.93 + p.y * 0.37) / 610.0, (p.y * 0.93 - p.x * 0.37) / 610.0, o + 0.2 + 0.33 * p.x / 610.0), max(log2(pix * 128.0 / 610.0), 0.0)).x - 0.5;
+	const float x1 = AZRH_N(F3((p.x * 0.77 - p.y * 0.64) / 370.0, (p.y * 0.77 + p.x * 0.64) / 370.0, o + 0.37 + 0.27 * p.y / 370.0), max(log2(pix * 128.0 / 370.0), 0.0)).x - 0.5;
+	float y0 = AzrHi_CiOf(kind, F2(p.x + 230.0 * g3, p.y + 230.0 * x1), pix, AZRH_PASS); if (y0 < 0.002) return 0.0;      // 推歪幾十公尺：分布圖的小洞是正圓的，像打孔
 	float4 h = AZRH_N(F3(p.x / 9400.0 + 0.2, p.y / 9400.0 + 0.6, o), 0.0);
 	float y = y0;
 	const float has = smoothstep(0.015, 0.07, y);      // 沒有雲的地方細節歸零，藍天才乾淨
 	// 大中小的濃淡：約 1～5 公里、500 m、150 m
-	float q = AZRH_N(F3(p.x / 5600.0, p.y / 5600.0, o + 0.45 + 0.31 * p.x / 5600.0), max(log2(pix * 128.0 / 5600.0), 0.0)).x - 0.5, g2 = AZRH_N(F3((p.y * 0.8 + p.x * 0.6) / 1900.0, (p.x * 0.8 - p.y * 0.6) / 1900.0, o + 0.9 + 0.29 * p.y / 1900.0), max(log2(pix * 128.0 / 1900.0), 0.0)).x - 0.5;
-	float g3 = AZRH_N(F3((p.x * 0.93 + p.y * 0.37) / 610.0, (p.y * 0.93 - p.x * 0.37) / 610.0, o + 0.2 + 0.33 * p.x / 610.0), max(log2(pix * 128.0 / 610.0), 0.0)).x - 0.5;
+	//   大的兩種順著風拉長 3.0 倍：高空的風向從幾百公尺以上的濃淡看出來（照片 20、54），不靠細絲
+	const float u = p.x * c + p.y * s, v = p.y * c - p.x * s;
+	float q = AZRH_N(F3(u / (5600.0 * 3.0), v / 5600.0, o + 0.45 + 0.31 * v / 5600.0), max(log2(pix * 128.0 / 5600.0), 0.0)).x - 0.5, g2 = AZRH_N(F3(u / (1900.0 * 3.0) + 0.21 * v / 1900.0, v / 1900.0, o + 0.9 + 0.29 * v / 1900.0), max(log2(pix * 128.0 / 1900.0), 0.0)).x - 0.5;
 	y = max(y * (1.0 + has * 1.6 * (0.9 * q + lerp(0.35, 1.0, smoothstep(0.35, 0.65, h.x)) * (g2 + 0.7 * g3))), 0.0);
 	// 清楚靠雲邊的小碎片（照片 20）：約 50～200 m，不分方向，邊上、縫旁、薄的地方才咬，厚的中間平順
-	//   一塊一塊有的碎、有的平順。大片薄紗到處都薄，全咬會像砂紙，只留一點；哪裡是薄紗照世界位置分（分布圖成塊的只有原點頭頂那一帶，每 88、136 公里重複），不看鏡頭
+	//   一塊一塊有的碎、有的平順。只長在成塊的雲的邊上；大片薄紗、很淡的地方不加，加了像砂紙（12-27）。哪裡是薄紗照世界位置分（分布圖成塊的只有原點頭頂那一帶，每 88、136 公里重複），不看鏡頭
 	float2 r0 = F2((p.x - 5298.0) * c + (p.y + 4064.0) * s, (p.y + 4064.0) * c - (p.x - 5298.0) * s); const float Lp = kind < 0.5 ? 88000.0 : 136000.0; r0.x -= Lp * floor(r0.x / Lp + 0.5); r0.y -= Lp * floor(r0.y / Lp + 0.5);
 	const float veil = smoothstep(9500.0, 16500.0, sqrt(r0.x * r0.x + r0.y * r0.y) + 5000.0 * (h.x - 0.5));
-	const float ed = has * lerp(0.45 + 0.55 * smoothstep(-0.10, 0.16, g2 + 0.5 * q), 0.4 * smoothstep(-0.10, 0.16, g2 + 0.5 * q), veil) * lerp(0.15, 1.0, 1.0 - smoothstep(0.12, 0.45, y)), wx = 1.0 - smoothstep(9.0, 18.0, pix);
-	float x1 = AZRH_N(F3((p.x * 0.77 - p.y * 0.64) / 370.0, (p.y * 0.77 + p.x * 0.64) / 370.0, o + 0.37 + 0.27 * p.y / 370.0), max(log2(pix * 128.0 / 370.0), 0.0)).x - 0.5, x2 = 0.0;
+	const float ed = has * (1.0 - veil) * smoothstep(0.10, 0.26, y0) * (0.45 + 0.55 * smoothstep(-0.10, 0.16, g2 + 0.5 * q)) * lerp(0.15, 1.0, 1.0 - smoothstep(0.12, 0.45, y)), wx = 1.0 - smoothstep(9.0, 18.0, pix);
+	float x2 = 0.0;
 	if (wx > 0.0) x2 = wx * (AZRH_N(F3((p.x * 0.34 + p.y * 0.94) / 145.0, (p.y * 0.34 - p.x * 0.94) / 145.0, o + 0.64 + 0.31 * p.x / 145.0), max(log2(pix * 128.0 / 145.0), 0.0)).x - 0.5);
 	y = max(y * (1.0 + ed * (1.8 * x1 + 1.6 * x2)), 0.0);
 	return y * smoothstep(0.028, 0.168, y);
