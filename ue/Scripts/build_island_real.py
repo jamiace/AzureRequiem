@@ -11,6 +11,7 @@ SRC = os.environ.get("AZR_GROVE_DIR", "D:/Azure_Unreal/ue_data/grove")
 USH, HAZE = "/Project/AzrWeather/AzrIslandReal.ush", "/Project/AzrWeather/AzrHaze.ush"
 F1, F3, F4 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3, U.CustomMaterialOutputType.CMOT_FLOAT4
 MP = U.MaterialProperty
+TESTS = os.environ.get("AZR_ISLE_TESTS", "0") == "1"
 
 
 def material(name, mpc, build, **props):
@@ -22,6 +23,7 @@ def material(name, mpc, build, **props):
     for err in (bw.MEL.recompile_material(mat) or []):
         bw.fail("材質編譯錯誤 %s：%s" % (name, err))
     bw.EAL.save_loaded_asset(mat)
+    far_bend.tiers(mat)
     return mat
 
 
@@ -79,16 +81,24 @@ def near(g, base, nrm, rock, wp, vn):
             g.custom("近景細節：法線", "return AzrIsland_NearN(N, D);", [("N", nrm), ("D", dd)], F3, include=USH))
 
 
-def terrain(g):
+def terrain(g, one=False, detail=True):
+    """one＝地表函式一個像素只算一次、五個輸出一起拿（原本每個輸出各呼叫一次）；detail＝要不要近景細節（關掉只給量時間用）"""
     far_bend.wire(g, g.mat)      # 40 km 外跟著海面往下彎；底下的世界座標都用還原過的（far_bend.rest）
     wp, vn = far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
     ins = [("Map", m), ("W", wp), ("N0", vn)]
+    if one:
+        surf = g.custom("島：一次算完", "AzrIslandOut O = AzrIsland_Surface(Map, MapSampler, W, N0, Cam, AzrIsland_SteepK(W, Cam)); OutN = O.N; OutRock = O.Rock; OutRough = O.Rough; OutSpec = O.Spec; return O.Base;",
+                        ins + [("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))], F3, include=USH, outputs=[("OutN", F3), ("OutRock", F1), ("OutRough", F1), ("OutSpec", F1)])
     def out(d, field, t, steep=False):      # steep＝底色和法線：2 km 內陡坡換新貼法，要鏡頭位置；岩石、粗糙、高光和鏡頭無關
+        if one:
+            # 附加輸出轉一手成單輸出的節點，後面接法和原本一樣
+            return surf if field == "Base" else g.custom("島：取" + d, "return X;", [("X", (surf, "Out" + field))], t, include=USH)
         c = [("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))] if steep else []
         return g.custom("島：" + d, "return AzrIsland_Surface(Map, MapSampler, W, N0, %s).%s;" % ("Cam, AzrIsland_SteepK(W, Cam)" if steep else "W, 0.0", field), ins + c, t, include=USH)
     base, nrm = out("底色", "Base", F3, True), out("法線", "N", F3, True)
-    base, nrm = near(g, base, nrm, out("岩石程度", "Rock", F1), wp, vn)
+    if detail:
+        base, nrm = near(g, base, nrm, out("岩石程度", "Rock", F1), wp, vn)
     base = backlit(g, base, vn)
     # 山谷水氣：底色和法線往水氣靠，明暗交給引擎（日落時自然是天色）
     cam = g.node(U.MaterialExpressionCameraPositionWS, -1800)
@@ -120,22 +130,24 @@ def grove(g):
     g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, vn, vn), MP.MP_EMISSIVE_COLOR)
 
 
-def keep_area(ns, name):
-    """遠處簡化時保住葉子的總面積，不然小葉全被丟掉、只剩葉團裡的粗塊。UE 5.7 起 preserve_area 改名 shape_preservation；設不進去要報失敗，不可以默默跳過（r39 就是這樣）"""
+def keep_area(ns, name, shape=None):
+    """shape 預設保面積。遠處簡化時保住葉子的總面積，不然小葉全被丟掉、只剩葉團裡的粗塊。UE 5.7 起 preserve_area 改名 shape_preservation；設不進去要報失敗，不可以默默跳過（r39 就是這樣）"""
+    want = shape or U.NaniteShapePreservation.PRESERVE_AREA
     try:
-        ns.set_editor_property("shape_preservation", U.NaniteShapePreservation.PRESERVE_AREA)
+        ns.set_editor_property("shape_preservation", want)
         got = ns.get_editor_property("shape_preservation")
         bw.log("%s：Nanite 遠處保形＝%s" % (name, got))
-        if got != U.NaniteShapePreservation.PRESERVE_AREA: bw.fail("%s：Nanite 保形設不進去，現在是 %s" % (name, got))
+        if got != want: bw.fail("%s：Nanite 保形設不進去，現在是 %s" % (name, got))
     except Exception as e:
         bw.fail("%s：Nanite 保形設不進去：%s" % (name, e))
 
 
-def meshes(mat):
+def meshes(mat, prefix="SM_AzrGrove_", shape=None):
+    want = shape or U.NaniteShapePreservation.PRESERVE_AREA
     for k in "ABCDE":
-        name = "SM_AzrGrove_" + k
+        name = prefix + k
         t = U.AssetImportTask()
-        for a, b in (("filename", SRC + "/" + name + ".obj"), ("destination_path", bw.ROOT + "/Meshes"), ("destination_name", name), ("automated", True), ("replace_existing", True), ("save", True)):
+        for a, b in (("filename", SRC + "/SM_AzrGrove_" + k + ".obj"), ("destination_path", bw.ROOT + "/Meshes"), ("destination_name", name), ("automated", True), ("replace_existing", True), ("save", True)):
             t.set_editor_property(a, b)
         U.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
         got = [str(p) for p in t.get_editor_property("imported_object_paths")]
@@ -147,9 +159,9 @@ def meshes(mat):
         try:
             ns = m.get_editor_property("nanite_settings")
             ns.set_editor_property("enabled", True)
-            keep_area(ns, name)
+            keep_area(ns, name, want)
             m.set_editor_property("nanite_settings", ns)
-            if m.get_editor_property("nanite_settings").get_editor_property("shape_preservation") != U.NaniteShapePreservation.PRESERVE_AREA: bw.fail("%s：網格上的 Nanite 保形沒有生效" % name)
+            if m.get_editor_property("nanite_settings").get_editor_property("shape_preservation") != want: bw.fail("%s：網格上的 Nanite 保形沒有生效" % name)
         except Exception as e:
             bw.fail("開 Nanite：%s" % e)
         b = m.get_bounds()
@@ -161,8 +173,14 @@ def main():
     mpc = bw.EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")
     # 雙面：各塊分開簡化後接縫會裂開不到一個像素，單面時從裂縫鑽進去只看得到背面、一路穿到天空（日落的亮點、白天暗崖上的細白線）
     material("M_AzrIslandReal", mpc, terrain, two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
-    meshes(material("M_AzrGrove", mpc, grove, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True,
-                    used_with_nanite=True, used_with_instanced_static_meshes=True))
+    grove_mat = material("M_AzrGrove", mpc, grove, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True,
+                    used_with_nanite=True, used_with_instanced_static_meshes=True)
+    meshes(grove_mat)
+    isle = dict(two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
+    material("M_AzrIslandReal_One", mpc, lambda g: terrain(g, one=True), **isle)      # 遊戲預設用這個（azr.IsleGround 1）；上面那份留著當對照
+    if TESTS:      # 省時間的候選與量測用（tools/ue/island_perf/README.md）；遊戲預設不用，量過、並排過才換上
+        material("M_AzrIslandReal_NoNear", mpc, lambda g: terrain(g, detail=False), **isle)
+        meshes(grove_mat, "SM_AzrGroveVox_", U.NaniteShapePreservation.VOXELIZE)
     for p in far_bend.audit():
         bw.fail("遠處下彎漏接：%s（登記或接上，見 ue/docs/far-bend.md）" % p)
     bw.log("島與樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))

@@ -7,13 +7,36 @@ namespace azrw::plane
 {
 // ---- 後燃器（Afterburner.ts afterburnerParams 原式；r＝噴流半徑，F-14 .55 m）
 struct Burner { double len = 0, wide = 1, core = 0, mantle = 0, dry = 0, diaGain = 0, diaSpace = 1, diaCount = 1, flow = 0, gain = 0, halo = 0, haloR = 0, inner = 0, heat = 0; bool visible = false; };
+inline constexpr double kDiaStep = 0.88, kDiaSize = 0.80;      // 亮點每往後一格：間距、大小剩幾成（導演 12-27「越遠要越淡越小」；網頁兩個都是 1、後面的圓盤 1 − .07 × 格）。亮度在 AzrAircraftFx.ush
 inline Burner BurnerAt(double r, double throttle, double ab, double altM, double night)
 {
 	Burner b; const double thr = Clamp(throttle, 0, 1), a = Clamp(ab, 0, 1), n = Clamp(night, 0, 1), altK = Clamp(1 - std::exp(-std::max(0.0, altM) / 8500), 0, 1), dryLen = r * (2.4 + 5 * thr), dryK = Smooth(.12, 1, thr);
 	b.len = dryLen + std::max(0.0, r * 20 * (1 + .25 * altK) - dryLen) * std::pow(a, 1.25); b.wide = (1 + .12 * a + .35 * altK * a) * (1 + .2 * std::sin(3.141592653589793 * a)); b.dry = .4 * dryK * (1 - a);
 	b.core = .22 * Smooth(.5, 1, thr) * (1 - a) + a * (.85 + .15 * thr); b.mantle = std::pow(a, .8) * (.75 + .25 * thr); b.diaSpace = r * 2 * (.75 + .6 * thr + .25 * a) * (1 + .9 * altK); b.diaCount = (1.5 + 3.5 * thr * a) * (1 - .35 * altK);
-	b.diaGain = a * (.45 + .55 * thr) * (1 - .4 * altK); b.flow = 60 + 140 * thr + 220 * a; b.gain = .34 + .66 * n;      /* 白天淡：網頁 .62，在這裡的陽光下像不透明的火把【提案】 */ b.halo = a * (.1 + .9 * n); b.haloR = r * 7;
+	b.diaGain = a * (.45 + .55 * thr) * (1 - .4 * altK); b.flow = 60 + 140 * thr + 220 * a; b.gain = .62 + .38 * n; b.halo = a * (.1 + .9 * n); b.haloR = r * 7;
 	b.inner = ((.3 + .15 * altK) * dryK * (1 - a) + a * (.7 + .3 * thr) * (1 + .15 * altK)) * (1 + .2 * n); b.heat = .4 * dryK * (1 - a) + a * (.7 + .3 * thr); b.visible = b.core + b.mantle + b.dry + b.halo > .003; return b;
+}
+
+/** 天有多黑（0 白天～1 夜裡），看太陽仰角：網頁 AtmosphereCycle.ts daylight 原式 */
+inline double NightAt(double sunElDeg) { return 1 - Smooth(-.15, .34, std::sin(sunElDeg * .017453292519943295)); }
+
+/** 只照飛機的夜間月光，整組照網頁 src/render/skyLight.ts aircraftNight（數值、公式、方向都一樣；檢查：tools/ue/f14/night_parity_test.cpp）
+ *    46.75 導演：「夜晚飛機太暗，要反射月光；夜裡飛機要比地面亮很多很多」、46.76 導演：「太亮了，降低40%亮度」。
+ *    太陽 10 度以上全部沒有作用；太陽 −1 度以上沿太陽那側、帶日光色，−8 度以下轉成月亮那側、冷白月光；仰角至少墊到約 24 度。
+ *  fill 機身補光（網頁 45.28 skinFill，導演：「追尾視角時自機暗暗的，打個自帶光」）：天光 × 1.6 ＋ 直射 × .4，太陽 −6 度以下和網頁一樣；−1 度以上不給（白天要不要，等導演決定）
+ *  dir 朝光源（北、東、上）；col 強度×顏色（網頁單位：1＝畫面剛好白）；amb 四周實景的倍率；dirK 引擎太陽、月亮照到機身的倍率。晴天（網頁 storm 0） */
+struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}, fill{0, 0, 0}; double amb = 1, dirK = 1, moon = 0; };      // moon＝場景月光照機身幾成（網頁 moonLight 的 k）
+inline NightLight AircraftNight(const V3& sun, const V3& moon)
+{
+	// 網頁的日光色（晴天預設 × 下午暖色 × 大氣透射）調成亮度 .86，太陽 0～11 度每半度一格；由網頁程式算出來
+	static const double Sun[23][3] = {{3.76935, 0.08190, 0.00089}, {3.76935, 0.08190, 0.00089}, {3.62153, 0.12570, 0.00225}, {3.45213, 0.17585, 0.00427}, {3.26034, 0.23260, 0.00689}, {3.07852, 0.28632, 0.01010}, {2.92312, 0.33205, 0.01469}, {2.78188, 0.37349, 0.02009}, {2.63477, 0.41649, 0.02733}, {2.53393, 0.44569, 0.03499}, {2.43166, 0.47514, 0.04446}, {2.35434, 0.49727, 0.05293}, {2.30183, 0.51182, 0.06338}, {2.24956, 0.52638, 0.07312}, {2.19721, 0.54083, 0.08407}, {2.17023, 0.54781, 0.09441}, {2.14373, 0.55486, 0.10256}, {2.14192, 0.55439, 0.11257}, {2.11595, 0.56153, 0.11832}, {2.11462, 0.56118, 0.12576}, {2.11321, 0.56080, 0.13360}, {2.11248, 0.56061, 0.13767}, {2.13630, 0.55294, 0.14350}};
+	const double el = std::asin(Clamp(sun.z, -1, 1)) * 57.29577951308232, w = 1 - Smooth(-4, 10, el), f = 1 - Smooth(-8, -1, el);
+	const double tN = Clamp((-6 - el) / 6, 0, 1), up = Clamp((moon.z - .01) / .2, 0, 1), sceneK = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up), k = 1 - (.18 * (1 - Smooth(6, 10, el)) + (.4 - .18) * (1 - Smooth(-6, -1, el)));
+	const double e = Clamp(el * 2, 0, 22); const int i = std::min(int(e), 21); const double t = e - i, g = (3.0 + 1.6 * (1 - sceneK) * f) * w * k;
+	const auto C = [&](int c, double m) { return Mix(Mix(Sun[i][c], Sun[i + 1][c], t), m, f) * g; };
+	NightLight o; o.dir = Unit(Unit({moon.x, moon.y, std::max(moon.z, .42)}) * f + Unit({sun.x, sun.y, std::max(sun.z, .42)}) * (1 - f)); o.col = {C(0, .78), C(1, .87), C(2, 1.0)}; o.amb = (1 + 2.2 * w) * k; o.dirK = k;
+	// 夜裡的天光色 × .36 × .8 × π × 1.6，場景月光色 (.55, .68, 1) × .24 × 1.2 × π × .4，都再乘夜間倍率 amb。
+	o.moon = sceneK; const double fw = 1 - Smooth(-6, -1, el), fh = .36 * .8 * 3.141592653589793 * 1.6, fm = .24 * 1.2 * 3.141592653589793 * .4 * sceneK; o.fill = (V3{.009721217, .023153366, .061246054} * (fh * fw) + V3{.55, .68, 1.0} * (fm * fw)) * o.amb; return o;
 }
 
 // ---- 水氣的強度。Hum＝空氣濕度（網頁：晴 .8、陰 1、雨 1.25）；F-14 最大過載 8
@@ -21,13 +44,13 @@ constexpr double MaxG = 8;
 inline double DynQ(const PlaneState& s) { return Clamp(std::exp(-std::max(0.0, s.pos.z) / 8500) * std::pow(s.speed / 230, 2), 0, 2.2); }
 inline double WingVapor(const PlaneState& s, double Hum)      // 機翼、機背上的水氣（wingVapor.ts vaporStrength），.05 以下沒有
 {
-	const double sp = Clamp((s.speed - 125) / 110, 0, 1), ld = Clamp((s.nG - MaxG * .45 * (1 - .25 * Clamp(DynQ(s) - .6, 0, 1))) / (MaxG * .4), 0, 1); return sp * std::min(1.3, std::max(Clamp((s.alphaDeg - 7) / 11, 0, 1), ld * .85)) * Clamp(Hum, .8, 1.25);
+	const double sp = Clamp((s.speed - 125) / 110, 0, 1), ld = Clamp((std::fabs(s.nG) - MaxG * .45 * (1 - .25 * Clamp(DynQ(s) - .6, 0, 1))) / (MaxG * .4), 0, 1); return sp * std::min(1.3, std::max(Clamp((s.alphaDeg - 7) / 11, 0, 1), ld * .85) * (s.highG > .5 ? 1.35 : 1) + (s.highG > .5 ? .25 : 0)) * Clamp(Hum, .8, 1.25);
 }
 inline double Wet(const PlaneState& s, double Hum) { return Clamp(Hum - Clamp((s.pos.z - 6000) / 6000, 0, .5), .4, 1.3); }
 inline double TipVapor(const PlaneState& s, double Hum, int side, double t)      // 翼尖尾跡（GameView.ts tipK）：看這一側機翼的升力，滾轉時只有上升那一側拉出來
 {
-	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, s.nG - side * s.roll * 5.5 * qn);
-	const double flick = .82 + .18 * std::sin(t * 23 + 1.7) * std::sin(t * 7.3 + 1); return Clamp((s.speed - 120) / 80, 0, 1) * std::max(Clamp((g - th) / (MaxG * .3), 0, 1), base) * Clamp(wet, .6, 1.3) * flick * 1.5;
+	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, std::fabs(s.nG) - side * s.rollK * 5.5 * qn);
+	const double flick = .82 + .18 * std::sin(t * 23 + 1.7) * std::sin(t * 7.3 + 1); return Clamp((s.speed - 120) / 80, 0, 1) * std::max({Clamp((g - th) / (MaxG * .3), 0, 1), s.highG > .5 && std::fabs(s.nG) > 3 ? .55 : 0, base}) * Clamp(wet, .6, 1.3) * flick * 1.5;
 }
 inline double SonicVapor(const PlaneState& s, double Hum)      // 穿音速：機身中段一圈
 {
@@ -41,6 +64,8 @@ inline double Rand(unsigned a, unsigned b, unsigned c) { unsigned h = a * 0x9E37
 struct PuffKind { double vx, vy, life0, life1, s0, s1, aK, aMax, drag; };
 inline constexpr PuffKind PuffWing{1, 2.5, .2, .36, 2.0, 5.4, .62, .9, .6}, PuffTail{1, 2, .18, .3, 1.5, 4.2, .58 * .75, .85, .6}, PuffFin{1, 2, .18, .3, 1.5, 4.2, .58 * .55, .85, .6}, PuffSonic{0, 0, .1, .18, 2.2, 4.5, .5, .5, .4};
 inline double PuffSize(double a, double b, double t) { return a + (b - a) * (1 - (1 - t) * (1 - t)); }
-inline double PuffFade(double t) { return (1 - t) * (1 - t * .3) * std::min(1.0, t * 12 + .25); }
+inline double PuffFade(double t) { return (1 - t) * (1 - t * .3) * Smooth(0, 1, t * 12); }      // 淡入照網頁 46.82 的 fadeIn：從 0 開始，不會一冒出來就有兩成五
+/** 音爆什麼時候炸（網頁 Sim.ts updateBooms）：降到 .95 馬赫以下、而且離上次過了 20 秒才準備好；到 1 馬赫炸一次。導演 42.14：「音爆後面還有兩三次較弱的」 */
+struct BoomOnce { bool armed = false; double since = 99; bool Step(double speed, double dt) { since += dt; const double m = speed / 340; if (m < .95 && since > 20) armed = true; else if (armed && m >= 1) { armed = false; since = 0; return true; } return false; } };
 constexpr double PuffAmount = 1.0 / 3;      // 47.03 導演：顆數是 46.87 的三分之一，大小、濃度不變
 }  // namespace azrw::plane

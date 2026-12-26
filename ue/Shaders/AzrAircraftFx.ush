@@ -9,9 +9,27 @@ float AzrFx_N(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2
 float3 AzrFx_Mantle(float t) { const float3 a = float3(1.0, 0.74, 0.32), b = float3(1.0, 0.43, 0.1), c = float3(0.62, 0.13, 0.04); return t < 0.3 ? lerp(a, b, t / 0.3) : lerp(b, c, (t - 0.3) / 0.7); }
 float2 AzrFx_Rot(float2 q, float a) { float s = sin(a), c = cos(a); return float2(q.x * c + q.y * s, q.y * c - q.x * s); }
 
+// 網頁的著色器直接輸出螢幕上的顏色（sRGB，PostFX.ts 結尾不再轉換），Unreal 要線性的亮度。1 以下照 sRGB 換，1 以上（網頁已是全白）照原數
+float3 AzrFx_Lin(float3 C) { C = max(C, 0.0); return C >= 1.0 ? C : (C <= 0.04045 ? C / 12.92 : pow((C + 0.055) / 1.055, 2.4)); }
+float3 AzrFx_Enc(float3 L) { L = saturate(L); return L <= 0.0031308 ? L * 12.92 : 1.055 * pow(max(L, 1e-6), 1.0 / 2.4) - 0.055; }
+// 疊光（火焰、火星）：網頁是「螢幕上的背景＋C」。先用調色曲線算出背景在螢幕上多亮，加上 C，再反算 Unreal 該多加多少亮度。背景取飛機四周實景在視線後面那一塊，白天夜裡都用同一條式子
+float3 AzrFx_Add(float3 C, float3 V, float White, TextureCube Env, SamplerState Smp, float4 F0, float4 F1, float4 I0, float4 I1)
+{
+	const float3 b = AzrFx_Enc(AzrTone_Fwd(AzrAir_Env(Env, Smp, -V, 4.0) / max(White, 1e-3), F0, F1)); return max(AzrTone_Inv(min(AzrFx_Lin(b + max(C, 0.0)), AzrTone_Cap(I1)), I0, I1) - AzrTone_Inv(AzrFx_Lin(b), I0, I1), 0.0) * White;
+}
+// 網頁的 1＝畫面剛好白。照網頁：白天、晚上都一樣，濃淡只由 Afterburner.ts 的 gain（白天 .62、夜裡 1）決定，不另外加亮
+float AzrFx_FlameNits(float White) { return max(White, 1e-3); }
 // Part.x：0 沿軸長條、1 正後方圓盤（Part.y 層號）、2 機尾光暈；Ax.x＝鏡頭順著尾焰看的程度、Ax.y＝這一層離噴口幾公尺。P0～P3 見 AzrF14Fx.cpp Flames()。回傳 0～3 的顯示亮度
-// 視線和尾焰軸夾角的餘弦：小於 REAR0 看到長條，大於 REAR1 看到正後方的圓盤。網頁 .62～.97，斜後方 28 度會看到一顆顆浮著的亮點，改成 .90～.99【提案】
-static const float AZRFX_REAR0 = 0.90, AZRFX_REAR1 = 0.99;
+// 視線和尾焰軸夾角的餘弦：小於 REAR0 看到長條，大於 REAR1 看到正後方的圓盤。照網頁 .62～.97
+static const float AZRFX_REAR0 = 0.62;
+static const float AZRFX_REAR1 = 0.97;
+// 噴口後面的亮點（激波鑽石）：導演 12-27 01:28「後燃器的星星越遠要越淡越小才對」。網頁 Afterburner.ts:210、237 每格一樣大、間距一樣，只照 exp(−格數／5) 慢慢淡；這裡每往後一格：間距 × .88、大小 × .8、亮度 × .68【提案】
+// 第一格的位置、大小、亮度和網頁一樣。間距、大小同 AzrPlaneFx.h 的 kDia*，要一起改
+static const float AZRFX_DIA_STEP = 0.88;
+static const float AZRFX_DIA_SIZE = 0.80;
+static const float AZRFX_DIA_DIM = 0.68;
+float AzrFx_DiaGain(float K, float Count) { return exp(-0.5 / max(Count, 0.1)) * pow(AZRFX_DIA_DIM, K) * (1.0 - smoothstep(Count - 0.5, Count + 0.7, K + 0.5)); }
+float AzrFx_DiaCell(float Z) { return log(max(1.0 - Z * (1.0 - AZRFX_DIA_STEP), 1e-3)) / log(AZRFX_DIA_STEP); }      // 離噴口 Z 個第一格的長度＝第幾格（有小數）
 float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, float4 P2, float4 P3, Texture2D Side, SamplerState SS, Texture2D Noise, SamplerState SN, Texture2D Rear, SamplerState SR)
 {
 	const float tm = P0.x, Len = P0.y, Rad = P0.z, Wide = P0.w; float3 col = 0.0; const float flick = 0.92 + 0.08 * sin(tm * 53.0) * sin(tm * 31.7 + 1.3), px = max(length(ddx(Uv)), length(ddy(Uv))), lod = max(log2(max(px * 200.0, 1e-4)), 0.0);
@@ -19,7 +37,7 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 	{
 		const float t = Uv.x, v = Uv.y, vc = 0.5 + (v - 0.5) * Wide, zm = t * Len, sx = Side.SampleLevel(SS, float2(t, saturate(vc)), lod).r, sy = Side.SampleLevel(SS, float2(t, v), lod).g;
 		const float n1 = Noise.SampleLevel(SN, float2(zm / (Rad * 14.0) - P2.z, v), lod).r, n2 = Noise.SampleLevel(SN, float2(zm / (Rad * 6.0) - P2.w, v * 0.9 + 0.05), lod).g;
-		const float turb = lerp(1.0, clamp(0.25 + 1.5 * (n1 * 0.6 + n2 * 0.4), 0.0, 2.0), smoothstep(0.02, 0.3, t)), dcl = zm / P2.x, dia = Noise.SampleLevel(SN, float2(dcl, saturate(vc)), lod).b * exp(-dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl));
+		const float turb = lerp(1.0, clamp(0.25 + 1.5 * (n1 * 0.6 + n2 * 0.4), 0.0, 2.0), smoothstep(0.02, 0.3, t)), dcl = AzrFx_DiaCell(max(zm, 0.0) / P2.x), dk = floor(dcl), ds = pow(AZRFX_DIA_SIZE, dk), dia = Noise.SampleLevel(SN, float2(saturate(0.5 + (dcl - dk - 0.5) * pow(AZRFX_DIA_STEP / AZRFX_DIA_SIZE, dk)), saturate(0.5 + (vc - 0.5) / ds)), lod).b * AzrFx_DiaGain(dk, P2.y);
 		col = sx * float3(0.55, 0.72, 1.0) * P1.x * (0.85 + 0.3 * n2) + sy * AzrFx_Mantle(t) * P1.y * turb + dia * float3(1.0, 0.94, 0.8) * P1.w + (sx * float3(0.35, 0.52, 1.0) + sy * float3(0.25, 0.36, 0.8) * 0.3 * turb) * P1.z;
 		col *= (1.0 - smoothstep(AZRFX_REAR0, AZRFX_REAR1, abs(Ax.x))) * smoothstep(0.0, 0.025, t);
 	}
@@ -34,7 +52,7 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 		}
 		else      // 每一格激波鑽石：中間的亮盤和外圈
 		{
-			const float dcl = L - 1.5, w = exp(-dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl)) * (1.0 - smoothstep(0.7, 1.0, Ax.y / max(Len, 1e-3)));
+			const float w = AzrFx_DiaGain(L - 2.0, P2.y) * (1.0 - smoothstep(0.7, 1.0, Ax.y / max(Len, 1e-3)));
 			col = (exp(-d * d / 0.2) * 0.5 * float3(1.0, 0.94, 0.8) + AzrFx_G((d - 0.76) / 0.08) * 0.55 * float3(1.0, 0.78, 0.5) * (0.8 + 0.6 * hn.x)) * P1.w * w;
 		}
 		col *= (1.0 - smoothstep(0.92, 1.0, d)) * smoothstep(AZRFX_REAR0, AZRFX_REAR1, Ax.x) * 0.8;
@@ -45,10 +63,13 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 		col = r.r * float3(0.7, 0.82, 1.0) * (P1.x + 0.5 * P1.w) + r.g * float3(1.0, 0.58, 0.2) * P1.y * (0.6 + 0.8 * n) + (r.r * float3(0.35, 0.52, 1.0) + r.g * float3(0.25, 0.36, 0.8) * 0.3) * P1.z; col *= smoothstep(AZRFX_REAR0, AZRFX_REAR1, Ax.x) * 0.8;
 	}
 	else { const float2 q = Uv * 2.0 - 1.0; const float d2 = dot(q, q); col = float3(1.0, 0.55, 0.26) * exp(-d2 * 4.5) * (1.0 - smoothstep(0.55, 1.0, d2)) * P3.y * 0.35; }
-	col *= P3.x * flick; return max(col / (1.0 + 0.3 * col), 0.0);
+	col *= P3.x * flick; col = max(col / (1.0 + 0.3 * col), 0.0);
+	return col;
 }
-// 網頁的 0～1 是畫面亮度，這裡要換成真的亮度。完全跟著曝光走，白天晚上一樣亮就假了；固定一個值，正午看不到、夜裡整片白。取中間：天越亮火焰相對越淡【提案】
-float AzrFx_FlameNits(float White) { return 1.6 * pow(max(White, 1e-3), 0.7) * pow(2000.0, 0.3); }
+
+
+// 火焰擋掉多少背後的東西：照網頁是純疊光（AdditiveBlending），不擋
+float AzrFx_FlameCover(float3 Col) { return 0.0; }
 
 // Kind.x：0 煙團（Kind.y 第幾種）、1 翼尖尾跡、2 音爆傘、3 傘口的水氣盤、4 往後擴散的一圈。回傳多不透明
 float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time, Texture2D Puff, SamplerState SP)
@@ -63,8 +84,18 @@ float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time
 	const float2 q = Uv * 2.0 - 1.0; const float r = length(q), nz = AzrFx_N(q / max(r, 1e-3) * 2.2 + float2(10.0 + r * 4.0 - Time * 2.0, 3.0));
 	return clamp(A * (Kind.x < 3.5 ? smoothstep(0.16, 0.62, r + (nz - 0.5) * 0.12) * (1.0 - smoothstep(0.74, 1.0, r + (nz - 0.5) * 0.16)) : AzrFx_G((r - 0.84) / 0.085) * (0.7 + 0.3 * nz)), 0.0, 0.95);
 }
-// 水氣是一團霧，太陽從哪邊照都會散出來：法線直接朝太陽，反照率 .5（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
+// 水氣是一團霧，太陽從哪邊照都會散出來：當成正對太陽、反照率 .5 的面（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
 float3 AzrFx_MistAmb(float3 V, TextureCube Env, SamplerState Smp) { return (AzrAir_Env(Env, Smp, float3(0, 0, 1), 5.0) + AzrAir_Env(Env, Smp, float3(0, 0, -1), 5.0) + AzrAir_Env(Env, Smp, V, 5.0) + AzrAir_Env(Env, Smp, -V, 5.0)) * 0.25; }
+float3 AzrFx_MistLit(float3 V, TextureCube Env, SamplerState Smp) { return AzrFx_MistAmb(V, Env, Smp) + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (0.5 / 3.14159265); }      // 太陽＝第一盞大氣燈；這裡沒算雲投下來的影子
+// 煙團的明暗，照網頁 Effects.ts 的煙：當成一顆有起伏的球，向陽面亮、背光面暗，再乘貼圖的明暗（網頁最多三成五跟著天色，這裡的陽光、天光是真的亮度，全部跟著）
+float AzrFx_PuffShade(float2 Uv, float2 Kind, float3 V, Texture2D Puff, SamplerState SP)
+{
+	const float2 q = Uv - 0.5, dx = ddx(Uv), dy = ddy(Uv); if (Kind.x > 0.5) return 1.0;      // 尾跡、音爆傘是純色
+	const float det = dx.x * dy.y - dx.y * dy.x; float2 p = abs(det) > 1e-12 ? float2(q.x * dy.y - q.y * dy.x, q.y * dx.x - q.x * dx.y) / det : 0.0; p *= 2.0 * length(q) / max(length(p), 1e-6);      // 貼圖轉過角度，換回畫面上的左右上下
+	const float3 n = normalize(ResolvedView.ViewRight * p.x * 0.9 - ResolvedView.ViewUp * p.y * 0.9 + V * sqrt(max(0.05, 1.0 - dot(p, p) * 0.8)));
+	const float lit = saturate(dot(n, ResolvedView.AtmosphereLightDirection[0].xyz) * 0.6 + 0.45); const float2 c = float2(fmod(round(Kind.y), 2.0), floor(round(Kind.y) / 2.0)) * 0.5;
+	return 0.97 * (0.78 + 0.27 * lit) * (0.72 + 0.4 * Puff.SampleLevel(SP, c + clamp(Uv, 0.01, 0.99) * 0.5, max(log2(max(max(length(dx), length(dy)) * 256.0, 1e-4)), 0.0)).r);
+}
 // 後燃器後面的熱浪：背景在畫面上晃多少（網頁 PostFX.ts 的 plume）。Uv.x 沿軸 0～1、Uv.y 橫向幾個半寬；Along 沿軸幾個半寬；A＝最大晃動（畫面高的比例）
 float2 AzrFx_Heat(float2 Uv, float Along, float A, float Time)
 {

@@ -37,6 +37,10 @@ public:
 	/** 自動截圖時關掉玩家輸入 */
 	bool bInputLocked = false;
 	bool bShowHelp = true;
+	/** 左上角的 FPS：讀取、淡入時不顯示，設定頁也可以關 */
+	bool bShowFps = true;
+	/** 空＝空拍機的說明；有內容就換成這幾行，也不顯示空拍機的速度段 */
+	TArray<FString> HelpLines;
 	/** HUD 顯示的短訊息（截圖路徑等）與到期時間 */
 	FString StatusText;
 	double StatusUntil = 0;
@@ -55,7 +59,7 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
 	float VerticalFovDeg = 45.f;      // 16:9 時水平 73 度。原本 60（水平 92 度）最左最右放大到中央的 2.05 倍，近雲在畫面邊緣被拉扯；45 度是 1.54 倍。飛機追尾鏡頭要用同一個值【提案】
 
-private:
+protected:      // 可操控的 F-14（AzureRequiem/Game/AzrJetPawn）沿用鏡頭、面板、截圖
 	void ReadInput(azrw::DroneInput& In, bool& bBookmark, int32& BookmarkIdx);
 	void SyncTransform();
 	double FloorBelow() const;

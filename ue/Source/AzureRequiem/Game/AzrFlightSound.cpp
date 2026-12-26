@@ -1,0 +1,62 @@
+// UAzrFlightSound 實作
+#include "Game/AzrFlightSound.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Async/Async.h"
+#include "Decoders/VorbisAudioInfo.h"
+#include "Interfaces/IAudioFormat.h"
+#include <atomic>
+
+namespace
+{
+/** 引擎內建的 ogg 解碼：整個檔案放記憶體，播到哪解到哪 */
+struct FOgg : azrmus::Source
+{
+	TArray<uint8> File; FVorbisAudioInfo Ogg; FSoundQualityInfo Info = {}; TArray<int16> Pcm; bool bEnd = false;
+	bool Load(const FString& Path) { return FFileHelper::LoadFileToArray(File, *Path, FILEREAD_Silent) && Ogg.ReadCompressedInfo(File.GetData(), File.Num(), &Info) && Info.NumChannels == 2 && Info.SampleRate > 0; }
+	virtual double Length() const override { return Info.Duration; }
+	virtual int Rate() const override { return Info.SampleRate; }
+	virtual void Read(float* Out, int Frames, bool bLoop) override
+	{
+		if (bEnd) { FMemory::Memzero(Out, Frames * 2 * sizeof(float)); return; }
+		Pcm.SetNumUninitialized(Frames * 2, EAllowShrinking::No); bEnd = Ogg.ReadCompressedData(reinterpret_cast<uint8*>(Pcm.GetData()), bLoop, Frames * 4) && !bLoop; for (int32 I = 0; I < Frames * 2; I++) Out[I] = Pcm[I] / 32768.f;
+	}
+};
+struct FSong : azrmus::Loading { FOgg Song; std::atomic<int> Now{Wait}; virtual EState State() const override { return EState(Now.load(std::memory_order_acquire)); } virtual azrmus::Source* Get() override { return &Song; } };
+/** 在背景讀檔，不擋聲音 */
+std::shared_ptr<azrmus::Loading> OpenSong(int Key)
+{
+	std::shared_ptr<FSong> S = std::make_shared<FSong>(); const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), FString::Printf(TEXT("AzrWeather/Music/%02d.ogg"), Key));
+	Async(EAsyncExecution::ThreadPool, [S, Path]() { const bool bOk = S->Song.Load(Path); if (!bOk) UE_LOG(LogTemp, Warning, TEXT("配樂：找不到或讀不了 %s"), *Path); S->Now.store(bOk ? azrmus::Loading::Ready : azrmus::Loading::Missing, std::memory_order_release); });
+	return S;
+}
+}
+
+UAzrFlightSound* UAzrFlightSound::Attach(AActor* Owner)
+{
+	TArray<uint8> Raw; const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("AzrWeather/Sound/f14_snd.bin"));
+	if (!Owner) return nullptr;
+	UAzrFlightSound* S = NewObject<UAzrFlightSound>(Owner); LoadVorbisLibraries(); S->Songs.Open = OpenSong;
+	if (!FFileHelper::LoadFileToArray(Raw, *File, FILEREAD_Silent)) { UE_LOG(LogTemp, Warning, TEXT("飛行聲音：找不到 %s，這次沒有飛行聲音"), *File); }
+	else if (!S->Mix.bank.Read(Raw.GetData(), Raw.Num())) { UE_LOG(LogTemp, Error, TEXT("飛行聲音：%s 壞了"), *File); S->Mix.bank = azrsnd::Bank(); }
+	S->NumChannels = 2; S->bAllowSpatialization = false; S->bAutoActivate = false; S->bIsUISound = true;      // 暫停時由混音自己淡出，不靠引擎停
+	S->RegisterComponent(); if (USceneComponent* Root = Owner->GetRootComponent()) S->AttachToComponent(Root, FAttachmentTransformRules::KeepRelativeTransform);
+	S->Start(); UE_LOG(LogTemp, Display, TEXT("飛行聲音：開始播")); return S;
+}
+
+bool UAzrFlightSound::Init(int32& SampleRate) { NumChannels = 2; Rate = SampleRate; Mix.Init(SampleRate); return true; }
+
+int32 UAzrFlightSound::OnGenerateAudio(float* OutAudio, int32 NumSamples) 
+{
+	Mix.Render(Heard, OutAudio, NumSamples / 2); Songs.Render(SongHeard, OutAudio, NumSamples / 2, Rate);
+	for (int32 I = 0; I < NumSamples; I++) OutAudio[I] = FMath::Clamp(OutAudio[I], -1.f, 1.f); return NumSamples;
+}
+
+void UAzrFlightSound::Music(int Cue, double Fade) { Song.cue = Cue; Song.fade = Fade; Song.serial++; }
+
+void UAzrFlightSound::Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp)
+{
+	Now.active = bFlying; Now.ab = Air.afterburner; Now.highG = Air.highG; Now.stall = Air.stalled || Air.stallWarn; Now.pullUp = bPullUp && bFlying; Now.throttle = Air.throttle; Now.abLevel = Air.abVis;
+	Now.speed = Air.speed / FMath::Max(1.0, azr::VmaxAt(Def, Air.pos.y)); Now.g = Air.g; Now.volume = Volume * Intro; Now.flight = FlightVolume; Now.sfx = SfxVolume; Song.volume = MusicVolume; Song.master = Volume * Intro;
+	SynthCommand([this, S = Now, M = Song]() { Heard = S; SongHeard = M; });
+}

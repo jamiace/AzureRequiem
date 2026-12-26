@@ -5,6 +5,7 @@
 #include "AzrDronePawn.h"
 #include "AzrF14.h"
 #include "AzrWeatherDirector.h"
+#include "AzrWeatherGameMode.h"
 #include "Camera/PlayerCameraManager.h"
 #include "ContentStreaming.h"
 #include "Core/AzrJsonLite.h"
@@ -21,6 +22,8 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -61,6 +64,35 @@ std::string ToUtf8(const FString& S)
 }
 FString FromUtf8(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
 std::atomic<int32> GJpgPending{0};      // 還沒寫完的 JPG
+
+/** 記下引擎的 Nanite 滿載警告（「Nanite … overflow detected」）。滿載時會有東西整塊不見（2026-12-27：島的地面不見、只剩樹），畫面不能算數，拍完要大聲講 */
+class FNaniteOverflowWatch : public FOutputDevice
+{
+public:
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type, const FName&) override
+	{
+		if (!V || !FCString::Strstr(V, TEXT("Nanite")) || !FCString::Strstr(V, TEXT("overflow detected"))) return;
+		FScopeLock L(&Lock); Lines.Add(V);
+	}
+	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+	void Start() { if (!bOn && GLog) { bOn = true; GLog->AddOutputDevice(this); } }
+	/** 拍完呼叫：有滿載就寫 nanite_overflow.txt 並記成錯誤；沒有就刪掉上次留下的 */
+	void Report(const FString& Dir)
+	{
+		if (!bOn) return;
+		if (GLog) { GLog->Flush(); GLog->RemoveOutputDevice(this); }
+		bOn = false;
+		TArray<FString> Got; { FScopeLock L(&Lock); Got = MoveTemp(Lines); Lines.Reset(); }
+		const FString File = FPaths::Combine(Dir, TEXT("nanite_overflow.txt"));
+		if (Got.Num() == 0) { IFileManager::Get().Delete(*File, false, true, true); UE_LOG(LogAzrShots, Log, TEXT("Nanite 小塊沒有超量")); return; }
+		FFileHelper::SaveStringToFile(FString::Join(Got, TEXT("\n")), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		UE_LOG(LogAzrShots, Error, TEXT("Nanite 小塊超量 %d 次：畫面可能少東西，這一輪不算過關。最後一次：%s（全部在 %s）"), Got.Num(), *Got.Last(), *File);
+	}
+private:
+	FCriticalSection Lock; TArray<FString> Lines; bool bOn = false;
+};
+FNaniteOverflowWatch& NaniteWatch() { static FNaniteOverflowWatch* W = new FNaniteOverflowWatch(); return *W; }      // 故意不釋放：程式結束時記錄系統可能還在用
 }  // namespace
 
 AAzrShotRunner::AAzrShotRunner()
@@ -73,6 +105,7 @@ AAzrShotRunner::AAzrShotRunner()
 bool AAzrShotRunner::InitFromCommandLine()
 {
 	FString Arg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AzrFly="), Arg, false) || FParse::Value(FCommandLine::Get(), TEXT("AzrShots="), Arg, false)) NaniteWatch().Start();
 	if (FParse::Value(FCommandLine::Get(), TEXT("AzrFly="), Arg, false)) return InitFly(Arg);
 	if (!FParse::Value(FCommandLine::Get(), TEXT("AzrShots="), Arg, false)) return false;
 	Arg.TrimStartAndEndInline();
@@ -515,6 +548,10 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 		case EStage::FlyFlush:
 			TickFly(DeltaSeconds);
 			return;
+		case EStage::PerfHold:
+		case EStage::PerfRun:
+			TickPerf(DeltaSeconds);
+			return;
 		case EStage::Watch:
 			TickWatch(Now);
 			return;
@@ -557,16 +594,15 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 		return true;
 	}
 	FlyArgs.SetNumZeroed(8);
-	// -AzrFlyPlane=1：路線上飛的是 F-14，鏡頭跟著它；-AzrFlyCam="0:chase;18:side;30:front"＝第幾秒換到哪個角度（名稱見 AzrPlanePath.h 的 CamByName）
+	// -AzrFlyPlane=1：路線上飛的是 F-14，鏡頭跟著它；-AzrFlyCam="0:chase;18:side;30:front"＝第幾秒換到哪個角度（名稱、數字寫法、慢慢轉的寫法見 AzrPlanePath.h 的 CamByName、CamScript）
 	int32 WantPlane = 0;
 	if (FlyPath.Num() >= 2 && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyPlane="), WantPlane) && WantPlane > 0)
 	{
 		std::vector<std::array<double, 4>> P;
 		for (const TStaticArray<double, 9>& R : FlyPath) P.push_back({R[0], R[1], R[2], R[3]});
 		PlanePath.Build(P);
-		FString Cam; TArray<FString> Keys;
-		if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCam="), Cam, false)) Cam.TrimQuotes().ParseIntoArray(Keys, TEXT(";"));
-		for (const FString& K : Keys) { FString A, B; if (K.Split(TEXT(":"), &A, &B)) PlaneCams.push_back({FCString::Atod(*A), azrw::plane::CamByName(ToUtf8(B))}); }
+		FString Cam;
+		if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCam="), Cam, false)) PlaneCams = azrw::plane::CamScript(ToUtf8(Cam.TrimQuotes()));
 	}
 	FlyPreset = TEXT("clear");
 	FParse::Value(FCommandLine::Get(), TEXT("AzrPreset="), FlyPreset);
@@ -578,6 +614,13 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
 	IFileManager::Get().MakeDirectory(*OutDir, true);
 	FlyCsv = TEXT("frame,sim_s,alt_ft,real_ms,x_m,y_m,z_m,yaw,pitch,roll,vfov,hour,cloud_dx_m,cloud_dy_m\n");
+	FString PerfArg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AzrPerf="), PerfArg, false))
+	{
+		bPerf = InitPerf(PerfArg);
+		if (bPerf && bFlyDump) { UE_LOG(LogAzrShots, Error, TEXT("-AzrPerf 不可和 -AzrFlyDump 一起用（存圖會拖慢）")); bPerf = false; }
+		if (!bPerf) { FPlatformMisc::RequestExit(false, TEXT("AzrPerf")); return true; }
+	}
 	Stage = EStage::FlySettle;
 	SetActorTickEnabled(true);
 	return true;
@@ -601,7 +644,7 @@ void AAzrShotRunner::PlaceFly(double T)
 			const FRotator R = FRotationMatrix::MakeFromXZ(FVector(L.x, L.y, L.z), FVector(S.camUp.x, S.camUp.y, S.camUp.z)).Rotator();
 			Pawn->RollDeg = R.Roll;
 			Pawn->Teleport(C.x, C.y, C.z, R.Yaw, R.Pitch);
-			const double SunEl = AAzrWeatherDirector::Find(GetWorld()) ? AAzrWeatherDirector::Find(GetWorld())->SunElevationDeg() : 30.0; Jet->UpdateFx(PlanePath, T, FVector(C.x, C.y, C.z) * 100.0, 1.0 - azrw::plane::Smooth(-6, 4, SunEl));
+			const double SunEl = AAzrWeatherDirector::Find(GetWorld()) ? AAzrWeatherDirector::Find(GetWorld())->SunElevationDeg() : 30.0; Jet->UpdateFx(PlanePath, T, FVector(C.x, C.y, C.z) * 100.0, azrw::plane::NightAt(SunEl));
 			// 這裡排在這一格更新鏡頭之後：不補更新的話，鏡頭會比飛機慢一格，飛機看起來遠好幾公尺，格率不穩時還會前後抖
 			if (APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0.f);
 		}
@@ -654,6 +697,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		{
 			FString Msg;
 			if (!Dir->ApplyPresetByName(FlyPreset, true, Msg)) UE_LOG(LogAzrShots, Warning, TEXT("%s"), *Msg);
+			if (bPerf) AAzrWeatherGameMode::ApplyFlightLook(*Dir);
 			FString FSet; TArray<FString> FP;      // -AzrFlySet=名稱=值,名稱=值：錄影時改總表參數
 			if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlySet="), FSet, false) && FSet.ParseIntoArray(FP, TEXT(",")) > 0)
 				for (const FString& One : FP)
@@ -691,6 +735,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		if (ReadyAt == 0) { ReadyAt = Now; Frames = 1; UE_LOG(LogAzrShots, Log, TEXT("著色器剩 %d，等了 %.0f 秒，準備起飛"), NSh, Now - StageStart); }
 		int32 Warm = 240; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySettle="), Warm);      // 雲端用 CPU 算圖時改小；預設不變
 		if (Frames < Warm || Now - ReadyAt < 6.0) return;
+		if (bPerf) { StartPerfHold(); return; }
 		Frames = 0;
 		FlyLastReal = Now;
 		Stage = EStage::Fly;
@@ -743,12 +788,14 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 	}
 	if (Now - StageStart < 3.0 || GJpgPending > 0) return;      // 等最後幾張截圖寫完
 	Stage = EStage::Done;
+	NaniteWatch().Report(OutDir);
 	FPlatformMisc::RequestExit(false, TEXT("AzrFly"));
 }
 
 void AAzrShotRunner::Finish()
 {
 	Stage = EStage::Done;
+	NaniteWatch().Report(OutDir);
 	const FString Json = FString::Printf(TEXT("{\n  \"shots\": [\n%s\n  ],\n  \"failed\": %d\n}\n"), *FString::Join(Results, TEXT(",\n")), Failed);
 	FFileHelper::SaveStringToFile(Json, *FPaths::Combine(OutDir, TEXT("shots_result.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	UE_LOG(LogAzrShots, Log, TEXT("自動截圖完成：%d 張，失敗 %d"), Results.Num(), Failed);

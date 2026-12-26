@@ -1,6 +1,7 @@
 // =====================================================================================================
 // AzrCloudVolHigh.ush：固定立體雲上面的幾層雲（2026-12-26，導演：「云海在上面都没有云了。不是说过云要好几层吗？」「一整片的薄云呢」）。
-//   0 中層雲：約 14,000～16,500 ft，成片的雲胞，邊緣散成一小朵一小朵
+//   0 中層雲：約 21,500～24,500 ft（6,540～7,470 m），成片的雲胞，邊緣散成一小朵一小朵。原本在 4,000～4,950 m，新雲海的大雲堆高到 4,804 m 會撞到；
+//     也不能只抬到 5,300 m：和導演客機影片並排的鏡頭在 6,200 m，會正好埋在這層裡，所以整層放到鏡頭上面
 //   1 卷雲絲：約 35,000 ft；2 一整片的薄雲：約 40,000 ft。三層走向、大小都不同
 // 規則和 AzrCloudVol.ush 一樣：只看世界座標，鏡頭遠近只決定讀多糊的縮小層；光只有太陽、月亮、天空。
 //   VolHi：RGBA8 線性，4096×4096，會重複。R＝薄雲、G＝卷雲絲、B＝中層雲多厚、A＝高低起伏（tools/ue/cloud_vol/make_high.py）
@@ -12,13 +13,17 @@
 #pragma once
 #ifndef AZR_CPP
 #define AZRH_T(uv, l) VolHi.SampleLevel(HiSmp, uv, l)
+#define AZRH_T2(uv, l) VolHi2.SampleLevel(HiSmp, uv, l)
 #define AZRH_N(uvw, l) Shape.SampleLevel(Smp, uvw, l)
-#define AZRH_ARGS Texture2D VolHi, SamplerState HiSmp, Texture3D Shape, SamplerState Smp
-#define AZRH_PASS VolHi, HiSmp, Shape, Smp
+// HiKind＝中層雲用哪一種分布（azr.CloudHigh）：1＝原本的、2＝滿天、3＝兩側少量。高空薄雲、卷雲三種都一樣
+#define AZRH_ARGS Texture2D VolHi, Texture2D VolHi2, SamplerState HiSmp, Texture3D Shape, SamplerState Smp, float HiKind
+#define AZRH_PASS VolHi, VolHi2, HiSmp, Shape, Smp, HiKind
 #endif
-static const float AZRH_Z0 = 3900.0;      // 這個高度以上才是上層雲（m）
-static const float AZRH_MID0 = 3980.0;
-static const float AZRH_MID1 = 4950.0;
+static const float AZRH_Z0 = AZRV_Z0 + AZRV_H + 20.0;      // 這個高度以上才是上層雲（m）。跟著低雲的範圍走（AzrCloudVol.ush，要先 include），低雲長高不會被切平；要低過 AZRH_MID0 − 120
+static const float AZRH_MID0 = 6500.0;
+static const float AZRH_MID1 = 7470.0;
+static const float AZRH_DECK0 = 5500.0;
+static const float AZRH_DECK1 = 8400.0;      // 分布 2、3 在哪一段高度（m）
 static const float AZRH_CI0 = 10000.0;
 static const float AZRH_CI1 = 13000.0;      // 中層、高層各在哪一段高度
 static const float AZRH_MID_EXT = 0.015;
@@ -38,17 +43,68 @@ float AzrHi_SegAt(float t, float StepM)
 	float r = i / 2.0; return r - floor(r) < 0.01 ? 2.0 * L : 0.0;
 }
 // 走向：(c, s)＝U 軸在世界的方向（東、北）；L＝一圈多大（m）
-float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float pix, AZRH_ARGS) { return AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), max(log2(max(pix, 1.0) * 4096.0 / L), 0.0)); }
+float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float pix, AZRH_ARGS)
+{
+	const float l = max(log2(max(pix, 1.0) * 4096.0 / L), 0.0); float4 v = AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), l);
+	if (AzrDisN > 0)      // 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃、恢復時兩片雲照比例混）。只差雲環沒有抬高：這幾層各有固定的上下界
+	{
+		const AzrDisPt o = AzrDis_Sum(F3(x, y, 0.0));
+		if (o.rest > 0.0) { const float X = x + o.d.x, Y = y + o.d.y, k = max(1.0 - o.cut / AZRD_GONE, 0.0) * o.gain; float4 w = AZRH_T(F2((X * c + Y * s) / L + off.x, (Y * c - X * s) / L + off.y), l); w.x *= k; w.y *= k; w.z *= k; const float a = o.rest, b = 1.0 - a; v.x = v.x * b + w.x * a; v.y = v.y * b + w.y * a; v.z = v.z * b + w.z * a; v.w = v.w * b + w.w * a; }
+	}
+	return v;
+}
 float4 AzrHi_Mid(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9397, -0.3420, 64000.0, F2(0.13, 0.37), pix, AZRH_PASS); }      // 走向方位 110 度
 float4 AzrHi_Ci1(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.5000, 0.8660, 88000.0, F2(0.61, 0.22), pix, AZRH_PASS); }      // 30 度
 float4 AzrHi_Ci2(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9659, 0.2588, 136000.0, F2(0.32, 0.71), pix, AZRH_PASS); }      // 75 度
 
 float AzrHi_MidTop(float b) { return 0.14 + 0.86 * saturate(b * 1.15); }      // 中層雲這裡有多厚（最厚＝1）
+float AzrHi_Lo(float K) { return K > 1.5 ? AZRH_DECK0 : AZRH_MID0; }
+float AzrHi_Hi(float K) { return K > 1.5 ? AZRH_DECK1 : AZRH_MID1; }
+// ---- 分布 2（滿天，照 基準_日落09）、3（兩側少量，照 基準_日落08）：貼圖 VolHi2（tools/ue/cloud_vol/make_high2.py），兩層不同高度、不同走向 ----
+//   一層的資料：x＝多厚（0～1）、y＝底在多高（m）
+struct AzrHiDeck { float2 A; float2 B; };
+static const float AZRH_OFFX = 0.75;
+static const float AZRH_OFFY = 0.28;      // 主層貼圖往哪裡推：西邊看出去大片連著、幾道縫
+static const float AZRH_OFF3X = 0.59;
+static const float AZRH_OFF3Y = 0.02;      // 分布 3 推到哪裡：日落08 機位看出去，左右各幾群、太陽上方乾淨
+static const float AZRH_DA_H = 1050.0;
+static const float AZRH_D3_H = 560.0;      // 分布 3 最厚多少（m）：日落08 的雲塊扁而長
+static const float AZRH_DA_EXT = 0.011;
+static const float AZRH_DB_H = 520.0;
+static const float AZRH_DB_EXT = 0.009;      // 主層、上層最厚多少（m）、最濃的消光（1/m）
+AzrHiDeck AzrHi_Deck(float x, float y, float pix, AZRH_ARGS)
+{
+	float la = max(log2(max(pix, 1.0) * 4096.0 / 90000.0), 0.0), lb = max(log2(max(pix, 1.0) * 4096.0 / 74000.0), 0.0);
+	float4 a = AZRH_T2(F2((x * -0.5344 + y * 0.8453) / 90000.0 + (HiKind > 2.5 ? AZRH_OFF3X : AZRH_OFFX), (-y * 0.5344 - x * 0.8453) / 90000.0 + (HiKind > 2.5 ? AZRH_OFF3Y : AZRH_OFFY)), la), b = AZRH_T2(F2((x * 0.9397 + y * 0.3420) / 74000.0 + 0.27, (y * 0.9397 - x * 0.3420) / 74000.0 + 0.64), lb);
+	AzrHiDeck o; o.A = F2(HiKind > 2.5 ? a.z : a.x, AZRH_DECK0 + 120.0 + 700.0 * saturate((a.w - 0.2) / 0.6)); o.B = F2(HiKind > 2.5 ? 0.0 : b.y, 7250.0 + 500.0 * saturate((b.w - 0.2) / 0.6)); return o;
+}
+// 一層在這一點的消光。b＝這裡多厚、v0＝離底多高；底跟著厚薄鼓下來一點，不是一刀切平
+float AzrHi_DeckLayer(float b, float z, float zb, float H, float ext, float dip, float vp)
+{
+	float top = 0.10 + 0.90 * saturate(b), wide = top + min(3.0 * vp / H, 0.8), v = ((z - zb) / H - 0.55 * (1.0 - top) - dip + 0.5 * (wide - top)) / wide;      // 厚的地方往下掛（.55）：低太陽能從下面、旁邊照到，才會一塊亮一塊暗
+	return ext * top / wide * smoothstep(0.02, 0.30, b) * smoothstep(0.0, 0.30, v) * (1.0 - smoothstep(0.55, 1.0, v));
+}
+float AzrHi_DeckTau(float b, float H, float ext) { return ext * H * 0.60 * (0.10 + 0.90 * saturate(b)) * smoothstep(0.02, 0.30, b); }      // 整層垂直多厚：上面那條的積分近似
+float AzrHi_DeckExt(float3 m, float pix, float vp, AZRH_ARGS)
+{
+	if (m.z < AZRH_DECK0 || m.z > AZRH_DECK1) return 0.0;
+	AzrHiDeck D = AzrHi_Deck(m.x, m.y, pix, AZRH_PASS); if (max(D.A.x, D.B.x) <= 0.004) return 0.0;
+	float w = 1.0 - smoothstep(20.0, 90.0, pix), r = 0.0, dip = 0.0;
+	if (w > 0.0)
+	{	// 貼圖一格約 22 m，近處的碎邊用立體雜訊補；斜切整塊雜訊，不會排成格子
+		float u = m.x * -0.5344 + m.y * 0.8453, v = -m.y * 0.5344 - m.x * 0.8453;      // 順著走向拉長：碎邊是撕開的絮，不是一顆顆小石頭
+		float4 n = AZRH_N(F3(u * 0.45 + 0.20 * v, v, m.z * 1.2 + 0.31 * u) / 1500.0, 0.0), k = AZRH_N(F3(u * 0.50 + 0.2 * m.z, v * 0.94, m.z * 1.2 + 0.27 * v) / 460.0, 0.0);
+		r = w * (0.22 * (n.y - 0.514) + 0.18 * (n.z - 0.523) + 0.14 * (k.y - 0.514) + 0.09 * (k.z - 0.523)); dip = w * (0.34 * (n.x - 0.5) + 0.10 * (k.x - 0.5));
+	}
+	float a = max(D.A.x + smoothstep(0.0, 0.10, D.A.x) * (r - 0.12 * w) * (1.0 - 0.45 * smoothstep(0.35, 0.8, D.A.x)), 0.0), b = max(D.B.x + smoothstep(0.0, 0.10, D.B.x) * (r - 0.12 * w), 0.0);
+	return AzrHi_DeckLayer(a, m.z, D.A.y, (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H), AZRH_DA_EXT, dip, vp) + AzrHi_DeckLayer(b, m.z, D.B.y, AZRH_DB_H, AZRH_DB_EXT, dip, vp);
+}
 // 中層雲在這一點的消光（1/m）。vp＝一個像素有多高（m）：一百多公里外，雲邊、雲底那條亮邊比一個像素還薄，每格有時取到、有時沒取到，日落時會一閃一閃；
 //   所以遠處上下攤開到約三個像素、濃度等比例變淡，總共多厚不變。往光源取樣要用同一個寬度，不然攤出來的外緣沒有東西擋光，會更亮
 float AzrHi_Vp(float pix) { return max(pix - 8.0, 0.0); }
 float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 {
+	if (HiKind > 1.5) return AzrHi_DeckExt(m, pix, vp, AZRH_PASS);
 	if (m.z < AZRH_MID0 || m.z > AZRH_MID1) return 0.0;
 	float4 a = AzrHi_Mid(m.x, m.y, pix, AZRH_PASS); if (a.z <= 0.004) return 0.0;
 	float w = 1.0 - smoothstep(20.0, 90.0, pix), b = a.z, dip = 0.0, zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6), v0 = (m.z - zb) / AZRH_MID_H;
@@ -62,7 +118,13 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 	return AZRH_MID_EXT * top / wide * smoothstep(0.02, 0.42, b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v));
 }
 // 中層雲垂直方向總共多厚（光學厚度）。上面那條的積分近似
-float AzrHi_MidTau(float x, float y, float pix, AZRH_ARGS) { float b = AzrHi_Mid(x, y, pix, AZRH_PASS).z; return AZRH_MID_EXT * AZRH_MID_H * 0.55 * smoothstep(0.02, 0.42, b) * AzrHi_MidTop(b); }
+float AzrHi_MidTau(float x, float y, float pix, AZRH_ARGS)
+{
+	if (HiKind > 1.5) { AzrHiDeck D = AzrHi_Deck(x, y, pix, AZRH_PASS); return AzrHi_DeckTau(D.A.x, (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H), AZRH_DA_EXT) + AzrHi_DeckTau(D.B.x, AZRH_DB_H, AZRH_DB_EXT); }
+	float b = AzrHi_Mid(x, y, pix, AZRH_PASS).z; return AZRH_MID_EXT * AZRH_MID_H * 0.55 * smoothstep(0.02, 0.42, b) * AzrHi_MidTop(b);
+}
+// 這附近有沒有中層雲（給繪製步驟跳過空的地方用）
+float AzrHi_MidAny(float x, float y, float pix, AZRH_ARGS) { if (HiKind > 1.5) { AzrHiDeck D = AzrHi_Deck(x, y, pix, AZRH_PASS); return max(D.A.x, D.B.x); } return AzrHi_Mid(x, y, pix, AZRH_PASS).z; }
 
 // 高空兩層：上下兩頭淡、中間濃（1 − u²）。x＝這一段（中點 m、往前 dz 公尺高度差）的平均消光、y＝這一點上面還有多少光學厚度、z＝整層多少
 float AzrHi_Prof(float u) { u = max(min(u, 1.0), -1.0); return 0.75 * u - 0.25 * u * u * u; }
@@ -72,20 +134,25 @@ float3 AzrHi_Slab(float z, float dz, float zc, float h, float tau)
 }
 // 細絲用的雜訊座標：Lx、Ly＝沿、橫走向一圈多大（m）。以前只在同一個切片上平鋪，每 370 m × 900 m 就一模一樣重複一次，天上排成布紋、格紋；
 //   現在斜著切過整塊雜訊：往旁邊一圈，深度就換 0.31 或 0.23，前後左右也錯開，相鄰兩圈取到的是不同的地方
-float3 AzrHi_Weave(float2 a, float Lx, float Ly, float o) { float u = a.x / Lx, v = a.y / Ly; return F3(u + 0.37 * v, v - 0.29 * u, o + 0.31 * v + 0.23 * u); }
+float3 AzrHi_Weave3(float3 m, float L, float o) { float u = m.x / L, v = m.y / L, t = m.z / L; return F3(u + 0.37 * v + 0.2 * t, v - 0.29 * u + 0.25 * t, o + t + 0.31 * v + 0.23 * u); }
 // 冰晶往下掉、被風拖著走：同一條雲絲低處偏向一邊，飛穿過去才是立體的，不是一張紙
 float3 AzrHi_CiExt(float3 m, float dz, float pix, AZRH_ARGS)
 {
 	if (m.z < AZRH_CI0 - 100.0 || m.z > AZRH_CI1 + 100.0) return F3(0.0, 0.0, 0.0);
 	float r = AZRH_T(F2(m.x / 118000.0 + 0.4, m.y / 118000.0 + 0.1), 5.0).w - 0.5; float z1 = 10650.0 + 700.0 * r, z2 = 12250.0 + 800.0 * r;
 	float g = AzrHi_Ci1(m.x + 0.5 * (m.z - z1), m.y + 0.8 * (m.z - z1), pix, AZRH_PASS).y, f = AzrHi_Ci2(m.x + 0.8 * (m.z - z2), m.y + 0.2 * (m.z - z2), pix, AZRH_PASS).x;
-	// 貼圖一格約 33 m，飛近時會糊：近處加上貼圖沒有的細絲（沿各層的走向拉長），遠到一個像素約 60 m 就全部收掉。只乘在原本有雲的地方，不改雲的位置
+	// 貼圖一格約 33 m，飛近時會糊：近處加上貼圖沒有的細節，遠到一個像素約 60 m 就全部收掉。只乘在原本有雲的地方，不改雲的位置
 	float w = 1.0 - smoothstep(15.0, 60.0, pix);
 	if (w > 0.0 && f + g > 0.01)
 	{
-		float2 a = F2(m.x * 0.9659 + m.y * 0.2588, m.y * 0.9659 - m.x * 0.2588), b = F2(m.x * 0.5000 + m.y * 0.8660, m.y * 0.5000 - m.x * 0.8660);
-		float4 p = AZRH_N(AzrHi_Weave(a, 9000.0, 1200.0, 0.3), 0.0), q = AZRH_N(AzrHi_Weave(a, 3600.0, 420.0, 0.7), 0.0), r1 = AZRH_N(AzrHi_Weave(b, 8000.0, 900.0, 0.1), 0.0);
-		f = max(f * (1.0 + w * (0.7 * (p.y - 0.514) + 0.6 * (p.z - 0.523) + 0.5 * (q.y - 0.514))), 0.0); g = max(g * (1.0 + w * (0.9 * (r1.y - 0.514) + 0.8 * (r1.z - 0.523))), 0.0);
+		// 細節一定要是立體的（跟高度也有關）：只看東西南北的話，這 400 m 厚的一層裡每個細節都是一根直立的柱子，抬頭看全部朝頭頂集中，成了放射狀直紋（12-27 找到的原因）
+		//   也不能有固定走向。小的跟著大的推歪；每一處濃淡不同，有的地方平順、有的地方碎
+		float k1 = AZRH_T(F2(m.x / 41000.0 + 0.13, m.y / 41000.0 + 0.58), 3.0).w - 0.5, k2 = AZRH_T(F2(m.y / 33000.0 + 0.71, m.x / 33000.0 + 0.27), 3.0).w - 0.5; w *= 0.35 + 0.65 * smoothstep(-0.15, 0.20, k2 - 0.4 * k1);
+		float4 p = AZRH_N(AzrHi_Weave3(m, 5200.0, 0.3), 0.0); float3 e = F3(m.x + 260.0 * (p.x - 0.5), m.y + 260.0 * (p.y - 0.514), m.z);      // 推歪只推一點：推 700 m 會把小花紋拉成一圈圈平行的弧線，像指紋
+		float4 q = AZRH_N(AzrHi_Weave3(e, 1900.0, 0.7), 0.0), r1 = AZRH_N(AzrHi_Weave3(F3(e.y * 0.8 - e.x * 0.6, e.x * 0.8 + e.y * 0.6, e.z), 830.0, 0.1), 0.0);
+		float rough = smoothstep(0.38, 0.62, p.z), a1 = smoothstep(0.35, 0.65, q.x);      // 有的地方碎、有的地方平順，深淺也不一樣，看久才不會像花紋
+		float n = 0.7 * (p.y - 0.514) + 0.5 * (p.z - 0.523) + lerp(0.35, 1.0, rough) * (0.75 * (q.y - 0.514) + 0.5 * (q.z - 0.523)) + rough * a1 * (1.0 - smoothstep(8.0, 28.0, pix)) * (0.9 * (r1.y - 0.514) + 0.7 * (r1.z - 0.523));
+		f = max(f * (1.0 + w * n), 0.0); g = max(g * (1.0 + 1.3 * w * n), 0.0);
 	}
 	return AzrHi_Slab(m.z, dz, z1, 170.0, AZRH_TAU1 * g) + AzrHi_Slab(m.z, dz, z2, 210.0, AZRH_TAU2 * f);
 }
@@ -95,20 +162,20 @@ float3 AzrHi_CiExt(float3 m, float dz, float pix, AZRH_ARGS)
 float AzrHi_Through(float3 m, float3 L, AZRH_ARGS)
 {
 	float k = 1.0 / max(L.z, 0.06), t = 0.0, q;
-	if (m.z < AZRH_MID0) { q = (4550.0 - m.z) * k; t += AzrHi_MidTau(m.x + L.x * q, m.y + L.y * q, 120.0 + 0.12 * q, AZRH_PASS); }
+	if (m.z < AzrHi_Lo(HiKind)) { q = (AzrHi_Lo(HiKind) + (HiKind > 1.5 ? 900.0 : 570.0) - m.z) * k; t += AzrHi_MidTau(m.x + L.x * q, m.y + L.y * q, 120.0 + 0.12 * q, AZRH_PASS); }
 	if (m.z < AZRH_CI0) { q = (10650.0 - m.z) * k; t += AZRH_TAU1 * AzrHi_Ci1(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).y; q = (12250.0 - m.z) * k; t += AZRH_TAU2 * AzrHi_Ci2(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).x; }
 	return 1.0 / (1.0 + 0.1125 * t * k);
 }
 bool AzrHi_In(float a, float b, float lo, float hi) { return max(a, b) > lo && min(a, b) < hi; }
 // 給引擎跳步用：1＝這一步要算。t＝離鏡頭多遠、dz＝視線方向的高度分量
-float AzrHi_Near(float3 m, float t, float dz, float StepM)
+float AzrHi_Near(float3 m, float t, float dz, float StepM, float HiKind)
 {
-	if (m.z < AZRH_MID0 - 120.0) return 0.0;
-	float L = min((t > AZRH_M1 * AzrHi_SegM(StepM) ? 2.0 : 1.0) * AzrHi_SegM(StepM), max(t, 0.0)), a = m.z - (dz + t / 6360000.0) * L; if (!AzrHi_In(a, m.z, AZRH_MID0, AZRH_MID1) && !AzrHi_In(a, m.z, AZRH_CI0, AZRH_CI1)) return 0.0;
+	if (m.z < AzrHi_Lo(HiKind) - 120.0) return 0.0;
+	float L = min((t > AZRH_M1 * AzrHi_SegM(StepM) ? 2.0 : 1.0) * AzrHi_SegM(StepM), max(t, 0.0)), a = m.z - (dz + t / 6360000.0) * L; if (!AzrHi_In(a, m.z, AzrHi_Lo(HiKind), AzrHi_Hi(HiKind)) && !AzrHi_In(a, m.z, AZRH_CI0, AZRH_CI1)) return 0.0;
 	float n = floor(t / StepM); return n - 2.0 * floor(n * 0.5) < 0.5 ? 1.0 : 0.0;
 }
 // 往光源取樣：只有中層雲自己擋自己。低雲、高空薄雲往光源看時不算它（上面的 AzrHi_Through 已經算過）；o＝這條光線從多高出發
-float AzrHi_NearLight(float z, float o) { return z > AZRH_MID0 && z < AZRH_MID1 && o > AZRH_MID0 - 120.0 && o < AZRH_MID1 + 120.0 ? 1.0 : 0.0; }
+float AzrHi_NearLight(float z, float o, float HiKind) { float a = AzrHi_Lo(HiKind), b = AzrHi_Hi(HiKind); return z > a && z < b && o > a - 120.0 && o < b + 120.0 ? 1.0 : 0.0; }
 // 遠處（一個像素大於 8 m）遮光用的雲放得比看到的再軟一倍：雲的亮邊比一個像素還薄，光差一點點就跳亮跳暗
 float AzrHi_LightExt(float3 m, float3 L, float run, float pix, AZRH_ARGS)
 {
@@ -124,7 +191,7 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 	AzrHiSeg o; o.Ext = 0.0; o.Up = 0.0; o.Tot = 0.0; o.Thin = 0.0; if (seg <= 0.0) return o; float L = min(seg, max(t, 0.0)), s = d.z + t / 6360000.0;
 	// 遠處平平看過去，一個像素沿著視線蓋住好幾公里：讀比較糊的圖，小塊合成一大片，不會排成一條條細白線（百葉窗）。只是取樣粗細，雲在哪裡、多濃不變
 	float vp = AzrHi_Vp(pix); pix *= min(1.0 / sqrt(max(abs(s), 0.0001)), 6.0);
-	if (m.z > 0.5 * (AZRH_MID1 + AZRH_CI0))
+	if (m.z > 0.5 * (AzrHi_Hi(HiKind) + AZRH_CI0))
 	{
 		float near = L > 0.0 ? lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - 0.5 * L)) : 0.0; near *= (1.0 - smoothstep(38000.0, 98000.0, t + 13000.0 * sin(m.x / 19000.0 + m.y / 31000.0 + 0.7) + 9000.0 * sin(m.y / 11000.0 - m.x / 27000.0 + 2.1))) * (1.0 - smoothstep(92000.0, 107000.0, t));      // 視線只追到約 110 km：高空雲到那裡一刀切，天上會有一條水平直線（日落時最明顯）；淡出太集中、又只看距離時（原本 62～106 km）同樣是一條橫線，所以拉長，遠近也隨位置起伏【提案】
 		float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L > AZRH_CUT ? x.x * near * L / StepM : 0.0; o.Up = x.y; o.Tot = x.z; o.Thin = 1.0; return o;
@@ -132,6 +199,11 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 	int K = L > 30.0 ? 8 : 2; float e = 0.0, zs = 0.0;
 	for (int k = 0; k < K; k++) { float r = L * (1.0 - (float(k) + 0.5) / float(K)); float3 q = F3(m.x - d.x * r, m.y - d.y * r, m.z - s * r); float x = AzrHi_MidExt(q, pix, vp, AZRH_PASS) * lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - r)); e += x; zs += x * q.z; }
 	if (e / float(K) * L <= AZRH_CUT) return o; o.Ext = e / float(K) * L / StepM;
+	if (HiKind > 1.5)
+	{	// 兩層：看這一段主要落在哪一層
+		AzrHiDeck D = AzrHi_Deck(m.x, m.y, max(pix, 60.0), AZRH_PASS); float zc = zs / e, ta = AzrHi_DeckTau(D.A.x, (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H), AZRH_DA_EXT), tb = AzrHi_DeckTau(D.B.x, AZRH_DB_H, AZRH_DB_EXT), up = zc > D.B.y - 60.0 ? 1.0 : 0.0; float b = up > 0.5 ? D.B.x : D.A.x, tp = 0.10 + 0.90 * saturate(b);
+		o.Tot = up > 0.5 ? tb : ta; o.Up = o.Tot * saturate(1.0 - ((zc - (up > 0.5 ? D.B.y : D.A.y)) / (up > 0.5 ? AZRH_DB_H : (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H)) - 0.55 * (1.0 - tp)) / tp) + (up > 0.5 ? 0.0 : tb); o.Tot = max(o.Tot, 0.02); return o;
+	}
 	float4 a = AzrHi_Mid(m.x, m.y, max(pix, 60.0), AZRH_PASS); float top = AzrHi_MidTop(a.z), zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6);
 	o.Tot = AZRH_MID_EXT * AZRH_MID_H * 0.55 * top * smoothstep(0.02, 0.42, a.z); o.Up = o.Tot * saturate(1.0 - (zs / e - zb) / (AZRH_MID_H * top) + 0.35 * (1.0 - top) / top); return o;
 }

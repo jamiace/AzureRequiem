@@ -1,0 +1,36 @@
+#pragma once
+// 陽光在雲裡散射兩次以上之後的樣子，每格現算。取代 32 份預先算好的 VolSun；存法一樣（rgb 光往哪走、a 開根號後的亮度），讀的那邊（AzrVolSun_Baked）不用改。
+// 這個檔案 C++ 也會直接編譯（tools/ue/sunlight/render.cpp 的模式 s），離線和遊戲同一份式子。
+//
+// 格子 512×512×32，和 VolSun 同一套座標（AzrVol_Uvw）：水平一格 170 m、繞圈；高 144 m。一格要兩個數：
+//   E  這格的平均消光（每 m；AzrVol_Ext 取平均，不是取中心一點）
+//   Od 從這格中心往太陽隔著多少光學厚度（要含最近的 300 m）
+// 兩份光加起來：
+//   準直射：散射過但大致還沿著太陽方向走的。雲滴把光往前散（g .81），所以光學厚度只剩 .19 倍。扣掉沒散射、只散一次的（那兩份由畫雲的步驟現場算）
+//   散開的：解擴散方程，下面 AzrScat_Relax 每跑一輪往答案靠一步；答案留在貼圖裡，下一格接著用
+// 對照光子追蹤（離線；係數只在 15:48 調，12:19 和 17:33 沒有再調）：見 tools/ue/sunlight/README.md
+static const float AZRC_G = 0.81;                 // 雲滴往前散的程度
+static const float AZRC_AIR = 0.001;              // 沒有雲的地方光走多遠：雲和雲之間靠它互相照亮（每 m）【提案】
+static const float AZRC_ESC = 0.0004;             // 光從雲面出去就飛走，不會停在空氣裡。沒有這一項，背光面會太亮、整片偏平（每 m）【提案】
+static const float AZRC_GAIN = 1.2;               // 對光子追蹤校的倍率【提案】
+static const float AZRC_OMEGA = 1.6;              // 每輪多走一點，收得快。大於等於 2 會發散
+static const float3 AZRC_CELL = F3(87100.0 / 512.0, 87100.0 / 512.0, 4608.0 / 32.0);
+float AzrScat_D(float E) { return 1.0 / (3.0 * (E * (1.0 - AZRC_G) + AZRC_AIR)); }
+float AzrScat_Link(float a, float b) { return 2.0 * a * b / (a + b); }      // 兩格之間：雲和空氣相鄰時由難走的那邊決定
+// 一輪。c＝這格 (E, Od)；E?＝六個鄰格的 E，x?＝六個鄰格現在的答案（x、y 繞圈）；x＝這格現在的答案。
+// 要照 (X+Y+Z)&1 分紅黑兩半，先做一半再做另一半，不能整張同時做（1.6 會發散）。k＝第幾層：最上、最下一層外面沒有鄰格，傳 0 就好
+float AzrScat_Relax(float2 c, float x, uint k, float Ex0, float Ex1, float Ey0, float Ey1, float Ez0, float Ez1, float x0, float x1, float y0, float y1, float z0, float z1)
+{
+	const float E = c.x, D = AzrScat_D(E), hx = 1.0 / (AZRC_CELL.x * AZRC_CELL.x), hz = 1.0 / (AZRC_CELL.z * AZRC_CELL.z), open = 1.0 / ((0.5 * AZRC_CELL.z / D + 2.0) * AZRC_CELL.z);
+	const float a0 = AzrScat_Link(D, AzrScat_D(Ex0)) * hx, a1 = AzrScat_Link(D, AzrScat_D(Ex1)) * hx, b0 = AzrScat_Link(D, AzrScat_D(Ey0)) * hx, b1 = AzrScat_Link(D, AzrScat_D(Ey1)) * hx;
+	const float d0 = k == 0u ? 0.0 : AzrScat_Link(D, AzrScat_D(Ez0)) * hz, d1 = k == 31u ? 0.0 : AzrScat_Link(D, AzrScat_D(Ez1)) * hz, S = E * (1.0 - AZRC_G) * exp(-(1.0 - AZRC_G) * c.y);
+	const float sum = a0 + a1 + b0 + b1 + d0 + d1 + ((k == 0u || k == 31u) ? open : 0.0) + AZRC_ESC * exp(-E * 1250.0);
+	return x + AZRC_OMEGA * ((S + a0 * x0 + a1 * x1 + b0 * y0 + b1 * y1 + d0 * z0 + d1 * z1) / sum - x);
+}
+// 存成 VolSun 的一格。grad＝答案的斜率（貼圖軸，每 m：(x1-x0)/(2×格寬)…）；L＝往太陽的方向（東、北、高）
+float4 AzrScat_Pack(float2 c, float x, float3 grad, float3 L)
+{
+	const float q = max(exp(-(1.0 - AZRC_G) * c.y) - exp(-c.y) * (1.0 + c.y), 0.0), t = max(x, 0.0) + q; const float3 f = grad * -AzrScat_D(c.x);
+	float3 w = (F3(f.x * -0.907044 + f.y * 0.421036, f.x * 0.421036 + f.y * 0.907044, f.z) - L * q) / max(t, 0.001); w = w / max(sqrt(dot(w, w)) / 0.95, 1.0);      // 貼圖軸轉回東、北、高，和 AzrVol_Uvw 同一個轉法
+	return F4(w.x * 0.5 + 0.5, w.y * 0.5 + 0.5, w.z * 0.5 + 0.5, sqrt(min(t * AZRC_GAIN / AZRS_SUN_MAX, 1.0)));
+}

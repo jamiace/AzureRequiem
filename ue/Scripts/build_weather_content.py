@@ -378,7 +378,7 @@ def weather_tex_size(tex, src_path):
     EAL.save_loaded_asset(tex)
 
 
-def build_volume(src2d, name, tile):
+def build_volume(src2d, name, tile, tile_x=None):
     if src2d is None:
         return None
     path = TEX_DIR + "/" + name
@@ -390,10 +390,10 @@ def build_volume(src2d, name, tile):
     # 先給來源圖、再給切片大小：UE 5.9 指定來源圖時會用 SetDefaultSource2DTileSize 重設切片大小（16×8 張的圖會算成 186×93），
     # 所以切片大小要最後設；UE 在 PostEditChange 依「先往右、再往下」把切片排成 Z 軸（UpdateSourceFromSourceTexture）
     setp(vt, "source2d_texture", src2d)
-    setp(vt, "source2d_tile_size_x", tile)
+    setp(vt, "source2d_tile_size_x", tile_x or tile)
     setp(vt, "source2d_tile_size_y", tile)
     set_texture_settings(vt, gray=True, mips=False)
-    log("體積貼圖 / volume texture %s（切片 %d×%d，來源 %s）" % (path, tile, tile, src2d.get_name()))
+    log("體積貼圖 / volume texture %s（切片 %d×%d，來源 %s）" % (path, tile_x or tile, tile, src2d.get_name()))
     return vt
 
 
@@ -504,6 +504,16 @@ class Graph(object):
         setp(e, "texture", tex)
         return e
 
+    def texparam(self, tex, name):
+        """同 texobj，但遊戲裡可以換成別張（起飛時選的天空）"""
+        e = self.node(unreal.MaterialExpressionTextureObjectParameter, -1900)
+        setp(e, "parameter_name", name)
+        setp(e, "texture", tex)
+        same = self.texobj(tex)      # 取樣種類照同一張圖的一般節點，兩種寫法才不會一個當顏色、一個當線性
+        setp(e, "sampler_type", same.get_editor_property("sampler_type"))
+        unreal.MaterialEditingLibrary.delete_material_expression(self.mat, same)
+        return e
+
     def connect(self, a, out, b, inp):
         names = inp if isinstance(inp, (list, tuple)) else [inp]
         for n in names:
@@ -515,7 +525,7 @@ class Graph(object):
         fail("接不上 / cannot connect %s → %s.%s" % (a.get_name(), b.get_name(), names))
         return False
 
-    def custom(self, desc, code, inputs, out_type, x=-700, include=None):
+    def custom(self, desc, code, inputs, out_type, x=-700, include=None, outputs=None):
         c = self.node(unreal.MaterialExpressionCustom, x)
         setp(c, "description", desc)
         setp(c, "code", code)
@@ -526,6 +536,11 @@ class Graph(object):
             ci.set_editor_property("input_name", n)
             ins.append(ci)
         setp(c, "inputs", ins)
+        if outputs:      # 附加輸出 [(名稱, 型別)]：一次算完、多個地方用；接的時候寫 (節點, 名稱)
+            outs = []
+            for n, t in outputs:
+                o = unreal.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
+            setp(c, "additional_outputs", outs)
         setp(c, "include_file_paths", [include or CLOUD_USH])
         for n, src in inputs:      # src 可以是 (節點, 輸出名稱)
             node, out = src if isinstance(src, tuple) else (src, "")

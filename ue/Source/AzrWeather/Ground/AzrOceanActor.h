@@ -84,8 +84,11 @@ public:
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Azr|海")
-	TObjectPtr<UProceduralMeshComponent> Mesh;
+	TObjectPtr<UProceduralMeshComponent> Mesh;      // 只當根；海面在 Tiles
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> Tiles;
 
+	int32 BuiltMesh = -1;      // 現在的網格是哪一種（azr.OceanMesh；-1＝還沒建）
 	void FollowCamera();
 	void PushParams(float DeltaSeconds);
 	float GetScalar(FName Name, float Fallback) const;
@@ -104,6 +107,8 @@ private:
 	bool bSunVisTried = false, bSunVisOn = false;
 	FVector SunVisCam = FVector::ZeroVector;
 	int32 SunVisFrame = 0;
+	int32 SkyBound = -1;      // 接的是第幾次選的天空（AAzrWeatherDirector::CurrentSkySerial）
+	int32 SunVisWarm = 0;      // 開場先畫幾格
 	/** 每格把「太陽從鏡頭看得到幾成」畫進 4×4 小圖，約 0.6 秒平滑（OceanSea22Occ） */
 	void UpdateSunVis(float DeltaSeconds);
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒

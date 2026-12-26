@@ -6,8 +6,19 @@
 #include "AzrWeatherDirector.h"
 #include "AzrWeatherHUD.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "PipelineStateCache.h"
+
+namespace
+{
+	// 自由飛和錄影要是同一片天空：這一串就是錄影命令列 -AzrFlySet= 的內容，兩邊要一起改
+	const TCHAR* FlightLook = TEXT("OceanGrid=0,PostBloom=0.3,CloudRealKit=1,CloudRealKitACov=0.84,CloudRealKitABaseM=1300,CloudRealKitAThickM=720,CloudRealKitAKm=87.1,CloudRealKitADir=294.9,CloudRealKitAOffE=30,CloudRealKitAOffN=14,CloudRealKitBCov=0.2,CloudRealKitBBaseM=3900,CloudRealKitBThickM=220,CloudRealKitCAmt=0,CloudRealKitShade=3.0,CloudRealKitDens=0.022,CloudRealKitBMix=1,CloudRealKitARag=1.4,SkyRealHorizon=3,CloudRealKitUpDet=0.0,CloudRealKitRound=1,CloudTracingMaxKm=190,CloudRealKitFar=1,CloudTracingHighKm=190,CloudRealKitFarMid=1,CloudRealKitTop=1,TimeMonth=3,TimeDay=20");
+	constexpr double JetHour = 15.8;      // 跟導演客機影片同一個時刻的光【提案】
+	void SetVar(const TCHAR* Name, const TCHAR* V) { if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Name)) C->Set(V, ECVF_SetByCode); }
+}
 
 AAzrWeatherGameMode::AAzrWeatherGameMode()
 {
@@ -15,9 +26,64 @@ AAzrWeatherGameMode::AAzrWeatherGameMode()
 	HUDClass = AAzrWeatherHUD::StaticClass();
 }
 
+UClass* AAzrWeatherGameMode::GetDefaultPawnClassForController_Implementation(AController* C)
+{
+	// 飛機在 AzureRequiem 模組（飛行模型在那裡），這個模組不能反過來依賴它，所以用路徑找
+	if (JetMode())
+		if (UClass* Jet = LoadClass<APawn>(nullptr, TEXT("/Script/AzureRequiem.AzrJetPawn"))) return Jet;
+	return Super::GetDefaultPawnClassForController_Implementation(C);
+}
+
+bool AAzrWeatherGameMode::JetMode()
+{
+	const TCHAR* Cmd = FCommandLine::Get(); FString A;
+	if (FParse::Param(Cmd, TEXT("AzrJet"))) return true;
+#if WITH_EDITOR
+	return false;
+#else
+	return !FParse::Param(Cmd, TEXT("AzrDrone")) && !FParse::Value(Cmd, TEXT("AzrFly="), A) && !FParse::Value(Cmd, TEXT("AzrShots="), A);
+#endif
+}
+
+void AAzrWeatherGameMode::ApplyFlightLook(AAzrWeatherDirector& Director)
+{
+	FString Name, Value; TArray<FString> Sets; FString(FlightLook).ParseIntoArray(Sets, TEXT(","));
+	for (const FString& One : Sets) if (const int I = One.Split(TEXT("="), &Name, &Value) ? azrw::FindParam(TCHAR_TO_UTF8(*Name)) : -1; I >= 0) Director.SetParam(static_cast<azrw::P>(I), FCString::Atod(*Value));
+}
+
+int32 AAzrWeatherGameMode::ShadersLeft() { return int32(PipelineStateCache::NumActivePrecacheRequests()); }
+
+void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	// 安裝版：島的高度檔跟著遊戲走（tools/ue/pc/package_jet.ps1 放的）；開發時沒有這個檔，照原本的 D 槽路徑
+	FString Perf;
+	const FString F = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("AzrWeather/Ground/islands.bin"));
+	if (FPaths::FileExists(F)) SetVar(TEXT("azr.IslandFile"), *F);
+	const bool bPerf = FParse::Value(FCommandLine::Get(), TEXT("AzrPerf="), Perf);      // 量測：設定和操控版一樣，只是不鎖張數
+	if (!JetMode() && !bPerf) return;
+	SetVar(TEXT("azr.CloudVol"), TEXT("1")); SetVar(TEXT("azr.CloudHigh"), TEXT("1"));
+	if (!FParse::Param(FCommandLine::Get(), TEXT("AzrOldCloud"))) SetVar(TEXT("azr.CloudPass"), TEXT("1"));      // 快速雲；0.50.0 漏了這個，每格都把整個畫面的雲重算一次，FPS 只有 1。-AzrOldCloud＝比對用
+	SetVar(TEXT("r.AntiAliasingMethod"), TEXT("4")); SetVar(TEXT("r.TSR.RejectionAntiAliasingQuality"), TEXT("2"));      // 和錄影一樣；解析度在 AzrJetPawn 照視窗大小設
+	if (bPerf) { SetVar(TEXT("r.TSR.History.ScreenPercentage"), TEXT("200")); SetVar(TEXT("r.VSync"), TEXT("0")); }
+	SetVar(TEXT("t.MaxFPS"), bPerf ? TEXT("0") : TEXT("60"));      // 每秒最多 60 張，每張間隔才會一樣長（網頁版 src/main.ts:2084；導演的螢幕 240 Hz）。跟不上 60 時要不要再拉平，等 ROG 量過間隔
+	GAreScreenMessagesEnabled = false;
+}
+
 void AAzrWeatherGameMode::StartPlay()
 {
-	AAzrWeatherDirector::FindOrSpawn(GetWorld());
+	AAzrWeatherDirector* Director = AAzrWeatherDirector::FindOrSpawn(GetWorld());
+	if (JetMode() && Director)
+	{
+		Super::StartPlay();      // 要先跑：導演的 BeginPlay 會把參數全部重設成預設值，先寫的會被洗掉
+		FString Msg; double Hour = JetHour; FParse::Value(FCommandLine::Get(), TEXT("AzrJetHour="), Hour); Director->ApplyPresetByName(TEXT("clear"), true, Msg);
+		ApplyFlightLook(*Director);
+		Director->SetParam(azrw::P::WeatherSkyAuto, 0); Director->SetParam(azrw::P::TimeRate, 0); Director->SetParam(azrw::P::TimeHour, Hour);
+		// 每次起飛一種天空，飛行途中不換；自動測試、錄影固定用第 0 份，要別份就寫 -AzrSkySet=
+		const TCHAR* Cmd = FCommandLine::Get(); FString A;
+		if (!FParse::Value(Cmd, TEXT("AzrSkySet="), A) && !FParse::Param(Cmd, TEXT("AzrUnfocused")) && !FParse::Param(Cmd, TEXT("AzrStickTest")) && !FParse::Value(Cmd, TEXT("AzrAutoStick="), A)) Director->ChooseSky(AAzrWeatherDirector::RandomSky());
+		return;      // 不輪換舊的元件天空、不跑自動拍照
+	}
 	Super::StartPlay();
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

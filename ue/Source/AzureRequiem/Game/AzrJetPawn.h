@@ -1,0 +1,113 @@
+// AAzrJetPawn：自己操控的 F-14，在同一片固定立體雲裡自由飛，不限航線。命令列加 -AzrJet 就換成它。
+//   飛行、輸入、鏡頭全部是網頁版搬過來的（Flight/、Input/），這裡只接線，不放手感數值
+//   飛行模型固定每秒 60 步，畫面在前後兩步之間取中間，所以畫面張數多少手感都一樣
+//   -AzrJetStart=北,東,高,方位（公尺、度）指定起點；-AzrJetHour=時刻
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AzrAutoStick.h"
+#include "AzrDronePawn.h"
+#include "AzrF14.h"
+#include "Flight/AzrCameraCore.h"
+#include "Hud/AzrHudCore.h"
+#include "Game/AzrFlightAudioCore.h"
+#include "Input/AzrInputCore.h"
+#include "Input/AzrStickDevices.h"
+#include "Ui/AzrMenuSettings.h"
+#include "AzrJetPawn.generated.h"
+
+enum class EAzrPage : uint8;
+
+UCLASS()
+class AZUREREQUIEM_API AAzrJetPawn : public AAzrDronePawn
+{
+	GENERATED_BODY()
+
+public:
+	AAzrJetPawn();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	void Respawn(bool bRandom);
+	void ReadKeys(float Dt);
+	/** 手把、搖桿：讀全部裝置，套到 Raw；也管設定精靈、拔掉自動暫停、左上角那幾行 */
+	void ReadSticks(float Dt, bool bActive);
+	/** 震動和扳機阻力，數值同網頁版 */
+	void Rumble(bool bFlying);
+	/** 選單（Ui/SAzrMenu，照網頁版）：標題、暫停、設定、手把測試、版權 */
+	void BuildMenu();
+	void ShowMenu(EAzrPage Page);
+	void FreeMouse(bool bOn);
+	void MenuTick(float Dt);
+	/** 突破音速：同一刻做聲音、手把、鏡頭（網頁版 src/main.ts:1959） */
+	void SonicBoom(double Dt);
+	/** 準備畫面時全黑，好了以後畫面 2.2 秒漸亮、聲音 3 秒漸大（網頁版 src/main.ts:2144～2152）；自動測試不淡入 */
+	void FadeIn(double Real);
+	/** 超過 50 毫秒的一格寫進紀錄檔，每分鐘寫一次間隔分布，查卡頓用（網頁版 src/core/StallWatch.ts） */
+	void WatchFrames(double Real);
+	void SetPaused(bool b);
+	void TogglePause();
+	/** 從起點起飛，配樂重頭開始（標題的 START、暫停的重新開始） */
+	void Launch();
+	/** 把設定套到操作、手把、鏡頭、聲音、畫面 */
+	void ApplySettings();
+	void SetAtmosphere(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom);
+	void ChangeWeather(int32 Type);
+	void TurnClock(double Hours);
+	void LoadBinds();
+	void SaveBinds() const;
+	/** 開場等著色器準備好才起飛；回傳 true＝還在等 */
+	bool Waiting();
+	/** 雲一律算 1080 條線（和錄影同樣多的點），視窗更大時由 TSR 放大到滿 */
+	void FitResolution();
+	/** 抬頭顯示：算出這一格要畫的線和字，交給疊在視窗上的 SAzrFlightHud */
+	void DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt);
+	double GroundAt(double NorthM, double EastM) const;
+	bool HitGround(double Dt);
+
+	UPROPERTY() TObjectPtr<AAzrF14> Jet;
+	UPROPERTY() TObjectPtr<class AAzrBoom> Boom;      // 撞地、墜毀的爆炸、受損冒煙、震波
+	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
+	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
+	TSharedPtr<class SAzrJetOverlay> Overlay;      // 速度線、大過載時四周變暗
+	azr::AircraftState Air;
+	azr::AircraftDef Def;
+	azr::FlightCommon Common;
+	azr::CameraDef CamDef;
+	azr::ChaseCamera Chase;
+	azr::FlightInputProcessor Input;
+	azr::RawFlightInput Raw;
+	TUniquePtr<FAzrStickDevices> Devices;
+	std::vector<azr::StickState> Sticks;
+	azr::StickMapper Mapper;
+	azr::StickWizard Wizard;
+	azr::RumbleMix Shake;
+	azrsnd::BoomWatch MachWatch;
+	double Intro = -1;      // 淡入走了幾秒，−1＝還沒開始
+	TArray<float> FrameMs;
+	azr::StickOut Was;
+	TArray<FString> BaseHelp; bool bHelpPinned = false; double HelpUntil = 0; int32 StickCount = 0;
+	azrjet::AutoStick Auto;      // -AzrAutoStick
+	double PadLost = 0, ViewAt = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
+	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
+	azrw::plane::PlanePath Path;
+	FVector4d Start = FVector4d(-4064.0, 5298.0, 1500.0, 90.0);      // 北、東、高（m）、方位【提案】
+	double Acc = 0, LookX = 0, LookY = 0, Hull = 1, BumpCd = 0;      // Hull 耐久 0～1、BumpCd 撞擊後幾秒內不重複扣
+	azr::FlightHud Hud;
+	azr::ControlInput LastInput;
+	TSharedPtr<class SAzrFlightHud> HudView;
+	double DragX = 0, DragY = 0;
+	static constexpr double SunSpeed = 8; static constexpr double SunSpeedMin = 6; static constexpr double SunSpeedMax = 10;      // 太陽比真實世界快幾倍：導演 12-27「大約只比真實世界快6~10倍」（8 是中間值【提案】）
+	double ClockRate = SunSpeed, ClockNow = -1;      // 時間流速；-AzrHoldTime＝停在起始時刻、-AzrSunSpeed=N＝6～10 倍，兩個都是拍照、量測用
+	azrui::FSettings Settings; TSharedPtr<class SAzrMenu> Menu;
+	azr::FlightInputProcessor TestInput;      // 手把測試頁：和飛行用同一套解析，但不影響飛機
+	bool bTitle = false, bFrozen = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
+	double FlySeconds = 0, WeatherNext = 0, SongAt = -1, RumbleTest = -1, WallUntil = 0;      // 秒；負的＝沒有在做
+	bool bPullUp = false, bHud = true;
+	bool bPaused = false, bReady = false;
+	int32 WaitFrames = 0;
+	double WaitStart = 0;
+	FIntPoint LastView = FIntPoint(0, 0);
+};

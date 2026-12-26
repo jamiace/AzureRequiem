@@ -10,8 +10,10 @@
 #include "AzrF14.generated.h"
 
 class UMaterialInstanceDynamic;
+class USceneCaptureComponent2D;
 class USceneCaptureComponentCube;
 class UStaticMeshComponent;
+class UTextureRenderTarget2D;
 class UTextureRenderTargetCube;
 
 UCLASS()
@@ -25,6 +27,12 @@ public:
 	bool Build();
 	/** 擺到這一刻的位置、姿態，轉所有舵面 */
 	void Apply(const azrw::plane::PlaneState& S);
+	/** 機鼻視角：藏起機身和火焰，煙和水花照畫（同網頁） */
+	void SetNose(bool bOn);
+	/** 這一格剛好突破音速（鏡頭震一下） */
+	bool TakeBoom() { const bool b = Fx.bBoomed; Fx.bBoomed = false; return b; }
+	/** 飛機四周的實景：爆炸的煙也用它當天光 */
+	UTextureRenderTargetCube* Env() const { return EnvRT; }
 	/** 後燃器、翼尖尾跡、水氣（鏡頭擺好以後才叫，看板要朝向鏡頭） */
 	void UpdateFx(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night) { Fx.Update(Path, T, CamCm, Night); }
 	/** 這一刻各舵面實際轉了幾度（寫 fly_plane.csv，查舵面有沒有動用） */
@@ -47,7 +55,15 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Mids;
 	UPROPERTY() TObjectPtr<USceneCaptureComponentCube> EnvCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
+	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> EnvFaceCap;
+	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> EnvFaceRT;
+	void StepEnv(const FVector& At);      // 四周實景每格更新一面
+	int32 EnvFace = -1, EnvWarm = 0;
+	uint64 EnvFrame = 0;
+	FVector EnvAt = FVector(1e12), EnvSun = FVector::ZeroVector;
 	FAzrF14Fx Fx;
+	bool bNightMoon = false;
 	double NozzleSet = -1;
+	int32 SkyBound = -1;      // 機身材質讀的是第幾次換上的雲（雲把太陽的倒影散開要讀同一片雲）
 	int32 ApplyCount = 0;
 };

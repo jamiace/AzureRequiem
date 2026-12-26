@@ -1,16 +1,22 @@
 // FAzrF14Fx 實作。看板的排法照網頁 Afterburner.ts 的頂點著色器、Effects.ts 的 Ribbon／ParticlePool；上色在 AzrAircraftFx.ush
 #include "AzrF14Fx.h"
+#include "AzrTone.h"
 
 #include "Core/AzrF14Emitters.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
 using namespace azrw::plane;
 
 static TAutoConsoleVariable<float> CVarF14Hum(TEXT("azr.F14Humidity"), .8f, TEXT("空氣濕度，越大水氣越明顯（網頁：晴 .8、陰 1、雨 1.25）"));
+static TAutoConsoleVariable<float> CVarF14Vapor(TEXT("azr.F14Vapor"), 0.f, TEXT("測試用：大於 0 時固定機翼凝結雲的強度（同網頁 VAPOR_CFG.force，不用拉高 G 就能跟網頁同角度比）"));
+static TAutoConsoleVariable<FString> CVarF14MistLog(TEXT("azr.F14MistLog"), TEXT(""), TEXT("測試用：把每一格每顆凝結雲相對飛機的位置（前、右、上，m）、半徑、濃度寫進這個檔，查有沒有跳"));
+static double VaporNow(const azrw::plane::PlaneState& S, double Hum) { const float F = CVarF14Vapor.GetValueOnAnyThread(); return F > 0 ? F : azrw::plane::WingVapor(S, Hum); }
 
 namespace
 {
@@ -26,7 +32,7 @@ bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 	if (!F || !M || !H) return false;
 	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); Mesh->SetCastShadow(false); Mesh->bUseAsyncCooking = false; Mesh->bAffectDistanceFieldLighting = false; Mesh->bVisibleInReflectionCaptures = false; Mesh->bVisibleInRealTimeSkyCaptures = false; Mesh->RegisterComponent();
-	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
+	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Flame->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
 	Mesh->ComponentTags.Add(TEXT("AzrF14Fx")); return true;
 }
 
@@ -52,28 +58,29 @@ void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double
 		}
 		const auto Disc = [&](const FVector& C, const FVector& X, const FVector& Y, double Part, double Lay, double Rz) { const int32 V = B.Vert(C - X - Y, Fc, 0, 0, Part, Lay, Va, Rz); B.Vert(C + X - Y, Fc, 1, 0, Part, Lay, Va, Rz); B.Vert(C + X + Y, Fc, 1, 1, Part, Lay, Va, Rz); B.Vert(C - X + Y, Fc, 0, 1, Part, Lay, Va, Rz); B.Quad(V, V + 1, V + 2, V + 3); };
 		const FVector Cr = (FVector::UpVector ^ Fc).GetSafeNormal(UE_SMALL_NUMBER, Rt), Cu = Fc ^ Cr;
-		if (Va > .88)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
+		if (Va > .62)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
 		{
 			Disc(N0 + Ax * (.3 * NozR * M), Cr * Hw, Cu * Hw, 1, 0, 0); Disc(N0 + Ax * (.02 * NozR * M), Rt * (NozR * M), Up * (NozR * M), 1, 1, .02 * NozR);
-			for (int32 K = 0; K < 5; K++) { const double Z = (K + .5) * A.diaSpace, R = NozR * 1.15 * (1 - .07 * K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
+			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace, R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
 		}
 		if (A.halo > .002) Disc(N0 + Fc * FMath::Min(3 * M, Dc * .5), Cr * (A.haloR * M), Cu * (A.haloR * M), 2, 0, 0);      // 2 機尾光暈
 	}
-	// 亂流往後流的相位：流速 × 時間；流速隨推力變，用固定的代表流速就不會跳【提案】
+	// 亂流往後流的相位：同網頁 applyAfterburner，流速隨推力變，每格累加才不會跳
+	const double Dt = FMath::Clamp(T - FlowT, 0.0, .1); FlowT = T; Flow1 = FMath::Frac(Flow1 + Dt * A.flow / (NozR * 14)); Flow2 = FMath::Frac(Flow2 + Dt * A.flow * 1.37 / (NozR * 6));
 	Flame->SetVectorParameterValue(TEXT("P0"), FLinearColor(WrapT(T), A.len, NozR, A.wide)); Flame->SetVectorParameterValue(TEXT("P1"), FLinearColor(A.core, A.mantle, A.dry, A.diaGain));
-	Flame->SetVectorParameterValue(TEXT("P2"), FLinearColor(A.diaSpace, A.diaCount, FMath::Frac(T * 400 / (NozR * 14)), FMath::Frac(T * 400 * 1.37 / (NozR * 6)))); Flame->SetVectorParameterValue(TEXT("P3"), FLinearColor(A.gain, A.halo, A.inner, A.heat));
+	Flame->SetVectorParameterValue(TEXT("P2"), FLinearColor(A.diaSpace, A.diaCount, Flow1, Flow2)); Flame->SetVectorParameterValue(TEXT("P3"), FLinearColor(A.gain, A.halo, A.inner, A.heat));
 }
 
 void FAzrF14Fx::Heat(const PlaneState& S, double T, const FVector& Cam, FBuf& B)
 {
-	if (S.ab <= .3) return;      // 網頁：後燃器開到三成以上，噴口後 40 m 的空氣才晃
+	const double Hot = FMath::Max(S.ab, S.highG > .5 ? 1.0 : 0.0); if (Hot <= .3) return;      // 網頁：後燃器開到三成以上、或 High-G，噴口後 40 m 的空氣才晃
 	constexpr double Wide = 2.4, Long = 40; const FVector Ax = -Vec(S.fwd);
 	for (const FVector3f& NP : Noz)
 	{
 		const FVector N0 = PointAt(S, 0, NP); int32 L0 = -1;
 		for (int32 K = 0; K <= 20; K++)
 		{
-			const double Z = K / 20.0; const FVector C = N0 + Ax * (Z * Long * 100), To = Cam - C, Sd = (Ax ^ To).GetSafeNormal() * (Wide * 320), F = To.GetSafeNormal(); const double A = FMath::Min(.2 * Wide * .87 / FMath::Max(To.Size() / 100, 1.0), .006) * FMath::Min(1.0, S.ab);
+			const double Z = K / 20.0; const FVector C = N0 + Ax * (Z * Long * 100), To = Cam - C, Sd = (Ax ^ To).GetSafeNormal() * (Wide * 320), F = To.GetSafeNormal(); const double A = FMath::Min(.2 * Wide * .87 / FMath::Max(To.Size() / 100, 1.0), .006) * FMath::Min(1.0, Hot);
 			const int32 L = B.Vert(C - Sd, F, Z, -3.2, Z * Long / Wide, 0, A, 0); B.Vert(C + Sd, F, Z, 3.2, Z * Long / Wide, 0, A, 0); if (L0 >= 0) B.Quad(L0, L0 + 1, L + 1, L); L0 = L;
 		}
 	}
@@ -82,37 +89,79 @@ void FAzrF14Fx::Heat(const PlaneState& S, double T, const FVector& Cam, FBuf& B)
 
 void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const FVector& Cam, FBuf& B)
 {
+	const double Nr0 = bNose ? 1200.0 : 200.0, Nr1 = bNose ? 3000.0 : 600.0;
 	const double Hum = CVarF14Hum.GetValueOnGameThread(); struct FPuff { FVector C; double R, A, Rot, D; int32 Cell; }; TArray<FPuff> Ps;
 	// ---- 煙團：往回看最長壽命 .36 秒內噴出來、現在還在的每一顆
 	//      候選的時刻固定（每秒最多 Rate 顆），噴不噴看那一刻的強度抽籤：強度一直在變，已經噴出來的也不會移位
-	const auto Emit = [&](uint32 Id, double Rate, const PuffKind& K, TFunctionRef<double(const PlaneState&, FVector&, double&, double&)> Src)      // Src：強度（≤ 0 不噴）、位置、大小倍率、這一刻每秒幾顆
+	//      煙團跟著飛機「實際移動的方向」走（網頁 s.vel），不是機鼻方向：攻角大時照機鼻走，整團霧會往上飄到飛機前面
+	const auto Emit = [&](uint32 Id, double Rate, const PuffKind& K, TFunctionRef<double(double, const PlaneState&, FVector&, double&, double&)> Src)      // Src：強度（≤ 0 不噴）、位置、大小倍率、這一刻每秒幾顆
 	{
 		if (Rate <= 0) return;
 		for (int64 J = FMath::CeilToInt64((T - K.life1) * Rate); J <= FMath::FloorToInt64(T * Rate); J++)
 		{
 			const double T0 = J / Rate, Age = T - T0; const uint32 U = static_cast<uint32>(J); const auto R = [&](uint32 C) { return Rand(Id, U, C); }; const double Life = FMath::Lerp(K.life0, K.life1, R(0)); if (Age >= Life || T0 < 0) continue;
-			const PlaneState E = Path.At(T0); FVector P; double Sc = 1, Now = Rate; const double W = Src(E, P, Sc, Now); if (W <= 0 || R(6) * Rate >= Now) continue;
-			const FVector V = Vec(E.fwd) * (E.speed * (K.vx > 0 ? .93 : .97)) + FVector((R(1) * 2 - 1) * K.vx, (R(2) * 2 - 1) * K.vx, R(3) * K.vy); P += V * (100 * (1 - FMath::Exp(-K.drag * Age)) / K.drag);
-			const double X = Age / Life, A = FMath::Min(K.aMax, K.aK * W) * PuffFade(X), D = (P - Cam).Size(); const double Near = FMath::SmoothStep(200.0, 600.0, D); if (A * Near < .004) continue;      // 2～6 m 內的淡掉，不會貼著鏡頭糊一片
+			const PlaneState E = Path.At(T0); FVector P; double Sc = 1, Now = Rate; const double W = Src(T0, E, P, Sc, Now); if (W <= 0 || R(6) * Rate >= Now) continue;
+			const FVector V = Vec(Path.At(T0).pos - Path.At(T0 - .05).pos) * (20 * (K.vx > 0 ? .93 : .97)) + FVector((R(1) * 2 - 1) * K.vx, (R(2) * 2 - 1) * K.vx, R(3) * K.vy); P += V * (100 * (1 - FMath::Exp(-K.drag * Age)) / K.drag);
+			const double X = Age / Life, A = FMath::Min(K.aMax, K.aK * W) * PuffFade(X), D = (P - Cam).Size(); const double Near = FMath::SmoothStep(Nr0, Nr1, D); if (A * Near < .004) continue;      // 貼著鏡頭的淡掉，不會糊一片
 			Ps.Add({P, .5 * PuffSize(K.s0, K.s1, X) * Sc * 100, A * Near, R(4) * Two, D, static_cast<int32>(R(5) * 3.999)});
 		}
 	};
 	const auto Jit = [](uint32 Id, double T0, FVector& P) { const uint32 Q = static_cast<uint32>(FMath::RoundToInt64(T0 * 1000)); P.X += (Rand(Id, Q, 11) * 2 - 1) * 25; P.Y += (Rand(Id, Q, 12) * 2 - 1) * 25; };
-	if (FMath::Max3(WingVapor(S, Hum), WingVapor(Path.At(T - .18), Hum), WingVapor(Path.At(T - .36), Hum)) > .05)
+	if (FMath::Max3(VaporNow(S, Hum), VaporNow(Path.At(T - .18), Hum), VaporNow(Path.At(T - .36), Hum)) > .05)
 	{
-		const auto Wing = [&](const PlaneState& E, double On, double& Sc) { const double W = WingVapor(E, Hum); Sc = .85 + .3 * FMath::Clamp(W, 0.0, 1.0); return W > On ? W : 0.0; };
+		const auto Wing = [&](const PlaneState& E, double On, double& Sc) { const double W = VaporNow(E, Hum); Sc = .85 + .3 * FMath::Clamp(W, 0.0, 1.0); return W > On ? W : 0.0; };
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Emitters); I++)
 		{
 			const Emitter& E = Emitters[I]; const auto Rate = [&E](double W) { return PuffAmount * LineK(W) * E.rate * (E.kind == 1 ? .35 + .65 * FMath::Min(1.0, W) : 1); };
-			Emit(I + 1, Rate(2), E.kind == 1 ? PuffTail : PuffWing, [&](const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, E.on, Sc); Now = Rate(W); if (W > 0) { P = PointAt(Q, E.node, FVector3f(E.x, E.y, E.z)); Jit(I + 1, P.X, P); } return W; });
+			Emit(I + 1, Rate(2), E.kind == 1 ? PuffTail : PuffWing, [&](double, const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, E.on, Sc); Now = Rate(W); if (W > 0) { P = PointAt(Q, E.node, FVector3f(E.x, E.y, E.z)); Jit(I + 1, P.X, P); } return W; });
 		}
-		for (int32 I = 0; I < Fins.Num(); I++) Emit(100 + I, 60 * PuffAmount, PuffFin, [&](const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, .05, Sc); Sc = 1; Now = 60 * PuffAmount * (.35 + .65 * FMath::Min(1.0, W)); if (W > 0) P = PointAt(Q, Fins[I], FVector3f(0, 0, 0)); return W; });
+		for (int32 I = 0; I < Fins.Num(); I++) Emit(100 + I, 60 * PuffAmount, PuffFin, [&](double, const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, .05, Sc); Sc = 1; Now = 60 * PuffAmount * (.35 + .65 * FMath::Min(1.0, W)); if (W > 0) P = PointAt(Q, Fins[I], FVector3f(0, 0, 0)); return W; });
 	}
-	if (SonicVapor(S, Hum) > .02) Emit(200, 600 * PuffAmount, PuffSonic, [&](const PlaneState& Q, FVector& P, double&, double& Now)
+	if (const FString Log = CVarF14MistLog.GetValueOnGameThread(); !Log.IsEmpty())
+	{
+		const FVector O = Vec(S.pos) * 100, F = Vec(S.fwd), U = Vec(S.up), R = Vec(Cross(S.up, S.fwd)); FString L = FString::Printf(TEXT("T %.4f %.3f\n"), T, VaporNow(S, Hum));
+		for (const FPuff& P : Ps) { const FVector D = (P.C - O) / 100; L += FString::Printf(TEXT("%.2f %.2f %.2f %.2f %.3f\n"), D | F, D | R, D | U, P.R / 100, P.A); }
+		FFileHelper::SaveStringToFile(L, *Log, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	}
+	if (SonicVapor(S, Hum) > .02) Emit(200, 600 * PuffAmount, PuffSonic, [&](double, const PlaneState& Q, FVector& P, double&, double& Now)
 	{
 		const uint32 J = static_cast<uint32>(FMath::RoundToInt64(Q.pos.x * 100)); const double An = Rand(200, J, 6) * Two, R = FMath::Lerp(.85, 1.25, Rand(200, J, 7)) * 9.4 * .42; const FVector Rt = Vec(Cross(Q.up, Q.fwd));
 		P = (Vec(Q.pos) + Rt * (FMath::Cos(An) * R) + Vec(Q.up) * (FMath::Sin(An) * R) - Vec(Q.fwd) * (3 * Rand(200, J, 8))) * 100; const double C = SonicVapor(Q, Hum); Now = 60 * (4 + 6 * C) * PuffAmount; return C > .05 ? C : 0.0;
 	});
+	// 大煙團（海面水花、音爆氣環）：噴出去以後被空氣拖住，可以往下掉。V 每秒幾公尺、S0→S1 大小（公尺）、G 每秒每秒幾公尺
+	const auto Loose = [&](const FVector& P0, const FVector& V, double Age, double Life, double S0, double S1, double Al, double Drag, double G, double R0, double R1)
+	{
+		const double X = Age / Life, E = 1 - FMath::Exp(-Drag * Age); FVector P = P0 + V * (100 * E / Drag); P.Z += 100 * (G / Drag) * (Age - E / Drag); const double D = (P - Cam).Size(), A = Al * PuffFade(X) * FMath::SmoothStep(Nr0, Nr1, D);
+		if (A >= .004) Ps.Add({P, .5 * PuffSize(S0, S1, X) * 100, A, R0 * Two, D, static_cast<int32>(R1 * 3.999)});
+	};
+	// ---- 貼海飛的水花（Effects.ts spray）：海面上 200 ft（61 m）以下、約 175 kt 以上才有。灑在機尾後面的海面，留在原地 2.5～6 秒
+	{
+		constexpr double Rate = 260, MaxLife = 6.2; const double From = FMath::Max(0.0, T - MaxLife); double Low = 1e9; for (double A = From; A <= T; A += .25) Low = FMath::Min(Low, Path.At(A).pos.z);
+		if (Low < 61) for (int64 J = FMath::CeilToInt64(From * Rate); J <= FMath::FloorToInt64(T * Rate); J++)
+		{
+			const double T0 = J / Rate, Age = T - T0; const PlaneState E = Path.At(T0); if (E.land > .5 || E.pos.z >= 61) continue;
+			const double K = FMath::Pow(1 - FMath::Max(E.pos.z, 0.0) / 61, 1.2) * FMath::Clamp((E.speed - 90) / 210, 0.0, 1.0); const uint32 U = static_cast<uint32>(J); const auto R = [&](uint32 C) { return Rand(500, U, C); };
+			if (K < .03 || R(0) * Rate >= E.speed * (.22 + .42 * K)) continue;      // 每公尺幾顆固定
+			const double Life = FMath::Lerp(2.5, 3.6 + 2.6 * K, R(1)); if (Age >= Life) continue;
+			const FVector D = FVector(E.fwd.x, E.fwd.y, 0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector), Sd(-D.Y, D.X, 0); const double Lat = (R(2) * 2 - 1) * (2.25 + 10.5 * K), Back = 10 + E.pos.z * .3 + R(3) * 6, Side = (Lat < 0 ? -1 : 1) * FMath::Lerp(2.2, 6 + 12 * K, R(4)); const bool bCore = R(5) < .3;
+			const FVector V = D * (E.speed * FMath::Lerp(.3, .62, R(6))) + Sd * Side + FVector(0, 0, bCore ? FMath::Lerp(9.0, 14 + 22 * K, R(7)) : FMath::Lerp(3.0, 6 + 12 * K, R(7)));
+			Loose(FVector(E.pos.x, E.pos.y, .4) * 100 + (Sd * Lat - D * Back) * 100, V, Age, Life, 5 + 7 * K, bCore ? 20 + 30 * K : 14 + 26 * K, bCore ? .34 + .5 * K : .22 + .42 * K, 3.4, bCore ? -7 : -2.5, R(8), R(9));
+		}
+	}
+	// ---- 音爆那一下（Effects.ts sonicBoom）：垂直於航向的一圈白氣往外炸開，跟著飛機走一段才散
+	if (BoomT < 0 || T < BoomT || T - BoomT > 5) { Boom = BoomOnce(); BoomT = T; }      // 剛開始、重飛、跳著拍
+	if (Boom.Step(S.speed, T - BoomT)) bBoomed = true;
+	BoomT = T; const double Since = Boom.since;
+	if (Since < 4.2)
+	{
+		const PlaneState E = Path.At(T - Since); const FVector F = Vec(E.fwd), Rt = Vec(Cross(E.up, E.fwd)), Up = Vec(E.up); constexpr double Sz = 1.5;      // 機體大小倍率：F-14 半徑 10 m ÷ 8 × 1.2
+		for (uint32 I = 0; I < 44; I++)
+		{
+			const auto R = [&](uint32 C) { return Rand(600, I, C); }; const double An = I / 44.0 * Two + (R(0) - .5) * .1, Sp = FMath::Lerp(32.0, 52.0, R(1)) * Sz; const FVector Ra = Rt * FMath::Cos(An) + Up * FMath::Sin(An), P0 = Vec(E.pos) * 100 + F * ((R(2) * 3 - 1.5) * Sz * 100) + Ra * (250 * Sz);
+			if (const double L = FMath::Lerp(2.1, 3.45, R(3)); Since < L) Loose(P0, F * (E.speed * .94) + Ra * (Sp * .5), Since, L, 2.6 * Sz, 12 * Sz, .8, 1.2, 0, R(4), R(5));
+			if (const double L = FMath::Lerp(2.7, 4.2, R(6)); I % 2 == 0 && Since < L) Loose(P0, F * (E.speed * .9) + Ra * (Sp * .28), Since, L, 3.5 * Sz, 15 * Sz, .45, 1.0, 0, R(7), R(8));
+		}
+	}
 	Ps.Sort([](const FPuff& X, const FPuff& Y) { return X.D > Y.D; });
 	for (const FPuff& P : Ps)
 	{
@@ -134,8 +183,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 			const int32 L = B.Vert(R[I].P + Sv, F, X, 1, 1, 0, A, 0); B.Vert(R[I].P - Sv, F, X, 0, 1, 0, A, 0); if (L0 >= 0 && (R[I].A > 0 || R[I - 1].A > 0)) B.Quad(L0, L0 + 1, L + 1, L); L0 = L;
 		}
 	}
-	// ---- 音爆傘：突破音速後 3.9 秒內（往回找最近一次由慢變快跨過 340 m/s）
-	double Since = 1e9; for (double A = 0; A < 4.1; A += 1.0 / 60) if (Path.At(T - A).speed >= 340 && Path.At(T - A - 1.0 / 60).speed < 340 && T - A > 0) { Since = A; break; }
+	// ---- 音爆傘：突破音速後 3.9 秒內
 	if (const double I = BoomCone(S, Since); I > .005)
 	{
 		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
@@ -151,8 +199,10 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
+void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
+
 void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)
 {
 	if (!Mesh) return;
-	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, A); Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); Put(0, A, Org); Put(1, B, Org); Put(2, C, Org);
+	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, A); if (!bNose) { Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); } Put(0, A, Org); Put(1, B, Org); Put(2, C, Org);
 }
