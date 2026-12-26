@@ -64,11 +64,11 @@ void AAzrWeatherGameMode::StartPlay()
 	AAzrWeatherDirector* Director = AAzrWeatherDirector::FindOrSpawn(GetWorld());
 	if (JetMode() && Director)
 	{
-		FString Msg, Name, Value; Director->ApplyPresetByName(TEXT("clear"), true, Msg);
+		Super::StartPlay();      // 要先跑：導演的 BeginPlay 會把參數全部重設成預設值，先寫的會被洗掉
+		FString Msg, Name, Value; double Hour = JetHour; FParse::Value(FCommandLine::Get(), TEXT("AzrJetHour="), Hour); Director->ApplyPresetByName(TEXT("clear"), true, Msg);
 		TArray<FString> Sets; FString(FlightLook).ParseIntoArray(Sets, TEXT(","));
 		for (const FString& One : Sets) if (const int I = One.Split(TEXT("="), &Name, &Value) ? azrw::FindParam(TCHAR_TO_UTF8(*Name)) : -1; I >= 0) Director->SetParam(static_cast<azrw::P>(I), FCString::Atod(*Value));
-		Director->SetParam(azrw::P::WeatherSkyAuto, 0); Director->SetParam(azrw::P::TimeRate, 0); Director->SetParam(azrw::P::TimeHour, JetHour);
-		Super::StartPlay();
+		Director->SetParam(azrw::P::WeatherSkyAuto, 0); Director->SetParam(azrw::P::TimeRate, 0); Director->SetParam(azrw::P::TimeHour, Hour);
 		return;      // 不換天空、不跑自動拍照
 	}
 	Super::StartPlay();

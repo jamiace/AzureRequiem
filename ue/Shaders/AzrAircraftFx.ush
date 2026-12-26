@@ -17,10 +17,11 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 	const float tm = P0.x, Len = P0.y, Rad = P0.z, Wide = P0.w; float3 col = 0.0; const float flick = 0.92 + 0.08 * sin(tm * 53.0) * sin(tm * 31.7 + 1.3), px = max(length(ddx(Uv)), length(ddy(Uv))), lod = max(log2(max(px * 200.0, 1e-4)), 0.0);
 	if (Part.x < 0.5)
 	{
+		// 激波亮點：網頁的值在深藍海前面像一串浮著的白星，改暖、收淡，越往後越快不見；火焰的明暗條紋也收小【提案】
 		const float t = Uv.x, v = Uv.y, vc = 0.5 + (v - 0.5) * Wide, zm = t * Len, sx = Side.SampleLevel(SS, float2(t, saturate(vc)), lod).r, sy = Side.SampleLevel(SS, float2(t, v), lod).g;
 		const float n1 = Noise.SampleLevel(SN, float2(zm / (Rad * 14.0) - P2.z, v), lod).r, n2 = Noise.SampleLevel(SN, float2(zm / (Rad * 6.0) - P2.w, v * 0.9 + 0.05), lod).g;
-		const float turb = lerp(1.0, clamp(0.25 + 1.5 * (n1 * 0.6 + n2 * 0.4), 0.0, 2.0), smoothstep(0.02, 0.3, t)), dcl = zm / P2.x, dia = Noise.SampleLevel(SN, float2(dcl, saturate(vc)), lod).b * exp(-dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl));
-		col = sx * float3(0.55, 0.72, 1.0) * P1.x * (0.85 + 0.3 * n2) + sy * AzrFx_Mantle(t) * P1.y * turb + dia * float3(1.0, 0.94, 0.8) * P1.w + (sx * float3(0.35, 0.52, 1.0) + sy * float3(0.25, 0.36, 0.8) * 0.3 * turb) * P1.z;
+		const float turb = lerp(1.0, clamp(0.55 + 0.9 * (n1 * 0.6 + n2 * 0.4), 0.0, 2.0), smoothstep(0.02, 0.3, t)), dcl = zm / P2.x, dia = Noise.SampleLevel(SN, float2(dcl, saturate(vc)), lod).b * exp(-1.9 * dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl));
+		col = sx * float3(0.55, 0.72, 1.0) * P1.x * (0.85 + 0.3 * n2) + sy * AzrFx_Mantle(t) * P1.y * turb + dia * float3(1.0, 0.80, 0.52) * 0.6 * P1.w + (sx * float3(0.35, 0.52, 1.0) + sy * float3(0.25, 0.36, 0.8) * 0.3 * turb) * P1.z;
 		col *= (1.0 - smoothstep(AZRFX_REAR0, AZRFX_REAR1, abs(Ax.x))) * smoothstep(0.0, 0.025, t);
 	}
 	else if (Part.x < 1.5 && Part.y > 0.5)
