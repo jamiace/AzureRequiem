@@ -35,8 +35,8 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 	GENERATED_BODY()
 
 public:
-	/** 鏡頭前幾公尺內的雲慢慢變淡（m，0＝照雲著色器的 60 m）。畫面裡有飛機時由錄影程式縮短，飛機進雲才會被雲遮住 */
-	float VolNearFadeM = 0.f;
+	/** 畫面裡有飛機：鏡頭附近改看大塊雲形、雲裡有濃淡（AzrVol_Haze、AzrVol_In）。鏡頭附近的雲不變淡（導演 12-27） */
+	bool bVolJet = false;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
 	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
@@ -68,8 +68,7 @@ public:
 	int32 CurrentSkyId() const { return SkyVar.Current() ? SkyVar.Current()->id : 0; }
 	FString CurrentSkyName() const;
 	/** 太陽的雲影多濃（0～1）。海面材質也讀這個 */
-	/** 海面的雲影濃度：白天照太陽，太陽下山後照月亮（同一份雲） */
-	float SunCloudShadowK() const { return FMath::Max(CloudShadowK, MoonVolShadowK); }
+	float SunCloudShadowK() const { return CloudShadowK; }
 	bool CurrentSkyMoving() const { return SkyVar.Moving(); }
 	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
 	void SetParam(azrw::P Param, double Value);
@@ -204,7 +203,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
 	bool bShVolReady = false;
 	bool bShTried = false;
-	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;                // ShHave＝有幾張能用
+	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;              // ShHave＝有幾張能用
 	int32 ShTurn[3] = {};                                                             // 每張圖轉幾度、順光方向幾格（0＝不轉）
 	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
 	double ShLastEl = 1e9, ShLastAz = 0.0, ShElRate = 0.0, ShAzRate = 0.0;           // 太陽每格走幾度
@@ -235,7 +234,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SunShadowMid;
-	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MoonVolShadowMid;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> FarRT;             // 3 輪 × 3 張（日光散射、自發光、透過率與距離）
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FarMid;          // 同上，各一個材質實例（同一格連畫三張，不能共用一個實例改參數）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> NightDomeMid;
@@ -356,9 +354,6 @@ private:
 	int32 MoonModeApplied = -1;       // 月光目前的做法（0 真實、1 網頁；−1＝還沒設）
 	// 第八輪
 	bool bMoonShadowTried = false;    // 月光雲影材質載過了（找不到也只試一次、只警告一次）
-	float MoonVolShadowK = 0.f;       // 真的太陽光：月光的雲影有多濃（白天 0）
-	/** 雲影照哪個光投：太陽在海平線上照太陽，下山後照月亮。都不亮時回 false */
-	bool CloudShadowLight(double& Az, double& El) const;
 	bool bMoonShadowOn = false;       // 月光上目前掛著雲影材質
 	float OrigFogCutoff = -1.f;       // FogSkyCutoffKm 改之前的 FogCutoffDistance（−1＝沒改過）
 };

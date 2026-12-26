@@ -56,5 +56,3 @@ AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
 /** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */
 AZRWEATHERSHADERS_API bool AzrCloudPassSkyCapture();
-/** 海面映的天空小圖（AzrCloudPass.usf 的 SeaSkyPS）：每格給一次目標圖（128×32 RGBA16F），nullptr＝不畫。回傳這張圖是不是已經畫過、可以讀 */
-AZRWEATHERSHADERS_API bool AzrSetSeaSky(UTextureRenderTarget2D* RT);

@@ -723,8 +723,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 			{
 				Jet = GetWorld()->SpawnActor<AAzrF14>();
 				if (Jet && !Jet->Build()) { Jet->Destroy(); Jet = nullptr; }      // 缺素材：照舊只飛鏡頭，記錄裡有錯誤
-				static TAutoConsoleVariable<float> CVarNear(TEXT("azr.F14CloudNear"), 24.f, TEXT("有飛機時，鏡頭前幾公尺內的雲慢慢變淡（沒有飛機時是 60）；小＝飛機進雲被遮得更快"));      // 飛機離鏡頭約 21 m【提案】
-				if (Jet) Dir->VolNearFadeM = CVarNear.GetValueOnGameThread();
+				if (Jet) Dir->bVolJet = true;
 				if (Jet) PlaneCsv = TEXT("frame,sim_s,speed_ms,alpha,n_g,pitch,roll,yaw,throttle,ab,brake,sweep") + Jet->SurfaceCsv(true) + TEXT("\n");
 			}
 		}

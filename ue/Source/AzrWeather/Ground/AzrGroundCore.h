@@ -228,8 +228,6 @@ struct ShoreField {
   int n = 0;
   double x0Cm = 0, y0Cm = 0, sizeCm = 0;   // 左下角（UE 世界座標，公分）與邊長
   std::vector<float> rgba;
-  /** 包住所有陸地的圓（UE 世界座標，m；半徑多留兩格給貼圖內插）和最高點（m）。沒有陸地時半徑 0 */
-  double discX = 0, discY = 0, discR = 0, discH = 0;
   /** 第 (i, j) 格中心的 UE 世界座標（公分） */
   double CellX(int i) const { return x0Cm + (i + 0.5) * sizeCm / n; }
   double CellY(int j) const { return y0Cm + (j + 0.5) * sizeCm / n; }
@@ -238,16 +236,6 @@ struct ShoreField {
 std::vector<float> SignedDistance(const std::vector<uint8_t>& land, int n, double cellM);
 /** 用高度圖（網頁 visualHeight；> 0 為陸地）建第 island 座島的岸邊距離場。島的網頁位置 → UE 世界座標（X＝−z、Y＝x），再加上 offset（公分；島沒有放在網頁位置時用） */
 ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, const ShoreParams& p, double offsetXCm = 0, double offsetYCm = 0);
-
-/**
- * 島倒影的山高表（著色器 AzrV2_IslandTab，azr.OceanIsleTab 1）：海上每格 × 每個水平方向，站在海平面往那邊看，島的稜線多高。海面每一點查一次，不用再沿倒影走最多 80 步。
- *   範圍是以島的圓（ShoreField::disc）為中心的正方形，邊長 IsleTabSizeM；外面的海沿視線推到邊上再查。離線核對：tools/ue/ocean_perf/isle_tab_check.sh
- */
-constexpr int kIsleTabN = 256, kIsleTabA = 128;
-/** 表的邊長（m）：島的圓外面再留 8.45 km【提案】；著色器裡同一個式子 */
-inline double IsleTabSizeM(double discR) { return 2.0 * (discR + 8450.0); }
-/** 烤第 a 個方向（0～kIsleTabA−1，角度＝2π(a＋0.5)／kIsleTabA，從 X 往 Y）：out 是 kIsleTabN² 格 × 3 個數（稜線仰角的正切、正切 × 稜線多遠 m、正切 × 第一塊陸地多遠 m；看不到島＝全 0）。可以好幾條執行緒各烤各的方向 */
-void BuildIsleTabDir(const ShoreField& sf, int a, float* out);
 
 } // namespace ground
 } // namespace azr

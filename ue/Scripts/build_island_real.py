@@ -81,26 +81,15 @@ def near(g, base, nrm, rock, wp, vn):
             g.custom("近景細節：法線", "return AzrIsland_NearN(N, D);", [("N", nrm), ("D", dd)], F3, include=USH))
 
 
-def slopes(g):
-    """少讀圖的版本要的兩張坡度圖；由 tools/ue/make_island_slope.py 從 T_AzrRealMap.png 算出來。T_AzrRealMap 換了要重算"""
-    d = os.environ.get("AZR_ISLE_SLOPE_DIR", "D:/Azure_Unreal/ue_import/island_slope"); t = []
-    for k in "GB":
-        x = bw.import_texture(d, "T_AzrIsleSlope%s.png" % k, "T_AzrIsleSlope" + k)
-        if x is None: return None
-        bw.set_texture_settings(x, gray=False, mips=True); bw.EAL.save_loaded_asset(x); t.append(x)
-    return [("MG", g.texobj(t[0])), ("MB", g.texobj(t[1]))]
-
-
-def terrain(g, one=False, detail=True, fast=False):
-    """one＝地表函式一個像素只算一次、五個輸出一起拿（原本每個輸出各呼叫一次）；detail＝要不要近景細節（關掉只給量時間用）；fast＝同一條式子、少讀一半的圖（azr.IsleGround 4，要和 one 一起用）"""
+def terrain(g, one=False, detail=True):
+    """one＝地表函式一個像素只算一次、五個輸出一起拿（原本每個輸出各呼叫一次）；detail＝要不要近景細節（關掉只給量時間用）"""
     far_bend.wire(g, g.mat)      # 40 km 外跟著海面往下彎；底下的世界座標都用還原過的（far_bend.rest）
     wp, vn = far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
-    ins = [("Map", m), ("W", wp), ("N0", vn)]; sl = slopes(g) if fast else []
-    if sl is None: return bw.fail("沒有坡度圖，M_AzrIslandReal_Fast 沒有建（先跑 tools/ue/make_island_slope.py）")
+    ins = [("Map", m), ("W", wp), ("N0", vn)]
     if one:
-        surf = g.custom("島：一次算完", "AzrIslandOut O = %s; OutN = O.N; OutRock = O.Rock; OutRough = O.Rough; OutSpec = O.Spec; return O.Base;" % ("AzrIsland_SurfaceFast(Map, MG, MB, MapSampler, W, N0, Cam, AzrIsland_SteepK(W, Cam), 1.0)" if fast else "AzrIsland_Surface(Map, MapSampler, W, N0, Cam, AzrIsland_SteepK(W, Cam))"),
-                        ins + sl + [("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))], F3, include=USH, outputs=[("OutN", F3), ("OutRock", F1), ("OutRough", F1), ("OutSpec", F1)])
+        surf = g.custom("島：一次算完", "AzrIslandOut O = AzrIsland_Surface(Map, MapSampler, W, N0, Cam, AzrIsland_SteepK(W, Cam)); OutN = O.N; OutRock = O.Rock; OutRough = O.Rough; OutSpec = O.Spec; return O.Base;",
+                        ins + [("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))], F3, include=USH, outputs=[("OutN", F3), ("OutRock", F1), ("OutRough", F1), ("OutSpec", F1)])
     def out(d, field, t, steep=False):      # steep＝底色和法線：2 km 內陡坡換新貼法，要鏡頭位置；岩石、粗糙、高光和鏡頭無關
         if one:
             # 附加輸出轉一手成單輸出的節點，後面接法和原本一樣
@@ -189,7 +178,6 @@ def main():
     meshes(grove_mat)
     isle = dict(two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
     material("M_AzrIslandReal_One", mpc, lambda g: terrain(g, one=True), **isle)      # 遊戲預設用這個（azr.IsleGround 1）；上面那份留著當對照
-    material("M_AzrIslandReal_Fast", mpc, lambda g: terrain(g, one=True, fast=True), **isle)      # 少讀一半的圖（azr.IsleGround 4）；並排過才換成預設，換了就把舊算法刪掉
     if TESTS:      # 省時間的候選與量測用（tools/ue/island_perf/README.md）；遊戲預設不用，量過、並排過才換上
         material("M_AzrIslandReal_NoNear", mpc, lambda g: terrain(g, detail=False), **isle)
         meshes(grove_mat, "SM_AzrGroveVox_", U.NaniteShapePreservation.VOXELIZE)
