@@ -1,4 +1,5 @@
 // 飛行量測 -AzrPerf=@設定檔（搭配 -AzrFly=@路線檔，不可同時錄影）。規則是導演 12-27 04:37 要的：預熱和編譯不可混進效能數字。
+// 天空、雲、反鋸齒的設定自動和操控版一樣（AzrWeatherGameMode），只有張數不鎖。
 //   1. 每一趟起飛前：著色器、繪圖狀態、貼圖串流的待辦都是 0，而且連續 kStable 格沒有新的編譯（夠天空圖、雲的陽光分格更新跑完兩輪）
 //   2. 每一組開關先各飛一整趟暖機，不計時
 //   3. 計時中只要出現編譯、新的繪圖狀態或還沒載完的貼圖，那一趟作廢重飛（最多重飛 kRetry 次，作廢的也列在報告）
@@ -145,8 +146,9 @@ void AAzrShotRunner::SavePerf()
 {
 	const int32 Done = FMath::Min(PerfPass, PerfQueue.Num());
 	FString R = TEXT("# 飛行量測\n\n");
-	R += FString::Printf(TEXT("路線 %.0f 秒，起飛 %.0f 秒後開始計時。每組先暖機一整趟；計時中有編譯或載入的那一趟作廢重飛。\nr.VSync %s、t.MaxFPS %s、r.ScreenPercentage %s\n\n"),
-	                     FlyArgs[2], PerfSkip, *CvarNow(TEXT("r.VSync")), *CvarNow(TEXT("t.MaxFPS")), *CvarNow(TEXT("r.ScreenPercentage")));
+	R += FString::Printf(TEXT("路線 %.0f 秒，起飛 %.0f 秒後開始計時。每組先暖機一整趟；計時中有編譯或載入的那一趟作廢重飛。\nr.VSync %s、t.MaxFPS %s、r.ScreenPercentage %s、r.TSR.History.ScreenPercentage %s、azr.CloudVol %s、azr.CloudPass %s、azr.CloudHigh %s、azr.CloudPass.Fast %s\n\n"),
+	                     FlyArgs[2], PerfSkip, *CvarNow(TEXT("r.VSync")), *CvarNow(TEXT("t.MaxFPS")), *CvarNow(TEXT("r.ScreenPercentage")),
+	                     *CvarNow(TEXT("r.TSR.History.ScreenPercentage")), *CvarNow(TEXT("azr.CloudVol")), *CvarNow(TEXT("azr.CloudPass")), *CvarNow(TEXT("azr.CloudHigh")), *CvarNow(TEXT("azr.CloudPass.Fast")));
 	for (const FPerfSet& S : PerfSets) R += FString::Printf(TEXT("- %s：%s\n"), *S.Name, S.Cmds.Num() ? *FString::Join(S.Cmds, TEXT("；")) : TEXT("不改開關"));
 	R += TEXT("\n| 趟 | 組 | 輪 | 中位 | 平均 | 最慢 1% | 最慢一格 | 顯示卡中位 | 格數 | 起飛前等（秒） | 算數嗎 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
 	TArray<TArray<double>> Med;      // [組][輪]，沒有就是 0

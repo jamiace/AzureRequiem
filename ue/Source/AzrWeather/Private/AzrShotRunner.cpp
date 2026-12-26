@@ -6,6 +6,7 @@
 #include "AzrF14.h"
 #include "AzrPrewarm.h"
 #include "AzrWeatherDirector.h"
+#include "AzrWeatherGameMode.h"
 #include "Camera/PlayerCameraManager.h"
 #include "ContentStreaming.h"
 #include "Core/AzrJsonLite.h"
@@ -697,6 +698,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		{
 			FString Msg;
 			if (!Dir->ApplyPresetByName(FlyPreset, true, Msg)) UE_LOG(LogAzrShots, Warning, TEXT("%s"), *Msg);
+			if (bPerf) AAzrWeatherGameMode::ApplyFlightLook(*Dir);
 			FString FSet; TArray<FString> FP;      // -AzrFlySet=名稱=值,名稱=值：錄影時改總表參數
 			if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlySet="), FSet, false) && FSet.ParseIntoArray(FP, TEXT(",")) > 0)
 				for (const FString& One : FP)
