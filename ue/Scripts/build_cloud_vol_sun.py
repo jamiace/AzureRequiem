@@ -11,7 +11,7 @@ import build_cloud_vol as cv
 USH = "/Project/AzrWeather/AzrCloudVolSun.ush"
 SKY = ("SkyUp", "SkyDown", "SkyUPos", "SkyUNeg", "SkyVNeg", "SkyVPos")      # 名稱同 AzrWeatherDirector.cpp 的 ApplyTrueSun
 AWAY = ("AwayA", "AwayB", "LimbDir")      # 光往哪邊穿過去
-OCC = 0.016      # Multi Scattering Occlusion
+OCC = 0.010      # Multi Scattering Occlusion（和 AzrCloudVol.ush 的 AZRV_EXT 反比：0.016 × 0.080 ÷ 0.128）
 VAO = (("multi_scattering_approximation_octave_count", 1), ("const_multi_scattering_contribution", 0.5), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.07),
        ("const_phase_g", 0.852), ("const_phase_g2", -0.46), ("const_phase_blend", 0.096), ("ray_march_volume_shadow", True))      # 同 tools/ue/sunlight/light.py 的 SET（對光子追蹤校準）【提案】
 
