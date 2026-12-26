@@ -82,11 +82,12 @@ float3 AzrHi_CiExt(float3 m, float dz, float pix, AZRH_ARGS)
 }
 // 太陽、月亮的光穿過上面幾層以後剩幾成（用在低雲、中層雲的直射，和 AzrVolSun_Limb 一樣乘在反照率上）
 //   雲滴、冰晶主要往前散，穿過去的光大多還是往下走：平板雲的雙流近似 1 ÷ (1 + .1125 × 斜著穿過的光學厚度)
+//   光穿過雲會往前散開約 7 度，所以影子離雲越遠越糊（0.12 × 光走的距離）。沒有這一項時，太陽低的時候小塊雲的影子在低雲頂上排成一條條橫紋
 float AzrHi_Through(float3 m, float3 L, AZRH_ARGS)
 {
 	float k = 1.0 / max(L.z, 0.06), t = 0.0, q;
-	if (m.z < AZRH_MID0) { q = (4550.0 - m.z) * k; t += AzrHi_MidTau(m.x + L.x * q, m.y + L.y * q, 120.0, AZRH_PASS); }
-	if (m.z < AZRH_CI0) { q = (10650.0 - m.z) * k; t += AZRH_TAU1 * AzrHi_Ci1(m.x + L.x * q, m.y + L.y * q, 300.0, AZRH_PASS).y; q = (12250.0 - m.z) * k; t += AZRH_TAU2 * AzrHi_Ci2(m.x + L.x * q, m.y + L.y * q, 300.0, AZRH_PASS).x; }
+	if (m.z < AZRH_MID0) { q = (4550.0 - m.z) * k; t += AzrHi_MidTau(m.x + L.x * q, m.y + L.y * q, 120.0 + 0.12 * q, AZRH_PASS); }
+	if (m.z < AZRH_CI0) { q = (10650.0 - m.z) * k; t += AZRH_TAU1 * AzrHi_Ci1(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).y; q = (12250.0 - m.z) * k; t += AZRH_TAU2 * AzrHi_Ci2(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).x; }
 	return 1.0 / (1.0 + 0.1125 * t * k);
 }
 bool AzrHi_In(float a, float b, float lo, float hi) { return max(a, b) > lo && min(a, b) < hi; }
