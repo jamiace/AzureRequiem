@@ -18,7 +18,7 @@ static long g_wave = 0, g_sky = 0;      // 讀浪貼圖、讀天空各幾次
 #include "../../ue/Source/AzrWeather/Ground/AzrGroundCore.h"
 float g_ddx = 0, g_fw = 0;
 static Texture3D g_T[6];
-static Texture2D g_shore;
+static Texture2D g_shore, g_sky2;
 static SamplerState g_s;
 static bool Load(Texture3D& t, const std::string& f, int n, int nz) {
   FILE* h = std::fopen(f.c_str(), "rb"); if (!h) return false;
@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
           for (int i = 0; i < 16; i++) *dst[i] = k[i];
           AZR_SEA22_DAY = set == 5; AZR_SEA22_HIGH = k[2]; AZR_SEA22_FAN = k[5]; AZR_SEA22_REAL = real; AZR_SEA50_SURF = k[1]; AZR_SEA22_VIS = vis; AZR_SEA22_KITLUM = 1;
           AzrV2_gUnres = 1; AzrV2_gGust = 0; AzrV2_gEven = 0; AzrV2_gGlow = 0; AzrV2_gBack = 0; g_wave = g_sky = 0;
-          o[m] = AzrOceanV2_Surface(g_T[0], g_s, g_T[1], g_s, g_T[2], g_s, g_T[3], g_s, g_T[4], g_s, g_T[5], g_s, g_shore, g_s, P, Rel, T, W, Gain, Fm, Sh, Mi, Box,
+          o[m] = AzrOceanV2_Surface(g_T[0], g_s, g_T[1], g_s, g_T[2], g_s, g_T[3], g_s, g_T[4], g_s, g_T[5], g_s, g_shore, g_s, g_sky2, g_s, P, Rel, T, W, Gain, Fm, Sh, Mi, Box,
                                     float3(.0001f, .0006f, .0007f), float3(.00004f, .0001f, .0003f), float3(.004f, .0009f, .001f), float3(.0033f, .0016f, .0011f), Sun, float3(3, 2.5f, 2));
           ex[m][0] = AzrV2_gUnres; ex[m][1] = AzrV2_gGust; ex[m][2] = AzrV2_gEven; ex[m][3] = AzrV2_gGlow; ex[m][4] = o[m].Crest; rw[m] = g_wave; rs[m] = g_sky;
         }
