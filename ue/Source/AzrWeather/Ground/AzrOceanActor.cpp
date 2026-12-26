@@ -38,8 +38,8 @@ namespace
 		NDisplace(TEXT("OceanDisplaceRangeM")), NPackWave(TEXT("OceanPackWave")), NPackShape(TEXT("OceanPackShape")),
 		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm")), NFarBendCam(TEXT("FarBendCamCm"));
 	// 省海面的時間：預設都是 0（照舊），等 ROG 量過、並排過才改預設
-	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 1, TEXT("預設 1（ROG 12-27：日光、月光倒影同格差在雜訊內）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
-	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 1, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；0＝全部照讀"));
+	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 0, TEXT("雲層、攝影兩位專家看過 10 秒連續片才改預設 1（靜態圖 ROG 12-27 同格差在雜訊內）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
+	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 0, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
 }
 
@@ -253,6 +253,7 @@ void AAzrOceanActor::UpdateV2()
 	{
 		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
+		D->ApplyIsleShadow(MaterialV2, true);
 		if (SkyBound != D->CurrentSkySerial()) { SkyBound = D->CurrentSkySerial(); D->BindSky(MaterialV2); D->BindSky(SunVisMat); }
 	}
 	// 3. 三層浪的增益、尖銳度、白浪門檻（AzrGroundCore OceanV2Compute；輸入沒變就不重算）

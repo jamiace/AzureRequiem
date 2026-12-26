@@ -375,6 +375,14 @@ void AAzrIslandActor::AddRockTiles()
 	UE_LOG(LogAzrIsland, Log, TEXT("立體島 %d 塊、種樹高度 %d 格"), RockTiles.Num(), RockN);
 }
 
+bool AAzrIslandActor::GetRockHeights(azrw::IsleHeights& Out) const
+{
+	if (RockN < 2) return false;
+	Out.n = RockN; Out.x0 = RockO.X; Out.y0 = RockO.Y; Out.cell = RockO.Z;
+	Out.h.assign(RockH.GetData(), RockH.GetData() + RockH.Num());
+	return true;
+}
+
 double AAzrIslandActor::RockHeight(double Xm, double Ym) const
 {
 	const double U = FMath::Clamp((Xm - RockO.X) / RockO.Z, 0.0, RockN - 1.001), V = FMath::Clamp((Ym - RockO.Y) / RockO.Z, 0.0, RockN - 1.001);
@@ -418,7 +426,7 @@ void AAzrIslandActor::UpdateLook()
 	const int32 Look = D ? D->Target().I(azrw::P::CloudLook) : 0;
 	if (TileComponents.Num() == 0) return;
 	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16), TreeMesh = CVarTreeMesh.GetValueOnGameThread(), Ground = CVarGround.GetValueOnGameThread();
-	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bTreeShadow = CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = CVarRockShadow.GetValueOnGameThread() != 0;
+	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bMap = D && D->IsleShadowReplacesCasters(), bTreeShadow = !bMap && CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = !bMap && CVarRockShadow.GetValueOnGameThread() != 0;      // bMap＝影子改查算好的圖（azr.IsleShadowMap 1）
 	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0) | (CVarBendCaps.GetValueOnGameThread() != 0 ? 16 : 0));
 	if (Look == LookApplied && Key == SwitchApplied) return;
 	if (LookApplied >= 0 && (Tiles != SwitchApplied.X || TreeMesh != SwitchApplied.Y))      // 換網格、換分塊要重種（只有量測時才會改）

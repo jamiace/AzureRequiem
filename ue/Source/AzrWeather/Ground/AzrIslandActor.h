@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "AzrGroundCore.h"
 #include "AzrFarBend.h"
+#include "Core/AzrIslandShadow.h"
 #include "AzrIslandActor.generated.h"
 
 class UProceduralMeshComponent;
@@ -26,6 +27,8 @@ class AZRWEATHER_API AAzrIslandActor : public AActor
 public:
 	double GetIslandHalfM() const { return IslandHalfM; }      // 島那塊地形的半寬（m），還沒建好是 0
 	AAzrIslandActor();
+	/** 立體島的高度（算影子圖用）；沒有立體島回傳 false */
+	bool GetRockHeights(azrw::IsleHeights& Out) const;
 
 	/** 高度圖資料檔（網頁版 assets/terrain/islands.bin）；相對路徑以專案資料夾為準 */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "高度圖檔"))
