@@ -1,0 +1,16 @@
+// AzrTone.h：把 Unreal 調色曲線的表（AzrToneCore.h）交給材質的 ToneF0、ToneF1、ToneI0、ToneI1（材質由 ue/Scripts/build_f14.py 建，讀法見 AzrAircraft.ush AzrTone_*）
+#pragma once
+#include "Core/AzrToneCore.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+/** 只在夜裡換算：太陽 −1 度以上是 0（全部照舊，白天的火焰、爆炸、機身一點都不變），−8 度以下全開 */
+inline double AzrToneNight(double SunEl) { return 1 - FMath::SmoothStep(-8.0, -1.0, SunEl); }
+inline azrw::ToneTable AzrToneAt(double SunEl)
+{
+	azrw::ToneTable T = azrw::MakeToneTable(SunEl); const double W = AzrToneNight(SunEl); for (int32 K = 0; K < 8; K++) { T.f[K] *= W; T.i[K] *= W; } return T;
+}
+inline void AzrSetTone(UMaterialInstanceDynamic* M, const azrw::ToneTable& T)
+{
+	if (!M) return; const auto V = [&](const TCHAR* N, const double* A) { M->SetVectorParameterValue(N, FLinearColor(float(A[0]), float(A[1]), float(A[2]), float(A[3]))); };
+	V(TEXT("ToneF0"), T.f); V(TEXT("ToneF1"), T.f + 4); V(TEXT("ToneI0"), T.i); V(TEXT("ToneI1"), T.i + 4);
+}

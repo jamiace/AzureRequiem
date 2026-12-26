@@ -1,0 +1,20 @@
+// AzrAircraftCloud.ush：飛機在雲裡時，機身不能再映出一個尖銳的太陽。
+//   雲外的太陽是一個小亮點，機身像鏡子一樣照出它；進了雲，光被水滴往四面八方散，太陽的輪廓不見了，就沒有東西可以照出尖銳的亮點。
+//   太陽燈本身在雲裡不會變糊（AzrSeaShadow.ush 只把它調暗，最少留三成當作散進來的光），所以這裡算「有幾成光被散開」，引擎燈光的鏡面反光照比例收掉。
+//   散開的那份光已經在四周實景裡（雲是亮的），機身照樣反射它；漫射不動。試過把粗糙度推到 1：整架飛機亮三成、金屬反光不見，像霧面塑膠，不要。
+//   雲外（沒有雲擋太陽）傳回 0，機身和以前一模一樣。
+#pragma once
+#include "/Project/AzrWeather/AzrCloudVol.ush"
+/** 0＝看得到完整的太陽，1＝太陽完全糊掉。WCm：引擎座標（X＝北、Y＝東，cm）；SunD：指向太陽；WindM：東、北 */
+float AzrAir_SunBlur(float3 WCm, float3 SunD, float2 WindM, Texture3D VolS, Texture3D VolV, SamplerState Smp)
+{
+	const float3 L = normalize(float3(SunD.y, SunD.x, max(SunD.z, 0.05))), M = float3(WCm.y * 0.01 - WindM.x, WCm.x * 0.01 - WindM.y, WCm.z * 0.01);
+	if (M.z < AZRV_Z0 - 200.0 || M.z > AZRV_Z0 + AZRV_H) return 0.0;
+	const float At[4] = {8.0, 35.0, 100.0, 260.0}, Len[4] = {16.0, 40.0, 90.0, 230.0}; float od = 0.0;      // 往太陽 0～376 m，四段各讀一次
+	for (int i = 0; i < 4; i++)
+	{
+		const float3 p = M + L * At[i], u = AzrVol_Uvw(p); const float s = VolS.SampleLevel(Smp, u, 0).r * 640.0 - AZRV_OUT, over = max(AZRV_Z0 - p.z, p.z - AZRV_Z0 - AZRV_H);
+		if (over < 0.0 && s > -40.0) od += Len[i] * AZRV_EXT * VolV.SampleLevel(Smp, u, 1).b * smoothstep(-20.0, 30.0, s);
+	}
+	return 1.0 - exp(-od);
+}
