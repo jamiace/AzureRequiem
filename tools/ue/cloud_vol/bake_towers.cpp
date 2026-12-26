@@ -18,7 +18,7 @@ static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = VOL_Z0, DZ = VOL_H / NZ, DX = L / NX;
 static const size_t N = (size_t)NX * NX;
 static Noise Sh, De;
-static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2, DOME = 1, SEA = 1, BASE = 1, THK = 420, HILL = 1, PUFF = 1, RIDGE = 7, VEIL = .15f;
+static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2, DOME = 1, SEA = 1, BASE = 1, THK = 420, HILL = 1, PUFF = 0, RIDGE = 0, VEIL = .15f;
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 struct Rng { uint32_t h; float u() { h = h * 1664525u + 1013904223u; uint32_t x = h ^ (h >> 15); x *= 2246822519u; x ^= x >> 13; return (x >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * u(); } };
@@ -63,27 +63,28 @@ static void shred(Rng g, float x, float y, float zb, float r)
 }
 // 雲海：少數連成山脊的大雲堆，加上一群一群長在底層上的小雲頂。群和群之間留平
 // 雲海的雲頂高度圖：底層的大起伏＋成片成條的雲群＋長條大雲堆，全部連成同一片（不是一顆顆球疊起來）。Top＝雲頂高度，Hp＝比底層高出多少
-static float SWELL = 1, HEAP = 1, WALL = 1; static std::vector<float> Top, Hp;
+static float SWELL = 1.6f, HEAP = 1.f, WALL = 12, FLANK = 1, THINV = 1; static std::vector<float> Top, Hp;
 // 一格一朵圓頂，大小和高矮差很多，鄰居互相接起來
 static float dome(float2 uv, int f, int seed)
 {
 	float X = uv.x * f, Y = uv.y * f, o = 0; int xi = (int)floorf(X), yi = (int)floorf(Y);
-	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { int cx = ((xi + i) % f + f) % f, cy = ((yi + j) % f + f) % f; auto q = [&](int k) { return (hsh(cx, cy, seed * 8 + k) >> 8) / 16777216.f; }; float k = q(2), R = lerp(.45f, 1.f, k), dx = X - xi - i - q(0), dy = Y - yi - j - q(1), d = (dx * dx + dy * dy) / (R * R); if (d < 1) o = max(o, lerp(.35f, 1.f, k * q(3)) * powf(1 - d, .36f)); }
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { int cx = ((xi + i) % f + f) % f, cy = ((yi + j) % f + f) % f; auto q = [&](int k) { return (hsh(cx, cy, seed * 8 + k) >> 8) / 16777216.f; }; float k = q(2), R = lerp(.45f, 1.f, k), dx = X - xi - i - q(0), dy = Y - yi - j - q(1), d = (dx * dx + dy * dy) / (R * R); if (d < 1) o = max(o, lerp(.35f, 1.f, k * q(3)) * sqrtf(1 - d * d)); }
 	return o;
 }
 static void seaTops()
 {
 	Top.assign((size_t)NX * NX, 0); Hp.assign((size_t)NX * NX, 0); struct Ln { float x, y, an, len, wd, h, bend, ph; }; std::vector<Ln> P; Rng g{(uint32_t)SEED * 104729u + 5}; const float dir = .55f; auto wrap = [](float a) { return a - L * roundf(a / L); };
-	for (int it = 0; it < 20000 && (int)P.size() < (int)WALL; it++) { Ln q{g.u() * L, g.u() * L, dir + g.r(-.45f, .45f), g.r(12000, 22000), g.r(3000, 5200), g.r(1300, 2700), g.r(-.35f, .35f), g.r(0, 6.28f)}; if (seaM(F2(q.x / L, q.y / L)) < .97f) continue; bool ok = true; for (auto &p : P) ok &= hypotf(wrap(p.x - q.x), wrap(p.y - q.y)) > 15000; if (ok) P.push_back(q); }
+	for (int it = 0; it < 20000 && (int)P.size() < (int)WALL; it++) { Ln q{g.u() * L, g.u() * L, dir + g.r(-.45f, .45f), g.r(12000, 22000), g.r(2600, 4600), g.r(2000, 3300), g.r(-.35f, .35f), g.r(0, 6.28f)}; if (seaM(F2(q.x / L, q.y / L)) < .97f) continue; bool ok = true; for (auto &p : P) ok &= hypotf(wrap(p.x - q.x), wrap(p.y - q.y)) > 13500; if (ok) P.push_back(q); }
 	par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
 		float2 uv = F2((x + .5f) / NX, (y + .5f) / NX), w = uv + F2(pn(uv, 60, 60, 60) - .5f, pn(uv, 60, 60, 61) - .5f) * .005f + F2(pn(uv, 190, 190, 62) - .5f, pn(uv, 190, 190, 63) - .5f) * .0012f;
 		float base = seaTop(uv) + SWELL * (420 * (pn(w, 10, 10, 72) - .5f) + 260 * (pn(w, 24, 24, 73) - .5f) + 110 * (pn(w, 70, 70, 74) - .5f));
+		base = base < 1300 ? 1300 - 150 * tanhf((1300 - base) / 300) : base;      // 最低的谷也要留得下一層薄紗，不然整塊破洞露出海
 		// 長條大雲堆：頂高低差很多，一側陡一側緩，腳慢慢化進底層
 		float wall = 0; for (auto &q : P) { float dx = wrap(w.x * L - q.x), dy = wrap(w.y * L - q.y), a = dx * cosf(q.an) + dy * sinf(q.an), b = -dx * sinf(q.an) + dy * cosf(q.an), t = a / (q.len * .5f); if (fabsf(t) > 1.1f) continue; b += q.bend * q.len * .35f * (t * t - .4f) + 900 * sinf(q.ph + t * 5); float e = max(1 - t * t, 0), W = q.wd * (.35f + .65f * sqrtf(e)), v = b / W * (b > 0 ? 1.f : .72f), c = max(1 - v * v, 0); wall = max(wall, q.h * powf(e, .4f) * powf(c, .55f) * (.74f + .26f * sinf(q.ph * 2 + t * 9))); }
 		// 雲群：沿風向拉長的帶，帶和帶之間是平的薄紗
-		float band = .55f * pn(w, 9, 14, 75) + .3f * pn(w, 21, 34, 76) + .15f * pn(w, 52, 80, 77), A = smoothstep(.40f, .60f, band), heap = HEAP * 1000 * A * (.25f + 1.5f * pn(w, 16, 16, 79));
-		float r1 = dome(w, 34, 1), r2 = dome(w, 79, 2), r3 = dome(w, 173, 3), r4 = dome(w, 379, 4);
-		float cl = heap * (.75f * r1 + .55f * r2 + .30f * r3 + .13f * r4) + wall * (.44f + .30f * r1 + .30f * r2 + .15f * r3 + .06f * r4);
+		float band = .34f * pn(w, 9, 14, 75) + .38f * pn(w, 26, 44, 76) + .28f * pn(w, 60, 104, 77), A = smoothstep(.46f, .60f, band), heap = HEAP * 800 * A * (.2f + 1.6f * pn(w, 16, 16, 79));
+		float r1 = dome(w, 34, 1), r2 = dome(w, 97, 2), r3 = dome(w, 211, 3), r4 = dome(w, 431, 4);
+		float cl = heap * (.28f * r1 + .46f * r2 + .27f * r3 + .12f * r4) + wall * (.26f + .52f * r1 + .24f * r2 + .10f * r3 + .035f * r4);
 		size_t i = (size_t)y * NX + x; Hp[i] = cl; Top[i] = min(base + cl + 70 * (pn(w, 150, 150, 80) - .5f) * (1 - A), 4850.f); } });
 }
 static void seaPlace()
@@ -180,7 +181,7 @@ static void clouds(const std::vector<uint8_t> &S, const std::string &out)
 int main(int c, char **v)
 {
 	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -204,20 +205,20 @@ int main(int c, char **v)
 		else th = 300 * (1 - expf(-max(th, 0) / 260)) - (th < 0 ? -th : 0);
 		float zs = zb + 20 + 80 * (pn(uv, 25, 25, 43) - .5f), dsh = SD * lerp(.02f, .16f, saturate(pn(wuv, 45, 90, 44) * 1.2f - .4f + th / 400));
 		// 雲海的底層：連續、柔軟，頂面只有淺淺的鼓包，厚薄慢慢變；洞少而大。底面有垂下的大塊
-		float st = 0, sb = 0; if (sm > 0) { float4 c3 = Sh.at(F3(uv.x * 60 + .1f * c1.y, uv.y * 60 + .1f * c1.z, .23f)); st = Top[(size_t)y * NX + x] - Hp[(size_t)y * NX + x] + 60 * (c2.x - .52f) + 40 * (c3.y - .52f); float hole = smoothstep(.10f, .20f, .7f * pn(wuv, 14, 14, 77) + .3f * pn(wuv, 37, 37, 78)); sb = st - THK * (.55f + .9f * pn(uv, 11, 11, 74)) - 190 * (c1.w - .5f) - 90 * (c3.z - .5f) + 900 * (1 - hole) + 1100 * (1 - sm); }
+		float st = 0, sb = 0; if (sm > 0) { float4 c3 = Sh.at(F3(uv.x * 60 + .1f * c1.y, uv.y * 60 + .1f * c1.z, .23f)); st = Top[(size_t)y * NX + x] - Hp[(size_t)y * NX + x] + 60 * (c2.x - .52f) + 40 * (c3.y - .52f); float hole = smoothstep(.10f, .20f, .7f * pn(wuv, 14, 14, 77) + .3f * pn(wuv, 37, 37, 78)); sb = 1040 + 260 * (pn(wuv, 12, 12, 81) - .5f) + 330 * (pn(wuv, 29, 29, 82) - .5f) + 150 * (c1.w - .5f) + 110 * (c3.z - .5f) - .06f * min(Hp[(size_t)y * NX + x], 1500.f); { float gap = THINV * (1 - smoothstep(20, 260, Hp[(size_t)y * NX + x])), tv = 190 + 330 * smoothstep(.38f, .70f, .6f * pn(wuv, 23, 40, 83) + .4f * pn(wuv, 70, 110, 84)); sb = lerp(sb, st - tv, gap * .95f); } sb = min(sb, st - 60); { float k = 120, u0 = max(k - fabsf(sb - 830), 0); sb = max(sb, 830) + u0 * u0 / (4 * k); } sb += 0 * hole + 1100 * (1 - sm); }
 		for (int z = 0; z < NZ; z++)
 		{
-			float h = Z0 + (z + .5f) * DZ; float3 q = F3(uv.x * L, uv.y * L, h); float s; const int P1 = 34, P2 = 104, P3 = 236;
+			float h = Z0 + (z + .5f) * DZ; float3 q = F3(uv.x * L, uv.y * L, h); float s, crisp = 1, fm = 1; const int P1 = 34, P2 = 104, P3 = 236;
 			float4 a = Sh.at(F3(uv.x * P1, uv.y * P1, h * P1 / L)); float3 w = (F3(a.y, a.z, a.w) - .52f) * (WARP * 230.f);
 			{ float X = (q.x + w.x) / DX - .5f, Y = (q.y + w.y) / DX - .5f, Z = clamp((h + w.z * .6f - Z0) / DZ - .5f, 0, NZ - 1.001f); int xi = (int)floorf(X), yi = (int)floorf(Y), zi = (int)Z; float u = X - xi, vv = Y - yi, t = Z - zi; auto pl = [&](int k) { return lerp(lerp(S[id(xi, yi, k)], S[id(xi + 1, yi, k)], u), lerp(S[id(xi, yi + 1, k)], S[id(xi + 1, yi + 1, k)], u), vv); }; s = lerp(pl(zi), pl(std::min(zi + 1, NZ - 1)), t);
 				if (sm > .02f) { auto tp = [&](const std::vector<float> &T) { auto g = [&](int i, int j) { return T[(size_t)(j & (NX - 1)) * NX + (i & (NX - 1))]; }; return lerp(lerp(g(xi, yi), g(xi + 1, yi), u), lerp(g(xi, yi + 1), g(xi + 1, yi + 1), u), vv); };
-					float hp = tp(Hp) - 1400 * (1 - sm), p = min(tp(Top) - 1400 * (1 - sm) + w.z * .5f - h, h - sb) * .62f - 90 * (1 - smoothstep(30, 200, hp)); if (p > s) s = p;
-					if (p > -45 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, saturate((p + 45) / 55) * lerp(VEIL, 1.f, smoothstep(60, 420, hp))); } } }
+					float hp = tp(Hp) - 1400 * (1 - sm), tz = tp(Top); crisp = smoothstep(.30f, .68f, 1 - (tz - h) / max(hp + 60, 220) + .9f * (a.x - .5f)); fm = lerp(1.f, lerp(.25f, 1.f, crisp), FLANK * saturate(sm * 2)); float p = min(tz - 1400 * (1 - sm) + w.z * .5f - h, h - sb) * .62f - 90 * (1 - smoothstep(30, 200, hp)); if (p > s) s = p;
+					if (p > -45 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, saturate((p + 45) / 55) * lerp(VEIL * lerp(.25f, 1.2f, smoothstep(.40f, .62f, .5f * c1.y + .5f * a.z)), 1.f, smoothstep(60, 300, hp) * lerp(1.f, crisp, FLANK))); } } }
 			if (s > -60 && s < 200)
 			{
 				float4 b = Sh.at(F3(uv.x * P2 + .13f * a.y, uv.y * P2 + .13f * a.z, h * P2 / L)), e = Sh.at(F3(uv.y * P3 + .1f * b.y, uv.x * P3 + .1f * b.z, h * P3 / L)); float up = smoothstep(zb, zb + 350, h), ed = 1 - smoothstep(40, 200, s);
-				if (NUB > 0) { float4 n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); }; float top = smoothstep(zb + 500, zb + 1500, h); s += NUB * up * (110 * lerp(1.f, 1.35f, top) * (bil(n.x) - .55f) + 60 * lerp(1.f, 1.7f, top) * (bil(b.x) - .55f) + 34 * lerp(1.f, 1.7f, top) * (bil(e.x) - .55f)); }      // 高處對流強，鼓包大一點，塔頂才不會平、側邊才不會直
-				s -= CARVE * ed * (150 * (b.y - .47f) + 90 * (b.z - .49f) + lerp(35.f, 70.f, up) * (e.y - .50f) + 45 * (e.z - .5f));
+				if (NUB > 0) { float4 n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); }; float top = smoothstep(zb + 500, zb + 1500, h); s += NUB * up * (110 * lerp(1.f, 1.35f, top) * (bil(n.x) - .55f) + 60 * fm * lerp(1.f, 1.7f, top) * (bil(b.x) - .55f) + 34 * fm * lerp(1.f, 1.7f, top) * (bil(e.x) - .55f)); }      // 高處對流強，鼓包大一點，塔頂才不會平、側邊才不會直
+				s -= CARVE * ed * (150 * lerp(.6f, 1.f, fm) * (b.y - .47f) + 90 * fm * (b.z - .49f) + fm * (lerp(35.f, 70.f, up) * (e.y - .50f) + 45 * (e.z - .5f)));
 			}
 			if (ROUND > 0)
 			{
@@ -227,7 +228,7 @@ int main(int c, char **v)
 				float hb = max(R - fabsf(s - bot), 0); s = min(s, bot) - hb * hb / (4 * R);
 			} else s = min(s, (h - zb) * .8f + 22 * (a.x - .5f));
 			float sh = th < 0 ? th * .5f - fabsf(h - zs) : min((h - zs) * .8f, (zs + th - h) * .8f); if (sh > s) { s = sh; }
-			if (sm > 0) { float n = a.y - .5f, p = min(st + 70 * n - h, h - sb - 90 * n) * .85f; if (p > s) s = p; if (p > -30 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, VEIL * saturate((p + 30) / 40)); } }
+			if (sm > 0) { float n = a.y - .5f, p = min(st + 70 * n - h, h - sb - 90 * n) * .85f; if (p > s) s = p; if (p > -30 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, VEIL * lerp(.25f, 1.2f, smoothstep(.40f, .62f, .5f * c1.y + .5f * a.z)) * saturate((p + 30) / 40)); } }
 			if (sh > -30 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, dsh * saturate((sh + 30) / 40)); }
 			Q[id(x, y, z)] = clamp(s, -FAR, 256);
 		}
