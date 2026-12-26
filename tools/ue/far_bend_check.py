@@ -45,20 +45,20 @@ int main() {
     eCpp = std::max(eCpp, std::fabs(obj + 100 * azr::farbend::DropM(d)));
     eCam = std::max(eCam, double(std::fabs(obj - AzrFarBend_WPO(P, C + float3(500.f, 0, 0)).z)));      // 鏡頭晚一格（300 m/s、60 fps）
     const float3 Q(P.x, P.y, 50000.f + obj); eRest = std::max(eRest, double(std::fabs(AzrFarBend_Rest(Q, C).z - 50000.f)));
-    if (km <= 39.99) near0 = std::max(near0, double(std::fabs(obj)));
   }
+  for (float d = 0; d < 6000; d += 10) near0 = std::max(near0, double(AzrFarBend_DropM(d)));
   std::printf("%.9g %.9g %.9g %.9g %.9g %.9g\n", eSea, eOld, eCpp, eRest, eCam, near0);
   // 實際畫出來的海（網格內插）
   const azr::ground::OceanMesh M = azr::ground::BuildOcean(azr::ground::OceanGridParams());
-  std::vector<double> ax(M.nx); for (int i = 0; i < M.nx; i++) ax[i] = M.pos[size_t(i) * 3] * 0.01;
   double worst = 0, worstDeg = 0;
-  for (double km = 10; km <= 150.01; km += 0.5) for (int a = 0; a < 720; a++) {
-    const double x = km * 1000 * std::cos(a * 0.0087266 + 0.001), y = km * 1000 * std::sin(a * 0.0087266 + 0.001);
-    const int i = int(std::upper_bound(ax.begin(), ax.end(), x) - ax.begin()) - 1, j = int(std::upper_bound(ax.begin(), ax.end(), y) - ax.begin()) - 1;
-    const double u = (x - ax[i]) / (ax[i + 1] - ax[i]), v = (y - ax[j]) / (ax[j + 1] - ax[j]);
-    auto H = [&](int I, int J) { return -azr::farbend::DropM(std::hypot(ax[I], ax[J])); };
-    const double A = H(i, j), B = H(i + 1, j), Cc = H(i, j + 1), D = H(i + 1, j + 1), sea = u >= v ? A + (B - A) * u + (D - B) * v : A + (Cc - A) * v + (D - Cc) * u;
-    const double e = std::fabs(sea + azr::farbend::DropM(km * 1000)); worst = std::max(worst, e); worstDeg = std::max(worstDeg, e / (km * 1000) * 57.29578);
+  for (size_t k = 0; k < M.idx.size(); k += 3) {      // 每個三角形裡取 45 點（含邊），平面內插的高度和真正的曲面比
+    double x[3], y[3], z[3];
+    for (int e = 0; e < 3; e++) { x[e] = M.pos[size_t(M.idx[k + e]) * 3] * 0.01; y[e] = M.pos[size_t(M.idx[k + e]) * 3 + 1] * 0.01; z[e] = -azr::farbend::DropM(std::hypot(x[e], y[e])); }
+    for (int i = 0; i <= 8; i++) for (int j = 0; i + j <= 8; j++) {
+      const double u = i / 8.0, v = j / 8.0, w = 1 - u - v, d = std::hypot(u * x[0] + v * x[1] + w * x[2], u * y[0] + v * y[1] + w * y[2]);
+      if (d < 10000 || d > 150000) continue;
+      const double e = std::fabs(u * z[0] + v * z[1] + w * z[2] + azr::farbend::DropM(d)); worst = std::max(worst, e); worstDeg = std::max(worstDeg, e / d * 57.29578);
+    }
   }
   std::printf("%.6g %.6g\n", worst, worstDeg);
   double gap = 0; for (double d = 0; d <= 230000; d += 100) gap = std::max(gap, d * d / 12720000.0 - azr::farbend::DropM(d));
@@ -87,14 +87,14 @@ def numbers():
     check(sea == 0.0, "物體底部和新海面的高度差：10～150 km、0～30,000 ft 最大 %g cm" % sea)
     check(old == 0.0, "物體底部和舊海面（OceanV2＝0）的高度差最大 %g cm" % old)
     check(cpp < 1.0, "C++ 和著色器相差最多 %.3g cm" % cpp)
-    check(near == 0.0, "40 km 內的位移是 0")
+    check(near == 0.0, "6 km 內的位移是 0")
     check(rest < 10.0, "還原成平面座標的誤差最多 %.2g cm" % rest)
     check(cam < 20.0, "鏡頭晚一格（300 m/s）造成的差最多 %.2g cm" % cam)
     check(deg < 0.0045, "實際的海面網格和物體底部最多差 %.2f m（%.4f 度，1920 寬的畫面約 %.2f 像素）" % (mesh, deg, deg / (90 / 1920)))
     check(dmax <= wpo, "%.0f km 處下移 %.0f m，沒有超過材質上限 %.0f m" % (230, dmax, wpo))
     kit = read("ue/Shaders/AzrSkyKit.ush")
     check(all(re.search(p + r" = 12720000\.0;", kit) for p in ("AZR_KIT_2R", "AZR_KIT_HF2R")), "雲和海用同一個地球半徑")
-    check(gap < 215.0, "雲和海的彎法在 40～100 km 之間最多差 %.0f m（雲底最低約 1,300 m，碰不到海）" % gap)
+    check(gap < 10.0, "雲和海彎成同一條弧：最多只差 %.1f m" % gap)
     core, py = read("ue/Source/AzrWeather/Public/Core/AzrFarBendCore.h"), read("ue/Scripts/azr_far_bend.py")
     check(abs(float(re.search(r"kMaxWpoM = ([\d.]+)", core)[1]) * 100 - float(re.search(r"MAX_WPO_CM = ([\d.]+)", py)[1])) < 0.5, "材質上限在 Python 和 C++ 相同")
     check("12720000" not in read("ue/Shaders/AzrOceanV2.ush") and "AzrFarBend_DropM" in read("ue/Shaders/AzrOceanV2.ush"), "海面用共用的函式，沒有自己另寫一份")

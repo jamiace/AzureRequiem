@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "PixelShaderUtils.h"
+#include "SystemTextures.h"
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
 #include "RendererInterface.h"
@@ -40,6 +41,10 @@ static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, T
 static TAutoConsoleVariable<float> CVarStepK(TEXT("azr.CloudPass.StepK"), 1.f, TEXT("雲面取樣間隔的倍數，越大越快、越粗【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEXT("核對用：1＝每 4 格把全畫面平均每個像素取樣幾次寫進記錄（會變慢，量速度時要關）"), ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
 bool AzrCloudPassSkyCapture()
 {
@@ -134,6 +139,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, CloudK1)
 		SHADER_PARAMETER(float, CloudStepM)
 		SHADER_PARAMETER(float, MaxKm)
+		SHADER_PARAMETER(float, FakeM)
 		SHADER_PARAMETER(float, StopT)
 		SHADER_PARAMETER(float, MsOcc)
 		SHADER_PARAMETER(FVector4f, PhaseG)
@@ -187,6 +193,12 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
 		SHADER_PARAMETER(FIntPoint, ViewMin)
 		SHADER_PARAMETER(float, Cube)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DistTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
+		SHADER_PARAMETER(FVector2f, UnderK)
+		SHADER_PARAMETER(FVector3f, UnderL)
+		SHADER_PARAMETER(FVector2f, UnderZ)
+		SHADER_PARAMETER(float, CamZ)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -260,7 +272,7 @@ void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextur
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
 	for (int32 I = 0; I < 9; I++) X->SkyBand[I] = G.In.Band[I];
 	X->AwayA = G.In.AwayA; X->AwayB = G.In.AwayB; X->CloudK0 = FVector4f(G.In.CloudK[0]); X->CloudK1 = FVector4f(G.In.CloudK[1]);
-	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->StopT = G.In.StopT;
+	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->FakeM = CVarFake.GetValueOnRenderThread() * 1000.f; X->StopT = G.In.StopT;
 	X->MsOcc = .016f; X->PhaseG = FVector4f(.852f, -.46f, .096f, .07f);      // 同 ue/Scripts/build_cloud_vol_sun.py 的 VAO，那邊改了這裡要一起改
 	const bool bSun = G.Tex[6] && G.Tex[6]->GetReferencedTexture();
 	if (bSun) X->VolSun = G.Tex[6]; else X->VolSun = GBlackVolumeTexture->TextureRHI;
@@ -309,7 +321,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	for (int32 Face = A; Face < B; Face++)
 	{
 		FAzrCloudComposePS::FParameters* Y = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->Cube = 1.f; Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
+		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->Cube = 1.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->UnderK = FVector2f::ZeroVector; Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderZ = FVector2f(0.f, 1.f); Y->CamZ = 0.f; Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
 		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("SkyFace %d Compose", Face), TShaderMapRef<FAzrCloudComposePS>(Map), Y, FIntRect(0, 0, N, N), TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI());
 	}
 }
@@ -451,7 +463,26 @@ void Render(FPostOpaqueRenderParameters& P)
 	else if (!bCap) { G.Hist.SafeRelease(); G.HistDist.SafeRelease(); }
 
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->Cube = 0.f; X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
+	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z);
+	// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入）、鏡頭在雲底附近以下（1,100～1,450 m 漸出）才有；導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
+	{
+		const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
+		const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
+		X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
+		if (El >= 8.0) { const float K = float(0.82 * CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, Cam.Z))); X->UnderK = FVector2f(K, K); X->UnderZ = FVector2f(900.f, 1700.f); }
+		else
+		{
+			// 太陽 8 度以下：陽光是斜斜穿過整片雲海才照到底下，那裡的空氣幾乎曬不到；不扣的話太陽下方的雲縫會變成一塊正紅（12-27 ROG 實拍，對照影片「雲形成波浪」34～36 秒）。鏡頭在哪個高度都一樣扣。
+			// 表＝試作6 沿太陽方向量的（tools/ue/sunlight/light.py 的 undershade，兩邊要一起改）：陽光剩三～五成以下的高度、剩九成五的高度
+			static const double Els[9] = {-1.4, -1.0, -0.6, -0.27, 0.5, 1.2, 2.7, 4.0, 7.0}, Lo[9] = {5000, 3800, 3000, 2550, 2000, 1600, 1300, 1250, 1200}, Hi[9] = {5400, 5050, 4450, 4150, 3850, 3650, 3450, 3350, 3200};
+			// 只扣「太陽直接照到空氣」的那一份；大氣裡彈來彈去的光留著。直接的那份佔幾成是用同一套大氣關掉多次散射算的（朝太陽、和太陽夾 60 度以外）
+			static const double KEl[7] = {-2.3, -1.7, -1.1, -0.3, 1.3, 4.5, 7.0}, KSun[7] = {0, 0.82, 0.92, 0.95, 0.96, 0.96, 0.96}, KSide[7] = {0, 0, 0.25, 0.45, 0.6, 0.65, 0.7};
+			const auto Tab = [El](const double* X0, const double* Y0, int32 N) { int32 I = 0; while (I < N - 2 && El > X0[I + 1]) I++; return FMath::Lerp(Y0[I], Y0[I + 1], FMath::Clamp((El - X0[I]) / (X0[I + 1] - X0[I]), 0.0, 1.0)); };
+			const double K = CVarUnderLow.GetValueOnRenderThread() * (1.0 - Ss(5.0, 8.0, El));
+			X->UnderK = FVector2f(float(K * Tab(KEl, KSun, 7)), float(K * Tab(KEl, KSide, 7))); X->UnderZ = FVector2f(float(Tab(Els, Lo, 9)), float(Tab(Els, Hi, 9)));
+		}
+	}
+	X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FRHIBlendState* Blend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("Compose"), TShaderMapRef<FAzrCloudComposePS>(Map), X, R, Blend);
 

@@ -22,7 +22,7 @@ def formula(down, b, tau, el, az):      # 同 AzrVolSun_MidSky（從下往上看
 
 M = {(t, e, z): mc(t, e, z) for t in (.4, 1., 2., 3.5) for e in (8, 20, 45) for z in (281, 100)}; R = []
 for h in [float(x) for x in sys.argv[1:]] or [16.8, 17.5, 17.84, 18.08, 18.14, 18.3, 18.6]:
-    saz, el, _, _ = L.when(h); P = dict(L.SET); s2, E = L.dusk(el, P["sun"]); A = [L.Air(saz, s2, E, hz=L.haze(el), dh=L.dayhaze(el), tw=L.twi(el))]; k = 2. ** -L.exposure(L.meter(A, P), P, el)
+    saz, el, _, _ = L.when(h); P = dict(L.SET); s2, E = L.dusk(el, P["sun"]); A = [L.Air(saz, s2, E, hz=L.haze(el), dh=L.dayhaze(el), tw=L.twi(el), o3=L.oz(el))]; k = 2. ** -L.exposure(L.meter(A, P), P, el)
     down, b = L.six(A, 294.9, 1.8, .35, P)[1], L.bands(A, 1.8, .35, P); r = (np.arange(64) - 31.5) / 32; S = L.six(A, 0., 7., .35, P, np.meshgrid(np.arange(72) * 5. + 2.5, np.sign(r) * r * r * 90))[0]; print("%.2f 時 太陽 %.1f 度" % (h, el))
     for (t, e, z), d in M.items():
         q = np.degrees(np.arcsin(np.clip(d[:, 2], -1, 1))); i = np.clip(np.round(np.sign(q) * np.sqrt(abs(q) / 90) * 32 + 31.5).astype(int), 0, 63); c = S[i, (np.degrees(np.arctan2(d[:, 0], d[:, 1])) % 360 / 5).astype(int) % 72].mean(0); f = formula(down, b, t, e, z); R.append(f / c)

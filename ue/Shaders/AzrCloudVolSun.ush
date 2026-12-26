@@ -148,7 +148,7 @@ float AzrVolSun_HG(float g, float c) { return (1.0 - g * g) / (12.566371 * pow(m
 // 有沒有上層雲：LimbDir 的第四個數（0＝關、1～3＝開，哪一種中層雲分布，HiKind 要給同一個數）。關掉時和以前一字不差
 float AzrVolSun_Near(AzrVolPt P, float4 L, float ShadowCm, float StepM, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
 {
-	float n = ShadowCm > 0.0 ? AzrVol_Near(P, VolS, VolV, Shape, Smp) : AzrVol_NearView(P, VolS, VolV, Shape, Smp); if (n > 0.0 || L.w < 0.5) return n;
+	float n = AzrVol_Near(P, VolS, VolV, Shape, Smp); if (n > 0.0 || L.w < 0.5) return n;
 #if defined(SHADER_SHADOW_PS)
 	return 0.0;      // 投到海、島上的雲影圖只算低雲
 #else
