@@ -40,6 +40,8 @@ public:
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
 	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	double SunElevationDeg() const { return SunState.elevationDeg; }
+	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
+	double DisplayWhite() const;
 	AAzrWeatherDirector();
 
 	virtual void BeginPlay() override;
@@ -87,6 +89,22 @@ public:
 	// ---- 時鐘
 	/** 雲的演變時鐘與風的位移：自動截圖時固定（bFreeze＝true），回到 false 才繼續走 */
 	void SetCloudClock(double TimeSec, bool bFreeze);
+	/** 遊戲暫停：時刻、天氣、雲飄、海浪都停在原地，畫面照畫。和上面拍圖用的凍住不同，不會把天空輪換、傍晚光色關掉 */
+	void SetWorldPaused(bool b) { bWorldPaused = b; }
+	bool IsWorldPaused() const { return bWorldPaused; }
+
+	// ---- 這次起飛的天空（一整份雲：雲形、濃淡、天空光、32 份陽光、上層雲分布）。只在起飛前選，飛行途中不換
+	/** 0＝/Game/AzrWeather/Textures/CloudsReal，N＝/Game/AzrWeather/Skies/N（ue/Scripts/build_sky_set.py 建）。那一份缺檔就不換、回傳 false */
+	bool ChooseSky(int32 N);
+	static bool HasSky(int32 N);
+	/** 目前有的天空裡隨機一種 */
+	static int32 RandomSky();
+	int32 CurrentSky() const { return SkySet; }
+	/** 每換一次加一：海面這種自己拿著材質的演員靠它知道要重接 */
+	int32 CurrentSkySerial() const { return SkySerial; }
+	/** 把這份天空的貼圖接到材質上（參數名稱＝AzrVolS、AzrVolV、AzrVolG0、AzrVolG1、AzrVolHi、AzrVolSun；材質沒有的就略過） */
+	void BindSky(UMaterialInstanceDynamic* Mid) const;
+	class UTexture* SkyTexture(const TCHAR* Name) const;
 	/** 風把雲吹走的累積距離（m；X＝北、Y＝東），錄飛行時記進 csv 給逐格檢查用 */
 	/** 把雲影圖交給用到它的材質（海面、太陽的 Light Function） */
 	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
@@ -212,6 +230,9 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SkyMat;      // 這次起飛選的不是第 0 種天空時，VolSunMat 換上那一份雲的實例
+	int32 SkySet = 0, SkySerial = 0;
+	bool bWorldPaused = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲

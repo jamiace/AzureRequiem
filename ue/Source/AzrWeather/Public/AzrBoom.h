@@ -1,0 +1,33 @@
+// AAzrBoom：爆炸、撞地、撞海、墜毀、受損冒煙、火星、震波的畫面。動作照網頁 Effects.ts（Core/AzrFxCore.h），這裡排成看板。說明 ue/docs/boom.md
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Core/AzrFxCore.h"
+#include "AzrBoom.generated.h"
+
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
+class UProceduralMeshComponent;
+class UTextureRenderTargetCube;
+
+UCLASS()
+class AZRWEATHER_API AAzrBoom : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AAzrBoom();
+	/** 載入材質；Env＝飛機四周的實景（煙的天光從這裡來）。缺素材回傳 false，之後什麼都不畫 */
+	bool Build(UTextureRenderTargetCube* Env);
+	/** 往前 Dt 秒，照鏡頭重排看板。CamM 公尺，White＝畫面剛好白的亮度（AAzrWeatherDirector::DisplayWhite） */
+	void Draw(double Dt, const FVector& CamM, const FRotator& Rot, double FovVDeg, double White, bool bNose);
+	azrw::fx::Sim Sim;
+	bool bPrewarm = false;      // 等開場時：鏡頭前畫一顆幾乎看不見的，先把著色器編好
+
+private:
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaveMat;
+	double Time = 0;
+};

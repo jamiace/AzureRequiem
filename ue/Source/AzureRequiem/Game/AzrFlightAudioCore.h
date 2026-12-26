@@ -10,7 +10,7 @@
 
 namespace azrsnd
 {
-enum Slot { Engine, Wind, Ab, AbKick, Boom, PullUp, Stall, Crash, SlotCount };
+enum Slot { Engine, Wind, Ab, AbKick, Boom, PullUp, Stall, Crash, Explosion, HitMissile, SlotCount };
 struct Clip { int rate = 44100, ch = 1; std::vector<int16_t> d; int Frames() const { return ch > 0 ? int(d.size()) / ch : 0; } };
 struct Bank
 {
@@ -18,9 +18,10 @@ struct Bank
 	/** 'AZS1'、段數，每段：取樣率、聲道、總取樣數、int16 資料；順序同 Slot */
 	bool Read(const uint8_t* p, size_t n)
 	{
-		size_t o = 8; int32_t cnt; if (n < 8 || std::memcmp(p, "AZS1", 4) != 0) return false; std::memcpy(&cnt, p + 4, 4); if (cnt != SlotCount) return false;
-		for (Clip& k : c)
+		size_t o = 8; int32_t cnt; if (n < 8 || std::memcmp(p, "AZS1", 4) != 0) return false; std::memcpy(&cnt, p + 4, 4); if (cnt < Crash + 1 || cnt > SlotCount) return false;      // 舊檔只有前 8 段：後面兩段沒聲音，其他照播
+		for (int i = 0; i < cnt; i++)
 		{
+			Clip& k = c[i];
 			int32_t h[3]; if (n - o < 12) return false; std::memcpy(h, p + o, 12); o += 12; if (h[0] < 8000 || h[1] < 1 || h[1] > 2 || h[2] < 2 || size_t(h[2]) * 2 > n - o) return false;
 			k.rate = h[0]; k.ch = h[1]; k.d.resize(h[2]); std::memcpy(k.d.data(), p + o, size_t(h[2]) * 2); o += size_t(h[2]) * 2;
 		}
@@ -29,7 +30,7 @@ struct Bank
 };
 
 /** 這一刻的飛行狀態（網頁版 AudioState 裡飛行用得到的） */
-struct State { bool active = false, ab = false, highG = false, stall = false, pullUp = false; double throttle = 0, abLevel = 0, speed = 0 /* 佔這個高度極速的幾成 */, g = 1, volume = 1, flight = .2 /* 設定的飛行音量預設值 */; uint32_t booms = 0, crashes = 0; /* 累計次數，變多就播一次 */ };
+struct State { bool active = false, ab = false, highG = false, stall = false, pullUp = false; double throttle = 0, abLevel = 0, speed = 0 /* 佔這個高度極速的幾成 */, g = 1, volume = 1, flight = .2 /* 設定的飛行音量預設值 */; uint32_t booms = 0, crashes = 0, bumps = 0; /* 累計次數，變多就播一次；bumps＝撞地彈回 */ };
 
 /** 瀏覽器的壓縮器（Blink DynamicsCompressorKernel）：門檻 −20、膝 18、比例 3.5、6 毫秒、.28 秒，含自動補償音量；前視 6 毫秒 */
 class Compressor
@@ -81,14 +82,15 @@ public:
 	struct Loop { double gain = 0, rate = 1, tGain = 0, tRate = 1, cGain = .1, cRate = .1, pos = 0; } loop[3];
 	uint32_t shots[SlotCount] = {};
 private:
-	struct Voice { int slot; double gain, pos; };
+	struct Voice { int slot; double gain, pos, rate; };
 	static double Cl(double x, double a, double b) { return std::min(b, std::max(a, x)); }
-	void Shot(int slot, double g) { v.push_back({slot, g, 0}); shots[slot]++; }
+	void Shot(int slot, double g, double rate = 1) { v.push_back({slot, g, 0, rate}); shots[slot]++; }
 	void Update(const State& s, double dt)
 	{
 		t += dt; auto Set = [this](int i, double g, double tg, double r, double tr) { loop[i].tGain = g; loop[i].cGain = tg; loop[i].tRate = r; loop[i].cRate = tr; };
 		if (s.booms != booms) { booms = s.booms; if (t - boomT > 3) { boomT = t; Shot(Boom, .5 * s.flight); } }
 		if (s.crashes != crashes) { crashes = s.crashes; Shot(Crash, 1); }
+		if (s.bumps != bumps) { bumps = s.bumps; seed = seed * 1664525u + 1013904223u; Shot(HitMissile, .9); Shot(Explosion, .9, .92 + .14 * (seed >> 16) / 65535.0); }      // 網頁 main.ts:1964、1968，Audio.ts:870、882
 		if (!s.active) { for (Loop& l : loop) { l.tGain = 0; l.cGain = .1; } abPrev = false; return; }
 		const double thr = Cl(s.throttle, 0, 1), sp = Cl(s.speed, 0, 1), gl = Cl((std::fabs(s.g) - 5) / 9, 0, 1), fv = s.flight;
 		Set(Engine, (.22 + .2 * thr) * fv, .25, .92 + .16 * thr + .06 * sp, .4); Set(Wind, (.05 + .16 * sp + (s.highG ? .3 : .16 * gl)) * fv, .2, s.highG ? .8 : .95 + .2 * sp, .3); Set(Ab, .6 * Cl(s.abLevel, 0, 1) * fv, .12, 1, .1);
@@ -110,13 +112,13 @@ private:
 				if (f == 0) { kg[i] = 1 - std::exp(-1 / (SR * l.cGain)); kr[i] = 1 - std::exp(-1 / (SR * l.cRate)); }
 				l.gain += (l.tGain - l.gain) * kg[i]; l.rate += (l.tRate - l.rate) * kr[i]; const double m = At(c, l.pos, 0, true) * l.gain; x[0] += m; x[1] += m; l.pos += l.rate * c.rate / SR; while (l.pos >= c.Frames()) l.pos -= c.Frames();
 			}
-			for (Voice& q : v) { const Clip& c = bank.c[q.slot]; x[0] += At(c, q.pos, 0, false) * q.gain; x[1] += At(c, q.pos, 1, false) * q.gain; q.pos += c.rate / SR; }
+			for (Voice& q : v) { const Clip& c = bank.c[q.slot]; x[0] += At(c, q.pos, 0, false) * q.gain; x[1] += At(c, q.pos, 1, false) * q.gain; q.pos += q.rate * c.rate / SR; }
 			for (int ch = 0; ch < 2; ch++) { const double in = x[ch] * s.volume, y = B[0] * in + z[ch][0]; z[ch][0] = B[1] * in - B[3] * y + z[ch][1]; z[ch][1] = B[2] * in - B[4] * y; x[ch] = y; }
 			Comp.Run(x[0], x[1]); out[2 * f] = float(Cl(x[0], -1, 1)); out[2 * f + 1] = float(Cl(x[1], -1, 1));
 		}
 		v.erase(std::remove_if(v.begin(), v.end(), [this](const Voice& q) { return q.pos >= bank.c[q.slot].Frames(); }), v.end());
 	}
-	Compressor Comp; std::vector<Voice> v; double SR = 48000, B[5] = {1, 0, 0, 0, 0}, z[2][2] = {}, kg[3] = {}, kr[3] = {}, t = 100, boomT = 0, abOff = 0, abKick = 0, voiceT = 0, stallT = 0; uint32_t booms = 0, crashes = 0; bool abPrev = false;
+	Compressor Comp; std::vector<Voice> v; double SR = 48000, B[5] = {1, 0, 0, 0, 0}, z[2][2] = {}, kg[3] = {}, kr[3] = {}, t = 100, boomT = 0, abOff = 0, abKick = 0, voiceT = 0, stallT = 0; uint32_t booms = 0, crashes = 0, bumps = 0, seed = 1; bool abPrev = false;
 };
 
 /** 突破音速的那一刻（Sim.ts updateBooms）：到 340 m/s 觸發一次，降到 .95 倍以下、隔 20 秒才能再來 */

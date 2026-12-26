@@ -57,6 +57,7 @@ void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Option
 	SetVar(TEXT("azr.CloudVol"), TEXT("1")); SetVar(TEXT("azr.CloudHigh"), TEXT("1"));
 	if (!FParse::Param(FCommandLine::Get(), TEXT("AzrOldCloud"))) SetVar(TEXT("azr.CloudPass"), TEXT("1"));      // 快速雲；0.50.0 漏了這個，每格都把整個畫面的雲重算一次，FPS 只有 1。-AzrOldCloud＝比對用
 	SetVar(TEXT("r.AntiAliasingMethod"), TEXT("4")); SetVar(TEXT("r.TSR.RejectionAntiAliasingQuality"), TEXT("2"));      // 和錄影一樣；解析度在 AzrJetPawn 照視窗大小設
+	SetVar(TEXT("t.MaxFPS"), TEXT("60"));      // 每秒最多 60 張，每張間隔才會一樣長（網頁版 src/main.ts:2084；導演的螢幕 240 Hz）。跟不上 60 時要不要再拉平，等 ROG 量過間隔
 	GAreScreenMessagesEnabled = false;
 }
 
@@ -70,7 +71,10 @@ void AAzrWeatherGameMode::StartPlay()
 		TArray<FString> Sets; FString(FlightLook).ParseIntoArray(Sets, TEXT(","));
 		for (const FString& One : Sets) if (const int I = One.Split(TEXT("="), &Name, &Value) ? azrw::FindParam(TCHAR_TO_UTF8(*Name)) : -1; I >= 0) Director->SetParam(static_cast<azrw::P>(I), FCString::Atod(*Value));
 		Director->SetParam(azrw::P::WeatherSkyAuto, 0); Director->SetParam(azrw::P::TimeRate, 0); Director->SetParam(azrw::P::TimeHour, Hour);
-		return;      // 不換天空、不跑自動拍照
+		// 每次起飛一種天空，飛行途中不換；自動測試、錄影固定用第 0 份，要別份就寫 -AzrSkySet=
+		const TCHAR* Cmd = FCommandLine::Get(); FString A;
+		if (!FParse::Value(Cmd, TEXT("AzrSkySet="), A) && !FParse::Param(Cmd, TEXT("AzrUnfocused")) && !FParse::Param(Cmd, TEXT("AzrStickTest")) && !FParse::Value(Cmd, TEXT("AzrAutoStick="), A)) Director->ChooseSky(AAzrWeatherDirector::RandomSky());
+		return;      // 不輪換舊的元件天空、不跑自動拍照
 	}
 	Super::StartPlay();
 	FActorSpawnParameters SP;

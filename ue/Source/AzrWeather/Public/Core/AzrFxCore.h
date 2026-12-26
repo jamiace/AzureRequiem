@@ -1,0 +1,193 @@
+// 爆炸、煙、火星、碎片、震波：網頁版 src/render/Effects.ts 整組照搬（粒子池、explosion、damageSmoke、sparks、殘骸拖煙、shockWaves）。純 C++，單位公尺、秒，x 北、y 東、z 上
+//   畫法在 AzrBoom.cpp／AzrBoomFx.ush。刻意不同的地方列在 ue/docs/boom.md
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+namespace azrw::fx
+{
+struct P3 { double x = 0, y = 0, z = 0; };
+inline P3 operator+(P3 a, P3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline P3 operator-(P3 a, P3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline P3 operator*(P3 a, double k) { return {a.x * k, a.y * k, a.z * k}; }
+inline double Len(P3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
+inline double Clamp01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+inline double FadeIn(double x) { const double k = Clamp01(x); return k * k * (3 - 2 * k); }      // particleOrder.ts fadeIn
+
+/** 粒子池。畫的先後照網頁 setOrder：煙 5 → 飄煙 5.2 → 小爆炸 5.3 → 主爆炸 5.4 → 貼地煙圈 5.5 → 火 6 → 火球 6.2 */
+enum Kind : uint8_t { Smoke, Wisp, ExA, ExB, ExBig, Skirt, Fire, FireBall, KindCount };
+struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // maxPx：畫面高 1080 時一顆最大幾點，再大就改成變淡（網頁 uMax）
+inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 0, 0, 320, false}, {900, 64, 20, 1100, false}, {160, 25, 0, 1100, false}, {160, 25, 0, 1100, false}, {80, 25, 0, 1100, false}, {4000, 0, 0, 1100, false}, {3000, 0, 0, 400, true}, {120, 64, 0, 1100, true}}; return D[K]; }
+
+struct Puff { P3 p, v; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };
+struct Spark { P3 p, v; double life, maxLife; };
+struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; };      // full：不是爆炸（音爆），強度不打對折
+
+class Sim
+{
+public:
+	std::vector<Puff> pool[KindCount]; std::vector<Spark> sparks; std::vector<Wave> waves;
+	double flashT = 1, flashS = 0; P3 flashP; double flashLife = .35;      // 照亮四周的閃光：強度 2.5e6 × S × (1 − t)²
+	std::function<double(double, double)> ground = [](double, double) { return 0.0; };      // 地面高度，海是 0
+	P3 followP;      // 音爆的震波跟著飛機
+	uint32_t seed = 1;
+
+	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || flashT < 1; }
+	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); flashT = 1; }
+
+	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
+	{
+		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
+		if (D.frames) { q.rot = (R01() - .5) * .6; q.spin = D.loopFps > 0 ? R01() * D.frames : 0; q.cell = q.spin; }
+		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
+		auto& A = pool[K]; if (int(A.size()) < D.cap) { A.push_back(q); return; }
+		size_t Best = 0; double BR = 1e9; for (int i = 0; i < 32; i++) { const size_t J = (cursor + i) % A.size(); const double T = A[J].life / std::max(1e-6, A[J].maxLife); if (T < BR) { BR = T; Best = J; } } cursor += 32; A[Best] = q;      // 池滿：蓋掉快淡完的那一顆
+	}
+
+	/** Effects.ts explosion(pos, size)。size 已經乘過倍率（自機、撞地 × 3＝COMMON.boomAircraft） */
+	void Explosion(P3 pos, double size)
+	{
+		const double S = std::max(.3, size), Gy = std::max(0.0, ground(pos.x, pos.y)), LifeK = .85 + .15 * std::min(2.0, S); const bool Gr = pos.z - Gy < 30, Sea = Gy <= .5;
+		Emit(Fire, pos, {}, .09, 70 * S, 120 * S, 1, .95, .85, 1, 0);      // 閃光
+		const P3 Base = Gr ? P3{pos.x, pos.y, Gy + 20 * S} : pos;
+		Emit(FireBall, Base, {0, 0, Gr ? 4.0 : 0.0}, .55 * LifeK, 18 * S, 44 * S, 1, 1, 1, 1, 2, 0);
+		Emit(ExBig, Base, {0, 0, Gr ? 6.0 : 1.5}, 2.6 * LifeK, (Gr ? 40 : 34) * S, (Gr ? 92 : 80) * S, 1, 1, 1, 1, 1.2, Gr ? 3 : .8);
+		if (Gr) Emit(ExBig, {pos.x, pos.y, Gy + 30 * S}, {0, 0, 9 * S}, 2.8 * LifeK, 26 * S, 80 * S, 1, 1, 1, .9, .9, 3, R(.05, .1));      // 往上衝的第二團
+		for (int i = 0, N = Round(2 + 2 * S); i < N; i++)
+		{
+			const P3 D = Dir(Gr ? .1 : -.6, .8) * (R(10, 22) * S);
+			const double Dl = R(.04, .32), L = R(1.7, 2.4) * LifeK, A = R(14, 20) * S, B = R(38, 56) * S; Emit(i % 2 ? ExA : ExB, Base + D, {D.x * .9, D.y * .9, D.z * .9 + (Gr ? 5 : 1)}, L, A, B, 1, 1, 1, 1, 1.4, Gr ? 3 : .6, Dl);
+		}
+		if (!Gr && S >= .8) for (int i = 0, N = S >= 1.5 ? 2 : 1; i < N; i++) { Fall f; f.p = pos; f.v = {R(-14, 14), R(-14, 14), R(-4, 6)}; f.life = R(3.2, 4.4); f.S = S; fallers.push_back(f); }      // 往下掉的殘骸拖煙
+		if (Gr) for (int i = 0, N = Round(5 + 4 * S); i < N; i++)      // 火熄了以後慢慢飄散的煙
+		{
+			const P3 D = Dir(-.3, 1) * (R(6, 24) * S); const double c = R(.16, .34), Dl = R(.5, 1.3), L = R(4.5, 8), A = R(28, 40) * S, B = R(64, 100) * S;
+			Emit(Wisp, Base + D, {D.x * .5 + R(-1, 1), D.y * .5 + R(-1, 1), D.z * .4 + 3}, L, A, B, c, c * .97, c * .94, R(.4, .6), .8, 2.5, Dl);
+		}
+		Sparks(pos, Round(55 + 45 * S), 150 + 90 * S, 1.7, Gr ? .6 : .15);
+		if (S >= .25) { Wave w; w.p = pos; w.size = S; w.life = (S >= .8 ? .55 : .45) + .12 * S; AddWave(w); }
+		if (S >= .8) { flashP = pos; flashT = 0; flashS = S; }
+		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
+		if (Gr)
+		{
+			for (int i = 0, N = Round(10 + 8 * S); i < N; i++)      // 塵土（海面：水花）貼地往外推
+			{
+				const double a = R01() * 6.283, sp = R(14, 30) * S, c = Sea ? R(.85, .95) : R(.36, .48), L = R(2.5, 4.5), B = R(30, 46) * S;
+				Emit(Smoke, {pos.x, pos.y, Gy + R(1, 4)}, {std::cos(a) * sp, std::sin(a) * sp, R(1, 4)}, L, 8 * S, B, c, c * (Sea ? 1 : .88), c * (Sea ? 1.03 : .74), Sea ? .55 : .7, 1.6, .6);
+			}
+			for (int i = 0, N = Round(8 + 6 * S); i < N; i++)      // 往上噴的土石／水柱
+			{
+				const double c = Sea ? .92 : R(.16, .26); const P3 P{pos.x + R(-3, 3) * S, pos.y + R(-3, 3) * S, Gy + 2}, V{R(-12, 12) * S, R(-12, 12) * S, R(25, 55) * S};
+				const double L = R(1.6, 2.6), B = R(10, 16) * S; Emit(Smoke, P, V, L, 3 * S, B, c, c * .92, c * .85, .85, 1.4, -9.8);
+			}
+			for (int w = 0; w < 2; w++) for (int i = 0, N = Round(9 + 6 * S); i < N; i++)      // 貼地一圈，蓋住爆炸看板被地面切出的直線
+			{
+				const double a = (i + R01()) / N * 6.283, r = R(6, 22) * S * (1 + w * .6), sp = R(5, 13) * S, A = R(18, 28) * S, B = R(55, 85) * S * (1 + w * .3), c = Sea ? R(.86, .95) : R(.34, .46), Dl = w * .45 + R(0, .12), Vz = R(.5, 2.5), L = R(2.6, 4);
+				Emit(Skirt, {pos.x + std::cos(a) * r, pos.y + std::sin(a) * r, Gy + A * .3}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, A, B, c, c * (Sea ? .99 : .9), c * (Sea ? 1.03 : .78), Sea ? R(.5, .65) : R(.55, .7), 1.3, .25, Dl);
+			}
+			if (Sea) for (int i = 0, N = Round(6 + 4 * S); i < N; i++)      // 往外濺開、很快落下的水花
+			{
+				const double a = R01() * 6.283, sp = R(18, 36) * S, Vz = R(8, 16) * S, L = R(.9, 1.5), B = R(16, 24) * S; Emit(Skirt, {pos.x, pos.y, Gy + 3 * S}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, 4 * S, B, .93, .96, 1, .7, 1.6, -9.8);
+			}
+			else for (int i = 0, N = Round(10 * S); i < N; i++)      // 往上竄的黑煙
+			{
+				const double c = R(.1, .2), Dl = R(.3, 1.2), L = R(6, 9), B = R(70, 110) * S; const P3 P{pos.x + R(-4, 4) * S, pos.y + R(-4, 4) * S, Gy + R(8, 20) * S}, V{R(-2, 2), R(-2, 2), R(12, 22) * S};
+				Emit(Wisp, P, V, L, 26 * S, B, c, c, c, .7, .6, 2.5, Dl);
+			}
+		}
+		if (!Gr) for (int i = 0, N = size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片
+		{
+			if (debris.size() >= 120) debris.erase(debris.begin());
+			Bit d; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; debris.push_back(d);
+		}
+	}
+	/** 受損冒煙（損傷四成五以上淺煙、七成五以上濃黑煙帶火） */
+	void DamageSmoke(P3 p, bool Heavy)
+	{
+		const double c = Heavy ? .12 : .4; Emit(Smoke, p, {R(-3, 3), R(-3, 3), R(-3, 3)}, Heavy ? 2.6 : 1.6, 3, Heavy ? 16 : 9, c, c, c, Heavy ? .7 : .4, 1, 3);
+		if (Heavy && R01() < .4) Emit(Fire, p, {R(-4, 4), R(-4, 4), R(-4, 4)}, .25, 5, 2, 1, .55, .15, .9, 1);
+	}
+	void Sparks(P3 p, int N, double Speed, double Life, double Up) { for (int i = 0; i < N; i++) { const Spark s{p, Dir(-1 + Up, 1 + Up) * (Speed * R(.35, 1)), 0, Life * R(.5, 1.1)}; Spark q = s; q.life = q.maxLife; if (sparks.size() < 700) sparks.push_back(q); else sparks[size_t(R01() * 699.99)] = q; } }
+	void AddWave(const Wave& w) { if (waves.size() >= 8) waves.erase(waves.begin()); waves.push_back(w); }
+	/** 音爆的空氣扭曲：起始半徑 3S、每秒 47.5S、2.55 秒、強度 1.5，圓心跟著飛機 */
+	void BoomWave(P3 p, double S) { Wave w; w.p = p; w.life = 2.55; w.size = 0; w.r0 = 3 * S; w.rv = 47.5 * S; w.amp = 1.5; w.follow = w.full = true; followP = p; AddWave(w); }
+
+	void Step(double dt)
+	{
+		if (dt <= 0) return;
+		StepDebris(dt); StepFallers(dt);
+		for (int K = 0; K < KindCount; K++) StepPool(Kind(K), dt);
+		for (size_t i = 0; i < sparks.size();)
+		{
+			Spark& s = sparks[i]; s.life -= dt; if (s.life <= 0) { s = sparks.back(); sparks.pop_back(); continue; }
+			const double k = std::exp(-1.1 * dt); s.v = {s.v.x * k, s.v.y * k, s.v.z * k - 9.8 * dt}; s.p = s.p + s.v * dt; i++;
+		}
+		for (size_t i = 0; i < waves.size();) { Wave& w = waves[i]; w.t += dt / w.life; if (w.follow) w.p = followP; if (w.t >= 1) waves.erase(waves.begin() + i); else i++; }
+		if (flashT < 1) flashT = std::min(1.0, flashT + dt / flashLife);
+	}
+
+private:
+	struct Bit { P3 p, v; double life = 0, age = 0, acc = 0; bool burn = false; }; std::vector<Bit> debris;
+	struct Fall { P3 p, v; double age = 0, life = 0, acc = 0, S = 1; }; std::vector<Fall> fallers;
+	uint32_t serial = 0; size_t cursor = 0;
+	static int Round(double x) { return int(std::floor(x + .5)); }
+	double R01() { seed += 0x9e3779b9u; uint32_t z = seed; z = (z ^ (z >> 16)) * 0x85ebca6bu; z = (z ^ (z >> 13)) * 0xc2b2ae35u; return (z ^ (z >> 16)) / 4294967296.0; }
+	double R(double a, double b) { return a + (b - a) * R01(); }
+	P3 Dir(double z0, double z1) { P3 d{R(-1, 1), R(-1, 1), R(z0, z1)}; const double l = Len(d); return l > 1e-6 ? d * (1 / l) : P3{0, 0, 1}; }
+
+	void StepPool(Kind K, double dt)
+	{
+		const PoolDef& D = Def(K); auto& A = pool[K];
+		for (size_t i = 0; i < A.size();)
+		{
+			Puff& q = A[i]; q.life -= dt; if (q.life <= 0) { q = A.back(); A.pop_back(); continue; }
+			i++; if (q.life > q.maxLife) { q.a = 0; continue; }      // 延後出現的，時間還沒到
+			const double t = 1 - q.life / q.maxLife, k = std::exp(-q.drag * dt); q.v = {q.v.x * k, q.v.y * k, q.v.z * k + q.rise * dt}; q.p = q.p + q.v * dt;
+			q.size = q.s0 + (q.s1 - q.s0) * (1 - (1 - t) * (1 - t));      // 一開始長得快、之後變慢
+			if (D.loopFps > 0) { q.cell = std::fmod(q.spin + (q.maxLife - q.life) * D.loopFps, double(D.frames)); q.a = float(q.a0 * std::min(1.0, t * 8) * std::min(1.0, (1 - t) * 2.5)); continue; }
+			if (D.frames) { q.cell = std::min(double(D.frames - 1), t * D.frames); q.a = float(q.a0 * FadeIn(t * 30) * std::min(1.0, (1 - t) / .45)); continue; }
+			q.rot += q.spin * dt;
+			if (K == Fire) { const double c = std::min(1.0, t * 1.4); q.r = float(q.r0 * (1 - c * .35)); q.g = float(q.g0 * (1 - c * .75)); q.b = float(q.b0 * (1 - c * .92)); q.a = float(q.a0 * (1 - t) * (1 - t)); }      // 冷卻：白熱 → 橘 → 暗紅
+			else q.a = float(q.a0 * (1 - t) * (1 - t * .3) * FadeIn(t * 12));
+		}
+	}
+	void StepDebris(double dt)
+	{
+		for (size_t i = 0; i < debris.size();)
+		{
+			Bit& d = debris[i]; d.age += dt; if (d.age > d.life || d.p.z < 0) { debris.erase(debris.begin() + i); continue; }
+			const double e = std::exp(-.35 * dt); d.v = {d.v.x * e, d.v.y * e, d.v.z * e - 9.8 * dt}; const P3 q = d.p; d.p = d.p + d.v * dt; d.acc += Len(d.p - q); const double k = 1 - d.age / d.life, c = d.burn ? .22 : .4;
+			while (d.acc > 4) { d.acc -= 4; Emit(Smoke, d.p, {R(-1, 1), R(-1, 1), R(-1, 1)}, R(1.8, 3), 3, 16, c, c, c, .6 * k, 1.2, 2); if (d.burn) Emit(Fire, d.p, {}, R(.25, .45), 8, 3, 1, .78, .42, .95 * k, 0); }
+			i++;
+		}
+	}
+	void StepFallers(double dt)
+	{
+		for (size_t i = 0; i < fallers.size();)
+		{
+			Fall& f = fallers[i]; f.age += dt; if (f.age > f.life || f.p.z < std::max(0.0, ground(f.p.x, f.p.y))) { fallers.erase(fallers.begin() + i); continue; }
+			const double e = std::exp(-.6 * dt); f.v = {f.v.x * e, f.v.y * e, std::max(-75.0, f.v.z - 14 * dt)}; f.p = f.p + f.v * dt; f.acc += dt; const double k = 1 - f.age / f.life, S = f.S;
+			while (f.acc > .05)
+			{
+				f.acc -= .05; const double c = R(.11, .2), L = R(2.4, 3.4); const P3 J{R(-1, 1), R(-1, 1), R(-1, 1)}, V{R(-1.5, 1.5), R(-1.5, 1.5), R(.5, 2.5)};
+				Emit(Wisp, f.p + J * (4 * S), V, L, (10 + 8 * k) * S, (34 + 14 * k) * S, c, c * .97, c * .94, .62 * k + .12, .9, 1.2);
+				if (f.age < 1.5) Emit(Fire, f.p, {}, R(.18, .32), 9 * S, 4 * S, 1, .72, .38, .9 * (1 - f.age / 1.5), 0);
+			}
+			i++;
+		}
+	}
+};
+
+/** 震波在畫面上的半徑（畫面高＝1）和強度，PostFX.ts:300–312、369。太近、太大不畫 */
+inline bool WaveOnScreen(const Wave& w, double Dist, double TanHalf, double& Radius, double& K, double& DepthM)
+{
+	if (Dist < 5) return false; const double e = 1 - std::pow(1 - w.t, 3), M = w.rv > 0 ? w.r0 + w.rv * w.t * w.life : w.size * (15 + 95 * e) * .8;
+	Radius = std::max(M / (Dist * TanHalf) * .5, w.rv > 0 ? .004 : .07 * e + .006); if (Radius > 1.2) return false;
+	K = std::pow(1 - w.t, 1.5) * std::min(1.0, w.t * 12) * .9 * w.amp * (w.full ? 1 : .5); DepthM = std::max(2.0, Dist - M); return true;
+}
+/** 遠近分層（fxOrder.ts）：遠的一整層先畫，同一層裡才照種類 */
+inline int Band(double D2) { static const double E[] = {60, 150, 400, 900, 2000, 4000, 8000, 16000, 32000}; int b = 0; for (double e : E) if (D2 < e * e) b++; return b; }
+}  // namespace azrw::fx
