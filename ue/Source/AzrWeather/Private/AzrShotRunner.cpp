@@ -135,6 +135,7 @@ bool AAzrShotRunner::InitFromCommandLine()
 	else if (!List.outDir.empty()) OutDir = FromUtf8(List.outDir);
 	else OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto");
 	FParse::Value(FCommandLine::Get(), TEXT("AzrAlign="), AlignFrames);
+	FParse::Value(FCommandLine::Get(), TEXT("AzrAfterReady="), AfterReadyFrames);
 	FParse::Value(FCommandLine::Get(), TEXT("AzrAlignHold="), AlignHold);
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
 	IFileManager::Get().MakeDirectory(*OutDir, true);
@@ -434,8 +435,7 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 			const int32 Need = S.settleFrames >= 0 ? S.settleFrames : List.settleFrames;
 			++Frames;
 			if (ReadyFrames > 5) { GpuMsSum += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()); ++GpuMsCount; }
-			// 著色器編譯、PSO 預編譯、貼圖串流都做完才算準備好；做完之後再等 kAfterReadyFrames 格（新編好的材質、天光即時擷取要幾格才到位）【提案】
-			constexpr int32 kAfterReadyFrames = 30;
+			// 著色器編譯、PSO 預編譯、貼圖串流都做完才算準備好；做完之後再等 AfterReadyFrames 格（新編好的材質、天光即時擷取要幾格才到位）【提案】
 			int32 Sh = 0, Pso = 0, Str = 0;
 			PendingWork(Sh, Pso, Str);
 			const bool bReadyNow = Sh == 0 && Pso == 0 && Str == 0;
@@ -443,8 +443,8 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 			else { ReadyAt = 0; ReadyFrames = 0; }
 			const bool bTimeout = Now - ShotStart > List.maxWaitSeconds;
 			const bool bSettled = Frames >= Need && Now - StageStart >= List.settleSeconds;
-			if (!(bSettled && ReadyFrames >= kAfterReadyFrames) && !bTimeout) return;
-			if (!(bSettled && ReadyFrames >= kAfterReadyFrames))
+			if (!(bSettled && ReadyFrames >= AfterReadyFrames) && !bTimeout) return;
+			if (!(bSettled && ReadyFrames >= AfterReadyFrames))
 			{
 				bWaitTimedOut = true;
 				UE_LOG(LogAzrShots, Warning, TEXT("等待逾時（%.0f 秒）：著色器 %d、PSO %d、串流 %d 還沒做完，照樣拍：%s"), List.maxWaitSeconds, Sh, Pso, Str, *FromUtf8(S.name));

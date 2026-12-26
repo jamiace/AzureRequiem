@@ -79,6 +79,7 @@ private:
 	double ChangeT = -1;      // 清單的 change_*：開始換天氣之後過了幾秒；-1＝還沒開始
 	bool bChangeHourDone = false;
 	int32 SettleFramesDone = 0, ShadersAtStart = 0, PsoAtStart = 0, StreamingAtStart = 0, ReadyFrames = 0;
+	int32 AfterReadyFrames = 30;      // -AzrAfterReady=N：著色器、貼圖都好了之後每張再等幾格；預設 30 不變，雲端用 CPU 算圖（一格十幾秒）時改小，換時刻的那幾張在拍照單寫大一點的 settle_frames
 	int32 AlignFrames = 0;       // -AzrAlign=N：可重現拍攝。穩定後等到格數是 N 的倍數才清掉畫面歷史，再固定 AlignHold 格後拍（抖動、雜訊的相位每次一樣）；0＝關
 	int32 AlignHold = 128;       // -AzrAlignHold=
 	int32 AlignCount = -1;       // ≥ 0：對齊之後過了幾格
