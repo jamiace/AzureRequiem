@@ -2,9 +2,13 @@
 """重排飛行路線的一段，讓鏡頭不貼著雲：量視野內 400 m 被雲佔多少，隨機改俯仰與轉向，留最好的。結果印成 legs，貼回 flight_path.py。
 用法：route_opt.py <S.u8> <路線> <起秒> <迄秒> <接回原路的秒數，-1＝不接> <跑幾秒> [種子]。路線的每段要是 5 秒的倍數，不能有 look 段。需要 numpy
 雲被風往東吹 7.2 m/s，從起飛那一刻算起"""
-import os, random, sys, time, numpy as np
+import os, random, re, sys, time, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import flight_path as f
 H, WIND, STEP, NEAR = f.HZ, 7.2, 12, (90, 180, 280, 400)
+
+
+_c = lambda k: float(re.search(r"AZRV_%s = ([\d.]+)" % k, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../ue/Shaders/AzrCloudVol.ush"), encoding="utf-8").read()).group(1))
+Z0, ZH = _c("Z0"), _c("H")      # 雲層的底和高（m），直接讀遊戲那一份
 
 
 def edge(e, n):
@@ -28,10 +32,10 @@ def cut(S, e, n, u, v, z, s):
 def dist(S, q):
     """離雲面多遠（m，正＝裡面）；座標同 AzrCloudVol.ush 的 AzrVol_Uvw"""
     e, n, z = q[:, 2] - WIND * q[:, 0] - 30000, q[:, 1] - 14000, q[:, 3]
-    p = np.stack([np.clip((z - 700) / 32 - .5, 0, 63), ((e * .421036 + n * .907044) / 87100 + .8) % 1 * 2048 - .5, ((e * -.907044 + n * .421036) / 87100 + .5) % 1 * 2048 - .5]); i = np.floor(p).astype(int); r = 0
+    p = np.stack([np.clip((z - Z0) / (ZH / 64) - .5, 0, 63), ((e * .421036 + n * .907044) / 87100 + .8) % 1 * 2048 - .5, ((e * -.907044 + n * .421036) / 87100 + .5) % 1 * 2048 - .5]); i = np.floor(p).astype(int); r = 0
     for k in range(8):
         a = [k >> b & 1 for b in range(3)]; w = np.prod([(p - i)[b] if a[b] else 1 - (p - i)[b] for b in range(3)], 0); r = r + w * S[np.clip(i[0] + a[0], 0, 63), (i[1] + a[1]) % 2048, (i[2] + a[2]) % 2048]
-    over = np.maximum(np.maximum(700 - z, z - 2748), 0); return np.where(over > 0, -192 - over, cut(S, q[:, 2] - WIND * q[:, 0], q[:, 1], (e * -.907044 + n * .421036) / 87100 + .5, (e * .421036 + n * .907044) / 87100 + .8, z, r * 640 / 255 - 384))
+    over = np.maximum(np.maximum(Z0 - z, z - Z0 - ZH), 0); return np.where(over > 0, -192 - over, cut(S, q[:, 2] - WIND * q[:, 0], q[:, 1], (e * -.907044 + n * .421036) / 87100 + .5, (e * .421036 + n * .907044) / 87100 + .8, z, r * 640 / 255 - 384))
 
 
 def view(S, q):
