@@ -13,7 +13,7 @@ def func(f, name):
         d += {"{": 1, "}": -1}.get(s[k], 0)
         if d == 0: return norm(s[i.start():k + 1]).replace("AzrVol_Cut(u,m,1.0,g,", "AzrVol_Cut(u,m.z,g,")      # 新雲海換了邊緣去留的參數，濃淡沒變
     return ""
-WANT_F = {"AzrVol_Haze": "38717588af27fc64", "AzrVol_RealStep": "0797d77751ce4789"}
+WANT_F = {"AzrVol_RealStep": "0797d77751ce4789"}
 # 12-26 夜 Haze 的數值更新：只拿掉西側清空雲的那兩行（導演否決的做法），F-14 路線在雲區中間，那兩行本來就不作用；算式其餘沒動
 WANT_T = {"tools/ue/f14/f14_hero.csv": "04277a376de9eed5", "tools/ue/f14/f14_hero_cam.txt": "f6242d1b748d99a4"}
 h = lambda s: hashlib.sha256(s.encode()).hexdigest()[:16]
@@ -23,5 +23,5 @@ def ck(ok, what):
 for n, want in WANT_F.items(): ck(h(func(VOL, n)) == want, VOL + " 的 " + n)
 for f, want in WANT_T.items(): ck(h(text(f)) == want, f)
 ck(re.search(r'SampleAtmosphericLightShadowmap"\), 0', text("ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp")) is not None, "雲不讀飛機的陰影圖")
-P = text("ue/Shaders/AzrCloudPass.usf"); ck("AzrVol_Haze(" in P, "快速雲也有接大塊霧"); ck("NearFade" not in P + text(VOL), "鏡頭附近的雲沒有變淡（導演 12-27 05:01 定案）")
+P = text("ue/Shaders/AzrCloudPass.usf"); ck("NearFade" not in P + text(VOL), "鏡頭附近的雲沒有變淡（導演 12-27 05:01 定案）")
 print("都沒變。畫面還是要和基準並排" if not bad else "%d 項改過：先和基準並排，沒退步才更新這支檢查的數值" % bad); sys.exit(bad > 0)

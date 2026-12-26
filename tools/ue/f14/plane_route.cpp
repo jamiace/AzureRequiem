@@ -38,7 +38,7 @@ static V3 Dir(double az, double el) { az *= R0; el *= R0; return {std::cos(az)*s
 // 雲裡背景好不好看：一格往 15 個方向看，回平均亮度、起伏、看得到 300 m 外的比例（12-26：只算飛機露出幾成，錄出來 14 秒背景一片平灰）。打光是粗略的，只拿來比起伏
 struct BG { double mean, sd, open; float L[15]; };
 static float gs_, gd_;
-static float ext_(V3 q, double t, float pix, float plane) { const float3 m = F3(q.y - 7.2 * t, q.x, q.z); AzrVolPlane = plane; const float s = AzrVol_Dist(m, pix, 0); if (s < -100) return 0; const float2 f = AzrVol_FineP(m, s, pix, 0); const float g = AzrVol_Den(m, pix, 0); AzrVolHaze = plane > 0 ? AzrVol_Haze(m, 0) : 0; return AzrVol_Ext(f.x, pix, m.z, g, f.y); }
+static float ext_(V3 q, double t, float pix, float plane) { const float3 m = F3(q.y - 7.2 * t, q.x, q.z); AzrVolPlane = plane; const float s = AzrVol_Dist(m, pix, 0); if (s < -100) return 0; const float2 f = AzrVol_FineP(m, s, pix, 0); const float g = AzrVol_Den(m, pix, 0); return AzrVol_Ext(f.x, pix, m.z, g, f.y); }
 static float sunOD(V3 a, V3 S, double t) { float o = 0; double p = 0; for (int k = 1; k <= 14; k++) { const double r = 6000 * std::pow(k / 14., 2.); V3 q = a + S * ((r + p) / 2); if (q.z > 5308) break; o += ext_(q, t, 6.f, 0) * (r - p); p = r; } return o; }
 static BG Back(const PlaneState& s, const PlaneCam& cam, double vf, double t, V3 S)
 {
