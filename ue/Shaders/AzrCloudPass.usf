@@ -203,9 +203,9 @@ void LightCS(uint3 Id : SV_DispatchThreadID)
 #ifndef LOOP
 #define LOOP [loop]
 #endif
-#define AZRM_ARGS Texture3D<float> MidT, SamplerState MidS, AZRH_ARGS
-#define AZRM_PASS MidT, MidS, AZRH_PASS
-#define AZRM_TAU(u) MidT.SampleLevel(MidS, u, 0.0)
+#define AZRM_ARGS Texture3D<float> MidT, Texture3D<float> MidT2, float MidK, SamplerState MidS, AZRH_ARGS
+#define AZRM_PASS MidT, MidT2, MidK, MidS, AZRH_PASS
+#define AZRM_TAU(u) lerp(MidT.SampleLevel(MidS, u, 0.0), MidT2.SampleLevel(MidS, u, 0.0), MidK)      // 舊的一張慢慢換到新的一張
 #include "/Project/AzrWeather/AzrCloudMidTau.ush"
 #endif
 
@@ -304,6 +304,8 @@ float FaceOn;
 float Regroup;           // 1＝走和打光分開、同一批像素一起打光；0＝原本的迴圈（說明在 CloudCS）
 float MidOn;            // 1＝中層雲往太陽的遮光讀 MidTau（AzrCloudMidTau.ush）
 Texture3D<float> MidTau;
+Texture3D<float> MidTauB;
+float MidMix;           // 從 MidTau 換到 MidTauB 幾成
 SamplerState MidSmp;
 float ExactLight;        // 1＝不用立體資料，每一點照原本取 48 次（核對用）
 #if AZRP_STATS
@@ -361,7 +363,7 @@ float AzrP_MidTau(float3 m, float2 rel, float3 L)
 
 float AzrP_MidTauX(float3 m, float2 rel, float3 L, bool bMain)      // bMain＝有立體圖的那個光源（azr.CloudPass.MidCache）
 {
-	[branch] if (MidOn > 0.0 && bMain && ExactLight < 0.5) return AzrMid_Tau(m, float3(rel, m.z - CamM.z), AzrVolK, L, MidTau, MidSmp, P_HI);
+	[branch] if (MidOn > 0.0 && bMain && ExactLight < 0.5) return AzrMid_Tau(m, float3(rel, m.z - CamM.z), AzrVolK, L, MidTau, MidTauB, MidMix, MidSmp, P_HI);
 	return AzrP_MidTau(m, rel, L);
 }
 

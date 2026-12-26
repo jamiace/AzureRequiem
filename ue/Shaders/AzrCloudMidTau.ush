@@ -1,12 +1,14 @@
 // =====================================================================================================
-// AzrCloudMidTau.ush：中層雲往太陽隔著多少雲，前 300 m 現場取樣、更遠的讀預先算好的一張立體圖（azr.CloudPass.MidCache）
+// AzrCloudMidTau.ush：中層雲往太陽隔著多少雲，前 300～1,000 m 現場取樣、更遠的讀預先算好的一張立體圖（azr.CloudPass.MidCache）
 //   中層雲的分布圖每隔 L 公尺重複一次，地球又是平的，所以同一張立體圖繞著讀，近處和海平線邊一樣細（一格 125～176 m），沒有近、遠兩份的接合處。
 //   一張圖要跟著「那一層雲自己的走向和重複長度」鋪。分布 2（滿天）有兩層，走向、重複長度都不同：各存各的，讀的時候相加（光學厚度本來就可以相加）。
 //   先決條件：地球是平的（導演 12-27 04:56）。這裡沒有任何曲率的項。
 // 離線核對（tools/ue/cloud_pass/mid_light）直接編譯這個檔。數值全部【提案】。
 // =====================================================================================================
 #pragma once
-static const float AZRM_NEAR = 300.0;      // 現場取樣到多遠（m）
+// 現場取樣到多遠（m）：太陽 18 度以上 300、5 度以下 1,000，中間漸變。
+//   太陽低時若也只取 300 m，雲朵朝太陽的薄邊會偏暗：不是近處點數不夠（取到 100 點也一樣），是光在立體圖裡走得太平，一格 125 m 高把旁邊的雲抹進來
+float AzrMid_Near(float3 L) { return lerp(1000.0, 300.0, saturate((L.z - 0.087) / 0.222)); }
 #ifndef AZRM_COUNT
 #define AZRM_COUNT
 #endif
@@ -40,17 +42,17 @@ float AzrMid_D(float3 L) { return min(AZRV_LIGHT / max(L.z, 0.02), 47000.0); }
 // 立體圖的一格：u＝那一層自己的座標（整數部分已經搬到離鏡頭最近的那一圈）、zi＝這一層的第幾格（中心）
 float AzrMid_Bake(int k, float2 u, float zi, float3 L, float Deep, AZRH_ARGS)
 {
-	AzrMidLay Y = AzrMid_Lay(k, HiKind); float2 p = AzrMid_FromUv(u, Y); float3 m = F3(p.x, p.y, Y.b.x + zi / (Y.z.y - Y.z.x) * (Y.b.y - Y.b.x));
-	// 讀這一格的只有「往回 300 m 那裡有這一層雲」的點：附近沒有就不用算。兩層的分布，另一層的光線會從最靠它的那一格進來，那一格一定要算
+	const float Nr = AzrMid_Near(L); AzrMidLay Y = AzrMid_Lay(k, HiKind); float2 p = AzrMid_FromUv(u, Y); float3 m = F3(p.x, p.y, Y.b.x + zi / (Y.z.y - Y.z.x) * (Y.b.y - Y.b.x));
+	// 讀這一格的只有「往回 AzrMid_Near 那裡有這一層雲」的點：附近沒有就不用算。兩層的分布，另一層的光線會從最靠它的那一格進來，那一格一定要算
 	bool bDoor = AzrMid_Lays(HiKind) > 1 && (k == 1 ? zi < 1.0 && L.z > 0.0 : zi > Y.z.y - Y.z.x - 1.0 && L.z <= 0.0);
-	if (!bDoor && AzrMid_Any(k, m.x - L.x * AZRM_NEAR, m.y - L.y * AZRM_NEAR, 700.0, AZRH_PASS) < 0.0015) return 0.0;
+	if (!bDoor && AzrMid_Any(k, m.x - L.x * Nr, m.y - L.y * Nr, 700.0, AZRH_PASS) < 0.0015) return 0.0;
 	float D = AzrMid_D(L), R = min(D, (Y.b.y - m.z) / max(L.z, 0.005)), e = 0.0;
 	LOOP for (int i = 0; i < AZRM_N; i++)
 	{
 		float a = float(i) / float(AZRM_N), b = float(i + 1) / float(AZRM_N), h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a);
-		float3 q = m + L * h + AzrVol_Cone(L, h + AZRM_NEAR, D); if (q.z > Y.b.y || q.z < Y.b.x) break;
+		float3 q = m + L * h + AzrVol_Cone(L, h + Nr, D); if (q.z > Y.b.y || q.z < Y.b.x) break;
 		AZRM_COUNT
-		e += AzrMid_Ext(k, q, L, run, min(max((h + AZRM_NEAR) * 0.03, 9.0), AZRV_VOX), AZRH_PASS) * run; if (e > Deep) break;
+		e += AzrMid_Ext(k, q, L, run, min(max((h + Nr) * 0.03, 9.0), AZRV_VOX), AZRH_PASS) * run; if (e > Deep) break;
 	}
 	return e;
 }
@@ -63,16 +65,16 @@ float AzrMid_Tail(int k, float3 q, float3 L, AZRM_ARGS)
 	float n = Y.z.y - Y.z.x, z = min(max((q.z - Y.b.x) / (Y.b.y - Y.b.x) * n, 0.5), n - 0.5); float2 u = AzrMid_ToUv(q.x, q.y, Y);
 	return AZRM_TAU(F3(u.x, u.y, (Y.z.x + z) / AzrMid_Depth(HiKind)));
 }
-// 這一點往太陽隔著多少中層雲。rel3＝離鏡頭多遠（m）、PixK＝1 m 外一個像素多寬。太陽 20 度以上現場取 6 點、以下 4 點
+// 這一點往太陽隔著多少中層雲。rel3＝離鏡頭多遠（m）、PixK＝1 m 外一個像素多寬。現場取 6 點
 //   不能只把原本的 16 點減成 5 點：離線太陽 5 度平均差 .079（原本 .031），橘面會往暗面擴
 float AzrMid_Tau(float3 m, float3 rel3, float PixK, float3 L, AZRM_ARGS)
 {
-	float lo = AzrHi_Lo(HiKind), hi = AzrHi_Hi(HiKind), D = AzrMid_D(L), R = min(AZRM_NEAR, (hi - m.z) / max(L.z, 0.005)), e = 0.0; const int n = L.z > 0.34 ? 6 : 4;
+	const float Nr = AzrMid_Near(L); float lo = AzrHi_Lo(HiKind), hi = AzrHi_Hi(HiKind), D = AzrMid_D(L), R = min(Nr, (hi - m.z) / max(L.z, 0.005)), e = 0.0; const int n = 6;
 	LOOP for (int i = 0; i < n; i++)
 	{
 		float a = float(i) / float(n), b = float(i + 1) / float(n), h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a); float3 q = m + L * h + AzrVol_Cone(L, h, D); if (q.z > hi || q.z < lo - 200.0) return e;
 		e += AzrHi_LightExt(q, L, run, max(length(rel3 + L * h) * PixK, min(h * 0.03, AZRV_VOX)), AZRH_PASS) * run;
 	}
-	if (R < AZRM_NEAR) return e;
-	float3 q = m + L * AZRM_NEAR; e += AzrMid_Tail(0, q, L, AZRM_PASS); if (AzrMid_Lays(HiKind) > 1) e += AzrMid_Tail(1, q, L, AZRM_PASS); return e;
+	if (R < Nr) return e;
+	float3 q = m + L * Nr; e += AzrMid_Tail(0, q, L, AZRM_PASS); if (AzrMid_Lays(HiKind) > 1) e += AzrMid_Tail(1, q, L, AZRM_PASS); return e;
 }
