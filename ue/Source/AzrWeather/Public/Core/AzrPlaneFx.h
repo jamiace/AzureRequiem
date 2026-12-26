@@ -12,7 +12,7 @@ inline Burner BurnerAt(double r, double throttle, double ab, double altM, double
 	Burner b; const double thr = Clamp(throttle, 0, 1), a = Clamp(ab, 0, 1), n = Clamp(night, 0, 1), altK = Clamp(1 - std::exp(-std::max(0.0, altM) / 8500), 0, 1), dryLen = r * (2.4 + 5 * thr), dryK = Smooth(.12, 1, thr);
 	b.len = dryLen + std::max(0.0, r * 20 * (1 + .25 * altK) - dryLen) * std::pow(a, 1.25); b.wide = (1 + .12 * a + .35 * altK * a) * (1 + .2 * std::sin(3.141592653589793 * a)); b.dry = .4 * dryK * (1 - a);
 	b.core = .22 * Smooth(.5, 1, thr) * (1 - a) + a * (.85 + .15 * thr); b.mantle = std::pow(a, .8) * (.75 + .25 * thr); b.diaSpace = r * 2 * (.75 + .6 * thr + .25 * a) * (1 + .9 * altK); b.diaCount = (1.5 + 3.5 * thr * a) * (1 - .35 * altK);
-	b.diaGain = a * (.45 + .55 * thr) * (1 - .4 * altK); b.flow = 60 + 140 * thr + 220 * a; b.gain = .62 + .38 * n; b.halo = a * (.1 + .9 * n); b.haloR = r * 7;
+	b.diaGain = a * (.45 + .55 * thr) * (1 - .4 * altK); b.flow = 60 + 140 * thr + 220 * a; b.gain = .34 + .66 * n;      /* 白天淡：網頁 .62，在這裡的陽光下像不透明的火把【提案】 */ b.halo = a * (.1 + .9 * n); b.haloR = r * 7;
 	b.inner = ((.3 + .15 * altK) * dryK * (1 - a) + a * (.7 + .3 * thr) * (1 + .15 * altK)) * (1 + .2 * n); b.heat = .4 * dryK * (1 - a) + a * (.7 + .3 * thr); b.visible = b.core + b.mantle + b.dry + b.halo > .003; return b;
 }
 

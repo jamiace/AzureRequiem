@@ -41,8 +41,8 @@ def finish(mat):
 def skin(mpc):
     mat = bw.load_or_create(DIR + "/M_AzrF14", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat); bw.setp(mat, "shading_model", U.MaterialShadingModel.MSM_CLEAR_COAT); bw.setp(mat, "two_sided", True)
     g = bw.Graph(mat, mpc); base, env, nv = common(g); m, r, c, cr, nz = scalar(g, "Metal", .75), scalar(g, "Rough", .42), scalar(g, "Coat", .81), scalar(g, "CoatRough", .07), scalar(g, "NozzleClose", 0.0)
-    ao = g.node(U.MaterialExpressionVertexColor, -1900); g.prop(base, P.MP_BASE_COLOR); g.prop(m, P.MP_METALLIC); g.prop(r, P.MP_ROUGHNESS); g.prop(c, P.MP_CUSTOM_DATA0); g.prop(cr, P.MP_CUSTOM_DATA1)
-    e = g.custom("環境光和倒影：飛機四周的實景", "return AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler);", [("Base", (base, "RGB")), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
+    ao = g.node(U.MaterialExpressionVertexColor, -1900); col = g.custom("漆的深淺", "return Tex * K;", [("Tex", (base, "RGB")), ("K", scalar(g, "Albedo", 1.0))], F3); g.prop(col, P.MP_BASE_COLOR); g.prop(m, P.MP_METALLIC); g.prop(r, P.MP_ROUGHNESS); g.prop(c, P.MP_CUSTOM_DATA0); g.prop(cr, P.MP_CUSTOM_DATA1)
+    e = g.custom("環境光和倒影：飛機四周的實景", "return AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler);", [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
     g.prop(e, P.MP_EMISSIVE_COLOR); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)      # AO 0＝關掉引擎那一份位置不對的天光（見 AzrAircraft.ush）；不影響太陽直射
     uv = []
     for i in (1, 2): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); uv.append(t)

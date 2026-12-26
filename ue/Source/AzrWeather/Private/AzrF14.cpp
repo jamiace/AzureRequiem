@@ -128,7 +128,7 @@ bool AAzrF14::Build()
 		if (M.Kind != 1)
 		{
 			// 蒙皮：低反光的霧面灰漆，只在斜看時有一層柔的反光。網頁版的值（金屬 .75、粗糙 .42、透明漆 .81、漆面粗糙 .07）在四周實景下像鍍鉻，改掉【提案】。其他（座艙、座椅、線路）：不加透明漆
-			const bool bSkin = M.Kind == 0; D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? .52f : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? .35f : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), .34f);
+			const bool bSkin = M.Kind == 0; D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? .52f : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? .35f : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), .34f); D->SetScalarParameterValue(TEXT("Albedo"), bSkin ? .72f : 1.f);      // 貼圖的灰約反射 .45，陽光直射下像白漆；真機的灰約 .3【提案】
 		}
 		Mids.Add(D);
 	}
@@ -146,7 +146,7 @@ bool AAzrF14::Build()
 				if (N.Part.role == 8 && Mats[N.Mats[M]].Kind == 0)      // 噴口是裸金屬，不跟著機身改霧面：照網頁版的值
 				{
 					D = UMaterialInstanceDynamic::Create(Skin, this); D->CopyParameterOverrides(Mids[N.Mats[M]]); Mids.Add(D);
-					D->SetScalarParameterValue(TEXT("Metal"), .75f); D->SetScalarParameterValue(TEXT("Rough"), .42f); D->SetScalarParameterValue(TEXT("Coat"), .81f); D->SetScalarParameterValue(TEXT("CoatRough"), .07f);
+					D->SetScalarParameterValue(TEXT("Metal"), .75f); D->SetScalarParameterValue(TEXT("Rough"), .42f); D->SetScalarParameterValue(TEXT("Coat"), .81f); D->SetScalarParameterValue(TEXT("CoatRough"), .07f); D->SetScalarParameterValue(TEXT("Albedo"), 1.f);
 				}
 				C->SetMaterial(M, D);
 			}
