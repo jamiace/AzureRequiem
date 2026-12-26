@@ -428,7 +428,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	for (int n = 0; n < 6; n++) InterlockedAdd(OutStats[n], GN[n]);
 	InterlockedMax(OutStats[6], GN[0]); InterlockedMax(OutStats[7], GN[2]);
 #endif
-	OutCloud[px] = float4(Lum, T);
+	// 壞數值（算出無限大或不是數字）當成沒有雲，不然 TSR 會把一個壞點一格格擴成黑塊（網頁版踩過）
+	const float4 Res = float4(Lum, T); OutCloud[px] = any((asuint(Res) & 0x7f800000) == 0x7f800000) ? float4(0.0, 0.0, 0.0, 1.0) : Res;
 #if !AZRP_CUBE
 	OutDist[px] = T > 0.99 ? 1e9 : tAP;
 #endif

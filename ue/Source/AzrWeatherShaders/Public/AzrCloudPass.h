@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 
 class UTexture;
+class UTextureRenderTarget2D;
 
 struct FAzrCloudPassInput
 {
@@ -33,6 +34,8 @@ struct FAzrCloudPassInput
 	bool bDisMoving = false;      // 最新那顆的洞正在擴大或長回來
 	FVector3f FireAt = FVector3f::ZeroVector;
 	FVector3f FireCol = FVector3f::ZeroVector;
+	UTextureRenderTarget2D* FxCover = nullptr;      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺。沒有就不抄
+	UTextureRenderTarget2D* FxDist = nullptr;
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
 	float StopT = .005f;

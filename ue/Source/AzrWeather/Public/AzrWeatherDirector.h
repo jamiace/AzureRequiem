@@ -216,7 +216,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
-	bool bCloudPassSunTried = false;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
+	bool bCloudFxTried = false, bCloudFxOn = false;
 	TArray<FVector4> CloudNukes;      // 爆心（東、北、高，m，雲的座標）、引爆時刻（世界秒）；最新的在最前
 	bool bCloudPassSunTried = false, bCloudPassSunCounted = false;
 	void PushCloudPass();

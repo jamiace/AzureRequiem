@@ -3,6 +3,7 @@
 
 #include "BlueNoise.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
@@ -250,6 +251,7 @@ struct FState
 {
 	FAzrCloudPassInput In;
 	FTextureReferenceRHIRef Tex[7];      // 最後一張（VolSun）可以沒有
+	FTextureRHIRef Fx[2];      // 給半透明特效讀的雲：顏色和透過率、距離
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux;
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
 	FIntVector Dim = FIntVector::ZeroValue;
@@ -478,6 +480,15 @@ void Render(FPostOpaqueRenderParameters& P)
 	}
 	else if (!bCap) { G.Hist.SafeRelease(); G.HistDist.SafeRelease(); }
 
+	// 抄一份給半透明特效（在這之後才畫）
+	if (!bCap) for (int32 I = 0; I < 2; I++)
+	{
+		FRDGTextureRef From = I == 0 ? Cloud : Dist; if (!G.Fx[I] || G.Fx[I]->GetFormat() != From->Desc.Format) continue;
+		FRDGTextureRef To = RegisterExternalTexture(GB, G.Fx[I], I == 0 ? TEXT("Azr.CloudFxCover") : TEXT("Azr.CloudFxDist"));
+		FRHICopyTextureInfo Info; Info.Size = FIntVector(FMath::Min(Size.X, To->Desc.Extent.X), FMath::Min(Size.Y, To->Desc.Extent.Y), 1);
+		AddCopyTexturePass(GB, From, To, Info); GB.UseExternalAccessMode(To, ERHIAccess::SRVMask);
+	}
+
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
 	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->Cube = 0.f; X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FRHIBlendState* Blend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();
@@ -515,9 +526,10 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	UTexture* const T[7] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi, In.VolSun};
 	TStaticArray<FTextureReferenceRHIRef, 7> Ref;
 	for (int32 I = 0; I < 7; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else if (I < 6) Copy.bOn = false;
-	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref](FRHICommandListImmediate&)
+	FTextureRenderTargetResource* const FxRes[2] = {In.FxCover ? In.FxCover->GameThread_GetRenderTargetResource() : nullptr, In.FxDist ? In.FxDist->GameThread_GetRenderTargetResource() : nullptr};
+	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref, FxA = FxRes[0], FxB = FxRes[1]](FRHICommandListImmediate&)
 	{
-		G.In = Copy;
+		G.In = Copy; G.Fx[0] = FxA ? FxA->GetRenderTargetTexture() : nullptr; G.Fx[1] = FxB ? FxB->GetRenderTargetTexture() : nullptr;
 		for (int32 I = 0; I < 7; I++) G.Tex[I] = Ref[I];
 		if (!Copy.bOn) { G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Aux.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); }
 	});

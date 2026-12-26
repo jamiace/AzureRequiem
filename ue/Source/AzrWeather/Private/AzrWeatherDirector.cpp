@@ -25,6 +25,8 @@
 #include "Engine/Canvas.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1521,6 +1523,22 @@ void AAzrWeatherDirector::PushCloudPass()
 			}
 		}
 		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
+	}
+	// 特效要讀的雲：跟畫面一樣大；關掉時清成沒有雲
+	if (!bCloudFxTried)
+	{
+		bCloudFxTried = true; CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudCover.RT_AzrCloudCover"))); CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudDist.RT_AzrCloudDist")));
+		if (!CloudFxRT[0] || !CloudFxRT[1]) { CloudFxRT.Reset(); UE_LOG(LogAzrWeather, Warning, TEXT("沒有 RT_AzrCloudCover、RT_AzrCloudDist：特效不會被雲擋住，要跑 ue/Scripts/azr_cloud_fx.py")); }
+	}
+	if (CloudFxRT.Num() == 2)
+	{
+		if (In.bOn)
+		{
+			FIntPoint Sz(0, 0); if (const UWorld* W = GetWorld(); W && W->GetGameViewport() && W->GetGameViewport()->Viewport) Sz = W->GetGameViewport()->Viewport->GetSizeXY();
+			if (Sz.X > 0 && Sz.Y > 0) { for (UTextureRenderTarget2D* T : CloudFxRT) if (T->SizeX != Sz.X || T->SizeY != Sz.Y) T->ResizeTarget(Sz.X, Sz.Y); In.FxCover = CloudFxRT[0]; In.FxDist = CloudFxRT[1]; }
+		}
+		else if (bCloudFxOn) { UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[0], FLinearColor(0.f, 0.f, 0.f, 1.f)); UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[1], FLinearColor(1.e9f, 0.f, 0.f, 0.f)); }
+		bCloudFxOn = In.FxCover != nullptr;
 	}
 	AzrSetCloudPass(In);
 }
