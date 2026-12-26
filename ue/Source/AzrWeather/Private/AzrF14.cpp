@@ -210,8 +210,8 @@ void AAzrF14::StepEnv(const FVector& At)
 			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace, bBlur = CVarF14EnvFaces.GetValueOnGameThread() != 2](FRHICommandListImmediate& RHICmdList)
 			{
 				FRDGBuilder GB(RHICmdList);
-				FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src->GetRenderTargetTexture(), TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst->GetRenderTargetTexture(), TEXT("AzrF14.Env")));
-				// 模糊層在自己的平面圖上做好，再整串抄進那一面。直接對立體六面的貼圖做模糊層會當掉（12-26 ROG，第 63 格）
+				FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src->GetRenderTargetTexture(), TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst->GetTextureRHI(), TEXT("AzrF14.Env")));
+				// 六面圖的 GetRenderTargetTexture 給的是引擎另開的一張平面暫存圖，抄第 1 面就當掉（12-26 ROG 查到）；要用 GetTextureRHI。模糊層在平面圖上做好再整串抄進那一面，只動這一面
 				FRDGTextureRef Mid = From; const int32 Mips = bBlur ? To->Desc.NumMips : 1;
 				if (Mips > 1)
 				{
