@@ -38,7 +38,7 @@ float AzrVolSun_Back(float down, float facing) { return (1.0 - 0.56 * down + 0.9
 AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 facing, AZRS_ARGS)
 {
 	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
-	float k = 1.0 + AZRS_RELIEF * facing.y * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * k); return o;
+	float k = 1.0 + AZRS_RELIEF * facing.y * (0.25 + 1.1 * facing.x) * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * k); return o;
 }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
