@@ -193,7 +193,6 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc.xy, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
 	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
-	if (P.jet > 0.0 && P.t < 600.0) { const float g = lerp(AzrVol_InLight(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), L, VolS, VolV, Shape, Smp), 1.0, smoothstep(400.0, 600.0, P.t)); sun *= g; o.Sky *= g; }      // 雲裡面濃淡的明暗
 	const float k = e * AzrSunLight_EmissiveOnce(e, Real, MsOcc); SunEm = sun * k; Emissive = o.Sky * (AZR_SL_ALBEDO * k) + SunEm; return e;
 }
 // 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深
