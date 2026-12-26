@@ -24,7 +24,7 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 		const float turb = lerp(1.0, clamp(0.55 + 0.9 * (n1 * 0.6 + n2 * 0.4), 0.0, 2.0), smoothstep(0.02, 0.3, t)), dcl = zm / P2.x, dia = Noise.SampleLevel(SN, float2(dcl, saturate(vc)), lod).b * exp(-1.9 * dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl));
 		col = sx * float3(0.55, 0.72, 1.0) * P1.x * (0.85 + 0.3 * n2) + sy * AzrFx_Mantle(t) * P1.y * turb + dia * float3(1.0, 0.80, 0.52) * 0.6 * P1.w + (sx * float3(0.35, 0.52, 1.0) + sy * float3(0.25, 0.36, 0.8) * 0.3 * turb) * P1.z;
 		// 剛出噴口只有噴口那麼寬，往後每公尺寬 .16 公尺：貼圖的外緣在噴口旁邊就有兩倍多寬，白天看像一塊切齊的板子【提案】
-		const float open = abs(v - 0.5) * 5.0 * Rad * Wide / (Rad + 0.16 * zm); col *= 1.0 - smoothstep(0.75, 1.45, open);
+		const float open = abs(v - 0.5) * 5.0 * Rad * Wide / (Rad + 0.16 * zm); col *= 1.0 - smoothstep(0.35, 1.15, open);
 		col *= (1.0 - smoothstep(AZRFX_REAR0, AZRFX_REAR1, abs(Ax.x))) * smoothstep(0.0, 0.025, t);
 	}
 	else if (Part.x < 1.5 && Part.y > 0.5)
@@ -52,7 +52,7 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 	col *= P3.x * flick; return max(col / (1.0 + 0.3 * col), 0.0);
 }
 // 網頁的 0～1 是畫面亮度，這裡要換成真的亮度。完全跟著曝光走，白天晚上一樣亮就假了；固定一個值，正午看不到、夜裡整片白。取中間：天越亮火焰相對越淡【提案】
-float AzrFx_FlameNits(float White) { return 1.6 * pow(max(White, 1e-3), 0.7) * pow(2000.0, 0.3) * lerp(1.0, 2.5, smoothstep(200.0, 3000.0, White)); }      // 白天再亮 2.5 倍，靠近噴口才會像網頁版一樣亮成一團；傍晚、夜晚照舊【提案】
+float AzrFx_FlameNits(float White) { return 1.6 * pow(max(White, 1e-3), 0.7) * pow(2000.0, 0.3) * lerp(1.0, 1.9, smoothstep(200.0, 3000.0, White)); }      // 白天再亮 1.9 倍，靠近噴口才會像網頁版一樣亮成一團；傍晚、夜晚照舊【提案】
 
 // 火焰擋掉多少背後的東西（0～1）。只用加的，後面是白雲時再加也還是白，看不出有火（522f314 的影片）；真的火焰裡發光的熱氣也會擋光。最多擋八成，越亮的地方擋越多，邊緣一樣淡到 0【提案】
 float AzrFx_FlameCover(float3 Col) { return 0.8 * (1.0 - exp(-2.2 * max(Col.r, max(Col.g, Col.b)))); }
