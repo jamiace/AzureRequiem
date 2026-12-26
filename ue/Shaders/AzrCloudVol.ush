@@ -178,7 +178,19 @@ AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { if (ShadowCm > 0.
 #endif
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度。空的地方一次跳約 100 m（8 步），雲面往外還會鼓約 45 m、再加 40 m 薄水氣，所以 185 m 外就要開始細看；只留 105 m 時薄霧有的被跳過，近雲上會多一條平滑的弧線
 //   海面倒影（天光擷取）和主畫面共用同一個跳步數，但一步長得多，跳 14 步會整片雲跨過去，倒影只剩藍天，海暗四成（爬升 0 秒實拍，只改跳步數 4 → 14 就重現）。所以倒影不跳
-float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { if (ResolvedView.RealTimeReflectionCapture > 0.0) return 1.0; return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -185.0 - P.pix ? 1.0 : 0.0; }
+//   雲區西邊被拿掉的雲（AzrVol_Dist 把它夾在 -60）也算空的：以前看不到卻整朵照走，日落 150 秒要錄兩個多小時。離線抽約 3,000 萬個空點，新判定說空的地方往外 110 m 內沒有一點看得到的雲
+float AzrVol_Near(AzrVolPt P, AZRV_ARGS)
+{
+	if (ResolvedView.RealTimeReflectionCapture > 0.0) return 1.0;
+	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS), lim = -185.0 - P.pix, g = AzrVol_Edge(P.m.x, P.m.y);
+	if (s <= lim) return 0.0;
+	if (g > 0.0 && s <= 0.0)
+	{
+		float3 u = AzrVol_Uvw(P.m); float cut = AzrVol_Cut(u, P.m.z, g, AZRV_PASS);
+		if (cut > 0.0 && AZRV_S(u, max(log2(max(P.pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT - 2.0 * cut <= lim) return 0.0;
+	}
+	return 1.0;
+}
 // 這一步的平均消光（1/m）和凹縫。一步 12 m、雲邊只有幾公尺寬：只看一個點會起顆粒，飛出雲時薄霧一格就不見。看畫面的取樣在這一步裡平均取四點；往太陽的取樣只看一點
 float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
