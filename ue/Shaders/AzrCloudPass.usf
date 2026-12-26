@@ -464,7 +464,7 @@ float3 AzrP_Facing(float3 q)
 float AzrP_Through(float3 q)
 {
 	const float2 p = AzrP_ThrAt(q, SunDir);
-	[branch] if (ThrOn < 0.5 || q.z > 4500.0 || any(abs(p - CamM.xy) > 0.48 * AZRP_THRM)) return AzrHi_Through(q, SunDir, P_HI);
+	[branch] if (ThrOn < 0.5 || q.z > 4500.0 || any(abs(p - CamM.xy) > 0.45 * AZRP_THRM)) return AzrHi_Through(q, SunDir, P_HI);      // 邊界留 12 km：圈雲的中心離鏡頭最多 6 km，圖還在更新時中心最多再差 4 km；留太少會查到繞過去的另一頭
 	return ThrTex.SampleLevel(TauSmp, float3(p / AZRP_THRM, ((q.z - AZRP_THR0) / AZRP_THRH + 0.5) / 4.0), 0.0).r;
 }
 [numthreads(8, 8, 1)]
