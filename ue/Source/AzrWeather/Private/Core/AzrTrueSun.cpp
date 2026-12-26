@@ -62,9 +62,21 @@ double TrueSunCloudScale(double el) { return 2.487 * CloudLerp(el, kCloudScale);
 // 多重散射那一階多強。太陽低時光要橫穿很長的雲，走到一半就從上下兩面漏掉，所以比高太陽少
 double TrueSunMsContribution(double el) { return CloudLerp(el, kCloudMs); }
 
+// 傍晚的薄霧氣幾成：太陽 6 度開始有、1 度最濃，入夜散掉。和 light.py 的 haze 同步【提案】
+double TrueSunHaze(double el) {
+  const double x = std::clamp((6.0 - el) / 5.0, 0.0, 1.0), y = std::clamp((el + 12.0) / 6.0, 0.0, 1.0);
+  return x * x * (3 - 2 * x) * y * y * (3 - 2 * y);
+}
+
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
 double TrueSunWhiteTemp(double el) { const double x = std::clamp((el - 25.0) / 25.0, 0.0, 1.0); return 6500.0 - 800.0 * x * x * (3 - 2 * x); }
+
+// 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
+TrueSunShadowGrade TrueSunShadowSoft(double el) {
+  const double w = TrueSunHaze(el);
+  return {kTrueSunShadowContrast + (.70 - kTrueSunShadowContrast) * w, .09 + (.15 - .09) * w, .55 + (.45 - .55) * w};
+}
 
 double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
 
@@ -88,7 +100,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
   const double x = std::log2(meter / 60000.0) + 4.8;
   // light.py 的 EVX：照度 → EV，折線、連續；引擎的 EV100 0 是 1 ÷ 1.2
-  constexpr double X[12] = {-30, -18.5, -17, -14, -10, -4.2, -1.2, 0, 1.2, 2.7, 4.4, 10}, V[12] = {-11.8, -4.9, -3.4, -1.25, 3.0, 8.9, 11.35, 12.4, 12.89, 13.8, 14.3, 18.1};
+  constexpr double X[12] = {-30, -18.5, -17, -14, -10, -4.2, -1.2, 0, 1.2, 2.7, 4.4, 10}, V[12] = {-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.0, 13.05, 13.5, 14.1, 14.4, 18.1};
   int k = 0;
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
