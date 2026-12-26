@@ -36,6 +36,7 @@ static TAutoConsoleVariable<int32> CVarShowSky(TEXT("azr.CloudPass.ShowSky"), 0,
 static TAutoConsoleVariable<int32> CVarLightXY(TEXT("azr.CloudPass.LightXY"), 512, TEXT("立體陽光資料水平幾格（一圈 87.1 km）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightZ(TEXT("azr.CloudPass.LightZ"), 64, TEXT("立體陽光資料高度幾格（整層雲 4,608 m，和雲形的格子一樣 72 m）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarDetail(TEXT("azr.CloudPass.Detail"), 1, TEXT("0＝雲面不加小鼓包，只給量速度用：和 1 相減就是小鼓包那一層花的時間"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarMidCache(TEXT("azr.CloudPass.MidCache"), 0, TEXT("中層雲往太陽的遮光：1＝前 300 m 現場取 4～6 點，更遠的讀預先算好的立體陽光資料（多算幾層）；0＝每一點現場取 16～60 點。離線試過，還沒在遊戲裡並排【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightFrames(TEXT("azr.CloudPass.LightFrames"), 64, TEXT("立體陽光資料分幾格更新完一輪【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarLightTau(TEXT("azr.CloudPass.LightTau"), .4f, TEXT("視線累積多濃（光學厚度）打一次光【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUpperLight(TEXT("azr.CloudPass.UpperLight"), 1.f, TEXT("低雲的暗面收不收頭上那幾層白雲灑下來的光、島反射上來的光：1＝收（天空光也不再打六折），0＝以前那樣"), ECVF_RenderThreadSafe);
@@ -80,6 +81,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER_SAMPLER(SamplerState, AuxSmp)
 	SHADER_PARAMETER(FVector3f, CamM)
 	SHADER_PARAMETER(FVector3f, SunDir)
+	SHADER_PARAMETER(float, MidZ)
+	SHADER_PARAMETER(float, TauZ)
 	SHADER_PARAMETER(float, HighOn)
 	SHADER_PARAMETER(FVector4f, DisA0)
 	SHADER_PARAMETER(FVector4f, DisB0)
@@ -352,6 +355,8 @@ struct FState
 	bool bSkyFull = true;
 	int32 Row[2] = {};      // 兩份各自下一格從第幾排更新
 	uint32 LightFrame = 0;
+	int32 MidZ = 0;      // 立體陽光資料裡中層雲佔幾層、是哪一種分布
+	float MidKind = 0.f;
 	FVector3f BakedSun = FVector3f::ZeroVector;      // 上一格的光源方向
 	FVector2D LastWind = FVector2D::ZeroVector;      // 上一格的風位移（m，X＝北、Y＝東）
 	FVector2D BakedAt = FVector2D::ZeroVector;      // 上一格鏡頭在雲座標的哪裡（m）
@@ -519,7 +524,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
-	FAzrCloudCommon C; C.FlowT = 0.f;      // 結構不會自己歸零：殘值大於 0 會選到雲變形的著色器，卻沒有 FlowTex，隨機閃退（ROG 12-27 02:25）
+	FAzrCloudCommon C; C.FlowT = 0.f; C.MidZ = 0.f; C.TauZ = 1.f;      // 結構不會自己歸零：殘值大於 0 會選到雲變形的著色器，卻沒有 FlowTex，隨機閃退（ROG 12-27 02:25）
 	C.VolS = G.Tex[0]; C.VolV = G.Tex[1]; C.VolG0 = G.Tex[2]; C.VolG1 = G.Tex[3]; C.Shape = G.Tex[4]; C.VolHi = G.Tex[5]; const bool bHi2 = G.Tex[7] && G.Tex[7]->GetReferencedTexture(); C.VolHi2 = bHi2 ? G.Tex[7] : G.Tex[5];
 	C.Smp = C.HiSmp = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 	const FVector2D At(Cam.Y - G.In.WindM.Y, Cam.X - G.In.WindM.X);      // 東、北
@@ -578,15 +583,17 @@ void Render(FPostOpaqueRenderParameters& P)
 	else if (!bCap) G.Flow.SafeRelease();
 
 	// ---- 立體陽光資料：平常每格更新幾排；第一次、光源或鏡頭突然跳很遠時整份重算
-	const FIntVector Dim(FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightZ.GetValueOnRenderThread(), 8, 128));
-	bool bFull = !G.Tau[0] || G.Dim != Dim || (G.BakedAt - At).Size() > 5000.0 || FVector3f::DotProduct(G.BakedSun, G.In.SunDir) < FMath::Cos(FMath::DegreesToRadians(0.5f));
+	const int32 MidZ = CVarMidCache.GetValueOnRenderThread() == 0 || C.HighOn < .5f ? 0 : C.HighOn > 1.5f ? 40 : 16;      // 中層雲那幾層：一層約 60～70 m
+	const FIntVector Dim(FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightZ.GetValueOnRenderThread(), 8, 128) + MidZ);
+	bool bFull = !G.Tau[0] || G.Dim != Dim || (MidZ > 0 && G.MidKind != C.HighOn) || (G.BakedAt - At).Size() > 5000.0 || FVector3f::DotProduct(G.BakedSun, G.In.SunDir) < FMath::Cos(FMath::DegreesToRadians(0.5f));
 	FRDGTextureRef Tau[2];
 	for (int32 I = 0; I < 2; I++)
 	{
 		if (G.Tau[I] && (bCap || G.Dim == Dim)) Tau[I] = GB.RegisterExternalTexture(G.Tau[I]);
 		else { Tau[I] = GB.CreateTexture(FRDGTextureDesc::Create3D(Dim, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudTau")); G.Tau[I] = GB.ConvertToExternalTexture(Tau[I]); }
 	}
-	if (!bCap) { G.Dim = Dim; G.BakedSun = G.In.SunDir; G.BakedAt = At; }
+	if (!bCap) { G.Dim = Dim; G.MidZ = MidZ; G.MidKind = C.HighOn; G.BakedSun = G.In.SunDir; G.BakedAt = At; }
+	C.MidZ = float(G.MidZ); C.TauZ = float(G.Dim.Z);      // 飛機四周實景借用主畫面那一份，層數要照那一份
 	if (!bCap && CVarExact.GetValueOnRenderThread() == 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudLight");
