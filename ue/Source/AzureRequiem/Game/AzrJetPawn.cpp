@@ -50,6 +50,7 @@ void AAzrJetPawn::BeginPlay()
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
 	bHud = !FParse::Param(FCommandLine::Get(), TEXT("AzrNoHud"));      // 跟影片並排、錄風景時不疊字
+	if (FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime"))) ClockRate = 0;
 	LoadBinds(); LoadSettings(); Devices = MakeUnique<FAzrStickDevices>();
 	Respawn(false);
 }
@@ -229,6 +230,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	ReadKeys(DeltaSeconds); FitResolution();
 	const bool bHold = Waiting() || bPaused;
 	const double Dt = FMath::Min(double(DeltaSeconds), 0.25);
+	if (const double Rate = bHold ? 0.0 : ClockRate; Rate != ClockNow) if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->SetParam(azrw::P::TimeRate, Rate); ClockNow = Rate; }      // 等開場、暫停時時間也停
 	if (!bHold)
 	{
 		Acc += Dt;

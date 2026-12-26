@@ -70,6 +70,7 @@ private:
 	azr::ControlInput LastInput;
 	TSharedPtr<class SAzrFlightHud> HudView;
 	double DragX = 0, DragY = 0;
+	double ClockRate = 60, ClockNow = -1;      // 時間流速：每分鐘走一小時（同網頁版一般關卡）；-AzrHoldTime＝停在起始時刻，拍照比對用
 	int32 MenuRow = 0, PovWas = 0;
 	bool bRumble = true, bTrigWall = true;
 	bool bPullUp = false, bHud = true;
