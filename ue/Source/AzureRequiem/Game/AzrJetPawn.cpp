@@ -21,7 +21,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
-namespace { constexpr double Step = 1.0 / azrw::plane::PlanePath::Hz; }
+namespace { constexpr double SimStep = 1.0 / azrw::plane::PlanePath::Hz; }
 
 AAzrJetPawn::AAzrJetPawn()
 {
@@ -185,9 +185,9 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	if (!bHold)
 	{
 		Acc += Dt;
-		while (Acc >= Step)
+		while (Acc >= SimStep)
 		{
-			Acc -= Step; azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, Input.Poll(Raw, Step), Step); Path.Push(azrjet::ToPlane(Air));
+			Acc -= SimStep; azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, Input.Poll(Raw, SimStep), SimStep); Path.Push(azrjet::ToPlane(Air));
 		}
 		if (Air.pos.y < GroundAt(-Air.pos.z, Air.pos.x) + 3)      // 撞到海或地：回到這次的起點【提案】
 		{
@@ -195,7 +195,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		}
 	}
 	Rumble(!bHold);
-	const double T = Path.End() - Step + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
+	const double T = Path.End() - SimStep + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
 	CamDef.scale = Chase.noseView ? 1.0 : 0.60086062 / 0.41421356;      // 視角從 62 收到 45 度，機身會變大頂到畫面邊；照比例退後，機身大小跟網頁版一樣
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); });
 	const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
