@@ -72,14 +72,14 @@
 |---|---|---|---|---|
 | 主翼後掠、平尾、襟翼、縫翼、擾流板、方向舵、減速板 | `render/aircraftRig.ts:84` rigAngle | `Core/AzrPlanePath.h:36` | 角度 20,000 組一致。畫面在錄影裡看過，自己開的版本沒有 | 角度已實測一致；畫面有但沒測 |
 | 噴口收放 | `aircraftRig.ts:81` | `AzrPlanePath.h` NozzleClose | 同上 | 角度已實測一致 |
-| 後燃器火焰 | `render/Afterburner.ts:70` | `Core/AzrPlaneFx.h` BurnerAt | 白天亮度改回網頁版的 .62；另外讓火焰擋掉一部分背後的雲，不然在白雲前面看不到【提案】 | 數值已實測一致；畫面在雲端拍過 |
+| 後燃器火焰 | `render/Afterburner.ts:70` | `Core/AzrPlaneFx.h` BurnerAt | 亮度、疊法、顏色都照網頁版，見 `f14.md` 對照表 | 數值已實測一致；畫面在雲端拍過 |
 | 機翼水氣 | `render/wingVapor.ts:350` | `AzrPlaneFx.h` WingVapor | **High-G 時該變濃，先前漏了，這次補上** | 數值已實測一致；畫面有但沒測 |
 | 翼尖尾跡 | `render/GameView.ts:621` | `AzrPlaneFx.h` TipVapor | **High-G 時一定要拉出來，先前漏了，這次補上** | 照程式對過；有但沒測 |
 | 穿音速水氣、音爆傘 | `GameView.ts:724`、`224` | `AzrPlaneFx.h`、`AzrF14Fx.cpp:139` | | 有但沒測 |
 | 音爆氣環、空氣折射 | `render/Effects.ts:1447` | | | 沒有 |
 | 噴口後的熱浪 | `render/PostFX.ts` addHeat | `AzrF14Fx.cpp` Heat | 強度一致；做法改成透明面 | 強度已實測一致；畫面有但沒測 |
 | 貼海水花（200 ft（61 m）以下、約 175 kt 以上） | `Effects.ts` spray、`GameView.ts:618` | | | 沒有 |
-| 機身、座艙罩反光與影子 | 見 `f14.md` | 見 `f14.md` | 塗裝改霧面灰【提案】 | 有但沒測；導演說「光線質感看不出來」，未解決 |
+| 機身、座艙罩反光與影子 | 見 `f14.md` | 見 `f14.md` | 塗裝、座艙罩數值照網頁版；補光沒搬，見 `f14.md` | 有但沒測；導演說「光線質感看不出來」，未解決 |
 | 速度線、邊緣模糊 | `main.ts:2452`、`PostFX.ts:165` | | | 沒有 |
 | 過載超過九成時四周變暗 | `CombatHUD.ts:395` 附近 gVis | | | 沒有 |
 | 穿雲流動貼圖 | `render/aircraftMist.ts` | 不搬 | 導演要看自然的樣子 | 不搬 |

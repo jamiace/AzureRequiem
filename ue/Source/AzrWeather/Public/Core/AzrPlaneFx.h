@@ -16,6 +16,9 @@ inline Burner BurnerAt(double r, double throttle, double ab, double altM, double
 	b.inner = ((.3 + .15 * altK) * dryK * (1 - a) + a * (.7 + .3 * thr) * (1 + .15 * altK)) * (1 + .2 * n); b.heat = .4 * dryK * (1 - a) + a * (.7 + .3 * thr); b.visible = b.core + b.mantle + b.dry + b.halo > .003; return b;
 }
 
+/** 天有多黑（0 白天～1 夜裡），看太陽仰角：網頁 AtmosphereCycle.ts daylight 原式 */
+inline double NightAt(double sunElDeg) { return 1 - Smooth(-.15, .34, std::sin(sunElDeg * .017453292519943295)); }
+
 // ---- 水氣的強度。Hum＝空氣濕度（網頁：晴 .8、陰 1、雨 1.25）；F-14 最大過載 8
 constexpr double MaxG = 8;
 inline double DynQ(const PlaneState& s) { return Clamp(std::exp(-std::max(0.0, s.pos.z) / 8500) * std::pow(s.speed / 230, 2), 0, 2.2); }
