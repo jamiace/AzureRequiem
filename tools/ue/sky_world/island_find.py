@@ -23,7 +23,10 @@ def main(vol, png, hour, seed=1, secs=60, hfov=60):
         top = np.array([L_[8] for L_ in peak]); run = best_ = 0
         for v in top: run = run + 1 if v > .8 else 0; best_ = max(best_, run)
         see = np.minimum(see, 1); _, d, near = R.view(S, q); rel = np.radians(g[:, 4] - saz); front = np.clip(-np.cos(rel), -1, 1)      # 太陽在側面，山才有亮面暗面
-        c = max(5 - best_, 0) * 1.5 + (1 - see).sum() / len(g) * 10 + (near ** 1.5).mean() * 12 + np.clip((250 - clear) / 100, 0, 5).sum() + np.clip(np.abs(front) - .55, 0, 1).mean() * 14 + max(abs(q[-1, 3] - 3400) - 300, 0) / 200 + np.clip((np.abs(np.diff(g[:, 4])) - 18) / 6, 0, 9).sum() + np.clip(np.abs(q[:, 5]).max() - 40, 0, 50) / 5
+        big = np.zeros(len(g)); az_ = np.arange(-half, half + .1, half / 8); rr = np.geomspace(500, 26000, 60)
+        for i, r in enumerate(g):
+            w_ = np.radians(r[4] + az_)[:, None]; G = ground(img, r[1] + np.cos(w_) * rr, r[2] + np.sin(w_) * rr); el_ = np.degrees(np.arctan2(G - r[3], rr)); on = G > 5; big[i] = np.where(on.any(1), np.where(on, el_, -99).max(1) - np.maximum(np.where(on, el_, 99).min(1), r[5] - 22), 0).clip(0, 30).mean()      # 島在畫面裡平均佔幾度高
+        mid = (g[:, 0] > 30) & (g[:, 0] < 95); c = np.clip(9 - big[mid], 0, 9).mean() * 1.6 + np.clip(4 - big, 0, 4).mean() * .8 + max(5 - best_, 0) * 1.5 + (1 - see).sum() / len(g) * 10 + (near ** 1.5).mean() * 12 + np.clip((250 - clear) / 100, 0, 5).sum() + np.clip(np.abs(front) - .55, 0, 1).mean() * 14 + max(abs(q[-1, 3] - 3400) - 300, 0) / 200 + np.clip((np.abs(np.diff(g[:, 4])) - 18) / 6, 0, 9).sum() + np.clip(np.abs(q[:, 5]).max() - 40, 0, 50) / 5
         return (c, see, near, clear, q) if full else c
 
     def new():
@@ -36,7 +39,8 @@ def main(vol, png, hour, seed=1, secs=60, hfov=60):
         x[2] = min(max(x[2], 1200), 4500); x[6] = min(max(x[6], 300), 1300)
         try: return cost(x)
         except SystemExit: return 1e9
-    t0 = time.time(); pool = sorted((ev(x), x) for x in (new() for _ in range(40)))[:5]; best = pool[0]
+    OLD = [45842.0, -54473.0, 1317.1, 244.7, 2634, -1102, 820, -2.22, -3.2, 12.97, 1.33, 4.39, 3.2, 22.0, -3.1, 1.1]      # 上一條好路線也當起點
+    t0 = time.time(); pool = sorted((ev(x), x) for x in [list(OLD)] + [new() for _ in range(40)])[:5]; best = pool[0]
     while time.time() - t0 < float(secs):
         t = 1.2 * (1 - (time.time() - t0) / float(secs)) + .03
         for j, (c, x) in enumerate(pool):
