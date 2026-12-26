@@ -84,7 +84,9 @@ public:
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Azr|海")
-	TObjectPtr<UProceduralMeshComponent> Mesh;
+	TObjectPtr<UProceduralMeshComponent> Mesh;      // 只當根；海面在 Tiles
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> Tiles;
 
 	void FollowCamera();
 	void PushParams(float DeltaSeconds);
