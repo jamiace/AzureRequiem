@@ -48,6 +48,18 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68、天光收 .60（光子追蹤裡天光占的比例本來就比我們少約三成），暗面才分得開。後一項：夜裡的光源是月亮，不收【提案】
 	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * day)); return o;
 }
+// 陽光在雲裡散射兩次以上的光：tools/ue/sunlight/bake_sun.py 用光子追蹤先算好（512×512×32 RGBA8，範圍同 VolS，每個太陽位置一份，和鏡頭無關）。
+//   引擎只算散射一次的（有真的影子），其餘讀這裡：光會從旁邊、從上面補進來，所以背光面是一整片柔和的陰影，不是每個小球各自一點灰；只多讀一次貼圖。
+//   x＝多亮（開根號 ÷ 上限；1＝剛好等於曬進來的陽光）、yzw＝這些光平均往哪走（東、北、高）。回傳要乘陽光照度、再乘消光。d＝視線方向
+//   detail＝小鼓包亮、凹處暗（一格 170 m，存不下小鼓包）
+static const float AZRS_SUN_MAX = 6.0;
+static const float AZRS_SUN_DIR = 2.0;
+float AzrVolSun_Baked(float4 v, float3 d, float detail)
+{
+	float3 w = F3(v.y, v.z, v.w) * 2.0 - F3(1.0, 1.0, 1.0);
+	return v.x * v.x * AZRS_SUN_MAX / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
+}
+float AzrVolSun_Detail(float pit, float near) { return AZRS_RELIEF * near * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
 // h＝離海面多高（m，已跟著地球彎）；rel＝離鏡頭多遠（m，東、北）；L＝往光源的方向（東、北、高）。星球中心在鏡頭正下方（UpdatePlanetUnderCamera）
