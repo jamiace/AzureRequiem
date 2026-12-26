@@ -442,7 +442,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	const int MAXIT = 6000;
 	// Regroup＝1：先各自走，走到該打光才停，等同一批（顯示卡 32 個像素綁在一起跑）都停了再一起打光。0＝原本那樣每走一步就看要不要打光，批裡只要一個要打，其他人就陪等。
 	//   每個像素取樣的位置、次數、順序和結果都不變，只換做事的先後（Aila & Laine 2009 的 while-while）
-	int it = 0, bandAt = -1; float tNext = -1.0; bool bInThin = false;
+	int it = 0, bandAt = -1; float tNext = -1.0, sNear = -1.0e6, tNear = 0.0; bool bInThin = false;
 	[loop] while (it < MAXIT)
 	{
 	bool bLit = false, bEnd = false; const int itStop = Regroup > 0.5 ? MAXIT : it + 1;
@@ -508,9 +508,11 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		bool bFlush = bDue;
 		[branch] if (!bDue)
 		{
-		float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, P_VOL), soft = AzrVol_Soft(pix);
+		float pix = t * AzrVolK, soft = AzrVol_Soft(pix);
 		float lim = Fast < 0.5 ? 57.0 + 0.36 * (5.0 + soft) : 36.0 + 12.0 * (1.0 - smoothstep(0.8, 1.6, pix)) + 0.7 * max(pix - 8.0, 0.0);      // 雲面往外多遠還看得到東西：逐點量過（加了小鼓包之後，再往外濃度是 0；近處有薄水氣，多留 12 m）
 		const bool bT = bThin && t > 150.0 && (Plane <= 0.0 || t > 600.0); if (bT) lim -= 20.0;      // 分層時雲面外最淡的那一圈（消光不到千分之一）不算
+		// 這一步的離雲面距離只用來決定跨不跨。上一個取樣點就在幾公尺外、而且夠深，就已經知道不會跨，不用再讀（Regroup 開時；2.0＝距離圖每公尺最多變幾公尺，離線 249 萬步用 1.35 沒有一步判錯）
+		float s = sNear - 2.0 * abs(t - tNear); [branch] if (Regroup < 0.5 || AzrDisN > 0 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL);
 		float skip = -s - lim; // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。有飛機時近處不放大，穿雲照原樣
 		const float ds = max(3.0, 0.22 * (5.0 + soft)) * (Core > 0.0 && Plane > 0.0 && t <= 600.0 ? 1.0 : StepK) * gk * (Core > 0.0 && (Plane <= 0.0 || t > 600.0) ? lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow) : 1.0);
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, -s - 72.0);
@@ -536,7 +538,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		else
 		{
 			// 雲面：[t, t + ds] 這一段取一點
-			float len = min(ds, tEnd - t), tq = t + (0.5 + ((bT ? frac(xi + 0.618034 * float(it)) : xi) - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); float2 f = AzrP_FineP(q, sq, pq); GN[1]++;
+			float len = min(ds, tEnd - t), tq = t + (0.5 + ((bT ? frac(xi + 0.618034 * float(it)) : xi) - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); float2 f = AzrP_FineP(q, sq, pq); GN[1]++; sNear = sq; tNear = tq;
 			if (Plane > 0.0 && tq < 160.0) AzrVolHaze = AzrVol_Haze(q, P_VOL);
 			const float dq = AZRV_DEN(q, pq); float x = AzrVol_Ext(f.x, AzrVol_Soft(pq), q.z, dq, f.y); [branch] if (AzrVol_Mix(q)) { f = AzrVol_ExtMix(q, pq, AzrVol_Soft(pq), P_VOL); x = f.x; f.x = sq; } x *= len;
 			if (gk > 1.01 && x > 0.05) { gk = 1.0; continue; }      // 放寬的一步踩進雲裡：退回去，從同一個起點細走。不退的話雲邊一格有一格沒有，毛毛的
