@@ -55,7 +55,7 @@
 - `ComposePS` 的順序：雲、海先換成遠霧，最後才扣雲底空氣光。反過來時，雲邊會出現一條細亮線（3,000 ft 白天在 Unreal 拍到，改完重拍沒了）。
 
 ## 換到別的分支或電腦要重做的
-1. 重編 C++。
+1. 重編 C++，要全部重編（刪掉 `Binaries`、`Intermediate` 裡 AzrWeather 的部分）：標頭檔刪了幾個，用保留檔案時間的方式更新原始碼時，有些檔不會重編，新舊混用，一進場就當掉（影子那組 12-27 遇過）。
 2. 依序重建：`build_weather_content.py`（天空球）→ `build_cloud_vol.py`、`build_cloud_vol_sun.py`（雲、太陽被擋幾成）→ `build_sky_kit.py` → `build_ground_content.py`（海、雲影、山影）→ `build_island_real.py`（島、樹；會自己刪掉 `_W0～_W6`）→ `build_mobile_content.py`（手機）。
 3. 重烤：上層雲的分布圖 `T_AzrVolHi`（`make_high.py`：導演圈過的天空在圖上的位置變了）。
 4. 預先算好的雲中陽光：用 `AZR_SOLVE` 算的那種本來就沒有彎曲，不用重算。用光子追蹤（沒設 `AZR_SOLVE`）烤的，路徑有彎曲；47 km 內高度最多差約 170 m，要換成新的由打光那邊決定。
