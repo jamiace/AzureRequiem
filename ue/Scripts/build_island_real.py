@@ -54,7 +54,8 @@ def sky_left(g, n):
         if x is None: return None      # import_texture 已經報失敗；材質照舊
         bw.set_texture_settings(x, gray=False, mips=True); bw.EAL.save_loaded_asset(x)
     AMB.append(1)
-    return g.custom("天光剩幾成", "return AzrIsland_SkyLeft(Amb, AmbSampler, W, N, K);", [("Amb", g.texobj(x)), ("W", far_bend.rest(g)), ("N", n), ("K", g.param("IsleAmbient"))], F1, include=USH) if x is not None else None
+    g.isle_amb = g.texobj(x) if x is not None else None
+    return g.custom("天光剩幾成", "return AzrIsland_SkyLeft(Amb, AmbSampler, W, N, K);", [("Amb", g.isle_amb), ("W", far_bend.rest(g)), ("N", n), ("K", g.param("IsleAmbient"))], F1, include=USH) if x is not None else None
 
 
 AMB = []      # 圖匯入過了
@@ -62,8 +63,8 @@ AMB = []      # 圖匯入過了
 
 def day_fill(g, e, base, n, n0, left=None):
     """白天背光坡的天光補光；SkyIslandFill＝0 或太陽 12 度以下時原樣【提案】"""
-    more = [("Left", left), ("Amb", g.param("IsleAmbient"))] if left is not None else []
-    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, K)%s;" % (" * AzrIsland_FillLeft(Left, Amb)" if left is not None else ""), [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("K", g.param("SkyIslandFill"))] + more, F3, include=USH)
+    more = [("Left", left), ("Amb", g.isle_amb), ("AmbK", g.param("IsleAmbient")), ("W", far_bend.rest(g))] if left is not None else []
+    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, K)%s;" % (" * AzrIsland_FillLeft(Amb, AmbSampler, W, N, Left, AmbK)" if left is not None else ""), [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("K", g.param("SkyIslandFill"))] + more, F3, include=USH)
 
 
 def backlit(g, base, n):
