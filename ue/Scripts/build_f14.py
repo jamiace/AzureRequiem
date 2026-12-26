@@ -28,6 +28,12 @@ def common(g):
     return base, env, [("N", g.node(U.MaterialExpressionPixelNormalWS, -1900)), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), ("Env", env)]
 
 
+def night(g):
+    """夜裡只照飛機的月光（網頁 aircraftNight）：MoonDir.xyz 方向、.w＝四周實景的倍率（amb，白天 1）；MoonCol.rgb 強度（白天 0）、.a＝引擎燈光的倍率（dirK，白天 1）。AzrF14.cpp 每格給"""
+    d, c = g.node(U.MaterialExpressionVectorParameter, -1900), g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(d, "parameter_name", "MoonDir"); bw.setp(d, "default_value", U.LinearColor(0, 0, 1, 1)); bw.setp(c, "parameter_name", "MoonCol"); bw.setp(c, "default_value", U.LinearColor(0, 0, 0, 1))
+    return [("MoonDir", (d, "RGBA")), ("MoonCol", (c, "RGBA"))]
+
+
 def const(g, mat_prop, v):
     c = g.node(U.MaterialExpressionConstant, -400); bw.setp(c, "r", v); g.prop(c, mat_prop)
 
@@ -47,8 +53,9 @@ def skin(mpc):
     r = g.custom("粗糙度×斑駁", "return max(R * S.g, 0.0525);", [("R", r), ("S", (tiled("Smudge", 3.0, U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR), "RGB"))], F1)
     g.prop(g.custom("拉絲法線", "return normalize(float3(S.x * 0.3, -S.y * 0.3, S.z));", [("S", (tiled("Brushed", 22.0, U.MaterialSamplerType.SAMPLERTYPE_NORMAL), "RGB"))], F3), P.MP_NORMAL)
     const(g, P.MP_ANISOTROPY, .35)      # 導演在網頁版 46.91 要的「微弱金屬反光＋太陽紋」：高光沿貼圖 U 方向拉長（引擎要開 r.AnisotropicMaterials）
-    ao = g.node(U.MaterialExpressionVertexColor, -1900); col = g.custom("塗裝", "return Tex;", [("Tex", (base, "RGB"))], F3); g.prop(col, P.MP_BASE_COLOR); g.prop(m, P.MP_METALLIC); g.prop(r, P.MP_ROUGHNESS); g.prop(c, P.MP_CUSTOM_DATA0); g.prop(cr, P.MP_CUSTOM_DATA1)
-    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "return 0.95 * AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler);", [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
+    ao = g.node(U.MaterialExpressionVertexColor, -1900); col = g.custom("塗裝", "return Tex;", [("Tex", (base, "RGB"))], F3); nm = night(g); dk = (nm[1][1][0], "A")
+    g.prop(g.custom("引擎燈光 × dirK：四周實景另外算，這兩格只影響引擎的太陽、月亮", "return C * K;", [("C", col), ("K", dk)], F3), P.MP_BASE_COLOR); g.prop(g.custom("亮漆 × dirK", "return C * K;", [("C", c), ("K", dk)], F1), P.MP_CUSTOM_DATA0); g.prop(m, P.MP_METALLIC); g.prop(r, P.MP_ROUGHNESS); g.prop(cr, P.MP_CUSTOM_DATA1)
+    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "return 0.95 * MoonDir.w * AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler) + AzrAir_Moon(Base, Metal, Rough, Coat, CoatRough, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure);", nm + [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
     g.prop(e, P.MP_EMISSIVE_COLOR); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)      # AO 0＝關掉引擎那一份位置不對的天光（見 AzrAircraft.ush）；不影響太陽直射
     uv = []
     for i in (1, 2): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); uv.append(t)
@@ -62,7 +69,7 @@ def glass(mpc):
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("translucency_lighting_mode", U.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING), ("apply_cloud_fogging", True), ("two_sided", False)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); base, env, nv = common(g); al = scalar(g, "GlassAlpha", .18)
     g.prop(g.custom("玻璃底色", "return Tex * A;", [("Tex", (base, "RGB")), ("A", al)], F3), P.MP_BASE_COLOR); const(g, P.MP_METALLIC, .85); const(g, P.MP_ROUGHNESS, .08); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)
-    g.prop(g.custom("玻璃反光", "return AzrAir_Glass(Base, A, N, V, Env, EnvSampler);", nv + [("Base", (base, "RGB")), ("A", al)], F3, include=USH), P.MP_EMISSIVE_COLOR)
+    g.prop(g.custom("玻璃反光", "return MoonDir.w * AzrAir_Glass(Base, A, N, V, Env, EnvSampler) + A * AzrAir_Moon(Base, 0.85, 0.08, 0.0, 0.08, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure);", night(g) + nv + [("Base", (base, "RGB")), ("A", al)], F3, include=USH), P.MP_EMISSIVE_COLOR)
     g.prop(al, P.MP_OPACITY); finish(mat)
 
 

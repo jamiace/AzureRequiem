@@ -19,6 +19,22 @@ inline Burner BurnerAt(double r, double throttle, double ab, double altM, double
 /** 天有多黑（0 白天～1 夜裡），看太陽仰角：網頁 AtmosphereCycle.ts daylight 原式 */
 inline double NightAt(double sunElDeg) { return 1 - Smooth(-.15, .34, std::sin(sunElDeg * .017453292519943295)); }
 
+/** 只照飛機的夜間月光，整組照網頁 src/render/skyLight.ts aircraftNight（數值、公式、方向都一樣；檢查：tools/ue/f14/night_parity_test.cpp）
+ *    46.75 導演：「夜晚飛機太暗，要反射月光；夜裡飛機要比地面亮很多很多」、46.76 導演：「太亮了，降低40%亮度」。
+ *    太陽 10 度以上全部沒有作用；太陽 −1 度以上沿太陽那側、帶日光色，−8 度以下轉成月亮那側、冷白月光；仰角至少墊到約 24 度。
+ *  dir 朝光源（北、東、上）；col 強度×顏色（網頁單位：1＝畫面剛好白）；amb 四周實景的倍率；dirK 引擎太陽、月亮照到機身的倍率。晴天（網頁 storm 0） */
+struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}; double amb = 1, dirK = 1; };
+inline NightLight AircraftNight(const V3& sun, const V3& moon)
+{
+	// 網頁的日光色（晴天預設 × 下午暖色 × 大氣透射）調成亮度 .86，太陽 0～11 度每半度一格；由網頁程式算出來
+	static const double Sun[23][3] = {{3.76935, 0.08190, 0.00089}, {3.76935, 0.08190, 0.00089}, {3.62153, 0.12570, 0.00225}, {3.45213, 0.17585, 0.00427}, {3.26034, 0.23260, 0.00689}, {3.07852, 0.28632, 0.01010}, {2.92312, 0.33205, 0.01469}, {2.78188, 0.37349, 0.02009}, {2.63477, 0.41649, 0.02733}, {2.53393, 0.44569, 0.03499}, {2.43166, 0.47514, 0.04446}, {2.35434, 0.49727, 0.05293}, {2.30183, 0.51182, 0.06338}, {2.24956, 0.52638, 0.07312}, {2.19721, 0.54083, 0.08407}, {2.17023, 0.54781, 0.09441}, {2.14373, 0.55486, 0.10256}, {2.14192, 0.55439, 0.11257}, {2.11595, 0.56153, 0.11832}, {2.11462, 0.56118, 0.12576}, {2.11321, 0.56080, 0.13360}, {2.11248, 0.56061, 0.13767}, {2.13630, 0.55294, 0.14350}};
+	const double el = std::asin(Clamp(sun.z, -1, 1)) * 57.29577951308232, w = 1 - Smooth(-4, 10, el), f = 1 - Smooth(-8, -1, el);
+	const double tN = Clamp((-6 - el) / 6, 0, 1), up = Clamp((moon.z - .01) / .2, 0, 1), sceneK = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up), k = 1 - (.18 * (1 - Smooth(6, 10, el)) + (.4 - .18) * (1 - Smooth(-6, -1, el)));
+	const double e = Clamp(el * 2, 0, 22); const int i = std::min(int(e), 21); const double t = e - i, g = (3.0 + 1.6 * (1 - sceneK) * f) * w * k;
+	const auto C = [&](int c, double m) { return Mix(Mix(Sun[i][c], Sun[i + 1][c], t), m, f) * g; };
+	NightLight o; o.dir = Unit(Unit({moon.x, moon.y, std::max(moon.z, .42)}) * f + Unit({sun.x, sun.y, std::max(sun.z, .42)}) * (1 - f)); o.col = {C(0, .78), C(1, .87), C(2, 1.0)}; o.amb = (1 + 2.2 * w) * k; o.dirK = k; return o;
+}
+
 // ---- 水氣的強度。Hum＝空氣濕度（網頁：晴 .8、陰 1、雨 1.25）；F-14 最大過載 8
 constexpr double MaxG = 8;
 inline double DynQ(const PlaneState& s) { return Clamp(std::exp(-std::max(0.0, s.pos.z) / 8500) * std::pow(s.speed / 230, 2), 0, 2.2); }

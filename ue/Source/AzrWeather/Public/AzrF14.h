@@ -56,6 +56,7 @@ private:
 	uint64 EnvFrame = 0;
 	FVector EnvAt = FVector(1e12), EnvSun = FVector::ZeroVector;
 	FAzrF14Fx Fx;
+	bool bNightMoon = false;
 	double NozzleSet = -1;
 	int32 ApplyCount = 0;
 };

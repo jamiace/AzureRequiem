@@ -30,6 +30,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
 
 static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 1, TEXT("飛機四周實景：1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 12-26 實測每格省 13 ms，反光看不出差別；穿厚雲還沒驗）；0＝每格六面全拍；2＝同 1 但不做模糊層（比對用）"));
+static TAutoConsoleVariable<int32> CVarF14NightMoon(TEXT("azr.F14NightMoon"), 1, TEXT("只照飛機的夜間月光（整組照網頁版 aircraftNight）：1＝開、0＝關。太陽 10 度以上沒有作用"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
@@ -243,6 +244,17 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 				TArray<FFloat16Color> Px; R->ReadFloat16Pixels(Px, FReadSurfaceDataFlags(RCM_MinMax, ECubeFace(K))); FVector3d A(0, 0, 0); for (const FFloat16Color& C : Px) A += FVector3d(C.R.GetFloat(), C.G.GetFloat(), C.B.GetFloat()) / FMath::Max(Px.Num(), 1);
 				UE_LOG(LogAzrF14, Log, TEXT("四周實景第 %d 面平均 %.3f %.3f %.3f（%d 點）"), K, A.X, A.Y, A.Z, Px.Num());
 			}
+	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))      // 只照飛機的夜間月光：雲、海、島不吃這道光
+	{
+		azrw::plane::V3 Su, Mo; azrw::DirectionFromAzEl(Dir->GetSun().azimuthDeg, Dir->GetSun().elevationDeg, Su.x, Su.y, Su.z); azrw::DirectionFromAzEl(Dir->GetMoon().azimuthDeg, Dir->GetMoon().elevationDeg, Mo.x, Mo.y, Mo.z);
+		const azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo) : azrw::plane::NightLight(); const bool bOn = L.dirK < 1 || L.amb > 1;
+		if (bOn || bNightMoon)
+		{
+			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
+			bNightMoon = bOn; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, L.amb), C(L.col.x, L.col.y, L.col.z, L.dirK);
+			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); }
+		}
+	}
 	const double Nz = azrw::plane::NozzleClose(S);
 	if (FMath::Abs(Nz - NozzleSet) > .002) { NozzleSet = Nz; for (UMaterialInstanceDynamic* D : Mids) D->SetScalarParameterValue(TEXT("NozzleClose"), static_cast<float>(Nz)); }
 }
