@@ -107,7 +107,6 @@ private:
 	double FlySeconds = 0, WeatherNext = 0, SongAt = -1, RumbleTest = -1, WallUntil = 0;      // 秒；負的＝沒有在做
 	bool bPullUp = false, bHud = true;
 	bool bPaused = false, bReady = false;
-	int32 WaitFrames = 0;
-	double WaitStart = 0;
+	double BoomClock = 0;
 	FIntPoint LastView = FIntPoint(0, 0);
 };
