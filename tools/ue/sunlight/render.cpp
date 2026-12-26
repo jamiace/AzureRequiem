@@ -286,12 +286,15 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 		{
 			const bool hiOn = J[64] > 0; const float HiKind = J[64]; const float ztop = hiOn ? AZRH_CI1 + 200 : AZRV_Z0 + AZRV_H;      // J[64]＝1：上層雲（AzrCloudVolHigh.ush）
 			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = J[65] > 0 ? J[65] : g.f() /* J[65]：整張用同一個起點，量「換起點會差多少」 */; AzrVolK = pw * min(max(dot(d, norm(float3(J[14], J[15], J[16]))), .6f), 1.f) /* 同 AzrVol_Pt */; float3 Q[3], E; float pw_ = 0; t = 0; Q[0] = Q[1] = Q[2] = E;
-			for (int it = 0; it < 20000 && t < J[17] * 1000 && T > .005f; it++)
+			// 海平線那圈預先畫好的雲：J[115]＝交接距離（km，0＝不用圈），J[116]＝1 畫真雲（每條視線停在交接距離的 ±4%）、2 畫圈（從交接距離減 BAND 開始，前後一定疊到）；同 AzrCloudPass.usf
+			const float RD = J[115] * 1000, BAND = .08f, TM = J[116] == 1 ? RD * (.96f + .08f * g.f()) : J[17] * 1000; if (J[116] == 2) t = RD * (1 - BAND) + jit * J[27];
+			if (J[116] == 2) { d = float3(sinf(J[117] + (x + .5f) * J[118]), cosf(J[117] + (x + .5f) * J[118]), 0); const float ev = J[119] - (y + .5f) * J[120]; d = float3(d.x * cosf(ev), d.y * cosf(ev), sinf(ev)); AzrVolK = J[118]; for (int k = 0; k < 2; k++) for (int m = 0; m < OCT; m++) { float cs = dot(d, k ? moon : sun); phs[k][m] = hg(J[21] * se[m], cs) * (1 - J[23]) + hg(J[22] * se[m], cs) * J[23]; } }
+			for (int it = 0; it < 20000 && t < TM && T > .005f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > ztop && d.z >= 0) break; if (m.z < 0) break;
 				if (m.z < AZRV_Z0 && d.z <= 0 && t > 1) break;      // 雲底下往下看：前面只剩海
 				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
-				const float dt = J[27]; static const float SK0 = getenv("AZR_STEPK") ? atof(getenv("AZR_STEPK")) : 1.f; const float SK = J[66] > 0 ? engstep(cam, d, ztop, dt) : SK0;      /* 引擎每步實際長度 ÷ StepM */ if (it == 0) { t += jit * dt * SK; continue; } float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, 0); const float skip = hiOn ? AzrHi_SkipSteps(dt) : floorf(100.f / dt);
+				const float dt = J[116] == 2 ? max(J[27], min(J[115] * 1.2f, 75.f)) : J[27]; static const float SK0 = getenv("AZR_STEPK") ? atof(getenv("AZR_STEPK")) : 1.f; const float SK = J[66] > 0 ? engstep(cam, d, ztop, dt) : SK0;      /* 引擎每步實際長度 ÷ StepM */ if (it == 0) { t += jit * dt * SK; continue; } float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, 0); const float skip = hiOn ? AzrHi_SkipSteps(dt) : floorf(100.f / dt);
 				if (hiOn && m.z > AZRH_Z0)
 				{
 					if (AzrHi_Near(m, t, d.z, dt, HiKind) <= 0) { t += dt * skip * SK; continue; } AzrHiSeg g = AzrHi_Seg(m, d, t, pix, AzrHi_SegAt(t, dt), dt, HiKind); if (g.Ext <= 0) { t += dt * SK; continue; } GLit++;
