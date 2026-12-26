@@ -1,0 +1,10 @@
+# 整格比顯示卡多 1.4～1.5 毫秒，時間花在哪。只診斷，這幾個都不是要採用的設定。任一條路線跑一次；另外再用獨占全螢幕、視窗各跑一次「現在」
+# 讀引擎程式：GPU 那個數字只算顯示卡在忙的時間；預設繪圖端每格要等上一格 GPU 做完
+#   不等上一格 變小＝等待那段；GPU 減半 之後差額不變＝跟畫多重無關（多半是把畫面交給 Windows）；獨占全螢幕才變小＝視窗合成
+skip 4
+rounds 3
+csv 1
+set 現在: r.FinishCurrentFrame 0; r.ScreenPercentage 100
+set 不等上一格: r.FinishCurrentFrame -1; r.ScreenPercentage 100
+set GPU減半: r.FinishCurrentFrame 0; r.ScreenPercentage 50
+set 現在再一次: r.FinishCurrentFrame 0; r.ScreenPercentage 100
