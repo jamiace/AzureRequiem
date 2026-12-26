@@ -10,7 +10,7 @@
 #include "Ui/AzrMenuSettings.h"
 #include "Widgets/SLeafWidget.h"
 
-enum class EAzrPage : uint8 { None, Title, Pause, Settings, PadTest, Credits };
+enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits };
 
 /** 選單要遊戲做的事 */
 struct FAzrMenuHost
@@ -22,7 +22,8 @@ struct FAzrMenuHost
 /** 畫面上要顯示的現況，遊戲每格填 */
 struct FAzrMenuInfo
 {
-	double Seconds = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0, Loading = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false; FString Gpu, Version, PadProblem;
+	double Seconds = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false; FString Gpu, Version, PadProblem;
+	double LoadPct = 0; FString LoadText;      // 讀取畫面：0～100、下面那幾行字（用換行分開）
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
 };
 /** 這一格鍵盤按了什麼；上下左右是按住 */
@@ -61,6 +62,7 @@ public:
 private:
 	struct FPainter; struct FFace;
 	void Layout(FPainter& P, TArray<FItem>& Items) const;
+	void Loading(FPainter& P) const;
 	void Title(FPainter& P, TArray<FItem>& Items) const;
 	void Pause(FPainter& P, TArray<FItem>& Items) const;
 	void Settings(FPainter& P, TArray<FItem>& Items) const;
