@@ -91,8 +91,6 @@ public:
 	UTexture2D* GetShoreTexture() const { return ShoreTexture; }
 	/** 岸邊距離場的範圍（UE 世界座標，公分）：(左下角 X, 左下角 Y, 邊長, 1)；沒有時 w＝0 */
 	FVector4 GetShoreBoxCm() const { return ShoreBoxCm; }
-	/** 包住整座島的圓（UE 世界座標，m：中心 X、Y、半徑）和最高點（m） */
-	FVector4 GetIsleDiscM() const { return IsleDiscM; }
 
 	/** 建好之後的統計（唯讀） */
 	UPROPERTY(VisibleInstanceOnly, Category = "Azr|島", meta = (DisplayName = "建置結果"))
@@ -135,7 +133,7 @@ private:
 	TArray<TObjectPtr<class UStaticMeshComponent>> ShadowTiles;
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> ShoreTexture;
-	FVector4 ShoreBoxCm = FVector4(0, 0, 0, 0), IsleDiscM = FVector4(0, 0, 0, 0);
+	FVector4 ShoreBoxCm = FVector4(0, 0, 0, 0);
 	/** 真立體的島（Nanite；自己投影子）：有這組資產而且是寫實外觀時，取代 TileComponents 和 ShadowTiles */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UStaticMeshComponent>> RockTiles;

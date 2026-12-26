@@ -228,8 +228,6 @@ struct ShoreField {
   int n = 0;
   double x0Cm = 0, y0Cm = 0, sizeCm = 0;   // 左下角（UE 世界座標，公分）與邊長
   std::vector<float> rgba;
-  /** 包住所有陸地的圓（UE 世界座標，m；半徑多留兩格給貼圖內插）和最高點（m）。沒有陸地時半徑 0 */
-  double discX = 0, discY = 0, discR = 0, discH = 0;
   /** 第 (i, j) 格中心的 UE 世界座標（公分） */
   double CellX(int i) const { return x0Cm + (i + 0.5) * sizeCm / n; }
   double CellY(int j) const { return y0Cm + (j + 0.5) * sizeCm / n; }

@@ -93,10 +93,3 @@ ROG 重跑（依序）：
 - 要重跑 `island_rock.py`，重新匯入網格和 `height.bin`，再重建材質；樹是照 `height.bin` 種的，沒一起更新會浮空或埋進岩體。未在 Unreal 編譯、實拍。
 
 遠處下彎（40 km 外島和樹跟著海面往下）見 `ue/docs/far-bend.md`。離線小樣沒有畫這一項。
-
-## 少讀一半的圖（12-27，azr.IsleGround 4，預設不用；未在 Unreal 編譯、實拍、量毫秒）
-- `AzrIsland_SurfaceFast`：和原本同一條式子。①坡度改讀先算好的圖（`tools/ue/make_island_slope.py`），不用同一張圖讀三次相減；②乘上去是 0 的東西不算；③近看草叢、石塊的亂數一次拿三個（每一叢的位置會換，大小疏密不變）。太陽亮暗沒有存進圖。
-- 離線每像素取樣（舊→新）：近崖 59.0→33.3、望遠峭壁 56.9→28.3、820 呎 40.7→19.8、1,200 呎 39.1→18.7、3,500 呎 41.3→20.5、10,000 呎外 29.5→12.2；亂數約少一半。舊的開關（0、1）和改之前比，四張裡最多的一張有 7 個點差超過 2 階（編譯器捨入）。
-- 平均亮度差 0.25 階以內、細部對比差 1.3% 以內；連續格的跳動沒有變大。
-- 重建：`python tools/ue/make_island_slope.py <T_AzrRealMap.png> D:/Azure_Unreal/ue_import/island_slope`（別的位置用 `AZR_ISLE_SLOPE_DIR`），編 C++，再跑 `build_island_real.py`。離線看：`AZR_FAST=<坡度圖資料夾> python run.py …`。
-- 並排過了就把舊算法和 `Fast` 參數刪掉，不要兩份並存。樹冠蓋滿的地方把最後一個參數 `Near` 給 0，近看的草叢、石塊就不算。

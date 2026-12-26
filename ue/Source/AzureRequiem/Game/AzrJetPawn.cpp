@@ -5,10 +5,12 @@
 
 #include "AzrBoom.h"
 #include "AzrJetBridge.h"
+#include "AzrPrewarm.h"
 #include "AzrWeatherDirector.h"
 #include "AzrWeatherGameMode.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
+#include "ContentStreaming.h"
 #include "CoreGlobals.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -56,7 +58,7 @@ void AAzrJetPawn::BeginPlay()
 	Boom = GetWorld()->SpawnActor<AAzrBoom>();
 	if (Boom && !Boom->Build(Jet ? Jet->Env() : nullptr)) { Boom->Destroy(); Boom = nullptr; UE_LOG(LogTemp, Warning, TEXT("找不到爆炸的材質（要重跑 build_f14.py），撞地不會有火和煙")); }
 	if (Boom) Boom->Sim.ground = [this](double X, double Y) { return GroundAt(X, Y); };
-	if (Dir && Jet) Dir->VolNearFadeM = 24.f;      // 和錄影一樣：有飛機時鏡頭前的雲早一點變濃，飛機進雲才會被遮住
+	if (Dir && Jet) Dir->bVolJet = true;
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
 	// -AzrAutoStick=航點檔：錄影時由程式推模擬手把（Game/AzrAutoStick.h），飛行、鏡頭、聲音和人飛的完全一樣
@@ -241,7 +243,7 @@ void AAzrJetPawn::MenuTick(float Dt)
 	if (bWizardFromMenu && !Wizard.Active()) { bWizardFromMenu = false; if (bPaused) ShowMenu(EAzrPage::Pause); return; }      // 搖桿設定完或取消：回到暫停選單
 	UGameViewportClient* View = GetWorld()->GetGameViewport(); if (View) View->bDisableWorldRendering = bReady && bTitle && Page != EAzrPage::None;      // 標題把整個畫面蓋住，後面的 3D 就不用畫；準備畫面期間照畫
 	if (Page == EAzrPage::None) return; if (!PC->bShowMouseCursor) FreeMouse(true);      // 開場時玩家可能比飛機晚接上
-	FAzrMenuInfo& I = Menu->Info; I.Seconds = FlySeconds; I.Loading = bReady ? 0 : FMath::Max(1, AAzrWeatherGameMode::ShadersLeft()); I.bFrozen = bFrozen; I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
+	FAzrMenuInfo& I = Menu->Info; I.Seconds = FlySeconds; I.Loading = bReady ? 0 : FMath::Max(1, FAzrPrewarm::Get().Count().Y - FAzrPrewarm::Get().Count().X); I.bFrozen = bFrozen; I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { I.Hour = Dir->Applied()[azrw::P::TimeHour]; I.Weather = Dir->Target().I(azrw::P::WeatherType); I.bChangingWeather = Dir->IsTransitioning(); }
 	if (Page == EAzrPage::PadTest) { const azr::StickOut O = Mapper.Map(Sticks); azr::RawFlightInput R; R.hasPad = !Sticks.empty(); R.padPitch = O.pitch; R.padRoll = O.roll; R.padYaw = O.yaw; R.padThrottle = O.throttle; R.padBrake = O.brake; R.padL1 = O.l1; R.padR1 = O.r1; I.Input = TestInput.Poll(R, Dt); I.LookX = TestInput.Stick(O.lookX); I.LookY = TestInput.Stick(O.lookY); }
 	if (!bWasActive || IsPanelOpen()) return;      // 切到別的視窗、天氣面板開著時不吃按鍵
@@ -294,9 +296,11 @@ void AAzrJetPawn::FadeIn(double Real)
 
 void AAzrJetPawn::WatchFrames(double Real)
 {
-	if (!bReady || bPaused) return;
+	if (!bReady) return;
+	const int32 NewPso = FAzrPrewarm::Get().Watch(Real);
+	if (bPaused) return;
 	const float Ms = float(Real * 1000);
-	if (Ms > 50) UE_LOG(LogTemp, Display, TEXT("卡頓：這一格 %.0f 毫秒（主執行緒 %.0f、繪圖執行緒 %.0f、顯示卡 %.0f）高 %.0f m 速度 %.0f m/s"), Ms, FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()), Air.pos.y, Air.speed);
+	if (Ms > 50) UE_LOG(LogTemp, Display, TEXT("卡頓：這一格 %.0f 毫秒（主執行緒 %.0f、繪圖執行緒 %.0f、顯示卡 %.0f；新著色器 %d 個、還在等載入的貼圖和模型 %d 個）起飛後 %.1f 秒、高 %.0f m 速度 %.0f m/s"), Ms, FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()), NewPso, IStreamingManager::Get().GetNumWantingResources(), FlySeconds, Air.pos.y, Air.speed);
 	FrameMs.Add(Ms); double Sum = 0; for (const float V : FrameMs) Sum += V;
 	if (Sum < 60000) return;
 	FrameMs.Sort(); const int32 N = FrameMs.Num(); auto At = [this, N](double Q) { return FrameMs[FMath::Min(N - 1, int32(N * Q))]; };
@@ -342,10 +346,10 @@ void AAzrJetPawn::ReadKeys(float Dt)
 bool AAzrJetPawn::Waiting()
 {
 	if (bReady) return false;
-	const double Now = FPlatformTime::Seconds(); if (WaitFrames++ == 0) WaitStart = Now;
-	const int32 Left = AAzrWeatherGameMode::ShadersLeft();
-	if ((Left == 0 && WaitFrames > 30) || Now - WaitStart > 300) { bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = Now + 10; return false; }      // 最多等 5 分鐘【提案】
-	StatusText = FString::Printf(TEXT("正在準備畫面，第一次開會比較久（還剩 %d 項），好了就起飛"), Left); StatusUntil = Now + 5;
+	const double Now = FPlatformTime::Seconds();
+	if (FAzrPrewarm::Get().Tick()) { bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = Now + 10; return false; }
+	const FIntPoint N = FAzrPrewarm::Get().Count(); const FString& Why = FAzrPrewarm::Get().Stuck();
+	StatusText = FString::Printf(TEXT("正在準備畫面 %d／%d：%s，好了就起飛"), N.X, N.Y, Why.IsEmpty() ? *FAzrPrewarm::Get().Doing() : *Why); StatusUntil = Now + 5;
 	return true;
 }
 
@@ -377,6 +381,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	ReadKeys(DeltaSeconds); FitResolution();
 	const bool bWas = bReady, bHold = Waiting() || bPaused;
 	if (double Size = 0; bReady && !bWas && Boom && FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size)) Boom->Sim.Explosion({-Air.pos.z + Air.fwd.z * -900, Air.pos.x + Air.fwd.x * 900, 1}, Size);      // 測試用：起飛時正前方 900 m 的地面炸一次，和網頁版並排
+	static const double Every = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrBoomEvery="), V); return V; }();      // 測試用：每隔幾秒在正前方 900 m 的地面再炸一次（大小照 -AzrBoomTest，沒寫就 2.7），量連續爆炸的負擔
+	if (Every > 0 && bReady && !bPaused && Boom && (BoomClock += FMath::Min(double(DeltaSeconds), 0.05)) >= Every) { BoomClock = 0; double Size = 2.7; FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size); Boom->Sim.Explosion({-Air.pos.z + Air.fwd.z * -900, Air.pos.x + Air.fwd.x * 900, 1}, Size); }
 	const double Dt = FMath::Min(double(DeltaSeconds), 0.05);      // 卡頓後不往前跳（網頁版 main.ts:2226）
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetWorldPaused(bPaused);
 	if (const double Rate = bHold || !bAutoHour ? 0.0 : ClockRate; Rate != ClockNow) if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->SetParam(azrw::P::TimeRate, Rate); ClockNow = Rate; }      // 等開場、暫停時時間也停
@@ -411,15 +417,13 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
-		// 導演認可的穿雲影片裡鏡頭離飛機約 27 m、鏡頭前 24 m 內的雲比較淡；這裡鏡頭遠很多，照同樣比例放長，飛機在雲裡才會和影片一樣清楚【提案】
-		if (Dir) Dir->VolNearFadeM = Chase.noseView ? 24.f : 24.f * float(FMath::Clamp(FVector::Dist(FVector(P.x, P.y, P.z), FVector(S.pos.x, S.pos.y, S.pos.z)) / 27.0, 1.0, 2.5));
 		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
 		if (Boom)
 		{
 			azrw::fx::Sim& X = Boom->Sim; const azrw::fx::P3 Me{S.pos.x, S.pos.y, S.pos.z}; X.followP = Me; if (bBoom) X.BoomWave(Me, 1.5);
 			if (const double Hurt = 100 * (1 - Hull); !bHold && DeadFor < 0 && Hurt >= 45)      // 受損冒煙：GameView.ts，每秒 60 次各抽一次
 				for (SmokeAcc += Dt * 60; SmokeAcc >= 1; SmokeAcc--) if (FMath::FRand() < (Hurt >= 75 ? .9 : .45)) { const azrw::plane::V3 Rg = azrw::plane::Cross(S.up, S.fwd); X.DamageSmoke({S.pos.x - S.fwd.x * 6.97 - Rg.x * 1.434 - S.up.x * .33, S.pos.y - S.fwd.y * 6.97 - Rg.y * 1.434 - S.up.y * .33, S.pos.z - S.fwd.z * 6.97 - Rg.z * 1.434 - S.up.z * .33}, Hurt >= 75); }
-			Boom->bPrewarm = !bReady; Boom->Draw(bHold ? 0.0 : Dt, FVector(P.x, P.y, P.z), R, VerticalFovDeg, Dir ? Dir->DisplayWhite() : 1.0, Chase.noseView);
+			Boom->Draw(bHold ? 0.0 : Dt, FVector(P.x, P.y, P.z), R, VerticalFovDeg, Dir ? Dir->DisplayWhite() : 1.0, Chase.noseView);
 		}
 	}
 }

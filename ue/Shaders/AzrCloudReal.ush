@@ -13,7 +13,7 @@ struct AzrRealArt
 	float MapKm, SlopeKm, Cone, CoverK, GapK;        // 雲團圖一個週期（km）、圖的坡度（每 km）、每高 1 m 要多往裡面幾 m（大＝矮胖）、雲量倍率、大尺度疏密
 	float TopVar, TowerK, TowerH, BaseRelief, Deck;           // 雲頂高低差（0～1）、長成雲塔的比例、雲塔長到幾成高、雲底起伏（m）、整片雲層（陰、雨：不會被挖穿）
 	float Lump, Billow, Fine;                         // 大（1.6 km、0.8 km）、中（0.4、0.2 km）、小（0.1、0.05 km）泡泡的挖深倍率
-	float Dens, SoftTopM, SoftBaseM, WispM, NearM, Cavity;      // 內部消光（1/m）、受光面與雲底的邊緣厚度（m）、絲狀拉扯（m）、貼近鏡頭時化開的距離（m）、泡泡之間的溝變暗
+	float Dens, SoftTopM, SoftBaseM, WispM, Cavity;      // 內部消光（1/m）、受光面與雲底的邊緣厚度（m）、絲狀拉扯（m）、泡泡之間的溝變暗
 	float Ambient, AmbDepthM, AmbFloor, Bounce, Grey; // 天光倍率、天光往內衰減的深度（m）、最深處剩多少、海面反光、天光去藍（陰雨天）
 	float StratAmt, StratThickM, StratStretch;        // 高處長條雲：量、厚度（m）、拉長倍率
 	float CirAmt;                                     // 卷雲
@@ -670,8 +670,6 @@ AzrCloudUEOut AzrReal_MediaCore(AzrCloudParams P, AzrRealArt A, float3 RelCm, fl
 	// 日落那片雲慢慢凝結：太陽 16 度時比霧還淡（全濃的十萬分之一），5 度到全濃；用倍數走，看起來才是等速變濃【提案】
 	if (paint && A.DuskGrow > 0.0005 && A.DuskGrow < 1.0) O.Extinction *= pow(10.0, -5.0 * (1.0 - A.DuskGrow));
 	if (paint && !hero) { float hk = smoothstep(4000.0, 7500.0, CamCm.z * 0.01); hk = max(hk, 1.0 - smoothstep(0.10, 0.35, SunDir.z)); O.Extinction *= 1.0 - smoothstep(lerp(17000.0, 60000.0, hk), lerp(24000.0, 105000.0, hk), distM); }      // 最遠那幾條被壓扁、抹開的雲直接不要
-	// 貼近鏡頭的雲化開：看得到前面幾百公尺的層次，也不會每一步就全不透明（那就是雲裡的細顆粒）
-	O.Extinction *= lerp(0.06, 1.0, smoothstep(0.0, max(A.NearM, 1.0) * (paint ? lerp(0.28, 1.6, smoothstep(900.0, 300.0, abs(CamCm.z * 0.01 - P.BaseFt * AZR_FT - 400.0))) : 1.0), distM));
 #if defined(SHADER_SHADOW_PS)
 	O.Extinction = min(O.Extinction, 0.008 * max(SunDir.z, 0.1));      // 雲影圖每一步跨兩、三百公尺以上：不限制的話，一步踩到雲就全黑，太陽一動地上整塊一格一跳（2026-12-24）【提案】
 #endif

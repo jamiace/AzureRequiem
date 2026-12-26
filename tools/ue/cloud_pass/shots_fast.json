@@ -186,7 +186,7 @@
     "r.ScreenPercentage": 100,
     "azr.CloudPass.Stride": 2,
     "azr.CloudPass.Fast": 1,
-    "azr.CloudPass.SkySec": 8
+    "azr.CloudPass.SkyFrames": 512
    }
   },
   {
@@ -428,7 +428,7 @@
     "r.ScreenPercentage": 100,
     "azr.CloudPass.Stride": 2,
     "azr.CloudPass.Fast": 1,
-    "azr.CloudPass.SkySec": 8
+    "azr.CloudPass.SkyFrames": 512
    }
   },
   {
@@ -670,7 +670,7 @@
     "r.ScreenPercentage": 100,
     "azr.CloudPass.Stride": 2,
     "azr.CloudPass.Fast": 1,
-    "azr.CloudPass.SkySec": 8
+    "azr.CloudPass.SkyFrames": 512
    }
   },
   {
@@ -912,7 +912,7 @@
     "r.ScreenPercentage": 100,
     "azr.CloudPass.Stride": 2,
     "azr.CloudPass.Fast": 1,
-    "azr.CloudPass.SkySec": 8
+    "azr.CloudPass.SkyFrames": 512
    }
   },
   {
