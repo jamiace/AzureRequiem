@@ -15,7 +15,7 @@ class AZRWEATHER_API FAzrPrewarm
 {
 public:
 	static FAzrPrewarm& Get();
-	/** 讀取畫面每格叫一次；真＝可以開始玩了 */
+	/** 讀取畫面每格叫一次；真＝可以開始玩了。只有做完才會是真，不會因為等太久就放行 */
 	bool Tick();
 	bool Done() const { return Stage == EStage::Done; }
 	/** 登記一種會突然出現的東西 */
@@ -24,8 +24,12 @@ public:
 	bool Drawing() const { return Stage == EStage::Draw; }
 	/** 這一格真的畫了 */
 	void Mark(const TCHAR* Name) { if (Drawing()) Drawn.Add(Name); }
-	/** 讀取畫面顯示用：還剩幾項 */
-	int32 Left() const;
+	/** 讀取畫面顯示用：X＝做完幾項、Y＝總共幾項（固定，X 只會變大）；X＝Y 才算好 */
+	FIntPoint Count() const;
+	/** 讀取畫面顯示用：現在在做什麼，例如「編譯著色器（還剩 12 個）」 */
+	FString Doing() const;
+	/** 卡住了：為什麼。空的＝沒有卡住。卡住也不會自己放行（導演 12-09：沒預熱完不能開始） */
+	const FString& Stuck() const { return Why; }
 	/** 開始玩以後每格叫一次：有新的著色器就寫進記錄；傳回這一格建了幾個 */
 	int32 Watch(double RealSeconds);
 
@@ -37,7 +41,11 @@ private:
 	int32 Frames = 0, Index = 0, StageCount = 0, Quiet = 0;
 	uint64 LastCount = 0, StartCount = 0, PlayCount = 0;
 	double Start = 0, StageStart = 0, Spent[4] = {};
-	bool bTimeout = false;
+	FString Why;
+	int32 Peak = 0;
+	uint64 Moved = 0;
+	double MovedAt = 0;
+	mutable int32 Most = 0;
 	TArray<FString> Want;
 	TSet<FString> Drawn;
 	TMap<FString, FString> Old;
