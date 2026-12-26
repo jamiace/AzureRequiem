@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "Flight/AzrFlightData.generated.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
@@ -66,7 +67,7 @@ void AAzrJetPawn::BeginPlay()
 	}
 	bHud = !FParse::Param(FCommandLine::Get(), TEXT("AzrNoHud"));      // 跟影片並排、錄風景時不疊字
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime"))) ClockRate = 0;
-	LoadBinds(); LoadSettings(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this);
+	bShowFps = bUnfocusedOk; LoadBinds(); LoadSettings(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this);
 	if (UGameViewportClient* View = GetWorld()->GetGameViewport()) { SAssignNew(Overlay, SAzrJetOverlay); View->AddViewportWidgetContent(Overlay.ToSharedRef(), 1); }
 	Respawn(false);
 	FParse::Value(FCommandLine::Get(), TEXT("AzrJetHull="), Hull);      // 測試用：從這個耐久開始（.2＝一撞就墜毀、一路冒濃煙）
@@ -94,11 +95,12 @@ bool AAzrJetPawn::HitGround(double Dt)
 	if (BumpCd <= 0)
 	{
 		const azrw::fx::P3 At{-Air.pos.z, Air.pos.x, Air.pos.y};
-		if (Sound) Sound->Crash(); Chase.AddShake(1.7); /* 網頁：近處爆炸 .5＋受擊 1.2 */ Shake.Pulse(1, 1, .55, true, FPlatformTime::Seconds()); StatusUntil = FPlatformTime::Seconds() + 4;
+		if (Sound) Sound->Bump(); Chase.AddShake(1.7); /* 網頁：近處爆炸 .5＋受擊 1.2 */ Shake.Pulse(1, 1, .55, true, FPlatformTime::Seconds()); StatusUntil = FPlatformTime::Seconds() + 4;
 		Hull -= 0.3;      // src/data/aiProfiles.ts 普通難度的 crashDamage
 		if (Hull <= 0.01)      // 墜毀：網頁 Sim.ts 的爆炸 2.2、GameView.ts 擊毀 2.4、殘骸觸地 2，都 × 3；飛機不見
 		{
 			if (Boom) for (double K : {2.2, 2.4, 2.0}) Boom->Sim.Explosion(At, K * 3);
+			if (Sound) Sound->Crash();
 			DeadFor = 0; StatusText = TEXT("墜毀，5 秒後從這次的起點重飛（Create 或退格鍵 換一個地方）"); return true;
 		}
 		if (Boom) Boom->Sim.Explosion(At, .9 * 3);
@@ -203,13 +205,45 @@ void AAzrJetPawn::TurnClock(double Hours)
 void AAzrJetPawn::Rumble(bool bFlying)
 {
 	if (!Devices) return;
-	const double Now = FPlatformTime::Seconds(), Mach = Air.speed / 340.3; double W = 0, S = 0;
-	if (bFlying && LastMach > 0 && LastMach < 1 && Mach >= 1 && Now - BoomAt > 3) { BoomAt = Now; Shake.Pulse(.5, .35, .26, false, Now); }      // 音爆，同網頁版
-	LastMach = Mach; Shake.contWeak = Shake.contStrong = 0;
+	const double Now = FPlatformTime::Seconds(); double W = 0, S = 0;
+	Shake.contWeak = Shake.contStrong = 0;
 	if (bFlying && Air.afterburner) { Shake.contWeak = .1; Shake.contStrong = .03; }      // src/data/common.ts 的 rumbleAB、rumbleHG
 	if (bFlying && Air.highG) { Shake.contWeak = FMath::Max(Shake.contWeak, .2); Shake.contStrong = FMath::Max(Shake.contStrong, .15); }
 	Shake.Mix(Now, W, S); if (!bWasActive || bPaused || !bRumble) W = S = 0;
 	Devices->Feedback(W, S, bFlying && bTrigWall ? 6 : 0, bFlying && bTrigWall ? 6 : 0);      // 扳機 70% 起的阻力牆（trigWallL、trigWallR）
+}
+
+void AAzrJetPawn::SonicBoom(double Dt)
+{
+	if (!MachWatch.Step(Air.speed, Dt)) return;
+	if (Sound) Sound->SonicBoom(); Shake.Pulse(.5, .35, .26, false, FPlatformTime::Seconds()); Chase.AddShake(.12);
+}
+
+void AAzrJetPawn::FadeIn(double Real)
+{
+	if (bUnfocusedOk || Intro >= 3) return;
+	if (bReady && !bPaused) Intro = Intro < 0 ? 0 : Intro + FMath::Min(Real, 0.1);
+	auto Ease = [](double X) { X = FMath::Clamp(X, 0.0, 1.0); return X * X * (3 - 2 * X); };
+	if (bPaused && Intro >= 0) Intro = 3;      // 淡入中暫停：直接亮，選單才不會被黑幕蓋住（網頁版 main.ts:1234）
+	if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager)
+	{
+		if (Intro >= 2.2) PC->PlayerCameraManager->StopCameraFade(); else PC->PlayerCameraManager->SetManualCameraFade(float(1 - Ease(Intro / 2.2)), FLinearColor::Black, false);
+	}
+	if (Sound) Sound->Volume = Ease(Intro / 3);
+	bShowFps = Intro >= 2.2;      // 讀取、淡入時不顯示 FPS（導演 46.70）
+}
+
+void AAzrJetPawn::WatchFrames(double Real)
+{
+	if (!bReady || bPaused) return;
+	const float Ms = float(Real * 1000);
+	if (Ms > 50) UE_LOG(LogTemp, Display, TEXT("卡頓：這一格 %.0f 毫秒（主執行緒 %.0f、繪圖執行緒 %.0f、顯示卡 %.0f）高 %.0f m 速度 %.0f m/s"), Ms, FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()), Air.pos.y, Air.speed);
+	FrameMs.Add(Ms); double Sum = 0; for (const float V : FrameMs) Sum += V;
+	if (Sum < 60000) return;
+	FrameMs.Sort(); const int32 N = FrameMs.Num(); auto At = [this, N](double Q) { return FrameMs[FMath::Min(N - 1, int32(N * Q))]; };
+	int32 Slow = 0; for (const float V : FrameMs) Slow += V > 33.4f;
+	UE_LOG(LogTemp, Display, TEXT("畫面間隔（一分鐘 %d 張）：平均 %.1f、中間 %.1f、最慢 5%% %.1f、最慢 1%% %.1f、最長 %.1f 毫秒，超過 33 毫秒 %d 張"), N, Sum / N, At(.5), At(.95), At(.99), FrameMs.Last(), Slow);
+	FrameMs.Reset();
 }
 
 void AAzrJetPawn::ReadKeys(float Dt)
@@ -225,7 +259,7 @@ void AAzrJetPawn::ReadKeys(float Dt)
 	auto Ease = [Dt](double& V, bool P, bool N) { V = FMath::FInterpConstantTo(V, double(P) - double(N), double(Dt), 4.0); }; Ease(KeyLookX, Down(EKeys::Right), Down(EKeys::Left)); Ease(KeyLookY, Down(EKeys::Down), Down(EKeys::Up));
 	if (FMath::Abs(KeyLookX) > FMath::Abs(LookX)) LookX = KeyLookX; if (FMath::Abs(KeyLookY) > FMath::Abs(LookY)) LookY = KeyLookY;
 	// 滑鼠左鍵拖曳看四周：約三分之一個畫面寬轉到底，放開回正（同網頁版）
-	if (Down(EKeys::LeftMouseButton)) { float Mx = 0, My = 0; PC->GetInputMouseDelta(Mx, My); const double Px = 1 / 0.07; if (LastView.X > 0) { DragX = FMath::Clamp(DragX + Mx * Px / (LastView.X * .33), -1.0, 1.0); DragY = FMath::Clamp(DragY - My * Px / (LastView.Y * .4), -1.0, 1.0); } }      // .07＝引擎預設的滑鼠倍率
+	if (Down(EKeys::LeftMouseButton)) { float Mx = 0, My = 0; PC->GetInputMouseDelta(Mx, My); FInputAxisProperties Axis; const double Px = PC->PlayerInput && PC->PlayerInput->GetAxisProperties(EKeys::MouseX, Axis) && Axis.Sensitivity > 0 ? 1 / Axis.Sensitivity : 1; if (LastView.X > 0) { DragX = FMath::Clamp(DragX + Mx * Px / (LastView.X * .33), -1.0, 1.0); DragY = FMath::Clamp(DragY - My * Px / (LastView.Y * .4), -1.0, 1.0); } }      // 引擎給的值已經乘過設定檔的滑鼠倍率，除回來才是像素
 	else { DragX = FMath::FInterpConstantTo(DragX, 0.0, double(Dt), 3.5); DragY = FMath::FInterpConstantTo(DragY, 0.0, double(Dt), 3.5); }
 	if (FMath::Abs(DragX) > FMath::Abs(LookX)) LookX = DragX; if (FMath::Abs(DragY) > FMath::Abs(LookY)) LookY = DragY;
 	if (bPaused) { const int32 Up = (Hit(EKeys::Up) ? 1 : 0) - (Hit(EKeys::Down) ? 1 : 0), Side = (Hit(EKeys::Right) ? 1 : 0) - (Hit(EKeys::Left) ? 1 : 0); if (Up || Side) PauseMenu(Up, Side); }
@@ -280,7 +314,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	ReadKeys(DeltaSeconds); FitResolution();
 	const bool bWas = bReady, bHold = Waiting() || bPaused;
 	if (double Size = 0; bReady && !bWas && Boom && FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size)) Boom->Sim.Explosion({-Air.pos.z + Air.fwd.z * -900, Air.pos.x + Air.fwd.x * 900, 1}, Size);      // 測試用：起飛時正前方 900 m 的地面炸一次，和網頁版並排
-	const double Dt = FMath::Min(double(DeltaSeconds), 0.25);
+	const double Dt = FMath::Min(double(DeltaSeconds), 0.05);      // 卡頓後不往前跳（網頁版 main.ts:2226）
+	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetWorldPaused(bPaused);
 	if (const double Rate = bHold ? 0.0 : ClockRate; Rate != ClockNow) if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->SetParam(azrw::P::TimeRate, Rate); ClockNow = Rate; }      // 等開場、暫停時時間也停
 	if (!bHold)
 	{
@@ -289,11 +324,11 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		{
 			if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; Raw.padRoll = Auto.roll; Raw.padPitch = Auto.pitch; Raw.padThrottle = Auto.throttle; }
 			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep);
-			if (HitGround(SimStep)) break;
+			SonicBoom(SimStep); if (HitGround(SimStep)) break;
 			azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
 		}
 	}
-	Rumble(!bHold);
+	Rumble(!bHold); FadeIn(DeltaSeconds); WatchFrames(DeltaSeconds);
 	const double T = Path.End() - SimStep + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); });
 	const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
@@ -303,13 +338,13 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	const FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
 	VerticalFovDeg = float(C.fovDeg);      // 照網頁版：62 度起，加速、後燃器、High-G 時變寬。邊緣的雲被拉扯要從雲那邊改善，不要再縮視角
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
-	if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp, bHold ? 0.0 : Dt);
+	if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);
 	if (Overlay.IsValid()) { const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{
-		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0); const bool bBoom = Jet->TakeBoom(); if (bBoom) Chase.AddShake(.12);      // 網頁 main.ts sonicBoom
+		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 		// 導演認可的穿雲影片裡鏡頭離飛機約 27 m、鏡頭前 24 m 內的雲比較淡；這裡鏡頭遠很多，照同樣比例放長，飛機在雲裡才會和影片一樣清楚【提案】

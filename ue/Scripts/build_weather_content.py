@@ -504,6 +504,16 @@ class Graph(object):
         setp(e, "texture", tex)
         return e
 
+    def texparam(self, tex, name):
+        """同 texobj，但遊戲裡可以換成別張（起飛時選的天空）"""
+        e = self.node(unreal.MaterialExpressionTextureObjectParameter, -1900)
+        setp(e, "parameter_name", name)
+        setp(e, "texture", tex)
+        same = self.texobj(tex)      # 取樣種類照同一張圖的一般節點，兩種寫法才不會一個當顏色、一個當線性
+        setp(e, "sampler_type", same.get_editor_property("sampler_type"))
+        unreal.MaterialEditingLibrary.delete_material_expression(self.mat, same)
+        return e
+
     def connect(self, a, out, b, inp):
         names = inp if isinstance(inp, (list, tuple)) else [inp]
         for n in names:

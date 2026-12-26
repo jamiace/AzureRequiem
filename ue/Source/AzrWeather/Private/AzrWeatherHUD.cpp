@@ -140,6 +140,7 @@ void AAzrWeatherHUD::Tick(float DeltaSeconds)
 	const double Now = FPlatformTime::Seconds(); FpsFrames++;
 	if (FpsSince == 0) { FpsSince = Now; FpsFrames = 0; }
 	else if (Now - FpsSince >= 0.5) { FpsBlock->SetText(FText::FromString(FString::Printf(TEXT("FPS　%.1f"), FpsFrames / (Now - FpsSince)))); FpsSince = Now; FpsFrames = 0; }
+	FpsBlock->SetVisibility(Pawn->bShowFps ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 	BuildLines(); InfoBlock->SetText(FText::FromString(FString::Join(LineBuffer, TEXT("\n"))));
 }
 
