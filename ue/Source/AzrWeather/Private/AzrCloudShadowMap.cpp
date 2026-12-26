@@ -34,6 +34,7 @@ bool StillBuilding(const UTexture* T)
 	return false;
 #endif
 }
+constexpr int32 kDisturbSpeed = 8;      // 核彈推開雲時雲變得快：一格多畫幾塊，約 12 格一張【提案】
 constexpr double kMinElDeg = 1.0;      // 再低影子已經收光了（AzrSun_Vol 的 K）
 }
 
@@ -42,7 +43,7 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 	ShBuild = Round;
 	ShTile = 0;
 	// 這張開始完全顯示的時刻：第一張一畫好就用；之後是畫完、再混完一輪
-	const double Ahead = double(kTiles) / FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (ShHave == 0 ? 0.25 : 2.0);
+	const double Ahead = double(kTiles) / (FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0);
 	const double El = FMath::Max(kMinElDeg, SunState.elevationDeg + ShElRate * Ahead);
 	double E, N, U;
 	azrw::DirectionFromAzEl(SunState.azimuthDeg + ShAzRate * Ahead, El, N, E, U);
@@ -53,7 +54,7 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 		UMaterialInstanceDynamic* M = ShMid[Round * 3 + L];
 		M->SetVectorParameterValue(TEXT("AzrShSq"), FLinearColor(float(ShLastPos.X), float(ShLastPos.Y), float(kLevels[L].SizeM), 0.f));
 		M->SetVectorParameterValue(TEXT("AzrShSunL"), FLinearColor(float(E), float(N), float(U), 0.f));
-		M->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && HighVar && HighVar->GetInt() > 0 ? 2.f : 1.f);
+		M->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);
 	}
 }
 
@@ -102,7 +103,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	const FVector C = Cam->GetCameraLocation();
 	const FVector2D Wind = GetCloudWindOffsetM(), Pos(C.Y * 0.01 - Wind.Y, C.X * 0.01 - Wind.X);
 	const double DEl = SunState.elevationDeg - ShLastEl, DAz = FMath::FindDeltaAngleDegrees(ShLastAz, SunState.azimuthDeg);
-	const bool bFirst = ShLastEl > 1e8, bJump = bFirst || FMath::Abs(DEl) > 0.1 || FMath::Abs(DAz) > 0.2 || (Pos - ShLastPos).Size() > 5000.0;
+	const bool bFirst = ShLastEl > 1e8, bJump = bFirst || bFlowJump || FMath::Abs(DEl) > 0.1 || FMath::Abs(DAz) > 0.2 || (Pos - ShLastPos).Size() > 5000.0;
 	ShElRate = bJump ? 0.0 : FMath::Lerp(ShElRate, DEl, ShElRate == 0.0 ? 1.0 : 0.1);
 	ShAzRate = bJump ? 0.0 : FMath::Lerp(ShAzRate, DAz, ShAzRate == 0.0 ? 1.0 : 0.1);
 	ShLastEl = SunState.elevationDeg; ShLastAz = SunState.azimuthDeg; ShLastPos = Pos;
@@ -115,7 +116,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 
 	const bool bOnce = CVarShadowMap.GetValueOnGameThread() == 2;
 	if (bOnce && ShHave > 0 && GFrameCounter % 12 != 0) return;
-	const int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (ShHave == 0 ? 4 : 1), 1, kTiles);
+	const int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
 	UCanvas* Canvas = nullptr;
 	FVector2D CanvasSize;
 	FDrawToRenderTargetContext Ctx;

@@ -1,7 +1,10 @@
 // AAzrBoom 實作。看板大小、近距離淡出、大小上限照 Effects.ts 的頂點著色器；先後照 fxOrder.ts（遠的一整層先畫，同層照種類，同種由遠到近）
 #include "AzrBoom.h"
+#include "AzrTone.h"
+#include "AzrWeatherDirector.h"
 
 #include "AzrFarBend.h"
+#include "AzrWeatherDirector.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -34,6 +37,9 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	if (bPrewarm) Sim.Emit(Smoke, {CamM.X + Rot.Vector().X * 40, CamM.Y + Rot.Vector().Y * 40, CamM.Z + Rot.Vector().Z * 40}, {}, .1, 1, 1, 1, 1, 1, .02);
 	Flash->SetVisibility(Sim.flashT < 1);
 	if (Sim.flashT < 1) { Flash->SetWorldLocation(AzrFarBend::VisualPos(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, CamM * 100)); Flash->SetIntensity(float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
+	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
+	if (Sim.flashT < 1)
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
 	if (!bHad && !Sim.Any()) return;
 
 	const FRotationMatrix Ax(Rot); const FVector F = Ax.GetScaledAxis(EAxis::X), Rt = Ax.GetScaledAxis(EAxis::Y), Up = Ax.GetScaledAxis(EAxis::Z);
@@ -77,5 +83,6 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	};
 	for (const Wave& W : Sim.waves) { const FVector To = Rel(W.p); double Rad, K, Dep; if ((To | F) > 1 && WaveOnScreen(W, To.Size(), Tan, Rad, K, Dep)) AddWave(To, Rad, K, Dep); }
 	if (bPrewarm) AddWave(F * 40, .05, 1e-4, 40);
+	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) AzrSetTone(Mat, AzrToneAt(Dir->SunElevationDeg()));
 	Put(1); WaveMat->SetScalarParameterValue(TEXT("Time"), FMath::Fmod(Time, 600.0));
 }

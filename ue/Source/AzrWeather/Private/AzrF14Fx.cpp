@@ -1,16 +1,22 @@
 // FAzrF14Fx 實作。看板的排法照網頁 Afterburner.ts 的頂點著色器、Effects.ts 的 Ribbon／ParticlePool；上色在 AzrAircraftFx.ush
 #include "AzrF14Fx.h"
+#include "AzrTone.h"
 
 #include "Core/AzrF14Emitters.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
 using namespace azrw::plane;
 
 static TAutoConsoleVariable<float> CVarF14Hum(TEXT("azr.F14Humidity"), .8f, TEXT("空氣濕度，越大水氣越明顯（網頁：晴 .8、陰 1、雨 1.25）"));
+static TAutoConsoleVariable<float> CVarF14Vapor(TEXT("azr.F14Vapor"), 0.f, TEXT("測試用：大於 0 時固定機翼凝結雲的強度（同網頁 VAPOR_CFG.force，不用拉高 G 就能跟網頁同角度比）"));
+static TAutoConsoleVariable<FString> CVarF14MistLog(TEXT("azr.F14MistLog"), TEXT(""), TEXT("測試用：把每一格每顆凝結雲相對飛機的位置（前、右、上，m）、半徑、濃度寫進這個檔，查有沒有跳"));
+static double VaporNow(const azrw::plane::PlaneState& S, double Hum) { const float F = CVarF14Vapor.GetValueOnAnyThread(); return F > 0 ? F : azrw::plane::WingVapor(S, Hum); }
 
 namespace
 {
@@ -26,7 +32,7 @@ bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 	if (!F || !M || !H) return false;
 	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); Mesh->SetCastShadow(false); Mesh->bUseAsyncCooking = false; Mesh->bAffectDistanceFieldLighting = false; Mesh->bVisibleInReflectionCaptures = false; Mesh->bVisibleInRealTimeSkyCaptures = false; Mesh->RegisterComponent();
-	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
+	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Flame->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
 	Mesh->ComponentTags.Add(TEXT("AzrF14Fx")); return true;
 }
 
@@ -55,7 +61,7 @@ void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double
 		if (Va > .62)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
 		{
 			Disc(N0 + Ax * (.3 * NozR * M), Cr * Hw, Cu * Hw, 1, 0, 0); Disc(N0 + Ax * (.02 * NozR * M), Rt * (NozR * M), Up * (NozR * M), 1, 1, .02 * NozR);
-			for (int32 K = 0; K < 5; K++) { const double Z = (K + .5) * A.diaSpace, R = NozR * 1.15 * (1 - .07 * K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
+			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace, R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
 		}
 		if (A.halo > .002) Disc(N0 + Fc * FMath::Min(3 * M, Dc * .5), Cr * (A.haloR * M), Cu * (A.haloR * M), 2, 0, 0);      // 2 機尾光暈
 	}
@@ -101,15 +107,21 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		}
 	};
 	const auto Jit = [](uint32 Id, double T0, FVector& P) { const uint32 Q = static_cast<uint32>(FMath::RoundToInt64(T0 * 1000)); P.X += (Rand(Id, Q, 11) * 2 - 1) * 25; P.Y += (Rand(Id, Q, 12) * 2 - 1) * 25; };
-	if (FMath::Max3(WingVapor(S, Hum), WingVapor(Path.At(T - .18), Hum), WingVapor(Path.At(T - .36), Hum)) > .05)
+	if (FMath::Max3(VaporNow(S, Hum), VaporNow(Path.At(T - .18), Hum), VaporNow(Path.At(T - .36), Hum)) > .05)
 	{
-		const auto Wing = [&](const PlaneState& E, double On, double& Sc) { const double W = WingVapor(E, Hum); Sc = .85 + .3 * FMath::Clamp(W, 0.0, 1.0); return W > On ? W : 0.0; };
+		const auto Wing = [&](const PlaneState& E, double On, double& Sc) { const double W = VaporNow(E, Hum); Sc = .85 + .3 * FMath::Clamp(W, 0.0, 1.0); return W > On ? W : 0.0; };
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Emitters); I++)
 		{
 			const Emitter& E = Emitters[I]; const auto Rate = [&E](double W) { return PuffAmount * LineK(W) * E.rate * (E.kind == 1 ? .35 + .65 * FMath::Min(1.0, W) : 1); };
 			Emit(I + 1, Rate(2), E.kind == 1 ? PuffTail : PuffWing, [&](double, const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, E.on, Sc); Now = Rate(W); if (W > 0) { P = PointAt(Q, E.node, FVector3f(E.x, E.y, E.z)); Jit(I + 1, P.X, P); } return W; });
 		}
 		for (int32 I = 0; I < Fins.Num(); I++) Emit(100 + I, 60 * PuffAmount, PuffFin, [&](double, const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, .05, Sc); Sc = 1; Now = 60 * PuffAmount * (.35 + .65 * FMath::Min(1.0, W)); if (W > 0) P = PointAt(Q, Fins[I], FVector3f(0, 0, 0)); return W; });
+	}
+	if (const FString Log = CVarF14MistLog.GetValueOnGameThread(); !Log.IsEmpty())
+	{
+		const FVector O = Vec(S.pos) * 100, F = Vec(S.fwd), U = Vec(S.up), R = Vec(Cross(S.up, S.fwd)); FString L = FString::Printf(TEXT("T %.4f %.3f\n"), T, VaporNow(S, Hum));
+		for (const FPuff& P : Ps) { const FVector D = (P.C - O) / 100; L += FString::Printf(TEXT("%.2f %.2f %.2f %.2f %.3f\n"), D | F, D | R, D | U, P.R / 100, P.A); }
+		FFileHelper::SaveStringToFile(L, *Log, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 	}
 	if (SonicVapor(S, Hum) > .02) Emit(200, 600 * PuffAmount, PuffSonic, [&](double, const PlaneState& Q, FVector& P, double&, double& Now)
 	{
@@ -186,6 +198,8 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	}
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
+
+void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 
 void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)
 {

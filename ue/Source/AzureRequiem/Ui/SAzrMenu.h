@@ -1,0 +1,92 @@
+// 選單：標題、暫停、設定（六個分類）、手把測試、版權。版面、字、顏色、操作全部照網頁版 src/ui/Screens.ts 與 src/styles.css
+//   座標是網頁在 1920 × 1080 時每個元素實際的位置（像素），照視窗高度縮放；和網頁版有哪些不同見 ue/docs/menu.md
+//   一個元件自己畫、自己管游標：Layout() 每格把這一頁排一次，畫圖時拿去畫、操作時拿它的項目清單，兩邊不會對不上
+//   手把：方向鍵或左搖桿移動（找那個方向最近的一個），左右改值，× 確定，○ 返回。鍵盤方向鍵、Enter、Esc 一樣；滑鼠直接點
+#pragma once
+#include "CoreMinimal.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Input/AzrInputCore.h"
+#include "Input/AzrSticks.h"
+#include "Ui/AzrMenuSettings.h"
+#include "Widgets/SLeafWidget.h"
+
+enum class EAzrPage : uint8 { None, Title, Pause, Settings, PadTest, Credits };
+
+/** 選單要遊戲做的事 */
+struct FAzrMenuHost
+{
+	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, StickWizard, Shot, TestRumble, TestTriggers;
+	TFunction<void()> Changed;      // 設定改了：套用並存檔
+	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
+};
+/** 畫面上要顯示的現況，遊戲每格填 */
+struct FAzrMenuInfo
+{
+	double Seconds = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0, Loading = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false; FString Gpu, Version, PadProblem;
+	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
+};
+/** 這一格鍵盤按了什麼；上下左右是按住 */
+struct FAzrMenuKeys { bool bUp = false, bDown = false, bLeft = false, bRight = false, bOk = false, bBack = false, bAny = false; };
+
+class SAzrMenu : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SAzrMenu) {}
+	SLATE_END_ARGS()
+	void Construct(const FArguments&, azrui::FSettings* InSettings, FAzrMenuHost InHost);
+
+	void Show(EAzrPage P);
+	EAzrPage Page() const { return Now; }
+	/** 每格叫一次：手把、鍵盤 */
+	void Input(double Dt, const FAzrMenuKeys& K);
+	/** 正在等鍵盤按一個鍵（改按鍵）；按了就交給 KeyCaptured */
+	bool WantsKey() const { return KeyCapture >= 0; }
+	void KeyCaptured(const FString& Code);
+	/** 標題畫面停在選單那一步，不從 Press Any Key 開始 */
+	bool bTitleMenu = false;
+	FAzrMenuInfo Info;
+
+	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override;
+	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(1920, 1080); }
+	virtual FReply OnMouseMove(const FGeometry& G, const FPointerEvent& E) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E) override;
+	virtual FReply OnMouseWheel(const FGeometry& G, const FPointerEvent& E) override;
+
+	/** 一個可以選的東西。座標是網頁像素，已經捲動過 */
+	struct FItem { FString Id; FBox2f R; TFunction<void()> Act; TFunction<void(int32)> Side; TFunction<void(float)> Drag; bool bPrimary = false, bBody = false, bValue = false; };      // bValue：左右改值，按確定沒有作用
+	enum class ETab : uint8 { Gfx, Audio, Ctl, Keys, Game, Data };
+	ETab Tab = ETab::Gfx; bool bKeyboardTable = false, bAtmosphere = false; float Scroll = 0; FString Focus;      // Focus 空＝還沒用手把或鍵盤選過
+
+private:
+	struct FPainter; struct FFace;
+	void Layout(FPainter& P, TArray<FItem>& Items) const;
+	void Title(FPainter& P, TArray<FItem>& Items) const;
+	void Pause(FPainter& P, TArray<FItem>& Items) const;
+	void Settings(FPainter& P, TArray<FItem>& Items) const;
+	void PadTest(FPainter& P, TArray<FItem>& Items) const;
+	void Credits(FPainter& P, TArray<FItem>& Items) const;
+	/** 按鈕、開關、滑桿……：畫出來並登記成可以選的項目 */
+	void Button(FPainter& P, TArray<FItem>& Items, const FString& Id, float X, float Y, float W, float H, const FString& Text, float Px, int32 Look, TFunction<void()> Act, bool bPrimary = false) const;
+	void Ring(FPainter& P, const FBox2f& R, const FString& Id) const;
+
+	TArray<FItem> Current() const;
+	void Move(const TCHAR* Dir);
+	void Confirm(); void Back(); void Press(const FItem& I);
+	void Reveal(); void ToBody(const FItem& I);
+	void Say(const FString& S, bool bErr = false) const { Status = S; bStatusErr = bErr; }
+	const TCHAR* PadDir(double Dt); bool PadButton(int32 B) const; bool PadAny();
+	void CapturePad(double Dt);
+	FVector2f Local(const FGeometry& G, const FPointerEvent& E) const;
+	float ViewW() const { return Wide; }
+
+	azrui::FSettings* Opt = nullptr; FAzrMenuHost Host; TSharedPtr<FFace> Face;
+	EAzrPage Now = EAzrPage::None, SettingsBack = EAzrPage::Title, CreditsBack = EAzrPage::Title;
+	int32 TitleSel = 0; float TitleRow = 0; double Opened = 0, Revealed = -1, Armed = -1, Hold = 0; mutable float Wide = 1920, BodyH = 0;
+	FString Held; bool bOkWas = true, bBackWas = true, bAnyWas = true; double LastOk = -9, LastBack = -9;
+	struct FArm { bool bOk = false; double T = 0; }; TMap<FString, FArm> Arms;
+	int32 PadCapture = -1, KeyCapture = -1; double CaptureT = 0; bool bBase = false; azr::StickState Base; FString BaseId;
+	mutable FString Status; mutable bool bStatusErr = false;
+	FString Dragging; FVector2f Mouse = FVector2f(-1, -1);
+	mutable double AtHour = 12, AtSpeed = 450; mutable int32 AtWeather = 0; mutable bool bAtAuto = true, bAtRandom = false; double TrackT = 0;
+};

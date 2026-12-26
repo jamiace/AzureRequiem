@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 
 class UTexture;
+class UTextureRenderTarget2D;
 
 struct FAzrCloudPassInput
 {
@@ -14,19 +15,35 @@ struct FAzrCloudPassInput
 	UTexture* VolG1 = nullptr;
 	UTexture* Shape = nullptr;
 	UTexture* VolHi = nullptr;
+	UTexture* VolHi2 = nullptr;      // 中層雲的另外兩種分布；沒有就只能用原本那種
 	UTexture* VolSun = nullptr;      // 散射兩次以上的陽光；可以沒有
 	FVector4f SunVol = FVector4f(0, 0, 0, 1);      // 讀第幾份、混多少、幾成（0＝不用）、引擎雲光倍率，同 MPC_AzrTrueSun
 	FVector2D WindM = FVector2D::ZeroVector;      // X＝北、Y＝東（m），同 MPC 的 CloudWindOffsetXM、YM
 	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
-	bool bHigh = true;      // 有沒有上層雲
+	float High = 1.f;      // 上層雲：0＝沒有、1～3＝中層雲哪一種分布
 	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
 	FVector4f Band[9];      // 天空切成高、中、低（AzrVolSun_Band）；第一個的 W＝換過去幾成
+	FVector4f Lid[6];      // 只給低雲：頭上那幾層雲灑下來的光，順序同 Sky；[1]＝島上比海上多反射上來的
+	FVector4f Isle = FVector4f(0, 0, 0, 0);      // 島的位置（東、北，m，沒扣風）、半徑（m）；0＝沒有島
 	FVector4f AwayA = FVector4f(0, 0, 0, 0);
 	FVector4f AwayB = FVector4f(0, 0, 0, 0);
 	FVector4f PlanePos = FVector4f(0, 0, 0, 0);      // 飛機（東、北、高，m，沒扣風；w＝0 沒有飛機）、機鼻、機背，同 MPC_AzrTrueSun
 	FVector4f PlaneFwd = FVector4f(0, 0, 0, 0);
 	FVector4f PlaneUp = FVector4f(0, 0, 0, 0);
+	bool bDisturb = false;      // 現在有沒有核彈推開雲（或火光）；下面六個數的意思在 ue/Shaders/AzrCloudDisturb.ush
+	bool bDisturbFast = false;      // 洞還在擴大：少沿用上一格
+	FVector4f DisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	FVector3f DisFireAt = FVector3f(0, 0, 0);
+	FVector3f DisFire = FVector3f(0, 0, 0);
+	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器
+	bool bFlowJump = false;      // 時間突然跳了：整份重算
+	int32 LampN = 0;      // 照亮附近雲的爆炸、尾焰（最多 4 盞）：位置（東、北、高，m；已扣掉風）＋照到多遠；顏色 × 強度
+	FVector4f LampAt[4] = {FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1)};
+	FVector4f Lamp[4] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
+	UTextureRenderTarget2D* FxCover = nullptr;      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺。沒有就不抄
+	UTextureRenderTarget2D* FxDist = nullptr;
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
 	float StopT = .005f;
