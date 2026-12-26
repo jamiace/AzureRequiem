@@ -10,6 +10,7 @@
 #include "AzrF14.h"
 #include "Flight/AzrCameraCore.h"
 #include "Hud/AzrHudCore.h"
+#include "Game/AzrFlightAudioCore.h"
 #include "Input/AzrInputCore.h"
 #include "Input/AzrStickDevices.h"
 #include "AzrJetPawn.generated.h"
@@ -32,6 +33,12 @@ private:
 	void ReadSticks(float Dt, bool bActive);
 	/** 震動和扳機阻力，數值同網頁版 */
 	void Rumble(bool bFlying);
+	/** 突破音速：同一刻做聲音、手把、鏡頭（網頁版 src/main.ts:1959） */
+	void SonicBoom(double Dt);
+	/** 準備畫面時全黑，好了以後畫面 2.2 秒漸亮、聲音 3 秒漸大（網頁版 src/main.ts:2144～2152）；自動測試不淡入 */
+	void FadeIn(double Real);
+	/** 超過 50 毫秒的一格寫進紀錄檔，每分鐘寫一次間隔分布，查卡頓用（網頁版 src/core/StallWatch.ts） */
+	void WatchFrames(double Real);
 	void SetPaused(bool b);
 	/** 暫停時的設定：上下選、左右調，存起來下次還在。項目、範圍、預設值同網頁版設定頁 */
 	void PauseMenu(int32 Up, int32 Side);
@@ -49,6 +56,8 @@ private:
 	bool HitGround(double Dt);
 
 	UPROPERTY() TObjectPtr<AAzrF14> Jet;
+	UPROPERTY() TObjectPtr<class AAzrBoom> Boom;      // 撞地、墜毀的爆炸、受損冒煙、震波
+	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
 	TSharedPtr<class SAzrJetOverlay> Overlay;      // 速度線、大過載時四周變暗
 	azr::AircraftState Air;
@@ -63,10 +72,13 @@ private:
 	azr::StickMapper Mapper;
 	azr::StickWizard Wizard;
 	azr::RumbleMix Shake;
+	azrsnd::BoomWatch MachWatch;
+	double Intro = -1;      // 淡入走了幾秒，−1＝還沒開始
+	TArray<float> FrameMs;
 	azr::StickOut Was;
 	TArray<FString> BaseHelp; bool bHelpPinned = false; double HelpUntil = 0; int32 StickCount = 0;
 	azrjet::AutoStick Auto;      // -AzrAutoStick
-	double PadLost = 0, ViewAt = 0, KeyLookX = 0, KeyLookY = 0, LastMach = 0, BoomAt = -99, TestAt = -1;
+	double PadLost = 0, ViewAt = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(-4064.0, 5298.0, 1500.0, 90.0);      // 北、東、高（m）、方位【提案】

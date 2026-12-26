@@ -33,6 +33,18 @@ float3 AzrAir_Skin(float3 Base, float Metal, float Rough, float Coat, float Coat
 	float3 o = Base * (1.0 - Metal) * AzrAir_Irr(Env, Smp, N) * AO + AzrAir_EnvBRDF(F0, Rough, NoV) * AzrAir_Env(Env, Smp, R, AzrAir_Lod(Rough)) * AzrAir_SpecAO(NoV, AO, Rough);
 	float k = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0)); return o * (1.0 - k) + k * AzrAir_Env(Env, Smp, R, AzrAir_Lod(CoatRough)) * AzrAir_SpecAO(NoV, AO, CoatRough);
 }
+// 夜裡只照飛機的月光（網頁 GltfModels.ts AC_NIGHT_GLSL：three.js 的 RE_Direct，漫射＋高光＋亮漆）。Dir 朝月亮，Col 是網頁單位；白天 Col＝0
+float AzrAir_GGX(float A, float NoH) { float a2 = A * A, d = (NoH * a2 - NoH) * NoH + 1.0; return a2 / (3.14159265 * d * d); }
+float AzrAir_Vis(float A, float NoL, float NoV) { float a2 = A * A; return 0.5 / max(NoL * sqrt(a2 + (1.0 - a2) * NoV * NoV) + NoV * sqrt(a2 + (1.0 - a2) * NoL * NoL), 1e-6); }
+float3 AzrAir_Moon(float3 Base, float Metal, float Rough, float Coat, float CoatRough, float3 N, float3 V, float3 Dir, float3 Col, float White)
+{
+	if (Col.x + Col.y + Col.z <= 0.0) return 0.0;
+	const float3 L = normalize(Dir), H = normalize(L + V); const float NoL = saturate(dot(N, L)), NoV = saturate(abs(dot(N, V)) + 1e-4), NoH = saturate(dot(N, H)), F = pow(1.0 - saturate(dot(V, H)), 5.0), a = max(Rough * Rough, 0.003), ac = max(CoatRough * CoatRough, 0.003);
+	const float3 F0 = lerp(0.04, Base, Metal), s = (F0 + (1.0 - F0) * F) * (AzrAir_GGX(a, NoH) * AzrAir_Vis(a, NoL, NoV)) + Base * (1.0 - Metal) / 3.14159265; const float Fc = Coat * (0.04 + 0.96 * F), Fv = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0));
+	return Col * NoL * (s * (1.0 - Fv) + Fc * AzrAir_GGX(ac, NoH) * AzrAir_Vis(ac, NoL, NoV)) * max(White, 1e-3);
+}
+// 夜裡的機身補光（網頁 GltfModels.ts uSkinFill）：朝鏡頭的面多一點，只有漫射。Fill 白天是 0
+float3 AzrAir_Fill(float3 Base, float Metal, float3 N, float3 V, float3 Fill, float White) { return Fill * Base * (1.0 - Metal) / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
 // 座艙玻璃，照網頁 GltfModels.ts prepare：金屬 .85、粗糙 .08、四周反光 × 1.6，整片再乘模型自己的不透明度（一般的半透明混合）
 float3 AzrAir_Glass(float3 Base, float Alpha, float3 N, float3 V, TextureCube Env, SamplerState Smp)
 {

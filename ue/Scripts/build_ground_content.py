@@ -192,6 +192,13 @@ class Graph(object):
         self.params[key] = e
         return e
 
+    def texparam(self, tex, name):
+        """遊戲裡可以換成別張的貼圖（起飛時選的天空），和雲的材質用同一個做法"""
+        import os, sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import build_weather_content as bw
+        return bw.Graph.texparam(self, tex, name)
+
     def const(self, v):
         e = self.node(unreal.MaterialExpressionConstant, -1600)
         e.set_editor_property("r", float(v))
@@ -561,7 +568,7 @@ def shadow_inputs(g, name, use_map=True):
         setp(e, "parameter_name", pname)
         setp(e, "default_value", 0.0)
         out.append((inp, e))
-    out += [(n, g.texobj(t)) for n, t in zip(("VolS", "VolV", "AzrShape", "VolHi", "VolHi2"), vols)]
+    out += [(n, g.texobj(t) if n == "AzrShape" else g.texparam(t, "Azr" + n)) for n, t in zip(("VolS", "VolV", "AzrShape", "VolHi", "VolHi2"), vols)]      # 參數名稱同 AzrWeatherDirector.cpp 的 BindSky
     if not use_map:
         return out
     # 雲影圖（AzrCloudShadowMap.cpp 畫好後換上）：還沒畫好時 AzrShW 是 0，照舊逐步走
