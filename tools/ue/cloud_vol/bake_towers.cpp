@@ -63,7 +63,7 @@ static void shred(Rng g, float x, float y, float zb, float r)
 }
 // 雲海：少數連成山脊的大雲堆，加上一群一群長在底層上的小雲頂。群和群之間留平
 // 雲海的雲頂高度圖：底層的大起伏＋成片成條的雲群＋長條大雲堆，全部連成同一片（不是一顆顆球疊起來）。Top＝雲頂高度，Hp＝比底層高出多少
-static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 1, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64; static std::vector<float> Top, Hp, Tf, Wl; 
+static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 0, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64, TIPV = 4; static std::vector<float> Top, Hp, Tf, Wl; 
 // 一格一朵圓頂，大小和高矮差很多，鄰居互相接起來
 static float dome(float2 uv, int f, int seed)
 {
@@ -193,7 +193,7 @@ static void clouds(const std::vector<uint8_t> &S, const std::string &out)
 int main(int c, char **v)
 {
 	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"bulge", &BULGE}, {"open", &OPEN}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"bulge", &BULGE}, {"open", &OPEN}, {"tipv", &TIPV}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -275,19 +275,21 @@ int main(int c, char **v)
 		for (int ax = 0; ax < 3; ax++) { int W = ax == 2 ? WZ : WX; float h = ax == 2 ? DZ : DX; par(NZ, [&](int z) { std::vector<float> r(NX), t(NX + 2 * W); for (int y = 0; y < NX; y++) { size_t o = id(0, y, z); std::fill(r.begin(), r.end(), 1e12f); if (!ax) for (int x = 0; x < NX + 2 * W; x++) t[x] = E[o + ((x - W) & (NX - 1))]; for (int k = -W; k <= W; k++) { float a = k * h * k * h; if (ax == 2 && (z + k < 0 || z + k >= NZ)) continue; const float *e = ax == 2 ? &E[id(0, y, z + k)] : ax == 1 ? &E[id(0, y + k, z)] : &t[W + k]; float *R = r.data(); for (int x = 0; x < NX; x++) R[x] = R[x] < e[x] + a ? R[x] : e[x] + a; } std::copy(r.begin(), r.end(), &T[o]); } }); E.swap(T); }
 		par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float d = min(sqrtf(E[o + x]), FAR); if (G[o + x] < 1e8f) d = G[o + x]; D[o + x] = S[o + x] > 0 ? d : -d; } });
 	};
-	// 雲頂的針刺、浮在空中的碎屑拿掉。先往內縮 OPEN、再往外長回來，長不回來的是細的部分；其中只剪兩種：
-	//   一、底下 290 m 內就是雲身、上面沒有雲的＝雲頂冒出來的尖；二、整塊都細、不靠著任何雲身而且很小的＝碎屑。
-	//   雲和雲之間的細橋、垂下的裙邊、淡的薄雲都留著：全部剪掉的話，每朵小雲會變成一顆顆分開的圓棉球（試過）
+	// 雲頂的針刺、浮在空中的碎屑拿掉，別的起伏一格都不動【提案】
+	//   針刺：這一層水平切開，四個方向量都不到 TIPV 格寬（一格 42 m）、往上只會更細的那一段。橫著伸出去一長條的是雲塔的肩膀，不剪（導演 12-27 01:28 說形狀好的那一格就有）
+	//   碎屑：整塊都細（寬度不到 2×OPEN 公尺）、不靠著雲身、又很小的。雲和雲之間的細橋、垂下的裙邊、淡的薄雲都留著：全剪的話小雲會變成一顆顆圓棉球（試過）
 	if (OPEN > 0)
 	{
-		redist(); par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) Q[o + x] = S[o + x], S[o + x] = D[o + x] - OPEN; }); redist(); size_t tip = 0, bit = 0, all = 0;
-		auto thin = [&](size_t i) { return S[i] > -12 && D[i] + OPEN <= 0; }; auto body = [&](size_t i) { return D[i] + OPEN > 0; };
-		for (int z = 0; z < NZ; z++) for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++)
+		size_t tip = 0, bit = 0, all = 0; const int R = (int)TIPV; std::vector<uint8_t> pole((size_t)NX * NX), above((size_t)NX * NX, 1);
+		// 由上往下一層一層看：上面沒有雲（或上面那段也是針）、這一層又細，就是針
+		for (int z = NZ - 2; z >= 0; z--)
 		{
-			size_t i = id(x, y, z); float q = Q[i], o = D[i] + OPEN; all += q > 0; S[i] = q; if (q < o + 6 || body(i)) continue; bool dn = false, up = false; for (int k = 1; k <= 4; k++) { dn |= z >= k && body(id(x, y, z - k)); up |= z + k < NZ && body(id(x, y, z + k)); }
-			if (dn && !up) { S[i] = lerp(q, max(o + 6, -FAR), smoothstep(20, 50, q - o)); tip += q > 0 && S[i] <= 0; }
+			par(NX, [&](int y) { for (int x = 0; x < NX; x++) { size_t p = (size_t)y * NX + x; pole[p] = 0; if (S[id(x, y, z)] <= 0 || !above[p]) continue; int m = 0; const int dx[4] = {1, 0, 1, 1}, dy[4] = {0, 1, 1, -1}; for (int k = 0; k < 4 && m <= R; k++) { int n = 1; for (int d = 1; d <= R && S[id(x + d * dx[k], y + d * dy[k], z)] > 0; d++) n++; for (int d = 1; d <= R && S[id(x - d * dx[k], y - d * dy[k], z)] > 0; d++) n++; m = std::max(m, k < 2 ? n : (int)(n * 1.42f)); } pole[p] = m <= R; } });
+			for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++) { size_t p = (size_t)y * NX + x, i = id(x, y, z); if (S[i] > 0) { all++; if (!pole[p]) above[p] = 0; else tip++; } }
+			for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++) if (pole[(size_t)y * NX + x]) for (int b = -1; b <= 1; b++) for (int d = -1; d <= 1; d++) { float &q = S[id(x + d, y + b, z)]; if (!(b | d) || q <= 0) q = min(q, -40.f); }
 		}
-		std::vector<uint8_t> seen(S.size(), 0); std::vector<size_t> c;
+		Q = S; redist(); par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) S[o + x] = D[o + x] - OPEN; }); redist(); S = Q;
+		auto body = [&](size_t i) { return D[i] + OPEN > 0; }; auto thin = [&](size_t i) { return S[i] > -12 && !body(i); }; std::vector<uint8_t> seen(S.size(), 0); std::vector<size_t> c;
 		for (size_t i0 = 0; i0 < S.size(); i0++) if (!seen[i0] && thin(i0))
 		{
 			bool touch = false; c.assign(1, i0); seen[i0] = 1; for (size_t a = 0; a < c.size(); a++) { int x = (int)(c[a] % NX), y = (int)(c[a] / NX % NX), z = (int)(c[a] / N); for (int k = 0; k < 6; k++) { int zz = z + (k == 4) - (k == 5); if (zz < 0 || zz >= NZ) continue; size_t j = id(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3), zz); if (body(j)) touch = true; else if (!seen[j] && thin(j)) { seen[j] = 1; c.push_back(j); } } }
