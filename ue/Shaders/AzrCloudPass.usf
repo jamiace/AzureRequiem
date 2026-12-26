@@ -156,9 +156,9 @@ void AuxCS(uint3 Id : SV_DispatchThreadID)
 	ResolvedView = ResolveView(); uint3 c = uint3(Id.xy, Id.z + AuxZ);
 #if AZRP_THROUGH
 	// AuxDim＝(格數, 這次畫到第幾排, 4 層)、AuxZ＝從第幾排開始
-	const uint2 g = uint2(Id.x, Id.y + AuxZ); if (g.y >= AuxDim.y || g.x >= AuxDim.x || Id.z >= AuxDim.z) return;
-	float2 p = (float2(g) + 0.5) / float(AuxDim.x); p += round(CamM.xy / AZRP_THRM - p);
-	const float z = AZRP_THR0 + float(Id.z) * AZRP_THRH; OutAux[uint3(g, Id.z)] = AzrHi_Through(float3(p * AZRP_THRM - SunDir.xy * ((AZRP_THRZ - z) / max(SunDir.z, 0.06)), z), SunDir, P_HI); return;
+	const uint2 at = uint2(Id.x, Id.y + AuxZ); if (at.y >= AuxDim.y || at.x >= AuxDim.x || Id.z >= AuxDim.z) return;
+	float2 p = (float2(at) + 0.5) / float(AuxDim.x); p += round(CamM.xy / AZRP_THRM - p);
+	const float z = AZRP_THR0 + float(Id.z) * AZRP_THRH; OutAux[uint3(at, Id.z)] = AzrHi_Through(float3(p * AZRP_THRM - SunDir.xy * ((AZRP_THRZ - z) / max(SunDir.z, 0.06)), z), SunDir, P_HI); return;
 #endif
 	if (any(c >= AuxDim)) return;
 	float3 u = (float3(c) + 0.5) / float3(AuxDim), m = float3(AzrP_FromUv(u.xy - float2(0.5, 0.8)), AZRV_Z0 + u.z * AZRV_H); float pix = 2.0 * AZRV_VOX * 1024.0 / float(AuxDim.x);
