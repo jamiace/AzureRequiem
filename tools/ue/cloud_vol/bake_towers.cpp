@@ -30,12 +30,14 @@ static float pn(float2 uv, int fx, int fy, int seed)
 }
 static float field(float2 uv) { uv += F2(pn(uv, 11, 11, 90) - .5f, pn(uv, 11, 11, 91) - .5f) * .05f; return .20f * pn(uv, 5, 8, 1) + .36f * pn(uv, 11, 19, 2) + .28f * pn(uv, 24, 41, 3) + .16f * pn(uv, 55, 85, 4); }
 // 雲底：不是同一個面。十幾公里、三公里、一公里三種起伏，一群和一群的底看得出高低（以前 90% 的雲底擠在 ±90 m 裡，遠看就是一條平線）
-static float baseZ(float2 uv) { return 1130 + lerp(170, 330, BASE) * (pn(uv, 6, 6, 20) - .5f) + lerp(90, 330, BASE) * (pn(uv, 31, 31, 21) - .5f) + lerp(60, 150, BASE) * (pn(uv, 90, 90, 22) - .5f); }
+static std::vector<float> *ZBASE = nullptr;      // 疏雲自己的雲底高度圖
+static float baseZ(float2 uv) { if (ZBASE) return (*ZBASE)[(size_t)((int)floorf(uv.y * NX) & (NX - 1)) * NX + ((int)floorf(uv.x * NX) & (NX - 1))]; return 1130 + lerp(170, 330, BASE) * (pn(uv, 6, 6, 20) - .5f) + lerp(90, 330, BASE) * (pn(uv, 31, 31, 21) - .5f) + lerp(60, 150, BASE) * (pn(uv, 90, 90, 22) - .5f); }
 // 雲海區（1）和散開的積雲區（0）。沿 v 一條寬約 50 km 的帶，邊緣彎曲，中間約 8 km 慢慢過渡；島、日落、金光都在積雲區
 static float seaM(float2 uv) { if (SEA <= 0) return 0; float d = uv.y - 1.02f; d = fabsf(d - roundf(d)) + .07f * (pn(uv, 5, 5, 70) - .5f) + .05f * (pn(uv, 17, 17, 71) - .5f); return 1 - smoothstep(.31f, .40f, d); }
 // 雲海底層的頂面高度（不含小鼓包）
 static float seaTop(float2 uv) { return 1330 + 160 * (pn(uv, 9, 9, 72) - .5f) + 90 * (pn(uv, 26, 26, 73) - .5f); }
 
+static const float FAR_S = 384;
 static float SLIM = 2.1f;      // 高度超過半徑幾倍就補肩膀，0＝關
 struct Ball { float x, y, z, r, d; };
 static std::vector<Ball> B; static bool Skip = false;
@@ -87,6 +89,7 @@ static void seaTops()
 		float tf = TUFT * smoothstep(.45f, .53f, .6f * pn(w, 24, 40, 88) + .4f * pn(w, 60, 96, 89)) * smoothstep(.15f, .7f, A) * (1 - smoothstep(150, 700, wall)), cl = heap * (.62f * r1 * r1 + (.16f + .62f * pn(w, 19, 19, 87) * r1) * r2 + BITS * (.36f * h1 + .26f * r3 + .13f * r4)) + tf * (60 + 380 * h1 * lerp(.4f, 1.f, r2) + 260 * r3 * lerp(.4f, 1.f, h1) + 130 * r4) + wall * (.22f + .58f * r1 + .36f * r2 + BITS * (.08f * r3 + .03f * r4));
 		size_t i = (size_t)y * NX + x; Hp[i] = cl; Tf[i] = tf; Top[i] = min(base + cl + 18 * (pn(w, 150, 150, 80) - .5f) * (1 - A), 4850.f); } });
 }
+#include "scatter.h"
 static void seaPlace()
 {
 	Rng g{(uint32_t)SEED * 104729u + 5}; std::vector<float3> P; const float dir = .55f;      // 山脊、雲帶大致同一個走向
@@ -181,8 +184,8 @@ static void clouds(const std::vector<uint8_t> &S, const std::string &out)
 int main(int c, char **v)
 {
 	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
-	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"scat", &SCAT}, {"scov", &SCOV}, {"sthk", &STHK}, {"sbase", &SBASE}, {"sheap", &SHEAP}, {"smany", &SMANY}, {"swarp", &SWARP}, {"swarp2", &SWARP2}, {"skeep", &SKEEP}, {"scrumb", &SCRUMB}, {"slone", &SLONE}, {"sgap", &SGAP}, {"scut", &SCUT}, {"srough", &SROUGH}, {"sb1", &SB1}, {"sb2", &SB2}, {"sb3", &SB3}, {"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); if (SCAT > 0) SEA = 0, SHEET = 0, WARP *= SWARP, NUB *= 1.2f, BLEND = 40, FILL = .6f, scatterPlan(in); else place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
 	// 蓋泡泡：依 y 分帶，每條帶一個執行緒，順序固定
@@ -210,6 +213,7 @@ int main(int c, char **v)
 		{
 			float h = Z0 + (z + .5f) * DZ; float3 q = F3(uv.x * L, uv.y * L, h); float s, crisp = 1, fm = 1; const int P1 = 34, P2 = 104, P3 = 236;
 			float4 a = Sh.at(F3(uv.x * P1, uv.y * P1, h * P1 / L)); float3 w = (F3(a.y, a.z, a.w) - .52f) * (WARP * 230.f);
+			if (SCAT > 0) { float4 b = Sh.at(F3((uv.x * 97 + uv.y * 41), (uv.y * 97 - uv.x * 41), h * 105 / L)); w += (F3(b.y, b.z, b.w) - .52f) * SWARP2; }      // 疏雲：兩三百公尺大的扭動，把一顆顆泡的圓輪廓打散
 			{ float X = (q.x + w.x) / DX - .5f, Y = (q.y + w.y) / DX - .5f, Z = clamp((h + w.z * .6f - Z0) / DZ - .5f, 0, NZ - 1.001f); int xi = (int)floorf(X), yi = (int)floorf(Y), zi = (int)Z; float u = X - xi, vv = Y - yi, t = Z - zi; auto pl = [&](int k) { return lerp(lerp(S[id(xi, yi, k)], S[id(xi + 1, yi, k)], u), lerp(S[id(xi, yi + 1, k)], S[id(xi + 1, yi + 1, k)], u), vv); }; s = lerp(pl(zi), pl(std::min(zi + 1, NZ - 1)), t);
 				if (sm > .02f) { auto tp = [&](const std::vector<float> &T) { auto g = [&](int i, int j) { return T[(size_t)(j & (NX - 1)) * NX + (i & (NX - 1))]; }; return lerp(lerp(g(xi, yi), g(xi + 1, yi), u), lerp(g(xi, yi + 1), g(xi + 1, yi + 1), u), vv); };
 					float hp = tp(Hp) - 1400 * (1 - sm), tz = tp(Top); crisp = smoothstep(.48f, .84f, 1 - (tz - h) / max(hp + 60, 220) + .9f * (a.x - .5f)); fm = lerp(1.f, max(lerp(.05f, .7f, crisp * smoothstep(.54f, .64f, c2.y)), 1.5f * tp(Tf)), saturate(sm * 2)); crisp = max(crisp, saturate(1.5f * tp(Tf))); float p = min(tz - 1400 * (1 - sm) + w.z * .5f - h, h - sb) * .62f - 90 * (1 - smoothstep(30, 200, hp)); if (p > s) s = p;
@@ -233,7 +237,9 @@ int main(int c, char **v)
 			Q[id(x, y, z)] = clamp(s, -FAR, 256);
 		}
 	} });
+	if (SCAT > 0) scatter(Q, Dn);
 	// 起飛點左上方那座雲塔的側面有一塊凹角，濃、邊利，從旁邊的薄層後面露出來像貼上去的。只在這一小塊把形狀揉圓、濃度漸漸降到接得上薄層，別處一格都不動
+	if (SCAT <= 0)
 	{
 		const float cu = .5217f * NX, cv = .2500f * NX, cz = 1740; const int W = 18; std::vector<float> P((2 * W + 1) * (2 * W + 1) * NZ, 0.f);
 		auto wt = [&](int x, int y, int z) { float dx = (x + .5f - cu) * DX, dy = (y + .5f - cv) * DX, dz = (Z0 + (z + .5f) * DZ - cz) * 1.4f; float4 n = Sh.at(F3((x + .5f) / NX * 90, (y + .5f) / NX * 90, (z + .5f) * DZ * 90 / L));
