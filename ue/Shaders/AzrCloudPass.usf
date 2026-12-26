@@ -194,6 +194,7 @@ void LightCS(uint3 Id : SV_DispatchThreadID)
 
 // =====================================================================================================
 #if AZRP_CLOUD
+#define AZRP_RINGH 512.0      // 圈圖幾列；C++ 的 kRingH 要一起改
 Texture3D<float> Tau0;
 Texture3D<float> Tau1;
 SamplerState TauSmp;
@@ -235,6 +236,31 @@ float3 AzrP_CubeShade(float3 dir, float T, float tCloud, float3 Lum)
 	return (min(front * (1.0 - T), max(Lum, 0.0)) + (front + back) * T) * lerp(UnderK.y, UnderK.x, pow(saturate(dot(dir, UnderL)), 7.0));
 }
 float3 AzrP_CubeDir(uint f, float2 u) { return f == 0 ? float3(1.0, -u.y, -u.x) : f == 1 ? float3(-1.0, -u.y, u.x) : f == 2 ? float3(u.x, 1.0, u.y) : f == 3 ? float3(u.x, -1.0, -u.y) : f == 4 ? float3(u.x, -u.y, 1.0) : float3(-u.x, -u.y, -1.0); }
+#endif
+#if !AZRP_CUBE
+// 海平線那圈預先畫好的雲（azr.CloudRing，導演 12-27：「在海平線那邊畫一圈假的雲」）。地球是平的，遠處的雲不會沉下去，全部真的畫到底會擠成一條；所以交接距離以外改讀一圈圖，越遠越化進霧裡
+//   圖是同一個 CloudCS 畫的（AZRP_RING），雲形、陽光、顏色都一樣，每格只重畫一小條。存的是還沒加空氣的顏色，空氣在畫面這邊照當下算
+float4 RingM;           // x＝交接距離（m，0＝不用圈）、y＝圈從哪裡開始（m）、z＝圈畫到哪裡（m）、w＝一列幾弧度
+#endif
+#if AZRP_RING
+float RingTop;          // 最上面一列的仰角
+float3 RingCam;         // 圈的中心（引擎座標，加過 PreViewTranslation，cm）
+#elif !AZRP_CUBE
+Texture2D RingA;        // 上一份、這一份（兩份慢慢混過去）
+Texture2D RingB;
+Texture2D<float> RingAD;      // 每一格的雲離中心多遠（km）
+Texture2D<float> RingBD;
+SamplerState RingSmp;
+float4 RingAO;          // 鏡頭離那一份的中心多遠（東、北、高，m）、w＝那一份最上面一列的仰角
+float4 RingBO;
+float RingMix;
+float2 AzrP_RingUv(float3 v, float top) { return float2(atan2(v.x, v.y) / 6.2831853, (top - asin(clamp(v.z / length(v), -1.0, 1.0))) / (RingM.w * AZRP_RINGH)); }
+// 照鏡頭離中心多遠修正方向：先猜雲在多遠，讀那裡存的距離，再猜一次
+float4 AzrP_RingOne(Texture2D Tex, Texture2D<float> Dist, float4 o, float3 d, inout float t)
+{
+	float2 u = 0.0; UNROLL for (int i = 0; i < 3; i++) { u = AzrP_RingUv(o.xyz + d * t, o.w); t = max(Dist.SampleLevel(RingSmp, u, 0.0) * 1000.0, RingM.y); } u = AzrP_RingUv(o.xyz + d * t, o.w);
+	return u.y < 0.0 || u.y > 1.0 ? float4(0.0, 0.0, 0.0, 1.0) : Tex.SampleLevel(RingSmp, u, 0.0);
+}
 #endif
 uint Stride;            // 1＝每格每個像素都算；2＝每格算四分之一的像素，其餘由 ReconCS 照雲的移動沿用上一格
 uint2 Offset;
@@ -353,6 +379,12 @@ void AzrP_AddLit(inout AzrPAcc A, float tau, float ext, float alb, float3 sky, f
 	A.Lum += A.T * a * (J * alb + sky * AZR_SL_ALBEDO); A.T *= 1.0 - a;
 }
 
+#if AZRP_RING
+#define AZRP_RINGK (6.2831853 / 8192.0 / RingM.w)      // 一欄是一列的幾倍寬；欄數＝C++ 的 kRingW
+#define AZRP_T0 RingM.y
+#else
+#define AZRP_T0 0.0
+#endif
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
@@ -362,6 +394,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float2 sv = float2(px - CubeAt) - 0.5; float3 cam = CubeCam, dir = AzrP_CubeDir(CubeFace, sv / CubeSize * 2.0 - 1.0); float tMax = MaxKm * 1000.0;
 	AzrVolK = min(2.0 / CubeSize, CubePix) * clamp(1.0 / length(dir), 0.6, 1.0); dir = normalize(dir); float3 d = float3(dir.y, dir.x, dir.z); if (d.z <= 0.0) { OutCloud[px] = float4(0.0, 0.0, 0.0, 1.0); return; }
 	AzrVolPlane = 0.0; const float Plane = 0.0, xi = 0.5;
+#elif AZRP_RING
+	const float az = (float(px.x) + 0.5) * RingM.w * AZRP_RINGK, el = RingTop - (float(px.y) + 0.5) * RingM.w; float3 cam = RingCam, d = float3(sin(az) * cos(el), cos(az) * cos(el), sin(el)), dir = float3(d.y, d.x, d.z);
+	const float2 sv = float2(px) + 0.5; float tMax = RingM.z; AzrVolK = RingM.w * AZRP_RINGK; AzrVolPlane = 0.0; const float Plane = 0.0, xi = BlueNoiseScalar(px, 0);
 #else
 	float2 sv = float2(px) + 0.5 + float2(ViewMin);
 	float devz = max(SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r, 1e-12);
@@ -371,6 +406,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	AzrVolK = 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y) * clamp(dot(dir, ResolvedView.ViewForward), 0.6, 1.0);
 	AzrVolPlane = AwayB.w > 0.0 ? 1.0 : 0.0; const float Plane = AzrVolPlane;
 	float xi = BlueNoiseScalar(uint2(sv), ResolvedView.StateFrameIndex / (Stride * Stride));
+	// 交接距離以外讀圈。抬頭看、碰不到遠處低雲的視線照舊畫到底（那裡只有中層雲和卷雲）。每個像素停的地方錯開 ±4%，圈從 8% 以內就開始有雲，前後一定疊到，不會露縫
+	const float tSee = tMax; const bool bRing = RingM.x > 0.0 && d.z / max(length(d.xy), 1e-4) < max(AZRV_Z0 + AZRV_H + 300.0 - CamM.z, 0.0) / RingM.y + 0.002 && tMax > RingM.y;
+	if (bRing) tMax = min(tMax, RingM.x * (0.96 + 0.08 * xi));
 #endif
 
 	{ UNROLL for (int i = 0; i < 9; i++) AzrBand[i] = SkyBand[i].rgb; AzrBandK = SkyBand[0].w; }
@@ -387,7 +425,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	const float2 Edge[6] = { lowBot, lowTop, midBot, midTop, ciBot, ciTop };
 
 	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
-	float t = 0.0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
+	float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
 	// Core＞0：剩 Core 就停。朝太陽的方向留到四分之一以下才停，透亮的雲邊不會被當成不透明
 	//   視線經過火球、爆炸燈附近時漸漸退回半透明：火光比太陽亮很多，剩下的那 2% 也看得到
@@ -516,10 +554,20 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0;
 		}
 	}
+#if !AZRP_CUBE && !AZRP_RING
+	[branch] if (bRing && A.T >= Stop)
+	{
+		// 圈接在真雲後面。比那格的雲還近的島、海擋在前面，就不疊
+		float t0 = d.z > 1e-4 ? (1500.0 - CamM.z) / d.z : d.z < -1e-4 ? (1500.0 - CamM.z) / d.z : 0.0; t0 = t0 > RingM.x ? min(t0, RingM.z) : 1.2 * RingM.x;
+		float ta = t0, tb = t0; float4 r = AzrP_RingOne(RingB, RingBD, RingBO, d, tb); [branch] if (RingMix < 1.0) { r = lerp(AzrP_RingOne(RingA, RingAD, RingAO, d, ta), r, RingMix); tb = lerp(ta, tb, RingMix); }
+		if (tb < tSee) { const float w = A.T * (1.0 - r.a); A.Lum += A.T * r.rgb / AZRP_STORE; A.WT += w * tb; A.WSum += w; A.T *= r.a; }
+	}
+#endif
 	float T = A.T < Stop ? 0.0 : A.T, fill = Fast > 1.5 && A.T < Stop ? 1.0 / (1.0 - A.T) : 1.0;
 	// 核心：剩 Stop 的地方剛好變成完全不透明，外面照原來的半透明漸漸接過去，沒有交界線；少掉的那一點用雲自己的顏色補滿
 	[branch] if (Core > 0.0 && A.T < 1.0) { const float c = (1.0 - A.T) / (1.0 - Stop); T = max(A.T - Stop * c * c, 0.0); fill = (1.0 - T) / (1.0 - A.T); }
 	float tAP = A.WSum > 0.0 ? A.WT / A.WSum : tMax; float3 Lum = A.Lum * fill;
+#if !AZRP_RING      // 圈存沒加空氣的顏色
 	if (A.WSum > 0.0 && T < 1.0)
 	{
 		// 雲和鏡頭之間的空氣（同引擎：一條視線用雲的平均距離算一次）
@@ -534,6 +582,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 		Lum = ap.rgb * (1.0 - T) + ap.a * Lum;
 	}
+#endif
 #if AZRP_CUBE
 	[branch] if (UnderK.x > 0.0) Lum -= AzrP_CubeShade(dir, T, T > 0.99 ? 1.0e9 : tAP, Lum);      // 可以是負的：疊上去時從天空扣
 #endif
@@ -544,7 +593,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 	// 壞數值（算出無限大或不是數字）當成沒有雲，不然 TSR 會把一個壞點一格格擴成黑塊（網頁版踩過）
 	const float4 Res = float4(Lum, T); OutCloud[px] = any((asuint(Res) & 0x7f800000) == 0x7f800000) ? float4(0.0, 0.0, 0.0, 1.0) : Res;
-#if !AZRP_CUBE
+#if AZRP_RING
+	// 沒有雲的格子也要有距離（當作在低雲的高度），不然橫著飛時雲邊會冒亮點
+	{ const float h = abs(d.z) > 1e-4 ? (1500.0 - CamM.z) / d.z : 0.0; OutDist[px] = (T > 0.99 ? (h > RingM.x ? min(h, RingM.z) : 1.2 * RingM.x) : tAP) * 0.001; }
+#elif !AZRP_CUBE
 	OutDist[px] = T > 0.99 ? 1e9 : tAP;
 #endif
 }
