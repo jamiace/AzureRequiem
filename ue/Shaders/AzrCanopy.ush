@@ -12,6 +12,7 @@ static const float2 AZR_CAN_FAR = float2(7.0, 14.0);      // 一個像素大於�
 static const float AZR_CAN_SHADE = 0.20;      // 樹影裡剩幾成亮（只有天光）
 static const float AZR_CAN_SIDE = 0.9;      // 斜看時法線往鏡頭轉多少
 static const float AZR_CAN_LUMP = 0.55;      // 遠處林冠一叢叢的深淺，正負幾成
+static const float AZR_CAN_BUMP = 4.5, AZR_CAN_BUMP_M = 22.0;      // 遠處林冠的凹凸：受光、背光差多少；往太陽挪幾公尺
 static const float AZR_CAN_GAIN = 1.0;      // 樹冠底色的亮度
 
 // 樹的圖片（貼近低飛才有，說明在最下面）
@@ -94,7 +95,13 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	float px = min(length(Dx), length(Dy)), far = max(smoothstep(AZR_CAN_FAR.x, AZR_CAN_FAR.y, px), smoothstep(0.5, 0.8, graze) * smoothstep(AZR_CARD_DIST.x, AZR_CARD_DIST.y, length(Wcm - Cam) * 0.01));
 	float up = saturate(dot(nn, S) * 6.0) * smoothstep(-0.02, 0.05, S.z);      // 大地形本身就背著太陽、太陽下山：沒有樹影可言
 	float3 c = O.Base, N = O.N; float a = 0.0, sh = 0.0, op = 1.0, lump = 1.0, v = 0.6, t = 0.5; float3 tn = nn;
-	lump = lerp(1.0, lerp(1.0 - AZR_CAN_LUMP, 1.0 + AZR_CAN_LUMP, cv.z), max(far, smoothstep(1.5, 5.0, px)));
+	float lk = max(far, smoothstep(1.5, 5.0, px)); lump = lerp(1.0, lerp(1.0 - AZR_CAN_LUMP, 1.0 + AZR_CAN_LUMP, cv.z), lk);
+	if (lk > 0.0)
+	{
+		// 遠處的林冠也有凹凸：往太陽那邊挪一小段再讀一次，那邊比較高＝這裡在它的影子側
+		float z1 = Cov.SampleGrad(CS, cuv + S.xy / max(length(S.xy), 1e-3) * AZR_CAN_BUMP_M / (G.step * G.n), mx / (G.step * G.n), my / (G.step * G.n)).z;
+		lump *= 1.0 + lk * clamp((cv.z - z1) * AZR_CAN_BUMP * (1.0 - 0.6 * saturate(S.z)), -0.6, 0.6);
+	}
 	if (far < 1.0)
 	{
 		AzrCanopyHit C = AzrCanopy_At(Cells, TA, SA, TN, SN, TH, SH, G, m, mx * AzrCanopy_Soft(px), my * AzrCanopy_Soft(px), S);
