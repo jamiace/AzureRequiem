@@ -18,8 +18,8 @@ static const float AZRS_VOX = 170.1;      // 水平一格（m）
 static const float AZRS_RELIEF = 0.20;      // 小鼓包亮、凹處暗各幾成（陽光和天光一起）：遮蔽調淡後近雲會變平，凹凸改由雲形本身（pit）給，只在雲面【提案】
 
 #ifndef AZRS_DAY_SUN
-static const float AZRS_DAY_SUN = 0.80;
-static const float AZRS_DAY_SKY = 0.70;
+static const float AZRS_DAY_SUN = 0.68;
+static const float AZRS_DAY_SKY = 0.60;
 #endif
 
 struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝這一點收到的天空光（cd/m²），還沒乘消光
@@ -43,8 +43,9 @@ float AzrVolSun_Back(float down, float facing) { return (1.0 - 0.56 * down + 0.9
 AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 facing, float lz, AZRS_ARGS)
 {
 	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
-	const float r = AZRS_RELIEF * facing.y * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)), k = 1.0 + r * (0.25 + 1.1 * facing.x), ks = 1.0 + r * max(0.25 + 1.1 * facing.x, 0.8);      // 天光從四面八方來，背太陽的那面一樣是鼓的亮、凹的暗；原本跟著太陽方向減到四分之一，太陽下山後大雲就平成一片
-	const float day = smoothstep(0.14, 0.24, lz) * smoothstep(20.0, 200.0, Six.Up.y);      // 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .80、天光收 .70（光子追蹤裡天光占的比例本來就比我們少約三成），暗面才分得開。後一項：夜裡的光源是月亮，不收【提案】
+	const float day = smoothstep(0.14, 0.24, lz) * smoothstep(20.0, 200.0, Six.Up.y);
+	const float r = AZRS_RELIEF * (1.0 - 0.6 * day) * facing.y * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)), k = 1.0 + r * (0.25 + 1.1 * facing.x), ks = 1.0 + r * max(0.25 + 1.1 * facing.x, lerp(1.4, 0.8, smoothstep(-0.02, 0.08, lz)));      // 天光從四面八方來，背太陽的那面一樣是鼓的亮、凹的暗；原本跟著太陽方向減到四分之一，太陽下山後大雲就平成一片
+	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68、天光收 .60（光子追蹤裡天光占的比例本來就比我們少約三成），暗面才分得開。後一項：夜裡的光源是月亮，不收【提案】
 	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * day)); return o;
 }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
@@ -68,6 +69,7 @@ AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float cs, float lz, AzrSkySix Six)
 	if (h.Thin > 0.5) o.Alb *= lerp(0.8, 1.0, smoothstep(-0.02, 0.10, lz)) * lerp(1.0, 0.18, smoothstep(0.78, 0.985, cs)) * lerp(1.0, 0.55, smoothstep(0.985, 0.999, cs));
 	if (h.Thin > 0.5) o.Alb *= lerp(0.83, lerp(0.40, 0.46, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 上面兩條式子是照舊的兩階多重散射量的；改成一階、倍率也變了，這裡換算回同樣亮（薄雲，朝太陽看和側看各算一次）【提案，厚的中層雲沒重量】
 	else o.Alb *= lerp(0.92, lerp(0.80, 0.48, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 中層雲的倍率是照打光第二份之前量的，照薄雲那行前後兩版的比例換算【提案，沒重新對光子追蹤】
+	o.Alb *= lerp(0.73, 1.0, smoothstep(0.11, 0.24, lz));      // 低太陽時整組雲的倍率為了低雲加大（TrueSunCloudScale），上層雲除回來，亮度和以前一樣
 	float g = AzrSunLight_G(3.0 * h.Tot); float4 a; a.x = AzrSunLight_G(h.Up); a.y = AzrSunLight_G(max(h.Tot - h.Up, 0.0)); a.z = g; a.w = g; float2 b; b.x = g; b.y = g; o.Sky = AzrSunLight_SkyG(Six, a, b); return o;
 }
 #ifndef AZR_CPP
