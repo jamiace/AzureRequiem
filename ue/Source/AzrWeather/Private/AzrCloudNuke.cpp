@@ -54,7 +54,7 @@ void AAzrWeatherDirector::AddCloudNuke(const FVector& PosCm)
 	UE_LOG(LogAzrDisturb, Log, TEXT("核彈引爆：東 %.0f、北 %.0f、高 %.0f m"), PosCm.Y / 100.0, PosCm.X / 100.0, PosCm.Z / 100.0);
 }
 
-void AAzrWeatherDirector::ClearCloudNukes() { CloudNukes.Reset(); }
+void AAzrWeatherDirector::ClearCloudNukes() { if (CloudNukes.Num() > 0) Flash.CloudSerial++; CloudNukes.Reset(); }
 
 void AAzrWeatherDirector::AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM) { CloudLamps.Add({PosCm, Rgb, RangeM}); }
 

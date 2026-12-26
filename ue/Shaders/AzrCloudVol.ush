@@ -67,8 +67,9 @@ float3 AzrVol_Uvw0(float3 m)
 //   4. 小紋理從大塊上面流過（AzrVol_FineP）。依據：影片 10（大塊幾乎不動，小紋理走 1～3 個寬度還認得出來）
 //   快慢依據：影片 11 的 12～21 秒，畫面有時鐘（真實 15:22～15:58）：小紋理約 3 分鐘、大塊約 7～10 分鐘換形。幅度（幾公尺）影片量不出來，是【提案】
 //   圖案照雲形重複的那一圈排，頭尾接得上。前 3 分鐘慢慢加進來，t＝0 和原本的雲一樣
-static const float AZRW_LIFT = 130.0;      // 起伏上下最多約多少（m）
-static const float AZRW_WARP = 260.0;      // 水平扭動最多約多少（m）
+static const float AZRW_LIFT = 200.0;      // 起伏上下最多約多少（m）【提案】
+static const float AZRW_WARP = 520.0;      // 水平扭動最多約多少（m）。260 時大塊 8 分鐘只走約 .15 個寬度，影片 09、10 是走 .3～.5 個寬度就換形
+static const float2 AZRW_RUN = F2(2.0, 3.5);      // 破洞和鼓包順著風（往東）從大塊上面流過，每秒幾公尺：大的慢、小的快（導演 12-26 05:44：小的飛得比較快、大的比較慢）。停在原地換形會變成一開一合，縮時看像雲在呼吸【速度是提案】
 static const float AZRW_GROW = 420.0;      // 雲面往外、往內最多約 ± 這個的四分之一（m）
 static const float AZRW_PUFF = 170.0;      // 冒泡，同上。260 時雲頂會冒出竹筍一樣的尖柱（10 分鐘那格）
 float AzrVol_Env() { return smoothstep(0.0, 180.0, AzrVolT); }
@@ -82,8 +83,8 @@ float3 AzrVol_Warp(float3 q)
 // 雲面往外多少（m）：慢慢長、慢慢散，加上往上冒的泡。貼圖一圈約 4 塊
 float AzrVol_Grow(float3 q, AZRV_ARGS)
 {
-	const float3 u = AzrVol_Uvw0(q); const float4 k = AZRV_N(F3(u.x * 9.0 + 0.31, u.y * 9.0 + 0.57, 0.11 + AzrVolT / 1900.0), 2.5), p = AZRV_N(F3(u.x * 24.0, u.y * 24.0, (q.z - 2.4 * AzrVolT) / 3629.0), 2.5);      // 大的一塊約 2.4 km、約 8 分鐘換形；泡約 900 m，每秒往上 2.4 m＝約 6 分鐘換一輪。讀糊兩級半：這張花樣一格一格的中心是尖的，直接用雲頂會長出尖錐
-	const float g = AZRW_GROW * (k.y - 0.514) + AZRW_PUFF * (p.y - 0.514) * smoothstep(1300.0, 2200.0, q.z); return AzrVol_Env() * (g < 0.0 ? 0.45 * g : g);      // 往內縮只給 .45 倍：往外長雲頂會變圓，往內縮會變尖（竹筍，導演否決過），薄的地方也會一下子整片破掉【提案】
+	const float3 u = AzrVol_Uvw0(F3(q.x - AZRW_RUN.x * AzrVolT, q.y, q.z)), v = AzrVol_Uvw0(F3(q.x - AZRW_RUN.y * AzrVolT, q.y, q.z)); const float4 k = AZRV_N(F3(u.x * 9.0 + 0.31, u.y * 9.0 + 0.57, 0.11 + AzrVolT / 2600.0), 2.5), p = AZRV_N(F3(v.x * 24.0, v.y * 24.0, (q.z - 2.4 * AzrVolT) / 3629.0), 2.5);      // 大的一塊約 2.4 km、約 8 分鐘換形；泡約 900 m，每秒往上 2.4 m＝約 6 分鐘換一輪。讀糊兩級半：這張花樣一格一格的中心是尖的，直接用雲頂會長出尖錐
+	const float g = AZRW_GROW * (k.y - 0.514) + AZRW_PUFF * (p.y - 0.514) * smoothstep(1300.0, 2200.0, q.z); return AzrVol_Env() * (g < 0.0 ? 0.45 * g : 0.65 * g);      // 往內縮只給 .45 倍：往外長雲頂會變圓，往內縮會變尖（竹筍，導演否決過），薄的地方也會一下子整片破掉【提案】
 }
 // 讀烤好的雲之前換座標：遊戲事件（AzrCloudDisturb.ush）和隨時間變形
 //   自己的雲繪製步驟把「移動多少、往外多少」先算成一張小的立體圖（AzrCloudPass.usf 的 FlowCS），這裡只讀一次；現場算要多讀兩次花樣、八個 sin，離線量到整張圖慢 2.7 倍
@@ -105,14 +106,16 @@ float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 #else
 	const float3 w = AzrVol_Keep(q + AzrVol_Warp(q));
 #endif
-	float s = AZRV_S(AzrVol_Uvw0(w), l) * 640.0 - AZRV_OUT;
-	if (s < -AZRV_OUT + 1.0) return s * 0.55;      // 存得到的最遠距離以外：留下往外長的空間
 #ifdef AZRW_FIELD
-	s += f.w;
+	const float g = f.w;
 #else
-	s += AzrVol_Grow(q, AZRV_PASS);
+	const float g = AzrVol_Grow(q, AZRV_PASS);
 #endif
-	return s < 0.0 ? s / 1.35 : s;      // 座標被扭過，雲外的距離除一下，跨步才不會跨過雲
+	// 往外長的地方讀糊過的雲形：原本雲頂上的細針刺往外長會變成三角尖，糊過就是圓的泡（影片 01、11）
+	float s = AZRV_S(AzrVol_Uvw0(w), max(l, 2.0 * smoothstep(0.0, 50.0, g))) * 640.0 - AZRV_OUT;
+	if (s < -AZRV_OUT + 1.0) return s * 0.55;      // 存得到的最遠距離以外：留下往外長的空間
+	s += g;
+	return s < 0.0 ? s / 1.5 : s;      // 座標被扭過，雲外的距離除一下，跨步才不會跨過雲
 }
 // 雲區以前有西緣：為了日落看得到太陽，往西約 250 km 沒有低雲，海平線就空一大段。導演 12-25 否決過這種空帶，12-26 又看到，已拿掉：到處都有雲，傳回 0＝一朵都不拿走
 //   要露出太陽只能換位置、時刻，不能再清空一片。檢查：tools/ue/cloud_vol/ring_gap.cpp
