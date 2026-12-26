@@ -56,6 +56,8 @@ public:
 	/** 現在畫面用的是哪一套天空（AzrSkyTable.h 的編號、名稱）。只讀，不影響畫面。0＝沒有套天空表。換天空途中回傳正要離開或剛接手的那一套，CurrentSkyMoving() 是 true */
 	int32 CurrentSkyId() const { return SkyVar.Current() ? SkyVar.Current()->id : 0; }
 	FString CurrentSkyName() const;
+	/** 太陽的雲影多濃（0～1）。海面材質也讀這個 */
+	float SunCloudShadowK() const { return CloudShadowK; }
 	bool CurrentSkyMoving() const { return SkyVar.Moving(); }
 	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
 	void SetParam(azrw::P Param, double Value);
@@ -150,6 +152,8 @@ private:
 	bool bRainLens = false;
 	/** 第八輪：月光雲影（Light Function）。MoonCloudShadowK > 0 才掛材質，其他時候拿掉（白天、沒有月光時和第七輪相同） */
 	void UpdateMoonCloudShadow(double ShadowK);
+	/** 太陽的雲影落在島、樹、飛機：固定立體雲開著時掛 M_AzrSunCloudShadow（和海面同一套算法），並把引擎那張跟著鏡頭跳的雲影圖關到 0 */
+	void UpdateSunCloudShadow();
 	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
 	void ApplySunDependent(bool bForce);
 	void FindOrCreateSceneActors();
@@ -174,6 +178,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RainLensMat;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SunShadowMid;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> FarRT;             // 3 輪 × 3 張（日光散射、自發光、透過率與距離）
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FarMid;          // 同上，各一個材質實例（同一格連畫三張，不能共用一個實例改參數）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> NightDomeMid;
@@ -240,7 +245,8 @@ private:
 	TArray<float> LastScalarValues;
 	TSet<FName> MissingMpcNames;      // MPC 資產裡沒有的名稱（只記錄一次）
 	bool bLoggedNoMpc = false;
-	float LastCloudShadowOnSurface = -1.f;
+	float LastCloudShadowOnSurface = -1.f, CloudShadowK = 0.f;
+	bool bSunShadowOn = false, bSunShadowTried = false;
 	double FogAnchorM = -1.0;         // 網頁霧的基準高度（m，跟著鏡頭換；−1＝要重算）
 	double FogCutK = -1.0;      // 網頁薄霧門檻的淡出（azrw::WebHazeCutoff）
 	FLinearColor LastFogIso = FLinearColor(-1, -1, -1, -1), LastFogDir = FLinearColor(-1, -1, -1, -1);

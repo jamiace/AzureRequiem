@@ -1,7 +1,9 @@
-// AzrSeaShadow.ush：雲影落在海面。每個像素從海面往太陽走，穿過畫在天上的同一片雲（AzrCloudVol.ush），算陽光剩幾成。
+// AzrSeaShadow.ush：雲影落在海面、島、樹、飛機。每個像素從被照的那一點往太陽走，穿過畫在天上的同一片雲（AzrCloudVol.ush），算陽光剩幾成。
 //   影子的位置、形狀、大小都由雲和太陽決定，這裡不加任何圖案，也不看鏡頭離多遠。
 //   為什麼不用引擎內建的（r.Water.SingleLayerWater.SupportCloudShadow，預設 0＝海面沒有雲影）：它只在海面網格的頂點算，網格 8 m 起往外每格大 8%，10 km 外一格約 700 m，影子會糊掉，還會跟著鏡頭移動。
 //   為什麼不直接讀引擎的雲影圖：一格約 230 m（1,024 格追蹤、四格平均成一格，蓋 120 km），小雲的影子被抹掉，只剩大雲塔的（12-26 正午實拍）。舊的雲（azr.CloudVol 0）沒有立體資料，才讀它。
+//   島、樹、飛機以前讀引擎的雲影圖，影子會一格之內整塊跳掉（ee7ccb6 島片 41～59 秒至少 8 次）：那張圖每條光線隔約 90 m 才取一點、一格約 230 m，雲邊一跨過取樣點整格就翻亮翻暗；它又以鏡頭為中心，每飛過一條 20 km 的格線整張重新對位。
+//   現在掛在太陽上的材質 M_AzrSunCloudShadow 用同一套算法（AzrSun_Lit）。離線重算同一段 20 秒：引擎那張 600 格裡 17 格有整塊跳變，這套 0 次
 #pragma once
 #include "AzrCloudVol.ush"
 #include "AzrCloudVolHigh.ush"
@@ -12,13 +14,13 @@ static const float AZRSS_K = 0.1125;      // 0.75 ×（1 − 0.85）：雲滴把
 //   sinEl＝太陽仰角的正弦
 float AzrSea_Through(float tau, float sinEl) { return 0.31 + 0.69 / (1.0 + lerp(1.7, 0.8, smoothstep(0.42, 0.90, sinEl)) * tau); }
 static const float AZRSS_PIX = 45.0;      // 讀多糊（m），固定一個值：不看鏡頭遠近，影子才不會跟著鏡頭變。太陽有半度寬、光在雲裡又會往旁邊散，影子邊本來就軟，不用讀更細
-// 從海面一點（東、北，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，順著地球彎
-float AzrSea_Tau(float2 M, float3 L, AZRV_ARGS)
+// 從一點（東、北、離海面多高，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，順著地球彎。山頂高過雲底時從山頂開始走
+float AzrSea_Tau(float3 M, float3 L, AZRV_ARGS)
 {
-	float t = AZRV_Z0 / L.z, tEnd = (AZRV_Z0 + AZRV_H) / L.z, od = 0.0;
+	float t = max((AZRV_Z0 - M.z) / L.z, 0.0), tEnd = (AZRV_Z0 + AZRV_H - M.z) / L.z, od = 0.0;
 	for (int k = 0; k < 160 && t < tEnd && od < 60.0; k++)
 	{
-		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, L.z * t + (h.x * h.x + h.y * h.y) / 12720000.0);
+		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, M.z + L.z * t + (h.x * h.x + h.y * h.y) / 12720000.0);
 		float s = AzrVol_Dist(m, AZRSS_PIX, AZRV_PASS);
 		if (s < -40.0) { t += max(-s - 20.0, 30.0); continue; }      // 離雲還很遠：貼圖存的就是離雲面幾公尺，直接跳過去
 		float st = clamp(30.0 + 0.6 * abs(s), 40.0, 120.0);      // 雲邊走細、雲心走粗：步子太粗，低太陽的影子會起一圈圈的紋
@@ -26,22 +28,29 @@ float AzrSea_Tau(float2 M, float3 L, AZRV_ARGS)
 	}
 	return od;
 }
+// 被照的一點收到幾成陽光。VolOn：1＝固定立體雲、2＝再加上層雲（中層雲、卷雲絲、薄雲，在很高的地方先擋一次，低雲再擋一次）；K＝雲影濃度 0～1。太陽快落海時（仰角 3 度以下）慢慢收掉，不會一格消失
+float AzrSun_Vol(float3 M, float3 L, float VolOn, float K, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
+{
+	K *= smoothstep(0.02, 0.05, L.z); if (K <= 0.0) return 1.0;
+	float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS);
+	return lerp(1.0, lit, K);
+}
 #ifndef AZR_CPP
+// 掛在太陽上的材質（Light Function）用。WCm：引擎座標（X＝北、Y＝東，cm，已還原成平面座標）；SunD：指向太陽（引擎座標）；WindM：東、北
+float AzrSun_Lit(float3 WCm, float3 SunD, float2 WindM, float VolOn, float K, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
+{
+	float3 P = WCm * 0.01; if (!(P.z > -60.0 && P.z < 25000.0 && abs(P.x) < 400000.0 && abs(P.y) < 400000.0)) return 1.0;      // 天空、海底：不用算
+	return AzrSun_Vol(F3(P.y - WindM.x, P.x - WindM.y, max(P.z, 0.0)), F3(SunD.y, SunD.x, SunD.z), VolOn, K, VolS, VolV, AZRH_PASS);
+}
 #if PIXELSHADER && MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED
 #define AZRSS_P SingleLayerWater.ForwardDirLightCloudShadow
 float AzrSea_Tap(float2 Uv) { return 1.0 / (1.0 + AZRSS_K * AZRSS_P.CloudShadowmapTexture.SampleLevel(AZRSS_P.CloudShadowmapSampler, Uv, 0).b); }
-// P0Cm、CamRelCm：引擎座標（X＝北、Y＝東）；WindM：東、北；VolOn：0＝舊的雲（讀引擎的雲影圖）、1＝固定立體雲、2＝再加上層雲（中層雲、卷雲絲、薄雲，AzrHi_Through）
-float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
+// P0Cm、CamRelCm：引擎座標（X＝北、Y＝東）；WindM：東、北；VolOn：0＝舊的雲（讀引擎的雲影圖）、1、2 見 AzrSun_Vol；VolK＝雲影濃度
+float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, float VolK, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
 {
-	if (AZRSS_P.CloudShadowmapStrength <= 0.0) return 1.0;
 	float3 Ln = View.DirectionalLightDirection.xyz;
-	if (VolOn > 0.5)
-	{
-		if (Ln.z < 0.02) return 1.0;
-		float2 M = F2(P0Cm.y * 0.01 - WindM.x, P0Cm.x * 0.01 - WindM.y); float3 L = F3(Ln.y, Ln.x, Ln.z);
-		float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(F3(M.x, M.y, 0.0), L, AZRH_PASS);      // 上層雲在很高的地方，先擋一次，低雲再擋一次
-		return lerp(1.0, lit, AZRSS_P.CloudShadowmapStrength);
-	}
+	if (VolOn > 0.5) return AzrSun_Vol(F3(P0Cm.y * 0.01 - WindM.x, P0Cm.x * 0.01 - WindM.y, 0.0), F3(Ln.y, Ln.x, Ln.z), VolOn, VolK, VolS, VolV, AZRH_PASS);
+	if (AZRSS_P.CloudShadowmapStrength <= 0.0) return 1.0;
 	float4 c = mul(float4(CamRelCm + ResolvedView.TranslatedWorldCameraOrigin, 1.0), AZRSS_P.CloudShadowmapTranslatedWorldToLightClipMatrix);
 	float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5; uint w = 1, h = 1; AZRSS_P.CloudShadowmapTexture.GetDimensions(w, h);
 	// 一格約 230 m：用平滑的三次內插（四次取樣），影子邊才不會一格一格
@@ -55,6 +64,6 @@ float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, Textur
 	return lerp(1.0, lit, AZRSS_P.CloudShadowmapStrength);
 }
 #else
-float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS) { return 1.0; }
+float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, float VolK, Texture3D VolS, Texture3D VolV, AZRH_ARGS) { return 1.0; }
 #endif
 #endif
