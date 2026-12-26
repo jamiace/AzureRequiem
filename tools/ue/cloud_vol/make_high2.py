@@ -37,8 +37,14 @@ def deck(cover, big, tear, aspect, core):
     return body * (.26 + .13 * np.clip(noise(24, 160, 1.6, 1.8), -1.8, 2) + .64 * sm(-.55, .95, t - k))
 
 
+def groups(cover):
+    """幾群長條：群（13～30 km，佔 cover）決定哪裡有雲，群裡面碎成一片片扁長的塊（2～6 km），外圍零星小塊；群和群之間全空"""
+    g = noise(3, 7, 2.2, 1.6); g = g - np.quantile(g[::4, ::4], 1 - cover); p = noise(16, 48, 1.6, 2.2) + .65 * noise(50, 220, 1.6, 2.0) + .50 * noise(220, 1200, 1.4, 1.8); p /= p.std()
+    d = p - 1.0 + 1.9 * sm(-.35, .75, g) - 1.6 * sm(.35, -.6, g); b = 1 - np.exp(-np.maximum(d, 0) / .75); return b * (.42 + .58 * sm(-.6, 1., noise(20, 70, 1.8, 1.6))) * sm(-.55, -.2, g)
+
+
 R = flow(deck(.66, (4, 15), .34, 1.7, .48), 70); G = flow(deck(.45, (4, 16), .30, 2.2, .40), 60)
-B = flow(deck(.24, (3, 9), .30, 2.6, .45), 60)
 A = noise(1.5, 9, 1.8) * .17 + .5
+B = flow(groups(.24), 50)
 o = np.stack([R, G, B, A], -1); print("平均", o.mean((0, 1)).round(3), "有雲（>.08）", (o > .08).mean((0, 1)).round(3))
 os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + rng.random((N, N, 1), dtype="f4")).astype("u1"); o.tofile(OUT + "/Hi2.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi2.png")
