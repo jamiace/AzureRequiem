@@ -9,7 +9,7 @@ TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=0, O=.016, E=.07, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=12., ext=.05, erode=.55,      # 雲（C＝0：照太陽仰角查 SUNC）
            sun=120000., moon=.20, ev=-.17, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
-HAZE = dict(MieScatteringScale=.019, MieScattering=[.62, 1.05, 1.70], MieAbsorptionScale=.0019, MieAbsorption=[.62, 1.05, 1.70], MieAnisotropy=.78, MieExponentialDistribution=1.6, OtherAbsorption=[.0025, .0023, .00022])      # 傍晚的薄霧氣【提案】。空氣乾淨到幾乎沒有霧氣時，貼海只會是檸檬黃；有了它，光貼著海走得越遠越暗、越橘紅（導演照片 24、64、74）。往前散射 .78：太陽旁邊那圈金光是霧氣散出來的；.7 時太散，貼海變成整條一樣紅的帶子、太陽像硬邊白圓片
+HAZE = dict(MieScatteringScale=.022, MieScattering=[.80, 1., 1.25], MieAbsorptionScale=.0022, MieAbsorption=[.80, 1., 1.25], MieAnisotropy=.86, MieExponentialDistribution=1., OtherAbsorption=[.0025, .0023, .00022])      # 傍晚的薄霧氣【提案】。空氣乾淨到幾乎沒有霧氣時，貼海只會是檸檬黃；有了它，光貼著海走得越遠越暗、越橘紅（導演照片 24、64、74）。往前散射 .86：太陽旁邊那圈金光是霧氣散出來的；.7 時太散，貼海變成整條一樣紅的帶子、太陽像硬邊白圓片
 
 
 def haze(el): x = np.clip((6 - el) / 5, 0, 1); y = np.clip((el + 12) / 6, 0, 1); return float(x * x * (3 - 2 * x) * y * y * (3 - 2 * y))      # 只看太陽仰角：6 度開始有、1 度最濃；入夜（−6～−12 度）散掉。同 TrueSunHaze
@@ -40,7 +40,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
     D = min(1.05 * top / max(np.sin(np.radians(el)), .02), 47.); return D, SHN
 
 
-EVX = ([-30., -18.5, -17., -14., -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.0, 13.05, 13.5, 14.1, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
+EVX = ([-30., -18.5, -17., -14., -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.35, 13.5, 13.75, 14.1, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
 def exposure(E, P): return P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX)
 
 
@@ -133,7 +133,7 @@ def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sk
 ss = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
 
 
-LIMB = .5      # km，同 AzrVolSun_Limb
+LIMB = .7      # km，同 AzrVolSun_Limb
 def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格子；被地球擋住＝0，盤心高出地平線（遠方雲層下緣 LIMB）0.54 度以內漸漸收掉（同 AzrVolSun_Limb）
     RT = U.RB + sk.A[16]; o = np.zeros((64, 128, 3)); t = np.zeros(3)
     for i in range(64):
@@ -145,10 +145,10 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
 def moonlux(mel, P): return P["moon"] * float(ss((mel - 3) / 7))      # 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
 
 
-def grade(el): w = haze(el); m = lambda a, b: a + (b - a) * w; return dict(ColorContrastShadows=m(.76, .70), ColorCorrectionShadowsMax=m(.09, .15), FilmToe=m(.55, .45))      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .039，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
+def grade(el): w = haze(el); m = lambda a, b: a + (b - a) * w; return dict(ColorContrastShadows=m(.76, .58), ColorCorrectionShadowsMax=m(.09, .14), FilmToe=m(.55, .33))      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
 
 
-def white(el): x = np.clip((el - 25) / 25, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x)      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
+def white(el): x = np.clip((el - 25) / 25, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + 400. * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el)      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
 
 
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):

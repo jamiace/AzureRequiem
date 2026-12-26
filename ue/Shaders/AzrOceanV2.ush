@@ -524,7 +524,7 @@ float AzrV2_Grain(float2 P, float2 Al, float FR, float FW, float T)      //cu54
 float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ);      //sea22
 float AzrV2_ReflWidth(float Rough, float DistM);      //sea22
 static float AzrV2_gBack = 0.0;      // 島逆光的程度（AzrV2_IslandReflect 寫，AzrV2_ReflTint 讀）      //sea22
-static const float2 AZR_V2_BACK_DARK = float2(0.50, 1.00);      // 等於 AzrIslandReal.ush 的 AZR_BACK_DARK，兩邊要一起改
+static const float2 AZR_V2_BACK_DARK = float2(1.00, 1.00);      // 島在水裡的倒影也不再另外塗暗（12-26，和 AzrIslandReal.ush 的 AZR_BACK_ON 一起關掉）
 // 島逆光的程度 0～1：太陽仰角與方位的算法和 AzrIslandReal.ush 的 AZR_BACK_* 相同；D＝倒影的方向（水平方位和視線相同）      //sea22
 float AzrV2_Back(float3 D, float3 L)      //sea22
 {      //sea22
