@@ -39,6 +39,7 @@ static TAutoConsoleVariable<float> CVarUpperLight(TEXT("azr.CloudPass.UpperLight
 static TAutoConsoleVariable<int32> CVarLightOnly(TEXT("azr.CloudPass.LightOnly"), 0, TEXT("核對用，雲只留哪份光：0＝全部、1＝只有天空和海、2＝只有太陽和月亮、3＝全關（低雲、上層雲要全黑）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarFast(TEXT("azr.CloudPass.Fast"), 2.f, TEXT("預設 2（ROG 12-27：六個圈過的位置畫面平均差 0.6 以內，雲少 19%～28% 時間）。1＝空的、很薄的地方走大步、隔遠一點才打光；2＝再加上前面擋掉 98% 就停、遠處往太陽只取 5 點、很薄的地方打光門檻加倍；0＝照原本密密地走（核對畫質用）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarCapCoarse(TEXT("azr.CloudPass.EnvCoarse"), 1, TEXT("F-14 四周實景（機身反光）裡的雲：1＝算粗一點，0＝和主畫面一樣細"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarCore(TEXT("azr.CloudPass.Core"), 0.f, TEXT("厚雲的核心當成不透明：看得到的光剩這麼多就停（例如 .02），擋掉六成以後步子漸漸放大到最多 4 倍；0＝不用【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAir(TEXT("azr.CloudPass.AirOpaque"), 1, TEXT("雲和鏡頭之間的空氣多遠：1＝照看得到的雲在哪裡平均，0＝同引擎，照走過的長度平均（近處的雲會罩上遠方的白霧）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarExact(TEXT("azr.CloudPass.ExactLight"), 0, TEXT("核對用：1＝不用立體陽光資料，每次打光照原本往太陽取 48 點"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarTiles(TEXT("azr.CloudPass.Tiles"), 4, TEXT("畫雲分幾條橫帶送出：一次送太長，顯示卡會逾時重置"), ECVF_RenderThreadSafe);
@@ -200,6 +201,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, Detail)
 		SHADER_PARAMETER(float, Fast)
 		SHADER_PARAMETER(float, ExactLight)
+		SHADER_PARAMETER(float, Core)
 		SHADER_PARAMETER(float, AirOpaque)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
 	END_SHADER_PARAMETER_STRUCT()
@@ -322,7 +324,7 @@ constexpr int32 kFullSplit = 16;      // 整份重算時分幾次送出
 // 畫面和天空拍攝共用的：光、相位、資料
 void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextureRef const (&Tau)[2], bool bSky)
 {
-	X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
+	X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
 	for (int32 I = 0; I < 9; I++) X->SkyBand[I] = G.In.Band[I];
 	// 天空拍攝、飛機四周實景不加：海、島、飛機收到的光維持原樣（導演 12-27 01:28 說新版的天空、海、島、飛機光線比較好）
@@ -501,7 +503,10 @@ void Render(FPostOpaqueRenderParameters& P)
 	const int32 Tiles = FMath::Clamp(CVarTiles.GetValueOnRenderThread(), 1, 64), H = FMath::DivideAndRoundUp(FMath::DivideAndRoundUp(Size.Y, Tiles), 8) * 8;
 	const int32 Stride = !bCap && CVarStride.GetValueOnRenderThread() >= 2 ? 2 : 1;
 	static const FUintVector2 Order[4] = {{0, 0}, {1, 1}, {1, 0}, {0, 1}};
-	const FUintVector2 Off = Stride == 2 ? Order[G.Phase++ & 3] : FUintVector2(0, 0);
+	// TSR 每 8 格重複同一組次像素偏移；四點的順序若固定，同一點永遠碰到同兩種偏移，海平線那種上下變化很快的地方就會留下一格一格的直紋。
+	//   所以每輪和上一輪對調相鄰兩個，32 格裡每一點把八種偏移都輪過；最久 5 格重算一次
+	static const uint8 Turn[8][4] = {{0, 1, 2, 3}, {1, 0, 3, 2}, {1, 3, 0, 2}, {3, 1, 2, 0}, {3, 2, 1, 0}, {2, 3, 0, 1}, {2, 0, 3, 1}, {0, 2, 1, 3}};
+	const uint32 Tick = G.Phase++; const FUintVector2 Off = Stride == 2 ? Order[Turn[(Tick >> 2) & 7][Tick & 3]] : FUintVector2(0, 0);
 	const bool bStats = !bCap && CVarStats.GetValueOnRenderThread() > 0;
 	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FStats>(bStats); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb || G.In.LampN > 0); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);

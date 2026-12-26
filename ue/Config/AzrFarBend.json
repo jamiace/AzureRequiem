@@ -38,6 +38,7 @@
     "M_AzrCloudVolVis": "體積雲除錯用",
     "M_AzrCloudShadowMap": "雲影小圖，不畫在世界裡",
     "M_AzrSunCloudShadow": "太陽光的雲影，不是物體",
+    "M_AzrIsleShadow": "月光的島影，不是物體",
     "M_AzrMoonCloudShadow": "月光的雲影，不是物體",
     "M_AzrNightSky": "夜空球，無限遠",
     "M_AzrRainLens": "鏡頭上的雨滴，畫面後製",

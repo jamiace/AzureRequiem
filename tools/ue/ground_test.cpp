@@ -333,7 +333,22 @@ static void TestOcean() {
   const G::OceanMesh m = G::BuildOcean(p);
   long bad = 0;
   for (size_t k = 0; k < m.idx.size(); k += 3) { double cr[3]; Cross(&m.pos[size_t(m.idx[k]) * 3], &m.pos[size_t(m.idx[k + 1]) * 3], &m.pos[size_t(m.idx[k + 2]) * 3], cr); if (!(cr[2] < 0)) bad++; }
-  std::printf("  每軸 %d 條格線、%zu 頂點、%zu 三角形；繞向錯誤 %ld\n", m.nx, m.pos.size() / 3, m.idx.size() / 3, bad);
+  std::printf("  外圈 %d 圈、%zu 頂點、%zu 三角形；繞向錯誤 %ld\n", m.rings, m.pos.size() / 3, m.idx.size() / 3, bad);
+  // 沒有裂縫、沒有重疊：內部每條邊剛好兩個三角形、方向相反；只有最外圈的邊是一個；面積加起來＝整片正方形
+  std::map<std::pair<uint32_t, uint32_t>, int> edge;
+  double area = 0; long dup = 0;
+  for (size_t k = 0; k < m.idx.size(); k += 3) {
+    double x[3], y[3];
+    for (int e = 0; e < 3; e++) { x[e] = m.pos[size_t(m.idx[k + e]) * 3] * 0.01; y[e] = m.pos[size_t(m.idx[k + e]) * 3 + 1] * 0.01; if (++edge[{m.idx[k + e], m.idx[k + (e + 1) % 3]}] > 1) dup++; }
+    area += 0.5 * std::fabs((x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]));
+  }
+  long open = 0, openIn = 0;
+  for (const auto& e : edge) if (!edge.count({e.first.second, e.first.first})) {
+    open++;
+    for (const uint32_t v : {e.first.first, e.first.second}) if (std::max(std::fabs(m.pos[size_t(v) * 3]), std::fabs(m.pos[size_t(v) * 3 + 1])) < p.outerHalfM * 100 * 0.999) openIn++;
+  }
+  check(dup == 0 && openIn == 0 && open > 0, "海面沒有裂縫：每條邊兩邊都有三角形（最外圈除外）");
+  check(std::fabs(area / (4 * p.outerHalfM * p.outerHalfM) - 1) < 1e-6, "海面沒有重疊、沒有漏洞：面積＝整片正方形");
   check(bad == 0, "海面三角形繞向（UE 正面）");
   check(m.pos.size() / 3 < 600000, "海面頂點數 < 60 萬");
   // 50,000 ft 看海面邊緣在地平線下幾度

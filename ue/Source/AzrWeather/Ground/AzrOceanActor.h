@@ -88,6 +88,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UProceduralMeshComponent>> Tiles;
 
+	int32 BuiltMesh = -1;      // 現在的網格是哪一種（azr.OceanMesh；-1＝還沒建）
 	void FollowCamera();
 	void PushParams(float DeltaSeconds);
 	float GetScalar(FName Name, float Fallback) const;
