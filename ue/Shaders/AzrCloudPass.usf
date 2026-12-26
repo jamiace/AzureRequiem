@@ -142,6 +142,10 @@ float AzrP_SunLen(float3 L) { return min(AZRV_LIGHT / max(L.z, 0.02), 47000.0); 
 float AzrP_Bend(float2 rel, float3 L, float h) { return (2.0 * dot(rel, L.xy) * h + dot(L.xy, L.xy) * h * h) / 12720000.0; }
 
 // =====================================================================================================
+// ---- 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）：低雲每打一次光要讀 4 次上層雲的大圖，但同一條往太陽的光線從哪個高度看都一樣，所以幾乎只跟「光線在 AZRP_THRZ 高度穿過哪裡」有關。離得越遠讀得越糊那一點跟高度有關，存 700～4,500 m 四層內插（只存到 3,000 m 時，雲塔頂會差到 .24）。
+//   圖以鏡頭為中心、繞圈使用，一格 240 m；原本讀的時候最細也抹開 480 m 以上
+static const float AZRP_THRZ = 1800.0, AZRP_THRM = 245760.0, AZRP_THR0 = 700.0, AZRP_THRH = 3800.0 / 3.0;
+float2 AzrP_ThrAt(float3 m, float3 L) { return m.xy + L.xy * ((AZRP_THRZ - m.z) / max(L.z, 0.06)); }      // 0.06 同 AzrHi_Through
 #if AZRP_AUX
 RWTexture3D<float4> OutAux;
 uint3 AuxDim;
@@ -149,7 +153,14 @@ uint AuxZ;
 [numthreads(8, 8, 1)]
 void AuxCS(uint3 Id : SV_DispatchThreadID)
 {
-	ResolvedView = ResolveView(); uint3 c = uint3(Id.xy, Id.z + AuxZ); if (any(c >= AuxDim)) return;
+	ResolvedView = ResolveView(); uint3 c = uint3(Id.xy, Id.z + AuxZ);
+#if AZRP_THROUGH
+	// AuxDim＝(格數, 這次畫到第幾排, 4 層)、AuxZ＝從第幾排開始
+	const uint2 at = uint2(Id.x, Id.y + AuxZ); if (at.y >= AuxDim.y || at.x >= AuxDim.x || Id.z >= AuxDim.z) return;
+	float2 p = (float2(at) + 0.5) / float(AuxDim.x); p += round(CamM.xy / AZRP_THRM - p);
+	const float z = AZRP_THR0 + float(Id.z) * AZRP_THRH; OutAux[uint3(at, Id.z)] = AzrHi_Through(float3(p * AZRP_THRM - SunDir.xy * ((AZRP_THRZ - z) / max(SunDir.z, 0.06)), z), SunDir, P_HI); return;
+#endif
+	if (any(c >= AuxDim)) return;
 	float3 u = (float3(c) + 0.5) / float3(AuxDim), m = float3(AzrP_FromUv(u.xy - float2(0.5, 0.8)), AZRV_Z0 + u.z * AZRV_H); float pix = 2.0 * AZRV_VOX * 1024.0 / float(AuxDim.x);
 	// (0.5, 0.8)＝AzrVol_Uvw 的起點，要讓 AzrVol_Uvw(m) 剛好等於 u
 #if AZRP_FACE
@@ -245,8 +256,11 @@ float ThinMean;
 float AirOpaque;         // 1＝雲和鏡頭之間的空氣照看得到的雲在哪裡算；0＝同引擎，照走過的長度算
 Texture3D FaceTex;       // 雲面朝哪邊（azr.CloudPass.FaceTab）
 float FaceOn;
+Texture3D ThrTex;        // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）
+float ThrOn;
 float Regroup;           // 1＝走和打光分開、同一批像素一起打光；0＝原本的迴圈（說明在 CloudCS）
 float ExactLight;        // 1＝不用立體資料，每一點照原本取 48 次（核對用）
+float TauFirst;          // 1＝先讀 AZRP_NEAR 以外預先算好的那一段（1～2 次讀圖）；光是它就夠暗，近處整段不走（azr.CloudPass.TauFirst）
 #if AZRP_STATS
 RWStructuredBuffer<uint> OutStats;      // 核對用：全畫面各取樣幾次（下面 GN 的順序），最後一格＝最多的那條視線走幾圈
 #endif
@@ -271,19 +285,24 @@ float AzrP_Tail(float3 q, float2 rel)
 //   已經隔著 AZRP_DEEP 以上就不用再細看：直射剩不到千分之三，後面只有二階光（乘 .016）用得到，改讀立體資料
 #define AZRP_DEEP 6.0
 // coarse＝遠處，或前面已經被擋掉大半的地方：前 300 m 只取 5 點
-float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached, bool coarse)
+// ph＝這條視線對這個光源的相函數
+float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached, bool coarse, float ph)
 {
 	float D = AzrP_SunLen(L), e = 0.0, end = 0.0, N = 48.0, R = D; uint n = 48; float save = AzrVolPlane; AzrVolPlane = 0.0;
 	if (bCached) { n = uint(clamp(ceil(48.0 * sqrt(AZRP_NEAR / D)), 3.0, 48.0)); if (n > 8) { n = 8; N = 8.0; R = AZRP_NEAR; } if (coarse && n > 5) { n = 5; N = 5.0; R = AZRP_NEAR; } }
+	// 總厚度＝近處＋遠處，所以遠處自己就夠暗時，不管近處有什麼都看不出直射光。只有二階光改讀 VolSun（MsOcc 那一項是 0）時才成立
+	//   正對太陽的相函數是均勻散射的 80 幾倍，門檻跟著它放寬（6 → 約 10.4），每個方向少掉的都不到均勻散射的 0.25%（圖學大師審出來的）
+	const bool bFirst = bCached && TauFirst > 0.5 && SunVol.z > 0.0; const float deep = AZRP_DEEP + (bFirst ? log(max(ph * 4.0 * PI, 1.0)) : 0.0);
+	[branch] if (bFirst) { const float h = R * (float(n) / N) * (float(n) / N); float3 q = m + L * h; q.z += AzrP_Bend(rel, L, h); e = AzrP_Tail(q, rel); if (e > deep) n = 0; }
 	[loop] for (uint i = 0; i < n; i++)
 	{
 		float a = float(i) / N, b = float(i + 1) / N, h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a);
 		float3 r = float3(rel, m.z - CamM.z) + L * h, q = m + L * h + AzrVol_Cone(L, h, D); q.z += AzrP_Bend(rel, L, h); end = R * b * b;
 		if (q.z > AZRV_Z0 + AZRV_H && L.z > 0.0) break;
 		e += AzrP_LightExt(q, L, run, max(length(r) * AzrVolK, min(h * 0.03, AZRV_VOX))) * run; GN[2]++;
-		if (bCached && e > AZRP_DEEP) break;
+		if (bCached && e > deep) break;
 	}
-	if (bCached) { float3 q = m + L * end; q.z += AzrP_Bend(rel, L, end); e += AzrP_Tail(q, rel); }
+	if (bCached && !bFirst) { float3 q = m + L * end; q.z += AzrP_Bend(rel, L, end); e += AzrP_Tail(q, rel); }
 	AzrVolPlane = save; return e;
 }
 // 中層雲自己擋自己。原本 48 點分在整條光線上，落在這一層裡的約 27 點（正午）；這裡 16 點全放在走出這一層以前
@@ -353,6 +372,12 @@ float3 AzrP_Facing(float3 q)
 	const float4 F = FaceTex.SampleLevel(TauSmp, AzrVol_Uvw0(w), 0.0); const float n = 1.0 - smoothstep(0.0, 110.0, F.w * 256.0 + s), c = dot(F.xyz, SunDir);
 	return float3(0.40 + (saturate(c) - 0.40) * n, n, c);
 }
+float AzrP_Through(float3 q)
+{
+	const float2 p = AzrP_ThrAt(q, SunDir);
+	[branch] if (ThrOn < 0.5 || q.z > 4500.0 || any(abs(p - CamM.xy) > 0.48 * AZRP_THRM)) return AzrHi_Through(q, SunDir, P_HI);
+	return ThrTex.SampleLevel(TauSmp, float3(p / AZRP_THRM, ((q.z - AZRP_THR0) / AZRP_THRH + 0.5) / 4.0), 0.0).r;
+}
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
@@ -414,7 +439,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	const int MAXIT = 6000;
 	// Regroup＝1：先各自走，走到該打光才停，等同一批（顯示卡 32 個像素綁在一起跑）都停了再一起打光。0＝原本那樣每走一步就看要不要打光，批裡只要一個要打，其他人就陪等。
 	//   每個像素取樣的位置、次數、順序和結果都不變，只換做事的先後（Aila & Laine 2009 的 while-while）
-	int it = 0;
+	int it = 0, bandAt = -1; float tNext = -1.0;
 	[loop] while (it < MAXIT)
 	{
 	bool bLit = false, bEnd = false; const int itStop = Regroup > 0.5 ? MAXIT : it + 1;
@@ -423,11 +448,16 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		const bool bStop = t >= tMax || A.T < Stop; if (bStop && (!bThin || gTau <= 1e-6)) { bEnd = true; break; }
 		GN[0]++;
 		// 現在在哪一層、這一層到哪裡為止
-		float3 m = AzrP_At(d, t); int band = -1; float tEnd = 1e9;
-		float probe = t + 0.01 + t * 1e-6;
-		for (int k = 0; k < 6; k++) { if (Edge[k].x <= Edge[k].y) { if (Edge[k].x > probe) tEnd = min(tEnd, Edge[k].x); if (Edge[k].y > probe) tEnd = min(tEnd, Edge[k].y); } }
-		bool3 inTop = bool3(probe > lowTop.x && probe < lowTop.y, probe > midTop.x && probe < midTop.y, probe > ciTop.x && probe < ciTop.y), inBot = bool3(probe > lowBot.x && probe < lowBot.y, probe > midBot.x && probe < midBot.y, probe > ciBot.x && probe < ciBot.y);
-		if (inTop.x && !inBot.x) band = 0; else if (HighOn > 0.5 && inTop.y && !inBot.y) band = 1; else if (HighOn > 0.5 && inTop.z && !inBot.z) band = 2;
+		float3 m = AzrP_At(d, t); const float probe = t + 0.01 + t * 1e-6;
+		// 還沒走出這一段就不用重找（六個交界只在跨過去時才會變）；Regroup 0 照舊每步都找
+		[branch] if (Regroup < 0.5 || !(tNext > probe))
+		{
+			bandAt = -1; tNext = 1e9;
+			for (int k = 0; k < 6; k++) { if (Edge[k].x <= Edge[k].y) { if (Edge[k].x > probe) tNext = min(tNext, Edge[k].x); if (Edge[k].y > probe) tNext = min(tNext, Edge[k].y); } }
+			bool3 inTop = bool3(probe > lowTop.x && probe < lowTop.y, probe > midTop.x && probe < midTop.y, probe > ciTop.x && probe < ciTop.y), inBot = bool3(probe > lowBot.x && probe < lowBot.y, probe > midBot.x && probe < midBot.y, probe > ciBot.x && probe < ciBot.y);
+			if (inTop.x && !inBot.x) bandAt = 0; else if (HighOn > 0.5 && inTop.y && !inBot.y) bandAt = 1; else if (HighOn > 0.5 && inTop.z && !inBot.z) bandAt = 2;
+		}
+		const int band = bandAt; float tEnd = tNext;
 		tEnd = min(tEnd, tMax);
 		const bool bDue = bThin && gTau > 1e-6 && (bStop || band != 0);      // 走完了、或要離開低雲時還有沒打的光：先補打，前後順序才對
 		if (!bDue && band < 0) { if (tEnd >= 1e9) { bEnd = true; break; } t = max(tEnd, probe) + 0.02; continue; }
@@ -453,7 +483,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			{
 				float2 rel = q.xy - CamM.xy; float3 pc = (cam + dir * (te * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
 				float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-				float3 e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
+				float3 e1 = 0.0; [branch] if (any(E1 > 0.0)) e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 				AzrVolSunPt s = AzrVolSun_High(h, d, dot(d, SunDir), SunDir.z, Six); float th = AzrHi_Through(q, SunDir, P_HI) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pix, true), alb = s.Alb * th, x0 = 0.0, x1 = 0.0;
 #if AZR_DISTURB
 				if (DisFire.x > 0.0) s.Sky += AzrVol_Fire(q, d, P_VOL);
@@ -525,10 +555,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			const float tm = gT / gTau; const bool bLay = bThin && tm > 150.0 && (Plane <= 0.0 || tm > 600.0); float tl = bLay ? layT : tm, pit = bLay ? layPit : gPit / gTau, pl = tl * AzrVolK; float3 q = AzrP_At(d, tl); float2 rel = q.xy - CamM.xy; GN[3]++;
 			float3 pc = (cam + dir * (tl * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
 			float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-			float3 e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
+			float3 e1 = 0.0; [branch] if (any(E1 > 0.0)) e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			const float part = A.T * (1.0 - exp(-gTau)); const bool co = (Fast > 1.5 && (pl > 3.0 || A.T < 0.4)) || (bLay && part < 0.25); if (bLay && part < 0.06) AzrPDetail = 0.0;      // 只佔畫面不到 6% 的一層：往太陽取樣不刻小鼓包
 		    const float3 fc = AzrP_Facing(q); AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
-			const float th = (HighOn > 0.5 ? AzrHi_Through(q, SunDir, P_HI) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pl, false), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
+			const float th = (HighOn > 0.5 ? AzrP_Through(q) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pl, false), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
 			// 陽光：直射一次的自己算（真的影子），散射兩次以上的讀 VolSun，同 AzrVolSun_Media
 			if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 			if (Plane > 0.0 && tl < 600.0) o.Sky *= lerp(AzrVol_InLight(q, AzrVol_Dist(q, pl, P_VOL), SunDir, P_VOL), 1.0, smoothstep(400.0, 600.0, tl));      // 雲裡面濃淡的明暗（天光和散射兩次以上的陽光一起）
@@ -537,7 +567,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (LampN > 0) o.Sky += AzrVol_Lamps(q);      // 爆炸、飛彈尾焰
 #endif
 			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0;
-			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5, co); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5, co); }
+			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5, co, ph0); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5, co, ph1); }
 			AzrPDetail = Detail;
 			// 這條視線的雲平均多遠：照「看得到多少」平均。引擎照「走了幾公尺」平均，前面的雲擋掉 98% 之後，後面一百公里的雲還是把平均拉到幾十公里外，近處的灰雲就罩上一層遠方的白霧
 			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
