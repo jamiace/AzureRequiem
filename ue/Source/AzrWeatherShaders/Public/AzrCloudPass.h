@@ -20,6 +20,7 @@ struct FAzrCloudPassInput
 	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
 	bool bHigh = true;      // 有沒有上層雲
 	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
+	FVector4f Band[9];      // 天空切成高、中、低（AzrVolSun_Band）；第一個的 W＝換過去幾成
 	FVector4f AwayA = FVector4f(0, 0, 0, 0);
 	FVector4f AwayB = FVector4f(0, 0, 0, 0);
 	FVector4f PlanePos = FVector4f(0, 0, 0, 0);      // 飛機（東、北、高，m，沒扣風；w＝0 沒有飛機）、機鼻、機背，同 MPC_AzrTrueSun

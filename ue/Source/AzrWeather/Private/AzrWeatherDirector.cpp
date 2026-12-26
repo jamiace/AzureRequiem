@@ -1489,6 +1489,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		const auto V = [Inst](const TCHAR* N) { FLinearColor C(ForceInitToZero); if (Inst) Inst->GetVectorParameterValue(N, C); return FVector4f(C); };
 		static const TCHAR* const Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
 		for (int32 I = 0; I < 6; I++) In.Sky[I] = V(Names[I]);
+		for (int32 I = 0; I < 9; I++) In.Band[I] = FVector4f(TrueSunBand[I]);
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
@@ -1582,6 +1583,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		if (SkyLightComp) SkyLightComp->SetIntensity(1.f);
 	}
 
+	for (int32 I = 0; I < 9; I++) TrueSunBand[I] = FLinearColor(F(T.band[I][0]), F(T.band[I][1]), F(T.band[I][2]), F(T.bandK));
 	TrueSunSkyE = FLinearColor(F(T.sky[0][0] * UE_DOUBLE_PI), F(T.sky[0][1] * UE_DOUBLE_PI), F(T.sky[0][2] * UE_DOUBLE_PI), 0.f);
 	// ---- 六個方向的天空亮度 → 雲材質
 	if (UWorld* W = GetWorld())
