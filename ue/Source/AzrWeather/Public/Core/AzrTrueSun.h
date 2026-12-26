@@ -23,6 +23,9 @@ inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點
 // 大氣（每公里）：接近螢幕三原色的波長；引擎預設 680／550／440 nm 日落後會發桃紅
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.0024, .0020, .0002};
 inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
+/** 傍晚薄霧氣最濃時的米氏散射（同 light.py 的 HAZE）；幾成由 TrueSunHaze 決定 */
+inline constexpr double kTrueSunHazeMie[3] = {.52, 1.1, 1.90}, kTrueSunHazeOzone[3] = {.0025, .0023, .00022}, kTrueSunHazeScatter = .019, kTrueSunHazeAbsorb = .0019;
+double TrueSunHaze(double sunElDeg);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
 

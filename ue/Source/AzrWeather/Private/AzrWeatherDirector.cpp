@@ -1491,22 +1491,13 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		MoonLight->SetAtmosphereSunDiskColorScale(FLinearColor(1.f, 1.f, 1.f, 1.f));
 		MoonLight->SetCastShadows(true);
 
-		// ---- 大氣：全時刻同一組
+		// ---- 大氣：全時刻同一組，只有傍晚多一層薄霧氣（下面每格看太陽仰角）
 		const auto V = [](const double* C) { return FLinearColor(F(C[0]), F(C[1]), F(C[2])); };
 		SkyComp->SetAtmosphereHeight(60.f);
 		SkyComp->SetRayleighScatteringScale(1.f);
 		SkyComp->SetRayleighScattering(V(azrw::kTrueSunRayleigh));
 		SkyComp->SetRayleighExponentialDistribution(8.f);
-		// 引擎把這兩個顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
-		const double MieMax = azrw::kTrueSunMie[2], Mie[3] = {azrw::kTrueSunMie[0] / MieMax, azrw::kTrueSunMie[1] / MieMax, 1.0};
-		SkyComp->SetMieScatteringScale(F(azrw::kTrueSunMieScatter * MieMax));
-		SkyComp->SetMieScattering(V(Mie));
-		SkyComp->SetMieAbsorptionScale(F(azrw::kTrueSunMieAbsorb * MieMax));
-		SkyComp->SetMieAbsorption(V(Mie));
-		SkyComp->SetMieAnisotropy(0.8f);
-		SkyComp->SetMieExponentialDistribution(1.2f);
 		SkyComp->SetOtherAbsorptionScale(1.f);
-		SkyComp->SetOtherAbsorption(V(azrw::kTrueSunOzone));
 		SkyComp->OtherTentDistribution.TipAltitude = 25.f;
 		SkyComp->OtherTentDistribution.Width = 15.f;
 		SkyComp->SetMultiScatteringFactor(1.f);
@@ -1533,6 +1524,24 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			Inst->SetVectorParameterValue(TEXT("LimbDir"), FLinearColor(F(FMath::Sin(LAz) * FMath::Cos(LEl)), F(FMath::Cos(LAz) * FMath::Cos(LEl)), F(FMath::Sin(LEl)), CVarCloudHigh.GetValueOnGameThread() > 0 ? 1.f : 0.f));      // 第四個數＝有沒有上層雲
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
+
+	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
+	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze))
+	{
+		LastTrueSunHaze = Hz;
+		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
+		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
+		double Mie[3];
+		for (int32 I = 0; I < 3; I++) Mie[I] = Mix(azrw::kTrueSunMie[I], azrw::kTrueSunHazeMie[I]);
+		const FLinearColor C(F(Mie[0] / Mie[2]), F(Mie[1] / Mie[2]), 1.f);
+		SkyComp->SetMieScatteringScale(F(Mix(azrw::kTrueSunMieScatter, azrw::kTrueSunHazeScatter) * Mie[2]));
+		SkyComp->SetMieScattering(C);
+		SkyComp->SetMieAbsorptionScale(F(Mix(azrw::kTrueSunMieAbsorb, azrw::kTrueSunHazeAbsorb) * Mie[2]));
+		SkyComp->SetMieAbsorption(C);
+		SkyComp->SetMieAnisotropy(F(Mix(.8, .7)));
+		SkyComp->SetMieExponentialDistribution(F(Mix(1.2, 1.6)));
+		SkyComp->SetOtherAbsorption(FLinearColor(F(Mix(azrw::kTrueSunOzone[0], azrw::kTrueSunHazeOzone[0])), F(Mix(azrw::kTrueSunOzone[1], azrw::kTrueSunHazeOzone[1])), F(Mix(azrw::kTrueSunOzone[2], azrw::kTrueSunHazeOzone[2]))));
+	}
 
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色全時刻同一組
 	FPostProcessSettings& S = PostVolume->Settings;
