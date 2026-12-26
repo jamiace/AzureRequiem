@@ -14,7 +14,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Core/AzrTrueSun.h"
-#include "Core/AzrCloudDisturb.h"
 #include "Core/AzrJsonLite.h"
 #include "Core/AzrWeatherMpc.h"
 #include "Core/AzrWebSky.h"
@@ -1462,16 +1461,6 @@ static void SetBloomTints(FPostProcessSettings& S, const double* T)
 	S.Bloom6Tint = C(5, Def.Bloom6Tint);
 }
 
-// 核彈推開雲。世界座標（引擎 cm）換成雲的座標（扣掉引爆那一刻的風），之後洞就跟著雲飄。最多留最新兩顆，同網頁版
-void AAzrWeatherDirector::AddCloudNuke(const FVector& WorldCm)
-{
-	const FVector2D Wind = GetCloudWindOffsetM();
-	CloudNukes.Insert(FVector4(WorldCm.Y * .01 - Wind.Y, WorldCm.X * .01 - Wind.X, WorldCm.Z * .01, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.), 0);
-	if (CloudNukes.Num() > 2) CloudNukes.SetNum(2);
-}
-static TAutoConsoleVariable<float> CVarCloudNukeT(TEXT("azr.CloudNukeT"), -1.f, TEXT("核對用：0 以上＝在 azr.CloudNukeE、azr.CloudNukeN（m，雲的座標）放一顆停在引爆後這麼多秒的核彈"));
-static TAutoConsoleVariable<float> CVarCloudNukeE(TEXT("azr.CloudNukeE"), 0.f, TEXT("核對用：爆心往東幾公尺"));
-static TAutoConsoleVariable<float> CVarCloudNukeN(TEXT("azr.CloudNukeN"), 0.f, TEXT("核對用：爆心往北幾公尺"));
 // ---- 這次起飛的天空。同一份雲要同時給：雲（自己的步驟、引擎的雲材質）、海和島的雲影、太陽被雲擋住幾成。少接一個，影子就會對不上雲
 static const TCHAR* const SkyVols[6] = {TEXT("VT_AzrVolS"), TEXT("VT_AzrVolV"), TEXT("VT_AzrVolG0"), TEXT("VT_AzrVolG1"), TEXT("T_AzrVolHi"), TEXT("VT_AzrVolSun")};      // 去掉前綴就是材質參數的名稱
 static FString SkyPath(int32 N, const TCHAR* Name) { return N == 0 ? FString::Printf(TEXT("/Game/AzrWeather/Textures/CloudsReal/%s"), Name) : FString::Printf(TEXT("/Game/AzrWeather/Skies/%d/%s"), N, Name); }
@@ -1571,19 +1560,6 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W;
 		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
-		// 遊戲事件推開雲
-		{
-			TArray<FVector4, TInlineAllocator<3>> Ev; const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.;
-			if (const float T = CVarCloudNukeT.GetValueOnGameThread(); T >= 0.f) Ev.Add(FVector4(CVarCloudNukeE.GetValueOnGameThread(), CVarCloudNukeN.GetValueOnGameThread(), 300., T));
-			for (const FVector4& E : CloudNukes) Ev.Add(FVector4(E.X, E.Y, E.Z, Now - E.W));
-			int32 K = 0; float Best = 0.f;
-			for (const FVector4& E : Ev)
-			{
-				azrw::CloudDisturb O; if (K >= 2 || !azrw::NukeDisturb(E.X, E.Y, E.Z, 1000., E.W, O)) continue;
-				In.DisA[K] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); In.DisB[K] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); if (K == 0) In.bDisMoving = E.W < azrw::kNukeRecover + azrw::kNukeRegrow; K++;
-				float Z, Rgb[3]; if (azrw::NukeFire(E.Z, E.W, Z, Rgb) && Rgb[0] > Best) { Best = Rgb[0]; In.FireAt = FVector3f(E.X, E.Y, Z); In.FireCol = FVector3f(Rgb[0], Rgb[1], Rgb[2]); }
-			}
-		}
 		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
 	}
 	// 特效要讀的雲：跟畫面一樣大；關掉時清成沒有雲
