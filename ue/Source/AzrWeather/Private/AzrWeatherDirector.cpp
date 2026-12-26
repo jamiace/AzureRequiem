@@ -303,6 +303,12 @@ AAzrWeatherDirector* AAzrWeatherDirector::FindOrSpawn(UWorld* World)
 	return World->SpawnActor<AAzrWeatherDirector>(AAzrWeatherDirector::StaticClass(), FTransform::Identity, SP);
 }
 
+double AAzrWeatherDirector::DisplayWhite() const
+{
+	if (!PostVolume) return 1; const FPostProcessSettings& S = PostVolume->Settings;
+	return FMath::Pow(2.0, .5 * (S.AutoExposureMinBrightness + S.AutoExposureMaxBrightness) - S.AutoExposureBias);      // 固定曝光時最低＝最高
+}
+
 void AAzrWeatherDirector::BeginPlay()
 {
 	Super::BeginPlay();

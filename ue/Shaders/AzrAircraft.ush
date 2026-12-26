@@ -43,6 +43,8 @@ float3 AzrAir_Moon(float3 Base, float Metal, float Rough, float Coat, float Coat
 	const float3 F0 = lerp(0.04, Base, Metal), s = (F0 + (1.0 - F0) * F) * (AzrAir_GGX(a, NoH) * AzrAir_Vis(a, NoL, NoV)) + Base * (1.0 - Metal) / 3.14159265; const float Fc = Coat * (0.04 + 0.96 * F), Fv = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0));
 	return Col * NoL * (s * (1.0 - Fv) + Fc * AzrAir_GGX(ac, NoH) * AzrAir_Vis(ac, NoL, NoV)) * max(White, 1e-3);
 }
+// 夜裡的機身補光（網頁 GltfModels.ts uSkinFill）：朝鏡頭的面多一點，只有漫射。Fill 白天是 0
+float3 AzrAir_Fill(float3 Base, float Metal, float3 N, float3 V, float3 Fill, float White) { return Fill * Base * (1.0 - Metal) / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
 // 座艙玻璃，照網頁 GltfModels.ts prepare：金屬 .85、粗糙 .08、四周反光 × 1.6，整片再乘模型自己的不透明度（一般的半透明混合）
 float3 AzrAir_Glass(float3 Base, float Alpha, float3 N, float3 V, TextureCube Env, SamplerState Smp)
 {

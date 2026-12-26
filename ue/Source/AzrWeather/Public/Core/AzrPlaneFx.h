@@ -22,8 +22,9 @@ inline double NightAt(double sunElDeg) { return 1 - Smooth(-.15, .34, std::sin(s
 /** 只照飛機的夜間月光，整組照網頁 src/render/skyLight.ts aircraftNight（數值、公式、方向都一樣；檢查：tools/ue/f14/night_parity_test.cpp）
  *    46.75 導演：「夜晚飛機太暗，要反射月光；夜裡飛機要比地面亮很多很多」、46.76 導演：「太亮了，降低40%亮度」。
  *    太陽 10 度以上全部沒有作用；太陽 −1 度以上沿太陽那側、帶日光色，−8 度以下轉成月亮那側、冷白月光；仰角至少墊到約 24 度。
+ *  fill 機身補光（網頁 45.28 skinFill，導演：「追尾視角時自機暗暗的，打個自帶光」）：天光 × 1.6 ＋ 直射 × .4，太陽 −6 度以下和網頁一樣；−1 度以上不給（白天要不要，等導演決定）
  *  dir 朝光源（北、東、上）；col 強度×顏色（網頁單位：1＝畫面剛好白）；amb 四周實景的倍率；dirK 引擎太陽、月亮照到機身的倍率。晴天（網頁 storm 0） */
-struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}; double amb = 1, dirK = 1; };
+struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}, fill{0, 0, 0}; double amb = 1, dirK = 1; };
 inline NightLight AircraftNight(const V3& sun, const V3& moon)
 {
 	// 網頁的日光色（晴天預設 × 下午暖色 × 大氣透射）調成亮度 .86，太陽 0～11 度每半度一格；由網頁程式算出來
@@ -32,7 +33,9 @@ inline NightLight AircraftNight(const V3& sun, const V3& moon)
 	const double tN = Clamp((-6 - el) / 6, 0, 1), up = Clamp((moon.z - .01) / .2, 0, 1), sceneK = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up), k = 1 - (.18 * (1 - Smooth(6, 10, el)) + (.4 - .18) * (1 - Smooth(-6, -1, el)));
 	const double e = Clamp(el * 2, 0, 22); const int i = std::min(int(e), 21); const double t = e - i, g = (3.0 + 1.6 * (1 - sceneK) * f) * w * k;
 	const auto C = [&](int c, double m) { return Mix(Mix(Sun[i][c], Sun[i + 1][c], t), m, f) * g; };
-	NightLight o; o.dir = Unit(Unit({moon.x, moon.y, std::max(moon.z, .42)}) * f + Unit({sun.x, sun.y, std::max(sun.z, .42)}) * (1 - f)); o.col = {C(0, .78), C(1, .87), C(2, 1.0)}; o.amb = (1 + 2.2 * w) * k; o.dirK = k; return o;
+	NightLight o; o.dir = Unit(Unit({moon.x, moon.y, std::max(moon.z, .42)}) * f + Unit({sun.x, sun.y, std::max(sun.z, .42)}) * (1 - f)); o.col = {C(0, .78), C(1, .87), C(2, 1.0)}; o.amb = (1 + 2.2 * w) * k; o.dirK = k;
+	// 夜裡的天光色 0x192a46 × .36 × .8 × π × 1.6，場景月光色 (.55, .68, 1) × .24 × 1.2 × π × .4
+	const double fw = 1 - Smooth(-6, -1, el), fh = .36 * .8 * 3.141592653589793 * 1.6, fm = .24 * 1.2 * 3.141592653589793 * .4 * sceneK; o.fill = V3{.009721217, .023153366, .061246054} * (fh * fw) + V3{.55, .68, 1.0} * (fm * fw); return o;
 }
 
 // ---- 水氣的強度。Hum＝空氣濕度（網頁：晴 .8、陰 1、雨 1.25）；F-14 最大過載 8
@@ -60,6 +63,8 @@ inline double Rand(unsigned a, unsigned b, unsigned c) { unsigned h = a * 0x9E37
 struct PuffKind { double vx, vy, life0, life1, s0, s1, aK, aMax, drag; };
 inline constexpr PuffKind PuffWing{1, 2.5, .2, .36, 2.0, 5.4, .62, .9, .6}, PuffTail{1, 2, .18, .3, 1.5, 4.2, .58 * .75, .85, .6}, PuffFin{1, 2, .18, .3, 1.5, 4.2, .58 * .55, .85, .6}, PuffSonic{0, 0, .1, .18, 2.2, 4.5, .5, .5, .4};
 inline double PuffSize(double a, double b, double t) { return a + (b - a) * (1 - (1 - t) * (1 - t)); }
-inline double PuffFade(double t) { return (1 - t) * (1 - t * .3) * std::min(1.0, t * 12 + .25); }
+inline double PuffFade(double t) { return (1 - t) * (1 - t * .3) * Smooth(0, 1, t * 12); }      // 淡入照網頁 46.82 的 fadeIn：從 0 開始，不會一冒出來就有兩成五
+/** 音爆什麼時候炸（網頁 Sim.ts updateBooms）：降到 .95 馬赫以下、而且離上次過了 20 秒才準備好；到 1 馬赫炸一次。導演 42.14：「音爆後面還有兩三次較弱的」 */
+struct BoomOnce { bool armed = false; double since = 99; bool Step(double speed, double dt) { since += dt; const double m = speed / 340; if (m < .95 && since > 20) armed = true; else if (armed && m >= 1) { armed = false; since = 0; return true; } return false; } };
 constexpr double PuffAmount = 1.0 / 3;      // 47.03 導演：顆數是 46.87 的三分之一，大小、濃度不變
 }  // namespace azrw::plane

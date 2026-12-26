@@ -251,13 +251,15 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		if (bOn || bNightMoon)
 		{
 			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
-			bNightMoon = bOn; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, L.amb), C(L.col.x, L.col.y, L.col.z, L.dirK);
-			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); }
+			bNightMoon = bOn; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, L.amb), C(L.col.x, L.col.y, L.col.z, L.dirK), Fi(L.fill.x, L.fill.y, L.fill.z, 0);
+			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); }
 		}
 	}
 	const double Nz = azrw::plane::NozzleClose(S);
 	if (FMath::Abs(Nz - NozzleSet) > .002) { NozzleSet = Nz; for (UMaterialInstanceDynamic* D : Mids) D->SetScalarParameterValue(TEXT("NozzleClose"), static_cast<float>(Nz)); }
 }
+
+void AAzrF14::SetNose(bool bOn) { if (bOn == Fx.bNose) return; Fx.bNose = bOn; for (UStaticMeshComponent* C : Parts) if (C) C->SetVisibility(!bOn); }
 
 FString AAzrF14::SurfaceCsv(bool bHeader) const
 {
