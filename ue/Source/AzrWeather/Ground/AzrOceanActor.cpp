@@ -132,7 +132,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1;
+	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
