@@ -1,0 +1,9 @@
+# 人在薄雲、厚雲裡（爬升路線裡穿雲的那兩段；兩段分開算平均，不要和整條路線混在一起）
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 0; azr.CloudPass.ThinLight 1
+set 先走再打光: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.ThinLight 1
+set 加照不到的不走: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.ThinLight 1
+set 加薄雲少打光2: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.ThinLight 2
+set 加薄雲少打光3: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.ThinLight 3
