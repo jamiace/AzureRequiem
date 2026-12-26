@@ -4,6 +4,7 @@
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
 #include "AzrCloudPass.h"
+#include "Ground/AzrIslandActor.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -24,6 +25,8 @@
 #include "Engine/Canvas.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -527,6 +530,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	ApplyToScene(bSunSwitched);
 	if (bSun) ApplyTrueSun(bSunSwitched);
 	PushMPC();
+	UpdateCloudDisturb(Dt);
 	UpdateCloudShadowMap();
 	PushCloudPass();
 	UpdateNightDome();
@@ -1556,12 +1560,34 @@ void AAzrWeatherDirector::PushCloudPass()
 		static const TCHAR* const Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
 		for (int32 I = 0; I < 6; I++) In.Sky[I] = V(Names[I]);
 		for (int32 I = 0; I < 9; I++) In.Band[I] = FVector4f(TrueSunBand[I]);
+		for (int32 I = 0; I < 6; I++) In.Lid[I] = FVector4f(TrueSunLid[I]);
+		if (W) if (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(W)); It) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
+		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire);
+		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
+		In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
+		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W;
 		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
 		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
+	}
+	// 特效要讀的雲：跟畫面一樣大；關掉時清成沒有雲
+	if (!bCloudFxTried)
+	{
+		bCloudFxTried = true; CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudCover.RT_AzrCloudCover"))); CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudDist.RT_AzrCloudDist")));
+		if (!CloudFxRT[0] || !CloudFxRT[1]) { CloudFxRT.Reset(); UE_LOG(LogAzrWeather, Warning, TEXT("沒有 RT_AzrCloudCover、RT_AzrCloudDist：特效不會被雲擋住，要跑 ue/Scripts/azr_cloud_fx.py")); }
+	}
+	if (CloudFxRT.Num() == 2)
+	{
+		if (In.bOn)
+		{
+			FIntPoint Sz(0, 0); if (const UWorld* W = GetWorld(); W && W->GetGameViewport() && W->GetGameViewport()->Viewport) Sz = W->GetGameViewport()->Viewport->GetSizeXY();
+			if (Sz.X > 0 && Sz.Y > 0) { for (UTextureRenderTarget2D* T : CloudFxRT) if (T->SizeX != Sz.X || T->SizeY != Sz.Y) T->ResizeTarget(Sz.X, Sz.Y); In.FxCover = CloudFxRT[0]; In.FxDist = CloudFxRT[1]; }
+		}
+		else if (bCloudFxOn) { UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[0], FLinearColor(0.f, 0.f, 0.f, 1.f)); UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[1], FLinearColor(1.e9f, 0.f, 0.f, 0.f)); }
+		bCloudFxOn = In.FxCover != nullptr;
 	}
 	AzrSetCloudPass(In);
 }
@@ -1650,6 +1676,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	}
 
 	for (int32 I = 0; I < 9; I++) TrueSunBand[I] = FLinearColor(F(T.band[I][0]), F(T.band[I][1]), F(T.band[I][2]), F(T.bandK));
+	for (int32 I = 0; I < 6; I++) TrueSunLid[I] = FLinearColor(F(T.lid[I][0]), F(T.lid[I][1]), F(T.lid[I][2]), 1.f);
 	TrueSunSkyE = FLinearColor(F(T.sky[0][0] * UE_DOUBLE_PI), F(T.sky[0][1] * UE_DOUBLE_PI), F(T.sky[0][2] * UE_DOUBLE_PI), 0.f);
 	// ---- 六個方向的天空亮度 → 雲材質
 	if (UWorld* W = GetWorld())
