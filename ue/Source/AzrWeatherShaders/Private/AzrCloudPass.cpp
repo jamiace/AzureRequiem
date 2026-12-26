@@ -454,11 +454,11 @@ void Render(FPostOpaqueRenderParameters& P)
 
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
 	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z);
-	// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入；日落的光從旁邊照進雲底下，不扣）、鏡頭在雲底附近以下（1,200～1,800 m 漸出）才有，雲海上看出去完全不變【提案】
+	// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入；日落的光從旁邊照進雲底下，不扣）、鏡頭在雲底附近以下（1,100～1,450 m 漸出）才有；導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
 	{
 		const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
 		const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
-		X->UnderK = float(CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1200.0, 1800.0, Cam.Z)));
+		X->UnderK = float(CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, Cam.Z)));
 	}
 	X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FRHIBlendState* Blend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();

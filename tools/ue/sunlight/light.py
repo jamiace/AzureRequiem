@@ -207,7 +207,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
-    if P.get("under", UNDER) > 0 and sel0 > 8: L = np.maximum(L - Z(airshade(airs[0], a4, e4, cam[2], np.where(sea, dist, 400.)[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4])) * P.get("under", UNDER) * float(ss((sel0 - 8) / 7) * (1 - ss((cam[2] - 1200) / 600))), L * .2)
+    if P.get("under", UNDER) > 0 and sel0 > 8: L = np.maximum(L - Z(airshade(airs[0], a4, e4, cam[2], np.where(sea, dist, 400.)[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4])) * P.get("under", UNDER) * float(ss((sel0 - 8) / 7) * (1 - ss((cam[2] - 1100) / 350))), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; img = U.post(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), out)
