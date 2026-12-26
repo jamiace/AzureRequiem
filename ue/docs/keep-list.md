@@ -115,3 +115,4 @@
 2. 動到雲形或雲區：跑 `tools/ue/cloud_vol/ring_gap.cpp`（海平線一整圈有沒有無雲的空帶），沒過不合併。
 3. 動到著色器：`tools/ue/shader_defuse_check.py`。
 4. 這份表裡「還在」的項目，合併後不能變成「掉了」。
+5. 動到雲形、打光、雲的繪製、海或飛機：固定機位重查。`python3 -I tools/ue/recheck/make_shots.py <清單.json>` 用 `-AzrShots` 拍，`compare.py make` 跟上次通過的那批並排、逐題填，`compare.py check` 回 0 才合併。導演提過、修過的每一題都在裡面；新的抱怨修好後加一個機位，機位只加不搬。
