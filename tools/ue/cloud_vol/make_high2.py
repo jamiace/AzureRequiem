@@ -8,7 +8,7 @@ A＝很慢的高低起伏
 import os, sys
 import numpy as np
 from PIL import Image
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates
 N = int(os.environ.get("AZR_HI_N", 4096)); OUT = sys.argv[1]; SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 21; rng = np.random.default_rng(SEED)
 fy = np.fft.fftfreq(N)[:, None].astype("f4") * N; fx = np.fft.rfftfreq(N)[None].astype("f4") * N      # 一圈幾個波
 
@@ -43,8 +43,14 @@ def groups(cover):
     d = p - 1.0 + 1.9 * sm(-.35, .75, g) - 1.6 * sm(.35, -.6, g); b = 1 - np.exp(-np.maximum(d, 0) / .75); return b * (.42 + .58 * sm(-.6, 1., noise(20, 70, 1.8, 1.6))) * sm(-.55, -.2, g)
 
 
+def clean(a, r=11, lo=.10, hi=.42):
+    """清掉零星小點：一格 22 m，周圍 r 格（約 240 m）裡大多沒有雲的地方收掉。不清的話，雲邊和縫裡是一排小圓珠"""
+    return a * sm(lo, hi, gaussian_filter(sm(0, .10, a), r, mode="wrap"))
+
+
 R = flow(deck(.66, (4, 15), .34, 1.7, .48), 70); G = flow(deck(.45, (4, 16), .30, 2.2, .40), 60)
+R, G = clean(R), clean(G)
 A = noise(1.5, 9, 1.8) * .17 + .5
-B = flow(groups(.24), 50)
+B = clean(flow(groups(.24), 50))
 o = np.stack([R, G, B, A], -1); print("平均", o.mean((0, 1)).round(3), "有雲（>.08）", (o > .08).mean((0, 1)).round(3))
 os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + rng.random((N, N, 1), dtype="f4")).astype("u1"); o.tofile(OUT + "/Hi2.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi2.png")
