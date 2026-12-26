@@ -1,0 +1,66 @@
+// =====================================================================================================
+// AzrCloudDisturb.ush：遊戲事件（核彈、以後的大型爆炸）推開固定立體雲。不改烤好的資料，只在讀雲之前把座標換掉。
+//   雲、往太陽取樣、雲影圖、海面、機身霧、進雲判定，讀雲都要經過 AzrVol_Uvw 和 AzrVol_Dist（AzrCloudVol.ush），所以只在那兩個函式各接一次，
+//   所有地方看到的就是同一片被推開的雲，不會有哪一處漏掉。沒有事件時（AzrDisN＝0）只多一次判斷，結果一字不差。
+//   會動的時間曲線全部在 C++（AzrCloudDisturb.h），每格只送「現在」的數值；這裡沒有時間、不看鏡頭、不記上一格。
+//   事件的位置是雲的座標（東、北，m，已扣掉風），所以洞跟著雲一起飄。
+//
+// 和網頁版（src/render/cloudBlast.ts）的差別：
+//   一樣的：洞的半徑 R、外緣 R2、擴張和恢復的時間、雲環加濃、雲環抬高、最多兩顆、雲影和往太陽取樣用同一個洞。
+//   不一樣的【提案】：
+//   1. 網頁版把所有雲讀回爆心那一點，洞邊的雲被橫著拉長十幾倍。這裡最多只推 AzrDisB.y 成（洞裡的雲同時往外移、同時被削掉），洞邊的雲還是一朵一朵的。
+//   2. 網頁版的洞是一個正圓、濃度直接乘掉。這裡是把雲面往裡削（和雲自己慢慢消散同一個動作，tools/ue/cloud_evo），薄的先沒、厚的後沒，洞邊凹凸不齊。
+//   3. 網頁版恢復時原來的雲淡入。這裡是從每朵的中心重新長大，沒有淡入淡出（導演規則：雲不准淡入淡出）。
+// =====================================================================================================
+#pragma once
+#define AZRD_MAX 2      // 同時最多幾顆；再多時最新的蓋掉最舊的（同網頁版）
+#ifndef AZRD_STATIC
+#define AZRD_STATIC static
+#endif
+AZRD_STATIC int AzrDisN = 0;                  // 現在有幾顆。每支著色器一開始填好
+AZRD_STATIC float4 AzrDisA[AZRD_MAX];         // x、y＝爆心（東、北，m，雲的座標）、z＝洞的半徑 R（m）、w＝外緣 R2（m）。[0]＝最新的一顆
+AZRD_STATIC float4 AzrDisB[AZRD_MAX];         // x＝洞裡的雲削掉幾公尺（AZRD_GONE＝全沒、0＝長回來了）、y＝往外推幾成（0～1）、z＝雲環最多抬高幾公尺、w＝雲環加濃（0＝不加）
+static const float AZRD_GONE = 560.0;         // 貼圖裡雲面最深只存到 256 m，削這麼多一定沒有了
+static const float AZRD_BAND = 0.16;          // 洞邊凹凸的寬度：R 的幾成【提案】
+// 每支著色器一開始呼叫一次（不呼叫＝沒有事件）。沒用到的那顆傳全 0
+void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { AzrDisA[0] = A0; AzrDisB[0] = B0; AzrDisA[1] = A1; AzrDisB[1] = B1; AzrDisN = A0.z > 1.0 ? (A1.z > 1.0 ? 2 : 1) : 0; }
+struct AzrDisPt { float3 q; float cut; float gain; float grow; float far; };      // q＝去哪裡讀、cut＝雲面往裡削幾公尺、gain＝濃度乘幾倍、grow＝這裡的座標被壓縮最多幾倍（跨步時要除）、far＝離有雲的地方至少多遠（m，0＝不知道）
+// x、y、z（東、北、高，m）→ 被推開之前在哪裡
+//   離爆心 r。r ≤ R：整塊往外推，q＝r ×（1 − 推）；R～R2：推的量平滑收到 0；R2 以外不動。頭尾的斜率都接得上，不會有折線
+AzrDisPt AzrDis_One(float4 A, float4 B, float3 m)
+{
+	AzrDisPt o; o.q = m; o.cut = 0.0; o.gain = 1.0; o.grow = 1.0; o.far = 0.0;
+	const float dx = m.x - A.x, dy = m.y - A.y, r2 = dx * dx + dy * dy, R = A.z, R2 = A.w; if (R <= 1.0 || r2 >= R2 * R2) return o;
+	const float r = sqrt(r2), W = max(R2 - R, 100.0), t = saturate((r - R) / W), push = B.y * (1.0 - t * t * (3.0 - 2.0 * t));      // 推幾成的 R
+	const float rq = r <= R ? r * (1.0 - B.y) : r - R * push, k = r > 1.0 ? rq / r : 1.0 - B.y;
+	o.q.x = A.x + dx * k; o.q.y = A.y + dy * k;
+	// 雲環：靠近洞的那一側往上堆，往外慢慢落回原來的高度。最低、最高兩端不動，才不會被雲層的頂切平
+	const float ring = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.32, 0.88, t)), u = saturate((m.z - AZRV_Z0) / AZRV_H); o.q.z = m.z - B.z * ring * 4.0 * u * (1.0 - u); o.gain = 1.0 + B.w * ring;
+	// 削：洞裡全部、洞邊凹凸不齊。rag＝公里級的起伏（約 −1～1），看的是雲原本在哪裡，所以雲往外移時起伏跟著走，不會在雲上滑
+	const float rag = 0.40 * sin(o.q.x / 1130.0 + 1.7 * sin(o.q.y / 2310.0)) + 0.34 * sin(o.q.y / 890.0 + 1.5 * sin(o.q.x / 1970.0 + 1.0)) + 0.26 * sin((o.q.x + o.q.y) / 540.0 + o.q.z / 700.0);
+	const float w = AZRD_BAND * R + 300.0; o.cut = B.x * (1.0 - smoothstep(R - 0.9 * w, R + 0.35 * w, r + 0.8 * rag * w)) * (1.0 + 0.25 * rag);      // 長回來時有的地方先、有的地方後
+	o.grow = 1.0 + (R * B.y * 6.0 * t * (1.0 - t) + 4.0 * B.z * 0.4) / W + 2.4 * B.x / (1.25 * w);
+	if (B.x >= AZRD_GONE - 1.0) o.far = max(R - 1.75 * w - r, 0.0);
+	return o;
+}
+// 全部事件一起。最新的一顆推的是「已經被前一顆推過的雲」，所以先還原最新的，再還原舊的
+AzrDisPt AzrDis_At(float3 m)
+{
+	AzrDisPt o; o.q = m; o.cut = 0.0; o.gain = 1.0; o.grow = 1.0; o.far = 0.0;
+	for (int k = 0; k < AZRD_MAX; k++)
+	{
+		if (k >= AzrDisN) break;
+		const AzrDisPt e = AzrDis_One(AzrDisA[k], AzrDisB[k], o.q); o.q = e.q; o.cut = max(o.cut, e.cut); o.gain *= e.gain; o.grow *= e.grow; o.far = max(o.far, e.far);
+	}
+	return o;
+}
+// 離雲面多遠 s（在原本的位置讀到的）→ 現在離雲面多遠。雲外的距離除以壓縮的倍率，跨步才不會跨過雲；洞裡直接回傳離洞邊多遠，一步跨過去
+float AzrDis_Dist(AzrDisPt o, float s)
+{
+	const float v = s - o.cut; return v > -60.0 ? v : min(-60.0 + (v + 60.0) / o.grow, -o.far);
+}
+// 沒有立體資料的雲（地平線的假雲、上層雲）用：這個位置還剩幾成雲（0～1）。只看水平位置，邊比較軟
+float AzrDis_Keep(float2 p)
+{
+	float k = 1.0; for (int i = 0; i < AZRD_MAX; i++) { if (i >= AzrDisN) break; const float dx = p.x - AzrDisA[i].x, dy = p.y - AzrDisA[i].y; k *= 1.0 - saturate(AzrDisB[i].x / 250.0) * (1.0 - smoothstep(0.85 * AzrDisA[i].z, 1.07 * AzrDisA[i].z + 1.0, sqrt(dx * dx + dy * dy))); } return k;
+}

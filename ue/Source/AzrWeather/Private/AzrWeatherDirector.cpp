@@ -3,6 +3,7 @@
 
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
+#include "AzrCloudPass.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -234,7 +235,8 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 }
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}};
+// 最後一項：飛機、島不在雲裡投影子。引擎把影子裡的陽光整份拿掉（連散射過的也拿掉），濃雲裡飛機的影子就變成機身下方一塊深藍、帶顆粒的洞；真的雲裡光從四面八方散過來，會把它補滿（安裝版 0.50.0，雲端開關各拍一次確認）
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
@@ -244,9 +246,14 @@ static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 0.5f
 static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 2.0f, TEXT("同上：沒有雲的地方一次跳幾步（4＝不變）。步數減半時要一起改 2，不然會跳過高空薄雲，出現一條條橫線"));
 static TAutoConsoleVariable<int32> CVarKitLite(TEXT("azr.KitLite"), 0, TEXT("元件天空的雲用精簡版材質：1＝用得到的時候換上（用不到的功能從著色器裡拿掉，畫面照理一樣）、0＝一律完整版【提案，未在 Unreal 量】"));
 static TAutoConsoleVariable<int32> CVarCloudVol(TEXT("azr.CloudVol"), 0, TEXT("1＝固定在世界座標的立體雲（M_AzrCloudVol，ue/Scripts/build_cloud_vol.py）代替元件天空的低雲；0＝舊的雲【提案】"));
-static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 7.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。打光一步只算一次，25 m 時濃雲的灰面會有砂紙狀顆粒。所有方向、所有高度都一樣長【提案】"));
+static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 12.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。打光一步只算一次，25 m 時濃雲的灰面會有砂紙狀顆粒；7 m 時貼著雲底往遠處看，一格要算的光是 25 m 的三倍多，顯示卡會重置（金光 82.7 秒），不要再調小。所有方向、所有高度都一樣長【提案】"));
 static double VolStepM() { return FMath::Clamp(double(CVarVolStep.GetValueOnAnyThread()), 5.0, 200.0); }
+// 引擎算空氣發的光時，把雲影裡的空氣也當成曬得到太陽：低太陽逆光看海平線，遠雲前面多蓋一層亮光，明暗差只剩照片的三分之一。打開後影子裡的空氣就不發這份光（12-26，離線對照照片 24、26、35、51）
+static TAutoConsoleVariable<float> CVarAirShadow(TEXT("azr.AirShadow"), 0.f, TEXT("（真的太陽光才生效；還在雲端 Unreal 比對，先關）雲影落在空氣上幾成：1＝影子裡的空氣曬不到太陽（真的情形）；0＝引擎原本的樣子【提案】"));
+static TAutoConsoleVariable<int32> CVarSunVol(TEXT("azr.SunVol"), 1, TEXT("固定立體雲的陽光：1＝散射兩次以上的光讀預先算好的 VolSun（bake_sun.py），0＝引擎的一階多重散射（舊）"));
 static TAutoConsoleVariable<int32> CVarTrueSun(TEXT("azr.TrueSun"), 1, TEXT("（azr.CloudVol 1 才生效）1＝真的太陽光：雲、天空、曝光只由太陽和月亮在哪決定；0＝固定立體雲配舊的打光【提案】"));
+static TAutoConsoleVariable<int32> CVarCloudHigh(TEXT("azr.CloudHigh"), 1, TEXT("（azr.CloudVol 1、azr.TrueSun 1 才生效）1＝固定立體雲上面加中層雲、卷雲絲、一整片高空薄雲（AzrCloudVolHigh.ush）；0＝只有低雲【提案】"));
+static double VolZeroSteps(bool bHighLayers) { const double N = FMath::Max(1.0, FMath::FloorToDouble(100.0 / VolStepM())); return bHighLayers ? 2.0 * FMath::FloorToDouble((N - 1.0) * 0.5) + 1.0 : N; }      // 空的地方一次跳幾步（約 100 m，和 AzrVol_Near 的 185 m 配合）；有上層雲時一定是單數，同 AzrHi_SkipSteps
 static TAutoConsoleVariable<int32> CVarKitWetMode(TEXT("azr.KitWetMode"), -1, TEXT("陰、雨、雷雨的雲：-1＝全解析度直接畫、0＝四分之一解析度累積、1＝二分之一"));
 static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 1, TEXT("日落到入夜的光色照 AzrDuskKeys.json 的關鍵點連續變化：0＝關、1＝開（遊戲預設；拍圖不套）、2＝拍圖也套（拍玩家看到的樣子）。開著時太陽低於 8 度的光色由關鍵點決定，認可的日落 08、09 會變【提案】"));
 static TAutoConsoleVariable<float> CVarKitNearMax(TEXT("azr.KitNearMax"), 1.4f, TEXT("元件天空、白天、貼近最低雲底（400 m 內）與在雲裡：看畫面的步數最多乘幾倍（1＝不加；3＝原本寫死的值，多約 20 毫秒）"));
@@ -511,6 +518,8 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	ApplyToScene(bSunSwitched);
 	if (bSun) ApplyTrueSun(bSunSwitched);
 	PushMPC();
+	UpdateCloudShadowMap();
+	PushCloudPass();
 	UpdateNightDome();
 }
 
@@ -660,7 +669,16 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			// 雲影圖（投到地面、海面）的解析度與取樣數倍率：屬性名稱照 UE 5.x 的 UDirectionalLightComponent（5.9 未實測，找不到會記一次警告）
 			SetFloatByName(SunLight, TEXT("CloudShadowExtent"), RealLook(A) ? A[P::SunRealShadowKm] : 150.0);
 			SetFloatByName(SunLight, TEXT("CloudShadowMapResolutionScale"), A[P::CloudShadowMapResolution]);
-			SetFloatByName(SunLight, TEXT("CloudShadowRaySampleCountScale"), A[P::CloudShadowMapRaySamples]);
+			SetFloatByName(SunLight, TEXT("CloudShadowRaySampleCountScale"), A[P::CloudShadowMapRaySamples] * (bCloudThickWas ? 4.8 : 1.0));
+			SunLight->MarkRenderStateDirty();
+		}
+		// 上層雲開著時雲層厚 4.8 倍，投到海、島的雲影圖是沿整層平分取樣：取樣數跟著乘，低雲的影子才不會變糊
+		const bool bThick = bTrueSunWas && CVarCloudHigh.GetValueOnGameThread() > 0;
+		if (bThick != bCloudThickWas)
+		{
+			bCloudThickWas = bThick;
+			if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ShadowMap.RaySampleMaxCount"))) C->Set(bThick ? 512.f : 128.f, ECVF_SetByCode);
+			SetFloatByName(SunLight, TEXT("CloudShadowRaySampleCountScale"), A[P::CloudShadowMapRaySamples] * (bThick ? 4.8 : 1.0));
 			SunLight->MarkRenderStateDirty();
 		}
 	}
@@ -871,6 +889,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const APlayerCameraManager* TraceCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 		// 固定立體雲：從低到高是同一片，取樣也用同一組（舊雲 10,000 呎的那組），不隨鏡頭高度換，爬升時顆粒和濃淡才不會在某個高度跳一下【提案，未在 Unreal 飛過】
 		const bool bFixedVol = (VolCloudMat || VolSunMat) && CVarCloudVol.GetValueOnGameThread() > 0;
+		const bool bVolHigh = bFixedVol && bTrueSunWas && CVarCloudHigh.GetValueOnGameThread() > 0;      // 固定立體雲上面的中層雲、高空雲
 		const bool bHigh = bFixedVol || azrw::CloudTraceHigh(A, TraceCam ? TraceCam->GetCameraLocation().Z * 0.01 : 0.0, bCloudTraceHigh);
 		// 雲底以下：合成模式 0 會把山後面的雲塗到山稜上，留下一格格黑階梯（2026-12-24 四種設定對照）→ 改用 1；進雲以後回到 0。上下各留幾百呎，不會來回跳【提案】
 		const double LowCamFt = bFixedVol ? 10000.0 : TraceCam ? TraceCam->GetCameraLocation().Z / 30.48 : 0.0;
@@ -911,7 +930,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		const double KitFarStep = FMath::Clamp(double(CVarKitFarStep.GetValueOnGameThread()), 0.3, 1.0);
 		const double KitFarK = bLow && A[P::CloudRealKit] > 0.5 && A[P::CloudRealKitRound] > 0.5 && A[P::CloudRealKitFar] > 0.0 && A[P::CloudTracingMaxKm] > 100.0 ? FMath::Max(1.001, FMath::Clamp(A[P::CloudTracingMaxKm] * (2.68 / 190.0), 1.0, 2.68) * KitFarStep) : 1.0;
 		const float KitFarDist = DuskGrow(A, SunState.elevationDeg) > 0.0005 ? CVarKitFarDistDusk.GetValueOnGameThread() : CVarKitFarDist.GetValueOnGameThread();      // 只有遠雲開著（KitFarK > 1）才會用到      //li46
-		const float DistKey = CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread() + (bKitFast ? 0.5f : 0.f) + 0.01f * KitFastKm + 0.001f * KitFarDist + (bFixedVol ? 1.0e5f + float(VolStepM()) : 0.f);
+		const float DistKey = CVarRealHighDist.GetValueOnGameThread() + 1000.f * CVarKitHighDist.GetValueOnGameThread() + (bKitFast ? 0.5f : 0.f) + 0.01f * KitFastKm + 0.001f * KitFarDist + (bFixedVol ? 1.0e5f + float(VolStepM()) : 0.f) + (bVolHigh ? 2.0e5f : 0.f);
 		static float LastRealHighDist = -1.f;
 		static bool bFarWas = false;
 		const bool bTraceModeChanged = !bHaveCloudTraceMode || bHigh != bCloudTraceHigh || bLow != bCloudLowMode || bDuskSteps != bCloudDuskSteps || LastRealHighDist != DistKey || KitFarK != GKitFarK || bFarReady != bFarWas;
@@ -919,7 +938,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		LastRealHighDist = DistKey;
 		GKitFarK = KitFarK;
 		bCloudDuskSteps = bDuskSteps;
-		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bFixedVol ? F(FMath::Max(1.0, FMath::FloorToDouble(100.0 / VolStepM()))) /* 空的地方一次跳約 100 m，和 AzrVol_Near 的 185 m 配合 */ : bDuskSteps ? (KitFarK > 1.0 ? FMath::Max(2.f, FMath::RoundToFloat(F((A[P::CloudRealKitUCov] <= 0.0 ? 6.0 : 3.0) * KitFarStep))) : 2.f) : bKitFastDay ? CVarKitDayZero.GetValueOnGameThread() : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
+		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bFixedVol ? F(VolZeroSteps(bVolHigh)) : bDuskSteps ? (KitFarK > 1.0 ? FMath::Max(2.f, FMath::RoundToFloat(F((A[P::CloudRealKitUCov] <= 0.0 ? 6.0 : 3.0) * KitFarStep))) : 2.f) : bKitFastDay ? CVarKitDayZero.GetValueOnGameThread() : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
 		if (RealLook(A) && (!bHaveCloudTraceMode || bLow != bCloudLowMode))
 		{
 			if (IConsoleVariable* ModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode"))) ModeCVar->Set(bLow ? 1 : 0, ECVF_SetByCode);
@@ -990,7 +1009,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		             P::CloudRealKitCAmt, P::CloudRealKitACov, P::CloudRealKitABaseM, P::CloudRealKitAThickM, P::CloudRealKitBCov, P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitUCov, P::CloudRealKitUBaseM, P::CloudRealKitUThickM, P::CloudRealKitFront}))
 		{
 			azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
-			if (bFixedVol) { L.bottomKm = 0.02; L.heightKm = 2.75; }      // 立體雲高 700～2,748 m；遠處跟著地球彎，最低到海面
+			if (bFixedVol) { L.bottomKm = 0.02; L.heightKm = bVolHigh ? 13.2 : azrw::kVolTopKm; }      // 立體雲高 700～2,748 m，上層雲到 13,000 m；遠處跟著地球彎，最低到海面
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
 			CloudComp->SetLayerHeight(F(L.heightKm));
 		}
@@ -1142,12 +1161,9 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 		// 寫實外觀：太陽低時一樣投雲影（傍晚的大塊雲影），只在快落到海平線時收掉
 		const double Lo = RealLook(A) ? 0.0 : 0.07, Hi = RealLook(A) ? 0.05 : 0.3;
 		const float T = F(FMath::Clamp((SinEl - Lo) / (Hi - Lo), 0.0, 1.0));
-		const float K = F(A[P::SunCloudShadowStrength]) * T * T * (3.f - 2.f * T);
-		if (bForce || FMath::Abs(K - LastCloudShadowOnSurface) > 0.004f)
-		{
-			if (SetFloatByName(SunLight, TEXT("CloudShadowOnSurfaceStrength"), K)) SunLight->MarkRenderStateDirty();
-			LastCloudShadowOnSurface = K;
-		}
+		CloudShadowK = F(A[P::SunCloudShadowStrength]) * T * T * (3.f - 2.f * T);
+		if (bForce) LastCloudShadowOnSurface = -1.f;
+		UpdateSunCloudShadow();
 	}
 	// 霧的入射光（網頁 haze 的日光與天光項；體積霧範圍以外的 UE 高度霧）
 	if (FogComp && A.B(P::FogFromWebHaze) && !RealLook(A))
@@ -1402,6 +1418,13 @@ bool AAzrWeatherDirector::TrueSun() const
 	return VolSunMat && SunMPC && ArtMPC && RealCloudMat && SunLight && MoonLight && SkyComp && CloudComp && PostVolume && CVarCloudVol.GetValueOnGameThread() > 0 && CVarTrueSun.GetValueOnGameThread() > 0 && RealLook(AppliedParams) && AppliedParams[P::CloudRealKit] > 0.5;
 }
 
+void AAzrWeatherDirector::SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM)
+{
+	UWorld* W = GetWorld(); UMaterialParameterCollectionInstance* Inst = W && SunMPC ? W->GetParameterCollectionInstance(SunMPC) : nullptr; if (!Inst) return;
+	auto Set = [Inst](const TCHAR* Name, const FVector& V, double A) { Inst->SetVectorParameterValue(Name, FLinearColor(F(V.Y), F(V.X), F(V.Z), F(A))); };      // 雲的著色器用東、北、高
+	Set(TEXT("PlanePos"), PosCm / 100.0, 1.0); Set(TEXT("PlaneFwd"), Fwd, TipM); Set(TEXT("PlaneUp"), Up, 0.0);
+}
+
 /** 泛光六層的比重；null＝不管，用引擎預設 */
 static void SetBloomTints(FPostProcessSettings& S, const double* T)
 {
@@ -1414,6 +1437,44 @@ static void SetBloomTints(FPostProcessSettings& S, const double* T)
 	S.Bloom4Tint = C(3, Def.Bloom4Tint);
 	S.Bloom5Tint = C(4, Def.Bloom5Tint);
 	S.Bloom6Tint = C(5, Def.Bloom6Tint);
+}
+
+// 自己的雲繪製步驟（AzrWeatherShaders/AzrCloudPass）：開著時，主畫面的雲不給引擎畫；海面倒影、雲影圖照舊由引擎算
+void AAzrWeatherDirector::PushCloudPass()
+{
+	FAzrCloudPassInput In;
+	In.bOn = bTrueSunWas && AzrCloudPassWanted();
+	if (In.bOn && CloudPassTex.Num() == 0)
+		for (const TCHAR* N : {TEXT("VT_AzrVolS"), TEXT("VT_AzrVolV"), TEXT("VT_AzrVolG0"), TEXT("VT_AzrVolG1"), TEXT("VT_AzrRealShape"), TEXT("T_AzrVolHi")})
+		{
+			CloudPassTex.Add(LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/CloudsReal/%s.%s"), N, N)));
+			if (!CloudPassTex.Last()) UE_LOG(LogAzrWeather, Error, TEXT("azr.CloudPass 開不了：沒有貼圖 %s"), N);
+		}
+	for (const TObjectPtr<UTexture>& T : CloudPassTex) if (!T) In.bOn = false;
+	if (CloudComp && CloudComp->bRenderInMainPass == In.bOn) CloudComp->SetRenderInMainPass(!In.bOn);
+	if (const bool bSky = AppliedParams.B(P::SkyLightCaptureClouds) && !(In.bOn && AzrCloudPassSkyCapture()); CloudComp && bool(CloudComp->bVisibleInRealTimeSkyCaptures) != bSky)
+	{
+		CloudComp->bVisibleInRealTimeSkyCaptures = bSky; CloudComp->MarkRenderStateDirty();
+	}
+	if (In.bOn)
+	{
+		In.VolS = CloudPassTex[0]; In.VolV = CloudPassTex[1]; In.VolG0 = CloudPassTex[2]; In.VolG1 = CloudPassTex[3]; In.Shape = CloudPassTex[4]; In.VolHi = CloudPassTex[5];
+		if (!bCloudPassSunTried) { bCloudPassSunTried = true; CloudPassSun = LoadObject<UTexture>(nullptr, TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolSun.VT_AzrVolSun")); }
+		In.VolSun = CloudPassSun;
+		In.WindM = GetCloudWindOffsetM();
+		// 和雲材質讀同一份參數（ApplyTrueSun 剛寫進去的），兩邊的光才會一模一樣
+		const UWorld* W = GetWorld(); UMaterialParameterCollectionInstance* Inst = W ? const_cast<UWorld*>(W)->GetParameterCollectionInstance(SunMPC) : nullptr;
+		const auto V = [Inst](const TCHAR* N) { FLinearColor C(ForceInitToZero); if (Inst) Inst->GetVectorParameterValue(N, C); return FVector4f(C); };
+		static const TCHAR* const Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
+		for (int32 I = 0; I < 6; I++) In.Sky[I] = V(Names[I]);
+		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
+		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
+		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
+		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.bHigh = L.W > .5f;
+		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
+		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
+	}
+	AzrSetCloudPass(In);
 }
 
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
@@ -1469,7 +1530,6 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		const float Disc = F(azrw::kTrueSunDisc);
 		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc, Disc, 1.f));
 		SunLight->bCastCloudShadows = true;
-		SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), 0.0);
 		SetFloatByName(SunLight, TEXT("CloudShadowExtent"), AppliedParams[P::SunRealShadowKm]);
 		SunLight->MarkRenderStateDirty();
 		MoonLight->SetAtmosphereSunLight(true);
@@ -1479,22 +1539,13 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		MoonLight->SetAtmosphereSunDiskColorScale(FLinearColor(1.f, 1.f, 1.f, 1.f));
 		MoonLight->SetCastShadows(true);
 
-		// ---- 大氣：全時刻同一組
+		// ---- 大氣：全時刻同一組，只有傍晚多一層薄霧氣（下面每格看太陽仰角）
 		const auto V = [](const double* C) { return FLinearColor(F(C[0]), F(C[1]), F(C[2])); };
 		SkyComp->SetAtmosphereHeight(60.f);
 		SkyComp->SetRayleighScatteringScale(1.f);
 		SkyComp->SetRayleighScattering(V(azrw::kTrueSunRayleigh));
 		SkyComp->SetRayleighExponentialDistribution(8.f);
-		// 引擎把這兩個顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
-		const double MieMax = azrw::kTrueSunMie[2], Mie[3] = {azrw::kTrueSunMie[0] / MieMax, azrw::kTrueSunMie[1] / MieMax, 1.0};
-		SkyComp->SetMieScatteringScale(F(azrw::kTrueSunMieScatter * MieMax));
-		SkyComp->SetMieScattering(V(Mie));
-		SkyComp->SetMieAbsorptionScale(F(azrw::kTrueSunMieAbsorb * MieMax));
-		SkyComp->SetMieAbsorption(V(Mie));
-		SkyComp->SetMieAnisotropy(0.8f);
-		SkyComp->SetMieExponentialDistribution(1.2f);
 		SkyComp->SetOtherAbsorptionScale(1.f);
-		SkyComp->SetOtherAbsorption(V(azrw::kTrueSunOzone));
 		SkyComp->OtherTentDistribution.TipAltitude = 25.f;
 		SkyComp->OtherTentDistribution.Width = 15.f;
 		SkyComp->SetMultiScatteringFactor(1.f);
@@ -1515,26 +1566,62 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		{
 			static const FName Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
 			Inst->SetVectorParameterValue(TEXT("AwayA"), FLinearColor(F(T.away[0]), F(T.away[1]), F(T.away[2]), F(T.away[3])));
-			Inst->SetVectorParameterValue(TEXT("AwayB"), FLinearColor(F(T.away[4]), F(T.away[5]), 0.f, 0.f));
+			Inst->SetVectorParameterValue(TEXT("AwayB"), FLinearColor(F(T.away[4]), F(T.away[5]), F(azrw::TrueSunMsContribution(SunState.elevationDeg > -4.0 ? T.sunElevationDeg : MoonState.elevationDeg)), VolNearFadeM));      // z＝多重散射強度，接到雲材質
 			const bool bSunLimb = SunState.elevationDeg > -4.0;      // 太陽 −4 度以下連 100 km 外的雲都照不到了，換成月亮
 			const double LAz = FMath::DegreesToRadians(bSunLimb ? SunState.azimuthDeg : MoonState.azimuthDeg), LEl = FMath::DegreesToRadians(bSunLimb ? SunState.elevationDeg : MoonState.elevationDeg);
-			Inst->SetVectorParameterValue(TEXT("LimbDir"), FLinearColor(F(FMath::Sin(LAz) * FMath::Cos(LEl)), F(FMath::Cos(LAz) * FMath::Cos(LEl)), F(FMath::Sin(LEl)), 0.f));
+			Inst->SetVectorParameterValue(TEXT("LimbDir"), FLinearColor(F(FMath::Sin(LAz) * FMath::Cos(LEl)), F(FMath::Cos(LAz) * FMath::Cos(LEl)), F(FMath::Sin(LEl)), CVarCloudHigh.GetValueOnGameThread() > 0 ? 1.f : 0.f));      // 第四個數＝有沒有上層雲
+			const azrw::TrueSunVolSlot Vol = CVarSunVol.GetValueOnGameThread() > 0 ? azrw::TrueSunVol(SunState.azimuthDeg, SunState.elevationDeg) : azrw::TrueSunVolSlot{};
+			Inst->SetVectorParameterValue(TEXT("SunVol"), FLinearColor(F(Vol.slot), F(Vol.mix), F(Vol.gain), F(FMath::RoundToDouble(azrw::TrueSunCloudScale(T.sunElevationDeg) * 256.0) / 256.0)));      // 第四個數和 CloudK 送給引擎的一樣
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 
-	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色全時刻同一組
+	if (const float Air = FMath::Clamp(CVarAirShadow.GetValueOnGameThread(), 0.f, 1.f); bFirst || Air != LastAirShadow)
+	{
+		LastAirShadow = Air;
+		SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), Air);
+		SunLight->MarkRenderStateDirty();
+	}
+
+	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
+	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze))
+	{
+		LastTrueSunHaze = Hz;
+		LastTrueSunDayHaze = Dh;
+		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
+		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
+		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
+		double Mie[3];
+		for (int32 I = 0; I < 3; I++) Mie[I] = Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]);
+		const FLinearColor C(F(Mie[0] / Mie[2]), F(Mie[1] / Mie[2]), 1.f);
+		SkyComp->SetMieScatteringScale(F(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter) * Mie[2]));
+		SkyComp->SetMieScattering(C);
+		SkyComp->SetMieAbsorptionScale(F(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb) * Mie[2]));
+		SkyComp->SetMieAbsorption(C);
+		SkyComp->SetMieAnisotropy(F(Mix(.8, .86)));
+		SkyComp->SetMieExponentialDistribution(F(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0)));
+		SkyComp->SetOtherAbsorption(FLinearColor(F(Mix(azrw::kTrueSunOzone[0], azrw::kTrueSunHazeOzone[0])), F(Mix(azrw::kTrueSunOzone[1], azrw::kTrueSunHazeOzone[1])), F(Mix(azrw::kTrueSunOzone[2], azrw::kTrueSunHazeOzone[2]))));
+	}
+
+	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角
 	FPostProcessSettings& S = PostVolume->Settings;
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	S.WhiteTemp = 6500.f;
+	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
 	S.WhiteTint = 0.f;
-	const float Con = F(azrw::kTrueSunContrast), Sat = F(azrw::kTrueSunSaturation);
+	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
+	const float Con = F(Soft.mid), Sat = F(Soft.saturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
-	const float ConS = F(azrw::kTrueSunShadowContrast);
+	const float ConS = F(Soft.contrast);
 	S.bOverride_ColorContrastShadows = true;
 	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);
+	S.bOverride_ColorGainShadows = true;
+	S.ColorGainShadows = FVector4(F(Soft.gain[0]), F(Soft.gain[1]), F(Soft.gain[2]), 1.f);
+	S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = S.bOverride_FilmShoulder = true;
+	S.ColorCorrectionShadowsMax = F(Soft.shadowsMax);
+	S.FilmToe = F(Soft.filmToe);
+	S.FilmShoulder = F(Soft.filmShoulder);
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
@@ -1547,7 +1634,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
-	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = PostVolume->Settings.bOverride_FilmShoulder = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
 	LastSunSurf = LastMoonSurf = -1.f;
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;
@@ -1613,6 +1700,46 @@ void AAzrWeatherDirector::UpdateNightDome()
 		}
 	}
 	if (NightDome->IsVisible() != bWant) NightDome->SetVisibility(bWant);
+}
+
+void AAzrWeatherDirector::UpdateSunCloudShadow()
+{
+	if (!SunLight) return;
+	static const IConsoleVariable* SeaVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.SeaVolShadow"));
+	const bool bWant = CVarCloudVol.GetValueOnGameThread() > 0 && (!SeaVar || SeaVar->GetInt() > 0);
+	if (bWant && !SunShadowMid && !bSunShadowTried)
+	{
+		bSunShadowTried = true;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrSunCloudShadow.M_AzrSunCloudShadow"))) SunShadowMid = UMaterialInstanceDynamic::Create(M, this);
+		else UE_LOG(LogAzrWeather, Warning, TEXT("找不到 M_AzrSunCloudShadow（先用 AZR_GROUND_ONLY=ocean_v2 跑 ue/Scripts/build_ground_content.py）：島上的雲影改用引擎的雲影圖，影子會一塊塊跳"));
+	}
+	const bool bOn = bWant && SunShadowMid;
+	if (bOn != bSunShadowOn)
+	{
+		SunLight->SetLightFunctionMaterial(bOn ? SunShadowMid.Get() : nullptr);
+		SunLight->SetLightFunctionFadeDistance(3e7f);
+		SunLight->SetLightFunctionDisabledBrightness(1.f);
+		SunLight->MarkRenderStateDirty();
+		bSunShadowOn = bOn;
+	}
+	if (bOn)
+	{
+		SunShadowMid->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && CVarCloudHigh.GetValueOnGameThread() > 0 ? 2.f : 1.f);
+		SunShadowMid->SetScalarParameterValue(TEXT("SunVolShadowK"), CloudShadowK);
+	}
+	// 引擎的雲影圖取樣太疏，又跟著鏡頭重新對位，影子會一格之內整塊跳掉（原因見 AzrSeaShadow.ush）：自己算時關到 0
+	const float K = bOn ? 0.f : CloudShadowK;
+	if (FMath::Abs(K - LastCloudShadowOnSurface) > 0.004f)
+	{
+		if (SetFloatByName(SunLight, TEXT("CloudShadowOnSurfaceStrength"), K)) SunLight->MarkRenderStateDirty();
+		LastCloudShadowOnSurface = K;
+	}
+	// 空氣也沒用到它時（azr.AirShadow 0）整張不算：1024×1024、每點最多 541 步，白算。立體雲自己往太陽走，不讀這張
+	if (const bool bNeed = bTrueSunWas ? !bOn || LastAirShadow > 0.f : AppliedParams.B(P::SunCastCloudShadow); bool(SunLight->bCastCloudShadows) != bNeed)
+	{
+		SunLight->bCastCloudShadows = bNeed;
+		SunLight->MarkRenderStateDirty();
+	}
 }
 
 void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)

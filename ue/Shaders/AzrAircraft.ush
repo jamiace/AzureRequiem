@@ -1,0 +1,36 @@
+// =====================================================================================================
+// AzrAircraft.ush：飛機機身、座艙罩的反光和環境光（ue/Scripts/build_f14.py 建材質）
+//   直射的太陽、月亮、雲影、機翼落在機身上的影子：全部交給引擎的燈，這裡不碰。
+//   環境光和倒影：讀飛機所在位置每格重拍的一圈實景（Env：天空、雲、海，飛機自己不在裡面；AzrF14.cpp），所以進雲會被雲包成灰白、低飛肚子會帶海的顏色、夕陽會染橘。
+//   為什麼不用引擎的天光：這個專案把天光的拍攝點放在海面下的鏡像位置（海面倒影要用），拿來照飛機，雲會在錯的地方。材質的 AO 設 0 把那一份關掉，才不會算兩次。
+//   沒有任何自己加的補光：四周全黑，機身就全黑。
+// =====================================================================================================
+#pragma once
+
+// Lod 以 64×64 一面為準，實際大小不同時換算
+float3 AzrAir_Env(TextureCube Env, SamplerState Smp, float3 D, float Lod)
+{
+	float w, h; Env.GetDimensions(w, h); Lod = max(Lod + log2(w / 64.0), 0.0);
+	float3 c = Env.SampleLevel(Smp, D, Lod).rgb; return (all(c >= 0.0) && all(c < 1e7)) ? c : 0.0;      // 第一格還沒拍好時可能是壞值
+}
+// 朝 N 這一面收到的平均亮度：照餘弦分布取 12 個方向
+float3 AzrAir_Irr(TextureCube Env, SamplerState Smp, float3 N)
+{
+	float3 a = abs(N.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0), t = normalize(cross(a, N)), b = cross(N, t), s = 0;
+	for (int i = 0; i < 12; i++) { float u = (i + 0.5) / 12.0, r = sqrt(u), p = i * 2.399963; s += AzrAir_Env(Env, Smp, t * (r * cos(p)) + b * (r * sin(p)) + N * sqrt(1.0 - u), 3.5); }
+	return s / 12.0;
+}
+float3 AzrAir_EnvBRDF(float3 F0, float Rough, float NoV)      // Karis 2014 的近似式
+{
+	const float4 c0 = float4(-1, -0.0275, -0.572, 0.022), c1 = float4(1, 0.0425, 1.04, -0.04); float4 r = Rough * c0 + c1; float a = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y; float2 AB = float2(-1.04, 1.04) * a + r.zw; return F0 * AB.x + AB.y;
+}
+float AzrAir_Lod(float Rough) { return clamp(log2(1.0 + 70.0 * Rough * Rough), 0.0, 5.0); }      // 64×64 一面、一點 1.4 度
+float AzrAir_SpecAO(float NoV, float AO, float Rough) { return saturate(pow(saturate(NoV + AO), exp2(-16.0 * Rough - 1.0)) - 1.0 + AO); }      // Lagarde：凹處反光也變少
+// 漆面＋金屬底＋一層透明漆
+float3 AzrAir_Skin(float3 Base, float Metal, float Rough, float Coat, float CoatRough, float AO, float3 N, float3 V, TextureCube Env, SamplerState Smp)
+{
+	float NoV = saturate(abs(dot(N, V)) + 1e-4); float3 R = reflect(-V, N), F0 = lerp(0.04, Base, Metal);
+	float3 o = Base * (1.0 - Metal) * AzrAir_Irr(Env, Smp, N) * AO + AzrAir_EnvBRDF(F0, Rough, NoV) * AzrAir_Env(Env, Smp, R, AzrAir_Lod(Rough)) * AzrAir_SpecAO(NoV, AO, Rough);
+	float k = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0)); return o * (1.0 - k) + k * AzrAir_Env(Env, Smp, R, AzrAir_Lod(CoatRough)) * AzrAir_SpecAO(NoV, AO, CoatRough);
+}
+float AzrAir_Fresnel(float3 N, float3 V, float F0) { return F0 + (1.0 - F0) * pow(1.0 - saturate(abs(dot(N, V))), 5.0); }

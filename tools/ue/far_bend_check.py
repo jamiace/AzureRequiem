@@ -132,7 +132,7 @@ def registry():
         f, fn = where.split(":"); s = read("ue/Shaders/" + f)
         check("AzrFarBend_DropM(" in s[s.index(" %s(" % fn):], "%s 用共用的函式（%s）" % (name, where))
     # 畫在世界裡的元件：建出來的那個檔要叫 AzrFarBend::Update（近處關掉、遠處放大剔除範圍）
-    ok_files = {"ue/Source/AzrWeather/Ground/AzrOceanActor.cpp": "海面自己跟著鏡頭", "ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp": "夜空球、遠景雲圖"}
+    ok_files = {"ue/Source/AzrWeather/Ground/AzrOceanActor.cpp": "海面自己跟著鏡頭", "ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp": "夜空球、遠景雲圖", "ue/Source/AzrWeather/Private/AzrF14Fx.cpp": "主角飛機的火焰和水氣", "ue/Source/AzrWeather/Private/AzrF14.cpp": "主角飛機，永遠離鏡頭 100 m 內"}
     bad = []
     for d, _, fs in os.walk(os.path.join(ROOT, "ue/Source")):
         for f in fs:

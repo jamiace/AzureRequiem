@@ -8,6 +8,7 @@ static Vol VS, VV; static Noise SH;
 #define AZRV_S(u, l) VS.at(u, l, 0)
 #define AZRV_V(u, l) F2(VV.at(u, l, 0), VV.at(u, l, 1))
 #define AZRV_D(u, l) VV.at(u, l, 2)
+#define AZRV_K(u, l) VV.at(u, l, 3)
 #define AZRV_N(u, l) SH.at(u, l)
 #define AZRV_ARGS int _
 #define AZRV_PASS 0
@@ -32,14 +33,14 @@ int main(int c, char **v)
 			for (int it = 0; it < 3000 && t < tmax && T > .012f; it++)
 			{
 				float3 m = cam + d * t; m.z += t * t / R2; if (m.z > zt && d.z >= 0) break; if (m.z < AZRV_Z0 && d.z + 2 * t / R2 <= 0 && t > 1) { break; }
-				float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(clamp(t * .05f, 3.f, 14.f), t * .0011f); if (it == 0) { t += jit * fine; continue; }
+				AzrVolK = pw; float pix = t * pw, s = AzrVol_Dist(m, pix, AZRV_PASS); float fine = max(clamp(t * .05f, 3.f, 14.f), t * .0011f); if (it == 0) { t += jit * fine; continue; }
 				if (s < -55 - pix) { t += max((-s - 48) * .9f, fine); t = (floorf(t / fine) + jit) * fine; continue; }      // 取樣點固定在每條視線自己的格子上，不跟著雲面走，才不會有等高線般的細紋
 				
 				float2 fp = AzrVol_FineP(m, s, pix, AZRV_PASS); s = fp.x; float ex = AzrVol_Ext(s, AzrVol_Soft(pix), m.z, AzrVol_Den(m, pix, AZRV_PASS), fp.y); float dt = s > -40 ? max(T > .5f ? 3.f : 6.f, t * .0009f) : fine; if (ex <= 1e-6f) { t += dt; continue; }
 				if (t - litT > max(T > .3f ? 1.f : 8.f, t * .0012f))      // 光每隔十幾公尺才重算，變化很慢
 				{
 					litT = t;
-					float od = 0; const float len = min(2887.5f / max(K.sun.z, .02f), 47000.f); for (int j = 0; j < 48 && od < 30; j++) { float a = j / 48.f, b = (j + 1) / 48.f, st = len * (b * b - a * a), h = len * a * a + st * .5f; float3 q = m + K.sun * h; q.z += h * h / R2; if (q.z > zt) break; od += AzrVol_LightExt(q, K.sun, st, max(pix, min(h * .03f, AZRV_VOX)), AZRV_PASS) * st; }      // 和引擎一樣：48 點、間距照平方
+					float od = 0; const float len = min(AZRV_LIGHT / max(K.sun.z, .02f), 47000.f); for (int j = 0; j < 48 && od < 30; j++) { float a = j / 48.f, b = (j + 1) / 48.f, st = len * (b * b - a * a), h = len * a * a + st * .5f; float3 q = m + K.sun * h; q.z += h * h / R2; if (q.z > zt) break; od += AzrVol_LightExt(q, K.sun, st, max(pix, min(h * .03f, AZRV_VOX)), AZRV_PASS) * st; }      // 和引擎一樣：48 點、間距照平方
 					float2 vis = AzrVol_Vis(m, fp.y, AZRV_PASS); S = K.up * (vis.x * .95f) + K.sea * vis.y; const float sg[3] = {1, .65f, .35f}, sc[3] = {1, .6f, .216f}, se[3] = {1, .5f, .125f}; for (int k = 0; k < 3; k++) S += K.sunC * AzrVol_Crease(fp.y) * (sc[k] * expf(-od * sg[k]) * lerp(HG(.8f * se[k], cs), HG(-.2f * se[k], cs), .4f) * 3.1416f);
 				}
 				float tr = expf(-ex * dt); L += S * (T * (1 - tr)); wd += T * (1 - tr) * t; wm += T * (1 - tr); T *= tr; t += dt;

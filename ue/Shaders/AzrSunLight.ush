@@ -51,9 +51,9 @@ float3 AzrSunLight_Sky(AzrSkySix S, float4 t0, float2 t1)
 // 引擎每一階多重散射都會各加一次 Emissive（UE 5.9 VolumetricCloud.usf），這裡先除掉。StepM＝這一步多長；MsOcc＝同一個 Multi Scattering Occlusion
 float AzrSunLight_EmissiveOnce(float Ext, float StepM, float MsOcc)
 {
-	float x = max(Ext * StepM, 1e-4), y = max(x * MsOcc, 1e-4), z = max(x * MsOcc * MsOcc * MsOcc, 1e-4);
-	float p = (1.0 - exp(-x)) / x, q = (1.0 - exp(-y)) / y, r = (1.0 - exp(-z)) / z;
-	return p / (p + q + r);
+	float x = max(Ext * StepM, 1e-4), y = max(x * MsOcc, 1e-4);
+	float p = (1.0 - exp(-x)) / x, q = (1.0 - exp(-y)) / y;
+	return p / (p + q);      // 原光＋一階；階數改了這裡要一起改
 }
 
 float3 AzrSunLight_Emissive(AzrSkySix S, float4 t0, float2 t1, float Ext, float StepM, float MsOcc)
