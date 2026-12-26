@@ -84,16 +84,18 @@ float AzrVol_Grow(float3 q, AZRV_ARGS)
 #else
 #define AZRW_MOVE(m) AZRW_FIELD(AzrVol_Uvw0(m)).xyz
 #endif
-float3 AzrVol_Q(float3 m) { if (AzrDisN > 0) m = AzrDis_Q(m); if (AzrVolT > 0.0) m = m + AZRW_MOVE(m); return m; }
+// 換過的位置不能超出這片雲的上下界：貼圖上下頭尾相接，超過頂端會讀到最底下的雲，天上憑空多一塊灰的（12-27 雲端 Unreal 10 分鐘那張拍到）
+float3 AzrVol_Keep(float3 m) { return F3(m.x, m.y, min(max(m.z, AZRV_Z0 + 10.0), AZRV_Z0 + AZRV_H - 40.0)); }
+float3 AzrVol_Q(float3 m) { if (AzrDisN > 0) m = AzrVol_Keep(AzrDis_Q(m)); if (AzrVolT > 0.0) m = AzrVol_Keep(m + AZRW_MOVE(m)); return m; }
 float3 AzrVol_Uvw(float3 m) { return AzrVol_Uvw0(AzrVol_Q(m)); }
 // 離雲面多遠（還沒算事件的削和恢復）。q＝推開以前的位置
 float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 {
 	if (AzrVolT <= 0.0) return AZRV_S(AzrVol_Uvw0(q), l) * 640.0 - AZRV_OUT;
 #ifdef AZRW_FIELD
-	const float4 f = AZRW_FIELD(AzrVol_Uvw0(q)); const float3 w = q + f.xyz;
+	const float4 f = AZRW_FIELD(AzrVol_Uvw0(q)); const float3 w = AzrVol_Keep(q + f.xyz);
 #else
-	const float3 w = q + AzrVol_Warp(q);
+	const float3 w = AzrVol_Keep(q + AzrVol_Warp(q));
 #endif
 	float s = AZRV_S(AzrVol_Uvw0(w), l) * 640.0 - AZRV_OUT;
 	if (s < -AZRV_OUT + 1.0) return s * 0.55;      // 存得到的最遠距離以外：留下往外長的空間
@@ -116,7 +118,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	{
 		const AzrDisPt o = AzrDis_Sum(m); const bool mix = AzrDisSel < 0 && AzrDis_Mixing(o); float a = -1e6, b = -1e6;
 		if (AzrDisSel == 1 || mix) a = AzrVol_Raw(m, l, AZRV_PASS);
-		if (AzrDisSel != 1) b = o.far > 400.0 ? -o.far : AzrDis_Dist(o, AzrVol_Raw(m + o.d, l, AZRV_PASS));
+		if (AzrDisSel != 1) b = o.far > 400.0 ? -o.far : AzrDis_Dist(o, AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS));
 		return max(a, b);
 	}
 	return AzrVol_Raw(m, l, AZRV_PASS);
