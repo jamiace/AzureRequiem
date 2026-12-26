@@ -25,7 +25,7 @@ inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.0024, .0020, .0002};
 inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
 /** 傍晚薄霧氣最濃時的米氏散射（同 light.py 的 HAZE）；幾成由 TrueSunHaze 決定 */
-inline constexpr double kTrueSunHazeMie[3] = {.80, 1.0, 1.25}, kTrueSunHazeOzone[3] = {.0025, .0023, .00022}, kTrueSunHazeScatter = .022, kTrueSunHazeAbsorb = .0022;
+inline constexpr double kTrueSunHazeMie[3] = {.80, 1.0, 1.25}, kTrueSunHazeOzone[3] = {.0024, .0019, .0002}, kTrueSunHazeRayleigh[3] = {.0068, .0165, .0340}, kTrueSunHazeScatter = .0066, kTrueSunHazeAbsorb = .00066;
 double TrueSunHaze(double sunElDeg);
 /** 白天的白霧最濃時：散射、吸收、顏色、厚度（km）（同 light.py 的 DAYHAZE）；幾成由 TrueSunDayHaze 決定 */
 inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScatter = .010, kTrueSunDayMieAbsorb = .0010, kTrueSunDayMieKm = 5.0;
@@ -35,6 +35,9 @@ double TrueSunLowDay(double sunElDeg);
 inline constexpr double kTrueSunTwilightOzone[3] = {.0030, .00175, .0002};
 double TrueSunTwilight(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
+/** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
+struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };
+TrueSunCam TrueSunCamera(double sunElDeg);
 double TrueSunDuskEv(double sunElDeg);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
