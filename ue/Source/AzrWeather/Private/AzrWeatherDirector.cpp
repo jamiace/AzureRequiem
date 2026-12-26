@@ -1577,7 +1577,14 @@ void AAzrWeatherDirector::PushCloudPass()
 	if (!bCloudFxTried)
 	{
 		bCloudFxTried = true; CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudCover.RT_AzrCloudCover"))); CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudDist.RT_AzrCloudDist")));
+		CloudHideRT = LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudHide.RT_AzrCloudHide"), nullptr, LOAD_NoWarn | LOAD_Quiet);      // 沒有這張就不做，海照常畫
 		if (!CloudFxRT[0] || !CloudFxRT[1]) { CloudFxRT.Reset(); UE_LOG(LogAzrWeather, Warning, TEXT("沒有 RT_AzrCloudCover、RT_AzrCloudDist：特效不會被雲擋住，要跑 ue/Scripts/azr_cloud_fx.py")); }
+	}
+	if (CloudHideRT)
+	{
+		FIntPoint Sz(0, 0); if (const UWorld* W = GetWorld(); W && W->GetGameViewport() && W->GetGameViewport()->Viewport) Sz = W->GetGameViewport()->Viewport->GetSizeXY();
+		Sz = FIntPoint(FMath::DivideAndRoundUp(Sz.X, 8), FMath::DivideAndRoundUp(Sz.Y, 8)); if (Sz.X > 0 && Sz.Y > 0 && (CloudHideRT->SizeX != Sz.X || CloudHideRT->SizeY != Sz.Y)) CloudHideRT->ResizeTarget(Sz.X, Sz.Y);
+		In.Hide = CloudHideRT;
 	}
 	if (CloudFxRT.Num() == 2)
 	{

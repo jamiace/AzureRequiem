@@ -333,6 +333,41 @@ void AzrP_AddLit(inout AzrPAcc A, float tau, float ext, float alb, float3 sky, f
 	A.Lum += A.T * a * (J * alb + sky * AZR_SL_ALBEDO); A.T *= 1.0 - a;
 }
 
+#if AZRP_HIDE
+// 給海用的遮罩：海前面的雲有沒有完全擋住（azr.CloudPass.HideSea）。畫海以前、用當格的鏡頭算，一格約 8 × 8 像素，只算透過多少、不打光。
+//   寧可少遮：鏡頭前 100 m（有飛機時 600 m，那裡的濃淡另外調過）當作沒有雲；中層、高空雲不算；海前面沒有低雲就照常畫
+RWTexture2D<float> OutHide;
+float2 HideDim;
+[numthreads(8, 8, 1)]
+void HideCS(uint2 px : SV_DispatchThreadID)
+{
+	if (any(float2(px) >= HideDim)) return;
+	AzrPDetail = 1.0; ResolvedView = ResolveView(); AzrP_Events();
+	const float2 sv = (float2(px) + 0.5) / HideDim * ResolvedView.ViewSizeAndInvSize.xy + ResolvedView.ViewRectMin.xy;
+	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam), d = float3(dir.y, dir.x, dir.z);
+	AzrVolK = 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y) * clamp(dot(dir, ResolvedView.ViewForward), 0.6, 1.0); AzrVolPlane = 0.0; AzrVolIn = 1.0;
+	const float2 sea = AzrP_Below(d, 0.0), top = AzrP_Below(d, AZRV_Z0 + AZRV_H), bot = AzrP_Below(d, AZRV_Z0);
+	const float tMax = sea.x < 1e8 && sea.x > 0.0 ? sea.x : AzrP_FarM(), fake = FakeM;
+	float t = PlanePos.w > 0.0 ? 600.0 : 100.0, tau = 0.0, gk = 1.0;
+	[loop] for (int it = 0; it < 1500; it++)
+	{
+		if (t >= tMax || tau > 4.6) break;
+		const float probe = t + 0.01 + t * 1e-6; const float2 E[2] = { top, bot }; float tEnd = 1e9;
+		for (int k = 0; k < 2; k++) { if (E[k].x <= E[k].y) { if (E[k].x > probe) tEnd = min(tEnd, E[k].x); if (E[k].y > probe) tEnd = min(tEnd, E[k].y); } }
+		const bool bIn = probe > top.x && probe < top.y && !(probe > bot.x && probe < bot.y); tEnd = min(tEnd, tMax);
+		if (!bIn) { if (tEnd >= 1e9) break; t = max(tEnd, probe) + 0.02; continue; }
+		const float3 m = AzrP_At(d, t); const float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, P_VOL), soft = AzrVol_Soft(pix);
+		const float skip = -s - (36.0 + 12.0 * (1.0 - smoothstep(0.8, 1.6, pix)) + 0.7 * max(pix - 8.0, 0.0)), ds = max(6.0, 0.44 * (5.0 + soft)) * gk * clamp(0.4 * exp(tau), 1.0, 4.0);
+		if (t > fake) { const float len = min(1200.0, tEnd - t), tq = t + 0.5 * len; tau += Aux.SampleLevel(AuxSmp, AzrVol_Uvw(AzrP_At(d, tq)), log2(max(tq * AzrVolK, 250.0) / (2.0 * AZRV_VOX))).a * len / 250.0; t += len + 0.01; continue; }
+		if (skip > 0.0) { t += max(skip * 0.92, ds); gk = 1.0; continue; }
+		const float len = min(ds, tEnd - t), tq = t + 0.5 * len; const float3 q = AzrP_At(d, tq); const float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); const float2 f = AzrP_FineP(q, sq, pq);
+		const float x = AzrVol_Ext(f.x, AzrVol_Soft(pq), q.z, AZRV_DEN(q, pq), f.y) * len; if (gk > 1.01 && x > 0.05) { gk = 1.0; continue; }
+		tau += x; t += len; gk = clamp(gk * min(0.06 / max(x, 1e-5), 1.6), 1.0, 2.0);
+	}
+	OutHide[px] = exp(-tau);
+}
+#endif
+
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
@@ -607,6 +642,20 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 		}
 	}
 	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d;
+}
+#endif
+
+#if AZRP_HIDEMAX
+Texture2D<float> HideTex;
+RWTexture2D<float> OutHide;
+int2 HideSize;
+[numthreads(8, 8, 1)]
+void HideMaxCS(uint2 Id : SV_DispatchThreadID)
+{
+	if (any(int2(Id) >= HideSize)) return;
+	// 自己和四周八格裡最透的那格也只剩不到 2%，才算擋住
+	float T = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) T = max(T, HideTex.Load(int3(clamp(int2(Id) + int2(x, y), 0, HideSize - 1), 0)));
+	OutHide[Id] = T < 0.02 ? 1.0 : 0.0;
 }
 #endif
 
