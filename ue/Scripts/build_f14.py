@@ -47,6 +47,15 @@ def night(g):
     return [("MoonDir", (d, "RGBA")), ("MoonCol", (c, "RGBA")), ("MoonFill", (f, "RGBA")), ("MoonScene", (m, "RGBA"))]
 
 
+def vec(g, name, v):
+    e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", name); bw.setp(e, "default_value", U.LinearColor(*v)); return (e, "RGBA")
+
+
+def sky(g):
+    """網頁的半球光（DayHemi）和機身映到的天空（DaySky），都在 AzrPlaneFx.h，AzrF14.cpp 每格給。SkyTop.a＝天空用幾成（夜裡 0，改用四周實景）"""
+    return [(n, vec(g, n, (0, 0, 0, 0))) for n in ("HemiSky", "HemiGround", "SkyTop", "SkyHor", "SkyBot", "SkySun")] + [("SunDir", vec(g, "SunDir", (0, 0, 1, 0)))]
+
+
 def const(g, mat_prop, v):
     c = g.node(U.MaterialExpressionConstant, -400); bw.setp(c, "r", v); g.prop(c, mat_prop)
 
@@ -68,18 +77,18 @@ def finish(mat):
 def skin(mpc):
     mat = bw.load_or_create(DIR + "/M_AzrF14", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat); bw.setp(mat, "shading_model", U.MaterialShadingModel.MSM_CLEAR_COAT); bw.setp(mat, "two_sided", True)
     g = bw.Graph(mat, mpc); base, env, nv = common(g); m, r, c, cr, nz = scalar(g, "Metal", .75), scalar(g, "Rough", .42), scalar(g, "Coat", .8075), scalar(g, "CoatRough", .07), scalar(g, "NozzleClose", 0.0)
-    # 斑駁的粗糙度和拉絲法線：網頁 smudgeRough（貼 3 次）、brushedNormal（貼 22 次，強度 .25 × 1.2），兩張圖由網頁那兩個函式畫出來（tools/ue/f14/make_fx.py）
+    # 斑駁的粗糙度和拉絲法線：網頁 smudgeRough（貼 3 次）、brushedNormal（貼 22 次，強度 .25 × 1.2），兩張圖由網頁那兩個函式畫出來（tools/ue/f14/make_skin_maps.cjs）。V 取負：網頁的畫布貼圖是上下翻的（three.js flipY），不翻的話亮斑和暗斑會落在別的地方
     def tiled(name, k, kind):
-        t = g.node(U.MaterialExpressionTextureCoordinate, -2200); bw.setp(t, "u_tiling", k); bw.setp(t, "v_tiling", k); x = g.node(U.MaterialExpressionTextureSample, -2000); bw.setp(x, "texture", bw.EAL.load_asset(DIR + "/T_F14_FX_" + name)); bw.setp(x, "sampler_type", kind); g.connect(t, "", x, ["UVs", "Coordinates"]); return x
+        t = g.node(U.MaterialExpressionTextureCoordinate, -2200); bw.setp(t, "u_tiling", k); bw.setp(t, "v_tiling", -k); x = g.node(U.MaterialExpressionTextureSample, -2000); bw.setp(x, "texture", bw.EAL.load_asset(DIR + "/T_F14_FX_" + name)); bw.setp(x, "sampler_type", kind); g.connect(t, "", x, ["UVs", "Coordinates"]); return x
     r = g.custom("粗糙度×斑駁", "return max(R * S.g, 0.0525);", [("R", r), ("S", (tiled("Smudge", 3.0, U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR), "RGB"))], F1)
-    g.prop(g.custom("拉絲法線（拉絲比一個像素還細時漸漸收掉，不然會閃出一條條橫紋）", "const float2 t = Uv * 22.0 * 512.0; const float k = 0.3 * Brush * (1.0 - Fade * smoothstep(0.35, 1.0, max(length(ddx(t)), length(ddy(t))))); return normalize(float3(S.x * k, -S.y * k, S.z));", [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Brush", scalar(g, "Brush", 1.0)), ("Fade", scalar(g, "BrushFade", 1.0)), ("S", (tiled("Brushed", 22.0, U.MaterialSamplerType.SAMPLERTYPE_NORMAL), "RGB"))], F3), P.MP_NORMAL)
+    g.prop(g.custom("拉絲法線（拉絲比一個像素還細時漸漸收掉，不然會閃出一條條橫紋）", "const float2 t = Uv * 22.0 * 512.0; const float k = 0.3 * Brush * (1.0 - Fade * smoothstep(0.35, 1.0, max(length(ddx(t)), length(ddy(t))))); return normalize(float3(S.x * k, S.y * k, S.z));", [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Brush", scalar(g, "Brush", 1.0)), ("Fade", scalar(g, "BrushFade", 1.0)), ("S", (tiled("Brushed", 22.0, U.MaterialSamplerType.SAMPLERTYPE_NORMAL), "RGB"))], F3), P.MP_NORMAL)
     const(g, P.MP_ANISOTROPY, .35)      # 導演在網頁版 46.91 要的「微弱金屬反光＋太陽紋」：高光沿貼圖 U 方向拉長（引擎要開 r.AnisotropicMaterials）
     ao = g.node(U.MaterialExpressionVertexColor, -1900); col = g.custom("塗裝", "return Tex;", [("Tex", (base, "RGB"))], F3); nm = night(g); dk = (nm[1][1][0], "A")
     T = g.custom("太陽還看得到幾成", "return 1.0 - B * Amt;", [("B", sun_blur(g)), ("Amt", scalar(g, "CloudBlur", 1.0))], F1)
     # 金屬感 × T、塗裝同時除回來：漫射 C(1−M) 不變，只有太陽的鏡面反光變少。雲外 T＝1，和以前一模一樣
-    g.prop(g.custom("引擎燈光 × dirK：四周實景另外算，這幾格只影響引擎的太陽、月亮", "return C * K * (1.0 - M) / (1.0 - M * T);", [("C", col), ("K", dk), ("M", m), ("T", T)], F3), P.MP_BASE_COLOR); g.prop(g.custom("金屬感 × T", "return M * T;", [("M", m), ("T", T)], F1), P.MP_METALLIC)
+    g.prop(g.custom("引擎燈光 × dirK：四周實景另外算，這幾格只影響引擎的太陽、月亮", "return C * min(K * SunK.rgb, 1.0 / max(C, 0.01)) * (1.0 - M) / (1.0 - M * T);", [("C", col), ("K", dk), ("SunK", vec(g, "SunK", (1, 1, 1, 1))), ("M", m), ("T", T)], F3), P.MP_BASE_COLOR); g.prop(g.custom("金屬感 × T", "return M * T;", [("M", m), ("T", T)], F1), P.MP_METALLIC)
     g.prop(g.custom("反射率 × T", "return 0.5 * T;", [("T", T)], F1), P.MP_SPECULAR); g.prop(g.custom("亮漆 × dirK", "return C * K * T;", [("C", c), ("K", dk), ("T", T)], F1), P.MP_CUSTOM_DATA0); g.prop(r, P.MP_ROUGHNESS); g.prop(cr, P.MP_CUSTOM_DATA1)
-    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "const AzrAirSurf S = AzrAir_Surf(N, Ng, V, T, Rough, CoatRough, 0.35);\nreturn AzrAir_NightTone(AzrAir_Fill(Base, Coat, N, S.Nc, V, MoonFill.rgb, View.OneOverPreExposure, FillUp) + 0.95 * MoonDir.w * AzrAir_Skin(S, Base, Metal, Coat, AO, Env, EnvSampler) + AzrAir_Moon(S, Base, Metal, Coat, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + AzrAir_Moon(S, Base, Metal, Coat, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure), View.OneOverPreExposure, MoonFill.w, (Parameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, ToneI0, ToneI1);", nm + tone(g)[2:] + [("FillUp", scalar(g, "FillUp", 0.0)), ("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R")), ("Ng", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("T", g.node(U.MaterialExpressionVertexTangentWS, -1900))] + nv, F3, include=USH)
+    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "const AzrAirSurf S = AzrAir_Surf(N, Ng, V, T, Rough, CoatRough, 0.35);\nconst float Wh = max(View.OneOverPreExposure, 1e-3); AzrAirSky K; K.Top = SkyTop.rgb * Wh; K.Hor = SkyHor.rgb * Wh; K.Bot = SkyBot.rgb * Wh; K.Sun = SkySun.rgb * Wh; K.Dir = SunDir.xyz; K.W = SkyTop.a * CloudT;\nreturn AzrAir_NightTone(AzrAir_Fill(Base, Coat, N, S.Nc, V, MoonFill.rgb, View.OneOverPreExposure) + AzrAir_Hemi(Base, Metal, Coat, AO, N, S.Nc, V, HemiSky.rgb, HemiGround.rgb, View.OneOverPreExposure) + AzrAir_Skin(S, Base, Metal, Coat, AO, Env, EnvSampler, K, 0.95 * MoonDir.w) + AzrAir_Moon(S, Base, Metal, Coat, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + AzrAir_Moon(S, Base, Metal, Coat, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure), View.OneOverPreExposure, MoonFill.w, (Parameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, ToneI0, ToneI1);", nm + tone(g)[2:] + sky(g) + [("CloudT", T), ("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R")), ("Ng", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("T", g.node(U.MaterialExpressionVertexTangentWS, -1900))] + nv, F3, include=USH)
     g.prop(e, P.MP_EMISSIVE_COLOR); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)      # AO 0＝關掉引擎那一份位置不對的天光（見 AzrAircraft.ush）；不影響太陽直射
     uv = []
     for i in (1, 2): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); uv.append(t)

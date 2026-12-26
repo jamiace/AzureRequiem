@@ -10,9 +10,12 @@ struct FAzrPlaneToneInput
 	FVector4f S = FVector4f(0, 0, 0, 0), H = S, Wb[3] = {S, S, S}, Cc = S, F0 = S, F1 = S;      // Core/AzrPlaneToneCore.h 的 MakePlaneTone
 	FVector Center = FVector::ZeroVector;      // 飛機在哪、多大（cm）：只算畫面上這一塊
 	float Radius = 1500.f;
+	bool bLog = false;      // 印出照到機身的太陽
 };
 
 /** 遊戲執行緒每格呼叫 */
 AZRWEATHERSHADERS_API void AzrSetPlaneTone(const FAzrPlaneToneInput& In);
+/** 引擎的太陽穿過大氣後照到機身多亮、什麼顏色（網頁單位：1＝畫面剛好白），繪圖執行緒上一格量的；還沒量到是 0 */
+AZRWEATHERSHADERS_API FVector3f AzrPlaneSun();
 /** 繪圖執行緒：自己寫的雲畫上去以前先叫，雲才不會跟著變；同一格只做一次 */
 void AzrRenderPlaneTone(class FPostOpaqueRenderParameters& P);

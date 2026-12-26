@@ -34,15 +34,30 @@ AzrAirSurf AzrAir_Surf(float3 N, float3 Ng, float3 V, float3 T, float Rough, flo
 	const float3 d = max(abs(ddx(Ng)), abs(ddy(Ng))); const float g = max(max(d.x, d.y), d.z);      // 轉得很急的邊角，反光放寬一點（three.js geometryRoughness），才不會一點一點閃
 	S.Rough = min(max(Rough, 0.0525) + g, 1.0); S.CoatRough = min(max(CoatRough, 0.0525) + g, 1.0); return S;
 }
-// 漆面＋金屬底＋一層透明漆
-float3 AzrAir_Skin(AzrAirSurf S, float3 Base, float Metal, float Coat, float AO, TextureCube Env, SamplerState Smp)
+// 白天、傍晚機身映到的天空：照網頁版 WorldView.ts buildSkyEnvironment（天頂、地平線、海三個顏色，加太陽和它四周的光暈），參數由 AzrPlaneFx.h DaySky 給。
+//   網頁把這張圖事先模糊好；這裡用算的：照三個方向取樣，越粗糙越往「整片平均」靠（和逐點積分比，平均差 .02 以內，tools/ue/f14/sky_env_fit.py）
+struct AzrAirSky { float3 Top, Hor, Bot, Sun, Dir; float W; };      // W＝用幾成；進雲、夜裡用飛機四周的實景
+float3 AzrAir_SkyAt(AzrAirSky K, float z) { return lerp(lerp(K.Hor, K.Top, sqrt(saturate(z))), K.Bot, saturate((0.02 - z) / 0.14)); }
+float3 AzrAir_SkyMean(AzrAirSky K, float z) { return K.Hor * (0.2298 + z * (0.0979 - 0.1156 * z)) + K.Top * (0.3032 + z * (0.4000 + 0.0907 * z)) + K.Bot * (0.4670 + z * (0.0248 * z - 0.4979)); }
+float3 AzrAir_SkyIrr(AzrAirSky K, float3 N) { return AzrAir_SkyMean(K, N.z) + K.Sun * 0.24 * saturate(dot(N, K.Dir)); }      // .24＝兩圈太陽光加起來照到正面的量 ÷ π
+float3 AzrAir_SkySpec(AzrAirSky K, float3 D, float Rough)
+{
+	const float q = min(0.55 * Rough, 0.36) * sqrt(saturate(1.0 - D.z * D.z)), a = Rough * Rough, n = max(0.5 / max(a * a, 1e-6) - 0.5, 0.1), s = max(dot(D, K.Dir), 1e-4), n1 = 1.0 / (1.0 / 24.0 + 1.0 / n), n2 = 1.0 / (1.0 / 600.0 + 1.0 / n);
+	return lerp((AzrAir_SkyAt(K, D.z - q) + 2.0 * AzrAir_SkyAt(K, D.z) + AzrAir_SkyAt(K, D.z + q)) * 0.25, AzrAir_SkyMean(K, D.z), smoothstep(0.08, 1.0, Rough)) + K.Sun * (0.5 * (n1 + 1.0) / 25.0 * pow(s, n1) + 60.0 * (n2 + 1.0) / 601.0 * pow(s, n2));
+}
+// 漆面＋金屬底＋一層透明漆。Gain＝四周實景的倍率（天空那組已經乘好）
+float3 AzrAir_Skin(AzrAirSurf S, float3 Base, float Metal, float Coat, float AO, TextureCube Env, SamplerState Smp, AzrAirSky K, float Gain)
 {
 	const float NoV = saturate(abs(dot(S.N, S.V)) + 1e-4), NcV = saturate(abs(dot(S.Nc, S.V)) + 1e-4); const float3 F0 = lerp(0.04, Base, Metal), B = cross(S.N, S.T);
 	// 拉絲金屬的倒影沿 T 拉長（three.js getIBLAnisotropyRadiance）；粗糙的面倒影往法線靠（getIBLRadiance）
 	float q = 1.0 - S.Ani * (1.0 - S.Rough); q *= q; q *= q; const float3 Nb = normalize(lerp(normalize(cross(cross(B, S.V), B)), S.N, q));
 	const float3 R = normalize(lerp(reflect(-S.V, Nb), Nb, S.Rough * S.Rough)), Rc = normalize(lerp(reflect(-S.V, S.Nc), S.Nc, S.CoatRough * S.CoatRough));
-	float3 o = Base * (1.0 - Metal) * AzrAir_Irr(Env, Smp, S.N) * AO + AzrAir_EnvBRDF(F0, S.Rough, NoV) * AzrAir_Env(Env, Smp, R, AzrAir_Lod(S.Rough)) * AzrAir_SpecAO(NoV, AO, S.Rough);
-	float k = Coat * (0.04 + 0.96 * pow(1.0 - NcV, 5.0)); return o * (1.0 - k) + k * AzrAir_Env(Env, Smp, Rc, AzrAir_Lod(S.CoatRough)) * AzrAir_SpecAO(NcV, AO, S.CoatRough);
+	AO = lerp(AO, 1.0, saturate(K.W));      // 網頁版的機身沒有另外算「凹處照不到天空」：用網頁那片天空時照做，不然尾翼內側反射的夕陽會少一半
+	float3 Irr = 0.0, Es = 0.0, Ec = 0.0;
+	[branch] if (K.W < 0.999) { const float g = Gain * (1.0 - saturate(K.W)); Irr = AzrAir_Irr(Env, Smp, S.N) * g; Es = AzrAir_Env(Env, Smp, R, AzrAir_Lod(S.Rough)) * g; Ec = AzrAir_Env(Env, Smp, Rc, AzrAir_Lod(S.CoatRough)) * g; }
+	if (K.W > 0.0) { Irr += AzrAir_SkyIrr(K, S.N) * K.W; Es += AzrAir_SkySpec(K, R, S.Rough) * K.W; Ec += AzrAir_SkySpec(K, Rc, S.CoatRough) * K.W; }
+	const float3 o = Base * (1.0 - Metal) * Irr * AO + AzrAir_EnvBRDF(F0, S.Rough, NoV) * Es * AzrAir_SpecAO(NoV, AO, S.Rough);
+	float k = Coat * (0.04 + 0.96 * pow(1.0 - NcV, 5.0)); return o * (1.0 - k) + k * Ec * AzrAir_SpecAO(NcV, AO, S.CoatRough);
 }
 // Unreal 調色曲線的兩張表（AzrToneCore.h MakeToneTable）。A、B＝8 個 log2 倍率，Span＝表跨幾級
 float AzrTone_Tab(float X, float4 A, float4 B, float Span)
@@ -86,7 +101,9 @@ float3 AzrAir_Moon(AzrAirSurf S, float3 Base, float Metal, float Coat, float3 Di
 }
 // 夜裡的機身補光（網頁 GltfModels.ts uSkinFill）：朝鏡頭的面多一點，只有漫射；網頁用的是還沒扣掉金屬感的底色，照它（以前多乘 1 − 金屬感，只剩四分之一）。Fill 白天是 0
 // 亮漆擋掉底層的一份（three.js outgoingLight × (1 − 亮漆 × Fcc)），越斜看擋越多，和月光、四周實景同一個算法
-float3 AzrAir_Fill(float3 Base, float Coat, float3 N, float3 Nc, float3 V, float3 Fill, float White, float Up) { return lerp(1.0, saturate(0.5 + 0.5 * N.z), Up) * (1.0 - Coat * (0.04 + 0.96 * pow(1.0 - saturate(abs(dot(Nc, V)) + 1e-4), 5.0))) * Fill * Base / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
+float3 AzrAir_Fill(float3 Base, float Coat, float3 N, float3 Nc, float3 V, float3 Fill, float White) { return (1.0 - Coat * (0.04 + 0.96 * pow(1.0 - saturate(abs(dot(Nc, V)) + 1e-4), 5.0))) * Fill * Base / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
+// 網頁的半球光（three.js HemisphereLight）：朝上的面收天那邊、朝下的面收地那邊，只有漫射。四周實景的天空放暗到 35% 之後，網頁還有這一份
+float3 AzrAir_Hemi(float3 Base, float Metal, float Coat, float AO, float3 N, float3 Nc, float3 V, float3 Sky, float3 Ground, float White) { return AO * (1.0 - Coat * (0.04 + 0.96 * pow(1.0 - saturate(abs(dot(Nc, V)) + 1e-4), 5.0))) * lerp(Ground, Sky, 0.5 + 0.5 * N.z) * Base * (1.0 - Metal) / 3.14159265 * max(White, 1e-3); }
 // 座艙玻璃，照網頁 GltfModels.ts prepare：金屬 .85、粗糙 .08、四周反光 × 1.6，整片再乘模型自己的不透明度（一般的半透明混合）
 float3 AzrAir_Glass(float3 Base, float Alpha, float3 N, float3 V, TextureCube Env, SamplerState Smp)
 {

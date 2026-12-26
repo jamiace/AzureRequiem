@@ -9,6 +9,8 @@
 #include "SceneTextureParameters.h"
 #include "ShaderParameterStruct.h"
 
+#include <atomic>
+
 DECLARE_GPU_STAT_NAMED(AzrPlaneTone, TEXT("AzrPlaneTone"));
 
 namespace
@@ -41,6 +43,7 @@ IMPLEMENT_GLOBAL_SHADER(FAzrPlaneTonePS, "/Project/AzrWeather/AzrPlaneTone.usf",
 
 FAzrPlaneToneInput In;
 uint32 Last = MAX_uint32;
+std::atomic<float> Sun[3];
 }  // namespace
 
 void AzrRenderPlaneTone(FPostOpaqueRenderParameters& P)
@@ -49,6 +52,11 @@ void AzrRenderPlaneTone(FPostOpaqueRenderParameters& P)
 	const FSceneView& View = reinterpret_cast<const FSceneView&>(*P.View);
 	if (View.bIsReflectionCapture || View.bIsSceneCapture || Last == GFrameNumberRenderThread) return;
 	Last = GFrameNumberRenderThread;
+	if (const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr; Scene && Scene->AtmosphereLights[0] && Scene->AtmosphereLights[0]->Proxy)
+	{
+		const FLinearColor E = Scene->AtmosphereLights[0]->Proxy->GetSunIlluminanceOnGroundPostTransmittance() * static_cast<const FViewInfo&>(View).PreExposure;
+		Sun[0] = E.R; Sun[1] = E.G; Sun[2] = E.B; if (In.bLog && GFrameNumberRenderThread % 8 == 0) UE_LOG(LogTemp, Display, TEXT("[AzrPlaneTone] 照到機身的太陽（網頁單位）%.3f %.3f %.3f"), E.R, E.G, E.B);
+	}
 	// 飛機在畫面上的範圍；離鏡頭太近就整個畫面
 	const FVector4 V = P.ViewMatrix.TransformPosition(In.Center); FIntRect R = P.ViewportRect; const FVector2D Half(R.Width() * .5, R.Height() * .5);
 	if (V.Z < -In.Radius) return;
@@ -68,6 +76,8 @@ void AzrRenderPlaneTone(FPostOpaqueRenderParameters& P)
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneTone %dx%d", R.Width(), R.Height()), TShaderMapRef<FAzrPlaneTonePS>(Map), X, R, TStaticBlendState<CW_RGB>::GetRHI());
 }
+
+FVector3f AzrPlaneSun() { return FVector3f(Sun[0].load(), Sun[1].load(), Sun[2].load()); }
 
 void AzrSetPlaneTone(const FAzrPlaneToneInput& I)
 {
