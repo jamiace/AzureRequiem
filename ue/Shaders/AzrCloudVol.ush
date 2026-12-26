@@ -38,12 +38,20 @@ float3 AzrVol_Uvw(float3 m)
 	float dx = m.x - 30000.0, dy = m.y - 14000.0;
 	return F3((dx * -0.907044 + dy * 0.421036) / AZRV_L + 0.5, (dx * 0.421036 + dy * 0.907044) / AZRV_L + 0.5 + 0.30, (m.z - AZRV_Z0) / AZRV_H);
 }
+// 雲區的西緣：真的雲區有邊，不會一百多公里都一樣滿。以前整片每 87 km 重複、到處四成雲，低空朝任何方向看，最後幾度都被 60～150 km 外的雲蓋住，太陽永遠碰不到海平線（日落實拍 95 秒）。
+//   邊緣彎彎曲曲，約 35 km 內雲慢慢變小、變少，過了邊就沒有低雲，往西約 250 km 雲又回來。位置固定在世界座標、跟著風走，和太陽、鏡頭在哪裡無關【提案】
+//   傳回雲面往內縮多少（m）。飛行路線、離線工具另外抄了一份：route_opt.py 的 edge，改了要一起改
+float AzrVol_Edge(float x, float y)
+{
+	float e = -16000.0 + 9000.0 * sin(y / 23000.0 + 0.9) + 5000.0 * sin(y / 8300.0 + x / 19000.0 + 2.1) + 2500.0 * sin(y / 3700.0 - x / 5200.0);
+	return 300.0 * smoothstep(0.0, 35000.0, e - x) * smoothstep(-290000.0, -250000.0, x);
+}
 // 離雲面多遠（m，正＝裡面）。pix＝一個像素在這裡多寬（m）
 float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
 	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
-	return AZRV_S(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT;
+	return AZRV_S(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT - AzrVol_Edge(m.x, m.y);
 }
 // 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
 // 濃度圖在雲塔團塊的邊上一格（85 m）就從 1 掉到接近 0，薄層會被切成筆直的一刀。所以再讀糊過的一份往外接：貼著團塊還是 1，往外約 300 m 慢慢降到薄層的淡【提案】
