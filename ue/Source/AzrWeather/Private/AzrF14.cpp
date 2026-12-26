@@ -205,7 +205,8 @@ void AAzrF14::StepEnv(const FVector& At)
 	if (EnvFace >= 0 && !bAll)
 	{
 		FTextureRenderTargetResource *Src = EnvFaceRT->GameThread_GetRenderTargetResource(), *Dst = EnvRT->GameThread_GetRenderTargetResource();
-		if (Src && Dst)
+		if (Src && Dst)      // 這個巨集展開成好幾句，要大括號
+		{
 			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace](FRHICommandListImmediate& RHICmdList)
 			{
 				FRDGBuilder GB(RHICmdList);
@@ -216,6 +217,7 @@ void AAzrF14::StepEnv(const FVector& At)
 				GB.SetTextureAccessFinal(From, ERHIAccess::SRVMask); GB.SetTextureAccessFinal(To, ERHIAccess::SRVMask);
 				GB.Execute();
 			});
+		}
 	}
 	if (bAll) { EnvFace = -1; return; }
 	EnvFace = (EnvFace + 1) % 6;
