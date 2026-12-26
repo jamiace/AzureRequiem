@@ -45,7 +45,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 0, TEXT("雲層、攝影兩位專家看過 10 秒連續片才改預設 1（靜態圖 ROG 12-27 同格差在雜訊內）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
 	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 0, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；2＝再加上：太陽 9 度以下、夜裡，島的倒影只走一遍（畫面會有一點不同，要並排看過）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanTex(TEXT("azr.OceanTex"), 0, TEXT("日落、夜晚的浪紋和碎亮點：1＝讀烤好的貼圖，0＝每一點現算"));
-	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 0, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖（斜看用各向異性取樣）；0＝每點讀 12～20 次立體貼圖"));
+	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 0, TEXT("海面的三層浪：1～3＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖；1 不另外濾、2 輕、3 重（比一個像素細的浪收掉、換成粗糙度，和 azr.OceanFilter 二選一）；0＝每點讀 12～20 次立體貼圖"));
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 0, TEXT("海面濾波：1＝浪比一個像素還細就收掉、算進粗糙度，遠處不會變成柵欄狀閃爍，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 0, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬、亮、長照仰角定好一份，每格算一次整片海共用（AzrSeaPath.h）；0＝每點自己算"));
@@ -253,7 +253,7 @@ void AAzrOceanActor::UpdateWave()
 		for (int32 i = 0; i < kAzrWaveNum; i++) In.Out[i] = WaveRT[i];
 		bReady = AzrUpdateOceanWave(In);      // 還沒算好的那一格照舊讀立體貼圖，海不會變平
 	}
-	MaterialV2->SetScalarParameterValue(TEXT("AzrOcWave"), bReady ? 1.f : 0.f);
+	MaterialV2->SetScalarParameterValue(TEXT("AzrOcWave"), bReady ? float(FMath::Clamp(CVarOceanWave.GetValueOnGameThread(), 1, 3)) : 0.f);
 }
 
 void AAzrOceanActor::UpdateV2()
