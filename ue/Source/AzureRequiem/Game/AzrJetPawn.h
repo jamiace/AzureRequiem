@@ -32,6 +32,9 @@ private:
 	/** 震動和扳機阻力，數值同網頁版 */
 	void Rumble(bool bFlying);
 	void SetPaused(bool b);
+	/** 暫停時的設定：上下選、左右調，存起來下次還在。項目、範圍、預設值同網頁版設定頁 */
+	void PauseMenu(int32 Up, int32 Side);
+	void LoadSettings();
 	void TurnClock(double Hours);
 	void LoadBinds();
 	void SaveBinds() const;
@@ -66,6 +69,9 @@ private:
 	azr::FlightHud Hud;
 	azr::ControlInput LastInput;
 	TSharedPtr<class SAzrFlightHud> HudView;
+	double DragX = 0, DragY = 0;
+	int32 MenuRow = 0, PovWas = 0;
+	bool bRumble = true, bTrigWall = true;
 	bool bPullUp = false, bHud = true;
 	bool bPaused = false, bReady = false;
 	int32 WaitFrames = 0;
