@@ -260,6 +260,7 @@ private:
 	void PushNukeShow();
 	void UpdateCloudFlow(double Dt);
 	double FlowT = 0;      // 雲隨時間變形過了幾秒
+	double FlowSent = 0.0;      // 材質（雲影）現在拿到的那個秒數
 	bool bFlowJump = false;
 	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
