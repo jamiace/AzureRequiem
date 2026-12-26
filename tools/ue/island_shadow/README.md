@@ -52,8 +52,12 @@ ROG 飛行量測（24864cc）：影子整項 1.4～2.7 毫秒，太陽停住只�
 - 認可的基準是 16:15、above1615 懸崖：影子是受光面的 .30、偏藍。這格不可變。
 - 影子值最深處是 0（直射光全擋掉），亮度全靠天空光。只調補光 `AzrIsland_DayFill`（`AzrIslandReal.ush`，倍率 2.6、不中和藍色），不漏太陽光、不補固定色；`azr.IsleShadowKeep` 預設 0，只留著比較。
 - 補幾成＝C++ `azrw::ShadowFill`（`AzrSunMoon.cpp`），結果乘進 MPC 的 SkyIslandFill：5 度以下＝`azr.IsleFillLow`，19 度起＝1（低太陽天空光佔比本來就大，太早補滿會超過三成），過了當天最高的七成開始變少，到最高＝`azr.IsleFillNoon`【5、19、七成、兩個最黑值都是提案】。太陽落到 −6～−12 度之間交接給月亮，用月亮當晚最高點。`weather_sunmoon_test` 檢查全年逐分鐘沒有跳。
+- `azr.IsleFillNoon` 12-27 起預設 1：太陽越高、天空光佔比越小，影子自己會變深（12 月 20 日正午雲端量 18%）。
+- `azr.IsleAmbient 1`（島擋掉的天光查圖，圖由 `tools/ue/island_ambient` 產生，在分支 claude/project-thread-rjgwpq）要和補光一起看：16:15 會從 33% 變 29%，`AzrIsland_FillLeft` 的 1.1 是補這一份。
+- 量 17:50 的影子時，先用 `azr.SunByHeight` 開關相減找出真的沒有陽光的點；貼著山脊的長坡是斜照到的，不是影子。
 - 夜裡原本把島的底色壓到 .35（`AZR_NIGHT_ON`），關掉了：台地比海還暗，月光的山影也看不到。
 - 夜裡島看不出月亮在哪一邊：月光正照只有夜空亮度的約 2 倍（網頁版 8.4 倍），月亮 6 度以下是 0（網頁版 7 度已有 59%）。`azr.MoonGround 1` 另外開一盞只照地面的月光（`AzrTrueSun` 的 moonGroundLux、kTrueSunMoonGround），方向跟月亮，不進大氣和雲，山影查同一張圖。引擎把 DiffuseScale 夾在 1，不能直接在原本的月亮上乘大。
+- 夜裡影子多深由 `azr.MoonGroundRatio`（地面月光是夜空的幾倍）決定，預設 4.7；網頁版是 8.4，但 04:50 影子只剩 17%。4.7 是 29%，和認可的 16:15（31%）同一把尺量。加亮夜空底光不會改變濃度，因為地面月光跟著底光走。
 - 島用的是海平面的陽光，雲用的是雲那個高度的：低太陽時山上偏磚紅、偏暗。`azr.SunByHeight 1` 讓島和飛機照各點高度取色（引擎的 bPerPixelAtmosphereTransmittance）；還沒並排過，先關。
 - 山影和雲影重疊不相乘：取較大的遮擋。16:15 同一格量到只有山影 .34、只有雲影 .55、重疊 .31（相乘會是 .17）。
 - 雲端小樣引擎的影子只畫到鏡頭 400 m 內。要拿引擎影子當正確答案，得把 `DynamicShadowDistanceMovableLight` 拉到 9 km（只改雲端副本）；12-27 這樣比過，和查圖平均差 1.6/255。
