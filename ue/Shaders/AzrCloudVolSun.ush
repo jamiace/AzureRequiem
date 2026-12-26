@@ -46,14 +46,15 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float fa
 float AzrVolSun_Limb(float h, float2 rel, float3 L) { return smoothstep(0.0, 0.0094, L.z + (rel.x * L.x + rel.y * L.y) / 6360000.0 + sqrt(max(h - 900.0, 0.0) / 3180000.0)); }
 // 上層雲（AzrCloudVolHigh.ush）的反照率和天空光。引擎的兩階多重散射是照厚雲調的，薄雲會亮成五到十倍；倍率照平板雲的光子追蹤調（太陽 1.5～65 度、光學厚度 .06～.8、九個看的方向）。
 //   高空薄雲（Thin）：陽光斜著穿過整層才照得到，太陽越低斜得越長、自己擋掉越多；這裡用一條式子算完（沒有往太陽一步步取樣）。漏了這一項時，日落朝太陽整片死白，1.5 度時亮成三倍以上
-//     朝太陽那邊亮約五倍，但斜著越厚越散開、越不明顯。中位誤差約 1.26 倍；追蹤用的是水滴，冰晶往旁邊散的光較多，起點從 .095 加到 .15【提案】
+//     朝太陽那邊亮約五倍，但斜著越厚越散開、越不明顯。中位誤差約 1.26 倍；追蹤用的是水滴，冰晶往旁邊散的光較多，起點從 .095 加到 .20（照片 18 的薄雲亮處約 #bfccdf，之前偏灰）【提案】
 //   中層雲：往太陽的遮擋另外一步步取樣，這裡只乘 (.13 + .2 × 整層光學厚度)，太陽低時再少四成【提案】
 //   沒有自己發的光。cs＝視線和光源方向的夾角餘弦、lz＝光源多高（正弦）
 AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float cs, float lz, AzrSkySix Six)
 {
 	AzrVolSunPt o; float S = h.Tot / max(abs(lz), 0.026);
-	if (h.Thin > 0.5) o.Alb = min((0.15 + 0.156 * h.Tot) / (1.0 + 0.215 * S) * (1.0 + 4.15 * exp(-(1.0 - cs) / 0.17) / (1.0 + 0.218 * S)), 1.0);
+	if (h.Thin > 0.5) o.Alb = min((0.20 + 0.156 * h.Tot) / (1.0 + 0.215 * S) * (1.0 + 4.15 * exp(-(1.0 - cs) / 0.17) / (1.0 + 0.218 * S)), 1.0);
 	else o.Alb = min((0.13 + 0.20 * h.Tot) * lerp(0.6, 1.0, smoothstep(0.05, 0.35, lz)) * (1.0 + 1.6 * smoothstep(0.65, 0.95, cs) * (1.0 - saturate(h.Tot / 3.0))), 1.0);
+	o.Alb *= lerp(0.9, lerp(0.50, 0.96, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 上面的數字是照舊的兩階多重散射量的；改成一階、倍率也變了，這裡換算回同樣亮（薄雲，朝太陽看和側看各算一次）【提案，厚的中層雲沒重量】
 	float g = AzrSunLight_G(3.0 * h.Tot); float4 a; a.x = AzrSunLight_G(h.Up); a.y = AzrSunLight_G(max(h.Tot - h.Up, 0.0)); a.z = g; a.w = g; float2 b; b.x = g; b.y = g; o.Sky = AzrSunLight_SkyG(Six, a, b); return o;
 }
 #ifndef AZR_CPP

@@ -17,16 +17,22 @@
 #define AZRH_PASS VolHi, HiSmp, Shape, Smp
 #endif
 static const float AZRH_Z0 = 3900.0;      // 這個高度以上才是上層雲（m）
-static const float AZRH_MID0 = 3980.0, AZRH_MID1 = 4950.0, AZRH_CI0 = 10000.0, AZRH_CI1 = 13000.0;      // 中層、高層各在哪一段高度
-static const float AZRH_MID_EXT = 0.015, AZRH_MID_H = 460.0;      // 中層雲最濃的消光（1/m）、最厚多少（m）
+static const float AZRH_MID0 = 3980.0;
+static const float AZRH_MID1 = 4950.0;
+static const float AZRH_CI0 = 10000.0;
+static const float AZRH_CI1 = 13000.0;      // 中層、高層各在哪一段高度
+static const float AZRH_MID_EXT = 0.015;
+static const float AZRH_MID_H = 460.0;      // 中層雲最濃的消光（1/m）、最厚多少（m）
 static const float AZRH_CUT = 0.002;      // 一段的光學厚度小於這個就當成沒有：看不出來，卻要整套算光
-static const float AZRH_TAU1 = 0.37, AZRH_TAU2 = 0.45;      // 卷雲絲、薄雲最濃處的垂直光學厚度
+static const float AZRH_TAU1 = 0.37;
+static const float AZRH_TAU2 = 0.45;      // 卷雲絲、薄雲最濃處的垂直光學厚度
 
 float AzrHi_SkipSteps(float StepM) { return 2.0 * floor((max(floor(100.0 / StepM), 1.0) - 1.0) * 0.5) + 1.0; }      // 空處一次跳幾步：約 100 m，一定是單數
 float AzrHi_SegM(float StepM) { return (AzrHi_SkipSteps(StepM) + 1.0) * StepM; }
 // 這一步負責前面多長（m）；0＝這一步不用算。20 公里外兩段併一段、50 公里外四段併一段：雲有多濃、在哪裡都不變，只是一次積分比較長的一段，打光次數少（不然海平線附近一條視線要算幾百次光，顯示卡會重置）
 //   段的編號固定從鏡頭數起，前後段頭尾相接，換粗細的地方也不重疊、不漏
-static const float AZRH_M1 = 208.0, AZRH_M2 = 520.0;      // 第幾段開始併（4 的倍數；一段約 96 m）
+static const float AZRH_M1 = 208.0;
+static const float AZRH_M2 = 520.0;      // 第幾段開始併（4 的倍數；一段約 96 m）
 float AzrHi_SegAt(float t, float StepM)
 {
 	float L = AzrHi_SegM(StepM), i = floor(floor(t / StepM) / (AzrHi_SkipSteps(StepM) + 1.0)); if (i <= AZRH_M1) return L;

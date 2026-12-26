@@ -40,8 +40,9 @@ c = sm(-.25, 1.5, big + .30 * edge + .22 * st); R = c * (.62 + .30 * sm(-1.5, 1.
 # 卷雲絲：只有少數幾道，一頭濃、往另一頭散成細絲；之間空著
 grp = noise(3, 9, 1.9, 3.2); st = strands(); c = sm(1.0, 2.9, grp + .42 * st + .25 * noise(10, 60, 1.8, 3)); G = flow(np.clip(c * (.70 + .55 * st), 0, 1), 1, 110)
 # 中層雲（高積雲）：很多小塊薄雲排成片，縫裡透藍；片的中間塊大、連得緊、厚，往邊緣塊變小變薄、散開。一塊約 500～1,200 m
-mask = noise(1.2, 6, 1.9, 1.5) + .28 * noise(8, 30, 1.8, 1.6); t = sm(.2, 1.7, mask); ca = noise(45, 105, 1.2, 1.3, 70); cb = noise(85, 210, 1.2, 1.2, 55); cell = cb * (1 - t) + ca * t; cell /= cell.std(); fluff = noise(150, 900, 1.6)
-B = sm(-.1, 1.9, mask) * sm(-.55, 1.7, cell + 1.0 * t + .16 * fluff) * (.55 + .45 * sm(-1.5, 1.5, noise(6, 26, 1.7))); B = flow(np.clip(B, 0, 1), 0, 45)
+mask = noise(1.2, 6, 1.9, 1.5) + .34 * noise(8, 34, 1.7, 1.6); t = sm(.2, 2.0, mask); sz = noise(4, 18, 1.5); fluff = noise(110, 1000, 1.5)
+cell = noise(28, 90, 1.6, 1.3, 70) * sm(-.8, 1.2, sz) + noise(70, 240, 1.6, 1.25, 55) * sm(-1.2, .8, -sz) + .55 * noise(16, 50, 1.6, 1.5, 20); cell /= cell.std()      # 大塊小塊混在一起，不然像鵝卵石
+B = sm(-.1, 1.9, mask) * np.clip((cell + .55 * t + .42 * fluff + .15) / 2.9, 0, 1) ** .9 * (.6 + .4 * sm(-1.5, 1.5, noise(6, 26, 1.7))) * 1.25; B = flow(np.clip(B, 0, 1), 0, 45)
 A = noise(1.5, 10, 1.8) * .17 + .5
 o = np.stack([R, G, B, A], -1); print("平均", o.mean((0, 1)).round(3), "有雲（>.08）", (o > .08).mean((0, 1)).round(3))
 os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + rng.random((N, N, 1), dtype="f4")).astype("u1"); o.tofile(OUT + "/Hi.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi.png")
