@@ -5,10 +5,12 @@
 基準資料夾：上一次「通過」的那批，檔名 <機位>.png/.jpg；沒有基準的題目要照原話看，不能寫「跟上次一樣」。"""
 import glob, importlib.util, os, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("make_shots", os.path.join(HERE, "make_shots.py")); ms = importlib.util.module_from_spec(spec); spec.loader.exec_module(ms)
+# 導演圈過「很喜歡」的地方：機位 → 每塊（左、上、右、下，畫面比例）。並排圖上框出來、每塊各報差多少，變差就不合併
+LIKED = {"ok_island": [(0.13, 0.42, 0.29, 0.77), (0.41, 0.52, 0.52, 0.66), (0.53, 0.2, 0.78, 0.41), (0.67, 0.55, 0.88, 0.75)]}
 POP = 12.0      # 島影：一小塊（畫面 1/48 寬）兩格之間亮度跳多少（0～255）要人去看【提案】
 
 
@@ -26,11 +28,14 @@ def cells(im):
     return a[:h, :w].reshape(h // n, n, 48, n).mean((1, 3))
 
 
-def pair(a, b):
+def pair(a, b, boxes=()):
     if b is None: return a, "沒有基準"
     b = b.resize(a.size); d = np.abs(cells(a) - cells(b)); y, x = np.unravel_index(d.argmax(), d.shape)
-    o = Image.new("RGB", (a.width * 2 + 8, a.height)); o.paste(b, (0, 0)); o.paste(a, (a.width + 8, 0))
-    return o, "平均差 %.1f，最差小塊 %.0f（橫 %d%%、直 %d%%）" % (d.mean(), d.max(), 100 * x / d.shape[1], 100 * y / d.shape[0])
+    o = Image.new("RGB", (a.width * 2 + 8, a.height)); o.paste(b, (0, 0)); o.paste(a, (a.width + 8, 0)); g = ImageDraw.Draw(o); t = ""
+    for i, (l, u, r, v) in enumerate(boxes):
+        for x0 in (0, a.width + 8): g.rectangle([x0 + l * a.width, u * a.height, x0 + r * a.width, v * a.height], outline=(255, 40, 40), width=2)
+        q = d[int(u * d.shape[0]):int(np.ceil(v * d.shape[0])), int(l * d.shape[1]):int(np.ceil(r * d.shape[1]))]; t += "；喜歡的第 %d 塊平均差 %.1f、最差 %.0f" % (i + 1, q.mean(), q.max())
+    return o, "平均差 %.1f，最差小塊 %.0f（橫 %d%%、直 %d%%）" % (d.mean(), d.max(), 100 * x / d.shape[1], 100 * y / d.shape[0]) + t
 
 
 def island(new):
@@ -49,7 +54,7 @@ def make(new, base, out):
     rows = ["# 固定機位重查（左＝上次通過的，右＝這次）", "", "結果只填「通過」或「不通過」；說明寫看到什麼，不能空。", "", "| 機位 | 導演原話 | 不該出現 | 量到 | 結果 | 說明 |", "|---|---|---|---|---|---|"]
     for c in ms.CAMS:
         p = find(new, c[0]); note = "缺圖"
-        if p: b = find(base, c[0]); im, note = pair(load(p), load(b) if b else None); im.save(os.path.join(out, c[0] + ".jpg"), quality=90)
+        if p: b = find(base, c[0]); im, note = pair(load(p), load(b) if b else None, LIKED.get(c[0], ())); im.save(os.path.join(out, c[0] + ".jpg"), quality=90)
         rows.append("| %s | %s | %s | %s |  |  |" % (c[0], c[8], c[9], note))
     im, note = island(new); c = ms.ISLAND
     if im: im.save(os.path.join(out, c[0] + ".jpg"), quality=90)
