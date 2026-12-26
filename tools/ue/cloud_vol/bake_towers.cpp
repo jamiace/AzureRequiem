@@ -87,6 +87,7 @@ static float bodyM(float2 uv)
 	for (auto &k : at) { if (&k != at && SMALL <= 0) break; float dx = uv.x - k[0], dy = uv.y - k[1]; dx -= roundf(dx); dy -= roundf(dy); m = max(m, 1 - smoothstep(.86f, 1.f, hypotf(dx / k[2], dy / k[3]))); }
 	return m * (1 - smoothstep(0, .02f, seaM(uv)));
 }
+static float smoothmax3(float a, float b, float c) { auto m = [](float x, float y) { float h = max(.12f - fabsf(x - y), 0.f) / .12f; return max(x, y) + h * h * .03f; }; return m(m(a, b), c); }
 // 扁的積雲：一格最多一朵，中心、半徑、高矮、朝向都不同；寬約是厚的三倍。傳回比雲底高多少（m，負的＝離邊還多遠），lee＝離這一朵的下風邊多近（0～1）
 template <class F> static float puffs(float2 uv, int f, int seed, float dens, float aspect, F cover, float &lee)
 {
@@ -95,7 +96,9 @@ template <class F> static float puffs(float2 uv, int f, int seed, float dens, fl
 	{
 		int cx = ((xi + i) % f + f) % f, cy = ((yi + j) % f + f) % f; auto q = [&](int k) { return (hsh(cx, cy, seed * 8 + k) >> 8) / 16777216.f; }; float px = .15f + .7f * q(0), py = .15f + .7f * q(1); if (q(2) > dens * cover(F2((cx + px) / f, (cy + py) / f))) continue;
 		float R = C * lerp(.20f, .48f, q(3) * q(3)), an = .55f + 1.2f * (q(4) - .5f), dx = (X - xi - i - px) * C, dy = (Y - yi - j - py) * C, a = (dx * cosf(an) + dy * sinf(an)) / 1.3f, b = (-dx * sinf(an) + dy * cosf(an)) / .8f, d = sqrtf(a * a + b * b) / R;
-		float v = d < 1 ? aspect * R * (.65f + .7f * q(5)) * powf(1 - d * d, .42f) : (1 - d) * R; if (v > o) { o = v; lee = smoothstep(.15f, .95f, dx / R); }
+		// 高低：一個偏一邊的主峰、兩個矮肩膀，往外變薄到邊【提案】
+		auto hump = [&](float an2, float off, float wd) { float ex = dx / R - off * cosf(an2), ey = dy / R - off * sinf(an2), k = 1 - (ex * ex + ey * ey) / (wd * wd); return k > 0 ? powf(k, .8f) : 0.f; }; const float th = 6.283f * q(6);
+		float v = d < 1 ? aspect * R * (.70f + .35f * q(5)) * (min(1.f, 2.2f * (1 - d)) * (.28f * sqrtf(1 - d * d) + smoothmax3(1.12f * hump(th, .24f, .80f), .72f * hump(th + 2.2f + q(7), .42f, .44f), .50f * hump(th + 4.1f, .50f, .40f)))) : (1 - d) * R; if (v > o) { o = v; lee = smoothstep(.15f, .95f, dx / R); }
 	}
 	return o;
 }
@@ -324,8 +327,9 @@ int main(int c, char **v)
 			else
 			{
 				// 成群的小積雲：扁、大小差很多、彼此靠近，中間露出海。上緣的中鼓包只長在一部分，不平均排
-				const float2 e = w + F2(pn(uv, 260, 260, 64) - .5f, pn(uv, 260, 260, 65) - .5f) * .0022f + F2(pn(uv, 520, 520, 66) - .5f, pn(uv, 520, 520, 67) - .5f) * .0019f; auto cover = [&](float2 c) { return smoothstep(.10f, .38f, Oc[at((int)floorf(c.x * NX), (int)floorf(c.y * NX))]); }; float l1, l2, l3, v1 = puffs(e, 44, 201, .93f, .40f, cover, l1), v2 = puffs(e, 70, 202, .50f, .46f, cover, l2), v3 = puffs(e, 150, 203, .22f, .55f, cover, l3), v = v1; lee = l1; if (v2 > v) v = v2, lee = l2; if (v3 > v) v = v3, lee = l3;
-				float t1 = dome(w, 171, 35), t2 = dome(w, 347, 36), part = smoothstep(.42f, .60f, pn(w, 95, 95, 104)); thick = saturate(v / 420); if (v > 0) v += saturate(v / 240) * (330 * dome(w, 105, 38) + 200 * t1 * t1 * lerp(.2f, 1.f, part) + 60 * t2 * part - 90) + 90 * saturate(v / 200) * (1 - .8f * lee);      // 一朵一個主體、一兩個中鼓包，頂面大塊平順
+				const float2 e = w + F2(pn(uv, 260, 260, 64) - .5f, pn(uv, 260, 260, 65) - .5f) * .0022f + F2(pn(uv, 520, 520, 66) - .5f, pn(uv, 520, 520, 67) - .5f) * .0019f; auto cover = [&](float2 c) { return smoothstep(.10f, .38f, Oc[at((int)floorf(c.x * NX), (int)floorf(c.y * NX))]); }; float l1, l2, l3, v1 = puffs(e, 44, 201, .95f, .80f, cover, l1), v2 = puffs(e, 62, 205, .95f, .76f, cover, l2), v3 = puffs(e, 118, 203, .80f, .70f, cover, l3), v = v1; lee = l1; if (v2 > v) v = v2, lee = l2; if (v3 > v) v = v3, lee = l3;
+				float t1 = dome(w, 171, 35), t2 = dome(w, 347, 36), part = smoothstep(.42f, .60f, pn(w, 95, 95, 104)); thick = saturate(v / 420); if (v > 0) v += saturate(v / 240) * (150 * dome(w, 105, 38) + 170 * t1 * t1 * lerp(.2f, 1.f, part) + 60 * t2 * part - 90) + 60 * saturate(v / 200) * (1 - .8f * lee);      // 一朵一個主體、一兩個中鼓包，頂面大塊平順
+				if (v > 0) v *= lerp(.5f, 1.f, m);      // 接回原樣的邊上放矮，不會冒出一根光滑的尖峰
 				pr = saturate(v / 260); top = zb + v; zu = 150 * (1 - pr) * (1 - pr); thin = lee * (1 - smoothstep(60, 260, v));
 			}
 			for (int z = 0; z < NZ; z++)
@@ -337,7 +341,7 @@ int main(int c, char **v)
 				float d1 = dome3(v, 72, 21), k1 = smoothstep(.40f, .85f, d1), rich = smoothstep(.40f, .62f, .6f * c.w + .4f * a.x);      // 一公里、六百、三百、一百多公尺四層；小的只長在大的凸面上，而且分區：有的地方平靜、有的地方豐富
 				float crown = lerp(.65f, 1.f, smoothstep(.25f, .70f, (h - zb) / max(top - zb, 1) + .35f * (c.y - .5f)));      // 小鼓包留在頂上，側面和肚子大片平順（導演照片 16 的暗面幾乎沒有小鼓包）
 				float r = REL * (270 * (d1 - .60f) + crown * ((pile ? 430 : 330) * (d2 - .58f) * lerp(.7f, 1.05f, k1) + (pile ? 460 : 370) * (d3 - .50f) * lerp(pile ? .65f : .55f, 1.15f, k2 * rich) + (pile ? 230 : 190) * (d4 - .48f) * lerp(.45f, 1.15f, rich) + 70 * lerp(.35f, 1.f, smoothstep(.1f, .5f, pr)) * (bil(n.x) - .80f) + 55 * lerp(.4f, 1.f, rich) * (bil(b.x) - .75f)) - 60 * (b.z - .5f) - 48 * (Sh.at(F3(uv.y * 236, uv.x * 236, h * 236 / L)).y - .5f)); { float in = lerp(70, 140, smoothstep(.1f, .5f, pr)); if (r < 0) r = -in * tanhf(-r / in); }      // 往裡最多凹 130 m、薄的邊上 45 m，不會挖穿
-				if (!pile) { r *= lerp(.75f, .45f, thick); up = max(up, .45f); r -= thin * (90 + 260 * (e3.y - .45f) + 170 * (b.z - .45f)); }      // 下風、靠洞那側撕碎變淡
+				if (!pile) { r *= lerp(1.25f, .88f, thick); up = max(up, .45f); r -= thin * (90 + 260 * (e3.y - .45f) + 170 * (b.z - .45f)); r = min(r, 10 + 190 * pr); }      // 下風、靠洞那側撕碎變淡
 				S[i] = lerp(q, bd + r * lerp(.15f, 1.f, up), m); if (z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = lerp(e, saturate((S[i] + 45) / 55) * lerp(1.f, .13f, smoothstep(.15f, .75f, thin)), m); }
 			}
 		} });
