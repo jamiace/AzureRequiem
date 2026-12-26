@@ -583,6 +583,8 @@ void AAzrShotRunner::PlaceFly(double T)
 		if (AAzrDronePawn* Pawn = FindDrone())
 		{
 			Pawn->RollDeg = V[6];
+			float VFov = 0.f;      // -AzrFlyVFov=20：錄影用別的垂直視角（比較用；不給就是遊戲的視角）
+			if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyVFov="), VFov) && VFov > 5.f && VFov < 120.f) Pawn->VerticalFovDeg = VFov;
 			Pawn->Teleport(V[1], V[2], V[3], V[4], V[5]);
 		}
 		return;
@@ -667,6 +669,12 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		if (bFlyDump && GJpgPending > 24) return;
 		FlyTime += DeltaSeconds;
 		PlaceFly(FlyTime);
+		// -AzrFlyCmd=azr.CloudMotion 1@2.5：飛到第 2.5 秒時下一個主控台命令（同一趟裡比前後用）
+		FString FC, FCCmd, FCAt;
+		if (!bFlyCmdDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCmd="), FC, false) && FC.Split(TEXT("@"), &FCCmd, &FCAt) && FlyTime >= FCString::Atod(*FCAt))
+		{
+			bFlyCmdDone = true; GEngine->Exec(GetWorld(), *FCCmd); UE_LOG(LogAzrShots, Log, TEXT("錄影第 %.2f 秒下命令：%s"), FlyTime, *FCCmd);
+		}
 		// -AzrFlyWeather=rain@5：飛到第 5 秒時切成這種天氣，照遊戲裡的過渡慢慢變（錄晴轉雨用）
 		FString FW, FWName, FWAt;
 		if (!bFlyWeatherDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyWeather="), FW, false) && FW.Split(TEXT("@"), &FWName, &FWAt) && FlyTime >= FCString::Atod(*FWAt))

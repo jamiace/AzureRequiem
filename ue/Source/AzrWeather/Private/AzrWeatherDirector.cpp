@@ -1,5 +1,6 @@
 // AAzrWeatherDirector 實作（UE 端；純邏輯都在 Core/，這裡只把值套到 UE 元件）
 #include "AzrWeatherDirector.h"
+#include "AzrCloudMotion.h"
 
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
@@ -245,6 +246,7 @@ static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 2.0f, 
 static TAutoConsoleVariable<int32> CVarKitLite(TEXT("azr.KitLite"), 0, TEXT("元件天空的雲用精簡版材質：1＝用得到的時候換上（用不到的功能從著色器裡拿掉，畫面照理一樣）、0＝一律完整版【提案，未在 Unreal 量】"));
 static TAutoConsoleVariable<int32> CVarCloudVol(TEXT("azr.CloudVol"), 0, TEXT("1＝固定在世界座標的立體雲（M_AzrCloudVol，ue/Scripts/build_cloud_vol.py）代替元件天空的低雲；0＝舊的雲【提案】"));
 static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 12.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。打光一步只算一次，25 m 時濃雲的灰面會有砂紙狀顆粒；7 m 時貼著雲底往遠處看，一格要算的光是 25 m 的三倍多，顯示卡會重置（金光 82.7 秒），不要再調小。所有方向、所有高度都一樣長【提案】"));
+static TAutoConsoleVariable<int32> CVarCloudMotion(TEXT("azr.CloudMotion"), 1, TEXT("（azr.CloudVol 1 才生效）1＝把固定立體雲每個像素的移動量告訴抗鋸齒，飛行時近處和畫面邊緣的雲才不會抹糊；0＝不給（比較用）【提案】"));
 static double VolStepM() { return FMath::Clamp(double(CVarVolStep.GetValueOnAnyThread()), 5.0, 200.0); }
 static TAutoConsoleVariable<int32> CVarTrueSun(TEXT("azr.TrueSun"), 1, TEXT("（azr.CloudVol 1 才生效）1＝真的太陽光：雲、天空、曝光只由太陽和月亮在哪決定；0＝固定立體雲配舊的打光【提案】"));
 static TAutoConsoleVariable<int32> CVarKitWetMode(TEXT("azr.KitWetMode"), -1, TEXT("陰、雨、雷雨的雲：-1＝全解析度直接畫、0＝四分之一解析度累積、1＝二分之一"));
@@ -434,6 +436,7 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad());
 	KitCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKit.M_AzrCloudKit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	VolCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVol.M_AzrCloudVol"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	for (const TCHAR* N : {TEXT("VT_AzrVolS"), TEXT("VT_AzrVolV"), TEXT("VT_AzrRealShape")}) VolTex.Add(LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/CloudsReal/%s.%s"), N, N), nullptr, LOAD_NoWarn | LOAD_Quiet));      // 算雲的移動量用，和雲材質讀同三張
 	VolSunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVolSun.M_AzrCloudVolSun"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	SunMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/AzrWeather/Materials/MPC_AzrTrueSun.MPC_AzrTrueSun"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	KitDeckMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKitDeck.M_AzrCloudKitDeck"), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -497,6 +500,10 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 		// 3D 雜訊的位移以真週期 5,000 m 折回（tools/ue/cloud_parity_test 驗證折回前後相同）
 		NoiseShiftXM = azrw::WrapPeriod(NoiseShiftXM + DX, azrw::kCloudNoisePeriodM);
 		NoiseShiftYM = azrw::WrapPeriod(NoiseShiftYM + DY, azrw::kCloudNoisePeriodM);
+	}
+	{      // 雲吹到哪裡之後才更新，抗鋸齒拿到的位置才和畫面上的雲一樣
+		const bool bMotion = (VolCloudMat || VolSunMat) && VolTex.Num() == 3 && CVarCloudVol.GetValueOnGameThread() > 0 && CVarCloudMotion.GetValueOnGameThread() > 0;
+		AzrSetCloudMotion(GetWorld(), bMotion ? VolTex[0].Get() : nullptr, bMotion ? VolTex[1].Get() : nullptr, bMotion ? VolTex[2].Get() : nullptr, FVector2D(WindOffsetYM, WindOffsetXM));
 	}
 
 	CloudFrameIndex = (CloudFrameIndex + 1) % 64;      // 雲的細節侵蝕每像素抖動：每格換花樣（IGN 平移），64 格折回（float 不會越來越大）

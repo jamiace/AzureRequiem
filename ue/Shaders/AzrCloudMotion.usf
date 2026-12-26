@@ -1,0 +1,57 @@
+// 固定立體雲的移動量：抗鋸齒（TSR）把前幾格的畫面疊上來時，要知道每個像素上一格在哪裡。體積雲不寫這個，引擎就當它和後面的天空、海一樣遠，
+//   近處的雲一移動就疊錯位置、被抹糊，越靠畫面邊緣移動越快、越糊。這裡沿視線找雲面，把正確的移動量寫進引擎的移動量貼圖。不畫任何東西、不改雲。
+// 第一步（TraceCS）：四分之一大小，找每條視線看到的雲多遠。第二步（VelocityPS）：放大回全尺寸，寫移動量。數值全部【提案】
+#include "/Engine/Private/Common.ush"
+Texture3D VolS, VolV, Shape;
+SamplerState VolSampler;
+float3 CamCm;
+float4 WindM;      // xy＝雲被風吹了多遠（東、北，m）、zw＝這一格又吹了多遠
+float4 ViewRectMinSize;
+#include "/Project/AzrWeather/AzrCloudVol.ush"
+
+float2 ToScreen(float2 PixelPos) { float2 uv = (PixelPos - ViewRectMinSize.xy) / ViewRectMinSize.zw; return float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0); }
+// 視線方向；長度是「景深 1 公尺時離鏡頭多遠」
+float3 RayPerMeter(float2 ScreenPos) { return (mul(float4(ScreenPos * 100000.0, 100000.0, 1.0), View.ScreenToTranslatedWorld).xyz - View.TranslatedWorldCameraOrigin) * 0.00001; }
+
+#if AZR_TRACE
+RWTexture2D<float> RWDist;
+[numthreads(8, 8, 1)]
+void TraceCS(uint2 Id : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView();
+	float3 d = normalize(RayPerMeter(ToScreen(ViewRectMinSize.xy + (float2(Id) + 0.5) * 4.0)));
+	float PixK = 2.0 / (View.ViewToClip[1][1] * ViewRectMinSize.w), t = 1.0, od = 0.0, sum = 0.0;
+	LOOP for (int i = 0; i < 128 && t < 16000.0; i++)      // 16 km 外一格的移動不到一個像素，不用管
+	{
+		AzrVolPt P = AzrVol_Pt(d * t * 100.0, CamCm, WindM.xy, PixK, 0.0);
+		if ((d.z >= 0.0 && P.m.z > AZRV_Z0 + AZRV_H) || (d.z < 0.0 && P.m.z < AZRV_Z0 - 60.0)) break;
+		float s = AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, VolSampler);
+		if (s < -90.0) { t += max(-s - 70.0, 20.0); continue; }
+		float ds = clamp(t * 0.012, 8.0, 80.0); float2 f = AzrVol_FineP(P.m, s, P.pix, VolS, VolV, Shape, VolSampler);
+		float e = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, AzrVol_Den(P.m, P.pix, VolS, VolV, Shape, VolSampler), f.y) * AzrVol_NearFade(t) * ds;
+		e = min(e, 1.2 - od); od += e; sum += e * (t + 0.5 * ds); if (od >= 1.1) break; t += ds;
+	}
+	RWDist[Id] = od > 0.35 ? sum / od : 0.0;      // 0＝這裡看到的主要是後面的東西
+}
+#else
+Texture2D<float> DistTexture;
+Texture2D SceneDepthTexture;
+float4 DistSize;
+void VelocityPS(float4 SvPosition : SV_POSITION, out float4 OutVelocity : SV_Target0)
+{
+	ResolvedView = ResolveView();
+	float2 q = (SvPosition.xy - ViewRectMinSize.xy) * 0.25 - 0.5, b = floor(q), w = q - b; int2 hi = int2(DistSize.xy) - 1; float inv = 0.0, ws = 0.0, near = 1e9, far = 0.0, pick = 0.0, pw = -1.0;
+	for (int k = 0; k < 4; k++)
+	{
+		int2 o = int2(k & 1, k >> 1); float a = (o.x ? w.x : 1.0 - w.x) * (o.y ? w.y : 1.0 - w.y), v = DistTexture[clamp(int2(b) + o, int2(0, 0), hi)];
+		if (a > pw) { pw = a; pick = v; } if (v > 0.0) { inv += a / v; ws += a; near = min(near, v); far = max(far, v); }
+	}
+	if (ws < 0.5) discard;
+	float t = far < near * 1.25 ? ws / inv : (pick > 0.0 ? pick : near);      // 四點差不多遠就平均；一近一遠時用最近的那點，不然中間會冒出不存在的距離
+	float2 sp = ToScreen(SvPosition.xy); float3 r = RayPerMeter(sp); float depth = t / length(r) * 100.0, bgZ = SceneDepthTexture[int2(SvPosition.xy)].r;      // cm
+	if (depth > ConvertFromDeviceZ(bgZ)) discard;      // 前面有飛機、島：照它們自己的
+	float4 c = float4(sp * depth, ConvertToDeviceZ(depth) * depth, depth) + mul(float4(-WindM.w * 100.0, -WindM.z * 100.0, 0.0, 0.0), View.TranslatedWorldToClip);      // 雲自己這一格被風吹的也扣掉（X＝北、Y＝東）
+	float4 p = mul(c, View.ClipToPrevClip), g = mul(float4(sp, bgZ, 1.0), View.ClipToPrevClip); if (p.w <= 0.0) discard;
+	OutVelocity = EncodeVelocityToTexture(float3(sp - p.xy / p.w, bgZ - g.z / g.w));
+}
+#endif
