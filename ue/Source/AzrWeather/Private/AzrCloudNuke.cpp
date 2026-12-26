@@ -103,7 +103,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	}
 
 	const bool bWas = bDisturb;
-	bDisturb = bDisturbFast = false;
+	bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
 	int32 Slot = 0;
