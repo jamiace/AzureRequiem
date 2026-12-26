@@ -439,6 +439,7 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 	}
 	if (CloudComp) WebCloudMat = CloudComp->Material.LoadSynchronous();
 	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad());
+	RainLensMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrRainLens.M_AzrRainLens"), nullptr, LOAD_NoWarn | LOAD_Quiet);      // 開場就載，第一次下雨才不會停一下
 	KitCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKit.M_AzrCloudKit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	VolCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVol.M_AzrCloudVol"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	VolSunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVolSun.M_AzrCloudVolSun"), nullptr, LOAD_NoWarn | LOAD_Quiet);

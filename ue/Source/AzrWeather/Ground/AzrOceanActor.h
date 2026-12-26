@@ -106,6 +106,7 @@ private:
 	bool bSunVisTried = false, bSunVisOn = false;
 	FVector SunVisCam = FVector::ZeroVector;
 	int32 SunVisFrame = 0;
+	int32 SunVisWarm = 0;      // 開場先畫幾格
 	/** 每格把「太陽從鏡頭看得到幾成」畫進 4×4 小圖，約 0.6 秒平滑（OceanSea22Occ） */
 	void UpdateSunVis(float DeltaSeconds);
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒
