@@ -18,7 +18,7 @@ static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = VOL_Z0, DZ = VOL_H / NZ, DX = L / NX;
 static const size_t N = (size_t)NX * NX;
 static Noise Sh, De;
-static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2, DOME = 1, SEA = 1, BASE = 1, THK = 420, HILL = 1, PUFF = 0, RIDGE = 0, VEIL = .2f;
+static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2, DOME = 1, SEA = 1, BASE = 1, THK = 420, HILL = 1, PUFF = 0, RIDGE = 0, VEIL = .15f;
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 struct Rng { uint32_t h; float u() { h = h * 1664525u + 1013904223u; uint32_t x = h ^ (h >> 15); x *= 2246822519u; x ^= x >> 13; return (x >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * u(); } };
@@ -63,7 +63,7 @@ static void shred(Rng g, float x, float y, float zb, float r)
 }
 // 雲海：少數連成山脊的大雲堆，加上一群一群長在底層上的小雲頂。群和群之間留平
 // 雲海的雲頂高度圖：底層的大起伏＋成片成條的雲群＋長條大雲堆，全部連成同一片（不是一顆顆球疊起來）。Top＝雲頂高度，Hp＝比底層高出多少
-static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 1, SPIKE = 100, HB = .6f, LOWR = 1; static std::vector<float> Top, Hp, Tf, Wl; 
+static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 1, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64; static std::vector<float> Top, Hp, Tf, Wl; 
 // 一格一朵圓頂，大小和高矮差很多，鄰居互相接起來
 static float dome(float2 uv, int f, int seed)
 {
@@ -193,7 +193,7 @@ static void clouds(const std::vector<uint8_t> &S, const std::string &out)
 int main(int c, char **v)
 {
 	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"bulge", &BULGE}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"bulge", &BULGE}, {"open", &OPEN}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -263,8 +263,9 @@ int main(int c, char **v)
 		for (int ax = 0; ax < 3; ax++) { par(NZ, [&](int z) { for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++) { float t = 0, n = 0; const int K = ax < 2 ? 4 : 2; for (int k = -K; k <= K; k++) { float g = gk[ax < 2 ? abs(k) : abs(k) * 2]; t += g * (ax == 0 ? S[id(x + k, y, z)] : ax == 1 ? S[id(x, y + k, z)] : S[id(x, y, std::clamp(z + k, 0, NZ - 1))]); n += g; } R[id(x, y, z)] = t / n; } }); S.swap(R); }
 		R.clear(); R.shrink_to_fit(); par(NZ, [&](int z) { for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++) { float w = min(Wl[(size_t)y * NX + x], 1.f), &q = Q[id(x, y, z)], b = S[id(x, y, z)]; if (q <= -FAR + 1) continue; float hi = b + lerp(SPIKE, 62.f, w); if (q > hi) q = hi + (q - hi) * .15f; if (w > 0) { float lo = b - lerp(55.f, 0.f, smoothstep(-60, 0, b)); if (q < lo) q = lerp(q, lo, w); } } });
 	}
-	S.swap(Q); Q.clear(); Q.shrink_to_fit(); size_t n1 = 0; for (float s : S) n1 += s > 0; fprintf(stderr, "刻好 雲佔 %.3f\n", n1 / double(S.size())); D.resize(S.size());
+	S.swap(Q); size_t n1 = 0; for (float s : S) n1 += s > 0; fprintf(stderr, "刻好 雲佔 %.3f\n", n1 / double(S.size())); D.resize(S.size());
 	// 換成真的離雲面多遠（同 cloud_vol/bake.cpp 的 redist）
+	auto redist = [&]()
 	{
 		std::vector<float> G(S.size()), E(S.size()); par(NZ, [&](int z) { for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++) {
 			size_t o = id(x, y, z); float s0 = S[o]; bool nb = false; for (int k = 0; k < 6 && !nb; k++) nb = (S[id(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3), std::clamp(z + (k == 4) - (k == 5), 0, NZ - 1))] > 0) != (s0 > 0); if (!nb) { G[o] = 1e9f; continue; }
@@ -273,7 +274,21 @@ int main(int c, char **v)
 		const int WX = (int)ceilf(FAR / DX), WZ = (int)ceilf(FAR / DZ); std::vector<float> T(E.size());
 		for (int ax = 0; ax < 3; ax++) { int W = ax == 2 ? WZ : WX; float h = ax == 2 ? DZ : DX; par(NZ, [&](int z) { std::vector<float> r(NX), t(NX + 2 * W); for (int y = 0; y < NX; y++) { size_t o = id(0, y, z); std::fill(r.begin(), r.end(), 1e12f); if (!ax) for (int x = 0; x < NX + 2 * W; x++) t[x] = E[o + ((x - W) & (NX - 1))]; for (int k = -W; k <= W; k++) { float a = k * h * k * h; if (ax == 2 && (z + k < 0 || z + k >= NZ)) continue; const float *e = ax == 2 ? &E[id(0, y, z + k)] : ax == 1 ? &E[id(0, y + k, z)] : &t[W + k]; float *R = r.data(); for (int x = 0; x < NX; x++) R[x] = R[x] < e[x] + a ? R[x] : e[x] + a; } std::copy(r.begin(), r.end(), &T[o]); } }); E.swap(T); }
 		par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float d = min(sqrtf(E[o + x]), FAR); if (G[o + x] < 1e8f) d = G[o + x]; D[o + x] = S[o + x] > 0 ? d : -d; } });
+	};
+	// 尖頂、小鉤子、碎屑：寬度不到 2×OPEN 公尺的凸出物拿掉（先往內縮 OPEN、再往外長回來，長不回來的就是它們）。只凸出 40 m 以內的雲邊碎形留著，不然小雲會變成圓棉球
+	if (OPEN > 0)
+	{
+		redist(); par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) Q[o + x] = S[o + x], S[o + x] = D[o + x] - OPEN; }); redist(); size_t cut = 0, all = 0;
+		std::vector<float> M(Dn), M2(M.size());      // 附近約 200 m 內最濃的濃度：靠著濃雲的碎屑、尖頂才清；四周都是淡雲的不碰
+		for (int ax = 0; ax < 3; ax++) { const int R = ax < 2 ? 2 : 1; par(AZ, [&](int z) { for (int y = 0; y < AX; y++) for (int x = 0; x < AX; x++) { float m = 0; for (int k = -R; k <= R; k++) { int X = (x + (ax == 0) * k) & (AX - 1), Y = (y + (ax == 1) * k) & (AX - 1), Z = std::clamp(z + (ax == 2) * k, 0, AZ - 1); m = max(m, M[(size_t)Z * A + (size_t)Y * AX + X]); } M2[(size_t)z * A + (size_t)y * AX + x] = m; } }); M.swap(M2); }
+		for (int z = 0; z < NZ; z++) for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++)
+		{
+			size_t i = id(x, y, z); float q = Q[i], o = D[i] + OPEN, hi = o + 12; all += q > 0;
+			if (q > hi) { float k = smoothstep(40, 80, q - o) * smoothstep(.25f, .45f, M[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]); cut += q > 0 && hi <= 0 && k > .5f; q = lerp(q, max(hi, -FAR), k); }      // 淡的薄雲（透得到海的那種）不碰，不然底層會破洞
+			S[i] = q;
+		} fprintf(stderr, "拿掉細尖和碎屑 %.4f\n", cut / double(all));
 	}
+	redist(); Q.clear(); Q.shrink_to_fit();
 	std::vector<uint8_t> o8(D.size()); par((int)(D.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) o8[o + x] = (uint8_t)lrintf(clamp((D[o + x] + 384) / 640, 0, 1) * 255); }); wr(out + "/S.u8", o8); clouds(o8, out);
 	std::vector<uint8_t> d8(A * AZ); for (size_t i = 0; i < d8.size(); i++) d8[i] = (uint8_t)lrintf(saturate(Dn[i]) * 255); wr(out + "/D.u8", d8); fprintf(stderr, "距離完成\n");
 	// 看得到多少天、多少海（同 cloud_vol/bake.cpp），薄層照它的淡濃少擋一點
