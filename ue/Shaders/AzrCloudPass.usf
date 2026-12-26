@@ -228,7 +228,7 @@ float AzrP_MidTau(float3 m, float2 rel, float3 L)
 float AzrP_HG(float g, float c) { float d = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (4.0 * PI * d * sqrt(d)); }      // c＝視線和光源方向的夾角餘弦
 float AzrP_Phase(float c) { return lerp(AzrP_HG(PhaseG.x, c), AzrP_HG(PhaseG.y, c), PhaseG.z); }
 
-// 飛機投在雲上的影子：同 AzrVolSun_Plane，只乘太陽直射。真的擋得到才去問離雲面多深
+// 飛機投在雲上的影子：同 AzrVolSun_Plane，乘在所有從太陽來的光上（直射和散射），天空光不乘。真的擋得到才去問離雲面多深
 float AzrP_Plane(float3 q, float pix, bool bHigh)
 {
 	[branch] if (PlanePos.w <= 0.0) return 1.0;
@@ -367,10 +367,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			float3 e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			const float3 fc = AzrVolSun_Facing(q, SunDir, P_VOL); AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
-			const float th = (HighOn > 0.5 ? AzrHi_Through(q, SunDir, P_HI) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
+			const float th = (HighOn > 0.5 ? AzrHi_Through(q, SunDir, P_HI) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pl, false), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
 			// 陽光：直射一次的自己算（真的影子），散射兩次以上的讀 VolSun，同 AzrVolSun_Media
 			if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
-			float alb = o.Alb * th * AzrP_Plane(q, pl, false), x0 = 0.0, x1 = 0.0;
+			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0;
 			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5); }
 			float w = A.T * gLen / AZRP_REFSTEP; A.WT += w * tl; A.WSum += w;
 			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);

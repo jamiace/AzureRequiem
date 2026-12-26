@@ -118,9 +118,10 @@ float AzrVolSun_Near(AzrVolPt P, float4 L, float ShadowCm, float StepM, Texture3
 //   以前倒影也照主畫面的 12 m 除掉多重散射重複加的天空光，厚雲少除約 7 倍，倒影裡的雲發藍，雲縫下的海變紫（金光，同一版只差這一項實拍：海的藍 75 → 50，紅綠不變）
 static const float AZRV_CAPTURE_STEP = 400.0;
 // Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。L＝往光源的方向（東、北、高）；StepM＝這一步多長（m）
-float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float MsOcc, float MsK, float4 SunVol, float3 RelCm, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolSun, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, AZRH_ARGS)
+float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float MsOcc, float MsK, float4 SunVol, float3 RelCm, bool bShadow, out float Albedo, out float3 Emissive, out float3 SunEm, Texture3D VolSun, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, AZRH_ARGS)
 {
-	Albedo = 1.0; Emissive = 0.0; float3 L = LW.xyz; const float Real = ResolvedView.RealTimeReflectionCapture > 0.0 ? AZRV_CAPTURE_STEP : StepM;
+	Albedo = 1.0; Emissive = 0.0; SunEm = 0.0;      // SunEm＝Emissive 裡從太陽來的那份，飛機的影子要乘在這上面
+	float3 L = LW.xyz; const float Real = ResolvedView.RealTimeReflectionCapture > 0.0 ? AZRV_CAPTURE_STEP : StepM;
 	if (P.m.z > AZRH_Z0)
 	{
 #if defined(SHADER_SHADOW_PS)
@@ -130,7 +131,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? Real : AzrHi_SegAt(P.t, StepM), Real, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
 		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc));
 		// 低雲改讀預先算好的陽光時，引擎的一階多重散射關掉了；上層雲是連那一階一起校過的，在這裡照同一條式子補回來
-		if (SunVol.z > 0.0) { const float c = dot(P.d, L), g = lerp(AzrVolSun_HG(0.0596, c), AzrVolSun_HG(-0.0322, c), 0.096); Emissive += AzrVolSun_Illum(RelCm) * (SunVol.w * MsK * Albedo * g * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); }
+		if (SunVol.z > 0.0) { const float c = dot(P.d, L), g = lerp(AzrVolSun_HG(0.0596, c), AzrVolSun_HG(-0.0322, c), 0.096); SunEm = AzrVolSun_Illum(RelCm) * (SunVol.w * MsK * Albedo * g * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); Emissive += SunEm; }
 		return h.Ext;
 	}
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
@@ -138,7 +139,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc.xy, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
 	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
-	Emissive = (o.Sky * AZR_SL_ALBEDO + sun) * (e * AzrSunLight_EmissiveOnce(e, Real, MsOcc)); return e;
+	const float k = e * AzrSunLight_EmissiveOnce(e, Real, MsOcc); SunEm = sun * k; Emissive = o.Sky * (AZR_SL_ALBEDO * k) + SunEm; return e;
 }
 // 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深
 float AzrVolSun_Plane(AzrVolPt P, float3 W, float3 L, float4 Pos, float4 Fwd, float4 Up, AZRV_ARGS)

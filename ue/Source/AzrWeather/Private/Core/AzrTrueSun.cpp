@@ -103,13 +103,13 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   const double w = TrueSunHaze(el), day = SS((el - 8.0) / 6.0), mid = kTrueSunContrast + (1.23 - kTrueSunContrast) * SS((el - 2.0) / 7.0), t = 1 - (1 - w) * (1 - SS((el - 1.0) / 5.0));      // t＝入夜 0，太陽 −6 度以上 1
   TrueSunShadowGrade g;
   g.contrast = (kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid * (1 - day) + 1.10 * day;
-  g.shadowsMax = .09 + (.14 - .09) * w + .06 * day;
+  g.shadowsMax = .09 + (.14 - .09) * w + .13 * day;
   g.filmToe = .55 - .22 * t - .08 * day;
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
-  g.gain = 1.0 + .9 * w + .28 * day;
-  g.gainRed = g.gain + .14 * day;      // 白天最暗的部分少一點青，偏灰紫
+  const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
+  for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   return g;
 }
 
