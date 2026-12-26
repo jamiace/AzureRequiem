@@ -891,8 +891,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		if (bHaveCloudTraceMode && CloudComp->ShadowViewSampleCountScale != ShadowScale()) CloudComp->SetShadowViewSampleCountScale(ShadowScale());
 		const auto ShadowKm = [&]() -> float
 		{
-			// 真的太陽光：太陽下山後照的是月亮。每 0.5 km 一格，不會每格重建
-			if (bTrueSunWas) return F(FMath::CeilToDouble(azrw::TrueSunShadowKm(SunState.elevationDeg > -1.0 ? SunState.elevationDeg : MoonState.elevationDeg) * 2.0) * 0.5);
+			// 真的太陽光：太陽下山後照的是月亮。每 0.02 km 一格：原本 0.5 km 一格，換格時近雲會閃一下（金光 68.2、68.6 秒，2026-12-26）【未在 Unreal 飛過】
+			if (bTrueSunWas) return F(FMath::CeilToDouble(azrw::TrueSunShadowKm(SunState.elevationDeg > -1.0 ? SunState.elevationDeg : MoonState.elevationDeg) * 50.0) * 0.02);
 			// 只有積雲的天空：追到雲頂就夠，步子才細（8 km 平分時暗面會出現一塊邊界很硬的灰藍，2026-12-24）【提案】
 			const double Full = A[P::CloudShadowTracingKm];
 			if (!RealLook(A) || A[P::CloudRealKit] < 0.5 || A[P::CloudRealKitUCov] <= 0.0 || A[P::CloudRealKitACov] > 0.0 || A[P::CloudRealKitBCov] > 0.0) return F(Full);
