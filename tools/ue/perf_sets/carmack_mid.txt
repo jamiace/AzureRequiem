@@ -1,0 +1,8 @@
+# 中層雲往太陽的遮光（azr.CloudPass.MidCache，圖學大師）。日落 400 ft、911 m 抬頭各一次，再加一次在厚雲底下、看不到中層雲（那裡只有更新的成本）。
+# 看圖要等平地版（這個做法沒有算地球彎度）；毫秒可以先量
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudPass.MidCache 0
+set 中層雲讀立體圖: azr.CloudPass.MidCache 1
+set 現在再一次: azr.CloudPass.MidCache 0
