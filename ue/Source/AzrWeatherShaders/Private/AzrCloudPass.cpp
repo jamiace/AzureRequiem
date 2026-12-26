@@ -503,17 +503,17 @@ void MeasureLit(FRDGBuilder& GB, FGlobalShaderMap* Map, const FAzrCloudCommon& C
 	if (Back)
 	{
 		if (!Back->IsReady()) return;
-		const uint32* D = static_cast<const uint32*>(Back->Lock(36)); for (int32 I = 0; I < 8; I++) G.Lit[I >> 2][I & 3] = FMath::Clamp(float(D[I] / (65536.0 * 144.0)), 0.f, 1.f);
+		const uint32* D = static_cast<const uint32*>(Back->Lock(68)); for (int32 I = 0; I < 8; I++) G.Lit[I >> 2][I & 3] = D[9 + I] ? FMath::Clamp(float(D[I] / (65536.0 * D[9 + I])), 0.f, 1.f) : 1.f;      // 後八個＝那個高度有幾點不在雲裡
 		G.Scat = FMath::Max(float(D[8] / (65536.0 * 144.0) - 1.0), 0.f); Back->Unlock(); Back.Reset();
 	}
 	if (++Wait < 8 && FVector3f::DotProduct(Sun, G.In.SunDir) > .999994f) return;
 	Wait = 0; Sun = G.In.SunDir;
 	if (Sun.Z < .003f) return;      // 太陽貼海：一條線要走幾百公里，量不準；FillUnder 那時改用固定的一組
-	FRDGBufferRef B = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, 9), TEXT("Azr.CloudLit")); AddClearUAVPass(GB, GB.CreateUAV(B), 0u);
+	FRDGBufferRef B = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, 17), TEXT("Azr.CloudLit")); AddClearUAVPass(GB, GB.CreateUAV(B), 0u);
 	FAzrCloudLitCS::FPermutationDomain Perm; Perm.Set<FAzrCloudDisturbDim>(false); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	FAzrCloudLitCS::FParameters* X = GB.AllocParameters<FAzrCloudLitCS::FParameters>(); X->C = C; X->C.SunDir = Sun; X->OutLit = GB.CreateUAV(B);
 	FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("LitCS"), TShaderMapRef<FAzrCloudLitCS>(Map, Perm), X, FIntVector(1, 1, 8));
-	Back = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudLit")); AddEnqueueCopyPass(GB, Back.Get(), B, 36);
+	Back = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudLit")); AddEnqueueCopyPass(GB, Back.Get(), B, 68);
 }
 
 // 天空拍攝（海面倒影、天光用的六面圖）：引擎分十幾格慢慢更新一輪，其中 State 1 那幾格輪到雲。引擎的雲那時不畫（導演程式把 bVisibleInRealTimeSkyCaptures 關掉），由這裡疊上同樣那幾面

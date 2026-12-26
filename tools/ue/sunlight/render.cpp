@@ -361,9 +361,9 @@ static void shadowmap(const char* in, const char* out, int n)
 // 雲底下的空氣曬得到幾成太陽（同 AzrCloudPass.usf 的 LitCS）：工作檔 3 個 float＝往太陽的方向；輸出 9 個 float（第九個＝雲打散後漏到雲底下的光）
 static void litmean(const char* in, const char* out)
 {
-	float q[3], o[9] = {}; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 3, f) != 3) exit(3); fclose(f); std::vector<float> r(8 * 144);
-	tx::par(8 * 144, [&](int i) { r[i] = AzrSea_TauN(F3((i % 12 + .5f) / 12 * AZRV_L, (i / 12 % 12 + .5f) / 12 * AZRV_L, i / 144 * 700.f), F3(q[0], q[1], q[2]), 600, 0); });
-	for (int i = 0; i < 8 * 144; i++) { const float d = exp(-r[i]); o[i / 144] += d / 144; if (i < 144) o[8] += 16.94f * q[2] * (1 / (1 + 1.447f * r[i] * pow(std::max(q[2], .001f), .268f)) - d) / 144; } o[8] = std::max(o[8], 0.f);
+	float q[3], o[9] = {}; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 3, f) != 3) exit(3); fclose(f); std::vector<float> r(8 * 144); int c[8] = {};      // 只算不在雲裡的點（r＝−1 是雲裡）
+	tx::par(8 * 144, [&](int i) { auto M = F3((i % 12 + .5f) / 12 * AZRV_L, (i / 12 % 12 + .5f) / 12 * AZRV_L, i / 144 * 700.f); r[i] = AzrVol_Dist(M, 2 * AZRV_VOX, 0) > 0 ? -1.f : AzrSea_TauN(M, F3(q[0], q[1], q[2]), 600, 0); });
+	for (int i = 0; i < 8 * 144; i++) if (r[i] >= 0) { const float d = exp(-r[i]); o[i / 144] += d; c[i / 144]++; if (i < 144) o[8] += 16.94f * q[2] * (1 / (1 + 1.447f * r[i] * pow(std::max(q[2], .001f), .268f)) - d) / 144; } for (int j = 0; j < 8; j++) o[j] = c[j] ? o[j] / c[j] : 1; o[8] = std::max(o[8], 0.f);
 	f = fopen(out, "wb"); fwrite(o, 4, 9, f); fclose(f);
 }
 #endif

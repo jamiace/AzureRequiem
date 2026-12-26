@@ -287,9 +287,9 @@ def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
     N = 48 if ray else 14; mu = np.cos(np.radians(el)) * np.cos(np.radians(az - A.az)) * np.cos(np.radians(A.el)) + np.sin(np.radians(el)) * np.sin(np.radians(A.el)); R, M, g = A.k.A[:3], A.k.A[4:7], float(A.k.p["SkyAtmosphere"]["MieAnisotropy"]); q = (R + M) / (R * (.75 * (1 + mu * mu))[..., None] + M * ((1 - g * g) / (1 + g * g - 2 * g * mu) ** 1.5)[..., None]); o = np.zeros(az.shape + (3,)); p = np.zeros_like(o)
     for i in range(N):
         t0, t1 = 300. * (i / N) ** 2, 300. * ((i + 1) / N) ** 2; b = np.minimum(t1, tend); I = np.where((b > t0)[..., None], A.aerial(az, el, np.maximum(b, .01), max(zc / 1000, .002))[0], p)
-        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)) + (0 if ray else t * t / 1.272e7); a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
+        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)); a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
         if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
-        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; S = (lit[8] * np.minimum(1 + 4 * np.maximum(a - lit[0], 0) / max(1 - lit[0], .05), 2))[..., None] * q; o += np.maximum(I - p, 0) * np.clip(1 - C[..., None] - S, 0, 1) * (z > -50)[..., None] * w; p = I
+        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; S = lit[8] * q; o += np.maximum(I - p, 0) * np.clip(1 - C[..., None] - S, 0, 1) * (z > -50)[..., None] * w; p = I
     return o
 
 

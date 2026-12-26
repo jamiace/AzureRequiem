@@ -181,13 +181,13 @@ float AzrP_Lit(float z) { const float i = clamp(z / AZRP_LITZ, 0.0, 6.999); cons
 //   （少了這一份，朝北的海平線會比雲底暗、髒，12-27。）同 light.py 的 airshade
 float3 AzrP_Under(float3 dir, float z, float lit)
 {
-	const float mu = dot(dir, UnderL), g = AirM.w, avg = AzrP_Lit(z), more = min(1.0 + 4.0 * max(avg - UnderLit[0].x, 0.0) / max(1.0 - UnderLit[0].x, 0.05), 2.0);
+	const float mu = dot(dir, UnderL), g = AirM.w;
 	const float3 q = (AirR + AirM.rgb) / max(AirR * (0.75 * (1.0 + mu * mu)) + AirM.rgb * ((1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5)), 1e-6);
-	return lerp(UnderS, UnderK, pow(saturate(mu), 7.0)) * saturate(1.0 - lit - UnderScat * more * q);
+	return lerp(UnderS, UnderK, pow(saturate(mu), 7.0)) * saturate(1.0 - lit - UnderScat * q);
 }
 #endif
 #if AZRP_LIT
-// 雲底下的空氣曬得到幾成太陽：八個高度，各在整片雲（87 km 一圈）上均勻取 144 點往太陽走，直接照得到的平均。點固定在世界上，不看鏡頭在哪。每 8 格算一次，讀回來當參數給所有扣光的地方用。
+// 雲底下的空氣曬得到幾成太陽：八個高度，各在整片雲（87 km 一圈）上均勻取 144 點往太陽走，直接照得到的平均。只算不在雲裡的點：雲裡的空氣被雲蓋住，看不到；算進去的話，雲底高度平視會多扣一截，海平線一條藍線（12-27）。點固定在世界上，不看鏡頭在哪。每 8 格算一次，讀回來當參數給所有扣光的地方用。
 //   以前是一張照雲海試作6 量的表；換一片雲就不對：認可的日落那片雲有四成曬得到，表卻當成一成以下，整條海平線因此太暗（12-27）
 #include "/Project/AzrWeather/AzrSeaShadow.ush"
 RWStructuredBuffer<uint> OutLit;
@@ -196,7 +196,8 @@ void LitCS(uint3 Id : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView(); AzrP_Events();
 	const float3 M = float3((float2(Id.xy) + 0.5) / 12.0 * AZRV_L, float(Id.z) * AZRP_LITZ);
-	const float tau = AzrSea_TauN(M, SunDir, 600, P_VOL), direct = exp(-tau); InterlockedAdd(OutLit[Id.z], uint(direct * 65536.0 + 0.5));
+	if (AzrVol_Dist(M, 2.0 * AZRV_VOX, P_VOL) > 0.0) return;
+	const float tau = AzrSea_TauN(M, SunDir, 600, P_VOL), direct = exp(-tau); InterlockedAdd(OutLit[9 + Id.z], 1u); InterlockedAdd(OutLit[Id.z], uint(direct * 65536.0 + 0.5));
 	// 第九個：雲打散後漏到雲底下的光。式子對 air_photon.cpp 的光子追蹤配的，三片雲、六個時刻共十組，九組差 16% 以內
 	if (Id.z == 0) InterlockedAdd(OutLit[8], uint(max(16.94 * SunDir.z * (1.0 / (1.0 + 1.447 * tau * pow(max(SunDir.z, 0.001), 0.268)) - direct) + 1.0, 0.0) * 65536.0));
 }
