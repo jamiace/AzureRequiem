@@ -556,7 +556,7 @@ def ocean_v2_textures():
     return out
 
 
-DIS_CODE = "AzrDis_Set(DisA0, DisB0, DisA1, DisB1);\n"
+DIS_CODE = "AzrDis_Set(DisA0, DisB0, DisA1, DisB1);\nAzrVolT = DisFire.w;\n"      # DisFire 第四個數＝雲隨時間變形到第幾秒（azr.CloudFlow），影子跟著雲變
 
 
 def shadow_inputs(g, name, use_map=True):
