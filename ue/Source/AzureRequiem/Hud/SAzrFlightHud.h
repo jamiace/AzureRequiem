@@ -1,7 +1,7 @@
 // 把 AzrHudCore 算好的線和字畫到視窗上（Slate 疊層，不經過後製、不會被雲或抗鋸齒糊掉）。清單以高 1080 為準，照視窗高度縮放
-//   發光感：亮的細線、亮的字，外圍一圈越遠越淡的同色光暈。沒有黑框，也不壓暗畫面
-//   只用 Slate 本來就有的東西，不多畫一張全螢幕的圖、不用材質：線的光暈是一塊頂點帶顏色漸層的網格（整個畫面合成一次畫），字的光暈是字型外框由大到小疊幾層
-//   azr.HudGlow 光暈強度、azr.HudGlowWidth 光暈寬度（1＝預設）
+//   顏色、光暈、線寬、字、整個畫面壓暗兩成，全部照抄網頁版 src/ui/CombatHUD.ts（line、strokeGlow、text、draw），沒有黑框
+//   發光的質感：網頁版 textGlow() 的同色模糊（寬 9 和 4 兩層）用在所有線和字上
+//   只用 Slate 本來就有的東西，不多畫一張全螢幕的圖、不用材質：線和光暈是一塊頂點帶顏色的網格（一次畫完），字的光暈是字型外框疊幾圈
 #pragma once
 
 #include "CoreMinimal.h"
@@ -23,6 +23,6 @@ public:
 	bool bWarm = false;      // 等開場時先把會用到的字全部做好，飛行中第一次出現才不會卡一下
 
 private:
-	void PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K, float Glow, float Wide) const;
+	void PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K) const;
 	TSharedPtr<const FCompositeFont> Face;
 };
