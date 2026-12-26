@@ -70,12 +70,17 @@ double TrueSunHaze(double el) {
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
-double TrueSunWhiteTemp(double el) { const double x = std::clamp((el - 25.0) / 25.0, 0.0, 1.0); return 6500.0 - 800.0 * x * x * (3 - 2 * x); }
+//   日落前後也往冷收 600 度：照片 24、64 的相機留得住上方的藍，用 6500 時橘上面是灰褐【提案】
+//   傍晚（太陽 24 度往下到 14 度）往暖加 400 度，霧氣上來時收掉：照陽光的顏色算，紅是藍的 1.6 倍，但白雲曝光到 220，底片曲線把它沖到只剩 1.15 倍，看起來像中午【提案】
+double TrueSunWhiteTemp(double el) {
+  const double x = std::clamp((el - 25.0) / 25.0, 0.0, 1.0), y = std::clamp((24.0 - el) / 10.0, 0.0, 1.0), z = std::clamp((el - 1.0) / 5.0, 0.0, 1.0);
+  return 6500.0 - 800.0 * x * x * (3 - 2 * x) + 400.0 * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600.0 * TrueSunHaze(el);
+}
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
 TrueSunShadowGrade TrueSunShadowSoft(double el) {
   const double w = TrueSunHaze(el);
-  return {kTrueSunShadowContrast + (.70 - kTrueSunShadowContrast) * w, .09 + (.15 - .09) * w, .55 + (.45 - .55) * w};
+  return {kTrueSunShadowContrast + (.58 - kTrueSunShadowContrast) * w, .09 + (.14 - .09) * w, .55 + (.33 - .55) * w};
 }
 
 double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
@@ -100,7 +105,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
   const double x = std::log2(meter / 60000.0) + 4.8;
   // light.py 的 EVX：照度 → EV，折線、連續；引擎的 EV100 0 是 1 ÷ 1.2
-  constexpr double X[12] = {-30, -18.5, -17, -14, -10, -4.2, -1.2, 0, 1.2, 2.7, 4.4, 10}, V[12] = {-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.0, 13.05, 13.5, 14.1, 14.4, 18.1};
+  constexpr double X[12] = {-30, -18.5, -17, -14, -10, -4.2, -1.2, 0, 1.2, 2.7, 4.4, 10}, V[12] = {-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.35, 13.5, 13.75, 14.1, 14.4, 18.1};
   int k = 0;
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
