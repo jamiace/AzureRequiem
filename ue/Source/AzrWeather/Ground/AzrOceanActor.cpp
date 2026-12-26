@@ -3,6 +3,7 @@
 #include "AzrGroundCore.h"
 #include "AzrIslandActor.h"
 #include "AzrWeatherDirector.h"
+#include "AzrCloudPass.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
@@ -45,6 +46,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 0, TEXT("海面濾波：1＝浪比一個像素還細就收掉、算進粗糙度，遠處不會變成柵欄狀閃爍，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 0, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬度和亮度照仰角查表、海面映的天空少讀，0＝照舊"));
+	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 0, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
 }
 
@@ -137,7 +139,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
+	SkyTabRT = nullptr; bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
@@ -235,6 +237,15 @@ void AAzrOceanActor::UpdateV2()
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcFilter"), CVarOceanFilter.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcIsleTab"), bIsleTab && CVarOceanIsleTab.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcPath"), CVarOceanPath.GetValueOnGameThread() > 0 ? 1.f : 0.f);
+		// 小圖由雲的繪製步驟每格算（那裡才讀得到引擎的天空圖）；雲沒開就照舊現算
+		const bool bTab = Want && CVarOceanSkyTab.GetValueOnGameThread() > 0 && AzrCloudPassWanted();
+		if (bTab && !SkyTabRT)
+		{
+			SkyTabRT = NewObject<UTextureRenderTarget2D>(this); SkyTabRT->ClearColor = FLinearColor::Black; SkyTabRT->AddressX = TA_Wrap; SkyTabRT->AddressY = TA_Clamp;
+			SkyTabRT->InitCustomFormat(128, 32, PF_FloatRGBA, true); SkyTabRT->UpdateResourceImmediate(true); MaterialV2->SetTextureParameterValue(TEXT("AzrOcSkyTex"), SkyTabRT);
+		}
+		// 小圖真的畫過才換過去，不然換的那一格海會全黑
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcSkyTab"), AzrSetSeaSky(bTab ? SkyTabRT.Get() : nullptr) ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 127)));
 	}
 	// 2. 參考島的岸邊距離場（島在自己的 BeginPlay 建；先後順序不一定，沒找到就每 30 格再找一次）
