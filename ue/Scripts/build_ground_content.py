@@ -60,6 +60,7 @@ OCEAN_SCALARS = [
     ("OceanWebPreview", 0.0), ("SkyAerialLinearFix", 0.0), ("SkyAerialScaleUE", 0.238), ("SkyAerialWebGain", 0.238),
     # 新海面 OceanV2（總表也有；這裡列出來是讓只跑海面腳本時 MPC 也補得到）
     ("OceanV2", 1.0), ("OceanV2Swell", 0.5), ("OceanV2FetchKm", 120.0), ("OceanV2Whitecap", 1.0), ("OceanV2Surf", 0.5), ("OceanV2ShoreFoam", 1.0),
+    ("IsleAmbient", 0.0),      # azr.IsleAmbient：島的天光遮蔽圖（關掉 Lumen 時用）
     ("OceanV2ShallowM", 100.0), ("OceanV2DeepM", 700.0), ("OceanV2CrestSSS", 1.0), ("OceanV2MinRough", 0.03),
     ("OceanSea22Sky", 0.0), ("OceanSea22Spark", 0.0), ("OceanSea22Trough", 0.0), ("OceanSea22Isle", 0.0), ("OceanSea22Haze", 0.0), ("OceanSea22Near", 0.0), ("OceanSea22Line", 0.0), ("OceanSea22Fly", 0.0), ("OceanSea22Grad", 0.0), ("OceanSea22Ripple", 0.0), ("OceanSea22Night", 0.0), ("OceanSea22Day", 0.0), ("OceanSea22Glow", 0.0), ("OceanSea22Rich", 0.0), ("OceanSea22Shore", 0.0), ("OceanSea22High", 0.0), ("OceanSea22Even", 0.0), ("OceanSea22Fan", 0.0), ("OceanSea22Real", 0.0), ("OceanSea22Surf", 0.0), ("OceanSea22Occ", 1.0), ("CloudRealKitHaze", 0.0), ("CloudRealKitCity", 0.0), ("CloudRealKitCityE", 0.0), ("CloudRealKitCityN", 0.0),      # 日落的海（0＝關）【提案】
 ]
