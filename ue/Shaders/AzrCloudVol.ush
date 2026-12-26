@@ -2,7 +2,7 @@
 // AzrCloudVol.ush：固定在世界座標的一片立體雲（2026-12-26）。形狀事先由 tools/ue/cloud_vol/bake_towers.cpp 算好存在兩張立體貼圖，這裡只讀。
 //   規則：1. 形狀只看世界座標。鏡頭遠近只決定讀多糊的縮小層（和一般貼圖一樣），不看鏡頭高度、不換另一套雲。
 //         2. 沒有自發光。陽光、雲和雲互相遮光都由引擎沿太陽方向算；這裡只另外給「看得到多少天、多少海」。
-//   VolS：R8 線性，2048×2048×64。離雲面多遠（m，正＝裡面）＝值 × 640 − 384。水平一圈 87.1 km、會重複；高度 700～2,748 m。
+//   VolS：R8 線性，2048×2048×64。離雲面多遠（m，正＝裡面）＝值 × 640 − 384。水平一圈 87.1 km、會重複；高度 700～5,308 m。
 //   VolV：RGBA8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海、B＝多濃（0＝薄紗、1＝最濃；沒有 D.u8 時全部 1）、A＝這一格屬於哪朵雲（第 0～10 層厚實排名、11～20 離中心往東、21～31 往北，±8 km；只有雲區西緣用）。
 // 離線飛行工具（tools/ue/cloud_vol/fly.cpp）直接編譯這個檔，所以向量一律用 F2、F3 寫。數值全部【提案】。
 // =====================================================================================================
@@ -32,8 +32,8 @@ float AzrVol_NearM(float pix) { return pix / AzrVolK; }
 static const float AZRV_L = 87100.0;      // 水平一圈（m）
 static const float AZRV_VOX = 42.53;      // 水平一格（m）
 static const float AZRV_Z0 = 700.0;
-static const float AZRV_H = 2048.0;       // 高度範圍（m）
-static const float AZRV_LIGHT = 2887.5;    // 往太陽要走多高（m）＝1.05 × 雲層頂；AzrTrueSun.h 的 kVolTopKm 要一起改（check_vol_const.py 會比）
+static const float AZRV_H = 4608.0;       // 高度範圍（m）
+static const float AZRV_LIGHT = 5617.5;    // 往太陽要走多高（m）＝1.05 × 雲層頂；AzrTrueSun.h 的 kVolTopKm 要一起改（check_vol_const.py 會比）
 static const float AZRV_OUT = 384.0;      // 存得到的最遠空距離（m）
 static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）
 

@@ -43,6 +43,7 @@ struct Noise
 	}
 	float4 at(float3 u, float l = 0) const { l = clamp(l, 0, m.size() - 1.f); int a = (int)l; float t = l - a; float4 r = tri(a, u); return t > 0.05f ? lerp(r, tri(std::min<int>(a + 1, m.size() - 1), u), t) : r; }
 };
+static const float VOL_Z0 = 700.f, VOL_H = 4608.f;      // 雲層從多高開始、多厚（m），同 AzrCloudVol.ush 的 AZRV_Z0、AZRV_H（check_vol_const.py 會比）
 struct Map2D
 {
 	int n; std::vector<std::vector<float>> m;
