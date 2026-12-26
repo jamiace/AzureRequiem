@@ -52,6 +52,7 @@ static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEX
 
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarUnderSky(TEXT("azr.CloudPass.UnderShadeSky"), 1, TEXT("天空拍攝（海面倒影）也照 UnderShadeLow 扣掉曬不到太陽的空氣：1＝扣，海映到的天才和看到的天同色；0＝以前那樣（日落後滿天灰雲，海卻映成棕橘色）"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
@@ -178,6 +179,10 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(FUintVector2, CubeAt)
 		SHADER_PARAMETER(FVector3f, CubeCam)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, CubeAP)
+		SHADER_PARAMETER(FVector2f, UnderK)
+		SHADER_PARAMETER(FVector3f, UnderL)
+		SHADER_PARAMETER(FVector2f, UnderZ)
+		SHADER_PARAMETER(float, UnderKeep)
 		SHADER_PARAMETER(uint32, Stride)
 		SHADER_PARAMETER(FUintVector2, Offset)
 		SHADER_PARAMETER(float, StepK)
@@ -360,6 +365,27 @@ void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextur
 	}
 }
 
+// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入）、鏡頭在雲底附近以下（1,100～1,450 m 漸出）才有；導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
+template <class TParam> void FillUnder(TParam* X, double CamZ)
+{
+	const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
+	const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
+	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
+	if (El >= 8.0) { const float K = float(0.82 * CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, CamZ))); X->UnderK = FVector2f(K, K); X->UnderZ = FVector2f(900.f, 1700.f); X->UnderKeep = 0.f; }
+	else
+	{
+		// 太陽 8 度以下：陽光是斜斜穿過整片雲海才照到底下，那裡的空氣幾乎曬不到；不扣的話太陽下方的雲縫會變成一塊正紅（12-27 ROG 實拍，對照影片「雲形成波浪」34～36 秒）。鏡頭在哪個高度都一樣扣。
+		// 表＝試作6 沿太陽方向量的（tools/ue/sunlight/light.py 的 undershade，兩邊要一起改）：陽光剩三～五成以下的高度、剩九成五的高度
+		static const double Els[9] = {-1.4, -1.0, -0.6, -0.27, 0.5, 1.2, 2.7, 4.0, 7.0}, Lo[9] = {5000, 3800, 3000, 2550, 2000, 1600, 1300, 1250, 1200}, Hi[9] = {5400, 5050, 4450, 4150, 3850, 3650, 3450, 3350, 3200};
+		// 朝太陽最多扣八、九成：天空貼圖和空氣體積差幾個百分點，照算出來的 .95 扣會變成負的（海平線一條黑線）【提案】
+		// 只扣「太陽直接照到空氣」的那一份；大氣裡彈來彈去的光留著。直接的那份佔幾成是用同一套大氣關掉多次散射算的（朝太陽、和太陽夾 60 度以外）
+		static const double KEl[7] = {-2.3, -1.7, -1.1, -0.3, 1.3, 4.5, 7.0}, KSun[7] = {0, 0.82, 0.88, 0.88, 0.80, 0.78, 0.78}, KSide[7] = {0, 0, 0.25, 0.45, 0.6, 0.65, 0.7};
+		const auto Tab = [El](const double* X0, const double* Y0, int32 N) { int32 I = 0; while (I < N - 2 && El > X0[I + 1]) I++; return FMath::Lerp(Y0[I], Y0[I + 1], FMath::Clamp((El - X0[I]) / (X0[I + 1] - X0[I]), 0.0, 1.0)); };
+		const double K = CVarUnderLow.GetValueOnRenderThread() * (1.0 - Ss(5.0, 8.0, El));
+		X->UnderK = FVector2f(float(K * Tab(KEl, KSun, 7)), float(K * Tab(KEl, KSide, 7))); X->UnderZ = FVector2f(float(Tab(Els, Lo, 9)), float(Tab(Els, Hi, 9))); X->UnderKeep = .4f;
+	}
+}
+
 // 天空拍攝（海面倒影、天光用的六面圖）：引擎分十幾格慢慢更新一輪，其中 State 1 那幾格輪到雲。引擎的雲那時不畫（導演程式把 bVisibleInRealTimeSkyCaptures 關掉），由這裡疊上同樣那幾面
 //   雲自己存三份，一面只有 64 格：正在畫的那份照時間一小塊一小塊畫，畫完一輪換上場，再用一輪的時間從上一份慢慢混過去，所以看不到哪一塊忽然換掉（導演 12-27：低解析度、少畫幾次，倒影會糊掉）
 //   拍攝點在海面下的鏡像位置，往下看不會有雲：底面、側面的下半都不畫。太陽、月亮在海上的光路不看這張圖，海面用方向直接算
@@ -418,6 +444,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 		X->OutCloud = GB.CreateUAV(Tex[Into], ERDGUnorderedAccessViewFlags::SkipBarrier); X->CubeAt = FUintVector2(A.Face * S, 0); X->TileMin = FUintVector2(A.Face * S + A.X, A.Y); X->TileMax = FUintVector2(A.Face * S + A.X + W, A.Y + kSkyTile);
 		X->ViewMin = FIntPoint::ZeroValue; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
 		if (bCoarse) { X->Fast = FMath::Max(X->Fast, 2.f); X->FakeM = FMath::Min(X->FakeM, 40000.f); }
+		if (CVarUnderSky.GetValueOnRenderThread() > 0) FillUnder(X, 1.0e9);      // 高度給很大＝白天那份不扣（白天的海導演說好，不動）
 		X->CubeFace = A.Face; X->CubeSize = float(S - 2); X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyFace %d %d,%d +%d", A.Face, A.X, A.Y, W), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(W, kSkyTile), 8));
 	}
@@ -627,25 +654,7 @@ void Render(FPostOpaqueRenderParameters& P)
 
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
 	X->View = C.View; X->CloudTex = X->CloudPrev = Cloud; X->CubeSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->CubeUv = X->CubeClamp = FVector4f(0, 0, 0, 0); X->CubeTexel = FVector2f::ZeroVector; X->CubeMix = 1.f; X->ViewMin = R.Min; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z);
-	// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入）、鏡頭在雲底附近以下（1,100～1,450 m 漸出）才有；導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
-	{
-		const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
-		const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
-		X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
-		if (El >= 8.0) { const float K = float(0.82 * CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, Cam.Z))); X->UnderK = FVector2f(K, K); X->UnderZ = FVector2f(900.f, 1700.f); X->UnderKeep = 0.f; }
-		else
-		{
-			// 太陽 8 度以下：陽光是斜斜穿過整片雲海才照到底下，那裡的空氣幾乎曬不到；不扣的話太陽下方的雲縫會變成一塊正紅（12-27 ROG 實拍，對照影片「雲形成波浪」34～36 秒）。鏡頭在哪個高度都一樣扣。
-			// 表＝試作6 沿太陽方向量的（tools/ue/sunlight/light.py 的 undershade，兩邊要一起改）：陽光剩三～五成以下的高度、剩九成五的高度
-			static const double Els[9] = {-1.4, -1.0, -0.6, -0.27, 0.5, 1.2, 2.7, 4.0, 7.0}, Lo[9] = {5000, 3800, 3000, 2550, 2000, 1600, 1300, 1250, 1200}, Hi[9] = {5400, 5050, 4450, 4150, 3850, 3650, 3450, 3350, 3200};
-			// 朝太陽最多扣八、九成：天空貼圖和空氣體積差幾個百分點，照算出來的 .95 扣會變成負的（海平線一條黑線）【提案】
-			// 只扣「太陽直接照到空氣」的那一份；大氣裡彈來彈去的光留著。直接的那份佔幾成是用同一套大氣關掉多次散射算的（朝太陽、和太陽夾 60 度以外）
-			static const double KEl[7] = {-2.3, -1.7, -1.1, -0.3, 1.3, 4.5, 7.0}, KSun[7] = {0, 0.82, 0.88, 0.88, 0.80, 0.78, 0.78}, KSide[7] = {0, 0, 0.25, 0.45, 0.6, 0.65, 0.7};
-			const auto Tab = [El](const double* X0, const double* Y0, int32 N) { int32 I = 0; while (I < N - 2 && El > X0[I + 1]) I++; return FMath::Lerp(Y0[I], Y0[I + 1], FMath::Clamp((El - X0[I]) / (X0[I + 1] - X0[I]), 0.0, 1.0)); };
-			const double K = CVarUnderLow.GetValueOnRenderThread() * (1.0 - Ss(5.0, 8.0, El));
-			X->UnderK = FVector2f(float(K * Tab(KEl, KSun, 7)), float(K * Tab(KEl, KSide, 7))); X->UnderZ = FVector2f(float(Tab(Els, Lo, 9)), float(Tab(Els, Hi, 9))); X->UnderKeep = .4f;
-		}
-	}
+	FillUnder(X, Cam.Z);
 	X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FRHIBlendState* Blend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("Compose"), TShaderMapRef<FAzrCloudComposePS>(Map), X, R, Blend);
