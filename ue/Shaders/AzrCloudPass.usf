@@ -169,8 +169,7 @@ void AuxCS(uint3 Id : SV_DispatchThreadID)
 #define AZRP_LITZ 700.0      // UnderLit 一格多高（m），八格；最上面那格已經高過大部分的雲
 #define AZRP_LITTOP (7.0 * AZRP_LITZ)
 #if AZRP_CUBE || AZRP_COMPOSE || AZRP_AIR
-float3 UnderK;         // 空氣的光裡「太陽直接照到」佔幾成（紅綠藍，0＝不扣），朝太陽看；太陽貼海時直射是橘紅的，藍的幾乎不扣，海平線兩側才會是粉紫不是死橘
-float3 UnderS;         // 其他方向；導演程式照太陽仰角、鏡頭高度給
+float4 UnderK[15];     // 空氣的光裡「太陽直接照到」佔幾成（紅綠藍；w＞0＝要扣）：視線高 .3、4、12 度，各和太陽夾 1、6、14、28、60 度。導演程式照太陽仰角、鏡頭高度給（AzrAirDirect.inc）；太陽貼海時直射是橘紅的，藍的幾乎不扣
 float3 UnderL;         // 太陽方向（同引擎座標）
 float4 UnderLit[2];    // 離海 0、700、1,400…4,900 m 的空氣平均直接照得到幾成太陽，在這片雲上量的（LitCS）
 float UnderScat;       // 雲底下的空氣另外收到幾成「被雲打散後漏下來的光」（LitCS）
@@ -183,7 +182,10 @@ float3 AzrP_Under(float3 dir, float z, float lit)
 {
 	const float mu = dot(dir, UnderL), g = AirM.w;
 	const float3 q = (AirR + AirM.rgb) / max(AirR * (0.75 * (1.0 + mu * mu)) + AirM.rgb * ((1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5)), 1e-6);
-	return lerp(UnderS, UnderK, pow(saturate(mu), 7.0)) * saturate(1.0 - lit - UnderScat * q);
+	const float ang = degrees(acos(clamp(mu, -1.0, 1.0))), up = degrees(asin(clamp(dir.z, -1.0, 1.0)));
+	const float a = ang < 6.0 ? saturate((ang - 1.0) / 5.0) : ang < 14.0 ? 1.0 + (ang - 6.0) / 8.0 : ang < 28.0 ? 2.0 + (ang - 14.0) / 14.0 : 3.0 + saturate((ang - 28.0) / 32.0), u = up < 4.0 ? saturate((up - 0.3) / 3.7) : 1.0 + saturate((up - 4.0) / 8.0);
+	const uint i = min(uint(a), 3u), k = min(uint(u), 1u) * 5u + i;
+	return lerp(lerp(UnderK[k].rgb, UnderK[k + 1].rgb, a - i), lerp(UnderK[k + 5].rgb, UnderK[k + 6].rgb, a - i), u - min(uint(u), 1u)) * saturate(1.0 - lit - UnderScat * q);
 }
 #endif
 #if AZRP_LIT
@@ -627,7 +629,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		Lum = (ap.rgb + float3(0.0170, 0.0212, 0.0293) * (1.0 - ap.a)) * (1.0 - T) + ap.a * Lum;
 	}
 #if AZRP_CUBE
-	[branch] if (UnderK.x > 0.0) Lum -= AzrP_CubeShade(dir, T, T > 0.99 ? 1.0e9 : tAP, Lum);      // 可以是負的：疊上去時從天空扣
+	[branch] if (UnderK[0].w > 0.0) Lum -= AzrP_CubeShade(dir, T, T > 0.99 ? 1.0e9 : tAP, Lum);      // 可以是負的：疊上去時從天空扣
 #endif
 	Lum *= AZRP_STORE;
 #if AZRP_STATS
@@ -856,7 +858,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	[branch] if (Cube > 0.5) { const float2 p = (clamp(SvPos.xy * CubeUv.x + CubeUv.y, CubeClamp.xy, CubeClamp.zw) + CubeUv.zw) * CubeTexel; Out = lerp(CloudPrev.SampleLevel(CubeSmp, p, 0), CloudTex.SampleLevel(CubeSmp, p, 0), CubeMix); }
 	else Out = CloudTex.Load(int3(int2(SvPos.xy) - ViewMin, 0));
-	[branch] if (UnderK.x > 0.0 && Cube < 0.5) { ResolvedView = ResolveView(); Out.rgb -= AzrP_AirShade(int2(SvPos.xy) - ViewMin, SvPos.xy, Out.a, Out.rgb / AZRP_STORE) * AZRP_STORE; }
+	[branch] if (UnderK[0].w > 0.0 && Cube < 0.5) { ResolvedView = ResolveView(); Out.rgb -= AzrP_AirShade(int2(SvPos.xy) - ViewMin, SvPos.xy, Out.a, Out.rgb / AZRP_STORE) * AZRP_STORE; }
 	Out.rgb *= (Cube > 0.5 ? View.RealTimeReflectionCapturePreExposure : View.PreExposure) / AZRP_STORE;
 }
 #endif

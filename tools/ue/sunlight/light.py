@@ -2,7 +2,7 @@
 """離線算「同一片雲，只改太陽時刻」。大氣用 sky_lab/ue_sky.py（照 UE SkyAtmosphere），雲光用 render.cpp（照 UE 體積雲＋AzrSunLight.ush）。
 整組只有一份設定（SET），每個時刻都一樣；時刻只決定太陽、月亮的位置。曝光是同一條曲線，只看照度。
 海是很簡單的示意（反射天空＋太陽倒影），不拿來評。"""
-import re, atexit, os, subprocess, sys, tempfile, threading
+import re, copy, atexit, os, subprocess, sys, tempfile, threading
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
@@ -257,10 +257,8 @@ def _white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0
 
 SEAFREE = (0., .01, .03, .07, .1, 1.);
 UNDER = 1.      # 曬不到太陽的空氣扣幾成（1＝照量到的扣、0＝不扣）
-SHADEKEL = (-2.3, -1.7, -1.1, -.3, 1.3, 4.5, 7., 12., 25., 45.)      # 空氣的光裡「太陽直接照到」佔幾成（紅、綠、藍）：朝太陽、和太陽夾 60 度以外。同一套大氣關掉多次散射算的（direct_share.py），最多扣九成；彈來彈去的光不扣
-#   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。以前三色等比例扣，海平線兩側的藍也被扣掉，剩死橘（認可的日落 08 是粉紫）；白天會變灰棕
-SHADEKSUN = ((0., 0., 0.), (.29, 0., 0.), (.9, .05, 0.), (.9, .28, .01), (.9, .9, .25), (.9, .9, .81), (.9, .9, .9), (.9, .9, .89), (.9, .9, .85), (.83, .78, .69))
-SHADEKSIDE = ((0., 0., 0.), (0., 0., 0.), (.1, 0., 0.), (.38, .03, 0.), (.61, .26, .06), (.73, .55, .36), (.78, .67, .48), (.83, .75, .59), (.75, .70, .59), (.62, .60, .53))
+SHADEEL = (-2.3, -1.7, -1.1, -.7, -.3, .2, .7, 1.2, 1.7, 2.2, 2.7, 3.5, 4.5, 7., 12., 25., 45.); SHADEANG = (1., 6., 14., 28., 60.); SHADEUP = (.3, 4., 12.)      # 空氣的光裡「太陽直接照到」佔幾成：太陽多高、視線多高、視線和太陽夾幾度（紅綠藍）。同一套大氣關掉多次散射算（direct_share），不是手填；改了大氣要重跑 make_table.py
+#   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。三色等比例扣會剩死橘；照舊大氣的比例去扣新的濃霧，會剩一團紫光（12-27，雲端 Unreal 17:58）
 LITZ = 700.; DUSKLIT = (.02, .02, .05, .1, .25, .5, .75, .95)      # 雲底下的空氣曬得到幾成太陽：離海 0、700…4,900 m 八個高度。DUSKLIT＝太陽 1.2 度以下漸漸改用的固定一組
 
 
@@ -273,11 +271,26 @@ def litmean(vol, el, sdir):
 
 
 def undershade(el, camz, k):
-    """曬不到太陽的空氣少掉幾成光：(朝太陽, 其他方向)，各紅綠藍。同 AzrCloudPass.cpp 的 FillUnder。白天（8 度以上）只在雲底附近以下才扣"""
-    d = float(ss((el - 5) / 3)); f = k * ((1 - d) + d * (1 - float(ss((camz - 1100) / 350)))); return tuple(f * np.array([np.interp(el, SHADEKEL, x) for x in zip(*t)]) for t in (SHADEKSUN, SHADEKSIDE))
+    """曬不到太陽的空氣要不要扣（0～1）。白天（8 度以上）只在雲底附近以下才扣。同 AzrCloudPass.cpp 的 FillUnder"""
+    d = float(ss((el - 5) / 3)); return k * ((1 - d) + d * (1 - float(ss((camz - 1100) / 350))))
 
 
 def seafree(el): return float(np.interp(el, (.5, 2.7, 4., 7., 12., 20.), SEAFREE))      # 低太陽時海面還照得到幾成太陽（試作6 沿太陽方向量的平均；遊戲裡是 AzrSea_Lit 逐點算）；20 度以上照舊不算
+
+
+_direct = {}
+def direct_share(el):
+    """太陽 el 度時，空氣的光裡直接照到的佔幾成：[視線多高][夾角][紅綠藍]，100 km 內，最多九成。make_table.py 把它寫成 AzrAirDirect.inc 給遊戲"""
+    if el not in _direct:
+        A = Air(0., el, 120000., hz=haze(el), dh=dayhaze(el), tw=twi(el), o3=oz(el), se=el); B = copy.copy(A); B.k = copy.copy(A.k); B.k.M = np.zeros_like(A.k.M); e = np.array(SHADEUP)[:, None] + np.zeros(len(SHADEANG)); s = np.radians(el)
+        az = np.degrees(np.arccos(np.clip((np.cos(np.radians(SHADEANG)) - np.sin(np.radians(e)) * np.sin(s)) / (np.cos(np.radians(e)) * np.cos(s)), -1, 1))); I = [k.aerial(az, e, np.full_like(az, 100.), .122)[0] for k in (B, A)]; _direct[el] = np.clip(I[0] / np.maximum(I[1], 1e-9), 0, .9)
+    return _direct[el]
+
+
+def shadek(el, mu, up):
+    """mu＝視線和太陽夾角的餘弦、up＝視線多高（度）。同 AzrCloudPass.usf 的 AzrP_Under"""
+    i = int(np.clip(np.searchsorted(SHADEEL, el) - 1, 0, len(SHADEEL) - 2)); f = float(np.clip((el - SHADEEL[i]) / (SHADEEL[i + 1] - SHADEEL[i]), 0, 1)); k = direct_share(SHADEEL[i]) * (1 - f) + direct_share(SHADEEL[i + 1]) * f
+    a = np.degrees(np.arccos(np.clip(mu, -1, 1))); r = [np.stack([np.interp(a, SHADEANG, q[:, c]) for c in range(3)], -1) for q in k]; u = np.interp(up, SHADEUP, (0, 1, 2))[..., None]; return r[0] * np.clip(1 - u, 0, 1) + r[1] * (1 - abs(u - 1)) + r[2] * np.clip(u - 1, 0, 1)
 
 
 def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
@@ -290,7 +303,7 @@ def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
         t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)); a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
         if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
         f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; S = lit[8] * q; o += np.maximum(I - p, 0) * np.clip(1 - C[..., None] - S, 0, 1) * (z > -50)[..., None] * w; p = I
-    return o
+    return o * shadek(A.el, mu, el)
 
 
 SMZ, SMS, SMN = 1300., 174080., 2048      # 雲影圖：對準的高度、邊長、幾格（同 AzrSeaShadow.ush 的 AZRSM_ZA、中圈 AZRSM_S1）
@@ -328,8 +341,8 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     ins = ins + night(P) * (1 - th)      # 夜空底光也照著中間的空氣，夜裡遠處的雲才接得上後面的天
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
-    uk, us = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk.max() > 0 else None
-    if uk.max() > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1)[..., None] ** 7)); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
+    uk = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk > 0 else None
+    if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * uk); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
