@@ -1,0 +1,23 @@
+// 島的影子圖：AzrIslandShadowMap.cpp 算好、每點查兩次（和 Core/AzrIslandShadow.cpp 的 IsleLit 同一條式子，要一起改）
+//   圖上記的是高度：這一點上方多高以下太陽整個被擋（R）、整個露出來（G）。拿自己的高度去比，海、地面、樹、飛機都用同一張
+//   只乘在太陽（或月亮）自己的直射光上；天光、爆炸、核爆的光不經過這裡
+#pragma once
+
+float2 AzrIsle_Read(Texture2D Tex, float2 D, float4 Ax, float SizeM)
+{
+	float U = dot(D, Ax.xy) / SizeM + 0.5, V = (D.y * Ax.x - D.x * Ax.y) / SizeM + 0.5;
+	if (U < 0.0 || V < 0.0 || V > 1.0) return -128.0;
+	uint W, H; Tex.GetDimensions(W, H);
+	float Over = max(U - (1.0 - 0.5 / W), 0.0) * SizeM;      // 出了圖：背光側沒有東西再擋，沿光線直直往下降
+	return Tex.SampleLevel(View.SharedBilinearClampedSampler, float2(U, V), 0).rg * 2560.0 - 128.0 - Over * Ax.zw;
+}
+
+/** 收到幾成直射光。WCm＝平面世界座標（X 北、Y 東）；Box＝圖中心 X、Y（m）、一邊長（m）、開關；AxA、AxB＝兩張圖的橫軸方向、出圖後每公尺降多少；Mix＝從 A 走到 B 幾成 */
+float AzrIsle_Lit(float3 WCm, Texture2D TexA, Texture2D TexB, float4 Box, float4 AxA, float4 AxB, float Mix)
+{
+	if (Box.w <= 0.0) return 1.0;
+	float3 W = WCm * 0.01;
+	float2 D = W.xy - Box.xy, Z = lerp(AzrIsle_Read(TexA, D, AxA, Box.z), AzrIsle_Read(TexB, D, AxB, Box.z), Mix);
+	float T = saturate((W.z + 4.5 - Z.x) / (Z.y - Z.x + 5.0));
+	return T * T * (3.0 - 2.0 * T);
+}

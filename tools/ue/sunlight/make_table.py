@@ -2,7 +2,7 @@
 """把大氣算好的「六個方向天空亮度、測光」寫成表，給導演程式（AzrTrueSun.cpp）每格查。只跟太陽高度有關、每 1 lux 的量，太陽和月亮共用；不是調色。
 用法：python3 make_table.py（改了 light.py 的 ATMO 或 AZR_SL 的值才要重跑）"""
 import numpy as np, light as L
-EL = np.r_[-6.5:15.01:.5, 16:30.1:2, 35:90.1:5]; SKY = 1e5      # 用 1e5 lux 算再除回去，免得小數太小
+EL = np.r_[-6.5:0:.5, 0:9.01:.25, 9.5:15.01:.5, 16:30.1:2, 35:90.1:5]; SKY = 1e5      # 用 1e5 lux 算再除回去，免得小數太小
 out, ban = [], []
 for el in EL:
     A = L.Air(0., float(el), SKY); P = {**L.SET, "star": 0.}; k = L.six([A], 0., 1.8, .35, P) / SKY; q = L.six([A], 45., 1.8, .35, P) / SKY; m = (np.pi * A.grid().mean((0, 1)) + A.direct()) / SKY
