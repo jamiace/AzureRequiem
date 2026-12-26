@@ -50,6 +50,7 @@ bool AzrUpdateOceanWave(const FAzrOceanWaveInput& In)
 		if (!bNew && J.T == GWaveT) return;      // 時間停住：上一格的還能用
 		const TShaderMapRef<FAzrOceanWaveCS> CS(GetGlobalShaderMap(GMaxRHIFeatureLevel)); if (!CS.IsValid()) return;
 		FRDGBuilder GB(RHICmdList, RDG_EVENT_NAME("AzrOceanWave"));
+		FRDGTextureRef Tos[kAzrWaveNum];
 		for (int32 i = 0; i < kAzrWaveNum; i++)
 		{
 			const int32 c = i < 6 ? i / 2 : 1;
@@ -62,8 +63,9 @@ bool AzrUpdateOceanWave(const FAzrOceanWaveInput& In)
 			P->WaveC = c; P->WaveN = AzrWaveSize(i);
 			for (int32 m = 0; m < kWaveMips; m++) P->WaveOut[m] = GB.CreateUAV(FRDGTextureUAVDesc(To, m));
 			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("AzrOceanWave %d", i), CS, P, FComputeShaderUtils::GetGroupCount(FIntPoint(AzrWaveSize(i)), 8));
-			GB.UseExternalAccessMode(To, ERHIAccess::SRVMask); GWaveTex[i] = Out[i];
+			Tos[i] = To; GWaveTex[i] = Out[i];
 		}
+		for (FRDGTextureRef To : Tos) GB.UseExternalAccessMode(To, ERHIAccess::SRVMask);      // 八張都排進去以後才轉成可讀，中間不必互等
 		GB.Execute(); GWaveT = J.T; GWaveDone = J.Out[0];
 	});
 	return GWaveDone.load() == J.Out[0];
