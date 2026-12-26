@@ -21,6 +21,8 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -61,6 +63,35 @@ std::string ToUtf8(const FString& S)
 }
 FString FromUtf8(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
 std::atomic<int32> GJpgPending{0};      // 還沒寫完的 JPG
+
+/** 記下引擎的 Nanite 滿載警告（「Nanite … overflow detected」）。滿載時會有東西整塊不見（2026-12-27：島的地面不見、只剩樹），畫面不能算數，拍完要大聲講 */
+class FNaniteOverflowWatch : public FOutputDevice
+{
+public:
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type, const FName&) override
+	{
+		if (!V || !FCString::Strstr(V, TEXT("Nanite")) || !FCString::Strstr(V, TEXT("overflow detected"))) return;
+		FScopeLock L(&Lock); Lines.Add(V);
+	}
+	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+	void Start() { if (!bOn && GLog) { bOn = true; GLog->AddOutputDevice(this); } }
+	/** 拍完呼叫：有滿載就寫 nanite_overflow.txt 並記成錯誤；沒有就刪掉上次留下的 */
+	void Report(const FString& Dir)
+	{
+		if (!bOn) return;
+		if (GLog) { GLog->Flush(); GLog->RemoveOutputDevice(this); }
+		bOn = false;
+		TArray<FString> Got; { FScopeLock L(&Lock); Got = MoveTemp(Lines); Lines.Reset(); }
+		const FString File = FPaths::Combine(Dir, TEXT("nanite_overflow.txt"));
+		if (Got.Num() == 0) { IFileManager::Get().Delete(*File, false, true, true); UE_LOG(LogAzrShots, Log, TEXT("Nanite 小塊沒有超量")); return; }
+		FFileHelper::SaveStringToFile(FString::Join(Got, TEXT("\n")), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		UE_LOG(LogAzrShots, Error, TEXT("Nanite 小塊超量 %d 次：畫面可能少東西，這一輪不算過關。最後一次：%s（全部在 %s）"), Got.Num(), *Got.Last(), *File);
+	}
+private:
+	FCriticalSection Lock; TArray<FString> Lines; bool bOn = false;
+};
+FNaniteOverflowWatch& NaniteWatch() { static FNaniteOverflowWatch* W = new FNaniteOverflowWatch(); return *W; }      // 故意不釋放：程式結束時記錄系統可能還在用
 }  // namespace
 
 AAzrShotRunner::AAzrShotRunner()
@@ -73,6 +104,7 @@ AAzrShotRunner::AAzrShotRunner()
 bool AAzrShotRunner::InitFromCommandLine()
 {
 	FString Arg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AzrFly="), Arg, false) || FParse::Value(FCommandLine::Get(), TEXT("AzrShots="), Arg, false)) NaniteWatch().Start();
 	if (FParse::Value(FCommandLine::Get(), TEXT("AzrFly="), Arg, false)) return InitFly(Arg);
 	if (!FParse::Value(FCommandLine::Get(), TEXT("AzrShots="), Arg, false)) return false;
 	Arg.TrimStartAndEndInline();
@@ -742,12 +774,14 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 	}
 	if (Now - StageStart < 3.0 || GJpgPending > 0) return;      // 等最後幾張截圖寫完
 	Stage = EStage::Done;
+	NaniteWatch().Report(OutDir);
 	FPlatformMisc::RequestExit(false, TEXT("AzrFly"));
 }
 
 void AAzrShotRunner::Finish()
 {
 	Stage = EStage::Done;
+	NaniteWatch().Report(OutDir);
 	const FString Json = FString::Printf(TEXT("{\n  \"shots\": [\n%s\n  ],\n  \"failed\": %d\n}\n"), *FString::Join(Results, TEXT(",\n")), Failed);
 	FFileHelper::SaveStringToFile(Json, *FPaths::Combine(OutDir, TEXT("shots_result.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	UE_LOG(LogAzrShots, Log, TEXT("自動截圖完成：%d 張，失敗 %d"), Results.Num(), Failed);

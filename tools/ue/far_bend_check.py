@@ -4,7 +4,8 @@
   1. 公式：真的把海面著色器 AzrOceanV2.ush、AzrOcean.ush、AzrFarBend.ush 和 C++ 的 AzrFarBendCore.h 編譯起來，10～150 km、海平面～30,000 ft 逐點比對
   2. 海面網格：遠處一格好幾公里，用真的 BuildOcean 網格內插，看實際畫出來的海離物體底部多遠
   3. 雲：和海的高度差有界、最低的雲不會碰到海
-  4. 名單：ue/Config/AzrFarBend.json。新材質沒登記、登記了卻沒接、材質直接用沒還原的世界座標，都會被抓到
+  4. 位移上限分級（島、樹）：照真正的飛行路線一格一格跑，不能被夾住（會浮起），上限也不能比需要的大太多（Nanite 剔不掉，小塊爆量，地面不見）
+  5. 名單：ue/Config/AzrFarBend.json。新材質沒登記、登記了卻沒接、材質直接用沒還原的世界座標，都會被抓到
 """
 import ast, json, os, re, subprocess, sys, tempfile
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -100,8 +101,65 @@ def numbers():
     check("12720000" not in read("ue/Shaders/AzrOceanV2.ush") and "AzrFarBend_DropM" in read("ue/Shaders/AzrOceanV2.ush"), "海面用共用的函式，沒有自己另寫一份")
 
 
+CAPS = r'''
+#include "AzrFarBendCore.h"
+#include <cstdio>
+#include <vector>
+using namespace azr::farbend;
+struct Box { double x, y, r; int cur = -1; };
+int main(int argc, char** argv) {
+  for (int k = 0; k < kCaps; k++) std::printf("%.6g ", kTierM[k]);
+  std::printf("\\n");
+  const double Cx = 4000, Cy = -6000, Half = 16625;      // 島（AzrIslandActor：整張圖 ±16,625 m；樹 8×8 塊，每塊當成種滿）
+  for (int route = 0; route < argc - 1 + 3; route++) {
+    std::vector<Box> T; const double c = 2 * Half / 8;
+    for (int i = 0; i < 8; i++) for (int j = 0; j < 8; j++) for (int s = 0; s < 5; s++) T.push_back({Cx - Half + (i + .5) * c, Cy - Half + (j + .5) * c, c * .70710678});
+    T.push_back({Cx, Cy, 13500.0 * 1.0});      // 地面：整座島一塊
+    std::vector<std::pair<double, double>> P;
+    if (route < 3) { const double v[3] = {300, 700, 9000}; for (double d = 230000 - 14000; d > -60000; d -= v[route] / 30) P.push_back({Cx + d * .6, Cy + d * .8 + 900}); }      // 從 709,000 ft 外直飛過島：300、700 m/s；9,000 m/s 是故意太快
+    else { FILE* f = std::fopen(argv[route - 2], "r"); char L[512]; double t, x, y; while (f && std::fgets(L, 512, f)) if (std::sscanf(L, "%lf,%lf,%lf", &t, &x, &y) == 3) P.push_back({x, y}); if (f) std::fclose(f); }
+    double over = -1e9, wide = 0, near = 0; int most = 0, total = 0, mustMost = 0;
+    for (size_t n = 0; n < P.size(); n++) {
+      int budget = 4, sw = 0, must = 0;
+      for (size_t q = 0; q < T.size(); q++) {
+        Box& b = T[q]; const double d = std::hypot(b.x - P[n].first, b.y - P[n].second), far = d + b.r, dn = std::max(d - b.r, 0.0);
+        const CapPick k = PickCap(far, b.cur);
+        if (k.k != b.cur && (k.bMust || budget-- > 0)) { if (n) { sw++; must += k.bMust; } b.cur = k.k; }
+        const size_t m = n ? n - 1 : 0; const double late = std::hypot(b.x - P[m].first, b.y - P[m].second) + b.r;      // 材質用的鏡頭可能晚一格
+        over = std::max(over, DropM(std::min(std::max(far, late), kMaxDistM)) - kTierM[b.cur]);
+        if (far > kNearM && q + 1 < T.size()) { wide = std::max(wide, kTierM[b.cur] / std::max(dn, 1.0)); }
+        if (q + 1 == T.size() && dn == 0) near = std::max(near, kTierM[b.cur]);
+      }
+      most = std::max(most, sw); mustMost = std::max(mustMost, must); total += sw;
+    }
+    std::printf("%zu %.6g %.6g %.6g %d %d %d\\n", P.size(), over, wide, near, most, mustMost, total);
+  }
+}
+'''
+
+
+def caps():
+    print("== 遠處下彎 4：位移上限分級（島、樹）")
+    routes = ["tools/ue/f14/f14_hero.csv", "tools/ue/island_perf/island_near.csv", "tools/ue/island_perf/island_out.csv"]
+    with tempfile.TemporaryDirectory() as t:
+        with open(os.path.join(t, "c.cpp"), "w", encoding="utf-8") as f:
+            f.write(CAPS.replace("\\\\n", "\\n"))
+        r = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O1", "-w", "-I" + ROOT + "/ue/Source/AzrWeather/Public/Core", os.path.join(t, "c.cpp"), "-o", os.path.join(t, "c")], capture_output=True, text=True)
+        if r.returncode:
+            check(False, "編譯不過：" + r.stderr[:1500]); return
+        L = subprocess.run([os.path.join(t, "c")] + [os.path.join(ROOT, x) for x in routes], capture_output=True, text=True, check=True).stdout.strip().split("\n")
+    kc = [float(x) for x in L[0].split()]
+    py = [float(x) / 100 for x in re.search(r"CAPS_CM = \(([^)]*)\)", read("ue/Scripts/azr_far_bend.py"))[1].split(",")]
+    check(kc[:-1] == py, "每一級的上限在 Python 和 C++ 相同：%s m" % "、".join("%g" % x for x in kc))
+    for name, l in zip(["300 m/s 從 216 km 外飛過島", "700 m/s 從 216 km 外飛過島", "9,000 m/s（故意太快）"] + [os.path.basename(x) for x in routes], L[1:]):
+        n, over, wide, near, most, must, total = (float(x) for x in l.split())
+        check(n > 100 and over <= 0, "%s：%d 格都沒有被上限夾住（最緊的一格還剩 %.2f m）" % (name, n, -over))
+        if not name.startswith("9,000"):
+            check(wide < 0.05 and near <= 160, "%s：樹的上限最多是離鏡頭距離的 %.2f%%；鏡頭在島上空時地面的上限最多 %g m；換級共 %d 次、一格最多 %d 次（一定要當格換的 %d）" % (name, wide * 100, near, total, most, must))
+
+
 def registry():
-    print("== 遠處下彎 4：名單")
+    print("== 遠處下彎 5：名單")
     reg = json.loads(read("ue/Config/AzrFarBend.json"))
     known = set(reg["bend"]) | set(reg["sea"]) | set(reg["exempt"])
     prefix = {"M_xxx", "M_AzrRock", "M_AzrShadow", "M_Azr"}      # SM_AzrRock_、SM_AzrShadow_ 是網格、M_xxx 是說明文字，都不是材質
@@ -125,6 +183,8 @@ def registry():
         f, fn = where.split(":"); src = read("ue/Scripts/" + f)
         node = next((n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == fn), None)
         body = ast.get_source_segment(src, node) if node else ""
+        if f == "build_island_real.py":
+            check("far_bend.tiers(mat)" in src, "%s 有建位移上限分級" % name)
         check("far_bend.wire(" in body and name in src, "%s 有接（%s）" % (name, where))
         if f != "build_ground_content.py":
             check("MaterialExpressionWorldPosition" not in src, "%s 的像素都用還原過的世界座標" % f)
@@ -137,12 +197,13 @@ def registry():
     for d, _, fs in os.walk(os.path.join(ROOT, "ue/Source")):
         for f in fs:
             p = os.path.relpath(os.path.join(d, f), ROOT)
-            if f.endswith(".cpp") and p not in ok_files and re.search(r"(?:NewObject|CreateDefaultSubobject)<U\w*(?:Mesh|Niagara|Billboard|Particle)\w*Component>", read(p)) and "AzrFarBend::Update(" not in read(p):
+            if f.endswith(".cpp") and p not in ok_files and re.search(r"(?:NewObject|CreateDefaultSubobject)<U\w*(?:Mesh|Niagara|Billboard|Particle)\w*Component>", read(p)) and not re.search(r"AzrFarBend::Update(?:Capped)?\(", read(p)):
                 bad.append(p)
     check(not bad, "建出網格或特效元件的程式都有呼叫 AzrFarBend::Update" + ("；漏掉：" + "、".join(bad) if bad else ""))
 
 
 numbers()
+caps()
 registry()
 print("== 遠處下彎：%s" % ("全部通過" if not FAILS else "失敗 %d 項" % len(FAILS)))
 sys.exit(1 if FAILS else 0)

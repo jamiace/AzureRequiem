@@ -4,6 +4,7 @@
 #include "AzrWeatherDirector.h"
 
 #include "AzrFarBend.h"
+#include "AzrWeatherDirector.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -36,6 +37,9 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	if (bPrewarm) Sim.Emit(Smoke, {CamM.X + Rot.Vector().X * 40, CamM.Y + Rot.Vector().Y * 40, CamM.Z + Rot.Vector().Z * 40}, {}, .1, 1, 1, 1, 1, 1, .02);
 	Flash->SetVisibility(Sim.flashT < 1);
 	if (Sim.flashT < 1) { Flash->SetWorldLocation(AzrFarBend::VisualPos(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, CamM * 100)); Flash->SetIntensity(float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
+	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
+	if (Sim.flashT < 1)
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
 	if (!bHad && !Sim.Any()) return;
 
 	const FRotationMatrix Ax(Rot); const FVector F = Ax.GetScaledAxis(EAxis::X), Rt = Ax.GetScaledAxis(EAxis::Y), Up = Ax.GetScaledAxis(EAxis::Z);
