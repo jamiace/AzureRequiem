@@ -1732,21 +1732,22 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
 		const auto Set = [St](double X, double Y) { return X + (Y - X) * St; };      // 最後混日落的天空（同 light.py 的 atmo）
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
+		const azrw::TrueSunSetAir& A0 = azrw::kTrueSunSetAir[0]; const azrw::TrueSunSetAir& A1 = azrw::kTrueSunSetAir[1]; const auto Two = [Vi](double X, double Y) { return X + (Y - X) * Vi; };      // 17:58 → 17:50
 		double Mie[3];
-		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), azrw::kTrueSunSetMie[I]);
+		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), Two(A0.mie[I], A1.mie[I]));
 		const double Top = FMath::Max3(Mie[0], Mie[1], Mie[2]);
 		const FLinearColor C(F(Mie[0] / Top), F(Mie[1] / Top), F(Mie[2] / Top));
-		SkyComp->SetMieScatteringScale(F(Set(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunSetScatter) * Top));
+		SkyComp->SetMieScatteringScale(F(Set(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), Two(A0.scatter, A1.scatter)) * Top));
 		SkyComp->SetMieScattering(C);
-		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunSetAbsorb) * Top));
+		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), Two(A0.absorb, A1.absorb)) * Top));
 		SkyComp->SetMieAbsorption(C);
-		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), azrw::kTrueSunSetG)));
-		SkyComp->SetMieExponentialDistribution(F(Set(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunSetKm)));
-		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
+		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), Two(A0.g, A1.g))));
+		SkyComp->SetMieExponentialDistribution(F(Set(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), Two(A0.km, A1.km))));
+		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), Two(A0.rayleigh[I], A1.rayleigh[I]))); };
 		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));
-		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
+		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, Two(A0.ozone[I], A1.ozone[I]))); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
-		const auto Fac = [&](int32 I) { return F(Set(1.0, azrw::kTrueSunSetTealSky[I] + (azrw::kTrueSunSetPurpleSky[I] - azrw::kTrueSunSetTealSky[I]) * Vi)); };
+		const auto Fac = [&](int32 I) { return F(Set(1.0, Two(A0.sky[I], A1.sky[I]))); };
 		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor(Fac(0), Fac(1), Fac(2)));
 		SkyComp->MarkRenderStateDirty();
 	}

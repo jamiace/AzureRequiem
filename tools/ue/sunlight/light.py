@@ -22,10 +22,13 @@ TWIOZONE = [.0030, .00175, .0002]
 def twi(el): return float(ss((.5 - el) / 3.5) * ss((el + 24) / 7))      # 日落後到入夜：臭氧少擋一點綠、多擋一點紅，天空、雲、海才是藍的，不是藍紫（導演照片 74）【提案】。同 TrueSunTwilight
 OZEL = (-3., -1., 1.5, 4., 6., 8., 14.); OZ = (0., .3, .5, .7, .7, .5, 0.); OZONE = [.00065, .001881, .000085]      # 傍晚的臭氧換幾成引擎預設：原本那組紅吸得比綠多，太陽 4 度時半個天空偏橄欖綠（12-27 ROG 實拍）。照影片「雲形成波浪」2、22、26、29、32、35 秒的天空紅綠差逐格配的
 SETW = ([-4., -1., 1., 4., 9.], [0., .5, 1., 1., 0.]); SETEL = (1.2, 2.7)      # 日落的天空：太陽仰角 → 用幾成；兩張認可圖拍的時候太陽的仰角
-SETAIR = dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.86, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313])      # 日落的薄霧：認可的 r18 是 .055，這裡原本只有 .0066；照搬 .055 太陽會被霧吃掉、雲的金邊變灰，取中間。以前太陽四周沒有大片暖色、天空發灰。偏黃的霧（藍少散一半）海平線遠處才會是紫粉【提案】
-SETOZ = ([.0036, .0016, .0002], [.0018, .0006, .0002])      # 臭氧：太陽 1.2 度（17:58）、2.7 度（17:50）。第二版用臭氧調紫，照到雲的陽光也被吃掉四成多，雲上的金就沒了；現在紫由下一行給【提案】
-SETFAC = ([.78, .81, 1.10], [.64, .48, .95])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變紫、亮面留得住金。和上兩行一起，用同一個鏡頭對 基準_日落08、09 配的（README）【提案】
-SETWT, SETSAT, SETEV = 7000., (1.15, 1.35), (.75, .13)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級；依序是 17:58、17:50【提案】
+# 日落的天空，前一組＝17:58、後一組＝17:50，中間照太陽高度漸變（setx）。兩張認可圖（基準_日落08、09）的天空本來就不同：r18 拍 08 時霧加到 .055、飽和 1.6，拍 09 時沒有。用同一組霧配兩張，17:50 的雲會變黃綠
+#   17:58 是整片天空 27 個點一起自動配的，條件是照到雲的陽光不可以變暗變色（README「17:58 的天空」）。17:50 的霧 .0264：太濃太陽會被吃掉、雲的金邊變灰；偏黃的霧（藍少散一半）海平線遠處才會是紫粉【提案】
+SETAIR = (dict(MieScatteringScale=.147, MieScattering=[.98, .974, .446], MieAbsorptionScale=.0002, MieAbsorption=[.98, .974, .446], MieAnisotropy=.853, MieExponentialDistribution=.84, RayleighScattering=[.0050, .0146, .0286]),
+          dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.86, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313]))
+SETOZ = ([.0031, .0021, .0023], [.0018, .0006, .0002])      # 臭氧。17:50 用臭氧調紫，照到雲的陽光會被吃掉四成多，雲上的金就沒了，所以只留一點【提案】
+SETFAC = ([1.205, 1.33, 2.05], [.64, .48, .95])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變【提案】
+SETWT, SETSAT, SETEV = (7400., 7000.), (1.60, 1.35), (.93, .13)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級【提案】
 def setw(el): return float(np.interp(el, *SETW))      # 同 TrueSunSet
 def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1))      # 0＝17:58 的藍綠，1＝17:50 的藍紫
 def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
@@ -34,7 +37,7 @@ def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
 def atmo(w, d=0., t=0., o=0., e=90.):
     A = {"MieAnisotropy": .8, "MieExponentialDistribution": 1.2, **ATMO}; mix = lambda A, B, w: {**A, **{k: (np.asarray(A[k]) * (1 - w) + np.asarray(v) * w).tolist() for k, v in B.items()}}
     A = mix(mix(mix(mix(A, DAYHAZE, d), HAZE, w), dict(OtherAbsorption=TWIOZONE), t), dict(OtherAbsorption=OZONE), o)
-    return mix(A, dict(OtherAbsorption=(np.asarray(SETOZ[0]) * (1 - setx(e)) + np.asarray(SETOZ[1]) * setx(e)).tolist(), **SETAIR), setw(e)) | {"SkyAndAerialPerspectiveLuminanceFactor": (1 + (np.asarray(SETFAC[0]) * (1 - setx(e)) + np.asarray(SETFAC[1]) * setx(e) - 1) * setw(e)).tolist()}
+    return mix(A, dict(OtherAbsorption=(np.asarray(SETOZ[0]) * (1 - setx(e)) + np.asarray(SETOZ[1]) * setx(e)).tolist(), **{k: (np.asarray(v) * (1 - setx(e)) + np.asarray(SETAIR[1][k]) * setx(e)).tolist() for k, v in SETAIR[0].items()}), setw(e)) | {"SkyAndAerialPerspectiveLuminanceFactor": (1 + (np.asarray(SETFAC[0]) * (1 - setx(e)) + np.asarray(SETFAC[1]) * setx(e) - 1) * setw(e)).tolist()}
 
 
 MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor
@@ -248,7 +251,7 @@ def locexp(F, hi, lo, det, blend=.3, kern=.5):      # Unreal 內建的局部曝�
     b = s(n) / np.maximum(s(d), 1e-4) * (1 - blend) + G(l, w * kern / 6) * blend; c = b - np.log2(.18); return F * np.exp2(np.log2(.18) + c * np.where(c > 0, hi, lo) + (l - b) * det - l)[..., None]
 
 
-def white(el): return _white(el) + (SETWT - _white(el)) * setw(el)      # 相機白平衡，同 TrueSunWhiteTemp
+def white(el): return _white(el) + (SETWT[0] + (SETWT[1] - SETWT[0]) * setx(el) - _white(el)) * setw(el)      # 相機白平衡，同 TrueSunWhiteTemp
 def _white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + (400. + 600. * float(ss((13 - el) / 6))) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el) + camera(el)["WT"]      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
 
 
