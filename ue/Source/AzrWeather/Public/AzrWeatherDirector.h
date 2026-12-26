@@ -234,6 +234,8 @@ private:
 	int32 LampN = 0;
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
+	void PushNukeShow();
+	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
 	void ApplyTrueSun(bool bFirst);

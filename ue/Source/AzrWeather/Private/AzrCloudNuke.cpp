@@ -1,6 +1,7 @@
 // 核彈推開固定立體雲、火光照亮雲：事件清單，每格算出現在的數值，交給雲的繪製步驟和所有讀雲的材質（MPC_AzrTrueSun）
 //   時間曲線在 Core/AzrCloudDisturb.h（數值照網頁版），著色器在 ue/Shaders/AzrCloudDisturb.ush，逐項對照在 tools/ue/cloud_disturb/README.md
 #include "AzrWeatherDirector.h"
+#include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Core/AzrCloudDisturb.h"
 #include "HAL/IConsoleManager.h"
@@ -115,6 +116,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			bDisturb = true;
 		}
 	}
+	PushNukeShow();
 	CloudNukes.RemoveAll([](const FCloudNuke& N) { return azrw::NukeOver(N.Age); });
 
 	// 材質讀的那一份：沒有事件時全部是 0，著色器一個整數判斷就跳過；不用每格重送
@@ -127,4 +129,21 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	for (const auto& P : All) bOk &= Inst->SetVectorParameterValue(P.Key, FLinearColor(P.Value));
 	if (!bOk && bDisturb && !bWas) UE_LOG(LogAzrDisturb, Warning, TEXT("MPC_AzrTrueSun 沒有核彈的參數：海面和島上的雲影不會有洞。重跑 ue/Scripts/build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）"));
 	bDisturbSent = !bDisturb;
+}
+
+// 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版 WorldView.ts 的晴天（太陽 52 度）和黃昏（7 度）兩組；中間的時刻照太陽高度混【提案】
+void AAzrWeatherDirector::PushNukeShow()
+{
+	if (CloudNukes.Num() == 0 && !bNukeShown) return;
+	bNukeShown = CloudNukes.Num() > 0;
+	FAzrNukeInput In;
+	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East + WindOffsetYM, N.North + WindOffsetXM, N.Alt), N.Age, 0.0});
+	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
+	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
+	const float Day = FMath::SmoothStep(7.f, 20.f, float(El)), Dim = FMath::Lerp(.35f, 1.f, FMath::SmoothStep(-10.f, 0.f, float(El)));
+	In.SmokeSun = FMath::Lerp(FVector3f(1.f, .659f, .376f) * .75f, FVector3f(1.f, .957f, .878f) * .712f, Day) * Dim;
+	In.SmokeAmb = FMath::Lerp(FVector3f(.949f, .635f, .369f) * .531f, FVector3f(.725f, .839f, .933f) * .517f, Day) * Dim;
+	In.HazeCol = FMath::Lerp(FVector3f(.847f, .604f, .431f), FVector3f(.706f, .816f, .91f), Day) * Dim;
+	In.HazeM = FMath::Lerp(FVector2f(9000.f, 80000.f), FVector2f(14000.f, 110000.f), Day);
+	AzrSetNukes(In);
 }

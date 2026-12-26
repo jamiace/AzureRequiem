@@ -75,8 +75,8 @@ float3 AzrVol_Warp(float3 q)
 // 雲面往外多少（m）：慢慢長、慢慢散，加上往上冒的泡。貼圖一圈約 4 塊
 float AzrVol_Grow(float3 q, AZRV_ARGS)
 {
-	const float3 u = AzrVol_Uvw0(q); const float4 k = AZRV_N(F3(u.x * 9.0 + 0.31, u.y * 9.0 + 0.57, 0.11 + AzrVolT / 1900.0), 0.0), p = AZRV_N(F3(u.x * 24.0, u.y * 24.0, (q.z - 2.4 * AzrVolT) / 3629.0), 1.0);      // 大的一塊約 2.4 km、約 8 分鐘換形；泡約 900 m，每秒往上 2.4 m＝約 6 分鐘換一輪。讀糊一級：泡要圓，不要尖
-	return AzrVol_Env() * (AZRW_GROW * (k.y - 0.514) + AZRW_PUFF * (p.y - 0.514) * smoothstep(1300.0, 2200.0, q.z));
+	const float3 u = AzrVol_Uvw0(q); const float4 k = AZRV_N(F3(u.x * 9.0 + 0.31, u.y * 9.0 + 0.57, 0.11 + AzrVolT / 1900.0), 2.5), p = AZRV_N(F3(u.x * 24.0, u.y * 24.0, (q.z - 2.4 * AzrVolT) / 3629.0), 2.5);      // 大的一塊約 2.4 km、約 8 分鐘換形；泡約 900 m，每秒往上 2.4 m＝約 6 分鐘換一輪。讀糊兩級半：這張花樣一格一格的中心是尖的，直接用雲頂會長出尖錐
+	const float g = AZRW_GROW * (k.y - 0.514) + AZRW_PUFF * (p.y - 0.514) * smoothstep(1300.0, 2200.0, q.z); return AzrVol_Env() * (g < 0.0 ? 0.45 * g : g);      // 往內縮只給 .45 倍：往外長雲頂會變圓，往內縮會變尖（竹筍，導演否決過），薄的地方也會一下子整片破掉【提案】
 }
 // 讀烤好的雲之前換座標：遊戲事件（AzrCloudDisturb.ush）和隨時間變形
 float3 AzrVol_Q(float3 m) { if (AzrDisN > 0) m = AzrDis_Q(m); if (AzrVolT > 0.0) m = m + AzrVol_Warp(m); return m; }

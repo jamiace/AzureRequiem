@@ -5,7 +5,7 @@ import argparse, os, sys, time, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sunlight"); import light as L
 A = argparse.ArgumentParser(); A.add_argument("vol"); A.add_argument("out"); A.add_argument("cam"); A.add_argument("t"); A.add_argument("--w", type=int, default=640); A.add_argument("--hour", type=float, default=15.88); A.add_argument("--iters", type=int, default=25); a = A.parse_args()
 AT = (-32900, -53200)      # 同 cloud_disturb/still.py
-C = {"w10k": dict(z=3048, yaw=0, pitch=-6, fov=75), "w20k": dict(z=6096, yaw=0, pitch=-14, fov=75), "low": dict(z=300, yaw=0, pitch=16, fov=75), "near": dict(z=3600, yaw=0, pitch=-12, fov=50)}
+C = {"w10k": dict(z=3048, yaw=0, pitch=-6, fov=75), "w20k": dict(z=6096, yaw=0, pitch=-14, fov=75), "low": dict(z=300, yaw=0, pitch=16, fov=75), "near": dict(z=3600, yaw=0, pitch=-12, fov=50), "top": dict(z=3048, yaw=4, pitch=-15, fov=32)}
 c = C[a.cam]; os.makedirs(a.out, exist_ok=True); os.makedirs("/tmp/flow", exist_ok=True)
 for n, t in enumerate(map(float, a.t.split(","))):
     P = {"at": AT, "t": t * 60}; k = "%04.0f" % (t * 10); f = "%s/Sun_t%s.u8" % (a.vol, k); t0 = time.time()
