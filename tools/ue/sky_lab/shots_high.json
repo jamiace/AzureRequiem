@@ -50,7 +50,6 @@
     "CloudRealKitWarm": 0,
     "CloudRealKitUDir": 90,
     "CloudRealKitUTuft": 1,
-    "CloudRealKitRound": 1,
     "CloudRealKitCDir": 250.16,
     "SkyNightLate": 1,
     "SkyNightStars": 0,
@@ -105,7 +104,6 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitLit": 0.7,
     "SkyRealAerialHigh": 0.6,
-    "CloudRealKitRound": 1,
     "CloudRealKitCDir": 0.15,
     "CloudRealSky": 0,
     "SkyRayleighScale": 0.04279,
@@ -214,8 +212,7 @@
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 1,
     "CloudRealKitDayVeil": 1,
-    "SkyRealAerialHigh": 1.15,
-    "CloudRealKitRound": 1
+    "SkyRealAerialHigh": 1.15
    },
    "vfov": 50,
    "date": [
@@ -260,7 +257,6 @@
     "CloudRealKitUDir": 90,
     "CloudRealKitLit": 1.1,
     "SkyRealAerialHigh": 0.5,
-    "CloudRealKitRound": 1,
     "CloudRealKitCDir": 60.24,
     "CloudRealKitDayTone": 1,
     "CloudRealKitDayVeil": 0,

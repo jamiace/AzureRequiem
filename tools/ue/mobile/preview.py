@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """手機天空的預覽：在 CPU 上直接跑 ue/Shaders/AzrMobile.ush，參數由手機程式同一份 C++ 算。素材資料夾裡有 islands-*.bin 就連島一起畫（網格和遊戲同一份 C++）。看不到手機硬體的誤差。
 用法：python preview.py <素材資料夾> <輸出.jpg> '<JSON：[{"w":"day","t":16.2,"pos_ft":[北,東,高],"yaw":335,"pitch":17,"vfov":50,"ref":"並排的圖"}]>' [寬]"""
-import glob, json, os, subprocess, sys, tempfile
+import glob, json, os, shutil, subprocess, sys, tempfile
 from multiprocessing import get_context
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -32,7 +32,7 @@ def work(a):
 def render(assets, shots, w=480):
     T = tool(); I, Sf, H = island(assets); d = tempfile.mkdtemp(); s = open(ROOT + "/ue/Shaders/AzrMobile.ush", encoding="utf-8").read()
     for a, b in (("Texture2D ", "FT2 "), ("Texture3D ", "FT3 "), ("SamplerState ", "int ")): s = s.replace(a, b)
-    open(d + "/AzrMobile.ush", "w", encoding="utf-8").write(s); open(d + "/r.slang", "w", encoding="utf-8").write(open(HERE + "/preview.slang", encoding="utf-8").read()); jobs = []; h = w * 9 // 16
+    open(d + "/AzrMobile.ush", "w", encoding="utf-8").write(s.replace("/Project/AzrWeather/", "")); shutil.copy(ROOT + "/ue/Shaders/AzrFlatSky.ush", d); open(d + "/r.slang", "w", encoding="utf-8").write(open(HERE + "/preview.slang", encoding="utf-8").read()); jobs = []; h = w * 9 // 16
     y, x = np.mgrid[0:h, 0:w] + .5; px = np.stack([x, y], -1).reshape(-1, 2).astype("f4")
     for q in shots:
         P = np.array(subprocess.check_output([T, q["w"], str(q["t"]), str(q["pos_ft"][2] * .3048), *map(str, q.get("wind", [0, 0])), str(q.get("steps", 22)), *map(str, H[5:8] if H[3] else [])], text=True).split(), "f4")

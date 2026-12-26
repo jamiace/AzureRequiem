@@ -9,21 +9,10 @@
 // =====================================================================================================
 #pragma once
 
-// 天空球取天空色的方向：真正的地平線（海面盡頭）以下夾住，那裡是行星地面，暮光時會是一條黑帶。
-// 飛得越高，地平線越低（30,000 呎約低 3.1 度）。原本一律夾在水平線上 0.34 度，高空就多出一整條同色的灰帶。
-// 1,200 m 以下和原本完全相同，3,500 m 以上照真正的地平線。AZR_SKY_DIP＝0 關掉【提案】
-static const float AZR_SKY_DIP = 1.0;
-float3 AzrHorizon_SkyDir(float3 d, float camZM)
-{
-	float h = max(camZM, 0.0);
-	d.z = max(d.z, 0.006 - AZR_SKY_DIP * smoothstep(1200.0, 3500.0, h) * sqrt(2.0 * h / (6360000.0 + h)));
-	return normalize(d);
-}
-
+// 天空球取天空色的方向在 AzrFlatSky.ush（世界是平的，海平線永遠在 0 度）
 static const float3 AZR_HZ_R = float3(62000.0, 95000.0, 140000.0);      // 半徑、圖裡的起始列、列數：和 far_row.py 的 RING 同一套
 static const float3 AZR_HZ_V0 = float3(0.0, 264.0, 400.0);
 static const float3 AZR_HZ_NV = float3(256.0, 128.0, 96.0);
-static const float AZR_HZ_2RE = 12720000.0;      // 地球直徑（m），和 AzrSkyKit.ush 的 KitRound 同一個數
 static const float AZR_HZ_BASE = 1000.0;      // 雲底高、圖最下面一列在雲底下幾公尺、圓柱中心跟著鏡頭走幾成（飛過去時雲會慢慢移動，但永遠到不了）
 static const float AZR_HZ_LOW = 600.0;
 static const float AZR_HZ_FOLLOW = 0.75;
@@ -31,19 +20,17 @@ static const float AZR_HZ_FOLLOW = 0.75;
 /** 一圈：回傳預乘的顏色與不透明度。sun2＝太陽水平方位（東、北）、glow＝太陽那邊低空的天空亮度、up＝頭頂偏低處的天空亮度、sky＝這條視線原本的天空亮度 */
 float4 AzrHorizon_Ring(Texture2D Tex, SamplerState S, int k, float3 d, float3 camM, float3 sun, float3 glow, float3 up, float3 sky, float haze, float lod)
 {
-	// 最遠那圈放在「雲底剛好碰到海平線」的距離：鏡頭越高、看得越遠，圈就越大（400 ft 約 150 km、15,000 ft 約 350 km），海平線和雲之間才不會空一條（導演 2026-12-25）【提案】
 	float far = k == 3 ? 1.13 : 1.0; int row = min(k, 2);      // 第四圈＝第三圈的圖轉半圈再往外一點，把第三圈的缺口補滿
-	float R = k >= 2 ? far * max(AZR_HZ_R.z, 0.97 * sqrt(AZR_HZ_2RE) * (sqrt(max(camM.z, 0.0)) + sqrt(AZR_HZ_BASE))) : AZR_HZ_R[row], tx = 6.2831853 * R / 8192.0 * (k < 2 ? 0.62 : 0.85);      // 直的方向壓扁一點：遠雲是一條低低的帶子，不跟主塔搶高
+	float R = far * AZR_HZ_R[row], tx = 6.2831853 * R / 8192.0 * (k < 2 ? 0.62 : 0.85);      // 直的方向壓扁一點：遠雲是一條低低的帶子，不跟主塔搶高
 	 float2 h = d.xy / max(length(d.xy), 1e-4), c = camM.xy * (1.0 - AZR_HZ_FOLLOW);
-	float b = dot(c, h), dist = -b + sqrt(max(b * b - dot(c, c) + R * R, 0.0)); float2 p = c + h * dist; float z = camM.z + d.z / max(length(d.xy), 1e-4) * dist + dist * dist / AZR_HZ_2RE;      // 最後一項＝地球彎下去：海面是彎的，雲不跟著彎就會浮在海平線上面
-	if (k >= 2) z += 0.0028 * R;      // 最遠兩圈往下沉 0.16 度：雲底藏到海面邊緣後面
+	float b = dot(c, h), dist = -b + sqrt(max(b * b - dot(c, c) + R * R, 0.0)); float2 p = c + h * dist; float z = camM.z + d.z / max(length(d.xy), 1e-4) * dist;
 	float v = (AZR_HZ_BASE - AZR_HZ_LOW + AZR_HZ_NV[row] * tx - z) / tx; if (k >= 2 && z > -6000.0) v = min(v, AZR_HZ_NV[row] - 9.0);      // 最遠兩圈：雲底以下照樣是雲，一路蓋到海面邊緣，不露出一絲亮線
 	if (v < 0.5 || v > AZR_HZ_NV[row] - 0.5) return float4(0.0, 0.0, 0.0, 0.0);
 	float4 t = Tex.SampleLevel(S, float2(atan2(p.x, p.y) / 6.2831853 + (k == 3 ? 0.437 : 0.0), (AZR_HZ_V0[row] + v) / 512.0), min(lod, 2.0));
 	if (t.a < 0.004) return float4(0.0, 0.0, 0.0, 0.0);
 	float tr = 1.0 - t.a; tr *= tr; tr *= tr;      // 透過率
 	float2 s2 = normalize(sun.xy + 1e-5); float f = dot(h, s2), side = h.y * s2.x - h.x * s2.y;      // f＝1 正對太陽、side＞0 太陽在右邊
-	// 太陽下山後，地球的影子從海面往上升：高的雲頂還亮著，矮的已經暗了
+	// 太陽下山後，陰影從海面往上升：高的雲頂還亮著，矮的已經暗了
 	float el = asin(clamp(sun.z, -1.0, 1.0)), es = min(el, 0.0), hs = 3185500.0 * es * es, lit = smoothstep(hs - 500.0, hs + 1100.0, z) * smoothstep(-0.075, -0.03, el);
 	float lr = side > 0.0 ? t.g : t.r, fr = 0.55 * (t.r + t.g) + 0.12 * t.b, g = lerp(lr * abs(side), fr, smoothstep(0.1, 1.0, -f));      // 側光、順光
 	float day = smoothstep(0.10, 0.45, sun.z); float3 sc = lerp(glow, dot(glow, float3(0.2126, 0.7152, 0.0722)) * float3(1.04, 1.0, 0.94), 0.85 * day) * lerp(0.75, 3.0, day); g = lerp(g, max(smoothstep(-0.05, 0.62, g), t.b * t.b * 1.1), 0.85 * day);      // 直射光照在雲上的亮度：低太陽時跟太陽旁的天空同一個顏色；太陽高了變白、比天空亮，雲頂也照得到

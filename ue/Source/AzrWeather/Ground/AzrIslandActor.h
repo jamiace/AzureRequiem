@@ -10,7 +10,6 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "AzrGroundCore.h"
-#include "AzrFarBend.h"
 #include "Core/AzrIslandShadow.h"
 #include "AzrIslandActor.generated.h"
 
@@ -141,11 +140,6 @@ private:
 	void AddRockTiles();
 	double RockHeight(double Xm, double Ym) const;
 	void BuildShoreTexture();
-	/** 位移上限分級（AzrFarBend.h 的 UpdateCapped）：地面、樹各一組材質，和每個元件現在第幾級 */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInterface>> CapKeep;      // 只是抓著，不讓材質實例被回收
-	AzrFarBend::FCapSet RockCaps, GroveCaps;
-	TArray<int32> RockCur, GroveCur;
 	int32 LookApplied = -1;
 	FIntVector4 SwitchApplied = FIntVector4(8, 0, 0, 15);      // 上次套用的量測開關（分塊、樹網格、地面材質、畫不畫）
 	double IslandHalfM = 0;

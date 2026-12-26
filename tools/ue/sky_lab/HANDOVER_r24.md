@@ -1,3 +1,5 @@
+> 【12-27 作廢的部分】導演要求拿掉地球曲率：`CloudRealKitRound` 已從程式刪掉，下面提到它的地方只當歷史紀錄，不要照做。現行做法見 `ue/docs/flat-world.md`。
+
 # 光色線交件：r24 回饋一次修完（2026-12-25）
 分支 claude/project-thread-1j02na（以 3fcebb8 為底，已併入雲海第六版 0b67f6d、層積雲 31d65be；build_sky_kit.py、kit_render.py 的衝突已解）。
 **全部只在雲端預覽看過；Unreal 沒編譯、沒實拍、沒量毫秒。數值都是【提案】。**

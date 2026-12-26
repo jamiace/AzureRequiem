@@ -144,8 +144,6 @@ private:
 struct CloudLayerKm { double bottomKm = 0, heightKm = 0, flatMarginKm = 0; };
 constexpr double kDefaultPlanetRadiusKm = 6360.0;      // UE SkyAtmosphere 預設 BottomRadius
 /** traceKm ＜ 0＝用總表的 CloudTracingMaxKm；導演程式在高空時傳 CloudTraceKm(p, true)（第六輪，球殼餘裕要跟著實際追蹤距離） */
-/** 元件天空有貼海的空氣層（薄霧、雲下光帶、城市光害）而且跟著地球彎（CloudRealKitRound）：雲層下界要放低到 20 m，平視的視線才碰得到 */
-bool KitRoundAir(const Params& p);
 /** 海平線遠方積雲（畫在天空球上的長條圖）實際開多少：元件天空已經用 CloudRealKitFar 把真的雲鋪到海平線時一律 0，兩套不會疊成兩條帶子【提案】 */
 double HorizonCumulusAmount(const Params& p);
 /** 元件天空開著遠雲、又沒有高空雲（KitCAmt 0）時，雲真正的最高點（m）；其他情況回傳 0＝不收 */

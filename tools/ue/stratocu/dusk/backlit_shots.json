@@ -65,7 +65,6 @@
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
     "SkyIslandBacklit": 1,
-    "CloudRealKitRound": 1,
     "CloudRealKitTeal": 0.7
    },
    "vfov": 50,
@@ -138,8 +137,7 @@
     "SkyMultiScatter": 1.95971,
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
-    "SkyIslandBacklit": 1,
-    "CloudRealKitRound": 1
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -211,8 +209,7 @@
     "SkyMultiScatter": 1.95971,
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
-    "SkyIslandBacklit": 1,
-    "CloudRealKitRound": 1
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [
@@ -284,8 +281,7 @@
     "SkyMultiScatter": 1.95971,
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
-    "SkyIslandBacklit": 1,
-    "CloudRealKitRound": 1
+    "SkyIslandBacklit": 1
    },
    "vfov": 50,
    "date": [

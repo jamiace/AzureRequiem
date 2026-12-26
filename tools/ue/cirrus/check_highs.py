@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """核對拍照單的高空薄雲（CloudRealKitCAmt > 0 的機位）。用法：python check_highs.py [拍照單.json ...]，不給就查 tools/ue 底下全部。
 查五件事：CDir 寫錯會退回舊薄雲、位移寫了沒作用、用舊的通用薄雲、時刻或高度不同的機位用同一片、
-20,000 呎以上沒開 KitFar＋KitRound＋追蹤 190 km（低雲頂和高空雲之間會留一條空帶）。
+20,000 呎以上沒開 KitFar＋追蹤 190 km（低雲頂和高空雲之間會留一條空帶）。
 同一個拍照時刻、同一高度的左右轉和改前改後對照本來就該同一片，不算重複。"""
 import collections, glob, json, math, os, sys
 ROOT = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/..")
@@ -24,7 +24,7 @@ if __name__ == "__main__":
         for s in d.get("shots", []) if isinstance(d, dict) else []:
             if not isinstance(s, dict) or "time" not in s or not s.get("params", {}).get("CloudRealKitCAmt"): continue
             o, key = problems(s["params"]); q = s["params"]
-            if s["pos_ft"][2] >= 20000 and not (q.get("CloudRealKitFar") and q.get("CloudRealKitRound") and (q.get("CloudTracingMaxKm") or 0) >= 190): o.append("20,000 呎以上沒開高空雲接海平線，會有空帶")
+            if s["pos_ft"][2] >= 20000 and not (q.get("CloudRealKitFar") and (q.get("CloudTracingMaxKm") or 0) >= 190): o.append("20,000 呎以上沒開高空雲接海平線，會有空帶")
             name = os.path.basename(f)[:-5] + ":" + s["name"]
             for x in o: print("錯", name, x); bad += 1
             G[key].setdefault((round(s["time"], 1), s["pos_ft"][2] >= 10000), []).append(name)

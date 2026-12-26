@@ -34,11 +34,11 @@ def extent(K,hi):
     if K['UCov']>0: lo=min(lo,K['UBaseM']-200); top=max(top,K['UBaseM']+1.1*K['UThickM']+120)
     if K['BCov']>0: lo=min(lo,K['BBaseM']-.85*K['BThickM']-120); top=max(top,K['BBaseM']+1.3*K['BThickM']+120)
     if K['CAmt']>0: top=max(top,13600)
-    if K.get('Far',0)>0 and K.get('Round',0)>.5 and not hi: top=(16002 if K['CAmt']>0 else max(top,K['ABaseM']+1.3*K['AThickM']+1620 if K['ACov']>0 else 0))+300+190**2/12.72      # 照 CloudLayerExtent、KitFarTopM：遠雲追 190 km，地球彎多留 2.8 km；有高空薄雲時層頂不收低
+    if K.get('Far',0)>0 and not hi: top=(16002 if K['CAmt']>0 else max(top,K['ABaseM']+1.3*K['AThickM']+1620 if K['ACov']>0 else 0))+300      # 照 CloudLayerExtent、KitFarTopM；有高空薄雲時層頂不收低
     return lo,top
 FAR_STEP=float(os.environ.get('FAR_STEP',0.7))      # azr.KitFarStep
 def steps(hi,sel,K,p):      # 步數上限、滿步數的距離 km、空的地方一次跳幾步；遠雲（KitFar）照 AzrWeatherDirector.cpp 的 KitFarK
-    k=max(1.,min(2.68,p.get('CloudTracingMaxKm',100)*2.68/190)) if not hi and K.get('Far',0)>0 and K.get('Round',0)>.5 else 1.
+    k=max(1.,min(2.68,p.get('CloudTracingMaxKm',100)*2.68/190)) if not hi and K.get('Far',0)>0 else 1.
     if k>1: k=max(1.001,k*FAR_STEP); return 1007*k,30.,max(2,round((6 if K.get('UCov',0)<=0 else 3)*FAR_STEP))
     return (1075,89.6,4 if sel>15 else 2) if hi else (1007,4.,2)      # 低空白天、日落同一組（導演程式 bDuskSteps＝bLow || 日落）
 def run(shot,ush,w=128,po=None):
@@ -48,8 +48,7 @@ def run(shot,ush,w=128,po=None):
     lo,top=extent(K,hi)
     fog=K.get('Fog',0)>0
     if fog: lo=min(lo,K['FogTopM']-570); top=max(top,K['FogTopM']+410)
-    if K.get('Far',0)>0: lo=20      # 遠雲彎到海平線：雲層下界放到 20 m（KitRoundAir）
-    E[112:117]=[max(lo,20 if fog or K.get('Far',0)>0 else 150),top,*steps(hi,sel,K,p)]
+    E[112:117]=[max(lo,20 if fog else 150),top,*steps(hi,sel,K,p)]
     px=np.stack([az,el],-1).reshape(-1,2).astype('f4'); n=4; od=np.arange(len(px)); sun=np.ones(48,'f4')
     r=po.map(R._work,[(d,E,sun,px[od%n==i],np.full((od%n==i).sum(),1e9,'f4')) for i in range(n)],chunksize=1); O=np.zeros((len(px),2,4),'f4')
     for i in range(n): O[od%n==i]=r[i]

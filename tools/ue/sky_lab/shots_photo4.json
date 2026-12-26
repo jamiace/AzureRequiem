@@ -58,7 +58,6 @@
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0.4,
     "CloudRealKitRim": 0.3,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1
    },
    "vfov": 50,
@@ -126,7 +125,6 @@
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0,
     "CloudRealKitLit": 0.8,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "SkyNightLate": 1,
     "SkyNightStars": 0,
@@ -202,7 +200,6 @@
     "SkyMultiScatter": 0.521,
     "SkyDuskMieMin": 0.0,
     "SkyDuskGlow": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "SkyNightLate": 1,
     "SkyNightStars": 0,
@@ -273,7 +270,6 @@
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 1,
     "CloudRealKitLit": 0.12,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1
    },
    "vfov": 50,
@@ -341,7 +337,6 @@
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0.15,
     "CloudRealKitLit": 0.2,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1
    },
    "vfov": 50,
@@ -409,7 +404,6 @@
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0.1,
     "CloudRealKitLit": 0.4,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "SkyNightLate": 1,
     "SkyNightStars": 0,
