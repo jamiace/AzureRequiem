@@ -117,14 +117,14 @@ float3 AzrVolSun_Illum(float3 RelCm)
 	return ResolvedView.AtmosphereLightIlluminanceOuterSpace[0].rgb * GetAtmosphereTransmittance(p, ResolvedView.AtmosphereLightDirection[0].xyz, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 }
 float AzrVolSun_HG(float g, float c) { return (1.0 - g * g) / (12.566371 * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5)); }
-// 有沒有上層雲：LimbDir 的第四個數（0＝關、1＝開）。關掉時和以前一字不差
+// 有沒有上層雲：LimbDir 的第四個數（0＝關、1～3＝開，哪一種中層雲分布，HiKind 要給同一個數）。關掉時和以前一字不差
 float AzrVolSun_Near(AzrVolPt P, float4 L, float ShadowCm, float StepM, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
 {
 	float n = ShadowCm > 0.0 ? AzrVol_Near(P, VolS, VolV, Shape, Smp) : AzrVol_NearView(P, VolS, VolV, Shape, Smp); if (n > 0.0 || L.w < 0.5) return n;
 #if defined(SHADER_SHADOW_PS)
 	return 0.0;      // 投到海、島上的雲影圖只算低雲
 #else
-	return ShadowCm > 0.0 ? AzrHi_NearLight(P.m.z, P.m.z - L.z * ShadowCm * 0.01) : AzrHi_Near(P.m, P.t, P.d.z, StepM);
+	return ShadowCm > 0.0 ? AzrHi_NearLight(P.m.z, P.m.z - L.z * ShadowCm * 0.01, HiKind) : AzrHi_Near(P.m, P.t, P.d.z, StepM, HiKind);
 #endif
 }
 // 天光擷取（海面倒影）每步實際多長（m）：AzrWeatherDirector.cpp 把它固定在 32 km ÷ 80 步。那邊改了這裡要一起改。

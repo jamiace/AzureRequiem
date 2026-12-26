@@ -14,11 +14,12 @@ struct FAzrCloudPassInput
 	UTexture* VolG1 = nullptr;
 	UTexture* Shape = nullptr;
 	UTexture* VolHi = nullptr;
+	UTexture* VolHi2 = nullptr;      // 中層雲的另外兩種分布；沒有就只能用原本那種
 	UTexture* VolSun = nullptr;      // 散射兩次以上的陽光；可以沒有
 	FVector4f SunVol = FVector4f(0, 0, 0, 1);      // 讀第幾份、混多少、幾成（0＝不用）、引擎雲光倍率，同 MPC_AzrTrueSun
 	FVector2D WindM = FVector2D::ZeroVector;      // X＝北、Y＝東（m），同 MPC 的 CloudWindOffsetXM、YM
 	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
-	bool bHigh = true;      // 有沒有上層雲
+	float High = 1.f;      // 上層雲：0＝沒有、1～3＝中層雲哪一種分布
 	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
 	FVector4f AwayA = FVector4f(0, 0, 0, 0);
 	FVector4f AwayB = FVector4f(0, 0, 0, 0);
