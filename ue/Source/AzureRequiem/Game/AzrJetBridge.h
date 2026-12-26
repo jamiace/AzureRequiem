@@ -12,6 +12,6 @@ inline azrw::plane::PlaneState ToPlane(const azr::AircraftState& s)
 {
 	azrw::plane::PlaneState o; o.pos = N(s.pos); o.fwd = N(s.fwd); o.up = N(s.up); o.camFwd = o.fwd; o.camUp = o.up;
 	o.speed = s.speed; o.alphaDeg = s.alpha * 57.29577951308232; o.nG = s.g; o.pitch = s.ctlPitch; o.roll = s.ctlRoll; o.yaw = s.ctlYaw;
-	o.throttle = s.throttle; o.ab = s.abVis; o.brake = s.airbrake; o.sweep = s.sweep; return o;
+	o.throttle = s.throttle; o.ab = s.abVis; o.brake = s.airbrake; o.sweep = s.sweep; o.highG = s.highG; return o;
 }
 }  // namespace azrjet

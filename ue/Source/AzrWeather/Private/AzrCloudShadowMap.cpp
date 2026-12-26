@@ -25,6 +25,15 @@ constexpr int32 kTile = 512, kW = 4096, kH = 6144;
 struct FLevel { int32 X, Y, N; double SizeM; };      // 在圖上的位置、幾塊見方、蓋多大
 constexpr FLevel kLevels[3] = {{0, 0, 8, 86016.0}, {0, 4096, 4, 174080.0}, {2048, 4096, 4, 348160.0}};
 constexpr int32 kTiles = 8 * 8 + 4 * 4 + 4 * 4;
+/** 編輯器裡貼圖還在編的時候拿到的是代用圖；安裝版沒有這回事，引擎也沒有這個函式 */
+bool StillBuilding(const UTexture* T)
+{
+#if WITH_EDITOR
+	return T->IsDefaultTexture();
+#else
+	return false;
+#endif
+}
 constexpr double kMinElDeg = 1.0;      // 再低影子已經收光了（AzrSun_Vol 的 K）
 }
 
@@ -85,7 +94,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	if (!bShVolReady)
 	{
 		for (UTexture* T : ShVol)
-			if (T && (!T->GetResource() || T->IsDefaultTexture() || T->HasPendingInitOrStreaming() || !T->IsFullyStreamedIn())) return;
+			if (T && (!T->GetResource() || StillBuilding(T) || T->HasPendingInitOrStreaming() || !T->IsFullyStreamedIn())) return;
 		bShVolReady = true;
 	}
 
