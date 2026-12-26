@@ -478,7 +478,7 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	UpdateLook();
 	UpdateLods(false);
-	// 40 km 外跟著海面往下彎（ue/docs/far-bend.md）；近處的塊整個關掉，和以前一樣
+	// 6 km 外跟著海面往下彎（ue/docs/far-bend.md）；近處的塊整個關掉，和以前一樣
 	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
 	{
 		const FVector C0 = Cam->GetCameraLocation();

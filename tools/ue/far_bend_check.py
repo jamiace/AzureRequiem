@@ -45,8 +45,8 @@ int main() {
     eCpp = std::max(eCpp, std::fabs(obj + 100 * azr::farbend::DropM(d)));
     eCam = std::max(eCam, double(std::fabs(obj - AzrFarBend_WPO(P, C + float3(500.f, 0, 0)).z)));      // 鏡頭晚一格（300 m/s、60 fps）
     const float3 Q(P.x, P.y, 50000.f + obj); eRest = std::max(eRest, double(std::fabs(AzrFarBend_Rest(Q, C).z - 50000.f)));
-    if (km <= 39.99) near0 = std::max(near0, double(std::fabs(obj)));
   }
+  for (float d = 0; d < 6000; d += 10) near0 = std::max(near0, double(AzrFarBend_DropM(d)));
   std::printf("%.9g %.9g %.9g %.9g %.9g %.9g\n", eSea, eOld, eCpp, eRest, eCam, near0);
   // 實際畫出來的海（網格內插）
   const azr::ground::OceanMesh M = azr::ground::BuildOcean(azr::ground::OceanGridParams());
@@ -87,14 +87,14 @@ def numbers():
     check(sea == 0.0, "物體底部和新海面的高度差：10～150 km、0～30,000 ft 最大 %g cm" % sea)
     check(old == 0.0, "物體底部和舊海面（OceanV2＝0）的高度差最大 %g cm" % old)
     check(cpp < 1.0, "C++ 和著色器相差最多 %.3g cm" % cpp)
-    check(near == 0.0, "40 km 內的位移是 0")
+    check(near == 0.0, "6 km 內的位移是 0")
     check(rest < 10.0, "還原成平面座標的誤差最多 %.2g cm" % rest)
     check(cam < 20.0, "鏡頭晚一格（300 m/s）造成的差最多 %.2g cm" % cam)
     check(deg < 0.0045, "實際的海面網格和物體底部最多差 %.2f m（%.4f 度，1920 寬的畫面約 %.2f 像素）" % (mesh, deg, deg / (90 / 1920)))
     check(dmax <= wpo, "%.0f km 處下移 %.0f m，沒有超過材質上限 %.0f m" % (230, dmax, wpo))
     kit = read("ue/Shaders/AzrSkyKit.ush")
     check(all(re.search(p + r" = 12720000\.0;", kit) for p in ("AZR_KIT_2R", "AZR_KIT_HF2R")), "雲和海用同一個地球半徑")
-    check(gap < 215.0, "雲和海的彎法在 40～100 km 之間最多差 %.0f m（雲底最低約 1,300 m，碰不到海）" % gap)
+    check(gap < 10.0, "雲和海彎成同一條弧：最多只差 %.1f m" % gap)
     core, py = read("ue/Source/AzrWeather/Public/Core/AzrFarBendCore.h"), read("ue/Scripts/azr_far_bend.py")
     check(abs(float(re.search(r"kMaxWpoM = ([\d.]+)", core)[1]) * 100 - float(re.search(r"MAX_WPO_CM = ([\d.]+)", py)[1])) < 0.5, "材質上限在 Python 和 C++ 相同")
     check("12720000" not in read("ue/Shaders/AzrOceanV2.ush") and "AzrFarBend_DropM" in read("ue/Shaders/AzrOceanV2.ush"), "海面用共用的函式，沒有自己另寫一份")

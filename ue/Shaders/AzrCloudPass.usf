@@ -33,14 +33,14 @@ float AzrP_Den(float3 m, float pix)
 	float3 d = Aux.SampleLevel(AuxSmp, AzrVol_Uvw(m), max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0)).rgb;
 	float dn = lerp(0.05, 1.0, max(max(d.r, 0.95 * smoothstep(0.18, 0.42, d.g)), saturate(1.8 * d.b))); return max(dn, 0.95 * smoothstep(0.14, 0.34, dn));
 }
-// 同 AzrCloudVol.ush 的 AZRV_UP。不靠近雲區西緣、上下都還在雲層裡時，AzrVol_Dist 就等於直接讀 S，省掉兩次算西緣
+// 同 AzrCloudVol.ush 的 AZRV_UP。上下都還在雲層裡時，AzrVol_Dist 就等於直接讀 S
 Texture3D VolS;
 Texture3D VolV;
 Texture3D Shape;
 SamplerState Smp;
 float AzrP_Up(float3 m, float pix)
 {
-	if (AzrVol_Edge(m.x, m.y) > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
+	if (m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
 		return smoothstep(0.35, 0.85, (AzrVol_Dist(m + float3(0.0, 0.0, 30.0), pix, VolS, VolV, Shape, Smp) - AzrVol_Dist(m - float3(0.0, 0.0, 30.0), pix, VolS, VolV, Shape, Smp)) / 60.0);
 	float3 u = AzrVol_Uvw(m), h = float3(0.0, 0.0, 30.0 / AZRV_H); float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	return smoothstep(0.35, 0.85, (AZRV_S(u + h, l) - AZRV_S(u - h, l)) * (640.0 / 60.0));
@@ -73,7 +73,7 @@ float HighOn;           // 有沒有上層雲，同 LimbDir.w
 #define P_HI VolHi, HiSmp, Shape, Smp
 
 // ---- 立體陽光資料的格子。第 k 份水平一圈＝AZRV_L × AzrP_Scale(k)，格子固定在雲的座標上、繞圈使用：鏡頭往前飛，走出去的那一排直接換成前面的。
-//   第 0 份剛好等於雲形重複一次的大小，所以還沒更新到的格子，內容也是同一片雲（只差雲區西緣和地球彎度）
+//   第 0 份剛好等於雲形重複一次的大小，所以還沒更新到的格子，內容也是同一片雲（只差地球彎度）
 float AzrP_Scale(uint k) { return k == 0 ? 1.0 : 4.0; }
 float2 AzrP_ToUv(float2 m) { float2 d = m - float2(30000.0, 14000.0); return float2(d.x * -0.907044 + d.y * 0.421036, d.x * 0.421036 + d.y * 0.907044) / AZRV_L; }
 float2 AzrP_FromUv(float2 u) { float2 q = u * AZRV_L; return float2(q.x * -0.907044 + q.y * 0.421036, q.x * 0.421036 + q.y * 0.907044) + float2(30000.0, 14000.0); }
@@ -187,9 +187,14 @@ float AzrP_Tail(float3 q, float2 rel)
 {
 	float top = AZRV_Z0 + AZRV_H; if (q.z > top) return 0.0;
 	float z = (q.z - AZRV_Z0) / AZRV_H; float2 u = AzrP_ToUv(q.xy);
-	float far = smoothstep(0.36, 0.46, max(abs(AzrP_ToUv(q.xy) - AzrP_ToUv(CamM.xy)).x, abs(AzrP_ToUv(q.xy) - AzrP_ToUv(CamM.xy)).y)), t = 0.0;
+	float2 du = u - AzrP_ToUv(CamM.xy); float far = smoothstep(0.36, 0.46, max(abs(du.x), abs(du.y))), t = 0.0;
 	if (far < 1.0) t += (1.0 - far) * Tau0.SampleLevel(TauSmp, float3(u, z), 0.0);
-	if (far > 0.0) t += far * Tau1.SampleLevel(TauSmp, float3(u / AzrP_Scale(1), z), 0.0);
+	if (far > 0.0)
+	{
+		// 第 1 份只蓋鏡頭四周約 ±174 km，再遠會繞回來讀到另一頭（日落時另一頭太陽已經下山，遠雲會整片變亮）。雲形每 AZRV_L 重複，所以往鏡頭搬整數圈，讀同方向、同一朵雲
+		float2 over = max(abs(du) - 0.46 * AzrP_Scale(1), 0.0); u -= sign(du) * ceil(over);
+		t += far * Tau1.SampleLevel(TauSmp, float3(u / AzrP_Scale(1), z), 0.0);
+	}
 	return t;
 }
 // 低雲：這一點往光源隔著多少雲（光學厚度）。bCached＝false：和原本 48 點那套一模一樣（取點位置、散開、粗細）
@@ -243,6 +248,8 @@ float2 AzrP_Below(float3 d, float h)
 	float a = CamM.z - h, b = d.z, c = max(dot(d.xy, d.xy) / 12720000.0, 1e-13), q = b * b - 4.0 * c * a; if (q <= 0.0) return float2(1e9, -1e9);
 	float s = -0.5 * (b + (b >= 0.0 ? 1.0 : -1.0) * sqrt(q)), r0 = s / c, r1 = abs(s) > 1e-12 ? a / s : 0.0; return float2(min(r0, r1), max(r0, r1));
 }
+// 畫到多遠（m）：看得到海平線的距離＋最低的雲底沉到海平線下的距離，再多 30 km。飛越高看得越遠；停在固定 190 km 時，1,500 m 以上海平線上方會露出一條沒有雲的帶子（導演 12-26）
+float AzrP_FarM() { return max(MaxKm * 1000.0, sqrt(12720000.0 * max(CamM.z, 0.0)) + sqrt(12720000.0 * AZRV_Z0) + 30000.0); }
 float3 AzrP_At(float3 d, float t) { return float3(CamM.xy + d.xy * t, CamM.z + d.z * t + dot(d.xy, d.xy) * t * t / 12720000.0); }
 
 // 累積中的光
@@ -270,7 +277,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float2 sv = float2(px) + 0.5 + float2(ViewMin);
 	float devz = max(SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r, 1e-12);
 	float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
-	float tMax = min(length(SvPositionToTranslatedWorld(float4(sv, devz, 1.0)) - cam) * 0.01, MaxKm * 1000.0);
+	float tMax = min(length(SvPositionToTranslatedWorld(float4(sv, devz, 1.0)) - cam) * 0.01, AzrP_FarM());
 	float3 d = float3(dir.y, dir.x, dir.z);
 	AzrVolK = 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y) * clamp(dot(dir, ResolvedView.ViewForward), 0.6, 1.0);
 	AzrVolPlane = AwayB.w > 0.0 ? 1.0 : 0.0; const float Plane = AzrVolPlane;
@@ -339,16 +346,6 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		float lim = 57.0 + 0.36 * (5.0 + soft);      // 雲面往外多遠還可能看得到東西：小鼓包約 55 m 內才會加，再加雲邊的軟寬度
 		float skip = -s - lim; const float ds = max(3.0, 0.22 * (5.0 + soft)) * StepK;
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, -s - 72.0);
-		if (s <= 0.0 && skip <= 0.0)
-		{
-			// 雲區西邊被拿掉的雲夾在 -60：四邊各 130 m 也都拿掉了才跨過去（同 AzrVol_NearView）
-			float g = AzrVol_Edge(m.x, m.y);
-			if (g > 0.0)
-			{
-				float lo = 1e9; [loop] for (int k2 = 0; k2 < 4; k2++) { float3 q2 = m + float3(k2 < 2 ? 260.0 * float(k2) - 130.0 : 0.0, k2 < 2 ? 0.0 : 260.0 * float(k2) - 650.0, 0.0); lo = min(lo, AzrVol_Cut(AzrVol_Uvw(q2), q2, pix, AzrVol_Edge(q2.x, q2.y), P_VOL)); }
-				if (lo > 200.0) skip = 90.0;
-			}
-		}
 		bool bFlush = false;
 		if (skip > 0.0) { t += max(skip * 0.92, ds); bStart = true; bFlush = gTau > 0.0; }
 		else
