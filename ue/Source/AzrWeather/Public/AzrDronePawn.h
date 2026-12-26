@@ -37,7 +37,7 @@ public:
 	/** 自動截圖時關掉玩家輸入 */
 	bool bInputLocked = false;
 	bool bShowHelp = true;
-	/** 左上角的 FPS：讀取、淡入時不顯示 */
+	/** 左上角的 FPS：讀取、淡入時不顯示，設定頁也可以關 */
 	bool bShowFps = true;
 	/** 空＝空拍機的說明；有內容就換成這幾行，也不顯示空拍機的速度段 */
 	TArray<FString> HelpLines;

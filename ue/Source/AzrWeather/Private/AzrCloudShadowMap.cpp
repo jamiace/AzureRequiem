@@ -60,7 +60,7 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 		UMaterialInstanceDynamic* M = ShMid[Round * 3 + L];
 		M->SetVectorParameterValue(TEXT("AzrShSq"), FLinearColor(float(ShLastPos.X), float(ShLastPos.Y), float(kLevels[L].SizeM), 0.f));
 		M->SetVectorParameterValue(TEXT("AzrShSunL"), FLinearColor(float(E), float(N), float(U), 0.f));
-		M->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && HighVar && HighVar->GetInt() > 0 ? 2.f : 1.f);
+		M->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);
 	}
 }
 
