@@ -37,6 +37,8 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 public:
 	/** 鏡頭前幾公尺內的雲慢慢變淡（m，0＝照雲著色器的 60 m）。畫面裡有飛機時由錄影程式縮短，飛機進雲才會被雲遮住 */
 	float VolNearFadeM = 0.f;
+	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
+	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	AAzrWeatherDirector();
 
@@ -211,6 +213,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
+	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
+	bool bCloudPassSunTried = false;
 	void PushCloudPass();
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
@@ -218,7 +222,7 @@ private:
 	void EndTrueSun();
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
-	double LastTrueSunHaze = -1.0;
+	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0;
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
 	int32 OrigMsHQ = -1, OrigMsSamples = -1;

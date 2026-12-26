@@ -19,7 +19,7 @@ inline constexpr double kTrueSunBloom = .10;      // 泛光強度
 inline constexpr double kTrueSunBloomTint[6] = {.30, .12, .10, .10, .25, .10};      // 泛光由小到大六層各佔多少：加重 30% 那層，光暈才會柔和散開
 inline constexpr double kTrueSunBloomEv = -.17;      // 泛光從 .3 收到 .1，大片雲和天空少掉的亮度由曝光補回，其他時刻看起來一樣亮
 inline constexpr double kTrueSunMoonColor[3] = {.64, .81, 1.12};      // 月光顏色（和雲、天空同一個），只比白光冷一點：空氣散射本來就會把天空變藍，月光先染藍（原本 .5／.8／1.6）等於藍兩次，整張夜景會像套藍濾鏡【提案】
-inline constexpr double kVolTopKm = 2.75;      // 固定立體雲的頂（km），同 AzrCloudVol.ush 的 AZRV_Z0＋AZRV_H（check_vol_const.py 會比）
+inline constexpr double kVolTopKm = 5.35;      // 固定立體雲的頂（km），同 AzrCloudVol.ush 的 AZRV_Z0＋AZRV_H（check_vol_const.py 會比）
 inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點（引擎的底是 10 點 × 倍率）
 // 大氣（每公里）：接近螢幕三原色的波長；引擎預設 680／550／440 nm 日落後會發桃紅
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.0024, .0020, .0002};
@@ -27,16 +27,23 @@ inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
 /** 傍晚薄霧氣最濃時的米氏散射（同 light.py 的 HAZE）；幾成由 TrueSunHaze 決定 */
 inline constexpr double kTrueSunHazeMie[3] = {.80, 1.0, 1.25}, kTrueSunHazeOzone[3] = {.0025, .0023, .00022}, kTrueSunHazeScatter = .022, kTrueSunHazeAbsorb = .0022;
 double TrueSunHaze(double sunElDeg);
+/** 白天的白霧最濃時：散射、吸收、顏色、厚度（km）（同 light.py 的 DAYHAZE）；幾成由 TrueSunDayHaze 決定 */
+inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScatter = .010, kTrueSunDayMieAbsorb = .0010, kTrueSunDayMieKm = 5.0;
+double TrueSunDayHaze(double sunElDeg);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
 
 /** Cloud Scattered Luminance Scale（太陽、月亮都是）：引擎只算兩階多重散射，光源越高漏掉的光越多；倍率由光子追蹤量出來，只看光源仰角、灰階，雲擋住時照樣是 0 */
 double TrueSunCloudScale(double elDeg);
 double TrueSunMsContribution(double elDeg);
+/** 預先算好的陽光（tools/ue/sunlight/bake_sun.py，32 個太陽位置）：第幾份、往下一份混多少、陽光乘幾成（0＝不用，夜裡） */
+struct TrueSunVolSlot { double slot, mix, gain; };
+double TrueSunVolGain(double sunElDeg);
+TrueSunVolSlot TrueSunVol(double sunAzDeg, double sunElDeg);
 /** 相機白平衡（K，Unreal 的 White Temp，數字小＝畫面偏冷）：只看太陽仰角 */
 double TrueSunWhiteTemp(double sunElDeg);
-/** 暗部的曲線：暗部反差、多暗以下算暗部、底片曲線的趾部（Unreal 的 Film Toe）；日落前後放鬆，白天和入夜是原值 */
-struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe; };
+/** 明暗曲線：暗部反差、多暗以下算暗部、底片曲線的趾部和肩部（Unreal 的 Film Toe、Film Shoulder）；日落前後放鬆，白天和入夜是原值 */
+struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain[3]; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
 TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);

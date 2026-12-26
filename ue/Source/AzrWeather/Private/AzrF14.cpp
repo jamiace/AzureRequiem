@@ -1,6 +1,7 @@
 // AAzrF14 實作
 #include "AzrF14.h"
 
+#include "AzrWeatherDirector.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneCaptureComponentCube.h"
 #include "Components/StaticMeshComponent.h"
@@ -180,6 +181,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 {
 	const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z);
 	SetActorLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, FRotationMatrix::MakeFromXZ(F, U).ToQuat());
+	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetPlaneShade(GetActorLocation(), F, U, FMath::Lerp(9.8, 5.8, S.sweep));      // 翼展 64 → 38 ft，隨後掠
 	for (int32 I = 0; I < Nodes.Num(); I++)
 	{
 		FNode& N = Nodes[I]; if (N.Part.role < 1 || N.Part.role > 7) continue;
