@@ -70,6 +70,9 @@ float3 AzrHi_Slab(float z, float dz, float zc, float h, float tau)
 {
 	float u = (z - zc) / h, d = max(abs(dz) / h, 0.02), a = AzrHi_Prof(u - 0.5 * d), b = AzrHi_Prof(u + 0.5 * d); return F3(tau / h * (b - a) / d, tau * (0.5 - AzrHi_Prof(u)), tau);
 }
+// 細絲用的雜訊座標：Lx、Ly＝沿、橫走向一圈多大（m）。以前只在同一個切片上平鋪，每 370 m × 900 m 就一模一樣重複一次，天上排成布紋、格紋；
+//   現在斜著切過整塊雜訊：往旁邊一圈，深度就換 0.31 或 0.23，前後左右也錯開，相鄰兩圈取到的是不同的地方
+float3 AzrHi_Weave(float2 a, float Lx, float Ly, float o) { float u = a.x / Lx, v = a.y / Ly; return F3(u + 0.37 * v, v - 0.29 * u, o + 0.31 * v + 0.23 * u); }
 // 冰晶往下掉、被風拖著走：同一條雲絲低處偏向一邊，飛穿過去才是立體的，不是一張紙
 float3 AzrHi_CiExt(float3 m, float dz, float pix, AZRH_ARGS)
 {
@@ -81,7 +84,7 @@ float3 AzrHi_CiExt(float3 m, float dz, float pix, AZRH_ARGS)
 	if (w > 0.0 && f + g > 0.01)
 	{
 		float2 a = F2(m.x * 0.9659 + m.y * 0.2588, m.y * 0.9659 - m.x * 0.2588), b = F2(m.x * 0.5000 + m.y * 0.8660, m.y * 0.5000 - m.x * 0.8660);
-		float4 p = AZRH_N(F3(a.x / 3600.0, a.y / 1300.0, 0.3), 0.0), q = AZRH_N(F3(a.x / 900.0, a.y / 370.0, 0.7), 0.0), r1 = AZRH_N(F3(b.x / 3800.0, b.y / 1100.0, 0.1), 0.0);
+		float4 p = AZRH_N(AzrHi_Weave(a, 9000.0, 1200.0, 0.3), 0.0), q = AZRH_N(AzrHi_Weave(a, 3600.0, 420.0, 0.7), 0.0), r1 = AZRH_N(AzrHi_Weave(b, 8000.0, 900.0, 0.1), 0.0);
 		f = max(f * (1.0 + w * (0.7 * (p.y - 0.514) + 0.6 * (p.z - 0.523) + 0.5 * (q.y - 0.514))), 0.0); g = max(g * (1.0 + w * (0.9 * (r1.y - 0.514) + 0.8 * (r1.z - 0.523))), 0.0);
 	}
 	return AzrHi_Slab(m.z, dz, z1, 170.0, AZRH_TAU1 * g) + AzrHi_Slab(m.z, dz, z2, 210.0, AZRH_TAU2 * f);

@@ -10,7 +10,18 @@ H, WIND, STEP, NEAR = f.HZ, 7.2, 12, (90, 180, 280, 400)
 def edge(e, n):
     """雲區西緣，同 AzrCloudVol.ush 的 AzrVol_Edge"""
     c = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
-    w = -16000 + 9000 * np.sin(n / 23000 + .9) + 5000 * np.sin(n / 8300 + e / 19000 + 2.1) + 2500 * np.sin(n / 3700 - e / 5200); return 300 * c(0, 35000, w - e) * c(-290000, -250000, e)
+    w = -16000 + 9000 * np.sin(n / 23000 + .9) + 5000 * np.sin(n / 8300 + e / 19000 + 2.1) + 2500 * np.sin(n / 3700 - e / 5200); return c(0, 35000, w - e) * c(-290000, -250000, e)
+
+
+BODY = {}
+
+
+def cut(S, e, n, u, v, z, s):
+    """靠近雲區的邊，單薄的雲整朵拿掉；同 AzrCloudVol.ush 的 AzrVol_Dist。u、v＝貼圖座標（0～1）"""
+    if id(S) not in BODY: BODY[id(S)] = np.asarray(S[16:32], "f4").mean(0).reshape(128, 16, 128, 16).mean((1, 3)) * (640 / 255) - 384
+    b, g = BODY[id(S)], edge(e, n); x, y = u % 1 * 128 - .5, v % 1 * 128 - .5; i, j = np.floor(x).astype(int), np.floor(y).astype(int); a, c = x - i, y - j; i0, i1, j0, j1 = i % 128, (i + 1) % 128, j % 128, (j + 1) % 128
+    body = (b[j0, i0] * (1 - a) + b[j0, i1] * a) * (1 - c) + (b[j1, i0] * (1 - a) + b[j1, i1] * a) * c; t = np.clip((g - .8) / .2, 0, 1)
+    k = 560 * g ** .33 + 150 * t * t * (3 - 2 * t) - 400 + g * .1 * np.maximum(z - 1300, 0) - body; return np.where((g > 0) & (s >= -60) & (k > 0), np.maximum(s - 2 * k, -60), s)
 
 
 def dist(S, q):
@@ -19,7 +30,7 @@ def dist(S, q):
     p = np.stack([np.clip((z - 700) / 32 - .5, 0, 63), ((e * .421036 + n * .907044) / 87100 + .8) % 1 * 2048 - .5, ((e * -.907044 + n * .421036) / 87100 + .5) % 1 * 2048 - .5]); i = np.floor(p).astype(int); r = 0
     for k in range(8):
         a = [k >> b & 1 for b in range(3)]; w = np.prod([(p - i)[b] if a[b] else 1 - (p - i)[b] for b in range(3)], 0); r = r + w * S[np.clip(i[0] + a[0], 0, 63), (i[1] + a[1]) % 2048, (i[2] + a[2]) % 2048]
-    over = np.maximum(np.maximum(700 - z, z - 2748), 0); return np.where(over > 0, -192 - over, r * 640 / 255 - 384 - edge(q[:, 2] - WIND * q[:, 0], q[:, 1]))
+    over = np.maximum(np.maximum(700 - z, z - 2748), 0); return np.where(over > 0, -192 - over, cut(S, q[:, 2] - WIND * q[:, 0], q[:, 1], (e * -.907044 + n * .421036) / 87100 + .5, (e * .421036 + n * .907044) / 87100 + .8, z, r * 640 / 255 - 384))
 
 
 def view(S, q):

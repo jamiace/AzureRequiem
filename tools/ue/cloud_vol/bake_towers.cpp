@@ -3,9 +3,10 @@
 //     雲塔位置、高矮不變。單獨盲評贏原版 9 勝 1 敗 2 平
 //   碎雲：塔和塔之間的薄片，薄到只剩一片的地方不要，留下來的邊緣陡、頂上鼓，成一朵朵小積雲（lump）。盲評贏只改雲底那版 9 勝 2 敗 1 平；海平線疊成橫線沒有解決
 //   小球感：最小一代泡不畫（leaf）、泡和泡融成一體（blend、fill），一級級小鼓包改由雜訊從大團表面長出來（nub、carve）。rag 是雲底自己的碎高低，不加的話雲底太光滑，會出現一排排波紋。
-//     盲評贏沒有這件的那版 8 勝 3 敗 1 平；金光那座大雲塔的頂變平、右緣變直，是已知缺點
-//     要還原舊版：round 0 lump 0 leaf 0 blend 0 nub 0 rag 0 carve .7 fill .3。數值都是【提案】
-//     試過會輸的：減碎雲（frag .3，完整的雲也被打薄）、雲群壓低（low、tall）
+//     盲評贏沒有這件的那版 8 勝 3 敗 1 平；金光那座大雲塔的頂變平、右緣變直，由 dome 補
+//   dome：只改世界裡一處（金光航線左前方那一群），盲評贏沒改的那版 7 勝 1 敗。同一套收圓用在全部的塔兩次都沒贏（5 勝 7 敗、4 勝 5 敗），別處變尖頭、直牆
+//     要還原舊版：dome 0 round 0 lump 0 leaf 0 blend 0 nub 0 rag 0 carve .7 fill .3。數值都是【提案】
+//     試過會輸的：減碎雲（frag .3，完整的雲也被打薄）、雲群壓低（low、tall）、雲量降到 23%（3 勝 9 敗，雲海變稀）、雲聚成十幾公里大群（5 勝 7 敗，30,000 ft 看太空）
 //   擺放：疏密圖（順風拉長）→ 群（大小照冪次分布，小的多、大的少）→ 塔（同樣小的多、大的少，群中央高）→ 每座塔由往上長的熱氣泡疊成，
 //         泡上再長泡（兩代），底部切平。之後整體扭一點、由外往內刻，再換成真的距離。
 //   塔之間：很薄的一層，D 低所以透得到海。全部在一圈 87.1 km 內頭尾相接，沒有接縫，也不讀鏡頭。
@@ -16,7 +17,7 @@ static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, DX = L / NX;
 static const size_t N = (size_t)NX * NX;
 static Noise Sh, De;
-static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2;
+static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2, DOME = 1;
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 struct Rng { uint32_t h; float u() { h = h * 1664525u + 1013904223u; uint32_t x = h ^ (h >> 15); x *= 2246822519u; x ^= x >> 13; return (x >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * u(); } };
@@ -80,11 +81,13 @@ static void place()
 		Skip = false; int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); bool alone = field(F2(x / L, y / L)) < .48f, few = hsh(it, i, 5) / 4294967296.f < FRAG;      // 底下沒有薄層托著＝孤零零的
 			for (int j = 0; j < k; j++) { Ball b = {x + g.r(-1.6f, 1.6f) * r, y + g.r(-1, 1) * r, zb + g.r(.2f, 1.3f) * r, r * g.r(.6f, 1), g.r(.15f, .5f)}; if (!alone && few) B.push_back(b); } if (alone && few) shred(Rng{(uint32_t)it * 2654435761u + (uint32_t)i}, x, y, zb, r); }
 	}
+	// 金光航線左前方那一群：幾座塔都頂到同一個高度，擠成一個平頂直邊的方塊。只在這一群把超過 450 m 的部分由中心往外遞減，中間最高、肩膀往下斜；別處一格都不動
+	if (DOME > 0) for (Ball &b : B) { float dx = b.x - .9653f * L, dy = b.y - .5424f * L, q = hypotf(dx, dy); if (q > 1500) continue; float z0 = baseZ(F2(b.x / L, b.y / L)) + 450; if (b.z > z0) { float k = 1 - DOME * .66f * smoothstep(80, 600, q); b.z = z0 + (b.z - z0) * k; b.r *= lerp(1.f, k, .35f); } }
 	fprintf(stderr, "群 %d 塔 %d 泡 %zu\n", groups, towers, B.size());
 }
 int main(int c, char **v)
 {
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);

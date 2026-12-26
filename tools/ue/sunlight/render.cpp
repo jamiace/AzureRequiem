@@ -101,6 +101,8 @@ static float shade(float3 p, float3 s, float D, int n) { float od = 0; for (int 
 static void six(float3 p, float4& a, float2& b, const float3* ax) { float o[6]; const float t[5] = {0, 160, 480, 1200, 2800}; for (int k = 0; k < 6; k++) { o[k] = 0; for (int i = 0; i < 4; i++) { float3 q = bend(p + ax[k] * ((t[i] + t[i + 1]) * .5f)); o[k] += cell(C, N / 4, NZ / 4, DX * 4, q) * EXT * (t[i + 1] - t[i]); } } a = {o[0], o[1], o[2], o[3]}; b = {o[4], o[5]}; }
 
 #ifdef AZR_VOL
+// 引擎的步數是整數：每條視線實際每步＝路長 ÷ 無條件捨去的步數，比 StepM 長一點點，而且每條視線不同（J[66]＝1 時照做）
+static float engstep(float3 c, float3 d, float ztop, float dt) { const float R = 6360000.f, b = (R + c.z) * d.z, q = (R + ztop) * (R + ztop) - (R + c.z) * (R + c.z); float D = min(-b + sqrtf(b * b + q), J[17] * 1000); return D / (max(floorf(D / dt), 1.f) * dt); }
 static inline float3 wpos(float3 p) { p.z += (p.x * p.x + p.y * p.y) / 12720000.f; p.x += J[59]; p.y += J[60]; return p; }
 static inline float vext(float3 m, float pix) { float s = AzrVol_Dist(m, pix, 0); if (s < -90 - pix) return 0; float2 f = AzrVol_FineP(m, s, pix, 0); return AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, 0), f.y); }
 static float vshade(float3 p, float3 s, float D, int n, float pix)
@@ -182,12 +184,12 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 #ifdef AZR_VOL      // 走法同 cloud_vol/fly.cpp：離雲面多遠就跳多遠；取樣點固定在每條視線自己的格子上
 		{
 			const bool hiOn = J[64] > 0; const float ztop = hiOn ? AZRH_CI1 + 200 : AZRV_Z0 + AZRV_H;      // J[64]＝1：上層雲（AzrCloudVolHigh.ush）
-			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); AzrVolK = pw * min(max(dot(d, norm(float3(J[14], J[15], J[16]))), .6f), 1.f) /* 同 AzrVol_Pt */; float3 Q[3], E; float pw_ = 0; t = 0; Q[0] = Q[1] = Q[2] = E;
+			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = J[65] > 0 ? J[65] : g.f() /* J[65]：整張用同一個起點，量「換起點會差多少」 */; AzrVolK = pw * min(max(dot(d, norm(float3(J[14], J[15], J[16]))), .6f), 1.f) /* 同 AzrVol_Pt */; float3 Q[3], E; float pw_ = 0; t = 0; Q[0] = Q[1] = Q[2] = E;
 			for (int it = 0; it < (J[17] > 150 ? 6000 : 3000) && t < J[17] * 1000 && T > .005f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > ztop && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
 				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
-				const float dt = J[27]; static const float SK = getenv("AZR_STEPK") ? atof(getenv("AZR_STEPK")) : 1.f;      /* 引擎每步實際長度 ÷ StepM */ if (it == 0) { t += jit * dt * SK; continue; } float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, 0); const float skip = hiOn ? AzrHi_SkipSteps(dt) : floorf(100.f / dt);
+				const float dt = J[27]; static const float SK0 = getenv("AZR_STEPK") ? atof(getenv("AZR_STEPK")) : 1.f; const float SK = J[66] > 0 ? engstep(cam, d, ztop, dt) : SK0;      /* 引擎每步實際長度 ÷ StepM */ if (it == 0) { t += jit * dt * SK; continue; } float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, 0); const float skip = hiOn ? AzrHi_SkipSteps(dt) : floorf(100.f / dt);
 				if (hiOn && m.z > AZRH_Z0)
 				{
 					if (AzrHi_Near(m, t, d.z, dt) <= 0) { t += dt * skip * SK; continue; } AzrHiSeg g = AzrHi_Seg(m, d, t, pix, AzrHi_SegAt(t, dt), dt, 0); if (g.Ext <= 0) { t += dt * SK; continue; } GLit++;

@@ -462,7 +462,7 @@ float3 AzrIsland_NearN(float3 N, float4 D) { float3 d = float3(D.x, D.y, D.z); r
 
 // ---- 逆光剪影（12/25 導演日出日落照【提案】）：太陽低、又朝太陽看的時候，島收暗、收平，只留迎著太陽的薄邊，越遠越融進那個方向的天色。
 //   白天、背著太陽看：AzrIsland_Back＝0，每一項都原封不動。關掉：AZR_BACK_ON 改 0（改完重編 M_AzrIslandReal、M_AzrGrove）
-static const float AZR_BACK_ON = 1.0;
+static const float AZR_BACK_ON = 0.0;      // 12-26 關掉：它看鏡頭朝哪邊，把背光的島另外塗暗、塗平（太陽下山後底色只剩一半），山坡就成了一塊黑紙。明暗改由太陽和天空的光決定
 static const float2 AZR_BACK_EL = float2(9.0, 6.0);           // 太陽仰角（度）：9 度開始、6 度到滿
 static const float2 AZR_BACK_NIGHT = float2(-12.0, -7.0);     // 太陽落到 −7 度開始退、−12 度交還給夜景
 static const float2 AZR_BACK_AZ = float2(0.17, 0.64);         // 視線和太陽方位的夾角（cos）：80 度開始、50 度到滿
