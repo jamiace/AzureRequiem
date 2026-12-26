@@ -4,9 +4,9 @@ skip 4
 rounds 3
 csv 1
 set 底: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 0; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0
-set A 走完再一起打光: azr.CloudPass.Regroup 1
-set B A＋薄雲四層: azr.CloudPass.Regroup 1; azr.CloudPass.Thin 4
-set C B＋照不到的不走: azr.CloudPass.Regroup 1; azr.CloudPass.Thin 4; azr.CloudPass.TauFirst 1
-set D C＋上層雲擋光查表: azr.CloudPass.Regroup 1; azr.CloudPass.Thin 4; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1
-set E D＋薄雲裡少打光: azr.CloudPass.Regroup 1; azr.CloudPass.Thin 4; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 3
-set F E＋亮面查表、空氣光小圖: azr.CloudPass.Regroup 1; azr.CloudPass.Thin 4; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 3; azr.CloudPass.FaceTab 1; azr.CloudPass.AirTable 1
+set A 走完再一起打光: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0
+set B A＋薄雲四層: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0
+set C B＋照不到的不走: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0
+set D C＋上層雲擋光查表: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0
+set E D＋薄雲裡少打光: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 3; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0
+set F E＋亮面查表、空氣光小圖: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 3; azr.CloudPass.FaceTab 1; azr.CloudPass.AirTable 1
