@@ -35,8 +35,8 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 	GENERATED_BODY()
 
 public:
-	/** 鏡頭前幾公尺內的雲慢慢變淡（m，0＝照雲著色器的 60 m）。畫面裡有飛機時由錄影程式縮短，飛機進雲才會被雲遮住 */
-	float VolNearFadeM = 0.f;
+	/** 畫面裡有飛機：鏡頭附近改看大塊雲形、雲裡有濃淡（AzrVol_Haze、AzrVol_In）。鏡頭附近的雲不變淡（導演 12-27） */
+	bool bVolJet = false;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
 	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
