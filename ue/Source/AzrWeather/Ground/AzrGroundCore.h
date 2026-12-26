@@ -246,7 +246,7 @@ ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, co
 constexpr int kIsleTabN = 256, kIsleTabA = 128;
 /** 表的邊長（m）：島的圓外面再留 8.45 km【提案】；著色器裡同一個式子 */
 inline double IsleTabSizeM(double discR) { return 2.0 * (discR + 8450.0); }
-/** 烤第 a 個方向（0～kIsleTabA−1，角度＝2π(a＋0.5)／kIsleTabA，從 X 往 Y）：out 是 kIsleTabN² 格 × 3 個數（稜線仰角的正切、稜線多遠 m、第一塊陸地多遠 m；看不到島＝全 0）。可以好幾條執行緒各烤各的方向 */
+/** 烤第 a 個方向（0～kIsleTabA−1，角度＝2π(a＋0.5)／kIsleTabA，從 X 往 Y）：out 是 kIsleTabN² 格 × 3 個數（稜線仰角的正切、正切 × 稜線多遠 m、正切 × 第一塊陸地多遠 m；看不到島＝全 0）。可以好幾條執行緒各烤各的方向 */
 void BuildIsleTabDir(const ShoreField& sf, int a, float* out);
 
 } // namespace ground
