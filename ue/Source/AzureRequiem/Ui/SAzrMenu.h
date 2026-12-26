@@ -22,7 +22,7 @@ struct FAzrMenuHost
 /** 畫面上要顯示的現況，遊戲每格填 */
 struct FAzrMenuInfo
 {
-	double Seconds = 0, Hour = 12, SecPerHour = 60; int32 Weather = 0, Loading = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false; FString Gpu, Version, PadProblem;
+	double Seconds = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0, Loading = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false; FString Gpu, Version, PadProblem;
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
 };
 /** 這一格鍵盤按了什麼；上下左右是按住 */
@@ -88,5 +88,5 @@ private:
 	int32 PadCapture = -1, KeyCapture = -1; double CaptureT = 0; bool bBase = false; azr::StickState Base; FString BaseId;
 	mutable FString Status; mutable bool bStatusErr = false;
 	FString Dragging; FVector2f Mouse = FVector2f(-1, -1);
-	mutable double AtHour = 12, AtSpeed = 60; mutable int32 AtWeather = 0; mutable bool bAtAuto = true, bAtRandom = false; double TrackT = 0;
+	mutable double AtHour = 12, AtSpeed = 450; mutable int32 AtWeather = 0; mutable bool bAtAuto = true, bAtRandom = false; double TrackT = 0;
 };

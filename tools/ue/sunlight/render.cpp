@@ -42,9 +42,10 @@ static inline tx::float3 T3(float3 a) { return (tx::float3){a.x, a.y, a.z}; }
 static inline float4 rgba(const tx::Vol& V, float3 u, float l) { return {V.at(T3(u), l, 0), V.at(T3(u), l, 1), V.at(T3(u), l, 2), V.at(T3(u), l, 3)}; }
 static inline float4 noise4(float3 u, float l) { auto a = SH.at(T3(u), l); return {a.x, a.y, a.z, a.w}; }
 #define AZR_CPP
-#define AZRV_S(u, l) VS.at(T3(u), l, 0)
+static inline float3 WZ(float3 a) { a.z -= std::floor(a.z); return a; }      // 上下也頭尾相接，同遊戲的取樣方式：讀超過頂端會讀到最底下的雲
+#define AZRV_S(u, l) VS.at(T3(WZ(u)), l, 0)
 #define AZRV_V(u, l) F2(1, 1)
-#define AZRV_D(u, l) VV.at(T3(u), l, 2)
+#define AZRV_D(u, l) VV.at(T3(WZ(u)), l, 2)
 #define AZRV_N(u, l) noise4(u, l)
 #define AZRV_ARGS int _
 #define AZRV_PASS 0
@@ -245,7 +246,7 @@ static float3 skym(float3 d)
 static void frame(const char* job, const char* out, bool pt, int spp)
 {
 	SkyM.clear(); if (const char* sm = getenv("AZR_SKYMAP")) if (FILE* q = pt ? fopen(sm, "rb") : nullptr) { SkyM.resize(72 * 64 * 3); if (fread(SkyM.data(), 4, SkyM.size(), q) != SkyM.size()) SkyM.clear(); fclose(q); }
-	FILE* f = fopen(job, "rb"); size_t got = fread(J, 4, 128, f); got += fread(TL, 4, 64 * 128 * 3, f); fclose(f);
+	FILE* f = fopen(job, "rb"); size_t got = fread(J, 4, 152, f); got += fread(TL, 4, 64 * 128 * 3, f); fclose(f);
 #ifdef AZR_VOL
 	setdis(J + 100); AzrVolT = J[113]; VS.w = VV.w = VG0.w = VG1.w = J[111];      // J[100～109]：遊戲事件；J[110]＝1：陽光那份是照被推開的雲現算的，不用換座標；J[112]＝1：不算核爆火光；J[70]：畫面裡有飛機；J[113]：雲隨時間變形過了幾秒；J[111]：兩份雲之間內插（tools/ue/cloud_evo）
 #endif
@@ -258,7 +259,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 #endif
 	float w[6]; for (int k = 0; k < 6; k++) { w[k] = max(-dot(l, A[k]), 0.f); w[k] *= w[k]; } S.AwayA = {w[0], w[1], w[2], w[3]}; S.AwayB = {w[4], w[5]}; }
 #ifdef AZR_VOL
-	for (int k = 0; k < 9; k++) AzrBand[k] = float3(J[71 + k * 3], J[72 + k * 3], J[73 + k * 3]) * J[53]; AzrBandK = J[98];
+	for (int k = 0; k < 9; k++) AzrBand[k] = float3(J[71 + k * 3], J[72 + k * 3], J[73 + k * 3]) * J[53]; AzrBandK = J[98]; for (int k = 0; k < 6; k++) { const float3 v = float3(J[128 + k * 3], J[129 + k * 3], J[130 + k * 3]) * J[53]; AzrLid[k] = {v.x, v.y, v.z, J[146]}; if (pt && k != 1) *sp[k] = *sp[k] + v; } AzrIsle = {J[147], J[148], J[149], 0};
 #endif
 	const int OCT = 2;      // 原光＋一階多重散射，同 build_cloud_vol_sun.py 的 octave_count 1
 	const float sg[3] = {1, J[19], J[19] * J[19] * J[19]}, sc[3] = {1, J[18], J[18] * J[18] * J[18]}, se[3] = {1, J[20], J[20] * J[20] * J[20]};

@@ -7,6 +7,7 @@ namespace azrw::plane
 {
 // ---- 後燃器（Afterburner.ts afterburnerParams 原式；r＝噴流半徑，F-14 .55 m）
 struct Burner { double len = 0, wide = 1, core = 0, mantle = 0, dry = 0, diaGain = 0, diaSpace = 1, diaCount = 1, flow = 0, gain = 0, halo = 0, haloR = 0, inner = 0, heat = 0; bool visible = false; };
+inline constexpr double kDiaStep = 0.88, kDiaSize = 0.80;      // 亮點每往後一格：間距、大小剩幾成（導演 12-27「越遠要越淡越小」；網頁兩個都是 1、後面的圓盤 1 − .07 × 格）。亮度在 AzrAircraftFx.ush
 inline Burner BurnerAt(double r, double throttle, double ab, double altM, double night)
 {
 	Burner b; const double thr = Clamp(throttle, 0, 1), a = Clamp(ab, 0, 1), n = Clamp(night, 0, 1), altK = Clamp(1 - std::exp(-std::max(0.0, altM) / 8500), 0, 1), dryLen = r * (2.4 + 5 * thr), dryK = Smooth(.12, 1, thr);
@@ -24,7 +25,7 @@ inline double NightAt(double sunElDeg) { return 1 - Smooth(-.15, .34, std::sin(s
  *    太陽 10 度以上全部沒有作用；太陽 −1 度以上沿太陽那側、帶日光色，−8 度以下轉成月亮那側、冷白月光；仰角至少墊到約 24 度。
  *  fill 機身補光（網頁 45.28 skinFill，導演：「追尾視角時自機暗暗的，打個自帶光」）：天光 × 1.6 ＋ 直射 × .4，太陽 −6 度以下和網頁一樣；−1 度以上不給（白天要不要，等導演決定）
  *  dir 朝光源（北、東、上）；col 強度×顏色（網頁單位：1＝畫面剛好白）；amb 四周實景的倍率；dirK 引擎太陽、月亮照到機身的倍率。晴天（網頁 storm 0） */
-struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}, fill{0, 0, 0}; double amb = 1, dirK = 1; };
+struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}, fill{0, 0, 0}; double amb = 1, dirK = 1, moon = 0; };      // moon＝場景月光照機身幾成（網頁 moonLight 的 k）
 inline NightLight AircraftNight(const V3& sun, const V3& moon)
 {
 	// 網頁的日光色（晴天預設 × 下午暖色 × 大氣透射）調成亮度 .86，太陽 0～11 度每半度一格；由網頁程式算出來
@@ -34,8 +35,8 @@ inline NightLight AircraftNight(const V3& sun, const V3& moon)
 	const double e = Clamp(el * 2, 0, 22); const int i = std::min(int(e), 21); const double t = e - i, g = (3.0 + 1.6 * (1 - sceneK) * f) * w * k;
 	const auto C = [&](int c, double m) { return Mix(Mix(Sun[i][c], Sun[i + 1][c], t), m, f) * g; };
 	NightLight o; o.dir = Unit(Unit({moon.x, moon.y, std::max(moon.z, .42)}) * f + Unit({sun.x, sun.y, std::max(sun.z, .42)}) * (1 - f)); o.col = {C(0, .78), C(1, .87), C(2, 1.0)}; o.amb = (1 + 2.2 * w) * k; o.dirK = k;
-	// 夜裡的天光色 0x192a46 × .36 × .8 × π × 1.6，場景月光色 (.55, .68, 1) × .24 × 1.2 × π × .4
-	const double fw = 1 - Smooth(-6, -1, el), fh = .36 * .8 * 3.141592653589793 * 1.6, fm = .24 * 1.2 * 3.141592653589793 * .4 * sceneK; o.fill = V3{.009721217, .023153366, .061246054} * (fh * fw) + V3{.55, .68, 1.0} * (fm * fw); return o;
+	// 夜裡的天光色 × .36 × .8 × π × 1.6，場景月光色 (.55, .68, 1) × .24 × 1.2 × π × .4，都再乘夜間倍率 amb。
+	o.moon = sceneK; const double fw = 1 - Smooth(-6, -1, el), fh = .36 * .8 * 3.141592653589793 * 1.6, fm = .24 * 1.2 * 3.141592653589793 * .4 * sceneK; o.fill = (V3{.009721217, .023153366, .061246054} * (fh * fw) + V3{.55, .68, 1.0} * (fm * fw)) * o.amb; return o;
 }
 
 // ---- 水氣的強度。Hum＝空氣濕度（網頁：晴 .8、陰 1、雨 1.25）；F-14 最大過載 8
@@ -48,7 +49,7 @@ inline double WingVapor(const PlaneState& s, double Hum)      // 機翼、機背
 inline double Wet(const PlaneState& s, double Hum) { return Clamp(Hum - Clamp((s.pos.z - 6000) / 6000, 0, .5), .4, 1.3); }
 inline double TipVapor(const PlaneState& s, double Hum, int side, double t)      // 翼尖尾跡（GameView.ts tipK）：看這一側機翼的升力，滾轉時只有上升那一側拉出來
 {
-	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, std::fabs(s.nG) - side * s.roll * 5.5 * qn);
+	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, std::fabs(s.nG) - side * s.rollK * 5.5 * qn);
 	const double flick = .82 + .18 * std::sin(t * 23 + 1.7) * std::sin(t * 7.3 + 1); return Clamp((s.speed - 120) / 80, 0, 1) * std::max({Clamp((g - th) / (MaxG * .3), 0, 1), s.highG > .5 && std::fabs(s.nG) > 3 ? .55 : 0, base}) * Clamp(wet, .6, 1.3) * flick * 1.5;
 }
 inline double SonicVapor(const PlaneState& s, double Hum)      // 穿音速：機身中段一圈

@@ -37,6 +37,10 @@ namespace
 		NGridBright(TEXT("OceanGridBrightness")), NTimeScale(TEXT("OceanTimeScale")), NTimeSec(TEXT("OceanTimeSec")),
 		NDisplace(TEXT("OceanDisplaceRangeM")), NPackWave(TEXT("OceanPackWave")), NPackShape(TEXT("OceanPackShape")),
 		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm")), NFarBendCam(TEXT("FarBendCamCm"));
+	// 省海面的時間：預設都是 0（照舊），等 ROG 量過、並排過才改預設
+	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 1, TEXT("預設 1（ROG 12-27：日光、月光倒影同格差在雜訊內）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
+	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 1, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；0＝全部照讀"));
+	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
 }
 
 AAzrOceanActor::AAzrOceanActor()
@@ -66,29 +70,47 @@ void AAzrOceanActor::RebuildOcean()
 	static TAutoConsoleVariable<int32> CVarSeaVolShadow(TEXT("azr.SeaVolShadow"), 1, TEXT("1＝海面自己穿過立體雲算雲影；0＝讀引擎的雲影圖（粗，雲端沒有顯示卡、只看飛機時才用）"));
 	if (const float S0 = CVarStep.GetValueOnGameThread(); S0 > 0.f) StepM = FMath::Clamp(S0, 2.f, 200.f);
 	azr::ground::OceanGridParams P;
+	BuiltMesh = FMath::Clamp(CVarOceanMesh.GetValueOnGameThread(), 0, 1); P.rings = BuiltMesh > 0;
 	P.innerHalfM = InnerHalfM; P.stepM = StepM; P.growth = Growth; P.outerHalfM = double(OuterHalfKm) * 1000.0;
 	const azr::ground::OceanMesh M = azr::ground::BuildOcean(P);
-	// 切成 6×6 塊，鏡頭外的整塊不畫（導演 12-26 22:48「在看不見的地方，就不畫 or 省著畫」）：原本一整張 49 萬點，往前看時背後和兩旁也每格都算，機身四周實景那六面還要各算一次。
-	// 頂點、三角形跟以前一模一樣，只是分開送；塊和塊的邊共用同一個位置，不會有縫
-	constexpr int32 kSplit = 6;
-	const int32 NX = M.nx, Cells = NX - 1; int32 NV = 0, NT = 0;
+	// 切成幾十塊，鏡頭外的整塊不畫（導演 12-26 22:48「在看不見的地方，就不畫 or 省著畫」）：原本一整張 49 萬點，往前看時背後和兩旁也每格都算，機身四周實景那六面還要各算一次。
+	// 頂點、三角形跟 BuildOcean 給的一模一樣，只是分開送；塊和塊的邊共用同一個位置，不會有縫
+	int32 NV = 0, NT = 0; const int32 VertNum = int32(M.pos.size() / 3), TriNum = int32(M.idx.size() / 3);
+	TArray<int32> LineTile;      // 舊格線：一軸上第幾格屬於 6 塊裡的哪一塊
+	if (M.nx > 0) { const int32 Cells = M.nx - 1; LineTile.SetNum(Cells); for (int32 K = 0; K < 6; K++) for (int32 I = Cells * K / 6; I < Cells * (K + 1) / 6; I++) LineTile[I] = K; }
+	TMap<int32, TArray<int32>> Parts;      // 第幾塊 → 裡面的三角形
+	for (int32 K = 0; K < TriNum; K++)
+	{
+		int32 Key;
+		if (M.nx > 0) { const int32 Cell = K / 2, Row = Cell / (M.nx - 1), Column = Cell % (M.nx - 1); Key = LineTile[Row] * 6 + LineTile[Column]; }
+		else
+		{
+			double X = 0, Y = 0;
+			for (int32 E = 0; E < 3; E++) { X += M.pos[size_t(M.idx[size_t(K) * 3 + E]) * 3] / 300.0; Y += M.pos[size_t(M.idx[size_t(K) * 3 + E]) * 3 + 1] / 300.0; }
+			const double In = FMath::CeilToDouble(double(InnerHalfM) / StepM) * StepM, Far = FMath::Max(FMath::Abs(X), FMath::Abs(Y));
+			if (Far < In) Key = FMath::Clamp(int32((Y + In) / (0.5 * In)), 0, 3) * 4 + FMath::Clamp(int32((X + In) / (0.5 * In)), 0, 3);      // 中間 4×4
+			else Key = 16 + (Far > 20000.0 ? 8 : 0) + (X > 0 ? 4 : 0) + (Y > 0 ? 2 : 0) + (FMath::Abs(X) > FMath::Abs(Y) ? 1 : 0);      // 外圈：八個方位 × 20 km 內外
+		}
+		Parts.FindOrAdd(Key).Add(K);
+	}
 	for (UProceduralMeshComponent* C : Tiles) if (C) C->DestroyComponent();
 	Tiles.Reset(); Mesh->ClearAllMeshSections();
-	for (int32 TJ = 0; TJ < kSplit; TJ++) for (int32 TI = 0; TI < kSplit; TI++)
+	TArray<int32> Local; Local.Init(-1, VertNum); TArray<int32> Used;
+	for (const TPair<int32, TArray<int32>>& Part : Parts)
 	{
-		const int32 I0 = Cells * TI / kSplit, I1 = Cells * (TI + 1) / kSplit, J0 = Cells * TJ / kSplit, J1 = Cells * (TJ + 1) / kSplit, W = I1 - I0 + 1, H = J1 - J0 + 1;
-		TArray<FVector> V; V.Reserve(W * H + 2); TArray<FVector2D> UV; UV.Reserve(W * H + 2); FBox Box(ForceInit); double FarM = 0;
-		for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++)
+		TArray<FVector> V; TArray<FVector2D> UV; TArray<int32> Idx; Idx.Reserve(Part.Value.Num() * 3); FBox Box(ForceInit); double FarM = 0;
+		for (const int32 K : Part.Value) for (int32 E = 0; E < 3; E++)
 		{
-			const size_t K = (size_t(J) * NX + I) * 3; const FVector Q(M.pos[K], M.pos[K + 1], 0.0);
-			V.Add(Q); UV.Add(FVector2D(Q.X / 100000.0, Q.Y / 100000.0)); Box += Q; FarM = FMath::Max(FarM, Q.Size2D() * 0.01);
+			const int32 G = int32(M.idx[size_t(K) * 3 + (bFlipWinding && E > 0 ? 3 - E : E)]);
+			if (Local[G] < 0)
+			{
+				const FVector Q(M.pos[size_t(G) * 3], M.pos[size_t(G) * 3 + 1], 0.0);
+				Local[G] = V.Add(Q); Used.Add(G); UV.Add(FVector2D(Q.X / 100000.0, Q.Y / 100000.0)); Box += Q; FarM = FMath::Max(FarM, Q.Size2D() * 0.01);
+			}
+			Idx.Add(Local[G]);
 		}
-		TArray<int32> Idx; Idx.Reserve((W - 1) * (H - 1) * 6);
-		for (int32 J = 0; J + 1 < H; J++) for (int32 I = 0; I + 1 < W; I++)
-		{
-			const int32 P00 = J * W + I, P10 = P00 + 1, P01 = P00 + W, P11 = P01 + 1;      // 順序同 BuildOcean
-			if (bFlipWinding) Idx.Append({P00, P10, P11, P00, P11, P01}); else Idx.Append({P00, P11, P10, P00, P01, P11});
-		}
+		for (const int32 G : Used) Local[G] = -1;
+		Used.Reset();
 		// 剔除用的範圍：材質會把頂點往下彎、浪會上下左右動，引擎不知道。多放兩個沒有三角形用到的點把範圍撐開（下彎取沒有漸進的整條弧，只會多不會少；浪留 60 m）
 		const double Drop = FMath::Min(FarM * FarM / azr::farbend::k2R, azr::farbend::kCapM) * 1.1;
 		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0 + Drop * 100.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
@@ -110,9 +132,9 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1;
+	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
-	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：每軸 %d 條格線、%d 頂點、%d 三角形，分 %d 塊"), M.nx, NV, NT, Tiles.Num());
+	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
 
 void AAzrOceanActor::FollowCamera()
@@ -130,6 +152,7 @@ void AAzrOceanActor::FollowCamera()
 void AAzrOceanActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (BuiltMesh >= 0 && FMath::Clamp(CVarOceanMesh.GetValueOnGameThread(), 0, 1) != BuiltMesh) RebuildOcean();
 	FollowCamera();
 	PushParams(DeltaSeconds);
 	UpdateV2();
@@ -199,6 +222,11 @@ void AAzrOceanActor::UpdateV2()
 	{
 		for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Want ? static_cast<UMaterialInterface*>(MaterialV2) : static_cast<UMaterialInterface*>(MaterialV1));
 		AppliedV2 = Want;
+	}
+	if (MaterialV2)
+	{
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcSkip"), CVarOceanSkip.GetValueOnGameThread() > 0 ? 1.f : 0.f);
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 127)));
 	}
 	// 2. 參考島的岸邊距離場（島在自己的 BeginPlay 建；先後順序不一定，沒找到就每 30 格再找一次）
 	if (MaterialV2 && !bShoreBound && (ShoreRetry++ % 30) == 0)

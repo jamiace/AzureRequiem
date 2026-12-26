@@ -260,6 +260,7 @@ private:
 	void PushNukeShow();
 	void UpdateCloudFlow(double Dt);
 	double FlowT = 0;      // 雲隨時間變形過了幾秒
+	double FlowSent = 0.0;      // 材質（雲影）現在拿到的那個秒數
 	bool bFlowJump = false;
 	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
@@ -269,8 +270,9 @@ private:
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
 	FLinearColor TrueSunBand[9] = {};      // 天空切成高、中、低（azrw::TrueSunLight::band）；第一個的 A＝換過去幾成
-	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunDisc = -1.0;
+	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;
+	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
 	int32 OrigMsHQ = -1, OrigMsSamples = -1;
 	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);

@@ -1,5 +1,6 @@
 // AAzrF14 實作
 #include "AzrF14.h"
+#include "AzrTone.h"
 
 #include "AzrWeatherDirector.h"
 #include "Components/PostProcessComponent.h"
@@ -31,7 +32,11 @@ static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛�
 
 static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 1, TEXT("飛機四周實景：1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 12-26 實測每格省 13 ms，反光看不出差別；穿厚雲還沒驗）；0＝每格六面全拍；2＝同 1 但不做模糊層（比對用）"));
 static TAutoConsoleVariable<int32> CVarF14NightMoon(TEXT("azr.F14NightMoon"), 1, TEXT("只照飛機的夜間月光（整組照網頁版 aircraftNight）：1＝開、0＝關。太陽 10 度以上沒有作用"));
-static TAutoConsoleVariable<float> CVarF14NightTone(TEXT("azr.F14NightTone"), 1.6f, TEXT("月光和夜間補光再乘多少：Unreal 夜裡的調色把暗處壓得比網頁版深，同角度並排量出來的倍率（ue/docs/f14.md）"));
+static TAutoConsoleVariable<float> CVarF14NightTone(TEXT("azr.F14NightTone"), 1.0f, TEXT("量夜裡調色曲線用：月光和夜間補光再乘多少。1＝網頁版原數值，遊戲裡不要改"));
+static TAutoConsoleVariable<int32> CVarF14NightCurve(TEXT("azr.F14NightCurve"), 1, TEXT("夜裡的機身照兩邊的調色曲線換算（AzrToneCore.h）：1＝開、0＝關。太陽 −1 度以上沒有作用，白天不動"));
+static TAutoConsoleVariable<int32> CVarF14HideSweep(TEXT("azr.F14HideSweep"), 0, TEXT("查問題用：查畫面上某個東西是哪個零件：1＝每格輪流藏一個（記錄裡寫是哪個）；100＋n＝只藏第 n 個；200＝機身全藏"));
+static TAutoConsoleVariable<FString> CVarF14Set(TEXT("azr.F14Set"), TEXT(""), TEXT("查問題用：直接改機身材質的數值，例如 Coat=0;Brush=0;BrushFade=0。空的＝照原設定"));
+static TAutoConsoleVariable<int32> CVarF14NightPart(TEXT("azr.F14NightPart"), 7, TEXT("拆開量用：1 機身月光＋2 夜間補光＋4 四周實景反光，相加。7＝全部"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
@@ -230,7 +235,11 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 {
 	const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z);
 	SetActorLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, FRotationMatrix::MakeFromXZ(F, U).ToQuat());
-	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetPlaneShade(GetActorLocation(), F, U, FMath::Lerp(9.8, 5.8, S.sweep));      // 翼展 64 → 38 ft，隨後掠
+	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))
+	{
+		Dir->SetPlaneShade(GetActorLocation(), F, U, FMath::Lerp(9.8, 5.8, S.sweep));      // 翼展 64 → 38 ft，隨後掠
+		if (SkyBound != Dir->CurrentSkySerial()) { SkyBound = Dir->CurrentSkySerial(); for (UMaterialInstanceDynamic* I : Mids) Dir->BindSky(I); }
+	}
 	for (int32 I = 0; I < Nodes.Num(); I++)
 	{
 		FNode& N = Nodes[I]; if (N.Part.role < 1 || N.Part.role > 7) continue;
@@ -249,12 +258,25 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 	{
 		azrw::plane::V3 Su, Mo; azrw::DirectionFromAzEl(Dir->GetSun().azimuthDeg, Dir->GetSun().elevationDeg, Su.x, Su.y, Su.z); azrw::DirectionFromAzEl(Dir->GetMoon().azimuthDeg, Dir->GetMoon().elevationDeg, Mo.x, Mo.y, Mo.z);
 		const azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo) : azrw::plane::NightLight(); const bool bOn = L.dirK < 1 || L.amb > 1;
+		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(Tone);
 		if (bOn || bNightMoon)
 		{
 			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
-			bNightMoon = bOn; const float Tn = CVarF14NightTone.GetValueOnGameThread(); const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, L.amb), C(L.col.x * Tn, L.col.y * Tn, L.col.z * Tn, L.dirK), Fi(L.fill.x * Tn, L.fill.y * Tn, L.fill.z * Tn, 0);
-			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); }
+			bNightMoon = bOn; const float EnvK = .78f + .22f * FMath::SmoothStep(-6.f, 8.f, static_cast<float>(Dir->GetSun().elevationDeg));      // 網頁 skyLight.ts envIntensity：夜裡四周實景的倒影 × .78
+			// 入夜後網頁版照到飛機的只有場景月光、只照飛機的月光和補光，天空的反光幾乎是 0；所以月光出來幾成（L.moon），引擎的月亮和四周實景就讓出幾成，不會重複算
+			const int32 Part = CVarF14NightPart.GetValueOnGameThread(); const float Tn = CVarF14NightTone.GetValueOnGameThread(), Tm = Part & 1 ? Tn : 0.f, Tf = Part & 2 ? Tn : 0.f; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, Part & 4 ? L.amb * EnvK * (1 - L.moon) : 0.f), C(L.col.x * Tm, L.col.y * Tm, L.col.z * Tm, L.dirK * (1 - L.moon)), Mn(Mo.x, Mo.y, Mo.z, .9047787f * L.dirK * L.moon * Tm), Fi(L.fill.x * Tf, L.fill.y * Tf, L.fill.z * Tf, CVarF14NightCurve.GetValueOnGameThread() ? float(AzrToneNight(Dir->GetSun().elevationDeg)) : 0.f);
+			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); }
 		}
+	}
+	if (CVarF14HideSweep.GetValueOnGameThread() > 0 && Parts.Num() > 0)
+	{
+		static int32 K = 0; const int32 Mode = CVarF14HideSweep.GetValueOnGameThread(), H = Mode >= 100 ? Mode - 100 : K++ % (Parts.Num() + 1); for (int32 I = 0; I < Parts.Num(); I++) if (Parts[I]) Parts[I]->SetVisibility(I != H && Mode != 200);
+		if (Mode < 100) UE_LOG(LogAzrF14, Display, TEXT("藏起第 %d 個：%s"), H, H < Parts.Num() ? *Nodes[H].Name : TEXT("（全部顯示）"));
+	}
+	if (const FString Set = CVarF14Set.GetValueOnGameThread(); !Set.IsEmpty())
+	{
+		TArray<FString> L; Set.ParseIntoArray(L, TEXT(";")); FString K, V;
+		for (const FString& E : L) if (E.Split(TEXT("="), &K, &V)) for (UMaterialInstanceDynamic* I : Mids) I->SetScalarParameterValue(FName(*K), FCString::Atof(*V));
 	}
 	const double Nz = azrw::plane::NozzleClose(S);
 	if (FMath::Abs(Nz - NozzleSet) > .002) { NozzleSet = Nz; for (UMaterialInstanceDynamic* D : Mids) D->SetScalarParameterValue(TEXT("NozzleClose"), static_cast<float>(Nz)); }

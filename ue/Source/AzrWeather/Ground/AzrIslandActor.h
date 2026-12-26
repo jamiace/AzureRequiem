@@ -24,6 +24,7 @@ class AZRWEATHER_API AAzrIslandActor : public AActor
 {
 	GENERATED_BODY()
 public:
+	double GetIslandHalfM() const { return IslandHalfM; }      // 島那塊地形的半寬（m），還沒建好是 0
 	AAzrIslandActor();
 
 	/** 高度圖資料檔（網頁版 assets/terrain/islands.bin）；相對路徑以專案資料夾為準 */
