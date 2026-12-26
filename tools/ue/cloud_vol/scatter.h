@@ -5,7 +5,7 @@
 //   大團 → 中團 → 少數小團，照導演綠圈三處；圓鼓大小差很多、深度小於自己的半徑，才不會變針刺或一樣大的棉球。
 //   全部在一圈 87.1 km 內頭尾相接。照 r18 的以外都是【提案】
 #pragma once
-static float SCAT = 0, SCOV = .84f, STHK = 720, SBASE = 1300, SHEAP = 620, SMANY = 1, SWARP = .45f, SWARP2 = 60, SKEEP = 4, SCRUMB = 60, SCUT = 255, SLONE = 1, SGAP = 1, SROUGH = 1, SB1 = 160, SB2 = 120, SB3 = 60;
+static float SCAT = 0, SCOV = .84f, STHK = 720, SBASE = 1300, SHEAP = 620, SMANY = 1, SWARP = .45f, SWARP2 = 60, SKEEP = 4, SCRUMB = 60, SCUT = 255, SLONE = 1, SGAP = 1, SROUGH = 1, SB1 = 160, SB2 = 120, SB3 = 60, SRIM = 110;
 // 一格一顆立體圓鼓，大小差很多：1＝鼓頂、0＝兩顆之間。fx＝水平一圈幾格；垂直和水平一樣大
 static float bulge(float3 q, int f, int seed)
 {
@@ -33,7 +33,7 @@ static void heaps(const std::vector<float> &T, const std::vector<float> &E)
 	int n = 0; for (int it = 0; it < (int)(SMANY * 60000); it++)
 	{
 		Rng g{(uint32_t)it * 2654435761u + 31}; float x = g.u() * NX, y = g.u() * NX; size_t i = (size_t)((int)y & (NX - 1)) * NX + ((int)x & (NX - 1)); if (T[i] < 40) continue; float2 uv = F2(x / NX, y / NX);
-		float life = smoothstep(.36f, .64f, .55f * rn(uv, 1, 2, 7, 124) + .45f * rn(uv, 3, -1, 11, 125)), rad = min(130 * powf(max(g.u(), 1e-4f), -1 / 1.7f), 950); if (g.u() > lerp(.10f, 1.f, life) * smoothstep(20, 240, T[i]) * lerp(1.f, .35f, smoothstep(300, 130, rad)) || rad > .8f * E[i] + 110) continue;
+		float life = smoothstep(.36f, .64f, .55f * rn(uv, 1, 2, 7, 124) + .45f * rn(uv, 3, -1, 11, 125)), rad = min(130 * powf(max(g.u(), 1e-4f), -1 / 1.7f), 950); if (g.u() > lerp(.10f, 1.f, life) * smoothstep(20, 240, T[i]) * lerp(1.f, .35f, smoothstep(300, 130, rad)) || rad > .8f * E[i] + SRIM) continue;
 		float H = SHEAP * lerp(.55f, 1.3f, life) * powf(rad / 420, .8f) * g.r(.55f, 1.25f) + 120; H = min(H, lerp(.8f, 1.5f, smoothstep(150, 420, rad)) * rad + 120);      // 小朵的不可以比寬還高，不然是一顆顆直立的蛋
 		 tower(g, x * DX, y * DX, min(rad, 620), H, 1); if (rad > 420) for (int k = 0, m = 3 + (int)(g.u() * 4); k < m; k++) { float a = g.r(0, 6.2832f), r = rad * g.r(.35f, .7f), o = rad * g.r(.7f, 1.3f); tower(g, x * DX + cosf(a) * o, y * DX + sinf(a) * o, r, min(H * g.r(.35f, .95f), 1.5f * r + 100), 1); }
 		n++;
