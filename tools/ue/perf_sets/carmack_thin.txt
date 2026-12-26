@@ -2,8 +2,8 @@
 skip 4
 rounds 3
 csv 1
-set 現在: azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 0; azr.CloudPass.ThinLight 1
-set 先走再打光: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.ThinLight 1
-set 加照不到的不走: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.ThinLight 1
+set 現在: azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 0; azr.CloudPass.ThinLight 0
+set 先走再打光: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.ThinLight 0
+set 加照不到的不走: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.ThinLight 0
 set 加薄雲少打光2: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.ThinLight 2
 set 加薄雲少打光3: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.ThinLight 3
