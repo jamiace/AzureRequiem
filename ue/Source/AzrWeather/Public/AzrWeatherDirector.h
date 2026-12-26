@@ -45,6 +45,7 @@ public:
 	/** 爆炸、飛彈尾焰照亮附近的雲。亮著的每一格都要呼叫一次（不呼叫＝熄了）；同時很多盞時取離鏡頭最顯眼的 4 盞（同網頁版 SeaLights.ts）
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
+	void WarmCloudDisturb() { bWarmDisturb = true; }      // 等開場時每格呼叫：先用「雲被核爆推開」那一版著色器畫（推開的量是 0，畫面不變），第一次用到才不會卡
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
 	double DisplayWhite() const;
@@ -249,7 +250,7 @@ private:
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
-	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true;
+	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false;
 	float NukeHoldWas = -1.f;
 	struct FCloudLamp { FVector Pos; FLinearColor Rgb; double Range; };
 	TArray<FCloudLamp> CloudLamps;      // 這一格亮著的，算完就清空

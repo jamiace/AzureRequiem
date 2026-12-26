@@ -1,5 +1,6 @@
 // AAzrBoom 實作。看板大小、近距離淡出、大小上限照 Effects.ts 的頂點著色器；先後照 fxOrder.ts（遠的一整層先畫，同層照種類，同種由遠到近）
 #include "AzrBoom.h"
+#include "AzrPrewarm.h"
 #include "AzrTone.h"
 #include "AzrWeatherDirector.h"
 
@@ -11,6 +12,9 @@
 #include "ProceduralMeshComponent.h"
 
 using namespace azrw::fx;
+
+static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
+static const TCHAR* const WarmFlash = TEXT("爆炸的火光照地面、照雲");
 
 AAzrBoom::AAzrBoom()
 {
@@ -27,12 +31,13 @@ bool AAzrBoom::Build(UTextureRenderTargetCube* Env)
 	UMaterialInterface *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoom.M_AzrBoom")), *W = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoomWave.M_AzrBoomWave"));
 	if (!M || !W) return false;
 	Mat = UMaterialInstanceDynamic::Create(M, this); WaveMat = UMaterialInstanceDynamic::Create(W, this); if (Env) Mat->SetTextureParameterValue(TEXT("Env"), Env);
-	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); return true;
+	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); FAzrPrewarm::Get().Add(WarmPuff); FAzrPrewarm::Get().Add(WarmFlash); return true;
 }
 
 void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double FovVDeg, double White, bool bNose)
 {
 	if (!Mat) return;
+	const bool bPrewarm = FAzrPrewarm::Get().Drawing();
 	const bool bHad = Sim.Any() || bPrewarm; for (double Left = Dt; Left > 1e-6; Left -= 1.0 / 30) Sim.Step(FMath::Min(Left, 1.0 / 30)); Time += Dt;
 	if (bPrewarm) Sim.Emit(Smoke, {CamM.X + Rot.Vector().X * 40, CamM.Y + Rot.Vector().Y * 40, CamM.Z + Rot.Vector().Z * 40}, {}, .1, 1, 1, 1, 1, 1, .02);
 	Flash->SetVisibility(Sim.flashT < 1);
@@ -40,6 +45,13 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
 	if (Sim.flashT < 1)
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
+	// 等開場時火光也先亮著（亮到看不出來）：照地面的燈、照雲的那一版著色器都是有燈才用到，不先畫，第一次爆炸會卡 3 秒多（12-27 ROG）
+	if (bPrewarm)
+	{
+		FVector At = CamM + Rot.Vector() * 100; At.Z = FMath::Min(At.Z, 300.0); At *= 100;      // 放低一點才照得到海面、島（燈照 4 km）
+		Flash->SetWorldLocation(At); Flash->SetIntensity(1e-3f); Flash->SetVisibility(true);
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->AddCloudLamp(At, FLinearColor(1e-3f, 1e-3f, 1e-3f)); Dir->WarmCloudDisturb(); FAzrPrewarm::Get().Mark(WarmFlash); }
+	}
 	if (!bHad && !Sim.Any()) return;
 
 	const FRotationMatrix Ax(Rot); const FVector F = Ax.GetScaledAxis(EAxis::X), Rt = Ax.GetScaledAxis(EAxis::Y), Up = Ax.GetScaledAxis(EAxis::Z);
@@ -84,5 +96,6 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	for (const Wave& W : Sim.waves) { const FVector To = Rel(W.p); double Rad, K, Dep; if ((To | F) > 1 && WaveOnScreen(W, To.Size(), Tan, Rad, K, Dep)) AddWave(To, Rad, K, Dep); }
 	if (bPrewarm) AddWave(F * 40, .05, 1e-4, 40);
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) AzrSetTone(Mat, AzrToneAt(Dir->SunElevationDeg()));
+	if (bPrewarm && Mesh->GetNumSections() > 0) FAzrPrewarm::Get().Mark(WarmPuff);
 	Put(1); WaveMat->SetScalarParameterValue(TEXT("Time"), FMath::Fmod(Time, 600.0));
 }

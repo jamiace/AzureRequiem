@@ -4,6 +4,7 @@
 #include "Algo/BinarySearch.h"
 #include "AzrDronePawn.h"
 #include "AzrF14.h"
+#include "AzrPrewarm.h"
 #include "AzrWeatherDirector.h"
 #include "Camera/PlayerCameraManager.h"
 #include "ContentStreaming.h"
@@ -719,6 +720,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		// 著色器沒編完，雲整層不會畫：跟拍照一樣等編完（最多 15 分鐘），編完再等 240 格讓曝光、雲的歷史穩定
 		int32 NSh = 0, NPso = 0, NStr = 0; PendingWork(NSh, NPso, NStr);
 		if (NSh > 0 && Now - StageStart < 900.0) { if (Frames % 600 == 1) UE_LOG(LogAzrShots, Log, TEXT("起飛前等著色器：剩 %d"), NSh); Frames = 1 + Frames % 600; ReadyAt = 0; return; }
+		if (!FAzrPrewarm::Get().Tick()) { Frames = 1 + Frames % 600; ReadyAt = 0; return; }      // 和自己飛的時候用同一套預熱
 		if (ReadyAt == 0) { ReadyAt = Now; Frames = 1; UE_LOG(LogAzrShots, Log, TEXT("著色器剩 %d，等了 %.0f 秒，準備起飛"), NSh, Now - StageStart); }
 		int32 Warm = 240; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySettle="), Warm);      // 雲端用 CPU 算圖時改小；預設不變
 		if (Frames < Warm || Now - ReadyAt < 6.0) return;
@@ -729,6 +731,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 	}
 	if (Stage == EStage::Fly)
 	{
+		FAzrPrewarm::Get().Watch(DeltaSeconds);
 		if (bFlyDump && GJpgPending > 24) return;
 		static const float Skip = [] { float K = 1.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySkip="), K); return K; }();      // -AzrFlySkip=8：一格跨 8 格的路程（雲端很慢，只抽看幾格用；風不會跟著跳）
 		FlyTime += DeltaSeconds * Skip;
