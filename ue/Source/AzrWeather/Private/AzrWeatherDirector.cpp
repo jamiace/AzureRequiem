@@ -1571,7 +1571,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.bOverride_ColorContrastShadows = true;
 	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);
 	S.bOverride_ColorGainShadows = true;
-	S.ColorGainShadows = FVector4(F(Soft.gainRed), F(Soft.gain), F(Soft.gain), 1.f);
+	S.ColorGainShadows = FVector4(F(Soft.gain[0]), F(Soft.gain[1]), F(Soft.gain[2]), 1.f);
 	S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = S.bOverride_FilmShoulder = true;
 	S.ColorCorrectionShadowsMax = F(Soft.shadowsMax);
 	S.FilmToe = F(Soft.filmToe);

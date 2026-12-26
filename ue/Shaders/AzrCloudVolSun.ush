@@ -59,7 +59,8 @@ float AzrVolSun_Baked(float4 v, float3 d, float detail)
 	float3 w = F3(v.x, v.y, v.z) * 2.0 - F3(1.0, 1.0, 1.0);
 	return v.w * v.w * AZRS_SUN_MAX / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
 }
-float AzrVolSun_Detail(float pit, float near) { return AZRS_RELIEF * near * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); }
+static const float AZRS_SUN_RELIEF = 0.60;      // 預先算好的陽光一格 170 m，小鼓包被抹平；照凹凸補回來。.20 時雲塔側面平滑得像布【提案】
+float AzrVolSun_Detail(float pit, float near) { return AZRS_SUN_RELIEF * near * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
 // h＝離海面多高（m，已跟著地球彎）；rel＝離鏡頭多遠（m，東、北）；L＝往光源的方向（東、北、高）。星球中心在鏡頭正下方（UpdatePlanetUnderCamera）
