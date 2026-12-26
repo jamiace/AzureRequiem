@@ -11,7 +11,7 @@ def pano(args, D, P, cam, az0, az1, scale):
     """從圈的中心畫一段方位；仰角每列一樣高（DE 度、512 列），範圍照鏡頭高度擺：剛好蓋住 D 以外的低雲。傳回圖和取樣函式"""
     lim = max(cam[2] - 1500, 0) / 1.0e6      # 從雲上面看，海平線下最後這一點角度，雲在 1,000 km 外，畫不到：接著用最後一列，海平線才不會露出一條海
     hi = top(cam[2], D); da = 2 * np.pi / W8 * scale; de = np.radians(DE) * scale; w = int(np.ceil((az1 - az0) / da)); h = int(np.ceil(512 / scale))
-    vol, _, B, _, _, *rest = args; a = raw(vol, cam, B, w, h, *rest[:6], {**P, "far": 1500., "ring": (D, 2, az0, da, hi, de)}, *rest[7:]); al = 1 - a[..., 3]; z = np.where(al > 1e-3, a[..., 7], 0); g = gf(al, 2); a[..., 7] = np.where(g > 1e-3, gf(z * al, 2) / np.maximum(g, 1e-6), 0)
+    vol, _, B, _, _, *rest = args; a = raw(vol, cam, B, w, h, *rest[:6], {**P, "far": 1500. if cam[2] > 1500 else 400., "ring": (D, 2, az0, da, hi, de)}, *rest[7:]); al = 1 - a[..., 3]; z = np.where(al > 1e-3, a[..., 7], 0); g = gf(al, 2); a[..., 7] = np.where(g > 1e-3, gf(z * al, 2) / np.maximum(g, 1e-6), 0)
     # 越遠越只剩平均值：一整排擠成的線、一顆顆的小點都化開，但雲還在，海平線不會空一條（導演 12-25 否決過空帶）。平均＝左右約 12 度、上下約 .3 度，顏色全部來自雲自己
     if P.get("fog"):
         s2 = (np.radians(.3) / de, np.radians(12) / da); m = np.stack([gf(a[..., i], s2, mode="nearest") for i in range(7)], -1); q = np.interp(a[..., 7] / 1000, SOFTD, SOFTK)[..., None]; a[..., :7] = a[..., :7] * q + m * (1 - q)
