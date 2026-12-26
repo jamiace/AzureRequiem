@@ -58,7 +58,7 @@ AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float cs, float lz, AzrSkySix Six)
 	else o.Alb = min((0.05 + 0.155 * h.Tot) / (1.0 + 0.05 * h.Tot) * lerp(0.75, 1.0, smoothstep(0.05, 0.35, lz)) * (1.0 + 1.9 * smoothstep(0.70, 0.95, cs)), 1.0);
 	// 太陽很低時：上面那條式子只對過 1.5 度以上。更低時陽光要橫穿幾百公里同一片薄雲才照得到這裡，原本漏算，日落後雲縫裡的薄雲比旁邊的天亮十倍、整塊死白（12-26 實拍）【提案】
 	// 離太陽 40 度內往下收：引擎這裡的往前散射比冰晶強很多倍，薄雲在太陽旁 10～20 度比天亮十到二十倍、整片死白；估照冰晶應是一到四倍（12-26 F-14 側面實拍，第一次收到 .22，實拍死白 11.6% → 8.2% 還不夠，再收）【提案】
-	if (h.Thin > 0.5) o.Alb *= lerp(0.8, 1.0, smoothstep(-0.02, 0.10, lz)) * lerp(1.0, 0.11, smoothstep(0.72, 0.985, cs)) * lerp(1.0, 0.6, smoothstep(0.985, 0.999, cs));
+	if (h.Thin > 0.5) o.Alb *= lerp(0.8, 1.0, smoothstep(-0.02, 0.10, lz)) * lerp(1.0, 0.18, smoothstep(0.78, 0.985, cs)) * lerp(1.0, 0.55, smoothstep(0.985, 0.999, cs));
 	if (h.Thin > 0.5) o.Alb *= lerp(0.83, lerp(0.40, 0.46, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 上面兩條式子是照舊的兩階多重散射量的；改成一階、倍率也變了，這裡換算回同樣亮（薄雲，朝太陽看和側看各算一次）【提案，厚的中層雲沒重量】
 	else o.Alb *= lerp(0.92, lerp(0.80, 0.48, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 中層雲的倍率是照打光第二份之前量的，照薄雲那行前後兩版的比例換算【提案，沒重新對光子追蹤】
 	float g = AzrSunLight_G(3.0 * h.Tot); float4 a; a.x = AzrSunLight_G(h.Up); a.y = AzrSunLight_G(max(h.Tot - h.Up, 0.0)); a.z = g; a.w = g; float2 b; b.x = g; b.y = g; o.Sky = AzrSunLight_SkyG(Six, a, b); return o;
