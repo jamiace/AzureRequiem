@@ -42,6 +42,7 @@ static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEX
 
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
 bool AzrCloudPassSkyCapture()
 {
@@ -134,6 +135,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, CloudK1)
 		SHADER_PARAMETER(float, CloudStepM)
 		SHADER_PARAMETER(float, MaxKm)
+		SHADER_PARAMETER(float, FakeM)
 		SHADER_PARAMETER(float, StopT)
 		SHADER_PARAMETER(float, MsOcc)
 		SHADER_PARAMETER(FVector4f, PhaseG)
@@ -262,7 +264,7 @@ void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextur
 	X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
 	X->AwayA = G.In.AwayA; X->AwayB = G.In.AwayB; X->CloudK0 = FVector4f(G.In.CloudK[0]); X->CloudK1 = FVector4f(G.In.CloudK[1]);
-	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->StopT = G.In.StopT;
+	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->FakeM = CVarFake.GetValueOnRenderThread() * 1000.f; X->StopT = G.In.StopT;
 	X->MsOcc = .016f; X->PhaseG = FVector4f(.852f, -.46f, .096f, .07f);      // 同 ue/Scripts/build_cloud_vol_sun.py 的 VAO，那邊改了這裡要一起改
 	const bool bSun = G.Tex[6] && G.Tex[6]->GetReferencedTexture();
 	if (bSun) X->VolSun = G.Tex[6]; else X->VolSun = GBlackVolumeTexture->TextureRHI;

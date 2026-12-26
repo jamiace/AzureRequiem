@@ -104,7 +104,7 @@ void AuxCS(uint3 Id : SV_DispatchThreadID)
 	ResolvedView = ResolveView(); uint3 c = uint3(Id.xy, Id.z + AuxZ); if (any(c >= AuxDim)) return;
 	float3 u = (float3(c) + 0.5) / float3(AuxDim), m = float3(AzrP_FromUv(u.xy - float2(0.5, 0.8)), AZRV_Z0 + u.z * AZRV_H); float pix = 2.0 * AZRV_VOX * 1024.0 / float(AuxDim.x);
 	// (0.5, 0.8)＝AzrVol_Uvw 的起點，要讓 AzrVol_Uvw(m) 剛好等於 u
-	float l = max(log2(pix / (2.0 * AZRV_VOX)), 0.0); OutAux[c] = float4(AZRV_D(u, l), AZRV_D(u, max(l, 1.0)), AZRV_D(u, max(l, 2.0)), 0.0);
+	float l = max(log2(pix / (2.0 * AZRV_VOX)), 0.0); OutAux[c] = float4(AZRV_D(u, l), AZRV_D(u, max(l, 1.0)), AZRV_D(u, max(l, 2.0)), smoothstep(-60.0, 60.0, AZRV_S(u, log2(pix / AZRV_VOX)) * 640.0 - AZRV_OUT));      // a＝這一格是不是雲，給地平線那圈便宜的雲用
 }
 #endif
 
@@ -167,6 +167,7 @@ float4 CloudK0;          // 太陽、月亮各自的 Cloud Scattered Luminance S
 float4 CloudK1;
 float CloudStepM;
 float MaxKm;
+float FakeM;             // 多遠（m）以外改畫便宜的雲（導演 12-26：立體雲不用畫太遠，地平線畫一層假的）
 float StopT;
 float MsOcc;
 float4 PhaseG;           // x＝g、y＝g2、z＝混合、w＝二階的方向性
@@ -248,7 +249,7 @@ float2 AzrP_Below(float3 d, float h)
 	float a = CamM.z - h, b = d.z, c = max(dot(d.xy, d.xy) / 12720000.0, 1e-13), q = b * b - 4.0 * c * a; if (q <= 0.0) return float2(1e9, -1e9);
 	float s = -0.5 * (b + (b >= 0.0 ? 1.0 : -1.0) * sqrt(q)), r0 = s / c, r1 = abs(s) > 1e-12 ? a / s : 0.0; return float2(min(r0, r1), max(r0, r1));
 }
-// 畫到多遠（m）：看得到海平線的距離＋最低的雲底沉到海平線下的距離，再多 30 km。飛越高看得越遠；停在固定 190 km 時，1,500 m 以上海平線上方會露出一條沒有雲的帶子（導演 12-26）
+// 便宜的雲畫到多遠（m）：看得到海平線的距離＋最低的雲底沉到海平線下的距離，再多 30 km。停在固定 190 km 時，海平線上方會露出一條沒有雲的帶子（導演 12-26）
 float AzrP_FarM() { return max(MaxKm * 1000.0, sqrt(12720000.0 * max(CamM.z, 0.0)) + sqrt(12720000.0 * AZRV_Z0) + 30000.0); }
 float3 AzrP_At(float3 d, float t) { return float3(CamM.xy + d.xy * t, CamM.z + d.z * t + dot(d.xy, d.xy) * t * t / 12720000.0); }
 
@@ -297,6 +298,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 
 	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
 	float t = 0.0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi; bool bStart = true;
+	const float fake = FakeM * (0.92 + 0.16 * xi);      // 每個像素換手的地方錯開，交界不會是一條線
 	const int MAXIT = 6000;
 	[loop] for (int it = 0; it < MAXIT; it++)
 	{
@@ -347,7 +349,13 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		float skip = -s - lim; const float ds = max(3.0, 0.22 * (5.0 + soft)) * StepK;
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, -s - 72.0);
 		bool bFlush = false;
-		if (skip > 0.0) { t += max(skip * 0.92, ds); bStart = true; bFlush = gTau > 0.0; }
+		[branch] if (t > fake)
+		{
+			// 地平線那圈便宜的雲：一步 1.2 km、只讀一次粗的「有沒有雲」，不刻細節。讀的是同一份雲形、同一套打光，所以和立體雲接得起來，位置固定在世界，太陽、空氣怎麼變就跟著變
+			float len = min(1200.0, tEnd - t), tq = t + xi * len, x = Aux.SampleLevel(AuxSmp, AzrVol_Uvw(AzrP_At(d, tq)), log2(max(tq * AzrVolK, 250.0) / (2.0 * AZRV_VOX))).a * len / 250.0;
+			gTau += x; gT += x * tq; gLen += x / AZRV_EXT; t += len + 0.01; bFlush = gTau >= 1.0 || t >= tEnd - 0.01;
+		}
+		else if (skip > 0.0) { t += max(skip * 0.92, ds); bStart = true; bFlush = gTau > 0.0; }
 		else
 		{
 			// 雲面：[t, t + ds] 這一段取一點
