@@ -29,8 +29,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
 
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
 
-static TAutoConsoleVariable<float> CVarF14Gloss(TEXT("azr.F14Gloss"), .5f, TEXT("機身漆面光澤（起飛前設定）：0＝霧面、1＝新上的亮漆"));
-static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 0, TEXT("飛機四周實景：0＝每格六面全拍；1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 試過會當掉，改寫後還沒實測，過了才改成預設）；2＝同 1 但只抄圖、不做模糊層（找當掉的原因用）"));
+static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 1, TEXT("飛機四周實景：1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 12-26 實測每格省 13 ms，反光看不出差別；穿厚雲還沒驗）；0＝每格六面全拍；2＝同 1 但不做模糊層（比對用）"));
+static TAutoConsoleVariable<int32> CVarF14NightMoon(TEXT("azr.F14NightMoon"), 1, TEXT("只照飛機的夜間月光（整組照網頁版 aircraftNight）：1＝開、0＝關。太陽 10 度以上沒有作用"));
+static TAutoConsoleVariable<float> CVarF14NightTone(TEXT("azr.F14NightTone"), 1.6f, TEXT("月光和夜間補光再乘多少：Unreal 夜裡的調色把暗處壓得比網頁版深，同角度並排量出來的倍率（ue/docs/f14.md）"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
@@ -134,17 +135,15 @@ bool AAzrF14::Build()
 	EnvFaceCap = NewObject<USceneCaptureComponent2D>(this); EnvFaceCap->SetupAttachment(Root); EnvFaceCap->SetUsingAbsoluteRotation(true); EnvFaceCap->TextureTarget = EnvFaceRT; EnvFaceCap->FOVAngle = 90.f;
 	EnvFaceCap->bCaptureEveryFrame = false; EnvFaceCap->bCaptureOnMovement = false; EnvFaceCap->CaptureSource = EnvCap->CaptureSource; EnvFaceCap->HiddenActors.Add(this); EnvFaceCap->ShowFlags = F; EnvFaceCap->RegisterComponent();
 
+	if (IConsoleVariable* An = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AnisotropicMaterials"))) An->Set(1, ECVF_SetByCode);      // 機身的拉絲高光要用
 	for (const FMat& M : Mats)
 	{
 		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(M.Kind == 1 ? Glass : Skin, this); D->SetTextureParameterValue(TEXT("Env"), EnvRT);
 		if (UTexture2D* T = M.Tex.IsEmpty() ? nullptr : LoadObject<UTexture2D>(nullptr, *(F14Dir + M.Tex + TEXT(".") + M.Tex))) D->SetTextureParameterValue(TEXT("Base"), T);
 		else UE_LOG(LogAzrF14, Warning, TEXT("F-14 材質 %s 沒有貼圖 %s"), *M.Name, *M.Tex);
-		if (M.Kind == 1) { D->SetScalarParameterValue(TEXT("GlassF0"), .11f); D->SetScalarParameterValue(TEXT("GlassTint"), .22f); }      // 座艙罩：原本反光 .06、擋光 .10，在白雲前面幾乎看不到玻璃；真的座艙罩兩面都反光、略帶茶色【提案】
-		if (M.Kind != 1)
-		{
-			// 蒙皮：半光澤的灰漆，太陽照到有一道柔的亮光（全霧面時導演說「光線質感也看不出來」），只在斜看時有一層柔的反光。網頁版的值（金屬 .75、粗糙 .42、透明漆 .81、漆面粗糙 .07）在四周實景下像鍍鉻，改掉【提案】。其他（座艙、座椅、線路）：不加透明漆
-			const bool bSkin = M.Kind == 0; const float Gloss = FMath::Clamp(CVarF14Gloss.GetValueOnGameThread(), 0.f, 1.f); D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? FMath::Lerp(.52f, .40f, Gloss) : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? FMath::Lerp(.35f, .85f, Gloss) : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), FMath::Lerp(.42f, .30f, Gloss)); D->SetScalarParameterValue(TEXT("Albedo"), bSkin ? .66f : 1.f);      // 貼圖的灰約反射 .45，陽光直射下像白漆；真機的灰約 .3；側光時機鼻仍接近全白，再收到 .66【提案】。亮漆粗糙度原本 .34～.14：太陽剛好照到方向舵那一刻，反光是白漆的 1.8 倍，整片死白（522f314 第 58 秒）；現在約 .4 倍【提案】
-		}
+		// 照網頁版 GltfModels.ts applySkin／prepare：金屬 .75、粗糙 .42（再乘斑駁貼圖）、亮漆 .85 × .95、亮漆粗糙 .07、拉絲法線 .25 × 1.2、各向異性 .35。導演 12-26：依照網頁版，不要自己換
+		if (M.Kind == 1) D->SetScalarParameterValue(TEXT("GlassAlpha"), M.Opacity);
+		else { D->SetScalarParameterValue(TEXT("Metal"), .75f); D->SetScalarParameterValue(TEXT("Rough"), .42f); D->SetScalarParameterValue(TEXT("Coat"), .8075f); D->SetScalarParameterValue(TEXT("CoatRough"), .07f); }
 		Mids.Add(D);
 	}
 	for (int32 I = 0; I < Nodes.Num(); I++)
@@ -158,11 +157,6 @@ bool AAzrF14::Build()
 			for (int32 M = 0; M < N.Mats.Num(); M++)
 			{
 				UMaterialInstanceDynamic* D = Mids[N.Mats[M]];
-				if (N.Part.role == 8 && Mats[N.Mats[M]].Kind == 0)      // 噴口是裸金屬，不跟著機身改霧面：照網頁版的值
-				{
-					D = UMaterialInstanceDynamic::Create(Skin, this); D->CopyParameterOverrides(Mids[N.Mats[M]]); Mids.Add(D);
-					D->SetScalarParameterValue(TEXT("Metal"), .75f); D->SetScalarParameterValue(TEXT("Rough"), .42f); D->SetScalarParameterValue(TEXT("Coat"), .81f); D->SetScalarParameterValue(TEXT("CoatRough"), .07f); D->SetScalarParameterValue(TEXT("Albedo"), 1.f);
-				}
 				C->SetMaterial(M, D);
 			}
 		}
@@ -210,12 +204,12 @@ void AAzrF14::StepEnv(const FVector& At)
 			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace, bBlur = CVarF14EnvFaces.GetValueOnGameThread() != 2](FRHICommandListImmediate& RHICmdList)
 			{
 				FRDGBuilder GB(RHICmdList);
-				FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src->GetRenderTargetTexture(), TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst->GetRenderTargetTexture(), TEXT("AzrF14.Env")));
-				// 模糊層在自己的平面圖上做好，再整串抄進那一面。直接對立體六面的貼圖做模糊層會當掉（12-26 ROG，第 63 格）
+				FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src->GetRenderTargetTexture(), TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst->GetTextureRHI(), TEXT("AzrF14.Env")));
+				// 六面圖的 GetRenderTargetTexture 給的是引擎另開的一張平面暫存圖，抄第 1 面就當掉（12-26 ROG 查到）；要用 GetTextureRHI。模糊層在平面圖上做好再整串抄進那一面，只動這一面
 				FRDGTextureRef Mid = From; const int32 Mips = bBlur ? To->Desc.NumMips : 1;
 				if (Mips > 1)
 				{
-					Mid = GB.CreateTexture(FRDGTextureDesc::Create2D(From->Desc.Extent, From->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV | TexCreate_GenerateMipCapable, Mips), TEXT("AzrF14.EnvMips"));
+					Mid = GB.CreateTexture(FRDGTextureDesc::Create2D(From->Desc.Extent, From->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV, Mips), TEXT("AzrF14.EnvMips"));
 					AddCopyTexturePass(GB, From, Mid, FRHICopyTextureInfo());
 					FGenerateMips::Execute(GB, GMaxRHIFeatureLevel, Mid, FGenerateMipsParams{SF_Bilinear});
 				}
@@ -251,9 +245,22 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 				TArray<FFloat16Color> Px; R->ReadFloat16Pixels(Px, FReadSurfaceDataFlags(RCM_MinMax, ECubeFace(K))); FVector3d A(0, 0, 0); for (const FFloat16Color& C : Px) A += FVector3d(C.R.GetFloat(), C.G.GetFloat(), C.B.GetFloat()) / FMath::Max(Px.Num(), 1);
 				UE_LOG(LogAzrF14, Log, TEXT("四周實景第 %d 面平均 %.3f %.3f %.3f（%d 點）"), K, A.X, A.Y, A.Z, Px.Num());
 			}
+	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))      // 只照飛機的夜間月光：雲、海、島不吃這道光
+	{
+		azrw::plane::V3 Su, Mo; azrw::DirectionFromAzEl(Dir->GetSun().azimuthDeg, Dir->GetSun().elevationDeg, Su.x, Su.y, Su.z); azrw::DirectionFromAzEl(Dir->GetMoon().azimuthDeg, Dir->GetMoon().elevationDeg, Mo.x, Mo.y, Mo.z);
+		const azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo) : azrw::plane::NightLight(); const bool bOn = L.dirK < 1 || L.amb > 1;
+		if (bOn || bNightMoon)
+		{
+			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
+			bNightMoon = bOn; const float Tn = CVarF14NightTone.GetValueOnGameThread(); const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, L.amb), C(L.col.x * Tn, L.col.y * Tn, L.col.z * Tn, L.dirK), Fi(L.fill.x * Tn, L.fill.y * Tn, L.fill.z * Tn, 0);
+			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); }
+		}
+	}
 	const double Nz = azrw::plane::NozzleClose(S);
 	if (FMath::Abs(Nz - NozzleSet) > .002) { NozzleSet = Nz; for (UMaterialInstanceDynamic* D : Mids) D->SetScalarParameterValue(TEXT("NozzleClose"), static_cast<float>(Nz)); }
 }
+
+void AAzrF14::SetNose(bool bOn) { if (bOn == Fx.bNose) return; Fx.bNose = bOn; for (UStaticMeshComponent* C : Parts) if (C) C->SetVisibility(!bOn); }
 
 FString AAzrF14::SurfaceCsv(bool bHeader) const
 {

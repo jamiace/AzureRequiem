@@ -275,18 +275,25 @@ int main(int c, char **v)
 		for (int ax = 0; ax < 3; ax++) { int W = ax == 2 ? WZ : WX; float h = ax == 2 ? DZ : DX; par(NZ, [&](int z) { std::vector<float> r(NX), t(NX + 2 * W); for (int y = 0; y < NX; y++) { size_t o = id(0, y, z); std::fill(r.begin(), r.end(), 1e12f); if (!ax) for (int x = 0; x < NX + 2 * W; x++) t[x] = E[o + ((x - W) & (NX - 1))]; for (int k = -W; k <= W; k++) { float a = k * h * k * h; if (ax == 2 && (z + k < 0 || z + k >= NZ)) continue; const float *e = ax == 2 ? &E[id(0, y, z + k)] : ax == 1 ? &E[id(0, y + k, z)] : &t[W + k]; float *R = r.data(); for (int x = 0; x < NX; x++) R[x] = R[x] < e[x] + a ? R[x] : e[x] + a; } std::copy(r.begin(), r.end(), &T[o]); } }); E.swap(T); }
 		par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float d = min(sqrtf(E[o + x]), FAR); if (G[o + x] < 1e8f) d = G[o + x]; D[o + x] = S[o + x] > 0 ? d : -d; } });
 	};
-	// 尖頂、小鉤子、碎屑：寬度不到 2×OPEN 公尺的凸出物拿掉（先往內縮 OPEN、再往外長回來，長不回來的就是它們）。只凸出 40 m 以內的雲邊碎形留著，不然小雲會變成圓棉球
+	// 雲頂的針刺、浮在空中的碎屑拿掉。先往內縮 OPEN、再往外長回來，長不回來的是細的部分；其中只剪兩種：
+	//   一、底下 290 m 內就是雲身、上面沒有雲的＝雲頂冒出來的尖；二、整塊都細、不靠著任何雲身而且很小的＝碎屑。
+	//   雲和雲之間的細橋、垂下的裙邊、淡的薄雲都留著：全部剪掉的話，每朵小雲會變成一顆顆分開的圓棉球（試過）
 	if (OPEN > 0)
 	{
-		redist(); par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) Q[o + x] = S[o + x], S[o + x] = D[o + x] - OPEN; }); redist(); size_t cut = 0, all = 0;
-		std::vector<float> M(Dn), M2(M.size());      // 附近約 200 m 內最濃的濃度：靠著濃雲的碎屑、尖頂才清；四周都是淡雲的不碰
-		for (int ax = 0; ax < 3; ax++) { const int R = ax < 2 ? 2 : 1; par(AZ, [&](int z) { for (int y = 0; y < AX; y++) for (int x = 0; x < AX; x++) { float m = 0; for (int k = -R; k <= R; k++) { int X = (x + (ax == 0) * k) & (AX - 1), Y = (y + (ax == 1) * k) & (AX - 1), Z = std::clamp(z + (ax == 2) * k, 0, AZ - 1); m = max(m, M[(size_t)Z * A + (size_t)Y * AX + X]); } M2[(size_t)z * A + (size_t)y * AX + x] = m; } }); M.swap(M2); }
+		redist(); par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) Q[o + x] = S[o + x], S[o + x] = D[o + x] - OPEN; }); redist(); size_t tip = 0, bit = 0, all = 0;
+		auto thin = [&](size_t i) { return S[i] > -12 && D[i] + OPEN <= 0; }; auto body = [&](size_t i) { return D[i] + OPEN > 0; };
 		for (int z = 0; z < NZ; z++) for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++)
 		{
-			size_t i = id(x, y, z); float q = Q[i], o = D[i] + OPEN, hi = o + 12; all += q > 0;
-			if (q > hi) { float k = smoothstep(40, 80, q - o) * smoothstep(.25f, .45f, M[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]); cut += q > 0 && hi <= 0 && k > .5f; q = lerp(q, max(hi, -FAR), k); }      // 淡的薄雲（透得到海的那種）不碰，不然底層會破洞
-			S[i] = q;
-		} fprintf(stderr, "拿掉細尖和碎屑 %.4f\n", cut / double(all));
+			size_t i = id(x, y, z); float q = Q[i], o = D[i] + OPEN; all += q > 0; S[i] = q; if (q < o + 6 || body(i)) continue; bool dn = false, up = false; for (int k = 1; k <= 4; k++) { dn |= z >= k && body(id(x, y, z - k)); up |= z + k < NZ && body(id(x, y, z + k)); }
+			if (dn && !up) { S[i] = lerp(q, max(o + 6, -FAR), smoothstep(20, 50, q - o)); tip += q > 0 && S[i] <= 0; }
+		}
+		std::vector<uint8_t> seen(S.size(), 0); std::vector<size_t> c;
+		for (size_t i0 = 0; i0 < S.size(); i0++) if (!seen[i0] && thin(i0))
+		{
+			bool touch = false; c.assign(1, i0); seen[i0] = 1; for (size_t a = 0; a < c.size(); a++) { int x = (int)(c[a] % NX), y = (int)(c[a] / NX % NX), z = (int)(c[a] / N); for (int k = 0; k < 6; k++) { int zz = z + (k == 4) - (k == 5); if (zz < 0 || zz >= NZ) continue; size_t j = id(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3), zz); if (body(j)) touch = true; else if (!seen[j] && thin(j)) { seen[j] = 1; c.push_back(j); } } }
+			if (!touch && c.size() < 150) { bit += c.size(); for (size_t a : c) { int x = (int)(a % NX), y = (int)(a / NX % NX), z = (int)(a / N); for (int k = -1; k <= 1; k++) for (int b = -1; b <= 1; b++) for (int d = -1; d <= 1; d++) if (z + k >= 0 && z + k < NZ) { size_t j = id(x + d, y + b, z + k); if (!body(j)) S[j] = min(S[j], -60.f); } } }
+		}
+		fprintf(stderr, "剪掉雲頂針刺 %.4f、碎屑 %.4f\n", tip / double(all), bit / double(all));
 	}
 	redist(); Q.clear(); Q.shrink_to_fit();
 	std::vector<uint8_t> o8(D.size()); par((int)(D.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) o8[o + x] = (uint8_t)lrintf(clamp((D[o + x] + 384) / 640, 0, 1) * 255); }); wr(out + "/S.u8", o8); clouds(o8, out);
