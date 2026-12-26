@@ -104,7 +104,7 @@ public class Installer
                 {
                     using (var z = new DeflateStream(f, CompressionMode.Decompress, true)) using (var w = new FileStream(path, FileMode.Create, FileAccess.Write))
                     {
-                        int n; while ((n = z.Read(buf, 0, buf.Length)) > 0) { if (Stop) throw new OperationCanceledException(); h.TransformBlock(buf, 0, n, null, 0); w.Write(buf, 0, n); got += n; Interlocked.Add(ref Done, n); }
+                        int n; while (got < e.Bytes && (n = z.Read(buf, 0, (int)Math.Min(buf.Length, e.Bytes - got))) > 0) { if (Stop) throw new OperationCanceledException(); h.TransformBlock(buf, 0, n, null, 0); w.Write(buf, 0, n); got += n; Interlocked.Add(ref Done, n); }
                     }
                     h.TransformFinalBlock(buf, 0, 0); bool same = got == e.Bytes; for (int i = 0; same && i < 32; i++) same = h.Hash[i] == e.Sha[i];
                     if (!same) throw new InvalidDataException("安裝檔壞了（" + e.Path + "），請重新下載。");
