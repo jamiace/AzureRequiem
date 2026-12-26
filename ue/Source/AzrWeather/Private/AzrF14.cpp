@@ -1,6 +1,7 @@
 // AAzrF14 實作
 #include "AzrF14.h"
 
+#include "Components/PostProcessComponent.h"
 #include "Components/SceneCaptureComponentCube.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -19,6 +20,8 @@
 DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
 
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
+
+static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
 {
@@ -113,6 +116,8 @@ bool AAzrF14::Build()
 	EnvCap->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDRNoAlpha; EnvCap->HiddenActors.Add(this);
 	FEngineShowFlags& F = EnvCap->ShowFlags; F.SetAntiAliasing(false); F.SetTemporalAA(false); F.SetMotionBlur(false); F.SetBloom(false); F.SetEyeAdaptation(false); F.SetPostProcessing(false); F.SetLumenGlobalIllumination(false); F.SetLumenReflections(false); F.SetScreenSpaceReflections(false); F.SetAmbientOcclusion(false); F.SetTranslucency(false);
 	F.SetAtmosphere(true); F.SetCloud(true); F.SetFog(true);
+	// 引擎預設把材質 AO 也乘在自發光上：機身 AO 是 0，四周實景的光會整個被乘掉（12-26 實拍，背光面全黑）。只在有飛機時關掉這個乘法
+	UPostProcessComponent* PP = NewObject<UPostProcessComponent>(this); PP->SetupAttachment(Root); PP->bUnbound = true; PP->Priority = 1000.f; PP->Settings.bOverride_AmbientOcclusionStaticFraction = true; PP->Settings.AmbientOcclusionStaticFraction = 0.f; PP->RegisterComponent();
 	EnvCap->bCaptureEveryFrame = EnvAsk > 0; EnvCap->RegisterComponent();
 
 	for (const FMat& M : Mats)
@@ -152,6 +157,13 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		N.Deg = N.Part.role == 7 ? -Sweep * N.Part.side : azrw::plane::RigAngleDeg(N.Part, S, Sweep);      // 7＝外翼：繞模型的直立軸往後掠
 		Parts[I]->SetRelativeRotation(N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-N.Deg)));
 	}
+	if (CVarF14EnvLog.GetValueOnGameThread() > 0 && EnvRT && ApplyCount++ % 4 == 3 && ApplyCount < 60)
+		if (FTextureRenderTargetCubeResource* R = static_cast<FTextureRenderTargetCubeResource*>(EnvRT->GameThread_GetRenderTargetResource()))
+			for (int32 K = 0; K < 6; K++)
+			{
+				TArray<FFloat16Color> Px; R->ReadFloat16Pixels(Px, FReadSurfaceDataFlags(RCM_MinMax, ECubeFace(K))); FVector3d A(0, 0, 0); for (const FFloat16Color& C : Px) A += FVector3d(C.R.GetFloat(), C.G.GetFloat(), C.B.GetFloat()) / FMath::Max(Px.Num(), 1);
+				UE_LOG(LogAzrF14, Log, TEXT("四周實景第 %d 面平均 %.3f %.3f %.3f（%d 點）"), K, A.X, A.Y, A.Z, Px.Num());
+			}
 	const double Nz = azrw::plane::NozzleClose(S);
 	if (FMath::Abs(Nz - NozzleSet) > .002) { NozzleSet = Nz; for (UMaterialInstanceDynamic* D : Mids) D->SetScalarParameterValue(TEXT("NozzleClose"), static_cast<float>(Nz)); }
 }

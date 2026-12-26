@@ -130,16 +130,16 @@ private:
 };
 
 // 攝影機：繞著飛機的位置。az 180＝正後方、90＝右側、0＝正前方；el 往上；aim＝看飛機上方多少公尺（追尾時機身才落在畫面下三分之一）
-struct PlaneCam { double az = 180, el = 12.5, dist = 16.1, aim = 2.3; };
-inline PlaneCam CamByName(const std::string& n)      // 追尾照網頁：後 15.7 m、上 3.6 m
+struct PlaneCam { double az = 180, el = 12, dist = 21, aim = 3.2; };
+inline PlaneCam CamByName(const std::string& n)      // 追尾比網頁（後 15.7 m、上 3.6 m）退後約 5 m：Unreal 這邊視角一樣、機身佔滿畫面，看不到四周的雲【提案】
 {
-	if (n == "side") return {95, 6, 17, 0};
-	if (n == "left") return {-95, 6, 17, 0};
-	if (n == "front") return {28, 9, 17, 0};
-	if (n == "top") return {150, 48, 17, .3};
-	if (n == "belly") return {140, -22, 17, 0};
+	if (n == "side") return {95, 6, 20, 0};
+	if (n == "left") return {-95, 6, 20, 0};
+	if (n == "front") return {28, 9, 20, 0};
+	if (n == "top") return {150, 48, 21, .3};
+	if (n == "belly") return {140, -22, 20, 0};
 	if (n == "canopy") return {48, 22, 9.5, .6};
-	if (n == "tail") return {160, 8, 11, .5};
+	if (n == "tail") return {160, 8, 13, .5};
 	if (n == "far") return {180, 10, 34, 4};
 	return {};
 }

@@ -43,4 +43,5 @@ private:
 	UPROPERTY() TObjectPtr<USceneCaptureComponentCube> EnvCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
 	double NozzleSet = -1;
+	int32 ApplyCount = 0;
 };

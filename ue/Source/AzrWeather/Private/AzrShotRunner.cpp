@@ -595,7 +595,8 @@ void AAzrShotRunner::PlaceFly(double T)
 		if (AAzrDronePawn* Pawn = FindDrone(); Pawn && Jet)
 		{
 			const azrw::plane::PlaneState S = PlanePath.At(T); Jet->Apply(S);
-			azrw::plane::V3 C, L; azrw::plane::PlaceCam(S, azrw::plane::CamAt(PlaneCams, T), C, L);
+			static const float CamMove = [] { float K = 4.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCamMove="), K); return FMath::Max(K, .001f); }();      // 換角度花幾秒
+			azrw::plane::V3 C, L; azrw::plane::PlaceCam(S, azrw::plane::CamAt(PlaneCams, T, CamMove), C, L);
 			const FRotator R = FRotationMatrix::MakeFromXZ(FVector(L.x, L.y, L.z), FVector(S.camUp.x, S.camUp.y, S.camUp.z)).Rotator();
 			Pawn->RollDeg = R.Roll;
 			Pawn->Teleport(C.x, C.y, C.z, R.Yaw, R.Pitch);
@@ -674,6 +675,8 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 			{
 				Jet = GetWorld()->SpawnActor<AAzrF14>();
 				if (Jet && !Jet->Build()) { Jet->Destroy(); Jet = nullptr; }      // 缺素材：照舊只飛鏡頭，記錄裡有錯誤
+				static TAutoConsoleVariable<float> CVarNear(TEXT("azr.F14CloudNear"), 24.f, TEXT("有飛機時，鏡頭前幾公尺內的雲慢慢變淡（沒有飛機時是 60）；小＝飛機進雲被遮得更快"));      // 飛機離鏡頭約 21 m【提案】
+				if (Jet) Dir->VolNearFadeM = CVarNear.GetValueOnGameThread();
 				if (Jet) PlaneCsv = TEXT("frame,sim_s,speed_ms,alpha,n_g,pitch,roll,yaw,throttle,ab,brake,sweep") + Jet->SurfaceCsv(true) + TEXT("\n");
 			}
 		}
@@ -693,8 +696,11 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 	if (Stage == EStage::Fly)
 	{
 		if (bFlyDump && GJpgPending > 24) return;
-		FlyTime += DeltaSeconds;
+		static const float Skip = [] { float K = 1.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySkip="), K); return K; }();      // -AzrFlySkip=8：一格跨 8 格的路程（雲端很慢，只抽看幾格用；風不會跟著跳）
+		FlyTime += DeltaSeconds * Skip;
 		PlaceFly(FlyTime);
+		FString FX;      // -AzrFlyExec=指令：飛到第 2 格時在主控台打這個指令（ProfileGPU 看一格的時間花在哪）
+		if (Frames == 2 && GEngine && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyExec="), FX, false)) GEngine->Exec(GetWorld(), *FX);
 		// -AzrFlyWeather=rain@5：飛到第 5 秒時切成這種天氣，照遊戲裡的過渡慢慢變（錄晴轉雨用）
 		FString FW, FWName, FWAt;
 		if (!bFlyWeatherDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyWeather="), FW, false) && FW.Split(TEXT("@"), &FWName, &FWAt) && FlyTime >= FCString::Atod(*FWAt))
