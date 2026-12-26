@@ -34,6 +34,7 @@ static TAutoConsoleVariable<int32> CVarLightFrames(TEXT("azr.CloudPass.LightFram
 static TAutoConsoleVariable<float> CVarLightTau(TEXT("azr.CloudPass.LightTau"), .4f, TEXT("視線累積多濃（光學厚度）打一次光【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarFast(TEXT("azr.CloudPass.Fast"), 1.f, TEXT("1＝空的、很薄的地方走大步、隔遠一點才打光；2＝再加上前面擋掉 98% 就停、遠處往太陽只取 5 點、很薄的地方打光門檻加倍；0＝照原本密密地走（核對畫質用）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarCapCoarse(TEXT("azr.CloudPass.EnvCoarse"), 1, TEXT("F-14 四周實景（機身反光）裡的雲：1＝算粗一點，0＝和主畫面一樣細"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarAir(TEXT("azr.CloudPass.AirOpaque"), 0, TEXT("雲和鏡頭之間的空氣多遠：1＝照看得到的雲在哪裡平均，0＝同引擎，照走過的長度平均（近處的雲會罩上遠方的白霧）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarExact(TEXT("azr.CloudPass.ExactLight"), 0, TEXT("核對用：1＝不用立體陽光資料，每次打光照原本往太陽取 48 點"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarTiles(TEXT("azr.CloudPass.Tiles"), 4, TEXT("畫雲分幾條橫帶送出：一次送太長，顯示卡會逾時重置"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarVelocity(TEXT("azr.CloudPass.Velocity"), 1, TEXT("1＝把雲自己的移動寫給 TSR，雲才不會拖影【提案】"), ECVF_RenderThreadSafe);
@@ -147,6 +148,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, Detail)
 		SHADER_PARAMETER(float, Fast)
 		SHADER_PARAMETER(float, ExactLight)
+		SHADER_PARAMETER(float, AirOpaque)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -258,7 +260,7 @@ constexpr int32 kFullSplit = 16;      // 整份重算時分幾次送出
 // 畫面和天空拍攝共用的：光、相位、資料
 void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextureRef const (&Tau)[2])
 {
-	X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
+	X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
 	for (int32 I = 0; I < 9; I++) X->SkyBand[I] = G.In.Band[I];
 	X->AwayA = G.In.AwayA; X->AwayB = G.In.AwayB; X->CloudK0 = FVector4f(G.In.CloudK[0]); X->CloudK1 = FVector4f(G.In.CloudK[1]);
