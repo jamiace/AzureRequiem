@@ -18,10 +18,9 @@ bool UAzrFlightSound::Init(int32& SampleRate) { NumChannels = 2; Mix.Init(Sample
 
 int32 UAzrFlightSound::OnGenerateAudio(float* OutAudio, int32 NumSamples) { Mix.Render(Heard, OutAudio, NumSamples / 2); return NumSamples; }
 
-void UAzrFlightSound::Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp, double Dt)
+void UAzrFlightSound::Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp)
 {
 	Now.active = bFlying; Now.ab = Air.afterburner; Now.highG = Air.highG; Now.stall = Air.stalled || Air.stallWarn; Now.pullUp = bPullUp && bFlying; Now.throttle = Air.throttle; Now.abLevel = Air.abVis;
 	Now.speed = Air.speed / FMath::Max(1.0, azr::VmaxAt(Def, Air.pos.y)); Now.g = Air.g; Now.volume = Volume; Now.flight = FlightVolume;
-	if (bFlying && Boom.Step(Air.speed, Dt)) Now.booms++;
 	SynthCommand([this, S = Now]() { Heard = S; });
 }

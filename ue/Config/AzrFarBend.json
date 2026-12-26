@@ -14,6 +14,8 @@
     "M_AzrF14Glass": "同 M_AzrF14",
     "M_AzrF14Flame": "同 M_AzrF14（後燃器，離飛機 12 m 內）",
     "M_AzrF14Heat": "同 M_AzrF14（熱浪，離飛機 50 m 內）",
+    "M_AzrBoom": "爆炸、煙、火星：AzrBoom.cpp 排看板時每一顆的位置先用 AzrFarBend::VisualPos 換過，材質不用再彎",
+    "M_AzrBoomWave": "同 M_AzrBoom（震波的空氣扭曲）",
     "M_AzrF14Mist": "同 M_AzrF14（水氣、翼尖尾跡，離飛機約 500 m 內）",
     "M_AzrCloud": "體積雲：在雲自己的著色器裡彎（AzrSkyKit.ush 的 AzrKit_Bend）",
     "M_AzrCloudDiag": "體積雲除錯用",

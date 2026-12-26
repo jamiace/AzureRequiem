@@ -27,6 +27,12 @@ public:
 	bool Build();
 	/** 擺到這一刻的位置、姿態，轉所有舵面 */
 	void Apply(const azrw::plane::PlaneState& S);
+	/** 機鼻視角：藏起機身和火焰，煙和水花照畫（同網頁） */
+	void SetNose(bool bOn);
+	/** 這一格剛好突破音速（鏡頭震一下） */
+	bool TakeBoom() { const bool b = Fx.bBoomed; Fx.bBoomed = false; return b; }
+	/** 飛機四周的實景：爆炸的煙也用它當天光 */
+	UTextureRenderTargetCube* Env() const { return EnvRT; }
 	/** 後燃器、翼尖尾跡、水氣（鏡頭擺好以後才叫，看板要朝向鏡頭） */
 	void UpdateFx(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night) { Fx.Update(Path, T, CamCm, Night); }
 	/** 這一刻各舵面實際轉了幾度（寫 fly_plane.csv，查舵面有沒有動用） */
@@ -56,6 +62,7 @@ private:
 	uint64 EnvFrame = 0;
 	FVector EnvAt = FVector(1e12), EnvSun = FVector::ZeroVector;
 	FAzrF14Fx Fx;
+	bool bNightMoon = false;
 	double NozzleSet = -1;
 	int32 ApplyCount = 0;
 };

@@ -91,10 +91,10 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 				RT->InitAutoFormat(kW, kH);
 				RT->UpdateResourceImmediate(true);
 				ShRT.Add(RT);
-				for (int32 L = 0; L < 3; L++) ShMid.Add(UMaterialInstanceDynamic::Create(Mat, this));
+				for (int32 L = 0; L < 3; L++) { ShMid.Add(UMaterialInstanceDynamic::Create(Mat, this)); BindSky(ShMid.Last()); }
 			}
-			for (const TCHAR* Name : {TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolS.VT_AzrVolS"), TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolV.VT_AzrVolV")})
-				if (UTexture* T = LoadObject<UTexture>(nullptr, Name)) ShVol.Add(T);
+			for (const TCHAR* Name : {TEXT("VT_AzrVolS"), TEXT("VT_AzrVolV")})
+				if (UTexture* T = SkyTexture(Name)) ShVol.Add(T);
 		}
 		else UE_LOG(LogAzrCloudShadow, Warning, TEXT("找不到 M_AzrCloudShadowMap（先用 AZR_GROUND_ONLY=ocean_v2 跑 ue/Scripts/build_ground_content.py）：雲影照舊每點逐步走，比較慢"));
 	}
