@@ -17,7 +17,7 @@
 #define AZRH_ARGS Texture2D VolHi, SamplerState HiSmp, Texture3D Shape, SamplerState Smp
 #define AZRH_PASS VolHi, HiSmp, Shape, Smp
 #endif
-static const float AZRH_Z0 = 5100.0;      // 這個高度以上才是上層雲（m）。要高過低雲最高點、低過 AZRH_MID0 − 120
+static const float AZRH_Z0 = AZRV_Z0 + AZRV_H + 20.0;      // 這個高度以上才是上層雲（m）。跟著低雲的範圍走（AzrCloudVol.ush，要先 include），低雲長高不會被切平；要低過 AZRH_MID0 − 120
 static const float AZRH_MID0 = 6500.0;
 static const float AZRH_MID1 = 7470.0;
 static const float AZRH_CI0 = 10000.0;

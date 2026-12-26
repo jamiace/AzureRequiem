@@ -185,7 +185,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 		{
 			const bool hiOn = J[64] > 0; const float ztop = hiOn ? AZRH_CI1 + 200 : AZRV_Z0 + AZRV_H;      // J[64]＝1：上層雲（AzrCloudVolHigh.ush）
 			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = J[65] > 0 ? J[65] : g.f() /* J[65]：整張用同一個起點，量「換起點會差多少」 */; AzrVolK = pw * min(max(dot(d, norm(float3(J[14], J[15], J[16]))), .6f), 1.f) /* 同 AzrVol_Pt */; float3 Q[3], E; float pw_ = 0; t = 0; Q[0] = Q[1] = Q[2] = E;
-			for (int it = 0; it < (J[17] > 150 ? 6000 : 3000) && t < J[17] * 1000 && T > .005f; it++)
+			for (int it = 0; it < 20000 && t < J[17] * 1000 && T > .005f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > ztop && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
 				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
