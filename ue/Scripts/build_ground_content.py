@@ -32,6 +32,8 @@ TERRAIN_MAT = MAT_DIR + "/M_AzrIslandTerrain"
 MAP_PATH = "/Game/AzrWeather/Maps/WeatherLab"
 OCEAN_USH = "/Project/AzrWeather/AzrOcean.ush"
 OCEAN_V2_USH = "/Project/AzrWeather/AzrOceanV2.ush"
+ONLY = os.environ.get("AZR_GROUND_ONLY", "")      # ocean_v2＝只重建 M_AzrOceanV2（改了海面的 .ush 或這支的海面材質時用），關卡、島、舊海面都不動
+SEA_SHADOW_USH = "/Project/AzrWeather/AzrSeaShadow.ush"      # 雲影落在海面
 OCEAN_V2_MAT = MAT_DIR + "/M_AzrOceanV2"
 OCEAN_V2_TEX_DIR = "/Game/AzrWeather/Textures/OceanV2"
 OCEAN_V2_SRC = os.environ.get("AZR_OCEAN_V2_DIR", "D:/Azure_Unreal/ue_import/ocean_v2")
@@ -505,6 +507,12 @@ def _tex_settings(tex, mips):
 def ocean_v2_textures():
     """6 張浪貼圖（第 0、1、2 層 × A、B）→ VolumeTexture。回傳 {"A0": tex, ...}；缺檔回傳 None"""
     out = {}
+    if ONLY == "ocean_v2":      # 只重建海面材質：貼圖用已經匯好的
+        out = {t + str(c): EAL.load_asset(OCEAN_V2_TEX_DIR + "/VT_AzrOceanV2_%s%d" % (t, c)) for c in range(3) for t in ("A", "B")}
+        if all(out.values()):
+            return out
+        fail("浪貼圖還沒匯入：先不加 AZR_GROUND_ONLY 整支跑一次")
+        return None
     EAL.make_directory(OCEAN_V2_TEX_DIR)
     for c in range(3):
         for tag in ("A", "B"):
@@ -626,10 +634,10 @@ def build_ocean_v2(mpc):
              ("SunDirection", g.param("SunDirection")), ("SunE", g.param("SunGroundIlluminance")), ("Refl", g.param("OceanReflection")),
              ("Sea22Sky", g.param("OceanSea22Sky")), ("Sea22Spark", g.param("OceanSea22Spark")),
              ("Sea22Trough", g.param("OceanSea22Trough")), ("Sea22Isle", g.param("OceanSea22Isle")), ("Sea22Haze", g.param("OceanSea22Haze")), ("Sea22Near", g.param("OceanSea22Near")), ("Sea22Line", g.param("OceanSea22Line")), ("Sea22Fly", g.param("OceanSea22Fly")), ("Sea22Grad", g.param("OceanSea22Grad")), ("Sea22Ripple", g.param("OceanSea22Ripple")), ("Sea22Night", g.param("OceanSea22Night")), ("Sea22Day", g.param("OceanSea22Day")), ("Sea22Glow", g.param("OceanSea22Glow")), ("Sea22Rich", g.param("OceanSea22Rich")), ("Sea22Shore", g.param("OceanSea22Shore")), ("Sea22High", g.param("OceanSea22High")), ("Sea22Even", g.param("OceanSea22Even")), ("Sea22Fan", g.param("OceanSea22Fan")), ("Sea22Real", g.param("OceanSea22Real")), ("Sea22Surf", g.param("OceanSea22Surf")), ("Sea22Occ", g.param("OceanSea22Occ")), ("OcSunVis", sunvis), ("Sea22KitHaze", g.param("CloudRealKitHaze")), ("Sea22SkyE", g.param("CloudSkyIrr0")), ("Sea22City", g.param("CloudRealKitCity")), ("Sea22CityE", g.param("CloudRealKitCityE")), ("Sea22CityN", g.param("CloudRealKitCityN")), ("Sea22NightA", g.param("CloudNightAmbient"))] + texin
-    ps_code = ("AZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
+    ps_code = ("AZR_SEA_SUN = AzrSea_Lit(CamRelCm);\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
                "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
-               "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\n"
+               "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nAzrLit = S.Lit;\n"
                "float3 V = normalize(-CamRelCm);\n"
                "uint2 Px = uint2(Parameters.SvPosition.xy);\n"
                "float2 Rnd = float2(ViewScalarBlueNoise(Px, View.StateFrameIndex), ViewScalarBlueNoise(Px + uint2(37, 71), View.StateFrameIndex));\n"
@@ -660,8 +668,8 @@ def build_ocean_v2(mpc):
                # 打中島時鏡面反射關成 0，引擎會以為這裡完全不反光、把水裡的光整份放出來 → 暗崖下面反而發亮；自己扣掉反射走的那一份（總消光不變）
                "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\n"
                "return Jn.xyz;")
-    surf = g.custom("新海面：法線＋粗糙度＋泡沫＋水色＋浪頭透光", ps_code, ps_in, F3, include=inc,
-                    outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1), ("AzrIsl", F3), ("AzrHit", F1)])
+    surf = g.custom("新海面：法線＋粗糙度＋泡沫＋水色＋浪頭透光", ps_code, ps_in, F3, include=inc + [SEA_SHADOW_USH],
+                    outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1), ("AzrIsl", F3), ("AzrHit", F1), ("AzrLit", F3)])
     g.prop(surf, unreal.MaterialProperty.MP_NORMAL)
     g.prop(surf, unreal.MaterialProperty.MP_ROUGHNESS, "AzrRough")
     gweb = g.param("OceanGridWeb")
@@ -671,6 +679,7 @@ def build_ocean_v2(mpc):
     base = g.custom("新海面表層顏色（泡沫＋舊網格畫法）",
                     "float4 L = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z);\nreturn lerp(FoamCol.rgb, L.rgb, L.a);",
                     [("GridQCm", gridq), ("G", G), ("GridWeb", gweb), ("FoamCol", g.param("OceanFoamColor"))], F3, include=OCEAN_USH)
+    base = g.custom("泡沫也吃雲影", "return Base * Lit;", [("Base", base), ("Lit", (surf, "AzrLit"))], F3, include=None)
     g.prop(mul_node(g, mul_node(g, base, hz_mul), keep), unreal.MaterialProperty.MP_BASE_COLOR)
     spec = g.node(unreal.MaterialExpressionMultiply, -700)
     g.connect(g.const(0.25), "", spec, "A"); g.connect(g.param("OceanReflection"), "", spec, "B")
@@ -803,6 +812,10 @@ def place_actors(ocean_mat, terrain_mat, mpc, ocean_v2=None):
 def main():
     mpc = ensure_mpc()
     if mpc is None:
+        return
+    if ONLY == "ocean_v2":
+        build_ocean_v2(mpc)
+        log("完成（只重建新海面材質）")
         return
     ocean = build_ocean(mpc)
     ocean_v2 = build_ocean_v2(mpc)

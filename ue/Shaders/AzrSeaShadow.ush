@@ -1,0 +1,26 @@
+// AzrSeaShadow.ush：雲影落在海面。每個像素讀引擎的雲影圖（同一片雲，沿太陽方向穿過雲層累積的光學厚度），算陽光剩幾成。
+//   影子的位置、形狀、大小都由雲和太陽決定，這裡不加任何圖案，也不看鏡頭離多遠。
+//   為什麼不用引擎內建的（r.Water.SingleLayerWater.SupportCloudShadow，預設 0＝海面沒有雲影）：它只在海面網格的頂點算，網格 8 m 起往外每格大 8%，10 km 外一格約 700 m，影子會糊掉，還會跟著鏡頭移動。
+#pragma once
+static const float AZRSS_K = 0.1125;      // 0.75 ×（1 − 0.85）：雲滴把光大多往前散，照進雲的光有 1/(1+K·厚度) 從底下出來（同 tools/ue/sunlight/bake_g.cpp 的 K）。薄雲的影子淡、厚雲的影子深
+#if PIXELSHADER && MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED
+#define AZRSS_P SingleLayerWater.ForwardDirLightCloudShadow
+float AzrSea_Tap(float2 Uv) { return 1.0 / (1.0 + AZRSS_K * AZRSS_P.CloudShadowmapTexture.SampleLevel(AZRSS_P.CloudShadowmapSampler, Uv, 0).b); }
+float AzrSea_Lit(float3 CamRelCm)
+{
+	if (AZRSS_P.CloudShadowmapStrength <= 0.0) return 1.0;
+	float4 c = mul(float4(CamRelCm + ResolvedView.TranslatedWorldCameraOrigin, 1.0), AZRSS_P.CloudShadowmapTranslatedWorldToLightClipMatrix);
+	float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5; uint w = 1, h = 1; AZRSS_P.CloudShadowmapTexture.GetDimensions(w, h);
+	// 一格約 117 m：用平滑的三次內插（四次取樣），影子邊才不會一格一格
+	float2 p = uv * float2(w, h) - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
+	float2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3, a = w0 + w1, b = w2 + w3;
+	float2 u0 = (i - 0.5 + w1 / a) / float2(w, h), u1 = (i + 1.5 + w3 / b) / float2(w, h);
+	float lit = a.y * (a.x * AzrSea_Tap(u0) + b.x * AzrSea_Tap(float2(u1.x, u0.y))) + b.y * (a.x * AzrSea_Tap(float2(u0.x, u1.y)) + b.x * AzrSea_Tap(u1));
+	// 雲影圖的邊（離鏡頭 50 km 以上）：慢慢換成整張圖的平均，不留一條線
+	float e = smoothstep(0.44, 0.49, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+	if (e > 0.0) { float m = 0.0; [loop] for (int k = 0; k < 32; k++) { float r = 0.46 * sqrt((k + 0.5) / 32.0), t = k * 2.399963; m += AzrSea_Tap(0.5 + r * float2(cos(t), sin(t))) / 32.0; } lit = lerp(lit, m, e); }
+	return lerp(1.0, lit, AZRSS_P.CloudShadowmapStrength);
+}
+#else
+float AzrSea_Lit(float3 CamRelCm) { return 1.0; }
+#endif
