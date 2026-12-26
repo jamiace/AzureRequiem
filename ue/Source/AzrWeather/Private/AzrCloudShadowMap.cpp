@@ -34,6 +34,7 @@ bool StillBuilding(const UTexture* T)
 	return false;
 #endif
 }
+constexpr int32 kDisturbSpeed = 8;      // 核彈推開雲時雲變得快：一格多畫幾塊，約 12 格一張【提案】
 constexpr double kMinElDeg = 1.0;      // 再低影子已經收光了（AzrSun_Vol 的 K）
 }
 
@@ -42,7 +43,7 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 	ShBuild = Round;
 	ShTile = 0;
 	// 這張開始完全顯示的時刻：第一張一畫好就用；之後是畫完、再混完一輪
-	const double Ahead = double(kTiles) / FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (ShHave == 0 ? 0.25 : 2.0);
+	const double Ahead = double(kTiles) / (FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0);
 	const double El = FMath::Max(kMinElDeg, SunState.elevationDeg + ShElRate * Ahead);
 	double E, N, U;
 	azrw::DirectionFromAzEl(SunState.azimuthDeg + ShAzRate * Ahead, El, N, E, U);
@@ -115,7 +116,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 
 	const bool bOnce = CVarShadowMap.GetValueOnGameThread() == 2;
 	if (bOnce && ShHave > 0 && GFrameCounter % 12 != 0) return;
-	const int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (ShHave == 0 ? 4 : 1), 1, kTiles);
+	const int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
 	UCanvas* Canvas = nullptr;
 	FVector2D CanvasSize;
 	FDrawToRenderTargetContext Ctx;

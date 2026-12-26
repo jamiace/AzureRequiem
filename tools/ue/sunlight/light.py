@@ -44,7 +44,7 @@ SUNEL = [3., 7., 13., 22., 40., 65.]; SUNK = (SUNEL, [2.9, 3.4, 2.6, 2.75, 2.85,
 def sunk(el, P): return float(np.interp(el, *SUNK)) if P.get("sunk", 1) else 1.
 
 
-SHN = 48
+SHN = 48      # 變形動態（cloud_evo/film.py）會改小
 
 
 def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走出雲層頂（top km）。太陽低時要穿過一長串雲，追太短會漏光、點太少會漏掉中間的雲
@@ -67,8 +67,8 @@ def meter(airs, P):      # 測光：整個天空的平均亮度（mp＝平均的
 
 
 def exe(vol=False):      # vol＝固定立體雲（雲是一個資料夾：tools/ue/cloud_vol/build.sh 再跑 bake_g）
-    S = HERE + "/../../../ue/Shaders"; e = TMP + ("/render_vol" if vol else "/render"); src = [HERE + "/render.cpp", S + "/AzrSunLight.ush"] + [S + "/AzrCloudVol.ush", S + "/AzrCloudVolSun.ush", S + "/AzrCloudVolHigh.ush"] * vol
-    if not os.path.exists(e) or os.path.getmtime(e) < max(map(os.path.getmtime, src)): subprocess.check_call((["clang++", "-w", "-DAZR_VOL", "-pthread"] if vol else ["g++", "-fopenmp"]) + ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-I" + S, src[0], "-o", e])
+    S = HERE + "/../../../ue/Shaders"; e = TMP + ("/render_vol" if vol else "/render"); src = [HERE + "/render.cpp", S + "/AzrSunLight.ush"] + [S + "/AzrCloudVol.ush", S + "/AzrCloudVolSun.ush", S + "/AzrCloudVolHigh.ush", S + "/AzrCloudDisturb.ush", S + "/AzrSunScatter.ush", S + "/../Source/AzrWeather/Public/Core/AzrCloudDisturb.h"] * vol
+    if not os.path.exists(e) or os.path.getmtime(e) < max(map(os.path.getmtime, src)): subprocess.check_call((["clang++", "-w", "-DAZR_VOL", "-pthread"] if vol else ["g++", "-fopenmp"]) + ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-I" + S, "-I" + S + "/../Source", src[0], "-o", e])
     return e
 
 
@@ -77,7 +77,7 @@ _run, _lock = {}, threading.Lock()
 
 def run(vol, line):      # 雲只讀一次：算圖程式開著，一行一格
     with _lock:
-        if vol not in _run: _run[vol] = subprocess.Popen([exe(os.path.isdir(vol)), vol], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); atexit.register(_run[vol].stdin.close)
+        if vol not in _run: _run[vol] = subprocess.Popen([exe(os.path.isdir(vol.split("|")[0])), *vol.split("|")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); atexit.register(_run[vol].stdin.close)
         p = _run[vol]; p.stdin.write(line); p.stdin.flush()
         if p.stdout.readline() != "ok\n": raise RuntimeError("算圖程式中斷")
 
@@ -163,7 +163,7 @@ def sungain(el): return 1 - .38 * float(ss((el - 5) / 10))
 def sunvol(vol, sdir):
     import glob
     if vol not in _sv:
-        h = sorted(int(f[-7:-3]) for f in glob.glob(vol + "/Sun_*.u8")); _sv[vol] = [(when(x / 100)[0], x) for x in h]
+        h = sorted(int(f[-7:-3]) for f in glob.glob(vol + "/Sun_[0-9]*.u8")); _sv[vol] = [(when(x / 100)[0], x) for x in h]
     t = _sv[vol]; az = np.degrees(np.arctan2(sdir[0], sdir[1])) % 360
     if not t: return None
     i = int(np.clip(np.searchsorted([a for a, _ in t], az) - 1, 0, max(len(t) - 2, 0))); j = min(i + 1, len(t) - 1); m = 0. if i == j else float(np.clip((az - t[i][0]) / (t[j][0] - t[i][0]), 0, 1))
@@ -171,8 +171,9 @@ def sunvol(vol, sdir):
 
 
 def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sky=1., band=None):
-    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, VOLTOP if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1) * sungain(np.degrees(np.arcsin(sdir[2]))); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[70] = P.get("plane", 0); J[71:99] = 0 if band is None else np.r_[band[0].ravel(), band[1]]; J[67] = P.get("nolow", 0); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
-    if mode == "ue" and P.get("sv", 1) and Es > 0 and os.path.isdir(vol): mode = sunvol(vol, sdir) or mode
+    J = np.zeros(128, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, VOLTOP if os.path.isdir(vol.split("|")[0]) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1) * sungain(np.degrees(np.arcsin(sdir[2]))); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[70] = P.get("plane", 0); J[71:99] = 0 if band is None else np.r_[band[0].ravel(), band[1]]; J[67] = P.get("nolow", 0); J[100:110] = (list(P.get("dis", ())) + [0] * 10)[:10]; J[110] = bool(P.get("live")); J[111] = P.get("mix", 0); J[112] = P.get("nofire", 0); J[113] = P.get("t", 0); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
+    if mode == "ue" and P.get("live"): mode = "ue:%s:%s:0" % ((P["live"],) * 2)
+    elif mode == "ue" and P.get("sv", 1) and Es > 0 and os.path.isdir(vol): mode = sunvol(vol, sdir) or mode
     n = tempfile.mktemp(dir=TMP); np.concatenate([J, T.astype("f4").ravel()]).astype("f4").tofile(n + ".j"); run(vol, "%s.j %s.o %s %d\n" % (n, n, mode, spp)); a = np.fromfile(n + ".o", "f4").reshape(h, w, 8); os.remove(n + ".j"); os.remove(n + ".o"); return a
 
 
@@ -245,7 +246,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON, haze(sel0), dayhaze(sel0), twi(sel0), oz(sel0)))
     else: Em = 0.
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)
-    k6 = six(airs, 294.9 if os.path.isdir(vol) else saz, 1.8, cover, P); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky, (bands(airs, 1.8, cover, P), bandk(sel0)) if P.get("band", 1) and bandk(sel0) > 0 else None)
+    k6 = six(airs, 294.9 if os.path.isdir(vol.split("|")[0]) else saz, 1.8, cover, P); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky, (bands(airs, 1.8, cover, P), bandk(sel0)) if P.get("band", 1) and bandk(sel0) > 0 else None)
     y, x = np.mgrid[0:h, 0:w] + .5; d = fw + rt * tx * ((x / w * 2 - 1)[..., None]) + up * tx * h / w * ((1 - y / h * 2)[..., None]); d /= np.linalg.norm(d, axis=-1, keepdims=True); az, el = np.degrees(np.arctan2(d[..., 0], d[..., 1])), np.degrees(np.arcsin(d[..., 2]))
     dip = np.degrees(np.arccos(U.RB / (U.RB + hk))); sea = el < -dip; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
     from scipy.ndimage import zoom, gaussian_filter as gf

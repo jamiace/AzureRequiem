@@ -15,6 +15,7 @@ public class AzrWeatherShaders : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "CoreUObject", "Engine", "Renderer" });
 		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("Renderer"), "Private"));      // BlueNoise.h、ScenePrivate.h
 		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("Renderer"), "Internal"));      // ScenePrivate.h 會用到
+		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "../AzrWeather/Public"));      // 只用 Core/ 底下的純數學標頭（AzrNukeShow.h），不連到 AzrWeather
 		PrivateIncludePathModuleNames.Add("Shaders");
 	}
 }
