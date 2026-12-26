@@ -77,10 +77,10 @@ float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP
 // 看畫面用的像素寬：遠處（正式解析度約 1.5～15 km）雲邊漸漸放軟到最多寬 110 m，高空看下去小雲邊才不會粒粒一樣硬，像爆米花。雲的位置和大小不變；往太陽取樣不用它，影子照樣利【提案】
 float AzrVol_Soft(float pix) { return pix + min(6.0 * max(pix - 1.5, 0.0), 110.0); }
 // 近處（約 500 m 內）的濃雲另外變實：原本雲面消光只有約 .018/m，光散進幾十公尺，把鼓包的明暗全抹平（光子追蹤算出來也一樣平，不是打光的錯）。真的積雲約 .1～.15。
-// soft：1＝照舊（遠處、薄層），0＝變實。鏡頭前約 130 m 內放軟一半，飛出雲時才不會一格就散（跳動要量，用 1080p 的像素寬）【提案】
+// soft：1＝照舊（遠處、薄層），0＝變實。鏡頭前約 50 m 內全部放軟、到 130 m 才全實（1080p），進出雲時才不會一格就換掉（只放軟一半時，爬升 16.7 秒實拍有一格跳動）【提案】
 float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 {
-	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 0.5 * (1.0 - smoothstep(0.05, 0.14, pix))); float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
+	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 1.0 - smoothstep(0.05, 0.14, pix)); float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
 	return AZRV_EXT * lerp(1.4, 1.0, soft) * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(lerp(0.8, 0.45, soft), 1.0, smoothstep(900.0, 1700.0, z)) * (smoothstep(-0.35 * w, w, s) * lerp(lerp(0.5, 0.35, soft), 0.985, smoothstep(0.0, lerp(18.0, 50.0, soft), s)) + 0.015 * smoothstep(-40.0, 0.0, s));
 }
 // 比貼圖細的凹縫收得到幾成光。幅度照光子追蹤的答案（正午最鼓比最凹：陽光約 1.06～1.08、天光約 1.00），陽光和天光一起乘；不要再加深，深的暗縫要靠雲形有真的溝
@@ -131,6 +131,10 @@ float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
 	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS); float den = AzrVol_Den(P.m, P.pix, AZRV_PASS);
 	if (bShadow) return float2(AzrVol_LightExt(P.m, P.d, P.run, P.pix, AZRV_PASS), 0.0);
+#if defined(SHADER_SHADOW_PS)
+	// 引擎另外算的雲影圖（投到海、島上的影子）：不可以照離鏡頭多遠決定雲多實、多細，不然影子會跟著鏡頭變濃變淡（爬升 0 秒實拍，近處海面暗了四成）。像素寬固定 4 m
+	{ float2 g = AzrVol_FineP(P.m, AzrVol_Dist(P.m, 4.0, AZRV_PASS), 4.0, AZRV_PASS); return float2(AzrVol_Ext(g.x, 4.0, P.m.z, den, g.y), g.y); }
+#endif
 	if (s < -150.0 - P.pix || (s > 170.0 && P.t > 100.0)) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
 	// 引擎的第一點落在鏡頭前 0～1 步的隨機位置，卻都當成一整步。所以每一點只算屬於自己的那一段，段和段頭尾相接，鏡頭前的雲不管起點在哪裡都剛好算一次（漏算或重算都會變成滿版顆粒或小黑點）
 	float2 r = AzrVol_StepRange(P.t, StepM); float len = r.y - r.x, e = 0.0, pit = 0.0; int K = P.t < (StepM > 15.0 ? 200.0 : 2.0 * StepM) ? 12 : 4;      // 200 m 內取 12 點：貼近的雲邊很利，取 4 點會起顆粒（自由穿梭 34 秒實拍）【提案】
