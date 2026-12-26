@@ -6,7 +6,7 @@ R＝高空一整片的薄雲（一圈一兩大片，其他地方乾淨）；G＝
 import os, sys
 import numpy as np
 from PIL import Image
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates
 N = 4096; OUT = sys.argv[1]; SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 7; rng = np.random.default_rng(SEED)
 fy = np.fft.fftfreq(N)[:, None].astype("f4") * N; fx = np.fft.rfftfreq(N)[None].astype("f4") * N      # 一圈幾個波
 
@@ -44,6 +44,27 @@ mask = noise(1.2, 6, 1.9, 1.5) + .34 * noise(8, 34, 1.7, 1.6); t = sm(.2, 2.0, m
 cell = noise(28, 90, 1.6, 1.3, 70) * sm(-.8, 1.2, sz) + noise(70, 240, 1.6, 1.25, 55) * sm(-1.2, .8, -sz) + .55 * noise(16, 50, 1.6, 1.5, 20); cell /= cell.std()      # 大塊小塊混在一起，不然像鵝卵石
 B = sm(-.1, 1.9, mask) * np.clip((cell + .55 * t + .42 * fluff + .15) / 2.9, 0, 1) ** .9 * (.6 + .4 * sm(-1.5, 1.5, noise(6, 26, 1.7))) * 1.25; B = flow(np.clip(B, 0, 1), 0, 45)
 A = noise(1.5, 10, 1.8) * .17 + .5
+dith = rng.random((N, N, 1), dtype="f4")      # 先抽，後面多用幾次亂數也不會動到中層雲
+# 長絲不能筆直又一路不斷：從下面抬頭看，平行的直線會排成一整片放射狀直紋（12-27）。主要靠打斷：和糊開約 1 km 的自己混一半，再用幾公里大、不分方向的濃淡切成一段一段。
+#   只微微推彎（10 格約 330 m）；推到 34 格會變成大理石紋。中層雲（B）不動。
+#   導演 12-26 22:41 在東南西北那張圈過「很好」的幾塊天空，照它們在世界上的位置保留原樣（KEEP），不看鏡頭角度，雲還是固定的
+
+
+def keep(L, c, s, off, z):
+    """圈過的地方落在這張圖的哪裡（1＝保留原樣）。L、c、s、off、z 同 AzrCloudVolHigh.ush 的 AzrHi_Read 和那一層的高度"""
+    m = np.zeros((N // 8, N // 8), "f4"); hw = np.tan(np.radians(36.367)); E0, N0, H = 5298., -4064., 1505.      # 鏡頭在哪：recheck/make_shots.py 的 ok4_*，垂直視角 45 度
+    for yaw, x0, y0, x1, y1 in ((90, .45, .15, .79, .38), (90, .54, .02, 1, .27), (180, .22, .03, .57, .24), (270, .24, .01, 1, .47), (0, .58, .08, .93, .30)):      # recheck/compare.py 的 LIKED
+        X, Y = np.meshgrid(np.linspace(x0, x1, 900) * 2 - 1, 1 - 2 * np.linspace(y0, y1, 900)); q = np.stack([np.ones_like(X), X * hw, Y * hw * 9 / 16]); q /= np.sqrt((q ** 2).sum(0)); a = np.radians(yaw)
+        dh = z - H; k = 1 / 6360000.; t = (np.sqrt(q[2] ** 2 + 2 * k * dh) - q[2]) / k; e = E0 + t * (q[0] * np.sin(a) + q[1] * np.cos(a)); n = N0 + t * (q[0] * np.cos(a) - q[1] * np.sin(a)); ok = t < 90000      # 再遠已經淡掉
+        u, v = (e * c + n * s) / L + off[0], (n * c - e * s) / L + off[1]; m[(v[ok] % 1 * N / 8).astype(int), (u[ok] % 1 * N / 8).astype(int)] = 1
+    m = np.kron(sm(.02, .5, gaussian_filter(m, 6, mode="wrap")), np.ones((8, 8), "f4")); return gaussian_filter(m, 8, mode="wrap")
+
+
+FLOW += [noise(9, 34, 1.7), noise(7, 26, 1.7)]; R0, G0 = R, G; R, G = flow(R, 2, 10), flow(G, 3, 10)
+br = .8 * noise(12, 60, 1.5) + .6 * noise(60, 400, 1.6); soft = gaussian_filter(R, 30, mode="wrap"); R = (.45 * R + .55 * soft) * (1 - .34 * sm(-.9, 1.6, br) * sm(.02, .35, R)) * 1.12
+G = G * (1 - .35 * sm(-.6, 1.5, np.roll(br, 1500, 0)))
+KR, KG = keep(136000., .9659, .2588, (.32, .71), 12250.), keep(88000., .5, .866, (.61, .22), 10650.); print("保留原樣", KR.mean().round(3), KG.mean().round(3))
+R, G = R + (R0 - R) * KR, G + (G0 - G) * KG
 o = np.stack([R, G, B, A], -1); print("平均", o.mean((0, 1)).round(3), "有雲（>.08）", (o > .08).mean((0, 1)).round(3))
-os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + rng.random((N, N, 1), dtype="f4")).astype("u1"); o[..., :2] *= not os.environ.get("AZR_NO_THIN")      # AZR_NO_THIN=1：不要高空薄雲和卷雲絲，只留中層雲（疏雲用：導演認可的三張都沒有卷雲，天才是深藍的）
+os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + dith).astype("u1"); o[..., :2] *= not os.environ.get("AZR_NO_THIN")      # AZR_NO_THIN=1：不要高空薄雲和卷雲絲，只留中層雲（疏雲用：導演認可的三張都沒有卷雲，天才是深藍的）
 o.tofile(OUT + "/Hi.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi.png")

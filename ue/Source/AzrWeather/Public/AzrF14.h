@@ -64,5 +64,6 @@ private:
 	FAzrF14Fx Fx;
 	bool bNightMoon = false;
 	double NozzleSet = -1;
+	int32 SkyBound = -1;      // 機身材質讀的是第幾次換上的雲（雲把太陽的倒影散開要讀同一片雲）
 	int32 ApplyCount = 0;
 };

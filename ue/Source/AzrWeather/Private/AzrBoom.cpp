@@ -1,5 +1,7 @@
 // AAzrBoom 實作。看板大小、近距離淡出、大小上限照 Effects.ts 的頂點著色器；先後照 fxOrder.ts（遠的一整層先畫，同層照種類，同種由遠到近）
 #include "AzrBoom.h"
+#include "AzrTone.h"
+#include "AzrWeatherDirector.h"
 
 #include "AzrFarBend.h"
 #include "AzrWeatherDirector.h"
@@ -81,5 +83,6 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	};
 	for (const Wave& W : Sim.waves) { const FVector To = Rel(W.p); double Rad, K, Dep; if ((To | F) > 1 && WaveOnScreen(W, To.Size(), Tan, Rad, K, Dep)) AddWave(To, Rad, K, Dep); }
 	if (bPrewarm) AddWave(F * 40, .05, 1e-4, 40);
+	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) AzrSetTone(Mat, AzrToneAt(Dir->SunElevationDeg()));
 	Put(1); WaveMat->SetScalarParameterValue(TEXT("Time"), FMath::Fmod(Time, 600.0));
 }

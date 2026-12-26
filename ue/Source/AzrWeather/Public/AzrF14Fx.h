@@ -1,5 +1,6 @@
 // FAzrF14Fx：F-14 的後燃器火焰、噴口後的熱浪、翼尖尾跡、機翼水氣、穿音速水氣、音爆傘。每格用路線在這一刻（和前兩秒）的狀態重算整份看板網格，不累積
 #pragma once
+#include "Core/AzrToneCore.h"
 #include "CoreMinimal.h"
 #include "Core/AzrPlaneFx.h"
 
@@ -14,6 +15,7 @@ struct AZRWEATHER_API FAzrF14Fx
 	TFunction<FVector(const azrw::plane::PlaneState&, int32, const FVector3f&)> PointAt;
 	TArray<int32> Fins;      // 方向舵的節點
 	bool Build(AActor* Owner, UTextureRenderTargetCube* Env);
+	void SetTone(const azrw::ToneTable& T);      // Unreal 調色曲線的表，火焰用
 	void Update(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night);
 	bool bBoomed = false;
 	bool bNose = false;      // 機鼻視角：機身、火焰、熱浪不畫；煙 12～30 m 內淡掉（追尾是 2～6 m），網頁 main.ts NEAR_FADE

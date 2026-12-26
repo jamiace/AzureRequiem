@@ -28,7 +28,7 @@ struct PlaneState
 	V3 pos, fwd{1, 0, 0}, up{0, 0, 1};      // 機鼻方向、機背方向
 	V3 camFwd{1, 0, 0}, camUp{0, 0, 1};      // 追尾鏡頭用：慢半拍的飛行方向和傾斜
 	V3 camDrift;      // 飛機比鏡頭快半拍、竄出去多少（m，鏡頭離 40 m 時）：拉機頭往上竄、轉彎往內側帶、加速往前衝
-	double speed = 0, alphaDeg = 0, nG = 1, pitch = 0, roll = 0, yaw = 0, throttle = .5, ab = 0, brake = 0, sweep = 0, highG = 0, land = 0;      // 桿量 −1～1、其他 0～1；highG、land（正下方是陸地）只有自己開飛機時有
+	double speed = 0, alphaDeg = 0, nG = 1, pitch = 0, roll = 0, yaw = 0, throttle = .5, ab = 0, brake = 0, sweep = 0, highG = 0, land = 0, rollK = 0;      // 桿量 −1～1、其他 0～1；highG、land（正下方是陸地）只有自己開飛機時有；rollK＝滾轉桿的真實比例（滿桿 125 度／秒），翼尖尾跡用
 };
 
 // 模型一片舵面要轉幾度（同網頁 rigAngle 的 F-14 那幾格）。Role：1 平尾 2 襟翼 3 前緣縫翼 4 方向舵 5 擾流板 6 減速板
@@ -104,7 +104,7 @@ public:
 		V3 cf = fw[0], cu = S[0].up, dr{};
 		for (int i = 0; i < n; i++)
 		{
-			PlaneState& s = S[i]; s.roll = p[i]; s.pitch = q[i]; s.yaw = y[i]; s.throttle = th[i]; s.ab = ab[i]; s.brake = br[i]; s.sweep = sw[i];
+			PlaneState& s = S[i]; s.roll = p[i]; s.rollK = p[i] * Rp / 125; s.pitch = q[i]; s.yaw = y[i]; s.throttle = th[i]; s.ab = ab[i]; s.brake = br[i]; s.sweep = sw[i];
 			const double kf = 1 - std::exp(-3.2 / Hz), ku = 1 - std::exp(-1.8 / Hz); cf = Unit(cf + (fw[i] - cf) * kf);
 			cu = Unit(cu + (Unit(V3{0, 0, 1} * .55 + s.up * .45) - cu) * ku); s.camFwd = cf; s.camUp = Unit(cu - cf * Dot(cu, cf));      // 鏡頭跟著傾斜約一半，看得出飛機在滾【提案】
 			// 鏡頭像用彈簧拖在飛機後面：飛機受多大加速度，就先竄出去一點，約半秒後鏡頭才跟上；飛機不會一直釘在畫面正中央（攝影審片 12-26）。最多約 6 m【提案】
@@ -118,7 +118,7 @@ public:
 		const double x = Clamp((t - T0) * Hz, 0, double(S.size() - 1)); const int i = std::min(int(x), int(S.size()) - 2 < 0 ? 0 : int(S.size()) - 2); const PlaneState &A = S[i], &B = S[std::min(i + 1, int(S.size()) - 1)]; const double k = x - i; PlaneState o;
 		const auto M = [k](V3 a, V3 b) { return a + (b - a) * k; };
 		o.pos = M(A.pos, B.pos); o.fwd = Unit(M(A.fwd, B.fwd)); o.up = Unit(M(A.up, B.up)); o.camFwd = Unit(M(A.camFwd, B.camFwd)); o.camUp = Unit(M(A.camUp, B.camUp)); o.camDrift = M(A.camDrift, B.camDrift);
-		for (double PlaneState::*m : {&PlaneState::speed, &PlaneState::alphaDeg, &PlaneState::nG, &PlaneState::pitch, &PlaneState::roll, &PlaneState::yaw, &PlaneState::throttle, &PlaneState::ab, &PlaneState::brake, &PlaneState::sweep, &PlaneState::highG, &PlaneState::land}) o.*m = Mix(A.*m, B.*m, k);
+		for (double PlaneState::*m : {&PlaneState::speed, &PlaneState::alphaDeg, &PlaneState::nG, &PlaneState::pitch, &PlaneState::roll, &PlaneState::yaw, &PlaneState::throttle, &PlaneState::ab, &PlaneState::brake, &PlaneState::sweep, &PlaneState::highG, &PlaneState::land, &PlaneState::rollK}) o.*m = Mix(A.*m, B.*m, k);
 		return o;
 	}
 	bool Valid() const { return !S.empty(); }

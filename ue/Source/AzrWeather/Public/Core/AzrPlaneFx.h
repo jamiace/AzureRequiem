@@ -7,6 +7,7 @@ namespace azrw::plane
 {
 // ---- 後燃器（Afterburner.ts afterburnerParams 原式；r＝噴流半徑，F-14 .55 m）
 struct Burner { double len = 0, wide = 1, core = 0, mantle = 0, dry = 0, diaGain = 0, diaSpace = 1, diaCount = 1, flow = 0, gain = 0, halo = 0, haloR = 0, inner = 0, heat = 0; bool visible = false; };
+inline constexpr double kDiaStep = 0.88, kDiaSize = 0.80;      // 亮點每往後一格：間距、大小剩幾成（導演 12-27「越遠要越淡越小」；網頁兩個都是 1、後面的圓盤 1 − .07 × 格）。亮度在 AzrAircraftFx.ush
 inline Burner BurnerAt(double r, double throttle, double ab, double altM, double night)
 {
 	Burner b; const double thr = Clamp(throttle, 0, 1), a = Clamp(ab, 0, 1), n = Clamp(night, 0, 1), altK = Clamp(1 - std::exp(-std::max(0.0, altM) / 8500), 0, 1), dryLen = r * (2.4 + 5 * thr), dryK = Smooth(.12, 1, thr);
@@ -48,7 +49,7 @@ inline double WingVapor(const PlaneState& s, double Hum)      // 機翼、機背
 inline double Wet(const PlaneState& s, double Hum) { return Clamp(Hum - Clamp((s.pos.z - 6000) / 6000, 0, .5), .4, 1.3); }
 inline double TipVapor(const PlaneState& s, double Hum, int side, double t)      // 翼尖尾跡（GameView.ts tipK）：看這一側機翼的升力，滾轉時只有上升那一側拉出來
 {
-	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, std::fabs(s.nG) - side * s.roll * 5.5 * qn);
+	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, std::fabs(s.nG) - side * s.rollK * 5.5 * qn);
 	const double flick = .82 + .18 * std::sin(t * 23 + 1.7) * std::sin(t * 7.3 + 1); return Clamp((s.speed - 120) / 80, 0, 1) * std::max({Clamp((g - th) / (MaxG * .3), 0, 1), s.highG > .5 && std::fabs(s.nG) > 3 ? .55 : 0, base}) * Clamp(wet, .6, 1.3) * flick * 1.5;
 }
 inline double SonicVapor(const PlaneState& s, double Hum)      // 穿音速：機身中段一圈
