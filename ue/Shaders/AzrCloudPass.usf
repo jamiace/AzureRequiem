@@ -204,6 +204,7 @@ int2 ViewMin;
 // 天空拍攝（海面倒影、天光用的六面圖）裡的雲：CubeFace＝哪一面、CubeSize＝一面幾格、CubeCam＝拍攝點（引擎座標，相對 PreViewTranslation，cm）。拍攝點在海面下的鏡像位置，所以往下看的方向不會有雲
 uint CubeFace;
 float CubeSize;
+uint2 CubeAt;           // 六面排成一橫條，這一面從哪一格開始；四周各多畫一格給內插用
 float3 CubeCam;
 Texture3D CubeAP;       // 引擎為這個拍攝點算的一圈空氣
 float3 AzrP_CubeDir(uint f, float2 u) { return f == 0 ? float3(1.0, -u.y, -u.x) : f == 1 ? float3(-1.0, -u.y, u.x) : f == 2 ? float3(u.x, 1.0, u.y) : f == 3 ? float3(u.x, -1.0, -u.y) : f == 4 ? float3(u.x, -u.y, 1.0) : float3(-u.x, -u.y, -1.0); }
@@ -328,7 +329,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	AzrPDetail = Detail; ResolvedView = ResolveView(); AzrP_Events();      // 不先填，下面所有讀 ResolvedView 的地方都是 0（第一次拍出來整片雲是黑的）
 	uint2 px = Id * Stride + Offset + TileMin; if (any(px >= TileMax)) return;
 #if AZRP_CUBE
-	float2 sv = float2(px) + 0.5; float3 cam = CubeCam, dir = AzrP_CubeDir(CubeFace, sv / CubeSize * 2.0 - 1.0); float tMax = MaxKm * 1000.0;
+	float2 sv = float2(px - CubeAt) - 0.5; float3 cam = CubeCam, dir = AzrP_CubeDir(CubeFace, sv / CubeSize * 2.0 - 1.0); float tMax = MaxKm * 1000.0;
 	AzrVolK = 2.0 / CubeSize * clamp(1.0 / length(dir), 0.6, 1.0); dir = normalize(dir); float3 d = float3(dir.y, dir.x, dir.z); if (d.z <= 0.0) { OutCloud[px] = float4(0.0, 0.0, 0.0, 1.0); return; }
 	AzrVolPlane = 0.0; const float Plane = 0.0, xi = 0.5;
 #else
@@ -559,6 +560,12 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 Texture2D CloudTex;
 int2 ViewMin;
 float Cube;      // 1＝疊到天空拍攝的六面圖上
+Texture2D CloudPrev;      // 下面這幾個只給天空拍攝用：上一份、混到這一份幾成、六面圖一格是這裡幾格（x）、差幾格（y）、這一面從哪裡開始（zw）、內插不可超出的範圍
+SamplerState CubeSmp;
+float4 CubeUv;
+float4 CubeClamp;
+float2 CubeTexel;
+float CubeMix;
 Texture2D<float> DistTex;
 Texture2D SceneDepth;
 float2 UnderK;   // 雲底下的空氣少掉幾成光（0＝不扣）：x＝朝太陽看、y＝其他方向；導演程式照太陽仰角、鏡頭高度給
@@ -589,7 +596,9 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T)
 }
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
-	Out = CloudTex.Load(int3(int2(SvPos.xy) - ViewMin, 0)); Out.rgb *= (Cube > 0.5 ? View.RealTimeReflectionCapturePreExposure : View.PreExposure) / AZRP_STORE;
+	[branch] if (Cube > 0.5) { const float2 p = (clamp(SvPos.xy * CubeUv.x + CubeUv.y, CubeClamp.xy, CubeClamp.zw) + CubeUv.zw) * CubeTexel; Out = lerp(CloudPrev.SampleLevel(CubeSmp, p, 0), CloudTex.SampleLevel(CubeSmp, p, 0), CubeMix); }
+	else Out = CloudTex.Load(int3(int2(SvPos.xy) - ViewMin, 0));
+	Out.rgb *= (Cube > 0.5 ? View.RealTimeReflectionCapturePreExposure : View.PreExposure) / AZRP_STORE;
 	[branch] if (UnderK.x > 0.0 && Cube < 0.5) { ResolvedView = ResolveView(); Out.rgb -= AzrP_AirShade(int2(SvPos.xy) - ViewMin, SvPos.xy, Out.a) * View.PreExposure; }
 }
 #endif

@@ -80,6 +80,7 @@ OCEAN_VECTORS = [
     ("OceanV2PackFoam", (0.8, 0.07, 0.003, 1.0)),              # 白浪：J 門檻、J 標準差、遠處覆蓋率、岸邊泡沫倍數
     ("OceanV2PackShore", (0.5, 100.0, 700.0, 1.0)),            # 碎浪高 m、開始轉藍 m、完全深藍 m、浪頭透光
     ("OceanV2PackMisc", (7.2, 0.03, 8.0, 1.0)),                # 海面風 U10、最小粗糙度、頂點格距 m、法線強度
+    ("OceanIsleDisc", (0.0, 0.0, 1e9, 1e9)),                   # 包住整座島的圓（中心 X、Y、半徑，m）和最高點（m）：海面算島的倒影時，碰不到的方向不找
     ("OceanShoreBox", (0.0, 0.0, 0.0, 0.0)),                   # 岸邊距離場範圍（cm）：左下 X、Y、邊長、開關
     ("OceanScatteringDeep", (0.00004, 0.000164, 0.000316, 0.0)),   # 外海深藍（OceanRealTint 0 那組）【提案】
     ("OceanAbsorptionDeep", (0.0033, 0.0016, 0.0011, 0.0)),
@@ -556,6 +557,27 @@ def ocean_v2_textures():
     return out
 
 
+def ocean_rows_texture():
+    """日落、夜晚海面的浪紋和碎亮點（tools/ue/ocean_rows_bake.py 烤的 T_AzrOceanRows.png，放在 AZR_OCEAN_V2_DIR）。有檔就重新匯入，沒檔就用已經匯好的"""
+    apath = OCEAN_V2_TEX_DIR + "/T_AzrOceanRows"
+    path = os.path.join(OCEAN_V2_SRC, "T_AzrOceanRows.png")
+    if os.path.isfile(path):
+        t = unreal.AssetImportTask()
+        for k, v in (("filename", path), ("destination_path", OCEAN_V2_TEX_DIR), ("destination_name", "T_AzrOceanRows"), ("replace_existing", True), ("automated", True), ("save", False)):
+            t.set_editor_property(k, v)
+        AT.import_asset_tasks([t])
+    tex = EAL.load_asset(apath)
+    if tex is None:
+        fail("沒有浪紋貼圖：先跑 python -I tools/ue/ocean_rows_bake.py %s，再重跑這支" % OCEAN_V2_SRC)
+        return None
+    _tex_settings(tex, mips=True)
+    cs = _enum("TextureCompressionSettings", "TC_VECTOR_DISPLACEMENTMAP", "TC_VectorDisplacementmap")      # 不壓縮的 RGBA8：壓縮會讓浪紋出現方塊
+    if cs is not None:
+        setp(tex, "compression_settings", cs)
+    EAL.save_loaded_asset(tex)
+    return tex
+
+
 DIS_CODE = "AzrDis_Set(DisA0, DisB0, DisA1, DisB1);\n"
 
 
@@ -707,6 +729,15 @@ def build_ocean_v2(mpc):
         setp(e, "parameter_name", "Azr" + inp)
         setp(e, "default_value", 0.0)
         ocsw.append((inp, e))
+    ocps = []      # 只有像素用：浪紋讀貼圖、光路查表
+    for inp in ("OcTex", "OcPath"):
+        e = g.node(unreal.MaterialExpressionScalarParameter, -1900)
+        setp(e, "parameter_name", "Azr" + inp)
+        setp(e, "default_value", 0.0)
+        ocps.append((inp, e))
+    rows = ocean_rows_texture()
+    if rows is None:
+        return None
     # 頂點位移（＋上一格，給 TSR 的速度；同舊材質）
     vs_in = [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Gain", Gain), ("ShP", ShP), ("Mi", Mi), ("Box", Box), ("RangeM", g.param("OceanDisplaceRangeM")), ("SunDirection", g.param("SunDirection"))] + texin[:4] + [texin[6]] + ocsw
     vs_code = "AZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff >= 64.0 ? 64.0 : 0.0;\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nreturn AzrOceanV2_WPO(" + tex_args + ", OcShore, OcShoreSampler, PosCm, CamRelCm, T, W, Gain, ShP, Mi, Box, RangeM);"
@@ -739,9 +770,9 @@ def build_ocean_v2(mpc):
     vols = shadow_inputs(g, "OceanVolShadow")
     if vols is None:
         return None
-    ps_in += vols + ocsw
-    ps_code = (DIS_CODE + "AZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nif (VolOn > 0.5) AZR_SEA22_VIS = AzrV2_PixVis(AZR_SEA22_VIS, AZR_SEA_SUN, VolK, View.DirectionalLightDirection.z);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
-               "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
+    ps_in += vols + ocsw + ocps + [("OcRows", g.texobj(rows)), ("IsleDisc", g.param("OceanIsleDisc"))]
+    ps_code = (DIS_CODE + "AZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_OC_TEX = OcTex;\nAZR_OC_PATH = OcPath;\nAZR_ISLE_DISC = IsleDisc;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nif (VolOn > 0.5) AZR_SEA22_VIS = AzrV2_PixVis(AZR_SEA22_VIS, AZR_SEA_SUN, VolK, View.DirectionalLightDirection.z);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
+               "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, OcRows, OcRowsSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
                "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nAzrLit = S.Lit;\n"
                "float3 V = normalize(-CamRelCm);\n"

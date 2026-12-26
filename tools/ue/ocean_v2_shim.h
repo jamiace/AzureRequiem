@@ -65,7 +65,15 @@ struct Texture3D {
 
 struct Texture2D {
   int n = 0; std::vector<float4> v;      // v[j*n + i]：i 沿 u、j 沿 v
-  float4 SampleLevel(SamplerState, float2 uv, float) const {
+  const std::vector<Texture2D>* mip = nullptr;      // 有給＝無縫重複的貼圖，(*mip)[0] 是第 0 級（只支援整數級）；用指標，傳參數時不會整張複製
+  float4 SampleLevel(SamplerState, float2 uv, float lod) const {
+    if (mip) {
+      const Texture2D& m = (*mip)[size_t(std::min<double>(double(mip->size()) - 1, std::max(0.0f, lod)))];
+      const double fx = (double(uv.x) - std::floor(double(uv.x))) * m.n - 0.5, fy = (double(uv.y) - std::floor(double(uv.y))) * m.n - 0.5;
+      const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy)); const float tx = float(fx - x0), ty = float(fy - y0);
+      auto at = [&](int x, int y) { return m.v[size_t((y + m.n) % m.n) * m.n + (x + m.n) % m.n]; };
+      return (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+    }
     if (n == 0) return float4(0, 0, 0, 0);
     const float fx = uv.x * n - 0.5f, fy = uv.y * n - 0.5f;
     const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));

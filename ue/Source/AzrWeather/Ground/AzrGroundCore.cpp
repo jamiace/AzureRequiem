@@ -598,6 +598,15 @@ ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, co
       land[size_t(j) * n + i] = h > 0 ? 1 : 0;
       depth[size_t(j) * n + i] = float(-h);      // 海＝水深、陸＝負的高度（海面的島倒影要用）；著色器的水深取 max(0)
     }
+  {
+    int a0 = n, a1 = -1, b0 = n, b1 = -1;
+    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) if (land[size_t(j) * n + i]) { a0 = std::min(a0, i); a1 = std::max(a1, i); b0 = std::min(b0, j); b1 = std::max(b1, j); S.discH = std::max(S.discH, -double(depth[size_t(j) * n + i])); }
+    if (a1 >= 0) {
+      S.discX = 0.5 * (S.CellX(a0) + S.CellX(a1)) / kMToCm; S.discY = 0.5 * (S.CellY(b0) + S.CellY(b1)) / kMToCm;
+      for (int j = b0; j <= b1; j++) for (int i = a0; i <= a1; i++) if (land[size_t(j) * n + i]) S.discR = std::max(S.discR, std::hypot(S.CellX(i) / kMToCm - S.discX, S.CellY(j) / kMToCm - S.discY));
+      S.discR += 2 * cellM;
+    }
+  }
   const std::vector<float> sd = SignedDistance(land, n, cellM);
   // 離岸方向：距離的中央差分，再做兩次 3×3 平均（格點距離在岸線附近有折角，直接用會一格一格地轉向）
   std::vector<double> gx(size_t(n) * n), gy(size_t(n) * n);

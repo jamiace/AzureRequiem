@@ -408,8 +408,8 @@ void AAzrIslandActor::BuildShoreTexture()
 	Mip.BulkData.Unlock();
 	T->UpdateResource();
 	ShoreTexture = T;
-	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0);
-	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m"), F.n, F.n, F.sizeCm / 100.0 / F.n);
+	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0); IsleDiscM = FVector4(F.discX, F.discY, F.discR, F.discH);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m；島在半徑 %.0f m 的圓裡、最高 %.0f m"), F.n, F.n, F.sizeCm / 100.0 / F.n, F.discR, F.discH);
 }
 
 void AAzrIslandActor::UpdateLook()
