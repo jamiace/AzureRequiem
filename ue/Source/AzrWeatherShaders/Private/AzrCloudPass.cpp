@@ -35,7 +35,7 @@ static TAutoConsoleVariable<float> CVarLightTau(TEXT("azr.CloudPass.LightTau"), 
 static TAutoConsoleVariable<int32> CVarExact(TEXT("azr.CloudPass.ExactLight"), 0, TEXT("核對用：1＝不用立體陽光資料，每次打光照原本往太陽取 48 點"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarTiles(TEXT("azr.CloudPass.Tiles"), 4, TEXT("畫雲分幾條橫帶送出：一次送太長，顯示卡會逾時重置"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarVelocity(TEXT("azr.CloudPass.Velocity"), 1, TEXT("1＝把雲自己的移動寫給 TSR，雲才不會拖影【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 1, TEXT("1＝每格每個像素都算；2＝每格算四分之一的像素，四格補滿，其餘照雲的移動沿用上一格【提案，還沒看過連續錄影】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, TEXT("1＝每格每個像素都算；2＝每格算四分之一的像素，四格補滿，其餘照雲的移動沿用上一格【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarStepK(TEXT("azr.CloudPass.StepK"), 1.f, TEXT("雲面取樣間隔的倍數，越大越快、越粗【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEXT("核對用：1＝每 4 格把全畫面平均每個像素取樣幾次寫進記錄（會變慢，量速度時要關）"), ECVF_RenderThreadSafe);
 
