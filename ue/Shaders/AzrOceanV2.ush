@@ -1045,6 +1045,7 @@ float4 AzrV2_LandTap(Texture2D ST, SamplerState SS, float2 PM, float4 Box)
 	return ST.SampleLevel(SS, uv, 0.0);
 }
 
+static float AZR_ISLE_NEAR = 900.0;      // m；四格多一點（isle_tab_check 試過 400、600、900）
 /**
  * 山高表（AzrGroundCore BuildIsleTabDir 烤的）：站在海面 PM（m）往水平方向 d 看，回傳 (島的稜線仰角的正切, 稜線多遠 m, 第一塊陸地多遠 m)；看不到島＝0。
  *   每格海面有自己的山高，近岸也對；表外面沿視線推到表的邊上再查，仰角照實際距離換算
@@ -1085,15 +1086,21 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerS
 		if (al + hh <= 0.0 || (k - Width) * max(al - hh, 1.0) >= AZR_ISLE_DISC.w) return Miss;
 	}
 	float eb = -k, tb = 0.0, hb = 0.0, th = 0.0;                // 稜線（仰角差、距離、高度）、真的打中的距離
+	// 山高表一格約 190 m：前面不到 AZR_ISLE_NEAR 就是岸的地方，相鄰兩格的仰角差好幾倍，平均起來稜線太高、打中的位置也錯（ROG 12-27：島腳下的倒影多一條黑帶）。那裡照原本一步步找，路很短
+	bool walk = true; float3 mt = float3(0.0, 0.0, 0.0);
 	[branch] if (AZR_OC_ISLETAB > 0.5)
 	{
-		float3 m = AzrV2_IslandTab(IT, ITS, PM, d);
-		if (m.x <= k - Width) return Miss;                      // 稜線比柔邊的下緣還低
-		eb = m.x - k; tb = m.y; hb = m.x * m.y;
+		mt = AzrV2_IslandTab(IT, ITS, PM, d); if (mt.x <= 0.0) return Miss;
+		walk = mt.z < AZR_ISLE_NEAR;
+	}
+	[branch] if (!walk)
+	{
+		if (mt.x <= k - Width) return Miss;                      // 稜線比柔邊的下緣還低
+		eb = mt.x - k; tb = mt.y; hb = mt.x * mt.y;
 		if (eb > 0.0)
 		{
 			// 真的打中：倒影的線一定在第一塊陸地和稜線之間碰到島，對半找 5 次（只決定抓畫面上哪一點的顏色）
-			float a = 0.95 * m.z, b = m.y;
+			float a = 0.95 * mt.z, b = mt.y;
 			for (int j = 0; j < 5; j++) { float c = 0.5 * (a + b); float4 q = AzrV2_LandTap(ST, SS, PM + d * c, Box); if (q.x < 0.0 && -q.y > k * c) b = c; else a = c; }
 			th = max(b, 1.0);
 		}

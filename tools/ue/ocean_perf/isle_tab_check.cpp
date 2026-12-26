@@ -57,5 +57,20 @@ int main(int argc, char** argv) {
                 double(slow[0]) / std::max(waves, 1l), double(slow[1]) / std::max(waves, 1l), e[0] / m, e[1] / m, 100. * big[0] / m, 100. * big[1] / m, 100. * far[0] / std::max(hit, 1), 100. * far[1] / std::max(hit, 1));
     bad += e[1] / m > .01 || big[1] > .02 * m;
   }
+  // 緊貼島腳的海（ROG 12-27 拍到一條黑帶）：離岸 0～2,000 m，鏡頭在外海 122 m 高朝島看；倒影的線往島的方向走，不加亂數，只比蓋住程度和打中的位置
+  for (int band = 0; band < 7; band++) {
+    static const float Lo[] = {5, 50, 100, 200, 400, 600, 1000, 2000}; int m = 0, over[2] = {}, hit = 0, far[2] = {}; double sg[2] = {}, ab[2] = {}; long tap[2] = {};
+    for (int w = 0; w < 400000 && m < 6000; w++) {
+      const float a0 = 6.2831853f * U(g), r0 = float(F.discR) * std::sqrt(U(g)) * 1.1f; const float2 P(float(F.discX) + std::cos(a0) * r0, float(F.discY) + std::sin(a0) * r0); const float4 s = land(P); if (s.x < Lo[band] || s.x >= Lo[band + 1]) continue;
+      const float D = 1500 + 8000 * U(g), ya = 6.2831853f * U(g); const float2 d(std::cos(ya), std::sin(ya)); if (land(P + d * (s.x + 400)).x > 0) continue;      // 前面就是島
+      const float k = 122 / D + .12f * U(g), W = AzrV2_ReflWidth(0.35f, D); const float3 R = normalize(float3(d.x, d.y, k)); float eb = -k, tb = 0, hb = 0, th = 0;
+      for (float x = 1; x < 2 * F.discR; x += 8) { const float4 h = land(P + d * x); if (h.x < 0 && -h.y > 0) { const float e = -h.y / x - k; if (e > eb) { eb = e; tb = x; hb = -h.y; } if (th <= 0 && e > 0) th = x; } }
+      const float ridge = eb + k, wd = std::min(W, .6f * ridge), ref = hb > 0 ? smoothstep(-wd, wd, eb) : 0.f, rd = th > 0 ? th : tb; m++;
+      for (int o = 0; o < 2; o++) { AZR_OC_ISLETAB = float(o); g_tap = 0; float cv, hz; const float4 r = AzrV2_IslandReflect(g_shore, g_s, g_isle, g_s, P, R, Box, float3(.7f, 0, .7f), float3(3, 2, 1), float3(1, 1, 1), W, .5f, cv, hz);
+        tap[o] += g_tap; sg[o] += cv - ref; ab[o] += std::fabs(cv - ref); over[o] += std::fabs(cv - ref) > .1f; if (ref > .3f && cv > .3f) { hit += o; far[o] += std::fabs(r.w - rd) > std::max(.15f * rd, 30.f); } }
+    }
+    std::printf("離岸 %4.0f～%4.0f m（%d 點）：讀圖 %5.1f → %4.1f；蓋住程度多算 %+.4f → %+.4f、平均差 %.4f → %.4f、差 > .1 %.1f%% → %.1f%%；打中位置差 > 15%% %.1f%% → %.1f%%\n", Lo[band], Lo[band + 1], m, double(tap[0]) / m, double(tap[1]) / m, sg[0] / m, sg[1] / m, ab[0] / m, ab[1] / m, 100. * over[0] / m, 100. * over[1] / m, 100. * far[0] / std::max(hit, 1), 100. * far[1] / std::max(hit, 1));
+    bad += ab[1] > ab[0] + .01 * m || over[1] > over[0] + .02 * m;
+  }
   std::printf(bad ? "== %d 個位置誤差過大（平均 > .01 或差 > .1 的超過 2%%）\n" : "== 全部位置在範圍內\n", bad); return bad ? 1 : 0;
 }
