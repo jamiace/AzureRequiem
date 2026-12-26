@@ -11,6 +11,7 @@ import build_cloud_vol as cv
 USH = "/Project/AzrWeather/AzrCloudVolSun.ush"
 SKY = ("SkyUp", "SkyDown", "SkyUPos", "SkyUNeg", "SkyVNeg", "SkyVPos")      # 名稱同 AzrWeatherDirector.cpp 的 ApplyTrueSun
 AWAY = ("AwayA", "AwayB", "LimbDir")      # 光往哪邊穿過去
+PLANE = ("PlanePos", "PlaneFwd", "PlaneUp")      # 飛機投在雲面上的影子（AzrPlaneShade.ush）；位置的第四個數 0＝沒有飛機
 OCC = 0.016      # Multi Scattering Occlusion
 VAO = (("multi_scattering_approximation_octave_count", 1), ("const_multi_scattering_contribution", 0.5), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.07),
        ("const_phase_g", 0.852), ("const_phase_g2", -0.46), ("const_phase_blend", 0.096), ("ray_march_volume_shadow", True))      # 同 tools/ue/sunlight/light.py 的 SET（對光子追蹤校準）【提案】
@@ -19,8 +20,8 @@ VAO = (("multi_scattering_approximation_octave_count", 1), ("const_multi_scatter
 def sun_mpc():
     c = bw.load_or_create(bw.ROOT + "/Materials/MPC_AzrTrueSun", U.MaterialParameterCollection, U.MaterialParameterCollectionFactoryNew())
     have = {str(p.get_editor_property("parameter_name")): p for p in c.get_editor_property("vector_parameters")}; lst = []
-    for n in SKY + AWAY:
-        p = have.get(n) or U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(0, 0, 0, 1)); lst.append(p)
+    for n in SKY + AWAY + PLANE:
+        p = have.get(n) or U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(0, 0, 0, 0 if n in PLANE else 1)); lst.append(p)
     c.set_editor_property("vector_parameters", lst); bw.EAL.save_loaded_asset(c); return c
 
 
@@ -45,9 +46,9 @@ def material(mpc, smpc, vs, vv, g0, g1, shape, hi):
     for k, v in VAO: bw.setp(vao, k, v)
     g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
     ms = g.custom("多重散射強度（只看太陽仰角）", "return AwayB.z;", [("AwayB", gs.param("AwayB"))], T.CMOT_FLOAT1); g.connect(ms, "", vao, ["MultiScatteringContribution", "Multi Scattering Contribution"])      # 導演程式每格送 TrueSunMsContribution
-    sky = [(n, gs.param(n)) for n in SKY + AWAY]
+    sky = [(n, gs.param(n)) for n in SKY + AWAY + PLANE]
     code = pt % "AzrShadowCm" + "P = AzrVol_Toward(P, AzrShadowCm, LimbDir.xyz); P.fade = AwayB.w; float AzrStepM = CloudStepM;\n#if AZRV_REALSTEP\n[branch] if (AwayB.w > 0.0) AzrStepM = AzrVol_RealStep(Parameters.SvPosition, CloudStepM);\n#endif\nAzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;\n"
-    code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, LimbDir, AzrStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, VolHi, VolHiSampler, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); AzrSkyLight = Em; return E;" % OCC
+    code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, LimbDir, AzrStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, VolHi, VolHiSampler, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); [branch] if (PlanePos.w > 0.0 && AzrShadowCm <= 0.0 && E > 0.0) AzrAlbedo *= AzrVolSun_Plane(P, (float3(RelCm.y, RelCm.x, RelCm.z) + float3(CamCm.y, CamCm.x, CamCm.z)) * 0.01, LimbDir.xyz, PlanePos, PlaneFwd, PlaneUp, VolS, VolV, AzrShape, VolSSampler); AzrSkyLight = Em; return E;" % OCC
     ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1))] + hin + sky, T.CMOT_FLOAT1, include=USH)
     outs = []
     for n, t in (("AzrAlbedo", T.CMOT_FLOAT1), ("AzrSkyLight", T.CMOT_FLOAT3)): o = U.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
