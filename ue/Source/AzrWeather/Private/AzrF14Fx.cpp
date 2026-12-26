@@ -52,7 +52,7 @@ void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double
 		}
 		const auto Disc = [&](const FVector& C, const FVector& X, const FVector& Y, double Part, double Lay, double Rz) { const int32 V = B.Vert(C - X - Y, Fc, 0, 0, Part, Lay, Va, Rz); B.Vert(C + X - Y, Fc, 1, 0, Part, Lay, Va, Rz); B.Vert(C + X + Y, Fc, 1, 1, Part, Lay, Va, Rz); B.Vert(C - X + Y, Fc, 0, 1, Part, Lay, Va, Rz); B.Quad(V, V + 1, V + 2, V + 3); };
 		const FVector Cr = (FVector::UpVector ^ Fc).GetSafeNormal(UE_SMALL_NUMBER, Rt), Cu = Fc ^ Cr;
-		if (Va > .55)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
+		if (Va > .88)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
 		{
 			Disc(N0 + Ax * (.3 * NozR * M), Cr * Hw, Cu * Hw, 1, 0, 0); Disc(N0 + Ax * (.02 * NozR * M), Rt * (NozR * M), Up * (NozR * M), 1, 1, .02 * NozR);
 			for (int32 K = 0; K < 5; K++) { const double Z = (K + .5) * A.diaSpace, R = NozR * 1.15 * (1 - .07 * K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
