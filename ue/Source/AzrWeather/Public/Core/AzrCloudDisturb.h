@@ -8,7 +8,7 @@ namespace azrw {
 struct CloudDisturb { float a[4]; float b[4]; };      // 就是 AzrDisA、AzrDisB 的一格
 constexpr double kNukeRecover = 36.0;      // 引爆後幾秒開始恢復，27.8 秒長回來（網頁版 45 − 9、37.5 ÷ 1.35）
 constexpr double kNukeRegrow = 37.5 / 1.35;
-constexpr double kNukePush = 1.0;          // 往外推幾成的半徑：照網頁版 cloudBlast.ts，全部讀回爆心一點
+constexpr double kNukePush = 0.35;         // 往外推幾成的半徑【提案】。網頁版是 1（全部讀回爆心一點），洞邊的雲會被橫著拉長
 constexpr double kNukeSettle = 600.0;      // 雲長回來之後，被推開的雲用幾秒慢慢回到原位（最快約每秒 20 m，看不出來在動）【提案】
 inline double DisturbSmooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 inline double NukeShockR(double t) { return t <= 0.0 ? 0.0 : 2400.0 * std::pow(t, 0.72); }      // 衝擊波半徑（m）
