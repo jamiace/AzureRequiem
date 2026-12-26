@@ -26,7 +26,7 @@ constexpr int32 kN = 2048;             // 一格約 15 m，島的高度資料一
 constexpr double kStepDeg = 0.2;       // 太陽走這麼多就要下一張：8 倍速約 6 秒一張【提案】
 constexpr double kMinStepSec = 0.75;   // 時間快轉時，一張至少撐這麼久（來得及算和傳）
 constexpr double kMaxStepDeg = 2.0;    // 再快就每次整張重算
-constexpr int32 kBandRows = 32;        // 每格傳幾列（約 256 KB）；64 格傳完
+constexpr int32 kBandRows = 32;        // 每格至少傳幾列（約 256 KB）；64 格傳完
 
 struct FAim { double Az = 0, El = 0; };
 /** 從 A 到 B 差幾度（方位照仰角收窄） */
@@ -159,7 +159,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		}
 		else if (S.Next >= 0 && S.Row < kN && S.Job.IsCompleted())
 		{
-			const int32 Rows = FMath::Min(kN - S.Row, Speed * 2.5 > kStepDeg ? kN / 4 : kBandRows);      // 快轉時四格傳完
+			const int32 Rows = FMath::Min(kN - S.Row, FMath::Max(kBandRows, FMath::CeilToInt32(kN * 3.0 * Dt * Speed / Step)));      // 至少在太陽走完三分之一步以前傳完：格數低、快轉時一格多傳一點
 			SendRows(IsleShTex[S.Next], S.Map[S.Next], S.Row, Rows);
 			S.Row += Rows;
 		}

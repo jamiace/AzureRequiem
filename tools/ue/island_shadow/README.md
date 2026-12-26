@@ -32,7 +32,15 @@
 - `route.py`：太陽 8 倍速的錄影路線。`still` 鏡頭不動、`fly` 繞島。
 - `pop_check.py`：逐格相減，找有沒有哪一格整塊跳。
 
-## ROG 要做的（獨占、1920×1080）
+## 先量上限，不到 1 毫秒就不採用（協調者 12-27）
+ROG 飛行量測（24864cc）：影子整項 1.4～2.7 毫秒，太陽停住只從 2.35 降到 2.16，所以「少更新」省不到。
+- 太陽停住還要花的一個原因（引擎原始碼確認，佔多少沒量）：有位移的材質在虛擬陰影裡永遠算會動的東西（VirtualShadowMapPhysicalPageManagement.usf 約 437～448 行）。島、樹在遠處下彎時就是這樣。
+- 粗估上限：島上方 2.6 減雲海上方 1.4，島和樹合計約 1.2 毫秒；扣掉樹會更少。兩格位置不同，只能當估計。
+- 直接量，現有開關就夠、不用編新程式：同一條飛行路線、太陽在走、各 3 次，記影子整項和整格。
+  A 照舊／B `azr.IsleTreeShadow 0`（＝樹改成貼圖以後）／C 再加 `azr.IsleRockShadow 0`／D 再加 `r.Shadow.Virtual.Clipmap.LastLevel 14`（引擎影子只管鏡頭附近；只為了量，畫面會少影子）。
+  B 減 D 就是最多能省的，還沒扣查圖自己的花費。小於 1 毫秒就停在這裡，開關維持預設關。
+
+## 超過 1 毫秒才做：ROG 並排（獨占、1920×1080）
 1. 編 C++，`AZR_GROUND_ONLY=ocean_v2` 跑 `build_ground_content.py`。
 2. `python make_shots.py <拍照單.json> shots.json` 拍：同機位 0／1／2，附 `profilegpu`。看虛擬陰影重畫、影子查詢、light function 三欄。
 3. `route.py still 16.9 24 60 a.csv`、`route.py fly 16.9 24 60 b.csv`，開關各錄一次，報平均和最慢 1% 的格子。太陽要在走，停住的時間量不出差別。
