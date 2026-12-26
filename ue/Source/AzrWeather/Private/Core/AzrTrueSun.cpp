@@ -38,6 +38,36 @@ void Spread(const double* q, double az, double out[4]) {
   }
 }
 
+// 低雲頭上那幾層雲（中層雲、卷雲）被太陽照亮後灑到低雲的光：照遊戲自己的上層雲量的，做法見 light.py 的 LID。
+// 每列：朝上；離太陽方位 0／45／90／135／180 度，RGB，每 1 lux 太陽多幾微 cd/m²。太陽 6～12 度漸漸加進來（更低時天空表裡已經有朝上那份）
+constexpr double kLidEl[9] = {6, 8, 12, 18, 24, 30, 40, 52, 65};
+constexpr double kLid[9][18] = {
+    {6170, 5340, 4780, 14710, 11650, 8630, 8400, 6330, 4190, 2690, 1890, 750, 2400, 1530, 170, 2530, 1530, 20},
+    {7740, 7090, 6480, 15320, 12820, 9880, 8730, 7060, 4900, 3360, 2570, 1270, 3280, 2340, 770, 3500, 2430, 670},
+    {9780, 9770, 9520, 19520, 17830, 14960, 10830, 9680, 7550, 3960, 3410, 2150, 3910, 3210, 1660, 4200, 3380, 1630},
+    {14330, 14620, 14660, 25450, 24180, 21440, 14310, 13340, 11200, 5440, 4960, 3660, 5270, 4660, 3130, 5570, 4860, 3160},
+    {19290, 19580, 19710, 28520, 27220, 24520, 16420, 15440, 13300, 6850, 6320, 4960, 6590, 5960, 4420, 6880, 6180, 4510},
+    {23720, 23800, 23700, 27960, 26740, 24190, 16530, 15540, 13460, 7710, 7070, 5630, 7480, 6760, 5170, 7780, 7010, 5340},
+    {30600, 30700, 30670, 25940, 24820, 22520, 15860, 14970, 13080, 8620, 8010, 6590, 8260, 7610, 6160, 8530, 7870, 6410},
+    {36160, 36240, 36180, 18780, 17920, 16090, 12610, 11880, 10270, 8850, 8270, 6930, 8570, 8000, 6690, 8810, 8280, 7020},
+    {40830, 40870, 40720, 11990, 11420, 10150, 9950, 9380, 8100, 8880, 8320, 7040, 8930, 8400, 7160, 9200, 8730, 7590}
+};
+void AddLid(double az, double el, double lux, TrueSunLight& o) {
+  int i = 0;
+  while (i < 7 && el > kLidEl[i + 1]) i++;
+  const double t = std::clamp((el - kLidEl[i]) / (kLidEl[i + 1] - kLidEl[i]), 0.0, 1.0), f = std::clamp((el - 6.0) / 6.0, 0.0, 1.0), k = 1e-6 * lux * f * f * (3 - 2 * f);
+  const auto V = [&](int c) { return k * (kLid[i][c] + (kLid[i + 1][c] - kLid[i][c]) * t); };
+  const double axis[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
+  for (int c = 0; c < 3; c++) {
+    o.lid[0][c] = V(c);
+    for (int j = 0; j < 4; j++) {
+      const double a = std::fabs(std::remainder(axis[j] - az, 360.0)) / 45.0;
+      const int q = std::min(int(a), 3);
+      o.lid[2 + j][c] = V(3 + 3 * q + c) + (V(6 + 3 * q + c) - V(3 + 3 * q + c)) * (a - q);
+    }
+  }
+}
+
 // 一盞光（太陽或月亮）照亮的天空，轉到固定的四個水平方向
 void AddSky(double az, double el, double lux, const double col[3], TrueSunLight& o, double& meter) {
   if (lux <= 0) return;
@@ -57,6 +87,8 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
       for (int i = 0; i < 4; i++) o.band[1 + 4 * j + i][c] += k * v[i];
     }
     meter += k * r[21 + c] * lum[c];
+    constexpr double isle[3] = {.12, .12, .07};      // 島的反照率（草、樹、岩石各半）【提案】；海 .06。同 light.py 的 ISLE
+    o.lid[1][c] += k * r[21 + c] * (1 - .7 * .35) * (isle[c] - .06) * .9 / 3.14159265358979;
   }
 }
 }  // namespace
@@ -188,6 +220,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   double meter = 0;
   const double white[3] = {1, 1, 1}, night[3] = {.003 * .55, .003 * .80, .003 * 1.25};      // 夜空底光（星光、氣輝）
   AddSky(sunAz, o.sunElevationDeg, o.sunLux, white, o, meter);
+  AddLid(sunAz, o.sunElevationDeg, o.sunLux, o);
   AddSky(moonAz, moonEl, o.moonLux, kTrueSunMoonColor, o, meter);
   for (int i = 0; i < 6; i++) if (i != 1) for (int c = 0; c < 3; c++) o.sky[i][c] += night[c] * (i < 1 ? 1.0 : 0.5);
   for (auto& b : o.band) for (int c = 0; c < 3; c++) b[c] += night[c];
