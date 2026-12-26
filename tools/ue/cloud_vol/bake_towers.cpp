@@ -68,22 +68,22 @@ static float SWELL = 1, HEAP = 1, WALL = 1; static std::vector<float> Top, Hp;
 static float dome(float2 uv, int f, int seed)
 {
 	float X = uv.x * f, Y = uv.y * f, o = 0; int xi = (int)floorf(X), yi = (int)floorf(Y);
-	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { int cx = ((xi + i) % f + f) % f, cy = ((yi + j) % f + f) % f; auto q = [&](int k) { return (hsh(cx, cy, seed * 8 + k) >> 8) / 16777216.f; }; float k = q(2), R = lerp(.45f, 1.f, k), dx = X - xi - i - q(0), dy = Y - yi - j - q(1), d = (dx * dx + dy * dy) / (R * R); if (d < 1) o = max(o, lerp(.35f, 1.f, k * q(3)) * powf(1 - d, .5f)); }
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { int cx = ((xi + i) % f + f) % f, cy = ((yi + j) % f + f) % f; auto q = [&](int k) { return (hsh(cx, cy, seed * 8 + k) >> 8) / 16777216.f; }; float k = q(2), R = lerp(.45f, 1.f, k), dx = X - xi - i - q(0), dy = Y - yi - j - q(1), d = (dx * dx + dy * dy) / (R * R); if (d < 1) o = max(o, lerp(.35f, 1.f, k * q(3)) * powf(1 - d, .36f)); }
 	return o;
 }
 static void seaTops()
 {
 	Top.assign((size_t)NX * NX, 0); Hp.assign((size_t)NX * NX, 0); struct Ln { float x, y, an, len, wd, h, bend, ph; }; std::vector<Ln> P; Rng g{(uint32_t)SEED * 104729u + 5}; const float dir = .55f; auto wrap = [](float a) { return a - L * roundf(a / L); };
-	for (int it = 0; it < 20000 && (int)P.size() < (int)WALL; it++) { Ln q{g.u() * L, g.u() * L, dir + g.r(-.45f, .45f), g.r(12000, 22000), g.r(2300, 3800), g.r(1500, 3000), g.r(-.35f, .35f), g.r(0, 6.28f)}; if (seaM(F2(q.x / L, q.y / L)) < .97f) continue; bool ok = true; for (auto &p : P) ok &= hypotf(wrap(p.x - q.x), wrap(p.y - q.y)) > 15000; if (ok) P.push_back(q); }
+	for (int it = 0; it < 20000 && (int)P.size() < (int)WALL; it++) { Ln q{g.u() * L, g.u() * L, dir + g.r(-.45f, .45f), g.r(12000, 22000), g.r(3000, 5200), g.r(1300, 2700), g.r(-.35f, .35f), g.r(0, 6.28f)}; if (seaM(F2(q.x / L, q.y / L)) < .97f) continue; bool ok = true; for (auto &p : P) ok &= hypotf(wrap(p.x - q.x), wrap(p.y - q.y)) > 15000; if (ok) P.push_back(q); }
 	par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
 		float2 uv = F2((x + .5f) / NX, (y + .5f) / NX), w = uv + F2(pn(uv, 60, 60, 60) - .5f, pn(uv, 60, 60, 61) - .5f) * .005f + F2(pn(uv, 190, 190, 62) - .5f, pn(uv, 190, 190, 63) - .5f) * .0012f;
 		float base = seaTop(uv) + SWELL * (420 * (pn(w, 10, 10, 72) - .5f) + 260 * (pn(w, 24, 24, 73) - .5f) + 110 * (pn(w, 70, 70, 74) - .5f));
 		// 長條大雲堆：頂高低差很多，一側陡一側緩，腳慢慢化進底層
-		float wall = 0; for (auto &q : P) { float dx = wrap(w.x * L - q.x), dy = wrap(w.y * L - q.y), a = dx * cosf(q.an) + dy * sinf(q.an), b = -dx * sinf(q.an) + dy * cosf(q.an), t = a / (q.len * .5f); if (fabsf(t) > 1.1f) continue; b += q.bend * q.len * .35f * (t * t - .4f) + 900 * sinf(q.ph + t * 5); float e = max(1 - t * t, 0), W = q.wd * (.35f + .65f * sqrtf(e)), v = b / W * (b > 0 ? 1.f : .72f), c = max(1 - v * v, 0); wall = max(wall, q.h * powf(e, .45f) * powf(c, .8f) * (.72f + .28f * sinf(q.ph * 2 + t * 9))); }
+		float wall = 0; for (auto &q : P) { float dx = wrap(w.x * L - q.x), dy = wrap(w.y * L - q.y), a = dx * cosf(q.an) + dy * sinf(q.an), b = -dx * sinf(q.an) + dy * cosf(q.an), t = a / (q.len * .5f); if (fabsf(t) > 1.1f) continue; b += q.bend * q.len * .35f * (t * t - .4f) + 900 * sinf(q.ph + t * 5); float e = max(1 - t * t, 0), W = q.wd * (.35f + .65f * sqrtf(e)), v = b / W * (b > 0 ? 1.f : .72f), c = max(1 - v * v, 0); wall = max(wall, q.h * powf(e, .4f) * powf(c, .55f) * (.74f + .26f * sinf(q.ph * 2 + t * 9))); }
 		// 雲群：沿風向拉長的帶，帶和帶之間是平的薄紗
 		float band = .55f * pn(w, 9, 14, 75) + .3f * pn(w, 21, 34, 76) + .15f * pn(w, 52, 80, 77), A = smoothstep(.40f, .60f, band), heap = HEAP * 1000 * A * (.25f + 1.5f * pn(w, 16, 16, 79));
 		float r1 = dome(w, 34, 1), r2 = dome(w, 79, 2), r3 = dome(w, 173, 3), r4 = dome(w, 379, 4);
-		float cl = heap * (.75f * r1 + .55f * r2 + .30f * r3 + .13f * r4) + wall * (.30f + .42f * r1 + .34f * r2 + .16f * r3 + .06f * r4);
+		float cl = heap * (.75f * r1 + .55f * r2 + .30f * r3 + .13f * r4) + wall * (.44f + .30f * r1 + .30f * r2 + .15f * r3 + .06f * r4);
 		size_t i = (size_t)y * NX + x; Hp[i] = cl; Top[i] = min(base + cl + 70 * (pn(w, 150, 150, 80) - .5f) * (1 - A), 4850.f); } });
 }
 static void seaPlace()
