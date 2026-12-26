@@ -587,7 +587,9 @@ template <class TParam> void FillUnder(TParam* X, double CamZ)
 	static const FVector4f DuskLit[2] = {FVector4f(.02f, .02f, .05f, .1f), FVector4f(.25f, .5f, .75f, .95f)};
 	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
 	for (int32 I = 0; I < 15; I++) { X->UnderK[I] = FVector4f(0.f, 0.f, 0.f, float(K)); for (int32 J = 0; J < 3; J++) X->UnderK[I][J] = float(K * FMath::Lerp(kAirDirect[Row][1 + I * 3 + J], kAirDirect[Row + 1][1 + I * 3 + J], RowT)); }
-	for (int32 I = 0; I < 2; I++) X->UnderLit[I] = FMath::Lerp(FVector4f(DuskLit[I]), G.Lit[I], float(Ss(0.2, 1.2, El)));
+	// 太陽低時疏雲少扣、厚雲照扣（取次方）：兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗【提案】。同 light.py 的 LITSOFT
+	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)));
+	for (int32 I = 0; I < 8; I++) X->UnderLit[I >> 2][I & 3] = FMath::Lerp(DuskLit[I >> 2][I & 3], FMath::Pow(G.Lit[I >> 2][I & 3], Soft), float(Ss(0.2, 1.2, El)));
 	X->UnderScat = G.Scat * float(Ss(0.2, 1.2, El)); X->AirR = G.In.AirR; X->AirM = G.In.AirM;
 }
 
