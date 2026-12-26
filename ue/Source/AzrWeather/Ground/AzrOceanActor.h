@@ -113,7 +113,7 @@ private:
 	void UpdateSunVis(float DeltaSeconds);
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒
 	int32 ShoreRetry = 0;
-	FVector4 ShoreBox = FVector4(0, 0, 0, 0);
+	FVector4 ShoreBox = FVector4(0, 0, 0, 0), IsleDisc = FVector4(0, 0, 1e9, 1e9);
 	azr::ground::OceanV2Inputs V2LastIn;       // 上一次算增益的輸入（沒變就不重算）
 	azr::ground::OceanV2State V2LastSt;
 	bool bV2Have = false;
