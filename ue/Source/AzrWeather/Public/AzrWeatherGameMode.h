@@ -12,7 +12,12 @@ class AZRWEATHER_API AAzrWeatherGameMode : public AGameModeBase
 
 public:
 	AAzrWeatherGameMode();
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void StartPlay() override;
+	/** 自己操控的 F-14：命令列 -AzrJet；安裝版（沒有編輯器）不用加，除非是自動拍照、錄影或 -AzrDrone（空拍機） */
+	static bool JetMode();
+	/** 還有幾個著色器管線沒準備好（沒準備好的東西先不會畫出來） */
+	static int32 ShadersLeft();
 	/** 命令列 -AzrJet：換成自己操控的 F-14 */
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* C) override;
 };

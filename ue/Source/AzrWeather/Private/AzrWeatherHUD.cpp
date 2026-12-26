@@ -50,6 +50,14 @@ void AAzrWeatherHUD::DrawHUD()
 	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 	TArray<FString>& Lines = LineBuffer;
 	Lines.Reset();      // 重用上一格的配置
+	const bool bJet = Pawn && !Pawn->HelpLines.IsEmpty();
+	if (bJet)      // 導演 12-26：「記得顯示FPS數字」。每半秒更新一次，是這半秒真正畫出來的張數
+	{
+		const double Now = FPlatformTime::Seconds(); FpsFrames++;
+		if (FpsSince == 0) { FpsSince = Now; FpsFrames = 0; }
+		else if (Now - FpsSince >= 0.5) { Fps = FpsFrames / (Now - FpsSince); FpsSince = Now; FpsFrames = 0; }
+		Lines.Add(FString::Printf(TEXT("FPS　%.1f"), Fps));
+	}
 	if (Pawn)
 	{
 		const azrw::DroneState& D = Pawn->GetDrone();
@@ -80,8 +88,8 @@ void AAzrWeatherHUD::DrawHUD()
 	const double FrameMs = FApp::GetDeltaTime() * 1000.0;
 	const double Cost = Dir ? Dir->GetCloudCostEstimate() : 1.0;
 	const bool bWarn = GpuMs > azrw::kGpuFrameWarnMs || Cost > azrw::kCloudCostWarn;
-	Lines.Add(FString::Printf(TEXT("GPU 一格 %.1f ms　畫面一格 %.1f ms　雲的成本估計為預設的 %.1f 倍"), GpuMs, FrameMs, Cost));
-	if (bWarn) Lines.Add(TEXT("警告：可能讓顯示卡逾時（不會自動降低設定，請自行調低取樣倍率或追蹤距離）"));
+	if (!bJet) Lines.Add(FString::Printf(TEXT("GPU 一格 %.1f ms　畫面一格 %.1f ms　雲的成本估計為預設的 %.1f 倍"), GpuMs, FrameMs, Cost));
+	if (bWarn && !bJet) Lines.Add(TEXT("警告：可能讓顯示卡逾時（不會自動降低設定，請自行調低取樣倍率或追蹤距離）"));
 	if (Pawn && Pawn->bShowHelp)
 	{
 		Lines.Add(FString());
@@ -97,9 +105,15 @@ void AAzrWeatherHUD::DrawHUD()
 
 	const float K = Canvas->ClipY / 1080.f;
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(8, FMath::RoundToInt(15.f * K)));
+	const FSlateFontInfo FpsFont = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(12, FMath::RoundToInt(24.f * K)));
 	float Y = 10.f * K;
 	for (const FString& L : Lines)
 	{
+		if (bJet && &L == &Lines[0])
+		{
+			FCanvasTextItem Item(FVector2D(12.f * K, Y), FText::FromString(L), FpsFont, FLinearColor(1.f, 0.85f, 0.3f)); Item.EnableShadow(FLinearColor::Black); Canvas->DrawItem(Item);
+			Y += 40.f * K; continue;
+		}
 		if (!L.IsEmpty())
 		{
 			const bool bWarnLine = L.StartsWith(TEXT("警告"));
