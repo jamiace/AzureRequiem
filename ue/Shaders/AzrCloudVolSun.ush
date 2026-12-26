@@ -17,11 +17,28 @@ static const float AZRS_VOX = 170.1;      // 水平一格（m）
 
 struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝這一點收到的天空光（cd/m²），還沒乘消光
 // Six 的 Sun、Anti、Left、Right 在這裡＝＋U、－U、－V、＋V
+// 雲面有多正對太陽（0～1）。看約 340 m 的大形狀，不看小鼓包（小地方的明暗由往太陽取樣算）
+float AzrVolSun_Facing(float3 m, float3 L, AZRV_ARGS)
+{
+	float h = 170.0, p = 340.0; float3 g;
+	g.x = AzrVol_Dist(m - F3(h, 0.0, 0.0), p, AZRV_PASS) - AzrVol_Dist(m + F3(h, 0.0, 0.0), p, AZRV_PASS);
+	g.y = AzrVol_Dist(m - F3(0.0, h, 0.0), p, AZRV_PASS) - AzrVol_Dist(m + F3(0.0, h, 0.0), p, AZRV_PASS);
+	g.z = AzrVol_Dist(m - F3(0.0, 0.0, h), p, AZRV_PASS) - AzrVol_Dist(m + F3(0.0, 0.0, h), p, AZRV_PASS);
+	return saturate(dot(g, L) / max(sqrt(dot(g, g)), 0.001));
+}
+// 陽光彈回來的比例。原本只算「光從背太陽那一面漏走」，太陽斜照時以為高塔的光從側面漏光，把厚雲塔算暗、塔間矮雲算亮，俯瞰整片一樣白，像棉絮。
+//   對光子追蹤（10:30～17:18 六個時刻、高度 6,800～25,700 ft）重新擬合：主要漏往雲底下（矮薄的雲暗、厚塔亮），斜著曬的面分到的光少。1.24＝平均亮度和舊式一樣，曝光不用動
+//   留一個角度不參與擬合來驗證：明暗起伏從光子的 .46～.89 回到 .78～1.11。還沒在 Unreal 飛過【提案】
+float AzrVolSun_Back(AzrSkySix Six, float4 a, float2 b, float facing)
+{
+	float away = (1.0 - AzrSunLight_AlbedoG(Six, a, b)) / AZR_SL_ESC;
+	return (1.0 - 0.67 * a.y - 0.16 * away + 0.47 * facing) / 1.24;
+}
 // pit＝凹縫深淺（AzrVol_FineP 的 y）：凹縫看到的天比較少、鼓起的比較多，雲腹和暗面近看才有細節
-AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, AZRS_ARGS)
+AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float facing, AZRS_ARGS)
 {
 	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
-	float k = AzrVol_Crease(pit); o.Alb = min(AzrSunLight_AlbedoG(Six, a, b2) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * k; return o;
+	float k = AzrVol_Crease(pit); o.Alb = min(AzrVolSun_Back(Six, a, b2, facing) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * k; return o;
 }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
@@ -30,11 +47,11 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, AZRS_ARG
 // 不會有光從海面下斜穿上來，把雲底照成一片紅。太陽高於 0.54 度時完全沒有影響【提案】
 float AzrVolSun_Limb(float h, float2 rel, float3 L) { return smoothstep(0.0, 0.0094, L.z + (rel.x * L.x + rel.y * L.y) / 6360000.0 + sqrt(max(h - 900.0, 0.0) / 3180000.0)); }
 #ifndef AZR_CPP
-// Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。StepM＝這一步多長（m）
-float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, Texture3D Shape, SamplerState Smp)
+// Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。L＝往光源的方向（東、北、高）；StepM＝這一步多長（m）
+float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float3 L, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, Texture3D Shape, SamplerState Smp)
 {
 	Albedo = 1.0; Emissive = 0.0;
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
-	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, VolG0, VolG1, Smp); Albedo = o.Alb; Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
+	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp), VolG0, VolG1, Smp); Albedo = o.Alb; Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
 }
 #endif
