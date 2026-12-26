@@ -41,6 +41,10 @@ static float AZR_OC_SKIP = 1.0;                                   // 1＝結果�
 static float AZR_OC_OFF = 0.0;                                    // 只給量時間用：把某一項整個關掉（位元相加；cvar azr.OceanOff）。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏
 static float AZR_OC_TEX = 0.0;                                    // 1＝日落、夜晚的橫向浪紋和碎亮點讀烤好的貼圖；0＝每一點現算（cvar azr.OceanTex）
 static float AZR_OC_PATH = 0.0;                                   // 1＝太陽、月亮光路照高度查表，海面映的天空少讀幾次；0＝照舊（cvar azr.OceanPath）
+static float AZR_OC_FILTER = 0.0;                                 // 1＝遠處的浪照像素沿視線蓋住的長度濾波，不會變成柵欄狀閃爍；收掉的起伏算進粗糙度；0＝照舊（cvar azr.OceanFilter）
+// 濾波用的像素大小（m）。原本長邊（沿視線）只算六成次方，貼近海平線時長邊是短邊的幾十倍，一格蓋住好幾道浪卻只讀 1 點，就變成柵欄。改成照長邊算（tools/ue/ocean_perf/filter_check.sh 試過五組：漏掉的起伏從 35～57 % 降到 10～14 %，看得到的浪坡幾乎不變）
+static float AZR_OC_FEXP = 1.0, AZR_OC_FMUL = 1.0;
+float AzrV2_FootF(float fx, float fy) { return AZR_OC_FMUL * pow(max(max(fx, fy), 1e-4), AZR_OC_FEXP) * pow(max(min(fx, fy), 1e-4), 1.0 - AZR_OC_FEXP); }
 /** 這一項有沒有被關掉（B＝上面的位元） */
 bool AzrOc_Off(float B) { return frac(floor(AZR_OC_OFF / B) * 0.5) > 0.25; }
 static const float AZR_V2_LODZERO = 6.0;                         // 每層縮到這一級就完全沒有浪（貼圖量的）
@@ -554,10 +558,14 @@ float AzrV2_Grain(float2 P, float2 Al, float FR, float FW, float T)      //cu54
 // 上面兩個的貼圖版（tools/ue/ocean_rows_bake.py 烤的 T_AzrOceanRows：R 浪紋、G 細碎、B 碎亮點）。花紋、大小、換級、速度都一樣，只是把現算的雜訊換成讀圖。
 // 一格 80×96 個單位；每一級的起點、方向、大小都錯開，疊起來看不出重複
 static const float2 AZR_ROW_T = float2(80.0, 96.0);
-static const float AZR_ROW_TG = 128.0, AZR_ROW_LO = -2.8, AZR_ROW_HI = 0.4;
+static const float2 AZR_ROW_TG = float2(64.0, 128.0), AZR_ROW_PX = float2(256.0, 1024.0);      // 貼圖幾格、幾像素
+static const float AZR_ROW_LO = -2.8, AZR_ROW_HI = 0.4;
+static float AZR_ROW_FINE = 1.4;      // 最細那一級浪紋：一道浪至少約幾個像素（原本現算的是 0.7，比一個像素還細，飛起來會變成柵欄狀閃爍）
+/** 一個像素蓋住貼圖幾像素（u、v 取大的）→ 讀第幾級縮小圖 */
+float AzrV2_RowLod(float2 D) { return max(log2(max(max(D.x, D.y), 1e-3)), 0.0); }
 float2 AzrV2_RowsTex(Texture2D RT, SamplerState RS, float2 P, float2 Al, float FR, float FW, float T)
 {
-	float l = log2(max(FR * 0.7, 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;
+	float l = log2(max(FR * AZR_ROW_FINE, 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;
 	float2 r = float2(0.0, 0.0), b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);
 	for (int i = 1; i <= 3; i++)
 	{
@@ -567,7 +575,7 @@ float2 AzrV2_RowsTex(Texture2D RT, SamplerState RS, float2 P, float2 Al, float F
 		for (int m = 0; m < 2; m++)
 		{
 			float g = m == 0 ? 1.0 - hq : hq, hh = hk + float(m); if (g <= 0.0) continue;
-			float4 t = RT.SampleLevel(RS, float2(b.x + s, b.y * exp2(-hh)) / AZR_ROW_T + float2(0.377 * kk + 0.171 * hh, 0.619 * hh + 0.233 * kk), i == 1 ? 1.0 : 0.0);
+			float4 t = RT.SampleLevel(RS, float2(b.x + s, b.y * exp2(-hh)) / AZR_ROW_T + float2(0.377 * kk + 0.171 * hh, 0.619 * hh + 0.233 * kk), AzrV2_RowLod(float2(FR, FW * exp2(-hh)) / c * AZR_ROW_PX / AZR_ROW_T));
 			v += g * lerp(AZR_ROW_LO, AZR_ROW_HI, t.x); y += g * t.y;
 		}
 		r.x += w * v; sw += w * w; r.y += y * (i == 1 ? 1.0 - q : i == 2 ? q : 0.0);
@@ -583,7 +591,7 @@ float AzrV2_GrainTex(Texture2D RT, SamplerState RS, float2 P, float2 Al, float F
 		float di = (i & 1) != 0 ? 1.0 : 0.0, dj = i > 1 ? 1.0 : 0.0, w = (di > 0.5 ? q : 1.0 - q) * (dj > 0.5 ? p : 1.0 - p), kd = k + di, jd = j + dj, c = exp2(kd), a = 0.13 * sin(kd * 2.4);
 		if (w <= 0.0) continue;
 		float2 u = float2((b0.x + a * b0.y) / c + T * 0.55 / sqrt(max(c, 1.0)), b0.y * exp2(-jd)) / AZR_ROW_TG + float2(0.417 * kd + 0.133 * jd, 0.731 * jd + 0.289 * kd);
-		v += w * (RT.SampleLevel(RS, u, 0.0).z - 0.5); sw += w * w;
+		v += w * (RT.SampleLevel(RS, u, AzrV2_RowLod(float2(FR / c, FW * exp2(-jd)) * AZR_ROW_PX / AZR_ROW_TG)).z - 0.5); sw += w * w;
 	}
 	return saturate(0.5 + v / sqrt(max(sw, 1e-3)));
 }
@@ -658,6 +666,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 只給白天（太陽 26 度以上漸入、36 度全開）；100% 解析度、沒開 TSR 時完全不變【提案】      //cu44
 	float rs44 = lerp(1.0, clamp(exp2(View.MaterialTextureMipBias + 0.3), 0.5, 1.0), AZR_SEA44_RES * smoothstep(26.0, 36.0, SunDir.w)); fx *= rs44; fy *= rs44;      //cu44
 	float FootM = 0.6 * pow(max(max(fx, fy), 1e-4), 0.6) * pow(max(min(fx, fy), 1e-4), 0.4), FootL = 0.6 * max(fx, fy), FootS = sqrt(FootL * FootM);      // FootS：長浪、湧浪用（太銳利會在遠處冒暗斑）
+	if (AZR_OC_FILTER > 0.5) { FootM = AzrV2_FootF(fx, fy); FootS = max(FootS, FootM); }
 	AzrV2Warp K = AzrV2_WarpP(P);
 	AzrV2Shore S = AzrV2_Shore(ST, SS, P0Cm.xy, Box);
 	float3 grp = AzrV2_Group(P), gst = AzrV2_Gust(P);

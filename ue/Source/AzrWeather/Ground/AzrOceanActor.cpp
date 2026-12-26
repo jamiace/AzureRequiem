@@ -41,6 +41,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 0, TEXT("海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
 	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 0, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanTex(TEXT("azr.OceanTex"), 0, TEXT("日落、夜晚的浪紋和碎亮點：1＝讀烤好的貼圖，0＝每一點現算"));
+	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 0, TEXT("海面濾波：1＝浪比一個像素還細就收掉、算進粗糙度，遠處不會變成柵欄狀閃爍，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬度和亮度照仰角查表、海面映的天空少讀，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
 }
@@ -229,6 +230,7 @@ void AAzrOceanActor::UpdateV2()
 	{
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcSkip"), CVarOceanSkip.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcTex"), CVarOceanTex.GetValueOnGameThread() > 0 ? 1.f : 0.f);
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcFilter"), CVarOceanFilter.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcPath"), CVarOceanPath.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 127)));
 	}
