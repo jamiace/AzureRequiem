@@ -6,7 +6,7 @@ import atexit, os, subprocess, sys, tempfile, threading
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
-SET = dict(C=.773, O=.324, E=.501, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=12., ext=.05, erode=.55,      # 雲
+SET = dict(C=0, O=.034, E=.13, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=12., ext=.05, erode=.55,      # 雲（C＝0：照太陽仰角查 SUNC）
            sun=120000., moon=.20, ev=-.17, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
 MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor
@@ -18,7 +18,7 @@ def dusk(el, E):      # 太陽低於 −5 度：引擎的天空會掉得比真�
     return max(el, -5.), E * 10 ** (.4 * 1.057 * min(max(el, -18.) + 5., 0.))
 
 
-SUNK = ([5., 24.6, 45., 65.], [.546, .743, .85, .87])      # 引擎只算兩階多重散射，太陽越高漏掉的光越多：對光子追蹤量出來要補幾倍，45、65 度再照 Unreal 實拍（正午雲頂比離線亮約 1.4 倍，原因未查出）收 5%、14%（只看太陽仰角的灰階倍率，仍是太陽光、照樣被雲擋）
+SUNEL = [3., 9., 22., 40., 65.]; SUNK = (SUNEL, [1.34, 1.87, 1.95, 1.58, 1.17]); SUNC = [.20, .20, .35, .50, .80]      # 只看太陽仰角：灰階倍率、多重散射那一階多強（光在雲裡來回彈；太陽低時要橫穿很長的雲，光從上下漏掉，所以比較少）。對光子追蹤配的，33 個畫面【提案】；和 AzrTrueSun.cpp 同步
 
 
 def sunk(el, P): return float(np.interp(el, *SUNK)) if P.get("sunk", 1) else 1.
@@ -46,7 +46,7 @@ def meter(airs, P):      # 測光：整個天空的平均亮度（mp＝平均的
 
 
 def exe(vol=False):      # vol＝固定立體雲（雲是一個資料夾：tools/ue/cloud_vol/build.sh 再跑 bake_g）
-    S = HERE + "/../../../ue/Shaders"; e = TMP + ("/render_vol" if vol else "/render"); src = [HERE + "/render.cpp", S + "/AzrSunLight.ush"] + [S + "/AzrCloudVol.ush", S + "/AzrCloudVolSun.ush"] * vol
+    S = HERE + "/../../../ue/Shaders"; e = TMP + ("/render_vol" if vol else "/render"); src = [HERE + "/render.cpp", S + "/AzrSunLight.ush"] + [S + "/AzrCloudVol.ush", S + "/AzrCloudVolSun.ush", S + "/AzrCloudVolHigh.ush"] * vol
     if not os.path.exists(e) or os.path.getmtime(e) < max(map(os.path.getmtime, src)): subprocess.check_call((["clang++", "-w", "-DAZR_VOL", "-pthread"] if vol else ["g++", "-fopenmp"]) + ["-std=c++17", "-O3", "-march=native", "-ffast-math", "-I" + S, src[0], "-o", e])
     return e
 
@@ -108,7 +108,7 @@ def six(airs, saz, h, cover, P):
 
 
 def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sky=1.):
-    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"], P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, 2.75 if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[63] = P.get("blur", 0)
+    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, 2.75 if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[63] = P.get("blur", 0); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
     n = tempfile.mktemp(dir=TMP); np.concatenate([J, T.astype("f4").ravel()]).astype("f4").tofile(n + ".j"); run(vol, "%s.j %s.o %s %d\n" % (n, n, mode, spp)); a = np.fromfile(n + ".o", "f4").reshape(h, w, 8); os.remove(n + ".j"); os.remove(n + ".o"); return a
 
 

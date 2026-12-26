@@ -70,7 +70,7 @@ private:
 	int64 LastFileSize = -1;
 
 	TArray<double> FlyArgs;      // 順序同 -AzrFly
-	TArray<TStaticArray<double, 8>> FlyPath;      // -AzrFly=@檔案：秒、北 m、東 m、高 m、方位、俯仰、傾斜、時刻（tools/ue/sky_world/flight_path.py 產生）
+	TArray<TStaticArray<double, 9>> FlyPath;      // -AzrFly=@檔案：秒、北 m、東 m、高 m、方位、俯仰、傾斜、時刻、[垂直視角]（tools/ue/sky_world/flight_path.py 產生）
 	FString FlyPreset;
 	bool bFlyDump = false;
 	bool bFlyWeatherDone = false;      // -AzrFlyWeather=天氣@秒 已經切過

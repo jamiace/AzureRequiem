@@ -48,12 +48,19 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
 }
 }  // namespace
 
-double TrueSunCloudScale(double el) {
-  static const double x[4] = {5, 24.6, 45, 65}, y[4] = {.546, .743, .85, .87};      // light.py 的 SUNK：後兩個照 Unreal 正午實拍收過（比離線亮約 1.4 倍，原因未查出）
+namespace {
+constexpr double kCloudEl[5] = {3, 9, 22, 40, 65}, kCloudScale[5] = {1.34, 1.87, 1.95, 1.58, 1.17}, kCloudMs[5] = {.20, .20, .35, .50, .80};      // light.py 的 SUNK、SUNC：對光子追蹤配的（33 個畫面）【提案】
+double CloudLerp(double el, const double* y) {
   int i = 0;
-  while (i < 2 && el > x[i + 1]) i++;
-  return 2.487 * (y[i] + (y[i + 1] - y[i]) * std::clamp((el - x[i]) / (x[i + 1] - x[i]), 0.0, 1.0));
+  while (i < 3 && el > kCloudEl[i + 1]) i++;
+  return y[i] + (y[i + 1] - y[i]) * std::clamp((el - kCloudEl[i]) / (kCloudEl[i + 1] - kCloudEl[i]), 0.0, 1.0);
 }
+}  // namespace
+
+double TrueSunCloudScale(double el) { return 2.487 * CloudLerp(el, kCloudScale); }
+
+// 多重散射那一階多強。太陽低時光要橫穿很長的雲，走到一半就從上下兩面漏掉，所以比高太陽少
+double TrueSunMsContribution(double el) { return CloudLerp(el, kCloudMs); }
 
 double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
 

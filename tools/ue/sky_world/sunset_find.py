@@ -55,7 +55,7 @@ def main(vol, png, secs=45, t0=0, hfov=50):
 def plan(vol, png, seed=1, secs=60):
     import random, time; import flight_path as F
     S = np.memmap(vol, np.uint8, "r").reshape(64, 2048, 2048); img = np.asarray(Image.open(png))[..., 0] / 255. * 2000; rnd = random.Random(int(seed)); hs = np.arange(17.6, 18.36, .01); tab = np.array([sun(h) for h in hs])
-    hour = [(0, 17.75), (40, 17.91), (76, 18.02), (120, 18.19)]
+    hour = [(0, 17.75), (40, 17.91), (78, 17.995), (112, 18.125), (120, 18.16)]
 
     def route(x): return dict(start=(x[0], x[1], x[2], x[3]), ms=150, hour=hour, legs=[(x[4], 0, 0), (6, -10, x[5]), (x[6], x[7], x[8]), (6, -8, x[9]), (120 - 12 - x[4] - x[6], 0, x[10])])
 

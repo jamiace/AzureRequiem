@@ -533,16 +533,17 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 {
 	TArray<FString> Parts;
 	Arg.TrimQuotes().ParseIntoArray(Parts, TEXT(","));
-	if (Arg.TrimQuotes().StartsWith(TEXT("@")))      // 路線檔：每列 8 個數字，中間用直線內插；方位不折回（可以大於 360）
+	if (Arg.TrimQuotes().StartsWith(TEXT("@")))      // 路線檔：每列 8 個數字，第 9 個（選填）是垂直視角；中間用直線內插；方位不折回（可以大於 360）
 	{
 		TArray<FString> Lines;
 		FFileHelper::LoadFileToStringArray(Lines, *Arg.TrimQuotes().RightChop(1));
 		for (const FString& L : Lines)
 		{
 			TArray<FString> V;
-			if (L.ParseIntoArray(V, TEXT(",")) != 8 || !V[0].IsNumeric()) continue;
-			TStaticArray<double, 8> R;
-			for (int32 I = 0; I < 8; I++) R[I] = FCString::Atod(*V[I]);
+			const int32 N = L.ParseIntoArray(V, TEXT(","));
+			if ((N != 8 && N != 9) || !V[0].IsNumeric()) continue;
+			TStaticArray<double, 9> R;
+			for (int32 I = 0; I < 9; I++) R[I] = I < N ? FCString::Atod(*V[I]) : 0.0;      // 視角 0＝用預設
 			FlyPath.Add(R);
 		}
 		if (FlyPath.Num() >= 2) FlyArgs = {0.0, 0.0, FlyPath.Last()[0], 0.0, 0.0, 0.0};
@@ -574,17 +575,16 @@ void AAzrShotRunner::PlaceFly(double T)
 {
 	if (FlyPath.Num() >= 2)
 	{
-		int32 J = FMath::Clamp(Algo::UpperBoundBy(FlyPath, T, [](const TStaticArray<double, 8>& R) { return R[0]; }), 1, FlyPath.Num() - 1);
-		const TStaticArray<double, 8>&A = FlyPath[J - 1], &B = FlyPath[J];
+		int32 J = FMath::Clamp(Algo::UpperBoundBy(FlyPath, T, [](const TStaticArray<double, 9>& R) { return R[0]; }), 1, FlyPath.Num() - 1);
+		const TStaticArray<double, 9>&A = FlyPath[J - 1], &B = FlyPath[J];
 		const double K = FMath::Clamp((T - A[0]) / FMath::Max(B[0] - A[0], 1e-6), 0.0, 1.0);
-		double V[8];
-		for (int32 I = 0; I < 8; I++) V[I] = FMath::Lerp(A[I], B[I], K);
+		double V[9];
+		for (int32 I = 0; I < 9; I++) V[I] = FMath::Lerp(A[I], B[I], K);
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetParam(azrw::P::TimeHour, V[7]);
 		if (AAzrDronePawn* Pawn = FindDrone())
 		{
 			Pawn->RollDeg = V[6];
-			float VFov = 0.f;      // -AzrFlyVFov=20：錄影用別的垂直視角（比較用；不給就是遊戲的視角）
-			if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyVFov="), VFov) && VFov > 5.f && VFov < 120.f) Pawn->VerticalFovDeg = VFov;
+			if (V[8] > 1.0) Pawn->VerticalFovDeg = static_cast<float>(FMath::Clamp(V[8], 10.0, 90.0));
 			Pawn->Teleport(V[1], V[2], V[3], V[4], V[5]);
 		}
 		return;
