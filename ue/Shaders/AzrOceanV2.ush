@@ -46,7 +46,7 @@ static float AZR_OC_PATH = 0.0;                                   // 1＝太陽�
 static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
 static float AZR_OC_PURE = 0.0;                                   // 1＝白天的海也不依時刻染色，海色只由天空、太陽、月亮和海水自己算出來；0＝照舊（cvar azr.OceanPure）
 static float AZR_OC_WAVE = 0.0;                                   // 1＝三層浪讀每格先切好的法線貼圖（AzrOceanWave.usf），斜看用各向異性取樣；0＝每一點讀 12～20 次立體貼圖（cvar azr.OceanWave）
-static float AZR_WV_SHARP = 0.85;                                 // 各向異性取樣的範圍＝像素大小 × 這個：小＝浪銳利、大＝不閃【提案】
+static float AZR_WV_SHARP = 2.2, AZR_ROW_SHARP = 1.3;             // 三層浪、橫向浪紋和碎亮點：各向異性取樣的範圍＝像素大小 × 這個。小＝浪銳利、大＝不閃（wave_check.sh 的「閃爍」量過）【提案】
 static float AZR_OC_FILTER = 0.0;                                 // 1＝遠處的浪照像素沿視線蓋住的長度濾波，不會變成柵欄狀閃爍；收掉的起伏算進粗糙度；0＝照舊（cvar azr.OceanFilter）
 // 濾波用的像素大小（m）。原本長邊（沿視線）只算六成次方，貼近海平線時長邊是短邊的幾十倍，一格蓋住好幾道浪卻只讀 1 點，就變成柵欄。改成照長邊算（tools/ue/ocean_perf/filter_check.sh 試過五組：漏掉的起伏從 35～57 % 降到 10～14 %，看得到的浪坡幾乎不變）
 static float AZR_OC_FEXP = 1.0, AZR_OC_FMUL = 1.0;
@@ -220,26 +220,34 @@ AzrV2Acc AzrV2_Cascade(AzrV2Acc A, Texture3D TA, SamplerState SA, Texture3D TB, 
 
 // ---- 三層浪的法線貼圖版（azr.OceanWave）。浪和上面同一份：同一格畫面裡每一點的時間都一樣，所以立體貼圖每格只要切一次，切成六張可拼接的 2D 法線貼圖（每層兩份，轉不同角度、大小不同）
 //   貼圖：xy＝斜率、z＝高度、w＝水平位移的散度（∂Du/∂u＋∂Dv/∂v），都是單位增益，和立體貼圖同一個數。平的貼圖才能用各向異性取樣：貼近海平線時，沿視線取平均、橫向保持銳利，不會變成柵欄
+static const float AZR_WV_ALONG[3] = {0.737, 0.711, 0.648};      // 每層的散度有幾成在順浪方向（∂Du/∂u 對散度的回歸；換浪貼圖要重算）
 /** 一份的取樣座標與梯度；Px、Py＝相鄰像素差幾公尺（已經乘 AZR_WV_SHARP） */
 float4 AzrV2_WvTap(Texture2D TW, SamplerState SW, float2 P, float2 Px, float2 Py, float2 U, float Lm, float2 Off)
 {
 	float2 V = float2(-U.y, U.x);
 	return TW.SampleGrad(SW, (float2(dot(P, U), dot(P, V)) + Off) / Lm, float2(dot(Px, U), dot(Px, V)) / Lm, float2(dot(Py, U), dot(Py, V)) / Lm);
 }
+/** 各向異性最多取 4 點：太細長就把短邊放寬（量過 8 點和 4 點的閃爍、浪感幾乎一樣）。回傳兩邊各乘多少 */
+float2 AzrV2_Taps(float2 A, float2 B) { float a = max(length(A), 1e-6), b = max(length(B), 1e-6); return float2(max(1.0, 0.25 * b / a), max(1.0, 0.25 * a / b)); }
 /** 看得到幾成：橫向照短邊、視線方向照長邊，各佔一半 */
 float AzrV2_WvSeen(int c, float FL, float FS) { return 0.5 * (AzrV2_Resolved(c, FL) + AzrV2_Resolved(c, FS)); }
 AzrV2Acc AzrV2_WvLayer(AzrV2Acc A, Texture2D T1, Texture2D T2, SamplerState SW, int c, float2 P, AzrV2Warp K, float2 Px, float2 Py, float FL, float FS, float FromDeg, float Gain, float3 Grp)
 {
 	if (AzrOc_Off(1.0)) return A;
-	float kb; float4 w = AzrV2_CopyW(c, P, kb); float gg = Gain * Grp.x;
+	float gg = Gain * Grp.x, r = AzrV2_WvSeen(c, FL, FS), s = gg * gg * AZR_V2_JSIG[c] * AZR_V2_JSIG[c];
+	A.jall += s;
+	[branch] if (r <= 0.0) return A;      // 連短邊都看不到這一層：兩張都不讀，起伏照樣全部算進粗糙度
+	float kb; float4 w = AzrV2_CopyW(c, P, kb);
 	float2 u1 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT1[c]), u2 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT2[c]);
 	float4 a = AzrV2_WvTap(T1, SW, K.P, Px, Py, u1, AZR_V2_L[c], float2(0.0, 0.0)), b = AzrV2_WvTap(T2, SW, K.P, Px, Py, u2, AZR_V2_L[c] * AZR_V2_ALT_S, float2(371.3, -517.9) * (AZR_V2_L[c] / 2399.0));
 	float2 g = gg * (w.x * (a.x * u1 + a.y * float2(-u1.y, u1.x)) + w.y * (b.x * u2 + b.y * float2(-u2.y, u2.x))), gw = float2(w.z, w.w);
 	float ha = Gain * a.z, hb = Gain * AZR_V2_ALT_S * b.z;
 	A.s += g.x * K.Jx + g.y * K.Jy + ha * (float2(Grp.y, Grp.z) * w.x + gw * Grp.x) + hb * (float2(Grp.y, Grp.z) * w.y + gw * (kb * Grp.x));
-	A.h += Grp.x * (ha * w.x + hb * w.y); A.dxx += gg * (w.x * a.w + w.y * b.w);      // dxx 放散度：J ≈ 1＋尖銳度 × 散度
-	float r = AzrV2_WvSeen(c, FL, FS), s = gg * gg * AZR_V2_JSIG[c] * AZR_V2_JSIG[c];
-	A.res += gg * gg * AZR_V2_SLOPEVAR[c] * r; A.jvar += s * r; A.jall += s; return A;
+	A.h += Grp.x * (ha * w.x + hb * w.y); 
+	// 水平位移的梯度：散度照固定比例分給順浪、橫浪兩個方向（烘焙的浪算出來的；浪尖處比例一樣），交叉項省略
+	float da = gg * w.x * a.w, db = gg * w.y * b.w, e = 2.0 * AZR_WV_ALONG[c] - 1.0, ea = da * e, eb = db * e, iso = (da + db) * (1.0 - AZR_WV_ALONG[c]);
+	A.dxx += iso + ea * u1.x * u1.x + eb * u2.x * u2.x; A.dyy += iso + ea * u1.y * u1.y + eb * u2.y * u2.y; A.dxy += ea * u1.x * u1.y + eb * u2.x * u2.y;
+	A.res += gg * gg * AZR_V2_SLOPEVAR[c] * r; A.jvar += s * r; return A;
 }
 
 // ---- 岸邊
@@ -616,7 +624,7 @@ static const float2 AZR_ROW_T = float2(80.0, 96.0);
 static const float2 AZR_ROW_TG = float2(64.0, 128.0), AZR_ROW_PX = float2(256.0, 1024.0);      // 貼圖幾格、幾像素
 static const float AZR_ROW_LO = -2.8, AZR_ROW_HI = 0.4;
 static float AZR_ROW_FINE = 1.4;      // 最細那一級浪紋：一道浪至少約幾個像素（原本現算的是 0.7，比一個像素還細，飛起來會變成柵欄狀閃爍）
-static float2 AzrV2_gPx = float2(1.0, 0.0), AzrV2_gPy = float2(0.0, 1.0);      // 相鄰像素差幾公尺（已經乘 AZR_WV_SHARP；AzrOceanV2_Surface 寫）
+static float2 AzrV2_gPx = float2(1.0, 0.0), AzrV2_gPy = float2(0.0, 1.0);      // 相鄰像素差幾公尺（已經乘 AZR_ROW_SHARP；AzrOceanV2_Surface 寫）
 /** 浪紋貼圖用各向異性取樣（azr.OceanWave 1）。A＝這一級的歪斜、C＝一格幾公尺（沿視線、橫向） */
 float4 AzrV2_RowTap(Texture2D RT, SamplerState WS, float2 Uv, float2 Al, float A, float2 C)
 {
@@ -660,6 +668,10 @@ float AzrV2_GrainTex(Texture2D RT, SamplerState RS, float2 P, float2 Al, float F
 	}
 	return saturate(0.5 + v / sqrt(max(sw, 1e-3)));
 }
+// 貼圖濾掉的起伏（變異數）。浪紋和碎亮點的大小本來就跟著像素走，所以遠近、高度都是同一個數：量到浪紋 σ .64 → .45、碎亮點 .211 → .187（AZR_ROW_SHARP 1.3；改了要重量）
+static const float AZR_ROW_LOST = 0.207, AZR_GRAIN_LOST = 0.0096;
+/** 「浪面夠斜才亮」的門檻。X 已經濾過、少了 Lost 這麼多起伏時，門檻照少掉的量放軟：平均亮度才不會跟著變，光路不會變細變暗（作用等於把起伏換成粗糙度）。Lost＝0 就是原本的 smoothstep */
+float AzrV2_Gate(float Lo, float Hi, float X, float Lost) { float c = 0.5 * (Lo + Hi), h = sqrt(0.25 * (Hi - Lo) * (Hi - Lo) + 5.0 * Lost); return smoothstep(c - h, c + h, X); }      // smoothstep 的 σ＝半寬 ÷ √5
 float2 AzrV2_RowsAt(Texture2D RT, SamplerState RS, float2 P, float2 Al, float FR, float FW, float T)
 {
 	if (AZR_OC_TEX > 0.5) return AzrV2_RowsTex(RT, RS, P, Al, FR, FW, T);
@@ -739,12 +751,14 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float hiCam = smoothstep(800.0, 2500.0, -CamRelCm.z * 0.01);      // 鏡頭離海面多高：0＝低空（照舊）、1＝高空【提案】
 	AzrV2Acc A = AzrV2_Zero();
 	const bool bWv = AZR_OC_WAVE > 0.5;
-	AzrV2_gPx = ddx(P) * (rs44 * AZR_WV_SHARP); AzrV2_gPy = ddy(P) * (rs44 * AZR_WV_SHARP);
+	AzrV2_gPx = ddx(P) * AZR_ROW_SHARP; AzrV2_gPy = ddy(P) * AZR_ROW_SHARP;
+	const float lr49 = bWv && AZR_OC_TEX > 0.5 ? AZR_ROW_LOST : 0.0, lg49 = bWv && AZR_OC_TEX > 0.5 ? AZR_GRAIN_LOST : 0.0;      // 浪紋、碎亮點貼圖濾掉的起伏
 	float2 wx = ddx(K.P) * (rs44 * AZR_WV_SHARP), wy = ddy(K.P) * (rs44 * AZR_WV_SHARP);
+	float2 tp = AzrV2_Taps(wx, wy); wx *= tp.x; wy *= tp.y; tp = AzrV2_Taps(AzrV2_gPx, AzrV2_gPy); AzrV2_gPx *= tp.x; AzrV2_gPy *= tp.y;
 	float wl = max(length(wx), length(wy)), ws = min(length(wx), length(wy));
 	if (bWv) A = AzrV2_WvLayer(A, W0a, W0b, WS, 0, P, K, wx, wy, wl, ws, W.z, g0, grp);
 	else A = AzrV2_Cascade(A, A0, A0S, B0, B0S, 0, P, K, W.z, T, FootS, g0, grp, true);
-	const float dv0 = A.dxx;
+	const float2 dv0 = float2(A.dxx, A.dyy);
 	float hiFade = 1.0 - 0.6 * hiCam * smoothstep(12.0, 40.0, FootM);
 	A.s *= hiFade;      // 高空看遠處：兩份長浪交叉會變成一圈圈指紋，淡掉只留大片濃淡【提案】
 	float2 s0 = A.s;
@@ -771,7 +785,6 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 碎浪和長湧浪只有高度、沒有水平位移，但表面被貼圖那幾層水平推過：它們的坡度也要一起經過 M⁻¹
 	float2 st = A.s + sf.y * S.dir + float2(sw.y, sw.z);
 	float2 grad = float2((m22 * st.x - m12 * st.y) / Jc, (m11 * st.y - m12 * st.x) / Jc);
-	if (bWv) grad = st * (1.0 / Jc);      // 一個方向的浪，反矩陣剛好就是除以 J
 	float2 toCam = -CamRelCm.xy * 0.01;
 	float dc = max(length(toCam), 1.0), tanC = max(-CamRelCm.z * 0.01 / dc, 0.0);
 	float sig = sqrt(0.003 + 0.00512 * max(Mi.x, 0.0));
@@ -828,7 +841,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	if (!AzrOc_Off(2.0) && (AZR_OC_SKIP < 0.5 || (fw < 0.6 && 0.6 * capK > capB && seen > 0.0 && jLow < Fm.x)))      //sk27
 	{
 		AzrV2Acc L = AzrV2_Zero();
-		if (bWv) { L = AzrV2_WvLayer(L, W1p, W1q, WS, 1, P, K, wx, wy, wl, ws, W.z, g1, gst); L.dxx += dv0; }      // 第 0、2 層：長浪 0.7 秒內幾乎沒變，直接用現在的
+		if (bWv) { L = AzrV2_WvLayer(L, W1p, W1q, WS, 1, P, K, wx, wy, wl, ws, W.z, g1, gst); L.dxx += dv0.x; L.dyy += dv0.y; }      // 第 0、2 層：長浪 0.7 秒內幾乎沒變，直接用現在的
 		else
 		{
 			L = AzrV2_Cascade(L, A0, A0S, B0, B0S, 0, P, K, W.z, T - AZR_V2_FOAM_LAG, FootS, g0, grp, true);
@@ -1088,7 +1101,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float lh = dot(hz49, W49), ls = max(dot(sk49, W49), 1e-6);      // 海平線邊那一小段天有多亮：遠海不可以比它亮      //cu49
 		// 近海不映海平線那條亮帶（往下看映到的是高處的天）：亮帶的橘混上水裡的藍，灰雲底下的海變成紫色。波多黎各影片第 3.3 秒：近海 63,68,69，跟著天是灰的
 		sk49 = lerp(lerp(sk49 * min(1.0, lh / ls), hz49, 0.5 * (1.0 - smoothstep(0.03, 0.22, tanC))), rf49 * min(1.0, 1.1 * lh / max(lr, 1e-6)), lerp(0.70 * smoothstep(0.0, 0.30, tanC), 0.90, aw * smoothstep(0.0, 0.09, tanC)));      //cu49
-		float dk = lerp(1.0, smoothstep(-0.95 + 0.30 * nr, 0.95 + 0.10 * nr, wv), lerp(0.38, 0.985, nr));      // 暗谷：遠處淡、近處接近黑      //cu57
+		float dk = lerp(1.0, AzrV2_Gate(-0.95 + 0.30 * nr, 0.95 + 0.10 * nr, wv, lr49), lerp(0.38, 0.985, nr));      // 暗谷：遠處淡、近處接近黑      //cu57
 		float far49 = lerp(lerp(0.52, 0.38, aw), 0.86, AZR_SEA22_DAY);      // 遠海比天暗，海平線才分得出來；靠太陽那一側亮一點。原本 0.86，17:50 實拍海和天一樣亮（量到 0.8～1.3 倍），導演認可的「海面新版」是 0.33～0.38 倍。灰天不變【提案】      //sf26
 		// 亮面、暗谷平均起來，要等於有風浪的海面真的反射幾成（tools/ue/ocean_perf/rough_sea_reflect.py：風 8 m/s，俯角 10 度 .25、20 度 .13、35 度 .05）
 		float cm49 = lerp(1.0, lerp(1.35, 2.6, smoothstep(0.15, 0.60, tanC)), nr);
@@ -1104,12 +1117,21 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			float pr49 = G49 * lerp(0.57, 1.0, exp(-tanC / 0.08)) * lerp(0.25, 1.0, AZR_SEA22_VIS) * smoothstep(0.0, 0.08, AZR_SEA22_VIS);
 			float sl49 = 0.5 * max(radians(el49) - atan(tanC), 0.0); pr49 *= exp(-sl49 * sl49 / 0.029);      // 月亮高的時候，遠處的浪要很斜才映得到（浪面斜率約 .12）      // 這裡有幾成的浪面映得到太陽      //cu49
 			float gr54 = AzrV2_GrainAt(RT, RS, P, float2(cos(a0), sin(a0)), max(fx, fy), min(fx, fy), T); if (x0 > 0.0) gr54 = lerp(gr54, AzrV2_GrainAt(RT, RS, P, float2(cos(a1), sin(a1)), max(fx, fy), min(fx, fy), T), x0);      //cu54
-			float a49 = saturate(0.42 + 0.34 * wv) * 0.50 + gr54 * 0.50;      // 浪面背向鏡頭的窄面、再切成一粒粒      //cu54
 			// 遠處一個像素裡有很多浪面：畫「有幾成映到太陽」的連續平均，只帶細橫紋；近處看得到單一道浪了，才拆成一粒粒      //cu49
-			float sf49 = lerp(0.48, 0.16, smoothstep(0.02, 0.15, tanC)), th49 = lerp(1.0 + sf49, 0.36 - 0.5 * sf49, lerp(pr49, sqrt(pr49), 0.6 * nr)), sp49 = smoothstep(th49 - sf49, th49 + sf49, a49) * on49, hg54 = lerp(1.0, sp49 * lerp(0.45, 1.45, smoothstep(0.35, 0.80, gr54)), smoothstep(0.06, 0.19, tanC));      // 近處每一粒亮度不一：強的近白、弱的橘      //cu54
+			float sf49 = lerp(0.48, 0.16, smoothstep(0.02, 0.15, tanC)), th49 = lerp(1.0 + sf49, 0.36 - 0.5 * sf49, lerp(pr49, sqrt(pr49), 0.6 * nr)), sp49 = 0.0, gl49 = 0.0;      //cu49
+			// 最亮的那幾粒亮度差幾十倍，貼圖濾過以後不能只算一次（光路會暗一半）：把濾掉的起伏放回來，浪紋、碎亮點各取 3 個值算平均，沒有多讀圖。沒濾就只算原本那一個
+			const float dw49 = sqrt(3.0 * lr49), dg49 = sqrt(3.0 * lg49);
+			for (int iw = -1; iw <= 1; iw++) for (int ig = -1; ig <= 1; ig++)
+			{
+				if (lr49 <= 0.0 && (iw != 0 || ig != 0)) continue;
+				float gq = gr54 + dg49 * float(ig), q49 = lr49 > 0.0 ? (iw == 0 ? 0.6667 : 0.16667) * (ig == 0 ? 0.6667 : 0.16667) : 1.0;
+				float a49 = saturate(0.42 + 0.34 * (wv + dw49 * float(iw))) * 0.50 + gq * 0.50;      // 浪面背向鏡頭的窄面、再切成一粒粒      //cu54
+				float sq = smoothstep(th49 - sf49, th49 + sf49, a49) * on49, hg54 = lerp(1.0, sq * lerp(0.45, 1.45, smoothstep(0.35, 0.80, gq)), smoothstep(0.06, 0.19, tanC));      // 近處每一粒亮度不一：強的近白、弱的橘      //cu54
+				sp49 += q49 * sq; gl49 += q49 * (0.55 + 2.9 * G49 + 8.0 * G49 * G49 * G49 * smoothstep(0.55, 1.0, sq * min(hg54, 1.0))) * sq * hg54;
+			}
 			float3 hue = C49 / max(lc49, 1e-6);      // 只用發光體當時的顏色；最亮的地方發黃、發白交給色調處理
 			float ls49 = min(max(dot(AzrV2_SkyAt(normalize(float3(sd49.x, sd49.y, moon49 ? src49.z : 0.10)), 0.30), W49), lr), 3.0 * cap);      //cu49
-			o49 = o49 * (1.0 - 0.8 * sp49) + hue * (ls49 * (0.55 + 2.9 * G49 + 8.0 * G49 * G49 * G49 * smoothstep(0.55, 1.0, sp49 * min(hg54, 1.0))) * sp49 * hg54 * lerp(0.70, 1.6, exp(-tanC / 0.08)) * pt49.y);      //cu57
+			o49 = o49 * (1.0 - 0.8 * sp49) + hue * (ls49 * gl49 * lerp(0.70, 1.6, exp(-tanC / 0.08)) * pt49.y);      //cu57
 		}      //cu49
 		// 太陽被遠處的雲擋住時，太陽盤沒有倒影，可是海平線那片亮光還在，海要映得到。上面的底色把天空左右平均了 16～23 度（免得雲縫在海上印出直條），亮光也被攤掉了；
 		//   這裡在太陽那一側補回「比左右平均亮多少」。顏色、亮度全部來自天空圖；照同一套浪紋一段一段出現，往鏡頭靠近時收掉，不是一塊梯形。太陽看得到的地方已經有光路，不重複加【提案】
@@ -1117,7 +1139,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		if (gw60 > 0.01)
 		{
 			float r60 = lerp(0.10, 0.26, smoothstep(0.02, 0.30, tanC)), z60 = 0.035 + 0.35 * tanC; float3 br60 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, z60)), r60);
-			float3 ex60 = max(br60 - 0.5 * (sk49 + hz49), 0.0); float str60 = lerp(1.0, smoothstep(-0.45, 0.65, wv), lerp(0.45, 1.0, nr));
+			float3 ex60 = max(br60 - 0.5 * (sk49 + hz49), 0.0); float str60 = lerp(1.0, AzrV2_Gate(-0.45, 0.65, wv, lr49), lerp(0.45, 1.0, nr));
 			o49 += ex60 * (gw60 * str60 * lerp(0.62, 0.95 * f49 * cm49, fr49) * (1.0 - AZR_SEA22_VIS * exp(-az60 * az60 / 0.02)));
 		}
 		O.Sss = lerp(O.Sss, (o49 * (1.0 - i49) + is49 * i49) * (1.0 - O.Foam), k49);      //cu49
@@ -1136,7 +1158,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			// 橫向的方位取固定 18 格之一、交界漸變：同日落那一套，太陽移動時閃光不會跟著滑      //gl26
 			float n26 = atan2(vh.y, vh.x) / 0.3490659, m26 = round(n26), d26 = n26 - m26, x26 = 0.5 * smoothstep(0.36, 0.5, abs(d26)), a26 = m26 * 0.3490659, b26 = a26 + (d26 < 0.0 ? -0.3490659 : 0.3490659);      //gl26
 			float gr26 = AzrV2_GrainAt(RT, RS, P, float2(cos(a26), sin(a26)), max(fx, fy), min(fx, fy), T); if (x26 > 0.0) gr26 = lerp(gr26, AzrV2_GrainAt(RT, RS, P, float2(cos(b26), sin(b26)), max(fx, fy), min(fx, fy), T), x26);      //gl26
-			float keep26 = lerp(0.42, lerp(0.14, 0.80, smoothstep(0.38, 0.74, gr26)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)));      // 遠處一個像素有很多浪面，只留淡淡的紋      //gl26
+			float keep26 = lerp(0.42, lerp(0.14, 0.80, AzrV2_Gate(0.38, 0.74, gr26, lg49)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)));      // 遠處一個像素有很多浪面，只留淡淡的紋      //gl26
 			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, keep26, w26);      //gl26
 		}      //gl26
 	}      //gl26
