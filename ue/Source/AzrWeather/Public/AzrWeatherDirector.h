@@ -235,6 +235,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<USkyAtmosphereComponent> SkyComp;
 	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> SunLight;
 	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> MoonLight;
+	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> MoonGroundLight;      // 夜裡只照地面的月光（AzrTrueSun.h 的 moonGroundLux）
 	UPROPERTY(Transient) TObjectPtr<USkyLightComponent> SkyLightComp;
 	UPROPERTY(Transient) TObjectPtr<UExponentialHeightFogComponent> FogComp;
 	UPROPERTY(Transient) TObjectPtr<AExponentialHeightFog> FogActor;
@@ -298,6 +299,7 @@ private:
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
 	int32 LastSunByHeight = -1;
+	float LastMoonSpec = -1.f;
 	FLinearColor TrueSunBand[9] = {};      // 天空切成高、中、低（azrw::TrueSunLight::band）；第一個的 A＝換過去幾成
 	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;

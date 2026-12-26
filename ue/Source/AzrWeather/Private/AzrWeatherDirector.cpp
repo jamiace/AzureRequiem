@@ -110,7 +110,7 @@ constexpr double kWebGroundAlbedo = 0.3;
 
 TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), 0.f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("（還沒並排過，先關）1＝太陽、月亮照到島和飛機的顏色照各點的高度算（山上的空氣薄，低太陽時比較亮、比較金），和雲用同一份；0＝全部用海平面的，低太陽時山上偏磚紅"));
-TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("月光照到島、海、飛機多亮：1＝照網頁版（月光正照是夜空的 8.4 倍，月亮低也看得到島）、0＝照月光實際照度"));
+TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜裡照到島和海的月光：1＝另外一盞只照地面的月光，照網頁版的比例（正照是夜空的 8.4 倍），雲和天空不吃；0＝照月光實際照度"));
 TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 0.3f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
 TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
@@ -1656,16 +1656,36 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	};
 	Surf(SunLight, T.sunOnSea, LastSunSurf);
 	{
-		// 倍率可以很大（月亮低時燈很暗）：照 1/64 級距比例取整，月亮慢慢動時才不用每格重建燈；海面的倒影不乘
-		const double G = T.moonOnSea * (CVarMoonGround.GetValueOnGameThread() > 0 ? T.moonGround : 1.0);
-		const float K = G > 0.0 ? F(FMath::Exp2(FMath::RoundToDouble(FMath::Log2(G) * 64.0) / 64.0)) : 0.f;
-		if (bFirst || K != LastMoonSurf)
+		// 地面的月光換成另一盞燈：同一個月亮的方向和顏色，不進大氣和雲（引擎把 DiffuseScale 夾在 1，不能直接乘大）
+		const bool bGround = CVarMoonGround.GetValueOnGameThread() > 0;
+		const double Own = bGround ? T.moonGroundK : 0.0;
+		const float K = F(FMath::RoundToDouble(T.moonOnSea * (1.0 - Own) * 256.0) / 256.0), Spec = F(FMath::RoundToDouble(T.moonOnSea * 256.0) / 256.0);
+		if (bFirst || K != LastMoonSurf || Spec != LastMoonSpec)
 		{
 			SetFloatByName(MoonLight, TEXT("DiffuseScale"), K);
-			MoonLight->SetSpecularScale(FMath::Min(K, 1.f));
+			MoonLight->SetSpecularScale(Spec);
 			MoonLight->MarkRenderStateDirty();
-			LastMoonSurf = K;
+			LastMoonSurf = K; LastMoonSpec = Spec;
 		}
+		if (!MoonGroundLight)
+		{
+			MoonGroundLight = NewObject<UDirectionalLightComponent>(this, TEXT("AzrMoonGround"));
+			MoonGroundLight->SetMobility(EComponentMobility::Movable);
+			MoonGroundLight->SetVisibility(false);
+			MoonGroundLight->SetAtmosphereSunLight(false);
+			MoonGroundLight->SetUseTemperature(false);
+			MoonGroundLight->SetCastShadows(false);
+			MoonGroundLight->SetSpecularScale(0.f);      // 海面和岩石的反光照舊由真的月亮算
+			MoonGroundLight->SetLightSourceAngle(0.54f);
+			MoonGroundLight->ForwardShadingPriority = -1;
+			MoonGroundLight->SetLightColor(FLinearColor(F(azrw::kTrueSunMoonGround[0] / azrw::kTrueSunMoonGround[2]), F(azrw::kTrueSunMoonGround[1] / azrw::kTrueSunMoonGround[2]), 1.f));
+			MoonGroundLight->SetupAttachment(GetRootComponent());
+			MoonGroundLight->SetAbsolute(true, true, true);
+			MoonGroundLight->RegisterComponent();
+		}
+		const bool bShow = bGround && T.moonGroundLux > 1e-4;
+		if (MoonGroundLight->IsVisible() != bShow) MoonGroundLight->SetVisibility(bShow);
+		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(T.moonGroundLux * azrw::kTrueSunMoonGround[2])); }
 	}
 	TrueSunOnSea = F(T.sunOnSea);
 	if (const int32 ByH = CVarSunByHeight.GetValueOnGameThread() > 0 ? 1 : 0; bFirst || ByH != LastSunByHeight)
@@ -1811,7 +1831,8 @@ void AAzrWeatherDirector::EndTrueSun()
 {
 	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); SetLocalExposure(PostVolume->Settings, false, 1.f, 1.f, 1.f); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = PostVolume->Settings.bOverride_FilmShoulder = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
-	LastSunSurf = LastMoonSurf = -1.f;
+	LastSunSurf = LastMoonSurf = LastMoonSpec = -1.f;
+	if (MoonGroundLight) MoonGroundLight->SetVisibility(false);
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;
 	LastDuskGlow = 1.0;
 	LastSunRot = LastMoonRot = FRotator(1e9, 0, 0);

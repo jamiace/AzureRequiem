@@ -70,7 +70,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	if (bTrueSunWas && SunLight && MoonLight)
 	{
 		const bool bSkip = CVarNightSkip.GetValueOnGameThread() > 0;
-		const bool bSunCast = !bSkip || LastSunSurf > 0.f, bMoonCast = !bSkip || LastMoonSurf > 0.f;
+		const bool bSunCast = !bSkip || LastSunSurf > 0.f, bMoonCast = !bSkip || LastMoonSpec > 0.f;
 		if (bool(SunLight->CastShadows) != bSunCast) SunLight->SetCastShadows(bSunCast);
 		if (bool(MoonLight->CastShadows) != bMoonCast) MoonLight->SetCastShadows(bMoonCast);
 	}
@@ -109,7 +109,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	{
 		FAzrIsleShadowState& S = *IsleSh;
 		// 太陽還照得到就跟太陽，沉下去以後換月亮（月光比日光暗四十萬倍，同時在天上時看不到月影）
-		const bool bSun = LastSunSurf > 0.f || LastMoonSurf <= 0.f;
+		const bool bSun = LastSunSurf > 0.f || LastMoonSpec <= 0.f;
 		const FRotator R = (bSun ? SunLight : MoonLight)->GetComponentRotation();
 		const FVector To = -R.Vector();      // 指向太陽；X 北、Y 東
 		const FAim Now{FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(To.Z, -1.0, 1.0)))};
@@ -183,6 +183,18 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		MoonLight->MarkRenderStateDirty();
 	}
 	bIsleMoonOn = bTrueSunWas && bMoon;
+	if (MoonGroundLight)
+	{
+		UMaterialInterface* Want = bIsleMoonOn ? IsleMoonMid.Get() : nullptr;
+		if (MoonGroundLight->LightFunctionMaterial != Want)
+		{
+			MoonGroundLight->SetLightFunctionMaterial(Want);
+			MoonGroundLight->SetLightFunctionFadeDistance(3e7f);
+			MoonGroundLight->SetLightFunctionDisabledBrightness(1.f);
+			MoonGroundLight->SetCastShadows(!Want);      // 山影圖沒開時用引擎的影子
+			MoonGroundLight->MarkRenderStateDirty();
+		}
+	}
 }
 
 void AAzrWeatherDirector::UpdateSunShadowNear(bool bOn)
