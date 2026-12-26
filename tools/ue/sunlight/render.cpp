@@ -63,6 +63,7 @@ struct Hi { std::vector<std::vector<uint8_t>> m; void load(const std::string& p)
 static inline float4 hi4(float2 u, float l) { l = min(max(l, 0.f), HI.m.size() - 1.001f); int a = (int)l; float t = l - a; float4 p = HI.bil(a, u); if (t < .01f) return p; float4 q = HI.bil(a + 1, u); return {p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t, p.w + (q.w - p.w) * t}; }
 #include "AzrCloudVolHigh.ush"
 #include "AzrCloudVolSun.ush"
+typedef unsigned uint;      // Windows 沒有這個名字
 #include "AzrSunScatter.ush"
 #endif
 

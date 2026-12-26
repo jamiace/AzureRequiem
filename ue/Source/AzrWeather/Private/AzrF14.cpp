@@ -131,7 +131,7 @@ bool AAzrF14::Build()
 		if (M.Kind != 1)
 		{
 			// 蒙皮：半光澤的灰漆，太陽照到有一道柔的亮光（全霧面時導演說「光線質感也看不出來」），只在斜看時有一層柔的反光。網頁版的值（金屬 .75、粗糙 .42、透明漆 .81、漆面粗糙 .07）在四周實景下像鍍鉻，改掉【提案】。其他（座艙、座椅、線路）：不加透明漆
-			const bool bSkin = M.Kind == 0; const float Gloss = FMath::Clamp(CVarF14Gloss.GetValueOnGameThread(), 0.f, 1.f); D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? FMath::Lerp(.52f, .40f, Gloss) : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? FMath::Lerp(.35f, .85f, Gloss) : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), FMath::Lerp(.34f, .14f, Gloss)); D->SetScalarParameterValue(TEXT("Albedo"), bSkin ? .66f : 1.f);      // 貼圖的灰約反射 .45，陽光直射下像白漆；真機的灰約 .3；側光時機鼻仍接近全白，再收到 .66【提案】
+			const bool bSkin = M.Kind == 0; const float Gloss = FMath::Clamp(CVarF14Gloss.GetValueOnGameThread(), 0.f, 1.f); D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? FMath::Lerp(.52f, .40f, Gloss) : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? FMath::Lerp(.35f, .85f, Gloss) : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), FMath::Lerp(.42f, .30f, Gloss)); D->SetScalarParameterValue(TEXT("Albedo"), bSkin ? .66f : 1.f);      // 貼圖的灰約反射 .45，陽光直射下像白漆；真機的灰約 .3；側光時機鼻仍接近全白，再收到 .66【提案】。亮漆粗糙度原本 .34～.14：太陽剛好照到方向舵那一刻，反光是白漆的 1.8 倍，整片死白（522f314 第 58 秒）；現在約 .4 倍【提案】
 		}
 		Mids.Add(D);
 	}

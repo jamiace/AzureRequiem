@@ -23,6 +23,7 @@
     "M_AzrCloudReal": "體積雲，同 M_AzrCloud",
     "M_AzrSvtCloud": "體積雲試驗，沒有用在遊戲裡",
     "M_AzrFarPano": "天空球上的遠景雲圖，自己照同一個半徑彎",
+    "M_AzrCloudShadowMap": "雲影圖：畫進貼圖用的，不是物體；影子落在哪裡由讀它的材質自己彎",
     "M_AzrMoonCloudShadow": "月光的雲影，不是物體",
     "M_AzrNightSky": "夜空球，無限遠",
     "M_AzrRainLens": "鏡頭上的雨滴，畫面後製",

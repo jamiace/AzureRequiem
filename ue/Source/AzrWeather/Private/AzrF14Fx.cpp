@@ -113,6 +113,38 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		const uint32 J = static_cast<uint32>(FMath::RoundToInt64(Q.pos.x * 100)); const double An = Rand(200, J, 6) * Two, R = FMath::Lerp(.85, 1.25, Rand(200, J, 7)) * 9.4 * .42; const FVector Rt = Vec(Cross(Q.up, Q.fwd));
 		P = (Vec(Q.pos) + Rt * (FMath::Cos(An) * R) + Vec(Q.up) * (FMath::Sin(An) * R) - Vec(Q.fwd) * (3 * Rand(200, J, 8))) * 100; const double C = SonicVapor(Q, Hum); Now = 60 * (4 + 6 * C) * PuffAmount; return C > .05 ? C : 0.0;
 	});
+	// 大煙團（海面水花、音爆氣環）：噴出去以後被空氣拖住，可以往下掉。V 每秒幾公尺、S0→S1 大小（公尺）、G 每秒每秒幾公尺
+	const auto Loose = [&](const FVector& P0, const FVector& V, double Age, double Life, double S0, double S1, double Al, double Drag, double G, double R0, double R1)
+	{
+		const double X = Age / Life, E = 1 - FMath::Exp(-Drag * Age); FVector P = P0 + V * (100 * E / Drag); P.Z += 100 * (G / Drag) * (Age - E / Drag); const double D = (P - Cam).Size(), A = Al * PuffFade(X) * FMath::SmoothStep(200.0, 600.0, D);
+		if (A >= .004) Ps.Add({P, .5 * PuffSize(S0, S1, X) * 100, A, R0 * Two, D, static_cast<int32>(R1 * 3.999)});
+	};
+	// ---- 貼海飛的水花（Effects.ts spray）：海面上 200 ft（61 m）以下、約 175 kt 以上才有。灑在機尾後面的海面，留在原地 2.5～6 秒
+	{
+		constexpr double Rate = 260, MaxLife = 6.2; const double From = FMath::Max(0.0, T - MaxLife); double Low = 1e9; for (double A = From; A <= T; A += .25) Low = FMath::Min(Low, Path.At(A).pos.z);
+		if (Low < 61) for (int64 J = FMath::CeilToInt64(From * Rate); J <= FMath::FloorToInt64(T * Rate); J++)
+		{
+			const double T0 = J / Rate, Age = T - T0; const PlaneState E = Path.At(T0); if (E.land > .5 || E.pos.z >= 61) continue;
+			const double K = FMath::Pow(1 - FMath::Max(E.pos.z, 0.0) / 61, 1.2) * FMath::Clamp((E.speed - 90) / 210, 0.0, 1.0); const uint32 U = static_cast<uint32>(J); const auto R = [&](uint32 C) { return Rand(500, U, C); };
+			if (K < .03 || R(0) * Rate >= E.speed * (.22 + .42 * K)) continue;      // 每公尺幾顆固定
+			const double Life = FMath::Lerp(2.5, 3.6 + 2.6 * K, R(1)); if (Age >= Life) continue;
+			const FVector D = FVector(E.fwd.x, E.fwd.y, 0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector), Sd(-D.Y, D.X, 0); const double Lat = (R(2) * 2 - 1) * (2.25 + 10.5 * K), Back = 10 + E.pos.z * .3 + R(3) * 6, Side = (Lat < 0 ? -1 : 1) * FMath::Lerp(2.2, 6 + 12 * K, R(4)); const bool bCore = R(5) < .3;
+			const FVector V = D * (E.speed * FMath::Lerp(.3, .62, R(6))) + Sd * Side + FVector(0, 0, bCore ? FMath::Lerp(9.0, 14 + 22 * K, R(7)) : FMath::Lerp(3.0, 6 + 12 * K, R(7)));
+			Loose(FVector(E.pos.x, E.pos.y, .4) * 100 + (Sd * Lat - D * Back) * 100, V, Age, Life, 5 + 7 * K, bCore ? 20 + 30 * K : 14 + 26 * K, bCore ? .34 + .5 * K : .22 + .42 * K, 3.4, bCore ? -7 : -2.5, R(8), R(9));
+		}
+	}
+	// ---- 音爆那一下（Effects.ts sonicBoom）：垂直於航向的一圈白氣往外炸開，跟著飛機走一段才散
+	double Since = 1e9; for (double A = 0; A < 4.3; A += 1.0 / 60) if (Path.At(T - A).speed >= 340 && Path.At(T - A - 1.0 / 60).speed < 340 && T - A > 0) { Since = A; break; }      // 往回找最近一次由慢變快跨過 340 m/s
+	if (Since < 4.2)
+	{
+		const PlaneState E = Path.At(T - Since); const FVector F = Vec(E.fwd), Rt = Vec(Cross(E.up, E.fwd)), Up = Vec(E.up); constexpr double Sz = 1.5;      // 機體大小倍率：F-14 半徑 10 m ÷ 8 × 1.2
+		for (uint32 I = 0; I < 44; I++)
+		{
+			const auto R = [&](uint32 C) { return Rand(600, I, C); }; const double An = I / 44.0 * Two + (R(0) - .5) * .1, Sp = FMath::Lerp(32.0, 52.0, R(1)) * Sz; const FVector Ra = Rt * FMath::Cos(An) + Up * FMath::Sin(An), P0 = Vec(E.pos) * 100 + F * ((R(2) * 3 - 1.5) * Sz * 100) + Ra * (250 * Sz);
+			if (const double L = FMath::Lerp(2.1, 3.45, R(3)); Since < L) Loose(P0, F * (E.speed * .94) + Ra * (Sp * .5), Since, L, 2.6 * Sz, 12 * Sz, .8, 1.2, 0, R(4), R(5));
+			if (const double L = FMath::Lerp(2.7, 4.2, R(6)); I % 2 == 0 && Since < L) Loose(P0, F * (E.speed * .9) + Ra * (Sp * .28), Since, L, 3.5 * Sz, 15 * Sz, .45, 1.0, 0, R(7), R(8));
+		}
+	}
 	Ps.Sort([](const FPuff& X, const FPuff& Y) { return X.D > Y.D; });
 	for (const FPuff& P : Ps)
 	{
@@ -134,8 +166,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 			const int32 L = B.Vert(R[I].P + Sv, F, X, 1, 1, 0, A, 0); B.Vert(R[I].P - Sv, F, X, 0, 1, 0, A, 0); if (L0 >= 0 && (R[I].A > 0 || R[I - 1].A > 0)) B.Quad(L0, L0 + 1, L + 1, L); L0 = L;
 		}
 	}
-	// ---- 音爆傘：突破音速後 3.9 秒內（往回找最近一次由慢變快跨過 340 m/s）
-	double Since = 1e9; for (double A = 0; A < 4.1; A += 1.0 / 60) if (Path.At(T - A).speed >= 340 && Path.At(T - A - 1.0 / 60).speed < 340 && T - A > 0) { Since = A; break; }
+	// ---- 音爆傘：突破音速後 3.9 秒內
 	if (const double I = BoomCone(S, Since); I > .005)
 	{
 		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
