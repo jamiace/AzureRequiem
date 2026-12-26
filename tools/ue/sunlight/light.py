@@ -16,10 +16,13 @@ def haze(el): x = np.clip((6 - el) / 5, 0, 1); y = np.clip((el + 12) / 6, 0, 1);
 
 
 DAYHAZE = dict(MieScatteringScale=.010, MieScattering=[1., 1., 1.02], MieAbsorptionScale=.0010, MieAbsorption=[1., 1., 1.02], MieExponentialDistribution=5.)      # 白天的白霧【提案】：原本只有貼海 1.2 km 厚，飛機在 4～9 km 高看不到，天是硬邊的深藍；改成 5 km 厚，遠處的雲和天才接得起來（兩支客機影片）
-def dayhaze(el): return float(ss((el - 4) / 8))      # 太陽 4～12 度漸漸變成白天的霧。同 TrueSunDayHaze
-def atmo(w, d=0.):
+def low(el): return float(ss((29 - el) / 7) * ss((el - 6) / 6))      # 太陽在 6～29 度之間（下午約 15:52 以後）：1＝最多。同 TrueSunLowDay
+def dayhaze(el): return float(ss((el - 4) / 8)) * (1 - .7 * low(el))      # 太陽 4～12 度漸漸變成白天的霧。太陽低時收到三成：朝太陽看，這層霧會把半個天空照成白的（12-26 16:18 實拍；導演照片 95 只有太陽旁一小圈白）【提案】。同 TrueSunDayHaze
+TWIOZONE = [.0030, .00175, .0002]
+def twi(el): return float(ss((.5 - el) / 3.5) * ss((el + 16) / 4))      # 日落後到入夜：臭氧少擋一點綠、多擋一點紅，天空、雲、海才是藍的，不是藍紫（導演照片 74）【提案】。同 TrueSunTwilight
+def atmo(w, d=0., t=0.):
     A = {"MieAnisotropy": .8, "MieExponentialDistribution": 1.2, **ATMO}; mix = lambda A, B, w: {**A, **{k: (np.asarray(A[k]) * (1 - w) + np.asarray(v) * w).tolist() for k, v in B.items()}}
-    return mix(mix(A, DAYHAZE, d), HAZE, w)
+    return mix(mix(mix(A, DAYHAZE, d), HAZE, w), dict(OtherAbsorption=TWIOZONE), t)
 
 
 MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor
@@ -45,7 +48,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 
 EVX = ([-30., -18.5, -17., -14., -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
-def exposure(E, P, el=-90.): return P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6))      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，同 ComputeTrueSun【提案】
+def exposure(E, P, el=-90.): return P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el)      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
 LUM = np.array([.2126, .7152, .0722])
@@ -89,8 +92,8 @@ class Air:
     """一盞光（太陽或月亮）照出來的天空"""
     _c = {}
 
-    def __init__(s, az, el, E, col=(1., 1., 1.), hz=None, dh=None):
-        s.az, s.el, s.E = az, el, E; s.k = U.Sky({"SunElevationDeg": el, "DirectionalLight": {"Intensity": E, "LightColor": list(col)}, "SkyAtmosphere": atmo(haze(el) if hz is None else hz, dayhaze(el) if dh is None else dh), "PostProcess": GRADE}, ue=not HQ, ue_hq=HQ)
+    def __init__(s, az, el, E, col=(1., 1., 1.), hz=None, dh=None, tw=None):
+        s.az, s.el, s.E = az, el, E; s.k = U.Sky({"SunElevationDeg": el, "DirectionalLight": {"Intensity": E, "LightColor": list(col)}, "SkyAtmosphere": atmo(haze(el) if hz is None else hz, dayhaze(el) if dh is None else dh, twi(el) if tw is None else tw), "PostProcess": GRADE}, ue=not HQ, ue_hq=HQ)
 
     def sky(s, az, el, h): return s.k.sky(az - s.az, el, h, 32)
     def aerial(s, az, el, d, h): return s.k.aerial(az - s.az, el, d, h, 16)
@@ -174,8 +177,8 @@ def white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0,
 
 
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
-    P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es, hz=haze(sel0), dh=dayhaze(sel0))]; Em = moonlux(mel, P)
-    if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON, haze(sel0), dayhaze(sel0)))
+    P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es, hz=haze(sel0), dh=dayhaze(sel0), tw=twi(sel0))]; Em = moonlux(mel, P)
+    if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON, haze(sel0), dayhaze(sel0), twi(sel0)))
     else: Em = 0.
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)
     k6 = six(airs, 294.9 if os.path.isdir(vol) else saz, 1.8, cover, P); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky)

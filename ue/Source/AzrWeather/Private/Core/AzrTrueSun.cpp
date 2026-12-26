@@ -81,9 +81,22 @@ double TrueSunHaze(double el) {
 }
 
 // 白天的白霧幾成：太陽 4～12 度漸漸變成 5 km 厚的一層，遠處的雲和天才接得起來。和 light.py 的 dayhaze 同步【提案】
+//   太陽低時（22 度起）收到三成：朝太陽看，這層霧會把半個天空照成白的（12-26 16:18 實拍；導演照片 95 只有太陽旁一小圈白）。29 度以上（15:52 以前）不變【提案】
 double TrueSunDayHaze(double el) {
   const double x = std::clamp((el - 4.0) / 8.0, 0.0, 1.0);
-  return x * x * (3 - 2 * x);
+  return x * x * (3 - 2 * x) * (1.0 - .7 * TrueSunLowDay(el));
+}
+
+// 太陽在 6～29 度之間幾成。和 light.py 的 low 同步
+double TrueSunLowDay(double el) {
+  const double x = std::clamp((29.0 - el) / 7.0, 0.0, 1.0), y = std::clamp((el - 6.0) / 6.0, 0.0, 1.0);
+  return x * x * (3 - 2 * x) * y * y * (3 - 2 * y);
+}
+
+// 日落後到入夜幾成：臭氧換成 kTrueSunTwilightOzone，天空、雲、海是藍的，不是藍紫（導演照片 74）。太陽 0.5 度以上不變。和 light.py 的 twi 同步【提案】
+double TrueSunTwilight(double el) {
+  const double x = std::clamp((.5 - el) / 3.5, 0.0, 1.0), y = std::clamp((el + 16.0) / 4.0, 0.0, 1.0);
+  return x * x * (3 - 2 * x) * y * y * (3 - 2 * y);
 }
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
@@ -140,7 +153,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
   const double dy = std::clamp((sunEl - 8.0) / 6.0, 0.0, 1.0);
-  o.ev100 -= .42 * dy * dy * (3 - 2 * dy);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
+  o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
   return o;
 }
 
