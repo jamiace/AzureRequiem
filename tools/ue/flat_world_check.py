@@ -132,7 +132,7 @@ def sea():
     print("== 4：海面")
     with tempfile.TemporaryDirectory() as t:
         for n in ("AzrOcean", "AzrOceanV2"):
-            s = re.sub(r"^#include.*$", "", read("ue/Shaders/%s.ush" % n), flags=re.M).replace("[branch]", "").replace("[loop]", "")
+            s = re.sub(r"^#include.*$", "", read("ue/Shaders/%s.ush" % n), flags=re.M).replace("[branch]", "").replace("[loop]", "")      # 給顯示卡編譯器的提示，C++ 看不懂；算法不變
             for a, b in ((r"\.xyz\b", ".xyz()"), (r"\.xy\b", ".xy()"), (r"\.rgb\b", ".xyz()"), (r"\.a\b", ".w"), (r"\.rg\b", ".xy()"), (r"\.r\b", ".x"), (r"\bout (float[234]?) ", r"\1& ")): s = re.sub(a, b, s)      # 和 ground_run.sh 相同
             open(os.path.join(t, n + "_cpu.h"), "w", encoding="utf-8").write(s)
         open(os.path.join(t, "t.cpp"), "w", encoding="utf-8").write(CPP)

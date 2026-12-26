@@ -208,6 +208,34 @@ void LightCS(uint3 Id : SV_DispatchThreadID)
 #endif
 
 // =====================================================================================================
+#if AZRP_MIDTAU || AZRP_CLOUD
+#ifndef LOOP
+#define LOOP [loop]
+#endif
+#define AZRM_ARGS Texture3D<float> MidT, Texture3D<float> MidT2, float MidK, SamplerState MidS, AZRH_ARGS
+#define AZRM_PASS MidT, MidT2, MidK, MidS, AZRH_PASS
+#define AZRM_TAU(u) lerp(MidT.SampleLevel(MidS, u, 0.0), MidT2.SampleLevel(MidS, u, 0.0), MidK)      // 舊的一張慢慢換到新的一張
+#include "/Project/AzrWeather/AzrCloudMidTau.ush"
+#endif
+
+#if AZRP_MIDTAU
+// 中層雲往太陽隔著多少雲的立體圖（azr.CloudPass.MidCache），每格更新幾排
+RWTexture3D<float> OutTau;
+uint3 LightDim;
+uint2 RowRange;
+float Deep;
+[numthreads(8, 8, 4)]
+void MidCS(uint3 Id : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView(); AzrP_Events();
+	const uint3 c = uint3(Id.x, Id.y + RowRange.x, Id.z); if (c.y >= RowRange.y || c.x >= LightDim.x || c.z >= LightDim.z) return;
+	const int k = AzrMid_Lays(HighOn) > 1 && float(c.z) >= AzrMid_Lay(1, HighOn).z.x ? 1 : 0; const AzrMidLay Y = AzrMid_Lay(k, HighOn);
+	float2 u = (float2(c.xy) + 0.5) / float2(LightDim.xy); u += round(AzrMid_ToUv(CamM.x, CamM.y, Y) - u);      // 離鏡頭最近的那一圈
+	OutTau[c] = min(AzrMid_Bake(k, u, float(c.z) + 0.5 - Y.z.x, SunDir, Deep, P_HI), 1000.0);
+}
+#endif
+
+// =====================================================================================================
 #if AZRP_CLOUD
 #if AZRP_RING
 #define AZRP_RINGK (6.2831853 / 8192.0 / RingM.w)      // 一欄是一列的幾倍寬；欄數＝C++ 的 kRingW
@@ -308,6 +336,11 @@ float FaceOn;
 Texture3D ThrTex;        // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）
 float ThrOn;
 float Regroup;           // 1＝走和打光分開、同一批像素一起打光；0＝原本的迴圈（說明在 CloudCS）
+float MidOn;            // 1＝中層雲往太陽的遮光讀 MidTau（AzrCloudMidTau.ush）
+Texture3D<float> MidTau;
+Texture3D<float> MidTauB;
+float MidMix;           // 從 MidTau 換到 MidTauB 幾成
+SamplerState MidSmp;
 float ExactLight;        // 1＝不用立體資料，每一點照原本取 48 次（核對用）
 float TauFirst;          // 1＝先讀 AZRP_NEAR 以外預先算好的那一段（1～2 次讀圖）；光是它就夠暗，近處整段不走（azr.CloudPass.TauFirst）
 #if AZRP_STATS
@@ -368,6 +401,12 @@ float AzrP_MidTau(float3 m, float2 rel, float3 L)
 	return e;
 }
 
+float AzrP_MidTauX(float3 m, float2 rel, float3 L, bool bMain)      // bMain＝有立體圖的那個光源（azr.CloudPass.MidCache）
+{
+	[branch] if (MidOn > 0.0 && bMain && ExactLight < 0.5) return AzrMid_Tau(m, float3(rel, m.z - CamM.z), AzrVolK, L, MidTau, MidTauB, MidMix, MidSmp, P_HI);
+	return AzrP_MidTau(m, rel, L);
+}
+
 float AzrP_HG(float g, float c) { float d = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (4.0 * PI * d * sqrt(d)); }      // c＝視線和光源方向的夾角餘弦
 float AzrP_Phase(float c) { return lerp(AzrP_HG(PhaseG.x, c), AzrP_HG(PhaseG.y, c), PhaseG.z); }
 
@@ -425,7 +464,7 @@ float3 AzrP_Facing(float3 q)
 float AzrP_Through(float3 q)
 {
 	const float2 p = AzrP_ThrAt(q, SunDir);
-	[branch] if (ThrOn < 0.5 || q.z > 4500.0 || any(abs(p - CamM.xy) > 0.48 * AZRP_THRM)) return AzrHi_Through(q, SunDir, P_HI);
+	[branch] if (ThrOn < 0.5 || q.z > 4500.0 || any(abs(p - CamM.xy) > 0.45 * AZRP_THRM)) return AzrHi_Through(q, SunDir, P_HI);      // 邊界留 12 km：圈雲的中心離鏡頭最多 6 km，圖還在更新時中心最多再差 4 km；留太少會查到繞過去的另一頭
 	return ThrTex.SampleLevel(TauSmp, float3(p / AZRP_THRM, ((q.z - AZRP_THR0) / AZRP_THRH + 0.5) / 4.0), 0.0).r;
 }
 [numthreads(8, 8, 1)]
@@ -547,7 +586,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				if (DisFire.x > 0.0) s.Sky += AzrVol_Fire(q, d, P_VOL);
 				if (LampN > 0) s.Sky += AzrVol_Lamps(q);
 #endif
-				if (band == 1) { if (any(e0 > 1e-6)) x0 = AzrP_MidTau(q, rel, L0); if (any(e1 > 1e-6)) x1 = AzrP_MidTau(q, rel, L1); }
+				if (band == 1) { if (any(e0 > 1e-6)) x0 = AzrP_MidTauX(q, rel, L0, bMain0); if (any(e1 > 1e-6)) x1 = AzrP_MidTauX(q, rel, L1, !bMain0); }
 				// 中層雲低太陽時換成自己的陽光式子（AzrVolSun_MidLit）；它要的是沒乘過雲光倍率的照度，所以除回來
 				[branch] if (band == 1 && AzrBandK > 0.0)
 				{
@@ -919,6 +958,32 @@ void VelocityCS(uint2 px : SV_DispatchThreadID)
 	if (now.w <= 0.0 || was.w <= 0.0) return;
 	float2 scr = now.xy / now.w; float z = max(SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r, 1e-12); float4 back = mul(float4(scr, z, 1.0), View.ClipToPrevClip);
 	OutVelocity[int2(px) + ViewMin] = EncodeVelocityToTexture(float3(scr - was.xy / was.w, z - back.z / back.w));
+}
+#endif
+
+// =====================================================================================================
+#if AZRP_SEASKY
+// 海面映的天空小圖（128×32，AzrOceanV2.ush 的 AzrV2_SkyRow 讀，列的意思要一樣）。原本海面每個像素自己往左右讀 9～25 次再平均，可是答案只跟方位、仰角有關。
+// 左右平均的寬度、收邊同 AzrV2_SkyBand 和 hz49；每 2 度讀一次，天邊的雲縫不會在海上印出直條
+TextureCube SkyTex;
+SamplerState SkySmp;
+float SkyMaxMip;
+float3 AzrP_SeaSky(float2 d, float z, float rough, float wide)
+{
+	const float lod = max(SkyMaxMip - 2.0 + 1.2 * log2(rough), 0.0); float3 r = 0.0; float ws = 0.0;
+	[loop] for (int j = -12; j <= 12; j++) { const float a = wide * float(j), c = cos(float(j) * 0.120830), w = c * c; r += SkyTex.SampleLevel(SkySmp, normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), lod).rgb * w; ws += w; }
+	return r / ws;
+}
+void SeaSkyPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
+{
+	const float az = 6.2831853 * SvPos.x / 128.0; const int row = int(SvPos.y); const float2 d = float2(cos(az), sin(az)); const float hi = float(row - 5) / 11.0, lo = float(row - 17) / 14.0; float3 c;
+	if (row == 0) c = AzrP_SeaSky(d, 0.034, 0.16, 0.0245);
+	else if (row == 1) c = AzrP_SeaSky(d, 0.030, 0.08, 0.035);
+	else if (row == 2) c = SkyTex.SampleLevel(SkySmp, normalize(float3(d, 0.55)), SkyMaxMip - 2.0).rgb;
+	else if (row <= 4) c = SkyTex.SampleLevel(SkySmp, float3(0.0, 0.0, 1.0), SkyMaxMip - 2.0).rgb;
+	else if (row <= 16) c = AzrP_SeaSky(d, 0.03 + 0.72 * hi * hi, 0.30, 0.035);
+	else c = AzrP_SeaSky(d, 0.025 + 0.475 * lo * lo, 0.09, 0.035);
+	Out = float4(c, 1.0);
 }
 #endif
 
