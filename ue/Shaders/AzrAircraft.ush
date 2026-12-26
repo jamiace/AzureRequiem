@@ -41,11 +41,20 @@ float AzrTone_Tab(float X, float4 A, float4 B, float Span)
 float3 AzrTone_Fwd(float3 X, float4 A, float4 B) { return X * float3(AzrTone_Tab(X.x, A, B, 11.0), AzrTone_Tab(X.y, A, B, 11.0), AzrTone_Tab(X.z, A, B, 11.0)); }      // 場景亮度（1＝曝光後的 1）→ 螢幕亮度（線性）
 float3 AzrTone_Inv(float3 D, float4 A, float4 B) { return D * float3(AzrTone_Tab(D.x, A, B, 9.0), AzrTone_Tab(D.y, A, B, 9.0), AzrTone_Tab(D.z, A, B, 9.0)); }      // 想要的螢幕亮度 → 該給的場景亮度
 float AzrTone_Cap(float4 B) { return exp2(6.0 * (1.0 - saturate(B.w * 2.0))); }      // 換算開著時（夜裡）螢幕最亮就是 1；白天表是 0，不封頂，和以前一樣
-// 夜裡的機身：C 是網頁單位的亮度。網頁經過 three.js 的 ACES（曝光 1.05）會是多亮，就反算 Unreal 該給多少。只改明暗、不改顏色；W＝入夜幾成（白天 0，完全不動）
-float3 AzrAir_NightTone(float3 C, float White, float W, float4 I0, float4 I1)
+// 夜裡的機身：C 是網頁單位的亮度。網頁經過 three.js 的 ACESFilmicToneMapping（曝光 1.05）在螢幕上是什麼顏色，就紅、綠、藍各自反算 Unreal 該給多少。W＝入夜幾成（白天 0，完全不動）
+float3 AzrAir_NightTone(float3 C, float White, float W, float2 Uv, float4 I0, float4 I1)
 {
-	const float y = max(dot(C, float3(0.2126, 0.7152, 0.0722)) / max(White, 1e-3), 1e-6), v = y * 1.75, d = saturate((v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081));
-	return W <= 0.0 ? C : C * lerp(1.0, AzrTone_Inv(d.xxx, I0, I1).x / y, W);
+	if (W <= 0.0) return C;
+	const float3 c = max(C / max(White, 1e-3), 0.0) * 1.75, v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)), dot(c, float3(0.07600, 0.90834, 0.01566)), dot(c, float3(0.02840, 0.13383, 0.83777)));
+	const float3 o = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+	const float3 d = saturate(float3(dot(o, float3(1.60475, -0.53108, -0.07367)), dot(o, float3(-0.10208, 1.10813, -0.00605)), dot(o, float3(-0.00327, -0.07276, 1.07602))));
+	// 網頁最後一道電影調色在夜裡的樣子（PostFX.ts setLook night＝1、190～193 行，在 sRGB 上做）：飽和度 .80、暗部偏藍（.76, .90, 1.20）、亮部（.90, .98, 1.12）、對比 1.12。Unreal 的畫面沒有這一道，不補的話機身紅、綠多三成
+	const float3 s = lerp(d * 12.92, 1.055 * pow(max(d, 1e-6), 1.0 / 2.4) - 0.055, step(0.0031308, d)); const float l = dot(s, float3(0.2126, 0.7152, 0.0722));
+	const float2 vq = (Uv - 0.5) * float2(ResolvedView.ViewSizeAndInvSize.x * ResolvedView.ViewSizeAndInvSize.w * 0.62, 1.0);      // 網頁夜裡畫面四周壓暗三成（PostFX.ts 199～201 行，main.ts:2540 的 .22＋.08），中間 .24 個畫面高以內不動
+	const float3 g = (1.0 - 0.30 * smoothstep(0.06, 0.42, dot(vq, vq))) * saturate((lerp(l.xxx, s, 0.80) * lerp(float3(0.76, 0.90, 1.20), float3(0.90, 0.98, 1.12), smoothstep(0.02, 0.6, l)) - 0.42) * 1.12 + 0.42), t = lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g));
+	// Unreal 的調色在 AP1 色域做，前面加飽和度 1.12、後面去飽和和修藍，三色會互相混，只逐色反算的話紅會少一半以上：反算前後各乘一個矩陣。矩陣由 tools/ue/f14/night_tone_fit.py 照引擎算式擬合（夜裡的藍色差 5／255 以內）
+	const float3 q = max(float3(dot(t, float3(0.57791, 0.40959, 0.11049)), dot(t, float3(-0.64667, 1.34083, 0.07634)), dot(t, float3(0.39226, -0.72680, 1.07535))), 0.0), x = AzrTone_Inv(q, I0, I1);
+	return lerp(C, max(float3(dot(x, float3(1.32438, -0.39046, -0.09198)), dot(x, float3(0.56567, 0.55494, -0.10802)), dot(x, float3(0.10572, 0.40016, 0.69069))), 0.0) * White, W);
 }
 // 夜裡只照飛機的月光（網頁 GltfModels.ts AC_NIGHT_GLSL：three.js 的 RE_Direct，漫射＋高光＋亮漆）。Dir 朝月亮，Col 是網頁單位；白天 Col＝0
 float AzrAir_GGX(float A, float NoH) { float a2 = A * A, d = (NoH * a2 - NoH) * NoH + 1.0; return a2 / (3.14159265 * d * d); }
@@ -57,8 +66,9 @@ float3 AzrAir_Moon(float3 Base, float Metal, float Rough, float Coat, float Coat
 	const float3 F0 = lerp(0.04, Base, Metal), s = (F0 + (1.0 - F0) * F) * (AzrAir_GGX(a, NoH) * AzrAir_Vis(a, NoL, NoV)) + Base * (1.0 - Metal) / 3.14159265; const float Fc = Coat * (0.04 + 0.96 * F), Fv = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0));
 	return Col * NoL * (s * (1.0 - Fv) + Fc * AzrAir_GGX(ac, NoH) * AzrAir_Vis(ac, NoL, NoV)) * max(White, 1e-3);
 }
-// 夜裡的機身補光（網頁 GltfModels.ts uSkinFill）：朝鏡頭的面多一點，只有漫射。Fill 白天是 0
-float3 AzrAir_Fill(float3 Base, float Metal, float3 N, float3 V, float3 Fill, float White) { return Fill * Base * (1.0 - Metal) / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
+// 夜裡的機身補光（網頁 GltfModels.ts uSkinFill）：朝鏡頭的面多一點，只有漫射；網頁用的是還沒扣掉金屬感的底色，照它（以前多乘 1 − 金屬感，只剩四分之一）。Fill 白天是 0
+// 亮漆擋掉底層的一份（three.js outgoingLight × (1 − 亮漆 × Fcc)），越斜看擋越多，和月光、四周實景同一個算法
+float3 AzrAir_Fill(float3 Base, float Coat, float3 N, float3 V, float3 Fill, float White) { return (1.0 - Coat * (0.04 + 0.96 * pow(1.0 - saturate(abs(dot(N, V)) + 1e-4), 5.0))) * Fill * Base / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
 // 座艙玻璃，照網頁 GltfModels.ts prepare：金屬 .85、粗糙 .08、四周反光 × 1.6，整片再乘模型自己的不透明度（一般的半透明混合）
 float3 AzrAir_Glass(float3 Base, float Alpha, float3 N, float3 V, TextureCube Env, SamplerState Smp)
 {
