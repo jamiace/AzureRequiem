@@ -325,44 +325,14 @@ std::vector<double> OceanAxis(const OceanGridParams& p) {
 OceanMesh BuildOcean(const OceanGridParams& p) {
   OceanMesh m;
   const std::vector<double> a = OceanAxis(p);
-  const double s = std::max(0.01, p.stepM);
-  const int half = std::max(1, int(std::ceil(p.innerHalfM / s))), n = 2 * half;
-  auto add = [&](double x, double y) { m.pos.push_back(float(x * kMToCm)); m.pos.push_back(float(y * kMToCm)); m.pos.push_back(0.f); return uint32_t(m.pos.size() / 3 - 1); };
-  auto tri = [&](uint32_t i, uint32_t j, uint32_t k) { m.idx.insert(m.idx.end(), {i, j, k}); };
-  // 中間方格：i → X、j → Y
-  for (int j = 0; j <= n; j++) for (int i = 0; i <= n; i++) add((i - half) * s, (j - half) * s);
-  auto id = [n](int i, int j) { return uint32_t(j * (n + 1) + i); };
-  for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { tri(id(i, j), id(i + 1, j + 1), id(i + 1, j)); tri(id(i, j), id(i, j + 1), id(i + 1, j + 1)); }
-  // 外圈：rim＝目前最外面那一圈的頂點（由 (−,−) 角開始，沿 −Y、+X、+Y、−X 四邊），每邊 side 格
-  std::vector<uint32_t> rim;
-  for (int i = 0; i < n; i++) rim.push_back(id(i, 0));
-  for (int j = 0; j < n; j++) rim.push_back(id(n, j));
-  for (int i = n; i > 0; i--) rim.push_back(id(i, n));
-  for (int j = n; j > 0; j--) rim.push_back(id(0, j));
-  int side = n;
-  double h = half * s;
-  for (const double h2 : a) {
-    if (h2 <= h) continue;
-    // 沿邊的格子比往外的格子細一半以上就併成一半；每邊至少留 100 格（遠處的海才彎得夠圓）
-    const bool halve = side % 2 == 0 && side >= 200 && 4.0 * h / side <= 1.5 * (h2 - h);
-    const int side2 = halve ? side / 2 : side;
-    std::vector<uint32_t> next;
-    next.reserve(size_t(side2) * 4);
-    for (int e = 0; e < 4; e++) for (int i = 0; i < side2; i++) {
-      const double u = -h2 + 2.0 * h2 * i / side2;
-      next.push_back(e == 0 ? add(u, -h2) : e == 1 ? add(h2, u) : e == 2 ? add(-u, h2) : add(-h2, -u));
-    }
-    for (size_t i = 0; i < next.size(); i++) {
-      const uint32_t o0 = next[i], o1 = next[(i + 1) % next.size()];
-      if (halve) {
-        const uint32_t r0 = rim[2 * i], r1 = rim[2 * i + 1], r2 = rim[(2 * i + 2) % rim.size()];
-        tri(r0, r1, o0); tri(r1, o1, o0); tri(r1, r2, o1);
-      } else {
-        const uint32_t r0 = rim[i], r1 = rim[(i + 1) % rim.size()];
-        tri(r0, r1, o1); tri(r0, o1, o0);
-      }
-    }
-    rim.swap(next); side = side2; h = h2; m.rings++;
+  const uint32_t n = uint32_t(a.size());
+  m.nx = int(n);
+  m.pos.reserve(size_t(n) * n * 3);
+  for (uint32_t j = 0; j < n; j++) for (uint32_t i = 0; i < n; i++) { m.pos.push_back(float(a[i] * kMToCm)); m.pos.push_back(float(a[j] * kMToCm)); m.pos.push_back(0.f); }   // i → X、j → Y
+  m.idx.reserve(size_t(n - 1) * (n - 1) * 6);
+  for (uint32_t j = 0; j + 1 < n; j++) for (uint32_t i = 0; i + 1 < n; i++) {
+    const uint32_t p00 = j * n + i, p10 = p00 + 1, p01 = p00 + n, p11 = p01 + 1;
+    m.idx.insert(m.idx.end(), {p00, p11, p10, p00, p01, p11});
   }
   return m;
 }

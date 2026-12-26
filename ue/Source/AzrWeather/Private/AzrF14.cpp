@@ -3,18 +3,25 @@
 
 #include "AzrWeatherDirector.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTargetCube.h"
+#include "GenerateMips.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "RenderGraphUtils.h"
+#include "RenderTargetPool.h"
+#include "RenderingThread.h"
 #include "StaticMeshAttributes.h"
+#include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -23,6 +30,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
 
 static TAutoConsoleVariable<float> CVarF14Gloss(TEXT("azr.F14Gloss"), .5f, TEXT("機身漆面光澤（起飛前設定）：0＝霧面、1＝新上的亮漆"));
+static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 0, TEXT("飛機四周實景：0＝每格六面全拍；1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 試過會當掉，改寫後還沒實測，過了才改成預設）；2＝同 1 但只抄圖、不做模糊層（找當掉的原因用）"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
@@ -121,6 +129,10 @@ bool AAzrF14::Build()
 	// 引擎預設把材質 AO 也乘在自發光上：機身 AO 是 0，四周實景的光會整個被乘掉（12-26 實拍，背光面全黑）。只在有飛機時關掉這個乘法
 	UPostProcessComponent* PP = NewObject<UPostProcessComponent>(this); PP->SetupAttachment(Root); PP->bUnbound = true; PP->Priority = 1000.f; PP->Settings.bOverride_AmbientOcclusionStaticFraction = true; PP->Settings.AmbientOcclusionStaticFraction = 0.f; PP->RegisterComponent();
 	EnvCap->bCaptureEveryFrame = EnvAsk > 0; EnvCap->RegisterComponent();
+	// 每格一面用的鏡頭：設定和上面那圈一樣，拍好再抄進那一面
+	EnvFaceRT = NewObject<UTextureRenderTarget2D>(this); EnvFaceRT->ClearColor = FLinearColor::Black; EnvFaceRT->InitCustomFormat(EnvSize, EnvSize, PF_FloatRGBA, true); EnvFaceRT->UpdateResourceImmediate(true);
+	EnvFaceCap = NewObject<USceneCaptureComponent2D>(this); EnvFaceCap->SetupAttachment(Root); EnvFaceCap->SetUsingAbsoluteRotation(true); EnvFaceCap->TextureTarget = EnvFaceRT; EnvFaceCap->FOVAngle = 90.f;
+	EnvFaceCap->bCaptureEveryFrame = false; EnvFaceCap->bCaptureOnMovement = false; EnvFaceCap->CaptureSource = EnvCap->CaptureSource; EnvFaceCap->HiddenActors.Add(this); EnvFaceCap->ShowFlags = F; EnvFaceCap->RegisterComponent();
 
 	for (const FMat& M : Mats)
 	{
@@ -177,6 +189,49 @@ FVector AAzrF14::PointAt(const azrw::plane::PlaneState& S, int32 Node, const FVe
 	return FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat().RotateVector(P);
 }
 
+// 上一格拍好的那一面抄進四周實景、重做模糊層，再拍下一面
+void AAzrF14::StepEnv(const FVector& At)
+{
+	if (!EnvCap || !EnvFaceCap || CVarF14Env.GetValueOnGameThread() <= 0 || EnvFrame == GFrameCounter) return;
+	EnvFrame = GFrameCounter;
+	// 開場、瞬間移動、換時間（太陽一格走超過 0.5 度）：六面都過時，重新拍滿
+	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
+	const FVector Sun = Dir ? FRotator(Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg, 0.0).Vector() : FVector::UpVector;
+	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) EnvWarm = 0;
+	EnvAt = At; EnvSun = Sun;
+	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < 60;
+	EnvWarm++;
+	EnvCap->bCaptureEveryFrame = bAll;
+	if (EnvFace >= 0 && !bAll)
+	{
+		FTextureRenderTargetResource *Src = EnvFaceRT->GameThread_GetRenderTargetResource(), *Dst = EnvRT->GameThread_GetRenderTargetResource();
+		if (Src && Dst)
+		{
+			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace, bBlur = CVarF14EnvFaces.GetValueOnGameThread() != 2](FRHICommandListImmediate& RHICmdList)
+			{
+				FRDGBuilder GB(RHICmdList);
+				FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src->GetRenderTargetTexture(), TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst->GetRenderTargetTexture(), TEXT("AzrF14.Env")));
+				// 模糊層在自己的平面圖上做好，再整串抄進那一面。直接對立體六面的貼圖做模糊層會當掉（12-26 ROG，第 63 格）
+				FRDGTextureRef Mid = From; const int32 Mips = bBlur ? To->Desc.NumMips : 1;
+				if (Mips > 1)
+				{
+					Mid = GB.CreateTexture(FRDGTextureDesc::Create2D(From->Desc.Extent, From->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV, Mips), TEXT("AzrF14.EnvMips"));
+					AddCopyTexturePass(GB, From, Mid, FRHICopyTextureInfo());
+					FGenerateMips::Execute(GB, GMaxRHIFeatureLevel, Mid, FGenerateMipsParams{SF_Bilinear});
+				}
+				FRHICopyTextureInfo Copy; Copy.DestSliceIndex = Face; Copy.NumSlices = 1; Copy.NumMips = Mips;
+				AddCopyTexturePass(GB, Mid, To, Copy);
+				GB.Execute();
+			});
+		}
+	}
+	if (bAll) { EnvFace = -1; return; }
+	EnvFace = (EnvFace + 1) % 6;
+	static const FVector Fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}, Up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};      // 引擎六面的朝向（CalcCubeFaceViewRotationMatrix）
+	EnvFaceCap->SetWorldRotation(FRotationMatrix::MakeFromXZ(Fwd[EnvFace], Up[EnvFace]).ToQuat());
+	EnvFaceCap->CaptureSceneDeferred();
+}
+
 void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 {
 	const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z);
@@ -188,6 +243,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		N.Deg = NodeDeg(N, S);
 		Parts[I]->SetRelativeRotation(N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-N.Deg)));
 	}
+	StepEnv(GetActorLocation());
 	if (CVarF14EnvLog.GetValueOnGameThread() > 0 && EnvRT && ApplyCount++ % 4 == 3 && ApplyCount < 60)
 		if (FTextureRenderTargetCubeResource* R = static_cast<FTextureRenderTargetCubeResource*>(EnvRT->GameThread_GetRenderTargetResource()))
 			for (int32 K = 0; K < 6; K++)

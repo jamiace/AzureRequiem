@@ -77,13 +77,13 @@ void AAzrWeatherHUD::BuildLines()
 	Lines.Reset();      // 重用上一格的配置
 	const bool bJet = Pawn && !Pawn->HelpLines.IsEmpty();
 	const bool bInfo = !bJet || Pawn->bShowHelp;      // 開飛機時資料和說明一起收，畫面只留 FPS 和抬頭顯示
-	if (Pawn && bInfo)
+	if (Pawn && !bJet)      // 開飛機時高度、速度只看抬頭顯示：這裡讀的是鏡頭，會和飛機差二十幾 ft
 	{
 		const azrw::DroneState& D = Pawn->GetDrone();
 		const double Spd = FMath::Sqrt(D.vx * D.vx + D.vy * D.vy + D.vz * D.vz);
 		Lines.Add(FString::Printf(TEXT("高度　%s ft（%s m）"), *Grouped(D.z / 0.3048), *Grouped(D.z)));
 		Lines.Add(FString::Printf(TEXT("速度　%s km/h（%s kt）"), *Grouped(Spd * 3.6), *Grouped(Spd * 1.943844)));
-		if (Pawn->HelpLines.IsEmpty()) Lines.Add(FString::Printf(TEXT("速度段 ×%s（最高 %s km/h，Shift ×4）"), *Grouped(azrw::kSpeedSteps[D.step]), *Grouped(azrw::DroneStepSpeed(D.step) * 3.6)));
+		Lines.Add(FString::Printf(TEXT("速度段 ×%s（最高 %s km/h，Shift ×4）"), *Grouped(azrw::kSpeedSteps[D.step]), *Grouped(azrw::DroneStepSpeed(D.step) * 3.6)));
 		Lines.Add(FString::Printf(TEXT("方位 %.0f°　仰俯 %.0f°"), FMath::RadiansToDegrees(D.heading), FMath::RadiansToDegrees(D.pitch)));
 	}
 	if (Dir && bInfo)

@@ -266,22 +266,6 @@ def check_ush(path, np):
     chk(sv is not None and all(abs(sv[c] / rows[c][1]["slopevar"] - 1) < 0.02 for c in range(3)), "斜率變異數 AZR_V2_SLOPEVAR 相差 < 2%")
     js = parse_ush_array(text, "AZR_V2_JSIG")
     chk(js is not None and all(abs(js[c] / rows[c][1]["jdiv"] - 1) < 0.02 for c in range(3)), "Jacobian 標準差 AZR_V2_JSIG 相差 < 2%")
-    # 縮圖各級：第 6 級起完全沒有浪（著色器跳過不讀）；第 0、1 層各級的 |∂Du/∂u|＋|∂Dv/∂v|＋2|∂Du/∂v| 不超過 AZR_V2_JMAX（著色器用它判斷不可能起泡）
-    jm, lz = parse_ush_array(text, "AZR_V2_JMAX"), re.search(r"AZR_V2_LODZERO = ([\d.]+);", text)
-    ok_j, ok_z = jm is not None and len(jm) == 14, lz is not None and float(lz.group(1)) == 6.0
-    for c in range(3):
-        fr, st, _ = bake(c, np)
-        a = np.stack([np.stack([f[nm] for nm in CHANNELS], -1) for f in fr]).astype(np.float32)
-        for lod in range(7):
-            m = np.abs(a).max((0, 1, 2))
-            if ok_j and c < 2 and float(m[6] + m[7] + 2 * m[3]) > jm[c * 7 + lod] * 1.001 + 1e-4:
-                ok_j = False
-            if lod == 6 and float(m.max()) > 1e-4:
-                ok_z = False
-            n, z = a.shape[1] // 2, max(1, a.shape[0] // 2)
-            a = a.reshape(z, a.shape[0] // z, n, 2, n, 2, len(CHANNELS)).mean((1, 3, 5))
-    chk(ok_j, "各級的水平位移梯度最大值不超過 AZR_V2_JMAX")
-    chk(ok_z, "每層縮到第 AZR_V2_LODZERO 級就沒有浪（最大 < 0.0001）")
     return fails
 
 

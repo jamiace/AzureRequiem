@@ -50,7 +50,7 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68、天光收 .60（光子追蹤裡天光占的比例本來就比我們少約三成），暗面才分得開。後一項：夜裡的光源是月亮，不收【提案】
 	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * day)); return o;
 }
-// 陽光在雲裡散射兩次以上的光：tools/ue/sunlight/bake_sun.py 用光子追蹤先算好（每個太陽位置一份 512×512×32，範圍同 VolS，和鏡頭無關；32 份往高度方向疊成一張 VolSun）。
+// 陽光在雲裡散射兩次以上的光：tools/ue/sunlight/bake_sun.py 用光子追蹤先算好（每個太陽位置一份 512×512×32，範圍同 VolS，和鏡頭無關；32 份排成一張 VolSun，見 AzrVolSun_Slot）。
 //   引擎只算散射一次的（有真的影子），其餘讀這裡：光會從旁邊、從上面補進來，所以背光面是一整片柔和的陰影，不是每個小球各自一點灰；只多讀一次貼圖。
 //   rgb＝這些光平均往哪走（東、北、高）、a＝多亮（開根號 ÷ 上限）。回傳要乘陽光照度、再乘消光。d＝視線方向
 //   detail＝小鼓包亮、凹處暗（一格 170 m，存不下小鼓包）
@@ -59,7 +59,10 @@ static const float AZRS_SUN_DIR = 2.0;
 float AzrVolSun_Baked(float4 v, float3 d, float detail)
 {
 	float3 w = F3(v.x, v.y, v.z) * 2.0 - F3(1.0, 1.0, 1.0);
-	return v.w * v.w * AZRS_SUN_MAX / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
+	// 最深的暗面：格子裡少了遠處雲互相反照的光（只有光子追蹤的四成），剩下全是天空的藍，看起來一大片平。越暗補越多、亮一點就不補：
+	// 導演 12-26 圈過說好的灰雲（東南西北、島上空）平均差 2 以內（滿分 255，離線）【提案】
+	float F = v.w * v.w * AZRS_SUN_MAX; F = F * (1.0 + 3.0 * exp(-F / 0.10));
+	return F / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
 }
 // 預先算好的陽光一格 170 m，雲面上朝太陽和背太陽的兩邊被平均成一樣亮。用同一套光子、細四倍的格子算過答案（render.cpp 的 f 模式）：
 //   雲面上，背太陽約 .6、側面約 .85、正對約 1.1 倍（兩個地點各算一次，一致）；凹或凸本身幾乎沒有差別，所以只看朝向，不把凹縫畫暗。雲裡面（near＝0）不改【提案】
@@ -91,11 +94,21 @@ AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float cs, float lz, AzrSkySix Six)
 }
 #ifndef AZR_CPP
 #include "/Engine/Private/SkyAtmosphereCommon.ush"
+// Unreal 的立體圖最多 512 層，多的匯入時直接丟掉、不報錯（VolumeTexture.cpp 的 MAX_VOLUME_TEXTURE_DEPTH）：32 份 × 32 層要排成左右兩欄，1024×512×512，左邊第 0～15 份、右邊第 16～31 份（pack_sun.py）。
+//   以前疊成一欄 1024 層，第 16 份以後全不見，15:30 以後都讀到同一份錯的陽光（12-26）
+float4 AzrVolSun_Slot(float3 u, float k, float3 Size, Texture3D VolSun, SamplerState Smp)
+{
+	const float Per = Size.z / 32.0, Col = floor(k / Per + 0.001), z = (clamp(u.z * 32.0, 0.5, 31.5) + 32.0 * (k - Per * Col)) / Size.z, x = frac(u.x) * 512.0;
+	const float4 a = VolSun.SampleLevel(Smp, float3((clamp(x, 0.5, 511.5) + 512.0 * Col) / Size.x, u.y, z), 0);
+	// 東西繞圈的那條邊：兩欄並排時貼圖自己接不回來，最後半格自己把兩頭混起來
+	[branch] if (x < 0.5 || x > 511.5) return lerp(VolSun.SampleLevel(Smp, float3((511.5 + 512.0 * Col) / Size.x, u.y, z), 0), VolSun.SampleLevel(Smp, float3((0.5 + 512.0 * Col) / Size.x, u.y, z), 0), frac(x + 0.5));
+	return a;
+}
 // S＝SunVol：x＝第幾份、y＝往下一份混多少、z＝陽光乘幾成（0＝夜裡，不用這一份）、w＝引擎雲光倍率（TrueSunCloudScale）
 float4 AzrVolSun_Vol(float3 u, float4 S, Texture3D VolSun, SamplerState Smp)
 {
-	uint w, h, d; VolSun.GetDimensions(w, h, d); const float n = float(d) / 32.0, z = clamp(u.z * 32.0, 0.5, 31.5), k = clamp(S.x, 0.0, n - 1.0);      // 份數看貼圖多深（正式 32 份；雲端試拍記憶體不夠，只裝幾份）
-	return lerp(VolSun.SampleLevel(Smp, float3(u.xy, (z + 32.0 * k) / float(d)), 0), VolSun.SampleLevel(Smp, float3(u.xy, (z + 32.0 * min(k + 1.0, n - 1.0)) / float(d)), 0), S.y);
+	uint w, h, d; VolSun.GetDimensions(w, h, d); const float3 Size = float3(w, h, d); const float n = Size.x / 512.0 * Size.z / 32.0, k = clamp(floor(S.x + 0.5), 0.0, n - 1.0);      // 份數看貼圖多大（正式 32 份；雲端試拍記憶體不夠，只裝幾份）
+	return lerp(AzrVolSun_Slot(u, k, Size, VolSun, Smp), AzrVolSun_Slot(u, min(k + 1.0, n - 1.0), Size, VolSun, Smp), S.y);
 }
 // 這一點的陽光照度（lux，已經過大氣）：和引擎打雲用同一張透射表。被地平線擋住幾成另外乘 AzrVolSun_Limb
 float3 AzrVolSun_Illum(float3 RelCm)
@@ -139,6 +152,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc.xy, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
 	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
+	if (P.fade > 0.0 && P.t < 600.0) { const float g = lerp(AzrVol_InLight(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), L, VolS, VolV, Shape, Smp), 1.0, smoothstep(400.0, 600.0, P.t)); sun *= g; o.Sky *= g; }      // 雲裡面濃淡的明暗
 	const float k = e * AzrSunLight_EmissiveOnce(e, Real, MsOcc); SunEm = sun * k; Emissive = o.Sky * (AZR_SL_ALBEDO * k) + SunEm; return e;
 }
 // 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深
