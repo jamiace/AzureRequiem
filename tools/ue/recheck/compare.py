@@ -2,7 +2,7 @@
 """固定機位重查：新拍的跟修好那版並排，逐題判定。退步就不合併。
   python3 -I tools/ue/recheck/compare.py make  <新圖資料夾> <基準資料夾> <輸出資料夾>   並排圖、islands 連續格量測、checklist.md
   python3 -I tools/ue/recheck/compare.py check <輸出資料夾>                             每題都「通過」且寫了說明才回 0
-基準資料夾：上一次「通過」的那批，檔名 <機位>.png/.jpg；沒有基準的題目要照原話看，不能寫「跟上次一樣」。"""
+基準資料夾：上一次「通過」的那批（導演認可的在共用資料夾 ue_基準圖_導演認可/機位/，一律先跟那裡比），檔名 <機位>.png/.jpg；沒有基準的題目要照原話看，不能寫「跟上次一樣」。"""
 import glob, importlib.util, os, sys
 import numpy as np
 from PIL import Image, ImageDraw
@@ -10,7 +10,9 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("make_shots", os.path.join(HERE, "make_shots.py")); ms = importlib.util.module_from_spec(spec); spec.loader.exec_module(ms)
 # 導演圈過「很喜歡」的地方：機位 → 每塊（左、上、右、下，畫面比例）。並排圖上框出來、每塊各報差多少，變差就不合併
-LIKED = {"ok_island": [(0.13, 0.42, 0.29, 0.77), (0.41, 0.52, 0.52, 0.66), (0.53, 0.2, 0.78, 0.41), (0.67, 0.55, 0.88, 0.75)]}
+LIKED = {"ok_island": [(0.13, 0.42, 0.29, 0.77), (0.41, 0.52, 0.52, 0.66), (0.53, 0.2, 0.78, 0.41), (0.67, 0.55, 0.88, 0.75)],
+         "ok4_e": [(.54, .02, 1., .27), (.45, .15, .79, .38)], "ok4_s": [(.22, .03, .57, .24), (.56, .23, .85, .63)],
+         "ok4_w": [(.24, .01, 1., .47), (.41, .67, .94, .97)], "ok4_n": [(.58, .08, .93, .30), (.49, .33, .72, .64), (.74, .34, .96, .69)]}
 POP = 12.0      # 島影：一小塊（畫面 1/48 寬）兩格之間亮度跳多少（0～255）要人去看【提案】
 
 
