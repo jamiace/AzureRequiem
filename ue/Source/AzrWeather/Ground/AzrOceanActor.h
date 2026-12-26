@@ -113,6 +113,7 @@ private:
 	int32 SunVisWarm = 0;      // 開場先畫幾格
 	/** 每格把「太陽從鏡頭看得到幾成」畫進 4×4 小圖，約 0.6 秒平滑（OceanSea22Occ） */
 	void UpdateSunVis(float DeltaSeconds);
+	bool bIsleTab = false;      // 島倒影的山高表交給材質了沒
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒
 	int32 ShoreRetry = 0;
 	FVector4 ShoreBox = FVector4(0, 0, 0, 0), IsleDisc = FVector4(0, 0, 1e9, 1e9);

@@ -28,7 +28,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	enum class EStage : uint8 { Start, Settle, WaitFile, Sequence, SequenceFlush, FlySettle, Fly, FlyFlush, Watch, Done };
+	enum class EStage : uint8 { Start, Settle, WaitFile, Sequence, SequenceFlush, FlySettle, Fly, FlyFlush, PerfHold, PerfRun, Watch, Done };
 	void BeginShot();
 	void Finish();
 	/** 還在進行的著色器編譯工作數、PSO 預編譯數、想串流的貼圖數 */
@@ -38,6 +38,20 @@ private:
 	bool InitFly(const FString& Arg);
 	void TickFly(float DeltaSeconds);
 	void PlaceFly(double T);
+	// 飛行量測 -AzrPerf=@設定檔（AzrShotPerf.cpp）
+	struct FPerfSet { FString Name; TArray<FString> Cmds; };
+	struct FPerfPass { int32 Set = 0, Round = -1, Try = 0; FString Why; double WaitSec = 0; TArray<double> Ms, Gpu; };      // Round -1＝暖機；Why 有字＝作廢
+	bool InitPerf(const FString& Arg);
+	void StartPerfHold();
+	void TickPerf(float DeltaSeconds);
+	void SavePerf();
+	TArray<FPerfSet> PerfSets;
+	TArray<FPerfPass> PerfQueue;
+	int32 PerfPass = 0, PerfRounds = 4;
+	double PerfSkip = 4.0;
+	uint32 PerfPso = 0;
+	bool bPerf = false, bPerfCsv = true, bPerfTiming = false;
+	FString PerfFrames;
 	AAzrDronePawn* FindDrone() const;
 	/** 還原上一張改過的參數與主控台變數，再套這一張的 */
 	void ApplyOverrides(const azrw::ShotSpec& S);
