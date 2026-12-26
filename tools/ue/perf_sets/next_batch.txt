@@ -9,3 +9,4 @@ set 海兩樣都關: azr.OceanOff 127; r.Lumen.DiffuseIndirect.Allow 1; r.Lumen.
 set 關Lumen: azr.OceanOff 0; r.Lumen.DiffuseIndirect.Allow 0; r.Lumen.Reflections.Allow 0; azr.CloudPass.SkyFrames 64; azr.CloudPass.LightFrames 64
 set 天空圖128格: azr.OceanOff 0; r.Lumen.DiffuseIndirect.Allow 1; r.Lumen.Reflections.Allow 1; azr.CloudPass.SkyFrames 128; azr.CloudPass.LightFrames 64
 set 雲的陽光128格: azr.OceanOff 0; r.Lumen.DiffuseIndirect.Allow 1; r.Lumen.Reflections.Allow 1; azr.CloudPass.SkyFrames 64; azr.CloudPass.LightFrames 128
+# 高雲（等 4cca2486 併進來）：另寫一份設定檔，911 m 厚雲底下、看不到中層雲的地方，azr.CloudPass.MidCache 0 和 1 輪流飛；看不到時若變慢，要改成看得到才算
