@@ -9,7 +9,7 @@ TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=0, O=.016, E=.07, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=12., ext=.05, erode=.55,      # 雲（C＝0：照太陽仰角查 SUNC）
            sun=120000., moon=.20, ev=-.17, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
-HAZE = dict(MieScatteringScale=.022, MieScattering=[.80, 1., 1.25], MieAbsorptionScale=.0022, MieAbsorption=[.80, 1., 1.25], MieAnisotropy=.86, MieExponentialDistribution=1., OtherAbsorption=[.0025, .0023, .00022])      # 傍晚的薄霧氣【提案】。空氣乾淨到幾乎沒有霧氣時，貼海只會是檸檬黃；有了它，光貼著海走得越遠越暗、越橘紅（導演照片 24、64、74）。往前散射 .86：太陽旁邊那圈金光是霧氣散出來的；.7 時太散，貼海變成整條一樣紅的帶子、太陽像硬邊白圓片
+HAZE = dict(MieScatteringScale=.0066, MieScattering=[.80, 1., 1.25], MieAbsorptionScale=.00066, RayleighScattering=[.0068, .0165, .0340], MieAbsorption=[.80, 1., 1.25], MieAnisotropy=.86, MieExponentialDistribution=1., OtherAbsorption=[.0024, .0019, .0002])      # 傍晚的薄霧氣【提案】。空氣乾淨到幾乎沒有霧氣時，貼海只會是檸檬黃；有了它，光貼著海走得越遠越暗、越橘紅（導演照片 24、64、74）。往前散射 .86：太陽旁邊那圈金光是霧氣散出來的；.7 時太散，貼海變成整條一樣紅的帶子、太陽像硬邊白圓片
 
 
 def haze(el): x = np.clip((6 - el) / 5, 0, 1); y = np.clip((el + 12) / 6, 0, 1); return float(x * x * (3 - 2 * x) * y * y * (3 - 2 * y))      # 只看太陽仰角：6 度開始有、1 度最濃；入夜（−6～−12 度）散掉。同 TrueSunHaze
@@ -49,7 +49,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 EVX = ([-30., -18.5, -17., -14., -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
 DUSKEV = ([-17., -15., -13.8, -12.8, -11.5, -10.5, -9., -7.3, -5.1, -3.9, -2.6, -.3, 1.], [0., .2, .55, .95, 1.4, 1.7, 1.6, 1.25, .95, .65, .45, .30, 0.])      # 太陽仰角 → 少開幾級。EVX 只看照度，日落後補過頭：天空從 115 亮到 189，再 16 秒掉到 73；扣掉這些就一路平順變暗。同 TrueSunDuskEv【提案】
-def exposure(E, P, el=-90.): return np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el)      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
+def exposure(E, P, el=-90.): return np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el) - camera(el)["EV"]      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
 LUM = np.array([.2126, .7152, .0722])
@@ -123,16 +123,34 @@ DECK = ([-5., -3.5, -2.8, -2., -1., -.4, .3, 1.2, 3., 6., 12.], np.array([[5.81,
 def deck(el): return np.array([np.interp(el, DECK[0], DECK[1][:, c]) for c in range(3)])
 
 
-def six(airs, saz, h, cover, P):
+def six(airs, saz, h, cover, P, dirs=None):
     """六個方向的天空亮度：各用 cos² 加權平均（和 render.cpp 光子離開時的權重一致）。向下＝大氣＋海面反光（海 0.06，雲蓋住的部分照不到直射）"""
-    a, e = np.meshgrid(np.arange(24) * 15. + 7.5, np.degrees(np.arcsin((np.arange(24) + .5) / 12 - 1))); L = sum(A.sky(a, e, h) for A in airs) + night(P) * (e > 0)[..., None]
+    a, e = dirs or np.meshgrid(np.arange(24) * 15. + 7.5, np.degrees(np.arcsin((np.arange(24) + .5) / 12 - 1))); L = sum(A.sky(a, e, h) for A in airs) + night(P) * (e > 0)[..., None]
     g = sum(A.ground() for A in airs) * (1 - .7 * cover) * .06 / np.pi; dn = e < 0
     T = airs[0].k.aerial(a - airs[0].az, e, np.where(dn, h / np.maximum(-np.sin(np.radians(e)), .02), .01), h, 12)[1]; sn = np.sin(np.radians(np.abs(e))); F = .02 + .98 * (1 - np.clip(sn + .10, 0, 1)) ** 5
     rf = sum(A.sky(a, np.clip(np.abs(e) + 5, 2, 85), .01) for A in airs) * (F * (1 - .5 * cover))[..., None]      # 海面像鏡子一樣反射的天空：越貼海平線反得越多。漏了它，日落時雲底看下去是全黑的
     L = L + np.where(dn[..., None], (g + rf) * T, 0)
+    if dirs: return L, None
     d = np.stack([np.cos(np.radians(e)) * np.cos(np.radians(a - saz)), np.cos(np.radians(e)) * np.sin(np.radians(a - saz)), np.sin(np.radians(e))], -1); o = []
     for k, s in ((2, 1), (2, -1), (0, 1), (0, -1), (1, -1), (1, 1)): w = np.maximum(d[..., k] * s, 0) ** 2; o.append((L * w[..., None]).sum((0, 1)) / w.sum() + (k == 2 and s > 0) * sum(A.k.E * deck(A.el) for A in airs))      # 左＝方位 −90 度
     return np.array(o)
+
+
+def bands(airs, h, cover, P, axes=(294.9, 114.9, 204.9, 24.9)):
+    """天空切成高（35 度以上）一塊、中（10～35）和低（0～10）各四個方位（＋U、−U、−V、＋V，方位照 cos² 加權），給 AzrVolSun_Band"""
+    o = []
+    for lo, hi in ((35, 90), (10, 35), (0, 10)):
+        s = np.sin(np.radians([lo, hi])); a, e = np.meshgrid(np.arange(24) * 15. + 7.5, np.degrees(np.arcsin(s[0] + (s[1] - s[0]) * (np.arange(8) + .5) / 8))); S = six(airs, 0., h, cover, P, (a, e))[0]
+        for ax in ([None] if lo == 35 else axes): w = np.ones(a.shape) if ax is None else np.maximum(np.cos(np.radians(a - ax)), 0) ** 2; o.append((S * w[..., None]).sum((0, 1)) / w.sum())
+    return np.array(o)
+
+
+def bandk(el): return float(ss((10 - el) / 7))      # 太陽 10 度以下慢慢換過去、3 度以下全換。同 TrueSunBandK
+
+
+def skymap(airs, h, cover, P, f):
+    """整張天空圖給光子追蹤（設環境變數 AZR_SKYMAP=f）：方位 72 格、仰角 64 格，越靠地平線越密。六個方向的平均會把日落後地平線那條亮帶抹掉，拿它當標準答案看不出少了什麼"""
+    r = (np.arange(64) - 31.5) / 32; a, e = np.meshgrid(np.arange(72) * 5. + 2.5, np.sign(r) * r * r * 90); six(airs, 0., h, cover, P, (a, e))[0].astype("f4").tofile(f)
 
 
 # 預先算好的陽光（bake_sun.py）：照太陽方位找前後兩份來混，算法同 AzrTrueSun.cpp 的 TrueSunVolSlot。回傳給 render.cpp 的模式字串
@@ -148,8 +166,8 @@ def sunvol(vol, sdir):
     return "ue:%04d:%04d:%.3f" % (t[i][1], t[j][1], m)
 
 
-def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sky=1.):
-    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, VOLTOP if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1) * sungain(np.degrees(np.arcsin(sdir[2]))); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[70] = P.get("plane", 0); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
+def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sky=1., band=None):
+    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, VOLTOP if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1) * sungain(np.degrees(np.arcsin(sdir[2]))); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[70] = P.get("plane", 0); J[71:99] = 0 if band is None else np.r_[band[0].ravel(), band[1]]; J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
     if mode == "ue" and P.get("sv", 1) and Es > 0 and os.path.isdir(vol): mode = sunvol(vol, sdir) or mode
     n = tempfile.mktemp(dir=TMP); np.concatenate([J, T.astype("f4").ravel()]).astype("f4").tofile(n + ".j"); run(vol, "%s.j %s.o %s %d\n" % (n, n, mode, spp)); a = np.fromfile(n + ".o", "f4").reshape(h, w, 8); os.remove(n + ".j"); os.remove(n + ".o"); return a
 
@@ -175,7 +193,20 @@ def grade(el):      # 對兩支客機影片的顏色配的（15:48，雲的暗�
     return dict(ColorContrast=con, ColorSaturation=1.12 + (DAYSAT - 1.12) * y, ColorContrastShadows=(m(.76, .90) * 1.35 / con) * (1 - y) + 1.10 * y, ColorGainShadows=[m(1., 1.9) + v * y for v in (.50, .32, .24)], ColorCorrectionShadowsMax=m(.09, .14) + .13 * y, FilmToe=.55 - .22 * t - .08 * y, FilmShoulder=.26 + .10 * t)      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
 
 
-def white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + (400. + 600. * float(ss((13 - el) / 6))) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el)      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
+CAMEL = [-18., -8., -5., -3., -1., 1.5, 4., 8., 14., 22.]      # 傍晚的相機（太陽仰角）：對導演影片「雲形成波浪」的 45、41、38、35、32、29、22、2 秒逐格配的（README「照影片配傍晚」）。22 度以上不動，15:48 圈過的畫面不變。同 TrueSunCamera
+CAM = dict(HI=[1., .8, .5, .45, .45, .5, .6, .65, .7, 1.], LO=[1., .8, .7, .7, .78, .85, 1., 1., 1., 1.], DET=[1., 1.6, 2., 2., 2., 1.8, 1.4, 1.4, 1.4, 1.], WT=[0., 0., 500., 1000., 1100., 1100., 1500., 1600., 1200., 0.], EV=[0., .1, .45, .45, .7, .7, .2, 0., 0., 0.])      # 依序：高光反差剩幾成、暗部反差剩幾成、小地方的明暗放大幾倍、白平衡往暖加幾度、多開幾級
+def camera(el): return {k: float(np.interp(el, CAMEL, v)) for k, v in CAM.items()}
+
+
+def locexp(F, hi, lo, det, blend=.3, kern=.5):      # Unreal 內建的局部曝光（PostProcessLocalExposure 的雙邊格）：亮的大區塊壓、暗的大區塊提，小地方的明暗另外放大。格子大小是近似的，邊緣的暈以 Unreal 實拍為準
+    if hi == lo == det == 1: return F
+    from scipy.ndimage import gaussian_filter as G
+    l = np.log2(np.maximum(F @ LUM, 1e-6)); h, w = l.shape; zb = np.arange(-14, 8.01, 1.); k = [np.clip(1 - abs(l - z), 0, 1) for z in zb]; n = np.array([G(q * l, w / 40) for q in k]); d = np.array([G(q, w / 40) for q in k])
+    p = np.clip(l - zb[0], 0, len(zb) - 1.001); i = p.astype(int); f = p - i; y, x = np.mgrid[:h, :w]; s = lambda A: A[i, y, x] * (1 - f) + A[i + 1, y, x] * f
+    b = s(n) / np.maximum(s(d), 1e-4) * (1 - blend) + G(l, w * kern / 6) * blend; c = b - np.log2(.18); return F * np.exp2(np.log2(.18) + c * np.where(c > 0, hi, lo) + (l - b) * det - l)[..., None]
+
+
+def white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + (400. + 600. * float(ss((13 - el) / 6))) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el) + camera(el)["WT"]      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
 
 
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
@@ -183,7 +214,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON, haze(sel0), dayhaze(sel0), twi(sel0)))
     else: Em = 0.
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)
-    k6 = six(airs, 294.9 if os.path.isdir(vol) else saz, 1.8, cover, P); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky)
+    k6 = six(airs, 294.9 if os.path.isdir(vol) else saz, 1.8, cover, P); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky, (bands(airs, 1.8, cover, P), bandk(sel0)) if P.get("band", 1) and bandk(sel0) > 0 else None)
     y, x = np.mgrid[0:h, 0:w] + .5; d = fw + rt * tx * ((x / w * 2 - 1)[..., None]) + up * tx * h / w * ((1 - y / h * 2)[..., None]); d /= np.linalg.norm(d, axis=-1, keepdims=True); az, el = np.degrees(np.arctan2(d[..., 0], d[..., 1])), np.degrees(np.arcsin(d[..., 2]))
     dip = np.degrees(np.arccos(U.RB / (U.RB + hk))); sea = el < -dip; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
     from scipy.ndimage import zoom, gaussian_filter as gf
@@ -201,7 +232,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]; E = meter(airs, P); ev = exposure(E, P, sel0)
    
-    out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; img = U.post(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), out)
+    out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
     return (img, dict(L=L, c=c, ev=ev, E=E, six=k6, sel=sel0, saz=saz, th=th, ins=ins, bg=bg)) if parts else img
 
 
