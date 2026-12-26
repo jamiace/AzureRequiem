@@ -30,7 +30,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
 
 static TAutoConsoleVariable<float> CVarF14Gloss(TEXT("azr.F14Gloss"), .5f, TEXT("機身漆面光澤（起飛前設定）：0＝霧面、1＝新上的亮漆"));
-static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 0, TEXT("飛機四周實景：0＝每格六面全拍；1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 試過會當掉，改寫後還沒實測，過了才改成預設）；2＝同 1 但只抄圖、不做模糊層（找當掉的原因用）"));
+static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 1, TEXT("飛機四周實景：1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 12-26 實測每格省 13 ms，反光看不出差別；穿厚雲還沒驗）；0＝每格六面全拍；2＝同 1 但不做模糊層（比對用）"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
