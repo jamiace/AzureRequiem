@@ -22,11 +22,11 @@ double WrapT(double T) { return FMath::Fmod(T, 600.0); }
 
 bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 {
-	UMaterialInterface *F = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Flame.M_AzrF14Flame")), *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Mist.M_AzrF14Mist"));
-	if (!F || !M) return false;
+	UMaterialInterface *F = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Flame.M_AzrF14Flame")), *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Mist.M_AzrF14Mist")), *H = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Heat.M_AzrF14Heat"));
+	if (!F || !M || !H) return false;
 	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); Mesh->SetCastShadow(false); Mesh->bUseAsyncCooking = false; Mesh->bAffectDistanceFieldLighting = false; Mesh->bVisibleInReflectionCaptures = false; Mesh->bVisibleInRealTimeSkyCaptures = false; Mesh->RegisterComponent();
-	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame);
+	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
 	Mesh->ComponentTags.Add(TEXT("AzrF14Fx")); return true;
 }
 
@@ -62,6 +62,22 @@ void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double
 	// 亂流往後流的相位：流速 × 時間；流速隨推力變，用固定的代表流速就不會跳【提案】
 	Flame->SetVectorParameterValue(TEXT("P0"), FLinearColor(WrapT(T), A.len, NozR, A.wide)); Flame->SetVectorParameterValue(TEXT("P1"), FLinearColor(A.core, A.mantle, A.dry, A.diaGain));
 	Flame->SetVectorParameterValue(TEXT("P2"), FLinearColor(A.diaSpace, A.diaCount, FMath::Frac(T * 400 / (NozR * 14)), FMath::Frac(T * 400 * 1.37 / (NozR * 6)))); Flame->SetVectorParameterValue(TEXT("P3"), FLinearColor(A.gain, A.halo, A.inner, A.heat));
+}
+
+void FAzrF14Fx::Heat(const PlaneState& S, double T, const FVector& Cam, FBuf& B)
+{
+	if (S.ab <= .3) return;      // 網頁：後燃器開到三成以上，噴口後 40 m 的空氣才晃
+	constexpr double Wide = 2.4, Long = 40; const FVector Ax = -Vec(S.fwd);
+	for (const FVector3f& NP : Noz)
+	{
+		const FVector N0 = PointAt(S, 0, NP); int32 L0 = -1;
+		for (int32 K = 0; K <= 20; K++)
+		{
+			const double Z = K / 20.0; const FVector C = N0 + Ax * (Z * Long * 100), To = Cam - C, Sd = (Ax ^ To).GetSafeNormal() * (Wide * 320), F = To.GetSafeNormal(); const double A = FMath::Min(.2 * Wide * .87 / FMath::Max(To.Size() / 100, 1.0), .006) * FMath::Min(1.0, S.ab);
+			const int32 L = B.Vert(C - Sd, F, Z, -3.2, Z * Long / Wide, 0, A, 0); B.Vert(C + Sd, F, Z, 3.2, Z * Long / Wide, 0, A, 0); if (L0 >= 0) B.Quad(L0, L0 + 1, L + 1, L); L0 = L;
+		}
+	}
+	HeatMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
 void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const FVector& Cam, FBuf& B)
@@ -138,5 +154,5 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)
 {
 	if (!Mesh) return;
-	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B; Mist(Path, S, T, Cam, A); Flames(S, T, Cam, Night, B); Put(0, A, Org); Put(1, B, Org);
+	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, A); Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); Put(0, A, Org); Put(1, B, Org); Put(2, C, Org);
 }

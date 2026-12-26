@@ -597,7 +597,7 @@ void AAzrShotRunner::PlaceFly(double T)
 		{
 			const azrw::plane::PlaneState S = PlanePath.At(T); Jet->Apply(S);
 			static const float CamMove = [] { float K = 4.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCamMove="), K); return FMath::Max(K, .001f); }();      // 換角度花幾秒
-			azrw::plane::V3 C, L; azrw::plane::PlaceCam(S, azrw::plane::CamAt(PlaneCams, T, CamMove), C, L);
+			azrw::plane::V3 C, L; if (V[8] > 1.0) Pawn->VerticalFovDeg = static_cast<float>(FMath::Clamp(V[8], 10.0, 90.0)); azrw::plane::PlaceCam(S, azrw::plane::ForFov(azrw::plane::CamAt(PlaneCams, T, CamMove), Pawn->VerticalFovDeg), C, L);      // 第 9 欄＝垂直視角；鏡頭距離跟著調，飛機大小不變
 			const FRotator R = FRotationMatrix::MakeFromXZ(FVector(L.x, L.y, L.z), FVector(S.camUp.x, S.camUp.y, S.camUp.z)).Rotator();
 			Pawn->RollDeg = R.Roll;
 			Pawn->Teleport(C.x, C.y, C.z, R.Yaw, R.Pitch);
