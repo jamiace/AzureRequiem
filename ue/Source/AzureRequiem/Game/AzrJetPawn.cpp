@@ -39,7 +39,6 @@ void AAzrJetPawn::BeginPlay()
 	FString A; TArray<FString> P;
 	if (FParse::Value(FCommandLine::Get(), TEXT("AzrJetStart="), A, false) && A.ParseIntoArray(P, TEXT(",")) == 4) Start = FVector4d(FCString::Atod(*P[0]), FCString::Atod(*P[1]), FCString::Atod(*P[2]), FCString::Atod(*P[3]));
 	AAzrWeatherDirector* Dir = AAzrWeatherDirector::FindOrSpawn(GetWorld());
-	double Hour = 0; if (Dir && FParse::Value(FCommandLine::Get(), TEXT("AzrJetHour="), Hour)) Dir->SetParam(azrw::P::TimeHour, Hour);
 	Jet = GetWorld()->SpawnActor<AAzrF14>();
 	if (Jet && !Jet->Build()) { Jet->Destroy(); Jet = nullptr; StatusText = TEXT("找不到 F-14 的素材（要先跑 build_f14.py），只剩鏡頭在飛"); StatusUntil = FPlatformTime::Seconds() + 20; }
 	if (Dir && Jet) Dir->VolNearFadeM = 24.f;      // 和錄影一樣：有飛機時鏡頭前的雲早一點變濃，飛機進雲才會被遮住
