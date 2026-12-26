@@ -127,6 +127,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(FUintVector2, Offset)
 		SHADER_PARAMETER(float, StepK)
 		SHADER_PARAMETER_ARRAY(FVector4f, SkySix, [6])
+		SHADER_PARAMETER_ARRAY(FVector4f, SkyBand, [9])
 		SHADER_PARAMETER(FVector4f, AwayA)
 		SHADER_PARAMETER(FVector4f, AwayB)
 		SHADER_PARAMETER(FVector4f, CloudK0)
@@ -257,6 +258,7 @@ void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextur
 {
 	X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
+	for (int32 I = 0; I < 9; I++) X->SkyBand[I] = G.In.Band[I];
 	X->AwayA = G.In.AwayA; X->AwayB = G.In.AwayB; X->CloudK0 = FVector4f(G.In.CloudK[0]); X->CloudK1 = FVector4f(G.In.CloudK[1]);
 	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->StopT = G.In.StopT;
 	X->MsOcc = .016f; X->PhaseG = FVector4f(.852f, -.46f, .096f, .07f);      // 同 ue/Scripts/build_cloud_vol_sun.py 的 VAO，那邊改了這裡要一起改

@@ -162,6 +162,7 @@ uint Stride;            // 1＝每格每個像素都算；2＝每格算四分之
 uint2 Offset;
 float StepK;             // 雲面取樣間隔的倍數（1＝照像素粗細）
 float4 SkySix[6];
+float4 SkyBand[9];
 float4 AwayA;
 float4 AwayB;            // z＝多重散射強度、w＝鏡頭前的霧多寬（有飛機時）
 float4 CloudK0;          // 太陽、月亮各自的 Cloud Scattered Luminance Scale
@@ -279,6 +280,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float xi = BlueNoiseScalar(uint2(sv), ResolvedView.StateFrameIndexMod8);
 #endif
 
+	{ UNROLL for (int i = 0; i < 9; i++) AzrBand[i] = SkyBand[i].rgb; AzrBandK = SkyBand[0].w; }
 	AzrSkySix Six; Six.Up = SkySix[0].rgb; Six.Down = SkySix[1].rgb; Six.Sun = SkySix[2].rgb; Six.Anti = SkySix[3].rgb; Six.Left = SkySix[4].rgb; Six.Right = SkySix[5].rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;
 	// 兩個光源。方向換成（東、北、高）
 	float3 l0 = ResolvedView.AtmosphereLightDirection[0].xyz, l1 = ResolvedView.AtmosphereLightDirection[1].xyz, L0 = float3(l0.y, l0.x, l0.z), L1 = float3(l1.y, l1.x, l1.z);
