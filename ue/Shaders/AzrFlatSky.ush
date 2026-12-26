@@ -27,5 +27,7 @@ float3 AzrFlatSky_Shown(float3 d, float CamZM)
 	float2 h = d.xy / max(length(d.xy), 1e-5);
 	return float3(h * cos(q), sin(q));
 }
+/** 太陽盤、月面專用：看的方向 d → 去圓盤那裡查的方向。只把圓盤的中心搬到看得到的位置，圓盤本身不變形，永遠是圓的。L＝大氣裡指向太陽（月亮）的方向 */
+float3 AzrFlatSky_Disk(float3 d, float3 L, float CamZM) { return normalize(d + L - AzrFlatSky_Shown(L, CamZM)); }
 /** 遠霧：距離 DistM（m）的東西有幾成換成海平線的天空色。海、島、雲、假雲圈都用這一條，不要另外寫 */
 float AzrFlatSky_Veil(float DistM) { float x = DistM / AZR_FLATSKY_VEIL; return 1.0 - exp(-x * x); }
