@@ -45,7 +45,7 @@ StickOut StickMapper::Map(const std::vector<StickState>& devs)
       if (!Is(SA_Yaw)) { o.l1 |= B(4); o.r1 |= B(5); }
       if (!Is(SA_View)) o.view |= B(11);
       if (!Is(SA_Respawn)) o.respawn |= B(8);      // Create：網頁是雷達，這裡沒有雷達【提案】
-      o.pause |= B(9); o.povX = B(15) ? 1 : B(14) ? -1 : o.povX;
+      o.pause |= B(9); o.povX = B(15) ? 1 : B(14) ? -1 : o.povX; o.povY = B(12) ? 1 : B(13) ? -1 : o.povY;
     }
     else if (d.kind == StickKind::Joystick)      // 飛行搖桿：X 滾轉、Y 俯仰、Rz 扭轉＝方向舵；油門先找滑桿，再找 Z
     {

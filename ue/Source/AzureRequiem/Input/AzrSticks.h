@@ -36,7 +36,7 @@ std::string BindToText(const StickBind& b);
 StickBind BindFromText(const std::string& s);
 
 /** 一格讀完的結果。沒有推桿時所有值都是 0，和鍵盤、Xbox 手把並用時取大的那個 */
-struct StickOut { double pitch = 0, roll = 0, yaw = 0, throttle = 0, brake = 0, lookX = 0, lookY = 0; bool l1 = false, r1 = false, view = false, respawn = false, pause = false; int povX = 0; };
+struct StickOut { double pitch = 0, roll = 0, yaw = 0, throttle = 0, brake = 0, lookX = 0, lookY = 0; bool l1 = false, r1 = false, view = false, respawn = false, pause = false; int povX = 0, povY = 0; };
 
 class StickMapper {
 public:

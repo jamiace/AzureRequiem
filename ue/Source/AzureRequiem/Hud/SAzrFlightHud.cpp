@@ -28,7 +28,7 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 	for (const azr::HudLine& L : List.lines)
 	{
 		if (L.clip) Zone(L.cx0, L.cy0, L.cx1, L.cy1);
-		TArray<FVector2f> P; for (const auto& Q : L.pts) P.Add(FVector2f(float(Q.first) * K, float(Q.second) * K)); if (L.close && P.Num() > 2) P.Add(P[0]);
+		TArray<FVector2f> P; for (const auto& Q : L.pts) P.Add(FVector2f(float(Q.first) * K, float(Q.second) * K)); if (L.close && P.Num() > 2) { const FVector2f First = P[0]; P.Add(First); }      // TArray 不能直接加自己裡面的元素，會當掉
 		if (L.dashOn <= 0) Stroke(P, L);
 		else      // 地平線以下的刻度是虛線
 		{
