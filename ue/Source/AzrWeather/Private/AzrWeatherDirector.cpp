@@ -1491,22 +1491,13 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		MoonLight->SetAtmosphereSunDiskColorScale(FLinearColor(1.f, 1.f, 1.f, 1.f));
 		MoonLight->SetCastShadows(true);
 
-		// ---- 大氣：全時刻同一組
+		// ---- 大氣：全時刻同一組，只有傍晚多一層薄霧氣（下面每格看太陽仰角）
 		const auto V = [](const double* C) { return FLinearColor(F(C[0]), F(C[1]), F(C[2])); };
 		SkyComp->SetAtmosphereHeight(60.f);
 		SkyComp->SetRayleighScatteringScale(1.f);
 		SkyComp->SetRayleighScattering(V(azrw::kTrueSunRayleigh));
 		SkyComp->SetRayleighExponentialDistribution(8.f);
-		// 引擎把這兩個顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
-		const double MieMax = azrw::kTrueSunMie[2], Mie[3] = {azrw::kTrueSunMie[0] / MieMax, azrw::kTrueSunMie[1] / MieMax, 1.0};
-		SkyComp->SetMieScatteringScale(F(azrw::kTrueSunMieScatter * MieMax));
-		SkyComp->SetMieScattering(V(Mie));
-		SkyComp->SetMieAbsorptionScale(F(azrw::kTrueSunMieAbsorb * MieMax));
-		SkyComp->SetMieAbsorption(V(Mie));
-		SkyComp->SetMieAnisotropy(0.8f);
-		SkyComp->SetMieExponentialDistribution(1.2f);
 		SkyComp->SetOtherAbsorptionScale(1.f);
-		SkyComp->SetOtherAbsorption(V(azrw::kTrueSunOzone));
 		SkyComp->OtherTentDistribution.TipAltitude = 25.f;
 		SkyComp->OtherTentDistribution.Width = 15.f;
 		SkyComp->SetMultiScatteringFactor(1.f);
@@ -1534,19 +1525,41 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 
+	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
+	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze))
+	{
+		LastTrueSunHaze = Hz;
+		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
+		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
+		double Mie[3];
+		for (int32 I = 0; I < 3; I++) Mie[I] = Mix(azrw::kTrueSunMie[I], azrw::kTrueSunHazeMie[I]);
+		const FLinearColor C(F(Mie[0] / Mie[2]), F(Mie[1] / Mie[2]), 1.f);
+		SkyComp->SetMieScatteringScale(F(Mix(azrw::kTrueSunMieScatter, azrw::kTrueSunHazeScatter) * Mie[2]));
+		SkyComp->SetMieScattering(C);
+		SkyComp->SetMieAbsorptionScale(F(Mix(azrw::kTrueSunMieAbsorb, azrw::kTrueSunHazeAbsorb) * Mie[2]));
+		SkyComp->SetMieAbsorption(C);
+		SkyComp->SetMieAnisotropy(F(Mix(.8, .78)));
+		SkyComp->SetMieExponentialDistribution(F(Mix(1.2, 1.6)));
+		SkyComp->SetOtherAbsorption(FLinearColor(F(Mix(azrw::kTrueSunOzone[0], azrw::kTrueSunHazeOzone[0])), F(Mix(azrw::kTrueSunOzone[1], azrw::kTrueSunHazeOzone[1])), F(Mix(azrw::kTrueSunOzone[2], azrw::kTrueSunHazeOzone[2]))));
+	}
+
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色全時刻同一組
 	FPostProcessSettings& S = PostVolume->Settings;
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	S.WhiteTemp = 6500.f;
+	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
 	S.WhiteTint = 0.f;
 	const float Con = F(azrw::kTrueSunContrast), Sat = F(azrw::kTrueSunSaturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
-	const float ConS = F(azrw::kTrueSunShadowContrast);
+	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
+	const float ConS = F(Soft.contrast);
 	S.bOverride_ColorContrastShadows = true;
 	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);
+	S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = true;
+	S.ColorCorrectionShadowsMax = F(Soft.shadowsMax);
+	S.FilmToe = F(Soft.filmToe);
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
@@ -1559,7 +1572,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
-	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
 	LastSunSurf = LastMoonSurf = -1.f;
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;
