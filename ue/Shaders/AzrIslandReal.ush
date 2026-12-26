@@ -532,10 +532,10 @@ float3 AzrIsland_BackSky(float3 Wcm, float3 Cam, float K)
 }
 
 // ---- 白天背光坡的補光【提案】：真的背光坡有天光和海面、對面坡的反光，看得到綠色和岩色；引擎的天光加上色調對比後近乎全黑。      //cu35
-//   加到自發光。Fill＝總表 SkyIslandFill（0＝原樣）；太陽 12 度以下完全是 0，日落的剪影不變；18 度到滿      //cu35
+//   加到自發光。Fill＝總表 SkyIslandFill（0＝原樣）；太陽 7 度以下完全是 0，日落的剪影不變；13 度到滿（原本 12～18，07:00 的山影全黑）      //cu35
 static const float AZR_FILL_GAIN = 2.60;      // 滿開時補幾倍天光。12-27 導演：影子太黑、像 bug；照照片 84 和認可的 05，影子亮度是受光面的 .30～.45（1.6 時 .26，看 above1615 懸崖）      //cu35
 static const float AZR_FILL_NEUTRAL = 0.0;      // 天光的藍中和幾成。照片 84、05 的影子藍剩的比例是紅的 3 倍以上，中和了就變灰      //cu35
-static const float AZR_FILL_LIT = 0.70;      // 朝著太陽的坡留幾成：深溝裡朝太陽、但被對面山擋住的坡也要看得到（原本 0.25 會死黑）；曬得到太陽時只多亮幾 %【提案】      //cu35
+static const float AZR_FILL_LIT = 0.40;      // 朝著太陽的坡留幾成：深溝裡朝太陽、但被對面山擋住的坡也要看得到（原本 0.25 會死黑）；倍率加到 2.6 後 0.70 會把曬到太陽的草坡洗灰、亮兩成，改 0.40，和倍率 1.6 時補的一樣多【提案】      //cu35
 float3 AzrIsland_FillSH(float3 N) { float4 d = float4(N, 1.0); return max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb; }      //cu35
 // B＝底色、N＝帶細節的法線、N0＝大地形的法線、S＝SunDirection（w 仰角度數）      //cu35
 float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float Fill)      //cu35
@@ -543,7 +543,7 @@ float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float Fill)   
 #if LUMEN_CARD_CAPTURE      //cu35
 	return 0.0;      // 不讓補光再被 Lumen 彈一次      //cu35
 #else      //cu35
-	float k = saturate(Fill) * smoothstep(12.0, 18.0, S.w);      //cu35
+	float k = saturate(Fill) * smoothstep(7.0, 13.0, S.w);      //cu35
 	if (k <= 0.0) return 0.0;      //cu35
 	N = normalize(N); N0 = normalize(N0);      //cu35
 	float3 up = AzrIsland_FillSH(float3(0.0, 0.0, 1.0)), E = AzrIsland_FillSH(N) + up * float3(0.10, 0.16, 0.16) * (1.0 - N.z);      // 天光＋海面往上的反光      //cu35
