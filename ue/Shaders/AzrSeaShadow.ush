@@ -10,12 +10,13 @@ static const float AZRSS_PIX = 45.0;      // 讀多糊（m），固定一個值�
 // 從海面一點（東、北，m，已扣掉風）往光源走，累積的光學厚度。Rel＝這一點離鏡頭多遠（東、北，m）：雲跟著地球彎，算法同 AzrVol_Pt
 float AzrSea_Tau(float2 M, float2 Rel, float3 L, AZRV_ARGS)
 {
-	float t = AZRV_Z0 / L.z, tEnd = (AZRV_Z0 + AZRV_H) / L.z, st = clamp((tEnd - t) / 40.0, 60.0, 160.0), od = 0.0;
-	for (int k = 0; k < 96 && t < tEnd && od < 60.0; k++)
+	float t = AZRV_Z0 / L.z, tEnd = (AZRV_Z0 + AZRV_H) / L.z, od = 0.0;
+	for (int k = 0; k < 160 && t < tEnd && od < 60.0; k++)
 	{
 		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, L.z * t + (h.x * (2.0 * Rel.x + h.x) + h.y * (2.0 * Rel.y + h.y)) / 12720000.0);
 		float s = AzrVol_Dist(m, AZRSS_PIX, AZRV_PASS);
 		if (s < -40.0) { t += max(-s - 20.0, 30.0); continue; }      // 離雲還很遠：貼圖存的就是離雲面幾公尺，直接跳過去
+		float st = clamp(30.0 + 0.6 * abs(s), 40.0, 120.0);      // 雲邊走細、雲心走粗：步子太粗，低太陽的影子會起一圈圈的紋
 		od += st * AzrVol_Ext(s, AZRSS_PIX, m.z, AzrVol_Den(m, AZRSS_PIX, AZRV_PASS), 0.0); t += st;
 	}
 	return od;
