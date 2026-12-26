@@ -1,7 +1,7 @@
 # 世界是平的：地球曲率全部拿掉
 
 導演 2026-12-27 04:56（台北）：「地球曲率也她媽給我拿掉　不要只改一項而沒改到相關，你做錯一萬次了」。
-沒有開關、沒有兩套。改前的版本在 git 標籤 `flat-world-before`（92477aef）。取代並作廢 `far-bend.md`。
+沒有開關、沒有兩套。改前的版本：92477aef（只有我這邊的舊底）、整合分支 96d16db5（第一次併進來之前）。取代並作廢 `far-bend.md`。
 
 **規則**：海、島、雲、船、飛機、特效一律畫在它真正的位置，不准為了海平線把任何東西往下移。海平線永遠在平視線上（0 度）。
 新增東西什麼都不用接。檢查：`python3 tools/ue/flat_world_check.py`（`ground_run.sh` 會一起跑），再出現彎曲的公式、名稱或島樹的位移就失敗。
@@ -44,6 +44,12 @@
 | 手機版 | 自己一份弧線 | 平的，用同一份抬法和遠霧 | `AzrMobile.ush` |
 | 離線算圖工具 | 各自一份弧線 | 全部改平：`sunlight/`、`cloud_vol/`、`cloud_pass/`、`sky_lab/`、`sky_world/`、`tower/`、`mobile/` | `tools/ue` |
 | 引擎雲層的上下界 | 球殼 | 引擎寫死是球殼，改不掉；只決定從哪裡開始算雲，雲本身是平的。上層雲的殼加高 600 m，90 km 外才不會切到 | `AzrWeatherDirector.cpp`、`AzrSkyKit.ush` 的 `AzrKit_LayerIn` |
+
+## 併別的分支時會撞到的
+- 衝突幾乎都在 `AzrCloudPass.usf` 同幾行的弧度項：`AzrP_Bend(...)`、`dot(dir.xy, dir.xy) / 12720000.0`、`AzrVolSun_Limb` 的第二個參數，一律拿掉。併完跑 `flat_world_check.py`，它會指出漏掉的行。
+- `AzrVolSun_Limb(高度, 太陽方向)` 本身留著：太陽 0～−4 度時高處的雲還有光，靠它。只拿掉跟距離有關的部分。
+- 看太陽的角度（透亮邊、朝太陽少扣光）用抬過的方向：`sm`、`AzrFlatSky_Dir(dir, CamZ)`，不要用原本的 `d`、`dir`。
+- `ComposePS` 的順序：雲、海先換成遠霧，最後才扣雲底空氣光。反過來時，雲邊會出現一條細亮線（3,000 ft 白天在 Unreal 拍到，改完重拍沒了）。
 
 ## 換到別的分支或電腦要重做的
 1. 重編 C++。
