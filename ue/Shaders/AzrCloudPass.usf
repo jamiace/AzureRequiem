@@ -163,6 +163,8 @@ uint2 Offset;
 float StepK;             // 雲面取樣間隔的倍數（1＝照像素粗細）
 float4 SkySix[6];
 float4 SkyBand[9];
+float4 SkyLid[6];
+float4 IslePos;
 float4 AwayA;
 float4 AwayB;            // z＝多重散射強度、w＝鏡頭前的霧多寬（有飛機時）
 float4 CloudK0;          // 太陽、月亮各自的 Cloud Scattered Luminance Scale
@@ -289,6 +291,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 
 	{ UNROLL for (int i = 0; i < 9; i++) AzrBand[i] = SkyBand[i].rgb; AzrBandK = SkyBand[0].w; }
+	{ UNROLL for (int i = 0; i < 6; i++) AzrLid[i] = SkyLid[i]; AzrIsle = IslePos; }
 	AzrSkySix Six; Six.Up = SkySix[0].rgb; Six.Down = SkySix[1].rgb; Six.Sun = SkySix[2].rgb; Six.Anti = SkySix[3].rgb; Six.Left = SkySix[4].rgb; Six.Right = SkySix[5].rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;
 	// 兩個光源。方向換成（東、北、高）
 	float3 l0 = ResolvedView.AtmosphereLightDirection[0].xyz, l1 = ResolvedView.AtmosphereLightDirection[1].xyz, L0 = float3(l0.y, l0.x, l0.z), L1 = float3(l1.y, l1.x, l1.z);
@@ -497,7 +500,9 @@ float2 UnderZ;    // 這個高度（m）以下的空氣全扣、這個以上不�
 float CamZ;      // 鏡頭多高（m）
 // 雲底下的空氣曬不到太陽，要扣掉多少光。大氣那份光是照「天上沒有雲」算的：在雲底下平看，視線在暗處穿過一百多公里，卻整段都算成曬到太陽，海平線上就堆出一條亮白帶（導演 12-26）。
 //   沿視線一段一段走，每一段空氣照它上面被雲蓋住幾成扣。同 tools/ue/sunlight/light.py 的 airshade，改了要一起改【提案】
-#define AZRP_COVER(z) (1.0 - smoothstep(UnderZ.x, UnderZ.y, z))
+//   太陽 8 度以下：越靠海面曬到的越少，到 UnderZ.x 那個高度還剩四成（UnderKeep），不能當成全暗；以前整段全扣，太陽下方的海平線會扣成一條黑線（12-27 17:48、900 m 雲端 Unreal）
+float UnderKeep;
+#define AZRP_COVER(z) ((1.0 - smoothstep(UnderZ.x, UnderZ.y, z)) * (1.0 - UnderKeep * saturate((z) / UnderZ.x)))
 float3 AzrP_AirShade(int2 px, float2 sv, float T)
 {
 	float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam), prev = 0.0, sum = 0.0;

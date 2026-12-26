@@ -246,6 +246,7 @@ private:
 	FLinearColor TrueSunBand[9] = {};      // 天空切成高、中、低（azrw::TrueSunLight::band）；第一個的 A＝換過去幾成
 	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;
+	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
 	int32 OrigMsHQ = -1, OrigMsSamples = -1;
 	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);

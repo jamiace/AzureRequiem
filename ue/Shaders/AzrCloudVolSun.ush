@@ -51,14 +51,23 @@ float3 AzrVolSun_Band(AzrSkySix S, float4 a, float2 b)
 	const float h = a.z + a.w + b.x + b.y, s = max(a.x + a.y + h, 1e-4), dn = min(1.87 * a.y / s, 0.85), g = 0.84 / (s * s), lo = g * (a.z * a.z + a.w * a.w + b.x * b.x + b.y * b.y), r = max(1.0 - dn - lo, 0.0), up = 2.6 * a.x / max(2.6 * a.x + h, 1e-4);
 	return S.Down * dn + (AzrBand[5] * (a.z * a.z) + AzrBand[6] * (a.w * a.w) + AzrBand[7] * (b.x * b.x) + AzrBand[8] * (b.y * b.y)) * g + AzrBand[0] * (r * up) + (AzrBand[1] * a.z + AzrBand[2] * a.w + AzrBand[3] * b.x + AzrBand[4] * b.y) * (r * (1.0 - up) / max(h, 1e-4));
 }
+// 頭上那幾層雲（中層雲、卷雲）被太陽照亮後灑到低雲的光（cd/m²，六個方向，順序同 AzrSkySix）。照遊戲自己的上層雲量的（TrueSunLid），太陽關掉就是 0；只有自己的雲繪製步驟會設。
+//   少了它，低雲的暗面只收到藍天，近處大雲整片暗灰藍（導演 12-27 01:28）。上層雲自己不讀這一份，亮度不變
+//   [0].w＝幾成（0＝以前那樣：沒有這份光、天空光再打六折；天空拍攝用 0，海、島、飛機收到的光才不會跟著變）
+//   [1]＝島上比海上多反射上來的光（向下看的那個方向），只加在島上空的雲：AzrIsle＝島的位置（東、北，雲的座標）、半徑（m）
+static float4 AzrLid[6];
+static float4 AzrIsle;
+float3 AzrLid3(int i) { return F3(AzrLid[i].x, AzrLid[i].y, AzrLid[i].z); }
 // pit＝凹縫深淺（AzrVol_FineP 的 y）：凹縫看到的天比較少、鼓起的比較多，雲腹和暗面近看才有細節
 AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 facing, float lz, AZRS_ARGS)
 {
-	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
+	AzrVolSunPt o; Six.Up = Six.Up + AzrLid3(0); Six.Sun = Six.Sun + AzrLid3(2); Six.Anti = Six.Anti + AzrLid3(3); Six.Left = Six.Left + AzrLid3(4); Six.Right = Six.Right + AzrLid3(5);
+	{ const float2 q = F2(m.x - AzrIsle.x, m.y - AzrIsle.y); Six.Down = Six.Down + AzrLid3(1) * (1.0 - smoothstep(0.7 * AzrIsle.z, AzrIsle.z + 1.5 * max(m.z, 1.0), sqrt(q.x * q.x + q.y * q.y))); }
+	float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
 	const float day = smoothstep(0.14, 0.24, lz) * smoothstep(20.0, 200.0, Six.Up.y);
 	const float r = AZRS_RELIEF * (1.0 - 0.6 * day) * facing.y * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)), k = 1.0 + r * (0.25 + 1.1 * facing.x), ks = 1.0 + r * max(0.25 + 1.1 * facing.x, lerp(1.4, 0.8, smoothstep(-0.02, 0.08, lz)));      // 天光從四面八方來，背太陽的那面一樣是鼓的亮、凹的暗；原本跟著太陽方向減到四分之一，太陽下山後大雲就平成一片
-	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68、天光收 .60（光子追蹤裡天光占的比例本來就比我們少約三成），暗面才分得開。後一項：夜裡的光源是月亮，不收【提案】
-	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = lerp(AzrSunLight_SkyG(Six, a, b2), AzrVolSun_Band(Six, a, b2), AzrBandK) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * day)); return o;
+	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68。天光原本收 .60，自己的雲繪製步驟改成不收：近處大雲的暗面會變成固定的暗灰（導演 12-27 01:28、01:29）。後一項：夜裡的光源是月亮，不收【提案】
+	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = lerp(AzrSunLight_SkyG(Six, a, b2), AzrVolSun_Band(Six, a, b2), AzrBandK) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * (1.0 - AzrLid[0].w) * day)); return o;
 }
 // 陽光在雲裡散射兩次以上的光：tools/ue/sunlight/bake_sun.py 用光子追蹤先算好（每個太陽位置一份 512×512×32，範圍同 VolS，和鏡頭無關；32 份排成一張 VolSun，見 AzrVolSun_Slot）。
 //   引擎只算散射一次的（有真的影子），其餘讀這裡：光會從旁邊、從上面補進來，所以背光面是一整片柔和的陰影，不是每個小球各自一點灰；只多讀一次貼圖。
