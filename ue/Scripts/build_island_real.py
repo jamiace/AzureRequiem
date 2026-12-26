@@ -168,18 +168,19 @@ def interp(g, x):
 
 
 def card(g):
-    """樹的圖片：4.8 km 內一叢一片面向鏡頭的四邊形（AzrCanopy.ush 後半）。6 km 外才開始下彎，所以不用接"""
+    """樹的圖片：4.8 km 內（稜線上 9 km）一叢一片面向鏡頭的四邊形（AzrCanopy.ush 後半）。6 km 外才開始下彎，所以不用接"""
     wp, uv, cam = g.node(U.MaterialExpressionWorldPosition, -2100), g.node(U.MaterialExpressionTextureCoordinate, -2100), g.node(U.MaterialExpressionCameraPositionWS, -2100)
     o = g.node(U.MaterialExpressionTransformPosition, -1900); bw.setp(o, "transform_source_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE); bw.setp(o, "transform_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
+    ridge = g.node(U.MaterialExpressionScalarParameter, -2100); bw.setp(ridge, "parameter_name", "CardRidge"); bw.setp(ridge, "default_value", 0.0)      # 1＝稜線上的樹，AzrIslandActor 設
     zero = g.node(U.MaterialExpressionConstant3Vector, -2100); g.connect(zero, "", o, ["", "Input"]); ax = []
     for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
         k, t = g.node(U.MaterialExpressionConstant3Vector, -2100), g.node(U.MaterialExpressionTransform, -1900); bw.setp(k, "constant", U.LinearColor(*v)); bw.setp(t, "transform_source_type", U.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE); bw.setp(t, "transform_type", U.MaterialVectorCoordTransform.TRANSFORM_WORLD)
         g.connect(k, "", t, ["", "Input"]); ax.append(t)
-    g.prop(g.custom("樹圖片：面向鏡頭", "return AzrCard_WPO(W, O, Az, UV, Cam);", [("W", wp), ("O", o), ("Az", ax[2]), ("UV", uv), ("Cam", cam)], F3, include=CAN), MP.MP_WORLD_POSITION_OFFSET)
+    g.prop(g.custom("樹圖片：面向鏡頭", "return AzrCard_WPO(W, O, Az, UV, Cam, Ridge);", [("Ridge", ridge), ("W", wp), ("O", o), ("Az", ax[2]), ("UV", uv), ("Cam", cam)], F3, include=CAN), MP.MP_WORLD_POSITION_OFFSET)
     up = g.custom("樹圖片：上方向", "return normalize(Az);", [("Az", ax[2])], F3, include=CAN)
     to = g.custom("樹圖片：往鏡頭", "return normalize(Cam - O - Az * (AZR_CARD_Z * 100.0));", [("Cam", cam), ("O", o), ("Az", ax[2])], F3, include=CAN)
     tl = g.custom("樹圖片：往鏡頭（樹叢座標）", "return normalize(float3(dot(To, Ax), dot(To, Ay), dot(To, Az)));", [("To", to), ("Ax", ax[0]), ("Ay", ax[1]), ("Az", ax[2])], F3, include=CAN)
-    k = g.custom("樹圖片：淡入淡出", "return AzrCanopy_CardK(O * 0.01, Cam * 0.01, Up);", [("O", o), ("Cam", cam), ("Up", up)], F1, include=CAN)
+    k = g.custom("樹圖片：淡入淡出", "return AzrCanopy_CardK(O * 0.01, Cam * 0.01, Up, Ridge);", [("Ridge", ridge), ("O", o), ("Cam", cam), ("Up", up)], F1, include=CAN)
     up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); none = canopy_tex("T_AzrCanopyNone")
     h = g.custom("樹圖片：取樣", "float2 q = float2(UV.x - 0.5, 0.5 - UV.y); float3 T = normalize(To), U = normalize(Up); AzrCardHit C = AzrCard_At(TC, TCSampler, TT, TTSampler, q, ddx(q), ddy(q), normalize(ToL)); "
                  "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, SunD.xyz); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(C, OutN, W, Cam, SunD.xyz);",

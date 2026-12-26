@@ -126,14 +126,14 @@ static void RasterNear(const Cam& c, const std::vector<Inst>& I, std::vector<Pix
   });
 }
 // CardI 的 x、y、z＝樹叢自己的軸
-struct CardI { float3 o, x, y, z; float s; int k; }; static const int CARD_ID = -2147483646;
+struct CardI { float3 o, x, y, z; float s; int k; float ridge; }; static const int CARD_ID = -2147483646;
 typedef AzrCardHit CardPix;
 // 樹的圖片：一叢一片面向鏡頭的四邊形（AzrCard_At）；淡出用逐像素的亂數，和引擎的抖動淡出同一個意思
 static void RasterCards(const Cam& c, const std::vector<CardI>& I, const Texture2D* TC, const Texture2D* TT, std::vector<Pix>& P, std::vector<CardPix>& Q) {
   const int NB = 48, bh = (c.H + NB - 1) / NB; Q.resize(P.size()); SamplerState SS;
   Par(NB, [&](int b) { const int y0 = b * bh, y1 = std::min(c.H, y0 + bh);
     for (const CardI& g : I) {
-      const float k = AzrCanopy_CardK(g.o, c.o, g.z); if (k <= 0) continue; const float M = AZR_CARD_M * g.s; const float3 o = g.o + g.z * (AZR_CARD_Z * g.s); float3 s; if (!Proj(c, o, s)) continue; const float r = M * 0.75f / s.z * c.k; if (s.y + r < y0 || s.y - r > y1 || s.x + r < 0 || s.x - r > c.W) continue;
+      const float k = AzrCanopy_CardK(g.o, c.o, g.z, g.ridge); if (k <= 0) continue; const float M = AZR_CARD_M * g.s; const float3 o = g.o + g.z * (AZR_CARD_Z * g.s); float3 s; if (!Proj(c, o, s)) continue; const float r = M * 0.75f / s.z * c.k; if (s.y + r < y0 || s.y - r > y1 || s.x + r < 0 || s.x - r > c.W) continue;
       const float3 to = normalize(c.o - o), rt = AzrCard_Right(to, g.z), up = cross(to, rt), tl(dot(to, g.x), dot(to, g.y), dot(to, g.z)); const float D = length(o - c.o);
       auto Q2 = [&](float X, float Y) { const float3 v = c.f * c.k + c.r * (X - c.W * 0.5f) + c.u * (c.H * 0.5f - Y); const float3 h = v * (D / -dot(v, to)); const float3 d = h + to * D; return float2(dot(d, rt) / M, dot(d, up) / M); };
       for (int y = std::max(y0, int(s.y - r)); y < std::min(y1, int(s.y + r) + 1); y++) for (int x = std::max(0, int(s.x - r)); x < std::min(c.W, int(s.x + r) + 1); x++) {

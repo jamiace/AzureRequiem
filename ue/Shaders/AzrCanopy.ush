@@ -18,6 +18,7 @@ static const float AZR_CAN_GAIN = 1.0;      // 樹冠底色的亮度
 // 樹的圖片（貼近低飛才有，說明在最下面）
 static const float AZR_CARD_ON = 1.0;      // 0＝不用樹的圖片（azr 開關關掉時材質那邊也要跟著，見 build_island_real.py）
 static const float2 AZR_CARD_DIST = float2(3000.0, 4800.0);      // 從幾公尺開始換、換完
+static const float2 AZR_CARD_FAR = float2(7000.0, 9000.0);      // 稜線上的樹（AzrIslandActor.cpp 種樹時挑出來）看到這麼遠：山的輪廓要有樹形，不能變光滑土丘
 static const float2 AZR_CARD_STEEP = float2(0.93, 0.80);      // 看下去和坡面的夾角（正弦）：68 度以上全用地面、53 度以下全用圖片
 static const float AZR_CARD_M = 32.0;      // 一張圖幾公尺（canopy_bake.py 的 CARD_M）
 static const float AZR_CARD_Z = 6.0;      // 圖的中心離地幾公尺（CARD_Z）
@@ -32,11 +33,11 @@ static const float2 AZR_CAN_SOFT = float2(0.12, 0.60);
 static const float AZR_CAN_SOFTX = 1.8;      // 最多當成幾倍大的像素來讀；1＝不多收
 float AzrCanopy_Soft(float px) { return lerp(1.0, AZR_CAN_SOFTX, smoothstep(AZR_CAN_SOFT.x, AZR_CAN_SOFT.y, px)); }
 
-/** 這個位置有幾成用樹的圖片（0＝全用地面畫的）。Pm、Cm＝位置、鏡頭（公尺）；Nm＝那裡的坡面法線（樹叢順著坡面種） */
-float AzrCanopy_CardK(float3 Pm, float3 Cm, float3 Nm)
+/** 這個位置有幾成用樹的圖片（0＝全用地面畫的）。Pm、Cm＝位置、鏡頭（公尺）；Nm＝那裡的坡面法線（樹叢順著坡面種）；Ridge＝1：稜線上的樹 */
+float AzrCanopy_CardK(float3 Pm, float3 Cm, float3 Nm, float Ridge)
 {
 	float3 e = Pm - Cm; float d = length(e);
-	return smoothstep(AZR_CARD_DIST.y, AZR_CARD_DIST.x, d) * smoothstep(AZR_CARD_STEEP.x, AZR_CARD_STEEP.y, -dot(e, Nm) / max(d, 1.0));
+	return smoothstep(lerp(AZR_CARD_DIST.y, AZR_CARD_FAR.y, Ridge), lerp(AZR_CARD_DIST.x, AZR_CARD_FAR.x, Ridge), d) * smoothstep(AZR_CARD_STEEP.x, AZR_CARD_STEEP.y, -dot(e, Nm) / max(d, 1.0));
 }
 
 struct AzrCanopyHit { float cov; float v; float t; float2 n; float open; float shade; };      // 蓋住多少、明暗、亂數、法線水平分量、開闊、影子（1＝全在影子裡）
@@ -115,7 +116,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 		a = lerp(a, cg, far); sh = lerp(sh, saturate(cv.x * (0.35 + 1.1 * low * low)), far); op = lerp(op, 1.0 - 0.25 * cv.x, far); v = lerp(v, 0.85, far); t = lerp(t, cv.z, far); tn = normalize(lerp(tn, nn, far));
 	}
 #if !LUMEN_CARD_CAPTURE
-	a *= 1.0 - AZR_CARD_ON * AzrCanopy_CardK(Wcm * 0.01, Cam * 0.01, nn);      // 這裡已經有樹的圖片：地面只留影子
+	a *= 1.0 - AZR_CARD_ON * AzrCanopy_CardK(Wcm * 0.01, Cam * 0.01, nn, 0.0);      // 這裡已經有樹的圖片：地面只留影子
 #endif
 	float3 tb = AzrGrove_Far(AzrGrove_Base(Wcm, t, v), Wcm, Cam, S.z) * (AZR_CAN_GAIN * lump);
 #if !LUMEN_CARD_CAPTURE
@@ -167,9 +168,9 @@ float AzrCard_Thin(AzrCardHit C, float3 Up, float3 Sun) { return AZR_CARD_THIN *
 float3 AzrCard_Right(float3 To, float3 Up) { return normalize(cross(Up, To)); }
 float3 AzrCard_WorldN(float3 n, float3 To, float3 Up) { float3 r = AzrCard_Right(To, Up), u = cross(To, r); return normalize(r * n.x + u * n.y + To * n.z); }
 /** 頂點位移（公分）：把四個角擺成面向鏡頭。O＝這叢的位置、Az＝樹叢的上方向（長度＝大小）、UV：V 往下 */
-float3 AzrCard_WPO(float3 W, float3 O, float3 Az, float2 UV, float3 Cam)
+float3 AzrCard_WPO(float3 W, float3 O, float3 Az, float2 UV, float3 Cam, float Ridge)
 {
 	float s = max(length(Az), 1e-3); float3 up = Az / s, c = O + up * (AZR_CARD_Z * 100.0 * s), to = normalize(Cam - c), r = AzrCard_Right(to, up), u = cross(to, r);
-	if (AzrCanopy_CardK(O * 0.01, Cam * 0.01, up) <= 0.0) return c - W;      // 用不到的收成一個點，不畫
+	if (AzrCanopy_CardK(O * 0.01, Cam * 0.01, up, Ridge) <= 0.0) return c - W;      // 用不到的收成一個點，不畫
 	return c + (r * (UV.x - 0.5) + u * (0.5 - UV.y)) * (AZR_CARD_M * 100.0 * s) - W;
 }

@@ -75,6 +75,7 @@ namespace
 	constexpr float IslandValleyTrees = 1.f;
 	/** 這裡比四周（IslandValleyR 公尺外四個點的平均）低多少公尺 → 像不像谷底 0～1；平整的斜坡是 0，稜線是 0 */
 	constexpr double IslandValleyR = 75.0;
+	constexpr float IslandRidgeM = 6.f;      // 比四周高幾公尺以上算稜線：上面的樹要看到 9 km，山的輪廓才有樹形【提案】
 	float ValleyAmount(float Below, float Nz)
 	{
 		return FMath::SmoothStep(1.5f, 9.f, Below) * FMath::SmoothStep(0.62f, 0.76f, Nz);
@@ -528,7 +529,7 @@ void AAzrIslandActor::PlantGroves()
 	const double Step = GroveSpacingM;
 	const int32 N = FMath::CeilToInt32(2.0 * IslandHalfM / Step);
 	std::vector<uint8_t> Cells4; if (bPaint) Cells4.assign(size_t(N) * N * 4, 0);
-	TArray<TArray<FTransform>> Rows[5];
+	TArray<TArray<FTransform>> Rows[10];      // 後五組：稜線上的樹圖片（只有貼圖的樹分出來）
 	for (auto& R : Rows) R.SetNum(N);
 	ParallelFor(N, [&](int32 J)
 	{
@@ -539,7 +540,8 @@ void AAzrIslandActor::PlantGroves()
 			const float Z = H(X, Y);
 			if (Z < 6.f) continue;
 			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();
-			const float Valley = ValleyAmount(0.25f * (H(X - IslandValleyR, Y) + H(X + IslandValleyR, Y) + H(X, Y - IslandValleyR) + H(X, Y + IslandValleyR)) - Z, float(Nrm.Z)) * FMath::SmoothStep(8.f, 30.f, Z), F0 = ForestAmount(X, Y, Z, float(Nrm.Z));
+			const float Bowl = 0.25f * (H(X - IslandValleyR, Y) + H(X + IslandValleyR, Y) + H(X, Y - IslandValleyR) + H(X, Y + IslandValleyR)) - Z;      // 四周平均比這裡高多少公尺；負的＝這裡是稜線
+			const float Valley = ValleyAmount(Bowl, float(Nrm.Z)) * FMath::SmoothStep(8.f, 30.f, Z), F0 = ForestAmount(X, Y, Z, float(Nrm.Z));
 			const float F = FMath::Lerp(F0, FMath::Max(F0 * FMath::Lerp(0.88f, 1.f, Valley), 0.92f * Valley), IslandValleyTrees);      // 谷底連成一條林帶，坡面上變疏
 			// 林子裡種滿；陡坡上散著灌叢；草地上零星幾叢
 			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(FMath::Lerp(0.16f, 0.13f, IslandValleyTrees), 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * FMath::Lerp(1.f, 2.4f * FMath::SmoothStep(0.45f, 0.75f, float(Noise01(X / 230.0 + 3.0, Y / 230.0 + 3.0))), FMath::SmoothStep(950.f, 1350.f, Z));      // 高處的散樹一群一群，中間留空地
@@ -550,7 +552,7 @@ void AAzrIslandActor::PlantGroves()
 			const int32 Kind = K < Low ? 3 : Hash01(I + 613, J + 11) < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : Zone < 0.42f ? 1 : Zone < 0.58f ? 4 : 0;
 			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Nrm) * FQuat(FVector::UpVector, Hash01(I, J) * UE_TWO_PI);
 			if (bPaint) { const double Sc = FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F); AzrCanopyCell(&Cells4[(size_t(J) * N + I) * 4], (X - (C0.X - IslandHalfM)) / Step - I, (Y - (C0.Y - IslandHalfM)) / Step - J, Hash01(I, J), Kind, Sc); }
-			Rows[Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
+			Rows[bPaint && Kind != 3 && Bowl < -IslandRidgeM ? Kind + 5 : Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
 		}
 	});
 	int32 Total = 0;
@@ -563,11 +565,15 @@ void AAzrIslandActor::PlantGroves()
 		UE_LOG(LogAzrIsland, Log, TEXT("樹冠分布圖：%d×%d、%d×%d，%.2f 秒"), N, N, M, M, FPlatformTime::Seconds() - T0);
 	}
 	const double TileCm = 200.0 * IslandHalfM / Tiles;
-	for (int32 K = 0; K < 5; K++)
+	for (int32 G = 0; G < 10; G++)
 	{
+		const int32 K = G % 5; const bool bRidge = G >= 5; int32 Num = 0; for (const TArray<FTransform>& R : Rows[G]) Num += R.Num();
+		if (Num == 0) continue;
+		UMaterialInterface* CardMat = bPaint ? CardMats[K] : nullptr;
+		if (bRidge) { UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(CardMat, this); D->SetScalarParameterValue(TEXT("CardRidge"), 1.f); CardMat = D; UE_LOG(LogAzrIsland, Log, TEXT("稜線上的樹：第 %d 種 %d 叢"), K, Num); }
 		// 分塊時每一塊自己的範圍比較小：只有伸到 6 km 外的塊才要算下彎，鏡頭外的整塊不送；樹的位置、大小完全一樣
 		TArray<TArray<FTransform>> Cells; Cells.SetNum(Tiles * Tiles);
-		for (TArray<FTransform>& R : Rows[K]) for (const FTransform& T : R)
+		for (TArray<FTransform>& R : Rows[G]) for (const FTransform& T : R)
 		{
 			const FVector P = T.GetLocation();
 			const int32 U = FMath::Clamp(int32((P.X - (C0.X - IslandHalfM) * 100.0) / TileCm), 0, Tiles - 1), V = FMath::Clamp(int32((P.Y - (C0.Y - IslandHalfM) * 100.0) / TileCm), 0, Tiles - 1);
@@ -579,9 +585,9 @@ void AAzrIslandActor::PlantGroves()
 			if (bPaint)
 			{
 				UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
-				C->SetStaticMesh(CardMesh); C->SetMaterial(0, CardMats[K]);
+				C->SetStaticMesh(CardMesh); C->SetMaterial(0, CardMat);
 				C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				C->SetCullDistances(475000, 482000);      // 著色器在 4.8 km 剛好淡完（AZR_CARD_DIST），再遠的一片都不送
+				if (bRidge) C->SetCullDistances(890000, 902000); else C->SetCullDistances(475000, 482000);      // 著色器在 4.8 km（稜線上的 9 km）剛好淡完（AZR_CARD_DIST、AZR_CARD_FAR），再遠的一片都不送
 				C->SetCastShadow(false);      // 影子由地面那層的樹冠貼圖畫（AzrCanopy.ush），不用再畫一次陰影貼圖
 				C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
 				C->RegisterComponent();
