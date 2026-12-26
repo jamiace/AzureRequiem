@@ -59,6 +59,9 @@ void AAzrOceanActor::BeginPlay()
 
 void AAzrOceanActor::RebuildOcean()
 {
+	// 雲端用 CPU 算頂點，49 萬點的海一格要一分鐘：錄影檢查飛機時放大格距。正式畫面不要設
+	static TAutoConsoleVariable<float> CVarStep(TEXT("azr.OceanStepM"), 0.f, TEXT("海面網格的格距 m（建海面之前設定；0＝照演員的設定）"));
+	if (const float S0 = CVarStep.GetValueOnGameThread(); S0 > 0.f) StepM = FMath::Clamp(S0, 2.f, 200.f);
 	azr::ground::OceanGridParams P;
 	P.innerHalfM = InnerHalfM; P.stepM = StepM; P.growth = Growth; P.outerHalfM = double(OuterHalfKm) * 1000.0;
 	const azr::ground::OceanMesh M = azr::ground::BuildOcean(P);
