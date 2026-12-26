@@ -33,4 +33,9 @@ float3 AzrAir_Skin(float3 Base, float Metal, float Rough, float Coat, float Coat
 	float3 o = Base * (1.0 - Metal) * AzrAir_Irr(Env, Smp, N) * AO + AzrAir_EnvBRDF(F0, Rough, NoV) * AzrAir_Env(Env, Smp, R, AzrAir_Lod(Rough)) * AzrAir_SpecAO(NoV, AO, Rough);
 	float k = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0)); return o * (1.0 - k) + k * AzrAir_Env(Env, Smp, R, AzrAir_Lod(CoatRough)) * AzrAir_SpecAO(NoV, AO, CoatRough);
 }
-float AzrAir_Fresnel(float3 N, float3 V, float F0) { return F0 + (1.0 - F0) * pow(1.0 - saturate(abs(dot(N, V))), 5.0); }
+// 座艙玻璃，照網頁 GltfModels.ts prepare：金屬 .85、粗糙 .08、四周反光 × 1.6，整片再乘模型自己的不透明度（一般的半透明混合）
+float3 AzrAir_Glass(float3 Base, float Alpha, float3 N, float3 V, TextureCube Env, SamplerState Smp)
+{
+	const float NoV = saturate(abs(dot(N, V)) + 1e-4);
+	return Alpha * 1.6 * (AzrAir_EnvBRDF(lerp(0.04, Base, 0.85), 0.08, NoV) * AzrAir_Env(Env, Smp, reflect(-V, N), AzrAir_Lod(0.08)) + Base * 0.15 * AzrAir_Irr(Env, Smp, N));
+}

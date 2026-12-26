@@ -1467,8 +1467,8 @@ void AAzrWeatherDirector::PushCloudPass()
 		{
 			bCloudPassSunCounted = true;
 			const int32 N = FMath::RoundToInt(CloudPassSun->GetSurfaceWidth() / 512.f * CloudPassSun->GetSurfaceDepth() / 32.f);
-			if (N == 32) UE_LOG(LogAzrWeather, Display, TEXT("雲的陽光：裝了 32 份（要 32 份）"));
-			else UE_LOG(LogAzrWeather, Error, TEXT("雲的陽光只有 %d 份，不是 32 份：除了對應的那個時刻，雲的明暗都是錯的，不能拿來錄影或比對"), N);
+			if (N == 32) { UE_LOG(LogAzrWeather, Display, TEXT("雲的陽光：裝了 32 份（要 32 份）")); }
+			else { UE_LOG(LogAzrWeather, Error, TEXT("雲的陽光只有 %d 份，不是 32 份：除了對應的那個時刻，雲的明暗都是錯的，不能拿來錄影或比對"), N); }
 		}
 		In.VolSun = CloudPassSun;
 		In.WindM = GetCloudWindOffsetM();
