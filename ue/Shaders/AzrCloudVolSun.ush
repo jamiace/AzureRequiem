@@ -74,20 +74,23 @@ float AzrVolSun_Near(AzrVolPt P, float4 L, float ShadowCm, float StepM, Texture3
 	return ShadowCm > 0.0 ? AzrHi_NearLight(P.m.z, P.m.z - L.z * ShadowCm * 0.01) : AzrHi_Near(P.m, P.t, P.d.z, StepM);
 #endif
 }
+// 天光擷取（海面倒影）每步實際多長（m）：AzrWeatherDirector.cpp 把它固定在 32 km ÷ 80 步。那邊改了這裡要一起改。
+//   以前倒影也照主畫面的 12 m 除掉多重散射重複加的天空光，厚雲少除約 7 倍，倒影裡的雲發藍，雲縫下的海變紫（金光，同一版只差這一項實拍：海的藍 75 → 50，紅綠不變）
+static const float AZRV_CAPTURE_STEP = 400.0;
 // Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。L＝往光源的方向（東、北、高）；StepM＝這一步多長（m）
 float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, AZRH_ARGS)
 {
-	Albedo = 1.0; Emissive = 0.0; float3 L = LW.xyz;
+	Albedo = 1.0; Emissive = 0.0; float3 L = LW.xyz; const float Real = ResolvedView.RealTimeReflectionCapture > 0.0 ? AZRV_CAPTURE_STEP : StepM;
 	if (P.m.z > AZRH_Z0)
 	{
 #if defined(SHADER_SHADOW_PS)
 		return 0.0;
 #endif
 		if (LW.w < 0.5) return 0.0; if (bShadow) return AzrHi_LightExt(P.m, L, P.run, AZRH_PASS);
-		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? StepM : AzrHi_SegAt(P.t, StepM), StepM, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
-		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, StepM, MsOcc)); return h.Ext;
+		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? Real : AzrHi_SegAt(P.t, StepM), Real, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
+		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); return h.Ext;
 	}
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
-	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp), VolG0, VolG1, Smp); Albedo = o.Alb * (LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS)); Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, StepM, MsOcc)); return e;
+	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp), VolG0, VolG1, Smp); Albedo = o.Alb * (LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS)); Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, Real, MsOcc)); return e;
 }
 #endif
