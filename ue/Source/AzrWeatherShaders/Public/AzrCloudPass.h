@@ -20,6 +20,7 @@ struct FAzrCloudPassInput
 	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
 	bool bHigh = true;      // 有沒有上層雲
 	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
+	FVector4f Band[9];      // 天空切成高、中、低（AzrVolSun_Band）；第一個的 W＝換過去幾成
 	FVector4f AwayA = FVector4f(0, 0, 0, 0);
 	FVector4f AwayB = FVector4f(0, 0, 0, 0);
 	FVector4f PlanePos = FVector4f(0, 0, 0, 0);      // 飛機（東、北、高，m，沒扣風；w＝0 沒有飛機）、機鼻、機背，同 MPC_AzrTrueSun
@@ -31,6 +32,9 @@ struct FAzrCloudPassInput
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
 	FVector3f DisFire = FVector3f(0, 0, 0);
+	int32 LampN = 0;      // 照亮附近雲的爆炸、尾焰（最多 4 盞）：位置（東、北、高，m；已扣掉風）＋照到多遠；顏色 × 強度
+	FVector4f LampAt[4] = {FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1)};
+	FVector4f Lamp[4] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;

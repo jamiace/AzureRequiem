@@ -41,6 +41,16 @@ float3 AzrVolSun_Facing(float3 m, float3 L, AZRV_ARGS)
 //   以前兩階、遮蔽 .324，厚一點就幾乎歸零，背光面只剩三到五成陽光，正午雲塔背面發黑（2026-12-26）。係數和強度先對光子追蹤配（33 個畫面、太陽 3～65 度），再照試片意見把正午亮暗調回原樣【提案】
 //   分母 1.95＝括號裡的最大值（反照率不能超過 1），亮度由 TrueSunCloudScale 補回
 float AzrVolSun_Back(float down, float facing) { return (1.0 - 0.56 * down + 0.95 * facing) / 1.95; }
+// 低太陽、日落後的天光：六個方向平均會把地平線那條亮帶抹平，雲就沒有明暗（太陽 −3 度，光子追蹤照真的天空算，最亮最暗差 3 倍，六塊平均只有 1.4 倍）。
+//   天空改切成：高（35 度以上）一塊、中（10～35 度）和低（0～10 度）各四個方位。看得到地平線的雲頂才分得到低的那條，溝裡和雲腳分到的多半是海和頭頂的暗天空。
+//   四個係數對光子追蹤配的（三個鏡頭 1.2 萬點，做法在 tools/ue/sunlight/README.md）。AzrBandK＝換過去幾成，0＝原本的六塊（白天，15:48 不變）。只有自己的雲繪製步驟會設
+static float3 AzrBand[9];
+static float AzrBandK = 0.0;
+float3 AzrVolSun_Band(AzrSkySix S, float4 a, float2 b)
+{
+	const float h = a.z + a.w + b.x + b.y, s = max(a.x + a.y + h, 1e-4), dn = min(1.87 * a.y / s, 0.85), g = 0.84 / (s * s), lo = g * (a.z * a.z + a.w * a.w + b.x * b.x + b.y * b.y), r = max(1.0 - dn - lo, 0.0), up = 2.6 * a.x / max(2.6 * a.x + h, 1e-4);
+	return S.Down * dn + (AzrBand[5] * (a.z * a.z) + AzrBand[6] * (a.w * a.w) + AzrBand[7] * (b.x * b.x) + AzrBand[8] * (b.y * b.y)) * g + AzrBand[0] * (r * up) + (AzrBand[1] * a.z + AzrBand[2] * a.w + AzrBand[3] * b.x + AzrBand[4] * b.y) * (r * (1.0 - up) / max(h, 1e-4));
+}
 // pit＝凹縫深淺（AzrVol_FineP 的 y）：凹縫看到的天比較少、鼓起的比較多，雲腹和暗面近看才有細節
 AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 facing, float lz, AZRS_ARGS)
 {
@@ -48,7 +58,7 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 	const float day = smoothstep(0.14, 0.24, lz) * smoothstep(20.0, 200.0, Six.Up.y);
 	const float r = AZRS_RELIEF * (1.0 - 0.6 * day) * facing.y * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)), k = 1.0 + r * (0.25 + 1.1 * facing.x), ks = 1.0 + r * max(0.25 + 1.1 * facing.x, lerp(1.4, 0.8, smoothstep(-0.02, 0.08, lz)));      // 天光從四面八方來，背太陽的那面一樣是鼓的亮、凹的暗；原本跟著太陽方向減到四分之一，太陽下山後大雲就平成一片
 	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68、天光收 .60（光子追蹤裡天光占的比例本來就比我們少約三成），暗面才分得開。後一項：夜裡的光源是月亮，不收【提案】
-	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * day)); return o;
+	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = lerp(AzrSunLight_SkyG(Six, a, b2), AzrVolSun_Band(Six, a, b2), AzrBandK) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * day)); return o;
 }
 // 陽光在雲裡散射兩次以上的光：tools/ue/sunlight/bake_sun.py 用光子追蹤先算好（每個太陽位置一份 512×512×32，範圍同 VolS，和鏡頭無關；32 份排成一張 VolSun，見 AzrVolSun_Slot）。
 //   引擎只算散射一次的（有真的影子），其餘讀這裡：光會從旁邊、從上面補進來，所以背光面是一整片柔和的陰影，不是每個小球各自一點灰；只多讀一次貼圖。

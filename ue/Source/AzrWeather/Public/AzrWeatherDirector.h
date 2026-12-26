@@ -42,6 +42,9 @@ public:
 	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
 	void AddCloudNuke(const FVector& PosCm);
 	void ClearCloudNukes();
+	/** 爆炸、飛彈尾焰照亮附近的雲。亮著的每一格都要呼叫一次（不呼叫＝熄了）；同時很多盞時取離鏡頭最顯眼的 4 盞（同網頁版 SeaLights.ts）
+	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
+	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	AAzrWeatherDirector();
 
@@ -217,7 +220,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
-	bool bCloudPassSunTried = false;
+	bool bCloudPassSunTried = false, bCloudPassSunCounted = false;
 	void PushCloudPass();
 	// 核彈推開雲（AzrCloudNuke.cpp）
 	struct FCloudNuke { double East, North, Alt, Age; };      // 位置是雲的座標（m，已扣掉引爆那一刻的風），洞跟著雲飄
@@ -225,6 +228,11 @@ private:
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true;
 	float NukeHoldWas = -1.f;
+	struct FCloudLamp { FVector Pos; FLinearColor Rgb; double Range; };
+	TArray<FCloudLamp> CloudLamps;      // 這一格亮著的，算完就清空
+	FVector4f LampAt[4], Lamp[4];
+	int32 LampN = 0;
+	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
@@ -232,6 +240,7 @@ private:
 	void EndTrueSun();
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
+	FLinearColor TrueSunBand[9] = {};      // 天空切成高、中、低（azrw::TrueSunLight::band）；第一個的 A＝換過去幾成
 	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）

@@ -16,6 +16,7 @@ constexpr double kCloudBaseM = 1100.0;      // 固定立體雲的雲底（m）�
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
 TAutoConsoleVariable<bool> CVarFold(TEXT("azr.Nuke.Fold"), false, TEXT("【提案】洞邊的雲不要橫向拉長；0＝完全照網頁版"));
+TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
 /** 鏡頭前方 Km 公里、離海面 AltM 公尺（引擎座標，cm） */
@@ -49,8 +50,36 @@ void AAzrWeatherDirector::AddCloudNuke(const FVector& PosCm)
 
 void AAzrWeatherDirector::ClearCloudNukes() { CloudNukes.Reset(); }
 
+void AAzrWeatherDirector::AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM) { CloudLamps.Add({PosCm, Rgb, RangeM}); }
+
+// 挑最亮的 4 盞（強度 ÷ 離鏡頭距離²），數值照網頁版 SeaLights.ts 的 packSeaLights 和 VolumetricSky.ts 的 uCloudPLGain
+void AAzrWeatherDirector::UpdateCloudLamps()
+{
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const float Km = CVarLampKm.GetValueOnGameThread();
+	if (Km > 0.f && Cam) AddCloudLamp(Cam->GetCameraLocation() + Cam->GetCameraRotation().Vector() * Km * 1e5, FLinearColor(1.f, .69f, .376f) * 2.5e6f);
+
+	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+	const auto Weight = [&Eye](const FCloudLamp& L) { return L.Rgb.GetMax() / FMath::Max(FVector::DistSquared(L.Pos, Eye), 1e4); };
+	if (CloudLamps.Num() > 4) CloudLamps.Sort([&Weight](const FCloudLamp& A, const FCloudLamp& B) { return Weight(A) > Weight(B); });
+
+	LampN = FMath::Min(CloudLamps.Num(), 4);
+	for (int32 I = 0; I < 4; I++)
+	{
+		LampAt[I] = FVector4f(0, 0, 0, 1);
+		Lamp[I] = FVector4f(0, 0, 0, 0);
+		if (I >= LampN) continue;
+		const FCloudLamp& L = CloudLamps[I];
+		const double Reach = L.Range > 0.0 ? FMath::Max(900.0, L.Range * 6.0) : 0.0;
+		LampAt[I] = FVector4f(float(L.Pos.Y / 100.0 - WindOffsetYM), float(L.Pos.X / 100.0 - WindOffsetXM), float(L.Pos.Z / 100.0), float(FMath::Max(1200.0, Reach * 1.5)));
+		Lamp[I] = FVector4f(L.Rgb.R, L.Rgb.G, L.Rgb.B, 0.f) * 3.f;      // 3＝uSeaPLGain
+	}
+	CloudLamps.Reset();
+}
+
 void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 {
+	UpdateCloudLamps();
 	const float Hold = CVarHold.GetValueOnGameThread();
 	if (Hold != NukeHoldWas)
 	{

@@ -1427,6 +1427,17 @@ void AAzrWeatherDirector::SetPlaneShade(const FVector& PosCm, const FVector& Fwd
 	Set(TEXT("PlanePos"), PosCm / 100.0, 1.0); Set(TEXT("PlaneFwd"), Fwd, TipM); Set(TEXT("PlaneUp"), Up, 0.0);
 }
 
+/** 局部曝光：亮的大區塊壓、暗的大區塊提，小地方的明暗另外放大 */
+static void SetLocalExposure(FPostProcessSettings& S, bool bOn, float Highlight, float Shadow, float Detail)
+{
+	S.bOverride_LocalExposureMethod = S.bOverride_LocalExposureHighlightContrastScale = S.bOverride_LocalExposureShadowContrastScale = S.bOverride_LocalExposureDetailStrength = S.bOverride_LocalExposureBlurredLuminanceBlend = bOn;
+	S.LocalExposureMethod = ELocalExposureMethod::Bilateral;
+	S.LocalExposureHighlightContrastScale = Highlight;
+	S.LocalExposureShadowContrastScale = Shadow;
+	S.LocalExposureDetailStrength = Detail;
+	S.LocalExposureBlurredLuminanceBlend = .3f;
+}
+
 /** 泛光六層的比重；null＝不管，用引擎預設 */
 static void SetBloomTints(FPostProcessSettings& S, const double* T)
 {
@@ -1462,10 +1473,15 @@ void AAzrWeatherDirector::PushCloudPass()
 	{
 		In.VolS = CloudPassTex[0]; In.VolV = CloudPassTex[1]; In.VolG0 = CloudPassTex[2]; In.VolG1 = CloudPassTex[3]; In.Shape = CloudPassTex[4]; In.VolHi = CloudPassTex[5];
 		if (!bCloudPassSunTried) { bCloudPassSunTried = true; CloudPassSun = LoadObject<UTexture>(nullptr, TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolSun.VT_AzrVolSun"));
-			// 引擎的立體圖超過 512 層會默默丟掉後面的：份數不對就大聲說（12-26 有一半陽光沒進遊戲，沒人發現）
-			const int32 N = CloudPassSun ? FMath::RoundToInt(CloudPassSun->GetSurfaceWidth() / 512.f * CloudPassSun->GetSurfaceDepth() / 32.f) : 0;
-			UE_LOG(LogAzrWeather, Display, TEXT("雲的陽光：裝了 %d 份（要 32 份）"), N);
-			if (N != 32) UE_LOG(LogAzrWeather, Error, TEXT("雲的陽光只有 %d 份，不是 32 份：除了對應的那個時刻，雲的明暗都是錯的，不能拿來錄影或比對"), N);
+		}
+		// 引擎的立體圖超過 512 層會默默丟掉後面的：份數不對就大聲說（12-26 有一半陽光沒進遊戲，沒人發現）。貼圖還在編譯時引擎先給一張很小的代用圖，數出來是 0 份，等真的那張好了再數
+		if (CloudPassSun && !bCloudPassSunCounted && CloudPassSun->GetSurfaceWidth() > 0.f && CloudPassSun->GetSurfaceDepth() > 0.f)
+		{
+			const int32 N = FMath::RoundToInt(CloudPassSun->GetSurfaceWidth() / 512.f * CloudPassSun->GetSurfaceDepth() / 32.f);
+			bCloudPassSunCounted = N > 0;
+			if (N == 0) {}
+			else if (N == 32) { UE_LOG(LogAzrWeather, Display, TEXT("雲的陽光：裝了 32 份（要 32 份）")); }
+			else { UE_LOG(LogAzrWeather, Error, TEXT("雲的陽光只有 %d 份，不是 32 份：除了對應的那個時刻，雲的明暗都是錯的，不能拿來錄影或比對"), N); }
 		}
 		In.VolSun = CloudPassSun;
 		In.WindM = GetCloudWindOffsetM();
@@ -1474,10 +1490,12 @@ void AAzrWeatherDirector::PushCloudPass()
 		const auto V = [Inst](const TCHAR* N) { FLinearColor C(ForceInitToZero); if (Inst) Inst->GetVectorParameterValue(N, C); return FVector4f(C); };
 		static const TCHAR* const Names[6] = {TEXT("SkyUp"), TEXT("SkyDown"), TEXT("SkyUPos"), TEXT("SkyUNeg"), TEXT("SkyVNeg"), TEXT("SkyVPos")};
 		for (int32 I = 0; I < 6; I++) In.Sky[I] = V(Names[I]);
+		for (int32 I = 0; I < 9; I++) In.Band[I] = FVector4f(TrueSunBand[I]);
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
+		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.bHigh = L.W > .5f;
 		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
@@ -1552,10 +1570,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		MoonLight->SetCastShadows(true);
 
 		// ---- 大氣：全時刻同一組，只有傍晚多一層薄霧氣（下面每格看太陽仰角）
-		const auto V = [](const double* C) { return FLinearColor(F(C[0]), F(C[1]), F(C[2])); };
 		SkyComp->SetAtmosphereHeight(60.f);
 		SkyComp->SetRayleighScatteringScale(1.f);
-		SkyComp->SetRayleighScattering(V(azrw::kTrueSunRayleigh));
 		SkyComp->SetRayleighExponentialDistribution(8.f);
 		SkyComp->SetOtherAbsorptionScale(1.f);
 		SkyComp->OtherTentDistribution.TipAltitude = 25.f;
@@ -1571,6 +1587,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		if (SkyLightComp) SkyLightComp->SetIntensity(1.f);
 	}
 
+	for (int32 I = 0; I < 9; I++) TrueSunBand[I] = FLinearColor(F(T.band[I][0]), F(T.band[I][1]), F(T.band[I][2]), F(T.bandK));
 	TrueSunSkyE = FLinearColor(F(T.sky[0][0] * UE_DOUBLE_PI), F(T.sky[0][1] * UE_DOUBLE_PI), F(T.sky[0][2] * UE_DOUBLE_PI), 0.f);
 	// ---- 六個方向的天空亮度 → 雲材質
 	if (UWorld* W = GetWorld())
@@ -1612,6 +1629,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SkyComp->SetMieAbsorption(C);
 		SkyComp->SetMieAnisotropy(F(Mix(.8, .86)));
 		SkyComp->SetMieExponentialDistribution(F(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0)));
+		SkyComp->SetRayleighScattering(FLinearColor(F(Mix(azrw::kTrueSunRayleigh[0], azrw::kTrueSunHazeRayleigh[0])), F(Mix(azrw::kTrueSunRayleigh[1], azrw::kTrueSunHazeRayleigh[1])), F(Mix(azrw::kTrueSunRayleigh[2], azrw::kTrueSunHazeRayleigh[2]))));
 		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); return F(V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
 	}
@@ -1639,6 +1657,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
+	// 傍晚的局部曝光：引擎內建。三個都是 1 時等於沒開
+	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(SunState.elevationDeg);
+	SetLocalExposure(S, true, F(Cam.highlight), F(Cam.shadow), F(Cam.detail));
 	// 太陽的光暈：引擎的泛光，細的幾層收小、寬的加大
 	S.bOverride_BloomIntensity = true;
 	S.BloomIntensity = F(azrw::kTrueSunBloom);
@@ -1648,7 +1669,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
-	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = PostVolume->Settings.bOverride_FilmShoulder = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); SetLocalExposure(PostVolume->Settings, false, 1.f, 1.f, 1.f); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = PostVolume->Settings.bOverride_FilmShoulder = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
 	LastSunSurf = LastMoonSurf = -1.f;
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;
