@@ -12,10 +12,21 @@
 1. 材質：自己建的在建圖函式裡加 `far_bend.wire(g, mat)`；匯入的呼叫 `far_bend.wire_asset("/Game/…/M_xxx")`。原本就有位移的會加在一起。粒子材質一樣。
 2. 材質裡要用世界座標上色時，用 `far_bend.rest(g)`，不要直接用 WorldPosition，不然顏色會跟著鏡頭爬。
 3. 在 `ue/Config/AzrFarBend.json` 登記。
-4. 演員每格對自己的網格或特效元件呼叫 `AzrFarBend::Update(元件, 鏡頭位置)`：6 km 內把位移整個關掉，更遠時放大剔除範圍。
+4. 演員每格對自己的網格或特效元件呼叫 `AzrFarBend::Update(元件, 鏡頭位置)`：6 km 內把位移整個關掉，更遠時放大剔除範圍。上千份的東西改用 `UpdateCapped`，見下一段。
 5. 不是用材質畫的東西（準星、目標框、爆炸的點光源）用 `AzrFarBend::VisualPos` 換成畫面上的位置。
 
 漏掉 1～4 會被 `python3 tools/ue/far_bend_check.py` 擋下來（`tools/ue/ground_run.sh` 也會跑它）；匯入的材質漏接，由 `azr_far_bend.py` 的 `audit()` 在 Unreal 裡列為失敗，`build_island_real.py` 最後會自動跑。第 5 項自動檢查抓不到，要自己記得。
+
+## 數量很多的東西（樹、整座島）：位移上限要分級
+
+2026-12-27：ROG 用 76137af 飛到島邊，地面整個不見、只剩樹。原因（ROG 逐項開關證實）：材質的位移上限是 4,200 m，Nanite 會把每一小塊的剔除範圍往四面八方都撐大這麼多，26 萬叢樹一棵都剔不掉；小塊數 3,139 萬，上限 419 萬，超量的就不畫。以前下彎 40 km 才開始，貼近島時位移整個關著，所以沒發生。只把樹分成 8×8 塊沒有用（4,218 萬），一定要連上限一起縮小。
+
+- `azr_far_bend.py` 的 `tiers(mat)`：每個材質多建 `_W0～_W6` 七個實例，只有上限不同（4、10、25、64、160、400、1,000 m，最後一級是材質本身的 4,200 m）【提案】。引擎把上限當成每個物件自己的數字，不進著色器，所以不會多編著色器。
+- `AzrFarBend::UpdateCapped`（代替 `Update`）：照最遠一角的距離換級。下移的量是同一條式子，換級不會動；伸到 6 km 外的塊才開位移，6 km 內本來就是 0，所以地面和樹永遠對得上，`rest()` 也不會錯位。
+- 樹預設分 8×8 塊（`azr.IsleTreeTiles 8`），鏡頭附近的塊才關得掉位移。`azr.IsleBendCaps 0` 切回以前的做法，只拿來對照。
+- 之後種樹、撒石頭、蓋整片房子這類上千份的東西，都要用 `tiers`＋`UpdateCapped`。船、飛機這種幾十份的用 `Update` 就好。
+- 檢查：`far_bend_check.py` 第 4 段照飛行路線一格一格跑，被夾住或上限太大都會失敗。拍照和錄影結束時會看引擎有沒有「Nanite … overflow detected」，有就記成錯誤並在輸出資料夾寫 `nanite_overflow.txt`，那一輪不算過關。
+- 連續拍攝：`tools/ue/island_perf/island_near.csv`（貼地 230～1,220 ft，70～373 公尺，34 秒）、`island_out.csv`（從近退到 46 km，26 秒），由 `near_route.py` 產生。
 
 ## 數字（離線）
 

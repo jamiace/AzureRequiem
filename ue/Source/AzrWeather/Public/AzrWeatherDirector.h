@@ -296,10 +296,11 @@ private:
 	azrw::SkyVariation SkyVar;
 	int32 LoggedSkyId = 0;
 	azrw::DuskKeys DuskKeys;      // 日落到入夜的光色關鍵點（ue/Config/AzrDuskKeys.json）；開關 azr.DuskKeys，遊戲預設開；拍圖要設 2 才套
-	void BeginBlend(double Seconds) { Blender.Begin(SkyVar.Active() ? BaseApplied : AppliedParams, Seconds); }
+	void BeginBlend(double Seconds) { BlendFromType = AppliedParams.I(azrw::P::WeatherType); Blender.Begin(SkyVar.Active() ? BaseApplied : AppliedParams, Seconds); }
 	azrw::Params LastApplied;
 	bool bHaveLastApplied = false;
 	azrw::WeatherBlender Blender;
+	int32 BlendFromType = 0;      // 換天氣前是哪一種（核爆的煙照網頁版在兩種天氣之間慢慢換）
 	azrw::SunState SunState;
 	azrw::MoonState MoonState;
 	double CloudTimeSec = 0;

@@ -33,3 +33,7 @@
 
 ## 網頁版怎麼省（`src/render/TreeField.ts`、`WorldView.ts`）
 替身圖（8 方位 × 3 仰角）、遠處只留一部分的樹、樹小於約 2 個像素時收成地面的顏色。Unreal 這邊「收成地面顏色」已有（`AzrGrove_Far`）；替身由 Nanite 或體素代替；少種樹要等量到樹真的貴才做。
+
+## 地面不見的檢查（2026-12-27）
+
+`island_near.csv`（貼地 230～1,220 ft，70～373 公尺，34 秒）和 `island_out.csv`（從近退到 46 km，26 秒），由 `near_route.py` 產生：`-AzrFly=@<路線檔>`，其他參數照平常錄影。看地面、樹、岸線有沒有不見、浮起、跳一下。輸出資料夾出現 `nanite_overflow.txt` 就是小塊超量，不算過關。原因和做法見 `ue/docs/far-bend.md`。

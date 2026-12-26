@@ -23,6 +23,7 @@ def material(name, mpc, build, **props):
     for err in (bw.MEL.recompile_material(mat) or []):
         bw.fail("材質編譯錯誤 %s：%s" % (name, err))
     bw.EAL.save_loaded_asset(mat)
+    far_bend.tiers(mat)
     return mat
 
 

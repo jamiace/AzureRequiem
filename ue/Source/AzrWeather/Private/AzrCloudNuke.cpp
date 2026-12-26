@@ -4,6 +4,7 @@
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Core/AzrCloudDisturb.h"
+#include "Core/AzrWebSkyBlend.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -142,7 +143,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	bDisturbSent = !bDisturb;
 }
 
-// 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，每種天氣一組固定值
+// 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
 void AAzrWeatherDirector::PushNukeShow()
 {
 	if (CloudNukes.Num() == 0 && !bNukeShown) return;
@@ -151,12 +152,11 @@ void AAzrWeatherDirector::PushNukeShow()
 	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
-	// 網頁版 WorldView.ts 的 WEATHER：晴、多雲、雷雨各一組固定值。煙的陽光＝日光色 × clamp(強度×.4, .22, .75)、天光＝地平線色 × clamp(.42＋環境×.45, .45, .8)，雷雨再 ×.7；濕度是 main.ts 的
-	struct FLook { uint32 Sun, Horizon, Fog; float SunK, AmbK, Near, Far; double Humidity; };
-	static const FLook Clear = {0xfff4e0, 0xb9d6ee, 0xb4d0e8, .712f, .51675f, 14000.f, 110000.f, .8}, Cloudy = {0xf2f0ea, 0xc8d2dc, 0xc0cbd6, .428f, .65535f, 7000.f, 68000.f, 1.0}, Storm = {0xcfd6dc, 0x8c969e, 0x87919a, .3536f * .7f, .72465f * .7f, 2200.f, 30000.f, 1.25};
-	const int32 Type = AppliedParams.I(azrw::P::WeatherType);      // 陰天、霧網頁版沒有，用多雲那組【提案】
-	const FLook& W = Type == int32(azrw::EWeather::Clear) ? Clear : Type == int32(azrw::EWeather::Rain) || Type == int32(azrw::EWeather::Thunderstorm) ? Storm : Cloudy;
-	const auto Rgb = [](uint32 H) { return FVector3f(float(H >> 16 & 255), float(H >> 8 & 255), float(H & 255)) / 255.f; };
-	In.SmokeSun = Rgb(W.Sun) * W.SunK; In.SmokeAmb = Rgb(W.Horizon) * W.AmbK; In.HazeCol = Rgb(W.Fog); In.HazeM = FVector2f(W.Near, W.Far); In.Humidity = W.Humidity;
+	// 煙受的光、遠方霧、濕度：網頁版的天氣預設，加上隨太陽高度變暗的整段算式（AzrWebSkyBlend.h）。陰天、霧網頁版沒有，用多雲那組【提案】
+	const auto Look = [](int32 Type) -> const azrw::WebWeatherLook& { return Type == int32(azrw::EWeather::Clear) ? azrw::kWebClear : Type == int32(azrw::EWeather::Rain) || Type == int32(azrw::EWeather::Thunderstorm) ? azrw::kWebStorm : azrw::kWebCloudy; };
+	const int32 To = Target().I(azrw::P::WeatherType);
+	const azrw::WebSmokeLook L = azrw::WebSkyBlendSmoke(Look(Blender.Active() ? BlendFromType : To), Look(To), Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, El);
+	const auto V = [](const azrw::Rgb& C) { return FVector3f(float(C.r), float(C.g), float(C.b)); };
+	In.SmokeSun = V(L.sun); In.SmokeAmb = V(L.amb); In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
 	AzrSetNukes(In);
 }
