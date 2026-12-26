@@ -121,7 +121,7 @@ struct Rng { uint64_t s; float f() { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; r
 static bool hit(float3& p, float3 d, float tmax, Rng& g)
 {
 #ifdef AZR_VOL      // 固定立體雲：空的地方照離雲面的距離跳，靠近雲才逐點丟骰子
-	float3 o0 = p; float t0 = 0; const float PX = J[61] > 0 ? J[61] : 10.f, XM = AZRV_EXT * 1.35f;      // J[61]：光子看到的細節（一個像素幾公尺）；1.35＝AzrVol_Ext 最濃的倍率
+	float3 o0 = p; float t0 = 0; const float PX = J[61] > 0 ? J[61] : 10.f, XM = AZRV_EXT * 1.95f;      // J[61]：光子看到的細節（一個像素幾公尺）；1.95＝AzrVol_Ext 最濃的倍率
 	while (t0 < tmax)
 	{
 		float3 m = wpos(o0 + d * t0); if (m.z < 0 || (m.z > AZRV_Z0 + AZRV_H && d.z >= 0)) return false;
@@ -200,7 +200,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 				if (s < -150 - pix) { t += dt * skip * SK; continue; }
 				const float2 rg = AzrVol_StepRange(t, dt); const int K = t < (dt > 15 ? 200.f : 2 * dt) ? 12 : 4; const float len = rg.y - rg.x, wk = len / dt / K;      // 和 AzrVol_StepExt 一樣
 				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < K; k++) { float tq = rg.x + (k + .5f) / K * len; float3 q = wpos(cam + d * tq); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, 0), pix, 0); float x = AzrVol_Ext(f.x, pix, q.z, den, f.y) * AzrVol_NearFade(tq); e += x * wk; pit += x * wk * f.y; } if (e <= 1e-6f) { t += dt * SK; continue; }
-				GLit++; float tr = exp(-e * dt); { AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, AzrVolSun_Facing(m, J[48] > 0 ? sun : moon, 0), 0); if (hiOn) o.Alb *= AzrHi_Through(m, J[48] > 0 ? sun : moon, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
+				GLit++; float tr = exp(-e * dt); { AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, AzrVolSun_Facing(m, J[48] > 0 ? sun : moon, 0), (J[48] > 0 ? sun : moon).z, 0); if (hiOn) o.Alb *= AzrHi_Through(m, J[48] > 0 ? sun : moon, 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < OCT; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < OCT; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
 				dm += t * (1 - tr) * T; pw_ += pit / e * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt * SK;

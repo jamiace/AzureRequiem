@@ -1551,17 +1551,17 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SkyComp->SetOtherAbsorption(FLinearColor(F(Mix(azrw::kTrueSunOzone[0], azrw::kTrueSunHazeOzone[0])), F(Mix(azrw::kTrueSunOzone[1], azrw::kTrueSunHazeOzone[1])), F(Mix(azrw::kTrueSunOzone[2], azrw::kTrueSunHazeOzone[2]))));
 	}
 
-	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色全時刻同一組
+	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角
 	FPostProcessSettings& S = PostVolume->Settings;
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
 	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
 	S.WhiteTint = 0.f;
-	const float Con = F(azrw::kTrueSunContrast), Sat = F(azrw::kTrueSunSaturation);
+	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
+	const float Con = F(Soft.mid), Sat = F(Soft.saturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
-	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
 	const float ConS = F(Soft.contrast);
 	S.bOverride_ColorContrastShadows = true;
 	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);

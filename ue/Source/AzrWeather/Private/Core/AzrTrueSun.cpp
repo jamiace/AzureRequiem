@@ -49,7 +49,7 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
 }  // namespace
 
 namespace {
-constexpr double kCloudEl[5] = {3, 9, 22, 40, 65}, kCloudScale[5] = {2.0, 2.8, 2.85, 2.85, 2.5}, kCloudMs[5] = {.11, .16, .22, .25, .28};      // light.py 的 SUNK、SUNC：對光子追蹤配的（33 個畫面）【提案】
+constexpr double kCloudEl[5] = {3, 9, 22, 40, 65}, kCloudScale[5] = {2.0, 2.8, 2.85, 2.85, 2.5}, kCloudMs[5] = {.11, .135, .16, .22, .28};      // light.py 的 SUNK、SUNC：對光子追蹤配的（33 個畫面）【提案】
 double CloudLerp(double el, const double* y) {
   int i = 0;
   while (i < 3 && el > kCloudEl[i + 1]) i++;
@@ -79,8 +79,10 @@ double TrueSunWhiteTemp(double el) {
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
 TrueSunShadowGrade TrueSunShadowSoft(double el) {
-  const double w = TrueSunHaze(el);
-  return {kTrueSunShadowContrast + (.58 - kTrueSunShadowContrast) * w, .09 + (.14 - .09) * w, .55 + (.33 - .55) * w};
+  const double w = TrueSunHaze(el), x = std::clamp((el - 8.0) / 6.0, 0.0, 1.0), day = x * x * (3 - 2 * x);
+  // 白天（太陽 8～14 度以上）中間調反差 1.35 → 1.60，讓雲的受光面和背光面分開；飽和 1.12 → .95，免得天空跟著變太深的藍；最暗部分的反差不變，海和陰影不變黑【提案】
+  const double mid = kTrueSunContrast + (1.60 - kTrueSunContrast) * day;
+  return {(kTrueSunShadowContrast + (.58 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid, .09 + (.14 - .09) * w, .55 + (.33 - .55) * w, mid, kTrueSunSaturation + (.95 - kTrueSunSaturation) * day};
 }
 
 double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂

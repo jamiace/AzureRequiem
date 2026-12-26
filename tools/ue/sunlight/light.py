@@ -27,7 +27,7 @@ def dusk(el, E):      # 太陽低於 −5 度：引擎的天空會掉得比真�
     return max(el, -5.), E * 10 ** (.4 * 1.057 * min(max(el, -18.) + 5., 0.))
 
 
-SUNEL = [3., 9., 22., 40., 65.]; SUNK = (SUNEL, [2.0, 2.8, 2.85, 2.85, 2.5]); SUNC = [.11, .16, .22, .25, .28]      # 只看太陽仰角：灰階倍率、多重散射那一階多強（光在雲裡來回彈；太陽低時要橫穿很長的雲，光從上下漏掉，所以比較少）。對光子追蹤配的，33 個畫面【提案】；和 AzrTrueSun.cpp 同步
+SUNEL = [3., 9., 22., 40., 65.]; SUNK = (SUNEL, [2.0, 2.8, 2.85, 2.85, 2.5]); SUNC = [.11, .135, .16, .22, .28]      # 只看太陽仰角：灰階倍率、多重散射那一階多強（光在雲裡來回彈；太陽低時要橫穿很長的雲，光從上下漏掉，所以比較少）。對光子追蹤配的，33 個畫面【提案】；和 AzrTrueSun.cpp 同步
 
 
 def sunk(el, P): return float(np.interp(el, *SUNK)) if P.get("sunk", 1) else 1.
@@ -145,7 +145,8 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
 def moonlux(mel, P): return P["moon"] * float(ss((mel - 3) / 7))      # 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
 
 
-def grade(el): w = haze(el); m = lambda a, b: a + (b - a) * w; return dict(ColorContrastShadows=m(.76, .58), ColorCorrectionShadowsMax=m(.09, .14), FilmToe=m(.55, .33))      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
+DAYCON, DAYSAT = 1.60, 0.95      # 白天的中間調反差、飽和，同 TrueSunShadowSoft
+def grade(el): w = haze(el); y = float(ss((el - 8) / 6)); con = 1.35 + (DAYCON - 1.35) * y; m = lambda a, b: a + (b - a) * w; return dict(ColorContrast=con, ColorSaturation=1.12 + (DAYSAT - 1.12) * y, ColorContrastShadows=m(.76, .58) * 1.35 / con, ColorCorrectionShadowsMax=m(.09, .14), FilmToe=m(.55, .33))      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
 
 
 def white(el): x = np.clip((el - 25) / 25, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + 400. * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el)      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp

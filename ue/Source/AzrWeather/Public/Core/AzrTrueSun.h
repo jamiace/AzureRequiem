@@ -35,7 +35,7 @@ double TrueSunMsContribution(double elDeg);
 /** 相機白平衡（K，Unreal 的 White Temp，數字小＝畫面偏冷）：只看太陽仰角 */
 double TrueSunWhiteTemp(double sunElDeg);
 /** 暗部的曲線：暗部反差、多暗以下算暗部、底片曲線的趾部（Unreal 的 Film Toe）；日落前後放鬆，白天和入夜是原值 */
-struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe; };
+struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, mid, saturation; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和
 TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);
