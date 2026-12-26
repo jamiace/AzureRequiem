@@ -4,6 +4,7 @@
 
 - 做法：不改烤好的雲，讀之前先換座標、再把雲面往外推或往內收（`ue/Shaders/AzrCloudVol.ush` 的 `AzrVol_Warp`、`AzrVol_Grow`、`AzrVol_FineP`）。`AzrVolT`＝過了幾秒，0 的時候和沒有這個功能一樣。
 - 現況：接進自己的雲繪製步驟了，**預設關**（`azr.CloudFlow 1`＝照真實時間變形；`azr.CloudFlow.HoldMin 10`＝拍照用，停在 10 分鐘後）。移動多少先由 `FlowCS` 算成一張 256×256×32 的小圖，每格更新兩層。Unreal 畫面還沒看過、沒看過連續動態、沒量過顯示卡時間。機身霧還照沒變形的雲。
+- 哪些材質帶變形和核彈推開雲：快速雲（自己分成有、沒有兩份）和雲影圖 `M_AzrCloudShadowMap`。引擎雲、海面、太陽雲影、太陽遮擋那幾份材質不帶（`AzrCloudVol.ush` 開頭預設關）：帶了以後重建一次 735 秒，拿掉後 159 秒（雲端同一台，12-27）。所以 `azr.CloudPass 0` 時雲不會變形、不會被推開；雲影圖沒畫好的那一兩秒，影子是沒變形的。
 - 雲影：海面、島、樹、飛機上的雲影讀同一套變形（`MPC_AzrTrueSun` 的 `DisFire` 第四個數＝秒數，由 `AzrCloudNuke.cpp` 每格交）。雲影圖一輪約 96 格，影子最多慢雲幾秒。要重跑 `build_ground_content.py`（`AZR_GROUND_ONLY=ocean_v2`）才有。海面倒影裡的雲（引擎那份）還是沒變形的。
 - 影片只看過抽出的畫格和程式追蹤，沒有逐格看完整支。影片原檔和筆記：`/mnt/project-files/ue_cloud_refs/導演_1226_雲縮時11支/`。
 

@@ -8,6 +8,14 @@
 // =====================================================================================================
 #pragma once
 #ifndef AZR_CPP
+// 核彈推開雲、隨時間變形：材質預設整段不編進去。每讀一次雲就展開一次，引擎雲那幾份材質會多編十幾分鐘；畫面上的雲由快速雲畫，它自己有「有／沒有」兩份（AzrCloudPass.cpp）。
+//   只有雲影圖 M_AzrCloudShadowMap 打開（build_ground_content.py），海面和島上的影子從它來
+#ifndef AZR_DISTURB
+#define AZR_DISTURB 0
+#endif
+#ifndef AZR_FLOW
+#define AZR_FLOW 0
+#endif
 #define F2 float2
 #define F3 float3
 #define F4 float4
