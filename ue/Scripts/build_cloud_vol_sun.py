@@ -11,8 +11,8 @@ import build_cloud_vol as cv
 USH = "/Project/AzrWeather/AzrCloudVolSun.ush"
 SKY = ("SkyUp", "SkyDown", "SkyUPos", "SkyUNeg", "SkyVNeg", "SkyVPos")      # 名稱同 AzrWeatherDirector.cpp 的 ApplyTrueSun
 AWAY = ("AwayA", "AwayB", "LimbDir")      # 光往哪邊穿過去
-OCC = 0.324      # Multi Scattering Occlusion
-VAO = (("multi_scattering_approximation_octave_count", 2), ("const_multi_scattering_contribution", 0.773), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.501),
+OCC = 0.034      # Multi Scattering Occlusion
+VAO = (("multi_scattering_approximation_octave_count", 1), ("const_multi_scattering_contribution", 0.5), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.13),
        ("const_phase_g", 0.852), ("const_phase_g2", -0.46), ("const_phase_blend", 0.096), ("ray_march_volume_shadow", True))      # 同 tools/ue/sunlight/light.py 的 SET（對光子追蹤校準）【提案】
 
 
@@ -36,6 +36,7 @@ def material(mpc, smpc, vs, vv, g0, g1, shape):
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in VAO: bw.setp(vao, k, v)
     g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
+    ms = g.custom("多重散射強度（只看太陽仰角）", "return AwayB.z;", [("AwayB", gs.param("AwayB"))], T.CMOT_FLOAT1); g.connect(ms, "", vao, ["MultiScatteringContribution", "Multi Scattering Contribution"])      # 導演程式每格送 TrueSunMsContribution
     sky = [(n, gs.param(n)) for n in SKY + AWAY]
     code = pt % "AzrShadowCm" + "P = AzrVol_Toward(P, AzrShadowCm, LimbDir.xyz);\nAzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;\n"
     code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, LimbDir.xyz, CloudStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); AzrSkyLight = Em; return E;" % OCC
