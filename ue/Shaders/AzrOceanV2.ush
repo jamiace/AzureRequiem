@@ -902,7 +902,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		const float3 W49 = float3(0.2126, 0.7152, 0.0722);      //cu49
 		// 發光體：太陽；太陽 -4 度以下換成月亮（引擎當時最亮的那盞平行光）。顏色用引擎算好、已經穿過大氣的那個
 		bool moon49 = SunDir.w < -4.0; float3 src49 = moon49 ? View.DirectionalLightDirection.xyz : SunDir.xyz, C49 = View.DirectionalLightColor.rgb;
-		float2 sd49 = src49.xy / max(length(src49.xy), 1e-3); float el49 = moon49 ? degrees(asin(clamp(src49.z, -1.0, 1.0))) : SunDir.w, lc49 = dot(C49, W49);
+		float2 sd49 = src49.xy / max(length(src49.xy), 1e-3); float el49 = moon49 ? 57.29578 * asin(clamp(src49.z, -1.0, 1.0)) : SunDir.w, lc49 = dot(C49, W49);
 		float on49 = lc49 > 0.0 ? (moon49 ? smoothstep(0.0, 3.0, el49) : smoothstep(-1.2, -0.1, el49)) : 0.0;
 		// 浪峰橫在眼前，方向取固定的 18 個方位之一（交界處兩邊漸變）：不跟著太陽轉，太陽移動時整片浪才不會跟著滑      //cu49
 		float n49 = atan2(vh.y, vh.x) / 0.3490659, m49 = round(n49), d49 = n49 - m49, a0 = m49 * 0.3490659, a1 = a0 + (d49 < 0.0 ? -0.3490659 : 0.3490659), x0 = 0.5 * smoothstep(0.36, 0.5, abs(d49));      //cu49
