@@ -41,7 +41,8 @@ namespace
 	TAutoConsoleVariable<int32> CVarRockShadow(TEXT("azr.IsleRockShadow"), 1, TEXT("立體島投影子：1 投、0 不投"));
 	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 1, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）"));
 	TAutoConsoleVariable<int32> CVarTreeMesh(TEXT("azr.IsleTreeMesh"), 0, TEXT("樹的網格：0 現在的（遠處保面積）、1 遠處換成 Unreal 內建的體素替身"));
-	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 1, TEXT("樹分成幾乘幾塊：1 整座島一份（現在的）、8 分 64 塊"));
+	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 8, TEXT("樹分成幾乘幾塊：8 分 64 塊（近的塊不用算下彎、上限也小，Nanite 才剔得掉）、1 整座島一份（以前的）"));
+	TAutoConsoleVariable<int32> CVarBendCaps(TEXT("azr.IsleBendCaps"), 1, TEXT("島和樹的位移上限照距離換級：1 換、0 永遠 4,200 m（以前的，貼近島時小塊爆量、地面會不見；只拿來對照）"));
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
 
 	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
@@ -418,7 +419,7 @@ void AAzrIslandActor::UpdateLook()
 	if (TileComponents.Num() == 0) return;
 	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16), TreeMesh = CVarTreeMesh.GetValueOnGameThread(), Ground = CVarGround.GetValueOnGameThread();
 	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bTreeShadow = CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = CVarRockShadow.GetValueOnGameThread() != 0;
-	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0));
+	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0) | (CVarBendCaps.GetValueOnGameThread() != 0 ? 16 : 0));
 	if (Look == LookApplied && Key == SwitchApplied) return;
 	if (LookApplied >= 0 && (Tiles != SwitchApplied.X || TreeMesh != SwitchApplied.Y))      // 換網格、換分塊要重種（只有量測時才會改）
 	{
@@ -440,6 +441,14 @@ void AAzrIslandActor::UpdateLook()
 	for (UInstancedStaticMeshComponent* C : Groves) { C->SetVisibility(Real != nullptr && bTrees); C->SetCastShadow(bTreeShadow); }
 	const bool bRock = Real && RockTiles.Num() > 0;      // 真立體的島自己投影子：看到的和投影子的是同一份，影子才不會一塊塊忽有忽無
 	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Real ? Real : Mat); C->SetVisibility(bRock && bRockOn); C->SetCastShadow(bRockShadow); }
+	const bool bCaps = CVarBendCaps.GetValueOnGameThread() != 0;
+	UMaterialInterface* GroveMat = Groves.Num() > 0 && Groves[0]->GetStaticMesh() ? Groves[0]->GetStaticMesh()->GetMaterial(0) : nullptr;
+	if (!bCaps || !RockCaps.Load(Real)) RockCaps.M.Reset();
+	if (!bCaps || !GroveCaps.Load(GroveMat)) GroveCaps.M.Reset();
+	if (bCaps && Real && ((RockTiles.Num() > 0 && RockCaps.M.Num() == 0) || (GroveMat && GroveCaps.M.Num() == 0))) UE_LOG(LogAzrIsland, Error, TEXT("缺位移上限分級的材質（_W0～_W6）：貼近島時地面可能不見。重跑 build_island_real.py"));
+	CapKeep.Reset(); for (UMaterialInterface* M : RockCaps.M) CapKeep.Add(M); for (UMaterialInterface* M : GroveCaps.M) CapKeep.Add(M);
+	if (GroveCaps.M.Num() == 0) for (UInstancedStaticMeshComponent* C : Groves) C->SetMaterial(0, GroveMat);
+	RockCur.Init(-1, RockTiles.Num()); GroveCur.Init(-1, Groves.Num());
 	for (UProceduralMeshComponent* C : TileComponents) C->SetVisibility(!bRock);
 	for (UStaticMeshComponent* C : ShadowTiles) { if (TerrainMaterial) C->SetMaterial(0, TerrainMaterial); C->SetVisibility(!bRock); }      // 投影子的也要跟著下彎，不能用引擎預設材質
 }
@@ -483,7 +492,7 @@ void AAzrIslandActor::PlantGroves()
 	const double TileCm = 200.0 * IslandHalfM / Tiles;
 	for (int32 K = 0; K < 5; K++)
 	{
-		// 分塊時每一塊自己的範圍比較小：只有真的在 40 km 外的塊才要算下彎，鏡頭外的整塊不送；樹的位置、大小完全一樣
+		// 分塊時每一塊自己的範圍比較小：只有伸到 6 km 外的塊才要算下彎，鏡頭外的整塊不送；樹的位置、大小完全一樣
 		TArray<TArray<FTransform>> Cells; Cells.SetNum(Tiles * Tiles);
 		for (TArray<FTransform>& R : Rows[K]) for (const FTransform& T : R)
 		{
@@ -522,8 +531,9 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 		const FVector C0 = Cam->GetCameraLocation();
 		for (UProceduralMeshComponent* C : TileComponents) AzrFarBend::Update(C, C0);
 		for (UStaticMeshComponent* C : ShadowTiles) AzrFarBend::Update(C, C0);
-		for (UStaticMeshComponent* C : RockTiles) AzrFarBend::Update(C, C0);
-		for (UInstancedStaticMeshComponent* C : Groves) AzrFarBend::Update(C, C0);
+		int32 Budget = 4;      // 不急的換級一格最多幾個【提案】：每換一個要重送那一塊的樹
+		if (RockCur.Num() == RockTiles.Num()) for (int32 i = 0; i < RockTiles.Num(); i++) AzrFarBend::UpdateCapped(RockTiles[i], C0, RockCaps, RockCur[i], Budget);
+		if (GroveCur.Num() == Groves.Num()) for (int32 i = 0; i < Groves.Num(); i++) AzrFarBend::UpdateCapped(Groves[i], C0, GroveCaps, GroveCur[i], Budget);
 	}
 }
 

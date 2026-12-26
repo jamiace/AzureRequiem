@@ -402,7 +402,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
-	FAzrCloudCommon C;
+	FAzrCloudCommon C; C.FlowT = 0.f;      // 結構不會自己歸零：殘值大於 0 會選到雲變形的著色器，卻沒有 FlowTex，隨機閃退（ROG 12-27 02:25）
 	C.VolS = G.Tex[0]; C.VolV = G.Tex[1]; C.VolG0 = G.Tex[2]; C.VolG1 = G.Tex[3]; C.Shape = G.Tex[4]; C.VolHi = G.Tex[5]; const bool bHi2 = G.Tex[7] && G.Tex[7]->GetReferencedTexture(); C.VolHi2 = bHi2 ? G.Tex[7] : G.Tex[5];
 	C.Smp = C.HiSmp = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 	const FVector2D At(Cam.Y - G.In.WindM.Y, Cam.X - G.In.WindM.X);      // 東、北

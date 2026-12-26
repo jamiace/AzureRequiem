@@ -100,15 +100,15 @@ bool AAzrJetPawn::HitGround(double Dt)
 	if (BumpCd <= 0)
 	{
 		const azrw::fx::P3 At{-Air.pos.z, Air.pos.x, Air.pos.y};
-		if (Sound) Sound->Bump(); Chase.AddShake(1.7); /* 網頁：近處爆炸 .5＋受擊 1.2 */ Shake.Pulse(1, 1, .55, true, FPlatformTime::Seconds()); StatusUntil = FPlatformTime::Seconds() + 4;
+		Chase.AddShake(1.7); /* 網頁：近處爆炸 .5＋受擊 1.2 */ Shake.Pulse(1, 1, .55, true, FPlatformTime::Seconds()); StatusUntil = FPlatformTime::Seconds() + 4;
 		Hull -= 0.3;      // src/data/aiProfiles.ts 普通難度的 crashDamage
-		if (Hull <= 0.01)      // 墜毀：網頁 Sim.ts 的爆炸 2.2、GameView.ts 擊毀 2.4、殘骸觸地 2，都 × 3；飛機不見
+		if (Hull <= 0.01)      // 墜毀：普通難度走 Sim.ts hurtPlayer → destroy，GameView.ts 擊毀 2.4、殘骸觸地 2，都 × 3（Sim.ts:1059 的 2.2 只有 ACE 難度和 AI 才有）；飛機不見
 		{
-			if (Boom) for (double K : {2.2, 2.4, 2.0}) Boom->Sim.Explosion(At, K * 3);
+			if (Boom) for (double K : {2.4, 2.0}) Boom->Sim.Explosion(At, K * 3);
 			if (Sound) Sound->Crash();
 			DeadFor = 0; StatusText = TEXT("墜毀，5 秒後從這次的起點重飛（Create 或退格鍵 換一個地方）"); return true;
 		}
-		if (Boom) Boom->Sim.Explosion(At, .9 * 3);
+		if (Sound) Sound->Bump(); if (Boom) Boom->Sim.Explosion(At, .9 * 3);
 		const double Spd = FMath::Max(Def.minControllableSpeed * 1.5, Air.speed * 0.8);
 		Air.SetHeading(FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(Air.vel.x, -Air.vel.z)) + 360, 360.0), 14); Air.UpdateAxes();
 		Air.vel = azr::V3(Air.fwd.x * Spd, Air.fwd.y * Spd, Air.fwd.z * Spd); Air.speed = Spd;

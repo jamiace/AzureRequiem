@@ -89,7 +89,7 @@ private:
 	{
 		t += dt; auto Set = [this](int i, double g, double tg, double r, double tr) { loop[i].tGain = g; loop[i].cGain = tg; loop[i].tRate = r; loop[i].cRate = tr; };
 		if (s.booms != booms) { booms = s.booms; if (t - boomT > 3) { boomT = t; Shot(Boom, .5 * s.flight); } }
-		if (s.crashes != crashes) { crashes = s.crashes; Shot(Crash, s.sfx); }
+		if (s.crashes != crashes) { crashes = s.crashes; Shot(HitMissile, .9 * s.sfx); Shot(Crash, s.sfx); }      // 墜毀那一下也有「被飛彈打中」：網頁 Sim.ts hurtPlayer 先送 damage
 		if (s.bumps != bumps) { bumps = s.bumps; seed = seed * 1664525u + 1013904223u; Shot(HitMissile, .9 * s.sfx); Shot(Explosion, .9 * s.sfx, .92 + .14 * (seed >> 16) / 65535.0); }      // 網頁 main.ts:1964、1968，Audio.ts:870、882
 		if (s.clicks != clicks) { clicks = s.clicks; Shot(Click, .4); }      // 選單每次移動、確定都是這一聲，只受總音量影響；音效包另外寫的 .175 倍做檔時已經乘進去
 		if (!s.active) { for (Loop& l : loop) { l.tGain = 0; l.cGain = .1; } abPrev = false; return; }
