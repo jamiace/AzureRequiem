@@ -5,6 +5,7 @@
 #include "AzrWeatherDirector.h"
 #include "AzrCloudPass.h"
 #include "AzrOceanWave.h"
+#include "AzrSeaPath.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
@@ -47,7 +48,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 0, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖（斜看用各向異性取樣）；0＝每點讀 12～20 次立體貼圖"));
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 0, TEXT("海面濾波：1＝浪比一個像素還細就收掉、算進粗糙度，遠處不會變成柵欄狀閃爍，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 0, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
-	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬度和亮度照仰角查表、海面映的天空少讀，0＝照舊"));
+	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬、亮、長照仰角定好一份，每格算一次整片海共用（AzrSeaPath.h）；0＝每點自己算"));
 	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 0, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
 	TAutoConsoleVariable<int32> CVarOceanPure(TEXT("azr.OceanPure"), 0, TEXT("白天海的顏色：1＝不依時刻染色，只由天空、太陽和海水自己算（導演 12-27 01:29）；0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
@@ -272,6 +273,13 @@ void AAzrOceanActor::UpdateV2()
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcIsleTab"), bIsleTab && CVarOceanIsleTab.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcPure"), CVarOceanPure.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcPath"), CVarOceanPath.GetValueOnGameThread() > 0 ? 1.f : 0.f);
+		if (WeatherMPC)
+		{
+			// 太陽 −4 度以下換月亮，和 AzrOceanV2.ush 的 moon49 同一條線
+			const float SunEl = UKismetMaterialLibrary::GetVectorParameterValue(this, WeatherMPC, TEXT("SunDirection")).A; const bool bMoon = SunEl < -4.f;
+			const float El = bMoon ? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(UKismetMaterialLibrary::GetVectorParameterValue(this, WeatherMPC, TEXT("MoonDirection")).B, -1.f, 1.f))) : SunEl;
+			const azr::SeaPath P = azr::SeaPathAt(El, bMoon); MaterialV2->SetVectorParameterValue(TEXT("AzrOcPathP"), FLinearColor(P.Width, P.Gain, P.Reach, P.On));
+		}
 		// 小圖由雲的繪製步驟每格算（那裡才讀得到引擎的天空圖）；雲沒開就照舊現算
 		const bool bTab = Want && CVarOceanSkyTab.GetValueOnGameThread() > 0 && AzrCloudPassWanted();
 		if (bTab && !SkyTabRT)

@@ -826,7 +826,8 @@ void SeaSkyPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	if (row == 0) c = AzrP_SeaSky(d, 0.034, 0.16, 0.0245);
 	else if (row == 1) c = AzrP_SeaSky(d, 0.030, 0.08, 0.035);
 	else if (row == 2) c = SkyTex.SampleLevel(SkySmp, normalize(float3(d, 0.55)), SkyMaxMip - 2.0).rgb;
-	else if (row <= 4) c = SkyTex.SampleLevel(SkySmp, float3(0.0, 0.0, 1.0), SkyMaxMip - 2.0).rgb;
+	else if (row == 4) c = SkyTex.SampleLevel(SkySmp, normalize(float3(d, 0.10)), max(SkyMaxMip - 2.0 + 1.2 * log2(0.30), 0.0)).rgb;
+	else if (row == 3) c = SkyTex.SampleLevel(SkySmp, float3(0.0, 0.0, 1.0), SkyMaxMip - 2.0).rgb;
 	else if (row <= 16) c = AzrP_SeaSky(d, 0.03 + 0.72 * hi * hi, 0.30, 0.035);
 	else c = AzrP_SeaSky(d, 0.025 + 0.475 * lo * lo, 0.09, 0.035);
 	Out = float4(c, 1.0);

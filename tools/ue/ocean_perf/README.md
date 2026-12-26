@@ -36,7 +36,7 @@
 | 開關 | 做了什麼 | 核對 |
 |---|---|---|
 | `azr.OceanSkip 1` | 島的倒影：每座島存一個圓（中心、半徑、最高點），反射方向碰不到圓、或高過最高點就完全不找。太陽 9 度以下到整夜，前面那套會被整份換掉的天色、月亮亮片也不讀 | `skip_check.sh`：開關結果一樣；日落讀天空約 54～83 → 24～37 次 |
-| `azr.OceanPath 1` | 太陽、月亮光路的寬度和亮度照仰角查表（`AZR_PATH_TAB`），顏色和強弱仍跟引擎的太陽、月亮和天空；左右平均的天空改讀糊一級的，25、9 次都變 5 次 | 要看實拍並排，3 度以上還沒跟照片對過 |
+| `azr.OceanPath 1` | 太陽、月亮光路的寬、亮、長照仰角定一份，每格算一次整片海共用（`AzrSeaPath.h`），顏色和強弱仍跟引擎的太陽、月亮和天空 | 要看實拍並排，3 度以上還沒跟照片對過 |
 | `azr.OceanTex 1` | 日落、夜晚的橫向浪紋和碎亮點改讀 `T_AzrOceanRows`（`tools/ue/ocean_rows_bake.py`），三種大小、兩種寬度疊起來；原本每一份現算 3 組雜訊 | `rows_check.sh`：平均、起伏、每格變化和現算差 6 % 以內 |
 
 重建：先 `python -I tools/ue/ocean_rows_bake.py <AZR_OCEAN_V2_DIR>`，再 `AZR_GROUND_ONLY=ocean_v2` 跑 `build_ground_content.py`。
@@ -52,7 +52,6 @@
 ## 12-27 04:40 補：日落再省
 - `azr.OceanSkip 2`：太陽 9 度以下和夜裡，島的倒影在 `AzrOceanV2_Surface` 已經算過一次，材質節點那邊不再走第二遍（每遍最多 80 步）。畫面會有一點不同，要並排。
 - 高空湧浪整個乘 0 時不算六列湧浪（`OceanSkip` 1 以上，結果一樣，skip_check 過）。
-- `azr.OceanPath 1`：緊貼海平線那條天也改 9 次（原本 25 次）。日落 400 ft 每點讀天空：全部照舊 71 次 → Skip 33 → Skip＋Path 20（離線數的，不是毫秒）。
 
 ## azr.OceanWave：三層浪改讀每格切好的法線貼圖（圖學大師，12-27）
 
