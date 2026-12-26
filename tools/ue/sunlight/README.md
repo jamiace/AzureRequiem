@@ -33,6 +33,7 @@
 ## 接固定立體雲（azr.CloudVol 1）
 
 1. `tools/ue/cloud_vol/build.sh <資料夾> <現用R_4096.npy>`，再跑 `bake_g <資料夾>`（六個方向出去的容易度）、`pack_g.py <資料夾> <輸出>`。
+   海面雲影的 0.31、0.8（`ue/Shaders/AzrSeaShadow.ush` 的 `AzrSea_Through`）也要重配：編 `sea_photon.cpp` 跑正午、下午各一次，看厚雲下的海收到幾成太陽。
 2. Unreal 裡先跑 `build_cloud_vol.py`，再把 T_AzrVolG0／G1.png 放進 AZR_VOL_DIR 跑 `build_cloud_vol_sun.py`（材質 M_AzrCloudVolSun、參數集 MPC_AzrTrueSun）。
 3. 導演程式：`azr.CloudVol 1` 就用真的太陽光；`azr.TrueSun 0` 換回舊的打光。算式在 `Core/AzrTrueSun.cpp`，表由 `make_table.py` 產生，`true_sun_test.py` 對離線工具（14 個時刻，天空差平均的 1.6% 以內、曝光差 .006 級以內）。
 4. 開著時舊的夜景墊亮（海、島、雲）、遠景圖、日落染色都不跑。夜空球只加星星和月面，亮度固定。

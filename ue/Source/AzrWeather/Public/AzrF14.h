@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/AzrPlanePath.h"
+#include "AzrF14Fx.h"
 #include "AzrF14.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -24,6 +25,8 @@ public:
 	bool Build();
 	/** 擺到這一刻的位置、姿態，轉所有舵面 */
 	void Apply(const azrw::plane::PlaneState& S);
+	/** 後燃器、翼尖尾跡、水氣（鏡頭擺好以後才叫，看板要朝向鏡頭） */
+	void UpdateFx(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night) { Fx.Update(Path, T, CamCm, Night); }
 	/** 這一刻各舵面實際轉了幾度（寫 fly_plane.csv，查舵面有沒有動用） */
 	FString SurfaceCsv(bool bHeader) const;
 	/** 編輯器：f14.bin → /Game/AzrWeather/F14/SM_F14_00…（傳回存了幾個） */
@@ -35,6 +38,8 @@ private:
 	struct FMat { FString Name, Tex; int32 Kind = 0; float Rough = 1, Opacity = 1; };
 	static bool ReadBin(const FString& Path, TArray<FMat>& Mats, TArray<FNode>& Nodes, TFunction<void(int32, const TArray<FIntVector>&, const float*, int32, const uint32*, int32)> OnMesh);
 
+	FVector PointAt(const azrw::plane::PlaneState& S, int32 Node, const FVector3f& Web) const;      // 某一刻，節點上的一點在世界哪裡（網頁座標公尺 → 公分）
+	static double NodeDeg(const FNode& N, const azrw::plane::PlaneState& S);
 	TArray<FNode> Nodes;
 	TArray<FMat> Mats;
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
@@ -42,6 +47,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Mids;
 	UPROPERTY() TObjectPtr<USceneCaptureComponentCube> EnvCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
+	FAzrF14Fx Fx;
 	double NozzleSet = -1;
 	int32 ApplyCount = 0;
 };
