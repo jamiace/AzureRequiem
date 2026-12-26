@@ -251,6 +251,7 @@ class FAzrCloudRingSoftCS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, SoftSmp)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutSoft)
 		SHADER_PARAMETER(float, SoftWide)
+		SHADER_PARAMETER(FVector2f, SoftK)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_RINGSOFT"), 1); }
@@ -305,6 +306,7 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER(FVector2f, UnderZ)
 		SHADER_PARAMETER(float, UnderKeep)
 		SHADER_PARAMETER(float, CamZ)
+		SHADER_PARAMETER(float, HorizonK)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -507,7 +509,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 		{
 			if (Face == 5) continue;      // 正下方沒有雲
 			FAzrCloudComposePS::FParameters* Y = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-			Y->View = C.View; Y->CloudTex = Tex[1]; Y->ViewMin = FIntPoint::ZeroValue; Y->Cube = 1.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->UnderK = FVector2f::ZeroVector; Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderZ = FVector2f(0.f, 1.f); Y->UnderKeep = 0.f; Y->CamZ = 0.f;
+			Y->View = C.View; Y->CloudTex = Tex[1]; Y->ViewMin = FIntPoint::ZeroValue; Y->Cube = 1.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->UnderK = FVector2f::ZeroVector; Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderZ = FVector2f(0.f, 1.f); Y->UnderKeep = 0.f; Y->CamZ = 0.f; Y->HorizonK = 0.f;
 			// 內插只在朝上的那一半裡做，海平線才不會混進下面沒有雲的格子而漏出一條亮線
 			const float H = S * .5f, Lo = .5f, Hi = S - .5f;
 			Y->CloudPrev = Tex[0]; Y->CubeSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); Y->CubeMix = G.bSkySame ? 1.f : G.SkyT; Y->CubeTexel = FVector2f(1.f / (6 * S), 1.f / S);
@@ -578,7 +580,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		FRDGTextureRef Small = GB.CreateTexture(Soft[Into]->Desc, TEXT("Azr.CloudRingSmall")); const TShaderMapRef<FAzrCloudRingSoftCS> CS(Map);
 		for (int32 I = 0; I < 2; I++)
 		{
-			FAzrCloudRingSoftCS::FParameters* X = GB.AllocParameters<FAzrCloudRingSoftCS::FParameters>(); X->SoftIn = I ? Small : Tex[Into]; X->OutSoft = GB.CreateUAV(I ? Soft[Into] : Small); X->SoftWide = float(I); X->SoftSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
+			FAzrCloudRingSoftCS::FParameters* X = GB.AllocParameters<FAzrCloudRingSoftCS::FParameters>(); X->SoftIn = I ? Small : Tex[Into]; X->OutSoft = GB.CreateUAV(I ? Soft[Into] : Small); X->SoftWide = float(I); { const float Hv = FMath::Clamp((float(R.At.Z) - 3000.f) / 5000.f, 0.f, 1.f); X->SoftK = FVector2f(1.f - .75f * Hv, 1.f - .5f * Hv); } X->SoftSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
 			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("RingSoft %d", I), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(256, 128), 8));
 		}
 	}
@@ -778,7 +780,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	}
 
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-	X->View = C.View; X->CloudTex = X->CloudPrev = Cloud; X->CubeSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->CubeUv = X->CubeClamp = FVector4f(0, 0, 0, 0); X->CubeTexel = FVector2f::ZeroVector; X->CubeMix = 1.f; X->ViewMin = R.Min; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z);
+	X->View = C.View; X->CloudTex = X->CloudPrev = Cloud; X->CubeSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->CubeUv = X->CubeClamp = FVector4f(0, 0, 0, 0); X->CubeTexel = FVector2f::ZeroVector; X->CubeMix = 1.f; X->ViewMin = R.Min; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z); X->HorizonK = bRing ? FMath::Clamp((X->CamZ - 1500.f) / 3000.f, 0.f, 1.f) : 0.f;
 	FillUnder(X, Cam.Z);
 	X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FRHIBlendState* Blend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();

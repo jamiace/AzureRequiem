@@ -300,7 +300,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
-    if P.get("fog") and cam[2] > 1500: u = np.clip(1 + el / 1.2, 0, 1); L += (skh - L) * (np.where(el < 0, u * u * (3 - 2 * u), 0) * min((cam[2] - 1500) / 3000, 1))[..., None]      # 從雲上面看，海平線下最後 1.2 度慢慢靠向海平線的天色，不留尺畫的直邊【提案】
+    if P.get("fog") and cam[2] > 1500: u = np.clip(1 + el / 1.2, 0, 1); q_ = lambda t: np.clip((t - 60) / 60, 0, 1) ** 2 * (3 - 2 * np.clip((t - 60) / 60, 0, 1)); L += (skh - L) * (np.where(el < 0, u * u * (3 - 2 * u), 0) * min((cam[2] - 1500) / 3000, 1) * (al * q_(ds) + (1 - al) * q_(dist)))[..., None]      # 從雲上面看，海平線下最後 1.2 度慢慢靠向海平線的天色，不留尺畫的直邊【提案】
     uk, us, u0, u1 = undershade(sel0, cam[2], P.get("under", UNDER))
     if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1) ** 7)[..., None]); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
