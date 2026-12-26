@@ -300,6 +300,7 @@ struct FState
 	FTextureRHIRef Fx[2];      // 給半透明特效讀的雲：顏色和透過率、距離
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux, Flow;
 	int32 FlowZ = 0;      // 下一格從第幾層更新
+	float FlowWas = 0.f;      // 上一格變形到第幾秒
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
 	FIntVector Dim = FIntVector::ZeroValue;
 	TRefCountPtr<IPooledRenderTarget> Hist, HistDist;      // 上一格的雲（每格只算四分之一像素時沿用）
@@ -448,12 +449,13 @@ void Render(FPostOpaqueRenderParameters& P)
 		C.FlowT = G.In.FlowT;
 		if (!bCap)
 		{
-			const TShaderMapRef<FAzrCloudFlowCS> CS(Map); const int32 Num = bNew || G.In.bFlowJump ? FD.Z : 2;
+			const TShaderMapRef<FAzrCloudFlowCS> CS(Map); // 變形過 0.27 秒內要換完一輪（照真實時間、60 FPS 剛好每格兩層）。調快時每格多換幾層：不然每 16 格才跳一下（12-27 快 120 倍的縮時量到）
+			const int32 Num = bNew || G.In.bFlowJump ? FD.Z : FMath::Clamp(2 * FMath::CeilToInt32((G.In.FlowT - G.FlowWas) / 0.0175f), 2, FD.Z); G.FlowWas = G.In.FlowT;
 			FAzrCloudFlowCS::FParameters* X = GB.AllocParameters<FAzrCloudFlowCS::FParameters>();
 			X->C = C; X->OutFlow = GB.CreateUAV(Flow); X->FlowDim = FUintVector3(FD.X, FD.Y, FD.Z); X->FlowZ = Num == FD.Z ? 0 : G.FlowZ;
 			ClearUnusedGraphResources(CS, X);
 			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("FlowCS z%d", X->FlowZ), CS, X, FIntVector(FD.X / 8, FD.Y / 8, FMath::DivideAndRoundUp(Num, 4)));
-			G.FlowZ = (G.FlowZ + Num) % FD.Z;
+			G.FlowZ = G.FlowZ + Num >= FD.Z ? 0 : G.FlowZ + Num;
 		}
 		C.FlowTex = Flow; C.FlowSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	}
