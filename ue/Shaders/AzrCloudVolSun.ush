@@ -86,7 +86,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 #if defined(SHADER_SHADOW_PS)
 		return 0.0;
 #endif
-		if (LW.w < 0.5) return 0.0; if (bShadow) return AzrHi_LightExt(P.m, L, P.run, AZRH_PASS);
+		if (LW.w < 0.5) return 0.0; if (bShadow) return AzrHi_LightExt(P.m, L, P.run, P.pix, AZRH_PASS);
 		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? Real : AzrHi_SegAt(P.t, StepM), Real, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
 		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); return h.Ext;
 	}
