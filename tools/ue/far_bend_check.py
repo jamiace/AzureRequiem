@@ -73,6 +73,7 @@ def numbers():
     with tempfile.TemporaryDirectory() as t:
         for n in ("AzrFarBend", "AzrOcean", "AzrOceanV2"):
             s = re.sub(r"^#include.*$", "", read("ue/Shaders/%s.ush" % n), flags=re.M)
+            s = s.replace("[branch]", "").replace("[loop]", "")      # 給顯示卡編譯器的提示，C++ 看不懂；算法不變
             for a, b in ((r"\.xyz\b", ".xyz()"), (r"\.xy\b", ".xy()"), (r"\.rgb\b", ".xyz()"), (r"\.a\b", ".w"), (r"\.rg\b", ".xy()"), (r"\.r\b", ".x"), (r"\bout (float[234]?) ", r"\1& ")):      # 和 ground_run.sh 相同
                 s = re.sub(a, b, s)
             with open(os.path.join(t, n + "_cpu.h"), "w", encoding="utf-8") as f:
