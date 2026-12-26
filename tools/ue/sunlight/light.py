@@ -116,9 +116,9 @@ class Air:
     def grid(s): a, e = np.meshgrid(np.arange(12) * 30. + 15, np.degrees(np.arcsin((np.arange(16) + .5) / 16))); return s.k.sky(a, e, .1, 24)
     def direct(s): return s.k.E * s.k.sun_trans(.1) * max(np.sin(np.radians(s.el)), 0)
     def ground(s): return s.k.E * s.k.sun_trans(0.0) * max(np.sin(np.radians(s.el)), 0) + s.k.irradiance(0.0)
-
-
 SUNANG = 1.6071      # 太陽看起來多大（度）：網頁版放大三倍（VolumetricSky.ts 40.7 版），認可的日落也是；真實是 .54。同 AzrWeatherDirector.cpp 的 SetLightSourceAngle
+
+
 def sundisc(el): return DISC + (DISCHI - DISC) * float(ss((el - 2) / 4) * ss((29 - el) / 7))      # 傍晚太陽 2～29 度之間留多一點：.05 時像一顆小月亮，光散不出來（12-26 實拍）【提案】。同 TrueSunDisc
 BLOOM = (.10, (.30, .12, .10, .10, .25, .10)); DISC = .05; DISCHI = .25      # 泛光強度、六層各佔多少；太陽盤壓低後剩幾成【提案】
 
@@ -321,6 +321,9 @@ def shaft(m, x, y, z, s):      # 這一點的空氣直接照到幾成太陽。�
     return np.clip((r * w + float(m.mean()) * (1 - w) - .31) / .69, 0, 1)
 
 
+FARC = None      # 海平線上的平均雲，ring.py 填
+
+
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
     P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es, hz=haze(sel0), dh=dayhaze(sel0), tw=twi(sel0), o3=oz(sel0), se=sel0)]; Em = moonlux(mel, P)
     if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON, haze(sel0), dayhaze(sel0), twi(sel0), oz(sel0), sel0))
@@ -331,23 +334,35 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     pd = np.degrees(2 * tx / w); sw = np.clip(-el / pd + .5, 0, 1)[..., None]; sea = sw[..., 0] > 0; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
     from scipy.ndimage import zoom, gaussian_filter as gf
     Z = lambda a: np.stack([zoom(a[..., i], (h / a.shape[0], w / a.shape[1]), order=1, grid_mode=True, mode="nearest") for i in range(3)], -1)
-    a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3)); dist = np.ones((h, w)); l4 = U.lift(e4, hk); hz = 0.; dl = np.moveaxis(vec(az, U.lift(el, hk)), 0, -1)
+    a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3)); dist = np.ones((h, w)); l4 = U.lift(e4, hk); hz = 0.; skh = night(P); dl = np.moveaxis(vec(az, U.lift(el, hk)), 0, -1)
     ray = (shadowmap(vol, vec(saz, sel), cam, P.get("hi", 0)), cam, vec(saz, sel)) if P.get("ray", 0) and cam[2] < SMZ and sel0 > 1.2 else None
     for A, s, r in [(A, vec(A.az, A.el), A.E) for A in airs]:
-        S = A.sky(a4, l4, hk); hz = hz + Z(A.sky(a4, np.full(a4.shape, U.lift(0., hk)), hk)); bg += (1 - sw) * Z(S); m = dl @ s; t = disc(A, hk)
+        S = A.sky(a4, l4, hk); hz = hz + Z(A.sky(a4, np.full(a4.shape, U.lift(0., hk)), hk)); skh = skh + Z(S); bg += (1 - sw) * Z(S); m = dl @ s; t = disc(A, hk)
         if r > 1: bg += np.where((m > np.cos(np.radians(SUNANG / 2)))[..., None], (1 - sw) * t * r / (2 * np.pi * (1 - np.cos(np.radians(SUNANG / 2)))) * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
         if sea.any():
             dist = cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
             ref = Z(A.sky(a4, np.clip(np.abs(e4) + 5, 2, 80), .01)); H = s - d; H /= np.linalg.norm(H, axis=-1, keepdims=True); tn = (1 - H[..., 2] ** 2) / H[..., 2] ** 2; gl = np.exp(-tn / .035) / (np.pi * .035 * H[..., 2] ** 4) / (4 * np.maximum(-d[..., 2], .03)) * F * .5
-            i_, th = A.aerial(a4, e4, np.maximum(dist[q // 2::q, q // 2::q], .01), hk); w0 = ref * F[..., None] + A.ground() * [.0013, .012, .017] + gl[..., None] * disc(A, .002) * r * (Z(shaft(ray[0], cam[0] + d[..., 0][q // 2::q, q // 2::q] * dist[q // 2::q, q // 2::q] * 1000, cam[1] + d[..., 1][q // 2::q, q // 2::q] * dist[q // 2::q, q // 2::q] * 1000, 0., ray[2])[..., None] * np.ones(3)) if ray else seafree(sel0)); bg += sw * (w0 * Z(th) + Z(i_))      # sw＝這一格有多少是海：海平線不是整列同時換，一格一格換會變成高低不接的斷階
-    bg += night(P) * np.where(sea, .3, 1.)[..., None]
+            i_, th = A.aerial(a4, e4, np.maximum(dist[q // 2::q, q // 2::q], .01), hk); w0 = ref * F[..., None] + A.ground() * [.0013, .012, .017] + gl[..., None] * disc(A, .002) * r * seafree(sel0); bg += sw * (1 - veil(dist)[..., None]) * (w0 * Z(th) + Z(i_))      # sw＝這一格有多少是海：海平線不是整列同時換，一格一格換會變成高低不接的斷階
+    bg += night(P) * (1 - sw * (1 - .3 * (1 - veil(dist)[..., None])))      # 海平線那一列一半是天一半是海，照比例算，不然夜裡會多一條暗線
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     ins = ins + night(P) * (1 - th)      # 夜空底光也照著中間的空氣，夜裡遠處的雲才接得上後面的天
     hz = hz + night(P); vs, vc = veil(dist)[..., None] * sw, veil(ds * (.375 if P.get("fog") else 1.))[..., None]      # 遠霧：海和雲各照自己的距離換成海平線的天空色
-    L = ((c[..., :3] + c[..., 4:7]) * th + ins * al[..., None]) * (1 - vc) + hz * vc * al[..., None] + (bg * (1 - vs) + hz * vs) * c[..., 3:4]
-    uk = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk > 0 else None
-    if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * uk); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
+    k_ = c[..., 8:9] if c.shape[-1] > 8 else 1.; hs = hz
+    if P.get("fog") and FARC is not None and sea.any():      # 海最遠那幾排化進的不是空的天，是那個方向貼海平線真正看得到的東西：雲和天混在一起（夜裡雲比天暗，換成天色會多一條亮線）。當成 100 km 遠，同 AzrP_SeaFar
+        import ring; i1, t1 = 0., None
+        for A in airs: i_, t_ = A.aerial(a4, np.zeros_like(e4), np.full(a4.shape, 100.), hk); i1 = i1 + Z(i_); t1 = Z(t_) if t1 is None else t1
+        cv = 1 - FARC[None, :, 3:4]; kf = float(ring.haze(1e5, .005, cam[2])); hs = hz * (1 - cv * kf) + (FARC[None, :, :3] * t1 + (i1 + night(P) * (1 - t1)) * cv) * kf
+        bg = bg + (1 - sw) * sea[..., None] * (hs - skh)      # 海平線那一列有一半是天：那一半也有雲，不是空的天（只有離線要補，遊戲一格不是海就是天）
+    L = (((c[..., :3] + c[..., 4:7]) * th + ins * al[..., None]) * k_ + skh * al[..., None] * (1 - k_)) * (1 - vc) + hz * vc * al[..., None] + (bg + hs * vs) * c[..., 3:4]
+    # 太陽、月亮各扣各的：那個光照不到的空氣就不亮（同一套算法）。以前只扣太陽，夜裡雲底下的海平線會多一條亮帶
+    for A, e0 in [(airs[0], sel0)] + ([(airs[1], mel)] if len(airs) > 1 else []):
+        S = vec(A.az, A.el); uk = undershade(e0, cam[2], P.get("under", UNDER))
+        if uk <= 0: continue
+        lit = litmean(vol, e0, S); shade = lambda D, e: Z(airshade(A, a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray if A is airs[0] else None) * uk)
+        if hs is hz or not sea.any(): L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2); continue
+        # 海化進去的那一份當成 100 km 遠，空氣也只扣到那裡
+        near = shade(np.minimum(dist, 100.), e4); L = np.maximum(L - (np.where(sea[..., None], (1 - sw) * near, shade(np.full((h, w), 400.), np.maximum(e4, .02))) + (sw - vs) * shade(dist, e4) + vs * near), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
