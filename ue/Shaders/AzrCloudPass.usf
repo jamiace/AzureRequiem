@@ -429,7 +429,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, P_VOL), soft = AzrVol_Soft(pix);
 		float lim = Fast < 0.5 ? 57.0 + 0.36 * (5.0 + soft) : 36.0 + 12.0 * (1.0 - smoothstep(0.8, 1.6, pix)) + 0.7 * max(pix - 8.0, 0.0);      // 雲面往外多遠還看得到東西：逐點量過（加了小鼓包之後，再往外濃度是 0；近處有薄水氣，多留 12 m）
 		float skip = -s - lim; // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。有飛機時近處不放大，穿雲照原樣
-		const float ds = max(3.0, 0.22 * (5.0 + soft)) * StepK * gk * (Core > 0.0 && (Plane <= 0.0 || t > 600.0) ? lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow) : 1.0);
+		const float ds = max(3.0, 0.22 * (5.0 + soft)) * (Core > 0.0 && Plane > 0.0 && t <= 600.0 ? 1.0 : StepK) * gk * (Core > 0.0 && (Plane <= 0.0 || t > 600.0) ? lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow) : 1.0);
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, -s - 72.0);
 		bool bFlush = false;
 		[branch] if (t > fake)
