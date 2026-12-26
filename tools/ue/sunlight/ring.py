@@ -2,7 +2,7 @@
 用法：AZR_FLAT=1 python3 ring.py <雲> <輸出.png> "<東> <北> <高 m> <方位> <俯仰> <水平視角> <時刻>" <交接 km，0＝全部真雲> [鏡頭離圈的中心：往右 m, 往前 m, 往上 m] [寬]"""
 import sys, numpy as np, light as L
 from scipy.ndimage import map_coordinates as mc, gaussian_filter as gf
-FAR, BAND, W8, DE = 300., .12, 8192, .03      # 真雲和圈都畫到 300 km；BAND 同 render.cpp；整圈 8192 格；DE＝一列幾度
+FAR, BAND, W8, DE = 300., .08, 8192, .03      # 真雲和圈都畫到 300 km；BAND 同 render.cpp；整圈 8192 格；DE＝一列幾度
 raw = L.cloud; ONLY = False      # ONLY：只看圈，不畫近處的真雲
 
 
