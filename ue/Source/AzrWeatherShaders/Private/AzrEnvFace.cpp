@@ -1,0 +1,53 @@
+#include "AzrEnvFace.h"
+
+#include "GenerateMips.h"
+#include "GlobalShader.h"
+#include "RenderGraphUtils.h"
+#include "RenderTargetPool.h"
+#include "ShaderParameterStruct.h"
+
+namespace
+{
+class FAzrEnvMixCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrEnvMixCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrEnvMixCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OldTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, NewTex)
+		SHADER_PARAMETER(float, Mix)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTex)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return IsFeatureLevelSupported(P.Platform, ERHIFeatureLevel::SM5) && !IsMobilePlatform(P.Platform); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrEnvMixCS, "/Project/AzrWeather/AzrEnvFace.usf", "MixCS", SF_Compute);
+}  // namespace
+
+void AzrPutEnvFace(FRHICommandListImmediate& RHICmdList, FRHITexture* Src, FRHITexture* Dst, int32 Face, float Mix, bool bKeep, bool bBlur, FAzrEnvHistory& History)
+{
+	FRDGBuilder GB(RHICmdList);
+	FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src, TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst, TEXT("AzrF14.Env")));
+	TRefCountPtr<IPooledRenderTarget>& Was = History.Face[Face]; const bool bMix = Mix < 1.f && Was && Was->GetDesc().Extent == From->Desc.Extent;
+	const int32 Mips = bBlur ? To->Desc.NumMips : 1;
+	const FIntPoint Size = From->Desc.Extent; const ETextureCreateFlags Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV;
+	FRDGTextureRef Mid = From;
+	if (Mips > 1 || bMix)
+	{
+		Mid = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, From->Desc.Format, FClearValueBinding::Black, Flags, Mips), TEXT("AzrF14.EnvMips"));
+		if (bMix)
+		{
+			FAzrEnvMixCS::FParameters* P = GB.AllocParameters<FAzrEnvMixCS::FParameters>(); P->OldTex = GB.RegisterExternalTexture(Was); P->NewTex = From; P->Mix = Mix; P->OutTex = GB.CreateUAV(FRDGTextureUAVDesc(Mid, 0));
+			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("AzrEnvMix"), TShaderMapRef<FAzrEnvMixCS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), P, FComputeShaderUtils::GetGroupCount(Size, 8));
+		}
+		else AddCopyTexturePass(GB, From, Mid, FRHICopyTextureInfo());
+		if (Mips > 1) FGenerateMips::Execute(GB, GMaxRHIFeatureLevel, Mid, FGenerateMipsParams{SF_Bilinear});
+	}
+	// 模糊層在平面圖上做好再整串抄進那一面，只動這一面
+	FRHICopyTextureInfo Copy; Copy.DestSliceIndex = Face; Copy.NumSlices = 1; Copy.NumMips = Mips; AddCopyTexturePass(GB, Mid, To, Copy);
+	if (bKeep)
+	{
+		FRDGTextureRef Keep = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, From->Desc.Format, FClearValueBinding::Black, Flags), TEXT("AzrF14.EnvWas"));
+		AddCopyTexturePass(GB, From, Keep, FRHICopyTextureInfo()); Was = GB.ConvertToExternalTexture(Keep);
+	}
+	GB.Execute();
+}

@@ -39,8 +39,8 @@ double TrueSunTwilight(double sunElDeg);
 /** 傍晚的臭氧換成引擎預設（同 light.py 的 OZONE）；幾成由 TrueSunOzoneMix 決定 */
 inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
 double TrueSunOzoneMix(double sunElDeg);
-/** 日落的天空（同 light.py 的 SETOZ、SETRAY）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的空氣散射；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
-inline constexpr double kTrueSunSetTeal[3] = {.0049, .0034, .0001}, kTrueSunSetPurple[3] = {.0040, .0047, .0002}, kTrueSunSetRayleigh[3] = {.0087, .0203, .0497};
+/** 日落的天空（同 light.py 的 SETOZ、SETAIR）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的薄霧（散射、吸收、顏色、往前散的程度、厚度 km）；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
+inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
