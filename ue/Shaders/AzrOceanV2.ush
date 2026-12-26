@@ -911,7 +911,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float2 rw = AzrV2_Rows(P, float2(cos(a0), sin(a0)), max(fx, fy), min(fx, fy), T);      //cu49
 		if (x0 > 0.0) { float2 r1 = AzrV2_Rows(P, float2(cos(a1), sin(a1)), max(fx, fy), min(fx, fy), T); rw = float2(lerp(rw.x, r1.x, x0) / sqrt((1.0 - x0) * (1.0 - x0) + x0 * x0), lerp(rw.y, r1.y, x0)); }      //cu49
 		float nr = smoothstep(0.0, 0.20, tanC), wv = rw.x + 2.5 * nr * clamp(dot(st, vh), -0.25, 0.25);      // 浪面背向鏡頭多少：大＝映天（亮）、小＝看進水裡（暗谷）      //cu49
-		float x49 = tanC - wv * lerp(0.010, 0.060, nr), e0 = 0.010 + 0.05 * nr, g49 = 0.5 * (x49 + sqrt(x49 * x49 + e0 * e0)), f49 = pow(1.0 - saturate(g49 / sqrt(1.0 + g49 * g49) + 0.25 * sqrt(unres)), 5.0);      //cu49
+		float x49 = tanC - wv * lerp(0.010, 0.060, nr), e0 = 0.010 + 0.05 * nr, g49 = 0.5 * (x49 + sqrt(x49 * x49 + e0 * e0)), f49 = pow(1.0 - saturate(g49 / sqrt(1.0 + g49 * g49) + 0.25 * sqrt(unres) * (1.0 - 0.8 * nr)), 5.0);      // 近處的浪一道道畫出來了，不再另外扣：俯角 20 度的海實際約映一成天光，原本平均只有約 3 %，夜裡壓成全黑【提案】      //cu49
 		// 底色跟著自己的天空走：遠海＝海平線邊那段天的顏色（略暗一點），往鏡頭連續轉成較高處天空的顏色，再加水色      //cu49
 		float fr49 = smoothstep(0.0, 0.14, tanC); float3 rf49 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.55)), 1.0), sk49 = AzrV2_SkyBand(-vh, clamp(0.045 + 0.7 * tanC, 0.03, 0.75), 0.30);      //cu49
 		float lr = dot(rf49, W49), cap = max(0.72 * lr, 0.32 * dot(sk49, W49));      //cu49
