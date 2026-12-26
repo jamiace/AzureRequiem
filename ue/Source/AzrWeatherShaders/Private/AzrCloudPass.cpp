@@ -1,5 +1,6 @@
 // 自己寫的雲繪製步驟：接在引擎畫完天空、海、島之後，半透明之前。做法見 ue/Shaders/AzrCloudPass.usf 開頭
 #include "AzrCloudPass.h"
+#include "AzrPlaneTone.h"
 #include "AzrNukePass.h"
 
 #include "BlueNoise.h"
@@ -400,6 +401,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	for (int32 I = 0; I < 6; I++) if (!G.Tex[I] || !G.Tex[I]->GetReferencedTexture()) return;
 	// F-14 四周實景（機身反光）也是場景擷取：那裡的引擎雲跟著主畫面一起關了，所以由這裡畫。只借用主畫面算好的陽光資料，不更新、不沿用上一格
 	const bool bCap = View.bIsSceneCapture; if (bCap && (!G.Aux || !G.Tau[0] || !G.Tau[1])) return;
+	if (!bCap) AzrRenderPlaneTone(P);      // 要在雲疊上去之前
 	FRDGBuilder& GB = *P.GraphBuilder;
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 

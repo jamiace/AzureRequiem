@@ -26,12 +26,23 @@ float3 AzrAir_EnvBRDF(float3 F0, float Rough, float NoV)      // Karis 2014 的�
 }
 float AzrAir_Lod(float Rough) { return clamp(log2(1.0 + 70.0 * Rough * Rough), 0.0, 5.0); }      // 64×64 一面、一點 1.4 度
 float AzrAir_SpecAO(float NoV, float AO, float Rough) { return saturate(pow(saturate(NoV + AO), exp2(-16.0 * Rough - 1.0)) - 1.0 + AO); }      // Lagarde：凹處反光也變少
-// 漆面＋金屬底＋一層透明漆
-float3 AzrAir_Skin(float3 Base, float Metal, float Rough, float Coat, float CoatRough, float AO, float3 N, float3 V, TextureCube Env, SamplerState Smp)
+// 表面的方向，照網頁版 three.js：底層漆看拉絲法線 N、反光沿貼圖 U 方向 T 拉長（Ani＝.35）；最外面那層亮漆是平滑的，看沒有拉絲的法線 Nc
+struct AzrAirSurf { float3 N, Nc, V, T; float Rough, CoatRough, Ani; };
+AzrAirSurf AzrAir_Surf(float3 N, float3 Ng, float3 V, float3 T, float Rough, float CoatRough, float Ani)
 {
-	float NoV = saturate(abs(dot(N, V)) + 1e-4); float3 R = reflect(-V, N), F0 = lerp(0.04, Base, Metal);
-	float3 o = Base * (1.0 - Metal) * AzrAir_Irr(Env, Smp, N) * AO + AzrAir_EnvBRDF(F0, Rough, NoV) * AzrAir_Env(Env, Smp, R, AzrAir_Lod(Rough)) * AzrAir_SpecAO(NoV, AO, Rough);
-	float k = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0)); return o * (1.0 - k) + k * AzrAir_Env(Env, Smp, R, AzrAir_Lod(CoatRough)) * AzrAir_SpecAO(NoV, AO, CoatRough);
+	AzrAirSurf S; S.N = N; S.V = V; S.Nc = normalize(Ng) * (dot(Ng, N) < 0.0 ? -1.0 : 1.0); S.T = normalize(T - N * dot(T, N) + 1e-5); S.Ani = Ani;
+	const float3 d = max(abs(ddx(Ng)), abs(ddy(Ng))); const float g = max(max(d.x, d.y), d.z);      // 轉得很急的邊角，反光放寬一點（three.js geometryRoughness），才不會一點一點閃
+	S.Rough = min(max(Rough, 0.0525) + g, 1.0); S.CoatRough = min(max(CoatRough, 0.0525) + g, 1.0); return S;
+}
+// 漆面＋金屬底＋一層透明漆
+float3 AzrAir_Skin(AzrAirSurf S, float3 Base, float Metal, float Coat, float AO, TextureCube Env, SamplerState Smp)
+{
+	const float NoV = saturate(abs(dot(S.N, S.V)) + 1e-4), NcV = saturate(abs(dot(S.Nc, S.V)) + 1e-4); const float3 F0 = lerp(0.04, Base, Metal), B = cross(S.N, S.T);
+	// 拉絲金屬的倒影沿 T 拉長（three.js getIBLAnisotropyRadiance）；粗糙的面倒影往法線靠（getIBLRadiance）
+	float q = 1.0 - S.Ani * (1.0 - S.Rough); q *= q; q *= q; const float3 Nb = normalize(lerp(normalize(cross(cross(B, S.V), B)), S.N, q));
+	const float3 R = normalize(lerp(reflect(-S.V, Nb), Nb, S.Rough * S.Rough)), Rc = normalize(lerp(reflect(-S.V, S.Nc), S.Nc, S.CoatRough * S.CoatRough));
+	float3 o = Base * (1.0 - Metal) * AzrAir_Irr(Env, Smp, S.N) * AO + AzrAir_EnvBRDF(F0, S.Rough, NoV) * AzrAir_Env(Env, Smp, R, AzrAir_Lod(S.Rough)) * AzrAir_SpecAO(NoV, AO, S.Rough);
+	float k = Coat * (0.04 + 0.96 * pow(1.0 - NcV, 5.0)); return o * (1.0 - k) + k * AzrAir_Env(Env, Smp, Rc, AzrAir_Lod(S.CoatRough)) * AzrAir_SpecAO(NcV, AO, S.CoatRough);
 }
 // Unreal 調色曲線的兩張表（AzrToneCore.h MakeToneTable）。A、B＝8 個 log2 倍率，Span＝表跨幾級
 float AzrTone_Tab(float X, float4 A, float4 B, float Span)
@@ -59,16 +70,23 @@ float3 AzrAir_NightTone(float3 C, float White, float W, float2 Uv, float4 I0, fl
 // 夜裡只照飛機的月光（網頁 GltfModels.ts AC_NIGHT_GLSL：three.js 的 RE_Direct，漫射＋高光＋亮漆）。Dir 朝月亮，Col 是網頁單位；白天 Col＝0
 float AzrAir_GGX(float A, float NoH) { float a2 = A * A, d = (NoH * a2 - NoH) * NoH + 1.0; return a2 / (3.14159265 * d * d); }
 float AzrAir_Vis(float A, float NoL, float NoV) { float a2 = A * A; return 0.5 / max(NoL * sqrt(a2 + (1.0 - a2) * NoV * NoV) + NoV * sqrt(a2 + (1.0 - a2) * NoL * NoL), 1e-6); }
-float3 AzrAir_Moon(float3 Base, float Metal, float Rough, float Coat, float CoatRough, float3 N, float3 V, float3 Dir, float3 Col, float White)
+// 沿 T 拉長的高光（three.js D_GGX_Anisotropic × V_GGX_SmithCorrelated_Anisotropic）。Ani＝0 就是一般的圓高光
+float AzrAir_AniSpec(AzrAirSurf S, float A, float3 L, float3 H, float NoL, float NoV, float NoH)
+{
+	const float At = lerp(A, 1.0, S.Ani * S.Ani), a2 = At * A; const float3 B = cross(S.N, S.T), v = float3(A * dot(S.T, H), At * dot(B, H), a2 * NoH); const float w = a2 / max(dot(v, v), 1e-12);
+	return a2 * w * w / 3.14159265 * saturate(0.5 / max(NoL * length(float3(At * dot(S.T, S.V), A * dot(B, S.V), NoV)) + NoV * length(float3(At * dot(S.T, L), A * dot(B, L), NoL)), 1e-6));
+}
+float3 AzrAir_Moon(AzrAirSurf S, float3 Base, float Metal, float Coat, float3 Dir, float3 Col, float White)
 {
 	if (Col.x + Col.y + Col.z <= 0.0) return 0.0;
-	const float3 L = normalize(Dir), H = normalize(L + V); const float NoL = saturate(dot(N, L)), NoV = saturate(abs(dot(N, V)) + 1e-4), NoH = saturate(dot(N, H)), F = pow(1.0 - saturate(dot(V, H)), 5.0), a = max(Rough * Rough, 0.003), ac = max(CoatRough * CoatRough, 0.003);
-	const float3 F0 = lerp(0.04, Base, Metal), s = (F0 + (1.0 - F0) * F) * (AzrAir_GGX(a, NoH) * AzrAir_Vis(a, NoL, NoV)) + Base * (1.0 - Metal) / 3.14159265; const float Fc = Coat * (0.04 + 0.96 * F), Fv = Coat * (0.04 + 0.96 * pow(1.0 - NoV, 5.0));
-	return Col * NoL * (s * (1.0 - Fv) + Fc * AzrAir_GGX(ac, NoH) * AzrAir_Vis(ac, NoL, NoV)) * max(White, 1e-3);
+	const float3 L = normalize(Dir), H = normalize(L + S.V); const float NoL = saturate(dot(S.N, L)), NoV = saturate(abs(dot(S.N, S.V)) + 1e-4), NoH = saturate(dot(S.N, H)), F = pow(1.0 - saturate(dot(S.V, H)), 5.0), a = S.Rough * S.Rough, ac = S.CoatRough * S.CoatRough;
+	const float NcL = saturate(dot(S.Nc, L)), NcV = saturate(abs(dot(S.Nc, S.V)) + 1e-4), NcH = saturate(dot(S.Nc, H));
+	const float3 F0 = lerp(0.04, Base, Metal), s = (F0 + (1.0 - F0) * F) * AzrAir_AniSpec(S, a, L, H, NoL, NoV, NoH) + Base * (1.0 - Metal) / 3.14159265; const float Fc = Coat * (0.04 + 0.96 * F), Fv = Coat * (0.04 + 0.96 * pow(1.0 - NcV, 5.0));
+	return Col * (NoL * s * (1.0 - Fv) + NcL * Fc * AzrAir_GGX(ac, NcH) * AzrAir_Vis(ac, NcL, NcV)) * max(White, 1e-3);
 }
 // 夜裡的機身補光（網頁 GltfModels.ts uSkinFill）：朝鏡頭的面多一點，只有漫射；網頁用的是還沒扣掉金屬感的底色，照它（以前多乘 1 − 金屬感，只剩四分之一）。Fill 白天是 0
 // 亮漆擋掉底層的一份（three.js outgoingLight × (1 − 亮漆 × Fcc)），越斜看擋越多，和月光、四周實景同一個算法
-float3 AzrAir_Fill(float3 Base, float Coat, float3 N, float3 V, float3 Fill, float White) { return (1.0 - Coat * (0.04 + 0.96 * pow(1.0 - saturate(abs(dot(N, V)) + 1e-4), 5.0))) * Fill * Base / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
+float3 AzrAir_Fill(float3 Base, float Coat, float3 N, float3 Nc, float3 V, float3 Fill, float White, float Up) { return lerp(1.0, saturate(0.5 + 0.5 * N.z), Up) * (1.0 - Coat * (0.04 + 0.96 * pow(1.0 - saturate(abs(dot(Nc, V)) + 1e-4), 5.0))) * Fill * Base / 3.14159265 * (0.35 + 0.65 * saturate(dot(N, V))) * max(White, 1e-3); }
 // 座艙玻璃，照網頁 GltfModels.ts prepare：金屬 .85、粗糙 .08、四周反光 × 1.6，整片再乘模型自己的不透明度（一般的半透明混合）
 float3 AzrAir_Glass(float3 Base, float Alpha, float3 N, float3 V, TextureCube Env, SamplerState Smp)
 {

@@ -26,6 +26,8 @@ def scalar(g, name, v):
 
 def common(g):
     base = g.node(U.MaterialExpressionTextureSampleParameter2D, -1900); bw.setp(base, "parameter_name", "Base"); bw.setp(base, "texture", bw.EAL.load_asset(DIR + "/T_F14_25"))
+    # Unreal 的畫面是好幾格疊起來的，壁板線會比網頁版糊；塗裝往清楚的一層取（BaseBias，負的比較清楚）
+    bw.setp(base, "mip_value_mode", U.TextureMipValueMode.TMVM_MIP_BIAS); g.connect(scalar(g, "BaseBias", 0.0), "", base, ["MipBias", "Bias", "MipValue"])
     env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     return base, env, [("N", g.node(U.MaterialExpressionPixelNormalWS, -1900)), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), ("Env", env)]
 
@@ -77,7 +79,7 @@ def skin(mpc):
     # 金屬感 × T、塗裝同時除回來：漫射 C(1−M) 不變，只有太陽的鏡面反光變少。雲外 T＝1，和以前一模一樣
     g.prop(g.custom("引擎燈光 × dirK：四周實景另外算，這幾格只影響引擎的太陽、月亮", "return C * K * (1.0 - M) / (1.0 - M * T);", [("C", col), ("K", dk), ("M", m), ("T", T)], F3), P.MP_BASE_COLOR); g.prop(g.custom("金屬感 × T", "return M * T;", [("M", m), ("T", T)], F1), P.MP_METALLIC)
     g.prop(g.custom("反射率 × T", "return 0.5 * T;", [("T", T)], F1), P.MP_SPECULAR); g.prop(g.custom("亮漆 × dirK", "return C * K * T;", [("C", c), ("K", dk), ("T", T)], F1), P.MP_CUSTOM_DATA0); g.prop(r, P.MP_ROUGHNESS); g.prop(cr, P.MP_CUSTOM_DATA1)
-    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "return AzrAir_NightTone(AzrAir_Fill(Base, Coat, N, V, MoonFill.rgb, View.OneOverPreExposure) + 0.95 * MoonDir.w * AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler) + AzrAir_Moon(Base, Metal, Rough, Coat, CoatRough, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + AzrAir_Moon(Base, Metal, Rough, Coat, CoatRough, N, V, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure), View.OneOverPreExposure, MoonFill.w, (Parameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, ToneI0, ToneI1);", nm + tone(g)[2:] + [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
+    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "const AzrAirSurf S = AzrAir_Surf(N, Ng, V, T, Rough, CoatRough, 0.35);\nreturn AzrAir_NightTone(AzrAir_Fill(Base, Coat, N, S.Nc, V, MoonFill.rgb, View.OneOverPreExposure, FillUp) + 0.95 * MoonDir.w * AzrAir_Skin(S, Base, Metal, Coat, AO, Env, EnvSampler) + AzrAir_Moon(S, Base, Metal, Coat, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + AzrAir_Moon(S, Base, Metal, Coat, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure), View.OneOverPreExposure, MoonFill.w, (Parameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, ToneI0, ToneI1);", nm + tone(g)[2:] + [("FillUp", scalar(g, "FillUp", 0.0)), ("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R")), ("Ng", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("T", g.node(U.MaterialExpressionVertexTangentWS, -1900))] + nv, F3, include=USH)
     g.prop(e, P.MP_EMISSIVE_COLOR); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)      # AO 0＝關掉引擎那一份位置不對的天光（見 AzrAircraft.ush）；不影響太陽直射
     uv = []
     for i in (1, 2): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); uv.append(t)
@@ -91,7 +93,7 @@ def glass(mpc):
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("translucency_lighting_mode", U.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING), ("apply_cloud_fogging", True), ("two_sided", False)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); base, env, nv = common(g); al = scalar(g, "GlassAlpha", .18); kp = keep(g)
     g.prop(g.custom("玻璃底色：雲裡沒有完整的太陽可以反射（× 太陽還看得到幾成）", "return Tex * A * Keep * (1.0 - B * Amt);", [("Tex", (base, "RGB")), ("A", al), ("Keep", kp), ("B", sun_blur(g)), ("Amt", scalar(g, "CloudBlur", 1.0))], F3), P.MP_BASE_COLOR); const(g, P.MP_METALLIC, .85); const(g, P.MP_ROUGHNESS, .08); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)
-    g.prop(g.custom("玻璃反光", "return Keep * (MoonDir.w * AzrAir_Glass(Base, A, N, V, Env, EnvSampler) + A * AzrAir_Moon(Base, 0.85, 0.08, 0.0, 0.08, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + A * AzrAir_Moon(Base, 0.85, 0.08, 0.0, 0.08, N, V, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure));", night(g) + nv + [("Base", (base, "RGB")), ("A", al), ("Keep", kp)], F3, include=USH), P.MP_EMISSIVE_COLOR)
+    g.prop(g.custom("玻璃反光", "const AzrAirSurf S = AzrAir_Surf(N, N, V, float3(0, 0, 1), 0.08, 0.08, 0.0);\nreturn Keep * (MoonDir.w * AzrAir_Glass(Base, A, N, V, Env, EnvSampler) + A * AzrAir_Moon(S, Base, 0.85, 0.0, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + A * AzrAir_Moon(S, Base, 0.85, 0.0, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure));", night(g) + nv + [("Base", (base, "RGB")), ("A", al), ("Keep", kp)], F3, include=USH), P.MP_EMISSIVE_COLOR)
     g.prop(g.custom("擋光", "return A * Keep;", [("A", al), ("Keep", kp)], F1), P.MP_OPACITY); finish(mat)
 
 

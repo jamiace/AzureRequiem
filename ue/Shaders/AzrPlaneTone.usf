@@ -1,0 +1,52 @@
+// 太陽沒下山前，機身照網頁版的調色顯示（AzrPlaneTone.cpp）。網頁的畫面先過 three.js 的 ACESFilmicToneMapping（曝光 1.05），再過電影調色（src/render/PostFX.ts setLook：白天、傍晚、夜晚三組照太陽高度混）；
+//   Unreal 的調色比較平、顏色也不同。這裡算出「網頁會顯示成什麼顏色」，再反算 Unreal 該給多少，天空、雲、海、島都不動。
+//   核對：python3 -I tools/ue/f14/plane_tone_check.py（照抄這裡的算式，各種太陽高度的顏色差）
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/SceneTexturesCommon.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+#include "AzrAircraft.ush"
+
+Texture2D PtColor;
+int2 PtMin;
+float4 PtI0;
+float4 PtI1;
+float4 PtS;      // 網頁調色的暗部顏色、對比
+float4 PtH;      // 亮部顏色、飽和度
+float4 PtWb0;      // Unreal 的白平衡 × 轉 AP1（三列）；w＝暗部增益
+float4 PtWb1;
+float4 PtWb2;
+float4 PtCc;      // 暗部多暗以下、飽和度、暗部對比、其他對比
+float4 PtF0;      // 底片曲線：趾部兩倍高、趾部斜率、趾部位置、肩部位置
+float4 PtF1;      // 直線段截距、肩部兩倍高、肩部斜率、1÷（肩部位置－趾部位置）
+float PtW;
+
+// Unreal 的調色（場景顏色 → 螢幕，線性）：PostProcessCombineLUTs.usf 的 WhiteBalance、ColorCorrectAll 和 TonemapCommon.ush 的 FilmToneMap、修藍。沒算：ExpandGamut、傍晚的局部曝光、泛光
+float3 PtUnreal(float3 x)
+{
+	float3 c = max(float3(dot(x, PtWb0.xyz), dot(x, PtWb1.xyz), dot(x, PtWb2.xyz)), 0.0); const float3 Y = float3(0.2722287, 0.6740818, 0.0536895);
+	const float l = dot(c, Y), w = 1.0 - smoothstep(0.0, PtCc.x, l); const float3 e = log2(max(lerp(l.xxx, c, PtCc.y), 1e-7) / 0.18);
+	c = 0.18 * (exp2(e * PtCc.z) * float3(PtWb0.w, PtWb1.w, PtWb2.w) * w + exp2(e * PtCc.w) * (1.0 - w));
+	float3 a = float3(dot(c, float3(0.6698482, 0.1263965, 0.2037553)), dot(c, float3(0.0431454, 0.7723943, 0.1844603)), dot(c, float3(-0.0053225, 0.0036165, 1.0017059)));
+	const float hi = max(a.x, max(a.y, a.z)), lo = min(a.x, min(a.y, a.z)), s = (max(hi, 1e-10) - max(lo, 1e-10)) / max(hi, 1e-2);
+	const float yc = (a.x + a.y + a.z + 1.75 * sqrt(max(0.0, a.z * (a.z - a.y) + a.y * (a.y - a.x) + a.x * (a.x - a.z)))) / 3.0, sx = (s - 0.4) * 5.0, k = max(1.0 - abs(sx * 0.5), 0.0), g = 0.025 * (1.0 + sign(sx) * (1.0 - k * k));
+	a *= 1.0 + (yc <= 0.16 / 3.0 ? g : yc >= 0.16 ? 0.0 : g * (0.08 / yc - 0.5));
+	const float3 f = log2(max(float3(dot(a, float3(1.4071405, -0.1979237, -0.2092168)), dot(a, float3(-0.0597330, 1.1583072, -0.0985742)), dot(a, float3(0.0217422, 0.0233355, 0.9549223))), 1e-10)) * 0.30103, st = 0.88 * (f + PtF1.x), tc = lerp(st, PtF0.x / (1.0 + exp(PtF0.y * (f - PtF0.z))), step(f, PtF0.z)), hc = lerp(st, 1.04 - PtF1.y / (1.0 + exp(PtF1.z * (f - PtF0.w))), step(PtF0.w, f));
+	const float3 t0 = saturate((f - PtF0.z) * PtF1.w), t = PtF0.w < PtF0.z ? 1.0 - t0 : t0, o = max(lerp(tc, hc, t * t * (3.0 - 2.0 * t)), 0.0);
+	return max(float3(dot(o, float3(1.6669532, -0.6017408, -0.0652028)), dot(o, float3(-0.1068351, 1.2377776, -0.1309489)), dot(o, float3(-0.0041426, -0.0874118, 1.0915541))), 0.0);
+}
+
+void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
+{
+	const int2 px = int2(Pos.xy); const float2 uv = (Pos.xy) * View.BufferSizeAndInvSize.zw;
+	if (GetGBufferData(uv, false).ShadingModelID != SHADINGMODELID_CLEAR_COAT) discard;
+	const float3 scene = max(PtColor.Load(int3(px - PtMin, 0)).rgb, 0.0);
+	const float3 c = scene * 1.75, v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)), dot(c, float3(0.07600, 0.90834, 0.01566)), dot(c, float3(0.02840, 0.13383, 0.83777)));      // 1.75＝曝光 1.05 ÷ .6
+	const float3 o = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+	const float3 d = saturate(float3(dot(o, float3(1.60475, -0.53108, -0.07367)), dot(o, float3(-0.10208, 1.10813, -0.00605)), dot(o, float3(-0.00327, -0.07276, 1.07602))));
+	const float3 s = lerp(d * 12.92, 1.055 * pow(max(d, 1e-6), 1.0 / 2.4) - 0.055, step(0.0031308, d)); const float l = dot(s, float3(0.2126, 0.7152, 0.0722));
+	const float3 g = saturate((lerp(l.xxx, s, PtH.w) * lerp(PtS.rgb, PtH.rgb, smoothstep(0.02, 0.6, l)) - 0.42) * PtS.w + 0.42), t = max(lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g)), 2e-4);
+	// 反算：先用一組固定矩陣猜，再照「差幾倍就補幾倍」修五次
+	const float3 q = max(float3(dot(t, float3(0.74023, -0.20598, 0.10450)), dot(t, float3(-0.01009, 0.46604, 0.16796)), dot(t, float3(0.00829, -0.05136, 0.67664))), 0.0), i = AzrTone_Inv(q, PtI0, PtI1); float3 x = max(float3(dot(i, float3(1.55336, 0.44949, -0.33062)), dot(i, float3(0.02402, 2.26834, -0.58547)), dot(i, float3(-0.08178, 0.29465, 1.46247))), 1e-5);
+	UNROLL for (int n = 0; n < 5; n++) x = clamp(x * pow(clamp(t / max(PtUnreal(x), 2e-4), 1.0 / 3.0, 3.0), 0.65), 1e-6, 40.0);
+	Out = float4(lerp(scene, x, PtW), 1.0);
+}

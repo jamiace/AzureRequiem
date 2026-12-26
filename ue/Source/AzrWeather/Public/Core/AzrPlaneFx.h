@@ -20,10 +20,18 @@ inline Burner BurnerAt(double r, double throttle, double ab, double altM, double
 /** 天有多黑（0 白天～1 夜裡），看太陽仰角：網頁 AtmosphereCycle.ts daylight 原式 */
 inline double NightAt(double sunElDeg) { return 1 - Smooth(-.15, .34, std::sin(sunElDeg * .017453292519943295)); }
 
+/** 白天到入夜的機身補光（網頁 45.28 skinFill＝天光 × 1.6 ＋ 直射 × .4，晴天）：用網頁原程式 skyLight.ts 每個太陽仰角算出來的（tools/ue/f14/day_fill_table.ts），中間直線內插。太陽 −6 度以下由 AircraftNight 的 fill 接手 */
+inline V3 DayFill(double el)
+{
+	static const double T[11][4] = {{-6, .02, .036, .092}, {-4.11, .108, .075, .114}, {-1.37, .611, .169, .133}, {1.37, 1.451, .265, .171}, {4.11, 2.070, .678, .362}, {8.22, 2.586, 1.283, .768}, {13.68, 2.872, 1.603, 1.078}, {20.46, 3.042, 1.990, 1.510}, {31.16, 3.104, 2.790, 2.469}, {37.68, 3.104, 2.987, 2.720}, {46.45, 3.104, 3.010, 2.740}};
+	int i = 0; while (i < 9 && el > T[i + 1][0]) i++; const double k = Clamp((el - T[i][0]) / (T[i + 1][0] - T[i][0]), 0, 1), w = Smooth(-6, -1, el);
+	return V3{T[i][1] + (T[i + 1][1] - T[i][1]) * k, T[i][2] + (T[i + 1][2] - T[i][2]) * k, T[i][3] + (T[i + 1][3] - T[i][3]) * k} * w;
+}
+
 /** 只照飛機的夜間月光，整組照網頁 src/render/skyLight.ts aircraftNight（數值、公式、方向都一樣；檢查：tools/ue/f14/night_parity_test.cpp）
  *    46.75 導演：「夜晚飛機太暗，要反射月光；夜裡飛機要比地面亮很多很多」、46.76 導演：「太亮了，降低40%亮度」。
  *    太陽 10 度以上全部沒有作用；太陽 −1 度以上沿太陽那側、帶日光色，−8 度以下轉成月亮那側、冷白月光；仰角至少墊到約 24 度。
- *  fill 機身補光（網頁 45.28 skinFill，導演：「追尾視角時自機暗暗的，打個自帶光」）：天光 × 1.6 ＋ 直射 × .4，太陽 −6 度以下和網頁一樣；−1 度以上不給（白天要不要，等導演決定）
+ *  fill 機身補光（網頁 45.28 skinFill，導演：「追尾視角時自機暗暗的，打個自帶光」）：天光 × 1.6 ＋ 直射 × .4，太陽 −6 度以下和網頁一樣；−1 度以上由 DayFill 給
  *  dir 朝光源（北、東、上）；col 強度×顏色（網頁單位：1＝畫面剛好白）；amb 四周實景的倍率；dirK 引擎太陽、月亮照到機身的倍率。晴天（網頁 storm 0） */
 struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}, fill{0, 0, 0}; double amb = 1, dirK = 1, moon = 0; };      // moon＝場景月光照機身幾成（網頁 moonLight 的 k）
 inline NightLight AircraftNight(const V3& sun, const V3& moon)
