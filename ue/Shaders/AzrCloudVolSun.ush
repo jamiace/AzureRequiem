@@ -38,14 +38,15 @@ float AzrVolSun_Back(float down, float facing) { return (1.0 - 0.56 * down + 0.9
 AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 facing, AZRS_ARGS)
 {
 	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
-	float k = 1.0 + AZRS_RELIEF * facing.y * (0.25 + 1.1 * facing.x) * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * k); return o;
+	const float r = AZRS_RELIEF * facing.y * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)), k = 1.0 + r * (0.25 + 1.1 * facing.x), ks = 1.0 + r * max(0.25 + 1.1 * facing.x, 0.8);      // 天光從四面八方來，背太陽的那面一樣是鼓的亮、凹的暗；原本跟著太陽方向減到四分之一，太陽下山後大雲就平成一片
+	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * ks); return o;
 }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
 // h＝離海面多高（m，已跟著地球彎）；rel＝離鏡頭多遠（m，東、北）；L＝往光源的方向（東、北、高）。星球中心在鏡頭正下方（UpdatePlanetUnderCamera）
-// 往太陽的擋光只取樣到 47 km；太陽貼近海平線時，光要橫穿更遠的同一層雲。所以地平線不是海面，是遠方雲層的下緣（原本取 900 m，雲塔頂比飛機還早失去太陽；改 500 m，塔頂多亮約一分鐘）：日落時低處先暗、雲塔頂最後亮，
+// 往太陽的擋光只取樣到 47 km；太陽貼近海平線時，光要橫穿更遠的同一層雲。所以地平線不是海面，是遠方雲層的下緣（原本取 900 m，雲塔頂比飛機還早失去太陽；改 700 m，塔頂多亮約一分鐘）：日落時低處先暗、雲塔頂最後亮，
 // 不會有光從海面下斜穿上來，把雲底照成一片紅。太陽高於 0.54 度時完全沒有影響【提案】
-float AzrVolSun_Limb(float h, float2 rel, float3 L) { return smoothstep(0.0, 0.0094, L.z + (rel.x * L.x + rel.y * L.y) / 6360000.0 + sqrt(max(h - 500.0, 0.0) / 3180000.0)); }
+float AzrVolSun_Limb(float h, float2 rel, float3 L) { return smoothstep(0.0, 0.0094, L.z + (rel.x * L.x + rel.y * L.y) / 6360000.0 + sqrt(max(h - 700.0, 0.0) / 3180000.0)); }
 // 上層雲（AzrCloudVolHigh.ush）的反照率和天空光。引擎的兩階多重散射是照厚雲調的，薄雲會亮成五到十倍；倍率照平板雲的光子追蹤調（太陽 1.5～65 度、光學厚度 .06～.8、九個看的方向）。
 //   高空薄雲（Thin）：陽光斜著穿過整層才照得到，太陽越低斜得越長、自己擋掉越多；這裡用一條式子算完（沒有往太陽一步步取樣）。漏了這一項時，日落朝太陽整片死白，1.5 度時亮成三倍以上
 //     朝太陽那邊亮約五倍，但斜著越厚越散開、越不明顯。中位誤差約 1.26 倍；追蹤用的是水滴，冰晶往旁邊散的光較多，所以另外加 .105（只加側向，不跟著「朝太陽更亮」放大，不然低太陽時整片薄雲死白；照片 18 的薄雲亮處約 #bfccdf，之前偏灰）【提案】
