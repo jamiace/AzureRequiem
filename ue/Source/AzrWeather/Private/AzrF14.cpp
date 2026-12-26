@@ -42,7 +42,7 @@ static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 0, TEX
 static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
 static TAutoConsoleVariable<float> CVarF14DayFill(TEXT("azr.F14DayFill"), 1.0f, TEXT("白天的機身補光（網頁 45.28 skinFill，朝鏡頭的面多一點，顏色跟著太陽高低）幾成：1＝網頁版原數值、0＝不給"));
 static TAutoConsoleVariable<float> CVarF14DayEnv(TEXT("azr.F14DayEnv"), 1.0f, TEXT("白天機身映到的天空照網頁版放暗（晴天 WorldView.ts envMul .35；太陽直射不變，背光面和黑尾翼才暗得下去）幾成：1＝網頁版、0＝全部的天空亮度"));
-static TAutoConsoleVariable<float> CVarF14FillUp(TEXT("azr.F14FillUp"), 1.0f, TEXT("白天的機身補光朝上的面吃滿、側面一半、機腹不吃（和網頁版不同：網頁版機腹也吃滿）幾成：1＝這樣、0＝網頁版。夜裡不受影響"));
+static TAutoConsoleVariable<float> CVarF14FillUp(TEXT("azr.F14FillUp"), 0.0f, TEXT("白天的機身補光朝上的面吃滿、側面一半、機腹不吃（和網頁版不同：網頁版機腹也吃滿）幾成：1＝這樣、0＝網頁版。夜裡不受影響"));
 static TAutoConsoleVariable<float> CVarF14DayTone(TEXT("azr.F14DayTone"), 1.0f, TEXT("白天的機身照網頁版的調色（亮的更亮、暗的更暗）幾成：1＝網頁版、0＝照 Unreal。白天、傍晚都有；太陽 −1～−8 度漸漸交給夜裡那套"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
