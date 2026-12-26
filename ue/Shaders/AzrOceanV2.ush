@@ -221,11 +221,20 @@ AzrV2Acc AzrV2_Cascade(AzrV2Acc A, Texture3D TA, SamplerState SA, Texture3D TB, 
 // ---- 三層浪的法線貼圖版（azr.OceanWave）。浪和上面同一份：同一格畫面裡每一點的時間都一樣，所以立體貼圖每格只要切一次，切成六張可拼接的 2D 法線貼圖（每層兩份，轉不同角度、大小不同）
 //   貼圖：xy＝斜率、z＝高度、w＝水平位移的散度（∂Du/∂u＋∂Dv/∂v），都是單位增益，和立體貼圖同一個數。平的貼圖才能用各向異性取樣：貼近海平線時，沿視線取平均、橫向保持銳利，不會變成柵欄
 static const float AZR_WV_ALONG[3] = {0.737, 0.711, 0.648};      // 每層的散度有幾成在順浪方向（∂Du/∂u 對散度的回歸；換浪貼圖要重算）
+/** 斜看的貼圖：沿長邊取 1～4 點平均、短邊保持銳利。自己取，不靠內建的各向異性：那個跟著畫質設定開關，沒作用時整片照長邊抹糊（雲端 Unreal 實拍過）。Gx、Gy＝相鄰像素差幾格貼圖，長短比已經由 AzrV2_Taps 壓在 4 以內；SW 要三線性 */
+float4 AzrV2_Aniso(Texture2D TW, SamplerState SW, float2 Uv, float2 Gx, float2 Gy, float2 Size)
+{
+	float2 mj = Gy; float a = dot(Gy, Gy), b = dot(Gx, Gx); if (b > a) { mj = Gx; float t = a; a = b; b = t; }
+	int n = int(clamp(ceil(sqrt(a / max(b, 1e-12)) - 0.05), 1.0, 4.0)); float l = max(0.5 * log2(max(max(a / float(n * n), b), 1e-6)), 0.0);
+	mj = mj / (Size * float(n)); float4 s = float4(0.0, 0.0, 0.0, 0.0);
+	for (int i = 0; i < n; i++) s = s + TW.SampleLevel(SW, Uv + mj * (float(i) - 0.5 * float(n - 1)), l) * (1.0 / float(n));
+	return s;
+}
 /** 一份的取樣座標與梯度；Px、Py＝相鄰像素差幾公尺（已經乘 AZR_WV_SHARP） */
-float4 AzrV2_WvTap(Texture2D TW, SamplerState SW, float2 P, float2 Px, float2 Py, float2 U, float Lm, float2 Off)
+float4 AzrV2_WvTap(Texture2D TW, SamplerState SW, float2 P, float2 Px, float2 Py, float2 U, float Lm, float2 Off, float N)
 {
 	float2 V = float2(-U.y, U.x);
-	return TW.SampleGrad(SW, (float2(dot(P, U), dot(P, V)) + Off) / Lm, float2(dot(Px, U), dot(Px, V)) / Lm, float2(dot(Py, U), dot(Py, V)) / Lm);
+	return AzrV2_Aniso(TW, SW, (float2(dot(P, U), dot(P, V)) + Off) / Lm, float2(dot(Px, U), dot(Px, V)) * (N / Lm), float2(dot(Py, U), dot(Py, V)) * (N / Lm), float2(N, N));
 }
 /** 各向異性最多取 4 點：太細長就把短邊放寬（量過 8 點和 4 點的閃爍、浪感幾乎一樣）。回傳兩邊各乘多少 */
 float2 AzrV2_Taps(float2 A, float2 B) { float a = max(length(A), 1e-6), b = max(length(B), 1e-6); return float2(max(1.0, 0.25 * b / a), max(1.0, 0.25 * a / b)); }
@@ -239,7 +248,7 @@ AzrV2Acc AzrV2_WvLayer(AzrV2Acc A, Texture2D T1, Texture2D T2, SamplerState SW, 
 	[branch] if (r <= 0.0) return A;      // 連短邊都看不到這一層：兩張都不讀，起伏照樣全部算進粗糙度
 	float kb; float4 w = AzrV2_CopyW(c, P, kb);
 	float2 u1 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT1[c]), u2 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT2[c]);
-	float4 a = AzrV2_WvTap(T1, SW, K.P, Px, Py, u1, AZR_V2_L[c], float2(0.0, 0.0)), b = AzrV2_WvTap(T2, SW, K.P, Px, Py, u2, AZR_V2_L[c] * AZR_V2_ALT_S, float2(371.3, -517.9) * (AZR_V2_L[c] / 2399.0));
+	float4 a = AzrV2_WvTap(T1, SW, K.P, Px, Py, u1, AZR_V2_L[c], float2(0.0, 0.0), AZR_V2_RES[c]), b = AzrV2_WvTap(T2, SW, K.P, Px, Py, u2, AZR_V2_L[c] * AZR_V2_ALT_S, float2(371.3, -517.9) * (AZR_V2_L[c] / 2399.0), AZR_V2_RES[c]);
 	float2 g = gg * (w.x * (a.x * u1 + a.y * float2(-u1.y, u1.x)) + w.y * (b.x * u2 + b.y * float2(-u2.y, u2.x))), gw = float2(w.z, w.w);
 	float ha = Gain * a.z, hb = Gain * AZR_V2_ALT_S * b.z;
 	A.s += g.x * K.Jx + g.y * K.Jy + ha * (float2(Grp.y, Grp.z) * w.x + gw * Grp.x) + hb * (float2(Grp.y, Grp.z) * w.y + gw * (kb * Grp.x));
@@ -630,7 +639,7 @@ static float2 AzrV2_gPx = float2(1.0, 0.0), AzrV2_gPy = float2(0.0, 1.0);      /
 float4 AzrV2_RowTap(Texture2D RT, SamplerState WS, float2 Uv, float2 Al, float A, float2 C)
 {
 	float2 dx = float2(dot(AzrV2_gPx, Al), AzrV2_gPx.x * Al.y - AzrV2_gPx.y * Al.x), dy = float2(dot(AzrV2_gPy, Al), AzrV2_gPy.x * Al.y - AzrV2_gPy.y * Al.x);
-	return RT.SampleGrad(WS, Uv, float2(dx.x + A * dx.y, dx.y - A * dx.x) / C, float2(dy.x + A * dy.y, dy.y - A * dy.x) / C);
+	const float2 N = float2(256.0, 1024.0); return AzrV2_Aniso(RT, WS, Uv, float2(dx.x + A * dx.y, dx.y - A * dx.x) / C * N, float2(dy.x + A * dy.y, dy.y - A * dy.x) / C * N, N);
 }
 /** 一個像素蓋住貼圖幾像素（u、v 取大的）→ 讀第幾級縮小圖 */
 float AzrV2_RowLod(float2 D) { return max(log2(max(max(D.x, D.y), 1e-3)), 0.0); }
