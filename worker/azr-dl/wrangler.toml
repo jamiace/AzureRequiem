@@ -1,0 +1,10 @@
+# 給導演本人的私人下載入口（安裝檔含 F-14 模型，不可以放公開 bucket）。導演 2026-12-26 20:19 在卡片同意。
+# DL_TOKEN（下載）、UP_TOKEN（上傳時才有）是 secret，不進 repo
+name = "azr-dl"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "azr-private"
