@@ -72,6 +72,28 @@ def horizon(h, dx, dy, cell):
     return best / np.sqrt(1 + best * best)
 
 
+CLUMP_M = 1.9      # 樹冠裡一團葉叢多大（公尺）【提案】
+
+
+@njit(cache=True)
+def clump(P, w):
+    """葉叢：P＝每點在樹叢裡的位置。回傳 (往團心外的方向 xyz, 團邊的暗縫 0～1)。位置是樹叢自己的座標，換方位、仰角拍還是同一團"""
+    H, W = w.shape; O = np.zeros((H, W, 4))
+    for y in range(H):
+        for x in range(W):
+            if w[y, x] <= 0: continue
+            q = P[y, x] / CLUMP_M; c = np.floor(q); b1 = b2 = 9.0; d = np.zeros(3)
+            for i in range(-1, 2):
+                for j in range(-1, 2):
+                    for k in range(-1, 2):
+                        a, b, e = c[0] + i, c[1] + j, c[2] + k; h = np.sin(a * 127.1 + b * 311.7 + e * 74.7) * 43758.5453; h -= np.floor(h); h2 = h * 57.31 - np.floor(h * 57.31); h3 = h * 911.7 - np.floor(h * 911.7)
+                        dx, dy, dz = q[0] - a - .15 - .7 * h, q[1] - b - .15 - .7 * h2, q[2] - e - .15 - .7 * h3; l = np.sqrt(dx * dx + dy * dy + dz * dz)
+                        if l < b1: b2 = b1; b1 = l; d[0], d[1], d[2] = dx, dy, dz
+                        elif l < b2: b2 = l
+            O[y, x, 0], O[y, x, 1], O[y, x, 2] = d[0] / max(b1, .1), d[1] / max(b1, .1), d[2] / max(b1, .1); O[y, x, 3] = min(max(1 - (b2 - b1) / .45, 0.), 1.)
+    return O
+
+
 def u8(x): return np.uint8(np.clip(x, 0, 1) * 255 + .5)
 
 
@@ -81,14 +103,15 @@ def main(src, out):
     for ki, k in enumerate(KINDS):
         v, n, t, f = load(os.path.join(src, "SM_AzrGrove_%s.obj" % k)); vis = t[:, 1]; R = RES * SS; px = R / SIZE_M
         # 由上往下：貼圖 +x＝樹叢的 +X、+y＝樹叢的 +Y
-        Z, O = raster(np.stack([(v[:, 0] + SIZE_M / 2) * px, (v[:, 1] + SIZE_M / 2) * px, v[:, 2]], 1), np.concatenate([n, vis[:, None], t[:, :1]], 1), f, R, R)
-        a = (Z > .05).astype("f8"); h = np.maximum(Z, 0) * a; w = down(a[..., None])[..., 0]; W = np.maximum(w, 1e-3)
+        Z, O = raster(np.stack([(v[:, 0] + SIZE_M / 2) * px, (v[:, 1] + SIZE_M / 2) * px, v[:, 2]], 1), np.concatenate([n, vis[:, None], t[:, :1], v], 1), f, R, R)
+        a = (Z > .05).astype("f8"); K = clump(O[..., 5:8], a); O[..., :3] = O[..., :3] * np.where(O[..., 2:3] < 0, -1, 1) + .8 * K[..., :3]; O[..., :3] /= np.maximum(np.linalg.norm(O[..., :3], axis=-1, keepdims=True), 1e-3); h = np.maximum(Z, 0) * a; w = down(a[..., None])[..., 0]; W = np.maximum(w, 1e-3)
         avg = lambda x: down((x * a)[..., None])[..., 0] / W
-        nz = O[..., :3] * np.where(O[..., 2:3] < 0, -1, 1); nx, ny, vv, tt, hh = avg(nz[..., 0]), avg(nz[..., 1]), avg(O[..., 3]), avg(O[..., 4]), down(h[..., None])[..., 0]
+        nz = O[..., :3]; nx, ny, vv, tt, hh = avg(nz[..., 0]), avg(nz[..., 1]), avg(O[..., 3]), avg(O[..., 4]), down(h[..., None])[..., 0]
         # 樹冠的大形狀：一片片葉子的法線太碎，加上高度圖的坡度，一團團葉叢才看得出受光面和背光面
         hs = nd.gaussian_filter(hh, 2.2); gy, gx = np.gradient(hs, SIZE_M / RES); nl = 1 / np.sqrt(1 + .35 * (gx * gx + gy * gy)); nx = .45 * nx - .55 * np.sqrt(.35) * gx * nl; ny = .45 * ny - .55 * np.sqrt(.35) * gy * nl
         ao = np.zeros_like(hh)
         for s, m in ((4, .30), (10, .35), (24, .35)): ao += m * np.clip((nd.gaussian_filter(hh, s) - hh) / (s * SIZE_M / RES * 1.5) + .05, 0, 1)
+        ao = 1 - (1 - ao) * (1 - .55 * avg(K[..., 3]))
         r, c = ki // 4 * RES, ki % 4 * RES; sl = (slice(r, r + RES), slice(c, c + RES))
         col = spread(np.stack([hh / HMAX, vv, tt], -1), w); A[sl] = u8(np.concatenate([np.concatenate([hh[..., None] / HMAX, col[..., 1:]], -1), w[..., None]], -1))
         nn = spread(np.stack([nx, ny], -1), w); N[sl] = u8(np.concatenate([nn * .5 + .5, (1 - ao)[..., None], np.ones_like(w)[..., None]], -1))
@@ -99,13 +122,13 @@ def main(src, out):
         for e, el in enumerate(CARD_EL):
             for z in range(CARD_AZ):
                 az, er = 2 * np.pi * z / CARD_AZ, np.radians(el); to = np.array([np.cos(az) * np.cos(er), np.sin(az) * np.cos(er), np.sin(er)]); rt = np.array([-np.sin(az), np.cos(az), 0]); up = np.cross(to, rt)      # to＝往鏡頭、rt＝畫面右、up＝畫面上
-                q = v - [0, 0, CARD_Z]; Z, O = raster(np.stack([R2 / 2 + q @ rt * p2, R2 / 2 - q @ up * p2, q @ to], 1), np.concatenate([n, vis[:, None], t[:, :1], v[:, 2:]], 1), f, R2, R2)
+                q = v - [0, 0, CARD_Z]; Z, O = raster(np.stack([R2 / 2 + q @ rt * p2, R2 / 2 - q @ up * p2, q @ to], 1), np.concatenate([n, vis[:, None], t[:, :1], v[:, 2:], v], 1), f, R2, R2)
                 a = ((Z > -1e8) & (O[..., 5] > -.3)).astype("f8"); w = down(a[..., None], 2)[..., 0]; W = np.maximum(w, 1e-3); avg = lambda x: down((x * a)[..., None], 2)[..., 0] / W
-                nn = O[..., :3]; nn = nn * np.where((nn @ to)[..., None] < 0, -1, 1); dz = avg(np.where(a > 0, Z, 0)); cz = CARD_M / CARD_RES
+                K = clump(O[..., 6:9], a); nn = O[..., :3]; nn = nn * np.where((nn @ to)[..., None] < 0, -1, 1) + .8 * K[..., :3]; nn /= np.maximum(np.linalg.norm(nn, axis=-1, keepdims=True), 1e-3); dz = avg(np.where(a > 0, Z, 0)); cz = CARD_M / CARD_RES
                 # 法線一半看葉子、一半看葉叢的大形狀；遮蔽＝比四周凹進去多少、越低越暗（樹冠下面）
                 full = np.where(w > .02, dz, -9.); big = nd.gaussian_filter(full, 1.6); gy, gx = np.gradient(big, cz); gn = 1 / np.sqrt(1 + .5 * (gx * gx + gy * gy)); ox = .5 * avg(nn @ rt) - .5 * np.sqrt(.5) * gx * gn; oy = .5 * avg(nn @ up) + .5 * np.sqrt(.5) * gy * gn
                 oc = sum(m * np.clip((nd.gaussian_filter(np.where(w > .02, dz, dz[w > .5].mean() - 2.), s) - full) / 1.6 + .08, 0, 1) for s, m in ((3, .4), (8, .35), (18, .25)))
-                hh = avg(O[..., 5]); oc = 1 - np.clip(oc, 0, 1) * .85; oc *= .55 + .45 * np.clip(hh / max(1., .75 * v[:, 2].max()), 0, 1)
+                hh = avg(O[..., 5]); oc = 1 - np.clip(oc, 0, 1) * .85; oc *= (1 - .55 * avg(K[..., 3])) * (.55 + .45 * np.clip(hh / max(1., .75 * v[:, 2].max()), 0, 1))
                 g = np.stack([ox * .5 + .5, oy * .5 + .5, avg(O[..., 3]), avg(O[..., 4]), avg(np.where(a > 0, Z, 0)) / CARD_M + .5], -1); g = spread(g, w)
                 i = e * CARD_AZ + z; y, x = i // 8 * CARD_RES, i % 8 * CARD_RES; b = 3      # 每格留 3 像素空邊，縮小時才不會沾到隔壁
                 w[:b] = w[-b:] = 0; w[:, :b] = w[:, -b:] = 0; s2 = (slice(y, y + CARD_RES), slice(x, x + CARD_RES)); C[s2] = np.concatenate([g[..., :3], w[..., None]], -1); T[s2] = np.stack([g[..., 3], g[..., 4], spread(oc, w)], -1)

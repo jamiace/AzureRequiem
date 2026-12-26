@@ -20,8 +20,10 @@ static const float2 AZR_CARD_DIST = float2(3000.0, 4800.0);      // 從幾公尺
 static const float2 AZR_CARD_STEEP = float2(0.93, 0.80);      // 看下去和坡面的夾角（正弦）：68 度以上全用地面、53 度以下全用圖片
 static const float AZR_CARD_M = 32.0;      // 一張圖幾公尺（canopy_bake.py 的 CARD_M）
 static const float AZR_CARD_Z = 6.0;      // 圖的中心離地幾公尺（CARD_Z）
-static const float AZR_CARD_SHADE = 0.38;      // 樹冠自己的影子裡剩幾成亮
-static const float AZR_CARD_GAIN = 1.18;      // 底色的亮度：和多邊形的樹同機位量平均配的
+static const float AZR_CARD_SOFT = 0.4;      // 圖片的葉子比地面少收一點（幾成），不然一棵棵變成光滑的圓團
+static const float2 AZR_CARD_UNDER = float2(0.85, 1.32);      // 樹冠朝下、朝上的那一面亮度乘多少：底下被整叢擋住天光
+static const float AZR_CARD_SHADE = 0.24;      // 樹冠自己的影子裡剩幾成亮
+static const float AZR_CARD_GAIN = 1.34;      // 底色的亮度：和多邊形的樹同機位量平均配的
 static const float2 AZR_CARD_EL = float2(4.0, 20.0);      // 拍的仰角：第一個、每個差幾度，共 4 個（CARD_EL）
 
 // 葉子的細紋只留在貼近處（導演 12-27 03:19：樹木的紋理太細造成閃爍）：px＝一個像素幾公尺，0.12 m 以內原樣，越遠讀越糊的一層，先收成一叢叢的明暗，再收成整片林色
@@ -110,9 +112,9 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 #endif
 	float3 tb = AzrGrove_Far(AzrGrove_Base(Wcm, t, v), Wcm, Cam, S.z) * (AZR_CAN_GAIN * lump);
 #if !LUMEN_CARD_CAPTURE
-	// 斜著看樹林，看到的是樹冠朝著鏡頭的那一面，不是頂面；太陽在背後時影子都藏在樹後面，看不到【提案】
+	// 斜著看樹林，看到的是樹冠朝著鏡頭的那一面，不是頂面；太陽在背後時影子大半藏在樹後面【提案】
 	float back = saturate(-dot(e, S));
-	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.9 * back * back;
+	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.45 * back * back;
 #endif
 	sh *= lerp(1.0, saturate(dot(tn, S) * 6.0), a);      // 本來就背著太陽的那一面，引擎已經沒有給陽光，不再暗一次
 	c = lerp(c, tb, a);
@@ -129,7 +131,7 @@ AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState 
 {
 	AzrCardHit R; float el = 57.29578 * asin(clamp(To.z, -1.0, 1.0)), fe = clamp((el - AZR_CARD_EL.x) / AZR_CARD_EL.y, 0.0, 2.999), e0 = floor(fe); fe -= e0;
 	float f = frac(atan2(To.y, To.x) / 6.2831853) * 16.0, i0 = floor(f), u = f - i0; u = smoothstep(0.25, 0.75, u); fe = smoothstep(0.2, 0.8, fe);
-	float sf = AzrCanopy_Soft(AZR_CARD_M * min(length(qx), length(qy))); qx = qx * sf; qy = qy * sf;
+	float sf = 1.0 + AZR_CARD_SOFT * (AzrCanopy_Soft(AZR_CARD_M * min(length(qx), length(qy))) - 1.0); qx = qx * sf; qy = qy * sf;
 	float2 sz = float2(0.125, 0.125), gx = float2(qx.x, -qx.y) * sz, gy = float2(qy.x, -qy.y) * sz, p = float2(q.x + 0.5, 0.5 - q.y); float4 s = float4(0.0, 0.0, 0.0, 0.0); float w = 0.0;
 	for (int k = 0; k < 4; k++)
 	{
@@ -138,7 +140,7 @@ AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState 
 		ia = ia > 15.5 ? 0.0 : ia; float col = ia > 7.5 ? ia - 8.0 : ia, row = (ia > 7.5 ? 1.0 : 0.0) + 2.0 * (e0 + (k < 2 ? 0.0 : 1.0));
 		float4 c = TC.SampleGrad(CS, (p + float2(col, row)) * sz, gx, gy); s = s + float4(c.x * c.w, c.y * c.w, c.z * c.w, c.w) * wk;
 	}
-	R.cov = s.w * lerp(1.0, 0.72, (sf - 1.0) / max(AZR_CAN_SOFTX - 1.0, 1e-3)); w = 1.0 / max(s.w, 1e-3); float2 n = float2(s.x * w * 2.0 - 1.0, s.y * w * 2.0 - 1.0); R.v = s.z * w;
+	R.cov = s.w * lerp(1.0, 0.72, (sf - 1.0) / max(AZR_CARD_SOFT * (AZR_CAN_SOFTX - 1.0), 1e-3)); w = 1.0 / max(s.w, 1e-3); float2 n = float2(s.x * w * 2.0 - 1.0, s.y * w * 2.0 - 1.0); R.v = s.z * w;
 	float ib = floor(f + 0.5); ib = ib > 15.5 ? 0.0 : ib; float cb = ib > 7.5 ? ib - 8.0 : ib, rb = (ib > 7.5 ? 1.0 : 0.0) + 2.0 * (e0 + (fe > 0.5 ? 1.0 : 0.0));
 	float4 x = TT.SampleGrad(TS, (p + float2(cb, rb)) * sz, gx, gy); R.t = x.x; R.open = x.z;
 	R.n = normalize(float3(n.x, n.y, sqrt(saturate(1.0 - dot(n, n))))); return R;
@@ -146,12 +148,12 @@ AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState 
 /** 圖片的底色：樹的顏色 × 遮蔽 × 樹冠自己的影子（朝著太陽、但凹進去的地方；背著太陽的那一面引擎自己就是暗的）。太陽下山就沒有影子這一項。N＝世界法線 */
 float3 AzrCard_Base(AzrCardHit C, float3 N, float3 Wcm, float3 Cam, float3 Sun)
 {
-	float3 S = normalize(Sun); float lit = smoothstep(0.40, 0.80, C.open);
-	return AzrGrove_Far(AzrGrove_Base(Wcm, C.t, C.v), Wcm, Cam, S.z) * AZR_CARD_GAIN * lerp(0.42, 1.08, C.open) * lerp(1.0, lerp(AZR_CARD_SHADE, 1.0, lit), smoothstep(-0.02, 0.05, S.z) * saturate(dot(N, S) * 6.0));
+	float3 S = normalize(Sun); float lit = smoothstep(0.34, 0.60, C.open);
+	return AzrGrove_Far(AzrGrove_Base(Wcm, C.t, C.v), Wcm, Cam, S.z) * AZR_CARD_GAIN * lerp(AZR_CARD_UNDER.x, AZR_CARD_UNDER.y, smoothstep(-0.35, 0.55, C.n.y)) * lerp(0.42, 1.08, C.open) * lerp(1.0, lerp(AZR_CARD_SHADE, 1.0, lit), smoothstep(-0.02, 0.05, S.z) * saturate(dot(N, S) * 6.0));
 }
 
 /** 逆光時葉子透多少光：整叢擋在一起，只有外緣的薄葉透得過來；這片坡本身背著太陽就沒有（圖片不投影子，引擎不知道樹和山擋住了） */
-static const float AZR_CARD_THIN = 0.22;
+static const float AZR_CARD_THIN = 0.15;
 float AzrCard_Thin(AzrCardHit C, float3 Up, float3 Sun) { return AZR_CARD_THIN * smoothstep(0.45, 0.95, C.open) * smoothstep(-0.05, 0.30, dot(Up, normalize(Sun))); }
 
 /** 圖片在世界裡的三個方向：To＝往鏡頭、Up＝這叢樹往上（坡面法線） */
