@@ -672,9 +672,9 @@ def build_shadow_map(mpc):
         e = g.node(unreal.MaterialExpressionVectorParameter, -1900)
         setp(e, "parameter_name", "AzrSh" + inp)
         setp(e, "default_value", unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
-        vec.append((inp, e))
+        vec.append((inp, (e, "RGBA")))
     keep = [v for v in vols if v[0] in ("VolOn", "VolS", "VolV", "AzrShape", "VolHi", "VolHi2") or v[0].startswith("Dis")]
-    s = g.custom("雲影圖", DIS_CODE + "return AzrSM_Draw(Uv, Sq.xyz, normalize(SunL.xyz), VolOn, VolS, VolV, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);",
+    s = g.custom("雲影圖", DIS_CODE + "return AzrSM_Draw(Uv, Sq, normalize(SunL.xyz), VolOn, VolS, VolV, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);",
                  [("Uv", g.node(unreal.MaterialExpressionTextureCoordinate, -1900))] + vec + keep, unreal.CustomMaterialOutputType.CMOT_FLOAT1, include=SEA_SHADOW_USH)
     setp(s, "additional_defines", [custom_define(n) for n in ("AZR_DISTURB", "AZR_FLOW")])
     g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
