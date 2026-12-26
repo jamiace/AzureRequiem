@@ -17,7 +17,7 @@ namespace
 	const TCHAR* const Switches[] = {
 		TEXT("azr.CloudPass.Stride=1;azr.CloudPass.Fast=0;azr.CloudPass.Core=0.1"),
 		TEXT("azr.OceanSkip=0"),
-		TEXT("azr.OceanSkip=1"),
+		TEXT("azr.OceanSkip=1;azr.F14EnvSave=7"),
 	};
 	constexpr int32 kSwitchFrames = 4, kDrawFrames = 30, kQuiet = 20;      // 開關各用幾格、至少畫幾格、最後連續幾格沒有新著色器才算好【提案】
 	constexpr double kStageMax = 300;      // 每一段最多等幾秒，到了就放行並寫進記錄【提案】

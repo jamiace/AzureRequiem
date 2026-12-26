@@ -39,7 +39,6 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	if (!Mat) return;
 	const bool bPrewarm = FAzrPrewarm::Get().Drawing();
 	const bool bHad = Sim.Any() || bPrewarm; for (double Left = Dt; Left > 1e-6; Left -= 1.0 / 30) Sim.Step(FMath::Min(Left, 1.0 / 30)); Time += Dt;
-	if (bPrewarm) Sim.Emit(Smoke, {CamM.X + Rot.Vector().X * 40, CamM.Y + Rot.Vector().Y * 40, CamM.Z + Rot.Vector().Z * 40}, {}, .1, 1, 1, 1, 1, 1, .02);
 	Flash->SetVisibility(Sim.flashT < 1);
 	if (Sim.flashT < 1) { Flash->SetWorldLocation(AzrFarBend::VisualPos(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, CamM * 100)); Flash->SetIntensity(float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
@@ -85,6 +84,10 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		const double Wh = FMath::Max(.5, Zh * .0028), We = FMath::Max(.5, Ze * .0028), A = S.life / S.maxLife; const FVector Sd = E - H, Ph = (Sd ^ H).GetSafeNormal(UE_SMALL_NUMBER, Rt), Pe = (Sd ^ E).GetSafeNormal(UE_SMALL_NUMBER, Rt);
 		const int32 V = Vert(H - Ph * Wh, -Wh, Wh, 8, 0, A, 0, 0, 0); Vert(H + Ph * Wh, Wh, Wh, 8, 0, A, 0, 0, 0); Vert(E + Pe * We, We, We, 8, 1, A, 0, 0, 0); Vert(E - Pe * We, -We, We, 8, 1, A, 0, 0, 0); Quad(V);
 	}
+	if (bPrewarm)      // 鏡頭前 40 m 一片 10 公分、不透明度 0 的煙。不經過 Sim：剛冒出來的煙濃度是 0，會被上面跳過，等於沒畫（12-27 雲端查到，以前那一版就是這樣）
+	{
+		const FVector O = F * 40, X = Rt * .05, Y = Up * -.05; const int32 V = Vert(O - X - Y, 0, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X - Y, 1, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X + Y, 1, 1, Smoke, 0, 0, 0, 0, 0); Vert(O - X + Y, 0, 1, Smoke, 0, 0, 0, 0, 0); Quad(V); FAzrPrewarm::Get().Mark(WarmPuff);
+	}
 	const FVector Org = CamM * 100; Mesh->SetWorldLocationAndRotation(Org, FQuat::Identity);
 	const auto Put = [&](int32 Sec) { if (I.IsEmpty()) Mesh->ClearMeshSection(Sec); else Mesh->CreateMeshSection_LinearColor(Sec, P, I, N, U0, U1, U2, U3, C, T, false); P.Reset(); N.Reset(); I.Reset(); U0.Reset(); U1.Reset(); U2.Reset(); U3.Reset(); };
 	Put(0);
@@ -96,6 +99,5 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	for (const Wave& W : Sim.waves) { const FVector To = Rel(W.p); double Rad, K, Dep; if ((To | F) > 1 && WaveOnScreen(W, To.Size(), Tan, Rad, K, Dep)) AddWave(To, Rad, K, Dep); }
 	if (bPrewarm) AddWave(F * 40, .05, 1e-4, 40);
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) AzrSetTone(Mat, AzrToneAt(Dir->SunElevationDeg()));
-	if (bPrewarm && Mesh->GetNumSections() > 0) FAzrPrewarm::Get().Mark(WarmPuff);
 	Put(1); WaveMat->SetScalarParameterValue(TEXT("Time"), FMath::Fmod(Time, 600.0));
 }

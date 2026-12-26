@@ -1,5 +1,6 @@
 // AAzrF14 實作
 #include "AzrF14.h"
+#include "AzrEnvFace.h"
 #include "AzrTone.h"
 
 #include "AzrWeatherDirector.h"
@@ -11,15 +12,12 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTargetCube.h"
-#include "GenerateMips.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "RenderGraphUtils.h"
-#include "RenderTargetPool.h"
 #include "RenderingThread.h"
 #include "StaticMeshAttributes.h"
 #include "TextureResource.h"
@@ -37,6 +35,9 @@ static TAutoConsoleVariable<int32> CVarF14NightCurve(TEXT("azr.F14NightCurve"), 
 static TAutoConsoleVariable<int32> CVarF14HideSweep(TEXT("azr.F14HideSweep"), 0, TEXT("查問題用：查畫面上某個東西是哪個零件：1＝每格輪流藏一個（記錄裡寫是哪個）；100＋n＝只藏第 n 個；200＝機身全藏"));
 static TAutoConsoleVariable<FString> CVarF14Set(TEXT("azr.F14Set"), TEXT(""), TEXT("查問題用：直接改機身材質的數值，例如 Coat=0;Brush=0;BrushFade=0。空的＝照原設定"));
 static TAutoConsoleVariable<int32> CVarF14NightPart(TEXT("azr.F14NightPart"), 7, TEXT("拆開量用：1 機身月光＋2 夜間補光＋4 四周實景反光，相加。7＝全部"));
+static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 0, TEXT("飛機四周實景省時間，飛行中可以切：0＝照原本；相加：1＝兩格拍一面（中間混過去）、2＝實景裡不畫影子、4＝關掉沒有東西讀的半透明受光立體圖；7＝全部"));
+static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
+static TAutoConsoleVariable<float> CVarF14DayFill(TEXT("azr.F14DayFill"), 0.0f, TEXT("白天的機身補光（網頁 45.28 skinFill，朝鏡頭的面多一點）幾成：1＝網頁版原數值、0＝不給。要不要給、給多少由導演決定"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
@@ -136,6 +137,7 @@ bool AAzrF14::Build()
 	UPostProcessComponent* PP = NewObject<UPostProcessComponent>(this); PP->SetupAttachment(Root); PP->bUnbound = true; PP->Priority = 1000.f; PP->Settings.bOverride_AmbientOcclusionStaticFraction = true; PP->Settings.AmbientOcclusionStaticFraction = 0.f; PP->RegisterComponent();
 	EnvCap->bCaptureEveryFrame = EnvAsk > 0; EnvCap->RegisterComponent();
 	// 每格一面用的鏡頭：設定和上面那圈一樣，拍好再抄進那一面
+	EnvHistory = MakeShared<FAzrEnvHistory, ESPMode::ThreadSafe>();
 	EnvFaceRT = NewObject<UTextureRenderTarget2D>(this); EnvFaceRT->ClearColor = FLinearColor::Black; EnvFaceRT->InitCustomFormat(EnvSize, EnvSize, PF_FloatRGBA, true); EnvFaceRT->UpdateResourceImmediate(true);
 	EnvFaceCap = NewObject<USceneCaptureComponent2D>(this); EnvFaceCap->SetupAttachment(Root); EnvFaceCap->SetUsingAbsoluteRotation(true); EnvFaceCap->TextureTarget = EnvFaceRT; EnvFaceCap->FOVAngle = 90.f;
 	EnvFaceCap->bCaptureEveryFrame = false; EnvFaceCap->bCaptureOnMovement = false; EnvFaceCap->CaptureSource = EnvCap->CaptureSource; EnvFaceCap->HiddenActors.Add(this); EnvFaceCap->ShowFlags = F; EnvFaceCap->RegisterComponent();
@@ -198,34 +200,28 @@ void AAzrF14::StepEnv(const FVector& At)
 	const FVector Sun = Dir ? FRotator(Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg, 0.0).Vector() : FVector::UpVector;
 	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) EnvWarm = 0;
 	EnvAt = At; EnvSun = Sun;
-	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < 60;
+	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
 	EnvWarm++;
 	EnvCap->bCaptureEveryFrame = bAll;
-	if (EnvFace >= 0 && !bAll)
+	const int32 Save = CVarF14EnvSave.GetValueOnGameThread(), Every = Save & 1 ? 2 : 1;      // 六面照世界方向拍，滾轉不會讓它過時
+	for (USceneCaptureComponent* C : {static_cast<USceneCaptureComponent*>(EnvCap.Get()), static_cast<USceneCaptureComponent*>(EnvFaceCap.Get())}) C->ShowFlags.SetDynamicShadows(!(Save & 2));
+	// 引擎每個畫面（主畫面、四周實景）都先算一組「半透明東西受光」的立體圖。這個遊戲會受光的半透明只有座艙玻璃，它逐像素打光，不讀這組圖
+	if (static IConsoleVariable* const Tv = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TranslucencyLightingVolume")); Tv && bool(Save & 4) != bNoTransVolume) { bNoTransVolume = Save & 4; Tv->Set(bNoTransVolume ? 0 : 1, ECVF_SetByCode); }
+	if (bAll) { EnvFace = -1; EnvStep = 0; if (EnvWarm == 1) EnvHistory = MakeShared<FAzrEnvHistory, ESPMode::ThreadSafe>(); return; }
+	if (EnvFace >= 0)      // 上一次拍好的那一面：分 Every 步混進去，最後一步全部換新，同一格再拍下一面
 	{
-		FTextureRenderTargetResource *Src = EnvFaceRT->GameThread_GetRenderTargetResource(), *Dst = EnvRT->GameThread_GetRenderTargetResource();
+		FTextureRenderTargetResource *Src = EnvFaceRT->GameThread_GetRenderTargetResource(), *Dst = EnvRT->GameThread_GetRenderTargetResource(); EnvStep++;
 		if (Src && Dst)
 		{
-			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace, bBlur = CVarF14EnvFaces.GetValueOnGameThread() != 2](FRHICommandListImmediate& RHICmdList)
+			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace, Mix = float(EnvStep) / Every, bKeep = EnvStep >= Every, bBlur = CVarF14EnvFaces.GetValueOnGameThread() != 2, H = EnvHistory](FRHICommandListImmediate& RHICmdList)
 			{
-				FRDGBuilder GB(RHICmdList);
-				FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src->GetRenderTargetTexture(), TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst->GetTextureRHI(), TEXT("AzrF14.Env")));
-				// 六面圖的 GetRenderTargetTexture 給的是引擎另開的一張平面暫存圖，抄第 1 面就當掉（12-26 ROG 查到）；要用 GetTextureRHI。模糊層在平面圖上做好再整串抄進那一面，只動這一面
-				FRDGTextureRef Mid = From; const int32 Mips = bBlur ? To->Desc.NumMips : 1;
-				if (Mips > 1)
-				{
-					Mid = GB.CreateTexture(FRDGTextureDesc::Create2D(From->Desc.Extent, From->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV, Mips), TEXT("AzrF14.EnvMips"));
-					AddCopyTexturePass(GB, From, Mid, FRHICopyTextureInfo());
-					FGenerateMips::Execute(GB, GMaxRHIFeatureLevel, Mid, FGenerateMipsParams{SF_Bilinear});
-				}
-				FRHICopyTextureInfo Copy; Copy.DestSliceIndex = Face; Copy.NumSlices = 1; Copy.NumMips = Mips;
-				AddCopyTexturePass(GB, Mid, To, Copy);
-				GB.Execute();
+				// 六面圖的 GetRenderTargetTexture 給的是引擎另開的一張平面暫存圖，抄第 1 面就當掉（12-26 ROG 查到）；要用 GetTextureRHI
+				AzrPutEnvFace(RHICmdList, Src->GetRenderTargetTexture(), Dst->GetTextureRHI(), Face, Mix, bKeep, bBlur, *H);
 			});
 		}
+		if (EnvStep < Every) return;
 	}
-	if (bAll) { EnvFace = -1; return; }
-	EnvFace = (EnvFace + 1) % 6;
+	EnvStep = 0; EnvFace = (EnvFace + 1) % 6;
 	static const FVector Fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}, Up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};      // 引擎六面的朝向（CalcCubeFaceViewRotationMatrix）
 	EnvFaceCap->SetWorldRotation(FRotationMatrix::MakeFromXZ(Fwd[EnvFace], Up[EnvFace]).ToQuat());
 	EnvFaceCap->CaptureSceneDeferred();
@@ -257,14 +253,14 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))      // 只照飛機的夜間月光：雲、海、島不吃這道光
 	{
 		azrw::plane::V3 Su, Mo; azrw::DirectionFromAzEl(Dir->GetSun().azimuthDeg, Dir->GetSun().elevationDeg, Su.x, Su.y, Su.z); azrw::DirectionFromAzEl(Dir->GetMoon().azimuthDeg, Dir->GetMoon().elevationDeg, Mo.x, Mo.y, Mo.z);
-		const azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo) : azrw::plane::NightLight(); const bool bOn = L.dirK < 1 || L.amb > 1;
+		const azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo) : azrw::plane::NightLight(); const float DayK = CVarF14DayFill.GetValueOnGameThread() * FMath::SmoothStep(-1.f, 10.f, static_cast<float>(Dir->GetSun().elevationDeg)); const bool bOn = L.dirK < 1 || L.amb > 1 || DayK > 0;
 		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(Tone);
 		if (bOn || bNightMoon)
 		{
 			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
 			bNightMoon = bOn; const float EnvK = .78f + .22f * FMath::SmoothStep(-6.f, 8.f, static_cast<float>(Dir->GetSun().elevationDeg));      // 網頁 skyLight.ts envIntensity：夜裡四周實景的倒影 × .78
 			// 入夜後網頁版照到飛機的只有場景月光、只照飛機的月光和補光，天空的反光幾乎是 0；所以月光出來幾成（L.moon），引擎的月亮和四周實景就讓出幾成，不會重複算
-			const int32 Part = CVarF14NightPart.GetValueOnGameThread(); const float Tn = CVarF14NightTone.GetValueOnGameThread(), Tm = Part & 1 ? Tn : 0.f, Tf = Part & 2 ? Tn : 0.f; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, Part & 4 ? L.amb * EnvK * (1 - L.moon) : 0.f), C(L.col.x * Tm, L.col.y * Tm, L.col.z * Tm, L.dirK * (1 - L.moon)), Mn(Mo.x, Mo.y, Mo.z, .9047787f * L.dirK * L.moon * Tm), Fi(L.fill.x * Tf, L.fill.y * Tf, L.fill.z * Tf, CVarF14NightCurve.GetValueOnGameThread() ? float(AzrToneNight(Dir->GetSun().elevationDeg)) : 0.f);
+			const int32 Part = CVarF14NightPart.GetValueOnGameThread(); const float Tn = CVarF14NightTone.GetValueOnGameThread(), Tm = Part & 1 ? Tn : 0.f, Tf = Part & 2 ? Tn : 0.f; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, Part & 4 ? L.amb * EnvK * (1 - L.moon) : 0.f), C(L.col.x * Tm, L.col.y * Tm, L.col.z * Tm, L.dirK * (1 - L.moon)), Mn(Mo.x, Mo.y, Mo.z, .9047787f * L.dirK * L.moon * Tm), Fi(L.fill.x * Tf + 3.10f * DayK, L.fill.y * Tf + 2.99f * DayK, L.fill.z * Tf + 2.72f * DayK, CVarF14NightCurve.GetValueOnGameThread() ? float(AzrToneNight(Dir->GetSun().elevationDeg)) : 0.f);
 			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); }
 		}
 	}

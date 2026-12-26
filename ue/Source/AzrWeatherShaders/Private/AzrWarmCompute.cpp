@@ -8,7 +8,7 @@
 
 namespace
 {
-	struct FWarm { const FShaderType* Type; int32 Perm; };
+	struct FWarm { FShaderType* Type; int32 Perm; };
 	TArray<FWarm> List;
 	std::atomic<int32> Done{0};
 }
@@ -19,7 +19,7 @@ int32 AzrWarmComputeNum()
 	const FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	for (TLinkedList<FShaderType*>::TIterator It(FShaderType::GetTypeList()); It; It.Next())
 	{
-		const FShaderType* T = *It;
+		FShaderType* T = *It;
 		if (!T->GetGlobalShaderType() || T->GetFrequency() != SF_Compute || !FString(T->GetName()).StartsWith(TEXT("FAzr"))) continue;
 		for (int32 P = 0; P < T->GetPermutationCount(); P++) if (Map->HasShader(T, P)) List.Add({T, P});
 	}
@@ -33,7 +33,7 @@ void AzrWarmComputeOne(int32 Index)
 	ENQUEUE_RENDER_COMMAND(AzrWarmCompute)([W](FRHICommandListImmediate& RHICmdList)
 	{
 		const double T0 = FPlatformTime::Seconds();
-		const TShaderRef<FShader> S = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader(const_cast<FShaderType*>(W.Type), W.Perm);
+		const TShaderRef<FShader> S = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader(W.Type, W.Perm);
 		if (S.IsValid())
 		{
 			SetComputePipelineState(RHICmdList, S.GetComputeShader());
