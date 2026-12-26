@@ -195,6 +195,12 @@ void LightCS(uint3 Id : SV_DispatchThreadID)
 // =====================================================================================================
 #if AZRP_CLOUD
 #define AZRP_RINGH 512.0      // 圈圖幾列；C++ 的 kRingH 要一起改
+#if AZRP_RING
+#define AZRP_RINGK (6.2831853 / 8192.0 / RingM.w)      // 一欄是一列的幾倍寬；欄數＝C++ 的 kRingW
+#define AZRP_T0 RingM.y
+#else
+#define AZRP_T0 0.0
+#endif
 Texture3D<float> Tau0;
 Texture3D<float> Tau1;
 SamplerState TauSmp;
@@ -379,12 +385,6 @@ void AzrP_AddLit(inout AzrPAcc A, float tau, float ext, float alb, float3 sky, f
 	A.Lum += A.T * a * (J * alb + sky * AZR_SL_ALBEDO); A.T *= 1.0 - a;
 }
 
-#if AZRP_RING
-#define AZRP_RINGK (6.2831853 / 8192.0 / RingM.w)      // 一欄是一列的幾倍寬；欄數＝C++ 的 kRingW
-#define AZRP_T0 RingM.y
-#else
-#define AZRP_T0 0.0
-#endif
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
