@@ -291,7 +291,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		{
 			// 雲區西邊被拿掉的雲夾在 -60：看原本的距離能不能跨過去（同 AzrVol_NearView）
 			float g = AzrVol_Edge(m.x, m.y);
-			if (g > 0.0) { float3 u = AzrVol_Uvw(m); float cut = AzrVol_Cut(u, m.z, g, P_VOL); if (cut > 0.0 && AZRV_S(u, max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT - 2.0 * cut <= -185.0 - pix) skip = 90.0; }
+			if (g > 0.0) { float3 u = AzrVol_Uvw(m); float cut = AzrVol_Cut(u, m, pix, g, P_VOL); if (cut > 0.0 && AZRV_S(u, max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT - 2.0 * cut <= -185.0 - pix) skip = 90.0; }
 		}
 		bool bFlush = false;
 		if (skip > 0.0) { t += max(skip * 0.92, ds); bStart = true; bFlush = gTau > 0.0; }
@@ -310,7 +310,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float3 pc = (cam + dir * (tl * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
 			float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			float3 e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-			AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, AzrVolSun_Facing(q, SunDir, P_VOL), VolG0, VolG1, Smp);
+			AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, AzrVolSun_Facing(q, SunDir, P_VOL), SunDir.z, VolG0, VolG1, Smp);
 			float alb = o.Alb * (HighOn > 0.5 ? AzrHi_Through(q, SunDir, P_HI) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir), x0 = 0.0, x1 = 0.0;
 			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5); }
 			float w = A.T * gLen / AZRP_REFSTEP; A.WT += w * tl; A.WSum += w;
