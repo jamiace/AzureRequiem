@@ -642,7 +642,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 			ResolvedView.OneOverPreExposure, 1.0 / 0.00001).rgb;
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AZRP_COVER(z); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
-	float3 bg = front + back; if (devz <= 0.0) bg = min(bg, AzrP_SkyLum(dir));
+	const float3 bg = min(front + back, AzrP_SkyLum(dir));      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
 	return (min(front * (1.0 - T), max(Lum, 0.0)) + bg * T) * lerp(UnderK.y, UnderK.x, pow(saturate(dot(dir, UnderL)), 7.0));
 }
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
