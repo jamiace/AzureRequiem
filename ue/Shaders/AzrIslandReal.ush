@@ -689,7 +689,6 @@ float3 AzrIsland_BackSky(float3 Wcm, float3 Cam, float K)
 // ---- 島自己擋掉幾成天光（azr.IsleAmbient，關掉 Lumen 時用）：T_AzrIsleAmb 每格存四個數，用這一點的法線換算（tools/ue/island_ambient/bake.cpp）。
 //   一張圖蓋整座島（33.25 km、1024 格），太陽在哪裡都不用重算。對面坡彈過來的太陽光沒有做：離線算過，低太陽的影子裡它只有天光的 0～1.4%（中位）、九成的點在 6.4% 以內
 static const float3 AZR_ISL_AMB = float3(-12625.0, -22625.0, 33250.0);      // 圖的角落（m，UE X、Y）、一邊多長；bake 印出來的要一樣
-static const float AZR_ISL_AMBMEAN = 0.89;      // 山坡上平均剩幾成：補光除以它，溝裡暗、突出的坡亮，平均和原本一樣亮
 float AzrIsland_SkyLeft(Texture2D T, SamplerState S, float3 Wcm, float3 N, float K)
 {
 	float2 uv = (Wcm.xy * 0.01 - AZR_ISL_AMB.xy) / AZR_ISL_AMB.z, gx = ddx(uv), gy = ddy(uv);
@@ -697,7 +696,14 @@ float AzrIsland_SkyLeft(Texture2D T, SamplerState S, float3 Wcm, float3 N, float
 	float4 a = T.SampleGrad(S, uv, gx, gy);
 	return lerp(1.0, clamp(a.a + dot(a.rgb * 2.0 - 1.0, normalize(N)) * (2.0 / 3.0), 0.2, 1.0), saturate(K));
 }
-float AzrIsland_FillLeft(float Left, float K) { return lerp(1.0, Left / AZR_ISL_AMBMEAN, saturate(K)); }
+// 補光乘這個：這裡比附近（約 1 km）的平均多看到或少看到多少天。溝裡少補、稜上多補，整片平均不變，影子不會因為關掉 Lumen 變黑
+float AzrIsland_FillLeft(Texture2D T, SamplerState S, float3 Wcm, float3 N, float Left, float K)
+{
+	float2 uv = (Wcm.xy * 0.01 - AZR_ISL_AMB.xy) / AZR_ISL_AMB.z;
+	[branch] if (K <= 0.0 || any(abs(uv - 0.5) > 0.5)) return 1.0;
+	float4 a = T.SampleLevel(S, uv, 5.0);      // 32 × 32 格的平均
+	return lerp(1.0, clamp(Left / clamp(a.a + dot(a.rgb * 2.0 - 1.0, normalize(N)) * (2.0 / 3.0), 0.2, 1.0), 0.6, 1.25), saturate(K));
+}
 
 // ---- 白天背光坡的補光【提案】：真的背光坡有天光和海面、對面坡的反光，看得到綠色和岩色；引擎的天光加上色調對比後近乎全黑。      //cu35
 //   加到自發光。Fill＝總表 SkyIslandFill（0＝原樣）；太陽 12 度以下完全是 0，日落的剪影不變；18 度到滿      //cu35
