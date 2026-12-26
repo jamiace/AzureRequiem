@@ -1,6 +1,7 @@
 // =====================================================================================================
 // AzrCloudVolHigh.ush：固定立體雲上面的幾層雲（2026-12-26，導演：「云海在上面都没有云了。不是说过云要好几层吗？」「一整片的薄云呢」）。
-//   0 中層雲：約 14,000～16,500 ft，成片的雲胞，邊緣散成一小朵一小朵
+//   0 中層雲：約 21,500～24,500 ft（6,540～7,470 m），成片的雲胞，邊緣散成一小朵一小朵。原本在 4,000～4,950 m，新雲海的大雲堆高到 4,804 m 會撞到；
+//     也不能只抬到 5,300 m：和導演客機影片並排的鏡頭在 6,200 m，會正好埋在這層裡，所以整層放到鏡頭上面
 //   1 卷雲絲：約 35,000 ft；2 一整片的薄雲：約 40,000 ft。三層走向、大小都不同
 // 規則和 AzrCloudVol.ush 一樣：只看世界座標，鏡頭遠近只決定讀多糊的縮小層；光只有太陽、月亮、天空。
 //   VolHi：RGBA8 線性，4096×4096，會重複。R＝薄雲、G＝卷雲絲、B＝中層雲多厚、A＝高低起伏（tools/ue/cloud_vol/make_high.py）
@@ -16,9 +17,9 @@
 #define AZRH_ARGS Texture2D VolHi, SamplerState HiSmp, Texture3D Shape, SamplerState Smp
 #define AZRH_PASS VolHi, HiSmp, Shape, Smp
 #endif
-static const float AZRH_Z0 = 3900.0;      // 這個高度以上才是上層雲（m）
-static const float AZRH_MID0 = 3980.0;
-static const float AZRH_MID1 = 4950.0;
+static const float AZRH_Z0 = 5100.0;      // 這個高度以上才是上層雲（m）。要高過低雲最高點、低過 AZRH_MID0 − 120
+static const float AZRH_MID0 = 6500.0;
+static const float AZRH_MID1 = 7470.0;
 static const float AZRH_CI0 = 10000.0;
 static const float AZRH_CI1 = 13000.0;      // 中層、高層各在哪一段高度
 static const float AZRH_MID_EXT = 0.015;
@@ -95,7 +96,7 @@ float3 AzrHi_CiExt(float3 m, float dz, float pix, AZRH_ARGS)
 float AzrHi_Through(float3 m, float3 L, AZRH_ARGS)
 {
 	float k = 1.0 / max(L.z, 0.06), t = 0.0, q;
-	if (m.z < AZRH_MID0) { q = (4550.0 - m.z) * k; t += AzrHi_MidTau(m.x + L.x * q, m.y + L.y * q, 120.0 + 0.12 * q, AZRH_PASS); }
+	if (m.z < AZRH_MID0) { q = (AZRH_MID0 + 570.0 - m.z) * k; t += AzrHi_MidTau(m.x + L.x * q, m.y + L.y * q, 120.0 + 0.12 * q, AZRH_PASS); }
 	if (m.z < AZRH_CI0) { q = (10650.0 - m.z) * k; t += AZRH_TAU1 * AzrHi_Ci1(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).y; q = (12250.0 - m.z) * k; t += AZRH_TAU2 * AzrHi_Ci2(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).x; }
 	return 1.0 / (1.0 + 0.1125 * t * k);
 }
