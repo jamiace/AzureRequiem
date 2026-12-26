@@ -116,7 +116,8 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 	pix *= min(1.0 / sqrt(max(abs(s), 0.0001)), 6.0);
 	if (m.z > 0.5 * (AZRH_MID1 + AZRH_CI0))
 	{
-		float near = L > 0.0 ? lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - 0.5 * L)) : 0.0; float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L > AZRH_CUT ? x.x * near * L / StepM : 0.0; o.Up = x.y; o.Tot = x.z; o.Thin = 1.0; return o;
+		float near = L > 0.0 ? lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - 0.5 * L)) : 0.0; near *= 1.0 - smoothstep(62000.0, 106000.0, t);      // 視線只追到約 110 km：高空雲到那裡一刀切，天上會有一條水平直線（日落時最明顯），所以先慢慢淡掉【提案】
+		float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L > AZRH_CUT ? x.x * near * L / StepM : 0.0; o.Up = x.y; o.Tot = x.z; o.Thin = 1.0; return o;
 	}
 	int K = L > 30.0 ? 8 : 2; float e = 0.0, zs = 0.0;
 	for (int k = 0; k < K; k++) { float r = L * (1.0 - (float(k) + 0.5) / float(K)); float3 q = F3(m.x - d.x * r, m.y - d.y * r, m.z - s * r); float x = AzrHi_MidExt(q, pix, AZRH_PASS) * lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - r)); e += x; zs += x * q.z; }
