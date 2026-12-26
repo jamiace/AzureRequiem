@@ -35,6 +35,9 @@ double TrueSunLowDay(double sunElDeg);
 /** 日落後的臭氧（同 light.py 的 TWIOZONE）；幾成由 TrueSunTwilight 決定 */
 inline constexpr double kTrueSunTwilightOzone[3] = {.0030, .00175, .0002};
 double TrueSunTwilight(double sunElDeg);
+/** 傍晚的臭氧換成引擎預設（同 light.py 的 OZONE）；幾成由 TrueSunOzoneMix 決定 */
+inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
+double TrueSunOzoneMix(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };
