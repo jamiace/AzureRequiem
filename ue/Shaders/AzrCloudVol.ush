@@ -38,12 +38,16 @@ static const float AZRV_LIGHT = 5617.5;    // 往太陽要走多高（m）＝1.0
 static const float AZRV_OUT = 384.0;      // 存得到的最遠空距離（m）
 static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）
 
+#include "AzrCloudDisturb.ush"
 // 世界座標（東、北、高，m）→ 貼圖座標。走向 294.9 度、起點和 bake_towers.cpp 一樣
-float3 AzrVol_Uvw(float3 m)
+//   AzrVol_Uvw0＝原本的位置。每格現算的格子（往太陽的厚度、散開的陽光）用這個：它們算的時候讀到的雲已經被推開，再換一次座標會重複
+//   AzrVol_Uvw＝烤好的雲（S、V、D、G0、G1、預先算好的 VolSun）用這個：遊戲事件推開雲時，去讀推開以前的位置（AzrCloudDisturb.ush）
+float3 AzrVol_Uvw0(float3 m)
 {
 	float dx = m.x - 30000.0, dy = m.y - 14000.0;
 	return F3((dx * -0.907044 + dy * 0.421036) / AZRV_L + 0.5, (dx * 0.421036 + dy * 0.907044) / AZRV_L + 0.5 + 0.30, (m.z - AZRV_Z0) / AZRV_H);
 }
+float3 AzrVol_Uvw(float3 m) { return AzrVol_Uvw0(AzrDisN > 0 ? AzrDis_At(m).q : m); }
 // 雲區以前有西緣：為了日落看得到太陽，往西約 250 km 沒有低雲，海平線就空一大段。導演 12-25 否決過這種空帶，12-26 又看到，已拿掉：到處都有雲，傳回 0＝一朵都不拿走
 //   要露出太陽只能換位置、時刻，不能再清空一片。檢查：tools/ue/cloud_vol/ring_gap.cpp
 float AzrVol_Edge(float x, float y) { return 0.0; }
@@ -65,7 +69,9 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
 	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
-	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT, g = AzrVol_Edge(m.x, m.y);
+	const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
+	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_At(m); return o.far > 400.0 ? -o.far : AzrDis_Dist(o, AZRV_S(AzrVol_Uvw0(o.q), l) * 640.0 - AZRV_OUT); }      // 有遊戲事件時。洞的中間不用讀貼圖
+	float3 u = AzrVol_Uvw0(m); float s = AZRV_S(u, l) * 640.0 - AZRV_OUT, g = AzrVol_Edge(m.x, m.y);
 	if (g <= 0.0 || s < -60.0) return s;
 	return max(s - 2.0 * max(AzrVol_Cut(u, m, pix, g, AZRV_PASS), 0.0), -60.0);
 }
@@ -77,12 +83,13 @@ float AzrVol_Den(float3 m, float pix, AZRV_ARGS)
 	float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0);
 	float d0 = AZRV_D(u, max(l, 1.0)); float dn = lerp(0.05, 1.0, max(max(AZRV_D(u, l), 0.95 * smoothstep(0.18, 0.42, d0)), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
 	// 雲塔最外面約 100 m 的濃度常落在 .2～.35：光散進去 50～100 m，等於一層霧，而且太淡就不刻溝和鼓包，貼近看整片糊（自由穿梭 30 秒實拍）。這一段拉回濃雲；真的薄層（.1 上下）不動【提案】
-	return max(dn, 0.95 * smoothstep(0.14, 0.34, dn));
+	dn = max(dn, 0.95 * smoothstep(0.14, 0.34, dn)); return AzrDisN > 0 ? dn * AzrDis_At(m).gain : dn;
 }
 // 有飛機時，鏡頭前的霧多濃：只看糊過一級的大塊雲形，不看小鼓包。看小鼓包時，飛機出雲途中先清楚、又被一小團蓋住、再清楚，像忽隱忽現（28.1 秒連續拍）
 float AzrVol_Haze(float3 m, AZRV_ARGS)
 {
 	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT, g = AzrVol_Edge(m.x, m.y);
+	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_At(m); s -= o.cut; m = o.q; }      // 遊戲事件
 	if (g > 0.0 && s > -90.0) s -= 2.0 * max(AzrVol_Cut(u, m, 1.0, g, AZRV_PASS), 0.0);
 	return 0.985 * smoothstep(-90.0, 90.0, s);
 }
@@ -91,13 +98,15 @@ float AzrVol_Haze(float3 m, AZRV_ARGS)
 //   平均約三成濃：照滿的濃度只看得到前面約 13 m，不管雲裡有什麼變化，整個畫面都是同一個顏色
 float AzrVol_Pocket(float3 m, AZRV_ARGS)
 {
+	if (AzrDisN > 0) m = AzrDis_At(m).q;      // 遊戲事件推開雲時，濃淡跟著雲走
 	float4 a = AZRV_N(F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.6) / 3600.0, 0.0), c = AZRV_N(F3(m.y * 0.8 + m.x * 0.6, m.z * 1.4, m.x * 0.8 - m.y * 0.6) / 1150.0, 0.0);
 	return lerp(0.15, 1.0, smoothstep(0.36, 0.66, a.x)) * lerp(0.20, 1.0, smoothstep(0.44, 0.62, c.x));
 }
 float AzrVol_In(float3 m, float s, AZRV_ARGS)
 {
 	if (s < 20.0) return 1.0;
-	float4 b = AZRV_N(F3(m.y, m.z * 1.5, m.x) / 420.0, 0.0);
+	const float3 c = AzrDisN > 0 ? AzrDis_At(m).q : m;
+	float4 b = AZRV_N(F3(c.y, c.z * 1.5, c.x) / 420.0, 0.0);
 	return lerp(1.0, AzrVol_Pocket(m, AZRV_PASS) * lerp(0.55, 1.15, smoothstep(0.32, 0.70, b.y)), smoothstep(20.0, 100.0, s));
 }
 // 雲裡的光隨濃淡變亮變暗：頭上（往太陽那邊）剛好是淡的一團，漏下來的光就多。預先算好的陽光一格 170 m、按平均濃度算，沒有這一層變化。
@@ -124,7 +133,8 @@ float AzrVol_InLight(float3 m, float s, float3 L, AZRV_ARGS)
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
 	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
-	float3 q = F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
+	const float3 c = AzrDisN > 0 ? AzrDis_At(m).q : m;      // 小鼓包跟著雲走：遊戲事件推開雲時，不會在雲面上滑
+	float3 q = F3(c.x * 0.8 + c.y * 0.6, c.y * 0.8 - c.x * 0.6, c.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
 	// 雲底＝往上走越來越深入雲裡的那一面。真的雲底有公里級的起伏，有的地方平、有的地方鼓，不是一格格同樣大的魚鱗
 	float up = AZRV_UP(m, pix);
 	float4 g = AZRV_N(q / 3700.0, 0.0); float rough = lerp(1.0, lerp(0.15, 1.15, smoothstep(0.40, 0.62, g.x)), up);
@@ -180,6 +190,15 @@ float AzrVol_LightExt(float3 m, float3 L, float run, float pix, AZRV_ARGS)
 	int n = run > 150.0 ? 4 : 1; float e = 0.0;
 	for (int k = 0; k < n; k++) { float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, AZRV_PASS), pix, AZRV_PASS); e += AzrVol_Ext(f.x, pix, q.z, AzrVol_Den(q, pix, AZRV_PASS), f.y); }
 	return e / float(n);
+}
+// 核爆火光照亮雲（遊戲光源，不是畫上去的光）：這一點散射出來的亮度（cd/m²，還沒乘反照率和消光）。式子照網頁版 VolumetricSky.ts 的 uBlastEnergy 那一段：
+//   隨距離變暗、往爆心取幾點看隔著多少雲、厚雲裡來回彈的光。加到這一點的天空光（Sky）上就好。只在 AzrDisFire 不是 0 時呼叫
+float3 AzrVol_Fire(float3 m, AZRV_ARGS)
+{
+	const float3 v = AzrDisFireAt - m; const float r = max(sqrt(dot(v, v)), 1.0); const float3 L = v / r; float od = 0.0, t0 = 0.0;
+	for (int k = 0; k < 4; k++) { const float t1 = min(60.0 * pow(3.0, float(k)), r), h = 0.5 * (t0 + t1); const float3 q = m + L * h; const float s = AzrVol_Dist(q, AZRV_VOX, AZRV_PASS); if (s > -60.0) od += AzrVol_Ext(s, AZRV_VOX, q.z, AzrVol_Den(q, AZRV_VOX, AZRV_PASS), 0.0) * (t1 - t0); t0 = t1; }      // 到 1,620 m
+	const float x = 1.65 * od, ms = 0.0796 * (exp(-x) + 0.5 * exp(-0.5 * x) + 0.25 * exp(-0.25 * x) + 0.125 * exp(-0.125 * x)), direct = (0.21 + 0.54 * ms) * exp(-0.53 * od);
+	return AzrDisFire * (AZRD_FIRE_CD * (0.009 + 0.44 * direct) / (1.0 + r * r / 380000000.0));
 }
 // 第 t 公尺的這一點負責哪一段（m）。離鏡頭近：從上一點到這一點，第一點從鏡頭算起，不用判斷「是不是第一步」（引擎每步實際長度和 StepM 差約 1%，用判斷會有約 1% 的像素判錯，變成小黑點）；遠一點慢慢改回以這一點為中心，打光的位置才對
 float AzrVol_StepEnd(float t, float StepM) { return max(t, 0.0) + 0.5 * StepM * smoothstep(50.0, 125.0, t); }
