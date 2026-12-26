@@ -26,14 +26,15 @@ static const float AZRS_DAY_SKY = 0.60;
 struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝這一點收到的天空光（cd/m²），還沒乘消光
 // Six 的 Sun、Anti、Left、Right 在這裡＝＋U、－U、－V、＋V
 // 雲面有多正對太陽（0～1）。看約 340 m 的大形狀，不看小鼓包（小地方的明暗由往太陽取樣算）
+//   z＝沒夾住的正對程度（−1 背太陽～1 正對），給 AzrVolSun_Side 用
 //   y＝離雲面多近（1＝表面、0＝約 150 m 深）：六個點的平均，很平滑。凹凸的明暗只留在表面，雲裡面不加，穿雲時才不會跳
-float2 AzrVolSun_Facing(float3 m, float3 L, AZRV_ARGS)
+float3 AzrVolSun_Facing(float3 m, float3 L, AZRV_ARGS)
 {
 	float h = 170.0, p = 340.0; float3 g, a, b;
 	a.x = AzrVol_Dist(m - F3(h, 0.0, 0.0), p, AZRV_PASS); b.x = AzrVol_Dist(m + F3(h, 0.0, 0.0), p, AZRV_PASS); g.x = a.x - b.x;
 	a.y = AzrVol_Dist(m - F3(0.0, h, 0.0), p, AZRV_PASS); b.y = AzrVol_Dist(m + F3(0.0, h, 0.0), p, AZRV_PASS); g.y = a.y - b.y;
 	a.z = AzrVol_Dist(m - F3(0.0, 0.0, h), p, AZRV_PASS); b.z = AzrVol_Dist(m + F3(0.0, 0.0, h), p, AZRV_PASS); g.z = a.z - b.z;
-	float n = 1.0 - smoothstep(0.0, 110.0, (a.x + a.y + a.z + b.x + b.y + b.z) / 6.0); float f = saturate(dot(g, L) / max(sqrt(dot(g, g)), h)); return F2(0.40 + (f - 0.40) * n, n);      // 分母最小 h：扁雲中線上朝上朝下剛好抵消，方向不明確時要慢慢歸零，不然中線會有一條水平硬線
+	float n = 1.0 - smoothstep(0.0, 110.0, (a.x + a.y + a.z + b.x + b.y + b.z) / 6.0); float c = dot(g, L) / max(sqrt(dot(g, g)), h), f = saturate(c); return F3(0.40 + (f - 0.40) * n, n, c);      // 分母最小 h：扁雲中線上朝上朝下剛好抵消，方向不明確時要慢慢歸零，不然中線會有一條水平硬線
 }
 // 陽光彈回來的比例：光主要漏往雲底下（矮薄的雲暗、厚塔亮），斜著曬的面分到的光少。
 //   厚雲、背光面靠引擎的一階多重散射：遮蔽 .016（光在雲裡來回彈，能走到直射的約六十倍深；.034 時約 100 m 的雲團一塊塊擋住太陽，穿雲會慢慢一閃一閃，真的光會從旁邊補進來），強度看太陽仰角（TrueSunMsContribution）。
@@ -60,6 +61,9 @@ float AzrVolSun_Baked(float4 v, float3 d, float detail)
 	float3 w = F3(v.x, v.y, v.z) * 2.0 - F3(1.0, 1.0, 1.0);
 	return v.w * v.w * AZRS_SUN_MAX / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
 }
+// 預先算好的陽光一格 170 m，雲面上朝太陽和背太陽的兩邊被平均成一樣亮。用同一套光子、細四倍的格子算過答案（render.cpp 的 f 模式）：
+//   雲面上，背太陽約 .6、側面約 .85、正對約 1.1 倍（兩個地點各算一次，一致）；凹或凸本身幾乎沒有差別，所以只看朝向，不把凹縫畫暗。雲裡面（near＝0）不改【提案】
+float AzrVolSun_Side(float3 facing) { return 1.0 + (lerp(0.58, 1.10, smoothstep(-0.6, 0.7, facing.z)) - 1.0) * facing.y; }
 float AzrVolSun_Detail(float pit, float near) { return AZRS_RELIEF * near * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
@@ -130,10 +134,10 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 		return h.Ext;
 	}
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
-	const float2 fc = AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp); const float th = LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS);
-	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
+	const float3 fc = AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp); const float th = LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS);
+	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc.xy, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
-	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y))); }
+	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
 	Emissive = (o.Sky * AZR_SL_ALBEDO + sun) * (e * AzrSunLight_EmissiveOnce(e, Real, MsOcc)); return e;
 }
 // 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深
