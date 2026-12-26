@@ -40,6 +40,7 @@ static const float AZR_V2_ALT_S = 0.7937;                         // 第二份�
 static float AZR_OC_SKIP = 1.0;                                   // 1＝結果不會用到的就不算；0＝全部照算（量時間、並排核對用；cvar azr.OceanSkip）
 static float AZR_OC_OFF = 0.0;                                    // 只給量時間用：把某一項整個關掉（位元相加；cvar azr.OceanOff）。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏
 static float AZR_OC_TEX = 0.0;                                    // 1＝日落、夜晚的橫向浪紋和碎亮點讀烤好的貼圖；0＝每一點現算（cvar azr.OceanTex）
+static float AZR_OC_K49 = 0.0;      // 這個像素有幾成走日落、夜晚那一套（1＝全部）：島的倒影那邊已經算過一次，材質節點不用再走一遍
 static float AZR_OC_PATH = 0.0;                                   // 1＝太陽、月亮光路照高度查表，海面映的天空少讀幾次；0＝照舊（cvar azr.OceanPath）
 static float AZR_OC_FILTER = 0.0;                                 // 1＝遠處的浪照像素沿視線蓋住的長度濾波，不會變成柵欄狀閃爍；收掉的起伏算進粗糙度；0＝照舊（cvar azr.OceanFilter）
 // 濾波用的像素大小（m）。原本長邊（沿視線）只算六成次方，貼近海平線時長邊是短邊的幾十倍，一格蓋住好幾道浪卻只讀 1 點，就變成柵欄。改成照長邊算（tools/ue/ocean_perf/filter_check.sh 試過五組：漏掉的起伏從 35～57 % 降到 10～14 %，看得到的浪坡幾乎不變）
@@ -469,6 +470,13 @@ float3 AzrV2_SkyBand(float2 d, float z, float rough)      //sea24
 		for (int h = -2; h <= 2; h++) { float a = 0.155 * float(h), c = cos(float(h) * 0.535), w = c * c; r += AzrV2_SkyAt(normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), rough * 1.78) * w; ws += w; }
 		return r / ws;
 	}
+	if (AZR_OC_PATH > 0.5)
+	{
+		// 緊貼海平線那條天：同樣 ±23 度、隔 4.4 度讀 9 次，讀和遠海那條（hz49）同一級的天空，上下只糊幾度
+		float ws = 0.0;
+		for (int h = -4; h <= 4; h++) { float a = 0.0775 * float(h), c = cos(float(h) * 0.31), w = c * c; r += AzrV2_SkyAt(normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), 0.25) * w; ws += w; }
+		return r / ws;
+	}
 	float k47 = AZR_SEA47_BAND * smoothstep(0.0, 0.3, 1.0 - AZR_SEA22_VIS);      // 太陽沒被擋（vis＝1）完全不變      //cu47
 	if (k47 < 1.0 || AZR_OC_SKIP < 0.5) for (int i = -2; i <= 2; i++) { float a = 0.14 * float(i); r += AzrV2_SkyAt(normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), rough) * (3.0 - abs(float(i))); }      //sea24  sk27：k47＝1 時整份被換掉，不用讀
 	if (k47 <= 0.0) return r / 9.0;      //cu47
@@ -693,7 +701,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float4 sf = AzrV2_Surf(P, S, T, Sh.x);
 	float swA = AZR_V2_SWELL * W.x * AzrV2_DepthAtt(0, S.depth);
 	float sw55 = AzrV2_Swell55(CamRelCm);      //cu55
-	float4 sw = AzrV2_Swell(K, T, W.z, swA * (1.0 - hiCam) * sw55, FootS);
+	float4 sw = float4(0.0, 0.0, 0.0, 0.0); if (AZR_OC_SKIP < 0.5 || (1.0 - hiCam) * sw55 > 0.0) sw = AzrV2_Swell(K, T, W.z, swA * (1.0 - hiCam) * sw55, FootS);      // 高空整個乘 0：不用算六列湧浪
 	sw.w *= (1.0 - hiCam) * sw55;      // 浪峰亮度不跟著浪高縮放，要另外收：高空看，六列彎彎的湧浪會畫成一圈圈指紋（逐項歸零查到）
 	// 碎浪和長湧浪只有高度、沒有水平位移，但表面被貼圖那幾層水平推過：它們的坡度也要一起經過 M⁻¹
 	float2 st = A.s + sf.y * S.dir + float2(sw.y, sw.z);
@@ -846,6 +854,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float k49 = AZR_SEA22_REAL * (1.0 - smoothstep(9.0, 15.0, SunDir.w));      //cu49
 	const bool sky16 = !AzrOc_Off(16.0); if (!sky16) k49 = 0.0;      //oc27
 	bool old49 = k49 < 1.0 || AZR_OC_SKIP < 0.5;      //sk27
+	AZR_OC_K49 = k49;
 	float i49 = 0.0; float3 is49 = float3(0.0, 0.0, 0.0);      //cu49
 	float s22 = (1.0 - hiCam) * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * smoothstep(-8.0, -3.0, SunDir.w) * (1.0 - O.Foam);      //sea22
 	if (sky16 && (s22 * (AZR_SEA22_SKY + AZR_SEA22_FRAG + AZR_SEA22_TROUGH + AZR_SEA22_GREEN + AZR_SEA22_HAZE + AZR_SEA22_SPARK + AZR_SEA22_NEAR) > 0.0 || AZR_SEA22_GLOW * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * smoothstep(-12.0, -7.0, SunDir.w) > 0.0))      //sea22

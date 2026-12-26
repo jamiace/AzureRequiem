@@ -809,7 +809,9 @@ def build_ocean_v2(mpc):
                "float3 SunN = SunE.rgb / max(sin(radians(max(SunDirection.w, 0.0))), 0.08) * smoothstep(-2.0, 3.0, SunDirection.w);\n"
                "float Az = (Rnd.y - 0.5) * (Rnd.x + 0.3) * 0.075;\nfloat3 Ri = float3(Rf.x - Rf.y * Az, Rf.y + Rf.x * Az, Rf.z);\n"      # 左右也散開一點，島倒影的邊才不會像刀切
                "float Hit = 0.0, HitZ = 0.0;\n"      # Hit＝島蓋住多少（0～1，柔邊；r13d 以前是 step，每片浪面不是全島就是全天）
-               "float4 Isl = AzrV2_IslandReflect(OcShore, OcShoreSampler, P0Cm.xy * 0.01, Ri, Box, normalize(SunDirection.xyz), SunN, SkyL, AzrV2_ReflWidth(S.Rough, DistM), frac(Rnd.x + Rnd.y * 7.0), Hit, HitZ);\n"
+               "float4 Isl = float4(0.0, 0.0, 0.0, 0.0);\n"
+               # azr.OceanSkip 2：太陽 9 度以下、夜裡，島的倒影在 AzrOceanV2_Surface 已經算進去了，這裡再疊一次既重複又花時間
+               "if (OcSkip < 1.5 || AZR_OC_K49 < 0.999) Isl = AzrV2_IslandReflect(OcShore, OcShoreSampler, P0Cm.xy * 0.01, Ri, Box, normalize(SunDirection.xyz), SunN, SkyL, AzrV2_ReflWidth(S.Rough, DistM), frac(Rnd.x + Rnd.y * 7.0), Hit, HitZ);\n"
                "if (Hit > 0.0)\n{\n"
                "#if MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED\n"
                "  float3 HitRel = CamRelCm + float3(Ri.xy * (Isl.w * 100.0 / max(length(Ri.xy), 1e-4)), HitZ * 100.0);\n"
