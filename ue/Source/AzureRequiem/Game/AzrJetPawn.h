@@ -41,6 +41,9 @@ private:
 	double GroundAt(double NorthM, double EastM) const;
 
 	UPROPERTY() TObjectPtr<AAzrF14> Jet;
+	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
+	TSharedPtr<class SAzrJetOverlay> Overlay;      // 速度線、大過載時四周變暗
+	bool bPullUp = false;      // 快撞地了（聲音、抬頭顯示共用）
 	azr::AircraftState Air;
 	azr::AircraftDef Def;
 	azr::FlightCommon Common;

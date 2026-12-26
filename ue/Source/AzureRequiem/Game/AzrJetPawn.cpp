@@ -1,4 +1,6 @@
 #include "AzrJetPawn.h"
+#include "Game/AzrFlightSound.h"
+#include "Game/SAzrJetOverlay.h"
 
 #include "AzrJetBridge.h"
 #include "AzrWeatherDirector.h"
@@ -48,13 +50,15 @@ void AAzrJetPawn::BeginPlay()
 	if (Dir && Jet) Dir->VolNearFadeM = 24.f;      // 和錄影一樣：有飛機時鏡頭前的雲早一點變濃，飛機進雲才會被遮住
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
-	LoadBinds(); Devices = MakeUnique<FAzrStickDevices>();
+	LoadBinds(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this);
+	if (UGameViewportClient* View = GetWorld()->GetGameViewport()) { SAssignNew(Overlay, SAzrJetOverlay); View->AddViewportWidgetContent(Overlay.ToSharedRef(), 1); }
 	Respawn(false);
 }
 
 void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
 	Devices.Reset();      // 停掉震動、扳機回到原位
+	if (UGameViewportClient* View = GetWorld()->GetGameViewport(); View && Overlay.IsValid()) View->RemoveViewportWidgetContent(Overlay.ToSharedRef()); Overlay.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -191,10 +195,11 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		}
 		if (Air.pos.y < GroundAt(-Air.pos.z, Air.pos.x) + 3)      // 撞到海或地：回到這次的起點【提案】
 		{
-			Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds()); Respawn(false); StatusText = TEXT("撞地了，從這次的起點重飛（Create 或退格鍵 換一個地方）"); StatusUntil = FPlatformTime::Seconds() + 4;
+			if (Sound) Sound->Crash(); Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds()); Respawn(false); StatusText = TEXT("撞地了，從這次的起點重飛（Create 或退格鍵 換一個地方）"); StatusUntil = FPlatformTime::Seconds() + 4;
 		}
 	}
 	Rumble(!bHold);
+	bPullUp = !bHold && azrsnd::GroundDanger(Air.pos, Air.vel, [this](double X, double Z) { return GroundAt(-Z, X); }); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp, bHold ? 0.0 : Dt);
 	const double T = Path.End() - Step + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
 	CamDef.scale = Chase.noseView ? 1.0 : 0.60086062 / 0.41421356;      // 視角從 62 收到 45 度，機身會變大頂到畫面邊；照比例退後，機身大小跟網頁版一樣
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); });
@@ -206,6 +211,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	// 網頁的視角是 62 度，邊緣的雲會被拉扯；收到 45 度，加速時變寬的比例照網頁【提案】
 	VerticalFovDeg = float(FMath::RadiansToDegrees(2 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(C.fovDeg / 2)) * 0.41421356 / 0.60086062)));
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);
+	if (Overlay.IsValid()) { const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{
