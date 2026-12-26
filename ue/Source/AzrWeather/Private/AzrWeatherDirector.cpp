@@ -244,8 +244,8 @@ static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 0.5f
 static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 2.0f, TEXT("同上：沒有雲的地方一次跳幾步（4＝不變）。步數減半時要一起改 2，不然會跳過高空薄雲，出現一條條橫線"));
 static TAutoConsoleVariable<int32> CVarKitLite(TEXT("azr.KitLite"), 0, TEXT("元件天空的雲用精簡版材質：1＝用得到的時候換上（用不到的功能從著色器裡拿掉，畫面照理一樣）、0＝一律完整版【提案，未在 Unreal 量】"));
 static TAutoConsoleVariable<int32> CVarCloudVol(TEXT("azr.CloudVol"), 0, TEXT("1＝固定在世界座標的立體雲（M_AzrCloudVol，ue/Scripts/build_cloud_vol.py）代替元件天空的低雲；0＝舊的雲【提案】"));
-static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 25.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。所有方向、所有高度都一樣長【提案】"));
-static double VolStepM() { return FMath::Clamp(double(CVarVolStep.GetValueOnAnyThread()), 10.0, 200.0); }
+static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 7.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。打光一步只算一次，25 m 時濃雲的灰面會有砂紙狀顆粒。所有方向、所有高度都一樣長【提案】"));
+static double VolStepM() { return FMath::Clamp(double(CVarVolStep.GetValueOnAnyThread()), 5.0, 200.0); }
 static TAutoConsoleVariable<int32> CVarTrueSun(TEXT("azr.TrueSun"), 1, TEXT("（azr.CloudVol 1 才生效）1＝真的太陽光：雲、天空、曝光只由太陽和月亮在哪決定；0＝固定立體雲配舊的打光【提案】"));
 static TAutoConsoleVariable<int32> CVarKitWetMode(TEXT("azr.KitWetMode"), -1, TEXT("陰、雨、雷雨的雲：-1＝全解析度直接畫、0＝四分之一解析度累積、1＝二分之一"));
 static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 1, TEXT("日落到入夜的光色照 AzrDuskKeys.json 的關鍵點連續變化：0＝關、1＝開（遊戲預設；拍圖不套）、2＝拍圖也套（拍玩家看到的樣子）。開著時太陽低於 8 度的光色由關鍵點決定，認可的日落 08、09 會變【提案】"));
@@ -919,7 +919,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		LastRealHighDist = DistKey;
 		GKitFarK = KitFarK;
 		bCloudDuskSteps = bDuskSteps;
-		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bFixedVol ? 4.f : bDuskSteps ? (KitFarK > 1.0 ? FMath::Max(2.f, FMath::RoundToFloat(F((A[P::CloudRealKitUCov] <= 0.0 ? 6.0 : 3.0) * KitFarStep))) : 2.f) : bKitFastDay ? CVarKitDayZero.GetValueOnGameThread() : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
+		if (RealLook(A)) if (IConsoleVariable* ZC = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"))) if (const float Z = bFixedVol ? F(FMath::Max(1.0, FMath::FloorToDouble(100.0 / VolStepM()))) /* 空的地方一次跳約 100 m，和 AzrVol_Near 的 185 m 配合 */ : bDuskSteps ? (KitFarK > 1.0 ? FMath::Max(2.f, FMath::RoundToFloat(F((A[P::CloudRealKitUCov] <= 0.0 ? 6.0 : 3.0) * KitFarStep))) : 2.f) : bKitFastDay ? CVarKitDayZero.GetValueOnGameThread() : 4.f; ZC->GetFloat() != Z) ZC->Set(Z, ECVF_SetByCode);
 		if (RealLook(A) && (!bHaveCloudTraceMode || bLow != bCloudLowMode))
 		{
 			if (IConsoleVariable* ModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.Mode"))) ModeCVar->Set(bLow ? 1 : 0, ECVF_SetByCode);
