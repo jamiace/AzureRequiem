@@ -75,12 +75,13 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 //   detail＝小鼓包亮、凹處暗（一格 170 m，存不下小鼓包）
 static const float AZRS_SUN_MAX = 6.0;
 static const float AZRS_SUN_DIR = 2.0;
-float AzrVolSun_Baked(float4 v, float3 d, float detail)
+float AzrVolSun_Baked(float4 v, float3 d, float detail, float lz)
 {
 	float3 w = F3(v.x, v.y, v.z) * 2.0 - F3(1.0, 1.0, 1.0);
 	// 最深的暗面：格子裡少了遠處雲互相反照的光（只有光子追蹤的四成），剩下全是天空的藍，看起來一大片平。越暗補越多、亮一點就不補：
 	// 導演 12-26 圈過說好的灰雲（東南西北、島上空）平均差 2 以內（滿分 255，離線）【提案】
-	float F = v.w * v.w * AZRS_SUN_MAX; F = F * (1.0 + 3.0 * exp(-F / 0.10));
+	//   太陽 10 度以下慢慢收、3 度以下只補三分之一（lz＝光源多高的正弦）：17:50 補滿時暗面的陽光那份比光子追蹤多三到八成，紫的暗面被染成紅褐；完全不補又只剩一半
+	float F = v.w * v.w * AZRS_SUN_MAX; F = F * (1.0 + lerp(1.0, 3.0, smoothstep(0.05, 0.17, lz)) * exp(-F / 0.10));
 	return F / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
 }
 // 預先算好的陽光一格 170 m，雲面上朝太陽和背太陽的兩邊被平均成一樣亮。用同一套光子、細四倍的格子算過答案（render.cpp 的 f 模式）：
@@ -188,7 +189,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 	const float3 fc = AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp); const float th = LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS);
 	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc.xy, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
-	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
+	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y), L.z) * AzrVolSun_Side(fc)); }
 	if (P.fade > 0.0 && P.t < 600.0) { const float g = lerp(AzrVol_InLight(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), L, VolS, VolV, Shape, Smp), 1.0, smoothstep(400.0, 600.0, P.t)); sun *= g; o.Sky *= g; }      // 雲裡面濃淡的明暗
 	const float k = e * AzrSunLight_EmissiveOnce(e, Real, MsOcc); SunEm = sun * k; Emissive = o.Sky * (AZR_SL_ALBEDO * k) + SunEm; return e;
 }

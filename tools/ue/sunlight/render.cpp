@@ -310,7 +310,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix);
 						if (!SunVName.empty() && k == (J[48] > 0 ? 0 : 1))      // 陽光：直射一次照引擎算，散射兩次以上讀預先算好的立體圖。平均往哪走的那一份讓朝太陽看比較亮
 						{
-							Q[0] = Q[0] + l * (J[68] * phs[k][0] * exp(-od)); E = E + l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y)) * AzrVolSun_Side(fc)); continue;
+							Q[0] = Q[0] + l * (J[68] * phs[k][0] * exp(-od)); E = E + l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y), (J[48] > 0 ? sun : moon).z) * AzrVolSun_Side(fc)); continue;
 						}
 						for (int m = 0; m < OCT; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * inl * (1 - tr) * T); for (int k = 0; k < OCT; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
@@ -347,6 +347,18 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 	f = fopen(out, "wb"); fwrite(O.data(), 4, O.size(), f); fclose(f);
 }
 
+#ifdef AZR_VOL
+template<class A, class B, class C> static inline float clamp(A a, B b, C c) { return a < b ? b : a > c ? c : a; }
+#include "AzrSeaShadow.ush"
+// 雲影圖（同遊戲的 AzrSM_Draw）：工作檔 7 個 float＝往太陽的方向（東北上）、中心東、中心北、邊長 m、含不含上層雲；n＝幾格見方。每格＝陽光穿過 AZRSM_ZA 高度那一點剩幾成
+static void shadowmap(const char* in, const char* out, int n)
+{
+	float q[7]; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 7, f) != 7) exit(3); fclose(f);
+	std::vector<float> o((size_t)n * n); float3 L(q[0], q[1], q[2]); float k = 1300.f / L.z, HiKind = 0;
+	tx::par(n, [&](int y) { for (int x = 0; x < n; x++) { float3 M = F3(q[3] + ((x + .5f) / n - .5f) * q[5] - L.x * k, q[4] + ((y + .5f) / n - .5f) * q[5] - L.y * k, 0); float v = AzrSea_Through(AzrSea_Tau(M, L, 0), L.z); if (q[6] > 0) v *= AzrHi_Through(M, L, HiKind); o[(size_t)y * n + x] = v; } });
+	f = fopen(out, "wb"); fwrite(o.data(), 4, o.size(), f); fclose(f);
+}
+#endif
 int main(int argc, char** v)      // 雲只讀一次，之後每行一格：工作檔 輸出 ue|pt 光子數
 {
 	FILE* f; 
@@ -365,6 +377,7 @@ int main(int argc, char** v)      // 雲只讀一次，之後每行一格：工�
 	char a[512], b[512], md[32]; int spp; while (scanf("%511s %511s %31s %d", a, b, md, &spp) == 4) { GLit = 0;
 #ifdef AZR_VOL
 		if (md[0] == 's') { solve(a, b, spp, v[1]); puts("ok"); fflush(stdout); continue; }
+		if (md[0] == 'm') { shadowmap(a, b, spp); puts("ok"); fflush(stdout); continue; }
 		if (md[0] == 'b') { bake(a, b, spp, v[1]); puts("ok"); fflush(stdout); continue; }
 #endif
 		{      // 模式 ue:<時刻 A>:<時刻 B>:<混多少>＝讀預先算好的陽光
