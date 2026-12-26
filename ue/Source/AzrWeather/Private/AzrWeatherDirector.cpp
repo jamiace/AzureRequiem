@@ -1659,7 +1659,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->SetLightColor(FLinearColor::White);
 		SunLight->SetIndirectLightingIntensity(1.f);
 		SunLight->SetEnableLightShaftBloom(false);
-		SunLight->SetLightSourceAngle(0.54f);
+		SunLight->SetLightSourceAngle(1.6071f);      // 照網頁版放大三倍（VolumetricSky.ts 40.7 版），導演認可的日落 08、09 也是；真實是 .54。引擎會把同樣的光分到比較大的盤上，總亮度不變
 		SunLight->bCastCloudShadows = true;
 		SetFloatByName(SunLight, TEXT("CloudShadowExtent"), AppliedParams[P::SunRealShadowKm]);
 		SunLight->MarkRenderStateDirty();

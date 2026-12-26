@@ -115,6 +115,7 @@ class Air:
     def ground(s): return s.k.E * s.k.sun_trans(0.0) * max(np.sin(np.radians(s.el)), 0) + s.k.irradiance(0.0)
 
 
+SUNANG = 1.6071      # 太陽看起來多大（度）：網頁版放大三倍（VolumetricSky.ts 40.7 版），認可的日落也是；真實是 .54。同 AzrWeatherDirector.cpp 的 SetLightSourceAngle
 def sundisc(el): return DISC + (DISCHI - DISC) * float(ss((el - 2) / 4) * ss((29 - el) / 7))      # 傍晚太陽 2～29 度之間留多一點：.05 時像一顆小月亮，光散不出來（12-26 實拍）【提案】。同 TrueSunDisc
 BLOOM = (.10, (.30, .12, .10, .10, .25, .10)); DISC = .05; DISCHI = .25      # 泛光強度、六層各佔多少；太陽盤壓低後剩幾成【提案】
 
@@ -310,7 +311,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     ray = (shadowmap(vol, vec(saz, sel), cam, P.get("hi", 0)), cam, vec(saz, sel)) if P.get("ray", 0) and cam[2] < SMZ and sel0 > 1.2 else None
     for A, s, r in [(A, vec(A.az, A.el), A.E) for A in airs]:
         S = A.sky(a4, np.maximum(e4, -dip + .02), hk); bg += (1 - sw) * Z(S); m = d @ s; t = disc(A, hk)
-        if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None], (1 - sw) * t * r / 6.8e-5 * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
+        if r > 1: bg += np.where((m > np.cos(np.radians(SUNANG / 2)))[..., None], (1 - sw) * t * r / (2 * np.pi * (1 - np.cos(np.radians(SUNANG / 2)))) * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
         if sea.any():
             dist = cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3); dist = np.minimum(dist, np.sqrt(2 * U.RB * hk)); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
             ref = Z(A.sky(a4, np.clip(np.abs(e4) + 5, 2, 80), .01)); H = s - d; H /= np.linalg.norm(H, axis=-1, keepdims=True); tn = (1 - H[..., 2] ** 2) / H[..., 2] ** 2; gl = np.exp(-tn / .035) / (np.pi * .035 * H[..., 2] ** 4) / (4 * np.maximum(-d[..., 2], .03)) * F * .5
