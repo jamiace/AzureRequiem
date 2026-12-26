@@ -515,7 +515,7 @@ class Graph(object):
         fail("接不上 / cannot connect %s → %s.%s" % (a.get_name(), b.get_name(), names))
         return False
 
-    def custom(self, desc, code, inputs, out_type, x=-700, include=None):
+    def custom(self, desc, code, inputs, out_type, x=-700, include=None, outputs=None):
         c = self.node(unreal.MaterialExpressionCustom, x)
         setp(c, "description", desc)
         setp(c, "code", code)
@@ -526,6 +526,11 @@ class Graph(object):
             ci.set_editor_property("input_name", n)
             ins.append(ci)
         setp(c, "inputs", ins)
+        if outputs:      # 附加輸出 [(名稱, 型別)]：一次算完、多個地方用；接的時候寫 (節點, 名稱)
+            outs = []
+            for n, t in outputs:
+                o = unreal.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
+            setp(c, "additional_outputs", outs)
         setp(c, "include_file_paths", [include or CLOUD_USH])
         for n, src in inputs:      # src 可以是 (節點, 輸出名稱)
             node, out = src if isinstance(src, tuple) else (src, "")
