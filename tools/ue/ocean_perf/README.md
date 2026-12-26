@@ -11,7 +11,7 @@
 | 開關 | 意思 |
 |---|---|
 | `azr.OceanOff` | 只量時間，畫面會不對；數字相加：1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏 |
-| `r.Water.SingleLayer.RefractionDownsampleFactor` 4 | 折射用的畫面縮成四分之一（引擎的開關，只量時間；憑印象寫的名稱，記錄檔說找不到就跳過這一項） |
+| `r.Water.SingleLayer.RefractionDownsampleFactor` 4 | 折射用的畫面縮成四分之一（引擎的開關，5.4 的清單查得到，5.9 沒確認；記錄檔說找不到就跳過這一項。只量時間，不是候選） |
 | `azr.OceanMesh` 0、1 | 海面網格：現在的／外圈一圈圈減半 |
 | `azr.OceanSkip` 0、1 | 照舊全部讀／結果用不到的不讀 |
 
