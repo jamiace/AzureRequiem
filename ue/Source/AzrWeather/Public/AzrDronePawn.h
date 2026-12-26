@@ -53,7 +53,7 @@ public:
 
 	/** 網頁 three.js 的垂直視角（度）；UE 相機用水平視角，每格依畫面比例換算 */
 	UPROPERTY(EditAnywhere, Config, Category = "AzrWeather")
-	float VerticalFovDeg = 60.f;
+	float VerticalFovDeg = 45.f;      // 16:9 時水平 73 度。原本 60（水平 92 度）最左最右放大到中央的 2.05 倍，近雲在畫面邊緣被拉扯；45 度是 1.54 倍。飛機追尾鏡頭要用同一個值【提案】
 
 private:
 	void ReadInput(azrw::DroneInput& In, bool& bBookmark, int32& BookmarkIdx);
