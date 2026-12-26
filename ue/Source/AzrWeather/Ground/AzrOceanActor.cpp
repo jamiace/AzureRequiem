@@ -225,6 +225,7 @@ void AAzrOceanActor::UpdateV2()
 	{
 		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
+		D->ApplyIsleShadow(MaterialV2, true);
 		if (SkyBound != D->CurrentSkySerial()) { SkyBound = D->CurrentSkySerial(); D->BindSky(MaterialV2); D->BindSky(SunVisMat); }
 	}
 	// 3. 三層浪的增益、尖銳度、白浪門檻（AzrGroundCore OceanV2Compute；輸入沒變就不重算）

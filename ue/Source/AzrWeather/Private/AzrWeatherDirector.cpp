@@ -525,13 +525,14 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	const bool bSun = TrueSun();
 	const bool bSunSwitched = bSun != bTrueSunWas;
 	bTrueSunWas = bSun;
-	if (bSunSwitched && !bSun) EndTrueSun();
+	if (bSunSwitched && !bSun) { EndTrueSun(); EndIsleShadow(); }
 	UpdateFarPano();
 	ApplyToScene(bSunSwitched);
 	if (bSun) ApplyTrueSun(bSunSwitched);
 	PushMPC();
 	UpdateCloudDisturb(Dt);
 	UpdateCloudShadowMap();
+	UpdateIsleShadow(Dt);
 	PushCloudPass();
 	UpdateNightDome();
 }

@@ -114,6 +114,10 @@ public:
 	/** 風把雲吹走的累積距離（m；X＝北、Y＝東），錄飛行時記進 csv 給逐格檢查用 */
 	/** 把雲影圖交給用到它的材質（海面、太陽的 Light Function） */
 	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
+	/** 把島的影子圖交給用到它的材質（AzrIslandShadowMap.cpp）。bForSun＝乘在太陽光上的，月亮當班時是 false */
+	void ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bForSun) const;
+	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
+	bool IsleShadowReplacesCasters() const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);
@@ -185,6 +189,14 @@ private:
 	/** 雲影圖：每格畫一小塊，海面和島每點查一次，不必各自往太陽走（AzrCloudShadowMap.cpp、AzrSeaShadow.ush） */
 	void UpdateCloudShadowMap();
 	void BeginShadowMapRound(int32 Round);
+	/** 島的影子圖：背景算、分很多格傳（azr.IsleShadowMap）；沒照到地面的燈不畫影子（azr.NightShadowSkip） */
+	void UpdateIsleShadow(double Dt);
+	void EndIsleShadow();
+	TSharedPtr<struct FAzrIsleShadowState> IsleSh;
+	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> IsleShTex;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> IsleMoonMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IsleMoonMid;
+	bool bIsleShTried = false, bIsleMoonOn = false;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> ShRT;            // 三張輪流：上一張、這一張、正在畫的
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ShMid;         // 三張 × 三圈
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
