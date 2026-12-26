@@ -85,30 +85,34 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	const double Hum = CVarF14Hum.GetValueOnGameThread(); struct FPuff { FVector C; double R, A, Rot, D; int32 Cell; }; TArray<FPuff> Ps;
 	// ---- 煙團：往回看最長壽命 .36 秒內噴出來、現在還在的每一顆
 	//      候選的時刻固定（每秒最多 Rate 顆），噴不噴看那一刻的強度抽籤：強度一直在變，已經噴出來的也不會移位
-	const auto Emit = [&](uint32 Id, double Rate, const PuffKind& K, TFunctionRef<double(const PlaneState&, FVector&, double&, double&)> Src)      // Src：強度（≤ 0 不噴）、位置、大小倍率、這一刻每秒幾顆
+	//      煙團跟著飛機「實際移動的方向」走（網頁 s.vel），不是機鼻方向：攻角大時照機鼻走，整團霧會往上飄到飛機前面
+	const auto Emit = [&](uint32 Id, double Rate, const PuffKind& K, TFunctionRef<double(double, const PlaneState&, FVector&, double&, double&)> Src)      // Src：強度（≤ 0 不噴）、位置、大小倍率、這一刻每秒幾顆
 	{
 		if (Rate <= 0) return;
 		for (int64 J = FMath::CeilToInt64((T - K.life1) * Rate); J <= FMath::FloorToInt64(T * Rate); J++)
 		{
 			const double T0 = J / Rate, Age = T - T0; const uint32 U = static_cast<uint32>(J); const auto R = [&](uint32 C) { return Rand(Id, U, C); }; const double Life = FMath::Lerp(K.life0, K.life1, R(0)); if (Age >= Life || T0 < 0) continue;
-			const PlaneState E = Path.At(T0); FVector P; double Sc = 1, Now = Rate; const double W = Src(E, P, Sc, Now); if (W <= 0 || R(6) * Rate >= Now) continue;
-			const FVector V = Vec(E.fwd) * (E.speed * (K.vx > 0 ? .93 : .97)) + FVector((R(1) * 2 - 1) * K.vx, (R(2) * 2 - 1) * K.vx, R(3) * K.vy); P += V * (100 * (1 - FMath::Exp(-K.drag * Age)) / K.drag);
+			const PlaneState E = Path.At(T0); FVector P; double Sc = 1, Now = Rate; const double W = Src(T0, E, P, Sc, Now); if (W <= 0 || R(6) * Rate >= Now) continue;
+			const FVector V = Vec(Path.At(T0).pos - Path.At(T0 - .05).pos) * (20 * (K.vx > 0 ? .93 : .97)) + FVector((R(1) * 2 - 1) * K.vx, (R(2) * 2 - 1) * K.vx, R(3) * K.vy); P += V * (100 * (1 - FMath::Exp(-K.drag * Age)) / K.drag);
 			const double X = Age / Life, A = FMath::Min(K.aMax, K.aK * W) * PuffFade(X), D = (P - Cam).Size(); const double Near = FMath::SmoothStep(200.0, 600.0, D); if (A * Near < .004) continue;      // 2～6 m 內的淡掉，不會貼著鏡頭糊一片
 			Ps.Add({P, .5 * PuffSize(K.s0, K.s1, X) * Sc * 100, A * Near, R(4) * Two, D, static_cast<int32>(R(5) * 3.999)});
 		}
 	};
 	const auto Jit = [](uint32 Id, double T0, FVector& P) { const uint32 Q = static_cast<uint32>(FMath::RoundToInt64(T0 * 1000)); P.X += (Rand(Id, Q, 11) * 2 - 1) * 25; P.Y += (Rand(Id, Q, 12) * 2 - 1) * 25; };
-	if (FMath::Max3(WingVapor(S, Hum), WingVapor(Path.At(T - .18), Hum), WingVapor(Path.At(T - .36), Hum)) > .05)
+	// 機翼水氣的強度取前 .7 秒的平均：直接跟著拉桿走，機身外會忽然冒出一大團、不到 1 秒又整團不見（12-26 即時錄影）【提案】
+	double Vap[24]; constexpr double VapStep = .05; for (int32 I = 0; I < 24; I++) Vap[I] = WingVapor(Path.At(T - I * VapStep), Hum);
+	const auto Soft = [&](double T0) { const double X = FMath::Clamp((T - T0) / VapStep, 0.0, 8.999); const int32 K = int32(X); double A = 0, B1 = 0; for (int32 I = 0; I < 14; I++) { A += Vap[K + I]; B1 += Vap[K + 1 + I]; } return FMath::Lerp(A, B1, X - K) / 14; };
+	if (FMath::Max3(Soft(T), Soft(T - .18), Soft(T - .36)) > .05)
 	{
-		const auto Wing = [&](const PlaneState& E, double On, double& Sc) { const double W = WingVapor(E, Hum); Sc = .85 + .3 * FMath::Clamp(W, 0.0, 1.0); return W > On ? W : 0.0; };
+		const auto Wing = [&](double T0, double On, double& Sc) { const double W = Soft(T0); Sc = .85 + .3 * FMath::Clamp(W, 0.0, 1.0); return W > On ? W : 0.0; };
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Emitters); I++)
 		{
 			const Emitter& E = Emitters[I]; const auto Rate = [&E](double W) { return PuffAmount * LineK(W) * E.rate * (E.kind == 1 ? .35 + .65 * FMath::Min(1.0, W) : 1); };
-			Emit(I + 1, Rate(2), E.kind == 1 ? PuffTail : PuffWing, [&](const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, E.on, Sc); Now = Rate(W); if (W > 0) { P = PointAt(Q, E.node, FVector3f(E.x, E.y, E.z)); Jit(I + 1, P.X, P); } return W; });
+			Emit(I + 1, Rate(2), E.kind == 1 ? PuffTail : PuffWing, [&](double T0, const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(T0, E.on, Sc); Now = Rate(W); if (W > 0) { P = PointAt(Q, E.node, FVector3f(E.x, E.y, E.z)); Jit(I + 1, P.X, P); } return W; });
 		}
-		for (int32 I = 0; I < Fins.Num(); I++) Emit(100 + I, 60 * PuffAmount, PuffFin, [&](const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(Q, .05, Sc); Sc = 1; Now = 60 * PuffAmount * (.35 + .65 * FMath::Min(1.0, W)); if (W > 0) P = PointAt(Q, Fins[I], FVector3f(0, 0, 0)); return W; });
+		for (int32 I = 0; I < Fins.Num(); I++) Emit(100 + I, 60 * PuffAmount, PuffFin, [&](double T0, const PlaneState& Q, FVector& P, double& Sc, double& Now) { const double W = Wing(T0, .05, Sc); Sc = 1; Now = 60 * PuffAmount * (.35 + .65 * FMath::Min(1.0, W)); if (W > 0) P = PointAt(Q, Fins[I], FVector3f(0, 0, 0)); return W; });
 	}
-	if (SonicVapor(S, Hum) > .02) Emit(200, 600 * PuffAmount, PuffSonic, [&](const PlaneState& Q, FVector& P, double&, double& Now)
+	if (SonicVapor(S, Hum) > .02) Emit(200, 600 * PuffAmount, PuffSonic, [&](double, const PlaneState& Q, FVector& P, double&, double& Now)
 	{
 		const uint32 J = static_cast<uint32>(FMath::RoundToInt64(Q.pos.x * 100)); const double An = Rand(200, J, 6) * Two, R = FMath::Lerp(.85, 1.25, Rand(200, J, 7)) * 9.4 * .42; const FVector Rt = Vec(Cross(Q.up, Q.fwd));
 		P = (Vec(Q.pos) + Rt * (FMath::Cos(An) * R) + Vec(Q.up) * (FMath::Sin(An) * R) - Vec(Q.fwd) * (3 * Rand(200, J, 8))) * 100; const double C = SonicVapor(Q, Hum); Now = 60 * (4 + 6 * C) * PuffAmount; return C > .05 ? C : 0.0;
@@ -151,11 +155,11 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		const FVector F = (Cam - P.C).GetSafeNormal(), X = (FVector::UpVector ^ F).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector), Y = F ^ X, A = X * (P.R * FMath::Cos(P.Rot)) + Y * (P.R * FMath::Sin(P.Rot)), C = Y * (P.R * FMath::Cos(P.Rot)) - X * (P.R * FMath::Sin(P.Rot));
 		const int32 V = B.Vert(P.C - A - C, F, 0, 0, 0, P.Cell, P.A, 0); B.Vert(P.C + A - C, F, 1, 0, 0, P.Cell, P.A, 0); B.Vert(P.C + A + C, F, 1, 1, 0, P.Cell, P.A, 0); B.Vert(P.C - A + C, F, 0, 1, 0, P.Cell, P.A, 0); B.Quad(V, V + 1, V + 2, V + 3);
 	}
-	// ---- 翼尖尾跡：沿翼尖這 1.7 秒走過的地方拉一條細帶子，朝向鏡頭
+	// ---- 翼尖尾跡：沿翼尖這 1.7 秒走過的地方拉一條細帶子，朝向鏡頭。濃淡取前 .4 秒的平均，慢慢拉出來、慢慢收掉【提案】
 	for (int32 Sd = 0; Sd < 2; Sd++)
 	{
 		constexpr double Life = 1.7; const double Step = FMath::Max(2.5 / FMath::Max(S.speed, 60.0), Life / 170); struct FPt { FVector P; double A, Age; }; TArray<FPt> R; const int64 J1 = FMath::FloorToInt64(T / Step);
-		const auto At = [&](double T0) { const PlaneState E = Path.At(T0); const WingTip& W = Tips[Sd]; const double K = TipVapor(E, Hum, Sd ? 1 : -1, T0); R.Add({PointAt(E, W.node, FVector3f(W.x, W.y, W.z)), K > .03 ? K : 0.0, T - T0}); };
+		const auto At = [&](double T0) { const PlaneState E = Path.At(T0); const WingTip& W = Tips[Sd]; double K = 0; for (int32 I = 0; I < 6; I++) K += TipVapor(Path.At(T0 - I * .08), Hum, Sd ? 1 : -1, T0) / 6; R.Add({PointAt(E, W.node, FVector3f(W.x, W.y, W.z)), K > .03 ? K : 0.0, T - T0}); };
 		At(T); for (int64 J = J1; J >= 0 && T - J * Step < Life; J--) if (T - J * Step > 1e-4) At(J * Step);      // 固定的時刻取點，尾巴不會一格一格抖
 		double Along = 0; int32 L0 = -1;
 		for (int32 I = 0; I < R.Num(); I++)

@@ -439,6 +439,7 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 	}
 	if (CloudComp) WebCloudMat = CloudComp->Material.LoadSynchronous();
 	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad());
+	RainLensMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrRainLens.M_AzrRainLens"), nullptr, LOAD_NoWarn | LOAD_Quiet);      // 開場就載，第一次下雨才不會停一下
 	KitCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKit.M_AzrCloudKit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	VolCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVol.M_AzrCloudVol"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	VolSunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVolSun.M_AzrCloudVolSun"), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -1459,7 +1460,16 @@ void AAzrWeatherDirector::PushCloudPass()
 	if (In.bOn)
 	{
 		In.VolS = CloudPassTex[0]; In.VolV = CloudPassTex[1]; In.VolG0 = CloudPassTex[2]; In.VolG1 = CloudPassTex[3]; In.Shape = CloudPassTex[4]; In.VolHi = CloudPassTex[5];
-		if (!bCloudPassSunTried) { bCloudPassSunTried = true; CloudPassSun = LoadObject<UTexture>(nullptr, TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolSun.VT_AzrVolSun")); }
+		if (!bCloudPassSunTried) { bCloudPassSunTried = true; CloudPassSun = LoadObject<UTexture>(nullptr, TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolSun.VT_AzrVolSun"));
+		}
+		// 引擎的立體圖超過 512 層會默默丟掉後面的：份數不對就大聲說（12-26 有一半陽光沒進遊戲，沒人發現）。貼圖還沒準備好時寬是 0，等有了再數一次
+		if (CloudPassSun && !bCloudPassSunCounted && CloudPassSun->GetSurfaceWidth() > 0.f && CloudPassSun->GetSurfaceDepth() > 0.f)
+		{
+			bCloudPassSunCounted = true;
+			const int32 N = FMath::RoundToInt(CloudPassSun->GetSurfaceWidth() / 512.f * CloudPassSun->GetSurfaceDepth() / 32.f);
+			if (N == 32) UE_LOG(LogAzrWeather, Display, TEXT("雲的陽光：裝了 32 份（要 32 份）"));
+			else UE_LOG(LogAzrWeather, Error, TEXT("雲的陽光只有 %d 份，不是 32 份：除了對應的那個時刻，雲的明暗都是錯的，不能拿來錄影或比對"), N);
+		}
 		In.VolSun = CloudPassSun;
 		In.WindM = GetCloudWindOffsetM();
 		// 和雲材質讀同一份參數（ApplyTrueSun 剛寫進去的），兩邊的光才會一模一樣
@@ -1518,6 +1528,11 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	Surf(SunLight, T.sunOnSea, LastSunSurf);
 	Surf(MoonLight, T.moonOnSea, LastMoonSurf);
 	TrueSunOnSea = F(T.sunOnSea);
+	if (const double Disc = FMath::RoundToDouble(azrw::TrueSunDisc(SunState.elevationDeg) * 512.0) / 512.0; bFirst || Disc != LastTrueSunDisc)
+	{
+		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(F(Disc), F(Disc), F(Disc), 1.f));
+		LastTrueSunDisc = Disc;
+	}
 
 	if (bFirst)
 	{
@@ -1527,8 +1542,6 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->SetIndirectLightingIntensity(1.f);
 		SunLight->SetEnableLightShaftBloom(false);
 		SunLight->SetLightSourceAngle(0.54f);
-		const float Disc = F(azrw::kTrueSunDisc);
-		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc, Disc, 1.f));
 		SunLight->bCastCloudShadows = true;
 		SetFloatByName(SunLight, TEXT("CloudShadowExtent"), AppliedParams[P::SunRealShadowKm]);
 		SunLight->MarkRenderStateDirty();
@@ -1583,10 +1596,11 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
-	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze))
+	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight))
 	{
 		LastTrueSunHaze = Hz;
 		LastTrueSunDayHaze = Dh;
+		LastTrueSunTwilight = Tw;
 		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
 		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
@@ -1599,7 +1613,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SkyComp->SetMieAbsorption(C);
 		SkyComp->SetMieAnisotropy(F(Mix(.8, .86)));
 		SkyComp->SetMieExponentialDistribution(F(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0)));
-		SkyComp->SetOtherAbsorption(FLinearColor(F(Mix(azrw::kTrueSunOzone[0], azrw::kTrueSunHazeOzone[0])), F(Mix(azrw::kTrueSunOzone[1], azrw::kTrueSunHazeOzone[1])), F(Mix(azrw::kTrueSunOzone[2], azrw::kTrueSunHazeOzone[2]))));
+		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); return F(V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw); };
+		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
 	}
 
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角

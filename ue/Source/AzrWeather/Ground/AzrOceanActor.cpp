@@ -147,10 +147,12 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 	// 固定立體雲開著（azr.CloudVol 1）就看那片雲，關掉看舊的雲；中途切換時重新載一次
 	static IConsoleVariable* VolVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudVol"));
 	const bool bVol = VolVar && VolVar->GetInt() > 0;
-	if (bOn && (!bSunVisTried || bVol != bSunVisVol))
+	// 開場就載入、先畫幾格暖身：等太陽降到 14 度才載，遊戲會停住一下（12-26 入夜錄影 1 分 09 秒那次）
+	if (!bSunVisTried || bVol != bSunVisVol)
 	{
 		bSunVisTried = true;
 		bSunVisVol = bVol;
+		SunVisWarm = 0;
 		bSunVisOn = false;      // 換雲那一格直接換新值，不從舊值慢慢接
 		SunVisMat = nullptr;
 		UMaterialInterface* M = bVol ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVolVis.M_AzrCloudVolVis")) : nullptr;
@@ -179,6 +181,11 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 		SunVisMat->SetScalarParameterValue(NMix, bCut ? 1.f : 1.f - FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / 0.6f));
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
 		SunVisCam = C;
+	}
+	else if (SunVisMat && SunVisRT && Cam && SunVisWarm < 30)
+	{
+		SunVisWarm++;      // 海面還接著白圖，畫了也看不到；真的用到的第一格會整張換新
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
 	}
 	bSunVisOn = bDraw;
 }

@@ -355,8 +355,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		else
 		{
 			// 雲面：[t, t + ds] 這一段取一點
-			float len = min(ds, tEnd - t), tq = t + (0.5 + (xi - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK; float2 f = AzrP_FineP(q, AzrVol_Dist(q, pq, P_VOL), pq); GN[1]++;
+			float len = min(ds, tEnd - t), tq = t + (0.5 + (xi - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); float2 f = AzrP_FineP(q, sq, pq); GN[1]++;
 			if (Plane > 0.0 && tq < 160.0) AzrVolHaze = AzrVol_Haze(q, P_VOL);
+			AzrVolIn = Plane > 0.0 && tq < 600.0 ? lerp(AzrVol_In(q, sq, P_VOL), 1.0, smoothstep(400.0, 600.0, tq)) : 1.0;
 			float x = AzrVol_Ext(f.x, AzrVol_Soft(pq), q.z, AZRV_DEN(q, pq), f.y) * AzrVol_NearFadeD(tq, AwayB.w) * len;
 			gTau += x; gT += x * tq; gPit += x * f.y; if (x > 1e-6) gLen += len; t += len;
 			// 雲面外面，或很薄：下一段走長一點。離線照同一條式子模擬四個角度，取樣少一半以上，透光平均差萬分之六以內
@@ -374,6 +375,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			const float th = (HighOn > 0.5 ? AzrHi_Through(q, SunDir, P_HI) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pl, false), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
 			// 陽光：直射一次的自己算（真的影子），散射兩次以上的讀 VolSun，同 AzrVolSun_Media
 			if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
+			if (Plane > 0.0 && tl < 600.0) o.Sky *= lerp(AzrVol_InLight(q, AzrVol_Dist(q, pl, P_VOL), SunDir, P_VOL), 1.0, smoothstep(400.0, 600.0, tl));      // 雲裡面濃淡的明暗（天光和散射兩次以上的陽光一起）
 			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0;
 			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5); }
 			float w = A.T * gLen / AZRP_REFSTEP; A.WT += w * tl; A.WSum += w;
