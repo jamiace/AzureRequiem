@@ -1537,20 +1537,22 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
-	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze))
+	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze))
 	{
 		LastTrueSunHaze = Hz;
+		LastTrueSunDayHaze = Dh;
 		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
+		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
 		double Mie[3];
-		for (int32 I = 0; I < 3; I++) Mie[I] = Mix(azrw::kTrueSunMie[I], azrw::kTrueSunHazeMie[I]);
+		for (int32 I = 0; I < 3; I++) Mie[I] = Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]);
 		const FLinearColor C(F(Mie[0] / Mie[2]), F(Mie[1] / Mie[2]), 1.f);
-		SkyComp->SetMieScatteringScale(F(Mix(azrw::kTrueSunMieScatter, azrw::kTrueSunHazeScatter) * Mie[2]));
+		SkyComp->SetMieScatteringScale(F(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter) * Mie[2]));
 		SkyComp->SetMieScattering(C);
-		SkyComp->SetMieAbsorptionScale(F(Mix(azrw::kTrueSunMieAbsorb, azrw::kTrueSunHazeAbsorb) * Mie[2]));
+		SkyComp->SetMieAbsorptionScale(F(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb) * Mie[2]));
 		SkyComp->SetMieAbsorption(C);
 		SkyComp->SetMieAnisotropy(F(Mix(.8, .86)));
-		SkyComp->SetMieExponentialDistribution(F(Mix(1.2, 1.0)));
+		SkyComp->SetMieExponentialDistribution(F(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0)));
 		SkyComp->SetOtherAbsorption(FLinearColor(F(Mix(azrw::kTrueSunOzone[0], azrw::kTrueSunHazeOzone[0])), F(Mix(azrw::kTrueSunOzone[1], azrw::kTrueSunHazeOzone[1])), F(Mix(azrw::kTrueSunOzone[2], azrw::kTrueSunHazeOzone[2]))));
 	}
 
@@ -1569,7 +1571,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.bOverride_ColorContrastShadows = true;
 	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);
 	S.bOverride_ColorGainShadows = true;
-	S.ColorGainShadows = FVector4(F(Soft.gain), F(Soft.gain), F(Soft.gain), 1.f);
+	S.ColorGainShadows = FVector4(F(Soft.gainRed), F(Soft.gain), F(Soft.gain), 1.f);
 	S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = S.bOverride_FilmShoulder = true;
 	S.ColorCorrectionShadowsMax = F(Soft.shadowsMax);
 	S.FilmToe = F(Soft.filmToe);

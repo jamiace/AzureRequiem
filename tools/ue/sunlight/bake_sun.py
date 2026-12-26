@@ -4,7 +4,7 @@
 import os, sys, time, numpy as np
 import light as L
 
-N = 30      # 每一格平均放幾顆光子出發
+N = int(os.environ.get("AZR_BAKE_N", 30))      # 每一格平均放幾顆光子出發
 
 
 ELS = (-2.4, -.9, .5, 2., 4., 6.5, 9.5, 13.)      # 太陽低的時候影子變得快，前後各 8 份；白天其餘 16 份平均分【提案】

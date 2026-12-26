@@ -27,6 +27,9 @@ inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
 /** 傍晚薄霧氣最濃時的米氏散射（同 light.py 的 HAZE）；幾成由 TrueSunHaze 決定 */
 inline constexpr double kTrueSunHazeMie[3] = {.80, 1.0, 1.25}, kTrueSunHazeOzone[3] = {.0025, .0023, .00022}, kTrueSunHazeScatter = .022, kTrueSunHazeAbsorb = .0022;
 double TrueSunHaze(double sunElDeg);
+/** 白天的白霧最濃時：散射、吸收、顏色、厚度（km）（同 light.py 的 DAYHAZE）；幾成由 TrueSunDayHaze 決定 */
+inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScatter = .010, kTrueSunDayMieAbsorb = .0010, kTrueSunDayMieKm = 5.0;
+double TrueSunDayHaze(double sunElDeg);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
 
@@ -40,7 +43,7 @@ TrueSunVolSlot TrueSunVol(double sunAzDeg, double sunElDeg);
 /** 相機白平衡（K，Unreal 的 White Temp，數字小＝畫面偏冷）：只看太陽仰角 */
 double TrueSunWhiteTemp(double sunElDeg);
 /** 明暗曲線：暗部反差、多暗以下算暗部、底片曲線的趾部和肩部（Unreal 的 Film Toe、Film Shoulder）；日落前後放鬆，白天和入夜是原值 */
-struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
+struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain, gainRed; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
 TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);

@@ -80,6 +80,12 @@ double TrueSunHaze(double el) {
   return x * x * (3 - 2 * x) * y * y * (3 - 2 * y);
 }
 
+// 白天的白霧幾成：太陽 4～12 度漸漸變成 5 km 厚的一層，遠處的雲和天才接得起來。和 light.py 的 dayhaze 同步【提案】
+double TrueSunDayHaze(double el) {
+  const double x = std::clamp((el - 4.0) / 8.0, 0.0, 1.0);
+  return x * x * (3 - 2 * x);
+}
+
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
 //   日落前後也往冷收 600 度：照片 24、64 的相機留得住上方的藍，用 6500 時橘上面是灰褐【提案】
@@ -97,12 +103,13 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   const double w = TrueSunHaze(el), day = SS((el - 8.0) / 6.0), mid = kTrueSunContrast + (1.23 - kTrueSunContrast) * SS((el - 2.0) / 7.0), t = 1 - (1 - w) * (1 - SS((el - 1.0) / 5.0));      // t＝入夜 0，太陽 −6 度以上 1
   TrueSunShadowGrade g;
   g.contrast = (kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid * (1 - day) + 1.10 * day;
-  g.shadowsMax = .09 + (.14 - .09) * w;
+  g.shadowsMax = .09 + (.14 - .09) * w + .06 * day;
   g.filmToe = .55 - .22 * t - .08 * day;
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
-  g.gain = 1.0 + .9 * w + .3 * day;
+  g.gain = 1.0 + .9 * w + .28 * day;
+  g.gainRed = g.gain + .14 * day;      // 白天最暗的部分少一點青，偏灰紫
   return g;
 }
 
