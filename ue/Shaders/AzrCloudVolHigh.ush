@@ -56,14 +56,17 @@ float AzrHi_Hi(float K) { return K > 1.5 ? AZRH_DECK1 : AZRH_MID1; }
 struct AzrHiDeck { float2 A; float2 B; };
 static const float AZRH_OFFX = 0.75;
 static const float AZRH_OFFY = 0.28;      // 主層貼圖往哪裡推：西邊看出去大片連著、幾道縫
+static const float AZRH_OFF3X = 0.59;
+static const float AZRH_OFF3Y = 0.02;      // 分布 3 推到哪裡：日落08 機位看出去，左右各幾群、太陽上方乾淨
 static const float AZRH_DA_H = 1050.0;
+static const float AZRH_D3_H = 560.0;      // 分布 3 最厚多少（m）：日落08 的雲塊扁而長
 static const float AZRH_DA_EXT = 0.011;
 static const float AZRH_DB_H = 520.0;
 static const float AZRH_DB_EXT = 0.009;      // 主層、上層最厚多少（m）、最濃的消光（1/m）
 AzrHiDeck AzrHi_Deck(float x, float y, float pix, AZRH_ARGS)
 {
 	float la = max(log2(max(pix, 1.0) * 4096.0 / 90000.0), 0.0), lb = max(log2(max(pix, 1.0) * 4096.0 / 74000.0), 0.0);
-	float4 a = AZRH_T2(F2((x * -0.5344 + y * 0.8453) / 90000.0 + AZRH_OFFX, (-y * 0.5344 - x * 0.8453) / 90000.0 + AZRH_OFFY), la), b = AZRH_T2(F2((x * 0.9397 + y * 0.3420) / 74000.0 + 0.27, (y * 0.9397 - x * 0.3420) / 74000.0 + 0.64), lb);
+	float4 a = AZRH_T2(F2((x * -0.5344 + y * 0.8453) / 90000.0 + (HiKind > 2.5 ? AZRH_OFF3X : AZRH_OFFX), (-y * 0.5344 - x * 0.8453) / 90000.0 + (HiKind > 2.5 ? AZRH_OFF3Y : AZRH_OFFY)), la), b = AZRH_T2(F2((x * 0.9397 + y * 0.3420) / 74000.0 + 0.27, (y * 0.9397 - x * 0.3420) / 74000.0 + 0.64), lb);
 	AzrHiDeck o; o.A = F2(HiKind > 2.5 ? a.z : a.x, AZRH_DECK0 + 120.0 + 700.0 * saturate((a.w - 0.2) / 0.6)); o.B = F2(HiKind > 2.5 ? 0.0 : b.y, 7250.0 + 500.0 * saturate((b.w - 0.2) / 0.6)); return o;
 }
 // 一層在這一點的消光。b＝這裡多厚、v0＝離底多高；底跟著厚薄鼓下來一點，不是一刀切平
@@ -85,7 +88,7 @@ float AzrHi_DeckExt(float3 m, float pix, float vp, AZRH_ARGS)
 		r = w * (0.22 * (n.y - 0.514) + 0.18 * (n.z - 0.523) + 0.14 * (k.y - 0.514) + 0.09 * (k.z - 0.523)); dip = w * (0.34 * (n.x - 0.5) + 0.10 * (k.x - 0.5));
 	}
 	float a = max(D.A.x + smoothstep(0.0, 0.10, D.A.x) * (r - 0.12 * w) * (1.0 - 0.45 * smoothstep(0.35, 0.8, D.A.x)), 0.0), b = max(D.B.x + smoothstep(0.0, 0.10, D.B.x) * (r - 0.12 * w), 0.0);
-	return AzrHi_DeckLayer(a, m.z, D.A.y, AZRH_DA_H, AZRH_DA_EXT, dip, vp) + AzrHi_DeckLayer(b, m.z, D.B.y, AZRH_DB_H, AZRH_DB_EXT, dip, vp);
+	return AzrHi_DeckLayer(a, m.z, D.A.y, (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H), AZRH_DA_EXT, dip, vp) + AzrHi_DeckLayer(b, m.z, D.B.y, AZRH_DB_H, AZRH_DB_EXT, dip, vp);
 }
 // 中層雲在這一點的消光（1/m）。vp＝一個像素有多高（m）：一百多公里外，雲邊、雲底那條亮邊比一個像素還薄，每格有時取到、有時沒取到，日落時會一閃一閃；
 //   所以遠處上下攤開到約三個像素、濃度等比例變淡，總共多厚不變。往光源取樣要用同一個寬度，不然攤出來的外緣沒有東西擋光，會更亮
@@ -108,7 +111,7 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 // 中層雲垂直方向總共多厚（光學厚度）。上面那條的積分近似
 float AzrHi_MidTau(float x, float y, float pix, AZRH_ARGS)
 {
-	if (HiKind > 1.5) { AzrHiDeck D = AzrHi_Deck(x, y, pix, AZRH_PASS); return AzrHi_DeckTau(D.A.x, AZRH_DA_H, AZRH_DA_EXT) + AzrHi_DeckTau(D.B.x, AZRH_DB_H, AZRH_DB_EXT); }
+	if (HiKind > 1.5) { AzrHiDeck D = AzrHi_Deck(x, y, pix, AZRH_PASS); return AzrHi_DeckTau(D.A.x, (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H), AZRH_DA_EXT) + AzrHi_DeckTau(D.B.x, AZRH_DB_H, AZRH_DB_EXT); }
 	float b = AzrHi_Mid(x, y, pix, AZRH_PASS).z; return AZRH_MID_EXT * AZRH_MID_H * 0.55 * smoothstep(0.02, 0.42, b) * AzrHi_MidTop(b);
 }
 // 這附近有沒有中層雲（給繪製步驟跳過空的地方用）
@@ -184,8 +187,8 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 	if (e / float(K) * L <= AZRH_CUT) return o; o.Ext = e / float(K) * L / StepM;
 	if (HiKind > 1.5)
 	{	// 兩層：看這一段主要落在哪一層
-		AzrHiDeck D = AzrHi_Deck(m.x, m.y, max(pix, 60.0), AZRH_PASS); float zc = zs / e, ta = AzrHi_DeckTau(D.A.x, AZRH_DA_H, AZRH_DA_EXT), tb = AzrHi_DeckTau(D.B.x, AZRH_DB_H, AZRH_DB_EXT), up = zc > D.B.y - 60.0 ? 1.0 : 0.0; float b = up > 0.5 ? D.B.x : D.A.x, tp = 0.10 + 0.90 * saturate(b);
-		o.Tot = up > 0.5 ? tb : ta; o.Up = o.Tot * saturate(1.0 - ((zc - (up > 0.5 ? D.B.y : D.A.y)) / (up > 0.5 ? AZRH_DB_H : AZRH_DA_H) - 0.55 * (1.0 - tp)) / tp) + (up > 0.5 ? 0.0 : tb); o.Tot = max(o.Tot, 0.02); return o;
+		AzrHiDeck D = AzrHi_Deck(m.x, m.y, max(pix, 60.0), AZRH_PASS); float zc = zs / e, ta = AzrHi_DeckTau(D.A.x, (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H), AZRH_DA_EXT), tb = AzrHi_DeckTau(D.B.x, AZRH_DB_H, AZRH_DB_EXT), up = zc > D.B.y - 60.0 ? 1.0 : 0.0; float b = up > 0.5 ? D.B.x : D.A.x, tp = 0.10 + 0.90 * saturate(b);
+		o.Tot = up > 0.5 ? tb : ta; o.Up = o.Tot * saturate(1.0 - ((zc - (up > 0.5 ? D.B.y : D.A.y)) / (up > 0.5 ? AZRH_DB_H : (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H)) - 0.55 * (1.0 - tp)) / tp) + (up > 0.5 ? 0.0 : tb); o.Tot = max(o.Tot, 0.02); return o;
 	}
 	float4 a = AzrHi_Mid(m.x, m.y, max(pix, 60.0), AZRH_PASS); float top = AzrHi_MidTop(a.z), zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6);
 	o.Tot = AZRH_MID_EXT * AZRH_MID_H * 0.55 * top * smoothstep(0.02, 0.42, a.z); o.Up = o.Tot * saturate(1.0 - (zs / e - zb) / (AZRH_MID_H * top) + 0.35 * (1.0 - top) / top); return o;

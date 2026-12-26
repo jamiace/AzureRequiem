@@ -26,7 +26,7 @@ bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 	if (!F || !M || !H) return false;
 	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); Mesh->SetCastShadow(false); Mesh->bUseAsyncCooking = false; Mesh->bAffectDistanceFieldLighting = false; Mesh->bVisibleInReflectionCaptures = false; Mesh->bVisibleInRealTimeSkyCaptures = false; Mesh->RegisterComponent();
-	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
+	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Flame->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
 	Mesh->ComponentTags.Add(TEXT("AzrF14Fx")); return true;
 }
 

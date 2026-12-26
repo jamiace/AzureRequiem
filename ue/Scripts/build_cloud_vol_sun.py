@@ -25,10 +25,10 @@ def sun_mpc():
     c.set_editor_property("vector_parameters", lst); bw.EAL.save_loaded_asset(c); return c
 
 
-def high_map():
-    """上層雲的分布圖 VolHi：一般 2D 貼圖，要縮小層（遠處才不會閃）"""
+def high_map(both=True):
+    """上層雲的分布圖 VolHi、VolHi2（both=False 只匯第一張：第二張全部天空共用）：一般 2D 貼圖，要縮小層（遠處才不會閃）"""
     o = []
-    for n, by in (("T_AzrVolHi", "make_high.py"), ("T_AzrVolHi2", "make_high2.py")):      # 第二張＝中層雲的另外兩種分布（azr.CloudHigh 2、3）
+    for n, by in (("T_AzrVolHi", "make_high.py"), ("T_AzrVolHi2", "make_high2.py"))[:2 if both else 1]:      # 第二張＝中層雲的另外兩種分布（azr.CloudHigh 2、3）
         a = bw.import_texture(os.environ.get("AZR_VOL_DIR", "D:/Azure_Unreal/ue_import/cloud_vol"), n + ".png", n)
         if a is None: raise RuntimeError("匯入失敗：%s.png（tools/ue/cloud_vol/%s）" % (n, by))
         bw.set_texture_settings(a, gray=False, mips=True); bw.EAL.save_loaded_asset(a); o.append(a)
