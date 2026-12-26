@@ -925,7 +925,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float far49 = lerp(lerp(0.52, 0.38, aw), 0.86, AZR_SEA22_DAY);      // 遠海比天暗，海平線才分得出來；靠太陽那一側亮一點。原本 0.86，17:50 實拍海和天一樣亮（量到 0.8～1.3 倍），導演認可的「海面新版」是 0.33～0.38 倍。灰天不變【提案】      //sf26
 		// 亮面、暗谷平均起來，要等於有風浪的海面真的反射幾成（tools/ue/ocean_perf/rough_sea_reflect.py：風 8 m/s，俯角 10 度 .25、20 度 .13、35 度 .05）
 		float cm49 = lerp(1.0, lerp(1.35, 2.6, smoothstep(0.15, 0.60, tanC)), nr);
-		float3 o49 = (sk49 * (lerp(far49, 0.95 * f49, fr49) * dk) + up49 * (0.02 * nr * (1.0 - dk))) * cm49;      // 暗谷朝上：正對水面的反射 2 %，映頭頂的天；水裡透出來的由引擎照 O.Scat 算      //cu57
+		float3 o49 = (sk49 * (lerp(far49, 0.95 * f49, fr49) * dk) + up49 * (0.02 * nr * (1.0 - dk))) * cm49;
+		o49 = lerp(o49, sk49 * (0.37 * exp(-3.2 * tanC) + 0.02), 0.45 * nr);      // 平均不變、條紋淡一半：真的海面每道浪上還有細浪，亮面和暗谷不會黑白分明成斑馬紋（對照海邊日落影片 12 第 23 秒）【提案】      // 暗谷朝上：正對水面的反射 2 %，映頭頂的天；水裡透出來的由引擎照 O.Scat 算      //cu57
 		if (AZR_SEA22_VIS > 0.0 && on49 > 0.0)      //cu49
 		{      //cu49
 			// 太陽的倒影：柱寬照照片量的（海平線約 1 個太陽寬、畫面底約 2 個），邊緣和近處靠亮片變少收掉，不是整條變淡      //cu49
