@@ -185,6 +185,13 @@ float AzrVol_InLight(float3 m, float s, float3 L, AZRV_ARGS)
 #ifndef AZRV_SEE
 #define AZRV_SEE(pix) 0.0
 #endif
+// 溝要多深（1＝照舊）。重做過大形的雲（bake_towers 的 bodyM，同樣兩塊）本身就有大中小起伏，再挖溝會把一整個雲身切成一顆顆圓球，下方大雲留五成、成群小雲留三成；別處一定是 1，畫面一個畫素都不變【提案】
+float AzrVol_Groove(float3 m)
+{
+	float3 u = AzrVol_Uvw(m); float ax = u.x - 0.9640, ay = u.y - 0.4975, bx = u.x - 0.7980, by = u.y - 0.4860;
+	ax = (ax - floor(ax + 0.5)) / 0.0195; ay = (ay - floor(ay + 0.5)) / 0.0145; bx = (bx - floor(bx + 0.5)) / 0.0520; by = (by - floor(by + 0.5)) / 0.0560;
+	return 1.0 - max(0.5 * (1.0 - smoothstep(0.86, 1.0, sqrt(ax * ax + ay * ay))), 0.7 * (1.0 - smoothstep(0.86, 1.0, sqrt(bx * bx + by * by))));
+}
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
 	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
@@ -201,20 +208,15 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	// 一個像素小於約 2 m 時，30～100 m 的鼓包和小捲邊再加深（下面的 2.6、1.6）；只加在雲面以內，外側不加，才不會冒出脫離的小圓球【提案】
 	// 雲塔的頂和側面：小鼓包加深才看得到捲邊，但有的地方碎、有的地方圓整，不然像一樣大的爆米花；雲底和薄層照舊【提案】
 	float deep = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * smoothstep(0.25, 0.60, a.x) * (1.0 - smoothstep(1.0, 2.0, pix)), d0 = d;      // 只在近處加深（一個像素 1～2 m 之間淡掉），遠一點就會變成碎石
-	deep *= 0.8 * smoothstep(-45.0, 0.0, s) * (1.0 - 0.4 * smoothstep(0.42, 0.60, a.y));      // 離雲面越遠的外側越不加深、溝裡面少加深：在那裡放大的小鼓包會脫離雲身，變成浮在空中的亮碎屑；全部不加深又會少掉附在雲上的小團。整體打八折，小團才不會比中團搶眼【提案】
+	deep *= smoothstep(-45.0, 0.0, s) * (1.0 - 0.4 * smoothstep(0.42, 0.60, a.y));      // 離雲面越遠的外側越不加深、溝裡面少加深：在那裡放大的小鼓包會脫離雲身，變成浮在空中的亮碎屑；全部不加深又會少掉附在雲上的小團【提案】
 	float nr = (1.0 - smoothstep(0.6, 2.0, pix)) * smoothstep(47.0, 131.0, AzrVol_NearM(pix)) * smoothstep(0.0, 25.0, s);      // 鏡頭前 50 m 內不加深、130 m 才全開：在雲裡一格飛 10 m，加深的鼓包會一格就不見（爬升第 501 格實拍）
+	float4 b = F4(0.5, 0.514, 0.523, 0.520); if (w2 * (25.0 * fr * (1.0 + 1.8 * deep) * lerp(1.0, 2.6, nr) + 30.0 * (1.0 - smoothstep(1.5, 6.0, pix))) > AZRV_SEE(pix)) { b = AZRV_N(F3(q.y + 40.0 * a.y, q.z, q.x + 40.0 * a.z) / 193.0, 0.0); d += fr * (1.0 + 1.8 * deep) * w2 * lerp(1.0, 2.6, nr) * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520));
+		float w3 = 1.0 - smoothstep(1.0, 4.0, pix); if (11.0 * w3 * fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) > AZRV_SEE(pix)) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); d += fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) * w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); } }
+	d *= lerp(lerp(1.7, 0.6, smoothstep(3.0, 10.0, pix)), 1.0, smoothstep(0.1, 0.6, AZRV_DEN(m, pix)));      // 薄層遠看少刻，才像紗，不是一格一格的斑；近看多刻，邊緣撕碎，不然是一塊光滑的圓碟
 	// 濃雲的頂和側面：大鼓包之間挖出真的溝（只往內、最深約 100 m），暗縫由太陽自己照出來。一個像素 1.5～6 m 之間平滑淡掉；糊掉後的雲面外側（薄邊、小雲）少挖，才不會挖穿【提案】
 	// 30～100 m 的小溝不要再放寬加深（abb0c12 試過）：平的雲面會變成一塊塊平板中間夾細線，像大理石紋；薄的地方會挖穿，露出後面的深色海，像黑刻痕（爬升 18.4、25.9 秒）
 	float dig = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * (1.0 - smoothstep(1.5, 6.0, pix));
-	// 溝的深淺分區，固定在世界座標：整面一樣深時，溝是一個個完整的圓，近看就是一顆顆一樣大的圓棉球（導演 12-27 00:02 圈紅的下方大雲、右下大雲）。溝的位置照舊，雲塔的層次才留得住。溝淺的地方改由大一號、不規則的中團補上，不然會變成一大片平的；中團只從雲面 10 m 以內往裡面挖，薄的地方才不會穿洞【提案】
-	float bd = dig > 0.0 ? AZRV_BODY(m) : 0.0, part = smoothstep(0.42, 0.58, 0.5 * g.y + 0.5 * g.w), cut = bd * (1.0 - 0.65 * part), d1 = 90.0 * cut * smoothstep(0.42, 0.74, a.y) + 60.0 * part * smoothstep(0.7, 1.0, bd) * smoothstep(10.0, 60.0, s) * smoothstep(0.40, 0.68, 0.55 * g.z + 0.45 * g.w);
-	// 到這裡是大形（S＋兩張大尺度雜訊）。下面兩張小雜訊是邊緣層：離大形的雲面約 55 m 以外就不讀（1.5 km 內小鼓包比較深，放寬到約 120 m），雲裡面看不到、雲外沒有雲（導演 12-27 02:46「大雲就用更省效能的方式去畫，只有邊緣與輪廓紋理處材搭配碎雲」）
-	float reach = 35.0 + 65.0 * (1.0 - smoothstep(1.0, 2.0, pix)), skin = 1.0 - smoothstep(reach, reach + 20.0, abs(s - w * (d + dig * d1) * (1.0 - smoothstep(60.0, 170.0, s)))); w2 *= skin;
-	if (dig > 0.0) deep *= 1.0 - 0.8 * part * dig;      // 改用中團的地方，小團不再加深，不然溝底會冒出一小群圓珠子
-	float4 b = F4(0.5, 0.514, 0.523, 0.520); if (w2 * (25.0 * fr * (1.0 + 1.8 * deep) * lerp(1.0, 2.6, nr) + 30.0 * (1.0 - smoothstep(1.5, 6.0, pix))) > AZRV_SEE(pix)) { b = AZRV_N(F3(q.y + 40.0 * a.y, q.z, q.x + 40.0 * a.z) / 193.0, 0.0); d += fr * (1.0 + 1.8 * deep) * w2 * lerp(1.0, 2.6, nr) * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520));
-		float w3 = skin * (1.0 - smoothstep(1.0, 4.0, pix)); if (11.0 * w3 * fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) > AZRV_SEE(pix)) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); d += fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) * w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); } }
-	d *= lerp(lerp(1.7, 0.6, smoothstep(3.0, 10.0, pix)), 1.0, smoothstep(0.1, 0.6, AZRV_DEN(m, pix)));      // 薄層遠看少刻，才像紗，不是一格一格的斑；近看多刻，邊緣撕碎，不然是一塊光滑的圓碟
-	d += dig * (d1 + 30.0 * cut * w2 * smoothstep(0.52, 0.80, b.y));
+	if (dig > 0.0) d += dig * AzrVol_Groove(m) * AZRV_BODY(m) * (90.0 * smoothstep(0.42, 0.74, a.y) + 30.0 * w2 * smoothstep(0.52, 0.80, b.y));
 	float pit = w * (d + 1.2 * deep * (d - d0)); if (d < 0.0) d *= lerp(0.25, 0.45, smoothstep(-45.0, -15.0, s));      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒【提案】
 	float o = s - w * d * (1.0 - smoothstep(60.0, 170.0, s)); return F2(o > 0.0 ? o * lerp(1.0, 0.45, up) : o, pit);
 }

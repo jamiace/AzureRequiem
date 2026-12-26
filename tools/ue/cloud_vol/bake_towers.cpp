@@ -65,7 +65,7 @@ static void shred(Rng g, float x, float y, float zb, float r)
 }
 // 雲海：少數連成山脊的大雲堆，加上一群一群長在底層上的小雲頂。群和群之間留平
 // 雲海的雲頂高度圖：底層的大起伏＋成片成條的雲群＋長條大雲堆，全部連成同一片（不是一顆顆球疊起來）。Top＝雲頂高度，Hp＝比底層高出多少
-static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 0, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64, TIPV = 3; static std::vector<float> Top, Hp, Tf, Wl; 
+static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 0, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64, TIPV = 3, BODY = 190, REL = 1, BIG = 1.2f; static std::vector<float> Top, Hp, Tf, Wl; 
 // 一格一朵圓頂，大小和高矮差很多，鄰居互相接起來
 static float dome(float2 uv, int f, int seed)
 {
@@ -79,6 +79,13 @@ static float dome3(float3 q, int f, int seed)
 	float X = q.x / L * f, Y = q.y / L * f, Z = q.z / L * f + 100, o = 0; int xi = (int)floorf(X), yi = (int)floorf(Y), zi = (int)floorf(Z);
 	for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { int cx = ((xi + i) % f + f) % f, cy = ((yi + j) % f + f) % f, cs = (seed * 64 + (zi + k) % 1024) * 8; auto h = [&](int n) { return (hsh(cx, cy, cs + n) >> 8) / 16777216.f; }; float g = h(3), R = lerp(.55f, 1.f, g), dx = X - xi - i - h(0), dy = Y - yi - j - h(1), dz = Z - zi - k - h(2), d = (dx * dx + dy * dy + dz * dz) / (R * R); if (d < 1) o = max(o, R * sqrtf(1 - d)); }
 	return o;
+}
+// 哪裡重做大形（1）：只有下方大雲、成群小雲這兩種地方（中心、半寬，單位是整份雲形的幾分之幾），邊緣慢慢接回原樣。導演圈好的雲、朝東南西北那四格、穿雲那格都在外面
+static float bodyM(float2 uv)
+{
+	const float at[][4] = {{.9640f, .4975f, .0195f, .0145f}, {.798f, .486f, .052f, .056f}}; float m = 0;
+	for (auto &k : at) { float dx = uv.x - k[0], dy = uv.y - k[1]; dx -= roundf(dx); dy -= roundf(dy); m = max(m, 1 - smoothstep(.86f, 1.f, hypotf(dx / k[2], dy / k[3]))); }
+	return m * (1 - smoothstep(0, .02f, seaM(uv)));
 }
 static void seaTops()
 {
@@ -196,7 +203,7 @@ static void clouds(const std::vector<uint8_t> &S, const std::string &out)
 int main(int c, char **v)
 {
 	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"scat", &SCAT}, {"scov", &SCOV}, {"sthk", &STHK}, {"sbase", &SBASE}, {"sheap", &SHEAP}, {"smany", &SMANY}, {"swarp", &SWARP}, {"swarp2", &SWARP2}, {"skeep", &SKEEP}, {"scrumb", &SCRUMB}, {"slone", &SLONE}, {"sgap", &SGAP}, {"scut", &SCUT}, {"srough", &SROUGH}, {"sb1", &SB1}, {"sb2", &SB2}, {"sb3", &SB3}, {"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"bulge", &BULGE}, {"open", &OPEN}, {"tipv", &TIPV}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"scat", &SCAT}, {"scov", &SCOV}, {"sthk", &STHK}, {"sbase", &SBASE}, {"sheap", &SHEAP}, {"smany", &SMANY}, {"swarp", &SWARP}, {"swarp2", &SWARP2}, {"skeep", &SKEEP}, {"scrumb", &SCRUMB}, {"slone", &SLONE}, {"sgap", &SGAP}, {"scut", &SCUT}, {"srough", &SROUGH}, {"sb1", &SB1}, {"sb2", &SB2}, {"sb3", &SB3}, {"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"bulge", &BULGE}, {"open", &OPEN}, {"tipv", &TIPV}, {"body", &BODY}, {"rel", &REL}, {"big", &BIG}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); if (SCAT > 0) SEA = 0, SHEET = 0, WARP *= SWARP, NUB *= 1.2f, BLEND = 40, FILL = .6f, scatterPlan(in); else place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
 	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
@@ -281,16 +288,45 @@ int main(int c, char **v)
 		for (int ax = 0; ax < 3; ax++) { int W = ax == 2 ? WZ : WX; float h = ax == 2 ? DZ : DX; par(NZ, [&](int z) { std::vector<float> r(NX), t(NX + 2 * W); for (int y = 0; y < NX; y++) { size_t o = id(0, y, z); std::fill(r.begin(), r.end(), 1e12f); if (!ax) for (int x = 0; x < NX + 2 * W; x++) t[x] = E[o + ((x - W) & (NX - 1))]; for (int k = -W; k <= W; k++) { float a = k * h * k * h; if (ax == 2 && (z + k < 0 || z + k >= NZ)) continue; const float *e = ax == 2 ? &E[id(0, y, z + k)] : ax == 1 ? &E[id(0, y + k, z)] : &t[W + k]; float *R = r.data(); for (int x = 0; x < NX; x++) R[x] = R[x] < e[x] + a ? R[x] : e[x] + a; } std::copy(r.begin(), r.end(), &T[o]); } }); E.swap(T); }
 		par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float d = min(sqrtf(E[o + x]), FAR); if (G[o + x] < 1e8f) d = G[o + x]; D[o + x] = S[o + x] > 0 ? d : -d; } });
 	};
+	// 散開的積雲：不再由一顆顆泡湊成。只留每群的位置和佔地，整群改成一個連貫的雲身（一個主峰、幾個矮的肩膀、共用一個雲底），起伏只長在雲身表面，大的上面才長小的【提案】
+	if (BODY > 0 && SCAT <= 0)
+	{
+		std::vector<float> oc((size_t)NX * NX), ht(oc.size()), t(oc.size()); auto at = [&](int x, int y) { return (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
+		par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float n = 0; for (int z = 0; z < NZ; z++) n += S[id(x, y, z)] > 0 && Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2] > .3f; ht[at(x, y)] = n * DZ; oc[at(x, y)] = n > 2; } });      // 淡的薄層不算
+		auto blur = [&](std::vector<float> a, float sd) { int W = (int)ceilf(2.5f * sd); std::vector<float> g(2 * W + 1); float n = 0; for (int k = -W; k <= W; k++) n += g[k + W] = expf(-k * k / (2 * sd * sd)); for (int ax = 0; ax < 2; ax++) { par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float v = 0; for (int k = -W; k <= W; k++) v += g[k + W] * a[ax ? at(x, y + k) : at(x + k, y)]; t[at(x, y)] = v / n; } }); a.swap(t); } return a; };
+		std::vector<float> O = blur(oc, BODY / DX), Ow = blur(oc, 900 / DX), Hw = blur(ht, 900 / DX), Hn = blur(ht, 260 / DX);
+		par(NX, [&](int y) { for (int x = 0; x < NX; x++)
+		{
+			float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float m = bodyM(uv); if (m <= 0) continue; float zb = baseZ(uv); size_t i2 = at(x, y);
+			float2 w = uv + F2(pn(uv, 60, 60, 60) - .5f, pn(uv, 60, 60, 61) - .5f) * .006f + F2(pn(uv, 190, 190, 62) - .5f, pn(uv, 190, 190, 63) - .5f) * .0016f;
+			float big = dome(w, 38, 31), sh = dome(w, 90, 32), lo = dome(w, 150, 33);      // 主峰約 2.3 km 一個、肩膀約 1 km、小肩膀約 600 m
+			float foot = O[i2] - .44f + .22f * (pn(w, 70, 70, 101) - .5f) + .30f * (lo - .42f) + .07f * (pn(w, 330, 330, 102) - .5f), mean = Hw[i2] / max(Ow[i2], .05f), pr = saturate(foot / .55f);      // 邊緣一瓣一瓣，不是一條順的弧
+			float Hm = BIG * (.5f * mean + .5f * Hn[i2]) * (.36f + 1.15f * big * big + .42f * sh * (.35f + .65f * big) + .16f * lo) + 40, prof = foot > 0 ? lerp(pr, sqrtf(1 - (1 - pr) * (1 - pr)), .55f) : 0;
+			float top = zb + 60 + Hm * prof, edge = foot * 2.0f * BODY;
+			for (int z = 0; z < NZ; z++)
+			{
+				size_t i = id(x, y, z); float h = Z0 + (z + .5f) * DZ, bd = min(min((top - h) * .8f, edge), (h - zb) * .8f), q = S[i]; if (bd < -380) { S[i] = lerp(q, min(q, -300.f), m); continue; }
+				float4 c = Sh.at(F3(uv.x * 11, uv.y * 11, h * 11 / L)), a = Sh.at(F3(uv.x * 34, uv.y * 34, h * 34 / L)), b = Sh.at(F3(uv.x * 104, uv.y * 104, h * 104 / L)); float3 v = F3(uv.x * L, uv.y * L, h) + (F3(a.y, a.z, a.w) - .52f) * 460.f + (F3(b.y, b.z, b.w) - .52f) * 170.f;
+				float up = smoothstep(zb + 20, zb + 380, h), d2 = dome3(v, 131, 22), d3 = dome3(v + (F3(b.w, b.y, b.z) - .52f) * 120.f, 293, 23), d4 = dome3(v, 640, 24), k2 = smoothstep(.35f, .85f, d2);
+				float4 n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); };
+				float d1 = dome3(v, 72, 21), k1 = smoothstep(.40f, .85f, d1), rich = smoothstep(.40f, .62f, .6f * c.w + .4f * a.x);      // 一公里、六百、三百、一百多公尺四層；小的只長在大的凸面上，而且分區：有的地方平靜、有的地方豐富
+				float crown = lerp(.45f, 1.f, smoothstep(.25f, .70f, (h - zb) / max(top - zb, 1) + .35f * (c.y - .5f)));      // 小鼓包留在頂上，側面和肚子大片平順（導演照片 16 的暗面幾乎沒有小鼓包）
+				float r = REL * (270 * (d1 - .60f) + crown * (330 * (d2 - .60f) * lerp(.7f, 1.05f, k1) + 180 * (d3 - .52f) * lerp(.35f, 1.15f, k2 * rich) + 60 * (d4 - .5f) * k2 * lerp(.35f, 1.15f, rich) + 70 * lerp(.35f, 1.f, smoothstep(.1f, .5f, pr)) * (bil(n.x) - .80f) + 55 * lerp(.4f, 1.f, rich) * (bil(b.x) - .75f)) - 60 * (b.z - .5f) - 48 * (Sh.at(F3(uv.y * 236, uv.x * 236, h * 236 / L)).y - .5f)); { float in = lerp(45, 130, smoothstep(.1f, .6f, pr)); if (r < 0) r = -in * tanhf(-r / in); }      // 往裡最多凹 130 m、薄的邊上 45 m，不會挖穿
+				S[i] = lerp(q, bd + r * lerp(.15f, 1.f, up), m); if (z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = lerp(e, saturate((S[i] + 45) / 55), m); }
+			}
+		} });
+	}
 	// 雲頂的針刺、浮在空中的碎屑拿掉，別的起伏一格都不動【提案】
 	//   針刺：這一層水平切開，四個方向量都不到 TIPV 格寬（一格 42 m）、往上只會更細的那一段。橫著伸出去一長條的是雲塔的肩膀，不剪（導演 12-27 01:28 說形狀好的那一格就有）
 	//   碎屑：整塊都細（寬度不到 2×OPEN 公尺）、不靠著雲身、又很小的。雲和雲之間的細橋、垂下的裙邊、淡的薄雲都留著：全剪的話小雲會變成一顆顆圓棉球（試過）
 	if (OPEN > 0 && SCAT <= 0)      // 疏雲有自己的剪法，不動它
 	{
+		std::vector<uint8_t> can((size_t)NX * NX, 1); if (BODY > 0) par(NX, [&](int y) { for (int x = 0; x < NX; x++) can[(size_t)y * NX + x] = bodyM(F2((x + .5f) / NX, (y + .5f) / NX)) > .5f; });      // 有重做大形的時候，只剪重做的地方，別處一格都不動
 		size_t tip = 0, bit = 0, all = 0; const int R = (int)TIPV; std::vector<uint8_t> pole((size_t)NX * NX), above((size_t)NX * NX, 1);
 		// 由上往下一層一層看：上面沒有雲（或上面那段也是針）、這一層又細，就是針
 		for (int z = NZ - 2; z >= 0; z--)
 		{
-			par(NX, [&](int y) { for (int x = 0; x < NX; x++) { size_t p = (size_t)y * NX + x; pole[p] = 0; if (S[id(x, y, z)] <= 0 || !above[p]) continue; int m = 0; const int dx[4] = {1, 0, 1, 1}, dy[4] = {0, 1, 1, -1}; for (int k = 0; k < 4 && m <= R; k++) { int n = 1; for (int d = 1; d <= R && S[id(x + d * dx[k], y + d * dy[k], z)] > 0; d++) n++; for (int d = 1; d <= R && S[id(x - d * dx[k], y - d * dy[k], z)] > 0; d++) n++; m = std::max(m, k < 2 ? n : (int)(n * 1.42f)); } pole[p] = m <= R; } });
+			par(NX, [&](int y) { for (int x = 0; x < NX; x++) { size_t p = (size_t)y * NX + x; pole[p] = 0; if (S[id(x, y, z)] <= 0 || !above[p] || !can[p]) continue; int m = 0; const int dx[4] = {1, 0, 1, 1}, dy[4] = {0, 1, 1, -1}; for (int k = 0; k < 4 && m <= R; k++) { int n = 1; for (int d = 1; d <= R && S[id(x + d * dx[k], y + d * dy[k], z)] > 0; d++) n++; for (int d = 1; d <= R && S[id(x - d * dx[k], y - d * dy[k], z)] > 0; d++) n++; m = std::max(m, k < 2 ? n : (int)(n * 1.42f)); } pole[p] = m <= R; } });
 			for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++) { size_t p = (size_t)y * NX + x, i = id(x, y, z); if (S[i] > 0) { all++; if (!pole[p]) above[p] = 0; else tip++; } }
 			for (int y = 0; y < NX; y++) for (int x = 0; x < NX; x++) if (pole[(size_t)y * NX + x]) for (int b = -1; b <= 1; b++) for (int d = -1; d <= 1; d++) { float &q = S[id(x + d, y + b, z)]; if (!(b | d) || q <= 0) q = min(q, -40.f); }
 		}
@@ -299,7 +335,7 @@ int main(int c, char **v)
 		for (size_t i0 = 0; i0 < S.size(); i0++) if (!seen[i0] && thin(i0))
 		{
 			bool touch = false; c.assign(1, i0); seen[i0] = 1; for (size_t a = 0; a < c.size(); a++) { int x = (int)(c[a] % NX), y = (int)(c[a] / NX % NX), z = (int)(c[a] / N); for (int k = 0; k < 6; k++) { int zz = z + (k == 4) - (k == 5); if (zz < 0 || zz >= NZ) continue; size_t j = id(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3), zz); if (body(j)) touch = true; else if (!seen[j] && thin(j)) { seen[j] = 1; c.push_back(j); } } }
-			if (!touch && c.size() < 150) { bit += c.size(); for (size_t a : c) { int x = (int)(a % NX), y = (int)(a / NX % NX), z = (int)(a / N); for (int k = -1; k <= 1; k++) for (int b = -1; b <= 1; b++) for (int d = -1; d <= 1; d++) if (z + k >= 0 && z + k < NZ) { size_t j = id(x + d, y + b, z + k); if (!body(j)) S[j] = min(S[j], -60.f); } } }
+			if (!touch && c.size() < 150 && can[c[0] % N]) { bit += c.size(); for (size_t a : c) { int x = (int)(a % NX), y = (int)(a / NX % NX), z = (int)(a / N); for (int k = -1; k <= 1; k++) for (int b = -1; b <= 1; b++) for (int d = -1; d <= 1; d++) if (z + k >= 0 && z + k < NZ) { size_t j = id(x + d, y + b, z + k); if (!body(j)) S[j] = min(S[j], -60.f); } } }
 		}
 		fprintf(stderr, "剪掉雲頂針刺 %.4f、碎屑 %.4f\n", tip / double(all), bit / double(all));
 	}
