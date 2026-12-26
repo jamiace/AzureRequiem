@@ -1702,12 +1702,15 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
-	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone))
+	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0,
+		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet))
 	{
 		LastTrueSunHaze = Hz;
 		LastTrueSunDayHaze = Dh;
 		LastTrueSunTwilight = Tw;
 		LastTrueSunOzone = O3;
+		LastTrueSunSet = St;
+		LastTrueSunSetViolet = Vi;
 		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
 		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
@@ -1720,8 +1723,10 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SkyComp->SetMieAbsorption(C);
 		SkyComp->SetMieAnisotropy(F(Mix(.8, .86)));
 		SkyComp->SetMieExponentialDistribution(F(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0)));
-		SkyComp->SetRayleighScattering(FLinearColor(F(Mix(azrw::kTrueSunRayleigh[0], azrw::kTrueSunHazeRayleigh[0])), F(Mix(azrw::kTrueSunRayleigh[1], azrw::kTrueSunHazeRayleigh[1])), F(Mix(azrw::kTrueSunRayleigh[2], azrw::kTrueSunHazeRayleigh[2]))));
-		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(T + (azrw::kTrueSunDuskOzone[I] - T) * O3); };
+		const auto Set = [St](double X, double Y) { return X + (Y - X) * St; };      // 最後混日落的天空（同 light.py 的 atmo）
+		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
+		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));
+		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
 	}
 

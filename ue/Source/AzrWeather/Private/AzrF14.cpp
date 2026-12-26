@@ -263,8 +263,9 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		{
 			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
 			bNightMoon = bOn; const float EnvK = .78f + .22f * FMath::SmoothStep(-6.f, 8.f, static_cast<float>(Dir->GetSun().elevationDeg));      // 網頁 skyLight.ts envIntensity：夜裡四周實景的倒影 × .78
-			const int32 Part = CVarF14NightPart.GetValueOnGameThread(); const float Tn = CVarF14NightTone.GetValueOnGameThread(), Tm = Part & 1 ? Tn : 0.f, Tf = Part & 2 ? Tn : 0.f; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, Part & 4 ? L.amb * EnvK : 0.f), C(L.col.x * Tm, L.col.y * Tm, L.col.z * Tm, L.dirK), Fi(L.fill.x * Tf, L.fill.y * Tf, L.fill.z * Tf, CVarF14NightCurve.GetValueOnGameThread() ? float(AzrToneNight(Dir->GetSun().elevationDeg)) : 0.f);
-			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); AzrSetTone(I, Tone); }
+			// 入夜後網頁版照到飛機的只有場景月光、只照飛機的月光和補光，天空的反光幾乎是 0；所以月光出來幾成（L.moon），引擎的月亮和四周實景就讓出幾成，不會重複算
+			const int32 Part = CVarF14NightPart.GetValueOnGameThread(); const float Tn = CVarF14NightTone.GetValueOnGameThread(), Tm = Part & 1 ? Tn : 0.f, Tf = Part & 2 ? Tn : 0.f; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, Part & 4 ? L.amb * EnvK * (1 - L.moon) : 0.f), C(L.col.x * Tm, L.col.y * Tm, L.col.z * Tm, L.dirK * (1 - L.moon)), Mn(Mo.x, Mo.y, Mo.z, .9047787f * L.dirK * L.moon * Tm), Fi(L.fill.x * Tf, L.fill.y * Tf, L.fill.z * Tf, CVarF14NightCurve.GetValueOnGameThread() ? float(AzrToneNight(Dir->GetSun().elevationDeg)) : 0.f);
+			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); }
 		}
 	}
 	if (CVarF14HideSweep.GetValueOnGameThread() > 0 && Parts.Num() > 0)
