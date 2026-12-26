@@ -41,6 +41,7 @@ static float AZR_OC_SKIP = 1.0;                                   // 1＝結果�
 static float AZR_OC_OFF = 0.0;                                    // 只給量時間用：把某一項整個關掉（位元相加；cvar azr.OceanOff）。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏
 static float AZR_OC_K49 = 0.0;      // 這個像素有幾成走日落、夜晚那一套（1＝全部）：島的倒影那邊已經算過一次，材質節點不用再走一遍
 static float AZR_OC_ISLETAB = 0.0;                                // 1＝島的倒影查山高表（AzrV2_IslandTab）；0＝沿倒影方向走，最多 80 步（cvar azr.OceanIsleTab）
+static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
 /** 這一項有沒有被關掉（B＝上面的位元） */
 bool AzrOc_Off(float B) { return frac(floor(AZR_OC_OFF / B) * 0.5) > 0.25; }
 static const float AZR_V2_LODZERO = 6.0;                         // 每層縮到這一級就完全沒有浪（貼圖量的）
@@ -457,6 +458,23 @@ float3 AzrV2_SkyBand(float2 d, float z, float rough)      //sea24
 	for (int j = -12; j <= 12; j++) { float a = 0.035 * float(j), c = cos(float(j) * 0.120830), w = c * c; r47 += AzrV2_SkyAt(normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), rough) * w; w47 += w; }      //cu47
 	return lerp(r / 9.0, r47 / w47, k47);      //cu47
 }      //sea24
+// 左右平均過的天空，每格算好一次：橫＝方位一圈 128 格，直＝32 列。列的意思要和 AzrCloudPass.usf 的 SeaSkyPS 一樣，改了要一起改
+//   0 遠海那條（z .034、左右 16 度）、1 緊貼海平線（z .030、23 度）、2 z .55 糊到最底、3 正上方、5～16 z .03～.75（23 度、粗糙 .30）、17～31 z .025～.5（23 度、粗糙 .09）
+float3 AzrV2_SkyRow(Texture2D KT, SamplerState KS, float2 d, float row, float3 Else)
+{
+#if PIXELSHADER && MATERIAL_SHADINGMODEL_SINGLELAYERWATER && defined(UseBasePassSkylight) && defined(PreIntegratedGF)
+	return KT.SampleLevel(View.SharedBilinearWrappedSampler, float2(atan2(d.y, d.x) / AZR_TWO_PI, (row + 0.5) / 32.0), 0.0).rgb * View.SkyLightColor.rgb;
+#else
+	return Else;
+#endif
+}
+/** 開關關著＝AzrV2_SkyBand 原樣；開著＝讀小圖一次 */
+float3 AzrV2_SkyBandK(Texture2D KT, SamplerState KS, float2 d, float z, float rough)
+{
+	if (AZR_OC_SKYTAB < 0.5) return AzrV2_SkyBand(d, z, rough);
+	float row = rough < 0.085 ? 1.0 : rough > 0.25 ? 5.0 + 11.0 * sqrt(saturate((z - 0.03) / 0.72)) : 17.0 + 14.0 * sqrt(saturate((z - 0.025) / 0.475));
+	return AzrV2_SkyRow(KT, KS, d, row, float3(0.0, 0.0, 0.0));
+}
 // 遠海的碎亮片：釘在海面上的橫向小格，大小跟著像素換級（兩級之間漸變），每格自己慢慢明滅，所以會動、不閃爍。平均約 1      //sea22
 float AzrV2_Spark(float2 P, float2 along, float FR, float FW, float T, float Thin, float Bend)      //sea22  Bend 1＝近處的亮片拉長、彎曲（格子的方塊不露出來），0＝原樣 //sp39  Thin 0～1：越大亮片越疏、越小      //sea36
 {      //sea22
@@ -572,7 +590,7 @@ float AzrV2_J(AzrV2Acc A, float Chop) { return (1.0 + Chop * A.dxx) * (1.0 + Cho
  *   SunDir：MPC SunDirection（往太陽、w＝仰角°）；SunE：SunGroundIlluminance（水平面 lux）
  */
 AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState B0S, Texture3D A1, SamplerState A1S, Texture3D B1, SamplerState B1S,
-                            Texture3D A2, SamplerState A2S, Texture3D B2, SamplerState B2S, Texture2D ST, SamplerState SS, Texture3D IT, SamplerState ITS,      // IT＝島倒影的山高表，ITS 要雙線性、三個方向都重複
+                            Texture3D A2, SamplerState A2S, Texture3D B2, SamplerState B2S, Texture2D ST, SamplerState SS, Texture3D IT, SamplerState ITS, Texture2D KT, SamplerState KS,      // IT＝島倒影的山高表，ITS 要雙線性、三個方向都重複
                             float3 P0Cm, float3 CamRelCm, float T, float4 W, float4 Gain, float4 Fm, float4 Sh, float4 Mi, float4 Box,
                             float3 ScatSh, float3 ScatDp, float3 AbsSh, float3 AbsDp, float4 SunDir, float3 SunE)
 {
@@ -792,8 +810,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float3 gs24 = float3(0.0, 0.0, 0.0), is24 = float3(0.0, 0.0, 0.0); float cap24 = 1e9;      //sea24
 		if (AZR_SEA22_GLOW > 0.0)      //sea24
 		{      //sea24
-			if (old49) gs24 = AzrV2_SkyBand(-vh, clamp(0.030 + 0.90 * tanC + 0.04 * gr24, 0.025, 0.50), 0.09) * (0.88 * (1.0 + 0.35 * gr24));      //sea24
-			float3 hz24 = float3(0.0, 0.0, 0.0); if (old49 || i22 > 0.0) hz24 = AzrV2_SkyBand(-vh, 0.025, 0.07);      //sea24
+			if (old49) gs24 = AzrV2_SkyBandK(KT, KS, -vh, clamp(0.030 + 0.90 * tanC + 0.04 * gr24, 0.025, 0.50), 0.09) * (0.88 * (1.0 + 0.35 * gr24));      //sea24
+			float3 hz24 = float3(0.0, 0.0, 0.0); if (old49 || i22 > 0.0) hz24 = AzrV2_SkyBandK(KT, KS, -vh, 0.025, 0.07);      //sea24
 			if (AZR_SEA22_KITHAZE > 0.0)      //sea24
 			{      //sea24
 				float4 hb24 = AzrV2_HazeBank(57.29578 * az22, 0.0, SunDir.w), hr24 = AzrV2_HazeBank(57.29578 * az22, 57.29578 * tanC, SunDir.w);      //sea24
@@ -861,7 +879,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float c24 = saturate(dot(V, gN)) + 0.9 * sqrt(unres), f24 = 0.02 + 0.98 * pow(1.0 - saturate(c24), 5.0), rp24 = AzrV2_Ripple(P, max(fx, fy), T, tanC);      //sea24
 		float far24 = exp(-tanC / 0.025), k24 = w24 * lerp(1.0, lerp(0.45, 0.85, ov24), d24 * (1.0 - far24));      // 白天近處留一半引擎的倒影（太陽碎光）      //sea24
 		float3 s24 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, clamp(0.050 + 1.15 * tanC + 0.08 * rp24, 0.04, 0.80))), 0.22) * (1.0 + 0.45 * rp24);      //sea24
-		float3 h24 = AzrV2_SkyBand(-vh, 0.030, 0.08);      // 緊貼海平線的天      //sea24
+		float3 h24 = AzrV2_SkyBandK(KT, KS, -vh, 0.030, 0.08);      // 緊貼海平線的天      //sea24
 		if (n24 > 0.0 && AZR_SEA22_CITY.x > 0.0)      //sea24
 		{      //sea24
 			float2 cm34 = P - CamRelCm.xy * 0.01, dv34 = float2(-vh.x, -vh.y); float hf34 = 1.0 - smoothstep(4000.0, 9000.0, -CamRelCm.z * 0.01);      //sea24
@@ -901,11 +919,12 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float nr = smoothstep(0.0, 0.20, tanC), wv = rw.x + 2.5 * nr * clamp(dot(st, vh), -0.25, 0.25);      // 浪面背向鏡頭多少：大＝映天（亮）、小＝看進水裡（暗谷）      //cu49
 		float x49 = tanC - wv * lerp(0.010, 0.060, nr), e0 = 0.010 + 0.05 * nr, g49 = 0.5 * (x49 + sqrt(x49 * x49 + e0 * e0)), f49 = pow(1.0 - saturate(g49 / sqrt(1.0 + g49 * g49) + 0.25 * sqrt(unres)), 5.0);      //cu49
 		// 底色跟著自己的天空走：遠海＝海平線邊那段天的顏色（略暗一點），往鏡頭連續轉成較高處天空的顏色，再加水色      //cu49
-		float fr49 = smoothstep(0.0, 0.14, tanC); float3 rf49 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.55)), 1.0), sk49 = AzrV2_SkyBand(-vh, clamp(0.045 + 0.7 * tanC, 0.03, 0.75), 0.30);      //cu49
+		float fr49 = smoothstep(0.0, 0.14, tanC); float3 rf49 = AZR_OC_SKYTAB > 0.5 ? AzrV2_SkyRow(KT, KS, -vh, 2.0, float3(0.0, 0.0, 0.0)) : AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.55)), 1.0), sk49 = AzrV2_SkyBandK(KT, KS, -vh, clamp(0.045 + 0.7 * tanC, 0.03, 0.75), 0.30);      //cu49
 		float lr = dot(rf49, W49), cap = max(0.72 * lr, 0.32 * dot(sk49, W49));      //cu49
 		float aw = smoothstep(0.12, 0.75, acos(clamp(-dot(vh, sh), -1.0, 1.0)));      // 離太陽方位越遠，越映出上方的天（青藍）      //cu49
-		float3 up49 = AzrV2_SkyAt(float3(0.0, 0.0, 1.0), 1.0);      //cu49
-		float3 hz49 = float3(0.0, 0.0, 0.0); for (int j = -4; j <= 4; j++) { float a = 0.07 * float(j), c = cos(float(j) * 0.314159); hz49 += AzrV2_SkyAt(normalize(float3(-vh.x + vh.y * a, -vh.y - vh.x * a, 0.034)), 0.16) * (c * c * 0.2); }      // 左右 16 度平滑平均，天邊的雲縫才不會在海上印出直條      //cu49
+		float3 up49 = AZR_OC_SKYTAB > 0.5 ? AzrV2_SkyRow(KT, KS, -vh, 3.0, float3(0.0, 0.0, 0.0)) : AzrV2_SkyAt(float3(0.0, 0.0, 1.0), 1.0);      //cu49
+		float3 hz49 = float3(0.0, 0.0, 0.0); if (AZR_OC_SKYTAB > 0.5) hz49 = AzrV2_SkyRow(KT, KS, -vh, 0.0, float3(0.0, 0.0, 0.0));
+		else for (int j = -4; j <= 4; j++) { float a = 0.07 * float(j), c = cos(float(j) * 0.314159); hz49 += AzrV2_SkyAt(normalize(float3(-vh.x + vh.y * a, -vh.y - vh.x * a, 0.034)), 0.16) * (c * c * 0.2); }      // 左右 16 度平滑平均，天邊的雲縫才不會在海上印出直條      //cu49
 		float lh = dot(hz49, W49), ls = max(dot(sk49, W49), 1e-6);      // 海平線邊那一小段天有多亮：遠海不可以比它亮      //cu49
 		sk49 = lerp(lerp(sk49 * min(1.0, lh / ls), hz49, 0.5), rf49 * min(1.0, 1.1 * lh / max(lr, 1e-6)), lerp(0.70 * smoothstep(0.0, 0.30, tanC), 0.90, aw * smoothstep(0.0, 0.09, tanC)));      //cu49
 		float dk = lerp(1.0, smoothstep(-0.95 + 0.30 * nr, 0.95 + 0.10 * nr, wv), lerp(0.38, 0.985, nr));      // 暗谷：遠處淡、近處接近黑      //cu57
