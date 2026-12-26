@@ -19,6 +19,7 @@ NAME = re.compile(r"[Ff]ar_?[Bb]end|KitRound|K\.Round|AZR_KIT_HF2R|AZR_KIT_2R|AZ
 SQ = re.compile(r"(?:\.z|\bz|[Hh]eight|drop|[Dd]rop)\w*\s*(?:[-+]=|=[^;]*?[-+])[^;]*?(?:(\b[\w.]+\b)\s*\*\s*\1|dot\((\w+(?:\.\w+)?),\s*\2\)|pow\([^,]+,\s*2(?:\.0*)?f?\)|\w+\s*\*\*\s*2)\s*(?:/\s*\(?\s*(?:\d{7,}|\d(?:\.\d+)?[eE]\+?[6-9]|2(?:\.0*)?f?\s*\*\s*R|R2|[\w.]*(?:EARTH|Earth|PLANET|Planet|2R)\w*)|\*\s*\d(?:\.\d+)?[eE]-0?[678])")
 ALLOW = {      # 檔案 → [(行裡要有的字, 為什麼可以)]
     "ue/Shaders/AzrFlatSky.ush": [("AZR_FLATSKY_R = 6360000.0", "大氣那顆球的海平線在平視線下幾度，只拿來把天空抬平")],
+    "ue/Source/AzrWeatherShaders/Private/AzrCloudPass.cpp": [("constexpr double R = 6360000.0", "同 AzrFlatSky.ush：只拿來算天空顏色表")],
     "ue/Shaders/AzrSkyKit.ush": [("AzrKit_LayerIn", "引擎雲層的上下界是球殼，算視線從哪裡進殼；雲本身是平的")],
     "ue/Shaders/AzrCloudReal.ush": [("float4(6360, -6475", "雲朵的位置，剛好同一個數字")],
     "ue/Shaders/AzrCloudRealStorm.ush": [("float4(6360, -6475", "雲朵的位置，剛好同一個數字")],
@@ -31,7 +32,6 @@ ALLOW = {      # 檔案 → [(行裡要有的字, 為什麼可以)]
     "ue/Scripts/build_weather_content.py": [("EARTH_R_KM = 6360.0", "引擎雲層的球殼餘裕"), ("FLAT_MARGIN_DIST_KM", "引擎雲層的球殼餘裕")],
     "tools/ue/sky_lab/ue_sky.py": [("RB = 6360.0", "離線算大氣的顏色")],
     "tools/ue/sky_lab/kit_render.slang": [("R2 = 12720000.0", "照引擎雲層的球殼決定從哪裡開始算")],
-    "tools/ue/sky_world/sunset_find.py": [("np.arctan(np.sqrt(h * (12720 + h)) / 6360)", "太陽畫在哪裡：和 AzrFlatSky.ush 同一條")],
     "tools/ue/sunlight/render.cpp": [("static float engstep", "照引擎雲層的球殼算一步多長")],
     "tools/ue/sky_horizon_check.py": [("R_BOT, R_TOP = 6360.0, 6420.0", "離線算大氣的顏色")],
     "tools/ue/sea_colour_check.py": [("R_BOT, R_TOP = 6360.0, 6420.0", "離線算大氣的顏色")],
@@ -146,11 +146,21 @@ def sky():
     print("== 5：天空抬平")
     s = read("ue/Shaders/AzrFlatSky.ush"); g = lambda n: float(re.search(n + r" = ([\d.]+)", s)[1]); R, TOP = g("AZR_FLATSKY_R"), g("AZR_FLATSKY_TOP")
     dip = lambda h: math.atan(math.sqrt(h * (2 * R + h)) / R)
-    def look(e, h): e = max(e, 0.); f = max(0., 1 - e / TOP); return e - (dip(h) - .0009) * f * f
+    look = lambda e, h, k=1.: max(e, 0.) - k * (dip(h) - .0009) * max(0., 1 - max(e, 0.) / TOP) ** 2
     H = (0, 122, 914, 2286, 9144, 15240); E = [i * .0005 for i in range(3142)]
-    check(all(abs(look(0, h) + dip(h) - .0009) < 1e-9 for h in H), "平視線剛好是大氣的海平線（多留 0.05 度，才不會查到球的地面）：400 ft %.2f 度、30,000 ft %.2f 度" % (math.degrees(dip(122)), math.degrees(dip(9144))))
-    check(all(look(b, h) > look(a, h) for h in H for a, b in zip(E, E[1:])), "由下往上一路變高，不會有兩個地方是同一塊天空")
+    check(all(abs(look(0, h) + dip(h) - .0009) < 1e-9 for h in H), "太陽低時，平視線剛好是大氣的海平線（多留 0.05 度，才不會查到球的地面）：400 ft %.2f 度、30,000 ft %.2f 度" % (math.degrees(dip(122)), math.degrees(dip(9144))))
+    check(all(look(b, h, k) > look(a, h, k) for k in (1., .5, 0.) for h in H for a, b in zip(E, E[1:])), "由下往上一路變高，不會有兩個地方是同一塊天空")
     check(all(look(e, h) == e for h in H for e in (TOP, 1., 1.5)), "仰角 %.0f 度以上不動" % math.degrees(TOP))
+    # 圓盤要落在重算的那張表裡太陽的位置：天空球在太陽方向讀到第幾格，和表裡太陽在第幾格
+    sys.path.insert(0, os.path.join(ROOT, "tools/ue/sky_lab")); c = read("ue/Source/AzrWeatherShaders/Private/AzrCloudPass.cpp"); num = lambda t: re.findall(r"\d+\.\d+", t)
+    try: import ue_sky as U
+    except ImportError as e: check(False, "缺套件：%s" % e); return
+    frac = lambda el, d: (90 - el) / (90 + d); worst = max(abs(frac(U.lift(e, h, U.flatk(e)), U.skydip(h)) - frac(U.flatel(e, h, U.flatk(e), True), U.skydip(U.flatalt(h, U.flatk(e))))) * 90 for e in (0., .7, 2.8, 5., 9., 14., 40.) for h in (.122, 2.286, 9.144))
+    check(worst < .31, "太陽、月亮畫在打光的方向，四周的光圍著它（最多高 %.2f 度，比圓盤半徑 0.8 度小；留給認可的日落 08、09）" % worst)
+    fn = lambda t, a, b: num(t[t.index(a):].split(b)[0])
+    check(fn(s, "float AzrFlatSky_K(", "\n") == ["1.0", "0.0872", "0.2588"] and fn(c, "double FlatSkyK(", "return") == ["0.0872", "0.2588", "0.0872", "0.0", "1.0"], "抬幾成：著色器和 C++ 同一條")
+    check("K * h / 8860.0" in s and "K * H / 8860.0" in c and "/ 8.860" in read("tools/ue/sky_lab/ue_sky.py"), "當作飛多高：著色器、C++、離線同一條")
+    check("AzrFlatSky_Shown" not in s and "AzrFlatSky_Disk" not in s and "AzrFlatSky" not in read("ue/Shaders/AzrSunVis.ush"), "沒有另外把太陽往上搬的舊寫法")
     f = lambda p, n: re.search(n + r" = float3\(([^)]*)\)", read(p))[1].replace(" ", "")
     check(f("ue/Shaders/AzrFlatSky.ush", "AZR_FLATSKY_FLOOR") == f("ue/Shaders/AzrNight.ush", "AzrNight_Floor"), "夜空底光在天空和遠霧相同")
     p, w, m = read("ue/Shaders/AzrCloudPass.usf"), read("ue/Scripts/build_weather_content.py"), read("ue/Shaders/AzrMobile.ush")

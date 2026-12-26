@@ -436,10 +436,27 @@ def skydip(h):
     return np.degrees(np.arctan(np.sqrt(h * (2 * RB + h)) / RB))
 
 
-def lift(el, h):
-    """畫面上的仰角 → 去大氣裡查的仰角，同 ue/Shaders/AzrFlatSky.ush 的 AzrFlatSky_Dir"""
+# 以下四個同 ue/Shaders/AzrFlatSky.ush，改了要一起改。sunel＝打光用的太陽仰角（度），h＝km
+def flatk(sunel):
+    """天空抬幾成：太陽 5 度以下 1，15 度以上 0"""
+    x = np.clip((np.sin(np.radians(sunel)) - .0872) / (.2588 - .0872), 0, 1); return float(1 - x * x * (3 - 2 * x))
+
+
+def flatalt(h, k):
+    """算天空顏色時當作飛多高（km）"""
+    return h / (1 + k * h / 8.860)
+
+
+def lift(el, h, k):
+    """畫面上的仰角 → 去大氣裡查的仰角"""
     e = np.maximum(el, 0.); f = np.clip(1 - np.radians(e) / .70, 0, 1)
-    return e - (skydip(h) - np.degrees(.0009)) * f * f
+    return e - k * (skydip(h) - np.degrees(.0009)) * f * f
+
+
+def flatel(el, h, k, sun=False):
+    """畫面上的仰角（或太陽、月亮的仰角）→ 重算的那張表裡的仰角（鏡頭在 flatalt(h, k)）。照海平線到天頂的比例對，同 AzrSkyView.usf 和 AzrCloudPass.cpp 的 FlatSkyLight"""
+    q = lift(el, h, k) + (np.minimum(el, 0.) if sun else 0.); keep = k * max(skydip(min(h, .122)) - np.degrees(.0009), 0.) * np.clip(1 - np.radians(np.maximum(el, 0.)) / .70, 0, 1) ** 2 if sun else 0.      # 太陽少放低 400 ft 那 0.3 度，認可的日落 08、09 才不變
+    return keep + 90 - (90 - q) * (90 + skydip(flatalt(h, k))) / (90 + skydip(h))
 
 
 def sea_radiance(s, az, dep, h=0.3, rough=0.12):
