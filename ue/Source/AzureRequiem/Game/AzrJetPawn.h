@@ -47,6 +47,8 @@ private:
 	double GroundAt(double NorthM, double EastM) const;
 
 	UPROPERTY() TObjectPtr<AAzrF14> Jet;
+	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
+	TSharedPtr<class SAzrJetOverlay> Overlay;      // 速度線、大過載時四周變暗
 	azr::AircraftState Air;
 	azr::AircraftDef Def;
 	azr::FlightCommon Common;

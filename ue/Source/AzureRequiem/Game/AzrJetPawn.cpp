@@ -1,4 +1,7 @@
 #include "AzrJetPawn.h"
+#include "Game/AzrFlightSound.h"
+#include "UnrealClient.h"
+#include "Game/SAzrJetOverlay.h"
 
 #include "AzrJetBridge.h"
 #include "AzrWeatherDirector.h"
@@ -51,7 +54,8 @@ void AAzrJetPawn::BeginPlay()
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
 	bHud = !FParse::Param(FCommandLine::Get(), TEXT("AzrNoHud"));      // 跟影片並排、錄風景時不疊字
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime"))) ClockRate = 0;
-	LoadBinds(); LoadSettings(); Devices = MakeUnique<FAzrStickDevices>();
+	LoadBinds(); LoadSettings(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this);
+	if (UGameViewportClient* View = GetWorld()->GetGameViewport()) { SAssignNew(Overlay, SAzrJetOverlay); View->AddViewportWidgetContent(Overlay.ToSharedRef(), 1); }
 	Respawn(false);
 }
 
@@ -59,6 +63,7 @@ void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (HudView.IsValid()) if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->RemoveViewportWidgetContent(HudView.ToSharedRef());
 	HudView.Reset(); Devices.Reset();      // 停掉震動、扳機回到原位
+	if (UGameViewportClient* View = GetWorld()->GetGameViewport(); View && Overlay.IsValid()) View->RemoveViewportWidgetContent(Overlay.ToSharedRef()); Overlay.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -92,6 +97,8 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 	{
 		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) B[2] = 255; if (TestAt > 10 && TestAt < 13) B[9] = 2;
 		azr::StickState T; bool bSimple = false; T.id = "TEST"; T.name = "模擬的 DualSense"; azr::ParseDualSense(B, 64, false, T, bSimple); Sticks = {T};
+		// 加 -AzrTestShots=資料夾：每半秒存一張含抬頭顯示的畫面，沒有人在電腦前也看得到
+		if (FString Dir; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShots="), Dir) && int32(TestAt * 2) != int32((TestAt - Dt) * 2)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString::Printf(TEXT("jet_%04.1f.png"), TestAt)), true, false);
 		if (int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("搖桿測試 %.0f 秒：速度 %.0f m/s、傾斜 %.0f 度、俯仰 %.0f 度"), TestAt, Air.speed, FMath::RadiansToDegrees(Air.Bank()), FMath::RadiansToDegrees(Air.PitchAngle()));
 	}
 	// 導演要一眼看得出有沒有讀到：裝置名稱、每根軸的數值、按著的鍵
@@ -239,11 +246,11 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		Acc += Dt;
 		while (Acc >= SimStep)
 		{
-			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep); Path.Push(azrjet::ToPlane(Air));
+			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep); azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
 		}
 		if (Air.pos.y < GroundAt(-Air.pos.z, Air.pos.x) + 3)      // 撞到海或地：回到這次的起點【提案】
 		{
-			Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds()); Respawn(false); StatusText = TEXT("撞地了，從這次的起點重飛（Create 或退格鍵 換一個地方）"); StatusUntil = FPlatformTime::Seconds() + 4;
+			if (Sound) Sound->Crash(); Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds()); Respawn(false); StatusText = TEXT("撞地了，從這次的起點重飛（Create 或退格鍵 換一個地方）"); StatusUntil = FPlatformTime::Seconds() + 4;
 		}
 	}
 	Rumble(!bHold);
@@ -258,7 +265,9 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	// 網頁的視角是 62 度，邊緣的雲會被拉扯；收到 45 度，加速時變寬的比例照網頁【提案】
 	VerticalFovDeg = float(FMath::RadiansToDegrees(2 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(C.fovDeg / 2)) * 0.41421356 / 0.60086062)));
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
+	if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp, bHold ? 0.0 : Dt);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);
+	if (Overlay.IsValid()) { const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{

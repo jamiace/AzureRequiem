@@ -1,5 +1,5 @@
 // 手把／鍵盤原始值 → 輸入處理 → 飛行 → 鏡頭，C++ 版與網頁版逐格比對（參考檔由 run-export-controls.mjs 產生，跑的是網頁版原本的程式）。
-// 編譯：g++ -std=c++20 -O2 -I ue/Source/AzureRequiem tools/ue/controls_parity_test.cpp ue/Source/AzureRequiem/Flight/*.cpp ue/Source/AzureRequiem/Input/*.cpp -o <暫存>/ctl && <暫存>/ctl <資料夾>/controls_golden.csv
+// 編譯：g++ -std=c++20 -O2 -I ue/Source/AzureRequiem tools/ue/controls_parity_test.cpp ue/Source/AzureRequiem/Flight/*.cpp ue/Source/AzureRequiem/Input/AzrInputCore.cpp -o <暫存>/ctl && <暫存>/ctl <資料夾>/controls_golden.csv
 // 只比計算核心。按鍵接到哪個功能、讀不讀得到真手把，不在這個測試裡。
 #include "Flight/AzrCameraCore.h"
 #include "Flight/AzrFlightData.generated.h"
