@@ -20,6 +20,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
 
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
+static TAutoConsoleVariable<float> CVarF14Lift(TEXT("azr.F14Lift"), .4f, TEXT("擾流板外皮抬高幾公分；0＝模型原樣（側看會閃黑點）"));
 
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
@@ -148,6 +149,10 @@ bool AAzrF14::Build()
 					D = UMaterialInstanceDynamic::Create(Skin, this); D->CopyParameterOverrides(Mids[N.Mats[M]]); Mids.Add(D);
 					D->SetScalarParameterValue(TEXT("Metal"), .75f); D->SetScalarParameterValue(TEXT("Rough"), .42f); D->SetScalarParameterValue(TEXT("Coat"), .81f); D->SetScalarParameterValue(TEXT("CoatRough"), .07f); D->SetScalarParameterValue(TEXT("Albedo"), 1.f);
 				}
+				if (N.Part.role == 5 && Mats[N.Mats[M]].Kind != 1)      // 擾流板：收起時外皮往機背抬高 4 公釐，不動關節和轉軸，見 build_f14.py 的 Lift【提案】
+				{
+					D = UMaterialInstanceDynamic::Create(Skin, this); D->CopyParameterOverrides(Mids[N.Mats[M]]); Mids.Add(D); LiftMids.Add(D); LiftNodes.Add(I);
+				}
 				C->SetMaterial(M, D);
 			}
 		}
@@ -184,6 +189,8 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		N.Deg = NodeDeg(N, S);
 		Parts[I]->SetRelativeRotation(N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-N.Deg)));
 	}
+	// 打開 1.5 度以上就不用抬：兩層已經分開
+	for (int32 I = 0; I < LiftMids.Num(); I++) { const FVector V = U * CVarF14Lift.GetValueOnGameThread() * FMath::Clamp(1.0 - FMath::Abs(Nodes[LiftNodes[I]].Deg) / 1.5, 0.0, 1.0); LiftMids[I]->SetVectorParameterValue(TEXT("Lift"), FLinearColor(static_cast<float>(V.X), static_cast<float>(V.Y), static_cast<float>(V.Z), 0.f)); }
 	if (CVarF14EnvLog.GetValueOnGameThread() > 0 && EnvRT && ApplyCount++ % 4 == 3 && ApplyCount < 60)
 		if (FTextureRenderTargetCubeResource* R = static_cast<FTextureRenderTargetCubeResource*>(EnvRT->GameThread_GetRenderTargetResource()))
 			for (int32 K = 0; K < 6; K++)

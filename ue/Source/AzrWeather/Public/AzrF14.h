@@ -45,6 +45,8 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Mids;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> LiftMids;      // 擾流板
+	TArray<int32> LiftNodes;
 	UPROPERTY() TObjectPtr<USceneCaptureComponentCube> EnvCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
 	FAzrF14Fx Fx;

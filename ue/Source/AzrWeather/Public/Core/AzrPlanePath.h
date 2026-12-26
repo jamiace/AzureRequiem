@@ -26,6 +26,7 @@ struct PlaneState
 {
 	V3 pos, fwd{1, 0, 0}, up{0, 0, 1};      // 機鼻方向、機背方向
 	V3 camFwd{1, 0, 0}, camUp{0, 0, 1};      // 追尾鏡頭用：慢半拍的飛行方向和傾斜
+	V3 camDrift;      // 飛機比鏡頭快半拍、竄出去多少（m，鏡頭離 40 m 時）：拉機頭往上竄、轉彎往內側帶、加速往前衝
 	double speed = 0, alphaDeg = 0, nG = 1, pitch = 0, roll = 0, yaw = 0, throttle = .5, ab = 0, brake = 0, sweep = 0;      // 桿量 −1～1、其他 0～1
 };
 
@@ -98,12 +99,14 @@ public:
 			sw[i] = Clamp((s.speed * 3.6 - 520) / (1250 - 520), 0, 1);
 		}
 		Lag(p, 14); Lag(q, 12); Lag(y, 12); Lag(th, 5); Lag(ab, 2.5); Lag(br, 4); Lag(sw, .8);      // 同網頁的跟隨速度；後燃器、減速板慢一點【提案】
-		V3 cf = fw[0], cu = S[0].up;
+		V3 cf = fw[0], cu = S[0].up, dr{};
 		for (int i = 0; i < n; i++)
 		{
 			PlaneState& s = S[i]; s.roll = p[i]; s.pitch = q[i]; s.yaw = y[i]; s.throttle = th[i]; s.ab = ab[i]; s.brake = br[i]; s.sweep = sw[i];
 			const double kf = 1 - std::exp(-3.2 / Hz), ku = 1 - std::exp(-1.8 / Hz); cf = Unit(cf + (fw[i] - cf) * kf);
 			cu = Unit(cu + (Unit(V3{0, 0, 1} * .55 + s.up * .45) - cu) * ku); s.camFwd = cf; s.camUp = Unit(cu - cf * Dot(cu, cf));      // 鏡頭跟著傾斜約一半，看得出飛機在滾【提案】
+			// 鏡頭像用彈簧拖在飛機後面：飛機受多大加速度，就先竄出去一點，約半秒後鏡頭才跟上；飛機不會一直釘在畫面正中央（攝影審片 12-26）。最多約 6 m【提案】
+			V3 want = a[i] * .16; const double wl = Len(want); if (wl > 1e-6) want = want * (6 * std::tanh(wl / 6) / wl); dr = dr + (want - dr) * (1 - std::exp(-2.2 / Hz)); s.camDrift = dr;
 		}
 		return true;
 	}
@@ -112,7 +115,7 @@ public:
 		if (S.empty()) return {};
 		const double x = Clamp((t - T0) * Hz, 0, double(S.size() - 1)); const int i = std::min(int(x), int(S.size()) - 2 < 0 ? 0 : int(S.size()) - 2); const PlaneState &A = S[i], &B = S[std::min(i + 1, int(S.size()) - 1)]; const double k = x - i; PlaneState o;
 		const auto M = [k](V3 a, V3 b) { return a + (b - a) * k; };
-		o.pos = M(A.pos, B.pos); o.fwd = Unit(M(A.fwd, B.fwd)); o.up = Unit(M(A.up, B.up)); o.camFwd = Unit(M(A.camFwd, B.camFwd)); o.camUp = Unit(M(A.camUp, B.camUp));
+		o.pos = M(A.pos, B.pos); o.fwd = Unit(M(A.fwd, B.fwd)); o.up = Unit(M(A.up, B.up)); o.camFwd = Unit(M(A.camFwd, B.camFwd)); o.camUp = Unit(M(A.camUp, B.camUp)); o.camDrift = M(A.camDrift, B.camDrift);
 		for (double PlaneState::*m : {&PlaneState::speed, &PlaneState::alphaDeg, &PlaneState::nG, &PlaneState::pitch, &PlaneState::roll, &PlaneState::yaw, &PlaneState::throttle, &PlaneState::ab, &PlaneState::brake, &PlaneState::sweep}) o.*m = Mix(A.*m, B.*m, k);
 		return o;
 	}
@@ -130,10 +133,10 @@ private:
 };
 
 // 攝影機：繞著飛機的位置。az 180＝正後方、90＝右側、0＝正前方；el 往上；aim＝看飛機上方多少公尺（追尾時機身才落在畫面下三分之一）；fore＝看飛機中心前面多少公尺
-struct PlaneCam { double az = 152, el = 8.5, dist = 29, aim = .9, fore = 0; };
+struct PlaneCam { double az = 152, el = 8.5, dist = 29, aim = .9, fore = 5; };      // fore 5：畫面往機頭前面讓一點空間，飛機落在中央旁邊
 inline PlaneCam CamByName(const std::string& n)      // 追尾：拉到 4.4 g、後燃器全開時火焰最長（噴口後約 12 m），噴口、火焰、翼尖都要在畫面內，所以比網頁（後 15.7 m、上 3.6 m）退遠；偏右 28 度，才看得到座艙罩和機身側面（攝影審片 12-26）。太陽在左邊時用 chaseL【提案】
 {
-	if (n == "chaseL") return {-152, 8.5, 29, .9};
+	if (n == "chaseL") return {-152, 8.5, 29, .9, 5};
 	if (n == "rear") return {180, 9, 30, 0};
 	if (n == "side") return {95, 6, 23, 0};
 	if (n == "left") return {-95, 6, 23, 0};
@@ -142,7 +145,7 @@ inline PlaneCam CamByName(const std::string& n)      // 追尾：拉到 4.4 g、
 	if (n == "belly") return {140, -22, 20, 0};
 	if (n == "canopy") return {52, 20, 8, .9, 5.2};
 	if (n == "tail") return {160, 8, 13, .5};
-	if (n == "far") return {160, 11, 46, 2};
+	if (n == "far") return {160, 11, 46, 2, 8};
 	return {};
 }
 struct CamKey { double t = 0; PlaneCam c; };
@@ -158,6 +161,8 @@ inline PlaneCam ForFov(PlaneCam c, double VFovDeg) { if (VFovDeg > 1) c.dist *= 
 inline void PlaceCam(const PlaneState& s, const PlaneCam& c, V3& Pos, V3& Look)
 {
 	const double r = 0.017453292519943295; const V3 rt = Cross(s.camUp, s.camFwd);
-	const V3 d = (s.camFwd * std::cos(c.az * r) + rt * std::sin(c.az * r)) * std::cos(c.el * r) + s.camUp * std::sin(c.el * r), o = s.pos + s.fwd * c.fore; Pos = o + d * c.dist; Look = Unit(o + s.camUp * c.aim - Pos);
+	const V3 d = (s.camFwd * std::cos(c.az * r) + rt * std::sin(c.az * r)) * std::cos(c.el * r) + s.camUp * std::sin(c.el * r), o = s.pos + s.fwd * c.fore - s.camDrift * (c.dist / 40);
+	Pos = o + d * (c.dist * (1 + .10 * s.ab + .08 * Smooth(2, 5, s.nG)));      // 開後燃器、拉高 G 時鏡頭被甩開一點，同網頁版
+	Look = Unit(o + s.camUp * c.aim - Pos);
 }
 }  // namespace azrw::plane

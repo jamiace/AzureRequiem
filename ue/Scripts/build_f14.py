@@ -47,7 +47,9 @@ def skin(mpc):
     uv = []
     for i in (1, 2): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); uv.append(t)
     d = g.custom("噴口收口：模型自己的形變", "return float3(A.xy, B.x) * K;", [("A", uv[0]), ("B", uv[1]), ("K", nz)], F3); x = g.node(U.MaterialExpressionTransform, -500); bw.setp(x, "transform_source_type", U.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL); bw.setp(x, "transform_type", U.MaterialVectorCoordTransform.TRANSFORM_WORLD)
-    g.connect(d, "", x, ""); g.prop(x, P.MP_WORLD_POSITION_OFFSET); finish(mat)
+    lift = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(lift, "parameter_name", "Lift"); bw.setp(lift, "default_value", U.LinearColor(0, 0, 0, 0))
+    g.connect(d, "", x, "")      # Lift：整片往機背方向抬幾公分（世界方向，AzrF14.cpp 每格給）。不可以沿每個面的法線抬，邊會裂開漏光。模型的擾流板和機翼表面只差 0.2～2 公釐，側看時兩層搶著露出來，翼面上一格一格閃黑點（5137669 實錄）
+    g.prop(g.custom("噴口收口＋擾流板抬高", "return D + Lift.rgb;", [("D", x), ("Lift", (lift, "RGBA"))], F3), P.MP_WORLD_POSITION_OFFSET); finish(mat)
 
 
 def glass(mpc):
