@@ -8,6 +8,7 @@
 #include "AzrDronePawn.h"
 #include "AzrF14.h"
 #include "Flight/AzrCameraCore.h"
+#include "Hud/AzrHudCore.h"
 #include "Input/AzrInputCore.h"
 #include "Input/AzrStickDevices.h"
 #include "AzrJetPawn.generated.h"
@@ -38,6 +39,8 @@ private:
 	bool Waiting();
 	/** 雲一律算 1080 條線（和錄影同樣多的點），視窗更大時由 TSR 放大到滿 */
 	void FitResolution();
+	/** 抬頭顯示：算出這一格要畫的線和字，交給疊在視窗上的 SAzrFlightHud */
+	void DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt);
 	double GroundAt(double NorthM, double EastM) const;
 
 	UPROPERTY() TObjectPtr<AAzrF14> Jet;
@@ -60,6 +63,10 @@ private:
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(-4064.0, 5298.0, 1500.0, 90.0);      // 北、東、高（m）、方位【提案】
 	double Acc = 0, LookX = 0, LookY = 0;
+	azr::FlightHud Hud;
+	azr::ControlInput LastInput;
+	TSharedPtr<class SAzrFlightHud> HudView;
+	bool bPullUp = false, bHud = true;
 	bool bPaused = false, bReady = false;
 	int32 WaitFrames = 0;
 	double WaitStart = 0;
