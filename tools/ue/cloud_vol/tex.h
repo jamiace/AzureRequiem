@@ -52,6 +52,7 @@ struct Map2D
 };
 // 遊戲讀的立體貼圖（ch 個通道、縮小層自己平均）
 struct Vol { int nx, nz, ch; std::vector<std::vector<uint8_t>> m;
+	const Vol *next = nullptr; float w = 0;      // 雲會慢慢變形時（tools/ue/cloud_evo）：下一個時刻的同一張圖，讀的時候照 w 內插；沒有設就和以前一樣
 	void load(const std::string &p, int X, int Z, int C) { nx = X; nz = Z; ch = C; m.push_back(rd<uint8_t>(p)); mips(); }
 	// V.u8（天、海）＋選用的 D.u8（多濃，1024×1024×32 單通道）；沒有 D.u8 就全部最濃
 	void loadV(const std::string &in) { nx = 1024; nz = 32; ch = 3; auto v = rd<uint8_t>(in + "/V.u8"); size_t n = v.size() / 2; std::vector<uint8_t> d(n, 255), o(n * 3); if (FILE *f = fopen((in + "/D.u8").c_str(), "rb")) { fclose(f); d = rd<uint8_t>(in + "/D.u8"); if (d.size() != n) exit(1); } for (size_t i = 0; i < n; i++) o[i * 3] = v[i * 2], o[i * 3 + 1] = v[i * 2 + 1], o[i * 3 + 2] = d[i]; m.push_back(std::move(o)); mips(); }
@@ -59,4 +60,5 @@ struct Vol { int nx, nz, ch; std::vector<std::vector<uint8_t>> m;
 	float tri(int l, float3 u, int c) const { int s = nx >> l, h = std::max(nz >> l, 1); auto *a = m[l].data(); float x = (u.x - floorf(u.x)) * s - .5f, y = (u.y - floorf(u.y)) * s - .5f, z = clamp(u.z * h - .5f, 0, h - 1.f); int X = (int)floorf(x), Y = (int)floorf(y), Z = (int)z; float fx = x - X, fy = y - Y, fz = z - Z; size_t x0 = X & (s - 1), x1 = (X + 1) & (s - 1), y0 = Y & (s - 1), y1 = (Y + 1) & (s - 1), z0 = Z, z1 = std::min(Z + 1, h - 1);
 		auto g = [&](size_t z, size_t y, size_t x) { return (float)a[((z * s + y) * s + x) * ch + c]; };
 		return lerp(lerp(lerp(g(z0, y0, x0), g(z0, y0, x1), fx), lerp(g(z0, y1, x0), g(z0, y1, x1), fx), fy), lerp(lerp(g(z1, y0, x0), g(z1, y0, x1), fx), lerp(g(z1, y1, x0), g(z1, y1, x1), fx), fy), fz) * (1.f / 255); }
-	float at(float3 u, float l, int c) const { l = clamp(l, 0, m.size() - 1.f); int a = (int)l; float t = l - a, r = tri(a, u, c); return t > .01f && a + 1 < (int)m.size() ? lerp(r, tri(a + 1, u, c), t) : r; } };
+	float at(float3 u, float l, int c) const { float a = one(u, l, c); return next && w > 0 ? lerp(a, next->one(u, l, c), w) : a; }
+	float one(float3 u, float l, int c) const { l = clamp(l, 0, m.size() - 1.f); int a = (int)l; float t = l - a, r = tri(a, u, c); return t > .01f && a + 1 < (int)m.size() ? lerp(r, tri(a + 1, u, c), t) : r; } };
