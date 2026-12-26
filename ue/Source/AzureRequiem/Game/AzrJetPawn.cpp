@@ -128,6 +128,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		}
 	}
 	const double T = Path.End() - Step + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
+	CamDef.scale = Chase.noseView ? 1.0 : 0.60086062 / 0.41421356;      // 視角從 62 收到 45 度，機身會變大頂到畫面邊；照比例退後，機身大小跟網頁版一樣
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); });
 	const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);

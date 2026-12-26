@@ -9,8 +9,12 @@
 #include "RHI.h"
 #include "Core/AzrWeatherParams.h"
 #include "Engine/Canvas.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace
 {
@@ -46,18 +50,32 @@ void AAzrWeatherHUD::DrawHUD()
 	Super::DrawHUD();
 	if (!Canvas) return;
 	if (PrewarmFramesLeft > 0) { PrewarmFramesLeft--; PrewarmGlyphs(Canvas->ClipY / 1080.f); }
+	if (JetText.IsValid()) return;      // 開飛機時改用 Slate 疊字（下面的 Tick）
+	BuildLines();
+	const TArray<FString>& Lines = LineBuffer;
+	const float K = Canvas->ClipY / 1080.f;
+	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(8, FMath::RoundToInt(15.f * K)));
+	float Y = 10.f * K;
+	for (const FString& L : Lines)
+	{
+		if (!L.IsEmpty())
+		{
+			const bool bWarnLine = L.StartsWith(TEXT("警告"));
+			FCanvasTextItem Item(FVector2D(12.f * K, Y), FText::FromString(L), Font, bWarnLine ? FLinearColor(1.f, 0.35f, 0.25f) : FLinearColor::White);
+			Item.EnableShadow(FLinearColor::Black);
+			Canvas->DrawItem(Item);
+		}
+		Y += 24.f * K;
+	}
+}
+
+void AAzrWeatherHUD::BuildLines()
+{
 	const AAzrDronePawn* Pawn = PlayerOwner ? Cast<AAzrDronePawn>(PlayerOwner->GetPawn()) : nullptr;
 	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 	TArray<FString>& Lines = LineBuffer;
 	Lines.Reset();      // 重用上一格的配置
 	const bool bJet = Pawn && !Pawn->HelpLines.IsEmpty();
-	if (bJet)      // 導演 12-26：「記得顯示FPS數字」。每半秒更新一次，是這半秒真正畫出來的張數
-	{
-		const double Now = FPlatformTime::Seconds(); FpsFrames++;
-		if (FpsSince == 0) { FpsSince = Now; FpsFrames = 0; }
-		else if (Now - FpsSince >= 0.5) { Fps = FpsFrames / (Now - FpsSince); FpsSince = Now; FpsFrames = 0; }
-		Lines.Add(FString::Printf(TEXT("FPS　%.1f"), Fps));
-	}
 	if (Pawn)
 	{
 		const azrw::DroneState& D = Pawn->GetDrone();
@@ -102,25 +120,31 @@ void AAzrWeatherHUD::DrawHUD()
 		Lines.Add(FString());
 		Lines.Add(Pawn->StatusText);
 	}
+}
 
-	const float K = Canvas->ClipY / 1080.f;
-	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(8, FMath::RoundToInt(15.f * K)));
-	const FSlateFontInfo FpsFont = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(12, FMath::RoundToInt(24.f * K)));
-	float Y = 10.f * K;
-	for (const FString& L : Lines)
+void AAzrWeatherHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const AAzrDronePawn* Pawn = PlayerOwner ? Cast<AAzrDronePawn>(PlayerOwner->GetPawn()) : nullptr;
+	UGameViewportClient* View = GetWorld()->GetGameViewport();
+	if (!Pawn || Pawn->HelpLines.IsEmpty() || !View) return;
+	if (!JetText.IsValid())
 	{
-		if (bJet && &L == &Lines[0])
-		{
-			FCanvasTextItem Item(FVector2D(12.f * K, Y), FText::FromString(L), FpsFont, FLinearColor(1.f, 0.85f, 0.3f)); Item.EnableShadow(FLinearColor::Black); Canvas->DrawItem(Item);
-			Y += 40.f * K; continue;
-		}
-		if (!L.IsEmpty())
-		{
-			const bool bWarnLine = L.StartsWith(TEXT("警告"));
-			FCanvasTextItem Item(FVector2D(12.f * K, Y), FText::FromString(L), Font, bWarnLine ? FLinearColor(1.f, 0.35f, 0.25f) : FLinearColor::White);
-			Item.EnableShadow(FLinearColor::Black);
-			Canvas->DrawItem(Item);
-		}
-		Y += 24.f * K;
+		SAssignNew(JetText, SVerticalBox).Visibility(EVisibility::HitTestInvisible)
+			+ SVerticalBox::Slot().AutoHeight().Padding(16.f, 12.f, 0.f, 4.f)[SAssignNew(FpsBlock, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 22)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.3f)).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor::Black)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(16.f, 0.f, 0.f, 0.f)[SAssignNew(InfoBlock, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 12)).ColorAndOpacity(FLinearColor::White).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor::Black).LineHeightPercentage(1.2f)];
+		View->AddViewportWidgetContent(JetText.ToSharedRef(), 5);
 	}
+	// 導演 12-26：「記得顯示FPS數字」。每半秒更新一次，是這半秒真正畫出來的張數
+	const double Now = FPlatformTime::Seconds(); FpsFrames++;
+	if (FpsSince == 0) { FpsSince = Now; FpsFrames = 0; }
+	else if (Now - FpsSince >= 0.5) { FpsBlock->SetText(FText::FromString(FString::Printf(TEXT("FPS　%.1f"), FpsFrames / (Now - FpsSince)))); FpsSince = Now; FpsFrames = 0; }
+	BuildLines(); InfoBlock->SetText(FText::FromString(FString::Join(LineBuffer, TEXT("\n"))));
+}
+
+void AAzrWeatherHUD::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (JetText.IsValid()) if (UGameViewportClient* View = GetWorld()->GetGameViewport()) View->RemoveViewportWidgetContent(JetText.ToSharedRef());
+	JetText.Reset(); FpsBlock.Reset(); InfoBlock.Reset();
+	Super::EndPlay(Reason);
 }
