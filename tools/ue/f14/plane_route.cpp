@@ -40,7 +40,7 @@ int main(int c, char** v)
 	const double Hour = atof(v[3]), Az = atof(v[4]) * R0, El = atof(v[5]) * R0; const V3 Sun{std::cos(Az) * std::cos(El), std::sin(Az) * std::cos(El), std::sin(El)};
 	const std::vector<Row> B = Shape(); std::vector<std::array<double, 4>> Q; for (const Row& r : B) Q.push_back({r.t, r.p.x, r.p.y, r.p.z}); PlanePath P; P.Build(Q);
 	struct Smp { double t; V3 p, c, l, r; }; std::vector<Smp> S; PlaneState st;
-	for (double t = 0; t <= 36; t += .2) { st = P.At(t); V3 C, L; PlaceCam(st, ForFov(CamByName("chase"), VF), C, L); S.push_back({t, st.pos, C, L, Unit(Cross(V3{0, 0, 1}, L))}); }
+	for (double t = 0; t <= 36; t += .2) { st = P.At(t); V3 C, L; PlaceCam(st, ForFov(CamByName("chaseL"), VF), C, L); S.push_back({t, st.pos, C, L, Unit(Cross(V3{0, 0, 1}, L))}); }
 	for (double t = 0; t <= 36; t += 1.5) { st = P.At(t); printf("%5.1f 秒 高 %5.0f ft 速 %4.0f m/s %.1f g 攻角 %4.1f 桿 %5.2f %5.2f %5.2f 油門 %.2f 後燃 %.2f 減速板 %.2f 後掠 %.0f 度\n", t, st.pos.z / .3048, st.speed, st.nG, st.alphaDeg, st.pitch, st.roll, st.yaw, st.throttle, st.ab, st.brake, 20 + 48 * st.sweep); }
 	struct Cand { double s, x, y, a, sky = 0, lit = 0, peak = 0; }; std::vector<Cand> Best; std::mutex M;
 	auto Rot = [](V3 p, const Cand& q) { const double cs = std::cos(q.a), sn = std::sin(q.a); return V3{p.x * cs - p.y * sn + q.x, p.x * sn + p.y * cs + q.y, p.z}; };
