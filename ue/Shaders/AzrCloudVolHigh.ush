@@ -19,10 +19,19 @@
 static const float AZRH_Z0 = 3900.0;      // 這個高度以上才是上層雲（m）
 static const float AZRH_MID0 = 3980.0, AZRH_MID1 = 5250.0, AZRH_CI0 = 10000.0, AZRH_CI1 = 13000.0;      // 中層、高層各在哪一段高度
 static const float AZRH_MID_EXT = 0.016, AZRH_MID_H = 780.0;      // 中層雲最濃的消光（1/m）、最厚多少（m）
+static const float AZRH_CUT = 0.002;      // 一段的光學厚度小於這個就當成沒有：看不出來，卻要整套算光
 static const float AZRH_TAU1 = 0.42, AZRH_TAU2 = 0.52;      // 卷雲絲、薄雲最濃處的垂直光學厚度
 
 float AzrHi_SkipSteps(float StepM) { return 2.0 * floor((max(floor(100.0 / StepM), 1.0) - 1.0) * 0.5) + 1.0; }      // 空處一次跳幾步：約 100 m，一定是單數
 float AzrHi_SegM(float StepM) { return (AzrHi_SkipSteps(StepM) + 1.0) * StepM; }
+// 這一步負責前面多長（m）；0＝這一步不用算。20 公里外兩段併一段、50 公里外四段併一段：雲有多濃、在哪裡都不變，只是一次積分比較長的一段，打光次數少（不然海平線附近一條視線要算幾百次光，顯示卡會重置）
+//   段的編號固定從鏡頭數起，前後段頭尾相接，換粗細的地方也不重疊、不漏
+static const float AZRH_M1 = 208.0, AZRH_M2 = 520.0;      // 第幾段開始併（4 的倍數；一段約 96 m）
+float AzrHi_SegAt(float t, float StepM)
+{
+	float L = AzrHi_SegM(StepM), i = floor(floor(t / StepM) / (AzrHi_SkipSteps(StepM) + 1.0)); if (i <= AZRH_M1) return L;
+	float k = i <= AZRH_M2 ? 2.0 : 4.0, r = i / k; return r - floor(r) < 0.01 ? k * L : 0.0;
+}
 // 走向：(c, s)＝U 軸在世界的方向（東、北）；L＝一圈多大（m）
 float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float pix, AZRH_ARGS) { return AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), max(log2(max(pix, 1.0) * 4096.0 / L), 0.0)); }
 float4 AzrHi_Mid(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9397, -0.3420, 64000.0, F2(0.13, 0.37), pix, AZRH_PASS); }      // 走向方位 110 度
@@ -70,7 +79,7 @@ bool AzrHi_In(float a, float b, float lo, float hi) { return max(a, b) > lo && m
 float AzrHi_Near(float3 m, float t, float dz, float StepM)
 {
 	if (m.z < AZRH_MID0 - 120.0) return 0.0;
-	float L = min(AzrHi_SegM(StepM), max(t, 0.0)), a = m.z - (dz + t / 6360000.0) * L; if (!AzrHi_In(a, m.z, AZRH_MID0, AZRH_MID1) && !AzrHi_In(a, m.z, AZRH_CI0, AZRH_CI1)) return 0.0;
+	float L = min((t > AZRH_M1 * AzrHi_SegM(StepM) ? 4.0 : 1.0) * AzrHi_SegM(StepM), max(t, 0.0)), a = m.z - (dz + t / 6360000.0) * L; if (!AzrHi_In(a, m.z, AZRH_MID0, AZRH_MID1) && !AzrHi_In(a, m.z, AZRH_CI0, AZRH_CI1)) return 0.0;
 	float n = floor(t / StepM); return n - 2.0 * floor(n * 0.5) < 0.5 ? 1.0 : 0.0;
 }
 // 往光源取樣：只有中層雲自己擋自己。低雲、高空薄雲往光源看時不算它（上面的 AzrHi_Through 已經算過）；o＝這條光線從多高出發
@@ -86,14 +95,14 @@ struct AzrHiSeg { float Ext; float Up; float Tot; };
 // seg＝這一段多長（m）。倒影那一趟步子長、不跳步，給 seg＝StepM 就是一般的逐點取樣
 AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float StepM, AZRH_ARGS)
 {
-	AzrHiSeg o; o.Ext = 0.0; o.Up = 0.0; o.Tot = 0.0; float L = min(seg, max(t, 0.0)), s = d.z + t / 6360000.0;
+	AzrHiSeg o; o.Ext = 0.0; o.Up = 0.0; o.Tot = 0.0; if (seg <= 0.0) return o; float L = min(seg, max(t, 0.0)), s = d.z + t / 6360000.0;
 	if (m.z > 0.5 * (AZRH_MID1 + AZRH_CI0))
 	{
-		float near = L > 0.0 ? lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - 0.5 * L)) : 0.0; float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L / StepM; o.Up = x.y; o.Tot = x.z; return o;
+		float near = L > 0.0 ? lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - 0.5 * L)) : 0.0; float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L > AZRH_CUT ? x.x * near * L / StepM : 0.0; o.Up = x.y; o.Tot = x.z; return o;
 	}
 	int K = L > 30.0 ? 8 : 2; float e = 0.0, zs = 0.0;
 	for (int k = 0; k < K; k++) { float r = L * (1.0 - (float(k) + 0.5) / float(K)); float3 q = F3(m.x - d.x * r, m.y - d.y * r, m.z - s * r); float x = AzrHi_MidExt(q, pix, AZRH_PASS) * lerp(0.1, 1.0, smoothstep(0.0, 60.0, t - r)); e += x; zs += x * q.z; }
-	if (e <= 0.0) return o; o.Ext = e / float(K) * L / StepM;
+	if (e / float(K) * L <= AZRH_CUT) return o; o.Ext = e / float(K) * L / StepM;
 	float4 a = AzrHi_Mid(m.x, m.y, max(pix, 60.0), AZRH_PASS); float top = 0.10 + 0.90 * saturate(a.z * 1.35), zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6);
 	o.Tot = AZRH_MID_EXT * AZRH_MID_H * 0.625 * top; o.Up = o.Tot * saturate(1.0 - (zs / e - zb) / (AZRH_MID_H * top) + 0.22 * (1.0 - top) / top); return o;
 }

@@ -76,7 +76,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 		return 0.0;
 #endif
 		if (LW.w < 0.5) return 0.0; if (bShadow) return AzrHi_LightExt(P.m, L, P.run, AZRH_PASS);
-		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? StepM : AzrHi_SegM(StepM), StepM, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
+		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? StepM : AzrHi_SegAt(P.t, StepM), StepM, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
 		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, StepM, MsOcc)); return h.Ext;
 	}
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
