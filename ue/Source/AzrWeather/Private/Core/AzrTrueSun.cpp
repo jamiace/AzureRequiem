@@ -156,7 +156,7 @@ TrueSunCam TrueSunCamera(double el) {
 
 // 日落後曝光少開幾級：照度換算的那條補過頭，天空先變亮、再突然變暗；扣掉這些就一路平順變暗。和 light.py 的 DUSKEV 同步【提案】
 double TrueSunDuskEv(double el) {
-  constexpr double X[13] = {-17, -15, -13.8, -12.8, -11.5, -10.5, -9, -7.3, -5.1, -3.9, -2.6, -.3, 1}, V[13] = {0, .2, .55, .95, 1.4, 1.7, 1.6, 1.25, .95, .65, .45, .30, 0};
+  constexpr double X[13] = {-17, -15, -13.8, -12.8, -11.5, -10.5, -9, -7.3, -5.1, -3.9, -2.6, -.3, 1}, V[13] = {0, .01, .13, .35, .92, 1.65, 1.52, 1.43, .95, .65, .45, .30, 0};
   if (el <= X[0] || el >= X[12]) return 0.0;
   int k = 0;
   while (el > X[k + 1]) k++;
@@ -178,6 +178,11 @@ double TrueSunOzoneMix(double el) {
   return V[k] + (V[k + 1] - V[k]) * (el - X[k]) / (X[k + 1] - X[k]);
 }
 
+// 日落的天空（照導演認可的 基準_日落08、09）：薄霧、臭氧、白平衡、飽和度、曝光一起換幾成。太陽 9 度開始、4～1 度全部、落下 4 度退完。和 light.py 的 setw、setx、SETEV 同步【提案】
+double TrueSunSet(double el) { return el <= -4.0 || el >= 9.0 ? 0.0 : el < -1.0 ? (el + 4.0) / 6.0 : el < 1.0 ? .5 + (el + 1.0) / 4.0 : el <= 4.0 ? 1.0 : (9.0 - el) / 5.0; }
+double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.0); }      // 0＝17:58 的藍綠，1＝17:50 的藍紫
+static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - .17 * TrueSunSetViolet(el)); }
+
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
 //   日落前後也往冷收 600 度：照片 24、64 的相機留得住上方的藍，用 6500 時橘上面是灰褐【提案】
@@ -185,7 +190,8 @@ double TrueSunOzoneMix(double el) {
 //   傍晚再加 TrueSunCamera 的 warm
 double TrueSunWhiteTemp(double el) {
   const double x = std::clamp((el - 16.0) / 17.0, 0.0, 1.0), y = std::clamp((24.0 - el) / 10.0, 0.0, 1.0), z = std::clamp((el - 1.0) / 5.0, 0.0, 1.0), g = std::clamp((13.0 - el) / 6.0, 0.0, 1.0);
-  return 6500.0 - 800.0 * x * x * (3 - 2 * x) + (400.0 + 600.0 * g * g * (3 - 2 * g)) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600.0 * TrueSunHaze(el) + TrueSunCamera(el).warm;
+  const double k = 6500.0 - 800.0 * x * x * (3 - 2 * x) + (400.0 + 600.0 * g * g * (3 - 2 * g)) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600.0 * TrueSunHaze(el) + TrueSunCamera(el).warm;
+  return k + (6300.0 - k) * TrueSunSet(el);
 }
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
@@ -201,6 +207,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
+  g.saturation += (1.28 - .08 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   return g;
@@ -218,7 +225,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   o.sunOnSea = Disc(sunEl);
   o.moonOnSea = Disc(moonEl);
   double meter = 0;
-  const double white[3] = {1, 1, 1}, night[3] = {.003 * .55, .003 * .80, .003 * 1.25};      // 夜空底光（星光、氣輝）
+  const double white[3] = {1, 1, 1}, night[3] = {.0170, .0212, .0293};      // 夜空底光（星光、氣輝），cd/m²。同 AzrNight.ush 的 AzrNight_Floor、light.py 的 night：照網頁版 20:12 的天空顏色配的
   AddSky(sunAz, o.sunElevationDeg, o.sunLux, white, o, meter);
   AddLid(sunAz, o.sunElevationDeg, o.sunLux, o);
   AddSky(moonAz, moonEl, o.moonLux, kTrueSunMoonColor, o, meter);
@@ -232,13 +239,13 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);
   const double x = std::log2(meter / 60000.0) + 4.8;
   // light.py 的 EVX：照度 → EV，折線、連續；引擎的 EV100 0 是 1 ÷ 1.2
-  constexpr double X[12] = {-30, -18.5, -17, -14, -10, -4.2, -1.2, 0, 1.2, 2.7, 4.4, 10}, V[12] = {-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1};
+  constexpr double X[12] = {-30, -18.5, -15, -13.4, -10, -4.2, -1.2, 0, 1.2, 2.7, 4.4, 10}, V[12] = {-2.2, -1.7, -1.5, -1.2, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1};
   int k = 0;
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
   const double dy = std::clamp((sunEl - 8.0) / 6.0, 0.0, 1.0);
   o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl);
-  o.ev100 += TrueSunDuskEv(sunEl) - TrueSunCamera(sunEl).ev;      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
+  o.ev100 += TrueSunDuskEv(sunEl) - TrueSunCamera(sunEl).ev - TrueSunSetEv(sunEl);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
   return o;
 }
 

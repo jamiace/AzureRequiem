@@ -1,0 +1,9 @@
+// 飛機四周實景：剛拍的一面和上一次的那一面混合（AzrEnvFace.cpp）
+#include "/Engine/Private/Common.ush"
+
+Texture2D OldTex, NewTex;
+float Mix;
+RWTexture2D<float4> OutTex;
+
+[numthreads(8, 8, 1)]
+void MixCS(uint2 Id : SV_DispatchThreadID) { OutTex[Id] = lerp(OldTex.Load(int3(Id, 0)), NewTex.Load(int3(Id, 0)), Mix); }

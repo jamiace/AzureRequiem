@@ -165,6 +165,8 @@ float3 AzrNight_StarsFine(float3 s, float toMoon, float angularPixel)
 	return (lerp(float3(1.0, 0.80, 0.62), float3(0.74, 0.86, 1.0), AzrNight_SmoothStep(0.0, 0.6, h0)) * b0 + float3(0.86, 0.92, 1.0) * b1) * moon;
 }
 
+// 夜空底光（星光、氣輝，cd/m²）。同 AzrTrueSun.cpp 的 night、light.py 的 night，三處要一起改
+static const float3 AzrNight_Floor = float3(0.0170, 0.0212, 0.0293);
 /** 材質入口（UE 像素著色器；Custom 節點呼叫）。CamVec＝Camera Vector（像素 → 鏡頭）、Galaxy＝銀河貼圖物件（Custom 節點給 Galaxy 與 GalaxySampler）。
  *  Prm＝(n, ToLum, spin, SkyNightLate：1＝不加畫上去的餘暉)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度） */
 float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler, float StarFine)
@@ -183,7 +185,8 @@ float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE,
 			const float lit = AzrNight_SmoothStep(-0.07, 0.18, sqrt(max(0.0, 1.0 - r * r)) + p.x * 0.36);      // 圓缺：和網頁 NightSky.ts 同一行
 			add += float3(0.80, 0.83, 0.90) * (lit * (1.0 - AzrNight_SmoothStep(1.0 - aa, 1.0 + aa, r)) * (0.70 + AzrNight_Noise(p * 3.8 + 5.3) * 0.23 + AzrNight_Noise(p * 13.0) * 0.12) * 1.45 * AzrNight_SmoothStep(-0.01, 0.01, v.y) * AzrNight_SmoothStep(-0.018, 0.12, m.y));      // 剛升起的月亮較暗：網頁的 moonAltitude
 		}
-		return Phys + add * -Prm.x;
+		// 夜空底光：以前只加在雲上，天空自己沒加，夜空太暗又缺紅（同一格網頁 36、53、85，Unreal 1、18、51）
+		return Phys + add * -Prm.x + AzrNight_Floor * AzrNight_SmoothStep(-0.055, 0.0, v.y);
 	}
 	AZR_NIGHT_BRANCH if (Prm.x <= 1e-4) return Phys;
 	float3 d = AzrNight_ToWeb(-normalize(CamVec));

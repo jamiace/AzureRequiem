@@ -42,6 +42,7 @@ struct FAzrCloudPassInput
 	FVector4f LampAt[4] = {FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1)};
 	FVector4f Lamp[4] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
+	UTextureRenderTarget2D* Hide = nullptr;      // 雲完全擋住海的地方＝1（海的材質讀，AzrCloudPass.cpp 填）；約畫面的八分之一大
 	UTextureRenderTarget2D* FxCover = nullptr;      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺。沒有就不抄
 	UTextureRenderTarget2D* FxDist = nullptr;
 	float CloudStepM = 12.f;
@@ -55,3 +56,5 @@ AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
 /** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */
 AZRWEATHERSHADERS_API bool AzrCloudPassSkyCapture();
+/** 海面映的天空小圖（AzrCloudPass.usf 的 SeaSkyPS）：每格給一次目標圖（128×32 RGBA16F），nullptr＝不畫。回傳這張圖是不是已經畫過、可以讀 */
+AZRWEATHERSHADERS_API bool AzrSetSeaSky(UTextureRenderTarget2D* RT);

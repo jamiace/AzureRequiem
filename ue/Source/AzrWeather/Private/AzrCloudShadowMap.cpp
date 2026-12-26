@@ -21,6 +21,8 @@ namespace
 TAutoConsoleVariable<int32> CVarShadowMap(TEXT("azr.CloudShadowMap"), 1, TEXT("（azr.CloudVol 1、azr.SeaVolShadow 1 才生效）1＝雲影先畫成圖，每點查一次；0＝每點自己往太陽逐步走（慢，對照用）；2＝每 12 格一次整張重畫，不分塊、不混（拍單張核對用）"));
 TAutoConsoleVariable<int32> CVarShadowTiles(TEXT("azr.CloudShadowTiles"), 1, TEXT("雲影圖每格畫幾塊（一塊 512×512，整張 96 塊）【提案】。圖作廢後要趕著補時是四倍"));
 
+TAutoConsoleVariable<int32> CVarShadowAlong(TEXT("azr.CloudShadowAlong"), 0, TEXT("1＝雲影圖轉成對準太陽方位，順著太陽的方向用比較少的格（× 2 sin 仰角，30 度以上不省）：太陽低時地上順光方向移 21 m，光線只橫移 21 × sin 仰角，畫那麼細是重複的。橫向不變，每張花的格數（時間）也不變。0＝原本；下一張圖開始才換，照舊慢慢混過去"));
+
 constexpr int32 kTile = 512, kW = 4096, kH = 6144;
 struct FLevel { int32 X, Y, N; double SizeM; };      // 在圖上的位置、幾塊見方、蓋多大
 constexpr FLevel kLevels[3] = {{0, 0, 8, 86016.0}, {0, 4096, 4, 174080.0}, {2048, 4096, 4, 348160.0}};
@@ -48,11 +50,14 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 	double E, N, U;
 	azrw::DirectionFromAzEl(SunState.azimuthDeg + ShAzRate * Ahead, El, N, E, U);
 	ShCenter[Round] = ShLastPos;
+	// 圖的方向和順光方向的格數，包成一個整數（同 AzrSeaShadow.ush 的 AzrSM_Turn）：格數 ÷ 8 ＋ 128 ×（方位，一圈 4096 份）。0＝不轉、不省。剛好 sin 倍時查出來的誤差會變大（tools/ue/cloud_pass/shadow_along.cpp），所以多畫一倍
+	const int32 Along = CVarShadowAlong.GetValueOnGameThread() > 0 ? FMath::Clamp(FMath::CeilToInt32(2.0 * U * kTile / 8), 10, kTile / 8) : kTile / 8;
+	ShTurn[Round] = Along < kTile / 8 ? Along + 128 * (FMath::RoundToInt32(FMath::Atan2(N, E) / UE_DOUBLE_TWO_PI * 4096.0) & 4095) : 0;
 	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
 	for (int32 L = 0; L < 3; L++)
 	{
 		UMaterialInstanceDynamic* M = ShMid[Round * 3 + L];
-		M->SetVectorParameterValue(TEXT("AzrShSq"), FLinearColor(float(ShLastPos.X), float(ShLastPos.Y), float(kLevels[L].SizeM), 0.f));
+		M->SetVectorParameterValue(TEXT("AzrShSq"), FLinearColor(float(ShLastPos.X), float(ShLastPos.Y), float(kLevels[L].SizeM), float(ShTurn[Round])));
 		M->SetVectorParameterValue(TEXT("AzrShSunL"), FLinearColor(float(E), float(N), float(U), 0.f));
 		M->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);
 	}
@@ -128,7 +133,8 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 		const FLevel& V = kLevels[L];
 		const int32 X = T % V.N, Y = T / V.N;
 		const double Uv = 1.0 / V.N;
-		if (Canvas) Canvas->K2_DrawMaterial(ShMid[ShBuild * 3 + L], FVector2D(V.X + X * kTile, V.Y + Y * kTile), FVector2D(kTile, kTile), FVector2D(X * Uv, Y * Uv), FVector2D(Uv, Uv));
+		const int32 Px = ShTurn[ShBuild] ? (ShTurn[ShBuild] & 127) * 8 : kTile;      // 這一塊順光方向幾格
+		if (Canvas) Canvas->K2_DrawMaterial(ShMid[ShBuild * 3 + L], FVector2D(V.X + X * Px, V.Y + Y * kTile), FVector2D(Px, kTile), FVector2D(X * Uv, Y * Uv), FVector2D(Uv, Uv));
 	}
 	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Ctx);
 	if (ShHave > 0) ShValid = FMath::Min(1.f, ShValid + 1.f / 30.f);
@@ -153,5 +159,5 @@ void AAzrWeatherDirector::ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) con
 		Mid->SetTextureParameterValue(TEXT("AzrShB"), ShRT[ShCur]);
 		Mid->SetVectorParameterValue(TEXT("AzrShC"), FLinearColor(float(ShCenter[ShPrev].X), float(ShCenter[ShPrev].Y), float(ShCenter[ShCur].X), float(ShCenter[ShCur].Y)));
 	}
-	Mid->SetVectorParameterValue(TEXT("AzrShW"), FLinearColor(bOk ? float(ShTile) / kTiles : 0.f, bOk ? ShValid : 0.f, 0.f, 0.f));
+	Mid->SetVectorParameterValue(TEXT("AzrShW"), FLinearColor(bOk ? float(ShTile) / kTiles : 0.f, bOk ? ShValid : 0.f, bOk ? float(ShTurn[ShPrev]) : 0.f, bOk ? float(ShTurn[ShCur]) : 0.f));
 }
