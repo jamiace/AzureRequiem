@@ -204,6 +204,7 @@ int2 ViewMin;
 // 天空拍攝（海面倒影、天光用的六面圖）裡的雲：CubeFace＝哪一面、CubeSize＝一面幾格、CubeCam＝拍攝點（引擎座標，相對 PreViewTranslation，cm）。拍攝點在海面下的鏡像位置，所以往下看的方向不會有雲
 uint CubeFace;
 float CubeSize;
+float CubePix;          // 雲形、陽光最多讀到多糊（一格的張角）
 uint2 CubeAt;           // 六面排成一橫條，這一面從哪一格開始；四周各多畫一格給內插用
 float3 CubeCam;
 Texture3D CubeAP;       // 引擎為這個拍攝點算的一圈空氣
@@ -354,7 +355,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	uint2 px = Id * Stride + Offset + TileMin; if (any(px >= TileMax)) return;
 #if AZRP_CUBE
 	float2 sv = float2(px - CubeAt) - 0.5; float3 cam = CubeCam, dir = AzrP_CubeDir(CubeFace, sv / CubeSize * 2.0 - 1.0); float tMax = MaxKm * 1000.0;
-	AzrVolK = 2.0 / CubeSize * clamp(1.0 / length(dir), 0.6, 1.0); dir = normalize(dir); float3 d = float3(dir.y, dir.x, dir.z); if (d.z <= 0.0) { OutCloud[px] = float4(0.0, 0.0, 0.0, 1.0); return; }
+	AzrVolK = min(2.0 / CubeSize, CubePix) * clamp(1.0 / length(dir), 0.6, 1.0); dir = normalize(dir); float3 d = float3(dir.y, dir.x, dir.z); if (d.z <= 0.0) { OutCloud[px] = float4(0.0, 0.0, 0.0, 1.0); return; }
 	AzrVolPlane = 0.0; const float Plane = 0.0, xi = 0.5;
 #else
 	float2 sv = float2(px) + 0.5 + float2(ViewMin);

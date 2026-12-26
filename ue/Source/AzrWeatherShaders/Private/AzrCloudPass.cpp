@@ -52,6 +52,7 @@ static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEX
 
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarSkyPix(TEXT("azr.CloudPass.SkyPix"), .004f, TEXT("天空拍攝裡的雲，雲形和陽光最多讀到多糊（一格的張角，弧度）。照六面圖自己的格子（64 格＝.031）讀，10 km 外雲頂和雲底會混成一格，雲底變成曬得到太陽的橘色；0＝照格子讀（核對用）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarUnderSky(TEXT("azr.CloudPass.UnderShadeSky"), 1, TEXT("天空拍攝（海面倒影）也照 UnderShadeLow 扣掉曬不到太陽的空氣：1＝扣，海映到的天才和看到的天同色；0＝以前那樣（日落後滿天灰雲，海卻映成棕橘色）"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
@@ -176,6 +177,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, ViewMin)
 		SHADER_PARAMETER(uint32, CubeFace)
 		SHADER_PARAMETER(float, CubeSize)
+		SHADER_PARAMETER(float, CubePix)
 		SHADER_PARAMETER(FUintVector2, CubeAt)
 		SHADER_PARAMETER(FVector3f, CubeCam)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, CubeAP)
@@ -445,7 +447,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 		X->ViewMin = FIntPoint::ZeroValue; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
 		if (bCoarse) { X->Fast = FMath::Max(X->Fast, 2.f); X->FakeM = FMath::Min(X->FakeM, 40000.f); }
 		if (CVarUnderSky.GetValueOnRenderThread() > 0) FillUnder(X, 1.0e9);      // 高度給很大＝白天那份不扣（白天的海導演說好，不動）
-		X->CubeFace = A.Face; X->CubeSize = float(S - 2); X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
+		X->CubeFace = A.Face; X->CubeSize = float(S - 2); { const float Pix = CVarSkyPix.GetValueOnRenderThread(); X->CubePix = Pix > 0.f ? Pix : 1.f; } X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyFace %d %d,%d +%d", A.Face, A.X, A.Y, W), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(W, kSkyTile), 8));
 	}
 	if (!bFull) G.SkyTile = Until;
