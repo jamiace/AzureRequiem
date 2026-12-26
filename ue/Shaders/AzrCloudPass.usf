@@ -268,7 +268,7 @@ float FakeM;             // 多遠（m）以外改畫便宜的雲（導演 12-26
 float StopT;
 float MsOcc;
 float4 PhaseG;           // x＝g、y＝g2、z＝混合、w＝二階的方向性
-float HighFast;          // 上層雲一條視線在一層裡算幾段（3～6）；0＝照原本每 96 m 一段（核對用）
+float HighFast;          // 中層雲一條視線算幾段（3～6）；0＝照原本每 96 m 一段（核對用）
 float Fast;              // 1＝空的、很薄的地方走大步、隔遠一點才打光；0＝照原本密密地走（核對用）
 float LightTau;          // 累積多濃打一次光
 Texture3D VolSun;        // 散射兩次以上的陽光，打光組先算好的（AzrVolSun_Baked）；SunVol.z＝0 不用
@@ -332,10 +332,10 @@ float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached, bool coarse)
 // 中層雲自己擋自己。原本 48 點分在整條光線上，落在這一層裡的約 27 點（正午）；這裡 16 點全放在走出這一層以前
 float AzrP_MidTau(float3 m, float2 rel, float3 L)
 {
-	float D = AzrP_SunLen(L), R = min(D, (AzrHi_Hi(HighOn) - m.z) / max(L.z + dot(rel, L.xy) / 6360000.0, 0.005)), e = 0.0; const float N = HighFast > 0.5 ? ceil(lerp(16.0, 5.0, smoothstep(0.17, 0.42, L.z))) : 16.0;      // 往太陽取幾點：近的密、遠的疏。太陽 25 度以上才減到 5 點，10 度以下不減：日落的橘面、紫面靠它
-	[loop] for (float i = 0.0; i < N; i++)
+	float D = AzrP_SunLen(L), R = min(D, (AzrHi_Hi(HighOn) - m.z) / max(L.z + dot(rel, L.xy) / 6360000.0, 0.005)), e = 0.0;
+	[loop] for (uint i = 0; i < 16; i++)
 	{
-		float a = i / N, b = (i + 1.0) / N, h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a);
+		float a = float(i) / 16.0, b = float(i + 1) / 16.0, h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a);
 		float3 r = float3(rel, m.z - CamM.z) + L * h, q = m + L * h + AzrVol_Cone(L, h, D); q.z += AzrP_Bend(rel, L, h);
 		if (q.z > AzrHi_Hi(HighOn) || q.z < AzrHi_Lo(HighOn) - 200.0) break;
 		e += AzrHi_LightExt(q, L, run, max(length(r) * AzrVolK, min(h * 0.03, AZRV_VOX)), P_HI) * run;
@@ -467,7 +467,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// 更遠的地方，一個像素沿著視線蓋住的長度（AzrHi_Seg 讀貼圖的粗細）比一段還長，段就跟著加長
 			float pe = t * AzrVolK, slope = d.z + t * dot(d.xy, d.xy) / 6360000.0, seg = AzrHi_SegM(CloudStepM) * (t > AZRH_M1 * AzrHi_SegM(CloudStepM) ? 2.0 : 1.0), segOld = seg; seg = max(seg, pe * min(1.0 / sqrt(max(abs(slope), 0.0001)), 6.0));
 			// HighFast：一層雲疊三四段半透明就夠（導演 12-27 04:31）。段長照視線穿過這一層的長度分，不超過離鏡頭距離的 8%：近處的碎邊照舊細算；太陽、月亮旁邊約 10～20 度內加到 12 段，透光的亮邊才不會變粗
-			if (HighFast > 0.5) seg = max(seg, min((band == 2 ? 420.0 : AzrHi_Hi(HighOn) - AzrHi_Lo(HighOn)) / max(abs(slope), 0.02) / lerp(HighFast, max(HighFast, 12.0), smoothstep(0.94, 0.985, max(dot(d, L0) * (any(E0 > 1e-6) ? 1.0 : 0.0), dot(d, L1) * (any(E1 > 1e-6) ? 1.0 : 0.0)))), min(0.08 * t, band == 2 ? 2400.0 : 1500.0)));
+			//   只用在中層雲：高空薄雲本來就沒有往太陽取樣，減段會更糊（導演 12-27 04:50 嫌它不夠細）
+			const bool bLong = HighFast > 0.5 && band == 1;
+			if (bLong) seg = max(seg, min((AzrHi_Hi(HighOn) - AzrHi_Lo(HighOn)) / max(abs(slope), 0.02) / lerp(HighFast, max(HighFast, 12.0), smoothstep(0.94, 0.985, max(dot(d, L0) * (any(E0 > 1e-6) ? 1.0 : 0.0), dot(d, L1) * (any(E1 > 1e-6) ? 1.0 : 0.0)))), min(0.08 * t, 1500.0)));
 			// 先看這一段有沒有雲：中層讀糊掉的分布圖（一格約 500 m），高空兩層看高度有沒有碰到
 			if (band == 1) { float hop = 500.0 / max(length(d.xy), 0.2); float3 c = AzrP_At(d, t + 0.5 * hop); if (AzrHi_MidAny(c.x, c.y, max(500.0, 2.0 * pe), P_HI) < 0.0015) { t = min(t + hop, tEnd) + 0.02; continue; } }
 			else
@@ -480,7 +482,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float3 q = AzrP_At(d, te); float pix = te * AzrVolK; AzrHiSeg h = AzrHi_Seg(q, d, te, pix, len, len, P_HI); GN[4]++;
 			if (h.Ext > 1e-7)
 			{
-				const float tm = HighFast > 0.5 ? te - 0.5 * len : te; if (HighFast > 0.5) q = AzrP_At(d, tm);      // 段長了，光照在中間取，不在段尾
+				const float tm = bLong ? te - 0.5 * len : te; if (bLong) q = AzrP_At(d, tm);      // 段長了，光照在中間取，不在段尾
 				float2 rel = q.xy - CamM.xy; float3 pc = (cam + dir * (tm * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
 				float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 				float3 e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
