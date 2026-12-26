@@ -233,6 +233,7 @@ float4 PlanePos;         // 飛機在雲的座標（東、北、高，m；已扣
 float4 PlaneFwd;
 float4 PlaneUp;
 float Detail;            // 0＝不加小鼓包，只給量速度用
+float Core;              // 厚雲的核心：看得到的光剩這麼多就當成不透明、不再往裡算；越往裡步子越大。0＝不用
 float AirOpaque;         // 1＝雲和鏡頭之間的空氣照看得到的雲在哪裡算；0＝同引擎，照走過的長度算
 float ExactLight;        // 1＝不用立體資料，每一點照原本取 48 次（核對用）
 #if AZRP_STATS
@@ -339,7 +340,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float3 d = float3(dir.y, dir.x, dir.z);
 	AzrVolK = 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y) * clamp(dot(dir, ResolvedView.ViewForward), 0.6, 1.0);
 	AzrVolPlane = AwayB.w > 0.0 ? 1.0 : 0.0; const float Plane = AzrVolPlane;
-	float xi = BlueNoiseScalar(uint2(sv), ResolvedView.StateFrameIndexMod8);
+	float xi = BlueNoiseScalar(uint2(sv), ResolvedView.StateFrameIndex / (Stride * Stride));
 #endif
 
 	{ UNROLL for (int i = 0; i < 9; i++) AzrBand[i] = SkyBand[i].rgb; AzrBandK = SkyBand[0].w; }
@@ -358,7 +359,18 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
 	float t = 0.0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
-	const float Stop = Fast > 1.5 ? max(StopT, 0.02) : StopT;
+	// Core＞0：剩 Core 就停。朝太陽的方向留到四分之一以下才停，透亮的雲邊不會被當成不透明
+	//   視線經過火球、爆炸燈附近時漸漸退回半透明：火光比太陽亮很多，剩下的那 2% 也看得到
+	//   看得到飛機的像素也不用：隔著雲看飛機的濃淡照導演認可的穿雲，不動
+	float glow = Plane > 0.0 && tMax < 600.0 ? 1.0 : 0.0;
+#if AZR_DISTURB
+	if (Core > 0.0)
+	{
+		if (DisFire.x > 0.0) { const float3 v = DisFireAt - AzrP_At(d, 0.0); glow = max(glow, saturate(DisFire.x * 50.0) * (1.0 - smoothstep(4000.0, 8000.0, length(v - d * max(dot(v, d), 0.0))))); }
+		UNROLL for (int i = 0; i < 4; i++) { if (i < LampN) { const float3 v = LampAt[i].xyz - AzrP_At(d, 0.0); glow = max(glow, 1.0 - smoothstep(LampAt[i].w, 1.5 * LampAt[i].w, length(v - d * max(dot(v, d), 0.0)))); } }
+	}
+#endif
+	const float Stop = Core > 0.0 ? max(StopT, Core * (1.0 - glow) * lerp(1.0, 0.25, smoothstep(0.80, 0.97, dot(d, SunDir)))) : Fast > 1.5 ? max(StopT, 0.02) : StopT;
 	const float fake = FakeM * (0.92 + 0.16 * xi);      // 每個像素換手的地方錯開，交界不會是一條線
 	const int MAXIT = 6000;
 	[loop] for (int it = 0; it < MAXIT; it++)
@@ -416,7 +428,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		// ---- 低雲
 		float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, P_VOL), soft = AzrVol_Soft(pix);
 		float lim = Fast < 0.5 ? 57.0 + 0.36 * (5.0 + soft) : 36.0 + 12.0 * (1.0 - smoothstep(0.8, 1.6, pix)) + 0.7 * max(pix - 8.0, 0.0);      // 雲面往外多遠還看得到東西：逐點量過（加了小鼓包之後，再往外濃度是 0；近處有薄水氣，多留 12 m）
-		float skip = -s - lim; const float ds = max(3.0, 0.22 * (5.0 + soft)) * StepK * gk;
+		float skip = -s - lim; // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。有飛機時近處不放大，穿雲照原樣
+		const float ds = max(3.0, 0.22 * (5.0 + soft)) * StepK * gk * (Core > 0.0 && (Plane <= 0.0 || t > 600.0) ? lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow) : 1.0);
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, -s - 72.0);
 		bool bFlush = false;
 		[branch] if (t > fake)
@@ -464,7 +477,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0;
 		}
 	}
-	float T = A.T < Stop ? 0.0 : A.T, tAP = A.WSum > 0.0 ? A.WT / A.WSum : tMax; float3 Lum = A.Lum * (Fast > 1.5 && A.T < Stop ? 1.0 / (1.0 - A.T) : 1.0);
+	float T = A.T < Stop ? 0.0 : A.T, fill = Fast > 1.5 && A.T < Stop ? 1.0 / (1.0 - A.T) : 1.0;
+	// 核心：剩 Stop 的地方剛好變成完全不透明，外面照原來的半透明漸漸接過去，沒有交界線；少掉的那一點用雲自己的顏色補滿
+	[branch] if (Core > 0.0 && A.T < 1.0) { const float c = (1.0 - A.T) / (1.0 - Stop); T = max(A.T - Stop * c * c, 0.0); fill = (1.0 - T) / (1.0 - A.T); }
+	float tAP = A.WSum > 0.0 ? A.WT / A.WSum : tMax; float3 Lum = A.Lum * fill;
 	if (A.WSum > 0.0 && T < 1.0)
 	{
 		// 雲和鏡頭之間的空氣（同引擎：一條視線用雲的平均距離算一次）
@@ -530,16 +546,17 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 	ResolvedView = ResolveView(); int2 px = int2(Id); if (any(px >= Size)) return;
 	int2 q = px - int2(Offset);
 	if (all((q & 1) == 0)) { OutCloud[px] = CloudTex.Load(int3(px, 0)); OutDist[px] = DistTex.Load(int3(px, 0)); return; }
-	int2 last = int2(Offset) + ((Size - 1 - int2(Offset)) / 2) * 2, a = q >> 1; float4 lo = 1e30, hi = -1e30, sum = 0.0; float ws = 0.0, dn = 1e9;
+	int2 last = int2(Offset) + ((Size - 1 - int2(Offset)) / 2) * 2, a = q >> 1; float4 lo = 1e30, hi = -1e30, sum = 0.0; float ws = 0.0, dn = 1e9, dx = 0.0, ds = 0.0, dw = 0.0;
 	// 飛機、島的輪廓：雲只畫到它們為止，所以隔壁那一點要和這一點看到同一個東西才能借，不然機身邊會有一圈白霧。四點都不同（很細的零件）才照距離混
 	float zp = SceneDepth.Load(int3(px + ViewMin, 0)).r; bool4 ok; [unroll] for (int i = 0; i < 4; i++) { int2 p = clamp((a + int2(i & 1, i >> 1)) * 2 + int2(Offset), int2(Offset), last); float z = SceneDepth.Load(int3(p + ViewMin, 0)).r; ok[i] = abs(z - zp) <= 0.3 * max(z, zp) + 1e-7; }
 	bool bAny = any(ok);
 	[unroll] for (int j = 0; j < 4; j++)
 	{
 		int2 p = clamp((a + int2(j & 1, j >> 1)) * 2 + int2(Offset), int2(Offset), last); if (bAny && !ok[j]) continue; float4 c = CloudTex.Load(int3(p, 0)); float w = 1.0 / (0.05 + dot(float2(p - px), float2(p - px)));
-		lo = min(lo, c); hi = max(hi, c); sum += w * c; ws += w; dn = min(dn, DistTex.Load(int3(p, 0)));
+		lo = min(lo, c); hi = max(hi, c); sum += w * c; ws += w; const float dj = DistTex.Load(int3(p, 0)); dn = min(dn, dj); if (dj < 1e8) { const float k = w * (1.0 - c.a + 1e-3); ds += k * dj; dw += k; dx = max(dx, dj); }
 	}
-	float4 Out = sum / ws; float d = dn;
+	// 距離取四點平均（照看得到多少雲）。以前取最近的那點，借來的像素一律比自己算的近，扣空氣光時多扣一點，日落的海平線上就排成一格一格的直紋（12-27）
+	float4 Out = sum / ws; float d = dw > 0.0 ? ds / dw : dn;
 	if (HistOk > 0.5)
 	{
 		float2 sv = float2(px) + 0.5 + float2(ViewMin); float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
@@ -547,7 +564,7 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 		if (was.w > 0.0 && all(p > 0.5) && all(p < float2(Size) - 0.5))
 		{
 			float hd = HistDist.Load(int3(int2(p), 0)); float4 h = AzrP_Hist(p); 
-			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = (0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); h = clamp(h, lo - e, hi + e); Out = h + (Out - h) * (0.16 * HistFast); if (hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.7, dn * 1.4); }
+			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = (0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); h = clamp(h, lo - e, hi + e); Out = h + (Out - h) * (0.16 * HistFast); if (hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.95, dx * 1.05); }
 		}
 	}
 	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d;
