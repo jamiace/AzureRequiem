@@ -51,7 +51,12 @@ float AzrHi_MidExt(float3 m, float pix, AZRH_ARGS)
 	if (m.z < AZRH_MID0 || m.z > AZRH_MID1) return 0.0;
 	float4 a = AzrHi_Mid(m.x, m.y, pix, AZRH_PASS); if (a.z <= 0.004) return 0.0;
 	float w = 1.0 - smoothstep(20.0, 90.0, pix), b = a.z, dip = 0.0, zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6), v0 = (m.z - zb) / AZRH_MID_H;
-	if (w > 0.0) { float4 n = AZRH_N(F3(m.x * 0.80 + m.y * 0.60, m.y * 0.80 - m.x * 0.60, m.z * 1.3) / 970.0, 0.0), k = AZRH_N(F3(m.y * 0.94 - m.x * 0.34, m.z * 1.2, m.x * 0.94 + m.y * 0.34) / 290.0, 0.0); b += w * smoothstep(0.0, 0.15, b) * (0.16 * (n.y - 0.514) + 0.13 * (n.z - 0.523) + 0.11 * (k.y - 0.514) + 0.07 * (k.z - 0.523)); dip = w * (0.10 * (n.x - 0.5) + 0.07 * (k.x - 0.5)); }
+	if (w > 0.0)
+	{
+		float4 n = AZRH_N(F3(m.x * 0.80 + m.y * 0.60, m.y * 0.80 - m.x * 0.60, m.z * 1.3) / 970.0, 0.0), k = AZRH_N(F3(m.y * 0.94 - m.x * 0.34, m.z * 1.2, m.x * 0.94 + m.y * 0.34) / 290.0, 0.0);
+		float r = 0.26 * (n.y - 0.514) + 0.24 * (n.z - 0.523) + 0.24 * (k.y - 0.514) + 0.16 * (k.z - 0.523);      // 往內咬得多、往外長得少：邊緣碎成小絮，不是一顆顆圓球
+		b = max(b + w * smoothstep(0.0, 0.10, b) * (r - 0.05) * (1.0 - 0.45 * smoothstep(0.35, 0.8, b)), 0.0); dip = w * (0.16 * (n.x - 0.5) + 0.14 * (k.x - 0.5));
+	}
 	float top = AzrHi_MidTop(b), v = (v0 - 0.35 * (1.0 - top) - dip) / top;      // 透鏡狀的薄塊：厚的地方頂高底低，邊緣薄而透；底不是一刀切平
 	return AZRH_MID_EXT * smoothstep(0.02, 0.42, b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v));
 }
