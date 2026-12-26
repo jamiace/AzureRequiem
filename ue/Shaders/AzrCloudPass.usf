@@ -20,6 +20,9 @@ float AzrP_Den(float3 m, float pix);
 float AzrP_Up(float3 m, float pix);
 #define AZRV_UP(m, pix) AzrP_Up(m, pix)
 #define AZRV_DEN(m, pix) AzrP_Den(m, pix)
+// 起伏小於雲邊寬度一成的小鼓包不讀（遠處）：濃度平均差不到千分之一（tools/ue/cloud_vol/check_see.cpp）
+float AzrVol_Soft(float pix);
+#define AZRV_SEE(pix) (0.1 * AzrVol_Soft(pix))
 #define AZRV_BODY(m) smoothstep(-70.0, 20.0, AZRV_S(AzrVol_Uvw(m), 2.0) * 640.0 - AZRV_OUT)
 #endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
