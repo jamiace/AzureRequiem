@@ -102,11 +102,11 @@ float2 AzrVol_StepRange(float t, float StepM) { return F2(AzrVol_StepEnd(t - Ste
 // 鏡頭前 60 m 內的霧慢慢變淡：飛行每格走約 10 m，只有幾十公尺的小雲片會讓整片畫面白一格又立刻不見；厚雲裡面 60 m 外照樣全白【提案】
 float AzrVol_NearFade(float t) { return lerp(0.1, 1.0, smoothstep(0.0, 60.0, t)); }
 // 往光源取樣時往旁邊散開多少（m）。只沿一條直線看，影子邊就是一刀切的直線，像畫上去的（正午 43～54 秒、金光 71 秒實拍）；真的雲裡光會往旁邊散，影子邊是一段漸層。
-//   h＝離這一點多遠、D＝總共追多遠。離得越遠散得越開，最多 AZRV_CONE m；100 m 內幾乎不散，小鼓包的明暗照樣利。以水平為主：太陽低時上下散開會碰到雲層頂，沒雲的空中會變成一片霧【提案】
-static const float AZRV_CONE = 180.0;
+//   h＝離這一點多遠、D＝總共追多遠。離得越遠散得越開，最多 AZRV_CONE m；30 m 內不散，小鼓包的明暗照樣利。以水平為主：太陽低時上下散開會碰到雲層頂，沒雲的空中會變成一片霧【提案】
+static const float AZRV_CONE = 260.0;
 float3 AzrVol_Cone(float3 L, float h, float D)
 {
-	float i = floor(sqrt(saturate(h / D)) * 48.0), g = i * 0.618034, r = min(0.22 * max(h - 60.0, 0.0), AZRV_CONE) * sqrt(g - floor(g)), a = i * 2.399963; float n = max(sqrt(L.x * L.x + L.y * L.y), 1e-3);
+	float i = floor(sqrt(saturate(h / D)) * 48.0), g = i * 0.618034, r = min(max(h - 30.0, 0.0), AZRV_CONE) * sqrt(g - floor(g)), a = i * 2.399963; float n = max(sqrt(L.x * L.x + L.y * L.y), 1e-3);
 	float2 s = F2(-L.y / n, L.x / n), f = F2(-s.y, s.x); float x = r * cos(a), y = r * sin(a) * L.z; return F3(s.x * x + f.x * y, s.y * x + f.y * y, 0.0);
 }
 #ifndef AZR_CPP
