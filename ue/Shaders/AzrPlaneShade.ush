@@ -6,15 +6,15 @@
 //   太陽有 .53 度寬，影子離飛機越遠邊越糊、越淡（面積守恆）。60 m 內不畫、雲裡越深越淡：真的雲裡光是散射過來的，那裡沒有清楚的影子【提案】
 // =====================================================================================================
 #pragma once
-static const float AZRP_NEAR = 60.0;      // 離飛機這麼近開始才有影子（m），到兩倍時全有
-static const float AZRP_DEEP = 0.03;      // 往雲裡每公尺散掉多少
-static const float AZRP_MAX = 0.75;       // 影子正中間最多擋掉直射光幾成：雲面自己也會把光散進影子
+static const float AZRPS_NEAR = 60.0;      // 離飛機這麼近開始才有影子（m），到兩倍時全有
+static const float AZRPS_DEEP = 0.03;      // 往雲裡每公尺散掉多少
+static const float AZRPS_MAX = 0.75;       // 影子正中間最多擋掉直射光幾成：雲面自己也會把光散進影子
 // 一段（a～b）被一個寬 w 的邊糊過以後，x 這裡還有幾成
 float AzrPlane_Bar(float x, float a, float b, float w) { return saturate((x - a) / w + 0.5) - saturate((x - b) / w + 0.5); }
 float AzrPlane_Sun(float3 D, float3 L, float InCloudM, float4 Pos, float4 Fwd, float4 Up)
 {
 	float t = -dot(D, L);      // 飛機在往太陽的方向上多遠
-	if (Pos.w <= 0.0 || t < AZRP_NEAR) return 1.0;
+	if (Pos.w <= 0.0 || t < AZRPS_NEAR) return 1.0;
 	float3 q = D + L * t; if (dot(q, q) > 900.0) return 1.0;      // 離影子中線 30 m 以上不用算
 	// 投到和陽光垂直的面上：前後軸、左右軸都跟著變短；兩軸斜交時用左右軸當底
 	float3 R = cross(Fwd.xyz, Up.xyz); float3 r = R - L * dot(R, L), f = Fwd.xyz - L * dot(Fwd.xyz, L);
@@ -26,5 +26,5 @@ float AzrPlane_Sun(float3 D, float3 L, float InCloudM, float4 Pos, float4 Fwd, f
 	float s = AzrPlane_Bar(x, -8.5, 9.0, wx) * AzrPlane_Bar(y, -1.9, 1.9, wy);      // 機身、進氣道
 	s = max(s, AzrPlane_Bar(x + y * (0.36 + Sw * 0.12), -1.6, 1.7, wx) * AzrPlane_Bar(y, -Tip, Tip, wy));      // 主翼
 	s = max(s, AzrPlane_Bar(x + y * 0.55, -7.2, -4.4, wx) * AzrPlane_Bar(y, -5.0, 5.0, wy));      // 平尾
-	return 1.0 - AZRP_MAX * saturate(s) * smoothstep(AZRP_NEAR, 2.0 * AZRP_NEAR, t) * exp(-AZRP_DEEP * max(InCloudM, 0.0));
+	return 1.0 - AZRPS_MAX * saturate(s) * smoothstep(AZRPS_NEAR, 2.0 * AZRPS_NEAR, t) * exp(-AZRPS_DEEP * max(InCloudM, 0.0));
 }
