@@ -20,7 +20,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsleCloud, Log, All);
 namespace
 {
 TAutoConsoleVariable<int32> CVarIsleCloud(TEXT("azr.IsleCloudMap"), 0, TEXT("（azr.CloudShadowMap 開著才生效）1＝高過雲底的山坡，雲影查一張固定在島上的圖；0＝每個畫面點自己往太陽逐步走"));
-TAutoConsoleVariable<float> CVarKeep(TEXT("azr.IsleShadowKeep"), 0.25f, TEXT("（azr.IsleShadowMap 1 時才生效）山影最深處留幾成陽光。照導演的照片量：山影是受光面的 .39～.55（01 雪山、42 沙丘），認可的島上空圖 .45～.49【提案】"));
+TAutoConsoleVariable<float> CVarKeep(TEXT("azr.IsleShadowKeep"), 0.f, TEXT("（azr.IsleShadowMap 1 時才生效）山影最深處留幾成陽光。預設 0：影子的亮度由天光補（AzrIsland_DayFill），留陽光會偏黃，照片裡的影子是藍的"));
 constexpr int32 kSize = 1024, kTile = 256, kRow = kSize / kTile, kTiles = kRow * kRow;
 constexpr double kFromM = 500.0;      // 圖要蓋住高過這個的山坡（雲底 700 m，往下 60 m 開始換）
 }
