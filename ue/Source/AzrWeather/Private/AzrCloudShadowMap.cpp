@@ -38,15 +38,22 @@ constexpr int32 kDisturbSpeed = 8;      // 核彈推開雲時雲變得快：一�
 constexpr double kMinElDeg = 1.0;      // 再低影子已經收光了（AzrSun_Vol 的 K）
 }
 
+bool AAzrWeatherDirector::CloudShadowLight(double& Az, double& El) const
+{
+	const bool bSun = SunState.elevationDeg >= kMinElDeg;
+	Az = bSun ? SunState.azimuthDeg : MoonState.azimuthDeg; El = bSun ? SunState.elevationDeg : MoonState.elevationDeg;
+	return bSun || (MoonVolShadowK > 0.f && El >= kMinElDeg);
+}
+
 void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 {
 	ShBuild = Round;
 	ShTile = 0;
 	// 這張開始完全顯示的時刻：第一張一畫好就用；之後是畫完、再混完一輪
 	const double Ahead = double(kTiles) / (FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0);
-	const double El = FMath::Max(kMinElDeg, SunState.elevationDeg + ShElRate * Ahead);
+	const double El = FMath::Max(kMinElDeg, ShLastEl + ShElRate * Ahead);
 	double E, N, U;
-	azrw::DirectionFromAzEl(SunState.azimuthDeg + ShAzRate * Ahead, El, N, E, U);
+	azrw::DirectionFromAzEl(ShLastAz + ShAzRate * Ahead, El, N, E, U);
 	ShCenter[Round] = ShLastPos;
 	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
 	for (int32 L = 0; L < 3; L++)
@@ -60,9 +67,11 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 
 void AAzrWeatherDirector::UpdateCloudShadowMap()
 {
-	ON_SCOPE_EXIT { ApplyCloudShadowMap(SunShadowMid); };      // 每格都要交：換張以後，舊的那張下一格就會被畫掉
+	ON_SCOPE_EXIT { ApplyCloudShadowMap(SunShadowMid); ApplyCloudShadowMap(MoonVolShadowMid); };      // 每格都要交：換張以後，舊的那張下一格就會被畫掉
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
-	if (!Cam || !bSunShadowOn || CVarShadowMap.GetValueOnGameThread() <= 0 || SunState.elevationDeg < kMinElDeg)
+	double LAz = 0.0, LEl = 0.0;
+	const bool bLight = CloudShadowLight(LAz, LEl);
+	if (!Cam || !bSunShadowOn || CVarShadowMap.GetValueOnGameThread() <= 0 || !bLight)
 	{
 		ShHave = 0; ShValid = 0.f; ShTile = 0; ShLastEl = 1e9;
 		return;
@@ -102,11 +111,11 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	// 太陽這一格走多少；鏡頭在雲的座標裡走多遠。跳太多＝換時間或瞬間移動
 	const FVector C = Cam->GetCameraLocation();
 	const FVector2D Wind = GetCloudWindOffsetM(), Pos(C.Y * 0.01 - Wind.Y, C.X * 0.01 - Wind.X);
-	const double DEl = SunState.elevationDeg - ShLastEl, DAz = FMath::FindDeltaAngleDegrees(ShLastAz, SunState.azimuthDeg);
+	const double DEl = LEl - ShLastEl, DAz = FMath::FindDeltaAngleDegrees(ShLastAz, LAz);
 	const bool bFirst = ShLastEl > 1e8, bJump = bFirst || bFlowJump || FMath::Abs(DEl) > 0.1 || FMath::Abs(DAz) > 0.2 || (Pos - ShLastPos).Size() > 5000.0;
 	ShElRate = bJump ? 0.0 : FMath::Lerp(ShElRate, DEl, ShElRate == 0.0 ? 1.0 : 0.1);
 	ShAzRate = bJump ? 0.0 : FMath::Lerp(ShAzRate, DAz, ShAzRate == 0.0 ? 1.0 : 0.1);
-	ShLastEl = SunState.elevationDeg; ShLastAz = SunState.azimuthDeg; ShLastPos = Pos;
+	ShLastEl = LEl; ShLastAz = LAz; ShLastPos = Pos;
 	if (bJump)
 	{
 		ShHave = 0; ShValid = 0.f;

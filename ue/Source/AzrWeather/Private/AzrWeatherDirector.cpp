@@ -1879,6 +1879,16 @@ void AAzrWeatherDirector::UpdateSunCloudShadow()
 void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)
 {
 	if (!MoonLight) return;
+	// 真的太陽光：和太陽、海面同一套（穿過同一份立體雲），只是方向換成月亮。要跟著太陽的材質一起開（azr.SeaVolShadow 0 時都關）
+	MoonVolShadowK = bTrueSunWas && bSunShadowOn ? F(ShadowK) : 0.f;
+	if (MoonVolShadowK > 0.f && !MoonVolShadowMid && SunShadowMid) MoonVolShadowMid = UMaterialInstanceDynamic::Create(SunShadowMid->Parent, this);
+	const bool bVol = MoonVolShadowK > 0.f && MoonVolShadowMid;
+	if (bVol)
+	{
+		MoonVolShadowMid->SetScalarParameterValue(TEXT("AzrShMoon"), 1.f);
+		MoonVolShadowMid->SetScalarParameterValue(TEXT("SunVolShadow"), CVarCloudHigh.GetValueOnGameThread() > 0 ? 2.f : 1.f);
+		MoonVolShadowMid->SetScalarParameterValue(TEXT("SunVolShadowK"), MoonVolShadowK);
+	}
 	const bool bWant = !bTrueSunWas && ShadowK > 1e-4;
 	if (bWant && !MoonShadowMat && !bMoonShadowTried)
 	{
@@ -1887,11 +1897,12 @@ void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)
 		if (!MoonShadowMat)
 			UE_LOG(LogAzrWeather, Warning, TEXT("找不到月光雲影材質 %s（先跑 ue/Scripts/build_weather_content.py）：月光沒有雲影（＝第七輪）"), *MoonCloudShadowMaterialPath.ToString());
 	}
-	const bool bOn = bWant && MoonShadowMat;
-	if (bOn == bMoonShadowOn) return;
+	const bool bOn = bVol || (bWant && MoonShadowMat);
+	UMaterialInterface* const Mat = bVol ? static_cast<UMaterialInterface*>(MoonVolShadowMid.Get()) : MoonShadowMat.Get();
+	if (bOn == bMoonShadowOn && (!bOn || MoonLight->LightFunctionMaterial == Mat)) return;
 	// Light Function：材質的 Emissive（0～1）乘在月光上（網頁 cloudShadow 只乘直射光）。淡出距離 300 km【提案】（UE 預設 1 km 以外就淡成 DisabledBrightness）；
 	//   DisabledBrightness 1（淡出後＝沒有雲影）。強度、月亮低時的淡出在材質裡讀 MPC MoonCloudShadowK、MoonDirection（K＝0 時材質回傳 1）
-	MoonLight->SetLightFunctionMaterial(bOn ? MoonShadowMat.Get() : nullptr);
+	MoonLight->SetLightFunctionMaterial(bOn ? Mat : nullptr);
 	MoonLight->SetLightFunctionFadeDistance(3e7f);
 	MoonLight->SetLightFunctionDisabledBrightness(1.f);
 	MoonLight->MarkRenderStateDirty();
