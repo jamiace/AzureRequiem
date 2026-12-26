@@ -2,6 +2,8 @@
   "_說明": "遠處下彎的名單（tools/ue/far_bend_check.py、ue/Scripts/azr_far_bend.py 的 audit 都讀這份）。新材質一定要放進其中一格：bend＝已接上（寫哪個檔的哪個函式建的）、sea＝海面自己算、exempt＝不用接（寫原因）。沒登記會被檢查擋下來。",
   "bend": {
     "M_AzrIslandReal": "build_island_real.py:terrain",
+    "M_AzrIslandReal_One": "build_island_real.py:terrain",
+    "M_AzrIslandReal_NoNear": "build_island_real.py:terrain",
     "M_AzrGrove": "build_island_real.py:grove",
     "M_AzrIslandTerrain": "build_ground_content.py:build_terrain"
   },
