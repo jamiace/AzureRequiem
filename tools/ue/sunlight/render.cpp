@@ -358,13 +358,13 @@ static void shadowmap(const char* in, const char* out, int n)
 	tx::par(n, [&](int y) { for (int x = 0; x < n; x++) { float3 M = F3(q[3] + ((x + .5f) / n - .5f) * q[5] - L.x * k, q[4] + ((y + .5f) / n - .5f) * q[5] - L.y * k, 0); float v = AzrSea_Through(AzrSea_Tau(M, L, 0), L.z); if (q[6] > 0) v *= AzrHi_Through(M, L, HiKind); o[(size_t)y * n + x] = v; } });
 	f = fopen(out, "wb"); fwrite(o.data(), 4, o.size(), f); fclose(f);
 }
-// 雲底下的空氣曬得到幾成太陽（同 AzrCloudPass.usf 的 LitCS）：工作檔 3 個 float＝往太陽的方向；輸出 8 個 float
+// 雲底下的空氣曬得到幾成太陽（同 AzrCloudPass.usf 的 LitCS）：工作檔 3 個 float＝往太陽的方向；輸出 9 個 float（第九個＝雲打散後漏到雲底下的光）
 static void litmean(const char* in, const char* out)
 {
-	float q[3], o[8] = {}; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 3, f) != 3) exit(3); fclose(f); std::vector<float> r(8 * 144);
-	tx::par(8 * 144, [&](int i) { r[i] = exp(-AzrSea_TauN(F3((i % 12 + .5f) / 12 * AZRV_L, (i / 12 % 12 + .5f) / 12 * AZRV_L, i / 144 * 700.f), F3(q[0], q[1], q[2]), 600, 0)); });
-	for (int i = 0; i < 8 * 144; i++) o[i / 144] += r[i] / 144;
-	f = fopen(out, "wb"); fwrite(o, 4, 8, f); fclose(f);
+	float q[3], o[9] = {}; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 3, f) != 3) exit(3); fclose(f); std::vector<float> r(8 * 144);
+	tx::par(8 * 144, [&](int i) { r[i] = AzrSea_TauN(F3((i % 12 + .5f) / 12 * AZRV_L, (i / 12 % 12 + .5f) / 12 * AZRV_L, i / 144 * 700.f), F3(q[0], q[1], q[2]), 600, 0); });
+	for (int i = 0; i < 8 * 144; i++) { const float d = exp(-r[i]); o[i / 144] += d / 144; if (i < 144) o[8] += 16.94f * q[2] * (1 / (1 + 1.447f * r[i] * pow(std::max(q[2], .001f), .268f)) - d) / 144; } o[8] = std::max(o[8], 0.f);
+	f = fopen(out, "wb"); fwrite(o, 4, 9, f); fclose(f);
 }
 #endif
 int main(int argc, char** v)      // 雲只讀一次，之後每行一格：工作檔 輸出 ue|pt 光子數

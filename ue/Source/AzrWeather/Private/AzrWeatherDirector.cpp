@@ -1597,6 +1597,11 @@ void AAzrWeatherDirector::PushCloudPass()
 		else if (bCloudFxOn) { UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[0], FLinearColor(0.f, 0.f, 0.f, 1.f)); UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[1], FLinearColor(1.e9f, 0.f, 0.f, 0.f)); }
 		bCloudFxOn = In.FxCover != nullptr;
 	}
+	if (SkyComp)      // 空氣現在怎麼散射：雲底下的空氣漏到多少光要用（AzrP_Under）
+	{
+		In.AirR = FVector3f(SkyComp->RayleighScattering.R, SkyComp->RayleighScattering.G, SkyComp->RayleighScattering.B) * SkyComp->RayleighScatteringScale;
+		In.AirM = FVector4f(FVector3f(SkyComp->MieScattering.R, SkyComp->MieScattering.G, SkyComp->MieScattering.B) * SkyComp->MieScatteringScale, SkyComp->MieAnisotropy);
+	}
 	if (ShHave > 0 && ShRT.Num() == 3)      // 耶穌光：同一組雲影圖，數字同 ApplyCloudShadowMap
 	{
 		In.Sh[0] = ShRT[ShPrev]; In.Sh[1] = ShRT[ShCur]; In.ShC = FVector4f(float(ShCenter[ShPrev].X), float(ShCenter[ShPrev].Y), float(ShCenter[ShCur].X), float(ShCenter[ShCur].Y));

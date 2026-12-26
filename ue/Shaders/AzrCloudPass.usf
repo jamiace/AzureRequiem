@@ -168,6 +168,24 @@ void AuxCS(uint3 Id : SV_DispatchThreadID)
 // =====================================================================================================
 #define AZRP_LITZ 700.0      // UnderLit 一格多高（m），八格；最上面那格已經高過大部分的雲
 #define AZRP_LITTOP (7.0 * AZRP_LITZ)
+#if AZRP_CUBE || AZRP_COMPOSE || AZRP_AIR
+float3 UnderK;         // 空氣的光裡「太陽直接照到」佔幾成（紅綠藍，0＝不扣），朝太陽看；太陽貼海時直射是橘紅的，藍的幾乎不扣，海平線兩側才會是粉紫不是死橘
+float3 UnderS;         // 其他方向；導演程式照太陽仰角、鏡頭高度給
+float3 UnderL;         // 太陽方向（同引擎座標）
+float4 UnderLit[2];    // 離海 0、700、1,400…4,900 m 的空氣平均直接照得到幾成太陽，在這片雲上量的（LitCS）
+float UnderScat;       // 雲底下的空氣另外收到幾成「被雲打散後漏下來的光」（LitCS）
+float3 AirR;           // 空氣分子散射多少（紅綠藍）
+float4 AirM;           // 霧散射多少；w＝往前散的程度
+float AzrP_Lit(float z) { const float i = clamp(z / AZRP_LITZ, 0.0, 6.999); const uint k = uint(i); return z > AZRP_LITTOP ? 1.0 : lerp(UnderLit[k >> 2][k & 3], UnderLit[(k + 1) >> 2][(k + 1) & 3], i - k); }
+// 這一段空氣要扣掉幾成光。lit＝這裡直接照到幾成。漏下來的光四面八方都有，不像陽光有方向：背太陽看，陽光本來就散得少，漏下來的光補得多；朝太陽看，霧把陽光往前散得很亮，漏下來的幾乎補不上。
+//   （少了這一份，朝北的海平線會比雲底暗、髒，12-27。）同 light.py 的 airshade
+float3 AzrP_Under(float3 dir, float z, float lit)
+{
+	const float mu = dot(dir, UnderL), g = AirM.w, avg = AzrP_Lit(z), more = min(1.0 + 4.0 * max(avg - UnderLit[0].x, 0.0) / max(1.0 - UnderLit[0].x, 0.05), 2.0);
+	const float3 q = (AirR + AirM.rgb) / max(AirR * (0.75 * (1.0 + mu * mu)) + AirM.rgb * ((1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5)), 1e-6);
+	return lerp(UnderS, UnderK, pow(saturate(mu), 7.0)) * saturate(1.0 - lit - UnderScat * more * q);
+}
+#endif
 #if AZRP_LIT
 // 雲底下的空氣曬得到幾成太陽：八個高度，各在整片雲（87 km 一圈）上均勻取 144 點往太陽走，直接照得到的平均。點固定在世界上，不看鏡頭在哪。每 8 格算一次，讀回來當參數給所有扣光的地方用。
 //   以前是一張照雲海試作6 量的表；換一片雲就不對：認可的日落那片雲有四成曬得到，表卻當成一成以下，整條海平線因此太暗（12-27）
@@ -178,7 +196,9 @@ void LitCS(uint3 Id : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView(); AzrP_Events();
 	const float3 M = float3((float2(Id.xy) + 0.5) / 12.0 * AZRV_L, float(Id.z) * AZRP_LITZ);
-	InterlockedAdd(OutLit[Id.z], uint(exp(-AzrSea_TauN(M, SunDir, 600, P_VOL)) * 65536.0 + 0.5));
+	const float tau = AzrSea_TauN(M, SunDir, 600, P_VOL), direct = exp(-tau); InterlockedAdd(OutLit[Id.z], uint(direct * 65536.0 + 0.5));
+	// 第九個：雲打散後漏到雲底下的光。式子對 air_photon.cpp 的光子追蹤配的，三片雲、六個時刻共十組，九組差 16% 以內
+	if (Id.z == 0) InterlockedAdd(OutLit[8], uint(max(16.94 * SunDir.z * (1.0 / (1.0 + 1.447 * tau * pow(max(SunDir.z, 0.001), 0.268)) - direct) + 1.0, 0.0) * 65536.0));
 }
 #endif
 
@@ -233,11 +253,6 @@ float CubePix;          // 雲形、陽光最多讀到多糊（一格的張角�
 uint2 CubeAt;           // 六面排成一橫條，這一面從哪一格開始；四周各多畫一格給內插用
 float3 CubeCam;
 Texture3D CubeAP;       // 引擎為這個拍攝點算的一圈空氣
-float3 UnderK;          // 這四個同 ComposePS（導演程式給一樣的數字）
-float3 UnderS;
-float3 UnderL;
-float4 UnderLit[2];
-float AzrP_Lit(float z) { const float i = clamp(z / AZRP_LITZ, 0.0, 6.999); const uint k = uint(i); return z > AZRP_LITTOP ? 1.0 : lerp(UnderLit[k >> 2][k & 3], UnderLit[(k + 1) >> 2][(k + 1) & 3], i - k); }
 float4 AzrP_CubeAir(float3 dir, float t)
 {
 	return GetAerialPerspectiveLuminanceTransmittance(true, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize, float4(0.0, 0.0, 0.0, 1.0), dir * (t * 100.0) * CM_TO_SKY_UNIT,
@@ -252,10 +267,10 @@ float3 AzrP_CubeShade(float3 dir, float T, float tCloud, float3 Lum)
 	[loop] for (int i = 0; i < 14; i++)
 	{
 		const float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = 300000.0 * b * b, t = 0.5 * (t0 + t1), z = dir.z * t + c * t * t; if (z > AZRP_LITTOP) break;
-		const float3 I = AzrP_CubeAir(dir, t1).rgb; const float cover = 1.0 - AzrP_Lit(z);
+		const float3 I = AzrP_CubeAir(dir, t1).rgb; const float3 cover = AzrP_Under(dir, z, AzrP_Lit(z));
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * cover; front += dI * f; back += dI * (1.0 - f); prev = I;
 	}
-	return (min(front * (1.0 - T), max(Lum, 0.0)) + (front + back) * T) * lerp(UnderS, UnderK, pow(saturate(dot(dir, UnderL)), 7.0));
+	return min(front * (1.0 - T), max(Lum, 0.0)) + (front + back) * T;
 }
 float3 AzrP_CubeDir(uint f, float2 u) { return f == 0 ? float3(1.0, -u.y, -u.x) : f == 1 ? float3(-1.0, -u.y, u.x) : f == 2 ? float3(u.x, 1.0, u.y) : f == 3 ? float3(u.x, -1.0, -u.y) : f == 4 ? float3(u.x, -u.y, 1.0) : float3(-u.x, -u.y, -1.0); }
 #endif
@@ -751,18 +766,12 @@ Texture3D AirTex;      // 事先累加好的「從鏡頭到這麼遠，要扣掉
 SamplerState AirSmp;
 float2 AirSize;        // 畫面多大（像素）；0＝不用小圖，照 AzrP_AirShade 每點走 14 段
 #endif
-float3 UnderK;   // 雲底下的空氣少掉幾成光（紅綠藍，0＝不扣），朝太陽看；太陽貼海時直射是橘紅的，藍的幾乎不扣，海平線兩側才會是粉紫不是死橘
-float3 UnderS;   // 其他方向；導演程式照太陽仰角、鏡頭高度給
-float3 UnderL;   // 太陽方向（同引擎座標）
-float4 UnderLit[2];      // 離海 0、700、1,400…4,900 m 的空氣平均曬得到幾成太陽，在這片雲上量的（LitCS）
 float CamZ;      // 鏡頭多高（m）
 // 雲底下的空氣曬不到太陽，要扣掉多少光。大氣那份光是照「天上沒有雲」算的：在雲底下平看，視線在暗處穿過一百多公里，卻整段都算成曬到太陽，海平線上就堆出一條亮白帶（導演 12-26）。
 //   沿視線一段一段走，每一段空氣照它的高度曬不到幾成扣。同 tools/ue/sunlight/light.py 的 airshade，改了要一起改
-float AzrP_Lit(float z) { const float i = clamp(z / AZRP_LITZ, 0.0, 6.999); const uint k = uint(i); return z > AZRP_LITTOP ? 1.0 : lerp(UnderLit[k >> 2][k & 3], UnderLit[(k + 1) >> 2][(k + 1) & 3], i - k); }
-#define AZRP_COVER(z) (1.0 - AzrP_Lit(z))
 #define AZRP_AIRN 14
 #if AZRP_AIR
-// 耶穌光：這裡（東、北、高，m）的空氣有幾成曬不到太陽，讀海面和島也在用的雲影圖（AzrCloudShadowMap.cpp，兩張慢慢混）。雲縫漏得下來的地方不扣，光束就自己從雲縫放射下來，沒有畫任何東西。
+// 耶穌光：這裡（東、北、高，m）的空氣直接照到幾成太陽，讀海面和島也在用的雲影圖（AzrCloudShadowMap.cpp，兩張慢慢混）。雲縫漏得下來的地方不扣，光束就自己從雲縫放射下來，沒有畫任何東西。
 //   avg＝這個高度的平均：圖還沒畫好、蓋不到、太陽 3 度以下時用。圖裡最暗是 .31（雲散開的光，四面八方都有，不成光束），扣掉再放大回 0～1。同 tools/ue/sunlight/light.py 的 shaft
 #include "/Project/AzrWeather/AzrSeaShadow.ush"
 Texture2D ShA;
@@ -770,12 +779,12 @@ Texture2D ShB;
 SamplerState ShSmp;
 float4 ShC;      // 兩張圖的中心（東、北、東、北）
 float4 ShW;      // x＝第二張佔幾成、y＝圖能用幾成（0＝整個不用）
-float AzrP_Cover(float3 m, float avg)
+float AzrP_LitAt(float3 m, float avg)
 {
 	const float3 L = float3(UnderL.y, UnderL.x, UnderL.z); float w = ShW.y * smoothstep(0.02, 0.05, L.z); [branch] if (w <= 0.0) return avg;
 	const float2 p = m.xy + L.xy * ((AZRSM_ZA - min(m.z, AZRSM_ZA)) / L.z); const float4 q = abs(p.xyxy - ShC); w *= 1.0 - smoothstep(0.42, 0.48, max(max(q.x, q.y), max(q.z, q.w)) / AZRSM_S2);
 	const float lit = lerp(AzrSM_Read(ShA, ShSmp, p - ShC.xy), AzrSM_Read(ShB, ShSmp, p - ShC.zw), ShW.x);
-	return lerp(avg, 1.0 - saturate((lit - 0.31) / 0.69), w * (1.0 - smoothstep(900.0, 1700.0, m.z)));      // 圖只對雲底以下準，進了雲層改用平均
+	return lerp(avg, saturate((lit - 0.31) / 0.69), w * (1.0 - smoothstep(900.0, 1700.0, m.z)));      // 圖只對雲底以下準，進了雲層改用平均
 }
 #endif
 // 從鏡頭到 rel（cm）的空氣，照「天上沒有雲」算有多亮
@@ -803,7 +812,7 @@ void AirCS(uint2 px : SV_DispatchThreadID)
 		const float a = float(i) / AZRP_AIRN, b = float(i + 1) / AZRP_AIRN, t0 = 300000.0 * a * a, t1 = 300000.0 * b * b, t = 0.5 * (t0 + t1), z = CamZ + dir.z * t + c * t * t;
 		const float tc = lerp(t, lerp(t0, t1, jit), ShW.y);      // 查雲影的位置在段裡錯開，光束才不會一層一層；空氣多亮不錯開
 		bOut = bOut || (z > AZRP_LITTOP && dir.z + 2.0 * c * t > 0.0);
-		if (!bOut) { const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)); sum += max(I - prev, 0.0) * AzrP_Cover(float3(CamM.xy + dir.yx * tc, CamZ + dir.z * tc + c * tc * tc), AZRP_COVER(z)); prev = I; }
+		if (!bOut) { const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)); sum += max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_LitAt(float3(CamM.xy + dir.yx * tc, CamZ + dir.z * tc + c * tc * tc), AzrP_Lit(z))); prev = I; }
 		OutAir[uint3(px, i + 1)] = float4(sum, 0.0);
 	}
 }
@@ -836,10 +845,10 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 		float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = min(300000.0 * b * b, tEnd), t = 0.5 * (t0 + t1); if (t0 >= tEnd) break;
 		float z = CamZ + dir.z * t + c * t * t; if (z > AZRP_LITTOP && dir.z + 2.0 * c * t > 0.0) break;
 		const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0));
-		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AZRP_COVER(z); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
+		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_Lit(z)); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
-	const float3 bg = min(front + back, AzrP_SkyLum(dir));      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
-	return (min(front * (1.0 - T), max(Lum, 0.0)) + bg * T) * lerp(UnderS, UnderK, pow(saturate(dot(dir, UnderL)), 7.0));
+	const float3 bg = min(front + back, 0.9 * AzrP_SkyLum(dir));      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
+	return min(front * (1.0 - T), max(Lum, 0.0)) + bg * T;
 }
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {

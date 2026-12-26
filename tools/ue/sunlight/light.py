@@ -254,7 +254,6 @@ def _white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0
 
 SEAFREE = (0., .01, .03, .07, .1, 1.);
 UNDER = 1.      # 曬不到太陽的空氣扣幾成（1＝照量到的扣、0＝不扣）
-DIFF = .31      # 白天被雲蓋住的空氣還照得到幾成（雲散開的光），同雲影圖最暗的值
 SHADEKEL = (-2.3, -1.7, -1.1, -.3, 1.3, 4.5, 7., 12., 25., 45.)      # 空氣的光裡「太陽直接照到」佔幾成（紅、綠、藍）：朝太陽、和太陽夾 60 度以外。同一套大氣關掉多次散射算的（direct_share.py），最多扣九成；彈來彈去的光不扣
 #   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。以前三色等比例扣，海平線兩側的藍也被扣掉，剩死橘（認可的日落 08 是粉紫）；白天會變灰棕
 SHADEKSUN = ((0., 0., 0.), (.29, 0., 0.), (.9, .05, 0.), (.9, .28, .01), (.9, .9, .25), (.9, .9, .81), (.9, .9, .9), (.9, .9, .89), (.9, .9, .85), (.83, .78, .69))
@@ -264,15 +263,15 @@ LITZ = 700.; DUSKLIT = (.02, .02, .05, .1, .25, .5, .75, .95)      # 雲底下�
 
 _lit = {}
 def litmean(vol, el, sdir):
-    """這片雲底下（八個高度）的空氣曬得到幾成太陽：整片雲均勻取 144 點往太陽走（render.cpp 的 litmean、AzrCloudPass.usf 的 LitCS）"""
+    """這片雲底下（八個高度）的空氣曬得到幾成太陽：整片雲均勻取 144 點往太陽走（render.cpp 的 litmean、AzrCloudPass.usf 的 LitCS）。第九個＝雲打散後漏到雲底下的光（對 air_photon.cpp 配的）"""
     k = (vol, round(el, 2)); w = ss((el - .2) / 1.)
     if w > 0 and k not in _lit: n = tempfile.mktemp(dir=TMP); np.array(sdir, "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); _lit[k] = np.fromfile(n + ".o", "f4"); os.remove(n + ".j"); os.remove(n + ".o")
-    return np.array(DUSKLIT) * (1 - w) + (_lit[k] * w if w > 0 else 0)
+    return np.array(DUSKLIT + (0.,)) * (1 - w) + (_lit[k] * w if w > 0 else 0)
 
 
 def undershade(el, camz, k):
     """曬不到太陽的空氣少掉幾成光：(朝太陽, 其他方向)，各紅綠藍。同 AzrCloudPass.cpp 的 FillUnder。白天（8 度以上）只在雲底附近以下才扣"""
-    d = float(ss((el - 5) / 3)); f = k * ((1 - d) + d * (1 - DIFF) * (1 - float(ss((camz - 1100) / 350)))); return tuple(f * np.array([np.interp(el, SHADEKEL, x) for x in zip(*t)]) for t in (SHADEKSUN, SHADEKSIDE))
+    d = float(ss((el - 5) / 3)); f = k * ((1 - d) + d * (1 - float(ss((camz - 1100) / 350)))); return tuple(f * np.array([np.interp(el, SHADEKEL, x) for x in zip(*t)]) for t in (SHADEKSUN, SHADEKSIDE))
 
 
 def seafree(el): return float(np.interp(el, (.5, 2.7, 4., 7., 12., 20.), SEAFREE))      # 低太陽時海面還照得到幾成太陽（試作6 沿太陽方向量的平均；遊戲裡是 AzrSea_Lit 逐點算）；20 度以上照舊不算
@@ -280,14 +279,14 @@ def seafree(el): return float(np.interp(el, (.5, 2.7, 4., 7., 12., 20.), SEAFREE
 
 def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
     """雲底下的空氣曬不到太陽。大氣那份光是照「天上沒有雲」算的：白天會在海平線上堆成一條亮白帶，太陽貼海時雲縫裡會變成一塊正紅。
-    沿視線走，每一段空氣照它的高度曬不到幾成扣掉（lit＝litmean）。tend＝走到海或天邊（km）、dc＝雲多遠（km）、T＝雲透過幾成。同 AzrCloudPass.usf 的 AzrP_AirShade
+    沿視線走，每一段空氣照它的高度少收到幾成扣掉（lit＝litmean：直接照到的、雲打散漏下來的）。tend＝走到海或天邊（km）、dc＝雲多遠（km）、T＝雲透過幾成。同 AzrCloudPass.usf 的 AzrP_AirShade
     ray＝(雲影圖, 鏡頭東北, 往太陽的方向)：這一段空氣真的在雲影裡才扣，雲縫漏下來的光就會自己變成一道道光束（耶穌光）；None＝照高度平均扣"""
-    N = 48 if ray else 14; o = np.zeros(az.shape + (3,)); p = np.zeros_like(o)
+    N = 48 if ray else 14; mu = np.cos(np.radians(el)) * np.cos(np.radians(az - A.az)) * np.cos(np.radians(A.el)) + np.sin(np.radians(el)) * np.sin(np.radians(A.el)); R, M, g = A.k.A[:3], A.k.A[4:7], float(A.k.p["SkyAtmosphere"]["MieAnisotropy"]); q = (R + M) / (R * (.75 * (1 + mu * mu))[..., None] + M * ((1 - g * g) / (1 + g * g - 2 * g * mu) ** 1.5)[..., None]); o = np.zeros(az.shape + (3,)); p = np.zeros_like(o)
     for i in range(N):
         t0, t1 = 300. * (i / N) ** 2, 300. * ((i + 1) / N) ** 2; b = np.minimum(t1, tend); I = np.where((b > t0)[..., None], A.aerial(az, el, np.maximum(b, .01), max(zc / 1000, .002))[0], p)
-        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)) + (0 if ray else t * t / 1.272e7); C = 1 - np.interp(z, np.arange(8) * LITZ, lit)
-        if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (1 - shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
-        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; o += np.maximum(I - p, 0) * (C * (z > -50))[..., None] * w; p = I
+        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)) + (0 if ray else t * t / 1.272e7); a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
+        if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
+        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; S = (lit[8] * np.minimum(1 + 4 * np.maximum(a - lit[0], 0) / max(1 - lit[0], .05), 2))[..., None] * q; o += np.maximum(I - p, 0) * np.clip(1 - C[..., None] - S, 0, 1) * (z > -50)[..., None] * w; p = I
     return o
 
 
