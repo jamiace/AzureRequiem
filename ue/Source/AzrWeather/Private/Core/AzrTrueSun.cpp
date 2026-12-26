@@ -94,15 +94,15 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   const auto SS = [](double v) { v = std::clamp(v, 0.0, 1.0); return v * v * (3 - 2 * v); };
   // 日落前後暗部改用增亮（gain）1.9、反差 .90：先前只降反差（.58），雲腹是亮了，起伏卻也被抹平【提案】
   // 白天（8～14 度起）照兩支客機影片的顏色配：肩部 .26 → .35，受光的雲才留得住鼓凹、不會一整片白；趾部、暗部反差放鬆，上方的天空不會壓成墨藍【提案】
-  const double w = TrueSunHaze(el), day = SS((el - 8.0) / 6.0), mid = kTrueSunContrast + (1.45 - kTrueSunContrast) * SS((el - 2.0) / 7.0), t = 1 - (1 - w) * (1 - SS((el - 1.0) / 5.0));      // t＝入夜 0，太陽 −6 度以上 1
+  const double w = TrueSunHaze(el), day = SS((el - 8.0) / 6.0), mid = kTrueSunContrast + (1.23 - kTrueSunContrast) * SS((el - 2.0) / 7.0), t = 1 - (1 - w) * (1 - SS((el - 1.0) / 5.0));      // t＝入夜 0，太陽 −6 度以上 1
   TrueSunShadowGrade g;
-  g.contrast = (kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid * (1 - day) + .60 * day;
+  g.contrast = (kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid * (1 - day) + 1.10 * day;
   g.shadowsMax = .09 + (.14 - .09) * w;
   g.filmToe = .55 - .22 * t - .08 * day;
-  g.filmShoulder = .26 + .09 * t;
+  g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
-  g.saturation = kTrueSunSaturation + (1.0 - kTrueSunSaturation) * day;
-  g.gain = 1.0 + .9 * w;
+  g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
+  g.gain = 1.0 + .9 * w + .3 * day;
   return g;
 }
 
@@ -132,6 +132,8 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   int k = 0;
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
+  const double dy = std::clamp((sunEl - 8.0) / 6.0, 0.0, 1.0);
+  o.ev100 -= .42 * dy * dy * (3 - 2 * dy);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
   return o;
 }
 
