@@ -40,11 +40,11 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 }
 // 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
 // 濃度圖在雲塔團塊的邊上一格（85 m）就從 1 掉到接近 0，薄層會被切成筆直的一刀。所以再讀糊過的一份往外接：貼著團塊還是 1，往外約 300 m 慢慢降到薄層的淡【提案】
-// 濃度圖裡約一成的雲塔只有 .45：近看的溝和小鼓包都看濃度決定要不要刻，這些雲就被當成薄層，貼近時像抹平。所以 .18～.42 之間拉高到接近濃雲；真的薄層（.1 上下）不動【提案】
+// 濃度圖裡約一成的雲塔只有 .45：近看的溝和小鼓包都看濃度決定要不要刻，這些雲就被當成薄層，貼近時像抹平。所以 .18～.42 之間拉高到接近濃雲；真的薄層（.1 上下）不動。拉高用的是糊過一級的濃度，不然團塊邊的一格落差會變成雲面上一條細直線（金光 71 秒實拍）【提案】
 float AzrVol_Den(float3 m, float pix, AZRV_ARGS)
 {
 	float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0);
-	float d0 = AZRV_D(u, l); return lerp(0.05, 1.0, max(max(d0, 0.95 * smoothstep(0.18, 0.42, d0)), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
+	float d0 = AZRV_D(u, max(l, 1.0)); return lerp(0.05, 1.0, max(max(AZRV_D(u, l), 0.95 * smoothstep(0.18, 0.42, d0)), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
 }
 // 加上比一格還小的起伏（約 90 到 7 m）。也是固定在世界座標；細到一個像素看不出來時才淡掉，雲量幾乎不變（check.cpp 會量）
 // 傳回 x＝加過起伏的離雲面距離、y＝這裡是凹縫（正，m）還是鼓起（負）。明暗也用 y：凹縫看到的天少，所以雲腹、暗面近看也有細節
@@ -96,6 +96,11 @@ float AzrVol_LightExt(float3 m, float3 L, float run, float pix, AZRV_ARGS)
 	for (int k = 0; k < n; k++) { float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, AZRV_PASS), pix, AZRV_PASS); e += AzrVol_Ext(f.x, pix, q.z, AzrVol_Den(q, pix, AZRV_PASS), f.y); }
 	return e / float(n);
 }
+// 第 t 公尺的這一點負責哪一段（m）。離鏡頭近：從上一點到這一點，第一點從鏡頭算起，不用判斷「是不是第一步」（引擎每步實際長度和 StepM 差約 1%，用判斷會有約 1% 的像素判錯，變成小黑點）；遠一點慢慢改回以這一點為中心，打光的位置才對
+float AzrVol_StepEnd(float t, float StepM) { return max(t, 0.0) + 0.5 * StepM * smoothstep(50.0, 125.0, t); }
+float2 AzrVol_StepRange(float t, float StepM) { return F2(AzrVol_StepEnd(t - StepM, StepM), AzrVol_StepEnd(t, StepM)); }
+// 鏡頭前 60 m 內的霧慢慢變淡：飛行每格走約 10 m，只有幾十公尺的小雲片會讓整片畫面白一格又立刻不見；厚雲裡面 60 m 外照樣全白【提案】
+float AzrVol_NearFade(float t) { return lerp(0.1, 1.0, smoothstep(0.0, 60.0, t)); }
 #ifndef AZR_CPP
 // ---- Unreal 材質用（ue/Scripts/build_cloud_vol.py）。RelCm、CamCm：引擎座標（X＝北、Y＝東，cm）；WindM：東、北（m）；PixK：1 m 外一個像素多寬（m）
 struct AzrVolPt { float3 m; float pix; float3 d; float t; float run; };      // run＝往光源取樣時這一步多長（m，不知道方向時 0），這時 d＝往光源的方向；d＝視線方向（東、北、高）、t＝離鏡頭多遠（m）
@@ -115,13 +120,10 @@ float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
 	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS); float den = AzrVol_Den(P.m, P.pix, AZRV_PASS);
 	if (bShadow) return float2(AzrVol_LightExt(P.m, P.d, P.run, P.pix, AZRV_PASS), 0.0);
-	if (s < -120.0 - P.pix || s > 170.0) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
-	// 引擎的第一點落在鏡頭前 0～1 步的隨機位置，卻都當成一整步：人在雲裡時每個像素的霧差到一步，就是滿天顆粒。第一點改算「鏡頭到這一步結束」的真實長度
-	// 第一步（離鏡頭不到一步）一定從鏡頭算起：只減半步時，起點落在後半步的像素會漏掉鏡頭前最多 12.5 m 的雲，每個像素漏的不同，穿過小雲片的一兩格整片天和海都是顆粒
-	// 鏡頭前一步半以內多取到 12 點：這裡每個像素看到的是同一小塊雲，取太少點的誤差也會變成滿版顆粒【提案】
-	float a = P.t < StepM ? 0.0 : P.t - 0.5 * StepM, len = P.t + 0.5 * StepM - a; float e = 0.0, pit = 0.0;
-	int K = P.t < 1.5 * StepM ? 12 : 4;
-	[loop] for (int k = 0; k < K; k++) { float3 m = P.m + P.d * (a + (float(k) + 0.5) / float(K) * len - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM); e += x; pit += x * f.y; }
+	if (s < -150.0 - P.pix || (s > 170.0 && P.t > 100.0)) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
+	// 引擎的第一點落在鏡頭前 0～1 步的隨機位置，卻都當成一整步。所以每一點只算屬於自己的那一段，段和段頭尾相接，鏡頭前的雲不管起點在哪裡都剛好算一次（漏算或重算都會變成滿版顆粒或小黑點）
+	float2 r = AzrVol_StepRange(P.t, StepM); float len = r.y - r.x, e = 0.0, pit = 0.0; int K = P.t < 2.0 * StepM ? 12 : 4;
+	[loop] for (int k = 0; k < K; k++) { float t = r.x + (float(k) + 0.5) / float(K) * len; float3 m = P.m + P.d * (t - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM) * AzrVol_NearFade(t); e += x; pit += x * f.y; }
 	return float2(e / float(K), e > 1e-6 ? pit / e : 0.0);
 }
 // x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
