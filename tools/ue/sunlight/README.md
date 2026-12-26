@@ -220,3 +220,9 @@ python3 calib.py cu.u8 make 128 ; python3 calib.py cu.u8 fit|check
 ## 太陽圓盤（12-27）
 
 `SetLightSourceAngle(1.6071)`、light.py `SUNANG`：網頁版 `VolumetricSky.ts` 的 sunAngularRadius*3 和認可的日落都是這個大小；做「真的太陽光」時誤改成 .54，已改回。
+
+## 夜裡遠處的雲發橄欖褐、月亮低時太暗（12-27）
+
+- 月亮漸亮改照網頁版 `VolumetricSky.ts` 的 up（正弦 .01～.21，約 0.6～12 度）；以前 6～18 度，19:24 月亮 7 度只有 1%，現在 56%。20:12 以後不變。
+- 遠處的雲被空氣吃成橄欖褐、比後面的天暗：引擎的空氣不知道有夜空底光。中間的空氣也補上夜空底光 ×（1 − 透光率）。離線 19:24 遠雲從橄欖褐變成接得上天空的藍灰。
+- `true_sun_test.py` 14 個時刻全過。Unreal 還沒看。

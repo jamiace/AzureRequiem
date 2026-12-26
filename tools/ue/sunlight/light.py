@@ -226,7 +226,7 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
     return o
 
 
-def moonlux(mel, P): return P["moon"] * float(ss((mel - 6) / 12))      # 月亮 6～18 度漸亮（原本 3～10 度，夜裡海平線和雲發灰綠）：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
+def moonlux(mel, P): return P["moon"] * float(ss((np.sin(np.radians(mel)) - .01) / .2))      # 月亮 0.6～12 度漸亮，照網頁版 VolumetricSky.ts 的 up（以前 6～18 度，19:24 月亮 7 度時幾乎沒有月光）
 
 
 DAYCON, DAYSAT = 1.23, 1.10      # 白天的中間調反差、飽和，同 TrueSunShadowSoft
@@ -323,6 +323,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     bg += night(P) * np.where(sea, .3, 1.)[..., None]
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
+    ins = ins + night(P) * (1 - th)      # 夜空底光也照著中間的空氣，夜裡遠處的雲才接得上後面的天
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
     uk, us = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk.max() > 0 else None
     if uk.max() > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1)[..., None] ** 7)); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)

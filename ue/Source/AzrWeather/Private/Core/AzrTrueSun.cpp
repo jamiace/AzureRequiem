@@ -219,7 +219,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   TrueSunLight o;
   o.sunElevationDeg = std::max(sunEl, kHoldEl);
   o.sunLux = 120000.0 * std::pow(10.0, .4 * 1.057 * std::min(std::max(sunEl, -18.0) - kHoldEl, 0.0));      // 每低一度暗 1.057 星等：實測天頂亮度 hnsky.org/sqm_twilight.htm
-  const double rise = std::clamp((moonEl - 6.0) / 12.0, 0.0, 1.0);      // 月亮 6～18 度漸亮（原本 3～10 度，夜裡海平線和雲發灰綠）：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
+  const double rise = std::clamp((std::sin(moonEl * kDeg) - .01) / .2, 0.0, 1.0);      // 月亮 0.6～12 度漸亮，照網頁版 VolumetricSky.ts 的 up（以前 6～18 度，19:24 月亮 7 度時幾乎沒有月光）
   o.moonLux = sunEl < 3.0 ? .20 * rise * rise * (3 - 2 * rise) : 0.0;      // 月光照度，不分月相；真的滿月約 .3，壓低才不會比日落後的暮色亮【提案】
   const auto Disc = [](double El) { const double d = std::clamp(El / .54 + .5, 0.0, 1.0); return d * d * (3 - 2 * d); };
   o.sunOnSea = Disc(sunEl);

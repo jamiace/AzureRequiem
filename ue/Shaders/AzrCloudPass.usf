@@ -622,7 +622,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
 			ResolvedView.OneOverPreExposure, 1.0 / 0.00001);
 #endif
-		Lum = ap.rgb * (1.0 - T) + ap.a * Lum;
+		// 夜空底光（星光、氣輝）也照著這段空氣：引擎的大氣不知道它，夜裡遠處的雲會被空氣吃暗，跟後面的天接不起來。數字同 AzrNight.ush 的 AzrNight_Floor
+		Lum = (ap.rgb + float3(0.0170, 0.0212, 0.0293) * (1.0 - ap.a)) * (1.0 - T) + ap.a * Lum;
 	}
 #if AZRP_CUBE
 	[branch] if (UnderK.x > 0.0) Lum -= AzrP_CubeShade(dir, T, T > 0.99 ? 1.0e9 : tAP, Lum);      // 可以是負的：疊上去時從天空扣
