@@ -44,3 +44,18 @@ ROG 飛行量測（24864cc）：影子整項 1.4～2.7 毫秒，太陽停住只�
 1. 編 C++，`AZR_GROUND_ONLY=ocean_v2` 跑 `build_ground_content.py`。
 2. `python make_shots.py <拍照單.json> shots.json` 拍：同機位 0／1／2，附 `profilegpu`。看虛擬陰影重畫、影子查詢、light function 三欄。
 3. `route.py still 16.9 24 60 a.csv`、`route.py fly 16.9 24 60 b.csv`，開關各錄一次，報平均和最慢 1% 的格子。太陽要在走，停住的時間量不出差別。
+
+## 停在這裡（12-27，協調者決定：上限約 1 毫秒，ROG 先讓給低空的雲）
+分支 `claude/project-thread-tq3yq9`，兩個開關都預設關，沒有併進整合版。已併到 348b4d8，雲端編譯通過。併完後的海面材質還沒在雲端重建，材質和畫面都是在 24864cc 那版驗的。
+
+接續的條件（有一個成立才做）：
+1. 上面 A～D 量出來，B 減 D 超過 1 毫秒。
+2. 現在的影子在太陽 8 倍速下會一格一格跳。用 `route.py still 16.9 24 60` 的路線、每秒 30 格、`SunCloudShadowStrength=0` 錄，再跑 `pop_check.py`。只能在 ROG 錄，雲端跑不了虛擬陰影。
+
+接續的順序：
+1. 併最新整合版。衝突多半在 `build_ground_content.py` 的 `AZR_SEA_SUN` 那一行：海的開關和 `AzrIsle_Lit` 都要留。
+2. 編 C++，`AZR_GROUND_ONLY=ocean_v2` 重建材質。
+3. 還沒看過的：夜晚月影、`azr.NightShadowSkip` 夜晚並排、繞島飛、貼近島的細部、F-14 的影子、快轉和跳時刻、引爆時的光。
+4. ROG 並排 0／1／2，量毫秒和最慢 1%。
+
+雲端結果：共用資料夾 `Azure_Requiem/島影子圖_1227/`（簡化的島、沒有樹和雲、每秒 10 格，不是遊戲即時畫面）。鏡頭不動 241 格沒有整塊跳；故意抽掉 40 格（約 4 秒）當對照，工具抓得到。
