@@ -253,7 +253,8 @@ def _white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0
 
 
 SEAFREE = (0., .01, .03, .07, .1, 1.);
-UNDER = .5      # 雲底下的空氣少掉幾成光（雲蓋住的那幾成裡）【提案】
+UNDER = .63      # 白天雲底下的空氣平均被雲蓋住幾成：試作6、15:48，用海面雲影圖沿北東南西四個方向各 400 條視線量的平均（.71 .47 .69 .66）
+DIFF = .31      # 被雲蓋住的空氣還照得到幾成（雲散開的光），同雲影圖最暗的值
 SHADEKEL = (-2.3, -1.7, -1.1, -.3, 1.3, 4.5, 7.)      # 空氣的光裡「太陽直接照到」佔幾成（紅、綠、藍）：朝太陽、和太陽夾 60 度以外。同一套大氣關掉多次散射算的（貼海看 100 km、夾角 25 和 60 度），最多扣九成；彈來彈去的光不扣
 #   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。以前三色等比例扣，海平線兩側的藍也被扣掉，剩死橘（認可的日落 08 是粉紫）
 SHADEKSUN = ((0., 0., 0.), (.29, 0., 0.), (.9, .05, 0.), (.9, .28, .01), (.9, .9, .25), (.9, .9, .81), (.9, .9, .9))
@@ -261,12 +262,16 @@ SHADEKSIDE = ((0., 0., 0.), (0., 0., 0.), (.1, 0., 0.), (.38, .03, 0.), (.61, .2
 SHADEEL = (-1.4, -1., -.6, -.27, .5, 1.2, 2.7, 4., 7.); SHADELO = (5000., 3800., 3000., 2550., 2000., 1600., 1300., 1250., 1200.); SHADEHI = (5400., 5050., 4450., 4150., 3850., 3650., 3450., 3350., 3200.)
 
 
+RAYK = (((.9, .9, .89), (.9, .9, .85), (.83, .78, .69)), ((.83, .75, .59), (.75, .70, .59), (.62, .60, .53)))      # 接著上面兩張表：太陽 12、25、45 度，朝太陽、其他方向（同一套大氣算的）
+def rayk(el, t): return np.array([np.interp(el, SHADEKEL + (12., 25., 45.), x) for x in zip(*t, *RAYK[t is SHADEKSIDE])]) * (1 - DIFF * ss((el - 5) / 3))      # 完全在雲影裡的空氣少掉幾成光（紅綠藍）
+
+
 def undershade(el, camz, k):
     """雲底下的空氣少掉的光：(朝太陽幾成, 其他方向幾成, 這個高度以下全少, 這個高度以上不少)。同 AzrCloudPass.cpp。
     白天（8～15 度漸入）照頭上的雲蓋住幾成；太陽 8 度以下陽光是斜斜穿過整片雲海才照到這裡，改用試作6 沿太陽方向量的表（陽光剩五成、三成以下、九成五以上的高度）"""
-    lo = float(k > 0) * float(1 - ss((el - 5) / 3)); hi = float(ss((el - 8) / 7) * (1 - ss((camz - 1100) / 350))) * .82 * k
+    lo = float(k > 0) * float(1 - ss((el - 5) / 3)); hi = float(ss((el - 8) / 7) * (1 - ss((camz - 1100) / 350))) * k
     rgb = lambda t: lo * np.array([np.interp(el, SHADEKEL, x) for x in zip(*t)])
-    return (rgb(SHADEKSUN), rgb(SHADEKSIDE), float(np.interp(el, SHADEEL, SHADELO)), float(np.interp(el, SHADEEL, SHADEHI))) if el < 8 else (np.full(3, hi), np.full(3, hi), 900., 1700.)
+    return (rgb(SHADEKSUN), rgb(SHADEKSIDE), float(np.interp(el, SHADEEL, SHADELO)), float(np.interp(el, SHADEEL, SHADEHI))) if el < 8 else (hi * rayk(el, SHADEKSUN), hi * rayk(el, SHADEKSIDE), 900., 1700.)
 
 
 def seafree(el): return float(np.interp(el, (.5, 2.7, 4., 7., 12., 20.), SEAFREE))      # 低太陽時海面還照得到幾成太陽（試作6 沿太陽方向量的平均；遊戲裡是 AzrSea_Lit 逐點算）；20 度以上照舊不算
@@ -320,7 +325,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
-    uk, us, u0, u1 = undershade(sel0, cam[2], 1. if ray else P.get("under", UNDER))      # UNDER＝平均蓋住幾成；逐點查雲影時已經知道蓋住沒有，不再打折
+    uk, us, u0, u1 = undershade(sel0, cam[2], P.get("under", UNDER)) if not ray else (rayk(sel0, SHADEKSUN), rayk(sel0, SHADEKSIDE), 900., 1700.)      # 逐點查雲影時已經知道蓋住沒有：任何太陽高度都照物理的比例扣，不用平均的折扣
     if uk.max() > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1, ray) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1)[..., None] ** 7)); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    

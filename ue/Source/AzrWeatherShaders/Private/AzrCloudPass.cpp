@@ -60,7 +60,7 @@ static TAutoConsoleVariable<float> CVarThin(TEXT("azr.CloudPass.Thin"), 0.f, TEX
 static TAutoConsoleVariable<float> CVarStepK(TEXT("azr.CloudPass.StepK"), 1.f, TEXT("雲面取樣間隔的倍數，越大越快、越粗【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEXT("核對用：1＝每 4 格把全畫面平均每個像素取樣幾次寫進記錄（會變慢，量速度時要關）"), ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .63f, TEXT("白天在雲底下飛時，雲底下的空氣平均被雲蓋住幾成（試作6、15:48 沿四個方向量的平均）；0＝不扣"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarSkyPix(TEXT("azr.CloudPass.SkyPix"), .004f, TEXT("天空拍攝裡的雲，雲形和陽光最多讀到多糊（一格的張角，弧度）。照六面圖自己的格子（64 格＝.031）讀，10 km 外雲頂和雲底會混成一格，雲底變成曬得到太陽的橘色；0＝照格子讀（核對用）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarUnderSky(TEXT("azr.CloudPass.UnderShadeSky"), 1, TEXT("天空拍攝（海面倒影）也照 UnderShadeLow 扣掉曬不到太陽的空氣：1＝扣，海映到的天才和看到的天同色；0＝以前那樣（日落後滿天灰雲，海卻映成棕橘色）"), ECVF_RenderThreadSafe);
@@ -459,7 +459,15 @@ template <class TParam> void FillUnder(TParam* X, double CamZ)
 	const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
 	const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
 	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
-	if (El >= 8.0) { const float K = float(0.82 * CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, CamZ))); X->UnderK = X->UnderS = FVector3f(K, K, K); X->UnderZ = FVector2f(900.f, 1700.f); X->UnderKeep = 0.f; }
+	if (El >= 8.0)
+	{
+		// 蓋住幾成 × 蓋住的地方還剩三成一的散光（同雲影圖最暗的值）× 空氣的光裡直接照到的佔幾成。三色分開：以前三色扣一樣多，海平線會變灰棕。同 light.py 的 rayk
+		static const double DEl[4] = {7.0, 12.0, 25.0, 45.0}, DSun[3][4] = {{.9, .9, .9, .83}, {.9, .9, .9, .78}, {.9, .89, .85, .69}}, DSide[3][4] = {{.78, .83, .75, .62}, {.67, .75, .70, .60}, {.48, .59, .59, .53}};
+		const double K = 0.69 * CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, CamZ)); int32 J = 0; while (J < 2 && El > DEl[J + 1]) J++;
+		const double F = FMath::Clamp((El - DEl[J]) / (DEl[J + 1] - DEl[J]), 0.0, 1.0);
+		for (int32 I = 0; I < 3; I++) { X->UnderK[I] = float(K * FMath::Lerp(DSun[I][J], DSun[I][J + 1], F)); X->UnderS[I] = float(K * FMath::Lerp(DSide[I][J], DSide[I][J + 1], F)); }
+		X->UnderZ = FVector2f(900.f, 1700.f); X->UnderKeep = 0.f;
+	}
 	else
 	{
 		// 太陽 8 度以下：陽光是斜斜穿過整片雲海才照到底下，那裡的空氣幾乎曬不到；不扣的話太陽下方的雲縫會變成一塊正紅（12-27 ROG 實拍，對照影片「雲形成波浪」34～36 秒）。鏡頭在哪個高度都一樣扣。
