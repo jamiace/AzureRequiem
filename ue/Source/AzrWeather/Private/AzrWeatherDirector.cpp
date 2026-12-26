@@ -529,6 +529,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	ApplyToScene(bSunSwitched);
 	if (bSun) ApplyTrueSun(bSunSwitched);
 	PushMPC();
+	UpdateCloudDisturb(Dt);
 	UpdateCloudShadowMap();
 	PushCloudPass();
 	UpdateNightDome();
@@ -1557,6 +1558,9 @@ void AAzrWeatherDirector::PushCloudPass()
 		for (int32 I = 0; I < 9; I++) In.Band[I] = FVector4f(TrueSunBand[I]);
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
+		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire);
+		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
+		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W;
 		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;

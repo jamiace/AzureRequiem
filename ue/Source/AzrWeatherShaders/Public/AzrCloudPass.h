@@ -28,6 +28,15 @@ struct FAzrCloudPassInput
 	FVector4f PlanePos = FVector4f(0, 0, 0, 0);      // 飛機（東、北、高，m，沒扣風；w＝0 沒有飛機）、機鼻、機背，同 MPC_AzrTrueSun
 	FVector4f PlaneFwd = FVector4f(0, 0, 0, 0);
 	FVector4f PlaneUp = FVector4f(0, 0, 0, 0);
+	bool bDisturb = false;      // 現在有沒有核彈推開雲（或火光）；下面六個數的意思在 ue/Shaders/AzrCloudDisturb.ush
+	bool bDisturbFast = false;      // 洞還在擴大：少沿用上一格
+	FVector4f DisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	FVector3f DisFireAt = FVector3f(0, 0, 0);
+	FVector3f DisFire = FVector3f(0, 0, 0);
+	int32 LampN = 0;      // 照亮附近雲的爆炸、尾焰（最多 4 盞）：位置（東、北、高，m；已扣掉風）＋照到多遠；顏色 × 強度
+	FVector4f LampAt[4] = {FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1)};
+	FVector4f Lamp[4] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	UTextureRenderTarget2D* FxCover = nullptr;      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺。沒有就不抄
 	UTextureRenderTarget2D* FxDist = nullptr;
