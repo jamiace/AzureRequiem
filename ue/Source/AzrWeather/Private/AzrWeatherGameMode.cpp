@@ -15,6 +15,14 @@ AAzrWeatherGameMode::AAzrWeatherGameMode()
 	HUDClass = AAzrWeatherHUD::StaticClass();
 }
 
+UClass* AAzrWeatherGameMode::GetDefaultPawnClassForController_Implementation(AController* C)
+{
+	// 飛機在 AzureRequiem 模組（飛行模型在那裡），這個模組不能反過來依賴它，所以用路徑找
+	if (FParse::Param(FCommandLine::Get(), TEXT("AzrJet")))
+		if (UClass* Jet = LoadClass<APawn>(nullptr, TEXT("/Script/AzureRequiem.AzrJetPawn"))) return Jet;
+	return Super::GetDefaultPawnClassForController_Implementation(C);
+}
+
 void AAzrWeatherGameMode::StartPlay()
 {
 	AAzrWeatherDirector::FindOrSpawn(GetWorld());

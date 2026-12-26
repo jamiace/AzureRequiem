@@ -32,6 +32,7 @@ static const float AZRV_L = 87100.0;      // 水平一圈（m）
 static const float AZRV_VOX = 42.53;      // 水平一格（m）
 static const float AZRV_Z0 = 700.0;
 static const float AZRV_H = 2048.0;       // 高度範圍（m）
+static const float AZRV_LIGHT = 2887.5;    // 往太陽要走多高（m）＝1.05 × 雲層頂；AzrTrueSun.h 的 kVolTopKm 要一起改（check_vol_const.py 會比）
 static const float AZRV_OUT = 384.0;      // 存得到的最遠空距離（m）
 static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）
 
@@ -174,12 +175,14 @@ AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float S
 #if defined(SHADER_SHADOW_PS)
 AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { return P; }      // 雲影圖的 ShadowCm 是從雲層頂量起，不是離這一點多遠，不可以拿來往旁邊散開
 #else
-AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { if (ShadowCm > 0.0) { float D = min(2887.5 / max(L.z, 0.02), 47000.0); P.d = L; P.run = 2.0 * sqrt(ShadowCm * 0.01 * D) / 48.0; P.m = P.m + AzrVol_Cone(L, ShadowCm * 0.01, D); } return P; }
+AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { if (ShadowCm > 0.0) { float D = min(AZRV_LIGHT / max(L.z, 0.02), 47000.0); P.d = L; P.run = 2.0 * sqrt(ShadowCm * 0.01 * D) / 48.0; P.m = P.m + AzrVol_Cone(L, ShadowCm * 0.01, D); } return P; }
 #endif
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度。空的地方一次跳約 100 m（8 步），雲面往外還會鼓約 45 m、再加 40 m 薄水氣，所以 185 m 外就要開始細看；只留 105 m 時薄霧有的被跳過，近雲上會多一條平滑的弧線
 //   海面倒影（天光擷取）和主畫面共用同一個跳步數，但一步長得多，跳 14 步會整片雲跨過去，倒影只剩藍天，海暗四成（爬升 0 秒實拍，只改跳步數 4 → 14 就重現）。所以倒影不跳
+float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { if (ResolvedView.RealTimeReflectionCapture > 0.0) return 1.0; return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -185.0 - P.pix ? 1.0 : 0.0; }
 //   雲區西邊被拿掉的雲（AzrVol_Dist 把它夾在 -60）也算空的：以前看不到卻整朵照走，日落 150 秒要錄兩個多小時。離線抽約 3,000 萬個空點，新判定說空的地方往外 110 m 內沒有一點看得到的雲
-float AzrVol_Near(AzrVolPt P, AZRV_ARGS)
+//   只給看畫面的取樣用。往太陽的取樣一步可以長到兩公里，只看中間一點會把同一步裡看得到的雲也跳過，背光面就多一塊直邊的亮斑（日落 50 秒實拍）
+float AzrVol_NearView(AzrVolPt P, AZRV_ARGS)
 {
 	if (ResolvedView.RealTimeReflectionCapture > 0.0) return 1.0;
 	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS), lim = -185.0 - P.pix, g = AzrVol_Edge(P.m.x, P.m.y);

@@ -56,7 +56,7 @@ void AAzrWeatherHUD::DrawHUD()
 		const double Spd = FMath::Sqrt(D.vx * D.vx + D.vy * D.vy + D.vz * D.vz);
 		Lines.Add(FString::Printf(TEXT("高度　%s ft（%s m）"), *Grouped(D.z / 0.3048), *Grouped(D.z)));
 		Lines.Add(FString::Printf(TEXT("速度　%s km/h（%s kt）"), *Grouped(Spd * 3.6), *Grouped(Spd * 1.943844)));
-		Lines.Add(FString::Printf(TEXT("速度段 ×%s（最高 %s km/h，Shift ×4）"), *Grouped(azrw::kSpeedSteps[D.step]), *Grouped(azrw::DroneStepSpeed(D.step) * 3.6)));
+		if (Pawn->HelpLines.IsEmpty()) Lines.Add(FString::Printf(TEXT("速度段 ×%s（最高 %s km/h，Shift ×4）"), *Grouped(azrw::kSpeedSteps[D.step]), *Grouped(azrw::DroneStepSpeed(D.step) * 3.6)));
 		Lines.Add(FString::Printf(TEXT("方位 %.0f°　仰俯 %.0f°"), FMath::RadiansToDegrees(D.heading), FMath::RadiansToDegrees(D.pitch)));
 	}
 	if (Dir)
@@ -85,8 +85,9 @@ void AAzrWeatherHUD::DrawHUD()
 	if (Pawn && Pawn->bShowHelp)
 	{
 		Lines.Add(FString());
-		Lines.Add(TEXT("W/S 前後　A/D 平移　E/Q 升降　滑鼠或方向鍵轉視角　V 速度段　Shift ×4"));
-		Lines.Add(TEXT("1～6 固定機位（低／中／高空 × 近景／遠景）　F1 參數面板　F9 截圖　H 隱藏說明"));
+		if (!Pawn->HelpLines.IsEmpty()) Lines.Append(Pawn->HelpLines);
+		else Lines.Add(TEXT("W/S 前後　A/D 平移　E/Q 升降　滑鼠或方向鍵轉視角　V 速度段　Shift ×4"));
+		if (Pawn->HelpLines.IsEmpty()) Lines.Add(TEXT("1～6 固定機位（低／中／高空 × 近景／遠景）　F1 參數面板　F9 截圖　H 隱藏說明"));
 	}
 	if (Pawn && !Pawn->StatusText.IsEmpty() && FPlatformTime::Seconds() < Pawn->StatusUntil)
 	{
