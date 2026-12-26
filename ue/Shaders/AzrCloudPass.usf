@@ -321,6 +321,7 @@ Texture3D<float> MidTauB;
 float MidMix;           // 從 MidTau 換到 MidTauB 幾成
 SamplerState MidSmp;
 float ExactLight;        // 1＝不用立體資料，每一點照原本取 48 次（核對用）
+float TauFirst;          // 1＝先讀 AZRP_NEAR 以外預先算好的那一段（1～2 次讀圖）；光是它就超過 AZRP_DEEP，近處整段不走（azr.CloudPass.TauFirst）
 #if AZRP_STATS
 RWStructuredBuffer<uint> OutStats;      // 核對用：全畫面各取樣幾次（下面 GN 的順序），最後一格＝最多的那條視線走幾圈
 #endif
@@ -349,6 +350,9 @@ float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached, bool coarse)
 {
 	float D = AzrP_SunLen(L), e = 0.0, end = 0.0, N = 48.0, R = D; uint n = 48; float save = AzrVolPlane; AzrVolPlane = 0.0;
 	if (bCached) { n = uint(clamp(ceil(48.0 * sqrt(AZRP_NEAR / D)), 3.0, 48.0)); if (n > 8) { n = 8; N = 8.0; R = AZRP_NEAR; } if (coarse && n > 5) { n = 5; N = 5.0; R = AZRP_NEAR; } }
+	// 總厚度＝近處＋遠處，所以遠處自己就超過 AZRP_DEEP 時，不管近處有什麼，直射都剩不到千分之三。只有二階光改讀 VolSun（MsOcc 那一項是 0）時才成立
+	const bool bFirst = bCached && TauFirst > 0.5 && SunVol.z > 0.0;
+	[branch] if (bFirst) { float h = R * (float(n) / N) * (float(n) / N); float3 q = m + L * h; q.z += AzrP_Bend(rel, L, h); e = AzrP_Tail(q, rel); if (e > AZRP_DEEP) n = 0; }
 	[loop] for (uint i = 0; i < n; i++)
 	{
 		float a = float(i) / N, b = float(i + 1) / N, h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a);
@@ -357,7 +361,7 @@ float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached, bool coarse)
 		e += AzrP_LightExt(q, L, run, max(length(r) * AzrVolK, min(h * 0.03, AZRV_VOX))) * run; GN[2]++;
 		if (bCached && e > AZRP_DEEP) break;
 	}
-	if (bCached) { float3 q = m + L * end; q.z += AzrP_Bend(rel, L, end); e += AzrP_Tail(q, rel); }
+	if (bCached && !bFirst) { float3 q = m + L * end; q.z += AzrP_Bend(rel, L, end); e += AzrP_Tail(q, rel); }
 	AzrVolPlane = save; return e;
 }
 // 中層雲自己擋自己。原本 48 點分在整條光線上，落在這一層裡的約 27 點（正午）；這裡 16 點全放在走出這一層以前
