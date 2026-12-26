@@ -76,7 +76,7 @@ static Ray march(float3 d, float xi, bool bHz)
 		if (skip > 0) { t += max(skip * .92f, ds); gk = 1; fl = gTau > 0; r.skips++; open = true; }
 		else
 		{
-			open = false; float len = min(ds, te - t), tq = t + (.5f + (xi - .5f) * .98f) * len, pq = tq * K0; float3 q = At(d, tq); float sq = AzrVol_Dist(q, pq, 0); float2 f; float x = FineExt(q, sq, pq, AzrVol_Soft(pq), &f) * AzrVol_NearFade(tq) * len; r.surf++;
+			open = false; float len = min(ds, te - t), tq = t + (.5f + (xi - .5f) * .98f) * len, pq = tq * K0; float3 q = At(d, tq); float sq = AzrVol_Dist(q, pq, 0); float2 f; float x = FineExt(q, sq, pq, AzrVol_Soft(pq), &f) * len; r.surf++;
 			if (gk > 1.01f && x > .05f) { gk = 1; r.e.push_back({(short)(NF - n0), 0}); continue; }
 			gTau += x; gT += x * tq; if (x > 1e-6) gLen += len; t += len;
 			gk = t > 150 ? clamp(gk * min(.06f / max(x, 1e-5f), 1.6f), 1, 2) : 1; if (t > 300 && f.x < -20 && sq < 0) t += max(min(.5f * (-f.x - 10), 40.f) - len, 0.f);
