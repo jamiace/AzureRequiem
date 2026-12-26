@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "PixelShaderUtils.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
 #include "SystemTextures.h"
 #include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
@@ -50,6 +51,7 @@ static TAutoConsoleVariable<int32> CVarHide(TEXT("azr.CloudPass.HideSea"), 0, TE
 static TAutoConsoleVariable<int32> CVarExact(TEXT("azr.CloudPass.ExactLight"), 0, TEXT("核對用：1＝不用立體陽光資料，每次打光照原本往太陽取 48 點"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarTiles(TEXT("azr.CloudPass.Tiles"), 4, TEXT("畫雲分幾條橫帶送出：一次送太長，顯示卡會逾時重置"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarVelocity(TEXT("azr.CloudPass.Velocity"), 1, TEXT("1＝把雲自己的移動寫給 TSR，雲才不會拖影【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarNoAA(TEXT("azr.CloudPass.NoAA"), 0, TEXT("1＝抗鋸齒（TSR）不作用在雲上：TSR 跑完後，雲佔的那幾成換回 TSR 以前的這一格；島、海、飛機和它們的邊照舊。0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, TEXT("1＝每格每個像素都算；2＝每格算四分之一的像素，四格補滿，其餘照雲的移動沿用上一格【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 0, TEXT("天空拍攝（海面倒影、天空光）的雲用粗的設定：擋掉 95% 就停、隔遠一點才打光、不加小鼓包，同機身實景；0＝照原本"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 0, TEXT("1＝雲底下的空氣少掉的光先在小圖上加好，每一點讀 2 次；0＝每一點沿視線走 14 段"), ECVF_RenderThreadSafe);
@@ -301,6 +303,31 @@ class FAzrCloudComposePS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_COMPOSE"), 1); }
 };
+class FAzrCloudNoAaPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudNoAaPS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudNoAaPS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AaTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RawTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FxTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
+		SHADER_PARAMETER_SAMPLER(SamplerState, AaSmp)
+		SHADER_PARAMETER(FIntPoint, ViewMin)
+		SHADER_PARAMETER(FVector2f, ViewDim)
+		SHADER_PARAMETER(FIntPoint, AaMin)
+		SHADER_PARAMETER(FVector2f, AaDim)
+		SHADER_PARAMETER(FVector4f, RawUv)
+		SHADER_PARAMETER(float, FxOn)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_NOAA"), 1); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudNoAaPS, "/Project/AzrWeather/AzrCloudPass.usf", "NoAaPS", SF_Pixel);
+
 // 雲底下的空氣少掉多少光，先在小圖上沿視線加好（畫面 1/8 寬、1/4 高、15 層），Compose 每一點只讀兩次
 class FAzrCloudAirCS : public FGlobalShader
 {
@@ -520,6 +547,41 @@ public:
 };
 TSharedPtr<FAzrCloudHideExtension, ESPMode::ThreadSafe> GHide;
 
+// 雲不套抗鋸齒（azr.CloudPass.NoAA）：景深之後、TSR 之前記住這一格的畫面，TSR 之後把雲的部分換回來。三張都只在同一格裡用，不留到下一格
+struct FNoAa { FRDGTextureRef Cloud = nullptr, Raw = nullptr, Fx = nullptr, Depth = nullptr; const FSceneView* View = nullptr; FIntRect Rect; uint32 Frame = 0; } GNoAaNow;
+class FAzrCloudNoAaExtension : public FSceneViewExtensionBase
+{
+public:
+	FAzrCloudNoAaExtension(const FAutoRegister& R) : FSceneViewExtensionBase(R) {}
+	virtual void SetupViewFamily(FSceneViewFamily&) override {}
+	virtual void SetupView(FSceneViewFamily&, FSceneView&) override {}
+	virtual void BeginRenderViewFamily(FSceneViewFamily&) override {}
+	static bool Ready(const FSceneView& V) { return GNoAaNow.Cloud && GNoAaNow.View == &V && GNoAaNow.Frame == GFrameNumberRenderThread; }
+	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, const FSceneView& V, FPostProcessingPassDelegateArray& Out, bool) override
+	{
+		if (CVarNoAA.GetValueOnRenderThread() <= 0 || !Ready(V)) return;
+		if (Pass == EPostProcessingPass::AfterDOF) Out.Add(FPostProcessingPassDelegate::CreateLambda([](FRDGBuilder& GB, const FSceneView& V, const FPostProcessMaterialInputs& In)
+		{
+			const FScreenPassTexture Color(In.GetInput(EPostProcessMaterialInput::SceneColor)), Fx(In.GetInput(EPostProcessMaterialInput::SeparateTranslucency));
+			GNoAaNow.Raw = Color.Texture; GNoAaNow.Fx = Fx.IsValid() ? Fx.Texture : nullptr; return In.ReturnUntouchedSceneColorForPostProcessing(GB);
+		}));
+		else if (Pass == EPostProcessingPass::MotionBlur) Out.Add(FPostProcessingPassDelegate::CreateLambda([](FRDGBuilder& GB, const FSceneView& V, const FPostProcessMaterialInputs& In)
+		{
+			const FScreenPassTexture Aa(In.GetInput(EPostProcessMaterialInput::SceneColor));
+			if (!Ready(V) || !GNoAaNow.Raw || !Aa.IsValid()) return In.ReturnUntouchedSceneColorForPostProcessing(GB);
+			RDG_EVENT_SCOPE_STAT(GB, AzrCloud, "AzrCloud");
+			FRDGTextureDesc D = Aa.Texture->Desc; D.Flags |= TexCreate_RenderTargetable | TexCreate_ShaderResource; D.NumMips = 1; D.ArraySize = 1; D.Dimension = ETextureDimension::Texture2D; FScreenPassRenderTarget To = In.OverrideOutput.IsValid() ? In.OverrideOutput : FScreenPassRenderTarget(GB.CreateTexture(D, TEXT("Azr.CloudNoAA")), Aa.ViewRect, ERenderTargetLoadAction::ENoAction);
+			FAzrCloudNoAaPS::FParameters* X = GB.AllocParameters<FAzrCloudNoAaPS::FParameters>(); const FIntPoint E = GNoAaNow.Raw->Desc.Extent; const FIntRect R = GNoAaNow.Rect;
+			X->View = static_cast<const FViewInfo&>(V).ViewUniformBuffer; X->AaTex = Aa.Texture; X->RawTex = GNoAaNow.Raw; X->CloudTex = GNoAaNow.Cloud; X->SceneDepth = GNoAaNow.Depth; X->FxOn = GNoAaNow.Fx && GNoAaNow.Fx->Desc.Extent == E ? 1.f : 0.f; X->FxTex = X->FxOn > 0.f ? GNoAaNow.Fx : GSystemTextures.GetBlackDummy(GB);
+			X->AaSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->ViewMin = R.Min; X->ViewDim = FVector2f(R.Size()); X->AaMin = Aa.ViewRect.Min; X->AaDim = FVector2f(Aa.ViewRect.Size()); X->RawUv = FVector4f(1.f / E.X, 1.f / E.Y, (R.Max.X - .5f) / E.X, (R.Max.Y - .5f) / E.Y);
+			X->RenderTargets[0] = To.GetRenderTargetBinding();
+			FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("CloudNoAA"), TShaderMapRef<FAzrCloudNoAaPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), X, To.ViewRect);
+			return FScreenPassTexture(To);
+		}));
+	}
+};
+TSharedPtr<FAzrCloudNoAaExtension, ESPMode::ThreadSafe> GNoAa;
+
 void Render(FPostOpaqueRenderParameters& P)
 {
 	if (!G.In.bOn || !P.View || !P.ColorTexture || !P.DepthTexture) return;
@@ -734,6 +796,8 @@ void Render(FPostOpaqueRenderParameters& P)
 	}
 	else if (!bCap) G.Low.SafeRelease();
 
+	if (!bCap) GNoAaNow = {Cloud, nullptr, nullptr, P.DepthTexture, &View, R, GFrameNumberRenderThread};
+
 	// 抄一份給半透明特效（在這之後才畫）
 	if (!bCap) for (int32 I = 0; I < 2; I++)
 	{
@@ -811,7 +875,7 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	UTexture* const T[8] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi, In.VolSun, In.VolHi2};
 	TStaticArray<FTextureReferenceRHIRef, 8> Ref;
 	for (int32 I = 0; I < 8; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else if (I < 6) Copy.bOn = false;
-	FTextureRenderTargetResource* const HideRes = In.Hide ? In.Hide->GameThread_GetRenderTargetResource() : nullptr; if (HideRes && !GHide) GHide = FSceneViewExtensions::NewExtension<FAzrCloudHideExtension>();
+	FTextureRenderTargetResource* const HideRes = In.Hide ? In.Hide->GameThread_GetRenderTargetResource() : nullptr; if (In.bOn && !GNoAa) GNoAa = FSceneViewExtensions::NewExtension<FAzrCloudNoAaExtension>(); if (HideRes && !GHide) GHide = FSceneViewExtensions::NewExtension<FAzrCloudHideExtension>();
 	FTextureRenderTargetResource* const FxRes[2] = {In.FxCover ? In.FxCover->GameThread_GetRenderTargetResource() : nullptr, In.FxDist ? In.FxDist->GameThread_GetRenderTargetResource() : nullptr};
 	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref, HideRes, FxA = FxRes[0], FxB = FxRes[1]](FRHICommandListImmediate&)
 	{
