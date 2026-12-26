@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """日落太陽倒影、海的省法並排：產生 ROG 拍照單。用法：python make_shots_dusk.py <雲_公平比較_拍照單.json> <輸出.json>
-同一格四種：base＝預設；save＝四個省法全開；nocloud＝倒影裡沒有雲（海上的雲影照舊）；density＝倒影的雲只查密度。天空 2、3 請用 -AzrSkySet=2、3 各再跑一次"""
+同一格十種：skytab＝天空小圖；isletab＝島的山高表；both＝兩項都開；filter＝濾波；tex＝浪紋讀貼圖；pure＝白天不染色；nocloud＝倒影裡沒有雲（海上的雲影照舊）；density＝倒影的雲只查密度。天空 2、3 請用 -AzrSkySet=2、3 各再跑一次"""
 import copy, json, sys
 
 CAMS = [      # 名稱、北 東 高（公尺）、方位、俯仰、垂直視野、時刻
@@ -13,9 +13,9 @@ CAMS = [      # 名稱、北 東 高（公尺）、方位、俯仰、垂直視�
     ("night_moon", (-24064, -40000, 300), 96, -2, 60, 20.1667),
     ("day_122m", (-4064, -40000, 122), 262, -6, 60, 15.8),
 ]
-ITEMS = [("base", {}), ("save", {"azr.OceanSkip": 2, "azr.OceanPath": 1, "azr.OceanTex": 1, "azr.OceanFilter": 1}),
-         ("nocloud", {"azr.CloudPass.SkyCapture": 2}), ("density", {"azr.CloudPass.SkyCoarse": 2})]
-BASE = {"azr.TrueSun": 1, "azr.CloudPass.Fast": 2, "azr.OceanOff": 0, "azr.OceanMesh": 1, "azr.OceanSkip": 1, "azr.OceanPath": 0, "azr.OceanTex": 0, "azr.OceanFilter": 0, "azr.CloudPass.SkyCapture": 1, "azr.CloudPass.SkyCoarse": 1}
+ITEMS = [("base", {}), ("skytab", {"azr.OceanSkyTab": 1}), ("isletab", {"azr.OceanIsleTab": 1, "azr.OceanSkip": 2}), ("both", {"azr.OceanSkyTab": 1, "azr.OceanIsleTab": 1, "azr.OceanSkip": 2}),
+         ("filter", {"azr.OceanFilter": 1}), ("tex", {"azr.OceanTex": 1}), ("pure", {"azr.OceanPure": 1}), ("nocloud", {"azr.CloudPass.SkyCapture": 2}), ("density", {"azr.CloudPass.SkyCoarse": 2}), ("base_again", {})]
+BASE = {"azr.TrueSun": 1, "azr.CloudPass.Fast": 2, "azr.OceanOff": 0, "azr.OceanMesh": 1, "azr.OceanSkip": 1, "azr.OceanPath": 0, "azr.OceanTex": 0, "azr.OceanSkyTab": 0, "azr.OceanIsleTab": 0, "azr.OceanPure": 0, "azr.OceanFilter": 0, "azr.CloudPass.SkyCapture": 1, "azr.CloudPass.SkyCoarse": 1}
 src = json.load(open(sys.argv[1], encoding="utf-8")); ref = next(s for s in src["shots"] if s["name"] == "ok_island__own_quarter_fast")
 shots = []
 for cam, pos, yaw, pitch, fov, hour in CAMS:
