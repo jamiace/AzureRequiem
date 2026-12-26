@@ -4,6 +4,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/Package.h"
 #include "Core/AzrFarBendCore.h"
 
 namespace AzrFarBend
@@ -27,5 +29,37 @@ namespace AzrFarBend
 		const double Need = bOn ? 1.0 + 100.0 * azr::farbend::DropM(FarM) / FMath::Max(double(B.BoxExtent.Z) / Scale0, 1.0) : 1.0;
 		// 不夠大才放大（一次多給四成）、大太多才縮回來：不要每格都重送
 		if (Need > Scale0 || (!bOn && Scale0 > 1.0) || Scale0 > 2.5 * Need) C->SetBoundsScale(bOn ? float(1.0 + 1.4 * (Need - 1.0)) : 1.f);
+	}
+
+	/** 一個材質和它的上限分級實例（<材質>_W0～W6，azr_far_bend.py 的 tiers 建的）。缺任何一級就回傳 false，照舊用材質本身 */
+	struct FCapSet
+	{
+		TArray<UMaterialInterface*, TInlineAllocator<azr::farbend::kCaps>> M;      // 物件由元件和材質套件抓著；演員另外放一份 UPROPERTY 防回收
+		bool Load(UMaterialInterface* Base)
+		{
+			M.Reset(); if (!Base) return false;
+			const FString Pkg = Base->GetOutermost()->GetName(), Name = Base->GetName();
+			for (int32 k = 0; k < azr::farbend::kCaps - 1; k++)
+			{
+				UMaterialInterface* I = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("%s_W%d.%s_W%d"), *Pkg, k, *Name, k), nullptr, LOAD_NoWarn | LOAD_Quiet);
+				if (!I) { M.Reset(); return false; }
+				M.Add(I);
+			}
+			M.Add(Base);
+			return true;
+		}
+	};
+	/** 每格呼叫，代替 Update：數量或三角形很多的東西（樹、整座島）用。位移和 Update 一樣，另外照距離換位移上限，Nanite 才剔得掉。
+	    Cur＝這個元件現在第幾級（呼叫的人留著，換材質後設回 -1）；Budget＝這一格還能換幾個不急的 */
+	inline void UpdateCapped(UStaticMeshComponent* C, const FVector& CamCm, const FCapSet& Set, int32& Cur, int32& Budget)
+	{
+		if (!C || !C->IsRegistered()) return;
+		if (Set.M.Num() != azr::farbend::kCaps) { Update(C, CamCm); return; }
+		const FBoxSphereBounds& B = C->Bounds;      // 不放大 BoundsScale：引擎自己會照位移上限把範圍撐大
+		const double FarM = (FVector::Dist2D(B.Origin, CamCm) + FVector2D(B.BoxExtent.X, B.BoxExtent.Y).Size()) * 0.01;
+		const azr::farbend::CapPick P = azr::farbend::PickCap(FarM, Cur);
+		if (P.k != Cur && (P.bMust || Budget-- > 0)) { Cur = P.k; C->SetMaterial(0, Set.M[P.k]); }
+		const bool bOn = FarM > azr::farbend::kNearM;
+		if (bool(C->bEvaluateWorldPositionOffset) != bOn) C->SetEvaluateWorldPositionOffset(bOn);
 	}
 }
