@@ -1,10 +1,13 @@
-// UAzrFlightSound：自己開飛機時的聲音。混音全在 AzrFlightAudioCore.h（照搬網頁版），這裡只把飛行狀態交給聲音執行緒、把算好的聲音交給引擎
+// UAzrFlightSound：遊戲裡全部的聲音都在這一個元件：飛行、撞擊、選單的介面音，和配樂（AzrMusicCore.h）。
+//   配樂在 Content/AzrWeather/Music/01.ogg～13.ogg，由 tools/ue/ui/make_ui.py 從網頁版的 mp3 轉，不進 repo；和網頁版一樣不經過飛行聲音的壓縮器。
+//   混音全在 AzrFlightAudioCore.h（照搬網頁版），這裡只把飛行狀態交給聲音執行緒、把算好的聲音交給引擎
 //   聲音檔 Content/AzrWeather/Sound/f14_snd.bin 由 tools/ue/f14/make_sound.py 產生，不進 repo；沒有這個檔就沒有聲音，遊戲照跑
 #pragma once
 #include "CoreMinimal.h"
 #include "Components/SynthComponent.h"
 #include "Flight/AzrFlightCore.h"
 #include "Game/AzrFlightAudioCore.h"
+#include "Game/AzrMusicCore.h"
 #include "AzrFlightSound.generated.h"
 
 UCLASS()
@@ -13,13 +16,20 @@ class AZUREREQUIEM_API UAzrFlightSound : public USynthComponent
 	GENERATED_BODY()
 
 public:
-	/** 掛到飛機上開始播；沒有聲音檔傳回 nullptr */
+	/** 掛到飛機上開始播；沒有聲音檔也傳回元件，缺的那幾種安靜 */
 	static UAzrFlightSound* Attach(AActor* Owner);
 	/** 每格叫一次。bFlying＝沒有暫停、不在等畫面準備；bPullUp＝快撞地 */
 	void Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp, double Dt);
+	/** 真的墜毀 */
 	void Crash() { Now.crashes++; }
-	/** 總音量、飛行音量 0～1（網頁版設定的預設值 1、.2） */
-	double Volume = 1, FlightVolume = .2;
+	/** 撞到地面或海面彈回來 */
+	void Bump() { Now.bumps++; }
+	void Click() { Now.clicks++; }
+	/** 換到第幾號配樂（0＝停），編號同網頁版 Music.ts；Fade 0＝照規則的淡換秒數 */
+	void Music(int Cue, double Fade = 0);
+	void PauseMusic(bool b) { Song.paused = b; }
+	/** 總音量、飛行、戰鬥音效、配樂（網頁版設定的預設值） */
+	double Volume = 1, FlightVolume = .2, SfxVolume = 1, MusicVolume = .6;
 
 protected:
 	virtual bool Init(int32& SampleRate) override;
@@ -29,4 +39,5 @@ private:
 	azrsnd::State Now;      // 遊戲執行緒寫
 	azrsnd::State Heard;      // 聲音執行緒讀
 	azrsnd::Mixer Mix; azrsnd::BoomWatch Boom;
+	azrmus::Want Song, SongHeard; azrmus::Player Songs; int32 Rate = 48000;
 };
