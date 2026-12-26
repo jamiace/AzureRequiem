@@ -62,6 +62,10 @@ double TrueSunCloudScale(double el) { return 2.487 * CloudLerp(el, kCloudScale);
 // 多重散射那一階多強。太陽低時光要橫穿很長的雲，走到一半就從上下兩面漏掉，所以比高太陽少
 double TrueSunMsContribution(double el) { return CloudLerp(el, kCloudMs); }
 
+// 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
+//   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
+double TrueSunWhiteTemp(double el) { const double x = std::clamp((el - 25.0) / 25.0, 0.0, 1.0); return 6500.0 - 800.0 * x * x * (3 - 2 * x); }
+
 double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
 
 TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double moonEl) {

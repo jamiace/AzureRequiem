@@ -1539,7 +1539,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	S.WhiteTemp = 6500.f;
+	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
 	S.WhiteTint = 0.f;
 	const float Con = F(azrw::kTrueSunContrast), Sat = F(azrw::kTrueSunSaturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);

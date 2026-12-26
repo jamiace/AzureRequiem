@@ -126,6 +126,9 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
 def moonlux(mel, P): return P["moon"] * float(ss((mel - 3) / 7))      # 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
 
 
+def white(el): x = np.clip((el - 25) / 25, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x)      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
+
+
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
     P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es)]; Em = moonlux(mel, P)
     if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON))
@@ -148,7 +151,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]; E = meter(airs, P); ev = exposure(E, P)
-    out = airs[0].k.p["PostProcess"]; img = U.post(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), out)
+    out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0)}; img = U.post(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), out)
     return (img, dict(L=L, c=c, ev=ev, E=E, six=k6, sel=sel0, saz=saz, th=th, ins=ins, bg=bg)) if parts else img
 
 
