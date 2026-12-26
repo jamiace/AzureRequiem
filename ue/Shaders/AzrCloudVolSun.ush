@@ -18,17 +18,17 @@ static const float AZRS_VOX = 170.1;      // 水平一格（m）
 struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝這一點收到的天空光（cd/m²），還沒乘消光
 // Six 的 Sun、Anti、Left、Right 在這裡＝＋U、－U、－V、＋V
 // x＝雲面有多正對太陽（0～1）。看約 340 m 的大形狀，不看小鼓包（小地方的明暗由往太陽取樣算）
-//   y＝亮度的除數：太陽 30 度以上 1.24（曝光照那裡定的）；太陽低時同一條式子只有光子追蹤的 .64～.85 倍（1.5～15 度量過），雲會灰暗、金光變少，所以 12 度以下改除 1.0【提案】
+//   y＝亮度的除數：太陽 30 度以上 1.04（曝光照那裡定的）；太陽低時同一條式子只有光子追蹤的 .64～.85 倍（1.5～15 度量過），雲會灰暗、金光變少，所以 12 度以下改除 0.85。這兩個數和下面天空光的 1.10，是每步 25 → 7 m 後整體暗了約 15% 補回來的（原本 1.24、1.0、1.0 是照 25 m 定的）；步長再改就要重量【提案】
 float2 AzrVolSun_Facing(float3 m, float3 L, AZRV_ARGS)
 {
 	float h = 170.0, p = 340.0; float3 g;
 	g.x = AzrVol_Dist(m - F3(h, 0.0, 0.0), p, AZRV_PASS) - AzrVol_Dist(m + F3(h, 0.0, 0.0), p, AZRV_PASS);
 	g.y = AzrVol_Dist(m - F3(0.0, h, 0.0), p, AZRV_PASS) - AzrVol_Dist(m + F3(0.0, h, 0.0), p, AZRV_PASS);
 	g.z = AzrVol_Dist(m - F3(0.0, 0.0, h), p, AZRV_PASS) - AzrVol_Dist(m + F3(0.0, 0.0, h), p, AZRV_PASS);
-	return F2(saturate(dot(g, L) / max(sqrt(dot(g, g)), h)), lerp(1.0, 1.24, smoothstep(0.20, 0.50, L.z)));      // 分母最小 h：扁雲中線上朝上朝下剛好抵消，方向不明確時要慢慢歸零，不然中線會有一條水平硬線
+	return F2(saturate(dot(g, L) / max(sqrt(dot(g, g)), h)), lerp(0.85, 1.04, smoothstep(0.20, 0.50, L.z)));      // 分母最小 h：扁雲中線上朝上朝下剛好抵消，方向不明確時要慢慢歸零，不然中線會有一條水平硬線
 }
 // 陽光彈回來的比例。原本只算「光從背太陽那一面漏走」，太陽斜照時以為高塔的光從側面漏光，把厚雲塔算暗、塔間矮雲算亮，俯瞰整片一樣白，像棉絮。
-//   對光子追蹤（10:30～17:18 六個時刻、高度 6,800～25,700 ft）重新擬合：主要漏往雲底下（矮薄的雲暗、厚塔亮），斜著曬的面分到的光少。1.24＝平均亮度和舊式一樣，曝光不用動
+//   對光子追蹤（10:30～17:18 六個時刻、高度 6,800～25,700 ft）重新擬合：主要漏往雲底下（矮薄的雲暗、厚塔亮），斜著曬的面分到的光少。除數見 AzrVolSun_Facing
 //   留一個角度不參與擬合來驗證：明暗起伏從光子的 .46～.89 回到 .85～1.10。還沒在 Unreal 飛過【提案】
 float AzrVolSun_Back(AzrSkySix Six, float4 a, float2 b, float2 facing)
 {
@@ -39,7 +39,7 @@ float AzrVolSun_Back(AzrSkySix Six, float4 a, float2 b, float2 facing)
 AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 facing, AZRS_ARGS)
 {
 	AzrVolSunPt o; float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
-	float k = AzrVol_Crease(pit); o.Alb = min(AzrVolSun_Back(Six, a, b2, facing) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * k; return o;
+	float k = AzrVol_Crease(pit); o.Alb = min(AzrVolSun_Back(Six, a, b2, facing) * k, 1.0); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * k); return o;
 }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
