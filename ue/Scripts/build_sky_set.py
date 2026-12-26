@@ -1,0 +1,39 @@
+# -*- coding: utf-8 -*-
+"""再裝一種天空：AZR_SKY_SET=1 AZR_VOL_DIR=<資料夾>，編輯器用 -ExecutePythonScript= 跑這個檔。遊戲裡 -AzrSkySet=1 就是它；自己玩時每次起飛隨機選一種，飛行途中不換。
+資料夾要有同一次算出來的六張（格式同第 0 份）：T_AzrVolS.png、T_AzrVolV.png、T_AzrVolG0.png、T_AzrVolG1.png、T_AzrVolHi.png、T_AzrVolSun.png。
+材質不用重建，也不會動到第 0 份。第一次用之前要先重跑 build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2），材質才有可以換的參數。
+失敗會丟出例外，結束碼不是 0。"""
+import os, sys
+import unreal as U
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_weather_content as bw
+import build_cloud_vol as cv
+import build_cloud_vol_sun as cs
+
+if __name__ == "__main__":
+    n = int(os.environ["AZR_SKY_SET"]); src = os.environ["AZR_VOL_DIR"]
+    if not 1 <= n <= 15: raise RuntimeError("AZR_SKY_SET 要 1～15；0 是原本那份，用 build_cloud_vol_sun.py")
+    need = ["T_AzrVol%s.png" % k for k in ("S", "V", "G0", "G1", "Hi", "Sun")]; miss = [f for f in need if not os.path.isfile(os.path.join(src, f))]
+    if miss: raise RuntimeError("這份天空缺 %s：六張一定要同一次算的，不能拿別份補" % "、".join(miss))
+    dst, tmp = bw.ROOT + "/Skies/%d" % n, bw.ROOT + "/Textures/SkySrc/%d" % n; build = bw.build_volume
+    def to_dst(*a, **k):      # 來源大圖放 SkySrc（不進安裝檔），立體圖放 Skies
+        bw.TEX_DIR = dst
+        try: return build(*a, **k)
+        finally: bw.TEX_DIR = tmp
+    bw.build_volume = to_dst; bw.TEX_DIR = tmp; bw.EAL.make_directory(dst)
+    part = os.environ.get("AZR_SKY_PART", "SVGHN")      # 記憶體小的機器一次建一樣：S、V、G、H（上層雲）、N（陽光），H 放最後，會檢查全部
+    if "S" in part: cv.volume("T_AzrVolS.png", "VT_AzrVolS", 2048, True)
+    if "V" in part: cv.volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False)
+    if "G" in part:
+        for g in ("G0", "G1"): cv.volume("T_AzrVol%s.png" % g, "VT_AzrVol" + g, 512, False)
+    if "N" in part: cs.sun_volume()
+    if "H" in part: bw.TEX_DIR = dst; cs.high_map()
+    if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
+    if "H" not in part: print("[build_sky_set] 第 %d 份：%s 建好" % (n, part)); sys.exit(0)
+    # 大小要和第 0 份一樣，不然雲、影子讀的位置會錯
+    for name in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrVolG0", "VT_AzrVolG1", "VT_AzrVolSun"):
+        a, b = (bw.EAL.load_asset(d + "/" + name) for d in (dst, bw.ROOT + "/Textures/CloudsReal"))
+        if not a or not b: raise RuntimeError("缺 %s" % name)
+        sa, sb = ([t.get_editor_property(k) for k in ("source2d_tile_size_x", "source2d_tile_size_y")] + [t.get_editor_property("source2d_texture").blueprint_get_size_x(), t.get_editor_property("source2d_texture").blueprint_get_size_y()] for t in (a, b))
+        if sa != sb: raise RuntimeError("%s 大小和第 0 份不同：%s／%s" % (name, sa, sb))
+    print("[build_sky_set] 第 %d 份天空完成：%s" % (n, dst))

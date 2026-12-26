@@ -52,10 +52,10 @@ def material(mpc, smpc, vs, vv, g0, g1, shape, hi, sun):
     g, gs = bw.Graph(mat, mpc), bw.Graph(mat, smpc); gs.y = 3000
     wp, cam, rel = g.node(U.MaterialExpressionWorldPosition, -1900), g.node(U.MaterialExpressionCameraPositionWS, -1900), g.node(U.MaterialExpressionSubtract, -1750); g.connect(wp, "", rel, "A"); g.connect(cam, "", rel, "B")
     csa = g.node(U.MaterialExpressionCloudSampleAttribute, -1900)
-    inp = [("RelCm", rel), ("CamCm", cam), ("VolS", g.texobj(vs)), ("VolV", g.texobj(vv)), ("AzrShape", g.texobj(shape)), ("AzrShadowCm", (csa, "ShadowSampleDistance")), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))]
+    inp = [("RelCm", rel), ("CamCm", cam), ("VolS", g.texparam(vs, "AzrVolS")), ("VolV", g.texparam(vv, "AzrVolV")), ("AzrShape", g.texobj(shape)), ("AzrShadowCm", (csa, "ShadowSampleDistance")), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))]
     dis, dis_code = disturb(gs); inp += dis
     pt = dis_code + "AzrVolPt P = AzrVol_Pt(RelCm, CamCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y), %s);\n"
-    hin = [("VolHi", g.texobj(hi)), ("CloudStepM", g.param("CloudStepM"))]      # 上層雲（AzrCloudVolHigh.ush）
+    hin = [("VolHi", g.texparam(hi, "AzrVolHi")), ("CloudStepM", g.param("CloudStepM"))]      # 上層雲（AzrCloudVolHigh.ush）
     cd = g.custom("固定立體雲：哪裡有雲", pt % "0.0" + "return AzrVolSun_Near(P, LimbDir, AzrShadowCm, CloudStepM, VolS, VolV, VolHi, VolHiSampler, AzrShape, VolSSampler);", inp + hin + [("LimbDir", gs.param("LimbDir"))], T.CMOT_FLOAT1, include=USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in VAO: bw.setp(vao, k, v)
@@ -64,7 +64,7 @@ def material(mpc, smpc, vs, vv, g0, g1, shape, hi, sun):
     sky = [(n, gs.param(n)) for n in SKY + AWAY + PLANE]
     code = pt % "AzrShadowCm" + "P = AzrVol_Toward(P, AzrShadowCm, LimbDir.xyz); P.fade = AwayB.w; float AzrStepM = CloudStepM;\n#if AZRV_REALSTEP\n[branch] if (AwayB.w > 0.0) AzrStepM = AzrVol_RealStep(Parameters.SvPosition, CloudStepM);\n#endif\nAzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;\n"
     code += "float A; float3 Em, SunEm; float E = AzrVolSun_Media(P, Six, LimbDir, AzrStepM, %r, AwayB.z, SunVol - float4(AZR_SUN_FIRST, 0, 0, 0), RelCm, AzrShadowCm > 0.0, A, Em, SunEm, VolSun, VolS, VolV, VolG0, VolG1, VolHi, VolHiSampler, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); [branch] if (PlanePos.w > 0.0 && AzrShadowCm <= 0.0 && E > 0.0) { const float Pl = AzrVolSun_Plane(P, (float3(RelCm.y, RelCm.x, RelCm.z) + float3(CamCm.y, CamCm.x, CamCm.z)) * 0.01, LimbDir.xyz, PlanePos, PlaneFwd, PlaneUp, VolS, VolV, AzrShape, VolSSampler); AzrAlbedo *= Pl; Em -= SunEm * (1.0 - Pl); } AzrSkyLight = Em; return E;".replace("AZR_SUN_FIRST", str(float(os.environ.get("AZR_SUN_FIRST", 0)))) % OCC      # AZR_SUN_FIRST：雲端試拍只裝後面幾份時，第一份是第幾份
-    ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1)), ("VolSun", g.texobj(sun))] + hin + sky, T.CMOT_FLOAT1, include=USH)
+    ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texparam(g0, "AzrVolG0")), ("VolG1", g.texparam(g1, "AzrVolG1")), ("VolSun", g.texparam(sun, "AzrVolSun"))] + hin + sky, T.CMOT_FLOAT1, include=USH)
     outs = []
     for n, t in (("AzrAlbedo", T.CMOT_FLOAT1), ("AzrSkyLight", T.CMOT_FLOAT3)): o = U.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
     bw.setp(ext, "additional_outputs", outs); P = U.MaterialProperty
@@ -83,7 +83,7 @@ def sun_vis(mpc, vs, vv, shape, smpc=None):
     g = bw.Graph(mat, mpc); cam, mix, frame = g.node(U.MaterialExpressionVectorParameter, -1900), g.node(U.MaterialExpressionScalarParameter, -1900), g.node(U.MaterialExpressionScalarParameter, -1900)
     for n, name in ((cam, "SunVisCamCm"), (mix, "SunVisMix"), (frame, "SunVisFrame")): bw.setp(n, "parameter_name", name)
     bw.setp(mix, "default_value", 1.0)
-    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Frame", frame), ("CamCm", cam), ("VolS", g.texobj(vs)), ("VolV", g.texobj(vv)), ("AzrShape", g.texobj(shape))] + [(n, g.param(n)) for n in ("CloudWindOffsetYM", "CloudWindOffsetXM", "SunDirection")]
+    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Frame", frame), ("CamCm", cam), ("VolS", g.texparam(vs, "AzrVolS")), ("VolV", g.texparam(vv, "AzrVolV")), ("AzrShape", g.texobj(shape))] + [(n, g.param(n)) for n in ("CloudWindOffsetYM", "CloudWindOffsetXM", "SunDirection")]
     dis, dis_code = disturb(bw.Graph(mat, smpc or sun_mpc())); inp += dis
     v = g.custom("太陽看得到幾成（固定立體雲）", dis_code + "return AzrVolVis_Ray(Uv, Frame, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), VolS, VolV, AzrShape, VolSSampler);", inp, U.CustomMaterialOutputType.CMOT_FLOAT1, include="/Project/AzrWeather/AzrCloudVolVis.ush")
     g.prop(v, U.MaterialProperty.MP_EMISSIVE_COLOR); g.prop(mix, U.MaterialProperty.MP_OPACITY)

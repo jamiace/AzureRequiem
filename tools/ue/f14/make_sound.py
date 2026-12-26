@@ -17,7 +17,8 @@ def trim(a):
     while i < m and abs(a[i]) < 4: i += 1
     while len(a) - e < m and abs(a[e - 1]) < 4: e -= 1
     return a[i:e]
-out = [("engine_f14a", "loop_engine.mp3", 1, 1), ("wind", "loop_wind.mp3", 1, 1), ("ab", "loop_ab.mp3", 1, 1), ("abKick", "ab_kick.mp3", 1, 0), ("sonicBoom", "sonic_boom.mp3", 2, 0), ("pullUp", "v_pullup.mp3", 2, 0), ("stall", "radio.mp3", 1, 0), ("crash", "expl_big.mp3", 1, 0)]
+out = [("engine_f14a", "loop_engine.mp3", 1, 1), ("wind", "loop_wind.mp3", 1, 1), ("ab", "loop_ab.mp3", 1, 1), ("abKick", "ab_kick.mp3", 1, 0), ("sonicBoom", "sonic_boom.mp3", 2, 0), ("pullUp", "v_pullup.mp3", 2, 0), ("stall", "radio.mp3", 1, 0), ("crash", "expl_big.mp3", 1, 0),
+       ("explSmall", "expl_small.mp3", 1, 0), ("hitMissile", "hit.mp3", 2, 0)]      # 撞地彈回用的兩聲
 with open(sys.argv[3], "wb") as f:
     f.write(b"AZS1" + struct.pack("<i", len(out)))
     for slot, fb, ch, loop in out:
