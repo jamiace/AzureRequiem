@@ -127,8 +127,8 @@ bool AAzrF14::Build()
 		else UE_LOG(LogAzrF14, Warning, TEXT("F-14 材質 %s 沒有貼圖 %s"), *M.Name, *M.Tex);
 		if (M.Kind != 1)
 		{
-			// 蒙皮：網頁 GltfModels.ts 的漆面值；其他（座艙、座椅、線路）：不加透明漆
-			const bool bSkin = M.Kind == 0; D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .75f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? .42f : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? .81f : 0.f);
+			// 蒙皮：低反光的霧面灰漆，只在斜看時有一層柔的反光。網頁版的值（金屬 .75、粗糙 .42、透明漆 .81、漆面粗糙 .07）在四周實景下像鍍鉻，改掉【提案】。其他（座艙、座椅、線路）：不加透明漆
+			const bool bSkin = M.Kind == 0; D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? .52f : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? .35f : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), .34f);
 		}
 		Mids.Add(D);
 	}
@@ -137,7 +137,20 @@ bool AAzrF14::Build()
 		const FNode& N = Nodes[I]; UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(N.Parent >= 0 ? static_cast<USceneComponent*>(Parts[N.Parent]) : Root.Get()); C->SetRelativeLocationAndRotation(N.Pos, N.Rest);
 		UStaticMesh* SM = N.Mats.Num() ? LoadObject<UStaticMesh>(nullptr, *(F14Dir + PartName(I) + TEXT(".") + PartName(I))) : nullptr;
 		if (N.Mats.Num() && !SM) { UE_LOG(LogAzrF14, Error, TEXT("缺 F-14 網格 %s：先跑 build_f14.py"), *PartName(I)); return false; }
-		if (SM) { C->SetStaticMesh(SM); for (int32 M = 0; M < N.Mats.Num(); M++) C->SetMaterial(M, Mids[N.Mats[M]]); }
+		if (SM)
+		{
+			C->SetStaticMesh(SM);
+			for (int32 M = 0; M < N.Mats.Num(); M++)
+			{
+				UMaterialInstanceDynamic* D = Mids[N.Mats[M]];
+				if (N.Part.role == 8 && Mats[N.Mats[M]].Kind == 0)      // 噴口是裸金屬，不跟著機身改霧面：照網頁版的值
+				{
+					D = UMaterialInstanceDynamic::Create(Skin, this); D->CopyParameterOverrides(Mids[N.Mats[M]]); Mids.Add(D);
+					D->SetScalarParameterValue(TEXT("Metal"), .75f); D->SetScalarParameterValue(TEXT("Rough"), .42f); D->SetScalarParameterValue(TEXT("Coat"), .81f); D->SetScalarParameterValue(TEXT("CoatRough"), .07f);
+				}
+				C->SetMaterial(M, D);
+			}
+		}
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(true); C->bCastInsetShadow = true; C->bLightAttachmentsAsGroup = I == 0;      // 機翼、尾翼落在機身上的影子用飛機專用的一張影子圖，才夠細
 		C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false;
 		C->BoundsScale = 1.2f; C->RegisterComponent(); Parts.Add(C);
