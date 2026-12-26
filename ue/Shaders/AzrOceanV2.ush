@@ -549,6 +549,9 @@ struct AzrV2Out
 /** Jacobian 與它的反矩陣（位移後的法線用） */
 float AzrV2_J(AzrV2Acc A, float Chop) { return (1.0 + Chop * A.dxx) * (1.0 + Chop * A.dyy) - Chop * Chop * A.dxy * A.dxy; }
 
+/** 海上看不看得到月亮的倒影（0～1）。舊打光的月光是幾千；真的太陽光那套是照度，最多 0.20 lux（AzrTrueSun.cpp），門檻跟著換，不然永遠是 0。滿天灰雲的舊夜空給 0.03：兩邊都是 0 */
+float AzrV2_MoonOn(float E) { return E < 1.0 ? smoothstep(0.04, 0.13, E) : smoothstep(1200.0, 2400.0, E); }
+
 /**
  * 像素：所有海面輸出
  *   P0Cm：不含 WPO 的世界座標（cm）；CamRelCm：像素 − 鏡頭（cm）；T：海面時間（秒）
@@ -856,14 +859,14 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 				float ml = dot(AzrV2_SkyAt(normalize(m24), 0.35), float3(0.2126, 0.7152, 0.0722));      //sea24
 				float sp = lerp(AzrV2_Spark(P, mh, max(fx, fy), min(fx, fy), T, 0.0, 0.0), 0.55, 0.85 * hiCam), cr = smoothstep(-0.02, 0.05, dot(A.s, vh));      // 只有朝鏡頭傾的浪面映得到月亮      //sea24
 				O.Sss += float3(0.88, 0.96, 1.12) * (ml * AZR_SEA24_MOON * g24 * sp * lerp(1.0, cr, 1.0 - smoothstep(600.0, 3000.0, dcam)) * n24 * (1.0 - O.Foam)
-					* smoothstep(1200.0, 2400.0, dot(View.DirectionalLightColor.rgb, float3(0.2126, 0.7152, 0.0722))));      // 滿天灰雲時月光很弱（NightLook 給 0.03）：海上沒有月亮的倒影      //nt25
+					* AzrV2_MoonOn(dot(View.DirectionalLightColor.rgb, float3(0.2126, 0.7152, 0.0722))));      // 滿天灰雲時月光很弱（NightLook 給 0.03）：海上沒有月亮的倒影      //nt25
 			}      //sea24
 		}      //sea24
 	}      //sea24
 	O.Abs += O.Scat * shF; O.Scat *= 1.0 - shF;
 	O.Abs += O.Scat * (1.0 - csLit); O.Scat *= csLit;      // 雲影：總消光不變，只少掉透出來的光
 	// 日落日出的海，照真實照片重做：整片海同一套橫向浪紋，亮柱只是同一片海裡剛好映到太陽的浪面。原本疊上去的天光、亮片、引擎的倒影全部換掉【提案】      //cu49
-	float k49 = AZR_SEA22_REAL * (1.0 - hiCam) * (1.0 - smoothstep(9.0, 15.0, SunDir.w)) * smoothstep(-9.0, -4.0, SunDir.w);      //cu49
+	float k49 = AZR_SEA22_REAL * (1.0 - smoothstep(9.0, 15.0, SunDir.w)) * smoothstep(-9.0, -4.0, SunDir.w);      // 高空也用：原本 800～2,500 m 就關掉，17:48 在 2,300 m 海變成一片暗紅、太陽正下方沒有倒影（導演 12-27 給的日落影片：倒影一路到海平線最亮，兩旁的海是藍紫）      //cu49
 	if (k49 > 0.0)      //cu49
 	{      //cu49
 		const float3 W49 = float3(0.2126, 0.7152, 0.0722);      //cu49

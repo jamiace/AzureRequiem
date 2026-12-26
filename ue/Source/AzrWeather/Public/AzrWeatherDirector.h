@@ -59,7 +59,8 @@ public:
 	int32 CurrentSkyId() const { return SkyVar.Current() ? SkyVar.Current()->id : 0; }
 	FString CurrentSkyName() const;
 	/** 太陽的雲影多濃（0～1）。海面材質也讀這個 */
-	float SunCloudShadowK() const { return CloudShadowK; }
+	/** 海面的雲影濃度：白天照太陽，太陽下山後照月亮（同一份雲） */
+	float SunCloudShadowK() const { return FMath::Max(CloudShadowK, MoonVolShadowK); }
 	bool CurrentSkyMoving() const { return SkyVar.Moving(); }
 	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
 	void SetParam(azrw::P Param, double Value);
@@ -196,6 +197,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SunShadowMid;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MoonVolShadowMid;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> FarRT;             // 3 輪 × 3 張（日光散射、自發光、透過率與距離）
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FarMid;          // 同上，各一個材質實例（同一格連畫三張，不能共用一個實例改參數）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> NightDomeMid;
@@ -289,6 +291,9 @@ private:
 	int32 MoonModeApplied = -1;       // 月光目前的做法（0 真實、1 網頁；−1＝還沒設）
 	// 第八輪
 	bool bMoonShadowTried = false;    // 月光雲影材質載過了（找不到也只試一次、只警告一次）
+	float MoonVolShadowK = 0.f;       // 真的太陽光：月光的雲影有多濃（白天 0）
+	/** 雲影照哪個光投：太陽在海平線上照太陽，下山後照月亮。都不亮時回 false */
+	bool CloudShadowLight(double& Az, double& El) const;
 	bool bMoonShadowOn = false;       // 月光上目前掛著雲影材質
 	float OrigFogCutoff = -1.f;       // FogSkyCutoffKm 改之前的 FogCutoffDistance（−1＝沒改過）
 };

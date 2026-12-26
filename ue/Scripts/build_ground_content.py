@@ -589,8 +589,11 @@ def build_sun_shadow(mpc):
     vols = shadow_inputs(g, "SunVolShadow")
     if vols is None:
         return None
-    s = g.custom("太陽的雲影", "float s = AzrSun_Lit(W, SunDirection.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHiSampler, AzrShape, VolSSampler);\nreturn float3(s, s, s);",
-                 [("W", far_bend.rest(g)), ("SunDirection", g.param("SunDirection"))] + vols, unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=SEA_SHADOW_USH)
+    moon = g.node(unreal.MaterialExpressionScalarParameter, -1900)      # 掛在月光上時是 1（AzrWeatherDirector::UpdateMoonCloudShadow）
+    setp(moon, "parameter_name", "AzrShMoon")
+    setp(moon, "default_value", 0.0)
+    s = g.custom("太陽的雲影", "float s = AzrSun_Lit(W, OnMoon > 0.5 ? MoonDirection.xyz : SunDirection.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHiSampler, AzrShape, VolSSampler);\nreturn float3(s, s, s);",
+                 [("W", far_bend.rest(g)), ("SunDirection", g.param("SunDirection")), ("MoonDirection", g.param("MoonDirection")), ("OnMoon", moon)] + vols, unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=SEA_SHADOW_USH)
     g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
         fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
