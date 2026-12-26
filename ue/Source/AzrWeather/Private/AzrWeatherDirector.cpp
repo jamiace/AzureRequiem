@@ -478,6 +478,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	SkyVar.Tick(AppliedParams, Dt, bCloudClockFrozen);      // 關著的時候完全不改；拍圖（雲的時鐘凍住）直接到位
 	azrw::GreyDusk(AppliedParams, azrw::DuskSunElevation(AppliedParams));      // 灰雲蓋滿時的日出、日落；拍圖也套
 	if (!bCloudClockFrozen || AppliedParams.B(P::WeatherSkyAuto) || AppliedParams.I(P::WeatherSkyPick) > 0) azrw::NightLook(AppliedParams, azrw::DuskSunElevation(AppliedParams), SkyVar.NightLookWeight());      // 夜晚的海、島；拍照單自己寫光色的不套
+	if (bTrueSunWas) AppliedParams[P::OceanSea22Night] = 1.0;      // 真的太陽光不套上面那套舊光色，夜晚的海也跟著沒打開，20:10 低空的海純黑（12-27 ROG 實拍）；著色器自己依太陽 -4～-9 度漸入
 	DuskKeys.enabled = CVarDuskKeys.GetValueOnGameThread() != 0;
 	if (DuskKeys.enabled && (!bCloudClockFrozen || CVarDuskKeys.GetValueOnGameThread() >= 2 || AppliedParams.B(P::WeatherSkyAuto) || AppliedParams.I(P::WeatherSkyPick) > 0))      // 拍圖（雲的時鐘凍住）不套，清單的光色照原樣；照遊戲的天空拍（WeatherSkyAuto／Pick）時和遊戲一樣要套；每格從原本的參數重算，不累積
 	{
