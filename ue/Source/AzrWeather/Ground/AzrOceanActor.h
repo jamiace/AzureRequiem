@@ -105,6 +105,8 @@ private:
 	TObjectPtr<UTextureRenderTarget2D> SunVisRT;      // 4×4      //occ
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> SkyTabRT;      // 128×32，左右平均過的天空（azr.OceanSkyTab）
+	UPROPERTY(Transient)
+	TObjectPtr<class UTexture2D> NoiseTab;      // 289×289，浪紋雜訊的亂數（azr.OceanNoise）
 	bool bSunVisVol = false;      // 現在這張看的是固定立體雲（M_AzrCloudVolVis）還是舊的雲（M_AzrSunVis）
 	bool bSunVisTried = false, bSunVisOn = false;
 	FVector SunVisCam = FVector::ZeroVector;
