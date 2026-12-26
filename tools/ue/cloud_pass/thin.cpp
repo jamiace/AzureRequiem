@@ -34,7 +34,7 @@ static Q march(float3 d,float K,float cs,int V){ Q r; float pk=K*clamp(cs,.6f,1)
   if(skip>0){ gk=1; fine=false; t+=max(max(skip*OR,ds),MS*smoothstep(150.f,600.f,t)); if(!KEEP||gt>.1f||t-gT/max(gt,1e-9f)>max(300.f,.06f*t)) flush(); continue; }
   if(NM&&thin>TD&&!fine){ float len=min(max(SD,ds0*2),te-t); if(len<ds0*1.5f){fine=true;continue;} float tq=t+hash_()*len; float3 q=At(d,tq); float pq=tq*pk,sq=AzrVol_Dist(q,pq,0),de=AzrVol_Den(q,pq,0); r.mn++; float x=Mean(sq,de,pq)*len; 
    if(de>DE&&(sq>SB||x>XR)||x>.3f){ fine=true; continue; } float o=r.T; gt+=x; gT+=x*tq; gl+=len; r.T*=exp(-x); wt+=(o-r.T)*tq; ws+=o-r.T; t+=len; thin+=len; if(gt>=.4f/max(o,.05f)||(gl>=LG&&gt>=LT)||gl>=4*LG) flush(); continue; }
-  float len=min(ds,te-t),tq=t+hash_()*len; float3 q=At(d,tq); float pq=tq*pk,sq=AzrVol_Dist(q,pq,0); float2 f=AzrVol_FineP(q,sq,pq,0); r.sf++; float x=AzrVol_Ext(f.x,AzrVol_Soft(pq),q.z,AzrVol_Den(q,pq,0),f.y)*AzrVol_NearFade(tq)*len;
+  float len=min(ds,te-t),tq=t+hash_()*len; float3 q=At(d,tq); float pq=tq*pk,sq=AzrVol_Dist(q,pq,0); float2 f=AzrVol_FineP(q,sq,pq,0); r.sf++; float x=AzrVol_Ext(f.x,AzrVol_Soft(pq),q.z,AzrVol_Den(q,pq,0),f.y)*len;
   if(!ref&&gk>1.01f&&x>.05f){ gk=1; continue; } float o=r.T; gt+=x; gT+=x*tq; if(x>1e-6)gl+=len; r.T*=exp(-x); wt+=(o-r.T)*tq; ws+=o-r.T; if(x<.02f*len) thin+=len; if(fine&&sq<SB-10) fine=false;
   if(!ref&&t>300&&f.x<-20&&sq<0) len=max(len,min(.5f*(-f.x-10),40.f));
   gk=!ref&&t>150?clamp(gk*min(.06f/max(x,1e-5f),1.6f),1.f,2.f):1; t+=len;

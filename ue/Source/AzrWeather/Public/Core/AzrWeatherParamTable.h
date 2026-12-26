@@ -165,7 +165,6 @@
   X(CloudRealSoftTopM, CloudReal, Float, FW|FP, 5, 1000, 60, 5, "受光面邊緣厚度", "m", "【提案】") \
   X(CloudRealSoftBaseM, CloudReal, Float, FW|FP, 5, 2000, 90, 5, "雲底邊緣厚度", "m", "【提案】") \
   X(CloudRealWispM, CloudReal, Float, FW|FP, 0, 1000, 150, 5, "絲狀拉扯", "m", "【提案】") \
-  X(CloudRealNearM, CloudReal, Float, FW|FP, 0, 8000, 2500, 10, "貼近鏡頭時化開的距離", "m", "【提案】") \
   X(CloudRealCavity, CloudReal, Float, FW|FP, 0, 3, 0.8, 0.01, "泡泡之間的溝變暗", "倍", "【提案】") \
   X(CloudRealAmbient, CloudReal, Float, FW|FP, 0, 4, 1.1, 0.01, "天光倍率", "倍", "【提案】") \
   X(CloudRealAmbDepthM, CloudReal, Float, FW|FP, 10, 3000, 400, 10, "天光往內衰減深度", "m", "【提案】") \
