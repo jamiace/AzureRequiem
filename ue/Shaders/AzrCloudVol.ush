@@ -150,6 +150,19 @@ float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 	[loop] for (int k = 0; k < K; k++) { float t = r.x + (float(k) + 0.5) / float(K) * len; float3 m = P.m + P.d * (t - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM) * AzrVol_NearFadeD(t, P.fade); e += x; pit += x * f.y; }
 	return float2(e / float(K), e > 1e-6 ? pit / e : 0.0);
 }
+// 這條視線實際每步多長（m）。引擎每條視線至少走 16 步：飛機離鏡頭才 20 m 左右時，一步只有 1 m 多，不是 StepM；還照 StepM 算，靠近飛機那十幾公尺的雲會少算七成，飛機在雲裡像浮在外面。算法同引擎 VolumetricCloud.usf 的 StepT
+#if (defined(SHADER_RENDERVIEW_PS) || defined(SHADER_RENDERVIEW_CS)) && !defined(AZR_CPP)
+#if SHADER_RENDERVIEW_PS || SHADER_RENDERVIEW_CS
+#define AZRV_REALSTEP 1
+float AzrVol_RealStep(float4 SvPos, float StepM)
+{
+	uint4 b = RenderVolumetricCloudParameters.TracingCoordToZbufferCoordScaleBias; uint2 c = clamp(uint2(SvPos.xy - 0.5) * b.xy + b.zw, RenderVolumetricCloudParameters.SceneDepthTextureMinMaxCoord.xy, RenderVolumetricCloudParameters.SceneDepthTextureMinMaxCoord.zw);
+	float z = max(RenderVolumetricCloudParameters.SceneDepthTexture.Load(uint3(c, 0)).r, 1e-12), T = length(SvPositionToTranslatedWorld(float4(SvPos.xy, z, 1.0)) - GetTranslatedWorldCameraPosFromView(SvPos.xy));      // cm
+	uint n = max(RenderVolumetricCloudParameters.SampleCountMin, RenderVolumetricCloudParameters.SampleCountMax * saturate(T * RenderVolumetricCloudParameters.InvDistanceToSampleCountMax)); float r = T * 0.01 / float(max(n, 1u));
+	return r < StepM * 0.9 ? max(r, 0.05) : StepM;
+}
+#endif
+#endif
 // x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
 float2 AzrVol_Media(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {

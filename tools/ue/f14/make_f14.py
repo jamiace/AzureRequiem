@@ -58,6 +58,7 @@ for i, x in enumerate(N):
     k, M = up(i); M = M if i not in jid else np.eye(4); R = np.linalg.inv(M[:3, :3]).T
     for p in J["meshes"][x["mesh"]]["primitives"]:
         a = p["attributes"]; P = acc(a["POSITION"]).astype("f8"); Q = acc(a["NORMAL"]).astype("f8"); U = acc(a["TEXCOORD_0"]) if "TEXCOORD_0" in a else np.zeros((len(P), 2)); I = acc(p["indices"]).reshape(-1).astype("i8"); D = acc(p["targets"][0]["POSITION"]).astype("f8") if p.get("targets") else np.zeros_like(P)
+        if x.get("name") == "Static" and len(P) == 276 and P[:, 2].max() < -7: continue      # 前起落架上的指示燈片：起落架收起後會浮在機鼻下面
         used, I = np.unique(I, return_inverse=True); V = np.hstack([P[used] @ M[:3, :3].T + M[:3, 3], Q[used] @ R.T, U[used], D[used] @ M[:3, :3].T]); part[k].setdefault(material(p["material"]), []).append((V, I))
 # 自己擋自己：靜止姿勢，每個頂點往法線半球射 96 條（照餘弦分布），最遠 6 m；玻璃不擋
 import trimesh

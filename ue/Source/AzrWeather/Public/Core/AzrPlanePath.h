@@ -129,8 +129,8 @@ private:
 	static void Lag(std::vector<double>& a, double k) { double v = a.empty() ? 0 : a[0]; for (double& x : a) { v += (x - v) * (1 - std::exp(-k / Hz)); x = v; } }
 };
 
-// 攝影機：繞著飛機的位置。az 180＝正後方、90＝右側、0＝正前方；el 往上；aim＝看飛機上方多少公尺（追尾時機身才落在畫面下三分之一）
-struct PlaneCam { double az = 180, el = 12, dist = 21, aim = 3.2; };
+// 攝影機：繞著飛機的位置。az 180＝正後方、90＝右側、0＝正前方；el 往上；aim＝看飛機上方多少公尺（追尾時機身才落在畫面下三分之一）；fore＝看飛機中心前面多少公尺
+struct PlaneCam { double az = 180, el = 12, dist = 21, aim = 3.2, fore = 0; };
 inline PlaneCam CamByName(const std::string& n)      // 追尾比網頁（後 15.7 m、上 3.6 m）退後約 5 m：Unreal 這邊視角一樣、機身佔滿畫面，看不到四周的雲【提案】
 {
 	if (n == "side") return {95, 6, 20, 0};
@@ -138,7 +138,7 @@ inline PlaneCam CamByName(const std::string& n)      // 追尾比網頁（後 15
 	if (n == "front") return {28, 9, 20, 0};
 	if (n == "top") return {150, 48, 21, .3};
 	if (n == "belly") return {140, -22, 20, 0};
-	if (n == "canopy") return {48, 22, 9.5, .6};
+	if (n == "canopy") return {52, 20, 8, .9, 5.2};
 	if (n == "tail") return {160, 8, 13, .5};
 	if (n == "far") return {180, 10, 34, 4};
 	return {};
@@ -148,12 +148,12 @@ inline PlaneCam CamAt(const std::vector<CamKey>& K, double t, double Move = 4.0)
 {
 	if (K.empty()) return {};
 	PlaneCam c = K[0].c;
-	for (size_t i = 1; i < K.size(); i++) { const double k = Smooth(0, 1, (t - K[i].t) / Move); const double d = std::remainder(K[i].c.az - c.az, 360.0); c = {c.az + d * k, Mix(c.el, K[i].c.el, k), Mix(c.dist, K[i].c.dist, k), Mix(c.aim, K[i].c.aim, k)}; }
+	for (size_t i = 1; i < K.size(); i++) { const double k = Smooth(0, 1, (t - K[i].t) / Move); const double d = std::remainder(K[i].c.az - c.az, 360.0); c = {c.az + d * k, Mix(c.el, K[i].c.el, k), Mix(c.dist, K[i].c.dist, k), Mix(c.aim, K[i].c.aim, k), Mix(c.fore, K[i].c.fore, k)}; }
 	return c;
 }
 inline void PlaceCam(const PlaneState& s, const PlaneCam& c, V3& Pos, V3& Look)
 {
 	const double r = 0.017453292519943295; const V3 rt = Cross(s.camUp, s.camFwd);
-	const V3 d = (s.camFwd * std::cos(c.az * r) + rt * std::sin(c.az * r)) * std::cos(c.el * r) + s.camUp * std::sin(c.el * r); Pos = s.pos + d * c.dist; Look = Unit(s.pos + s.camUp * c.aim - Pos);
+	const V3 d = (s.camFwd * std::cos(c.az * r) + rt * std::sin(c.az * r)) * std::cos(c.el * r) + s.camUp * std::sin(c.el * r), o = s.pos + s.fwd * c.fore; Pos = o + d * c.dist; Look = Unit(o + s.camUp * c.aim - Pos);
 }
 }  // namespace azrw::plane

@@ -600,6 +600,7 @@ void AAzrShotRunner::PlaceFly(double T)
 			const FRotator R = FRotationMatrix::MakeFromXZ(FVector(L.x, L.y, L.z), FVector(S.camUp.x, S.camUp.y, S.camUp.z)).Rotator();
 			Pawn->RollDeg = R.Roll;
 			Pawn->Teleport(C.x, C.y, C.z, R.Yaw, R.Pitch);
+			const double SunEl = AAzrWeatherDirector::Find(GetWorld()) ? AAzrWeatherDirector::Find(GetWorld())->SunElevationDeg() : 30.0; Jet->UpdateFx(PlanePath, T, FVector(C.x, C.y, C.z) * 100.0, 1.0 - azrw::plane::Smooth(-6, 4, SunEl));
 			// 這裡排在這一格更新鏡頭之後：不補更新的話，鏡頭會比飛機慢一格，飛機看起來遠好幾公尺，格率不穩時還會前後抖
 			if (APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0.f);
 		}

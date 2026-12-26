@@ -142,19 +142,33 @@ bool AAzrF14::Build()
 		C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false;
 		C->BoundsScale = 1.2f; C->RegisterComponent(); Parts.Add(C);
 	}
+	for (int32 I = 0; I < Nodes.Num(); I++) if (Nodes[I].Part.role == 4) Fx.Fins.Add(I);
+	Fx.PointAt = [this](const azrw::plane::PlaneState& S, int32 N, const FVector3f& P) { return PointAt(S, N, P); };
+	if (!Fx.Build(this, EnvRT)) UE_LOG(LogAzrF14, Error, TEXT("缺後燃器、水氣的材質：先跑 build_f14.py"));
 	UE_LOG(LogAzrF14, Log, TEXT("F-14 組好：%d 個關節節點、%d 種材質"), Nodes.Num(), Mats.Num());
 	return true;
+}
+
+double AAzrF14::NodeDeg(const FNode& N, const azrw::plane::PlaneState& S)
+{
+	const double Sweep = S.sweep * FullSweepDeg; return N.Part.role == 7 ? -Sweep * N.Part.side : azrw::plane::RigAngleDeg(N.Part, S, Sweep);      // 7＝外翼：繞模型的直立軸往後掠
+}
+
+FVector AAzrF14::PointAt(const azrw::plane::PlaneState& S, int32 Node, const FVector3f& Web) const
+{
+	FVector P(-Web.Z * 100.0, Web.X * 100.0, Web.Y * 100.0);
+	for (int32 I = Node; I >= 0; I = Nodes[I].Parent) { const FNode& N = Nodes[I]; const FQuat Q = N.Part.role >= 1 && N.Part.role <= 7 ? N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-NodeDeg(N, S))) : N.Rest; P = N.Pos + Q.RotateVector(P); }
+	return FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat().RotateVector(P);
 }
 
 void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 {
 	const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z);
 	SetActorLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, FRotationMatrix::MakeFromXZ(F, U).ToQuat());
-	const double Sweep = S.sweep * FullSweepDeg;
 	for (int32 I = 0; I < Nodes.Num(); I++)
 	{
 		FNode& N = Nodes[I]; if (N.Part.role < 1 || N.Part.role > 7) continue;
-		N.Deg = N.Part.role == 7 ? -Sweep * N.Part.side : azrw::plane::RigAngleDeg(N.Part, S, Sweep);      // 7＝外翼：繞模型的直立軸往後掠
+		N.Deg = NodeDeg(N, S);
 		Parts[I]->SetRelativeRotation(N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-N.Deg)));
 	}
 	if (CVarF14EnvLog.GetValueOnGameThread() > 0 && EnvRT && ApplyCount++ % 4 == 3 && ApplyCount < 60)
