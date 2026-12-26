@@ -20,7 +20,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsleShadow, Log, All);
 namespace
 {
 TAutoConsoleVariable<int32> CVarIsleMap(TEXT("azr.IsleShadowMap"), 0, TEXT("（azr.TrueSun 1、azr.CloudVol 1 才生效）0＝島和樹的影子由引擎每格重畫；1＝改查算好的影子圖，島和樹不再投引擎的影子；2＝查圖，但島和樹照樣投（量時間、看近處細部用）"));
-TAutoConsoleVariable<int32> CVarNightSkip(TEXT("azr.NightShadowSkip"), 1, TEXT("1＝太陽或月亮已經照不到海面和島時，不畫它的影子（畫面一樣）；0＝照畫"));
+TAutoConsoleVariable<int32> CVarNightSkip(TEXT("azr.NightShadowSkip"), 0, TEXT("（夜晚還沒並排過，先關）1＝太陽或月亮已經照不到海面和島時，不畫它的影子（畫面一樣）；0＝照畫"));
 
 constexpr int32 kN = 2048;             // 一格約 15 m，島的高度資料一格 13.7 m
 constexpr double kStepDeg = 0.2;       // 太陽走這麼多就要下一張：8 倍速約 6 秒一張【提案】
