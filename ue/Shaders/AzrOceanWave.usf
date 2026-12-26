@@ -4,24 +4,34 @@
 #define AZR_OCEAN_WAVE_ONLY 1
 #include "/Project/AzrWeather/AzrOceanV2.ush"
 
-Texture3D WaveA, WaveB;
+// 一行只能宣告一個：寫成 float A, B; 引擎的參數檢查器會找不到，開機編著色器就當掉
+Texture3D WaveA;
+Texture3D WaveB;
 SamplerState WaveSmp;
-float WaveT, WaveSc;      // 時間（秒）；第二份的大小比例
-int WaveC, WaveN;         // 第幾層；第 0 級幾像素
-RWTexture2D<float4> WaveOut[7];
+float WaveT;       // 時間（秒）
+float WaveSc;      // 第二份的大小比例
+int WaveC;         // 第幾層
+int WaveN;         // 第 0 級幾像素
+// 引擎的 UAV 陣列參數對應 名稱_0、名稱_1…，寫成 WaveOut[7] 綁不上
+RWTexture2D<float4> WaveOut_0;
+RWTexture2D<float4> WaveOut_1;
+RWTexture2D<float4> WaveOut_2;
+RWTexture2D<float4> WaveOut_3;
+RWTexture2D<float4> WaveOut_4;
+RWTexture2D<float4> WaveOut_5;
+RWTexture2D<float4> WaveOut_6;
+
+float4 WaveTexel(uint2 Id, uint n, int k)
+{
+	const AzrV2Raw R = AzrV2_Fetch(WaveA, WaveSmp, WaveB, WaveSmp, WaveC, (float2(Id) + 0.5) / float(n) * (AZR_V2_L[WaveC] * WaveSc), WaveT, float(k), WaveSc, true);
+	return float4(R.s, R.h, R.duu + R.dvv);
+}
+
+#define WAVE_MIP(K) { const uint n = uint(WaveN) >> K; if (all(Id < n)) WaveOut_##K[Id] = WaveTexel(Id, n, K); }
 
 [numthreads(8, 8, 1)]
 void WaveCS(uint2 Id : SV_DispatchThreadID)
 {
-	const float L = AZR_V2_L[WaveC] * WaveSc;
 	AZR_OC_SKIP = 0.0;
-	[unroll] for (int k = 0; k < 7; k++)
-	{
-		const uint n = uint(WaveN) >> k;
-		if (all(Id < n))
-		{
-			const AzrV2Raw R = AzrV2_Fetch(WaveA, WaveSmp, WaveB, WaveSmp, WaveC, (float2(Id) + 0.5) / float(n) * L, WaveT, float(k), WaveSc, true);
-			WaveOut[k][Id] = float4(R.s, R.h, R.duu + R.dvv);
-		}
-	}
+	WAVE_MIP(0) WAVE_MIP(1) WAVE_MIP(2) WAVE_MIP(3) WAVE_MIP(4) WAVE_MIP(5) WAVE_MIP(6)
 }
