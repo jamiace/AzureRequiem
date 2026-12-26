@@ -2,9 +2,9 @@
 //   2026-12-26 導演：雲底像刀切。雲底不再用同一個高度切平，和凝結高度圓順接起來（round，m），那個高度有公里級的緩起伏（wave，m）。
 //     雲塔位置、高矮不變。單獨盲評贏原版 9 勝 1 敗 2 平
 //   碎雲：塔和塔之間的薄片，薄到只剩一片的地方不要，留下來的邊緣陡、頂上鼓，成一朵朵小積雲（lump）。盲評贏只改雲底那版 9 勝 2 敗 1 平；海平線疊成橫線沒有解決
-//     要還原舊版：round 0 lump 0。數值都是【提案】
-//   還沒採用、預設關著的：
-//     小球感（leaf 1 blend 28 fill .5 nub 1 carve .55 rag .55）：最小一代泡不畫、泡融成一體、小鼓包改由雜訊長出來。rag 是雲底自己的碎高低，不加的話和 round 疊起來雲底會出現一排排波紋
+//   小球感：最小一代泡不畫（leaf）、泡和泡融成一體（blend、fill），一級級小鼓包改由雜訊從大團表面長出來（nub、carve）。rag 是雲底自己的碎高低，不加的話雲底太光滑，會出現一排排波紋。
+//     盲評贏沒有這件的那版 8 勝 3 敗 1 平；金光那座大雲塔的頂變平、右緣變直，是已知缺點
+//     要還原舊版：round 0 lump 0 leaf 0 blend 0 nub 0 rag 0 carve .7 fill .3。數值都是【提案】
 //     試過會輸的：減碎雲（frag .3，完整的雲也被打薄）、雲群壓低（low、tall）
 //   擺放：疏密圖（順風拉長）→ 群（大小照冪次分布，小的多、大的少）→ 塔（同樣小的多、大的少，群中央高）→ 每座塔由往上長的熱氣泡疊成，
 //         泡上再長泡（兩代），底部切平。之後整體扭一點、由外往內刻，再換成真的距離。
@@ -16,7 +16,7 @@ static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, DX = L / NX;
 static const size_t N = (size_t)NX * NX;
 static Noise Sh, De;
-static float COV = 0.24f, SHEET = 1.f, CARVE = .7f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 0, BLEND = 0, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .3f, WAVE = 220, NUB = 0, RAG = 0, LUMP = 2;
+static float COV = 0.24f, SHEET = 1.f, CARVE = .55f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 1, BLEND = 28, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .5f, WAVE = 220, NUB = 1, RAG = .55f, LUMP = 2;
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 struct Rng { uint32_t h; float u() { h = h * 1664525u + 1013904223u; uint32_t x = h ^ (h >> 15); x *= 2246822519u; x ^= x >> 13; return (x >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * u(); } };
