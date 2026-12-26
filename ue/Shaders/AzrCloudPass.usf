@@ -330,8 +330,13 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				float2 rel = q.xy - CamM.xy; float3 pc = (cam + dir * (te * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
 				float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 				float3 e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-				AzrVolSunPt s = AzrVolSun_High(h, dot(d, SunDir), SunDir.z, Six); float alb = s.Alb * AzrHi_Through(q, SunDir, P_HI) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pix, true), x0 = 0.0, x1 = 0.0;
+				AzrVolSunPt s = AzrVolSun_High(h, d, dot(d, SunDir), SunDir.z, Six); float th = AzrHi_Through(q, SunDir, P_HI) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pix, true), alb = s.Alb * th, x0 = 0.0, x1 = 0.0;
 				if (band == 1) { if (any(e0 > 1e-6)) x0 = AzrP_MidTau(q, rel, L0); if (any(e1 > 1e-6)) x1 = AzrP_MidTau(q, rel, L1); }
+				// 中層雲低太陽時換成自己的陽光式子（AzrVolSun_MidLit）；它要的是沒乘過雲光倍率的照度，所以除回來
+				[branch] if (band == 1 && AzrBandK > 0.0)
+				{
+					s.Sky += (e0 / max(CloudK0.rgb, 1e-4) * AzrVolSun_MidLit(dot(d, L0), ph0, x0, L0.z) + e1 / max(CloudK1.rgb, 1e-4) * AzrVolSun_MidLit(dot(d, L1), ph1, x1, L1.z)) * (AzrBandK * th / AZR_SL_ALBEDO); alb *= 1.0 - AzrBandK;
+				}
 				A.WT += A.T * te; A.WSum += A.T; GN[5]++;
 				AzrP_AddLit(A, h.Ext * len, h.Ext * min(len, segOld) / AZRP_REFSTEP, alb, s.Sky, e0, e1, ph0, ph1, x0, x1, AwayB.z);
 			}
