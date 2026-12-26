@@ -24,11 +24,12 @@ DECLARE_GPU_STAT_NAMED(AzrCloudLight, TEXT("AzrCloudLight"));
 
 static TAutoConsoleVariable<int32> CVarPass(TEXT("azr.CloudPass"), 0, TEXT("（真的太陽光才生效）1＝固定立體雲用自己寫的繪製步驟；0＝引擎內建的體積雲。雲影圖一律還是引擎算【提案】"));
 static TAutoConsoleVariable<int32> CVarSky(TEXT("azr.CloudPass.SkyCapture"), 1, TEXT("1＝天空拍攝（海面倒影、天光）裡的雲也用自己的步驟畫；0＝引擎畫。天空拍攝要是分格更新的（TimeSlice 1）才生效【提案】"));
+static TAutoConsoleVariable<int32> CVarSunFirst(TEXT("azr.CloudPass.SunFirst"), 0, TEXT("雲端試拍用：VolSun 只裝後面幾份時，第一份是第幾份（同 AZR_SUN_FIRST）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarShowSky(TEXT("azr.CloudPass.ShowSky"), 0, TEXT("核對用：1＝畫面改成顯示天空拍攝的六面圖"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightXY(TEXT("azr.CloudPass.LightXY"), 512, TEXT("立體陽光資料水平幾格（一圈 87.1 km）【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarLightZ(TEXT("azr.CloudPass.LightZ"), 32, TEXT("立體陽光資料高度幾格（2,048 m）【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarLightZ(TEXT("azr.CloudPass.LightZ"), 64, TEXT("立體陽光資料高度幾格（整層雲 4,608 m，和雲形的格子一樣 72 m）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarDetail(TEXT("azr.CloudPass.Detail"), 1, TEXT("0＝雲面不加小鼓包，只給量速度用：和 1 相減就是小鼓包那一層花的時間"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarLightFrames(TEXT("azr.CloudPass.LightFrames"), 32, TEXT("立體陽光資料分幾格更新完一輪【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarLightFrames(TEXT("azr.CloudPass.LightFrames"), 64, TEXT("立體陽光資料分幾格更新完一輪【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarLightTau(TEXT("azr.CloudPass.LightTau"), .4f, TEXT("視線累積多濃（光學厚度）打一次光【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarExact(TEXT("azr.CloudPass.ExactLight"), 0, TEXT("核對用：1＝不用立體陽光資料，每次打光照原本往太陽取 48 點"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarTiles(TEXT("azr.CloudPass.Tiles"), 4, TEXT("畫雲分幾條橫帶送出：一次送太長，顯示卡會逾時重置"), ECVF_RenderThreadSafe);
@@ -133,6 +134,8 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, MsOcc)
 		SHADER_PARAMETER(FVector4f, PhaseG)
 		SHADER_PARAMETER(float, LightTau)
+		SHADER_PARAMETER_TEXTURE(Texture3D, VolSun)
+		SHADER_PARAMETER(FVector4f, SunVol)
 		SHADER_PARAMETER(FVector4f, PlanePos)
 		SHADER_PARAMETER(FVector4f, PlaneFwd)
 		SHADER_PARAMETER(FVector4f, PlaneUp)
@@ -225,7 +228,7 @@ IMPLEMENT_GLOBAL_SHADER(FAzrCloudVelocityCS, "/Project/AzrWeather/AzrCloudPass.u
 struct FState
 {
 	FAzrCloudPassInput In;
-	FTextureReferenceRHIRef Tex[6];
+	FTextureReferenceRHIRef Tex[7];      // 最後一張（VolSun）可以沒有
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux;
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
 	FIntVector Dim = FIntVector::ZeroValue;
@@ -250,6 +253,9 @@ void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextur
 	X->AwayA = G.In.AwayA; X->AwayB = G.In.AwayB; X->CloudK0 = FVector4f(G.In.CloudK[0]); X->CloudK1 = FVector4f(G.In.CloudK[1]);
 	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->StopT = G.In.StopT;
 	X->MsOcc = .016f; X->PhaseG = FVector4f(.852f, -.46f, .096f, .07f);      // 同 ue/Scripts/build_cloud_vol_sun.py 的 VAO，那邊改了這裡要一起改
+	const bool bSun = G.Tex[6] && G.Tex[6]->GetReferencedTexture();
+	if (bSun) X->VolSun = G.Tex[6]; else X->VolSun = GBlackVolumeTexture->TextureRHI;
+	X->SunVol = G.In.SunVol - FVector4f(float(CVarSunFirst.GetValueOnRenderThread()), 0.f, 0.f, 0.f); if (!bSun) X->SunVol.Z = 0.f;
 	X->LightTau = FMath::Max(CVarLightTau.GetValueOnRenderThread(), .01f); X->PlanePos = G.In.PlanePos - FVector4f(float(G.In.WindM.Y), float(G.In.WindM.X), 0.f, 0.f); X->PlaneFwd = G.In.PlaneFwd; X->PlaneUp = G.In.PlaneUp; X->Detail = CVarDetail.GetValueOnRenderThread() ? 1.f : 0.f; X->ExactLight = CVarExact.GetValueOnRenderThread() ? 1.f : 0.f;
 }
 
@@ -289,7 +295,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	if (!G.In.bOn || !P.View || !P.ColorTexture || !P.DepthTexture) return;
 	const FSceneView& View = reinterpret_cast<const FSceneView&>(*P.View);
 	if (View.bIsReflectionCapture || View.bIsSceneCapture || !View.Family || !View.Family->EngineShowFlags.Cloud) return;
-	for (const FTextureReferenceRHIRef& T : G.Tex) if (!T || !T->GetReferencedTexture()) return;
+	for (int32 I = 0; I < 6; I++) if (!G.Tex[I] || !G.Tex[I]->GetReferencedTexture()) return;
 	FRDGBuilder& GB = *P.GraphBuilder;
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
@@ -451,13 +457,13 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	}
 	if (!bHooked) return;
 	FAzrCloudPassInput Copy = In;
-	UTexture* const T[6] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi};
-	TStaticArray<FTextureReferenceRHIRef, 6> Ref;
-	for (int32 I = 0; I < 6; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else Copy.bOn = false;
+	UTexture* const T[7] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi, In.VolSun};
+	TStaticArray<FTextureReferenceRHIRef, 7> Ref;
+	for (int32 I = 0; I < 7; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else if (I < 6) Copy.bOn = false;
 	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref](FRHICommandListImmediate&)
 	{
 		G.In = Copy;
-		for (int32 I = 0; I < 6; I++) G.Tex[I] = Ref[I];
+		for (int32 I = 0; I < 7; I++) G.Tex[I] = Ref[I];
 		if (!Copy.bOn) { G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Aux.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; }
 	});
 }

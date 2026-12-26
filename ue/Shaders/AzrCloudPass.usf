@@ -168,6 +168,8 @@ float StopT;
 float MsOcc;
 float4 PhaseG;           // x＝g、y＝g2、z＝混合、w＝二階的方向性
 float LightTau;          // 累積多濃打一次光
+Texture3D VolSun;        // 散射兩次以上的陽光，打光組先算好的（AzrVolSun_Baked）；SunVol.z＝0 不用
+float4 SunVol;           // 同 MPC_AzrTrueSun 的 SunVol
 float4 PlanePos;         // 飛機在雲的座標（東、北、高，m；已扣掉風），w＝0 沒有飛機；機影的算法在 AzrPlaneShade.ush
 float4 PlaneFwd;
 float4 PlaneUp;
@@ -243,10 +245,10 @@ float3 AzrP_At(float3 d, float t) { return float3(CamM.xy + d.xy * t, CamM.z + d
 // 累積中的光
 struct AzrPAcc { float3 Lum; float T; float WSum; float WT; };
 
-void AzrP_AddLit(inout AzrPAcc A, float tau, float ext, float alb, float3 sky, float3 e0, float3 e1, float ph0, float ph1, float tau0, float tau1)
+void AzrP_AddLit(inout AzrPAcc A, float tau, float ext, float alb, float3 sky, float3 e0, float3 e1, float ph0, float ph1, float tau0, float tau1, float ms)      // ms＝引擎那一階多重散射要多強（低雲改讀 VolSun 時 0）
 {
 	// 同引擎 VolumetricCloud.usf 兩階的積分；二階換算回 12 m 一步的亮度（AZRP_REFSTEP）
-	float x = max(ext * AZRP_REFSTEP, 1e-4), k2 = AwayB.z * (1.0 - exp(-x * MsOcc)) / (MsOcc * (1.0 - exp(-x))), a = 1.0 - exp(-tau);
+	float x = max(ext * AZRP_REFSTEP, 1e-4), k2 = ms * (1.0 - exp(-x * MsOcc)) / (MsOcc * (1.0 - exp(-x))), a = 1.0 - exp(-tau);
 	float iso = 1.0 / (4.0 * PI);
 	float3 J = e0 * (ph0 * exp(-tau0) + k2 * lerp(iso, ph0, PhaseG.w) * exp(-tau0 * MsOcc)) + e1 * (ph1 * exp(-tau1) + k2 * lerp(iso, ph1, PhaseG.w) * exp(-tau1 * MsOcc));
 	A.Lum += A.T * a * (J * alb + sky * AZR_SL_ALBEDO); A.T *= 1.0 - a;
@@ -324,7 +326,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				AzrVolSunPt s = AzrVolSun_High(h, dot(d, SunDir), SunDir.z, Six); float alb = s.Alb * AzrHi_Through(q, SunDir, P_HI) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pix, true), x0 = 0.0, x1 = 0.0;
 				if (band == 1) { if (any(e0 > 1e-6)) x0 = AzrP_MidTau(q, rel, L0); if (any(e1 > 1e-6)) x1 = AzrP_MidTau(q, rel, L1); }
 				A.WT += A.T * te; A.WSum += A.T; GN[5]++;
-				AzrP_AddLit(A, h.Ext * len, h.Ext * min(len, segOld) / AZRP_REFSTEP, alb, s.Sky, e0, e1, ph0, ph1, x0, x1);
+				AzrP_AddLit(A, h.Ext * len, h.Ext * min(len, segOld) / AZRP_REFSTEP, alb, s.Sky, e0, e1, ph0, ph1, x0, x1, AwayB.z);
 			}
 			t = te; continue;
 		}
@@ -336,9 +338,13 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, -s - 72.0);
 		if (s <= 0.0 && skip <= 0.0)
 		{
-			// 雲區西邊被拿掉的雲夾在 -60：看原本的距離能不能跨過去（同 AzrVol_NearView）
+			// 雲區西邊被拿掉的雲夾在 -60：四邊各 130 m 也都拿掉了才跨過去（同 AzrVol_NearView）
 			float g = AzrVol_Edge(m.x, m.y);
-			if (g > 0.0) { float3 u = AzrVol_Uvw(m); float cut = AzrVol_Cut(u, m.z, g, P_VOL); if (cut > 0.0 && AZRV_S(u, max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT - 2.0 * cut <= -185.0 - pix) skip = 90.0; }
+			if (g > 0.0)
+			{
+				float lo = 1e9; [loop] for (int k2 = 0; k2 < 4; k2++) { float3 q2 = m + float3(k2 < 2 ? 260.0 * float(k2) - 130.0 : 0.0, k2 < 2 ? 0.0 : 260.0 * float(k2) - 650.0, 0.0); lo = min(lo, AzrVol_Cut(AzrVol_Uvw(q2), q2, pix, AzrVol_Edge(q2.x, q2.y), P_VOL)); }
+				if (lo > 200.0) skip = 90.0;
+			}
 		}
 		bool bFlush = false;
 		if (skip > 0.0) { t += max(skip * 0.92, ds); bStart = true; bFlush = gTau > 0.0; }
@@ -357,11 +363,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float3 pc = (cam + dir * (tl * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
 			float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			float3 e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-			AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, AzrVolSun_Facing(q, SunDir, P_VOL), VolG0, VolG1, Smp);
-			float alb = o.Alb * (HighOn > 0.5 ? AzrHi_Through(q, SunDir, P_HI) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir) * AzrP_Plane(q, pl, false), x0 = 0.0, x1 = 0.0;
+			const float2 fc = AzrVolSun_Facing(q, SunDir, P_VOL); AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc, SunDir.z, VolG0, VolG1, Smp);
+			const float th = (HighOn > 0.5 ? AzrHi_Through(q, SunDir, P_HI) : 1.0) * AzrVolSun_Limb(q.z, rel, SunDir), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
+			// 陽光：直射一次的自己算（真的影子），散射兩次以上的讀 VolSun，同 AzrVolSun_Media
+			if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y))); }
+			float alb = o.Alb * th * AzrP_Plane(q, pl, false), x0 = 0.0, x1 = 0.0;
 			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5); }
 			float w = A.T * gLen / AZRP_REFSTEP; A.WT += w * tl; A.WSum += w;
-			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1);
+			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0;
 		}
 	}

@@ -10,7 +10,7 @@ import build_cloud_vol as cv
 
 USH = "/Project/AzrWeather/AzrCloudVolSun.ush"
 SKY = ("SkyUp", "SkyDown", "SkyUPos", "SkyUNeg", "SkyVNeg", "SkyVPos")      # 名稱同 AzrWeatherDirector.cpp 的 ApplyTrueSun
-AWAY = ("AwayA", "AwayB", "LimbDir")      # 光往哪邊穿過去
+AWAY = ("AwayA", "AwayB", "LimbDir", "SunVol")      # 光往哪邊穿過去
 PLANE = ("PlanePos", "PlaneFwd", "PlaneUp")      # 飛機投在雲面上的影子（AzrPlaneShade.ush）；位置的第四個數 0＝沒有飛機
 OCC = 0.016      # Multi Scattering Occlusion
 VAO = (("multi_scattering_approximation_octave_count", 1), ("const_multi_scattering_contribution", 0.5), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.07),
@@ -32,7 +32,15 @@ def high_map():
     bw.set_texture_settings(a, gray=False, mips=True); bw.EAL.save_loaded_asset(a); return a
 
 
-def material(mpc, smpc, vs, vv, g0, g1, shape, hi):
+def sun_volume():
+    """預先算好的陽光：32 個太陽位置 × 512×512×32，疊成一張 512×512×1024（tools/ue/sunlight/bake_sun.py、pack_sun.py）。不做縮小層：一格 170 m，比最遠的雲的一個像素還大，做了反而會讓前後兩個時刻混在一起"""
+    a = bw.import_texture(os.environ.get("AZR_VOL_DIR", "D:/Azure_Unreal/ue_import/cloud_vol"), "T_AzrVolSun.png", "T_AzrVolSun")
+    if a is None: raise RuntimeError("匯入失敗：T_AzrVolSun.png（tools/ue/sunlight/bake_sun.py、pack_sun.py）")
+    bw.set_texture_settings(a, gray=False, mips=False); v = bw.build_volume(a, "VT_AzrVolSun", 512); bw.set_texture_settings(v, gray=False, mips=False); bw.setp(v, "compression_settings", U.TextureCompressionSettings.TC_DEFAULT)      # DXT5：1 GB → 256 MB，亮度在 a（8 位元），方向在 rgb
+    bw.EAL.save_loaded_asset(a); bw.EAL.save_loaded_asset(v); return v
+
+
+def material(mpc, smpc, vs, vv, g0, g1, shape, hi, sun):
     T = U.CustomMaterialOutputType; mat = bw.load_or_create(bw.ROOT + "/Materials/M_AzrCloudVolSun", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
     for k, v in (("blend_mode", U.BlendMode.BLEND_ADDITIVE), ("material_domain", U.MaterialDomain.MD_VOLUME), ("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("used_with_volumetric_cloud", True)): bw.setp(mat, k, v)
     g, gs = bw.Graph(mat, mpc), bw.Graph(mat, smpc); gs.y = 3000
@@ -45,11 +53,11 @@ def material(mpc, smpc, vs, vv, g0, g1, shape, hi):
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
     for k, v in VAO: bw.setp(vao, k, v)
     g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
-    ms = g.custom("多重散射強度（只看太陽仰角）", "return AwayB.z;", [("AwayB", gs.param("AwayB"))], T.CMOT_FLOAT1); g.connect(ms, "", vao, ["MultiScatteringContribution", "Multi Scattering Contribution"])      # 導演程式每格送 TrueSunMsContribution
+    ms = g.custom("多重散射強度（只看太陽仰角）", "return SunVol.z > 0.0 ? 0.0 : AwayB.z;", [("AwayB", gs.param("AwayB")), ("SunVol", gs.param("SunVol"))], T.CMOT_FLOAT1); g.connect(ms, "", vao, ["MultiScatteringContribution", "Multi Scattering Contribution"])      # 導演程式每格送 TrueSunMsContribution
     sky = [(n, gs.param(n)) for n in SKY + AWAY + PLANE]
     code = pt % "AzrShadowCm" + "P = AzrVol_Toward(P, AzrShadowCm, LimbDir.xyz); P.fade = AwayB.w; float AzrStepM = CloudStepM;\n#if AZRV_REALSTEP\n[branch] if (AwayB.w > 0.0) AzrStepM = AzrVol_RealStep(Parameters.SvPosition, CloudStepM);\n#endif\nAzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;\n"
-    code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, LimbDir, AzrStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, VolHi, VolHiSampler, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); [branch] if (PlanePos.w > 0.0 && AzrShadowCm <= 0.0 && E > 0.0) AzrAlbedo *= AzrVolSun_Plane(P, (float3(RelCm.y, RelCm.x, RelCm.z) + float3(CamCm.y, CamCm.x, CamCm.z)) * 0.01, LimbDir.xyz, PlanePos, PlaneFwd, PlaneUp, VolS, VolV, AzrShape, VolSSampler); AzrSkyLight = Em; return E;" % OCC
-    ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1))] + hin + sky, T.CMOT_FLOAT1, include=USH)
+    code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, LimbDir, AzrStepM, %r, AwayB.z, SunVol - float4(AZR_SUN_FIRST, 0, 0, 0), RelCm, AzrShadowCm > 0.0, A, Em, VolSun, VolS, VolV, VolG0, VolG1, VolHi, VolHiSampler, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); [branch] if (PlanePos.w > 0.0 && AzrShadowCm <= 0.0 && E > 0.0) AzrAlbedo *= AzrVolSun_Plane(P, (float3(RelCm.y, RelCm.x, RelCm.z) + float3(CamCm.y, CamCm.x, CamCm.z)) * 0.01, LimbDir.xyz, PlanePos, PlaneFwd, PlaneUp, VolS, VolV, AzrShape, VolSSampler); AzrSkyLight = Em; return E;".replace("AZR_SUN_FIRST", str(float(os.environ.get("AZR_SUN_FIRST", 0)))) % OCC      # AZR_SUN_FIRST：雲端試拍只裝後面幾份時，第一份是第幾份
+    ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1)), ("VolSun", g.texobj(sun))] + hin + sky, T.CMOT_FLOAT1, include=USH)
     outs = []
     for n, t in (("AzrAlbedo", T.CMOT_FLOAT1), ("AzrSkyLight", T.CMOT_FLOAT3)): o = U.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
     bw.setp(ext, "additional_outputs", outs); P = U.MaterialProperty
@@ -81,7 +89,7 @@ if __name__ == "__main__":
     if not mpc or not shape: raise RuntimeError("缺 MPC_AzrWeather 或 VT_AzrRealShape：先跑 build_weather_content.py、build_cloud_vol.py")
     # 雲形（S、V）和天空光（G0、G1）一定要同一份：每次四張一起重匯。以前 S、V 沿用專案裡的，漏跑 build_cloud_vol.py 就一直是舊雲形配新天空光（2026-12-26）
     tex = [cv.volume("T_AzrVolS.png", "VT_AzrVolS", 2048, True), cv.volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False)]
-    material(mpc, sun_mpc(), *tex, cv.volume("T_AzrVolG0.png", "VT_AzrVolG0", 512, False), cv.volume("T_AzrVolG1.png", "VT_AzrVolG1", 512, False), shape, high_map())
+    material(mpc, sun_mpc(), *tex, cv.volume("T_AzrVolG0.png", "VT_AzrVolG0", 512, False), cv.volume("T_AzrVolG1.png", "VT_AzrVolG1", 512, False), shape, high_map(), sun_volume())
     sun_vis(mpc, *tex, shape)
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_cloud_vol_sun] 完成")
