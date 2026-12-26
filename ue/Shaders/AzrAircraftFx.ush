@@ -1,0 +1,65 @@
+// AzrAircraftFx.ush：F-14 後燃器火焰和水氣的上色，照網頁 src/render/Afterburner.ts、Effects.ts、GameView.ts 的像素著色器（ue/Scripts/build_f14.py 建材質；看板由 AzrF14Fx.cpp 排）
+//   火焰自己發光，這是真的光源。水氣自己不發光：只有太陽（引擎的燈，吃雲影）和四周實景照到它。
+#pragma once
+#include "/Project/AzrWeather/AzrAircraft.ush"
+
+float AzrFx_G(float x) { return exp(-x * x); }
+float AzrFx_H(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float AzrFx_N(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f); return lerp(lerp(AzrFx_H(i), AzrFx_H(i + float2(1, 0)), f.x), lerp(AzrFx_H(i + float2(0, 1)), AzrFx_H(i + 1.0), f.x), f.y); }
+float3 AzrFx_Mantle(float t) { const float3 a = float3(1.0, 0.74, 0.32), b = float3(1.0, 0.43, 0.1), c = float3(0.62, 0.13, 0.04); return t < 0.3 ? lerp(a, b, t / 0.3) : lerp(b, c, (t - 0.3) / 0.7); }
+float2 AzrFx_Rot(float2 q, float a) { float s = sin(a), c = cos(a); return float2(q.x * c + q.y * s, q.y * c - q.x * s); }
+
+// Part.x：0 沿軸長條、1 正後方圓盤（Part.y 層號）、2 機尾光暈；Ax.x＝鏡頭順著尾焰看的程度、Ax.y＝這一層離噴口幾公尺。P0～P3 見 AzrF14Fx.cpp Flames()。回傳 0～3 的顯示亮度
+float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, float4 P2, float4 P3, Texture2D Side, SamplerState SS, Texture2D Noise, SamplerState SN, Texture2D Rear, SamplerState SR)
+{
+	const float tm = P0.x, Len = P0.y, Rad = P0.z, Wide = P0.w; float3 col = 0.0; const float flick = 0.92 + 0.08 * sin(tm * 53.0) * sin(tm * 31.7 + 1.3), px = max(length(ddx(Uv)), length(ddy(Uv))), lod = max(log2(max(px * 200.0, 1e-4)), 0.0);
+	if (Part.x < 0.5)
+	{
+		const float t = Uv.x, v = Uv.y, vc = 0.5 + (v - 0.5) * Wide, zm = t * Len, sx = Side.SampleLevel(SS, float2(t, saturate(vc)), lod).r, sy = Side.SampleLevel(SS, float2(t, v), lod).g;
+		const float n1 = Noise.SampleLevel(SN, float2(zm / (Rad * 14.0) - P2.z, v), lod).r, n2 = Noise.SampleLevel(SN, float2(zm / (Rad * 6.0) - P2.w, v * 0.9 + 0.05), lod).g;
+		const float turb = lerp(1.0, clamp(0.25 + 1.5 * (n1 * 0.6 + n2 * 0.4), 0.0, 2.0), smoothstep(0.02, 0.3, t)), dcl = zm / P2.x, dia = Noise.SampleLevel(SN, float2(dcl, saturate(vc)), lod).b * exp(-dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl));
+		col = sx * float3(0.55, 0.72, 1.0) * P1.x * (0.85 + 0.3 * n2) + sy * AzrFx_Mantle(t) * P1.y * turb + dia * float3(1.0, 0.94, 0.8) * P1.w + (sx * float3(0.35, 0.52, 1.0) + sy * float3(0.25, 0.36, 0.8) * 0.3 * turb) * P1.z;
+		col *= (1.0 - smoothstep(0.62, 0.97, abs(Ax.x))) * smoothstep(0.0, 0.025, t);
+	}
+	else if (Part.x < 1.5 && Part.y > 0.5)
+	{
+		float2 q = Uv * 2.0 - 1.0; const float L = Part.y; const float2 hn = float2(Rear.SampleLevel(SR, AzrFx_Rot(q, tm * 0.7 + L * 1.7) * 0.5 + 0.5, lod).b, Rear.SampleLevel(SR, AzrFx_Rot(q, -tm * 1.13 + L * 0.9) * 0.42 + 0.5, lod).b) - 0.5;
+		q *= 1.0 + (hn.x * 0.9 + hn.y * 0.5) * 0.1 * P3.w; const float d = length(q), a = atan2(q.y, q.x);
+		if (L < 1.5)      // 噴口裡面：渦輪葉片圈、兩圈火焰穩定器、V 形槽、內壁
+		{
+			const float turb = smoothstep(0.17, 0.24, d) * (1.0 - smoothstep(0.42, 0.5, d)) * (0.7 + 0.3 * cos(a * 23.0)), holder = AzrFx_G((d - 0.62) / 0.045) + 0.7 * AzrFx_G((d - 0.36) / 0.04), gut = pow(abs(cos(a * 4.0)), 18.0) * smoothstep(0.3, 0.38, d) * (1.0 - smoothstep(0.62, 0.7, d)), wall = AzrFx_G((d - 0.9) / 0.07), base = 1.0 - smoothstep(0.55, 0.98, d), w = saturate(P1.y);
+			col = (lerp(float3(1.0, 0.42, 0.12), float3(1.0, 0.86, 0.62), w) * (0.35 * base + 0.45 * turb + 0.5 * wall) + lerp(float3(1.0, 0.6, 0.25), float3(1.0, 0.95, 0.85), w) * (0.9 * holder + 0.6 * gut)) * P3.z * (0.85 + 0.3 * hn.y);
+		}
+		else      // 每一格激波鑽石：中間的亮盤和外圈
+		{
+			const float dcl = L - 1.5, w = exp(-dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl)) * (1.0 - smoothstep(0.7, 1.0, Ax.y / max(Len, 1e-3)));
+			col = (exp(-d * d / 0.2) * 0.5 * float3(1.0, 0.94, 0.8) + AzrFx_G((d - 0.76) / 0.08) * 0.55 * float3(1.0, 0.78, 0.5) * (0.8 + 0.6 * hn.x)) * P1.w * w;
+		}
+		col *= (1.0 - smoothstep(0.92, 1.0, d)) * smoothstep(0.62, 0.97, Ax.x) * 0.8;
+	}
+	else if (Part.x < 1.5)
+	{
+		const float2 q = Uv * 2.0 - 1.0; const float3 r = Rear.SampleLevel(SR, Uv, lod).rgb; const float n = Rear.SampleLevel(SR, AzrFx_Rot(q, tm * 0.9) * 0.5 + 0.5, lod).b;
+		col = r.r * float3(0.7, 0.82, 1.0) * (P1.x + 0.5 * P1.w) + r.g * float3(1.0, 0.58, 0.2) * P1.y * (0.6 + 0.8 * n) + (r.r * float3(0.35, 0.52, 1.0) + r.g * float3(0.25, 0.36, 0.8) * 0.3) * P1.z; col *= smoothstep(0.62, 0.97, Ax.x) * 0.8;
+	}
+	else { const float2 q = Uv * 2.0 - 1.0; const float d2 = dot(q, q); col = float3(1.0, 0.55, 0.26) * exp(-d2 * 4.5) * (1.0 - smoothstep(0.55, 1.0, d2)) * P3.y * 0.35; }
+	col *= P3.x * flick; return max(col / (1.0 + 0.3 * col), 0.0);
+}
+// 網頁的 0～1 是畫面亮度，這裡要換成真的亮度。完全跟著曝光走，白天晚上一樣亮就假了；固定一個值，正午看不到、夜裡整片白。取中間：天越亮火焰相對越淡【提案】
+float AzrFx_FlameNits(float White) { return 1.6 * pow(max(White, 1e-3), 0.7) * pow(2000.0, 0.3); }
+
+// Kind.x：0 煙團（Kind.y 第幾種）、1 翼尖尾跡、2 音爆傘、3 傘口的水氣盤、4 往後擴散的一圈。回傳多不透明
+float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time, Texture2D Puff, SamplerState SP)
+{
+	if (Kind.x < 0.5) { const float px = max(length(ddx(Uv)), length(ddy(Uv))); const float2 c = float2(fmod(round(Kind.y), 2.0), floor(round(Kind.y) / 2.0)) * 0.5; return saturate(Puff.SampleLevel(SP, c + clamp(Uv, 0.01, 0.99) * 0.5, max(log2(max(px * 256.0, 1e-4)), 0.0)).a * A); }
+	if (Kind.x < 1.5) { const float s = Uv.y * 2.0 - 1.0, e = saturate(1.0 - s * s); return saturate(A * e * e); }
+	if (Kind.x < 2.5)
+	{
+		const float u = Uv.y, a = Uv.x * 6.2831853, p1 = AzrFx_N(float2(cos(a), sin(a)) * 2.2 + float2(20.0, u * 2.2 - Time * 2.5)), p2 = AzrFx_N(float2(cos(a), sin(a)) * 5.9 + float2(40.0, u * 5.0 - Time * 5.0)), puff = p1 * 0.6 + p2 * 0.4;      // 用方向取雜訊，接頭處才沒有縫
+		return clamp(A * smoothstep(0.0, 0.22, u + (puff - 0.5) * 0.12) * (1.0 - smoothstep(0.66, 1.0, u + (puff - 0.5) * 0.3)) * (0.12 + 0.88 * smoothstep(0.0, 0.55, abs(dot(N, V)))) * (0.7 + 0.3 * puff), 0.0, 0.96);
+	}
+	const float2 q = Uv * 2.0 - 1.0; const float r = length(q), nz = AzrFx_N(q / max(r, 1e-3) * 2.2 + float2(10.0 + r * 4.0 - Time * 2.0, 3.0));
+	return clamp(A * (Kind.x < 3.5 ? smoothstep(0.16, 0.62, r + (nz - 0.5) * 0.12) * (1.0 - smoothstep(0.74, 1.0, r + (nz - 0.5) * 0.16)) : AzrFx_G((r - 0.84) / 0.085) * (0.7 + 0.3 * nz)), 0.0, 0.95);
+}
+// 水氣是一團霧，太陽從哪邊照都會散出來：法線直接朝太陽，反照率 .5（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
+float3 AzrFx_MistAmb(float3 V, TextureCube Env, SamplerState Smp) { return (AzrAir_Env(Env, Smp, float3(0, 0, 1), 5.0) + AzrAir_Env(Env, Smp, float3(0, 0, -1), 5.0) + AzrAir_Env(Env, Smp, V, 5.0) + AzrAir_Env(Env, Smp, -V, 5.0)) * 0.25; }

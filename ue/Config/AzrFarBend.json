@@ -12,6 +12,8 @@
   "exempt": {
     "M_AzrF14": "錄影裡的主角飛機：永遠離鏡頭 100 m 內，下彎從 40 km 外才開始（ue/docs/f14.md）",
     "M_AzrF14Glass": "同 M_AzrF14",
+    "M_AzrF14Flame": "同 M_AzrF14（後燃器，離飛機 12 m 內）",
+    "M_AzrF14Mist": "同 M_AzrF14（水氣、翼尖尾跡，離飛機約 500 m 內）",
     "M_AzrCloud": "體積雲：在雲自己的著色器裡彎（AzrSkyKit.ush 的 AzrKit_Bend）",
     "M_AzrCloudDiag": "體積雲除錯用",
     "M_AzrCloudKit": "體積雲，同 M_AzrCloud",

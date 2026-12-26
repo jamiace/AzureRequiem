@@ -46,9 +46,15 @@ def material(mpc, smpc, vs, vv, g0, g1, shape, hi):
     g.connect(cd, "", vao, ["ConservativeDensity", "Conservative Density"])
     ms = g.custom("多重散射強度（只看太陽仰角）", "return AwayB.z;", [("AwayB", gs.param("AwayB"))], T.CMOT_FLOAT1); g.connect(ms, "", vao, ["MultiScatteringContribution", "Multi Scattering Contribution"])      # 導演程式每格送 TrueSunMsContribution
     sky = [(n, gs.param(n)) for n in SKY + AWAY]
+<<<<<<< HEAD
     code = pt % "AzrShadowCm" + "P = AzrVol_Toward(P, AzrShadowCm, LimbDir.xyz); P.fade = AwayB.w;\nAzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;\n"
     code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, LimbDir, CloudStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, VolHi, VolHiSampler, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); AzrSkyLight = Em; return E;" % OCC
     ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1))] + hin + sky, T.CMOT_FLOAT1, include=USH)
+=======
+    code = pt % "AzrShadowCm" + "P = AzrVol_Toward(P, AzrShadowCm, LimbDir.xyz); P.fade = AwayB.z; float AzrStepM = CloudStepM;\n#if AZRV_REALSTEP\n[branch] if (AwayB.z > 0.0) AzrStepM = AzrVol_RealStep(Parameters.SvPosition, CloudStepM);\n#endif\nAzrSkySix Six; Six.Up = SkyUp.rgb; Six.Down = SkyDown.rgb; Six.Sun = SkyUPos.rgb; Six.Anti = SkyUNeg.rgb; Six.Left = SkyVNeg.rgb; Six.Right = SkyVPos.rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;\n"
+    code += "float A; float3 Em; float E = AzrVolSun_Media(P, Six, LimbDir.xyz, AzrStepM, %r, AzrShadowCm > 0.0, A, Em, VolS, VolV, VolG0, VolG1, AzrShape, VolSSampler);\nAzrAlbedo = A * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, LimbDir.xyz); AzrSkyLight = Em; return E;" % OCC
+    ext = g.custom("固定立體雲：消光、反照率、天空光", code, inp + [("VolG0", g.texobj(g0)), ("VolG1", g.texobj(g1)), ("CloudStepM", g.param("CloudStepM"))] + sky, T.CMOT_FLOAT1, include=USH)
+>>>>>>> 4e2afbcad038020acd944baa28aaff198b7716c1
     outs = []
     for n, t in (("AzrAlbedo", T.CMOT_FLOAT1), ("AzrSkyLight", T.CMOT_FLOAT3)): o = U.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
     bw.setp(ext, "additional_outputs", outs); P = U.MaterialProperty

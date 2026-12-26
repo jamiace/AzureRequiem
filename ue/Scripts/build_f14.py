@@ -14,7 +14,7 @@ def textures():
     bw.TEX_DIR = DIR; n = 0
     for f in sorted(glob.glob(SRC + "/T_F14_*.png")):
         t = bw.import_texture(SRC, os.path.basename(f), os.path.splitext(os.path.basename(f))[0])
-        if t: bw.setp(t, "srgb", True); bw.setp(t, "never_stream", True); bw.EAL.save_loaded_asset(t); n += 1
+        if t: bw.setp(t, "srgb", "_FX_" not in f); bw.setp(t, "never_stream", True); bw.EAL.save_loaded_asset(t); n += 1
     print("[build_f14] 貼圖 %d 張" % n); return n
 
 
@@ -60,12 +60,33 @@ def glass(mpc):
     g.prop(g.custom("玻璃擋掉多少", "return saturate(Tint + (1.0 - Tint) * AzrAir_Fresnel(N, V, F0));", nv + [("F0", f0), ("Tint", tint)], F1, include=USH), P.MP_OPACITY); finish(mat)
 
 
+def fx(mpc):
+    """後燃器（自己發光、相加）和水氣（吃太陽、雲影、四周實景）。看板由 AzrF14Fx.cpp 每格排好，數字放在三組貼圖座標；上色在 AzrAircraftFx.ush"""
+    H = "/Project/AzrWeather/AzrAircraftFx.ush"; T2 = lambda g, n, t: (lambda e: (bw.setp(e, "parameter_name", n), bw.setp(e, "texture", bw.EAL.load_asset(DIR + "/T_F14_FX_" + t)), bw.setp(e, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR), e)[-1])(g.node(U.MaterialExpressionTextureObjectParameter, -1900))
+    def uvs(g):
+        r = []
+        for i in range(3): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); r.append(t)
+        return r
+    mat = bw.load_or_create(DIR + "/M_AzrF14Flame", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
+    for k, v in (("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("blend_mode", U.BlendMode.BLEND_ADDITIVE), ("apply_cloud_fogging", True), ("two_sided", True)): bw.setp(mat, k, v)
+    g = bw.Graph(mat, mpc); a, b, c = uvs(g); ps = []
+    for i in range(4): e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", "P%d" % i); ps.append(("P%d" % i, (e, "RGBA")))
+    g.prop(g.custom("後燃器火焰", "return AzrFx_Flame(Uv, Part, Ax, P0, P1, P2, P3, Side, SideSampler, Noise, NoiseSampler, Rear, RearSampler) * AzrFx_FlameNits(View.OneOverPreExposure);", [("Uv", a), ("Part", b), ("Ax", c)] + ps + [(n, T2(g, n, n)) for n in ("Side", "Noise", "Rear")], F3, include=H), P.MP_EMISSIVE_COLOR); finish(mat)
+    mat = bw.load_or_create(DIR + "/M_AzrF14Mist", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
+    for k, v in (("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("translucency_lighting_mode", U.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING), ("apply_cloud_fogging", True), ("two_sided", True), ("tangent_space_normal", False)): bw.setp(mat, k, v)
+    g = bw.Graph(mat, mpc); a, b, c = uvs(g); env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    n, v = g.node(U.MaterialExpressionVertexNormalWS, -1900), g.node(U.MaterialExpressionCameraVectorWS, -1900); al = g.node(U.MaterialExpressionConstant3Vector, -400); bw.setp(al, "constant", U.LinearColor(.5, .5, .5, 1)); g.prop(al, P.MP_BASE_COLOR)
+    const(g, P.MP_METALLIC, 0.0); const(g, P.MP_ROUGHNESS, 1.0); const(g, P.MP_SPECULAR, 0.0); const(g, P.MP_AMBIENT_OCCLUSION, 0.0); sun = g.node(U.MaterialExpressionSkyAtmosphereLightDirection, -1900)
+    g.prop(g.custom("法線朝太陽", "return normalize(L) * Parameters.TwoSidedSign;", [("L", sun)], F3), P.MP_NORMAL); g.prop(g.custom("四周實景照到水氣", "return AzrFx_MistAmb(V, Env, EnvSampler);", [("V", v), ("Env", env)], F3, include=H), P.MP_EMISSIVE_COLOR)
+    o = g.custom("水氣多濃", "return AzrFx_Mist(Uv, Kind, A.x, N, V, Time, Puff, PuffSampler);", [("Uv", a), ("Kind", b), ("A", c), ("N", n), ("V", v), ("Time", scalar(g, "Time", 0.0)), ("Puff", T2(g, "Puff", "Puff"))], F1, include=H); f = g.node(U.MaterialExpressionDepthFade, -400); bw.setp(f, "fade_distance_default", 60.0); g.connect(o, "", f, ["Opacity", "InOpacity"]); g.prop(f, P.MP_OPACITY); finish(mat)
+
+
 if __name__ == "__main__":
     step = os.environ.get("AZR_F14_STEP", "all")
     if step != "mat":
         if textures() < 2: raise RuntimeError("沒有貼圖：AZR_F14_DIR=%s" % SRC)
         n = U.AzrF14.save_meshes(SRC + "/f14.bin"); print("[build_f14] 網格 %d 個" % n)
         if n < 20: raise RuntimeError("網格沒有存齊：%d" % n)
-    mpc = bw.EAL.load_asset(bw.MPC_PATH); skin(mpc); glass(mpc)
+    mpc = bw.EAL.load_asset(bw.MPC_PATH); skin(mpc); glass(mpc); fx(mpc)
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_f14] 完成")

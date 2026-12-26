@@ -1,0 +1,46 @@
+// AzrPlaneFx：F-14 的後燃器、翼尖尾跡、機翼水氣、穿音速水氣的強度公式，照搬網頁 src/render/（Afterburner.ts、GameView.ts、wingVapor.ts、Effects.ts）。純 C++，g++ 測得到
+//   所有東西都只看「這條路線在這一刻的狀態」，不累積：同一秒永遠長一樣，錄影可以跳著看，也不會因為格率不同而變多變少。
+#pragma once
+#include "AzrPlanePath.h"
+
+namespace azrw::plane
+{
+// ---- 後燃器（Afterburner.ts afterburnerParams 原式；r＝噴流半徑，F-14 .55 m）
+struct Burner { double len = 0, wide = 1, core = 0, mantle = 0, dry = 0, diaGain = 0, diaSpace = 1, diaCount = 1, flow = 0, gain = 0, halo = 0, haloR = 0, inner = 0, heat = 0; bool visible = false; };
+inline Burner BurnerAt(double r, double throttle, double ab, double altM, double night)
+{
+	Burner b; const double thr = Clamp(throttle, 0, 1), a = Clamp(ab, 0, 1), n = Clamp(night, 0, 1), altK = Clamp(1 - std::exp(-std::max(0.0, altM) / 8500), 0, 1), dryLen = r * (2.4 + 5 * thr), dryK = Smooth(.12, 1, thr);
+	b.len = dryLen + std::max(0.0, r * 20 * (1 + .25 * altK) - dryLen) * std::pow(a, 1.25); b.wide = (1 + .12 * a + .35 * altK * a) * (1 + .2 * std::sin(3.141592653589793 * a)); b.dry = .4 * dryK * (1 - a);
+	b.core = .22 * Smooth(.5, 1, thr) * (1 - a) + a * (.85 + .15 * thr); b.mantle = std::pow(a, .8) * (.75 + .25 * thr); b.diaSpace = r * 2 * (.75 + .6 * thr + .25 * a) * (1 + .9 * altK); b.diaCount = (1.5 + 3.5 * thr * a) * (1 - .35 * altK);
+	b.diaGain = a * (.45 + .55 * thr) * (1 - .4 * altK); b.flow = 60 + 140 * thr + 220 * a; b.gain = .62 + .38 * n; b.halo = a * (.1 + .9 * n); b.haloR = r * 7;
+	b.inner = ((.3 + .15 * altK) * dryK * (1 - a) + a * (.7 + .3 * thr) * (1 + .15 * altK)) * (1 + .2 * n); b.heat = .4 * dryK * (1 - a) + a * (.7 + .3 * thr); b.visible = b.core + b.mantle + b.dry + b.halo > .003; return b;
+}
+
+// ---- 水氣的強度。Hum＝空氣濕度（網頁：晴 .8、陰 1、雨 1.25）；F-14 最大過載 8
+constexpr double MaxG = 8;
+inline double DynQ(const PlaneState& s) { return Clamp(std::exp(-std::max(0.0, s.pos.z) / 8500) * std::pow(s.speed / 230, 2), 0, 2.2); }
+inline double WingVapor(const PlaneState& s, double Hum)      // 機翼、機背上的水氣（wingVapor.ts vaporStrength），.05 以下沒有
+{
+	const double sp = Clamp((s.speed - 125) / 110, 0, 1), ld = Clamp((s.nG - MaxG * .45 * (1 - .25 * Clamp(DynQ(s) - .6, 0, 1))) / (MaxG * .4), 0, 1); return sp * std::min(1.3, std::max(Clamp((s.alphaDeg - 7) / 11, 0, 1), ld * .85)) * Clamp(Hum, .8, 1.25);
+}
+inline double Wet(const PlaneState& s, double Hum) { return Clamp(Hum - Clamp((s.pos.z - 6000) / 6000, 0, .5), .4, 1.3); }
+inline double TipVapor(const PlaneState& s, double Hum, int side, double t)      // 翼尖尾跡（GameView.ts tipK）：看這一側機翼的升力，滾轉時只有上升那一側拉出來
+{
+	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, s.nG - side * s.roll * 5.5 * qn);
+	const double flick = .82 + .18 * std::sin(t * 23 + 1.7) * std::sin(t * 7.3 + 1); return Clamp((s.speed - 120) / 80, 0, 1) * std::max(Clamp((g - th) / (MaxG * .3), 0, 1), base) * Clamp(wet, .6, 1.3) * flick * 1.5;
+}
+inline double SonicVapor(const PlaneState& s, double Hum)      // 穿音速：機身中段一圈
+{
+	const double M = s.speed / (340 - .004 * std::max(0.0, s.pos.z)); return Clamp(1 - std::fabs(M - .99) / .065, 0, 1) * Clamp((Wet(s, Hum) - .7) / .4, 0, 1) * Clamp(1.4 - s.pos.z / 6000, 0, 1);
+}
+/** 音爆傘濃淡：接近音速淡淡一層；突破後 .12 秒最濃，3.9 秒淡出。Since＝突破音速後幾秒（沒有突破給很大的數） */
+inline double BoomCone(const PlaneState& s, double Since) { const double m = s.speed / 340, pre = m < 1 ? Clamp((m - .96) / .04, 0, 1) * .35 : 0, bu = Since < 0 ? 0 : Since < .12 ? Since / .12 : std::max(0.0, 1 - (Since - .12) / 3.9); return std::max(pre, bu); }
+
+// ---- 煙團：每個噴發點每秒噴固定顆數，第 k 顆的時刻、抖動、壽命都由 (噴發點, k) 決定
+inline double Rand(unsigned a, unsigned b, unsigned c) { unsigned h = a * 0x9E3779B1u ^ b * 0x85EBCA77u ^ c * 0xC2B2AE3Du; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return h / 4294967296.0; }
+struct PuffKind { double vx, vy, life0, life1, s0, s1, aK, aMax, drag; };
+inline constexpr PuffKind PuffWing{1, 2.5, .2, .36, 2.0, 5.4, .62, .9, .6}, PuffTail{1, 2, .18, .3, 1.5, 4.2, .58 * .75, .85, .6}, PuffFin{1, 2, .18, .3, 1.5, 4.2, .58 * .55, .85, .6}, PuffSonic{0, 0, .1, .18, 2.2, 4.5, .5, .5, .4};
+inline double PuffSize(double a, double b, double t) { return a + (b - a) * (1 - (1 - t) * (1 - t)); }
+inline double PuffFade(double t) { return (1 - t) * (1 - t * .3) * std::min(1.0, t * 12 + .25); }
+constexpr double PuffAmount = 1.0 / 3;      // 47.03 導演：顆數是 46.87 的三分之一，大小、濃度不變
+}  // namespace azrw::plane
