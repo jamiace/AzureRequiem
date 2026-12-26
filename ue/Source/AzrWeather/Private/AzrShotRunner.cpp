@@ -557,16 +557,15 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 		return true;
 	}
 	FlyArgs.SetNumZeroed(8);
-	// -AzrFlyPlane=1：路線上飛的是 F-14，鏡頭跟著它；-AzrFlyCam="0:chase;18:side;30:front"＝第幾秒換到哪個角度（名稱見 AzrPlanePath.h 的 CamByName）
+	// -AzrFlyPlane=1：路線上飛的是 F-14，鏡頭跟著它；-AzrFlyCam="0:chase;18:side;30:front"＝第幾秒換到哪個角度（名稱、數字寫法、慢慢轉的寫法見 AzrPlanePath.h 的 CamByName、CamScript）
 	int32 WantPlane = 0;
 	if (FlyPath.Num() >= 2 && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyPlane="), WantPlane) && WantPlane > 0)
 	{
 		std::vector<std::array<double, 4>> P;
 		for (const TStaticArray<double, 9>& R : FlyPath) P.push_back({R[0], R[1], R[2], R[3]});
 		PlanePath.Build(P);
-		FString Cam; TArray<FString> Keys;
-		if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCam="), Cam, false)) Cam.TrimQuotes().ParseIntoArray(Keys, TEXT(";"));
-		for (const FString& K : Keys) { FString A, B; if (K.Split(TEXT(":"), &A, &B)) PlaneCams.push_back({FCString::Atod(*A), azrw::plane::CamByName(ToUtf8(B))}); }
+		FString Cam;
+		if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCam="), Cam, false)) PlaneCams = azrw::plane::CamScript(ToUtf8(Cam.TrimQuotes()));
 	}
 	FlyPreset = TEXT("clear");
 	FParse::Value(FCommandLine::Get(), TEXT("AzrPreset="), FlyPreset);
