@@ -28,13 +28,13 @@ inline int NeedCap(double farM)
 	while (k < kCaps - 1 && DropM(farM) > kTierM[k]) k++;
 	return k;
 }
-/** 該換到第幾級。cur＝現在的級（-1＝還沒設過）。bMust＝不換就會被夾住、浮起來，這一格一定要換；其餘的提早換或晚點縮，呼叫的人可以分攤到好幾格 */
+/** 該換到第幾級。cur＝現在的級（-1＝還沒設過）。bMust＝這一格一定要換：不換就會被夾住、浮起來，或鏡頭一下子跳近、上限大了兩級以上（慢慢縮的話那幾格小塊會爆量）；其餘的提早換或晚點縮，呼叫的人可以分攤到好幾格 */
 struct CapPick { int k; bool bMust; };
 inline CapPick PickCap(double farM, int cur)
 {
 	const int need = NeedCap(farM * 1.01 + 50.0), soon = NeedCap(farM * 1.05 + 300.0), late = NeedCap(farM * 1.12 + 900.0);      // 多留一點：這一格的鏡頭可能比材質用的晚一格
 	if (cur < need) return {soon, true};
 	if (cur < soon) return {soon, false};
-	return {cur > late ? late : cur, false};
+	return {cur > late ? late : cur, cur > late + 1};
 }
 } }

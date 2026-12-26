@@ -112,7 +112,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	const FVector C = Cam->GetCameraLocation();
 	const FVector2D Wind = GetCloudWindOffsetM(), Pos(C.Y * 0.01 - Wind.Y, C.X * 0.01 - Wind.X);
 	const double DEl = LEl - ShLastEl, DAz = FMath::FindDeltaAngleDegrees(ShLastAz, LAz);
-	const bool bFirst = ShLastEl > 1e8, bJump = bFirst || FMath::Abs(DEl) > 0.1 || FMath::Abs(DAz) > 0.2 || (Pos - ShLastPos).Size() > 5000.0;
+	const bool bFirst = ShLastEl > 1e8, bJump = bFirst || bFlowJump || FMath::Abs(DEl) > 0.1 || FMath::Abs(DAz) > 0.2 || (Pos - ShLastPos).Size() > 5000.0;
 	ShElRate = bJump ? 0.0 : FMath::Lerp(ShElRate, DEl, ShElRate == 0.0 ? 1.0 : 0.1);
 	ShAzRate = bJump ? 0.0 : FMath::Lerp(ShAzRate, DAz, ShAzRate == 0.0 ? 1.0 : 0.1);
 	ShLastEl = LEl; ShLastAz = LAz; ShLastPos = Pos;

@@ -578,7 +578,15 @@ def ocean_rows_texture():
     return tex
 
 
-DIS_CODE = "AzrDis_Set(DisA0, DisB0, DisA1, DisB1);\n"
+# 只有雲影圖用：核彈推開雲、雲隨時間變形。海面和島的材質從雲影圖拿影子，自己不帶（帶了編譯久很多）；雲影圖還沒畫好的那一兩秒、高過雲底的山頂，影子是沒推開、沒變形的
+DIS_CODE = "AzrDis_Set(DisA0, DisB0, DisA1, DisB1);\nAzrVolT = DisFire.w;\n"      # DisFire 第四個數＝雲隨時間變形到第幾秒（azr.CloudFlow），影子跟著雲變
+
+
+def custom_define(name, value="1"):
+    d = unreal.CustomDefine()
+    d.set_editor_property("define_name", name)
+    d.set_editor_property("define_value", value)
+    return d
 
 
 def shadow_inputs(g, name, use_map=True):
@@ -595,9 +603,8 @@ def shadow_inputs(g, name, use_map=True):
         out.append((inp, e))
     out += [(n, g.texobj(t) if n == "AzrShape" else g.texparam(t, "Azr" + n)) for n, t in zip(("VolS", "VolV", "AzrShape", "VolHi", "VolHi2"), vols)]      # 參數名稱同 AzrWeatherDirector.cpp 的 BindSky
     import build_cloud_vol_sun as sun
-    out += sun.disturb(Graph(g.mat, sun.sun_mpc()))[0]      # 核彈推開雲，影子也有洞。用的節點開頭要加 DIS_CODE
     if not use_map:
-        return out
+        return out + sun.disturb(Graph(g.mat, sun.sun_mpc()))      # 用的節點開頭要加 DIS_CODE、用 additional_defines 打開 AZR_DISTURB、AZR_FLOW
     # 雲影圖（AzrCloudShadowMap.cpp 畫好後換上）：還沒畫好時 AzrShW 是 0，照舊逐步走
     white = EAL.load_asset("/Engine/EngineResources/WhiteSquareTexture")
     for inp in ("ShA", "ShB"):
@@ -626,7 +633,7 @@ def build_sun_shadow(mpc):
     moon = g.node(unreal.MaterialExpressionScalarParameter, -1900)      # 掛在月光上時是 1（AzrWeatherDirector::UpdateMoonCloudShadow）
     setp(moon, "parameter_name", "AzrShMoon")
     setp(moon, "default_value", 0.0)
-    s = g.custom("太陽的雲影", DIS_CODE + "float s = AzrSun_Lit(W, OnMoon > 0.5 ? MoonDirection.xyz : SunDirection.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);\nreturn float3(s, s, s);",
+    s = g.custom("太陽的雲影", "float s = AzrSun_Lit(W, OnMoon > 0.5 ? MoonDirection.xyz : SunDirection.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);\nreturn float3(s, s, s);",
                  [("W", far_bend.rest(g)), ("SunDirection", g.param("SunDirection")), ("MoonDirection", g.param("MoonDirection")), ("OnMoon", moon)] + vols, unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=SEA_SHADOW_USH)
     g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
@@ -655,6 +662,7 @@ def build_shadow_map(mpc):
     keep = [v for v in vols if v[0] in ("VolOn", "VolS", "VolV", "AzrShape", "VolHi", "VolHi2") or v[0].startswith("Dis")]
     s = g.custom("雲影圖", DIS_CODE + "return AzrSM_Draw(Uv, Sq.xyz, normalize(SunL.xyz), VolOn, VolS, VolV, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);",
                  [("Uv", g.node(unreal.MaterialExpressionTextureCoordinate, -1900))] + vec + keep, unreal.CustomMaterialOutputType.CMOT_FLOAT1, include=SEA_SHADOW_USH)
+    setp(s, "additional_defines", [custom_define(n) for n in ("AZR_DISTURB", "AZR_FLOW")])
     g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
         fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
@@ -771,7 +779,7 @@ def build_ocean_v2(mpc):
     if vols is None:
         return None
     ps_in += vols + ocsw + ocps + [("OcRows", g.texobj(rows)), ("IsleDisc", g.param("OceanIsleDisc"))]
-    ps_code = (DIS_CODE + "AZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_OC_TEX = OcTex;\nAZR_OC_PATH = OcPath;\nAZR_OC_FILTER = OcFilter;\nAZR_ISLE_DISC = IsleDisc;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nif (VolOn > 0.5) AZR_SEA22_VIS = AzrV2_PixVis(AZR_SEA22_VIS, AZR_SEA_SUN, VolK, View.DirectionalLightDirection.z);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
+    ps_code = ("AZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_OC_TEX = OcTex;\nAZR_OC_PATH = OcPath;\nAZR_OC_FILTER = OcFilter;\nAZR_ISLE_DISC = IsleDisc;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nif (VolOn > 0.5) AZR_SEA22_VIS = AzrV2_PixVis(AZR_SEA22_VIS, AZR_SEA_SUN, VolK, View.DirectionalLightDirection.z);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
                "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, OcRows, OcRowsSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
                "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nAzrLit = S.Lit;\n"
