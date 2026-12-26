@@ -81,6 +81,21 @@ double AAzrJetPawn::GroundAt(double NorthM, double EastM) const
 	return GetWorld()->LineTraceSingleByChannel(Hit, P, FVector(P.X, P.Y, -1000), ECC_WorldStatic, Q) ? FMath::Max(0.0, Hit.ImpactPoint.Z / 100) : 0.0;
 }
 
+// 撞地、撞海：照網頁版 src/game/Sim.ts 的碰撞段。機身中心離地 2 m 內才算；彈回 12 m 高、機鼻抬 14 度、速度剩八成。自由飛沒有耐久，所以不扣血
+void AAzrJetPawn::HitGround(double Dt)
+{
+	BumpCd = FMath::Max(0.0, BumpCd - Dt);
+	const double Ground = GroundAt(-Air.pos.z, Air.pos.x); if (Air.pos.y > Ground + 2) return;
+	if (BumpCd <= 0)
+	{
+		const double Spd = FMath::Max(Def.minControllableSpeed * 1.5, Air.speed * .8);
+		Air.SetHeading(FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(Air.vel.x, -Air.vel.z)) + 360, 360.0), 14); Air.UpdateAxes();
+		Air.vel = azr::V3(Air.fwd.x * Spd, Air.fwd.y * Spd, Air.fwd.z * Spd); Air.speed = Spd; Air.pitchRate = Air.rollRate = Air.yawRate = 0; Air.stalled = false; BumpCd = 1.5;
+		if (Sound) Sound->Crash(); Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds());
+	}
+	Air.pos.y = Ground + 12;
+}
+
 void AAzrJetPawn::Respawn(bool bRandom)
 {
 	if (bRandom)      // 不挑地方：島四周 25 km 內隨機一點、隨機方向
@@ -255,24 +270,18 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		while (Acc >= SimStep)
 		{
 			if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; Raw.padRoll = Auto.roll; Raw.padPitch = Auto.pitch; Raw.padThrottle = Auto.throttle; }
-			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep); azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
-		}
-		if (Air.pos.y < GroundAt(-Air.pos.z, Air.pos.x) + 3)      // 撞到海或地：回到這次的起點【提案】
-		{
-			if (Sound) Sound->Crash(); Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds()); Respawn(false); StatusText = TEXT("撞地了，從這次的起點重飛（Create 或退格鍵 換一個地方）"); StatusUntil = FPlatformTime::Seconds() + 4;
+			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep); HitGround(SimStep); azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
 		}
 	}
 	Rumble(!bHold);
 	const double T = Path.End() - SimStep + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
-	CamDef.scale = Chase.noseView ? 1.0 : 0.60086062 / 0.41421356;      // 視角從 62 收到 45 度，機身會變大頂到畫面邊；照比例退後，機身大小跟網頁版一樣
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); });
 	const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };
 	const azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos);
 	const FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
-	// 網頁的視角是 62 度，邊緣的雲會被拉扯；收到 45 度，加速時變寬的比例照網頁【提案】
-	VerticalFovDeg = float(FMath::RadiansToDegrees(2 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(C.fovDeg / 2)) * 0.41421356 / 0.60086062)));
+	VerticalFovDeg = float(C.fovDeg);      // 照網頁版：62 度起，加速、後燃器、High-G 時變寬。邊緣的雲被拉扯要從雲那邊改善，不要再縮視角
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp, bHold ? 0.0 : Dt);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);

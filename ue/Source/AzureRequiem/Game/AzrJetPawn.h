@@ -27,6 +27,7 @@ public:
 
 private:
 	void Respawn(bool bRandom);
+	void HitGround(double Dt);
 	void ReadKeys(float Dt);
 	/** 手把、搖桿：讀全部裝置，套到 Raw；也管設定精靈、拔掉自動暫停、左上角那幾行 */
 	void ReadSticks(float Dt, bool bActive);
@@ -69,6 +70,7 @@ private:
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(-4064.0, 5298.0, 1500.0, 90.0);      // 北、東、高（m）、方位【提案】
+	double BumpCd = 0;      // 撞地後 1.5 秒內不再算一次
 	double Acc = 0, LookX = 0, LookY = 0;
 	azr::FlightHud Hud;
 	azr::ControlInput LastInput;
