@@ -13,7 +13,10 @@
 #include "Game/AzrFlightAudioCore.h"
 #include "Input/AzrInputCore.h"
 #include "Input/AzrStickDevices.h"
+#include "Ui/AzrMenuSettings.h"
 #include "AzrJetPawn.generated.h"
+
+enum class EAzrPage : uint8;
 
 UCLASS()
 class AZUREREQUIEM_API AAzrJetPawn : public AAzrDronePawn
@@ -33,6 +36,11 @@ private:
 	void ReadSticks(float Dt, bool bActive);
 	/** 震動和扳機阻力，數值同網頁版 */
 	void Rumble(bool bFlying);
+	/** 選單（Ui/SAzrMenu，照網頁版）：標題、暫停、設定、手把測試、版權 */
+	void BuildMenu();
+	void ShowMenu(EAzrPage Page);
+	void FreeMouse(bool bOn);
+	void MenuTick(float Dt);
 	/** 突破音速：同一刻做聲音、手把、鏡頭（網頁版 src/main.ts:1959） */
 	void SonicBoom(double Dt);
 	/** 準備畫面時全黑，好了以後畫面 2.2 秒漸亮、聲音 3 秒漸大（網頁版 src/main.ts:2144～2152）；自動測試不淡入 */
@@ -40,9 +48,13 @@ private:
 	/** 超過 50 毫秒的一格寫進紀錄檔，每分鐘寫一次間隔分布，查卡頓用（網頁版 src/core/StallWatch.ts） */
 	void WatchFrames(double Real);
 	void SetPaused(bool b);
-	/** 暫停時的設定：上下選、左右調，存起來下次還在。項目、範圍、預設值同網頁版設定頁 */
-	void PauseMenu(int32 Up, int32 Side);
-	void LoadSettings();
+	void TogglePause();
+	/** 從起點起飛，配樂重頭開始（標題的 START、暫停的重新開始） */
+	void Launch();
+	/** 把設定套到操作、手把、鏡頭、聲音、畫面 */
+	void ApplySettings();
+	void SetAtmosphere(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom);
+	void ChangeWeather(int32 Type);
 	void TurnClock(double Hours);
 	void LoadBinds();
 	void SaveBinds() const;
@@ -88,8 +100,10 @@ private:
 	TSharedPtr<class SAzrFlightHud> HudView;
 	double DragX = 0, DragY = 0;
 	double ClockRate = 60, ClockNow = -1;      // 時間流速：每分鐘走一小時（同網頁版一般關卡）；-AzrHoldTime＝停在起始時刻，拍照比對用
-	int32 MenuRow = 0, PovWas = 0;
-	bool bRumble = true, bTrigWall = true;
+	azrui::FSettings Settings; TSharedPtr<class SAzrMenu> Menu;
+	azr::FlightInputProcessor TestInput;      // 手把測試頁：和飛行用同一套解析，但不影響飛機
+	bool bTitle = false, bFrozen = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
+	double FlySeconds = 0, WeatherNext = 0, SongAt = -1, RumbleTest = -1, WallUntil = 0;      // 秒；負的＝沒有在做
 	bool bPullUp = false, bHud = true;
 	bool bPaused = false, bReady = false;
 	int32 WaitFrames = 0;

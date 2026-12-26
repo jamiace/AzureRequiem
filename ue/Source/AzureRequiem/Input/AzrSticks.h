@@ -28,6 +28,13 @@ StickState ToStandard(const StickState& raw, bool trigSeen);
 /** 畫面左上角那一行：讀到哪一支、每根軸現在多少、按著哪些鍵（UTF-8） */
 std::string Describe(const StickState& d);
 
+/** 手把的 21 個功能，順序與預設同網頁版 src/input/Input.ts 的 PAD_ACTIONS */
+enum PadAct { PA_Pitch, PA_Roll, PA_LookX, PA_LookY, PA_Throttle, PA_Brake, PA_YawL, PA_YawR, PA_Target, PA_Weapon, PA_Gun, PA_Fire, PA_Radar, PA_RadarAlt, PA_View, PA_L3, PA_DUp, PA_DDown, PA_DLeft, PA_DRight, PA_Pause, PA_Count };
+struct PadBind { bool button = true; int i = 0; int s = 1; bool full = false; };      // 按鍵 i，或軸 i（s＝方向；full＝整支軸當扳機，-1＝放開）
+PadBind DefaultPad(PadAct a);
+/** 照標準映射讀一個功能的值：按鍵 0～1（扳機有行程），軸 -1～1 */
+double ReadPad(const StickState& d, const PadBind& b);
+
 enum StickAct { SA_Roll, SA_Pitch, SA_Yaw, SA_Throttle, SA_View, SA_Respawn, SA_Count };
 struct StickBind { std::string dev; int axis = -1; int sign = 1; int button = -1; bool Set() const { return axis >= 0 || button >= 0; } };
 using StickBinds = std::array<StickBind, SA_Count>;
@@ -36,11 +43,13 @@ std::string BindToText(const StickBind& b);
 StickBind BindFromText(const std::string& s);
 
 /** 一格讀完的結果。沒有推桿時所有值都是 0，和鍵盤、Xbox 手把並用時取大的那個 */
-struct StickOut { double pitch = 0, roll = 0, yaw = 0, throttle = 0, brake = 0, lookX = 0, lookY = 0; bool l1 = false, r1 = false, view = false, respawn = false, pause = false; int povX = 0, povY = 0; };
+struct StickOut { double pitch = 0, roll = 0, yaw = 0, throttle = 0, brake = 0, lookX = 0, lookY = 0; bool l1 = false, r1 = false, view = false, l3 = false, respawn = false, pause = false; int povX = 0, povY = 0; };
 
 class StickMapper {
 public:
   StickBinds binds;      // 使用者自己設過的，優先；沒設的照預設
+  std::array<PadBind, PA_Count> pad;      // 手把按鍵，設定頁「按鍵配置」可以改
+  StickMapper() { for (int a = 0; a < PA_Count; a++) pad[a] = DefaultPad(PadAct(a)); }
   StickOut Map(const std::vector<StickState>& devs);
 private:
   struct Rest { std::string id; std::array<double, 8> first{}; std::array<bool, 8> moved{}; };
