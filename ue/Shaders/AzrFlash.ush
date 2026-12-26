@@ -1,0 +1,40 @@
+// 核爆、爆炸、尾焰照亮天空、海面、地面的共用算式。逐行照網頁版 src/render/BlastLight.ts、src/render/SeaLights.ts，只換座標（東、北、高，m）和單位（結果是 cd/m²）。規格：ue/docs/flash-light.md
+//   雲不用這裡的：雲自己往爆心走三步算遮擋（AzrCloudVol.ush 的 AzrVol_Fire、AzrVol_Lamps）
+//   輸入由 AAzrWeatherDirector::FlashNow() 每格給。Energy.x + Energy.y 小於 .001、LampN 是 0 時立刻傳回 0；C++ 那邊 Any() 為 false 時最好連著色器都不要選到有這段的那一份
+#pragma once
+static const float AZRF_CD = 68552.0;      // 網頁版的 1 等於多少 cd/m²，同 AzrCloudDisturb.ush 的 AZRD_FIRE_CD
+float AzrFlash_Falloff(float d2) { return 1.0 / (1.0 + d2 / 380000000.0); }
+float3 AzrFlash_Color(float2 Energy) { return float3(1.0, 0.95, 0.87) * Energy.x + float3(1.0, 0.39, 0.12) * Energy.y; }
+// 天空被照亮多少。Eye＝鏡頭、Ray＝看的方向
+float3 AzrFlash_Sky(float3 Eye, float3 Ray, float3 At, float2 Energy)
+{
+	if (Energy.x + Energy.y < 0.001) return float3(0.0, 0.0, 0.0);
+	float3 To = At - Eye; float d2 = dot(To, To), toward = clamp(0.5 + 0.5 * dot(Ray, To * (1.0 / sqrt(max(1.0, d2)))), 0.0, 1.0);
+	return AzrFlash_Color(Energy) * (AZRF_CD * AzrFlash_Falloff(d2) * (0.14 + 0.58 * toward * toward + 0.38 * pow(toward, 9.0)));
+}
+// 海面：水裡散出來的光＋浪上的反光（和太陽光路分開的另一條）。N＝這一點的浪的法線、V＝往鏡頭的方向
+float3 AzrFlash_Water(float3 P, float3 N, float3 V, float3 At, float2 Energy)
+{
+	if (Energy.x + Energy.y < 0.001) return float3(0.0, 0.0, 0.0);
+	float3 To = At - P; float d2 = dot(To, To); float3 L = To * (1.0 / sqrt(max(1.0, d2)));
+	float facing = max(dot(N, L), 0.0), glint = max(dot(reflect(-L, N), V), 0.0), t = clamp(facing / 0.21, 0.0, 1.0);
+	float refl = (pow(glint, 24.0) * 0.64 + pow(glint, 115.0) * 2.1) * (t * t * (3.0 - 2.0 * t));
+	return AzrFlash_Color(Energy) * (AZRF_CD * AzrFlash_Falloff(d2)) * (float3(0.40, 0.62, 0.75) * (0.79 + facing * 4.2) + float3(refl, refl, refl));
+}
+// 爆炸、尾焰照在海面上：一盞。At.w＝照到多遠（0＝不限），Rgb＝FlashNow().Lamp（已乘 3）
+float3 AzrFlash_WaterLamp(float3 P, float3 N, float3 V, float4 At, float3 Rgb)
+{
+	if (dot(Rgb, Rgb) <= 0.0) return float3(0.0, 0.0, 0.0);
+	float3 L = At.xyz - P; float d2 = max(dot(L, L), 1.0), d = sqrt(d2); L = L * (1.0 / d);
+	float w = At.w > 0.0 ? pow(clamp(1.0 - pow(d / At.w, 4.0), 0.0, 1.0), 2.0) : 1.0;
+	float diff = max(dot(N, L), 0.0) * 0.3, spec = pow(max(dot(V, reflect(-L, normalize(float3(0.0, 0.0, 0.5) + N * 0.5))), 0.0), 30.0) * 2.0;
+	return Rgb * (AZRF_CD * w / d2 * (diff + spec) * 0.3183);
+}
+// 雲影圖還沒重畫好以前，先在圖上挖洞（網頁版 linear.ts 的 uCsNk：不重算雲影，直接在現成的上面挖一個圓）。Lit＝圖上讀到剩幾成陽光、p＝這一點順著太陽往上到雲底那個高度的東、北（已扣掉風）
+//   Zone＝FlashNow().Zone、S＝還剩幾成被推開（1＝全開）
+float AzrFlash_ShadowHole(float Lit, float2 p, float4 Zone, float S)
+{
+	if (Zone.z <= 1.0 || S <= 0.0) return Lit;
+	float t = clamp((length(p - Zone.xy) - Zone.z * 0.9) / (Zone.z * 0.15), 0.0, 1.0);
+	return lerp(1.0, Lit, lerp(1.0, t * t * (3.0 - 2.0 * t), S));
+}

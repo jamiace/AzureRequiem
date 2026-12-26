@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AzrFlash.h"
 #include "GameFramework/Actor.h"
 #include "UObject/SoftObjectPath.h"
 #include "Core/AzrDuskKeys.h"
@@ -42,6 +43,8 @@ public:
 	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
 	void AddCloudNuke(const FVector& PosCm);
 	void ClearCloudNukes();
+	/** 這一格的瞬間光、雲被推開的地方（ue/docs/flash-light.md） */
+	const FAzrFlashNow& FlashNow() const { return Flash; }
 	/** 爆炸、飛彈尾焰照亮附近的雲。亮著的每一格都要呼叫一次（不呼叫＝熄了）；同時很多盞時取離鏡頭最顯眼的 4 盞（同網頁版 SeaLights.ts）
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
@@ -254,6 +257,7 @@ private:
 	struct FCloudLamp { FVector Pos; FLinearColor Rgb; double Range; };
 	TArray<FCloudLamp> CloudLamps;      // 這一格亮著的，算完就清空
 	FVector4f LampAt[4], Lamp[4];
+	FAzrFlashNow Flash;
 	int32 LampN = 0;
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);

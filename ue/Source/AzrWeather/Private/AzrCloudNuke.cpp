@@ -50,6 +50,7 @@ void AAzrWeatherDirector::AddCloudNuke(const FVector& PosCm)
 {
 	if (CloudNukes.Num() >= 3) CloudNukes.Pop();      // 同網頁版：最多 3 顆，洞只算最新的 2 顆
 	CloudNukes.Insert({PosCm.Y / 100.0, PosCm.X / 100.0, FMath::Max(PosCm.Z / 100.0, 0.0), 0.0}, 0);
+	Flash.CloudSerial++;
 	UE_LOG(LogAzrDisturb, Log, TEXT("核彈引爆：東 %.0f、北 %.0f、高 %.0f m"), PosCm.Y / 100.0, PosCm.X / 100.0, PosCm.Z / 100.0);
 }
 
@@ -72,13 +73,18 @@ void AAzrWeatherDirector::UpdateCloudLamps()
 	for (int32 I = 0; I < 4; I++)
 	{
 		LampAt[I] = FVector4f(0, 0, 0, 1);
+		Flash.LampAt[I] = FVector4f(0, 0, 0, 0);
+		Flash.Lamp[I] = FVector3f::ZeroVector;
 		Lamp[I] = FVector4f(0, 0, 0, 0);
 		if (I >= LampN) continue;
 		const FCloudLamp& L = CloudLamps[I];
 		const double Reach = L.Range > 0.0 ? FMath::Max(900.0, L.Range * 6.0) : 0.0;
 		LampAt[I] = FVector4f(float(L.Pos.Y / 100.0 - WindOffsetYM), float(L.Pos.X / 100.0 - WindOffsetXM), float(L.Pos.Z / 100.0), float(FMath::Max(1200.0, Reach * 1.5)));
 		Lamp[I] = FVector4f(L.Rgb.R, L.Rgb.G, L.Rgb.B, 0.f) * 3.f;      // 3＝uSeaPLGain
+		Flash.LampAt[I] = FVector4f(float(L.Pos.Y / 100.0), float(L.Pos.X / 100.0), float(L.Pos.Z / 100.0), float(Reach));
+		Flash.Lamp[I] = FVector3f(Lamp[I]);
 	}
+	Flash.LampN = LampN;
 	CloudLamps.Reset();
 }
 
@@ -107,7 +113,12 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
 	int32 Slot = 0;
-	float Best = 0.f;
+	double Best = 0.0;
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;      // X＝北、Y＝東
+	Flash.bBlast = false;
+	Flash.Energy = FVector2f::ZeroVector;
+	Flash.ZoneN = 0;
 	for (FCloudNuke& N : CloudNukes)
 	{
 		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
@@ -116,18 +127,27 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		if (Slot < 2 && azrw::NukeDisturb(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, kCloudBaseM, N.Age, D))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
+			Flash.ZoneS[Flash.ZoneN] = D.b[0];
+			Flash.Zone[Flash.ZoneN++] = DisA[Slot];
 			DisB[Slot++] = FVector4f(D.b[0], D.b[1], CVarFold.GetValueOnGameThread() ? -D.b[2] : D.b[2], D.b[3]);
 			bDisturb = true;
 		}
-		float Z, Rgb[3];      // 好幾顆時只算最亮的那一顆（同網頁版）
-		if (azrw::NukeFire(N.Alt, N.Age, Z, Rgb) && Rgb[0] > FMath::Max(Best, 1e-4f))
+		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）
+		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En) || En[0] + En[1] < 0.001f) continue;
+		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
+		if (Score > Best)
 		{
-			Best = Rgb[0];
+			Best = Score;
+			Flash.bBlast = true;
+			Flash.BlastAt = FVector3f(float(N.East), float(N.North), Z);
+			Flash.Energy = FVector2f(En[0], En[1]);
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
 			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
 			bDisturb = true;
 		}
 	}
+	Flash.bZoneFast = bDisturbFast && Flash.ZoneN > 0;
+	if (bFlowJump) Flash.CloudSerial++;
 	PushNukeShow();
 	CloudNukes.RemoveAll([](const FCloudNuke& N) { return azrw::NukeOver(N.Age); });
 

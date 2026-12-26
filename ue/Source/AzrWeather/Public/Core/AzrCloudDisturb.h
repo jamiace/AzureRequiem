@@ -21,7 +21,8 @@ inline bool NukeDisturb(double east, double north, double alt, double cloudBase,
 }
 inline bool NukeOver(double t) { return t > kNukeRecover + 37.5 / 1.35 && t > kNukeEnd + kNukeCapTail; }      // 洞和火光都結束了，可以拿掉
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光
-inline bool NukeFire(double alt, double t, float& z, float rgb[3])
+// en：閃光、餘光各自的亮度（網頁版 BlastLight.ts 的 uBlastEnergy.x、.y）
+inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] = nullptr)
 {
 	if (t < 0.0 || t >= kNukeEnd + kNukeCapTail) return false;
 	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);      // 雲帽中心高度、雲帽厚度
@@ -31,6 +32,6 @@ inline bool NukeFire(double alt, double t, float& z, float rgb[3])
 	const double prog = DisturbSmooth((t - (kNukeEnd - 17.0)) / (17.0 + kNukeCapTail)), hf = alt - 1500.0 + (H + a * 1.6 - alt + 3000.0) * prog, vis = prog <= 0.0 ? 1.0 : DisturbSmooth((H + 0.8625 * a * grow - hf) / 2400.0);
 	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap * DisturbSmooth((vis - 0.013) / 0.987));
 	z = float(std::max(alt + 140.0, H - 150.0) + a * 0.48 * DisturbSmooth((t - 0.4) / 4.6));
-	const double f = fl * 2.8 * 5.0, g = glow * 0.22 * 5.0; rgb[0] = float(f + g); rgb[1] = float(f * 0.95 + g * 0.39); rgb[2] = float(f * 0.87 + g * 0.12); return true;
+	const double f = fl * 2.8 * 5.0, g = glow * 0.22 * 5.0; if (en) { en[0] = float(f); en[1] = float(g); } rgb[0] = float(f + g); rgb[1] = float(f * 0.95 + g * 0.39); rgb[2] = float(f * 0.87 + g * 0.12); return true;
 }
 }
