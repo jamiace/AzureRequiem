@@ -183,7 +183,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 		{
 			const bool hiOn = J[64] > 0; const float ztop = hiOn ? AZRH_CI1 + 200 : AZRV_Z0 + AZRV_H;      // J[64]＝1：上層雲（AzrCloudVolHigh.ush）
 			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = g.f(); AzrVolK = pw * min(max(dot(d, norm(float3(J[14], J[15], J[16]))), .6f), 1.f) /* 同 AzrVol_Pt */; float3 Q[3], E; float pw_ = 0; t = 0; Q[0] = Q[1] = Q[2] = E;
-			for (int it = 0; it < 3000 && t < J[17] * 1000 && T > .005f; it++)
+			for (int it = 0; it < (J[17] > 150 ? 6000 : 3000) && t < J[17] * 1000 && T > .005f; it++)
 			{
 				float3 p = cam + d * t, m = wpos(p); if (m.z > ztop && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
 				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
@@ -192,7 +192,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 				{
 					if (AzrHi_Near(m, t, d.z, dt) <= 0) { t += dt * skip * SK; continue; } AzrHiSeg g = AzrHi_Seg(m, d, t, pix, AzrHi_SegAt(t, dt), dt, 0); if (g.Ext <= 0) { t += dt * SK; continue; } GLit++;
 					AzrVolSunPt o = AzrVolSun_High(g, dot(d, J[48] > 0 ? sun : moon), (J[48] > 0 ? sun : moon).z, S); Q[0] = Q[1] = Q[2] = float3(); const float e = g.Ext, th = AzrHi_Through(m, J[48] > 0 ? sun : moon, 0);
-					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = 0; const int n = (int)J[26]; const float D = J[25] * 1000; if (m.z < AZRH_MID1) for (int i = 0; i < n; i++) { float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 q = wpos(p + u * h); if (AzrHi_NearLight(q.z, q.z - u.z * h) > 0) od += AzrHi_LightExt(q + AzrVol_Cone(u, h, D), u, t1 - t0, 0) * (t1 - t0); else if (q.z > AZRH_MID1) break; } for (int j = 0; j < OCT; j++) Q[j] = Q[j] + l * (J[24] * o.Alb * th * sc[j] * phs[k][j] * exp(-od * sg[j])); }
+					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = 0; const int n = (int)J[26]; const float D = J[25] * 1000; if (m.z < AZRH_MID1) for (int i = 0; i < n; i++) { float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 q = wpos(p + u * h); if (AzrHi_NearLight(q.z, q.z - u.z * h) > 0) od += AzrHi_LightExt(q + AzrVol_Cone(u, h, D), u, t1 - t0, pix, 0) * (t1 - t0); else if (q.z > AZRH_MID1) break; } for (int j = 0; j < OCT; j++) Q[j] = Q[j] + l * (J[24] * o.Alb * th * sc[j] * phs[k][j] * exp(-od * sg[j])); }
 					float tr = exp(-e * dt); Le = Le + o.Sky * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < OCT; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T); dm += t * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt * SK; continue;
 				}
 				if (s < -150 - pix) { t += dt * skip * SK; continue; }
