@@ -130,7 +130,8 @@ AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { return P; }      
 AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { if (ShadowCm > 0.0) { float D = min(2887.5 / max(L.z, 0.02), 47000.0); P.d = L; P.run = 2.0 * sqrt(ShadowCm * 0.01 * D) / 48.0; P.m = P.m + AzrVol_Cone(L, ShadowCm * 0.01, D); } return P; }
 #endif
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度。空的地方一次跳約 100 m（14 步），雲面往外還會鼓約 45 m、再加 40 m 薄水氣，所以 185 m 外就要開始細看；只留 105 m 時薄霧有的被跳過，近雲上會多一條平滑的弧線
-float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -185.0 - P.pix ? 1.0 : 0.0; }
+//   海面倒影（天光擷取）和主畫面共用同一個跳步數，但一步長得多，跳 14 步會整片雲跨過去，倒影只剩藍天，海暗四成（爬升 0 秒實拍，只改跳步數 4 → 14 就重現）。所以倒影不跳
+float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { if (ResolvedView.RealTimeReflectionCapture > 0.0) return 1.0; return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -185.0 - P.pix ? 1.0 : 0.0; }
 // 這一步的平均消光（1/m）和凹縫。一步 7 m、雲邊只有幾公尺寬：只看一個點會起顆粒，飛出雲時薄霧一格就不見。看畫面的取樣在這一步裡平均取四點；往太陽的取樣只看一點
 float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
