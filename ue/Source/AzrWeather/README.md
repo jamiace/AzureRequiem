@@ -298,7 +298,6 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudRealSoftTopM` | 受光面邊緣厚度 | m | 連續 | 5～1000 | 60【提案】 | ✓ |  | 【提案】 |
 | `CloudRealSoftBaseM` | 雲底邊緣厚度 | m | 連續 | 5～2000 | 90【提案】 | ✓ |  | 【提案】 |
 | `CloudRealWispM` | 絲狀拉扯 | m | 連續 | 0～1000 | 150【提案】 | ✓ |  | 【提案】 |
-| `CloudRealNearM` | 貼近鏡頭時化開的距離 | m | 連續 | 0～8000 | 2500【提案】 | ✓ |  | 【提案】 |
 | `CloudRealCavity` | 泡泡之間的溝變暗 | 倍 | 連續 | 0～3 | 0.8【提案】 | ✓ |  | 【提案】 |
 | `CloudRealAmbient` | 天光倍率 | 倍 | 連續 | 0～4 | 1.1【提案】 | ✓ |  | 【提案】 |
 | `CloudRealAmbDepthM` | 天光往內衰減深度 | m | 連續 | 10～3000 | 400【提案】 | ✓ |  | 【提案】 |

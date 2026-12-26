@@ -5,7 +5,8 @@ import unreal as U
 import build_weather_content as bw
 
 USH = "/Project/AzrWeather/AzrCloudFx.ush"
-RTS = (("RT_AzrCloudCover", U.TextureRenderTargetFormat.RTF_RGBA16F, U.LinearColor(0.0, 0.0, 0.0, 1.0)), ("RT_AzrCloudDist", U.TextureRenderTargetFormat.RTF_R32F, U.LinearColor(1.0e9, 0.0, 0.0, 0.0)))
+RTS = (("RT_AzrCloudCover", U.TextureRenderTargetFormat.RTF_RGBA16F, U.LinearColor(0.0, 0.0, 0.0, 1.0)), ("RT_AzrCloudDist", U.TextureRenderTargetFormat.RTF_R32F, U.LinearColor(1.0e9, 0.0, 0.0, 0.0)),
+       ("RT_AzrCloudHide", U.TextureRenderTargetFormat.RTF_R16F, U.LinearColor(0.0, 0.0, 0.0, 0.0)))      # 最後一張給海的材質：1＝海被雲完全擋住（azr.CloudPass.HideSea）
 
 
 def targets():

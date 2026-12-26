@@ -1,5 +1,6 @@
 // AAzrBoom 實作。看板大小、近距離淡出、大小上限照 Effects.ts 的頂點著色器；先後照 fxOrder.ts（遠的一整層先畫，同層照種類，同種由遠到近）
 #include "AzrBoom.h"
+#include "AzrPrewarm.h"
 #include "AzrTone.h"
 #include "AzrWeatherDirector.h"
 
@@ -10,6 +11,9 @@
 #include "ProceduralMeshComponent.h"
 
 using namespace azrw::fx;
+
+static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
+static const TCHAR* const WarmFlash = TEXT("爆炸的火光照地面、照雲");
 
 AAzrBoom::AAzrBoom()
 {
@@ -26,19 +30,26 @@ bool AAzrBoom::Build(UTextureRenderTargetCube* Env)
 	UMaterialInterface *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoom.M_AzrBoom")), *W = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoomWave.M_AzrBoomWave"));
 	if (!M || !W) return false;
 	Mat = UMaterialInstanceDynamic::Create(M, this); WaveMat = UMaterialInstanceDynamic::Create(W, this); if (Env) Mat->SetTextureParameterValue(TEXT("Env"), Env);
-	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); return true;
+	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); FAzrPrewarm::Get().Add(WarmPuff); FAzrPrewarm::Get().Add(WarmFlash); return true;
 }
 
 void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double FovVDeg, double White, bool bNose)
 {
 	if (!Mat) return;
+	const bool bPrewarm = FAzrPrewarm::Get().Drawing();
 	const bool bHad = Sim.Any() || bPrewarm; for (double Left = Dt; Left > 1e-6; Left -= 1.0 / 30) Sim.Step(FMath::Min(Left, 1.0 / 30)); Time += Dt;
-	if (bPrewarm) Sim.Emit(Smoke, {CamM.X + Rot.Vector().X * 40, CamM.Y + Rot.Vector().Y * 40, CamM.Z + Rot.Vector().Z * 40}, {}, .1, 1, 1, 1, 1, 1, .02);
 	Flash->SetVisibility(Sim.flashT < 1);
 	if (Sim.flashT < 1) { Flash->SetWorldLocation(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100); Flash->SetIntensity(float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
 	if (Sim.flashT < 1)
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
+	// 等開場時火光也先亮著（亮到看不出來）：照地面的燈、照雲的那一版著色器都是有燈才用到，不先畫，第一次爆炸會卡 3 秒多（12-27 ROG）
+	if (bPrewarm)
+	{
+		FVector At = CamM + Rot.Vector() * 100; At.Z = FMath::Min(At.Z, 300.0); At *= 100;      // 放低一點才照得到海面、島（燈照 4 km）
+		Flash->SetWorldLocation(At); Flash->SetIntensity(1e-3f); Flash->SetVisibility(true);
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->AddCloudLamp(At, FLinearColor(1e-3f, 1e-3f, 1e-3f)); Dir->WarmCloudDisturb(); FAzrPrewarm::Get().Mark(WarmFlash); }
+	}
 	if (!bHad && !Sim.Any()) return;
 
 	const FRotationMatrix Ax(Rot); const FVector F = Ax.GetScaledAxis(EAxis::X), Rt = Ax.GetScaledAxis(EAxis::Y), Up = Ax.GetScaledAxis(EAxis::Z);
@@ -71,6 +82,10 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		const FVector H = Rel(S.p), E = H - FVector(S.v.x, S.v.y, S.v.z) * .075; const double Zh = H | F, Ze = E | F; if (Zh < 1 || Ze < 1) continue;
 		const double Wh = FMath::Max(.5, Zh * .0028), We = FMath::Max(.5, Ze * .0028), A = S.life / S.maxLife; const FVector Sd = E - H, Ph = (Sd ^ H).GetSafeNormal(UE_SMALL_NUMBER, Rt), Pe = (Sd ^ E).GetSafeNormal(UE_SMALL_NUMBER, Rt);
 		const int32 V = Vert(H - Ph * Wh, -Wh, Wh, 8, 0, A, 0, 0, 0); Vert(H + Ph * Wh, Wh, Wh, 8, 0, A, 0, 0, 0); Vert(E + Pe * We, We, We, 8, 1, A, 0, 0, 0); Vert(E - Pe * We, -We, We, 8, 1, A, 0, 0, 0); Quad(V);
+	}
+	if (bPrewarm)      // 鏡頭前 40 m 一片 10 公分、不透明度 0 的煙。不經過 Sim：剛冒出來的煙濃度是 0，會被上面跳過，等於沒畫（12-27 雲端查到，以前那一版就是這樣）
+	{
+		const FVector O = F * 40, X = Rt * .05, Y = Up * -.05; const int32 V = Vert(O - X - Y, 0, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X - Y, 1, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X + Y, 1, 1, Smoke, 0, 0, 0, 0, 0); Vert(O - X + Y, 0, 1, Smoke, 0, 0, 0, 0, 0); Quad(V); FAzrPrewarm::Get().Mark(WarmPuff);
 	}
 	const FVector Org = CamM * 100; Mesh->SetWorldLocationAndRotation(Org, FQuat::Identity);
 	const auto Put = [&](int32 Sec) { if (I.IsEmpty()) Mesh->ClearMeshSection(Sec); else Mesh->CreateMeshSection_LinearColor(Sec, P, I, N, U0, U1, U2, U3, C, T, false); P.Reset(); N.Reset(); I.Reset(); U0.Reset(); U1.Reset(); U2.Reset(); U3.Reset(); };
