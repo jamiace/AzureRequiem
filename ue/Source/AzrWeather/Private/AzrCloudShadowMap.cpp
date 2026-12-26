@@ -21,10 +21,12 @@ namespace
 TAutoConsoleVariable<int32> CVarShadowMap(TEXT("azr.CloudShadowMap"), 1, TEXT("（azr.CloudVol 1、azr.SeaVolShadow 1 才生效）1＝雲影先畫成圖，每點查一次；0＝每點自己往太陽逐步走（慢，對照用）；2＝每 12 格一次整張重畫，不分塊、不混（拍單張核對用）"));
 TAutoConsoleVariable<int32> CVarShadowTiles(TEXT("azr.CloudShadowTiles"), 1, TEXT("雲影圖每格畫幾塊（一塊 512×512，整張 96 塊）【提案】。圖作廢後要趕著補時是四倍"));
 
+TAutoConsoleVariable<int32> CVarShadowSplit(TEXT("azr.CloudShadowSplit"), 1, TEXT("雲影圖一塊再切成幾乘幾，每格只畫其中一小塊。1＝不切；2＝每格的量剩四分之一，換一張要四倍時間（每秒 60 格約 6.4 秒，太陽 8 倍速下走約 .2 度，仍是連續混過去）。候選，兩位專家看過才改預設"));
+
 constexpr int32 kTile = 512, kW = 4096, kH = 6144;
 struct FLevel { int32 X, Y, N; double SizeM; };      // 在圖上的位置、幾塊見方、蓋多大
 constexpr FLevel kLevels[3] = {{0, 0, 8, 86016.0}, {0, 4096, 4, 174080.0}, {2048, 4096, 4, 348160.0}};
-constexpr int32 kTiles = 8 * 8 + 4 * 4 + 4 * 4;
+constexpr int32 kBlocks = 8 * 8 + 4 * 4 + 4 * 4;
 /** 編輯器裡貼圖還在編的時候拿到的是代用圖；安裝版沒有這回事，引擎也沒有這個函式 */
 bool StillBuilding(const UTexture* T)
 {
@@ -50,7 +52,9 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 	ShBuild = Round;
 	ShTile = 0;
 	// 這張開始完全顯示的時刻：第一張一畫好就用；之後是畫完、再混完一輪
-	const double Ahead = double(kTiles) / (FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0);
+	ShSplit = FMath::Clamp(CVarShadowSplit.GetValueOnGameThread(), 1, 4);      // 一張圖從頭到尾用同一種切法
+	const int32 Hurry = (ShHave == 0 || bDisturb) ? ShSplit * ShSplit : 1;      // 趕著補、核彈推雲時照原本的速度
+	const double Ahead = double(kBlocks * ShSplit * ShSplit) / (Hurry * FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0);
 	const double El = FMath::Max(kMinElDeg, ShLastEl + ShElRate * Ahead);
 	double E, N, U;
 	azrw::DirectionFromAzEl(ShLastAz + ShAzRate * Ahead, El, N, E, U);
@@ -125,7 +129,8 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 
 	const bool bOnce = CVarShadowMap.GetValueOnGameThread() == 2;
 	if (bOnce && ShHave > 0 && GFrameCounter % 12 != 0) return;
-	const int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
+	const int32 kTiles = kBlocks * ShSplit * ShSplit, Px = kTile / ShSplit;
+	const int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed * ShSplit * ShSplit : ShHave == 0 ? 4 * ShSplit * ShSplit : 1), 1, kTiles);
 	UCanvas* Canvas = nullptr;
 	FVector2D CanvasSize;
 	FDrawToRenderTargetContext Ctx;
@@ -133,11 +138,11 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	for (int32 I = 0; I < Count && ShTile < kTiles; I++, ShTile++)
 	{
 		int32 L = 0, T = ShTile;
-		while (T >= kLevels[L].N * kLevels[L].N) { T -= kLevels[L].N * kLevels[L].N; L++; }
+		while (T >= FMath::Square(kLevels[L].N * ShSplit)) { T -= FMath::Square(kLevels[L].N * ShSplit); L++; }
 		const FLevel& V = kLevels[L];
-		const int32 X = T % V.N, Y = T / V.N;
-		const double Uv = 1.0 / V.N;
-		if (Canvas) Canvas->K2_DrawMaterial(ShMid[ShBuild * 3 + L], FVector2D(V.X + X * kTile, V.Y + Y * kTile), FVector2D(kTile, kTile), FVector2D(X * Uv, Y * Uv), FVector2D(Uv, Uv));
+		const int32 N = V.N * ShSplit, X = T % N, Y = T / N;
+		const double Uv = 1.0 / N;
+		if (Canvas) Canvas->K2_DrawMaterial(ShMid[ShBuild * 3 + L], FVector2D(V.X + X * Px, V.Y + Y * Px), FVector2D(Px, Px), FVector2D(X * Uv, Y * Uv), FVector2D(Uv, Uv));
 	}
 	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Ctx);
 	if (ShHave > 0) ShValid = FMath::Min(1.f, ShValid + 1.f / 30.f);
@@ -162,5 +167,5 @@ void AAzrWeatherDirector::ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) con
 		Mid->SetTextureParameterValue(TEXT("AzrShB"), ShRT[ShCur]);
 		Mid->SetVectorParameterValue(TEXT("AzrShC"), FLinearColor(float(ShCenter[ShPrev].X), float(ShCenter[ShPrev].Y), float(ShCenter[ShCur].X), float(ShCenter[ShCur].Y)));
 	}
-	Mid->SetVectorParameterValue(TEXT("AzrShW"), FLinearColor(bOk ? float(ShTile) / kTiles : 0.f, bOk ? ShValid : 0.f, 0.f, 0.f));
+	Mid->SetVectorParameterValue(TEXT("AzrShW"), FLinearColor(bOk ? float(ShTile) / (kBlocks * ShSplit * ShSplit) : 0.f, bOk ? ShValid : 0.f, 0.f, 0.f));
 }

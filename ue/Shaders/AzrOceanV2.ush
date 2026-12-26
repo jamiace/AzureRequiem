@@ -870,7 +870,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 雲洞裡的海：鏡頭 5,000 呎以上、太陽低時，海面映的橘紅天光收掉（不然像岩漿），露出深藍紫；太陽正下方只留一道暖光：越往太陽越窄，兩側柔柔淡出。低空完全不變（2026-12-25）【提案】      //cu21
 	float cuHi = smoothstep(1524.0, 2700.0, -CamRelCm.z * 0.01) * lowK * smoothstep(-6.0, -1.0, SunDir.w);      //cu21
 	float cuLat = (vh.x * sh.y - vh.y * sh.x) / (0.022 + 0.20 * saturate(V.z)), cuGlow = exp(-cuLat * cuLat) * smoothstep(0.0, 0.5, -dot(vh, sh));      //cu21
-	if (cuHi > 0.0) { AzrV2_gGust = lerp(AzrV2_gGust, lerp(0.975, 0.83, cuGlow), cuHi); O.Sss += shSky * lerp(float3(0.030, 0.036, 0.095), float3(0.022, 0.048, 0.062), hi24) * (cuHi / PI); }      //cu21
+	if (cuHi > 0.0) { AzrV2_gGust = lerp(AzrV2_gGust, lerp(0.975, 0.83, cuGlow), cuHi); O.Sss += AZR_OC_PURE > 0.5 ? AzrV2_SkyAt(normalize(float3(-V.x, -V.y, max(V.z, 0.05))), 0.6) * (cuHi * 0.98 * pow(1.0 - saturate(V.z), 5.0) + cuHi * 0.02) : shSky * lerp(float3(0.030, 0.036, 0.095), float3(0.022, 0.048, 0.062), hi24) * (cuHi / PI); }      //cu21
 	// 日落的海（太陽 14° 以下漸入，低空）：各項可單獨關；白天是 0（2026-12-25）【提案】      //sea22
 	// 照真實照片重畫的海（下面 k49 那一段）會把 O.Sss 和 AzrV2_gGust 整份換掉：k49＝1（太陽 -4～9 度，高低空都是）時，前面只寫進這兩個的天空讀取全是白做。old49 是 false 就跳過，畫面完全一樣      //sk27
 	// 導演 12-27：「海洋是反射天空的顏色，天空的顏色才是你唯一要調整的顏色」。太陽 9 度以下到整夜都走後面 k49 那一段：海＝映到的天（含雲）＋水面映到的太陽或月亮＋海水本身的散射，沒有另外指定的顏色
@@ -987,7 +987,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		}      //sea24
 		// 夜裡近處：浪面朝四面八方，加上水裡散回來的天光，不會只剩正下方那 2～5 % 的反射；補上頭頂夜空的一小份，海才不會全黑【提案】      //nt25
 		if (old49 && n24 > 0.0) O.Sss += AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 1.0)), 0.6) * float3(0.70, 0.95, 1.10) * (AZR_SEA24_BODY * (1.0 + 0.6 * rp24) * (1.0 - 0.75 * far24) * n24 * (1.0 - O.Foam));      //nt25
-		O.Sss += lerp(s24 * f24, h24 * 0.80, 0.75 * far24) * lerp(float3(1.0, 1.0, 1.0), float3(1.07, 1.02, 0.84), d24 > 0.0 ? ov24 : 0.0) * k24;      //sea24
+		O.Sss += lerp(s24 * f24, h24 * 0.80, 0.75 * far24) * lerp(float3(1.0, 1.0, 1.0), float3(1.07, 1.02, 0.84), d24 > 0.0 && AZR_OC_PURE < 0.5 ? ov24 : 0.0) * k24;      //sea24
 		O.Scat *= 1.0 - 0.75 * far24 * w24;      //sea24
 		AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - lerp(k24, w24, n24));      //sea24
 		if (old49 && n24 > 0.0)      //sea24

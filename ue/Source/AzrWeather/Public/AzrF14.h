@@ -58,7 +58,9 @@ private:
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> EnvFaceCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> EnvFaceRT;
 	void StepEnv(const FVector& At);      // 四周實景每格更新一面
-	int32 EnvFace = -1, EnvWarm = 0;
+	int32 EnvFace = -1, EnvWarm = 0, EnvStep = 0;
+	TSharedPtr<struct FAzrEnvHistory, ESPMode::ThreadSafe> EnvHistory;
+	bool bNoTransVolume = false;
 	uint64 EnvFrame = 0;
 	FVector EnvAt = FVector(1e12), EnvSun = FVector::ZeroVector;
 	FAzrF14Fx Fx;
