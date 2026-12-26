@@ -19,7 +19,7 @@ def main(vol, png, hour, seed=1, secs=60, hfov=60):
         q = F.build(route(x)); g = q[::180]; clear = g[:, 3] - np.max([ground(img, g[:, 1] + a, g[:, 2] + b) for a in (-400, 0, 400) for b in (-400, 0, 400)], 0); see = np.zeros(len(g)); s = np.linspace(.02, 1, 110)
         for i, r in enumerate(g):
             d = T - r[1:4]; L = np.linalg.norm(d, axis=1); w = np.abs((np.degrees(np.arctan2(d[:, 1], d[:, 0])) - r[4] + 180) % 360 - 180) < half; p = r[1:4] + d[:, None] * s[:, None]; m = np.empty((*p.shape[:2], 4)); m[..., 0] = r[0]; m[..., 1:] = p
-            th = (np.clip(R.dist(S, m) / 40 + .5, 0, 1).mean(1) * L); hide = (ground(img, p[:, :-3, 0], p[:, :-3, 1]) > p[:, :-3, 2]).any(1); see[i] = (w * ~hide * np.exp(-th / 150) * np.clip(L / 3000, 0, 1) * np.clip(14000 / L, 0, 1)).sum() / 3
+            th = (np.clip(R.dist(S, m.reshape(-1, 4)).reshape(m.shape[:2]) / 40 + .5, 0, 1).mean(1) * L); hide = (ground(img, p[:, :-3, 0], p[:, :-3, 1]) > p[:, :-3, 2]).any(1); see[i] = (w * ~hide * np.exp(-th / 150) * np.clip(L / 3000, 0, 1) * np.clip(14000 / L, 0, 1)).sum() / 3
         see = np.minimum(see, 1); _, d, near = R.view(S, q); rel = np.radians(g[:, 4] - saz); front = np.clip(-np.cos(rel), -1, 1)      # 太陽在背後或側面，島才亮
         c = (1 - see).sum() / len(g) * 10 + (near ** 1.5).mean() * 12 + np.clip((250 - clear) / 100, 0, 5).sum() + np.clip(-front - .2, 0, 1).mean() * 3 + max(abs(q[-1, 3] - 3400) - 300, 0) / 200 + np.clip((np.abs(np.diff(g[:, 4])) - 18) / 6, 0, 9).sum() + np.clip(np.abs(q[:, 5]).max() - 40, 0, 50) / 5
         return (c, see, near, clear, q) if full else c

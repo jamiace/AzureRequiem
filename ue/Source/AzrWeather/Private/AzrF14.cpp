@@ -1,0 +1,175 @@
+// AAzrF14 實作
+#include "AzrF14.h"
+
+#include "Components/PostProcessComponent.h"
+#include "Components/SceneCaptureComponentCube.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescription.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "StaticMeshAttributes.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
+
+static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
+
+static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
+
+namespace
+{
+const TCHAR* F14Dir = TEXT("/Game/AzrWeather/F14/");
+const TCHAR* F14Bin = TEXT("AzrWeather/F14/f14.bin");      // Content 底下；關節資料從這裡讀，網格讀存好的資產
+constexpr double FullSweepDeg = 51.75;      // 掠角 1 時外翼轉幾度（前緣 68 度，同網頁）
+// 網頁座標（右 +X、上 +Y、機頭 −Z，公尺，右手系）→ 引擎（機頭 +X、右 +Y、上 +Z，公分，左手系）。軸換邊，所以轉的方向相反
+FVector3f ToUe(const float* p) { return FVector3f(-p[2], p[0], p[1]); }
+FQuat QuatUe(const float* q) { return FQuat(q[2], -q[0], -q[1], q[3]); }
+FString PartName(int32 I) { return FString::Printf(TEXT("SM_F14_%02d"), I); }
+}  // namespace
+
+bool AAzrF14::ReadBin(const FString& Path, TArray<FMat>& Mats, TArray<FNode>& Nodes, TFunction<void(int32, const TArray<FIntVector>&, const float*, int32, const uint32*, int32)> OnMesh)
+{
+	TArray<uint8> Raw;
+	if (!FFileHelper::LoadFileToArray(Raw, *Path, FILEREAD_Silent) || Raw.Num() < 12 || FMemory::Memcmp(Raw.GetData(), "AZF1", 4) != 0) return false;
+	int64 O = 4; bool bOk = true;
+	const auto Take = [&](int64 N) -> const uint8* { static const uint8 Zero[256] = {}; if (O + N > Raw.Num()) { bOk = false; return Zero; } const uint8* P = Raw.GetData() + O; O += N; return P; };
+	const auto I32 = [&]() { int32 V; FMemory::Memcpy(&V, Take(4), 4); return V; };
+	const auto F32 = [&]() { float V; FMemory::Memcpy(&V, Take(4), 4); return V; };
+	const auto Str = [&]() { return FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Take(64)))); };
+	const int32 NM = I32(), NN = I32(); if (NM < 0 || NN < 0 || NM > 1000 || NN > 1000) return false;
+	for (int32 I = 0; I < NM && bOk; I++) { FMat M; M.Name = Str(); M.Tex = Str(); M.Kind = I32(); M.Rough = F32(); M.Opacity = F32(); Mats.Add(M); }
+	for (int32 I = 0; I < NN && bOk; I++)
+	{
+		FNode N; float P[3], Q[4], A[3]; N.Name = Str(); N.Parent = I32(); for (float& V : P) V = F32(); for (float& V : Q) V = F32();
+		N.Part.role = I32(); N.Part.side = I32(); N.Part.idx = I32(); for (float& V : A) V = F32(); N.Part.min = F32(); N.Part.max = F32();
+		N.Pos = FVector(ToUe(P)) * 100.0; N.Rest = QuatUe(Q).GetNormalized(); N.Axis = FVector(ToUe(A)).GetSafeNormal();
+		const int32 NV = I32(), NT = I32(), NS = I32(); if (!bOk || NV < 0 || NT < 0 || NS < 0 || NS > NM || N.Parent >= I) return false;
+		TArray<FIntVector> Sec; for (int32 S = 0; S < NS; S++) { const int32 X = I32(), Y = I32(), Z = I32(); if (X < 0 || X >= NM) return false; Sec.Add(FIntVector(X, Y, Z)); N.Mats.Add(X); }
+		if (NV > 0)
+		{
+			const int64 VB = int64(NV) * 48, IB = int64(NT) * 12; if (O + VB + IB > Raw.Num()) return false;
+			if (OnMesh) OnMesh(I, Sec, reinterpret_cast<const float*>(Raw.GetData() + O), NV, reinterpret_cast<const uint32*>(Raw.GetData() + O + VB), NT);
+			O += VB + IB;
+		}
+		Nodes.Add(N);
+	}
+	return bOk;
+}
+
+int32 AAzrF14::SaveMeshes(const FString& BinPath)
+{
+	int32 Saved = 0;
+#if WITH_EDITOR
+	TArray<FMat> Ms; TArray<FNode> Ns;
+	const bool bOk = ReadBin(BinPath, Ms, Ns, [&](int32 K, const TArray<FIntVector>& Sec, const float* V, int32 NV, const uint32* Idx, int32 NT)
+	{
+		FMeshDescription MD; FStaticMeshAttributes At(MD); At.Register();
+		TVertexAttributesRef<FVector3f> Pos = At.GetVertexPositions(); TVertexInstanceAttributesRef<FVector3f> Nrm = At.GetVertexInstanceNormals(); TVertexInstanceAttributesRef<FVector2f> Uv = At.GetVertexInstanceUVs(); TVertexInstanceAttributesRef<FVector4f> Col = At.GetVertexInstanceColors();
+		Uv.SetNumChannels(3); MD.ReserveNewVertices(NV); MD.ReserveNewVertexInstances(NV); MD.ReserveNewTriangles(NT);
+		TArray<FVertexInstanceID> Ids; Ids.SetNum(NV);
+		for (int32 I = 0; I < NV; I++)      // 每點 12 個數：位置、法線、貼圖座標、噴口收口的位移、看得到幾成天空
+		{
+			const float* P = V + I * 12; const FVertexID Id = MD.CreateVertex(); Pos[Id] = ToUe(P) * 100.f; const FVertexInstanceID N = MD.CreateVertexInstance(Id); Ids[I] = N; const FVector3f D = ToUe(P + 8) * 100.f;
+			Nrm[N] = ToUe(P + 3).GetSafeNormal(); Uv.Set(N, 0, FVector2f(P[6], P[7])); Uv.Set(N, 1, FVector2f(D.X, D.Y)); Uv.Set(N, 2, FVector2f(D.Z, 0.f)); Col[N] = FVector4f(P[11], P[11], P[11], 1.f);
+		}
+		const FString Name = PartName(K), Path = F14Dir + Name; UPackage* Pkg = CreatePackage(*Path); Pkg->FullyLoad(); UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
+		for (const FIntVector& S : Sec)
+		{
+			const FPolygonGroupID G = MD.CreatePolygonGroup(); const FName Slot(*Ms[S.X].Name); At.GetPolygonGroupMaterialSlotNames()[G] = Slot; SM->GetStaticMaterials().Add(FStaticMaterial(UMaterial::GetDefaultMaterial(MD_Surface), Slot, Slot));
+			for (int32 T = 0; T < S.Z; T++) { const uint32* t = Idx + S.Y + T * 3; const float *A = V + t[0] * 12, *B = V + t[1] * 12, *C = V + t[2] * 12; if (!FMemory::Memcmp(A, B, 12) || !FMemory::Memcmp(B, C, 12) || !FMemory::Memcmp(A, C, 12)) continue; MD.CreateTriangle(G, {Ids[t[0]], Ids[t[1]], Ids[t[2]]}); }
+		}
+		SM->AddSourceModel(); FMeshBuildSettings& B = SM->GetSourceModel(0).BuildSettings; B.bRecomputeNormals = false; B.bRecomputeTangents = true; B.bUseMikkTSpace = true; B.bGenerateLightmapUVs = false; B.bUseFullPrecisionUVs = true; B.bUseHighPrecisionTangentBasis = true; B.bRemoveDegenerates = true;
+		UStaticMesh::FBuildMeshDescriptionsParams BP; BP.bBuildSimpleCollision = false; BP.bMarkPackageDirty = false; BP.bFastBuild = false; BP.bCommitMeshDescription = true; SM->BuildFromMeshDescriptions({&MD}, BP);
+		FSavePackageArgs SA; SA.TopLevelFlags = RF_Public | RF_Standalone;
+		if (UPackage::SavePackage(Pkg, SM, *FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension()), SA)) Saved++; else UE_LOG(LogAzrF14, Error, TEXT("F-14 網格存檔失敗：%s"), *Path);
+	});
+	if (!bOk) { UE_LOG(LogAzrF14, Error, TEXT("F-14 讀不到或格式不對：%s"), *BinPath); return 0; }
+	TArray<uint8> Raw; FFileHelper::LoadFileToArray(Raw, *BinPath); FFileHelper::SaveArrayToFile(Raw, *(FPaths::ProjectContentDir() / F14Bin));
+#endif
+	return Saved;
+}
+
+AAzrF14::AAzrF14()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root; Root->SetMobility(EComponentMobility::Movable);
+}
+
+bool AAzrF14::Build()
+{
+	if (!ReadBin(FPaths::ProjectContentDir() / F14Bin, Mats, Nodes, nullptr)) { UE_LOG(LogAzrF14, Error, TEXT("缺 F-14 素材（Content/%s）：先跑 build_f14.py"), F14Bin); return false; }
+	UMaterialInterface *Skin = LoadObject<UMaterialInterface>(nullptr, *(FString(F14Dir) + TEXT("M_AzrF14.M_AzrF14"))), *Glass = LoadObject<UMaterialInterface>(nullptr, *(FString(F14Dir) + TEXT("M_AzrF14Glass.M_AzrF14Glass")));
+	if (!Skin || !Glass) { UE_LOG(LogAzrF14, Error, TEXT("缺 M_AzrF14 或 M_AzrF14Glass：先跑 build_f14.py")); return false; }
+
+	// 飛機四周的實景：每格在飛機的位置拍一圈，機身的環境光和倒影都讀它（AzrAircraft.ush）
+	const int32 EnvAsk = CVarF14Env.GetValueOnGameThread(), EnvSize = EnvAsk > 0 ? FMath::Clamp(int32(FMath::RoundUpToPowerOfTwo(EnvAsk)), 16, 512) : 16;
+	EnvRT = NewObject<UTextureRenderTargetCube>(this); EnvRT->bHDR = true; EnvRT->bAutoGenerateMips = true; EnvRT->MipsSamplerFilter = TF_Bilinear; EnvRT->Filter = TF_Trilinear; EnvRT->ClearColor = FLinearColor::Black; EnvRT->Init(EnvSize, PF_FloatRGBA); EnvRT->UpdateResourceImmediate(true);
+	EnvCap = NewObject<USceneCaptureComponentCube>(this); EnvCap->SetupAttachment(Root); EnvCap->TextureTarget = EnvRT; EnvCap->bCaptureOnMovement = false; EnvCap->bCaptureRotation = false;
+	EnvCap->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDRNoAlpha; EnvCap->HiddenActors.Add(this);
+	FEngineShowFlags& F = EnvCap->ShowFlags; F.SetAntiAliasing(false); F.SetTemporalAA(false); F.SetMotionBlur(false); F.SetBloom(false); F.SetEyeAdaptation(false); F.SetPostProcessing(false); F.SetLumenGlobalIllumination(false); F.SetLumenReflections(false); F.SetScreenSpaceReflections(false); F.SetAmbientOcclusion(false); F.SetTranslucency(false);
+	F.SetAtmosphere(true); F.SetCloud(true); F.SetFog(true);
+	// 引擎預設把材質 AO 也乘在自發光上：機身 AO 是 0，四周實景的光會整個被乘掉（12-26 實拍，背光面全黑）。只在有飛機時關掉這個乘法
+	UPostProcessComponent* PP = NewObject<UPostProcessComponent>(this); PP->SetupAttachment(Root); PP->bUnbound = true; PP->Priority = 1000.f; PP->Settings.bOverride_AmbientOcclusionStaticFraction = true; PP->Settings.AmbientOcclusionStaticFraction = 0.f; PP->RegisterComponent();
+	EnvCap->bCaptureEveryFrame = EnvAsk > 0; EnvCap->RegisterComponent();
+
+	for (const FMat& M : Mats)
+	{
+		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(M.Kind == 1 ? Glass : Skin, this); D->SetTextureParameterValue(TEXT("Env"), EnvRT);
+		if (UTexture2D* T = M.Tex.IsEmpty() ? nullptr : LoadObject<UTexture2D>(nullptr, *(F14Dir + M.Tex + TEXT(".") + M.Tex))) D->SetTextureParameterValue(TEXT("Base"), T);
+		else UE_LOG(LogAzrF14, Warning, TEXT("F-14 材質 %s 沒有貼圖 %s"), *M.Name, *M.Tex);
+		if (M.Kind != 1)
+		{
+			// 蒙皮：網頁 GltfModels.ts 的漆面值；其他（座艙、座椅、線路）：不加透明漆
+			const bool bSkin = M.Kind == 0; D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .75f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? .42f : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? .81f : 0.f);
+		}
+		Mids.Add(D);
+	}
+	for (int32 I = 0; I < Nodes.Num(); I++)
+	{
+		const FNode& N = Nodes[I]; UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(N.Parent >= 0 ? static_cast<USceneComponent*>(Parts[N.Parent]) : Root.Get()); C->SetRelativeLocationAndRotation(N.Pos, N.Rest);
+		UStaticMesh* SM = N.Mats.Num() ? LoadObject<UStaticMesh>(nullptr, *(F14Dir + PartName(I) + TEXT(".") + PartName(I))) : nullptr;
+		if (N.Mats.Num() && !SM) { UE_LOG(LogAzrF14, Error, TEXT("缺 F-14 網格 %s：先跑 build_f14.py"), *PartName(I)); return false; }
+		if (SM) { C->SetStaticMesh(SM); for (int32 M = 0; M < N.Mats.Num(); M++) C->SetMaterial(M, Mids[N.Mats[M]]); }
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(true); C->bCastInsetShadow = true; C->bLightAttachmentsAsGroup = I == 0;      // 機翼、尾翼落在機身上的影子用飛機專用的一張影子圖，才夠細
+		C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false;
+		C->BoundsScale = 1.2f; C->RegisterComponent(); Parts.Add(C);
+	}
+	UE_LOG(LogAzrF14, Log, TEXT("F-14 組好：%d 個關節節點、%d 種材質"), Nodes.Num(), Mats.Num());
+	return true;
+}
+
+void AAzrF14::Apply(const azrw::plane::PlaneState& S)
+{
+	const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z);
+	SetActorLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, FRotationMatrix::MakeFromXZ(F, U).ToQuat());
+	const double Sweep = S.sweep * FullSweepDeg;
+	for (int32 I = 0; I < Nodes.Num(); I++)
+	{
+		FNode& N = Nodes[I]; if (N.Part.role < 1 || N.Part.role > 7) continue;
+		N.Deg = N.Part.role == 7 ? -Sweep * N.Part.side : azrw::plane::RigAngleDeg(N.Part, S, Sweep);      // 7＝外翼：繞模型的直立軸往後掠
+		Parts[I]->SetRelativeRotation(N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-N.Deg)));
+	}
+	if (CVarF14EnvLog.GetValueOnGameThread() > 0 && EnvRT && ApplyCount++ % 4 == 3 && ApplyCount < 60)
+		if (FTextureRenderTargetCubeResource* R = static_cast<FTextureRenderTargetCubeResource*>(EnvRT->GameThread_GetRenderTargetResource()))
+			for (int32 K = 0; K < 6; K++)
+			{
+				TArray<FFloat16Color> Px; R->ReadFloat16Pixels(Px, FReadSurfaceDataFlags(RCM_MinMax, ECubeFace(K))); FVector3d A(0, 0, 0); for (const FFloat16Color& C : Px) A += FVector3d(C.R.GetFloat(), C.G.GetFloat(), C.B.GetFloat()) / FMath::Max(Px.Num(), 1);
+				UE_LOG(LogAzrF14, Log, TEXT("四周實景第 %d 面平均 %.3f %.3f %.3f（%d 點）"), K, A.X, A.Y, A.Z, Px.Num());
+			}
+	const double Nz = azrw::plane::NozzleClose(S);
+	if (FMath::Abs(Nz - NozzleSet) > .002) { NozzleSet = Nz; for (UMaterialInstanceDynamic* D : Mids) D->SetScalarParameterValue(TEXT("NozzleClose"), static_cast<float>(Nz)); }
+}
+
+FString AAzrF14::SurfaceCsv(bool bHeader) const
+{
+	FString R; for (const FNode& N : Nodes) if (N.Part.role >= 1 && N.Part.role <= 7) R += bHeader ? TEXT(",") + N.Name : FString::Printf(TEXT(",%.2f"), N.Deg);
+	return R + (bHeader ? FString(TEXT(",nozzle_close")) : FString::Printf(TEXT(",%.3f"), NozzleSet));
+}
