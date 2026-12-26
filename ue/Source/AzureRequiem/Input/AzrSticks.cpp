@@ -22,6 +22,17 @@ StickBind BindFromText(const std::string& s)
   return b;
 }
 
+PadBind DefaultPad(PadAct a)
+{
+  static const int Btn[PA_Count] = {0, 0, 0, 0, 7, 6, 4, 5, 3, 2, 0, 1, 17, 8, 11, 10, 12, 13, 14, 15, 9}, Axis[4] = {1, 0, 2, 3};
+  PadBind b; if (a < PA_Throttle) { b.button = false; b.i = Axis[a]; } else b.i = Btn[a]; return b;
+}
+double ReadPad(const StickState& d, const PadBind& b)
+{
+  if (b.button) return b.i < 0 || b.i >= d.buttons ? 0 : b.i == 6 && d.l2 > 0 ? d.l2 : b.i == 7 && d.r2 > 0 ? d.r2 : d.btn[b.i] ? 1 : 0;
+  const double v = b.i >= 0 && b.i < 8 ? d.ax[b.i] : 0; return b.full ? Clamp((v + 1) / 2, 0, 1) : v * b.s;
+}
+
 bool StickMapper::Moved(const StickState& d, int a)
 {
   for (Rest& r : rests) if (r.id == d.id) { if (!r.moved[a] && std::fabs(d.ax[a] - r.first[a]) > 0.15) r.moved[a] = true; return r.moved[a]; }
@@ -38,14 +49,16 @@ StickOut StickMapper::Map(const std::vector<StickState>& devs)
     auto B = [&d](int i) { return i < d.buttons && d.btn[i]; };
     if (d.kind == StickKind::Pad)      // 手把：按鍵照網頁版 README 的表
     {
-      if (!Is(SA_Roll)) o.roll = Big(o.roll, d.ax[0]);
-      if (!Is(SA_Pitch)) o.pitch = Big(o.pitch, d.ax[1]);
-      o.lookX = Big(o.lookX, d.ax[2]); o.lookY = Big(o.lookY, d.ax[3]);
-      if (!Is(SA_Throttle)) { o.throttle = std::max(o.throttle, d.r2); o.brake = std::max(o.brake, d.l2); }
-      if (!Is(SA_Yaw)) { o.l1 |= B(4); o.r1 |= B(5); }
-      if (!Is(SA_View)) o.view |= B(11);
-      if (!Is(SA_Respawn)) o.respawn |= B(8);      // Create：網頁是雷達，這裡沒有雷達【提案】
-      o.pause |= B(9); o.povX = B(15) ? 1 : B(14) ? -1 : o.povX; o.povY = B(12) ? 1 : B(13) ? -1 : o.povY;
+      auto R = [&](PadAct a) { return ReadPad(d, pad[a]); }; auto P = [&](PadAct a) { return R(a) > 0.5; };
+      if (!Is(SA_Roll)) o.roll = Big(o.roll, R(PA_Roll));
+      if (!Is(SA_Pitch)) o.pitch = Big(o.pitch, R(PA_Pitch));
+      o.lookX = Big(o.lookX, R(PA_LookX)); o.lookY = Big(o.lookY, R(PA_LookY));
+      if (!Is(SA_Throttle)) { o.throttle = std::max(o.throttle, R(PA_Throttle)); o.brake = std::max(o.brake, R(PA_Brake)); }
+      if (!Is(SA_Yaw)) { o.l1 |= P(PA_YawL); o.r1 |= P(PA_YawR); }
+      if (!Is(SA_View)) o.view |= P(PA_View);
+      o.l3 |= P(PA_L3);
+      if (!Is(SA_Respawn)) o.respawn |= P(PA_RadarAlt);      // Create：網頁是雷達，這裡沒有雷達【提案】
+      o.pause |= P(PA_Pause); o.povX = P(PA_DRight) ? 1 : P(PA_DLeft) ? -1 : o.povX; o.povY = P(PA_DUp) ? 1 : P(PA_DDown) ? -1 : o.povY;
     }
     else if (d.kind == StickKind::Joystick)      // 飛行搖桿：X 滾轉、Y 俯仰、Rz 扭轉＝方向舵；油門先找滑桿，再找 Z
     {

@@ -294,6 +294,11 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 
 	float forest = AzrIsland_Forest(m, h, N.z);
 	// 乾草和青草慢慢交雜，不是兩色迷彩：大中小尺度一起決定，溝裡濕、稜線和高處乾
+#if LUMEN_CARD_CAPTURE
+	float midR = mid;
+#else
+	float midR = lerp(0.5, mid, 1.0 - AZR_ISL_STRETCH * (1.0 - wall) * smoothstep(0.96, 0.86, N.z));      // 粗糙度用的：不看鏡頭，五個輸出一次算完時才會和分開算一模一樣
+#endif
 	mid = lerp(0.5, mid, gz);      //cu59
 	float n27 = lerp(0.5, AzrIsland_Noise(ms / 27.0 + 9.0), lerp(0.25, 1.0, gz)), damp = 0.30 * mid + 0.22 * AzrIsland_Noise(ms / 730.0 + 41.0) + 0.20 * n27 + 0.28 * fine + 0.35 * slope * (gully - 0.5);
 	float dry = (0.85 * smoothstep(0.30, 0.80, macro + (mid - 0.5) * 0.4) * (1.0 - 0.6 * smoothstep(200.0, 700.0, h)) + 0.62 * smoothstep(900.0, 1400.0, h)) * lerp(0.35, 1.0, smoothstep(0.22, 0.78, damp)) * lerp(1.0, 0.35, steep);
@@ -393,7 +398,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	if (shoreR > 0.0) sand = lerp(sand, lerp(float3(0.034, 0.030, 0.027), float3(0.105, 0.090, 0.075), saturate(0.5 * grit + 0.3 * mid + 0.4 * smoothstep(1.0, 7.0, h))), shoreR);      //cu60
 	c = lerp(c, sand, beach);
 	O.Base = c * lerp(0.82, 1.18, grit);
-	O.Rough = lerp(lerp(0.95, 0.78, rock), 0.35, beach * wet);
+	O.Rough = lerp(lerp(0.95, 0.78, rock), 0.35, (1.0 - smoothstep(3.0, 9.0, h + (midR - 0.5) * 5.0)) * (1.0 - 0.8 * rock) * wet);
 	O.Spec = lerp(0.25, 0.4, rock);
 	O.Rock = rock;      //cu40
 	return O;
