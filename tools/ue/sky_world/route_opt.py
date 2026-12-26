@@ -12,9 +12,8 @@ Z0, ZH = _c("Z0"), _c("H")      # 雲層的底和高（m），直接讀遊戲那
 
 
 def edge(e, n):
-    """雲區西緣，同 AzrCloudVol.ush 的 AzrVol_Edge"""
-    c = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
-    w = -16000 + 9000 * np.sin(n / 23000 + .9) + 5000 * np.sin(n / 8300 + e / 19000 + 2.1) + 2500 * np.sin(n / 3700 - e / 5200); return c(0, 35000, w - e) * c(-290000, -250000, e)
+    """以前雲區有西緣，導演否決過，已拿掉：到處都有雲（同 AzrCloudVol.ush 的 AzrVol_Edge）"""
+    return np.zeros(np.broadcast(e, n).shape)
 
 
 RANK = {}
