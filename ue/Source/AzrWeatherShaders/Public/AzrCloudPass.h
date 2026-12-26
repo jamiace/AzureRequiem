@@ -25,6 +25,11 @@ struct FAzrCloudPassInput
 	FVector4f PlanePos = FVector4f(0, 0, 0, 0);      // 飛機（東、北、高，m，沒扣風；w＝0 沒有飛機）、機鼻、機背，同 MPC_AzrTrueSun
 	FVector4f PlaneFwd = FVector4f(0, 0, 0, 0);
 	FVector4f PlaneUp = FVector4f(0, 0, 0, 0);
+	bool bDisturb = false;      // 現在有沒有核彈推開雲（或火光）；下面六個數的意思在 ue/Shaders/AzrCloudDisturb.ush
+	FVector4f DisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	FVector3f DisFireAt = FVector3f(0, 0, 0);
+	FVector3f DisFire = FVector3f(0, 0, 0);
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;

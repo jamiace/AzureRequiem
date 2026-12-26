@@ -1,0 +1,99 @@
+// 核彈推開固定立體雲、火光照亮雲：事件清單，每格算出現在的數值，交給雲的繪製步驟和所有讀雲的材質（MPC_AzrTrueSun）
+//   時間曲線在 Core/AzrCloudDisturb.h（數值照網頁版），著色器在 ue/Shaders/AzrCloudDisturb.ush，逐項對照在 tools/ue/cloud_disturb/README.md
+#include "AzrWeatherDirector.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Core/AzrCloudDisturb.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogAzrDisturb, Log, All);
+
+namespace
+{
+constexpr double kCloudBaseM = 1100.0;      // 固定立體雲的雲底（m）：衝擊波推到這個高度才開始有洞
+
+TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
+TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
+
+/** 鏡頭前方 Km 公里、離海面 AltM 公尺（引擎座標，cm） */
+bool InFront(const UObject* Ctx, double Km, double AltM, FVector& Out)
+{
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(Ctx, 0);
+	if (!Cam) return false;
+	const FVector C = Cam->GetCameraLocation();
+	const double Yaw = FMath::DegreesToRadians(Cam->GetCameraRotation().Yaw);
+	Out = FVector(C.X + FMath::Cos(Yaw) * Km * 1e5, C.Y + FMath::Sin(Yaw) * Km * 1e5, AltM * 100.0);
+	return true;
+}
+
+FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前方放一顆測試核彈：azr.Nuke [前方幾公里，預設 25] [離海面幾公尺，預設 500]；azr.Nuke clear＝全部拿掉"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World);
+		if (!Dir) { UE_LOG(LogAzrDisturb, Warning, TEXT("azr.Nuke：這個關卡沒有天氣導演")); return; }
+		if (Args.Num() > 0 && Args[0] == TEXT("clear")) { Dir->ClearCloudNukes(); return; }
+		FVector P;
+		if (InFront(Dir, Args.Num() > 0 ? FCString::Atod(*Args[0]) : 25.0, Args.Num() > 1 ? FCString::Atod(*Args[1]) : 500.0, P)) Dir->AddCloudNuke(P);
+	}));
+}
+
+void AAzrWeatherDirector::AddCloudNuke(const FVector& PosCm)
+{
+	if (CloudNukes.Num() >= 2) CloudNukes.Pop();
+	CloudNukes.Insert({PosCm.Y / 100.0 - WindOffsetYM, PosCm.X / 100.0 - WindOffsetXM, FMath::Max(PosCm.Z / 100.0, 0.0), 0.0}, 0);
+	UE_LOG(LogAzrDisturb, Log, TEXT("核彈引爆：東 %.0f、北 %.0f、高 %.0f m"), PosCm.Y / 100.0, PosCm.X / 100.0, PosCm.Z / 100.0);
+}
+
+void AAzrWeatherDirector::ClearCloudNukes() { CloudNukes.Reset(); }
+
+void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
+{
+	const float Hold = CVarHold.GetValueOnGameThread();
+	if (Hold != NukeHoldWas)
+	{
+		FVector P;
+		ClearCloudNukes();
+		if (Hold < 0.f) NukeHoldWas = Hold;
+		else if (InFront(this, CVarHoldKm.GetValueOnGameThread(), 500.0, P)) { AddCloudNuke(P); NukeHoldWas = Hold; }
+	}
+
+	const bool bWas = bDisturb;
+	bDisturb = false;
+	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
+	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
+	int32 Slot = 0;
+	float Best = 0.f;
+	for (FCloudNuke& N : CloudNukes)
+	{
+		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
+		azrw::CloudDisturb D;
+		if (azrw::NukeDisturb(N.East, N.North, N.Alt, kCloudBaseM, N.Age, D))
+		{
+			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
+			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
+			bDisturb = true;
+		}
+		float Z, Rgb[3];      // 好幾顆時只算最亮的那一顆（同網頁版）
+		if (azrw::NukeFire(N.Alt, N.Age, Z, Rgb) && Rgb[0] > FMath::Max(Best, 1e-4f))
+		{
+			Best = Rgb[0];
+			DisFireAt = FVector4f(float(N.East), float(N.North), Z, 0.f);
+			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
+			bDisturb = true;
+		}
+	}
+	CloudNukes.RemoveAll([](const FCloudNuke& N) { return azrw::NukeOver(N.Age); });
+
+	// 材質讀的那一份：沒有事件時全部是 0，著色器一個整數判斷就跳過；不用每格重送
+	if (!bDisturb && !bWas && bDisturbSent) return;
+	const UWorld* W = GetWorld();
+	UMaterialParameterCollectionInstance* Inst = W && SunMPC ? const_cast<UWorld*>(W)->GetParameterCollectionInstance(SunMPC) : nullptr;
+	if (!Inst) return;
+	const TPair<const TCHAR*, FVector4f> All[] = {{TEXT("DisA0"), DisA[0]}, {TEXT("DisB0"), DisB[0]}, {TEXT("DisA1"), DisA[1]}, {TEXT("DisB1"), DisB[1]}, {TEXT("DisFireAt"), DisFireAt}, {TEXT("DisFire"), DisFire}};
+	bool bOk = true;
+	for (const auto& P : All) bOk &= Inst->SetVectorParameterValue(P.Key, FLinearColor(P.Value));
+	if (!bOk && bDisturb && !bWas) UE_LOG(LogAzrDisturb, Warning, TEXT("MPC_AzrTrueSun 沒有核彈的參數：海面和島上的雲影不會有洞。重跑 ue/Scripts/build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）"));
+	bDisturbSent = !bDisturb;
+}

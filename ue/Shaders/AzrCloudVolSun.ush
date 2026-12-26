@@ -142,7 +142,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 #endif
 		if (LW.w < 0.5) return 0.0; if (bShadow) return AzrHi_LightExt(P.m, L, P.run, P.pix, AZRH_PASS);
 		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? Real : AzrHi_SegAt(P.t, StepM), Real, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
-		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc));
+		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); if (AzrDisFire.x > 0.0) q.Sky += AzrVol_Fire(P.m, P.d, VolS, VolV, Shape, Smp); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc));
 		// 低雲改讀預先算好的陽光時，引擎的一階多重散射關掉了；上層雲是連那一階一起校過的，在這裡照同一條式子補回來
 		if (SunVol.z > 0.0) { const float c = dot(P.d, L), g = lerp(AzrVolSun_HG(0.0596, c), AzrVolSun_HG(-0.0322, c), 0.096); SunEm = AzrVolSun_Illum(RelCm) * (SunVol.w * MsK * Albedo * g * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); Emissive += SunEm; }
 		return h.Ext;
@@ -153,6 +153,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
 	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
 	if (P.fade > 0.0 && P.t < 600.0) { const float g = lerp(AzrVol_InLight(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), L, VolS, VolV, Shape, Smp), 1.0, smoothstep(400.0, 600.0, P.t)); sun *= g; o.Sky *= g; }      // 雲裡面濃淡的明暗
+	if (AzrDisFire.x > 0.0) o.Sky += AzrVol_Fire(P.m, P.d, VolS, VolV, Shape, Smp);      // 核爆火光
 	const float k = e * AzrSunLight_EmissiveOnce(e, Real, MsOcc); SunEm = sun * k; Emissive = o.Sky * (AZR_SL_ALBEDO * k) + SunEm; return e;
 }
 // 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深

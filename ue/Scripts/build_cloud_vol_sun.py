@@ -12,6 +12,7 @@ USH = "/Project/AzrWeather/AzrCloudVolSun.ush"
 SKY = ("SkyUp", "SkyDown", "SkyUPos", "SkyUNeg", "SkyVNeg", "SkyVPos")      # 名稱同 AzrWeatherDirector.cpp 的 ApplyTrueSun
 AWAY = ("AwayA", "AwayB", "LimbDir", "SunVol")      # 光往哪邊穿過去
 PLANE = ("PlanePos", "PlaneFwd", "PlaneUp")      # 飛機投在雲面上的影子（AzrPlaneShade.ush）；位置的第四個數 0＝沒有飛機
+DISTURB = ("DisA0", "DisB0", "DisA1", "DisB1", "DisFireAt", "DisFire")      # 核彈推開雲、火光（AzrCloudDisturb.ush）；全部 0＝沒有
 OCC = 0.016      # Multi Scattering Occlusion
 VAO = (("multi_scattering_approximation_octave_count", 1), ("const_multi_scattering_contribution", 0.5), ("const_multi_scattering_occlusion", OCC), ("const_multi_scattering_eccentricity", 0.07),
        ("const_phase_g", 0.852), ("const_phase_g2", -0.46), ("const_phase_blend", 0.096), ("ray_march_volume_shadow", True))      # 同 tools/ue/sunlight/light.py 的 SET（對光子追蹤校準）【提案】
@@ -20,9 +21,14 @@ VAO = (("multi_scattering_approximation_octave_count", 1), ("const_multi_scatter
 def sun_mpc():
     c = bw.load_or_create(bw.ROOT + "/Materials/MPC_AzrTrueSun", U.MaterialParameterCollection, U.MaterialParameterCollectionFactoryNew())
     have = {str(p.get_editor_property("parameter_name")): p for p in c.get_editor_property("vector_parameters")}; lst = []
-    for n in SKY + AWAY + PLANE:
-        p = have.get(n) or U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(0, 0, 0, 0 if n in PLANE else 1)); lst.append(p)
+    for n in SKY + AWAY + PLANE + DISTURB:
+        p = have.get(n) or U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(0, 0, 0, 0 if n in PLANE + DISTURB else 1)); lst.append(p)
     c.set_editor_property("vector_parameters", lst); bw.EAL.save_loaded_asset(c); return c
+
+
+def disturb(gs):
+    """每個讀固定立體雲的材質節點都要：輸入和開頭那一行。gs＝參數集是 MPC_AzrTrueSun 的 Graph"""
+    return [(n, gs.param(n)) for n in DISTURB], "AzrDis_Set(DisA0, DisB0, DisA1, DisB1);\nAzrDis_SetFire(DisFireAt.xyz, DisFire.xyz);\n"
 
 
 def high_map():
@@ -47,7 +53,8 @@ def material(mpc, smpc, vs, vv, g0, g1, shape, hi, sun):
     wp, cam, rel = g.node(U.MaterialExpressionWorldPosition, -1900), g.node(U.MaterialExpressionCameraPositionWS, -1900), g.node(U.MaterialExpressionSubtract, -1750); g.connect(wp, "", rel, "A"); g.connect(cam, "", rel, "B")
     csa = g.node(U.MaterialExpressionCloudSampleAttribute, -1900)
     inp = [("RelCm", rel), ("CamCm", cam), ("VolS", g.texobj(vs)), ("VolV", g.texobj(vv)), ("AzrShape", g.texobj(shape)), ("AzrShadowCm", (csa, "ShadowSampleDistance")), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))]
-    pt = "AzrVolPt P = AzrVol_Pt(RelCm, CamCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y), %s);\n"
+    dis, dis_code = disturb(gs); inp += dis
+    pt = dis_code + "AzrVolPt P = AzrVol_Pt(RelCm, CamCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), 2.0 / (ResolvedView.ViewToClip[1][1] * ResolvedView.ViewSizeAndInvSize.y), %s);\n"
     hin = [("VolHi", g.texobj(hi)), ("CloudStepM", g.param("CloudStepM"))]      # 上層雲（AzrCloudVolHigh.ush）
     cd = g.custom("固定立體雲：哪裡有雲", pt % "0.0" + "return AzrVolSun_Near(P, LimbDir, AzrShadowCm, CloudStepM, VolS, VolV, VolHi, VolHiSampler, AzrShape, VolSSampler);", inp + hin + [("LimbDir", gs.param("LimbDir"))], T.CMOT_FLOAT1, include=USH)
     vao = g.node(U.MaterialExpressionVolumetricAdvancedMaterialOutput, -200, 400)
@@ -69,7 +76,7 @@ def material(mpc, smpc, vs, vv, g0, g1, shape, hi, sun):
 
 
 
-def sun_vis(mpc, vs, vv, shape):
+def sun_vis(mpc, vs, vv, shape, smpc=None):
     """M_AzrCloudVolVis：太陽被固定立體雲擋住幾成（ue/Shaders/AzrCloudVolVis.ush），畫在海面演員的 4×4 小圖上；azr.CloudVol 0 時海面仍用舊的 M_AzrSunVis。參數名稱兩個材質一樣"""
     mat = bw.load_or_create(bw.ROOT + "/Materials/M_AzrCloudVolVis", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
     for k, v in (("material_domain", U.MaterialDomain.MD_SURFACE), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("shading_model", U.MaterialShadingModel.MSM_UNLIT)): bw.setp(mat, k, v)
@@ -77,7 +84,8 @@ def sun_vis(mpc, vs, vv, shape):
     for n, name in ((cam, "SunVisCamCm"), (mix, "SunVisMix"), (frame, "SunVisFrame")): bw.setp(n, "parameter_name", name)
     bw.setp(mix, "default_value", 1.0)
     inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Frame", frame), ("CamCm", cam), ("VolS", g.texobj(vs)), ("VolV", g.texobj(vv)), ("AzrShape", g.texobj(shape))] + [(n, g.param(n)) for n in ("CloudWindOffsetYM", "CloudWindOffsetXM", "SunDirection")]
-    v = g.custom("太陽看得到幾成（固定立體雲）", "return AzrVolVis_Ray(Uv, Frame, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), VolS, VolV, AzrShape, VolSSampler);", inp, U.CustomMaterialOutputType.CMOT_FLOAT1, include="/Project/AzrWeather/AzrCloudVolVis.ush")
+    dis, dis_code = disturb(bw.Graph(mat, smpc or sun_mpc())); inp += dis
+    v = g.custom("太陽看得到幾成（固定立體雲）", dis_code + "return AzrVolVis_Ray(Uv, Frame, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), VolS, VolV, AzrShape, VolSSampler);", inp, U.CustomMaterialOutputType.CMOT_FLOAT1, include="/Project/AzrWeather/AzrCloudVolVis.ush")
     g.prop(v, U.MaterialProperty.MP_EMISSIVE_COLOR); g.prop(mix, U.MaterialProperty.MP_OPACITY)
     err = list(bw.MEL.recompile_material(mat) or [])
     if err: raise RuntimeError("M_AzrCloudVolVis 編譯錯誤：%s" % err)

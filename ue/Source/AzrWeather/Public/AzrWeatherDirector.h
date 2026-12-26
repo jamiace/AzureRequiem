@@ -39,6 +39,9 @@ public:
 	float VolNearFadeM = 0.f;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
 	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
+	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
+	void AddCloudNuke(const FVector& PosCm);
+	void ClearCloudNukes();
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	AAzrWeatherDirector();
 
@@ -216,6 +219,13 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	bool bCloudPassSunTried = false;
 	void PushCloudPass();
+	// 核彈推開雲（AzrCloudDisturb.cpp）
+	struct FCloudNuke { double East, North, Alt, Age; };      // 位置是雲的座標（m，已扣掉引爆那一刻的風），洞跟著雲飄
+	TArray<FCloudNuke, TInlineAllocator<2>> CloudNukes;      // [0]＝最新的
+	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
+	bool bDisturb = false, bDisturbSent = true;
+	float NukeHoldWas = -1.f;
+	void UpdateCloudDisturb(double Dt);
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
 	void ApplyTrueSun(bool bFirst);
