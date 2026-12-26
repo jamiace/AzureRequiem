@@ -24,7 +24,7 @@ inline constexpr double kTrueSunShadowSamples = 4.8;      // 往太陽取 48 點
 inline constexpr double kTrueSunRayleigh[3] = {.0068, .0135, .0300}, kTrueSunMie[3] = {.80, 1.0, 1.30}, kTrueSunOzone[3] = {.0024, .0020, .0002};
 inline constexpr double kTrueSunMieScatter = .003, kTrueSunMieAbsorb = .0003;
 /** 傍晚薄霧氣最濃時的米氏散射（同 light.py 的 HAZE）；幾成由 TrueSunHaze 決定 */
-inline constexpr double kTrueSunHazeMie[3] = {.52, 1.1, 1.90}, kTrueSunHazeOzone[3] = {.0025, .0023, .00022}, kTrueSunHazeScatter = .019, kTrueSunHazeAbsorb = .0019;
+inline constexpr double kTrueSunHazeMie[3] = {.62, 1.05, 1.70}, kTrueSunHazeOzone[3] = {.0025, .0023, .00022}, kTrueSunHazeScatter = .019, kTrueSunHazeAbsorb = .0019;
 double TrueSunHaze(double sunElDeg);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
@@ -34,6 +34,9 @@ double TrueSunCloudScale(double elDeg);
 double TrueSunMsContribution(double elDeg);
 /** 相機白平衡（K，Unreal 的 White Temp，數字小＝畫面偏冷）：只看太陽仰角 */
 double TrueSunWhiteTemp(double sunElDeg);
+/** 暗部的曲線：暗部反差、多暗以下算暗部、底片曲線的趾部（Unreal 的 Film Toe）；日落前後放鬆，白天和入夜是原值 */
+struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe; };
+TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);
 /** 角度全部是度，方位從正北順時針 */

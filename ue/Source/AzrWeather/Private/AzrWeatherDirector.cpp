@@ -1538,7 +1538,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SkyComp->SetMieScattering(C);
 		SkyComp->SetMieAbsorptionScale(F(Mix(azrw::kTrueSunMieAbsorb, azrw::kTrueSunHazeAbsorb) * Mie[2]));
 		SkyComp->SetMieAbsorption(C);
-		SkyComp->SetMieAnisotropy(F(Mix(.8, .7)));
+		SkyComp->SetMieAnisotropy(F(Mix(.8, .78)));
 		SkyComp->SetMieExponentialDistribution(F(Mix(1.2, 1.6)));
 		SkyComp->SetOtherAbsorption(FLinearColor(F(Mix(azrw::kTrueSunOzone[0], azrw::kTrueSunHazeOzone[0])), F(Mix(azrw::kTrueSunOzone[1], azrw::kTrueSunHazeOzone[1])), F(Mix(azrw::kTrueSunOzone[2], azrw::kTrueSunHazeOzone[2]))));
 	}
@@ -1553,9 +1553,13 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	const float Con = F(azrw::kTrueSunContrast), Sat = F(azrw::kTrueSunSaturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
-	const float ConS = F(azrw::kTrueSunShadowContrast);
+	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
+	const float ConS = F(Soft.contrast);
 	S.bOverride_ColorContrastShadows = true;
 	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);
+	S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = true;
+	S.ColorCorrectionShadowsMax = F(Soft.shadowsMax);
+	S.FilmToe = F(Soft.filmToe);
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
@@ -1568,7 +1572,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
-	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
 	LastSunSurf = LastMoonSurf = -1.f;
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;

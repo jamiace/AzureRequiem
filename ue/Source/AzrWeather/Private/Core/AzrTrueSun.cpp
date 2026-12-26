@@ -72,6 +72,12 @@ double TrueSunHaze(double el) {
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
 double TrueSunWhiteTemp(double el) { const double x = std::clamp((el - 25.0) / 25.0, 0.0, 1.0); return 6500.0 - 800.0 * x * x * (3 - 2 * x); }
 
+// 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
+TrueSunShadowGrade TrueSunShadowSoft(double el) {
+  const double w = TrueSunHaze(el);
+  return {kTrueSunShadowContrast + (.70 - kTrueSunShadowContrast) * w, .09 + (.15 - .09) * w, .55 + (.45 - .55) * w};
+}
+
 double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
 
 TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double moonEl) {
