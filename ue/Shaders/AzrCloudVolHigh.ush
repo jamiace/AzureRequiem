@@ -148,50 +148,29 @@ float3 AzrHi_Weave3(float3 m, float L, float o) { float u = m.x / L, v = m.y / L
 //   改成細節只長在兩片薄面上（層中間上下各 AZRH_LEAF），視線穿過哪一片的哪一點就讀那一點：多厚、多高不變，不會抹掉，也沒有直立的柱子可以排成放射狀。
 //   絲順著這一層的走向拉長（u），另一片換一塊雜訊；大塊推小塊，小到約 20 m。遠到一個像素看不見就收掉
 static const float AZRH_LEAF = 60.0;
-// 風在這裡往哪吹、把整片推彎多少：走向每 4～11 公里慢慢轉，左右約 20 度，整片才不會像同一把梳子梳的。用正弦算，不讀雜訊圖（圖一格 70 m，推多了絲中間會有折角）
-float3 AzrHi_Bend(float2 p, float c, float s)
-{
-	float a = p.x * 0.00058 + p.y * 0.00031 + 0.7, b = p.y * 0.00072 - p.x * 0.00043 + 2.9, g = p.x * 0.00103 + p.y * 0.00094 + 4.1, h = p.x * 0.00131 - p.y * 0.00062 + 1.3;
-	float ca = 250.0 * cos(a), cb = 190.0 * cos(b), cg = 85.0 * cos(g), ch = 70.0 * cos(h);
-	float2 q = F2(c + 0.00031 * ca + 0.00072 * cb + 0.00094 * cg - 0.00062 * ch, s - 0.00058 * ca + 0.00043 * cb - 0.00103 * cg - 0.00131 * ch); float k = 1.0 / sqrt(q.x * q.x + q.y * q.y);
-	return F3(q.x * k, q.y * k, 250.0 * sin(a) + 190.0 * sin(b) + 85.0 * sin(g) + 70.0 * sin(h));
-}
 float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { if (k < 0.5) return AzrHi_Ci1(p.x, p.y, pix, AZRH_PASS).y; return AzrHi_Ci2(p.x, p.y, pix, AZRH_PASS).x; }
 // 一片薄面上這一點的濃度。kind：0 下面那層、1 上面那層；c、s＝那一層的走向；o＝換一塊雜訊
+//   細節只用雜訊貼圖的 x 通道（自然起伏）；y、z、w 是一格一格的胞，會浮出細胞紋、圓球。順風拉的細絲全部拿掉了：抬頭看像火苗、刷毛、玻璃刮痕（12-27 雲端 Unreal 第八版）
+//   每種週期都斜切整塊雜訊（第三個座標跟著走），不會一格一格重複
 float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZRH_ARGS)
 {
-	float y0 = AzrHi_CiOf(kind, p, pix, AZRH_PASS); float3 w = AzrHi_Bend(p, c, s);
-	float u = p.x * c + p.y * s, v = p.y * c - p.x * s + w.z;
-	float4 h = AZRH_N(F3(p.x / 9400.0 + 0.2, p.y / 9400.0 + 0.6, o), 0.0); u += 500.0 * (h.x - 0.5); v += 420.0 * (h.y - 0.514);
-	// 粗的雲束（寬約 150～300 m、長一公里多），再分細絲
-	float4 b = AZRH_N(F3(u / 8600.0 + 0.17 * v / 1500.0, v / 1500.0 - 0.11 * u / 8600.0, o + 0.37 + 0.29 * v / 1500.0), 0.0); u += 300.0 * (b.x - 0.5); v += 90.0 * (b.w - 0.5);
-	// 順風拖尾：往上風讀三次。長短一區一區不同，差三倍；迎風那側維持原本的邊，只有下風側拉絲（照片 54、21）
-	float l = 240.0 * lerp(0.4, 1.3, smoothstep(0.35, 0.65, 0.7 * h.w + 0.3 * b.w)); float2 g = F2(w.x * l, w.y * l);
-	float y1 = AzrHi_CiOf(kind, F2(p.x - g.x, p.y - g.y), max(pix, 70.0), AZRH_PASS), y2 = AzrHi_CiOf(kind, F2(p.x - 2.0 * g.x, p.y - 2.0 * g.y), max(pix, 130.0), AZRH_PASS), y3 = AzrHi_CiOf(kind, F2(p.x - 3.1 * g.x, p.y - 3.1 * g.y), max(pix, 200.0), AZRH_PASS);
-	float av = 0.31 * y0 + 0.29 * y1 + 0.23 * y2 + 0.17 * y3, y = lerp(av, max(av, y0), 0.45); if (y < 0.004) return 0.0;
-	float tail = saturate(0.15 + 5.0 * (av - y0)), thin = 1.0 - smoothstep(0.18, 0.55, y), has = smoothstep(0.015, 0.07, y);      // has：沒有雲的地方細節歸零，藍天才乾淨
-	float4 e = AZRH_N(F3(u / 3700.0 + 0.23 * v / 560.0, v / 560.0 - 0.14 * u / 3700.0, o + 0.71 + 0.31 * v / 560.0), max(log2(pix * 128.0 / 560.0) + 0.5, 0.0)); u += 90.0 * (e.x - 0.5); v += 18.0 * (e.w - 0.5);
-	float4 k = AZRH_N(F3(u / 1900.0 + 0.29 * v / 260.0, v / 260.0 - 0.17 * u / 1900.0, o + 0.13 + 0.33 * v / 260.0), max(log2(pix * 128.0 / 260.0) + 0.8, 0.0));
-	float n = 1.1 * (b.y - 0.514) + 0.8 * (b.z - 0.523), f = 0.75 * (e.y - 0.514) + 0.75 * (e.z - 0.523) + (1.0 - smoothstep(9.0, 26.0, pix)) * (0.36 * (k.y - 0.514) + 0.2 * (k.z - 0.523));
-	// 絲只從一塊一塊有邊的雲往下風側長。分布圖只有原點頭頂上那一塊是成塊的（make_high.py 的 keep），其他地方是整片薄幕：順風的絲會排成一條條直線，像下雨，所以改成不分方向、大小不一的濃淡。照世界位置分（圖每 88、136 公里重複一次），不看鏡頭
-	//   試過用附近的濃淡落差判斷：薄幕裡也有落差、雲塊薄的邊又沒有落差，兩邊都會認錯
-	float2 r0 = F2((p.x - 5298.0) * c + (p.y + 4064.0) * s, (p.y + 4064.0) * c - (p.x - 5298.0) * s); float Lp = kind < 0.5 ? 88000.0 : 136000.0; r0.x -= Lp * floor(r0.x / Lp + 0.5); r0.y -= Lp * floor(r0.y / Lp + 0.5);
-	float veil = smoothstep(9500.0, 16500.0, sqrt(r0.x * r0.x + r0.y * r0.y) + 5000.0 * (h.x - 0.5));
-	if (kind < 0.5) veil = max(veil, smoothstep(0.03, 0.12, AzrHi_Ci2(p.x, p.y, 4300.0, AZRH_PASS).x));      // 上下兩層走向差 45 度，都拉絲會疊成交叉的格子：上層有雲的地方，下層只留濃淡
-	veil = lerp(0.65, 1.0, veil);      // 成塊的雲也混進六成五的自然濃淡，只留三成五的絲：全用絲的話雲頂像火苗、整塊像刷毛（12-27 雲端 Unreal 第八版看到的）
-	y = lerp(y, y0, veil);
-	// 只用自然起伏的那個通道（x）：另外三個是一格一格的胞，抬頭看薄幕會浮出一圈一圈的細胞紋（12-27，43 公里外才看得到）
-	if (veil > 0.0)
-	{
-		float4 q = AZRH_N(F3((p.x + 0.35 * v) / 5600.0, (p.y - 0.35 * u) / 5600.0, o + 0.45 + p.x / 41000.0), max(log2(pix * 128.0 / 5600.0), 0.0)), g2 = AZRH_N(F3((p.y * 0.8 + p.x * 0.6) / 1900.0, (p.x * 0.8 - p.y * 0.6) / 1900.0, o + 0.9 + p.y / 29000.0), max(log2(pix * 128.0 / 1900.0), 0.0));
-		float4 g3 = AZRH_N(F3((p.x * 0.93 + p.y * 0.37) / 610.0, (p.y * 0.93 - p.x * 0.37) / 610.0, o + 0.2 + p.x / 17000.0), max(log2(pix * 128.0 / 610.0), 0.0));
-		n += veil * (-1.0 * n + 0.9 * (q.x - 0.5) + lerp(0.35, 1.0, smoothstep(0.35, 0.65, h.x)) * (1.0 * (g2.x - 0.5) + 0.7 * (g3.x - 0.5))); f *= 1.0 - veil;
-	}
-	float fp = f > 0.0 ? 1.1 * f : max(0.8 * f, -0.13);      // 加強只往濃的加，往淡有上限：不然雲裡會有一道道深色小刻痕
-	// 細絲只長在下風側和薄的地方，厚的中間平順；另外約三分之一的地方整塊沒有細絲
-	float z = smoothstep(0.53 - 0.03, 0.53 + 0.07, 0.55 * h.w + 0.45 * b.w) * max(tail, 0.6 * thin + 0.1);
-	y = max(y * (1.0 + has * (1.7 * lerp(1.0, 0.75, tail) * n + 4.2 * z * fp)) + has * thin * tail * (0.12 * n + 0.18 * z * fp) * smoothstep(0.0, 0.10, y), 0.0);
-	float cut = lerp(0.085, 0.022, tail); return y * smoothstep(cut * 0.35, cut * lerp(1.7, 6.0, tail), y);
+	float y0 = AzrHi_CiOf(kind, p, pix, AZRH_PASS); if (y0 < 0.002) return 0.0;
+	float4 h = AZRH_N(F3(p.x / 9400.0 + 0.2, p.y / 9400.0 + 0.6, o), 0.0);
+	float y = y0;
+	const float has = smoothstep(0.015, 0.07, y);      // 沒有雲的地方細節歸零，藍天才乾淨
+	// 大中小的濃淡：約 1～5 公里、500 m、150 m
+	float q = AZRH_N(F3(p.x / 5600.0, p.y / 5600.0, o + 0.45 + 0.31 * p.x / 5600.0), max(log2(pix * 128.0 / 5600.0), 0.0)).x - 0.5, g2 = AZRH_N(F3((p.y * 0.8 + p.x * 0.6) / 1900.0, (p.x * 0.8 - p.y * 0.6) / 1900.0, o + 0.9 + 0.29 * p.y / 1900.0), max(log2(pix * 128.0 / 1900.0), 0.0)).x - 0.5;
+	float g3 = AZRH_N(F3((p.x * 0.93 + p.y * 0.37) / 610.0, (p.y * 0.93 - p.x * 0.37) / 610.0, o + 0.2 + 0.33 * p.x / 610.0), max(log2(pix * 128.0 / 610.0), 0.0)).x - 0.5;
+	y = max(y * (1.0 + has * 1.6 * (0.9 * q + lerp(0.35, 1.0, smoothstep(0.35, 0.65, h.x)) * (g2 + 0.7 * g3))), 0.0);
+	// 清楚靠雲邊的小碎片（照片 20）：約 50～200 m，不分方向，邊上、縫旁、薄的地方才咬，厚的中間平順
+	//   一塊一塊有的碎、有的平順。大片薄紗到處都薄，全咬會像砂紙，只留一點；哪裡是薄紗照世界位置分（分布圖成塊的只有原點頭頂那一帶，每 88、136 公里重複），不看鏡頭
+	float2 r0 = F2((p.x - 5298.0) * c + (p.y + 4064.0) * s, (p.y + 4064.0) * c - (p.x - 5298.0) * s); const float Lp = kind < 0.5 ? 88000.0 : 136000.0; r0.x -= Lp * floor(r0.x / Lp + 0.5); r0.y -= Lp * floor(r0.y / Lp + 0.5);
+	const float veil = smoothstep(9500.0, 16500.0, sqrt(r0.x * r0.x + r0.y * r0.y) + 5000.0 * (h.x - 0.5));
+	const float ed = has * lerp(0.45 + 0.55 * smoothstep(-0.10, 0.16, g2 + 0.5 * q), 0.4 * smoothstep(-0.10, 0.16, g2 + 0.5 * q), veil) * lerp(0.15, 1.0, 1.0 - smoothstep(0.12, 0.45, y)), wx = 1.0 - smoothstep(9.0, 18.0, pix);
+	float x1 = AZRH_N(F3((p.x * 0.77 - p.y * 0.64) / 370.0, (p.y * 0.77 + p.x * 0.64) / 370.0, o + 0.37 + 0.27 * p.y / 370.0), max(log2(pix * 128.0 / 370.0), 0.0)).x - 0.5, x2 = 0.0;
+	if (wx > 0.0) x2 = wx * (AZRH_N(F3((p.x * 0.34 + p.y * 0.94) / 145.0, (p.y * 0.34 - p.x * 0.94) / 145.0, o + 0.64 + 0.31 * p.x / 145.0), max(log2(pix * 128.0 / 145.0), 0.0)).x - 0.5);
+	y = max(y * (1.0 + ed * (1.8 * x1 + 1.6 * x2)), 0.0);
+	return y * smoothstep(0.028, 0.168, y);
 }
 // 冰晶往下掉、被風拖著走：同一條雲絲低處偏向一邊，飛穿過去才是立體的，不是一張紙
 // d、s＝視線方向、這一點的實際斜率（離地面高度每公尺變多少）
