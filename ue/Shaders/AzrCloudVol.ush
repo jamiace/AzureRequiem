@@ -3,7 +3,7 @@
 //   規則：1. 形狀只看世界座標。鏡頭遠近只決定讀多糊的縮小層（和一般貼圖一樣），不看鏡頭高度、不換另一套雲。
 //         2. 沒有自發光。陽光、雲和雲互相遮光都由引擎沿太陽方向算；這裡只另外給「看得到多少天、多少海」。
 //   VolS：R8 線性，2048×2048×64。離雲面多遠（m，正＝裡面）＝值 × 640 − 384。水平一圈 87.1 km、會重複；高度 700～5,308 m。
-//   VolV：RGBA8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海、B＝多濃（0＝薄紗、1＝最濃；沒有 D.u8 時全部 1）、A＝這一格屬於哪朵雲（第 0～10 層厚實排名、11～20 離中心往東、21～31 往北，±8 km；只有雲區西緣用）。
+//   VolV：RGBA8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海、B＝多濃（0＝薄紗、1＝最濃；沒有 D.u8 時全部 1）、A＝沒有用到（以前給雲區西緣）
 // 離線飛行工具（tools/ue/cloud_vol/fly.cpp）直接編譯這個檔，所以向量一律用 F2、F3 寫。數值全部【提案】。
 // =====================================================================================================
 #pragma once
@@ -14,7 +14,6 @@
 #define AZRV_S(uvw, l) VolS.SampleLevel(Smp, uvw, l).r
 #define AZRV_V(uvw, l) VolV.SampleLevel(Smp, uvw, l).rg
 #define AZRV_D(uvw, l) VolV.SampleLevel(Smp, uvw, l).b
-#define AZRV_K(uvw, l) VolV.SampleLevel(Smp, uvw, l).a
 #define AZRV_N(uvw, l) Shape.SampleLevel(Smp, uvw, l)
 #define AZRV_ARGS Texture3D VolS, Texture3D VolV, Texture3D Shape, SamplerState Smp
 #define AZRV_PASS VolS, VolV, Shape, Smp
@@ -91,21 +90,7 @@ float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 }
 // 雲區以前有西緣：為了日落看得到太陽，往西約 250 km 沒有低雲，海平線就空一大段。導演 12-25 否決過這種空帶，12-26 又看到，已拿掉：到處都有雲，傳回 0＝一朵都不拿走
 //   要露出太陽只能換位置、時刻，不能再清空一片。檢查：tools/ue/cloud_vol/ring_gap.cpp
-float AzrVol_Edge(float x, float y) { return 0.0; }
-// 邊緣走到這裡，最單薄的幾成雲要拿掉
-float AzrVol_Need(float g) { return 1.02 * (1.0 - pow(1.0 - g, 1.9)); }
-// 靠近雲區的邊時，這朵雲該不該拿掉（正＝拿掉）。g＝AzrVol_Edge
-//   VolV 的 a 記著這一格屬於哪一朵（bake 先認好）：厚實排名、離那朵中心多遠。整朵用中心那一點決定去留，切口只會落在雲和雲之間的窄處
-//   切口跟著高度和位置彎來彎去（±90 m 左右），又讀糊一級，不然是一面垂直的平牆、下緣像一排梳齒
-float AzrVol_Cut(float3 u, float3 m, float pix, float g, AZRV_ARGS)
-{
-	float2 w = F2(0.00069 * (sin(m.z / 61.0 + m.y / 97.0) + 0.7 * sin(m.z / 137.0 - m.x / 83.0 + 1.3)), 0.00069 * (sin(m.z / 71.0 + m.x / 89.0 + 2.1) + 0.7 * sin(m.z / 149.0 + m.y / 79.0)));      // 60 m
-	float l = min(max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 1.0), 2.0), k = AZRV_K(F3(u.x + w.x, u.y + w.y, 0.16), l), n = AzrVol_Need(g);
-	if (abs(n - k) < 0.35) n = AzrVol_Need(AzrVol_Edge(m.x + 16000.0 * AZRV_K(F3(u.x + w.x, u.y + w.y, 0.5), l) - 8031.0, m.y + 16000.0 * AZRV_K(F3(u.x + w.x, u.y + w.y, 0.83), l) - 8031.0));
-	return 6000.0 * (n - k);
-}
 // 離雲面多遠（m，正＝裡面）。pix＝一個像素在這裡多寬（m）
-//   靠近雲區的邊時一朵一朵拿掉，先拿單薄的、最後留下最厚實的幾群；留下來的維持原樣。以前是每朵從四面往內縮最多 300 m：外皮沒了只剩一堆圓球，雲底不在同一高度、收成尖角，連著的地方斷成孤立的小碎塊（島的連續片，兩位專家）
 float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
@@ -118,9 +103,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		if (AzrDisSel != 1) b = o.far > 400.0 ? -o.far : AzrDis_Dist(o, AzrVol_Raw(m + o.d, l, AZRV_PASS));
 		return max(a, b);
 	}
-	float3 u = AzrVol_Uvw0(m); float s = AzrVol_Raw(m, l, AZRV_PASS), g = AzrVol_Edge(m.x, m.y);
-	if (g <= 0.0 || s < -60.0) return s;
-	return max(s - 2.0 * max(AzrVol_Cut(u, m, pix, g, AZRV_PASS), 0.0), -60.0);
+	return AzrVol_Raw(m, l, AZRV_PASS);
 }
 // 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
 // 濃度圖在雲塔團塊的邊上一格（85 m）就從 1 掉到接近 0，薄層會被切成筆直的一刀。所以再讀糊過的一份往外接：貼著團塊還是 1，往外約 300 m 慢慢降到薄層的淡【提案】
@@ -135,9 +118,8 @@ float AzrVol_Den(float3 m, float pix, AZRV_ARGS)
 // 有飛機時，鏡頭前的霧多濃：只看糊過一級的大塊雲形，不看小鼓包。看小鼓包時，飛機出雲途中先清楚、又被一小團蓋住、再清楚，像忽隱忽現（28.1 秒連續拍）
 float AzrVol_Haze(float3 m, AZRV_ARGS)
 {
-	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT, g = AzrVol_Edge(m.x, m.y);
+	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT;
 	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_Sum(m); if (!AzrDis_Orig(o)) s -= o.cut; else if (AzrDis_Mixing(o)) s = -90.0 + (s + 90.0) * (1.0 - o.rest); }      // 遊戲事件
-	if (g > 0.0 && s > -90.0) s -= 2.0 * max(AzrVol_Cut(u, m, 1.0, g, AZRV_PASS), 0.0);
 	return 0.985 * smoothstep(-90.0, 90.0, s);
 }
 // 雲裡面哪裡濃、哪裡淡（1＝照舊）。外面的乾空氣一團團捲進來，雲裡不是一樣濃；不然隨便飛進哪片厚雲都是一整片平灰，飛機也一直是同一個淡影（導演 12-26：「你有沒有想讓我看的意思？」）
@@ -317,21 +299,6 @@ AzrVolPt AzrVol_Toward(AzrVolPt P, float ShadowCm, float3 L) { if (ShadowCm > 0.
 // 給引擎跳步用：1＝這裡可能有雲。不拿來算濃度。空的地方一次跳約 100 m（8 步），雲面往外還會鼓約 45 m、再加 40 m 薄水氣，所以 185 m 外就要開始細看；只留 105 m 時薄霧有的被跳過，近雲上會多一條平滑的弧線
 //   海面倒影（天光擷取）和主畫面共用同一個跳步數，但一步長得多，跳 14 步會整片雲跨過去，倒影只剩藍天，海暗四成（爬升 0 秒實拍，只改跳步數 4 → 14 就重現）。所以倒影不跳
 float AzrVol_Near(AzrVolPt P, AZRV_ARGS) { if (ResolvedView.RealTimeReflectionCapture > 0.0) return 1.0; return AzrVol_Dist(P.m, P.pix, AZRV_PASS) > -185.0 - P.pix ? 1.0 : 0.0; }
-//   雲區西邊被拿掉的雲（AzrVol_Dist 把它夾在 -60）也算空的：以前看不到卻整朵照走，日落 150 秒要錄兩個多小時。離線抽約 3,000 萬個空點，新判定說空的地方往外 110 m 內沒有一點看得到的雲
-//   只給看畫面的取樣用。往太陽的取樣一步可以長到兩公里，只看中間一點會把同一步裡看得到的雲也跳過，背光面就多一塊直邊的亮斑（日落 50 秒實拍）
-float AzrVol_NearView(AzrVolPt P, AZRV_ARGS)
-{
-	if (ResolvedView.RealTimeReflectionCapture > 0.0) return 1.0;
-	float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS), lim = -185.0 - P.pix, g = AzrVol_Edge(P.m.x, P.m.y);
-	if (s <= lim) return 0.0;
-	if (g > 0.0 && s <= 0.0)
-	{
-		// 往四邊各 130 m 也都是被拿掉的才算空，跳過去時才不會漏掉隔壁留著的雲
-		float lo = 1e9; [loop] for (int k = 0; k < 4; k++) { float3 q = P.m + F3(k < 2 ? 260.0 * float(k) - 130.0 : 0.0, k < 2 ? 0.0 : 260.0 * float(k) - 650.0, 0.0); lo = min(lo, AzrVol_Cut(AzrVol_Uvw(q), q, P.pix, AzrVol_Edge(q.x, q.y), AZRV_PASS)); }
-		if (lo > 200.0) return 0.0;
-	}
-	return 1.0;
-}
 // 這一步的平均消光（1/m）和凹縫。一步 12 m、雲邊只有幾公尺寬：只看一個點會起顆粒，飛出雲時薄霧一格就不見。看畫面的取樣在這一步裡平均取四點；往太陽的取樣只看一點
 float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {

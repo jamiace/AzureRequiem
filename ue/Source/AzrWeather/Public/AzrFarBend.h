@@ -14,7 +14,7 @@ namespace AzrFarBend
 		return WorldCm - FVector(0.0, 0.0, 100.0 * azr::farbend::DropM(FVector::Dist2D(WorldCm, CamCm) * 0.01));
 	}
 
-	/** 每格呼叫。整個在 40 km 內：位移整個關掉，和沒有這個功能時走一樣的路；有一角在外面：打開，並把剔除範圍放大到包得住下移量 */
+	/** 每格呼叫。整個在 6 km 內：位移整個關掉，和沒有這個功能時走一樣的路；有一角在外面：打開，並把剔除範圍放大到包得住下移量 */
 	inline void Update(UPrimitiveComponent* C, const FVector& CamCm)
 	{
 		if (!C || !C->IsRegistered()) return;

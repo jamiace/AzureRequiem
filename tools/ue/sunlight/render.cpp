@@ -45,7 +45,6 @@ static inline float4 noise4(float3 u, float l) { auto a = SH.at(T3(u), l); retur
 #define AZRV_S(u, l) VS.at(T3(u), l, 0)
 #define AZRV_V(u, l) F2(1, 1)
 #define AZRV_D(u, l) VV.at(T3(u), l, 2)
-#define AZRV_K(u, l) VV.at(T3(u), l, 3)
 #define AZRV_N(u, l) noise4(u, l)
 #define AZRV_ARGS int _
 #define AZRV_PASS 0
@@ -290,7 +289,9 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 			const float pw = 2 * sqrtf(J[8] * J[8] + J[9] * J[9] + J[10] * J[10]) / W, jit = J[65] > 0 ? J[65] : g.f() /* J[65]：整張用同一個起點，量「換起點會差多少」 */; AzrVolK = pw * min(max(dot(d, norm(float3(J[14], J[15], J[16]))), .6f), 1.f) /* 同 AzrVol_Pt */; float3 Q[3], E; float pw_ = 0; t = 0; Q[0] = Q[1] = Q[2] = E;
 			for (int it = 0; it < 20000 && t < J[17] * 1000 && T > .005f; it++)
 			{
-				float3 p = cam + d * t, m = wpos(p); if (m.z > ztop && d.z >= 0) break; if (m.z < 0 || (m.z < AZRV_Z0 && d.z + t / 6360000.f <= 0 && t > 1)) break;
+				float3 p = cam + d * t, m = wpos(p); if (m.z > ztop && d.z >= 0) break; if (m.z < 0) break;
+				// 在雲底下往下看：碰得到海就結束；碰不到（擦過海平線）就跳到地球彎回雲底的地方。以前一往下看就結束，海平線上面那一度永遠少掉遠方的雲
+				if (const float sl = d.z + t / 6360000.f; m.z < AZRV_Z0 && sl <= 0 && t > 1) { const float q = sl * sl * 6360000.f; if (m.z - q * .5f <= 0) break; t += (-sl + sqrtf(sl * sl + 2 * (AZRV_Z0 - m.z) / 6360000.f)) * 6360000.f; continue; }
 				// 走法照 Unreal 那邊（CloudStepM）：每步固定 25 m、起點每條視線錯開，一步裡平均取四點，打光算在步子中間
 				const float dt = J[27]; static const float SK0 = getenv("AZR_STEPK") ? atof(getenv("AZR_STEPK")) : 1.f; const float SK = J[66] > 0 ? engstep(cam, d, ztop, dt) : SK0;      /* 引擎每步實際長度 ÷ StepM */ if (it == 0) { t += jit * dt * SK; continue; } float pix = t * AzrVolK, s = AzrVol_Dist(m, pix, 0); const float skip = hiOn ? AzrHi_SkipSteps(dt) : floorf(100.f / dt);
 				if (hiOn && m.z > AZRH_Z0)

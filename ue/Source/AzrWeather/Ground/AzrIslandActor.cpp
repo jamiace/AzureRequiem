@@ -34,6 +34,14 @@ namespace
 	// 手機版：高度圖不在 D 槽，改讀下載到手機裡的檔（AzrMobileGameMode 進關前設定）；空＝照原本的路徑
 	TAutoConsoleVariable<FString> CVarIslandFile(TEXT("azr.IslandFile"), TEXT(""), TEXT("島的高度圖檔（完整路徑，空＝預設）"));
 	TAutoConsoleVariable<FString> CVarRockFile(TEXT("azr.RockHeightFile"), TEXT(""), TEXT("岩石高度檔（完整路徑，空＝預設）"));
+	// 量時間、比省法用的開關（tools/ue/island_perf/README.md）：遊戲中改就生效；預設＝現在的樣子
+	TAutoConsoleVariable<int32> CVarTrees(TEXT("azr.IsleTrees"), 1, TEXT("島上的樹：1 畫、0 不畫"));
+	TAutoConsoleVariable<int32> CVarTreeShadow(TEXT("azr.IsleTreeShadow"), 1, TEXT("樹投影子：1 投、0 不投"));
+	TAutoConsoleVariable<int32> CVarRock(TEXT("azr.IsleRock"), 1, TEXT("立體島（岩壁和地面）：1 畫、0 不畫"));
+	TAutoConsoleVariable<int32> CVarRockShadow(TEXT("azr.IsleRockShadow"), 1, TEXT("立體島投影子：1 投、0 不投"));
+	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 1, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）"));
+	TAutoConsoleVariable<int32> CVarTreeMesh(TEXT("azr.IsleTreeMesh"), 0, TEXT("樹的網格：0 現在的（遠處保面積）、1 遠處換成 Unreal 內建的體素替身"));
+	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 1, TEXT("樹分成幾乘幾塊：1 整座島一份（現在的）、8 分 64 塊"));
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
 
 	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
@@ -407,14 +415,31 @@ void AAzrIslandActor::UpdateLook()
 {
 	const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld());
 	const int32 Look = D ? D->Target().I(azrw::P::CloudLook) : 0;
-	if (Look == LookApplied || TileComponents.Num() == 0) return;
-	LookApplied = Look;
+	if (TileComponents.Num() == 0) return;
+	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16), TreeMesh = CVarTreeMesh.GetValueOnGameThread(), Ground = CVarGround.GetValueOnGameThread();
+	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bTreeShadow = CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = CVarRockShadow.GetValueOnGameThread() != 0;
+	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0));
+	if (Look == LookApplied && Key == SwitchApplied) return;
+	if (LookApplied >= 0 && (Tiles != SwitchApplied.X || TreeMesh != SwitchApplied.Y))      // 換網格、換分塊要重種（只有量測時才會改）
+	{
+		for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
+		Groves.Reset();
+		PlantGroves();
+	}
+	LookApplied = Look; SwitchApplied = Key;
 	UMaterialInterface* Real = Look == 1 ? Cast<UMaterialInterface>(RealTerrainMaterial.TryLoad()) : nullptr;
+	if (Real && (Ground == 1 || Ground == 2))
+	{
+		const TCHAR* Path = Ground == 1 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_One.M_AzrIslandReal_One") : TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_NoNear.M_AzrIslandReal_NoNear");
+		if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, Path)) Real = T;
+		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（1 要先跑 build_island_real.py，2 要加 AZR_ISLE_TESTS=1）"), Path);
+	}
+	else if (Real && Ground == 3) if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial)) Real = T;
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
 	for (UProceduralMeshComponent* C : TileComponents) for (int32 L = 0; L < C->GetNumSections(); L++) C->SetMaterial(L, Mat);
-	for (UInstancedStaticMeshComponent* C : Groves) C->SetVisibility(Real != nullptr);
+	for (UInstancedStaticMeshComponent* C : Groves) { C->SetVisibility(Real != nullptr && bTrees); C->SetCastShadow(bTreeShadow); }
 	const bool bRock = Real && RockTiles.Num() > 0;      // 真立體的島自己投影子：看到的和投影子的是同一份，影子才不會一塊塊忽有忽無
-	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Real ? Real : Mat); C->SetVisibility(bRock); }
+	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Real ? Real : Mat); C->SetVisibility(bRock && bRockOn); C->SetCastShadow(bRockShadow); }
 	for (UProceduralMeshComponent* C : TileComponents) C->SetVisibility(!bRock);
 	for (UStaticMeshComponent* C : ShadowTiles) { if (TerrainMaterial) C->SetMaterial(0, TerrainMaterial); C->SetVisibility(!bRock); }      // 投影子的也要跟著下彎，不能用引擎預設材質
 }
@@ -422,8 +447,10 @@ void AAzrIslandActor::UpdateLook()
 void AAzrIslandActor::PlantGroves()
 {
 	TArray<UStaticMesh*> Meshes;
+	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16);
+	const TCHAR* Prefix = CVarTreeMesh.GetValueOnGameThread() == 1 ? TEXT("SM_AzrGroveVox_") : TEXT("SM_AzrGrove_");
 	for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")})      // 闊葉混合、平頂寬冠、松、灌叢、高矮雜木（tools/ue/make_grove_meshes.py）
-		if (UStaticMesh* S = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Meshes/SM_AzrGrove_%s.SM_AzrGrove_%s"), K, K), nullptr, LOAD_Quiet | LOAD_NoWarn)) Meshes.Add(S);
+		if (UStaticMesh* S = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Meshes/%s%s.%s%s"), Prefix, K, Prefix, K), nullptr, LOAD_Quiet | LOAD_NoWarn)) Meshes.Add(S);
 	if (Meshes.Num() < 5) { UE_LOG(LogAzrIsland, Warning, TEXT("沒有樹的網格（先跑 ue/Scripts/build_island_real.py）：島上不種樹")); return; }
 	const FVector C0 = GetActorLocation() * 0.01;
 	const double Step = GroveSpacingM;
@@ -453,24 +480,35 @@ void AAzrIslandActor::PlantGroves()
 		}
 	});
 	int32 Total = 0;
+	const double TileCm = 200.0 * IslandHalfM / Tiles;
 	for (int32 K = 0; K < 5; K++)
 	{
-		TArray<FTransform> All;
-		for (TArray<FTransform>& R : Rows[K]) All.Append(R);
-		// 有 Nanite 時引擎自己依遠近簡化；沒有的平台（手機）改用會依距離換網格、整群剔除的元件，不然每一叢都畫滿
-		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, DoesPlatformSupportNanite(GMaxRHIShaderPlatform) ? UInstancedStaticMeshComponent::StaticClass() : UHierarchicalInstancedStaticMeshComponent::StaticClass());
-		C->SetStaticMesh(Meshes[K]);
-		C->SetMobility(EComponentMobility::Movable);
-		C->SetupAttachment(RootComponent);
-		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->bAffectDistanceFieldLighting = false;
-		C->bAffectDynamicIndirectLighting = false;
-		C->RegisterComponent();
-		C->AddInstances(All, false, true, false);
-		Groves.Add(C);
-		Total += All.Num();
+		// 分塊時每一塊自己的範圍比較小：只有真的在 40 km 外的塊才要算下彎，鏡頭外的整塊不送；樹的位置、大小完全一樣
+		TArray<TArray<FTransform>> Cells; Cells.SetNum(Tiles * Tiles);
+		for (TArray<FTransform>& R : Rows[K]) for (const FTransform& T : R)
+		{
+			const FVector P = T.GetLocation();
+			const int32 U = FMath::Clamp(int32((P.X - (C0.X - IslandHalfM) * 100.0) / TileCm), 0, Tiles - 1), V = FMath::Clamp(int32((P.Y - (C0.Y - IslandHalfM) * 100.0) / TileCm), 0, Tiles - 1);
+			Cells[U * Tiles + V].Add(T);
+		}
+		for (const TArray<FTransform>& All : Cells)
+		{
+			if (All.Num() == 0) continue;
+			// 有 Nanite 時引擎自己依遠近簡化；沒有的平台（手機）改用會依距離換網格、整群剔除的元件，不然每一叢都畫滿
+			UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, DoesPlatformSupportNanite(GMaxRHIShaderPlatform) ? UInstancedStaticMeshComponent::StaticClass() : UHierarchicalInstancedStaticMeshComponent::StaticClass());
+			C->SetStaticMesh(Meshes[K]);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetupAttachment(RootComponent);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->bAffectDistanceFieldLighting = false;
+			C->bAffectDynamicIndirectLighting = false;
+			C->RegisterComponent();
+			C->AddInstances(All, false, true, false);
+			Groves.Add(C);
+			Total += All.Num();
+		}
 	}
-	UE_LOG(LogAzrIsland, Log, TEXT("樹叢 %d 叢（五種網格，每叢 4～8 棵加灌木；灌叢沒有喬木）"), Total);
+	UE_LOG(LogAzrIsland, Log, TEXT("樹叢 %d 叢、%d 份元件（%s，每叢 4～8 棵加灌木；灌叢沒有喬木）"), Total, Groves.Num(), Prefix);
 }
 
 void AAzrIslandActor::Tick(float DeltaSeconds)
@@ -478,7 +516,7 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	UpdateLook();
 	UpdateLods(false);
-	// 40 km 外跟著海面往下彎（ue/docs/far-bend.md）；近處的塊整個關掉，和以前一樣
+	// 6 km 外跟著海面往下彎（ue/docs/far-bend.md）；近處的塊整個關掉，和以前一樣
 	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
 	{
 		const FVector C0 = Cam->GetCameraLocation();

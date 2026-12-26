@@ -137,6 +137,7 @@ private:
 	double RockHeight(double Xm, double Ym) const;
 	void BuildShoreTexture();
 	int32 LookApplied = -1;
+	FIntVector4 SwitchApplied = FIntVector4(1, 0, 0, 15);      // 上次套用的量測開關（分塊、樹網格、地面材質、畫不畫）
 	double IslandHalfM = 0;
 	/** 外觀換了（天氣參數 CloudLook）就換地表材質、顯示或藏起樹 */
 	void UpdateLook();

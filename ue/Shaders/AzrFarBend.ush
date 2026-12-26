@@ -1,11 +1,11 @@
 // 遠處下彎：遠方的東西跟著海面一起往下移，永遠貼著海。海、島、樹、船、建築、飛機、飛彈、爆炸、煙都用這一條，不要各寫各的。
 //   只改畫面（材質的 World Position Offset）；物理、碰撞、命中判定、雷達距離一律用原本的平面座標。
 //   C++ 同一條式子在 ue/Source/AzrWeather/Public/Core/AzrFarBendCore.h；兩邊的數字由 tools/ue/far_bend_check.py 比對。
-//   40 km（131,000 ft）以內完全是 0；40～100 km 漸入；100 km 以外是地球的 d²/2R，和雲（AzrSkyKit.ush 的 AZR_KIT_2R）同一個半徑。
+//   6 km（19,700 ft）以內完全是 0；6～20 km 漸入；20 km（65,600 ft）以外是地球的 d²/2R，和雲（AzrSkyKit.ush 的 AZR_KIT_2R）同一個半徑。
 #pragma once
 static const float AZR_FARBEND_2R = 12720000.0;      // 地球半徑 6,360 km 的兩倍（m）
-static const float AZR_FARBEND_NEAR = 40000.0;       // 這個距離以內不動（m）
-static const float AZR_FARBEND_FULL = 100000.0;      // 這個距離以外照地球（m）
+static const float AZR_FARBEND_NEAR = 6000.0;        // 這個距離以內不動（m）；照地球也只差 3 m
+static const float AZR_FARBEND_FULL = 20000.0;       // 這個距離以外照地球（m），和雲同一條弧
 static const float AZR_FARBEND_CAP = 2000000.0;      // 海面網格鋪到 10,000 km：最多往下這麼多（m）
 
 /** 離鏡頭水平距離 distM（m）的地方往下移多少（m） */

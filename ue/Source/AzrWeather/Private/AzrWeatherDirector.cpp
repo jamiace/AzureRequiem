@@ -1437,6 +1437,9 @@ void AAzrWeatherDirector::SetPlaneShade(const FVector& PosCm, const FVector& Fwd
 	Set(TEXT("PlanePos"), PosCm / 100.0, 1.0); Set(TEXT("PlaneFwd"), Fwd, TipM); Set(TEXT("PlaneUp"), Up, 0.0);
 }
 
+static TAutoConsoleVariable<float> CVarLocalExp(TEXT("azr.LocalExposure"), 1.f, TEXT("傍晚的局部曝光：1＝照 TrueSunCamera、0＝關（並排比對用）"));
+static TAutoConsoleVariable<float> CVarLocalExpHi(TEXT("azr.LocalExposure.Highlight"), 0.f, TEXT("試拍用：高光反差剩幾成；0＝照 TrueSunCamera"));
+static TAutoConsoleVariable<float> CVarLocalExpDetail(TEXT("azr.LocalExposure.Detail"), 0.f, TEXT("試拍用：小地方的明暗放大幾倍；0＝照 TrueSunCamera"));
 /** 局部曝光：亮的大區塊壓、暗的大區塊提，小地方的明暗另外放大 */
 static void SetLocalExposure(FPostProcessSettings& S, bool bOn, float Highlight, float Shadow, float Detail)
 {
@@ -1693,11 +1696,12 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
-	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight))
+	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone))
 	{
 		LastTrueSunHaze = Hz;
 		LastTrueSunDayHaze = Dh;
 		LastTrueSunTwilight = Tw;
+		LastTrueSunOzone = O3;
 		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
 		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
@@ -1711,7 +1715,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SkyComp->SetMieAnisotropy(F(Mix(.8, .86)));
 		SkyComp->SetMieExponentialDistribution(F(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0)));
 		SkyComp->SetRayleighScattering(FLinearColor(F(Mix(azrw::kTrueSunRayleigh[0], azrw::kTrueSunHazeRayleigh[0])), F(Mix(azrw::kTrueSunRayleigh[1], azrw::kTrueSunHazeRayleigh[1])), F(Mix(azrw::kTrueSunRayleigh[2], azrw::kTrueSunHazeRayleigh[2]))));
-		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); return F(V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw); };
+		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(T + (azrw::kTrueSunDuskOzone[I] - T) * O3); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
 	}
 
@@ -1740,7 +1744,10 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ExpandGamut = 1.f;
 	// 傍晚的局部曝光：引擎內建。三個都是 1 時等於沒開
 	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(SunState.elevationDeg);
-	SetLocalExposure(S, true, F(Cam.highlight), F(Cam.shadow), F(Cam.detail));
+	{
+		const float On = FMath::Clamp(CVarLocalExp.GetValueOnGameThread(), 0.f, 1.f), Hi = CVarLocalExpHi.GetValueOnGameThread(), De = CVarLocalExpDetail.GetValueOnGameThread();
+		SetLocalExposure(S, true, FMath::Lerp(1.f, Hi > 0.f ? Hi : F(Cam.highlight), On), FMath::Lerp(1.f, F(Cam.shadow), On), FMath::Lerp(1.f, De > 0.f ? De : F(Cam.detail), On));
+	}
 	// 太陽的光暈：引擎的泛光，細的幾層收小、寬的加大
 	S.bOverride_BloomIntensity = true;
 	S.BloomIntensity = F(azrw::kTrueSunBloom);

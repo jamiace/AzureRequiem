@@ -7,7 +7,6 @@ static Vol VS, VV; static Noise SH; static thread_local int G; static thread_loc
 #define AZRV_S(u, l) VS.at(u, l, 0)
 #define AZRV_V(u, l) F2(VV.at(u, l, 0), VV.at(u, l, 1))
 #define AZRV_D(u, l) VV.at(u, l, 2)
-#define AZRV_K(u, l) VV.at(u, l, 3)
 #define AZRV_N(u, l) (G++, SH.at(u, l))
 #define AZRV_ARGS int _
 #define AZRV_PASS 0
