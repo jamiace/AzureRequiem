@@ -3,6 +3,7 @@
   "bend": {
     "M_AzrIslandReal": "build_island_real.py:terrain",
     "M_AzrIslandReal_One": "build_island_real.py:terrain",
+    "M_AzrIslandReal_Tree": "build_island_real.py:terrain",
     "M_AzrIslandReal_NoNear": "build_island_real.py:terrain",
     "M_AzrGrove": "build_island_real.py:grove",
     "M_AzrIslandTerrain": "build_ground_content.py:build_terrain"
@@ -12,6 +13,10 @@
     "M_AzrOceanV2": "AzrOceanV2.ush:AzrOceanV2_WPO"
   },
   "exempt": {
+    "M_AzrGroveCard": "樹的圖片：只在鏡頭 4.8 km 內畫，下彎從 6 km 外才開始",
+    "M_F14_Skin": "主角飛機（匯入的本機模型）：永遠離鏡頭 100 m 內，下彎從 6 km 外才開始",
+    "M_F14_Dark": "同 M_F14_Skin",
+    "M_F14_Glass": "同 M_F14_Skin",
     "M_AzrF14": "錄影裡的主角飛機：永遠離鏡頭 100 m 內，下彎從 6 km 外才開始（ue/docs/f14.md）",
     "M_AzrF14Glass": "同 M_AzrF14",
     "M_AzrF14Flame": "同 M_AzrF14（後燃器，離飛機 12 m 內）",

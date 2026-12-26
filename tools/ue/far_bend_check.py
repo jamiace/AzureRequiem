@@ -177,7 +177,7 @@ def registry():
     miss = sorted("%s（%s）" % (k, v) for k, v in found.items() if k not in known and k not in prefix)
     check(not miss, "程式裡提到的材質都登記了" + ("；沒登記：" + "、".join(miss) if miss else "（%d 個）" % len(known)))
     check(not engine, "沒有直接用引擎內建材質畫東西" + ("：%s" % engine if engine else ""))
-    dead = sorted(known - set(found))
+    dead = sorted(k for k in known - set(found) if "匯入的本機模型" not in str(reg["exempt"].get(k, "")) and "同 M_F14_Skin" != reg["exempt"].get(k))      # 只在 ROG 本機的模型，repo 裡找不到名字
     check(not dead, "名單上沒有已經刪掉的材質" + ("：" + "、".join(dead) if dead else ""))
     for name, where in reg["bend"].items():
         f, fn = where.split(":"); src = read("ue/Scripts/" + f)
@@ -187,7 +187,8 @@ def registry():
             check("far_bend.tiers(mat)" in src, "%s 有建位移上限分級" % name)
         check("far_bend.wire(" in body and name in src, "%s 有接（%s）" % (name, where))
         if f != "build_ground_content.py":
-            check("MaterialExpressionWorldPosition" not in src, "%s 的像素都用還原過的世界座標" % f)
+            card = next((ast.get_source_segment(src, n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "card"), "")      # 樹的圖片登記在不用彎的名單
+            check("MaterialExpressionWorldPosition" not in src.replace(card, "") if card else "MaterialExpressionWorldPosition" not in src, "%s 的像素都用還原過的世界座標" % f)
     for name, where in reg["sea"].items():
         f, fn = where.split(":"); s = read("ue/Shaders/" + f)
         check("AzrFarBend_DropM(" in s[s.index(" %s(" % fn):], "%s 用共用的函式（%s）" % (name, where))
