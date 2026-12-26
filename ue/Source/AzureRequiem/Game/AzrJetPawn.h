@@ -99,7 +99,8 @@ private:
 	azr::ControlInput LastInput;
 	TSharedPtr<class SAzrFlightHud> HudView;
 	double DragX = 0, DragY = 0;
-	double ClockRate = 60, ClockNow = -1;      // 時間流速：每分鐘走一小時（同網頁版一般關卡）；-AzrHoldTime＝停在起始時刻，拍照比對用
+	static constexpr double SunSpeed = 8, SunSpeedMin = 6, SunSpeedMax = 10;      // 太陽比真實世界快幾倍：導演 12-27「大約只比真實世界快6~10倍」（8 是中間值【提案】）
+	double ClockRate = SunSpeed, ClockNow = -1;      // 時間流速；-AzrHoldTime＝停在起始時刻、-AzrSunSpeed=N＝6～10 倍，兩個都是拍照、量測用
 	azrui::FSettings Settings; TSharedPtr<class SAzrMenu> Menu;
 	azr::FlightInputProcessor TestInput;      // 手把測試頁：和飛行用同一套解析，但不影響飛機
 	bool bTitle = false, bFrozen = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
