@@ -20,10 +20,14 @@
 AZRD_STATIC int AzrDisN = 0;                  // 現在有幾顆。每支著色器一開始填好
 AZRD_STATIC float4 AzrDisA[AZRD_MAX];         // x、y＝爆心（東、北，m，雲的座標）、z＝洞的半徑 R（m）、w＝外緣 R2（m）。[0]＝最新的一顆
 AZRD_STATIC float4 AzrDisB[AZRD_MAX];         // x＝洞裡的雲削掉幾公尺（AZRD_GONE＝全沒、0＝長回來了）、y＝往外推幾成（0～1）、z＝雲環最多抬高幾公尺、w＝雲環加濃（0＝不加）
+AZRD_STATIC float3 AzrDisFireAt;              // 火光在哪裡（東、北、高，m，雲的座標）。好幾顆時只算最亮的一顆（同網頁版）
+AZRD_STATIC float3 AzrDisFire;                // 火光多亮（紅綠藍，白天的太陽約 1.2）；全 0＝沒有
+static const float AZRD_FIRE_CD = 100000.0;   // 上面的 1 等於多少 cd/m²：讓火光和下午太陽的比例跟網頁版差不多【提案】
 static const float AZRD_GONE = 560.0;         // 貼圖裡雲面最深只存到 256 m，削這麼多一定沒有了
 static const float AZRD_BAND = 0.16;          // 洞邊凹凸的寬度：R 的幾成【提案】
 // 每支著色器一開始呼叫一次（不呼叫＝沒有事件）。沒用到的那顆傳全 0
 void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { AzrDisA[0] = A0; AzrDisB[0] = B0; AzrDisA[1] = A1; AzrDisB[1] = B1; AzrDisN = A0.z > 1.0 ? (A1.z > 1.0 ? 2 : 1) : 0; }
+void AzrDis_SetFire(float3 At, float3 Col) { AzrDisFireAt = At; AzrDisFire = Col; }
 struct AzrDisPt { float3 q; float cut; float gain; float grow; float far; };      // q＝去哪裡讀、cut＝雲面往裡削幾公尺、gain＝濃度乘幾倍、grow＝這裡的座標被壓縮最多幾倍（跨步時要除）、far＝離有雲的地方至少多遠（m，0＝不知道）
 // x、y、z（東、北、高，m）→ 被推開之前在哪裡
 //   離爆心 r。r ≤ R：整塊往外推，q＝r ×（1 − 推）；R～R2：推的量平滑收到 0；R2 以外不動。頭尾的斜率都接得上，不會有折線

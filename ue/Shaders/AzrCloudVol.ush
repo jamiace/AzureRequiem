@@ -170,6 +170,15 @@ float AzrVol_LightExt(float3 m, float3 L, float run, float pix, AZRV_ARGS)
 	for (int k = 0; k < n; k++) { float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, AZRV_PASS), pix, AZRV_PASS); e += AzrVol_Ext(f.x, pix, q.z, AzrVol_Den(q, pix, AZRV_PASS), f.y); }
 	return e / float(n);
 }
+// 核爆火光照亮雲（遊戲光源，不是畫上去的光）：這一點散射出來的亮度（cd/m²，還沒乘反照率和消光）。式子照網頁版 VolumetricSky.ts 的 uBlastEnergy 那一段：
+//   隨距離變暗、往爆心取幾點看隔著多少雲、厚雲裡來回彈的光。加到這一點的天空光（Sky）上就好。只在 AzrDisFire 不是 0 時呼叫
+float3 AzrVol_Fire(float3 m, AZRV_ARGS)
+{
+	const float3 v = AzrDisFireAt - m; const float r = max(sqrt(dot(v, v)), 1.0); const float3 L = v / r; float od = 0.0, t0 = 0.0;
+	for (int k = 0; k < 4; k++) { const float t1 = min(60.0 * pow(3.0, float(k)), r), h = 0.5 * (t0 + t1); const float3 q = m + L * h; const float s = AzrVol_Dist(q, AZRV_VOX, AZRV_PASS); if (s > -60.0) od += AzrVol_Ext(s, AZRV_VOX, q.z, AzrVol_Den(q, AZRV_VOX, AZRV_PASS), 0.0) * (t1 - t0); t0 = t1; }      // 到 1,620 m
+	const float x = 1.65 * od, ms = 0.0796 * (exp(-x) + 0.5 * exp(-0.5 * x) + 0.25 * exp(-0.25 * x) + 0.125 * exp(-0.125 * x)), direct = (0.21 + 0.54 * ms) * exp(-0.53 * od);
+	return AzrDisFire * (AZRD_FIRE_CD * (0.009 + 0.44 * direct) / (1.0 + r * r / 380000000.0));
+}
 // 第 t 公尺的這一點負責哪一段（m）。離鏡頭近：從上一點到這一點，第一點從鏡頭算起，不用判斷「是不是第一步」（引擎每步實際長度和 StepM 差約 1%，用判斷會有約 1% 的像素判錯，變成小黑點）；遠一點慢慢改回以這一點為中心，打光的位置才對
 float AzrVol_StepEnd(float t, float StepM) { return max(t, 0.0) + 0.5 * StepM * smoothstep(50.0, 125.0, t); }
 float2 AzrVol_StepRange(float t, float StepM) { return F2(AzrVol_StepEnd(t - StepM, StepM), AzrVol_StepEnd(t, StepM)); }

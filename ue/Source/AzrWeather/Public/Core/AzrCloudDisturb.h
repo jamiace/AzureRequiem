@@ -22,4 +22,13 @@ inline bool NukeDisturb(double east, double north, double alt, double cloudBase,
 	o.b[0] = float(560.0 * (1.0 - grow)); o.b[1] = float(push * settle); o.b[2] = float(std::min(850.0, r * 0.075) * (1.0 - grow)); o.b[3] = float((0.7 * std::exp(-t / 20.0) + 0.3) * (1.0 - grow));
 	return true;
 }
+// 火光（照 NukeFX.ts 的 flash、glow 和 BlastLight.ts 的顏色）：z＝火光多高（m）、rgb＝AzrDisFire。t 超過 47 秒就沒有了
+inline bool NukeFire(double alt, double t, float& z, float rgb[3])
+{
+	if (t < 0.0 || t > 47.0) return false;
+	const double cap = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0));      // 雲帽中心
+	const double fl = t < 0.04 ? t / 0.04 : 0.88 * std::exp(-(t - 0.04) / 0.76) + 0.12 * std::exp(-(t - 0.04) / 2.0), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0);
+	const double glow = std::max(ball, std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0)) * (1.0 - DisturbSmooth((t - 36.0) / 11.0)));      // 最後一段＝蕈狀雲散掉；網頁版看煙團還剩多少，這裡用時間代替【提案】
+	z = float(std::max(alt + 140.0, cap - 150.0)); const double a = fl * 14.0, b = glow * 1.1; rgb[0] = float(a + b); rgb[1] = float(a * 0.95 + b * 0.39); rgb[2] = float(a * 0.87 + b * 0.12); return true;
+}
 }
