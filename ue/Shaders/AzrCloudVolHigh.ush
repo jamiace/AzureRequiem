@@ -41,8 +41,12 @@ float AzrHi_SegAt(float t, float StepM)
 // 走向：(c, s)＝U 軸在世界的方向（東、北）；L＝一圈多大（m）
 float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float pix, AZRH_ARGS)
 {
-	float4 v = AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), max(log2(max(pix, 1.0) * 4096.0 / L), 0.0));
-	if (AzrDisN > 0) { const float k = AzrDis_Keep(F2(x, y)); v.x *= k; v.y *= k; v.z *= k; }      // 核彈：上層雲也挖洞（只有挖洞，沒有往外堆出雲環）
+	const float l = max(log2(max(pix, 1.0) * 4096.0 / L), 0.0); float4 v = AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), l);
+	if (AzrDisN > 0)      // 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃、恢復時兩片雲照比例混）。只差雲環沒有抬高：這幾層各有固定的上下界
+	{
+		const AzrDisPt o = AzrDis_Sum(F3(x, y, 0.0));
+		if (o.rest > 0.0) { const float X = x + o.d.x, Y = y + o.d.y, k = max(1.0 - o.cut / AZRD_GONE, 0.0) * o.gain; float4 w = AZRH_T(F2((X * c + Y * s) / L + off.x, (Y * c - X * s) / L + off.y), l); w.x *= k; w.y *= k; w.z *= k; const float a = o.rest, b = 1.0 - a; v.x = v.x * b + w.x * a; v.y = v.y * b + w.y * a; v.z = v.z * b + w.z * a; v.w = v.w * b + w.w * a; }
+	}
 	return v;
 }
 float4 AzrHi_Mid(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9397, -0.3420, 64000.0, F2(0.13, 0.37), pix, AZRH_PASS); }      // 走向方位 110 度

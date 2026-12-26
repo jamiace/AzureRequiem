@@ -219,11 +219,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	bool bCloudPassSunTried = false;
 	void PushCloudPass();
-	// 核彈推開雲（AzrCloudDisturb.cpp）
+	// 核彈推開雲（AzrCloudNuke.cpp）
 	struct FCloudNuke { double East, North, Alt, Age; };      // 位置是雲的座標（m，已扣掉引爆那一刻的風），洞跟著雲飄
 	TArray<FCloudNuke, TInlineAllocator<2>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
-	bool bDisturb = false, bDisturbSent = true;
+	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true;
 	float NukeHoldWas = -1.f;
 	void UpdateCloudDisturb(double Dt);
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */

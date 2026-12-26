@@ -15,6 +15,7 @@ namespace
 constexpr double kCloudBaseM = 1100.0;      // 固定立體雲的雲底（m）：衝擊波推到這個高度才開始有洞
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
+TAutoConsoleVariable<bool> CVarFold(TEXT("azr.Nuke.Fold"), false, TEXT("【提案】洞邊的雲不要橫向拉長；0＝完全照網頁版"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
 /** 鏡頭前方 Km 公里、離海面 AltM 公尺（引擎座標，cm） */
@@ -60,7 +61,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	}
 
 	const bool bWas = bDisturb;
-	bDisturb = false;
+	bDisturb = bDisturbFast = false;
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
 	int32 Slot = 0;
@@ -68,11 +69,12 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	for (FCloudNuke& N : CloudNukes)
 	{
 		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
+		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
 		if (azrw::NukeDisturb(N.East, N.North, N.Alt, kCloudBaseM, N.Age, D))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
-			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
+			DisB[Slot++] = FVector4f(D.b[0], D.b[1], CVarFold.GetValueOnGameThread() ? -D.b[2] : D.b[2], D.b[3]);
 			bDisturb = true;
 		}
 		float Z, Rgb[3];      // 好幾顆時只算最亮的那一顆（同網頁版）

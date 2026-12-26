@@ -41,16 +41,16 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p)
 	AzrDisPt o; o.d = F3(0.0, 0.0, 0.0); o.cut = 0.0; o.gain = 1.0; o.grow = 0.0; o.far = 0.0; o.rest = 0.0;
 	const float dx = p.x - A.x, dy = p.y - A.y, r2 = dx * dx + dy * dy, R = A.z, R2 = A.w; if (R <= 1.0 || B.x <= 0.0 || r2 >= R2 * R2) return o;
 	const float r = max(sqrt(r2), 1.0), W = max(R2 - R, 100.0), t = saturate((r - R) / W); o.rest = B.x * (1.0 - smoothstep(0.9 * R2, R2, r));
-	const float back = min(R * (1.0 - smoothstep(0.0, 1.0, t)), r), ux = dx / r, uy = dy / r, rho = 1.0 - back / r;
-	// 網頁版只有這一段：往爆心退 back。洞邊的雲都從爆心附近讀來，一小塊被拉成一大圈，橫向拉長 1/rho 倍。
-	//   解法：沿著圈走的時候，讀的位置照原本的大小前進（不拉長），多走出來的再折回來，前進和後退的比例剛好讓一圈走完時回到同一個地方。
+	const float back = min(R * (1.0 - smoothstep(0.0, 1.0, t)), r), ux = dx / r, uy = dy / r, rho = 1.0 - back / r, lift = abs(B.z);
+	// 網頁版只有這一段：往爆心退 back。洞邊的雲都從爆心附近讀來，一小塊被拉成一大圈，橫向拉長 1/rho 倍（網頁版也一樣會拉長，雲形和細節的雜訊都用推過的位置讀，見 cloudBlast.ts 的 nkPos）。
+	//   【提案】不拉長的開關：B.z 是負的才做（azr.Nuke.Fold 1，預設關＝完全照網頁版）。沿著圈走的時候，讀的位置照原本的大小前進（不拉長），多走出來的再折回來，前進和後退的比例剛好讓一圈走完時回到同一個地方。
 	//   徑向位移和網頁版一樣，沒有接縫；rho 接近 1（外圈）時折返自然消失
 	const float g = atan2(uy, ux) * (AZRD_FOLD / 6.2831853), a = g - floor(g), L = 6.2831853 * r / AZRD_FOLD, f = 0.5 * (1.0 + rho), h = f * (1.0 - rho);
-	const float e = ((a < f ? a * (1.0 - rho) : h - (a - f) * (1.0 + rho)) - 0.5 * h) * L;
+	const float e = B.z >= 0.0 ? 0.0 : ((a < f ? a * (1.0 - rho) : h - (a - f) * (1.0 + rho)) - 0.5 * h) * L;
 	const float relief = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.32, 0.88, t));
-	o.d = F3(-ux * back - uy * e, -uy * back + ux * e, -B.z * relief); o.gain = 1.0 + B.y * relief;
+	o.d = F3(-ux * back - uy * e, -uy * back + ux * e, -lift * relief); o.gain = 1.0 + B.y * relief;
 	o.cut = AZRD_GONE * B.w * (1.0 - smoothstep(0.88 * R, 1.07 * R + 1.0, r));      // 網頁版是把天氣圖的濃度乘掉，雲形會跟著往裡縮；這裡的雲存的是離雲面多遠，縮就是往裡削
-	o.grow = 1.8 * (R * 6.0 * t * (1.0 - t) + 7.0 * B.z) / W + (r < 1.08 * R + 2.0 ? AZRD_GONE * B.w * 1.5 / (0.19 * R + 1.0) : 0.0) + 0.5 * (1.0 - rho);
+	o.grow = 1.8 * (R * 6.0 * t * (1.0 - t) + 7.0 * lift) / W + (r < 1.08 * R + 2.0 ? AZRD_GONE * B.w * 1.5 / (0.19 * R + 1.0) : 0.0) + (B.z >= 0.0 ? 0.0 : 0.5 * (1.0 - rho));
 	if (B.w >= 1.0) o.far = max(0.88 * R - r, 0.0);
 	return o;
 }

@@ -41,7 +41,7 @@ Texture3D Shape;
 SamplerState Smp;
 float AzrP_Up(float3 m, float pix)
 {
-	if (AzrDisN > 0 || AzrVol_Edge(m.x, m.y) > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
+	if (AzrDisN > 0 || AzrVolT > 0.0 || AzrVol_Edge(m.x, m.y) > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
 		return smoothstep(0.35, 0.85, (AzrVol_Dist(m + float3(0.0, 0.0, 30.0), pix, VolS, VolV, Shape, Smp) - AzrVol_Dist(m - float3(0.0, 0.0, 30.0), pix, VolS, VolV, Shape, Smp)) / 60.0);
 	float3 u = AzrVol_Uvw(m), h = float3(0.0, 0.0, 30.0 / AZRV_H); float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	return smoothstep(0.35, 0.85, (AZRV_S(u + h, l) - AZRV_S(u - h, l)) * (640.0 / 60.0));
@@ -449,6 +449,7 @@ int2 Size;
 uint2 Offset;
 float3 MoveCm;      // 鏡頭這一格相對於雲移動多少（引擎座標，cm）
 float HistOk;
+float HistFast;      // 1＝核彈的洞還在擴大（引爆後 45 秒內）：少沿用上一格。網頁版 VolumetricSky.ts 的 fastChange＝1：沒重算的像素新畫面佔 .16、容許和周圍差多少減半（varianceGamma 5 → 2.5）；0＝照平常
 float4 AzrP_Hist(float2 p)
 {
 	// Catmull-Rom：一直沿用、一直內插才不會越來越糊
@@ -484,7 +485,7 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 		if (was.w > 0.0 && all(p > 0.5) && all(p < float2(Size) - 0.5))
 		{
 			float hd = HistDist.Load(int3(int2(p), 0)); float4 h = AzrP_Hist(p); 
-			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = 0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01); Out = clamp(h, lo - e, hi + e); if (hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.7, dn * 1.4); }
+			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = (0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); h = clamp(h, lo - e, hi + e); Out = h + (Out - h) * (0.16 * HistFast); if (hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.7, dn * 1.4); }
 		}
 	}
 	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d;

@@ -26,6 +26,7 @@ struct FAzrCloudPassInput
 	FVector4f PlaneFwd = FVector4f(0, 0, 0, 0);
 	FVector4f PlaneUp = FVector4f(0, 0, 0, 0);
 	bool bDisturb = false;      // 現在有沒有核彈推開雲（或火光）；下面六個數的意思在 ue/Shaders/AzrCloudDisturb.ush
+	bool bDisturbFast = false;      // 洞還在擴大：少沿用上一格
 	FVector4f DisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
