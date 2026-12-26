@@ -10,7 +10,7 @@
     "M_AzrOceanV2": "AzrOceanV2.ush:AzrOceanV2_WPO"
   },
   "exempt": {
-    "M_AzrF14": "錄影裡的主角飛機：永遠離鏡頭 100 m 內，下彎從 40 km 外才開始（ue/docs/f14.md）",
+    "M_AzrF14": "錄影裡的主角飛機：永遠離鏡頭 100 m 內，下彎從 6 km 外才開始（ue/docs/f14.md）",
     "M_AzrF14Glass": "同 M_AzrF14",
     "M_AzrF14Flame": "同 M_AzrF14（後燃器，離飛機 12 m 內）",
     "M_AzrF14Heat": "同 M_AzrF14（熱浪，離飛機 50 m 內）",
@@ -31,7 +31,11 @@
     "M_AzrMobileSky": "手機版空拍機的天空球",
     "M_AzrSvtCloud": "體積雲試驗，沒有用在遊戲裡",
     "M_AzrFarPano": "天空球上的遠景雲圖，自己照同一個半徑彎",
-    "M_AzrCloudShadowMap": "雲影圖：畫進貼圖用的，不是物體；影子落在哪裡由讀它的材質自己彎",
+    "M_AzrCloudVol": "體積雲：在 AzrCloudVol.ush 裡彎",
+    "M_AzrCloudVolSun": "體積雲，同 M_AzrCloudVol",
+    "M_AzrCloudVolVis": "體積雲除錯用",
+    "M_AzrCloudShadowMap": "雲影小圖，不畫在世界裡",
+    "M_AzrSunCloudShadow": "太陽光的雲影，不是物體",
     "M_AzrMoonCloudShadow": "月光的雲影，不是物體",
     "M_AzrNightSky": "夜空球，無限遠",
     "M_AzrRainLens": "鏡頭上的雨滴，畫面後製",
