@@ -65,6 +65,7 @@ public:
 			const double k = Clamp((t - P[j - 1][0]) / std::max(P[j][0] - P[j - 1][0], 1e-9), 0, 1);
 			S[i].pos = {Mix(P[j - 1][1], P[j][1], k), Mix(P[j - 1][2], P[j][2], k), Mix(P[j - 1][3], P[j][3], k)};
 		}
+		Unstall();
 		for (int i = 0; i < n; i++) { const int l = std::max(i - 1, 0), h = std::min(i + 1, n - 1); v[i] = (S[h].pos - S[l].pos) * (Hz / std::max(h - l, 1)); }
 		Blur(v, .30);
 		for (int i = 0; i < n; i++) { const int l = std::max(i - 1, 0), h = std::min(i + 1, n - 1); a[i] = (v[h] - v[l]) * (Hz / std::max(h - l, 1)); }
@@ -132,6 +133,22 @@ private:
 	{
 		const int n = int(a.size()), R = int(sec * Hz * 2.5); std::vector<double> w(R + 1); for (int i = 0; i <= R; i++) w[i] = std::exp(-.5 * std::pow(i / (sec * Hz), 2));
 		std::vector<V3> o(n); for (int i = 0; i < n; i++) { V3 s; double t = 0; for (int k = -R; k <= R; k++) { const int j = std::min(std::max(i + k, 0), n - 1); s = s + a[j] * w[std::abs(k)]; t += w[std::abs(k)]; } o[i] = s * (1 / t); } a.swap(o);
+	}
+	// 路線檔有「停一格、下一格跳兩倍」的地方（f14_hero 每半秒一次）：飛機連鏡頭在那一格退回約 4 m，留在空中的水氣、尾跡看起來就忽然往機頭衝。
+	// 走過的線不變，只把「第幾秒走到哪」抹順（標準差 .25 秒）。沒有這種格子的路線一個數字都不改
+	void Unstall()
+	{
+		const int n = int(S.size()); if (n < 8) return; std::vector<double> d(n, 0); for (int i = 1; i < n; i++) d[i] = d[i - 1] + Len(S[i].pos - S[i - 1].pos);
+		bool bad = false; for (int i = 2; i + 1 < n && !bad; i++) bad = d[i] - d[i - 1] < .1 * std::min(d[i - 1] - d[i - 2] + d[i + 1] - d[i], 20.0) && d[i + 1] - d[i] > .5; if (!bad) return;
+		const int R = int(.25 * Hz * 3); std::vector<double> w(R + 1); for (int i = 0; i <= R; i++) w[i] = std::exp(-.5 * std::pow(i / (.25 * Hz), 2));
+		const auto G = [&](int i) { return i < 0 ? 2 * d[0] - d[std::min(-i, n - 1)] : i >= n ? 2 * d[n - 1] - d[std::max(2 * (n - 1) - i, 0)] : d[i]; };      // 頭尾照原速往外延伸，不會變慢
+		std::vector<V3> o(n); int j = 1;
+		for (int i = 0; i < n; i++)
+		{
+			double q = 0, t = 0; for (int k = -R; k <= R; k++) { q += G(i + k) * w[std::abs(k)]; t += w[std::abs(k)]; } q = Clamp(q / t, 0, d[n - 1]);
+			while (j + 1 < n && d[j] < q) j++; const double k = Clamp((q - d[j - 1]) / std::max(d[j] - d[j - 1], 1e-9), 0, 1); o[i] = S[j - 1].pos + (S[j].pos - S[j - 1].pos) * k;
+		}
+		for (int i = 0; i < n; i++) S[i].pos = o[i];
 	}
 	static void Lag(std::vector<double>& a, double k) { double v = a.empty() ? 0 : a[0]; for (double& x : a) { v += (x - v) * (1 - std::exp(-k / Hz)); x = v; } }
 };
