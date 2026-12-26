@@ -9,7 +9,7 @@ TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=0, O=.016, E=.07, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=12., ext=.05, erode=.55,      # 雲（C＝0：照太陽仰角查 SUNC）
            sun=120000., moon=.20, ev=-.17, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
-HAZE = dict(MieScatteringScale=.022, MieScattering=[.80, 1., 1.25], MieAbsorptionScale=.0022, MieAbsorption=[.80, 1., 1.25], MieAnisotropy=.86, MieExponentialDistribution=1., OtherAbsorption=[.0025, .0023, .00022])      # 傍晚的薄霧氣【提案】。空氣乾淨到幾乎沒有霧氣時，貼海只會是檸檬黃；有了它，光貼著海走得越遠越暗、越橘紅（導演照片 24、64、74）。往前散射 .86：太陽旁邊那圈金光是霧氣散出來的；.7 時太散，貼海變成整條一樣紅的帶子、太陽像硬邊白圓片
+HAZE = dict(MieScatteringScale=.0066, MieScattering=[.80, 1., 1.25], MieAbsorptionScale=.00066, RayleighScattering=[.0068, .0165, .0340], MieAbsorption=[.80, 1., 1.25], MieAnisotropy=.86, MieExponentialDistribution=1., OtherAbsorption=[.0024, .0019, .0002])      # 傍晚的薄霧氣【提案】。空氣乾淨到幾乎沒有霧氣時，貼海只會是檸檬黃；有了它，光貼著海走得越遠越暗、越橘紅（導演照片 24、64、74）。往前散射 .86：太陽旁邊那圈金光是霧氣散出來的；.7 時太散，貼海變成整條一樣紅的帶子、太陽像硬邊白圓片
 
 
 def haze(el): x = np.clip((6 - el) / 5, 0, 1); y = np.clip((el + 12) / 6, 0, 1); return float(x * x * (3 - 2 * x) * y * y * (3 - 2 * y))      # 只看太陽仰角：6 度開始有、1 度最濃；入夜（−6～−12 度）散掉。同 TrueSunHaze
@@ -49,7 +49,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 EVX = ([-30., -18.5, -17., -14., -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
 DUSKEV = ([-17., -15., -13.8, -12.8, -11.5, -10.5, -9., -7.3, -5.1, -3.9, -2.6, -.3, 1.], [0., .2, .55, .95, 1.4, 1.7, 1.6, 1.25, .95, .65, .45, .30, 0.])      # 太陽仰角 → 少開幾級。EVX 只看照度，日落後補過頭：天空從 115 亮到 189，再 16 秒掉到 73；扣掉這些就一路平順變暗。同 TrueSunDuskEv【提案】
-def exposure(E, P, el=-90.): return np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el)      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
+def exposure(E, P, el=-90.): return np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el) - camera(el)["EV"]      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
 LUM = np.array([.2126, .7152, .0722])
@@ -175,7 +175,20 @@ def grade(el):      # 對兩支客機影片的顏色配的（15:48，雲的暗�
     return dict(ColorContrast=con, ColorSaturation=1.12 + (DAYSAT - 1.12) * y, ColorContrastShadows=(m(.76, .90) * 1.35 / con) * (1 - y) + 1.10 * y, ColorGainShadows=[m(1., 1.9) + v * y for v in (.50, .32, .24)], ColorCorrectionShadowsMax=m(.09, .14) + .13 * y, FilmToe=.55 - .22 * t - .08 * y, FilmShoulder=.26 + .10 * t)      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
 
 
-def white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + (400. + 600. * float(ss((13 - el) / 6))) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el)      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
+CAMEL = [-18., -8., -5., -3., -1., 1.5, 4., 8., 14., 22.]      # 傍晚的相機（太陽仰角）：對導演影片「雲形成波浪」的 45、41、38、35、32、29、22、2 秒逐格配的（README「照影片配傍晚」）。22 度以上不動，15:48 圈過的畫面不變。同 TrueSunCamera
+CAM = dict(HI=[1., .8, .65, .6, .6, .6, .6, .65, .7, 1.], LO=[1., .8, .6, .6, .65, .8, 1., 1., 1., 1.], DET=[1., 1.6, 1.8, 1.8, 1.8, 1.6, 1.4, 1.4, 1.4, 1.], WT=[0., 0., 500., 1000., 1100., 1100., 1500., 1600., 1200., 0.], EV=[0., 0., 0., .1, .3, .4, .2, 0., 0., 0.])      # 依序：高光反差剩幾成、暗部反差剩幾成、小地方的明暗放大幾倍、白平衡往暖加幾度、多開幾級
+def camera(el): return {k: float(np.interp(el, CAMEL, v)) for k, v in CAM.items()}
+
+
+def locexp(F, hi, lo, det, blend=.3, kern=.5):      # Unreal 內建的局部曝光（PostProcessLocalExposure 的雙邊格）：亮的大區塊壓、暗的大區塊提，小地方的明暗另外放大。格子大小是近似的，邊緣的暈以 Unreal 實拍為準
+    if hi == lo == det == 1: return F
+    from scipy.ndimage import gaussian_filter as G
+    l = np.log2(np.maximum(F @ LUM, 1e-6)); h, w = l.shape; zb = np.arange(-14, 8.01, 1.); k = [np.clip(1 - abs(l - z), 0, 1) for z in zb]; n = np.array([G(q * l, w / 40) for q in k]); d = np.array([G(q, w / 40) for q in k])
+    p = np.clip(l - zb[0], 0, len(zb) - 1.001); i = p.astype(int); f = p - i; y, x = np.mgrid[:h, :w]; s = lambda A: A[i, y, x] * (1 - f) + A[i + 1, y, x] * f
+    b = s(n) / np.maximum(s(d), 1e-4) * (1 - blend) + G(l, w * kern / 6) * blend; c = b - np.log2(.18); return F * np.exp2(np.log2(.18) + c * np.where(c > 0, hi, lo) + (l - b) * det - l)[..., None]
+
+
+def white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + (400. + 600. * float(ss((13 - el) / 6))) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el) + camera(el)["WT"]      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
 
 
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
@@ -201,7 +214,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]; E = meter(airs, P); ev = exposure(E, P, sel0)
    
-    out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; img = U.post(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), out)
+    out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
     return (img, dict(L=L, c=c, ev=ev, E=E, six=k6, sel=sel0, saz=saz, th=th, ins=ins, bg=bg)) if parts else img
 
 
