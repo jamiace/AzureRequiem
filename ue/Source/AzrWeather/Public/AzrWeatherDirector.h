@@ -161,6 +161,8 @@ private:
 	void BeginShadowMapRound(int32 Round);
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> ShRT;            // 三張輪流：上一張、這一張、正在畫的
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ShMid;         // 三張 × 三圈
+	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
+	bool bShVolReady = false;
 	bool bShTried = false;
 	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;                // ShHave＝有幾張能用
 	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）

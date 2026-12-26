@@ -6,6 +6,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Core/AzrTrueSun.h"
 #include "Engine/Canvas.h"
+#include "Engine/Texture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -74,10 +75,19 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 				ShRT.Add(RT);
 				for (int32 L = 0; L < 3; L++) ShMid.Add(UMaterialInstanceDynamic::Create(Mat, this));
 			}
+			for (const TCHAR* Name : {TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolS.VT_AzrVolS"), TEXT("/Game/AzrWeather/Textures/CloudsReal/VT_AzrVolV.VT_AzrVolV")})
+				if (UTexture* T = LoadObject<UTexture>(nullptr, Name)) ShVol.Add(T);
 		}
 		else UE_LOG(LogAzrCloudShadow, Warning, TEXT("找不到 M_AzrCloudShadowMap（先用 AZR_GROUND_ONLY=ocean_v2 跑 ue/Scripts/build_ground_content.py）：雲影照舊每點逐步走，比較慢"));
 	}
 	if (ShRT.Num() < 3) return;
+	// 剛開遊戲時雲形貼圖還在載入（由糊到細；用編輯器執行時還會先給佔位圖）：這時就畫，圖裡會少掉一大半雲影，要好幾輪才換掉
+	if (!bShVolReady)
+	{
+		for (UTexture* T : ShVol)
+			if (T && (!T->GetResource() || T->IsDefaultTexture() || T->HasPendingInitOrStreaming() || !T->IsFullyStreamedIn())) return;
+		bShVolReady = true;
+	}
 
 	// 太陽這一格走多少；鏡頭在雲的座標裡走多遠。跳太多＝換時間或瞬間移動
 	const FVector C = Cam->GetCameraLocation();
@@ -118,6 +128,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	// 畫完一張：剛才顯示的已經混到底，往下輪
 	ShPrev = ShHave == 0 || bOnce ? ShBuild : ShCur;
 	ShCur = ShBuild;
+	if (ShHave == 0) UE_LOG(LogAzrCloudShadow, Log, TEXT("雲影圖第一張畫好，開始使用"));
 	ShHave = FMath::Min(ShHave + 1, 2);
 	BeginShadowMapRound(ShPrev == ShCur ? (ShCur + 1) % 3 : 3 - ShPrev - ShCur);
 }
