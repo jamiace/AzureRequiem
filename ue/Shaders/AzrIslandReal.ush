@@ -505,6 +505,8 @@ AzrIslandOut AzrIsland_SurfaceX(Texture2D Map, Texture2D MG, Texture2D MB, Sampl
 	tf = lerp(tf, lerp(float3(0.032, 0.039, 0.016), float3(0.066, 0.070, 0.032), 0.6 * fine + 0.4 * grit), AZR_ISL_EARTH);      //cu53
 	tf = lerp(tf, lerp(float3(0.058, 0.053, 0.027), float3(0.108, 0.097, 0.053), 0.6 * fine + 0.4 * grit), 0.75 * strw);      //cu62
 	c = lerp(c, lerp(rk, tf, lerp(0.85, 0.75, AZR_ISL_EARTH) * turf), lerp(rock, saturate(rock + 6.4 * rock * (1.0 - rock) * (0.6 * fine + 0.4 * grit - 0.5)), AZR_ISL_GREEN));      // 交界是一塊石頭一塊草，不是一條邊；只改顏色，不動起伏      //cu43
+	// 岩體上：石頭之間站得住草的小平台長的是灌叢和濕土，比開闊草坡深；石頭上沾著草皮和地衣、沒那麼黑。兩邊差太多，背光補亮後就成了一塊塊迷彩【提案】
+	{ float on = rm * smoothstep(0.93, 0.78, N.z) * (1.0 - forest), sp = 0.5 + 1.6 * (0.45 * AzrIsland_Noise(ms / 17.0 + 11.0) + 0.35 * fine + 0.20 * grit - 0.5); c *= lerp(1.0, lerp(0.60, 1.0, saturate(sp)), on * (1.0 - rock)); c = lerp(c, lerp(c * 1.12, float3(0.050, 0.058, 0.026), 0.28 * saturate(sp)), on * rock); }
 	c = lerp(c, rk, 0.85 * talus * (1.0 - forest));      //cu64
 	// 溝裡長樹、積濕土，稜線露出淺色的草；整體提亮，背光時才看得出層次【提案】
 	c = lerp(c, lerp(float3(0.026, 0.044, 0.016), c * 0.55, 0.35), slope * smoothstep(0.62, 0.30, gully) * lerp(0.85, 0.65, rock) * (1.0 - 0.8 * apron));      // 岩體之間的草坡不蓋這層，不然灌叢、落石都被蓋平      //cu64
