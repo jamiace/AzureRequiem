@@ -6,7 +6,7 @@ R＝高空一整片的薄雲（一圈一兩大片，其他地方乾淨）；G＝
 import os, sys
 import numpy as np
 from PIL import Image
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates
 N = 4096; OUT = sys.argv[1]; SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 7; rng = np.random.default_rng(SEED)
 fy = np.fft.fftfreq(N)[:, None].astype("f4") * N; fx = np.fft.rfftfreq(N)[None].astype("f4") * N      # 一圈幾個波
 
@@ -44,5 +44,11 @@ mask = noise(1.2, 6, 1.9, 1.5) + .34 * noise(8, 34, 1.7, 1.6); t = sm(.2, 2.0, m
 cell = noise(28, 90, 1.6, 1.3, 70) * sm(-.8, 1.2, sz) + noise(70, 240, 1.6, 1.25, 55) * sm(-1.2, .8, -sz) + .55 * noise(16, 50, 1.6, 1.5, 20); cell /= cell.std()      # 大塊小塊混在一起，不然像鵝卵石
 B = sm(-.1, 1.9, mask) * np.clip((cell + .55 * t + .42 * fluff + .15) / 2.9, 0, 1) ** .9 * (.6 + .4 * sm(-1.5, 1.5, noise(6, 26, 1.7))) * 1.25; B = flow(np.clip(B, 0, 1), 0, 45)
 A = noise(1.5, 10, 1.8) * .17 + .5
+dith = rng.random((N, N, 1), dtype="f4")      # 先抽，後面多用幾次亂數也不會動到中層雲
+# 長絲不能筆直又一路不斷：從下面抬頭看，平行的直線會排成一整片放射狀直紋（12-27）。主要靠打斷：和糊開約 1 km 的自己混一半，再用幾公里大、不分方向的濃淡切成一段一段。
+#   只微微推彎（10 格約 330 m）；推到 34 格會變成大理石紋，他圈過「很好」的朝西長絲也走樣。中層雲（B）不動
+FLOW += [noise(9, 34, 1.7), noise(7, 26, 1.7)]; R, G = flow(R, 2, 10), flow(G, 3, 10)
+br = .8 * noise(12, 60, 1.5) + .6 * noise(60, 400, 1.6); soft = gaussian_filter(R, 30, mode="wrap"); R = (.45 * R + .55 * soft) * (1 - .34 * sm(-.9, 1.6, br) * sm(.02, .35, R)) * 1.12
+G = G * (1 - .35 * sm(-.6, 1.5, np.roll(br, 1500, 0)))
 o = np.stack([R, G, B, A], -1); print("平均", o.mean((0, 1)).round(3), "有雲（>.08）", (o > .08).mean((0, 1)).round(3))
-os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + rng.random((N, N, 1), dtype="f4")).astype("u1"); o.tofile(OUT + "/Hi.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi.png")
+os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + dith).astype("u1"); o.tofile(OUT + "/Hi.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi.png")
