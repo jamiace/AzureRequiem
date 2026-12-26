@@ -81,19 +81,24 @@ double AAzrJetPawn::GroundAt(double NorthM, double EastM) const
 	return GetWorld()->LineTraceSingleByChannel(Hit, P, FVector(P.X, P.Y, -1000), ECC_WorldStatic, Q) ? FMath::Max(0.0, Hit.ImpactPoint.Z / 100) : 0.0;
 }
 
-// 撞地、撞海：照網頁版 src/game/Sim.ts 的碰撞段。機身中心離地 2 m 內才算；彈回 12 m 高、機鼻抬 14 度、速度剩八成。自由飛沒有耐久，所以不扣血
-void AAzrJetPawn::HitGround(double Dt)
+/** 撞到海或地，照網頁版 src/game/Sim.ts:1045 的玩家撞地（普通難度）：扣三成耐久、朝原方向彈回、機頭抬 14 度；耐久用完才算墜毀。墜毀後網頁版是結算，這裡沒有戰鬥，回到這次的起點。傳回 true＝已重飛 */
+bool AAzrJetPawn::HitGround(double Dt)
 {
 	BumpCd = FMath::Max(0.0, BumpCd - Dt);
-	const double Ground = GroundAt(-Air.pos.z, Air.pos.x); if (Air.pos.y > Ground + 2) return;
+	const double Ground = GroundAt(-Air.pos.z, Air.pos.x); if (Air.pos.y > Ground + 2) return false;
 	if (BumpCd <= 0)
 	{
-		const double Spd = FMath::Max(Def.minControllableSpeed * 1.5, Air.speed * .8);
+		if (Sound) Sound->Crash(); Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds()); StatusUntil = FPlatformTime::Seconds() + 4;
+		Hull -= 0.3;      // src/data/aiProfiles.ts 普通難度的 crashDamage
+		if (Hull <= 0.01) { Respawn(false); StatusText = TEXT("墜毀，從這次的起點重飛（Create 或退格鍵 換一個地方）"); return true; }
+		const double Spd = FMath::Max(Def.minControllableSpeed * 1.5, Air.speed * 0.8);
 		Air.SetHeading(FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(Air.vel.x, -Air.vel.z)) + 360, 360.0), 14); Air.UpdateAxes();
-		Air.vel = azr::V3(Air.fwd.x * Spd, Air.fwd.y * Spd, Air.fwd.z * Spd); Air.speed = Spd; Air.pitchRate = Air.rollRate = Air.yawRate = 0; Air.stalled = false; BumpCd = 1.5;
-		if (Sound) Sound->Crash(); Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds());
+		Air.vel = azr::V3(Air.fwd.x * Spd, Air.fwd.y * Spd, Air.fwd.z * Spd); Air.speed = Spd;
+		Air.pitchRate = Air.rollRate = Air.yawRate = 0; Air.stalled = false; BumpCd = 1.5;
+		StatusText = FString::Printf(TEXT("撞地，耐久剩 %.0f%%"), Hull * 100);
 	}
 	Air.pos.y = Ground + 12;
+	return false;
 }
 
 void AAzrJetPawn::Respawn(bool bRandom)
@@ -105,7 +110,7 @@ void AAzrJetPawn::Respawn(bool bRandom)
 	}
 	Air = azr::AircraftState(); Air.pos = azr::V3(Start.Y, Start.Z, -Start.X); Air.SetHeading(Start.W); Air.UpdateAxes();
 	Air.speed = Def.cruiseSpeed; Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed);
-	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = 0;
+	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = 0; Hull = 1; BumpCd = 0;
 }
 
 static const TCHAR* StickSec = TEXT("AzrSticks");
@@ -270,7 +275,9 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		while (Acc >= SimStep)
 		{
 			if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; Raw.padRoll = Auto.roll; Raw.padPitch = Auto.pitch; Raw.padThrottle = Auto.throttle; }
-			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep); HitGround(SimStep); azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
+			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep);
+			if (HitGround(SimStep)) break;
+			azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
 		}
 	}
 	Rumble(!bHold);
