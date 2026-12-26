@@ -211,8 +211,17 @@ static void bake(const char* job, const char* out, int n, const std::string& vol
 #endif
 
 static std::atomic<long long> GLit{0};      // 真的要算光的步數總和。設 AZR_COUNT 就印出來：同一個畫面比舊版多太多，Unreal 會一格畫太久，顯示卡會重置（金光 82.7 秒）
+// 光子飛出雲之後看到的天空：AZR_SKYMAP 指到檔案時查整張天空圖（方位 72 格、仰角 64 格，越靠地平線越密，見 light.py 的 skymap），沒有就用六個方向的平均
+static std::vector<float> SkyM;
+static float3 skym(float3 d)
+{
+	const float a = atan2f(d.x, d.y) / 6.2831853f * 72 - .5f, e = asinf(min(max(d.z, -1.f), 1.f)) / 1.5707963f, r = 32 + (e < 0 ? -1 : 1) * sqrtf(fabsf(e)) * 32 - .5f; const int i = (int)floorf(a), k = min(max((int)floorf(r), 0), 62); const float u = a - i, v = min(max(r - k, 0.f), 1.f);
+	const auto g = [&](int x, int y) { const float* q = &SkyM[(y * 72 + (x % 72 + 72) % 72) * 3]; return float3(q[0], q[1], q[2]); }; return (g(i, k) * (1 - u) + g(i + 1, k) * u) * (1 - v) + (g(i, k + 1) * (1 - u) + g(i + 1, k + 1) * u) * v;
+}
+
 static void frame(const char* job, const char* out, bool pt, int spp)
 {
+	SkyM.clear(); if (const char* sm = getenv("AZR_SKYMAP")) if (FILE* q = pt ? fopen(sm, "rb") : nullptr) { SkyM.resize(72 * 64 * 3); if (fread(SkyM.data(), 4, SkyM.size(), q) != SkyM.size()) SkyM.clear(); fclose(q); }
 	FILE* f = fopen(job, "rb"); size_t got = fread(J, 4, 100, f); got += fread(TL, 4, 64 * 128 * 3, f); fclose(f);
 	ESC = J[54]; EXT = J[46]; EROD = J[47]; sun = {J[3], J[4], J[5]}; moon = {J[49], J[50], J[51]}; int W = J[6], H = J[7]; float3 cam(J[0], J[1], J[2]);
 	AzrSkySix S; float3* sp[6] = {&S.Up, &S.Down, &S.Sun, &S.Anti, &S.Left, &S.Right}; for (int k = 0; k < 6; k++) *sp[k] = float3(J[28 + k * 3], J[29 + k * 3], J[30 + k * 3]) * J[53];
@@ -222,6 +231,9 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 	A[2] = float3(-.907044f, .421036f, 0); A[3] = A[2] * -1.f; A[5] = float3(.421036f, .907044f, 0); A[4] = A[5] * -1.f;
 #endif
 	float w[6]; for (int k = 0; k < 6; k++) { w[k] = max(-dot(l, A[k]), 0.f); w[k] *= w[k]; } S.AwayA = {w[0], w[1], w[2], w[3]}; S.AwayB = {w[4], w[5]}; }
+#ifdef AZR_VOL
+	for (int k = 0; k < 9; k++) AzrBand[k] = float3(J[71 + k * 3], J[72 + k * 3], J[73 + k * 3]) * J[53]; AzrBandK = J[98];
+#endif
 	const int OCT = 2;      // 原光＋一階多重散射，同 build_cloud_vol_sun.py 的 octave_count 1
 	const float sg[3] = {1, J[19], J[19] * J[19] * J[19]}, sc[3] = {1, J[18], J[18] * J[18] * J[18]}, se[3] = {1, J[20], J[20] * J[20] * J[20]};
 	auto row = [&](int y) { for (int x = 0; x < W; x++)
@@ -236,7 +248,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 				float3 d = ray(g.f(), g.f()), p = cam; bool first = true;
 				for (int b = 0; b < 3000; b++)
 				{
-					if (!hit(p, d, first ? J[17] * 1000 : 60000.f, g)) { if (!first) { float3 q = d * d; Le = Le + *sp[d.z > 0 ? 0 : 1] * q.z + *sp[dot(d, hs) > 0 ? 2 : 3] * (dot(d, hs) * dot(d, hs)) + *sp[dot(d, hl) > 0 ? 4 : 5] * (dot(d, hl) * dot(d, hl)); } break; }
+					if (!hit(p, d, first ? J[17] * 1000 : 60000.f, g)) { if (!first && !SkyM.empty()) Le = Le + skym(d); else if (!first) { float3 q = d * d; Le = Le + *sp[d.z > 0 ? 0 : 1] * q.z + *sp[dot(d, hs) > 0 ? 2 : 3] * (dot(d, hs) * dot(d, hs)) + *sp[dot(d, hl) > 0 ? 4 : 5] * (dot(d, hl) * dot(d, hl)); } break; }
 					if (first) { al += 1; dm += sqrtf(dot(p - cam, p - cam)); } first = false;
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float E = k ? J[52] : J[48]; if (E <= 0) continue; float3 l = tint(light(p, u, E), k); if (l.x + l.y + l.z <= 0) continue; float3 q = p; if (!hit(q, u, 60000.f, g)) Ls = Ls + l * ph(dot(d, u)); }
 					d = turn(d, g);
