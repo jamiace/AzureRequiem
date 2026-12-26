@@ -408,6 +408,7 @@ float3 AzrV2_SkyAt(float3 n, float rough)      //sea22
 	return AzrV2_SkyDir(n);      //sea22
 #endif      //sea22
 }      //sea22
+static float AZR_SEA_SUN = 1.0;      // 材質節點寫入：這個像素往太陽看，陽光穿得過雲的比例（AzrSeaShadow.ush，讀引擎的雲影圖）。1＝沒有雲擋
 static float AZR_SEA22_KITHAZE = 0.0;      // 材質節點寫入：總表 CloudRealKitHaze、天光表海平面的亮度      //sea24
 static float AZR_SEA22_KITLUM = 0.0;      //sea24
 // 貼海平線的暗空氣層，算法同 AzrSkyKit.ush 的 AzrKit_HazeBank（天光擷取裡沒有這一層）：Az＝離太陽幾度、El＝仰角幾度。rgb＝亮度、a＝遮住多少      //sea24
@@ -540,6 +541,7 @@ struct AzrV2Out
 	float3 Scat;        // Single Layer Water 散射係數
 	float3 Abs;         // 吸收係數
 	float3 Sss;         // 浪頭透光（Emissive，lux 單位的亮度）
+	float3 Lit;         // 雲影：海面收到的光剩幾成（泡沫也乘）
 	float Crest;        // 浪高／2σ（-1～1）
 	float Deep;         // 0＝岸邊碧綠、1＝外海深藍
 };
@@ -707,7 +709,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float3 sunN = SunE / max(sinE, 0.08) * smoothstep(-2.0, 3.0, SunDir.w);       // 垂直於陽光的照度
 	float3 col = lerp(float3(0.10, 0.45, 0.38), float3(0.04, 0.22, 0.34), O.Deep);
 	col = lerp(float3(0.035, 0.05, 0.10), col, smoothstep(3.0, 20.0, SunDir.w));      // 夕陽透過浪頭：暖色，不是墨綠【提案】
-	O.Sss = sunN * (1.0 / AZR_TWO_PI) * col * max(max(O.Crest, 0.8 * sw.w), 0.0) * (back * 6.0 + front) * Sh.w * (1.0 - O.Foam);
+	O.Sss = sunN * (1.0 / AZR_TWO_PI) * col * max(max(O.Crest, 0.8 * sw.w), 0.0) * (back * 6.0 + front) * Sh.w * (1.0 - O.Foam) * AZR_SEA_SUN;
 	// 影子裡的海不是黑的：旁邊照到太陽的水會把光散過來。把水色的一部分改成不受影子遮的光，照到太陽的地方總量不變【提案】
 	float shF = 0.50 * O.Deep * (1.0 - O.Foam) * smoothstep(10.0, 24.0, SunDir.w) * (1.0 - smoothstep(34.0, 50.0, SunDir.w));      // 只在下午斜照（崖影長）時用；正午的海維持過關的樣子
 	float3 shA = O.Scat / max(O.Scat + O.Abs, 1e-6);
@@ -717,9 +719,11 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float shPh = (1.0 - shKg * shKg) / (4.0 * PI * shC * shC);
 	float4 shUp = float4(0.0, 0.0, 1.0, 1.0);
 	float3 shSky = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], shUp), dot(View.SkyIrradianceEnvironmentMap[1], shUp), dot(View.SkyIrradianceEnvironmentMap[2], shUp)), 0.0) * View.SkyLightColor.rgb;
+	// 雲影：水裡透出來的光正比於海面收到的光（陽光＋天光），雲擋掉幾成陽光就少幾成；天光照樣在，所以影子是比較深的藍，不是黑的。沒有雲擋的海完全不變
+	float3 csSun = View.DirectionalLightColor.rgb * PI * max(L3.z, 0.0), csLit = 1.0 - (1.0 - AZR_SEA_SUN) * csSun / max(csSun + shSky, 1e-6); O.Lit = csLit;
 	float shFr = 1.0 - (0.02 + 0.98 * pow(1.0 - saturate(dot(V, O.Normal)), 5.0));
 	const float shK = 1.10;      // 用照到太陽的海「改前改後一樣亮」對出來的【提案】
-	O.Sss += shF * shK * shA * shFr * (View.DirectionalLightColor.rgb * PI * shPh + shSky / (4.0 * PI));
+	O.Sss += csLit * shF * shK * shA * shFr * (View.DirectionalLightColor.rgb * PI * shPh + shSky / (4.0 * PI));
 	// 天空的碎亮面：背向鏡頭的浪面看得比較斜，天光反射多（Fresnel 的差）。引擎的倒影壓得很柔，補這一份；浪小於像素就自己消失。日落不加（倒影已經定案）【提案】
 	float3 gN = normalize(float3(-A.s.x, -A.s.y, 1.0));
 	float gF = pow(1.0 - saturate(dot(V, gN)), 5.0) - pow(1.0 - saturate(V.z), 5.0);
@@ -857,6 +861,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		}      //sea24
 	}      //sea24
 	O.Abs += O.Scat * shF; O.Scat *= 1.0 - shF;
+	O.Abs += O.Scat * (1.0 - csLit); O.Scat *= csLit;      // 雲影：總消光不變，只少掉透出來的光
 	// 日落日出的海，照真實照片重做：整片海同一套橫向浪紋，亮柱只是同一片海裡剛好映到太陽的浪面。原本疊上去的天光、亮片、引擎的倒影全部換掉【提案】      //cu49
 	float k49 = AZR_SEA22_REAL * (1.0 - hiCam) * (1.0 - smoothstep(9.0, 15.0, SunDir.w)) * smoothstep(-9.0, -4.0, SunDir.w);      //cu49
 	if (k49 > 0.0)      //cu49
@@ -911,6 +916,14 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, keep26, w26);      //gl26
 		}      //gl26
 	}      //gl26
+	// 雲影裡沒有太陽的反光：太陽反光那一塊把引擎的反射收掉，再補回同一個方向的天空倒影（引擎的反射同時含太陽和天空，分不開）
+	if (AZR_SEA_SUN < 0.999 && L3.z > 0.0)
+	{
+		float3 csH = normalize(L3 + V); float csK = (1.0 - AZR_SEA_SUN) * exp(-dot(csH.xy, csH.xy) / max(csH.z * csH.z * 4.0 * sig * sig, 1e-4));
+		float3 csR = O.Normal * (2.0 * dot(V, O.Normal)) - V; csR.z = abs(csR.z);
+		O.Sss += AzrV2_SkyAt(csR, max(O.Rough, 0.05)) * (csK * (1.0 - AzrV2_gGust) * (1.0 - shFr) * (1.0 - O.Foam));
+		AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - csK);
+	}
 	return O;
 }
 

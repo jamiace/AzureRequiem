@@ -30,6 +30,12 @@ ROUTES = {
     # 正午：從雲頂上方往下降，貼著雲頂飛進雲塔之間；曬得到太陽的雲頂要是白的。離近雲遠一點、左右轉交替。照第十五份雲挑的
     "noon": dict(start=(-78684, 24529, 9500, 152), ms=200, hour=[(0, 12.0)],
                  legs=[(5, -3, 2), (5, -6, 0), (5, -6, -1), (5, -6, -1), (5, -6, 0), (5, -6, 0), (5, -6, -2), (5, -2.0, 0.03), (5, 1.8, 0.91), (5, 13.0, -0.02), (5, -5.3, 1.74), (5, 9.4, -0.49), (5, -13.0, -0.29), (5, -13.0, 0.94)]),
+    # 完整日落，一鏡到底：雲頂上看太陽變橘 → 從雲縫下降（鏡頭一直看著遠方）→ 雲底下看太陽碰海平線、沉下去、餘暉。sunset_find.py plan 照第十五份雲挑的，雲形一換就要重挑
+    "sunset": dict(start=(-23837, 129309, 11980, 255.6), ms=150, hour=[(0, 17.75), (40, 17.91), (78, 17.995), (112, 18.125), (150, 18.27)], tilt=[(35, 0), (43, 24), (78, 24), (87, 0)], fov=[(0, 45), (80, 45), (94, 22), (150, 22)],
+                   legs=[(35.7, 0, 0), (6, -10, 1.07), (38.3, -31.97, 0.5), (6, -8, -0.55), (64, 0, 0)]),
+    # 島當主角：低空正面飛向島 → 繞著飛 → 爬高從雲上往下看，鏡頭一直看著島。island_find.py 照第十五份雲挑的（下午 4:30 光最斜、中午 1:00 影子最清楚），雲形一換就要重挑
+    "island": dict(start=(61299, -81183, 970, 110.6), ms=190, hour=[(0, 16.5)], look=(8736, -11181, 1032), bank=.3, legs=[(20, 1.27, 1.82, 'look'), (25, 21.47, 0.99, 'look'), (25, 10.33, 3.2, 'look'), (25, 7.68, -1.31, 'look'), (20, 0, -2.17, 'look')]),
+    "island_noon": dict(start=(58917, -74452, 1100, 157.9), ms=190, hour=[(0, 13.0)], look=(6586, -2644, 761), bank=.3, legs=[(20, 1.59, 1.89, 'look'), (25, -0.72, 2.89, 'look'), (25, 18.75, -3.2, 'look'), (25, 20.0, -2.08, 'look'), (20, 0, 0.83, 'look')]),
     # 短的試飛：海面爬到約 11,000 ft，鏡頭看機頭前方
     "climb_only": dict(start=(-98425, 32808, 400, 335), ms=230, hour=[(0, 16.2)], legs=[(6, 3, 0), (52, 15.6, 0), (12, -3, 0)]),
 }
@@ -58,7 +64,8 @@ def build(r):
     if "tilt" in r: pitch = pitch + smooth(np.interp(t, [a for a, _ in r["tilt"]], [b for _, b in r["tilt"]]), 1.5)      # 飛機照飛，鏡頭另外抬頭、低頭
     h = r["hour"]; hour = np.interp(t, [a for a, _ in h], [b for _, b in h])
     if P[:, 2].min() < 60: raise SystemExit("路線低於 200 ft，會撞海：最低 %.0f m" % P[:, 2].min())
-    return np.column_stack([t, P, yaw, pitch, roll, hour])
+    q = np.column_stack([t, P, yaw, pitch, roll, hour])
+    return np.column_stack([q, smooth(np.interp(t, [a for a, _ in r["fov"]], [b for _, b in r["fov"]]), 2.0)]) if "fov" in r else q      # 垂直視角：看雲塔約 28～30、日落對太陽約 22（水平 38）【提案，攝影大師建議】
 
 
 if __name__ == "__main__":
@@ -66,4 +73,4 @@ if __name__ == "__main__":
     if a[:1] == ["--list"] or len(a) != 2:
         for k, r in ROUTES.items(): q = build(r); print("%-12s %4.0f 秒，高度 %5.0f～%5.0f ft，終點 %5.0f ft" % (k, q[-1, 0], q[:, 3].min() / FT, q[:, 3].max() / FT, q[-1, 3] / FT))
         sys.exit(0 if a[:1] == ["--list"] else 2)
-    q = build(ROUTES[a[0]]); np.savetxt(a[1], q, "%.5f", ",", header="t,x_m,y_m,z_m,yaw,pitch,roll,hour", comments=""); print(a[1], len(q), "列")
+    q = build(ROUTES[a[0]]); np.savetxt(a[1], q, "%.5f", ",", header="t,x_m,y_m,z_m,yaw,pitch,roll,hour" + ",vfov" * (q.shape[1] > 8), comments=""); print(a[1], len(q), "列")
