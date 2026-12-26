@@ -115,7 +115,9 @@ struct OceanGridParams {
 };
 /** 一個軸上的格線座標（公尺，由小到大，對稱，包含 0） */
 std::vector<double> OceanAxis(const OceanGridParams& p);
-struct OceanMesh { std::vector<float> pos; std::vector<uint32_t> idx; int nx = 0; };   // pos：UE 座標（公分）
+struct OceanMesh { std::vector<float> pos; std::vector<uint32_t> idx; int rings = 0; };   // pos：UE 座標（公分）；rings：外圈幾圈
+/** 中間 ±innerHalfM 是等距方格；外面一圈圈正方形往外，圈的位置＝OceanAxis，每圈的格數隨距離減半（2:1 縫合、共用頂點，沒有裂縫）。
+ *  2026-12-26 以前外圈是格線一路拉直：正北、正東…四個方向 20 km 外還是 8 m 寬的細長條，一個像素重複算 1.7 次 */
 OceanMesh BuildOcean(const OceanGridParams& p);
 /** 海面跟著鏡頭：對齊到 step 的倍數（公分進、公分出），中間方格的頂點在世界上固定，浪不會跟著鏡頭「游動」 */
 double SnapToStep(double vCm, double stepCm);

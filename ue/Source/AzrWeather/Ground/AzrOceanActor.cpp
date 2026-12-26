@@ -101,7 +101,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
 	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1;
 	Mesh->SetMaterial(0, Mat);
-	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：每軸 %d 條格線、%d 頂點、%d 三角形"), M.nx, NV, Idx.Num() / 3);
+	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：外圈 %d 圈、%d 頂點、%d 三角形"), M.rings, NV, Idx.Num() / 3);
 }
 
 void AAzrOceanActor::FollowCamera()
