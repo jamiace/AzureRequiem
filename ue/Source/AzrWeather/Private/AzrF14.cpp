@@ -38,7 +38,7 @@ static TAutoConsoleVariable<int32> CVarF14NightCurve(TEXT("azr.F14NightCurve"), 
 static TAutoConsoleVariable<int32> CVarF14HideSweep(TEXT("azr.F14HideSweep"), 0, TEXT("查問題用：查畫面上某個東西是哪個零件：1＝每格輪流藏一個（記錄裡寫是哪個）；100＋n＝只藏第 n 個；200＝機身全藏"));
 static TAutoConsoleVariable<FString> CVarF14Set(TEXT("azr.F14Set"), TEXT(""), TEXT("查問題用：直接改機身材質的數值，例如 Coat=0;Brush=0;BrushFade=0。空的＝照原設定"));
 static TAutoConsoleVariable<int32> CVarF14NightPart(TEXT("azr.F14NightPart"), 7, TEXT("拆開量用：1 機身月光＋2 夜間補光＋4 四周實景反光，相加。7＝全部"));
-static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 0, TEXT("飛機四周實景省時間，飛行中可以切：0＝照原本；相加：1＝兩格拍一面（中間混過去）、2＝實景裡不畫影子、4＝關掉沒有東西讀的半透明受光立體圖；7＝全部"));
+static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 4, TEXT("飛機四周實景省時間，飛行中可以切：0＝照原本；相加：1＝兩格拍一面（中間混過去）、2＝實景裡不畫影子、4＝關掉沒有東西讀的半透明受光立體圖（預設，畫面不變）；7＝全部"));
 static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
 static TAutoConsoleVariable<float> CVarF14DayFill(TEXT("azr.F14DayFill"), 1.0f, TEXT("白天的機身補光（網頁 45.28 skinFill，朝鏡頭的面多一點，顏色跟著太陽高低）幾成：1＝網頁版原數值、0＝不給"));
 static TAutoConsoleVariable<float> CVarF14DayEnv(TEXT("azr.F14DayEnv"), 1.0f, TEXT("白天、傍晚機身映到的天空用網頁版那一片（WorldView.ts buildSkyEnvironment）幾成：1＝網頁版、0＝飛機四周的實景。進雲會自己換回實景，夜裡一律用實景"));
