@@ -1,0 +1,32 @@
+// 自己寫的雲繪製步驟（azr.CloudPass 1）。導演程式每格把雲的貼圖和光送進來，真正的計算在 ue/Shaders/AzrCloudPass.usf
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UTexture;
+
+struct FAzrCloudPassInput
+{
+	bool bOn = false;
+	UTexture* VolS = nullptr;
+	UTexture* VolV = nullptr;
+	UTexture* VolG0 = nullptr;
+	UTexture* VolG1 = nullptr;
+	UTexture* Shape = nullptr;
+	UTexture* VolHi = nullptr;
+	FVector2D WindM = FVector2D::ZeroVector;      // X＝北、Y＝東（m），同 MPC 的 CloudWindOffsetXM、YM
+	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
+	bool bHigh = true;      // 有沒有上層雲
+	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
+	FVector4f AwayA = FVector4f(0, 0, 0, 0);
+	FVector4f AwayB = FVector4f(0, 0, 0, 0);
+	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
+	float CloudStepM = 12.f;
+	float MaxKm = 190.f;
+	float StopT = .005f;
+};
+
+/** 遊戲執行緒每格呼叫一次。bOn＝false 就完全不畫 */
+AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
+/** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
+AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
