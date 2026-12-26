@@ -34,13 +34,13 @@ static std::vector<Row> Shape(double mir)
 }
 static double S_(V3 p, double t) { return AzrVol_Dist(F3(p.y - WIND * t, p.x, p.z), 40.f, 0); }
 static double Ext(V3 p, double t, float pix) { const float3 m = F3(p.y - WIND*t, p.x, p.z); const float s = AzrVol_Dist(m, pix, 0); if (s < -60) return 0; const float2 q = AzrVol_FineP(m, s, pix, 0); return AzrVol_Ext(q.x, pix, m.z, AzrVol_Den(m, pix, 0), q.y); }
-static double Lit(V3 a, V3 d, double t, int N = 60) { double o = 0, p = 0; for (int k = 1; k <= N; k++) { const double r = 60000 * std::pow(double(k)/N, 2.2); V3 q = a + d * ((r+p)/2); if (q.z > 2800) break; o += Ext(q, t, 5.f) * (r-p); p = r; if (o > 6) break; } return std::exp(-o); }
+static double Lit(V3 a, V3 d, double t, int N = 60) { double o = 0, p = 0; for (int k = 1; k <= N; k++) { const double r = 60000 * std::pow(double(k)/N, 2.2); V3 q = a + d * ((r+p)/2); if (q.z > 5308) break; o += Ext(q, t, 5.f) * (r-p); p = r; if (o > 6) break; } return std::exp(-o); }
 static V3 Dir(double az, double el) { az *= R0; el *= R0; return {std::cos(az)*std::cos(el), std::sin(az)*std::cos(el), std::sin(el)}; }
 // 雲裡背景好不好看：一格往 15 個方向看，回平均亮度、起伏、看得到 300 m 外的比例（12-26：只算飛機露出幾成，錄出來 14 秒背景一片平灰）。打光是粗略的，只拿來比起伏
 struct BG { double mean, sd, open; float L[15]; };
 static float gs_, gd_;
 static float ext_(V3 q, double t, float pix, float plane) { const float3 m = F3(q.y - 7.2 * t, q.x, q.z); AzrVolPlane = plane; const float s = AzrVol_Dist(m, pix, 0); if (s < -100) return 0; const float2 f = AzrVol_FineP(m, s, pix, 0); const float g = AzrVol_Den(m, pix, 0); AzrVolHaze = plane > 0 ? AzrVol_Haze(m, 0) : 0; return AzrVol_Ext(f.x, pix, m.z, g, f.y); }
-static float sunOD(V3 a, V3 S, double t) { float o = 0; double p = 0; for (int k = 1; k <= 14; k++) { const double r = 6000 * std::pow(k / 14., 2.); V3 q = a + S * ((r + p) / 2); if (q.z > 2800) break; o += ext_(q, t, 6.f, 0) * (r - p); p = r; } return o; }
+static float sunOD(V3 a, V3 S, double t) { float o = 0; double p = 0; for (int k = 1; k <= 14; k++) { const double r = 6000 * std::pow(k / 14., 2.); V3 q = a + S * ((r + p) / 2); if (q.z > 5308) break; o += ext_(q, t, 6.f, 0) * (r - p); p = r; } return o; }
 static BG Back(const PlaneState& s, const PlaneCam& cam, double vf, double t, V3 S)
 {
 	V3 C, L; PlaceCam(s, cam, C, L); const V3 F = Unit(L - C), R = Unit(V3{-F.y, F.x, 0}), U{F.y*R.z - F.z*R.y, F.z*R.x - F.x*R.z, F.x*R.y - F.y*R.x}; const V3 Up = U.z < 0 ? U * -1. : U; const double h = std::tan(vf * .00872665);
@@ -48,7 +48,7 @@ static BG Back(const PlaneState& s, const PlaneCam& cam, double vf, double t, V3
 	for (int y = -1; y <= 1; y++) for (int x = -2; x <= 2; x++, i++)
 	{
 		const V3 d = Unit(F + R * (x * .42 * h * 1.777) + Up * (y * .62 * h)); double T = 1, r = 2, Lm = 0; float src = -1; double acc = 1;
-		while (r < 9000 && T > .02) { const double ds = std::max(8., r * .05); const V3 q = C + d * (r + ds / 2); if (q.z < 0 || q.z > 2800) break; const float e = ext_(q, t, r * .00107 * vf / 45, r < 130 ? 1 : 0); if (e > 1e-4) { const double a = std::exp(-e * ds); if (src < 0 || T < acc * .7) { const float od = sunOD(q, S, t); src = .22 + .5 * std::exp(-.03 * od) + .28 * std::exp(-od); acc = T; } Lm += T * (1 - a) * src; T *= a; } if (r > 300 && r - ds <= 300) o.open += T / 15; r += ds; }
+		while (r < 9000 && T > .02) { const double ds = std::max(8., r * .05); const V3 q = C + d * (r + ds / 2); if (q.z < 0 || q.z > 5308) break; const float e = ext_(q, t, r * .00107 * vf / 45, r < 130 ? 1 : 0); if (e > 1e-4) { const double a = std::exp(-e * ds); if (src < 0 || T < acc * .7) { const float od = sunOD(q, S, t); src = .22 + .5 * std::exp(-.03 * od) + .28 * std::exp(-od); acc = T; } Lm += T * (1 - a) * src; T *= a; } if (r > 300 && r - ds <= 300) o.open += T / 15; r += ds; }
 		o.L[i] = Lm + T * (d.z > 0 ? .45 : .15); o.mean += o.L[i] / 15;
 	}
 	for (float l : o.L) o.sd += (l - o.mean) * (l - o.mean) / 15; o.sd = std::sqrt(o.sd); return o;
@@ -61,7 +61,7 @@ int main(int c, char** v)
 	const int Seed = c > 6 ? atoi(v[6]) : 0; std::vector<std::thread> T; std::atomic<long> c1{0}, c2{0};
 	for (int w = 0; w < 4; w++) T.emplace_back([&, w] { std::mt19937_64 G(7 + w + 100 * Seed); std::uniform_real_distribution<double> U(0, 1);
 		for (int n = 0; n < 9000000; n++) {
-			Cand q{0, U(G)*110000 - 55000, U(G)*100000 - 25000, 1280 + U(G)*500, U(G)*6.283185307, U(G) < .5 ? 1. : -1.};
+			Cand q{0, U(G)*110000 - 55000, U(G)*100000 - 25000, 1300 + U(G)*1300, U(G)*6.283185307, U(G) < .5 ? 1. : -1.};
 			// 太陽在側後方（和機頭差 110～132 度），往太陽那邊滾
 			const double rel = std::remainder(258.3 - q.a / R0, 360.0); if (std::abs(rel) < 110 || std::abs(rel) > 132) continue; q.mir = rel > 0 ? 1 : -1;
 			// 雲裡忽厚忽薄：38～54 秒裡四成到八成五在雲中，中間至少兩個缺口
