@@ -156,7 +156,7 @@ TrueSunCam TrueSunCamera(double el) {
 
 // 日落後曝光少開幾級：照度換算的那條補過頭，天空先變亮、再突然變暗；扣掉這些就一路平順變暗。和 light.py 的 DUSKEV 同步【提案】
 double TrueSunDuskEv(double el) {
-  constexpr double X[13] = {-17, -15, -13.8, -12.8, -11.5, -10.5, -9, -7.3, -5.1, -3.9, -2.6, -.3, 1}, V[13] = {0, .01, .13, .35, .92, 1.65, 1.52, 1.43, .95, .65, .45, .30, 0};
+  constexpr double X[13] = {-17, -15, -13.8, -12.8, -11.5, -10.5, -9, -7.3, -5.1, -3.9, -2.6, -.3, 1}, V[13] = {0, .10, .45, .95, 1.75, 2.50, 2.32, 1.90, 1.58, 1.02, .45, .30, 0};
   if (el <= X[0] || el >= X[12]) return 0.0;
   int k = 0;
   while (el > X[k + 1]) k++;
@@ -181,7 +181,7 @@ double TrueSunOzoneMix(double el) {
 // 日落的天空（照導演認可的 基準_日落08、09）：薄霧、臭氧、白平衡、飽和度、曝光一起換幾成。太陽 9 度開始、4～1 度全部、落下 4 度退完。和 light.py 的 setw、setx、SETEV 同步【提案】
 double TrueSunSet(double el) { return el <= -4.0 || el >= 9.0 ? 0.0 : el < -1.0 ? (el + 4.0) / 6.0 : el < 1.0 ? .5 + (el + 1.0) / 4.0 : el <= 4.0 ? 1.0 : (9.0 - el) / 5.0; }
 double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.0); }      // 0＝17:58 的藍綠，1＝17:50 的藍紫
-static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - .17 * TrueSunSetViolet(el)); }
+static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.93 - .80 * TrueSunSetViolet(el)); }
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
@@ -191,7 +191,7 @@ static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - .17 * Tru
 double TrueSunWhiteTemp(double el) {
   const double x = std::clamp((el - 16.0) / 17.0, 0.0, 1.0), y = std::clamp((24.0 - el) / 10.0, 0.0, 1.0), z = std::clamp((el - 1.0) / 5.0, 0.0, 1.0), g = std::clamp((13.0 - el) / 6.0, 0.0, 1.0);
   const double k = 6500.0 - 800.0 * x * x * (3 - 2 * x) + (400.0 + 600.0 * g * g * (3 - 2 * g)) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600.0 * TrueSunHaze(el) + TrueSunCamera(el).warm;
-  return k + (6300.0 - k) * TrueSunSet(el);
+  return k + (7400.0 - 400.0 * TrueSunSetViolet(el) - k) * TrueSunSet(el);
 }
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
@@ -207,7 +207,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
-  g.saturation += (1.28 - .08 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
+  g.saturation += (1.60 - .25 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   return g;
@@ -219,7 +219,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   TrueSunLight o;
   o.sunElevationDeg = std::max(sunEl, kHoldEl);
   o.sunLux = 120000.0 * std::pow(10.0, .4 * 1.057 * std::min(std::max(sunEl, -18.0) - kHoldEl, 0.0));      // 每低一度暗 1.057 星等：實測天頂亮度 hnsky.org/sqm_twilight.htm
-  const double rise = std::clamp((moonEl - 6.0) / 12.0, 0.0, 1.0);      // 月亮 6～18 度漸亮（原本 3～10 度，夜裡海平線和雲發灰綠）：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
+  const double rise = std::clamp((std::sin(moonEl * kDeg) - .01) / .2, 0.0, 1.0);      // 月亮 0.6～12 度漸亮，照網頁版 VolumetricSky.ts 的 up（以前 6～18 度，19:24 月亮 7 度時幾乎沒有月光）
   o.moonLux = sunEl < 3.0 ? .20 * rise * rise * (3 - 2 * rise) : 0.0;      // 月光照度，不分月相；真的滿月約 .3，壓低才不會比日落後的暮色亮【提案】
   const auto Disc = [](double El) { const double d = std::clamp(El / .54 + .5, 0.0, 1.0); return d * d * (3 - 2 * d); };
   o.sunOnSea = Disc(sunEl);
