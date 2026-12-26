@@ -13,4 +13,6 @@ class AZRWEATHER_API AAzrWeatherGameMode : public AGameModeBase
 public:
 	AAzrWeatherGameMode();
 	virtual void StartPlay() override;
+	/** 命令列 -AzrJet：換成自己操控的 F-14 */
+	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* C) override;
 };
