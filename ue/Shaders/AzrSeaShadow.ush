@@ -1,0 +1,59 @@
+// AzrSeaShadow.ush：雲影落在海面。每個像素從海面往太陽走，穿過畫在天上的同一片雲（AzrCloudVol.ush），算陽光剩幾成。
+//   影子的位置、形狀、大小都由雲和太陽決定，這裡不加任何圖案，也不看鏡頭離多遠。
+//   為什麼不用引擎內建的（r.Water.SingleLayerWater.SupportCloudShadow，預設 0＝海面沒有雲影）：它只在海面網格的頂點算，網格 8 m 起往外每格大 8%，10 km 外一格約 700 m，影子會糊掉，還會跟著鏡頭移動。
+//   為什麼不直接讀引擎的雲影圖：一格約 230 m（1,024 格追蹤、四格平均成一格，蓋 120 km），小雲的影子被抹掉，只剩大雲塔的（12-26 正午實拍）。舊的雲（azr.CloudVol 0）沒有立體資料，才讀它。
+#pragma once
+#include "AzrCloudVol.ush"
+#include "AzrCloudVolHigh.ush"
+static const float AZRSS_K = 0.1125;      // 0.75 ×（1 − 0.85）：雲滴把光大多往前散，照進雲的光有 1/(1+K·厚度) 從底下出來（同 tools/ue/sunlight/bake_g.cpp 的 K）。薄雲的影子淡、厚雲的影子深
+// 固定立體雲蓋住的海收到幾成陽光（沒有雲擋的海＝1）。太陽方向的雲再厚，也還有約三成：那是從旁邊雲縫照進來、被雲散開的光。
+//   只用 1/(1+K·厚度) 是當作整片天都蓋滿一樣厚的雲，少算了這份光，高空看雲縫下的海會黑成一個洞。
+//   0.31、0.8 是在這片雲上追 300 萬顆光子算出來的（tools/ue/sunlight/sea_photon.cpp），正午和 16:12 合用。換雲形要重算
+float AzrSea_Through(float tau) { return 0.31 + 0.69 / (1.0 + 0.8 * tau); }
+static const float AZRSS_PIX = 45.0;      // 讀多糊（m），固定一個值：不看鏡頭遠近，影子才不會跟著鏡頭變。太陽有半度寬、光在雲裡又會往旁邊散，影子邊本來就軟，不用讀更細
+// 從海面一點（東、北，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，順著地球彎
+float AzrSea_Tau(float2 M, float3 L, AZRV_ARGS)
+{
+	float t = AZRV_Z0 / L.z, tEnd = (AZRV_Z0 + AZRV_H) / L.z, od = 0.0;
+	for (int k = 0; k < 160 && t < tEnd && od < 60.0; k++)
+	{
+		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, L.z * t + (h.x * h.x + h.y * h.y) / 12720000.0);
+		float s = AzrVol_Dist(m, AZRSS_PIX, AZRV_PASS);
+		if (s < -40.0) { t += max(-s - 20.0, 30.0); continue; }      // 離雲還很遠：貼圖存的就是離雲面幾公尺，直接跳過去
+		float st = clamp(30.0 + 0.6 * abs(s), 40.0, 120.0);      // 雲邊走細、雲心走粗：步子太粗，低太陽的影子會起一圈圈的紋
+		od += st * AzrVol_Ext(s, AZRSS_PIX, m.z, AzrVol_Den(m, AZRSS_PIX, AZRV_PASS), 0.0); t += st;
+	}
+	return od;
+}
+#ifndef AZR_CPP
+#if PIXELSHADER && MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED
+#define AZRSS_P SingleLayerWater.ForwardDirLightCloudShadow
+float AzrSea_Tap(float2 Uv) { return 1.0 / (1.0 + AZRSS_K * AZRSS_P.CloudShadowmapTexture.SampleLevel(AZRSS_P.CloudShadowmapSampler, Uv, 0).b); }
+// P0Cm、CamRelCm：引擎座標（X＝北、Y＝東）；WindM：東、北；VolOn：0＝舊的雲（讀引擎的雲影圖）、1＝固定立體雲、2＝再加上層雲（中層雲、卷雲絲、薄雲，AzrHi_Through）
+float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
+{
+	if (AZRSS_P.CloudShadowmapStrength <= 0.0) return 1.0;
+	float3 Ln = View.DirectionalLightDirection.xyz;
+	if (VolOn > 0.5)
+	{
+		if (Ln.z < 0.02) return 1.0;
+		float2 M = F2(P0Cm.y * 0.01 - WindM.x, P0Cm.x * 0.01 - WindM.y); float3 L = F3(Ln.y, Ln.x, Ln.z);
+		float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS)); if (VolOn > 1.5) lit *= AzrHi_Through(F3(M.x, M.y, 0.0), L, AZRH_PASS);      // 上層雲在很高的地方，先擋一次，低雲再擋一次
+		return lerp(1.0, lit, AZRSS_P.CloudShadowmapStrength);
+	}
+	float4 c = mul(float4(CamRelCm + ResolvedView.TranslatedWorldCameraOrigin, 1.0), AZRSS_P.CloudShadowmapTranslatedWorldToLightClipMatrix);
+	float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5; uint w = 1, h = 1; AZRSS_P.CloudShadowmapTexture.GetDimensions(w, h);
+	// 一格約 230 m：用平滑的三次內插（四次取樣），影子邊才不會一格一格
+	float2 p = uv * float2(w, h) - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
+	float2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3, a = w0 + w1, b = w2 + w3;
+	float2 u0 = (i - 0.5 + w1 / a) / float2(w, h), u1 = (i + 1.5 + w3 / b) / float2(w, h);
+	float lit = a.y * (a.x * AzrSea_Tap(u0) + b.x * AzrSea_Tap(float2(u1.x, u0.y))) + b.y * (a.x * AzrSea_Tap(float2(u0.x, u1.y)) + b.x * AzrSea_Tap(u1));
+	// 雲影圖的邊（離鏡頭 50 km 以上）：慢慢換成整張圖的平均，不留一條線
+	float e = smoothstep(0.44, 0.49, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+	if (e > 0.0) { float m = 0.0; [loop] for (int k = 0; k < 32; k++) { float r = 0.46 * sqrt((k + 0.5) / 32.0), t = k * 2.399963; m += AzrSea_Tap(0.5 + r * float2(cos(t), sin(t))) / 32.0; } lit = lerp(lit, m, e); }
+	return lerp(1.0, lit, AZRSS_P.CloudShadowmapStrength);
+}
+#else
+float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS) { return 1.0; }
+#endif
+#endif

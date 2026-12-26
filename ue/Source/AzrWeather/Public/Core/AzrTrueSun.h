@@ -28,6 +28,7 @@ inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /*
 
 /** Cloud Scattered Luminance Scale（太陽、月亮都是）：引擎只算兩階多重散射，光源越高漏掉的光越多；倍率由光子追蹤量出來，只看光源仰角、灰階，雲擋住時照樣是 0 */
 double TrueSunCloudScale(double elDeg);
+double TrueSunMsContribution(double elDeg);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);
 /** 角度全部是度，方位從正北順時針 */

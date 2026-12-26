@@ -197,6 +197,9 @@ void AAzrOceanActor::UpdateV2()
 	}
 	SetVector(NShoreBox, bShoreBound ? FLinearColor(float(ShoreBox.X), float(ShoreBox.Y), float(ShoreBox.Z), 1.f) : FLinearColor(0.f, 0.f, 0.f, 0.f));
 	if (!Want) return;
+	// 雲影：固定立體雲開著時，海面自己沿太陽方向穿過那片雲算影子（AzrSeaShadow.ush）；舊的雲讀引擎的雲影圖。上層雲只在 azr.TrueSun 開著時才有
+	const auto CVarOn = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V && V->GetInt() > 0; };
+	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && CVarOn(TEXT("azr.CloudHigh")) ? 2.f : 1.f);
 	// 3. 三層浪的增益、尖銳度、白浪門檻（AzrGroundCore OceanV2Compute；輸入沒變就不重算）
 	azr::ground::OceanV2Inputs In;
 	In.hs = GetScalar(NWaveHeight, 1.f);
