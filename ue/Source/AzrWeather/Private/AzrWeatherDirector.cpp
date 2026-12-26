@@ -111,7 +111,8 @@ constexpr double kWebGroundAlbedo = 0.3;
 TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), 0.f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("（還沒並排過，先關）1＝太陽、月亮照到島和飛機的顏色照各點的高度算（山上的空氣薄，低太陽時比較亮、比較金），和雲用同一份；0＝全部用海平面的，低太陽時山上偏磚紅"));
 TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜裡照到島和海的月光：1＝另外一盞只照地面的月光，照網頁版的比例（正照是夜空的 8.4 倍），雲和天空不吃；0＝照月光實際照度"));
-TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 0.3f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
+TAutoConsoleVariable<float> CVarMoonGroundRatio(TEXT("azr.MoonGroundRatio"), 8.4f, TEXT("地面的月光正照是夜空亮度的幾倍。網頁版 8.4；4.7 時平地影子在月亮 28 度約剩三成、65 度約剩兩成（離線算）【提案】"));
+TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 1.f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
 TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
 
@@ -252,6 +253,7 @@ FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeD
 TAutoConsoleVariable<int32> CVarRealHighMode(TEXT("azr.RealHighMode"), 1, TEXT("寫實雲高空解析度模式"));
 static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 0.5f, TEXT("（azr.KitFast 1 才生效）元件天空、白天、鏡頭在雲頂以上：看畫面的步數倍率（1＝不變）"));
 static TAutoConsoleVariable<float> CVarKitDayZero(TEXT("azr.KitDayZero"), 2.0f, TEXT("同上：沒有雲的地方一次跳幾步（4＝不變）。步數減半時要一起改 2，不然會跳過高空薄雲，出現一條條橫線"));
+static TAutoConsoleVariable<int32> CVarIsleAmbient(TEXT("azr.IsleAmbient"), 0, TEXT("島的天光遮蔽：1＝查預先算好的圖（溝裡暗、突出的坡亮），關掉 Lumen（r.Lumen.DiffuseIndirect.Allow 0、r.Lumen.Reflections.Allow 0）時用；0＝不用。兩個一起開會暗兩次。要先跑 make_island_ambient.py、build_island_real.py【提案】"));
 static TAutoConsoleVariable<int32> CVarKitLite(TEXT("azr.KitLite"), 0, TEXT("元件天空的雲用精簡版材質：1＝用得到的時候換上（用不到的功能從著色器裡拿掉，畫面照理一樣）、0＝一律完整版【提案，未在 Unreal 量】"));
 static TAutoConsoleVariable<int32> CVarCloudVol(TEXT("azr.CloudVol"), 0, TEXT("1＝固定在世界座標的立體雲（M_AzrCloudVol，ue/Scripts/build_cloud_vol.py）代替元件天空的低雲；0＝舊的雲【提案】"));
 static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 12.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。打光一步只算一次，25 m 時濃雲的灰面會有砂紙狀顆粒；7 m 時貼著雲底往遠處看，一格要算的光是 25 m 的三倍多，顯示卡會重置（金光 82.7 秒），不要再調小。所有方向、所有高度都一樣長【提案】"));
@@ -1685,7 +1687,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		}
 		const bool bShow = bGround && T.moonGroundLux > 1e-4;
 		if (MoonGroundLight->IsVisible() != bShow) MoonGroundLight->SetVisibility(bShow);
-		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(T.moonGroundLux * MoonMax)); }
+		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(T.moonGroundLux * MoonMax * FMath::Max(0.f, CVarMoonGroundRatio.GetValueOnGameThread()) / 8.4)); }
 	}
 	TrueSunOnSea = F(T.sunOnSea);
 	if (const int32 ByH = CVarSunByHeight.GetValueOnGameThread() > 0 ? 1 : 0; bFirst || ByH != LastSunByHeight)
@@ -2099,6 +2101,7 @@ void AAzrWeatherDirector::PushMPC()
 	// 海水的吸收與散射（1/cm，M_AzrOcean 的 Single Layer Water）：寫實外觀可往熱帶海的碧綠調
 	{
 		// 日落前後海面反光加強：背著太陽那一半的海才看得到浪和天色，不是一片黑（白天和夜裡不變）【提案】
+		Inst->SetScalarParameterValue(TEXT("IsleAmbient"), CVarIsleAmbient.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		if (RealLook(A)) Inst->SetScalarParameterValue(TEXT("OceanReflection"), F(A[P::OceanReflection] * (1.0 + DuskReflect * DuskSea(A, SunState.elevationDeg))));
 		// 太陽低的時候海水不再透出碧綠（光斜斜進水、走不深），海面主要是天空的倒影
 		const float LowSun = FMath::Clamp((F(SunState.elevationDeg) - 6.f) / 22.f, 0.f, 1.f);
