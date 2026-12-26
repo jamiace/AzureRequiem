@@ -61,17 +61,18 @@ def glass(mpc):
 
 
 def fx(mpc):
-    """後燃器（自己發光、相加）和水氣（吃太陽、雲影、四周實景）。看板由 AzrF14Fx.cpp 每格排好，數字放在三組貼圖座標；上色在 AzrAircraftFx.ush"""
+    """後燃器（自己發光，也擋掉一部分背景）和水氣（吃太陽、雲影、四周實景）。看板由 AzrF14Fx.cpp 每格排好，數字放在三組貼圖座標；上色在 AzrAircraftFx.ush"""
     H = "/Project/AzrWeather/AzrAircraftFx.ush"; T2 = lambda g, n, t: (lambda e: (bw.setp(e, "parameter_name", n), bw.setp(e, "texture", bw.EAL.load_asset(DIR + "/T_F14_FX_" + t)), bw.setp(e, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR), e)[-1])(g.node(U.MaterialExpressionTextureObjectParameter, -1900))
     def uvs(g):
         r = []
         for i in range(3): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); r.append(t)
         return r
     mat = bw.load_or_create(DIR + "/M_AzrF14Flame", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
-    for k, v in (("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("blend_mode", U.BlendMode.BLEND_ADDITIVE), ("apply_cloud_fogging", True), ("two_sided", True)): bw.setp(mat, k, v)
+    for k, v in (("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("apply_cloud_fogging", True), ("two_sided", True)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); a, b, c = uvs(g); ps = []
     for i in range(4): e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", "P%d" % i); ps.append(("P%d" % i, (e, "RGBA")))
-    g.prop(g.custom("後燃器火焰", "return AzrFx_Flame(Uv, Part, Ax, P0, P1, P2, P3, Side, SideSampler, Noise, NoiseSampler, Rear, RearSampler) * AzrFx_FlameNits(View.OneOverPreExposure);", [("Uv", a), ("Part", b), ("Ax", c)] + ps + [(n, T2(g, n, n)) for n in ("Side", "Noise", "Rear")], F3, include=H), P.MP_EMISSIVE_COLOR); finish(mat)
+    ins = [("Uv", a), ("Part", b), ("Ax", c)] + ps + [(n, T2(g, n, n)) for n in ("Side", "Noise", "Rear")]; call = "AzrFx_Flame(Uv, Part, Ax, P0, P1, P2, P3, Side, SideSampler, Noise, NoiseSampler, Rear, RearSampler)"
+    g.prop(g.custom("後燃器火焰", "return %s * AzrFx_FlameNits(View.OneOverPreExposure);" % call, ins, F3, include=H), P.MP_EMISSIVE_COLOR); g.prop(g.custom("火焰擋掉多少", "return AzrFx_FlameCover(%s);" % call, ins, F1, include=H), P.MP_OPACITY); finish(mat)
     mat = bw.load_or_create(DIR + "/M_AzrF14Mist", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("translucency_lighting_mode", U.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING), ("apply_cloud_fogging", True), ("two_sided", True), ("tangent_space_normal", False)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); a, b, c = uvs(g); env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)

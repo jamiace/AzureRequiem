@@ -3,6 +3,7 @@
 //   地面高度由呼叫端提供（UE 那一層用地形做射線）
 #pragma once
 #include "AzrFlightCore.h"
+#include <cmath>
 #include <functional>
 #include <random>
 
@@ -19,6 +20,8 @@ public:
   CameraOut Update(double dt, const AircraftState& s, const AircraftDef& def, const FlightCommon& C, const CameraDef& cd,
                    double lookX, double lookY, const std::function<double(double, double)>& groundHeight);
   void AddShake(double a);
+  /** 右搖桿把鏡頭轉開多少（弧度），同網頁版 lookAmount */
+  double LookAmount() const { return std::hypot(lookYaw, lookPitch); }
 private:
   Q4 smoothQ;
   double lookYaw = 0, lookPitch = 0, shake = 0, fov = 62, hg = 0, psmCam = 0;

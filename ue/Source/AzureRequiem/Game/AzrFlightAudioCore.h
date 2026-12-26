@@ -121,12 +121,4 @@ private:
 
 /** 突破音速的那一刻（Sim.ts updateBooms）：到 340 m/s 觸發一次，降到 .95 倍以下、隔 20 秒才能再來 */
 struct BoomWatch { bool armed = false; double since = 99; bool Step(double speed, double dt) { since += dt; const double m = speed / 340; if (m < .95 && since > 20) armed = true; else if (armed && m >= 1) { armed = false; since = 0; return true; } return false; } };
-
-/** 快撞地了沒（terrain.ts groundDanger，不含隧道）：離地低於 100 ft（30 m），或照現在的方向 2 秒內會到離地 4 m 以內。座標同飛行模型：x 東、y 上、z 南 */
-template <class V, class Ground> bool GroundDanger(const V& p, const V& v, Ground&& h)
-{
-	if (p.y - h(p.x, p.z) < 30.47999902464003) return true;
-	for (double t = .25; t <= 2.001; t += .25) if (p.y + v.y * t - h(p.x + v.x * t, p.z + v.z * t) < 4) return true;
-	return false;
-}
 }  // namespace azrsnd
