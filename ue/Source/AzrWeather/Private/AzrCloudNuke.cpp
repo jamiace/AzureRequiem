@@ -142,7 +142,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	bDisturbSent = !bDisturb;
 }
 
-// 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版 WorldView.ts 的晴天（太陽 52 度）和黃昏（7 度）兩組；中間的時刻照太陽高度混【提案】
+// 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，每種天氣一組固定值
 void AAzrWeatherDirector::PushNukeShow()
 {
 	if (CloudNukes.Num() == 0 && !bNukeShown) return;
@@ -151,12 +151,12 @@ void AAzrWeatherDirector::PushNukeShow()
 	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
-	const float Day = FMath::SmoothStep(7.f, 20.f, float(El)), Dim = FMath::Lerp(.35f, 1.f, FMath::SmoothStep(-10.f, 0.f, float(El)));
-	In.SmokeSun = FMath::Lerp(FVector3f(1.f, .659f, .376f) * .75f, FVector3f(1.f, .957f, .878f) * .712f, Day) * Dim;
-	In.SmokeAmb = FMath::Lerp(FVector3f(.949f, .635f, .369f) * .531f, FVector3f(.725f, .839f, .933f) * .517f, Day) * Dim;
-	In.HazeCol = FMath::Lerp(FVector3f(.847f, .604f, .431f), FVector3f(.706f, .816f, .91f), Day) * Dim;
-	In.HazeM = FMath::Lerp(FVector2f(9000.f, 80000.f), FVector2f(14000.f, 110000.f), Day);
-	const int32 Type = AppliedParams.I(azrw::P::WeatherType);      // 濕度同網頁版 main.ts：晴 .8、多雲 1、下雨 1.25；陰天、霧網頁版沒有，用多雲的【提案】
-	In.Humidity = Type == int32(azrw::EWeather::Clear) ? .8 : Type == int32(azrw::EWeather::Rain) || Type == int32(azrw::EWeather::Thunderstorm) ? 1.25 : 1.0;
+	// 網頁版 WorldView.ts 的 WEATHER：晴、多雲、雷雨各一組固定值。煙的陽光＝日光色 × clamp(強度×.4, .22, .75)、天光＝地平線色 × clamp(.42＋環境×.45, .45, .8)，雷雨再 ×.7；濕度是 main.ts 的
+	struct FLook { uint32 Sun, Horizon, Fog; float SunK, AmbK, Near, Far; double Humidity; };
+	static const FLook Clear = {0xfff4e0, 0xb9d6ee, 0xb4d0e8, .712f, .51675f, 14000.f, 110000.f, .8}, Cloudy = {0xf2f0ea, 0xc8d2dc, 0xc0cbd6, .428f, .65535f, 7000.f, 68000.f, 1.0}, Storm = {0xcfd6dc, 0x8c969e, 0x87919a, .3536f * .7f, .72465f * .7f, 2200.f, 30000.f, 1.25};
+	const int32 Type = AppliedParams.I(azrw::P::WeatherType);      // 陰天、霧網頁版沒有，用多雲那組【提案】
+	const FLook& W = Type == int32(azrw::EWeather::Clear) ? Clear : Type == int32(azrw::EWeather::Rain) || Type == int32(azrw::EWeather::Thunderstorm) ? Storm : Cloudy;
+	const auto Rgb = [](uint32 H) { return FVector3f(float(H >> 16 & 255), float(H >> 8 & 255), float(H & 255)) / 255.f; };
+	In.SmokeSun = Rgb(W.Sun) * W.SunK; In.SmokeAmb = Rgb(W.Horizon) * W.AmbK; In.HazeCol = Rgb(W.Fog); In.HazeM = FVector2f(W.Near, W.Far); In.Humidity = W.Humidity;
 	AzrSetNukes(In);
 }
