@@ -42,8 +42,12 @@ struct FAzrCloudPassInput
 	FVector4f LampAt[4] = {FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1), FVector4f(0, 0, 0, 1)};
 	FVector4f Lamp[4] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
+	UTextureRenderTarget2D* Hide = nullptr;      // 雲完全擋住海的地方＝1（海的材質讀，AzrCloudPass.cpp 填）；約畫面的八分之一大
 	UTextureRenderTarget2D* FxCover = nullptr;      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺。沒有就不抄
 	UTextureRenderTarget2D* FxDist = nullptr;
+	UTextureRenderTarget2D* Sh[2] = {nullptr, nullptr};      // 雲影圖上一張、這一張（AzrCloudShadowMap.cpp），耶穌光用；沒有就照高度平均扣
+	FVector4f ShC = FVector4f(0, 0, 0, 0);      // 兩張的中心（東、北、東、北，m，已扣掉風）
+	FVector2f ShW = FVector2f(0, 0);      // 第二張佔幾成、能用幾成
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
 	float StopT = .005f;

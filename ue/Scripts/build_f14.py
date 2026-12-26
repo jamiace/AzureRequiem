@@ -41,7 +41,8 @@ def night(g):
     """夜裡只照飛機的月光（網頁 aircraftNight）：MoonDir.xyz 方向、.w＝四周實景的倍率（amb，白天 1）；MoonCol.rgb 強度（白天 0）、.a＝引擎燈光的倍率（dirK，白天 1）。AzrF14.cpp 每格給"""
     d, c = g.node(U.MaterialExpressionVectorParameter, -1900), g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(d, "parameter_name", "MoonDir"); bw.setp(d, "default_value", U.LinearColor(0, 0, 1, 1)); bw.setp(c, "parameter_name", "MoonCol"); bw.setp(c, "default_value", U.LinearColor(0, 0, 0, 1))
     f = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(f, "parameter_name", "MoonFill"); bw.setp(f, "default_value", U.LinearColor(0, 0, 0, 0))
-    return [("MoonDir", (d, "RGBA")), ("MoonCol", (c, "RGBA")), ("MoonFill", (f, "RGBA"))]
+    m = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(m, "parameter_name", "MoonScene"); bw.setp(m, "default_value", U.LinearColor(0, 0, 1, 0))      # 場景的月光：xyz 月亮真正的方向、.w 強度（網頁 moonLight × dirK），顏色固定
+    return [("MoonDir", (d, "RGBA")), ("MoonCol", (c, "RGBA")), ("MoonFill", (f, "RGBA")), ("MoonScene", (m, "RGBA"))]
 
 
 def const(g, mat_prop, v):
@@ -76,7 +77,7 @@ def skin(mpc):
     # 金屬感 × T、塗裝同時除回來：漫射 C(1−M) 不變，只有太陽的鏡面反光變少。雲外 T＝1，和以前一模一樣
     g.prop(g.custom("引擎燈光 × dirK：四周實景另外算，這幾格只影響引擎的太陽、月亮", "return C * K * (1.0 - M) / (1.0 - M * T);", [("C", col), ("K", dk), ("M", m), ("T", T)], F3), P.MP_BASE_COLOR); g.prop(g.custom("金屬感 × T", "return M * T;", [("M", m), ("T", T)], F1), P.MP_METALLIC)
     g.prop(g.custom("反射率 × T", "return 0.5 * T;", [("T", T)], F1), P.MP_SPECULAR); g.prop(g.custom("亮漆 × dirK", "return C * K * T;", [("C", c), ("K", dk), ("T", T)], F1), P.MP_CUSTOM_DATA0); g.prop(r, P.MP_ROUGHNESS); g.prop(cr, P.MP_CUSTOM_DATA1)
-    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "return AzrAir_NightTone(MoonDir.w * AzrAir_Fill(Base, Metal, N, V, MoonFill.rgb, View.OneOverPreExposure) + 0.95 * MoonDir.w * AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler) + AzrAir_Moon(Base, Metal, Rough, Coat, CoatRough, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure), View.OneOverPreExposure, MoonFill.w, ToneI0, ToneI1);", nm + tone(g)[2:] + [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
+    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "return AzrAir_NightTone(AzrAir_Fill(Base, Coat, N, V, MoonFill.rgb, View.OneOverPreExposure) + 0.95 * MoonDir.w * AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler) + AzrAir_Moon(Base, Metal, Rough, Coat, CoatRough, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + AzrAir_Moon(Base, Metal, Rough, Coat, CoatRough, N, V, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure), View.OneOverPreExposure, MoonFill.w, (Parameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, ToneI0, ToneI1);", nm + tone(g)[2:] + [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
     g.prop(e, P.MP_EMISSIVE_COLOR); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)      # AO 0＝關掉引擎那一份位置不對的天光（見 AzrAircraft.ush）；不影響太陽直射
     uv = []
     for i in (1, 2): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); uv.append(t)
@@ -90,7 +91,7 @@ def glass(mpc):
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("translucency_lighting_mode", U.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING), ("apply_cloud_fogging", True), ("two_sided", False)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); base, env, nv = common(g); al = scalar(g, "GlassAlpha", .18); kp = keep(g)
     g.prop(g.custom("玻璃底色：雲裡沒有完整的太陽可以反射（× 太陽還看得到幾成）", "return Tex * A * Keep * (1.0 - B * Amt);", [("Tex", (base, "RGB")), ("A", al), ("Keep", kp), ("B", sun_blur(g)), ("Amt", scalar(g, "CloudBlur", 1.0))], F3), P.MP_BASE_COLOR); const(g, P.MP_METALLIC, .85); const(g, P.MP_ROUGHNESS, .08); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)
-    g.prop(g.custom("玻璃反光", "return Keep * (MoonDir.w * AzrAir_Glass(Base, A, N, V, Env, EnvSampler) + A * AzrAir_Moon(Base, 0.85, 0.08, 0.0, 0.08, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure));", night(g) + nv + [("Base", (base, "RGB")), ("A", al), ("Keep", kp)], F3, include=USH), P.MP_EMISSIVE_COLOR)
+    g.prop(g.custom("玻璃反光", "return Keep * (MoonDir.w * AzrAir_Glass(Base, A, N, V, Env, EnvSampler) + A * AzrAir_Moon(Base, 0.85, 0.08, 0.0, 0.08, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure) + A * AzrAir_Moon(Base, 0.85, 0.08, 0.0, 0.08, N, V, MoonScene.xyz, MoonScene.w * float3(0.55, 0.68, 1.0), View.OneOverPreExposure));", night(g) + nv + [("Base", (base, "RGB")), ("A", al), ("Keep", kp)], F3, include=USH), P.MP_EMISSIVE_COLOR)
     g.prop(g.custom("擋光", "return A * Keep;", [("A", al), ("Keep", kp)], F1), P.MP_OPACITY); finish(mat)
 
 
@@ -141,7 +142,7 @@ def boom(mpc):
     ins += tone(g); ins.append(("Keep", keep(g)))      # 前面的雲擋掉幾成
     g.prop(g.custom("爆炸的顏色", "return Keep * %s.rgb;" % call, ins, F3, include=H), P.MP_EMISSIVE_COLOR); g.prop(g.custom("擋掉多少背景", "return Keep * %s.a;" % call, ins, F1, include=H), P.MP_OPACITY); finish(mat)
     mat, g, (a, b, c, d) = begin("M_AzrBoomWave", [("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("refraction_method", U.RefractionMode.RM_2D_OFFSET)]); const(g, P.MP_OPACITY, 0.0)
-    g.prop(g.custom("震波", "return AzrBoom_Wave(D, RK, Time) * float2(View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z, 1.0);", [("D", a), ("RK", b), ("Time", scalar(g, "Time", 0.0))], U.CustomMaterialOutputType.CMOT_FLOAT2, include=H), P.MP_REFRACTION); finish(mat)
+    g.prop(g.custom("震波", "return Keep * AzrBoom_Wave(D, RK, Time) * float2(View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z, 1.0);", [("D", a), ("RK", b), ("Time", scalar(g, "Time", 0.0)), ("Keep", keep(g))], U.CustomMaterialOutputType.CMOT_FLOAT2, include=H), P.MP_REFRACTION); finish(mat)
 
 
 if __name__ == "__main__":

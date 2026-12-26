@@ -253,7 +253,10 @@ def _white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0
 
 SEAFREE = (0., .01, .03, .07, .1, 1.);
 UNDER = .5      # 雲底下的空氣少掉幾成光（雲蓋住的那幾成裡）【提案】
-SHADEKEL = (-2.3, -1.7, -1.1, -.3, 1.3, 4.5, 7.); SHADEKSUN = (0., .82, .88, .88, .80, .78, .78); SHADEKSIDE = (0., 0., .25, .45, .6, .65, .7)      # 空氣的光裡「太陽直接照到」佔幾成：朝太陽、和太陽夾 60 度以外（同一套大氣關掉多次散射算的）；彈來彈去的光不扣
+SHADEKEL = (-2.3, -1.7, -1.1, -.3, 1.3, 4.5, 7.)      # 空氣的光裡「太陽直接照到」佔幾成（紅、綠、藍）：朝太陽、和太陽夾 60 度以外。同一套大氣關掉多次散射算的（貼海看 100 km、夾角 25 和 60 度），最多扣九成；彈來彈去的光不扣
+#   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。以前三色等比例扣，海平線兩側的藍也被扣掉，剩死橘（認可的日落 08 是粉紫）
+SHADEKSUN = ((0., 0., 0.), (.29, 0., 0.), (.9, .05, 0.), (.9, .28, .01), (.9, .9, .25), (.9, .9, .81), (.9, .9, .9))
+SHADEKSIDE = ((0., 0., 0.), (0., 0., 0.), (.1, 0., 0.), (.38, .03, 0.), (.61, .26, .06), (.73, .55, .36), (.78, .67, .48))
 SHADEEL = (-1.4, -1., -.6, -.27, .5, 1.2, 2.7, 4., 7.); SHADELO = (5000., 3800., 3000., 2550., 2000., 1600., 1300., 1250., 1200.); SHADEHI = (5400., 5050., 4450., 4150., 3850., 3650., 3450., 3350., 3200.)
 
 
@@ -261,7 +264,8 @@ def undershade(el, camz, k):
     """雲底下的空氣少掉的光：(朝太陽幾成, 其他方向幾成, 這個高度以下全少, 這個高度以上不少)。同 AzrCloudPass.cpp。
     白天（8～15 度漸入）照頭上的雲蓋住幾成；太陽 8 度以下陽光是斜斜穿過整片雲海才照到這裡，改用試作6 沿太陽方向量的表（陽光剩五成、三成以下、九成五以上的高度）"""
     lo = float(k > 0) * float(1 - ss((el - 5) / 3)); hi = float(ss((el - 8) / 7) * (1 - ss((camz - 1100) / 350))) * .82 * k
-    return (lo * float(np.interp(el, SHADEKEL, SHADEKSUN)), lo * float(np.interp(el, SHADEKEL, SHADEKSIDE)), float(np.interp(el, SHADEEL, SHADELO)), float(np.interp(el, SHADEEL, SHADEHI))) if el < 8 else (hi, hi, 900., 1700.)
+    rgb = lambda t: lo * np.array([np.interp(el, SHADEKEL, x) for x in zip(*t)])
+    return (rgb(SHADEKSUN), rgb(SHADEKSIDE), float(np.interp(el, SHADEEL, SHADELO)), float(np.interp(el, SHADEEL, SHADEHI))) if el < 8 else (np.full(3, hi), np.full(3, hi), 900., 1700.)
 
 
 def seafree(el): return float(np.interp(el, (.5, 2.7, 4., 7., 12., 20.), SEAFREE))      # 低太陽時海面還照得到幾成太陽（試作6 沿太陽方向量的平均；遊戲裡是 AzrSea_Lit 逐點算）；20 度以上照舊不算
@@ -299,24 +303,24 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)
     k6 = six(airs, 294.9 if os.path.isdir(vol.split("|")[0]) else saz, 1.8, cover, P); P.setdefault("isleL", isle(airs, P)); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky, (bands(airs, 1.8, cover, P), bandk(sel0)) if P.get("band", 1) and bandk(sel0) > 0 else None)
     y, x = np.mgrid[0:h, 0:w] + .5; d = fw + rt * tx * ((x / w * 2 - 1)[..., None]) + up * tx * h / w * ((1 - y / h * 2)[..., None]); d /= np.linalg.norm(d, axis=-1, keepdims=True); az, el = np.degrees(np.arctan2(d[..., 0], d[..., 1])), np.degrees(np.arcsin(d[..., 2]))
-    dip = np.degrees(np.arccos(U.RB / (U.RB + hk))); sea = el < -dip; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
+    dip = np.degrees(np.arccos(U.RB / (U.RB + hk))); pd = np.degrees(2 * tx / w); sw = np.clip((-dip - el) / pd + .5, 0, 1)[..., None]; sea = sw[..., 0] > 0; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
     from scipy.ndimage import zoom, gaussian_filter as gf
     Z = lambda a: np.stack([zoom(a[..., i], (h / a.shape[0], w / a.shape[1]), order=1, grid_mode=True, mode="nearest") for i in range(3)], -1)
     a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3)); dist = np.ones((h, w))
     ray = (shadowmap(vol, vec(saz, sel), cam, P.get("hi", 0)), cam, vec(saz, sel)) if P.get("ray", 0) and cam[2] < SMZ and sel0 > 1.2 else None
     for A, s, r in [(A, vec(A.az, A.el), A.E) for A in airs]:
-        S = A.sky(a4, np.maximum(e4, -dip + .02), hk); bg += np.where(sea[..., None], 0, Z(S)); m = d @ s; t = disc(A, hk)
-        if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None] & ~sea[..., None], t * r / 6.8e-5 * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
+        S = A.sky(a4, np.maximum(e4, -dip + .02), hk); bg += (1 - sw) * Z(S); m = d @ s; t = disc(A, hk)
+        if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None], (1 - sw) * t * r / 6.8e-5 * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
         if sea.any():
-            dist = np.where(sea, cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3), 1.); dist = np.minimum(dist, np.sqrt(2 * U.RB * hk)); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
+            dist = cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3); dist = np.minimum(dist, np.sqrt(2 * U.RB * hk)); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
             ref = Z(A.sky(a4, np.clip(np.abs(e4) + 5, 2, 80), .01)); H = s - d; H /= np.linalg.norm(H, axis=-1, keepdims=True); tn = (1 - H[..., 2] ** 2) / H[..., 2] ** 2; gl = np.exp(-tn / .035) / (np.pi * .035 * H[..., 2] ** 4) / (4 * np.maximum(-d[..., 2], .03)) * F * .5
-            i_, th = A.aerial(a4, e4, np.maximum(dist[q // 2::q, q // 2::q], .01), hk); w0 = ref * F[..., None] + A.ground() * [.0013, .012, .017] + gl[..., None] * disc(A, .002) * r * (Z(shaft(ray[0], cam[0] + d[..., 0][q // 2::q, q // 2::q] * dist[q // 2::q, q // 2::q] * 1000, cam[1] + d[..., 1][q // 2::q, q // 2::q] * dist[q // 2::q, q // 2::q] * 1000, 0., ray[2])[..., None] * np.ones(3)) if ray else seafree(sel0)); bg += np.where(sea[..., None], w0 * Z(th) + Z(i_), 0)
+            i_, th = A.aerial(a4, e4, np.maximum(dist[q // 2::q, q // 2::q], .01), hk); w0 = ref * F[..., None] + A.ground() * [.0013, .012, .017] + gl[..., None] * disc(A, .002) * r * (Z(shaft(ray[0], cam[0] + d[..., 0][q // 2::q, q // 2::q] * dist[q // 2::q, q // 2::q] * 1000, cam[1] + d[..., 1][q // 2::q, q // 2::q] * dist[q // 2::q, q // 2::q] * 1000, 0., ray[2])[..., None] * np.ones(3)) if ray else seafree(sel0)); bg += sw * (w0 * Z(th) + Z(i_))      # sw＝這一格有多少是海：海平線不是整列同時換，一格一格換會變成高低不接的斷階
     bg += night(P) * np.where(sea, .3, 1.)[..., None]
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
     uk, us, u0, u1 = undershade(sel0, cam[2], 1. if ray else P.get("under", UNDER))      # UNDER＝平均蓋住幾成；逐點查雲影時已經知道蓋住沒有，不再打折
-    if uk > 0: L = np.maximum(L - Z(airshade(airs[0], a4, e4, cam[2], np.where(sea, dist, 400.)[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1, ray) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1) ** 7)[..., None]), L * .2)
+    if uk.max() > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1, ray) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1)[..., None] ** 7)); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
