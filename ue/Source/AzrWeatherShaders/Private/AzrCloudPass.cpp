@@ -447,7 +447,7 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 	}
 }
 
-FTextureRHIRef GSeaSky; std::atomic<FRHITexture*> GSeaSkyDone{nullptr};      // 目標圖；最後一次畫好的是哪一張
+FTextureRHIRef GSeaSky; uint32 GSeaSkyGen = 0; std::atomic<uint32> GSeaSkyDone{0};      // 目標圖、它的編號；最後一次畫好的是幾號（海面重建換新圖時編號加 1，新圖沒畫過就不給海讀，不會閃一格黑）
 void RenderSeaSky(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View)
 {
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
@@ -457,7 +457,7 @@ void RenderSeaSky(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View
 	X->SkyTex = Sky; X->SkySmp = TStaticSamplerState<SF_Trilinear>::GetRHI(); X->SkyMaxMip = float(Sky->Desc.NumMips) - 1.f;
 	X->RenderTargets[0] = FRenderTargetBinding(To, ERenderTargetLoadAction::ENoAction);
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("SeaSky"), TShaderMapRef<FAzrSeaSkyPS>(Map), X, FIntRect(0, 0, 128, 32));
-	GB.UseExternalAccessMode(To, ERHIAccess::SRVMask); GSeaSkyDone = GSeaSky.GetReference();
+	GB.UseExternalAccessMode(To, ERHIAccess::SRVMask); GSeaSkyDone = GSeaSkyGen;
 }
 
 // 天空拍攝（海面倒影、天光用的六面圖）：引擎分十幾格慢慢更新一輪，其中 State 1 那幾格輪到雲。引擎的雲那時不畫（導演程式把 bVisibleInRealTimeSkyCaptures 關掉），由這裡疊上同樣那幾面
@@ -854,8 +854,10 @@ void Render(FPostOpaqueRenderParameters& P)
 bool AzrSetSeaSky(UTextureRenderTarget2D* RT)
 {
 	FTextureRenderTargetResource* Res = RT ? RT->GameThread_GetRenderTargetResource() : nullptr;
-	ENQUEUE_RENDER_COMMAND(AzrSetSeaSky)([Res](FRHICommandListImmediate&) { GSeaSky = Res ? Res->GetRenderTargetTexture() : nullptr; if (!GSeaSky) GSeaSkyDone = nullptr; });
-	return RT && GSeaSkyDone.load() != nullptr;
+	static TWeakObjectPtr<UTextureRenderTarget2D> Last; static uint32 Gen = 0;
+	if (!RT || Last.Get() != RT) { Last = RT; Gen++; }
+	ENQUEUE_RENDER_COMMAND(AzrSetSeaSky)([Res, NewGen = Gen](FRHICommandListImmediate&) { GSeaSky = Res ? Res->GetRenderTargetTexture() : nullptr; GSeaSkyGen = NewGen; });
+	return RT && GSeaSkyDone.load() == Gen;
 }
 
 void AzrSetCloudPass(const FAzrCloudPassInput& In)
