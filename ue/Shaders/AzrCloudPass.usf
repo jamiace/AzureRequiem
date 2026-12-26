@@ -85,7 +85,7 @@ float2 AzrP_FineP(float3 m, float s, float pix) { [branch] if (AzrPDetail < 0.5)
 float AzrP_LightExt(float3 m, float3 L, float run, float pix)
 {
 	int n = run > 150.0 ? 4 : 1; float e = 0.0;
-	[loop] for (int k = 0; k < n; k++) { float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < -60.0) continue; float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); }
+	[loop] for (int k = 0; k < n; k++) { float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < -60.0) continue; if (AzrVol_Mix(q)) { e += AzrVol_ExtMix(q, pix, pix, P_VOL).x; continue; } float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); }
 	return e / float(n);
 }
 #endif
@@ -358,7 +358,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float len = min(ds, tEnd - t), tq = t + (0.5 + (xi - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); float2 f = AzrP_FineP(q, sq, pq); GN[1]++;
 			if (Plane > 0.0 && tq < 160.0) AzrVolHaze = AzrVol_Haze(q, P_VOL);
 			AzrVolIn = Plane > 0.0 && tq < 600.0 ? lerp(AzrVol_In(q, sq, P_VOL), 1.0, smoothstep(400.0, 600.0, tq)) : 1.0;
-			float x = AzrVol_Ext(f.x, AzrVol_Soft(pq), q.z, AZRV_DEN(q, pq), f.y) * AzrVol_NearFadeD(tq, AwayB.w) * len;
+			float x = AzrVol_Ext(f.x, AzrVol_Soft(pq), q.z, AZRV_DEN(q, pq), f.y); [branch] if (AzrVol_Mix(q)) { f = AzrVol_ExtMix(q, pq, AzrVol_Soft(pq), P_VOL); x = f.x; f.x = sq; } x *= AzrVol_NearFadeD(tq, AwayB.w) * len;
 			gTau += x; gT += x * tq; gPit += x * f.y; if (x > 1e-6) gLen += len; t += len;
 			// 雲面外面，或很薄：下一段走長一點。離線照同一條式子模擬四個角度，取樣少一半以上，透光平均差萬分之六以內
 			gk = Fast > 0.5 && t > 150.0 && (Plane <= 0.0 || t > 200.0) ? clamp(gk * min(0.06 / max(x, 1e-5), 1.6), 1.0, 3.0) : 1.0; if (Fast > 0.5 && t > 300.0 && f.x < -20.0) t += max(min(0.5 * (-f.x - 10.0), 40.0) - len, 0.0);
