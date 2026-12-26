@@ -3,12 +3,14 @@
 //   貼圖串流都做完（最多 max_wait_seconds）→ 截圖 → 等檔案完整寫出（PNG 結尾 IEND、大小連續兩次不變）→ 下一張；
 //   全部拍完寫 shots_result.json（每張實際等了多久、等了什麼）並結束程式。
 // 自動飛行 -AzrFly=<起始 ft>,<結束 ft>,<秒>,<俯仰>,<方位>,<水平 m/s>[,<起點北 ft>,<起點東 ft>]：空拍機等速爬升，每格時間寫 fly_frames.csv；
+//   路線檔加 -AzrFlyPlane=1：放進 F-14（AzrF14.h）。
 //   加 -AzrFlyDump 每格存一張 fly_00000.png（要搭配 -UseFixedTimeStep -FPS=60，存檔再慢動作也是 60 fps）；-AzrPreset=<預設> 選天氣（沒寫＝clear）。
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Containers/StaticArray.h"
 #include "GameFramework/Actor.h"
+#include "Core/AzrPlanePath.h"
 #include "Core/AzrShotList.h"
 #include "AzrShotRunner.generated.h"
 
@@ -72,6 +74,10 @@ private:
 	TArray<double> FlyArgs;      // 順序同 -AzrFly
 	TArray<TStaticArray<double, 8>> FlyPath;      // -AzrFly=@檔案：秒、北 m、東 m、高 m、方位、俯仰、傾斜、時刻（tools/ue/sky_world/flight_path.py 產生）
 	FString FlyPreset;
+	azrw::plane::PlanePath PlanePath;      // -AzrFlyPlane=1 才有
+	std::vector<azrw::plane::CamKey> PlaneCams;
+	UPROPERTY() TObjectPtr<class AAzrF14> Jet;
+	FString PlaneCsv;
 	bool bFlyDump = false;
 	bool bFlyWeatherDone = false;      // -AzrFlyWeather=天氣@秒 已經切過
 	int32 FlyEvery = 1;      // -AzrFlyEvery=n：每 n 格存一張圖（長時間錄影用）

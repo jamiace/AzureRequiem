@@ -1,0 +1,46 @@
+// AAzrF14：飛行錄影裡的 F-14（導演給的可動模型）。舵面、機翼、噴口都只轉模型做好的關節：樞紐、轉軸、行程照模型，角度規則同網頁 aircraftRig.ts（Core/AzrPlanePath.h）。
+//   素材不在 repo：tools/ue/f14/make_f14.py 產生 f14.bin＋貼圖，ue/Scripts/build_f14.py 匯進 /Game/AzrWeather/F14。說明 ue/docs/f14.md
+//   開關：-AzrFly=@路線 後面加 -AzrFlyPlane=1；鏡頭 -AzrFlyCam="0:chase;18:side;30:front"（AzrPlanePath.h 的 CamByName）
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Core/AzrPlanePath.h"
+#include "AzrF14.generated.h"
+
+class UMaterialInstanceDynamic;
+class USceneCaptureComponentCube;
+class UStaticMeshComponent;
+class UTextureRenderTargetCube;
+
+UCLASS()
+class AZRWEATHER_API AAzrF14 : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AAzrF14();
+	/** 載入網格、貼圖，組好關節；缺素材回傳 false */
+	bool Build();
+	/** 擺到這一刻的位置、姿態，轉所有舵面 */
+	void Apply(const azrw::plane::PlaneState& S);
+	/** 這一刻各舵面實際轉了幾度（寫 fly_plane.csv，查舵面有沒有動用） */
+	FString SurfaceCsv(bool bHeader) const;
+	/** 編輯器：f14.bin → /Game/AzrWeather/F14/SM_F14_00…（傳回存了幾個） */
+	UFUNCTION(BlueprintCallable, Category = "AzrWeather")
+	static int32 SaveMeshes(const FString& BinPath);
+
+private:
+	struct FNode { FString Name; int32 Parent = -1; FVector Pos = FVector::ZeroVector; FQuat Rest = FQuat::Identity; FVector Axis = FVector::UpVector; azrw::plane::RigPart Part; double Deg = 0; TArray<int32> Mats; };
+	struct FMat { FString Name, Tex; int32 Kind = 0; float Rough = 1, Opacity = 1; };
+	static bool ReadBin(const FString& Path, TArray<FMat>& Mats, TArray<FNode>& Nodes, TFunction<void(int32, const TArray<FIntVector>&, const float*, int32, const uint32*, int32)> OnMesh);
+
+	TArray<FNode> Nodes;
+	TArray<FMat> Mats;
+	UPROPERTY() TObjectPtr<USceneComponent> Root;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Mids;
+	UPROPERTY() TObjectPtr<USceneCaptureComponentCube> EnvCap;
+	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
+	double NozzleSet = -1;
+};
