@@ -20,6 +20,26 @@ static float bulge(float3 q, int f, int seed)
 // 轉過角度的平滑雜訊，照樣一圈相接（a、b 是整數，方向 atan(b/a)，一圈約 f×√(a²＋b²) 格）：不轉的話雲邊會沿著東西南北切成方塊
 static float rn(float2 u, int a, int b, int f, int seed) { return pn(F2(a * u.x + b * u.y, a * u.y - b * u.x), f, f, seed); }
 static std::vector<float> SZb, SHp;      // 雲底高度、薄板多厚
+// 離雲邊多遠（m，雲裡為正）
+static void edgeDist(const std::vector<float> &T, std::vector<float> &E)
+{
+	const int WX = 48; std::vector<float> F(N), G(N); for (size_t i = 0; i < N; i++) F[i] = T[i] > 0 ? 1e12f : 0;
+	for (int ax = 0; ax < 2; ax++) { par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float m = 1e12f; for (int k = -WX; k <= WX; k++) { float e = F[ax ? (size_t)((y + k) & (NX - 1)) * NX + x : (size_t)y * NX + ((x + k) & (NX - 1))] + k * k * DX * DX; if (e < m) m = e; } G[(size_t)y * NX + x] = m; } }); F.swap(G); }
+	for (size_t i = 0; i < N; i++) E[i] = min(sqrtf(F[i]), WX * DX);
+}
+static void heaps(const std::vector<float> &T, const std::vector<float> &E)
+{
+	// 薄板上面的積雲：用雲海積雲區同一套 tower、grow（導演綠圈三處就是它長出來的），只換位置和大小。大團少、小團多，越靠近雲邊越小；同一片裡有的正在長高、有的已經塌平（life）
+	int n = 0; for (int it = 0; it < (int)(SMANY * 60000); it++)
+	{
+		Rng g{(uint32_t)it * 2654435761u + 31}; float x = g.u() * NX, y = g.u() * NX; size_t i = (size_t)((int)y & (NX - 1)) * NX + ((int)x & (NX - 1)); if (T[i] < 40) continue; float2 uv = F2(x / NX, y / NX);
+		float life = smoothstep(.36f, .64f, .55f * rn(uv, 1, 2, 7, 124) + .45f * rn(uv, 3, -1, 11, 125)), rad = min(130 * powf(max(g.u(), 1e-4f), -1 / 1.7f), 950); if (g.u() > lerp(.10f, 1.f, life) * smoothstep(20, 240, T[i]) * lerp(1.f, .35f, smoothstep(300, 130, rad)) || rad > .8f * E[i] + 110) continue;
+		float H = SHEAP * lerp(.55f, 1.3f, life) * powf(rad / 420, .8f) * g.r(.55f, 1.25f) + 120; H = min(H, lerp(.8f, 1.5f, smoothstep(150, 420, rad)) * rad + 120);      // 小朵的不可以比寬還高，不然是一顆顆直立的蛋
+		 tower(g, x * DX, y * DX, min(rad, 620), H, 1); if (rad > 420) for (int k = 0, m = 3 + (int)(g.u() * 4); k < m; k++) { float a = g.r(0, 6.2832f), r = rad * g.r(.35f, .7f), o = rad * g.r(.7f, 1.3f); tower(g, x * DX + cosf(a) * o, y * DX + sinf(a) * o, r, min(H * g.r(.35f, .95f), 1.5f * r + 100), 1); }
+		n++;
+	}
+	fprintf(stderr, "疏雲：積雲 %d 泡 %zu\n", n, B.size());
+}
 static void scatterPlan(const std::string &in)
 {
 	Map2D R; R.load(in + "/R.f32", 4096); std::vector<float> T(N), &Zb = SZb, &Hp = SHp, E(N), W(N); Zb.assign(N, 0); Hp.assign(N, 0);
@@ -42,23 +62,30 @@ static void scatterPlan(const std::string &in)
 			for (size_t k = 0; k < q.size(); k++) { int x = q[k] & (NX - 1), y = q[k] / NX; m = max(m, T[q[k]]); for (int d = 0; d < 4; d++) { size_t j = (size_t)((y + (d == 0) - (d == 1)) & (NX - 1)) * NX + ((x + (d == 2) - (d == 3)) & (NX - 1)); if (!seen[j] && T[j] > 0) { seen[j] = 1; q.push_back((uint32_t)j); } } }
 			if (q.size() < 190 || m < 90) for (uint32_t j : q) T[j] = -120; }
 	}
-	// 離雲邊多遠（m，雲裡為正）
-	{
-		const int WX = 48; std::vector<float> F(N), G(N); for (size_t i = 0; i < N; i++) F[i] = T[i] > 0 ? 1e12f : 0;
-		for (int ax = 0; ax < 2; ax++) { par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float m = 1e12f; for (int k = -WX; k <= WX; k++) { float e = F[ax ? (size_t)((y + k) & (NX - 1)) * NX + x : (size_t)y * NX + ((x + k) & (NX - 1))] + k * k * DX * DX; if (e < m) m = e; } G[(size_t)y * NX + x] = m; } }); F.swap(G); }
-		for (size_t i = 0; i < N; i++) E[i] = min(sqrtf(F[i]), WX * DX);
-	}
+	edgeDist(T, E);
 	for (size_t i = 0; i < N; i++) Hp[i] = T[i] > 0 ? min(1.1f * T[i], .9f * E[i] + 40) : max(T[i], -300); smooth(Hp, 1);
-	// 薄板上面的積雲：用雲海積雲區同一套 tower、grow（導演綠圈三處就是它長出來的），只換位置和大小。大團少、小團多，越靠近雲邊越小；同一片裡有的正在長高、有的已經塌平（life）
-	ZBASE = &SZb; int n = 0; for (int it = 0; it < (int)(SMANY * 60000); it++)
+	ZBASE = &SZb; heaps(T, E);
+}
+// 收尾：太細的尖刺、破洞、碎塊拿掉（疏雲、認可三張的雲共用）
+static void tidy(std::vector<float> &Q)
+{
+	// 比兩格（85 m）還窄的尖刺、勾、破洞拿掉：立體圖的格子存不下，遠看只會是針和碎屑。做法是不准離「糊過一次的雲形」超過 SKEEP 公尺，一般的小鼓包留著
+	std::vector<float> P(Q.size()), O(Q.size()); const size_t rows = Q.size() / NX; auto g3 = [](float a, float b, float c) { return .5f * b + .25f * (a + c); };
+	par((int)rows, [&](int r) { float *o = &P[(size_t)r * NX]; const float *q = &Q[(size_t)r * NX]; for (int x = 0; x < NX; x++) o[x] = g3(q[(x - 1) & (NX - 1)], q[x], q[(x + 1) & (NX - 1)]); });
+	par((int)rows, [&](int r) { int z = r / NX, y = r % NX; const float *a = &P[(size_t)r * NX], *b = &P[(size_t)z * N + (size_t)((y + 1) & (NX - 1)) * NX], *c = &P[(size_t)z * N + (size_t)((y - 1) & (NX - 1)) * NX]; float *o = &O[(size_t)r * NX]; for (int x = 0; x < NX; x++) o[x] = g3(b[x], a[x], c[x]); });
+	par((int)rows, [&](int r) { float *q = &Q[(size_t)r * NX]; const float *o = &O[(size_t)r * NX]; for (int x = 0; x < NX; x++) q[x] = clamp(q[x], o[x] - SKEEP, o[x] + SKEEP); });
+	// 拱門下的破洞補起來：上下都有雲、左右（或前後）也都有雲的小空隙（水平三格、上下兩格內）
+	P = Q; auto id = [&](int x, int y, int z) { return (size_t)std::clamp(z, 0, NZ - 1) * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
+	par((int)rows, [&](int r) { int z = r / NX, y = r % NX; for (int x = 0; x < NX; x++) { float &q = Q[(size_t)r * NX + x]; if (q > 0 || q < -120) continue; auto in = [&](int ax, int s) { for (int k = 1; k <= (ax == 2 ? 2 : 4); k++) if (P[id(x + (ax == 0) * s * k, y + (ax == 1) * s * k, z + (ax == 2) * s * k)] > 0) return true; return false; };
+		if (in(2, 1) && in(2, -1) && ((in(0, 1) && in(0, -1)) || (in(1, 1) && in(1, -1)))) q = 25; } });
+	// 飄在大雲旁邊、不相連的小碎塊拿掉（少於 SCRUMB 格；60 格約是 250 m 見方）
+	std::vector<uint8_t> seen(Q.size()); std::vector<size_t> q; int gone = 0; for (size_t i = 0; i < Q.size(); i++)
 	{
-		Rng g{(uint32_t)it * 2654435761u + 31}; float x = g.u() * NX, y = g.u() * NX; size_t i = (size_t)((int)y & (NX - 1)) * NX + ((int)x & (NX - 1)); if (T[i] < 40) continue; float2 uv = F2(x / NX, y / NX);
-		float life = smoothstep(.36f, .64f, .55f * rn(uv, 1, 2, 7, 124) + .45f * rn(uv, 3, -1, 11, 125)), rad = min(130 * powf(max(g.u(), 1e-4f), -1 / 1.7f), 950); if (g.u() > lerp(.10f, 1.f, life) * smoothstep(20, 240, T[i]) * lerp(1.f, .35f, smoothstep(300, 130, rad)) || rad > .8f * E[i] + 110) continue;
-		float H = SHEAP * lerp(.55f, 1.3f, life) * powf(rad / 420, .8f) * g.r(.55f, 1.25f) + 120; H = min(H, lerp(.8f, 1.5f, smoothstep(150, 420, rad)) * rad + 120);      // 小朵的不可以比寬還高，不然是一顆顆直立的蛋
-		 tower(g, x * DX, y * DX, min(rad, 620), H, 1); if (rad > 420) for (int k = 0, m = 3 + (int)(g.u() * 4); k < m; k++) { float a = g.r(0, 6.2832f), r = rad * g.r(.35f, .7f), o = rad * g.r(.7f, 1.3f); tower(g, x * DX + cosf(a) * o, y * DX + sinf(a) * o, r, min(H * g.r(.35f, .95f), 1.5f * r + 100), 1); }
-		n++;
+		if (seen[i] || Q[i] <= 0) continue; q.assign(1, i); seen[i] = 1;
+		for (size_t k = 0; k < q.size(); k++) { size_t o = q[k]; int z = (int)(o / N), y = (int)(o % N / NX), x = (int)(o % NX); for (int d = 0; d < 6; d++) { int c = z + (d == 4) - (d == 5); if (c < 0 || c >= NZ) continue; size_t j = (size_t)c * N + (size_t)((y + (d == 2) - (d == 3)) & (NX - 1)) * NX + ((x + (d == 0) - (d == 1)) & (NX - 1)); if (!seen[j] && Q[j] > 0) { seen[j] = 1; q.push_back(j); } } }
+		if (q.size() < (size_t)SCRUMB) { gone++; for (size_t o : q) Q[o] = -60; }
 	}
-	fprintf(stderr, "疏雲：積雲 %d 泡 %zu\n", n, B.size());
+	fprintf(stderr, "疏雲：拿掉碎塊 %d\n", gone);
 }
 // 薄板：低空抬頭看到的寬扁雲底、散開的雲邊。Q 進來時已經是刻好的積雲，兩者取外緣、接縫揉圓
 static void scatter(std::vector<float> &Q, std::vector<float> &Dn)
@@ -88,21 +115,5 @@ static void scatter(std::vector<float> &Q, std::vector<float> &Dn)
 			float q = Q[o], hh = max(45 - fabsf(s - q), 0); Q[o] = clamp(max(s, q) + hh * hh / 180, -FAR_S, 256);
 		}
 	} });
-	// 比兩格（85 m）還窄的尖刺、勾、破洞拿掉：立體圖的格子存不下，遠看只會是針和碎屑。做法是不准離「糊過一次的雲形」超過 SKEEP 公尺，一般的小鼓包留著
-	std::vector<float> P(Q.size()), O(Q.size()); const size_t rows = Q.size() / NX; auto g3 = [](float a, float b, float c) { return .5f * b + .25f * (a + c); };
-	par((int)rows, [&](int r) { float *o = &P[(size_t)r * NX]; const float *q = &Q[(size_t)r * NX]; for (int x = 0; x < NX; x++) o[x] = g3(q[(x - 1) & (NX - 1)], q[x], q[(x + 1) & (NX - 1)]); });
-	par((int)rows, [&](int r) { int z = r / NX, y = r % NX; const float *a = &P[(size_t)r * NX], *b = &P[(size_t)z * N + (size_t)((y + 1) & (NX - 1)) * NX], *c = &P[(size_t)z * N + (size_t)((y - 1) & (NX - 1)) * NX]; float *o = &O[(size_t)r * NX]; for (int x = 0; x < NX; x++) o[x] = g3(b[x], a[x], c[x]); });
-	par((int)rows, [&](int r) { float *q = &Q[(size_t)r * NX]; const float *o = &O[(size_t)r * NX]; for (int x = 0; x < NX; x++) q[x] = clamp(q[x], o[x] - SKEEP, o[x] + SKEEP); });
-	// 拱門下的破洞補起來：上下都有雲、左右（或前後）也都有雲的小空隙（水平三格、上下兩格內）
-	P = Q; auto id = [&](int x, int y, int z) { return (size_t)std::clamp(z, 0, NZ - 1) * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
-	par((int)rows, [&](int r) { int z = r / NX, y = r % NX; for (int x = 0; x < NX; x++) { float &q = Q[(size_t)r * NX + x]; if (q > 0 || q < -120) continue; auto in = [&](int ax, int s) { for (int k = 1; k <= (ax == 2 ? 2 : 4); k++) if (P[id(x + (ax == 0) * s * k, y + (ax == 1) * s * k, z + (ax == 2) * s * k)] > 0) return true; return false; };
-		if (in(2, 1) && in(2, -1) && ((in(0, 1) && in(0, -1)) || (in(1, 1) && in(1, -1)))) q = 25; } });
-	// 飄在大雲旁邊、不相連的小碎塊拿掉（少於 SCRUMB 格；60 格約是 250 m 見方）
-	std::vector<uint8_t> seen(Q.size()); std::vector<size_t> q; int gone = 0; for (size_t i = 0; i < Q.size(); i++)
-	{
-		if (seen[i] || Q[i] <= 0) continue; q.assign(1, i); seen[i] = 1;
-		for (size_t k = 0; k < q.size(); k++) { size_t o = q[k]; int z = (int)(o / N), y = (int)(o % N / NX), x = (int)(o % NX); for (int d = 0; d < 6; d++) { int c = z + (d == 4) - (d == 5); if (c < 0 || c >= NZ) continue; size_t j = (size_t)c * N + (size_t)((y + (d == 2) - (d == 3)) & (NX - 1)) * NX + ((x + (d == 0) - (d == 1)) & (NX - 1)); if (!seen[j] && Q[j] > 0) { seen[j] = 1; q.push_back(j); } } }
-		if (q.size() < (size_t)SCRUMB) { gone++; for (size_t o : q) Q[o] = -60; }
-	}
-	fprintf(stderr, "疏雲：拿掉碎塊 %d\n", gone);
+	tidy(Q);
 }
