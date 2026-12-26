@@ -18,7 +18,7 @@ CAMS = [      # 名稱、北 東 高（公尺）、方位、俯仰、垂直視�
 ]
 ITEMS = [("base", {}), ("skytab", {"azr.OceanSkyTab": 1}), ("isletab", {"azr.OceanIsleTab": 1, "azr.OceanSkip": 2}), ("both", {"azr.OceanSkyTab": 1, "azr.OceanIsleTab": 1, "azr.OceanSkip": 2}),
          ("filter", {"azr.OceanFilter": 1}), ("tex", {"azr.OceanTex": 1}), ("pure", {"azr.OceanPure": 1}), ("nocloud", {"azr.CloudPass.SkyCapture": 2}), ("density", {"azr.CloudPass.SkyCoarse": 2}), ("base_again", {})]
-BASE = {"azr.TrueSun": 1, "azr.CloudPass.Fast": 2, "azr.OceanOff": 0, "azr.OceanMesh": 1, "azr.OceanSkip": 1, "azr.OceanPath": 0, "azr.OceanTex": 0, "azr.OceanSkyTab": 0, "azr.OceanIsleTab": 0, "azr.OceanPure": 0, "azr.OceanFilter": 0, "azr.CloudPass.SkyCapture": 1, "azr.CloudPass.SkyCoarse": 1}
+BASE = {"azr.TrueSun": 1, "azr.CloudPass.Fast": 2, "azr.OceanOff": 0, "azr.OceanMesh": 1, "azr.OceanSkip": 1, "azr.OceanPath": 0, "azr.OceanTex": 0, "azr.OceanSkyTab": 0, "azr.OceanIsleTab": 0, "azr.OceanPure": 0, "azr.OceanFilter": 0, "azr.CloudPass.SkyCapture": 1, "azr.CloudPass.SkyCoarse": 0}
 src = json.load(open(sys.argv[1], encoding="utf-8")); ref = next(s for s in src["shots"] if s["name"] == "ok_island__own_quarter_fast")
 shots = []
 short = len(sys.argv) > 3
