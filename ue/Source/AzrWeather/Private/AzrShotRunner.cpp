@@ -562,7 +562,7 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 	if (FlyPath.Num() >= 2 && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyPlane="), WantPlane) && WantPlane > 0)
 	{
 		std::vector<std::array<double, 4>> P;
-		for (const TStaticArray<double, 8>& R : FlyPath) P.push_back({R[0], R[1], R[2], R[3]});
+		for (const TStaticArray<double, 9>& R : FlyPath) P.push_back({R[0], R[1], R[2], R[3]});
 		PlanePath.Build(P);
 		FString Cam; TArray<FString> Keys;
 		if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCam="), Cam, false)) Cam.TrimQuotes().ParseIntoArray(Keys, TEXT(";"));
