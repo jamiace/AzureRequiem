@@ -19,17 +19,17 @@ public:
 	/** 掛到飛機上開始播；沒有聲音檔也傳回元件，缺的那幾種安靜 */
 	static UAzrFlightSound* Attach(AActor* Owner);
 	/** 每格叫一次。bFlying＝沒有暫停、不在等畫面準備；bPullUp＝快撞地 */
-	void Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp, double Dt);
-	/** 真的墜毀 */
+	void Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp);
+	/** 墜毀、撞地彈回、自己突破音速：各播一次（網頁版 src/main.ts:1959～1971）；選單的介面音 */
 	void Crash() { Now.crashes++; }
-	/** 撞到地面或海面彈回來 */
 	void Bump() { Now.bumps++; }
+	void SonicBoom() { Now.booms++; }
 	void Click() { Now.clicks++; }
 	/** 換到第幾號配樂（0＝停），編號同網頁版 Music.ts；Fade 0＝照規則的淡換秒數 */
 	void Music(int Cue, double Fade = 0);
 	void PauseMusic(bool b) { Song.paused = b; }
-	/** 總音量、飛行、戰鬥音效、配樂（網頁版設定的預設值） */
-	double Volume = 1, FlightVolume = .2, SfxVolume = 1, MusicVolume = .6;
+	/** 總音量、飛行、戰鬥音效、配樂（網頁版設定的預設值）；Intro＝起飛時漸大，乘在全部上面 */
+	double Volume = 1, FlightVolume = .2, SfxVolume = 1, MusicVolume = .6, Intro = 1;
 
 protected:
 	virtual bool Init(int32& SampleRate) override;
@@ -38,6 +38,6 @@ protected:
 private:
 	azrsnd::State Now;      // 遊戲執行緒寫
 	azrsnd::State Heard;      // 聲音執行緒讀
-	azrsnd::Mixer Mix; azrsnd::BoomWatch Boom;
+	azrsnd::Mixer Mix;
 	azrmus::Want Song, SongHeard; azrmus::Player Songs; int32 Rate = 48000;
 };

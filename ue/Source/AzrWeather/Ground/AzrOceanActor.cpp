@@ -110,7 +110,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1;
+	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1;
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：每軸 %d 條格線、%d 頂點、%d 三角形，分 %d 塊"), M.nx, NV, NT, Tiles.Num());
 }
@@ -160,7 +160,7 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 		if (!M) M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrSunVis.M_AzrSunVis"));
 		if (M)
 		{
-			SunVisMat = UMaterialInstanceDynamic::Create(M, this);
+			SunVisMat = UMaterialInstanceDynamic::Create(M, this); SkyBound = -1;
 			if (!SunVisRT) SunVisRT = UKismetRenderingLibrary::CreateRenderTarget2D(this, 4, 4, RTF_R16f, FLinearColor::White);
 		}
 		else UE_LOG(LogAzrOcean, Warning, TEXT("找不到 M_AzrSunVis（先跑 ue/Scripts/build_sky_kit.py）；太陽倒影不看雲有沒有擋住"));
@@ -219,11 +219,13 @@ void AAzrOceanActor::UpdateV2()
 	if (!Want) return;
 	// 雲影：固定立體雲開著時，海面自己沿太陽方向穿過那片雲算影子（AzrSeaShadow.ush）；舊的雲讀引擎的雲影圖。上層雲只在 azr.TrueSun 開著時才有
 	const auto CVarOn = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V && V->GetInt() > 0; };
-	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && CVarOn(TEXT("azr.CloudHigh")) ? 2.f : 1.f);
+	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
+	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);      // 2～4＝上層雲用第 1～3 種中層雲分布
 	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
 	{
 		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
+		if (SkyBound != D->CurrentSkySerial()) { SkyBound = D->CurrentSkySerial(); D->BindSky(MaterialV2); D->BindSky(SunVisMat); }
 	}
 	// 3. 三層浪的增益、尖銳度、白浪門檻（AzrGroundCore OceanV2Compute；輸入沒變就不重算）
 	azr::ground::OceanV2Inputs In;
@@ -280,7 +282,9 @@ void AAzrOceanActor::PushParams(float DeltaSeconds)
 	const float TimeScale = GetScalar(NTimeScale, 1.f);
 
 	// 以 4 小時折回（azr::ground::kOceanTimeWrapSec【提案】）：寫進 MPC 的 float 精度不隨時間變差；折回那一格浪的樣子會換一次（浪沒有真週期）
-	if (!bTimeFrozen) OceanTime = azr::ground::WrapOceanTime(OceanTime + double(FMath::Max(DeltaSeconds, 0.f)) * double(TimeScale));
+	//   暫停時不動；卡頓後一格最多走 .1 秒，浪才不會跳（同網頁版 src/render/WorldView.ts:1003）
+	const AAzrWeatherDirector* Weather = AAzrWeatherDirector::Find(GetWorld());
+	if (!bTimeFrozen && !(Weather && Weather->IsWorldPaused())) OceanTime = azr::ground::WrapOceanTime(OceanTime + double(FMath::Clamp(DeltaSeconds, 0.f, 0.1f)) * double(TimeScale));
 	SetScalar(NTimeSec, float(OceanTime));
 	SetScalar(NDisplace, FMath::Max(InnerHalfM - 2.f * StepM, 0.f));
 	SetVector(NPackWave, FLinearColor(Hs, Lmax, Dir, Wind));

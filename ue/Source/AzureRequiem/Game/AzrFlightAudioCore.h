@@ -10,7 +10,7 @@
 
 namespace azrsnd
 {
-enum Slot { Engine, Wind, Ab, AbKick, Boom, PullUp, Stall, Crash, Click, Blast, Hit, SlotCount };
+enum Slot { Engine, Wind, Ab, AbKick, Boom, PullUp, Stall, Crash, Explosion, HitMissile, Click, SlotCount };
 struct Clip { int rate = 44100, ch = 1; std::vector<int16_t> d; int Frames() const { return ch > 0 ? int(d.size()) / ch : 0; } };
 struct Bank
 {
@@ -18,7 +18,7 @@ struct Bank
 	/** 'AZS1'、段數，每段：取樣率、聲道、總取樣數、int16 資料；順序同 Slot。舊檔只有前 8 段也收，少的那幾段沒聲音 */
 	bool Read(const uint8_t* p, size_t n)
 	{
-		size_t o = 8; int32_t cnt; if (n < 8 || std::memcmp(p, "AZS1", 4) != 0) return false; std::memcpy(&cnt, p + 4, 4); if (cnt < Click || cnt > SlotCount) return false;
+		size_t o = 8; int32_t cnt; if (n < 8 || std::memcmp(p, "AZS1", 4) != 0) return false; std::memcpy(&cnt, p + 4, 4); if (cnt < Crash + 1 || cnt > SlotCount) return false;      // 舊檔只有前 8 段：後面幾段沒聲音，其他照播
 		for (int i = 0; i < cnt; i++)
 		{
 			Clip& k = c[i];
@@ -30,7 +30,7 @@ struct Bank
 };
 
 /** 這一刻的飛行狀態（網頁版 AudioState 裡飛行用得到的） */
-struct State { bool active = false, ab = false, highG = false, stall = false, pullUp = false; double throttle = 0, abLevel = 0, speed = 0 /* 佔這個高度極速的幾成 */, g = 1, volume = 1, flight = .2 /* 設定的飛行音量預設值 */; uint32_t booms = 0, crashes = 0, clicks = 0, bumps = 0; double sfx = 1; /* 累計次數，變多就播一次 */ };
+struct State { bool active = false, ab = false, highG = false, stall = false, pullUp = false; double throttle = 0, abLevel = 0, speed = 0 /* 佔這個高度極速的幾成 */, g = 1, volume = 1, flight = .2 /* 設定的飛行音量預設值 */; uint32_t booms = 0, crashes = 0, bumps = 0, clicks = 0; double sfx = 1; /* 累計次數，變多就播一次；bumps＝撞地彈回、clicks＝選單；sfx＝設定的戰鬥音效音量 */ };
 
 /** 瀏覽器的壓縮器（Blink DynamicsCompressorKernel）：門檻 −20、膝 18、比例 3.5、6 毫秒、.28 秒，含自動補償音量；前視 6 毫秒 */
 class Compressor
@@ -90,7 +90,7 @@ private:
 		t += dt; auto Set = [this](int i, double g, double tg, double r, double tr) { loop[i].tGain = g; loop[i].cGain = tg; loop[i].tRate = r; loop[i].cRate = tr; };
 		if (s.booms != booms) { booms = s.booms; if (t - boomT > 3) { boomT = t; Shot(Boom, .5 * s.flight); } }
 		if (s.crashes != crashes) { crashes = s.crashes; Shot(Crash, s.sfx); }
-		if (s.bumps != bumps) { bumps = s.bumps; seed = seed * 1103515245u + 12345u; Shot(Blast, .9 * s.sfx, .92 + .14 * ((seed >> 16) & 1023) / 1023.0); Shot(Hit, .9 * s.sfx); }      // 撞地彈回：小爆炸（每次快慢差一點）加被擊中，main.ts:1964、1968
+		if (s.bumps != bumps) { bumps = s.bumps; seed = seed * 1664525u + 1013904223u; Shot(HitMissile, .9 * s.sfx); Shot(Explosion, .9 * s.sfx, .92 + .14 * (seed >> 16) / 65535.0); }      // 網頁 main.ts:1964、1968，Audio.ts:870、882
 		if (s.clicks != clicks) { clicks = s.clicks; Shot(Click, .4); }      // 選單每次移動、確定都是這一聲，只受總音量影響；音效包另外寫的 .175 倍做檔時已經乘進去
 		if (!s.active) { for (Loop& l : loop) { l.tGain = 0; l.cGain = .1; } abPrev = false; return; }
 		const double thr = Cl(s.throttle, 0, 1), sp = Cl(s.speed, 0, 1), gl = Cl((std::fabs(s.g) - 5) / 9, 0, 1), fv = s.flight;
@@ -119,7 +119,7 @@ private:
 		}
 		v.erase(std::remove_if(v.begin(), v.end(), [this](const Voice& q) { return q.pos >= bank.c[q.slot].Frames(); }), v.end());
 	}
-	Compressor Comp; std::vector<Voice> v; double SR = 48000, B[5] = {1, 0, 0, 0, 0}, z[2][2] = {}, kg[3] = {}, kr[3] = {}, t = 100, boomT = 0, abOff = 0, abKick = 0, voiceT = 0, stallT = 0; uint32_t booms = 0, crashes = 0, clicks = 0, bumps = 0, seed = 1; bool abPrev = false;
+	Compressor Comp; std::vector<Voice> v; double SR = 48000, B[5] = {1, 0, 0, 0, 0}, z[2][2] = {}, kg[3] = {}, kr[3] = {}, t = 100, boomT = 0, abOff = 0, abKick = 0, voiceT = 0, stallT = 0; uint32_t booms = 0, crashes = 0, bumps = 0, clicks = 0, seed = 1; bool abPrev = false;
 };
 
 /** 突破音速的那一刻（Sim.ts updateBooms）：到 340 m/s 觸發一次，降到 .95 倍以下、隔 20 秒才能再來 */

@@ -28,6 +28,13 @@ def common(g):
     return base, env, [("N", g.node(U.MaterialExpressionPixelNormalWS, -1900)), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), ("Env", env)]
 
 
+def night(g):
+    """夜裡只照飛機的月光（網頁 aircraftNight）：MoonDir.xyz 方向、.w＝四周實景的倍率（amb，白天 1）；MoonCol.rgb 強度（白天 0）、.a＝引擎燈光的倍率（dirK，白天 1）。AzrF14.cpp 每格給"""
+    d, c = g.node(U.MaterialExpressionVectorParameter, -1900), g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(d, "parameter_name", "MoonDir"); bw.setp(d, "default_value", U.LinearColor(0, 0, 1, 1)); bw.setp(c, "parameter_name", "MoonCol"); bw.setp(c, "default_value", U.LinearColor(0, 0, 0, 1))
+    f = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(f, "parameter_name", "MoonFill"); bw.setp(f, "default_value", U.LinearColor(0, 0, 0, 0))
+    return [("MoonDir", (d, "RGBA")), ("MoonCol", (c, "RGBA")), ("MoonFill", (f, "RGB"))]
+
+
 def const(g, mat_prop, v):
     c = g.node(U.MaterialExpressionConstant, -400); bw.setp(c, "r", v); g.prop(c, mat_prop)
 
@@ -47,8 +54,9 @@ def skin(mpc):
     r = g.custom("粗糙度×斑駁", "return max(R * S.g, 0.0525);", [("R", r), ("S", (tiled("Smudge", 3.0, U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR), "RGB"))], F1)
     g.prop(g.custom("拉絲法線", "return normalize(float3(S.x * 0.3, -S.y * 0.3, S.z));", [("S", (tiled("Brushed", 22.0, U.MaterialSamplerType.SAMPLERTYPE_NORMAL), "RGB"))], F3), P.MP_NORMAL)
     const(g, P.MP_ANISOTROPY, .35)      # 導演在網頁版 46.91 要的「微弱金屬反光＋太陽紋」：高光沿貼圖 U 方向拉長（引擎要開 r.AnisotropicMaterials）
-    ao = g.node(U.MaterialExpressionVertexColor, -1900); col = g.custom("塗裝", "return Tex;", [("Tex", (base, "RGB"))], F3); g.prop(col, P.MP_BASE_COLOR); g.prop(m, P.MP_METALLIC); g.prop(r, P.MP_ROUGHNESS); g.prop(c, P.MP_CUSTOM_DATA0); g.prop(cr, P.MP_CUSTOM_DATA1)
-    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "return 0.95 * AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler);", [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
+    ao = g.node(U.MaterialExpressionVertexColor, -1900); col = g.custom("塗裝", "return Tex;", [("Tex", (base, "RGB"))], F3); nm = night(g); dk = (nm[1][1][0], "A")
+    g.prop(g.custom("引擎燈光 × dirK：四周實景另外算，這兩格只影響引擎的太陽、月亮", "return C * K;", [("C", col), ("K", dk)], F3), P.MP_BASE_COLOR); g.prop(g.custom("亮漆 × dirK", "return C * K;", [("C", c), ("K", dk)], F1), P.MP_CUSTOM_DATA0); g.prop(m, P.MP_METALLIC); g.prop(r, P.MP_ROUGHNESS); g.prop(cr, P.MP_CUSTOM_DATA1)
+    e = g.custom("環境光和倒影：飛機四周的實景（× .95＝網頁 skinReflect）", "return MoonDir.w * AzrAir_Fill(Base, Metal, N, V, MoonFill, View.OneOverPreExposure) + 0.95 * MoonDir.w * AzrAir_Skin(Base, Metal, Rough, Coat, CoatRough, AO, N, V, Env, EnvSampler) + AzrAir_Moon(Base, Metal, Rough, Coat, CoatRough, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure);", nm + [("Base", col), ("Metal", m), ("Rough", r), ("Coat", c), ("CoatRough", cr), ("AO", (ao, "R"))] + nv, F3, include=USH)
     g.prop(e, P.MP_EMISSIVE_COLOR); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)      # AO 0＝關掉引擎那一份位置不對的天光（見 AzrAircraft.ush）；不影響太陽直射
     uv = []
     for i in (1, 2): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); uv.append(t)
@@ -62,7 +70,7 @@ def glass(mpc):
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_DEFAULT_LIT), ("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("translucency_lighting_mode", U.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING), ("apply_cloud_fogging", True), ("two_sided", False)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); base, env, nv = common(g); al = scalar(g, "GlassAlpha", .18)
     g.prop(g.custom("玻璃底色", "return Tex * A;", [("Tex", (base, "RGB")), ("A", al)], F3), P.MP_BASE_COLOR); const(g, P.MP_METALLIC, .85); const(g, P.MP_ROUGHNESS, .08); const(g, P.MP_AMBIENT_OCCLUSION, 0.0)
-    g.prop(g.custom("玻璃反光", "return AzrAir_Glass(Base, A, N, V, Env, EnvSampler);", nv + [("Base", (base, "RGB")), ("A", al)], F3, include=USH), P.MP_EMISSIVE_COLOR)
+    g.prop(g.custom("玻璃反光", "return MoonDir.w * AzrAir_Glass(Base, A, N, V, Env, EnvSampler) + A * AzrAir_Moon(Base, 0.85, 0.08, 0.0, 0.08, N, V, MoonDir.xyz, MoonCol.rgb, View.OneOverPreExposure);", night(g) + nv + [("Base", (base, "RGB")), ("A", al)], F3, include=USH), P.MP_EMISSIVE_COLOR)
     g.prop(al, P.MP_OPACITY); finish(mat)
 
 
@@ -77,18 +85,39 @@ def fx(mpc):
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("apply_cloud_fogging", True), ("two_sided", True)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); a, b, c = uvs(g); ps = []
     for i in range(4): e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", "P%d" % i); ps.append(("P%d" % i, (e, "RGBA")))
+    env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     ins = [("Uv", a), ("Part", b), ("Ax", c)] + ps + [(n, T2(g, n, n)) for n in ("Side", "Noise", "Rear")]; call = "AzrFx_Flame(Uv, Part, Ax, P0, P1, P2, P3, Side, SideSampler, Noise, NoiseSampler, Rear, RearSampler)"
-    g.prop(g.custom("後燃器火焰", "return %s * AzrFx_FlameNits(View.OneOverPreExposure);" % call, ins, F3, include=H), P.MP_EMISSIVE_COLOR); g.prop(g.custom("火焰擋掉多少", "return AzrFx_FlameCover(%s);" % call, ins, F1, include=H), P.MP_OPACITY); finish(mat)
+    g.prop(g.custom("後燃器火焰", "return AzrFx_Add(%s, V, AzrFx_FlameNits(View.OneOverPreExposure), Env, EnvSampler);" % call, ins + [("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), ("Env", env)], F3, include=H), P.MP_EMISSIVE_COLOR); g.prop(g.custom("火焰擋掉多少", "return AzrFx_FlameCover(%s);" % call, ins, F1, include=H), P.MP_OPACITY); finish(mat)
     mat = bw.load_or_create(DIR + "/M_AzrF14Mist", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("apply_cloud_fogging", True), ("two_sided", True)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); a, b, c = uvs(g); env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     n, v = g.node(U.MaterialExpressionVertexNormalWS, -1900), g.node(U.MaterialExpressionCameraVectorWS, -1900)
     # 陽光自己算：交給引擎的半透明打光時，模擬搖桿那趟的翼尖尾跡、機背水氣沒吃到太陽，只剩天空的深藍，像藍煙
-    g.prop(g.custom("四周實景照到水氣", "return AzrFx_MistLit(V, Env, EnvSampler) * AzrFx_PuffShade(Uv, Kind, V, Puff, PuffSampler);", [("V", v), ("Env", env), ("Uv", a), ("Kind", b), ("Puff", T2(g, "Puff", "Puff"))], F3, include=H), P.MP_EMISSIVE_COLOR)
+    g.prop(g.custom("四周實景照到水氣", "return AzrFx_MistLit(V, Env, EnvSampler) * AzrFx_Lin(AzrFx_PuffShade(Uv, Kind, V, Puff, PuffSampler).xxx);", [("V", v), ("Env", env), ("Uv", a), ("Kind", b), ("Puff", T2(g, "Puff", "Puff"))], F3, include=H), P.MP_EMISSIVE_COLOR)
     o = g.custom("水氣多濃", "return AzrFx_Mist(Uv, Kind, A.x, N, V, Time, Puff, PuffSampler);", [("Uv", a), ("Kind", b), ("A", c), ("N", n), ("V", v), ("Time", scalar(g, "Time", 0.0)), ("Puff", T2(g, "Puff", "Puff"))], F1, include=H); f = g.node(U.MaterialExpressionDepthFade, -400); bw.setp(f, "fade_distance_default", 60.0); g.connect(o, "", f, ["Opacity", "InOpacity"]); g.prop(f, P.MP_OPACITY); finish(mat)
     mat = bw.load_or_create(DIR + "/M_AzrF14Heat", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)      # 熱浪：只把後面的畫面晃一晃，自己不畫顏色
     for k, v in (("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("refraction_method", U.RefractionMode.RM_2D_OFFSET), ("two_sided", True)): bw.setp(mat, k, v)
     g = bw.Graph(mat, mpc); a, b, c = uvs(g); const(g, P.MP_OPACITY, 0.0); g.prop(g.custom("熱浪", "return AzrFx_Heat(Uv, L.x, A.x, Time) * float2(View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z, 1.0);", [("Uv", a), ("L", b), ("A", c), ("Time", scalar(g, "Time", 0.0))], U.CustomMaterialOutputType.CMOT_FLOAT2, include=H), P.MP_REFRACTION); finish(mat)
+
+
+def boom(mpc):
+    """爆炸、煙、火星（一個材質畫全部，先後由 AzrBoom.cpp 排好）和震波的空氣扭曲。上色在 AzrBoomFx.ush"""
+    H = "/Project/AzrWeather/AzrBoomFx.ush"
+    def begin(name, props):
+        mat = bw.load_or_create(DIR + "/" + name, U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)
+        for k, v in [("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("two_sided", True)] + props: bw.setp(mat, k, v)
+        g = bw.Graph(mat, mpc); r = []
+        for i in range(4): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); r.append(t)
+        return mat, g, r
+    mat, g, (a, b, c, d) = begin("M_AzrBoom", [("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("apply_cloud_fogging", True)])
+    env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    ins = [("Uv", a), ("KC", b), ("AR", c), ("GB", d), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), ("Env", env)]
+    for n, t in (("Puff", "Puff"), ("Wisp", "Wisp"), ("ExA", "Ex00"), ("ExB", "Ex01"), ("ExBig", "Ex02"), ("Ball", "Ball")):
+        e = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(e, "parameter_name", n); bw.setp(e, "texture", bw.EAL.load_asset(DIR + "/T_F14_FX_" + t)); bw.setp(e, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR); ins.append((n, e))
+    call = "AzrBoom_Shade(Uv, KC, AR.x, float3(AR.y, GB), V, View.OneOverPreExposure, Puff, PuffSampler, Wisp, WispSampler, ExA, ExASampler, ExB, ExBSampler, ExBig, ExBigSampler, Ball, BallSampler, Env, EnvSampler)"
+    g.prop(g.custom("爆炸的顏色", "return %s.rgb;" % call, ins, F3, include=H), P.MP_EMISSIVE_COLOR); g.prop(g.custom("擋掉多少背景", "return %s.a;" % call, ins, F1, include=H), P.MP_OPACITY); finish(mat)
+    mat, g, (a, b, c, d) = begin("M_AzrBoomWave", [("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("refraction_method", U.RefractionMode.RM_2D_OFFSET)]); const(g, P.MP_OPACITY, 0.0)
+    g.prop(g.custom("震波", "return AzrBoom_Wave(D, RK, Time) * float2(View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z, 1.0);", [("D", a), ("RK", b), ("Time", scalar(g, "Time", 0.0))], U.CustomMaterialOutputType.CMOT_FLOAT2, include=H), P.MP_REFRACTION); finish(mat)
 
 
 if __name__ == "__main__":
@@ -98,6 +127,6 @@ if __name__ == "__main__":
         if textures() < 2: raise RuntimeError("沒有貼圖：AZR_F14_DIR=%s" % SRC)
         n = U.AzrF14.save_meshes(SRC + "/f14.bin"); print("[build_f14] 網格 %d 個" % n)
         if n < 20: raise RuntimeError("網格沒有存齊：%d" % n)
-    mpc = bw.EAL.load_asset(bw.MPC_PATH); skin(mpc); glass(mpc); fx(mpc)
+    mpc = bw.EAL.load_asset(bw.MPC_PATH); skin(mpc); glass(mpc); fx(mpc); boom(mpc)
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_f14] 完成")

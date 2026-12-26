@@ -4,7 +4,7 @@
 程式：`Ui/SAzrMenu`（畫面和操作）、`Ui/AzrMenuSettings`（設定值、按鍵表、存檔）、`Game/AzrMusicCore.h`（配樂）、`Game/AzrFlightSound`（同一個混音器）、`Game/AzrJetPawn`（接線）。
 
 ## 要另外放的檔（不進 GitHub）
-`/mnt/project-files/Azure_Requiem/UE_介面/`：`Ui/`、`Music/` 整個資料夾放到 `ue/Content/AzrWeather/`，`Sound/f14_snd.bin` 蓋掉 `ue/Content/AzrWeather/Sound/` 裡的舊檔。
+`/mnt/project-files/Azure_Requiem/UE_介面/`：`Ui/`、`Music/` 整個資料夾放到 `ue/Content/AzrWeather/`，`Sound/f14_snd.bin` 蓋掉 `ue/Content/AzrWeather/Sound/` 裡的舊檔（多了第 11 段介面音，前 10 段和 UE_F14 那份一樣）。
 重做：`python3 -I tools/ue/ui/make_ui.py <assets/title> <music> <輸出>`、`tools/ue/f14/make_sound.py`。少檔不會當掉：沒有圖就用文字，沒有曲子就安靜，記錄檔會寫出缺哪個。
 
 ## 網頁版／現在
@@ -13,7 +13,7 @@
 | 項目 | 網頁版 | 現在 |
 |---|---|---|
 | 標題 | Press Any Key，再出 START／OPTION／CREDITS／Exit（Exit 只在桌面版） | 一樣，圖同一套 |
-| START | 進出擊準備 | **直接起飛**（還沒有編成頁） |
+| START | 進出擊準備 | **直接起飛**（還沒有編成頁）；標題曲 .4 秒淡出，畫面 2.2 秒漸亮 |
 | 暫停五項 | 繼續戰鬥、重新開始、返回編成、設定、結束任務 | 一樣；**返回編成是灰的** |
 | 暫停的任務名稱、分數 | 該關名稱、分數 | **FREE FLIGHT【提案】**、0（沒有任務和計分） |
 | 測試與除錯 15 格 | 全部可用 | 可用：定住飛機、除錯面板、日夜與天氣測試、全螢幕。**其他是灰的**。多一排這一版本來就有的：換個地方重飛、設定飛行搖桿、截圖 |
@@ -32,7 +32,7 @@
 | 切到別的視窗、手把拔掉 1.5 秒 | 自動暫停 | 一樣 |
 | 配樂 1～12 號 | 3 秒交叉淡換、離開 1 號 1 秒、同號輪流 4 秒、暫停停住 | 一樣（逐點比對，音量最大差 .004）。**現在只會用到 7（標題）和 1（飛行）**，其他要等任務 |
 | 介面音 | uiDecide，音量 .4 | 一樣。暫停音網頁版也沒有檔案，所以沒有聲音 |
-| 撞地彈起 | explSmall .9＋hitMissile .9 | `UAzrFlightSound::Bump()` |
+| 撞地彈起 | explSmall .9＋hitMissile .9 | 一樣（整合版已接好），改成也受「戰鬥音效」音量影響 |
 | 字型 | Saira Semi Condensed；中文用系統字；大標題用系統襯線字 | 一樣（Windows：微軟正黑體、Palatino Linotype） |
 | 暫停背景 | 模糊 4 px、飽和度 .8 | 模糊一樣，**沒有降飽和度** |
 | FPS 位置 | 右上角 | **左上角**（這一版本來就在左上） |
@@ -42,6 +42,6 @@
 配樂 13 首、介面音、爆炸音的來源和授權：repo 和共用資料夾裡**都沒有寫**，公開發行前要由導演確認。網頁版程式只寫「使用者的新曲目」。Saira 是 OFL，授權檔在 `Ui/Font/OFL-Saira.txt`。
 
 ## 驗過的
-雲端 Linux 編譯；16 個畫面和網頁版並排；模擬手把從標題、起飛、暫停、改設定到 Exit 關閉遊戲；標題曲、1 號曲、撞地聲由遊戲的混音器算出來和原曲比對；`node tools/ue/ui/music_parity.mjs <有 esbuild 的 node_modules>`。
+雲端 Linux 編譯（圖裡的中文是 Linux 的字型，沒有粗體）；16 個畫面和網頁版並排；模擬手把從標題、起飛、暫停、改設定到 Exit 關閉遊戲；標題曲、1 號曲、撞地聲由遊戲的混音器算出來和原曲比對；`node tools/ue/ui/music_parity.mjs <有 esbuild 的 node_modules>`。
 ## 還沒驗的
 Windows 編譯、真的 DualSense、真的喇叭、Windows 的中文粗體、在飛行畫面上打開選單的樣子和 FPS。
