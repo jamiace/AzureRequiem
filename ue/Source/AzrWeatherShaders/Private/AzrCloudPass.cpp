@@ -56,6 +56,7 @@ static TAutoConsoleVariable<int32> CVarVelocity(TEXT("azr.CloudPass.Velocity"), 
 static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, TEXT("1＝每格每個像素都算；2＝每格算四分之一的像素，四格補滿，其餘照雲的移動沿用上一格【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 0, TEXT("天空拍攝（海面倒影、天空光）的雲用粗的設定：擋掉 95% 就停、隔遠一點才打光、不加小鼓包，同機身實景；0＝照原本"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 0, TEXT("1＝雲底下的空氣少掉的光先在小圖上加好，每一點讀 2 次；0＝每一點沿視線走 14 段"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarThinLight(TEXT("azr.CloudPass.ThinLight"), 0.f, TEXT("在薄雲裡面時隔幾倍才打一次光（2 或 3）；雲面和濃雲不受影響；0＝照原本【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarThinMean(TEXT("azr.CloudPass.ThinMean"), 300.f, TEXT("Thin 開著時：薄的地方總共走過幾公尺以後改讀平均濃度、不刻小鼓包；0＝一路都刻"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarThin(TEXT("azr.CloudPass.Thin"), 0.f, TEXT("薄雲最多分幾層打光（3、4、6），薄的地方走過一段距離後只讀平均濃度；0＝照原本。看得到飛機、火球附近的像素不作用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarStepK(TEXT("azr.CloudPass.StepK"), 1.f, TEXT("雲面取樣間隔的倍數，越大越快、越粗【提案】"), ECVF_RenderThreadSafe);
@@ -225,6 +226,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, Core)
 		SHADER_PARAMETER(float, Thin)
 		SHADER_PARAMETER(float, ThinMean)
+		SHADER_PARAMETER(float, ThinLight)
 		SHADER_PARAMETER(float, AirOpaque)
 		SHADER_PARAMETER(float, Regroup)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
@@ -425,7 +427,7 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 {
 	FRDGTextureRef Face = G.Face ? GB.RegisterExternalTexture(G.Face) : nullptr;
 	X->ThrOn = G.Thr ? 1.f : 0.f; X->ThrTex = G.Thr ? GB.RegisterExternalTexture(G.Thr) : GSystemTextures.GetVolumetricBlackDummy(GB);
-	X->ThinMean = CVarThinMean.GetValueOnRenderThread(); X->Thin = bSky ? 0.f : FMath::Clamp(CVarThin.GetValueOnRenderThread(), 0.f, 16.f); X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->Regroup = float(CVarRegroup.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); X->FaceOn = Face ? 1.f : 0.f; X->FaceTex = Face ? Face : GSystemTextures.GetVolumetricBlackDummy(GB);
+	X->ThinMean = CVarThinMean.GetValueOnRenderThread(); X->ThinLight = FMath::Clamp(CVarThinLight.GetValueOnRenderThread(), 1.f, 4.f); X->Thin = bSky ? 0.f : FMath::Clamp(CVarThin.GetValueOnRenderThread(), 0.f, 16.f); X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->Regroup = float(CVarRegroup.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); X->FaceOn = Face ? 1.f : 0.f; X->FaceTex = Face ? Face : GSystemTextures.GetVolumetricBlackDummy(GB);
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
 	for (int32 I = 0; I < 9; I++) X->SkyBand[I] = G.In.Band[I];
 	// 天空拍攝、飛機四周實景不加：海、島、飛機收到的光維持原樣（導演 12-27 01:28 說新版的天空、海、島、飛機光線比較好）
