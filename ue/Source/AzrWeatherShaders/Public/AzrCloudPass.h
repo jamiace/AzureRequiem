@@ -27,6 +27,12 @@ struct FAzrCloudPassInput
 	FVector4f PlaneFwd = FVector4f(0, 0, 0, 0);
 	FVector4f PlaneUp = FVector4f(0, 0, 0, 0);
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
+	// 遊戲事件推開雲（核彈，最多兩顆，最新的放前面）：AzrCloudDisturb.h 的 NukeDisturb、NukeFire 算好的「現在」。全 0＝沒有事件
+	FVector4f DisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	bool bDisMoving = false;      // 最新那顆的洞正在擴大或長回來
+	FVector3f FireAt = FVector3f::ZeroVector;
+	FVector3f FireCol = FVector3f::ZeroVector;
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
 	float StopT = .005f;

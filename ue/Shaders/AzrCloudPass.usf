@@ -31,7 +31,7 @@ float AzrVol_Soft(float pix);
 float AzrP_Den(float3 m, float pix)
 {
 	float3 d = Aux.SampleLevel(AuxSmp, AzrVol_Uvw(m), max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0)).rgb;
-	float dn = lerp(0.05, 1.0, max(max(d.r, 0.95 * smoothstep(0.18, 0.42, d.g)), saturate(1.8 * d.b))); return max(dn, 0.95 * smoothstep(0.14, 0.34, dn));
+	float dn = lerp(0.05, 1.0, max(max(d.r, 0.95 * smoothstep(0.18, 0.42, d.g)), saturate(1.8 * d.b))); dn = max(dn, 0.95 * smoothstep(0.14, 0.34, dn)); return AzrDisN > 0 ? dn * AzrDis_At(m).gain : dn;
 }
 // 同 AzrCloudVol.ush 的 AZRV_UP。不靠近雲區西緣、上下都還在雲層裡時，AzrVol_Dist 就等於直接讀 S，省掉兩次算西緣
 Texture3D VolS;
@@ -40,7 +40,7 @@ Texture3D Shape;
 SamplerState Smp;
 float AzrP_Up(float3 m, float pix)
 {
-	if (AzrVol_Edge(m.x, m.y) > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
+	if (AzrDisN > 0 || AzrVol_Edge(m.x, m.y) > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
 		return smoothstep(0.35, 0.85, (AzrVol_Dist(m + float3(0.0, 0.0, 30.0), pix, VolS, VolV, Shape, Smp) - AzrVol_Dist(m - float3(0.0, 0.0, 30.0), pix, VolS, VolV, Shape, Smp)) / 60.0);
 	float3 u = AzrVol_Uvw(m), h = float3(0.0, 0.0, 30.0 / AZRV_H); float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	return smoothstep(0.35, 0.85, (AZRV_S(u + h, l) - AZRV_S(u - h, l)) * (640.0 / 60.0));
@@ -50,6 +50,15 @@ Texture3D VolS;
 Texture3D VolV;
 Texture3D Shape;
 SamplerState Smp;
+#endif
+
+// 遊戲事件推開雲（核彈，AzrCloudDisturb.ush）。每支要讀雲的計算步驟一開始呼叫；AuxCS 不呼叫，它烤的是沒被推開的雲
+#if AZRP_LIGHT || AZRP_CLOUD
+float4 DisA0;
+float4 DisB0;
+float4 DisA1;
+float4 DisB1;
+void AzrP_SetEvents() { AzrDis_Set(DisA0, DisB0, DisA1, DisB1); }
 #endif
 
 // 往太陽現場取樣到多遠（m）。再遠的影子邊本來就散開 AZRV_CONE（約 260 m），立體資料的一格夠細
@@ -119,7 +128,7 @@ float Deep;          // 隔著這麼多雲就停（後面多少都一樣黑）�
 [numthreads(8, 8, 4)]
 void LightCS(uint3 Id : SV_DispatchThreadID)
 {
-	ResolvedView = ResolveView();      // 不先填，下面所有讀 ResolvedView 的地方都是 0
+	ResolvedView = ResolveView(); AzrP_SetEvents();      // 不先填，下面所有讀 ResolvedView 的地方都是 0
 	uint3 c = uint3(Id.x, Id.y + RowRange.x, Id.z); if (c.y >= RowRange.y || c.x >= LightDim.x || c.z >= LightDim.z) return;
 	float k = AzrP_Scale(Cascade); float2 u = (float2(c.xy) + 0.5) / float2(LightDim.xy), uc = AzrP_ToUv(CamM.xy) / k; u += round(uc - u);
 	float3 m = float3(AzrP_FromUv(u * k), AZRV_Z0 + (float(c.z) + 0.5) / float(LightDim.z) * AZRV_H), L = SunDir; float2 rel = m.xy - CamM.xy;
@@ -143,6 +152,8 @@ void LightCS(uint3 Id : SV_DispatchThreadID)
 
 // =====================================================================================================
 #if AZRP_CLOUD
+float3 FireAt;           // 核爆火光：在哪裡（東、北、高，m，雲的座標）、多亮（0＝沒有）
+float3 FireCol;
 Texture3D<float> Tau0;
 Texture3D<float> Tau1;
 SamplerState TauSmp;
@@ -267,7 +278,7 @@ void AzrP_AddLit(inout AzrPAcc A, float tau, float ext, float alb, float3 sky, f
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
-	AzrPDetail = Detail; ResolvedView = ResolveView();      // 不先填，下面所有讀 ResolvedView 的地方都是 0（第一次拍出來整片雲是黑的）
+	AzrPDetail = Detail; ResolvedView = ResolveView(); AzrP_SetEvents(); AzrDis_SetFire(FireAt, FireCol);      // 不先填，下面所有讀 ResolvedView 的地方都是 0（第一次拍出來整片雲是黑的）
 	uint2 px = Id * Stride + Offset + TileMin; if (any(px >= TileMax)) return;
 #if AZRP_CUBE
 	float2 sv = float2(px) + 0.5; float3 cam = CubeCam, dir = AzrP_CubeDir(CubeFace, sv / CubeSize * 2.0 - 1.0); float tMax = MaxKm * 1000.0;
@@ -385,6 +396,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// 陽光：直射一次的自己算（真的影子），散射兩次以上的讀 VolSun，同 AzrVolSun_Media
 			if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 			if (Plane > 0.0 && tl < 600.0) o.Sky *= lerp(AzrVol_InLight(q, AzrVol_Dist(q, pl, P_VOL), SunDir, P_VOL), 1.0, smoothstep(400.0, 600.0, tl));      // 雲裡面濃淡的明暗（天光和散射兩次以上的陽光一起）
+			if (any(FireCol > 0.0)) o.Sky += AzrVol_Fire(q, P_VOL);
 			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0;
 			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5, co); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5, co); }
 			// 這條視線的雲平均多遠：照「看得到多少」平均。引擎照「走了幾公尺」平均，前面的雲擋掉 98% 之後，後面一百公里的雲還是把平均拉到幾十公里外，近處的灰雲就罩上一層遠方的白霧
@@ -439,6 +451,9 @@ int2 Size;
 uint2 Offset;
 float3 MoveCm;      // 鏡頭這一格相對於雲移動多少（引擎座標，cm）
 float HistOk;
+float4 DisA0;        // 正在擴大或長回來的洞（核彈）：洞邊的雲自己在動，不照上一格
+float3 EvCam;
+float DisMove;
 float4 AzrP_Hist(float2 p)
 {
 	// Catmull-Rom：一直沿用、一直內插才不會越來越糊
@@ -467,7 +482,13 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 		lo = min(lo, c); hi = max(hi, c); sum += w * c; ws += w; dn = min(dn, DistTex.Load(int3(p, 0)));
 	}
 	float4 Out = sum / ws; float d = dn;
-	if (HistOk > 0.5)
+	bool bHist = HistOk > 0.5;
+	if (bHist && DisMove > 0.5 && dn < 1e8)
+	{
+		float3 dirE = normalize(SvPositionToTranslatedWorld(float4(float2(px) + 0.5 + float2(ViewMin), 0.5, 1.0)) - ResolvedView.TranslatedWorldCameraOrigin); float2 at = EvCam.xy + dirE.yx * dn - DisA0.xy;
+		bHist = dot(at, at) > DisA0.w * DisA0.w;
+	}
+	if (bHist)
 	{
 		float2 sv = float2(px) + 0.5 + float2(ViewMin); float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
 		float4 was = mul(float4(cam + dir * (min(dn, 5.0e5) * 100.0) + MoveCm, 1.0), ResolvedView.PrevTranslatedWorldToClip); float2 p = (was.xy / was.w * float2(0.5, -0.5) + 0.5) * float2(Size);

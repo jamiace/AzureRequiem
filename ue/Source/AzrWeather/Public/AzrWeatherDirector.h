@@ -91,6 +91,8 @@ public:
 	/** 把雲影圖交給用到它的材質（海面、太陽的 Light Function） */
 	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
+	/** 核彈在 WorldCm 爆炸：雲被推開、火光照亮雲，之後自己長回來（曲線在 Core/AzrCloudDisturb.h）。只有自己的雲繪製步驟（azr.CloudPass 1）看得到 */
+	UFUNCTION(BlueprintCallable, Category = "AzrWeather") void AddCloudNuke(const FVector& WorldCm);
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);
 	bool IsTransitioning() const { return Blender.Active(); }
@@ -214,6 +216,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
+	bool bCloudPassSunTried = false;
+	TArray<FVector4> CloudNukes;      // 爆心（東、北、高，m，雲的座標）、引爆時刻（世界秒）；最新的在最前
 	bool bCloudPassSunTried = false, bCloudPassSunCounted = false;
 	void PushCloudPass();
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
