@@ -63,14 +63,15 @@ SamplerState Smp;
 Texture3D VolG0;
 Texture3D VolG1;
 Texture2D VolHi;
+Texture2D VolHi2;
 SamplerState HiSmp;
 
 float3 CamM;            // 鏡頭在雲的座標（東、北、高，m；已扣掉風）
 float3 SunDir;          // 主要光源（太陽，太陽 −4 度以下換月亮），同 LimbDir.xyz
-float HighOn;           // 有沒有上層雲，同 LimbDir.w
+float HighOn;           // 有沒有上層雲（0＝關、1～3＝中層雲哪一種分布），同 LimbDir.w
 
 #define P_VOL VolS, VolV, Shape, Smp
-#define P_HI VolHi, HiSmp, Shape, Smp
+#define P_HI VolHi, VolHi2, HiSmp, Shape, Smp, HighOn
 
 // ---- 立體陽光資料的格子。第 k 份水平一圈＝AZRV_L × AzrP_Scale(k)，格子固定在雲的座標上、繞圈使用：鏡頭往前飛，走出去的那一排直接換成前面的。
 //   第 0 份剛好等於雲形重複一次的大小，所以還沒更新到的格子，內容也是同一片雲（只差雲區西緣和地球彎度）
@@ -216,12 +217,12 @@ float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached)
 // 中層雲自己擋自己。原本 48 點分在整條光線上，落在這一層裡的約 27 點（正午）；這裡 16 點全放在走出這一層以前
 float AzrP_MidTau(float3 m, float2 rel, float3 L)
 {
-	float D = AzrP_SunLen(L), R = min(D, (AZRH_MID1 - m.z) / max(L.z + dot(rel, L.xy) / 6360000.0, 0.005)), e = 0.0;
+	float D = AzrP_SunLen(L), R = min(D, (AzrHi_Hi(HighOn) - m.z) / max(L.z + dot(rel, L.xy) / 6360000.0, 0.005)), e = 0.0;
 	[loop] for (uint i = 0; i < 16; i++)
 	{
 		float a = float(i) / 16.0, b = float(i + 1) / 16.0, h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a);
 		float3 r = float3(rel, m.z - CamM.z) + L * h, q = m + L * h + AzrVol_Cone(L, h, D); q.z += AzrP_Bend(rel, L, h);
-		if (q.z > AZRH_MID1 || q.z < AZRH_MID0 - 200.0) break;
+		if (q.z > AzrHi_Hi(HighOn) || q.z < AzrHi_Lo(HighOn) - 200.0) break;
 		e += AzrHi_LightExt(q, L, run, max(length(r) * AzrVolK, min(h * 0.03, AZRV_VOX)), P_HI) * run;
 	}
 	return e;
@@ -288,7 +289,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float ph0 = AzrP_Phase(dot(dir, l0)), ph1 = AzrP_Phase(dot(dir, l1));
 
 	// 三層各自的進出點
-	float2 lowTop = AzrP_Below(d, AZRV_Z0 + AZRV_H), lowBot = AzrP_Below(d, AZRV_Z0), midTop = AzrP_Below(d, AZRH_MID1), midBot = AzrP_Below(d, AZRH_MID0), ciTop = AzrP_Below(d, AZRH_CI1), ciBot = AzrP_Below(d, AZRH_CI0);
+	float2 lowTop = AzrP_Below(d, AZRV_Z0 + AZRV_H), lowBot = AzrP_Below(d, AZRV_Z0), midTop = AzrP_Below(d, AzrHi_Hi(HighOn)), midBot = AzrP_Below(d, AzrHi_Lo(HighOn)), ciTop = AzrP_Below(d, AZRH_CI1), ciBot = AzrP_Below(d, AZRH_CI0);
 	const float2 Edge[6] = { lowBot, lowTop, midBot, midTop, ciBot, ciTop };
 
 	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
@@ -315,7 +316,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// 更遠的地方，一個像素沿著視線蓋住的長度（AzrHi_Seg 讀貼圖的粗細）比一段還長，段就跟著加長
 			float pe = t * AzrVolK, slope = d.z + t * dot(d.xy, d.xy) / 6360000.0, seg = AzrHi_SegM(CloudStepM) * (t > AZRH_M1 * AzrHi_SegM(CloudStepM) ? 2.0 : 1.0), segOld = seg; seg = max(seg, pe * min(1.0 / sqrt(max(abs(slope), 0.0001)), 6.0));
 			// 先看這一段有沒有雲：中層讀糊掉的分布圖（一格約 500 m），高空兩層看高度有沒有碰到
-			if (band == 1) { float hop = 500.0 / max(length(d.xy), 0.2); float3 c = AzrP_At(d, t + 0.5 * hop); if (AzrHi_Mid(c.x, c.y, max(500.0, 2.0 * pe), P_HI).z < 0.0015) { t = min(t + hop, tEnd) + 0.02; continue; } }
+			if (band == 1) { float hop = 500.0 / max(length(d.xy), 0.2); float3 c = AzrP_At(d, t + 0.5 * hop); if (AzrHi_MidAny(c.x, c.y, max(500.0, 2.0 * pe), P_HI) < 0.0015) { t = min(t + hop, tEnd) + 0.02; continue; } }
 			else
 			{
 				float r = AZRH_T(float2(m.x / 118000.0 + 0.4, m.y / 118000.0 + 0.1), 5.0).w - 0.5, z1 = 10650.0 + 700.0 * r, z2 = 12250.0 + 800.0 * r, za = m.z, zb = m.z + slope * seg, lo = min(za, zb) - 20.0, hi = max(za, zb) + 20.0;      // z1、z2 和厚度同 AzrHi_CiExt

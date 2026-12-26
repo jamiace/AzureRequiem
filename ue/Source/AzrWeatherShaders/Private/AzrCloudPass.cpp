@@ -56,6 +56,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER_TEXTURE(Texture3D, VolG1)
 	SHADER_PARAMETER_TEXTURE(Texture3D, Shape)
 	SHADER_PARAMETER_TEXTURE(Texture2D, VolHi)
+	SHADER_PARAMETER_TEXTURE(Texture2D, VolHi2)
 	SHADER_PARAMETER_SAMPLER(SamplerState, Smp)
 	SHADER_PARAMETER_SAMPLER(SamplerState, HiSmp)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, Aux)
@@ -232,7 +233,7 @@ IMPLEMENT_GLOBAL_SHADER(FAzrCloudVelocityCS, "/Project/AzrWeather/AzrCloudPass.u
 struct FState
 {
 	FAzrCloudPassInput In;
-	FTextureReferenceRHIRef Tex[7];      // 最後一張（VolSun）可以沒有
+	FTextureReferenceRHIRef Tex[8];      // 最後兩張（VolSun、VolHi2）可以沒有
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux;
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
 	FIntVector Dim = FIntVector::ZeroValue;
@@ -326,12 +327,12 @@ void Render(FPostOpaqueRenderParameters& P)
 
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C;
-	C.VolS = G.Tex[0]; C.VolV = G.Tex[1]; C.VolG0 = G.Tex[2]; C.VolG1 = G.Tex[3]; C.Shape = G.Tex[4]; C.VolHi = G.Tex[5];
+	C.VolS = G.Tex[0]; C.VolV = G.Tex[1]; C.VolG0 = G.Tex[2]; C.VolG1 = G.Tex[3]; C.Shape = G.Tex[4]; C.VolHi = G.Tex[5]; const bool bHi2 = G.Tex[7] && G.Tex[7]->GetReferencedTexture(); C.VolHi2 = bHi2 ? G.Tex[7] : G.Tex[5];
 	C.Smp = C.HiSmp = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 	const FVector2D At(Cam.Y - G.In.WindM.Y, Cam.X - G.In.WindM.X);      // 東、北
 	C.CamM = FVector3f(FVector(At.X, At.Y, Cam.Z));
 	C.SunDir = G.In.SunDir;
-	C.HighOn = G.In.bHigh ? 1.f : 0.f;
+	C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
 	C.View = TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer);
 	C.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 
@@ -483,13 +484,13 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	}
 	if (!bHooked) return;
 	FAzrCloudPassInput Copy = In;
-	UTexture* const T[7] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi, In.VolSun};
-	TStaticArray<FTextureReferenceRHIRef, 7> Ref;
-	for (int32 I = 0; I < 7; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else if (I < 6) Copy.bOn = false;
+	UTexture* const T[8] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi, In.VolSun, In.VolHi2};
+	TStaticArray<FTextureReferenceRHIRef, 8> Ref;
+	for (int32 I = 0; I < 8; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else if (I < 6) Copy.bOn = false;
 	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref](FRHICommandListImmediate&)
 	{
 		G.In = Copy;
-		for (int32 I = 0; I < 7; I++) G.Tex[I] = Ref[I];
+		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];
 		if (!Copy.bOn) { G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Aux.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); }
 	});
 }

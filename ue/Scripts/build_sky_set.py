@@ -27,7 +27,7 @@ if __name__ == "__main__":
     if "G" in part:
         for g in ("G0", "G1"): cv.volume("T_AzrVol%s.png" % g, "VT_AzrVol" + g, 512, False)
     if "N" in part: cs.sun_volume()
-    if "H" in part: bw.TEX_DIR = dst; cs.high_map()
+    if "H" in part: bw.TEX_DIR = dst; cs.high_map(both=False)      # 中層雲的分布圖 T_AzrVolHi2 全部天空共用第 0 份
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     if "H" not in part: print("[build_sky_set] 第 %d 份：%s 建好" % (n, part)); sys.exit(0)
     # 大小要和第 0 份一樣，不然雲、影子讀的位置會錯
