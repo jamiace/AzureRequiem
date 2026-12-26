@@ -152,10 +152,7 @@ void AuxCS(uint3 Id : SV_DispatchThreadID)
 	ResolvedView = ResolveView(); uint3 c = uint3(Id.xy, Id.z + AuxZ); if (any(c >= AuxDim)) return;
 	float3 u = (float3(c) + 0.5) / float3(AuxDim), m = float3(AzrP_FromUv(u.xy - float2(0.5, 0.8)), AZRV_Z0 + u.z * AZRV_H); float pix = 2.0 * AZRV_VOX * 1024.0 / float(AuxDim.x);
 	// (0.5, 0.8)＝AzrVol_Uvw 的起點，要讓 AzrVol_Uvw(m) 剛好等於 u
-	float l = max(log2(pix / (2.0 * AZRV_VOX)), 0.0); // a＝這一格有幾成是雲，給地平線那圈便宜的雲用。先逐點判斷是不是雲、再平均；先平均再判斷的話，三百公尺厚的扁雲在縮小的層裡會整片不見（日落08：雲佔 1.2% 變成 .06%）
-	const int k = min(2 << (int)round(log2(1024.0 / float(AuxDim.x))), 8); float occ = 0.0;
-	[loop] for (int i = 0; i < k * k * k; i++) { const float3 o = (float3(i % k, (i / k) % k, i / (k * k)) + 0.5) / float(k); occ += smoothstep(-60.0, 60.0, AZRV_S((float3(c) + o) / float3(AuxDim), 0.0) * 640.0 - AZRV_OUT); }
-	OutAux[c] = float4(AZRV_D(u, l), AZRV_D(u, max(l, 1.0)), AZRV_D(u, max(l, 2.0)), occ / float(k * k * k));      // a＝這一格是不是雲，給地平線那圈便宜的雲用
+	float l = max(log2(pix / (2.0 * AZRV_VOX)), 0.0); OutAux[c] = float4(AZRV_D(u, l), AZRV_D(u, max(l, 1.0)), AZRV_D(u, max(l, 2.0)), smoothstep(-60.0, 60.0, AZRV_S(u, log2(pix / AZRV_VOX)) * 640.0 - AZRV_OUT));      // a＝這一格是不是雲，給地平線那圈便宜的雲用
 }
 #endif
 
@@ -337,8 +334,7 @@ float2 AzrP_Below(float3 d, float h)
 	float s = -0.5 * (b + (b >= 0.0 ? 1.0 : -1.0) * sqrt(q)), r0 = s / c, r1 = abs(s) > 1e-12 ? a / s : 0.0; return float2(min(r0, r1), max(r0, r1));
 }
 // 便宜的雲畫到多遠（m）：看得到海平線的距離＋最低的雲底沉到海平線下的距離，再多 30 km。停在固定 190 km 時，海平線上方會露出一條沒有雲的帶子（導演 12-26）
-// 雲底高度用 2,700 m【提案】，不用資料的最低點 700 m：認可的兩種日落最低的雲底約 2,100 m，照 700 m 算會停得太近，低空的海平線上露出 0.2～0.7 度的縫。已經被雲擋滿的視線會提早停，不會多花時間
-float AzrP_FarM() { return max(MaxKm * 1000.0, sqrt(12720000.0 * max(CamM.z, 0.0)) + sqrt(12720000.0 * (AZRV_Z0 + 2000.0)) + 30000.0); }
+float AzrP_FarM() { return max(MaxKm * 1000.0, sqrt(12720000.0 * max(CamM.z, 0.0)) + sqrt(12720000.0 * AZRV_Z0) + 30000.0); }
 float3 AzrP_At(float3 d, float t) { return float3(CamM.xy + d.xy * t, CamM.z + d.z * t + dot(d.xy, d.xy) * t * t / 12720000.0); }
 
 // 累積中的光
@@ -471,7 +467,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		[branch] if (t > fake)
 		{
 			// 地平線那圈便宜的雲：一步 1.2 km、只讀一次粗的「有沒有雲」，不刻細節。讀的是同一份雲形、同一套打光，所以和立體雲接得起來，位置固定在世界，太陽、空氣怎麼變就跟著變
-			float len = min(FakeM > 0.0 ? 1200.0 : clamp(0.12 * t, 200.0, 1200.0), tEnd - t), tq = t + xi * len, x = Aux.SampleLevel(AuxSmp, AzrVol_Uvw(AzrP_At(d, tq)), log2(max(tq * AzrVolK, 250.0) / (2.0 * AZRV_VOX))).a * len / 700.0;      // 700：和逐 60 m 讀原尺寸的透光對過，四片雲都差 .05 以內【提案】
+			float len = min(FakeM > 0.0 ? 1200.0 : clamp(0.12 * t, 200.0, 1200.0), tEnd - t), tq = t + xi * len, x = Aux.SampleLevel(AuxSmp, AzrVol_Uvw(AzrP_At(d, tq)), log2(max(tq * AzrVolK, 250.0) / (2.0 * AZRV_VOX))).a * len / 250.0;
 			gTau += x; gT += x * tq; gLen += x / AZRV_EXT; t += len + 0.01; bFlush = gTau >= 1.0 || t >= tEnd - 0.01;
 		}
 		else if (skip > 0.0) { t += max(skip * 0.92, ds); gk = 1.0; bStart = true; bFlush = gTau > 0.0; }
