@@ -8,7 +8,7 @@ class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
 class UTextureRenderTargetCube;
 
-struct FAzrF14Fx
+struct AZRWEATHER_API FAzrF14Fx
 {
 	/** PointAt(狀態, 節點, 節點座標裡的點（網頁座標，公尺）) → 世界位置（公分） */
 	TFunction<FVector(const azrw::plane::PlaneState&, int32, const FVector3f&)> PointAt;

@@ -1004,7 +1004,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		             P::CloudRealKitCAmt, P::CloudRealKitACov, P::CloudRealKitABaseM, P::CloudRealKitAThickM, P::CloudRealKitBCov, P::CloudRealKitBBaseM, P::CloudRealKitBThickM, P::CloudRealKitUCov, P::CloudRealKitUBaseM, P::CloudRealKitUThickM, P::CloudRealKitFront}))
 		{
 			azrw::CloudLayerKm L = azrw::CloudLayerExtent(A, GetPlanetRadiusKm(), azrw::CloudTraceKm(A, bHigh));
-			if (bFixedVol) { L.bottomKm = 0.02; L.heightKm = bVolHigh ? 13.2 : 2.75; }      // 立體雲高 700～2,748 m，上層雲到 13,000 m；遠處跟著地球彎，最低到海面
+			if (bFixedVol) { L.bottomKm = 0.02; L.heightKm = bVolHigh ? 13.2 : azrw::kVolTopKm; }      // 立體雲高 700～2,748 m，上層雲到 13,000 m；遠處跟著地球彎，最低到海面
 			CloudComp->SetLayerBottomAltitude(F(L.bottomKm));
 			CloudComp->SetLayerHeight(F(L.heightKm));
 		}
@@ -1156,12 +1156,9 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 		// 寫實外觀：太陽低時一樣投雲影（傍晚的大塊雲影），只在快落到海平線時收掉
 		const double Lo = RealLook(A) ? 0.0 : 0.07, Hi = RealLook(A) ? 0.05 : 0.3;
 		const float T = F(FMath::Clamp((SinEl - Lo) / (Hi - Lo), 0.0, 1.0));
-		const float K = F(A[P::SunCloudShadowStrength]) * T * T * (3.f - 2.f * T);
-		if (bForce || FMath::Abs(K - LastCloudShadowOnSurface) > 0.004f)
-		{
-			if (SetFloatByName(SunLight, TEXT("CloudShadowOnSurfaceStrength"), K)) SunLight->MarkRenderStateDirty();
-			LastCloudShadowOnSurface = K;
-		}
+		CloudShadowK = F(A[P::SunCloudShadowStrength]) * T * T * (3.f - 2.f * T);
+		if (bForce) LastCloudShadowOnSurface = -1.f;
+		UpdateSunCloudShadow();
 	}
 	// 霧的入射光（網頁 haze 的日光與天光項；體積霧範圍以外的 UE 高度霧）
 	if (FogComp && A.B(P::FogFromWebHaze) && !RealLook(A))
@@ -1646,6 +1643,46 @@ void AAzrWeatherDirector::UpdateNightDome()
 		}
 	}
 	if (NightDome->IsVisible() != bWant) NightDome->SetVisibility(bWant);
+}
+
+void AAzrWeatherDirector::UpdateSunCloudShadow()
+{
+	if (!SunLight) return;
+	static const IConsoleVariable* SeaVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.SeaVolShadow"));
+	const bool bWant = CVarCloudVol.GetValueOnGameThread() > 0 && (!SeaVar || SeaVar->GetInt() > 0);
+	if (bWant && !SunShadowMid && !bSunShadowTried)
+	{
+		bSunShadowTried = true;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrSunCloudShadow.M_AzrSunCloudShadow"))) SunShadowMid = UMaterialInstanceDynamic::Create(M, this);
+		else UE_LOG(LogAzrWeather, Warning, TEXT("找不到 M_AzrSunCloudShadow（先用 AZR_GROUND_ONLY=ocean_v2 跑 ue/Scripts/build_ground_content.py）：島上的雲影改用引擎的雲影圖，影子會一塊塊跳"));
+	}
+	const bool bOn = bWant && SunShadowMid;
+	if (bOn != bSunShadowOn)
+	{
+		SunLight->SetLightFunctionMaterial(bOn ? SunShadowMid.Get() : nullptr);
+		SunLight->SetLightFunctionFadeDistance(3e7f);
+		SunLight->SetLightFunctionDisabledBrightness(1.f);
+		SunLight->MarkRenderStateDirty();
+		bSunShadowOn = bOn;
+	}
+	if (bOn)
+	{
+		SunShadowMid->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && CVarCloudHigh.GetValueOnGameThread() > 0 ? 2.f : 1.f);
+		SunShadowMid->SetScalarParameterValue(TEXT("SunVolShadowK"), CloudShadowK);
+	}
+	// 引擎的雲影圖取樣太疏，又跟著鏡頭重新對位，影子會一格之內整塊跳掉（原因見 AzrSeaShadow.ush）：自己算時關到 0
+	const float K = bOn ? 0.f : CloudShadowK;
+	if (FMath::Abs(K - LastCloudShadowOnSurface) > 0.004f)
+	{
+		if (SetFloatByName(SunLight, TEXT("CloudShadowOnSurfaceStrength"), K)) SunLight->MarkRenderStateDirty();
+		LastCloudShadowOnSurface = K;
+	}
+	// 空氣也沒用到它時（azr.AirShadow 0）整張不算：1024×1024、每點最多 541 步，白算。立體雲自己往太陽走，不讀這張
+	if (const bool bNeed = bTrueSunWas ? !bOn || LastAirShadow > 0.f : AppliedParams.B(P::SunCastCloudShadow); bool(SunLight->bCastCloudShadows) != bNeed)
+	{
+		SunLight->bCastCloudShadows = bNeed;
+		SunLight->MarkRenderStateDirty();
+	}
 }
 
 void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)
