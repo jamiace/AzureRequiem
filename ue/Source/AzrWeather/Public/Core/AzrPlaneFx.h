@@ -21,13 +21,13 @@ constexpr double MaxG = 8;
 inline double DynQ(const PlaneState& s) { return Clamp(std::exp(-std::max(0.0, s.pos.z) / 8500) * std::pow(s.speed / 230, 2), 0, 2.2); }
 inline double WingVapor(const PlaneState& s, double Hum)      // 機翼、機背上的水氣（wingVapor.ts vaporStrength），.05 以下沒有
 {
-	const double sp = Clamp((s.speed - 125) / 110, 0, 1), ld = Clamp((s.nG - MaxG * .45 * (1 - .25 * Clamp(DynQ(s) - .6, 0, 1))) / (MaxG * .4), 0, 1); return sp * std::min(1.3, std::max(Clamp((s.alphaDeg - 7) / 11, 0, 1), ld * .85)) * Clamp(Hum, .8, 1.25);
+	const double sp = Clamp((s.speed - 125) / 110, 0, 1), ld = Clamp((std::fabs(s.nG) - MaxG * .45 * (1 - .25 * Clamp(DynQ(s) - .6, 0, 1))) / (MaxG * .4), 0, 1); return sp * std::min(1.3, std::max(Clamp((s.alphaDeg - 7) / 11, 0, 1), ld * .85) * (s.highG > .5 ? 1.35 : 1) + (s.highG > .5 ? .25 : 0)) * Clamp(Hum, .8, 1.25);
 }
 inline double Wet(const PlaneState& s, double Hum) { return Clamp(Hum - Clamp((s.pos.z - 6000) / 6000, 0, .5), .4, 1.3); }
 inline double TipVapor(const PlaneState& s, double Hum, int side, double t)      // 翼尖尾跡（GameView.ts tipK）：看這一側機翼的升力，滾轉時只有上升那一側拉出來
 {
-	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, s.nG - side * s.roll * 5.5 * qn);
-	const double flick = .82 + .18 * std::sin(t * 23 + 1.7) * std::sin(t * 7.3 + 1); return Clamp((s.speed - 120) / 80, 0, 1) * std::max(Clamp((g - th) / (MaxG * .3), 0, 1), base) * Clamp(wet, .6, 1.3) * flick * 1.5;
+	const double qn = DynQ(s), wet = Wet(s, Hum), th = MaxG * (.58 - .12 * (wet - 1)) * (1 - .4 * Clamp(qn - .5, 0, 1.2)), base = Clamp((qn - 1.05) / .6, 0, 1) * Clamp(wet - .75, 0, .5) * .5, g = std::max(0.0, std::fabs(s.nG) - side * s.roll * 5.5 * qn);
+	const double flick = .82 + .18 * std::sin(t * 23 + 1.7) * std::sin(t * 7.3 + 1); return Clamp((s.speed - 120) / 80, 0, 1) * std::max({Clamp((g - th) / (MaxG * .3), 0, 1), s.highG > .5 && std::fabs(s.nG) > 3 ? .55 : 0, base}) * Clamp(wet, .6, 1.3) * flick * 1.5;
 }
 inline double SonicVapor(const PlaneState& s, double Hum)      // 穿音速：機身中段一圈
 {
