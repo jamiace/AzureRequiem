@@ -96,3 +96,4 @@ python3 calib.py cu.u8 make 128 ; python3 calib.py cu.u8 fit|check
 - 代價：金光 60 秒那格雲的亮面 174→168、暗面 92→87。正午不變。
 - `azr.AirShadow`（預設 0）：引擎把雲影裡的空氣也當成曬得到太陽，逆光時海平線遠雲被多蓋一層亮光。打開後影子裡的空氣不發光，但只在雲影圖範圍（SunRealShadowKm）內有效。
 - 島、樹、飛機、海面的雲影不讀引擎的雲影圖（取樣太疏，會一塊塊跳），改由 `AzrSeaShadow.ush` 自己算。所以 `azr.AirShadow` 是 0 時，那張圖整張不算；打開 `azr.AirShadow` 會多付這張圖的時間（1024×1024、每點最多 541 步）。
+- 雲影圖（`azr.CloudShadowMap`，預設 1）：雲底以下的點，陽光剩幾成只看光線從哪裡穿過雲，跟高度無關，所以先畫成圖，海面和島每點查一次。逐步走時每點讀貼圖約 33 次（正午）、109 次（太陽 15 度）、213 次（6 度）。做法和範圍寫在 `AzrCloudShadowMap.cpp`、`AzrSeaShadow.ush` 的 `AzrSM_*`；0＝逐步走，拿來對照。拍單張用 2。`azr.CloudShadowTiles`＝每格畫幾塊。換雲形不用改；雲會變形時，圖本來就一直在重畫，會跟上。

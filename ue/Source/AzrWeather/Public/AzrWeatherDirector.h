@@ -88,6 +88,8 @@ public:
 	/** 雲的演變時鐘與風的位移：自動截圖時固定（bFreeze＝true），回到 false 才繼續走 */
 	void SetCloudClock(double TimeSec, bool bFreeze);
 	/** 風把雲吹走的累積距離（m；X＝北、Y＝東），錄飛行時記進 csv 給逐格檢查用 */
+	/** 把雲影圖交給用到它的材質（海面、太陽的 Light Function） */
+	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);
@@ -156,6 +158,19 @@ private:
 	void UpdateMoonCloudShadow(double ShadowK);
 	/** 太陽的雲影落在島、樹、飛機：固定立體雲開著時掛 M_AzrSunCloudShadow（和海面同一套算法），並把引擎那張跟著鏡頭跳的雲影圖關到 0 */
 	void UpdateSunCloudShadow();
+	/** 雲影圖：每格畫一小塊，海面和島每點查一次，不必各自往太陽走（AzrCloudShadowMap.cpp、AzrSeaShadow.ush） */
+	void UpdateCloudShadowMap();
+	void BeginShadowMapRound(int32 Round);
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> ShRT;            // 三張輪流：上一張、這一張、正在畫的
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ShMid;         // 三張 × 三圈
+	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
+	bool bShVolReady = false;
+	bool bShTried = false;
+	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;                // ShHave＝有幾張能用
+	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
+	double ShLastEl = 1e9, ShLastAz = 0.0, ShElRate = 0.0, ShAzRate = 0.0;           // 太陽每格走幾度
+	FVector2D ShLastPos = FVector2D::ZeroVector;
+	float ShValid = 0.f;                                                              // 圖能用幾成：剛畫好時慢慢換上
 	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
 	void ApplySunDependent(bool bForce);
 	void FindOrCreateSceneActors();
@@ -197,13 +212,15 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
+	void PushCloudPass();
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
 	void ApplyTrueSun(bool bFirst);
 	void EndTrueSun();
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
-	double LastTrueSunHaze = -1.0;
+	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0;
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
 	int32 OrigMsHQ = -1, OrigMsSamples = -1;
