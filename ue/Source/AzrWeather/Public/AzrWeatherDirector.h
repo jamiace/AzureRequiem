@@ -197,6 +197,18 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> IsleMoonMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IsleMoonMid;
 	bool bIsleShTried = false, bIsleMoonOn = false;
+	/** 引擎的影子圖只管鏡頭附近（azr.SunShadowNear）；原本的圈數記著，關掉時還原 */
+	void UpdateSunShadowNear(bool bOn);
+	int32 ShadowLevelWas = -1;
+	/** 山坡雲影圖：高過雲底的山坡，雲影畫成固定在島上的圖（azr.IsleCloudMap，AzrIsleCloudMap.cpp） */
+	void UpdateIsleCloudMap();
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> IcRT;            // 三張輪流
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IcMid;
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> IcHeight;
+	FVector IcBox = FVector::ZeroVector;                                              // 中心北、中心東、一邊長（m）
+	bool bIcTried = false;
+	int32 IcPrev = 0, IcCur = 0, IcBuild = 0, IcHave = 0, IcTile = 0;
+	float IcValid = 0.f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> ShRT;            // 三張輪流：上一張、這一張、正在畫的
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ShMid;         // 三張 × 三圈
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖

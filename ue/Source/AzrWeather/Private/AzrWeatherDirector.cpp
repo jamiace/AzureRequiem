@@ -533,6 +533,7 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	UpdateCloudDisturb(Dt);
 	UpdateCloudShadowMap();
 	UpdateIsleShadow(Dt);
+	UpdateIsleCloudMap();
 	PushCloudPass();
 	UpdateNightDome();
 }
@@ -1514,8 +1515,9 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	SkyMat = N == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
 	CloudPassTex.Reset(); CloudPassSun = nullptr; bCloudPassSunTried = bCloudPassSunCounted = false;
 	// 雲影圖整張重畫：等新的雲形載完才開始，不留舊影子
-	ShVol.Reset(); bShVolReady = false; ShHave = ShTile = 0; ShValid = 0.f; ShLastEl = 1e9;
+	ShVol.Reset(); bShVolReady = false; ShHave = ShTile = 0; ShValid = 0.f; ShLastEl = 1e9; IcHave = IcTile = 0; IcValid = 0.f;
 	for (UMaterialInstanceDynamic* M : ShMid) BindSky(M);
+	if (IcMid) BindSky(IcMid);
 	if (ShMid.Num() > 0) { ShVol.Add(SkyTexture(SkyVols[0])); ShVol.Add(SkyTexture(SkyVols[1])); }
 	BindSky(SunShadowMid);
 	UE_LOG(LogAzrWeather, Display, TEXT("這次起飛的天空：第 %d 份"), N);

@@ -32,30 +32,28 @@
 - `route.py`：太陽 8 倍速的錄影路線。`still` 鏡頭不動、`fly` 繞島。
 - `pop_check.py`：逐格相減，找有沒有哪一格整塊跳。
 
-## 先量上限，不到 1 毫秒就不採用（協調者 12-27）
-ROG 飛行量測（24864cc）：影子整項 1.4～2.7 毫秒，太陽停住只從 2.35 降到 2.16，所以「少更新」省不到。
-- 太陽停住還要花的一個原因（引擎原始碼確認，佔多少沒量）：有位移的材質在虛擬陰影裡永遠算會動的東西（VirtualShadowMapPhysicalPageManagement.usf 約 437～448 行）。島、樹在遠處下彎時就是這樣。
-- 粗估上限：島上方 2.6 減雲海上方 1.4，島和樹合計約 1.2 毫秒；扣掉樹會更少。兩格位置不同，只能當估計。
-- 直接量，現有開關就夠、不用編新程式：同一條飛行路線、太陽在走、各 3 次，記影子整項和整格。
-  A 照舊／B `azr.IsleTreeShadow 0`（＝樹改成貼圖以後）／C 再加 `azr.IsleRockShadow 0`／D 再加 `r.Shadow.Virtual.Clipmap.LastLevel 14`（引擎影子只管鏡頭附近；只為了量，畫面會少影子）。
-  B 減 D 就是最多能省的，還沒扣查圖自己的花費。小於 1 毫秒就停在這裡，開關維持預設關。
+## 12-27 04:34 以後：省一毫秒也做
+導演：「省一毫秒也要做，別忘了 60FPS就是 16ms的事情」。先前「不到 1 毫秒就停」作廢；量得到省、畫面沒變差就採用。影子的預算看 `ue/docs/frame-budget.md`（預算 thread 的分支）。
 
-## 超過 1 毫秒才做：ROG 並排（獨占、1920×1080）
-1. 編 C++，`AZR_GROUND_ONLY=ocean_v2` 跑 `build_ground_content.py`。
-2. `python make_shots.py <拍照單.json> shots.json` 拍：同機位 0／1／2，附 `profilegpu`。看虛擬陰影重畫、影子查詢、light function 三欄。
-3. `route.py still 16.9 24 60 a.csv`、`route.py fly 16.9 24 60 b.csv`，開關各錄一次，報平均和最慢 1% 的格子。太陽要在走，停住的時間量不出差別。
+ROG 飛行量測（24864cc）：影子整項 1.4～2.7 毫秒，太陽停住只從 2.35 降到 2.16，所以「少更新」省不到。錢花在三個地方，各有一個開關（都預設關）：
 
-## 停在這裡（12-27，協調者決定：上限約 1 毫秒，ROG 先讓給低空的雲）
-分支 `claude/project-thread-tq3yq9`，兩個開關都預設關，沒有併進整合版。已併到 348b4d8，雲端編譯通過。併完後的海面材質還沒在雲端重建，材質和畫面都是在 24864cc 那版驗的。
+| 花在哪 | 開關 | 做法 |
+|---|---|---|
+| 島和樹每格重畫。太陽停住也一樣：有遠處下彎的材質在虛擬陰影裡永遠算會動的東西（VirtualShadowMapPhysicalPageManagement.usf 約 437～448 行） | `azr.IsleShadowMap 1` | 山影查圖，島和樹不再投引擎的影子 |
+| 整個畫面每一點都查引擎的影子圖，近到腳下、遠到 80 km 以上 | `azr.SunShadowNear 17`（要先開上一項） | 引擎的影子只管鏡頭附近約 850～1,700 m（看解析度），那裡只剩飛機。超過範圍引擎直接當作照得到，不查。更遠的機影用雲面上機影的同一條式子算（`AzrPlaneShade.ush` 的 `AzrPlane_Ground`），在引擎管得到的範圍裡漸漸接上（17 時是 430～780 m，那裡機影在畫面上約 25～45 點寬） |
+| 太陽的雲影材質。島有 49% 的面積高過 640 m（雲底 700 m），那裡大張的雲影圖不能用，每個畫面點自己往太陽走，最多 160 步 | `azr.IsleCloudMap 1` | 改成每塊地面算一次：1024² 的圖固定在島上，每格畫 1/16，前後兩張混（`AzrIsleCloudMap.cpp`） |
 
-接續的條件（有一個成立才做）：
-1. 上面 A～D 量出來，B 減 D 超過 1 毫秒。
-2. 現在的影子在太陽 8 倍速下會一格一格跳。用 `route.py still 16.9 24 60` 的路線、每秒 30 格、`SunCloudShadowStrength=0` 錄，再跑 `pop_check.py`。只能在 ROG 錄，雲端跑不了虛擬陰影。
+另外材質裡先擋掉天空、海底和山影裡的點，不再查雲；結果不變，沒有開關。太陽材質是整個畫面都跑的（LightFunctionRendering.cpp：平行光畫滿整個視窗、不測深度），所以要靠材質自己早早跳出。海面是另外畫的，那一步看到的海是海底或天空。
 
-接續的順序：
-1. 併最新整合版。衝突多半在 `build_ground_content.py` 的 `AZR_SEA_SUN` 那一行：海的開關和 `AzrIsle_Lit` 都要留。
-2. 編 C++，`AZR_GROUND_ONLY=ocean_v2` 重建材質。
-3. 還沒看過的：夜晚月影、`azr.NightShadowSkip` 夜晚並排、繞島飛、貼近島的細部、F-14 的影子、快轉和跳時刻、引爆時的光。
-4. ROG 並排 0／1／2，量毫秒和最慢 1%。
+以後有船、建築、敵機要投影子時：約 850 m 以外不會有影子，要嘛各自用算的，要嘛把 `azr.SunShadowNear` 加大。
 
-雲端結果：共用資料夾 `Azure_Requiem/島影子圖_1227/`（簡化的島、沒有樹和雲、每秒 10 格，不是遊戲即時畫面）。鏡頭不動 241 格沒有整塊跳；故意抽掉 40 格（約 4 秒）當對照，工具抓得到。
+## ROG 量測（獨占、1920×1080、同一次啟動內來回切，各 3 次）
+編 C++，`AZR_GROUND_ONLY=ocean_v2` 跑 `build_ground_content.py`。五個固定位置都量，記影子整項、太陽材質（LightFunction M_AzrSunCloudShadow）、整格、最慢 1%：
+1. 全關
+2. `azr.IsleCloudMap 1`
+3. 再加 `azr.IsleShadowMap 1`
+4. 再加 `azr.SunShadowNear 17`；再試 15（更省，但機影在約 110 m 外就改用算的，形狀比較簡單）
+5. 對照用：`azr.IsleTreeShadow 0`、`azr.IsleRockShadow 0`（只看重畫佔多少，畫面會少影子）
+
+錄影：`route.py still 16.9 24 60 a.csv`、`route.py fly 16.9 24 60 b.csv`，全關和全開各一次，跑 `pop_check.py`。太陽要在走。
+
