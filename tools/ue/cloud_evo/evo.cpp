@@ -59,7 +59,7 @@ static St state(const Obj &e, int i, float t)
 	float q = p + GR - s.gen, born = s.gen == 0 ? 0 : (s.gen - GR - rnd(i, 3) * MA) * e.life, age = t - born; s.dx = e.v[0] * age; s.dy = e.v[1] * age; if (s.gen) { s.dx += (rnd(i, 10 + s.gen) - .5f) * 1600; s.dy += (rnd(i, 60 + s.gen) - .5f) * 1600; }
 	s.den = 1; s.top = 1e9f; s.lean = .25f * (1 - expf(-age / 900)); float full = e.R + 130; const float zb = 1000;
 	if (s.gen && q < GR) { float g = q / GR; s.E = full * (1 - smoothstep(0, .75f, g)); s.A = 70 * (1 - g); s.top = lerp(zb + 60, e.top + 150, smoothstep(.05f, 1, g)); s.den = lerp(.35f, 1.f, smoothstep(0, .6f, g)); }      // 從雲底往上長
-	else if (q >= GR + MA) { float g = min((q - GR - MA) / DE, 1); s.A = 150 * smoothstep(0, .55f, g); s.E = full * powf(g, 1.6f); s.den = 1 - .75f * smoothstep(.15f, 1, g); }      // 先撕邊，再變薄變淡
+	else if (q >= GR + MA) { float g = min((q - GR - MA) / DE, 1); s.A = 150 * smoothstep(0, .55f, g); s.E = full * powf(g, 1.6f); s.den = 1 - .75f * smoothstep(.15f, 1, g); s.top = lerp(e.top + 250, zb + 150, smoothstep(.05f, .85f, g)); }      // 先撕邊，再變薄變淡
 	return s;
 }
 static void compose(float t, std::vector<uint8_t> &S, std::vector<uint8_t> &D)

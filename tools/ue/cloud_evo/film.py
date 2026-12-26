@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """雲慢慢變形的離線動態，用真的太陽光那套打光（sunlight/light.py）。鏡頭不動，會動的只有雲。
-用法：python3 film.py <雲形資料夾> <evo> <bake_g> <輸出.mp4> <機位 top|low|under> <開始 s> <每格幾秒> <幾格> [每秒格數 24] [寬 480 高 270]
+用法：python3 film.py <雲形資料夾> <evo> <bake_g> <輸出.mp4> <機位 down|top|low|under|edge> <開始 s> <每格幾秒> <幾格> [每秒格數 24] [寬 480 高 270]
 兩個時刻之間的雲由前後兩份內插（KEY 秒一份），和遊戲裡打算用的方法一樣。同時存 <輸出>.npy（逐格原圖）給 flicker.py 查。
 為了算得動：每步 14 m、往太陽 20 點、比正式的粗；雲形和正式的一樣。"""
 import os, shutil, subprocess, sys, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sunlight"); import light as L
 KEY = float(os.environ.get("KEY", 10)); WIND = 7.2      # 整片往東的平均風（m/s），同遊戲
-CAM = dict(top=((10000, -30000, 3658), 0, -20, 15.), low=((10000, -30000, 900), 335, 12, 16.2), under=((10000, -30000, 400), 335, 20, 15.), edge=((9000, -28500, 2300), 20, -8, 15.))
+CAM = dict(down=((10000, -30000, 3658), 0, -25, 15.), top=((10000, -30000, 3658), 0, -20, 15.), low=((10000, -30000, 900), 335, 12, 16.2), under=((10000, -30000, 400), 335, 20, 15.), edge=((9000, -28500, 2300), 20, -8, 15.))
 
 
 def main():
