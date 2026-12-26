@@ -49,7 +49,7 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
 }  // namespace
 
 namespace {
-constexpr double kCloudEl[5] = {3, 9, 22, 40, 65}, kCloudScale[5] = {1.34, 1.87, 1.95, 1.58, 1.17}, kCloudMs[5] = {.20, .20, .35, .50, .80};      // light.py 的 SUNK、SUNC：對光子追蹤配的（33 個畫面）【提案】
+constexpr double kCloudEl[5] = {3, 9, 22, 40, 65}, kCloudScale[5] = {1.7, 2.3, 2.8, 2.85, 2.5}, kCloudMs[5] = {.15, .18, .22, .25, .28};      // light.py 的 SUNK、SUNC：對光子追蹤配的（33 個畫面）【提案】
 double CloudLerp(double el, const double* y) {
   int i = 0;
   while (i < 3 && el > kCloudEl[i + 1]) i++;

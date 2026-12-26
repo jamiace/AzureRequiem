@@ -6,7 +6,7 @@ import atexit, os, subprocess, sys, tempfile, threading
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
-SET = dict(C=0, O=.034, E=.13, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=12., ext=.05, erode=.55,      # 雲（C＝0：照太陽仰角查 SUNC）
+SET = dict(C=0, O=.016, E=.07, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=12., ext=.05, erode=.55,      # 雲（C＝0：照太陽仰角查 SUNC）
            sun=120000., moon=.20, ev=-.17, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
 MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor
@@ -18,7 +18,7 @@ def dusk(el, E):      # 太陽低於 −5 度：引擎的天空會掉得比真�
     return max(el, -5.), E * 10 ** (.4 * 1.057 * min(max(el, -18.) + 5., 0.))
 
 
-SUNEL = [3., 9., 22., 40., 65.]; SUNK = (SUNEL, [1.34, 1.87, 1.95, 1.58, 1.17]); SUNC = [.20, .20, .35, .50, .80]      # 只看太陽仰角：灰階倍率、多重散射那一階多強（光在雲裡來回彈；太陽低時要橫穿很長的雲，光從上下漏掉，所以比較少）。對光子追蹤配的，33 個畫面【提案】；和 AzrTrueSun.cpp 同步
+SUNEL = [3., 9., 22., 40., 65.]; SUNK = (SUNEL, [1.7, 2.3, 2.8, 2.85, 2.5]); SUNC = [.15, .18, .22, .25, .28]      # 只看太陽仰角：灰階倍率、多重散射那一階多強（光在雲裡來回彈；太陽低時要橫穿很長的雲，光從上下漏掉，所以比較少）。對光子追蹤配的，33 個畫面【提案】；和 AzrTrueSun.cpp 同步
 
 
 def sunk(el, P): return float(np.interp(el, *SUNK)) if P.get("sunk", 1) else 1.
