@@ -18,7 +18,7 @@ struct AutoStick
 	/** 每格叫一次，算出右滾、拉桿（−1～1）和油門 */
 	void Step(const azr::AircraftState& s, double dt)
 	{
-		constexpr double PI = 3.14159265358979;
+		constexpr double kPi = 3.14159265358979;
 		const auto p = N(s.pos), f = N(s.fwd), u = N(s.up);
 		while (!Done())      // 靠近或已經飛過就換下一個
 		{
@@ -29,7 +29,7 @@ struct AutoStick
 		if (!Done())
 		{
 			const WayPoint& w = way[next]; const double dn = w.n - p.x, de = w.e - p.y;
-			err = std::remainder(std::atan2(de, dn) - std::atan2(f.y, f.x), 2 * PI); climb = std::clamp(std::atan2(w.h - p.z, std::max(std::hypot(dn, de), 800.0)), -.45, .6); throttle = w.throttle;
+			err = std::remainder(std::atan2(de, dn) - std::atan2(f.y, f.x), 2 * kPi); climb = std::clamp(std::atan2(w.h - p.z, std::max(std::hypot(dn, de), 800.0)), -.45, .6); throttle = w.throttle;
 		}
 		else throttle = 0;
 		const double rx = -std::sin(std::atan2(f.y, f.x)), ry = std::cos(std::atan2(f.y, f.x)), right = u.x * rx + u.y * ry, bank = std::atan2(right, u.z);      // 右傾為正

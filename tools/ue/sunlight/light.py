@@ -19,7 +19,7 @@ DAYHAZE = dict(MieScatteringScale=.010, MieScattering=[1., 1., 1.02], MieAbsorpt
 def low(el): return float(ss((29 - el) / 7) * ss((el - 6) / 6))      # 太陽在 6～29 度之間（下午約 15:52 以後）：1＝最多。同 TrueSunLowDay
 def dayhaze(el): return float(ss((el - 4) / 8)) * (1 - .7 * low(el))      # 太陽 4～12 度漸漸變成白天的霧。太陽低時收到三成：朝太陽看，這層霧會把半個天空照成白的（12-26 16:18 實拍；導演照片 95 只有太陽旁一小圈白）【提案】。同 TrueSunDayHaze
 TWIOZONE = [.0030, .00175, .0002]
-def twi(el): return float(ss((.5 - el) / 3.5) * ss((el + 16) / 4))      # 日落後到入夜：臭氧少擋一點綠、多擋一點紅，天空、雲、海才是藍的，不是藍紫（導演照片 74）【提案】。同 TrueSunTwilight
+def twi(el): return float(ss((.5 - el) / 3.5) * ss((el + 24) / 7))      # 日落後到入夜：臭氧少擋一點綠、多擋一點紅，天空、雲、海才是藍的，不是藍紫（導演照片 74）【提案】。同 TrueSunTwilight
 def atmo(w, d=0., t=0.):
     A = {"MieAnisotropy": .8, "MieExponentialDistribution": 1.2, **ATMO}; mix = lambda A, B, w: {**A, **{k: (np.asarray(A[k]) * (1 - w) + np.asarray(v) * w).tolist() for k, v in B.items()}}
     return mix(mix(mix(A, DAYHAZE, d), HAZE, w), dict(OtherAbsorption=TWIOZONE), t)
@@ -48,7 +48,8 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 
 EVX = ([-30., -18.5, -17., -14., -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-11.8, -4.9, -3.4, -1.25, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
-def exposure(E, P, el=-90.): return P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el)      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
+DUSKEV = ([-17., -15., -13.8, -12.8, -11.5, -10.5, -9., -7.3, -5.1, -3.9, -2.6, -.3, 1.], [0., .2, .55, .95, 1.4, 1.7, 1.6, 1.25, .95, .65, .45, .30, 0.])      # 太陽仰角 → 少開幾級。EVX 只看照度，日落後補過頭：天空從 115 亮到 189，再 16 秒掉到 73；扣掉這些就一路平順變暗。同 TrueSunDuskEv【提案】
+def exposure(E, P, el=-90.): return np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el)      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
 LUM = np.array([.2126, .7152, .0722])
@@ -102,7 +103,8 @@ class Air:
     def ground(s): return s.k.E * s.k.sun_trans(0.0) * max(np.sin(np.radians(s.el)), 0) + s.k.irradiance(0.0)
 
 
-BLOOM = (.10, (.30, .12, .10, .10, .25, .10)); DISC = .05      # 泛光強度、六層各佔多少；太陽盤壓低後剩幾成【提案】
+def sundisc(el): return DISC + (DISCHI - DISC) * float(ss((el - 2) / 4) * ss((29 - el) / 7))      # 傍晚太陽 2～29 度之間留多一點：.05 時像一顆小月亮，光散不出來（12-26 實拍）【提案】。同 TrueSunDisc
+BLOOM = (.10, (.30, .12, .10, .10, .25, .10)); DISC = .05; DISCHI = .25      # 泛光強度、六層各佔多少；太陽盤壓低後剩幾成【提案】
 
 
 def bloom(F, amt, tint):      # 引擎的泛光：六層大小不同的模糊疊加（同 sky_lab/kit_render.py 的 _bloom）；大片雲會因此整片變亮 1＋amt×Σtint 倍
@@ -164,7 +166,7 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
     return o
 
 
-def moonlux(mel, P): return P["moon"] * float(ss((mel - 3) / 7))      # 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
+def moonlux(mel, P): return P["moon"] * float(ss((mel - 6) / 12))      # 月亮 6～18 度漸亮（原本 3～10 度，夜裡海平線和雲發灰綠）：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
 
 
 DAYCON, DAYSAT = 1.23, 1.10      # 白天的中間調反差、飽和，同 TrueSunShadowSoft
@@ -189,7 +191,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3))
     for A, s, r in [(A, vec(A.az, A.el), A.E) for A in airs]:
         S = A.sky(a4, np.maximum(e4, -dip + .02), hk); bg += np.where(sea[..., None], 0, Z(S)); m = d @ s; t = disc(A, hk)
-        if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None] & ~sea[..., None], t * r / 6.8e-5 * DISC, 0)      # 太陽盤壓低，光暈由泛光長出來
+        if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None] & ~sea[..., None], t * r / 6.8e-5 * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
         if sea.any():
             dist = np.where(sea, cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3), 1.); dist = np.minimum(dist, np.sqrt(2 * U.RB * hk)); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
             ref = Z(A.sky(a4, np.clip(np.abs(e4) + 5, 2, 80), .01)); H = s - d; H /= np.linalg.norm(H, axis=-1, keepdims=True); tn = (1 - H[..., 2] ** 2) / H[..., 2] ** 2; gl = np.exp(-tn / .035) / (np.pi * .035 * H[..., 2] ** 4) / (4 * np.maximum(-d[..., 2], .03)) * F * .5

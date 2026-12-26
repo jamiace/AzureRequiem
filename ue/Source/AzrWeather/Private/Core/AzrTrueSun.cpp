@@ -93,9 +93,24 @@ double TrueSunLowDay(double el) {
   return x * x * (3 - 2 * x) * y * y * (3 - 2 * y);
 }
 
+// 太陽盤留幾成：傍晚 2～29 度之間多留一點，不然像一顆小月亮，光散不出來（12-26 實拍）。和 light.py 的 sundisc 同步【提案】
+double TrueSunDisc(double el) {
+  const double x = std::clamp((el - 2.0) / 4.0, 0.0, 1.0), y = std::clamp((29.0 - el) / 7.0, 0.0, 1.0);
+  return kTrueSunDisc + (.25 - kTrueSunDisc) * x * x * (3 - 2 * x) * y * y * (3 - 2 * y);
+}
+
+// 日落後曝光少開幾級：照度換算的那條補過頭，天空先變亮、再突然變暗；扣掉這些就一路平順變暗。和 light.py 的 DUSKEV 同步【提案】
+double TrueSunDuskEv(double el) {
+  constexpr double X[13] = {-17, -15, -13.8, -12.8, -11.5, -10.5, -9, -7.3, -5.1, -3.9, -2.6, -.3, 1}, V[13] = {0, .2, .55, .95, 1.4, 1.7, 1.6, 1.25, .95, .65, .45, .30, 0};
+  if (el <= X[0] || el >= X[12]) return 0.0;
+  int k = 0;
+  while (el > X[k + 1]) k++;
+  return V[k] + (V[k + 1] - V[k]) * (el - X[k]) / (X[k + 1] - X[k]);
+}
+
 // 日落後到入夜幾成：臭氧換成 kTrueSunTwilightOzone，天空、雲、海是藍的，不是藍紫（導演照片 74）。太陽 0.5 度以上不變。和 light.py 的 twi 同步【提案】
 double TrueSunTwilight(double el) {
-  const double x = std::clamp((.5 - el) / 3.5, 0.0, 1.0), y = std::clamp((el + 16.0) / 4.0, 0.0, 1.0);
+  const double x = std::clamp((.5 - el) / 3.5, 0.0, 1.0), y = std::clamp((el + 24.0) / 7.0, 0.0, 1.0);
   return x * x * (3 - 2 * x) * y * y * (3 - 2 * y);
 }
 
@@ -132,7 +147,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   TrueSunLight o;
   o.sunElevationDeg = std::max(sunEl, kHoldEl);
   o.sunLux = 120000.0 * std::pow(10.0, .4 * 1.057 * std::min(std::max(sunEl, -18.0) - kHoldEl, 0.0));      // 每低一度暗 1.057 星等：實測天頂亮度 hnsky.org/sqm_twilight.htm
-  const double rise = std::clamp((moonEl - 3.0) / 7.0, 0.0, 1.0);      // 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
+  const double rise = std::clamp((moonEl - 6.0) / 12.0, 0.0, 1.0);      // 月亮 6～18 度漸亮（原本 3～10 度，夜裡海平線和雲發灰綠）：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
   o.moonLux = sunEl < 3.0 ? .20 * rise * rise * (3 - 2 * rise) : 0.0;      // 月光照度，不分月相；真的滿月約 .3，壓低才不會比日落後的暮色亮【提案】
   const auto Disc = [](double El) { const double d = std::clamp(El / .54 + .5, 0.0, 1.0); return d * d * (3 - 2 * d); };
   o.sunOnSea = Disc(sunEl);
@@ -153,7 +168,8 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
   const double dy = std::clamp((sunEl - 8.0) / 6.0, 0.0, 1.0);
-  o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
+  o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl);
+  o.ev100 += TrueSunDuskEv(sunEl);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
   return o;
 }
 

@@ -1524,6 +1524,11 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	Surf(SunLight, T.sunOnSea, LastSunSurf);
 	Surf(MoonLight, T.moonOnSea, LastMoonSurf);
 	TrueSunOnSea = F(T.sunOnSea);
+	if (const double Disc = FMath::RoundToDouble(azrw::TrueSunDisc(SunState.elevationDeg) * 512.0) / 512.0; bFirst || Disc != LastTrueSunDisc)
+	{
+		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(F(Disc), F(Disc), F(Disc), 1.f));
+		LastTrueSunDisc = Disc;
+	}
 
 	if (bFirst)
 	{
@@ -1533,8 +1538,6 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->SetIndirectLightingIntensity(1.f);
 		SunLight->SetEnableLightShaftBloom(false);
 		SunLight->SetLightSourceAngle(0.54f);
-		const float Disc = F(azrw::kTrueSunDisc);
-		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc, Disc, 1.f));
 		SunLight->bCastCloudShadows = true;
 		SetFloatByName(SunLight, TEXT("CloudShadowExtent"), AppliedParams[P::SunRealShadowKm]);
 		SunLight->MarkRenderStateDirty();

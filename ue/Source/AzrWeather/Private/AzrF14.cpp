@@ -215,7 +215,7 @@ void AAzrF14::StepEnv(const FVector& At)
 				FRDGTextureRef Mid = From; const int32 Mips = bBlur ? To->Desc.NumMips : 1;
 				if (Mips > 1)
 				{
-					Mid = GB.CreateTexture(FRDGTextureDesc::Create2D(From->Desc.Extent, From->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV | TexCreate_GenerateMipCapable, Mips), TEXT("AzrF14.EnvMips"));
+					Mid = GB.CreateTexture(FRDGTextureDesc::Create2D(From->Desc.Extent, From->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV, Mips), TEXT("AzrF14.EnvMips"));
 					AddCopyTexturePass(GB, From, Mid, FRHICopyTextureInfo());
 					FGenerateMips::Execute(GB, GMaxRHIFeatureLevel, Mid, FGenerateMipsParams{SF_Bilinear});
 				}
