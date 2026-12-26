@@ -37,6 +37,8 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 public:
 	/** 鏡頭前幾公尺內的雲慢慢變淡（m，0＝照雲著色器的 60 m）。畫面裡有飛機時由錄影程式縮短，飛機進雲才會被雲遮住 */
 	float VolNearFadeM = 0.f;
+	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
+	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	AAzrWeatherDirector();
 
@@ -56,6 +58,8 @@ public:
 	/** 現在畫面用的是哪一套天空（AzrSkyTable.h 的編號、名稱）。只讀，不影響畫面。0＝沒有套天空表。換天空途中回傳正要離開或剛接手的那一套，CurrentSkyMoving() 是 true */
 	int32 CurrentSkyId() const { return SkyVar.Current() ? SkyVar.Current()->id : 0; }
 	FString CurrentSkyName() const;
+	/** 太陽的雲影多濃（0～1）。海面材質也讀這個 */
+	float SunCloudShadowK() const { return CloudShadowK; }
 	bool CurrentSkyMoving() const { return SkyVar.Moving(); }
 	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
 	void SetParam(azrw::P Param, double Value);
@@ -84,6 +88,8 @@ public:
 	/** 雲的演變時鐘與風的位移：自動截圖時固定（bFreeze＝true），回到 false 才繼續走 */
 	void SetCloudClock(double TimeSec, bool bFreeze);
 	/** 風把雲吹走的累積距離（m；X＝北、Y＝東），錄飛行時記進 csv 給逐格檢查用 */
+	/** 把雲影圖交給用到它的材質（海面、太陽的 Light Function） */
+	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);
@@ -150,6 +156,21 @@ private:
 	bool bRainLens = false;
 	/** 第八輪：月光雲影（Light Function）。MoonCloudShadowK > 0 才掛材質，其他時候拿掉（白天、沒有月光時和第七輪相同） */
 	void UpdateMoonCloudShadow(double ShadowK);
+	/** 太陽的雲影落在島、樹、飛機：固定立體雲開著時掛 M_AzrSunCloudShadow（和海面同一套算法），並把引擎那張跟著鏡頭跳的雲影圖關到 0 */
+	void UpdateSunCloudShadow();
+	/** 雲影圖：每格畫一小塊，海面和島每點查一次，不必各自往太陽走（AzrCloudShadowMap.cpp、AzrSeaShadow.ush） */
+	void UpdateCloudShadowMap();
+	void BeginShadowMapRound(int32 Round);
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> ShRT;            // 三張輪流：上一張、這一張、正在畫的
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ShMid;         // 三張 × 三圈
+	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
+	bool bShVolReady = false;
+	bool bShTried = false;
+	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;                // ShHave＝有幾張能用
+	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
+	double ShLastEl = 1e9, ShLastAz = 0.0, ShElRate = 0.0, ShAzRate = 0.0;           // 太陽每格走幾度
+	FVector2D ShLastPos = FVector2D::ZeroVector;
+	float ShValid = 0.f;                                                              // 圖能用幾成：剛畫好時慢慢換上
 	/** 網頁的雲影濃度、霧的入射光（跟著太陽高度變）：值有變才寫進元件 */
 	void ApplySunDependent(bool bForce);
 	void FindOrCreateSceneActors();
@@ -174,6 +195,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RainLensMat;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> NightDome;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> MoonShadowMat;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SunShadowMid;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> FarRT;             // 3 輪 × 3 張（日光散射、自發光、透過率與距離）
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FarMid;          // 同上，各一個材質實例（同一格連畫三張，不能共用一個實例改參數）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> NightDomeMid;
@@ -190,6 +212,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
+	void PushCloudPass();
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
 	void ApplyTrueSun(bool bFirst);
@@ -240,7 +264,8 @@ private:
 	TArray<float> LastScalarValues;
 	TSet<FName> MissingMpcNames;      // MPC 資產裡沒有的名稱（只記錄一次）
 	bool bLoggedNoMpc = false;
-	float LastCloudShadowOnSurface = -1.f;
+	float LastCloudShadowOnSurface = -1.f, CloudShadowK = 0.f;
+	bool bSunShadowOn = false, bSunShadowTried = false;
 	double FogAnchorM = -1.0;         // 網頁霧的基準高度（m，跟著鏡頭換；−1＝要重算）
 	double FogCutK = -1.0;      // 網頁薄霧門檻的淡出（azrw::WebHazeCutoff）
 	FLinearColor LastFogIso = FLinearColor(-1, -1, -1, -1), LastFogDir = FLinearColor(-1, -1, -1, -1);

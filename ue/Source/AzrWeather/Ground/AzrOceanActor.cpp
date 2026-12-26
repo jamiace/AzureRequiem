@@ -2,6 +2,7 @@
 #include "AzrOceanActor.h"
 #include "AzrGroundCore.h"
 #include "AzrIslandActor.h"
+#include "AzrWeatherDirector.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -201,6 +202,11 @@ void AAzrOceanActor::UpdateV2()
 	// 雲影：固定立體雲開著時，海面自己沿太陽方向穿過那片雲算影子（AzrSeaShadow.ush）；舊的雲讀引擎的雲影圖。上層雲只在 azr.TrueSun 開著時才有
 	const auto CVarOn = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V && V->GetInt() > 0; };
 	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && CVarOn(TEXT("azr.CloudHigh")) ? 2.f : 1.f);
+	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
+	{
+		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), D->SunCloudShadowK());
+		D->ApplyCloudShadowMap(MaterialV2);
+	}
 	// 3. 三層浪的增益、尖銳度、白浪門檻（AzrGroundCore OceanV2Compute；輸入沒變就不重算）
 	azr::ground::OceanV2Inputs In;
 	In.hs = GetScalar(NWaveHeight, 1.f);

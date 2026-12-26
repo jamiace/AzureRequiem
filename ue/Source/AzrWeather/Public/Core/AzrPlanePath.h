@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -151,12 +152,29 @@ inline PlaneCam CamByName(const std::string& n)      // 追尾：拉到 4.4 g、
 	if (n == "far") return {160, 11, 46, 2, 8};
 	return {};
 }
-struct CamKey { double t = 0; PlaneCam c; };
+// 也可以直接寫數字：az/el/dist/aim/fore（後兩個可省），例如 60/14/27/.5/4
+inline PlaneCam CamParse(const std::string& n)
+{
+	PlaneCam c{0, 0, 0, .9, 5}; return std::sscanf(n.c_str(), "%lf/%lf/%lf/%lf/%lf", &c.az, &c.el, &c.dist, &c.aim, &c.fore) >= 3 ? c : CamByName(n);
+}
+struct CamKey { double t = 0; PlaneCam c; double move = 0; };      // move：這一段花幾秒轉過去，0＝用預設
+// "0:chase;5+10:60/14/27;18:side"＝第 5 秒起花 10 秒繞到右前方，第 18 秒起用預設的秒數轉到側面
+inline std::vector<CamKey> CamScript(const std::string& s)
+{
+	std::vector<CamKey> K; size_t i = 0;
+	while (i < s.size())
+	{
+		const size_t e = std::min(s.find(';', i), s.size()), m = s.find(':', i);
+		if (m != std::string::npos && m < e) { CamKey k; std::sscanf(s.substr(i, m - i).c_str(), "%lf+%lf", &k.t, &k.move); k.c = CamParse(s.substr(m + 1, e - m - 1)); K.push_back(k); }
+		i = e + 1;
+	}
+	return K;
+}
 inline PlaneCam CamAt(const std::vector<CamKey>& K, double t, double Move = 4.0)      // 每一段開始後 4 秒內慢慢轉過去
 {
 	if (K.empty()) return {};
 	PlaneCam c = K[0].c;
-	for (size_t i = 1; i < K.size(); i++) { const double k = Smooth(0, 1, (t - K[i].t) / Move); const double d = std::remainder(K[i].c.az - c.az, 360.0); c = {c.az + d * k, Mix(c.el, K[i].c.el, k), Mix(c.dist, K[i].c.dist, k), Mix(c.aim, K[i].c.aim, k), Mix(c.fore, K[i].c.fore, k)}; }
+	for (size_t i = 1; i < K.size(); i++) { const double k = Smooth(0, 1, (t - K[i].t) / (K[i].move > 0 ? K[i].move : Move)); const double d = std::remainder(K[i].c.az - c.az, 360.0); c = {c.az + d * k, Mix(c.el, K[i].c.el, k), Mix(c.dist, K[i].c.dist, k), Mix(c.aim, K[i].c.aim, k), Mix(c.fore, K[i].c.fore, k)}; }
 	return c;
 }
 // 視角變窄就照比例退遠，飛機在畫面上一樣大（60 度＝CamByName 的距離）
