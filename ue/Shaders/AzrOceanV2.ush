@@ -1186,6 +1186,8 @@ float3 AzrV2_IslandTab(Texture3D IT, SamplerState ITS, float2 PM, float2 d)
 	float2 q = (PM + d * s0 - AZR_ISLE_DISC.xy) * (1.0 / size);
 	q = float2(clamp(q.x, -0.498, 0.498) + 0.5, clamp(q.y, -0.498, 0.498) + 0.5);
 	float3 m = IT.SampleLevel(ITS, float3(q.x, q.y, atan2(d.y, d.x) / AZR_TWO_PI), 0.0).xyz;
+	if (m.x < 1e-6) return float3(0.0, 0.0, 0.0);
+	m.y /= m.x; m.z /= m.x;      // 表裡的距離乘過正切
 	return float3(m.x * m.y / max(m.y + s0, 1.0), m.y + s0, m.z + s0);
 }
 
