@@ -63,6 +63,7 @@ struct Hi { std::vector<std::vector<uint8_t>> m; void load(const std::string& p)
 static inline float4 hi4(float2 u, float l) { l = min(max(l, 0.f), HI.m.size() - 1.001f); int a = (int)l; float t = l - a; float4 p = HI.bil(a, u); if (t < .01f) return p; float4 q = HI.bil(a + 1, u); return {p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t, p.w + (q.w - p.w) * t}; }
 #include "AzrCloudVolHigh.ush"
 #include "AzrCloudVolSun.ush"
+#include "AzrSunScatter.ush"
 #endif
 
 const int N = 1024, NZ = 160, B = 8; const float DX = 31.25f, PI = 3.14159265f, R = 6360000.f;
@@ -166,12 +167,34 @@ static bool bakehit(float3& o, float3 d, float tmax, float PX, Rng& g)      // �
 	}
 	return false;
 }
-// 工作檔＝太陽的方向（3 個 float）；n＝每格平均出發幾次。密度那份只和雲有關，存成 <雲>/E.f32 重複用
+// 每一格的平均消光，只和雲有關，存成 <雲>/E.f32 重複用
+static std::vector<float> meanext(const std::string& vol)
+{
+	const int A = 512, Z = 32; const float PX = 25; const size_t N = (size_t)A * A * Z; FILE* f; std::vector<float> E(N, 0); std::string en = vol + "/E.f32"; if ((f = fopen(en.c_str(), "rb"))) { if (fread(E.data(), 4, N, f) != N) exit(1); fclose(f); }
+	else { tx::par(A, [&](int y) { Rng g{(uint64_t)(y + 1) * 0x9E3779B97F4A7C15ull}; for (int i = 0; i < 8; i++) g.f(); for (int z = 0; z < Z; z++) for (int x = 0; x < A; x++) { float s = 0; for (int k = 0; k < 24; k++) s += vext(bakepos(float3((x + g.f()) / A, (y + g.f()) / A, (z + (k + g.f()) / 24) / Z)), PX); E[((size_t)z * A + y) * A + x] = s / 24; } }); f = fopen(en.c_str(), "wb"); fwrite(E.data(), 4, N, f); fclose(f); }
+	return E;
+}
+// 每格現算的那一份（AzrSunScatter.ush，和遊戲同一份式子），存法和 bake 一樣。n＝從零開始跑幾輪；遊戲裡接著上一格算，不用每次跑這麼多
+static void solve(const char* job, const char* out, int n, const std::string& vol)
+{
+	float q[4]; FILE* f = fopen(job, "rb"); if (fread(q, 4, 4, f) < 3) exit(1); fclose(f); const float3 L(q[0], q[1], q[2]), CS(87100.f / 512, 87100.f / 512, 144.f); const int A = 512, Z = 32; const size_t N = (size_t)A * A * Z; std::vector<float> E = meanext(vol), X(N, 0); std::vector<float2> C(N);
+	auto id = [&](int x, int y, int z) { return ((size_t)z * A + (y & (A - 1))) * A + (x & (A - 1)); };
+	const float3 u(L.x * -0.907044f + L.y * 0.421036f, L.x * 0.421036f + L.y * 0.907044f, L.z);      // 貼圖軸
+	tx::par(A, [&](int y) { for (int z = 0; z < Z; z++) for (int x = 0; x < A; x++) {      // 往太陽累積，一步 60 m
+		float od = 0; const float st = 60; for (float t = st / 2; ; t += st) { const float a = x + u.x * t / CS.x, b = y + u.y * t / CS.y, c = z + u.z * t / CS.z; if (c >= Z - 1 || c < 0 || t > 90000 || od > 60) break; const int X0 = (int)floorf(a), Y0 = (int)floorf(b), Z0 = (int)c; const float fx = a - X0, fy = b - Y0, fz = c - Z0; float e = 0;
+			for (int k = 0; k < 8; k++) e += E[id(X0 + (k & 1), Y0 + (k >> 1 & 1), Z0 + (k >> 2))] * (k & 1 ? fx : 1 - fx) * (k & 2 ? fy : 1 - fy) * (k & 4 ? fz : 1 - fz); od += e * st; }
+		C[id(x, y, z)] = {E[id(x, y, z)], od}; } });
+	auto up = [&](int z) { return min(z + 1, Z - 1); }; auto dn = [&](int z) { return std::max(z - 1, 0); };
+	for (int it = 0; it < n * 2; it++) tx::par(A / 2, [&](int h) { for (int y = h * 2; y < h * 2 + 2; y++) for (int z = 0; z < Z; z++) for (int x = (y + z + it) & 1; x < A; x += 2) { const size_t i = id(x, y, z), a = id(x - 1, y, z), b = id(x + 1, y, z), c = id(x, y - 1, z), d = id(x, y + 1, z), e = id(x, y, dn(z)), g = id(x, y, up(z)); X[i] = AzrScat_Relax(C[i], X[i], z, E[a], E[b], E[c], E[d], E[e], E[g], X[a], X[b], X[c], X[d], X[e], X[g]); } });
+	std::vector<uint8_t> U(N * 4); tx::par(A, [&](int y) { for (int z = 0; z < Z; z++) for (int x = 0; x < A; x++) { const size_t i = id(x, y, z); const float4 o = AzrScat_Pack(C[i], X[i], F3((X[id(x + 1, y, z)] - X[id(x - 1, y, z)]) / (2 * CS.x), (X[id(x, y + 1, z)] - X[id(x, y - 1, z)]) / (2 * CS.y), (X[id(x, y, up(z))] - X[id(x, y, dn(z))]) / (CS.z * (up(z) - dn(z)))), L);
+		const float v[4] = {o.x, o.y, o.z, o.w}; for (int k = 0; k < 4; k++) U[i * 4 + k] = (uint8_t)(saturate(v[k]) * 255 + .5f); } });
+	f = fopen(out, "wb"); fwrite(U.data(), 1, U.size(), f); fclose(f);
+}
+// 工作檔＝太陽的方向（3 個 float）；n＝每格平均出發幾次。
 static void bake(const char* job, const char* out, int n, const std::string& vol)
 {
 	float q[4]; FILE* f = fopen(job, "rb"); if (fread(q, 4, 4, f) < 3) exit(1); fclose(f); const float3 sd(q[0], q[1], q[2]); const int A = 512, Z = 32, NT = std::thread::hardware_concurrency(); const float PX = 25; const size_t N = (size_t)A * A * Z; AzrVolK = 1e-3f;
-	std::vector<float> E(N, 0); std::string en = vol + "/E.f32"; if ((f = fopen(en.c_str(), "rb"))) { if (fread(E.data(), 4, N, f) != N) exit(1); fclose(f); }
-	else { tx::par(A, [&](int y) { Rng g{(uint64_t)(y + 1) * 0x9E3779B97F4A7C15ull}; for (int i = 0; i < 8; i++) g.f(); for (int z = 0; z < Z; z++) for (int x = 0; x < A; x++) { float s = 0; for (int k = 0; k < 24; k++) s += vext(bakepos(float3((x + g.f()) / A, (y + g.f()) / A, (z + (k + g.f()) / 24) / Z)), PX); E[((size_t)z * A + y) * A + x] = s / 24; } }); f = fopen(en.c_str(), "wb"); fwrite(E.data(), 4, N, f); fclose(f); }
+	std::vector<float> E = meanext(vol);
 	std::vector<std::vector<float>> T(NT, std::vector<float>(N * 4, 0)); std::atomic<int> job_{0}; std::atomic<long long> hits{0}; std::vector<std::thread> th;
 	for (int c = 0; c < NT; c++) th.emplace_back([&, c] { auto& t = T[c]; long long h = 0; for (int y; (y = job_++) < A;) { Rng g{(uint64_t)(y + 77) * 0xD1342543DE82EF95ull}; for (int i = 0; i < 8; i++) g.f(); for (int z = 0; z < Z; z++) for (int x = 0; x < A; x++) if (E[((size_t)z * A + y) * A + x] > 1e-5f) for (int k = 0; k < n; k++)
 	{
@@ -297,6 +320,7 @@ int main(int, char** v)      // 雲只讀一次，之後每行一格：工作檔
 #endif
 	char a[512], b[512], md[32]; int spp; while (scanf("%511s %511s %31s %d", a, b, md, &spp) == 4) { GLit = 0;
 #ifdef AZR_VOL
+		if (md[0] == 's') { solve(a, b, spp, v[1]); puts("ok"); fflush(stdout); continue; }
 		if (md[0] == 'b') { bake(a, b, spp, v[1]); puts("ok"); fflush(stdout); continue; }
 #endif
 		{      // 模式 ue:<時刻 A>:<時刻 B>:<混多少>＝讀預先算好的陽光

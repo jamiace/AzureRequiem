@@ -5,6 +5,7 @@ import os, sys, time, numpy as np
 import light as L
 
 N = int(os.environ.get("AZR_BAKE_N", 30))      # 每一格平均放幾顆光子出發
+SOLVE = int(os.environ.get("AZR_SOLVE", 0))      # 60＝不追光子，改用遊戲每格現算的式子（AzrSunScatter.ush）跑 60 輪
 
 
 ELS = (-2.4, -.9, .5, 2., 4., 6.5, 9.5, 13.)      # 太陽低的時候影子變得快，前後各 8 份；白天其餘 16 份平均分【提案】
@@ -21,7 +22,7 @@ def table():      # C++ 用的方位表：AzrSunVolTable.inc
 
 def one(vol, h):
     az, el = L.when(h)[:2]; j = "%s/Sun_%04d" % (vol, round(h * 100)); np.append(L.vec(az, el), 0).astype("f4").tofile(j + ".j"); t = time.time()
-    L.run(vol, "%s.j %s.u8 b %d\n" % (j, j, N * (3 if el < 6 else 1))); os.remove(j + ".j"); print("%05.2f 時 方位 %.1f 仰角 %.1f：%.0f 秒" % (h, az, el, time.time() - t), flush=True)
+    L.run(vol, "%s.j %s.u8 s %d\n" % (j, j, SOLVE) if SOLVE else "%s.j %s.u8 b %d\n" % (j, j, N * (3 if el < 6 else 1))); os.remove(j + ".j"); print("%05.2f 時 方位 %.1f 仰角 %.1f：%.0f 秒" % (h, az, el, time.time() - t), flush=True)
 
 
 if __name__ == "__main__":
