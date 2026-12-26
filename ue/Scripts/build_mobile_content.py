@@ -87,9 +87,6 @@ def island(t, v):
     code = UNPACK + "float3 c = Vc.rgb; c = lerp(c / 12.92, pow((c + 0.055) / 1.055, 2.4), step(0.04045, c));      // 頂點色存的是 sRGB\n" \
         "return AzrM_IslandPixel(K, Map, Noise, Shore, MapSampler, Cam.xyz, -normalize(V), Cam.xyz + Rel / 100.0, normalize(N), c, Parameters.SvPosition.xy);"
     e = m.custom("AzrMobileIsland", code, ins, F3)
-    # 跟著地球往下彎（公分），和天空球裡的海同一個半徑
-    w = m.custom("AzrMobileBend", "return float3(0.0, 0.0, -AzrM_Bend(length(Rel.xy) / 100.0) * 100.0);", [("Rel", rel)], F3)
-    if not MEL.connect_material_property(w, "", U.MaterialProperty.MP_WORLD_POSITION_OFFSET): bad.append("島：接不上位移")
     m.done(U.MaterialProperty.MP_EMISSIVE_COLOR, e)
 
 

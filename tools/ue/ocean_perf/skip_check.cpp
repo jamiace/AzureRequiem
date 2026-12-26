@@ -9,7 +9,6 @@
 static float2 gDX, gDY;
 #define ddx(p) gDX
 #define ddy(p) gDY
-#include "AzrFarBend_cpu.h"
 #include "AzrOcean_cpu.h"
 static long g_wave = 0, g_sky = 0;      // 讀浪貼圖、讀天空各幾次
 #include "AzrOceanV2_count.h"
