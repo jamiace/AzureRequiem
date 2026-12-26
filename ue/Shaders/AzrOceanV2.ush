@@ -38,6 +38,9 @@ static const float AZR_V2_ALT_S = 0.7937;                         // 第二份�
 // 省時間的開關（材質在算海面之前寫入）      //oc27
 static float AZR_OC_SKIP = 1.0;                                   // 1＝結果不會用到的就不算；0＝全部照算（量時間、並排核對用；cvar azr.OceanSkip）
 static float AZR_OC_OFF = 0.0;                                    // 只給量時間用：把某一項整個關掉（位元相加；cvar azr.OceanOff）。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏
+static float AZR_OC_K49 = 0.0;      // 這個像素有幾成走日落、夜晚那一套（1＝全部）：島的倒影那邊已經算過一次，材質節點不用再走一遍
+static float AZR_OC_ISLETAB = 0.0;                                // 1＝島的倒影查山高表（AzrV2_IslandTab）；0＝沿倒影方向走，最多 80 步（cvar azr.OceanIsleTab）
+static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
 /** 這一項有沒有被關掉（B＝上面的位元） */
 bool AzrOc_Off(float B) { return frac(floor(AZR_OC_OFF / B) * 0.5) > 0.25; }
 static const float AZR_V2_LODZERO = 6.0;                         // 每層縮到這一級就完全沒有浪（貼圖量的）
@@ -454,6 +457,23 @@ float3 AzrV2_SkyBand(float2 d, float z, float rough)      //sea24
 	for (int j = -12; j <= 12; j++) { float a = 0.035 * float(j), c = cos(float(j) * 0.120830), w = c * c; r47 += AzrV2_SkyAt(normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), rough) * w; w47 += w; }      //cu47
 	return lerp(r / 9.0, r47 / w47, k47);      //cu47
 }      //sea24
+// 左右平均過的天空，每格算好一次：橫＝方位一圈 128 格，直＝32 列。列的意思要和 AzrCloudPass.usf 的 SeaSkyPS 一樣，改了要一起改
+//   0 遠海那條（z .034、左右 16 度）、1 緊貼海平線（z .030、23 度）、2 z .55 糊到最底、3 正上方、5～16 z .03～.75（23 度、粗糙 .30）、17～31 z .025～.5（23 度、粗糙 .09）
+float3 AzrV2_SkyRow(Texture2D KT, SamplerState KS, float2 d, float row, float3 Else)
+{
+#if PIXELSHADER && MATERIAL_SHADINGMODEL_SINGLELAYERWATER && defined(UseBasePassSkylight) && defined(PreIntegratedGF)
+	return KT.SampleLevel(View.SharedBilinearWrappedSampler, float2(atan2(d.y, d.x) / AZR_TWO_PI, (row + 0.5) / 32.0), 0.0).rgb * View.SkyLightColor.rgb;
+#else
+	return Else;
+#endif
+}
+/** 開關關著＝AzrV2_SkyBand 原樣；開著＝讀小圖一次 */
+float3 AzrV2_SkyBandK(Texture2D KT, SamplerState KS, float2 d, float z, float rough)
+{
+	if (AZR_OC_SKYTAB < 0.5) return AzrV2_SkyBand(d, z, rough);
+	float row = rough < 0.085 ? 1.0 : rough > 0.25 ? 5.0 + 11.0 * sqrt(saturate((z - 0.03) / 0.72)) : 17.0 + 14.0 * sqrt(saturate((z - 0.025) / 0.475));
+	return AzrV2_SkyRow(KT, KS, d, row, float3(0.0, 0.0, 0.0));
+}
 // 遠海的碎亮片：釘在海面上的橫向小格，大小跟著像素換級（兩級之間漸變），每格自己慢慢明滅，所以會動、不閃爍。平均約 1      //sea22
 float AzrV2_Spark(float2 P, float2 along, float FR, float FW, float T, float Thin, float Bend)      //sea22  Bend 1＝近處的亮片拉長、彎曲（格子的方塊不露出來），0＝原樣 //sp39  Thin 0～1：越大亮片越疏、越小      //sea36
 {      //sea22
@@ -532,8 +552,9 @@ float AzrV2_Grain(float2 P, float2 Al, float FR, float FW, float T)      //cu54
 	}      //cu54
 	return saturate(0.5 + v / sqrt(max(sw, 1e-3)));      //cu54
 }      //cu54
-float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ);      //sea22
+float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerState ITS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ);      //sea22
 float AzrV2_ReflWidth(float Rough, float DistM);      //sea22
+static float4 AZR_ISLE_DISC = float4(0.0, 0.0, 1e9, 1e9);      // 材質節點寫入：包住整座島的圓（中心 X、Y、半徑，m）和最高點（m）
 static float AzrV2_gBack = 0.0;      // 島逆光的程度（AzrV2_IslandReflect 寫，AzrV2_ReflTint 讀）      //sea22
 static const float2 AZR_V2_BACK_DARK = float2(1.00, 1.00);      // 島在水裡的倒影也不再另外塗暗（12-26，和 AzrIslandReal.ush 的 AZR_BACK_ON 一起關掉）
 // 島逆光的程度 0～1：太陽仰角與方位的算法和 AzrIslandReal.ush 的 AZR_BACK_* 相同；D＝倒影的方向（水平方位和視線相同）      //sea22
@@ -568,7 +589,7 @@ float AzrV2_J(AzrV2Acc A, float Chop) { return (1.0 + Chop * A.dxx) * (1.0 + Cho
  *   SunDir：MPC SunDirection（往太陽、w＝仰角°）；SunE：SunGroundIlluminance（水平面 lux）
  */
 AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState B0S, Texture3D A1, SamplerState A1S, Texture3D B1, SamplerState B1S,
-                            Texture3D A2, SamplerState A2S, Texture3D B2, SamplerState B2S, Texture2D ST, SamplerState SS,
+                            Texture3D A2, SamplerState A2S, Texture3D B2, SamplerState B2S, Texture2D ST, SamplerState SS, Texture3D IT, SamplerState ITS, Texture2D KT, SamplerState KS,      // IT＝島倒影的山高表，ITS 要雙線性、三個方向都重複
                             float3 P0Cm, float3 CamRelCm, float T, float4 W, float4 Gain, float4 Fm, float4 Sh, float4 Mi, float4 Box,
                             float3 ScatSh, float3 ScatDp, float3 AbsSh, float3 AbsDp, float4 SunDir, float3 SunE)
 {
@@ -757,6 +778,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 照真實照片重畫的海（下面 k49 那一段）會把 O.Sss 和 AzrV2_gGust 整份換掉：k49＝1（太陽 -4～9 度、鏡頭 800 m 以下）時，前面只寫進這兩個的天空讀取全是白做。old49 是 false 就跳過，畫面完全一樣      //sk27
 	float k49 = AZR_SEA22_REAL * (1.0 - hiCam) * (1.0 - smoothstep(9.0, 15.0, SunDir.w)) * smoothstep(-9.0, -4.0, SunDir.w);      //cu49
 	const bool sky16 = !AzrOc_Off(16.0); if (!sky16) k49 = 0.0;      //oc27
+	AZR_OC_K49 = k49;
 	bool old49 = k49 < 1.0 || AZR_OC_SKIP < 0.5;      //sk27
 	float i49 = 0.0; float3 is49 = float3(0.0, 0.0, 0.0);      //cu49
 	float s22 = (1.0 - hiCam) * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * smoothstep(-8.0, -3.0, SunDir.w) * (1.0 - O.Foam);      //sea22
@@ -781,14 +803,14 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		{      //sea22
 			// 島擋住的地方映的是島，不是天：這裡的天光、碎亮片都要讓開（用浪面自己的法線，邊緣跟著波紋碎開）      //sea22
 			float z22 = 0.0; float3 r22 = O.NormalIsl * (2.0 * dot(V, O.NormalIsl)) - V; r22.z = abs(r22.z);      //sea22
-			AzrV2_IslandReflect(ST, SS, P, r22, Box, normalize(float3(SunDir.x, SunDir.y, SunDir.z)), float3(0, 0, 0), float3(0, 0, 0), AzrV2_ReflWidth(O.Rough, dcam), 0.5, i22, z22);      //sea22
+			AzrV2_IslandReflect(ST, SS, IT, ITS, P, r22, Box, normalize(float3(SunDir.x, SunDir.y, SunDir.z)), float3(0, 0, 0), float3(0, 0, 0), AzrV2_ReflWidth(O.Rough, dcam), 0.5, i22, z22);      //sea22
 			i22 *= AZR_SEA22_ISLE;      //sea22
 		}      //sea22
 		float3 gs24 = float3(0.0, 0.0, 0.0), is24 = float3(0.0, 0.0, 0.0); float cap24 = 1e9;      //sea24
 		if (AZR_SEA22_GLOW > 0.0)      //sea24
 		{      //sea24
-			if (old49) gs24 = AzrV2_SkyBand(-vh, clamp(0.030 + 0.90 * tanC + 0.04 * gr24, 0.025, 0.50), 0.09) * (0.88 * (1.0 + 0.35 * gr24));      //sea24
-			float3 hz24 = float3(0.0, 0.0, 0.0); if (old49 || i22 > 0.0) hz24 = AzrV2_SkyBand(-vh, 0.025, 0.07);      //sea24
+			if (old49) gs24 = AzrV2_SkyBandK(KT, KS, -vh, clamp(0.030 + 0.90 * tanC + 0.04 * gr24, 0.025, 0.50), 0.09) * (0.88 * (1.0 + 0.35 * gr24));      //sea24
+			float3 hz24 = float3(0.0, 0.0, 0.0); if (old49 || i22 > 0.0) hz24 = AzrV2_SkyBandK(KT, KS, -vh, 0.025, 0.07);      //sea24
 			if (AZR_SEA22_KITHAZE > 0.0)      //sea24
 			{      //sea24
 				float4 hb24 = AzrV2_HazeBank(57.29578 * az22, 0.0, SunDir.w), hr24 = AzrV2_HazeBank(57.29578 * az22, 57.29578 * tanC, SunDir.w);      //sea24
@@ -856,7 +878,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float c24 = saturate(dot(V, gN)) + 0.9 * sqrt(unres), f24 = 0.02 + 0.98 * pow(1.0 - saturate(c24), 5.0), rp24 = AzrV2_Ripple(P, max(fx, fy), T, tanC);      //sea24
 		float far24 = exp(-tanC / 0.025), k24 = w24 * lerp(1.0, lerp(0.45, 0.85, ov24), d24 * (1.0 - far24));      // 白天近處留一半引擎的倒影（太陽碎光）      //sea24
 		float3 s24 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, clamp(0.050 + 1.15 * tanC + 0.08 * rp24, 0.04, 0.80))), 0.22) * (1.0 + 0.45 * rp24);      //sea24
-		float3 h24 = AzrV2_SkyBand(-vh, 0.030, 0.08);      // 緊貼海平線的天      //sea24
+		float3 h24 = AzrV2_SkyBandK(KT, KS, -vh, 0.030, 0.08);      // 緊貼海平線的天      //sea24
 		if (n24 > 0.0 && AZR_SEA22_CITY.x > 0.0)      //sea24
 		{      //sea24
 			float2 cm34 = P - CamRelCm.xy * 0.01, dv34 = float2(-vh.x, -vh.y); float hf34 = 1.0 - smoothstep(4000.0, 9000.0, -CamRelCm.z * 0.01);      //sea24
@@ -896,11 +918,12 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		float nr = smoothstep(0.0, 0.20, tanC), wv = rw.x + 2.5 * nr * clamp(dot(st, vh), -0.25, 0.25);      // 浪面背向鏡頭多少：大＝映天（亮）、小＝看進水裡（暗谷）      //cu49
 		float x49 = tanC - wv * lerp(0.010, 0.060, nr), e0 = 0.010 + 0.05 * nr, g49 = 0.5 * (x49 + sqrt(x49 * x49 + e0 * e0)), f49 = pow(1.0 - saturate(g49 / sqrt(1.0 + g49 * g49) + 0.25 * sqrt(unres)), 5.0);      //cu49
 		// 底色跟著自己的天空走：遠海＝海平線邊那段天的顏色（略暗一點），往鏡頭連續轉成較高處天空的顏色，再加水色      //cu49
-		float fr49 = smoothstep(0.0, 0.14, tanC); float3 rf49 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.55)), 1.0), sk49 = AzrV2_SkyBand(-vh, clamp(0.045 + 0.7 * tanC, 0.03, 0.75), 0.30);      //cu49
+		float fr49 = smoothstep(0.0, 0.14, tanC); float3 rf49 = AZR_OC_SKYTAB > 0.5 ? AzrV2_SkyRow(KT, KS, -vh, 2.0, float3(0.0, 0.0, 0.0)) : AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.55)), 1.0), sk49 = AzrV2_SkyBandK(KT, KS, -vh, clamp(0.045 + 0.7 * tanC, 0.03, 0.75), 0.30);      //cu49
 		float lr = dot(rf49, W49), cap = max(0.72 * lr, 0.32 * dot(sk49, W49));      //cu49
 		float aw = smoothstep(0.12, 0.75, acos(clamp(-dot(vh, sh), -1.0, 1.0)));      // 離太陽方位越遠，越映出上方的天（青藍）      //cu49
-		float3 up49 = AzrV2_SkyAt(float3(0.0, 0.0, 1.0), 1.0);      //cu49
-		float3 hz49 = float3(0.0, 0.0, 0.0); for (int j = -4; j <= 4; j++) { float a = 0.07 * float(j), c = cos(float(j) * 0.314159); hz49 += AzrV2_SkyAt(normalize(float3(-vh.x + vh.y * a, -vh.y - vh.x * a, 0.034)), 0.16) * (c * c * 0.2); }      // 左右 16 度平滑平均，天邊的雲縫才不會在海上印出直條      //cu49
+		float3 up49 = AZR_OC_SKYTAB > 0.5 ? AzrV2_SkyRow(KT, KS, -vh, 3.0, float3(0.0, 0.0, 0.0)) : AzrV2_SkyAt(float3(0.0, 0.0, 1.0), 1.0);      //cu49
+		float3 hz49 = float3(0.0, 0.0, 0.0); if (AZR_OC_SKYTAB > 0.5) hz49 = AzrV2_SkyRow(KT, KS, -vh, 0.0, float3(0.0, 0.0, 0.0));
+		else for (int j = -4; j <= 4; j++) { float a = 0.07 * float(j), c = cos(float(j) * 0.314159); hz49 += AzrV2_SkyAt(normalize(float3(-vh.x + vh.y * a, -vh.y - vh.x * a, 0.034)), 0.16) * (c * c * 0.2); }      // 左右 16 度平滑平均，天邊的雲縫才不會在海上印出直條      //cu49
 		float lh = dot(hz49, W49), ls = max(dot(sk49, W49), 1e-6);      // 海平線邊那一小段天有多亮：遠海不可以比它亮      //cu49
 		sk49 = lerp(lerp(sk49 * min(1.0, lh / ls), hz49, 0.5), rf49 * min(1.0, 1.1 * lh / max(lr, 1e-6)), lerp(0.70 * smoothstep(0.0, 0.30, tanC), 0.90, aw * smoothstep(0.0, 0.09, tanC)));      //cu49
 		float dk = lerp(1.0, smoothstep(-0.95 + 0.30 * nr, 0.95 + 0.10 * nr, wv), lerp(0.38, 0.985, nr));      // 暗谷：遠處淡、近處接近黑      //cu57
@@ -1023,11 +1046,28 @@ float4 AzrV2_LandTap(Texture2D ST, SamplerState SS, float2 PM, float4 Box)
 }
 
 /**
+ * 山高表（AzrGroundCore BuildIsleTabDir 烤的）：站在海面 PM（m）往水平方向 d 看，回傳 (島的稜線仰角的正切, 稜線多遠 m, 第一塊陸地多遠 m)；看不到島＝0。
+ *   每格海面有自己的山高，近岸也對；表外面沿視線推到表的邊上再查，仰角照實際距離換算
+ */
+float3 AzrV2_IslandTab(Texture3D IT, SamplerState ITS, float2 PM, float2 d)
+{
+	float size = 2.0 * (AZR_ISLE_DISC.z + 8450.0), rim = size * (0.5 - 1.0 / 256.0);      // 同 AzrGroundCore.h 的 IsleTabSizeM；差一格不碰到邊（取樣是繞圈的）
+	float2 id = float2(1.0 / (abs(d.x) > 1e-5 ? d.x : 1e-5), 1.0 / (abs(d.y) > 1e-5 ? d.y : 1e-5)), g = AZR_ISLE_DISC.xy - PM;
+	float s0 = max(max(g.x * id.x - rim * abs(id.x), g.y * id.y - rim * abs(id.y)), 0.0);
+	float2 q = (PM + d * s0 - AZR_ISLE_DISC.xy) * (1.0 / size);
+	q = float2(clamp(q.x, -0.498, 0.498) + 0.5, clamp(q.y, -0.498, 0.498) + 0.5);
+	float3 m = IT.SampleLevel(ITS, float3(q.x, q.y, atan2(d.y, d.x) / AZR_TWO_PI), 0.0).xyz;
+	if (m.x < 1e-6) return float3(0.0, 0.0, 0.0);
+	m.y /= m.x; m.z /= m.x;      // 表裡的距離乘過正切
+	return float3(m.x * m.y / max(m.y + s0, 1.0), m.y + s0, m.z + s0);
+}
+
+/**
  * 島的倒影：從海面沿反射方向找島的高度圖。回傳 (自己配的亮度, 水平距離 m)；島在畫面裡時，材質改用畫面上那一點真正的顏色（含雲影、樹）。
  *   r13d：不是「打中／沒打中」，而是比較反射方向的仰角和這個方位上島的稜線仰角，差在 ±Width 內＝半透明。
  *   SunN＝垂直陽光的照度、SkyL＝天光的漫射亮度（E／π）；Jit＝0～1 亂數（步長抖動）；Cover＝島蓋住多少（0～1）；HitZ＝那一點的高度 m
  */
-float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ)
+float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerState ITS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ)
 {
 	float4 Miss = float4(0, 0, 0, 0);
 	Cover = 0.0; HitZ = 0.0;
@@ -1036,35 +1076,59 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, float2 PM, float3 R, f
 	float rl = max(length(float2(R.x, R.y)), 1e-4);
 	float2 d = float2(R.x, R.y) / rl;
 	float k = R.z / rl;                                         // 每走 1 m（水平）升高幾 m
-	float kl = max(k - Width, 0.004);                           // 柔邊的下緣
-	float2 lo = float2(Box.x, Box.y) * 0.01 + 50.0, hi = float2(Box.x + Box.z, Box.y + Box.z) * 0.01 - 50.0;
-	float2 id = float2(1.0 / (abs(d.x) > 1e-5 ? d.x : 1e-5), 1.0 / (abs(d.y) > 1e-5 ? d.y : 1e-5));
-	float ax = (lo.x - PM.x) * id.x, bx = (hi.x - PM.x) * id.x, ay = (lo.y - PM.y) * id.y, by = (hi.y - PM.y) * id.y;
-	float t0 = max(max(min(ax, bx), min(ay, by)), 0.0);
-	float t1 = min(min(max(ax, bx), max(ay, by)), 1700.0 / kl);
-	if (t1 <= t0) return Miss;
-	float t = t0, tp = t0, dp = 1.0e4;
-	float eb = -k, tb = 0.0, hb = 0.0, th = 0.0;                // 稜線（仰角差、距離、高度）、真的打中的距離
-	int after = 0;
-	for (int i = 0; i < 80; i++)
+	if (AZR_OC_SKIP > 0.5)
 	{
-		float4 m = AzrV2_LandTap(ST, SS, PM + d * t, Box);
-		float h = m.x < 0.0 ? max(-m.y, 0.0) : 0.0;
-		if (h > 0.0)
+		// 這個方向碰不到島，或島最高點從這裡看也低於柔邊的下緣：下面一定找不到，直接回傳（結果一模一樣）
+		float2 c = AZR_ISLE_DISC.xy - PM; float al = dot(c, d), pe = c.x * d.y - c.y * d.x, hh = AZR_ISLE_DISC.z * AZR_ISLE_DISC.z - pe * pe;
+		if (hh <= 0.0) return Miss;
+		hh = sqrt(hh);
+		if (al + hh <= 0.0 || (k - Width) * max(al - hh, 1.0) >= AZR_ISLE_DISC.w) return Miss;
+	}
+	float eb = -k, tb = 0.0, hb = 0.0, th = 0.0;                // 稜線（仰角差、距離、高度）、真的打中的距離
+	[branch] if (AZR_OC_ISLETAB > 0.5)
+	{
+		float3 m = AzrV2_IslandTab(IT, ITS, PM, d);
+		if (m.x <= k - Width) return Miss;                      // 稜線比柔邊的下緣還低
+		eb = m.x - k; tb = m.y; hb = m.x * m.y;
+		if (eb > 0.0)
 		{
-			float e = h / max(t, 1.0) - k, gap = k * t - h;
-			if (e > eb) { eb = e; tb = t; hb = h; }
-			if (th <= 0.0 && gap < 0.0) th = max(lerp(tp, t, saturate(dp / max(dp - gap, 1e-3))), 1.0);
-			dp = max(gap, 0.0);
+			// 真的打中：倒影的線一定在第一塊陸地和稜線之間碰到島，對半找 5 次（只決定抓畫面上哪一點的顏色）
+			float a = 0.95 * m.z, b = m.y;
+			for (int j = 0; j < 5; j++) { float c = 0.5 * (a + b); float4 q = AzrV2_LandTap(ST, SS, PM + d * c, Box); if (q.x < 0.0 && -q.y > k * c) b = c; else a = c; }
+			th = max(b, 1.0);
 		}
-		else dp = k * t;
-		if (eb >= Width) break;                                 // 比稜線低很多＝全部蓋住
-		if (th > 0.0) { after++; if (after > 20) break; }       // 打中以後只多找一小段稜線
-		tp = t;
-		// 海上：離岸多遠就能走多遠；陸上：照高度差走；越遠步子越大：不然沿著岸線走會走不到底，倒影被直直切斷
-		float st = (45.0 + 0.012 * t) * (0.8 + 0.4 * Jit) * (th > 0.0 ? 1.6 : 1.0);
-		t += m.x > 0.0 ? max(m.x * 0.95, st) : max((kl * t - h) * 0.9, st);
-		if (t > t1) break;
+	}
+	else
+	{
+		float kl = max(k - Width, 0.004);                           // 柔邊的下緣
+		float2 lo = float2(Box.x, Box.y) * 0.01 + 50.0, hi = float2(Box.x + Box.z, Box.y + Box.z) * 0.01 - 50.0;
+		float2 id = float2(1.0 / (abs(d.x) > 1e-5 ? d.x : 1e-5), 1.0 / (abs(d.y) > 1e-5 ? d.y : 1e-5));
+		float ax = (lo.x - PM.x) * id.x, bx = (hi.x - PM.x) * id.x, ay = (lo.y - PM.y) * id.y, by = (hi.y - PM.y) * id.y;
+		float t0 = max(max(min(ax, bx), min(ay, by)), 0.0);
+		float t1 = min(min(max(ax, bx), max(ay, by)), 1700.0 / kl);
+		if (t1 <= t0) return Miss;
+		float t = t0, tp = t0, dp = 1.0e4;
+		int after = 0;
+		for (int i = 0; i < 80; i++)
+		{
+			float4 m = AzrV2_LandTap(ST, SS, PM + d * t, Box);
+			float h = m.x < 0.0 ? max(-m.y, 0.0) : 0.0;
+			if (h > 0.0)
+			{
+				float e = h / max(t, 1.0) - k, gap = k * t - h;
+				if (e > eb) { eb = e; tb = t; hb = h; }
+				if (th <= 0.0 && gap < 0.0) th = max(lerp(tp, t, saturate(dp / max(dp - gap, 1e-3))), 1.0);
+				dp = max(gap, 0.0);
+			}
+			else dp = k * t;
+			if (eb >= Width) break;                                 // 比稜線低很多＝全部蓋住
+			if (th > 0.0) { after++; if (after > 20) break; }       // 打中以後只多找一小段稜線
+			tp = t;
+			// 海上：離岸多遠就能走多遠；陸上：照高度差走；越遠步子越大：不然沿著岸線走會走不到底，倒影被直直切斷
+			float st = (45.0 + 0.012 * t) * (0.8 + 0.4 * Jit) * (th > 0.0 ? 1.6 : 1.0);
+			t += m.x > 0.0 ? max(m.x * 0.95, st) : max((kl * t - h) * 0.9, st);
+			if (t > t1) break;
+		}
 	}
 	float ridge = eb + k;                                       // 稜線仰角（正切）
 	if (hb <= 0.0 || ridge <= 0.0) return Miss;
