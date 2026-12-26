@@ -89,10 +89,12 @@ float AzrVolSun_Side(float3 facing) { return 1.0 + (lerp(0.58, 1.10, smoothstep(
 float AzrVolSun_Detail(float pit, float near) { return AZRS_RELIEF * near * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
-// h＝離海面多高（m，已跟著地球彎）；rel＝離鏡頭多遠（m，東、北）；L＝往光源的方向（東、北、高）。星球中心在鏡頭正下方（UpdatePlanetUnderCamera）
+// h＝離海面多高（m）；L＝往光源的方向（東、北、高）。世界是平的，所以同一個高度的雲，不管多遠都同時失去太陽
 // 往太陽的擋光只取樣到 47 km；太陽貼近海平線時，光要橫穿更遠的同一層雲。所以地平線不是海面，是遠方雲層的下緣（原本取 900 m，雲塔頂比飛機還早失去太陽；改 700 m，塔頂多亮約一分鐘）：日落時低處先暗、雲塔頂最後亮，
 // 不會有光從海面下斜穿上來，把雲底照成一片紅。太陽高於 0.54 度時完全沒有影響【提案】
-float AzrVolSun_Limb(float h, float2 rel, float3 L) { return smoothstep(0.0, 0.0094, L.z + (rel.x * L.x + rel.y * L.y) / 6360000.0 + sqrt(max(h - AZRV_Z0, 0.0) / 3180000.0)); }
+// AZRS_LATE＝越高的雲越晚失去太陽：高 h 公尺，太陽要多沉 AZRS_LATE × √h（弧度）才照不到（2,000 m 高約晚 1.4 度）。照日落時真的看到的先後訂的，只管時間；不改任何東西的位置和形狀
+static const float AZRS_LATE = 0.000561;
+float AzrVolSun_Limb(float h, float3 L) { return smoothstep(0.0, 0.0094, L.z + AZRS_LATE * sqrt(max(h - AZRV_Z0, 0.0))); }
 // 上層雲（AzrCloudVolHigh.ush）的反照率和天空光。引擎的兩階多重散射是照厚雲調的，薄雲會亮成五到十倍；倍率照平板雲的光子追蹤調（太陽 1.5～65 度、光學厚度 .06～.8、九個看的方向）。
 //   高空薄雲（Thin）：陽光斜著穿過整層才照得到，太陽越低斜得越長、自己擋掉越多；這裡用一條式子算完（沒有往太陽一步步取樣）。漏了這一項時，日落朝太陽整片死白，1.5 度時亮成三倍以上
 //     朝太陽那邊亮約五倍，但斜著越厚越散開、越不明顯。中位誤差約 1.26 倍；追蹤用的是水滴，冰晶往旁邊散的光較多，所以另外加 .105（只加側向，不跟著「朝太陽更亮」放大，不然低太陽時整片薄雲死白；照片 18 的薄雲亮處約 #bfccdf，之前偏灰）【提案】
@@ -147,10 +149,12 @@ float4 AzrVolSun_Vol(float3 u, float4 S, Texture3D VolSun, SamplerState Smp)
 	uint w, h, d; VolSun.GetDimensions(w, h, d); const float3 Size = float3(w, h, d); const float n = Size.x / 512.0 * Size.z / 32.0, k = clamp(floor(S.x + 0.5), 0.0, n - 1.0);      // 份數看貼圖多大（正式 32 份；雲端試拍記憶體不夠，只裝幾份）
 	return lerp(AzrVolSun_Slot(u, k, Size, VolSun, Smp), AzrVolSun_Slot(u, min(k + 1.0, n - 1.0), Size, VolSun, Smp), S.y);
 }
-// 這一點的陽光照度（lux，已經過大氣）：和引擎打雲用同一張透射表。被地平線擋住幾成另外乘 AzrVolSun_Limb
+// 查大氣透射表用的位置：只看高度。引擎的大氣是一顆球，直接拿遠處的點去查，同一片雲越遠太陽角度就差越多（100 km 差 0.9 度）；世界是平的，所以一律當作在鏡頭正上（下）方。p＝從大氣球心算的位置
+float3 AzrVolSun_AirPos(float3 p) { return float3(0.0, 0.0, p.z); }
+// 這一點的陽光照度（lux，已經過大氣）：和引擎打雲用同一張透射表。被海平線擋住幾成另外乘 AzrVolSun_Limb
 float3 AzrVolSun_Illum(float3 RelCm)
 {
-	const float3 p = (RelCm + ResolvedView.TranslatedWorldCameraOrigin - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
+	const float3 p = AzrVolSun_AirPos((RelCm + ResolvedView.TranslatedWorldCameraOrigin - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
 	return ResolvedView.AtmosphereLightIlluminanceOuterSpace[0].rgb * GetAtmosphereTransmittance(p, ResolvedView.AtmosphereLightDirection[0].xyz, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 }
 float AzrVolSun_HG(float g, float c) { return (1.0 - g * g) / (12.566371 * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5)); }
@@ -181,15 +185,15 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? Real : AzrHi_SegAt(P.t, StepM), Real, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
 		AzrVolSunPt q = AzrVolSun_High(h, P.d, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc));
 		// 低雲改讀預先算好的陽光時，引擎的一階多重散射關掉了；上層雲是連那一階一起校過的，在這裡照同一條式子補回來
-		if (SunVol.z > 0.0) { const float c = dot(P.d, L), g = lerp(AzrVolSun_HG(0.0596, c), AzrVolSun_HG(-0.0322, c), 0.096); SunEm = AzrVolSun_Illum(RelCm) * (SunVol.w * MsK * Albedo * g * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); Emissive += SunEm; }
+		if (SunVol.z > 0.0) { const float c = dot(P.d, L), g = lerp(AzrVolSun_HG(0.0596, c), AzrVolSun_HG(-0.0322, c), 0.096); SunEm = AzrVolSun_Illum(RelCm) * (SunVol.w * MsK * Albedo * g * AzrVolSun_Limb(P.m.z, L) * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); Emissive += SunEm; }
 		return h.Ext;
 	}
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
 	const float3 fc = AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp); const float th = LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS);
 	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc.xy, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
-	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
-	if (P.fade > 0.0 && P.t < 600.0) { const float g = lerp(AzrVol_InLight(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), L, VolS, VolV, Shape, Smp), 1.0, smoothstep(400.0, 600.0, P.t)); sun *= g; o.Sky *= g; }      // 雲裡面濃淡的明暗
+	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
+	if (P.jet > 0.0 && P.t < 600.0) { const float g = lerp(AzrVol_InLight(P.m, AzrVol_Dist(P.m, P.pix, VolS, VolV, Shape, Smp), L, VolS, VolV, Shape, Smp), 1.0, smoothstep(400.0, 600.0, P.t)); sun *= g; o.Sky *= g; }      // 雲裡面濃淡的明暗
 	const float k = e * AzrSunLight_EmissiveOnce(e, Real, MsOcc); SunEm = sun * k; Emissive = o.Sky * (AZR_SL_ALBEDO * k) + SunEm; return e;
 }
 // 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深

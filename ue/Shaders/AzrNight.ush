@@ -168,20 +168,20 @@ float3 AzrNight_StarsFine(float3 s, float toMoon, float angularPixel)
 // 夜空底光（星光、氣輝，cd/m²）。同 AzrTrueSun.cpp 的 night、light.py 的 night，三處要一起改
 static const float3 AzrNight_Floor = float3(0.0170, 0.0212, 0.0293);
 /** 材質入口（UE 像素著色器；Custom 節點呼叫）。CamVec＝Camera Vector（像素 → 鏡頭）、Galaxy＝銀河貼圖物件（Custom 節點給 Galaxy 與 GalaxySampler）。
- *  Prm＝(n, ToLum, spin, SkyNightLate：1＝不加畫上去的餘暉)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度） */
-float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler, float StarFine)
+ *  Prm＝(n, ToLum, spin, SkyNightLate：1＝不加畫上去的餘暉)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度）、Look＝抬過的方向（AzrFlatSky_Dir）：月面和太陽盤一樣，碰到海平線的時刻才對 */
+float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler, float StarFine, float3 Look)
 {
 	// 真的太陽光（Prm.x 是負數）：天空照引擎的大氣，只加星星、銀河和月面，亮度固定（−Prm.x，cd/m²）
 	AZR_NIGHT_BRANCH if (Prm.x < 0.0)
 	{
-		float3 v = AzrNight_ToWeb(-normalize(CamVec)), m = AzrNight_ToWeb(normalize(MoonUE)); float px = length(ddx(v) + ddy(v)), up = AzrNight_SmoothStep(0.0, 0.11, v.y), c = dot(v, m);
+		float3 v = AzrNight_ToWeb(-normalize(CamVec)), m = AzrNight_ToWeb(normalize(MoonUE)); float px = length(ddx(v) + ddy(v)), up = AzrNight_SmoothStep(0.0, 0.11, v.y); const float3 q = AzrNight_ToWeb(Look); const float c = dot(q, m);
 		float3 add = AzrNight_StarsFine(AzrNight_StarDir(v, Prm.z), c, px) * (Clarity.x * up);
 		// 銀河：網頁同一張照片、同一條式子（.72 次方、× .625、太陽 -12～-18 度漸顯）。導數要在分支外先算
 		const float2 gu = AzrNight_GalaxyUv(v, Prm.z); float2 gx = ddx(gu), gy = ddy(gu); gx.x -= floor(gx.x + 0.5); gy.x -= floor(gy.x + 0.5);
 		AZR_NIGHT_BRANCH if (Clarity.y * up > 0.001) add += pow(max(Galaxy.SampleGrad(GalaxySampler, float2(gu.x, 1.0 - gu.y), float2(gx.x, -gx.y), float2(gy.x, -gy.y)).rgb - 0.003, 0.0), 0.72) * (0.625 * Clarity.y * up);
 		if (c > 0.999)
 		{
-			float3 ax = normalize(cross(float3(0.0, 1.0, 0.001), m)); float2 p = float2(dot(v, ax), dot(v, cross(m, ax))) / 0.0094; float r = length(p), aa = min(0.65, max(0.015, px / 0.0094));
+			float3 ax = normalize(cross(float3(0.0, 1.0, 0.001), m)); float2 p = float2(dot(q, ax), dot(q, cross(m, ax))) / 0.0094; float r = length(p), aa = min(0.65, max(0.015, px / 0.0094));
 			const float lit = AzrNight_SmoothStep(-0.07, 0.18, sqrt(max(0.0, 1.0 - r * r)) + p.x * 0.36);      // 圓缺：和網頁 NightSky.ts 同一行
 			add += float3(0.80, 0.83, 0.90) * (lit * (1.0 - AzrNight_SmoothStep(1.0 - aa, 1.0 + aa, r)) * (0.70 + AzrNight_Noise(p * 3.8 + 5.3) * 0.23 + AzrNight_Noise(p * 13.0) * 0.12) * 1.45 * AzrNight_SmoothStep(-0.01, 0.01, v.y) * AzrNight_SmoothStep(-0.018, 0.12, m.y));      // 剛升起的月亮較暗：網頁的 moonAltitude
 		}

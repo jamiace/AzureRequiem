@@ -48,8 +48,8 @@ float IslHit(float3 cam, float3 d)
 	float t = t0, p = t0;
 	for (int i = 0; i < 900 && t < t1; i++)
 	{
-		float3 q = cam + d * t; q.z += t * t / 12720000.0; float h = q.z - IslAt(q.xy, 0); if (q.z < 0) return -1;
-		if (h < 0) { for (int j = 0; j < 12; j++) { float m = 0.5 * (p + t); float3 r = cam + d * m; r.z += m * m / 12720000.0; if (r.z < IslAt(r.xy, 0)) t = m; else p = m; } return t; }
+		float3 q = cam + d * t; float h = q.z - IslAt(q.xy, 0); if (q.z < 0) return -1;
+		if (h < 0) { for (int j = 0; j < 12; j++) { float m = 0.5 * (p + t); float3 r = cam + d * m; if (r.z < IslAt(r.xy, 0)) t = m; else p = m; } return t; }
 		p = t; t += max(h * 0.35, 6.0 + t * 0.0006);
 	}
 	return -1;
@@ -62,6 +62,6 @@ float4 V(int i) { return float4(E[i * 4], E[i * 4 + 1], E[i * 4 + 2], E[i * 4 + 
 	float4 c = V(12), f = V(13), r = V(14), u = V(15);
 	float3 d = normalize(f.xyz + r.xyz * (q.x - r.w) * c.w + u.xyz * (u.w - q.y) * c.w);
 	float t = E[67] > 1 ? IslHit(c.xyz, d) : -1.0;
-	if (t > 0) { float3 w = c.xyz + d * t; w.z += t * t / 12720000.0; Out[id.x] = float4(AzrM_IslandPixel(K, Map, N, Sh, 0, c.xyz, d, w, normalize(float3(IslAt(w.xy, 1), IslAt(w.xy, 2), IslAt(w.xy, 3))), float3(IslAt(w.xy, 4), IslAt(w.xy, 5), IslAt(w.xy, 6)), floor(q)), 1.0); return; }
+	if (t > 0) { float3 w = c.xyz + d * t; Out[id.x] = float4(AzrM_IslandPixel(K, Map, N, Sh, 0, c.xyz, d, w, normalize(float3(IslAt(w.xy, 1), IslAt(w.xy, 2), IslAt(w.xy, 3))), float3(IslAt(w.xy, 4), IslAt(w.xy, 5), IslAt(w.xy, 6)), floor(q)), 1.0); return; }
 	Out[id.x] = float4(AzrM_SkyPixel(K, Map, N, Sh, 0, c.xyz, d, floor(q), c.w), 1.0);
 }

@@ -226,7 +226,7 @@ void AAzrMobileGameMode::UpdateDirector(bool bForce)
 	if (bForce || SentWeather != WeatherIndex) { Director->SetWeatherType(WeatherIndex, bForce); SentWeather = WeatherIndex;
 		if (bPc) return;      // 電腦版：天空全照遊戲自己的天空表，這裡只給時間和天氣，不覆蓋任何雲的參數
 		// 遠方的雲鋪到海平線：天空那邊拍圖用的值，不是總表預設。換天氣會把前兩項重設，所以每次換完都要再給一次
-		Director->SetParam(azrw::P::CloudRealKitRound, 1); Director->SetParam(azrw::P::CloudRealKitFar, 1);
+		Director->SetParam(azrw::P::CloudRealKitFar, 1);
 		// 190 km 是配晴天那套元件雲的；其他天氣用電腦版的原值
 		Director->SetParam(azrw::P::CloudTracingMaxKm, WeatherIndex == int32(azrw::EWeather::Clear) ? 190.0 : azrw::GameDefaults()[azrw::P::CloudTracingMaxKm]);
 	}

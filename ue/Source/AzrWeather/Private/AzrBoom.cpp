@@ -4,7 +4,6 @@
 #include "AzrTone.h"
 #include "AzrWeatherDirector.h"
 
-#include "AzrFarBend.h"
 #include "AzrWeatherDirector.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/TextureRenderTargetCube.h"
@@ -40,7 +39,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	const bool bPrewarm = FAzrPrewarm::Get().Drawing();
 	const bool bHad = Sim.Any() || bPrewarm; for (double Left = Dt; Left > 1e-6; Left -= 1.0 / 30) Sim.Step(FMath::Min(Left, 1.0 / 30)); Time += Dt;
 	Flash->SetVisibility(Sim.flashT < 1);
-	if (Sim.flashT < 1) { Flash->SetWorldLocation(AzrFarBend::VisualPos(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, CamM * 100)); Flash->SetIntensity(float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
+	if (Sim.flashT < 1) { Flash->SetWorldLocation(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100); Flash->SetIntensity(float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
 	if (Sim.flashT < 1)
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
@@ -70,7 +69,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	}
 	Qs.Sort([](const FQuad& X, const FQuad& Y) { return X.Key < Y.Key; });
 	TArray<FVector> P, N; TArray<int32> I; TArray<FVector2D> U0, U1, U2, U3; TArray<FLinearColor> C; TArray<FProcMeshTangent> T;
-	const FVector CamCm = CamM * 100; const auto Rel = [&](const P3& Q) { return AzrFarBend::VisualPos(FVector(Q.x, Q.y, Q.z) * 100, CamCm) / 100 - CamM; };      // 40 km 外跟著海往下彎
+	const auto Rel = [&](const P3& Q) { return FVector(Q.x, Q.y, Q.z) - CamM; };
 	const auto Vert = [&](const FVector& At, double U, double V, double K, double Cell, double A, double R, double G, double B) { P.Add(At * 100); N.Add(-F); U0.Add({U, V}); U1.Add({K, Cell}); U2.Add({A, R}); return U3.Add({G, B}); };
 	const auto Quad = [&](int32 V) { I.Append({V, V + 1, V + 2, V, V + 2, V + 3}); };
 	for (const FQuad& Q : Qs)

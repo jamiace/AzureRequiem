@@ -431,13 +431,21 @@ def cloud_swatches(s, h_cloud=2.0, az=40.0, el=12.0, dist=15.0, h_cam=0.3):
     return raw * th + ins
 
 
+def skydip(h):
+    """大氣那顆球的海平線在平視線下幾度（h＝km）。只算天空顏色用；海、雲、島都是平的，海平線在 0 度"""
+    return np.degrees(np.arctan(np.sqrt(h * (2 * RB + h)) / RB))
+
+
+def lift(el, h):
+    """畫面上的仰角 → 去大氣裡查的仰角，同 ue/Shaders/AzrFlatSky.ush 的 AzrFlatSky_Dir"""
+    e = np.maximum(el, 0.); f = np.clip(1 - np.radians(e) / .70, 0, 1)
+    return e - (skydip(h) - np.degrees(.0009)) * f * f
+
+
 def sea_radiance(s, az, dep, h=0.3, rough=0.12):
     """外海（藍水）往下看 dep 度的亮度：粗糙海面反射天空＋水體散射＋空氣透視。沒有太陽倒影光帶、浪花"""
     az, dep = np.broadcast_arrays(np.asarray(az, float), np.asarray(dep, float))
-    r = RB + h; mu = -np.sin(np.radians(dep))
-    disc = r * r * (mu * mu - 1) + RB * RB
-    dist = -r * mu - np.sqrt(np.maximum(disc, 0))
-    inc = np.degrees(np.arcsin(np.clip((r * np.sin(np.radians(dep)) - 0) / RB, 0, 1)))
+    dist = np.minimum(h / np.maximum(np.sin(np.radians(dep)), 1e-6), 1600.)
     ci = np.maximum(np.sin(np.radians(dep)), rough)      # 掠射角被浪的坡度限制
     F = (0.02 + 0.98 * (1 - ci) ** 5) * s.p["Material"]["OceanReflection"]
     refl = sum(s.sky(az, np.clip(dep + k, 1.5, 88), 0.01, 20) for k in (4.0, 12.0, 24.0)) / 3

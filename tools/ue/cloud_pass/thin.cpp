@@ -16,8 +16,8 @@ static Vol VS, VV; static Noise SH;
 #include "../../../ue/Shaders/AzrCloudVol.ush"
 
 static float3 Cam;
-static float2 Below(float3 d,float h){ float a=Cam.z-h,b=d.z; double c=std::max((d.x*d.x+d.y*d.y)/12720000.0,1e-13),q=(double)b*b-4*c*a; if(q<=0) return F2(1e9,-1e9); double s=-.5*(b+(b>=0?1.:-1.)*sqrt(q)),r0=s/c,r1=fabs(s)>1e-12?a/s:0; return F2(std::min(r0,r1),std::max(r0,r1)); }
-static float3 At(float3 d,float t){ return F3(Cam.x+d.x*t,Cam.y+d.y*t,Cam.z+d.z*t+(d.x*d.x+d.y*d.y)*t*t/12720000.f); }
+static float2 Below(float3 d,float h){ float a = h - Cam.z; if (fabsf(d.z) < 1e-7f) return a > 0 ? F2(-1e9, 1e9) : F2(1e9, -1e9); return d.z > 0 ? F2(-1e9, a / d.z) : F2(a / d.z, 1e9); }
+static float3 At(float3 d,float t){ return F3(Cam.x + d.x * t, Cam.y + d.y * t, Cam.z + d.z * t); }
 static float LKK(); static float Lim(float pix,float soft,int v){ if(v==0) return 57+.36f*(5+soft); return 36+LKK()+12*(1-smoothstep(.8f,1.6f,pix))+.7f*max(pix-8,0); }
 static thread_local uint32_t hs=1; static float hash_(){ hs=hs*1664525u+1013904223u; return .01f+.98f*((hs>>8)/16777216.f); }
 
@@ -34,7 +34,7 @@ static Q march(float3 d,float K,float cs,int V){ Q r; float pk=K*clamp(cs,.6f,1)
   if(skip>0){ gk=1; fine=false; t+=max(max(skip*OR,ds),MS*smoothstep(150.f,600.f,t)); if(!KEEP||gt>.1f||t-gT/max(gt,1e-9f)>max(300.f,.06f*t)) flush(); continue; }
   if(NM&&thin>TD&&!fine){ float len=min(max(SD,ds0*2),te-t); if(len<ds0*1.5f){fine=true;continue;} float tq=t+hash_()*len; float3 q=At(d,tq); float pq=tq*pk,sq=AzrVol_Dist(q,pq,0),de=AzrVol_Den(q,pq,0); r.mn++; float x=Mean(sq,de,pq)*len; 
    if(de>DE&&(sq>SB||x>XR)||x>.3f){ fine=true; continue; } float o=r.T; gt+=x; gT+=x*tq; gl+=len; r.T*=exp(-x); wt+=(o-r.T)*tq; ws+=o-r.T; t+=len; thin+=len; if(gt>=.4f/max(o,.05f)||(gl>=LG&&gt>=LT)||gl>=4*LG) flush(); continue; }
-  float len=min(ds,te-t),tq=t+hash_()*len; float3 q=At(d,tq); float pq=tq*pk,sq=AzrVol_Dist(q,pq,0); float2 f=AzrVol_FineP(q,sq,pq,0); r.sf++; float x=AzrVol_Ext(f.x,AzrVol_Soft(pq),q.z,AzrVol_Den(q,pq,0),f.y)*AzrVol_NearFade(tq)*len;
+  float len=min(ds,te-t),tq=t+hash_()*len; float3 q=At(d,tq); float pq=tq*pk,sq=AzrVol_Dist(q,pq,0); float2 f=AzrVol_FineP(q,sq,pq,0); r.sf++; float x=AzrVol_Ext(f.x,AzrVol_Soft(pq),q.z,AzrVol_Den(q,pq,0),f.y)*len;
   if(!ref&&gk>1.01f&&x>.05f){ gk=1; continue; } float o=r.T; gt+=x; gT+=x*tq; if(x>1e-6)gl+=len; r.T*=exp(-x); wt+=(o-r.T)*tq; ws+=o-r.T; if(x<.02f*len) thin+=len; if(fine&&sq<SB-10) fine=false;
   if(!ref&&t>300&&f.x<-20&&sq<0) len=max(len,min(.5f*(-f.x-10),40.f));
   gk=!ref&&t>150?clamp(gk*min(.06f/max(x,1e-5f),1.6f),1.f,2.f):1; t+=len;

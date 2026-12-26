@@ -30,5 +30,5 @@ for name in ("現行 空氣透視 0.09（0.6×0.15）", "現行 改 1.0", "09 �
     for el in (8, 6, 4, 3, 2, 1, 0):
         p = {**r09, "SunElevationDeg": el} if name[:2] == "09" else current(el, .09 if "0.09" in name else 1.0)
         s = Sky(p); q = lambda L: str(tuple(int(v) for v in s.display(L) * 255))
-        dep = [np.degrees(.3 / d + d / 2 / 6360) for d in (50, 20, 7)]
+        dep = [np.degrees(.3 / d) for d in (50, 20, 7)]
         print(f"| {name} | {el}° | {q(s.sky(40, .3))} | " + " | ".join(q(sea_radiance(s, 40, d)) for d in dep) + " |")
