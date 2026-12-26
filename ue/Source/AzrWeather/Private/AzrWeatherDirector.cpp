@@ -1677,6 +1677,12 @@ void AAzrWeatherDirector::UpdateSunCloudShadow()
 		if (SetFloatByName(SunLight, TEXT("CloudShadowOnSurfaceStrength"), K)) SunLight->MarkRenderStateDirty();
 		LastCloudShadowOnSurface = K;
 	}
+	// 空氣也沒用到它時（azr.AirShadow 0）整張不算：1024×1024、每點最多 541 步，白算。立體雲自己往太陽走，不讀這張
+	if (const bool bNeed = bTrueSunWas ? !bOn || LastAirShadow > 0.f : AppliedParams.B(P::SunCastCloudShadow); bool(SunLight->bCastCloudShadows) != bNeed)
+	{
+		SunLight->bCastCloudShadows = bNeed;
+		SunLight->MarkRenderStateDirty();
+	}
 }
 
 void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)
