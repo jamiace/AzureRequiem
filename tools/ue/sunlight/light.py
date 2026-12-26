@@ -277,7 +277,6 @@ def airshade(A, az, el, zc, tend, dc, T, z0, z1):
     return o
 
 
-FOGD, FOGK = (0, 25, 40, 60, 90, 120, 130), (1, .9, .72, .5, .25, .09, 0)      # 離多遠（km）、雲和旁邊的霧的差別剩幾成
 FLAT = os.environ.get("AZR_FLAT") is not None      # 地球是平的（導演 12-27 04:56 定案），render.cpp 讀同一個開關
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
     P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es, hz=haze(sel0), dh=dayhaze(sel0), tw=twi(sel0), o3=oz(sel0), se=sel0)]; Em = moonlux(mel, P)
@@ -303,10 +302,6 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
     uk, us, u0, u1 = undershade(sel0, cam[2], P.get("under", UNDER))
     if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1) ** 7)[..., None]); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
-    if P.get("fog"):      # 平的世界：遠處的雲不會沉下去，越遠越化進那個方向海平線的天色（雲層專家的表，12-27）。遊戲裡用做霧那組的式子，這裡只拿來離線看
-        Lh = sum(Z(A.sky(a4, np.full_like(e4, .3), hk)) for A in airs) + night(P); lum = lambda t: t @ [.2126, .7152, .0722]
-        g = lambda D, t: np.clip(np.interp(D, FOGD, FOGK) / np.maximum(lum(t), 1e-3), 0, 1)[..., None]; k = g(ds, th); L = L + (1 - k) * (al[..., None] * Lh - (c[..., :3] + c[..., 4:7]) * th - ins * al[..., None])
-        if sea.any(): ts = np.ones((h, w, 3)) * Z(airs[0].aerial(a4, e4, np.maximum(dist[q // 2::q, q // 2::q], .01), hk)[1]); L = L + sw * (1 - g(dist, ts)) * c[..., 3:4] * (Lh - bg)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)

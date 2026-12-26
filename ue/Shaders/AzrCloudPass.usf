@@ -106,6 +106,8 @@ void FlowCS(uint3 Id : SV_DispatchThreadID)
 #define AZRP_REFSTEP 12.0
 // 雲的畫布存真正的亮度（不乘曝光，上一格的才能直接沿用），除以 8 避免正午超過半精度的上限
 #define AZRP_STORE 0.125
+// 海平線那圈雲的圖有幾列；C++ 的 kRingH 要一起改
+#define AZRP_RINGH 512.0
 
 Texture3D VolG0;
 Texture3D VolG1;
@@ -194,7 +196,6 @@ void LightCS(uint3 Id : SV_DispatchThreadID)
 
 // =====================================================================================================
 #if AZRP_CLOUD
-#define AZRP_RINGH 512.0      // 圈圖幾列；C++ 的 kRingH 要一起改
 #if AZRP_RING
 #define AZRP_RINGK (6.2831853 / 8192.0 / RingM.w)      // 一欄是一列的幾倍寬；欄數＝C++ 的 kRingW
 #define AZRP_T0 RingM.y
@@ -257,15 +258,24 @@ Texture2D RingB;
 Texture2D<float> RingAD;      // 每一格的雲離中心多遠（km）
 Texture2D<float> RingBD;
 SamplerState RingSmp;
+Texture2D RingAS;       // 那一份的平均樣子（SoftCS）
+Texture2D RingBS;
 float4 RingAO;          // 鏡頭離那一份的中心多遠（東、北、高，m）、w＝那一份最上面一列的仰角
 float4 RingBO;
 float RingMix;
-float2 AzrP_RingUv(float3 v, float top) { return float2(atan2(v.x, v.y) / 6.2831853, (top - asin(clamp(v.z / length(v), -1.0, 1.0))) / (RingM.w * AZRP_RINGH)); }
+float2 AzrP_RingUv(float3 v, float top)
+{
+	// 從雲上面看，海平線下最後那一點角度，雲在 1,000 km 外，圈畫不到：接著用最後一列，海平線才不會露出一條海
+	float el = asin(clamp(v.z / length(v), -1.0, 1.0)); const float lim = max(CamM.z - 1500.0, 0.0) * 1.0e-6; if (el < 0.0) el = min(el, -lim);
+	return float2(atan2(v.x, v.y) / 6.2831853, (top - el) / (RingM.w * AZRP_RINGH));
+}
 // 照鏡頭離中心多遠修正方向：先猜雲在多遠，讀那裡存的距離，再猜一次
-float4 AzrP_RingOne(Texture2D Tex, Texture2D<float> Dist, float4 o, float3 d, inout float t)
+// 越遠越只留平均值：離中心 60 km 還是自己的樣子，90 km 剩一半，140 km 以外全是平均。平的世界裡遠處一排排的雲會擠成一條線、一顆顆小點，這樣就化開；雲還在，海平線不會空一條【提案】。同 tools/ue/sunlight/ring.py 的 SOFTD、SOFTK
+float AzrP_RingKeep(float t) { return t < 90000.0 ? lerp(1.0, 0.5, saturate((t - 60000.0) / 30000.0)) : t < 120000.0 ? lerp(0.5, 0.15, (t - 90000.0) / 30000.0) : 0.15 * saturate((140000.0 - t) / 20000.0); }
+float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4 o, float3 d, inout float t)
 {
 	float2 u = 0.0; UNROLL for (int i = 0; i < 3; i++) { u = AzrP_RingUv(o.xyz + d * t, o.w); t = max(Dist.SampleLevel(RingSmp, u, 0.0) * 1000.0, RingM.y); } u = AzrP_RingUv(o.xyz + d * t, o.w);
-	return u.y < 0.0 || u.y > 1.0 ? float4(0.0, 0.0, 0.0, 1.0) : Tex.SampleLevel(RingSmp, u, 0.0);
+	return u.y < 0.0 || u.y > 1.0 ? float4(0.0, 0.0, 0.0, 1.0) : lerp(Soft.SampleLevel(RingSmp, u, 0.0), Tex.SampleLevel(RingSmp, u, 0.0), AzrP_RingKeep(t));
 }
 #endif
 uint Stride;            // 1＝每格每個像素都算；2＝每格算四分之一的像素，其餘由 ReconCS 照雲的移動沿用上一格
@@ -559,7 +569,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	{
 		// 圈接在真雲後面。比那格的雲還近的島、海擋在前面，就不疊
 		float t0 = d.z > 1e-4 ? (1500.0 - CamM.z) / d.z : d.z < -1e-4 ? (1500.0 - CamM.z) / d.z : 0.0; t0 = t0 > RingM.x ? min(t0, RingM.z) : 1.2 * RingM.x;
-		float ta = t0, tb = t0; float4 r = AzrP_RingOne(RingB, RingBD, RingBO, d, tb); [branch] if (RingMix < 1.0) { r = lerp(AzrP_RingOne(RingA, RingAD, RingAO, d, ta), r, RingMix); tb = lerp(ta, tb, RingMix); }
+		float ta = t0, tb = t0; float4 r = AzrP_RingOne(RingB, RingBS, RingBD, RingBO, d, tb); [branch] if (RingMix < 1.0) { r = lerp(AzrP_RingOne(RingA, RingAS, RingAD, RingAO, d, ta), r, RingMix); tb = lerp(ta, tb, RingMix); }
 		if (tb < tSee) { const float w = A.T * (1.0 - r.a); A.Lum += A.T * r.rgb / AZRP_STORE; A.WT += w * tb; A.WSum += w; A.T *= r.a; }
 	}
 #endif
@@ -750,5 +760,27 @@ void ShowSkyPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	ResolvedView = ResolveView(); float3 dir = normalize(SvPositionToTranslatedWorld(float4(SvPos.xy, 0.5, 1.0)) - ResolvedView.TranslatedWorldCameraOrigin);
 	Out = float4(SkyTex.SampleLevel(SkySmp, dir, 0.0).rgb * View.PreExposure / View.RealTimeReflectionCapturePreExposure, 1.0);
+}
+#endif
+
+// =====================================================================================================
+#if AZRP_RINGSOFT
+// 圈畫好以後做一份「平均的樣子」：左右約 12 度、上下約 .3 度。第一步縮小成 256 × 128，第二步左右抹開。顏色全部來自雲自己
+Texture2D SoftIn;
+SamplerState SoftSmp;
+RWTexture2D<float4> OutSoft;
+float SoftWide;      // 0＝縮小、1＝抹開
+[numthreads(8, 8, 1)]
+void SoftCS(uint2 px : SV_DispatchThreadID)
+{
+	const float2 T = 1.0 / float2(256.0, 128.0), u = (float2(px) + 0.5) * T; float4 s = 0.0; float ws = 0.0;
+	[branch] if (SoftWide < 0.5) { for (int y = 0; y < 2; y++) for (int x = 0; x < 16; x++) s += SoftIn.SampleLevel(SoftSmp, u + (float2((x + 0.5) / 16.0, (y + 0.5) / 2.0) - 0.5) * T, 0.0); s /= 32.0; }      // 一格蓋住 32 × 4 個，一次讀 2 × 2
+	else
+	{
+		// 一欄 1.4 度、一列 .12 度：標準差約 8.5 欄、2.5 列（同 ring.py 的 12 度、.3 度）
+		for (int y = -5; y <= 5; y++) for (int x = -16; x <= 16; x += 2) { const float w = exp(-0.5 * (x * x / 72.0 + y * y / 6.25)), v = u.y + y * T.y; s += w * SoftIn.SampleLevel(SoftSmp, float2(u.x + x * T.x, v), 0.0); ws += w; }
+		s /= ws;
+	}
+	OutSoft[px] = s;
 }
 #endif

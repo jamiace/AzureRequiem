@@ -3,14 +3,19 @@
 import sys, numpy as np, light as L
 from scipy.ndimage import map_coordinates as mc, gaussian_filter as gf
 FAR, BAND, W8, DE = 300., .08, 8192, .03      # 真雲和圈都畫到 300 km；BAND 同 render.cpp；整圈 8192 格；DE＝一列幾度
+SOFTD, SOFTK = (60, 90, 120, 140), (1, .5, .15, 0)      # 離中心多遠（km）、還留幾成自己的樣子【提案】
 raw = L.cloud; ONLY = False      # ONLY：只看圈，不畫近處的真雲
 
 
 def pano(args, D, P, cam, az0, az1, scale):
     """從圈的中心畫一段方位；仰角每列一樣高（DE 度、512 列），範圍照鏡頭高度擺：剛好蓋住 D 以外的低雲。傳回圖和取樣函式"""
+    lim = max(cam[2] - 1500, 0) / 1.0e6      # 從雲上面看，海平線下最後這一點角度，雲在 1,000 km 外，畫不到：接著用最後一列，海平線才不會露出一條海
     hi = top(cam[2], D); da = 2 * np.pi / W8 * scale; de = np.radians(DE) * scale; w = int(np.ceil((az1 - az0) / da)); h = int(np.ceil(512 / scale))
-    vol, _, B, _, _, *rest = args; a = raw(vol, cam, B, w, h, *rest[:6], {**P, "ring": (D, 2, az0, da, hi, de)}, *rest[7:]); al = 1 - a[..., 3]; z = np.where(al > 1e-3, a[..., 7], 0); g = gf(al, 2); a[..., 7] = np.where(g > 1e-3, gf(z * al, 2) / np.maximum(g, 1e-6), 0)
-    def uv(d): az = np.arctan2(d[..., 0], d[..., 1]); az = az0 + (az - az0 + np.pi) % (2 * np.pi) - np.pi; el = np.arcsin(np.clip(d[..., 2] / np.linalg.norm(d, axis=-1), -1, 1)); return (hi - el) / de - .5, (az - az0) / da - .5
+    vol, _, B, _, _, *rest = args; a = raw(vol, cam, B, w, h, *rest[:6], {**P, "far": 1500., "ring": (D, 2, az0, da, hi, de)}, *rest[7:]); al = 1 - a[..., 3]; z = np.where(al > 1e-3, a[..., 7], 0); g = gf(al, 2); a[..., 7] = np.where(g > 1e-3, gf(z * al, 2) / np.maximum(g, 1e-6), 0)
+    # 越遠越只剩平均值：一整排擠成的線、一顆顆的小點都化開，但雲還在，海平線不會空一條（導演 12-25 否決過空帶）。平均＝左右約 12 度、上下約 .3 度，顏色全部來自雲自己
+    if P.get("fog"):
+        s2 = (np.radians(.3) / de, np.radians(12) / da); m = np.stack([gf(a[..., i], s2, mode="nearest") for i in range(7)], -1); q = np.interp(a[..., 7] / 1000, SOFTD, SOFTK)[..., None]; a[..., :7] = a[..., :7] * q + m * (1 - q)
+    def uv(d): az = np.arctan2(d[..., 0], d[..., 1]); az = az0 + (az - az0 + np.pi) % (2 * np.pi) - np.pi; el = np.arcsin(np.clip(d[..., 2] / np.linalg.norm(d, axis=-1), -1, 1)); el = np.where((el < 0) & (el > -lim), -lim, el); return (hi - el) / de - .5, (az - az0) / da - .5
     return a, uv
 
 
@@ -21,7 +26,7 @@ def top(z, D):
 
 def ring(D, off=(0, 0, 0), scale=1.):
     def cloud(vol, cam, B, w, h, *rest):
-        P = {**rest[6], "far": 135. if rest[6].get("fog") else FAR}; r = list(rest); r[6] = P
+        P = {**rest[6], "far": FAR}; r = list(rest); r[6] = P
         if D <= 0: return raw(vol, cam, B, w, h, *r)
         n = raw(vol, cam, B, w, h, *r[:6], {**P, "ring": (D, 1, 0, 0, 0, 0)}, *r[7:]) if not ONLY else np.dstack([np.zeros((h, w, 3)), np.ones((h, w)), np.zeros((h, w, 4))]); y, x = np.mgrid[0:h, 0:w] + .5; d = B[2] + B[0] * ((x / w * 2 - 1)[..., None]) + B[1] * ((1 - y / h * 2)[..., None]); d = d / np.linalg.norm(d, axis=-1, keepdims=True)
         fw = np.array([B[2][0], B[2][1], 0]); fw /= np.linalg.norm(fw); rt = B[0] / np.linalg.norm(B[0]); o = rt * off[0] + fw * off[1] + np.array([0, 0, off[2]]); C = np.array(cam) - o; at = P.get("at", (0, 0))      # 圈的中心
