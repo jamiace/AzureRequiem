@@ -249,13 +249,7 @@ float2 AzrP_RingUv(float3 v, float top)
 // 照鏡頭離中心多遠修正方向：先猜雲在多遠，讀那裡存的距離，再猜一次
 // 越遠越只留平均值：離中心 60 km 還是自己的樣子，90 km 剩一半，120 km 以外剩四成（全變平均，日落貼海平線的小雲會不見）。平的世界裡遠處一排排的雲會擠成一條線、一顆顆小點，這樣就化開；雲還在，海平線不會空一條。飛得高（8,000 m 以上）時起伏留到 2.5 倍遠，不然海平線下會變一條平的灰白帶【提案】。同 tools/ue/sunlight/ring.py 的 SOFTD、SOFTK、hv
 float AzrP_RingKeep(float t) { t /= 1.0 + 1.5 * saturate((CamM.z - 3000.0) / 5000.0); return t < 90000.0 ? lerp(1.0, 0.5, saturate((t - 60000.0) / 30000.0)) : lerp(0.5, 0.4, saturate((t - 90000.0) / 30000.0)); }
-// 遠雲還看得見幾成：t 公尺外、視線斜率 dz。貼海的霧照高度變薄（每 1,200 m 剩 37%），所以低空看雲底化得多、看塔頂化得少，高空幾乎不化；同一條式子，爬升不會跳。25 km 內一律不動
-//   低空看低雲：40 km 剩八成、60 km 七成、90 km 五成五，最多化到剩四成，不化光：日落海平線上不可以空出沒有雲的一條（導演 12-25）【提案】。同 ring.py 的 haze，改了要一起改
-float AzrP_FarHaze(float t, float dz)
-{
-	const float a = CamM.z / 1200.0, e = max(CamM.z + dz * t, 0.0) / 1200.0, q = e - a, m = abs(q) < 1e-3 ? exp(-a) : (exp(-a) - exp(-e)) / q;
-	return lerp(1.0, 0.4 + 0.6 * exp(-pow(max(t * 0.001 * m * 0.024, 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75
-}
+float AzrP_FarHaze(float t, float dz) { return AzrFlatSky_FarCloud(CamM.z, t, dz); }      // 遠雲還看得見幾成
 float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4 o, float3 d, inout float t)
 {
 	float2 u = 0.0; UNROLL for (int i = 0; i < 3; i++) { u = AzrP_RingUv(o.xyz + d * t, o.w); t = max(Dist.SampleLevel(RingSmp, u, 0.0) * 1000.0, RingM.y); } u = AzrP_RingUv(o.xyz + d * t, o.w);
@@ -799,12 +793,12 @@ float UnderKeep;
 // 這裡（東、北、高，m）的空氣有幾成曬不到太陽。avg＝這個高度的平均。耶穌光從這裡接：改成讀雲影圖，每一點真的漏下來幾成（打光組寫，現在原樣傳回平均，畫面不變）
 float AzrP_Cover(float3 m, float avg) { return avg; }
 // 從鏡頭到 rel（cm）的空氣，照「天上沒有雲」算有多亮
-float3 AzrP_AirTo(float3 cam, float3 rel)
+float4 AzrP_AirTo(float3 cam, float3 rel)
 {
 	return GetAerialPerspectiveLuminanceTransmittance(false, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize, mul(float4(cam + rel, 1.0), PrimaryView.TranslatedWorldToClip), rel * CM_TO_SKY_UNIT,
 		View.CameraAerialPerspectiveVolume, View.CameraAerialPerspectiveVolumeSampler, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolutionInv, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution,
 		ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-		ResolvedView.OneOverPreExposure, 1.0 / 0.00001).rgb;
+		ResolvedView.OneOverPreExposure, 1.0 / 0.00001);
 }
 #if AZRP_AIR
 // 導演 12-27：「畫面上每一點都要多查 14 次，不管那裡有沒有雲。為啥要這麼複雜?」空氣很平滑，不用每一點都從頭加：先在一張很小的圖上沿視線加好、每一段都記下來，畫面上每一點只讀兩次（到雲為止、到海面或天邊為止）
@@ -822,7 +816,7 @@ void AirCS(uint2 px : SV_DispatchThreadID)
 	{
 		const float a = float(i) / AZRP_AIRN, b = float(i + 1) / AZRP_AIRN, t0 = 300000.0 * a * a, t1 = 300000.0 * b * b, t = 0.5 * (t0 + t1), z = CamZ + dir.z * t;
 		bOut = bOut || (z > UnderZ.y && dir.z > 0.0);
-		if (!bOut) { const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)); sum += max(I - prev, 0.0) * AzrP_Cover(float3(CamM.xy + dir.yx * t, z), AZRP_COVER(z)); prev = I; }
+		if (!bOut) { const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb; sum += max(I - prev, 0.0) * AzrP_Cover(float3(CamM.xy + dir.yx * t, z), AZRP_COVER(z)); prev = I; }
 		OutAir[uint3(px, i + 1)] = float4(sum, 0.0);
 	}
 }
@@ -846,7 +840,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T)
 	{
 		float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = min(300000.0 * b * b, tEnd), t = 0.5 * (t0 + t1); if (t0 >= tEnd) break;
 		float z = CamZ + dir.z * t; if (z > UnderZ.y && dir.z > 0.0) break;
-		const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0));
+		const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb;
 		sum += max(I - prev, 0.0) * (AZRP_COVER(z) * lerp(T, 1.0, saturate((tCloud - t0) / (t1 - t0)))); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
 	return sum * lerp(UnderK.y, UnderK.x, pow(saturate(dot(AzrFlatSky_Dir(dir, CamZ), UnderL)), 7.0));
@@ -857,6 +851,25 @@ float3 AzrP_Horizon(float3 dir)
 	float3x3 M = GetSkyViewLutReferential(ResolvedView.SkyViewLutReferential); float3 q = mul(M, AzrFlatSky_Dir(float3(dir.xy, 0.0), CamZ)); float2 uv;
 	SkyViewLutParamsToUv(false, q.z, q, ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.w * CM_TO_SKY_UNIT, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyViewLutSizeAndInvSize, uv);
 	return Texture2DSampleLevel(View.SkyViewLutTexture, View.SkyViewLutTextureSampler, uv, 0.0).rgb * ResolvedView.SkyAtmosphereSkyLuminanceFactor.rgb + AZR_FLATSKY_FLOOR * View.PreExposure;
+}
+Texture2D RingAS;       // 海平線那圈雲的平均樣子（上一份、這一份）
+Texture2D RingBS;
+SamplerState RingSmp;
+float4 RingV;           // x＝有沒有開圈、y＝上一份換到這一份幾成、z＝圈圖從上到下幾弧度
+float2 RingTop;         // 兩份各自最上面一列的仰角
+// 海、島最遠的地方化進什麼顏色：不是空的天，是那個方向貼著海平線真正看得到的東西，雲和天混在一起（夜裡雲比天暗，換成天色海平線會多一條亮線）。讀海平線上 0.2～0.6 度那一段的平均雲，當成 100 km 遠。沒開圈就是天色
+float3 AzrP_SeaFar(float3 dir, float3 cam, float3 H)
+{
+	[branch] if (RingV.x < 0.5) return H;
+	const float2 h = normalize(dir.xy); const float az = atan2(h.y, h.x) / 6.2831853; float4 r = 0.0;      // 圈圖的欄：東當 x、北當 y 的 atan2(東, 北)；引擎的 x＝北、y＝東
+	UNROLL for (int i = 0; i < 2; i++)
+	{
+		const float2 v = (RingTop - (i == 0 ? 0.0035 : 0.0105)) / RingV.z;
+		const float4 a = v.x < 0.0 ? float4(0.0, 0.0, 0.0, 1.0) : RingAS.SampleLevel(RingSmp, float2(az, v.x), 0.0), b = v.y < 0.0 ? float4(0.0, 0.0, 0.0, 1.0) : RingBS.SampleLevel(RingSmp, float2(az, v.y), 0.0);
+		r += 0.5 * lerp(a, b, RingV.y);
+	}
+	const float4 ap = AzrP_AirTo(cam, float3(h, 0.0) * 1.0e7); const float c = 1.0 - r.a, k = AzrFlatSky_FarCloud(CamZ, 100000.0, 0.005);
+	return H * (1.0 - c * k) + (r.rgb / AZRP_STORE * ap.a + ap.rgb * c) * (k * View.PreExposure);
 }
 float CloudVeil;      // 雲用同一條遠霧，但當成多近來算。海平線那圈雲開著時 .375（800 km 才化掉六成）：遠雲自己已經慢慢變淡，照海的 300 km 再化一次，30,000 ft 的海平線下會變一條平的白帶【提案】；沒開時 1
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
@@ -870,8 +883,8 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	const float kb = far < 1.6e7 ? AzrFlatSky_Veil(far) : 0.0, tc = DistTex.Load(int3(px, 0)), kc = tc < 1.0e8 ? AzrFlatSky_Veil(tc * CloudVeil) : 0.0;      // 天空球在 20,000 km、海最遠 14,000 km：比 16,000 km 遠的就是天空
 	[branch] if (max(kb, kc) > 0.001)
 	{
-		const float3 H = AzrP_Horizon(normalize(SvPositionToTranslatedWorld(float4(SvPos.xy, 0.5, 1.0)) - cam));
-		Out.rgb = lerp(Out.rgb, H * (1.0 - Out.a), kc) + H * (Out.a * kb); Out.a *= 1.0 - kb;
+		const float3 dir = normalize(SvPositionToTranslatedWorld(float4(SvPos.xy, 0.5, 1.0)) - cam), H = AzrP_Horizon(dir);
+		Out.rgb = lerp(Out.rgb, H * (1.0 - Out.a), kc) ; [branch] if (kb > 0.001) { Out.rgb += AzrP_SeaFar(dir, cam, H) * (Out.a * kb); Out.a *= 1.0 - kb; }
 	}
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 }
