@@ -1,5 +1,5 @@
 // 自己操控的 F-14：輸入 → 飛行模型 → 舵面狀態、鏡頭，方向有沒有接反。
-// 編譯：g++ -std=c++20 -O2 -I ue/Source/AzureRequiem -I ue/Source/AzrWeather/Public tools/ue/jet_test.cpp ue/Source/AzureRequiem/Flight/*.cpp ue/Source/AzureRequiem/Input/*.cpp -o <暫存>/jet && <暫存>/jet
+// 編譯：g++ -std=c++20 -O2 -I ue/Source/AzureRequiem -I ue/Source/AzrWeather/Public tools/ue/jet_test.cpp ue/Source/AzureRequiem/Flight/*.cpp ue/Source/AzureRequiem/Input/AzrInputCore.cpp -o <暫存>/jet && <暫存>/jet
 #include "Game/AzrJetBridge.h"
 #include "Flight/AzrCameraCore.h"
 #include "Flight/AzrFlightData.generated.h"

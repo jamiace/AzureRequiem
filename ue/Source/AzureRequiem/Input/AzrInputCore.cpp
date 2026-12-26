@@ -78,6 +78,7 @@ ControlInput FlightInputProcessor::Poll(const RawFlightInput& raw, double dt) {
   if (!f.autoLevel) {
     if (downYawR && !downYawL && heldYawR > COMBO_WINDOW * 0.5) f.yaw += 1;
     if (downYawL && !downYawR && heldYawL > COMBO_WINDOW * 0.5) f.yaw -= 1;
+    f.yaw = clamp(f.yaw + (raw.hasPad ? Stick(raw.padYaw) : 0), -1, 1);
   }
   return f;
 }
