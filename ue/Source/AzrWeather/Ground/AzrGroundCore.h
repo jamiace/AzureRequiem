@@ -111,11 +111,14 @@ struct OceanGridParams {
   double innerHalfM = 1600;   // 中間等距方格的半邊長（公尺）【提案】
   double stepM = 8;           // 中間方格的格距（公尺）；海面跟著鏡頭移動時以這個距離對齊【提案】
   double growth = 1.08;       // 外圈每格比前一格大幾倍【提案】
+  bool rings = true;          // true＝外圈一圈圈往外、格數減半（azr.OceanMesh 1）；false＝以前的格線一路拉直
   double outerHalfM = 1.0e7;  // 一路鋪到 ±10,000 km（50,000 ft 高空看，海面邊緣在地平線下約 0.09°）【提案】
 };
 /** 一個軸上的格線座標（公尺，由小到大，對稱，包含 0） */
 std::vector<double> OceanAxis(const OceanGridParams& p);
-struct OceanMesh { std::vector<float> pos; std::vector<uint32_t> idx; int nx = 0; };   // pos：UE 座標（公分）
+struct OceanMesh { std::vector<float> pos; std::vector<uint32_t> idx; int nx = 0, rings = 0; };   // pos：UE 座標（公分）；rings：外圈幾圈；nx：舊格線一軸幾條（新的是 0）
+/** 中間 ±innerHalfM 是等距方格；外面一圈圈正方形往外，圈的位置＝OceanAxis，每圈的格數隨距離減半（2:1 縫合、共用頂點，沒有裂縫）。
+ *  2026-12-26 以前外圈是格線一路拉直：正北、正東…四個方向 20 km 外還是 8 m 寬的細長條，一個像素重複算 1.7 次 */
 OceanMesh BuildOcean(const OceanGridParams& p);
 /** 海面跟著鏡頭：對齊到 step 的倍數（公分進、公分出），中間方格的頂點在世界上固定，浪不會跟著鏡頭「游動」 */
 double SnapToStep(double vCm, double stepCm);
