@@ -21,14 +21,19 @@ if __name__ == "__main__":
         try: return build(*a, **k)
         finally: bw.TEX_DIR = tmp
     bw.build_volume = to_dst; bw.TEX_DIR = tmp; bw.EAL.make_directory(dst)
-    cv.volume("T_AzrVolS.png", "VT_AzrVolS", 2048, True); cv.volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False)
-    for g in ("G0", "G1"): cv.volume("T_AzrVol%s.png" % g, "VT_AzrVol" + g, 512, False)
-    cs.sun_volume(); bw.TEX_DIR = dst; cs.high_map()
+    part = os.environ.get("AZR_SKY_PART", "SVGHN")      # 記憶體小的機器一次建一樣：S、V、G、H（上層雲）、N（陽光），H 放最後，會檢查全部
+    if "S" in part: cv.volume("T_AzrVolS.png", "VT_AzrVolS", 2048, True)
+    if "V" in part: cv.volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False)
+    if "G" in part:
+        for g in ("G0", "G1"): cv.volume("T_AzrVol%s.png" % g, "VT_AzrVol" + g, 512, False)
+    if "N" in part: cs.sun_volume()
+    if "H" in part: bw.TEX_DIR = dst; cs.high_map()
+    if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
+    if "H" not in part: print("[build_sky_set] 第 %d 份：%s 建好" % (n, part)); sys.exit(0)
     # 大小要和第 0 份一樣，不然雲、影子讀的位置會錯
     for name in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrVolG0", "VT_AzrVolG1", "VT_AzrVolSun"):
         a, b = (bw.EAL.load_asset(d + "/" + name) for d in (dst, bw.ROOT + "/Textures/CloudsReal"))
         if not a or not b: raise RuntimeError("缺 %s" % name)
         sa, sb = ([t.get_editor_property(k) for k in ("source2d_tile_size_x", "source2d_tile_size_y")] + [t.get_editor_property("source2d_texture").blueprint_get_size_x(), t.get_editor_property("source2d_texture").blueprint_get_size_y()] for t in (a, b))
         if sa != sb: raise RuntimeError("%s 大小和第 0 份不同：%s／%s" % (name, sa, sb))
-    if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_sky_set] 第 %d 份天空完成：%s" % (n, dst))

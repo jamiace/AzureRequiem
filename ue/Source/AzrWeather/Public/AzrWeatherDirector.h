@@ -40,6 +40,8 @@ public:
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
 	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	double SunElevationDeg() const { return SunState.elevationDeg; }
+	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
+	double DisplayWhite() const;
 	AAzrWeatherDirector();
 
 	virtual void BeginPlay() override;

@@ -56,6 +56,8 @@ private:
 	bool HitGround(double Dt);
 
 	UPROPERTY() TObjectPtr<AAzrF14> Jet;
+	UPROPERTY() TObjectPtr<class AAzrBoom> Boom;      // 撞地、墜毀的爆炸、受損冒煙、震波
+	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
 	TSharedPtr<class SAzrJetOverlay> Overlay;      // 速度線、大過載時四周變暗
 	azr::AircraftState Air;
@@ -70,7 +72,7 @@ private:
 	azr::StickMapper Mapper;
 	azr::StickWizard Wizard;
 	azr::RumbleMix Shake;
-	azrsnd::BoomWatch Boom;
+	azrsnd::BoomWatch MachWatch;
 	double Intro = -1;      // 淡入走了幾秒，−1＝還沒開始
 	TArray<float> FrameMs;
 	azr::StickOut Was;
