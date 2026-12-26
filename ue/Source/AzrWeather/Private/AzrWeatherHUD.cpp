@@ -76,7 +76,8 @@ void AAzrWeatherHUD::BuildLines()
 	TArray<FString>& Lines = LineBuffer;
 	Lines.Reset();      // 重用上一格的配置
 	const bool bJet = Pawn && !Pawn->HelpLines.IsEmpty();
-	if (Pawn)
+	const bool bInfo = !bJet || Pawn->bShowHelp;      // 開飛機時資料和說明一起收，畫面只留 FPS 和抬頭顯示
+	if (Pawn && bInfo)
 	{
 		const azrw::DroneState& D = Pawn->GetDrone();
 		const double Spd = FMath::Sqrt(D.vx * D.vx + D.vy * D.vy + D.vz * D.vz);
@@ -85,7 +86,7 @@ void AAzrWeatherHUD::BuildLines()
 		if (Pawn->HelpLines.IsEmpty()) Lines.Add(FString::Printf(TEXT("速度段 ×%s（最高 %s km/h，Shift ×4）"), *Grouped(azrw::kSpeedSteps[D.step]), *Grouped(azrw::DroneStepSpeed(D.step) * 3.6)));
 		Lines.Add(FString::Printf(TEXT("方位 %.0f°　仰俯 %.0f°"), FMath::RadiansToDegrees(D.heading), FMath::RadiansToDegrees(D.pitch)));
 	}
-	if (Dir)
+	if (Dir && bInfo)
 	{
 		const azrw::Params& A = Dir->Applied();
 		const azrw::SkyTime T = azrw::ToSkyTime(A);

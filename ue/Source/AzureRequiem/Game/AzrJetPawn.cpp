@@ -31,7 +31,7 @@ AAzrJetPawn::AAzrJetPawn()
 {
 	HelpLines = {TEXT("手把：左搖桿 飛行　R2 加速　L2 減速　L1／R1 偏航　L1＋R1 自動回正　L2＋R2 壓到底 高 G　右搖桿 看四周　R3 換視角　Options 暫停　Create 換地方重飛　方向鍵左右 改時刻"),
 	             TEXT("鍵盤：W/S 俯仰　A/D 滾轉　Q/E 偏航　Shift 加速　X 減速　C 高 G　H 自動回正　方向鍵 看四周　V 換視角　P 或 Esc 暫停　退格鍵 換地方重飛"),
-	             TEXT("[ ] 改時刻　B 設定飛行搖桿（油門座、腳舵）　F1 天氣面板　F2 隱藏說明　F3 隱藏抬頭顯示　F9 截圖　Alt+Enter 視窗／全螢幕　暫停時按 F10 離開")};
+	             TEXT("[ ] 改時刻　B 設定飛行搖桿（油門座、腳舵）　F1 天氣面板　F2 說明　F3 隱藏抬頭顯示　F9 截圖　Alt+Enter 視窗／全螢幕　暫停時按 F10 離開")};
 	BaseHelp = HelpLines;
 }
 
@@ -53,6 +53,7 @@ void AAzrJetPawn::BeginPlay()
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
 	bHud = !FParse::Param(FCommandLine::Get(), TEXT("AzrNoHud"));      // 跟影片並排、錄風景時不疊字
+	if (FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime"))) ClockRate = 0;
 	LoadBinds(); LoadSettings(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this);
 	if (UGameViewportClient* View = GetWorld()->GetGameViewport()) { SAssignNew(Overlay, SAzrJetOverlay); View->AddViewportWidgetContent(Overlay.ToSharedRef(), 1); }
 	Respawn(false);
@@ -102,6 +103,9 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 	}
 	// 導演要一眼看得出有沒有讀到：裝置名稱、每根軸的數值、按著的鍵
 	if (Sticks.empty()) { const FString Bad = Devices ? Devices->Problem() : FString(); HelpLines.Add(Bad.IsEmpty() ? TEXT("搖桿：沒有讀到任何手把或搖桿（插上 USB 或連上藍牙後約 3 秒會出現）") : FString::Printf(TEXT("搖桿：%s"), *Bad)); }
+	// 左上角的資料和說明：起飛後 10 秒、搖桿插拔後 6 秒自己收起，F2 叫回來，暫停時一直在。自動測試、錄影只留 FPS 和抬頭顯示【提案】
+	if (bReady && int32(Sticks.size()) != StickCount && !bUnfocusedOk) HelpUntil = FMath::Max(HelpUntil, Now + 6);
+	StickCount = int32(Sticks.size()); bShowHelp = bHelpPinned || bPaused || Now < HelpUntil || (!bReady && !bUnfocusedOk);
 	for (const azr::StickState& S : Sticks) HelpLines.Add(TEXT("搖桿：") + FString(UTF8_TO_TCHAR(azr::Describe(S).c_str())));
 	if (Wizard.Active())
 	{
@@ -192,7 +196,7 @@ void AAzrJetPawn::ReadKeys(float Dt)
 	if (bPaused && Hit(EKeys::F10)) FPlatformMisc::RequestExit(false);
 	if (Hit(EKeys::B)) { if (Wizard.Active()) { Wizard.Cancel(); StatusUntil = 0; } else Wizard.Begin(Sticks, Mapper.binds); }
 	if (Wizard.Active() && Hit(EKeys::SpaceBar) && Wizard.Skip(Sticks)) { Mapper.binds = Wizard.result; SaveBinds(); StatusText = TEXT("搖桿設定好了，已經存起來"); StatusUntil = FPlatformTime::Seconds() + 5; }
-	if (Hit(EKeys::F2)) bShowHelp = !bShowHelp;
+	if (Hit(EKeys::F2)) { bHelpPinned = !bShowHelp; HelpUntil = 0; }
 	if (Hit(EKeys::F3)) bHud = !bHud;
 	if (Hit(EKeys::F1)) TogglePanel();
 	if (Hit(EKeys::F9)) RequestShot(FString(), FString());
@@ -204,7 +208,7 @@ bool AAzrJetPawn::Waiting()
 	if (bReady) return false;
 	const double Now = FPlatformTime::Seconds(); if (WaitFrames++ == 0) WaitStart = Now;
 	const int32 Left = AAzrWeatherGameMode::ShadersLeft();
-	if ((Left == 0 && WaitFrames > 30) || Now - WaitStart > 300) { bReady = true; StatusUntil = 0; return false; }      // 最多等 5 分鐘【提案】
+	if ((Left == 0 && WaitFrames > 30) || Now - WaitStart > 300) { bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = Now + 10; return false; }      // 最多等 5 分鐘【提案】
 	StatusText = FString::Printf(TEXT("正在準備畫面，第一次開會比較久（還剩 %d 項），好了就起飛"), Left); StatusUntil = Now + 5;
 	return true;
 }
@@ -236,6 +240,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	ReadKeys(DeltaSeconds); FitResolution();
 	const bool bHold = Waiting() || bPaused;
 	const double Dt = FMath::Min(double(DeltaSeconds), 0.25);
+	if (const double Rate = bHold ? 0.0 : ClockRate; Rate != ClockNow) if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->SetParam(azrw::P::TimeRate, Rate); ClockNow = Rate; }      // 等開場、暫停時時間也停
 	if (!bHold)
 	{
 		Acc += Dt;
