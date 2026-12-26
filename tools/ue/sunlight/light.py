@@ -253,40 +253,40 @@ def _white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0
 
 
 SEAFREE = (0., .01, .03, .07, .1, 1.);
-UNDER = .63      # 白天雲底下的空氣平均被雲蓋住幾成：試作6、15:48，用海面雲影圖沿北東南西四個方向各 400 條視線量的平均（.71 .47 .69 .66）
-DIFF = .31      # 被雲蓋住的空氣還照得到幾成（雲散開的光），同雲影圖最暗的值
-SHADEKEL = (-2.3, -1.7, -1.1, -.3, 1.3, 4.5, 7.)      # 空氣的光裡「太陽直接照到」佔幾成（紅、綠、藍）：朝太陽、和太陽夾 60 度以外。同一套大氣關掉多次散射算的（貼海看 100 km、夾角 25 和 60 度），最多扣九成；彈來彈去的光不扣
-#   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。以前三色等比例扣，海平線兩側的藍也被扣掉，剩死橘（認可的日落 08 是粉紫）
-SHADEKSUN = ((0., 0., 0.), (.29, 0., 0.), (.9, .05, 0.), (.9, .28, .01), (.9, .9, .25), (.9, .9, .81), (.9, .9, .9))
-SHADEKSIDE = ((0., 0., 0.), (0., 0., 0.), (.1, 0., 0.), (.38, .03, 0.), (.61, .26, .06), (.73, .55, .36), (.78, .67, .48))
-SHADEEL = (-1.4, -1., -.6, -.27, .5, 1.2, 2.7, 4., 7.); SHADELO = (5000., 3800., 3000., 2550., 2000., 1600., 1300., 1250., 1200.); SHADEHI = (5400., 5050., 4450., 4150., 3850., 3650., 3450., 3350., 3200.)
+UNDER = 1.      # 曬不到太陽的空氣扣幾成（1＝照量到的扣、0＝不扣）
+DIFF = .31      # 白天被雲蓋住的空氣還照得到幾成（雲散開的光），同雲影圖最暗的值
+SHADEKEL = (-2.3, -1.7, -1.1, -.3, 1.3, 4.5, 7., 12., 25., 45.)      # 空氣的光裡「太陽直接照到」佔幾成（紅、綠、藍）：朝太陽、和太陽夾 60 度以外。同一套大氣關掉多次散射算的（direct_share.py），最多扣九成；彈來彈去的光不扣
+#   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。以前三色等比例扣，海平線兩側的藍也被扣掉，剩死橘（認可的日落 08 是粉紫）；白天會變灰棕
+SHADEKSUN = ((0., 0., 0.), (.29, 0., 0.), (.9, .05, 0.), (.9, .28, .01), (.9, .9, .25), (.9, .9, .81), (.9, .9, .9), (.9, .9, .89), (.9, .9, .85), (.83, .78, .69))
+SHADEKSIDE = ((0., 0., 0.), (0., 0., 0.), (.1, 0., 0.), (.38, .03, 0.), (.61, .26, .06), (.73, .55, .36), (.78, .67, .48), (.83, .75, .59), (.75, .70, .59), (.62, .60, .53))
+LITZ = 700.; DUSKLIT = (.02, .02, .05, .1, .25, .5, .75, .95)      # 雲底下的空氣曬得到幾成太陽：離海 0、700…4,900 m 八個高度。DUSKLIT＝太陽 1.2 度以下漸漸改用的固定一組
 
 
-RAYK = (((.9, .9, .89), (.9, .9, .85), (.83, .78, .69)), ((.83, .75, .59), (.75, .70, .59), (.62, .60, .53)))      # 接著上面兩張表：太陽 12、25、45 度，朝太陽、其他方向（同一套大氣算的）
-def rayk(el, t): return np.array([np.interp(el, SHADEKEL + (12., 25., 45.), x) for x in zip(*t, *RAYK[t is SHADEKSIDE])]) * (1 - DIFF * ss((el - 5) / 3))      # 完全在雲影裡的空氣少掉幾成光（紅綠藍）
+_lit = {}
+def litmean(vol, el, sdir):
+    """這片雲底下（八個高度）的空氣曬得到幾成太陽：整片雲均勻取 144 點往太陽走（render.cpp 的 litmean、AzrCloudPass.usf 的 LitCS）"""
+    k = (vol, round(el, 2)); w = ss((el - .2) / 1.)
+    if w > 0 and k not in _lit: n = tempfile.mktemp(dir=TMP); np.array(sdir, "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); _lit[k] = np.fromfile(n + ".o", "f4"); os.remove(n + ".j"); os.remove(n + ".o")
+    return np.array(DUSKLIT) * (1 - w) + (_lit[k] * w if w > 0 else 0)
 
 
 def undershade(el, camz, k):
-    """雲底下的空氣少掉的光：(朝太陽幾成, 其他方向幾成, 這個高度以下全少, 這個高度以上不少)。同 AzrCloudPass.cpp。
-    白天（8～15 度漸入）照頭上的雲蓋住幾成；太陽 8 度以下陽光是斜斜穿過整片雲海才照到這裡，改用試作6 沿太陽方向量的表（陽光剩五成、三成以下、九成五以上的高度）"""
-    lo = float(k > 0) * float(1 - ss((el - 5) / 3)); hi = float(ss((el - 8) / 7) * (1 - ss((camz - 1100) / 350))) * k
-    rgb = lambda t: lo * np.array([np.interp(el, SHADEKEL, x) for x in zip(*t)])
-    return (rgb(SHADEKSUN), rgb(SHADEKSIDE), float(np.interp(el, SHADEEL, SHADELO)), float(np.interp(el, SHADEEL, SHADEHI))) if el < 8 else (hi * rayk(el, SHADEKSUN), hi * rayk(el, SHADEKSIDE), 900., 1700.)
+    """曬不到太陽的空氣少掉幾成光：(朝太陽, 其他方向)，各紅綠藍。同 AzrCloudPass.cpp 的 FillUnder。白天（8 度以上）只在雲底附近以下才扣"""
+    d = float(ss((el - 5) / 3)); f = k * ((1 - d) + d * (1 - DIFF) * (1 - float(ss((camz - 1100) / 350)))); return tuple(f * np.array([np.interp(el, SHADEKEL, x) for x in zip(*t)]) for t in (SHADEKSUN, SHADEKSIDE))
 
 
 def seafree(el): return float(np.interp(el, (.5, 2.7, 4., 7., 12., 20.), SEAFREE))      # 低太陽時海面還照得到幾成太陽（試作6 沿太陽方向量的平均；遊戲裡是 AzrSea_Lit 逐點算）；20 度以上照舊不算
 
 
-def airshade(A, az, el, zc, tend, dc, T, z0, z1, ray=None):
+def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
     """雲底下的空氣曬不到太陽。大氣那份光是照「天上沒有雲」算的：白天會在海平線上堆成一條亮白帶，太陽貼海時雲縫裡會變成一塊正紅。
-    沿視線走，每一段空氣照它的高度扣掉（z0 以下全扣、z1 以上不扣）。tend＝走到海或天邊（km）、dc＝雲多遠（km）、T＝雲透過幾成。同 AzrCloudPass.usf 的 AzrP_AirShade
+    沿視線走，每一段空氣照它的高度曬不到幾成扣掉（lit＝litmean）。tend＝走到海或天邊（km）、dc＝雲多遠（km）、T＝雲透過幾成。同 AzrCloudPass.usf 的 AzrP_AirShade
     ray＝(雲影圖, 鏡頭東北, 往太陽的方向)：這一段空氣真的在雲影裡才扣，雲縫漏下來的光就會自己變成一道道光束（耶穌光）；None＝照高度平均扣"""
     N = 48 if ray else 14; o = np.zeros(az.shape + (3,)); p = np.zeros_like(o)
     for i in range(N):
         t0, t1 = 300. * (i / N) ** 2, 300. * ((i + 1) / N) ** 2; b = np.minimum(t1, tend); I = np.where((b > t0)[..., None], A.aerial(az, el, np.maximum(b, .01), max(zc / 1000, .002))[0], p)
-        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)) + (0 if ray else t * t / 1.272e7); C = 1 - ss((z - z0) / (z1 - z0))
-        if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; C = C * (1 - shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
-        else: C = C * (1 - (.4 if A.el < 8 else 0) * np.clip(z / z0, 0, 1))
+        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)) + (0 if ray else t * t / 1.272e7); C = 1 - np.interp(z, np.arange(8) * LITZ, lit)
+        if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (1 - shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
         f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; o += np.maximum(I - p, 0) * (C * (z > -50))[..., None] * w; p = I
     return o
 
@@ -325,8 +325,8 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
-    uk, us, u0, u1 = undershade(sel0, cam[2], P.get("under", UNDER)) if not ray else (rayk(sel0, SHADEKSUN), rayk(sel0, SHADEKSIDE), 900., 1700.)      # 逐點查雲影時已經知道蓋住沒有：任何太陽高度都照物理的比例扣，不用平均的折扣
-    if uk.max() > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1, ray) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1)[..., None] ** 7)); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
+    uk, us = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk.max() > 0 else None
+    if uk.max() > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1)[..., None] ** 7)); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
