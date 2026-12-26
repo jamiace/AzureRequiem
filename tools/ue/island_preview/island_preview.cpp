@@ -26,7 +26,7 @@ struct SamplerState {};
 // 一個像素要跑三次：右邊、下面、自己。前兩次記下每次取樣的 uv，第三次用來算貼圖層級
 static thread_local int t_pass = 0, t_i = 0;
 static thread_local long t_loads = 0; static std::atomic<long> g_loads{0};
-static thread_local long t_taps = 0; static std::atomic<long> g_taps{0}, g_px{0};      // 平均每像素取樣幾次（估花費）
+static thread_local long t_taps = 0; static std::atomic<long> g_taps{0}, g_px{0}, g_hash{0}; static thread_local long t_hash = 0;      // 平均每像素取樣幾次（估花費）
 static thread_local std::vector<float2> t_uv[2];
 struct Texture2D {
   struct L { int n, m; std::vector<uint8_t> v; };      // 寬、高（2 的次方）
@@ -178,6 +178,9 @@ int main(int argc, char** argv) {
   auto Shadow = [&](float3 p) { float r = 0;
     if (!SN.empty()) { float3 q; Proj(sn, p, q); if (q.x > 3 && q.y > 3 && q.x < sn.W - 4 && q.y < sn.H - 4) { for (int k = 0; k < 9; k++) r += SN[size_t(int(q.y) + k / 3 - 1) * sn.W + int(q.x) + k % 3 - 1].z > q.z - 0.5f ? 1 : 0; return r / 9; } }
     for (int k = 0; k < 9; k++) { float3 q; Proj(s, p, q); const int x = int(q.x) + k % 3 - 1, y = int(q.y) + k / 3 - 1; if (x < 0 || y < 0 || x >= s.W || y >= s.H) { r += 1; continue; } r += SM[size_t(y) * s.W + x].z > q.z - 7 ? 1 : 0; } return r / 9; };
+  Texture2D MG, MB; const char* fs = std::getenv("AZR_FAST_DIR"); const bool fast = fs != nullptr;      // 少讀圖的版本：run.py 給兩張坡度圖的資料夾
+  if (fast && (!MG.Load((std::string(fs) + "/slopeG.rgba").c_str(), 1024) || !MB.Load((std::string(fs) + "/slopeB.rgba").c_str(), 1024))) { std::printf("讀不到坡度圖\n"); return 1; }
+  auto SURF = [&](const Texture2D& M, SamplerState s, float3 w, float3 n, float3 cam, float sk) { return fast ? AzrIsland_SurfaceFast(M, MG, MB, s, w, n, cam, sk, 1.f) : AzrIsland_Surface(M, s, w, n, cam, sk); };
   std::vector<uint8_t> O(size_t(W) * H * 3); SamplerState SS;
   Par(H, [&](int y) { for (int x = 0; x < W; x++) {
     const float3 v = normalize(c.f * c.k + c.r * (x + 0.5f - W * 0.5f) + c.u * (H * 0.5f - y - 0.5f)); const float zk = dot(v, c.f); const Pix& g = G[size_t(y) * W + x];
@@ -188,12 +191,12 @@ int main(int argc, char** argv) {
         const int* t = &m.t[size_t(g.id) * 3]; const float3 a = m.p[t[0]], e1 = m.p[t[1]] - a, e2 = m.p[t[2]] - a; float3 fn(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x); const float dn = dot(fn, fn) + 1e-12f;
         auto Hit = [&](float px, float py, float3& N0) { const float3 w = normalize(c.f * c.k + c.r * (px - W * 0.5f) + c.u * (H * 0.5f - py)); const float dd = dot(w, fn); const float tt = std::fabs(dd) < 0.03f * std::sqrt(dn) ? d : dot(a - c.o, fn) / dd; const float3 h = c.o + w * clamp(tt, d * 0.9f, d * 1.1f), q = h - a; const float3 c1(e1.y * q.z - e1.z * q.y, e1.z * q.x - e1.x * q.z, e1.x * q.y - e1.y * q.x), c2(q.y * e2.z - q.z * e2.y, q.z * e2.x - q.x * e2.z, q.x * e2.y - q.y * e2.x); const float w2 = saturate(dot(c1, fn) / dn), w1 = saturate(dot(c2, fn) / dn); N0 = normalize(m.n[t[0]] * std::max(0.f, 1 - w1 - w2) + m.n[t[1]] * w1 + m.n[t[2]] * w2); return h; };
         float3 n0, nx, ny; p = Hit(x + 0.5f, y + 0.5f, n0); const float3 px = Hit(x + 1.5f, y + 0.5f, nx), py = Hit(x + 0.5f, y + 1.5f, ny); t_dx = px - p; t_dy = py - p; t_dx *= 100.f; t_dy *= 100.f;
-        const float sk = std::getenv("AZR_STEEP_OFF") ? 0.f : AzrIsland_SteepK(p * 100, c.o * 100); t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; AzrIsland_Surface(Map, SS, px * 100, nx, c.o * 100, sk); t_pass = 1; t_i = 0; AzrIsland_Surface(Map, SS, py * 100, ny, c.o * 100, sk); t_pass = 2; t_i = 0; Nb = n0; const AzrIslandOut o = AzrIsland_Surface(Map, SS, p * 100, n0, c.o * 100, sk); A = o.Base; N = o.N;
+        const float sk = std::getenv("AZR_STEEP_OFF") ? 0.f : AzrIsland_SteepK(p * 100, c.o * 100); t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; SURF(Map, SS, px * 100, nx, c.o * 100, sk); t_pass = 1; t_i = 0; SURF(Map, SS, py * 100, ny, c.o * 100, sk); t_pass = 2; t_i = 0; Nb = n0; const AzrIslandOut o = SURF(Map, SS, p * 100, n0, c.o * 100, sk); A = o.Base; N = o.N;
 #ifdef AZR_ISL_NEAR
         if (near) { const float4 D = AzrIsland_Near(NG, SS, NR, SS, p * 100, n0, c.o * 100, o.Rock); A = AzrIsland_NearBase(A, D); N = AzrIsland_NearN(N, D); }
 #endif
         if (can) { AzrCanopyIn ci; ci.o = cellO; ci.step = cellStep; ci.n = float(cellN); AzrIslandOut q = o; q.Base = A; q.N = N; q = AzrCanopy_Apply(q, Cells, Cov, SS, CT[0], SS, CT[1], SS, CT[2], SS, ci, p * 100, n0, c.o * 100, S); A = q.Base; N = q.N; }
-        g_px++; g_taps += t_taps; t_taps = 0; g_loads += t_loads; t_loads = 0;
+        g_px++; g_taps += t_taps; t_taps = 0; g_loads += t_loads; t_loads = 0; g_hash += t_hash; t_hash = 0;
       } else if (g.id == CARD_ID) {
         const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(q, N, p * 100, c.o * 100, S); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else if (g.id == NEAR_ID) {
@@ -210,6 +213,6 @@ int main(int argc, char** argv) {
     if (d < 1e8f && mode != 1) L = lerp(hz, L, std::exp(-d / 110000));
     float q[3] = {L.x, L.y, L.z}; for (int k = 0; k < 3; k++) { const float e = q[k] * 0.95f; const float f = (e * (2.51f * e + 0.03f)) / (e * (2.43f * e + 0.59f) + 0.14f); O[(size_t(y) * W + x) * 3 + k] = uint8_t(std::pow(saturate(f), 1 / 2.2f) * 255 + 0.5f); }
   } });
-  FILE* fo = std::fopen(argv[3], "wb"); std::fprintf(fo, "P6\n%d %d\n255\n", W, H); std::fwrite(O.data(), 1, O.size(), fo); std::fclose(fo); std::printf("樹叢 %zu、三角形 %zu、地面每像素平均取樣 %.1f 次、讀格子 %.1f 次\n", groves, m.t.size() / 3, double(g_taps) / std::max(1L, long(g_px)), double(g_loads) / std::max(1L, long(g_px)));
+  FILE* fo = std::fopen(argv[3], "wb"); std::fprintf(fo, "P6\n%d %d\n255\n", W, H); std::fwrite(O.data(), 1, O.size(), fo); std::fclose(fo); std::printf("樹叢 %zu、三角形 %zu、地面每像素平均取樣 %.1f 次、讀格子 %.1f 次、亂數 %.0f 次\n", groves, m.t.size() / 3, double(g_taps) / std::max(1L, long(g_px)), double(g_loads) / std::max(1L, long(g_px)), double(g_hash) / std::max(1L, long(g_px)));
   return 0;
 }

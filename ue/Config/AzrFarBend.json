@@ -4,6 +4,8 @@
     "M_AzrIslandReal": "build_island_real.py:terrain",
     "M_AzrIslandReal_One": "build_island_real.py:terrain",
     "M_AzrIslandReal_Tree": "build_island_real.py:terrain",
+    "M_AzrIslandReal_TreeFast": "build_island_real.py:terrain",
+    "M_AzrIslandReal_Fast": "build_island_real.py:terrain",
     "M_AzrIslandReal_NoNear": "build_island_real.py:terrain",
     "M_AzrGrove": "build_island_real.py:grove",
     "M_AzrIslandTerrain": "build_ground_content.py:build_terrain"
