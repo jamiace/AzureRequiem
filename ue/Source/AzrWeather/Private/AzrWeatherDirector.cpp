@@ -1414,6 +1414,13 @@ bool AAzrWeatherDirector::TrueSun() const
 	return VolSunMat && SunMPC && ArtMPC && RealCloudMat && SunLight && MoonLight && SkyComp && CloudComp && PostVolume && CVarCloudVol.GetValueOnGameThread() > 0 && CVarTrueSun.GetValueOnGameThread() > 0 && RealLook(AppliedParams) && AppliedParams[P::CloudRealKit] > 0.5;
 }
 
+void AAzrWeatherDirector::SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM)
+{
+	UWorld* W = GetWorld(); UMaterialParameterCollectionInstance* Inst = W && SunMPC ? W->GetParameterCollectionInstance(SunMPC) : nullptr; if (!Inst) return;
+	auto Set = [Inst](const TCHAR* Name, const FVector& V, double A) { Inst->SetVectorParameterValue(Name, FLinearColor(F(V.Y), F(V.X), F(V.Z), F(A))); };      // 雲的著色器用東、北、高
+	Set(TEXT("PlanePos"), PosCm / 100.0, 1.0); Set(TEXT("PlaneFwd"), Fwd, TipM); Set(TEXT("PlaneUp"), Up, 0.0);
+}
+
 /** 泛光六層的比重；null＝不管，用引擎預設 */
 static void SetBloomTints(FPostProcessSettings& S, const double* T)
 {

@@ -37,6 +37,8 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 public:
 	/** 鏡頭前幾公尺內的雲慢慢變淡（m，0＝照雲著色器的 60 m）。畫面裡有飛機時由錄影程式縮短，飛機進雲才會被雲遮住 */
 	float VolNearFadeM = 0.f;
+	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
+	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	AAzrWeatherDirector();
 

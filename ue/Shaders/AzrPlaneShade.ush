@@ -1,0 +1,30 @@
+// =====================================================================================================
+// AzrPlaneShade.ush：飛機投在雲面上的影子（12-26）。不讀陰影圖：陰影圖會把影子裡的陽光整份拿掉，濃雲裡機身下方就破一個藍洞（見 ue/docs/f14.md）
+//   D＝取樣點 − 飛機（東、北、高，m）；L＝往太陽；InCloudM＝離雲面多深（m，雲外給 0）
+//   Pos.w＝0 沒有飛機；Fwd.xyz 機鼻、Fwd.w＝翼尖離中線多遠（m，跟著後掠變）；Up.xyz 機背
+//   回 0～1，只乘在太陽直射那一份，天空光不乘。一個取樣點算一次，不要放進往太陽走的迴圈
+//   太陽有 .53 度寬，影子離飛機越遠邊越糊、越淡（面積守恆）。60 m 內不畫、雲裡越深越淡：真的雲裡光是散射過來的，那裡沒有清楚的影子【提案】
+// =====================================================================================================
+#pragma once
+static const float AZRP_NEAR = 60.0;      // 離飛機這麼近開始才有影子（m），到兩倍時全有
+static const float AZRP_DEEP = 0.03;      // 往雲裡每公尺散掉多少
+static const float AZRP_MAX = 0.75;       // 影子正中間最多擋掉直射光幾成：雲面自己也會把光散進影子
+// 一段（a～b）被一個寬 w 的邊糊過以後，x 這裡還有幾成
+float AzrPlane_Bar(float x, float a, float b, float w) { return saturate((x - a) / w + 0.5) - saturate((x - b) / w + 0.5); }
+float AzrPlane_Sun(float3 D, float3 L, float InCloudM, float4 Pos, float4 Fwd, float4 Up)
+{
+	float t = -dot(D, L);      // 飛機在往太陽的方向上多遠
+	if (Pos.w <= 0.0 || t < AZRP_NEAR) return 1.0;
+	float3 q = D + L * t; if (dot(q, q) > 900.0) return 1.0;      // 離影子中線 30 m 以上不用算
+	// 投到和陽光垂直的面上：前後軸、左右軸都跟著變短；兩軸斜交時用左右軸當底
+	float3 R = cross(Fwd.xyz, Up.xyz); float3 r = R - L * dot(R, L), f = Fwd.xyz - L * dot(Fwd.xyz, L);
+	float rl = max(length(r), 0.12), fl = max(length(f), 0.12); r /= rl; f /= fl;
+	float c = dot(r, f), k = 1.0 / max(1.0 - c * c, 0.15), a = dot(q, r), b = dot(q, f);
+	float y = (a - b * c) * k, x = (b - a * c) * k;      // 在兩軸上各走多遠（已縮短的長度）
+	float w = max(t * 0.0093, 5.0), wx = w / fl, wy = w / rl; x /= fl; y = abs(y / rl);      // 換回機身自己的公尺；糊的寬度跟著換
+	float Tip = max(Fwd.w, 5.0), Sw = (9.8 - Tip) * 1.6;
+	float s = AzrPlane_Bar(x, -8.5, 9.0, wx) * AzrPlane_Bar(y, -1.9, 1.9, wy);      // 機身、進氣道
+	s = max(s, AzrPlane_Bar(x + y * (0.36 + Sw * 0.12), -1.6, 1.7, wx) * AzrPlane_Bar(y, -Tip, Tip, wy));      // 主翼
+	s = max(s, AzrPlane_Bar(x + y * 0.55, -7.2, -4.4, wx) * AzrPlane_Bar(y, -5.0, 5.0, wy));      // 平尾
+	return 1.0 - AZRP_MAX * saturate(s) * smoothstep(AZRP_NEAR, 2.0 * AZRP_NEAR, t) * exp(-AZRP_DEEP * max(InCloudM, 0.0));
+}
