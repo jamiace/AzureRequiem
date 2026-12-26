@@ -135,6 +135,7 @@ static float PG[3] = {.88f, -.25f, .94f};      // 標準答案用的雲滴相位
 static inline float ph(float c) { return PG[2] * hg(PG[0], c) + (1 - PG[2]) * hg(PG[1], c); }
 static float3 turn(float3 d, Rng& r) { float g = r.f() < PG[2] ? PG[0] : PG[1], u = r.f(), q = (1 - g * g) / (1 - g + 2 * g * u), c = (1 + g * g - q * q) / (2 * g), s = sqrtf(max(0.f, 1 - c * c)), f = 2 * PI * r.f(); float3 a = fabsf(d.z) < .9f ? norm(float3(-d.y, d.x, 0)) : norm(float3(0, -d.z, d.y)), b(d.y * a.z - d.z * a.y, d.z * a.x - d.x * a.z, d.x * a.y - d.y * a.x); return norm(d * c + a * (s * cosf(f)) + b * (s * sinf(f))); }
 
+static std::atomic<long long> GLit{0};      // 真的要算光的步數總和。設 AZR_COUNT 就印出來：同一個畫面比舊版多太多，Unreal 會一格畫太久，顯示卡會重置（金光 82.7 秒）
 static void frame(const char* job, const char* out, bool pt, int spp)
 {
 	FILE* f = fopen(job, "rb"); size_t got = fread(J, 4, 100, f); got += fread(TL, 4, 64 * 128 * 3, f); fclose(f);
@@ -178,7 +179,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 				const float dt = J[27]; static const float SK = getenv("AZR_STEPK") ? atof(getenv("AZR_STEPK")) : 1.f;      /* 引擎每步實際長度 ÷ StepM */ if (it == 0) { t += jit * dt * SK; continue; } float pix = t * pw, s = AzrVol_Dist(m, pix, 0); if (s < -150 - pix) { t += dt * floorf(100.f / dt) * SK; continue; }
 				const float2 rg = AzrVol_StepRange(t, dt); const int K = t < (dt > 15 ? 200.f : 2 * dt) ? 12 : 4; const float len = rg.y - rg.x, wk = len / dt / K;      // 和 AzrVol_StepExt 一樣
 				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < K; k++) { float tq = rg.x + (k + .5f) / K * len; float3 q = wpos(cam + d * tq); float2 f = AzrVol_FineP(q, AzrVol_Dist(q, pix, 0), pix, 0); float x = AzrVol_Ext(f.x, pix, q.z, den, f.y) * AzrVol_NearFade(tq); e += x * wk; pit += x * wk * f.y; } if (e <= 1e-6f) { t += dt * SK; continue; }
-				float tr = exp(-e * dt); { AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, AzrVolSun_Facing(m, J[48] > 0 ? sun : moon, 0), 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
+				GLit++; float tr = exp(-e * dt); { AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, AzrVolSun_Facing(m, J[48] > 0 ? sun : moon, 0), 0); E = o.Sky; Q[0] = Q[1] = Q[2] = float3();
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix); for (int m = 0; m < 3; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < 3; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
 				dm += t * (1 - tr) * T; pw_ += pit / e * (1 - tr) * T; dw += (1 - tr) * T; T *= tr; t += dt * SK;
@@ -228,5 +229,5 @@ int main(int, char** v)      // 雲只讀一次，之後每行一格：工作檔
 	for (int k = 0; k < NZ / 4; k++) for (int j = 0; j < N / 4; j++) for (int i = 0; i < N / 4; i++) { int m = 0; for (int z = 0; z < 4; z++) for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) m += F[((size_t)(k * 4 + z) * N + j * 4 + y) * N + i * 4 + x]; C[((size_t)k * (N / 4) + j) * (N / 4) + i] = m / 64; }
 	{ Nz.resize(64 * 64 * 64); Rng g{88172645463325252ull}; std::vector<float> a(64 * 64 * 64); for (auto& q : a) q = g.f(); for (int i = 0; i < 64 * 64 * 64; i++) { int x = i & 63, y = i >> 6 & 63, z = i >> 12; float s = 0; for (int k = 0; k < 27; k++) s += a[(((z + k / 9 - 1) & 63) * 64 + ((y + k / 3 % 3 - 1) & 63)) * 64 + ((x + k % 3 - 1) & 63)] * ((k / 9 == 1 ? 2 : 1) * (k / 3 % 3 == 1 ? 2 : 1) * (k % 3 == 1 ? 2 : 1)); s /= 64; Nz[i] = min(max((s - .5f) * 2.6f + .5f, 0.f), 1.f); } }
 #endif
-	char a[512], b[512], md[8]; int spp; while (scanf("%511s %511s %7s %d", a, b, md, &spp) == 4) { frame(a, b, md[0] == 'p', spp); puts("ok"); fflush(stdout); }
+	char a[512], b[512], md[8]; int spp; while (scanf("%511s %511s %7s %d", a, b, md, &spp) == 4) { GLit = 0; frame(a, b, md[0] == 'p', spp); if (getenv("AZR_COUNT")) fprintf(stderr, "算光步數 %.2f 百萬\n", GLit / 1e6); puts("ok"); fflush(stdout); }
 }

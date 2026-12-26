@@ -55,6 +55,7 @@ def build(r):
         w = smooth(np.concatenate([np.full(int(l[0] * HZ), float(l[3:4] == ("look",))) for l in r["legs"]]), 6.0); d = np.array(r["look"], float) - P
         a = np.degrees(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))); a += 360 * np.round((yaw[0] - a[0]) / 360)
         yaw = yaw + (a - yaw) * w; pitch = pitch + (np.degrees(np.arctan2(d[:, 2], np.hypot(d[:, 0], d[:, 1]))) - pitch) * w; roll = roll * (1 - w)
+    if "tilt" in r: pitch = pitch + smooth(np.interp(t, [a for a, _ in r["tilt"]], [b for _, b in r["tilt"]]), 1.5)      # 飛機照飛，鏡頭另外抬頭、低頭
     h = r["hour"]; hour = np.interp(t, [a for a, _ in h], [b for _, b in h])
     if P[:, 2].min() < 60: raise SystemExit("路線低於 200 ft，會撞海：最低 %.0f m" % P[:, 2].min())
     return np.column_stack([t, P, yaw, pitch, roll, hour])
