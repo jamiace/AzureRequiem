@@ -79,6 +79,9 @@ def fx(mpc):
     const(g, P.MP_METALLIC, 0.0); const(g, P.MP_ROUGHNESS, 1.0); const(g, P.MP_SPECULAR, 0.0); const(g, P.MP_AMBIENT_OCCLUSION, 0.0); sun = g.node(U.MaterialExpressionSkyAtmosphereLightDirection, -1900)
     g.prop(g.custom("法線朝太陽", "return normalize(L) * Parameters.TwoSidedSign;", [("L", sun)], F3), P.MP_NORMAL); g.prop(g.custom("四周實景照到水氣", "return AzrFx_MistAmb(V, Env, EnvSampler);", [("V", v), ("Env", env)], F3, include=H), P.MP_EMISSIVE_COLOR)
     o = g.custom("水氣多濃", "return AzrFx_Mist(Uv, Kind, A.x, N, V, Time, Puff, PuffSampler);", [("Uv", a), ("Kind", b), ("A", c), ("N", n), ("V", v), ("Time", scalar(g, "Time", 0.0)), ("Puff", T2(g, "Puff", "Puff"))], F1, include=H); f = g.node(U.MaterialExpressionDepthFade, -400); bw.setp(f, "fade_distance_default", 60.0); g.connect(o, "", f, ["Opacity", "InOpacity"]); g.prop(f, P.MP_OPACITY); finish(mat)
+    mat = bw.load_or_create(DIR + "/M_AzrF14Heat", U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(mat)      # 熱浪：只把後面的畫面晃一晃，自己不畫顏色
+    for k, v in (("shading_model", U.MaterialShadingModel.MSM_UNLIT), ("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("refraction_method", U.RefractionMode.RM_2D_OFFSET), ("two_sided", True)): bw.setp(mat, k, v)
+    g = bw.Graph(mat, mpc); a, b, c = uvs(g); const(g, P.MP_OPACITY, 0.0); g.prop(g.custom("熱浪", "return AzrFx_Heat(Uv, L.x, A.x, Time) * float2(View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z, 1.0);", [("Uv", a), ("L", b), ("A", c), ("Time", scalar(g, "Time", 0.0))], U.CustomMaterialOutputType.CMOT_FLOAT2, include=H), P.MP_REFRACTION); finish(mat)
 
 
 if __name__ == "__main__":

@@ -63,3 +63,9 @@ float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time
 }
 // 水氣是一團霧，太陽從哪邊照都會散出來：法線直接朝太陽，反照率 .5（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
 float3 AzrFx_MistAmb(float3 V, TextureCube Env, SamplerState Smp) { return (AzrAir_Env(Env, Smp, float3(0, 0, 1), 5.0) + AzrAir_Env(Env, Smp, float3(0, 0, -1), 5.0) + AzrAir_Env(Env, Smp, V, 5.0) + AzrAir_Env(Env, Smp, -V, 5.0)) * 0.25; }
+// 後燃器後面的熱浪：背景在畫面上晃多少（網頁 PostFX.ts 的 plume）。Uv.x 沿軸 0～1、Uv.y 橫向幾個半寬；Along 沿軸幾個半寬；A＝最大晃動（畫面高的比例）
+float2 AzrFx_Heat(float2 Uv, float Along, float A, float Time)
+{
+	const float2 u = float2(Along, Uv.y); const float f = exp(-Uv.y * Uv.y * 0.7) * smoothstep(0.0, 0.015, Uv.x) * (1.0 - smoothstep(0.25, 1.0, Uv.x));
+	return float2(sin(u.x * 3.1 + Time * 13.0 + sin(u.y * 2.3 - Time * 5.0)) * sin(u.y * 3.7 - Time * 11.0), sin(u.y * 2.9 + Time * 9.0 + sin(u.x * 1.9 + Time * 7.0)) * sin(u.x * 4.3 + Time * 15.0)) * (0.8 * A * f);
+}

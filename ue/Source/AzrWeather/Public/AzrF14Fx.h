@@ -1,4 +1,4 @@
-// FAzrF14Fx：F-14 的後燃器火焰、翼尖尾跡、機翼水氣、穿音速水氣、音爆傘。每格用路線在這一刻（和前兩秒）的狀態重算整份看板網格，不累積
+// FAzrF14Fx：F-14 的後燃器火焰、噴口後的熱浪、翼尖尾跡、機翼水氣、穿音速水氣、音爆傘。每格用路線在這一刻（和前兩秒）的狀態重算整份看板網格，不累積
 #pragma once
 #include "CoreMinimal.h"
 #include "Core/AzrPlaneFx.h"
@@ -19,7 +19,8 @@ struct FAzrF14Fx
 private:
 	struct FBuf { TArray<FVector> P; TArray<int32> I; TArray<FVector> N; TArray<FVector2D> U0, U1, U2; int32 Vert(const FVector& Pos, const FVector& Nrm, double U, double V, double A, double B, double C, double D) { P.Add(Pos); N.Add(Nrm); U0.Add({U, V}); U1.Add({A, B}); return U2.Add({C, D}); } void Quad(int32 A, int32 B, int32 C, int32 D) { I.Append({A, B, C, A, C, D}); } };
 	void Flames(const azrw::plane::PlaneState& S, double T, const FVector& Cam, double Night, FBuf& B);
+	void Heat(const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
 	void Mist(const azrw::plane::PlanePath& Path, const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
 	void Put(int32 Section, FBuf& B, const FVector& Org);
-	UProceduralMeshComponent* Mesh = nullptr; UMaterialInstanceDynamic *Flame = nullptr, *MistMat = nullptr;      // 掛在飛機上，跟著飛機一起回收
+	UProceduralMeshComponent* Mesh = nullptr; UMaterialInstanceDynamic *Flame = nullptr, *MistMat = nullptr, *HeatMat = nullptr;      // 掛在飛機上，跟著飛機一起回收
 };
