@@ -9,7 +9,7 @@ TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
 SET = dict(C=.773, O=.324, E=.501, g1=.852, g2=-.46, blend=.096, scale=2.487, esc=.716, step=25., ext=.05, erode=.55,      # 雲
            sun=120000., moon=.20, ev=-.17, e0=60000., star=.003, mp=1.)      # 光源照度（lux）、曝光曲線見 exposure()
 ATMO = dict(MieScatteringScale=.003, MieScattering=[.80, 1., 1.30], MieAbsorptionScale=.0003, MieAbsorption=[.80, 1., 1.30], RayleighScatteringScale=1., RayleighScattering=[.0068, .0135, .0300], OtherAbsorptionScale=1., OtherAbsorption=[.0024, .0020, .0002])      # 空氣：全時刻同一組。引擎預設是 680／550／440 nm，日落後會發桃紅；這組換成接近螢幕三原色的波長（紅約 620 nm 的臭氧吸收比綠強）
-MOON = [.50, .80, 1.60]      # 月光的顏色：暗處眼睛偏藍，同 kTrueSunMoonColor
+MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor
 GRADE = dict(ColorContrast=1.35, ColorContrastShadows=.76, ColorSaturation=1.12)      # 最後調色：全時刻同一組
 HQ = 32      # 多次散射表邊長（引擎預設 32，HighQuality 1、SampleCount 30）
 
@@ -61,10 +61,11 @@ def run(vol, line):      # 雲只讀一次：算圖程式開著，一行一格
         if p.stdout.readline() != "ok\n": raise RuntimeError("算圖程式中斷")
 
 
+SUNPOS = "tsun"      # 真的太陽光的仰角（太陽剛過海平線時折射不會突然消失，見 AzrSunMoon.h）；"sun"＝NOAA 原值，比對用
 def when(hour, date=(2026, 3, 20)):
-    o = "/tmp/kit_render_sun"
+    o = "/tmp/kit_render_tsun"
     if not os.path.exists(o): S = HERE + "/../../../ue/Source/AzrWeather"; subprocess.check_call(["g++", "-std=c++20", "-O1", "-I" + S + "/Public", HERE + "/../sky_lab/kit_render_sun.cpp", S + "/Private/Core/AzrWebSky.cpp", S + "/Private/Core/AzrSunMoon.cpp", "-o", o])
-    return [float(x) for x in subprocess.check_output([o, "sun", str(hour), *map(str, date)], text=True).split()]      # 太陽方位、仰角、月亮方位、仰角
+    return [float(x) for x in subprocess.check_output([o, SUNPOS, str(hour), *map(str, date)], text=True).split()]      # 太陽方位、仰角、月亮方位、仰角
 
 
 def vec(az, el): a, e = np.radians(az), np.radians(el); return np.array([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)])
@@ -114,11 +115,11 @@ def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sk
 ss = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
 
 
-def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格子；被地球擋住＝0，盤心高出地平線 0.54 度以內漸漸收掉（同 AzrVolSun_Limb）
+def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格子；被地球擋住＝0，盤心高出地平線（遠方雲層下緣 900 m）0.54 度以內漸漸收掉（同 AzrVolSun_Limb）
     RT = U.RB + sk.A[16]; o = np.zeros((64, 128, 3)); t = np.zeros(3)
     for i in range(64):
         h = 16. * (i / 63) ** 2; r = U.RB + h; mh = -np.sqrt(max(0, 1 - (U.RB / r) ** 2))
-        for j in range(128): m = (j / 127 - .5) * 2; m = np.sign(m) * m * m; U._T(sk.T, r, max(m, mh + 1e-4), RT, t); o[i, j] = t * ss((m - mh) / .0094)
+        for j in range(128): m = (j / 127 - .5) * 2; m = np.sign(m) * m * m; U._T(sk.T, r, max(m, mh + 1e-4), RT, t); o[i, j] = t * ss((m + np.sqrt(max(h - .9, 0) / 3180.)) / .0094)
     return o
 
 

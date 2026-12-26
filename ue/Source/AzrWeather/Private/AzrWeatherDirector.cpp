@@ -536,6 +536,7 @@ void AAzrWeatherDirector::UpdateSunMoon()
 	const double Jd = azrw::JulianDayUT(azrw::ToSkyTime(A));
 	const azrw::GeoPos G = azrw::ToGeo(A);
 	SunState = azrw::SunPosition(Jd, G);
+	if (TrueSun()) SunState.elevationDeg = azrw::SunElevationForClouds(SunState.elevationGeomDeg, SunState.elevationDeg);
 	if (A.B(P::SunManual))
 	{
 		SunState.azimuthDeg = A[P::SunManualAzimuth];
