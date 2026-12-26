@@ -1,4 +1,9 @@
 // 雲塔群：統計擺放的雲塔＋塔間薄層，烤成固定立體雲共用的三個檔（格式見 tools/ue/cloud_vol/bake.cpp、評審規格第二輪）。
+//   2026-12-26 導演：雲底像刀切。雲底不再用同一個高度切平，和凝結高度圓順接起來（round，m），那個高度有公里級的緩起伏（wave，m）。
+//     雲塔位置、高矮、雲量不變。要還原舊版：round 0。數值是【提案】。這一件單獨盲評贏原版 9 勝 1 敗 2 平
+//   還沒採用、預設關著的：
+//     小球感（leaf 1 blend 36 fill .5 nub 1 carve .35）：最小一代泡不畫、泡融成一體、小鼓包改由雜訊長出來。單獨贏，和 round 疊起來輸（雲底出現一排排波紋）
+//     減薄層（thin .54）：單獨贏，但海平線的橫線沒有改善。減碎雲（frag .3）、雲群壓低（low、tall）：輸
 //   擺放：疏密圖（順風拉長）→ 群（大小照冪次分布，小的多、大的少）→ 塔（同樣小的多、大的少，群中央高）→ 每座塔由往上長的熱氣泡疊成，
 //         泡上再長泡（兩代），底部切平。之後整體扭一點、由外往內刻，再換成真的距離。
 //   塔之間：很薄的一層，D 低所以透得到海。全部在一圈 87.1 km 內頭尾相接，沒有接縫，也不讀鏡頭。
@@ -9,7 +14,7 @@ static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
 static const float L = 87100.f, Z0 = 700.f, DZ = 32.f, DX = L / NX;
 static const size_t N = (size_t)NX * NX;
 static Noise Sh, De;
-static float COV = 0.24f, SHEET = 1.f, CARVE = .7f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1;
+static float COV = 0.24f, SHEET = 1.f, CARVE = .7f, WARP = .8f, HMUL = 1.6f, DEN = 2.6f, KEEP = .04f, SD = .4f, SEED = 1, LEAF = 0, BLEND = 0, FRAG = 1, ROUND = 90, THIN = .475f, LOW = 1, TALL = 1, FILL = .3f, WAVE = 220, NUB = 0;
 
 static uint32_t hsh(int x, int y, int z) { uint32_t h = x * 374761393u + y * 668265263u + z * 2147483647u + 0x9e3779b9u; h = (h ^ (h >> 13)) * 1274126177u; h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 16); }
 struct Rng { uint32_t h; float u() { h = h * 1664525u + 1013904223u; uint32_t x = h ^ (h >> 15); x *= 2246822519u; x ^= x >> 13; return (x >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * u(); } };
@@ -24,18 +29,18 @@ static float baseZ(float2 uv) { return 1130 + 170 * (pn(uv, 6, 6, 20) - .5f) + 9
 
 static float SLIM = 2.1f;      // 高度超過半徑幾倍就補肩膀，0＝關
 struct Ball { float x, y, z, r, d; };
-static std::vector<Ball> B;
-static void grow(Rng &g, float x, float y, float z, float r, float d, int gen)
+static std::vector<Ball> B; static bool Skip = false;
+static void grow(Rng &g, float x, float y, float z, float r, float d, int gen, int leaf)
 {
-	B.push_back({x, y, z, r, d}); if (gen == 0 || r < 85) return; int n = 6 + (int)(g.u() * 6);
-	for (int i = 0; i < n; i++) { float a = g.r(0, 6.2832f), e = g.r(-.25f, 1.f), c = sqrtf(max(0, 1 - e * e)), k = g.u(), q = r * lerp(.26f, .62f, k * k), o = r * g.r(.72f, 1.02f) - .15f * q; grow(g, x + o * c * cosf(a), y + o * c * sinf(a), z + o * e, q, d, gen - 1); }
+	if (gen >= leaf && !Skip) B.push_back({x, y, z, r, d}); if (gen == 0 || r < 85) return; int n = 6 + (int)(g.u() * 6);
+	for (int i = 0; i < n; i++) { float a = g.r(0, 6.2832f), e = g.r(-.25f, 1.f), c = sqrtf(max(0, 1 - e * e)), k = g.u(), q = r * lerp(.26f, .62f, k * k), o = r * g.r(.72f, 1.02f) - .15f * q; grow(g, x + o * c * cosf(a), y + o * c * sinf(a), z + o * e, q, d, gen - 1, leaf); }
 }
 // 一座塔：由下往上一顆顆熱氣泡，底寬、側面陡，越高越往下風（+x）偏
 static void tower(Rng &g, float x, float y, float R, float H, float d)
 {
 	float zb = baseZ(F2(x / L, y / L)), z = zb + .25f * R, dx = 0, dy = 0; float top = zb + H - .6f * R; int k = 0;
-	for (;; k++) { float t = H > 1 ? clamp((z - zb) / H, 0, 1) : 0, r = R * lerp(1.12f, .72f, t) * g.r(.82f, 1.15f); if (z >= top) z = top; grow(g, x + dx, y + dy, z, r, d, 2); if (z >= top || k > 12) break; z += r * g.r(.55f, .8f); dx += R * g.r(-.18f, .34f); dy += R * g.r(-.24f, .24f); }
-	int skirt = 2 + (int)(g.u() * 4); for (int i = 0; i < skirt; i++) { float a = g.r(0, 6.2832f), r = R * g.r(.35f, .75f); grow(g, x + cosf(a) * R * 1.1f, y + sinf(a) * R * 1.1f, zb + r * g.r(.1f, .5f), r, d, 1); }
+	for (;; k++) { float t = H > 1 ? clamp((z - zb) / H, 0, 1) : 0, r = R * lerp(1.12f, .72f, t) * g.r(.82f, 1.15f); if (z >= top) z = top; grow(g, x + dx, y + dy, z, r, d, 2, (int)LEAF); if (z >= top || k > 12) break; z += r * g.r(.55f, .8f); dx += R * g.r(-.18f, .34f); dy += R * g.r(-.24f, .24f); }
+	int skirt = 2 + (int)(g.u() * 4); for (int i = 0; i < skirt; i++) { float a = g.r(0, 6.2832f), r = R * g.r(.35f, .75f); grow(g, x + cosf(a) * R * 1.1f, y + sinf(a) * R * 1.1f, zb + r * g.r(.1f, .5f), r, d, 1, std::min((int)LEAF, 1)); }
 }
 // 一小片碎雲：順風拉長的淡絮，由兩三條接在一起的小泡串成，中間厚兩端細，不會是一顆光滑的球
 static void shred(Rng g, float x, float y, float zb, float r)
@@ -52,7 +57,7 @@ static void place()
 	const int M = 1024; std::vector<uint8_t> cov(M * M); size_t full = 0, want = (size_t)(COV * M * M); Rng g{(uint32_t)SEED * 7919u + 17}; int groups = 0, towers = 0;
 	for (int it = 0; it < 400000 && full < want; it++)
 	{
-		float2 c = F2(g.u(), g.u()); float f = field(c), Rg = min(260 * powf(max(g.u(), 1e-5f), -1 / 1.35f), 2700), need = lerp(.44f, .54f, saturate(Rg / 1800)); float life = g.u(); if (g.u() > smoothstep(need - .08f, need + .12f, f) * (cov[(size_t)(c.y * M) * M + (size_t)(c.x * M)] ? KEEP : 1.f)) continue; groups++;
+		float2 c = F2(g.u(), g.u()); float f = field(c), Rg = min(260 * powf(max(g.u(), 1e-5f), -1 / 1.35f), 2700), need = lerp(.44f, .54f, saturate(Rg / 1800)); float life = g.u(); if (g.u() > smoothstep(need - .08f, need + .12f, f) * (cov[(size_t)(c.y * M) * M + (size_t)(c.x * M)] ? KEEP : 1.f)) continue; groups++; Skip = Rg < 420 && hsh(it, 7, 3) / 4294967296.f > FRAG; const bool off = Skip; const float gh = hsh(it, 11, 9) / 4294967296.f < .8f ? LOW : TALL;
 		float el = g.r(1.f, 1.9f), an = g.r(-.5f, .5f), ca = cosf(an), sa = sinf(an), Hg = HMUL * lerp(230, 1250, powf(saturate(Rg / 2200), .75f)) * lerp(.45f, 1.15f, life), dn = life < .22f ? .45f : 1.f; int sd = (int)(g.u() * 1e6f);
 		// 群裡再分幾堆：堆和堆之間留溝，每堆自己的大小、高矮差很多
 		int ns = (int)(1 + Rg * Rg * el * 3.1416f / (DEN * 1e6f));
@@ -63,37 +68,38 @@ static void place()
 			for (int i = 0; i < n; i++)
 			{
 			float t = g.r(0, 6.2832f), e = i ? sqrtf(g.u()) * .95f : 0, px = sx + cosf(t) * e * Rs * 1.15f, py = sy + sinf(t) * e * Rs * .9f, x = c.x * L + px * ca - py * sa, y = c.y * L + px * sa + py * ca;
-			float R = i ? min(75 * powf(max(g.u(), 1e-4f), -1 / 2.1f), max(110, .42f * Rs)) : clamp(.5f * Rs, 80, 480), H = clamp(Hs * (1 - .7f * e * e) * g.r(.55f, 1.05f) * (i ? powf(min(R / 200, 1.3f), .4f) : 1), R * .8f, 1500); H = H / powf(1 + powf(H / 1250, 4), .25f); R = min(R, 90 + .75f * H); float td = dn * (q > .85f ? g.r(.4f, 1) : 1); tower(g, x, y, R, H, td); towers++;
+			float R = i ? min(75 * powf(max(g.u(), 1e-4f), -1 / 2.1f), max(110, .42f * Rs)) : clamp(.5f * Rs, 80, 480), H = clamp(Hs * (1 - .7f * e * e) * g.r(.55f, 1.05f) * (i ? powf(min(R / 200, 1.3f), .4f) : 1), R * .8f, 1500); H = H / powf(1 + powf(H / 1250, 4), .25f); R = min(R, 90 + .75f * H); float td = dn * (q > .85f ? g.r(.4f, 1) : 1); if (LOW == 1 && TALL == 1) tower(g, x, y, R, H, td); else { Skip = true; tower(g, x, y, R, H, td); Skip = off; Rng h{(uint32_t)it * 2246822519u + (uint32_t)(k * 131 + i) * 104729u}; H = min(max(H * gh, .6f * R), min(1500, 2.6f * R + 60)); tower(h, x, y, R, H, td); } towers++;
 			// 又高又細的塔旁邊補高矮不同的肩膀，不然遠看是插在雲上的柱子。用自己的亂數，別的雲不會動
 			if (SLIM > 0 && H > SLIM * R && H > 350) { Rng h{(uint32_t)it * 2654435761u + (uint32_t)(k * 97 + i) * 7919u}; int m = 3 + (int)(h.u() * 3); float a0 = h.r(0, 6.2832f); for (int j = 0; j < m; j++) { float w = a0 + 6.2832f * (j + h.r(-.3f, .3f)) / m, o = R * h.r(.75f, 1.45f), e = H * h.r(.3f, .78f) * (o > 1.1f * R ? .75f : 1.f); tower(h, x + cosf(w) * o, y + sinf(w) * o, max(R * h.r(.5f, .95f), .36f * e), e, td); } }
 			int X = (int)floorf(x / L * M), Y = (int)floorf(y / L * M), w = (int)(R * 1.35f / (L / M)) + 0; for (int j = -w; j <= w; j++) for (int k = -w; k <= w; k++) if (j * j + k * k <= w * w) { uint8_t &o = cov[(size_t)((Y + j) & (M - 1)) * M + ((X + k) & (M - 1))]; if (!o) o = 1, full++; }
 			}
 		}
 		// 群邊緣剝落的碎雲：小、淡、大小差很多
-		int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); bool alone = field(F2(x / L, y / L)) < .48f;      // 底下沒有薄層托著＝孤零零的
-			for (int j = 0; j < k; j++) { Ball b = {x + g.r(-1.6f, 1.6f) * r, y + g.r(-1, 1) * r, zb + g.r(.2f, 1.3f) * r, r * g.r(.6f, 1), g.r(.15f, .5f)}; if (!alone) B.push_back(b); } if (alone) shred(Rng{(uint32_t)it * 2654435761u + (uint32_t)i}, x, y, zb, r); }
+		Skip = false; int m = (int)(3 + Rg / 130); for (int i = 0; i < m; i++) { float a = g.r(0, 6.2832f), q = 1 + .75f * g.u() * g.u() + .05f; float x = c.x * L + cosf(a) * q * Rg * el, y = c.y * L + sinf(a) * q * Rg, r = g.r(38, 60) * powf(max(g.u(), .02f), -.35f); float zb = baseZ(F2(x / L, y / L)); int k = 1 + (int)(g.u() * 4); bool alone = field(F2(x / L, y / L)) < .48f, few = hsh(it, i, 5) / 4294967296.f < FRAG;      // 底下沒有薄層托著＝孤零零的
+			for (int j = 0; j < k; j++) { Ball b = {x + g.r(-1.6f, 1.6f) * r, y + g.r(-1, 1) * r, zb + g.r(.2f, 1.3f) * r, r * g.r(.6f, 1), g.r(.15f, .5f)}; if (!alone && few) B.push_back(b); } if (alone && few) shred(Rng{(uint32_t)it * 2654435761u + (uint32_t)i}, x, y, zb, r); }
 	}
 	fprintf(stderr, "群 %d 塔 %d 泡 %zu\n", groups, towers, B.size());
 }
 int main(int c, char **v)
 {
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
-	const float FAR = 384; std::vector<float> S(N * NZ, -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
+	const float FAR = 384; std::vector<float> S(N * NZ, BLEND > 0 ? 0.f : -FAR), D; const size_t A = (size_t)AX * AX; std::vector<float> Dn(A * AZ, 0.f);
 	// 蓋泡泡：依 y 分帶，每條帶一個執行緒，順序固定
-	const int BW = 32, NB = NX / BW; std::vector<std::vector<uint32_t>> bin(NB); for (uint32_t i = 0; i < B.size(); i++) { float w = B[i].r + 90; int a = (int)floorf((B[i].y - w) / DX), b = (int)floorf((B[i].y + w) / DX) + 1; for (int k = a >> 5; k <= b >> 5; k++) bin[k & (NB - 1)].push_back(i); }
+	const int BW = 32, NB = NX / BW; std::vector<std::vector<uint32_t>> bin(NB); for (uint32_t i = 0; i < B.size(); i++) { float w = B[i].r + max(5 * BLEND + 20, 90); int a = (int)floorf((B[i].y - w) / DX), b = (int)floorf((B[i].y + w) / DX) + 1; for (int k = a >> 5; k <= b >> 5; k++) bin[k & (NB - 1)].push_back(i); }
 	par(NB, [&](int bi) { for (uint32_t i : bin[bi]) {
-		const Ball &b = B[i]; float w = b.r + 70; int x0 = (int)floorf((b.x - w) / DX), x1 = (int)floorf((b.x + w) / DX), z0 = std::max(0, (int)floorf((b.z - w - Z0) / DZ)), z1 = std::min(NZ - 1, (int)floorf((b.z + w - Z0) / DZ));
+		const Ball &b = B[i]; float w = b.r + max(5 * BLEND, 70); int x0 = (int)floorf((b.x - w) / DX), x1 = (int)floorf((b.x + w) / DX), z0 = std::max(0, (int)floorf((b.z - w - Z0) / DZ)), z1 = std::min(NZ - 1, (int)floorf((b.z + w - Z0) / DZ));
 		for (int yy = 0; yy < BW; yy++) { int y = bi * BW + yy; float dy = (y + .5f) * DX - b.y; dy -= L * roundf(dy / L); if (fabsf(dy) > w) continue; for (int z = z0; z <= z1; z++) { float dz = (Z0 + (z + .5f) * DZ - b.z) * (Z0 + (z + .5f) * DZ < b.z ? 1.f : 1.05f), k2 = dy * dy + dz * dz; if (k2 > w * w) continue; for (int x = x0; x <= x1; x++) {
-			float dx = (x + .5f) * DX - b.x, s = b.r - sqrtf(dx * dx + k2); if (s < -70) continue; float &o = S[id(x, y, z)], h = max(18 - fabsf(o - s), 0); o = max(o, s) + h * h / 72; if (s > -45) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + ((x & (NX - 1)) / 2)]; if (yy % 2 == 0 && x % 2 == 0) e = max(e, b.d * saturate((s + 45) / 55)); } } } } } });
+			float dx = (x + .5f) * DX - b.x, s = b.r - sqrtf(dx * dx + k2); if (s < -max(5 * BLEND, 70)) continue; float &o = S[id(x, y, z)]; if (BLEND > 0) o += expf(s / BLEND); else { float h = max(18 - fabsf(o - s), 0); o = max(o, s) + h * h / 72; } if (s > -45) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + ((x & (NX - 1)) / 2)]; if (yy % 2 == 0 && x % 2 == 0) e = max(e, b.d * saturate((s + 45) / 55)); } } } } } });
+	if (BLEND > 0) par((int)(S.size() / NX), [&](int i) { float *o = &S[(size_t)i * NX]; for (int x = 0; x < NX; x++) o[x] = o[x] > 0 ? max(BLEND * (logf(o[x]) - FILL), -FAR) : -FAR; });
 	B.clear(); B.shrink_to_fit(); fprintf(stderr, "蓋好\n");
 	// 扭一點（圓球感不見）、切平雲底、由外往內刻三級、加上塔間薄層
 	std::vector<float> Q(S.size()); const float2 dum = F2(0, 0); (void)dum;
 	par(NX, [&](int y) { for (int x = 0; x < NX; x++) {
 		float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float f = field(uv), zb = baseZ(uv); float2 wuv = uv + F2(pn(uv, 40, 40, 60) - .5f, pn(uv, 40, 40, 61) - .5f) * .012f;
 		// 薄層：疏密圖中等以上的地方才有。底平、頂上一團團鼓起；離中心越遠越薄，先裂成一朵朵再散掉，邊緣不會是一刀切
-		float4 c1 = Sh.at(F3(wuv.x * 26, wuv.y * 34, .37f)), c2 = Sh.at(F3(uv.x * 90 + .1f * c1.y, uv.y * 110 + .1f * c1.z, .71f)); float core = 1000 * (f - .475f);
+		float4 c1 = Sh.at(F3(wuv.x * 26, wuv.y * 34, .37f)), c2 = Sh.at(F3(uv.x * 90 + .1f * c1.y, uv.y * 110 + .1f * c1.z, .71f)); float core = 1000 * (f - THIN);
 		float th = SHEET * (core + 200 * (pn(wuv, 48, 100, 40) - .5f) + 420 * (c1.y - .54f) + 260 * (c2.y - .53f) + 110 * (c2.z - .53f)); th = 300 * (1 - expf(-max(th, 0) / 260)) - (th < 0 ? -th : 0);
 		float zs = zb + 20 + 80 * (pn(uv, 25, 25, 43) - .5f), dsh = SD * lerp(.02f, .16f, saturate(pn(wuv, 45, 90, 44) * 1.2f - .4f + th / 400));
 		for (int z = 0; z < NZ; z++)
@@ -104,9 +110,10 @@ int main(int c, char **v)
 			if (s > -60 && s < 200)
 			{
 				float4 b = Sh.at(F3(uv.x * P2 + .13f * a.y, uv.y * P2 + .13f * a.z, h * P2 / L)), e = Sh.at(F3(uv.y * P3 + .1f * b.y, uv.x * P3 + .1f * b.z, h * P3 / L)); float up = smoothstep(zb, zb + 350, h), ed = 1 - smoothstep(40, 200, s);
+				if (NUB > 0) { float4 n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); }; s += NUB * up * (110 * (bil(n.x) - .55f) + 60 * (bil(b.x) - .55f) + 34 * (bil(e.x) - .55f)); }
 				s -= CARVE * ed * (150 * (b.y - .47f) + 90 * (b.z - .49f) + lerp(35.f, 70.f, up) * (e.y - .50f) + 45 * (e.z - .5f));
 			}
-			float bot = (h - zb) * .8f + 22 * (a.x - .5f); s = min(s, bot);
+			if (ROUND > 0) { float bot = h - zb - WAVE * (c1.z - .52f) - .5f * WAVE * (a.y - .52f), hb = max(ROUND - fabsf(s - bot), 0); s = min(s, bot) - hb * hb / (4 * ROUND); } else s = min(s, (h - zb) * .8f + 22 * (a.x - .5f));
 			float sh = th < 0 ? th * .5f - fabsf(h - zs) : min((h - zs) * .8f, (zs + th - h) * .8f); if (sh > s) { s = sh; }
 			if (sh > -30 && z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = max(e, dsh * saturate((sh + 30) / 40)); }
 			Q[id(x, y, z)] = clamp(s, -FAR, 256);

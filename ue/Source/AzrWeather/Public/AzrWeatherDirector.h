@@ -35,6 +35,9 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 	GENERATED_BODY()
 
 public:
+	/** 鏡頭前幾公尺內的雲慢慢變淡（m，0＝照雲著色器的 60 m）。畫面裡有飛機時由錄影程式縮短，飛機進雲才會被雲遮住 */
+	float VolNearFadeM = 0.f;
+	double SunElevationDeg() const { return SunState.elevationDeg; }
 	AAzrWeatherDirector();
 
 	virtual void BeginPlay() override;

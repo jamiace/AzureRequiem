@@ -7,13 +7,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import flight_pa
 H, WIND, STEP, NEAR = f.HZ, 7.2, 12, (90, 180, 280, 400)
 
 
+def edge(e, n):
+    """雲區西緣，同 AzrCloudVol.ush 的 AzrVol_Edge"""
+    c = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+    w = -16000 + 9000 * np.sin(n / 23000 + .9) + 5000 * np.sin(n / 8300 + e / 19000 + 2.1) + 2500 * np.sin(n / 3700 - e / 5200); return 300 * c(0, 35000, w - e) * c(-290000, -250000, e)
+
+
 def dist(S, q):
     """離雲面多遠（m，正＝裡面）；座標同 AzrCloudVol.ush 的 AzrVol_Uvw"""
     e, n, z = q[:, 2] - WIND * q[:, 0] - 30000, q[:, 1] - 14000, q[:, 3]
     p = np.stack([np.clip((z - 700) / 32 - .5, 0, 63), ((e * .421036 + n * .907044) / 87100 + .8) % 1 * 2048 - .5, ((e * -.907044 + n * .421036) / 87100 + .5) % 1 * 2048 - .5]); i = np.floor(p).astype(int); r = 0
     for k in range(8):
         a = [k >> b & 1 for b in range(3)]; w = np.prod([(p - i)[b] if a[b] else 1 - (p - i)[b] for b in range(3)], 0); r = r + w * S[np.clip(i[0] + a[0], 0, 63), (i[1] + a[1]) % 2048, (i[2] + a[2]) % 2048]
-    over = np.maximum(np.maximum(700 - z, z - 2748), 0); return np.where(over > 0, -192 - over, r * 640 / 255 - 384)
+    over = np.maximum(np.maximum(700 - z, z - 2748), 0); return np.where(over > 0, -192 - over, r * 640 / 255 - 384 - edge(q[:, 2] - WIND * q[:, 0], q[:, 1]))
 
 
 def view(S, q):
