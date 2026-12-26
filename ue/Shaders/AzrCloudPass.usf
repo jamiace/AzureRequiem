@@ -681,6 +681,32 @@ void VelocityCS(uint2 px : SV_DispatchThreadID)
 #endif
 
 // =====================================================================================================
+#if AZRP_SEASKY
+// 海面映的天空小圖（128×32，AzrOceanV2.ush 的 AzrV2_SkyRow 讀，列的意思要一樣）。原本海面每個像素自己往左右讀 9～25 次再平均，可是答案只跟方位、仰角有關。
+// 左右平均的寬度、收邊同 AzrV2_SkyBand 和 hz49；每 2 度讀一次，天邊的雲縫不會在海上印出直條
+TextureCube SkyTex;
+SamplerState SkySmp;
+float SkyMaxMip;
+float3 AzrP_SeaSky(float2 d, float z, float rough, float wide)
+{
+	const float lod = max(SkyMaxMip - 2.0 + 1.2 * log2(rough), 0.0); float3 r = 0.0; float ws = 0.0;
+	[loop] for (int j = -12; j <= 12; j++) { const float a = wide * float(j), c = cos(float(j) * 0.120830), w = c * c; r += SkyTex.SampleLevel(SkySmp, normalize(float3(d.x - d.y * a, d.y + d.x * a, z)), lod).rgb * w; ws += w; }
+	return r / ws;
+}
+void SeaSkyPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
+{
+	const float az = 6.2831853 * SvPos.x / 128.0; const int row = int(SvPos.y); const float2 d = float2(cos(az), sin(az)); const float hi = float(row - 5) / 11.0, lo = float(row - 17) / 14.0; float3 c;
+	if (row == 0) c = AzrP_SeaSky(d, 0.034, 0.16, 0.0245);
+	else if (row == 1) c = AzrP_SeaSky(d, 0.030, 0.08, 0.035);
+	else if (row == 2) c = SkyTex.SampleLevel(SkySmp, normalize(float3(d, 0.55)), SkyMaxMip - 2.0).rgb;
+	else if (row <= 4) c = SkyTex.SampleLevel(SkySmp, float3(0.0, 0.0, 1.0), SkyMaxMip - 2.0).rgb;
+	else if (row <= 16) c = AzrP_SeaSky(d, 0.03 + 0.72 * hi * hi, 0.30, 0.035);
+	else c = AzrP_SeaSky(d, 0.025 + 0.475 * lo * lo, 0.09, 0.035);
+	Out = float4(c, 1.0);
+}
+#endif
+
+// =====================================================================================================
 #if AZRP_SHOWSKY
 TextureCube SkyTex;
 SamplerState SkySmp;
