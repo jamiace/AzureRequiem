@@ -31,6 +31,7 @@ static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛�
 
 static TAutoConsoleVariable<int32> CVarF14EnvFaces(TEXT("azr.F14EnvFaces"), 1, TEXT("飛機四周實景：1＝開場拍滿 60 格後每格只拍一面，六格輪一圈（ROG 12-26 實測每格省 13 ms，反光看不出差別；穿厚雲還沒驗）；0＝每格六面全拍；2＝同 1 但不做模糊層（比對用）"));
 static TAutoConsoleVariable<int32> CVarF14NightMoon(TEXT("azr.F14NightMoon"), 1, TEXT("只照飛機的夜間月光（整組照網頁版 aircraftNight）：1＝開、0＝關。太陽 10 度以上沒有作用"));
+static TAutoConsoleVariable<float> CVarF14NightTone(TEXT("azr.F14NightTone"), 1.6f, TEXT("月光和夜間補光再乘多少：Unreal 夜裡的調色把暗處壓得比網頁版深，同角度並排量出來的倍率（ue/docs/f14.md）"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
@@ -251,7 +252,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		if (bOn || bNightMoon)
 		{
 			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
-			bNightMoon = bOn; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, L.amb), C(L.col.x, L.col.y, L.col.z, L.dirK), Fi(L.fill.x, L.fill.y, L.fill.z, 0);
+			bNightMoon = bOn; const float Tn = CVarF14NightTone.GetValueOnGameThread(); const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, L.amb), C(L.col.x * Tn, L.col.y * Tn, L.col.z * Tn, L.dirK), Fi(L.fill.x * Tn, L.fill.y * Tn, L.fill.z * Tn, 0);
 			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); }
 		}
 	}
