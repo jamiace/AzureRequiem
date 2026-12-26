@@ -145,8 +145,10 @@ def trans(sk):      # [高度 64][當地仰角 128]：render.cpp light() 的格�
 def moonlux(mel, P): return P["moon"] * float(ss((mel - 3) / 7))      # 月亮 3～10 度漸亮：貼地平線的月光是橘褐色，照在暮色的藍灰雲上會髒【提案】
 
 
-DAYCON, DAYSAT = 1.50, 0.80      # 白天的中間調反差、飽和，同 TrueSunShadowSoft
-def grade(el): w = haze(el); y = float(ss((el - 8) / 6)); con = 1.35 + (DAYCON - 1.35) * float(ss((el - 2) / 7)); m = lambda a, b: a + (b - a) * w; return dict(ColorContrast=con, ColorSaturation=1.12 + (DAYSAT - 1.12) * y, ColorContrastShadows=m(.76, .90) * 1.35 / con, ColorGainShadows=[m(1., 1.9)] * 3, ColorCorrectionShadowsMax=m(.09, .14), FilmToe=m(.55, .33))      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
+DAYCON, DAYSAT = 1.45, 1.0      # 白天的中間調反差、飽和，同 TrueSunShadowSoft
+def grade(el):      # 對兩支客機影片的顏色配的（15:48，雲的暗、中、亮三群和 6.5、12 度的天空）：肩部 .26 → .35，受光的雲才留得住鼓凹，不會一整片白；趾部、暗部反差放鬆，上方的天空才不會壓成墨藍【提案】
+    w = haze(el); y = float(ss((el - 8) / 6)); con = 1.35 + (DAYCON - 1.35) * float(ss((el - 2) / 7)); m = lambda a, b: a + (b - a) * w; t = 1 - (1 - w) * (1 - float(ss((el - 1) / 5)))      # t＝入夜 0，太陽 −6 度以上 1
+    return dict(ColorContrast=con, ColorSaturation=1.12 + (DAYSAT - 1.12) * y, ColorContrastShadows=(m(.76, .90) * 1.35 / con) * (1 - y) + .60 * y, ColorGainShadows=[m(1., 1.9)] * 3, ColorCorrectionShadowsMax=m(.09, .14), FilmToe=.55 - .22 * t - .08 * y, FilmShoulder=.26 + .09 * t)      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
 
 
 def white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + (400. + 600. * float(ss((13 - el) / 6))) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el)      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
