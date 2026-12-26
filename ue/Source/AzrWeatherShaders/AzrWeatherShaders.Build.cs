@@ -8,7 +8,6 @@ public class AzrWeatherShaders : ModuleRules
 	public AzrWeatherShaders(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "RenderCore", "Renderer", "RHI", "Projects" });      // AzrCloudMotion：全域著色器一定要在 PostConfigInit 登記，所以放這裡
-		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("Renderer"), "Internal"));      // PostProcess/PostProcessInputs.h
+		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "RenderCore" });
 	}
 }

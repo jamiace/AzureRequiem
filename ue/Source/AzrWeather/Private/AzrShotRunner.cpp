@@ -669,12 +669,6 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		if (bFlyDump && GJpgPending > 24) return;
 		FlyTime += DeltaSeconds;
 		PlaceFly(FlyTime);
-		// -AzrFlyCmd=azr.CloudMotion 1@2.5：飛到第 2.5 秒時下一個主控台命令（同一趟裡比前後用）
-		FString FC, FCCmd, FCAt;
-		if (!bFlyCmdDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCmd="), FC, false) && FC.Split(TEXT("@"), &FCCmd, &FCAt) && FlyTime >= FCString::Atod(*FCAt))
-		{
-			bFlyCmdDone = true; GEngine->Exec(GetWorld(), *FCCmd); UE_LOG(LogAzrShots, Log, TEXT("錄影第 %.2f 秒下命令：%s"), FlyTime, *FCCmd);
-		}
 		// -AzrFlyWeather=rain@5：飛到第 5 秒時切成這種天氣，照遊戲裡的過渡慢慢變（錄晴轉雨用）
 		FString FW, FWName, FWAt;
 		if (!bFlyWeatherDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyWeather="), FW, false) && FW.Split(TEXT("@"), &FWName, &FWAt) && FlyTime >= FCString::Atod(*FWAt))

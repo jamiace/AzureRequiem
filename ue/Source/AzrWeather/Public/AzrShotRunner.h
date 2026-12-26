@@ -74,7 +74,6 @@ private:
 	FString FlyPreset;
 	bool bFlyDump = false;
 	bool bFlyWeatherDone = false;      // -AzrFlyWeather=天氣@秒 已經切過
-	bool bFlyCmdDone = false;
 	int32 FlyEvery = 1;      // -AzrFlyEvery=n：每 n 格存一張圖（長時間錄影用）
 	double FlyTime = 0;
 	double FlyLastReal = 0;
