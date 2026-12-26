@@ -392,11 +392,13 @@ float AzrV2_SunVis(Texture2D V, SamplerState S, float Occ)      //occ
 	float a = 0.25 * (V.SampleLevel(S, float2(0.25, 0.25), 0.0).r + V.SampleLevel(S, float2(0.75, 0.25), 0.0).r + V.SampleLevel(S, float2(0.25, 0.75), 0.0).r + V.SampleLevel(S, float2(0.75, 0.75), 0.0).r);      //occ
 	return lerp(1.0, smoothstep(AZR_OCC_TH.x, AZR_OCC_TH.y, a), saturate(Occ));      //occ
 }      //occ
-/** 固定立體雲：這一塊海面看得到太陽幾成。雲影在太陽 3 度以下會漸漸收淡（AzrSun_Vol 的 K），先還原成沒收淡的；太陽更低、雲影算不準時接回鏡頭看到的 Cam */
+/** 固定立體雲：這一塊海面看得到太陽盤幾成。Lit 是「收到幾成陽光」，再厚的雲也留三成（從旁邊散進來的光，AzrSea_Through），那三成不會有倒影；
+    所以反算回雲有多厚，只留直接穿過來的那一份。太陽 3 度以下雲影算不準，接回鏡頭看到的 Cam */
 float AzrV2_PixVis(float Cam, float Lit, float VolK, float SinEl)
 {
-	float w = smoothstep(0.02, 0.05, SinEl), k = VolK * w;
-	return k < 0.01 ? Cam : lerp(Cam, smoothstep(AZR_OCC_TH.x, AZR_OCC_TH.y, saturate((Lit - 1.0 + k) / k)), w);
+	float w = smoothstep(0.02, 0.05, SinEl), k = VolK * w; if (k < 0.01) return Cam;
+	float x = max((Lit - 1.0 + k) / k - 0.31, 0.0) / 0.69, tau = (1.0 / max(x, 1e-3) - 1.0) / lerp(1.7, 0.8, smoothstep(0.42, 0.90, SinEl));      // AzrSea_Through 的反函數，兩邊要一起改
+	return lerp(Cam, smoothstep(AZR_OCC_TH.x, AZR_OCC_TH.y, exp(-max(tau, 0.0))), w);
 }
 /** 太陽倒影的顏色（亮度 1）：太陽 8 度以上用陽光穿過大氣後的顏色（tools/ue/sunlight/light.py 同一個大氣算的海平面透射率，8 度、14 度各一個），3 度以下維持日落調好的橘金 Dusk。
     原本不管幾度都摻六成以上的橘，17:22 天還是白的、倒影卻是橘紅；MPC 的 SunE 是舊網頁大氣，9 度仍偏橘，所以不用它【提案】 */
@@ -939,7 +941,9 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			o49 = o49 * (1.0 - 0.8 * sp49) + hue * (ls49 * (0.55 + 2.9 * G49 + 8.0 * G49 * G49 * G49 * smoothstep(0.55, 1.0, sp49 * min(hg54, 1.0))) * sp49 * hg54 * lerp(0.70, 1.6, exp(-tanC / 0.08)));      //cu57
 		}      //cu49
 		O.Sss = lerp(O.Sss, (o49 * (1.0 - i49) + is49 * i49) * (1.0 - O.Foam), k49);      //cu49
-		O.Scat = lerp(O.Scat, wat49 * csLit, k49); AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - k49);      // 引擎自己的倒影和太陽亮點關掉，不重複疊      //cu49
+		// 太陽、月亮很低時，光斜斜進水：每單位海面收到的只有 sin(仰角)，又先反射掉一部分。引擎的單層水沒算這兩項，低太陽會把水照成墨綠；這裡補上（.66＝折射後的光最斜也有這麼直）
+		float se49 = max(sin(radians(el49)), 0.0), fs49 = 0.02 + 0.98 * pow(1.0 - se49, 5.0) * 0.6; float3 dir49 = C49 * (PI * 0.66);
+		O.Scat = lerp(O.Scat, wat49 * csLit * (dir49 * min(se49 * (1.0 - fs49) / 0.66, 1.0) + shSky) / max(dir49 + shSky, 1e-6), k49); AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - k49);      // 引擎自己的倒影和太陽亮點關掉，不重複疊      //cu49
 	}      //cu49
 	// 白天面向太陽：引擎的太陽反光整塊超過白、糊成一片死白（多雲 16:30 實拍）。太陽那一側平均留四成多，並照小浪面有亮有暗，看得出是一粒粒閃光。背對太陽、灰天、日落日出不變【提案】      //gl26
 	float k26 = AZR_SEA26_GLARE * (1.0 - AZR_SEA22_DAY) * smoothstep(9.0, 15.0, SunDir.w) * (1.0 - smoothstep(60.0, 75.0, SunDir.w));      //gl26
