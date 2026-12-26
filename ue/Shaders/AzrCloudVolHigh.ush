@@ -139,22 +139,36 @@ float3 AzrHi_Weave3(float3 m, float L, float o) { float u = m.x / L, v = m.y / L
 //   改成細節只長在兩片薄面上（層中間上下各 AZRH_LEAF），視線穿過哪一片的哪一點就讀那一點：多厚、多高不變，不會抹掉，也沒有直立的柱子可以排成放射狀。
 //   絲順著這一層的走向拉長（u），另一片換一塊雜訊；大塊推小塊，小到約 20 m。遠到一個像素看不見就收掉
 static const float AZRH_LEAF = 60.0;
-float3 AzrHi_Fil(float2 p, float c, float s, float o, float pix, AZRH_ARGS)
+// 風在這裡往哪吹、把整片推彎多少：走向每 4～11 公里慢慢轉，左右約 20 度，整片才不會像同一把梳子梳的。用正弦算，不讀雜訊圖（圖一格 70 m，推多了絲中間會有折角）
+float3 AzrHi_Bend(float2 p, float c, float s)
 {
-	// 傳回：x＝粗的雲束（寬約 150～300 m、長一公里多），y＝細絲，z＝這裡該細還是該平順（1～2 公里一塊）。整片順著同一個風向慢慢彎
-	float4 h = AZRH_N(F3(p.x / 9400.0 + 0.2, p.y / 9400.0 + 0.6, o), 0.0); float u = p.x * c + p.y * s + 700.0 * (h.x - 0.5), v = p.y * c - p.x * s + 1000.0 * (h.y - 0.514);
-	float4 b = AZRH_N(F3(u / 7600.0 + 0.17 * v / 1500.0, v / 1500.0 - 0.11 * u / 7600.0, o + 0.37 + 0.29 * v / 1500.0), 0.0); u += 300.0 * (b.x - 0.5); v += 90.0 * (b.w - 0.5);
-	float4 e = AZRH_N(F3(u / 3400.0 + 0.23 * v / 560.0, v / 560.0 - 0.14 * u / 3400.0, o + 0.71 + 0.31 * v / 560.0), max(log2(pix * 128.0 / 560.0) + 0.5, 0.0)); u += 90.0 * (e.x - 0.5); v += 26.0 * (e.w - 0.5);
-	float4 k = AZRH_N(F3(u / 1500.0 + 0.29 * v / 260.0, v / 260.0 - 0.17 * u / 1500.0, o + 0.13 + 0.33 * v / 260.0), max(log2(pix * 128.0 / 260.0) + 0.8, 0.0));
-	return F3(1.1 * (b.y - 0.514) + 0.8 * (b.z - 0.523), 0.5 * (e.y - 0.514) + 0.6 * (e.z - 0.523) + (1.0 - smoothstep(9.0, 26.0, pix)) * (0.55 * (k.y - 0.514) + 0.35 * (k.z - 0.523)), 0.55 * h.w + 0.45 * b.w);
+	float a = p.x * 0.00058 + p.y * 0.00031 + 0.7, b = p.y * 0.00072 - p.x * 0.00043 + 2.9, g = p.x * 0.00103 + p.y * 0.00094 + 4.1, h = p.x * 0.00131 - p.y * 0.00062 + 1.3;
+	float ca = 250.0 * cos(a), cb = 190.0 * cos(b), cg = 85.0 * cos(g), ch = 70.0 * cos(h);
+	float2 q = F2(c + 0.00031 * ca + 0.00072 * cb + 0.00094 * cg - 0.00062 * ch, s - 0.00058 * ca + 0.00043 * cb - 0.00103 * cg - 0.00131 * ch); float k = 1.0 / sqrt(q.x * q.x + q.y * q.y);
+	return F3(q.x * k, q.y * k, 250.0 * sin(a) + 190.0 * sin(b) + 85.0 * sin(g) + 70.0 * sin(h));
 }
-// 一片薄面的濃度。順著風前後各讀兩次再平均，雲束和破洞就順風拉長（大塊的位置不動；兩端讀較糊的，小雲塊才不會變成一格格的梯子）；上風比較濃的地方是下風尾巴，細絲只長在那裡和薄的地方，厚的中間平順
-float AzrHi_LeafY(float a, float b, float c, float d, float e, float3 n)
+float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { if (k < 0.5) return AzrHi_Ci1(p.x, p.y, pix, AZRH_PASS).y; return AzrHi_Ci2(p.x, p.y, pix, AZRH_PASS).x; }
+// 一片薄面上這一點的濃度。kind：0 下面那層、1 上面那層；c、s＝那一層的走向；o＝換一塊雜訊
+float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZRH_ARGS)
 {
-	float y = 0.12 * a + 0.23 * b + 0.30 * c + 0.23 * d + 0.12 * e, tail = saturate(0.5 + 4.0 * (a + b - d - e) * 0.5), thin = 1.0 - smoothstep(0.18, 0.55, y), has = smoothstep(0.015, 0.07, y);      // has：沒有雲的地方細節歸零，藍天才乾淨
-	float z = smoothstep(0.52 - 0.03, 0.52 + 0.07, n.z) * lerp(0.0, 1.0, max(tail * 0.7, thin));
-	y = max(y * (1.0 + has * (1.3 * n.x + 3.0 * z * n.y)) + has * thin * (0.30 * n.x + 0.22 * z * n.y) * smoothstep(0.0, 0.10, y), 0.0);
-	float cut = lerp(0.075, 0.045, tail); return y * smoothstep(cut * 0.35, cut * lerp(1.8, 4.0, tail), y);
+	float y0 = AzrHi_CiOf(kind, p, pix, AZRH_PASS); float3 w = AzrHi_Bend(p, c, s);
+	float u = p.x * c + p.y * s, v = p.y * c - p.x * s + w.z;
+	float4 h = AZRH_N(F3(p.x / 9400.0 + 0.2, p.y / 9400.0 + 0.6, o), 0.0); u += 500.0 * (h.x - 0.5); v += 420.0 * (h.y - 0.514);
+	// 粗的雲束（寬約 150～300 m、長一公里多），再分細絲
+	float4 b = AZRH_N(F3(u / 8600.0 + 0.17 * v / 1500.0, v / 1500.0 - 0.11 * u / 8600.0, o + 0.37 + 0.29 * v / 1500.0), 0.0); u += 300.0 * (b.x - 0.5); v += 90.0 * (b.w - 0.5);
+	// 順風拖尾：往上風讀三次。長短一區一區不同，差三倍；迎風那側維持原本的邊，只有下風側拉絲（照片 54、21）
+	float l = 240.0 * lerp(0.4, 1.3, smoothstep(0.35, 0.65, 0.7 * h.w + 0.3 * b.w)); float2 g = F2(w.x * l, w.y * l);
+	float y1 = AzrHi_CiOf(kind, F2(p.x - g.x, p.y - g.y), max(pix, 70.0), AZRH_PASS), y2 = AzrHi_CiOf(kind, F2(p.x - 2.0 * g.x, p.y - 2.0 * g.y), max(pix, 130.0), AZRH_PASS), y3 = AzrHi_CiOf(kind, F2(p.x - 3.1 * g.x, p.y - 3.1 * g.y), max(pix, 200.0), AZRH_PASS);
+	float av = 0.31 * y0 + 0.29 * y1 + 0.23 * y2 + 0.17 * y3, y = lerp(av, max(av, y0), 0.45); if (y < 0.004) return 0.0;
+	float tail = saturate(0.15 + 5.0 * (av - y0)), thin = 1.0 - smoothstep(0.18, 0.55, y), has = smoothstep(0.015, 0.07, y);      // has：沒有雲的地方細節歸零，藍天才乾淨
+	float4 e = AZRH_N(F3(u / 3700.0 + 0.23 * v / 560.0, v / 560.0 - 0.14 * u / 3700.0, o + 0.71 + 0.31 * v / 560.0), max(log2(pix * 128.0 / 560.0) + 0.5, 0.0)); u += 90.0 * (e.x - 0.5); v += 18.0 * (e.w - 0.5);
+	float4 k = AZRH_N(F3(u / 1900.0 + 0.29 * v / 260.0, v / 260.0 - 0.17 * u / 1900.0, o + 0.13 + 0.33 * v / 260.0), max(log2(pix * 128.0 / 260.0) + 0.8, 0.0));
+	float n = 1.1 * (b.y - 0.514) + 0.8 * (b.z - 0.523), f = 0.5 * (e.y - 0.514) + 0.6 * (e.z - 0.523) + (1.0 - smoothstep(9.0, 26.0, pix)) * (0.55 * (k.y - 0.514) + 0.35 * (k.z - 0.523));
+	float fp = f > 0.0 ? 1.25 * f : max(0.8 * f, -0.13);      // 加強只往濃的加，往淡有上限：不然雲裡會有一道道深色小刻痕
+	// 細絲只長在下風側和薄的地方，厚的中間平順；另外約三分之一的地方整塊沒有細絲
+	float z = smoothstep(0.53 - 0.03, 0.53 + 0.07, 0.55 * h.w + 0.45 * b.w) * max(tail, 0.6 * thin + 0.1);
+	y = max(y * (1.0 + has * (1.7 * lerp(1.0, 0.75, tail) * n + 5.0 * z * fp)) + has * thin * tail * (0.12 * n + 0.18 * z * fp) * smoothstep(0.0, 0.10, y), 0.0);
+	float cut = lerp(0.085, 0.022, tail); return y * smoothstep(cut * 0.35, cut * lerp(1.7, 6.0, tail), y);
 }
 // 冰晶往下掉、被風拖著走：同一條雲絲低處偏向一邊，飛穿過去才是立體的，不是一張紙
 // d、s＝視線方向、這一點的實際斜率（離地面高度每公尺變多少）
@@ -184,8 +198,8 @@ float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
 		for (int j = 0; j < 2; j++)
 		{
 			float q1 = j > 0 ? u1 : 1.0 - u1, q2 = j > 0 ? u2 : 1.0 - u2, l = j > 0 ? AZRH_LEAF : -AZRH_LEAF, k1 = (l + z1 - m.z) / s, k2 = (l + z2 - m.z) / s; float2 a = F2(m.x + d.x * k1, m.y + d.y * k1), b = F2(m.x + d.x * k2, m.y + d.y * k2);
-			if (b1 && q1 > 0.0) G += q1 * AzrHi_LeafY(AzrHi_Ci1(a.x - 270.0, a.y - 468.0, max(pix, 240.0), AZRH_PASS).y, AzrHi_Ci1(a.x - 135.0, a.y - 234.0, max(pix, 130.0), AZRH_PASS).y, AzrHi_Ci1(a.x + 0.0, a.y + 0.0, pix, AZRH_PASS).y, AzrHi_Ci1(a.x + 135.0, a.y + 234.0, max(pix, 130.0), AZRH_PASS).y, AzrHi_Ci1(a.x + 270.0, a.y + 468.0, max(pix, 240.0), AZRH_PASS).y, AzrHi_Fil(a, 0.5, 0.866, j > 0 ? 0.11 : 0.53, pix, AZRH_PASS));
-			if (b2 && q2 > 0.0) Y += q2 * AzrHi_LeafY(AzrHi_Ci2(b.x - 522.0, b.y - 140.0, max(pix, 240.0), AZRH_PASS).x, AzrHi_Ci2(b.x - 261.0, b.y - 70.0, max(pix, 130.0), AZRH_PASS).x, AzrHi_Ci2(b.x + 0.0, b.y + 0.0, pix, AZRH_PASS).x, AzrHi_Ci2(b.x + 261.0, b.y + 70.0, max(pix, 130.0), AZRH_PASS).x, AzrHi_Ci2(b.x + 522.0, b.y + 140.0, max(pix, 240.0), AZRH_PASS).x, AzrHi_Fil(b, 0.9659, 0.2588, j > 0 ? 0.27 : 0.79, pix, AZRH_PASS));
+			if (b1 && q1 > 0.0) G += q1 * AzrHi_Leaf(0.0, a, 0.5, 0.866, j > 0 ? 0.11 : 0.53, pix, AZRH_PASS);
+			if (b2 && q2 > 0.0) Y += q2 * AzrHi_Leaf(1.0, b, 0.9659, 0.2588, j > 0 ? 0.27 : 0.79, pix, AZRH_PASS);
 		}
 		if (b1) g = lerp(g, G, leaf); if (b2) f = lerp(f, Y, leaf);
 	}
