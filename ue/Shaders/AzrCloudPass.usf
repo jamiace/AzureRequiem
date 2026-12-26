@@ -142,9 +142,9 @@ float AzrP_SunLen(float3 L) { return min(AZRV_LIGHT / max(L.z, 0.02), 47000.0); 
 float AzrP_Bend(float2 rel, float3 L, float h) { return (2.0 * dot(rel, L.xy) * h + dot(L.xy, L.xy) * h * h) / 12720000.0; }
 
 // =====================================================================================================
-// ---- 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）：低雲每打一次光要讀 4 次上層雲的大圖，但同一條往太陽的光線從哪個高度看都一樣，所以幾乎只跟「光線在 AZRP_THRZ 高度穿過哪裡」有關。離得越遠讀得越糊那一點跟高度有關，存 700、1,850、3,000 m 三層內插。
+// ---- 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）：低雲每打一次光要讀 4 次上層雲的大圖，但同一條往太陽的光線從哪個高度看都一樣，所以幾乎只跟「光線在 AZRP_THRZ 高度穿過哪裡」有關。離得越遠讀得越糊那一點跟高度有關，存 700～4,500 m 四層內插（只存到 3,000 m 時，雲塔頂會差到 .24）。
 //   圖以鏡頭為中心、繞圈使用，一格 240 m；原本讀的時候最細也抹開 480 m 以上
-static const float AZRP_THRZ = 1800.0, AZRP_THRM = 245760.0, AZRP_THR0 = 700.0, AZRP_THRH = 1150.0;
+static const float AZRP_THRZ = 1800.0, AZRP_THRM = 245760.0, AZRP_THR0 = 700.0, AZRP_THRH = 3800.0 / 3.0;
 float2 AzrP_ThrAt(float3 m, float3 L) { return m.xy + L.xy * ((AZRP_THRZ - m.z) / max(L.z, 0.06)); }      // 0.06 同 AzrHi_Through
 #if AZRP_AUX
 RWTexture3D<float4> OutAux;
@@ -155,7 +155,7 @@ void AuxCS(uint3 Id : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView(); uint3 c = uint3(Id.xy, Id.z + AuxZ);
 #if AZRP_THROUGH
-	// AuxDim＝(格數, 這次畫到第幾排, 3 層)、AuxZ＝從第幾排開始
+	// AuxDim＝(格數, 這次畫到第幾排, 4 層)、AuxZ＝從第幾排開始
 	const uint2 g = uint2(Id.x, Id.y + AuxZ); if (g.y >= AuxDim.y || g.x >= AuxDim.x || Id.z >= AuxDim.z) return;
 	float2 p = (float2(g) + 0.5) / float(AuxDim.x); p += round(CamM.xy / AZRP_THRM - p);
 	const float z = AZRP_THR0 + float(Id.z) * AZRP_THRH; OutAux[uint3(g, Id.z)] = AzrHi_Through(float3(p * AZRP_THRM - SunDir.xy * ((AZRP_THRZ - z) / max(SunDir.z, 0.06)), z), SunDir, P_HI); return;
@@ -438,7 +438,7 @@ float AzrP_Through(float3 q)
 {
 	const float2 p = AzrP_ThrAt(q, SunDir);
 	[branch] if (ThrOn < 0.5 || q.z > 4500.0 || any(abs(p - CamM.xy) > 0.48 * AZRP_THRM)) return AzrHi_Through(q, SunDir, P_HI);
-	return ThrTex.SampleLevel(TauSmp, float3(p / AZRP_THRM, ((q.z - AZRP_THR0) / AZRP_THRH + 0.5) / 3.0), 0.0).r;
+	return ThrTex.SampleLevel(TauSmp, float3(p / AZRP_THRM, ((q.z - AZRP_THR0) / AZRP_THRH + 0.5) / 4.0), 0.0).r;
 }
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
