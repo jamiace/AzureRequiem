@@ -3,6 +3,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "AzrDronePawn.h"
+#include "AzrF14.h"
 #include "AzrWeatherDirector.h"
 #include "Camera/PlayerCameraManager.h"
 #include "ContentStreaming.h"
@@ -556,6 +557,17 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 		return true;
 	}
 	FlyArgs.SetNumZeroed(8);
+	// -AzrFlyPlane=1：路線上飛的是 F-14，鏡頭跟著它；-AzrFlyCam="0:chase;18:side;30:front"＝第幾秒換到哪個角度（名稱見 AzrPlanePath.h 的 CamByName）
+	int32 WantPlane = 0;
+	if (FlyPath.Num() >= 2 && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyPlane="), WantPlane) && WantPlane > 0)
+	{
+		std::vector<std::array<double, 4>> P;
+		for (const TStaticArray<double, 9>& R : FlyPath) P.push_back({R[0], R[1], R[2], R[3]});
+		PlanePath.Build(P);
+		FString Cam; TArray<FString> Keys;
+		if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCam="), Cam, false)) Cam.TrimQuotes().ParseIntoArray(Keys, TEXT(";"));
+		for (const FString& K : Keys) { FString A, B; if (K.Split(TEXT(":"), &A, &B)) PlaneCams.push_back({FCString::Atod(*A), azrw::plane::CamByName(ToUtf8(B))}); }
+	}
 	FlyPreset = TEXT("clear");
 	FParse::Value(FCommandLine::Get(), TEXT("AzrPreset="), FlyPreset);
 	bFlyDump = FParse::Param(FCommandLine::Get(), TEXT("AzrFlyDump"));
@@ -581,7 +593,18 @@ void AAzrShotRunner::PlaceFly(double T)
 		double V[9];
 		for (int32 I = 0; I < 9; I++) V[I] = FMath::Lerp(A[I], B[I], K);
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetParam(azrw::P::TimeHour, V[7]);
-		if (AAzrDronePawn* Pawn = FindDrone())
+		if (AAzrDronePawn* Pawn = FindDrone(); Pawn && Jet)
+		{
+			const azrw::plane::PlaneState S = PlanePath.At(T); Jet->Apply(S);
+			static const float CamMove = [] { float K = 4.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFlyCamMove="), K); return FMath::Max(K, .001f); }();      // 換角度花幾秒
+			azrw::plane::V3 C, L; azrw::plane::PlaceCam(S, azrw::plane::CamAt(PlaneCams, T, CamMove), C, L);
+			const FRotator R = FRotationMatrix::MakeFromXZ(FVector(L.x, L.y, L.z), FVector(S.camUp.x, S.camUp.y, S.camUp.z)).Rotator();
+			Pawn->RollDeg = R.Roll;
+			Pawn->Teleport(C.x, C.y, C.z, R.Yaw, R.Pitch);
+			// 這裡排在這一格更新鏡頭之後：不補更新的話，鏡頭會比飛機慢一格，飛機看起來遠好幾公尺，格率不穩時還會前後抖
+			if (APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->UpdateCamera(0.f);
+		}
+		else if (Pawn)
 		{
 			Pawn->RollDeg = V[6];
 			if (V[8] > 1.0) Pawn->VerticalFovDeg = static_cast<float>(FMath::Clamp(V[8], 10.0, 90.0));
@@ -650,6 +673,14 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 			FParse::Value(FCommandLine::Get(), TEXT("AzrRenderX="), RX);
 			FParse::Value(FCommandLine::Get(), TEXT("AzrRenderY="), RY);
 			SetRenderSize(RX, RY);
+			if (PlanePath.Valid())
+			{
+				Jet = GetWorld()->SpawnActor<AAzrF14>();
+				if (Jet && !Jet->Build()) { Jet->Destroy(); Jet = nullptr; }      // 缺素材：照舊只飛鏡頭，記錄裡有錯誤
+				static TAutoConsoleVariable<float> CVarNear(TEXT("azr.F14CloudNear"), 24.f, TEXT("有飛機時，鏡頭前幾公尺內的雲慢慢變淡（沒有飛機時是 60）；小＝飛機進雲被遮得更快"));      // 飛機離鏡頭約 21 m【提案】
+				if (Jet) Dir->VolNearFadeM = CVarNear.GetValueOnGameThread();
+				if (Jet) PlaneCsv = TEXT("frame,sim_s,speed_ms,alpha,n_g,pitch,roll,yaw,throttle,ab,brake,sweep") + Jet->SurfaceCsv(true) + TEXT("\n");
+			}
 		}
 		PlaceFly(0.0);
 		Dir->SetCloudClock(0.0, false);      // 等待時風不吹，每次起飛雲都在同一個位置（12-26 第一次錄：等著色器時雲被吹走 27 km）
@@ -667,8 +698,11 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 	if (Stage == EStage::Fly)
 	{
 		if (bFlyDump && GJpgPending > 24) return;
-		FlyTime += DeltaSeconds;
+		static const float Skip = [] { float K = 1.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySkip="), K); return K; }();      // -AzrFlySkip=8：一格跨 8 格的路程（雲端很慢，只抽看幾格用；風不會跟著跳）
+		FlyTime += DeltaSeconds * Skip;
 		PlaceFly(FlyTime);
+		FString FX;      // -AzrFlyExec=指令：飛到第 2 格時在主控台打這個指令（ProfileGPU 看一格的時間花在哪）
+		if (Frames == 2 && GEngine && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyExec="), FX, false)) GEngine->Exec(GetWorld(), *FX);
 		// -AzrFlyWeather=rain@5：飛到第 5 秒時切成這種天氣，照遊戲裡的過渡慢慢變（錄晴轉雨用）
 		FString FW, FWName, FWAt;
 		if (!bFlyWeatherDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyWeather="), FW, false) && FW.Split(TEXT("@"), &FWName, &FWAt) && FlyTime >= FCString::Atod(*FWAt))
@@ -688,6 +722,11 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 			                          Dr.x, Dr.y, Dr.z, FMath::RadiansToDegrees(Dr.heading), FMath::RadiansToDegrees(Dr.pitch), Pawn ? Pawn->RollDeg : 0.0, Pawn ? Pawn->VerticalFovDeg : 60.f,
 			                          Dir ? Dir->Applied()[azrw::P::TimeHour] : 0.0, Wind.X, Wind.Y);
 		}
+		if (Jet)
+		{
+			const azrw::plane::PlaneState S = PlanePath.At(FlyTime);
+			PlaneCsv += FString::Printf(TEXT("%d,%.4f,%.1f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f"), Frames, FlyTime, S.speed, S.alphaDeg, S.nG, S.pitch, S.roll, S.yaw, S.throttle, S.ab, S.brake, S.sweep) + Jet->SurfaceCsv(false) + TEXT("\n");
+		}
 		FlyLastReal = Now;
 		if (bFlyDump && Frames % FlyEvery == 0) RequestJpg(FPaths::Combine(OutDir, FString::Printf(TEXT("fly_%05d.jpg"), Frames)));
 		Frames++;
@@ -695,6 +734,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		const bool bStop = Frames % 60 == 0 && IFileManager::Get().FileExists(*FPaths::Combine(OutDir, TEXT("stop.txt")));
 		if (FlyTime < FlyArgs[2] && !bStop) return;
 		FFileHelper::SaveStringToFile(FlyCsv, *FPaths::Combine(OutDir, TEXT("fly_frames.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		if (Jet) FFileHelper::SaveStringToFile(PlaneCsv, *FPaths::Combine(OutDir, TEXT("fly_plane.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		UE_LOG(LogAzrShots, Log, TEXT("自動飛行完成：%d 格 → %s"), Frames, *OutDir);
 		StageStart = Now;
 		Stage = EStage::FlyFlush;

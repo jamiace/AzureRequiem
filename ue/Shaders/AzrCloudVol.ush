@@ -38,12 +38,20 @@ float3 AzrVol_Uvw(float3 m)
 	float dx = m.x - 30000.0, dy = m.y - 14000.0;
 	return F3((dx * -0.907044 + dy * 0.421036) / AZRV_L + 0.5, (dx * 0.421036 + dy * 0.907044) / AZRV_L + 0.5 + 0.30, (m.z - AZRV_Z0) / AZRV_H);
 }
+// 雲區的西緣：真的雲區有邊，不會一百多公里都一樣滿。以前整片每 87 km 重複、到處四成雲，低空朝任何方向看，最後幾度都被 60～150 km 外的雲蓋住，太陽永遠碰不到海平線（日落實拍 95 秒）。
+//   邊緣彎彎曲曲，約 35 km 內雲慢慢變小、變少，過了邊就沒有低雲，往西約 250 km 雲又回來。位置固定在世界座標、跟著風走，和太陽、鏡頭在哪裡無關【提案】
+//   傳回雲面往內縮多少（m）。飛行路線、離線工具另外抄了一份：route_opt.py 的 edge，改了要一起改
+float AzrVol_Edge(float x, float y)
+{
+	float e = -16000.0 + 9000.0 * sin(y / 23000.0 + 0.9) + 5000.0 * sin(y / 8300.0 + x / 19000.0 + 2.1) + 2500.0 * sin(y / 3700.0 - x / 5200.0);
+	return 300.0 * smoothstep(0.0, 35000.0, e - x) * smoothstep(-290000.0, -250000.0, x);
+}
 // 離雲面多遠（m，正＝裡面）。pix＝一個像素在這裡多寬（m）
 float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
 	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
-	return AZRV_S(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT;
+	return AZRV_S(AzrVol_Uvw(m), max(log2(max(pix, 1.0) / AZRV_VOX), 0.0)) * 640.0 - AZRV_OUT - AzrVol_Edge(m.x, m.y);
 }
 // 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
 // 濃度圖在雲塔團塊的邊上一格（85 m）就從 1 掉到接近 0，薄層會被切成筆直的一刀。所以再讀糊過的一份往外接：貼著團塊還是 1，往外約 300 m 慢慢降到薄層的淡【提案】
@@ -113,6 +121,8 @@ float AzrVol_StepEnd(float t, float StepM) { return max(t, 0.0) + 0.5 * StepM * 
 float2 AzrVol_StepRange(float t, float StepM) { return F2(AzrVol_StepEnd(t - StepM, StepM), AzrVol_StepEnd(t, StepM)); }
 // 鏡頭前 60 m 內的霧慢慢變淡：飛行每格走約 10 m，只有幾十公尺的小雲片會讓整片畫面白一格又立刻不見；厚雲裡面 60 m 外照樣全白【提案】
 float AzrVol_NearFade(float t) { return lerp(0.1, 1.0, smoothstep(0.0, 60.0, t)); }
+// 畫面裡有飛機時（鏡頭在機尾後約 21 m）縮成 D m：照 60 m 算，飛機永遠落在變淡的那一段裡，飛進雲幾乎不會被遮。D 由 AzrF14.cpp 經 MPC_AzrTrueSun 的 AwayB.w 給，沒有飛機時 0＝照 60 m
+float AzrVol_NearFadeD(float t, float D) { return lerp(0.1, 1.0, smoothstep(0.0, D > 0.0 ? D : 60.0, t)); }
 // 往光源取樣時往旁邊散開多少（m）。只沿一條直線看，影子邊就是一刀切的直線，像畫上去的（正午 43～54 秒、金光 71 秒實拍）；真的雲裡光會往旁邊散，影子邊是一段漸層。
 //   h＝離這一點多遠、D＝總共追多遠。離得越遠散得越開，最多 AZRV_CONE m；60 m 內不散、100 m 時只散 13 m，近雲的小鼓包才不會變平。以水平為主：太陽低時上下散開會碰到雲層頂，沒雲的空中會變成一片霧【提案】
 static const float AZRV_CONE = 260.0;
@@ -123,7 +133,7 @@ float3 AzrVol_Cone(float3 L, float h, float D)
 }
 #ifndef AZR_CPP
 // ---- Unreal 材質用（ue/Scripts/build_cloud_vol.py）。RelCm、CamCm：引擎座標（X＝北、Y＝東，cm）；WindM：東、北（m）；PixK：1 m 外一個像素多寬（m）
-struct AzrVolPt { float3 m; float pix; float3 d; float t; float run; };      // run＝往光源取樣時這一步多長（m，不知道方向時 0），這時 d＝往光源的方向；d＝視線方向（東、北、高）、t＝離鏡頭多遠（m）
+struct AzrVolPt { float3 m; float pix; float3 d; float t; float run; float fade; };      // run＝往光源取樣時這一步多長（m，不知道方向時 0），這時 d＝往光源的方向；d＝視線方向（東、北、高）、t＝離鏡頭多遠（m）
 AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float ShadowCm)
 {
 	AzrVolPt P; float3 w = (CamCm + RelCm) * 0.01; float g = length(RelCm.xy) * 0.01;
@@ -131,7 +141,7 @@ AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float S
 	P.m = F3(w.y - WindM.x, w.x - WindM.y, w.z + g * g / 12720000.0);      // 跟著地球彎，和海面同一個半徑
 	// 透視畫面的邊緣把東西放大，一個像素看到的比中央窄（水平 73 度時約 .8、92 度時約 .7）。不算的話邊緣的雲會被當成比較遠，細節提早收掉（離線量少約 8～13%）
 	AzrVolK = PixK * clamp(dot(RelCm / R, ResolvedView.ViewForward), 0.6, 1.0);
-	P.pix = max(P.t * AzrVolK, min(ShadowCm * 0.0003, AZRV_VOX)); P.run = 0.0; return P;      // 往光源取樣最糊只到一格，見 AzrVol_LightExt
+	P.pix = max(P.t * AzrVolK, min(ShadowCm * 0.0003, AZRV_VOX)); P.run = 0.0; P.fade = 0.0; return P;      // 往光源取樣最糊只到一格，見 AzrVol_LightExt
 }
 // 往光源取樣時補上方向和步長。引擎取 48 點、間距照平方（AzrTrueSun.h 的 kTrueSunShadowSamples）、總長 TrueSunShadowKm；那兩個改了，這裡要一起改
 #if defined(SHADER_SHADOW_PS)
@@ -154,7 +164,7 @@ float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 	if (s < -150.0 - P.pix || (s > 170.0 && P.t > 100.0)) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
 	// 引擎的第一點落在鏡頭前 0～1 步的隨機位置，卻都當成一整步。所以每一點只算屬於自己的那一段，段和段頭尾相接，鏡頭前的雲不管起點在哪裡都剛好算一次（漏算或重算都會變成滿版顆粒或小黑點）
 	float2 r = AzrVol_StepRange(P.t, StepM); float len = r.y - r.x, e = 0.0, pit = 0.0; int K = P.t < (StepM > 15.0 ? 200.0 : 2.0 * StepM) ? 12 : 4;      // 200 m 內取 12 點：貼近的雲邊很利，取 4 點會起顆粒（自由穿梭 34 秒實拍）【提案】
-	[loop] for (int k = 0; k < K; k++) { float t = r.x + (float(k) + 0.5) / float(K) * len; float3 m = P.m + P.d * (t - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM) * AzrVol_NearFade(t); e += x; pit += x * f.y; }
+	[loop] for (int k = 0; k < K; k++) { float t = r.x + (float(k) + 0.5) / float(K) * len; float3 m = P.m + P.d * (t - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM) * AzrVol_NearFadeD(t, P.fade); e += x; pit += x * f.y; }
 	return float2(e / float(K), e > 1e-6 ? pit / e : 0.0);
 }
 // x＝消光（1/m）、y＝收得到多少天光，含海面反上來的（接材質的 Ambient Occlusion，由引擎乘上當時的天光）
