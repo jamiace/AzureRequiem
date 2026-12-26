@@ -100,7 +100,7 @@ static float vshade(float3 p, float3 s, float D, int n, float pix)
 	for (int i = 0; i < n; i++)
 	{
 		float a = float(i) / n, b = float(i + 1) / n, t0 = a * a * D, t1 = b * b * D, h = (t0 + t1) * .5f; float3 m = wpos(p + s * h); if (m.z > AZRV_Z0 + AZRV_H && s.z >= 0) break;
-		od += (J[63] > 0 ? vext(m, max(pix, h * .35f)) : AzrVol_LightExt(m, s, t1 - t0, max(pix, min(h * .03f, AZRV_VOX)), 0)) * (t1 - t0); if (od > 400) break;      // J[63]＝1：f693d83 以前 Unreal 的讀法（越遠越糊，太陽低時多出假霧），只拿來比
+		od += (J[63] > 0 ? vext(m, max(pix, h * .35f)) : AzrVol_LightExt(m + AzrVol_Cone(s, h, D), s, t1 - t0, max(pix, min(h * .03f, AZRV_VOX)), 0)) * (t1 - t0); if (od > 400) break;      // J[63]＝1：f693d83 以前 Unreal 的讀法（越遠越糊，太陽低時多出假霧），只拿來比
 	}
 	return od;
 }
