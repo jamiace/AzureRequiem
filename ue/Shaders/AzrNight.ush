@@ -181,7 +181,7 @@ float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE,
 		{
 			float3 ax = normalize(cross(float3(0.0, 1.0, 0.001), m)); float2 p = float2(dot(v, ax), dot(v, cross(m, ax))) / 0.0094; float r = length(p), aa = min(0.65, max(0.015, px / 0.0094));
 			const float lit = AzrNight_SmoothStep(-0.07, 0.18, sqrt(max(0.0, 1.0 - r * r)) + p.x * 0.36);      // 圓缺：和網頁 NightSky.ts 同一行
-			add += float3(0.80, 0.83, 0.90) * (lit * (1.0 - AzrNight_SmoothStep(1.0 - aa, 1.0 + aa, r)) * (0.70 + AzrNight_Noise(p * 3.8 + 5.3) * 0.23 + AzrNight_Noise(p * 13.0) * 0.12) * 1.45 * AzrNight_SmoothStep(-0.01, 0.01, v.y));
+			add += float3(0.80, 0.83, 0.90) * (lit * (1.0 - AzrNight_SmoothStep(1.0 - aa, 1.0 + aa, r)) * (0.70 + AzrNight_Noise(p * 3.8 + 5.3) * 0.23 + AzrNight_Noise(p * 13.0) * 0.12) * 1.45 * AzrNight_SmoothStep(-0.01, 0.01, v.y) * AzrNight_SmoothStep(-0.018, 0.12, m.y));      // 剛升起的月亮較暗：網頁的 moonAltitude
 		}
 		return Phys + add * -Prm.x;
 	}
