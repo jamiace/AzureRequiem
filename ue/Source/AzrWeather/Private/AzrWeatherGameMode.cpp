@@ -55,6 +55,7 @@ void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Option
 	if (FPaths::FileExists(F)) SetVar(TEXT("azr.IslandFile"), *F);
 	if (!JetMode()) return;
 	SetVar(TEXT("azr.CloudVol"), TEXT("1")); SetVar(TEXT("azr.CloudHigh"), TEXT("1"));
+	if (!FParse::Param(FCommandLine::Get(), TEXT("AzrOldCloud"))) SetVar(TEXT("azr.CloudPass"), TEXT("1"));      // 快速雲；0.50.0 漏了這個，每格都把整個畫面的雲重算一次，FPS 只有 1。-AzrOldCloud＝比對用
 	SetVar(TEXT("r.AntiAliasingMethod"), TEXT("4")); SetVar(TEXT("r.TSR.RejectionAntiAliasingQuality"), TEXT("2"));      // 和錄影一樣；解析度在 AzrJetPawn 照視窗大小設
 	GAreScreenMessagesEnabled = false;
 }
