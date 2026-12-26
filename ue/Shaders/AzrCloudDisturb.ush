@@ -57,7 +57,7 @@ AzrDisPt AzrDis_At(float3 m)
 // 離雲面多遠 s（在原本的位置讀到的）→ 現在離雲面多遠。雲外的距離除以壓縮的倍率，跨步才不會跨過雲；洞裡直接回傳離洞邊多遠，一步跨過去
 float AzrDis_Dist(AzrDisPt o, float s)
 {
-	const float v = s - o.cut; return v > -60.0 ? v : min(-60.0 + (v + 60.0) / o.grow, -o.far);
+	const float v = s - o.cut; return v >= 0.0 ? v : min(v / o.grow, -o.far);
 }
 // 沒有立體資料的雲（地平線的假雲、上層雲）用：這個位置還剩幾成雲（0～1）。只看水平位置，邊比較軟
 float AzrDis_Keep(float2 p)

@@ -7,8 +7,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/.
 A = argparse.ArgumentParser(); A.add_argument("vol"); A.add_argument("out"); A.add_argument("cam"); A.add_argument("t"); A.add_argument("--push", type=float, default=.35); A.add_argument("--light", default="live"); A.add_argument("--w", type=int, default=640); A.add_argument("--hour", type=float, default=15.88); A.add_argument("--iters", type=int, default=40); a = A.parse_args()
 AT = (-32900, -53200)      # 爆心（−32900, −28200）四周雲最滿（八成三），洞看得最清楚
 # 爆心在鏡頭正前方 25 km、離海面 500 m（同網頁版雲預覽器的 N 鍵）。at＝鏡頭在雲的座標（東、北，m）；朝北看時 z 是高度
-C = {"w10k": dict(at=AT, z=3048, yaw=0, pitch=-3, fov=75, d=25000),      # 10,000 ft 平視，同網頁版起始位置
-     "w20k": dict(at=AT, z=6096, yaw=0, pitch=-14, fov=75, d=25000),
+C = {"w10k": dict(at=AT, z=3048, yaw=0, pitch=0, fov=91.5, d=25000),      # 10,000 ft 平視，同網頁版起始位置
+     "w20k": dict(at=AT, z=6096, yaw=0, pitch=-14, fov=91.5, d=25000),
      "top": dict(at=AT, z=26000, yaw=0, pitch=-58, fov=80, d=16000),
      "low": dict(at=AT, z=300, yaw=0, pitch=14, fov=75, d=25000),
      "in": dict(at=AT, z=3600, yaw=0, pitch=-6, fov=80, d=0)}      # 就在爆心上面（看洞壁）
