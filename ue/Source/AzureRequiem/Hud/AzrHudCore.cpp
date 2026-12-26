@@ -20,8 +20,9 @@ struct Painter {
     const V3 d(p.x - v.pos.x, p.y - v.pos.y, p.z - v.pos.z); const Q4 q{-v.quat.x, -v.quat.y, -v.quat.z, v.quat.w};
     const double tx = 2 * (q.y * d.z - q.z * d.y), ty = 2 * (q.z * d.x - q.x * d.z), tz = 2 * (q.x * d.y - q.y * d.x);
     const double x = d.x + q.w * tx + q.y * tz - q.z * ty, y = d.y + q.w * ty + q.z * tx - q.x * tz, z = d.z + q.w * tz + q.x * ty - q.y * tx;
-    const double f = 1 / std::tan(v.fovDeg * HudDeg / 2), iw = z != 0 ? -1 / z : 0;
-    Proj o; o.x = (x * f * v.h / v.w * iw * 0.5 + 0.5) * v.w; o.y = (-y * f * iw * 0.5 + 0.5) * v.h; o.front = z < 0; o.on = o.front && o.x > 0 && o.x < v.w && o.y > 0 && o.y < v.h; return o;
+    const double f = 1 / std::tan(v.fovDeg * HudDeg / 2), iw = z != 0 ? -1 / z : 0; double sx = x * iw, sy = y * iw;
+    if (v.edge > 0.01 && z < 0) EdgeFix(sx, sy, v.w / v.h / f, v.edge);
+    Proj o; o.x = (sx * f * v.h / v.w * 0.5 + 0.5) * v.w; o.y = (-sy * f * 0.5 + 0.5) * v.h; o.front = z < 0; o.on = o.front && o.x > 0 && o.x < v.w && o.y > 0 && o.y < v.h; return o;
   }
   void Clip(double x, double y, double w, double h) { clip = true; c0 = x + ox; c1 = y + oy; c2 = c0 + w; c3 = c1 + h; }
   void Line(std::initializer_list<double> p, HudColor col = HudColor::Hud, double lw = 2, bool close = false, double on = 0, double off = 0) {
@@ -44,6 +45,11 @@ void Pent(Painter& p, double tipX, double y, int dir, const char* label, const s
   p.Text(label, dir > 0 ? x1 - 4 * k : x0 + 2 * k, y - bh / 2 - 15 * k, 25, col, -1);
 }
 } // namespace
+
+void EdgeFix(double& x, double& y, double tanX, double d) {
+  auto k = [d](double t) { const double c = 1 / std::sqrt(1 + t * t); return c * (d + 1) / (d + c); };      // 斜率 t 那一直行，左右、上下一起縮放幾倍
+  const double s = k(x) / k(tanX); x *= s; y *= s;
+}
 
 bool GroundDanger(const V3& p, const V3& v, double pullUpAlt, const std::function<double(double, double)>& ground) {
   if (p.y - ground(p.x, p.z) < pullUpAlt) return true;

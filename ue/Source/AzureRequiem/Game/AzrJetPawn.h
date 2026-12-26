@@ -110,4 +110,5 @@ private:
 	int32 WaitFrames = 0;
 	double WaitStart = 0;
 	FIntPoint LastView = FIntPoint(0, 0);
+	float EdgeNow = 0.f;      // 現在的鏡頭邊緣校正（azr.EdgeFix）
 };

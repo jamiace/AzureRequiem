@@ -29,7 +29,12 @@
 #include "Misc/Paths.h"
 #include "Ui/SAzrMenu.h"
 
-namespace { constexpr double SimStep = 1.0 / azrw::plane::PlanePath::Hz; }
+namespace
+{
+constexpr double SimStep = 1.0 / azrw::plane::PlanePath::Hz;
+// 導演 12-26 13:47：鏡頭邊緣的雲被拉扯。視角照網頁版不收窄，改用引擎內建的 Panini 校正。代價：不在正中央的海平線會變彎、正中央放大（數字在 ue/docs/lens-edge.md），所以預設關，等兩位專家看過並排
+TAutoConsoleVariable<float> CVarEdgeFix(TEXT("azr.EdgeFix"), 0.f, TEXT("鏡頭邊緣拉扯校正：0＝關，1＝全開，中間＝開幾成。抬頭顯示跟著一起校正"));
+}
 
 AAzrJetPawn::AAzrJetPawn()
 {
@@ -366,7 +371,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	bPullUp = bReady && !bPaused && azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); });      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
 	HudView->bWarm = !bReady;
 	if (!bHud || !bReady) { HudView->List.Clear(); return; }
-	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
+	azr::HudView W; W.edge = EdgeNow; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG;
 	Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds());
 }
@@ -375,6 +380,10 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 {
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
 	ReadKeys(DeltaSeconds); FitResolution();
+	if (const float Edge = FMath::Clamp(CVarEdgeFix.GetValueOnGameThread(), 0.f, 1.f); Edge != EdgeNow)      // 只在值變了才寫，平常不碰引擎的設定
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LensDistortion.Panini.D"))) { V->Set(Edge, ECVF_SetByCode); EdgeNow = Edge; }
+	}
 	const bool bWas = bReady, bHold = Waiting() || bPaused;
 	if (double Size = 0; bReady && !bWas && Boom && FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size)) Boom->Sim.Explosion({-Air.pos.z + Air.fwd.z * -900, Air.pos.x + Air.fwd.x * 900, 1}, Size);      // 測試用：起飛時正前方 900 m 的地面炸一次，和網頁版並排
 	const double Dt = FMath::Min(double(DeltaSeconds), 0.05);      // 卡頓後不往前跳（網頁版 main.ts:2226）

@@ -17,8 +17,12 @@ struct HudText { std::string s; double x = 0, y = 0, px = 0; HudColor col = HudC
 struct HudFill { double x = 0, y = 0, w = 0, h = 0; HudColor col = HudColor::Hud; double alpha = 1; };
 struct HudList { std::vector<HudLine> lines; std::vector<HudText> texts; std::vector<HudFill> fills; void Clear() { lines.clear(); texts.clear(); fills.clear(); } };
 
-struct HudView { V3 pos; Q4 quat; double fovDeg = 62, w = 1920, h = 1080; bool nose = false; double look = 0; };      // quat：看 -Z、上 +Y，同 CameraOut；look＝看四周轉開多少（弧度）
+struct HudView { V3 pos; Q4 quat; double fovDeg = 62, w = 1920, h = 1080; bool nose = false; double look = 0, edge = 0; };      // edge＝鏡頭邊緣校正開幾成（azr.EdgeFix）；quat：看 -Z、上 +Y，同 CameraOut；look＝看四周轉開多少（弧度）
 struct HudPlane { double halfSpan = 9.77; double throttle = 0, brake = 0; bool highG = false; };         // 油門、減速是這一格的操作量
+
+/** 鏡頭邊緣校正（引擎 LensDistortion.cpp 的 PaniniProjection，左右對齊）：視線斜率 x、y（右、上）換成校正後的位置，單位不變。tanX＝畫面左右邊的斜率。
+ *  畫面校正了、抬頭顯示沒跟著算，目標框就會對不準 */
+void EdgeFix(double& x, double& y, double tanX, double d);
 
 /** PULL UP：離地低於 pullUpAlt，或照現在的方向 2 秒內會撞上 */
 bool GroundDanger(const V3& p, const V3& v, double pullUpAlt, const std::function<double(double, double)>& groundHeight);
