@@ -1,0 +1,8 @@
+# Carmack 的雲影圖（azr.CloudShadowAlong）。太陽 5、10、15 度各跑一次（日落 400 ft 那條路線就可以）；正午應該沒有差，不用跑。
+# 看「雲影圖那一步」和整格的毫秒；還沒有人量過，不要先寫省多少
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudShadowAlong 0
+set 雲影圖順光少畫: azr.CloudShadowAlong 1
+set 現在再一次: azr.CloudShadowAlong 0
