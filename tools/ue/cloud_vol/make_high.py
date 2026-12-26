@@ -45,4 +45,5 @@ cell = noise(28, 90, 1.6, 1.3, 70) * sm(-.8, 1.2, sz) + noise(70, 240, 1.6, 1.25
 B = sm(-.1, 1.9, mask) * np.clip((cell + .55 * t + .42 * fluff + .15) / 2.9, 0, 1) ** .9 * (.6 + .4 * sm(-1.5, 1.5, noise(6, 26, 1.7))) * 1.25; B = flow(np.clip(B, 0, 1), 0, 45)
 A = noise(1.5, 10, 1.8) * .17 + .5
 o = np.stack([R, G, B, A], -1); print("平均", o.mean((0, 1)).round(3), "有雲（>.08）", (o > .08).mean((0, 1)).round(3))
-os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + rng.random((N, N, 1), dtype="f4")).astype("u1"); o.tofile(OUT + "/Hi.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi.png")
+os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + rng.random((N, N, 1), dtype="f4")).astype("u1"); o[..., :2] *= not os.environ.get("AZR_NO_THIN")      # AZR_NO_THIN=1：不要高空薄雲和卷雲絲，只留中層雲（疏雲用：導演認可的三張都沒有卷雲，天才是深藍的）
+o.tofile(OUT + "/Hi.u8"); Image.fromarray(o, "RGBA").save(OUT + "/T_AzrVolHi.png")
