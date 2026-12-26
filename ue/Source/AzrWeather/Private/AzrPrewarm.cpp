@@ -74,6 +74,7 @@ FString FAzrPrewarm::Doing() const
 	if (const int32 J = JobsLeft(); J > 0) return FString::Printf(TEXT("編譯著色器（還剩 %d 個）"), J);
 	if (Stage == EStage::Engine) return TEXT("載入場景");
 	if (Stage == EStage::Compute) return FString::Printf(TEXT("準備雲和天空（%d／%d）"), AzrWarmComputeDone(), AzrWarmComputeNum());
+	if (const int32 N = IStreamingManager::Get().GetNumWantingResources(); N > 0) return FString::Printf(TEXT("載入貼圖和模型（還剩 %d 個）"), N);
 	return TEXT("準備爆炸、煙和噴火");
 }
 
@@ -84,15 +85,16 @@ bool FAzrPrewarm::Tick()
 	// 雲端用處理器算圖一格要好幾秒，量不出卡頓，預設不跑（要試就加 -AzrPrewarm）
 	static const bool bSoft = FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering")) && !FParse::Param(FCommandLine::Get(), TEXT("AzrPrewarm"));
 	const bool bOn = CVarOn.GetValueOnGameThread() != 0 && !bSoft;
-	if (Start == 0) { Start = StageStart = Now; StartCount = LastCount = Created(); }
+	if (Start == 0) { Start = StageStart = MovedAt = Now; StartCount = LastCount = Created(); }
 	Frames++;
-	const int32 Jobs = JobsLeft(); Peak = FMath::Max(Peak, Jobs);
+	const int32 Jobs = JobsLeft(), Streaming = IStreamingManager::Get().GetNumWantingResources(); Peak = FMath::Max(Peak, Jobs);
 	// 有沒有在動：待辦變少、做到下一項、又建了新的著色器都算
-	const uint64 Mark_ = (uint64(Stage) << 56) ^ (uint64(Jobs) << 40) ^ (uint64(Index) << 32) ^ (uint64(AzrWarmComputeDone()) << 24) ^ Created();
+	FString Missing; if (Stage == EStage::Draw && Index >= StageCount) for (const FString& W : Want) if (!Drawn.Contains(W)) Missing += (Missing.IsEmpty() ? TEXT("") : TEXT("、")) + W;
+	const uint64 Mark_ = (uint64(Stage) << 56) ^ (uint64(Jobs) << 40) ^ (uint64(Index) << 32) ^ (uint64(AzrWarmComputeDone()) << 24) ^ (uint64(Streaming) << 12) ^ Created();
 	if (Mark_ != Moved) { Moved = Mark_; MovedAt = Now; Why.Reset(); }
-	else if (Now - MovedAt > kStuck && Why.IsEmpty())
+	else if (Now - MovedAt > (Missing.IsEmpty() ? kStuck : 5.0) && Why.IsEmpty())
 	{
-		Why = Jobs > 0 ? FString::Printf(TEXT("著色器還有 %d 個沒編完，已經 %.0f 秒沒有進展"), Jobs, kStuck) : Stage == EStage::Compute ? FString::Printf(TEXT("第 %d 個雲著色器編不出來，已經 %.0f 秒沒有進展"), AzrWarmComputeDone() + 1, kStuck) : FString::Printf(TEXT("「%s」這一步 %.0f 秒沒有進展"), *Doing(), kStuck);
+		Why = !Missing.IsEmpty() ? FString::Printf(TEXT("這幾樣還沒預熱到：%s"), *Missing) : Streaming > 0 && Jobs == 0 && Stage == EStage::Draw ? FString::Printf(TEXT("還有 %d 個貼圖或模型沒載完，已經 %.0f 秒沒有進展"), Streaming, kStuck) : Jobs > 0 ? FString::Printf(TEXT("著色器還有 %d 個沒編完，已經 %.0f 秒沒有進展"), Jobs, kStuck) : Stage == EStage::Compute ? FString::Printf(TEXT("第 %d 個雲著色器編不出來，已經 %.0f 秒沒有進展"), AzrWarmComputeDone() + 1, kStuck) : FString::Printf(TEXT("「%s」這一步 %.0f 秒沒有進展"), *Doing(), kStuck);
 		UE_LOG(LogTemp, Error, TEXT("[AzrPrewarm] 卡住：%s。不會自己起飛"), *Why);
 	}
 	if (Stage == EStage::Engine)
@@ -107,7 +109,7 @@ bool FAzrPrewarm::Tick()
 	}
 	else if (Stage == EStage::Draw)
 	{
-		const uint64 C = Created(); Quiet = C == LastCount && Jobs == 0 ? Quiet + 1 : 0; LastCount = C;
+		const uint64 C = Created(); Quiet = C == LastCount && Jobs == 0 && Streaming == 0 && Missing.IsEmpty() ? Quiet + 1 : 0; LastCount = C;
 		if (Index < StageCount)
 		{
 			const int32 K = Frames - kDrawFrames; if (K >= 0) { if (K % kSwitchFrames == 0) { if (K > 0) Switch(Index++, false); if (Index < StageCount) Switch(Index, true); else Quiet = 0; } }
@@ -116,7 +118,6 @@ bool FAzrPrewarm::Tick()
 	}
 	if (Stage != EStage::Done) return false;
 	PlayCount = LastCount = Created(); CVarDone->Set(1, ECVF_SetByCode);
-	if (bOn) for (const FString& W : Want) if (!Drawn.Contains(W)) UE_LOG(LogTemp, Warning, TEXT("[AzrPrewarm] 名單上沒畫到：%s"), *W);
 	UE_LOG(LogTemp, Display, TEXT("[AzrPrewarm] 預熱%s：共 %.1f 秒（引擎預先編譯 %.1f、運算著色器 %d 個 %.1f、特效和開關 %.1f），這段時間實際建了 %llu 個著色器組合"), bOn ? TEXT("完成") : TEXT("關著（只等了引擎自己的）"), Now - Start, Spent[0], AzrWarmComputeDone(), Spent[1], Spent[2], Created() - StartCount);
 	return true;
 }
