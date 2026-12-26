@@ -62,7 +62,7 @@ static float3 Wpo(const Cfg& c, double xM, double yM, float T) {
   return AzrOceanV2_WPO(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), float3(0, 0, 0), T, c.W, c.Gain, c.Sh, c.Mi, c.Box, 1e7f);
 }
 static AzrV2Out Surf(const Cfg& c, double xM, double yM, float T, float3 camRel = float3(0, 0, -30000), float sunElev = 30.f) {
-  return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, g_rows, g_s, g_rows, g_s, g_isle, g_s, g_none, g_none, g_none, g_none, g_none, g_none, g_none, g_none, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
+  return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, g_rows, g_s, g_rows, g_s, g_rows, g_s, g_isle, g_s, g_none, g_none, g_none, g_none, g_none, g_none, g_none, g_none, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
                             c.W, c.Gain, c.Fm, c.Sh, c.Mi, c.Box, float3(0.0001f, 0.0002f, 0.0003f), float3(0.00004f, 0.0001f, 0.0003f), float3(0.004f, 0.0009f, 0.001f), float3(0.0033f, 0.0016f, 0.0011f),
                             float4(-0.5f, 0.3f, 0.5f, sunElev), float3(60000, 60000, 60000));
 }

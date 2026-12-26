@@ -49,6 +49,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 0, TEXT("海面濾波：1＝浪比一個像素還細就收掉、算進粗糙度，遠處不會變成柵欄狀閃爍，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 0, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬、亮、長照仰角定好一份，每格算一次整片海共用（AzrSeaPath.h）；0＝每點自己算"));
+	TAutoConsoleVariable<int32> CVarOceanNoise(TEXT("azr.OceanNoise"), 0, TEXT("日落、夜晚的浪紋和碎亮粒：1＝雜訊的亂數查 289×289 的小圖，1 次讀圖換 4 次亂數；0＝每點現算。浪的樣子一樣"));
 	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 0, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
 	TAutoConsoleVariable<int32> CVarOceanPure(TEXT("azr.OceanPure"), 0, TEXT("白天海的顏色：1＝不依時刻染色，只由天空、太陽和海水自己算（導演 12-27 01:29）；0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
@@ -143,7 +144,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	SkyTabRT = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
+	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
@@ -280,6 +281,22 @@ void AAzrOceanActor::UpdateV2()
 			const float El = bMoon ? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(UKismetMaterialLibrary::GetVectorParameterValue(this, WeatherMPC, TEXT("MoonDirection")).B, -1.f, 1.f))) : SunEl;
 			const azr::SeaPath P = azr::SeaPathAt(El, bMoon); MaterialV2->SetVectorParameterValue(TEXT("AzrOcPathP"), FLinearColor(P.Width, P.Gain, P.Reach, P.On));
 		}
+		const bool bNoise = Want && CVarOceanNoise.GetValueOnGameThread() > 0;
+		if (bNoise && !NoiseTab)
+		{
+			constexpr int32 N = 289;      // 同 AzrOceanV2.ush 的 AzrV2_RowHash：格子編號每 289 格重複
+			NoiseTab = UTexture2D::CreateTransient(N, N, PF_G16, TEXT("AzrOcNoise"));
+			if (NoiseTab && NoiseTab->GetPlatformData() && NoiseTab->GetPlatformData()->Mips.Num() > 0)
+			{
+				NoiseTab->SRGB = false; NoiseTab->Filter = TF_Bilinear; NoiseTab->AddressX = NoiseTab->AddressY = TA_Wrap; NoiseTab->CompressionSettings = TC_Grayscale; NoiseTab->NeverStream = true;
+				FTexture2DMipMap& Mip = NoiseTab->GetPlatformData()->Mips[0]; uint16* Px = static_cast<uint16*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+				for (int32 Y = 0; Y < N; Y++) for (int32 X = 0; X < N; X++) Px[Y * N + X] = uint16(FMath::RoundToInt(azr::ground::OceanRowHash(X, Y) * 65535.f));
+				Mip.BulkData.Unlock(); NoiseTab->UpdateResource();
+			}
+			else { NoiseTab = nullptr; UE_LOG(LogAzrOcean, Warning, TEXT("azr.OceanNoise：建不出亂數表，照舊每點現算")); }
+			if (NoiseTab) MaterialV2->SetTextureParameterValue(TEXT("AzrOcNoiseTex"), NoiseTab);
+		}
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcNoise"), bNoise && NoiseTab ? 1.f : 0.f);
 		// 小圖由雲的繪製步驟每格算（那裡才讀得到引擎的天空圖）；雲沒開就照舊現算
 		const bool bTab = Want && CVarOceanSkyTab.GetValueOnGameThread() > 0 && AzrCloudPassWanted();
 		if (bTab && !SkyTabRT)

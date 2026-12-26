@@ -70,7 +70,7 @@ static bool Shade(const Scene& S, double mx, double px, double py, double f, flo
   gDX = float2(float(g[1][0] - g[0][0]), float(g[1][1] - g[0][1])); gDY = float2(float(g[2][0] - g[0][0]), float(g[2][1] - g[0][1]));
   const float3 Rel(float(g[0][0] * 100), float(g[0][1] * 100), float(-S.h * 100)), P(float((g[0][0] + mx) * 100), Rel.y + 512300.f, 0);
   AZR_SEA_SUN = 1; AZR_SEA55_ON = AzrV2_On55(Sun.w); AZR_SEA22_REAL = 1; AZR_SEA22_VIS = 1; AZR_SEA22_SKY = AZR_SEA22_SPARK = AZR_SEA22_NIGHT = AZR_SEA22_GLOW = 1; AZR_SEA22_HIGH = 1; AzrV2_gUnres = 1; AzrV2_gGust = AzrV2_gEven = AzrV2_gGlow = AzrV2_gBack = 0;
-  const AzrV2Out o = AzrOceanV2_Surface(g_T[0], g_s, g_T[1], g_s, g_T[2], g_s, g_T[3], g_s, g_T[4], g_s, g_T[5], g_s, g_shore, g_s, g_rows, g_s, g_rows, g_s, g_isle, g_s, g_W[0], g_W[1], g_W[2], g_W[3], g_W[4], g_W[5], g_W[6], g_W[7], g_s, P, Rel, gT, W, Gain, Fm, Sh, Mi, float4(0, 0, 0, 0),
+  const AzrV2Out o = AzrOceanV2_Surface(g_T[0], g_s, g_T[1], g_s, g_T[2], g_s, g_T[3], g_s, g_T[4], g_s, g_T[5], g_s, g_shore, g_s, g_rows, g_s, g_rows, g_s, g_rows, g_s, g_isle, g_s, g_W[0], g_W[1], g_W[2], g_W[3], g_W[4], g_W[5], g_W[6], g_W[7], g_s, P, Rel, gT, W, Gain, Fm, Sh, Mi, float4(0, 0, 0, 0),
     float3(.0001f, .0006f, .0007f), float3(.00004f, .0001f, .0003f), float3(.004f, .0009f, .001f), float3(.0033f, .0016f, .0011f), Sun, float3(3, 2.5f, 2));
   gSlope = o.Normal.x / o.Normal.z; gRough = o.Rough;
   const float3 V = normalize(Rel * -1.f), N = o.Normal; float3 R = N * (2 * dot(V, N)) - V; R.z = std::fabs(R.z); const float keep = 1 - AzrV2_gGust, nv = std::max(dot(N, V), 0.02f), Fr = .02f + .98f * std::pow(1 - nv, 5.f), a = std::max(o.Rough * o.Rough, 2e-3f);

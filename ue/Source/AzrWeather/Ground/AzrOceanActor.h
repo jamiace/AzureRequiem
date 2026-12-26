@@ -106,6 +106,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> SkyTabRT;      // 128×32，左右平均過的天空（azr.OceanSkyTab）
 	UPROPERTY(Transient)
+	TObjectPtr<class UTexture2D> NoiseTab;      // 289×289，浪紋雜訊的亂數（azr.OceanNoise）
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTextureRenderTarget2D>> WaveRT;      // 三層浪的法線貼圖八張（azr.OceanWave）
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTexture>> WaveVol;      // 動畫浪的立體貼圖 A0、B0、A1、B1、A2、B2
