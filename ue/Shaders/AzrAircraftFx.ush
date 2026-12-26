@@ -9,6 +9,11 @@ float AzrFx_N(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2
 float3 AzrFx_Mantle(float t) { const float3 a = float3(1.0, 0.74, 0.32), b = float3(1.0, 0.43, 0.1), c = float3(0.62, 0.13, 0.04); return t < 0.3 ? lerp(a, b, t / 0.3) : lerp(b, c, (t - 0.3) / 0.7); }
 float2 AzrFx_Rot(float2 q, float a) { float s = sin(a), c = cos(a); return float2(q.x * c + q.y * s, q.y * c - q.x * s); }
 
+// 網頁的著色器直接輸出螢幕上的顏色（sRGB，PostFX.ts 結尾不再轉換），Unreal 要線性的亮度。1 以下照 sRGB 換，1 以上（網頁已是全白）照原數
+float3 AzrFx_Lin(float3 C) { C = max(C, 0.0); return C >= 1.0 ? C : (C <= 0.04045 ? C / 12.92 : pow((C + 0.055) / 1.055, 2.4)); }
+float3 AzrFx_Enc(float3 L) { L = saturate(L); return L <= 0.0031308 ? L * 12.92 : 1.055 * pow(max(L, 1e-6), 1.0 / 2.4) - 0.055; }
+// 疊光（火焰、火星）：網頁是「螢幕上的背景＋C」，換成線性要多加的亮度＝Lin(背景＋C)－Lin(背景)。背景取飛機四周實景在視線後面那一塊，白天夜裡都用同一條式子
+float3 AzrFx_Add(float3 C, float3 V, float White, TextureCube Env, SamplerState Smp) { const float3 b = AzrFx_Enc(AzrAir_Env(Env, Smp, -V, 4.0) / max(White, 1e-3)); return max(AzrFx_Lin(b + max(C, 0.0)) - AzrFx_Lin(b), 0.0) * White; }
 // 網頁的 1＝畫面剛好白。照網頁：白天、晚上都一樣，濃淡只由 Afterburner.ts 的 gain（白天 .62、夜裡 1）決定，不另外加亮
 float AzrFx_FlameNits(float White) { return max(White, 1e-3); }
 // Part.x：0 沿軸長條、1 正後方圓盤（Part.y 層號）、2 機尾光暈；Ax.x＝鏡頭順著尾焰看的程度、Ax.y＝這一層離噴口幾公尺。P0～P3 見 AzrF14Fx.cpp Flames()。回傳 0～3 的顯示亮度
