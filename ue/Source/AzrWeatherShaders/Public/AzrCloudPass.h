@@ -20,6 +20,9 @@ struct FAzrCloudPassInput
 	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
 	FVector4f AwayA = FVector4f(0, 0, 0, 0);
 	FVector4f AwayB = FVector4f(0, 0, 0, 0);
+	FVector4f PlanePos = FVector4f(0, 0, 0, 0);      // 飛機（東、北、高，m，沒扣風；w＝0 沒有飛機）、機鼻、機背，同 MPC_AzrTrueSun
+	FVector4f PlaneFwd = FVector4f(0, 0, 0, 0);
+	FVector4f PlaneUp = FVector4f(0, 0, 0, 0);
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
@@ -30,3 +33,5 @@ struct FAzrCloudPassInput
 AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
 /** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
+/** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */
+AZRWEATHERSHADERS_API bool AzrCloudPassSkyCapture();

@@ -12,14 +12,19 @@
 #include "RHIGPUReadback.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
+#include "ScenePrivate.h"      // 天空拍攝的六面圖（FScene::CapturedSkyRenderTarget）
 #include "SceneView.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "ShaderParameterStruct.h"
 #include "TextureResource.h"
 
 DECLARE_GPU_STAT_NAMED(AzrCloud, TEXT("AzrCloud"));
+DECLARE_GPU_STAT_NAMED(AzrCloudSky, TEXT("AzrCloudSky"));
 DECLARE_GPU_STAT_NAMED(AzrCloudLight, TEXT("AzrCloudLight"));
 
-static TAutoConsoleVariable<int32> CVarPass(TEXT("azr.CloudPass"), 0, TEXT("（真的太陽光才生效）1＝固定立體雲用自己寫的繪製步驟；0＝引擎內建的體積雲。海面倒影和雲影圖一律還是引擎算【提案】"));
+static TAutoConsoleVariable<int32> CVarPass(TEXT("azr.CloudPass"), 0, TEXT("（真的太陽光才生效）1＝固定立體雲用自己寫的繪製步驟；0＝引擎內建的體積雲。雲影圖一律還是引擎算【提案】"));
+static TAutoConsoleVariable<int32> CVarSky(TEXT("azr.CloudPass.SkyCapture"), 1, TEXT("1＝天空拍攝（海面倒影、天光）裡的雲也用自己的步驟畫；0＝引擎畫。天空拍攝要是分格更新的（TimeSlice 1）才生效【提案】"));
+static TAutoConsoleVariable<int32> CVarShowSky(TEXT("azr.CloudPass.ShowSky"), 0, TEXT("核對用：1＝畫面改成顯示天空拍攝的六面圖"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightXY(TEXT("azr.CloudPass.LightXY"), 512, TEXT("立體陽光資料水平幾格（一圈 87.1 km）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightZ(TEXT("azr.CloudPass.LightZ"), 32, TEXT("立體陽光資料高度幾格（2,048 m）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarDetail(TEXT("azr.CloudPass.Detail"), 1, TEXT("0＝雲面不加小鼓包，只給量速度用：和 1 相減就是小鼓包那一層花的時間"), ECVF_RenderThreadSafe);
@@ -33,6 +38,11 @@ static TAutoConsoleVariable<float> CVarStepK(TEXT("azr.CloudPass.StepK"), 1.f, T
 static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEXT("核對用：1＝每 4 格把全畫面平均每個像素取樣幾次寫進記錄（會變慢，量速度時要關）"), ECVF_RenderThreadSafe);
 
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
+bool AzrCloudPassSkyCapture()
+{
+	static const auto* Slice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"));
+	return CVarSky.GetValueOnAnyThread() > 0 && Slice && Slice->GetValueOnAnyThread() > 0;
+}
 
 namespace
 {
@@ -92,7 +102,8 @@ class FAzrCloudCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FAzrCloudCS);
 	SHADER_USE_PARAMETER_STRUCT(FAzrCloudCS, FGlobalShader);
 	class FStats : SHADER_PERMUTATION_BOOL("AZRP_STATS");
-	using FPermutationDomain = TShaderPermutationDomain<FStats>;
+	class FCube : SHADER_PERMUTATION_BOOL("AZRP_CUBE");
+	using FPermutationDomain = TShaderPermutationDomain<FStats, FCube>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float>, Tau0)
@@ -104,6 +115,10 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(FUintVector2, TileMin)
 		SHADER_PARAMETER(FUintVector2, TileMax)
 		SHADER_PARAMETER(FIntPoint, ViewMin)
+		SHADER_PARAMETER(uint32, CubeFace)
+		SHADER_PARAMETER(float, CubeSize)
+		SHADER_PARAMETER(FVector3f, CubeCam)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, CubeAP)
 		SHADER_PARAMETER(uint32, Stride)
 		SHADER_PARAMETER(FUintVector2, Offset)
 		SHADER_PARAMETER(float, StepK)
@@ -118,6 +133,9 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, MsOcc)
 		SHADER_PARAMETER(FVector4f, PhaseG)
 		SHADER_PARAMETER(float, LightTau)
+		SHADER_PARAMETER(FVector4f, PlanePos)
+		SHADER_PARAMETER(FVector4f, PlaneFwd)
+		SHADER_PARAMETER(FVector4f, PlaneUp)
 		SHADER_PARAMETER(float, Detail)
 		SHADER_PARAMETER(float, ExactLight)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
@@ -138,6 +156,7 @@ class FAzrCloudReconCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HistTex)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, HistDist)
 		SHADER_PARAMETER_SAMPLER(SamplerState, LinSmp)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutCloud)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutDist)
 		SHADER_PARAMETER(FIntPoint, ViewMin)
@@ -159,11 +178,28 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
 		SHADER_PARAMETER(FIntPoint, ViewMin)
+		SHADER_PARAMETER(float, Cube)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_COMPOSE"), 1); }
 };
+// 核對用：把天空拍攝的六面圖直接鋪滿畫面（往每個像素的方向讀），引擎畫的和自己畫的可以並排看
+class FAzrCloudShowSkyPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudShowSkyPS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudShowSkyPS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, SkyTex)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SkySmp)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_SHOWSKY"), 1); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudShowSkyPS, "/Project/AzrWeather/AzrCloudPass.usf", "ShowSkyPS", SF_Pixel);
+
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudComposePS, "/Project/AzrWeather/AzrCloudPass.usf", "ComposePS", SF_Pixel);
 
 class FAzrCloudVelocityCS : public FGlobalShader
@@ -196,6 +232,7 @@ struct FState
 	TRefCountPtr<IPooledRenderTarget> Hist, HistDist;      // 上一格的雲（每格只算四分之一像素時沿用）
 	FVector LastCam = FVector::ZeroVector;      // cm
 	uint32 Phase = 0;
+	uint32 CubeFrame = 0;
 	int32 Row = 0;      // 下一格從第幾排更新
 	FVector3f BakedSun = FVector3f::ZeroVector;      // 上一格的光源方向
 	FVector2D LastWind = FVector2D::ZeroVector;      // 上一格的風位移（m，X＝北、Y＝東）
@@ -204,6 +241,48 @@ struct FState
 FState G;
 
 constexpr int32 kFullSplit = 16;      // 整份重算時分幾次送出
+
+// 畫面和天空拍攝共用的：光、相位、資料
+void FillLight(FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextureRef const (&Tau)[2])
+{
+	X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
+	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
+	X->AwayA = G.In.AwayA; X->AwayB = G.In.AwayB; X->CloudK0 = FVector4f(G.In.CloudK[0]); X->CloudK1 = FVector4f(G.In.CloudK[1]);
+	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->StopT = G.In.StopT;
+	X->MsOcc = .016f; X->PhaseG = FVector4f(.852f, -.46f, .096f, .07f);      // 同 ue/Scripts/build_cloud_vol_sun.py 的 VAO，那邊改了這裡要一起改
+	X->LightTau = FMath::Max(CVarLightTau.GetValueOnRenderThread(), .01f); X->PlanePos = G.In.PlanePos - FVector4f(float(G.In.WindM.Y), float(G.In.WindM.X), 0.f, 0.f); X->PlaneFwd = G.In.PlaneFwd; X->PlaneUp = G.In.PlaneUp; X->Detail = CVarDetail.GetValueOnRenderThread() ? 1.f : 0.f; X->ExactLight = CVarExact.GetValueOnRenderThread() ? 1.f : 0.f;
+}
+
+// 天空拍攝（海面倒影、天光用的六面圖）：引擎分十幾格慢慢更新一輪，其中 State 1 那幾格輪到雲。引擎的雲那時不畫（導演程式把 bVisibleInRealTimeSkyCaptures 關掉），由這裡疊上同樣那幾面
+void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2])
+{
+	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+	if (!AzrCloudPassSkyCapture() || !Scene || !Scene->SkyLight || !Scene->CapturedSkyRenderTarget || !Scene->RealTimeReflectionCaptureCamera360APLutTexture || G.CubeFrame == GFrameNumberRenderThread) return;
+	G.CubeFrame = GFrameNumberRenderThread;
+	const auto& Cap = Scene->RealTimeSlicedReflectionCapture;
+	if (Cap.FirstFrameState != FScene::FRealTimeSlicedReflectionCapture::EFirstFrameState::BEYOND_FIRST_FRAME || Cap.State != 1) return;
+	static const auto* PerFrame = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame"));
+	const int32 A = FMath::Clamp(Cap.StateSubStep, 0, 5), B = FMath::Min(A + FMath::Clamp(PerFrame ? PerFrame->GetValueOnRenderThread() : 2, 1, 6), 6);
+	FRDGTextureRef Sky = GB.RegisterExternalTexture(Scene->CapturedSkyRenderTarget); const int32 N = Sky->Desc.Extent.X;
+	const FVector Pos = Scene->SkyLight->CapturePosition;
+	C.CamM = FVector3f(Pos.Y * .01 - G.In.WindM.Y, Pos.X * .01 - G.In.WindM.X, Pos.Z * .01);
+	RDG_EVENT_SCOPE_STAT(GB, AzrCloudSky, "AzrCloudSky");
+	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FCube>(true);
+	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
+	for (int32 Face = A; Face < B; Face++)
+	{
+		FRDGTextureRef Tex = GB.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(N, N), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudSkyFace"));
+		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>();
+		FillLight(X, C, Tau);
+		X->OutCloud = GB.CreateUAV(Tex); X->TileMin = FUintVector2(0, 0); X->TileMax = FUintVector2(N, N); X->ViewMin = FIntPoint::ZeroValue; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
+		X->CubeFace = Face; X->CubeSize = float(N); X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
+		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyFace %d", Face), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(N, N), 8));
+
+		FAzrCloudComposePS::FParameters* Y = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
+		Y->View = C.View; Y->CloudTex = Tex; Y->ViewMin = FIntPoint::ZeroValue; Y->Cube = 1.f; Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
+		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("SkyFace %d Compose", Face), TShaderMapRef<FAzrCloudComposePS>(Map), Y, FIntRect(0, 0, N, N), TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI());
+	}
+}
 
 void Render(FPostOpaqueRenderParameters& P)
 {
@@ -277,7 +356,8 @@ void Render(FPostOpaqueRenderParameters& P)
 			}
 		}
 		if (!bFull) G.Row = G.Row + Rows >= Dim.Y ? 0 : G.Row + Rows;
-	}
+	}	RenderSkyCapture(GB, Map, View, C, Tau);
+
 
 	// ---- 畫雲
 	RDG_EVENT_SCOPE_STAT(GB, AzrCloud, "AzrCloud");
@@ -302,14 +382,10 @@ void Render(FPostOpaqueRenderParameters& P)
 	for (int32 Y = 0; Y < Size.Y; Y += H)
 	{
 		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>();
-		X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
+		
 		X->SceneDepth = P.DepthTexture; X->OutCloud = CloudUav; X->OutDist = DistUav;
 		X->TileMin = FUintVector2(0, Y); X->TileMax = FUintVector2(Size.X, FMath::Min(Y + H, Size.Y)); X->ViewMin = R.Min; X->Stride = Stride; X->Offset = Off; X->StepK = FMath::Clamp(CVarStepK.GetValueOnRenderThread(), .25f, 4.f);
-		for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
-		X->AwayA = G.In.AwayA; X->AwayB = G.In.AwayB; X->CloudK0 = FVector4f(G.In.CloudK[0]); X->CloudK1 = FVector4f(G.In.CloudK[1]);
-		X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->StopT = G.In.StopT;
-		X->MsOcc = .016f; X->PhaseG = FVector4f(.852f, -.46f, .096f, .07f);      // 同 ue/Scripts/build_cloud_vol_sun.py 的 VAO，那邊改了這裡要一起改
-		X->LightTau = FMath::Max(CVarLightTau.GetValueOnRenderThread(), .01f); X->Detail = CVarDetail.GetValueOnRenderThread() ? 1.f : 0.f; X->ExactLight = CVarExact.GetValueOnRenderThread() ? 1.f : 0.f; X->OutStats = StatsUav;
+		FillLight(X, C, Tau); X->OutStats = StatsUav;
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS y%d", Y), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(Size.X, FMath::Min(H, Size.Y - Y)), 8 * Stride));
 	}
 
@@ -334,7 +410,7 @@ void Render(FPostOpaqueRenderParameters& P)
 		const bool bHist = G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut;
 		FAzrCloudReconCS::FParameters* X = GB.AllocParameters<FAzrCloudReconCS::FParameters>();
 		X->View = C.View; X->CloudTex = Cloud; X->DistTex = Dist; X->HistTex = bHist ? GB.RegisterExternalTexture(G.Hist) : Cloud; X->HistDist = bHist ? GB.RegisterExternalTexture(G.HistDist) : Dist;
-		X->LinSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->OutCloud = GB.CreateUAV(Full); X->OutDist = GB.CreateUAV(FullDist);
+		X->LinSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->OutCloud = GB.CreateUAV(Full); X->OutDist = GB.CreateUAV(FullDist); X->SceneDepth = P.DepthTexture;
 		X->ViewMin = R.Min; X->Size = Size; X->Offset = Off; X->MoveCm = FVector3f(Move); X->HistOk = bHist ? 1.f : 0.f;
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("ReconCS"), TShaderMapRef<FAzrCloudReconCS>(Map), X, FComputeShaderUtils::GetGroupCount(Size, 8));
 		Cloud = Full; Dist = FullDist;
@@ -343,7 +419,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	else { G.Hist.SafeRelease(); G.HistDist.SafeRelease(); }
 
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
+	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->Cube = 0.f; X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FRHIBlendState* Blend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("Compose"), TShaderMapRef<FAzrCloudComposePS>(Map), X, R, Blend);
 
@@ -353,6 +429,14 @@ void Render(FPostOpaqueRenderParameters& P)
 		V->View = C.View; V->CloudTex = Cloud; V->DistTex = Dist; V->SceneDepth = P.DepthTexture; V->OutVelocity = GB.CreateUAV(P.VelocityTexture);
 		V->ViewMin = R.Min; V->Size = FUintVector2(Size.X, Size.Y); V->WindCm = FVector3f(Wind.X, Wind.Y, 0.f);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("VelocityCS"), TShaderMapRef<FAzrCloudVelocityCS>(Map), V, FComputeShaderUtils::GetGroupCount(Size, 8));
+	}
+
+	if (const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr; CVarShowSky.GetValueOnRenderThread() > 0 && Scene && Scene->ConvolvedSkyRenderTargetReadyIndex >= 0)
+	{
+		FAzrCloudShowSkyPS::FParameters* Y = GB.AllocParameters<FAzrCloudShowSkyPS::FParameters>();
+		Y->View = C.View; Y->SkyTex = GB.RegisterExternalTexture(Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]); Y->SkySmp = TStaticSamplerState<SF_Trilinear>::GetRHI();
+		Y->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
+		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("ShowSky"), TShaderMapRef<FAzrCloudShowSkyPS>(Map), Y, R);
 	}
 }
 }  // namespace

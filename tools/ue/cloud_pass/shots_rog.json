@@ -62,7 +62,8 @@
 ],
 "cvars": {
 "azr.CloudVol": 1,
-"azr.CloudPass": 0
+"azr.CloudPass": 0,
+"r.ScreenPercentage": 100
 }
 },
 {
@@ -119,7 +120,128 @@
 ],
 "cvars": {
 "azr.CloudVol": 1,
-"azr.CloudPass": 1
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 1
+}
+},
+{
+"name": "400_new_stride2",
+"pos_ft": [
+-98425,
+32808,
+400
+],
+"yaw": 335,
+"pitch": 17,
+"time": 16.2,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "400_new_stride2",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2
+}
+},
+{
+"name": "400_new_stride2_nodetail",
+"pos_ft": [
+-98425,
+32808,
+400
+],
+"yaw": 335,
+"pitch": 17,
+"time": 16.2,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "400_new_stride2_nodetail",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
+"azr.CloudPass.Detail": 0
 }
 },
 {
@@ -176,7 +298,8 @@
 ],
 "cvars": {
 "azr.CloudVol": 1,
-"azr.CloudPass": 0
+"azr.CloudPass": 0,
+"r.ScreenPercentage": 100
 }
 },
 {
@@ -233,7 +356,128 @@
 ],
 "cvars": {
 "azr.CloudVol": 1,
-"azr.CloudPass": 1
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 1
+}
+},
+{
+"name": "10k_new_stride2",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 335,
+"pitch": -12,
+"time": 16.2,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "10k_new_stride2",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2
+}
+},
+{
+"name": "10k_new_stride2_nodetail",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 335,
+"pitch": -12,
+"time": 16.2,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "10k_new_stride2_nodetail",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
+"azr.CloudPass.Detail": 0
 }
 },
 {
@@ -290,7 +534,8 @@
 ],
 "cvars": {
 "azr.CloudVol": 1,
-"azr.CloudPass": 0
+"azr.CloudPass": 0,
+"r.ScreenPercentage": 100
 }
 },
 {
@@ -347,700 +592,9 @@
 ],
 "cvars": {
 "azr.CloudVol": 1,
-"azr.CloudPass": 1
-}
-},
-{
-"name": "sunset10k_old",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 270,
-"pitch": -3,
-"time": 17.7,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "sunset10k_old",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 0
-}
-},
-{
-"name": "sunset10k_new",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 270,
-"pitch": -3,
-"time": 17.7,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "sunset10k_new",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1
-}
-},
-{
-"name": "in4500_old",
-"pos_ft": [
--98425,
-32808,
-4500
-],
-"yaw": 335,
-"pitch": 0,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "in4500_old",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 0
-}
-},
-{
-"name": "in4500_new",
-"pos_ft": [
--98425,
-32808,
-4500
-],
-"yaw": 335,
-"pitch": 0,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "in4500_new",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1
-}
-},
-{
-"name": "noon10k_new_exact",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 335,
-"pitch": -12,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "noon10k_new_exact",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
 "azr.CloudPass": 1,
-"azr.CloudPass.ExactLight": 1
-}
-},
-{
-"name": "noon10k_new_lightxy1024",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 335,
-"pitch": -12,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "noon10k_new_lightxy1024",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1,
-"azr.CloudPass.LightXY": 1024
-}
-},
-{
-"name": "noon10k_new_tau1",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 335,
-"pitch": -12,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "noon10k_new_tau1",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1,
-"azr.CloudPass.LightTau": 1.0
-}
-},
-{
-"name": "noon10k_new_nohigh",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 335,
-"pitch": -12,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "noon10k_new_nohigh",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1,
-"azr.CloudHigh": 0
-}
-},
-{
-"name": "noon10k_new_stats",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 335,
-"pitch": -12,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "noon10k_new_stats",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1,
-"azr.CloudPass.Stats": 1
-}
-},
-{
-"name": "in4500_new_stats",
-"pos_ft": [
--98425,
-32808,
-4500
-],
-"yaw": 335,
-"pitch": 0,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "in4500_new_stats",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1,
-"azr.CloudPass.Stats": 1
-}
-},
-{
-"name": "400_new_stats",
-"pos_ft": [
--98425,
-32808,
-400
-],
-"yaw": 335,
-"pitch": 17,
-"time": 16.2,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "400_new_stats",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1,
-"azr.CloudPass.Stats": 1
-}
-},
-{
-"name": "noon10k_new_fast",
-"pos_ft": [
--98425,
-32808,
-10000
-],
-"yaw": 335,
-"pitch": -12,
-"time": 12.0,
-"preset": "clear",
-"cloud_time": 0,
-"ocean_time": 0,
-"exposure": "fixed",
-"params": {
-"OceanGrid": 0,
-"PostBloom": 0.3,
-"CloudRealKit": 1,
-"CloudRealKitACov": 0.84,
-"CloudRealKitABaseM": 1300,
-"CloudRealKitAThickM": 720,
-"CloudRealKitAKm": 87.1,
-"CloudRealKitADir": 294.9,
-"CloudRealKitAOffE": 30,
-"CloudRealKitAOffN": 14,
-"CloudRealKitBCov": 0.2,
-"CloudRealKitBBaseM": 3900,
-"CloudRealKitBThickM": 220,
-"CloudRealKitCAmt": 0,
-"CloudRealKitShade": 3.0,
-"CloudRealKitDens": 0.022,
-"CloudRealKitBMix": 1,
-"CloudRealKitARag": 1.4,
-"SkyRealHorizon": 3,
-"CloudRealKitUpDet": 0.0,
-"CloudRealKitRound": 1,
-"CloudTracingMaxKm": 190,
-"CloudRealKitFar": 1,
-"CloudTracingHighKm": 190,
-"CloudRealKitFarMid": 1,
-"CloudRealKitTop": 1
-},
-"vfov": 50,
-"date": [
-2026,
-3,
-20
-],
-"label": "noon10k_new_fast",
-"check": [
-"approved"
-],
-"cvars": {
-"azr.CloudVol": 1,
-"azr.CloudPass": 1,
-"azr.CloudPass.StepK": 1.6,
-"azr.CloudPass.LightTau": 0.8
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 1
 }
 },
 {
@@ -1098,7 +652,421 @@
 "cvars": {
 "azr.CloudVol": 1,
 "azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
 "azr.CloudPass.Stride": 2
+}
+},
+{
+"name": "noon10k_new_stride2_nodetail",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 335,
+"pitch": -12,
+"time": 12.0,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "noon10k_new_stride2_nodetail",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
+"azr.CloudPass.Detail": 0
+}
+},
+{
+"name": "sunset10k_old",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 270,
+"pitch": -3,
+"time": 17.7,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "sunset10k_old",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 0,
+"r.ScreenPercentage": 100
+}
+},
+{
+"name": "sunset10k_new",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 270,
+"pitch": -3,
+"time": 17.7,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "sunset10k_new",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 1
+}
+},
+{
+"name": "sunset10k_new_stride2",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 270,
+"pitch": -3,
+"time": 17.7,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "sunset10k_new_stride2",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2
+}
+},
+{
+"name": "sunset10k_new_stride2_nodetail",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 270,
+"pitch": -3,
+"time": 17.7,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "sunset10k_new_stride2_nodetail",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
+"azr.CloudPass.Detail": 0
+}
+},
+{
+"name": "in4500_old",
+"pos_ft": [
+-98425,
+32808,
+4500
+],
+"yaw": 335,
+"pitch": 0,
+"time": 12.0,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "in4500_old",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 0,
+"r.ScreenPercentage": 100
+}
+},
+{
+"name": "in4500_new",
+"pos_ft": [
+-98425,
+32808,
+4500
+],
+"yaw": 335,
+"pitch": 0,
+"time": 12.0,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "in4500_new",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 1
 }
 },
 {
@@ -1156,11 +1124,12 @@
 "cvars": {
 "azr.CloudVol": 1,
 "azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
 "azr.CloudPass.Stride": 2
 }
 },
 {
-"name": "in4500_new_fast",
+"name": "in4500_new_stride2_nodetail",
 "pos_ft": [
 -98425,
 32808,
@@ -1207,13 +1176,196 @@
 3,
 20
 ],
-"label": "in4500_new_fast",
+"label": "in4500_new_stride2_nodetail",
 "check": [
 "approved"
 ],
 "cvars": {
 "azr.CloudVol": 1,
 "azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
+"azr.CloudPass.Detail": 0
+}
+},
+{
+"name": "noon10k_new_stride2_exact",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 335,
+"pitch": -12,
+"time": 12.0,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "noon10k_new_stride2_exact",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
+"azr.CloudPass.ExactLight": 1
+}
+},
+{
+"name": "noon10k_new_stride2_fast",
+"pos_ft": [
+-98425,
+32808,
+10000
+],
+"yaw": 335,
+"pitch": -12,
+"time": 12.0,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "noon10k_new_stride2_fast",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
+"azr.CloudPass.StepK": 1.6,
+"azr.CloudPass.LightTau": 0.8
+}
+},
+{
+"name": "400_new_stride2_fast",
+"pos_ft": [
+-98425,
+32808,
+400
+],
+"yaw": 335,
+"pitch": 17,
+"time": 16.2,
+"preset": "clear",
+"cloud_time": 0,
+"ocean_time": 0,
+"exposure": "fixed",
+"params": {
+"OceanGrid": 0,
+"PostBloom": 0.3,
+"CloudRealKit": 1,
+"CloudRealKitACov": 0.84,
+"CloudRealKitABaseM": 1300,
+"CloudRealKitAThickM": 720,
+"CloudRealKitAKm": 87.1,
+"CloudRealKitADir": 294.9,
+"CloudRealKitAOffE": 30,
+"CloudRealKitAOffN": 14,
+"CloudRealKitBCov": 0.2,
+"CloudRealKitBBaseM": 3900,
+"CloudRealKitBThickM": 220,
+"CloudRealKitCAmt": 0,
+"CloudRealKitShade": 3.0,
+"CloudRealKitDens": 0.022,
+"CloudRealKitBMix": 1,
+"CloudRealKitARag": 1.4,
+"SkyRealHorizon": 3,
+"CloudRealKitUpDet": 0.0,
+"CloudRealKitRound": 1,
+"CloudTracingMaxKm": 190,
+"CloudRealKitFar": 1,
+"CloudTracingHighKm": 190,
+"CloudRealKitFarMid": 1,
+"CloudRealKitTop": 1
+},
+"vfov": 50,
+"date": [
+2026,
+3,
+20
+],
+"label": "400_new_stride2_fast",
+"check": [
+"approved"
+],
+"cvars": {
+"azr.CloudVol": 1,
+"azr.CloudPass": 1,
+"r.ScreenPercentage": 100,
+"azr.CloudPass.Stride": 2,
 "azr.CloudPass.StepK": 1.6,
 "azr.CloudPass.LightTau": 0.8
 }
