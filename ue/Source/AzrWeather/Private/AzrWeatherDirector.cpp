@@ -248,6 +248,7 @@ static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 12.f, TEXT(
 static double VolStepM() { return FMath::Clamp(double(CVarVolStep.GetValueOnAnyThread()), 5.0, 200.0); }
 // 引擎算空氣發的光時，把雲影裡的空氣也當成曬得到太陽：低太陽逆光看海平線，遠雲前面多蓋一層亮光，明暗差只剩照片的三分之一。打開後影子裡的空氣就不發這份光（12-26，離線對照照片 24、26、35、51）
 static TAutoConsoleVariable<float> CVarAirShadow(TEXT("azr.AirShadow"), 0.f, TEXT("（真的太陽光才生效；還在雲端 Unreal 比對，先關）雲影落在空氣上幾成：1＝影子裡的空氣曬不到太陽（真的情形）；0＝引擎原本的樣子【提案】"));
+static TAutoConsoleVariable<int32> CVarSunVol(TEXT("azr.SunVol"), 1, TEXT("固定立體雲的陽光：1＝散射兩次以上的光讀預先算好的 VolSun（bake_sun.py），0＝引擎的一階多重散射（舊）"));
 static TAutoConsoleVariable<int32> CVarTrueSun(TEXT("azr.TrueSun"), 1, TEXT("（azr.CloudVol 1 才生效）1＝真的太陽光：雲、天空、曝光只由太陽和月亮在哪決定；0＝固定立體雲配舊的打光【提案】"));
 static TAutoConsoleVariable<int32> CVarCloudHigh(TEXT("azr.CloudHigh"), 1, TEXT("（azr.CloudVol 1、azr.TrueSun 1 才生效）1＝固定立體雲上面加中層雲、卷雲絲、一整片高空薄雲（AzrCloudVolHigh.ush）；0＝只有低雲【提案】"));
 static double VolZeroSteps(bool bHighLayers) { const double N = FMath::Max(1.0, FMath::FloorToDouble(100.0 / VolStepM())); return bHighLayers ? 2.0 * FMath::FloorToDouble((N - 1.0) * 0.5) + 1.0 : N; }      // 空的地方一次跳幾步（約 100 m，和 AzrVol_Near 的 185 m 配合）；有上層雲時一定是單數，同 AzrHi_SkipSteps
@@ -1523,6 +1524,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			const bool bSunLimb = SunState.elevationDeg > -4.0;      // 太陽 −4 度以下連 100 km 外的雲都照不到了，換成月亮
 			const double LAz = FMath::DegreesToRadians(bSunLimb ? SunState.azimuthDeg : MoonState.azimuthDeg), LEl = FMath::DegreesToRadians(bSunLimb ? SunState.elevationDeg : MoonState.elevationDeg);
 			Inst->SetVectorParameterValue(TEXT("LimbDir"), FLinearColor(F(FMath::Sin(LAz) * FMath::Cos(LEl)), F(FMath::Cos(LAz) * FMath::Cos(LEl)), F(FMath::Sin(LEl)), CVarCloudHigh.GetValueOnGameThread() > 0 ? 1.f : 0.f));      // 第四個數＝有沒有上層雲
+			const azrw::TrueSunVolSlot Vol = CVarSunVol.GetValueOnGameThread() > 0 ? azrw::TrueSunVol(SunState.azimuthDeg, SunState.elevationDeg) : azrw::TrueSunVolSlot{};
+			Inst->SetVectorParameterValue(TEXT("SunVol"), FLinearColor(F(Vol.slot), F(Vol.mix), F(Vol.gain), F(FMath::RoundToDouble(azrw::TrueSunCloudScale(T.sunElevationDeg) * 256.0) / 256.0)));      // 第四個數和 CloudK 送給引擎的一樣
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 
@@ -1567,9 +1570,10 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ColorContrastShadows = FVector4(ConS, ConS, ConS, 1.f);
 	S.bOverride_ColorGainShadows = true;
 	S.ColorGainShadows = FVector4(F(Soft.gain), F(Soft.gain), F(Soft.gain), 1.f);
-	S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = true;
+	S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = S.bOverride_FilmShoulder = true;
 	S.ColorCorrectionShadowsMax = F(Soft.shadowsMax);
 	S.FilmToe = F(Soft.filmToe);
+	S.FilmShoulder = F(Soft.filmShoulder);
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
@@ -1582,7 +1586,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
-	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = PostVolume->Settings.bOverride_FilmShoulder = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
 	LastSunSurf = LastMoonSurf = -1.f;
 	LastLowSun = LastDuskLift = LastOzone = LastRealAerial = LastHorizonK = -1.0;

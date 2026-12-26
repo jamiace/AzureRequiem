@@ -6,6 +6,7 @@
 namespace azrw {
 namespace {
 #include "AzrTrueSunTable.inc"
+#include "AzrSunVolTable.inc"
 
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
 constexpr double kHoldEl = -5.0;      // 引擎的天空從這裡往下掉得比真的快
@@ -62,6 +63,17 @@ double TrueSunCloudScale(double el) { return 2.487 * CloudLerp(el, kCloudScale);
 // 多重散射那一階多強。太陽低時光要橫穿很長的雲，走到一半就從上下兩面漏掉，所以比高太陽少
 double TrueSunMsContribution(double el) { return CloudLerp(el, kCloudMs); }
 
+// 陽光乘幾成：1＝和光子追蹤一樣亮。白天收到 .62，雲才不會全擠在底片曲線的白端。同 light.py 的 sungain【提案】
+double TrueSunVolGain(double el) { const double x = std::clamp((el - 5.0) / 10.0, 0.0, 1.0); return 1.0 - .38 * x * x * (3 - 2 * x); }
+
+// 預先算好的陽光（VolSun）讀哪兩份、各混多少：看太陽方位，前後兩份之間慢慢混。太陽 −4 度以下換成月亮，不用這一份。同 light.py 的 sunvol
+TrueSunVolSlot TrueSunVol(double az, double el) {
+  if (el <= -4.0) return {0, 0, 0};
+  int i = 0;
+  while (i < 30 && az > kSunVolAz[i + 1]) i++;
+  return {double(i), std::clamp((az - kSunVolAz[i]) / (kSunVolAz[i + 1] - kSunVolAz[i]), 0.0, 1.0), TrueSunVolGain(el)};
+}
+
 // 傍晚的薄霧氣幾成：太陽 6 度開始有、1 度最濃，入夜散掉。和 light.py 的 haze 同步【提案】
 double TrueSunHaze(double el) {
   const double x = std::clamp((6.0 - el) / 5.0, 0.0, 1.0), y = std::clamp((el + 12.0) / 6.0, 0.0, 1.0);
@@ -79,11 +91,19 @@ double TrueSunWhiteTemp(double el) {
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
 TrueSunShadowGrade TrueSunShadowSoft(double el) {
-  const double w = TrueSunHaze(el), x = std::clamp((el - 8.0) / 6.0, 0.0, 1.0), day = x * x * (3 - 2 * x), g = std::clamp((el - 2.0) / 7.0, 0.0, 1.0);
+  const auto SS = [](double v) { v = std::clamp(v, 0.0, 1.0); return v * v * (3 - 2 * v); };
   // 日落前後暗部改用增亮（gain）1.9、反差 .90：先前只降反差（.58），雲腹是亮了，起伏卻也被抹平【提案】
-  // 太陽 2～9 度起中間調反差 1.35 → 1.50，讓雲的受光面和背光面分開；飽和（8～14 度起）1.12 → .80，免得天空跟著變太深的藍；最暗部分的反差不變，海和陰影不變黑【提案】
-  const double mid = kTrueSunContrast + (1.50 - kTrueSunContrast) * g * g * (3 - 2 * g);
-  return {(kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid, .09 + (.14 - .09) * w, .55 + (.33 - .55) * w, mid, kTrueSunSaturation + (.80 - kTrueSunSaturation) * day, 1.0 + .9 * w};
+  // 白天（8～14 度起）照兩支客機影片的顏色配：肩部 .26 → .35，受光的雲才留得住鼓凹、不會一整片白；趾部、暗部反差放鬆，上方的天空不會壓成墨藍【提案】
+  const double w = TrueSunHaze(el), day = SS((el - 8.0) / 6.0), mid = kTrueSunContrast + (1.45 - kTrueSunContrast) * SS((el - 2.0) / 7.0), t = 1 - (1 - w) * (1 - SS((el - 1.0) / 5.0));      // t＝入夜 0，太陽 −6 度以上 1
+  TrueSunShadowGrade g;
+  g.contrast = (kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid * (1 - day) + .60 * day;
+  g.shadowsMax = .09 + (.14 - .09) * w;
+  g.filmToe = .55 - .22 * t - .08 * day;
+  g.filmShoulder = .26 + .09 * t;
+  g.mid = mid;
+  g.saturation = kTrueSunSaturation + (1.0 - kTrueSunSaturation) * day;
+  g.gain = 1.0 + .9 * w;
+  return g;
 }
 
 double TrueSunShadowKm(double el) { return std::min(1.05 * kVolTopKm / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂

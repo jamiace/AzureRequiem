@@ -48,16 +48,16 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68、天光收 .60（光子追蹤裡天光占的比例本來就比我們少約三成），暗面才分得開。後一項：夜裡的光源是月亮，不收【提案】
 	o.Alb = min(AzrVolSun_Back(a.y, facing.x) * k, 1.0) * (1.0 + (AZRS_DAY_SUN - 1.0) * day); o.Sky = AzrSunLight_SkyG(Six, a, b2) * (1.10 * ks * (1.0 + (AZRS_DAY_SKY - 1.0) * day)); return o;
 }
-// 陽光在雲裡散射兩次以上的光：tools/ue/sunlight/bake_sun.py 用光子追蹤先算好（512×512×32 RGBA8，範圍同 VolS，每個太陽位置一份，和鏡頭無關）。
+// 陽光在雲裡散射兩次以上的光：tools/ue/sunlight/bake_sun.py 用光子追蹤先算好（每個太陽位置一份 512×512×32，範圍同 VolS，和鏡頭無關；32 份往高度方向疊成一張 VolSun）。
 //   引擎只算散射一次的（有真的影子），其餘讀這裡：光會從旁邊、從上面補進來，所以背光面是一整片柔和的陰影，不是每個小球各自一點灰；只多讀一次貼圖。
-//   x＝多亮（開根號 ÷ 上限；1＝剛好等於曬進來的陽光）、yzw＝這些光平均往哪走（東、北、高）。回傳要乘陽光照度、再乘消光。d＝視線方向
+//   rgb＝這些光平均往哪走（東、北、高）、a＝多亮（開根號 ÷ 上限）。回傳要乘陽光照度、再乘消光。d＝視線方向
 //   detail＝小鼓包亮、凹處暗（一格 170 m，存不下小鼓包）
 static const float AZRS_SUN_MAX = 6.0;
 static const float AZRS_SUN_DIR = 2.0;
 float AzrVolSun_Baked(float4 v, float3 d, float detail)
 {
-	float3 w = F3(v.y, v.z, v.w) * 2.0 - F3(1.0, 1.0, 1.0);
-	return v.x * v.x * AZRS_SUN_MAX / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
+	float3 w = F3(v.x, v.y, v.z) * 2.0 - F3(1.0, 1.0, 1.0);
+	return v.w * v.w * AZRS_SUN_MAX / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
 }
 float AzrVolSun_Detail(float pit, float near) { return AZRS_RELIEF * near * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); }
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
@@ -85,6 +85,19 @@ AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float cs, float lz, AzrSkySix Six)
 	float g = AzrSunLight_G(3.0 * h.Tot); float4 a; a.x = AzrSunLight_G(h.Up); a.y = AzrSunLight_G(max(h.Tot - h.Up, 0.0)); a.z = g; a.w = g; float2 b; b.x = g; b.y = g; o.Sky = AzrSunLight_SkyG(Six, a, b); return o;
 }
 #ifndef AZR_CPP
+#include "/Engine/Private/SkyAtmosphereCommon.ush"
+// S＝SunVol：x＝第幾份、y＝往下一份混多少、z＝陽光乘幾成（0＝夜裡，不用這一份）、w＝引擎雲光倍率（TrueSunCloudScale）
+float4 AzrVolSun_Vol(float3 u, float4 S, Texture3D VolSun, SamplerState Smp)
+{
+	float z = clamp(u.z * 32.0, 0.5, 31.5); float4 a = VolSun.SampleLevel(Smp, float3(u.xy, (z + 32.0 * S.x) / 1024.0), 0), b = VolSun.SampleLevel(Smp, float3(u.xy, (z + 32.0 * min(S.x + 1.0, 31.0)) / 1024.0), 0); return lerp(a, b, S.y);
+}
+// 這一點的陽光照度（lux，已經過大氣）：和引擎打雲用同一張透射表。被地平線擋住幾成另外乘 AzrVolSun_Limb
+float3 AzrVolSun_Illum(float3 RelCm)
+{
+	const float3 p = (RelCm + ResolvedView.TranslatedWorldCameraOrigin - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
+	return ResolvedView.AtmosphereLightIlluminanceOuterSpace[0].rgb * GetAtmosphereTransmittance(p, ResolvedView.AtmosphereLightDirection[0].xyz, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
+}
+float AzrVolSun_HG(float g, float c) { return (1.0 - g * g) / (12.566371 * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5)); }
 // 有沒有上層雲：LimbDir 的第四個數（0＝關、1＝開）。關掉時和以前一字不差
 float AzrVolSun_Near(AzrVolPt P, float4 L, float ShadowCm, float StepM, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
 {
@@ -99,7 +112,7 @@ float AzrVolSun_Near(AzrVolPt P, float4 L, float ShadowCm, float StepM, Texture3
 //   以前倒影也照主畫面的 12 m 除掉多重散射重複加的天空光，厚雲少除約 7 倍，倒影裡的雲發藍，雲縫下的海變紫（金光，同一版只差這一項實拍：海的藍 75 → 50，紅綠不變）
 static const float AZRV_CAPTURE_STEP = 400.0;
 // Unreal 材質用。x＝消光（1/m）；Albedo、Emissive 由另外兩個輸出接出去。L＝往光源的方向（東、北、高）；StepM＝這一步多長（m）
-float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float MsOcc, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, AZRH_ARGS)
+float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float MsOcc, float MsK, float4 SunVol, float3 RelCm, bool bShadow, out float Albedo, out float3 Emissive, Texture3D VolSun, Texture3D VolS, Texture3D VolV, Texture3D VolG0, Texture3D VolG1, AZRH_ARGS)
 {
 	Albedo = 1.0; Emissive = 0.0; float3 L = LW.xyz; const float Real = ResolvedView.RealTimeReflectionCapture > 0.0 ? AZRV_CAPTURE_STEP : StepM;
 	if (P.m.z > AZRH_Z0)
@@ -109,9 +122,16 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 #endif
 		if (LW.w < 0.5) return 0.0; if (bShadow) return AzrHi_LightExt(P.m, L, P.run, P.pix, AZRH_PASS);
 		AzrHiSeg h = AzrHi_Seg(P.m, P.d, P.t, P.pix, ResolvedView.RealTimeReflectionCapture > 0.0 ? Real : AzrHi_SegAt(P.t, StepM), Real, AZRH_PASS); if (h.Ext <= 1e-6) return 0.0;
-		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); return h.Ext;
+		AzrVolSunPt q = AzrVolSun_High(h, dot(P.d, L), L.z, Six); Albedo = q.Alb * AzrHi_Through(P.m, L, AZRH_PASS); Emissive = q.Sky * (AZR_SL_ALBEDO * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc));
+		// 低雲改讀預先算好的陽光時，引擎的一階多重散射關掉了；上層雲是連那一階一起校過的，在這裡照同一條式子補回來
+		if (SunVol.z > 0.0) { const float c = dot(P.d, L), g = lerp(AzrVolSun_HG(0.0596, c), AzrVolSun_HG(-0.0322, c), 0.096); Emissive += AzrVolSun_Illum(RelCm) * (SunVol.w * MsK * Albedo * g * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * h.Ext * AzrSunLight_EmissiveOnce(h.Ext, Real, MsOcc)); }
+		return h.Ext;
 	}
 	float2 x = AzrVol_StepExt(P, StepM, bShadow, VolS, VolV, Shape, Smp); float e = x.x; if (e <= 1e-6 || bShadow) return e;      // 往太陽取樣只要消光
-	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp), L.z, VolG0, VolG1, Smp); Albedo = o.Alb * (LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS)); Emissive = o.Sky * (AZR_SL_ALBEDO * e * AzrSunLight_EmissiveOnce(e, Real, MsOcc)); return e;
+	const float2 fc = AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp); const float th = LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS);
+	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
+	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
+	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, float2(RelCm.y, RelCm.x) * 0.01, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y))); }
+	Emissive = (o.Sky * AZR_SL_ALBEDO + sun) * (e * AzrSunLight_EmissiveOnce(e, Real, MsOcc)); return e;
 }
 #endif

@@ -19,4 +19,6 @@ private:
 	int32 PrewarmFramesLeft = 3;
 	FString PrewarmText;
 	TArray<FString> LineBuffer;
+	double Fps = 0, FpsSince = 0;
+	int32 FpsFrames = 0;
 };

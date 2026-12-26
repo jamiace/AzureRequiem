@@ -120,6 +120,9 @@ public:
 		return o;
 	}
 	bool Valid() const { return !S.empty(); }
+	// 即時操控用：每 1/60 秒接一筆，只留最近 40 秒（翼尖尾跡要往回看）。錄影仍用 Build 一次算完整條
+	void Push(const PlaneState& s) { S.push_back(s); if (S.size() > 60 * 60) { S.erase(S.begin(), S.begin() + 20 * 60); T0 += 20.0; } }
+	void Clear() { S.clear(); T0 = 0; }
 	double End() const { return T0 + (double(S.size()) - 1) / Hz; }
 
 private:

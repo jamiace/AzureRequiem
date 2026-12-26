@@ -2,7 +2,7 @@
 """離線算「同一片雲，只改太陽時刻」。大氣用 sky_lab/ue_sky.py（照 UE SkyAtmosphere），雲光用 render.cpp（照 UE 體積雲＋AzrSunLight.ush）。
 整組只有一份設定（SET），每個時刻都一樣；時刻只決定太陽、月亮的位置。曝光是同一條曲線，只看照度。
 海是很簡單的示意（反射天空＋太陽倒影），不拿來評。"""
-import atexit, os, subprocess, sys, tempfile, threading
+import re, atexit, os, subprocess, sys, tempfile, threading
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
@@ -70,6 +70,7 @@ def run(vol, line):      # 雲只讀一次：算圖程式開著，一行一格
         if p.stdout.readline() != "ok\n": raise RuntimeError("算圖程式中斷")
 
 
+VOLTOP = float(re.search(r"kVolTopKm = ([\d.]+)", open(os.path.join(HERE, "../../../ue/Source/AzrWeather/Public/Core/AzrTrueSun.h")).read()).group(1))      # 立體雲的頂（km），直接讀遊戲那一份
 SUNPOS = "tsun"      # 真的太陽光的仰角（太陽剛過海平線時折射不會突然消失，見 AzrSunMoon.h）；"sun"＝NOAA 原值，比對用
 def when(hour, date=(2026, 3, 20)):
     o = "/tmp/kit_render_tsun"
@@ -125,8 +126,22 @@ def six(airs, saz, h, cover, P):
     return np.array(o)
 
 
+# 預先算好的陽光（bake_sun.py）：照太陽方位找前後兩份來混，算法同 AzrTrueSun.cpp 的 TrueSunVolSlot。回傳給 render.cpp 的模式字串
+_sv = {}
+def sungain(el): return 1 - .38 * float(ss((el - 5) / 10))
+def sunvol(vol, sdir):
+    import glob
+    if vol not in _sv:
+        h = sorted(int(f[-7:-3]) for f in glob.glob(vol + "/Sun_*.u8")); _sv[vol] = [(when(x / 100)[0], x) for x in h]
+    t = _sv[vol]; az = np.degrees(np.arctan2(sdir[0], sdir[1])) % 360
+    if not t: return None
+    i = int(np.clip(np.searchsorted([a for a, _ in t], az) - 1, 0, max(len(t) - 2, 0))); j = min(i + 1, len(t) - 1); m = 0. if i == j else float(np.clip((az - t[i][0]) / (t[j][0] - t[i][0]), 0, 1))
+    return "ue:%04d:%04d:%.3f" % (t[i][1], t[j][1], m)
+
+
 def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sky=1.):
-    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, 2.75 if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1.); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
+    J = np.zeros(100, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, VOLTOP if os.path.isdir(vol) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1) * sungain(np.degrees(np.arcsin(sdir[2]))); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
+    if mode == "ue" and P.get("sv", 1) and Es > 0 and os.path.isdir(vol): mode = sunvol(vol, sdir) or mode
     n = tempfile.mktemp(dir=TMP); np.concatenate([J, T.astype("f4").ravel()]).astype("f4").tofile(n + ".j"); run(vol, "%s.j %s.o %s %d\n" % (n, n, mode, spp)); a = np.fromfile(n + ".o", "f4").reshape(h, w, 8); os.remove(n + ".j"); os.remove(n + ".o"); return a
 
 
