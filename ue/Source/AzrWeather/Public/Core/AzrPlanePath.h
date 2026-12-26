@@ -130,9 +130,11 @@ private:
 };
 
 // 攝影機：繞著飛機的位置。az 180＝正後方、90＝右側、0＝正前方；el 往上；aim＝看飛機上方多少公尺（追尾時機身才落在畫面下三分之一）；fore＝看飛機中心前面多少公尺
-struct PlaneCam { double az = 180, el = 9, dist = 30, aim = 0, fore = 0; };
-inline PlaneCam CamByName(const std::string& n)      // 追尾：拉到 4.4 g、後燃器全開時火焰最長（噴口後約 12 m），噴口、火焰、翼尖都要在畫面內，所以比網頁（後 15.7 m、上 3.6 m）退遠、放低【提案】
+struct PlaneCam { double az = 152, el = 8.5, dist = 29, aim = .9, fore = 0; };
+inline PlaneCam CamByName(const std::string& n)      // 追尾：拉到 4.4 g、後燃器全開時火焰最長（噴口後約 12 m），噴口、火焰、翼尖都要在畫面內，所以比網頁（後 15.7 m、上 3.6 m）退遠；偏右 28 度，才看得到座艙罩和機身側面（攝影審片 12-26）。太陽在左邊時用 chaseL【提案】
 {
+	if (n == "chaseL") return {-152, 8.5, 29, .9};
+	if (n == "rear") return {180, 9, 30, 0};
 	if (n == "side") return {95, 6, 23, 0};
 	if (n == "left") return {-95, 6, 23, 0};
 	if (n == "front") return {28, 9, 20, 0};
@@ -140,7 +142,7 @@ inline PlaneCam CamByName(const std::string& n)      // 追尾：拉到 4.4 g、
 	if (n == "belly") return {140, -22, 20, 0};
 	if (n == "canopy") return {52, 20, 8, .9, 5.2};
 	if (n == "tail") return {160, 8, 13, .5};
-	if (n == "far") return {180, 10, 34, 4};
+	if (n == "far") return {160, 11, 46, 2};
 	return {};
 }
 struct CamKey { double t = 0; PlaneCam c; };
