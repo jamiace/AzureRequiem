@@ -13,15 +13,16 @@ def edge(e, n):
     w = -16000 + 9000 * np.sin(n / 23000 + .9) + 5000 * np.sin(n / 8300 + e / 19000 + 2.1) + 2500 * np.sin(n / 3700 - e / 5200); return c(0, 35000, w - e) * c(-290000, -250000, e)
 
 
-BODY = {}
+RANK = {}
 
 
 def cut(S, e, n, u, v, z, s):
-    """靠近雲區的邊，單薄的雲整朵拿掉；同 AzrCloudVol.ush 的 AzrVol_Dist。u、v＝貼圖座標（0～1）"""
-    if id(S) not in BODY: BODY[id(S)] = np.asarray(S[16:32], "f4").mean(0).reshape(128, 16, 128, 16).mean((1, 3)) * (640 / 255) - 384
-    b, g = BODY[id(S)], edge(e, n); x, y = u % 1 * 128 - .5, v % 1 * 128 - .5; i, j = np.floor(x).astype(int), np.floor(y).astype(int); a, c = x - i, y - j; i0, i1, j0, j1 = i % 128, (i + 1) % 128, j % 128, (j + 1) % 128
-    body = (b[j0, i0] * (1 - a) + b[j0, i1] * a) * (1 - c) + (b[j1, i0] * (1 - a) + b[j1, i1] * a) * c; t = np.clip((g - .8) / .2, 0, 1)
-    k = 560 * g ** .33 + 150 * t * t * (3 - 2 * t) - 400 + g * .1 * np.maximum(z - 1300, 0) - body; return np.where((g > 0) & (s >= -60) & (k > 0), np.maximum(s - 2 * k, -60), s)
+    """靠近雲區的邊，單薄的雲整朵拿掉；同 AzrCloudVol.ush 的 AzrVol_Dist。u、v＝貼圖座標（0～1）。要讀 S.u8 旁邊的 K.u8"""
+    if id(S) not in RANK: RANK[id(S)] = np.fromfile(os.path.join(os.path.dirname(S.filename), "K.u8"), "u1").reshape(3, 512, 2, 512, 2).mean((2, 4)) / 255.
+    u, v = u + 60 * (np.sin(z / 61 + n / 97) + .7 * np.sin(z / 137 - e / 83 + 1.3)) / 87100, v + 60 * (np.sin(z / 71 + e / 89 + 2.1) + .7 * np.sin(z / 149 + n / 79)) / 87100
+    x, y = u % 1 * 512 - .5, v % 1 * 512 - .5; i, j = np.floor(x).astype(int), np.floor(y).astype(int); a, c = x - i, y - j; i0, i1, j0, j1 = i % 512, (i + 1) % 512, j % 512, (j + 1) % 512
+    k, de, dn = [(b[j0, i0] * (1 - a) + b[j0, i1] * a) * (1 - c) + (b[j1, i0] * (1 - a) + b[j1, i1] * a) * c for b in RANK[id(S)]]
+    need = 1.02 * (1 - (1 - edge(e + 16000 * de - 8031, n + 16000 * dn - 8031)) ** 1.9); return np.where((edge(e, n) > 0) & (s >= -60), np.maximum(s - 12000 * np.maximum(need - k, 0), -60), s)
 
 
 def dist(S, q):

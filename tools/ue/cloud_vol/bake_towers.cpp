@@ -10,7 +10,8 @@
 //   擺放：疏密圖（順風拉長）→ 群（大小照冪次分布，小的多、大的少）→ 塔（同樣小的多、大的少，群中央高）→ 每座塔由往上長的熱氣泡疊成，
 //         泡上再長泡（兩代），底部切平。之後整體扭一點、由外往內刻，再換成真的距離。
 //   塔之間：很薄的一層，D 低所以透得到海。全部在一圈 87.1 km 內頭尾相接，沒有接縫，也不讀鏡頭。
-// 輸出 S.u8、V.u8、D.u8。用法：bake_towers <雜訊資料夾> <輸出資料夾> [名稱 值 …]，要用 cloud_vol 的 tex.h（-I）
+// 輸出 S.u8、V.u8、D.u8、K.u8（這一格屬於哪朵雲：厚實排名、離中心多遠，1024×1024×3）。用法：bake_towers <雜訊資料夾> <輸出資料夾> [名稱 值 …]，要用 cloud_vol 的 tex.h（-I）
+#include <algorithm>
 #include "tex.h"
 #include <cstring>
 static const int NX = 2048, NZ = 64, AX = 1024, AZ = 32;
@@ -85,8 +86,40 @@ static void place()
 	if (DOME > 0) for (Ball &b : B) { float dx = b.x - .9653f * L, dy = b.y - .5424f * L, q = hypotf(dx, dy); if (q > 1500) continue; float z0 = baseZ(F2(b.x / L, b.y / L)) + 450; if (b.z > z0) { float k = 1 - DOME * .66f * smoothstep(80, 600, q); b.z = z0 + (b.z - z0) * k; b.r *= lerp(1.f, k, .35f); } }
 	fprintf(stderr, "群 %d 塔 %d 泡 %zu\n", groups, towers, B.size());
 }
+// 哪幾格算同一朵雲：從最厚的地方往下淹，兩朵之間的窄處夠厚（超過矮的那朵 55%）或其中一朵太小就算同一朵【提案】
+// 存三張 1024×1024 的圖：比這朵單薄的雲佔全部的幾成（同一朵同一個值）、這一格離這朵的中心往東、往北多遠（±8 km）。雲區的邊靠它整朵留、整朵拿掉
+static void clouds(const std::vector<uint8_t> &S, const std::string &out)
+{
+	const int M = NX / 2, SMALL = 45; const size_t C = (size_t)M * M; std::vector<float> h(C), t(C), body(C); std::vector<int> up(C, -1), area(C), who(C, -1); std::vector<float> peak(C);
+	auto at = [&](int x, int y) { return (size_t)(y & (M - 1)) * M + (x & (M - 1)); };
+	auto blur = [&](std::vector<float> &a, float sd) { int W = (int)ceilf(2.5f * sd); for (int ax = 0; ax < 2; ax++) { par(M, [&](int y) { for (int x = 0; x < M; x++) { float v = 0, n = 0; for (int k = -W; k <= W; k++) { float g = expf(-k * k / (2 * sd * sd)); v += g * a[ax ? at(x, y + k) : at(x + k, y)]; n += g; } t[at(x, y)] = v / n; } }); a.swap(t); } };
+	par(M, [&](int y) { for (int x = 0; x < M; x++) { float n = 0, b = 0; for (int z = 0; z < NZ; z++) for (int k = 0; k < 4; k++) { float d = S[(size_t)z * N + (size_t)(y * 2 + (k >> 1)) * NX + x * 2 + (k & 1)] * (640 / 255.f) - 384; n += d > 0; if (z >= 16 && z < 32) b += d; } h[at(x, y)] = n * DZ / 4; body[at(x, y)] = b / 64; } });
+	std::vector<float> raw(h); blur(h, 1.6f); blur(body, 3.5f);
+	std::vector<int> o; for (size_t i = 0; i < C; i++) if (h[i] > 12) o.push_back((int)i); std::stable_sort(o.begin(), o.end(), [&](int a, int b) { return h[a] > h[b]; });
+	auto root = [&](int i) { while (up[i] != i) i = up[i] = up[up[i]]; return i; };
+	for (int i : o)
+	{
+		int x = i % M, y = i / M, nb[8], n = 0; for (int k = 0; k < 9; k++) { if (k == 4) continue; int j = (int)at(x + k % 3 - 1, y + k / 3 - 1); if (up[j] < 0) continue; j = root(j); bool in = false; for (int q = 0; q < n; q++) in |= nb[q] == j; if (!in) nb[n++] = j; }
+		up[i] = i; area[i] = 1; peak[i] = h[i]; if (!n) continue;
+		int b = nb[0]; for (int q = 1; q < n; q++) if (peak[nb[q]] > peak[b]) b = nb[q];
+		up[i] = b; area[b]++; area[i] = 0; for (int q = 0; q < n; q++) { int a = nb[q]; if (a != b && (h[i] > .55f * peak[a] || area[a] < SMALL)) { up[a] = b; area[b] += area[a]; } }
+	}
+	std::vector<double> w(C), v(C); for (int i : o) { int k = root(i); who[i] = k; w[k] += raw[i] + 1; v[k] += (raw[i] + 1) * body[i]; }
+	std::vector<int> q(o), q2; for (size_t a = 0; a < q.size(); a++) { int x = q[a] % M, y = q[a] / M; for (int k = 0; k < 4; k++) { size_t j = at(x + (k == 0) - (k == 1), y + (k == 2) - (k == 3)); if (who[j] < 0) { who[j] = who[q[a]]; q.push_back((int)j); } } }      // 沒有雲的地方跟最近的一朵
+	std::vector<int> r; double sum = 0, run = 0; std::vector<float> f(C); for (size_t i = 0; i < C; i++) if (who[i] == (int)i) { r.push_back((int)i); sum += w[i]; t[i] = (float)(v[i] / w[i]) - 110 * (1 - smoothstep(20, 140, area[i])); }      // 小朵的先拿
+	std::sort(r.begin(), r.end(), [&](int a, int b) { return t[a] < t[b]; }); for (int k : r) { f[k] = (float)((run + .5 * w[k]) / sum); run += w[k]; }
+	std::vector<double> gx(C), gy(C); auto off = [&](int a, int b) { int d = (a - b) & (M - 1); return d >= M / 2 ? d - M : d; }; for (int q : o) { int k = who[q]; gx[k] += (raw[q] + 1) * off(q % M, k % M); gy[k] += (raw[q] + 1) * off(q / M, k / M); }
+	std::vector<uint8_t> K(C * 3); size_t n = r.size(); auto e8 = [](float m) { return (uint8_t)lrintf(clamp(m / 16000 + .5f, 0, 1) * 255); };
+	for (size_t i = 0; i < C; i++)
+	{
+		int k = who[i]; if (k < 0) { K[i] = 0; K[i + C] = K[i + 2 * C] = 128; continue; }
+		float a = (float)(gx[k] / w[k] - off((int)i % M, k % M)) * L / M, b = (float)(gy[k] / w[k] - off((int)i / M, k / M)) * L / M; K[i] = (uint8_t)lrintf(f[k] * 255); K[i + C] = e8(-.907044f * a + .421036f * b); K[i + 2 * C] = e8(.421036f * a + .907044f * b);      // 轉回世界的東、北（AzrVol_Uvw 的反過來）
+	}
+	wr(out + "/K.u8", K); fprintf(stderr, "分成 %zu 朵\n", n);
+}
 int main(int c, char **v)
 {
+	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
 	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}}; for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
@@ -152,7 +185,7 @@ int main(int c, char **v)
 		for (int ax = 0; ax < 3; ax++) { int W = ax == 2 ? WZ : WX; float h = ax == 2 ? DZ : DX; par(NZ, [&](int z) { std::vector<float> r(NX), t(NX + 2 * W); for (int y = 0; y < NX; y++) { size_t o = id(0, y, z); std::fill(r.begin(), r.end(), 1e12f); if (!ax) for (int x = 0; x < NX + 2 * W; x++) t[x] = E[o + ((x - W) & (NX - 1))]; for (int k = -W; k <= W; k++) { float a = k * h * k * h; if (ax == 2 && (z + k < 0 || z + k >= NZ)) continue; const float *e = ax == 2 ? &E[id(0, y, z + k)] : ax == 1 ? &E[id(0, y + k, z)] : &t[W + k]; float *R = r.data(); for (int x = 0; x < NX; x++) R[x] = R[x] < e[x] + a ? R[x] : e[x] + a; } std::copy(r.begin(), r.end(), &T[o]); } }); E.swap(T); }
 		par((int)(S.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) { float d = min(sqrtf(E[o + x]), FAR); if (G[o + x] < 1e8f) d = G[o + x]; D[o + x] = S[o + x] > 0 ? d : -d; } });
 	}
-	std::vector<uint8_t> o8(D.size()); par((int)(D.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) o8[o + x] = (uint8_t)lrintf(clamp((D[o + x] + 384) / 640, 0, 1) * 255); }); wr(out + "/S.u8", o8);
+	std::vector<uint8_t> o8(D.size()); par((int)(D.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) o8[o + x] = (uint8_t)lrintf(clamp((D[o + x] + 384) / 640, 0, 1) * 255); }); wr(out + "/S.u8", o8); clouds(o8, out);
 	std::vector<uint8_t> d8(A * AZ); for (size_t i = 0; i < d8.size(); i++) d8[i] = (uint8_t)lrintf(saturate(Dn[i]) * 255); wr(out + "/D.u8", d8); fprintf(stderr, "距離完成\n");
 	// 看得到多少天、多少海（同 cloud_vol/bake.cpp），薄層照它的淡濃少擋一點
 	std::vector<uint8_t> C(A * AZ); par(AZ, [&](int z) { for (int y = 0; y < AX; y++) for (int x = 0; x < AX; x++) { float s = 0; for (int k = 0; k < 8; k++) s += saturate((D[id(x * 2 + (k & 1), y * 2 + ((k >> 1) & 1), z * 2 + (k >> 2))]) / 60.f); size_t i = (size_t)z * A + (size_t)y * AX + x; C[i] = (uint8_t)(s / 8 * 255 * lerp(.05f, 1.f, saturate(Dn[i]))); } });

@@ -45,6 +45,7 @@ static inline float4 noise4(float3 u, float l) { auto a = SH.at(T3(u), l); retur
 #define AZRV_S(u, l) VS.at(T3(u), l, 0)
 #define AZRV_V(u, l) F2(1, 1)
 #define AZRV_D(u, l) VV.at(T3(u), l, 2)
+#define AZRV_K(u, l) VV.at(T3(u), l, 3)
 #define AZRV_N(u, l) noise4(u, l)
 #define AZRV_ARGS int _
 #define AZRV_PASS 0
