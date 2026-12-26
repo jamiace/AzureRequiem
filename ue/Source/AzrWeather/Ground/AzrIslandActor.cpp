@@ -39,7 +39,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarTreeShadow(TEXT("azr.IsleTreeShadow"), 1, TEXT("樹投影子：1 投、0 不投"));
 	TAutoConsoleVariable<int32> CVarRock(TEXT("azr.IsleRock"), 1, TEXT("立體島（岩壁和地面）：1 畫、0 不畫"));
 	TAutoConsoleVariable<int32> CVarRockShadow(TEXT("azr.IsleRockShadow"), 1, TEXT("立體島投影子：1 投、0 不投"));
-	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 1, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）"));
+	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 1, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）、4 和 1 同一條式子但少讀一半的圖（要先跑 make_island_slope.py 和 build_island_real.py；還沒並排過，預設不用）"));
 	TAutoConsoleVariable<int32> CVarTreeMesh(TEXT("azr.IsleTreeMesh"), 0, TEXT("樹的網格：0 現在的（遠處保面積）、1 遠處換成 Unreal 內建的體素替身"));
 	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 8, TEXT("樹分成幾乘幾塊：8 分 64 塊（近的塊不用算下彎、上限也小，Nanite 才剔得掉）、1 整座島一份（以前的）"));
 	TAutoConsoleVariable<int32> CVarBendCaps(TEXT("azr.IsleBendCaps"), 1, TEXT("島和樹的位移上限照距離換級：1 換、0 永遠 4,200 m（以前的，貼近島時小塊爆量、地面會不見；只拿來對照）"));
@@ -375,6 +375,14 @@ void AAzrIslandActor::AddRockTiles()
 	UE_LOG(LogAzrIsland, Log, TEXT("立體島 %d 塊、種樹高度 %d 格"), RockTiles.Num(), RockN);
 }
 
+bool AAzrIslandActor::GetRockHeights(azrw::IsleHeights& Out) const
+{
+	if (RockN < 2) return false;
+	Out.n = RockN; Out.x0 = RockO.X; Out.y0 = RockO.Y; Out.cell = RockO.Z;
+	Out.h.assign(RockH.GetData(), RockH.GetData() + RockH.Num());
+	return true;
+}
+
 double AAzrIslandActor::RockHeight(double Xm, double Ym) const
 {
 	const double U = FMath::Clamp((Xm - RockO.X) / RockO.Z, 0.0, RockN - 1.001), V = FMath::Clamp((Ym - RockO.Y) / RockO.Z, 0.0, RockN - 1.001);
@@ -408,8 +416,8 @@ void AAzrIslandActor::BuildShoreTexture()
 	Mip.BulkData.Unlock();
 	T->UpdateResource();
 	ShoreTexture = T;
-	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0);
-	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m"), F.n, F.n, F.sizeCm / 100.0 / F.n);
+	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0); IsleDiscM = FVector4(F.discX, F.discY, F.discR, F.discH);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m；島在半徑 %.0f m 的圓裡、最高 %.0f m"), F.n, F.n, F.sizeCm / 100.0 / F.n, F.discR, F.discH);
 }
 
 void AAzrIslandActor::UpdateLook()
@@ -418,7 +426,7 @@ void AAzrIslandActor::UpdateLook()
 	const int32 Look = D ? D->Target().I(azrw::P::CloudLook) : 0;
 	if (TileComponents.Num() == 0) return;
 	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16), TreeMesh = CVarTreeMesh.GetValueOnGameThread(), Ground = CVarGround.GetValueOnGameThread();
-	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bTreeShadow = CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = CVarRockShadow.GetValueOnGameThread() != 0;
+	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bMap = D && D->IsleShadowReplacesCasters(), bTreeShadow = !bMap && CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = !bMap && CVarRockShadow.GetValueOnGameThread() != 0;      // bMap＝影子改查算好的圖（azr.IsleShadowMap 1）
 	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0) | (CVarBendCaps.GetValueOnGameThread() != 0 ? 16 : 0));
 	if (Look == LookApplied && Key == SwitchApplied) return;
 	if (LookApplied >= 0 && (Tiles != SwitchApplied.X || TreeMesh != SwitchApplied.Y))      // 換網格、換分塊要重種（只有量測時才會改）
@@ -429,11 +437,11 @@ void AAzrIslandActor::UpdateLook()
 	}
 	LookApplied = Look; SwitchApplied = Key;
 	UMaterialInterface* Real = Look == 1 ? Cast<UMaterialInterface>(RealTerrainMaterial.TryLoad()) : nullptr;
-	if (Real && (Ground == 1 || Ground == 2))
+	if (Real && (Ground == 1 || Ground == 2 || Ground == 4))
 	{
-		const TCHAR* Path = Ground == 1 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_One.M_AzrIslandReal_One") : TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_NoNear.M_AzrIslandReal_NoNear");
+		const TCHAR* Path = Ground == 4 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_Fast.M_AzrIslandReal_Fast") : Ground == 1 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_One.M_AzrIslandReal_One") : TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_NoNear.M_AzrIslandReal_NoNear");
 		if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, Path)) Real = T;
-		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（1 要先跑 build_island_real.py，2 要加 AZR_ISLE_TESTS=1）"), Path);
+		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（1、4 要先跑 build_island_real.py，4 還要 make_island_slope.py 的兩張圖，2 要加 AZR_ISLE_TESTS=1）"), Path);
 	}
 	else if (Real && Ground == 3) if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial)) Real = T;
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);

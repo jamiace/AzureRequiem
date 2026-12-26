@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """島的離線小樣（只看地面與峭壁，不是 Unreal 的畫面）。要 g++、numpy、Pillow。
 python tools/ue/island_preview/run.py <網格資料夾> <T_AzrRealMap.png> <輸出.png> 北m 東m 高m yaw pitch vfov 太陽方位 太陽仰角 [寬 高 模式]
-環境變數 AZR_USH＝改用別份 AzrIslandReal.ush、AZR_ACTOR＝改用別份 AzrIslandActor.cpp（比改前改後用）、AZR_FILL＝SkyIslandFill（背光坡補光的近似，天光用小樣自己的）、AZR_TMP＝暫存資料夾。"""
+環境變數 AZR_USH＝改用別份 AzrIslandReal.ush、AZR_ACTOR＝改用別份 AzrIslandActor.cpp（比改前改後用）、AZR_FILL＝SkyIslandFill（背光坡補光的近似，天光用小樣自己的）、AZR_FAST＝坡度圖資料夾（用少讀圖的版本）、AZR_TMP＝暫存資料夾。"""
 import os, re, subprocess, sys, tempfile, hashlib
 import numpy as np
 from PIL import Image
@@ -17,6 +17,7 @@ def build():
     s = re.sub(r"(?<![\w.])(\d+\.\d+)(?![\w.])", r"\1f", s)
     forest = "".join(re.findall(r"\tconstexpr (?:float|double) (?:IslandValleyTrees|IslandValleyR) = .*?\n|\tfloat (?:Scar|Valley|Forest)Amount\(.*?\n\t}\n", a, re.S)); loop = re.search(r"\t\t\tconst double X = C0\.X.*?(?=\t\t\tRows\[Kind\]\[J\]\.Emplace)", a, re.S).group(0); emit = re.search(r"Rows\[Kind\]\[J\]\.Emplace\(.*?\n", a).group(0)
     fl = open(USH, encoding="utf-8").read(); s += "".join("\nstatic const float %s = %sf;" % x for x in re.findall(r"static const float (AZR_FILL_(?:GAIN|LIT)) = ([\d.]+);", fl))      # 背光坡補光（環境變數 AZR_FILL＝SkyIslandFill）
+    s = re.sub(r"(float3? AzrIsland_Hash3?\([^)]*\)\s*\{)", r"\1 if (t_pass == 2) t_hash++;", s)      # 數每像素算幾次亂數
     os.makedirs(TMP, exist_ok=True)
     # 種樹那一段直接用 C++ 演員的原文，改寫成這裡的型別；才不會兩邊各寫一份
     scale = re.search(r"\* 100\.0, FVector\((.*)\)\);", emit).group(1)
@@ -57,5 +58,8 @@ if __name__ == "__main__":
     if os.path.exists(nd_ + "/T_AzrIsleNearGrass.png"):
         for k in ("Grass", "Rock"): np.asarray(Image.open("%s/T_AzrIsleNear%s.png" % (nd_, k)).convert("RGBA")).tofile(TMP + "/near%s.rgba" % k)
         os.environ["AZR_NEAR_RAW"] = TMP
+    if os.environ.get("AZR_FAST"):      # 資料夾＝make_island_slope.py 的輸出
+        for k in "GB": np.asarray(Image.open("%s/T_AzrIsleSlope%s.png" % (os.environ["AZR_FAST"], k)).convert("RGBA")).tofile(TMP + "/slope%s.rgba" % k)
+        os.environ["AZR_FAST_DIR"] = TMP
     raw = TMP + "/T_AzrRealMap.rgba"; np.asarray(Image.open(sys.argv[2]).convert("RGBA")).tofile(raw); a = sys.argv[4:]; a += ["1920", "1080", "0"][len(a) - 8:] if len(a) < 11 else []
     ppm = "%s/out_%d.ppm" % (TMP, os.getpid()); subprocess.check_call([exe, sys.argv[1], raw, ppm] + a); Image.open(ppm).save(sys.argv[3]); os.remove(ppm)

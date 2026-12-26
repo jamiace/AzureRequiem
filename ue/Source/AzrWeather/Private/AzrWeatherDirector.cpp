@@ -525,13 +525,14 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	const bool bSun = TrueSun();
 	const bool bSunSwitched = bSun != bTrueSunWas;
 	bTrueSunWas = bSun;
-	if (bSunSwitched && !bSun) EndTrueSun();
+	if (bSunSwitched && !bSun) { EndTrueSun(); EndIsleShadow(); }
 	UpdateFarPano();
 	ApplyToScene(bSunSwitched);
 	if (bSun) ApplyTrueSun(bSunSwitched);
 	PushMPC();
 	UpdateCloudDisturb(Dt);
 	UpdateCloudShadowMap();
+	UpdateIsleShadow(Dt);
 	PushCloudPass();
 	UpdateNightDome();
 }
@@ -1712,17 +1713,18 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		LastTrueSunSetViolet = Vi;
 		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
 		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
+		const auto Set = [St](double X, double Y) { return X + (Y - X) * St; };      // 最後混日落的天空（同 light.py 的 atmo）
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
 		double Mie[3];
-		for (int32 I = 0; I < 3; I++) Mie[I] = Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]);
-		const FLinearColor C(F(Mie[0] / Mie[2]), F(Mie[1] / Mie[2]), 1.f);
-		SkyComp->SetMieScatteringScale(F(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter) * Mie[2]));
+		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), azrw::kTrueSunSetMie[I]);
+		const double Top = FMath::Max3(Mie[0], Mie[1], Mie[2]);
+		const FLinearColor C(F(Mie[0] / Top), F(Mie[1] / Top), F(Mie[2] / Top));
+		SkyComp->SetMieScatteringScale(F(Set(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunSetScatter) * Top));
 		SkyComp->SetMieScattering(C);
-		SkyComp->SetMieAbsorptionScale(F(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb) * Mie[2]));
+		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunSetAbsorb) * Top));
 		SkyComp->SetMieAbsorption(C);
-		SkyComp->SetMieAnisotropy(F(Mix(.8, .86)));
-		SkyComp->SetMieExponentialDistribution(F(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0)));
-		const auto Set = [St](double X, double Y) { return X + (Y - X) * St; };      // 最後混日落的天空（同 light.py 的 atmo）
+		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), azrw::kTrueSunSetG)));
+		SkyComp->SetMieExponentialDistribution(F(Set(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunSetKm)));
 		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
 		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));
 		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
@@ -1878,6 +1880,16 @@ void AAzrWeatherDirector::UpdateSunCloudShadow()
 void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)
 {
 	if (!MoonLight) return;
+	// 真的太陽光：和太陽、海面同一套（穿過同一份立體雲），只是方向換成月亮。要跟著太陽的材質一起開（azr.SeaVolShadow 0 時都關）
+	MoonVolShadowK = bTrueSunWas && bSunShadowOn ? F(ShadowK) : 0.f;
+	if (MoonVolShadowK > 0.f && !MoonVolShadowMid && SunShadowMid) MoonVolShadowMid = UMaterialInstanceDynamic::Create(SunShadowMid->Parent, this);
+	const bool bVol = MoonVolShadowK > 0.f && MoonVolShadowMid;
+	if (bVol)
+	{
+		MoonVolShadowMid->SetScalarParameterValue(TEXT("AzrShMoon"), 1.f);
+		MoonVolShadowMid->SetScalarParameterValue(TEXT("SunVolShadow"), CVarCloudHigh.GetValueOnGameThread() > 0 ? 2.f : 1.f);
+		MoonVolShadowMid->SetScalarParameterValue(TEXT("SunVolShadowK"), MoonVolShadowK);
+	}
 	const bool bWant = !bTrueSunWas && ShadowK > 1e-4;
 	if (bWant && !MoonShadowMat && !bMoonShadowTried)
 	{
@@ -1886,11 +1898,12 @@ void AAzrWeatherDirector::UpdateMoonCloudShadow(double ShadowK)
 		if (!MoonShadowMat)
 			UE_LOG(LogAzrWeather, Warning, TEXT("找不到月光雲影材質 %s（先跑 ue/Scripts/build_weather_content.py）：月光沒有雲影（＝第七輪）"), *MoonCloudShadowMaterialPath.ToString());
 	}
-	const bool bOn = bWant && MoonShadowMat;
-	if (bOn == bMoonShadowOn) return;
+	const bool bOn = bVol || (bWant && MoonShadowMat);
+	UMaterialInterface* const Mat = bVol ? static_cast<UMaterialInterface*>(MoonVolShadowMid.Get()) : MoonShadowMat.Get();
+	if (bOn == bMoonShadowOn && (!bOn || MoonLight->LightFunctionMaterial == Mat)) return;
 	// Light Function：材質的 Emissive（0～1）乘在月光上（網頁 cloudShadow 只乘直射光）。淡出距離 300 km【提案】（UE 預設 1 km 以外就淡成 DisabledBrightness）；
 	//   DisabledBrightness 1（淡出後＝沒有雲影）。強度、月亮低時的淡出在材質裡讀 MPC MoonCloudShadowK、MoonDirection（K＝0 時材質回傳 1）
-	MoonLight->SetLightFunctionMaterial(bOn ? MoonShadowMat.Get() : nullptr);
+	MoonLight->SetLightFunctionMaterial(bOn ? Mat : nullptr);
 	MoonLight->SetLightFunctionFadeDistance(3e7f);
 	MoonLight->SetLightFunctionDisabledBrightness(1.f);
 	MoonLight->MarkRenderStateDirty();

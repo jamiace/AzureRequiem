@@ -45,19 +45,28 @@ bool AAzrWeatherGameMode::JetMode()
 #endif
 }
 
+void AAzrWeatherGameMode::ApplyFlightLook(AAzrWeatherDirector& Director)
+{
+	FString Name, Value; TArray<FString> Sets; FString(FlightLook).ParseIntoArray(Sets, TEXT(","));
+	for (const FString& One : Sets) if (const int I = One.Split(TEXT("="), &Name, &Value) ? azrw::FindParam(TCHAR_TO_UTF8(*Name)) : -1; I >= 0) Director.SetParam(static_cast<azrw::P>(I), FCString::Atod(*Value));
+}
+
 int32 AAzrWeatherGameMode::ShadersLeft() { return int32(PipelineStateCache::NumActivePrecacheRequests()); }
 
 void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	// 安裝版：島的高度檔跟著遊戲走（tools/ue/pc/package_jet.ps1 放的）；開發時沒有這個檔，照原本的 D 槽路徑
+	FString Perf;
 	const FString F = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("AzrWeather/Ground/islands.bin"));
 	if (FPaths::FileExists(F)) SetVar(TEXT("azr.IslandFile"), *F);
-	if (!JetMode()) return;
+	const bool bPerf = FParse::Value(FCommandLine::Get(), TEXT("AzrPerf="), Perf);      // 量測：設定和操控版一樣，只是不鎖張數
+	if (!JetMode() && !bPerf) return;
 	SetVar(TEXT("azr.CloudVol"), TEXT("1")); SetVar(TEXT("azr.CloudHigh"), TEXT("1"));
 	if (!FParse::Param(FCommandLine::Get(), TEXT("AzrOldCloud"))) SetVar(TEXT("azr.CloudPass"), TEXT("1"));      // 快速雲；0.50.0 漏了這個，每格都把整個畫面的雲重算一次，FPS 只有 1。-AzrOldCloud＝比對用
 	SetVar(TEXT("r.AntiAliasingMethod"), TEXT("4")); SetVar(TEXT("r.TSR.RejectionAntiAliasingQuality"), TEXT("2"));      // 和錄影一樣；解析度在 AzrJetPawn 照視窗大小設
-	SetVar(TEXT("t.MaxFPS"), TEXT("60"));      // 每秒最多 60 張，每張間隔才會一樣長（網頁版 src/main.ts:2084；導演的螢幕 240 Hz）。跟不上 60 時要不要再拉平，等 ROG 量過間隔
+	if (bPerf) { SetVar(TEXT("r.TSR.History.ScreenPercentage"), TEXT("200")); SetVar(TEXT("r.VSync"), TEXT("0")); }
+	SetVar(TEXT("t.MaxFPS"), bPerf ? TEXT("0") : TEXT("60"));      // 每秒最多 60 張，每張間隔才會一樣長（網頁版 src/main.ts:2084；導演的螢幕 240 Hz）。跟不上 60 時要不要再拉平，等 ROG 量過間隔
 	GAreScreenMessagesEnabled = false;
 }
 
@@ -67,9 +76,8 @@ void AAzrWeatherGameMode::StartPlay()
 	if (JetMode() && Director)
 	{
 		Super::StartPlay();      // 要先跑：導演的 BeginPlay 會把參數全部重設成預設值，先寫的會被洗掉
-		FString Msg, Name, Value; double Hour = JetHour; FParse::Value(FCommandLine::Get(), TEXT("AzrJetHour="), Hour); Director->ApplyPresetByName(TEXT("clear"), true, Msg);
-		TArray<FString> Sets; FString(FlightLook).ParseIntoArray(Sets, TEXT(","));
-		for (const FString& One : Sets) if (const int I = One.Split(TEXT("="), &Name, &Value) ? azrw::FindParam(TCHAR_TO_UTF8(*Name)) : -1; I >= 0) Director->SetParam(static_cast<azrw::P>(I), FCString::Atod(*Value));
+		FString Msg; double Hour = JetHour; FParse::Value(FCommandLine::Get(), TEXT("AzrJetHour="), Hour); Director->ApplyPresetByName(TEXT("clear"), true, Msg);
+		ApplyFlightLook(*Director);
 		Director->SetParam(azrw::P::WeatherSkyAuto, 0); Director->SetParam(azrw::P::TimeRate, 0); Director->SetParam(azrw::P::TimeHour, Hour);
 		// 每次起飛一種天空，飛行途中不換；自動測試、錄影固定用第 0 份，要別份就寫 -AzrSkySet=
 		const TCHAR* Cmd = FCommandLine::Get(); FString A;
