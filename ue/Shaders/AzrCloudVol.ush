@@ -30,7 +30,7 @@ static const float AZRV_VOX = 42.53;      // 水平一格（m）
 static const float AZRV_Z0 = 700.0;
 static const float AZRV_H = 2048.0;       // 高度範圍（m）
 static const float AZRV_OUT = 384.0;      // 存得到的最遠空距離（m）
-static const float AZRV_EXT = 0.128;      // 雲裡的消光（1/m）。0.080 時光要散進十公尺才被擋住，近雲的小鼓包全被抹平（光子追蹤：濃一點，真的光就有約 1.5 倍的起伏，而且更亮）。改這個，build_cloud_vol_sun.py 的 OCC 要反比一起改，不然背光面會變暗【提案】
+static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）。加到 .128 近雲起伏多一點，但穿雲顆粒變多（1080p 實拍 2.6 → 3.4%），退回
 
 // 世界座標（東、北、高，m）→ 貼圖座標。走向 294.9 度、起點和 bake_towers.cpp 一樣
 float3 AzrVol_Uvw(float3 m)
@@ -74,18 +74,18 @@ float AzrVol_Den(float3 m, float pix, AZRV_ARGS)
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
 	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
-	float3 q = F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
+	float3 q = F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.1); float4 g = AZRV_N(q / 3700.0, 0.0); float4 a = AZRV_N(F3(q.x + 110.0 * (g.z - 0.523), q.y + 110.0 * (g.w - 0.520), q.z + 110.0 * (g.y - 0.514)) / 710.0, 0.0);
 	// 雲底＝往上走越來越深入雲裡的那一面。真的雲底有公里級的起伏，有的地方平、有的地方鼓，不是一格格同樣大的魚鱗
 	float up = smoothstep(0.35, 0.85, (AzrVol_Dist(m + F3(0.0, 0.0, 30.0), pix, AZRV_PASS) - AzrVol_Dist(m - F3(0.0, 0.0, 30.0), pix, AZRV_PASS)) / 60.0);
-	float4 g = AZRV_N(q / 3700.0, 0.0); float rough = lerp(1.0, lerp(0.15, 1.15, smoothstep(0.40, 0.62, g.x)), up);
+	float rough = lerp(1.0, lerp(0.15, 1.15, smoothstep(0.40, 0.62, g.x)), up);
 	float d = rough * (95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) + 44.0 * (a.w - 0.520)) + up * (120.0 * (g.y - 0.514) + 70.0 * (g.z - 0.523)), w2 = 1.0 - smoothstep(4.0, 16.0, pix);
 	// 一個像素小於約 2 m 時，30～100 m 的鼓包和小捲邊再加深（下面的 2.6、1.6）；只加在雲面以內，外側不加，才不會冒出脫離的小圓球【提案】
 	// 雲塔的頂和側面：小鼓包加深才看得到捲邊，但有的地方碎、有的地方圓整，不然像一樣大的爆米花；雲底和薄層照舊【提案】
 	float deep = (1.0 - up) * smoothstep(0.3, 0.75, AzrVol_Den(m, pix, AZRV_PASS)) * smoothstep(0.25, 0.60, a.x) * (1.0 - smoothstep(1.0, 2.0, pix)), d0 = d;      // 只在近處加深（一個像素 1～2 m 之間淡掉），遠一點就會變成碎石
 	deep *= smoothstep(-45.0, 0.0, s) * (1.0 - 0.4 * smoothstep(0.42, 0.60, a.y));      // 離雲面越遠的外側越不加深、溝裡面少加深：在那裡放大的小鼓包會脫離雲身，變成浮在空中的亮碎屑；全部不加深又會少掉附在雲上的小團【提案】
 	float nr = (1.0 - smoothstep(0.6, 2.0, pix)) * smoothstep(47.0, 131.0, AzrVol_NearM(pix)) * smoothstep(0.0, 25.0, s);      // 鏡頭前 50 m 內不加深、130 m 才全開：在雲裡一格飛 10 m，加深的鼓包會一格就不見（爬升第 501 格實拍）
-	// v：把小鼓包的位置再扭亂約 10 m。不扭的話是一格一格的圓細胞，貼近看像光滑的蠟球（F-14 26.5 秒）；扭 45 m 會變成碎屑，花椰菜的樣子也沒了【提案】
-	float4 b = F4(0.5, 0.5, 0.5, 0.5); if (w2 > 0.0) { float4 v = AZRV_N(F3(q.z, q.x, q.y) / 97.0, 0.0); b = AZRV_N(F3(q.y + 40.0 * a.y + 22.0 * (v.y - 0.514), q.z + 22.0 * (v.z - 0.523), q.x + 40.0 * a.z + 22.0 * (v.w - 0.520)) / 193.0, 0.0); d += (1.0 + 1.8 * deep) * w2 * lerp(1.0, 2.6, nr) * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520));
+	// a、b 讀的位置先用大一級的紋理扭開（公里級的 g 扭 700 m 級的 a，a 再扭 200 m 級的 b），圓鼓包才會變成不規則的雲團。不可用比鼓包還細的紋理去扭（表面變碎斑、穿雲起顆粒）；g 那一級扭到 200 m 以上，近雲會拉成一條條爪痕【提案】
+	float4 b = F4(0.5, 0.5, 0.5, 0.5); if (w2 > 0.0) { b = AZRV_N(F3(q.y + 60.0 * a.y, q.z + 60.0 * a.w, q.x + 60.0 * a.z) / 193.0, 0.0); d += (1.0 + 1.8 * deep) * w2 * lerp(1.0, 2.6, nr) * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520));
 		float w3 = 1.0 - smoothstep(1.0, 4.0, pix); if (w3 > 0.0) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); d += (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) * w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); } }
 	d *= lerp(lerp(1.7, 0.6, smoothstep(3.0, 10.0, pix)), 1.0, smoothstep(0.1, 0.6, AzrVol_Den(m, pix, AZRV_PASS)));      // 薄層遠看少刻，才像紗，不是一格一格的斑；近看多刻，邊緣撕碎，不然是一塊光滑的圓碟
 	// 濃雲的頂和側面：大鼓包之間挖出真的溝（只往內、最深約 100 m），暗縫由太陽自己照出來。一個像素 1.5～6 m 之間平滑淡掉；糊掉後的雲面外側（薄邊、小雲）少挖，才不會挖穿【提案】
@@ -107,7 +107,7 @@ float AzrVol_Soft(float pix) { return pix + min(6.0 * max(pix - 1.5, 0.0), 110.0
 // soft：1＝照舊（遠處、薄層），0＝變實。鏡頭前約 50 m 內全部放軟、到 130 m 才全實（1080p），進出雲時才不會一格就換掉（只放軟一半時，爬升 16.7 秒實拍有一格跳動）【提案】
 float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 {
-	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix))); float w = 3.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
+	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix))); float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
 	return AZRV_EXT * lerp(1.4, 1.0, soft) * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(lerp(0.8, 0.45, soft), 1.0, smoothstep(900.0, 1700.0, z)) * (smoothstep(-0.35 * w, w, s) * lerp(lerp(0.5, 0.35, soft), 0.985, smoothstep(0.0, lerp(18.0, 50.0, soft), s)) + 0.015 * smoothstep(-40.0, 0.0, s) * (1.0 - smoothstep(0.8, 1.6, pix)));
 }
 // 比貼圖細的凹縫收得到幾成光。幅度照光子追蹤的答案（正午最鼓比最凹：陽光約 1.06～1.08、天光約 1.00），陽光和天光一起乘；不要再加深，深的暗縫要靠雲形有真的溝
