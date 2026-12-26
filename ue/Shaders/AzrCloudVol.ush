@@ -27,6 +27,7 @@
 AZRV_STATIC float AzrVolK = 0.00107;
 // 畫面裡有飛機時 1，沒有時 0（往光源取樣、雲影圖、海面倒影一律 0）。只用來把鏡頭前約 130 m 內的雲邊放寬，見 AzrVol_Ext
 AZRV_STATIC float AzrVolPlane = 0.0;
+AZRV_STATIC float AzrVolIn = 1.0;        // 雲裡面的濃淡，見 AzrVol_In；沒有飛機、看不到裡面的地方是 1
 AZRV_STATIC float AzrVolHaze = 0.0;      // 上面那種霧多濃（0～1），只看大塊雲形，見 AzrVol_Haze
 float AzrVol_NearM(float pix) { return pix / AzrVolK; }
 static const float AZRV_L = 87100.0;      // 水平一圈（m）
@@ -90,12 +91,32 @@ float AzrVol_Haze(float3 m, AZRV_ARGS)
 	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT, g = AzrVol_Edge(m.x, m.y);
 	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_At(m); s -= o.cut; m = o.q; }      // 遊戲事件
 	if (g > 0.0 && s > -90.0) s -= 2.0 * max(AzrVol_Cut(u, m, 1.0, g, AZRV_PASS), 0.0);
-	float h = 0.985 * smoothstep(-90.0, 90.0, s); if (s < 20.0) return h;
-	// 雲裡面不是一樣濃：外面的乾空氣一團團捲進來，有的地方濃、有的地方淡。不然穿一大片厚雲時整段都是一樣的白，飛機也一直是同一個淡影（導演 12-26：「你有沒有想讓我看的意思？」）
-	// 大的約 400～900 m（飛 2～4 秒），飛機隨著濃淡慢慢隱現；小的約 50～100 m，是從旁邊掠過的雲絲。雲邊不加，進出雲才會一路變淡、一路變清楚【提案】
-	float4 a = AZRV_N(F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.6) / 3600.0, 0.0), b = AZRV_N(F3(m.y + 60.0 * a.z, m.z * 1.5, m.x + 60.0 * a.w) / 420.0, 0.0);
-	float v = lerp(0.26, 1.0, smoothstep(0.32, 0.64, a.x)) * lerp(0.78, 1.10, smoothstep(0.32, 0.70, b.y));
-	return h * (1.0 - (1.0 - saturate(v)) * smoothstep(20.0, 100.0, s));
+	return 0.985 * smoothstep(-90.0, 90.0, s);
+}
+// 雲裡面哪裡濃、哪裡淡（1＝照舊）。外面的乾空氣一團團捲進來，雲裡不是一樣濃；不然隨便飛進哪片厚雲都是一整片平灰，飛機也一直是同一個淡影（導演 12-26：「你有沒有想讓我看的意思？」）
+//   大的約 400～900 m（飛 2～4 秒），飛機隨著濃淡慢慢隱現；中的約 150～300 m，看得到前面一團一團；小的約 50～100 m，是從旁邊掠過的雲絲。固定在世界座標。離雲面 20 m 內不加，進出雲才會一路變淡、一路變清楚【提案】
+//   平均約三成濃：照滿的濃度只看得到前面約 13 m，不管雲裡有什麼變化，整個畫面都是同一個顏色
+float AzrVol_Pocket(float3 m, AZRV_ARGS)
+{
+	if (AzrDisN > 0) m = AzrDis_At(m).q;      // 遊戲事件推開雲時，濃淡跟著雲走
+	float4 a = AZRV_N(F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.6) / 3600.0, 0.0), c = AZRV_N(F3(m.y * 0.8 + m.x * 0.6, m.z * 1.4, m.x * 0.8 - m.y * 0.6) / 1150.0, 0.0);
+	return lerp(0.15, 1.0, smoothstep(0.36, 0.66, a.x)) * lerp(0.20, 1.0, smoothstep(0.44, 0.62, c.x));
+}
+float AzrVol_In(float3 m, float s, AZRV_ARGS)
+{
+	if (s < 20.0) return 1.0;
+	const float3 c = AzrDisN > 0 ? AzrDis_At(m).q : m;
+	float4 b = AZRV_N(F3(c.y, c.z * 1.5, c.x) / 420.0, 0.0);
+	return lerp(1.0, AzrVol_Pocket(m, AZRV_PASS) * lerp(0.55, 1.15, smoothstep(0.32, 0.70, b.y)), smoothstep(20.0, 100.0, s));
+}
+// 雲裡的光隨濃淡變亮變暗：頭上（往太陽那邊）剛好是淡的一團，漏下來的光就多。預先算好的陽光一格 170 m、按平均濃度算，沒有這一層變化。
+//   雲滴幾乎不吸光，光往裡面走是一路來回彈，亮度約和 1 ÷（1 ＋ .11 × 光學厚度）成比例（.11＝.75 × 往前散射剩下的 .15）。這裡只算濃淡多出來、少掉的那一段，最多往太陽看 600 m，不超過這一點離雲面的深度。
+//   離雲面 100 m 內漸漸歸零，雲的外觀不變【提案】
+float AzrVol_InLight(float3 m, float s, float3 L, AZRV_ARGS)
+{
+	if (s < 20.0) return 1.0;
+	float r = min(s, 600.0), v = 0.4 * AzrVol_Pocket(m + L * (0.2 * r), AZRV_PASS) + 0.6 * AzrVol_Pocket(m + L * (0.7 * r), AZRV_PASS), x = 0.11 * AZRV_EXT * r * (v - 0.31) / (1.0 + 0.11 * AZRV_EXT * s);
+	return lerp(1.0, 1.0 / (1.0 + x), smoothstep(20.0, 100.0, s));
 }
 // AzrVol_FineP 要的三個大尺度的量：這裡是不是雲底（0～1）、多濃、離大塊雲身多近。自己的雲繪製步驟（AzrCloudPass.usf）用同樣這三條式子事先算好存成一張貼圖，include 前先把這三個名字換成讀那張
 #ifndef AZRV_UP
@@ -151,7 +172,7 @@ float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix))); float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
 	float body = smoothstep(-0.35 * w, w, s) * lerp(lerp(0.5, 0.35, soft), 0.985, smoothstep(0.0, lerp(18.0, 50.0, soft), s)) + 0.015 * smoothstep(-40.0, 0.0, s) * (1.0 - smoothstep(0.8, 1.6, pix));
 	// 有飛機時：飛機一格飛 7～8 m，雲邊幾公尺就變濃，飛機兩格就從全白變全清楚（第二十份、27.9 秒連續拍）。鏡頭前的雲邊改成從外 70 m 到內 60 m 慢慢變濃，進出雲約八格。47～131 m 之間慢慢換回原來的雲邊，沒有飛機的錄影完全不變【提案】
-	if (AzrVolPlane > 0.0) body = lerp(body, AzrVolHaze, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix)));
+	if (AzrVolPlane > 0.0) body = lerp(body, AzrVolHaze, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix))) * AzrVolIn;
 	return AZRV_EXT * lerp(1.4, 1.0, soft) * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(lerp(0.8, 0.45, soft), 1.0, smoothstep(900.0, 1700.0, z)) * body;
 }
 // 比貼圖細的凹縫收得到幾成光。幅度照光子追蹤的答案（正午最鼓比最凹：陽光約 1.06～1.08、天光約 1.00），陽光和天光一起乘；不要再加深，深的暗縫要靠雲形有真的溝
@@ -233,18 +254,18 @@ float AzrVol_NearView(AzrVolPt P, AZRV_ARGS)
 // 這一步的平均消光（1/m）和凹縫。一步 12 m、雲邊只有幾公尺寬：只看一個點會起顆粒，飛出雲時薄霧一格就不見。看畫面的取樣在這一步裡平均取四點；往太陽的取樣只看一點
 float2 AzrVol_StepExt(AzrVolPt P, float StepM, bool bShadow, AZRV_ARGS)
 {
-	AzrVolPlane = 0.0; float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS); float den = AzrVol_Den(P.m, P.pix, AZRV_PASS);
+	AzrVolPlane = 0.0; AzrVolIn = 1.0; float s = AzrVol_Dist(P.m, P.pix, AZRV_PASS); float den = AzrVol_Den(P.m, P.pix, AZRV_PASS);
 #if defined(SHADER_SHADOW_PS)
 	// 引擎另外算的雲影圖（投到海、島上的影子）：引擎在這一趟也會給 ShadowCm（從雲層頂量起），所以要排在 bShadow 前面。不可以照離鏡頭多遠決定雲多實、多細，不然影子會跟著鏡頭變濃變淡（爬升 0 秒實拍，近處海面暗了四成）。像素寬固定 4 m
 	{ float2 g = AzrVol_FineP(P.m, AzrVol_Dist(P.m, 4.0, AZRV_PASS), 4.0, AZRV_PASS); return float2(AzrVol_Ext(g.x, 4.0, P.m.z, AzrVol_Den(P.m, 4.0, AZRV_PASS), g.y), 0.0); }
 #endif
 	if (bShadow) return float2(AzrVol_LightExt(P.m, P.d, P.run, P.pix, AZRV_PASS), 0.0);
-	if (s < -150.0 - P.pix || (s > 170.0 && P.t > 100.0)) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
+	if (s < -150.0 - P.pix || (s > 170.0 && P.t > (P.fade > 0.0 ? 600.0 : 100.0))) { float2 f = AzrVol_FineP(P.m, s, P.pix, AZRV_PASS); return float2(AzrVol_Ext(f.x, AzrVol_Soft(P.pix), P.m.z, den, f.y), f.y); }
 	AzrVolPlane = P.fade > 0.0 ? 1.0 : 0.0;
 	// 引擎的第一點落在鏡頭前 0～1 步的隨機位置，卻都當成一整步。所以每一點只算屬於自己的那一段，段和段頭尾相接，鏡頭前的雲不管起點在哪裡都剛好算一次（漏算或重算都會變成滿版顆粒或小黑點）
 	float2 r = AzrVol_StepRange(P.t, StepM); float len = r.y - r.x, e = 0.0, pit = 0.0; int K = P.t < (StepM > 15.0 ? 200.0 : 2.0 * StepM) ? 12 : 4;      // 200 m 內取 12 點：貼近的雲邊很利，取 4 點會起顆粒（自由穿梭 34 秒實拍）【提案】
-	[loop] for (int k = 0; k < K; k++) { float t = r.x + (float(k) + 0.5) / float(K) * len; float3 m = P.m + P.d * (t - P.t); float2 f = AzrVol_FineP(m, AzrVol_Dist(m, P.pix, AZRV_PASS), P.pix, AZRV_PASS); if (AzrVolPlane > 0.0 && t < 160.0) AzrVolHaze = AzrVol_Haze(m, AZRV_PASS); float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM) * AzrVol_NearFadeD(t, P.fade); e += x; pit += x * f.y; }
-	return float2(e / float(K), e > 1e-6 ? pit / e : 0.0);
+	[loop] for (int k = 0; k < K; k++) { float t = r.x + (float(k) + 0.5) / float(K) * len; float3 m = P.m + P.d * (t - P.t); float sm = AzrVol_Dist(m, P.pix, AZRV_PASS); float2 f = AzrVol_FineP(m, sm, P.pix, AZRV_PASS); if (AzrVolPlane > 0.0) { if (t < 160.0) AzrVolHaze = AzrVol_Haze(m, AZRV_PASS); AzrVolIn = t < 600.0 ? lerp(AzrVol_In(m, sm, AZRV_PASS), 1.0, smoothstep(400.0, 600.0, t)) : 1.0; } float x = AzrVol_Ext(f.x, AzrVol_Soft(P.pix), m.z, den, f.y) * (len / StepM) * AzrVol_NearFadeD(t, P.fade); e += x; pit += x * f.y; }
+	AzrVolIn = 1.0; return float2(e / float(K), e > 1e-6 ? pit / e : 0.0);
 }
 // 這條視線實際每步多長（m）。引擎每條視線至少走 16 步：飛機離鏡頭才 20 m 左右時，一步只有 1 m 多，不是 StepM；還照 StepM 算，靠近飛機那十幾公尺的雲會少算七成，飛機在雲裡像浮在外面。算法同引擎 VolumetricCloud.usf 的 StepT
 #if (defined(SHADER_RENDERVIEW_PS) || defined(SHADER_RENDERVIEW_CS)) && !defined(AZR_CPP)

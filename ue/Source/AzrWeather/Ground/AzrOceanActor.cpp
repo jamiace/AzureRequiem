@@ -15,6 +15,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Core/AzrFarBendCore.h"
 #include "ProceduralMeshComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrOcean, Log, All);
@@ -67,26 +68,36 @@ void AAzrOceanActor::RebuildOcean()
 	azr::ground::OceanGridParams P;
 	P.innerHalfM = InnerHalfM; P.stepM = StepM; P.growth = Growth; P.outerHalfM = double(OuterHalfKm) * 1000.0;
 	const azr::ground::OceanMesh M = azr::ground::BuildOcean(P);
-	const int32 NV = int32(M.pos.size() / 3);
-	TArray<FVector> V; V.SetNumUninitialized(NV);
-	TArray<FVector> N; N.Init(FVector(0, 0, 1), NV);
-	TArray<FProcMeshTangent> Tg; Tg.Init(FProcMeshTangent(FVector(1, 0, 0), false), NV);
-	TArray<FColor> Col; Col.Init(FColor::White, NV);
-	TArray<FVector2D> UV; UV.SetNumUninitialized(NV);
-	for (int32 i = 0; i < NV; i++)
+	// 切成 6×6 塊，鏡頭外的整塊不畫（導演 12-26 22:48「在看不見的地方，就不畫 or 省著畫」）：原本一整張 49 萬點，往前看時背後和兩旁也每格都算，機身四周實景那六面還要各算一次。
+	// 頂點、三角形跟以前一模一樣，只是分開送；塊和塊的邊共用同一個位置，不會有縫
+	constexpr int32 kSplit = 6;
+	const int32 NX = M.nx, Cells = NX - 1; int32 NV = 0, NT = 0;
+	for (UProceduralMeshComponent* C : Tiles) if (C) C->DestroyComponent();
+	Tiles.Reset(); Mesh->ClearAllMeshSections();
+	for (int32 TJ = 0; TJ < kSplit; TJ++) for (int32 TI = 0; TI < kSplit; TI++)
 	{
-		V[i] = FVector(M.pos[size_t(i) * 3], M.pos[size_t(i) * 3 + 1], 0.0);
-		UV[i] = FVector2D(V[i].X / 100000.0, V[i].Y / 100000.0);
+		const int32 I0 = Cells * TI / kSplit, I1 = Cells * (TI + 1) / kSplit, J0 = Cells * TJ / kSplit, J1 = Cells * (TJ + 1) / kSplit, W = I1 - I0 + 1, H = J1 - J0 + 1;
+		TArray<FVector> V; V.Reserve(W * H + 2); TArray<FVector2D> UV; UV.Reserve(W * H + 2); FBox Box(ForceInit); double FarM = 0;
+		for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++)
+		{
+			const size_t K = (size_t(J) * NX + I) * 3; const FVector Q(M.pos[K], M.pos[K + 1], 0.0);
+			V.Add(Q); UV.Add(FVector2D(Q.X / 100000.0, Q.Y / 100000.0)); Box += Q; FarM = FMath::Max(FarM, Q.Size2D() * 0.01);
+		}
+		TArray<int32> Idx; Idx.Reserve((W - 1) * (H - 1) * 6);
+		for (int32 J = 0; J + 1 < H; J++) for (int32 I = 0; I + 1 < W; I++)
+		{
+			const int32 P00 = J * W + I, P10 = P00 + 1, P01 = P00 + W, P11 = P01 + 1;      // 順序同 BuildOcean
+			if (bFlipWinding) Idx.Append({P00, P10, P11, P00, P11, P01}); else Idx.Append({P00, P11, P10, P00, P01, P11});
+		}
+		// 剔除用的範圍：材質會把頂點往下彎、浪會上下左右動，引擎不知道。多放兩個沒有三角形用到的點把範圍撐開（下彎取沒有漸進的整條弧，只會多不會少；浪留 60 m）
+		const double Drop = FMath::Min(FarM * FarM / azr::farbend::k2R, azr::farbend::kCapM) * 1.1;
+		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0 + Drop * 100.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
+		TArray<FVector> N; N.Init(FVector(0, 0, 1), V.Num()); TArray<FProcMeshTangent> Tg; Tg.Init(FProcMeshTangent(FVector(1, 0, 0), false), V.Num()); TArray<FColor> Col; Col.Init(FColor::White, V.Num());
+		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this);
+		C->SetupAttachment(Mesh); C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->RegisterComponent();
+		C->CreateMeshSection(0, V, Idx, N, UV, Col, Tg, false); Tiles.Add(C);
+		NV += V.Num() - 2; NT += Idx.Num() / 3;
 	}
-	TArray<int32> Idx; Idx.SetNumUninitialized(int32(M.idx.size()));
-	for (int32 i = 0; i < Idx.Num(); i += 3)
-	{
-		Idx[i] = int32(M.idx[size_t(i)]);
-		Idx[i + 1] = int32(M.idx[size_t(i) + (bFlipWinding ? 2 : 1)]);
-		Idx[i + 2] = int32(M.idx[size_t(i) + (bFlipWinding ? 1 : 2)]);
-	}
-	Mesh->ClearAllMeshSections();
-	Mesh->CreateMeshSection(0, V, Idx, N, UV, Col, Tg, false);
 	UMaterialInterface* Mat = OceanMaterial;
 	if (!Mat) Mat = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterial);
 	if (!Mat)
@@ -100,8 +111,8 @@ void AAzrOceanActor::RebuildOcean()
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
 	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1;
-	Mesh->SetMaterial(0, Mat);
-	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：每軸 %d 條格線、%d 頂點、%d 三角形"), M.nx, NV, Idx.Num() / 3);
+	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
+	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：每軸 %d 條格線、%d 頂點、%d 三角形，分 %d 塊"), M.nx, NV, NT, Tiles.Num());
 }
 
 void AAzrOceanActor::FollowCamera()
@@ -136,10 +147,12 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 	// 固定立體雲開著（azr.CloudVol 1）就看那片雲，關掉看舊的雲；中途切換時重新載一次
 	static IConsoleVariable* VolVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudVol"));
 	const bool bVol = VolVar && VolVar->GetInt() > 0;
-	if (bOn && (!bSunVisTried || bVol != bSunVisVol))
+	// 開場就載入、先畫幾格暖身：等太陽降到 14 度才載，遊戲會停住一下（12-26 入夜錄影 1 分 09 秒那次）
+	if (!bSunVisTried || bVol != bSunVisVol)
 	{
 		bSunVisTried = true;
 		bSunVisVol = bVol;
+		SunVisWarm = 0;
 		bSunVisOn = false;      // 換雲那一格直接換新值，不從舊值慢慢接
 		SunVisMat = nullptr;
 		UMaterialInterface* M = bVol ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVolVis.M_AzrCloudVolVis")) : nullptr;
@@ -169,6 +182,11 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
 		SunVisCam = C;
 	}
+	else if (SunVisMat && SunVisRT && Cam && SunVisWarm < 30)
+	{
+		SunVisWarm++;      // 海面還接著白圖，畫了也看不到；真的用到的第一格會整張換新
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
+	}
 	bSunVisOn = bDraw;
 }
 
@@ -179,7 +197,7 @@ void AAzrOceanActor::UpdateV2()
 	const int32 Want = (GetScalar(NV2, 1.f) > 0.5f && MaterialV2) ? 1 : 0;
 	if (Want != AppliedV2)
 	{
-		Mesh->SetMaterial(0, Want ? static_cast<UMaterialInterface*>(MaterialV2) : static_cast<UMaterialInterface*>(MaterialV1));
+		for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Want ? static_cast<UMaterialInterface*>(MaterialV2) : static_cast<UMaterialInterface*>(MaterialV1));
 		AppliedV2 = Want;
 	}
 	// 2. 參考島的岸邊距離場（島在自己的 BeginPlay 建；先後順序不一定，沒找到就每 30 格再找一次）

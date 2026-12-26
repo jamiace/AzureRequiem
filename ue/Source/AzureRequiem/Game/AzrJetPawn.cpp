@@ -20,6 +20,7 @@
 #include "HAL/PlatformTime.h"
 #include "Hud/SAzrFlightHud.h"
 #include "InputCoreTypes.h"
+#include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
@@ -52,6 +53,13 @@ void AAzrJetPawn::BeginPlay()
 	if (Dir && Jet) Dir->VolNearFadeM = 24.f;      // 和錄影一樣：有飛機時鏡頭前的雲早一點變濃，飛機進雲才會被遮住
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
+	// -AzrAutoStick=航點檔：錄影時由程式推模擬手把（Game/AzrAutoStick.h），飛行、鏡頭、聲音和人飛的完全一樣
+	if (FString File; FParse::Value(FCommandLine::Get(), TEXT("AzrAutoStick="), File))
+	{
+		TArray<FString> Rows; FFileHelper::LoadFileToStringArray(Rows, *File);
+		for (const FString& Row : Rows) { TArray<FString> C; if (!Row.StartsWith(TEXT("#")) && Row.ParseIntoArray(C, TEXT(",")) >= 3) Auto.way.push_back({FCString::Atod(*C[0]), FCString::Atod(*C[1]), FCString::Atod(*C[2]), C.Num() > 3 ? FCString::Atod(*C[3]) : 0.0}); }
+		UE_LOG(LogTemp, Display, TEXT("自動推桿：%d 個航點（%s）"), int32(Auto.way.size()), *File);
+	}
 	bHud = !FParse::Param(FCommandLine::Get(), TEXT("AzrNoHud"));      // 跟影片並排、錄風景時不疊字
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime"))) ClockRate = 0;
 	LoadBinds(); LoadSettings(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this);
@@ -246,6 +254,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		Acc += Dt;
 		while (Acc >= SimStep)
 		{
+			if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; Raw.padRoll = Auto.roll; Raw.padPitch = Auto.pitch; Raw.padThrottle = Auto.throttle; }
 			Acc -= SimStep; LastInput = Input.Poll(Raw, SimStep); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, LastInput, SimStep); azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
 		}
 		if (Air.pos.y < GroundAt(-Air.pos.z, Air.pos.x) + 3)      // 撞到海或地：回到這次的起點【提案】

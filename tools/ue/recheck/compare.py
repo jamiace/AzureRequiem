@@ -2,7 +2,7 @@
 """固定機位重查：新拍的跟修好那版並排，逐題判定。退步就不合併。
   python3 -I tools/ue/recheck/compare.py make  <新圖資料夾> <基準資料夾> <輸出資料夾>   並排圖、islands 連續格量測、checklist.md
   python3 -I tools/ue/recheck/compare.py check <輸出資料夾>                             每題都「通過」且寫了說明才回 0
-基準資料夾：上一次「通過」的那批（導演認可的在共用資料夾 ue_基準圖_導演認可/機位/，一律先跟那裡比），檔名 <機位>.png/.jpg；沒有基準的題目要照原話看，不能寫「跟上次一樣」。"""
+基準資料夾：上一次「通過」的那批（導演認可的在共用資料夾 ue_基準圖_導演認可/機位/，一律先跟那裡比），檔名 <機位>.png/.jpg；沒有基準的題目跟他的影片、照片（ue_cloud_refs/）比，並照原話看，不能寫「跟上次一樣」。"""
 import glob, importlib.util, os, sys
 import numpy as np
 from PIL import Image, ImageDraw

@@ -10,8 +10,10 @@
 #include "AzrF14.generated.h"
 
 class UMaterialInstanceDynamic;
+class USceneCaptureComponent2D;
 class USceneCaptureComponentCube;
 class UStaticMeshComponent;
+class UTextureRenderTarget2D;
 class UTextureRenderTargetCube;
 
 UCLASS()
@@ -47,6 +49,12 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Mids;
 	UPROPERTY() TObjectPtr<USceneCaptureComponentCube> EnvCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
+	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> EnvFaceCap;
+	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> EnvFaceRT;
+	void StepEnv(const FVector& At);      // 四周實景每格更新一面
+	int32 EnvFace = -1, EnvWarm = 0;
+	uint64 EnvFrame = 0;
+	FVector EnvAt = FVector(1e12), EnvSun = FVector::ZeroVector;
 	FAzrF14Fx Fx;
 	double NozzleSet = -1;
 	int32 ApplyCount = 0;
