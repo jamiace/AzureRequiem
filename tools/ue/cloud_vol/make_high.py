@@ -50,20 +50,22 @@ dith = rng.random((N, N, 1), dtype="f4")      # 先抽，後面多用幾次亂�
 #   導演 12-26 22:41 在東南西北那張圈過「很好」的幾塊天空，照它們在世界上的位置保留原樣（KEEP），不看鏡頭角度，雲還是固定的
 
 
-def keep(L, c, s, off, z):
+def keep(L, c, s, off, z, lo=.02, hi=.5):
     """圈過的地方落在這張圖的哪裡（1＝保留原樣）。L、c、s、off、z 同 AzrCloudVolHigh.ush 的 AzrHi_Read 和那一層的高度"""
     m = np.zeros((N // 8, N // 8), "f4"); hw = np.tan(np.radians(36.367)); E0, N0, H = 5298., -4064., 1505.      # 鏡頭在哪：recheck/make_shots.py 的 ok4_*，垂直視角 45 度
     for yaw, x0, y0, x1, y1 in ((90, .45, .15, .79, .38), (90, .54, .02, 1, .27), (180, .22, .03, .57, .24), (270, .24, .01, 1, .47), (0, .58, .08, .93, .30)):      # recheck/compare.py 的 LIKED
         X, Y = np.meshgrid(np.linspace(x0, x1, 900) * 2 - 1, 1 - 2 * np.linspace(y0, y1, 900)); q = np.stack([np.ones_like(X), X * hw, Y * hw * 9 / 16]); q /= np.sqrt((q ** 2).sum(0)); a = np.radians(yaw)
         dh = z - H; k = 1 / 6360000.; t = (np.sqrt(q[2] ** 2 + 2 * k * dh) - q[2]) / k; e = E0 + t * (q[0] * np.sin(a) + q[1] * np.cos(a)); n = N0 + t * (q[0] * np.cos(a) - q[1] * np.sin(a)); ok = t < 90000      # 再遠已經淡掉
         u, v = (e * c + n * s) / L + off[0], (n * c - e * s) / L + off[1]; m[(v[ok] % 1 * N / 8).astype(int), (u[ok] % 1 * N / 8).astype(int)] = 1
-    m = np.kron(sm(.02, .5, gaussian_filter(m, 6, mode="wrap")), np.ones((8, 8), "f4")); return gaussian_filter(m, 8, mode="wrap")
+    m = np.kron(sm(lo, hi, gaussian_filter(m, 6, mode="wrap")), np.ones((8, 8), "f4")); return gaussian_filter(m, 8, mode="wrap")
 
 
 FLOW += [noise(9, 34, 1.7), noise(7, 26, 1.7)]; R0, G0 = R, G; R, G = flow(R, 2, 10), flow(G, 3, 10)
 br = .8 * noise(12, 60, 1.5) + .6 * noise(60, 400, 1.6); soft = gaussian_filter(R, 30, mode="wrap"); R = (.45 * R + .55 * soft) * (1 - .34 * sm(-.9, 1.6, br) * sm(.02, .35, R)) * 1.12
 G = G * (1 - .35 * sm(-.6, 1.5, np.roll(br, 1500, 0)))
-KR, KG = keep(136000., .9659, .2588, (.32, .71), 12250.), keep(88000., .5, .866, (.61, .22), 10650.); print("保留原樣", KR.mean().round(3), KG.mean().round(3))
+# 抬頭看不能整片蓋滿像陰天（12-27）：大片薄雲還在，但聚成幾公里大的團，團和團之間薄到透出藍天，團的中間比原本厚、邊緣慢慢變淡。樣子照導演給的照片 69（絲狀高雲）
+cl = noise(18, 110, 1.6, 1.5, 20) + .60 * noise(50, 170, 1.4) + .42 * noise(150, 480, 1.3); cl = flow(cl / cl.std(), 2, 10); R = R * (.03 + 2.1 * np.clip((cl + .50) / 3.0, 0, 1) ** 1.35); R = 1 - np.exp(-R * 1.1)
+KR, KG = keep(136000., .9659, .2588, (.32, .71), 12250., .002, .08), keep(88000., .5, .866, (.61, .22), 10650.); print("保留原樣", KR.mean().round(3), KG.mean().round(3))
 R, G = R + (R0 - R) * KR, G + (G0 - G) * KG
 o = np.stack([R, G, B, A], -1); print("平均", o.mean((0, 1)).round(3), "有雲（>.08）", (o > .08).mean((0, 1)).round(3))
 os.makedirs(OUT, exist_ok=True); o = (np.clip(o, 0, 1) * 255 + dith).astype("u1"); o[..., :2] *= not os.environ.get("AZR_NO_THIN")      # AZR_NO_THIN=1：不要高空薄雲和卷雲絲，只留中層雲（疏雲用：導演認可的三張都沒有卷雲，天才是深藍的）
