@@ -2,9 +2,13 @@
 """重排飛行路線的一段，讓鏡頭不貼著雲：量視野內 400 m 被雲佔多少，隨機改俯仰與轉向，留最好的。結果印成 legs，貼回 flight_path.py。
 用法：route_opt.py <S.u8> <路線> <起秒> <迄秒> <接回原路的秒數，-1＝不接> <跑幾秒> [種子]。路線的每段要是 5 秒的倍數，不能有 look 段。需要 numpy
 雲被風往東吹 7.2 m/s，從起飛那一刻算起"""
-import os, random, sys, time, numpy as np
+import os, random, re, sys, time, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import flight_path as f
 H, WIND, STEP, NEAR = f.HZ, 7.2, 12, (90, 180, 280, 400)
+
+
+_c = lambda k: float(re.search(r"AZRV_%s = ([\d.]+)" % k, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../ue/Shaders/AzrCloudVol.ush"), encoding="utf-8").read()).group(1))
+Z0, ZH = _c("Z0"), _c("H")      # 雲層的底和高（m），直接讀遊戲那一份
 
 
 def edge(e, n):
@@ -13,24 +17,25 @@ def edge(e, n):
     w = -16000 + 9000 * np.sin(n / 23000 + .9) + 5000 * np.sin(n / 8300 + e / 19000 + 2.1) + 2500 * np.sin(n / 3700 - e / 5200); return c(0, 35000, w - e) * c(-290000, -250000, e)
 
 
-BODY = {}
+RANK = {}
 
 
 def cut(S, e, n, u, v, z, s):
-    """靠近雲區的邊，單薄的雲整朵拿掉；同 AzrCloudVol.ush 的 AzrVol_Dist。u、v＝貼圖座標（0～1）"""
-    if id(S) not in BODY: BODY[id(S)] = np.asarray(S[16:32], "f4").mean(0).reshape(128, 16, 128, 16).mean((1, 3)) * (640 / 255) - 384
-    b, g = BODY[id(S)], edge(e, n); x, y = u % 1 * 128 - .5, v % 1 * 128 - .5; i, j = np.floor(x).astype(int), np.floor(y).astype(int); a, c = x - i, y - j; i0, i1, j0, j1 = i % 128, (i + 1) % 128, j % 128, (j + 1) % 128
-    body = (b[j0, i0] * (1 - a) + b[j0, i1] * a) * (1 - c) + (b[j1, i0] * (1 - a) + b[j1, i1] * a) * c; t = np.clip((g - .8) / .2, 0, 1)
-    k = 560 * g ** .33 + 150 * t * t * (3 - 2 * t) - 400 + g * .1 * np.maximum(z - 1300, 0) - body; return np.where((g > 0) & (s >= -60) & (k > 0), np.maximum(s - 2 * k, -60), s)
+    """靠近雲區的邊，單薄的雲整朵拿掉；同 AzrCloudVol.ush 的 AzrVol_Dist。u、v＝貼圖座標（0～1）。要讀 S.u8 旁邊的 K.u8"""
+    if id(S) not in RANK: RANK[id(S)] = np.fromfile(os.path.join(os.path.dirname(S.filename), "K.u8"), "u1").reshape(3, 512, 2, 512, 2).mean((2, 4)) / 255.
+    u, v = u + 60 * (np.sin(z / 61 + n / 97) + .7 * np.sin(z / 137 - e / 83 + 1.3)) / 87100, v + 60 * (np.sin(z / 71 + e / 89 + 2.1) + .7 * np.sin(z / 149 + n / 79)) / 87100
+    x, y = u % 1 * 512 - .5, v % 1 * 512 - .5; i, j = np.floor(x).astype(int), np.floor(y).astype(int); a, c = x - i, y - j; i0, i1, j0, j1 = i % 512, (i + 1) % 512, j % 512, (j + 1) % 512
+    k, de, dn = [(b[j0, i0] * (1 - a) + b[j0, i1] * a) * (1 - c) + (b[j1, i0] * (1 - a) + b[j1, i1] * a) * c for b in RANK[id(S)]]
+    need = 1.02 * (1 - (1 - edge(e + 16000 * de - 8031, n + 16000 * dn - 8031)) ** 1.9); return np.where((edge(e, n) > 0) & (s >= -60), np.maximum(s - 12000 * np.maximum(need - k, 0), -60), s)
 
 
 def dist(S, q):
     """離雲面多遠（m，正＝裡面）；座標同 AzrCloudVol.ush 的 AzrVol_Uvw"""
     e, n, z = q[:, 2] - WIND * q[:, 0] - 30000, q[:, 1] - 14000, q[:, 3]
-    p = np.stack([np.clip((z - 700) / 32 - .5, 0, 63), ((e * .421036 + n * .907044) / 87100 + .8) % 1 * 2048 - .5, ((e * -.907044 + n * .421036) / 87100 + .5) % 1 * 2048 - .5]); i = np.floor(p).astype(int); r = 0
+    p = np.stack([np.clip((z - Z0) / (ZH / 64) - .5, 0, 63), ((e * .421036 + n * .907044) / 87100 + .8) % 1 * 2048 - .5, ((e * -.907044 + n * .421036) / 87100 + .5) % 1 * 2048 - .5]); i = np.floor(p).astype(int); r = 0
     for k in range(8):
         a = [k >> b & 1 for b in range(3)]; w = np.prod([(p - i)[b] if a[b] else 1 - (p - i)[b] for b in range(3)], 0); r = r + w * S[np.clip(i[0] + a[0], 0, 63), (i[1] + a[1]) % 2048, (i[2] + a[2]) % 2048]
-    over = np.maximum(np.maximum(700 - z, z - 2748), 0); return np.where(over > 0, -192 - over, cut(S, q[:, 2] - WIND * q[:, 0], q[:, 1], (e * -.907044 + n * .421036) / 87100 + .5, (e * .421036 + n * .907044) / 87100 + .8, z, r * 640 / 255 - 384))
+    over = np.maximum(np.maximum(Z0 - z, z - Z0 - ZH), 0); return np.where(over > 0, -192 - over, cut(S, q[:, 2] - WIND * q[:, 0], q[:, 1], (e * -.907044 + n * .421036) / 87100 + .5, (e * .421036 + n * .907044) / 87100 + .8, z, r * 640 / 255 - 384))
 
 
 def view(S, q):

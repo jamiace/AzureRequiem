@@ -86,7 +86,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   return {(kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid, .09 + (.14 - .09) * w, .55 + (.33 - .55) * w, mid, kTrueSunSaturation + (.80 - kTrueSunSaturation) * day, 1.0 + .9 * w};
 }
 
-double TrueSunShadowKm(double el) { return std::min(1.05 * 2.75 / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
+double TrueSunShadowKm(double el) { return std::min(1.05 * kVolTopKm / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
 
 TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double moonEl) {
   TrueSunLight o;
