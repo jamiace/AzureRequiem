@@ -83,7 +83,7 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	float dig = (1.0 - up) * smoothstep(0.3, 0.75, AzrVol_Den(m, pix, AZRV_PASS)) * (1.0 - smoothstep(1.5, 6.0, pix));
 	if (dig > 0.0) d += dig * smoothstep(-70.0, 20.0, AZRV_S(AzrVol_Uvw(m), 2.0) * 640.0 - AZRV_OUT) * (90.0 * smoothstep(0.42, 0.74, a.y) + 30.0 * w2 * smoothstep(0.52, 0.80, b.y));
 	float pit = w * (d + 1.2 * deep * (d - d0)); if (d < 0.0) d *= lerp(0.25, 0.45, smoothstep(-45.0, -15.0, s));      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒【提案】
-	return F2(s - w * d * (1.0 - smoothstep(60.0, 170.0, s)), pit);
+	float o = s - w * d * (1.0 - smoothstep(60.0, 170.0, s)); return F2(o > 0.0 ? o * lerp(1.0, 0.45, up) : o, pit);
 }
 float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP(m, s, pix, AZRV_PASS).x; }
 // 消光（1/m）。雲邊寬度至少一個像素，遠處小雲變淡而不是整顆不見
