@@ -47,8 +47,8 @@ def back_glow(g, e, wp, cam, k):
 
 
 def day_fill(g, e, base, n, n0):
-    """白天背光坡的天光補光；SkyIslandFill＝0 或太陽 7 度以下時原樣【提案】"""
-    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, K);", [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("K", g.param("SkyIslandFill"))], F3, include=USH)
+    """白天背光坡的天光補光；SkyIslandFill＝0 時原樣；補多少跟著太陽、月亮的高度走（C++ ShadowFill）【提案】"""
+    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, MoonD.xyz, K);", [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("MoonD", g.param("MoonDirection")), ("K", g.param("SkyIslandFill"))], F3, include=USH)
 
 
 def backlit(g, base, n):

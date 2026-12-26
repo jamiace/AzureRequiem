@@ -108,6 +108,8 @@ double MieHazeFactor(const azrw::Params& A) { return A.B(P::FogFromWebHaze) ? 1.
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
 
+TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), 0.f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1【提案】"));
+TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 0.3f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
 TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
 
@@ -577,6 +579,16 @@ void AAzrWeatherDirector::UpdateSunMoon()
 		MoonState.elevationGeomDeg = M.elevationGeomDeg;
 		MoonState.illumination = 1.0;
 	}
+}
+
+// 島的影子裡補多少天空光：看太陽多高，太陽下山後（−6 到 −12 度之間交接）看月亮多高，同一條規則
+double AAzrWeatherDirector::IsleShadowFill() const
+{
+	const double Low = CVarIsleFillLow.GetValueOnGameThread(), High = CVarIsleFillNoon.GetValueOnGameThread();
+	const double Jd = azrw::JulianDayUT(azrw::ToSkyTime(AppliedParams)); const azrw::GeoPos G = azrw::ToGeo(AppliedParams);
+	const double MoonMax = AppliedParams.B(P::MoonWebSchedule) ? azrw::SunMaxElevation(Jd + 11.1 / 24.0, G) : 90.0 - FMath::Abs(G.latDeg - MoonState.decDeg);
+	const double Sun = azrw::ShadowFill(SunState.elevationDeg, azrw::SunMaxElevation(Jd, G), Low, High), Moon = azrw::ShadowFill(MoonState.elevationDeg, MoonMax, Low, High);
+	return FMath::Lerp(Sun, Moon, FMath::SmoothStep(6.0, 12.0, -SunState.elevationDeg));
 }
 
 bool AAzrWeatherDirector::Changed(std::initializer_list<P> List) const
@@ -1921,8 +1933,9 @@ void AAzrWeatherDirector::PushMPC()
 	// 純量：先總表 FM 參數（順序同 MpcScalars），再算出來的（順序同 AZR_MPC_DERIVED_SCALARS）
 	TArray<float>& Values = MpcValues;
 	Values.Reset(ScalarNames.Num());      // 保留上一格的配置
+	const double IsleFill = A[P::SkyIslandFill] * IsleShadowFill();
 	for (int32 I = 0; I < azrw::kParamCount; I++)
-		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyHorizonCumulus) ? (bTrueSunWas ? 0.0 : azrw::HorizonCumulusAmount(A)) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
+		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyIslandFill) ? IsleFill : I == static_cast<int32>(P::SkyHorizonCumulus) ? (bTrueSunWas ? 0.0 : azrw::HorizonCumulusAmount(A)) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
 	// 雲視線每一步的長度：材質用它把 Emissive 校正成「只算一次」（UE 5.9 VolumetricCloud.usf 每一階多重散射都各加一次 Emissive，見 AzrCloud.ush AzrCloud_UE_EmissiveFix）
 	static IConsoleVariable* CapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"));
 	static IConsoleVariable* DistVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
