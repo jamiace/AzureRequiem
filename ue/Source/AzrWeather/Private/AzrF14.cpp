@@ -21,6 +21,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
 
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
 
+static TAutoConsoleVariable<float> CVarF14Gloss(TEXT("azr.F14Gloss"), .5f, TEXT("機身漆面光澤（起飛前設定）：0＝霧面、1＝新上的亮漆"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
 
 namespace
@@ -125,10 +126,11 @@ bool AAzrF14::Build()
 		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(M.Kind == 1 ? Glass : Skin, this); D->SetTextureParameterValue(TEXT("Env"), EnvRT);
 		if (UTexture2D* T = M.Tex.IsEmpty() ? nullptr : LoadObject<UTexture2D>(nullptr, *(F14Dir + M.Tex + TEXT(".") + M.Tex))) D->SetTextureParameterValue(TEXT("Base"), T);
 		else UE_LOG(LogAzrF14, Warning, TEXT("F-14 材質 %s 沒有貼圖 %s"), *M.Name, *M.Tex);
+		if (M.Kind == 1) { D->SetScalarParameterValue(TEXT("GlassF0"), .11f); D->SetScalarParameterValue(TEXT("GlassTint"), .22f); }      // 座艙罩：原本反光 .06、擋光 .10，在白雲前面幾乎看不到玻璃；真的座艙罩兩面都反光、略帶茶色【提案】
 		if (M.Kind != 1)
 		{
-			// 蒙皮：低反光的霧面灰漆，只在斜看時有一層柔的反光。網頁版的值（金屬 .75、粗糙 .42、透明漆 .81、漆面粗糙 .07）在四周實景下像鍍鉻，改掉【提案】。其他（座艙、座椅、線路）：不加透明漆
-			const bool bSkin = M.Kind == 0; D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? .52f : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? .35f : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), .34f); D->SetScalarParameterValue(TEXT("Albedo"), bSkin ? .72f : 1.f);      // 貼圖的灰約反射 .45，陽光直射下像白漆；真機的灰約 .3【提案】
+			// 蒙皮：半光澤的灰漆，太陽照到有一道柔的亮光（全霧面時導演說「光線質感也看不出來」），只在斜看時有一層柔的反光。網頁版的值（金屬 .75、粗糙 .42、透明漆 .81、漆面粗糙 .07）在四周實景下像鍍鉻，改掉【提案】。其他（座艙、座椅、線路）：不加透明漆
+			const bool bSkin = M.Kind == 0; const float Gloss = FMath::Clamp(CVarF14Gloss.GetValueOnGameThread(), 0.f, 1.f); D->SetScalarParameterValue(TEXT("Metal"), bSkin ? .12f : 0.f); D->SetScalarParameterValue(TEXT("Rough"), bSkin ? FMath::Lerp(.52f, .40f, Gloss) : FMath::Clamp(M.Rough, .45f, 1.f)); D->SetScalarParameterValue(TEXT("Coat"), bSkin ? FMath::Lerp(.35f, .85f, Gloss) : 0.f); D->SetScalarParameterValue(TEXT("CoatRough"), FMath::Lerp(.34f, .14f, Gloss)); D->SetScalarParameterValue(TEXT("Albedo"), bSkin ? .66f : 1.f);      // 貼圖的灰約反射 .45，陽光直射下像白漆；真機的灰約 .3；側光時機鼻仍接近全白，再收到 .66【提案】
 		}
 		Mids.Add(D);
 	}

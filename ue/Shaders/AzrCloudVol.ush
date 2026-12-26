@@ -82,8 +82,13 @@ float AzrVol_Den(float3 m, float pix, AZRV_ARGS)
 float AzrVol_Haze(float3 m, AZRV_ARGS)
 {
 	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT, g = AzrVol_Edge(m.x, m.y);
-	if (g > 0.0 && s > -70.0) s -= 2.0 * max(AzrVol_Cut(u, m.z, g, AZRV_PASS), 0.0);
-	return 0.985 * smoothstep(-70.0, 60.0, s);
+	if (g > 0.0 && s > -90.0) s -= 2.0 * max(AzrVol_Cut(u, m.z, g, AZRV_PASS), 0.0);
+	float h = 0.985 * smoothstep(-90.0, 90.0, s); if (s < 20.0) return h;
+	// 雲裡面不是一樣濃：外面的乾空氣一團團捲進來，有的地方濃、有的地方淡。不然穿一大片厚雲時整段都是一樣的白，飛機也一直是同一個淡影（導演 12-26：「你有沒有想讓我看的意思？」）
+	// 大的約 400～900 m（飛 2～4 秒），飛機隨著濃淡慢慢隱現；小的約 50～100 m，是從旁邊掠過的雲絲。雲邊不加，進出雲才會一路變淡、一路變清楚【提案】
+	float4 a = AZRV_N(F3(m.x * 0.8 + m.y * 0.6, m.y * 0.8 - m.x * 0.6, m.z * 1.6) / 3600.0, 0.0), b = AZRV_N(F3(m.y + 60.0 * a.z, m.z * 1.5, m.x + 60.0 * a.w) / 420.0, 0.0);
+	float v = lerp(0.26, 1.0, smoothstep(0.32, 0.64, a.x)) * lerp(0.78, 1.10, smoothstep(0.32, 0.70, b.y));
+	return h * (1.0 - (1.0 - saturate(v)) * smoothstep(20.0, 100.0, s));
 }
 // 加上比一格還小的起伏（約 90 到 7 m）。也是固定在世界座標；細到一個像素看不出來時才淡掉，雲量幾乎不變（check.cpp 會量）
 // 傳回 x＝加過起伏的離雲面距離、y＝這裡是凹縫（正，m）還是鼓起（負）。明暗也用 y：凹縫看到的天少，所以雲腹、暗面近看也有細節
