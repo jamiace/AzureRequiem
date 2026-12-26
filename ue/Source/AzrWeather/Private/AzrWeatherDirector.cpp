@@ -1558,6 +1558,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
+		In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.bHigh = L.W > .5f;

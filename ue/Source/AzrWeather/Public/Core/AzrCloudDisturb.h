@@ -9,7 +9,7 @@ struct CloudDisturb { float a[4]; float b[4]; };      // 就是 AzrDisA、AzrDis
 constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 9.0;      // END、CAP_TAIL；引爆後 36 秒開始恢復
 inline double DisturbSmooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 inline double NukeShockR(double t) { return t <= 0.0 ? 0.0 : 2400.0 * std::pow(t, 0.72); }      // 衝擊波半徑（m）
-// east、north：爆心（m，雲的座標＝世界 − 引爆那一刻的風位移，之後不變）；alt：爆心高度；cloudBase：雲底高度（m）；t：引爆後幾秒。傳回 false＝現在沒有洞（還沒推到雲底，或已經恢復完）
+// east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；cloudBase：雲底高度（m）；t：引爆後幾秒。傳回 false＝現在沒有洞（還沒推到雲底，或已經恢復完）
 inline bool NukeDisturb(double east, double north, double alt, double cloudBase, double t, CloudDisturb& o)
 {
 	if (t < 0.0) return false;

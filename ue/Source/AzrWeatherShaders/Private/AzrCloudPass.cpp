@@ -73,12 +73,17 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER_ARRAY(FVector4f, LampAt, [4])
 	SHADER_PARAMETER_ARRAY(FVector4f, Lamp, [4])
 	SHADER_PARAMETER(int32, LampN)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, FlowTex)
+	SHADER_PARAMETER_SAMPLER(SamplerState, FlowSmp)
+	SHADER_PARAMETER(float, FlowT)
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 END_SHADER_PARAMETER_STRUCT()
 
 /** 有核彈推開雲的時候才用 1 那一份；沒有時整段沒有編進去（AzrCloudDisturb.ush） */
 class FAzrCloudDisturbDim : SHADER_PERMUTATION_BOOL("AZR_DISTURB");
+/** 雲隨時間變形，同上 */
+class FAzrCloudFlowDim : SHADER_PERMUTATION_BOOL("AZR_FLOW");
 
 bool Supported(const FGlobalShaderPermutationParameters& P) { return IsFeatureLevelSupported(P.Platform, ERHIFeatureLevel::SM5) && !IsMobilePlatform(P.Platform); }
 
@@ -93,15 +98,36 @@ class FAzrCloudAuxCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, AuxZ)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_AUX"), 1); E.SetDefine(TEXT("AZR_DISTURB"), 0); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_AUX"), 1); E.SetDefine(TEXT("AZR_DISTURB"), 0); E.SetDefine(TEXT("AZR_FLOW"), 0); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudAuxCS, "/Project/AzrWeather/AzrCloudPass.usf", "AuxCS", SF_Compute);
+
+/** 雲隨時間變形：每一處要移動多少，先算成一張小的立體圖 */
+class FAzrCloudFlowCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudFlowCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudFlowCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, OutFlow)
+		SHADER_PARAMETER(FUintVector3, FlowDim)
+		SHADER_PARAMETER(uint32, FlowZ)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(P, E);
+		for (const TCHAR* N : {TEXT("AZRP_AUX"), TEXT("AZRP_FLOWGEN"), TEXT("AZR_FLOW")}) E.SetDefine(N, 1);
+		E.SetDefine(TEXT("AZR_DISTURB"), 0);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudFlowCS, "/Project/AzrWeather/AzrCloudPass.usf", "FlowCS", SF_Compute);
 
 class FAzrCloudLightCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FAzrCloudLightCS);
 	SHADER_USE_PARAMETER_STRUCT(FAzrCloudLightCS, FGlobalShader);
-	using FPermutationDomain = TShaderPermutationDomain<FAzrCloudDisturbDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FAzrCloudDisturbDim, FAzrCloudFlowDim>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float>, OutTau)
@@ -120,7 +146,7 @@ class FAzrCloudCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FAzrCloudCS, FGlobalShader);
 	class FStats : SHADER_PERMUTATION_BOOL("AZRP_STATS");
 	class FCube : SHADER_PERMUTATION_BOOL("AZRP_CUBE");
-	using FPermutationDomain = TShaderPermutationDomain<FStats, FCube, FAzrCloudDisturbDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FStats, FCube, FAzrCloudDisturbDim, FAzrCloudFlowDim>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float>, Tau0)
@@ -248,7 +274,8 @@ struct FState
 {
 	FAzrCloudPassInput In;
 	FTextureReferenceRHIRef Tex[7];      // 最後一張（VolSun）可以沒有
-	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux;
+	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux, Flow;
+	int32 FlowZ = 0;      // 下一格從第幾層更新
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
 	FIntVector Dim = FIntVector::ZeroValue;
 	TRefCountPtr<IPooledRenderTarget> Hist, HistDist;      // 上一格的雲（每格只算四分之一像素時沿用）
@@ -302,7 +329,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	// 每格更新幾排，六面輪流；直接改在同一份上，所以每次只差一點點，不會一整片忽然換掉
 	const int32 Rows = G.bSkyFull ? 6 * N : FMath::DivideAndRoundUp(6 * N, 8 * FMath::Clamp(CVarSkyFrames.GetValueOnRenderThread(), 1, 512)) * 8;
 	if (G.bSkyFull) G.SkyRow = 0;
-	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FCube>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb);
+	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FCube>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	for (int32 Left = Rows; Left > 0;)
 	{
@@ -376,6 +403,27 @@ void Render(FPostOpaqueRenderParameters& P)
 	}
 	else C.Aux = GB.RegisterExternalTexture(G.Aux);
 
+	// ---- 雲隨時間變形：每格更新兩層，16 格換完一輪；變形每秒最多約 2 m，差這半秒看不出來【提案】
+	if (G.In.FlowT > 0.f && (!bCap || G.Flow))
+	{
+		const FIntVector FD(256, 256, 32);      // 一格 340 × 340 × 144 m；最小的泡約 900 m
+		const bool bNew = !G.Flow;
+		FRDGTextureRef Flow = bNew ? GB.CreateTexture(FRDGTextureDesc::Create3D(FD, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudFlow")) : GB.RegisterExternalTexture(G.Flow);
+		if (bNew) G.Flow = GB.ConvertToExternalTexture(Flow);
+		C.FlowT = G.In.FlowT;
+		if (!bCap)
+		{
+			const TShaderMapRef<FAzrCloudFlowCS> CS(Map); const int32 Num = bNew || G.In.bFlowJump ? FD.Z : 2;
+			FAzrCloudFlowCS::FParameters* X = GB.AllocParameters<FAzrCloudFlowCS::FParameters>();
+			X->C = C; X->OutFlow = GB.CreateUAV(Flow); X->FlowDim = FUintVector3(FD.X, FD.Y, FD.Z); X->FlowZ = Num == FD.Z ? 0 : G.FlowZ;
+			ClearUnusedGraphResources(CS, X);
+			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("FlowCS z%d", X->FlowZ), CS, X, FIntVector(FD.X / 8, FD.Y / 8, FMath::DivideAndRoundUp(Num, 4)));
+			G.FlowZ = (G.FlowZ + Num) % FD.Z;
+		}
+		C.FlowTex = Flow; C.FlowSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
+	}
+	else if (!bCap) G.Flow.SafeRelease();
+
 	// ---- 立體陽光資料：平常每格更新幾排；第一次、光源或鏡頭突然跳很遠時整份重算
 	const FIntVector Dim(FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightZ.GetValueOnRenderThread(), 8, 128));
 	bool bFull = !G.Tau[0] || G.Dim != Dim || (G.BakedAt - At).Size() > 5000.0 || FVector3f::DotProduct(G.BakedSun, G.In.SunDir) < FMath::Cos(FMath::DegreesToRadians(0.5f));
@@ -391,7 +439,7 @@ void Render(FPostOpaqueRenderParameters& P)
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudLight");
 		// 核彈推開雲時雲變得快，立體陽光資料更新快四倍，影子才跟得上【提案】
 		const int32 N = FMath::Max(FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256) / (G.In.bDisturb ? 4 : 1), 1), Rows = FMath::DivideAndRoundUp(Dim.Y, bFull ? kFullSplit : N);
-		FAzrCloudLightCS::FPermutationDomain LightPerm; LightPerm.Set<FAzrCloudDisturbDim>(G.In.bDisturb);
+		FAzrCloudLightCS::FPermutationDomain LightPerm; LightPerm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); LightPerm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 		const TShaderMapRef<FAzrCloudLightCS> CS(Map, LightPerm);
 		for (int32 I = 0; I < 2; I++)
 		{
@@ -419,7 +467,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	static const FUintVector2 Order[4] = {{0, 0}, {1, 1}, {1, 0}, {0, 1}};
 	const FUintVector2 Off = Stride == 2 ? Order[G.Phase++ & 3] : FUintVector2(0, 0);
 	const bool bStats = !bCap && CVarStats.GetValueOnRenderThread() > 0;
-	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FStats>(bStats); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb || G.In.LampN > 0);
+	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FStats>(bStats); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb || G.In.LampN > 0); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	FRDGBufferRef Stats = nullptr; FRDGBufferUAVRef StatsUav = nullptr;
 	if (bStats)
@@ -509,6 +557,6 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	{
 		G.In = Copy;
 		for (int32 I = 0; I < 7; I++) G.Tex[I] = Ref[I];
-		if (!Copy.bOn) { G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Aux.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); }
+		if (!Copy.bOn) { G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); }
 	});
 }

@@ -244,8 +244,8 @@ private:
 	bool bCloudPassSunTried = false, bCloudPassSunCounted = false;
 	void PushCloudPass();
 	// 核彈推開雲（AzrCloudNuke.cpp）
-	struct FCloudNuke { double East, North, Alt, Age; };      // 位置是雲的座標（m，已扣掉引爆那一刻的風），洞跟著雲飄
-	TArray<FCloudNuke, TInlineAllocator<2>> CloudNukes;      // [0]＝最新的
+	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
+	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true;
 	float NukeHoldWas = -1.f;
@@ -256,6 +256,9 @@ private:
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
 	void PushNukeShow();
+	void UpdateCloudFlow(double Dt);
+	double FlowT = 0;      // 雲隨時間變形過了幾秒
+	bool bFlowJump = false;
 	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;

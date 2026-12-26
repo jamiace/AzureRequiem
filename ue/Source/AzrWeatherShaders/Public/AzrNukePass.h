@@ -17,7 +17,7 @@ struct FAzrNukeShot
 
 struct FAzrNukeInput
 {
-	TArray<FAzrNukeShot, TInlineAllocator<2>> Shots;
+	TArray<FAzrNukeShot, TInlineAllocator<3>> Shots;
 	FVector SunDir = FVector(0, 0, 1);      // 往太陽（東、北、高）
 	FVector3f SmokeSun = FVector3f(0, 0, 0), SmokeAmb = FVector3f(0, 0, 0);      // 煙受的陽光、天光（網頁版 SMOKE_LIGHT）
 	FVector3f HazeCol = FVector3f(0, 0, 0);

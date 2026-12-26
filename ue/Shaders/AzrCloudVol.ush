@@ -79,15 +79,31 @@ float AzrVol_Grow(float3 q, AZRV_ARGS)
 	const float g = AZRW_GROW * (k.y - 0.514) + AZRW_PUFF * (p.y - 0.514) * smoothstep(1300.0, 2200.0, q.z); return AzrVol_Env() * (g < 0.0 ? 0.45 * g : g);      // 往內縮只給 .45 倍：往外長雲頂會變圓，往內縮會變尖（竹筍，導演否決過），薄的地方也會一下子整片破掉【提案】
 }
 // 讀烤好的雲之前換座標：遊戲事件（AzrCloudDisturb.ush）和隨時間變形
-float3 AzrVol_Q(float3 m) { if (AzrDisN > 0) m = AzrDis_Q(m); if (AzrVolT > 0.0) m = m + AzrVol_Warp(m); return m; }
+//   自己的雲繪製步驟把「移動多少、往外多少」先算成一張小的立體圖（AzrCloudPass.usf 的 FlowCS），這裡只讀一次；現場算要多讀兩次花樣、八個 sin，離線量到整張圖慢 2.7 倍
+#ifndef AZRW_FIELD
+#define AZRW_MOVE(m) AzrVol_Warp(m)
+#else
+#define AZRW_MOVE(m) AZRW_FIELD(AzrVol_Uvw0(m)).xyz
+#endif
+float3 AzrVol_Q(float3 m) { if (AzrDisN > 0) m = AzrDis_Q(m); if (AzrVolT > 0.0) m = m + AZRW_MOVE(m); return m; }
 float3 AzrVol_Uvw(float3 m) { return AzrVol_Uvw0(AzrVol_Q(m)); }
 // 離雲面多遠（還沒算事件的削和恢復）。q＝推開以前的位置
 float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 {
 	if (AzrVolT <= 0.0) return AZRV_S(AzrVol_Uvw0(q), l) * 640.0 - AZRV_OUT;
-	const float3 w = q + AzrVol_Warp(q); float s = AZRV_S(AzrVol_Uvw0(w), l) * 640.0 - AZRV_OUT;
+#ifdef AZRW_FIELD
+	const float4 f = AZRW_FIELD(AzrVol_Uvw0(q)); const float3 w = q + f.xyz;
+#else
+	const float3 w = q + AzrVol_Warp(q);
+#endif
+	float s = AZRV_S(AzrVol_Uvw0(w), l) * 640.0 - AZRV_OUT;
 	if (s < -AZRV_OUT + 1.0) return s * 0.55;      // 存得到的最遠距離以外：留下往外長的空間
-	s += AzrVol_Grow(q, AZRV_PASS); return s < 0.0 ? s / 1.35 : s;      // 座標被扭過，雲外的距離除一下，跨步才不會跨過雲
+#ifdef AZRW_FIELD
+	s += f.w;
+#else
+	s += AzrVol_Grow(q, AZRV_PASS);
+#endif
+	return s < 0.0 ? s / 1.35 : s;      // 座標被扭過，雲外的距離除一下，跨步才不會跨過雲
 }
 // 雲區以前有西緣：為了日落看得到太陽，往西約 250 km 沒有低雲，海平線就空一大段。導演 12-25 否決過這種空帶，12-26 又看到，已拿掉：到處都有雲，傳回 0＝一朵都不拿走
 //   要露出太陽只能換位置、時刻，不能再清空一片。檢查：tools/ue/cloud_vol/ring_gap.cpp

@@ -20,6 +20,9 @@ TAutoConsoleVariable<bool> CVarFold(TEXT("azr.Nuke.Fold"), false, TEXT("【提�
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
+TAutoConsoleVariable<float> CVarFlow(TEXT("azr.CloudFlow"), 0.f, TEXT("雲隨時間慢慢變形（依據見 tools/ue/cloud_flow/README.md）：1＝照真實時間、大於 1＝快幾倍；0＝關。導演還沒看過，預設關"));
+TAutoConsoleVariable<float> CVarFlowHold(TEXT("azr.CloudFlow.HoldMin"), -1.f, TEXT("拍照核對用：0 以上＝停在變形幾分鐘後；−1＝關"));
+
 /** 鏡頭前方 Km 公里、離海面 AltM 公尺（引擎座標，cm） */
 bool InFront(const UObject* Ctx, double Km, double AltM, FVector& Out)
 {
@@ -44,8 +47,8 @@ FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前
 
 void AAzrWeatherDirector::AddCloudNuke(const FVector& PosCm)
 {
-	if (CloudNukes.Num() >= 2) CloudNukes.Pop();
-	CloudNukes.Insert({PosCm.Y / 100.0 - WindOffsetYM, PosCm.X / 100.0 - WindOffsetXM, FMath::Max(PosCm.Z / 100.0, 0.0), 0.0}, 0);
+	if (CloudNukes.Num() >= 3) CloudNukes.Pop();      // 同網頁版：最多 3 顆，洞只算最新的 2 顆
+	CloudNukes.Insert({PosCm.Y / 100.0, PosCm.X / 100.0, FMath::Max(PosCm.Z / 100.0, 0.0), 0.0}, 0);
 	UE_LOG(LogAzrDisturb, Log, TEXT("核彈引爆：東 %.0f、北 %.0f、高 %.0f m"), PosCm.Y / 100.0, PosCm.X / 100.0, PosCm.Z / 100.0);
 }
 
@@ -78,9 +81,17 @@ void AAzrWeatherDirector::UpdateCloudLamps()
 	CloudLamps.Reset();
 }
 
+void AAzrWeatherDirector::UpdateCloudFlow(double Dt)
+{
+	const double Was = FlowT, Hold = CVarFlowHold.GetValueOnGameThread(), Speed = CVarFlow.GetValueOnGameThread();
+	FlowT = Hold >= 0.0 ? Hold * 60.0 : Speed > 0.0 ? FlowT + Dt * Speed : 0.0;
+	bFlowJump = FMath::Abs(FlowT - Was) > 30.0;
+}
+
 void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 {
 	UpdateCloudLamps();
+	UpdateCloudFlow(Dt);
 	const float Hold = CVarHold.GetValueOnGameThread();
 	if (Hold != NukeHoldWas)
 	{
@@ -101,7 +112,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
-		if (azrw::NukeDisturb(N.East, N.North, N.Alt, kCloudBaseM, N.Age, D))
+		if (Slot < 2 && azrw::NukeDisturb(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, kCloudBaseM, N.Age, D))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
 			DisB[Slot++] = FVector4f(D.b[0], D.b[1], CVarFold.GetValueOnGameThread() ? -D.b[2] : D.b[2], D.b[3]);
@@ -111,7 +122,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		if (azrw::NukeFire(N.Alt, N.Age, Z, Rgb) && Rgb[0] > FMath::Max(Best, 1e-4f))
 		{
 			Best = Rgb[0];
-			DisFireAt = FVector4f(float(N.East), float(N.North), Z, 0.f);
+			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
 			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
 			bDisturb = true;
 		}
@@ -137,7 +148,7 @@ void AAzrWeatherDirector::PushNukeShow()
 	if (CloudNukes.Num() == 0 && !bNukeShown) return;
 	bNukeShown = CloudNukes.Num() > 0;
 	FAzrNukeInput In;
-	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East + WindOffsetYM, N.North + WindOffsetXM, N.Alt), N.Age, 0.0});
+	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
 	const float Day = FMath::SmoothStep(7.f, 20.f, float(El)), Dim = FMath::Lerp(.35f, 1.f, FMath::SmoothStep(-10.f, 0.f, float(El)));
@@ -145,5 +156,7 @@ void AAzrWeatherDirector::PushNukeShow()
 	In.SmokeAmb = FMath::Lerp(FVector3f(.949f, .635f, .369f) * .531f, FVector3f(.725f, .839f, .933f) * .517f, Day) * Dim;
 	In.HazeCol = FMath::Lerp(FVector3f(.847f, .604f, .431f), FVector3f(.706f, .816f, .91f), Day) * Dim;
 	In.HazeM = FMath::Lerp(FVector2f(9000.f, 80000.f), FVector2f(14000.f, 110000.f), Day);
+	const int32 Type = AppliedParams.I(azrw::P::WeatherType);      // 濕度同網頁版 main.ts：晴 .8、多雲 1、下雨 1.25；陰天、霧網頁版沒有，用多雲的【提案】
+	In.Humidity = Type == int32(azrw::EWeather::Clear) ? .8 : Type == int32(azrw::EWeather::Rain) || Type == int32(azrw::EWeather::Thunderstorm) ? 1.25 : 1.0;
 	AzrSetNukes(In);
 }

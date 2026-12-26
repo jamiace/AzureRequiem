@@ -54,7 +54,8 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	// 貼著海面的水霧環、基浪：衝擊波碰到海面才開始
 	const double hAg = std::max(0.0, alt - ground), groundK = hAg < 2500.0 ? 1.0 : std::max(0.45, 1.0 - (hAg - 2500.0) / 10000.0), touch = hAg < 2500.0 ? 0.8 : std::max(0.8, std::pow(hAg / 2400.0, 1.0 / 0.72));
 	const bool surge = hAg < 8000.0 && t >= touch;
-	if (surge && t < 25.0)
+	const double hit = std::pow(hAg / 2400.0, 1.0 / 0.72);      // 衝擊波碰到海面：水霧環從這時就開始淡入，不等 touch
+	if (hAg < 8000.0 && t > std::max(0.2, hAg < 2500.0 ? std::min(hit, 0.8) : hit) && t < 25.0)
 	{
 		const double gr = Rs > hAg ? std::sqrt(Rs * Rs - hAg * hAg) : 0.0, half = gr + 900.0;
 		set(o.sea, 3.0, half, 1, half); k(o.sea.k0, gr / half, (90.0 + 0.035 * gr) / half, 0.8 * groundK * std::min(1.0, (t - touch + 0.6) / 0.6) * std::max(0.0, 1.0 - t / 25.0));
