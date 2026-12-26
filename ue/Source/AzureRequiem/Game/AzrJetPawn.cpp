@@ -5,16 +5,19 @@
 #include "AzrWeatherGameMode.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
+#include "CoreGlobals.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Flight/AzrFlightData.generated.h"
 #include "GameFramework/PlayerController.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
@@ -22,9 +25,10 @@ namespace { constexpr double Step = 1.0 / azrw::plane::PlanePath::Hz; }
 
 AAzrJetPawn::AAzrJetPawn()
 {
-	HelpLines = {TEXT("手把：左搖桿 飛行　R2 油門　L2 減速　L1／R1 方向舵　L2＋R2 高 G　右搖桿 看四周"),
-	             TEXT("鍵盤：W/S 俯仰　A/D 滾轉　Q/E 方向舵　左 Shift 油門　X 減速　C 高 G　Z 自動回正"),
-	             TEXT("V 換鏡頭　R 換一個地方重飛　左右方向鍵 改時刻　P 暫停　F1 天氣面板　F9 截圖　H 隱藏說明　Alt+Enter 視窗／全螢幕　Esc 按兩下離開")};
+	HelpLines = {TEXT("手把：左搖桿 飛行　R2 加速　L2 減速　L1／R1 偏航　L1＋R1 自動回正　L2＋R2 壓到底 高 G　右搖桿 看四周　R3 換視角　Options 暫停　Create 換地方重飛　方向鍵左右 改時刻"),
+	             TEXT("鍵盤：W/S 俯仰　A/D 滾轉　Q/E 偏航　Shift 加速　X 減速　C 高 G　H 自動回正　方向鍵 看四周　V 換視角　P 或 Esc 暫停　退格鍵 換地方重飛"),
+	             TEXT("[ ] 改時刻　B 設定飛行搖桿（油門座、腳舵）　F1 天氣面板　F2 隱藏說明　F9 截圖　Alt+Enter 視窗／全螢幕　暫停時按 F10 離開")};
+	BaseHelp = HelpLines;
 }
 
 void AAzrJetPawn::BeginPlay()
@@ -42,7 +46,16 @@ void AAzrJetPawn::BeginPlay()
 	Jet = GetWorld()->SpawnActor<AAzrF14>();
 	if (Jet && !Jet->Build()) { Jet->Destroy(); Jet = nullptr; StatusText = TEXT("找不到 F-14 的素材（要先跑 build_f14.py），只剩鏡頭在飛"); StatusUntil = FPlatformTime::Seconds() + 20; }
 	if (Dir && Jet) Dir->VolNearFadeM = 24.f;      // 和錄影一樣：有飛機時鏡頭前的雲早一點變濃，飛機進雲才會被遮住
+	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
+	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
+	LoadBinds(); Devices = MakeUnique<FAzrStickDevices>();
 	Respawn(false);
+}
+
+void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Devices.Reset();      // 停掉震動、扳機回到原位
+	Super::EndPlay(Reason);
 }
 
 double AAzrJetPawn::GroundAt(double NorthM, double EastM) const
@@ -63,29 +76,84 @@ void AAzrJetPawn::Respawn(bool bRandom)
 	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Acc = 0;
 }
 
+static const TCHAR* StickSec = TEXT("AzrSticks");
+static FString BindKey(int A) { static const TCHAR* K[azr::SA_Count] = {TEXT("Roll"), TEXT("Pitch"), TEXT("Yaw"), TEXT("Throttle"), TEXT("View"), TEXT("Respawn")}; return K[A]; }
+void AAzrJetPawn::LoadBinds() { for (int A = 0; A < azr::SA_Count; A++) { FString V; if (GConfig->GetString(StickSec, *BindKey(A), V, GGameUserSettingsIni)) Mapper.binds[A] = azr::BindFromText(TCHAR_TO_UTF8(*V)); } }
+void AAzrJetPawn::SaveBinds() const { for (int A = 0; A < azr::SA_Count; A++) GConfig->SetString(StickSec, *BindKey(A), UTF8_TO_TCHAR(azr::BindToText(Mapper.binds[A]).c_str()), GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); }
+
+void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
+{
+	const double Now = FPlatformTime::Seconds(); Sticks = Devices ? Devices->Read() : std::vector<azr::StickState>(); HelpLines = BaseHelp;
+	if (TestAt >= 0 && bReady)      // -AzrStickTest：餵一份 DualSense 的 USB 原始報告（R2 到底，第 4 秒右滾、第 7 秒拉桿、第 10 秒方向舵），沒接手把也能驗證從解讀到飛機動的整條路；真的打開裝置那一步驗不到
+	{
+		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) B[2] = 255; if (TestAt > 10 && TestAt < 13) B[9] = 2;
+		azr::StickState T; bool bSimple = false; T.id = "TEST"; T.name = "模擬的 DualSense"; azr::ParseDualSense(B, 64, false, T, bSimple); Sticks = {T};
+		if (int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("搖桿測試 %.0f 秒：速度 %.0f m/s、傾斜 %.0f 度、俯仰 %.0f 度"), TestAt, Air.speed, FMath::RadiansToDegrees(Air.Bank()), FMath::RadiansToDegrees(Air.PitchAngle()));
+	}
+	// 導演要一眼看得出有沒有讀到：裝置名稱、每根軸的數值、按著的鍵
+	if (Sticks.empty()) { const FString Bad = Devices ? Devices->Problem() : FString(); HelpLines.Add(Bad.IsEmpty() ? TEXT("搖桿：沒有讀到任何手把或搖桿（插上 USB 或連上藍牙後約 3 秒會出現）") : FString::Printf(TEXT("搖桿：%s"), *Bad)); }
+	for (const azr::StickState& S : Sticks) HelpLines.Add(TEXT("搖桿：") + FString(UTF8_TO_TCHAR(azr::Describe(S).c_str())));
+	if (Wizard.Active())
+	{
+		if (Wizard.Update(Sticks, Dt)) { Mapper.binds = Wizard.result; SaveBinds(); StatusText = TEXT("搖桿設定好了，已經存起來"); StatusUntil = Now + 5; }
+		else { StatusText = FString::Printf(TEXT("設定搖桿 %d／%d：%s　（空白鍵＝沒有這個，跳過　B＝取消）"), Wizard.Step() + 1, int32(azr::SA_Count), UTF8_TO_TCHAR(azr::StickWizard::Ask(Wizard.Step()))); StatusUntil = Now + 2; }
+	}
+	// 手把拔掉 1.5 秒自動暫停（同網頁版）
+	if (!Sticks.empty()) { bHadPad = true; PadLost = 0; }
+	else if (bHadPad) { if (PadLost == 0) PadLost = Now; else if (Now - PadLost > 1.5) { bHadPad = false; if (!bPaused) { bPaused = true; StatusText = TEXT("搖桿斷線，已暫停。接回來按 Options，或按 P 繼續"); StatusUntil = Now + 3600; } } }
+	azr::StickOut O; if (bActive && !Wizard.Active()) O = Mapper.Map(Sticks);
+	Raw.hasPad = true; Raw.padPitch = O.pitch; Raw.padRoll = O.roll; Raw.padYaw = O.yaw; Raw.padThrottle = O.throttle; Raw.padBrake = O.brake; Raw.padL1 = O.l1; Raw.padR1 = O.r1;
+	LookX = Input.Stick(O.lookX); LookY = Input.Stick(O.lookY);
+	if (O.pause && !Was.pause) SetPaused(!bPaused);
+	if (O.respawn && !Was.respawn) Respawn(true);
+	// R3 放 .16 秒再換視角，和 L3 同按時不換（網頁版那是熱焰彈，這裡還沒有）
+	bool bL3 = false; for (const azr::StickState& S : Sticks) bL3 |= S.standard && S.btn[10];
+	if (O.view && !Was.view) ViewAt = Now + 0.16; if (bL3) ViewAt = 0; if (ViewAt > 0 && Now >= ViewAt) { ViewAt = 0; Chase.noseView = !Chase.noseView; }
+	if (O.povX != 0) TurnClock(O.povX * .5 * Dt);
+	Was = O;
+}
+
+void AAzrJetPawn::SetPaused(bool b) { bPaused = b; StatusText = b ? TEXT("暫停　Options、P 或 Esc 繼續　F10 離開遊戲") : TEXT(""); StatusUntil = b ? FPlatformTime::Seconds() + 86400 : 0; }
+
+void AAzrJetPawn::TurnClock(double Hours)
+{
+	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetParam(azrw::P::TimeHour, FMath::Fmod(Dir->Applied()[azrw::P::TimeHour] + Hours + 24.0, 24.0));      // 按住每秒半小時【提案】
+}
+
+void AAzrJetPawn::Rumble(bool bFlying)
+{
+	if (!Devices) return;
+	const double Now = FPlatformTime::Seconds(), Mach = Air.speed / 340.3; double W = 0, S = 0;
+	if (bFlying && LastMach > 0 && LastMach < 1 && Mach >= 1 && Now - BoomAt > 3) { BoomAt = Now; Shake.Pulse(.5, .35, .26, false, Now); }      // 音爆，同網頁版
+	LastMach = Mach; Shake.contWeak = Shake.contStrong = 0;
+	if (bFlying && Air.afterburner) { Shake.contWeak = .1; Shake.contStrong = .03; }      // src/data/common.ts 的 rumbleAB、rumbleHG
+	if (bFlying && Air.highG) { Shake.contWeak = FMath::Max(Shake.contWeak, .2); Shake.contStrong = FMath::Max(Shake.contStrong, .15); }
+	Shake.Mix(Now, W, S); if (!bWasActive || bPaused) W = S = 0;
+	Devices->Feedback(W, S, bFlying ? 6 : 0, bFlying ? 6 : 0);      // 扳機 70% 起的阻力牆（trigWallL、trigWallR）
+}
+
 void AAzrJetPawn::ReadKeys(float Dt)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController()); Raw = azr::RawFlightInput(); LookX = LookY = 0;
 	if (!PC || bInputLocked) return;
-	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); }; auto Hit = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); }; auto Axis = [PC](const FKey& K) { return double(PC->GetInputAnalogKeyState(K)); };
-	Raw.hasPad = true; Raw.padPitch = -Axis(EKeys::Gamepad_LeftY); Raw.padRoll = Axis(EKeys::Gamepad_LeftX); Raw.padThrottle = Axis(EKeys::Gamepad_RightTriggerAxis); Raw.padBrake = Axis(EKeys::Gamepad_LeftTriggerAxis);
-	Raw.padL1 = Down(EKeys::Gamepad_LeftShoulder); Raw.padR1 = Down(EKeys::Gamepad_RightShoulder);
-	Raw.kPitchUp = Down(EKeys::S); Raw.kPitchDown = Down(EKeys::W); Raw.kRollL = Down(EKeys::A); Raw.kRollR = Down(EKeys::D); Raw.kThrottle = Down(EKeys::LeftShift); Raw.kBrake = Down(EKeys::X);
-	Raw.kYawL = Down(EKeys::Q); Raw.kYawR = Down(EKeys::E); Raw.kHighG = Down(EKeys::C); Raw.kAutoLevel = Down(EKeys::Z);      // 自動回正網頁是 H；這裡 H 已經是「隱藏說明」
-	LookX = Axis(EKeys::Gamepad_RightX); LookY = -Axis(EKeys::Gamepad_RightY);
-	if (Hit(EKeys::V) || Hit(EKeys::Gamepad_RightThumbstick)) Chase.noseView = !Chase.noseView;
-	if (Hit(EKeys::R) || Hit(EKeys::Gamepad_Special_Right)) Respawn(true);
-	if (Hit(EKeys::P)) bPaused = !bPaused;
-	if (Hit(EKeys::H)) bShowHelp = !bShowHelp;
-	if (Hit(EKeys::Escape))
-	{
-		if (FPlatformTime::Seconds() < EscUntil) FPlatformMisc::RequestExit(false);
-		EscUntil = FPlatformTime::Seconds() + 3; StatusText = TEXT("再按一次 Esc 離開遊戲"); StatusUntil = EscUntil;
-	}
+	const bool bActive = bUnfocusedOk || (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsActive());
+	if (!bActive && !bPaused && bReady) SetPaused(true);      // 切到別的視窗就暫停（同網頁版）
+	bWasActive = bActive; ReadSticks(Dt, bActive);
+	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); }; auto Hit = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
+	Raw.kPitchUp = Down(EKeys::S); Raw.kPitchDown = Down(EKeys::W); Raw.kRollL = Down(EKeys::A); Raw.kRollR = Down(EKeys::D); Raw.kThrottle = Down(EKeys::LeftShift) || Down(EKeys::RightShift); Raw.kBrake = Down(EKeys::X);
+	Raw.kYawL = Down(EKeys::Q); Raw.kYawR = Down(EKeys::E); Raw.kHighG = Down(EKeys::C); Raw.kAutoLevel = Down(EKeys::H);
+	auto Ease = [Dt](double& V, bool P, bool N) { V = FMath::FInterpConstantTo(V, double(P) - double(N), double(Dt), 4.0); }; Ease(KeyLookX, Down(EKeys::Right), Down(EKeys::Left)); Ease(KeyLookY, Down(EKeys::Down), Down(EKeys::Up));
+	if (FMath::Abs(KeyLookX) > FMath::Abs(LookX)) LookX = KeyLookX; if (FMath::Abs(KeyLookY) > FMath::Abs(LookY)) LookY = KeyLookY;
+	if (Hit(EKeys::V)) Chase.noseView = !Chase.noseView;
+	if (Hit(EKeys::BackSpace)) Respawn(true);
+	if (Hit(EKeys::P) || Hit(EKeys::Escape)) SetPaused(!bPaused);
+	if (bPaused && Hit(EKeys::F10)) FPlatformMisc::RequestExit(false);
+	if (Hit(EKeys::B)) { if (Wizard.Active()) { Wizard.Cancel(); StatusUntil = 0; } else Wizard.Begin(Sticks, Mapper.binds); }
+	if (Wizard.Active() && Hit(EKeys::SpaceBar) && Wizard.Skip(Sticks)) { Mapper.binds = Wizard.result; SaveBinds(); StatusText = TEXT("搖桿設定好了，已經存起來"); StatusUntil = FPlatformTime::Seconds() + 5; }
+	if (Hit(EKeys::F2)) bShowHelp = !bShowHelp;
 	if (Hit(EKeys::F1)) TogglePanel();
 	if (Hit(EKeys::F9)) RequestShot(FString(), FString());
-	const double Turn = (Down(EKeys::Right) || Down(EKeys::Gamepad_DPad_Right) ? 1 : 0) - (Down(EKeys::Left) || Down(EKeys::Gamepad_DPad_Left) ? 1 : 0);
-	if (Turn != 0) if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetParam(azrw::P::TimeHour, FMath::Fmod(Dir->Applied()[azrw::P::TimeHour] + Turn * .5 * Dt + 24.0, 24.0));      // 按住每秒半小時【提案】
+	if (const int Turn = (Down(EKeys::RightBracket) ? 1 : 0) - (Down(EKeys::LeftBracket) ? 1 : 0)) TurnClock(Turn * .5 * Dt);
 }
 
 bool AAzrJetPawn::Waiting()
@@ -123,9 +191,10 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		}
 		if (Air.pos.y < GroundAt(-Air.pos.z, Air.pos.x) + 3)      // 撞到海或地：回到這次的起點【提案】
 		{
-			Respawn(false); StatusText = TEXT("撞地了，從這次的起點重飛（R 換一個地方）"); StatusUntil = FPlatformTime::Seconds() + 4;
+			Shake.Pulse(1, 1, .85, true, FPlatformTime::Seconds()); Respawn(false); StatusText = TEXT("撞地了，從這次的起點重飛（Create 或退格鍵 換一個地方）"); StatusUntil = FPlatformTime::Seconds() + 4;
 		}
 	}
+	Rumble(!bHold);
 	const double T = Path.End() - Step + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
 	CamDef.scale = Chase.noseView ? 1.0 : 0.60086062 / 0.41421356;      // 視角從 62 收到 45 度，機身會變大頂到畫面邊；照比例退後，機身大小跟網頁版一樣
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); });
