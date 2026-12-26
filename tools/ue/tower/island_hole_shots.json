@@ -1,0 +1,140 @@
+{
+ "shots": [
+  {
+   "name": "島上空_雷雨_東邊10000ft",
+   "time": 14.5,
+   "pos_ft": [
+    20118,
+    -22674,
+    10000
+   ],
+   "yaw": 270,
+   "pitch": -14,
+   "vfov": 60,
+   "params": {},
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "島上空_雷雨_海上抬頭",
+   "time": 14.5,
+   "pos_ft": [
+    13123,
+    19685,
+    1000
+   ],
+   "yaw": 270,
+   "pitch": 12,
+   "vfov": 70,
+   "params": {},
+   "preset": "thunderstorm",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "島上空_陰天_東邊10000ft",
+   "time": 14.5,
+   "pos_ft": [
+    20118,
+    -22674,
+    10000
+   ],
+   "yaw": 270,
+   "pitch": -14,
+   "vfov": 60,
+   "params": {},
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "島上空_陰天_海上抬頭",
+   "time": 14.5,
+   "pos_ft": [
+    13123,
+    19685,
+    1000
+   ],
+   "yaw": 270,
+   "pitch": 12,
+   "vfov": 70,
+   "params": {},
+   "preset": "overcast",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "島上空_雨_東邊10000ft",
+   "time": 14.5,
+   "pos_ft": [
+    20118,
+    -22674,
+    10000
+   ],
+   "yaw": 270,
+   "pitch": -14,
+   "vfov": 60,
+   "params": {},
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "島上空_雨_海上抬頭",
+   "time": 14.5,
+   "pos_ft": [
+    13123,
+    19685,
+    1000
+   ],
+   "yaw": 270,
+   "pitch": 12,
+   "vfov": 70,
+   "params": {},
+   "preset": "rain",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "島上空_霧_東邊10000ft",
+   "time": 14.5,
+   "pos_ft": [
+    20118,
+    -22674,
+    10000
+   ],
+   "yaw": 270,
+   "pitch": -14,
+   "vfov": 60,
+   "params": {},
+   "preset": "fog",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  },
+  {
+   "name": "島上空_霧_海上抬頭",
+   "time": 14.5,
+   "pos_ft": [
+    13123,
+    19685,
+    1000
+   ],
+   "yaw": 270,
+   "pitch": 12,
+   "vfov": 70,
+   "params": {},
+   "preset": "fog",
+   "cloud_time": 0,
+   "ocean_time": 0,
+   "exposure": "fixed"
+  }
+ ]
+}

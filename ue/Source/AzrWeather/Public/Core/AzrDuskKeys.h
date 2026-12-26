@@ -27,6 +27,7 @@ void GreyDusk(Params& p, double sunElDeg);
     夜空、雲的環境光和曝光無關（NightDisplayToLum 會抵銷），PostExposureBias 只提亮月光照到的地方。weight：天空自己帶光色時 0【提案】 */
 void NightLook(Params& p, double sunElDeg, double weight = 1.0);
 /** 爬升穿出連片雲時的雲頂：白天打開 CloudRealKitTop（不然一片死白；它只在鏡頭高過雲底時有作用），夜裡在雲上收月光（NightLook 調亮後雲頂會白得像白天）。
+    多雲的下午（太陽 15 度到貼海）順便把雲底的寶藍轉成灰。
     灰雲蓋滿、自己帶光色的天空不變；隨高度連續。放在 DuskKeys 之後【提案】 */
 void CloudTopLight(Params& p, double sunElDeg, double camFt, double weight = 1.0);
 

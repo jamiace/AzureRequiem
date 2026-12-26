@@ -85,7 +85,7 @@ def _work(a):
         s = dev.create_slang_session(sp.SlangCompilerOptions({"include_paths": [d], "defines": {"EXTK": "1.0"}})); m = s.load_module(d + "/r.slang")
         _KC["k"] = dev.create_compute_kernel(s.link_program([m], [m.entry_point("render")])); _KC["d"] = d
     k_ = os.path.getmtime(f"{CACHE}/b.npy")
-    if _KC.get("tk") != k_: _KC["tk"] = k_; _KC["t"] = dict(TexG=b(_gnd()), **{t: b(np.load(f"{CACHE}/{x}.npy")) for t, x in dict(TexM="m", TexB="b", TexH="h", TexS="s", TexD="d").items()})
+    if _KC.get("tk") != k_: _KC["tk"] = k_; _KC["t"] = dict(TexG=b(_gnd()), TexT=b(_thun()), **{t: b(np.load(f"{CACHE}/{x}.npy")) for t, x in dict(TexM="m", TexB="b", TexH="h", TexS="s", TexD="d").items()})
     n = len(px); o = dev.create_buffer(element_count=2 * n, struct_size=16, usage=U.unordered_access | U.copy_source)
     _KC["k"].dispatch([n, 1, 1], vars=dict(E=b(E), Sun=b(sun), Px=b(px), Far=b(far), Out=o, **_KC["t"])); return o.to_numpy().view("f4").reshape(n, 2, 4)
 
@@ -93,6 +93,16 @@ def _work(a):
 def _pool():
     if "p" not in _KC: _KC["p"] = get_context("spawn").Pool(4)
     return _KC["p"]
+
+
+def _thun():
+    """雷雨雲塔的分布圖（tools/ue/tower/thunder_map.py 的 T_AzrKitThunder.npy）：環境變數 AZR_KIT_THUNDER；沒有就全 0（UJoin 大於 0 時沒有雲塔）"""
+    p = os.environ.get("AZR_KIT_THUNDER", OUTD + "/大積雲塔/雷雨分布圖/T_AzrKitThunder.npy"); a = np.load(p).astype("f4") if os.path.exists(p) else np.zeros((2048, 2048, 2), "f4"); o = []
+    while True:
+        o.append(np.round(a).astype("u2").reshape(-1, 2))
+        if a.shape[0] == 1: break
+        a = a.reshape(a.shape[0] // 2, 2, -1, 2, 2).mean((1, 3))
+    return np.ascontiguousarray(np.concatenate(o)).view("u4").ravel()
 
 
 def _gnd():

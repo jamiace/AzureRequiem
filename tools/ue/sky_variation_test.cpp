@@ -292,7 +292,7 @@ int main(int argc, char** argv) {
     // 照遊戲的方式換天氣：Blender 換原本的參數，SkyVariation 蓋天空
     struct Sim {
       SkyVariation s; WeatherBlender b; Params slot = GameDefaults(), base, a, prev; double t = 0; bool first = true;
-      std::string bad; double minAll = 9, jump = 0; std::string jumpKey; int swaps = 0; double shut = -1, shutMin = 9; int dir = 0;
+      std::string bad; double minAll = 9, jump = 0; std::string jumpKey; int swaps = 0; double shut = -1, shutMin = 9, front = 0; int dir = 0;
       void To(int type) { ApplyWeatherType(slot, type); b.Begin(s.Active() ? base : a, slot[P::WeatherTransitionSec]); }
       /** 天空被遮住多少：灰雲幕、元件連片雲、原本的雲（剩幾成）取大的 */
       double Shut() const {
@@ -319,11 +319,13 @@ int main(int argc, char** argv) {
         const double now = Shut();
         if (!first && dir > 0 && now < shut - 1e-9) bad += "中途雲變少 ";
         if (!first && dir < 0 && now > std::max(shut, 0.5) + 1e-9) bad += "中途雲變多 ";
-        shut = now;
+        shut = now; front = std::max(front, a[P::CloudRealKitFront]);
         prev = a; first = false;
       }
       void Run(double sec) { for (int i = 0; i < static_cast<int>(sec * 60); i++) Step(); }
       double Finish() { const double t0 = t; Step(); while ((s.Moving() || b.Active()) && t - t0 < 2000) Step(); return t - t0; }
+      /** 轉陰、轉雨時沿用原來那片雲的花樣，其他都要和直接切換相同 */
+      bool AtDirectButPattern() const { Params d = Direct(); for (P p : SkyLayers()[0].pattern) d[p] = a[p]; return a == d; }
       Params Direct() const { SkyVariation z; Params q = slot; z.Tick(q, 0.016, true); return q; }
     };
     for (int t = 2; t <= 5; t++) {
@@ -346,8 +348,13 @@ int main(int argc, char** argv) {
     }
     Ok("換到一半改變主意：不跳、都會到位", bad.empty(), bad.substr(0, 500));
     {      // 元件天空（平常的藍天）↔ 雨
-      Sim q; q.slot[P::WeatherSkyPick] = 1; q.Run(1); q.dir = 1; q.To(3); q.Finish(); const bool there = q.a == q.Direct(); q.dir = 0; q.To(0); q.Finish(); q.Run(1);
-      Ok("平常的藍天（元件）→ 雨 → 藍天：不換材質、雲量不會中途倒退、都到位", there && q.swaps == 0 && q.bad.empty() && q.a == q.Direct() && q.jump < 0.004, Num("每格最大 %.4f ", q.jump) + q.jumpKey + q.bad.substr(0, 80));
+      Sim q; q.slot[P::WeatherSkyPick] = 1; q.Run(1); q.dir = 1; q.To(3); q.Finish(); const bool there = q.AtDirectButPattern(); q.dir = 0; q.To(0); q.Finish(); q.Run(1);
+      Ok("平常的藍天（元件）→ 雨 → 藍天：不換材質、不用灰雲幕、雲量不會中途倒退、都到位", there && q.swaps == 0 && q.front == 0 && q.bad.empty() && q.a == q.Direct() && q.jump < 0.004, Num("每格最大 %.4f ", q.jump) + q.jumpKey + q.bad.substr(0, 80));
+    }
+    {      // 電腦版走查的操作：正午雷雨 → 按「晴」→ 1 秒後按「日出」，過渡 8 秒。以前灰雲幕要約 20 秒才收，日出整片天是一格一格的灰板子
+      Sim q; q.slot[P::WeatherSkyAuto] = 1; q.slot[P::TimeRate] = 0; q.slot[P::WeatherTransitionSec] = 8; q.slot[P::TimeHour] = 12; q.To(4); q.Finish(); q.front = 0;
+      q.To(0); q.Run(1); q.slot[P::TimeHour] = 6.25; q.Run(11);
+      Ok("正午雷雨 → 晴 → 日出：沒有灰雲幕，12 秒內完全到位", q.front == 0 && !q.s.Moving() && q.a == q.Direct(), Num("灰雲幕最多 %.2f", q.front));
     }
     {      // 晴天（自動換天空）↔ 多雲：一層一層換、不用灰雲幕，用天氣的過渡時間
       Sim q; q.slot[P::WeatherSkyAuto] = 1; q.slot[P::TimeHour] = 14; q.Run(1); double low = 9; q.To(1); const double t0 = q.t; q.Step();

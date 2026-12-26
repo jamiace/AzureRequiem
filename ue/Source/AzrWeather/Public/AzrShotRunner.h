@@ -3,11 +3,14 @@
 //   貼圖串流都做完（最多 max_wait_seconds）→ 截圖 → 等檔案完整寫出（PNG 結尾 IEND、大小連續兩次不變）→ 下一張；
 //   全部拍完寫 shots_result.json（每張實際等了多久、等了什麼）並結束程式。
 // 自動飛行 -AzrFly=<起始 ft>,<結束 ft>,<秒>,<俯仰>,<方位>,<水平 m/s>[,<起點北 ft>,<起點東 ft>]：空拍機等速爬升，每格時間寫 fly_frames.csv；
+//   路線檔加 -AzrFlyPlane=1：放進 F-14（AzrF14.h）。
 //   加 -AzrFlyDump 每格存一張 fly_00000.png（要搭配 -UseFixedTimeStep -FPS=60，存檔再慢動作也是 60 fps）；-AzrPreset=<預設> 選天氣（沒寫＝clear）。
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/StaticArray.h"
 #include "GameFramework/Actor.h"
+#include "Core/AzrPlanePath.h"
 #include "Core/AzrShotList.h"
 #include "AzrShotRunner.generated.h"
 
@@ -59,6 +62,8 @@ private:
 	int32 Failed = 0;
 	// 這一張的等待紀錄（寫進 shots_result.json）
 	double ShotStart = 0, ReadyAt = 0, CaptureAt = 0;
+	double ChangeT = -1;      // 清單的 change_*：開始換天氣之後過了幾秒；-1＝還沒開始
+	bool bChangeHourDone = false;
 	int32 SettleFramesDone = 0, ShadersAtStart = 0, PsoAtStart = 0, StreamingAtStart = 0, ReadyFrames = 0;
 	int32 AlignFrames = 0;       // -AzrAlign=N：可重現拍攝。穩定後等到格數是 N 的倍數才清掉畫面歷史，再固定 AlignHold 格後拍（抖動、雜訊的相位每次一樣）；0＝關
 	int32 AlignHold = 128;       // -AzrAlignHold=
@@ -67,7 +72,12 @@ private:
 	int64 LastFileSize = -1;
 
 	TArray<double> FlyArgs;      // 順序同 -AzrFly
+	TArray<TStaticArray<double, 9>> FlyPath;      // -AzrFly=@檔案：秒、北 m、東 m、高 m、方位、俯仰、傾斜、時刻、[垂直視角]（tools/ue/sky_world/flight_path.py 產生）
 	FString FlyPreset;
+	azrw::plane::PlanePath PlanePath;      // -AzrFlyPlane=1 才有
+	std::vector<azrw::plane::CamKey> PlaneCams;
+	UPROPERTY() TObjectPtr<class AAzrF14> Jet;
+	FString PlaneCsv;
 	bool bFlyDump = false;
 	bool bFlyWeatherDone = false;      // -AzrFlyWeather=天氣@秒 已經切過
 	int32 FlyEvery = 1;      // -AzrFlyEvery=n：每 n 格存一張圖（長時間錄影用）

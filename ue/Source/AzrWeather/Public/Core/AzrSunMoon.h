@@ -39,6 +39,10 @@ struct SunState {
 };
 /** NOAA：給儒略日（UT）與地點 */
 SunState SunPosition(double jdUT, const GeoPos& g);
+/** 太陽在海平線下時，照到高空雲的光的仰角（度）；geom＝幾何仰角、app＝SunPosition 的視仰角。
+ *  NOAA 的折射只給地面看：太陽一過海平線，−0.6 到 −1.3 度之間就從 .57 掉到 .25 度，等於太陽突然加速下沉。
+ *  照到雲塔的光是貼著海面穿過整層空氣來的，折射一直有 .57 度以上（高空更多）。這裡在 −1.7 度以前維持 .575 度，到 −5 度慢慢接回原值；海平線以上不變【提案】 */
+double SunElevationForClouds(double geomDeg, double appDeg);
 
 struct MoonState {
   double azimuthDeg = 0;          // 站心、從北順時針

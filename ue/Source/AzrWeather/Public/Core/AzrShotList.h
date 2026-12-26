@@ -22,6 +22,7 @@
 //       "cvars": { "r.VolumetricRenderTarget.Mode": 3 }, // 選填：這張另外改的主控台變數（下一張自動還原）
 //       "exec": ["profilegpu"],                    // 選填：穩定之後、拍之前執行一次的主控台指令（顯示卡分項時間：profilegpu 寫進記錄檔；stat gpu 會畫在畫面上，拍 A/B 時不要用）
 //       "per_sample_transmittance": 0,            // 選填：雲逐點大氣透射開／關（預設開）
+//       "change_weather": 0, "change_hour": 6.25, "change_after": 8,  // 選填：原本的樣子穩定之後，照遊戲選單的作法換天氣（EWeather 編號）、一秒後換時刻，再過這麼多秒才拍（驗換天氣的過程用）
 //       "seq_frames": 180,                        // 選填：靜態圖之後連續存幾格 JPG（<名>_seq/；搭配 -UseFixedTimeStep -FPS=60）
 //       "seq_speed": 200 }                        // 選填：連續存圖時往視線方向前進的速度（m/s，預設 0＝不動）
 //   ]
@@ -45,6 +46,9 @@ struct ShotSpec {
   int date[3] = {0, 0, 0};           // 0：不改
   std::string preset;                // 空：不改
   double cloudTimeSec = 0;
+  int changeWeather = -1;            // < 0：不換；照遊戲選單的過渡換天氣
+  double changeHour = -1;            // < 0：不換
+  double changeAfterSec = -1;        // < 0：不做；換完之後幾秒拍
   double oceanTimeSec = 0;
   int settleFrames = -1;             // < 0：用清單的
   int fixedExposure = -1;            // < 0：用清單的；1 固定 EV100、0 面板設定

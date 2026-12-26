@@ -39,7 +39,7 @@ def extent(K,hi):
 FAR_STEP=float(os.environ.get('FAR_STEP',0.7))      # azr.KitFarStep
 def steps(hi,sel,K,p):      # 步數上限、滿步數的距離 km、空的地方一次跳幾步；遠雲（KitFar）照 AzrWeatherDirector.cpp 的 KitFarK
     k=max(1.,min(2.68,p.get('CloudTracingMaxKm',100)*2.68/190)) if not hi and K.get('Far',0)>0 and K.get('Round',0)>.5 else 1.
-    if k>1: k=max(1.001,k*FAR_STEP); return 1007*k,85.,max(2,round((6 if K.get('UCov',0)<=0 else 3)*FAR_STEP))
+    if k>1: k=max(1.001,k*FAR_STEP); return 1007*k,30.,max(2,round((6 if K.get('UCov',0)<=0 else 3)*FAR_STEP))
     return (1075,89.6,4 if sel>15 else 2) if hi else (1007,4.,2)      # 低空白天、日落同一組（導演程式 bDuskSteps＝bLow || 日落）
 def run(shot,ush,w=128,po=None):
     R.textures(); p=shot['params']; d,names=shader(ush); K={n:p.get('CloudRealKit'+n,R.KIT.get(n,0.)) for n in names}; saz,sel,_,_=R.sun_of(shot); saz,sel=shot.get('sun',(saz,sel)); h=w*9//16

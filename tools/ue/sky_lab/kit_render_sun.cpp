@@ -12,5 +12,6 @@ int main(int, char** v) {
   }
   const azrw::GeoPos G; const double jd = azrw::JulianDay(std::atoi(v[3]), std::atoi(v[4]), std::atoi(v[5]), std::atof(v[2]) - 8.0);
   const auto s = azrw::SunPosition(jd, G), m = azrw::SunPosition(jd + 11.1 / 24.0, G);
-  std::printf("%g %g %g %g\n", s.azimuthDeg, s.elevationDeg, m.azimuthDeg, m.elevationDeg);
+  const double el = std::string(v[1]) == "tsun" ? azrw::SunElevationForClouds(s.elevationGeomDeg, s.elevationDeg) : s.elevationDeg;      // tsun＝真的太陽光（tools/ue/sunlight）用的
+  std::printf("%g %g %g %g\n", s.azimuthDeg, el, m.azimuthDeg, m.elevationDeg);
 }

@@ -1,0 +1,39 @@
+// 自己寫的雲繪製步驟（azr.CloudPass 1）。導演程式每格把雲的貼圖和光送進來，真正的計算在 ue/Shaders/AzrCloudPass.usf
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UTexture;
+
+struct FAzrCloudPassInput
+{
+	bool bOn = false;
+	UTexture* VolS = nullptr;
+	UTexture* VolV = nullptr;
+	UTexture* VolG0 = nullptr;
+	UTexture* VolG1 = nullptr;
+	UTexture* Shape = nullptr;
+	UTexture* VolHi = nullptr;
+	UTexture* VolSun = nullptr;      // 散射兩次以上的陽光；可以沒有
+	FVector4f SunVol = FVector4f(0, 0, 0, 1);      // 讀第幾份、混多少、幾成（0＝不用）、引擎雲光倍率，同 MPC_AzrTrueSun
+	FVector2D WindM = FVector2D::ZeroVector;      // X＝北、Y＝東（m），同 MPC 的 CloudWindOffsetXM、YM
+	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
+	bool bHigh = true;      // 有沒有上層雲
+	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
+	FVector4f AwayA = FVector4f(0, 0, 0, 0);
+	FVector4f AwayB = FVector4f(0, 0, 0, 0);
+	FVector4f PlanePos = FVector4f(0, 0, 0, 0);      // 飛機（東、北、高，m，沒扣風；w＝0 沒有飛機）、機鼻、機背，同 MPC_AzrTrueSun
+	FVector4f PlaneFwd = FVector4f(0, 0, 0, 0);
+	FVector4f PlaneUp = FVector4f(0, 0, 0, 0);
+	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
+	float CloudStepM = 12.f;
+	float MaxKm = 190.f;
+	float StopT = .005f;
+};
+
+/** 遊戲執行緒每格呼叫一次。bOn＝false 就完全不畫 */
+AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
+/** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
+AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
+/** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */
+AZRWEATHERSHADERS_API bool AzrCloudPassSkyCapture();

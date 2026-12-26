@@ -4,6 +4,7 @@
 #include "AzrFarBend.h"
 #include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -17,6 +18,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#include "RenderUtils.h"
+#include "RHIGlobals.h"
 #include "Components/StaticMeshComponent.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
@@ -28,6 +31,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsland, Log, All);
 
 namespace
 {
+	// 手機版：高度圖不在 D 槽，改讀下載到手機裡的檔（AzrMobileGameMode 進關前設定）；空＝照原本的路徑
+	TAutoConsoleVariable<FString> CVarIslandFile(TEXT("azr.IslandFile"), TEXT(""), TEXT("島的高度圖檔（完整路徑，空＝預設）"));
+	TAutoConsoleVariable<FString> CVarRockFile(TEXT("azr.RockHeightFile"), TEXT(""), TEXT("岩石高度檔（完整路徑，空＝預設）"));
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
 
 	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
@@ -123,6 +129,7 @@ bool AAzrIslandActor::RebuildIsland()
 	BuildReport.Reset();
 	FString Path = IslandsBinPath;
 	if (!SoftIslandsBinPath.IsEmpty() && FPaths::FileExists(SoftIslandsBinPath)) Path = SoftIslandsBinPath;      // 峭壁削緩過的高度（只有 Unreal 用）
+	if (const FString F = CVarIslandFile.GetValueOnGameThread(); !F.IsEmpty()) Path = F;
 	if (FPaths::IsRelative(Path)) Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path);
 	TArray<uint8> BinBytes;      // 解碼成 float 之後就不需要了
 	if (!FFileHelper::LoadFileToArray(BinBytes, *Path))
@@ -168,7 +175,7 @@ bool AAzrIslandActor::RebuildIsland()
 		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this, MakeUniqueObjectName(this, UProceduralMeshComponent::StaticClass(), *FString::Printf(TEXT("IslandTile_%d_%d"), T.tx, T.tz)));      // 重建時舊元件還沒被回收，名稱要唯一
 		C->SetupAttachment(RootComponent);
 		C->bUseAsyncCooking = true;
-		C->SetCastShadow(false);      // 影子交給 ShadowTiles
+		C->SetCastShadow(!DoesPlatformSupportNanite(GMaxRHIShaderPlatform));      // 影子交給 ShadowTiles；沒有 Nanite 的平台（手機）沒有虛擬陰影，地形自己投
 		C->RegisterComponent();
 		AddInstanceComponent(C);
 
@@ -243,6 +250,7 @@ void AAzrIslandActor::AddShadowTile(const TArray<FVector>& V, const TArray<FVect
 	// 用一份簡化的 Nanite 網格投影子；一般靜態網格實拍也不投（原因未查到）。Nanite 只有編輯器版能當場建，打包版讀先存好的資產（SaveShadowTiles）
 	double Top = -1e9; for (const FVector& P : V) Top = FMath::Max(Top, P.Z);
 	if (Top < 800.0) return;      // 整塊在水下：不投影子
+	if (!DoesPlatformSupportNanite(GMaxRHIShaderPlatform)) return;      // 手機：地形自己投影子
 	const FString Path = TEXT("/Game/AzrWeather/Ground/Shadow/") + Name;
 	UStaticMesh* SM = GAzrSaveShadow ? nullptr : LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 #if WITH_EDITOR
@@ -350,7 +358,7 @@ void AAzrIslandActor::AddRockTiles()
 		RockTiles.Add(C);
 	}
 	TArray<uint8> Hb;
-	if (RockTiles.Num() > 0 && FFileHelper::LoadFileToArray(Hb, *(FPaths::ProjectContentDir() / RockHeightFile), FILEREAD_Silent) && Hb.Num() > 16)
+	if (RockTiles.Num() > 0 && FFileHelper::LoadFileToArray(Hb, *(CVarRockFile.GetValueOnGameThread().IsEmpty() ? FPaths::ProjectContentDir() / RockHeightFile : CVarRockFile.GetValueOnGameThread()), FILEREAD_Silent) && Hb.Num() > 16)
 	{
 		const int32 N = *reinterpret_cast<const int32*>(Hb.GetData());
 		if (N > 1 && N < 20000 && int64(Hb.Num()) == 16 + int64(N) * N * 4) { RockN = N; FMemory::Memcpy(&RockO, Hb.GetData() + 4, 12); RockH.SetNumUninitialized(N * N); FMemory::Memcpy(RockH.GetData(), Hb.GetData() + 16, SIZE_T(N) * N * 4); }
@@ -449,7 +457,8 @@ void AAzrIslandActor::PlantGroves()
 	{
 		TArray<FTransform> All;
 		for (TArray<FTransform>& R : Rows[K]) All.Append(R);
-		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+		// 有 Nanite 時引擎自己依遠近簡化；沒有的平台（手機）改用會依距離換網格、整群剔除的元件，不然每一叢都畫滿
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, DoesPlatformSupportNanite(GMaxRHIShaderPlatform) ? UInstancedStaticMeshComponent::StaticClass() : UHierarchicalInstancedStaticMeshComponent::StaticClass());
 		C->SetStaticMesh(Meshes[K]);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetupAttachment(RootComponent);

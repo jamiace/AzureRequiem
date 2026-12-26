@@ -169,6 +169,18 @@ float3 AzrNight_StarsFine(float3 s, float toMoon, float angularPixel)
  *  Prm＝(n, ToLum, spin, SkyNightLate：1＝不加畫上去的餘暉)、Clarity＝(星星, 銀河)、MoonUE＝MPC MoonDirection（UE 座標）、Phys＝物理天空（UE 亮度） */
 float3 AzrNight_UE_Sky(float3 CamVec, float4 Prm, float2 Clarity, float3 MoonUE, float3 Phys, Texture2D Galaxy, SamplerState GalaxySampler, float StarFine)
 {
+	// 真的太陽光（Prm.x 是負數）：天空照引擎的大氣，只加星星和月面，亮度固定（−Prm.x，cd/m²）
+	AZR_NIGHT_BRANCH if (Prm.x < 0.0)
+	{
+		float3 v = AzrNight_ToWeb(-normalize(CamVec)), m = AzrNight_ToWeb(normalize(MoonUE)); float px = length(ddx(v) + ddy(v)), up = AzrNight_SmoothStep(0.0, 0.11, v.y), c = dot(v, m);
+		float3 add = AzrNight_StarsFine(AzrNight_StarDir(v, Prm.z), c, px) * (Clarity.x * up);
+		if (c > 0.999)
+		{
+			float3 ax = normalize(cross(float3(0.0, 1.0, 0.001), m)); float2 p = float2(dot(v, ax), dot(v, cross(m, ax))) / 0.0094; float r = length(p), aa = min(0.65, max(0.015, px / 0.0094));
+			add += float3(0.80, 0.83, 0.90) * ((1.0 - AzrNight_SmoothStep(1.0 - aa, 1.0 + aa, r)) * (0.70 + AzrNight_Noise(p * 3.8 + 5.3) * 0.23 + AzrNight_Noise(p * 13.0) * 0.12) * 2.0 * AzrNight_SmoothStep(-0.01, 0.01, v.y));
+		}
+		return Phys + add * -Prm.x;
+	}
 	AZR_NIGHT_BRANCH if (Prm.x <= 1e-4) return Phys;
 	float3 d = AzrNight_ToWeb(-normalize(CamVec));
 	float3 moon = AzrNight_ToWeb(normalize(MoonUE));

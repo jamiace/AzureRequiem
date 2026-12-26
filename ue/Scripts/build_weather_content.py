@@ -378,7 +378,7 @@ def weather_tex_size(tex, src_path):
     EAL.save_loaded_asset(tex)
 
 
-def build_volume(src2d, name, tile):
+def build_volume(src2d, name, tile, tile_x=None):
     if src2d is None:
         return None
     path = TEX_DIR + "/" + name
@@ -390,10 +390,10 @@ def build_volume(src2d, name, tile):
     # 先給來源圖、再給切片大小：UE 5.9 指定來源圖時會用 SetDefaultSource2DTileSize 重設切片大小（16×8 張的圖會算成 186×93），
     # 所以切片大小要最後設；UE 在 PostEditChange 依「先往右、再往下」把切片排成 Z 軸（UpdateSourceFromSourceTexture）
     setp(vt, "source2d_texture", src2d)
-    setp(vt, "source2d_tile_size_x", tile)
+    setp(vt, "source2d_tile_size_x", tile_x or tile)
     setp(vt, "source2d_tile_size_y", tile)
     set_texture_settings(vt, gray=True, mips=False)
-    log("體積貼圖 / volume texture %s（切片 %d×%d，來源 %s）" % (path, tile, tile, src2d.get_name()))
+    log("體積貼圖 / volume texture %s（切片 %d×%d，來源 %s）" % (path, tile_x or tile, tile, src2d.get_name()))
     return vt
 
 

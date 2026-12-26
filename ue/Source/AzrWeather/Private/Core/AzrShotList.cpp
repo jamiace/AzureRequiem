@@ -86,6 +86,9 @@ bool ParseShotList(const std::string& text, ShotList& out, std::string& err) {
     if (ReadVec(s.Find("date"), 3, d)) { for (int k = 0; k < 3; k++) sp.date[k] = static_cast<int>(d[k]); }
     if (const json::Value* v = s.Find("preset")) { if (v->IsString()) sp.preset = v->str; }
     if (const json::Value* v = s.Find("cloud_time")) { if (v->IsNumber()) sp.cloudTimeSec = v->num; }
+    if (const json::Value* v = s.Find("change_weather")) { if (v->IsNumber()) sp.changeWeather = static_cast<int>(v->num); }
+    if (const json::Value* v = s.Find("change_hour")) { if (v->IsNumber()) sp.changeHour = v->num; }
+    if (const json::Value* v = s.Find("change_after")) { if (v->IsNumber() && v->num >= 0) sp.changeAfterSec = v->num; }
     if (const json::Value* v = s.Find("ocean_time")) { if (v->IsNumber()) sp.oceanTimeSec = v->num; }
     if (const json::Value* v = s.Find("exposure")) {
       sp.fixedExposure = ExposureMode(v);

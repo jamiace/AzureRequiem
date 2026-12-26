@@ -8,12 +8,20 @@ import build_real_cloud as rc
 
 USH = "/Project/AzrWeather/AzrSkyKit.ush"
 FAR_USH = "/Project/AzrWeather/AzrFarPano.ush"      # 遠景圖（會自己 include AzrSkyKit.ush）
-KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('BLong', 0), ('SunSoft', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Full', 0), ('Front', 0), ('Rain', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0), ('AVary', 0), ('Thin', 0), ('Even', 0), ('Top', 0), ('UJoin', 0)]
+KIT = [('ACov', 0.62), ('ABaseM', 1500), ('AThickM', 650), ('AKm', 64), ('ADir', 20), ('AOffE', 0), ('AOffN', 0), ('ARag', 1), ('BCov', 0.25), ('BBaseM', 3800), ('BThickM', 260), ('BKm', 60), ('BDir', 50), ('BOffE', 0), ('BOffN', 0), ('BMix', 0), ('CAmt', 0.6), ('CBaseM', 8200), ('CKm', 90), ('CDir', 60), ('COffE', 0), ('COffN', 0), ('UCov', 0), ('UBaseM', 900), ('UThickM', 1600), ('UKm', 64), ('UDir', 0), ('UOffE', 0), ('UOffN', 0), ('Dens', 0.03), ('Shade', 1), ('Lit', 0.9), ('Warm', 1), ('Rim', 0), ('Fan', 0), ('Split', 0), ('SplitKm', -10.2), ('Beam', 0), ('BeamOff', 9.66), ('Under', 0), ('Haze', 0), ('DayTone', 0), ('DayVeil', 0), ('Wide', 0), ('MapB', 0), ('Band', 0), ('BVary', 0), ('Relief', 0), ('UBelly', 0), ('UTuft', 0), ('Twi', 0), ('Teal', 0), ('Round', 0), ('Far', 0), ('FarMid', 0), ('UpDet', 0), ('BLong', 0), ('SunSoft', 0), ('ULow', 0), ('UVeil', 0), ('UNear', 0), ('Full', 0), ('Front', 0), ('Rain', 0), ('Moon', 0), ('City', 0), ('CityE', 0), ('CityN', 0), ('Fog', 0), ('FogTopM', 620), ('Gray', 0), ('Lid', 0), ('SunGap', 0), ('AVary', 0), ('Thin', 0), ('Even', 0), ('Top', 0), ('UJoin', 0)]
 
 # 精簡版的雲材質：這些參數寫死成 0，編譯器就把用不到的功能整段拿掉（完整版攤開 36,295 個指令，層雲版 21,661、雲海版 22,614；數法 tools/ue/sky_lab/kit_size.py --lite）。
 #   導演程式只在這些參數真的全是 0 時才換上（AzrWeatherParams.cpp KitLite，兩邊的名單要一樣，weather_params_test 會比；Rim、Teal、Twi、Moon 日落到夜裡會慢慢變，不能放進來，不然途中會換材質），所以畫面照理和完整版一樣【提案，未在 Unreal 編譯、計時】
 LITE = {"M_AzrCloudKitDeck": ("Fog", "Under", "Haze", "City", "Fan", "Beam", "Front", "Rain", "Band", "DayVeil", "Relief", "UCov", "UTuft", "UBelly", "UJoin", "UNear", "UVeil", "ULow"),
         "M_AzrCloudKitSea": ("Fog", "Under", "Haze", "City", "Fan", "Beam", "Front", "Rain", "Band", "DayVeil", "Relief", "Full", "BLong", "SunSoft", "Split", "UBelly", "UJoin", "FarMid", "AVary", "Thin")}
+
+
+THUN = None      # 雷雨雲塔的分布圖（T_AzrKitThunder）；主程式匯入後填
+
+
+def _th():
+    """沒有匯入雷雨的分布圖就把 UJoin 關掉：雷雨退回原本雲海那張圖，不會讀到別的圖"""
+    return "K.ThTex = AzrKitThunder;\n" + ("" if THUN else "K.UJoin = 0.0;\n")
 
 
 def material(mpc, art, kit, kitb, high, gnd, shape, detail, name="M_AzrCloudKit"):
@@ -31,8 +39,8 @@ def material(mpc, art, kit, kitb, high, gnd, shape, detail, name="M_AzrCloudKit"
     g.connect(wp, "", rel, "A")
     g.connect(cam, "", rel, "B")
     tk = g.texobj(kit)
-    base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT if n not in off]
-    kc = "AzrKit K;\n" + "".join("K.%s = %s;\n" % (n, "0.0" if n in off else "K" + n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)      # GndOn：沒有匯入地面高度圖（接分布圖佔位）就不削貼地的雲
+    base = [("RelCm", rel), ("CamCm", cam), ("AzrKitMap", tk), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrKitThunder", g.texobj(THUN or kitb)), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM"))] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT if n not in off]
+    kc = "AzrKit K;\n" + "".join("K.%s = %s;\n" % (n, "0.0" if n in off else "K" + n) for n, _ in KIT) + _th() + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)      # GndOn：沒有匯入地面高度圖（接分布圖佔位）就不削貼地的雲
     # 中繼畫布（r.VolumetricRenderTarget 1，模式 1）把 TSR 的抖動拿掉，每一格都射同一組光線，遠雲脊和雲邊就成階梯。這裡把取樣點照這一格的抖動挪回去。
     #   直接畫時投影本來就有抖動（TemporalAAJitter 不是 0），這段不動作；模式 0、2 自己有輪流取樣，模式 2 每 16 格有一格也會是 0，正式用模式 2 時要拿掉這段【提案】      # li43
     jit = ("if (all(ResolvedView.TemporalAAJitter.xy == 0.0))\n{\n"      # li43
@@ -97,10 +105,12 @@ def sun_vis(mpc, art, kit, kitb, high, gnd, shape, detail):
     mix = g.node(U.MaterialExpressionScalarParameter, -1900)
     bw.setp(mix, "parameter_name", "SunVisMix")
     bw.setp(mix, "default_value", 1.0)
-    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("CamCm", cam), ("AzrKitMap", g.texobj(kit)), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail)), ("SunDirection", g.param("SunDirection"))]
+    frame = g.node(U.MaterialExpressionScalarParameter, -1900)
+    bw.setp(frame, "parameter_name", "SunVisFrame")
+    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("Frame", frame), ("CamCm", cam), ("AzrKitMap", g.texobj(kit)), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrKitThunder", g.texobj(THUN or kitb)), ("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail)), ("SunDirection", g.param("SunDirection"))]
     inp += [("K" + n, ga.param("Kit" + n)) for n, _ in KIT] + [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS] + [("CloudTraceMaxKm", g.param("CloudTraceMaxKm"))]
-    code = (bw.params_code() + "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\n" % (gnd != kit)
-            + "return AzrSunVis_Ray(P, K, Uv, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), min(CloudTraceMaxKm, 200.0) * 1000.0, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler);")
+    code = (bw.params_code() + "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + _th() + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\n" % (gnd != kit)
+            + "return AzrSunVis_Ray(P, K, Uv, Frame, CamCm.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), normalize(SunDirection.xyz), min(CloudTraceMaxKm, 200.0) * 1000.0, AzrKitMap, AzrKitMapB, AzrKitMapSampler, AzrShape, AzrShapeSampler, AzrDetail, AzrDetailSampler);")
     v = g.custom("太陽看得到幾成", code, inp, U.CustomMaterialOutputType.CMOT_FLOAT1, include="/Project/AzrWeather/AzrSunVis.ush")
     g.prop(v, U.MaterialProperty.MP_EMISSIVE_COLOR)
     g.prop(mix, U.MaterialProperty.MP_OPACITY)
@@ -121,7 +131,7 @@ def far_pano_material(mpc, art, kit, kitb, high, gnd, shape, detail):
         bw.setp(mat, k, v)
     g, ga = bw.Graph(mat, mpc), bw.Graph(mat, art)
     ga.y = 3000
-    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("AzrKitMap", g.texobj(kit)), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail))]
+    inp = [("Uv", g.node(U.MaterialExpressionTextureCoordinate, -1900)), ("AzrKitMap", g.texobj(kit)), ("AzrKitMapB", g.texobj(kitb)), ("AzrKitHigh", g.texobj(high)), ("AzrFogGnd", g.texobj(gnd)), ("AzrKitThunder", g.texobj(THUN or kitb)), ("AzrShape", g.texobj(shape)), ("AzrDetail", g.texobj(detail))]
     for n, d in (("FarOut", 0.0), ("FarShadowKm", 8.0), ("FarShadowN", 10.0)):
         e = g.node(U.MaterialExpressionScalarParameter, -1900)
         bw.setp(e, "parameter_name", n)
@@ -131,7 +141,7 @@ def far_pano_material(mpc, art, kit, kitb, high, gnd, shape, detail):
     bw.setp(e, "parameter_name", "FarCam")
     inp.append(("FarCam", e))
     inp += [(n, g.param(n)) for n, _ in bw.CLOUD_MPC_FIELDS] + [("K" + n, ga.param("Kit" + n)) for n, _ in KIT]
-    code = bw.params_code() + "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)
+    code = bw.params_code() + "AzrKit K;\n" + "".join("K.%s = K%s;\n" % (n, n) for n, _ in KIT) + _th() + "K.HiTex = AzrKitHigh;\nK.GndTex = AzrFogGnd;\nK.GndOn = %d;\nfloat2 WindM = float2(CloudWindOffsetYM, CloudWindOffsetXM);\n" % (gnd != kit)
     for k in range(bw.SKY_IRR_ROWS):
         inp.append(("CloudSkyIrr%d" % k, g.param("CloudSkyIrr%d" % k)))
         code += "P.SkyE[%d] = CloudSkyIrr%d.rgb;\n" % (k, k)
@@ -175,6 +185,14 @@ if __name__ == "__main__":
         bw.EAL.save_loaded_asset(gnd)
     else:
         gnd = t; print("[build_sky_kit] 沒有 T_AzrFogGround.png：CloudRealKitFog 要留 0")
+    # 雷雨雲塔專用的分布圖（tools/ue/tower/thunder_map.py）：R 高度、G 遮蔽，KitUJoin 大於 0 才讀
+    if os.path.exists(os.path.join(d, "T_AzrKitThunder.png")):
+        THUN = bw.import_texture(d, "T_AzrKitThunder.png", "T_AzrKitThunder")
+        bw.set_texture_settings(THUN, gray=False, mips=True)
+        bw.setp(THUN, "compression_settings", bw.enum("TextureCompressionSettings", "TC_HDR"))
+        bw.EAL.save_loaded_asset(THUN)
+    else:
+        print("[build_sky_kit] 沒有 T_AzrKitThunder.png：雷雨雲塔維持舊的樣子（先跑 tools/ue/tower/thunder_map.py）")
     vols = [bw.EAL.load_asset(bw.TEX_DIR + n) for n in ("/VT_AzrRealShape", "/VT_AzrRealDetail")]
     for name in ["M_AzrCloudKit"] + list(LITE):
         material(mpc, art, t, tb, hi, gnd, *vols, name=name)
