@@ -464,7 +464,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		[branch] if (t > fake)
 		{
 			// 地平線那圈便宜的雲：一步 1.2 km、只讀一次粗的「有沒有雲」，不刻細節。讀的是同一份雲形、同一套打光，所以和立體雲接得起來，位置固定在世界，太陽、空氣怎麼變就跟著變
-			float len = min(1200.0, tEnd - t), tq = t + xi * len, x = Aux.SampleLevel(AuxSmp, AzrVol_Uvw(AzrP_At(d, tq)), log2(max(tq * AzrVolK, 250.0) / (2.0 * AZRV_VOX))).a * len / 700.0;      // 700：和逐 60 m 讀原尺寸的透光對過，四片雲都差 .05 以內【提案】
+			float len = min(FakeM > 0.0 ? 1200.0 : clamp(0.12 * t, 200.0, 1200.0), tEnd - t), tq = t + xi * len, x = Aux.SampleLevel(AuxSmp, AzrVol_Uvw(AzrP_At(d, tq)), log2(max(tq * AzrVolK, 250.0) / (2.0 * AZRV_VOX))).a * len / 700.0;      // 700：和逐 60 m 讀原尺寸的透光對過，四片雲都差 .05 以內【提案】
 			gTau += x; gT += x * tq; gLen += x / AZRV_EXT; t += len + 0.01; bFlush = gTau >= 1.0 || t >= tEnd - 0.01;
 		}
 		else if (skip > 0.0) { t += max(skip * 0.92, ds); gk = 1.0; bStart = true; bFlush = gTau > 0.0; }

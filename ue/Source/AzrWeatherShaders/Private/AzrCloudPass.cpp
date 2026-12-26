@@ -30,7 +30,7 @@ static TAutoConsoleVariable<int32> CVarSky(TEXT("azr.CloudPass.SkyCapture"), 1, 
 static TAutoConsoleVariable<int32> CVarSunFirst(TEXT("azr.CloudPass.SunFirst"), 0, TEXT("雲端試拍用：VolSun 只裝後面幾份時，第一份是第幾份（同 AZR_SUN_FIRST）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyRes(TEXT("azr.CloudPass.SkyRes"), 64, TEXT("天空拍攝（海面倒影、天光）裡的雲一面幾格；0＝和引擎拍的天空一樣大（128）。倒影本來就糊，不用畫細（導演 12-27）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarSkySec(TEXT("azr.CloudPass.SkySec"), 4.f, TEXT("天空拍攝裡的雲幾秒畫完一輪，畫好的慢慢混進去。太陽最快每分鐘 2.5 度（真實的 10 倍），4 秒只走 .17 度；飛得快、太陽被快轉時自動縮短【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 1, TEXT("1＝天空拍攝裡的雲用省的走法，40 km 外就換成便宜的雲；0＝和主畫面一樣細（核對用）【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 1, TEXT("1＝天空拍攝裡的雲用省的走法，40 km 外就換成便宜的雲；2＝整片只查粗的雲密度配當下的雲色，不走雲面（導演 12-27 04:25 的做法，試）；0＝和主畫面一樣細（核對用）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarShowSky(TEXT("azr.CloudPass.ShowSky"), 0, TEXT("核對用：1＝畫面改成顯示天空拍攝的六面圖"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightXY(TEXT("azr.CloudPass.LightXY"), 512, TEXT("立體陽光資料水平幾格（一圈 87.1 km）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightZ(TEXT("azr.CloudPass.LightZ"), 64, TEXT("立體陽光資料高度幾格（整層雲 4,608 m，和雲形的格子一樣 72 m）【提案】"), ECVF_RenderThreadSafe);
@@ -319,6 +319,7 @@ struct FState
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux, Flow;
 	int32 FlowZ = 0;      // 下一格從第幾層更新
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
+	FRHITexture* SkyFrom[8] = {};      // 天空拍攝是照哪幾張貼圖畫的：任何一張換了（開機時先給空的代替）就整份重畫，不然主畫面對了、海卻一直映著舊的雲
 	FIntVector Dim = FIntVector::ZeroValue;
 	TRefCountPtr<IPooledRenderTarget> Hist, HistDist;      // 上一格的雲（每格只算四分之一像素時沿用）
 	FVector LastCam = FVector::ZeroVector;      // cm
@@ -432,7 +433,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	G.SkyRush = FMath::Max(Need, G.SkyRush * FMath::Exp(-Dt));
 	const TArray<FSkyTile>& List = SkyTiles(S); const int32 Total = List.Num();
 	const bool bFull = G.bSkyFull;
-	if (bFull) { G.SkyTile = 0; G.SkyT = 0.f; G.bSkySame = true; }
+	if (bFull) { G.SkyTile = 0; G.SkyT = 0.f; G.bSkySame = true; UE_LOG(LogTemp, Display, TEXT("[AzrCloudPass] 天空拍攝整份重畫：拍攝點 %s m、一面 %d 格"), *(Pos * .01).ToString(), S); }
 	else G.SkyT = FMath::Min(G.SkyT + Dt * FMath::Clamp(FMath::Max(1.f / Sec, G.SkyRush), 0.f, 2.f), 1.f);
 	const int32 Into = bFull ? 1 : 2, Until = bFull ? Total : FMath::Min(FMath::CeilToInt(G.SkyT * Total), Total);
 	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FCube>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
@@ -445,7 +446,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 		FillLight(X, C, Tau, true);
 		X->OutCloud = GB.CreateUAV(Tex[Into], ERDGUnorderedAccessViewFlags::SkipBarrier); X->CubeAt = FUintVector2(A.Face * S, 0); X->TileMin = FUintVector2(A.Face * S + A.X, A.Y); X->TileMax = FUintVector2(A.Face * S + A.X + W, A.Y + kSkyTile);
 		X->ViewMin = FIntPoint::ZeroValue; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
-		if (bCoarse) { X->Fast = FMath::Max(X->Fast, 2.f); X->FakeM = FMath::Min(X->FakeM, 40000.f); }
+		if (bCoarse) { X->Fast = FMath::Max(X->Fast, 2.f); X->FakeM = CVarSkyCoarse.GetValueOnRenderThread() > 1 ? 0.f : FMath::Min(X->FakeM, 40000.f); }
 		if (CVarUnderSky.GetValueOnRenderThread() > 0) FillUnder(X, 1.0e9);      // 高度給很大＝白天那份不扣（白天的海導演說好，不動）
 		X->CubeFace = A.Face; X->CubeSize = float(S - 2); { const float Pix = CVarSkyPix.GetValueOnRenderThread(); X->CubePix = Pix > 0.f ? Pix : 1.f; } X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyFace %d %d,%d +%d", A.Face, A.X, A.Y, W), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(W, kSkyTile), 8));
@@ -501,6 +502,7 @@ void Render(FPostOpaqueRenderParameters& P)
 
 	// ---- 雲形的三個大尺度的量：雲形貼圖換了才重算
 	C.AuxSmp = C.Smp;
+	if (!bCap) for (int32 I = 0; I < 8; I++) { FRHITexture* const Now = G.Tex[I] ? G.Tex[I]->GetReferencedTexture() : nullptr; if (Now != G.SkyFrom[I]) { G.SkyFrom[I] = Now; G.bSkyFull = true; } }
 	FRHITexture* const Shape = G.Tex[0]->GetReferencedTexture(); FRHITexture* const Dens = G.Tex[1]->GetReferencedTexture();
 	if (!bCap && (!G.Aux || G.AuxFrom[0] != Shape || G.AuxFrom[1] != Dens))
 	{

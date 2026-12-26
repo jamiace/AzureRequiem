@@ -1022,6 +1022,15 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			float ls49 = min(max(dot(AzrV2_SkyAt(normalize(float3(sd49.x, sd49.y, moon49 ? src49.z : 0.10)), 0.30), W49), lr), 3.0 * cap);      //cu49
 			o49 = o49 * (1.0 - 0.8 * sp49) + hue * (ls49 * (0.55 + 2.9 * G49 + 8.0 * G49 * G49 * G49 * smoothstep(0.55, 1.0, sp49 * min(hg54, 1.0))) * sp49 * hg54 * lerp(0.70, 1.6, exp(-tanC / 0.08)) * pt49.y);      //cu57
 		}      //cu49
+		// 太陽被遠處的雲擋住時，太陽盤沒有倒影，可是海平線那片亮光還在，海要映得到。上面的底色把天空左右平均了 16～23 度（免得雲縫在海上印出直條），亮光也被攤掉了；
+		//   這裡在太陽那一側補回「比左右平均亮多少」。顏色、亮度全部來自天空圖；照同一套浪紋一段一段出現，往鏡頭靠近時收掉，不是一塊梯形。太陽看得到的地方已經有光路，不重複加【提案】
+		float az60 = acos(clamp(-dot(vh, sd49), -1.0, 1.0)), gw60 = moon49 ? 0.0 : exp(-az60 * az60 / 0.18) * smoothstep(-3.0, -1.0, el49) * (1.0 - smoothstep(6.0, 9.0, el49));
+		if (gw60 > 0.01)
+		{
+			float r60 = lerp(0.10, 0.26, smoothstep(0.02, 0.30, tanC)), z60 = 0.035 + 0.35 * tanC; float3 br60 = AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, z60)), r60);
+			float3 ex60 = max(br60 - 0.5 * (sk49 + hz49), 0.0); float str60 = lerp(1.0, smoothstep(-0.45, 0.65, wv), lerp(0.45, 1.0, nr));
+			o49 += ex60 * (gw60 * str60 * lerp(0.62, 0.95 * f49 * cm49, fr49) * (1.0 - AZR_SEA22_VIS * exp(-az60 * az60 / 0.02)));
+		}
 		O.Sss = lerp(O.Sss, (o49 * (1.0 - i49) + is49 * i49) * (1.0 - O.Foam), k49);      //cu49
 		// 太陽、月亮很低時，光斜斜進水：每單位海面收到的只有 sin(仰角)，又先反射掉一部分。引擎的單層水沒算這兩項，低太陽會把水照成墨綠；這裡補上（.66＝折射後的光最斜也有這麼直）
 		float se49 = max(sin(radians(el49)), 0.0), fs49 = 0.02 + 0.98 * pow(1.0 - se49, 5.0) * 0.6; float3 dir49 = C49 * (PI * 0.66);
