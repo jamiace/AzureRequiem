@@ -67,16 +67,21 @@ for k in range(1, len(J_)):
     M = np.eye(4); i = J_[k]
     while i is not None: M = mat(N[i]) @ M; i = par.get(i)
     W[k] = M
-allv, alli, o = [], [], 0
+def panel(k): return bool(k) and N[J_[k]]["name"] in joint and joint[N[J_[k]]["name"]]["role"] in ("flap", "slat", "spoiler")      # 主翼上會動的片
+def wing(k): return bool(k) and N[J_[k]]["name"].startswith("wing_")
+allv, alli, face, o = [], [], [], 0
 for k in part:
     for m, L in part[k].items():
         for V, I in L:
-            if mats[m][2] != 1: allv.append(V[:, :3] @ W[k][:3, :3].T + W[k][:3, 3]); alli.append(I + o); o += len(V)
+            if mats[m][2] != 1: allv.append(V[:, :3] @ W[k][:3, :3].T + W[k][:3, 3]); alli.append(I + o); face.append(np.full(len(I) // 3, k)); o += len(V)
 T = trimesh.Trimesh(np.vstack(allv), np.concatenate(alli).reshape(-1, 3), process=False); from trimesh.ray.ray_pyembree import RayMeshIntersector; RT = RayMeshIntersector(T)
+# 主翼和它上面會動的片不互相擋：靜止時縫只有幾公釐，縫裡算出來是全黑，斜著看機翼就一格一格閃黑點；擾流板打開時底下的凹槽也會是一片黑
+face = np.concatenate(face); pn, wg = [np.isin(face, [k for k in range(len(J_)) if f(k)]) for f in (panel, wing)]
+RT_WING, RT_PANEL = [RayMeshIntersector(trimesh.Trimesh(T.vertices, T.faces[~x], process=False)) for x in (pn, pn | wg)]
 g = (np.arange(96) + .5) / 96; ph = np.arange(96) * 2.399963; H = np.stack([np.sqrt(g) * np.cos(ph), np.sqrt(g) * np.sin(ph), np.sqrt(1 - g)], 1)
 
 
-def ao(V, M):
+def ao(V, M, RT):
     P = V[:, :3] @ M[:3, :3].T + M[:3, 3]; Q = V[:, 3:6] @ M[:3, :3].T; Q /= np.maximum(np.linalg.norm(Q, axis=1, keepdims=True), 1e-9); a = np.where(np.abs(Q[:, :1]) < .9, [[1., 0, 0]], [[0, 1., 0]]); t = np.cross(Q, a); t /= np.linalg.norm(t, axis=1, keepdims=True); s = np.cross(Q, t); r = np.zeros(len(P))
     for h in H:
         d = t * h[0] + s * h[1] + Q * h[2]; hit = RT.intersects_first(P + Q * .02, d); r += hit < 0
@@ -91,7 +96,7 @@ for k in range(len(J_)):
     P = up(par[J_[k]])[0] if k and J_[k] in par else 0; VV, II, sec, o, io_ = [], [], [], 0, 0
     for m, L in sorted(part[k].items()):
         c = 0
-        for V, I in L: VV.append(np.hstack([V, ao(V, W[k])[:, None]])); II.append(I + o); o += len(V); c += len(I) // 3
+        for V, I in L: VV.append(np.hstack([V, ao(V, W[k], RT_PANEL if panel(k) else RT_WING if wing(k) else RT)[:, None]])); II.append(I + o); o += len(V); c += len(I) // 3
         sec.append((m, io_, c)); io_ += c * 3
     out.append(s64(nm) + struct.pack("<i3f4f3i3f2f3i", P if k else -1, *x.get("translation", [0, 0, 0]), *x.get("rotation", [0, 0, 0, 1]), role, side, (pr or {}).get("idx", 0), *(pr["axis"] if pr else [0, 1, 0]), pr["min"] if pr else 0, pr["max"] if pr else 0, o, io_ // 3, len(sec)))
     for s in sec: out.append(struct.pack("<3i", *s))
