@@ -163,16 +163,19 @@ float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZR
 	float tail = saturate(0.15 + 5.0 * (av - y0)), thin = 1.0 - smoothstep(0.18, 0.55, y), has = smoothstep(0.015, 0.07, y);      // has：沒有雲的地方細節歸零，藍天才乾淨
 	float4 e = AZRH_N(F3(u / 3700.0 + 0.23 * v / 560.0, v / 560.0 - 0.14 * u / 3700.0, o + 0.71 + 0.31 * v / 560.0), max(log2(pix * 128.0 / 560.0) + 0.5, 0.0)); u += 90.0 * (e.x - 0.5); v += 18.0 * (e.w - 0.5);
 	float4 k = AZRH_N(F3(u / 1900.0 + 0.29 * v / 260.0, v / 260.0 - 0.17 * u / 1900.0, o + 0.13 + 0.33 * v / 260.0), max(log2(pix * 128.0 / 260.0) + 0.8, 0.0));
-	float n = 1.1 * (b.y - 0.514) + 0.8 * (b.z - 0.523), f = 0.5 * (e.y - 0.514) + 0.6 * (e.z - 0.523) + (1.0 - smoothstep(9.0, 26.0, pix)) * (0.55 * (k.y - 0.514) + 0.35 * (k.z - 0.523));
-	// 附近 4 公里幾乎都有雲的地方（薄幕，不是一塊一塊）：順風的長絲會排成一條條直線，像下雨。那裡絲收到一成五，改成不分方向、1～2 公里一塊的濃淡
-	float veil = smoothstep(0.24, 0.35, AzrHi_CiOf(kind, p, 4300.0, AZRH_PASS)); if (kind < 0.5) veil = max(veil, smoothstep(0.03, 0.12, AzrHi_Ci2(p.x, p.y, 4300.0, AZRH_PASS).x));      // 上下兩層走向差 45 度，都拉絲會疊成交叉的格子：上層有雲的地方，下層只留柔的濃淡
-	veil = max(veil, 0.85 * (1.0 - smoothstep(0.12, 0.34, max(max(y0, y1), max(y2, y3)))) * smoothstep(0.02, 0.06, y));      // 整片都淡、旁邊沒有濃的雲塊：也當薄幕
+	float n = 1.1 * (b.y - 0.514) + 0.8 * (b.z - 0.523), f = 0.75 * (e.y - 0.514) + 0.75 * (e.z - 0.523) + (1.0 - smoothstep(9.0, 26.0, pix)) * (0.36 * (k.y - 0.514) + 0.2 * (k.z - 0.523));
+	// 絲只從一塊一塊有邊的雲往下風側長。分布圖只有原點頭頂上那一塊是成塊的（make_high.py 的 keep），其他地方是整片薄幕：順風的絲會排成一條條直線，像下雨，所以改成不分方向、大小不一的濃淡。照世界位置分（圖每 88、136 公里重複一次），不看鏡頭
+	//   試過用附近的濃淡落差判斷：薄幕裡也有落差、雲塊薄的邊又沒有落差，兩邊都會認錯
+	float2 r0 = F2((p.x - 5298.0) * c + (p.y + 4064.0) * s, (p.y + 4064.0) * c - (p.x - 5298.0) * s); float Lp = kind < 0.5 ? 88000.0 : 136000.0; r0.x -= Lp * floor(r0.x / Lp + 0.5); r0.y -= Lp * floor(r0.y / Lp + 0.5);
+	float veil = smoothstep(9500.0, 16500.0, sqrt(r0.x * r0.x + r0.y * r0.y) + 5000.0 * (h.x - 0.5));
+	if (kind < 0.5) veil = max(veil, smoothstep(0.03, 0.12, AzrHi_Ci2(p.x, p.y, 4300.0, AZRH_PASS).x));      // 上下兩層走向差 45 度，都拉絲會疊成交叉的格子：上層有雲的地方，下層只留濃淡
+	y = lerp(y, y0, veil);
 	if (veil > 0.0) { float4 q = AZRH_N(F3((p.x + 0.35 * v) / 5600.0, (p.y - 0.35 * u) / 5600.0, o + 0.45 + p.x / 41000.0), max(log2(pix * 128.0 / 5600.0), 0.0)), g2 = AZRH_N(F3((p.y * 0.8 + p.x * 0.6 + 300.0 * q.x) / 1700.0, (p.x * 0.8 - p.y * 0.6 + 300.0 * q.w) / 1700.0, o + 0.9 + p.y / 29000.0), max(log2(pix * 128.0 / 1700.0), 0.0));
-		n += veil * (-0.85 * n + 0.75 * (q.y - 0.514) + 0.55 * (q.z - 0.523) + 0.35 * smoothstep(0.4, 0.6, q.w) * (g2.y - 0.514 + 0.8 * (g2.z - 0.523))); f *= 1.0 - 0.85 * veil; }
-	float fp = f > 0.0 ? 1.25 * f : max(0.8 * f, -0.13);      // 加強只往濃的加，往淡有上限：不然雲裡會有一道道深色小刻痕
+		n += veil * (-1.0 * n + 0.75 * (q.y - 0.514) + 0.55 * (q.z - 0.523) + 0.75 * smoothstep(0.38, 0.6, q.w) * (g2.y - 0.514 + 0.9 * (g2.z - 0.523))); f *= 1.0 - veil; }
+	float fp = f > 0.0 ? 1.1 * f : max(0.8 * f, -0.13);      // 加強只往濃的加，往淡有上限：不然雲裡會有一道道深色小刻痕
 	// 細絲只長在下風側和薄的地方，厚的中間平順；另外約三分之一的地方整塊沒有細絲
 	float z = smoothstep(0.53 - 0.03, 0.53 + 0.07, 0.55 * h.w + 0.45 * b.w) * max(tail, 0.6 * thin + 0.1);
-	y = max(y * (1.0 + has * (1.7 * lerp(1.0, 0.75, tail) * n + 5.0 * z * fp)) + has * thin * tail * (0.12 * n + 0.18 * z * fp) * smoothstep(0.0, 0.10, y), 0.0);
+	y = max(y * (1.0 + has * (1.7 * lerp(1.0, 0.75, tail) * n + 4.2 * z * fp)) + has * thin * tail * (0.12 * n + 0.18 * z * fp) * smoothstep(0.0, 0.10, y), 0.0);
 	float cut = lerp(0.085, 0.022, tail); return y * smoothstep(cut * 0.35, cut * lerp(1.7, 6.0, tail), y);
 }
 // 冰晶往下掉、被風拖著走：同一條雲絲低處偏向一邊，飛穿過去才是立體的，不是一張紙
