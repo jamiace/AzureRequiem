@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """固定立體雲接真的太陽光：材質 M_AzrCloudVolSun（ue/Shaders/AzrCloudVolSun.ush）與參數集 MPC_AzrTrueSun。遊戲裡 azr.CloudVol 1 就會用（azr.TrueSun 0 換回舊的打光比較）。
-先跑 build_cloud_vol.py（這裡直接用它匯好的 VT_AzrVolS、VT_AzrVolV、VT_AzrRealShape），再把 T_AzrVolG0.png、T_AzrVolG1.png 和上層雲的 T_AzrVolHi.png（tools/ue/cloud_vol/make_high.py）放進 AZR_VOL_DIR（前兩張由 tools/ue/sunlight/bake_g.cpp、pack_g.py 產生）。
+先跑過一次 build_cloud_vol.py（要它匯好的 VT_AzrRealShape），再把 T_AzrVolS.png、T_AzrVolV.png、T_AzrVolG0.png、T_AzrVolG1.png 和上層雲的 T_AzrVolHi.png（tools/ue/cloud_vol/make_high.py）放進 AZR_VOL_DIR（前兩張由 tools/ue/sunlight/bake_g.cpp、pack_g.py 產生）。
 失敗會丟出例外，結束碼不是 0。"""
 import os, sys
 import unreal as U
@@ -76,8 +76,10 @@ def sun_vis(mpc, vs, vv, shape):
 
 
 if __name__ == "__main__":
-    bw.TEX_DIR = bw.ROOT + "/Textures/CloudsReal"; mpc = bw.EAL.load_asset(bw.MPC_PATH); tex = [bw.EAL.load_asset(bw.TEX_DIR + "/" + n) for n in ("VT_AzrVolS", "VT_AzrVolV")]; shape = bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape")
-    if not mpc or not shape or not all(tex): raise RuntimeError("缺 MPC_AzrWeather、VT_AzrVolS、VT_AzrVolV 或 VT_AzrRealShape：先跑 build_weather_content.py、build_cloud_vol.py")
+    bw.TEX_DIR = bw.ROOT + "/Textures/CloudsReal"; mpc = bw.EAL.load_asset(bw.MPC_PATH); shape = bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrRealShape")
+    if not mpc or not shape: raise RuntimeError("缺 MPC_AzrWeather 或 VT_AzrRealShape：先跑 build_weather_content.py、build_cloud_vol.py")
+    # 雲形（S、V）和天空光（G0、G1）一定要同一份：每次四張一起重匯。以前 S、V 沿用專案裡的，漏跑 build_cloud_vol.py 就一直是舊雲形配新天空光（2026-12-26）
+    tex = [cv.volume("T_AzrVolS.png", "VT_AzrVolS", 2048, True), cv.volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False)]
     material(mpc, sun_mpc(), *tex, cv.volume("T_AzrVolG0.png", "VT_AzrVolG0", 512, False), cv.volume("T_AzrVolG1.png", "VT_AzrVolG1", 512, False), shape, high_map())
     sun_vis(mpc, *tex, shape)
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
