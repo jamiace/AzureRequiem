@@ -9,6 +9,9 @@ float AzrFx_N(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2
 float3 AzrFx_Mantle(float t) { const float3 a = float3(1.0, 0.74, 0.32), b = float3(1.0, 0.43, 0.1), c = float3(0.62, 0.13, 0.04); return t < 0.3 ? lerp(a, b, t / 0.3) : lerp(b, c, (t - 0.3) / 0.7); }
 float2 AzrFx_Rot(float2 q, float a) { float s = sin(a), c = cos(a); return float2(q.x * c + q.y * s, q.y * c - q.x * s); }
 
+// 網頁的 0～1 是畫面亮度，這裡要換成真的亮度。完全跟著曝光走，白天晚上一樣亮就假了；固定一個值，正午看不到、夜裡整片白。取中間：天越黑，看起來越亮，最多是畫面白的 6 倍。
+//   白天再亮 1.9 倍，靠近噴口才會像網頁版一樣亮成一團。沒封頂時，入夜後曝光拉高，會亮到畫面白的 60 倍【提案】
+float AzrFx_FlameNits(float White) { const float w = max(White, 1e-3); return w * min(1.6 * pow(2000.0 / w, 0.3) * lerp(1.0, 1.9, smoothstep(200.0, 3000.0, w)), 6.0); }
 // Part.x：0 沿軸長條、1 正後方圓盤（Part.y 層號）、2 機尾光暈；Ax.x＝鏡頭順著尾焰看的程度、Ax.y＝這一層離噴口幾公尺。P0～P3 見 AzrF14Fx.cpp Flames()。回傳 0～3 的顯示亮度
 // 視線和尾焰軸夾角的餘弦：小於 REAR0 看到長條，大於 REAR1 看到正後方的圓盤。網頁 .62～.97，斜後方 28 度會看到一顆顆浮著的亮點，改成 .90～.99【提案】
 static const float AZRFX_REAR0 = 0.90;
@@ -23,7 +26,10 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 		const float n1 = Noise.SampleLevel(SN, float2(zm / (Rad * 14.0) - P2.z, v), lod).r, n2 = Noise.SampleLevel(SN, float2(zm / (Rad * 6.0) - P2.w, v * 0.9 + 0.05), lod).g;
 		const float turb = lerp(1.0, clamp(0.55 + 0.9 * (n1 * 0.6 + n2 * 0.4), 0.0, 2.0), smoothstep(0.02, 0.3, t)), dcl = zm / P2.x, dia = Noise.SampleLevel(SN, float2(dcl, saturate(vc)), lod).b * exp(-1.9 * dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl));
 		col = sx * float3(0.55, 0.72, 1.0) * P1.x * (0.85 + 0.3 * n2) + sy * AzrFx_Mantle(t) * P1.y * turb + dia * float3(1.0, 0.80, 0.52) * 0.6 * P1.w + (sx * float3(0.35, 0.52, 1.0) + sy * float3(0.25, 0.36, 0.8) * 0.3 * turb) * P1.z;
-		col *= (1.0 - smoothstep(AZRFX_REAR0, AZRFX_REAR1, abs(Ax.x))) * smoothstep(0.0, 0.025, t);
+		// 剛出噴口只有噴口那麼寬，往後每公尺寬 .16 公尺：貼圖的外緣在噴口旁邊就有兩倍多寬，白天看像一塊切齊的板子【提案】
+		const float open = abs(v - 0.5) * 5.0 * Rad * Wide / (Rad + 0.16 * zm); col *= 1.0 - smoothstep(0.35, 1.15, open);
+		// 從飛機正後方附近看，長條的起點是一條橫線，會把噴口切成亮暗兩半（入夜錄影）。越接近正後方，起點越慢慢亮起來【提案】
+		col *= (1.0 - smoothstep(AZRFX_REAR0, AZRFX_REAR1, abs(Ax.x))) * smoothstep(0.0, lerp(0.025, 0.35, smoothstep(0.92, 0.98, abs(Ax.x))), t);
 	}
 	else if (Part.x < 1.5 && Part.y > 0.5)
 	{
@@ -31,12 +37,12 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 		q *= 1.0 + (hn.x * 0.9 + hn.y * 0.5) * 0.1 * P3.w; const float d = length(q), a = atan2(q.y, q.x);
 		if (L < 1.5)      // 噴口裡面：渦輪葉片圈、兩圈火焰穩定器、V 形槽、內壁
 		{
-			const float turb = smoothstep(0.17, 0.24, d) * (1.0 - smoothstep(0.42, 0.5, d)) * (0.7 + 0.3 * cos(a * 23.0)), holder = AzrFx_G((d - 0.62) / 0.045) + 0.7 * AzrFx_G((d - 0.36) / 0.04), gut = pow(abs(cos(a * 4.0)), 18.0) * smoothstep(0.3, 0.38, d) * (1.0 - smoothstep(0.62, 0.7, d)), wall = AzrFx_G((d - 0.9) / 0.07), base = 1.0 - smoothstep(0.55, 0.98, d), w = saturate(P1.y);
-			col = (lerp(float3(1.0, 0.42, 0.12), float3(1.0, 0.86, 0.62), w) * (0.35 * base + 0.45 * turb + 0.5 * wall) + lerp(float3(1.0, 0.6, 0.25), float3(1.0, 0.95, 0.85), w) * (0.9 * holder + 0.6 * gut)) * P3.z * (0.85 + 0.3 * hn.y);
+			const float turb = smoothstep(0.17, 0.24, d) * (1.0 - smoothstep(0.42, 0.5, d)) * (0.7 + 0.3 * cos(a * 23.0)), holder = AzrFx_G((d - 0.62) / 0.045) + 0.7 * AzrFx_G((d - 0.36) / 0.04), gut = pow(abs(cos(a * 4.0)), 18.0) * smoothstep(0.3, 0.38, d) * (1.0 - smoothstep(0.62, 0.7, d)), wall = AzrFx_G((d - 0.9) / 0.07), base = 1.0 - smoothstep(0.55, 0.98, d), w = saturate(P1.y), see = lerp(0.25, 1.0, w);      // 沒開後燃器：圓圈和輻條收淡，不然像靶心【提案】
+			col = (lerp(float3(1.0, 0.42, 0.12), float3(1.0, 0.86, 0.62), w) * (0.35 * base + 0.45 * turb * see + 0.5 * wall * see) + lerp(float3(1.0, 0.6, 0.25), float3(1.0, 0.95, 0.85), w) * (0.9 * holder + 0.6 * gut) * see) * P3.z * (0.85 + 0.3 * hn.y);
 		}
 		else      // 每一格激波鑽石：中間的亮盤和外圈
 		{
-			const float dcl = L - 1.5, w = exp(-dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl)) * (1.0 - smoothstep(0.7, 1.0, Ax.y / max(Len, 1e-3)));
+			const float dcl = L - 1.5, w = exp(-dcl / max(P2.y, 0.1)) * (1.0 - smoothstep(P2.y, P2.y + 1.2, dcl)) * (1.0 - smoothstep(0.7, 1.0, Ax.y / max(Len, 1e-3))) * (1.0 - smoothstep(0.3, 0.9, Ax.y * sqrt(saturate(1.0 - Ax.x * Ax.x)) / max(Rad, 1e-3)));      // 後面幾格和噴口錯開超過三成半徑就淡掉，不然追尾看像一串泡泡【提案】
 			col = (exp(-d * d / 0.2) * 0.5 * float3(1.0, 0.94, 0.8) + AzrFx_G((d - 0.76) / 0.08) * 0.55 * float3(1.0, 0.78, 0.5) * (0.8 + 0.6 * hn.x)) * P1.w * w;
 		}
 		col *= (1.0 - smoothstep(0.92, 1.0, d)) * smoothstep(AZRFX_REAR0, AZRFX_REAR1, Ax.x) * 0.8;
@@ -47,10 +53,14 @@ float3 AzrFx_Flame(float2 Uv, float2 Part, float2 Ax, float4 P0, float4 P1, floa
 		col = r.r * float3(0.7, 0.82, 1.0) * (P1.x + 0.5 * P1.w) + r.g * float3(1.0, 0.58, 0.2) * P1.y * (0.6 + 0.8 * n) + (r.r * float3(0.35, 0.52, 1.0) + r.g * float3(0.25, 0.36, 0.8) * 0.3) * P1.z; col *= smoothstep(AZRFX_REAR0, AZRFX_REAR1, Ax.x) * 0.8;
 	}
 	else { const float2 q = Uv * 2.0 - 1.0; const float d2 = dot(q, q); col = float3(1.0, 0.55, 0.26) * exp(-d2 * 4.5) * (1.0 - smoothstep(0.55, 1.0, d2)) * P3.y * 0.35; }
-	col *= P3.x * flick; return max(col / (1.0 + 0.3 * col), 0.0);
+	col *= P3.x * flick; col = max(col / (1.0 + 0.3 * col), 0.0);
+	// 沒開後燃器：只剩噴口裡的暗橘餘熱和一點淡藍熱氣，照網頁是畫面亮度的兩成左右，不可以跟著上面那條式子越夜越亮（入夜錄影兩個噴口像開了加力）。P1.y＝外焰，只有開後燃器才有
+	const float w = View.OneOverPreExposure; return col * lerp(w / AzrFx_FlameNits(w), 1.0, saturate(P1.y * 1.3));
 }
-// 網頁的 0～1 是畫面亮度，這裡要換成真的亮度。完全跟著曝光走，白天晚上一樣亮就假了；固定一個值，正午看不到、夜裡整片白。取中間：天越亮火焰相對越淡【提案】
-float AzrFx_FlameNits(float White) { return 1.6 * pow(max(White, 1e-3), 0.7) * pow(2000.0, 0.3); }
+
+
+// 火焰擋掉多少背後的東西（0～1）。只用加的，後面是白雲時再加也還是白，看不出有火（522f314 的影片）；真的火焰裡發光的熱氣也會擋光。最多擋八成，越亮的地方擋越多，邊緣一樣淡到 0【提案】
+float AzrFx_FlameCover(float3 Col) { return 0.8 * (1.0 - exp(-2.2 * max(Col.r, max(Col.g, Col.b)))); }
 
 // Kind.x：0 煙團（Kind.y 第幾種）、1 翼尖尾跡、2 音爆傘、3 傘口的水氣盤、4 往後擴散的一圈。回傳多不透明
 float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time, Texture2D Puff, SamplerState SP)
@@ -65,8 +75,9 @@ float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time
 	const float2 q = Uv * 2.0 - 1.0; const float r = length(q), nz = AzrFx_N(q / max(r, 1e-3) * 2.2 + float2(10.0 + r * 4.0 - Time * 2.0, 3.0));
 	return clamp(A * (Kind.x < 3.5 ? smoothstep(0.16, 0.62, r + (nz - 0.5) * 0.12) * (1.0 - smoothstep(0.74, 1.0, r + (nz - 0.5) * 0.16)) : AzrFx_G((r - 0.84) / 0.085) * (0.7 + 0.3 * nz)), 0.0, 0.95);
 }
-// 水氣是一團霧，太陽從哪邊照都會散出來：法線直接朝太陽，反照率 .5（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
+// 水氣是一團霧，太陽從哪邊照都會散出來：當成正對太陽、反照率 .5 的面（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
 float3 AzrFx_MistAmb(float3 V, TextureCube Env, SamplerState Smp) { return (AzrAir_Env(Env, Smp, float3(0, 0, 1), 5.0) + AzrAir_Env(Env, Smp, float3(0, 0, -1), 5.0) + AzrAir_Env(Env, Smp, V, 5.0) + AzrAir_Env(Env, Smp, -V, 5.0)) * 0.25; }
+float3 AzrFx_MistLit(float3 V, TextureCube Env, SamplerState Smp) { return AzrFx_MistAmb(V, Env, Smp) + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (0.5 / 3.14159265); }      // 太陽＝第一盞大氣燈；這裡沒算雲投下來的影子
 // 後燃器後面的熱浪：背景在畫面上晃多少（網頁 PostFX.ts 的 plume）。Uv.x 沿軸 0～1、Uv.y 橫向幾個半寬；Along 沿軸幾個半寬；A＝最大晃動（畫面高的比例）
 float2 AzrFx_Heat(float2 Uv, float Along, float A, float Time)
 {

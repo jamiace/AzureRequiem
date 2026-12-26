@@ -30,6 +30,10 @@ double TrueSunHaze(double sunElDeg);
 /** 白天的白霧最濃時：散射、吸收、顏色、厚度（km）（同 light.py 的 DAYHAZE）；幾成由 TrueSunDayHaze 決定 */
 inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScatter = .010, kTrueSunDayMieAbsorb = .0010, kTrueSunDayMieKm = 5.0;
 double TrueSunDayHaze(double sunElDeg);
+double TrueSunLowDay(double sunElDeg);
+/** 日落後的臭氧（同 light.py 的 TWIOZONE）；幾成由 TrueSunTwilight 決定 */
+inline constexpr double kTrueSunTwilightOzone[3] = {.0030, .00175, .0002};
+double TrueSunTwilight(double sunElDeg);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
 

@@ -21,6 +21,6 @@ int main(int argc, char** argv)
 		for (int i = 0; i < 25; i++) e[i] = std::max(e[i], std::fabs(g[i] - v[14 + i])); n++;
 	}
 	if (!n) { std::puts("讀不到參考檔"); return 2; }
-	for (int i = 0; i < 25; i++) { const bool ok = e[i] < 1e-6, on = i == 24; printf("%s%s 最大差 %.2g\n", ok ? "  一致：" : on ? "  刻意不同（白天調淡，提案）：" : "  不同：", Name[i], e[i]); bad += !ok && !on; }
+	for (int i = 0; i < 25; i++) { const bool ok = e[i] < 1e-6, on = false; printf("%s%s 最大差 %.2g\n", ok ? "  一致：" : on ? "  刻意不同：" : "  不同：", Name[i], e[i]); bad += !ok && !on; }
 	printf("%d 組，%d 項不同\n", n, bad); return bad;
 }
