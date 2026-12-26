@@ -234,6 +234,13 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   const double bk = std::clamp((10.0 - sunEl) / 7.0, 0.0, 1.0);      // 同 light.py 的 bandk
   o.bandK = bk * bk * (3 - 2 * bk);
   meter += 3.14159265 * (night[0] * .2126 + night[1] * .7152 + night[2] * .0722);
+  // 網頁版的夜裡：月光正照的白色面是夜空亮度的 8.4 倍（WorldView MOON_GROUND .24 × 1.2 × 月光色 ÷ skyLight NIGHT_TINT.horizon 0x192a46），月亮高度 sin .01～.21 漸亮。
+  // 這裡原本只有 2 倍、6 度以下全黑：島看不出月亮在哪一邊。只加在地面的直射上；大氣濾掉的（消光 .17 × 空氣量【提案】）先補回來，網頁版沒有這一項
+  if (const double tN = std::clamp((-6.0 - sunEl) / 6.0, 0.0, 1.0), s = std::sin(moonEl * kDeg), up = std::clamp((s - .01) / .2, 0.0, 1.0); tN > 0 && up > 0) {
+    o.moonLux = std::max(o.moonLux, 1e-3);      // 貼海平線時燈不能是 0，倍率才乘得上去；.001 lux 照不亮雲和天空
+    const double want = 8.4 * 3.14159265 * (night[0] * .2126 + night[1] * .7152 + night[2] * .0722) / .796 * up * up * (3 - 2 * up) / std::exp(-.17 / (s + .50572 * std::pow(moonEl + 6.07995, -1.6364)));
+    o.moonGround = 1 + (want / o.moonLux - 1) * tN * tN * (3 - 2 * tN);
+  }
   const bool sun = sunEl > -1.0;      // 太陽下山後看月亮
   const double el = (sun ? sunEl : moonEl) * kDeg, az = (sun ? sunAz : moonAz) * kDeg, v = -std::sin(el), h[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);

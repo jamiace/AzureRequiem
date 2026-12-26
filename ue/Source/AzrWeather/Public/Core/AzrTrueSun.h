@@ -8,6 +8,7 @@ struct TrueSunLight {
   double sunElevationDeg = 0;      // 太陽燈要擺的仰角（低於 −5 度時停在 −5，改用亮度往下降）
   double sunLux = 0;
   double moonLux = 0;
+  double moonGround = 1;      // 月光照到島、海、飛機的倍率（雲和天空不吃）：照網頁版「月光是夜空的幾倍」
   double sunOnSea = 1, moonOnSea = 1;      // 太陽、月亮盤在海平面露出幾成（0～1）：只乘在海、島、飛機的直射
   double sky[6][3] = {};           // 天空亮度（cd/m²）：上、下、＋U、−U、−V、＋V（U、V＝固定立體雲貼圖的兩軸，世界方位 294.9、24.9 度）
   double band[9][3] = {}, bandK = 0;      // 低太陽、日落後的天空亮度：高（35 度以上）；中（10～35）、低（0～10）各四個方位（＋U、−U、−V、＋V）；換過去幾成（AzrVolSun_Band）

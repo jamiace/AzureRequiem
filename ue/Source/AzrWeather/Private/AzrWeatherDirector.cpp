@@ -109,6 +109,8 @@ double MieHazeFactor(const azrw::Params& A) { return A.B(P::FogFromWebHaze) ? 1.
 constexpr double kWebGroundAlbedo = 0.3;
 
 TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), 0.f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1【提案】"));
+TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("（還沒並排過，先關）1＝太陽、月亮照到島和飛機的顏色照各點的高度算（山上的空氣薄，低太陽時比較亮、比較金），和雲用同一份；0＝全部用海平面的，低太陽時山上偏磚紅"));
+TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("月光照到島、海、飛機多亮：1＝照網頁版（月光正照是夜空的 8.4 倍，月亮低也看得到島）、0＝照月光實際照度"));
 TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 0.3f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
 TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
@@ -1653,8 +1655,25 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		Last = K;
 	};
 	Surf(SunLight, T.sunOnSea, LastSunSurf);
-	Surf(MoonLight, T.moonOnSea, LastMoonSurf);
+	{
+		// 倍率可以很大（月亮低時燈很暗）：照 1/64 級距比例取整，月亮慢慢動時才不用每格重建燈；海面的倒影不乘
+		const double G = T.moonOnSea * (CVarMoonGround.GetValueOnGameThread() > 0 ? T.moonGround : 1.0);
+		const float K = G > 0.0 ? F(FMath::Exp2(FMath::RoundToDouble(FMath::Log2(G) * 64.0) / 64.0)) : 0.f;
+		if (bFirst || K != LastMoonSurf)
+		{
+			SetFloatByName(MoonLight, TEXT("DiffuseScale"), K);
+			MoonLight->SetSpecularScale(FMath::Min(K, 1.f));
+			MoonLight->MarkRenderStateDirty();
+			LastMoonSurf = K;
+		}
+	}
 	TrueSunOnSea = F(T.sunOnSea);
+	if (const int32 ByH = CVarSunByHeight.GetValueOnGameThread() > 0 ? 1 : 0; bFirst || ByH != LastSunByHeight)
+	{
+		LastSunByHeight = ByH;
+		for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()})
+			if (SetBoolByName(L, TEXT("bPerPixelAtmosphereTransmittance"), ByH > 0)) L->MarkRenderStateDirty();
+	}
 	if (const double Disc = FMath::RoundToDouble(azrw::TrueSunDisc(SunState.elevationDeg) * 512.0) / 512.0; bFirst || Disc != LastTrueSunDisc)
 	{
 		SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(F(Disc), F(Disc), F(Disc), 1.f));
