@@ -20,7 +20,7 @@
   X(TimeMonth,       Time, Int,   FP, 1, 12, 3, 1,            "月", "", "【提案】3 月 20 日＝春分，和網頁的太陽模型（赤緯 0°）最接近") \
   X(TimeDay,         Time, Int,   FP, 1, 31, 20, 1,           "日", "", "【提案】同上") \
   X(TimeHour,        Time, Float, 0,  0, 24, 13, 0.01,        "時刻", "時", "預覽器固定 13:00") \
-  X(TimeRate,        Time, Float, 0,  0, 3600, 0, 1,          "時間流速", "倍", "預覽器 0（時間停住）；一般關卡每小時 60 秒＝60 倍") \
+  X(TimeRate,        Time, Float, 0,  0, 3600, 0, 1,          "時間流速", "倍", "預覽器 0（時間停住）；遊戲裡 8 倍（導演 12-27：約真實世界的 6～10 倍）") \
   X(TimeLatitude,    Time, Float, 0,  -90, 90, 25.03, 0.01,   "緯度", "°", "北台灣（設計文件）；網頁太陽模型用 24°") \
   X(TimeLongitude,   Time, Float, 0,  -180, 180, 121.56, 0.01,"經度", "°", "北台灣（設計文件）") \
   X(TimeUtcOffset,   Time, Float, 0,  -12, 14, 8, 0.5,        "時區", "UTC+時", "台灣 UTC+8") \
@@ -165,7 +165,6 @@
   X(CloudRealSoftTopM, CloudReal, Float, FW|FP, 5, 1000, 60, 5, "受光面邊緣厚度", "m", "【提案】") \
   X(CloudRealSoftBaseM, CloudReal, Float, FW|FP, 5, 2000, 90, 5, "雲底邊緣厚度", "m", "【提案】") \
   X(CloudRealWispM, CloudReal, Float, FW|FP, 0, 1000, 150, 5, "絲狀拉扯", "m", "【提案】") \
-  X(CloudRealNearM, CloudReal, Float, FW|FP, 0, 8000, 2500, 10, "貼近鏡頭時化開的距離", "m", "【提案】") \
   X(CloudRealCavity, CloudReal, Float, FW|FP, 0, 3, 0.8, 0.01, "泡泡之間的溝變暗", "倍", "【提案】") \
   X(CloudRealAmbient, CloudReal, Float, FW|FP, 0, 4, 1.1, 0.01, "天光倍率", "倍", "【提案】") \
   X(CloudRealAmbDepthM, CloudReal, Float, FW|FP, 10, 3000, 400, 10, "天光往內衰減深度", "m", "【提案】") \
@@ -257,10 +256,9 @@
   X(CloudRealKitTeal, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "日落雲腹偏青灰", "0～1", "【提案】0＝藍紫（原樣）、1＝青灰") \
   X(CloudRealKitGray, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "白天雲的暗面偏灰", "0～1", "【提案】0＝偏藍（原樣）、1＝中性灰；高空看雲海用") \
   X(CloudRealKitLid, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "兩層雲中間：下層雲頂被上層擋光轉灰", "0～1", "【提案】0＝原樣；照片 95 用 1") \
-  X(CloudRealKitRound, CloudReal, Float, FW|FP, 0, 1, 0, 1, "雲和貼海空氣層跟著地球彎，接到真正的海平線", "0／1", "【提案】0＝平的（原樣）；1＝去掉海平線上的細亮線、白帶") \
-  X(CloudRealKitFar, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "遠處的雲一路壓到海平線：越遠越密、越平順、越淡", "0～1", "【提案】0＝原樣；要和 KitRound 1、CloudTracingMaxKm 190 一起用") \
+  X(CloudRealKitFar, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "遠處的雲一路壓到海平線：越遠越密、越平順、越淡", "0～1", "【提案】0＝原樣；要和 CloudTracingMaxKm 190 一起用") \
   X(CloudRealKitFarMid, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "約 9 km 以外空著的地方補扁雲，近處不動", "0～2", "【提案】1～2＝往近處拉到約 3.5 km、貼海平線的不再淡掉、最遠的連片雲往下壓到海平線；0＝原樣；要和 KitFar 一起開；白天 05 用 1") \
-  X(CloudRealKitPano, CloudReal, Float, FW|FP, 0, 1, 0, 1, "約 40,000 ft（12 km）以外的雲改用遠景圖", "0／1", "【提案】0＝原樣；低空、KitFar 1、KitRound 1、追蹤 100 km 以上才有作用；AzrFarPano.ush") \
+  X(CloudRealKitPano, CloudReal, Float, FW|FP, 0, 1, 0, 1, "約 40,000 ft（12 km）以外的雲改用遠景圖", "0／1", "【提案】0＝原樣；低空、KitFar 1、追蹤 100 km 以上才有作用；AzrFarPano.ush") \
   X(CloudRealKitUpDet, CloudReal, Float, FW|FP, 0, 2, 0, 0.01, "抬頭看的近雲補細節", "0～2", "【提案】1～2＝雲腹裡面也加團塊；0＝原樣；約 16 km 內的連片雲邊收緊、大小團有明暗，不像失焦") \
   X(CloudRealKitBLong, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "中層雲當一整塊長雲：底平、頂上一團團", "0～1", "【提案】0＝原樣；日落照片 09 的長雲用 1") \
   X(CloudRealKitSunSoft, CloudReal, Float, FW|FP, 0, 1, 0, 0.01, "太陽正前方的遠雲：邊緣參差、慢慢變薄、薄處燒成亮橘", "0～1", "【提案】0＝原樣；低太陽、12 km 外、太陽周圍約 5 度內才有作用") \

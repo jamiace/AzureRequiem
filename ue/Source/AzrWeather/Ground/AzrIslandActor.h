@@ -10,7 +10,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "AzrGroundCore.h"
-#include "AzrFarBend.h"
+#include "Core/AzrIslandShadow.h"
 #include "AzrIslandActor.generated.h"
 
 class UProceduralMeshComponent;
@@ -24,7 +24,10 @@ class AZRWEATHER_API AAzrIslandActor : public AActor
 {
 	GENERATED_BODY()
 public:
+	double GetIslandHalfM() const { return IslandHalfM; }      // 島那塊地形的半寬（m），還沒建好是 0
 	AAzrIslandActor();
+	/** 立體島的高度（算影子圖用）；沒有立體島回傳 false */
+	bool GetRockHeights(azrw::IsleHeights& Out) const;
 
 	/** 高度圖資料檔（網頁版 assets/terrain/islands.bin）；相對路徑以專案資料夾為準 */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "高度圖檔"))
@@ -137,9 +140,6 @@ private:
 	void AddRockTiles();
 	double RockHeight(double Xm, double Ym) const;
 	void BuildShoreTexture();
-	/** 位移上限分級（AzrFarBend.h 的 UpdateCapped）：地面、樹各一組材質，和每個元件現在第幾級 */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInterface>> CapKeep;      // 只是抓著，不讓材質實例被回收
 	/** 樹改用貼圖（azr.IsleTreePaint 1）：畫在地面上的樹冠要的兩張圖、換上這兩張圖的地面材質，和 4.8 km 內的樹圖片（一叢一片四邊形） */
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> CanopyCells;
@@ -151,8 +151,6 @@ private:
 	bool bPainted = false;
 	UMaterialInterface* WithCanopy(UMaterialInterface* M);
 	void ClearGroves();
-	AzrFarBend::FCapSet RockCaps, GroveCaps;
-	TArray<int32> RockCur, GroveCur;
 	int32 LookApplied = -1;
 	FIntVector4 SwitchApplied = FIntVector4(8, 0, 0, 127);      // 上次套用的量測開關（分塊、樹網格、地面材質、畫不畫）
 	double IslandHalfM = 0;

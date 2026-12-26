@@ -5,7 +5,6 @@ import os, sys
 import unreal as U
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_weather_content as bw
-import azr_far_bend as far_bend
 
 SRC = os.environ.get("AZR_GROVE_DIR", "D:/Azure_Unreal/ue_data/grove")
 CANOPY = os.environ.get("AZR_CANOPY_DIR", "D:/Azure_Unreal/ue_data/canopy")      # tools/ue/canopy_bake.py 的輸出
@@ -17,7 +16,7 @@ ONLY = os.environ.get("AZR_ISLE_ONLY", "")      # materials＝只重建材質和
 TESTS = os.environ.get("AZR_ISLE_TESTS", "0") == "1"
 
 
-def material(name, mpc, build, tier=True, **props):
+def material(name, mpc, build, **props):
     mat = bw.load_or_create(bw.ROOT + "/Materials/" + name, U.Material, U.MaterialFactoryNew())
     bw.MEL.delete_all_material_expressions(mat)
     for k, v in props.items():
@@ -25,16 +24,19 @@ def material(name, mpc, build, tier=True, **props):
     build(bw.Graph(mat, mpc))
     for err in (bw.MEL.recompile_material(mat) or []):
         bw.fail("材質編譯錯誤 %s：%s" % (name, err))
+    mat.set_editor_property("max_world_position_offset_displacement", 0.0)      # 以前往下彎時開到 4,200 m，會讓 Nanite 剔不掉東西；世界改平以後沒有位移
     bw.EAL.save_loaded_asset(mat)
-    if tier:
-        far_bend.tiers(mat)
+    for k in range(7):      # 以前照距離換的位移上限實例，不用了
+        p = "%s/Materials/%s_W%d" % (bw.ROOT, name, k)
+        if bw.EAL.does_asset_exist(p) and not bw.EAL.delete_asset(p):
+            bw.fail("刪不掉舊的 " + p)
     return mat
 
 
 def night(g, base, n):
     """網頁黃昏到夜裡的半球環境光（白天是 0），和 M_AzrIslandTerrain 相同"""
     return g.custom("夜間環境光", "float K = 1.0 - exp(-length(W - Cam) * 0.01 * NA.w); float Tw = smoothstep(-0.26, -0.12, SunD.z); float3 Bn = lerp(Base, dot(Base, float3(0.2126, 0.7152, 0.0722)), 0.55 * Tw) * lerp(1.0, 0.42, Tw); return lerp(AzrHaze_WebGroundAmbient(Bn, N, Sky, Ground), NA.rgb * lerp(float3(3.4, 3.4, 3.4), float3(1.75, 0.80, 0.85), Tw), K);",
-                    [("W", far_bend.rest(g)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
+                    [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
 
 
 def back(g, wp, cam):
@@ -123,8 +125,7 @@ def slopes(g):
 
 def terrain(g, one=False, detail=True, trees=False, fast=False):
     """trees＝樹冠畫在地面上（多邊形的樹不種了）；one＝地表函式一個像素只算一次、五個輸出一起拿（原本每個輸出各呼叫一次）；detail＝要不要近景細節（關掉只給量時間用）；fast＝同一條式子、少讀一半的圖（azr.IsleGround 4，要和 one 一起用）"""
-    far_bend.wire(g, g.mat)      # 40 km 外跟著海面往下彎；底下的世界座標都用還原過的（far_bend.rest）
-    wp, vn = far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800)
+    wp, vn = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
     ins = [("Map", m), ("W", wp), ("N0", vn)]; sl = slopes(g) if fast else []
     if sl is None: return bw.fail("沒有坡度圖，M_AzrIslandReal_Fast 沒有建（先跑 tools/ue/make_island_slope.py）")
@@ -158,8 +159,7 @@ def terrain(g, one=False, detail=True, trees=False, fast=False):
 
 
 def grove(g):
-    far_bend.wire(g, g.mat)
-    grove_look(g, far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800))
+    grove_look(g, g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800))
 
 
 def interp(g, x):
@@ -168,7 +168,7 @@ def interp(g, x):
 
 
 def card(g):
-    """樹的圖片：4.8 km 內（稜線上 9 km）一叢一片面向鏡頭的四邊形（AzrCanopy.ush 後半）。6 km 外才開始下彎，所以不用接"""
+    """樹的圖片：4.8 km 內（稜線上 9 km）一叢一片面向鏡頭的四邊形（AzrCanopy.ush 後半）"""
     wp, uv, cam = g.node(U.MaterialExpressionWorldPosition, -2100), g.node(U.MaterialExpressionTextureCoordinate, -2100), g.node(U.MaterialExpressionCameraPositionWS, -2100)
     o = g.node(U.MaterialExpressionTransformPosition, -1900); bw.setp(o, "transform_source_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE); bw.setp(o, "transform_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
     ridge = g.node(U.MaterialExpressionScalarParameter, -2100); bw.setp(ridge, "parameter_name", "CardRidge"); bw.setp(ridge, "default_value", 0.0)      # 1＝稜線上的樹，AzrIslandActor 設
@@ -193,7 +193,7 @@ def card(g):
 def cards():
     """四邊形網格＋五種樹各一個材質實例"""
     mpc = bw.EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")
-    mat = material("M_AzrGroveCard", mpc, card, tier=False, blend_mode=U.BlendMode.BLEND_MASKED, opacity_mask_clip_value=0.36, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True, tangent_space_normal=False, used_with_instanced_static_meshes=True)
+    mat = material("M_AzrGroveCard", mpc, card, blend_mode=U.BlendMode.BLEND_MASKED, opacity_mask_clip_value=0.36, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True, tangent_space_normal=False, used_with_instanced_static_meshes=True)
     for k in "ABCDE":
         c, t = canopy_tex("T_AzrGroveCard_" + k), canopy_tex("T_AzrGroveCardT_" + k)
         mi = bw.load_or_create(bw.ROOT + "/Materials/M_AzrGroveCard_" + k, U.MaterialInstanceConstant, U.MaterialInstanceConstantFactoryNew()); bw.MEL.set_material_instance_parent(mi, mat)
@@ -291,8 +291,6 @@ def main():
     if TESTS:      # 省時間的候選與量測用（tools/ue/island_perf/README.md）；遊戲預設不用，量過、並排過才換上
         material("M_AzrIslandReal_NoNear", mpc, lambda g: terrain(g, detail=False), **isle)
         meshes(grove_mat, "SM_AzrGroveVox_", U.NaniteShapePreservation.VOXELIZE)
-    for p in far_bend.audit():
-        bw.fail("遠處下彎漏接：%s（登記或接上，見 ue/docs/far-bend.md）" % p)
     bw.log("島與樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))
 
 

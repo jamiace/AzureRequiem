@@ -117,7 +117,7 @@ g++ -std=c++17 -O2 -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.
 - **近岸翠綠**：r13b 的浪面明暗在近岸收小（`O.Deep`）。
 - **湧浪**：`AzrV2_Swell`，解析式，頂點和法線同一條公式。
 - **遠處海面**：1.5 公里外沒有真的起伏，貼著海看會變一條灰帶；`AZR_V2_FARTILT` 把遠處法線往鏡頭傾。海島倒影改用沒傾的 `NormalIsl`，不然島會從倒影裡消失。
-- **海平線**：45 公里外順著地球彎下去，日落後的黑線消失。
+- **海平線**：海是平的，海平線永遠在平視線上（導演 2026-12-27 拿掉地球曲率）；怎麼跟天空接見 `docs/flat-world.md`。
 - 參考：shader-skills（MIT）的做法重寫成 HLSL，沒有照貼；高空對照用 wordpress.org 的 CC0 照片，不進 repo。
 - 未測：獨占速度、`tools/ue/ground_run.sh`（這台沒有 g++）。日落的小雲邊緣有鋸齒，還沒修。
 

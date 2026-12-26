@@ -15,7 +15,6 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
-#include "Core/AzrFarBendCore.h"
 #include "ProceduralMeshComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrOcean, Log, All);
@@ -36,9 +35,9 @@ namespace
 		NFoam(TEXT("OceanFoam")), NGrid(TEXT("OceanGrid")), NFine(TEXT("OceanGridFineKm")), NCoarse(TEXT("OceanGridCoarseKm")),
 		NGridBright(TEXT("OceanGridBrightness")), NTimeScale(TEXT("OceanTimeScale")), NTimeSec(TEXT("OceanTimeSec")),
 		NDisplace(TEXT("OceanDisplaceRangeM")), NPackWave(TEXT("OceanPackWave")), NPackShape(TEXT("OceanPackShape")),
-		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm")), NFarBendCam(TEXT("FarBendCamCm"));
+		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm"));
 	// 省海面的時間：預設都是 0（照舊），等 ROG 量過、並排過才改預設
-	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 0, TEXT("海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
+	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 0, TEXT("雲層、攝影兩位專家看過 10 秒連續片才改預設 1（靜態圖 ROG 12-27 同格差在雜訊內）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
 	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 0, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
 }
@@ -98,22 +97,21 @@ void AAzrOceanActor::RebuildOcean()
 	TArray<int32> Local; Local.Init(-1, VertNum); TArray<int32> Used;
 	for (const TPair<int32, TArray<int32>>& Part : Parts)
 	{
-		TArray<FVector> V; TArray<FVector2D> UV; TArray<int32> Idx; Idx.Reserve(Part.Value.Num() * 3); FBox Box(ForceInit); double FarM = 0;
+		TArray<FVector> V; TArray<FVector2D> UV; TArray<int32> Idx; Idx.Reserve(Part.Value.Num() * 3); FBox Box(ForceInit);
 		for (const int32 K : Part.Value) for (int32 E = 0; E < 3; E++)
 		{
 			const int32 G = int32(M.idx[size_t(K) * 3 + (bFlipWinding && E > 0 ? 3 - E : E)]);
 			if (Local[G] < 0)
 			{
 				const FVector Q(M.pos[size_t(G) * 3], M.pos[size_t(G) * 3 + 1], 0.0);
-				Local[G] = V.Add(Q); Used.Add(G); UV.Add(FVector2D(Q.X / 100000.0, Q.Y / 100000.0)); Box += Q; FarM = FMath::Max(FarM, Q.Size2D() * 0.01);
+				Local[G] = V.Add(Q); Used.Add(G); UV.Add(FVector2D(Q.X / 100000.0, Q.Y / 100000.0)); Box += Q;
 			}
 			Idx.Add(Local[G]);
 		}
 		for (const int32 G : Used) Local[G] = -1;
 		Used.Reset();
-		// 剔除用的範圍：材質會把頂點往下彎、浪會上下左右動，引擎不知道。多放兩個沒有三角形用到的點把範圍撐開（下彎取沒有漸進的整條弧，只會多不會少；浪留 60 m）
-		const double Drop = FMath::Min(FarM * FarM / azr::farbend::k2R, azr::farbend::kCapM) * 1.1;
-		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0 + Drop * 100.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
+		// 剔除用的範圍：浪會上下左右動，引擎不知道。多放兩個沒有三角形用到的點把範圍撐開 60 m
+		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
 		TArray<FVector> N; N.Init(FVector(0, 0, 1), V.Num()); TArray<FProcMeshTangent> Tg; Tg.Init(FProcMeshTangent(FVector(1, 0, 0), false), V.Num()); TArray<FColor> Col; Col.Init(FColor::White, V.Num());
 		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this);
 		C->SetupAttachment(Mesh); C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->RegisterComponent();
@@ -132,7 +130,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1;
+	bShoreBound = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
@@ -253,6 +251,7 @@ void AAzrOceanActor::UpdateV2()
 	{
 		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
+		D->ApplyIsleShadow(MaterialV2, true);
 		if (SkyBound != D->CurrentSkySerial()) { SkyBound = D->CurrentSkySerial(); D->BindSky(MaterialV2); D->BindSky(SunVisMat); }
 	}
 	// 3. 三層浪的增益、尖銳度、白浪門檻（AzrGroundCore OceanV2Compute；輸入沒變就不重算）
@@ -322,12 +321,6 @@ void AAzrOceanActor::PushParams(float DeltaSeconds)
 	SetVector(NSnapDelta, FLinearColor(float(SnapDeltaCm.X), float(SnapDeltaCm.Y), 0.f, 0.f));
 	// 網格原點：鏡頭所在、邊長＝兩種間距公倍數的格子角（公分）。材質用 世界座標 − 原點（LWC 相減，精度夠）
 	const double Q = azr::ground::GridQuantumCm(FineKm, CoarseKm);
-	// 遠處下彎用的鏡頭（島、樹、船、飛機的材質都讀；ue/docs/far-bend.md）：畫影子那幾趟也要用玩家的鏡頭，影子才跟本體對得上
-	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
-	{
-		const FVector C = Cam->GetCameraLocation();
-		SetVector(NFarBendCam, FLinearColor(float(C.X), float(C.Y), float(C.Z), 1.f));
-	}
 	const FVector L = GetActorLocation();
 	SetVector(NGridOrigin, FLinearColor(float(azr::ground::GridOrigin(L.X, Q)), float(azr::ground::GridOrigin(L.Y, Q)), 0.f, 0.f));
 }

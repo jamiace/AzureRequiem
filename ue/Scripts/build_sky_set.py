@@ -16,6 +16,9 @@ if __name__ == "__main__":
     need = ["T_AzrVol%s.png" % k for k in ("S", "V", "G0", "G1", "Hi", "Sun")]; miss = [f for f in need if not os.path.isfile(os.path.join(src, f))]
     if miss: raise RuntimeError("這份天空缺 %s：六張一定要同一次算的，不能拿別份補" % "、".join(miss))
     dst, tmp = bw.ROOT + "/Skies/%d" % n, bw.ROOT + "/Textures/SkySrc/%d" % n; build = bw.build_volume
+    def src_dim(tex):
+        d = U.EditorAssetLibrary.find_asset_data(tex.get_path_name())
+        return str(d.get_tag_value("Dimensions") or "")
     def to_dst(*a, **k):      # 來源大圖放 SkySrc（不進安裝檔），立體圖放 Skies
         bw.TEX_DIR = dst
         try: return build(*a, **k)
@@ -34,6 +37,8 @@ if __name__ == "__main__":
     for name in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrVolG0", "VT_AzrVolG1", "VT_AzrVolSun"):
         a, b = (bw.EAL.load_asset(d + "/" + name) for d in (dst, bw.ROOT + "/Textures/CloudsReal"))
         if not a or not b: raise RuntimeError("缺 %s" % name)
-        sa, sb = ([t.get_editor_property(k) for k in ("source2d_tile_size_x", "source2d_tile_size_y")] + [t.get_editor_property("source2d_texture").blueprint_get_size_x(), t.get_editor_property("source2d_texture").blueprint_get_size_y()] for t in (a, b))
+        # 來源圖大小看資產登錄：沒有畫面時 blueprint_get_size 會讀到 32×32 的替代圖（ROG 12-27）
+        sa, sb = ([t.get_editor_property(k) for k in ("source2d_tile_size_x", "source2d_tile_size_y")] + [src_dim(t.get_editor_property("source2d_texture"))] for t in (a, b))
+        if not sa[2] or not sb[2]: raise RuntimeError("%s 讀不到來源圖大小" % name)
         if sa != sb: raise RuntimeError("%s 大小和第 0 份不同：%s／%s" % (name, sa, sb))
     print("[build_sky_set] 第 %d 份天空完成：%s" % (n, dst))

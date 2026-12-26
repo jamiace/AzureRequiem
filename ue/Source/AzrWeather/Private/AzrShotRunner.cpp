@@ -4,7 +4,9 @@
 #include "Algo/BinarySearch.h"
 #include "AzrDronePawn.h"
 #include "AzrF14.h"
+#include "AzrPrewarm.h"
 #include "AzrWeatherDirector.h"
+#include "AzrWeatherGameMode.h"
 #include "Camera/PlayerCameraManager.h"
 #include "ContentStreaming.h"
 #include "Core/AzrJsonLite.h"
@@ -547,6 +549,10 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 		case EStage::FlyFlush:
 			TickFly(DeltaSeconds);
 			return;
+		case EStage::PerfHold:
+		case EStage::PerfRun:
+			TickPerf(DeltaSeconds);
+			return;
 		case EStage::Watch:
 			TickWatch(Now);
 			return;
@@ -609,6 +615,13 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
 	IFileManager::Get().MakeDirectory(*OutDir, true);
 	FlyCsv = TEXT("frame,sim_s,alt_ft,real_ms,x_m,y_m,z_m,yaw,pitch,roll,vfov,hour,cloud_dx_m,cloud_dy_m\n");
+	FString PerfArg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AzrPerf="), PerfArg, false))
+	{
+		bPerf = InitPerf(PerfArg);
+		if (bPerf && bFlyDump) { UE_LOG(LogAzrShots, Error, TEXT("-AzrPerf 不可和 -AzrFlyDump 一起用（存圖會拖慢）")); bPerf = false; }
+		if (!bPerf) { FPlatformMisc::RequestExit(false, TEXT("AzrPerf")); return true; }
+	}
 	Stage = EStage::FlySettle;
 	SetActorTickEnabled(true);
 	return true;
@@ -685,6 +698,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		{
 			FString Msg;
 			if (!Dir->ApplyPresetByName(FlyPreset, true, Msg)) UE_LOG(LogAzrShots, Warning, TEXT("%s"), *Msg);
+			if (bPerf) AAzrWeatherGameMode::ApplyFlightLook(*Dir);
 			FString FSet; TArray<FString> FP;      // -AzrFlySet=名稱=值,名稱=值：錄影時改總表參數
 			if (FParse::Value(FCommandLine::Get(), TEXT("AzrFlySet="), FSet, false) && FSet.ParseIntoArray(FP, TEXT(",")) > 0)
 				for (const FString& One : FP)
@@ -709,8 +723,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 			{
 				Jet = GetWorld()->SpawnActor<AAzrF14>();
 				if (Jet && !Jet->Build()) { Jet->Destroy(); Jet = nullptr; }      // 缺素材：照舊只飛鏡頭，記錄裡有錯誤
-				static TAutoConsoleVariable<float> CVarNear(TEXT("azr.F14CloudNear"), 24.f, TEXT("有飛機時，鏡頭前幾公尺內的雲慢慢變淡（沒有飛機時是 60）；小＝飛機進雲被遮得更快"));      // 飛機離鏡頭約 21 m【提案】
-				if (Jet) Dir->VolNearFadeM = CVarNear.GetValueOnGameThread();
+				if (Jet) Dir->bVolJet = true;
 				if (Jet) PlaneCsv = TEXT("frame,sim_s,speed_ms,alpha,n_g,pitch,roll,yaw,throttle,ab,brake,sweep") + Jet->SurfaceCsv(true) + TEXT("\n");
 			}
 		}
@@ -719,9 +732,11 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		// 著色器沒編完，雲整層不會畫：跟拍照一樣等編完（最多 15 分鐘），編完再等 240 格讓曝光、雲的歷史穩定
 		int32 NSh = 0, NPso = 0, NStr = 0; PendingWork(NSh, NPso, NStr);
 		if (NSh > 0 && Now - StageStart < 900.0) { if (Frames % 600 == 1) UE_LOG(LogAzrShots, Log, TEXT("起飛前等著色器：剩 %d"), NSh); Frames = 1 + Frames % 600; ReadyAt = 0; return; }
+		if (!FAzrPrewarm::Get().Tick()) { Frames = 1 + Frames % 600; ReadyAt = 0; return; }      // 和自己飛的時候用同一套預熱
 		if (ReadyAt == 0) { ReadyAt = Now; Frames = 1; UE_LOG(LogAzrShots, Log, TEXT("著色器剩 %d，等了 %.0f 秒，準備起飛"), NSh, Now - StageStart); }
 		int32 Warm = 240; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySettle="), Warm);      // 雲端用 CPU 算圖時改小；預設不變
 		if (Frames < Warm || Now - ReadyAt < 6.0) return;
+		if (bPerf) { StartPerfHold(); return; }
 		Frames = 0;
 		FlyLastReal = Now;
 		Stage = EStage::Fly;
@@ -729,6 +744,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 	}
 	if (Stage == EStage::Fly)
 	{
+		FAzrPrewarm::Get().Watch(DeltaSeconds);
 		if (bFlyDump && GJpgPending > 24) return;
 		static const float Skip = [] { float K = 1.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySkip="), K); return K; }();      // -AzrFlySkip=8：一格跨 8 格的路程（雲端很慢，只抽看幾格用；風不會跟著跳）
 		FlyTime += DeltaSeconds * Skip;

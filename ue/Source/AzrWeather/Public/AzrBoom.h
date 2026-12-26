@@ -22,7 +22,6 @@ public:
 	/** 往前 Dt 秒，照鏡頭重排看板。CamM 公尺，White＝畫面剛好白的亮度（AAzrWeatherDirector::DisplayWhite） */
 	void Draw(double Dt, const FVector& CamM, const FRotator& Rot, double FovVDeg, double White, bool bNose);
 	azrw::fx::Sim Sim;
-	bool bPrewarm = false;      // 等開場時：鏡頭前畫一顆幾乎看不見的，先把著色器編好
 
 private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;

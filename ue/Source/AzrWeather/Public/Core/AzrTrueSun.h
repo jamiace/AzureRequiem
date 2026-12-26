@@ -11,6 +11,7 @@ struct TrueSunLight {
   double sunOnSea = 1, moonOnSea = 1;      // 太陽、月亮盤在海平面露出幾成（0～1）：只乘在海、島、飛機的直射
   double sky[6][3] = {};           // 天空亮度（cd/m²）：上、下、＋U、−U、−V、＋V（U、V＝固定立體雲貼圖的兩軸，世界方位 294.9、24.9 度）
   double band[9][3] = {}, bandK = 0;      // 低太陽、日落後的天空亮度：高（35 度以上）；中（10～35）、低（0～10）各四個方位（＋U、−U、−V、＋V）；換過去幾成（AzrVolSun_Band）
+  double lid[6][3] = {};           // 只給低雲：頭上那幾層雲被照亮後灑下來的光，順序同 sky；[1]＝島上比海上多反射上來的光（cd/m²）
   double away[6] = {};             // 光往哪邊穿過去：同樣六個方向各佔幾成（加起來 1），雲材質用來算光從雲的另一面漏掉多少
   double ev100 = 0;                // 固定曝光
 };
@@ -38,6 +39,10 @@ double TrueSunTwilight(double sunElDeg);
 /** 傍晚的臭氧換成引擎預設（同 light.py 的 OZONE）；幾成由 TrueSunOzoneMix 決定 */
 inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
 double TrueSunOzoneMix(double sunElDeg);
+/** 日落的天空（同 light.py 的 SETOZ、SETAIR）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的薄霧（散射、吸收、顏色、往前散的程度、厚度 km）；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
+inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
+double TrueSunSet(double sunElDeg);
+double TrueSunSetViolet(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };

@@ -14,17 +14,17 @@ static const float AZRSS_K = 0.1125;      // 0.75 ×（1 − 0.85）：雲滴把
 //   sinEl＝太陽仰角的正弦
 float AzrSea_Through(float tau, float sinEl) { return 0.31 + 0.69 / (1.0 + lerp(1.7, 0.8, smoothstep(0.42, 0.90, sinEl)) * tau); }
 static const float AZRSS_PIX = 45.0;      // 讀多糊（m），固定一個值：不看鏡頭遠近，影子才不會跟著鏡頭變。太陽有半度寬、光在雲裡又會往旁邊散，影子邊本來就軟，不用讀更細
-// 從一點（東、北、離海面多高，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，順著地球彎。山頂高過雲底時從山頂開始走
+// 從一點（東、北、離海面多高，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，世界是平的。山頂高過雲底時從山頂開始走
 float AzrSea_Tau(float3 M, float3 L, AZRV_ARGS)
 {
 	float t = max((AZRV_Z0 - M.z) / L.z, 0.0), tEnd = (AZRV_Z0 + AZRV_H - M.z) / L.z, od = 0.0;
 	for (int k = 0; k < 160 && t < tEnd && od < 60.0; k++)
 	{
-		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, M.z + L.z * t + (h.x * h.x + h.y * h.y) / 12720000.0);
+		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, M.z + L.z * t);
 		float s = AzrVol_Dist(m, AZRSS_PIX, AZRV_PASS);
 		if (s < -40.0) { t += max(-s - 20.0, 30.0); continue; }      // 離雲還很遠：貼圖存的就是離雲面幾公尺，直接跳過去
 		float st = clamp(30.0 + 0.6 * abs(s), 40.0, 120.0);      // 雲邊走細、雲心走粗：步子太粗，低太陽的影子會起一圈圈的紋
-		od += st * AzrVol_Ext(s, AZRSS_PIX, m.z, AzrVol_Den(m, AZRSS_PIX, AZRV_PASS), 0.0); t += st;
+		od += st * (AzrVol_Mix(m) ? AzrVol_ExtMix(m, AZRSS_PIX, AZRSS_PIX, AZRV_PASS).x : AzrVol_Ext(s, AZRSS_PIX, m.z, AzrVol_Den(m, AZRSS_PIX, AZRV_PASS), 0.0)); t += st;
 	}
 	return od;
 }
