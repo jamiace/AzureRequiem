@@ -8,8 +8,6 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
-#include "Engine/VolumeTexture.h"
-#include "Math/PackedVector.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
@@ -395,7 +393,7 @@ double AAzrIslandActor::RockHeight(double Xm, double Ym) const
 void AAzrIslandActor::BuildShoreTexture()
 {
 	// 新海面（OceanV2）的岸邊距離場：讀取時建一次（純 C++，1024² 約幾十毫秒，未實測），遊戲中不再建
-	ShoreTexture = nullptr; IsleTab = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0);
+	ShoreTexture = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0);
 	if (!Heights.IsValid() || BuiltIsland < 0) return;
 	azr::ground::ShoreParams SP; SP.res = FMath::Clamp(ShoreFieldRes, 64, 4096);
 	// 島沒有放在網頁位置時（bUseWebWorldPosition 關），整張距離場跟著演員平移（不支援旋轉、縮放）
@@ -418,26 +416,8 @@ void AAzrIslandActor::BuildShoreTexture()
 	Mip.BulkData.Unlock();
 	T->UpdateResource();
 	ShoreTexture = T;
-	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0); IsleDiscM = FVector4(F.discX, F.discY, F.discR, F.discH);
-	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m；島在半徑 %.0f m 的圓裡、最高 %.0f m"), F.n, F.n, F.sizeCm / 100.0 / F.n, F.discR, F.discH);
-	// 島倒影的山高表：載入時烤一次，分給所有執行緒
-	const double T0 = FPlatformTime::Seconds();
-	UVolumeTexture* V = UVolumeTexture::CreateTransient(azr::ground::kIsleTabN, azr::ground::kIsleTabN, azr::ground::kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
-	if (!V || !V->GetPlatformData() || V->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出島倒影的山高表：azr.OceanIsleTab 1 沒有作用")); return; }
-	V->SRGB = false; V->Filter = TF_Bilinear; V->AddressMode = TA_Wrap; V->CompressionSettings = TC_HDR; V->NeverStream = true;
-	FTexture2DMipMap& VMip = V->GetPlatformData()->Mips[0];
-	FFloat3Packed* Out = static_cast<FFloat3Packed*>(VMip.BulkData.Lock(LOCK_READ_WRITE));
-	ParallelFor(azr::ground::kIsleTabA, [&F, Out](int32 A)
-	{
-		const int32 M = azr::ground::kIsleTabN * azr::ground::kIsleTabN;
-		std::vector<float> D(size_t(M) * 3);
-		azr::ground::BuildIsleTabDir(F, A, D.data());
-		for (int32 K = 0; K < M; K++) Out[size_t(A) * M + K] = FFloat3Packed(FLinearColor(D[size_t(K) * 3], D[size_t(K) * 3 + 1], D[size_t(K) * 3 + 2]));
-	});
-	VMip.BulkData.Unlock();
-	V->UpdateResource();
-	IsleTab = V;
-	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), azr::ground::kIsleTabN, azr::ground::kIsleTabN, azr::ground::kIsleTabA, FPlatformTime::Seconds() - T0);
+	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m"), F.n, F.n, F.sizeCm / 100.0 / F.n);
 }
 
 void AAzrIslandActor::UpdateLook()

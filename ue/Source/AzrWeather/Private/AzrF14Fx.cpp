@@ -1,5 +1,6 @@
 // FAzrF14Fx 實作。看板的排法照網頁 Afterburner.ts 的頂點著色器、Effects.ts 的 Ribbon／ParticlePool；上色在 AzrAircraftFx.ush
 #include "AzrF14Fx.h"
+#include "AzrPrewarm.h"
 #include "AzrTone.h"
 
 #include "Core/AzrF14Emitters.h"
@@ -26,8 +27,11 @@ FVector Vec(const V3& A) { return FVector(A.x, A.y, A.z); }
 double WrapT(double T) { return FMath::Fmod(T, 600.0); }
 }  // namespace
 
+static const TCHAR* const WarmName = TEXT("後燃器、水氣、熱氣");
+
 bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 {
+	FAzrPrewarm::Get().Add(WarmName);
 	UMaterialInterface *F = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Flame.M_AzrF14Flame")), *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Mist.M_AzrF14Mist")), *H = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Heat.M_AzrF14Heat"));
 	if (!F || !M || !H) return false;
 	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
@@ -204,5 +208,8 @@ void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)
 {
 	if (!Mesh) return;
-	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, A); if (!bNose) { Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); } Put(0, A, Org); Put(1, B, Org); Put(2, C, Org);
+	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, A); if (!bNose) { Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); }
+	if (FAzrPrewarm::Get().Drawing()) for (FBuf* Q : {&A, &B, &C}) if (Q->I.IsEmpty()) { const FVector N = (Cam - Org).GetSafeNormal(); int32 V = 0; for (int32 K = 0; K < 3; K++) V = Q->Vert(Org + FVector(K == 1, K == 2, 0), N, 0, 0, 0, 0, 0, 0); Q->I.Append({V - 2, V - 1, V}); }      // 一公分大、不透明度 0
+	FAzrPrewarm::Get().Mark(WarmName);
+	Put(0, A, Org); Put(1, B, Org); Put(2, C, Org);
 }

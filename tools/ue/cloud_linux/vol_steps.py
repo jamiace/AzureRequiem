@@ -15,7 +15,7 @@ if s in "HNT":
     import build_cloud_vol_sun as cs
     if s == "H": cs.high_map()
     if s == "N": cs.sun_volume()
-    if s == "T": v = [vol("VT_AzrVol" + x) for x in ("S", "V", "G0", "G1", "Sun")]; sh = vol("VT_AzrRealShape"); cs.material(L(bw.MPC_PATH), cs.sun_mpc(), *v[:4], sh, vol("T_AzrVolHi"), v[4]); cs.sun_vis(L(bw.MPC_PATH), v[0], v[1], sh)
+    if s == "T": v = [vol("VT_AzrVol" + x) for x in ("S", "V", "G0", "G1", "Sun")]; sh = vol("VT_AzrRealShape"); cs.material(L(bw.MPC_PATH), cs.sun_mpc(), *v[:4], sh, [vol("T_AzrVolHi"), vol("T_AzrVolHi2")], v[4]); cs.sun_vis(L(bw.MPC_PATH), v[0], v[1], sh)
 if s == "M":
     art = rc.art_mpc()
     cv.material(L(bw.MPC_PATH), art, vol("VT_AzrVolS"), vol("VT_AzrVolV"), vol("VT_AzrRealShape"))
