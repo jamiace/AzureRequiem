@@ -401,12 +401,8 @@ double HorizonCumulusAmount(const Params& p) {
   return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitFar] > 0.0 ? 0.0 : p[P::SkyHorizonCumulus];
 }
 
-bool KitRoundAir(const Params& p) {
-  return p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitRound] > 0.5 && (p[P::CloudRealKitHaze] > 0.0 || p[P::CloudRealKitCity] > 0.0 || p[P::CloudRealKitUnder] > 0.0 || p[P::CloudRealKitFar] > 0.0);
-}
-
 double KitFarTopM(const Params& p) {
-  if (p.I(P::CloudLook) != 1 || p[P::CloudRealKit] <= 0.5 || p[P::CloudRealKitRound] <= 0.5 || p[P::CloudRealKitFar] <= 0.0 || p[P::CloudRealKitCAmt] > 0.0) return 0.0;
+  if (p.I(P::CloudLook) != 1 || p[P::CloudRealKit] <= 0.5 || p[P::CloudRealKitFar] <= 0.0 || p[P::CloudRealKitCAmt] > 0.0) return 0.0;
   double top = 500.0;
   const auto up = [&top](double z) { if (z > top) top = z; };
   if (p[P::CloudRealKitACov] > 0.0) up(p[P::CloudRealKitABaseM] + 1.3 * p[P::CloudRealKitAThickM] + 120.0 + 1500.0);      // ＋1,500：爬到雲上時換成高空那一套雲堆
@@ -437,7 +433,6 @@ CloudLayerKm CloudLayerExtent(const Params& p, double planetRadiusKm, double tra
   if (bottom < floorM) bottom = floorM;
   if (p.I(P::CloudLook) == 1 && p[P::WeatherRain] > 0) bottom = 20.0;      // 雨幕從雲底畫到海面
   if (p.I(P::CloudLook) == 1 && p[P::CloudRealKit] > 0.5 && p[P::CloudRealKitFog] > 0.0 && p[P::CloudRealKitFogTopM] - 570.0 < bottom) bottom = p[P::CloudRealKitFogTopM] - 570.0 > 20.0 ? p[P::CloudRealKitFogTopM] - 570.0 : 20.0;      // 山谷雲霧（AzrValleyFog_In 的下緣）
-  if (KitRoundAir(p)) bottom = 20.0;      // 擦過海面的視線在 6～16 km 外只剩幾十公尺高
   double top = p[P::CloudTowerFt];
   if (p[P::CloudTopFt] > top) top = p[P::CloudTopFt];
   if (p[P::CloudAltoAmount] > 0) { const double a = p[P::CloudAltoBaseFt] + p[P::CloudAltoThickFt]; if (a > top) top = a; }

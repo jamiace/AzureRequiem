@@ -282,7 +282,7 @@ AzrVolPt AzrVol_Pt(float3 RelCm, float3 CamCm, float2 WindM, float PixK, float S
 {
 	AzrVolPt P; float3 w = (CamCm + RelCm) * 0.01; float g = length(RelCm.xy) * 0.01;
 	float R = max(length(RelCm), 1.0); P.t = R * 0.01; P.d = F3(RelCm.y, RelCm.x, RelCm.z) / R;
-	P.m = F3(w.y - WindM.x, w.x - WindM.y, w.z + g * g / 12720000.0);      // 跟著地球彎，和海面同一個半徑
+	P.m = F3(w.y - WindM.x, w.x - WindM.y, w.z);
 	// 透視畫面的邊緣把東西放大，一個像素看到的比中央窄（水平 73 度時約 .8、92 度時約 .7）。不算的話邊緣的雲會被當成比較遠，細節提早收掉（離線量少約 8～13%）
 	AzrVolK = PixK * clamp(dot(RelCm / R, ResolvedView.ViewForward), 0.6, 1.0);
 	P.pix = max(P.t * AzrVolK, min(ShadowCm * 0.0003, AZRV_VOX)); P.run = 0.0; P.jet = 0.0; return P;      // 往光源取樣最糊只到一格，見 AzrVol_LightExt

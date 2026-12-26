@@ -30,8 +30,8 @@ static float Up1(float3 m, float pix) { return smoothstep(.35f, .85f, (AzrVol_Di
 static float FineExt(float3 q, float s, float pq, float soft, float2 *fo = 0) { float2 f = AzrVol_FineP(q, s, pq, 0); NF++; if (fo) *fo = f; return AzrVol_Ext(f.x, soft, q.z, Den1(q, pq), f.y); }
 
 static float3 Cam, Sun; static float K0;
-static float2 Below(float3 d, float h) { float a = Cam.z - h, b = d.z; double c = std::max((d.x * d.x + d.y * d.y) / 12720000.0, 1e-13), q = (double)b * b - 4 * c * a; if (q <= 0) return F2(1e9, -1e9); double s = -.5 * (b + (b >= 0 ? 1. : -1.) * sqrt(q)), r0 = s / c, r1 = fabs(s) > 1e-12 ? a / s : 0; return F2(std::min(r0, r1), std::max(r0, r1)); }
-static float3 At(float3 d, float t) { return F3(Cam.x + d.x * t, Cam.y + d.y * t, Cam.z + d.z * t + (d.x * d.x + d.y * d.y) * t * t / 12720000.f); }
+static float2 Below(float3 d, float h) { float a = h - Cam.z; if (fabsf(d.z) < 1e-7f) return a > 0 ? F2(-1e9, 1e9) : F2(1e9, -1e9); return d.z > 0 ? F2(-1e9, a / d.z) : F2(a / d.z, 1e9); }
+static float3 At(float3 d, float t) { return F3(Cam.x + d.x * t, Cam.y + d.y * t, Cam.z + d.z * t); }
 
 // ---- 每一格最低雲底、最高雲頂
 static std::vector<std::vector<float2>> HZ; static const int HN = 1024;      // 一格 85 m
@@ -49,7 +49,7 @@ static float hzSkip(float3 d, float t, int &l)
 	for (int tries = 0; tries < 2; tries++)
 	{
 		int s = HN >> l; float2 p = u * (float)s; float cx = floorf(p.x), cy = floorf(p.y); float ex = ((du.x > 0 ? cx + 1 : cx) - p.x) / (du.x * s + (du.x == 0) * 1e-12f), ey = ((du.y > 0 ? cy + 1 : cy) - p.y) / (du.y * s + (du.y == 0) * 1e-12f), h = std::min(ex, ey) + .5f;
-		float2 v = HZ[l][(size_t)((int)cy & (s - 1)) * s + ((int)cx & (s - 1))]; NF++; float c = (d.x * d.x + d.y * d.y) / 12720000.f, sl = d.z + 2 * c * t, za = m.z, zb = At(d, t + h).z, lo = min(za, zb), hi = max(za, zb); if (sl < 0 && d.z + 2 * c * (t + h) > 0) lo = min(lo, At(d, -d.z / (2 * c)).z);
+		float2 v = HZ[l][(size_t)((int)cy & (s - 1)) * s + ((int)cx & (s - 1))]; NF++; float za = m.z, zb = At(d, t + h).z, lo = min(za, zb), hi = max(za, zb);
 		if (hi < v.x || lo > v.y) { if (l < (int)HZ.size() - 1) l++; return h; }
 		if (l == 0) return 0; l--;
 	}

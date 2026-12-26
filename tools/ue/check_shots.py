@@ -22,7 +22,7 @@ def check(shots):
         if 'approved' in tag:      # 導演認可的基準：鏡頭和參數要和 r18 清單一樣，海用最新版（不准關）
             r = R18['f05']; q = {k: v for k, v in p.items() }; q.pop(K + 'UpDet', None)
             w = {k: v for k, v in r['params'].items() if k != K + 'UpDet'}
-            FAR = {'CloudRealKitFar', 'CloudRealKitFarMid', 'CloudRealKitRound', 'CloudTracingMaxKm', 'CloudTracingHighKm', 'CloudRealKitTop'}      # 遠方的雲補到海平線（2026-12-25），其他仍要和 r18 一樣
+            FAR = {'CloudRealKitFar', 'CloudRealKitFarMid', 'CloudTracingMaxKm', 'CloudTracingHighKm', 'CloudRealKitTop'}      # 遠方的雲補到海平線（2026-12-25），其他仍要和 r18 一樣
             q, w = ({k: v for k, v in d.items() if k not in FAR} for d in (q, w))
             if q != w or g('UpDet') or any(x[k] != r[k] for k in ('time', 'pos_ft', 'yaw', 'pitch')): no('和認可的 r18 f05 不一樣')
             continue

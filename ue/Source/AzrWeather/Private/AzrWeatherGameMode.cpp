@@ -15,7 +15,7 @@
 namespace
 {
 	// 自由飛和錄影要是同一片天空：這一串就是錄影命令列 -AzrFlySet= 的內容，兩邊要一起改
-	const TCHAR* FlightLook = TEXT("OceanGrid=0,PostBloom=0.3,CloudRealKit=1,CloudRealKitACov=0.84,CloudRealKitABaseM=1300,CloudRealKitAThickM=720,CloudRealKitAKm=87.1,CloudRealKitADir=294.9,CloudRealKitAOffE=30,CloudRealKitAOffN=14,CloudRealKitBCov=0.2,CloudRealKitBBaseM=3900,CloudRealKitBThickM=220,CloudRealKitCAmt=0,CloudRealKitShade=3.0,CloudRealKitDens=0.022,CloudRealKitBMix=1,CloudRealKitARag=1.4,SkyRealHorizon=3,CloudRealKitUpDet=0.0,CloudRealKitRound=1,CloudTracingMaxKm=190,CloudRealKitFar=1,CloudTracingHighKm=190,CloudRealKitFarMid=1,CloudRealKitTop=1,TimeMonth=3,TimeDay=20");
+	const TCHAR* FlightLook = TEXT("OceanGrid=0,PostBloom=0.3,CloudRealKit=1,CloudRealKitACov=0.84,CloudRealKitABaseM=1300,CloudRealKitAThickM=720,CloudRealKitAKm=87.1,CloudRealKitADir=294.9,CloudRealKitAOffE=30,CloudRealKitAOffN=14,CloudRealKitBCov=0.2,CloudRealKitBBaseM=3900,CloudRealKitBThickM=220,CloudRealKitCAmt=0,CloudRealKitShade=3.0,CloudRealKitDens=0.022,CloudRealKitBMix=1,CloudRealKitARag=1.4,SkyRealHorizon=3,CloudRealKitUpDet=0.0,CloudTracingMaxKm=190,CloudRealKitFar=1,CloudTracingHighKm=190,CloudRealKitFarMid=1,CloudRealKitTop=1,TimeMonth=3,TimeDay=20");
 	constexpr double JetHour = 15.8;      // 跟導演客機影片同一個時刻的光【提案】
 	void SetVar(const TCHAR* Name, const TCHAR* V) { if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Name)) C->Set(V, ECVF_SetByCode); }
 }

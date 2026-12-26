@@ -71,7 +71,7 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	const auto put = [&](double e, double z, double n, double size, double r, double g, double b, double al, double heat, double seed, double sh)
 	{
 		if (al < 0.01) return;
-		const double x = ce + e, y = cn + n, w = z - camZ, d = x * fwd[0] + y * fwd[1] + (w - (x * x + y * y) / 12720000.0) * fwd[2]; if (d <= 0.0) return;
+		const double x = ce + e, y = cn + n, w = z - camZ, d = x * fwd[0] + y * fwd[1] + w * fwd[2]; if (d <= 0.0) return;
 		out.push_back({float(x), float(y), float(w), float(size), float(r * sh), float(g * sh), float(b * sh), float(al), float(seed * 6.28 + t * 0.03 * (seed - 0.5)), float(heat), float(seed), float(d)});
 	};
 	const double sr = 0.42 + 0.5 * smoke, sg = 0.27 + 0.65 * smoke, sb = 0.2 + 0.72 * smoke;
