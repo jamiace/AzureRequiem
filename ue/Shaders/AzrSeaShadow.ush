@@ -8,8 +8,9 @@
 static const float AZRSS_K = 0.1125;      // 0.75 ×（1 − 0.85）：雲滴把光大多往前散，照進雲的光有 1/(1+K·厚度) 從底下出來（同 tools/ue/sunlight/bake_g.cpp 的 K）。薄雲的影子淡、厚雲的影子深
 // 固定立體雲蓋住的海收到幾成陽光（沒有雲擋的海＝1）。太陽方向的雲再厚，也還有約三成：那是從旁邊雲縫照進來、被雲散開的光。
 //   只用 1/(1+K·厚度) 是當作整片天都蓋滿一樣厚的雲，少算了這份光，高空看雲縫下的海會黑成一個洞。
-//   0.31、0.8 是在這片雲上追 300 萬顆光子算出來的（tools/ue/sunlight/sea_photon.cpp），正午和 16:12 合用。換雲形要重算
-float AzrSea_Through(float tau) { return 0.31 + 0.69 / (1.0 + 0.8 * tau); }
+//   數字是在這片雲上追光子配的（tools/ue/sunlight/sea_photon.cpp，正午、16:12、16:54）。厚雲三個時刻都剩約三成；薄雲、雲邊在太陽低時擋得比正午多，所以 0.8 隨太陽變低加到 1.7。換雲形要重算
+//   sinEl＝太陽仰角的正弦
+float AzrSea_Through(float tau, float sinEl) { return 0.31 + 0.69 / (1.0 + lerp(1.7, 0.8, smoothstep(0.42, 0.90, sinEl)) * tau); }
 static const float AZRSS_PIX = 45.0;      // 讀多糊（m），固定一個值：不看鏡頭遠近，影子才不會跟著鏡頭變。太陽有半度寬、光在雲裡又會往旁邊散，影子邊本來就軟，不用讀更細
 // 從海面一點（東、北，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，順著地球彎
 float AzrSea_Tau(float2 M, float3 L, AZRV_ARGS)
@@ -38,7 +39,7 @@ float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, Textur
 	{
 		if (Ln.z < 0.02) return 1.0;
 		float2 M = F2(P0Cm.y * 0.01 - WindM.x, P0Cm.x * 0.01 - WindM.y); float3 L = F3(Ln.y, Ln.x, Ln.z);
-		float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS)); if (VolOn > 1.5) lit *= AzrHi_Through(F3(M.x, M.y, 0.0), L, AZRH_PASS);      // 上層雲在很高的地方，先擋一次，低雲再擋一次
+		float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(F3(M.x, M.y, 0.0), L, AZRH_PASS);      // 上層雲在很高的地方，先擋一次，低雲再擋一次
 		return lerp(1.0, lit, AZRSS_P.CloudShadowmapStrength);
 	}
 	float4 c = mul(float4(CamRelCm + ResolvedView.TranslatedWorldCameraOrigin, 1.0), AZRSS_P.CloudShadowmapTranslatedWorldToLightClipMatrix);
