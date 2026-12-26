@@ -105,6 +105,12 @@ private:
 	TObjectPtr<UTextureRenderTarget2D> SunVisRT;      // 4×4      //occ
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> SkyTabRT;      // 128×32，左右平均過的天空（azr.OceanSkyTab）
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextureRenderTarget2D>> WaveRT;      // 三層浪的法線貼圖八張（azr.OceanWave）
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTexture>> WaveVol;      // 動畫浪的立體貼圖 A0、B0、A1、B1、A2、B2
+	/** 每格把立體的浪切成平的法線貼圖，算好了才讓海面換過去讀 */
+	void UpdateWave();
 	bool bSunVisVol = false;      // 現在這張看的是固定立體雲（M_AzrCloudVolVis）還是舊的雲（M_AzrSunVis）
 	bool bSunVisTried = false, bSunVisOn = false;
 	FVector SunVisCam = FVector::ZeroVector;

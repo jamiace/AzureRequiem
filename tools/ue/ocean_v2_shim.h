@@ -66,6 +66,15 @@ struct Texture3D {
 struct Texture2D {
   int n = 0; std::vector<float4> v;      // v[j*n + i]：i 沿 u、j 沿 v
   const std::vector<Texture2D>* mip = nullptr;      // 有給＝無縫重複的貼圖，(*mip)[0] 是第 0 級，每級長寬減半；用指標，傳參數時不會整張複製
+  static inline int kAniso = 8;
+  /** 各向異性取樣：沿長邊取幾點，縮小圖照短邊挑（顯示卡的做法，細節各家不同） */
+  float4 SampleGrad(SamplerState S, float2 uv, float2 gx, float2 gy) const {
+    const float N = float(mip ? (*mip)[0].n : n), lx = std::sqrt(gx.x * gx.x + gx.y * gx.y) * N, ly = std::sqrt(gy.x * gy.x + gy.y * gy.y) * N;
+    const float2 m = lx > ly ? gx : gy; const float a = std::max(lx, ly), b = std::max(std::min(lx, ly), 1e-6f); const int k = std::max(1, std::min(kAniso, int(std::ceil(a / b - 1e-3f))));
+    const float lod = std::log2(std::max({b, a / k, 1e-6f})); float4 r;
+    for (int i = 0; i < k; i++) { const float t = (i + .5f) / k - .5f; r = r + SampleLevel(S, float2(uv.x + m.x * t, uv.y + m.y * t), lod) * (1.f / k); }
+    return r;
+  }
   float4 SampleLevel(SamplerState, float2 uv, float lod) const {
     if (mip) {
       auto one = [&](size_t k) {

@@ -4,6 +4,7 @@
 #include "AzrIslandActor.h"
 #include "AzrWeatherDirector.h"
 #include "AzrCloudPass.h"
+#include "AzrOceanWave.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
@@ -43,6 +44,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 0, TEXT("雲層、攝影兩位專家看過 10 秒連續片才改預設 1（靜態圖 ROG 12-27 同格差在雜訊內）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
 	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 0, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；2＝再加上：太陽 9 度以下、夜裡，島的倒影只走一遍（畫面會有一點不同，要並排看過）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanTex(TEXT("azr.OceanTex"), 0, TEXT("日落、夜晚的浪紋和碎亮點：1＝讀烤好的貼圖，0＝每一點現算"));
+	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 0, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖（斜看用各向異性取樣）；0＝每點讀 12～20 次立體貼圖"));
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 0, TEXT("海面濾波：1＝浪比一個像素還細就收掉、算進粗糙度，遠處不會變成柵欄狀閃爍，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 0, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬度和亮度照仰角查表、海面映的天空少讀，0＝照舊"));
@@ -140,7 +142,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	SkyTabRT = nullptr; bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
+	SkyTabRT = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
@@ -219,6 +221,37 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
 	}
 	bSunVisOn = bDraw;
+}
+
+void AAzrOceanActor::UpdateWave()
+{
+	if (!MaterialV2) return;
+	bool bReady = false;
+	if (AppliedV2 == 1 && CVarOceanWave.GetValueOnGameThread() > 0)
+	{
+		if (WaveVol.Num() == 0)
+		{
+			for (const TCHAR* N : {TEXT("A0"), TEXT("B0"), TEXT("A1"), TEXT("B1"), TEXT("A2"), TEXT("B2")})
+				WaveVol.Add(LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/OceanV2/VT_AzrOceanV2_%s.VT_AzrOceanV2_%s"), N, N)));
+			if (WaveVol.Contains(nullptr)) UE_LOG(LogAzrOcean, Warning, TEXT("azr.OceanWave：找不到浪的立體貼圖，照舊每點讀"));
+		}
+		if (WaveRT.Num() == 0)
+		{
+			static const TCHAR* const Names[kAzrWaveNum] = {TEXT("AzrOcWaveW0a"), TEXT("AzrOcWaveW0b"), TEXT("AzrOcWaveW1a"), TEXT("AzrOcWaveW1b"), TEXT("AzrOcWaveW2a"), TEXT("AzrOcWaveW2b"), TEXT("AzrOcWaveW1p"), TEXT("AzrOcWaveW1q")};
+			for (int32 i = 0; i < kAzrWaveNum; i++)
+			{
+				UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this);
+				RT->ClearColor = FLinearColor::Transparent; RT->AddressX = RT->AddressY = TA_Wrap; RT->bCanCreateUAV = true; RT->bAutoGenerateMips = true;      // 要這個旗標才會配縮小圖的空間；內容由 AzrOceanWave.usf 寫，引擎不會自己重做
+				RT->InitCustomFormat(AzrWaveSize(i), AzrWaveSize(i), PF_FloatRGBA, true); RT->UpdateResourceImmediate(true);
+				MaterialV2->SetTextureParameterValue(Names[i], RT); WaveRT.Add(RT);
+			}
+		}
+		FAzrOceanWaveInput In; In.TimeSec = float(OceanTime);
+		for (int32 i = 0; i < 6; i++) In.Vol[i] = WaveVol[i];
+		for (int32 i = 0; i < kAzrWaveNum; i++) In.Out[i] = WaveRT[i];
+		bReady = AzrUpdateOceanWave(In);      // 還沒算好的那一格照舊讀立體貼圖，海不會變平
+	}
+	MaterialV2->SetScalarParameterValue(TEXT("AzrOcWave"), bReady ? 1.f : 0.f);
 }
 
 void AAzrOceanActor::UpdateV2()
@@ -340,6 +373,7 @@ void AAzrOceanActor::PushParams(float DeltaSeconds)
 	const AAzrWeatherDirector* Weather = AAzrWeatherDirector::Find(GetWorld());
 	if (!bTimeFrozen && !(Weather && Weather->IsWorldPaused())) OceanTime = azr::ground::WrapOceanTime(OceanTime + double(FMath::Clamp(DeltaSeconds, 0.f, 0.1f)) * double(TimeScale));
 	SetScalar(NTimeSec, float(OceanTime));
+	UpdateWave();
 	SetScalar(NDisplace, FMath::Max(InnerHalfM - 2.f * StepM, 0.f));
 	SetVector(NPackWave, FLinearColor(Hs, Lmax, Dir, Wind));
 	SetVector(NPackShape, FLinearColor(Chop, NormalK, MinRough, Foam));

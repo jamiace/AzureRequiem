@@ -45,6 +45,8 @@ static float AZR_OC_ISLETAB = 0.0;                                // 1＝島的�
 static float AZR_OC_PATH = 0.0;                                   // 1＝太陽、月亮光路照高度查表，海面映的天空少讀幾次；0＝照舊（cvar azr.OceanPath）
 static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
 static float AZR_OC_PURE = 0.0;                                   // 1＝白天的海也不依時刻染色，海色只由天空、太陽、月亮和海水自己算出來；0＝照舊（cvar azr.OceanPure）
+static float AZR_OC_WAVE = 0.0;                                   // 1＝三層浪讀每格先切好的法線貼圖（AzrOceanWave.usf），斜看用各向異性取樣；0＝每一點讀 12～20 次立體貼圖（cvar azr.OceanWave）
+static float AZR_WV_SHARP = 0.85;                                 // 各向異性取樣的範圍＝像素大小 × 這個：小＝浪銳利、大＝不閃【提案】
 static float AZR_OC_FILTER = 0.0;                                 // 1＝遠處的浪照像素沿視線蓋住的長度濾波，不會變成柵欄狀閃爍；收掉的起伏算進粗糙度；0＝照舊（cvar azr.OceanFilter）
 // 濾波用的像素大小（m）。原本長邊（沿視線）只算六成次方，貼近海平線時長邊是短邊的幾十倍，一格蓋住好幾道浪卻只讀 1 點，就變成柵欄。改成照長邊算（tools/ue/ocean_perf/filter_check.sh 試過五組：漏掉的起伏從 35～57 % 降到 10～14 %，看得到的浪坡幾乎不變）
 static float AZR_OC_FEXP = 1.0, AZR_OC_FMUL = 1.0;
@@ -125,6 +127,7 @@ AzrV2Raw AzrV2_Fetch(Texture3D TA, SamplerState SA, Texture3D TB, SamplerState S
 	}
 	return R;
 }
+#if !AZR_OCEAN_WAVE_ONLY      // AzrOceanWave.usf 只要上面的常數和取樣
 /** 低頻的座標扭曲（r13d）：浪峰微彎、貼圖重複的格子跟著歪。J＝扭曲後座標對世界座標的微分；頂點和像素用同一份 */
 struct AzrV2Warp { float2 P; float2 Jx; float2 Jy; };
 AzrV2Warp AzrV2_WarpP(float2 P)
@@ -213,6 +216,30 @@ AzrV2Acc AzrV2_Cascade(AzrV2Acc A, Texture3D TA, SamplerState SA, Texture3D TB, 
 	A.jvar += gg * gg * AZR_V2_JSIG[c] * AZR_V2_JSIG[c] * r;
 	A.jall += gg * gg * AZR_V2_JSIG[c] * AZR_V2_JSIG[c];
 	return A;
+}
+
+// ---- 三層浪的法線貼圖版（azr.OceanWave）。浪和上面同一份：同一格畫面裡每一點的時間都一樣，所以立體貼圖每格只要切一次，切成六張可拼接的 2D 法線貼圖（每層兩份，轉不同角度、大小不同）
+//   貼圖：xy＝斜率、z＝高度、w＝水平位移的散度（∂Du/∂u＋∂Dv/∂v），都是單位增益，和立體貼圖同一個數。平的貼圖才能用各向異性取樣：貼近海平線時，沿視線取平均、橫向保持銳利，不會變成柵欄
+/** 一份的取樣座標與梯度；Px、Py＝相鄰像素差幾公尺（已經乘 AZR_WV_SHARP） */
+float4 AzrV2_WvTap(Texture2D TW, SamplerState SW, float2 P, float2 Px, float2 Py, float2 U, float Lm, float2 Off)
+{
+	float2 V = float2(-U.y, U.x);
+	return TW.SampleGrad(SW, (float2(dot(P, U), dot(P, V)) + Off) / Lm, float2(dot(Px, U), dot(Px, V)) / Lm, float2(dot(Py, U), dot(Py, V)) / Lm);
+}
+/** 看得到幾成：橫向照短邊、視線方向照長邊，各佔一半 */
+float AzrV2_WvSeen(int c, float FL, float FS) { return 0.5 * (AzrV2_Resolved(c, FL) + AzrV2_Resolved(c, FS)); }
+AzrV2Acc AzrV2_WvLayer(AzrV2Acc A, Texture2D T1, Texture2D T2, SamplerState SW, int c, float2 P, AzrV2Warp K, float2 Px, float2 Py, float FL, float FS, float FromDeg, float Gain, float3 Grp)
+{
+	if (AzrOc_Off(1.0)) return A;
+	float kb; float4 w = AzrV2_CopyW(c, P, kb); float gg = Gain * Grp.x;
+	float2 u1 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT1[c]), u2 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT2[c]);
+	float4 a = AzrV2_WvTap(T1, SW, K.P, Px, Py, u1, AZR_V2_L[c], float2(0.0, 0.0)), b = AzrV2_WvTap(T2, SW, K.P, Px, Py, u2, AZR_V2_L[c] * AZR_V2_ALT_S, float2(371.3, -517.9) * (AZR_V2_L[c] / 2399.0));
+	float2 g = gg * (w.x * (a.x * u1 + a.y * float2(-u1.y, u1.x)) + w.y * (b.x * u2 + b.y * float2(-u2.y, u2.x))), gw = float2(w.z, w.w);
+	float ha = Gain * a.z, hb = Gain * AZR_V2_ALT_S * b.z;
+	A.s += g.x * K.Jx + g.y * K.Jy + ha * (float2(Grp.y, Grp.z) * w.x + gw * Grp.x) + hb * (float2(Grp.y, Grp.z) * w.y + gw * (kb * Grp.x));
+	A.h += Grp.x * (ha * w.x + hb * w.y); A.dxx += gg * (w.x * a.w + w.y * b.w);      // dxx 放散度：J ≈ 1＋尖銳度 × 散度
+	float r = AzrV2_WvSeen(c, FL, FS), s = gg * gg * AZR_V2_JSIG[c] * AZR_V2_JSIG[c];
+	A.res += gg * gg * AZR_V2_SLOPEVAR[c] * r; A.jvar += s * r; A.jall += s; return A;
 }
 
 // ---- 岸邊
@@ -589,11 +616,18 @@ static const float2 AZR_ROW_T = float2(80.0, 96.0);
 static const float2 AZR_ROW_TG = float2(64.0, 128.0), AZR_ROW_PX = float2(256.0, 1024.0);      // 貼圖幾格、幾像素
 static const float AZR_ROW_LO = -2.8, AZR_ROW_HI = 0.4;
 static float AZR_ROW_FINE = 1.4;      // 最細那一級浪紋：一道浪至少約幾個像素（原本現算的是 0.7，比一個像素還細，飛起來會變成柵欄狀閃爍）
+static float2 AzrV2_gPx = float2(1.0, 0.0), AzrV2_gPy = float2(0.0, 1.0);      // 相鄰像素差幾公尺（已經乘 AZR_WV_SHARP；AzrOceanV2_Surface 寫）
+/** 浪紋貼圖用各向異性取樣（azr.OceanWave 1）。A＝這一級的歪斜、C＝一格幾公尺（沿視線、橫向） */
+float4 AzrV2_RowTap(Texture2D RT, SamplerState WS, float2 Uv, float2 Al, float A, float2 C)
+{
+	float2 dx = float2(dot(AzrV2_gPx, Al), AzrV2_gPx.x * Al.y - AzrV2_gPx.y * Al.x), dy = float2(dot(AzrV2_gPy, Al), AzrV2_gPy.x * Al.y - AzrV2_gPy.y * Al.x);
+	return RT.SampleGrad(WS, Uv, float2(dx.x + A * dx.y, dx.y - A * dx.x) / C, float2(dy.x + A * dy.y, dy.y - A * dy.x) / C);
+}
 /** 一個像素蓋住貼圖幾像素（u、v 取大的）→ 讀第幾級縮小圖 */
 float AzrV2_RowLod(float2 D) { return max(log2(max(max(D.x, D.y), 1e-3)), 0.0); }
 float2 AzrV2_RowsTex(Texture2D RT, SamplerState RS, float2 P, float2 Al, float FR, float FW, float T)
 {
-	float l = log2(max(FR * AZR_ROW_FINE, 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;
+	float l = log2(max(FR * (AZR_OC_WAVE > 0.5 ? 0.7 : AZR_ROW_FINE), 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;
 	float2 r = float2(0.0, 0.0), b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);
 	for (int i = 1; i <= 3; i++)
 	{
@@ -603,7 +637,9 @@ float2 AzrV2_RowsTex(Texture2D RT, SamplerState RS, float2 P, float2 Al, float F
 		for (int m = 0; m < 2; m++)
 		{
 			float g = m == 0 ? 1.0 - hq : hq, hh = hk + float(m); if (g <= 0.0) continue;
-			float4 t = RT.SampleLevel(RS, float2(b.x + s, b.y * exp2(-hh)) / AZR_ROW_T + float2(0.377 * kk + 0.171 * hh, 0.619 * hh + 0.233 * kk), AzrV2_RowLod(float2(FR, FW * exp2(-hh)) / c * AZR_ROW_PX / AZR_ROW_T));
+			float2 uv = float2(b.x + s, b.y * exp2(-hh)) / AZR_ROW_T + float2(0.377 * kk + 0.171 * hh, 0.619 * hh + 0.233 * kk); float4 t;
+			if (AZR_OC_WAVE > 0.5) t = AzrV2_RowTap(RT, RS, uv, Al, a, AZR_ROW_T * float2(c, c * exp2(hh)));
+			else t = RT.SampleLevel(RS, uv, AzrV2_RowLod(float2(FR, FW * exp2(-hh)) / c * AZR_ROW_PX / AZR_ROW_T));
 			v += g * lerp(AZR_ROW_LO, AZR_ROW_HI, t.x); y += g * t.y;
 		}
 		r.x += w * v; sw += w * w; r.y += y * (i == 1 ? 1.0 - q : i == 2 ? q : 0.0);
@@ -619,7 +655,8 @@ float AzrV2_GrainTex(Texture2D RT, SamplerState RS, float2 P, float2 Al, float F
 		float di = (i & 1) != 0 ? 1.0 : 0.0, dj = i > 1 ? 1.0 : 0.0, w = (di > 0.5 ? q : 1.0 - q) * (dj > 0.5 ? p : 1.0 - p), kd = k + di, jd = j + dj, c = exp2(kd), a = 0.13 * sin(kd * 2.4);
 		if (w <= 0.0) continue;
 		float2 u = float2((b0.x + a * b0.y) / c + T * 0.55 / sqrt(max(c, 1.0)), b0.y * exp2(-jd)) / AZR_ROW_TG + float2(0.417 * kd + 0.133 * jd, 0.731 * jd + 0.289 * kd);
-		v += w * (RT.SampleLevel(RS, u, AzrV2_RowLod(float2(FR / c, FW * exp2(-jd)) * AZR_ROW_PX / AZR_ROW_TG)).z - 0.5); sw += w * w;
+		float g; if (AZR_OC_WAVE > 0.5) g = AzrV2_RowTap(RT, RS, u, Al, a, AZR_ROW_TG * float2(c, exp2(jd))).z; else g = RT.SampleLevel(RS, u, AzrV2_RowLod(float2(FR / c, FW * exp2(-jd)) * AZR_ROW_PX / AZR_ROW_TG)).z;
+		v += w * (g - 0.5); sw += w * w;
 	}
 	return saturate(0.5 + v / sqrt(max(sw, 1e-3)));
 }
@@ -682,7 +719,7 @@ float AzrV2_MoonOn(float E) { return E < 1.0 ? smoothstep(0.04, 0.13, E) : smoot
  *   SunDir：MPC SunDirection（往太陽、w＝仰角°）；SunE：SunGroundIlluminance（水平面 lux）
  */
 AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState B0S, Texture3D A1, SamplerState A1S, Texture3D B1, SamplerState B1S,
-                            Texture3D A2, SamplerState A2S, Texture3D B2, SamplerState B2S, Texture2D ST, SamplerState SS, Texture2D RT, SamplerState RS, Texture2D KT, SamplerState KS, Texture3D IT, SamplerState ITS,      // IT＝島倒影的山高表，ITS 要雙線性、三個方向都重複
+                            Texture3D A2, SamplerState A2S, Texture3D B2, SamplerState B2S, Texture2D ST, SamplerState SS, Texture2D RT, SamplerState RS, Texture2D KT, SamplerState KS, Texture3D IT, SamplerState ITS, Texture2D W0a, Texture2D W0b, Texture2D W1a, Texture2D W1b, Texture2D W2a, Texture2D W2b, Texture2D W1p, Texture2D W1q, SamplerState WS,      // W＝三層浪的法線貼圖（每層兩份），W1p、W1q＝第 1 層 0.7 秒前的；IT＝島倒影的山高表，ITS 要雙線性、三個方向都重複
                             float3 P0Cm, float3 CamRelCm, float T, float4 W, float4 Gain, float4 Fm, float4 Sh, float4 Mi, float4 Box,
                             float3 ScatSh, float3 ScatDp, float3 AbsSh, float3 AbsDp, float4 SunDir, float3 SunE)
 {
@@ -701,19 +738,27 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float g0 = AZR_V2_LONG * Gain.x * AzrV2_DepthAtt(0, S.depth), g1 = Gain.y * AzrV2_DepthAtt(1, S.depth), g2 = Gain.z * AzrV2_DepthAtt(2, S.depth);
 	float hiCam = smoothstep(800.0, 2500.0, -CamRelCm.z * 0.01);      // 鏡頭離海面多高：0＝低空（照舊）、1＝高空【提案】
 	AzrV2Acc A = AzrV2_Zero();
-	A = AzrV2_Cascade(A, A0, A0S, B0, B0S, 0, P, K, W.z, T, FootS, g0, grp, true);
+	const bool bWv = AZR_OC_WAVE > 0.5;
+	AzrV2_gPx = ddx(P) * (rs44 * AZR_WV_SHARP); AzrV2_gPy = ddy(P) * (rs44 * AZR_WV_SHARP);
+	float2 wx = ddx(K.P) * (rs44 * AZR_WV_SHARP), wy = ddy(K.P) * (rs44 * AZR_WV_SHARP);
+	float wl = max(length(wx), length(wy)), ws = min(length(wx), length(wy));
+	if (bWv) A = AzrV2_WvLayer(A, W0a, W0b, WS, 0, P, K, wx, wy, wl, ws, W.z, g0, grp);
+	else A = AzrV2_Cascade(A, A0, A0S, B0, B0S, 0, P, K, W.z, T, FootS, g0, grp, true);
+	const float dv0 = A.dxx;
 	float hiFade = 1.0 - 0.6 * hiCam * smoothstep(12.0, 40.0, FootM);
 	A.s *= hiFade;      // 高空看遠處：兩份長浪交叉會變成一圈圈指紋，淡掉只留大片濃淡【提案】
 	float2 s0 = A.s;
 	float r0 = A.res;
-	A = AzrV2_Cascade(A, A1, A1S, B1, B1S, 1, P, K, W.z, T, FootM, g1, gst, true);
+	if (bWv) A = AzrV2_WvLayer(A, W1a, W1b, WS, 1, P, K, wx, wy, wl, ws, W.z, g1, gst);
+	else A = AzrV2_Cascade(A, A1, A1S, B1, B1S, 1, P, K, W.z, T, FootM, g1, gst, true);
 	// 從高處看，一格 199 m 的中浪最容易露出重複：像素變大就先收小坡度，少掉的算進粗糙度（換成湧浪和陣風起伏）【提案】
 	float kf = (1.0 - 0.65 * smoothstep(1.5, 8.0, FootM) * smoothstep(200.0, 900.0, -CamRelCm.z * 0.01)) * (1.0 - hiCam);
 	float2 sMid = A.s - s0;      // 中浪原本的坡度（浪面明暗用；高空也留著，小於像素的已由 mip 平均掉）
 	A.s = s0 + sMid * kf;
 	A.res = r0 + (A.res - r0) * kf * kf;
 	float2 s01 = A.s;
-	A = AzrV2_Cascade(A, A2, A2S, B2, B2S, 2, P, K, W.z, T, FootM, g2, gst, true);
+	if (bWv) A = AzrV2_WvLayer(A, W2a, W2b, WS, 2, P, K, wx, wy, wl, ws, W.z, g2, gst);
+	else A = AzrV2_Cascade(A, A2, A2S, B2, B2S, 2, P, K, W.z, T, FootM, g2, gst, true);
 	float chop = Gain.w;
 	// 法線：位移後的表面 ∇'h = M⁻¹ ∇h（M＝I＋λ∇D，對稱）
 	float m11 = 1.0 + chop * A.dxx, m22 = 1.0 + chop * A.dyy, m12 = chop * A.dxy;
@@ -726,6 +771,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 碎浪和長湧浪只有高度、沒有水平位移，但表面被貼圖那幾層水平推過：它們的坡度也要一起經過 M⁻¹
 	float2 st = A.s + sf.y * S.dir + float2(sw.y, sw.z);
 	float2 grad = float2((m22 * st.x - m12 * st.y) / Jc, (m11 * st.y - m12 * st.x) / Jc);
+	if (bWv) grad = st * (1.0 / Jc);      // 一個方向的浪，反矩陣剛好就是除以 J
 	float2 toCam = -CamRelCm.xy * 0.01;
 	float dc = max(length(toCam), 1.0), tanC = max(-CamRelCm.z * 0.01 / dc, 0.0);
 	float sig = sqrt(0.003 + 0.00512 * max(Mi.x, 0.0));
@@ -782,8 +828,12 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	if (!AzrOc_Off(2.0) && (AZR_OC_SKIP < 0.5 || (fw < 0.6 && 0.6 * capK > capB && seen > 0.0 && jLow < Fm.x)))      //sk27
 	{
 		AzrV2Acc L = AzrV2_Zero();
-		L = AzrV2_Cascade(L, A0, A0S, B0, B0S, 0, P, K, W.z, T - AZR_V2_FOAM_LAG, FootS, g0, grp, true);
-		L = AzrV2_Cascade(L, A1, A1S, B1, B1S, 1, P, K, W.z, T - AZR_V2_FOAM_LAG, FootM, g1, gst, true);
+		if (bWv) { L = AzrV2_WvLayer(L, W1p, W1q, WS, 1, P, K, wx, wy, wl, ws, W.z, g1, gst); L.dxx += dv0; }      // 第 0、2 層：長浪 0.7 秒內幾乎沒變，直接用現在的
+		else
+		{
+			L = AzrV2_Cascade(L, A0, A0S, B0, B0S, 0, P, K, W.z, T - AZR_V2_FOAM_LAG, FootS, g0, grp, true);
+			L = AzrV2_Cascade(L, A1, A1S, B1, B1S, 1, P, K, W.z, T - AZR_V2_FOAM_LAG, FootM, g1, gst, true);
+		}
 		float Jl = (1.0 + chop * L.dxx) * (1.0 + chop * L.dyy);
 		fl = saturate((Fm.x - Jl) / (0.6 * sigJ)) * 0.6;
 	}
@@ -1304,3 +1354,4 @@ float3 AzrOceanV2_WPO(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState
 	float4 sw = AzrV2_Swell(K, T, W.z, AZR_V2_SWELL * W.x * AzrV2_DepthAtt(0, S.depth) * AzrV2_Swell55(CamRelCm), foot);
 	return float3(dxy.x, dxy.y, A.h + sf.x + sw.x) * edge * 100.0;
 }
+#endif  // !AZR_OCEAN_WAVE_ONLY
