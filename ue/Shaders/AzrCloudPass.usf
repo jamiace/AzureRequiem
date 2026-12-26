@@ -611,6 +611,54 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 #endif
 
 // =====================================================================================================
+#if AZRP_HIDE
+// 海被雲完全擋住的地方不用算浪和倒影（azr.CloudPass.HideSea）。畫海時這一格的雲還沒畫，所以看上一格的：做法同 Hi-Z 遮擋剔除沿用上一格深度，只是換成雲的透過率
+Texture2D CloudTex;
+Texture2D<float> DistTex;
+Texture2D<float2> LowTex;
+RWTexture2D<float2> OutLow;
+RWTexture2D<float> OutHide;
+int2 Size;
+int2 LowSize;
+int2 HideSize;
+float3 MoveCm;      // 鏡頭從上一格到這一格移動多少（引擎座標，cm）
+#if AZRP_HIDE_MOVE
+float2 AzrP_LowUv(float3 cam, float3 dir, float m, out bool ok)
+{
+	const float4 was = mul(float4(cam + dir * (m * 100.0) + MoveCm, 1.0), ResolvedView.PrevTranslatedWorldToClip); const float2 uv = was.xy / max(was.w, 1e-6) * float2(0.5, -0.5) + 0.5;
+	ok = was.w > 0.0 && all(uv > 0.0) && all(uv < 1.0); return uv * float2(LowSize);
+}
+// 5 × 5 塊（四周多看約 16 像素）裡最透的、最近的；超出畫面的塊沒有資料，當成全透
+float2 AzrP_LowMax(int2 c) { float2 r = float2(0.0, 6.0e4); for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { const int2 p = c + int2(x, y); const float2 v = all(p >= 0) && all(p < LowSize) ? LowTex.Load(int3(p, 0)) : float2(1.0, 6.0e4); r = float2(max(r.x, v.x), min(r.y, v.y)); } return r; }
+#endif
+[numthreads(8, 8, 1)]
+void HideCS(uint2 Id : SV_DispatchThreadID)
+{
+#if AZRP_HIDE_MOVE
+	ResolvedView = ResolveView(); if (any(int2(Id) >= HideSize)) return;
+	const float2 sv = (float2(Id) + 0.5) / float2(HideSize) * ResolvedView.ViewSizeAndInvSize.xy + ResolvedView.ViewRectMin.xy;
+	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
+	bool okF, okN; const float2 f = AzrP_LowUv(cam, dir, 5.0e5, okF); float Hide = 0.0;
+	[branch] if (okF)
+	{
+		const float2 a = AzrP_LowMax(int2(f));
+		[branch] if (a.x < 0.02)
+		{
+			// 雲有遠有近：最遠和最近（平均距離再折半）各對一次，兩個位置都要擋得住；兩個差超過兩塊＝離雲太近、移動太快，照常畫
+			const float2 n = AzrP_LowUv(cam, dir, max(a.y * 0.5, 1.0), okN);
+			if (okN && all(abs(n - f) < 2.0)) Hide = AzrP_LowMax(int2(n)).x < 0.02 ? 1.0 : 0.0;
+		}
+	}
+	OutHide[Id] = Hide;
+#else
+	if (any(int2(Id) >= LowSize)) return; float2 r = float2(0.0, 6.0e4);
+	for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { const int3 p = int3(min(int2(Id) * 8 + int2(x, y), Size - 1), 0); r = float2(max(r.x, CloudTex.Load(p).a), min(r.y, DistTex.Load(p))); }
+	OutLow[Id] = r;
+#endif
+}
+#endif
+
+// =====================================================================================================
 #if AZRP_COMPOSE
 Texture2D CloudTex;
 int2 ViewMin;
