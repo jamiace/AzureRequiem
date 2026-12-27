@@ -77,6 +77,7 @@ static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), 1
 static TAutoConsoleVariable<float> CVarAirLow(TEXT("azr.AirLow"), 0.3f, TEXT("太陽 4 度以下，鏡頭前的空氣收薄成幾成；10 度以上不收。1＝照舊"), ECVF_RenderThreadSafe);
 static std::atomic<float> GCloudOpen{1.f};
 float AzrCloudOpen() { return GCloudOpen.load(); }
+static TAutoConsoleVariable<int32> CVarUnderSky(TEXT("azr.CloudPass.UnderShadeSky"), 1, TEXT("天空拍攝（海面倒影）也照 UnderShadeLow 扣掉曬不到太陽的空氣：1＝扣，海映到的天才和看到的天同色；0＝以前那樣（日落後滿天灰雲，海卻映成棕橘色）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
@@ -265,6 +266,12 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, CubeSize)
 		SHADER_PARAMETER(FVector3f, CubeCam)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, CubeAP)
+		SHADER_PARAMETER_ARRAY(FVector4f, UnderK, [15])
+		SHADER_PARAMETER(FVector3f, UnderL)
+		SHADER_PARAMETER_ARRAY(FVector4f, UnderLit, [2])
+		SHADER_PARAMETER(FVector2f, UnderScat)
+		SHADER_PARAMETER(FVector3f, AirR)
+		SHADER_PARAMETER(FVector4f, AirM)
 		SHADER_PARAMETER(uint32, Stride)
 		SHADER_PARAMETER(FUintVector2, Offset)
 		SHADER_PARAMETER(float, StepK)
@@ -644,7 +651,7 @@ void RenderSeaSky(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View
 //   三色分開：直接照到的偏紅、彈來彈去的偏藍，彈來彈去的不扣。以前三色一起扣，日落海平線兩側剩死橘、白天變灰棕
 //   白天（太陽 8 度以上）只在雲底附近以下（1,100～1,450 m 漸出）才扣：導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
 #include "AzrAirDirect.inc"
-template <class TParam> void FillUnder(TParam* X, double CamZ)
+template <class TParam> void FillUnder(TParam* X, double CamZ, double AirZ = -1.0)      // AirZ＝真的鏡頭高度（空氣收薄幾成照它）；沒給就同 CamZ
 {
 	const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
 	const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
@@ -656,7 +663,7 @@ template <class TParam> void FillUnder(TParam* X, double CamZ)
 	static const FVector4f DuskLit[2] = {FVector4f(.02f, .02f, .05f, .1f), FVector4f(.25f, .5f, .75f, .95f)};
 	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
 	for (int32 I = 0; I < 15; I++) { X->UnderK[I] = FVector4f(0.f, 0.f, 0.f, float(K)); for (int32 J = 0; J < 3; J++) X->UnderK[I][J] = float(K * FMath::Lerp(kAirDirect[Row][1 + I * 3 + J], kAirDirect[Row + 1][1 + I * 3 + J], RowT)); }
-	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, FMath::Max(Ss(4.0, 10.0, El), Ss(1000.0, 3000.0, CamZ)))) / 100.0);      // 同 AzrWeatherDirector.cpp 的 AirScale
+	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, FMath::Max(Ss(4.0, 10.0, El), Ss(1000.0, 3000.0, AirZ < 0.0 ? CamZ : AirZ)))) / 100.0);      // 同 AzrWeatherDirector.cpp 的 AirScale
 	// 太陽低時疏雲少扣、厚雲照扣（取次方）：兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗【提案】。同 light.py 的 LITSOFT
 	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)) * Ss(0.6, 0.9, G.Open));      // 只給疏雲（G.Open＝天光穿得過幾成：認可的兩片 .92、.97）；厚雲（試作6 .53）放軟的話，太陽被擋住了，下面的空氣和島還是一團橘
 	for (int32 I = 0; I < 8; I++) X->UnderLit[I >> 2][I & 3] = FMath::Lerp(DuskLit[I >> 2][I & 3], FMath::Pow(G.Lit[I >> 2][I & 3], Soft), float(Ss(0.2, 1.2, El)));
@@ -710,6 +717,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 		const int32 Face = G.SkyRow / N, Y0 = G.SkyRow % N, Num = FMath::Min3(Left, N - Y0, FMath::Max(N / 4, 8));
 		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>();
 		FillLight(GB, X, C, Tau, Mid, true);
+		if (CVarUnderSky.GetValueOnRenderThread() > 0) FillUnder(X, 1.0e9, View.ViewMatrices.GetViewOrigin().Z * 0.01);      // 高度給很大＝白天那份不扣（白天的海導演說好，不動）
 		X->OutCloud = GB.CreateUAV(Tex[Face]); X->TileMin = FUintVector2(0, Y0); X->TileMax = FUintVector2(N, Y0 + Num); X->ViewMin = FIntPoint::ZeroValue; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
 		X->CubeFace = Face; X->CubeSize = float(N); X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
 		if (CVarSkyCoarse.GetValueOnRenderThread() > 0) { X->StopT = .05f; X->LightTau = FMath::Max(X->LightTau, .8f); X->StepK = 1.5f; X->Detail = 0.f; X->Fast = FMath::Max(X->Fast, 2.f); }

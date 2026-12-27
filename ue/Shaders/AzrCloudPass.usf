@@ -310,6 +310,29 @@ uint CubeFace;
 float CubeSize;
 float3 CubeCam;
 Texture3D CubeAP;       // 引擎為這個拍攝點算的一圈空氣
+float4 AzrP_CubeAir(float3 dir, float t)
+{
+	return GetAerialPerspectiveLuminanceTransmittance(true, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize, float4(0.0, 0.0, 0.0, 1.0), dir * (t * 100.0) * CM_TO_SKY_UNIT,
+		CubeAP, View.CameraAerialPerspectiveVolumeSampler, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolutionInv, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution,
+		ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
+		ResolvedView.OneOverPreExposure, 1.0 / 0.00001);
+}
+// 海面映到的天也要扣掉雲底下曬不到太陽的空氣（算法同 ComposePS 的 AzrP_AirShade，改了要一起改）；海面高度當 0
+float3 AzrP_CubeShade(float3 dir, float T, float tCloud, float3 Lum)
+{
+	float3 prev = 0.0, front = 0.0, back = 0.0;
+	[loop] for (int i = 0; i < 14; i++)
+	{
+		const float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = 300000.0 * b * b, t = 0.5 * (t0 + t1), z = dir.z * t; if (z > AZRP_LITTOP) break;
+		const float3 I = AzrP_CubeAir(dir, t1).rgb; const float3 cover = AzrP_Under(dir, z, AzrP_Lit(z));
+		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * cover; front += dI * f; back += dI * (1.0 - f); prev = I;
+	}
+	const float3 m = AzrP_CubeAir(normalize(float3(-UnderL.xy, 0.36)), 300000.0).rgb, M = m / max(m.b, 1e-9);
+	const float3 all = front + back;
+	// 鏡頭前的空氣收薄時，天空本身沒有收薄：照透過幾成換算回整份
+	const float Ts = AzrP_CubeAir(dir, 300000.0).a, full = UnderK[1].w < 0.999 ? (1.0 - pow(saturate(Ts), 1.0 / max(UnderK[1].w, 0.01))) / max(1.0 - Ts, 1e-4) : 1.0;
+	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M) + AzrP_Keep(all, max(prev, all), M) * (T * full);
+}
 float3 AzrP_CubeDir(uint f, float2 u) { return f == 0 ? float3(1.0, -u.y, -u.x) : f == 1 ? float3(-1.0, -u.y, u.x) : f == 2 ? float3(u.x, 1.0, u.y) : f == 3 ? float3(u.x, -1.0, -u.y) : f == 4 ? float3(u.x, -u.y, 1.0) : float3(-u.x, -u.y, -1.0); }
 #endif
 #if !AZRP_CUBE
@@ -776,10 +799,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	{
 		// 雲和鏡頭之間的空氣（同引擎：一條視線用雲的平均距離算一次）
 #if AZRP_CUBE
-		float4 ap = GetAerialPerspectiveLuminanceTransmittance(true, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize, float4(0.0, 0.0, 0.0, 1.0), dir * (tAP * 100.0) * CM_TO_SKY_UNIT,
-			CubeAP, View.CameraAerialPerspectiveVolumeSampler, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolutionInv, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution,
-			ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-			ResolvedView.OneOverPreExposure, 1.0 / 0.00001);
+		float4 ap = AzrP_CubeAir(dir, tAP);
 #else
 		float3 rel = dir * (tAP * 100.0); float4 clip = mul(float4(cam + rel, 1.0), PrimaryView.TranslatedWorldToClip);
 		float4 ap = GetAerialPerspectiveLuminanceTransmittance(false, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize, clip, rel * CM_TO_SKY_UNIT,
@@ -793,6 +813,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		[branch] if (hz < 1.0) Lum += AzrP_HazeSky(dir) * ((1.0 - T) * (1.0 - hz));
 #endif
 	}
+#endif
+#if AZRP_CUBE
+	[branch] if (UnderK[0].w > 0.0) Lum -= AzrP_CubeShade(dir, T, T > 0.99 ? 1.0e9 : tAP, Lum);      // 可以是負的：疊上去時從天空扣
 #endif
 	Lum *= AZRP_STORE;
 #if AZRP_STATS
