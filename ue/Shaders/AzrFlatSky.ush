@@ -31,7 +31,7 @@ float AzrFlatSky_FarCloud(float CamZM, float SunZ, float t, float dz)
 {
 	const float a = CamZM / 1200.0, e = max(CamZM + dz * t, 0.0) / 1200.0, q = e - a, m = abs(q) < 1e-3 ? exp(-a) : (exp(-a) - exp(-e)) / q;
 	// 太陽低、從低雲底下看：海平線上 .4 度內（雲底在 150 km 外）漸漸只留一成。留四成會在金黃的天前面剩一條紅線（12-27 17:50、400 ft）；更高的地方照舊留四成，海平線不會空出沒有雲的一條。照視線角度換算的距離，不照每朵雲自己的距離：相鄰兩朵差幾百公里，會露出一塊塊黃邊【提案】
-	const float base = max(1300.0 - CamZM, 0.0) / max(dz, 1e-4), least = 0.4 - 0.3 * (1.0 - smoothstep(0.10, 0.25, SunZ)) * (1.0 - smoothstep(700.0, 1200.0, CamZM)) * smoothstep(150000.0, 350000.0, base);
+	const float base = max(1300.0 - CamZM, 0.0) / max(dz, 1e-4), least = 0.4 - 0.3 * (1.0 - smoothstep(0.10, 0.25, SunZ)) * (1.0 - smoothstep(450.0, 800.0, CamZM)) * smoothstep(150000.0, 350000.0, base);      // 800 m 以上不用：鏡頭離雲底近，這一帶只剩貼著海平線的一列，會變成一排斷斷續續的橘點（12-27 17:50、3,000 ft）
 	return lerp(1.0, least + (1.0 - least) * exp(-pow(max(t * 0.001 * m * lerp(0.006, 0.024, max(smoothstep(300.0, 900.0, CamZM), 1.0 - smoothstep(0.10, 0.25, SunZ))), 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75；400 ft 只用四分之一：用一半時 60 km 的雲比不開圈還淡（逐排明暗差 1.6 對 3.2），雲層專家要海平線上 2～3 排就看得到雲底（12-27）。只有白天這樣（SunZ＝太陽仰角的 sin，6 度以下照舊、15 度以上全用）：日落也減的話，遠雲會擋在金黃色的天前面，海平線變死紅（12-27 17:50、400 ft）【提案】
 }
 /** 白天遠雲和鏡頭之間的空氣當成多遠來算（m）：35 km 內照實，再遠漸漸降到每 1 km 只算 0.15 km（100 km 當 64、300 km 當 96）。
