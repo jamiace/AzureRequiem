@@ -45,7 +45,7 @@ UBT 選的是 MSVC 14.50.35741（資料夾 14.50.35717，Visual Studio 18 Commun
 整套一次跑：`NOSHOT=1 bash go53.sh`（會先把 `r43/tree.txt` 寫的樹倒進 `AzureRequiem`，**會蓋掉那裡還沒存的修改**）。
 
 - 每一步的紀錄：`content_real_名稱.txt`。
-- 漏接檢查看第 7 步的「遠處下彎漏接」。只有 `Local/M_F14_Dark`、`M_F14_Glass`、`M_F14_Skin` 可以放行；`islgate.py` 會判斷。說明在 `ue/docs/far-bend.md`。
+- 世界是平的（12-27 起），沒有遠處位移要接。檢查跑 `tools/ue/flat_world_check.py`，說明在 `ue/docs/flat-world.md`。
 - 第 5 步中途出現 Failed to compile 是正常的，以第 8 步為準。
 - 只改 `.ush` 也要重建對應的材質才會生效。
 

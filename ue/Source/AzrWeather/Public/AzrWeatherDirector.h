@@ -204,6 +204,8 @@ private:
 	bool bShVolReady = false;
 	bool bShTried = false;
 	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;              // ShHave＝有幾張能用
+	float ShOwe = 0.f;                                                                // 照秒數畫時欠了幾塊（azr.CloudShadowSec）
+	double ShSlow = 1.0;                                                              // 照秒數畫時一張要多幾倍格數
 	int32 ShTurn[3] = {};                                                             // 每張圖轉幾度、順光方向幾格（0＝不轉）
 	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
 	double ShLastEl = 1e9, ShLastAz = 0.0, ShElRate = 0.0, ShAzRate = 0.0;           // 太陽每格走幾度
@@ -304,6 +306,7 @@ private:
 	double LastDuskGlow = 0.0;      // 上一格套用的 SkyDuskGlow（含太陽高度的收放）
 	double AerialCamM = 0.0;      // 鏡頭高度（m），給高空的空氣遠近用
 	double LastRealAerial = -1.0, LastDuskLift = -1.0, LastOzone = -1.0, LastHorizonK = 1.0;
+	int32 LastLightRate = 0;      // azr.LightRate 上次套用的值
 	float LastDusk = 0.f, LastDuskGrow = -1.f;
 
 	azrw::Params Slots[2];

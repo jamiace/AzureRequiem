@@ -182,6 +182,7 @@ void SAzrMenu::Button(FPainter& P, TArray<FItem>& Items, const FString& Id, floa
 void SAzrMenu::Loading(FPainter& P) const
 {
 	const FColor Text(0xdf, 0xe9, 0xf2), Gold(0xf7, 0xc9, 0x48); TArray<FString> Rows; Info.LoadText.ParseIntoArray(Rows, TEXT("\n"));
+	if (Info.LoadPct <= 0 && Rows.Num() == 1) Rows[0] += FString::Printf(TEXT("（%d 秒）"), int32(FPlatformTime::Seconds() - Opened));      // 還在 0% 時進度條和光帶都不會動，用秒數讓人看得出沒有當掉【提案】
 	const float W = FMath::Min(420.f, Wide * .7f), X = (Wide - W) / 2, Msg = Rows.Num() * 24.f; float Y = (1080 - (51 + 14 + Msg + 14 + 6)) / 2;      // 標題行高 51、每行字 24、間隔 14、進度條 6，整疊上下置中
 	P.Box(0, 0, Wide, 1080, FColor(0x07, 0x0d, 0x14)); P.Text(TEXT("AZURE REQUIEM"), Wide / 2, Y + 25.5f, 34, Bold, Text, 1, 4.08f, 0); Y += 51 + 14;
 	for (const FString& R : Rows) { P.Text(R, Wide / 2, Y + 12, 16, Regular, Text, 1, 0, 0); Y += 24; } Y += 14;

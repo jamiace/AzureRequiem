@@ -350,6 +350,9 @@ bool AAzrJetPawn::Waiting()
 	if (bReady) return false;
 	FAzrPrewarm& Warm = FAzrPrewarm::Get(); azrload::Now N; N.warmReady = Warm.Tick(); const FIntPoint C = Warm.Count(); N.warmDone = C.X; N.warmAll = C.Y;
 	N.sec = FPlatformTime::Seconds(); N.tex = int32(IStreamingManager::Get().GetNumWantingResources()); N.made = PipelineStateCache::GetPSORuntimeCreationStats().TotalPSOCreations;
+	if (LoadLast > 0 && N.sec - LoadLast > LoadWorst) LoadWorst = N.sec - LoadLast;
+	if (LoadLast > 0 && N.sec - LoadLast > 1) UE_LOG(LogTemp, Display, TEXT("讀取中畫面停住 %.1f 秒（%.0f%%，%s）"), N.sec - LoadLast, Load.Percent(), *Warm.Doing());
+	LoadLast = N.sec;
 	const bool bDone = Load.Step(N);
 	// 字照網頁版 main.ts。網頁的「第一次啟動這個版本」「請保持視窗在前景」在這裡不成立，不寫
 	FString T = Load.At() == azrload::Bar::Phase::Warm ? FString::Printf(TEXT("正在預先編譯出擊用的著色器（%s，%d%%，之後出擊就不用再等）"), *Warm.Doing(), int32(Load.Percent()))
@@ -360,7 +363,7 @@ bool AAzrJetPawn::Waiting()
 	if (Load.Stuck() && !bLoadStuck) UE_LOG(LogTemp, Error, TEXT("讀取卡住：%s"), *T.Replace(TEXT("\n"), TEXT("　"))); bLoadStuck = Load.Stuck();
 	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
 	if (!bDone) return true;
-	bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = N.sec + 10; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒"), N.sec - LoadStart);
+	bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = N.sec + 10; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
 	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); if (Sound) Sound->Music(7); }
 	return false;
 }

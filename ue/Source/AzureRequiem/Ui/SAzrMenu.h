@@ -23,7 +23,7 @@ struct FAzrMenuHost
 struct FAzrMenuInfo
 {
 	double Seconds = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false; FString Gpu, Version, PadProblem;
-	double LoadPct = 0; FString LoadText;      // 讀取畫面：0～100、下面那幾行字（用換行分開）
+	double LoadPct = 0; FString LoadText = TEXT("正在載入 場景");      // 讀取畫面：0～100、下面那幾行字（用換行分開）
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
 };
 /** 這一格鍵盤按了什麼；上下左右是按住 */

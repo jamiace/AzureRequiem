@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """把 -AzrPerf 留下的引擎分項（csv/p??_set?_round?.csv）整理成每個繪圖步驟的毫秒。
 用法：python -I tools/ue/perf_csv.py <輸出資料夾> [門檻毫秒=0.5] [段落…]
-  段落寫「名稱=起-迄」，單位是分項檔開始記錄後的秒數（不含每趟開頭沒計時的那幾秒），例如飛行 9～14 秒、開頭 4 秒沒計時就寫 厚雲=5-10；不寫就是整趟。
+  段落寫「名稱=起-迄」，單位是分項檔開始記錄後的飛行秒數（以 -FPS=60 固定時間步算）（不含每趟開頭沒計時的那幾秒），例如飛行 9～14 秒、開頭 4 秒沒計時就寫 厚雲=5-10；不寫就是整趟。
 輸出：分項_全部.csv（每一欄都留）、分項.md（中位數超過門檻的，照大小排）。作廢的趟（perf_report.md 寫「作廢」）不算。
 另外輸出 對帳.md：每一格各自把所有步驟加起來，和顯示卡時間、整格時間比，看有沒有錢沒記到名字。
   中位數不能相加（有的步驟隔幾格才做一次，雲忽多忽少），所以對帳一律用平均。"""
@@ -23,7 +23,7 @@ def account(out, names, bad, lim, segs):
                     try: d[h] = float(x)
                     except ValueError: pass      # 空格或檔尾重印的標題
             if "FrameTime" not in d or "GPUTime" not in d: continue
-            t += d["FrameTime"] / 1000
+            t += 1 / 60      # 飛行路線是固定時間步 -UseFixedTimeStep -FPS=60，照真實耗時切會切錯段（ROG 12-27 查到）
             for n, a, b in segs:
                 if a <= t < b: acc.setdefault((n, s), []).append(d)
     L = ["# 對帳：每一格的時間有沒有都記到名字（毫秒，平均）", ""]

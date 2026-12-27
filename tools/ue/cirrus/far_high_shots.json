@@ -1,5 +1,5 @@
 {
- "note": "高空雲一路接到海平線（KitFar＋KitRound＋追蹤 190 km）。【提案】，只有離線小樣，未在 Unreal 實拍",
+ "note": "高空雲一路接到海平線（KitFar＋追蹤 190 km）。【提案】，只有離線小樣，未在 Unreal 實拍",
  "shots": [
   {
    "name": "日落08_高空接海平線",
@@ -64,7 +64,6 @@
     "CloudRealKitLit": 2.2,
     "SunCloudLight": 6,
     "CloudRealKitHaze": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12
@@ -139,7 +138,6 @@
     "CloudRealKitLit": 2.2,
     "SunCloudLight": 6,
     "CloudRealKitHaze": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12
@@ -203,7 +201,6 @@
     "PostWhiteTemp": 6000,
     "CloudRealKitCDir": 0.14,
     "CloudRealKitTeal": 0.35,
-    "CloudRealKitRound": 1,
     "CloudRealKitFar": 1,
     "CloudTracingHighKm": 190,
     "SunDiskBrightness": 0.12
@@ -250,7 +247,6 @@
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
     "CloudRealKitCDir": 0.12,
-    "CloudRealKitRound": 1,
     "CloudRealKitFar": 1,
     "CloudTracingMaxKm": 190
    },
@@ -296,7 +292,6 @@
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
     "CloudRealKitCDir": 0.12,
-    "CloudRealKitRound": 1,
     "CloudRealKitFar": 1,
     "CloudTracingMaxKm": 190,
     "CloudTracingHighKm": 190
@@ -343,7 +338,6 @@
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
     "CloudRealKitCDir": 0.18,
-    "CloudRealKitRound": 1,
     "CloudRealKitFar": 1,
     "CloudTracingMaxKm": 190
    },
@@ -389,7 +383,6 @@
     "CloudRealKitARag": 1.4,
     "SkyRealHorizon": 3,
     "CloudRealKitCDir": 0.18,
-    "CloudRealKitRound": 1,
     "CloudRealKitFar": 1,
     "CloudTracingMaxKm": 190,
     "CloudTracingHighKm": 190
@@ -452,7 +445,6 @@
     "CloudTracingMaxKm": 190,
     "PostWhiteTemp": 6000,
     "CloudRealKitCDir": 0.16,
-    "CloudRealKitRound": 1,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12
    },
@@ -521,7 +513,6 @@
     "SkyDuskGlow": 0,
     "CloudRealKitHaze": 0.15,
     "CloudRealKitLit": 0.2,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitCDir": 0.2,
     "CloudRealKitFar": 1,

@@ -15,7 +15,7 @@ def longest(b):
     return m
 def measure(T, el, ft):
     """空帶＝海平線上方 0.15～1.5 度裡大半沒有雲（透光 0.6 以上）的方位，連起來最長幾度；20,000 ft 以上人在雲上面，海平線上方本來就沒雲，改看海平線下方 0.1～1.5 度。偏一邊＝最多和最少的半圈，雲量差多少"""
-    dip = np.degrees(np.sqrt(2 * ft * .3048 / 6360e3)); e = el[:, 0]; deg = 360 / T.shape[1]; hi = ft >= 20000; b = (e > -dip - 1.5) & (e < -dip - .1) if hi else (e > -dip + .15) & (e < -dip + 1.5); gap = (T[b] > .6).mean(0) > .6; low = ft < 9000
+    e = el[:, 0]; deg = 360 / T.shape[1]; hi = ft >= 20000; b = (e > -1.5) & (e < -.1) if hi else (e > .15) & (e < 1.5); gap = (T[b] > .6).mean(0) > .6; low = ft < 9000
     s = (e > 1.5) & (e < 35) if low else (e < 0) & (e > -25); c = (T[s] < .5).mean(0); half = np.array([np.roll(c, -i)[:len(c) // 2].mean() for i in range(len(c))])
     return dict(gap=longest(gap) * deg, gap_all=gap.mean() * 100, cover=c.mean() * 100, side=(half.max() - half.min()) * 100)
 def main():
