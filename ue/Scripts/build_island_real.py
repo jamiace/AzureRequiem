@@ -79,6 +79,9 @@ def isle_inputs(g):
     return out + [("IsMix", e), ("CastK", k)]
 
 
+SHUT = "float Shut = 0.0; [branch] if (IsBox.w > 0.0 && SunD.z > 0.0) Shut = 1.0 - AzrIsle_Lit(W, IsA, IsB, IsBox, IsAxA, IsAxB, IsMix); "      # 樹：這一點被別的山擋住太陽幾成
+
+
 def day_fill(g, e, base, n, n0, left=None):
     """白天背光坡的天光補光；SkyIslandFill＝0 時原樣；補多少跟著太陽、月亮的高度走（C++ ShadowFill）；朝著太陽但被別的山擋住的坡，看山影圖才知道在影子裡【提案】"""
     more = [("Left", left), ("Amb", g.isle_amb), ("AmbK", g.param("IsleAmbient"))] if left is not None else []
@@ -134,11 +137,11 @@ def canopy(g, base, nrm, rough, spec, wp, vn):
     if none is None or None in t:
         return base, nrm, rough, spec
     grid = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(grid, "parameter_name", "CanopyGrid"); bw.setp(grid, "default_value", U.LinearColor(0, 0, 21, 0))
-    c = g.custom("樹冠：畫在地面", "AzrIslandOut I; I.Base = B; I.N = N; I.Rough = R; I.Spec = S; I.Rock = 0.0; if (Grid.w > 0.5) { AzrCanopyIn G; G.o = Grid.xy; G.step = Grid.z; G.n = Grid.w; "
-                 "I = AzrCanopy_Apply(I, Cells, Cover, CoverSampler, TA, TASampler, TN, TNSampler, TH, THSampler, G, Map, MapSampler, W, N0, Cam, SunD.xyz); } OutN = I.N; OutRough = I.Rough; OutSpec = I.Spec; return I.Base;",
+    c = g.custom("樹冠：畫在地面", SHUT + "AzrIslandOut I; I.Base = B; I.N = N; I.Rough = R; I.Spec = S; I.Rock = 0.0; if (Grid.w > 0.5) { AzrCanopyIn G; G.o = Grid.xy; G.step = Grid.z; G.n = Grid.w; "
+                 "I = AzrCanopy_Apply(I, Cells, Cover, CoverSampler, TA, TASampler, TN, TNSampler, TH, THSampler, G, Map, MapSampler, W, N0, Cam, SunD.xyz, Shut); } OutN = I.N; OutRough = I.Rough; OutSpec = I.Spec; return I.Base;",
                  [("B", base), ("N", nrm), ("R", rough), ("S", spec), ("Cells", g.texparam(none, "CanopyCells")), ("Cover", g.texparam(none, "CanopyCover")), ("TA", g.texobj(t[0])), ("TN", g.texobj(t[1])), ("TH", g.texobj(t[2])), ("Map", g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))),
-                  ("Grid", (grid, "RGBA")), ("W", wp), ("N0", vn), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("SunD", g.param("SunDirection"))],
-                 F3, include=CAN, outputs=[("OutN", F3), ("OutRough", F1), ("OutSpec", F1)])
+                  ("Grid", (grid, "RGBA")), ("W", wp), ("N0", vn), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("SunD", g.param("SunDirection"))] + isle_inputs(g),
+                 F3, include=[CAN, ISH], outputs=[("OutN", F3), ("OutRough", F1), ("OutSpec", F1)])
     one = lambda o, t_: g.custom("樹冠：取" + o, "return X;", [("X", (c, o))], t_, include=USH)
     return c, one("OutN", F3), one("OutRough", F1), one("OutSpec", F1)
 
@@ -214,9 +217,9 @@ def card(g):
     tl = g.custom("樹圖片：往鏡頭（樹叢座標）", "return normalize(float3(dot(To, Ax), dot(To, Ay), dot(To, Az)));", [("To", to), ("Ax", ax[0]), ("Ay", ax[1]), ("Az", ax[2])], F3, include=CAN)
     k = g.custom("樹圖片：淡入淡出", "return AzrCanopy_CardK(O * 0.01, Cam * 0.01, Up, Ridge);", [("Ridge", ridge), ("O", o), ("Cam", cam), ("Up", up)], F1, include=CAN)
     up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); none = canopy_tex("T_AzrCanopyNone")
-    h = g.custom("樹圖片：取樣", "float2 q = float2(UV.x - 0.5, 0.5 - UV.y); float3 T = normalize(To), U = normalize(Up); AzrCardHit C = AzrCard_At(TC, TCSampler, TT, TTSampler, q, ddx(q), ddy(q), normalize(ToL)); "
-                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(Map, MapSampler, C, OutN, U, W, Cam, SunD.xyz);",
-                 [("Map", g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))), ("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=CAN, outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
+    h = g.custom("樹圖片：取樣", SHUT + "float2 q = float2(UV.x - 0.5, 0.5 - UV.y); float3 T = normalize(To), U = normalize(Up); AzrCardHit C = AzrCard_At(TC, TCSampler, TT, TTSampler, q, ddx(q), ddy(q), normalize(ToL)); "
+                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz, Shut); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(Map, MapSampler, C, OutN, U, W, Cam, SunD.xyz, Shut);",
+                 [("Map", g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))), ("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))] + isle_inputs(g), F3, include=[CAN, ISH], outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
     n = g.custom("樹圖片：取法線", "return X;", [("X", (h, "OutN"))], F3, include=USH)
     g.prop(g.custom("樹圖片：取形狀", "return X;", [("X", (h, "OutMask"))], F1, include=USH), MP.MP_OPACITY_MASK); g.prop(n, MP.MP_NORMAL)
     grove_look(g, wp, n, h, g.custom("樹圖片：取透光", "return X;", [("X", (h, "OutThin"))], F1, include=USH))
