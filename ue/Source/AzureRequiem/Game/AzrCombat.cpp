@@ -46,11 +46,12 @@ void FAzrCombat::Leave()
 
 bool FAzrCombat::Locked() const { return Sim && !Sim->player->weapons->locks.empty() && Sim->player->weapons->locks[0].locked; }
 bool FAzrCombat::OnBigTarget() const { return Sim && Range && Range->targets.size() > 3 && Sim->player->target == Range->targets[3]; }
-void FAzrCombat::Warm(const FVector& EyeCm, const FVector& Ahead) { if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); }
+void FAzrCombat::Warm(const FVector& EyeCm, const FVector& Ahead) { Hud.BuildMap(); if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); }
 
 void FAzrCombat::Press(const FKeys& K)
 {
 	Keys.bGun = K.bGun; Keys.bFireHeld = K.bFireHeld; Keys.bTrack = K.bTrack; Keys.bFire |= K.bFire; Keys.bFlare |= K.bFlare;
+	if (K.bRadar) Hud.NextRadar();
 	if (!Sim || !Sim->player->alive) return;
 	if (K.bWeapon) { Sim->player->weapons->cycle(); Sim->retargetForWeapon(*Sim->player); }
 	if (K.bTarget) Sim->cycleTarget(*Sim->player);
@@ -86,8 +87,11 @@ void FAzrCombat::Events()
 			Boomed(*E.pos, (E.victim && E.victim->ground ? 1.6 : 2.4) * COMMON().boomAircraft); if (E.killer == Me) Hud.Band("DESTROYED", true);
 			if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 1500) Cam->AddShake(.7 * (1 - Far / 1500));
 		}
-		// 打靶場只寫【命中】（同網頁版 Range.ts），不寫打中機身哪裡
-		else if (T == "missileEnd" && !Range && E.missile && E.missile->owner == Me)
+		else if (T == "damage") { if (E.target == Me) { const bool bGun = E.cause == "GUN"; if (const auto L = HIT_ZONE_LABEL().find(E.part); L != HIT_ZONE_LABEL().end()) Hud.Toast("DAMAGE  " + L->second + (E.part == "cockpit" ? "  DIRECT HIT" : "")); Cam->AddShake(bGun ? .35 : 1.2); } }
+		else if (T == "decoyed") { if (E.by == Me) Hud.Toast("熱焰彈誘開了來襲飛彈"); }
+		else if (T == "noFire") { if (E.reason != "EMPTY" && E.reason != "RELOADING") Hud.Toast(E.reason, 1.6); }      // 沒彈、裝填中：網頁版只有聲音，兵裝清單的 --- 和百分比就看得出來
+		else if (T == "railHit") { if (E.owner == Me) Hud.Band(E.target && E.target->alive ? "HIT" : "DESTROYED", true); }
+		else if (T == "missileEnd" && E.missile && E.missile->owner == Me)
 		{
 			if (E.missile->outcome != "hit") Hud.Band("MISSED", false);
 			else if (E.missile->target && E.missile->target->alive)

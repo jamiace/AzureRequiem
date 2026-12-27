@@ -82,6 +82,8 @@ bool groundDanger(const XYZ& p, const XYZ& v);
 // ---- 雷達、畫面用的輪廓（Float32Array → std::vector<float>，[x0, z0, x1, z1, …] 世界座標）
 std::vector<std::vector<float>> islandContours(int i, double level, int step = 2, double tol = 25, double minArea = 40000);
 double radarContourLevel(const Island& isl);
+/** 只有 UE 版有：同一種輪廓，但高度讀 TERRAIN().height（畫面上的山） */
+std::vector<std::vector<float>> shownContours(const Island& isl, double level, int cells = 160, double tol = 25, double minArea = 40000);
 void warmIslandContours();
 const std::vector<float>& islandCoast(const Island& isl);
 

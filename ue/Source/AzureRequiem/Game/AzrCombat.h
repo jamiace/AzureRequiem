@@ -18,7 +18,7 @@ class FAzrCombat
 {
 public:
 	/** 這一格玩家按了什麼。單次的（發射、熱焰彈、換兵裝、換目標）按下那一格是 true */
-	struct FKeys { bool bGun = false, bFire = false, bFireHeld = false, bFlare = false, bWeapon = false, bTarget = false, bTrack = false; };
+	struct FKeys { bool bGun = false, bFire = false, bFireHeld = false, bFlare = false, bWeapon = false, bTarget = false, bTrack = false, bRadar = false; };
 
 	void Init(UWorld* World, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake);
 	/** 重新起飛：彈藥全滿、飛彈和標靶歸零。bRange：進打靶場 */
@@ -34,6 +34,10 @@ public:
 	void Step(double Dt, const azr::AircraftState& Air, const azr::ControlInput& In, double Hull, bool bDead);
 	/** 每格：把飛彈、標靶、曳光彈擺到畫面上。Frac：這一格落在前後兩步之間的哪裡（0～1） */
 	void Draw(double Frac, const FVector& EyeM);
+	/** 中央的警告：飛彈來襲、被鎖定、快撐不住、出界。和 PULL UP、STALL 一起排，所以要在畫飛行那一份之前拿 */
+	std::vector<azr::HudWarn> Warnings() const { return Sim ? azr::CombatHud::Warnings(*Sim) : std::vector<azr::HudWarn>(); }
+	/** 雷達下面那一行的天氣和時刻 */
+	void Env(const FString& Weather, double Hour) { Hud.Env(TCHAR_TO_UTF8(*Weather), Hour); }
 	void DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt);
 	void ViewDir(const azr::V3& D);
 	const azr::V3* TrackPoint();      // 鏡頭注視用：選定的目標在哪，沒有就是空的

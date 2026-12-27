@@ -23,6 +23,7 @@ public:
 	bool bWarm = false;      // 等開場時先把會用到的字全部做好，飛行中第一次出現才不會卡一下
 
 private:
+	int32 PaintList(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudList& Src, float K) const;
 	void PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K) const;
 	TSharedPtr<const FCompositeFont> Face;
 };

@@ -282,6 +282,13 @@ std::vector<std::vector<float>> islandContours(int i, double level, int step, do
   return loops;
 }
 double radarContourLevel(const Island& isl) { return jsRound(isl.h * 0.45); }
+std::vector<std::vector<float>> shownContours(const Island& isl, double level, int cells, double tol, double minArea) {
+  const double b = isl.r * ISLAND_EXTENT, cell = 2 * b / cells; const int W = cells + 3;
+  // 取樣的方框會伸到隔壁的島：那些點歸隔壁，這裡當作海，不然方框邊緣會多出直線
+  const auto near = [](const Island& i, double x, double z) { return ((x - i.x) * (x - i.x) + (z - i.z) * (z - i.z)) / (i.r * i.r); };
+  const auto mine = [&](double x, double z) { const double d = near(isl, x, z); for (const Island& i : ISLANDS()) if (&i != &isl && near(i, x, z) < d) return false; return true; };
+  return gridContours(W, W, [&](int ix, int iz) { const double x = isl.x - b + ix * cell, z = isl.z - b + iz * cell; return mine(x, z) ? terrainHeight(x, z) : 0.0; }, isl.x - b - cell, isl.z - b - cell, cell, level, tol, minArea);
+}
 void warmIslandContours() {
   auto& L = T().islands;
   for (size_t i = 0; i < L.size(); i++) { islandContours(int(i), 0); islandContours(int(i), radarContourLevel(L[i])); }

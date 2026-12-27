@@ -102,8 +102,10 @@ void FlightHud::Build(HudList& out, const AircraftState& s, const HudView& view,
     Tape(L - 8 * k, -1, kt, 10); Pent(p, L - 27 * k, cy, 1, "SPEED", Num(kt), spCol); Tape(R + 8 * k, 1, ft, 50); Pent(p, R + 27 * k, cy, -1, "ALT", Num(ft), HudColor::Hud);
   }
   p.ox = p.oy = 0; p.alpha = 1;
-  // 警告：PULL UP 在上、STALL 在下，每 .2 秒閃一次
-  if (long(std::floor(clock / 0.2)) % 2 == 0) { double y = cy - 150 * k; if (pullUp) { p.Text("PULL UP", cx, y, 30, HudColor::Alert, 0); y += 38 * k; } if (s.stalled || s.stallWarn) p.Text("STALL", cx, y, 30, HudColor::Alert, 0); }
+  // 警告：只放最重要的兩項，每 .2 秒閃一次
+  std::vector<HudWarn> list = pl.warns; if (s.stalled || s.stallWarn) list.push_back({"STALL", HudColor::Alert, 30, true, 2}); if (pullUp) list.push_back({"PULL UP", HudColor::Alert, 30, true, 0});
+  std::stable_sort(list.begin(), list.end(), [](const HudWarn& a, const HudWarn& b) { return a.pr < b.pr; }); const bool lit = long(std::floor(clock / 0.2)) % 2 == 0; double y = cy - 150 * k;
+  for (size_t i = 0; i < list.size() && i < 2; i++) { if (!list[i].flash || lit) p.Text(list[i].t, cx, y, list[i].size, list[i].col, 0); y += (list[i].size + 8) * k; }
 }
 
 } // namespace azr
