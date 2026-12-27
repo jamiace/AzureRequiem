@@ -20,7 +20,7 @@ namespace
 constexpr FColor Line(0x2f, 0x47, 0x64), Ink(0xe9, 0xef, 0xf3), Muted(0x94, 0xa7, 0xba), Signal(0xf4, 0xc4, 0x30), Friend(0x5f, 0xbc, 0xff), Hostile(0xff, 0x6a, 0x55), Ok(0x8d, 0xff, 0xa0), Panel(0x17, 0x26, 0x3a), Panel2(0x1e, 0x31, 0x49), Well(0x0f, 0x1b, 0x29), SegBack(0x0d, 0x18, 0x25), OnSignal(0x1a, 0x14, 0x00);
 namespace Ac { constexpr FColor Cyan(0x9f, 0xdc, 0xff), Silver(0xee, 0xf4, 0xfa), Dim(185, 210, 235), Edge(120, 185, 255); }
 constexpr FColor White(255, 255, 255), Black(0, 0, 0), Native(59, 59, 59), NativeEdge(133, 133, 133);      // Native：瀏覽器自己畫的下拉選單、輸入框（深色）
-const TCHAR* WeatherName[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧")};      // 順序同 azrw::EWeather
+const TCHAR* WeatherName[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")};      // 前六個順序同 azrw::EWeather；最後一個＝晴＋azr.VividDay 1，隨機換天氣不會抽到
 enum EWeight { Regular, Semi, Bold, Serif };
 FLinearColor Tint(const FColor& C, float A) { FLinearColor L = FLinearColor::FromSRGBColor(C); L.A = A; return L; }
 FColor WithA(FColor C, float A) { C.A = uint8(FMath::Clamp(A, 0.f, 1.f) * 255 + .5f); return C; }
@@ -222,7 +222,7 @@ void SAzrMenu::Title(FPainter& P, TArray<FItem>& Items) const
 	// 左下角小字：版本、顯示卡、手把
 	TArray<FString> Small; if (!Info.Version.IsEmpty()) Small.Add(FString::Printf(TEXT("第 %s 版。"), *Info.Version)); if (!Info.Gpu.IsEmpty()) Small.Add(TEXT("顯示卡：") + Info.Gpu);
 	Small.Add(Info.Sticks && !Info.Sticks->empty() ? TEXT("已偵測到手把：") + FString(UTF8_TO_TCHAR(Info.Sticks->front().name.c_str())).Left(48) : !Info.PadProblem.IsEmpty() ? TEXT("手把：") + Info.PadProblem : FString(TEXT("未偵測到手把，可用鍵盤操作；接上手把（任何廠牌）後按任一鍵即可啟用。")));
-	for (int32 I = 0; I < Small.Num(); I++) { const float Y = 1072 - (Small.Num() - I - .5f) * 15.95f; P.Text(Small[I], 12, Y + 1, 11, Regular, Black, .8f); P.Text(Small[I], 12, Y, 11, Regular, FColor(235, 244, 255), .62f); }
+	for (int32 I = 0; I < Small.Num(); I++) { const float Y = 1072 - (Small.Num() - I - .5f) * 23; P.Text(Small[I], 12, Y + 1, 16, Regular, Black, .8f); P.Text(Small[I], 12, Y, 16, Regular, FColor(235, 244, 255), .62f); }
 }
 
 // ================================================================= 暫停
@@ -253,7 +253,7 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	P.Text(TEXT("↑↓ 選擇　Enter／× 確定　Esc／○ 返回戰鬥"), X, 1004.9f, 13, Regular, Ac::Dim, .6f, 1.82f); const FString Ver = Info.Version.IsEmpty() ? FString(TEXT("AZURE REQUIEM")) : TEXT("AZURE REQUIEM  v") + Info.Version; P.Text(Ver, W * .976f - (W - 1664.8f > 0 ? X0 : 0), 33.4f, 11, Regular, Ac::Dim, .4f, 3.3f, 1);
 
 	// 右下：測試與除錯
-	struct FTool { FString T; TFunction<void()> F; }; const TArray<FTool> Tools = {{TEXT("自動飛行（AI 代飛）"), nullptr}, {TEXT("空拍機模式"), nullptr}, {TEXT("打靶場"), nullptr}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), nullptr}, {TEXT("除錯面板"), Host.DebugPanel},
+	struct FTool { FString T; TFunction<void()> F; }; const TArray<FTool> Tools = {{TEXT("自動飛行（AI 代飛）"), nullptr}, {TEXT("空拍機模式"), nullptr}, {Info.bRange ? TEXT("離開打靶場") : TEXT("打靶場"), Host.Range}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), nullptr}, {TEXT("除錯面板"), Host.DebugPanel},
 		{TEXT("核爆演出測試"), nullptr}, {FString(), nullptr}, {TEXT("日夜與天氣測試"), [this]() { M->bAtmosphere = !bAtmosphere; if (bAtmosphere) { M->Focus = TEXT("at:weather"); AtHour = Info.Hour; AtSpeed = Info.SecPerHour; AtWeather = Info.Weather; bAtAuto = Info.bAutoHour; bAtRandom = Info.bAutoWeather; } }}, {TEXT("體積雲診斷（開／關）"), nullptr}, {TEXT("雲的光線（F8）"), nullptr}, {TEXT("雲的效能（F9）"), nullptr},
 		{TEXT("開始效能錄製"), nullptr}, {TEXT("匯出效能錄製 JSON"), nullptr}, {Info.bFullscreen ? TEXT("離開全螢幕") : TEXT("全螢幕"), Host.Fullscreen}, {TEXT("換個地方重飛"), Host.Elsewhere}, {TEXT("設定飛行搖桿"), Host.StickWizard}, {TEXT("截圖"), Host.Shot}};
 	const float Pw = 560, Px = FMath::Min(X0 + 1568.8f, W - 64) - Pw, Rows = 6, Ph = 44.6f + Rows * 39 - 5 + 28 + 18 + (bAtmosphere ? 260.6f : 0), Py = 1015.2f - Ph;
@@ -279,7 +279,7 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 		const FBox2f R(FVector2f(X1, Yc - H / 2), FVector2f(X1 + Wd, Yc + H / 2)); P.Round(X1, Yc - H / 2, Wd, H, 1, Focus == Id && bArrow ? FColor(107, 107, 107) : Native, 1, NativeEdge); P.Text(T, X1 + 5, Yc, 16, Regular, Ink); if (bArrow) P.Lines({FVector2f(X1 + Wd - 15.5f, Yc - 2), FVector2f(X1 + Wd - 11.5f, Yc + 2), FVector2f(X1 + Wd - 7.5f, Yc - 2)}, White, 1, 2); Ring(P, R, Id);
 		Items.Add({Id, R, [this, Side, Id]() { M->Focus = Id; Host.Click(); Side(1); }, Side, nullptr, false, false, true}); };
 	const int32 Min = FMath::RoundToInt(AtHour * 60) % 1440; P.Text(TEXT("目標時刻（24 小時制）"), Ax + 14, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:hour"), Ax + 187.8f, Ay + 101.3f, 67, 31, FString::Printf(TEXT("%02d:%02d"), Min / 60, Min % 60), false, [this](int32 D) { AtHour = FMath::Fmod(FMath::RoundToDouble(AtHour * 2 + D) / 2 + 24, 24.0); });
-	P.Text(TEXT("目標天氣"), Ax + 267, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:weather"), Ax + 340, Ay + 101.3f, 170, 29, WeatherName[FMath::Clamp(AtWeather, 0, 5)], true, [this](int32 D) { AtWeather = (AtWeather + D + 6) % 6; });
+	P.Text(TEXT("目標天氣"), Ax + 267, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:weather"), Ax + 340, Ay + 101.3f, 170, 29, WeatherName[FMath::Clamp(AtWeather, 0, 6)], true, [this](int32 D) { AtWeather = (AtWeather + D + 7) % 7; });
 	P.Text(TEXT("日夜速度"), Ax + 14, Ay + 141.3f, 16, Regular, Ink); Field(TEXT("at:speed"), Ax + 87, Ay + 141.3f, 170, 29, FString::Printf(TEXT("每 %g 秒一小時"), AtSpeed), true, [this](int32 D) { const double V[] = {5, 10, 15, 30, 60, 360, 450, 600}; int32 I = 0; while (I < 7 && V[I] < AtSpeed) I++; AtSpeed = V[(I + D + 8) % 8]; });      // 後三個是遊戲正常的 10、8、6 倍速，前五個只給測試快轉
 	const auto Check = [&](const TCHAR* Id, float X1, float Yc, const TCHAR* T, bool& bV) {
 		const FBox2f R(FVector2f(X1, Yc - 6.5f), FVector2f(X1 + 13, Yc + 6.5f)); if (bV) { P.Round(X1, Yc - 6.5f, 13, 13, 2.5f, FColor(0x99, 0xc8, 0xff), 1, FColor(0x99, 0xc8, 0xff)); P.Lines({FVector2f(X1 + 3, Yc), FVector2f(X1 + 5.5f, Yc + 2.7f), FVector2f(X1 + 10, Yc - 3)}, FColor(0x3b, 0x3b, 0x3b), 1, 2); } else P.Round(X1, Yc - 6.5f, 13, 13, 2.5f, Native, 1, NativeEdge);
@@ -450,15 +450,17 @@ void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 	if (Now == EAzrPage::Title) { if (Revealed < 0 || !Sy) return; TitleSel = (TitleSel + Sy + 4) % 4; Host.Click(); return; }
 	const FItem* Cur = All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	if (!Cur) { const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; }); Focus = Pr ? Pr->Id : All[0].Id; Host.Click(); return; }
-	if (Sx < 0 && Now == EAzrPage::Settings && Cur->R.Min.X > 284)      // 右邊內容裡，左邊沒有東西了：回到左邊的分類。網頁版在這裡按左沒有反應或跳去別列，手把回不去；分段按鈕、滑桿要先到最左邊，按著不放不會跳走
+	if (Sx < 0 && Now == EAzrPage::Settings && Cur->R.Min.X > 284)      // 右邊內容裡，左邊沒有東西了：回到左邊的分類。網頁版在這裡按左沒有反應或跳去別列，手把回不去；分段按鈕、滑桿要先到最左邊，按著不放不會跳走。最上面的「完成」也一樣，不然會斜著跳到滑桿上
 	{
-		const FVector2f A = Cur->R.GetCenter(); const bool bOut = Cur->Side ? Cur->bLeftEnd : A.Y > 74.7f && !All.ContainsByPredicate([&](const FItem& I) { const FVector2f B = I.R.GetCenter(); return B.X > 284 && B.X < A.X - 4 && FMath::Abs(B.Y - A.Y) < 20; });
+		const FVector2f A = Cur->R.GetCenter(); const bool bOut = Cur->Side ? Cur->bLeftEnd : !All.ContainsByPredicate([&](const FItem& I) { const FVector2f B = I.R.GetCenter(); return B.X > 284 && B.X < A.X - 4 && FMath::Abs(B.Y - A.Y) < 20; });
 		if (bOut) { if (!bRepeat) { Focus = FString::Printf(TEXT("tab%d"), int32(Tab)); Host.Click(); } return; }
 	}
+	if (!bRepeat) bLanded = false;
+	if (Sx && Cur->Side && bLanded) return;      // 按著左右不放才剛移到這一格：放開再按才會改數值
 	if (Sx && Cur->Side) { const bool bSeg = !Cur->bValue; Cur->Side(Sx); if (!bSeg) Host.Click(); return; }      // 分段按鈕：真的換了才有聲音
 	const FVector2f C = Cur->R.GetCenter(); const FItem* Best = nullptr; float Score = 1e9f;
 	for (const FItem& I : All) { if (&I == Cur) continue; const FVector2f V = I.R.GetCenter() - C; const float Along = V.X * Sx + V.Y * Sy; if (Along <= 4) continue; const float Q = Along + FMath::Abs(V.X * Sy - V.Y * Sx) * 2.2f; if (Q < Score) { Score = Q; Best = &I; } }
-	if (Best) { Focus = Best->Id; ToBody(*Best); Host.Click(); }
+	if (Best) { bLanded = Sx != 0; Focus = Best->Id; ToBody(*Best); Host.Click(); }
 }
 void SAzrMenu::Press(const FItem& I) { if (I.Act) { const TFunction<void()> F = I.Act; F(); } }
 void SAzrMenu::Confirm()

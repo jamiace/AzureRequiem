@@ -30,13 +30,26 @@ class Sim
 {
 public:
 	std::vector<Puff> pool[KindCount]; std::vector<Spark> sparks; std::vector<Wave> waves;
-	double flashT = 1, flashS = 0; P3 flashP; double flashLife = .35;      // 照亮四周的閃光：強度 2.5e6 × S × (1 − t)²
+	double flashT = 1, flashS = 0; P3 flashP; double flashLife = .35;      // 照亮四周的閃光：強度 flashI × (1 − t)²；給雲的那盞一律 2.5e6 × S
+	double flashI = 0, flashR = kFlashFar; static constexpr double kFlashFar = 4000;      // 照地面的強度和最遠照到幾公尺（SetFlash）
 	std::function<double(double, double)> ground = [](double, double) { return 0.0; };      // 地面高度，海是 0
 	P3 followP;      // 音爆的震波跟著飛機
 	uint32_t seed = 1;
+	// 曳光彈、飛彈尾焰、發光處：每一格由外面（Game/AzrCombat）整份重填，不在這裡推進
+	struct Tracer { P3 head, tail; }; std::vector<Tracer> tracers;      // 網頁最多畫 600 發
+	struct Jet { P3 tail, back; double rad = .12, len = 1; }; std::vector<Jet> jets;      // 飛彈火箭尾焰：尾端、往後的方向、彈體粗細、長短（每格 .85～1.15 抖動）
+	struct Lamp { P3 p; float r = 1, g = 1, b = 1; double cd = 0, range = 0; bool ground = false; }; std::vector<Lamp> lamps;      // cd＝網頁的光強；ground＝也照地面、海、機身（只有最近兩枚飛彈），其餘只照雲
 
-	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || flashT < 1; }
-	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); flashT = 1; }
+	/** 網頁的火光貼著地面（離坡面約 1.5 m）、地形是平滑的，光斜著擦過去：地面亮度＝I × 1.5 ÷ d³，撞點附近一圈爆白、再遠就暗。
+	 *  這裡的岩面凹凸，朝著火光的小面吃滿 I ÷ d²，整座山都亮。所以在地上爆炸時換成同樣大小的一圈：爆白半徑 D＝(I × 1.5 ÷ 16)^⅓，岩面朝光取 .4，強度＝16 D² ÷ .4，到 2.71 D（網頁暗到二十分之一）為止。
+	 *  海面是平的、空中爆炸離地遠，兩邊本來就一樣，照網頁的 2.5e6 × S */
+	void SetFlash(P3 pos, double S, bool Land)
+	{
+		flashP = pos; flashT = 0; flashS = S; flashI = 2.5e6 * S; flashR = kFlashFar; if (!Land) return;
+		const double D = std::cbrt(flashI * 1.5 / 16); flashI = 16 * D * D / .4; flashR = 2.71 * D;
+	}
+	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || !tracers.empty() || !jets.empty() || flashT < 1; }
+	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); flashT = 1; }
 
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
@@ -69,7 +82,7 @@ public:
 		}
 		Sparks(pos, Round(55 + 45 * S), 150 + 90 * S, 1.7, Gr ? .6 : .15);
 		if (S >= .25) { Wave w; w.p = pos; w.size = S; w.life = (S >= .8 ? .55 : .45) + .12 * S; AddWave(w); }
-		if (S >= .8) { flashP = pos; flashT = 0; flashS = S; }
+		if (S >= .8) SetFlash(pos, S, Gr && !Sea);
 		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
 		if (Gr)
 		{
@@ -110,6 +123,37 @@ public:
 		const double c = Heavy ? .12 : .4; Emit(Smoke, p, {R(-3, 3), R(-3, 3), R(-3, 3)}, Heavy ? 2.6 : 1.6, 3, Heavy ? 16 : 9, c, c, c, Heavy ? .7 : .4, 1, 3);
 		if (Heavy && R01() < .4) Emit(Fire, p, {R(-4, 4), R(-4, 4), R(-4, 4)}, .25, 5, 2, 1, .55, .15, .9, 1);
 	}
+	// ---- 兵裝（Effects.ts 的 spark、splash、missileTrail、flare、smokeColumn）
+	/** 機砲打中的火花 */
+	void HitSpark(P3 p) { for (int i = 0; i < 4; i++) { const P3 V{R(-40, 40), R(-40, 40), R(-40, 40)}; Emit(Fire, p, V, R(.12, .3), 2.5, .5, 1, .85, .4, 1, 3); } }
+	/** 砲彈落海 */
+	void Splash(P3 p) { Emit(Smoke, p, {0, 0, 14}, .7, 3, 9, .9, .95, 1, .6, 2); }
+	/** 飛彈尾煙：Prev → P 是這一步（1/60 秒）飛過的一段。發動機燒完後只剩很淡的一條 */
+	void MissileTrail(P3 Prev, P3 P, bool bBurning)
+	{
+		const P3 D = P - Prev; const double L = Len(D); if (L < 1e-3) return;
+		const P3 Tail = P - D * (2.8 / L); const int N = std::clamp(Round(L / 3.2), 2, 24);
+		for (int i = 0; i < N; i++)
+		{
+			const double t = (i + R01()) / N; const P3 Q = Prev + (Tail - Prev) * t, V{R(-2, 2), R(-2, 2), R(-2, 2)};
+			if (!bBurning) { Emit(Smoke, Q, V, R(2.5, 3.5), 2.2, 10, .85, .85, .88, .25, 1, 1); continue; }
+			const double Lf = R(7, 10), S1 = R(28, 40); Emit(Smoke, Q, V, Lf, 5.5, S1, .92, .92, .94, .8, .9, 1);
+			if (i % 3 == 0) { const P3 W{R(-1, 1), R(-1, 1), R(-1, 1)}; Emit(Fire, Q, W, R(.12, .22), 3.2, 1.2, 1, .5, .16, .3, 0); }
+		}
+	}
+	/** 熱焰彈：每 1/60 秒一次 */
+	void FlareGlow(P3 p) { const P3 V{R(-3, 3), R(-3, 3), R(-3, 3)}; Emit(Fire, p, V, .12, 16, 8, 1, .95, .75, 1, 0); if (R01() < .5) Emit(Smoke, p, {}, 1.4, 2, 8, .95, .95, .95, .35, 1, 2); }
+	/** 倒下的標靶冒的煙柱，跟著風偏；K 1 → 0 收掉 */
+	void SmokeColumn(P3 p, double Size, double Dt, double K)
+	{
+		windT += Dt * .05; const double We = 10 + 3 * std::sin(windT), Wn = -4 * std::cos(windT * .7), N0 = Dt * 14 * K * std::min(2.0, Size); const int N = int(N0) + (R01() < N0 - std::floor(N0) ? 1 : 0);
+		for (int i = 0; i < N; i++)
+		{
+			const double c = R01() < .7 ? R(.04, .11) : R(.18, .3); const P3 P{p.x + R(-3, 3) * Size, p.y + R(-3, 3) * Size, p.z + R(0, 3)}, V{Wn + R(-2, 2), We + R(-2, 2), R(7, 13) * (.7 + .3 * Size)};
+			const double L = R(26, 34), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, 10 * Size, S1, c, c, c * 1.05, .72 * (.4 + .6 * K), .08, 1.6);
+		}
+		if (R01() < Dt * 6 * K) { const P3 P{p.x + R(-2, 2) * Size, p.y + R(-2, 2) * Size, p.z}, V{R(-2, 2), R(-2, 2), R(4, 9)}; Emit(Fire, P, V, R(.4, .8), 4 * Size, 7 * Size, 1, .5, .15, .8, 1, 2); }
+	}
 	void Sparks(P3 p, int N, double Speed, double Life, double Up) { for (int i = 0; i < N; i++) { const Spark s{p, Dir(-1 + Up, 1 + Up) * (Speed * R(.35, 1)), 0, Life * R(.5, 1.1)}; Spark q = s; q.life = q.maxLife; if (sparks.size() < 700) sparks.push_back(q); else sparks[size_t(R01() * 699.99)] = q; } }
 	void AddWave(const Wave& w) { if (waves.size() >= 8) waves.erase(waves.begin()); waves.push_back(w); }
 	/** 音爆的空氣扭曲：起始半徑 3S、每秒 47.5S、2.55 秒、強度 1.5，圓心跟著飛機 */
@@ -132,7 +176,7 @@ public:
 private:
 	struct Bit { P3 p, v; double life = 0, age = 0, acc = 0; bool burn = false; }; std::vector<Bit> debris;
 	struct Fall { P3 p, v; double age = 0, life = 0, acc = 0, S = 1; }; std::vector<Fall> fallers;
-	uint32_t serial = 0; size_t cursor = 0;
+	uint32_t serial = 0; size_t cursor = 0; double windT = 0;
 	static int Round(double x) { return int(std::floor(x + .5)); }
 	double R01() { seed += 0x9e3779b9u; uint32_t z = seed; z = (z ^ (z >> 16)) * 0x85ebca6bu; z = (z ^ (z >> 13)) * 0xc2b2ae35u; return (z ^ (z >> 16)) / 4294967296.0; }
 	double R(double a, double b) { return a + (b - a) * R01(); }

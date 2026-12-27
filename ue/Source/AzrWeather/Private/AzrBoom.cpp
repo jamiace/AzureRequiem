@@ -11,8 +11,10 @@
 #include "ProceduralMeshComponent.h"
 
 using namespace azrw::fx;
+using FxSim = azrw::fx::Sim;
 
 static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
+static const TCHAR* const WarmArms = TEXT("曳光彈、飛彈尾焰和它照出來的光");
 static const TCHAR* const WarmFlash = TEXT("爆炸的火光照地面、照雲");
 
 AAzrBoom::AAzrBoom()
@@ -23,6 +25,11 @@ AAzrBoom::AAzrBoom()
 	Mesh->ComponentTags.Add(TEXT("AzrBoom"));
 	Flash = CreateDefaultSubobject<UPointLightComponent>(TEXT("Flash")); Flash->SetupAttachment(Mesh); Flash->SetUsingAbsoluteLocation(true); Flash->SetMobility(EComponentMobility::Movable);
 	Flash->IntensityUnits = ELightUnits::Candelas; Flash->bUseInverseSquaredFalloff = true; Flash->AttenuationRadius = 400000; Flash->SetCastShadows(false); Flash->LightColor = FColor(0xff, 0xb0, 0x60); Flash->SetVisibility(false);
+	for (int32 I = 0; I < 2; I++)      // 最近兩枚飛彈的尾焰光（GameView.ts missileLights）
+	{
+		UPointLightComponent* L = CreateDefaultSubobject<UPointLightComponent>(*FString::Printf(TEXT("Motor%d"), I)); L->SetupAttachment(Mesh); L->SetUsingAbsoluteLocation(true); L->SetMobility(EComponentMobility::Movable);
+		L->IntensityUnits = ELightUnits::Candelas; L->bUseInverseSquaredFalloff = true; L->AttenuationRadius = 14000; L->SetCastShadows(false); L->LightColor = FColor(0xff, 0x70, 0x30); L->SetVisibility(false); Motor.Add(L);
+	}
 }
 
 bool AAzrBoom::Build(UTextureRenderTargetCube* Env)
@@ -30,7 +37,7 @@ bool AAzrBoom::Build(UTextureRenderTargetCube* Env)
 	UMaterialInterface *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoom.M_AzrBoom")), *W = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoomWave.M_AzrBoomWave"));
 	if (!M || !W) return false;
 	Mat = UMaterialInstanceDynamic::Create(M, this); WaveMat = UMaterialInstanceDynamic::Create(W, this); if (Env) Mat->SetTextureParameterValue(TEXT("Env"), Env);
-	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); FAzrPrewarm::Get().Add(WarmPuff); FAzrPrewarm::Get().Add(WarmFlash); return true;
+	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); FAzrPrewarm::Get().Add(WarmPuff); FAzrPrewarm::Get().Add(WarmFlash); FAzrPrewarm::Get().Add(WarmArms); return true;
 }
 
 void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double FovVDeg, double White, bool bNose)
@@ -39,15 +46,23 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	const bool bPrewarm = FAzrPrewarm::Get().Drawing();
 	const bool bHad = Sim.Any() || bPrewarm; for (double Left = Dt; Left > 1e-6; Left -= 1.0 / 30) Sim.Step(FMath::Min(Left, 1.0 / 30)); Time += Dt;
 	Flash->SetVisibility(Sim.flashT < 1);
-	if (Sim.flashT < 1) { Flash->SetWorldLocation(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100); Flash->SetIntensity(float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
+	if (Sim.flashT < 1) { Flash->SetWorldLocation(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100); Flash->SetAttenuationRadius(float(Sim.flashR * 100)); Flash->SetIntensity(float(Sim.flashI * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
 	if (Sim.flashT < 1)
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
+	int32 NMotor = 0;
+	for (const FxSim::Lamp& L : Sim.lamps)
+	{
+		const FVector At = FVector(L.p.x, L.p.y, L.p.z) * 100; if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(At, FLinearColor(L.r, L.g, L.b) * float(L.cd), L.range);
+		if (L.ground && NMotor < Motor.Num()) { Motor[NMotor]->SetWorldLocation(At); Motor[NMotor]->SetIntensity(float(L.cd * White)); Motor[NMotor++]->SetVisibility(true); }
+	}
+	if (bPrewarm) for (; NMotor < Motor.Num(); NMotor++) { Motor[NMotor]->SetWorldLocation((CamM + Rot.Vector() * 40) * 100); Motor[NMotor]->SetIntensity(1e-3f); Motor[NMotor]->SetVisibility(true); }
+	for (; NMotor < Motor.Num(); NMotor++) Motor[NMotor]->SetVisibility(false);
 	// 等開場時火光也先亮著（亮到看不出來）：照地面的燈、照雲的那一版著色器都是有燈才用到，不先畫，第一次爆炸會卡 3 秒多（12-27 ROG）
 	if (bPrewarm)
 	{
 		FVector At = CamM + Rot.Vector() * 100; At.Z = FMath::Min(At.Z, 300.0); At *= 100;      // 放低一點才照得到海面、島（燈照 4 km）
-		Flash->SetWorldLocation(At); Flash->SetIntensity(1e-3f); Flash->SetVisibility(true);
+		Flash->SetWorldLocation(At); Flash->SetAttenuationRadius(float(Sim::kFlashFar * 100)); Flash->SetIntensity(1e-3f); Flash->SetVisibility(true);
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->AddCloudLamp(At, FLinearColor(1e-3f, 1e-3f, 1e-3f)); Dir->WarmCloudDisturb(); FAzrPrewarm::Get().Mark(WarmFlash); }
 	}
 	if (!bHad && !Sim.Any()) return;
@@ -77,12 +92,34 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector X = Rt * Cs + Up * Sn, Y = Up * -Cs + Rt * Sn;      // 貼圖由上往下
 		const int32 V = Vert(O - X - Y, 0, 0, Q.K, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Q.K, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Q.K, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Q.K, S.cell, Q.A, S.r, S.g, S.b); Quad(V);
 	}
-	for (const Spark& S : Sim.sparks)      // 火星：沿速度拉長 .075 秒，半寬 .5 m、遠處至少距離的 .0028 倍
+	for (const Spark& S : Sim.sparks)      // 火星：沿速度拉長 .075 秒，半寬 .5 m、遠處至少距離的 .0028 倍；近處最多 .005 倍（1080 條線約 9 點寬【提案】：網頁沒有上限，從鏡頭旁飛過會變成幾十點寬的白色粗棒）
 	{
 		const FVector H = Rel(S.p), E = H - FVector(S.v.x, S.v.y, S.v.z) * .075; const double Zh = H | F, Ze = E | F; if (Zh < 1 || Ze < 1) continue;
-		const double Wh = FMath::Max(.5, Zh * .0028), We = FMath::Max(.5, Ze * .0028), A = S.life / S.maxLife; const FVector Sd = E - H, Ph = (Sd ^ H).GetSafeNormal(UE_SMALL_NUMBER, Rt), Pe = (Sd ^ E).GetSafeNormal(UE_SMALL_NUMBER, Rt);
+		const double Wh = FMath::Clamp(.5, Zh * .0028, Zh * .005), We = FMath::Clamp(.5, Ze * .0028, Ze * .005), A = S.life / S.maxLife; const FVector Sd = E - H, Ph = (Sd ^ H).GetSafeNormal(UE_SMALL_NUMBER, Rt), Pe = (Sd ^ E).GetSafeNormal(UE_SMALL_NUMBER, Rt);
 		const int32 V = Vert(H - Ph * Wh, -Wh, Wh, 8, 0, A, 0, 0, 0); Vert(H + Ph * Wh, Wh, Wh, 8, 0, A, 0, 0, 0); Vert(E + Pe * We, We, We, 8, 1, A, 0, 0, 0); Vert(E - Pe * We, -We, We, 8, 1, A, 0, 0, 0); Quad(V);
 	}
+	// 飛彈尾焰：兩層錐面加噴口光暈（GameView.ts buildMissileMesh）。都是加亮，先後不影響
+	const auto Cone = [&](const FxSim::Jet& J, double R0, double L, double A, double R, double G, double B)
+	{
+		const FVector D(J.back.x, J.back.y, J.back.z), O = Rel(J.tail), X = (FMath::Abs(D.Z) < .9 ? FVector::UpVector : FVector::ForwardVector).Cross(D).GetSafeNormal(), Y = D ^ X; const int32 V0 = P.Num();
+		for (int32 K = 0; K < 12; K++) { const double a = K * UE_DOUBLE_PI / 6; Vert(O + (X * FMath::Cos(a) + Y * FMath::Sin(a)) * R0, 0, 0, 10, 0, A, R, G, B); } Vert(O + D * L, 0, 0, 10, 0, A, R, G, B);
+		for (int32 K = 0; K < 12; K++) I.Append({V0 + K, V0 + (K + 1) % 12, V0 + 12});
+	};
+	const auto Motorfire = [&](const FxSim::Jet& J, double A)
+	{
+		const FVector O = Rel(J.tail); if ((O | F) < 1) return; Cone(J, J.rad * 2.2, 2.6 * J.len, .9 * A, 1, .333, .071); Cone(J, J.rad * 1.2, 1.43 * J.len, A, 1, .627, .29);
+		const double H = J.rad * 5.5; const FVector X = Rt * H, Y = Up * -H; const int32 V = Vert(O - X - Y, 0, 0, 11, 0, A, 1, .541, .227); Vert(O + X - Y, 1, 0, 11, 0, A, 1, .541, .227); Vert(O + X + Y, 1, 1, 11, 0, A, 1, .541, .227); Vert(O - X + Y, 0, 1, 11, 0, A, 1, .541, .227); Quad(V);
+	};
+	for (const FxSim::Jet& J : Sim.jets) Motorfire(J, 1);
+	// 曳光彈：半寬 .45 m、遠處至少距離的 .0026 倍、亮度 1（網頁 COMMON.tracerFx 2.5 換算後）
+	const auto Tracer = [&](const FVector& H, const FVector& E0, double A)
+	{
+		const FVector E = (H - E0).SizeSquared() < 1e-6 ? H - F : E0; double Zh = H | F, Ze = E | F; if (Zh < .5 || Ze < .5) return;
+		const double Wh = FMath::Max(.45, Zh * .002625), We = FMath::Max(.45, Ze * .002625); const FVector Sd = E - H, Ph = (Sd ^ H).GetSafeNormal(UE_SMALL_NUMBER, Rt), Pe = (Sd ^ E).GetSafeNormal(UE_SMALL_NUMBER, Rt);
+		const int32 V = Vert(H - Ph * Wh, -Wh, Wh, 9, 0, A, 0, 0, 0); Vert(H + Ph * Wh, Wh, Wh, 9, 0, A, 0, 0, 0); Vert(E + Pe * We, We, We, 9, 1, A, 0, 0, 0); Vert(E - Pe * We, -We, We, 9, 1, A, 0, 0, 0); Quad(V);
+	};
+	for (const FxSim::Tracer& B : Sim.tracers) Tracer(Rel(B.head), Rel(B.tail), 1);
+	if (bPrewarm) { FxSim::Jet J; J.tail = {CamM.X + F.X * 40, CamM.Y + F.Y * 40, CamM.Z + F.Z * 40}; J.back = {F.X, F.Y, F.Z}; Motorfire(J, 0); Tracer(F * 40, F * 41, 0); FAzrPrewarm::Get().Mark(WarmArms); }
 	if (bPrewarm)      // 鏡頭前 40 m 一片 10 公分、不透明度 0 的煙。不經過 Sim：剛冒出來的煙濃度是 0，會被上面跳過，等於沒畫（12-27 雲端查到，以前那一版就是這樣）
 	{
 		const FVector O = F * 40, X = Rt * .05, Y = Up * -.05; const int32 V = Vert(O - X - Y, 0, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X - Y, 1, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X + Y, 1, 1, Smoke, 0, 0, 0, 0, 0); Vert(O - X + Y, 0, 1, Smoke, 0, 0, 0, 0, 0); Quad(V); FAzrPrewarm::Get().Mark(WarmPuff);

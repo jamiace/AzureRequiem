@@ -15,14 +15,14 @@ enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Cr
 /** 選單要遊戲做的事 */
 struct FAzrMenuHost
 {
-	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, StickWizard, Shot, TestRumble, TestTriggers;
+	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, Range, StickWizard, Shot, TestRumble, TestTriggers;
 	TFunction<void()> Changed;      // 設定改了：套用並存檔
 	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
 };
 /** 畫面上要顯示的現況，遊戲每格填 */
 struct FAzrMenuInfo
 {
-	double Seconds = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false; FString Gpu, Version, PadProblem;
+	double Seconds = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false, bRange = false; FString Gpu, Version, PadProblem;
 	double LoadPct = 0; FString LoadText = TEXT("正在載入 場景");      // 讀取畫面：0～100、下面那幾行字（用換行分開）
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
 };
@@ -73,7 +73,7 @@ private:
 	void Ring(FPainter& P, const FBox2f& R, const FString& Id) const;
 
 	TArray<FItem> Current() const;
-	void Move(const TCHAR* Dir, bool bRepeat = false);
+	void Move(const TCHAR* Dir, bool bRepeat = false); bool bLanded = false;      // 這次按著左右不放時才移過來的
 	void Confirm(); void Back(); void Press(const FItem& I);
 	void Reveal(); void ToBody(const FItem& I);
 	void Say(const FString& S, bool bErr = false) const { Status = S; bStatusErr = bErr; }

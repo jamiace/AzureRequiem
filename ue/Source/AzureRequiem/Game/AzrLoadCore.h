@@ -28,9 +28,10 @@ namespace azrload
 			if (n.tex < texMin || n.warmDone > warmMax || quiet > quietMax) movedAt = n.sec;
 			texMin = std::min(texMin, n.tex); warmMax = std::max(warmMax, n.warmDone); quietMax = std::max(quietMax, quiet); still = n.sec - movedAt;
 			ready = ready || calm >= 1; if (ready) shown = 100;
+			drawn = ready ? 100 : std::min(shown, drawn + 40 * std::min(.1, std::max(0.0, n.sec - drawnAt))); drawnAt = n.sec;      // 一次好了好幾項時，數字用跑的過去，不用跳的；只會比實際慢，不會快【提案】
 			return ready;
 		}
-		double Percent() const { return shown; }
+		double Percent() const { return drawn; }
 		enum class Phase { Warm, Textures, Settle };
 		Phase At() const { return !warmReady ? Phase::Warm : tex > 0 ? Phase::Textures : Phase::Settle; }
 		int Textures() const { return tex; }
@@ -39,6 +40,6 @@ namespace azrload
 
 	private:
 		static constexpr int kFirst = 30;
-		int frames = 0, texPeak = 0, texMin = 0, tex = 0, warmMax = 0, quiet = 0, quietMax = 0; double shown = 0, quietAt = 0, movedAt = 0, still = 0; std::uint64_t lastMade = 0; bool warmReady = false, ready = false;
+		int frames = 0, texPeak = 0, texMin = 0, tex = 0, warmMax = 0, quiet = 0, quietMax = 0; double shown = 0, drawn = 0, drawnAt = 0, quietAt = 0, movedAt = 0, still = 0; std::uint64_t lastMade = 0; bool warmReady = false, ready = false;
 	};
 }

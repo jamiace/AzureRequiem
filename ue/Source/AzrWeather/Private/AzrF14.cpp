@@ -108,7 +108,7 @@ bool AAzrF14::ReadBin(const FString& Path, TArray<FMat>& Mats, TArray<FNode>& No
 	return bOk;
 }
 
-int32 AAzrF14::SaveMeshes(const FString& BinPath)
+int32 AAzrF14::SaveMeshes(const FString& BinPath, const FString& Prefix)
 {
 	int32 Saved = 0;
 #if WITH_EDITOR
@@ -124,7 +124,7 @@ int32 AAzrF14::SaveMeshes(const FString& BinPath)
 			const float* P = V + I * 12; const FVertexID Id = MD.CreateVertex(); Pos[Id] = ToUe(P) * 100.f; const FVertexInstanceID N = MD.CreateVertexInstance(Id); Ids[I] = N; const FVector3f D = ToUe(P + 8) * 100.f;
 			Nrm[N] = ToUe(P + 3).GetSafeNormal(); Uv.Set(N, 0, FVector2f(P[6], P[7])); Uv.Set(N, 1, FVector2f(D.X, D.Y)); Uv.Set(N, 2, FVector2f(D.Z, 0.f)); Col[N] = FVector4f(P[11], P[11], P[11], 1.f);
 		}
-		const FString Name = PartName(K), Path = F14Dir + Name; UPackage* Pkg = CreatePackage(*Path); Pkg->FullyLoad(); UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
+		const FString Path = Prefix.IsEmpty() ? F14Dir + PartName(K) : Prefix + FString::Printf(TEXT("%02d"), K), Name = FPackageName::GetShortName(Path); UPackage* Pkg = CreatePackage(*Path); Pkg->FullyLoad(); UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
 		for (const FIntVector& S : Sec)
 		{
 			const FPolygonGroupID G = MD.CreatePolygonGroup(); const FName Slot(*Ms[S.X].Name); At.GetPolygonGroupMaterialSlotNames()[G] = Slot; SM->GetStaticMaterials().Add(FStaticMaterial(UMaterial::GetDefaultMaterial(MD_Surface), Slot, Slot));
@@ -136,7 +136,7 @@ int32 AAzrF14::SaveMeshes(const FString& BinPath)
 		if (UPackage::SavePackage(Pkg, SM, *FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension()), SA)) Saved++; else UE_LOG(LogAzrF14, Error, TEXT("F-14 網格存檔失敗：%s"), *Path);
 	});
 	if (!bOk) { UE_LOG(LogAzrF14, Error, TEXT("F-14 讀不到或格式不對：%s"), *BinPath); return 0; }
-	TArray<uint8> Raw; FFileHelper::LoadFileToArray(Raw, *BinPath); FFileHelper::SaveArrayToFile(Raw, *(FPaths::ProjectContentDir() / F14Bin));
+	if (Prefix.IsEmpty()) { TArray<uint8> Raw; FFileHelper::LoadFileToArray(Raw, *BinPath); FFileHelper::SaveArrayToFile(Raw, *(FPaths::ProjectContentDir() / F14Bin)); }
 #endif
 	return Saved;
 }
