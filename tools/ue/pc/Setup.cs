@@ -290,6 +290,12 @@ public static class Install
     public static void Finish(string dir, Engine e, bool desktop)
     {
         string me = Path.Combine(dir, ExeName); string[] at = Links(); if (desktop) Link(at[0], me); Link(at[1], me);
+        Listed(dir, e);
+    }
+    /// <summary>Windows「已安裝的應用程式」裡的版本和大小。更新後也要寫；登記的是別的資料夾就不動</summary>
+    public static void Listed(string dir, Engine e)
+    {
+        if (!string.Equals(Where() ?? "", dir, StringComparison.OrdinalIgnoreCase)) return;
         using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key)) { k.SetValue("DisplayVersion", e.Version); Manifest m = e.Installed(); if (m != null) k.SetValue("EstimatedSize", (int)(m.bytes / 1024), Microsoft.Win32.RegistryValueKind.DWord); }
     }
     static void Link(string at, string exe)
@@ -381,7 +387,7 @@ public class MainForm : Form
         eng = new Engine(url, dir) { Deep = deep }; deep = false; Engine e0 = eng; bool desk = link.Checked, first = setup;
         var t = new Thread(delegate()
         {
-            try { Install.Begin(dir, url, true); e0.Run(); if (first) Install.Finish(dir, e0, desk); if (renew && !e0.Offline) try { again = Install.Renew(e0, url); } catch (IOException x) { e0.Log("啟動程式沒換成：" + x.Message); } }
+            try { Install.Begin(dir, url, true); e0.Run(); if (first) Install.Finish(dir, e0, desk); else Install.Listed(dir, e0); if (renew && !e0.Offline) try { again = Install.Renew(e0, url); } catch (IOException x) { e0.Log("啟動程式沒換成：" + x.Message); } }
             catch (Exception e) { err = e; }
             ended = true;
         }); t.IsBackground = true; t.Start(); tick.Start(); Step();
@@ -437,14 +443,14 @@ static class Program
                 if (!first) throw new IOException("安裝程式已經開著了。");
                 if (remove)
                 {
-                    string at = Path.GetFullPath(dir ?? (inside ? home : Install.Where() ?? home)); if (!quiet && MessageBox.Show("要移除「" + Install.Name + "」嗎？\n" + at + "\n\n操作設定會留著，其他檔案不會動。", Install.Name, MessageBoxButtons.YesNo) != DialogResult.Yes) return 0;
+                    string at = Path.GetFullPath(dir ?? (inside ? home : Install.Where() ?? home)); if (!quiet && MessageBox.Show("要移除「" + Install.Name + "」嗎？\n" + at + "\n\n操作設定和遊戲自己產生的幾個小檔會留著，你放進去的檔案不會動。", Install.Name, MessageBoxButtons.YesNo) != DialogResult.Yes) return 0;
                     Install.Uninstall(at, url); if (quiet) Console.WriteLine("OK 移除"); else MessageBox.Show("移除好了。", Install.Name); return 0;
                 }
                 if (url == null) throw new InvalidDataException("安裝檔不完整，請回下載頁重新下載。");
                 try { if (inside && File.Exists(Util.Self + ".old")) File.Delete(Util.Self + ".old"); } catch (Exception) { }
                 if (quiet)
                 {
-                    string at = Install.Safe(dir ?? Install.Default); var e = new Engine(url, at) { Deep = deep }; Install.Begin(at, url, links); e.Run(); if (links) Install.Finish(at, e, true);
+                    string at = Install.Safe(dir ?? Install.Default); var e = new Engine(url, at) { Deep = deep }; Install.Begin(at, url, links); e.Run(); if (links) Install.Finish(at, e, true); else Install.Listed(at, e);
                     bool again = !renewed && !e.Offline && Install.Renew(e, url); Console.WriteLine("OK {0} fetched={1} reused={2}{3}{4}", e.Version, e.Fetched, e.Reused, e.Offline ? " offline" : "", again ? " renewed" : ""); return 0;
                 }
             }
