@@ -753,7 +753,7 @@ def build_ocean_v2(mpc):
         setp(e, "default_value", 0.0)
         ocsw.append((inp, e))
     ocps = []      # 只有像素用的開關
-    for inp in ("OcIsleTab", "OcSkyTab", "OcNoise", "OcIsleCol", "OcWave"):
+    for inp in ("OcIsleTab", "OcSkyTab", "OcNoise", "OcIsleCol", "OcNight", "OcWave"):
         e = g.node(unreal.MaterialExpressionScalarParameter, -1900)
         setp(e, "parameter_name", "Azr" + inp)
         setp(e, "default_value", 0.0)
@@ -814,7 +814,7 @@ def build_ocean_v2(mpc):
     if vols is None:
         return None
     ps_in += vols + ocsw + ocps + [("OcIsle", isletab), ("OcSky", skytab), ("OcNoiseT", noise)] + waves + [("IsleDisc", g.param("OceanIsleDisc"))] + isle_inputs(g)
-    ps_code = ("AZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_OC_ISLETAB = OcIsleTab;\nAZR_OC_SKYTAB = OcSkyTab;\nAZR_OC_NOISE = OcNoise;\nAZR_OC_ISLECOL = OcIsleCol;\nAZR_OC_WAVE = saturate(OcWave);\nAZR_WV_SHARP = OcWave > 2.5 ? 1.5 : OcWave > 1.5 ? 1.2 : 0.85;\nAZR_ISLE_DISC = IsleDisc;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0) * " + ISLE_LIT % "P0Cm" + ";\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
+    ps_code = ("AZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_OC_ISLETAB = OcIsleTab;\nAZR_OC_SKYTAB = OcSkyTab;\nAZR_OC_NOISE = OcNoise;\nAZR_OC_ISLECOL = OcIsleCol;\nAZR_OC_NIGHT = OcNight;\nAZR_OC_WAVE = saturate(OcWave);\nAZR_ISLE_DISC = IsleDisc;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0) * " + ISLE_LIT % "P0Cm" + ";\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
                "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, OcIsle, View.SharedBilinearWrappedSampler, OcSky, OcSkySampler, OcNoiseT, View.SharedBilinearWrappedSampler, OcW0a, OcW0b, OcW1a, OcW1b, OcW2a, OcW2b, OcW1p, OcW1q, View.SharedTrilinearWrappedSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
                "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nAzrLit = S.Lit;\n"
@@ -851,13 +851,14 @@ def build_ocean_v2(mpc):
                "#if MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED\n"
                "  float4 Ic = mul(float4(CamRelCm + float3(Id * AzrV2_gIsH.x, AzrV2_gIsH.y) * 100.0 + ResolvedView.TranslatedWorldCameraOrigin, 1.0), ResolvedView.TranslatedWorldToClip);\n"
                "  float2 Ip = Ic.xy / max(Ic.w, 1.0);\n"
-               "  [branch] if (Ic.w > 1.0 && all(abs(Ip) < 0.995))\n  {\n"
-               "    float2 Iuv = Ip * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;\n"
+               "  float Io = max(max(abs(Ip.x), abs(Ip.y)) - 0.98, 0.0);\n"      # 打中的點跑出畫面多遠（半個畫面＝1）
+               "  [branch] if (Ic.w > 1.0 && Io < 1.2)\n  {\n"
+               "    float2 Iuv = clamp(Ip, -0.98, 0.98) * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;\n"
                "    float Dz = ConvertFromDeviceZ(SingleLayerWater.SceneDepthWithoutSingleLayerWaterTexture.SampleLevel(View.SharedPointClampedSampler, Iuv, 0).r);\n"
-               "    Ks = (1.0 - smoothstep(0.5, 1.0, abs(Dz - Ic.w) / (0.08 * Ic.w + 30000.0))) * (1.0 - smoothstep(0.90, 0.995, max(abs(Ip.x), abs(Ip.y))));\n"
+               "    Ks = (1.0 - smoothstep(0.5, 1.0, abs(Dz - Ic.w) / ((0.08 * Ic.w + 30000.0) * (1.0 + 2.0 * Io)))) * (1.0 - smoothstep(0.0, 1.2, Io));\n"      # 剛出畫面的先沿用畫面邊上那塊山，出去越遠越換成自己算的：以前在邊上 5% 內換完，貼近島時海上多一條直邊的紅帶（ROG 12-27）
                "    if (Ks > 0.0) IsC = SingleLayerWater.SceneColorWithoutSingleLayerWaterTexture.SampleLevel(View.SharedBilinearClampedSampler, Iuv, 0).rgb * ResolvedView.OneOverPreExposure * Ks;\n"
                "  }\n#endif\n"
-               "  [branch] if (Ks < 0.999) IsC += AzrV2_IslandShade(OcShore, OcShoreSampler, P0Cm.xy * 0.01 + Id * AzrV2_gIsH.x, Box, normalize(SunDirection.xyz), SunN, SkyL) * (1.0 - Ks);\n"
+               "  [branch] if (Ks < 0.999) IsC += AzrV2_IslandShade(OcShore, OcShoreSampler, P0Cm.xy * 0.01 + Id * AzrV2_gIsH.x, Box, normalize(SunDirection.xyz), SunN * AZR_SEA_SUN, SkyL) * (1.0 - Ks);\n"
                # 山到這片海之間還隔著空氣：用引擎同一份大氣透視，照倒影走的距離讀一次（畫面上那座山的顏色還沒疊空氣）
                "  float4 IsA = MaterialExpressionSkyAtmosphereAerialPerspective(Parameters, ResolvedView.TranslatedWorldCameraOrigin + float3(Id * (AzrV2_gIsH.x * 100.0), 0.0));\n"
                "  IsA.rgb = min(IsA.rgb, AzrV2_gIsA * (1.0 - IsA.a));\n"      # 空氣再厚，也不會比海映到的海平線天更亮：旁邊的海用的就是那份天色，兩邊才對得上
@@ -865,7 +866,7 @@ def build_ocean_v2(mpc):
                "AzrIsl = Isl.rgb * (Fr * Hit) * (1.0 - S.Foam) * (OcIsleCol > 0.5 ? 1.0 - AZR_OC_K49 : 1.0);\nAzrHit = max(Hit, AzrV2_ReflDown(S.Normal, V, DistM));\n"
                "AzrHit = 1.0 - (1.0 - AzrHit) * lerp(1.0, min(1.0, 0.45 / max(Refl, 0.01)), AzrV2_gGlow);\n"      # 遠海換成同方位天色時，引擎自己的倒影不再依各天空的 OceanReflection 疊上去（1.0 的天空會整片發白）
                # 打中島時鏡面反射關成 0，引擎會以為這裡完全不反光、把水裡的光整份放出來 → 暗崖下面反而發亮；自己扣掉反射走的那一份（總消光不變）
-               "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\n"
+               "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\nAzrV2_gOutScat = AzrScat;\nAzrV2_gOutAbs = AzrAbs;\n"
                "return Jn.xyz;")
     surf = g.custom("新海面：法線＋粗糙度＋泡沫＋水色＋浪頭透光", ps_code, ps_in, F3, include=inc + [SEA_SHADOW_USH, ISLE_SHADOW_USH],
                     outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1), ("AzrIsl", F3), ("AzrHit", F1), ("AzrLit", F3)])
@@ -899,11 +900,14 @@ def build_ocean_v2(mpc):
                   "float g = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z).a;\nreturn lerp(saturate(Foam + g - Foam * g), 1.0, saturate(Pv));",
                   [("Foam", (surf, "AzrFoam")), ("GridQCm", gridq), ("G", G), ("GridWeb", gweb), ("Pv", pv)], F1, include=OCEAN_USH)
     g.prop(op, unreal.MaterialProperty.MP_OPACITY)
+    # 水色、吸收這兩格不可以直接接 surf：引擎把單層水的每個輸出各編成一個函式，接上去整片海就各重算一次（12-27 查到以前每個像素算了三次）。
+    # 改讀 surf 算完時存下來的那一份（AzrOceanV2.ush 的 static）；引擎一定先算材質的法線、顏色，才問這兩格
+    kept = [g.custom(d, "return %s;" % v, [], F3, include=inc) for d, v in (("水色（surf 算好的）", "AzrV2_gOutScat"), ("吸收（surf 算好的）", "AzrV2_gOutAbs"))]
     out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
     body = g.custom("海水濃淡（V2）", "if (frac(floor(OcOff / 32.0) * 0.5) > 0.25) return Scat;\nreturn Scat * lerp(1.0, AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Tq.a * 2.5))), lerp(0.15, 0.75, smoothstep(500.0, 4000.0, length(CamRelCm) * 0.01)));",      # 近處收掉：不然低飛時像一塊塊礁石，蓋過浪
-                    [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Scat", (surf, "AzrScat")), ("Tq", g.param("OceanScattering")), ocsw[1]], F3)
+                    [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Scat", kept[0]), ("Tq", g.param("OceanScattering")), ocsw[1]], F3)
     g.connect(mul_node(g, body, keep), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
-    g.connect(surf, "AzrAbs", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
+    g.connect(kept[1], "", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
     g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])
     g.connect(g.const(1.0), "", out, ["ColorScaleBehindWater", "Color Scale Behind Water"])
     MEL.layout_material_expressions(mat)

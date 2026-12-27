@@ -316,7 +316,7 @@ std::vector<double> OceanAxis(const OceanGridParams& p) {
   for (int k = 0; k <= n; k++) pos.push_back(k * s);
   double x = n * s, d = s;
   const double g = std::max(1.0001, p.growth);
-  while (x < p.outerHalfM) { d *= g; x = std::min(p.outerHalfM, x + d); pos.push_back(x); }
+  while (x < p.outerHalfM) { d *= x >= p.farFromM ? std::max(g, p.farGrowth) : g; x = std::min(p.outerHalfM, x + d); pos.push_back(x); }
   std::vector<double> v;
   for (size_t k = pos.size(); k-- > 1;) v.push_back(-pos[k]);
   v.insert(v.end(), pos.begin(), pos.end());
@@ -324,7 +324,9 @@ std::vector<double> OceanAxis(const OceanGridParams& p) {
 }
 OceanMesh BuildOcean(const OceanGridParams& p) {
   OceanMesh m;
-  const std::vector<double> a = OceanAxis(p);
+  OceanGridParams q0 = p;
+  if (p.rings && p.fineHalfM > 0 && p.fineHalfM + 4 * std::max(0.01, p.stepM) <= p.innerHalfM) q0.stepM = 2 * std::max(0.01, p.stepM);      // 外圈從粗的那層接出去
+  const std::vector<double> a = OceanAxis(q0);
   if (!p.rings) {
     const uint32_t c = uint32_t(a.size());
     m.nx = int(c);
@@ -336,13 +338,44 @@ OceanMesh BuildOcean(const OceanGridParams& p) {
     return m;
   }
   const double s = std::max(0.01, p.stepM);
-  const int half = std::max(1, int(std::ceil(p.innerHalfM / s))), n = 2 * half;
+  const bool two = p.fineHalfM > 0 && p.fineHalfM + 4 * s <= p.innerHalfM;      // 中間分兩層：細的在內、兩倍粗的在外
+  int half = std::max(1, int(std::ceil((two ? p.fineHalfM : p.innerHalfM) / s)));
+  if (two) half += half % 2;
+  int n = 2 * half;
   auto add = [&](double x, double y) { m.pos.push_back(float(x * kMToCm)); m.pos.push_back(float(y * kMToCm)); m.pos.push_back(0.f); return uint32_t(m.pos.size() / 3 - 1); };
   auto tri = [&](uint32_t i, uint32_t j, uint32_t k) { m.idx.insert(m.idx.end(), {i, j, k}); };
   // 中間方格：i → X、j → Y
   for (int j = 0; j <= n; j++) for (int i = 0; i <= n; i++) add((i - half) * s, (j - half) * s);
-  auto id = [n](int i, int j) { return uint32_t(j * (n + 1) + i); };
+  std::vector<uint32_t> grid(m.pos.size() / 3);
+  for (size_t q = 0; q < grid.size(); q++) grid[q] = uint32_t(q);
+  auto id = [&](int i, int j) { return grid[size_t(j) * size_t(n + 1) + size_t(i)]; };
   for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) { tri(id(i, j), id(i + 1, j + 1), id(i + 1, j)); tri(id(i, j), id(i, j + 1), id(i + 1, j + 1)); }
+  double h = half * s;
+  if (two) {
+    // 外層：2×s 的方格，頂點一樣落在世界上固定的位置；貼著細方格的那一排多接一個中點，沒有裂縫
+    const double s2 = 2 * s;
+    const int H = std::max(half / 2 + 2, int(std::ceil(p.innerHalfM / s2))), N = 2 * H, lo = H - half / 2, hi = H + half / 2, nf = n;
+    std::vector<uint32_t> g2(size_t(N + 1) * size_t(N + 1));
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
+      const bool in = i >= lo && i <= hi && j >= lo && j <= hi;
+      g2[size_t(j) * size_t(N + 1) + size_t(i)] = in ? uint32_t((j - lo) * 2 * (nf + 1) + (i - lo) * 2) : add((i - H) * s2, (j - H) * s2);
+    }
+    auto at = [&](int i, int j) { return g2[size_t(j) * size_t(N + 1) + size_t(i)]; };
+    auto fine = [&](int i, int j) { return uint32_t(j * (nf + 1) + i); };      // 細方格的編號
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+      const bool ci = i >= lo && i < hi, cj = j >= lo && j < hi;
+      if (ci && cj) continue;
+      const uint32_t c[4] = {at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)};      // 繞向同上
+      int e = -1; uint32_t mid = 0;      // 哪一邊貼著細方格：0＝左、1＝上（y 大）、2＝右、3＝下
+      if (cj && i == hi) { e = 0; mid = fine(nf, (j - lo) * 2 + 1); }
+      else if (ci && j + 1 == lo) { e = 1; mid = fine((i - lo) * 2 + 1, 0); }
+      else if (cj && i + 1 == lo) { e = 2; mid = fine(0, (j - lo) * 2 + 1); }
+      else if (ci && j == hi) { e = 3; mid = fine((i - lo) * 2 + 1, nf); }
+      if (e < 0) { tri(c[0], c[2], c[3]); tri(c[0], c[1], c[2]); }
+      else for (int q = 1; q < 4; q++) tri(mid, c[(e + q) % 4], c[(e + q + 1) % 4]);
+    }
+    grid.swap(g2); n = N; h = H * s2;
+  }
   // 外圈：rim＝目前最外面那一圈的頂點（由 (−,−) 角開始，沿 −Y、+X、+Y、−X 四邊），每邊 side 格
   std::vector<uint32_t> rim;
   for (int i = 0; i < n; i++) rim.push_back(id(i, 0));
@@ -350,7 +383,6 @@ OceanMesh BuildOcean(const OceanGridParams& p) {
   for (int i = n; i > 0; i--) rim.push_back(id(i, n));
   for (int j = n; j > 0; j--) rim.push_back(id(0, j));
   int side = n;
-  double h = half * s;
   for (const double h2 : a) {
     if (h2 <= h) continue;
     // 沿邊的格子比往外的格子細一半以上就併成一半；每邊至少留 100 格（遠處的海才彎得夠圓）

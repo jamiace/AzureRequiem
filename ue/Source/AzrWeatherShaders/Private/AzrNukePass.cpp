@@ -127,9 +127,11 @@ void AzrSetNukes(const FAzrNukeInput& In)
 	ENQUEUE_RENDER_COMMAND(AzrSetNukes)([In](FRHICommandListImmediate&) { G = In; GGrade = 0.f; });
 }
 
-void AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Color, FRDGTextureRef Depth, FRDGTextureRef Cloud, FRDGTextureRef Dist, const FIntRect& R, const FVector& CamCm)
+FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Color, FRDGTextureRef Depth, FRDGTextureRef Cloud, FRDGTextureRef Dist, const FIntRect& R, const FVector& CamCm, bool bCover)
 {
-	if (G.Shots.Num() == 0) return;
+	if (G.Shots.Num() == 0) return nullptr;
+	// 煙透過去幾成：雲、煙不套抗鋸齒（azr.CloudPass.NoAA）時，最後要知道哪裡是煙
+	FRDGTextureRef const Cover = bCover ? GB.CreateTexture(FRDGTextureDesc::Create2D(Color->Desc.Extent, PF_R8, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeCover")) : nullptr; if (Cover) AddClearRenderTargetPass(GB, Cover, FLinearColor::White);
 	RDG_EVENT_SCOPE_STAT(GB, AzrNuke, "AzrNuke");
 	static const azrw::NukeSeeds Seeds;
 	const FVector Cam(CamCm.Y * .01, CamCm.X * .01, CamCm.Z * .01), Fwd = View.GetViewDirection();
@@ -154,6 +156,7 @@ void AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBuffe
 			X->SunDir = FVector3f(G.SunDir.Y, G.SunDir.X, G.SunDir.Z); X->Haze = FVector4f(G.HazeCol, G.HazeM.X); X->HazeEnd = G.HazeM.Y;
 			X->CloudTex = Cloud; X->DistTex = Dist; X->ViewMin = R.Min; X->CloudSize = R.Size();
 			X->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad);
+			if (Cover) X->RenderTargets[1] = FRenderTargetBinding(Cover, ERenderTargetLoadAction::ELoad);
 			X->RenderTargets.DepthStencil = FDepthStencilBinding(Depth, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
 			FAzrNukeVS::FPermutationDomain Perm; Perm.Set<FAzrNukeKind>(Kind);
 			const TShaderMapRef<FAzrNukeVS> VS(Map, Perm); const TShaderMapRef<FAzrNukePS> PS(Map, Perm);
@@ -162,7 +165,7 @@ void AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBuffe
 			{
 				Cmd.SetViewport(R.Min.X, R.Min.Y, 0.f, R.Max.X, R.Max.Y, 1.f);
 				FGraphicsPipelineStateInitializer Pso; Cmd.ApplyCachedRenderTargets(Pso);
-				Pso.BlendState = Kind == Glow || Kind == Flash ? TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One>::GetRHI() : TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
+				Pso.BlendState = Kind == Glow || Kind == Flash ? TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One, CW_NONE>::GetRHI() : TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_Zero, CW_RED, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
 				Pso.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI(); Pso.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
 				Pso.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI; Pso.BoundShaderState.VertexShaderRHI = VS.GetVertexShader(); Pso.BoundShaderState.PixelShaderRHI = PS.GetPixelShader(); Pso.PrimitiveType = PT_TriangleList;
 				SetGraphicsPipelineState(Cmd, Pso, 0);
@@ -177,4 +180,5 @@ void AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBuffe
 		Draw(Puff, azrw::NukeShape(), FVector4f(G.SmokeSun * 1.35f, 0.f), FVector4f(G.SmokeAmb * 1.1f, 0.f), uint32(Puffs.size()));
 		One(Wilson, O.wilson); One(Shell, O.shell); One(Glow, O.glowCap);
 	}
+	return Cover;
 }
