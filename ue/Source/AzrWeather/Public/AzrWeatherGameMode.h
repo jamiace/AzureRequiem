@@ -18,8 +18,6 @@ public:
 	static bool JetMode();
 	/** 操控版的天空、雲參數（FlightLook）；-AzrPerf 量測也用同一份 */
 	static void ApplyFlightLook(class AAzrWeatherDirector& Director);
-	/** 還有幾個著色器管線沒準備好（沒準備好的東西先不會畫出來） */
-	static int32 ShadersLeft();
 	/** 命令列 -AzrJet：換成自己操控的 F-14 */
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* C) override;
 };
