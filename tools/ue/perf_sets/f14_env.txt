@@ -1,0 +1,10 @@
+# 帶 F-14 比不帶多約 3.5 毫秒（ROG 814178b3）。大半推測是「四周實景」：每格為了機身反光把世界再畫一面 64×64。畫面要有 F-14 才有意義
+# Pace 4＝四周沒什麼變時 4 格拍一面（變得快就改回每格）；Save 4＝關掉沒有東西讀的半透明受光圖；Save 2＝實景裡不畫影子（要看圖）
+# 要看平均，也要看最慢 5%（拍的那一格比較重）
+skip 4
+rounds 3
+csv 1
+set 現在: azr.F14EnvPace 0; azr.F14EnvSave 0
+set 看需要才拍: azr.F14EnvPace 4; azr.F14EnvSave 0
+set 看需要才拍_省4: azr.F14EnvPace 4; azr.F14EnvSave 4
+set 看需要才拍_省6: azr.F14EnvPace 4; azr.F14EnvSave 6

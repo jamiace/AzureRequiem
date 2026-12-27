@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""查島影會不會跳的錄影路線（-AzrFly=@<檔>）。太陽照導演說的 6～10 倍取 8 倍走。用法：python route.py <still|fly> <起始時刻> <秒數> <每秒幾點> <輸出.csv>
-still＝鏡頭不動：畫面裡會動的只有影子（和浪），逐格相減就看得到跳；fly＝繞著島邊低空飛，和實際玩一樣"""
+"""查島影會不會跳的錄影路線（-AzrFly=@<檔>）。太陽照導演說的 6～10 倍取 8 倍走。用法：python route.py <still|fly|day> <起始時刻> <秒數> <每秒幾點> <輸出.csv>
+still＝鏡頭不動：畫面裡會動的只有影子（和浪），逐格相減就看得到跳；fly＝繞著島邊低空飛，和實際玩一樣；
+day＝鏡頭不動，太陽從起始時刻走到 18:30（縮時，看影子濃度有沒有跳）：一秒拍一張、之後用 24 張／秒播，影子圖才來得及每張重算"""
 import math, sys
 
 kind, hour, sec, fps, out = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
-RATE = 8.0
+RATE = (18.5 - hour) * 3600 / sec if kind == "day" else 8.0
 rows = ["t,x_m,y_m,z_m,yaw,pitch,roll,hour,vfov"]
 for i in range(int(sec * fps) + 2):
     t = i / fps
-    if kind == "still":
+    if kind != "fly":
         x, y, z, yaw, pitch, roll = 4000, -6000, 3048, 200, -35, 0
     else:      # 每秒 200 m，半徑 16 km 往左轉，看著島心前方
         a = math.radians(300 - 200 * t / 16000 * 57.29578)

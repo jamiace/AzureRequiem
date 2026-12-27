@@ -29,4 +29,4 @@ struct FAzrNukeInput
 AZRWEATHERSHADERS_API void AzrSetNukes(const FAzrNukeInput& In);
 
 /** 繪圖執行緒：雲合成到畫面之後呼叫。Cloud 的 a＝雲透過幾成、Dist＝雲離鏡頭多遠（m）。沒有核彈時直接返回 */
-void AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<class FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Color, FRDGTextureRef Depth, FRDGTextureRef Cloud, FRDGTextureRef Dist, const FIntRect& R, const FVector& CamCm);
+FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<class FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Color, FRDGTextureRef Depth, FRDGTextureRef Cloud, FRDGTextureRef Dist, const FIntRect& R, const FVector& CamCm, bool bCover);

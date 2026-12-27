@@ -16,6 +16,9 @@ class UStaticMeshComponent;
 class UTextureRenderTarget2D;
 class UTextureRenderTargetCube;
 
+/** 飛機四周實景下一次在第幾格拍（GFrameCounter）：雲影圖那一格先不畫 */
+extern uint64 GAzrEnvCapFrame;
+
 UCLASS()
 class AZRWEATHER_API AAzrF14 : public AActor
 {
@@ -58,7 +61,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> EnvFaceCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> EnvFaceRT;
 	void StepEnv(const FVector& At);      // 四周實景每格更新一面
-	int32 EnvFace = -1, EnvWarm = 0, EnvStep = 0;
+	int32 EnvFace = -1, EnvWarm = 0, EnvStep = 0, EnvDense = 0;      // EnvDense：四周變得快，還要密集拍幾格
 	TSharedPtr<struct FAzrEnvHistory, ESPMode::ThreadSafe> EnvHistory;
 	bool bNoTransVolume = false;
 	uint64 EnvFrame = 0;

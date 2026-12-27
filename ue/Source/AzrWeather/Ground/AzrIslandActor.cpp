@@ -1,6 +1,7 @@
 // 見 AzrIslandActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrIslandActor.h"
 #include "AzrWeatherDirector.h"
+#include "AzrCanopyMaps.h"
 #include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -15,6 +16,7 @@
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -40,9 +42,11 @@ namespace
 	TAutoConsoleVariable<int32> CVarTreeShadow(TEXT("azr.IsleTreeShadow"), 1, TEXT("樹投影子：1 投、0 不投"));
 	TAutoConsoleVariable<int32> CVarRock(TEXT("azr.IsleRock"), 1, TEXT("立體島（岩壁和地面）：1 畫、0 不畫"));
 	TAutoConsoleVariable<int32> CVarRockShadow(TEXT("azr.IsleRockShadow"), 1, TEXT("立體島投影子：1 投、0 不投"));
-	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 1, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）"));
+	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 4, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）、4 和 1 同一條式子但少讀一半的圖（預設；要先跑 make_island_slope.py 和 build_island_real.py；ROG 三個機位整格再省 .55～1.06 毫秒，雲端並排看不出差別，兩位專家還沒判）"));
 	TAutoConsoleVariable<int32> CVarTreeMesh(TEXT("azr.IsleTreeMesh"), 0, TEXT("樹的網格：0 現在的（遠處保面積）、1 遠處換成 Unreal 內建的體素替身"));
 	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 8, TEXT("樹分成幾乘幾塊：8 分 64 塊（看不見的塊整塊不畫）、1 整座島一份（以前的）"));
+	TAutoConsoleVariable<int32> CVarTreePaint(TEXT("azr.IsleTreePaint"), 1, TEXT("島上的樹怎麼畫：1 樹冠畫在地面上、4.8 km 內加樹的圖片（導演 12-27：不要真的用多邊形的樹）、0 多邊形的樹（以前的，只拿來對照）、2 沒有 Nanite 的機器也用貼圖（雲端拍圖用）"));
+	TAutoConsoleVariable<int32> CVarTreeCards(TEXT("azr.IsleTreeCards"), 1, TEXT("貼圖的樹：近處的樹圖片 1 畫、0 不畫（只給量時間用，畫面會不對：地面那邊仍然讓位給圖片）"));
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
 
 	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
@@ -71,6 +75,7 @@ namespace
 	constexpr float IslandValleyTrees = 1.f;
 	/** 這裡比四周（IslandValleyR 公尺外四個點的平均）低多少公尺 → 像不像谷底 0～1；平整的斜坡是 0，稜線是 0 */
 	constexpr double IslandValleyR = 75.0;
+	constexpr float IslandRidgeM = 6.f;      // 比四周高幾公尺以上算稜線：上面的樹要看到 9 km，山的輪廓才有樹形【提案】
 	float ValleyAmount(float Below, float Nz)
 	{
 		return FMath::SmoothStep(1.5f, 9.f, Below) * FMath::SmoothStep(0.62f, 0.76f, Nz);
@@ -121,8 +126,7 @@ void AAzrIslandActor::ClearTiles()
 {
 	for (UProceduralMeshComponent* C : TileComponents) if (C) C->DestroyComponent();
 	TileComponents.Reset();
-	for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
-	Groves.Reset();
+	ClearGroves();
 	for (UStaticMeshComponent* C : ShadowTiles) if (C) C->DestroyComponent();
 	ShadowTiles.Reset();
 	for (UStaticMeshComponent* C : RockTiles) if (C) C->DestroyComponent();
@@ -445,44 +449,104 @@ void AAzrIslandActor::UpdateLook()
 	if (TileComponents.Num() == 0) return;
 	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16), TreeMesh = CVarTreeMesh.GetValueOnGameThread(), Ground = CVarGround.GetValueOnGameThread();
 	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bMap = D && D->IsleShadowReplacesCasters(), bTreeShadow = !bMap && CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = !bMap && CVarRockShadow.GetValueOnGameThread() != 0;      // bMap＝影子改查算好的圖（azr.IsleShadowMap 1）
-	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0));
+	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0) | (CVarTreeCards.GetValueOnGameThread() != 0 ? 32 : 0) | (FMath::Clamp(CVarTreePaint.GetValueOnGameThread(), 0, 2) << 6));
 	if (Look == LookApplied && Key == SwitchApplied) return;
-	if (LookApplied >= 0 && (Tiles != SwitchApplied.X || TreeMesh != SwitchApplied.Y))      // 換網格、換分塊要重種（只有量測時才會改）
+	if (LookApplied >= 0 && (Tiles != SwitchApplied.X || TreeMesh != SwitchApplied.Y || (Key.W >> 6) != (SwitchApplied.W >> 6)))      // 換網格、換分塊要重種（只有量測時才會改）
 	{
-		for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
-		Groves.Reset();
+		ClearGroves();
 		PlantGroves();
 	}
 	LookApplied = Look; SwitchApplied = Key;
 	UMaterialInterface* Real = Look == 1 ? Cast<UMaterialInterface>(RealTerrainMaterial.TryLoad()) : nullptr;
-	if (Real && (Ground == 1 || Ground == 2))
+	if (Real && bPainted && bTrees && Ground != 2 && Ground != 3)      // 2、3 只給量地面的時間用：沒有樹冠
 	{
-		const TCHAR* Path = Ground == 1 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_One.M_AzrIslandReal_One") : TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_NoNear.M_AzrIslandReal_NoNear");
+		const TCHAR* Path = Ground == 4 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_TreeFast.M_AzrIslandReal_TreeFast") : TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_Tree.M_AzrIslandReal_Tree");
 		if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, Path)) Real = T;
-		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（1 要先跑 build_island_real.py，2 要加 AZR_ISLE_TESTS=1）"), Path);
+		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：島上看不到樹。先跑 canopy_bake.py 和 build_island_real.py（azr.IsleGround 4 還要 make_island_slope.py 的兩張圖）"), Path);
+	}
+	else if (Real && (Ground == 1 || Ground == 2 || Ground == 4))
+	{
+		const TCHAR* Path = Ground == 4 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_Fast.M_AzrIslandReal_Fast") : Ground == 1 ? TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_One.M_AzrIslandReal_One") : TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_NoNear.M_AzrIslandReal_NoNear");
+		if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, Path)) Real = T;
+		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（1、4 要先跑 build_island_real.py，4 還要 make_island_slope.py 的兩張圖，2 要加 AZR_ISLE_TESTS=1）"), Path);
 	}
 	else if (Real && Ground == 3) if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial)) Real = T;
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
+	GroundMid = Real ? WithCanopy(Real, bPainted && bTrees) : nullptr;
+	if (GroundMid) Mat = GroundMid;
 	for (UProceduralMeshComponent* C : TileComponents) for (int32 L = 0; L < C->GetNumSections(); L++) C->SetMaterial(L, Mat);
 	for (UInstancedStaticMeshComponent* C : Groves) { C->SetVisibility(Real != nullptr && bTrees); C->SetCastShadow(bTreeShadow); }
+	for (UInstancedStaticMeshComponent* C : Cards) C->SetVisibility(Real != nullptr && bTrees && CVarTreeCards.GetValueOnGameThread() != 0);
 	const bool bRock = Real && RockTiles.Num() > 0;      // 真立體的島自己投影子：看到的和投影子的是同一份，影子才不會一塊塊忽有忽無
-	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Real ? Real : Mat); C->SetVisibility(bRock && bRockOn); C->SetCastShadow(bRockShadow); }
+	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Mat); C->SetVisibility(bRock && bRockOn); C->SetCastShadow(bRockShadow); }
 	for (UProceduralMeshComponent* C : TileComponents) C->SetVisibility(!bRock);
 	for (UStaticMeshComponent* C : ShadowTiles) { if (TerrainMaterial) C->SetMaterial(0, TerrainMaterial); C->SetVisibility(!bRock); }
+}
+
+void AAzrIslandActor::ClearGroves()
+{
+	for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
+	for (UInstancedStaticMeshComponent* C : Cards) if (C) C->DestroyComponent();
+	Groves.Reset(); Cards.Reset(); CardMids.Reset(); bPainted = false;
+}
+
+UMaterialInstanceDynamic* AAzrIslandActor::WithCanopy(UMaterialInterface* M, bool bTreesOn)
+{
+	UMaterialInstanceDynamic* D = M ? UMaterialInstanceDynamic::Create(M, this) : nullptr;
+	if (!D || !bTreesOn) return D;
+	D->SetTextureParameterValue(TEXT("CanopyCells"), CanopyCells); D->SetTextureParameterValue(TEXT("CanopyCover"), CanopyCover); D->SetVectorParameterValue(TEXT("CanopyGrid"), CanopyGrid);
+	return D;
+}
+
+namespace
+{
+	/** 開場時在記憶體裡建一張 RGBA 圖（線性）。bMips＝遠看要平均的 */
+	UTexture2D* MakeTexture(const TCHAR* Name, const std::vector<uint8_t>& Rgba, int32 N, bool bMips)
+	{
+		UTexture2D* T = UTexture2D::CreateTransient(N, N, PF_R8G8B8A8, Name);
+		if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0 || Rgba.size() != size_t(N) * N * 4) return nullptr;
+		T->SRGB = false; T->Filter = bMips ? TF_Trilinear : TF_Nearest; T->AddressX = TA_Clamp; T->AddressY = TA_Clamp; T->CompressionSettings = TC_VectorDisplacementmap; T->NeverStream = true;
+		std::vector<uint8_t> Lv = Rgba;
+		for (int32 S = N, L = 0;; L++)
+		{
+			FTexture2DMipMap* Mip = L == 0 ? &T->GetPlatformData()->Mips[0] : new FTexture2DMipMap(S, S, 1);
+			if (L > 0) T->GetPlatformData()->Mips.Add(Mip);
+			void* P = L == 0 ? Mip->BulkData.Lock(LOCK_READ_WRITE) : (Mip->BulkData.Lock(LOCK_READ_WRITE), Mip->BulkData.Realloc(int64(Lv.size())));
+			FMemory::Memcpy(P, Lv.data(), Lv.size()); Mip->BulkData.Unlock();
+			if (!bMips || S <= 1) break;
+			const int32 H = S / 2; std::vector<uint8_t> Q(size_t(H) * H * 4);
+			for (int32 y = 0; y < H; y++) for (int32 x = 0; x < H; x++) for (int32 c = 0; c < 4; c++)
+				Q[(size_t(y) * H + x) * 4 + c] = uint8_t((Lv[(size_t(y * 2) * S + x * 2) * 4 + c] + Lv[(size_t(y * 2) * S + x * 2 + 1) * 4 + c] + Lv[(size_t(y * 2 + 1) * S + x * 2) * 4 + c] + Lv[(size_t(y * 2 + 1) * S + x * 2 + 1) * 4 + c] + 2) / 4);
+			Lv.swap(Q); S = H;
+		}
+		T->UpdateResource();
+		return T;
+	}
 }
 
 void AAzrIslandActor::PlantGroves()
 {
 	TArray<UStaticMesh*> Meshes;
+	// 樹改用貼圖：不載入多邊形的樹。手機另外一套，不走這裡
+	const int32 Paint = CVarTreePaint.GetValueOnGameThread(); const bool bPaint = Paint == 2 || (Paint == 1 && DoesPlatformSupportNanite(GMaxRHIShaderPlatform));
+	bPainted = false;
 	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16);
 	const TCHAR* Prefix = CVarTreeMesh.GetValueOnGameThread() == 1 ? TEXT("SM_AzrGroveVox_") : TEXT("SM_AzrGrove_");
-	for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")})      // 闊葉混合、平頂寬冠、松、灌叢、高矮雜木（tools/ue/make_grove_meshes.py）
+	if (!bPaint) for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")})      // 闊葉混合、平頂寬冠、松、灌叢、高矮雜木（tools/ue/make_grove_meshes.py）
 		if (UStaticMesh* S = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Meshes/%s%s.%s%s"), Prefix, K, Prefix, K), nullptr, LOAD_Quiet | LOAD_NoWarn)) Meshes.Add(S);
-	if (Meshes.Num() < 5) { UE_LOG(LogAzrIsland, Warning, TEXT("沒有樹的網格（先跑 ue/Scripts/build_island_real.py）：島上不種樹")); return; }
+	UStaticMesh* CardMesh = nullptr; TArray<UMaterialInterface*> CardMats;
+	if (bPaint)
+	{
+		CardMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Meshes/SM_AzrGroveCard.SM_AzrGroveCard"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+		for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")}) if (UMaterialInterface* I = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Materials/M_AzrGroveCard_%s.M_AzrGroveCard_%s"), K, K), nullptr, LOAD_Quiet | LOAD_NoWarn)) CardMats.Add(I);
+		if (!CardMesh || CardMats.Num() < 5) { UE_LOG(LogAzrIsland, Error, TEXT("缺樹的圖片（SM_AzrGroveCard、M_AzrGroveCard 的五個實例）：島上不種樹。先跑 tools/ue/canopy_bake.py 和 ue/Scripts/build_island_real.py")); return; }
+	}
+	else if (Meshes.Num() < 5) { UE_LOG(LogAzrIsland, Warning, TEXT("沒有樹的網格（先跑 ue/Scripts/build_island_real.py）：島上不種樹")); return; }
 	const FVector C0 = GetActorLocation() * 0.01;
 	const double Step = GroveSpacingM;
 	const int32 N = FMath::CeilToInt32(2.0 * IslandHalfM / Step);
-	TArray<TArray<FTransform>> Rows[5];
+	std::vector<uint8_t> Cells4; if (bPaint) Cells4.assign(size_t(N) * N * 4, 0);
+	TArray<TArray<FTransform>> Rows[10];      // 後五組：稜線上的樹圖片（只有貼圖的樹分出來）
 	for (auto& R : Rows) R.SetNum(N);
 	ParallelFor(N, [&](int32 J)
 	{
@@ -493,26 +557,46 @@ void AAzrIslandActor::PlantGroves()
 			const float Z = H(X, Y);
 			if (Z < 6.f) continue;
 			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();
-			const float Valley = ValleyAmount(0.25f * (H(X - IslandValleyR, Y) + H(X + IslandValleyR, Y) + H(X, Y - IslandValleyR) + H(X, Y + IslandValleyR)) - Z, float(Nrm.Z)) * FMath::SmoothStep(8.f, 30.f, Z), F0 = ForestAmount(X, Y, Z, float(Nrm.Z));
+			const float Bowl = 0.25f * (H(X - IslandValleyR, Y) + H(X + IslandValleyR, Y) + H(X, Y - IslandValleyR) + H(X, Y + IslandValleyR)) - Z;      // 四周平均比這裡高多少公尺；負的＝這裡是稜線
+			const float Valley = ValleyAmount(Bowl, float(Nrm.Z)) * FMath::SmoothStep(8.f, 30.f, Z), F0 = ForestAmount(X, Y, Z, float(Nrm.Z));
 			const float F = FMath::Lerp(F0, FMath::Max(F0 * FMath::Lerp(0.88f, 1.f, Valley), 0.92f * Valley), IslandValleyTrees);      // 谷底連成一條林帶，坡面上變疏
 			// 林子裡種滿；陡坡上散著灌叢；草地上零星幾叢
 			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(FMath::Lerp(0.16f, 0.13f, IslandValleyTrees), 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * FMath::Lerp(1.f, 2.4f * FMath::SmoothStep(0.45f, 0.75f, float(Noise01(X / 230.0 + 3.0, Y / 230.0 + 3.0))), FMath::SmoothStep(950.f, 1350.f, Z));      // 高處的散樹一群一群，中間留空地
 			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
 			const float K = Hash01(I + 41, J + 97);
-			// 樹種一帶一帶換；林緣、陡坡、零星的多半是灌叢；高處松多
-			const float K2 = Hash01(I + 71, J + 139), Zone = float(Noise01(X / 340.0 + 53.0, Y / 340.0 + 53.0)) + 0.25f * (K2 - 0.5f), Low = FMath::Lerp(0.62f, 0.10f, FMath::SmoothStep(0.25f, 0.75f, F)) + 0.25f * FMath::SmoothStep(0.80f, 0.66f, float(Nrm.Z));
-			const int32 Kind = K < Low ? 3 : Hash01(I + 613, J + 11) < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : Zone < 0.42f ? 1 : Zone < 0.58f ? 4 : 0;
+			// 林緣、陡坡、零星的多半是灌叢
+			const float Low = FMath::Lerp(0.62f, 0.10f, FMath::SmoothStep(0.25f, 0.75f, F)) + 0.25f * (1.f - FMath::SmoothStep(0.66f, 0.80f, float(Nrm.Z)));
+			// 緩草坡上孤零零的一叢不用矮灌叢：它很扁，斜看像樹被切掉只剩一截
+			const float Lone = FMath::SmoothStep(0.80f, 0.90f, float(Nrm.Z)) * (1.f - FMath::SmoothStep(0.15f, 0.45f, F));
+			// 樹種照第三關林地（導演 12-20 17:51；網頁版 TreeField.ts 的 islandTreeKind）：160 m 一片，低處有成片竹林、高處有成片針葉林，其餘兩種闊葉大樹；陡坡、林緣的矮灌叢照舊
+			const double Wx = X + 46.0 * FMath::Sin(Y * 0.019 + 1.3) + 23.0 * FMath::Sin(Y * 0.061 + X * 0.013), Wy = Y + 46.0 * FMath::Sin(X * 0.021 + 0.7) + 23.0 * FMath::Sin(X * 0.057 - Y * 0.011);
+			const float Patch = Hash01(FMath::FloorToInt32(Wx / 160.0) + 2003, FMath::FloorToInt32(Wy / 160.0) + 4001), R1 = Hash01(I + 613, J + 11);
+			const int32 Kind = Z < 380.f && Patch < 0.12f && Lone < 0.5f ? (R1 < 0.8f ? 4 : 1) : K < Low * (1.f - Lone) ? 3 : Z > 650.f && Patch > 0.62f ? (R1 < 0.85f ? 2 : 0) : R1 < 0.53f ? 0 : 1;
 			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Nrm) * FQuat(FVector::UpVector, Hash01(I, J) * UE_TWO_PI);
-			Rows[Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
+			if (bPaint) { const double Sc = FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F); AzrCanopyCell(&Cells4[(size_t(J) * N + I) * 4], (X - (C0.X - IslandHalfM)) / Step - I, (Y - (C0.Y - IslandHalfM)) / Step - J, Hash01(I, J), Kind, Sc); }
+			Rows[bPaint && Kind != 3 && Bowl < -IslandRidgeM ? Kind + 5 : Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
 		}
 	});
 	int32 Total = 0;
-	const double TileCm = 200.0 * IslandHalfM / Tiles;
-	for (int32 K = 0; K < 5; K++)
+	if (bPaint)
 	{
+		const double T0 = FPlatformTime::Seconds(); std::vector<uint8_t> Cover; const int32 M = AzrCanopyMaps(Cells4, N, Cover);
+		CanopyCells = MakeTexture(TEXT("AzrCanopyCells"), Cells4, N, false); CanopyCover = MakeTexture(TEXT("AzrCanopyCover"), Cover, M, true);
+		if (!CanopyCells || !CanopyCover) { UE_LOG(LogAzrIsland, Error, TEXT("建不出樹冠分布圖：島上不種樹")); return; }
+		CanopyGrid = FLinearColor(float(C0.X - IslandHalfM), float(C0.Y - IslandHalfM), float(Step), float(N)); bPainted = true;
+		UE_LOG(LogAzrIsland, Log, TEXT("樹冠分布圖：%d×%d、%d×%d，%.2f 秒"), N, N, M, M, FPlatformTime::Seconds() - T0);
+	}
+	const double TileCm = 200.0 * IslandHalfM / Tiles;
+	for (int32 G = 0; G < 10; G++)
+	{
+		const int32 K = G % 5; const bool bRidge = G >= 5; int32 Num = 0; for (const TArray<FTransform>& R : Rows[G]) Num += R.Num();
+		if (Num == 0) continue;
+		UMaterialInterface* CardMat = bPaint ? CardMats[K] : nullptr;
+		if (CardMat) { UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(CardMat, this); CardMids.Add(D); if (bRidge) D->SetScalarParameterValue(TEXT("CardRidge"), 1.f); CardMat = D; }
+		if (bRidge) UE_LOG(LogAzrIsland, Log, TEXT("稜線上的樹：第 %d 種 %d 叢"), K, Num);
 		// 分塊時每一塊自己的範圍比較小：鏡頭外的整塊不送；樹的位置、大小完全一樣
 		TArray<TArray<FTransform>> Cells; Cells.SetNum(Tiles * Tiles);
-		for (TArray<FTransform>& R : Rows[K]) for (const FTransform& T : R)
+		for (TArray<FTransform>& R : Rows[G]) for (const FTransform& T : R)
 		{
 			const FVector P = T.GetLocation();
 			const int32 U = FMath::Clamp(int32((P.X - (C0.X - IslandHalfM) * 100.0) / TileCm), 0, Tiles - 1), V = FMath::Clamp(int32((P.Y - (C0.Y - IslandHalfM) * 100.0) / TileCm), 0, Tiles - 1);
@@ -521,6 +605,19 @@ void AAzrIslandActor::PlantGroves()
 		for (const TArray<FTransform>& All : Cells)
 		{
 			if (All.Num() == 0) continue;
+			if (bPaint)
+			{
+				UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+				C->SetStaticMesh(CardMesh); C->SetMaterial(0, CardMat);
+				C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				C->SetCullDistances(890000, 902000);      // 著色器在 9 km 剛好淡完（AZR_CARD_DIST、AZR_CARD_FAR），再遠的一片都不送
+				C->SetCastShadow(false);      // 影子由地面那層的樹冠貼圖畫（AzrCanopy.ush），不用再畫一次陰影貼圖
+				C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
+				C->RegisterComponent();
+				C->AddInstances(All, false, true, false);
+				Cards.Add(C); Total += All.Num();
+				continue;
+			}
 			// 有 Nanite 時引擎自己依遠近簡化；沒有的平台（手機）改用會依距離換網格、整群剔除的元件，不然每一叢都畫滿
 			UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, DoesPlatformSupportNanite(GMaxRHIShaderPlatform) ? UInstancedStaticMeshComponent::StaticClass() : UHierarchicalInstancedStaticMeshComponent::StaticClass());
 			C->SetStaticMesh(Meshes[K]);
@@ -535,13 +632,18 @@ void AAzrIslandActor::PlantGroves()
 			Total += All.Num();
 		}
 	}
-	UE_LOG(LogAzrIsland, Log, TEXT("樹叢 %d 叢、%d 份元件（%s，每叢 4～8 棵加灌木；灌叢沒有喬木）"), Total, Groves.Num(), Prefix);
+	UE_LOG(LogAzrIsland, Log, TEXT("樹叢 %d 叢、%d 份元件（%s，每叢 4～8 棵加灌木；灌叢沒有喬木）"), Total, bPaint ? Cards.Num() : Groves.Num(), bPaint ? TEXT("貼圖") : Prefix);
 }
 
 void AAzrIslandActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateLook();
+	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
+	{
+		D->ApplyIsleShadowNow(GroundMid);
+		for (UMaterialInstanceDynamic* M : CardMids) D->ApplyIsleShadowNow(M);
+	}
 	UpdateLods(false);
 }
 

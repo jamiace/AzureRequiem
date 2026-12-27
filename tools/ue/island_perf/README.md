@@ -18,6 +18,11 @@
 | `azr.IsleTreeTiles` 1、8 | 樹整座島一份（現在）／分 8×8 塊 |
 | `azr.IsleTreeMesh` 0、1 | 現在的／遠處換體素替身 |
 
+| `azr.IsleTreePaint` 0、1 | 多邊形的樹／貼圖的樹（預設） |
+| `azr.IsleTreeCards` 0 | 貼圖的樹不畫近處的圖片（只量時間） |
+
+貼圖的樹：`make_tree_shots.py` 產生新舊同機位的拍照單，重建步驟見 `../island_preview/README.md` 最後一節。連續格用 `island_near.csv`。
+
 單項省下的毫秒不能直接相加：關掉樹，影子和底色也跟著變少。
 
 ## 候選省法（預設全關，量過、並排過才換上）

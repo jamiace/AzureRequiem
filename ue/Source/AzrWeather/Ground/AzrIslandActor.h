@@ -146,8 +146,24 @@ private:
 	void AddRockTiles();
 	double RockHeight(double Xm, double Ym) const;
 	void BuildShoreTexture();
+	/** 樹改用貼圖（azr.IsleTreePaint 1）：畫在地面上的樹冠要的兩張圖、換上這兩張圖的地面材質，和 4.8 km 內的樹圖片（一叢一片四邊形） */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> CanopyCells;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> CanopyCover;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Cards;
+	FLinearColor CanopyGrid = FLinearColor(0, 0, 21, 0);
+	bool bPainted = false;
+	/** 每格要接山影圖的材質：地面一份、樹的圖片每種一份（補光要知道這一點是不是真的在影子裡） */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> GroundMid;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UMaterialInstanceDynamic>> CardMids;
+	class UMaterialInstanceDynamic* WithCanopy(UMaterialInterface* M, bool bTreesOn);
+	void ClearGroves();
 	int32 LookApplied = -1;
-	FIntVector4 SwitchApplied = FIntVector4(8, 0, 0, 15);      // 上次套用的量測開關（分塊、樹網格、地面材質、畫不畫）
+	FIntVector4 SwitchApplied = FIntVector4(8, 0, 0, 127);      // 上次套用的量測開關（分塊、樹網格、地面材質、畫不畫）
 	double IslandHalfM = 0;
 	/** 外觀換了（天氣參數 CloudLook）就換地表材質、顯示或藏起樹 */
 	void UpdateLook();
