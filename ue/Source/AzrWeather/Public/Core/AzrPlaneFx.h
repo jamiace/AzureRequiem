@@ -53,19 +53,19 @@ inline V3 DaySun(double el)
  *    46.75 導演：「夜晚飛機太暗，要反射月光；夜裡飛機要比地面亮很多很多」、46.76 導演：「太亮了，降低40%亮度」。
  *    太陽 10 度以上全部沒有作用；太陽 −1 度以上沿太陽那側、帶日光色，−8 度以下轉成月亮那側、冷白月光；仰角至少墊到約 24 度。
  *  fill 機身補光（網頁 45.28 skinFill，導演：「追尾視角時自機暗暗的，打個自帶光」）：天光 × 1.6 ＋ 直射 × .4，太陽 −6 度以下和網頁一樣；−1 度以上由 DayFill 給
- *  dir 朝光源（北、東、上）；col 強度×顏色（網頁單位：1＝畫面剛好白）；amb 四周實景的倍率；dirK 引擎太陽、月亮照到機身的倍率。晴天（網頁 storm 0） */
-struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}, fill{0, 0, 0}; double amb = 1, dirK = 1, moon = 0; };      // moon＝場景月光照機身幾成（網頁 moonLight 的 k）
-inline NightLight AircraftNight(const V3& sun, const V3& moon)
+ *  dir 朝光源（北、東、上）；col 強度×顏色（網頁單位：1＝畫面剛好白）；amb 四周實景的倍率；dirK 引擎太陽、月亮照到機身的倍率。storm＝網頁 cgStorm（晴 0、多雲 .45、陰雨 1）：只照飛機的月光減六成、場景月光減八成 */
+struct NightLight { V3 dir{0, 0, 1}, col{0, 0, 0}, fill{0, 0, 0}; double amb = 1, dirK = 1, moon = 0, moonK = 0; };      // moon＝場景月光照機身幾成（網頁 moonLight 的 k）；moonK＝再扣掉雲擋住的（mw）
+inline NightLight AircraftNight(const V3& sun, const V3& moon, double storm = 0)
 {
 	// 網頁的日光色（晴天預設 × 下午暖色 × 大氣透射）調成亮度 .86，太陽 0～11 度每半度一格；由網頁程式算出來
 	static const double Sun[23][3] = {{3.76935, 0.08190, 0.00089}, {3.76935, 0.08190, 0.00089}, {3.62153, 0.12570, 0.00225}, {3.45213, 0.17585, 0.00427}, {3.26034, 0.23260, 0.00689}, {3.07852, 0.28632, 0.01010}, {2.92312, 0.33205, 0.01469}, {2.78188, 0.37349, 0.02009}, {2.63477, 0.41649, 0.02733}, {2.53393, 0.44569, 0.03499}, {2.43166, 0.47514, 0.04446}, {2.35434, 0.49727, 0.05293}, {2.30183, 0.51182, 0.06338}, {2.24956, 0.52638, 0.07312}, {2.19721, 0.54083, 0.08407}, {2.17023, 0.54781, 0.09441}, {2.14373, 0.55486, 0.10256}, {2.14192, 0.55439, 0.11257}, {2.11595, 0.56153, 0.11832}, {2.11462, 0.56118, 0.12576}, {2.11321, 0.56080, 0.13360}, {2.11248, 0.56061, 0.13767}, {2.13630, 0.55294, 0.14350}};
-	const double el = std::asin(Clamp(sun.z, -1, 1)) * 57.29577951308232, w = 1 - Smooth(-4, 10, el), f = 1 - Smooth(-8, -1, el);
+	const double el = std::asin(Clamp(sun.z, -1, 1)) * 57.29577951308232, w = (1 - Smooth(-4, 10, el)) * (1 - .6 * storm), f = 1 - Smooth(-8, -1, el);
 	const double tN = Clamp((-6 - el) / 6, 0, 1), up = Clamp((moon.z - .01) / .2, 0, 1), sceneK = tN * tN * (3 - 2 * tN) * up * up * (3 - 2 * up), k = 1 - (.18 * (1 - Smooth(6, 10, el)) + (.4 - .18) * (1 - Smooth(-6, -1, el)));
 	const double e = Clamp(el * 2, 0, 22); const int i = std::min(int(e), 21); const double t = e - i, g = (3.0 + 1.6 * (1 - sceneK) * f) * w * k;
 	const auto C = [&](int c, double m) { return Mix(Mix(Sun[i][c], Sun[i + 1][c], t), m, f) * g; };
 	NightLight o; o.dir = Unit(Unit({moon.x, moon.y, std::max(moon.z, .42)}) * f + Unit({sun.x, sun.y, std::max(sun.z, .42)}) * (1 - f)); o.col = {C(0, .78), C(1, .87), C(2, 1.0)}; o.amb = (1 + 2.2 * w) * k; o.dirK = k;
 	// 夜裡的天光色 × .36 × .8 × π × 1.6，場景月光色 (.55, .68, 1) × .24 × 1.2 × π × .4，都再乘夜間倍率 amb。
-	o.moon = sceneK; const double fw = 1 - Smooth(-6, -1, el), fh = .36 * .8 * 3.141592653589793 * 1.6, fm = .24 * 1.2 * 3.141592653589793 * .4 * sceneK; o.fill = (V3{.009721217, .023153366, .061246054} * (fh * fw) + V3{.55, .68, 1.0} * (fm * fw)) * o.amb; return o;
+	o.moon = sceneK; const double fw = 1 - Smooth(-6, -1, el), fh = .36 * .8 * 3.141592653589793 * 1.6, fm = .24 * 1.2 * 3.141592653589793 * .4 * (o.moonK = sceneK * (1 - .8 * storm)); o.fill = (V3{.009721217, .023153366, .061246054} * (fh * fw) + V3{.55, .68, 1.0} * (fm * fw)) * o.amb; return o;
 }
 
 // ---- 水氣的強度。Hum＝空氣濕度（網頁：晴 .8、陰 1、雨 1.25）；F-14 最大過載 8

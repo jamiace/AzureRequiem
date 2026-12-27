@@ -10,13 +10,13 @@ struct PlaneToneParams
 	double wb[3][4];      // Unreal 的白平衡（TonemapCommon.ush WhiteBalance，色溫模式）× sRGB 轉 AP1；第四個＝暗部增益
 	double cc[4], f0[4], f1[4];      // Unreal 的調色和底片曲線，意思寫在 .usf
 };
-inline PlaneToneParams MakePlaneTone(double el)
+inline PlaneToneParams MakePlaneTone(double el, double storm = 0)      // storm＝網頁 cgStorm（晴 0、多雲 .45、陰雨 1）
 {
 	PlaneToneParams P;
-	// 網頁 skyLight.ts 的 golden、night；陰雨那組（cgStorm）還沒接
-	const auto C = [](double v) { return std::clamp(v, 0.0, 1.0); }; const double Go = C((20 - el) / 16) * C((el + 7) / 7), Ni = C((-2 - el) / 9);
-	constexpr double S0[4] = {.96, 1, 1.05, 1.14}, S1[4] = {.86, .86, 1.10, 1.22}, S2[4] = {.76, .90, 1.20, 1.12}, H0[4] = {1.05, 1.01, .94, 1.16}, H1[4] = {1.30, 1.00, .66, 1.28}, H2[4] = {.90, .98, 1.12, .80};
-	for (int i = 0; i < 4; i++) { const double a = S0[i] + (S1[i] - S0[i]) * Go, b = H0[i] + (H1[i] - H0[i]) * Go; P.s[i] = a + (S2[i] - a) * Ni; P.h[i] = b + (H2[i] - b) * Ni; }
+	// 網頁 WorldView.ts 的 golden、storm、night，照順序混
+	const auto C = [](double v) { return std::clamp(v, 0.0, 1.0); }; const double Go = C((20 - el) / 16) * C((el + 7) / 7) * (1 - .85 * storm), Ni = C((-2 - el) / 9);
+	constexpr double S0[4] = {.96, 1, 1.05, 1.14}, S1[4] = {.86, .86, 1.10, 1.22}, S2[4] = {.76, .90, 1.20, 1.12}, Ss[4] = {.90, .98, 1.05, 1.24}, Hs[4] = {.94, 1.00, 1.05, .66}, H0[4] = {1.05, 1.01, .94, 1.16}, H1[4] = {1.30, 1.00, .66, 1.28}, H2[4] = {.90, .98, 1.12, .80};
+	for (int i = 0; i < 4; i++) { double a = S0[i] + (S1[i] - S0[i]) * Go, b = H0[i] + (H1[i] - H0[i]) * Go; a += (Ss[i] - a) * storm; b += (Hs[i] - b) * storm; P.s[i] = a + (S2[i] - a) * Ni; P.h[i] = b + (H2[i] - b) * Ni; }
 	const TrueSunShadowGrade g = TrueSunShadowSoft(el);
 	{
 		constexpr double Cat[3][3] = {{.8951, .2664, -.1614}, {-.7502, 1.7135, .0367}, {.0389, -.0685, 1.0296}}, CatI[3][3] = {{.9869929, -.1470543, .1599627}, {.4323053, .5183603, .0492912}, {-.0085287, .0400428, .9684867}};

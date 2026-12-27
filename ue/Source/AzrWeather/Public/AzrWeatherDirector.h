@@ -71,6 +71,12 @@ public:
 	FString CurrentSkyName() const;
 	/** 太陽的雲影多濃（0～1）。海面材質也讀這個 */
 	float SunCloudShadowK() const { return CloudShadowK; }
+	/** 雲影圖現在是不是朝月亮畫的（太陽照不到海面、月亮照得到） */
+	bool CloudShadowFromMoon() const;
+	/** 海面用：xyz＝指向月亮（X 北、Y 東、Z 上），w＝現在的雲影是不是月亮的 */
+	FLinearColor MoonShadowDir() const;
+	/** 月光雲影的濃度：和太陽同一個設定，仰角低時由 AzrSun_Vol 收掉 */
+	float MoonCloudShadowK() const;
 	bool CurrentSkyMoving() const { return SkyVar.Moving(); }
 	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
 	void SetParam(azrw::P Param, double Value);
@@ -123,8 +129,6 @@ public:
 	void ApplyIsleShadowNow(UMaterialInstanceDynamic* Mid) const;
 	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
 	bool IsleShadowReplacesCasters() const;
-	/** 太陽的山影圖交給雲的繪製步驟：山影裡的空氣也照不到太陽 */
-	void FillIsleShadow(struct FAzrCloudPassInput& In) const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);
@@ -203,7 +207,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> IsleShTex;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> IsleMoonMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IsleMoonMid;
-	bool bIsleShTried = false, bIsleMoonOn = false;
+	bool bIsleShTried = false, bIsleMoonTried = false, bIsleMoonOn = false;
 	/** 引擎的影子圖只管鏡頭附近（azr.SunShadowNear）；原本的圈數記著，關掉時還原 */
 	void UpdateSunShadowNear(bool bOn);
 	int32 ShadowLevelWas = -1;
@@ -308,11 +312,11 @@ private:
 	int32 LastSunByHeight = -1;
 	float LastMoonSpec = -1.f;
 	FLinearColor TrueSunBand[9] = {};      // 天空切成高、中、低（azrw::TrueSunLight::band）；第一個的 A＝換過去幾成
-	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunOpen = -1.0, LastTrueSunDisc = -1.0;
+	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
-	int32 OrigMsHQ = -1, OrigMsSamples = -1, OrigSunSamples = -1, LastSunSamples = -1, OrigMsRows = -1, LastMsRows = -1;
+	int32 OrigMsHQ = -1, OrigMsSamples = -1;
 	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);
 	bool bCloudThickWas = false;      // 雲影圖的取樣數現在是不是照加厚的雲層（azr.CloudHigh）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolCloudMat;      // 固定在世界座標的立體雲（azr.CloudVol＝1）

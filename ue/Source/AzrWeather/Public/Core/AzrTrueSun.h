@@ -17,7 +17,7 @@ struct TrueSunLight {
   double ev100 = 0;                // 固定曝光
 };
 
-inline constexpr double kTrueSunDisc = .10;      // 太陽盤壓低後剩幾成：原色會泛白，壓太低又像貼上去的白圓點；光暈由引擎的泛光長出來【提案】
+inline constexpr double kTrueSunDisc = .05;      // 太陽盤壓低後剩幾成：原色會泛白，壓太低又像貼上去的白圓點；光暈由引擎的泛光長出來【提案】
 inline constexpr double kTrueSunBloom = .10;      // 泛光強度
 inline constexpr double kTrueSunBloomTint[6] = {.30, .12, .10, .10, .25, .10};      // 泛光由小到大六層各佔多少：加重 30% 那層，光暈才會柔和散開
 inline constexpr double kTrueSunBloomEv = -.17;      // 泛光從 .3 收到 .1，大片雲和天空少掉的亮度由曝光補回，其他時刻看起來一樣亮
@@ -40,25 +40,18 @@ double TrueSunTwilight(double sunElDeg);
 /** 傍晚的臭氧換成引擎預設（同 light.py 的 OZONE）；幾成由 TrueSunOzoneMix 決定 */
 inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
 double TrueSunOzoneMix(double sunElDeg);
-/** 日落的天空（同 light.py 的 SETAIR、SETOZ、SETFAC）：[0]＝17:58、[1]＝17:50，偏哪一張由 TrueSunSetViolet 決定、用幾成由 TrueSunSet 決定。霧（散射、吸收、顏色、往前散的程度、厚度 km）、空氣分子、臭氧、天空散射光倍率（只換天空，太陽直射不變） */
-struct TrueSunSetAir { double scatter, absorb, mie[3], g, km, rayleigh[3], ozone[3], sky[3]; };
-inline constexpr TrueSunSetAir kTrueSunSetAir[2] = {
-	{.142, .0002, {.98, 1.027, .598}, .712, .845, {.0051, .0149, .0291}, {.0031, .0021, .0023}, {.80, 1.13, 2.05}},
-	{.0264, .0035, {.98, 1.0, .50}, .72, 1.2, {.0055, .0160, .0313}, {.0018, .0006, .0002}, {.80, .60, 1.19}}};
+/** 日落的天空（同 light.py 的 SETOZ、SETAIR）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的薄霧（散射、吸收、顏色、往前散的程度、厚度 km）；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
+inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.003, .003, .004}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
+/** 薄霧吸收的藍：17:58、17:50（同 light.py 的 SETAB）；17:50 天空散射光乘幾倍（同 SETFAC）【提案】 */
+inline constexpr double kTrueSunSetAbsorbBlue[2] = {.50, 5.0}, kTrueSunSetSky[3] = {2.0, 1.56, 4.0};
 double TrueSunSet(double sunElDeg);
+double TrueSunSetSky(double sunElDeg, int channel);
 double TrueSunSetViolet(double sunElDeg);
-/** 雲海厚的時候天空散射光的倍率，[0]＝17:58、[1]＝17:50（疏雲用 kTrueSunSetAir 的 sky）。17:58：認可的 08 是疏雲，藍綠的天配金紫的雲；厚雲把金光擋掉，雲只照得到藍綠的天，整片發青。17:50：雲洞裡照到太陽的雲會曝成白的，天空多亮 1.8 倍、曝光收 kTrueSunSetThickEv 級，天空一樣亮、受光的雲暗下來變橘金（同 light.py 的 SETFACTHICK、SETTHICK）【提案】 */
-inline constexpr double kTrueSunSetSkyThick[2][3] = {{.95, .98, 2.12}, {1.58, 1.08, 1.97}}, kTrueSunSetThickEv = -.85, kTrueSunSetThickSat = .25;      // 後兩個只用在 17:50 那組：曝光多開幾級、飽和度加多少
-/** 雲海厚幾成：1＝厚（天光穿得過 .6 以下）、0＝疏（.9 以上） */
-double TrueSunThick(double open);
-/** 天空散射光乘幾倍。open＝這片雲多疏（AzrCloudOpen） */
-double TrueSunSetSky(double sunElDeg, double open, int channel);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };
 TrueSunCam TrueSunCamera(double sunElDeg);
 double TrueSunDuskEv(double sunElDeg);
-double TrueSunThickEv(double sunElDeg, double open);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
 
@@ -70,13 +63,13 @@ struct TrueSunVolSlot { double slot, mix, gain; };
 double TrueSunVolGain(double sunElDeg);
 TrueSunVolSlot TrueSunVol(double sunAzDeg, double sunElDeg);
 /** 相機白平衡（K，Unreal 的 White Temp，數字小＝畫面偏冷）：只看太陽仰角 */
-double TrueSunWhiteTemp(double sunElDeg, double even = 0.0);      // even：太陽 5～24 度改用 6500 K 幾成（azr.WhiteEven）
+double TrueSunWhiteTemp(double sunElDeg);
 /** 明暗曲線：暗部反差、多暗以下算暗部、底片曲線的趾部和肩部（Unreal 的 Film Toe、Film Shoulder）；日落前後放鬆，白天和入夜是原值 */
 struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain[3]; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
-TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg, double open = 1.0);
+TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);
 /** 角度全部是度，方位從正北順時針 */
-TrueSunLight ComputeTrueSun(double sunAzDeg, double sunElDeg, double moonAzDeg, double moonElDeg, double open = 1.0);      // open＝這片雲多疏（AzrCloudOpen）
+TrueSunLight ComputeTrueSun(double sunAzDeg, double sunElDeg, double moonAzDeg, double moonElDeg);
 
 }  // namespace azrw

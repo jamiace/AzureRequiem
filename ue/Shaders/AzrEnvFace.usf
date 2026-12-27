@@ -7,3 +7,19 @@ RWTexture2D<float4> OutTex;
 
 [numthreads(8, 8, 1)]
 void MixCS(uint2 Id : SV_DispatchThreadID) { OutTex[Id] = lerp(OldTex.Load(int3(Id, 0)), NewTex.Load(int3(Id, 0)), Mix); }
+
+// 新拍的和上一次的差幾成：每面 4×4 塊，每塊取 8×8 點平均，各塊的差加起來 ÷ 整面亮度
+RWStructuredBuffer<float> OutChange;
+
+[numthreads(1, 1, 1)]
+void ChangeCS()
+{
+	uint2 Size; NewTex.GetDimensions(Size.x, Size.y); float Dif = 0.0, Sum = 0.0;
+	for (uint b = 0; b < 16; b++)
+	{
+		float3 o = 0.0, n = 0.0;
+		for (uint i = 0; i < 64; i++) { const int3 P = int3((uint2(b % 4, b / 4) * 8 + uint2(i % 8, i / 8)) * Size / 32, 0); o += OldTex.Load(P).rgb; n += NewTex.Load(P).rgb; }
+		Dif += dot(abs(n - o), 1.0); Sum += dot(n + o, 0.5);
+	}
+	OutChange[0] = Dif / max(Sum, 1e-6);
+}
