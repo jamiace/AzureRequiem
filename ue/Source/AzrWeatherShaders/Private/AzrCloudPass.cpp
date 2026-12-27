@@ -65,7 +65,7 @@ static TAutoConsoleVariable<int32> CVarVelocity(TEXT("azr.CloudPass.Velocity"), 
 static TAutoConsoleVariable<int32> CVarResid(TEXT("azr.CloudPass.Resid"), 0, TEXT("1＝每格只算四分之一的點時，借上一格的點照隔壁算過的點補差，飛近雲不會有細格子；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarNoAA(TEXT("azr.CloudPass.NoAA"), 0, TEXT("1＝抗鋸齒（TSR）不作用在雲、煙塵、水氣上：TSR 跑完後，它們佔的那幾成換回 TSR 以前的這一格；島、海、飛機和它們的邊照舊。0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, TEXT("1＝每格每個像素都算；2＝每格算四分之一的像素，四格補滿，其餘照雲的移動沿用上一格【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarSparse(TEXT("azr.CloudPass.Sparse"), 0.f, TEXT("隔著點算、中間用過渡（導演 12-27「雲1/8」「第一排 010101 第二排要 101010」）：1＝每格只算八分之一的點，棋盤交錯，其餘用上下左右和上一格補；0～1 之間（例如 .1）＝差不到這個比例才補，差得多的照舊細算；0＝每格算四分之一。Stride 2 才作用，核彈、爆炸燈在場時照 0"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarSparse(TEXT("azr.CloudPass.Sparse"), 1.f, TEXT("預設 1（導演 12-27 17:06：「雲1/8」）。隔著點算、中間用過渡（導演 12-27「雲1/8」「第一排 010101 第二排要 101010」）：1＝每格只算八分之一的點，棋盤交錯，其餘用上下左右和上一格補；0～1 之間（例如 .1）＝差不到這個比例才補，差得多的照舊細算；0＝每格算四分之一。Stride 2 才作用，核彈、爆炸燈在場時照 0"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 0, TEXT("天空拍攝（海面倒影、天空光）的雲用粗的設定：擋掉 95% 就停、隔遠一點才打光、不加小鼓包，同機身實景；0＝照原本"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 0, TEXT("2＝同 1，但只在太陽 8 度以上（低太陽時太陽旁有直條紋）；1＝雲底下的空氣少掉的光先在小圖上加好，每一點讀 2 次；0＝每一點沿視線走 14 段"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarThinLen(TEXT("azr.CloudPass.ThinLen"), 60.f, TEXT("Thin 開著時一層最長幾公尺：越長打光越少，太長遠雲的邊緣會偏暗【提案】"), ECVF_RenderThreadSafe);
@@ -471,6 +471,13 @@ class FAzrSeaSoftPS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, ViewMin)
 		SHADER_PARAMETER(FIntPoint, ViewMax)
 		SHADER_PARAMETER(int32, SeaRate)
+		SHADER_PARAMETER(int32, SeaPass)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SeaHist)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SeaDepth)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SeaSmp)
+		SHADER_PARAMETER(FVector4f, SeaHistUv)
+		SHADER_PARAMETER(float, SeaHistOn)
+		SHADER_PARAMETER(float, SeaExp)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -886,19 +893,32 @@ TSharedPtr<FAzrCloudVelocityExtension, ESPMode::ThreadSafe> GVel;
 // 導演 12-27 16:57：「海面不必每個點都算，只要算1/4或1/2就好　隔著點算，中間用過渡」；17:02：「記得要交錯　例如第一排 010101　第二排要101010」。算幾分之幾由 AzrOceanActor 設在海的材質上，這裡只補過渡
 TAutoConsoleVariable<int32> CVarOceanRate(TEXT("azr.OceanRate"), 2, TEXT("海面每幾點算一次（預設 2，導演 12-27 17:06：「海1/4」）：0＝每點都算；1＝算一半（1/2）；2＝算四分之一（1/4）；算的點一排排交錯。中間用過渡補（azr.OceanRateSoft）。顯示卡不支援就照舊每點算"), ECVF_RenderThreadSafe);
 TAutoConsoleVariable<int32> CVarOceanRateSoft(TEXT("azr.OceanRateSoft"), 1, TEXT("azr.OceanRate 開著時：1＝中間補過渡，0＝不補（只給對照用，會看到一格一格）"), ECVF_RenderThreadSafe);
-void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color)
+TRefCountPtr<IPooledRenderTarget> GSeaHist; uint32 GSeaHistFrame = 0; float GSeaHistExp = 1.f; FIntRect GSeaHistRect; int32 GSeaHistRate = 0;      // 上一格補好的海（只給主畫面）
+void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color, FRDGTextureRef Depth)
 {
 	const int32 Rate = FMath::Clamp(CVarOceanRate.GetValueOnRenderThread(), 0, 2);
-	if (Rate == 0 || CVarOceanRateSoft.GetValueOnRenderThread() <= 0 || !GRHISupportsPipelineVariableRateShading || V.bIsSceneCapture || !V.bIsViewInfo) return;
+	if (Rate == 0 || CVarOceanRateSoft.GetValueOnRenderThread() <= 0 || !GRHISupportsPipelineVariableRateShading || V.bIsSceneCapture || !V.bIsViewInfo) { if (!V.bIsSceneCapture) GSeaHist.SafeRelease(); return; }
 	const FViewInfo& VI = static_cast<const FViewInfo&>(V); const FSceneTextures* const T = VI.GetSceneTexturesChecked();
 	if (!T || !T->GBufferB || !T->GBufferB->HasBeenProduced() || T->GBufferB->Desc.Extent != Color->Desc.Extent) return;
 	RDG_EVENT_SCOPE_STAT(GB, AzrCloud, "AzrSeaSoft");
-	FRDGTextureDesc D = Color->Desc; D.Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
-	FRDGTextureRef const Raw = GB.CreateTexture(D, TEXT("Azr.SeaRaw")); AddCopyTexturePass(GB, Color, Raw);
-	FAzrSeaSoftPS::FParameters* const X = GB.AllocParameters<FAzrSeaSoftPS::FParameters>(); const FIntRect R = VI.ViewRect;
-	X->View = VI.ViewUniformBuffer; X->RawTex = Raw; X->GBufB = T->GBufferB; X->ViewMin = R.Min; X->ViewMax = R.Max - 1; X->SeaRate = Rate;
-	X->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad);
-	FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("SeaSoft"), TShaderMapRef<FAzrSeaSoftPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), X, R);
+	const FIntRect R = VI.ViewRect; const FIntPoint E = Color->Desc.Extent;
+	const bool bHist = GSeaHist && GSeaHist->GetDesc().Extent == E && GSeaHistRect == R && GSeaHistRate == Rate && GFrameNumberRenderThread - GSeaHistFrame == 1 && !VI.bCameraCut;
+	const FRDGTextureDesc D = FRDGTextureDesc::Create2D(E, PF_FloatRGBA, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+	FRDGTextureRef const Black = GSystemTextures.GetBlackDummy(GB); FRDGTextureRef Moved = Black; FRDGTextureRef const Next = GB.CreateTexture(D, TEXT("Azr.SeaHist"));
+	const TShaderMapRef<FAzrSeaSoftPS> PS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	auto Go = [&](int32 Pass, FRDGTextureRef Raw, FRDGTextureRef Hist, const FRenderTargetBinding& To)
+	{
+		FAzrSeaSoftPS::FParameters* const X = GB.AllocParameters<FAzrSeaSoftPS::FParameters>();
+		X->View = VI.ViewUniformBuffer; X->RawTex = Raw; X->GBufB = T->GBufferB; X->ViewMin = R.Min; X->ViewMax = R.Max - 1; X->SeaRate = Rate; X->SeaPass = Pass;
+		X->SeaHist = Hist; X->SeaDepth = Depth; X->SeaSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		X->SeaHistUv = FVector4f(1.f / E.X, 1.f / E.Y, (R.Max.X - .5f) / E.X, (R.Max.Y - .5f) / E.Y); X->SeaHistOn = bHist ? 1.f : 0.f; X->SeaExp = VI.PreExposure / FMath::Max(GSeaHistExp, 1e-9f);
+		X->RenderTargets[0] = To;
+		FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("SeaSoft %d", Pass), PS, X, R);
+	};
+	if (bHist) { Moved = GB.CreateTexture(D, TEXT("Azr.SeaMoved")); Go(0, Black, GB.RegisterExternalTexture(GSeaHist), FRenderTargetBinding(Moved, ERenderTargetLoadAction::EClear)); }
+	Go(1, Color, Moved, FRenderTargetBinding(Next, ERenderTargetLoadAction::EClear));
+	Go(2, Black, Next, FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad));
+	GB.QueueTextureExtraction(Next, &GSeaHist); GSeaHistFrame = GFrameNumberRenderThread; GSeaHistExp = VI.PreExposure; GSeaHistRect = R; GSeaHistRate = Rate;
 }
 
 void Render(FPostOpaqueRenderParameters& P)
@@ -911,7 +931,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	const bool bCap = View.bIsSceneCapture; if (bCap && (!G.Aux || !G.Tau[0] || !G.Tau[1])) return;
 	if (!bCap) AzrRenderPlaneTone(P);      // 要在雲疊上去之前
 	FRDGBuilder& GB = *P.GraphBuilder;
-	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel); SeaSoft(GB, View, P.ColorTexture);
+	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel); SeaSoft(GB, View, P.ColorTexture, P.DepthTexture);
 
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));

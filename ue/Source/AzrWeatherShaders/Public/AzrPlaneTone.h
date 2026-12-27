@@ -8,11 +8,18 @@ struct FAzrPlaneToneInput
 	float W = 0.f;      // 幾成；0＝完全不畫
 	FVector4f I0 = FVector4f(0, 0, 0, 0), I1 = FVector4f(0, 0, 0, 0);      // Unreal 調色曲線的反算表（AzrToneCore.h 的 i）
 	FVector4f S = FVector4f(0, 0, 0, 0), H = S, Wb[3] = {S, S, S}, Cc = S, F0 = S, F1 = S;      // Core/AzrPlaneToneCore.h 的 MakePlaneTone
+	FVector2f Kp = FVector2f(1, .4f);      // 光影對比：幾倍、以機身受光的中間值為準
+	FVector3f SunInv = FVector3f(1, 1, 1);      // 1 ÷（引擎燈光倍率 × 太陽換色）：求塗裝原色用
 	FVector Center = FVector::ZeroVector;      // 飛機在哪、多大（cm）：只算畫面上這一塊
 	float Radius = 1500.f;
+	// 機身光影隔點算（AzrPlaneLight.usf）：和材質參數同一組數字
+	bool bQuarter = false; int32 Show = 0;
+	FVector4f V[16]; class UTextureRenderTargetCube* Env = nullptr;
 	bool bLog = false;      // 印出照到機身的太陽
 };
 
+/** 這台能不能隔點算（遊戲執行緒；第一次叫時掛上去） */
+AZRWEATHERSHADERS_API bool AzrPlaneQuarterReady();
 /** 遊戲執行緒每格呼叫 */
 AZRWEATHERSHADERS_API void AzrSetPlaneTone(const FAzrPlaneToneInput& In);
 /** 引擎的太陽穿過大氣後照到機身多亮、什麼顏色（網頁單位：1＝畫面剛好白），繪圖執行緒上一格量的；還沒量到是 0 */
