@@ -113,7 +113,9 @@ TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("�
 TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜裡照到島和海的月光：1＝另外一盞只照地面的月光，照網頁版的比例（正照是夜空的 8.4 倍），雲和天空不吃；0＝照月光實際照度"));
 TAutoConsoleVariable<float> CVarMoonGroundRatio(TEXT("azr.MoonGroundRatio"), 8.4f, TEXT("地面的月光正照是夜空亮度的幾倍；8.4＝網頁值 0.24（導演 12-23 選「維持網頁值 0.24」）"));
 TAutoConsoleVariable<float> CVarIsleFillNight(TEXT("azr.IsleFillNight"), 2.8f, TEXT("夜裡島的天空光補幾倍（白天是 1）：月光照網頁值時影子只剩 17%，靠這個補到斜照三成；顏色就是當下夜空的顏色【提案】"));
-TAutoConsoleVariable<float> CVarIsleFillDay(TEXT("azr.IsleFillDay"), .6f, TEXT("白天（太陽 20 度以上，11 度起漸入）島的天空光再乘幾倍。背光山坡同機位：2.4 倍時平均 57.6（太亮、草坡洗灰），沒補時 6.9，目標約 20【提案】"));
+TAutoConsoleVariable<int32> CVarVividDay(TEXT("azr.VividDay"), 0, TEXT("1＝超級好天氣：鮮藍的白天（照 基準_平常白天05 配的天空、調色、曝光、雲的陽光、島的補光）。0＝平常：導演 12-28 02:28 選的那張（ROG a86cfc50）。只在太陽 11 度以上有差；起飛、隨機換天氣都不會自己抽到"));
+TAutoConsoleVariable<float> CVarSeaMid(TEXT("azr.SeaMid"), 1.f, TEXT("平常的晴天，海往藍調幾成（0～1.3；太陽 11 度起漸入、20 度全用）：水吸掉的藍光少一點、散出來的多一點，映天空的比例收到 .6。導演 12-28 02:29「大海可以藍一些了，大約兩張照片的中和」。0＝照舊。數值【提案】"));
+TAutoConsoleVariable<float> CVarIsleFillDay(TEXT("azr.IsleFillDay"), .6f, TEXT("超級好天氣才用。白天（太陽 20 度以上，11 度起漸入）島的天空光再乘幾倍。背光山坡同機位：2.4 倍時平均 57.6（太亮、草坡洗灰），沒補時 6.9，目標約 20【提案】"));
 TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 1.2f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
 TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
@@ -248,7 +250,8 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
 // 最後一項：飛機、島不在雲裡投影子。引擎把影子裡的陽光整份拿掉（連散射過的也拿掉），濃雲裡飛機的影子就變成機身下方一塊深藍、帶顆粒的洞；真的雲裡光從四面八方散過來，會把它補滿（安裝版 0.50.0，雲端開關各拍一次確認）
 // 海、島前面的空氣讀引擎那份空氣體積（以前逐點另外算）：雲底扣光、島前收薄（azr.AirLow）是照體積扣的，兩邊算法不同就扣過頭，日落太陽正下方變一塊黑藍（12-27）。Width 64＝上下一列約 .7 度【提案】
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Width"), 64}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
+// FastSkyLUT 用 -1、不用 0：引擎畫法都是看「大於 0」，-1 和 0 畫出來一樣；但剛好是 0 又開了下面的 FastApplyOnOpaque，編輯器會在畫面中間印一條黃字（導演 12-28 02:34 要拿掉）
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), -1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Width"), 64}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
@@ -1640,6 +1643,12 @@ void AAzrWeatherDirector::PushCloudPass()
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
 void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 {
+	{	// 換成超級好天氣、海調藍：跟換天氣一樣慢慢變；第一格直接到位
+		const double Sec = AppliedParams[P::WeatherTransitionSec], Step = bFirst || Sec <= 0.0 || !GetWorld() ? 1.0 : GetWorld()->GetDeltaSeconds() / Sec;
+		const auto To = [Step](double Now, double Goal) { return Now + FMath::Clamp(Goal - Now, -Step, Step); };
+		azrw::SetTrueSunVivid(To(bFirst ? 0.0 : azrw::TrueSunVivid(), CVarVividDay.GetValueOnGameThread() > 0 ? 1.0 : 0.0));
+		SeaMidNow = To(SeaMidNow, Target().I(P::WeatherType) == 0 ? FMath::Clamp(double(CVarSeaMid.GetValueOnGameThread()), 0.0, 1.3) : 0.0);
+	}
 	const azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
 	const auto Aim = [bFirst](UDirectionalLightComponent* L, double Az, double El, FRotator& Last)
 	{
@@ -1999,7 +2008,7 @@ void AAzrWeatherDirector::PushMPC()
 	// 純量：先總表 FM 參數（順序同 MpcScalars），再算出來的（順序同 AZR_MPC_DERIVED_SCALARS）
 	TArray<float>& Values = MpcValues;
 	Values.Reset(ScalarNames.Num());      // 保留上一格的配置
-	// 操控版的 SkyIslandFill 是 0，島的補光從來沒開過，背光山坡才會全黑。只在白天（太陽 11 度起漸開、20 度全開）打開；日落、夜裡維持原來的值
+	// 操控版的 SkyIslandFill 是 0，島的補光沒開。超級好天氣的反差大，背光山坡會全黑，只有它在白天打開；平常的白天、日落、夜裡維持原來的值
 	const double IsleFill = FMath::Max(A[P::SkyIslandFill], bTrueSunWas ? azrw::TrueSunClear(SunState.elevationDeg) : 0.0) * IsleShadowFill();
 	for (int32 I = 0; I < azrw::kParamCount; I++)
 		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyIslandFill) ? IsleFill : I == static_cast<int32>(P::SkyHorizonCumulus) ? (bTrueSunWas ? 0.0 : azrw::HorizonCumulusAmount(A)) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
@@ -2126,8 +2135,10 @@ void AAzrWeatherDirector::PushMPC()
 	// 海水的吸收與散射（1/cm，M_AzrOcean 的 Single Layer Water）：寫實外觀可往熱帶海的碧綠調
 	{
 		// 日落前後海面反光加強：背著太陽那一半的海才看得到浪和天色，不是一片黑（白天和夜裡不變）【提案】
+		// 平常的晴天，海介於導演給的兩張之間：只動水本身（散射、吸收）和映天空的比例，沒有另外疊顏色，天空和雲不變；日落、夜裡、超級好天氣是 0【提案】
+		const float SeaK = bTrueSunWas && RealLook(A) ? F(SeaMidNow * azrw::TrueSunDayRamp(SunState.elevationDeg) * (1.0 - azrw::TrueSunVivid())) : 0.f;
 		Inst->SetScalarParameterValue(TEXT("IsleAmbient"), CVarIsleAmbient.GetValueOnGameThread() > 0 ? 1.f : 0.f);
-		if (RealLook(A)) Inst->SetScalarParameterValue(TEXT("OceanReflection"), F(A[P::OceanReflection] * (1.0 + DuskReflect * DuskSea(A, SunState.elevationDeg))));
+		if (RealLook(A)) Inst->SetScalarParameterValue(TEXT("OceanReflection"), F(A[P::OceanReflection] * (1.0 + DuskReflect * DuskSea(A, SunState.elevationDeg))) * (1.f - .40f * SeaK));
 		// 太陽低的時候海水不再透出碧綠（光斜斜進水、走不深），海面主要是天空的倒影
 		const float LowSun = FMath::Clamp((F(SunState.elevationDeg) - 6.f) / 22.f, 0.f, 1.f);
 		const float Body = RealLook(A) ? FMath::Lerp(0.3f, 1.f, FMath::Clamp(F(SunState.elevationDeg) / 25.f, 0.f, 1.f)) : 1.f;      // 日落的橘光照進藍綠水會變成螢光綠：水裡透出來的光一起收
@@ -2140,8 +2151,8 @@ void AAzrWeatherDirector::PushMPC()
 		static const FName NameScatDeep(TEXT("OceanScatteringDeep")), NameAbsDeep(TEXT("OceanAbsorptionDeep"));
 		// 白天補亮：新的雲讓天光變少，海比定案（r13h）暗一成多【提案】
 		const float DayK = RealLook(A) ? 1.f + 0.52f * FMath::Clamp((F(SunState.elevationDeg) - 12.f) / 15.f, 0.f, 1.f) * (1.f - FMath::Clamp((F(HazeCam ? HazeCam->GetCameraLocation().Z * 0.01 : 0.0) - 600.f) / 1200.f, 0.f, 1.f)) : 1.f;
-		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.00030f * Body * FMath::Lerp(0.6f, 1.f, Body) * DayK, 0.00050f * Body * DayK, 0.f));      // 和 r12 定案的外海同一組（AzrOcean.ush AzrOcean_Scat／_Abs；導演 12-23：「海水漸層色很漂亮」）
-		SetVec(NameAbsDeep, FLinearColor(0.0045f, 0.00125f, 0.00080f, 0.f));
+		SetVec(NameScatDeep, FLinearColor(0.00004f, 0.00030f * Body * FMath::Lerp(0.6f, 1.f, Body) * DayK, 0.00050f * Body * DayK, 0.f) * (1.f + .69f * SeaK));      // 和 r12 定案的外海同一組（AzrOcean.ush AzrOcean_Scat／_Abs；導演 12-23：「海水漸層色很漂亮」）
+		SetVec(NameAbsDeep, FLinearColor(0.0045f, 0.00125f, 0.00080f * (1.f - .69f * SeaK), 0.f));
 	}
 	// 雲受的天光（網頁 three-atmosphere 的照度表，高度 0～24 km 每 4 km 一格；材質依每一步的高度內插，見 AzrCloud.ush AzrCloud_SkyERow）
 	//   不乘 sunK：網頁 sunK 只乘場景日光，天空與雲的天光不受影響
