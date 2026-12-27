@@ -78,6 +78,14 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	}
 
 	const bool bWant = CVarIsleMap.GetValueOnGameThread() > 0 && bTrueSunWas && bSunShadowOn;
+	// 掛在月光上的材質：島影（azr.IsleShadowMap）和月光下的雲影（azr.MoonCloudShadow）共用。真的太陽光一開就先載好，天黑時才不會卡一下
+	if (bTrueSunWas && bSunShadowOn && !IsleMoonMid && !bIsleMoonTried)
+	{
+		bIsleMoonTried = true;
+		IsleMoonMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrIsleShadow.M_AzrIsleShadow"));
+		if (IsleMoonMat) { IsleMoonMid = UMaterialInstanceDynamic::Create(IsleMoonMat, this); BindSky(IsleMoonMid); }
+		else UE_LOG(LogAzrIsleShadow, Warning, TEXT("找不到 M_AzrIsleShadow（先用 AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：月光下沒有雲影"));
+	}
 	if (bWant && !IsleSh && !bIsleShTried)
 	{
 		TActorIterator<AAzrIslandActor> It(GetWorld());
@@ -85,7 +93,6 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		bIsleShTried = true;
 		TSharedPtr<FAzrIsleShadowState> S = MakeShared<FAzrIsleShadowState>();
 		if (It->GetRockHeights(S->H)) S->Area = azrw::FitIsleShadow(S->H);
-		IsleMoonMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrIsleShadow.M_AzrIsleShadow"));
 		if (!S->Area.ok || !IsleMoonMat)
 		{
 			UE_LOG(LogAzrIsleShadow, Warning, TEXT("島的影子圖沒開：%s。島和樹照舊由引擎投影子"), S->Area.ok ? TEXT("缺 M_AzrIsleShadow（先用 AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）") : TEXT("沒有立體島的高度檔"));
@@ -101,7 +108,6 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 			T->UpdateResource();
 			IsleShTex.Add(T);
 		}
-		IsleMoonMid = UMaterialInstanceDynamic::Create(IsleMoonMat, this);
 		IsleSh = S;
 		UE_LOG(LogAzrIsleShadow, Log, TEXT("島的影子圖：%d×%d、一格 %.1f m"), kN, kN, S->Area.sizeM / kN);
 	}
@@ -174,9 +180,16 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	const float Contact = IsleShadowReplacesCasters() ? 100.f * FMath::Clamp(CVarContact.GetValueOnGameThread(), 0.f, 200.f) : 0.f;
 	for (UDirectionalLightComponent* Li : {SunLight.Get(), MoonLight.Get()})
 		if (Li && Li->ContactShadowLength != Contact) { Li->ContactShadowLengthInWS = true; Li->ContactShadowLength = Contact; Li->MarkRenderStateDirty(); }
-	const bool bHave = IsleSh && IsleSh->bHave, bMoon = bHave && !IsleSh->bSun;
+	const bool bHave = IsleSh && IsleSh->bHave, bMoonCloud = bSunShadowOn && IsleMoonMid && CloudShadowFromMoon(), bMoon = (bHave && !IsleSh->bSun) || bMoonCloud;
 	ApplyIsleShadow(SunShadowMid, true);
 	ApplyIsleShadow(IsleMoonMid, false);
+	if (IsleMoonMid)
+	{
+		// 月光下的雲影：濃度和太陽同一個規則（導演 12-27「看月亮的高度，跟太陽一樣規則」），仰角 3 度以下慢慢收（AzrSun_Vol）
+		static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
+		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadow"), bMoonCloud ? 1.f + (HighVar ? FMath::Clamp(HighVar->GetInt(), 0, 3) : 0) : 0.f);
+		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadowK"), bMoonCloud ? MoonCloudShadowK() : 0.f);
+	}
 	if (MoonLight && bTrueSunWas && bMoon != bIsleMoonOn)
 	{
 		MoonLight->SetLightFunctionMaterial(bMoon ? IsleMoonMid.Get() : nullptr);
@@ -195,9 +208,10 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 			MoonGroundLight->SetLightFunctionMaterial(Want);
 			MoonGroundLight->SetLightFunctionFadeDistance(3e7f);
 			MoonGroundLight->SetLightFunctionDisabledBrightness(1.f);
-			MoonGroundLight->SetCastShadows(!Want);      // 山影圖沒開時用引擎的影子
 			MoonGroundLight->MarkRenderStateDirty();
 		}
+		const bool bCast = !(bHave && !IsleSh->bSun);      // 山影圖沒開時用引擎的影子
+		if (bool(MoonGroundLight->CastShadows) != bCast) MoonGroundLight->SetCastShadows(bCast);
 	}
 }
 
