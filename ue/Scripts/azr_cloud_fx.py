@@ -6,6 +6,7 @@ import build_weather_content as bw
 
 USH = "/Project/AzrWeather/AzrCloudFx.ush"
 RTS = (("RT_AzrCloudCover", U.TextureRenderTargetFormat.RTF_RGBA16F, U.LinearColor(0.0, 0.0, 0.0, 1.0)), ("RT_AzrCloudDist", U.TextureRenderTargetFormat.RTF_R32F, U.LinearColor(1.0e9, 0.0, 0.0, 0.0)),
+       ("RT_AzrCloudCover2", U.TextureRenderTargetFormat.RTF_RGBA16F, U.LinearColor(0.0, 0.0, 0.0, 1.0)), ("RT_AzrCloudDist2", U.TextureRenderTargetFormat.RTF_R32F, U.LinearColor(1.0e9, 0.0, 0.0, 0.0)),      # 兩組照格數輪流
        ("RT_AzrCloudHide", U.TextureRenderTargetFormat.RTF_R16F, U.LinearColor(0.0, 0.0, 0.0, 0.0)))      # 最後一張給海的材質：1＝海被雲完全擋住（azr.CloudPass.HideSea）
 
 
@@ -23,9 +24,9 @@ def targets():
 
 def keep(g):
     ins = []
-    for n, rt in zip(("Cover", "Dist"), targets()):
+    for n, rt in zip(("Cover", "Dist", "Cover2", "Dist2"), targets()):
         e = g.node(U.MaterialExpressionTextureObject, -1900); bw.setp(e, "texture", rt); bw.setp(e, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR); ins.append((n, e))
-    code = "return AzrCloudFx_Keep(GetViewportUV(Parameters), ResolvedView.ViewSizeAndInvSize.xy, length(GetTranslatedWorldPosition(Parameters) - ResolvedView.TranslatedWorldCameraOrigin) * 0.01, Cover, Dist);"
+    code = "return AzrCloudFx_Keep(GetViewportUV(Parameters), ResolvedView.ViewSizeAndInvSize.xy, length(GetTranslatedWorldPosition(Parameters) - ResolvedView.TranslatedWorldCameraOrigin) * 0.01, ResolvedView.StateFrameIndex, Cover, Dist, Cover2, Dist2);"
     return g.custom("雲擋掉之後剩幾成（AzrCloudFx.ush）", code, ins, U.CustomMaterialOutputType.CMOT_FLOAT1, include=USH)
 
 

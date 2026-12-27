@@ -99,7 +99,7 @@ bool FAzrPrewarm::Tick()
 	}
 	if (Stage == EStage::Engine)
 	{
-		if (Jobs == 0 && Frames > 30) Next(bOn ? EStage::Compute : EStage::Done);
+		if (Jobs == 0 && Frames > (bSoft ? 12 : 30)) Next(bOn ? EStage::Compute : EStage::Done);
 	}
 	else if (Stage == EStage::Compute)
 	{
