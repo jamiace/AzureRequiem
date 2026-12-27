@@ -625,7 +625,7 @@ float AzrV2_RowNoise(Texture2D NT, SamplerState NS, float2 p)      //cu49
 // x＝浪面背向鏡頭多少（約 -1～1、平均 0；亮面寬、暗谷窄），y＝把一道浪切成一段段（0～1）      //cu49
 float2 AzrV2_Rows(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)      //cu49
 {      //cu49
-	float l = log2(max(FR * (AZR_OC_FILTER > 1.5 ? 1.4 : AZR_OC_FILTER > 0.5 ? AZR_OC_FROW : 0.7), 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;      //cu49
+	float l = log2(max(FR * (AZR_OC_FILTER > 0.5 ? AZR_OC_FROW : 0.7), 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;      //cu49
 	float2 r = float2(0.0, 0.0), b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);      //cu49
 	for (int i = 1; i <= 3; i++)      //cu49
 	{      //cu49
@@ -648,7 +648,7 @@ float2 AzrV2_Rows(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, 
 // 太陽倒影的細顆粒：釘在海面、跟著浪走的小浪面。橫向約 4～5 個像素、縱向約 2 個，大小是定值，照像素大小換級（漸變）。0～1、平均 0.5      //cu54
 float AzrV2_Grain(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)      //cu54
 {      //cu54
-	float l = log2(max(FR * (AZR_OC_FILTER > 1.5 ? 3.0 : AZR_OC_FILTER > 0.5 ? AZR_OC_FGRN : 1.5), 0.12)), k = floor(l), q = l - k, h = log2(max(FW * 3.2, 0.12)), j = floor(h), p = h - j, v = 0.0, sw = 0.0;      //cu54
+	float l = log2(max(FR * (AZR_OC_FILTER > 0.5 ? AZR_OC_FGRN : 1.5), 0.12)), k = floor(l), q = l - k, h = log2(max(FW * 3.2, 0.12)), j = floor(h), p = h - j, v = 0.0, sw = 0.0;      //cu54
 	float2 b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);      //cu54
 	for (int i = 0; i < 4; i++)      //cu54
 	{      //cu54
@@ -1100,9 +1100,11 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		{      //gl26
 			// 橫向的方位取固定 18 格之一、交界漸變：同日落那一套，太陽移動時閃光不會跟著滑      //gl26
 			float n26 = atan2(vh.y, vh.x) / 0.3490659, m26 = round(n26), d26 = n26 - m26, x26 = 0.5 * smoothstep(0.36, 0.5, abs(d26)), a26 = m26 * 0.3490659, b26 = a26 + (d26 < 0.0 ? -0.3490659 : 0.3490659);      //gl26
+			AZR_OC_FGRN = 1.8;      // 白天的碎光比日落的細【提案】
 			float gr26 = AzrV2_Grain(NT, NS, P, float2(cos(a26), sin(a26)), max(fx, fy), min(fx, fy), T); if (x26 > 0.0) gr26 = lerp(gr26, AzrV2_Grain(NT, NS, P, float2(cos(b26), sin(b26)), max(fx, fy), min(fx, fy), T), x26);      //gl26
-			float2 ed26 = AZR_OC_FILTER > 0.5 ? float2(0.28, 0.84) : float2(0.38, 0.74);      // 顆粒的邊放軟，不是一塊塊硬邊
-			float keep26 = lerp(0.42, lerp(0.14, 0.80, smoothstep(ed26.x, ed26.y, gr26)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)) * (AZR_OC_FILTER > 0.5 ? lerp(1.0, 0.35, smoothstep(3.0, 30.0, max(fx, fy))) : 1.0));      // 遠處一個像素有很多浪面，只留淡淡的紋；一點蓋到 3～30 m 時再收【提案】      //gl26
+			// 濾波時亮點中間亮、邊漸暗：平頂的亮點濾完會變成一塊塊平斑，太淡又會糊成灰霧；一點蓋到 10～100 m 時收掉三成【提案】
+			float gk26 = AZR_OC_FILTER > 0.5 ? 0.15 + 1.3 * pow(gr26, 2.3) : lerp(0.14, 0.80, smoothstep(0.38, 0.74, gr26)), gf26 = AZR_OC_FILTER > 0.5 ? lerp(1.0, 0.7, smoothstep(10.0, 100.0, max(fx, fy))) : 1.0;
+			float keep26 = lerp(0.42, gk26, lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)) * gf26);      // 遠處一個像素有很多浪面，只留淡淡的紋      //gl26
 			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, keep26, w26);      //gl26
 		}      //gl26
 	}      //gl26

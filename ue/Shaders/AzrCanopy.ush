@@ -104,23 +104,23 @@ AzrCanopyHit AzrCanopy_At(Texture2D Cells, Texture2D TA, SamplerState SA, Textur
 
 // ---- 單棵樹在草地上的長影子（ROG 12-27：岸邊的樹換成貼圖以後，影子變短、變淡）
 //   T_AzrCanopyH 只有四個方向，太陽在斜角時單棵樹的影子會漏掉；而且一出那張樹冠貼圖（20～54 m 見方）影子就切掉。
-//   這裡照樹的實際高度（T_AzrCanopyA 的 R）往太陽那邊一段段查，光線比樹頂高就停。寫法要離線小樣也通
+//   這裡照樹的實際高度（T_AzrCanopyN 的 A，縫隙補滿過；舊的貼圖那裡是 1，沒重匯整片地會變黑）往太陽那邊一段段查，光線比樹頂高就停。寫法要離線小樣也通
 static const int AZR_TREE_N = 8;      // 一張樹冠貼圖查幾段【提案】
-static const float2 AZR_TREE_FAR = float2(38.0, 60.0);      // 影子離樹幾公尺開始淡、淡完：再遠要找更多格，太陽很低時不讓它被格子切成直角【提案】
+static const float2 AZR_TREE_FAR = float2(22.0, 45.0);      // 影子離樹幾公尺開始淡、淡完。往前三格、樹冠最寬 18 m，最遠只保證找得到 45 m，再遠會被格子切成直角【提案】
 static const float2 AZR_TREE_PX = float2(3.0, 4.5);      // 一個像素大於幾公尺開始不找、完全不找：再遠只看整片林色【提案】
 static const float2 AZR_TREE_TOP = float2(14.5, 3.8);      // 最高幾公尺（大小 1 的時候，canopy_bake.py 會印）：一般的樹叢、灌叢（D）
-static const float2 AZR_TREE_SOFT = float2(0.6, 0.035);      // 影子邊緣的軟硬：幾公尺，加上離樹每公尺再軟多少【提案】
+static const float3 AZR_TREE_SOFT = float3(0.6, 0.035, 0.05);      // 影子邊緣的軟硬：幾公尺、離樹每公尺再軟多少（長的方向、寬的方向）【提案】
 
 /** 一張樹冠貼圖。q＝這一點在它座標裡的位置（貼圖寬＝1）、s＝往太陽的水平方向（單位長、同座標）、Tile＝貼圖幾公尺、Sc＝樹的大小、Top＝最高幾公尺、Te＝太陽比坡面高多少（正切）、Lod＝這個距離該讀的一層。回傳影子幾成 */
-float AzrTree_March(Texture2D TA, SamplerState SA, float2 q, float2 s, float2 Corner, float Lod, float Tile, float Sc, float Top, float Te)
+float AzrTree_March(Texture2D TN, SamplerState SN, float2 q, float2 s, float2 Corner, float Lod, float Tile, float Sc, float Top, float Te)
 {
 	float2 v = float2(abs(s.x) < 1e-3 ? 1e-3 : s.x, abs(s.y) < 1e-3 ? 1e-3 : s.y), a = float2((-0.45 - q.x) / v.x, (-0.45 - q.y) / v.y), b = float2((0.45 - q.x) / v.x, (0.45 - q.y) / v.y);
 	float t0 = max(max(min(a.x, b.x), min(a.y, b.y)), 1.0 / Tile), t1 = min(min(max(a.x, b.x), max(a.y, b.y)), min(Top * Sc / Te, AZR_TREE_FAR.y) / Tile); if (t1 <= t0) return 0.0;
-	float dt = (t1 - t0) / float(AZR_TREE_N), l = clamp(log2(dt * 512.0) - 1.0, Lod, 5.0), r = 0.0;
+	float dt = (t1 - t0) / float(AZR_TREE_N), l = clamp(log2(dt * 512.0) - 1.6, Lod, 4.0), r = 0.0;
 	for (int i = 0; i < AZR_TREE_N; i++)
 	{
-		float t = t0 + dt * (float(i) + 0.5), y = Te * t * Tile, w = AZR_TREE_SOFT.x + AZR_TREE_SOFT.y * t * Tile; float4 z = TA.SampleLevel(SA, Corner + (q + s * t + 0.5) * float2(0.25, 0.5), l);
-		r = max(r, smoothstep(-w, w, z.x * AZR_CAN_HMAX * Sc - y) * smoothstep(0.15, 0.55, z.w) * smoothstep(AZR_TREE_FAR.y, AZR_TREE_FAR.x, t * Tile));
+		float t = t0 + dt * (float(i) + 0.5), y = Te * t * Tile, w = AZR_TREE_SOFT.x + AZR_TREE_SOFT.y * t * Tile, z = TN.SampleLevel(SN, Corner + (q + s * t + 0.5) * float2(0.25, 0.5), min(max(l, log2(max(t * 512.0 * AZR_TREE_SOFT.z, 1.0))), 5.0)).w * AZR_CAN_HMAX;
+		r = max(r, smoothstep(-w, w, z * Sc - y) * smoothstep(0.2, 0.9, z) * smoothstep(AZR_TREE_FAR.y, AZR_TREE_FAR.x, t * Tile));
 	}
 	return r;
 }
@@ -128,19 +128,19 @@ float AzrTree_March(Texture2D TA, SamplerState SA, float2 q, float2 s, float2 Co
 float AzrTree_Near(float px) { return smoothstep(AZR_TREE_PX.y, AZR_TREE_PX.x, px); }
 
 /** 這一點被旁邊的樹遮住幾成。S.z＝太陽比坡面高多少（正弦）；px＝一個像素幾公尺 */
-float AzrTree_Long(Texture2D Cells, Texture2D TA, SamplerState SA, AzrCanopyIn G, float2 m, float3 S, float px)
+float AzrTree_Long(Texture2D Cells, Texture2D TN, SamplerState SN, AzrCanopyIn G, float2 m, float3 S, float px)
 {
 	float hl = length(S.xy), near = AzrTree_Near(px); if (hl < 0.05 || S.z <= 0.01 || near <= 0.0) return 0.0;
-	float2 h = S.xy / hl, g = (m - G.o) / G.step; float te = S.z / hl, r = 0.0; bool alongX = abs(h.x) > abs(h.y);
+	float2 h = S.xy / hl, g = (m - G.o) / G.step; float te = S.z / hl, r = 0.0; bool alongX = abs(h.x) > abs(h.y); float gm = alongX ? g.x : g.y, hm = alongX ? h.x : h.y;
 	// 沿著太陽的方向一格一格走過去（往回一格、往前三格），每格看左右共三格
 	for (int j = -1; j <= 3; j++) for (int i = -1; i <= 1; i++)
 	{
-		float2 at = g + h * (float(j) / max(abs(h.x), abs(h.y))); int2 c = int2(floor(at)) + (alongX ? int2(0, i) : int2(i, 0));
+		float2 at = g + h * ((floor(gm) + 0.5 - gm + (hm > 0.0 ? float(j) : -float(j))) / hm); int2 c = int2(floor(at)) + (alongX ? int2(0, i) : int2(i, 0));
 		float4 k = AzrCanopy_Cell(Cells, G, c); if (k.w <= 0.0) continue;
 		float e = floor(k.w * 255.0 + 0.5) - 1.0, kind = floor(e / 50.0), sc = lerp(AZR_CAN_SCALE.x, AZR_CAN_SCALE.y, (e - 50.0 * kind) / 49.0), yaw = k.z * 6.2831853, row = floor(kind / 4.0);
 		float2 cs = float2(cos(yaw), sin(yaw)), d = (m - G.o - (float2(float(c.x), float(c.y)) + float2(k.x, k.y)) * G.step) / (sc * AZR_CAN_TILE);
 		if (dot(d, h) > 0.62 || abs(d.x * h.y - d.y * h.x) > 0.62) continue;      // 樹在背著太陽的那邊，或光線從旁邊過去
-		r = max(r, AzrTree_March(TA, SA, float2(d.x * cs.x + d.y * cs.y, d.y * cs.x - d.x * cs.y), float2(h.x * cs.x + h.y * cs.y, h.y * cs.x - h.x * cs.y), float2((kind - 4.0 * row) * 0.25, row * 0.5), max(log2(px / (sc * AZR_CAN_TILE / 512.0)), 0.0), sc * AZR_CAN_TILE, sc, kind == 3.0 ? AZR_TREE_TOP.y : AZR_TREE_TOP.x, te));
+		r = max(r, AzrTree_March(TN, SN, float2(d.x * cs.x + d.y * cs.y, d.y * cs.x - d.x * cs.y), float2(h.x * cs.x + h.y * cs.y, h.y * cs.x - h.x * cs.y), float2((kind - 4.0 * row) * 0.25, row * 0.5), max(log2(px / (sc * AZR_CAN_TILE / 512.0)), 0.0), sc * AZR_CAN_TILE, sc, kind == 3.0 ? AZR_TREE_TOP.y : AZR_TREE_TOP.x, te));
 	}
 	return r * near;
 }
@@ -177,7 +177,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	{
 		AzrCanopyHit C = AzrCanopy_At(Cells, TA, SA, TN, SN, TH, SH, G, m, mx * AzrCanopy_Soft(px), my * AzrCanopy_Soft(px), Sn);
 		C.shade *= lerp(1.0, C.cov, AzrTree_Near(px));      // 只剩四個方向的那張圖在草地上會多出一塊方的假影子：近處只拿它算樹冠自己身上的影子，地上的影子由下一行算
-		if (up > 0.0) C.shade = max(C.shade, AzrTree_Long(Cells, TA, SA, G, m, Sn, px));
+		if (up > 0.0) C.shade = max(C.shade, AzrTree_Long(Cells, TN, SN, G, m, Sn, px));
 		a = C.cov; sh = C.shade; op = C.open; v = C.v; t = C.t; tn = float3(C.n.x, C.n.y, sqrt(saturate(1.0 - dot(C.n, C.n))));
 	}
 	if (far > 0.0)
