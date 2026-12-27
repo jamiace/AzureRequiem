@@ -65,6 +65,13 @@ struct StoryRef {
   void afterFlight(double dt);
   void update(double dt);
   std::optional<PilotGoal> pilotGoal();
+  // ---- 沒有導演時（一般模式：settings.story = false）Tyrant 那一波的規則，對照 Director.ts 的 restrainTyrant、releaseTyrant、damageMul、onDestroyed。
+  //      Director 接好以後由它負責，這幾個欄位拿掉
+  Sim* sim = nullptr;
+  int cerbWave = -1;
+  bool released = false, nsCerb = false;
+  Aircraft* tyrant() const;
+  void releaseTyrant(Aircraft& ty);
   int cerberusAlive();                       // 第二關：0
   bool ravenOffLimits(const Aircraft& h);    // 第一關：false
 };
