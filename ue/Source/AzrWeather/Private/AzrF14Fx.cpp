@@ -65,7 +65,9 @@ void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double
 		if (Va > .62)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
 		{
 			Disc(N0 + Ax * (.3 * NozR * M), Cr * Hw, Cu * Hw, 1, 0, 0); Disc(N0 + Ax * (.02 * NozR * M), Rt * (NozR * M), Up * (NozR * M), 1, 1, .02 * NozR);
-			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace, R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
+			// 越往後離追尾鏡頭越近，只縮實際大小會被近大遠小抵銷掉（12-28 ROG：後三圈看起來一樣大）。再照離鏡頭的距離縮，畫面上才真的一圈是前一圈的 kDiaSize 倍（導演 12-27 01:28：「後燃器的星星越遠要越淡越小才對」）
+			double D0 = 0;
+			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace; const FVector C = N0 + Ax * (Z * M); const double Dk = (Cam - C).Size(); if (K == 0) D0 = FMath::Max(Dk, 1.0); const double R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * FMath::Min(1.0, Dk / D0) * M; Disc(C, Rt * R, Up * R, 1, 2 + K, Z); }
 		}
 		if (A.halo > .002) Disc(N0 + Fc * FMath::Min(3 * M, Dc * .5), Cr * (A.haloR * M), Cu * (A.haloR * M), 2, 0, 0);      // 2 機尾光暈
 	}
@@ -190,19 +192,20 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	// ---- 音爆傘：突破音速後 3.9 秒內
 	if (const double I = BoomCone(S, Since); I > .005)
 	{
-		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
+		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const double End = FMath::SmoothStep(.6, .92, FMath::Abs(Ax | (Cam - O).GetSafeNormal())); const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
 		static const double Ly[3][3] = {{1, 1, 0}, {.78, .9, .08}, {.55, .78, .18}};      // 外層加裡面兩層
 		for (const auto& Y : Ly) for (int32 K = 0; K <= 24; K++) for (int32 J = 0; J <= 48; J++)
 		{
 			const double U = K / 24.0, An = J / 48.0 * Two, R = .06 + .94 * FMath::Pow(FMath::Sin(U * Two / 4), 1.15), Dr = .94 * 1.15 * FMath::Pow(FMath::Max(FMath::Sin(U * Two / 4), 1e-3), .15) * FMath::Cos(U * Two / 4) * Two / 4; const FVector Ra = Rt * FMath::Sin(An) + Up * FMath::Cos(An);
-			const int32 V = B.Vert(At(FMath::Sin(An) * R * Y[0], FMath::Cos(An) * R * Y[0], Y[2] + U * Y[1]), (Ra - Ax * Dr).GetSafeNormal(), J / 48.0, U, 2, 0, I, 0); if (K > 0 && J > 0) B.Quad(V - 50, V - 49, V, V - 1);
+			const int32 V = B.Vert(At(FMath::Sin(An) * R * Y[0], FMath::Cos(An) * R * Y[0], Y[2] + U * Y[1]), (Ra - Ax * Dr).GetSafeNormal(), J / 48.0, U, 2, End, I, 0); if (K > 0 && J > 0) B.Quad(V - 50, V - 49, V, V - 1);
 		}
-		const auto Disc = [&](double Z, double R, double Kind, double A) { const int32 V = B.Vert(At(-R, -R, Z), Ax, 0, 0, Kind, 0, A, 0); B.Vert(At(R, -R, Z), Ax, 1, 0, Kind, 0, A, 0); B.Vert(At(R, R, Z), Ax, 1, 1, Kind, 0, A, 0); B.Vert(At(-R, R, Z), Ax, 0, 1, Kind, 0, A, 0); B.Quad(V, V + 1, V + 2, V + 3); };
+		const auto Disc = [&](double Z, double R, double Kind, double A) { const int32 V = B.Vert(At(-R, -R, Z), Ax, 0, 0, Kind, End, A, 0); B.Vert(At(R, -R, Z), Ax, 1, 0, Kind, End, A, 0); B.Vert(At(R, R, Z), Ax, 1, 1, Kind, End, A, 0); B.Vert(At(-R, R, Z), Ax, 0, 1, Kind, End, A, 0); B.Quad(V, V + 1, V + 2, V + 3); };
 		Disc(.88, 1.12, 3, I * .9); if (Since < 3.9) { const double Ph = Since / 3.9, Bu = BoomCone(PlaneState(), Since); Disc(1.05 + 2.6 * Ph, 1.05 + 1.15 * Ph, 4, Bu * .6 * (1 - Ph) * FMath::Min(1.0, Ph * 7)); }
 	}
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
+FVector FAzrF14Fx::NozzleAt(const PlaneState& S, int32 I) const { return PointAt(S, 0, Noz[I]); }
 void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 
 void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)

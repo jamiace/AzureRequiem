@@ -13,6 +13,7 @@
 #include "Flight/AzrCameraCore.h"
 #include "Hud/AzrHudCore.h"
 #include "Game/AzrFlightAudioCore.h"
+#include "Core/AzrTakeoff.h"
 #include "Game/AzrLoadCore.h"
 #include "Input/AzrInputCore.h"
 #include "Input/AzrStickDevices.h"
@@ -53,7 +54,8 @@ private:
 	/** 準備畫面時全黑，好了以後畫面 2.2 秒漸亮、聲音 3 秒漸大（網頁版 src/main.ts:2144～2152）；自動測試不淡入 */
 	void FadeIn(double Real);
 	void AimCrash();
-	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U) const;
+	void PickCrashEye();
+	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
 	void FadeDead(double Dt);
 	/** 超過 50 毫秒的一格寫進紀錄檔，每分鐘寫一次間隔分布，查卡頓用（網頁版 src/core/StallWatch.ts） */
@@ -61,7 +63,13 @@ private:
 	void SetPaused(bool b);
 	void TogglePause();
 	/** 從起點起飛，配樂重頭開始（標題的 START、暫停的重新開始） */
-	void Launch();
+	void Launch(bool bLoaded = false);
+	/** 起飛設定檔（AzrTakeoffFile.h） */
+	void UseTakeoff(const azrw::Takeoff& T);
+	bool ReloadTakeoff();
+	void LiftStart();
+	void ShowTakeoffNotes();
+	void StartLoad();
 	/** 把設定套到操作、手把、鏡頭、聲音、畫面 */
 	void ApplySettings();
 	void SetAtmosphere(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom);
@@ -81,8 +89,9 @@ private:
 
 	UPROPERTY() TObjectPtr<AAzrF14> Jet;
 	UPROPERTY() TObjectPtr<class AAzrBoom> Boom;      // 撞地、墜毀的爆炸、受損冒煙、震波
+	FVector CrashAt = FVector::ZeroVector; TArray<FVector> CrashTo; double CrashMove = -1;      // 火球中間、可以退去的地方、第幾秒開始退（-1＝還在等顯示卡回答）
 	FVector CrashEye = FVector::ZeroVector;      // 墜毀後鏡頭要退到的地方（北、東、上，公尺）
-	double Revive = 0; bool bBlack = false;      // 重飛後還要幾秒才全亮；現在蓋著黑幕
+	double Revive = 0; bool bBlack = false; TSharedPtr<class SImage> Curtain;      // 重飛後還要幾秒才全亮；現在蓋著黑幕
 	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
 	TSharedPtr<class SAzrJetOverlay> Overlay;      // 速度線、大過載時四周變暗
@@ -117,7 +126,7 @@ private:
 	TSharedPtr<class SAzrFlightHud> HudView;
 	double DragX = 0, DragY = 0;
 	static constexpr double SunSpeed = 8; static constexpr double SunSpeedMin = 6; static constexpr double SunSpeedMax = 10;      // 太陽比真實世界快幾倍：導演 12-27「大約只比真實世界快6~10倍」（8 是中間值【提案】）
-	double ClockRate = SunSpeed, ClockNow = -1;      // 時間流速；-AzrHoldTime＝停在起始時刻、-AzrSunSpeed=N＝6～10 倍，兩個都是拍照、量測用
+	int32 ClockCut = 0; double ClockRate = SunSpeed, ClockNow = -1;      // 時間流速；-AzrHoldTime＝停在起始時刻、-AzrSunSpeed=N＝6～10 倍，兩個都是拍照、量測用
 	azrui::FSettings Settings; TSharedPtr<class SAzrMenu> Menu;
 	azr::FlightInputProcessor TestInput;      // 手把測試頁：和飛行用同一套解析，但不影響飛機
 	bool bTitle = false, bFrozen = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
@@ -126,5 +135,6 @@ private:
 	bool bPaused = false, bReady = false;
 	azrload::Bar Load; double LoadStart = 0, LoadLast = 0, LoadWorst = 0; bool bLoadStuck = false;      // 讀取的進度
 	double BoomClock = 0;
+	azrw::Takeoff TakeoffDone; TArray<FString> TakeoffNotes; bool bFileStart = false, bLaunchNext = false, bMenuSky = false;      // 上次用的內容、還沒給玩家看的話；bFileStart＝起點是檔案給的；bLaunchNext＝讀取畫面走完直接起飛；bMenuSky＝在選單調過時間、天氣，檔案再改過才照檔案
 	FIntPoint LastView = FIntPoint(0, 0);
 };

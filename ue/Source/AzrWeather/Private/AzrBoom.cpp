@@ -49,7 +49,10 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	if (Sim.flashT < 1) { Flash->SetWorldLocation(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100); Flash->SetAttenuationRadius(float(Sim.flashR * 100)); Flash->SetIntensity(float(Sim.flashI * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
 	if (Sim.flashT < 1)
-		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
+	{
+		const double Away = FMath::Max(60.0, (FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) - CamM).Size()), Cap = 3 * Away * Away * (bHush ? 1 : FMath::Pow(FMath::Max(1.0, Away / 150), 4));      // 在雲裡擦撞、墜毀時火光就在鏡頭旁邊，照雲會整片全白：150 m 內收小，400 m 外照舊【提案】
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(FMath::Min(2.5e6 * Sim.flashS, Cap) * FMath::Square(1 - Sim.flashT)));
+	}
 	int32 NMotor = 0;
 	for (const FxSim::Lamp& L : Sim.lamps)
 	{
@@ -65,7 +68,8 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		Flash->SetWorldLocation(At); Flash->SetAttenuationRadius(float(Sim::kFlashFar * 100)); Flash->SetIntensity(1e-3f); Flash->SetVisibility(true);
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->AddCloudLamp(At, FLinearColor(1e-3f, 1e-3f, 1e-3f)); Dir->WarmCloudDisturb(); FAzrPrewarm::Get().Mark(WarmFlash); }
 	}
-	if (!bHad && !Sim.Any()) return;
+	if (!bHad && !Sim.Any() && !bDrawn) return;      // bDrawn：上一格有畫東西。重飛時 Sim 突然清空，要再跑一次把舊的看板清掉，不然最後那片黑煙一直留著
+	bDrawn = bHad || Sim.Any();
 
 	const FRotationMatrix Ax(Rot); const FVector F = Ax.GetScaledAxis(EAxis::X), Rt = Ax.GetScaledAxis(EAxis::Y), Up = Ax.GetScaledAxis(EAxis::Z);
 	const double Tan = FMath::Tan(FMath::DegreesToRadians(FovVDeg / 2)), Px = 1080 / (2 * Tan), Near0 = bNose ? 12 : 2, Near1 = bNose ? 30 : 6;      // 網頁的大小上限是幾個點：以 1080 條線為準

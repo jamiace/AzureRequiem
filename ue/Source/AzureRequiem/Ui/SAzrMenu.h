@@ -16,7 +16,7 @@ enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Cr
 /** 選單要遊戲做的事 */
 struct FAzrMenuHost
 {
-	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, Range, StickWizard, Shot, TestRumble, TestTriggers;
+	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, Range, StickWizard, Shot, TakeoffFile, TestRumble, TestTriggers;
 	TFunction<void()> Changed;      // 設定改了：套用並存檔
 	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
 };
