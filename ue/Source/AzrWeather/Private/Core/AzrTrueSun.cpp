@@ -111,7 +111,7 @@ double TrueSunMsContribution(double el) { return CloudLerp(el, kCloudMs); }
 double TrueSunClear(double el) { const double x = std::clamp((el - 11.0) / 9.0, 0.0, 1.0); return x * x * (3 - 2 * x); }
 
 // 陽光乘幾成：1＝和光子追蹤一樣亮。白天收到 .75，雲才不會全擠在底片曲線的白端。同 light.py 的 sungain【提案】
-double TrueSunVolGain(double el) { const double x = std::clamp((el - 5.0) / 10.0, 0.0, 1.0); return 1.0 - .38 * x * x * (3 - 2 * x) + .13 * TrueSunClear(el); }
+double TrueSunVolGain(double el) { const double x = std::clamp((el - 5.0) / 10.0, 0.0, 1.0); return 1.0 - .38 * x * x * (3 - 2 * x) + (kTrueSunClearSun - .62) * TrueSunClear(el); }
 
 // 預先算好的陽光（VolSun）讀哪兩份、各混多少：看太陽方位，前後兩份之間慢慢混。太陽 −4 度以下換成月亮，不用這一份。同 light.py 的 sunvol
 TrueSunVolSlot TrueSunVol(double az, double el) {
@@ -214,9 +214,9 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   // 白天的調色：同 light.py 的 CLEARPOST
-  const double k = TrueSunClear(el), to[3] = {.89, 1.18, .84};
+  const double k = TrueSunClear(el), to[3] = {.70, .90, 1.26};
   const auto Go = [k](double& v, double x) { v += (x - v) * k; };
-  Go(g.contrast, 1.51); Go(g.shadowsMax, .29); Go(g.filmToe, .20); Go(g.filmShoulder, .29); Go(g.mid, 1.43); Go(g.saturation, 1.10);
+  Go(g.contrast, .95); Go(g.shadowsMax, .265); Go(g.filmToe, .20); Go(g.filmShoulder, .15); Go(g.mid, 1.57); Go(g.saturation, 1.35);
   for (int c = 0; c < 3; c++) Go(g.gain[c], to[c]);
   return g;
 }
@@ -259,7 +259,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
   const double dy = std::clamp((sunEl - 8.0) / 6.0, 0.0, 1.0);
-  o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl) + .294 * TrueSunClear(sunEl);
+  o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl) + .114 * TrueSunClear(sunEl);
   o.ev100 += TrueSunDuskEv(sunEl) - TrueSunCamera(sunEl).ev - TrueSunSetEv(sunEl);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
   return o;
 }
