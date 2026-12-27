@@ -1,5 +1,5 @@
 // Azure Requiem UE5 驗證：機後／機鼻鏡頭（移植自 src/render/CameraController.ts，只取 chase、nose 與右搖桿觀察）
-//   沒移植：目標追蹤（△長按）、觀音山隧道內的鏡頭限制（驗證範圍沒有戰鬥與隧道）
+//   沒移植：觀音山隧道內的鏡頭限制（這裡沒有隧道）
 //   地面高度由呼叫端提供（UE 那一層用地形做射線）
 #pragma once
 #include "AzrFlightCore.h"
@@ -18,7 +18,7 @@ public:
   bool shakeEnabled = true;
   void Reset();
   CameraOut Update(double dt, const AircraftState& s, const AircraftDef& def, const FlightCommon& C, const CameraDef& cd,
-                   double lookX, double lookY, const std::function<double(double, double)>& groundHeight);
+                   double lookX, double lookY, const std::function<double(double, double)>& groundHeight, const V3* target = nullptr, bool trackHeld = false);      // target：選定的目標；trackHeld：△ 長按，看著它
   void AddShake(double a);
   /** 右搖桿把鏡頭轉開多少（弧度），同網頁版 lookAmount */
   double LookAmount() const { return std::hypot(lookYaw, lookPitch); }
@@ -29,6 +29,8 @@ private:
   V3 camFwd{0, 0, -1}, camUp{0, 1, 0};
   bool first = true, first2 = true;
   double abPrev = 0, abKick = 0;
+  double track = 0, trackRoll = 0; bool tracking = false; V3 lastUp{0, 1, 0};
+  V3 LimitRoll(const V3& view, V3 up, double dt);
   std::mt19937 rng{12345};
   double Rand(double a, double b);
 };

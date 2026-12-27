@@ -37,6 +37,7 @@ public:
   GroundUnit(const GroundKind& kind, const Faction& faction, int index);
   /** 網頁版 get P：ship → GROUND.ship、boss → GROUND.aagun、其餘 GROUND[kind]（ShipParams 與 GroundWeaponParams 共用欄位） */
   const GroundWeaponParams& P() const;
+  bool isShip() const override { return kind == "ship"; }
   // 艦艇才有的參數直接讀 GROUND().ship
 };
 

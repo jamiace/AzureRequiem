@@ -3,7 +3,7 @@
 //   規則：1. 形狀只看世界座標。鏡頭遠近只決定讀多糊的縮小層（和一般貼圖一樣），不看鏡頭高度、不換另一套雲。
 //         2. 沒有自發光。陽光、雲和雲互相遮光都由引擎沿太陽方向算；這裡只另外給「看得到多少天、多少海」。
 //   VolS：R8 線性，2048×2048×64。離雲面多遠（m，正＝裡面）＝值 × 640 − 384。水平一圈 87.1 km、會重複；高度 700～5,308 m。
-//   VolV：RGBA8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海、B＝多濃（0＝薄紗、1＝最濃；沒有 D.u8 時全部 1）、A＝沒有用到（以前給雲區西緣）
+//   VolV：RGBA8 線性，1024×1024×32。R＝看得到多少天、G＝看得到多少海、B＝多濃（0＝薄紗、1＝最濃；沒有 D.u8 時全部 1）、A＝薄紗的底留幾成（只有第 1 份以後的天空讀：孤立小朵填 .1 上下，其他 1；雲海沒有用到）
 // 離線飛行工具（tools/ue/cloud_vol/fly.cpp）直接編譯這個檔，所以向量一律用 F2、F3 寫。數值全部【提案】。
 // =====================================================================================================
 #pragma once
@@ -22,6 +22,7 @@
 #define AZRV_S(uvw, l) VolS.SampleLevel(Smp, uvw, l).r
 #define AZRV_V(uvw, l) VolV.SampleLevel(Smp, uvw, l).rg
 #define AZRV_D(uvw, l) VolV.SampleLevel(Smp, uvw, l).b
+#define AZRV_DA(uvw, l) VolV.SampleLevel(Smp, uvw, l).ba
 #define AZRV_N(uvw, l) Shape.SampleLevel(Smp, uvw, l)
 #define AZRV_ARGS Texture3D VolS, Texture3D VolV, Texture3D Shape, SamplerState Smp
 #define AZRV_PASS VolS, VolV, Shape, Smp
@@ -51,6 +52,7 @@ static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）
 #else
 AZRD_STATIC float AzrVolT = 0.0;
 #endif
+AZRD_STATIC float AzrVolRedoneOn = 1.0;      // 重做的兩處是雲海（第 0 份天空）的世界座標；別份天空同一個位置是別的雲，填 0
 // 世界座標（東、北、高，m）→ 貼圖座標。走向 294.9 度、起點和 bake_towers.cpp 一樣
 //   AzrVol_Uvw0＝原本的位置。每格現算的格子（往太陽的厚度、散開的陽光）用這個：它們算的時候讀到的雲已經被推開，再換一次座標會重複
 //   AzrVol_Uvw＝烤好的雲（S、V、D、G0、G1、預先算好的 VolSun）用這個：遊戲事件推開雲時，去讀推開以前的位置（AzrCloudDisturb.ush）
@@ -147,7 +149,14 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 float AzrVol_Den(float3 m, float pix, AZRV_ARGS)
 {
 	float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0);
-	float d0 = AZRV_D(u, max(l, 1.0)); float dn = lerp(0.05, 1.0, max(max(AZRV_D(u, l), 0.95 * smoothstep(0.18, 0.42, d0)), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
+
+#ifdef AZR_CPP
+	const float2 da = F2(AZRV_D(u, max(l, 1.0)), 1.0);
+#else
+	const float2 da = AZRV_DA(u, max(l, 1.0));
+#endif
+	// 最淡也有 .05 這個底，平飛從旁邊看一小朵要穿過 400～700 m，還是一塊實心白：第 1 份天空的孤立小朵把底也收掉（12-28 ROG，起點遠山前那朵）
+	float d0 = da.x; float dn = lerp(0.05 * (AzrVolRedoneOn > 0.0 ? 1.0 : da.y), 1.0, max(max(AZRV_D(u, l), 0.95 * smoothstep(0.18, 0.42, d0)), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
 	// 雲塔最外面約 100 m 的濃度常落在 .2～.35：光散進去 50～100 m，等於一層霧，而且太淡就不刻溝和鼓包，貼近看整片糊（自由穿梭 30 秒實拍）。這一段拉回濃雲；真的薄層（.1 上下）不動【提案】
 	dn = max(dn, 0.95 * smoothstep(0.14, 0.34, dn)); return AzrDisN > 0 ? dn * AzrDis_Gain(m) : dn;
 }
@@ -177,7 +186,6 @@ float AzrVol_Haze(float3 m, AZRV_ARGS)
 #ifndef AZRV_REDONE
 #define AZRV_REDONE 1      // 1＝雲形資料是雲海試作13；0＝舊資料（sea6），雲面細節和 1bd8e8d7 完全一樣。資料和這個數字一定要一起換
 #endif
-AZRD_STATIC float AzrVolRedoneOn = 1.0;      // 重做的兩處是雲海（第 0 份天空）的世界座標；別份天空同一個位置是別的雲，填 0
 float2 AzrVol_Redone(float3 m)
 {
 #if !AZRV_REDONE

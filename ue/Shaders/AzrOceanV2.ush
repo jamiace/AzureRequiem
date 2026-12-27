@@ -73,6 +73,8 @@ static float2 AZR_OC_FOOT = float2(1.0, 1.0);
  *   硬體一次塗 2×1（Rate 1）或 2×2（Rate 2）點，本來只在那一塊的正中央算、每排對齊。這裡把算的位置挪到其中一點的正中央：
  *   一排挪左、下一排挪右，算過的點就排成棋盤。沒算到的點由 AzrCloudPass.usf 的 SeaSoftPS 用鄰近算過的點補，兩邊要用同一個排法
  *   每一格換一組點（Ph）：只排同一組的話，算過的點清楚、補的點糊，會看出棋盤，細波紋也回不來（ROG 12-27 17:2x 放大圖）。
+ *   Rate 2 的順序 16 格一輪：每四格剛好四個位置各一次，前後打散。原本固定四格一輪，海在畫面上每格剛好移一行（或一列）的那一帶，有一半的行永遠輪不到重算，
+ *   日落 400 ft 海平線下 8.5～14 度留下隔行的細橫線（ROG 12-28）。順序用離線窮舉挑的：每格移 0～4 行都不會有點一直輪不到
  *   Rate 1 兩格輪完、Rate 2 四格輪完，SeaSoftPS 接上前幾格，每一點都有真的算過的值。算到的點和每點都算時是同一個答案
  */
 /** 回傳要挪多少（cm），座標由呼叫的人加上去 */
@@ -82,7 +84,7 @@ float3 AzrOc_Stagger(float Rate, float SvY, float3 P0Cm)
 #if PIXELSHADER
 	const float3 dx = ddx(P0Cm), dy = ddy(P0Cm); const bool bStill = Rate > 5.0; if (bStill) Rate -= 10.0;      // 加 10＝海不套抗鋸齒（azr.CloudPass.NoAA）
 	const bool q = Rate > 1.5;
-	const int row = int(floor(SvY)) >> (q ? 1 : 0), f = int(View.StateFrameIndexMod8) & 3, f0 = q ? (f ^ (f >> 1)) & 1 : f & 1, f1 = f & 1;      // Rate 2 的順序：左上、右下、右上、左下
+	const int row = int(floor(SvY)) >> (q ? 1 : 0), f = q ? int((0x6CB4C9C9u >> (2u * (View.StateFrameIndex & 15u))) & 3u) : int(View.StateFrameIndexMod8) & 1, f0 = f & 1, f1 = f >> 1;      // Rate 2：f0＝左右、f1＝上下；數字和 AzrCloudPass.usf 的 AzrP_SeaMerge 同一個
 	if (Rate > 0.5) mv = dx * (((row ^ f0) & 1) ? 0.25 : -0.25) + dy * (q ? (f1 ? 0.25 : -0.25) : 0.0);
 	AZR_OC_SHIFT = mv.xy * 0.01;
 	AZR_OC_FOOT = q ? float2(0.5, 0.5) : Rate > 0.5 ? float2(0.5, 1.0) : float2(1.0, 1.0);
@@ -141,8 +143,8 @@ void AzrV2_FootSet(float2 Gx, float2 Gy)
 {
 	const bool y = dot(Gy, Gy) > dot(Gx, Gx); AZR_OC_MAJ = y ? Gy : Gx;
 	AZR_OC_MIN = max(abs(Gx.x * Gy.y - Gx.y * Gy.x) / max(length(AZR_OC_MAJ), 1e-6), 1e-4);      // 面積 ÷ 長邊
-	// 中遠景再濾寬：越斜看，一點裡擠越多道細浪，飛起來一明一暗（導演 12-27 23:28「中遠景處有閃爍」、23:33「是紋理細節的問題」）。收掉的起伏照樣進粗糙度，大浪留著；近處（長邊不到短邊 2 倍）不動【提案：1.6 倍】
-	if (AZR_OC_FILTER > 0.5 && AZR_OC_FILTER < 1.5) AZR_OC_WIDE = lerp(1.0, 1.6, smoothstep(2.0, 4.0, length(AZR_OC_MAJ) / AZR_OC_MIN));
+	// 中遠景再濾寬：越斜看，一點裡擠越多道細浪，飛起來一明一暗（導演 12-27 23:28「中遠景處有閃爍」、23:33「是紋理細節的問題」）。收掉的起伏照樣進粗糙度，大浪留著；近處（長邊不到短邊 2 倍）不動【提案：中景 1.3 倍，海平線下 7 度以內漸漸到 1.6 倍；整片 1.6 倍時中景的浪變大塊（ROG 12-28）】
+	if (AZR_OC_FILTER > 0.5 && AZR_OC_FILTER < 1.5) AZR_OC_WIDE = lerp(1.0, 1.3, smoothstep(2.0, 4.0, length(AZR_OC_MAJ) / AZR_OC_MIN)) + 0.3 * smoothstep(8.0, 16.0, length(AZR_OC_MAJ) / AZR_OC_MIN);
 	AZR_OC_MAJ *= AZR_OC_WIDE; AZR_OC_MIN *= AZR_OC_WIDE;
 }
 /** 往 D 方向走的浪，一點沿著它蓋到幾公尺（已乘平均的範圍） */
