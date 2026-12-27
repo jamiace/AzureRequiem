@@ -7,6 +7,7 @@
 #include "AzrIslandActor.h"
 #include "AzrJetBridge.h"
 #include "AzrPrewarm.h"
+#include "AzrTakeoffFile.h"
 #include "AzrWeatherDirector.h"
 #include "AzrWeatherGameMode.h"
 #include "Camera/PlayerCameraManager.h"
@@ -74,14 +75,55 @@ void AAzrJetPawn::BeginPlay()
 	bHud = !FParse::Param(FCommandLine::Get(), TEXT("AzrNoHud"));      // 跟影片並排、錄風景時不疊字
 	if (FParse::Value(FCommandLine::Get(), TEXT("AzrSunSpeed="), ClockRate)) ClockRate = FMath::Clamp(ClockRate, SunSpeedMin, SunSpeedMax);
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime"))) ClockRate = 0;
+	if (FAzrTakeoffFile::Wanted()) { TakeoffDone = FAzrTakeoffFile::Read(TakeoffNotes); UseTakeoff(TakeoffDone); }      // 時刻和天氣由 AAzrWeatherGameMode::StartPlay 設
 	LoadBinds(); Settings.Load(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this); ApplySettings();
 	if (UGameViewportClient* View = GetWorld()->GetGameViewport()) { SAssignNew(Overlay, SAzrJetOverlay); View->AddViewportWidgetContent(Overlay.ToSharedRef(), 1); }
 	Respawn(false); BuildMenu();
-	LoadStart = FPlatformTime::Seconds(); if (FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering"))) { Load.needFrames = 20; Load.needSec = 0; } FParse::Value(FCommandLine::Get(), TEXT("AzrLoadFrames="), Load.needFrames);      // 雲端用處理器算圖一格好幾秒：只等 20 格
+	StartLoad();
 	// 自動測試、錄影直接起飛，其他一律從標題開始
 	if (bUnfocusedOk || TestAt >= 0 || !Auto.way.empty() || FParse::Param(FCommandLine::Get(), TEXT("AzrNoTitle"))) { if (Sound) Sound->Music(FParse::Param(FCommandLine::Get(), TEXT("AzrMusic")) ? 1 : 0); }
 	else { bPaused = bTitle = true; ShowMenu(EAzrPage::Loading); }      // 讀取完才開標題、放標題曲（Waiting）
 	FParse::Value(FCommandLine::Get(), TEXT("AzrJetHull="), Hull);      // 測試用：從這個耐久開始（.2＝一撞就墜毀、一路冒濃煙）
+}
+
+void AAzrJetPawn::StartLoad()
+{
+	bReady = bLoadStuck = false; Load = azrload::Bar(); LoadLast = LoadWorst = 0; LoadStart = FPlatformTime::Seconds();
+	if (FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering"))) { Load.needFrames = 20; Load.needSec = 0; } FParse::Value(FCommandLine::Get(), TEXT("AzrLoadFrames="), Load.needFrames);      // 雲端用處理器算圖一格好幾秒：只等 20 格
+}
+
+/** 起點和流速。命令列指定的優先 */
+void AAzrJetPawn::UseTakeoff(const azrw::Takeoff& T)
+{
+	const TCHAR* Cmd = FCommandLine::Get(); FString A;
+	if (!FParse::Value(Cmd, TEXT("AzrJetStart="), A, false)) { Start = FVector4d(T.NorthM(), T.EastM(), T.AltM(), T.headDeg); bFileStart = true; }
+	if (!FParse::Param(Cmd, TEXT("AzrHoldTime")) && !FParse::Value(Cmd, TEXT("AzrSunSpeed="), A)) { bAutoHour = T.rate > 0; ClockRate = T.rate > 0 ? T.rate : SunSpeed; }      // 固定時流速留著，在選單改回「流動」就照平常走
+}
+
+/** 按 START、重新開始時重讀起飛設定檔。傳回 true＝換了天氣或時刻差很多，要再等一次讀取畫面。
+ *  檔案是預設內容、也沒改過時什麼都不動：時刻接著走，「換個地方」之後重來也留在那裡（沒有這個檔以前就是這樣）。
+ *  玩家在選單調過時間、天氣，而檔案沒再改：以選單為準 */
+bool AAzrJetPawn::ReloadTakeoff()
+{
+	if (bInRange || !FAzrTakeoffFile::Wanted()) return false; const azrw::Takeoff T = FAzrTakeoffFile::Read(TakeoffNotes);
+	if (T == TakeoffDone && (bMenuSky || T == azrw::Takeoff())) return false;
+	bMenuSky = false; TakeoffDone = T; UseTakeoff(T); AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (!Dir) return false;
+	const double HourWas = Dir->Applied()[azrw::P::TimeHour]; const bool bSky = AAzrWeatherGameMode::ApplyTakeoff(*Dir, T); const double Gap = FMath::Abs(Dir->Target()[azrw::P::TimeHour] - HourWas);
+	return bSky || FMath::Min(Gap, 24 - Gap) > .1;      // 6 分鐘以上：天空、雲影、反射要重算，躲在讀取畫面後面做完
+}
+
+/** 起點太靠近山就抬高：腳下和正前方 1 公里最高的地再加 100 m */
+void AAzrJetPawn::LiftStart()
+{
+	const double C = FMath::Cos(FMath::DegreesToRadians(Start.W)), S = FMath::Sin(FMath::DegreesToRadians(Start.W)); double Top = 0; for (double D = 0; D <= 1000; D += 25) Top = FMath::Max(Top, GroundAt(Start.X + C * D, Start.Y + S * D));
+	if (Top <= 0 || Start.Z >= Top + 100) return;
+	Start.Z = Top + 100; TakeoffNotes.Add(FString::Printf(TEXT("這個位置有山，起始高度抬高到 %d ft"), FMath::RoundToInt32(Start.Z / .3048)));
+}
+
+void AAzrJetPawn::ShowTakeoffNotes()
+{
+	if (TakeoffNotes.IsEmpty()) return;
+	StatusText = TEXT("起飛設定檔：\n") + FString::Join(TakeoffNotes, TEXT("\n")); StatusUntil = FPlatformTime::Seconds() + 15; TakeoffNotes.Reset();
 }
 
 void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
@@ -147,8 +189,9 @@ void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane:
 
 void AAzrJetPawn::Respawn(bool bRandom)
 {
-	if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) AAzrWeatherGameMode::PickSky(*Sky, Sky->Target()[azrw::P::TimeHour]);      // 玩家改過時間：飛行途中不換雲，重飛才照新的時刻選
+	if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) AAzrWeatherGameMode::PickSky(*Sky, Sky->Target()[azrw::P::TimeHour], TakeoffDone.sky);      // 玩家改過時間：飛行途中不換雲，重飛才照新的時刻選；起飛設定檔指定了天氣就照檔案
 	bRandom &= !bInRange;      // 打靶場裡一律回打靶場的起點
+	if (bRandom) bFileStart = false; else if (bFileStart && !bInRange) LiftStart();
 	// 晴天那份雲（第 1 份天空）：從 16 個算過的點挑一個。前方 12 公里低雲 10% 以下、腳下和頭頂沒有雲、前方 6 公里沒有 200 m 以上的地、離島中心 8～25 公里（12-28 用雲資料和島的高度圖算的）【提案】
 	static const double kClear[16][3] = {{19000, -10000, 150}, {21000, 1000, 195}, {5000, 9000, 285}, {-9000, 3000, 315}, {-11000, -12000, 345}, {-7000, -17000, 15}, {-2000, -25000, 75}, {13000, -10000, 120}, {19000, -4000, 45}, {15000, 5000, 315}, {10000, 9000, 195}, {-10000, 8000, 255}, {-11000, -3000, 225}, {-3000, -20000, 150}, {3000, -28000, 285}, {20000, -15000, 75}};      // 北、東、方位
 	bool bFound = false;
@@ -260,9 +303,10 @@ void AAzrJetPawn::FreeMouse(bool bOn)
 	if (bOn) { FInputModeGameAndUI Mode; Mode.SetHideCursorDuringCapture(false); Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock); PC->SetInputMode(Mode); } else { PC->SetInputMode(FInputModeGameOnly()); FSlateApplication::Get().SetAllUserFocusToGameViewport(); }
 }
 
-void AAzrJetPawn::Launch()
+void AAzrJetPawn::Launch(bool bLoaded)
 {
-	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0;
+	if (!bLoaded && ReloadTakeoff()) { bLaunchNext = bTitle = bPaused = true; Respawn(false); StartLoad(); ShowMenu(EAzrPage::Loading); return; }      // 讀完由 Waiting 接著起飛
+	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0; ShowTakeoffNotes();
 	if (Sound) { Sound->PauseMusic(false); Sound->Music(0, .4); } SongAt = FPlatformTime::Seconds() + .4;      // 網頁版出擊：0.4 秒淡出標題曲，再接關卡的第一首
 }
 
@@ -281,7 +325,7 @@ void AAzrJetPawn::ChangeWeather(int32 Type) { if (IConsoleVariable* V = IConsole
 
 void AAzrJetPawn::SetAtmosphere(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoW, bool bRandom)
 {
-	AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (!Dir) return; const int32 Cur = WeatherNow(*Dir); bAutoHour = bAuto; bAutoWeather = bAutoW; ClockRate = 3600 / SecPerHour; Dir->SetParam(azrw::P::WeatherTransitionSec, 30);
+	AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (!Dir) return; const int32 Cur = WeatherNow(*Dir); bMenuSky = true; bAutoHour = bAuto; bAutoWeather = bAutoW; ClockRate = 3600 / SecPerHour; Dir->SetParam(azrw::P::WeatherTransitionSec, 30);
 	if (bRandom) ChangeWeather((Cur + FMath::RandRange(1, 5)) % 6); else { Dir->SetParam(azrw::P::TimeHour, Hour); if (Weather != Cur) ChangeWeather(Weather); } SetPaused(false);
 }
 
@@ -299,6 +343,7 @@ void AAzrJetPawn::BuildMenu()
 	H.Elsewhere = [this]() { Respawn(true); SetPaused(false); };
 	H.Range = [this]() { ToggleRange(); SetPaused(false); };
 	H.StickWizard = [this]() { bWizardFromMenu = true; ShowMenu(EAzrPage::None); Wizard.Begin(Sticks, Mapper.binds); };
+	H.TakeoffFile = []() { FAzrTakeoffFile::Open(); };
 	H.Shot = [this]() { SetPaused(false); RequestShot(FString(), FString()); };
 	H.TestRumble = [this]() { RumbleTest = 0; };
 	H.TestTriggers = [this]() { WallUntil = FPlatformTime::Seconds() + 8; };
@@ -453,7 +498,9 @@ bool AAzrJetPawn::Waiting()
 	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
 	if (!bDone) return true;
 	bReady = true; StatusUntil = 0; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
+	if (bLaunchNext) { bLaunchNext = false; Launch(true); return false; }
 	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); if (Sound) Sound->Music(7); }
+	else if (bFileStart) { Respawn(false); ShowTakeoffNotes(); }      // 自動測試沒有標題：島到這時才讀好，山的高度重看一次
 	return false;
 }
 
