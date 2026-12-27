@@ -5,6 +5,7 @@
 #include "AzrWeatherDirector.h"
 #include "AzrCloudPass.h"
 #include "AzrOceanWave.h"
+#include "AzrPrewarm.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
@@ -19,6 +20,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "ProceduralMeshComponent.h"
+#include "Misc/ScopeExit.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrOcean, Log, All);
 
@@ -66,6 +68,8 @@ void AAzrOceanActor::BeginPlay()
 	Super::BeginPlay();
 	if (!WeatherMPC) WeatherMPC = LoadObject<UMaterialParameterCollection>(nullptr, DefaultMPC);
 	if (!WeatherMPC) UE_LOG(LogAzrOcean, Warning, TEXT("找不到 %s（先跑 ue/Scripts/build_ground_content.py）；海面參數不會更新"), DefaultMPC);
+	if (WeatherMPC) FAzrPrewarm::Get().Add(TEXT("海浪貼圖"));      // 讀取畫面等到浪的貼圖真的載好、切好才放行
+	WaveVolReady();
 	RebuildOcean();
 	FollowCamera();
 	PushParams(0.f);
@@ -222,18 +226,35 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 	bSunVisOn = bDraw;
 }
 
+bool AAzrOceanActor::WaveVolReady()
+{
+	if (bWaveVolReady) return true;
+	if (WaveVol.Num() == 0)
+	{
+		for (const TCHAR* N : {TEXT("A0"), TEXT("B0"), TEXT("A1"), TEXT("B1"), TEXT("A2"), TEXT("B2")})
+			WaveVol.Add(LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/OceanV2/VT_AzrOceanV2_%s.VT_AzrOceanV2_%s"), N, N)));
+		if (WaveVol.Contains(nullptr)) UE_LOG(LogAzrOcean, Warning, TEXT("azr.OceanWave：找不到浪的立體貼圖，照舊每點讀"));
+	}
+	for (UTexture* T : WaveVol)
+	{
+		if (!T || !T->GetResource() || T->HasPendingInitOrStreaming() || !T->IsFullyStreamedIn()) return false;
+#if WITH_EDITOR
+		if (T->IsDefaultTexture()) return false;      // 編輯器裡貼圖還在編：拿到的是棋盤格代用圖
+#endif
+	}
+	UE_LOG(LogAzrOcean, Display, TEXT("浪的立體貼圖載好了（海開始後 %.1f 秒）"), GetGameTimeSinceCreation());
+	return bWaveVolReady = true;
+}
+
 void AAzrOceanActor::UpdateWave()
 {
-	if (!MaterialV2) return;
+	// 浪的立體貼圖還沒載好就切，會切到代用圖：海變成棋盤格，而且時間停住時不會重切（12-27 雲端拍到）
+	const bool bVol = WaveVolReady(), bWant = AppliedV2 == 1 && CVarOceanWave.GetValueOnGameThread() > 0;
 	bool bReady = false;
-	if (AppliedV2 == 1 && CVarOceanWave.GetValueOnGameThread() > 0)
+	ON_SCOPE_EXIT { if (bVol ? bReady || !bWant || !MaterialV2 : WaveVol.Contains(nullptr)) FAzrPrewarm::Get().Mark(TEXT("海浪貼圖")); };
+	if (!MaterialV2) return;
+	if (bVol && bWant)
 	{
-		if (WaveVol.Num() == 0)
-		{
-			for (const TCHAR* N : {TEXT("A0"), TEXT("B0"), TEXT("A1"), TEXT("B1"), TEXT("A2"), TEXT("B2")})
-				WaveVol.Add(LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/OceanV2/VT_AzrOceanV2_%s.VT_AzrOceanV2_%s"), N, N)));
-			if (WaveVol.Contains(nullptr)) UE_LOG(LogAzrOcean, Warning, TEXT("azr.OceanWave：找不到浪的立體貼圖，照舊每點讀"));
-		}
 		if (WaveRT.Num() == 0)
 		{
 			static const TCHAR* const Names[kAzrWaveNum] = {TEXT("AzrOcWaveW0a"), TEXT("AzrOcWaveW0b"), TEXT("AzrOcWaveW1a"), TEXT("AzrOcWaveW1b"), TEXT("AzrOcWaveW2a"), TEXT("AzrOcWaveW2b"), TEXT("AzrOcWaveW1p"), TEXT("AzrOcWaveW1q")};
