@@ -128,6 +128,8 @@ AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float3 d, float cs, float lz, AzrSkySix S
 	if (h.Thin > 0.5) o.Alb *= lerp(0.8, 1.0, smoothstep(-0.02, 0.10, lz)) * lerp(1.0, 0.18, smoothstep(0.78, 0.985, cs)) * lerp(1.0, 0.55, smoothstep(0.985, 0.999, cs));
 	if (h.Thin > 0.5) o.Alb *= lerp(0.83, lerp(0.40, 0.46, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 上面兩條式子是照舊的兩階多重散射量的；改成一階、倍率也變了，這裡換算回同樣亮（薄雲，朝太陽看和側看各算一次）【提案，厚的中層雲沒重量】
 	else o.Alb *= lerp(0.92, lerp(0.80, 0.48, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 中層雲的倍率是照打光第二份之前量的，照薄雲那行前後兩版的比例換算【提案，沒重新對光子追蹤】
+	// 中層雲抬頭往上看時（約 27 度以上才開始，58 度全用）：重新對光子追蹤（太陽 30 度、只追中層雲、厚 2～4），原本亮了 1.04～1.76 倍，厚的地方全白、沒有明暗。平視不動（導演圈過；追蹤說平視反而偏暗，沒有補）
+	if (h.Thin < 0.5) o.Alb *= lerp(1.0, 0.5 + 0.47 * saturate(cs), smoothstep(0.45, 0.85, d.z));
 	o.Alb *= lerp(0.73, 1.0, smoothstep(0.11, 0.24, lz));      // 低太陽時整組雲的倍率為了低雲加大（TrueSunCloudScale），上層雲除回來，亮度和以前一樣
 	float g = AzrSunLight_G(3.0 * h.Tot); float4 a; a.x = AzrSunLight_G(h.Up); a.y = AzrSunLight_G(max(h.Tot - h.Up, 0.0)); a.z = g; a.w = g; float2 b; b.x = g; b.y = g; o.Sky = AzrSunLight_SkyG(Six, a, b); if (h.Thin < 0.5 && AzrBandK > 0.0) o.Sky = lerp(o.Sky, AzrVolSun_MidSky(Six, d, h.Tot), AzrBandK); return o;
 }
