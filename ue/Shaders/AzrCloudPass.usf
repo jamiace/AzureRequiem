@@ -332,7 +332,16 @@ float AzrP_FarM() { return max(MaxKm * 1000.0, sqrt(12720000.0 * max(CamM.z, 0.0
 float3 AzrP_At(float3 d, float t) { return float3(CamM.xy + d.xy * t, CamM.z + d.z * t + dot(d.xy, d.xy) * t * t / 12720000.0); }
 
 // 累積中的光
-struct AzrPAcc { float3 Lum; float T; float WSum; float WT; };
+struct AzrPAcc { float3 Lum; float T; float WSum; float WT; float4 Mv; };
+// 一個像素裡前後疊著兩層雲時，移動照哪一層算：照看得到多少平均會落在兩層中間，兩層都拖出直痕（12-27 平飛查到）。
+//   分成前面一群、後面一群（比前面那群遠五成以上算後面）；前面那群看得到兩成五以上就照它（它移得快、紋理也清楚），不到 6% 照後面的，中間慢慢換【提案】。
+//   只給「往哪邊動」用，扣空氣的距離照舊用平均
+void AzrP_Move(inout AzrPAcc A, float w, float t) { if (A.Mv.x <= 0.0 || (t < 1.5 * A.Mv.y / A.Mv.x && A.Mv.z <= 0.0)) A.Mv.xy += float2(w, w * t); else A.Mv.zw += float2(w, w * t); }
+float AzrP_MoveDist(AzrPAcc A, float avg)
+{
+	if (A.Mv.x <= 0.0 || A.Mv.z <= 0.0) return avg;
+	const float2 v = float2(A.Mv.x / A.Mv.y, A.Mv.z / A.Mv.w); return 1.0 / lerp(v.y, v.x, max(smoothstep(0.06, 0.25, A.Mv.x), smoothstep(0.5, 0.9, A.Mv.x / (A.Mv.x + A.Mv.z))));
+}
 
 void AzrP_AddLit(inout AzrPAcc A, float tau, float ext, float alb, float3 sky, float3 e0, float3 e1, float ph0, float ph1, float tau0, float tau1, float ms)      // ms＝引擎那一階多重散射要多強（低雲改讀 VolSun 時 0）
 {
@@ -387,7 +396,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float2 lowTop = AzrP_Below(d, AZRV_Z0 + AZRV_H), lowBot = AzrP_Below(d, AZRV_Z0), midTop = AzrP_Below(d, AzrHi_Hi(HighOn)), midBot = AzrP_Below(d, AzrHi_Lo(HighOn)), ciTop = AzrP_Below(d, AZRH_CI1), ciBot = AzrP_Below(d, AZRH_CI0);
 	const float2 Edge[6] = { lowBot, lowTop, midBot, midTop, ciBot, ciTop };
 
-	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
+	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0; A.Mv = 0.0;
 	float t = 0.0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
 	// Core＞0：剩 Core 就停。朝太陽的方向留到四分之一以下才停，透亮的雲邊不會被當成不透明
@@ -471,7 +480,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				{
 					s.Sky += (e0 / max(CloudK0.rgb, 1e-4) * AzrVolSun_MidLit(dot(d, L0), ph0, x0, L0.z) + e1 / max(CloudK1.rgb, 1e-4) * AzrVolSun_MidLit(dot(d, L1), ph1, x1, L1.z)) * (AzrBandK * th / AZR_SL_ALBEDO); alb *= 1.0 - AzrBandK;
 				}
-				const float wh = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-h.Ext * len) : 1.0); A.WT += wh * tm; A.WSum += wh; GN[5]++;
+				const float wh = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-h.Ext * len) : 1.0); A.WT += wh * tm; A.WSum += wh; AzrP_Move(A, wh, tm); GN[5]++;
 				AzrP_AddLit(A, h.Ext * len, h.Ext * min(len, segOld) / AZRP_REFSTEP, alb, s.Sky, e0, e1, ph0, ph1, x0, x1, AwayB.z);
 			}
 			t = te; continue;
@@ -546,7 +555,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (alb > 0.0) { if (any(e0 > 1e-6)) x0 = AzrP_SunTau(q, rel, L0, bMain0 && ExactLight < 0.5, co); if (any(e1 > 1e-6)) x1 = AzrP_SunTau(q, rel, L1, !bMain0 && ExactLight < 0.5, co); }
 			AzrPDetail = Detail;
 			// 這條視線的雲平均多遠：照「看得到多少」平均。引擎照「走了幾公尺」平均，前面的雲擋掉 98% 之後，後面一百公里的雲還是把平均拉到幾十公里外，近處的灰雲就罩上一層遠方的白霧
-			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
+			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w; AzrP_Move(A, w, tm);
 			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; layW = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
 		}
@@ -580,7 +589,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	// 壞數值（算出無限大或不是數字）當成沒有雲，不然 TSR 會把一個壞點一格格擴成黑塊（網頁版踩過）
 	const float4 Res = float4(Lum, T); OutCloud[px] = any((asuint(Res) & 0x7f800000) == 0x7f800000) ? float4(0.0, 0.0, 0.0, 1.0) : Res;
 #if !AZRP_CUBE
-	OutDist[px] = T > 0.99 ? 1e9 : tAP;
+	OutDist[px] = T > 0.99 ? 1e9 : AzrP_MoveDist(A, tAP);
 #endif
 }
 #endif
@@ -792,10 +801,17 @@ float3 WindCm;      // 雲這一格被風吹了多少（引擎座標，cm）
 void VelocityCS(uint2 px : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView(); if (any(px >= Size)) return;
-	// 後面有東西（飛機、島、海）：雲蓋住一半以上才算雲在動。後面只有天空：看得到雲就照雲動，不然薄雲會照天空「不動」沿用上一格，一飛就糊
-	const bool bSky = SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r <= 1e-7; if (CloudTex.Load(int3(px, 0)).a > (bSky ? 0.95 : 0.5)) return;
+	// 後面有東西（飛機、島、海）：雲蓋住一半以上才算雲在動。後面只有天空：看得到雲就照雲動，不然薄雲會照天空「不動」沿用上一格，一飛就糊。
+	//   雲邊外 6 個像素內的天空也照旁邊的雲動，不然動和不動的交界正好在雲邊，會描出一圈硬邊
+	const bool bSky = SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r <= 1e-7; const float a = CloudTex.Load(int3(px, 0)).a; float dc = DistTex.Load(int3(px, 0)); if (!bSky && a > 0.5) return;
+	[branch] if (a > 0.95 || dc > 1e8)
+	{
+		if (!bSky) return;
+		dc = 1e9; [unroll] for (int i = 0; i < 12; i++) { const float g = i * (i > 7 ? 1.570796 : 0.785398); const int2 p = clamp(int2(px) + int2(round(float2(cos(g), sin(g)) * (i > 7 ? 3.0 : 6.0))), int2(0, 0), int2(Size) - 1); if (CloudTex.Load(int3(p, 0)).a <= 0.95) dc = min(dc, DistTex.Load(int3(p, 0))); }
+		if (dc > 1e8) return;
+	}
 	float2 sv = float2(px) + 0.5 + float2(ViewMin); float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
-	float4 now = mul(float4(cam + dir * (DistTex.Load(int3(px, 0)) * 100.0), 1.0), ResolvedView.TranslatedWorldToClip), was = mul(now, View.ClipToPrevClip) - mul(float4(WindCm, 0.0), ResolvedView.PrevTranslatedWorldToClip);
+	float4 now = mul(float4(cam + dir * (dc * 100.0), 1.0), ResolvedView.TranslatedWorldToClip), was = mul(now, View.ClipToPrevClip) - mul(float4(WindCm, 0.0), ResolvedView.PrevTranslatedWorldToClip);
 	if (now.w <= 0.0 || was.w <= 0.0) return;
 	float2 scr = now.xy / now.w; float z = max(SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r, 1e-12); float4 back = mul(float4(scr, z, 1.0), View.ClipToPrevClip);
 	OutVelocity[int2(px) + ViewMin] = EncodeVelocityToTexture(float3(scr - was.xy / was.w, z - back.z / back.w));
