@@ -39,6 +39,8 @@ void StashPS(float4 Pos : SV_POSITION, out float4 OutColor : SV_Target0, out flo
 	OutColor = 0.0; OutBase = float4(EncodeBaseColor(AZR_PL_GREY.xxx), 0.0); OutB = float4(0.0, 0.0, b.b, b.a); OutD = float4(0.0, saturate(b.g * 2.0), b.r, PlD.Load(int3(p - PlMin, 0)).r);      // 亮漆 0；借放：y＝太陽還看得到幾成、z＝原本的金屬感、w＝原本的亮漆
 }
 
+/** 傍晚飛進厚雲：太陽被雲散開，直射、補光、半球光照「太陽還看得到幾成」收掉，剩四周實景（灰的雲）。PlV[15].w＝用幾成（azr.F14CloudSun，白天 0，照導演認可的穿雲不動） */
+float AzrPl_Cloud(int2 p) { return lerp(1.0, SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g, PlV[15].w); }
 float AzrPl_Z(int2 p) { return ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(p, 0)).r); }
 float2 AzrPl_AE(int2 p) { return AzrTone_Unpack(PlColor.Load(int3(p - PlMin, 0)).z * 256.0); }
 float AzrPl_Turn(int2 p) { return AzrPl_AE(p).y; }      // 法線轉多急，材質算好的。拿旁邊的點自己算不行：邊上會拿到後面的零件，壁板縫會冒出一排亮點（兩種都試過）
@@ -50,7 +52,7 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 	const float4 b = SceneTexturesStruct.GBufferBTexture.Load(int3(p, 0)); const float3 N = normalize(DecodeNormal(SceneTexturesStruct.GBufferATexture.Load(int3(p, 0)).xyz)), T = DecodeNormal(SceneTexturesStruct.GBufferFTexture.Load(int3(p, 0)).xyz), Ng = AzrPl_Ng(p);
 	const float Rough = b.b, Metal = PlV[15].x, Coat = PlV[15].y, AO = PlBase.Load(int3(p - PlMin, 0)).a;
 	AzrAirSurf S; S.N = N; S.V = V; S.Nc = Ng * (dot(Ng, N) < 0.0 ? -1.0 : 1.0); S.T = normalize(T - N * dot(T, N) + 1e-5); S.Ani = 0.35;
-	const float g = AzrPl_Turn(p);
+	const float g = AzrPl_Turn(p), Tc = AzrPl_Cloud(p);
 	S.Rough = min(max(Rough, 0.0525) + g, 1.0); S.CoatRough = min(max(PlV[15].z, 0.0525) + g, 1.0);      // 同 AzrAir_Surf
 	AzrAirSky K; K.Top = PlV[0].rgb; K.Hor = PlV[1].rgb; K.Bot = PlV[2].rgb; K.Sun = PlV[3].rgb; K.Dir = PlV[4].xyz; K.W = PlV[0].a * SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g;
 	// 每一項都是塗裝的一次式：塗裝當 0 算一次、當 1 算一次就夠。四周實景只讀一次（編譯器會合併兩次裡相同的部分）
@@ -58,7 +60,7 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 	UNROLL for (int i = 0; i < 2; i++)
 	{
 		const float3 B = (float)i;
-		E[i] = AzrAir_Fill(B, Coat, N, S.Nc, V, PlV[9].rgb, 1.0) + AzrAir_Hemi(B, Metal, Coat, AO, N, S.Nc, V, PlV[5].rgb, PlV[6].rgb, 1.0) + AzrAir_Skin(S, B, Metal, Coat, AO, PlEnv, PlEnvSampler, K, PlV[13].z * PlV[7].w * View.PreExposure)
+		E[i] = Tc * (AzrAir_Fill(B, Coat, N, S.Nc, V, PlV[9].rgb, 1.0) + AzrAir_Hemi(B, Metal, Coat, AO, N, S.Nc, V, PlV[5].rgb, PlV[6].rgb, 1.0)) + AzrAir_Skin(S, B, Metal, Coat, AO, PlEnv, PlEnvSampler, K, PlV[13].z * PlV[7].w * View.PreExposure)
 			+ AzrAir_Moon(S, B, Metal, Coat, PlV[7].xyz, PlV[8].rgb, 1.0) + AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
 	}
 	Y = E[0]; X = E[1] - E[0];
@@ -101,8 +103,9 @@ void JoinPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	if ((p.y & 1) == 0) AzrPl_Row(p, 1.0, N, G, Z, X, Y, W); else { AzrPl_Row(p - int2(0, 1), 0.5, N, G, Z, X, Y, W); AzrPl_Row(p + int2(0, 1), 0.5, N, G, Z, X, Y, W); }
 	const bool bSelf = W < 0.2; [branch] if (bSelf || PlShow == 2) AzrPl_Light(p, X, Y); else { X /= W; Y /= W; }
 	const float3 C = DecodeBaseColor(PlBase.Load(int3(p - PlMin, 0)).rgb);
-	const float3 Sun = AzrPl_Sun(p, C);
+	const float3 Sun = AzrPl_Sun(p, C) * lerp(0.3, 1.0, AzrPl_Cloud(p));      // 引擎在厚雲裡留三成（AzrSeaShadow.ush），再乘 .3＝不到一成
 	Out = float4(Sun + AzrAir_NightTone(max(C * X + Y, 0.0), 1.0, PlV[9].w, (float2(p) + 0.5 - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, PlV[11], PlV[12], PlV[13].xy, AzrPl_AE(p)), 0.0);
 	if (PlShow == 3) Out = float4(Sun, 0.0); if (PlShow == 6) Out = float4(PlSun.Load(int3(p - PlMin, 0)).rgb, 0.0);      // 核對用：只看太陽。3＝這裡算的、6＝引擎照真塗裝算的（關 Lumen 才準），兩張要一樣
+	if (PlShow == 4) Out = float4(SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).ggg, 0.0);      // 核對用：太陽還看得到幾成（白＝全部、黑＝被雲擋光）
 	if (PlShow == 1) Out = float4(bSelf ? float3(1, 0, 0) : ((p.y & 1) == 0 && ((p.x ^ (p.y >> 1)) & 1) == 0) ? float3(0, 1, 0) : float3(0, 0, 0.2), 0.0);      // 核對用：綠＝算過的點、紅＝自己算的、藍＝補的
 }

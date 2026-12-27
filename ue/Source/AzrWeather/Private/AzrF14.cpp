@@ -49,7 +49,8 @@ static TAutoConsoleVariable<float> CVarF14DayEnv(TEXT("azr.F14DayEnv"), 1.0f, TE
 static TAutoConsoleVariable<float> CVarF14DaySun(TEXT("azr.F14DaySun"), 1.0f, TEXT("白天、傍晚太陽照到機身的亮度和顏色照網頁版（引擎的太陽 × 網頁÷引擎，影子照舊；天空、海、島不動）幾成：1＝網頁版、0＝引擎的太陽"));
 static TAutoConsoleVariable<float> CVarF14Contrast(TEXT("azr.F14Contrast"), 1.5f, TEXT("機身的光影對比幾倍（預設 1.5，導演 12-27 17:07：「F14光影對比加強50%」）：照到光和沒照到光的差距乘這個數，塗裝深淺不動；1＝不加；-1＝核對用，畫出受光多少"));
 static TAutoConsoleVariable<int32> CVarF14Rate(TEXT("azr.F14Rate"), 1, TEXT("機身光影幾點算一次（預設 1，導演 12-27 17:07：「F14的光影也是1/4交錯去算」）：1＝每 2×2 點算一點、上下排錯開，中間補過渡；0＝每點都算。太陽直射和影子是引擎整個畫面一起算的，不在裡面。飛行中可以切"));
-static TAutoConsoleVariable<int32> CVarF14RateShow(TEXT("azr.F14RateShow"), 0, TEXT("核對隔點算用：1＝標出哪些點有算（綠）、哪些自己算（紅）；2＝走同一條路但每點都算；3＝只看這裡算的太陽、6＝只看引擎算的太陽，兩張要一樣"));
+static TAutoConsoleVariable<float> CVarF14CloudSun(TEXT("azr.F14CloudSun"), 1.f, TEXT("傍晚（太陽 8 度以下，15 度以上不動）飛進厚雲，機身的太陽、補光、橘色調照雲的厚度收掉幾成；0＝照舊【提案】"));
+static TAutoConsoleVariable<int32> CVarF14RateShow(TEXT("azr.F14RateShow"), 0, TEXT("核對隔點算用：1＝標出哪些點有算（綠）、哪些自己算（紅）；2＝走同一條路但每點都算；3＝只看這裡算的太陽、6＝只看引擎算的太陽，兩張要一樣；4＝太陽被雲擋剩幾成（白＝全部）"));
 static TAutoConsoleVariable<float> CVarF14Sky(TEXT("azr.F14SkyReflect"), .5f, TEXT("機身映天空的比例（預設 .5，導演 12-27 17:15：「你現在天空反射是35%　我要調到50%」）；.35＝網頁版晴天。進雲、夜裡映的是四周實景，座艙罩玻璃另有一組，都不動"));
 static TAutoConsoleVariable<float> CVarF14DayTone(TEXT("azr.F14DayTone"), 1.0f, TEXT("白天的機身照網頁版的調色（亮的更亮、暗的更暗）幾成：1＝網頁版、0＝照 Unreal。白天、傍晚都有；太陽 −1～−8 度漸漸交給夜裡那套"));
 static TAutoConsoleVariable<int32> CVarF14Weather(TEXT("azr.F14Weather"), 1, TEXT("多雲、陰雨時機身的光照網頁版那兩組（1，預設）；0＝不管什麼天氣都用晴天那組"));
@@ -321,7 +322,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 			{
 				for (int32 K = 0; K < 4; K++) Pt.V[K] = FVector4f(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk);
 				Pt.V[4] = FVector4f(Su.x, Su.y, Su.z, 0); const FLinearColor Lc[] = {Hs, Hg, D, C, Fi, Mn}; for (int32 K = 0; K < 6; K++) Pt.V[5 + K] = FVector4f(Lc[K]); for (int32 K = 0; K < 2; K++) Pt.V[11 + K] = FVector4f(Tone.i[K * 4], Tone.i[K * 4 + 1], Tone.i[K * 4 + 2], Tone.i[K * 4 + 3]);
-				Pt.V[13] = FVector4f(Look); Pt.V[14] = FVector4f(SunK); Pt.V[15] = FVector4f(.75f, .8075f, .07f, 0); Pt.Env = EnvRT; Pt.Show = CVarF14RateShow.GetValueOnGameThread();
+				Pt.V[13] = FVector4f(Look); Pt.V[14] = FVector4f(SunK); Pt.V[15] = FVector4f(.75f, .8075f, .07f, CVarF14CloudSun.GetValueOnGameThread() * (1 - FMath::SmoothStep(8.f, 15.f, float(ElS))) * FMath::SmoothStep(-6.f, -3.f, float(ElS))); Pt.Env = EnvRT; Pt.Show = CVarF14RateShow.GetValueOnGameThread();
 			}
 			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(Su.x, Su.y, Su.z, 0.f)); for (int32 K = 0; K < 4; K++) I->SetVectorParameterValue(SkN[K], FLinearColor(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk)); I->SetVectorParameterValue(TEXT("Look"), Look); I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("SunK"), SunK); I->SetVectorParameterValue(TEXT("HemiSky"), Hs); I->SetVectorParameterValue(TEXT("HemiGround"), Hg); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); }
 		}

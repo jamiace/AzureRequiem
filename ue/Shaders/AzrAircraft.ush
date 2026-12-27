@@ -78,7 +78,7 @@ float3 AzrTone_Contrast(float3 S, float2 KP, float2 AE)
 	if (KP.x >= 0.0 && KP.x <= 1.0) return S;
 	const float l = max(dot(S, float3(0.2126, 0.7152, 0.0722)), 1e-3), r = l / max(KP.y * AE.x, 1e-3); if (KP.x < 0.0) return saturate(l / max(AE.x, 1e-3) * 0.5);
 	const float f = pow(r, KP.x - 1.0); if (f < 1.0) return S * lerp(1.0, max(f, 0.55), smoothstep(0.04, 0.12, l) * (1.0 - 0.7 * saturate(AE.y * 8.0)));
-	const float mx = max(S.x, max(S.y, S.z)), h = max(lerp(0.60, 0.85, smoothstep(0.4, 0.7, KP.y)) - l, 1e-3); return S * min(1.0 + h * (1.0 - exp(-l * (min(f, 1.4) - 1.0) / h)) / l * (1.0 - saturate(AE.y * 8.0)) * (1.0 - lerp(smoothstep(0.66, 0.90, mx), smoothstep(0.74, 0.88, mx), smoothstep(0.7, 0.95, l / mx))), max(0.97 / max(mx, 1e-3), 1.0));      // 倍數以三色最大的那個不過 .97 為限：不然黃帶的紅先到頂，顏色就變了
+	const float mx = max(S.x, max(S.y, S.z)), h = max(lerp(0.60, 0.85, smoothstep(0.4, 0.7, KP.y)) - l, 1e-3); return S * min(1.0 + h * (1.0 - exp(-l * (min(f, 1.4) - 1.0) * smoothstep(0.04, 0.12, l) / h)) / l * (1.0 - saturate(AE.y * 8.0)) * (1.0 - lerp(smoothstep(0.66, 0.90, mx), smoothstep(0.74, 0.88, mx), smoothstep(0.7, 0.95, l / mx))), max(0.97 / max(mx, 1e-3), 1.0));      // 倍數以三色最大的那個不過 .97 為限：不然黃帶的紅先到頂，顏色就變了
 }
 float AzrTone_PaintY(float3 C) { return 1.055 * pow(0.96 * saturate(dot(C, float3(0.2126, 0.7152, 0.0722))) + 0.04, 1.0 / 2.4) - 0.055; }
 // 附近約 8 公分塗裝的平均亮度：直接讀塗裝貼圖縮小的那幾層。Depth＝離鏡頭多遠（cm）
