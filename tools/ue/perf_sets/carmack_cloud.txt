@@ -2,8 +2,8 @@
 skip 4
 rounds 3
 csv 1
-set 現在: azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 0; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0
-set 先走再打光: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0
-set 照不到的不走: azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 1; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0
-set 兩個一起: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0
-set 四個一起: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.FaceTab 1; azr.CloudPass.HighTab 1
+set 現在: azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 0; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0; azr.CloudPass.Core 0; azr.CloudPass.StepK 1
+set 先走再打光: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0; azr.CloudPass.Core 0; azr.CloudPass.StepK 1
+set 照不到的不走: azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 1; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0; azr.CloudPass.Core 0; azr.CloudPass.StepK 1
+set 兩個一起: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.FaceTab 0; azr.CloudPass.HighTab 0; azr.CloudPass.Core 0; azr.CloudPass.StepK 1
+set 四個一起: azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.FaceTab 1; azr.CloudPass.HighTab 1; azr.CloudPass.Core 0; azr.CloudPass.StepK 1
