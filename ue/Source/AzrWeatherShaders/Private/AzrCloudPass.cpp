@@ -486,7 +486,7 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 //   三色分開：直接照到的偏紅、彈來彈去的偏藍，彈來彈去的不扣。以前三色一起扣，日落海平線兩側剩死橘、白天變灰棕
 //   白天（太陽 8 度以上）只在雲底附近以下（1,100～1,450 m 漸出）才扣：導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
 #include "AzrAirDirect.inc"
-template <class TParam> void FillUnder(TParam* X, double CamZ)
+template <class TParam> void FillUnder(TParam* X, double CamZ, double AirZ)      // AirZ＝鏡頭多高（m），看空氣有沒有收薄；CamZ＝看白天扣不扣
 {
 	const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
 	const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
@@ -498,7 +498,7 @@ template <class TParam> void FillUnder(TParam* X, double CamZ)
 	static const FVector4f DuskLit[2] = {FVector4f(.02f, .02f, .05f, .1f), FVector4f(.25f, .5f, .75f, .95f)};
 	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
 	for (int32 I = 0; I < 15; I++) { X->UnderK[I] = FVector4f(0.f, 0.f, 0.f, float(K)); for (int32 J = 0; J < 3; J++) X->UnderK[I][J] = float(K * FMath::Lerp(kAirDirect[Row][1 + I * 3 + J], kAirDirect[Row + 1][1 + I * 3 + J], RowT)); }
-	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, FMath::Max(Ss(4.0, 10.0, El), Ss(1000.0, 3000.0, CamZ)))) / 100.0);      // 同 AzrWeatherDirector.cpp 的 AirScale
+	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, FMath::Max(Ss(4.0, 10.0, El), Ss(1000.0, 3000.0, AirZ)))) / 100.0);      // 同 AzrWeatherDirector.cpp 的 AirScale
 	// 太陽低時疏雲少扣、厚雲照扣（取次方）：兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗【提案】。同 light.py 的 LITSOFT
 	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)) * Ss(0.6, 0.9, G.Open));      // 只給疏雲（G.Open＝天光穿得過幾成：認可的兩片 .92、.97）；厚雲（試作6 .53）放軟的話，太陽被擋住了，下面的空氣和島還是一團橘
 	for (int32 I = 0; I < 8; I++) X->UnderLit[I >> 2][I & 3] = FMath::Lerp(DuskLit[I >> 2][I & 3], FMath::Pow(G.Lit[I >> 2][I & 3], Soft), float(Ss(0.2, 1.2, El)));
@@ -583,7 +583,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 		X->OutCloud = GB.CreateUAV(Tex[Into], ERDGUnorderedAccessViewFlags::SkipBarrier); X->CubeAt = FUintVector2(A.Face * S, 0); X->TileMin = FUintVector2(A.Face * S + A.X, A.Y); X->TileMax = FUintVector2(A.Face * S + A.X + W, A.Y + kSkyTile);
 		X->ViewMin = FIntPoint::ZeroValue; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
 		if (bCoarse) { X->Fast = FMath::Max(X->Fast, 2.f); X->FakeM = CVarSkyCoarse.GetValueOnRenderThread() > 1 ? 0.f : FMath::Min(X->FakeM, 40000.f); }
-		if (CVarUnderSky.GetValueOnRenderThread() > 0) FillUnder(X, 1.0e9);      // 高度給很大＝白天那份不扣（白天的海導演說好，不動）
+		if (CVarUnderSky.GetValueOnRenderThread() > 0) FillUnder(X, 1.0e9, Cam.Z);      // 高度給很大＝白天那份不扣（白天的海導演說好，不動）
 		X->CubeFace = A.Face; X->CubeSize = float(S - 2); { const float Pix = CVarSkyPix.GetValueOnRenderThread(); X->CubePix = Pix > 0.f ? Pix : 1.f; } X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyFace %d %d,%d +%d", A.Face, A.X, A.Y, W), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(W, kSkyTile), 8));
 	}
@@ -890,7 +890,7 @@ void Render(FPostOpaqueRenderParameters& P)
 
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
 	X->View = C.View; X->CloudTex = X->CloudPrev = Cloud; X->CubeSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->CubeUv = X->CubeClamp = FVector4f(0, 0, 0, 0); X->CubeTexel = FVector2f::ZeroVector; X->CubeMix = 1.f; X->ViewMin = R.Min; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z);
-	FillUnder(X, Cam.Z);
+	FillUnder(X, Cam.Z, Cam.Z);
 	X->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); X->AirSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->AirSize = FVector2f::ZeroVector;
 	if (X->UnderK[0].W > 0.f && CVarAirTable.GetValueOnRenderThread() > 0)
 	{
