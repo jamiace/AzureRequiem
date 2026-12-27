@@ -80,7 +80,7 @@ static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEX
 // 日落的霧要濃，天空和海平線才好看；同一份霧蓋在島和近海上，島就亮成一片灰，影子到不了導演定的 20%。只收島、海前面 60 km 內；鏡頭 1,000～3,000 m 漸漸不收【提案】
 static TAutoConsoleVariable<float> CVarAirLow(TEXT("azr.AirLow"), .3f, TEXT("太陽 4 度以下，島、近海前面的空氣收薄成幾成；10 度以上不收。1＝照舊。改了要重看 azr.IsleFillLow（影子補光）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), .7f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣。.7：表上最低那段其實還照得到三成多，全扣時海平線兩側太暗【提案】"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRing(TEXT("azr.CloudRing"), 0, TEXT("海平線那圈預先畫好的雲（導演 12-27）。1＝白天、夜裡用：交接距離以外讀圈圖，不再一路真的畫到底；太陽 15 度以下慢慢退、10 度以下和日落、入夜不用，−9 度以下再用。2＝任何時刻都用（日落還沒修好，只給測試）。0＝不用，畫面和沒有這個功能時一樣【提案】"), ECVF_RenderThreadSafe);

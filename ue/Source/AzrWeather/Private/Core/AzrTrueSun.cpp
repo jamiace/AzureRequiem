@@ -181,7 +181,10 @@ double TrueSunOzoneMix(double el) {
 // 日落的天空（照導演認可的 基準_日落08、09）：薄霧、臭氧、白平衡、飽和度、曝光一起換幾成。太陽 9 度開始、4～1 度全部、落下 4 度退完。和 light.py 的 setw、setx、SETEV 同步【提案】
 double TrueSunSet(double el) { return el <= -4.0 || el >= 9.0 ? 0.0 : el < -1.0 ? (el + 4.0) / 6.0 : el < 1.0 ? .5 + (el + 1.0) / 4.0 : el <= 4.0 ? 1.0 : (9.0 - el) / 5.0; }
 double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.0); }      // 0＝17:58 的藍綠，1＝17:50 的藍紫
-static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - .17 * TrueSunSetViolet(el)); }
+double TrueSunSetGold(double el) { return TrueSunSetViolet(el) * std::clamp((6.0 - el) / 3.0, 0.0, 1.0); }      // 17:50 的金光：3～6 度漸出，再高還用，17:25～17:40 本來金色的天會變粉紫。同 light.py 的 setg【提案】
+double TrueSunSetHigh(double camM) { const double x = std::clamp((camM - 900.0) / 2100.0, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }      // 900～3,000 m 換成高空的倍率：補的藍和紅是補給被薄霧吃掉的，鏡頭在霧上面沒被吃，照補雲海會整片粉紅。同 light.py 的 seth【提案】
+double TrueSunSetSky(double el, int c, double high) { return std::pow(kTrueSunSetSky[c] + (kTrueSunSetSkyHigh[c] - kTrueSunSetSky[c]) * high, TrueSunSetGold(el) * TrueSunSet(el)); }      // 引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor；用乘冪才和曝光（級數）同步
+static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - .17 * TrueSunSetViolet(el) - 1.10 * TrueSunSetGold(el)); }
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
@@ -191,7 +194,7 @@ static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - .17 * Tru
 double TrueSunWhiteTemp(double el) {
   const double x = std::clamp((el - 16.0) / 17.0, 0.0, 1.0), y = std::clamp((24.0 - el) / 10.0, 0.0, 1.0), z = std::clamp((el - 1.0) / 5.0, 0.0, 1.0), g = std::clamp((13.0 - el) / 6.0, 0.0, 1.0);
   const double k = 6500.0 - 800.0 * x * x * (3 - 2 * x) + (400.0 + 600.0 * g * g * (3 - 2 * g)) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600.0 * TrueSunHaze(el) + TrueSunCamera(el).warm;
-  return k + (6300.0 - k) * TrueSunSet(el);
+  return k + (6300.0 + 900.0 * TrueSunSetGold(el) - k) * TrueSunSet(el);
 }
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
@@ -199,7 +202,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   const auto SS = [](double v) { v = std::clamp(v, 0.0, 1.0); return v * v * (3 - 2 * v); };
   // 日落前後暗部改用增亮（gain）1.9、反差 .90：先前只降反差（.58），雲腹是亮了，起伏卻也被抹平【提案】
   // 白天（8～14 度起）照兩支客機影片的顏色配：肩部 .26 → .35，受光的雲才留得住鼓凹、不會一整片白；趾部、暗部反差放鬆，上方的天空不會壓成墨藍【提案】
-  const double w = TrueSunHaze(el), day = SS((el - 8.0) / 6.0), mid = kTrueSunContrast + (1.23 - kTrueSunContrast) * SS((el - 2.0) / 7.0), t = 1 - (1 - w) * (1 - SS((el - 1.0) / 5.0));      // t＝入夜 0，太陽 −6 度以上 1
+  const double w = TrueSunHaze(el), day = SS((el - 8.0) / 6.0), mid = (kTrueSunContrast + (1.23 - kTrueSunContrast) * SS((el - 2.0) / 7.0)) * (1.0 + (kTrueSunSetContrast - 1.0) * TrueSunSetGold(el) * TrueSunSet(el)), t = 1 - (1 - w) * (1 - SS((el - 1.0) / 5.0));      // t＝入夜 0，太陽 −6 度以上 1
   TrueSunShadowGrade g;
   g.contrast = (kTrueSunShadowContrast + (.90 - kTrueSunShadowContrast) * w) * kTrueSunContrast / mid * (1 - day) + 1.10 * day;
   g.shadowsMax = .09 + (.14 - .09) * w + .13 * day;
@@ -207,7 +210,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
-  g.saturation += (1.28 - .08 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
+  g.saturation += (1.28 - .08 * TrueSunSetViolet(el) - .10 * TrueSunSetGold(el) - g.saturation) * TrueSunSet(el);
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   return g;
