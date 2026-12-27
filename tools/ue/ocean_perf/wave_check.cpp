@@ -87,12 +87,12 @@ static void Flicker(double H, double sun, double hs, const std::string& modes) {
   }
 }
 int main(int argc, char** argv) {
-  // wave_check <浪貼圖資料夾> <輸出前綴> <高 m> <俯角> <太陽> <太陽偏幾度> <浪高> <銳利> <各向異性> <寬> <高> <方式清單> [連續片：幾格 每格幾 m]
+  // wave_check <浪貼圖資料夾> <輸出前綴> <高 m> <俯角> <太陽> <太陽偏幾度> <浪高> <寬> <高> <方式清單> [連續片：幾格 每格幾 m]
   auto F = [&](int i, double d) { return argc > i ? std::atof(argv[i]) : d; };
   const std::string dir = argv[1], out = argv[2]; for (int c = 0; c < 3; c++) for (int k = 0; k < 2; k++) if (!Load(g_T[c * 2 + k], dir + "/" + std::string(k ? "B" : "A") + char('0' + c) + ".raw", c < 2 ? 256 : 128, 64)) { std::puts("讀不到浪貼圖"); return 2; }
-  const Scene S{F(3, 122), F(4, -8), F(5, 3), F(6, 4)}; Setup(S, F(7, 1)); AZR_WV_SHARP = float(F(8, .85)); Texture2D::kAniso = int(F(9, 8)); AZR_OC_SKIP = 1;
-  if (out == "閃爍") { AZR_OC_SKIP = 1; gT = 100; Waves(gT); Flicker(S.h, S.sun, F(7, 1), argc > 12 ? argv[12] : "01"); return 0; }
-  const int w = int(F(10, 960)), h = int(F(11, 540)), N = int(F(13, 1)); const std::string modes = argc > 12 ? argv[12] : "01t"; const double step = F(14, 2); const int K = 4, nm = int(modes.size());
+  const Scene S{F(3, 122), F(4, -8), F(5, 3), F(6, 4)}; Setup(S, F(7, 1)); AZR_OC_SKIP = 1;
+  if (out == "閃爍") { AZR_OC_SKIP = 1; gT = 100; Waves(gT); Flicker(S.h, S.sun, F(7, 1), argc > 10 ? argv[10] : "01"); return 0; }
+  const int w = int(F(8, 960)), h = int(F(9, 540)), N = int(F(11, 1)); const std::string modes = argc > 10 ? argv[10] : "01t"; const double step = F(12, 2); const int K = 4, nm = int(modes.size());
   float* buf = static_cast<float*>(mmap(nullptr, sizeof(float) * 3 * w * h * nm, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0));
   for (int fr = 0; fr < N; fr++) {
     gT = 100 + fr / 30.f; Waves(gT);
