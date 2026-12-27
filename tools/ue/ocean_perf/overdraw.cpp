@@ -1,6 +1,6 @@
 // 數一格 1920×1080 裡，海面網格讓顯示卡重複算幾次（2×2 一組，三角形越小浪費越多）。沒算浪的起伏。
 // g++ -O2 -std=c++17 -Iue/Source/AzrWeather/Ground tools/ue/ocean_perf/overdraw.cpp ue/Source/AzrWeather/Ground/AzrGroundCore.cpp -o od
-// od 高度m 俯角 垂直視角 中間半寬 格距 圈(0/1) 外圈倍數 [細方格半寬] [5 km 外倍數]。azr.OceanMesh 0＝1600 8 0 1.08；1＝1600 8 1 1.08；2＝1600 8 1 1.16 800 1.4
+// od 高度m 俯角 垂直視角 中間半寬 格距 圈(0/1) 外圈倍數 [細方格半寬] [5 km 外倍數] [外包幾層] [外圈每邊最少幾格]。azr.OceanMesh 0＝1600 8 0 1.08；1＝1600 8 1 1.08；2＝1600 8 1 1.16 800 1.4；3＝1600 8 1 3 400 3 2 12
 #include "AzrGroundCore.h"
 #include <cstdio>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <algorithm>
 using namespace azr::ground;
 int main(int c,char**v){ // 高度m 俯角deg vfov 中間半寬 格距 rings growth
- double H=atof(v[1]),P=atof(v[2])*M_PI/180,F=540/tan(atof(v[3])*M_PI/360); OceanGridParams p; p.innerHalfM=atof(v[4]);p.stepM=atof(v[5]);p.rings=atoi(v[6]);p.growth=atof(v[7]);if(c>8)p.fineHalfM=atof(v[8]);if(c>9)p.farGrowth=atof(v[9]);
+ double H=atof(v[1]),P=atof(v[2])*M_PI/180,F=540/tan(atof(v[3])*M_PI/360); OceanGridParams p; p.innerHalfM=atof(v[4]);p.stepM=atof(v[5]);p.rings=atoi(v[6]);p.growth=atof(v[7]);if(c>8)p.fineHalfM=atof(v[8]);if(c>9)p.farGrowth=atof(v[9]);if(c>10)p.coarseLevels=atoi(v[10]);if(c>11)p.minSide=atoi(v[11]);
  OceanMesh m=BuildOcean(p); double cp=cos(P),sp=sin(P); double quads=0,px=0,tris=0; double band[12][2]={};
  double yaw=0.3,cy=cos(yaw),sy=sin(yaw);
  size_t N=m.pos.size()/3; std::vector<double> X(N),Y(N),W(N);

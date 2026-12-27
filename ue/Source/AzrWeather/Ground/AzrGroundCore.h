@@ -112,6 +112,8 @@ struct OceanGridParams {
   double stepM = 8;           // 中間方格的格距（公尺）；海面跟著鏡頭移動時以這個距離對齊【提案】
   double growth = 1.08;       // 外圈每格比前一格大幾倍【提案】
   double fineHalfM = 0;       // 大於 0：中間方格只有這個半邊長以內用 stepM，外面到 innerHalfM 用兩倍（azr.OceanMesh 2；要同時對齊到 2×stepM）；只給 rings 用
+  int coarseLevels = 1;       // fineHalfM 大於 0 時，外面包幾層（每層格距、大小都是裡面那層的兩倍；最外層鋪到 innerHalfM；要同時對齊到 2^層數 × stepM）
+  int minSide = 100;          // 外圈每邊最少幾格
   double farGrowth = 0;       // 大於 growth：離中心 farFromM 以外改用這個倍數
   double farFromM = 5000;
   bool rings = true;          // true＝外圈一圈圈往外、格數減半（azr.OceanMesh 1）；false＝以前的格線一路拉直
