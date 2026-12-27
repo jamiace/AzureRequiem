@@ -48,6 +48,7 @@ static float AzrV2_gIsW = 0.0;                                    // 島真正�
 static float3 AzrV2_gIsR = float3(0.0, 0.0, 1.0);                 // 倒影方向
 static float3 AzrV2_gIsH = float3(0.0, 0.0, 0.0);                 // 打中的點：水平距離 m、高度 m
 static float AZR_OC_NOISE = 0.0;                                  // 1＝日落、夜晚浪紋和碎亮粒的雜訊查 289×289 的小圖（格子的亂數本來就每 289 格重複，答案一樣）；0＝每點現算（cvar azr.OceanNoise）
+static float AZR_OC_FILTER = 0.0;                                 // 1＝浪紋照一點蓋到的那一塊海（沿視線拉長）平均，比兩點窄的收進粗糙度，飛起來不會變成柵欄狀閃爍；0＝照舊（cvar azr.OceanFilter）
 static float AZR_OC_WAVE = 0.0;                                   // 1＝三層浪讀每格先切好的法線貼圖（AzrOceanWave.usf）；0＝每一點讀 12～20 次立體貼圖（cvar azr.OceanWave）
 static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
 /** 這一項有沒有被關掉（B＝上面的位元） */
@@ -121,6 +122,31 @@ float AzrV2_Resolved(int c, float FootM)
 	}
 	return saturate(log(AZR_V2_LAMHI[c] / cut) / log(AZR_V2_LAMHI[c] / AZR_V2_LAMLO[c]));
 }
+
+// ---- 柵紋濾波（azr.OceanFilter；導演 12-27 03:10「島嶼細節、海面浪紋　會變成柵欄效應閃爍，要濾波」、19:01「還有柵紋過濾」）
+//   斜看時一點蓋到的海面沿視線很長、橫向很窄。以前長短邊混成一個大小再讀 1 次，沿視線一點裡有好幾道浪卻只抽到其中一道，飛起來就一明一暗。
+//   現在沿長邊取好幾次平均（同貼圖的異向過濾，自己寫才不受畫質設定的倍數限制），橫向的細節照樣留著；平均掉的起伏從 A.res 扣掉，自動進粗糙度，太陽和月亮的光路變寬不變暗
+static float2 AZR_OC_MAJ = float2(1e-3, 0.0);      // 一點蓋到的海面：長邊（世界 X、Y，m）
+static float AZR_OC_MIN = 1e-3;                    // 短邊（m）
+static float AZR_OC_FMAJ = 1.5;      // 平均的範圍是長邊、短邊的幾倍【提案】（tools/ue/ocean_perf/wave_check 的「閃爍」挑的）
+static float AZR_OC_FMIN = 0.8;
+static float AZR_OC_FROW = 1.2;      // 日落橫紋、光路顆粒：最細一級是一點的幾倍（原本 0.7、1.5：一道紋最短 1.4 點，抽不到）【提案】
+static float AZR_OC_FGRN = 2.5;
+static float AZR_OC_FRES = 0.6;                    // 「看得到幾成」用的大小和平均範圍的比例（同一個工具對出來的）【提案】
+static const float AZR_OC_FTAP = 8.0;              // 沿長邊最多讀幾次
+void AzrV2_FootSet(float2 Gx, float2 Gy)
+{
+	const bool y = dot(Gy, Gy) > dot(Gx, Gx); AZR_OC_MAJ = y ? Gy : Gx;
+	AZR_OC_MIN = max(abs(Gx.x * Gy.y - Gx.y * Gy.x) / max(length(AZR_OC_MAJ), 1e-6), 1e-4);      // 面積 ÷ 長邊
+}
+/** 往 D 方向走的浪，一點沿著它蓋到幾公尺（已乘平均的範圍） */
+float AzrV2_FootAlong(float2 D)
+{
+	const float a = dot(AZR_OC_MAJ, D) * AZR_OC_FMAJ, m = AZR_OC_MIN * AZR_OC_FMIN, l = dot(AZR_OC_MAJ, D) / max(length(AZR_OC_MAJ), 1e-6);
+	return sqrt(a * a + m * m * max(1.0 - l * l, 0.0));
+}
+/** 波長 Lam、往 D 走的一道浪平均以後還剩幾成高（一點蓋到波長的一半就幾乎沒了） */
+float AzrV2_FootKeep(float2 D, float Lam) { const float x = AzrV2_FootAlong(D) / Lam; return exp(-6.0 * x * x); }
 
 /** 一層的一份（單位增益，還沒乘大小比例） */
 /** 第 c 層（0、1）在 Lod 這一級，∂D 三項加起來最多多大（級與級之間照貼圖的內插方式內插，不會低估） */
@@ -247,12 +273,28 @@ AzrV2Acc AzrV2_WvLayer(AzrV2Acc A, Texture2D T1, Texture2D T2, SamplerState SW, 
 {
 	if (AzrOc_Off(1.0)) return A;
 	float gg = Gain * Grp.x, r = AzrV2_Resolved(c, FootM), s = gg * gg * AZR_V2_JSIG[c] * AZR_V2_JSIG[c];
+	if (AZR_OC_FILTER > 0.5)
+	{
+		// 看得到幾成：浪往風向左右散開，每個方向被一點蓋掉的程度不同，三個方向平均
+		const float2 w0 = AzrOcean_Bearing(FromDeg), w1 = AzrOcean_Bearing(FromDeg + 50.0), w2 = AzrOcean_Bearing(FromDeg - 50.0);
+		r = 0.4 * AzrV2_Resolved(c, AZR_OC_FRES * AzrV2_FootAlong(w0)) + 0.3 * (AzrV2_Resolved(c, AZR_OC_FRES * AzrV2_FootAlong(w1)) + AzrV2_Resolved(c, AZR_OC_FRES * AzrV2_FootAlong(w2)));
+	}
 	A.jall += s;
 	[branch] if (r <= 0.0) return A;      // 看不到這一層：兩張都不讀，起伏照樣全部算進粗糙度
 	float kb; float4 w = AzrV2_CopyW(c, P, kb);
 	float2 u1 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT1[c]), u2 = AzrOcean_Bearing(FromDeg + 180.0 + AZR_V2_ROT2[c]);
 	float2 q2 = float2(dot(K.P, u2), dot(K.P, float2(-u2.y, u2.x))) + float2(371.3, -517.9) * (AZR_V2_L[c] / 2399.0);
-	float4 a = T1.SampleLevel(SW, float2(dot(K.P, u1), dot(K.P, float2(-u1.y, u1.x))) / AZR_V2_L[c], AzrV2_Lod(c, FootM, 1.0)), b = T2.SampleLevel(SW, q2 / (AZR_V2_L[c] * AZR_V2_ALT_S), AzrV2_Lod(c, FootM, AZR_V2_ALT_S));
+	float4 a = float4(0.0, 0.0, 0.0, 0.0), b = a;
+	[branch] if (AZR_OC_FILTER > 0.5)
+	{
+		const float tx = AZR_V2_L[c] / AZR_V2_RES[c], mj = length(AZR_OC_MAJ) * AZR_OC_FMAJ, mn = max(max(AZR_OC_MIN * AZR_OC_FMIN, tx * 0.8), mj / AZR_OC_FTAP), n = clamp(ceil(mj / mn), 1.0, AZR_OC_FTAP);
+		const float2 uv1 = float2(dot(K.P, u1), dot(K.P, float2(-u1.y, u1.x))) / AZR_V2_L[c], uv2 = q2 / (AZR_V2_L[c] * AZR_V2_ALT_S), M = AZR_OC_MAJ * AZR_OC_FMAJ;
+		const float2 d1 = float2(dot(M, u1), dot(M, float2(-u1.y, u1.x))) / AZR_V2_L[c], d2 = float2(dot(M, u2), dot(M, float2(-u2.y, u2.x))) / (AZR_V2_L[c] * AZR_V2_ALT_S);
+		const float l1 = AzrV2_Lod(c, mn, 1.0), l2 = AzrV2_Lod(c, mn, AZR_V2_ALT_S);
+		for (float i = 0.0; i < n; i += 1.0) { const float t = (i + 0.5) / n - 0.5; a = a + T1.SampleLevel(SW, uv1 + d1 * t, l1); b = b + T2.SampleLevel(SW, uv2 + d2 * t, l2); }
+		a = a * (1.0 / n); b = b * (1.0 / n);
+	}
+	else { a = T1.SampleLevel(SW, float2(dot(K.P, u1), dot(K.P, float2(-u1.y, u1.x))) / AZR_V2_L[c], AzrV2_Lod(c, FootM, 1.0)); b = T2.SampleLevel(SW, q2 / (AZR_V2_L[c] * AZR_V2_ALT_S), AzrV2_Lod(c, FootM, AZR_V2_ALT_S)); }
 	float2 g = gg * (w.x * (a.x * u1 + a.y * float2(-u1.y, u1.x)) + w.y * (b.x * u2 + b.y * float2(-u2.y, u2.x))), gw = float2(w.z, w.w);
 	float ha = Gain * a.z, hb = Gain * AZR_V2_ALT_S * b.z;
 	A.s += g.x * K.Jx + g.y * K.Jy + ha * (float2(Grp.y, Grp.z) * w.x + gw * Grp.x) + hb * (float2(Grp.y, Grp.z) * w.y + gw * (kb * Grp.x));
@@ -349,7 +391,7 @@ float4 AzrV2_Swell(AzrV2Warp K, float T, float FromDeg, float Hs, float FootM)
 	float2 sq = float2(0, 0);                                                 // 扭曲後座標的坡度
 	for (int i = 0; i < 6; i++)
 	{
-		float fade = 1.0 - smoothstep(0.12, 0.35, FootM / LM[i]);
+		float fade = AZR_OC_FILTER > 0.5 ? AzrV2_FootKeep(AzrOcean_Bearing(FromDeg + Dd[i]), LM[i] * 0.8) : 1.0 - smoothstep(0.12, 0.35, FootM / LM[i]); fade = fade < 0.01 ? 0.0 : fade;
 		if (fade > 0.0)
 		{
 			float2 d = AzrOcean_Bearing(FromDeg + 180.0 + Dd[i]), c = float2(-d.y, d.x);
@@ -580,7 +622,7 @@ float AzrV2_RowNoise(Texture2D NT, SamplerState NS, float2 p)      //cu49
 // x＝浪面背向鏡頭多少（約 -1～1、平均 0；亮面寬、暗谷窄），y＝把一道浪切成一段段（0～1）      //cu49
 float2 AzrV2_Rows(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)      //cu49
 {      //cu49
-	float l = log2(max(FR * 0.7, 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;      //cu49
+	float l = log2(max(FR * (AZR_OC_FILTER > 1.5 ? 1.4 : AZR_OC_FILTER > 0.5 ? AZR_OC_FROW : 0.7), 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;      //cu49
 	float2 r = float2(0.0, 0.0), b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);      //cu49
 	for (int i = 1; i <= 3; i++)      //cu49
 	{      //cu49
@@ -603,7 +645,7 @@ float2 AzrV2_Rows(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, 
 // 太陽倒影的細顆粒：釘在海面、跟著浪走的小浪面。橫向約 4～5 個像素、縱向約 2 個，大小是定值，照像素大小換級（漸變）。0～1、平均 0.5      //cu54
 float AzrV2_Grain(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)      //cu54
 {      //cu54
-	float l = log2(max(FR * 1.5, 0.12)), k = floor(l), q = l - k, h = log2(max(FW * 3.2, 0.12)), j = floor(h), p = h - j, v = 0.0, sw = 0.0;      //cu54
+	float l = log2(max(FR * (AZR_OC_FILTER > 1.5 ? 3.0 : AZR_OC_FILTER > 0.5 ? AZR_OC_FGRN : 1.5), 0.12)), k = floor(l), q = l - k, h = log2(max(FW * 3.2, 0.12)), j = floor(h), p = h - j, v = 0.0, sw = 0.0;      //cu54
 	float2 b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);      //cu54
 	for (int i = 0; i < 4; i++)      //cu54
 	{      //cu54
@@ -662,6 +704,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 低解析度算圖再放大時（預設約 73%），像素變大不該讓浪變糊：照引擎給貼圖的同一個補償（MipBias，去掉固定的 -0.3）換回輸出解析度的大小。浪一糊，「總斜率扣掉看得到的浪」剩得多，粗糙度跳高，太陽倒影攤成一片灰白。
 	// 只給白天（太陽 26 度以上漸入、36 度全開）；100% 解析度、沒開 TSR 時完全不變【提案】      //cu44
 	float rs44 = lerp(1.0, clamp(exp2(View.MaterialTextureMipBias + 0.3), 0.5, 1.0), AZR_SEA44_RES * smoothstep(26.0, 36.0, SunDir.w)); fx *= rs44; fy *= rs44;      //cu44
+	AzrV2_FootSet(ddx(P) * AZR_OC_FOOT.x * rs44, ddy(P - AZR_OC_SHIFT) * AZR_OC_FOOT.y * rs44);
 	float FootM = 0.6 * pow(max(max(fx, fy), 1e-4), 0.6) * pow(max(min(fx, fy), 1e-4), 0.4), FootL = 0.6 * max(fx, fy), FootS = sqrt(FootL * FootM);      // FootS：長浪、湧浪用（太銳利會在遠處冒暗斑）
 	AzrV2Warp K = AzrV2_WarpP(P);
 	AzrV2Shore S = AzrV2_Shore(ST, SS, P0Cm.xy, Box);
@@ -751,7 +794,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 0.7 秒前那 8 次讀取，只有會改變結果時才讀      //oc27
 	// (1) 拖尾最多 0.6：現在的白浪已經 ≥ 0.6、或 0.6 也過不了泡沫紋路的門檻、或這個距離只用平均覆蓋率，讀了也一樣
 	// (2) 浪的水平位移梯度不會超過 AZR_V2_JMAX × 增益 × 兩份權重和（≤√2）× 座標扭曲（1.35，含權重梯度）：連最低的 J 都到不了起泡的門檻
-	float jLow = 1.0 - chop * 1.4143 * 1.35 * (g0 * grp.x * AzrV2_JMax(0, AzrV2_Lod(0, FootS, 1.0)) + g1 * gst.x * AzrV2_JMax(1, AzrV2_Lod(1, FootM, 1.0)));      //sk27
+	float jLow = 1.0 - chop * 1.4143 * 1.35 * (g0 * grp.x * AzrV2_JMax(0, AZR_OC_FILTER > 0.5 ? 0.0 : AzrV2_Lod(0, FootS, 1.0)) + g1 * gst.x * AzrV2_JMax(1, AZR_OC_FILTER > 0.5 ? 0.0 : AzrV2_Lod(1, FootM, 1.0)));      //sk27
 	if (!AzrOc_Off(2.0) && (AZR_OC_SKIP < 0.5 || (fw < 0.6 && 0.6 * capK > capB && seen > 0.0 && jLow < Fm.x)))      //sk27
 	{
 		AzrV2Acc L = AzrV2_Zero();
@@ -1055,7 +1098,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			// 橫向的方位取固定 18 格之一、交界漸變：同日落那一套，太陽移動時閃光不會跟著滑      //gl26
 			float n26 = atan2(vh.y, vh.x) / 0.3490659, m26 = round(n26), d26 = n26 - m26, x26 = 0.5 * smoothstep(0.36, 0.5, abs(d26)), a26 = m26 * 0.3490659, b26 = a26 + (d26 < 0.0 ? -0.3490659 : 0.3490659);      //gl26
 			float gr26 = AzrV2_Grain(NT, NS, P, float2(cos(a26), sin(a26)), max(fx, fy), min(fx, fy), T); if (x26 > 0.0) gr26 = lerp(gr26, AzrV2_Grain(NT, NS, P, float2(cos(b26), sin(b26)), max(fx, fy), min(fx, fy), T), x26);      //gl26
-			float keep26 = lerp(0.42, lerp(0.14, 0.80, smoothstep(0.38, 0.74, gr26)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)));      // 遠處一個像素有很多浪面，只留淡淡的紋      //gl26
+			float2 ed26 = AZR_OC_FILTER > 0.5 ? float2(0.28, 0.84) : float2(0.38, 0.74);      // 顆粒的邊放軟，不是一塊塊硬邊
+			float keep26 = lerp(0.42, lerp(0.14, 0.80, smoothstep(ed26.x, ed26.y, gr26)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)) * (AZR_OC_FILTER > 0.5 ? lerp(1.0, 0.35, smoothstep(3.0, 30.0, max(fx, fy))) : 1.0));      // 遠處一個像素有很多浪面，只留淡淡的紋；一點蓋到 3～30 m 時再收【提案】      //gl26
 			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, keep26, w26);      //gl26
 		}      //gl26
 	}      //gl26
