@@ -949,7 +949,8 @@ float3 WindCm;      // 雲這一格被風吹了多少（引擎座標，cm）
 void VelocityCS(uint2 px : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView(); if (any(px >= Size)) return;
-	if (CloudTex.Load(int3(px, 0)).a > 0.5) return;      // 雲蓋住一半以上才算雲在動，薄的地方照後面的東西
+	// 後面有東西（飛機、島、海）：雲蓋住一半以上才算雲在動。後面只有天空：看得到雲就照雲動，不然薄雲會照天空「不動」沿用上一格，一飛就糊
+	const bool bSky = SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r <= 1e-7; if (CloudTex.Load(int3(px, 0)).a > (bSky ? 0.95 : 0.5)) return;
 	float2 sv = float2(px) + 0.5 + float2(ViewMin); float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
 	float4 now = mul(float4(cam + dir * (DistTex.Load(int3(px, 0)) * 100.0), 1.0), ResolvedView.TranslatedWorldToClip), was = mul(now, View.ClipToPrevClip) - mul(float4(WindCm, 0.0), ResolvedView.PrevTranslatedWorldToClip);
 	if (now.w <= 0.0 || was.w <= 0.0) return;
