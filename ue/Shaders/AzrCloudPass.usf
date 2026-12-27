@@ -202,11 +202,14 @@ float3 AzrP_Under(float3 dir, float z, float lit, float mt)
 	return sun * lerp(1.0, saturate(1.0 - lit - UnderScat.x * q), mt) + (UnderK[0].w - sun) * ((1.0 - UnderScat.y) * (1.0 - smoothstep(700.0, 1600.0, z)));
 }
 // 扣掉陽光後剩下的是彈來彈去的光，顏色和背太陽的天差不多：紅、綠至少要有藍的 M 倍。以前是每色最多扣八成，太陽正前方的紅太亮，剩兩成還是一團橘紅貼在厚雲前面；海又扣到見底，海平線下剩一條深藍綠（12-27，17:58）
-//   I＝沒扣之前、shade＝要扣的、M＝背太陽 20 度高的天（藍色當 1）。只有扣掉三到七成以上的地方才管，藍天不動
+//   I＝沒扣之前、shade＝要扣的、M＝背太陽的天（藍色當 1）：太陽 8 度以上取 20 度高，5 度以下取 8 度高（雲底下只有四周低處的天照得進來，取 20 度的話貼海會發青，12-27 17:58）。只有扣掉三到七成以上的地方才管，藍天不動
+//   低太陽時，剩下的綠不可以比紅、比 M 都多：紅扣得多、綠扣得少，海平線上會剩一條綠線（12-27，1,500 ft）
 float3 AzrP_Keep(float3 shade, float3 I, float3 M)
 {
-	const float3 low = min(I, M * max(I.b - shade.b, 0.2 * I.b)) * smoothstep(0.3, 0.7, shade.r / max(I.r, 1e-9));
-	return min(shade, I - low);
+	const float w = smoothstep(0.3, 0.7, shade.r / max(I.r, 1e-9));
+	float3 left = max(I - shade, min(I, M * max(I.b - shade.b, 0.2 * I.b)) * w);
+	left.g += min(max(left.r, M.g * left.b) - left.g, 0.0) * (w * UnderK[2].w);
+	return I - left;
 }
 #endif
 #if AZRP_LIT
@@ -328,7 +331,7 @@ float3 AzrP_CubeShade(float3 dir, float T, float tCloud, float3 Lum)
 		const float3 I = AzrP_CubeAir(dir, t1).rgb; const float3 cover = AzrP_Under(dir, z, AzrP_Lit(z), 1.0);
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * cover; front += dI * f; back += dI * (1.0 - f); prev = I;
 	}
-	const float3 m = AzrP_CubeAir(normalize(float3(-UnderL.xy, 0.36)), 300000.0).rgb, M = m / max(m.b, 1e-9);
+	const float3 m = AzrP_CubeAir(normalize(float3(-UnderL.xy, lerp(0.36, 0.14, UnderK[2].w))), 300000.0).rgb, M = m / max(m.b, 1e-9);
 	const float3 all = front + back;
 	// 鏡頭前的空氣收薄時，天空本身沒有收薄：照透過幾成換算回整份
 	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M) + AzrP_Keep(all, max(prev, all), M) * T;
@@ -1070,7 +1073,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum, float tCloud, out 
 		const float3 I = AzrP_AirTo(cam, air * (t1 * 100.0)).rgb;
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_Lit(z), AzrP_MtOut(dir, t0, t1)); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
-	const float3 m = AzrP_SkyLum(normalize(float3(-UnderL.xy, 0.36))), M = m / max(m.b, 1e-9), sky = AzrP_SkyLum(look);
+	const float3 m = AzrP_SkyLum(normalize(float3(-UnderL.xy, lerp(0.36, 0.14, UnderK[2].w)))), M = m / max(m.b, 1e-9), sky = AzrP_SkyLum(look);
 	const float3 I = tEnd > 299000.0 ? sky : min(AzrP_AirTo(cam, air * (tEnd * 100.0)).rgb, AirSame > 0.5 ? 1.0e9 : sky);      // 沒扣之前這條視線的空氣；遠海不會比同一個方向的天空亮
 	// 太陽旁邊從雲洞看得到天，那條空氣也就照得到太陽（同一個洞、差不多的方向），不扣；照整片雲的平均扣，洞裡的天會變藍，雲洞只剩一塊硬黃（12-27，17:58）。離太陽 5～35 度漸漸改回照平均扣
 	//   貼海平線 1～4 度內照平均扣：那裡是在雲底下橫著看幾百公里，不算洞。只在低太陽（UnderK[2].w）、背後是天空時。同 light.py 的 seen【提案】
