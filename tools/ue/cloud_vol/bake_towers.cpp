@@ -65,7 +65,7 @@ static void shred(Rng g, float x, float y, float zb, float r)
 }
 // 雲海：少數連成山脊的大雲堆，加上一群一群長在底層上的小雲頂。群和群之間留平
 // 雲海的雲頂高度圖：底層的大起伏＋成片成條的雲群＋長條大雲堆，全部連成同一片（不是一顆顆球疊起來）。Top＝雲頂高度，Hp＝比底層高出多少
-static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 0, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64, TIPV = 3, BODY = 190, REL = 1, BIG = 1.2f, SMALL = 0, BAND = 0; static std::vector<float> Top, Hp, Tf, Wl; 
+static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 0, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64, TIPV = 3, BODY = 190, REL = 1, BIG = 1.2f, SMALL = 1, BAND = 0; static std::vector<float> Top, Hp, Tf, Wl; 
 // 一格一朵圓頂，大小和高矮差很多，鄰居互相接起來
 static float dome(float2 uv, int f, int seed)
 {
