@@ -40,5 +40,7 @@ float AzrFlatSky_AirDist(float CamZM, float SunZ, float t)
 	// 日落後從雲底下看（太陽 −1 度漸入、−5 度全用）：60 km 起漸漸不再累加，最多當 120 km。那麼遠的空氣上面都蓋著雲，天邊的餘暉照不到；照實累加的話，貼著海平線那一兩排會多一條黃線（12-27，−6 度、1,505 ft）【提案】
 	const float n = smoothstep(0.0175, 0.087, -SunZ) * (1.0 - smoothstep(1500.0, 4000.0, CamZM)); if (n > 0.0) return t < 60000.0 ? t : lerp(t, 120000.0 - 60000.0 * exp(-(t - 60000.0) / 60000.0), n);
 	const float w = smoothstep(0.10, 0.25, SunZ) * (1.0 - 0.6 * smoothstep(500.0, 900.0, CamZM) * (1.0 - smoothstep(3000.0, 6000.0, CamZM)));
-	const float x = max(t - 35000.0, 0.0); return lerp(t, min(t, 35000.0) + 0.15 * x + 21250.0 * (1.0 - exp(-x / 25000.0)), w);      // 35 km 起斜率從 1 慢慢降到 .15，不會有一圈交界
+	// 400 ft（300 m 以下）收得更多：25 km 起，60 km 當 38、100 km 當 41。那裡遠雲全擠在海平線上 7 排，照上面那條還是看不出雲底（12-27，雲層專家要看到海平線上 2～3 排）【提案】
+	const float lo = 1.0 - smoothstep(300.0, 900.0, CamZM), y = max(t - 25000.0, 0.0), near = min(t, 25000.0) + 0.05 * y + 12000.0 * (1.0 - exp(-y / 15000.0));
+	const float x = max(t - 35000.0, 0.0); return lerp(t, lerp(min(t, 35000.0) + 0.15 * x + 21250.0 * (1.0 - exp(-x / 25000.0)), near, lo), w);      // 35 km 起斜率從 1 慢慢降到 .15，不會有一圈交界
 }
