@@ -47,7 +47,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanNight(TEXT("azr.OceanNight"), 0, TEXT("夜裡的海（太陽 -4 度以下）：1＝補上海面該映到的夜空（和日落同一段算法）和海水本身的散射，月亮的光路不動；0＝照舊，月光路以外接近全黑"));
 	TAutoConsoleVariable<int32> CVarOceanNoise(TEXT("azr.OceanNoise"), 0, TEXT("日落、夜晚的浪紋和碎亮粒：1＝雜訊的亂數查 289×289 的小圖，1 次讀圖換 4 次亂數；0＝每點現算。浪的樣子一樣"));
 	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 1, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖，浪紋和 0 一樣；0＝每點讀 12～20 次立體貼圖"));
-	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 0, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
+	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 1, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
 }
 
