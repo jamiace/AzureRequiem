@@ -425,6 +425,24 @@ class FAzrCloudNoAaPS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_NOAA"), 1); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudNoAaPS, "/Project/AzrWeather/AzrCloudPass.usf", "NoAaPS", SF_Pixel);
+// 海面隔點算之後，中間補過渡（azr.OceanRate）：算過的點排成棋盤，空的那點用鄰近算過的點補
+class FAzrSeaSoftPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrSeaSoftPS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrSeaSoftPS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RawTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufB)
+		SHADER_PARAMETER(FIntPoint, ViewMin)
+		SHADER_PARAMETER(FIntPoint, ViewMax)
+		SHADER_PARAMETER(int32, SeaRate)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_SEASOFT"), 1); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrSeaSoftPS, "/Project/AzrWeather/AzrCloudPass.usf", "SeaSoftPS", SF_Pixel);
 
 // 雲底下的空氣少掉多少光，先在小圖上沿視線加好（畫面 1/8 寬、1/4 高、15 層），Compose 每一點只讀兩次
 class FAzrCloudAirCS : public FGlobalShader
@@ -831,6 +849,24 @@ public:
 };
 TSharedPtr<FAzrCloudVelocityExtension, ESPMode::ThreadSafe> GVel;
 
+// 導演 12-27 16:57：「海面不必每個點都算，只要算1/4或1/2就好　隔著點算，中間用過渡」；17:02：「記得要交錯　例如第一排 010101　第二排要101010」。算幾分之幾由 AzrOceanActor 設在海的材質上，這裡只補過渡
+TAutoConsoleVariable<int32> CVarOceanRate(TEXT("azr.OceanRate"), 2, TEXT("海面每幾點算一次（預設 2，導演 12-27 17:06：「海1/4」）：0＝每點都算；1＝算一半（1/2）；2＝算四分之一（1/4）；算的點一排排交錯。中間用過渡補（azr.OceanRateSoft）。顯示卡不支援就照舊每點算"), ECVF_RenderThreadSafe);
+TAutoConsoleVariable<int32> CVarOceanRateSoft(TEXT("azr.OceanRateSoft"), 1, TEXT("azr.OceanRate 開著時：1＝中間補過渡，0＝不補（只給對照用，會看到一格一格）"), ECVF_RenderThreadSafe);
+void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color)
+{
+	const int32 Rate = FMath::Clamp(CVarOceanRate.GetValueOnRenderThread(), 0, 2);
+	if (Rate == 0 || CVarOceanRateSoft.GetValueOnRenderThread() <= 0 || !GRHISupportsPipelineVariableRateShading || V.bIsSceneCapture || !V.bIsViewInfo) return;
+	const FViewInfo& VI = static_cast<const FViewInfo&>(V); const FSceneTextures* const T = VI.GetSceneTexturesChecked();
+	if (!T || !T->GBufferB || !T->GBufferB->HasBeenProduced() || T->GBufferB->Desc.Extent != Color->Desc.Extent) return;
+	RDG_EVENT_SCOPE_STAT(GB, AzrCloud, "AzrSeaSoft");
+	FRDGTextureDesc D = Color->Desc; D.Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
+	FRDGTextureRef const Raw = GB.CreateTexture(D, TEXT("Azr.SeaRaw")); AddCopyTexturePass(GB, Color, Raw);
+	FAzrSeaSoftPS::FParameters* const X = GB.AllocParameters<FAzrSeaSoftPS::FParameters>(); const FIntRect R = VI.ViewRect;
+	X->View = VI.ViewUniformBuffer; X->RawTex = Raw; X->GBufB = T->GBufferB; X->ViewMin = R.Min; X->ViewMax = R.Max - 1; X->SeaRate = Rate;
+	X->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad);
+	FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("SeaSoft"), TShaderMapRef<FAzrSeaSoftPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), X, R);
+}
+
 void Render(FPostOpaqueRenderParameters& P)
 {
 	if (!G.In.bOn || !P.View || !P.ColorTexture || !P.DepthTexture) return;
@@ -840,7 +876,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	// F-14 四周實景（機身反光）也是場景擷取：那裡的引擎雲跟著主畫面一起關了，所以由這裡畫。只借用主畫面算好的陽光資料，不更新、不沿用上一格
 	const bool bCap = View.bIsSceneCapture; if (bCap && (!G.Aux || !G.Tau[0] || !G.Tau[1])) return;
 	FRDGBuilder& GB = *P.GraphBuilder;
-	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel); SeaSoft(GB, View, P.ColorTexture);
 
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));

@@ -65,6 +65,28 @@ static const float AZR_V2_ROT1[3] = {-15.0, -23.0, -30.0};        // 第一份�
 static const float AZR_V2_ROT2[3] = {19.0, 29.0, 37.0};           // 第二份轉幾度【提案】
 
 /** 一點的浪（世界 X、Y；公尺） */
+static float2 AZR_OC_SHIFT = float2(0.0, 0.0);      // 這一點往旁邊挪了多少（m）
+static float2 AZR_OC_FOOT = float2(1.0, 1.0);
+/**
+ * 海面隔點算（azr.OceanRate），排法照導演 12-27 17:02：「記得要交錯　例如第一排 010101　第二排要101010」
+ *   硬體一次塗 2×1（Rate 1）或 2×2（Rate 2）點，本來只在那一塊的正中央算、每排對齊。這裡把算的位置挪到其中一點的正中央：
+ *   雙數排挪到左邊那點、單數排挪到右邊那點，算過的點就排成棋盤。沒算到的點由 AzrCloudPass.usf 的 SeaSoftPS 用鄰近算過的點補，兩邊要用同一個排法
+ *   Rate 1 算到的點和每點都算時是同一個答案；Rate 2 隔得遠，浪紋照 1.5 點寬來濾，不然會閃【提案】
+ */
+/** 回傳要挪多少（cm），座標由呼叫的人加上去 */
+float3 AzrOc_Stagger(float Rate, float SvY, float3 P0Cm)
+{
+	float3 mv = float3(0.0, 0.0, 0.0);
+#if PIXELSHADER
+	const float3 dx = ddx(P0Cm), dy = ddy(P0Cm);
+	const bool q = Rate > 1.5;
+	const int row = int(floor(SvY)) >> (q ? 1 : 0);
+	if (Rate > 0.5) mv = dx * ((row & 1) ? 0.25 : -0.25) - dy * (q ? 0.25 : 0.0);
+	AZR_OC_SHIFT = mv.xy * 0.01;
+	AZR_OC_FOOT = q ? float2(0.75, 0.75) : Rate > 0.5 ? float2(0.5, 1.0) : float2(1.0, 1.0);
+#endif
+	return mv;
+}
 struct AzrV2Acc
 {
 	float h;            // 高度
@@ -635,7 +657,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	AzrV2Out O;
 	float2 P = P0Cm.xy * 0.01;
 	// 斜著看時像素在視線方向拉很長：只照長邊算，1 km 外就一道浪都不剩，變成一片平的。長短邊一起算，波紋由近到遠慢慢變細【提案】
-	float fx = length(ddx(P)), fy = length(ddy(P));
+	float fx = length(ddx(P)) * AZR_OC_FOOT.x, fy = length(ddy(P - AZR_OC_SHIFT)) * AZR_OC_FOOT.y;      // 隔點算時（AzrOc_Stagger）一塊有兩點寬，換回一點的大小
 	// 低解析度算圖再放大時（預設約 73%），像素變大不該讓浪變糊：照引擎給貼圖的同一個補償（MipBias，去掉固定的 -0.3）換回輸出解析度的大小。浪一糊，「總斜率扣掉看得到的浪」剩得多，粗糙度跳高，太陽倒影攤成一片灰白。
 	// 只給白天（太陽 26 度以上漸入、36 度全開）；100% 解析度、沒開 TSR 時完全不變【提案】      //cu44
 	float rs44 = lerp(1.0, clamp(exp2(View.MaterialTextureMipBias + 0.3), 0.5, 1.0), AZR_SEA44_RES * smoothstep(26.0, 36.0, SunDir.w)); fx *= rs44; fy *= rs44;      //cu44
