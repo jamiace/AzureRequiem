@@ -83,7 +83,7 @@ static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .
 static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarRing(TEXT("azr.CloudRing"), 0, TEXT("海平線那圈預先畫好的雲（導演 12-27）。1＝白天、夜裡用：交接距離以外讀圈圖，不再一路真的畫到底；太陽 15 度以下慢慢退、10 度以下和日落、入夜不用，−9 度以下再用。2＝任何時刻都用（日落還沒修好，只給測試）。0＝不用，畫面和沒有這個功能時一樣【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarRing(TEXT("azr.CloudRing"), 2, TEXT("預設 2＝任何時刻都開（導演 12-27 23:31：「你不打開我怎麼看到問題」）。海平線那圈預先畫好的雲（導演 12-27）。1＝白天、夜裡用：交接距離以外讀圈圖，不再一路真的畫到底；太陽 15 度以下慢慢退、10 度以下和日落、入夜不用，−9 度以下再用。2＝任何時刻都用（日落還沒修好，只給測試）。0＝不用，畫面和沒有這個功能時一樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingKm(TEXT("azr.CloudRing.Km"), 60.f, TEXT("真的雲畫到幾公里，再遠讀圈圖【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingFarKm(TEXT("azr.CloudRing.FarKm"), 1500.f, TEXT("圈裡的雲最遠畫到幾公里。120 km 外一步 1.2 km，擋滿就停；交給平均樣子化開，不能停太近，不然高空的海平線下會空一條【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
