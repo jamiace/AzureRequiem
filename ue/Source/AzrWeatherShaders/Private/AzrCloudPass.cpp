@@ -522,6 +522,25 @@ public:
 };
 TSharedPtr<FAzrCloudHideExtension, ESPMode::ThreadSafe> GHide;
 
+// 雲往哪邊動（VelocityCS）要寫進引擎的移動圖，TSR 才知道雲在動。引擎只有畫面上有會動的不透明東西時才產生那張圖；
+//   只看天空、飛機不在畫面裡時沒有，雲的移動就沒地方寫，TSR 把整片雲當成不動，一飛就拖糊（12-27 雲端 Unreal 平飛查到）。
+//   所以沒有的時候先清成 0（＝只有鏡頭在動），要在引擎重建場景貼圖清單以前做，後面的 TSR 才讀得到
+class FAzrCloudVelocityExtension : public FSceneViewExtensionBase
+{
+public:
+	FAzrCloudVelocityExtension(const FAutoRegister& R) : FSceneViewExtensionBase(R) {}
+	virtual void SetupViewFamily(FSceneViewFamily&) override {}
+	virtual void SetupView(FSceneViewFamily&, FSceneView&) override {}
+	virtual void BeginRenderViewFamily(FSceneViewFamily&) override {}
+	virtual void PostRenderBasePassDeferred_RenderThread(FRDGBuilder& GB, FSceneView& V, const FRenderTargetBindingSlots&, TRDGUniformBufferRef<FSceneTextureUniformParameters>) override
+	{
+		if (!G.In.bOn || CVarVelocity.GetValueOnRenderThread() <= 0 || V.bIsSceneCapture || V.bIsReflectionCapture || !V.bIsViewInfo) return;
+		const FSceneTextures* T = static_cast<const FViewInfo&>(V).GetSceneTexturesChecked();
+		if (T && T->Velocity && !T->Velocity->HasBeenProduced()) AddClearRenderTargetPass(GB, T->Velocity, FLinearColor::Transparent);
+	}
+};
+TSharedPtr<FAzrCloudVelocityExtension, ESPMode::ThreadSafe> GVel;
+
 void Render(FPostOpaqueRenderParameters& P)
 {
 	if (!G.In.bOn || !P.View || !P.ColorTexture || !P.DepthTexture) return;
@@ -813,6 +832,7 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	UTexture* const T[8] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi, In.VolSun, In.VolHi2};
 	TStaticArray<FTextureReferenceRHIRef, 8> Ref;
 	for (int32 I = 0; I < 8; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else if (I < 6) Copy.bOn = false;
+	if (In.bOn && !GVel) GVel = FSceneViewExtensions::NewExtension<FAzrCloudVelocityExtension>();
 	FTextureRenderTargetResource* const HideRes = In.Hide ? In.Hide->GameThread_GetRenderTargetResource() : nullptr; if (HideRes && !GHide) GHide = FSceneViewExtensions::NewExtension<FAzrCloudHideExtension>();
 	FTextureRenderTargetResource* const FxRes[2] = {In.FxCover ? In.FxCover->GameThread_GetRenderTargetResource() : nullptr, In.FxDist ? In.FxDist->GameThread_GetRenderTargetResource() : nullptr};
 	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref, HideRes, FxA = FxRes[0], FxB = FxRes[1]](FRHICommandListImmediate&)
