@@ -240,7 +240,7 @@ float3 AzrCard_Base(Texture2D Map, SamplerState MS, AzrCardHit C, float3 N, floa
 
 /** 逆光時葉子透多少光：整叢擋在一起，只有外緣的薄葉透得過來；這片坡本身背著太陽就沒有（圖片不投影子，引擎不知道樹和山擋住了） */
 static const float AZR_CARD_THIN = 0.15;
-static const float3 AZR_CARD_TRANS = float3(1.0, 1.06, 0.75);      // 葉子透過來的光的顏色：淡淡的綠，樹的顏色只從地表來
+static const float3 AZR_CARD_TRANS = float3(1.0, 1.06, 0.88);      // 葉子透過來的光的顏色：淡淡的綠，樹的顏色只從地表來
 static const float2 AZR_CARD_SKY = float2(0.60, 1.60);      // 沒看向太陽時透多少天光：樹冠凹處、外緣
 static const float AZR_CARD_BACKSKY = 0.30;      // 背著太陽的坡，透過來的天光剩幾成：旁邊的山擋住半邊天
 float AzrCard_Thin(AzrCardHit C, float3 Up, float3 Wcm, float3 Cam, float3 Sun, float Shut = 0.0)

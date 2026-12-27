@@ -90,7 +90,7 @@ float3 AzrGrove_Base(float3 Wcm, float t, float v)
 /** 樹腳下那片地的綠色（導演 12-20 19:50：「舊版的樹也太深綠，請用地表的綠色去做成樹木綠色」；網頁版 islandTreeTint 同一個規則）。
  *  和 AzrIsland_SurfaceX 的草同一條式子，細紋取平均；乾的地方樹只跟著黃四分之一，草枯了樹還是綠的【提案】。m＝公尺 */
 static const float AZR_GROVE_DRY = 0.25;
-static const float3 AZR_GROVE_GREEN = float3(0.87, 1.00, 0.80);      // 只取草裡的綠：扣掉夾在草裡的枯黃
+static const float3 AZR_GROVE_GREEN = float3(0.87, 1.00, 1.02);      // 只取草裡的綠：扣掉枯黃；藍補回和草同樣的比例，少了藍，Unreal 的色調曲線會把樹變成螢光黃綠
 float3 AzrGrove_Ground(Texture2D Map, SamplerState S, float2 m, float h)
 {
 	AzrIslandP P; P.m = m; P.h = h; P.mx = float2(40.0, 0.0); P.my = float2(0.0, 40.0); P.hx = 0.0; P.hy = 0.0;      // 只要幾十公尺以上的變化
@@ -354,6 +354,8 @@ float4 AzrIsland_ChunkX(float3 q, const bool Fast)
 }
 // 柵紋過濾（導演 12-27 19:01「還有柵紋過濾」）：一個畫面點蓋到幾公尺時開始收、收完。大草叢一格 4.3 m、小草叢 1.15 m，一格至少要有三個點才畫得穩，再細就只剩平均亮度【提案】
 static const float AZR_ISL_FILTER = 1.0;      // 島的柵紋過濾：1＝開（預設）、0＝和以前一樣（地面、樹圖片一起）
+static const float2 AZR_ISL_SHRUB = float2(0.52, 1.42);      // 林地、灌叢的底：叢間、叢頂的亮度乘多少【提案】
+static const float2 AZR_ISL_SHRUBPX = float2(1.4, 3.6);      // 一個像素幾公尺開始淡掉、完全不畫：再遠就比叢還粗，畫了會閃
 static const float2 AZR_ISL_TUFT1 = float2(0.40, 1.25);
 static const float2 AZR_ISL_TUFT2 = float2(0.14, 0.45);
 static const float AZR_ISL_ROUGHUP = 0.12;      // 岩面的碎稜收掉之後，粗糙度加多少
@@ -544,6 +546,13 @@ AzrIslandOut AzrIsland_SurfaceX(Texture2D Map, Texture2D MG, Texture2D MB, Sampl
 	if (s3 > 0.0) { float3 e = normalize(Wcm - Cam) * sqrt(lerp(0.80, 1.0, smoothstep(0.93, 0.85, N.z))); px = lerp(px, max(length(Dx - e * dot(Dx, e)), length(Dy - e * dot(Dy, e))) * lerp(1.4, 1.0, smoothstep(0.93, 0.85, N.z)), s3); }      // 斜看的坡：照垂直視線的大小決定要不要淡掉；緩坡連草叢沿視線剩下的那段也算，不然太細會閃      //cu41
 	float2 f1 = lerp(float2(0.70, 2.20), AZR_ISL_TUFT1, AZR_ISL_FILTER), f2 = lerp(float2(0.25, 0.80), AZR_ISL_TUFT2, AZR_ISL_FILTER);
 	float near1 = Near * (1.0 - smoothstep(f1.x, f1.y, px)), near2 = Near * (1.0 - smoothstep(f2.x, f2.y, px)), green = (1.0 - rock) * smoothstep(8.0, 16.0, h);
+	// 林地、灌叢的底：樹沒長到的地方不是一片平的綠。一叢叢 15 m、6.5 m 的矮灌木，叢間暗、叢頂亮，偶爾露出土；背光沒有陽光畫起伏，要靠底色【提案】
+	float vk = green * max(forest, bush) * (1.0 - smoothstep(AZR_ISL_SHRUBPX.x, AZR_ISL_SHRUBPX.y, px));
+	if (vk > 0.02)
+	{
+		float2 q = float2(m.x + 0.6 * h, m.y - 0.6 * h) + 5.0 * float2(fine - 0.5, grit - 0.5); float u = 0.50 * AzrIsland_Noise(q / 13.0 + 83.0) + 0.50 * AzrIsland_Noise(float2(q.x + q.y, q.x - q.y) / 8.5 + 19.0);
+		c *= lerp(float3(1.0, 1.0, 1.0), lerp(AZR_ISL_SHRUB.x, AZR_ISL_SHRUB.y, smoothstep(0.30, 0.70, u)) * lerp(float3(1.0, 1.0, 1.0), float3(1.10, 1.00, 0.95), smoothstep(0.55, 0.72, u)), vk);
+	}
 	if (green * near1 > 0.02)
 	{
 		float2 qw = m + 1.6 * float2(fine0 - 0.5, grit0 - 0.5) * 2.0; float4 b1 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = (Fast ? AzrIsland_TuftF(qw / 4.3) : AzrIsland_Tuft(qw / 4.3)); b1 = float4(t.x, t.y, t.z, 0.0); }      //cu41
