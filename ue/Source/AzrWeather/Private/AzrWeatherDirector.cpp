@@ -113,7 +113,7 @@ TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("�
 TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜裡照到島和海的月光：1＝另外一盞只照地面的月光，照網頁版的比例（正照是夜空的 8.4 倍），雲和天空不吃；0＝照月光實際照度"));
 TAutoConsoleVariable<float> CVarMoonGroundRatio(TEXT("azr.MoonGroundRatio"), 8.4f, TEXT("地面的月光正照是夜空亮度的幾倍；8.4＝網頁值 0.24（導演 12-23 選「維持網頁值 0.24」）"));
 TAutoConsoleVariable<float> CVarIsleFillNight(TEXT("azr.IsleFillNight"), 2.8f, TEXT("夜裡島的天空光補幾倍（白天是 1）：月光照網頁值時影子只剩 17%，靠這個補到斜照三成；顏色就是當下夜空的顏色【提案】"));
-TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 1.f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
+TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 1.2f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
 TAutoConsoleVariable<int32> CVarAzrCloudEmissiveFix(TEXT("azr.CloudEmissiveFix"), 1, TEXT("1＝校正 UE 對雲 Emissive 的重複累加（每階多重散射各加一次）；0＝不校正（對照用）"));
 
