@@ -12,6 +12,7 @@ bool AzrHalf_Read(Texture2D T, float4 V, float4 Clip, inout float Lit)
 	if (V.w <= 0.0 || N.x * 5 < N.y * 6) return false;      // 機身反光、天空的拍攝是正方形，不能讀主畫面這一張
 	int2 P = clamp(int2(floor((Clip.xy / Clip.w * float2(0.5, -0.5) + 0.5) * float2(N))), 0, N - 1);
 	if (((P.x + AzrHalf_Off(P.y)) & 1) == 0) { Lit = T.Load(int3(P.x >> 1, P.y, 0)).r; return true; }
+	if (V.w > 1.5) { Lit = 0.0; return true; }      // azr.ShadowHalf 2：查核用，空的塗黑：照到太陽的地方整片暗一半（抗鋸齒把前後兩格混在一起），就是真的有在隔點算
 	int L = P.x > 0 ? P.x - 1 : P.x + 1, R = P.x + 1 < N.x ? P.x + 1 : P.x - 1, U = P.y > 0 ? P.y - 1 : P.y + 1, D = P.y + 1 < N.y ? P.y + 1 : P.y - 1;
 	float2 A = T.Load(int3(L >> 1, P.y, 0)).rg, B = T.Load(int3(R >> 1, P.y, 0)).rg, C = T.Load(int3(P.x >> 1, U, 0)).rg, E = T.Load(int3(P.x >> 1, D, 0)).rg;
 	float4 Far = abs(float4(A.g, B.g, C.g, E.g) - log2(max(Clip.w, 1.0)));

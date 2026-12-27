@@ -8,6 +8,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Engine/VolumeTexture.h"
+#include "Math/PackedVector.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
@@ -40,7 +42,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarTreeShadow(TEXT("azr.IsleTreeShadow"), 1, TEXT("樹投影子：1 投、0 不投"));
 	TAutoConsoleVariable<int32> CVarRock(TEXT("azr.IsleRock"), 1, TEXT("立體島（岩壁和地面）：1 畫、0 不畫"));
 	TAutoConsoleVariable<int32> CVarRockShadow(TEXT("azr.IsleRockShadow"), 1, TEXT("立體島投影子：1 投、0 不投"));
-	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 1, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）、4 和 1 同一條式子但少讀一半的圖（要先跑 make_island_slope.py 和 build_island_real.py；還沒並排過，預設不用）"));
+	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 4, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）、4 和 1 同一條式子但少讀一半的圖（預設；要先跑 make_island_slope.py 和 build_island_real.py；ROG 三個機位整格再省 .55～1.06 毫秒，雲端並排看不出差別，兩位專家還沒判）"));
 	TAutoConsoleVariable<int32> CVarTreeMesh(TEXT("azr.IsleTreeMesh"), 0, TEXT("樹的網格：0 現在的（遠處保面積）、1 遠處換成 Unreal 內建的體素替身"));
 	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 8, TEXT("樹分成幾乘幾塊：8 分 64 塊（看不見的塊整塊不畫）、1 整座島一份（以前的）"));
 	TAutoConsoleVariable<int32> CVarTreePaint(TEXT("azr.IsleTreePaint"), 1, TEXT("島上的樹怎麼畫：1 樹冠畫在地面上、4.8 km 內加樹的圖片（導演 12-27：不要真的用多邊形的樹）、0 多邊形的樹（以前的，只拿來對照）、2 沒有 Nanite 的機器也用貼圖（雲端拍圖用）"));
@@ -395,7 +397,7 @@ double AAzrIslandActor::RockHeight(double Xm, double Ym) const
 void AAzrIslandActor::BuildShoreTexture()
 {
 	// 新海面（OceanV2）的岸邊距離場：讀取時建一次（純 C++，1024² 約幾十毫秒，未實測），遊戲中不再建
-	ShoreTexture = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0);
+	ShoreTexture = nullptr; IsleTab = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0);
 	if (!Heights.IsValid() || BuiltIsland < 0) return;
 	azr::ground::ShoreParams SP; SP.res = FMath::Clamp(ShoreFieldRes, 64, 4096);
 	// 島沒有放在網頁位置時（bUseWebWorldPosition 關），整張距離場跟著演員平移（不支援旋轉、縮放）
@@ -418,8 +420,26 @@ void AAzrIslandActor::BuildShoreTexture()
 	Mip.BulkData.Unlock();
 	T->UpdateResource();
 	ShoreTexture = T;
-	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0);
-	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m"), F.n, F.n, F.sizeCm / 100.0 / F.n);
+	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0); IsleDiscM = FVector4(F.discX, F.discY, F.discR, F.discH);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m；島在半徑 %.0f m 的圓裡、最高 %.0f m"), F.n, F.n, F.sizeCm / 100.0 / F.n, F.discR, F.discH);
+	// 島倒影的山高表：載入時烤一次，分給所有執行緒
+	const double T0 = FPlatformTime::Seconds();
+	UVolumeTexture* V = UVolumeTexture::CreateTransient(azr::ground::kIsleTabN, azr::ground::kIsleTabN, azr::ground::kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
+	if (!V || !V->GetPlatformData() || V->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出島倒影的山高表：azr.OceanIsleTab 1 沒有作用")); return; }
+	V->SRGB = false; V->Filter = TF_Bilinear; V->AddressMode = TA_Wrap; V->CompressionSettings = TC_HDR; V->NeverStream = true;
+	FTexture2DMipMap& VMip = V->GetPlatformData()->Mips[0];
+	FFloat3Packed* Out = static_cast<FFloat3Packed*>(VMip.BulkData.Lock(LOCK_READ_WRITE));
+	ParallelFor(azr::ground::kIsleTabA, [&F, Out](int32 A)
+	{
+		const int32 M = azr::ground::kIsleTabN * azr::ground::kIsleTabN;
+		std::vector<float> D(size_t(M) * 3);
+		azr::ground::BuildIsleTabDir(F, A, D.data());
+		for (int32 K = 0; K < M; K++) Out[size_t(A) * M + K] = FFloat3Packed(FLinearColor(D[size_t(K) * 3], D[size_t(K) * 3 + 1], D[size_t(K) * 3 + 2]));
+	});
+	VMip.BulkData.Unlock();
+	V->UpdateResource();
+	IsleTab = V;
+	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), azr::ground::kIsleTabN, azr::ground::kIsleTabN, azr::ground::kIsleTabA, FPlatformTime::Seconds() - T0);
 }
 
 void AAzrIslandActor::UpdateLook()
@@ -545,8 +565,10 @@ void AAzrIslandActor::PlantGroves()
 			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
 			const float K = Hash01(I + 41, J + 97);
 			// 樹種一帶一帶換；林緣、陡坡、零星的多半是灌叢；高處松多
-			const float K2 = Hash01(I + 71, J + 139), Zone = float(Noise01(X / 340.0 + 53.0, Y / 340.0 + 53.0)) + 0.25f * (K2 - 0.5f), Low = FMath::Lerp(0.62f, 0.10f, FMath::SmoothStep(0.25f, 0.75f, F)) + 0.25f * FMath::SmoothStep(0.80f, 0.66f, float(Nrm.Z));
-			const int32 Kind = K < Low ? 3 : Hash01(I + 613, J + 11) < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : Zone < 0.42f ? 1 : Zone < 0.58f ? 4 : 0;
+			const float K2 = Hash01(I + 71, J + 139), Zone = float(Noise01(X / 340.0 + 53.0, Y / 340.0 + 53.0)) + 0.25f * (K2 - 0.5f), Low = FMath::Lerp(0.62f, 0.10f, FMath::SmoothStep(0.25f, 0.75f, F)) + 0.25f * (1.f - FMath::SmoothStep(0.66f, 0.80f, float(Nrm.Z)));
+			// 緩草坡上孤零零的一叢不用矮灌叢：它很扁，斜看像樹被切掉只剩一截
+			const float Lone = FMath::SmoothStep(0.80f, 0.90f, float(Nrm.Z)) * (1.f - FMath::SmoothStep(0.15f, 0.45f, F));
+			const int32 Kind = K < Low * (1.f - Lone) ? 3 : Hash01(I + 613, J + 11) < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : Zone < 0.42f ? 1 : Zone < 0.58f ? 4 : 0;
 			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Nrm) * FQuat(FVector::UpVector, Hash01(I, J) * UE_TWO_PI);
 			if (bPaint) { const double Sc = FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F); AzrCanopyCell(&Cells4[(size_t(J) * N + I) * 4], (X - (C0.X - IslandHalfM)) / Step - I, (Y - (C0.Y - IslandHalfM)) / Step - J, Hash01(I, J), Kind, Sc); }
 			Rows[bPaint && Kind != 3 && Bowl < -IslandRidgeM ? Kind + 5 : Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
@@ -585,7 +607,7 @@ void AAzrIslandActor::PlantGroves()
 				UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
 				C->SetStaticMesh(CardMesh); C->SetMaterial(0, CardMat);
 				C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				if (bRidge) C->SetCullDistances(890000, 902000); else C->SetCullDistances(475000, 482000);      // 著色器在 4.8 km（稜線上的 9 km）剛好淡完（AZR_CARD_DIST、AZR_CARD_FAR），再遠的一片都不送
+				C->SetCullDistances(890000, 902000);      // 著色器在 9 km 剛好淡完（AZR_CARD_DIST、AZR_CARD_FAR），再遠的一片都不送
 				C->SetCastShadow(false);      // 影子由地面那層的樹冠貼圖畫（AzrCanopy.ush），不用再畫一次陰影貼圖
 				C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
 				C->RegisterComponent();

@@ -22,7 +22,7 @@ DECLARE_GPU_STAT_NAMED(AzrShadowHalf, TEXT("AzrShadowHalf"));
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarHalf(TEXT("azr.ShadowHalf"), 0, TEXT("太陽、月亮的山影和雲影：0＝每點都算、1＝棋盤交錯只算一半（每格對調），空的從上下左右補"), ECVF_RenderThreadSafe);
+TAutoConsoleVariable<int32> CVarHalf(TEXT("azr.ShadowHalf"), 0, TEXT("太陽、月亮的山影和雲影：0＝每點都算、1＝棋盤交錯只算一半（每格對調），空的從上下左右補、2＝查核用（空的塗黑，照到太陽的地方會暗一半）"), ECVF_RenderThreadSafe);
 
 class FAzrShadowHalfPS : public FMaterialShader
 {
@@ -117,7 +117,7 @@ void AzrSetShadowHalf(int32 Slot, UMaterialInstanceDynamic* Mid)
 		// 兩三格以內真的畫過才讀；換關、剛打開、著色器還沒編好時照舊每點算
 		const bool bReady = bOn && T && GDrawn[Slot] > 0 && GFrameNumber - GDrawn[Slot] <= 3;
 		if (bReady) Mid->SetTextureParameterValue(TEXT("AzrHalfTex"), T);
-		Mid->SetVectorParameterValue(TEXT("AzrHalfV"), FLinearColor(0.f, 0.f, 0.f, bReady ? 1.f : 0.f));
+		Mid->SetVectorParameterValue(TEXT("AzrHalfV"), FLinearColor(0.f, 0.f, 0.f, bReady ? float(CVarHalf.GetValueOnGameThread()) : 0.f));
 	}
 	FTextureRenderTargetResource* const Res = bOn && T ? T->GameThread_GetRenderTargetResource() : nullptr;
 	ENQUEUE_RENDER_COMMAND(AzrShadowHalfSet)([Slot, Res, Proxy = bOn ? Mid->GetRenderProxy() : nullptr](FRHICommandListImmediate&) { GSlots[Slot].Proxy = Proxy; GSlots[Slot].Res = Res; });

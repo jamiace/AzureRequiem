@@ -127,7 +127,7 @@ static void RasterNear(const Cam& c, const std::vector<Inst>& I, std::vector<Pix
 }
 // CardI 的 x、y、z＝樹叢自己的軸
 struct CardI { float3 o, x, y, z; float s; int k; float ridge; }; static const int CARD_ID = -2147483646;
-typedef AzrCardHit CardPix;
+struct CardPix : AzrCardHit { float3 up; CardPix() {} CardPix(const AzrCardHit& h) : AzrCardHit(h) {} };
 // 樹的圖片：一叢一片面向鏡頭的四邊形（AzrCard_At）；淡出用逐像素的亂數，和引擎的抖動淡出同一個意思
 static void RasterCards(const Cam& c, const std::vector<CardI>& I, const Texture2D* TC, const Texture2D* TT, std::vector<Pix>& P, std::vector<CardPix>& Q) {
   const int NB = 48, bh = (c.H + NB - 1) / NB; Q.resize(P.size()); SamplerState SS;
@@ -140,7 +140,7 @@ static void RasterCards(const Cam& c, const std::vector<CardI>& I, const Texture
         const float2 q = Q2(x + 0.5f, y + 0.5f); if (std::fabs(q.x) > 0.49f || std::fabs(q.y) > 0.49f) continue;
         const float3 v = c.f * c.k + c.r * (x + 0.5f - c.W * 0.5f) + c.u * (c.H * 0.5f - y - 0.5f); const float z = D / -dot(v, to) * c.k; Pix& p = P[size_t(y) * c.W + x]; if (z >= p.z) continue;
         AzrCardHit h = AzrCard_At(TC[g.k], SS, TT[g.k], SS, q, Q2(x + 1.5f, y + 0.5f) - q, Q2(x + 0.5f, y + 1.5f) - q, tl); if (h.cov * (k >= 1 ? 1.f : AzrIsland_Hash(int2(x, y)) < k ? 1.f : 0.f) < 0.36f) continue;
-        p.z = z; p.id = CARD_ID; Q[size_t(y) * c.W + x] = h; Q[size_t(y) * c.W + x].n = AzrCard_WorldN(h.n, to, g.z);
+        p.z = z; p.id = CARD_ID; Q[size_t(y) * c.W + x] = h; { CardPix& cp = Q[size_t(y) * c.W + x]; cp.n = AzrCard_WorldN(h.n, to, g.z); cp.up = g.z; }
       }
     } });
 }
@@ -198,14 +198,15 @@ int main(int argc, char** argv) {
         if (can) { AzrCanopyIn ci; ci.o = cellO; ci.step = cellStep; ci.n = float(cellN); AzrIslandOut q = o; q.Base = A; q.N = N; q = AzrCanopy_Apply(q, Cells, Cov, SS, CT[0], SS, CT[1], SS, CT[2], SS, ci, p * 100, n0, c.o * 100, S); A = q.Base; N = q.N; }
         g_px++; g_taps += t_taps; t_taps = 0; g_loads += t_loads; t_loads = 0; g_hash += t_hash; t_hash = 0;
       } else if (g.id == CARD_ID) {
-        const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(q, N, p * 100, c.o * 100, S); sub = A * float3(0.9f, 1.1f, 0.45f);
+        const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(q, N, q.up, p * 100, c.o * 100, S); sub = A * float3(0.9f, 1.1f, 0.45f) * AzrCard_Thin(q, q.up, p * 100, c.o * 100, S);
       } else if (g.id == NEAR_ID) {
         const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Far(AzrGrove_Base(p * 100, q.u, AzrGrove_Vis(q.v, p * 100, c.o * 100, S.z)), p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else {
         const Ball& b = B[size_t(-2 - g.id)]; N = normalize(p - b.c); const float n = AzrIsland_Noise(float2(b.c.x, b.c.y) / 90.0f); A = lerp(float3(0.022f, 0.040f, 0.011f), float3(0.058f, 0.078f, 0.020f), saturate(b.rnd * 0.7f + n * 0.5f - 0.1f)); A = lerp(A, float3(0.085f, 0.080f, 0.028f), 0.5f * smoothstep(0.86f, 1.0f, b.rnd)); const float vv = saturate(b.v * (0.75f + 0.35f * N.z)); A *= lerp(0.16f, 1.25f, vv * vv); A = AzrGrove_Far(A, p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       }
       if (mode == 3) { const float3 pc = p * 100, cc = c.o * 100; const float va = AzrIsland_Vapour(Map, SS, pc, cc) * AzrIsland_VapourK(S.z) * (g.id >= 0 ? 1.f : AzrIsland_VapourTree(S.z)); A = AzrIsland_VapourBase(A, va, S.z); if (g.id >= 0) N = AzrIsland_VapourN(N, pc, cc, va); }
-      const float sh = Shadow(p + N * 2), nl = saturate(dot(N, S)); L = A * (float3(5.4f, 4.7f, 3.8f) * nl * sh + lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f)) + sub * float3(5.4f, 4.7f, 3.8f) * sh * 0.12f; if (mode == 1) L = A * 3;
+      static const bool NoSh = std::getenv("AZR_NO_SHADOW") != nullptr; const float sh = NoSh ? 1.f : Shadow(p + N * 2), nl = saturate(dot(N, S)); static const float SunK = std::getenv("AZR_SUNK") ? float(std::atof(std::getenv("AZR_SUNK"))) : 1.f;      // 雲影裡：太陽剩幾成
+      { const float fw = saturate(dot(v, S)); L = A * float3(5.4f, 4.7f, 3.8f) * nl * sh * SunK + (A + sub) * lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + sub * float3(5.4f, 4.7f, 3.8f) * sh * SunK * (0.55f * fw * fw * fw * saturate((0.5f - dot(N, S)) / 1.5f)); }      // 引擎：透光的顏色全算進天光；直射的透光只在看向太陽時 if (mode == 1) L = A * 3;
       static const float FK = std::getenv("AZR_FILL") ? float(std::atof(std::getenv("AZR_FILL"))) * smoothstep(12.f, 18.f, F(11)) : 0.f;      // AzrIsland_DayFill 的近似
       if (FK > 0 && g.id >= 0 && mode != 1) { const float3 am = lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + float3(0.02f, 0.046f, 0.07f) * (1 - N.z); const float gy = am.x * 0.2126f + am.y * 0.7152f + am.z * 0.0722f, rl = saturate(0.6f + 0.55f * dot(N, normalize(float3(Nb.x, Nb.y, Nb.z + 0.8f)))); L += A * lerp(am, float3(1.06f, 1.f, 0.86f) * gy, 0.55f) * (AZR_FILL_GAIN * FK * lerp(1.f, AZR_FILL_LIT, smoothstep(0.f, 0.35f, dot(Nb, S))) * rl * rl); }
     } else if (v.z < 0) { d = ts; const float3 p = c.o + v * d; const float bed = RockH(p.x, p.y); const float fr = std::pow(1 - std::max(-v.z, 0.f), 5.f); L = lerp(lerp(float3(0.004f, 0.045f, 0.13f), float3(0.02f, 0.26f, 0.27f), smoothstep(-26.f, -1.f, bed)), hz, 0.5f * fr); }

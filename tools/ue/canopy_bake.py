@@ -118,6 +118,7 @@ def main(src, out):
         hb = nd.gaussian_filter(hh, 1.6)      # 一片片葉子的影子太碎，只留葉叢和樹冠的
         Hz[sl] = u8(np.stack([horizon(hb, dx, dy, SIZE_M / RES) for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1))], -1))
         # 斜著拍
+        top = nd.gaussian_filter(hh, 3.) / np.maximum(nd.gaussian_filter(w, 3.), .05)
         C, T = np.zeros((2048, 2048, 4)), np.zeros((2048, 2048, 3)); C[..., :2] = .5; R2 = CARD_RES * 2; p2 = R2 / CARD_M
         for e, el in enumerate(CARD_EL):
             for z in range(CARD_AZ):
@@ -127,8 +128,12 @@ def main(src, out):
                 K = clump(O[..., 6:9], a); nn = O[..., :3]; nn = nn * np.where((nn @ to)[..., None] < 0, -1, 1) + .8 * K[..., :3]; nn /= np.maximum(np.linalg.norm(nn, axis=-1, keepdims=True), 1e-3); dz = avg(np.where(a > 0, Z, 0)); cz = CARD_M / CARD_RES
                 # 法線一半看葉子、一半看葉叢的大形狀；遮蔽＝比四周凹進去多少、越低越暗（樹冠下面）
                 full = np.where(w > .02, dz, -9.); big = nd.gaussian_filter(full, 1.6); gy, gx = np.gradient(big, cz); gn = 1 / np.sqrt(1 + .5 * (gx * gx + gy * gy)); ox = .5 * avg(nn @ rt) - .5 * np.sqrt(.5) * gx * gn; oy = .5 * avg(nn @ up) + .5 * np.sqrt(.5) * gy * gn
-                oc = sum(m * np.clip((nd.gaussian_filter(np.where(w > .02, dz, dz[w > .5].mean() - 2.), s) - full) / 1.6 + .08, 0, 1) for s, m in ((3, .4), (8, .35), (18, .25)))
-                hh = avg(O[..., 5]); oc = 1 - np.clip(oc, 0, 1) * .85; oc *= (1 - .55 * avg(K[..., 3])) * (.55 + .45 * np.clip(hh / max(1., .75 * v[:, 2].max()), 0, 1))
+                # 圖外是天空、不擋光：填成最近那棵樹的深淺（填固定值，叢裡靠後的樹會整棵算成凹進去，上緣貼一圈黑）
+                jy, jx = nd.distance_transform_edt(w < .5, return_distances=False, return_indices=True); fill = dz[jy, jx]
+                oc = sum(m * np.clip((nd.gaussian_filter(fill - np.where(w < .5, 1., 0.), s) - fill) / 1.6 + .08, 0, 1) for s, m in ((3, .4), (8, .35), (18, .25)))
+                # 比前面的樹遠，不等於照不到光：露在樹冠頂的地方收掉大半，往下 3 m 才算滿【提案】
+                sky = np.clip((nd.map_coordinates(top, [(avg(O[..., 7]) + SIZE_M / 2) * RES / SIZE_M, (avg(O[..., 6]) + SIZE_M / 2) * RES / SIZE_M], order=1, mode="nearest") - avg(O[..., 8])) / 3., 0, 1)[jy, jx]
+                hh = avg(O[..., 5]); oc = 1 - np.clip(oc, 0, 1) * .85 * (.3 + .7 * sky); oc *= (1 - .55 * avg(K[..., 3])) * (.55 + .45 * np.clip(hh / max(1., .75 * v[:, 2].max()), 0, 1))
                 g = np.stack([ox * .5 + .5, oy * .5 + .5, avg(O[..., 3]), avg(O[..., 4]), avg(np.where(a > 0, Z, 0)) / CARD_M + .5], -1); g = spread(g, w)
                 i = e * CARD_AZ + z; y, x = i // 8 * CARD_RES, i % 8 * CARD_RES; b = 3      # 每格留 3 像素空邊，縮小時才不會沾到隔壁
                 w[:b] = w[-b:] = 0; w[:, :b] = w[:, -b:] = 0; s2 = (slice(y, y + CARD_RES), slice(x, x + CARD_RES)); C[s2] = np.concatenate([g[..., :3], w[..., None]], -1); T[s2] = np.stack([g[..., 3], g[..., 4], spread(oc, w)], -1)

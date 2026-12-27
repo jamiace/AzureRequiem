@@ -889,10 +889,12 @@ def build_night_sky_material(mpc):
     if tex is None:
         tex = EAL.load_asset("/Engine/EngineResources/Black.Black")
     cv = g.node(unreal.MaterialExpressionCameraVectorWS, -900)
-    look = g.custom("天空抬到平的海平線", "return AzrFlatSky_Dir(-normalize(CamVec), CamCm.z * 0.01);", [("CamVec", cv), ("CamCm", g.node(unreal.MaterialExpressionCameraPositionWS, -900))], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
+    camcm = g.node(unreal.MaterialExpressionCameraPositionWS, -900)
+    look = g.custom("天空抬到平的海平線", "return AzrFlatSky_Dir(-normalize(CamVec), CamCm.z * 0.01);", [("CamVec", cv), ("CamCm", camcm)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
     vl_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereViewLuminance", None)
     ld_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereLightDiskLuminance", None)
-    inputs = [("CamVec", cv), ("Look", look), ("Galaxy", g.texobj(tex))]
+    moon_look = g.custom("月面：只搬中心，圓盤保持圓", "return AzrFlatSky_Disk(-normalize(CamVec), normalize(MoonDirection.xyz), CamCm.z * 0.01);", [("CamVec", cv), ("CamCm", camcm), ("MoonDirection", g.param("MoonDirection"))], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
+    inputs = [("CamVec", cv), ("Look", moon_look), ("Galaxy", g.texobj(tex))]
     phys = []
     if vl_cls is None:
         fail("找不到 Sky Atmosphere View Luminance 節點：夜空球的白天成分是黑的（暮光時天空會變暗）/ no view luminance node")
@@ -906,9 +908,9 @@ def build_night_sky_material(mpc):
     if ld_cls is None:
         fail("找不到 Sky Atmosphere Light Disk Luminance 節點：夜空球蓋住的太陽沒有日盤 / no light disk node")
     else:
-        # 引擎的節點只認畫面上的方向；天空抬過，太陽盤要用同一個抬過的方向，不然圓盤和它周圍的光會分開。直接叫引擎同一個函式
-        ld = g.custom("太陽盤：抬過的方向", "#if MATERIAL_SKY_ATMOSPHERE && PROJECT_SUPPORT_SKY_ATMOSPHERE\nFMaterialPixelParameters Q = Parameters; Q.CameraVector = -Look; return MaterialExpressionSkyAtmosphereLightDiskLuminance(Q, 0, -1.0);\n#else\nreturn float3(0.0, 0.0, 0.0);\n#endif",
-                      [("Look", look)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
+        # 引擎的節點只認畫面上的方向；天空抬過，圓盤的中心跟著搬，才會在它周圍的光中間；圓盤本身不跟著壓扁。直接叫引擎同一個函式
+        ld = g.custom("太陽盤：只搬中心，圓盤保持圓", "#if MATERIAL_SKY_ATMOSPHERE && PROJECT_SUPPORT_SKY_ATMOSPHERE\nFMaterialPixelParameters Q = Parameters; Q.CameraVector = -AzrFlatSky_Disk(-normalize(CamVec), normalize(MaterialExpressionSkyAtmosphereLightDirection(Parameters, 0)), CamCm.z * 0.01); return MaterialExpressionSkyAtmosphereLightDiskLuminance(Q, 0, -1.0);\n#else\nreturn float3(0.0, 0.0, 0.0);\n#endif",
+                      [("CamVec", cv), ("CamCm", camcm)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
         inputs.append(("DiskLum", ld))
         phys.append("DiskLum.rgb")
     for n in ("SkyNightWeb", "SkyNightToLum", "SkyNightSpin", "SkyNightStarK", "SkyNightGalaxyK", "SkyNightLate", "SkyNightFine", "MoonDirection"):
