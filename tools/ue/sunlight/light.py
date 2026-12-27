@@ -330,7 +330,7 @@ def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
     seen = np.where(tend > 299., 1 - SEEN * (1 - float(ss((A.el - 5) / 3))) * (1 - ss((np.degrees(np.arccos(np.clip(mu, -1, 1))) - 5) / 30)) * ss((el - 1) / 3), 1.)[..., None]      # 太陽旁邊從雲洞看得到天，那條空氣也就照得到太陽（同一個洞、差不多的方向）：5 度內不扣，35 度外照平均扣；貼海平線 1～4 度漸入，那裡是雲底下橫著看幾百公里，不算洞【提案】
     for i in range(N):
         t0, t1 = 300. * (i / N) ** 2, 300. * ((i + 1) / N) ** 2; b = np.minimum(t1, tend); I = np.where((b > t0)[..., None], A.aerial(az, el, np.maximum(b, .01), max(zc / 1000, .002))[0], p)
-        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)); a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
+        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)) + t * t * 7.86e-8; a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
         if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
         f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f * (1 - T) + T * seen; S = lit[8] * q; o += np.maximum(I - p, 0) * (K * np.clip(1 - C[..., None] - S, 0, 1) + (1 - K) * (1 - lit[9]) * (1 - ss((z - 700) / 900))[..., None]) * (z > -50)[..., None] * w; p = I
     return o
