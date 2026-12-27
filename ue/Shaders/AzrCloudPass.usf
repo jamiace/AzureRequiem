@@ -1044,6 +1044,10 @@ float AzrP_SoftDist(int2 px)
 //   沿視線一段一段走，每一段空氣照它上面被雲蓋住幾成扣。同 tools/ue/sunlight/light.py 的 airshade，改了要一起改【提案】
 //   太陽 8 度以下：越靠海面曬到的越少，到 UnderZ.x 那個高度還剩四成（UnderKeep），不能當成全暗；以前整段全扣，太陽下方的海平線會扣成一條黑線（12-27 17:48、900 m 雲端 Unreal）
 #define AZRP_COVER(z) ((1.0 - smoothstep(UnderZ.x, UnderZ.y, z)) * (1.0 - UnderKeep * saturate((z) / UnderZ.x)))
+// 扣光用的高度：引擎的空氣體積是照一顆球算的，水平看出去 130 km 外的那團空氣已經在 1,300 m 高，過了雲底、曬得到太陽。雲、海、島是平的，不用這條。
+//   當成平的，300 km 的空氣全算在雲底下的陰影裡，日落朝太陽扣過頭，海平線剩一條紅線（12-27 17:50、400 ft）。7.86e-8＝1 ÷ (2 × 6,360 km)
+float AzrP_AirZ(float z0, float dz, float t) { return z0 + dz * t + t * t * 7.86e-8; }
+bool AzrP_AirOut(float z, float dz, float t) { return z > UnderZ.y && dz + t * 1.572e-7 > 0.0; }      // 已經高過雲，而且越走越高
 #define AZRP_AIRN 14
 // 這裡（東、北、高，m）的空氣有幾成曬不到太陽。avg＝這個高度的平均。耶穌光從這裡接：改成讀雲影圖，每一點真的漏下來幾成（打光組寫，現在原樣傳回平均，畫面不變）
 float AzrP_Cover(float3 m, float avg) { return avg; }
@@ -1071,8 +1075,8 @@ void AirCS(uint2 px : SV_DispatchThreadID)
 	const float tg = AzrP_Sea(dir); float3 prev = 0.0, sum = 0.0; bool bOut = false; OutAir[uint3(px, 0)] = 0.0;
 	for (int i = 0; i < AZRP_AIRN; i++)
 	{
-		const float a = float(i) / AZRP_AIRN, b = float(i + 1) / AZRP_AIRN, t0 = 300000.0 * a * a, t1 = min(300000.0 * b * b, tg), t = 0.5 * (t0 + t1), z = CamZ + dir.z * t;
-		bOut = bOut || t0 >= tg || (z > UnderZ.y && dir.z > 0.0);
+		const float a = float(i) / AZRP_AIRN, b = float(i + 1) / AZRP_AIRN, t0 = 300000.0 * a * a, t1 = min(300000.0 * b * b, tg), t = 0.5 * (t0 + t1), z = AzrP_AirZ(CamZ, dir.z, t);
+		bOut = bOut || t0 >= tg || AzrP_AirOut(z, dir.z, t);
 		if (!bOut) { const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb; sum += max(I - prev, 0.0) * AzrP_Cover(float3(CamM.xy + dir.yx * t, z), AZRP_COVER(z)); prev = I; }
 		OutAir[uint3(px, i + 1)] = float4(sum, 0.0);
 	}
@@ -1099,7 +1103,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float tCloud, out float3 Bg)
 	[loop] for (int i = 0; i < 14; i++)
 	{
 		float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = min(300000.0 * b * b, tEnd), t = 0.5 * (t0 + t1); if (t0 >= tEnd) break;
-		float z = CamZ + dir.z * t; if (z > UnderZ.y && dir.z > 0.0) break;
+		float z = AzrP_AirZ(CamZ, dir.z, t); if (AzrP_AirOut(z, dir.z, t)) break;
 		const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb;
 		const float3 dI = max(I - prev, 0.0) * AZRP_COVER(z); sum += dI * saturate((tCloud - t0) / (t1 - t0)); all += dI; prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
@@ -1210,19 +1214,9 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	//   只換島和海前面這段，雲和天空前面的不動。引擎已經蓋上去的是「景 × 透過 ＋ 空氣的光」，這裡換成薄的那份；20～60 km 漸漸不收，遠海照樣接得上天
 	[branch] if (AirThin < 0.999 && Out.a > 0.001 && far < 60000.0)
 	{
-		// 引擎的空氣體積上下只有 32 列。看海時，離海平線一兩列以內那一列混到了海平線上一路看到 300 km 的空氣，讀出來比海面真的有的多：改讀海平線上那一列、同樣距離的。島高出海面，不換
-		const float tx = 2.0 * ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize.w / PrimaryView.ViewToClip[1][1], hor = -sqrt(max(CamZ, 0.0) / 3180000.0), el = asin(clamp(dir.z, -1.0, 1.0));
-		const float up = lerp(el, max(el, hor + 1.1 * tx), (1.0 - smoothstep(1.0, 2.0, (hor - el) / tx)) * (1.0 - smoothstep(20.0, 60.0, CamZ + dir.z * far)));
-		const float4 A = AzrP_AirTo(cam, float3(normalize(dir.xy) * cos(up), sin(up)) * (far * 100.0)); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(AirThin, 1.0, smoothstep(20000.0, 60000.0, far)) - 1.0), air = (1.0 - tr * k) / (1.0 - tr);
+		// 照看的方向讀，和引擎蓋在海、島上的是同一份（FastApplyOnOpaque 1，AzrWeatherDirector.cpp）。以前引擎逐點另外算，這裡貼海平線改讀上一列，朝太陽多扣，太陽正下方的海變成一塊黑藍洞（12-27 17:50、400 ft）
+		const float4 A = AzrP_AirTo(cam, dir * (far * 100.0)); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(AirThin, 1.0, smoothstep(20000.0, 60000.0, far)) - 1.0), air = (1.0 - tr * k) / (1.0 - tr);
 		shade *= lerp(1.0, air, Out.a); Out.rgb += A.rgb * (Out.a * (air - k) * View.PreExposure); Out.a *= k;      // 空氣薄了，雲底下要扣的光也照樣少；雲擋住幾成，那幾成照舊扣
-	}
-	// 太陽低時貼著海平線那幾排的海（海平線下約 .3～.45 度內）：引擎實際蓋上去的空氣，和這裡從空氣體積讀到的不一樣多，直接相減會扣過頭，變成海平線上一條黑線（12-27 17:58、400 ft ROG）。
-	//   那幾排改成「照比例變暗」：這條視線的空氣少了幾成就暗幾成，永遠不會扣成負的。空氣在那裡佔大半，兩種做法差不多亮【提案】
-	const float line0 = UnderKeep > 0.0 && far < 1.6e7 && dir.z < 0.0 ? smoothstep(-0.0080, -0.0050, dir.z) : 0.0;
-	[branch] if (line0 > 0.0)
-	{
-		const float3 all0 = AzrP_AirTo(cam, dir * (min(far, 300000.0) * 100.0)).rgb * View.PreExposure; const float lost = saturate(dot(shade, 1.0 / 3.0) / max(dot(all0, 1.0 / 3.0), 1e-9));
-		const float r = 1.0 - line0 * min(lost, 0.9); Out.rgb *= r; Out.a *= r; shade *= 1.0 - line0;
 	}
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 }
