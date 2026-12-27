@@ -107,12 +107,16 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 	if (HiKind > 1.5) return AzrHi_DeckExt(m, pix, vp, AZRH_PASS);
 	if (m.z < AZRH_MID0 || m.z > AZRH_MID1) return 0.0;
 	const float near = smoothstep(24000.0, 31000.0, sqrt((m.x - 5298.0) * (m.x - 5298.0) + (m.y + 4064.0) * (m.y + 4064.0)));
-	const float l = log2(max(pix, 0.1) * 128.0); float2 mv = F2(m.x, m.y); float ex = 0.0, gx = 0.0;
+	const float l = log2(max(pix, 0.1) * 128.0); float2 mv = F2(m.x, m.y); float ex = 0.0, gx = 0.0, th = 1.0;
 	if (near > 0.0)
 	{
 		ex = AZRH_N(F3(m.x * 0.94 + m.y * 0.34, m.y * 0.94 - m.x * 0.34 + 0.3 * m.z, m.z * 0.9 - 0.2 * m.x) / 1330.0, 0.0).x - 0.5; gx = AZRH_N(F3(m.y * 0.77 - m.x * 0.64, m.z + 0.35 * m.x, m.x * 0.77 + m.y * 0.64) / 430.0, max(l - 8.75, 0.0)).x - 0.5;
 		const float t = AZRH_N(F3(m.y * 0.64 + m.x * 0.77, m.x * 0.64 - m.y * 0.77, m.z + 0.3 * m.y) / 610.0, max(l - 9.25, 0.0)).x - 0.5;
-		mv.x += near * 300.0 * (gx + 0.6 * ex); mv.y += near * 300.0 * t;      // 推歪幾十公尺：分布圖一格 16 m、輪廓是平滑的大弧，厚的地方又早就全不透光，光加減濃度推不動邊
+		mv.x += near * 220.0 * (gx + 0.6 * ex); mv.y += near * 220.0 * t;
+		const float ax = m.x + 420.0 * ex + 160.0 * gx, ay = m.y + 420.0 * gx - 160.0 * t;      // 縫的邊也推歪，不是用圓模切的
+		const float lu = AZRH_N(F3((ax * 0.87 + ay * 0.5) / 2100.0, (ay * 0.87 - ax * 0.5) / 2100.0, 0.23 + 0.2 * m.x / 2100.0 + 0.1 * m.z / 2100.0), max(l - 11.04, 0.0)).x - 0.5;
+		const float l2 = AZRH_N(F3((ay * 0.94 + ax * 0.34) / 950.0, (ax * 0.94 - ay * 0.34) / 950.0, 0.61 + 0.2 * m.y / 950.0 + 0.1 * m.z / 950.0), max(l - 9.89, 0.0)).x - 0.5;
+		th = lerp(1.0, lerp(0.20, 1.0, smoothstep(-0.06, 0.16, lu + 0.35 * t)) * lerp(0.50, 1.0, smoothstep(-0.08, 0.12, l2 + 0.25 * t)), smoothstep(0.0, 0.5, near) * (1.0 - smoothstep(18.0, 45.0, pix)));      // 雲體裡的厚薄分兩級：約 1 公里一群，群裡 300～600 m 一塊（高積雲的塊寬 1～5 度）。群和群之間薄、塊和塊之間只變淡；光不另外調
 	}
 	float4 a = AzrHi_Mid(mv.x, mv.y, pix, AZRH_PASS); if (a.z <= 0.004) return 0.0;
 	float w = 1.0 - smoothstep(20.0, 90.0, pix), b = a.z, dip = 0.0, zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6), v0 = (m.z - zb) / AZRH_MID_H;
@@ -130,7 +134,7 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 		b = max(b + w * smoothstep(0.0, 0.10, b) * (r - 0.05) * (1.0 - 0.45 * (1.0 - near) * smoothstep(0.35, 0.8, b)), 0.0);
 	}
 	float top = AzrHi_MidTop(b), wide = top + min(3.0 * vp / AZRH_MID_H, 0.8), v = (v0 - 0.35 * (1.0 - top) - dip + 0.5 * (wide - top)) / wide;      // 透鏡狀的薄塊：厚的地方頂高底低，邊緣薄而透；底不是一刀切平
-	return AZRH_MID_EXT * top / wide * smoothstep(0.02, lerp(0.42, 0.8, near), b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v));
+	return th * AZRH_MID_EXT * top / wide * smoothstep(0.02, lerp(0.42, 0.8, near), b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v));
 }
 // 中層雲垂直方向總共多厚（光學厚度）。上面那條的積分近似
 float AzrHi_MidTau(float x, float y, float pix, AZRH_ARGS)
