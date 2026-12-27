@@ -97,7 +97,9 @@ public:
 			const double yr = Dot(df, rt) * D; y[i] = Clamp(yr / Ry + .35 * p[i], -1, 1);      // 進出彎時方向舵跟著副翼踩一點
 			// 推力：加速＋爬升＋阻力（以重量為單位）；大於 .62 要開後燃器，小於 0 才開減速板【提案】
 			const double need = Dot(a[i], fw[i]) / 9.81 + fw[i].z + .10 + .025 * s.nG * s.nG;
-			th[i] = Clamp(need / .62, .08, 1); ab[i] = Clamp((need - .62) / .25, 0, 1); br[i] = Clamp((-need - .02) / .22, 0, 1);
+			// 油門只管看得到的東西（噴口開合、淡藍熱氣、噴口裡的光），照網頁版 FlightPhysics.ts：推力 ÷ 軍用推力 × .8，後燃器＝1。F-14 的阻力約 1.09e-5 v²、軍用推力約 .86 g × e^(−高度/15400)（用網頁的 dragAt、milThrustAt 算出來擬合，平飛 216 m/s 是 .41）
+			const double hold = (need - .10 - .025 * s.nG * s.nG) / (.86 * std::exp(-std::max(0.0, s.pos.z) / 15400)) + 1.09e-5 * s.speed * s.speed;
+			ab[i] = Clamp((need - .62) / .25, 0, 1); th[i] = std::max(.08, .8 * Clamp(hold, 0, 1) * (1 - ab[i]) + ab[i]); br[i] = Clamp((-need - .02) / .22, 0, 1);
 			sw[i] = Clamp((s.speed * 3.6 - 520) / (1250 - 520), 0, 1);
 		}
 		Lag(p, 14); Lag(q, 12); Lag(y, 12); Lag(th, 5); Lag(ab, 2.5); Lag(br, 4); Lag(sw, .8);      // 同網頁的跟隨速度；後燃器、減速板慢一點【提案】

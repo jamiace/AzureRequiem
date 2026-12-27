@@ -20,9 +20,9 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarShadowMap(TEXT("azr.CloudShadowMap"), 1, TEXT("（azr.CloudVol 1、azr.SeaVolShadow 1 才生效）1＝雲影先畫成圖，每點查一次；0＝每點自己往太陽逐步走（慢，對照用）；2＝每 12 格一次整張重畫，不分塊、不混（拍單張核對用）"));
 TAutoConsoleVariable<int32> CVarShadowTiles(TEXT("azr.CloudShadowTiles"), 1, TEXT("雲影圖每格畫幾塊（一塊 512×512，整張 96 塊）【提案】。圖作廢後要趕著補時是四倍"));
-TAutoConsoleVariable<float> CVarShadowSec(TEXT("azr.CloudShadowSec"), 0.f, TEXT("雲影圖一張至少花幾秒畫完：張數高時有的格不畫；0＝照 CloudShadowTiles 每格都畫。每格不會畫得比 CloudShadowTiles 多，所以張數低時和 0 一樣。第一張、核彈推開雲時不作用"));
+TAutoConsoleVariable<float> CVarShadowSec(TEXT("azr.CloudShadowSec"), 3.2f, TEXT("預設 3.2（12-27 ROG 同路線逐格比過，沒有突然跳）。雲影圖一張至少花幾秒畫完：張數高時有的格不畫；0＝照 CloudShadowTiles 每格都畫。每格不會畫得比 CloudShadowTiles 多，所以張數低時和 0 一樣。第一張、核彈推開雲時不作用"));
 
-TAutoConsoleVariable<int32> CVarShadowAlong(TEXT("azr.CloudShadowAlong"), 0, TEXT("1＝雲影圖轉成對準太陽方位，順著太陽的方向用比較少的格（× 2 sin 仰角，30 度以上不省）：太陽低時地上順光方向移 21 m，光線只橫移 21 × sin 仰角，畫那麼細是重複的。橫向不變，每張花的格數（時間）也不變。0＝原本；下一張圖開始才換，照舊慢慢混過去"));
+TAutoConsoleVariable<int32> CVarShadowAlong(TEXT("azr.CloudShadowAlong"), 1, TEXT("預設 1（12-27 離線比過，ROG 影子邊緣太暗還沒看清楚）。1＝雲影圖轉成對準太陽方位，順著太陽的方向用比較少的格（× 2 sin 仰角，30 度以上不省）：太陽低時地上順光方向移 21 m，光線只橫移 21 × sin 仰角，畫那麼細是重複的。橫向不變，每張花的格數（時間）也不變。0＝原本；下一張圖開始才換，照舊慢慢混過去"));
 
 constexpr int32 kTile = 512, kW = 4096, kH = 6144;
 struct FLevel { int32 X, Y, N; double SizeM; };      // 在圖上的位置、幾塊見方、蓋多大
