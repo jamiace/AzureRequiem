@@ -799,7 +799,9 @@ void SparseCS(uint2 Id : SV_DispatchThreadID)
 		[branch] if (bH || bV)
 		{
 			const float4 h2 = abs(CloudTex.Load(int3(clamp(px + Ne[0], 0, Size - 1), 0)) - CloudTex.Load(int3(clamp(px + Ne[1], 0, Size - 1), 0))), v2 = abs(CloudTex.Load(int3(clamp(px + Ne[2], 0, Size - 1), 0)) - CloudTex.Load(int3(clamp(px + Ne[3], 0, Size - 1), 0)));
-			const float4 kk = float4((View.PreExposure / AZRP_STORE).xxx, 1.0); float a = dot(h2, kk) + 0.002, b = dot(v2, kk) + 0.002; a *= a; b *= b; const float wh = bH && bV ? b / (a + b) : bH ? 1.0 : 0.0; wt = float4(wh, wh, 1.0 - wh, 1.0 - wh);
+			const float4 kk = float4((View.PreExposure / AZRP_STORE).xxx, 1.0); float a = dot(h2, kk) + 0.002, b = dot(v2, kk) + 0.002;
+			float4 dd; UNROLL for (int e = 0; e < 4; e++) dd[e] = min(DistTex.Load(int3(clamp(px + Ne[e], 0, Size - 1), 0)), 1.0e6); a += 0.25 * abs(dd.x - dd.y) / max(max(dd.x, dd.y), 1.0); b += 0.25 * abs(dd.z - dd.w) / max(max(dd.z, dd.w), 1.0);      // 遠近差很多也算不像
+			a *= a; b *= b; const float wh = bH && bV ? b / (a + b) : bH ? 1.0 : 0.0; wt = float4(wh, wh, 1.0 - wh, 1.0 - wh);
 		}
 		UNROLL for (int i = 0; i < 4; i++)
 		{
@@ -811,9 +813,10 @@ void SparseCS(uint2 Id : SV_DispatchThreadID)
 		ok = ok && bWas && (dn > 1e8 || dx < 1.3 * dn) && max(e.r, max(e.g, e.b)) < lum && e.a < SparseThr;
 		[branch] if (ok || (bAll && bWas))
 		{
-			const float hd = HistDist.Load(int3(int2(p), 0)); float4 n = 0.0; const float4 h = AzrP_Hist(p); UNROLL for (int j = 0; j < 4; j++) if (use[j]) n += AzrP_Hist(p + float2(Ne[j])) * wt[j]; n /= max(ws, 1e-4);
+			const float hd = HistDist.Load(int3(int2(p), 0)); float4 n = 0.0; float hs = 0.0, hw = 0.0; const float4 h = AzrP_Hist(p); UNROLL for (int j = 0; j < 4; j++) if (use[j]) { const float4 hj = AzrP_Hist(p + float2(Ne[j])); n += hj * wt[j]; const float dj = HistDist.Load(int3(int2(p) + Ne[j], 0)); if (dj < 1e8 && dj > 0.0) { const float w = (1.001 - saturate(hj.a)) * (wt[j] + 1e-4); hs += w * dj; hw += w; } } n /= max(ws, 1e-4);
 			const float4 det = h - n, a = abs(det) * float4(k, k, k, 1.0), b = abs(n - avg) * float4(k, k, k, 1.0);
 			ok = ok && (hd > 1e8) == (d > 1e8) && (d > 1e8 || abs(hd - d) < 0.3 * d) && max(a.r, max(a.g, a.b)) < lum && a.a < SparseThr && max(b.r, max(b.g, b.b)) < 2.0 * lum && b.a < 2.0 * SparseThr;
+			if (hd < 1e8 && dn < 1e8 && hw > 0.0) d = clamp(d * clamp(hd * hw / hs, 0.5, 2.0), dn * 0.95, dx * 1.05);      // 距離和顏色一樣：鄰點平均再加上一格這一點比四鄰遠近多少。只用平均，海平線上一排遠近差很多，空氣光扣錯，日落剩一小段虛線；直接拿上一格的距離，轉頭時差得比較多（8×8 小塊最大 5.7，這樣是 3.4）
 			Out = avg + det; [branch] if (bAll) { const float4 g = 0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01); Out = clamp(Out, lo - g, hi + g); }
 		}
 	}
