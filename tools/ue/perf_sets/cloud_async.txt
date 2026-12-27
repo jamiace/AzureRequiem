@@ -1,0 +1,8 @@
+# 兩個不改畫面的省法，有沒有 F-14 都要量（白天 911 m、日落 400 ft）。看整格時間，不要看分項：兩條隊伍同時跑時分項會重疊
+# SkyPair 1＝天空拍攝那幾排雲和畫面的雲一起送出去算；Async 1＝底色畫完就開始算雲，和影子圖、打光、海同時跑
+skip 4
+rounds 3
+csv 1
+set 都不開: azr.CloudPass.SkyPair 0; azr.CloudPass.Async 0
+set 一起送: azr.CloudPass.SkyPair 1; azr.CloudPass.Async 0
+set 同時跑: azr.CloudPass.SkyPair 1; azr.CloudPass.Async 1

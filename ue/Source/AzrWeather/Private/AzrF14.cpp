@@ -1,6 +1,7 @@
 // AAzrF14 實作
 #include "AzrF14.h"
 #include "AzrPrewarm.h"
+#include "AzrCloudPass.h"
 #include "AzrEnvFace.h"
 #include "AzrPlaneTone.h"
 #include "Core/AzrPlaneToneCore.h"
@@ -39,6 +40,8 @@ static TAutoConsoleVariable<int32> CVarF14HideSweep(TEXT("azr.F14HideSweep"), 0,
 static TAutoConsoleVariable<FString> CVarF14Set(TEXT("azr.F14Set"), TEXT(""), TEXT("查問題用：直接改機身材質的數值，例如 Coat=0;Brush=0;BrushFade=0。空的＝照原設定"));
 static TAutoConsoleVariable<int32> CVarF14NightPart(TEXT("azr.F14NightPart"), 7, TEXT("拆開量用：1 機身月光＋2 夜間補光＋4 四周實景反光，相加。7＝全部"));
 static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 7, TEXT("飛機四周實景省時間，飛行中可以切：0＝照原本；相加：1＝兩格拍一面（中間混過去）、2＝實景裡不畫影子、4＝關掉引擎的半透明受光立體圖（現在沒有東西讀它；開著時，會受光又不是逐像素打光的半透明材質，例如新做的煙，會變黑）；7＝全部。ROG 12-27 白天 911 m 18.00 → 16.27，照導演 15:08 的合併規則先預設開；並排看到變差就改回"));
+static TAutoConsoleVariable<int32> CVarF14EnvPace(TEXT("azr.F14EnvPace"), 0, TEXT("飛機四周實景看需要才拍，飛行中可以切：0＝每格都拍一面；N（建議 4【提案】）＝四周沒什麼變時 N 格拍一面、中間慢慢混過去，拍的那一格讓雲影圖等背景工作先停；拍到的和上一圈差很多（進雲、出雲、低飛掠過島）就馬上改回密集拍（照 azr.F14EnvSave：有 1 是兩格一面，沒有就每格一面）"));
+static TAutoConsoleVariable<float> CVarF14EnvFast(TEXT("azr.F14EnvFast"), .12f, TEXT("azr.F14EnvPace 用：同一面和上一圈差幾成就算變得快，改回每格拍【提案】"));
 static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
 static TAutoConsoleVariable<float> CVarF14DayFill(TEXT("azr.F14DayFill"), 1.0f, TEXT("白天的機身補光（網頁 45.28 skinFill，朝鏡頭的面多一點，顏色跟著太陽高低）幾成：1＝網頁版原數值、0＝不給"));
 static TAutoConsoleVariable<float> CVarF14DayEnv(TEXT("azr.F14DayEnv"), 1.0f, TEXT("白天、傍晚機身映到的天空用網頁版那一片（WorldView.ts buildSkyEnvironment）幾成：1＝網頁版、0＝飛機四周的實景。進雲會自己換回實景，夜裡一律用實景"));
@@ -49,6 +52,8 @@ static TAutoConsoleVariable<int32> CVarF14RateShow(TEXT("azr.F14RateShow"), 0, T
 static TAutoConsoleVariable<float> CVarF14Sky(TEXT("azr.F14SkyReflect"), .5f, TEXT("機身映天空的比例（預設 .5，導演 12-27 17:15：「你現在天空反射是35%　我要調到50%」）；.35＝網頁版晴天。進雲、夜裡映的是四周實景，座艙罩玻璃另有一組，都不動"));
 static TAutoConsoleVariable<float> CVarF14DayTone(TEXT("azr.F14DayTone"), 1.0f, TEXT("白天的機身照網頁版的調色（亮的更亮、暗的更暗）幾成：1＝網頁版、0＝照 Unreal。白天、傍晚都有；太陽 −1～−8 度漸漸交給夜裡那套"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
+
+uint64 GAzrEnvCapFrame = 0;
 
 namespace
 {
@@ -221,28 +226,33 @@ void AAzrF14::StepEnv(const FVector& At)
 	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
 	EnvWarm++;
 	EnvCap->bCaptureEveryFrame = bAll;
-	const int32 Save = CVarF14EnvSave.GetValueOnGameThread(), Every = Save & 1 ? 2 : 1;      // 六面照世界方向拍，滾轉不會讓它過時
+	const int32 Save = CVarF14EnvSave.GetValueOnGameThread(), Pace = CVarF14EnvPace.GetValueOnGameThread(); int32 Every = Save & 1 ? 2 : 1;      // 六面照世界方向拍，滾轉不會讓它過時
 	for (USceneCaptureComponent* C : {static_cast<USceneCaptureComponent*>(EnvCap.Get()), static_cast<USceneCaptureComponent*>(EnvFaceCap.Get())}) C->ShowFlags.SetDynamicShadows(!(Save & 2));
 	// 引擎每個畫面（主畫面、四周實景）都先算一組「半透明東西受光」的立體圖。這個遊戲會受光的半透明只有座艙玻璃，它逐像素打光，不讀這組圖
 	if (static IConsoleVariable* const Tv = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TranslucencyLightingVolume")); Tv && bool(Save & 4) != bNoTransVolume) { bNoTransVolume = Save & 4; Tv->Set(bNoTransVolume ? 0 : 1, ECVF_SetByCode); }
 	if (bAll) { EnvFace = -1; EnvStep = 0; if (EnvWarm == 1) EnvHistory = MakeShared<FAzrEnvHistory, ESPMode::ThreadSafe>(); return; }
+	if (Pace > 0)
+	{
+		const float Change = EnvHistory->Change.exchange(0.f); if (Change > CVarF14EnvFast.GetValueOnGameThread()) { if (EnvDense <= 0) UE_LOG(LogAzrF14, Verbose, TEXT("四周實景變得快（差 %.2f），改成密集拍"), Change); EnvDense = 30; } else if (EnvDense > 0) EnvDense--;
+		if (EnvDense <= 0) Every = FMath::Clamp(Pace, Every, 8);
+	}
 	if (EnvFace >= 0)      // 上一次拍好的那一面：分 Every 步混進去，最後一步全部換新，同一格再拍下一面
 	{
 		FTextureRenderTargetResource *Src = EnvFaceRT->GameThread_GetRenderTargetResource(), *Dst = EnvRT->GameThread_GetRenderTargetResource(); EnvStep++;
 		if (Src && Dst)
 		{
-			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace, Mix = float(EnvStep) / Every, bKeep = EnvStep >= Every, bBlur = CVarF14EnvFaces.GetValueOnGameThread() != 2, H = EnvHistory](FRHICommandListImmediate& RHICmdList)
+			ENQUEUE_RENDER_COMMAND(AzrF14EnvFace)([Src, Dst, Face = EnvFace, Mix = FMath::Min(float(EnvStep) / Every, 1.f), bKeep = EnvStep >= Every, bBlur = CVarF14EnvFaces.GetValueOnGameThread() != 2, bMeasure = Pace > 0 && EnvStep == 1, H = EnvHistory](FRHICommandListImmediate& RHICmdList)
 			{
 				// 六面圖的 GetRenderTargetTexture 給的是引擎另開的一張平面暫存圖，抄第 1 面就當掉（12-26 ROG 查到）；要用 GetTextureRHI
-				AzrPutEnvFace(RHICmdList, Src->GetRenderTargetTexture(), Dst->GetTextureRHI(), Face, Mix, bKeep, bBlur, *H);
+				AzrPutEnvFace(RHICmdList, Src->GetRenderTargetTexture(), Dst->GetTextureRHI(), Face, Mix, bKeep, bBlur, bMeasure, *H);
 			});
 		}
-		if (EnvStep < Every) return;
+		if (EnvStep < Every) { if (EnvStep + 1 >= Every) GAzrEnvCapFrame = GFrameCounter + 1; return; }
 	}
 	EnvStep = 0; EnvFace = (EnvFace + 1) % 6;
 	static const FVector Fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}, Up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};      // 引擎六面的朝向（CalcCubeFaceViewRotationMatrix）
 	EnvFaceCap->SetWorldRotation(FRotationMatrix::MakeFromXZ(Fwd[EnvFace], Up[EnvFace]).ToQuat());
-	EnvFaceCap->CaptureSceneDeferred();
+	EnvFaceCap->CaptureSceneDeferred(); if (Every > 1 && Pace > 0) AzrCloudPassRest();
 }
 
 void AAzrF14::Apply(const azrw::plane::PlaneState& S)

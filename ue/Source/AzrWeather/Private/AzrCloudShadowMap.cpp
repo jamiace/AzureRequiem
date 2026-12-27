@@ -3,6 +3,7 @@
 //   太陽一直在動：每張都照「混到它那一刻」的太陽方向畫（用現在的速度往前估），不是照開始畫的時候。
 //   還沒畫好、時間突然跳、鏡頭瞬間移到很遠：圖作廢，材質照舊每點逐步走（一樣的影子，只是慢），畫好再慢慢換上
 #include "AzrWeatherDirector.h"
+#include "AzrF14.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Core/AzrTrueSun.h"
 #include "Engine/Canvas.h"
@@ -131,7 +132,8 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 		ShSlow = FMath::Lerp(ShSlow, FMath::Max(1.0, double(FMath::Max(1, CVarShadowTiles.GetValueOnGameThread())) / Due), ShSlow == 1.0 ? 1.0 : 0.05);
 		if (ShHave > 0)
 		{
-			ShOwe = FMath::Min(ShOwe + Due, float(Count)); Count = FMath::FloorToInt(ShOwe); ShOwe -= Count;
+			const bool bRest = GFrameCounter == GAzrEnvCapFrame, bShared = GAzrEnvCapFrame > 0 && GFrameCounter < GAzrEnvCapFrame + 8;      // 這一格在拍飛機四周實景：先欠著，下幾格補
+			ShOwe = FMath::Min(ShOwe + Due, float(bShared ? Count * 2 : Count)); Count = bRest ? 0 : FMath::Min(FMath::FloorToInt(ShOwe), Count); ShOwe -= Count;
 			if (Count == 0) { ShValid = FMath::Min(1.f, ShValid + 1.f / 30.f); return; }
 		}
 	}
