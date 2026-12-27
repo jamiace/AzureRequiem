@@ -1148,6 +1148,8 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	if (!bHooked) return;
 	FAzrCloudPassInput Copy = In;
 	UTexture* const T[8] = {In.VolS, In.VolV, In.VolG0, In.VolG1, In.Shape, In.VolHi, In.VolSun, In.VolHi2};
+	// 引擎只替「材質有用到」的貼圖載入大的那幾級，這裡直接綁貼圖它不知道：G0、G1、VolSun 一直停在 64 格寬的小圖，雲收到的天光、陽光分不出方向（12-27 雲端量到）
+	for (UTexture* X : T) if (X) { X->bForceMiplevelsToBeResident = true; X->bIgnoreStreamingMipBias = true; }
 	TStaticArray<FTextureReferenceRHIRef, 8> Ref;
 	for (int32 I = 0; I < 8; I++) if (T[I]) Ref[I] = T[I]->TextureReference.TextureReferenceRHI; else if (I < 6) Copy.bOn = false;
 	FTextureRenderTargetResource* const HideRes = In.Hide ? In.Hide->GameThread_GetRenderTargetResource() : nullptr; if (In.bOn && !GNoAa) GNoAa = FSceneViewExtensions::NewExtension<FAzrCloudNoAaExtension>(); if (HideRes && !GHide) GHide = FSceneViewExtensions::NewExtension<FAzrCloudHideExtension>();
