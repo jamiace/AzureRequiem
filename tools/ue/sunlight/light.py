@@ -267,6 +267,7 @@ SEAFREE = (0., .01, .03, .07, .1, 1.);
 UNDER = 1.      # 曬不到太陽的空氣扣幾成（1＝照量到的扣、0＝不扣）
 SHADEEL = (-2.3, -1.7, -1.1, -.7, -.3, .2, .7, 1.2, 1.7, 2.2, 2.7, 3.5, 4.5, 7., 12., 25., 45.); SHADEANG = (1., 6., 14., 28., 60.); SHADEUP = (.3, 4., 12.)      # 空氣的光裡「太陽直接照到」佔幾成：太陽多高、視線多高、視線和太陽夾幾度（紅綠藍）。同一套大氣關掉多次散射算（direct_share），不是手填；改了大氣要重跑 make_table.py
 #   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。三色等比例扣會剩死橘；照舊大氣的比例去扣新的濃霧，會剩一團紫光（12-27，雲端 Unreal 17:58）
+LITSOFT = .7      # 太陽低時，雲底空氣「照得到幾成」取幾次方（1−LITSOFT）：疏雲少扣、厚雲照扣。兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗；所有時刻、所有雲同一個數，5～8 度漸漸變回照量到的【提案，不是量出來的】
 LITZ = 700.; DUSKLIT = (.02, .02, .05, .1, .25, .5, .75, .95)      # 雲底下的空氣曬得到幾成太陽：離海 0、700…4,900 m 八個高度。DUSKLIT＝太陽 1.2 度以下漸漸改用的固定一組
 
 
@@ -275,7 +276,8 @@ def litmean(vol, el, sdir):
     """這片雲底下（八個高度）的空氣曬得到幾成太陽：整片雲均勻取 144 點往太陽走（render.cpp 的 litmean、AzrCloudPass.usf 的 LitCS）。第九個＝雲打散後漏到雲底下的光（對 air_photon.cpp 配的）"""
     k = (vol, round(el, 2)); w = ss((el - .2) / 1.)
     if w > 0 and k not in _lit: n = tempfile.mktemp(dir=TMP); np.array(sdir, "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); _lit[k] = np.fromfile(n + ".o", "f4"); os.remove(n + ".j"); os.remove(n + ".o")
-    return np.array(DUSKLIT + (0.,)) * (1 - w) + (_lit[k] * w if w > 0 else 0)
+    if w == 0: return np.array(DUSKLIT + (0.,))
+    m = np.r_[_lit[k][:8] ** (1 - LITSOFT * (1 - float(ss((el - 5) / 3)))), _lit[k][8]]; return np.array(DUSKLIT + (0.,)) * (1 - w) + m * w
 
 
 def undershade(el, camz, k):
