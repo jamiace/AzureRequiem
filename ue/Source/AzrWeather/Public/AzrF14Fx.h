@@ -17,6 +17,8 @@ struct AZRWEATHER_API FAzrF14Fx
 	bool Build(AActor* Owner, UTextureRenderTargetCube* Env);
 	void SetTone(const azrw::ToneTable& T);      // Unreal 調色曲線的表，火焰用
 	void Update(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night);
+	/** 後燃器噴管開口的中心（公分），I＝0 左、1 右 */
+	FVector NozzleAt(const azrw::plane::PlaneState& S, int32 I) const;
 	bool bBoomed = false;
 	bool bNose = false;      // 機鼻視角：機身、火焰、熱浪不畫；煙 12～30 m 內淡掉（追尾是 2～6 m），網頁 main.ts NEAR_FADE
 
