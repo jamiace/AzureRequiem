@@ -4,16 +4,17 @@
 #include "Game/SAzrJetOverlay.h"
 
 #include "AzrBoom.h"
+#include "AzrIslandActor.h"
 #include "AzrJetBridge.h"
 #include "AzrPrewarm.h"
 #include "AzrWeatherDirector.h"
 #include "AzrWeatherGameMode.h"
 #include "Camera/PlayerCameraManager.h"
-#include "CollisionQueryParams.h"
 #include "ContentStreaming.h"
 #include "CoreGlobals.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Flight/AzrFlightData.generated.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
@@ -93,8 +94,8 @@ void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 
 double AAzrJetPawn::GroundAt(double NorthM, double EastM) const
 {
-	FHitResult Hit; const FVector P(NorthM * 100, EastM * 100, 400000); FCollisionQueryParams Q(SCENE_QUERY_STAT(AzrJetGround), false, this); Q.AddIgnoredActor(Jet);
-	return GetWorld()->LineTraceSingleByChannel(Hit, P, FVector(P.X, P.Y, -1000), ECC_WorldStatic, Q) ? FMath::Max(0.0, Hit.ImpactPoint.Z / 100) : 0.0;
+	if (!Island.IsValid()) if (TActorIterator<AAzrIslandActor> It(GetWorld()); It) Island = *It;      // 島沒有碰撞面，射線永遠打不到：直接讀畫出來的地表高度
+	return Island.IsValid() ? Island->LandHeightM(NorthM, EastM) : 0.0;
 }
 
 /** 撞到海或地，照網頁版 src/game/Sim.ts:1045 的玩家撞地（普通難度）：扣三成耐久、朝原方向彈回、機頭抬 14 度；耐久用完才算墜毀。墜毀後網頁版是結算，這裡沒有戰鬥，回到這次的起點。傳回 true＝已重飛 */
@@ -395,9 +396,10 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
 	ReadKeys(DeltaSeconds); FitResolution();
 	const bool bWas = bReady, bHold = Waiting() || bPaused;
-	if (double Size = 0; bReady && !bWas && Boom && FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size)) Boom->Sim.Explosion({-Air.pos.z + Air.fwd.z * -900, Air.pos.x + Air.fwd.x * 900, 1}, Size);      // 測試用：起飛時正前方 900 m 的地面炸一次，和網頁版並排
+	const auto AheadOnGround = [this]() { const double N = -Air.pos.z - Air.fwd.z * 900, E = Air.pos.x + Air.fwd.x * 900; return azrw::fx::P3{N, E, GroundAt(N, E) + 1}; };
+	if (double Size = 0; bReady && !bWas && Boom && FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size)) Boom->Sim.Explosion(AheadOnGround(), Size);      // 測試用：起飛時正前方 900 m 的地面炸一次，和網頁版並排
 	static const double Every = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrBoomEvery="), V); return V; }();      // 測試用：每隔幾秒在正前方 900 m 的地面再炸一次（大小照 -AzrBoomTest，沒寫就 2.7），量連續爆炸的負擔
-	if (Every > 0 && bReady && !bPaused && Boom && (BoomClock += FMath::Min(double(DeltaSeconds), 0.05)) >= Every) { BoomClock = 0; double Size = 2.7; FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size); Boom->Sim.Explosion({-Air.pos.z + Air.fwd.z * -900, Air.pos.x + Air.fwd.x * 900, 1}, Size); }
+	if (Every > 0 && bReady && !bPaused && Boom && (BoomClock += FMath::Min(double(DeltaSeconds), 0.05)) >= Every) { BoomClock = 0; double Size = 2.7; FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size); Boom->Sim.Explosion(AheadOnGround(), Size); }
 	const double Dt = FMath::Min(double(DeltaSeconds), 0.05);      // 卡頓後不往前跳（網頁版 main.ts:2226）
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetWorldPaused(bPaused);
 	if (const double Rate = bHold || !bAutoHour ? 0.0 : ClockRate; Rate != ClockNow) if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->SetParam(azrw::P::TimeRate, Rate); ClockNow = Rate; }      // 等開場、暫停時時間也停
