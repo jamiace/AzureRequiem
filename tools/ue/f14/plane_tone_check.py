@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """核對 ue/Shaders/AzrPlaneTone.usf：太陽 40 度到 −5 度，「網頁想要的顏色」經過反算、再過一次 Unreal 的調色，差多少（滿分 255）。
 Unreal 的調色用 night_tone_fit.py 的 screen()（照抄引擎），這裡補上它沒算的白平衡和暗部增益；反算用 .usf 的係數和 Core/AzrPlaneToneCore.h 的參數。
-沒算：ExpandGamut、傍晚的局部曝光、泛光。最大差超過 7／255 就失敗（純黃 240,200,40 只印不算）。
+沒算：ExpandGamut、傍晚的局部曝光、泛光。最大差超過 7／255 就失敗（尾翼的飽和黃 240,170,0 和純黃 240,200,40 只印不算；飽和黃超過 40 也失敗：12-27 牛頓法衝過頭，尾翼黃帶變純紅）。
 用法：python3 -I tools/ue/f14/plane_tone_check.py"""
 import pathlib, re, subprocess, sys, tempfile
 import numpy as np
@@ -29,7 +29,7 @@ def shader(P, x):
     t = np.clip((f - f0[2]) * f1[3], 0, 1); t = 1 - t if f0[3] < f0[2] else t; return np.maximum(M2 @ np.maximum(tc + (hc - tc) * t * t * (3 - 2 * t), 0), 0)
 
 
-C = [[b * r, b * g, b * k] for b in (12, 30, 60, 100, 140, 180, 215) for r, g, k in ((1, 1, 1), (.8, .93, 1), (1, .95, .85), (.45, .65, 1), (1, .75, .35), (1, .72, .62), (1, .6, .45))] + [[230, 120, 70], [180, 70, 40], [250, 235, 200], [30, 12, 5], [12, 25, 60], [240, 200, 40]]
+C = [[b * r, b * g, b * k] for b in (12, 30, 60, 100, 140, 180, 215) for r, g, k in ((1, 1, 1), (.8, .93, 1), (1, .95, .85), (.45, .65, 1), (1, .75, .35), (1, .72, .62), (1, .6, .45))] + [[230, 120, 70], [180, 70, 40], [250, 235, 200], [30, 12, 5], [12, 25, 60], [240, 170, 0], [240, 200, 40]]
 R = [[b, b * g, b * k] for b in (120, 170, 216, 240, 252) for g, k in ((.55, .45), (.4, .35), (.32, .25), (.42, .1))]      # 夕陽照到的橘紅色，只在太陽 10 度以下驗
 bad = 0
 with tempfile.TemporaryDirectory() as d:
@@ -41,7 +41,10 @@ with tempfile.TemporaryDirectory() as d:
             t = np.maximum(G["lin"](want), 2e-4); q = np.maximum(A0 @ t, 0); x = np.maximum(B0 @ (q * 2 ** np.interp(np.log2(np.maximum(q, 1e-6)), -9 + np.arange(8) * 9 / 7, P[24:32])), 1e-5)
             for _ in range(3): x = np.clip(x * np.clip(t / np.maximum(shader(P, x), 2e-4), 1 / 3, 3) ** .65, .02 * x.max() + 1e-6, 40)
             h = .02 * x.max(); y = shader(P, x); Ji = np.linalg.inv(np.stack([(shader(P, x + h * np.eye(3)[k]) - y) / h for k in range(3)], 1) + 1e-5 * np.eye(3))
-            for _ in range(2): d_ = Ji @ (t - shader(P, x)); x = np.clip(x + np.clip(d_, -.6 * x.max(), .6 * x.max()), 1e-6, 40)
+            e_ = np.abs(np.sqrt(np.maximum(y, 0)) - np.sqrt(t)).max()
+            for _ in range(2):      # 誤差變小才收（同 .usf）
+                x2 = np.clip(x + np.clip(Ji @ (t - y), -.6 * x.max(), .6 * x.max()), 1e-6, 40); y2 = shader(P, x2); e2 = np.abs(np.sqrt(np.maximum(y2, 0)) - np.sqrt(t)).max()
+                if e2 < e_: x, y, e_ = x2, y2, e2
             E.append(np.abs(G["screen"](x) - want).max()); D.append(np.abs(G["enc"](shader(P, x)) - G["screen"](x)).max())
-        bad |= max(E[:-1]) > 7 or max(D) > 1; print("太陽 %5.1f 度：最大 %.1f、中位 %.1f、純黃 %.1f；著色器和引擎算式差 %.2f；中性灰的白平衡 %s" % (el, max(E[:-1]), np.median(E), E[-1], max(D), (P[:12].reshape(3, 4)[:, :3].sum(1)).round(3).tolist()))
+        bad |= max(E[:-2]) > 7 or E[-2] > 40 or max(D) > 1; print("太陽 %5.1f 度：最大 %.1f、中位 %.1f、飽和黃 %.1f、純黃 %.1f；著色器和引擎算式差 %.2f；中性灰的白平衡 %s" % (el, max(E[:-2]), np.median(E), E[-2], E[-1], max(D), (P[:12].reshape(3, 4)[:, :3].sum(1)).round(3).tolist()))
 sys.exit(int(bad))
