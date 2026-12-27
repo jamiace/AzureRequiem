@@ -67,19 +67,42 @@ float AzrSM_Read(Texture2D T, SamplerState TS, float2 p, float Turn)
 }
 // 被照的一點收到幾成陽光。VolOn：1＝固定立體雲、2＝再加上層雲（中層雲、卷雲絲、薄雲，在很高的地方先擋一次，低雲再擋一次）；K＝雲影濃度 0～1。太陽快落海時（仰角 3 度以下）慢慢收掉，不會一格消失
 //   ShC＝兩張圖的中心（東、北、東、北）；ShW.z、w＝兩張圖各轉多少（Turn）；ShW.x＝第二張佔幾成、ShW.y＝圖能用幾成（0＝還沒畫好，照舊逐步走）
-float AzrSun_Vol(float3 M, float3 L, float VolOn, float K, Texture3D VolS, Texture3D VolV, AZRSM_ARGS, AZRH_ARGS)
+//   Up＝高過雲底的山坡已經查到的（幾成陽光、信幾成），沒有就給 0
+float AzrSun_Vol(float3 M, float3 L, float VolOn, float K, float2 Up, Texture3D VolS, Texture3D VolV, AZRSM_ARGS, AZRH_ARGS)
 {
 	K *= smoothstep(0.02, 0.05, L.z); if (K <= 0.0) return 1.0;
 	float2 p = M.xy + L.xy * ((AZRSM_ZA - M.z) / L.z); float4 q = abs(float4(AzrSM_Rot(p - ShC.xy, ShW.z), AzrSM_Rot(p - ShC.zw, ShW.w))); float w = max(max(q.x, q.y), max(q.z, q.w)) > 0.48 * AZRSM_S2 ? 0.0 : ShW.y * saturate((AZRV_Z0 - M.z) / 60.0), lit = 1.0;      // 高過雲底的山頂上面只剩一部分的雲，圖不能用；雲底下 60 m 內慢慢換，山坡上才沒有一條線
-	[branch] if (w < 1.0) { lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS); }
+	[branch] if (w < 1.0 && Up.y < 1.0) { lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS); }
+	lit = lerp(lit, Up.x, Up.y);
 	[branch] if (w > 0.0) lit = lerp(lit, lerp(AzrSM_Read(ShA, Smp, p - ShC.xy, ShW.z), AzrSM_Read(ShB, Smp, p - ShC.zw, ShW.w), ShW.x), w);
 	return lerp(1.0, lit, K);
 }
+// ---- 山坡雲影圖（azr.IsleCloudMap）：島有一半的地方高過雲底，上面那張圖不能用，每個畫面點都要自己往太陽走幾十步。
+//   島不會動：把「這塊地面收到幾成陽光」畫成一張固定在島上的圖（AzrIsleCloudMap.cpp 每格畫一塊，前後兩張混），畫面上每點查一次。算法和逐步走是同一條，只是改成每塊地面算一次、不是每個畫面點算一次。
+//   圖上另外記地面多高：跟這一點差 100 m 以上的（飛機、別的東西）不信它，照舊自己走
+#define AZRIC_ARGS Texture2D IcA, Texture2D IcB, float4 IcBox, float4 IcW
+#define AZRIC_PASS IcA, IcB, IcBox, IcW
+// 畫圖用：Uv.x 往北、Uv.y 往東；Box＝中心北、中心東、一邊長（m）；H＝地面高度（m）。回傳：幾成陽光、地面多高
+float2 AzrIC_Draw(float2 Uv, float4 Box, float2 WindM, float3 L, Texture2D H, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
+{
+	float z = H.SampleLevel(View.SharedPointClampedSampler, Uv, 0).r; if (z < AZRV_Z0 - 160.0) return float2(1.0, z);      // 雲底以下查大張的雲影圖
+	float2 p = Box.xy + (Uv - 0.5) * Box.z; float3 M = F3(p.y - WindM.x, p.x - WindM.y, z);
+	float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS);
+	return float2(lit, z);
+}
+// P＝引擎座標（X 北、Y 東、高，m）。回傳：幾成陽光、信幾成。IcW.x＝第二張佔幾成、IcW.y＝圖能用幾成
+float2 AzrIC_Read(float3 P, AZRIC_ARGS)
+{
+	if (IcW.y <= 0.0 || P.z < AZRV_Z0 - 60.0) return 0.0;
+	float2 q = (P.xy - IcBox.xy) / IcBox.z; float e = max(abs(q.x), abs(q.y)); if (e >= 0.499) return 0.0;
+	float2 v = lerp(IcA.SampleLevel(View.SharedBilinearClampedSampler, q + 0.5, 0).rg, IcB.SampleLevel(View.SharedBilinearClampedSampler, q + 0.5, 0).rg, IcW.x);
+	return float2(v.x, IcW.y * (1.0 - smoothstep(100.0, 200.0, abs(P.z - v.y))) * (1.0 - smoothstep(0.48, 0.499, e)));
+}
 // 掛在太陽上的材質（Light Function）用。WCm：引擎座標（X＝北、Y＝東，cm，已還原成平面座標）；SunD：指向太陽（引擎座標）；WindM：東、北
-float AzrSun_Lit(float3 WCm, float3 SunD, float2 WindM, float VolOn, float K, Texture3D VolS, Texture3D VolV, AZRSM_ARGS, AZRH_ARGS)
+float AzrSun_Lit(float3 WCm, float3 SunD, float2 WindM, float VolOn, float K, AZRIC_ARGS, Texture3D VolS, Texture3D VolV, AZRSM_ARGS, AZRH_ARGS)
 {
 	float3 P = WCm * 0.01; if (!(P.z > -60.0 && P.z < 25000.0 && abs(P.x) < 400000.0 && abs(P.y) < 400000.0)) return 1.0;      // 天空、海底：不用算
-	return AzrSun_Vol(F3(P.y - WindM.x, P.x - WindM.y, max(P.z, 0.0)), F3(SunD.y, SunD.x, SunD.z), VolOn, K, VolS, VolV, AZRSM_PASS, AZRH_PASS);
+	return AzrSun_Vol(F3(P.y - WindM.x, P.x - WindM.y, max(P.z, 0.0)), F3(SunD.y, SunD.x, SunD.z), VolOn, K, AzrIC_Read(P, AZRIC_PASS), VolS, VolV, AZRSM_PASS, AZRH_PASS);
 }
 #if PIXELSHADER && MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED
 #define AZRSS_P SingleLayerWater.ForwardDirLightCloudShadow
@@ -88,7 +111,7 @@ float AzrSea_Tap(float2 Uv) { return 1.0 / (1.0 + AZRSS_K * AZRSS_P.CloudShadowm
 float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, float VolK, Texture3D VolS, Texture3D VolV, AZRSM_ARGS, AZRH_ARGS)
 {
 	float3 Ln = View.DirectionalLightDirection.xyz;
-	if (VolOn > 0.5) return AzrSun_Vol(F3(P0Cm.y * 0.01 - WindM.x, P0Cm.x * 0.01 - WindM.y, 0.0), F3(Ln.y, Ln.x, Ln.z), VolOn, VolK, VolS, VolV, AZRSM_PASS, AZRH_PASS);
+	if (VolOn > 0.5) return AzrSun_Vol(F3(P0Cm.y * 0.01 - WindM.x, P0Cm.x * 0.01 - WindM.y, 0.0), F3(Ln.y, Ln.x, Ln.z), VolOn, VolK, F2(0.0, 0.0), VolS, VolV, AZRSM_PASS, AZRH_PASS);
 	if (AZRSS_P.CloudShadowmapStrength <= 0.0) return 1.0;
 	float4 c = mul(float4(CamRelCm + ResolvedView.TranslatedWorldCameraOrigin, 1.0), AZRSS_P.CloudShadowmapTranslatedWorldToLightClipMatrix);
 	float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5; uint w = 1, h = 1; AZRSS_P.CloudShadowmapTexture.GetDimensions(w, h);

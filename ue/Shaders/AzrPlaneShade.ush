@@ -11,7 +11,8 @@ static const float AZRPS_DEEP = 0.03;      // 往雲裡每公尺散掉多少
 static const float AZRPS_MAX = 0.75;       // 影子正中間最多擋掉直射光幾成：雲面自己也會把光散進影子
 // 一段（a～b）被一個寬 w 的邊糊過以後，x 這裡還有幾成
 float AzrPlane_Bar(float x, float a, float b, float w) { return saturate((x - a) / w + 0.5) - saturate((x - b) / w + 0.5); }
-float AzrPlane_Sun(float3 D, float3 L, float InCloudM, float4 Pos, float4 Fwd, float4 Up)
+//   MaxK＝影子正中間最多擋掉幾成；MinW＝邊最窄多寬（m）
+float AzrPlane_SunK(float3 D, float3 L, float InCloudM, float4 Pos, float4 Fwd, float4 Up, float MaxK, float MinW)
 {
 	float t = -dot(D, L);      // 飛機在往太陽的方向上多遠
 	if (Pos.w <= 0.0 || t < AZRPS_NEAR) return 1.0;
@@ -21,10 +22,18 @@ float AzrPlane_Sun(float3 D, float3 L, float InCloudM, float4 Pos, float4 Fwd, f
 	float rl = max(length(r), 0.12), fl = max(length(f), 0.12); r /= rl; f /= fl;
 	float c = dot(r, f), k = 1.0 / max(1.0 - c * c, 0.15), a = dot(q, r), b = dot(q, f);
 	float y = (a - b * c) * k, x = (b - a * c) * k;      // 在兩軸上各走多遠（已縮短的長度）
-	float w = max(t * 0.0093, 5.0), wx = w / fl, wy = w / rl; x /= fl; y = abs(y / rl);      // 換回機身自己的公尺；糊的寬度跟著換
+	float w = max(t * 0.0093, MinW), wx = w / fl, wy = w / rl; x /= fl; y = abs(y / rl);      // 換回機身自己的公尺；糊的寬度跟著換
 	float Tip = max(Fwd.w, 5.0), Sw = (9.8 - Tip) * 1.6;
 	float s = AzrPlane_Bar(x, -8.5, 9.0, wx) * AzrPlane_Bar(y, -1.9, 1.9, wy);      // 機身、進氣道
 	s = max(s, AzrPlane_Bar(x + y * (0.36 + Sw * 0.12), -1.6, 1.7, wx) * AzrPlane_Bar(y, -Tip, Tip, wy));      // 主翼
 	s = max(s, AzrPlane_Bar(x + y * 0.55, -7.2, -4.4, wx) * AzrPlane_Bar(y, -5.0, 5.0, wy));      // 平尾
-	return 1.0 - AZRPS_MAX * saturate(s) * smoothstep(AZRPS_NEAR, 2.0 * AZRPS_NEAR, t) * exp(-AZRPS_DEEP * max(InCloudM, 0.0));
+	return 1.0 - MaxK * saturate(s) * smoothstep(AZRPS_NEAR, 2.0 * AZRPS_NEAR, t) * exp(-AZRPS_DEEP * max(InCloudM, 0.0));
+}
+float AzrPlane_Sun(float3 D, float3 L, float InCloudM, float4 Pos, float4 Fwd, float4 Up) { return AzrPlane_SunK(D, L, InCloudM, Pos, Fwd, Up, AZRPS_MAX, 5.0); }
+// 海面、地面上的機影（azr.SunShadowNear）：引擎的影子圖只管鏡頭附近，遠的用上面同一條式子算。
+//   WCm＝引擎座標（X 北、Y 東，cm）；DistM＝離鏡頭多遠；LOn＝指向太陽或月亮（引擎座標）、引擎的影子一定管得到多遠（m，0＝沒開）。那個距離的一半以內不重複，到九成時全由這裡接手
+float AzrPlane_Ground(float3 WCm, float DistM, float4 LOn, float4 Pos, float4 Fwd, float4 Up)
+{
+	if (LOn.w <= 0.0) return 1.0;
+	return lerp(1.0, AzrPlane_SunK(float3(WCm.y, WCm.x, WCm.z) * 0.01 - Pos.xyz, LOn.yxz, 0.0, Pos, Fwd, Up, 1.0, 1.5), smoothstep(0.5 * LOn.w, 0.9 * LOn.w, DistM));
 }
