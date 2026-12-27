@@ -14,6 +14,7 @@ public class AzrWeather : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "HTTP", "ApplicationCore" });
 		// Ground/ 不在 Public/Private 底下：把模組根目錄加進 include 路徑
 		PrivateIncludePaths.Add(ModuleDirectory);
+		PublicIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Ground"));      // 遊戲要問島的地面高度（AzrIslandActor.h）
 		// 純 C++ 檔各自有同名的匿名 namespace 小函式（Wrap360…），合併編譯（unity）會撞名
 		bUseUnity = false;
 	}
