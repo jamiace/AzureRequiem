@@ -18,6 +18,8 @@ public:
 	static bool JetMode();
 	/** 操控版的天空、雲參數（FlightLook）；-AzrPerf 量測也用同一份 */
 	static void ApplyFlightLook(class AAzrWeatherDirector& Director);
+	/** 照時刻選這次飛的雲：8～17 時晴天那份，其他雲海那份。只在起飛、重飛時叫，飛行途中不換 */
+	static void PickSky(class AAzrWeatherDirector& Director, double Hour);
 	/** 命令列 -AzrJet：換成自己操控的 F-14 */
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* C) override;
 };

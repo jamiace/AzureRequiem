@@ -363,7 +363,9 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	[branch] if (q > 0.0)
 	{
 		float4 w = 0.0; UNROLL for (int j = -3; j <= 3; j++) w += Soft.SampleLevel(RingSmp, u + float2(float(j) * 0.0111, 0.0), 0.0);
-		return float4((1.0 - T * (1.0 - q)) * lerp(c1, lerp(w.rgb / max(7.0 - w.a, 1e-3), c1, 0.5), q), T * (1.0 - q));
+		// 左右 24 度都沒有雲的方位沒有雲色可用，不可以當成不透明：會變一條深藍黑的帶子（12-28 雲端 30,000 ft）
+		const float o2 = q * saturate((7.0 - w.a) * 2.0);
+		return float4((1.0 - T * (1.0 - o2)) * lerp(c1, lerp(w.rgb / max(7.0 - w.a, 1e-3), c1, 0.5), o2), T * (1.0 - o2));
 	}
 	return float4((1.0 - T) * c1, T);
 }
