@@ -29,6 +29,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "PipelineStateCache.h"
 #include "Ui/SAzrMenu.h"
 
 namespace { constexpr double SimStep = 1.0 / azrw::plane::PlanePath::Hz; }
@@ -74,9 +75,10 @@ void AAzrJetPawn::BeginPlay()
 	LoadBinds(); Settings.Load(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this); ApplySettings();
 	if (UGameViewportClient* View = GetWorld()->GetGameViewport()) { SAssignNew(Overlay, SAzrJetOverlay); View->AddViewportWidgetContent(Overlay.ToSharedRef(), 1); }
 	Respawn(false); BuildMenu();
+	LoadStart = FPlatformTime::Seconds(); if (FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering"))) { Load.needFrames = 20; Load.needSec = 0; } FParse::Value(FCommandLine::Get(), TEXT("AzrLoadFrames="), Load.needFrames);      // 雲端用處理器算圖一格好幾秒：只等 20 格
 	// 自動測試、錄影直接起飛，其他一律從標題開始
 	if (bUnfocusedOk || TestAt >= 0 || !Auto.way.empty() || FParse::Param(FCommandLine::Get(), TEXT("AzrNoTitle"))) { if (Sound) Sound->Music(FParse::Param(FCommandLine::Get(), TEXT("AzrMusic")) ? 1 : 0); }
-	else { bPaused = bTitle = true; ShowMenu(EAzrPage::Title); if (Sound) Sound->Music(7); }
+	else { bPaused = bTitle = true; ShowMenu(EAzrPage::Loading); }      // 讀取完才開標題、放標題曲（Waiting）
 	FParse::Value(FCommandLine::Get(), TEXT("AzrJetHull="), Hull);      // 測試用：從這個耐久開始（.2＝一撞就墜毀、一路冒濃煙）
 }
 
@@ -243,7 +245,7 @@ void AAzrJetPawn::MenuTick(float Dt)
 	if (bWizardFromMenu && !Wizard.Active()) { bWizardFromMenu = false; if (bPaused) ShowMenu(EAzrPage::Pause); return; }      // 搖桿設定完或取消：回到暫停選單
 	UGameViewportClient* View = GetWorld()->GetGameViewport(); if (View) View->bDisableWorldRendering = bReady && bTitle && Page != EAzrPage::None;      // 標題把整個畫面蓋住，後面的 3D 就不用畫；準備畫面期間照畫
 	if (Page == EAzrPage::None) return; if (!PC->bShowMouseCursor) FreeMouse(true);      // 開場時玩家可能比飛機晚接上
-	FAzrMenuInfo& I = Menu->Info; I.Seconds = FlySeconds; I.Loading = bReady ? 0 : FMath::Max(1, FAzrPrewarm::Get().Count().Y - FAzrPrewarm::Get().Count().X); I.bFrozen = bFrozen; I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
+	FAzrMenuInfo& I = Menu->Info; I.Seconds = FlySeconds; I.bFrozen = bFrozen; I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { I.Hour = Dir->Applied()[azrw::P::TimeHour]; I.Weather = Dir->Target().I(azrw::P::WeatherType); I.bChangingWeather = Dir->IsTransitioning(); }
 	if (Page == EAzrPage::PadTest) { const azr::StickOut O = Mapper.Map(Sticks); azr::RawFlightInput R; R.hasPad = !Sticks.empty(); R.padPitch = O.pitch; R.padRoll = O.roll; R.padYaw = O.yaw; R.padThrottle = O.throttle; R.padBrake = O.brake; R.padL1 = O.l1; R.padR1 = O.r1; I.Input = TestInput.Poll(R, Dt); I.LookX = TestInput.Stick(O.lookX); I.LookY = TestInput.Stick(O.lookY); }
 	if (!bWasActive || IsPanelOpen()) return;      // 切到別的視窗、天氣面板開著時不吃按鍵
@@ -346,11 +348,24 @@ void AAzrJetPawn::ReadKeys(float Dt)
 bool AAzrJetPawn::Waiting()
 {
 	if (bReady) return false;
-	const double Now = FPlatformTime::Seconds();
-	if (FAzrPrewarm::Get().Tick()) { bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = Now + 10; return false; }
-	const FIntPoint N = FAzrPrewarm::Get().Count(); const FString& Why = FAzrPrewarm::Get().Stuck();
-	StatusText = FString::Printf(TEXT("正在準備畫面 %d／%d：%s，好了就起飛"), N.X, N.Y, Why.IsEmpty() ? *FAzrPrewarm::Get().Doing() : *Why); StatusUntil = Now + 5;
-	return true;
+	FAzrPrewarm& Warm = FAzrPrewarm::Get(); azrload::Now N; N.warmReady = Warm.Tick(); const FIntPoint C = Warm.Count(); N.warmDone = C.X; N.warmAll = C.Y;
+	N.sec = FPlatformTime::Seconds(); N.tex = int32(IStreamingManager::Get().GetNumWantingResources()); N.made = PipelineStateCache::GetPSORuntimeCreationStats().TotalPSOCreations;
+	if (LoadLast > 0 && N.sec - LoadLast > LoadWorst) LoadWorst = N.sec - LoadLast;
+	if (LoadLast > 0 && N.sec - LoadLast > 1) UE_LOG(LogTemp, Display, TEXT("讀取中畫面停住 %.1f 秒（%.0f%%，%s）"), N.sec - LoadLast, Load.Percent(), *Warm.Doing());
+	LoadLast = N.sec;
+	const bool bDone = Load.Step(N);
+	// 字照網頁版 main.ts。網頁的「第一次啟動這個版本」「請保持視窗在前景」在這裡不成立，不寫
+	FString T = Load.At() == azrload::Bar::Phase::Warm ? FString::Printf(TEXT("正在預先編譯出擊用的著色器（%s，%d%%，之後出擊就不用再等）"), *Warm.Doing(), int32(Load.Percent()))
+		: Load.At() == azrload::Bar::Phase::Textures ? FString::Printf(TEXT("正在載入 貼圖（還剩 %d 張）"), Load.Textures()) : FString(TEXT("正在上傳貼圖與驗證繪製"));
+	if (const FString Why = Warm.Stuck(); !Why.IsEmpty()) T += TEXT("\n卡住了：") + Why;
+	else if (Load.Stuck()) T += FString::Printf(TEXT("\n卡住了：%s，已經 %.0f 秒沒有進展"), Load.At() == azrload::Bar::Phase::Textures ? *FString::Printf(TEXT("貼圖還剩 %d 張載不完"), Load.Textures()) : TEXT("一直有新的著色器要編譯"), Load.Still());
+	if (Menu.IsValid()) { Menu->Info.LoadPct = Load.Percent(); Menu->Info.LoadText = T; }
+	if (Load.Stuck() && !bLoadStuck) UE_LOG(LogTemp, Error, TEXT("讀取卡住：%s"), *T.Replace(TEXT("\n"), TEXT("　"))); bLoadStuck = Load.Stuck();
+	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
+	if (!bDone) return true;
+	bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = N.sec + 10; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
+	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); if (Sound) Sound->Music(7); }
+	return false;
 }
 
 void AAzrJetPawn::FitResolution()
