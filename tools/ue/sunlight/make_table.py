@@ -13,8 +13,4 @@ f.write("// tools/ue/sunlight/make_table.py 產生，不要手改。每列：太
 for r in out: f.write("\t{" + ", ".join("%.5g" % v for v in r) + "},\n")
 f.write("};\n// 天空切成高（35 度以上）；中（10～35）、低（0～10）離太陽方位 0／45／90／135／180 度。見 AzrVolSun_Band\nstatic const double kTrueSunBand[%d][34] = {\n" % len(EL))
 for r in ban: f.write("\t{" + ", ".join("%.5g" % v for v in r) + "},\n")
-f.write("};\n"); f.close()
-f = open(L.HERE + "/../../../ue/Source/AzrWeatherShaders/Private/AzrAirDirect.inc", "w", encoding="utf-8", newline="\n")      # 雲底下的空氣要扣的比例
-f.write("// tools/ue/sunlight/make_table.py 產生，不要手改。每列：太陽高度（度）；空氣的光裡太陽直接照到佔幾成 RGB，視線高 .3、4、12 度，各和太陽夾 1、6、14、28、60 度（light.py 的 direct_share）\nstatic const int kAirDirectRows = %d;\nstatic const double kAirDirect[%d][46] = {\n" % ((len(L.SHADEEL),) * 2))
-for el in L.SHADEEL: f.write("\t{" + ", ".join("%.4g" % v for v in np.r_[el, L.direct_share(el).ravel()]) + "},\n")
-f.write("};\n"); f.close(); print(len(EL), "列")
+f.write("};\n"); print(len(EL), "列")

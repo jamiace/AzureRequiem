@@ -260,18 +260,11 @@ float3 AzrM_Sea(AzrM K, Texture2D Map, Texture3D Noise, Texture2D Shore, Sampler
 	float foam = saturate(edge * (0.35 + wv) - 0.25 + 1.6 * abs(w.y)) * edge * step(0.5, K.ShoreBox.w);
 	return lerp(c, 0.72 * (sunS * max(K.Sun.z, 0.03) * sh * 0.32 + amb), foam * 0.85);
 }
-/** 平的世界看到的天空（同電腦版 AzrFlatSky.ush、AzrSkyView.usf）：方向抬多少，太陽、月亮就跟著放低多少，圓盤仍在打光的方向 */
-float3 AzrM_FlatSky(AzrM K, float h, float3 dir, float px, int n, bool disk)
-{
-	const float k = AzrFlatSky_K(K.Sun.z), a = AzrFlatSky_Alt(h, k), low = sin(k * max(AzrFlatSky_Dip(a) - 0.0009, 0.0)); AzrM Q = K;
-	Q.Sun = K.Sun.z > 0.0 ? AzrFlatSky_Dir(K.Sun, a, k) : normalize(K.Sun - float3(0.0, 0.0, low)); Q.Moon = K.Moon.z > 0.0 ? AzrFlatSky_Dir(K.Moon, a, k) : normalize(K.Moon - float3(0.0, 0.0, low));
-	return AzrM_Sky(Q, a, AzrFlatSky_Dir(dir, a, k), px, n, disk);
-}
 /** 遠霧：越遠越換成那個方位海平線的天空色（同電腦版 AzrFlatSky.ush） */
 float3 AzrM_Veil(AzrM K, float3 c, float3 cam, float3 dir, float t, float2 pix)
 {
 	float k = AzrFlatSky_Veil(t); if (k < 0.004) return c;
-	return lerp(c, AzrM_FlatSky(K, cam.z, float3(dir.xy, 0.0), 0.02, 6, false), k);
+	return lerp(c, AzrM_Sky(K, cam.z, AzrFlatSky_Dir(float3(dir.xy, 0.0), cam.z), 0.02, 6, false), k);
 }
 /** 每個像素一個抖動值，每格再換一次（時間抗鋸齒會把它平均掉） */
 float AzrM_Jit(AzrM K, float2 pix) { return frac(52.9829189 * frac(dot(pix + 5.588238 * K.Frame, float2(0.06711056, 0.00583715)))); }
@@ -314,7 +307,7 @@ float3 AzrM_SkyPixel(AzrM K, Texture2D Map, Texture3D Noise, Texture2D Shore, Sa
 		tmax = ts; float3 tr, air = AzrM_Air(K, cam.z, dir, ts, 6, false, tr);
 		L = AzrM_Sea(K, Map, Noise, Shore, S, cam, dir, ts, px) * tr + air; L = AzrM_Veil(K, L, cam, dir, ts, pix);
 	}
-	else L = AzrM_FlatSky(K, cam.z, dir, px, 9, true);
+	else L = AzrM_Sky(K, cam.z, AzrFlatSky_Dir(dir, cam.z), px, 9, true);
 	bool above = cam.z > 500.0;      // 飛在霧的上面：霧先畫、雲再蓋上去
 	if (above) L = AzrM_FogRain(K, L, cam.z, dir.z, min(tmax, 60000.0), pix, true, false);
 	float4 ci = AzrM_Cirrus(K, Map, S, cam, dir, tmax), cl = AzrM_Clouds(K, Map, Noise, S, cam, dir, tmax, j, K.Steps);
