@@ -388,6 +388,7 @@ float StopT;
 float MsOcc;
 float4 PhaseG;           // x＝g、y＝g2、z＝混合、w＝二階的方向性
 float Fast;              // 1＝空的、很薄的地方走大步、隔遠一點才打光；0＝照原本密密地走（核對用）
+float FwdK;            // 逆光雲邊補幾成（AzrVolSun_Fwd；azr.CloudPass.Fwd）
 float LightTau;          // 累積多濃打一次光
 Texture3D VolSun;        // 散射兩次以上的陽光，打光組先算好的（AzrVolSun_Baked）；SunVol.z＝0 不用
 float4 SunVol;           // 同 MPC_AzrTrueSun 的 SunVol
@@ -742,6 +743,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AzrPDetail = Detail;
 			// 這條視線的雲平均多遠：照「看得到多少」平均。引擎照「走了幾公尺」平均，前面的雲擋掉 98% 之後，後面一百公里的雲還是把平均拉到幾十公里外，近處的灰雲就罩上一層遠方的白霧
 			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
+			[branch] if (FwdK > 0.0 && SunVol.z > 0.0) o.Sky += (e0 * AzrVolSun_Fwd(dot(d, L0), 0.75 * x0) + e1 * AzrVolSun_Fwd(dot(d, L1), 0.75 * x1)) * (FwdK * alb / AZR_SL_ALBEDO);      // 逆光的雲邊：轉過一兩次小彎、還是朝前走的陽光。.75＝光會往薄的那邊漏，實際擋掉的比直直量的少（對光子追蹤配的，15:48）【提案】
 			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
 		}

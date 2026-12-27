@@ -116,7 +116,7 @@ class Air:
         k = U.flatk(sunel)
         if k <= 0: return s.k.sky(az - s.az, el, h, 32)
         K = copy.copy(s.k); e = np.radians(float(U.flatel(s.el, h, k, True))); K.sun = np.array([np.cos(e), 0., np.sin(e)]); return K.sky(az - s.az, U.flatel(el, h, k), max(U.flatalt(h, k), .002), 32)
-    def aerial(s, az, el, d, h): return s.k.aerial(az - s.az, el, d, h, 16)
+    def aerial(s, az, el, d, h): i, t = s.k.aerial(az - s.az, el, d, h, 16); return i, np.repeat(t.mean(-1, keepdims=True), 3, -1)      # 引擎的空氣透視只存一個「透過幾成」（三色平均，SkyAtmosphere.usf 的 RenderCameraAerialPerspectiveVolumeCS）。以前這裡分三色算，17:58 的濃霧擋紅綠多、擋藍少，離線就比遊戲紫，遊戲拍出來偏青綠（12-27）
     def grid(s): a, e = np.meshgrid(np.arange(12) * 30. + 15, np.degrees(np.arcsin((np.arange(16) + .5) / 16))); return s.k.sky(a, e, .1, 24)
     def direct(s): return s.k.E * s.k.sun_trans(.1) * max(np.sin(np.radians(s.el)), 0)
     def ground(s): return s.k.E * s.k.sun_trans(0.0) * max(np.sin(np.radians(s.el)), 0) + s.k.irradiance(0.0)
@@ -280,9 +280,10 @@ def litmean(vol, el, sdir):
     if w > 0 and k not in _lit: n = tempfile.mktemp(dir=TMP); np.array(sdir, "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); _lit[k] = np.fromfile(n + ".o", "f4"); os.remove(n + ".j"); os.remove(n + ".o")
     op = float(_lit[k][9]) if k in _lit else None
     if op is None: n = tempfile.mktemp(dir=TMP); np.array(vec(0, 45), "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); op = float(np.fromfile(n + ".o", "f4")[9]); os.remove(n + ".j"); os.remove(n + ".o")
+    op0 = op      # 還沒調過的：這片雲多疏，決定 LITSOFT 用多少。厚雲（試作6 .53）不放軟：放軟時一成半的陽光變四成，太陽被雲擋住，下面的空氣和島還是一團橘（12-27，17:50、3,000 ft）
     op += (1 - op) * float(ss((el - 5) / 3))      # 第十個＝天空彈來彈去的光穿過這片雲剩幾成；太陽 8 度以上不扣
     if w == 0: return np.array(DUSKLIT + (0., op))
-    m = np.r_[_lit[k][:8] ** (1 - LITSOFT * (1 - float(ss((el - 5) / 3)))), _lit[k][8]]; return np.r_[np.array(DUSKLIT + (0.,)) * (1 - w) + m * w, op]
+    m = np.r_[_lit[k][:8] ** (1 - LITSOFT * (1 - float(ss((el - 5) / 3))) * float(ss((op0 - .6) / .3))), _lit[k][8]]; return np.r_[np.array(DUSKLIT + (0.,)) * (1 - w) + m * w, op]
 
 
 def undershade(el, camz, k):
