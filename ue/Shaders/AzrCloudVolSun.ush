@@ -122,7 +122,12 @@ float3 AzrVolSun_MidSky(AzrSkySix S, float3 d, float tau)
 	const float mu = abs(d.z), O = 0.45 + mu / (0.04 + 0.03 * tau + 0.008 * tau * tau), on = O / (1.0 + O), x = smoothstep(0.3, 0.95, mu), hi = x + (0.72 - x) * tau / (tau + 0.7), ck = 1.0 / (1.0 + 0.45 * tau);
 	const float r = 1.0 / max(sqrt(d.x * d.x + d.y * d.y), 1e-4), cu = (d.x * -0.907044 + d.y * 0.421036) * r, cv = (d.x * 0.421036 + d.y * 0.907044) * r;      // 貼圖的 U 軸、V 軸，同 AzrVol_Uvw
 	const float3 mid = lerp((AzrBand[1] + AzrBand[2] + AzrBand[3] + AzrBand[4]) * 0.25, (cu > 0.0 ? AzrBand[1] : AzrBand[2]) * (cu * cu) + (cv > 0.0 ? AzrBand[4] : AzrBand[3]) * (cv * cv), ck);
-	return lerp(S.Down, AzrBand[0] * hi + mid * (1.0 - hi), d.z > 0.0 ? on : 1.0 - on);
+	const float3 up = AzrBand[0] * hi + mid * (1.0 - hi); if (d.z >= 0.0) return lerp(S.Down, up, on);
+	// 從雲上面平平看過去，光從哪裡來和從下面看不一樣（平板雲光子追蹤，視線往下 1～25 度、厚 .6～1.5）：一到三成是正前方海平線那條亮帶，往太陽看就是金的；三到八成是下面，下面是曬得到太陽的雲頂、露出來的海和中間的空氣，
+	//   不是低雲底下那片陰影裡的海。離線從 6.2 km 往下量，太陽 0～10 度都是 S.Down 的 3 倍上下。以前兩個都漏掉，只剩頭上的藍天，海平線那排中層雲的雲底變成藍的（12-27，17:50、30,000 ft）
+	const float Oa = 0.45 + 0.45 * mu / (0.04 + 0.03 * tau + 0.008 * tau * tau), dn = Oa / (1.0 + Oa), lw = 0.29 * exp(-mu / 0.12);
+	const float3 low = (cu > 0.0 ? AzrBand[5] : AzrBand[6]) * (cu * cu) + (cv > 0.0 ? AzrBand[8] : AzrBand[7]) * (cv * cv);
+	return lerp(lerp(up, S.Down, 1.0 - on), S.Down * (3.0 * dn) + low * lw + up * max(1.0 - dn - lw, 0.0), smoothstep(0.0, 0.03, -d.z));
 }
 // 中層雲的陽光（同上，低太陽才用）：回傳每 1 lux 亮多少。ph＝直接照到的那一次散射（主相位）、tau＝往太陽隔著多厚。
 //   原本用引擎的「多重散射那一階」，遮擋只算 1.6%，陽光穿過整片雲漏到暗處，暗面被染成褐色。這裡第二次以後的散射改成仍往前、每單位厚度擋 12%。
@@ -133,6 +138,14 @@ float AzrVolSun_MidLit(float cs, float ph, float tau, float lz, float dz)
 	const float q = 1.64 - 1.6 * cs, hg8 = 0.36 / (12.566371 * q * sqrt(q));      // HG(.8)
 	return (0.3 + 0.2 * smoothstep(-0.02, 0.02, lz)) * (ph * exp(-tau) + 2.0 * hg8 * exp(-lerp(0.12, 0.75, smoothstep(0.0, 0.02, -dz) * smoothstep(0.0, 0.02, lz)) * tau));
 }
+// 白天朝太陽看中層雲（同上，回傳每 1 lux 亮多少）。原本那條（引擎第二階，遮擋只算 1.6%，朝太陽再乘三倍）越厚越亮，厚的中間也是死白、像剪貼上去的；真的雲厚了會把太陽擋掉、發灰，亮的是薄邊（12-27，15:48、17,000 ft）。
+//   對平板雲光子追蹤配：太陽 15～55 度、厚 .3～8、從下面看，靠太陽那邊中位 .98 倍。只在離太陽 45 度內用，18 度內全用；其他方向照舊
+float AzrVolSun_MidDay(float cs, float ph, float tau)
+{
+	const float a = 1.5 - 1.414 * cs, b = 1.0756 - 0.55 * cs;      // HG(.707)、HG(.275)
+	return ph * exp(-tau) + (0.327 * 0.5 / (a * sqrt(a)) * exp(-0.1 * tau) + 0.388 * 0.924 / (b * sqrt(b))) / 12.566371;
+}
+float AzrVolSun_MidDayK(float cs) { return (1.0 - AzrBandK) * smoothstep(0.70, 0.95, cs); }
 AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float3 d, float cs, float lz, AzrSkySix Six)
 {
 	AzrVolSunPt o; float S = h.Tot / max(abs(lz), 0.026);
