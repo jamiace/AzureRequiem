@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """自己算出來的樹叢網格（不用任何外部素材）：每個檔是一叢樹（樹幹、枝條、一片片小枝葉、林下灌木），給島的植被用。
-  A 闊葉混合、B 平頂寬冠、C 松、D 灌叢（陡坡、林緣、草地）、E 高矮差很多的雜木
+  A 闊葉混合、B 平頂寬冠、C 松、D 灌叢（陡坡、林緣、草地）、E 竹叢（導演 12-20：第一、二關島上也要用第三關的樹種，低處成片竹林）
 樹冠＝好幾團大小不一的葉叢，每團是許多朝外、有點歪的小枝，一枝 5 片葉子（一片兩個三角形，約 0.15～0.45 m），裡面墊一顆暗的粗塊擋住空隙。近看是碎葉，不是光滑圓球（r34 近看退件）。數值都是【提案】
 
 用法：python tools/ue/make_grove_meshes.py <輸出資料夾> [每枝幾片葉子，預設 5；手機用 1]   → SM_AzrGrove_A～E.obj（單位 cm、Z 向上）
@@ -35,9 +35,10 @@ class Mesh:
         d = unit(b - a); x = unit(np.cross(d, [.3, .9, .2])); y = np.cross(d, x); w = np.arange(5) * 2 * np.pi / 5; ring = np.cos(w)[:, None] * x + np.sin(w)[:, None] * y
         i = np.arange(5); j = (i + 1) % 5; self.add(np.concatenate([a + ring * ra, b + ring * rb]), np.concatenate([ring, ring]), u, .02, np.concatenate([np.stack([i, j, i + 5], 1), np.stack([j, j + 5, i + 5], 1)]))
 
-    def clump(self, r, c, rad, n, size, u, top, low, squash=.72):
+    def clump(self, r, c, rad, n, size, u, top, low, squash=.72, core=True):
         """一團葉叢：中心 c、半徑 rad、n 片小枝葉。top、low＝整棵樹的頂和底，決定明暗"""
-        core = ICO_V * rad * .80 * [1, 1, squash] * (1 + .3 * (r.random((12, 1)) - .5)) + c; self.add(core, ICO_V, u, .30, ICO_F)
+        blob = ICO_V * rad * .80 * [1, 1, squash] * (1 + .3 * (r.random((12, 1)) - .5)) + c
+        if core: self.add(blob, ICO_V, u, .30, ICO_F)
         d = unit(r.normal(size=(n, 3)) + [0, 0, .35]); rr = rad * (.72 + .42 * r.random(n) ** .8) * (1 + .16 * np.sin(3 * np.arctan2(d[:, 1], d[:, 0]) + 6.3 * r.random()))
         p = c + d * rr[:, None] * [1, 1, squash]; m = unit(d + .85 * r.normal(size=(n, 3)) * .6); x = unit(np.cross(m, r.normal(size=(n, 3)))); y = np.cross(m, x); s = size * r.uniform(.6, 1.35, n)[:, None] * 1.05
         nn0 = unit(d * .75 + m * .45 + [0, 0, .15]); h = np.clip((p[:, 2] - low) / max(top - low, .1), 0, 1); vis = (.50 + .32 * h + .22 * np.clip(d[:, 2], -.6, 1)) * r.uniform(.84, 1.10, n)
@@ -78,18 +79,27 @@ def shrub(M, r, x, y, H):
     for i in range(k): M.clump(r, np.array([x + r.normal() * H * .42, y + r.normal() * H * .42, H * r.uniform(.30, .52)]), H * r.uniform(.42, .68), int(np.clip(38 * H, 30, 80)), .34 + .07 * H, u, H, -.2, .70)
 
 
+def bamboo(M, r, x, y, H):
+    """一叢竹子：十幾根細竿從一處散開，越高越往外彎，梢頭下垂；葉子只長在上面三分之二，一撮撮往下掛"""
+    for i in range(int(r.integers(9, 13))):
+        u, w, h = r.uniform(), r.uniform(0, 6.283), H * r.uniform(.58, 1.12); o = np.array([np.cos(w), np.sin(w), 0]); a = np.array([x, y, 0]) + o * r.uniform(.1, 1.0); b = h * r.uniform(.14, .42)
+        at = lambda t: a + o * b * t ** 2.6 + [0, 0, h * (t - .16 * t ** 6)]; P = [at(t) for t in (0, .3, .55, .78, 1.)]; P[0] = P[0] - [0, 0, 3.]
+        for j in range(4): M.stick(P[j], P[j + 1], .075 * (1 - .2 * j), .075 * (1 - .2 * (j + 1)), u)
+        for t in np.linspace(.46, 1.02, 7) + r.uniform(-.03, .03, 7): M.clump(r, at(t) + o * r.uniform(-.1, .3) - [0, 0, .2], (.80 - .75 * abs(t - .66)) * r.uniform(.75, 1.2), 20, .60, u, H, H * .2, 1.25, i % 3 == 0 and t < .8)
+
+
 def ring(r, i, n, R):
     w = i * 2.4 + r.uniform(-.45, .45); q = (i / max(n - 1, 1)) ** .5 * R; return np.cos(w) * q, np.sin(w) * q
 
 
 def grove(kind, seed):
-    r = np.random.default_rng(seed); M = Mesh(); n = dict(A=6, B=4, C=7, D=0, E=8)[kind]
+    r = np.random.default_rng(seed); M = Mesh(); n = dict(A=6, B=4, C=7, D=0, E=7)[kind]
     for i in range(n):
         x, y = ring(r, i, n, 9.5)
         if kind == "A": H = r.uniform(6.5, 12.5); broad(M, r, x, y, H, H * r.uniform(.38, .52))
         elif kind == "B": H = r.uniform(7.5, 11.5); broad(M, r, x, y, H, H * r.uniform(.50, .64), 1.)
         elif kind == "C": H = r.uniform(7., 16.); pine(M, r, x, y, H, H * r.uniform(.20, .27))
-        else: H = (14.5, 5., 9.5, 4., 7., 11.5, 3.6, 5.5)[i] * r.uniform(.88, 1.12); broad(M, r, x, y, H, H * r.uniform(.32, .46))
+        else: bamboo(M, r, x, y, r.uniform(9., 14.))
     for i in range(16 if kind == "D" else 7):      # 灌木：D 整叢都是；其他種在樹腳外圍，填林下的空地
         x, y = ring(r, i, 16, 9.5) if kind == "D" else (lambda w, q: (np.cos(w) * q, np.sin(w) * q))(r.uniform(0, 6.3), r.uniform(5., 13.)); shrub(M, r, x, y, r.uniform(1.1, 3.4) if kind == "D" else r.uniform(.9, 2.2))
     return M.arrays()
