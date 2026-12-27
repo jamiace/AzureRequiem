@@ -119,6 +119,8 @@ public:
 	void ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bForSun) const;
 	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
 	bool IsleShadowReplacesCasters() const;
+	/** 太陽的山影圖交給雲的繪製步驟：山影裡的空氣也照不到太陽 */
+	void FillIsleShadow(struct FAzrCloudPassInput& In) const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);

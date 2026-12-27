@@ -1605,6 +1605,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.AirR = FVector3f(SkyComp->RayleighScattering.R, SkyComp->RayleighScattering.G, SkyComp->RayleighScattering.B) * SkyComp->RayleighScatteringScale;
 		In.AirM = FVector4f(FVector3f(SkyComp->MieScattering.R, SkyComp->MieScattering.G, SkyComp->MieScattering.B) * SkyComp->MieScatteringScale, SkyComp->MieAnisotropy);
 	}
+	FillIsleShadow(In);
 	if (ShHave > 0 && ShRT.Num() == 3)      // 耶穌光：同一組雲影圖，數字同 ApplyCloudShadowMap
 	{
 		In.Sh[0] = ShRT[ShPrev]; In.Sh[1] = ShRT[ShCur]; In.ShC = FVector4f(float(ShCenter[ShPrev].X), float(ShCenter[ShPrev].Y), float(ShCenter[ShCur].X), float(ShCenter[ShCur].Y));

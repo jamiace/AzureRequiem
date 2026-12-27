@@ -4,6 +4,7 @@
 //   開著時島和樹不必再投引擎的影子，引擎的影子圖只剩飛機、船這些會動的東西，每格照算
 #include "AzrWeatherDirector.h"
 #include "Async/ParallelFor.h"
+#include "AzrCloudPass.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Core/AzrIslandShadow.h"
 #include "Core/AzrTrueSun.h"
@@ -202,4 +203,13 @@ void AAzrWeatherDirector::ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bF
 		Mid->SetScalarParameterValue(TEXT("AzrIsMix"), float(S.Mix));
 	}
 	Mid->SetVectorParameterValue(TEXT("AzrIsBox"), Box);
+}
+
+void AAzrWeatherDirector::FillIsleShadow(FAzrCloudPassInput& In) const
+{
+	if (!IsleSh || !IsleSh->bHave || !IsleSh->bSun) return;
+	const FAzrIsleShadowState& S = *IsleSh;
+	const auto Ax = [](const azrw::IsleShadowMap& M) { return FVector4f(float(M.ux), float(M.uy), float(M.tanDark), float(M.tanLit)); };
+	In.Mt[0] = IsleShTex[S.A]; In.Mt[1] = IsleShTex[S.B]; In.MtAx[0] = Ax(S.Map[S.A]); In.MtAx[1] = Ax(S.Map[S.B]); In.MtMix = float(S.Mix);
+	In.MtBox = FVector4f(float(S.Area.cx), float(S.Area.cy), float(S.Area.sizeM), 1.f);
 }
