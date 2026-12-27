@@ -107,7 +107,7 @@ float3 AzrAir_NightTone(float3 C, float White, float W, float2 Uv, float4 I0, fl
 	// 網頁的對比 1.12 會把 .045（11／255）以下切成全黑，垂尾的圖案就不見了；.14 以下改成慢慢收到 0（接點高度接得上）
 	const float3 sc = lerp(l.xxx, s, 0.80) * lerp(float3(0.76, 0.90, 1.20), float3(0.90, 0.98, 1.12), smoothstep(0.02, 0.6, l)), sn = lerp((sc - 0.42) * 1.12 + 0.42, 0.1064 * pow(max(sc, 1e-5) / 0.14, 1.2), step(sc, 0.14));
 	// 垂尾的凹凸映到月亮時，深藍的金屬漆把月光染成純藍，螢幕上是一兩個刺眼的藍點（20:12 右垂尾）。月光本身是偏藍的白，所以藍色超過「亮度的 2.4 倍」的那一截收掉，分一點給紅、綠，變成暗暗的月光反光；灰機身約 1.9 倍，碰不到【我們訂的】
-	float3 g0 = saturate(AzrTone_Contrast(sn, KP, AE)); const float Bx = max(g0.z - 2.4 * dot(g0, float3(0.2126, 0.7152, 0.0722)) - 0.04, 0.0); g0 += Bx * float3(0.22, 0.25, -1.0);
+	float3 g0 = saturate(AzrTone_Contrast(sn, KP, AE)); const float Bx = max(g0.z - 2.4 * dot(g0, float3(0.2126, 0.7152, 0.0722)) - 0.02, 0.0); g0 += Bx * float3(0.22, 0.25, -1.0);
 	const float3 g = (1.0 - 0.30 * smoothstep(0.06, 0.42, dot(vq, vq))) * g0, t = lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g));
 	// Unreal 的調色在 AP1 色域做，前面加飽和度 1.12、後面去飽和和修藍，三色會互相混，只逐色反算的話紅會少一半以上：反算前後各乘一個矩陣。矩陣由 tools/ue/f14/night_tone_fit.py 照引擎算式擬合（夜裡的藍色差 5／255 以內）
 	const float3 q = max(float3(dot(t, float3(0.57791, 0.40959, 0.11049)), dot(t, float3(-0.64667, 1.34083, 0.07634)), dot(t, float3(0.39226, -0.72680, 1.07535))), 0.0), x = AzrTone_Inv(q, I0, I1);
