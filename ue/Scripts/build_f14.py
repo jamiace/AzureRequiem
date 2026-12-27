@@ -150,9 +150,9 @@ def boom(mpc):
     mat, g, (a, b, c, d) = begin("M_AzrBoom", [("blend_mode", U.BlendMode.BLEND_ALPHA_COMPOSITE), ("apply_cloud_fogging", True)])
     env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     ins = [("Uv", a), ("KC", b), ("AR", c), ("GB", d), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), ("Env", env)]
-    for n, t in (("Puff", "Puff"), ("Wisp", "Wisp"), ("ExA", "Ex00"), ("ExB", "Ex01"), ("ExBig", "Ex02"), ("Ball", "Ball")):
+    for n, t in (("Puff", "Puff"), ("Wisp", "Wisp"), ("ExA", "Ex00"), ("ExB", "Ex01"), ("ExBig", "Ex02"), ("Ball", "Ball"), ("Flame", "Flame")):
         e = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(e, "parameter_name", n); bw.setp(e, "texture", bw.EAL.load_asset(DIR + "/T_F14_FX_" + t)); bw.setp(e, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR); ins.append((n, e))
-    call = "AzrBoom_Shade(Uv, KC, AR.x, float3(AR.y, GB), V, View.OneOverPreExposure, Puff, PuffSampler, Wisp, WispSampler, ExA, ExASampler, ExB, ExBSampler, ExBig, ExBigSampler, Ball, BallSampler, Env, EnvSampler, ToneF0, ToneF1, ToneI0, ToneI1)"
+    call = "AzrBoom_Shade(Uv, KC, AR.x, float3(AR.y, GB), V, View.OneOverPreExposure, Puff, PuffSampler, Wisp, WispSampler, ExA, ExASampler, ExB, ExBSampler, ExBig, ExBigSampler, Ball, BallSampler, Flame, FlameSampler, Env, EnvSampler, ToneF0, ToneF1, ToneI0, ToneI1)"
     ins += tone(g); ins.append(("Keep", keep(g)))      # 前面的雲擋掉幾成
     g.prop(g.custom("爆炸的顏色", "return Keep * %s.rgb;" % call, ins, F3, include=H), P.MP_EMISSIVE_COLOR); g.prop(g.custom("擋掉多少背景", "return Keep * %s.a;" % call, ins, F1, include=H), P.MP_OPACITY); finish(mat)
     mat, g, (a, b, c, d) = begin("M_AzrBoomWave", [("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("refraction_method", U.RefractionMode.RM_2D_OFFSET)]); const(g, P.MP_OPACITY, 0.0)

@@ -17,6 +17,7 @@ enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Cr
 struct FAzrMenuHost
 {
 	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, Range, Battle, AutoFly, StickWizard, Shot, TakeoffFile, TestRumble, TestTriggers;
+	TFunction<void(int32 Slot, int32 Dir)> Arm;      // 換標準飛彈（0）、特殊兵裝（1、2）
 	TFunction<void()> Changed;      // 設定改了：套用並存檔
 	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
 };
@@ -24,6 +25,7 @@ struct FAzrMenuHost
 struct FAzrMenuInfo
 {
 	double Seconds = 0, Score = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false, bRange = false, bBattle = false, bAutoFly = false; FString Gpu, Version, PadProblem;
+	FString Arms[3];      // 現在帶的標準飛彈、特殊兵裝
 	double LoadPct = 0; FString LoadText = TEXT("正在載入 場景");      // 讀取畫面：0～100、下面那幾行字（用換行分開）
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
 };

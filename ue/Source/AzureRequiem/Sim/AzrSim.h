@@ -190,15 +190,19 @@ private:
   void capsized(GroundUnit& gu);
   bool nukeFreeze(Aircraft& ac);
 public:
+  /** 照翻滾的角速度把姿態轉 dt 秒（網頁版寫在 updateBlast 裡；玩家的姿態由外面算，所以分出來共用） */
+  static void Spin(FlightState& s, const Vector3& tumble, double dt);
+  /** 電磁干擾之後真正送進飛行模型的操縱量（網頁版寫在 step 裡） */
+  ControlInput nukeInput(Aircraft& ac, const ControlInput& raw, double dt);
   double nukeInterference(Aircraft& ac);
 private:
   struct EmpDrop { double until, next; std::string channel; /* 'throttle' | 'brake' */ };
   std::map<Aircraft*, EmpDrop> empPowerDropouts;      // 網頁版 WeakMap
-  void nukePowerDropout(Aircraft& ac, double strength);
+  std::string nukePowerDropout(Aircraft& ac, double strength);
   struct EmpGust { double end; Vector3 current, target; };
   std::map<Aircraft*, EmpGust> empGusts;
 public:
-  void nukeGust(Aircraft& ac, double dt);
+  const Vector3& nukeGust(Aircraft& ac, double dt);
   void stepDrone(double dt);
 private:
   void updateNukeWaves(double dt, bool bldOnly = false);

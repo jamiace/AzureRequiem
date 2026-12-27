@@ -18,10 +18,10 @@ AZR_ROUND_MATH=1 node tools/ue/run-ts.mjs tools/ue/export-enemies.ts "$OUT"
 echo "== 編譯"
 $CXX tools/ue/sim_data_parity_test.cpp $S/AzrSimData.cpp $S/AzrJson.cpp -o "$OUT/dataparity"
 $CXX tools/ue/terrain_parity_test.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp -o "$OUT/terrparity"
-$CXX tools/ue/aircraft_parity_test.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp $S/AzrSim.cpp $S/AzrAIController.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o "$OUT/acparity"
-$CXX tools/ue/weapon_parity_test.cpp $S/AzrSim.cpp $S/AzrAIController.cpp $S/AzrRange.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o "$OUT/wpnparity"
+$CXX tools/ue/aircraft_parity_test.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp $S/AzrSim.cpp $S/AzrSimNuke.cpp $S/AzrAIController.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o "$OUT/acparity"
+$CXX tools/ue/weapon_parity_test.cpp $S/AzrSim.cpp $S/AzrSimNuke.cpp $S/AzrAIController.cpp $S/AzrRange.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o "$OUT/wpnparity"
 WRAP=-Wl; for f in sin cos tan asin acos atan atan2 exp log pow; do WRAP="$WRAP,--wrap=$f"; done
-$CXX -fno-builtin tools/ue/enemy_parity_test.cpp tools/ue/round_math.cpp $S/AzrSim.cpp $S/AzrAIController.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp "$WRAP" -o "$OUT/enemyparity"
+$CXX -fno-builtin tools/ue/enemy_parity_test.cpp tools/ue/round_math.cpp $S/AzrSim.cpp $S/AzrSimNuke.cpp $S/AzrAIController.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp "$WRAP" -o "$OUT/enemyparity"
 $CXX tools/ue/mission_script_parity_test.cpp $S/AzrMissionScript.cpp $S/AzrJson.cpp -o "$OUT/msparity"
 echo "== 每個標頭檔單獨編譯"
 for h in $S/*.h; do printf '#include "%s"\n' "$PWD/$h" > "$OUT/hdr.cpp"; $CXX -fsyntax-only "$OUT/hdr.cpp"; done
