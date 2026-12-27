@@ -232,7 +232,8 @@ float4 AzrIsland_Chunk(float3 q)      //cu64
 //   3. 近看的草叢、石塊：每格 5 次亂數改成一次拿 3 個（Jarzynski & Olano, Hash Functions for GPU Rendering, JCGT 2020 的 pcg3d）
 //   太陽的亮暗沒有存進任何圖
 static const float AZR_ISL_FOOT = 1.0;      // 坡度看多寬：1＝和以前相減的距離一樣
-static const float AZR_ISL_SLOPE_G = 48.0, AZR_ISL_SLOPE_B = 84.0;      // 和 make_island_slope.py 的 RANGE 一樣
+static const float AZR_ISL_SLOPE_G = 48.0;      // 和 make_island_slope.py 的 RANGE 一樣
+static const float AZR_ISL_SLOPE_B = 84.0;
 struct AzrIslandTexS { float v; float2 d; };      // v＝高低、d＝貼圖座標每走一整張圖變多少
 // 和 AzrIsland_Tap 一樣的分塊、一樣的接合；foot＝要看多寬的坡度（貼圖座標），太細的起伏交給 mip 平均掉
 AzrIslandTexS AzrIsland_TapS(Texture2D T, SamplerState S, float range, float2 uv, float2 gx, float2 gy, float foot)

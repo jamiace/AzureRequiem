@@ -12,7 +12,8 @@ static const float2 AZR_CAN_FAR = float2(7.0, 14.0);      // 一個像素大於�
 static const float AZR_CAN_SHADE = 0.20;      // 樹影裡剩幾成亮（只有天光）
 static const float AZR_CAN_SIDE = 0.9;      // 斜看時法線往鏡頭轉多少
 static const float AZR_CAN_LUMP = 0.55;      // 遠處林冠一叢叢的深淺，正負幾成
-static const float AZR_CAN_BUMP = 4.5, AZR_CAN_BUMP_M = 22.0;      // 遠處林冠的凹凸：受光、背光差多少；往太陽挪幾公尺
+static const float AZR_CAN_BUMP = 4.5;      // 遠處林冠的凹凸：受光、背光差多少；往太陽挪幾公尺
+static const float AZR_CAN_BUMP_M = 22.0;
 static const float AZR_CAN_GAIN = 1.0;      // 樹冠底色的亮度
 
 // 樹的圖片（貼近低飛才有，說明在最下面）
