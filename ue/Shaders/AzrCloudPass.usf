@@ -1211,7 +1211,8 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (RingV.x > 0.0 && tc < 1.0e8) kc = lerp(kc, AzrP_HighHaze(tc) * night, smoothstep(1500.0, 3000.0, CamZ) * RingV.x);
 	// 雲洞裡的海先和同樣遠的雲化一樣多、化進同一個天色，再照 kb 接到遠雲，才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）。海只有一個透明度，用綠的那條；加上去的天色三色各自算，不然近處的海會變紅（第四版）
 	const float3 kh = RingV.x > 0.0 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, CamZ) * smoothstep(0.05, 0.20, ResolvedView.AtmosphereLightDirection[0].z) * RingV.x) : 0.0;
-	const float w = RingV.x > 0.0 && far < 1.6e7 && dir.z < 0.0 ? (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x : 0.0; [branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
+	const float w = RingV.x > 0.0 && far < 1.6e7 && dir.z < 0.0 ? (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】
+	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
 		const float3 H = AzrP_Horizon(dir);
