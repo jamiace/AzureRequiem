@@ -330,8 +330,9 @@ static void TestOcean() {
   double maxRatio = 0;
   for (size_t k = 2; k + 1 < a.size(); k++) if (a[k - 1] >= p.innerHalfM) maxRatio = std::max(maxRatio, (a[k] - a[k - 1]) / (a[k - 1] - a[k - 2]));
   check(maxRatio <= p.growth + 1e-9, "外圈相鄰格距比 ≤ growth");
-  for (int two = 0; two < 2; two++) {      // 0＝azr.OceanMesh 1、1＝azr.OceanMesh 2
+  for (int two = 0; two < 3; two++) {      // 0＝azr.OceanMesh 1、1＝azr.OceanMesh 2、2＝azr.OceanMesh 3
   if (two) { p.fineHalfM = 0.5 * p.innerHalfM; p.growth = 1.16; p.farGrowth = 1.4; }
+  if (two > 1) { p.fineHalfM = 0.25 * p.innerHalfM; p.coarseLevels = 2; p.growth = p.farGrowth = 3.0; p.minSide = 12; }
   const G::OceanMesh m = G::BuildOcean(p);
   long bad = 0;
   for (size_t k = 0; k < m.idx.size(); k += 3) { double cr[3]; Cross(&m.pos[size_t(m.idx[k]) * 3], &m.pos[size_t(m.idx[k + 1]) * 3], &m.pos[size_t(m.idx[k + 2]) * 3], cr); if (!(cr[2] < 0)) bad++; }
@@ -355,7 +356,7 @@ static void TestOcean() {
   check(m.pos.size() / 3 < 600000, "海面頂點數 < 60 萬");
   long loose = 0;
   for (size_t k = 0; k < m.pos.size(); k += 3) {
-    const double x = m.pos[k] * 0.01, y = m.pos[k + 1] * 0.01, far = std::max(std::fabs(x), std::fabs(y)), st = two && far > p.fineHalfM + 1e-3 ? 2 * p.stepM : p.stepM;
+    const double x = m.pos[k] * 0.01, y = m.pos[k + 1] * 0.01, far = std::max(std::fabs(x), std::fabs(y)), st = !two || far <= p.fineHalfM + 1e-3 ? p.stepM : two > 1 && far > 2 * p.fineHalfM + 1e-3 ? 4 * p.stepM : 2 * p.stepM;
     if (far <= p.innerHalfM + 1e-3 && (std::fabs(x / st - std::round(x / st)) > 1e-4 || std::fabs(y / st - std::round(y / st)) > 1e-4)) loose++;
   }
   check(loose == 0, "會起伏的範圍內，頂點都在格距的整數倍上（跟著鏡頭走時浪不會游動）");

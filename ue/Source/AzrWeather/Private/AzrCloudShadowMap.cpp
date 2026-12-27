@@ -20,6 +20,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarShadowMap(TEXT("azr.CloudShadowMap"), 1, TEXT("（azr.CloudVol 1、azr.SeaVolShadow 1 才生效）1＝雲影先畫成圖，每點查一次；0＝每點自己往太陽逐步走（慢，對照用）；2＝每 12 格一次整張重畫，不分塊、不混（拍單張核對用）"));
 TAutoConsoleVariable<int32> CVarShadowTiles(TEXT("azr.CloudShadowTiles"), 1, TEXT("雲影圖每格畫幾塊（一塊 512×512，整張 96 塊）【提案】。圖作廢後要趕著補時是四倍"));
+TAutoConsoleVariable<float> CVarShadowSec(TEXT("azr.CloudShadowSec"), 0.f, TEXT("雲影圖一張至少花幾秒畫完：張數高時有的格不畫；0＝照 CloudShadowTiles 每格都畫。每格不會畫得比 CloudShadowTiles 多，所以張數低時和 0 一樣。第一張、核彈推開雲時不作用"));
 
 TAutoConsoleVariable<int32> CVarShadowAlong(TEXT("azr.CloudShadowAlong"), 0, TEXT("1＝雲影圖轉成對準太陽方位，順著太陽的方向用比較少的格（× 2 sin 仰角，30 度以上不省）：太陽低時地上順光方向移 21 m，光線只橫移 21 × sin 仰角，畫那麼細是重複的。橫向不變，每張花的格數（時間）也不變。0＝原本；下一張圖開始才換，照舊慢慢混過去"));
 
@@ -45,7 +46,7 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 	ShBuild = Round;
 	ShTile = 0;
 	// 這張開始完全顯示的時刻：第一張一畫好就用；之後是畫完、再混完一輪
-	const double Ahead = double(kTiles) / (FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0);
+	const double Ahead = double(kTiles) / (FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0 * ShSlow);
 	const double El = FMath::Max(kMinElDeg, SunState.elevationDeg + ShElRate * Ahead);
 	double E, N, U;
 	azrw::DirectionFromAzEl(SunState.azimuthDeg + ShAzRate * Ahead, El, N, E, U);
@@ -121,7 +122,20 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 
 	const bool bOnce = CVarShadowMap.GetValueOnGameThread() == 2;
 	if (bOnce && ShHave > 0 && GFrameCounter % 12 != 0) return;
-	const int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
+	int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
+	const float Sec = CVarShadowSec.GetValueOnGameThread(), Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
+	if (Sec > 0.f && Dt > 0.f && !bOnce && !bDisturb)
+	{
+		const float Due = Dt * kTiles / Sec;      // 照秒數，這一格該畫幾塊
+		// 一張實際要幾倍格數：下一張照這個估「換上時太陽在哪」。第一張趕著畫的時候就先估好
+		ShSlow = FMath::Lerp(ShSlow, FMath::Max(1.0, double(FMath::Max(1, CVarShadowTiles.GetValueOnGameThread())) / Due), ShSlow == 1.0 ? 1.0 : 0.05);
+		if (ShHave > 0)
+		{
+			ShOwe = FMath::Min(ShOwe + Due, float(Count)); Count = FMath::FloorToInt(ShOwe); ShOwe -= Count;
+			if (Count == 0) { ShValid = FMath::Min(1.f, ShValid + 1.f / 30.f); return; }
+		}
+	}
+	else ShSlow = 1.0;
 	UCanvas* Canvas = nullptr;
 	FVector2D CanvasSize;
 	FDrawToRenderTargetContext Ctx;
