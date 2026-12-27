@@ -111,18 +111,17 @@ def _T(T, r, mu, RT, out):
 
 
 @njit(cache=True, parallel=True)
-def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20, even=False, NH=0):
+def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20, even=False):
     RT = RB + A[16]
-    NH = NH if NH > 0 else NMS
-    out = np.zeros((NH, NMS, 3))
-    for ij in prange(NH * NMS):
+    out = np.zeros((NMS, NMS, 3))
+    for ij in prange(NMS * NMS):
         i = ij // NMS; j = ij % NMS
         r = RB + 0.01 + (A[16] - 0.02) * (i / (NMS - 1)) ** 1.5
         mus = -1.0 + 2.0 * j / (NMS - 1)
         # 太陽在地平線附近的格子要密
         mus = np.sign(mus) * abs(mus) ** 2.0
         if even:      # 引擎的格子：海拔、太陽高度都等距（r.SkyAtmosphere.MultiScatteringLUT.HighQuality 1 仍是這種格子，只是方向取得多）
-            r = RB + A[16] * (i + 0.5) / NH; mus = -1.0 + 2.0 * (j + 0.5) / NMS      # 引擎算的是格子中心：預設 32 格、一格 1.9 km，最底下那格是 0.94 km 高，貼海的空氣讀到的就是那裡的值（12-27）。以前當成 0 m，低太陽貼海少了三成綠
+            r = RB + 0.001 + (A[16] - 0.002) * i / (NMS - 1); mus = -1.0 + 2.0 * j / (NMS - 1)
         L2 = np.zeros(3); F = np.zeros(3); sR = np.zeros(3); sM = np.zeros(3); e = np.zeros(3); Ts = np.zeros(3)
         ss = np.sqrt(max(0.0, 1 - mus * mus))
         for a in range(ND):
@@ -195,14 +194,9 @@ def _ms_lut_ue(A, T, albedo):
     return out
 
 
-def _ms_resample(M, top, N=192, centre=False):
+def _ms_resample(M, top, N=192):
     """把引擎的等距表換成 _MS 讀的格子（中間直線內插）"""
     k = M.shape[0] - 1; q = np.arange(N) / (N - 1)
-    if centre:      # 格子中心，不到第一格中心的都讀第一格
-        kh, kw = M.shape[0], M.shape[1]; m = 2 * q - 1
-        x = np.clip((0.01 + (top - 0.02) * q ** 1.5) / top * kh - 0.5, 0, kh - 1); y = np.clip((np.sign(m) * m * m + 1) / 2 * kw - 0.5, 0, kw - 1)
-        i = np.minimum(x.astype(int), kh - 2); j = np.minimum(y.astype(int), kw - 2); fx = (x - i)[:, None, None]; fy = (y - j)[None, :, None]; g = lambda a, b: M[np.ix_(a, b)]
-        return (g(i, j) * (1 - fy) + g(i, j + 1) * fy) * (1 - fx) + (g(i + 1, j) * (1 - fy) + g(i + 1, j + 1) * fy) * fx
     x = np.clip((0.01 + (top - 0.02) * q ** 1.5 - 0.001) / (top - 0.002), 0, 1) * k; m = 2 * q - 1; y = (np.sign(m) * m * m + 1) / 2 * k
     i = np.minimum(x.astype(int), k - 1); j = np.minimum(y.astype(int), k - 1); fx = (x - i)[:, None, None]; fy = (y - j)[None, :, None]; g = lambda a, b: M[np.ix_(a, b)]
     return (g(i, j) * (1 - fy) + g(i, j + 1) * fy) * (1 - fx) + (g(i + 1, j) * (1 - fy) + g(i + 1, j + 1) * fy) * fx
@@ -269,7 +263,7 @@ class Sky:
         self.A = A
         self.T = _trans_lut(A, 32, 96, 40) if fast else _trans_lut(A)
         g = float(a["GroundAlbedoLinear"])
-        self.M = _ms_resample(_ms_lut(A, self.T, g, int(np.atleast_1d(ue_hq)[0]), 8, 30, True, int(np.atleast_1d(ue_hq)[-1])), A[16], centre=True) if ue_hq else _ms_resample(_ms_lut_ue(A, self.T, g), A[16]) if ue else _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
+        self.M = _ms_resample(_ms_lut(A, self.T, g, int(ue_hq), 8, 30, True), A[16]) if ue_hq else _ms_resample(_ms_lut_ue(A, self.T, g), A[16]) if ue else _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
         el = np.radians(p["SunElevationDeg"])
         self.sun = np.array([np.cos(el), 0.0, np.sin(el)])      # 太陽固定在方位 0
         L = p["DirectionalLight"]
@@ -442,27 +436,10 @@ def skydip(h):
     return np.degrees(np.arctan(np.sqrt(h * (2 * RB + h)) / RB))
 
 
-# 以下四個同 ue/Shaders/AzrFlatSky.ush，改了要一起改。sunel＝打光用的太陽仰角（度），h＝km
-def flatk(sunel):
-    """天空抬幾成：太陽 5 度以下 1，15 度以上 0"""
-    x = np.clip((np.sin(np.radians(sunel)) - .0872) / (.2588 - .0872), 0, 1); return float(1 - x * x * (3 - 2 * x))
-
-
-def flatalt(h, k):
-    """算天空顏色時當作飛多高（km）"""
-    return h / (1 + k * h / 8.860)
-
-
-def lift(el, h, k):
-    """畫面上的仰角 → 去大氣裡查的仰角"""
+def lift(el, h):
+    """畫面上的仰角 → 去大氣裡查的仰角，同 ue/Shaders/AzrFlatSky.ush 的 AzrFlatSky_Dir"""
     e = np.maximum(el, 0.); f = np.clip(1 - np.radians(e) / .70, 0, 1)
-    return e - k * (skydip(h) - np.degrees(.0009)) * f * f
-
-
-def flatel(el, h, k, sun=False):
-    """畫面上的仰角（或太陽、月亮的仰角）→ 重算的那張表裡的仰角（鏡頭在 flatalt(h, k)）。照海平線到天頂的比例對，同 AzrSkyView.usf 和 AzrCloudPass.cpp 的 FlatSkyLight"""
-    q = lift(el, h, k) + (np.minimum(el, 0.) if sun else 0.); keep = k * max(skydip(min(h, .122)) - np.degrees(.0009), 0.) * np.clip(1 - np.radians(np.maximum(el, 0.)) / .70, 0, 1) ** 2 if sun else 0.      # 太陽少放低 400 ft 那 0.3 度，認可的日落 08、09 才不變
-    return keep + 90 - (90 - q) * (90 + skydip(flatalt(h, k))) / (90 + skydip(h))
+    return e - (skydip(h) - np.degrees(.0009)) * f * f
 
 
 def sea_radiance(s, az, dep, h=0.3, rough=0.12):

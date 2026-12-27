@@ -354,7 +354,8 @@ float4 AzrIsland_ChunkX(float3 q, const bool Fast)
 }
 // 柵紋過濾（導演 12-27 19:01「還有柵紋過濾」）：一個畫面點蓋到幾公尺時開始收、收完。大草叢一格 4.3 m、小草叢 1.15 m，一格至少要有三個點才畫得穩，再細就只剩平均亮度【提案】
 static const float AZR_ISL_FILTER = 1.0;      // 島的柵紋過濾：1＝開（預設）、0＝和以前一樣（地面、樹圖片一起）
-static const float2 AZR_ISL_SHRUB = float2(0.52, 1.42);      // 林地、灌叢的底：叢間、叢頂的亮度乘多少【提案】
+float AzrIsland_Shrub(float2 q) { return 0.50 * AzrIsland_Noise(q / 13.0 + 83.0) + 0.50 * AzrIsland_Noise(float2(q.x + q.y, q.x - q.y) / 8.5 + 19.0); }
+static const float2 AZR_ISL_SHRUB = float2(0.58, 1.24);      // 林地、灌叢的底：叢間、叢頂的亮度乘多少【提案】
 static const float2 AZR_ISL_SHRUBPX = float2(1.4, 3.6);      // 一個像素幾公尺開始淡掉、完全不畫：再遠就比叢還粗，畫了會閃
 static const float2 AZR_ISL_TUFT1 = float2(0.40, 1.25);
 static const float2 AZR_ISL_TUFT2 = float2(0.14, 0.45);
@@ -550,7 +551,12 @@ AzrIslandOut AzrIsland_SurfaceX(Texture2D Map, Texture2D MG, Texture2D MB, Sampl
 	float vk = green * max(forest, bush) * (1.0 - smoothstep(AZR_ISL_SHRUBPX.x, AZR_ISL_SHRUBPX.y, px));
 	if (vk > 0.02)
 	{
-		float2 q = float2(m.x + 0.6 * h, m.y - 0.6 * h) + 5.0 * float2(fine - 0.5, grit - 0.5); float u = 0.50 * AzrIsland_Noise(q / 13.0 + 83.0) + 0.50 * AzrIsland_Noise(float2(q.x + q.y, q.x - q.y) / 8.5 + 19.0);
+// 三個方向各投一次、照坡面朝哪邊混：只用一個斜投影，剛好順著它的陡坡會拉成一條條直紋（12-27 查證退回）
+		float3 tw = N0 * N0; tw = tw * tw; tw = tw / (tw.x + tw.y + tw.z); float2 wv = 5.0 * float2(fine - 0.5, grit - 0.5); float u = 0.0;
+		if (tw.x > 0.02) u += tw.x * (AzrIsland_Shrub(float2(m.y, h) + wv) - 0.5);
+		if (tw.y > 0.02) u += tw.y * (AzrIsland_Shrub(float2(m.x, h) + wv) - 0.5);
+		if (tw.z > 0.02) u += tw.z * (AzrIsland_Shrub(m + wv) - 0.5);
+		u = 0.5 + u / sqrt(dot(tw, tw));      // 混在一起會變淡，補回原來的明暗差
 		c *= lerp(float3(1.0, 1.0, 1.0), lerp(AZR_ISL_SHRUB.x, AZR_ISL_SHRUB.y, smoothstep(0.30, 0.70, u)) * lerp(float3(1.0, 1.0, 1.0), float3(1.10, 1.00, 0.95), smoothstep(0.55, 0.72, u)), vk);
 	}
 	if (green * near1 > 0.02)
