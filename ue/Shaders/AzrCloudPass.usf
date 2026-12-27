@@ -250,6 +250,7 @@ SamplerState TauSmp;
 Texture2D SceneDepth;
 RWTexture2D<float4> OutCloud;
 RWTexture2D<float> OutDist;
+float4 AaJit;           // 雲不套抗鋸齒時（NoAA）：引擎這一格（xy）、上一格（zw）把鏡頭偏了幾個像素。雲照沒偏的鏡頭畫，最後才不用移回去；移一次就要內插一次，細節會少。0＝照引擎的
 uint2 TileMin;
 uint2 TileMax;
 int2 ViewMin;
@@ -481,7 +482,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	const float az = (float(px.x) + 0.5) * RingM.w * AZRP_RINGK, el = RingTop - (float(px.y) + 0.5) * RingM.w; float3 cam = RingCam, d = float3(sin(az) * cos(el), cos(az) * cos(el), sin(el)), dir = float3(d.y, d.x, d.z);
 	const float2 sv = float2(px) + 0.5; float tMax = RingM.z; AzrVolK = RingM.w * AZRP_RINGK; AzrVolPlane = 0.0; const float Plane = 0.0, xi = BlueNoiseScalar(px, 0);
 #else
-	float2 sv = float2(px) + 0.5 + float2(ViewMin);
+	float2 sv = float2(px) + 0.5 + float2(ViewMin) + AaJit.xy;
 	float devz = max(SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r, 1e-12);
 	float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
 	float tMax = min(length(SvPositionToTranslatedWorld(float4(sv, devz, 1.0)) - cam) * 0.01, AzrP_FarM());
@@ -743,6 +744,8 @@ int2 Size;
 uint2 Offset;
 float3 MoveCm;      // 鏡頭這一格相對於雲移動多少（引擎座標，cm）
 float HistOk;
+float4 AaJit;       // 同 CloudCS
+float ResidOn;      // 1＝借上一格的點照隔壁算過的點補差（azr.CloudPass.Resid）
 float HistFast;      // 1＝核彈的洞還在擴大（引爆後 45 秒內）：少沿用上一格。網頁版 VolumetricSky.ts 的 fastChange＝1：沒重算的像素新畫面佔 .16、容許和周圍差多少減半（varianceGamma 5 → 2.5）；0＝照平常
 static const float AZRP_KEEP = 0.60;
 float4 AzrP_Hist(float2 p)
@@ -756,6 +759,37 @@ float4 AzrP_Hist(float2 p)
 	k = w3.x * w12.y; s += k * HistTex.SampleLevel(LinSmp, float2(u3.x, u12.y), 0.0); w += k;
 	k = w12.x * w3.y; s += k * HistTex.SampleLevel(LinSmp, float2(u12.x, u3.y), 0.0); w += k;
 	return max(s / w, 0.0);
+}
+// 這一點的雲上一格在哪個像素（離鏡頭 m 公尺）；跑出畫面傳回 false
+bool AzrP_Was(int2 px, float m, out float2 p)
+{
+	const float2 sv = float2(px) + 0.5 + float2(ViewMin) + AaJit.xy; const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
+	const float4 was = mul(float4(cam + dir * (m * 100.0) + MoveCm, 1.0), ResolvedView.PrevTranslatedWorldToClip); p = (was.xy / was.w * float2(0.5, -0.5) + 0.5) * float2(Size) - AaJit.zw;
+	return was.w > 0.0 && all(p > 0.5) && all(p < float2(Size) - 0.5);
+}
+#if AZRP_RESID
+// 沿用上一格會差多少：這一格真的算出來的點（每 2×2 一點）減掉上一格搬過來的。a＝8 代表沒得比
+RWTexture2D<float4> OutResid;
+[numthreads(8, 8, 1)]
+void ResidCS(uint2 Id : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView(); const int2 px = int2(Id * 2 + Offset); if (any(px >= Size)) return; float2 p;
+	OutResid[Id] = AzrP_Was(px, min(DistTex.Load(int3(px, 0)), 5.0e5), p) ? CloudTex.Load(int3(px, 0)) - AzrP_Hist(p) : float4(0.0, 0.0, 0.0, 8.0);
+}
+#else
+Texture2D ResidTex;
+// 隔壁算過的點都差多少，這一點就跟著補多少。沒補時，飛近雲的時候算過的點是新的、借來的點是舊的，排成一格一格（離線照同一條路線算：格紋少八成、和每點都算的差一半、閃動少四成多）。
+//   只補「這附近最近的雲比遠方多移動了」的地方，差 .15 個像素以上全補（看最近的：低雲疊在高雲前面時，平均距離偏遠，會漏補雲邊）：鏡頭不動或只轉頭時搬得準，再補反而會一直晃【提案】
+float4 AzrP_Resid(int2 px, float dn, bool4 ok, bool bAny)
+{
+	float2 n, far; const bool b = AzrP_Was(px, min(dn, 5.0e5), n) && AzrP_Was(px, 5.0e5, far); const float k = b ? smoothstep(0.015, 0.15, length(far - n)) : 1.0; [branch] if (k <= 0.0) return 0.0;
+	const int2 q = px - int2(Offset), a = q >> 1, end = (Size - 1 - int2(Offset)) / 2; const float2 f = float2(q & 1) * 0.5; float4 s = 0.0; float w = 0.0;
+	[unroll] for (int i = 0; i < 4; i++)
+	{
+		const float2 g = float2(i & 1, i >> 1); const float4 v = ResidTex.Load(int3(clamp(a + int2(g), int2(0, 0), end), 0)); const float u = lerp(1.0 - f.x, f.x, g.x) * lerp(1.0 - f.y, f.y, g.y) * (v.a < 4.0 && (ok[i] || !bAny) ? 1.0 : 0.0);
+		s += v * u; w += u;
+	}
+	return w > 0.0 ? s * (k / w) : 0.0;
 }
 [numthreads(8, 8, 1)]
 void ReconCS(uint2 Id : SV_DispatchThreadID)
@@ -776,16 +810,15 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 	float4 Out = sum / ws; float d = dw > 0.0 ? ds / dw : dn;
 	if (HistOk > 0.5)
 	{
-		float2 sv = float2(px) + 0.5 + float2(ViewMin); float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
-		float4 was = mul(float4(cam + dir * (min(dn, 5.0e5) * 100.0) + MoveCm, 1.0), ResolvedView.PrevTranslatedWorldToClip); float2 p = (was.xy / was.w * float2(0.5, -0.5) + 0.5) * float2(Size);
-		if (was.w > 0.0 && all(p > 0.5) && all(p < float2(Size) - 0.5))
+		float2 p; if (AzrP_Was(px, min(ResidOn > 0.5 ? d : dn, 5.0e5), p))
 		{
 			float hd = HistDist.Load(int3(int2(p), 0)); float4 h = AzrP_Hist(p); 
-			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = (0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); h = clamp(h, lo - e, hi + e); Out = h + (Out - h) * (0.16 * HistFast); if (hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.95, dx * 1.05); }
+			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = (0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); [branch] if (ResidOn > 0.5) h += AzrP_Resid(px, dn, ok, bAny); h = clamp(h, lo - e, hi + e); Out = h + (Out - h) * (0.16 * HistFast); if (hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.95, dx * 1.05); }
 		}
 	}
 	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d;
 }
+#endif
 #endif
 
 // =====================================================================================================
@@ -1055,13 +1088,15 @@ void SoftCS(uint2 px : SV_DispatchThreadID)
 #endif
 
 #if AZRP_NOAA
-// 雲不套抗鋸齒（azr.CloudPass.NoAA）。導演 12-12：「抗鋸齒，不作用在 雲 跟 霧 跟 煙塵 上面」（這裡只做到雲；霧、煙塵還沒做）
+// 雲不套抗鋸齒（azr.CloudPass.NoAA）。導演 12-12：「抗鋸齒，不作用在 雲 跟 霧 跟 煙塵 上面」
+//   煙塵、水氣是引擎的半透明（FxTex），核爆的蕈狀雲是 AzrNukePass 畫的（NukeTex＝透過去幾成）；火光擋不住背景，照舊有抗鋸齒。海和島上的遠霧是乘在它們表面的平滑顏色，沒有自己的紋理，跟著海、島走
 //   TSR 照常跑（島、海、飛機要用），跑完以後，雲佔的那幾成換回 TSR 以前的這一格。不是叫 TSR 別存歷史：那樣雲後面的島和飛機的邊也會一起失去抗鋸齒
 //   物體輪廓旁邊一圈不換：那一圈的像素有一部分是飛機或山，換了邊會閃
 Texture2D AaTex;          // TSR 之後
 Texture2D RawTex;         // TSR 之前（同一格）
 Texture2D CloudTex;
 Texture2D FxTex;          // 半透明特效：rgb＝加上去的、a＝後面透過去幾成
+Texture2D NukeTex;        // 核爆的煙：後面透過去幾成
 Texture2D SceneDepth;
 SamplerState AaSmp;
 int2 ViewMin;
@@ -1070,17 +1105,31 @@ int2 AaMin;
 float2 AaDim;
 float4 RawUv;             // xy＝一格多大、zw＝最後一格的中心
 float FxOn;
+float NukeOn;
+// 移不到一個像素：三次內插，不用雙線性，不然細節會少兩成；夾在旁邊四點之間，亮邊不會多一圈
+float4 AzrP_Shift(Texture2D T, float2 p, int2 lo, int2 hi)
+{
+	const float2 c = floor(p - 0.5), f = p - 0.5 - c, g = 1.0 - f; const float2 W[4] = { -0.6 * f * g * g, 1.0 + f * f * (-2.4 + 1.4 * f), f * (0.6 + f * (1.8 - 1.4 * f)), -0.6 * f * f * g };
+	float4 s = 0.0, a = 1e30, b = -1e30;
+	UNROLL for (int y = 0; y < 4; y++) UNROLL for (int x = 0; x < 4; x++) { const float4 v = T.Load(int3(clamp(int2(c) + int2(x, y) - 1, lo, hi), 0)); s += v * (W[x].x * W[y].y); if ((x == 1 || x == 2) && (y == 1 || y == 2)) { a = min(a, v); b = max(b, v); } }
+	return clamp(s, a, b);
+}
 void NoAaPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	const float2 at = (SvPos.xy - float2(AaMin)) / AaDim * ViewDim; const int2 px = min(int2(at), int2(ViewDim) - 1);
-	Out = AaTex.Load(int3(int2(SvPos.xy), 0)); float k = 1.0 - CloudTex.Load(int3(px, 0)).a;
+	Out = AaTex.Load(int3(int2(SvPos.xy), 0)); const int2 lo = ViewMin, hi = ViewMin + int2(ViewDim) - 1;
+	// k＝這一點有幾成是雲、煙；own＝其中幾成看到的是雲
+	const float nuke = NukeOn > 0.5 ? saturate(NukeTex.Load(int3(px + ViewMin, 0)).r) : 1.0, own = (1.0 - CloudTex.Load(int3(px, 0)).a) * nuke;
+	float k = 1.0 - CloudTex.Load(int3(px, 0)).a * nuke * (FxOn > 0.5 ? saturate(FxTex.Load(int3(px + ViewMin, 0)).a) : 1.0);
 	[branch] if (k <= 0.004) return;
 	float z0 = 1e9, z1 = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { const float z = SceneDepth.Load(int3(clamp(px + int2(x, y), 0, int2(ViewDim) - 1) + ViewMin, 0)).r; z0 = min(z0, z); z1 = max(z1, z); }
 	k *= smoothstep(0.7, 0.85, (z0 + 1e-9) / (z1 + 1e-9));
 	[branch] if (k <= 0.004) return;
-	// 每一格的鏡頭都偏移不到一個像素（給 TSR 用的），換回來時要移回去，不然雲會跟著抖
-	const float2 uv = clamp((at + float2(ViewMin) + View.TemporalAAJitter.xy * float2(0.5, -0.5) * ViewDim) * RawUv.xy, (float2(ViewMin) + 0.5) * RawUv.xy, RawUv.zw);
-	float3 raw = RawTex.SampleLevel(AaSmp, uv, 0).rgb; if (FxOn > 0.5) { const float4 f = FxTex.SampleLevel(AaSmp, uv, 0); raw = raw * f.a + f.rgb; }
+	// 每一格的鏡頭都偏移不到一個像素（給 TSR 用的）。雲自己照沒偏的鏡頭畫（AaJit），直接拿；煙和雲後面透出來的天、太陽、島是偏的，要移回去，不然會跟著抖。
+	//   以前整片都移回去，內插一次，最細的紋理少兩成（12-27 離線、ROG 911 m 少 15%）
+	const float2 p0 = at + float2(ViewMin), p1 = p0 + View.TemporalAAJitter.xy * float2(0.5, -0.5) * ViewDim;
+	float3 raw = RawTex.SampleLevel(AaSmp, p0 * RawUv.xy, 0).rgb; [branch] if (own < 0.98) raw = lerp(AzrP_Shift(RawTex, p1, lo, hi).rgb, raw, own);
+	[branch] if (FxOn > 0.5) { const float4 f = AzrP_Shift(FxTex, p1, lo, hi); raw = raw * f.a + f.rgb; }
 	Out.rgb = lerp(Out.rgb, raw, k);
 }
 #endif
