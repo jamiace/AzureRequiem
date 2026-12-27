@@ -1055,10 +1055,10 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		else for (int j = -4; j <= 4; j++) { float a = 0.07 * float(j), c = cos(float(j) * 0.314159); hz49 += AzrV2_SkyAt(normalize(float3(-vh.x + vh.y * a, -vh.y - vh.x * a, 0.034)), 0.16) * (c * c * 0.2); }      // 左右 16 度平滑平均，天邊的雲縫才不會在海上印出直條      //cu49
 		float lh = dot(hz49, W49), ls = max(dot(sk49, W49), 1e-6);      // 海平線邊那一小段天有多亮：遠海不可以比它亮      //cu49
 		sk49 = lerp(lerp(sk49 * min(1.0, lh / ls), hz49, 0.5 * (1.0 - nn49 * smoothstep(0.03, 0.22, tanC))), rf49 * min(1.0, 1.1 * lh / max(lr, 1e-6)), lerp(0.70 * smoothstep(0.0, 0.30, tanC), 0.90, aw * smoothstep(0.0, 0.09, tanC)));      //cu49
-		float dk = lerp(1.0, smoothstep(-0.95 + 0.30 * nr, 0.95 + 0.10 * nr, wv), lerp(0.38, 0.985, nr));      // 暗谷：遠處淡、近處接近黑      //cu57
+		float dk = lerp(1.0, smoothstep(-0.95 + 0.30 * nr, 0.95 + 0.10 * nr, wv), lerp(lerp(0.32, 0.985, smoothstep(0.09, 0.24, tanC)), lerp(0.38, 0.985, nr), nn49));      // 暗谷：越遠越淡，俯角約 9 度以內不到全黑。照導演的日落照片第 1 張量（海平線下 0.5～4.5 度浪紋明暗 .07、4.5～9 度 .13、9～17 度 .4），原本是兩三倍，像剪紙。夜裡不變【提案】      //cu57
 		float far49 = lerp(lerp(0.52, 0.38, aw), 0.86, AZR_SEA22_DAY);      // 遠海比天暗，海平線才分得出來；靠太陽那一側亮一點。原本 0.86，17:50 實拍海和天一樣亮（量到 0.8～1.3 倍），導演認可的「海面新版」是 0.33～0.38 倍。灰天不變【提案】      //sf26
 		// 夜裡：亮面、暗谷平均起來要等於有風浪的海面真的反射幾成（風 8 m/s，俯角 10 度 .25、20 度 .13、35 度 .05），條紋淡一半、平均不變
-		float cm49 = lerp(1.0, lerp(1.35, 2.6, smoothstep(0.15, 0.60, tanC)), nr * nn49), uk49 = lerp(0.05, 0.02, nn49), sm49 = 0.45 * nr * nn49;
+		float cm49 = lerp(1.0, lerp(1.35, 2.6, smoothstep(0.15, 0.60, tanC)), nr * nn49), uk49 = lerp(0.07, 0.02, nn49), sm49 = 0.45 * nr * nn49;
 		float3 o49 = (sk49 * (lerp(far49, 0.95 * f49, fr49) * dk) + up49 * (uk49 * nr * (1.0 - dk))) * cm49;      // 暗谷朝上，看到的是頭頂的天和水：偏冷      //cu57
 		o49 = lerp(o49, sk49 * (0.37 * exp(-3.2 * tanC) + 0.02), sm49);
 		if (AZR_SEA22_VIS > 0.0 && SunDir.w > -1.2)      // 夜裡沒有這一段：月亮的光路就用引擎自己的，照原樣      //cu49
