@@ -386,7 +386,6 @@
     "CloudRealKitBDir": 60,
     "CloudRealKitBKm": 64,
     "CloudRealKitBVary": 0.6,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 150
    },
    "vfov": 50,
@@ -435,7 +434,6 @@
     "CloudRealKitBDir": 60,
     "CloudRealKitBKm": 64,
     "CloudRealKitBVary": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 270,
     "CloudRealKitWide": 0
    },
@@ -485,7 +483,6 @@
     "CloudRealKitBDir": 60,
     "CloudRealKitBKm": 64,
     "CloudRealKitBVary": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 270,
     "CloudRealKitWide": 0
    },
@@ -535,7 +532,6 @@
     "CloudRealKitBDir": 60,
     "CloudRealKitBKm": 64,
     "CloudRealKitBVary": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 270,
     "CloudRealKitWide": 0
    },
@@ -736,7 +732,6 @@
     "CloudRealKitCity": 0.6,
     "CloudRealKitCityE": -1.0,
     "CloudRealKitCityN": -10.9,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 150,
     "MoonWebCloud": 0.02,
     "PostContrast": 1.65,
@@ -806,7 +801,6 @@
     "CloudRealKitUTuft": 0,
     "CloudRealKitWide": 1,
     "CloudRealKitRelief": 1,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 270,
     "PostExposureBias": -0.9,
     "PostSaturation": 0.75,
@@ -866,7 +860,6 @@
     "PostExposureBias": -0.75,
     "PostContrast": 1.15,
     "SunCloudLight": 2.2,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 150,
     "CloudRealKitSplitKm": -10.2,
     "CloudRealKitBeamOff": 9.66,

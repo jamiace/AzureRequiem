@@ -1009,7 +1009,7 @@ float AzrCloud_UE_Extinction(AzrCloudParams P, float3 RelCm, float3 CamCm, float
 }
 
 // ---- 變天時高處先長出來的灰雲幕（高層雲，3,600～4,300 m）。原本的雲（AzrCloudReal*.ush）和元件雲（AzrSkyKit.ush）用同一段算式：
-//   兩種雲是兩個材質，換材質那一格灰雲幕兩邊一模一樣，才看不出來。所以這裡只用世界座標（不照地球彎），日光只吃一點點，明暗靠天光【提案】
+//   兩種雲是兩個材質，換材質那一格灰雲幕兩邊一模一樣，才看不出來。所以這裡只用世界座標，日光只吃一點點，明暗靠天光【提案】
 static const float AZR_FRONT_LUM = 2.6;
 static const float AZR_FRONT_LO = 3600.0;
 static const float AZR_FRONT_HI = 4300.0;

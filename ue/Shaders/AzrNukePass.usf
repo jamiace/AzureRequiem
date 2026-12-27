@@ -33,7 +33,7 @@ float AzrN_S(float a, float b, float x) { float t = saturate((x - a) / (b - a));
 #if AZRN_DRAW
 struct FPuff { float4 A; float4 B; float4 C; };      // A＝東、北、高、大小；B＝顏色、不透明；C＝轉幾度、多熱、亂數、離鏡頭多遠
 StructuredBuffer<FPuff> Puffs;
-float3 Center;      // 東、北、高（m，相對於鏡頭，還沒往下彎）
+float3 Center;      // 東、北、高（m，相對於鏡頭）
 float3 Scale;       // 東、高、北
 float4 K0;
 float4 K1;          // 煙：陽光顏色；環：x＝沒有火光時多亮
@@ -46,7 +46,7 @@ Texture2D<float> DistTex;
 int2 ViewMin;
 int2 CloudSize;
 
-float3 AzrN_World(float3 enz) { enz.z -= dot(enz.xy, enz.xy) / 12720000.0; return float3(enz.y, enz.x, enz.z) * 100.0 + ResolvedView.TranslatedWorldCameraOrigin; }      // 遠處跟著海面往下彎，同雲
+float3 AzrN_World(float3 enz) { return float3(enz.y, enz.x, enz.z) * 100.0 + ResolvedView.TranslatedWorldCameraOrigin; }
 
 struct FV2P { float4 Pos : SV_POSITION; float4 P : TEXCOORD0; float4 N : TEXCOORD1; float4 W : TEXCOORD2; nointerpolation float4 Col : TEXCOORD3; nointerpolation float4 Misc : TEXCOORD4; };
 void DrawVS(uint Vid : SV_VertexID, uint Iid : SV_InstanceID, out FV2P O)
@@ -91,8 +91,9 @@ float AzrN_Cloud(int2 px, float d)
 }
 float3 AzrN_Out(float3 c) { return min(pow(max(c, 0.0), 2.2), 60.0); }
 
-void DrawPS(FV2P I, out float4 Out : SV_Target0)
+void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1)      // Cover：只有 NoAA 開著時才接
 {
+	Cover = 0.0;
 	ResolvedView = ResolveView(); const float3 eye = ResolvedView.TranslatedWorldCameraOrigin - I.W.xyz, V = normalize(eye); const float dist = length(eye) * 0.01; float3 c = 0.0; float a = 1.0;
 #if AZRN_KIND == K_PUFF
 	const float2 uv = I.P.xy; const float r = length(uv); if (r > 1.0) discard;
@@ -133,7 +134,7 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0)
 #if AZRN_KIND == K_GLOW || AZRN_KIND == K_FLASH
 	Out = float4(AzrN_Out(c * ((1.0 - cv) * (1.0 - hz))), 0.0);
 #else
-	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a));
+	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = Out.aaaa;
 #endif
 }
 #endif

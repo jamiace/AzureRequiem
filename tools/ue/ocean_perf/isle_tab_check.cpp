@@ -9,7 +9,6 @@
 static float2 gDX, gDY;
 #define ddx(p) gDX
 #define ddy(p) gDY
-#include "AzrFarBend_cpu.h"
 #include "AzrOcean_cpu.h"
 static long g_tap = 0;      // 讀山高圖、山高表幾次
 #include "AzrOceanV2_isle.h"

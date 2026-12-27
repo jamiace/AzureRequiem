@@ -5,7 +5,7 @@ import json
 import sys
 import numpy as np
 from scipy.optimize import differential_evolution
-from ue_sky import Sky, sea_radiance, cloud_swatches
+from ue_sky import Sky, cloud_swatches, lift, sea_radiance
 from skies import SKIES, POS
 
 SUN = np.array([1.474 * 98242.8, 1.8504 * 69954.4, 1.91198 * 66475.0]); SUN = SUN / SUN.max()      # 現行 WebSunColor
@@ -76,15 +76,14 @@ def build(sky, x):
 def colours(s, sky):
     h = sky.get("h", 0.3); el = s.p["SunElevationDeg"]
     ks = list(POS); a = np.array([POS[k] for k in ks] + [(7, max(el, 0) + 2), (100, 0.7), (170, 0.7), (30, 0.12), (3, 0.4), (12, 0.4), (25, 0.4), (4, 1.6), (18, 1.6)], float)
-    c = s.display(s.sky(a[:, 0], a[:, 1], h, 32))
+    c = s.display(s.sky(a[:, 0], lift(a[:, 1], h), h, 32))
     o = dict(zip(ks + ["sun", "hor_side", "hor_back", "hor_line", "y0", "y1", "y2", "y3", "y4"], c))
     cl = s.display(cloud_swatches(s, h_cloud=2.0 if h < 3 else 2.5, h_cam=h, el=12 if h < 3 else -6))
     o.update(edge=cl[0], lit=cl[1], half=cl[2], shade=cl[3])
-    dip = np.degrees(np.arccos(6360.0 / (6360.0 + h)))
-    sea = s.display(sea_radiance(s, np.array([30.0, 100, 170, 60, 60]), np.array([dip + 0.12] * 3 + [dip + 2, 16]), h))
+    sea = s.display(sea_radiance(s, np.array([30.0, 100, 170, 60, 60]), np.array([0.12] * 3 + [2, 16]), h))
     o.update(sea_line=sea[0], sea_line_side=sea[1], sea_line_back=sea[2], sea=sea[3], sea_near=sea[4])
-    if h > 1:      # 高空的「地平線」在水平線下 dip 度
-        e = np.array([0.12, 0.7]) - dip
+    if h > 1:      # 世界是平的：海平線在 0 度，天空抬升之後去大氣裡查的方向
+        e = lift(np.array([0.12, 0.7]), h)
         o["hor_line"], o["hor"] = s.display(s.sky(np.array([30.0, 30.0]), e, h, 32))
     return o
 
