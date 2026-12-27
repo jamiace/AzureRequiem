@@ -1,3 +1,4 @@
+# 機身映到的天空（AzrAircraft.ush AzrAir_SkyMean、AzrAir_SkySpec）用算的代替逐點積分：這裡擬合係數，並印出和積分差多少。網頁的天空：WorldView.ts buildSkyEnvironment
 import numpy as np
 from scipy.optimize import minimize_scalar
 rng=np.random.default_rng(1)
