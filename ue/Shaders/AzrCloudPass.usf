@@ -1410,6 +1410,7 @@ Texture2D SeaDepth;
 SamplerState SeaSmp;
 float4 SeaHistUv;      // xy＝1／圖的大小，zw＝有畫面那塊的最後一點中心
 float SeaHistOn;       // 0＝沒有上一格（剛切鏡頭、剛打開）
+float SeaFollowOld;    // 1＝舊補法，只給對照用
 float SeaExp;          // 這一格的曝光 ÷ 上一格的
 /** Catmull-Rom：飛的時候一直重複內插，普通的內插會越補越糊 */
 float4 AzrP_SeaHistAt(float2 px)
@@ -1470,14 +1471,16 @@ float4 AzrP_SeaMerge(int2 p)
 	else { AzrP_SeaRow(p.x, p.y - 1, f0, 1.0, cap, S, D); AzrP_SeaRow(p.x, p.y + 1, f0, 1.0, cap, S, D); }
 	const float3 near4 = S.w >= 0.25 ? S.rgb / S.w : raw;      // 不到＝旁邊沒有算過的海（貼著島或飛機的一點）：留著原來那一塊的顏色
 	if (SeaHistOn < 0.5 || AzrP_SeaEdge(p)) return float4(near4, 1.0);
-	// 上一格同一塊海：它在前幾格真的算過，細波紋和碎亮點從這裡來。再加上旁邊算過的點這一格變了多少的八成：不加的話新舊亮度差一點，會看出一點一點的格子
-	//   八成、下面收格子的濾波都是離線模擬挑的（12-27）：格子 3.4 倍 → 1.1 倍、細節 91～93%【提案】
+	// 上一格同一塊海：它在前幾格真的算過，細波紋和碎亮點從這裡來。再加上旁邊算過的點這一格變化的幾成：不加的話新舊亮度差一點，會看出一點一點的格子
+	//   加幾成照斜看的程度：旁邊那點變了，不代表這一點也變了，斜看時隔一點就是好幾道浪，加太多反而一明一暗（12-27 晚離線：原本一律八成，中遠景比每點都算還閃；
+	//   降到三、四成閃爍少三到五成，清晰度不變）。近處六成，太低會看出直條。下面收格子的濾波也是離線模擬挑的【提案】
+	const float3 look = normalize(SvPositionToTranslatedWorld(float4(float2(p) + 0.5, 0.5, 1.0)) - ResolvedView.TranslatedWorldCameraOrigin); const float follow = SeaFollowOld > 0.5 ? 0.8 : lerp(0.6, 0.3, smoothstep(2.0, 5.0, 1.0 / max(abs(look.z), 0.01)));
 	const float4 h = SeaHist.Load(int3(p, 0));
-	return float4(h.a > 0.5 ? clamp(h.rgb + 0.8 * D.rgb / max(D.w, 1e-3) * (D.w > 0.01 ? 1.0 : 0.0), near4 * 0.4, near4 * 5.0) : near4, 1.0);
+	return float4(h.a > 0.5 ? clamp(h.rgb + follow * D.rgb / max(D.w, 1e-3) * (D.w > 0.01 ? 1.0 : 0.0), near4 * 0.4, near4 * 5.0) : near4, 1.0);
 }
 void SeaSoftPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
-	const int2 p = int2(SvPos.xy);
+	const int2 p = int2(SvPos.xy); ResolvedView = ResolveView();
 	if (AzrP_IsSea(p) < 0.5) discard;
 	[branch] if (SeaPass == 0) Out = AzrP_SeaMove(SvPos.xy);
 	else if (SeaPass == 1) Out = AzrP_SeaMerge(p);
