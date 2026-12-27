@@ -1088,6 +1088,14 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		const float4 A = AzrP_AirTo(cam, float3(normalize(dir.xy) * cos(up), sin(up)) * (far * 100.0)); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(AirThin, 1.0, smoothstep(20000.0, 60000.0, far)) - 1.0), air = (1.0 - tr * k) / (1.0 - tr);
 		shade *= lerp(1.0, air, Out.a); Out.rgb += A.rgb * (Out.a * (air - k) * View.PreExposure); Out.a *= k;      // 空氣薄了，雲底下要扣的光也照樣少；雲擋住幾成，那幾成照舊扣
 	}
+	// 太陽低時貼著海平線那幾排的海（海平線下約 .3～.45 度內）：引擎實際蓋上去的空氣，和這裡從空氣體積讀到的不一樣多，直接相減會扣過頭，變成海平線上一條黑線（12-27 17:58、400 ft ROG）。
+	//   那幾排改成「照比例變暗」：這條視線的空氣少了幾成就暗幾成，永遠不會扣成負的。空氣在那裡佔大半，兩種做法差不多亮【提案】
+	const float line0 = UnderKeep > 0.0 && far < 1.6e7 && dir.z < 0.0 ? smoothstep(-0.0080, -0.0050, dir.z) : 0.0;
+	[branch] if (line0 > 0.0)
+	{
+		const float3 all0 = AzrP_AirTo(cam, dir * (min(far, 300000.0) * 100.0)).rgb * View.PreExposure; const float lost = saturate(dot(shade, 1.0 / 3.0) / max(dot(all0, 1.0 / 3.0), 1e-9));
+		const float r = 1.0 - line0 * min(lost, 0.9); Out.rgb *= r; Out.a *= r; shade *= 1.0 - line0;
+	}
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 }
 #endif
