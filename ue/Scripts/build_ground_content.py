@@ -914,7 +914,7 @@ def build_ocean_v2(mpc):
                "AzrIsl = Isl.rgb * (Fr * Hit) * (1.0 - S.Foam) * (OcIsleCol > 0.5 ? 1.0 - AZR_OC_K49 : 1.0);\nAzrHit = max(Hit, AzrV2_ReflDown(S.Normal, V, DistM));\n"
                "AzrHit = 1.0 - (1.0 - AzrHit) * lerp(1.0, min(1.0, 0.45 / max(Refl, 0.01)), AzrV2_gGlow);\n"      # 遠海換成同方位天色時，引擎自己的倒影不再依各天空的 OceanReflection 疊上去（1.0 的天空會整片發白）
                # 打中島時鏡面反射關成 0，引擎會以為這裡完全不反光、把水裡的光整份放出來 → 暗崖下面反而發亮；自己扣掉反射走的那一份（總消光不變）
-               "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\n"
+               "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\nAzrV2_gOutScat = AzrScat;\nAzrV2_gOutAbs = AzrAbs;\n"
                "return Jn.xyz;")
     surf = g.custom("新海面：法線＋粗糙度＋泡沫＋水色＋浪頭透光", ps_code, ps_in, F3, include=inc + [SEA_SHADOW_USH, ISLE_SHADOW_USH],
                     outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1), ("AzrIsl", F3), ("AzrHit", F1), ("AzrLit", F3)])
@@ -948,11 +948,14 @@ def build_ocean_v2(mpc):
                   "float g = AzrOcean_Grid(GridQCm, GridWeb >= 0.5 ? 0.0 : G.x, G.y, G.z).a;\nreturn lerp(saturate(Foam + g - Foam * g), 1.0, saturate(Pv));",
                   [("Foam", (surf, "AzrFoam")), ("GridQCm", gridq), ("G", G), ("GridWeb", gweb), ("Pv", pv)], F1, include=OCEAN_USH)
     g.prop(op, unreal.MaterialProperty.MP_OPACITY)
+    # 水色、吸收這兩格不可以直接接 surf：引擎把單層水的每個輸出各編成一個函式，接上去整片海就各重算一次（12-27 查到以前每個像素算了三次）。
+    # 改讀 surf 算完時存下來的那一份（AzrOceanV2.ush 的 static）；引擎一定先算材質的法線、顏色，才問這兩格
+    kept = [g.custom(d, "return %s;" % v, [], F3, include=inc) for d, v in (("水色（surf 算好的）", "AzrV2_gOutScat"), ("吸收（surf 算好的）", "AzrV2_gOutAbs"))]
     out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
     body = g.custom("海水濃淡（V2）", "if (frac(floor(OcOff / 32.0) * 0.5) > 0.25) return Scat;\nreturn Scat * lerp(1.0, AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Tq.a * 2.5))), lerp(0.15, 0.75, smoothstep(500.0, 4000.0, length(CamRelCm) * 0.01)));",      # 近處收掉：不然低飛時像一塊塊礁石，蓋過浪
-                    [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Scat", (surf, "AzrScat")), ("Tq", g.param("OceanScattering")), ocsw[1]], F3)
+                    [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Scat", kept[0]), ("Tq", g.param("OceanScattering")), ocsw[1]], F3)
     g.connect(mul_node(g, body, keep), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
-    g.connect(surf, "AzrAbs", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
+    g.connect(kept[1], "", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
     g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])
     g.connect(g.const(1.0), "", out, ["ColorScaleBehindWater", "Color Scale Behind Water"])
     MEL.layout_material_expressions(mat)
