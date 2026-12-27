@@ -1,0 +1,12 @@
+# 引擎的光隔著點算（azr.LightRate）。位置：日落 400 ft、911 m 白天。看時間也看圖：島的稜線、樹腳、有 F-14 時的機身亮邊
+# 1＝反射每兩點追一條，隔排交錯；2＝再加環境光四分之一。關 Lumen 只當「最多能省多少」的上限，畫面不對是正常的
+# 整合版 814178b3 沒有 F-14：引擎的反射 .12／.19、直射光 .41／.33、天空 .43／.41 毫秒（白天 911 m／日落 400 ft），能省的本來就不多
+# azr.LightRate 預設已是 1，要比就明寫。天空查表＝天空的顏色先算成 192×104 的小圖再讀；白天量，黃昏以後夜空球在，省不到
+skip 4
+rounds 3
+csv 1
+set 現在: azr.LightRate 0; r.Lumen.DiffuseIndirect.Allow 1; r.Lumen.Reflections.Allow 1; r.SkyAtmosphere.FastSkyLUT 0; r.SkyAtmosphere.FastSkyLUT.SampleCountMin 4; r.SkyAtmosphere.FastSkyLUT.SampleCountMax 32; r.SkyAtmosphere.FastSkyLUT.DistanceToSampleCountMax 150
+set 反射交錯: azr.LightRate 1; r.Lumen.DiffuseIndirect.Allow 1; r.Lumen.Reflections.Allow 1; r.SkyAtmosphere.FastSkyLUT 0; r.SkyAtmosphere.FastSkyLUT.SampleCountMin 4; r.SkyAtmosphere.FastSkyLUT.SampleCountMax 32; r.SkyAtmosphere.FastSkyLUT.DistanceToSampleCountMax 150
+set 反射交錯加環境光: azr.LightRate 2; r.Lumen.DiffuseIndirect.Allow 1; r.Lumen.Reflections.Allow 1; r.SkyAtmosphere.FastSkyLUT 0; r.SkyAtmosphere.FastSkyLUT.SampleCountMin 4; r.SkyAtmosphere.FastSkyLUT.SampleCountMax 32; r.SkyAtmosphere.FastSkyLUT.DistanceToSampleCountMax 150
+set 關Lumen: azr.LightRate 0; r.Lumen.DiffuseIndirect.Allow 0; r.Lumen.Reflections.Allow 0; r.SkyAtmosphere.FastSkyLUT 0; r.SkyAtmosphere.FastSkyLUT.SampleCountMin 4; r.SkyAtmosphere.FastSkyLUT.SampleCountMax 32; r.SkyAtmosphere.FastSkyLUT.DistanceToSampleCountMax 150
+set 天空查表: azr.LightRate 0; r.Lumen.DiffuseIndirect.Allow 1; r.Lumen.Reflections.Allow 1; r.SkyAtmosphere.FastSkyLUT 1; r.SkyAtmosphere.FastSkyLUT.SampleCountMin 256; r.SkyAtmosphere.FastSkyLUT.SampleCountMax 257; r.SkyAtmosphere.FastSkyLUT.DistanceToSampleCountMax 60

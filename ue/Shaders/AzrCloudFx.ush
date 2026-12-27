@@ -1,14 +1,20 @@
 // 特效（火焰、水氣、爆炸、煙、座艙罩…半透明材質）被雲擋掉多少。給自己的雲繪製步驟（azr.CloudPass 1）用：引擎的 apply_cloud_fogging 讀的是引擎的雲，那時是空的
 // 做法照網頁版 src/render/VolumetricSky.ts 的 fxFragTail：畫面上這一點的雲有多不透明 × 特效離雲的前緣多遠，所以是漸漸沒入，不是一刀切。背景本來就畫好了雲，特效只要把自己變淡，不用另外加雲的顏色。
 // 材質怎麼接：ue/Scripts/azr_cloud_fx.py 的 keep(g)，把傳回的數字乘到不透明度（加亮、預乘的材質連顏色一起乘）。
-// AzrCloudPass.cpp 每格把兩張圖抄進 RT_AzrCloudCover（rgb＝雲的顏色、a＝透過率）、RT_AzrCloudDist（雲離鏡頭幾公尺）；沒開時是「沒有雲」，傳回 1，引擎那條路照舊
+// AzrCloudPass.cpp 每格把雲直接畫進 RT_AzrCloudCover（rgb＝雲的顏色、a＝透過率）、RT_AzrCloudDist（雲離鏡頭幾公尺）；各有兩張，單數格用名字有 2 的那組（另一組是雲自己的上一格）。沒開時是「沒有雲」，傳回 1，引擎那條路照舊
 #pragma once
 // Uv＝畫面座標 0～1、Size＝畫面幾點、DistM＝特效離鏡頭幾公尺。傳回還剩幾成（1＝沒被擋、0＝全被雲擋住）
-float AzrCloudFx_Keep(float2 Uv, float2 Size, float DistM, Texture2D Cover, Texture2D Dist)
+float AzrCloudFx_KeepIn(float2 Uv, float2 Size, float DistM, Texture2D Cover, Texture2D Dist)
 {
 	const int2 hi = int2(Size) - 1, p = clamp(int2(Uv * Size), 0, hi); const float cov = 1.0 - saturate(Cover.Load(int3(p, 0)).a); if (cov <= 0.001) return 1.0;
 	// 前緣取 5 點的倒數平均：雲邊的距離每格跳一點，只讀一點會跟著閃（網頁版 46.82）。沒有雲的點存 1e9，倒數就是 0
 	float inv = 0.0; static const int2 O[5] = { int2(0, 0), int2(2, 2), int2(-2, 2), int2(2, -2), int2(-2, -2) };
 	[unroll] for (int i = 0; i < 5; i++) inv += 1.0 / max(Dist.Load(int3(clamp(p + O[i], 0, hi), 0)).r, 1.0);
 	const float front = 5.0 / max(inv, 5.0e-9); return 1.0 - cov * smoothstep(front * 0.9 - 150.0, front * 1.12 + 250.0, DistM);
+}
+// Frame＝ResolvedView.StateFrameIndex，要和 AzrCloudPass.cpp 的 FxSet 同一個算法
+float AzrCloudFx_Keep(float2 Uv, float2 Size, float DistM, uint Frame, Texture2D Cover, Texture2D Dist, Texture2D Cover2, Texture2D Dist2)
+{
+	[branch] if (Frame & 1u) return AzrCloudFx_KeepIn(Uv, Size, DistM, Cover2, Dist2);
+	return AzrCloudFx_KeepIn(Uv, Size, DistM, Cover, Dist);
 }

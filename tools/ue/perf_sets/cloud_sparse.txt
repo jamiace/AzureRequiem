@@ -1,0 +1,8 @@
+# 雲每格 1/4 → 1/8 的點（導演 12-27「雲1/8」），和雲底空氣光 14 次改讀小圖。911 m 白天，看 AzrCloud 和整格的平均、最慢 1%
+skip 4
+rounds 3
+csv 1
+set 現在 1/4: azr.CloudPass.Sparse 0; azr.CloudPass.AirTable 0
+set 1/8 棋盤: azr.CloudPass.Sparse 1; azr.CloudPass.AirTable 0
+set 1/8 棋盤＋空氣光小圖: azr.CloudPass.Sparse 1; azr.CloudPass.AirTable 2
+set 平順才減半: azr.CloudPass.Sparse .1; azr.CloudPass.AirTable 0
