@@ -121,6 +121,8 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 		th = lerp(1.0, lerp(0.20, 1.0, smoothstep(-0.06, 0.16, lu + 0.35 * t)) * lerp(0.50, 1.0, smoothstep(-0.08, 0.12, l2 + 0.25 * t)), smoothstep(0.0, 0.5, near) * (1.0 - smoothstep(18.0, 45.0, pix)));      // 雲體裡的厚薄分兩級：約 1 公里一群，群裡 300～600 m 一塊（高積雲的塊寬 1～5 度）。群和群之間薄、塊和塊之間只變淡；光不另外調
 	}
 	float4 a = AzrHi_Mid(mv.x, mv.y, pix, AZRH_PASS); if (a.z <= 0.004) return 0.0;
+	// 孤零零的小塊、細細的橋：往外看半公里，四周沒什麼雲的就淡成薄絮，不會是一顆實心的小橢圓或十字（12-27 專家看平飛）
+	if (near > 0.0) { const float gp = 420.0; const float br = AzrHi_Mid(m.x, m.y, max(pix, gp), AZRH_PASS).z; const float nb = near * (1.0 - smoothstep(0.06, 0.26, br)); a.z *= 1.0 - 0.20 * nb; th *= 1.0 - 0.75 * nb; }
 	float w = 1.0 - smoothstep(20.0, 90.0, pix), b = a.z, dip = 0.0, zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6), v0 = (m.z - zb) / AZRH_MID_H;
 	if (w > 0.0)
 	{
