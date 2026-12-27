@@ -234,6 +234,22 @@ void LightCS(uint3 Id : SV_DispatchThreadID)
 	}
 	OutTau[c] = min(e, 1000.0);
 }
+
+#if AZRP_PROBE
+// 從一點往幾個方向看，隔著雲各看得到多遠（m）：走到剩 37%（光學厚度 1）為止。墜毀時挑鏡頭要退去哪（AAzrJetPawn::AimCrash）。只算低雲
+RWBuffer<float> OutProbe;
+float3 ProbeFrom;      // 東、北、高（m，已扣掉風）
+float4 ProbeTo[16];
+
+[numthreads(16, 1, 1)]
+void ProbeCS(uint3 Id : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView(); AzrP_Events(); AzrVolPlane = 0.0;
+	float3 d = ProbeTo[Id.x].xyz - ProbeFrom; float D = max(length(d), 1.0), run = D / 64.0, e = 0.0, See = D; d /= D;
+	[loop] for (uint i = 0; i < 64; i++) { e += AzrP_LightExt(ProbeFrom + d * (run * (float(i) + 0.5)), d, run, 20.0) * run; if (e > 1.0) { See = run * float(i); break; } }
+	OutProbe[Id.x] = See;
+}
+#endif
 #endif
 
 // =====================================================================================================
