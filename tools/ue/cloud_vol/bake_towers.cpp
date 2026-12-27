@@ -302,27 +302,38 @@ int main(int c, char **v)
 			float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float m = bodyM(uv); if (m <= 0) continue; float zb = baseZ(uv); size_t i2 = at(x, y);
 			auto patch = [&](float cx, float cy, float rx, float ry) { return 1 - smoothstep(.45f, 1.f, hypotf((uv.x - cx) / rx, (uv.y - cy) / ry)); }; const float calm = max(patch(.8035f, .480f, .0105f, .017f), patch(.772f, .5015f, .008f, .007f));      // 專家和查圖 12-27 都點名太平均的兩片：小疙瘩減三成多、大塊高低和凹處加深，外緣照舊【提案】
 			float2 w = uv + F2(pn(uv, 60, 60, 60) - .5f, pn(uv, 60, 60, 61) - .5f) * .006f + F2(pn(uv, 190, 190, 62) - .5f, pn(uv, 190, 190, 63) - .5f) * .0016f;
-			const bool sm = fabsf(uv.x - .964f) >= .03f; float pr, top, edge;      // sm＝成群小雲：主峰小一點（約 1.6 km 一個）、雲蓋住的面積跟原來一樣【提案】
+			const bool sm = fabsf(uv.x - .964f) >= .03f; float pr, top, edge;
+			// 下方大雲（專家和查圖 12-27 看 Unreal 後點名）：背光那面平平的一大片加大凹凸；主峰右邊的長肩膀放低，主峰才立得出來；左上靠舊雲的那一側，細紋慢慢變少【提案】
+			const float wall = sm ? 0 : patch(.9615f, .5032f, .0085f, .0055f), calmB = sm ? 1 : lerp(.12f, 1.f, smoothstep(-.95f, -.40f, (uv.x - .968f) / .0155f)), row = sm ? patch(.7950f, .4825f, .0100f, .0065f) : 0, cove = sm ? max(patch(.8020f, .4862f, .0030f, .0085f), .8f * patch(.7985f, .4800f, .0050f, .0030f)) : max(patch(.9612f, .5012f, .0026f, .0050f), patch(.9655f, .5032f, .0030f, .0046f));      // row＝成群小雲裡一排一樣大的圓頭：小鼓包放平，換成一高一低兩大塊；cove＝大塊之間挖進去的凹處，手擺在看起來最平的地方
+			// sm＝成群小雲：主峰小一點（約 1.6 km 一個）、雲蓋住的面積跟原來一樣【提案】
 			{
 				float big = sm ? dome(w, 54, 31) : dome(w, 38, 31), sh = dome(w, 90, 32), lo = dome(w, 150, 33), mid = dome(w, 215, 34);      // 主峰約 2.3 km 一個、肩膀約 1 km、外緣的瓣約 600 m 和 400 m
 				float foot = O[i2] - .44f + .22f * (pn(w, 70, 70, 101) - .5f) + .42f * (lo - .45f) + 1.0f * (mid - .45f) * lerp(.6f, 1.2f, pn(w, 80, 80, 103)), mean = Hw[i2] / max(Ow[i2], .05f); foot = max(foot, 1.25f * (O[i2] - (sm ? .27f : .37f))); pr = saturate(foot / .55f);      // 邊緣一瓣一瓣，不是一條順的弧
-				float Hm = (sm ? 1.05f : BIG) * (.5f * mean + .5f * Hn[i2]) * (.36f + 1.15f * big * big + .42f * sh * (.35f + .65f * big) + .16f * lo + .14f * mid) * lerp(1.f, .62f + .75f * smoothstep(.15f, .75f, sh), calm) * (1 - .17f * patch(.7965f, .4895f, .0055f, .0055f)) + 40, prof = foot > 0 ? lerp(pr, sqrtf(1 - (1 - pr) * (1 - pr)), .55f) : 0;
-				top = zb + 60 + Hm * prof; edge = foot * 3.0f * BODY;
+				float Hm = (sm ? 1.05f : BIG) * (.5f * mean + .5f * Hn[i2]) * (.36f + 1.15f * big * big + .42f * sh * (.35f + .65f * big) + .16f * lo + .14f * mid) * lerp(1.f, .62f + .75f * smoothstep(.15f, .75f, sh), sm ? max(calm, .6f) : 0) * (1 - .17f * patch(.7965f, .4895f, .0055f, .0055f)) * (sm ? (1 + .35f * patch(.7940f, .4870f, .0055f, .0050f)) : (1 - .50f * patch(.9712f, .5018f, .0088f, .0062f)) * (1 + .20f * patch(.9626f, .4972f, .0040f, .0040f))) * (1 - .62f * cove) + 40, prof = foot > 0 ? lerp(pr, sqrtf(1 - (1 - pr) * (1 - pr)), .55f) : 0;
+				top = zb + 60 + Hm * prof; if (!sm) top = max(top, zb + 400 * smoothstep(.15f, .55f, pr));      // 凹處至少留四百公尺厚，才不會挖穿看到海
+			 edge = foot * 3.0f * BODY;
 			}
 			for (int z = 0; z < NZ; z++)
 			{
-				size_t i = id(x, y, z); float h = Z0 + (z + .5f) * DZ, bd = min(min((top - h) * .8f, edge), (h - zb) * .8f), q = S[i]; { float k = q - (sm ? 100.f : lerp(100.f, 15.f, smoothstep(.55f, .95f, (h - zb) / max(Hw[i2] / max(Ow[i2], .05f) * 1.35f, 300.f)))), d = max(90 - fabsf(bd - k), 0.f) / 90; bd = max(bd, k) + d * d * 22; }      // 原來那朵的主峰和厚的地方縮進去當骨架，雲身才有高有低、薄處不破洞；表面的起伏一樣重做 if (bd < -380) { S[i] = lerp(q, min(q, -300.f), m); continue; }
+				size_t i = id(x, y, z); float h = Z0 + (z + .5f) * DZ, bd = min(min((top - h) * .8f, edge), (h - zb) * .8f), q = S[i]; { float k = q - (sm ? 100.f : lerp(100.f, 15.f, smoothstep(.55f, .95f, (h - zb) / max(Hw[i2] / max(Ow[i2], .05f) * 1.35f, 300.f)))) - 260 * cove, d = max(90 - fabsf(bd - k), 0.f) / 90; bd = max(bd, k) + d * d * 22; }      // 原來那朵的主峰和厚的地方縮進去當骨架，雲身才有高有低、薄處不破洞；表面的起伏一樣重做 if (bd < -380) { S[i] = lerp(q, min(q, -300.f), m); continue; }
 				float4 c = Sh.at(F3(uv.x * 11, uv.y * 11, h * 11 / L)), a = Sh.at(F3(uv.x * 34, uv.y * 34, h * 34 / L)), b = Sh.at(F3(uv.x * 104, uv.y * 104, h * 104 / L)); float3 v = F3(uv.x * L, uv.y * L, h) + (F3(a.y, a.z, a.w) - .52f) * 460.f + (F3(b.y, b.z, b.w) - .52f) * 170.f;
 				float up = smoothstep(zb + 20, zb + 380, h), d2 = dome3(v, 131, 22), d3 = dome3(v + (F3(b.w, b.y, b.z) - .52f) * 120.f, 293, 23), d4 = dome3(v, 640, 24), k2 = smoothstep(.35f, .85f, d2);
 				float4 e3 = Sh.at(F3(uv.y * 236, uv.x * 236, h * 236 / L)), n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); };
 				float d1 = dome3(v, 72, 21), k1 = smoothstep(.40f, .85f, d1), rich = smoothstep(.40f, .62f, .6f * c.w + .4f * a.x);      // 一公里、六百、三百、一百多公尺四層；小的只長在大的凸面上，而且分區：有的地方平靜、有的地方豐富
 				float crown = lerp(.65f, 1.f, smoothstep(.25f, .70f, (h - zb) / max(top - zb, 1) + .35f * (c.y - .5f)));      // 小鼓包留在頂上，側面和肚子大片平順（導演照片 16 的暗面幾乎沒有小鼓包）
-				const float fine = 1 - .4f * calm * smoothstep(.25f, .6f, pr); float r = REL * ((460 + 160 * calm) * (d1 - .60f) + crown * (430 * (d2 - .58f) * lerp(.7f, 1.05f, k1) + fine * 460 * (d3 - .50f) * lerp(.65f, 1.15f, k2 * rich) + fine * 230 * (d4 - .48f) * lerp(.45f, 1.15f, rich) + 70 * lerp(.35f, 1.f, smoothstep(.1f, .5f, pr)) * (bil(n.x) - .80f) + 55 * lerp(.4f, 1.f, rich) * (bil(b.x) - .75f)) - 60 * (b.z - .5f) - 48 * (Sh.at(F3(uv.y * 236, uv.x * 236, h * 236 / L)).y - .5f)); { float in = lerp(70, 140, smoothstep(.1f, .5f, pr)) + 170 * smoothstep(.35f, .8f, pr); if (r < 0) r = -in * tanhf(-r / in); }      // 往裡最多凹 130 m、薄的邊上 45 m，不會挖穿
-				r = min(r, 215.f);      // 最多往外鼓 215 m，外面才不會冒出脫離的碎塊
-				{ float nw = bd + r * lerp(.15f, 1.f, up); S[i] = lerp(q, nw, m); } if (z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = lerp(e, saturate((S[i] + 45) / 55), m); }
+				const float fine = (1 - .4f * calm * smoothstep(.25f, .6f, pr)) * (1 - .6f * row) * calmB, deep = max(wall, sm ? .45f : 0.f); float r = REL * ((460 + 160 * calm + 520 * deep) * (d1 - .60f) + crown * (430 * (d2 - .58f) * lerp(.7f, 1.05f, k1) + fine * 460 * (d3 - .50f) * lerp(.65f, 1.15f, k2 * rich) + fine * 230 * (d4 - .48f) * lerp(.45f, 1.15f, rich) + 70 * lerp(.35f, 1.f, smoothstep(.1f, .5f, pr)) * calmB * (bil(n.x) - .80f) + 55 * lerp(.4f, 1.f, rich) * calmB * (bil(b.x) - .75f)) - 60 * (b.z - .5f) - 48 * (Sh.at(F3(uv.y * 236, uv.x * 236, h * 236 / L)).y - .5f)); { float in = lerp(70, 140, smoothstep(.1f, .5f, pr)) + (170 + 110 * deep) * smoothstep(.35f, .8f, pr); if (r < 0) r = -in * tanhf(-r / in); }      // 往裡最多凹 130 m、薄的邊上 45 m，不會挖穿
+				r = min(r, 215.f + 70 * wall);      // 最多往外鼓 215 m，外面才不會冒出脫離的碎塊
+				{ float nw = bd + r * lerp(.15f, 1.f, up); S[i] = lerp(q, nw, m); }
+				if (!sm) { float hook = patch(.9614f, .4932f, .0022f, .0016f) * smoothstep(1420, 1500, h), slit = max(patch(.9580f, .4985f, .0028f, .0022f), patch(.9530f, .4988f, .0024f, .0022f)); S[i] = lerp(S[i], min(S[i], -120.f), smoothstep(0, .5f, hook)); S[i] = max(S[i], lerp(-200.f, min((1510 - h) * .8f, (h - zb) * .8f), smoothstep(0, .5f, slit))); }      // 藍洞旁撕紙一樣的白邊剪掉、細暗縫補起來 if (z % 2 == 0 && x % 2 == 0 && y % 2 == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e = lerp(e, saturate((S[i] + 45) / 55), m); }
 			}
 		} });
 	}
+	// 下方大雲右後方那根兩側筆直的灰碎雲：以前被大雲擋住，現在露出來像竹筍，拿掉【提案】
+	if (BODY > 0 && SCAT <= 0) par(NX, [&](int y) { for (int x = 0; x < NX; x++)
+	{
+		float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float c = smoothstep(0, .4f, 1 - smoothstep(.55f, 1.f, hypotf((uv.x - .9550f) / .0046f, (uv.y - .4866f) / .0032f))); if (c <= 0) continue;
+		for (int z = 0; z < NZ; z++) { float &v = S[id(x, y, z)]; v = lerp(v, min(v, -200.f), c); if (((x | y | z) & 1) == 0) { float &e = Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2]; e *= 1 - c; } }
+	} });
 	// 重做過的雲：雲頂跟四周（約 130 m）的平均差太多的地方收回來。小尖耳朵、碎尖往下壓，被挖出來的小暗洞往上補；直邊和大鼓包不受影響【提案】
 	if (BODY > 0 && SCAT <= 0)
 	{
