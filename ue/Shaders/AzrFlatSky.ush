@@ -30,7 +30,7 @@ float AzrFlatSky_Veil(float DistM) { float x = DistM / AZR_FLATSKY_VEIL; return 
 float AzrFlatSky_FarCloud(float CamZM, float t, float dz)
 {
 	const float a = CamZM / 1200.0, e = max(CamZM + dz * t, 0.0) / 1200.0, q = e - a, m = abs(q) < 1e-3 ? exp(-a) : (exp(-a) - exp(-e)) / q;
-	return lerp(1.0, 0.4 + 0.6 * exp(-pow(max(t * 0.001 * m * lerp(0.012, 0.024, smoothstep(300.0, 900.0, CamZM)), 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75；400 ft 只用一半，遠處雲底才看得到一排排往下擠（雲層專家 12-27）【提案】
+	return lerp(1.0, 0.4 + 0.6 * exp(-pow(max(t * 0.001 * m * lerp(0.006, 0.024, smoothstep(300.0, 900.0, CamZM)), 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75；400 ft 只用四分之一：用一半時 60 km 的雲比不開圈還淡（逐排明暗差 1.6 對 3.2），雲層專家要海平線上 2～3 排就看得到雲底（12-27）【提案】
 }
 /** 白天遠雲和鏡頭之間的空氣當成多遠來算（m）：35 km 內照實，再遠漸漸降到每 1 km 只算 0.15 km（100 km 當 64、300 km 當 96）。
  *  照實算的話，引擎的空氣加上遠霧，400 ft 朝東北海平線上 1 度、30,000 ft 最遠的雲都有八成是天色，等於海平線上一條沒有雲的空帶（導演 12-25 否決過；雲層專家 12-27 退回：300 km 最多三成）。
