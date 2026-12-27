@@ -8,7 +8,7 @@
 #include "/Engine/Private/DeferredShadingCommon.ush"
 #include "AzrAircraft.ush"
 
-Texture2D PlColor;      // 材質交出來的：外形法線（xy）、法線轉多急（z）
+Texture2D PlColor;      // 材質交出來的：外形法線（xy）、法線轉多急（z），都 ÷ 256
 Texture2D PlBase;      // 塗裝原色，a＝凹處
 Texture2D PlX;
 Texture2D PlY;
@@ -19,7 +19,7 @@ int2 PlMax;
 float4 PlV[16];      // 0～3 天頂、地平線、海、太陽（a＝用幾成）；4 太陽方向；5、6 半球光；7 月光方向、四周實景倍率；8 月光、引擎燈光倍率；9 補光、入夜幾成；10 場景月光；11、12 反算表；13 對比、中間亮度、天空比例；14 太陽換色；15 金屬、亮漆、亮漆粗糙
 
 bool AzrPl_Is(int2 p) { return all(p >= PlMin) && all(p < PlMax) && (uint(round(SceneTexturesStruct.GBufferBTexture.Load(int3(p, 0)).a * 255.0)) & SHADINGMODELID_MASK) == SHADINGMODELID_CLEAR_COAT; }
-float3 AzrPl_Ng(int2 p) { return OctahedronToUnitVector(PlColor.Load(int3(p - PlMin, 0)).xy * 2.0 - 1.0); }
+float3 AzrPl_Ng(int2 p) { return OctahedronToUnitVector(PlColor.Load(int3(p - PlMin, 0)).xy * 512.0 - 1.0); }
 
 void StashPS(float4 Pos : SV_POSITION, out float4 OutColor : SV_Target0, out float4 OutBase : SV_Target1)
 {
@@ -29,7 +29,7 @@ void StashPS(float4 Pos : SV_POSITION, out float4 OutColor : SV_Target0, out flo
 }
 
 float AzrPl_Z(int2 p) { return ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(p, 0)).r); }
-float AzrPl_Turn(int2 p) { return PlColor.Load(int3(p - PlMin, 0)).z; }      // 法線轉多急，材質算好的。拿旁邊的點自己算不行：邊上會拿到後面的零件，壁板縫會冒出一排亮點（兩種都試過）
+float AzrPl_Turn(int2 p) { return PlColor.Load(int3(p - PlMin, 0)).z * 256.0; }      // 法線轉多急，材質算好的。拿旁邊的點自己算不行：邊上會拿到後面的零件，壁板縫會冒出一排亮點（兩種都試過）
 
 /** 這一點的光，拆成兩份：顏色 ＝ 塗裝 × X ＋ Y（畫面的單位） */
 void AzrPl_Light(int2 p, out float3 X, out float3 Y)
@@ -78,6 +78,6 @@ void JoinPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	if ((p.y & 1) == 0) AzrPl_Row(p, 1.0, N, G, Z, X, Y, W); else { AzrPl_Row(p - int2(0, 1), 0.5, N, G, Z, X, Y, W); AzrPl_Row(p + int2(0, 1), 0.5, N, G, Z, X, Y, W); }
 	const bool bSelf = W < 0.2; [branch] if (bSelf || PlShow == 2) AzrPl_Light(p, X, Y); else { X /= W; Y /= W; }
 	const float3 C = DecodeBaseColor(PlBase.Load(int3(p - PlMin, 0)).rgb);
-	Out = float4(AzrAir_NightTone(max(C * X + Y, 0.0), 1.0, PlV[9].w, (float2(p) + 0.5 - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, PlV[11], PlV[12], PlV[13].xy, C), 0.0);
+	Out = float4(AzrAir_NightTone(max(C * X + Y, 0.0), 1.0, PlV[9].w, (float2(p) + 0.5 - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, PlV[11], PlV[12], float2(PlV[13].x > 1.0 ? lerp(PlV[13].x, 1.0, saturate(G * 8.0)) : PlV[13].x, PlV[13].y), C), 0.0);      // 縫、折角不加亮：夜裡一像素寬的縫會變成一排亮點
 	if (PlShow == 1) Out = float4(bSelf ? float3(1, 0, 0) : ((p.y & 1) == 0 && ((p.x ^ (p.y >> 1)) & 1) == 0) ? float3(0, 1, 0) : float3(0, 0, 0.2), 0.0);      // 核對用：綠＝算過的點、紅＝自己算的、藍＝補的
 }

@@ -61,8 +61,10 @@ FQuat QuatUe(const float* q) { return FQuat(q[2], -q[0], -q[1], q[3]); }
 // 光影對比以多少為準：機身受光（螢幕亮度 ÷ 塗裝亮度，AzrTone_Contrast）的中間值，照太陽仰角；雲端用 azr.F14Contrast -1 逐個時刻量的【提案】
 FVector2f PlaneContrast(double El)
 {
-	static const float T[][2] = {{-65, .38f}, {-40, .38f}, {-29, .27f}, {-13, .32f}, {-2.8f, .36f}, {2.3f, .71f}, {5.8f, .76f}, {20, .95f}, {37.5f, 1.09f}}; int32 I = 0; while (I < 7 && El > T[I + 1][0]) I++;
-	return FVector2f(CVarF14Contrast.GetValueOnGameThread() < 0 ? -1.f : FMath::Max(CVarF14Contrast.GetValueOnGameThread(), 1.f), FMath::Lerp(T[I][1], T[I + 1][1], FMath::Clamp((float(El) - T[I][0]) / (T[I + 1][0] - T[I][0]), 0.f, 1.f)));
+	static const float T[][2] = {{-65, .38f}, {-40, .38f}, {-29, .25f}, {-13, .32f}, {-2.8f, .36f}, {2.3f, .71f}, {5.8f, .76f}, {20, .95f}, {37.5f, 1.09f}}; int32 I = 0; while (I < 7 && El > T[I + 1][0]) I++;
+	const float P = FMath::Lerp(T[I][1], T[I + 1][1], FMath::Clamp((float(El) - T[I][0]) / (T[I + 1][0] - T[I][0]), 0.f, 1.f)), K = CVarF14Contrast.GetValueOnGameThread(); if (K < 0) return FVector2f(-1.f, P);
+	// 開關的 1.5＝畫面上灰色機身的明暗起伏真的多五成。白天亮的那頭有上限、天空反射又把暗處墊亮，次方只用 1.5 量到只多 24～30%，所以放大 1.9 倍【提案】
+	return FVector2f(1.f + FMath::Max(K - 1.f, 0.f) * 1.9f, P);
 }
 FString PartName(int32 I) { return FString::Printf(TEXT("SM_F14_%02d"), I); }
 }  // namespace
