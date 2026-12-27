@@ -1616,6 +1616,9 @@ void AAzrWeatherDirector::PushCloudPass()
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
 void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 {
+	// 鏡頭高過雲底幾成（1,000～3,000 m）：「雲底下」專用的調整到了雲上要漸漸退掉
+	const APlayerCameraManager* LitCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const double AboveX = LitCam ? FMath::Clamp((LitCam->GetCameraLocation().Z * 0.01 - 1000.0) / 2000.0, 0.0, 1.0) : 0.0, AboveCloud = AboveX * AboveX * (3.0 - 2.0 * AboveX);
 	const azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
 	const auto Aim = [bFirst](UDirectionalLightComponent* L, double Az, double El, FRotator& Last)
 	{
@@ -1730,6 +1733,11 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		// 天空彈來彈去的光那張表，高度只分 32 格：最底下一格讀到的是 0.94 km 高的值，貼海的空氣少了濃霧擋掉的那份，綠多三成，厚雲底下只剩這份光就整片青綠。同樣 8 度以下加到 256 格、白天照舊；一次加 16 格，看不出跳
 		const int32 H = 32 + 16 * FMath::RoundToInt32(14.0 * S * S * (3.0 - 2.0 * S));
 		if (bFirst || H != LastMsRows) { LastMsRows = H; ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), H, true, OrigMsRows); }
+		// 太陽低時鏡頭前的空氣收薄（azr.AirLow，說明在 AzrCloudPass.cpp）；一次動 0.01，看不出跳
+		static IConsoleVariable* AirLow = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.AirLow"));
+		const double V = FMath::Clamp((SunState.elevationDeg - 4.0) / 6.0, 0.0, 1.0), Low = AirLow ? FMath::Clamp(double(AirLow->GetFloat()), 0.02, 1.0) : 1.0;
+		const double AirScale = FMath::RoundToDouble(100.0 * FMath::Lerp(Low, 1.0, FMath::Max(V * V * (3.0 - 2.0 * V), AboveCloud))) / 100.0;
+		if (bFirst || AirScale != LastAirScale) { LastAirScale = AirScale; SkyComp->SetAerialPespectiveViewDistanceScale(F(AirScale)); }
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
@@ -1768,7 +1776,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角
 	FPostProcessSettings& S = PostVolume->Settings;
-	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100 - azrw::TrueSunThickEv(SunState.elevationDeg, AzrCloudOpen()) * (1.0 - AboveCloud));
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
 	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg, FMath::Clamp(CVarWhiteEven.GetValueOnGameThread(), 0.f, 1.f)));
@@ -1815,7 +1823,7 @@ void AAzrWeatherDirector::EndTrueSun()
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 0, false, OrigMsHQ);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 0, false, OrigMsSamples);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), 0, false, OrigSunSamples); LastSunSamples = -1;
-	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), 0, false, OrigMsRows); LastMsRows = -1;
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), 0, false, OrigMsRows); LastMsRows = -1; LastAirScale = -1.0;
 }
 
 void AAzrWeatherDirector::UpdateNightDome()
