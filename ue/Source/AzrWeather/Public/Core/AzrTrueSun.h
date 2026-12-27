@@ -62,7 +62,7 @@ struct TrueSunVolSlot { double slot, mix, gain; };
 double TrueSunVolGain(double sunElDeg);
 TrueSunVolSlot TrueSunVol(double sunAzDeg, double sunElDeg);
 /** 相機白平衡（K，Unreal 的 White Temp，數字小＝畫面偏冷）：只看太陽仰角 */
-double TrueSunWhiteTemp(double sunElDeg);
+double TrueSunWhiteTemp(double sunElDeg, double even = 0.0);      // even：太陽 5～24 度改用 6500 K 幾成（azr.WhiteEven）
 /** 明暗曲線：暗部反差、多暗以下算暗部、底片曲線的趾部和肩部（Unreal 的 Film Toe、Film Shoulder）；日落前後放鬆，白天和入夜是原值 */
 struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain[3]; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
 TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);

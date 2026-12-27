@@ -413,7 +413,7 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, RingV)
 		SHADER_PARAMETER(FVector2f, RingTop)
 		SHADER_PARAMETER_ARRAY(FVector4f, UnderLit, [2])
-		SHADER_PARAMETER(float, UnderScat)
+		SHADER_PARAMETER(FVector2f, UnderScat)
 		SHADER_PARAMETER(FVector3f, AirR)
 		SHADER_PARAMETER(FVector4f, AirM)
 		SHADER_PARAMETER(float, CamZ)
@@ -461,7 +461,7 @@ class FAzrCloudAirCS : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FVector4f, UnderK, [15])
 		SHADER_PARAMETER(FVector3f, UnderL)
 		SHADER_PARAMETER_ARRAY(FVector4f, UnderLit, [2])
-		SHADER_PARAMETER(float, UnderScat)
+		SHADER_PARAMETER(FVector2f, UnderScat)
 		SHADER_PARAMETER(FVector3f, AirR)
 		SHADER_PARAMETER(FVector4f, AirM)
 		SHADER_PARAMETER(float, CamZ)
@@ -582,6 +582,7 @@ struct FState
 	FVector3f BakedSun = FVector3f::ZeroVector;      // 上一格的光源方向
 	FVector4f Lit[2] = {FVector4f(.3f, .3f, .4f, .6f), FVector4f(.9f, 1.f, 1.f, 1.f)};      // 雲底下的空氣曬得到幾成太陽（MeasureLit 量的；第一次讀回來以前先用這組）
 	float Scat = .1f;      // 雲打散後漏到雲底下的光（同上）
+	float Open = 1.f;      // 天空彈來彈去的光穿過這片雲剩幾成（同上）
 	FVector2D LastWind = FVector2D::ZeroVector;      // 上一格的風位移（m，X＝北、Y＝東）
 	FVector2D BakedAt = FVector2D::ZeroVector;      // 上一格鏡頭在雲座標的哪裡（m）
 };
@@ -649,7 +650,7 @@ template <class TParam> void FillUnder(TParam* X, double CamZ)
 	// 太陽低時疏雲少扣、厚雲照扣（取次方）：兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗【提案】。同 light.py 的 LITSOFT
 	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)));
 	for (int32 I = 0; I < 8; I++) X->UnderLit[I >> 2][I & 3] = FMath::Lerp(DuskLit[I >> 2][I & 3], FMath::Pow(G.Lit[I >> 2][I & 3], Soft), float(Ss(0.2, 1.2, El)));
-	X->UnderScat = G.Scat * float(Ss(0.2, 1.2, El)); X->AirR = G.In.AirR; X->AirM = G.In.AirM;
+	X->UnderScat = FVector2f(G.Scat * float(Ss(0.2, 1.2, El)), FMath::Lerp(G.Open, 1.f, float(Ss(5.0, 8.0, El)))); X->AirR = G.In.AirR; X->AirM = G.In.AirM;
 }
 
 // 量這片雲底下的空氣曬得到幾成太陽（LitCS）。每 8 格、或太陽移動 .2 度就重量一次，三、四格後讀回來
@@ -659,17 +660,17 @@ void MeasureLit(FRDGBuilder& GB, FGlobalShaderMap* Map, const FAzrCloudCommon& C
 	if (Back)
 	{
 		if (!Back->IsReady()) return;
-		const uint32* D = static_cast<const uint32*>(Back->Lock(68)); for (int32 I = 0; I < 8; I++) G.Lit[I >> 2][I & 3] = D[9 + I] ? FMath::Clamp(float(D[I] / (65536.0 * D[9 + I])), 0.f, 1.f) : 1.f;      // 後八個＝那個高度有幾點不在雲裡
-		G.Scat = FMath::Max(float(D[8] / (65536.0 * 144.0) - 1.0), 0.f); Back->Unlock(); Back.Reset();
+		const uint32* D = static_cast<const uint32*>(Back->Lock(72)); for (int32 I = 0; I < 8; I++) G.Lit[I >> 2][I & 3] = D[9 + I] ? FMath::Clamp(float(D[I] / (65536.0 * D[9 + I])), 0.f, 1.f) : 1.f;      // 後八個＝那個高度有幾點不在雲裡
+		G.Scat = FMath::Max(float(D[8] / (65536.0 * 144.0) - 1.0), 0.f); G.Open = D[17] ? FMath::Clamp(float(D[17] / (65536.0 * 144.0)), 0.f, 1.f) : 1.f; Back->Unlock(); Back.Reset();
 	}
 	if (++Wait < 8 && FVector3f::DotProduct(Sun, G.In.SunDir) > .999994f) return;
 	Wait = 0; Sun = G.In.SunDir;
 	if (Sun.Z < .003f) return;      // 太陽貼海：一條線要走幾百公里，量不準；FillUnder 那時改用固定的一組
-	FRDGBufferRef B = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, 17), TEXT("Azr.CloudLit")); AddClearUAVPass(GB, GB.CreateUAV(B), 0u);
+	FRDGBufferRef B = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, 18), TEXT("Azr.CloudLit")); AddClearUAVPass(GB, GB.CreateUAV(B), 0u);
 	FAzrCloudLitCS::FPermutationDomain Perm; Perm.Set<FAzrCloudDisturbDim>(false); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	FAzrCloudLitCS::FParameters* X = GB.AllocParameters<FAzrCloudLitCS::FParameters>(); X->C = C; X->C.SunDir = Sun; X->OutLit = GB.CreateUAV(B);
 	FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("LitCS"), TShaderMapRef<FAzrCloudLitCS>(Map, Perm), X, FIntVector(1, 1, 8));
-	Back = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudLit")); AddEnqueueCopyPass(GB, Back.Get(), B, 68);
+	Back = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudLit")); AddEnqueueCopyPass(GB, Back.Get(), B, 72);
 }
 
 // 天空拍攝（海面倒影、天光用的六面圖）：引擎分十幾格慢慢更新一輪，其中 State 1 那幾格輪到雲。引擎的雲那時不畫（導演程式把 bVisibleInRealTimeSkyCaptures 關掉），由這裡疊上同樣那幾面
@@ -714,7 +715,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	for (int32 Face = A; Face < B; Face++)
 	{
 		FAzrCloudComposePS::FParameters* Y = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->Cube = 1.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->CloudVeil = 1.f; Y->FarNight = 0.f; Y->RingAS = Y->RingBS = Y->DistTex; Y->RingSmp = C.Smp; Y->RingV = FVector4f(0.f, 0.f, 0.f, 1.f); Y->RingTop = FVector2f::ZeroVector; for (int32 K = 0; K < 15; K++) Y->UnderK[K] = FVector4f(0.f, 0.f, 0.f, 0.f); Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderLit[0] = Y->UnderLit[1] = FVector4f(1.f, 1.f, 1.f, 1.f); Y->UnderScat = 0.f; Y->AirR = FVector3f(1.f, 1.f, 1.f); Y->AirM = FVector4f(0.f, 0.f, 0.f, 0.f); Y->CamZ = 0.f; Y->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); Y->AirSmp = C.Smp; Y->AirSize = FVector2f::ZeroVector; Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
+		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->Cube = 1.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->CloudVeil = 1.f; Y->FarNight = 0.f; Y->RingAS = Y->RingBS = Y->DistTex; Y->RingSmp = C.Smp; Y->RingV = FVector4f(0.f, 0.f, 0.f, 1.f); Y->RingTop = FVector2f::ZeroVector; for (int32 K = 0; K < 15; K++) Y->UnderK[K] = FVector4f(0.f, 0.f, 0.f, 0.f); Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderLit[0] = Y->UnderLit[1] = FVector4f(1.f, 1.f, 1.f, 1.f); Y->UnderScat = FVector2f(0.f, 1.f); Y->AirR = FVector3f(1.f, 1.f, 1.f); Y->AirM = FVector4f(0.f, 0.f, 0.f, 0.f); Y->CamZ = 0.f; Y->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); Y->AirSmp = C.Smp; Y->AirSize = FVector2f::ZeroVector; Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
 		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("SkyFace %d Compose", Face), TShaderMapRef<FAzrCloudComposePS>(Map), Y, FIntRect(0, 0, N, N), TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI());
 	}
 }

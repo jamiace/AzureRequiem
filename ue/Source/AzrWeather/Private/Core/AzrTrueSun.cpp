@@ -189,10 +189,13 @@ static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.93 - .80 * Tru
 //   日落前後也往冷收 600 度：照片 24、64 的相機留得住上方的藍，用 6500 時橘上面是灰褐【提案】
 //   傍晚（太陽 24 度往下到 14 度）往暖加 400 度，霧氣上來時收掉：照陽光的顏色算，紅是藍的 1.6 倍，但白雲曝光到 220，底片曲線把它沖到只剩 1.15 倍，看起來像中午。金光（13 度以下）再加 600 度【提案】
 //   傍晚再加 TrueSunCamera 的 warm
-double TrueSunWhiteTemp(double el) {
+double TrueSunWhiteTemp(double el, double even) {
   const double x = std::clamp((el - 16.0) / 17.0, 0.0, 1.0), y = std::clamp((24.0 - el) / 10.0, 0.0, 1.0), z = std::clamp((el - 1.0) / 5.0, 0.0, 1.0), g = std::clamp((13.0 - el) / 6.0, 0.0, 1.0);
   const double k = 6500.0 - 800.0 * x * x * (3 - 2 * x) + (400.0 + 600.0 * g * g * (3 - 2 * g)) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600.0 * TrueSunHaze(el) + TrueSunCamera(el).warm;
-  return k + (7400.0 - 400.0 * TrueSunSetViolet(el) - k) * TrueSunSet(el);
+  const double old = k + (7400.0 - 400.0 * TrueSunSetViolet(el) - k) * TrueSunSet(el);
+  // 試做：上面傍晚加的那一千多度讓海灰紫、影子灰，和認可的 16:15 不像同一天。太陽 4 度以下、約 21 度以上不變，中間不超過 6500【提案，協調者和攝影大師選的試做值】
+  const double w = std::clamp((el - 4.0) / 3.0, 0.0, 1.0);
+  return el <= 4.0 ? old : old + (std::min(old, 7000.0 - 500.0 * w * w * (3 - 2 * w)) - old) * even;
 }
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
