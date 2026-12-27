@@ -35,7 +35,10 @@ async function manifest(env) { const o = await env.BUCKET.get('ue/manifest.json'
 
 async function setup(req, env, base) {
   const man = await manifest(env), o = man && man.setup && await env.BUCKET.get('ue/' + man.setup.url); if (!o) return html(null, 404);
-  const a = new Uint8Array(await o.arrayBuffer()), t = trailer(base + 'ue/manifest.json'), d = new Uint8Array(a.length + t.length); d.set(a); d.set(t, a.length);
+  // 分片可能是壓縮過的（gz）：先解開，核對是原來那個 exe 才接檔尾送出去
+  const raw = man.setup.gz ? new Response(new Blob([await o.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'))) : o, a = new Uint8Array(await raw.arrayBuffer());
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', a))].map((x) => x.toString(16).padStart(2, '0')).join(''); if (h !== man.setup.sha256) return new Response('安裝程式和清單對不上', { status: 500, headers: { ...HEAD, 'Cache-Control': 'no-store' } });
+  const t = trailer(base + 'ue/manifest.json'), d = new Uint8Array(a.length + t.length); d.set(a); d.set(t, a.length);
   return new Response(req.method === 'HEAD' ? null : d, { headers: { ...HEAD, 'Content-Type': 'application/octet-stream', 'Content-Length': String(d.length), 'Content-Disposition': `attachment; filename="${SETUP}"`, 'Cache-Control': 'private, no-store' } });
 }
 
