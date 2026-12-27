@@ -164,6 +164,17 @@ double TrueSunDuskEv(double el) {
   return V[k] + (V[k + 1] - V[k]) * (el - X[k]) / (X[k + 1] - X[k]);
 }
 
+// 厚雲的傍晚多開幾級。兩張認可的日落（17:50、17:58）是疏雲，曝光照它們配，不能動；同一套曝光拍厚雲，17:42～17:53 先掉得很暗、17:58 又亮回來（攝影大師 12-27 判沒過）。厚雲時把中間撐亮、17:58 收一點，整段慢慢變暗。
+//   open＝天光穿得過雲幾成：認可的兩片 .92、.97（不動），試作6 .53。和 light.py 的 THICKEV 同步【提案】
+double TrueSunThickEv(double el, double open) {
+  constexpr double X[11] = {.1, .69, 1.17, 1.66, 2.12, 2.42, 2.68, 3.45, 4.5, 5.82, 7.15}, V[11] = {0, -.3, -.4, -.05, .3, .6, 1.05, .95, .65, .2, 0};
+  if (el <= X[0] || el >= X[10]) return 0.0;
+  int k = 0;
+  while (el > X[k + 1]) k++;
+  const double t = std::clamp((open - .6) / .3, 0.0, 1.0);
+  return (V[k] + (V[k + 1] - V[k]) * (el - X[k]) / (X[k + 1] - X[k])) * (1 - t * t * (3 - 2 * t));
+}
+
 // 日落後到入夜幾成：臭氧換成 kTrueSunTwilightOzone，天空、雲、海是藍的，不是藍紫（導演照片 74）。太陽 0.5 度以上不變。和 light.py 的 twi 同步【提案】
 double TrueSunTwilight(double el) {
   const double x = std::clamp((.5 - el) / 3.5, 0.0, 1.0), y = std::clamp((el + 24.0) / 7.0, 0.0, 1.0);

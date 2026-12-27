@@ -64,7 +64,8 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 EVX = ([-30., -18.5, -15., -13.4, -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-2.2, -1.7, -1.5, -1.2, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
 DUSKEV = ([-17., -15., -13.8, -12.8, -11.5, -10.5, -9., -7.3, -5.1, -3.9, -2.6, -.3, 1.], [0., .10, .45, .95, 1.75, 2.50, 2.32, 1.90, 1.58, 1.02, .45, .30, 0.])      # 太陽仰角 → 少開幾級。EVX 只看照度，日落後補過頭：天空從 115 亮到 189，再 16 秒掉到 73；扣掉這些就一路平順變暗。同 TrueSunDuskEv【提案】
-def exposure(E, P, el=-90.): return np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el) - camera(el)["EV"] - setw(el) * (SETEV[0] + (SETEV[1] - SETEV[0]) * setx(el))      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
+THICKEV = ([.1, .69, 1.17, 1.66, 2.12, 2.42, 2.68, 3.45, 4.5, 5.82, 7.15], [0., -.3, -.4, -.05, .3, .6, 1.05, .95, .65, .2, 0.])      # 厚雲的傍晚多開幾級，同 AzrTrueSun.cpp 的 TrueSunThickEv【提案】
+def exposure(E, P, el=-90., open=1.): return -np.interp(el, *THICKEV) * (1 - float(ss((open - .6) / .3))) + np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el) - camera(el)["EV"] - setw(el) * (SETEV[0] + (SETEV[1] - SETEV[0]) * setx(el))      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
 LUM = np.array([.2126, .7152, .0722])
@@ -271,7 +272,11 @@ LITSOFT = .7      # 太陽低時，雲底空氣「照得到幾成」取幾次方
 LITZ = 700.; DUSKLIT = (.02, .02, .05, .1, .25, .5, .75, .95)      # 雲底下的空氣曬得到幾成太陽：離海 0、700…4,900 m 八個高度。DUSKLIT＝太陽 1.2 度以下漸漸改用的固定一組
 
 
-_lit = {}
+_lit, _open = {}, {}
+def openness(vol):      # 天光穿得過這片雲幾成（litmean 的第十個）。同 AzrCloudPass.cpp 的 AzrCloudOpen
+    if not os.path.isdir(vol.split("|")[0]): return 1.
+    if vol not in _open: n = tempfile.mktemp(dir=TMP); np.array(vec(0, 45), "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); _open[vol] = float(np.fromfile(n + ".o", "f4")[9]); os.remove(n + ".j"); os.remove(n + ".o")
+    return _open[vol]
 def litmean(vol, el, sdir):
     """這片雲底下（八個高度）的空氣曬得到幾成太陽：整片雲均勻取 144 點往太陽走（render.cpp 的 litmean、AzrCloudPass.usf 的 LitCS）。第九個＝雲打散後漏到雲底下的光（對 air_photon.cpp 配的）"""
     k = (vol, round(el, 2)); w = ss((el - .2) / 1.)
@@ -357,7 +362,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
     uk = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk > 0 else None
     if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * uk); cut = ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)); L = L - keep(cut, L, airs[0])
-    E = meter(airs, P); ev = exposure(E, P, sel0)
+    E = meter(airs, P); ev = exposure(E, P, sel0, openness(vol))
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0, P.get("even", 0.)), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
     return (img, dict(L=L, c=c, ev=ev, E=E, six=k6, sel=sel0, saz=saz, th=th, ins=ins, bg=bg)) if parts else img

@@ -59,5 +59,7 @@ struct FAzrCloudPassInput
 AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
 /** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
+/** 這片雲多疏：天光穿得過幾成（顯示卡量的，只跟雲形有關；還沒量到是 1）。導演程式配傍晚曝光用 */
+AZRWEATHERSHADERS_API float AzrCloudOpen();
 /** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */
 AZRWEATHERSHADERS_API bool AzrCloudPassSkyCapture();
