@@ -80,12 +80,13 @@ static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEX
 // 日落的霧要濃，天空和海平線才好看；同一份霧蓋在島和近海上，島就亮成一片灰，影子到不了導演定的 20%。只收島、海前面 60 km 內；鏡頭 1,000～3,000 m 漸漸不收【提案】
 static TAutoConsoleVariable<float> CVarAirLow(TEXT("azr.AirLow"), .3f, TEXT("太陽 4 度以下，島、近海前面的空氣收薄成幾成；10 度以上不收。1＝照舊。改了要重看 azr.IsleFillLow（影子補光）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), .7f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣。.7：表上最低那段其實還照得到三成多，全扣時海平線兩側太暗【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarRing(TEXT("azr.CloudRing"), 0, TEXT("海平線那圈預先畫好的雲（導演 12-27）。1＝白天、夜裡用：交接距離以外讀圈圖，不再一路真的畫到底；太陽 15 度以下慢慢退、10 度以下和日落、入夜不用，−9 度以下再用。2＝任何時刻都用（日落還沒修好，只給測試）。0＝不用，畫面和沒有這個功能時一樣【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarRing(TEXT("azr.CloudRing"), 1, TEXT("海平線那圈預先畫好的雲（導演 12-27，23:31 要預設打開、日落也開）。1＝任何時刻都用：交接距離以外讀圈圖，不再一路真的畫到底。2＝只有白天、夜裡用，太陽 15 度以下慢慢退、10 度到 −6 度不用，−9 度以下全用（查日落問題時對照）。0＝不用，畫面和沒有這個功能時一樣"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingKm(TEXT("azr.CloudRing.Km"), 60.f, TEXT("真的雲畫到幾公里，再遠讀圈圖【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingFarKm(TEXT("azr.CloudRing.FarKm"), 1500.f, TEXT("圈裡的雲最遠畫到幾公里。120 km 外一步 1.2 km，擋滿就停；交給平均樣子化開，不能停太近，不然高空的海平線下會空一條【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarRingSeaHaze(TEXT("azr.CloudRing.SeaHaze"), 0.f, TEXT("低空時海平線下 .25 度的貼海霧幾成。假雲已經直接壓在海平線上，預設不用（導演 12-27 23:37）；留著對照"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingSec(TEXT("azr.CloudRing.Sec"), 2.2f, TEXT("幾秒重畫完一整圈。太陽最快每分鐘 2.5 度，2.2 秒走不到 .1 度【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
@@ -113,6 +114,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER(FVector3f, SunDir)
 	SHADER_PARAMETER(float, FarNight)
 	SHADER_PARAMETER(float, HighOn)
+	SHADER_PARAMETER(float, RedoneOn)
 	SHADER_PARAMETER(FVector4f, DisA0)
 	SHADER_PARAMETER(FVector4f, DisB0)
 	SHADER_PARAMETER(FVector4f, DisA1)
@@ -498,6 +500,7 @@ class FAzrSeaSoftPS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, SeaHistUv)
 		SHADER_PARAMETER(float, SeaHistOn)
 		SHADER_PARAMETER(float, SeaExp)
+		SHADER_PARAMETER(float, SeaFollowOld)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -758,7 +761,7 @@ FVector2D FillCommon(FAzrCloudCommon& C, const FVector& Cam, const TUniformBuffe
 	const FVector2D At(Cam.Y - G.In.WindM.Y, Cam.X - G.In.WindM.X);      // 東、北
 	C.CamM = FVector3f(FVector(At.X, At.Y, Cam.Z));
 	C.SunDir = G.In.SunDir; C.FarNight = G.In.FarNight;
-	C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
+	C.RedoneOn = G.In.Redone; C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
 	C.DisA0 = G.In.DisA[0]; C.DisB0 = G.In.DisB[0]; C.DisA1 = G.In.DisA[1]; C.DisB1 = G.In.DisB[1]; C.DisFireAt = G.In.DisFireAt; C.DisFire = G.In.DisFire; C.LampN = G.In.LampN; for (int32 I = 0; I < 4; I++) { C.LampAt[I] = G.In.LampAt[I]; C.Lamp[I] = G.In.Lamp[I]; }
 	C.View = ViewUB;
 	C.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
@@ -805,6 +808,7 @@ TSharedPtr<FAzrCloudHideExtension, ESPMode::ThreadSafe> GHide;
 constexpr int32 kRingW = 8192, kRingH = 512, kRingStrip = 64;      // kRingH 和 AzrCloudPass.usf 的 AZRP_RINGH、kRingW 和 AZRP_RINGK 要一起改
 constexpr float kRingStep = 0.03f * PI / 180.f;      // 一列幾弧度：1080p、視角 72 度時一個像素約 .037 度
 constexpr float kRingMixSec = .8f;      // 新舊兩份幾秒混過去。混得越久，舊的那份離鏡頭越遠【提案】
+constexpr float kBackZ = 1300.f, kBackFrom = 45000.f;      // 海平線以上那層背景：從多高平看（低雲雲底附近，雲底才會壓在海平線上）、從多遠的雲開始畫（m）【提案】
 constexpr float kRingTopM = 5308.f;      // 低雲最高到哪裡（AZRV_Z0 + AZRV_H）
 FVector4f RingShape(float Km) { return FVector4f(Km * 1000.f, Km * 920.f, FMath::Max(CVarRingFarKm.GetValueOnRenderThread(), Km + 10.f) * 1000.f, kRingStep); }
 
@@ -815,7 +819,7 @@ float RingWant(const FVector& Cam, float Dt, bool& bRun)
 	const int32 Mode = CVarRing.GetValueOnRenderThread(); const float El = G.In.SunEl; const bool bJump = !G.bRingSeen || (Cam - G.RingLast).Size() > 6000.0 || FMath::Abs(El - G.RingEl) > 1.f;      // 剛開始、換位置、跳時間
 	const FVector V = bJump || Dt < 1e-4f ? FVector::ZeroVector : FVector(Cam - G.RingLast) / Dt; if (Dt > 1e-4f) G.RingVel = V.Size() > 1500.0 ? FVector::ZeroVector : FMath::Lerp(G.RingVel, V, double(FMath::Min(Dt / .3f, 1.f)));
 	G.bRingSeen = true; G.RingLast = Cam; G.RingEl = El;
-	const float Goal = Mode <= 0 ? 0.f : Mode >= 2 ? 1.f : FMath::Max(Ss(10.f, 15.f, El), Ss(6.f, 9.f, -El)); bRun = Mode > 0 && (Mode >= 2 || El > 8.5f || El < -4.5f);
+	const float Goal = Mode <= 0 ? 0.f : Mode == 1 ? 1.f : FMath::Max(Ss(10.f, 15.f, El), Ss(6.f, 9.f, -El)); bRun = Mode > 0 && (Mode == 1 || El > 8.5f || El < -4.5f);
 	if (!bRun) { G.RingStrip = -1; G.bRingReady = G.bRingFull = false; G.RingW = 0.f; return 0.f; }
 	if (bJump) G.bRingFull = true;
 	if (G.bRingFull) G.RingW = Goal; else G.RingW = G.bRingReady ? FMath::Clamp(Goal, G.RingW - .3f * Dt, G.RingW + .3f * Dt) : 0.f;
@@ -853,7 +857,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		if (G.RingStrip >= 0) { G.RingOwe += Step * Total; From = G.RingStrip; To = FMath::Min(From + FMath::FloorToInt(G.RingOwe), Total); G.RingOwe -= To - From; }
 	}
 	auto& R = G.Ring[Into];
-	if (bFull || (To > From && From == 0)) { R.At = bFull ? Cam : Cam + (G.RingVel * (1.5f * Sec + kRingMixSec)).GetClampedToMaxSize(2500.0); R.At.Z = FMath::Max(R.At.Z, FMath::Min(Cam.Z, 100.0)); R.Top = FMath::Atan2(FMath::Max(kRingTopM - float(FMath::Min(Cam.Z, R.At.Z)), 0.f) + 600.f, Km.X * 920.f); G.RingSun = G.In.SunDir; }
+	if (bFull || (To > From && From == 0)) { R.At = bFull ? Cam : Cam + (G.RingVel * (1.5f * Sec + kRingMixSec)).GetClampedToMaxSize(2500.0); R.At.Z = FMath::Max(R.At.Z, FMath::Min(Cam.Z, 100.0)); R.Top = FMath::Atan2(FMath::Max(kRingTopM - float(FMath::Min(Cam.Z, R.At.Z)), 0.f) + 600.f, Km.X * 920.f); R.Top = FMath::Max(R.Top, .07f); G.RingSun = G.In.SunDir; }
 	if (To > From)
 	{
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudRing, "AzrCloudRing");
@@ -861,13 +865,18 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		C.CamM = FVector3f(R.At); C.DisFire = FVector3f::ZeroVector; C.LampN = 0;      // 火光、爆炸燈一閃就過去，不存進圈
 		FRDGTextureUAVRef A = GB.CreateUAV(Tex[Into], ERDGUnorderedAccessViewFlags::SkipBarrier), B = GB.CreateUAV(Dist[Into], ERDGUnorderedAccessViewFlags::SkipBarrier); const int32 Each = bFull || CVarRingOnly.GetValueOnRenderThread() > 0.f ? 1 : To - From;      // 整份重畫也一條一條送，一次送太長顯示卡會逾時
 		const float Only = CVarRingOnly.GetValueOnRenderThread(); const FVector See = View.GetViewDirection(); const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(See.Y, See.X));
+		const int32 Split = FMath::Clamp(FMath::CeilToInt(R.Top / kRingStep - .5f), 1, kRingH - 1);
 		for (int32 T = From; T < To; T += Each)
 		{
 			if (Only > 0.f && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, 360.0 * (T + 0.5) / Total)) > Only) continue;
-			FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); FillLight(GB, X, C, Tau, Mid, false);
-			X->OutCloud = A; X->OutDist = B; X->TileMin = FUintVector2(T * kRingStrip, 0); X->TileMax = FUintVector2((T + Each) * kRingStrip, kRingH); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
-			X->PlanePos.W = 0.f; X->RingM = RingShape(Km.X); X->RingTop = R.Top; X->RingCam = FVector3f(FVector(R.At.Y + G.In.WindM.X, R.At.X + G.In.WindM.Y, R.At.Z) * 100.0 + View.ViewMatrices.GetPreViewTranslation());
-			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("Ring %d +%d", T, Each), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(Each * kRingStrip, kRingH), 8));
+			// 海平線以上的列是背景：從雲底的高度平看；以下的列照鏡頭真的高度
+			for (const bool bBack : {true, false})
+			{
+				FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); C.CamM.Z = bBack ? kBackZ : float(R.At.Z); FillLight(GB, X, C, Tau, Mid, false);
+				X->OutCloud = A; X->OutDist = B; X->TileMin = FUintVector2(T * kRingStrip, bBack ? 0 : Split); X->TileMax = FUintVector2((T + Each) * kRingStrip, bBack ? Split : kRingH); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
+				X->PlanePos.W = 0.f; X->RingM = RingShape(Km.X); if (bBack) X->RingM.Y = kBackFrom; X->RingTop = R.Top; X->RingCam = FVector3f(FVector(R.At.Y + G.In.WindM.X, R.At.X + G.In.WindM.Y, C.CamM.Z) * 100.0 + View.ViewMatrices.GetPreViewTranslation());
+				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("Ring %d +%d %d", T, Each, bBack ? 1 : 0), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(Each * kRingStrip, bBack ? Split : kRingH - Split), 8));
+			}
 		}
 	}
 	if (To > From && To >= Total)
@@ -952,7 +961,7 @@ TSharedPtr<FAzrCloudVelocityExtension, ESPMode::ThreadSafe> GVel;
 
 // 導演 12-27 16:57：「海面不必每個點都算，只要算1/4或1/2就好　隔著點算，中間用過渡」；17:02：「記得要交錯　例如第一排 010101　第二排要101010」。算幾分之幾由 AzrOceanActor 設在海的材質上，這裡只補過渡
 TAutoConsoleVariable<int32> CVarOceanRate(TEXT("azr.OceanRate"), 2, TEXT("海面每幾點算一次（預設 2，導演 12-27 17:06：「海1/4」）：0＝每點都算；1＝算一半（1/2）；2＝算四分之一（1/4）；算的點一排排交錯。中間用過渡補（azr.OceanRateSoft）。顯示卡不支援就照舊每點算"), ECVF_RenderThreadSafe);
-TAutoConsoleVariable<int32> CVarOceanRateSoft(TEXT("azr.OceanRateSoft"), 1, TEXT("azr.OceanRate 開著時：1＝中間補過渡，0＝不補（只給對照用，會看到一格一格）"), ECVF_RenderThreadSafe);
+TAutoConsoleVariable<int32> CVarOceanRateSoft(TEXT("azr.OceanRateSoft"), 1, TEXT("azr.OceanRate 開著時：1＝中間補過渡，2＝12-27 晚以前的補法（中遠景會多閃，只給對照用），0＝不補（只給對照用，會看到一格一格）"), ECVF_RenderThreadSafe);
 TRefCountPtr<IPooledRenderTarget> GSeaHist; uint32 GSeaHistFrame = 0; float GSeaHistExp = 1.f; FIntRect GSeaHistRect; int32 GSeaHistRate = 0;      // 上一格補好的海（只給主畫面）
 void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color, FRDGTextureRef Depth)
 {
@@ -971,7 +980,7 @@ void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color, FRDGTex
 		FAzrSeaSoftPS::FParameters* const X = GB.AllocParameters<FAzrSeaSoftPS::FParameters>();
 		X->View = VI.ViewUniformBuffer; X->RawTex = Raw; X->GBufB = T->GBufferB; X->ViewMin = R.Min; X->ViewMax = R.Max - 1; X->SeaRate = Rate; X->SeaPass = Pass;
 		X->SeaHist = Hist; X->SeaDepth = Depth; X->SeaSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		X->SeaHistUv = FVector4f(1.f / E.X, 1.f / E.Y, (R.Max.X - .5f) / E.X, (R.Max.Y - .5f) / E.Y); X->SeaHistOn = bHist ? 1.f : 0.f; X->SeaExp = VI.PreExposure / FMath::Max(GSeaHistExp, 1e-9f);
+		X->SeaHistUv = FVector4f(1.f / E.X, 1.f / E.Y, (R.Max.X - .5f) / E.X, (R.Max.Y - .5f) / E.Y); X->SeaHistOn = bHist ? 1.f : 0.f; X->SeaExp = VI.PreExposure / FMath::Max(GSeaHistExp, 1e-9f); X->SeaFollowOld = CVarOceanRateSoft.GetValueOnRenderThread() == 2 ? 1.f : 0.f;
 		X->RenderTargets[0] = To;
 		FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("SeaSoft %d", Pass), PS, X, R);
 	};
@@ -1389,7 +1398,7 @@ void Render(FPostOpaqueRenderParameters& P)
 		// 海、島最遠的地方化進「海平線上真正看得到的雲和天」，讀圈雲的平均樣子
 		FRDGTextureRef const None = GSystemTextures.GetBlackDummy(GB); X->RingSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
 		X->RingAS = bRing ? GB.RegisterExternalTexture(G.Ring[0].Soft) : None; X->RingBS = bRing ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
-		X->RingV = FVector4f(bRing ? G.RingW : 0.f, G.RingMix, kRingStep * kRingH, 0.f); X->RingTop = FVector2f(G.Ring[0].Top, G.Ring[1].Top);
+		X->RingV = FVector4f(bRing ? G.RingW : 0.f, G.RingMix, kRingStep * kRingH, FMath::Clamp(CVarRingSeaHaze.GetValueOnRenderThread(), 0.f, 1.f)); X->RingTop = FVector2f(G.Ring[0].Top, G.Ring[1].Top);
 	}
 	// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入）、鏡頭在雲底附近以下（1,100～1,450 m 漸出）才有；導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
 	{

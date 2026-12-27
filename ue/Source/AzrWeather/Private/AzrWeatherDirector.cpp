@@ -1597,7 +1597,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
-		In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
+		In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(4.0, 9.0, -double(SunState.elevationDeg))); In.SunEl = F(double(SunState.elevationDeg));
@@ -1781,10 +1781,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
-	const APlayerCameraManager* SetCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0,
-		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0, Gd = FMath::RoundToDouble(azrw::TrueSunSetGold(SunState.elevationDeg) * 512.0) / 512.0,
-		Hi = SetCam && Gd * St > 0.0 ? FMath::RoundToDouble(azrw::TrueSunSetHigh(SetCam->GetCameraLocation().Z * 0.01) * 32.0) / 32.0 : 0.0; SkyComp && (Hi != LastTrueSunSetHigh || bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet || Gd != LastTrueSunSetGold))
+		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0, Cl = FMath::RoundToDouble(azrw::TrueSunClear(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet || Cl != LastTrueSunClear))
 	{
 		LastTrueSunHaze = Hz;
 		LastTrueSunDayHaze = Dh;
@@ -1792,29 +1790,26 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		LastTrueSunOzone = O3;
 		LastTrueSunSet = St;
 		LastTrueSunSetViolet = Vi;
-		LastTrueSunSetGold = Gd;
-		LastTrueSunSetHigh = Hi;
+		LastTrueSunClear = Cl;
 		const auto Mix = [Hz](double X, double Y) { return X + (Y - X) * Hz; };
 		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
 		const auto Set = [St](double X, double Y) { return X + (Y - X) * St; };      // 最後混日落的天空（同 light.py 的 atmo）
+		const auto Clear = [Cl](double X, double Y) { return X + (Y - X) * Cl; };      // 太陽 11 度以上換成白天的天空，和 Set 不會同時大於 0
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
 		double Mie[3];
-		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), azrw::kTrueSunSetMie[I]);
+		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Clear(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), azrw::kTrueSunClearMie[I]), azrw::kTrueSunSetMie[I]);
 		const double Top = FMath::Max3(Mie[0], Mie[1], Mie[2]);
 		const FLinearColor C(F(Mie[0] / Top), F(Mie[1] / Top), F(Mie[2] / Top));
-		SkyComp->SetMieScatteringScale(F(Set(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunSetScatter) * Top));
+		SkyComp->SetMieScatteringScale(F(Set(Clear(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunClearScatter), azrw::kTrueSunSetScatter) * Top));
 		SkyComp->SetMieScattering(C);
-		const double Ab[3] = {Mie[0], Mie[1], Set(Mix(Day(azrw::kTrueSunMie[2], azrw::kTrueSunDayMie[2]), azrw::kTrueSunHazeMie[2]), azrw::kTrueSunSetAbsorbBlue[0] + (azrw::kTrueSunSetAbsorbBlue[1] - azrw::kTrueSunSetAbsorbBlue[0]) * Gd)}, AbTop = FMath::Max3(Ab[0], Ab[1], Ab[2]);
-		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunSetAbsorb) * AbTop));
-		SkyComp->SetMieAbsorption(FLinearColor(F(Ab[0] / AbTop), F(Ab[1] / AbTop), F(Ab[2] / AbTop)));
+		SkyComp->SetMieAbsorptionScale(F(Set(Clear(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunClearAbsorb), azrw::kTrueSunSetAbsorb) * Top));
+		SkyComp->SetMieAbsorption(C);
 		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), azrw::kTrueSunSetG)));
-		SkyComp->SetMieExponentialDistribution(F(Set(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunSetKm)));
-		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
+		SkyComp->SetMieExponentialDistribution(F(Set(Clear(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunClearKm), azrw::kTrueSunSetKm)));
+		const auto Ray = [&](int32 I) { return F(Set(Clear(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunClearRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
 		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));
-		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi + (azrw::kTrueSunSetGoldOzone[I] - azrw::kTrueSunSetPurple[I]) * Gd)); };
+		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(Clear(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunClearOzone[I]), azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
-		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor(F(azrw::TrueSunSetSky(SunState.elevationDeg, 0, Hi)), F(azrw::TrueSunSetSky(SunState.elevationDeg, 1, Hi)), F(azrw::TrueSunSetSky(SunState.elevationDeg, 2, Hi))));
-		SkyComp->MarkRenderStateDirty();
 	}
 
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角

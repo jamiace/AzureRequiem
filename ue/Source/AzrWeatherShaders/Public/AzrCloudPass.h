@@ -38,6 +38,7 @@ struct FAzrCloudPassInput
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
 	FVector3f DisFire = FVector3f(0, 0, 0);
+	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）
 	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器
 	bool bFlowJump = false;      // 時間突然跳了：整份重算
 	int32 LampN = 0;      // 照亮附近雲的爆炸、尾焰（最多 4 盞）：位置（東、北、高，m；已扣掉風）＋照到多遠；顏色 × 強度

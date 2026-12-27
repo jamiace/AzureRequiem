@@ -135,11 +135,15 @@ static float AZR_OC_FMIN = 0.8;
 static float AZR_OC_FROW = 1.2;      // 日落橫紋、光路顆粒：最細一級是一點的幾倍（原本 0.7、1.5：一道紋最短 1.4 點，抽不到）【提案】
 static float AZR_OC_FGRN = 2.5;
 static float AZR_OC_FRES = 0.6;                    // 「看得到幾成」用的大小和平均範圍的比例（同一個工具對出來的）【提案】
+static float AZR_OC_WIDE = 1.0;                    // 中遠景濾寬幾倍（AzrV2_FootSet 寫；azr.OceanFilter 2＝不加寬，只給對照用）
 static const float AZR_OC_FTAP = 8.0;              // 沿長邊最多讀幾次
 void AzrV2_FootSet(float2 Gx, float2 Gy)
 {
 	const bool y = dot(Gy, Gy) > dot(Gx, Gx); AZR_OC_MAJ = y ? Gy : Gx;
 	AZR_OC_MIN = max(abs(Gx.x * Gy.y - Gx.y * Gy.x) / max(length(AZR_OC_MAJ), 1e-6), 1e-4);      // 面積 ÷ 長邊
+	// 中遠景再濾寬：越斜看，一點裡擠越多道細浪，飛起來一明一暗（導演 12-27 23:28「中遠景處有閃爍」、23:33「是紋理細節的問題」）。收掉的起伏照樣進粗糙度，大浪留著；近處（長邊不到短邊 2 倍）不動【提案：1.6 倍】
+	if (AZR_OC_FILTER > 0.5 && AZR_OC_FILTER < 1.5) AZR_OC_WIDE = lerp(1.0, 1.6, smoothstep(2.0, 4.0, length(AZR_OC_MAJ) / AZR_OC_MIN));
+	AZR_OC_MAJ *= AZR_OC_WIDE; AZR_OC_MIN *= AZR_OC_WIDE;
 }
 /** 往 D 方向走的浪，一點沿著它蓋到幾公尺（已乘平均的範圍） */
 float AzrV2_FootAlong(float2 D)
@@ -625,7 +629,7 @@ float AzrV2_RowNoise(Texture2D NT, SamplerState NS, float2 p)      //cu49
 // x＝浪面背向鏡頭多少（約 -1～1、平均 0；亮面寬、暗谷窄），y＝把一道浪切成一段段（0～1）      //cu49
 float2 AzrV2_Rows(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)      //cu49
 {      //cu49
-	float l = log2(max(FR * (AZR_OC_FILTER > 0.5 ? AZR_OC_FROW : 0.7), 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;      //cu49
+	float l = log2(max(FR * (AZR_OC_FILTER > 0.5 ? AZR_OC_FROW * AZR_OC_WIDE : 0.7), 0.3)), k = floor(l), q = l - k, h = log2(clamp(5.5 * FW / max(FR, 1e-3), 0.10, 4.0)), hk = floor(h), hq = h - hk, sw = 0.0;      //cu49
 	float2 r = float2(0.0, 0.0), b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);      //cu49
 	for (int i = 1; i <= 3; i++)      //cu49
 	{      //cu49
@@ -648,7 +652,7 @@ float2 AzrV2_Rows(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, 
 // 太陽倒影的細顆粒：釘在海面、跟著浪走的小浪面。橫向約 4～5 個像素、縱向約 2 個，大小是定值，照像素大小換級（漸變）。0～1、平均 0.5      //cu54
 float AzrV2_Grain(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)      //cu54
 {      //cu54
-	float l = log2(max(FR * (AZR_OC_FILTER > 0.5 ? AZR_OC_FGRN : 1.5), 0.12)), k = floor(l), q = l - k, h = log2(max(FW * 3.2, 0.12)), j = floor(h), p = h - j, v = 0.0, sw = 0.0;      //cu54
+	float l = log2(max(FR * (AZR_OC_FILTER > 0.5 ? AZR_OC_FGRN * AZR_OC_WIDE : 1.5), 0.12)), k = floor(l), q = l - k, h = log2(max(FW * 3.2, 0.12)), j = floor(h), p = h - j, v = 0.0, sw = 0.0;      //cu54
 	float2 b0 = float2(dot(P, Al), P.x * Al.y - P.y * Al.x);      //cu54
 	for (int i = 0; i < 4; i++)      //cu54
 	{      //cu54

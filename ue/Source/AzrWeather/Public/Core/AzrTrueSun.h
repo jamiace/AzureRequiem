@@ -34,6 +34,9 @@ double TrueSunHaze(double sunElDeg);
 inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScatter = .010, kTrueSunDayMieAbsorb = .0010, kTrueSunDayMieKm = 5.0;
 double TrueSunDayHaze(double sunElDeg);
 double TrueSunLowDay(double sunElDeg);
+/** 白天的天空（同 light.py 的 CLEAR；對導演認可的 基準_平常白天05 配的）：散射、吸收、顏色、厚度 km、臭氧；幾成由 TrueSunClear 決定 */
+inline constexpr double kTrueSunClearMie[3] = {1.0, 1.0, .80}, kTrueSunClearScatter = .0140, kTrueSunClearAbsorb = .0014, kTrueSunClearKm = 1.63, kTrueSunClearRayleigh[3] = {.0055, .0126, .0340}, kTrueSunClearOzone[3] = {.0008, .0024, .00004};
+double TrueSunClear(double sunElDeg);
 /** 日落後的臭氧（同 light.py 的 TWIOZONE）；幾成由 TrueSunTwilight 決定 */
 inline constexpr double kTrueSunTwilightOzone[3] = {.0030, .00175, .0002};
 double TrueSunTwilight(double sunElDeg);
@@ -41,14 +44,9 @@ double TrueSunTwilight(double sunElDeg);
 inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
 double TrueSunOzoneMix(double sunElDeg);
 /** 日落的天空（同 light.py 的 SETOZ、SETAIR）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的薄霧（散射、吸收、顏色、往前散的程度、厚度 km）；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
-inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetGoldOzone[3] = {.003, .0025, .004}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
-/** 17:50 的金光，幾成由 TrueSunSetGold 決定：薄霧吸收的藍，平常、金光（同 light.py 的 SETAB）；17:50 天空散射光乘幾倍（同 SETFAC）、中間調反差再乘幾倍（同 SETCON）【提案】 */
-inline constexpr double kTrueSunSetAbsorbBlue[2] = {.50, 5.0}, kTrueSunSetSky[3] = {2.8, 1.95, 5.4}, kTrueSunSetSkyHigh[3] = {2.3, 1.95, 4.2}, kTrueSunSetContrast = 1.2;
+inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
 double TrueSunSet(double sunElDeg);
-double TrueSunSetSky(double sunElDeg, int channel, double high);      // high＝鏡頭在霧上面幾成（TrueSunSetHigh）
-double TrueSunSetHigh(double camM);
 double TrueSunSetViolet(double sunElDeg);
-double TrueSunSetGold(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };

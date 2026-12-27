@@ -76,9 +76,9 @@ void AAzrWeatherGameMode::StartPlay()
 		FString Msg; double Hour = JetHour; FParse::Value(FCommandLine::Get(), TEXT("AzrJetHour="), Hour); Director->ApplyPresetByName(TEXT("clear"), true, Msg);
 		ApplyFlightLook(*Director);
 		Director->SetParam(azrw::P::WeatherSkyAuto, 0); Director->SetParam(azrw::P::TimeRate, 0); Director->SetParam(azrw::P::TimeHour, Hour);
-		// 每次起飛一種天空，飛行途中不換；自動測試、錄影固定用第 0 份，要別份就寫 -AzrSkySet=
+		// 白天（8～17 時）起飛一律晴天：第 1 份「認可白天05」（低雲蓋 28%）；第 0 份雲海蓋 79%，在雲下面像陰天（導演 12-27 23:54「我不是叫你做晴天」）。清晨、日落、夜裡照舊第 0 份。飛行途中不換；自動測試、錄影固定用第 0 份，要別份就寫 -AzrSkySet=
 		const TCHAR* Cmd = FCommandLine::Get(); FString A;
-		if (!FParse::Value(Cmd, TEXT("AzrSkySet="), A) && !FParse::Param(Cmd, TEXT("AzrUnfocused")) && !FParse::Param(Cmd, TEXT("AzrStickTest")) && !FParse::Value(Cmd, TEXT("AzrAutoStick="), A)) Director->ChooseSky(AAzrWeatherDirector::RandomSky());
+		if (!FParse::Value(Cmd, TEXT("AzrSkySet="), A) && !FParse::Param(Cmd, TEXT("AzrUnfocused")) && !FParse::Param(Cmd, TEXT("AzrStickTest")) && !FParse::Value(Cmd, TEXT("AzrAutoStick="), A)) Director->ChooseSky(Hour >= 8.0 && Hour < 17.0 && AAzrWeatherDirector::HasSky(1) ? 1 : 0);
 		return;      // 不輪換舊的元件天空、不跑自動拍照
 	}
 	Super::StartPlay();

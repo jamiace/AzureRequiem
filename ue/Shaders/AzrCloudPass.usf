@@ -78,9 +78,10 @@ void AzrP_Dis() { AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrDis_SetFire(DisFire
 #else
 void AzrP_Dis() { }
 #endif
+float RedoneOn;
 void AzrP_Events()
 {
-	AzrP_Dis();
+	AzrP_Dis(); AzrVolRedoneOn = RedoneOn;
 #if AZR_FLOW
 	AzrVolT = FlowT;
 #endif
@@ -115,7 +116,9 @@ float AzrP_RingFar(float CamZM, float SunZ, float t, float dz)
 	const float a = CamZM / 1200.0, e = max(CamZM + dz * t, 0.0) / 1200.0, q = e - a, m = abs(q) < 1e-3 ? exp(-a) : (exp(-a) - exp(-e)) / q;
 	// 太陽低、從低雲底下看：海平線上 .4 度內（雲底在 150 km 外）漸漸只留一成。留四成會在金黃的天前面剩一條紅線（12-27 17:50、400 ft）；更高的地方照舊留四成，海平線不會空出沒有雲的一條。照視線角度換算的距離，不照每朵雲自己的距離：相鄰兩朵差幾百公里，會露出一塊塊黃邊【提案】
 	const float base = max(1300.0 - CamZM, 0.0) / max(dz, 1e-4), least = 0.4 - 0.3 * (1.0 - smoothstep(0.10, 0.25, SunZ)) * (1.0 - smoothstep(450.0, 800.0, CamZM)) * smoothstep(150000.0, 350000.0, base);      // 800 m 以上不用：鏡頭離雲底近，這一帶只剩貼著海平線的一列，會變成一排斷斷續續的橘點（12-27 17:50、3,000 ft）
-	return lerp(1.0, least + (1.0 - least) * exp(-pow(max(t * 0.001 * m * lerp(0.006, 0.024, max(smoothstep(300.0, 900.0, CamZM), 1.0 - smoothstep(0.10, 0.25, SunZ))), 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75；400 ft 只用四分之一：用一半時 60 km 的雲比不開圈還淡（逐排明暗差 1.6 對 3.2），雲層專家要海平線上 2～3 排就看得到雲底（12-27）。只有白天這樣（SunZ＝太陽仰角的 sin，6 度以下照舊、15 度以上全用）：日落也減的話，遠雲會擋在金黃色的天前面，海平線變死紅（12-27 17:50、400 ft）【提案】
+	// 白天 300 m 以下至少留七成五：海平線上 1.5 度內原本是一片平順的漸層，看不到一排排雲底，最底兩排還偏黃（雲層專家 12-27）【提案】
+	const float keep = max(least, 0.75 * (1.0 - smoothstep(300.0, 900.0, CamZM)) * smoothstep(0.10, 0.25, SunZ));
+	return lerp(1.0, keep + (1.0 - keep) * exp(-pow(max(t * 0.001 * m * lerp(0.006, 0.024, max(smoothstep(300.0, 900.0, CamZM), 1.0 - smoothstep(0.10, 0.25, SunZ))), 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75；400 ft 只用四分之一：用一半時 60 km 的雲比不開圈還淡（逐排明暗差 1.6 對 3.2），雲層專家要海平線上 2～3 排就看得到雲底（12-27）。只有白天這樣（SunZ＝太陽仰角的 sin，6 度以下照舊、15 度以上全用）：日落也減的話，遠雲會擋在金黃色的天前面，海平線變死紅（12-27 17:50、400 ft）【提案】
 }
 /** 白天遠雲和鏡頭之間的空氣當成多遠來算（m）：35 km 內照實，再遠漸漸降到每 1 km 只算 0.15 km（100 km 當 64、300 km 當 96）。
  *  照實算的話，引擎的空氣加上遠霧，400 ft 朝東北海平線上 1 度、30,000 ft 最遠的雲都有八成是天色，等於海平線上一條沒有雲的空帶（導演 12-25 否決過；雲層專家 12-27 退回：300 km 最多三成）。
@@ -125,8 +128,8 @@ float AzrP_RingAir(float CamZM, float SunZ, float t)
 	// 日落後從雲底下看（太陽 −.5 度漸入、−3.5 度全用）：60 km 起漸漸不再累加，最多當 120 km。那麼遠的空氣上面都蓋著雲，天邊的餘暉照不到；照實累加的話，貼著海平線那一兩排會多一條黃線（12-27，−6 度、1,505 ft）【提案】
 	const float n = smoothstep(0.0087, 0.061, -SunZ) * (1.0 - smoothstep(1500.0, 4000.0, CamZM)); if (n > 0.0) return t < 60000.0 ? t : lerp(t, 120000.0 - 60000.0 * exp(-(t - 60000.0) / 60000.0), n);
 	const float w = smoothstep(0.10, 0.25, SunZ) * (1.0 - 0.6 * smoothstep(500.0, 900.0, CamZM) * (1.0 - smoothstep(3000.0, 6000.0, CamZM)));
-	// 400 ft（300 m 以下）收得更多：25 km 起，60 km 當 38、100 km 當 41。那裡遠雲全擠在海平線上 7 排，照上面那條還是看不出雲底（12-27，雲層專家要看到海平線上 2～3 排）【提案】
-	const float lo = 1.0 - smoothstep(300.0, 900.0, CamZM), y = max(t - 25000.0, 0.0), near = min(t, 25000.0) + 0.05 * y + 12000.0 * (1.0 - exp(-y / 15000.0));
+	// 400 ft（300 m 以下）收得更多：15 km 起，35 km 當 24、60 km 當 26、100 km 當 28。那裡遠雲全擠在海平線上 7 排，照上面那條還是看不出雲底（12-27，雲層專家要看到海平線上 2～3 排）【提案】
+	const float lo = 1.0 - smoothstep(300.0, 900.0, CamZM), y = max(t - 15000.0, 0.0), near = min(t, 15000.0) + 0.05 * y + 9000.0 * (1.0 - exp(-y / 10000.0));
 	const float x = max(t - 35000.0, 0.0); return lerp(t, lerp(min(t, 35000.0) + 0.15 * x + 21250.0 * (1.0 - exp(-x / 25000.0)), near, lo), w);      // 35 km 起斜率從 1 慢慢降到 .15，不會有一圈交界
 }
 
@@ -311,8 +314,10 @@ float2 AzrP_RingUv(float3 d, float4 o)
 	float el = asin(clamp(d.z, -1.0, 1.0)) * clamp((zc - h0) / (zc - CamM.z), 0.35, 2.9);
 	// 從雲上面看，海平線下最後那一點角度，雲在 1,000 km 外，圈畫不到。把 250～670 km 那幾排稍微拉高，一路排到海平線：每一排都還是不同的雲，不會變成同一列拉長的直邊方塊【提案】
 	const float lim = max(h0 - 1500.0, 0.0) * 1.0e-6; [branch] if (el < 0.0) { if (el > -4.0 * lim) el = -1.5 * lim + el * 0.625; }
-	// 夜裡從雲底下看，貼著海平線那一兩列的雲在 600 km 外，圈畫得稀，漏出一條比雲亮的空天（12-27 1,505 ft ROG）：接著用上面一點那一列。只管海平線以上，不會蓋到海；白天、日落不動。在雲上面時至少離海平線半列，不要混到下面畫不到的那幾列
-	else el = max(el, max(FarNight * max(1500.0 - h0, 0.0) * 1.7e-6, lim > 0.0 ? 0.5 * RingM.w : 0.0));
+	// 海平線以上是貼著海平線的一層背景（導演 12-27 23:37「假雲不就是要在海平線貼一層背景嗎？你讓他浮在雲的高度是在想啥」）：那幾列是從雲底的高度平看畫的（C++ RenderRing），不照鏡頭高度換算，飛高飛低雲底都壓在海平線上。
+	//   離海平線至少一列，不會混到下面那一份
+	else return float2(atan2(o.x + d.x * RingM.x, o.y + d.y * RingM.x) / 6.2831853, (o.w - max(asin(clamp(d.z, -1.0, 1.0)), RingM.w)) / (RingM.w * AZRP_RINGH));
+	if (lim <= 0.0) el = min(el, -RingM.w);      // 從雲底下看，海平線以下不混到上面那層背景，不會蓋到海
 	const float t = clamp(abs(zc - CamM.z) / max(abs(d.z), 1e-6), RingM.x, RingM.z); const float2 v = o.xy + d.xy * t;
 	return float2(atan2(v.x, v.y) / 6.2831853, (o.w - el) / (RingM.w * AZRP_RINGH));
 }
@@ -335,8 +340,10 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	}
 	const float2 u = AzrP_RingUv(d, o); t = max(Dist.SampleLevel(RingSmp, u, 0.0) * 1000.0, RingM.y);
 	if (u.y < 0.0 || u.y > 1.0) return float4(0.0, 0.0, 0.0, 1.0);
+	// 從雲上面看（2,000 m 漸入、4,000 m 起）不用背景那層：下面的雲海自己就排到海平線，再疊一排會在白色雲海後面多一條藍紫色的線，還擋掉天邊的金光（12-27 17:50、30,000 ft 雲端拍過）【提案】
+	const float band = d.z >= 0.0 ? 1.0 : 0.0; [branch] if (band * hi > 0.999) return float4(0.0, 0.0, 0.0, 1.0);
 	// 低空：雲的形狀、擋多少光都照自己的，只有顏色換成平均的雲色，太陽才不會變成貼在雲前面（導演 12-25 否決過）；高空連雲縫一起平均，縫裡的海才不會變成一點點的藍
-	const float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0), s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t), T = lerp(o1.a, s1.a, (1.0 - k) * saturate((CamM.z - 3000.0) / 5000.0));
+	const float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0), s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t), T = lerp(lerp(o1.a, s1.a, (1.0 - k) * saturate((CamM.z - 3000.0) / 5000.0) * (1.0 - band)), 1.0, max(band * hi, 1.0 - smoothstep(0.0, 0.25 * o.w, u.y * RingM.w * AZRP_RINGH)));      // 背景最上面漸漸收掉，高的雲塔不會被切平
 	const float3 c1 = lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k);
 	// 從雲上面看，550 km 起到海平線那半度：圖只剩最後一列，往下重複會變成一條條直邊的方塊（12-27 30,000 ft 日落 ROG）。漸漸換成左右約 24 度平均的雲色、留一半自己的明暗；這麼斜的視線一定穿過雲，所以不透明，不露出後面的天【提案】
 	const float lim = max(CamM.z - 1500.0, 0.0) * 1.0e-6, q = d.z < 0.0 ? hi * (1.0 - smoothstep(lim, 1.8 * lim, -d.z)) : 0.0;
@@ -543,7 +550,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	AzrVolPlane = AwayB.w > 0.0 ? 1.0 : 0.0; const float Plane = AzrVolPlane;
 	float xi = BlueNoiseScalar(uint2(sv), ResolvedView.StateFrameIndex / (Stride * Stride));
 	// 交接距離以外讀圈。抬頭看、碰不到遠處低雲的視線照舊畫到底（那裡只有中層雲和卷雲）。每個像素停的地方錯開 ±4%，圈從 8% 以內就開始有雲，前後一定疊到，不會露縫
-	const float tSee = tMax; const bool bRing = RingM.x > 0.0 && d.z / max(length(d.xy), 1e-4) < max(AZRV_Z0 + AZRV_H + 300.0 - CamM.z, 0.0) / RingM.y + 0.002 && tMax > RingM.y;
+	const float tSee = tMax; const bool bRing = RingM.x > 0.0 && d.z / max(length(d.xy), 1e-4) < max(max(AZRV_Z0 + AZRV_H + 300.0 - CamM.z, 0.0) / RingM.y + 0.002, 0.07) && tMax > RingM.y;
 	const float tCut = bRing ? RingM.x * (0.96 + 0.08 * xi) : 1e9; if (bRing && RingW > 0.999) tMax = min(tMax, tCut);      // 混過去的時候（RingW 在中間）真的雲照舊畫到底，走到交接的地方記一份（Mid），最後兩份照 RingW 混
 
 	// 沒開圈的夜裡從雲底下看：貼著海平線那幾列的雲在 500 km 外，畫不到，露出一條比雲亮的空天（12-27 1,505 ft ROG）。跟著上面一點那一列走，雲就排到海平線（圈開著時同樣的事在 AzrP_RingUv 做）；海平線以下、白天、日落不動【提案】
@@ -651,6 +658,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				if (LampN > 0) s.Sky += AzrVol_Lamps(q);
 #endif
 				if (band == 1) { if (any(e0 > 1e-6)) x0 = AzrP_MidTauX(q, rel, L0, bMain0); if (any(e1 > 1e-6)) x1 = AzrP_MidTauX(q, rel, L1, !bMain0); }
+				// 低太陽時從上面斜著看中層雲：暗面背後是遠處的雲海和天邊那條亮帶，不是海面那麼暗的東西。原本照「正下方」算，又只收得到 10 度以上的藍天，100 km 外一排雲的暗面變深藍，和前面灰紫的雲接不起來（導演 12-27 23:36 圈的那排「陰影顏色很突兀」）。
+				//   換成那個方位貼著地平線的天光（和低雲用同一份），越往正下方看越少；從下面看不動。幾成【提案】
+				[branch] if (band == 1 && AzrBandK > 0.0 && d.z < 0.0)
+				{
+					const float mu = -d.z, O = 0.45 + mu / (0.04 + 0.03 * h.Tot + 0.008 * h.Tot * h.Tot), rr = 1.0 / max(length(d.xy), 1e-4), cu = (d.x * -0.907044 + d.y * 0.421036) * rr, cv = (d.x * 0.421036 + d.y * 0.907044) * rr;
+					const float3 low = (cu > 0.0 ? AzrBand[5] : AzrBand[6]) * (cu * cu) + (cv > 0.0 ? AzrBand[8] : AzrBand[7]) * (cv * cv);
+					s.Sky += max(low - Six.Down, 0.0) * (AzrBandK * 0.6 * O / (1.0 + O) * (1.0 - smoothstep(0.10, 0.40, mu)));
+				}
 				// 中層雲低太陽時換成自己的陽光式子（AzrVolSun_MidLit）；它要的是沒乘過雲光倍率的照度，所以除回來
 				[branch] if (band == 1 && AzrBandK > 0.0)
 				{
@@ -1119,7 +1134,7 @@ float3 AzrP_Horizon(float3 dir)
 Texture2D RingAS;       // 海平線那圈雲的平均樣子（上一份、這一份）
 Texture2D RingBS;
 SamplerState RingSmp;
-float4 RingV;           // x＝圈雲開幾成（同 RingW）、y＝上一份換到這一份幾成、z＝圈圖從上到下幾弧度
+float4 RingV;           // x＝圈雲開幾成（同 RingW）、y＝上一份換到這一份幾成、z＝圈圖從上到下幾弧度、w＝貼海霧幾成（azr.CloudRing.SeaHaze）
 float2 RingTop;         // 兩份各自最上面一列的仰角
 // 海、島最遠的地方化進什麼顏色：不是空的天，是那個方向貼著海平線真正看得到的東西，雲和天混在一起（夜裡雲比天暗，換成天色海平線會多一條亮線）。讀海平線上 0.2～0.6 度那一段的平均雲，當成 100 km 遠。沒開圈就是天色
 float CloudVeil;      // 雲用同一條遠霧，但當成多近來算。海平線那圈雲開著時 .375（800 km 才化掉六成）：遠雲自己已經慢慢變淡，照海的 300 km 再化一次，30,000 ft 的海平線下會變一條平的白帶【提案】；沒開時 1
@@ -1174,13 +1189,13 @@ float AzrP_SunSeen(float3 cam)
 	UNROLL for (int i = 0; i < 9; i++) T += CloudTex.Load(int3(clamp(uv * ResolvedView.ViewSizeAndInvSize.xy + float2(i % 3 - 1, i / 3 - 1) * r, 0.0, ResolvedView.ViewSizeAndInvSize.xy - 1.0), 0)).a;
 	return lerp(1.0, smoothstep(0.0, 0.35, T / 9.0), low * on);
 }
-// 低空遠海的霧：同遠雲那條貼海的霧（AzrFlatSky_FarCloud），40 km 開始、90 km 全用。太陽（夜裡月亮）正下方左右 8 度內不加，光路不會變暗；18 度以外全加【提案】
+// 低空遠海的霧：只有海平線下 .25 度（1080p 約 6 排），整圈一樣高，把那條邊化開。以前照距離從 40 km 就開始、太陽月亮正下方又不加，914 m 高時兩側蓋掉 6 排海、中間沒蓋，海平線看起來中間高、兩邊低，像彎的（12-27 夜裡 3,000 ft，雲層專家和查證都退回；導演要求地球是平的）【提案】
+//   太陽 15 度以下、沒被雲擋住時，正下方左右 8 度內少加，光路才不會斷
 float AzrP_SeaHaze(float3 dir, float far, float3 cam)
 {
-	const float a = max(CamZ, 1.0) / 1200.0, m = (1.0 - exp(-a)) / a; float path = 0.0; const float2 h = normalize(dir.xy);
-	UNROLL for (int i = 0; i < 2; i++) { const float3 L = ResolvedView.AtmosphereLightDirection[i].xyz; const float up = i == 0 ? smoothstep(-0.03, 0.02, L.z) : smoothstep(0.02, 0.08, L.z) * (1.0 - smoothstep(-0.08, -0.03, ResolvedView.AtmosphereLightDirection[0].z)); path = max(path, up * smoothstep(0.951, 0.990, dot(h, L.xy / max(length(L.xy), 1e-4)))); }
-	float hid = 0.0; [branch] if (path > 0.0) { const float seen = AzrP_SunSeen(cam); hid = path * (1.0 - seen); path *= seen; }      // 太陽被擋住：最遠那段海的空氣比全白亮好幾倍，扣光後剩的一成還是死黃，霧加一倍才蓋得住【提案】
-	return (1.0 - exp(-pow(far * 0.001 * m * 0.024, 1.65) * (1.0 + hid))) * smoothstep(lerp(40000.0, 15000.0, hid), lerp(90000.0, 60000.0, hid), far) * (1.0 - path);      // 太陽被擋住時從 15 km 就開始：太陽下方的空氣太亮，扣光剩的兩成在 40 km 外的海上還比正上方的雲亮五、六成（12-27 17:50、3,000 ft，把扣光關掉對照過）【提案】
+	const float3 L = ResolvedView.AtmosphereLightDirection[0].xyz; const float up = smoothstep(-0.03, 0.02, L.z) * (1.0 - smoothstep(0.10, 0.25, L.z));
+	float path = up * smoothstep(0.951, 0.990, dot(normalize(dir.xy), L.xy / max(length(L.xy), 1e-4))); [branch] if (path > 0.0) path *= AzrP_SunSeen(cam);
+	return smoothstep(-0.0044, 0.0, dir.z) * smoothstep(25000.0, 60000.0, far) * (1.0 - path);
 }
 float AirThin;      // 太陽低時，鏡頭和近處的島、海之間的空氣收薄成幾成（azr.AirLow；1＝不收）
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
@@ -1197,13 +1212,14 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (RingV.x > 0.0 && tc < 1.0e8) kc = lerp(kc, AzrP_HighHaze(tc) * night, smoothstep(1500.0, 3000.0, CamZ) * RingV.x);
 	// 雲洞裡的海先和同樣遠的雲化一樣多、化進同一個天色，再照 kb 接到遠雲，才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）。海只有一個透明度，用綠的那條；加上去的天色三色各自算，不然近處的海會變紅（第四版）
 	const float3 kh = RingV.x > 0.0 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, CamZ) * smoothstep(0.05, 0.20, ResolvedView.AtmosphereLightDirection[0].z) * RingV.x) : 0.0;
-	const float w = RingV.x > 0.0 && far < 1.6e7 && dir.z < 0.0 ? (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x : 0.0; [branch] if (w > 0.0 && far > 40000.0) kb += (1.0 - kb) * w * AzrP_SeaHaze(dir, far, cam);
+	const float w = RingV.x > 0.0 && far < 1.6e7 && dir.z < 0.0 ? (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】
+	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
 		const float3 H = AzrP_Horizon(dir);
 		Out.rgb = lerp(Out.rgb, H * (1.0 - Out.a), kc) + H * kh * Out.a; Out.a *= 1.0 - kh.g; [branch] if (kb > 0.001)
 		{
-			// 低空接到正上方看得到的樣子；4,000 m 以上照圈圖（那裡海平線上本來就是圈雲）【提案】
+			// 最遠的海本來就會化進遠霧（kb，不另外加霧）。低空化進正上方看得到的雲，不化進雲後面的天：那比雲亮、偏黃，海平線下會多一條亮縫（導演 12-27 23:35）；4,000 m 以上照圈圖（那裡海平線上本來就是圈雲）【提案】
 			float4 up = 0.0; [branch] if (w > 0.0 && kb > 0.02) up = AzrP_Above(dir, cam, H);
 			const float q = w * up.a * smoothstep(0.02, 0.08, kb);
 			Out.rgb += lerp(AzrP_SeaFar(dir, cam, H), up.rgb, q) * (Out.a * kb); Out.a *= 1.0 - kb; bg *= 1.0 - kb * q;
@@ -1396,6 +1412,7 @@ Texture2D SeaDepth;
 SamplerState SeaSmp;
 float4 SeaHistUv;      // xy＝1／圖的大小，zw＝有畫面那塊的最後一點中心
 float SeaHistOn;       // 0＝沒有上一格（剛切鏡頭、剛打開）
+float SeaFollowOld;    // 1＝舊補法，只給對照用
 float SeaExp;          // 這一格的曝光 ÷ 上一格的
 /** Catmull-Rom：飛的時候一直重複內插，普通的內插會越補越糊 */
 float4 AzrP_SeaHistAt(float2 px)
@@ -1456,14 +1473,16 @@ float4 AzrP_SeaMerge(int2 p)
 	else { AzrP_SeaRow(p.x, p.y - 1, f0, 1.0, cap, S, D); AzrP_SeaRow(p.x, p.y + 1, f0, 1.0, cap, S, D); }
 	const float3 near4 = S.w >= 0.25 ? S.rgb / S.w : raw;      // 不到＝旁邊沒有算過的海（貼著島或飛機的一點）：留著原來那一塊的顏色
 	if (SeaHistOn < 0.5 || AzrP_SeaEdge(p)) return float4(near4, 1.0);
-	// 上一格同一塊海：它在前幾格真的算過，細波紋和碎亮點從這裡來。再加上旁邊算過的點這一格變了多少的八成：不加的話新舊亮度差一點，會看出一點一點的格子
-	//   八成、下面收格子的濾波都是離線模擬挑的（12-27）：格子 3.4 倍 → 1.1 倍、細節 91～93%【提案】
+	// 上一格同一塊海：它在前幾格真的算過，細波紋和碎亮點從這裡來。再加上旁邊算過的點這一格變化的幾成：不加的話新舊亮度差一點，會看出一點一點的格子
+	//   加幾成照斜看的程度：旁邊那點變了，不代表這一點也變了，斜看時隔一點就是好幾道浪，加太多反而一明一暗（12-27 晚離線：原本一律八成，中遠景比每點都算還閃；
+	//   降到三、四成閃爍少三到五成，清晰度不變）。近處六成，太低會看出直條。下面收格子的濾波也是離線模擬挑的【提案】
+	const float3 look = normalize(SvPositionToTranslatedWorld(float4(float2(p) + 0.5, 0.5, 1.0)) - ResolvedView.TranslatedWorldCameraOrigin); const float follow = SeaFollowOld > 0.5 ? 0.8 : lerp(0.6, 0.3, smoothstep(2.0, 5.0, 1.0 / max(abs(look.z), 0.01)));
 	const float4 h = SeaHist.Load(int3(p, 0));
-	return float4(h.a > 0.5 ? clamp(h.rgb + 0.8 * D.rgb / max(D.w, 1e-3) * (D.w > 0.01 ? 1.0 : 0.0), near4 * 0.4, near4 * 5.0) : near4, 1.0);
+	return float4(h.a > 0.5 ? clamp(h.rgb + follow * D.rgb / max(D.w, 1e-3) * (D.w > 0.01 ? 1.0 : 0.0), near4 * 0.4, near4 * 5.0) : near4, 1.0);
 }
 void SeaSoftPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
-	const int2 p = int2(SvPos.xy);
+	const int2 p = int2(SvPos.xy); ResolvedView = ResolveView();
 	if (AzrP_IsSea(p) < 0.5) discard;
 	[branch] if (SeaPass == 0) Out = AzrP_SeaMove(SvPos.xy);
 	else if (SeaPass == 1) Out = AzrP_SeaMerge(p);
