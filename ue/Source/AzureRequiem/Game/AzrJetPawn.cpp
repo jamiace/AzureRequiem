@@ -147,6 +147,7 @@ void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane:
 
 void AAzrJetPawn::Respawn(bool bRandom)
 {
+	if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) AAzrWeatherGameMode::PickSky(*Sky, Sky->Target()[azrw::P::TimeHour]);      // 玩家改過時間：飛行途中不換雲，重飛才照新的時刻選
 	bRandom &= !bInRange;      // 打靶場裡一律回打靶場的起點
 	// 晴天那份雲（第 1 份天空）：從 16 個算過的點挑一個。前方 12 公里低雲 10% 以下、腳下和頭頂沒有雲、前方 6 公里沒有 200 m 以上的地、離島中心 8～25 公里（12-28 用雲資料和島的高度圖算的）【提案】
 	static const double kClear[16][3] = {{19000, -10000, 150}, {21000, 1000, 195}, {5000, 9000, 285}, {-9000, 3000, 315}, {-11000, -12000, 345}, {-7000, -17000, 15}, {-2000, -25000, 75}, {13000, -10000, 120}, {19000, -4000, 45}, {15000, 5000, 315}, {10000, 9000, 195}, {-10000, 8000, 255}, {-11000, -3000, 225}, {-3000, -20000, 150}, {3000, -28000, 285}, {20000, -15000, 75}};      // 北、東、方位
@@ -322,6 +323,9 @@ void AAzrJetPawn::MenuTick(float Dt)
 	if (Menu->WantsKey()) { TArray<FKey> All; EKeys::GetAllKeys(All); for (const FKey& K : All) if (!K.IsMouseButton() && !K.IsGamepadKey() && PC->WasInputKeyJustPressed(K)) if (const FString C = azrui::CodeOf(K); !C.IsEmpty()) { Menu->KeyCaptured(C); break; } return; }
 	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); }; FAzrMenuKeys K; const bool bAlt = Down(EKeys::LeftAlt) || Down(EKeys::RightAlt);
 	K.bUp = Down(EKeys::Up); K.bDown = Down(EKeys::Down); K.bLeft = Down(EKeys::Left); K.bRight = Down(EKeys::Right); K.bOk = !bAlt && (Down(EKeys::Enter) || Down(EKeys::SpaceBar)); K.bBack = Down(EKeys::Escape); K.bAny = !bAlt && Down(EKeys::AnyKey);
+	static const FKey Digits[] = {EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine}, Pads[] = {EKeys::NumPadZero, EKeys::NumPadOne, EKeys::NumPadTwo, EKeys::NumPadThree, EKeys::NumPadFour, EKeys::NumPadFive, EKeys::NumPadSix, EKeys::NumPadSeven, EKeys::NumPadEight, EKeys::NumPadNine};
+	for (int32 D = 0; D < 10; D++) if (PC->WasInputKeyJustPressed(Digits[D]) || PC->WasInputKeyJustPressed(Pads[D])) K.Typed.AppendChar(TCHAR('0' + D));
+	if (PC->WasInputKeyJustPressed(EKeys::Semicolon) || PC->WasInputKeyJustPressed(EKeys::Colon)) K.Typed.AppendChar(':'); K.bErase = PC->WasInputKeyJustPressed(EKeys::BackSpace);
 	Menu->Input(Dt, K);
 }
 
