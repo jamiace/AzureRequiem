@@ -65,7 +65,7 @@ static void shred(Rng g, float x, float y, float zb, float r)
 }
 // 雲海：少數連成山脊的大雲堆，加上一群一群長在底層上的小雲頂。群和群之間留平
 // 雲海的雲頂高度圖：底層的大起伏＋成片成條的雲群＋長條大雲堆，全部連成同一片（不是一顆顆球疊起來）。Top＝雲頂高度，Hp＝比底層高出多少
-static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 0, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64, TIPV = 3, BODY = 190, REL = 1, BIG = 1.2f, SMALL = 0, BAND = 0; static std::vector<float> Top, Hp, Tf, Wl; 
+static float SWELL = 1.6f, HEAP = 1.15f, WALL = 9, FLANK = 1, THINV = 1, BITS = .07f, TUFT = 1, BULGE = 0, SPIKE = 100, HB = 0, LOWR = 0, OPEN = 64, TIPV = 3, BODY = 190, REL = 1, BIG = 1.2f, SMALL = 1, BAND = 0, BEND = 0; static std::vector<float> Top, Hp, Tf, Wl; 
 // 一格一朵圓頂，大小和高矮差很多，鄰居互相接起來
 static float dome(float2 uv, int f, int seed)
 {
@@ -204,7 +204,7 @@ static void clouds(const std::vector<uint8_t> &S, const std::string &out)
 int main(int c, char **v)
 {
 	if (c == 3 && std::string(v[1]) == "clouds") { clouds(rd<uint8_t>(std::string(v[2]) + "/S.u8"), v[2]); return 0; }      // 只重算 K.u8
-	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"scat", &SCAT}, {"bulge", &BULGE}, {"open", &OPEN}, {"tipv", &TIPV}, {"body", &BODY}, {"rel", &REL}, {"big", &BIG}, {"small", &SMALL}, {"band", &BAND}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"kit", &KIT}, {"kero", &KERO}, {"kden", &KDEN}, {"kheap", &KHEAP}, {"kthk", &KTHK}, {"kgrow", &KGROW}, {"srim", &SRIM}, {"kvar", &KVAR}, {"kbd", &KBD}, {"scov", &SCOV}, {"sthk", &STHK}, {"sbase", &SBASE}, {"sheap", &SHEAP}, {"smany", &SMANY}, {"swarp", &SWARP}, {"swarp2", &SWARP2}, {"skeep", &SKEEP}, {"scrumb", &SCRUMB}, {"slone", &SLONE}, {"sgap", &SGAP}, {"scut", &SCUT}, {"srough", &SROUGH}, {"sb1", &SB1}, {"sb2", &SB2}, {"sb3", &SB3}, {"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) if (!strcmp(v[i], "kit") && atof(v[i + 1]) == 1) KDEN = 4, KHEAP = 1, SHEAP = 300, SRIM = 0, SMANY = 1;      // 白天05：照 r18 的濃度會灰、從上面看是薄片，所以濃四倍、夠深的地方長雲團【提案】
+	std::string in = v[1], out = v[2]; struct { const char *n; float *p; } O[] = {{"scat", &SCAT}, {"bulge", &BULGE}, {"open", &OPEN}, {"tipv", &TIPV}, {"body", &BODY}, {"rel", &REL}, {"big", &BIG}, {"small", &SMALL}, {"bend", &BEND}, {"band", &BAND}, {"hb", &HB}, {"lowr", &LOWR}, {"spike", &SPIKE}, {"kit", &KIT}, {"kero", &KERO}, {"kden", &KDEN}, {"kheap", &KHEAP}, {"kthk", &KTHK}, {"kgrow", &KGROW}, {"srim", &SRIM}, {"kvar", &KVAR}, {"kbd", &KBD}, {"scov", &SCOV}, {"sthk", &STHK}, {"sbase", &SBASE}, {"sheap", &SHEAP}, {"smany", &SMANY}, {"swarp", &SWARP}, {"swarp2", &SWARP2}, {"skeep", &SKEEP}, {"scrumb", &SCRUMB}, {"slone", &SLONE}, {"sgap", &SGAP}, {"scut", &SCUT}, {"srough", &SROUGH}, {"sb1", &SB1}, {"sb2", &SB2}, {"sb3", &SB3}, {"cov", &COV}, {"sheet", &SHEET}, {"carve", &CARVE}, {"warp", &WARP}, {"h", &HMUL}, {"den", &DEN}, {"keep", &KEEP}, {"sd", &SD}, {"seed", &SEED}, {"slim", &SLIM}, {"leaf", &LEAF}, {"blend", &BLEND}, {"frag", &FRAG}, {"round", &ROUND}, {"thin", &THIN}, {"low", &LOW}, {"tall", &TALL}, {"fill", &FILL}, {"wave", &WAVE}, {"nub", &NUB}, {"rag", &RAG}, {"lump", &LUMP}, {"dome", &DOME}, {"sea", &SEA}, {"base", &BASE}, {"thk", &THK}, {"hill", &HILL}, {"puff", &PUFF}, {"ridge", &RIDGE}, {"veil", &VEIL}, {"swell", &SWELL}, {"heap", &HEAP}, {"wall", &WALL}, {"flank", &FLANK}, {"bits", &BITS}, {"tuft", &TUFT}, {"thinv", &THINV}}; for (int i = 3; i + 1 < c; i += 2) if (!strcmp(v[i], "kit") && atof(v[i + 1]) == 1) KDEN = 4, KHEAP = 1, SHEAP = 300, SRIM = 0, SMANY = 1;      // 白天05：照 r18 的濃度會灰、從上面看是薄片，所以濃四倍、夠深的地方長雲團【提案】
 	for (int i = 3; i + 1 < c; i += 2) for (auto &o : O) if (!strcmp(o.n, v[i])) *o.p = atof(v[i + 1]);
 	Sh.load(in + "/shape.u8", 128); De.load(in + "/detail.u8", 64); if (KIT > 0) SCAT = 1; if (SCAT > 0) SEA = 0, SHEET = 0, WARP *= SWARP, NUB *= 1.2f, BLEND = 40, FILL = .6f; if (KIT > 0) kitPlan(in); else if (SCAT > 0) scatterPlan(in); else place();
 	auto id = [&](int x, int y, int z) { return (size_t)z * N + (size_t)(y & (NX - 1)) * NX + (x & (NX - 1)); };
@@ -385,6 +385,39 @@ int main(int c, char **v)
 			if (!touch && c.size() < 150 && can[c[0] % N]) { bit += c.size(); for (size_t a : c) { int x = (int)(a % NX), y = (int)(a / NX % NX), z = (int)(a / N); for (int k = -1; k <= 1; k++) for (int b = -1; b <= 1; b++) for (int d = -1; d <= 1; d++) if (z + k >= 0 && z + k < NZ) { size_t j = id(x + d, y + b, z + k); if (!body(j)) S[j] = min(S[j], -60.f); } } }
 		}
 		fprintf(stderr, "剪掉雲頂針刺 %.4f、碎屑 %.4f\n", tip / double(all), bit / double(all));
+	}
+	// 直牆推彎：有的雲側面剛好沿著格子的方向（雜訊的格線方向）長成筆直的牆，順著牆看就是一條直線（12-27 白天 911 m 雲洞的藍縫、繞島山頂的直邊，鏡頭方位和格子方向只差 2～7 度）。
+	// 只找出長約 510 m、高約 220 m 以上、左右不超過一格的平面，把它附近的雲水平推一點，推多少慢慢變；別處一格都不動，重做過大形的地方也不動【提案】
+	if (BEND > 0 && SCAT <= 0)
+	{
+		const int LH = 12, LZ = 3; std::vector<float> m((size_t)NX * NX, 0.f), t(m.size()); auto at = [&](int a, int b) { return (size_t)(b & (NX - 1)) * NX + (a & (NX - 1)); };
+		for (int ax = 0; ax < 2; ax++)
+		{
+			auto cell = [&](int a, int b, int z) { return ax ? id(a, b, z) : id(b, a, z); };      // a＝沿牆、b＝垂直牆
+			auto face = [&](int a, int b, int z) { return (S[cell(a, b, z)] > 0) != (S[cell(a, b - 1, z)] > 0); };
+			for (int z = 0; z + LZ <= NZ; z++)
+			{
+				std::vector<uint8_t> hit((size_t)NX * NX, 0);
+				par(NX, [&](int b) { int run = 0; for (int a = 0; a < NX + LH; a++) { bool ok = true; for (int k = 0; k < LZ && ok; k++) ok = face(a, b, z + k) || face(a, b - 1, z + k) || face(a, b + 1, z + k); run = ok ? run + 1 : 0; if (run >= LH) for (int k = 0; k < LH; k++) hit[(size_t)b * NX + ((a - k) & (NX - 1))] = 1; } });
+				for (int b = 0; b < NX; b++) for (int a = 0; a < NX; a++) if (hit[(size_t)b * NX + a]) m[ax ? at(a, b) : at(b, a)] = 1;
+			}
+		}
+		size_t n = 0; for (float a : m) n += a > 0;
+		// 往外約 300 m 慢慢淡掉
+		for (int ax = 0; ax < 2; ax++) { par(NX, [&](int y) { for (int x = 0; x < NX; x++) { float v = 0; for (int k = -7; k <= 7; k++) v = max(v, m[ax ? at(x, y + k) : at(x + k, y)] * (1 - smoothstep(1.f, 7.f, (float)abs(k)))); t[at(x, y)] = v; } }); m.swap(t); }
+		Q = S; std::vector<float> Dc = Dn;
+		auto tri = [&](const std::vector<float> &v, float x, float y, int z, int M) { int xi = (int)floorf(x), yi = (int)floorf(y); float u = x - xi, w = y - yi; auto g = [&](int a, int b) { return v[(size_t)z * M * M + (size_t)(b & (M - 1)) * M + (a & (M - 1))]; }; return lerp(lerp(g(xi, yi), g(xi + 1, yi), u), lerp(g(xi, yi + 1), g(xi + 1, yi + 1), u), w); };
+		par(NX, [&](int y) { for (int x = 0; x < NX; x++)
+		{
+			float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float w = m[at(x, y)] * (1 - bodyM(uv)); if (w <= 0) continue;
+			for (int z = 0; z < NZ; z++)
+			{
+				float h = Z0 + (z + .5f) * DZ; float4 a = Sh.at(F3(uv.x * 34 + .43f, uv.y * 34 + .17f, h * 34 / L)), b = Sh.at(F3(uv.x * 83 + .29f, uv.y * 83 + .61f, h * 83 / L));      // 約 640、260 m 一個彎（貼圖一圈四塊），上下也跟著彎，垂直的邊才會斷
+				float dx = w * BEND * ((a.y - .514f) * 700 + (b.y - .514f) * 260), dy = w * BEND * ((a.z - .523f) * 700 + (b.z - .523f) * 260); dx = clamp(dx, -220, 220); dy = clamp(dy, -220, 220);
+				S[id(x, y, z)] = tri(Q, x + dx / DX, y + dy / DX, z, NX); if (((x | y | z) & 1) == 0) Dn[(size_t)(z / 2) * A + (size_t)(y / 2) * AX + x / 2] = tri(Dc, x / 2 + dx / (2 * DX), y / 2 + dy / (2 * DX), z / 2, AX);
+			}
+		} });
+		fprintf(stderr, "直牆佔地 %.4f\n", n / double(m.size()));
 	}
 	redist(); Q.clear(); Q.shrink_to_fit();
 	std::vector<uint8_t> o8(D.size()); par((int)(D.size() / NX), [&](int i) { size_t o = (size_t)i * NX; for (int x = 0; x < NX; x++) o8[o + x] = (uint8_t)lrintf(clamp((D[o + x] + 384) / 640, 0, 1) * 255); }); wr(out + "/S.u8", o8); clouds(o8, out);
