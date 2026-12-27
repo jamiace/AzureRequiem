@@ -54,9 +54,17 @@ AZRD_STATIC float AzrVolT = 0.0;
 // 世界座標（東、北、高，m）→ 貼圖座標。走向 294.9 度、起點和 bake_towers.cpp 一樣
 //   AzrVol_Uvw0＝原本的位置。每格現算的格子（往太陽的厚度、散開的陽光）用這個：它們算的時候讀到的雲已經被推開，再換一次座標會重複
 //   AzrVol_Uvw＝烤好的雲（S、V、D、G0、G1、預先算好的 VolSun）用這個：遊戲事件推開雲時，去讀推開以前的位置（AzrCloudDisturb.ush）
+// 雲底最低抬到約 930 m：現在有 8% 的地方雲底低到 808～914 m，在 3,000 ft（914 m）平飛時遠處的雲底比眼睛低，會蓋到海平線下面，海平線看起來歪掉（12-27 ROG，假雲圈開關都一樣）。
+//   把 930～1240 m 對到原本的 808～1240 m：只壓最底下那一截，起伏還在、不會變成一刀切平；雲還是固定在世界座標，跟鏡頭無關。1＝開、0＝原本【提案】
+#ifndef AZRV_BASE
+#define AZRV_BASE 0
+#endif
 float3 AzrVol_Uvw0(float3 m)
 {
 	float dx = m.x - 30000.0, dy = m.y - 14000.0;
+#if AZRV_BASE
+	if (m.z < 1240.0) m.z = 1240.0 - (1240.0 - m.z) * 1.3935;
+#endif
 	return F3((dx * -0.907044 + dy * 0.421036) / AZRV_L + 0.5, (dx * 0.421036 + dy * 0.907044) / AZRV_L + 0.5 + 0.30, (m.z - AZRV_Z0) / AZRV_H);
 }
 // 雲隨時間變形，也是讀雲之前先換座標，不改烤好的資料：
@@ -98,6 +106,9 @@ float3 AzrVol_Uvw(float3 m) { return AzrVol_Uvw0(AzrVol_Q(m)); }
 // 離雲面多遠（還沒算事件的削和恢復）。q＝推開以前的位置
 float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 {
+#if AZRV_BASE
+	if (AzrVolT <= 0.0) { const float s0 = AZRV_S(AzrVol_Uvw0(q), l) * 640.0 - AZRV_OUT; return s0 < -60.0 && q.z < 1240.0 ? -60.0 + (s0 + 60.0) * 0.7176 : s0; }      // 底下那截壓扁了，離雲面的距離也要跟著縮，跳步才不會跳進雲裡
+#endif
 	if (AzrVolT <= 0.0) return AZRV_S(AzrVol_Uvw0(q), l) * 640.0 - AZRV_OUT;
 #ifdef AZRW_FIELD
 	const float4 f = AZRW_FIELD(AzrVol_Uvw0(q)); const float3 w = AzrVol_Keep(q + f.xyz);
