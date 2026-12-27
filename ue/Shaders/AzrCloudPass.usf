@@ -1136,7 +1136,7 @@ float AzrP_SeaHaze(float3 dir, float far, float3 cam)
 	const float a = max(CamZ, 1.0) / 1200.0, m = (1.0 - exp(-a)) / a; float path = 0.0; const float2 h = normalize(dir.xy);
 	UNROLL for (int i = 0; i < 2; i++) { const float3 L = ResolvedView.AtmosphereLightDirection[i].xyz; const float up = i == 0 ? smoothstep(-0.03, 0.02, L.z) : smoothstep(0.02, 0.08, L.z) * (1.0 - smoothstep(-0.08, -0.03, ResolvedView.AtmosphereLightDirection[0].z)); path = max(path, up * smoothstep(0.951, 0.990, dot(h, L.xy / max(length(L.xy), 1e-4)))); }
 	float hid = 0.0; [branch] if (path > 0.0) { const float seen = AzrP_SunSeen(cam); hid = path * (1.0 - seen); path *= seen; }      // 太陽被擋住：最遠那段海的空氣比全白亮好幾倍，扣光後剩的一成還是死黃，霧加一倍才蓋得住【提案】
-	return (1.0 - exp(-pow(far * 0.001 * m * 0.024, 1.65) * (1.0 + hid))) * smoothstep(40000.0, 90000.0, far) * (1.0 - path);
+	return (1.0 - exp(-pow(far * 0.001 * m * 0.024, 1.65) * (1.0 + hid))) * smoothstep(lerp(40000.0, 15000.0, hid), lerp(90000.0, 60000.0, hid), far) * (1.0 - path);      // 太陽被擋住時從 15 km 就開始：擋太陽的那團雲底下，近處的空氣也在影子裡，海平線下不可以剩一條橘帶（12-27 17:50、3,000 ft）【提案】
 }
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
@@ -1151,7 +1151,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (RingV.x > 0.5 && tc < 1.0e8) kc = lerp(kc, AzrP_HighHaze(tc) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, CamZ))), smoothstep(1500.0, 3000.0, CamZ));
 	// 從雲上面看：雲洞裡的海先和同樣遠的雲化一樣多、化進同一個天色，再照 kb 接到遠雲，才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）。海只有一個透明度，用綠的那條；加上去的天色三色各自算，不然近處的海會變紅（第四版）
 	float3 kh = RingV.x > 0.5 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, CamZ)) : 0.0;
-	const float w = RingV.x > 0.5 && far < 1.6e7 && dir.z < 0.0 ? 1.0 - smoothstep(2500.0, 4000.0, CamZ) : 0.0; [branch] if (w > 0.0 && far > 40000.0) kb += (1.0 - kb) * w * AzrP_SeaHaze(dir, far, cam);
+	const float w = RingV.x > 0.5 && far < 1.6e7 && dir.z < 0.0 ? 1.0 - smoothstep(2500.0, 4000.0, CamZ) : 0.0; [branch] if (w > 0.0 && far > 15000.0) kb += (1.0 - kb) * w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
 		const float3 H = AzrP_Horizon(dir);
