@@ -109,20 +109,19 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 	if (HiKind > 1.5) return AzrHi_DeckExt(m, pix, vp, AZRH_PASS);
 	if (m.z < AZRH_MID0 || m.z > AZRH_MID1) return 0.0;
 	const float rc = sqrt((m.x - 5298.0) * (m.x - 5298.0) + (m.y + 4064.0) * (m.y + 4064.0)), near = max(smoothstep(24000.0, 31000.0, rc), 1.0 - smoothstep(8000.0, 12000.0, rc));      // 圈選圖平視，最高只看到約 12.1 公里外的中層雲；頭頂 8～12 公里以內沒圈到，也換新
-	const float l = log2(max(pix, 0.1) * 128.0); float2 mv = F2(m.x, m.y); float ex = 0.0, gx = 0.0, th = 1.0;
+	const float l = log2(max(pix, 0.1) * 128.0); float2 mv = F2(m.x, m.y); float ex = 0.0, gx = 0.0, th = 1.0, tl = 0.0, br = 0.0;
+	// 先看四周半公里有沒有雲：下面最多只推歪約 180 m，糊圖讀到 0 就一定是空的，不必先讀五次雜訊再發現沒有雲（12-27 ROG：岸邊的雲 3.2 → 6.2 毫秒就是多在這裡）
+	if (near > 0.0) { br = AzrHi_Mid(m.x, m.y, max(pix, 420.0), AZRH_PASS).z; if (near >= 1.0 && br <= 0.0015) return 0.0; }
 	if (near > 0.0)
 	{
 		ex = AZRH_N(F3(m.x * 0.94 + m.y * 0.34, m.y * 0.94 - m.x * 0.34 + 0.3 * m.z, m.z * 0.9 - 0.2 * m.x) / 1330.0, 0.0).x - 0.5; gx = AZRH_N(F3(m.y * 0.77 - m.x * 0.64, m.z + 0.35 * m.x, m.x * 0.77 + m.y * 0.64) / 430.0, max(l - 8.75, 0.0)).x - 0.5;
 		const float t = AZRH_N(F3(m.y * 0.64 + m.x * 0.77, m.x * 0.64 - m.y * 0.77, m.z + 0.3 * m.y) / 610.0, max(l - 9.25, 0.0)).x - 0.5;
 		mv.x += near * 220.0 * (gx + 0.6 * ex); mv.y += near * 220.0 * t;
-		const float ax = m.x + 420.0 * ex + 160.0 * gx, ay = m.y + 420.0 * gx - 160.0 * t;      // 縫的邊也推歪，不是用圓模切的
-		const float lu = AZRH_N(F3((ax * 0.87 + ay * 0.5) / 2100.0, (ay * 0.87 - ax * 0.5) / 2100.0, 0.23 + 0.2 * m.x / 2100.0 + 0.1 * m.z / 2100.0), max(l - 11.04, 0.0)).x - 0.5;
-		const float l2 = AZRH_N(F3((ay * 0.94 + ax * 0.34) / 950.0, (ax * 0.94 - ay * 0.34) / 950.0, 0.61 + 0.2 * m.y / 950.0 + 0.1 * m.z / 950.0), max(l - 9.89, 0.0)).x - 0.5;
-		th = lerp(1.0, lerp(0.20, 1.0, smoothstep(-0.06, 0.16, lu + 0.35 * t)) * lerp(0.50, 1.0, smoothstep(-0.08, 0.12, l2 + 0.25 * t)), smoothstep(0.0, 0.5, near) * (1.0 - smoothstep(18.0, 45.0, pix)));      // 雲體裡的厚薄分兩級：約 1 公里一群，群裡 300～600 m 一塊（高積雲的塊寬 1～5 度）。群和群之間薄、塊和塊之間只變淡；光不另外調
+		tl = t;
 	}
 	float4 a = AzrHi_Mid(mv.x, mv.y, pix, AZRH_PASS); if (a.z <= 0.004) return 0.0;
 	// 孤零零的小塊、細細的橋：往外看半公里，四周沒什麼雲的就淡成薄絮，不會是一顆實心的小橢圓或十字（12-27 專家看平飛）
-	if (near > 0.0) { const float gp = 420.0; const float br = AzrHi_Mid(m.x, m.y, max(pix, gp), AZRH_PASS).z; const float nb = near * (1.0 - smoothstep(0.06, 0.26, br)); a.z *= 1.0 - 0.20 * nb; th *= 1.0 - 0.75 * nb; }
+	if (near > 0.0) { const float nb = near * (1.0 - smoothstep(0.06, 0.26, br)); a.z *= 1.0 - 0.20 * nb; th = 1.0 - 0.75 * nb; }
 	float w = 1.0 - smoothstep(20.0, 90.0, pix), b = a.z, dip = 0.0, zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6), v0 = (m.z - zb) / AZRH_MID_H;
 	if (w > 0.0)
 	{
@@ -138,7 +137,15 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 		b = max(b + w * smoothstep(0.0, 0.10, b) * (r - 0.05) * (1.0 - 0.45 * (1.0 - near) * smoothstep(0.35, 0.8, b)), 0.0);
 	}
 	float top = AzrHi_MidTop(b), wide = top + min(3.0 * vp / AZRH_MID_H, 0.8), v = (v0 - 0.35 * (1.0 - top) - dip + 0.5 * (wide - top)) / wide;      // 透鏡狀的薄塊：厚的地方頂高底低，邊緣薄而透；底不是一刀切平
-	return th * AZRH_MID_EXT * top / wide * smoothstep(0.02, lerp(0.42, 0.8, near), b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v));
+	const float e0 = AZRH_MID_EXT * top / wide * smoothstep(0.02, lerp(0.42, 0.8, near), b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v)); if (e0 <= 0.0) return 0.0;
+	if (near > 0.0)      // 厚薄只乘在有雲的點上，所以最後才讀
+	{
+		const float ax = m.x + 420.0 * ex + 160.0 * gx, ay = m.y + 420.0 * gx - 160.0 * tl;      // 縫的邊也推歪，不是用圓模切的
+		const float lu = AZRH_N(F3((ax * 0.87 + ay * 0.5) / 2100.0, (ay * 0.87 - ax * 0.5) / 2100.0, 0.23 + 0.2 * m.x / 2100.0 + 0.1 * m.z / 2100.0), max(l - 11.04, 0.0)).x - 0.5;
+		const float l2 = AZRH_N(F3((ay * 0.94 + ax * 0.34) / 950.0, (ax * 0.94 - ay * 0.34) / 950.0, 0.61 + 0.2 * m.y / 950.0 + 0.1 * m.z / 950.0), max(l - 9.89, 0.0)).x - 0.5;
+		th *= lerp(1.0, lerp(0.20, 1.0, smoothstep(-0.06, 0.16, lu + 0.35 * tl)) * lerp(0.50, 1.0, smoothstep(-0.08, 0.12, l2 + 0.25 * tl)), smoothstep(0.0, 0.5, near) * (1.0 - smoothstep(18.0, 45.0, pix)));      // 雲體裡的厚薄分兩級：約 1 公里一群，群裡 300～600 m 一塊（高積雲的塊寬 1～5 度）。群和群之間薄、塊和塊之間只變淡；光不另外調
+	}
+	return th * e0;
 }
 // 中層雲垂直方向總共多厚（光學厚度）。上面那條的積分近似
 float AzrHi_MidTau(float x, float y, float pix, AZRH_ARGS)
@@ -193,15 +200,16 @@ float AzrHi_Bow(float2 p, float o, AZRH_ARGS)
 }
 float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZRH_ARGS)
 {
-	const float g3 = AZRH_N(F3((p.x * 0.93 + p.y * 0.37) / 610.0, (p.y * 0.93 - p.x * 0.37) / 610.0, o + 0.2 + 0.33 * p.x / 610.0), max(log2(pix * 128.0 / 610.0), 0.0)).x - 0.5;
-	const float x1 = AZRH_N(F3((p.x * 0.77 - p.y * 0.64) / 370.0, (p.y * 0.77 + p.x * 0.64) / 370.0, o + 0.37 + 0.27 * p.y / 370.0), max(log2(pix * 128.0 / 370.0), 0.0)).x - 0.5;
-	const float yb = AzrHi_CiOf(kind, F2(p.x + 230.0 * AzrHi_Det(pix) * g3, p.y + 230.0 * AzrHi_Det(pix) * x1), pix * lerp(1.6, 1.0, AzrHi_Det(pix)), AZRH_PASS);      // 推歪幾十公尺：分布圖的小洞是正圓的，像打孔
 	float2 r0 = F2((p.x - 5298.0) * c + (p.y + 4064.0) * s, (p.y + 4064.0) * c - (p.x - 5298.0) * s); const float Lp = kind < 0.5 ? 88000.0 : 136000.0; r0.x -= Lp * floor(r0.x / Lp + 0.5); r0.y -= Lp * floor(r0.y / Lp + 0.5);
 	float4 h = AZRH_N(F3(p.x / 9400.0 + 0.2, p.y / 9400.0 + 0.6, o), 0.0);
 	const float veil = smoothstep(9500.0, 16500.0, sqrt(r0.x * r0.x + r0.y * r0.y) + 5000.0 * (h.x - 0.5));
 	// 分布圖上原點北邊那一片的絲本來就轉了四十度左右（量分布圖得到的），拖尾照它自己的走向，不然兩個方向打架
-	const float tn = kind < 0.5 ? 0.0 : (1.0 - veil) * smoothstep(-2500.0, 3500.0, r0.x * s + r0.y * c + 3000.0 * (h.x - 0.5)), pt = lerp(0.3, 1.0, smoothstep(0.42, 0.60, AZRH_N(F3(p.x / 9100.0 + 0.4, p.y / 9100.0, o + 0.8), 0.0).x));
-	float yt = 0.0; const float tw = 0.76 * smoothstep(0.72, 1.0, tn); if (tw > 0.0) yt = AzrHi_Tail(kind, p, 0.5736, 0.8192, o, 1900.0, 0.5 + 0.5 * pt, AzrHi_Bow(p, o, AZRH_PASS), pix, AZRH_PASS);      // 只有分布圖上本來就有長絲的那一片才拖；別處照分布圖，不多讀。彎是整束一起慢慢彎，不是每根自己扭
+	const float tn = kind < 0.5 ? 0.0 : (1.0 - veil) * smoothstep(-2500.0, 3500.0, r0.x * s + r0.y * c + 3000.0 * (h.x - 0.5)), tw = 0.76 * smoothstep(0.72, 1.0, tn);
+	if (tw <= 0.0 && AzrHi_CiOf(kind, p, max(pix, 420.0), AZRH_PASS) <= 0.0015) return 0.0;      // 四周半公里都沒有雲（下面最多推歪 115 m）
+	const float g3 = AZRH_N(F3((p.x * 0.93 + p.y * 0.37) / 610.0, (p.y * 0.93 - p.x * 0.37) / 610.0, o + 0.2 + 0.33 * p.x / 610.0), max(log2(pix * 128.0 / 610.0), 0.0)).x - 0.5;
+	const float x1 = AZRH_N(F3((p.x * 0.77 - p.y * 0.64) / 370.0, (p.y * 0.77 + p.x * 0.64) / 370.0, o + 0.37 + 0.27 * p.y / 370.0), max(log2(pix * 128.0 / 370.0), 0.0)).x - 0.5;
+	const float yb = AzrHi_CiOf(kind, F2(p.x + 230.0 * AzrHi_Det(pix) * g3, p.y + 230.0 * AzrHi_Det(pix) * x1), pix * lerp(1.6, 1.0, AzrHi_Det(pix)), AZRH_PASS);      // 推歪幾十公尺：分布圖的小洞是正圓的，像打孔
+	float yt = 0.0; if (tw > 0.0) { const float pt = lerp(0.3, 1.0, smoothstep(0.42, 0.60, AZRH_N(F3(p.x / 9100.0 + 0.4, p.y / 9100.0, o + 0.8), 0.0).x)); yt = AzrHi_Tail(kind, p, 0.5736, 0.8192, o, 1900.0, 0.5 + 0.5 * pt, AzrHi_Bow(p, o, AZRH_PASS), pix, AZRH_PASS); }      // 只有分布圖上本來就有長絲的那一片才拖；別處照分布圖，不多讀。彎是整束一起慢慢彎，不是每根自己扭
 	const float dn = tw > 0.0 ? max(smoothstep(0.02, 0.16, yt - yb), 0.6 * tn) : 0.0, y0 = lerp(yb, yt, tw); if (y0 < 0.002) return 0.0;      // dn：1＝絲尾，不加碎邊
 	float y = y0;
 	const float has = smoothstep(0.015, 0.07, y);      // 沒有雲的地方細節歸零，藍天才乾淨
@@ -224,6 +232,22 @@ float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
 {
 	if (m.z < AZRH_CI0 - 100.0 || m.z > AZRH_CI1 + 100.0) return F3(0.0, 0.0, 0.0);
 	float r = AZRH_T(F2(m.x / 118000.0 + 0.4, m.y / 118000.0 + 0.1), 5.0).w - 0.5; float z1 = 10650.0 + 700.0 * r, z2 = 12250.0 + 800.0 * r;
+	const bool c1 = abs(m.z - z1) < 170.0 + 0.5 * max(abs(dz), 3.4), c2 = abs(m.z - z2) < 210.0 + 0.5 * max(abs(dz), 4.2); if (!c1 && !c2) return F3(0.0, 0.0, 0.0);      // 這一段碰不到這兩層：厚度一定是 0
+	float leaf = smoothstep(0.05, 0.14, abs(s));      // 不論遠近、抬頭或斜看都是同一套雲形；只有幾乎平平看過去（3～8 度以下）才用原來那套，那裡一個像素蓋好幾公里，看不出差別
+	const bool b1 = leaf > 0.0 && abs(m.z - z1) < 260.0, b2 = leaf > 0.0 && abs(m.z - z2) < 300.0; float G = 0.0, Y = 0.0;
+	if (b1 || b2)
+	{
+		// 一段常常橫跨上下兩片：照這一段落在兩邊各多少來分。用「中心在哪邊就全算哪邊」的話，段界會變成一圈圈階梯和雜點
+		float u1 = saturate(0.5 + (m.z - z1) / max(abs(dz), 1.0)), u2 = saturate(0.5 + (m.z - z2) / max(abs(dz), 1.0));
+		const float pj = smoothstep(0.20, 0.62, abs(s));      // 抬頭時投到薄面上；斜看時照這一段自己的位置讀，視線穿過整層的厚度會自然攤開。斜看也投到薄面上的話，雲邊會變成一排排扁扁的橫線
+		for (int j = 0; j < 2; j++)
+		{
+			float q1 = j > 0 ? u1 : 1.0 - u1, q2 = j > 0 ? u2 : 1.0 - u2, l = j > 0 ? AZRH_LEAF : -AZRH_LEAF, k1 = pj * (l + z1 - m.z) / s, k2 = pj * (l + z2 - m.z) / s; float2 a = F2(m.x + d.x * k1, m.y + d.y * k1), b = F2(m.x + d.x * k2, m.y + d.y * k2);
+			if (b1 && q1 > 0.0) G += q1 * AzrHi_Leaf(0.0, a, 0.5, 0.866, j > 0 ? 0.11 : 0.53, pix, AZRH_PASS);
+			if (b2 && q2 > 0.0) Y += q2 * AzrHi_Leaf(1.0, b, 0.9659, 0.2588, j > 0 ? 0.27 : 0.79, pix, AZRH_PASS);
+		}
+		if (leaf >= 1.0 && (b1 || !c1) && (b2 || !c2) && G + Y <= 0.0) return F3(0.0, 0.0, 0.0);      // 天空這裡沒有雲：原來那套細節不必再讀
+	}
 	float g = AzrHi_Ci1(m.x + 0.5 * (m.z - z1), m.y + 0.8 * (m.z - z1), pix, AZRH_PASS).y, f = AzrHi_Ci2(m.x + 0.8 * (m.z - z2), m.y + 0.2 * (m.z - z2), pix, AZRH_PASS).x;
 	// 貼圖一格約 33 m，飛近時會糊：近處加上貼圖沒有的細節，遠到一個像素約 60 m 就全部收掉。只乘在原本有雲的地方，不改雲的位置
 	float w = 1.0 - smoothstep(15.0, 60.0, pix);
@@ -238,20 +262,7 @@ float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
 		float n = 0.7 * (p.y - 0.514) + 0.5 * (p.z - 0.523) + lerp(0.35, 1.0, rough) * (0.75 * (q.y - 0.514) + 0.5 * (q.z - 0.523)) + rough * a1 * (1.0 - smoothstep(8.0, 28.0, pix)) * (0.9 * (r1.y - 0.514) + 0.7 * (r1.z - 0.523));
 		f = max(f * (1.0 + w * n), 0.0); g = max(g * (1.0 + 1.3 * w * n), 0.0);
 	}
-	float leaf = smoothstep(0.05, 0.14, abs(s));      // 不論遠近、抬頭或斜看都是同一套雲形；只有幾乎平平看過去（3～8 度以下）才用原來那套，那裡一個像素蓋好幾公里，看不出差別
-	if (leaf > 0.0)
-	{
-		// 一段常常橫跨上下兩片：照這一段落在兩邊各多少來分。用「中心在哪邊就全算哪邊」的話，段界會變成一圈圈階梯和雜點
-		float G = 0.0, Y = 0.0, u1 = saturate(0.5 + (m.z - z1) / max(abs(dz), 1.0)), u2 = saturate(0.5 + (m.z - z2) / max(abs(dz), 1.0)); bool b1 = abs(m.z - z1) < 260.0, b2 = abs(m.z - z2) < 300.0;
-		const float pj = smoothstep(0.20, 0.62, abs(s));      // 抬頭時投到薄面上；斜看時照這一段自己的位置讀，視線穿過整層的厚度會自然攤開。斜看也投到薄面上的話，雲邊會變成一排排扁扁的橫線
-		for (int j = 0; j < 2; j++)
-		{
-			float q1 = j > 0 ? u1 : 1.0 - u1, q2 = j > 0 ? u2 : 1.0 - u2, l = j > 0 ? AZRH_LEAF : -AZRH_LEAF, k1 = pj * (l + z1 - m.z) / s, k2 = pj * (l + z2 - m.z) / s; float2 a = F2(m.x + d.x * k1, m.y + d.y * k1), b = F2(m.x + d.x * k2, m.y + d.y * k2);
-			if (b1 && q1 > 0.0) G += q1 * AzrHi_Leaf(0.0, a, 0.5, 0.866, j > 0 ? 0.11 : 0.53, pix, AZRH_PASS);
-			if (b2 && q2 > 0.0) Y += q2 * AzrHi_Leaf(1.0, b, 0.9659, 0.2588, j > 0 ? 0.27 : 0.79, pix, AZRH_PASS);
-		}
-		if (b1) g = lerp(g, G, leaf); if (b2) f = lerp(f, Y, leaf);
-	}
+	if (b1) g = lerp(g, G, leaf); if (b2) f = lerp(f, Y, leaf);
 	return AzrHi_Slab(m.z, dz, z1, 170.0, AZRH_TAU1 * g) + AzrHi_Slab(m.z, dz, z2, 210.0, AZRH_TAU2 * f);
 }
 // 太陽、月亮的光穿過上面幾層以後剩幾成（用在低雲、中層雲的直射，和 AzrVolSun_Limb 一樣乘在反照率上）
@@ -294,6 +305,7 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 		float near = L > 0.0 ? 1.0 : 0.0; near *= (1.0 - smoothstep(38000.0, 98000.0, t + 13000.0 * sin(m.x / 19000.0 + m.y / 31000.0 + 0.7) + 9000.0 * sin(m.y / 11000.0 - m.x / 27000.0 + 2.1))) * (1.0 - smoothstep(92000.0, 107000.0, t));      // 視線只追到約 110 km：高空雲到那裡一刀切，天上會有一條水平直線（日落時最明顯）；淡出太集中、又只看距離時（原本 62～106 km）同樣是一條橫線，所以拉長，遠近也隨位置起伏【提案】
 		float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, d, s, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L > AZRH_CUT ? x.x * near * L / StepM : 0.0; o.Up = x.y; o.Tot = x.z; o.Thin = 1.0; return o;
 	}
+	if (HiKind < 1.5 && L < 200.0 && AzrHi_Mid(m.x - 0.5 * L * d.x, m.y - 0.5 * L * d.y, max(pix, 800.0), AZRH_PASS).z < 0.0005) return o;      // 整段四周都沒有中層雲：讀一次就走，不必八點各讀一次
 	int K = L > 30.0 ? 8 : 2; float e = 0.0, zs = 0.0;
 	for (int k = 0; k < K; k++) { float r = L * (1.0 - (float(k) + 0.5) / float(K)); float3 q = F3(m.x - d.x * r, m.y - d.y * r, m.z - s * r); float x = AzrHi_MidExt(q, pix, vp, AZRH_PASS); e += x; zs += x * q.z; }
 	if (e / float(K) * L <= AZRH_CUT) return o; o.Ext = e / float(K) * L / StepM;
