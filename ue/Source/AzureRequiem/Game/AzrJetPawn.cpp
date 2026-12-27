@@ -453,7 +453,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
-		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
+		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, R.Vector(), VerticalFovDeg, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
 		if (Boom)
 		{
 			azrw::fx::Sim& X = Boom->Sim; const azrw::fx::P3 Me{S.pos.x, S.pos.y, S.pos.z}; X.followP = Me; if (bBoom) X.BoomWave(Me, 1.5);

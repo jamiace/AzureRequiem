@@ -15,8 +15,8 @@ struct AZRWEATHER_API FAzrF14Fx
 	TFunction<FVector(const azrw::plane::PlaneState&, int32, const FVector3f&)> PointAt;
 	TArray<int32> Fins;      // 方向舵的節點
 	bool Build(AActor* Owner, UTextureRenderTargetCube* Env);
-	void SetTone(const azrw::ToneTable& T);      // Unreal 調色曲線的表，火焰用
-	void Update(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night);
+	void SetTone(const azrw::ToneTable& T);      // Unreal 調色曲線的表，火焰、水氣用
+	void Update(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, const FVector& CamF, double TanV, double Night);      // CamF：鏡頭朝哪；TanV：上下視角一半的 tan
 	bool bBoomed = false;
 	bool bNose = false;      // 機鼻視角：機身、火焰、熱浪不畫；煙 12～30 m 內淡掉（追尾是 2～6 m），網頁 main.ts NEAR_FADE
 
@@ -24,7 +24,7 @@ private:
 	struct FBuf { TArray<FVector> P; TArray<int32> I; TArray<FVector> N; TArray<FVector2D> U0, U1, U2; int32 Vert(const FVector& Pos, const FVector& Nrm, double U, double V, double A, double B, double C, double D) { P.Add(Pos); N.Add(Nrm); U0.Add({U, V}); U1.Add({A, B}); return U2.Add({C, D}); } void Quad(int32 A, int32 B, int32 C, int32 D) { I.Append({A, B, C, A, C, D}); } };
 	void Flames(const azrw::plane::PlaneState& S, double T, const FVector& Cam, double Night, FBuf& B);
 	void Heat(const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
-	void Mist(const azrw::plane::PlanePath& Path, const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
+	void Mist(const azrw::plane::PlanePath& Path, const azrw::plane::PlaneState& S, double T, const FVector& Cam, const FVector& CamF, double TanV, FBuf& B);
 	void Put(int32 Section, FBuf& B, const FVector& Org);
 	azrw::plane::BoomOnce Boom; double BoomT = -1;      // 音爆：同聲音那邊的規則
 	double FlowT = 0, Flow1 = 0, Flow2 = 0;      // 火焰亂流的相位
