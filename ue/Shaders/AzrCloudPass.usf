@@ -1492,7 +1492,7 @@ void AzrP_SeaRow(int x, int y, int f0, float w, float cap, inout float4 S, inout
 bool AzrP_SeaEdge(int2 p) { return any(p < ViewMin + 2) || any(p > ViewMax - 2); }
 float4 AzrP_SeaMerge(int2 p)
 {
-	const int f = int(View.StateFrameIndexMod8) & 3, f0 = SeaRate == 2 ? (f ^ (f >> 1)) & 1 : f & 1, f1 = f & 1;
+	const int f = SeaRate == 2 ? int((0x6CB4C9C9u >> (2u * (View.StateFrameIndex & 15u))) & 3u) : int(View.StateFrameIndexMod8) & 1, f0 = f & 1, f1 = f >> 1;      // 16 格一輪，數字和 AzrOceanV2.ush 的 AzrOc_Stagger 同一個
 	const float3 raw = RawTex.Load(int3(p, 0)).rgb;
 	if (SeaRate == 1 ? ((p.x ^ p.y ^ f0) & 1) == 0 : (p.y & 1) == f1 && ((p.x ^ (p.y >> 1) ^ f0) & 1) == 0) return float4(raw, 1.0);      // 這一點這一格真的有算
 	float4 S = float4(0.0, 0.0, 0.0, 0.0), D = S;
