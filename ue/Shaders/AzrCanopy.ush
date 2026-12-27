@@ -53,6 +53,7 @@ float AzrCanopy_CardK(float3 Pm, float3 Cm, float3 Nm, float Ridge)
 	return smoothstep(lerp(AZR_CARD_DIST.y, AZR_CARD_FAR.y, Ridge), lerp(AZR_CARD_DIST.x, AZR_CARD_FAR.x, Ridge), d) * smoothstep(AZR_CARD_STEEP.x, AZR_CARD_STEEP.y, -dot(e, Nm) / max(d, 1.0));
 }
 
+static const float AZR_ISL_RIM = 0.04;      // 逆光斜看時坡面的反光剩幾成
 struct AzrCanopyHit { float cov; float v; float t; float2 n; float open; float shade; };      // 蓋住多少、明暗、亂數、法線水平分量、開闊、影子（1＝全在影子裡）
 struct AzrCanopyIn { float2 o; float step; float n; };      // 格子圖：左下角（世界 m）、一格幾公尺、每邊幾格
 
@@ -141,6 +142,9 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	c = lerp(c, AzrCanopy_BackLeaf(tb, AzrCanopy_ShadeD(tn, nn, S), op, S.z), a);
 	c *= lerp(0.45, 1.0, op) * lerp(1.0, AZR_CAN_SHADE, sh * up);
 	O.Base = c; O.N = normalize(lerp(N, normalize(tn + 0.6 * (nn - float3(0.0, 0.0, 1.0))), a)); O.Rough = lerp(O.Rough, 0.8, a); O.Spec = lerp(O.Spec, 0.2, a);
+	// 逆著太陽斜看一片坡：引擎的反光公式會算出比坡面本身亮二十倍的一條白線（山脊上）。真的坡有草、有碎石互相擋住，不會這樣；濕的岸邊照舊會亮
+	float gz = min(-dot(e, nn), -dot(e, O.N));
+	O.Spec *= lerp(1.0, lerp(AZR_ISL_RIM, 1.0, smoothstep(0.10, 0.50, gz)), smoothstep(0.2, 0.7, dot(e, S)) * smoothstep(0.45, 0.65, O.Rough));
 	return O;
 }
 
@@ -183,7 +187,7 @@ static const float AZR_CARD_THIN = 0.15;
 float AzrCard_Thin(AzrCardHit C, float3 Up, float3 Sun) { return AZR_CARD_THIN * smoothstep(0.45, 0.95, C.open) * smoothstep(-0.05, 0.30, dot(Up, normalize(Sun))); }
 
 /** 圖片在世界裡的三個方向：To＝往鏡頭、Up＝這叢樹往上（坡面法線） */
-float3 AzrCard_Right(float3 To, float3 Up) { return normalize(cross(Up, To)); }
+float3 AzrCard_Right(float3 To, float3 Up) { float3 r = cross(Up, To); return r / max(length(r), 1e-4); }
 float3 AzrCard_WorldN(float3 n, float3 To, float3 Up) { float3 r = AzrCard_Right(To, Up), u = cross(To, r); return normalize(r * n.x + u * n.y + To * n.z); }
 /** 頂點位移（公分）：把四個角擺成面向鏡頭。O＝這叢的位置、Az＝樹叢的上方向（長度＝大小）、UV：V 往下 */
 float3 AzrCard_WPO(float3 W, float3 O, float3 Az, float2 UV, float3 Cam, float Ridge)
