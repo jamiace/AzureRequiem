@@ -3,6 +3,7 @@
 //   太陽一直在動：每張都照「混到它那一刻」的太陽方向畫（用現在的速度往前估），不是照開始畫的時候。
 //   還沒畫好、時間突然跳、鏡頭瞬間移到很遠：圖作廢，材質照舊每點逐步走（一樣的影子，只是慢），畫好再慢慢換上
 #include "AzrWeatherDirector.h"
+#include "AzrF14.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Core/AzrTrueSun.h"
 #include "Engine/Canvas.h"
@@ -22,6 +23,7 @@ TAutoConsoleVariable<int32> CVarShadowMap(TEXT("azr.CloudShadowMap"), 1, TEXT("�
 TAutoConsoleVariable<int32> CVarShadowTiles(TEXT("azr.CloudShadowTiles"), 1, TEXT("雲影圖每格畫幾塊（一塊 512×512，整張 96 塊）【提案】。圖作廢後要趕著補時是四倍"));
 TAutoConsoleVariable<float> CVarShadowSec(TEXT("azr.CloudShadowSec"), 3.2f, TEXT("預設 3.2（12-27 ROG 同路線逐格比過，沒有突然跳）。雲影圖一張至少花幾秒畫完：張數高時有的格不畫；0＝照 CloudShadowTiles 每格都畫。每格不會畫得比 CloudShadowTiles 多，所以張數低時和 0 一樣。第一張、核彈推開雲時不作用"));
 
+TAutoConsoleVariable<int32> CVarMoonCloudShadow(TEXT("azr.MoonCloudShadow"), 1, TEXT("（azr.TrueSun 開著時）1＝月光下也有雲影：太陽照不到海面以後，雲影圖改朝月亮畫，掛在月光上的材質查它；0＝月光沒有雲影"));
 TAutoConsoleVariable<int32> CVarShadowAlong(TEXT("azr.CloudShadowAlong"), 1, TEXT("預設 1（12-27 離線比過，ROG 影子邊緣太暗還沒看清楚）。1＝雲影圖轉成對準太陽方位，順著太陽的方向用比較少的格（× 2 sin 仰角，30 度以上不省）：太陽低時地上順光方向移 21 m，光線只橫移 21 × sin 仰角，畫那麼細是重複的。橫向不變，每張花的格數（時間）也不變。0＝原本；下一張圖開始才換，照舊慢慢混過去"));
 
 constexpr int32 kTile = 512, kW = 4096, kH = 6144;
@@ -41,15 +43,29 @@ constexpr int32 kDisturbSpeed = 8;      // 核彈推開雲時雲變得快：一�
 constexpr double kMinElDeg = 1.0;      // 再低影子已經收光了（AzrSun_Vol 的 K）
 }
 
+/** 太陽已經照不到海面、月亮照得到：雲影圖換成朝月亮畫。兩個不會同時用，月光比日光暗四十萬倍 */
+bool AAzrWeatherDirector::CloudShadowFromMoon() const { return bTrueSunWas && LastSunSurf <= 0.f && LastMoonSpec > 0.f && CVarMoonCloudShadow.GetValueOnGameThread() > 0; }
+
+FLinearColor AAzrWeatherDirector::MoonShadowDir() const
+{
+	double N, E, U;
+	azrw::DirectionFromAzEl(MoonState.azimuthDeg, MoonState.elevationDeg, N, E, U);
+	return FLinearColor(float(N), float(E), float(U), CloudShadowFromMoon() ? 1.f : 0.f);
+}
+
+float AAzrWeatherDirector::MoonCloudShadowK() const { return CloudShadowFromMoon() ? float(AppliedParams[azrw::P::SunCloudShadowStrength]) : 0.f; }
+
 void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 {
 	ShBuild = Round;
 	ShTile = 0;
+	const bool bMoon = CloudShadowFromMoon();
+	const double LightEl = bMoon ? MoonState.elevationDeg : SunState.elevationDeg, LightAz = bMoon ? MoonState.azimuthDeg : SunState.azimuthDeg;
 	// 這張開始完全顯示的時刻：第一張一畫好就用；之後是畫完、再混完一輪
 	const double Ahead = double(kTiles) / (FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) * (ShHave == 0 ? 0.25 : 2.0 * ShSlow);
-	const double El = FMath::Max(kMinElDeg, SunState.elevationDeg + ShElRate * Ahead);
+	const double El = FMath::Max(kMinElDeg, LightEl + ShElRate * Ahead);
 	double E, N, U;
-	azrw::DirectionFromAzEl(SunState.azimuthDeg + ShAzRate * Ahead, El, N, E, U);
+	azrw::DirectionFromAzEl(LightAz + ShAzRate * Ahead, El, N, E, U);
 	ShCenter[Round] = ShLastPos;
 	// 圖的方向和順光方向的格數，包成一個整數（同 AzrSeaShadow.ush 的 AzrSM_Turn）：格數 ÷ 8 ＋ 128 ×（方位，一圈 4096 份）。0＝不轉、不省。剛好 sin 倍時查出來的誤差會變大（tools/ue/cloud_pass/shadow_along.cpp），所以多畫一倍
 	const int32 Along = CVarShadowAlong.GetValueOnGameThread() > 0 ? FMath::Clamp(FMath::CeilToInt32(2.0 * U * kTile / 8), 10, kTile / 8) : kTile / 8;
@@ -66,9 +82,11 @@ void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 
 void AAzrWeatherDirector::UpdateCloudShadowMap()
 {
-	ON_SCOPE_EXIT { ApplyCloudShadowMap(SunShadowMid); };      // 每格都要交：換張以後，舊的那張下一格就會被畫掉
+	ON_SCOPE_EXIT { ApplyCloudShadowMap(SunShadowMid); ApplyCloudShadowMap(IsleMoonMid); };      // 每格都要交：換張以後，舊的那張下一格就會被畫掉
+	const bool bMoon = CloudShadowFromMoon();
+	const double LightEl = bMoon ? MoonState.elevationDeg : SunState.elevationDeg, LightAz = bMoon ? MoonState.azimuthDeg : SunState.azimuthDeg;
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
-	if (!Cam || !bSunShadowOn || CVarShadowMap.GetValueOnGameThread() <= 0 || SunState.elevationDeg < kMinElDeg)
+	if (!Cam || !bSunShadowOn || CVarShadowMap.GetValueOnGameThread() <= 0 || LightEl < kMinElDeg)
 	{
 		ShHave = 0; ShValid = 0.f; ShTile = 0; ShLastEl = 1e9;
 		return;
@@ -108,11 +126,11 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	// 太陽這一格走多少；鏡頭在雲的座標裡走多遠。跳太多＝換時間或瞬間移動
 	const FVector C = Cam->GetCameraLocation();
 	const FVector2D Wind = GetCloudWindOffsetM(), Pos(C.Y * 0.01 - Wind.Y, C.X * 0.01 - Wind.X);
-	const double DEl = SunState.elevationDeg - ShLastEl, DAz = FMath::FindDeltaAngleDegrees(ShLastAz, SunState.azimuthDeg);
+	const double DEl = LightEl - ShLastEl, DAz = FMath::FindDeltaAngleDegrees(ShLastAz, LightAz);
 	const bool bFirst = ShLastEl > 1e8, bJump = bFirst || bFlowJump || FMath::Abs(DEl) > 0.1 || FMath::Abs(DAz) > 0.2 || (Pos - ShLastPos).Size() > 5000.0;
 	ShElRate = bJump ? 0.0 : FMath::Lerp(ShElRate, DEl, ShElRate == 0.0 ? 1.0 : 0.1);
 	ShAzRate = bJump ? 0.0 : FMath::Lerp(ShAzRate, DAz, ShAzRate == 0.0 ? 1.0 : 0.1);
-	ShLastEl = SunState.elevationDeg; ShLastAz = SunState.azimuthDeg; ShLastPos = Pos;
+	ShLastEl = LightEl; ShLastAz = LightAz; ShLastPos = Pos;
 	if (bJump)
 	{
 		ShHave = 0; ShValid = 0.f;
@@ -131,7 +149,8 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 		ShSlow = FMath::Lerp(ShSlow, FMath::Max(1.0, double(FMath::Max(1, CVarShadowTiles.GetValueOnGameThread())) / Due), ShSlow == 1.0 ? 1.0 : 0.05);
 		if (ShHave > 0)
 		{
-			ShOwe = FMath::Min(ShOwe + Due, float(Count)); Count = FMath::FloorToInt(ShOwe); ShOwe -= Count;
+			const bool bRest = GFrameCounter == GAzrEnvCapFrame, bShared = GAzrEnvCapFrame > 0 && GFrameCounter < GAzrEnvCapFrame + 8;      // 這一格在拍飛機四周實景：先欠著，下幾格補
+			ShOwe = FMath::Min(ShOwe + Due, float(bShared ? Count * 2 : Count)); Count = bRest ? 0 : FMath::Min(FMath::FloorToInt(ShOwe), Count); ShOwe -= Count;
 			if (Count == 0) { ShValid = FMath::Min(1.f, ShValid + 1.f / 30.f); return; }
 		}
 	}

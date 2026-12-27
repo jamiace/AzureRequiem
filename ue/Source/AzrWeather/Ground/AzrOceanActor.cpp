@@ -46,7 +46,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 2, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；2＝再加上：太陽 9 度以下、夜裡，島的倒影只走一遍（畫面會有一點不同，要並排看過）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 1, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanIsleCol(TEXT("azr.OceanIsleCol"), 1, TEXT("日落、夜晚島的倒影：1＝映出島真正的顏色（抓畫面上那座山，畫面外照天光和太陽算）；0＝照舊，只映一點空氣的顏色"));
-	TAutoConsoleVariable<int32> CVarOceanNight(TEXT("azr.OceanNight"), 0, TEXT("夜裡的海（太陽 -4 度以下）：1＝補上海面該映到的夜空（和日落同一段算法）和海水本身的散射，月亮的光路不動；0＝照舊，月光路以外接近全黑"));
+	TAutoConsoleVariable<int32> CVarOceanNight(TEXT("azr.OceanNight"), 1, TEXT("預設 1（12-27 晚，雲端開雲並排看過，ROG 沒飛）。夜裡的海（太陽 -4 度以下）：1＝補上海面該映到的夜空（和日落同一段算法）和海水本身的散射，月亮的光路不動；0＝照舊，月光路以外接近全黑"));
 	TAutoConsoleVariable<int32> CVarOceanNoise(TEXT("azr.OceanNoise"), 0, TEXT("日落、夜晚的浪紋和碎亮粒：1＝雜訊的亂數查 289×289 的小圖，1 次讀圖換 4 次亂數；0＝每點現算。浪的樣子一樣"));
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 1, TEXT("海面柵紋濾波：1＝浪紋照一點蓋到的海面（沿視線拉長）平均，太細的收進粗糙度，也不用每格換的亂數，飛起來不閃；2＝日落橫紋和光路顆粒再粗一點、更不閃；0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 1, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖，浪紋和 0 一樣；0＝每點讀 12～20 次立體貼圖"));
@@ -357,7 +357,10 @@ void AAzrOceanActor::UpdateV2()
 	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);      // 2～4＝上層雲用第 1～3 種中層雲分布
 	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
 	{
-		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), D->SunCloudShadowK());
+		// 太陽下山後換月亮：引擎不會把月光上的雲影套到水面，海面自己查同一張雲影圖，把影子裡的月光倒影收掉
+		const FLinearColor Moon = D->MoonShadowDir();
+		MaterialV2->SetVectorParameterValue(TEXT("AzrOcMoonSh"), Moon);
+		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), Moon.A > 0.5f ? D->MoonCloudShadowK() : D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
 		D->ApplyIsleShadow(MaterialV2, true);
 		if (SkyBound != D->CurrentSkySerial()) { SkyBound = D->CurrentSkySerial(); D->BindSky(MaterialV2); D->BindSky(SunVisMat); }

@@ -19,7 +19,7 @@ struct FAzrCloudPassInput
 	UTexture* VolSun = nullptr;      // 散射兩次以上的陽光；可以沒有
 	FVector4f SunVol = FVector4f(0, 0, 0, 1);      // 讀第幾份、混多少、幾成（0＝不用）、引擎雲光倍率，同 MPC_AzrTrueSun
 	FVector2D WindM = FVector2D::ZeroVector;      // X＝北、Y＝東（m），同 MPC 的 CloudWindOffsetXM、YM
-	float FarNight = 0.f;      // 夜裡幾成：太陽 −4 度 0、−9 度 1
+	float FarNight = 0.f;      // 夜裡幾成：太陽 −.5 度 0、−3.5 度 1
 	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
 	float High = 1.f;      // 上層雲：0＝沒有、1～3＝中層雲哪一種分布
 	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V
@@ -45,6 +45,11 @@ struct FAzrCloudPassInput
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	UTextureRenderTarget2D* Hide = nullptr;      // 雲完全擋住海的地方＝1（海的材質讀，AzrCloudPass.cpp 填）；約畫面的八分之一大
 	UTextureRenderTarget2D* Fx[4] = {};      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺，各兩張，照格數單雙輪流。沒有就不給
+	UTextureRenderTarget2D* Sh[2] = {nullptr, nullptr};      // 雲影圖上一張、這一張（AzrCloudShadowMap.cpp），耶穌光用；沒有就照高度平均扣
+	FVector4f ShC = FVector4f(0, 0, 0, 0);      // 兩張的中心（東、北、東、北，m，已扣掉風）
+	FVector3f AirR = FVector3f(.0058f, .0136f, .0331f);      // 空氣分子散射多少（紅綠藍），同引擎大氣
+	FVector4f AirM = FVector4f(.004f, .004f, .004f, .8f);      // 霧散射多少；W＝往前散的程度
+	FVector4f ShW = FVector4f(0, 0, 0, 0);      // 第二張佔幾成、能用幾成、兩張各自轉到哪個方位
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
 	float StopT = .005f;
@@ -53,8 +58,12 @@ struct FAzrCloudPassInput
 /** 遊戲執行緒每格呼叫一次。bOn＝false 就完全不畫 */
 AZRWEATHERSHADERS_API FIntPoint AzrCloudPassSize();      // 雲上一次實際畫多大（畫面比例不是 100% 時比視窗小）；還沒畫過是 0
 AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
+/** 遊戲執行緒：這一格照秒數更新的步驟（天空裡的雲、立體陽光資料）先不做，欠著，後面幾格補。拍飛機四周實景的那一格用，免得一格重一格輕 */
+AZRWEATHERSHADERS_API void AzrCloudPassRest();
 /** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
+/** 這片雲多疏：天光穿得過幾成（顯示卡量的，只跟雲形有關；還沒量到是 1）。導演程式配傍晚曝光用 */
+AZRWEATHERSHADERS_API float AzrCloudOpen();
 /** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */
 AZRWEATHERSHADERS_API bool AzrCloudPassSkyCapture();
 /** 海面映的天空小圖（AzrCloudPass.usf 的 SeaSkyPS）：每格給一次目標圖（128×32 RGBA16F），nullptr＝不畫。回傳這張圖是不是已經畫過、可以讀 */
