@@ -114,7 +114,7 @@ TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜�
 TAutoConsoleVariable<float> CVarMoonGroundRatio(TEXT("azr.MoonGroundRatio"), 8.4f, TEXT("地面的月光正照是夜空亮度的幾倍；8.4＝網頁值 0.24（導演 12-23 選「維持網頁值 0.24」）"));
 TAutoConsoleVariable<float> CVarIsleFillNight(TEXT("azr.IsleFillNight"), 2.8f, TEXT("夜裡島的天空光補幾倍（白天是 1）：月光照網頁值時影子只剩 17%，靠這個補到斜照三成；顏色就是當下夜空的顏色【提案】"));
 TAutoConsoleVariable<int32> CVarVividDay(TEXT("azr.VividDay"), 0, TEXT("1＝超級好天氣：鮮藍的白天（照 基準_平常白天05 配的天空、調色、曝光、雲的陽光、島的補光）。0＝平常：導演 12-28 02:28 選的那張（ROG a86cfc50）。只在太陽 11 度以上有差；起飛、隨機換天氣都不會自己抽到"));
-TAutoConsoleVariable<float> CVarSeaMid(TEXT("azr.SeaMid"), 1.f, TEXT("平常的晴天，海往藍調幾成（0～1.3；太陽 11 度起漸入、20 度全用）：水吸掉的藍光收到一半、映天空的比例收到一半（太陽的亮光照舊，見 AzrV2_gSun）。導演 12-28 02:29「大海可以藍一些了，大約兩張照片的中和」。0＝照舊。數值【提案】"));
+TAutoConsoleVariable<float> CVarSeaMid(TEXT("azr.SeaMid"), .5f, TEXT("平常的晴天，海往藍調幾成（0～1.3；太陽 11 度起漸入、20 度全用）：水吸掉的藍光收到一半、映天空的比例收到一半（太陽的亮光照舊，見 AzrV2_gSun）。預設 .5＝灰的（0，ROG a86cfc50）和 1 的正中間：導演 12-28 04:13「海改的太藍了，再退回接近我講的灰色那個版本一半」。0＝照舊。數值【提案】"));
 TAutoConsoleVariable<float> CVarIsleFillDay(TEXT("azr.IsleFillDay"), .6f, TEXT("超級好天氣才用。白天（太陽 20 度以上，11 度起漸入）島的天空光再乘幾倍。背光山坡同機位：2.4 倍時平均 57.6（太亮、草坡洗灰），沒補時 6.9，目標約 20【提案】"));
 TAutoConsoleVariable<float> CVarIsleFillNoon(TEXT("azr.IsleFillNoon"), 1.2f, TEXT("島的影子：太陽（夜裡是月亮）升到當天最高時，天空光補幾成；斜照時是 1【提案】"));
 TAutoConsoleVariable<float> CVarAzrDuskHiSat(TEXT("azr.DuskHiSat"), 0.50f, TEXT("太陽低時畫面亮部的飽和度倍率（1＝不收）"));
