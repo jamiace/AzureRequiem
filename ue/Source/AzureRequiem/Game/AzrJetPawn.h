@@ -13,6 +13,7 @@
 #include "Flight/AzrCameraCore.h"
 #include "Hud/AzrHudCore.h"
 #include "Game/AzrFlightAudioCore.h"
+#include "Core/AzrTakeoff.h"
 #include "Game/AzrLoadCore.h"
 #include "Input/AzrInputCore.h"
 #include "Input/AzrStickDevices.h"
@@ -62,7 +63,13 @@ private:
 	void SetPaused(bool b);
 	void TogglePause();
 	/** 從起點起飛，配樂重頭開始（標題的 START、暫停的重新開始） */
-	void Launch();
+	void Launch(bool bLoaded = false);
+	/** 起飛設定檔（AzrTakeoffFile.h） */
+	void UseTakeoff(const azrw::Takeoff& T);
+	bool ReloadTakeoff();
+	void LiftStart();
+	void ShowTakeoffNotes();
+	void StartLoad();
 	/** 把設定套到操作、手把、鏡頭、聲音、畫面 */
 	void ApplySettings();
 	void SetAtmosphere(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom);
@@ -128,5 +135,6 @@ private:
 	bool bPaused = false, bReady = false;
 	azrload::Bar Load; double LoadStart = 0, LoadLast = 0, LoadWorst = 0; bool bLoadStuck = false;      // 讀取的進度
 	double BoomClock = 0;
+	azrw::Takeoff TakeoffDone; TArray<FString> TakeoffNotes; bool bFileStart = false, bLaunchNext = false, bMenuSky = false;      // 上次用的內容、還沒給玩家看的話；bFileStart＝起點是檔案給的；bLaunchNext＝讀取畫面走完直接起飛；bMenuSky＝在選單調過時間、天氣，檔案再改過才照檔案
 	FIntPoint LastView = FIntPoint(0, 0);
 };
