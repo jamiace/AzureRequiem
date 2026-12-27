@@ -87,6 +87,23 @@ float3 AzrGrove_Base(float3 Wcm, float t, float v)
 	return c * lerp(0.16, 1.25, v * v);
 }
 
+/** 樹腳下那片地的綠色（導演 12-20 19:50：「舊版的樹也太深綠，請用地表的綠色去做成樹木綠色」；網頁版 islandTreeTint 同一個規則）。
+ *  和 AzrIsland_SurfaceX 的草同一條式子，細紋取平均；乾的地方樹只跟著黃四分之一，草枯了樹還是綠的【提案】。m＝公尺 */
+static const float AZR_GROVE_DRY = 0.25;
+static const float3 AZR_GROVE_GREEN = float3(0.87, 1.00, 0.80);      // 只取草裡的綠：扣掉夾在草裡的枯黃
+float3 AzrGrove_Ground(Texture2D Map, SamplerState S, float2 m, float h)
+{
+	AzrIslandP P; P.m = m; P.h = h; P.mx = float2(40.0, 0.0); P.my = float2(0.0, 40.0); P.hx = 0.0; P.hy = 0.0;      // 只要幾十公尺以上的變化
+	float macro = AzrIsland_Top(Map, S, P, 5200.0, float2(0.966, -0.259)).x, n = AzrIsland_Noise(m / 90.0);
+	float dry = saturate((0.85 * smoothstep(0.30, 0.80, macro) * (1.0 - 0.6 * smoothstep(200.0, 700.0, h)) + 0.62 * smoothstep(900.0, 1400.0, h)) * lerp(0.35, 1.0, n)) * AZR_GROVE_DRY;
+	float3 c = lerp(float3(0.062, 0.074, 0.027), float3(0.122, 0.102, 0.055), dry);
+	return lerp(c, dot(c, float3(0.30, 0.59, 0.11)) * lerp(float3(0.90, 1.08, 0.48), float3(1.22, 1.00, 0.58), smoothstep(0.15, 0.70, dry)), 0.60) * 1.35 * AZR_GROVE_GREEN;
+}
+/** 樹的底色：平均＝腳下地表的綠，每棵差一成多（和網頁版一樣 0.88～1.12），內側暗、外側亮。t＝這棵的亂數、v＝明暗 */
+float3 AzrGrove_Tint(float3 G, float t, float v) { return G * ((0.88 + 0.24 * t) * lerp(0.25, 1.20, v * v)); }
+/** 遠處只剩一兩個點：內側的暗收成平均，不然變一顆顆黑點 */
+float AzrGrove_FarV(float v, float3 Wcm, float3 Cam) { return lerp(v, 0.85, 0.8 * smoothstep(1200.0, 4500.0, length(Wcm - Cam) * 0.01)); }
+
 /** 葉團裡墊的粗塊（v＝0.30）近看是葉縫裡的暗處；離遠了 Nanite 會先丟掉小葉、留下粗塊，還照暗處的顏色畫就變成一顆顆黑圓球（r39）。
  *  120～500 m 之間把暗處提到葉子的亮度，樹幹（v 小於 0.1）不動；太陽低於約 6 度不變，14 度到滿【提案】 */
 static const float AZR_GROVE_COREVIS = 0.64;
