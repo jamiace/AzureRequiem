@@ -289,7 +289,7 @@ private:
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
-	int32 OrigMsHQ = -1, OrigMsSamples = -1;
+	int32 OrigMsHQ = -1, OrigMsSamples = -1, OrigSunSamples = -1, LastSunSamples = -1;
 	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);
 	bool bCloudThickWas = false;      // 雲影圖的取樣數現在是不是照加厚的雲層（azr.CloudHigh）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolCloudMat;      // 固定在世界座標的立體雲（azr.CloudVol＝1）
