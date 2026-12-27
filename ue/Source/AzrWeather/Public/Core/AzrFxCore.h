@@ -22,7 +22,7 @@ enum Kind : uint8_t { Smoke, Wisp, ExA, ExB, ExBig, Skirt, Fire, FireBall, KindC
 struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // maxPx：畫面高 1080 時一顆最大幾點，再大就改成變淡（網頁 uMax）
 inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 0, 0, 320, false}, {900, 64, 20, 1100, false}, {160, 25, 0, 1100, false}, {160, 25, 0, 1100, false}, {80, 25, 0, 1100, false}, {4000, 0, 0, 1100, false}, {3000, 0, 0, 400, true}, {120, 64, 0, 1100, true}}; return D[K]; }
 
-struct Puff { P3 p, v; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };
+struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };      // ax：飛彈尾煙的走向（單位向量），其他是 0
 struct Spark { P3 p, v; double life, maxLife; };
 struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; };      // full：不是爆炸（音爆），強度不打對折
 
@@ -38,7 +38,7 @@ public:
 	// 曳光彈、飛彈尾焰、發光處：每一格由外面（Game/AzrCombat）整份重填，不在這裡推進
 	struct Tracer { P3 head, tail; }; std::vector<Tracer> tracers;      // 網頁最多畫 600 發
 	struct Jet { P3 tail, back; double rad = .12, len = 1; }; std::vector<Jet> jets;      // 飛彈火箭尾焰：尾端、往後的方向、彈體粗細、長短（每格 .85～1.15 抖動）
-	struct Lamp { P3 p; float r = 1, g = 1, b = 1; double cd = 0, range = 0; bool ground = false; }; std::vector<Lamp> lamps;      // cd＝網頁的光強；ground＝也照地面、海、機身（只有最近兩枚飛彈），其餘只照雲
+	struct Lamp { P3 p; float r = 1, g = 1, b = 1; double cd = 0, range = 0; bool ground = false, sea = false; }; std::vector<Lamp> lamps;      // cd＝網頁的光強；ground＝也照地面、海、機身（只有最近兩枚飛彈），其餘只照雲；sea＝另外照海（曳光彈，不照機身和地面）
 
 	/** 網頁的火光貼著地面（離坡面約 1.5 m）、地形是平滑的，光斜著擦過去：地面亮度＝I × 1.5 ÷ d³，撞點附近一圈爆白、再遠就暗。
 	 *  這裡的岩面凹凸，朝著火光的小面吃滿 I ÷ d²，整座山都亮。所以在地上爆炸時換成同樣大小的一圈：爆白半徑 D＝(I × 1.5 ÷ 16)^⅓，岩面朝光取 .4，強度＝16 D² ÷ .4，到 2.71 D（網頁暗到二十分之一）為止。
@@ -51,9 +51,10 @@ public:
 	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || !tracers.empty() || !jets.empty() || flashT < 1; }
 	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); flashT = 1; }
 
+	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
-		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
+		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
 		if (D.frames) { q.rot = (R01() - .5) * .6; q.spin = D.loopFps > 0 ? R01() * D.frames : 0; q.cell = q.spin; }
 		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
 		auto& A = pool[K]; if (int(A.size()) < D.cap) { A.push_back(q); return; }
@@ -123,6 +124,8 @@ public:
 		const double c = Heavy ? .12 : .4; Emit(Smoke, p, {R(-3, 3), R(-3, 3), R(-3, 3)}, Heavy ? 2.6 : 1.6, 3, Heavy ? 16 : 9, c, c, c, Heavy ? .7 : .4, 1, 3);
 		if (Heavy && R01() < .4) Emit(Fire, p, {R(-4, 4), R(-4, 4), R(-4, 4)}, .25, 5, 2, 1, .55, .15, .9, 1);
 	}
+	/** 殘骸身上的火（GameView.ts:804） */
+	void WreckFire(P3 p) { Emit(Fire, p, {R(-5, 5), R(-5, 5), R(-5, 5)}, .3, 9, 3, 1, .5, .12, .9, 1); }
 	// ---- 兵裝（Effects.ts 的 spark、splash、missileTrail、flare、smokeColumn）
 	/** 機砲打中的火花 */
 	void HitSpark(P3 p) { for (int i = 0; i < 4; i++) { const P3 V{R(-40, 40), R(-40, 40), R(-40, 40)}; Emit(Fire, p, V, R(.12, .3), 2.5, .5, 1, .85, .4, 1, 3); } }
@@ -132,6 +135,7 @@ public:
 	void MissileTrail(P3 Prev, P3 P, bool bBurning)
 	{
 		const P3 D = P - Prev; const double L = Len(D); if (L < 1e-3) return;
+		axis = D * (1 / L);
 		const P3 Tail = P - D * (2.8 / L); const int N = std::clamp(Round(L / 3.2), 2, 24);
 		for (int i = 0; i < N; i++)
 		{
@@ -140,6 +144,7 @@ public:
 			const double Lf = R(7, 10), S1 = R(28, 40); Emit(Smoke, Q, V, Lf, 5.5, S1, .92, .92, .94, .8, .9, 1);
 			if (i % 3 == 0) { const P3 W{R(-1, 1), R(-1, 1), R(-1, 1)}; Emit(Fire, Q, W, R(.12, .22), 3.2, 1.2, 1, .5, .16, .3, 0); }
 		}
+		axis = {};
 	}
 	/** 熱焰彈：每 1/60 秒一次 */
 	void FlareGlow(P3 p) { const P3 V{R(-3, 3), R(-3, 3), R(-3, 3)}; Emit(Fire, p, V, .12, 16, 8, 1, .95, .75, 1, 0); if (R01() < .5) Emit(Smoke, p, {}, 1.4, 2, 8, .95, .95, .95, .35, 1, 2); }

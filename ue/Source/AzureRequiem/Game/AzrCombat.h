@@ -1,8 +1,9 @@
 // FAzrCombat：把網頁版的戰鬥模擬（Sim/）接到自己操控的飛機上。機砲、飛彈、鎖定、熱焰彈、打靶場都在這裡接線，數值在 Sim/，這裡不放
 //   飛行仍由 AAzrJetPawn 算（Sim::flyPlayer 只抄狀態），山高讀畫面上的那一份（AAzrIslandActor::LandHeightM），和飛機撞地是同一份
-//   敵機、僚機、地面單位之後從 Sim 加進來就會有鎖定、中彈、擊毀；那時要補的地方在 Sim/ 用【待接】標出
+//   空戰：三架僚機、敵機一波一波進場（Sim/AzrAIController），畫在 AAzrPlanes，墜落的殘骸也在這裡走。地面和艦艇單位還沒接，要補的地方在 Sim/ 用【待接】標出
 #pragma once
 #include "CoreMinimal.h"
+#include "Core/AzrPlanePath.h"
 #include "Flight/AzrFlightCore.h"
 #include "Hud/AzrCombatHudCore.h"
 #include "Input/AzrDualSense.h"
@@ -11,29 +12,46 @@
 #include <functional>
 
 class AAzrArms;
+class AAzrF14;
+class AAzrPlanes;
 class AAzrBoom;
 namespace azr { class ChaseCamera; }
+
+enum class EAzrFight : uint8 { Free, Range, Battle };      // 自由飛、打靶場、空戰
 
 class FAzrCombat
 {
 public:
 	/** 這一格玩家按了什麼。單次的（發射、熱焰彈、換兵裝、換目標）按下那一格是 true */
-	struct FKeys { bool bGun = false, bFire = false, bFireHeld = false, bFlare = false, bWeapon = false, bTarget = false, bTrack = false, bRadar = false; };
+	struct FKeys { bool bGun = false, bFire = false, bFireHeld = false, bFlare = false, bWeapon = false, bTarget = false, bTrack = false, bRadar = false; char Order = 0; };
 
-	void Init(UWorld* World, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake);
-	/** 重新起飛：彈藥全滿、飛彈和標靶歸零。bRange：進打靶場 */
-	void Reset(bool bRange);
-	/** 離開打靶場：回到進去之前那一場，彈藥和冷卻都還在 */
+	void Init(UWorld* World, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet);
+	/** 重新起飛：彈藥全滿、飛彈和標靶歸零 */
+	void Reset(EAzrFight InMode);
+	/** 離開打靶場：回到進去之前那一場，彈藥、冷卻、敵機都還在 */
 	void Leave();
-	bool InRange() const { return bInRange; }
-	/** 打靶場的起飛點（網頁座標）、方位、機頭抬多少 */
-	azr::sim::RangeMode::Spawn Spawn() const { return Range->spawn(); }
+	bool InBattle() const { return Mode == EAzrFight::Battle; }
+	/** 空戰：中彈、相撞以後剩下的耐久（0～1）。只有空戰會被打 */
+	double Hull() const;
+	/** 電腦代飛（網頁版選單的「自動飛行」）：開著時，飛機要推多少桿從 AutoInput 拿 */
+	void SetAuto(bool bOn);
+	bool Auto() const { return Sim && Sim->player->ai != nullptr; }
+	const azr::ControlInput& AutoInput() const { return Sim->player->input; }
+	/** 輸了，而且 MISSION FAILED 已經演完 */
+	bool Lost() const;
+	double Score() const;
+	bool EnemyAhead(double Far) const;      // 正前方 15 度內、這麼近有敵機（錄影找開頭用）
+	static constexpr double EndSec = 15.6;      // 勝負確定後安靜 10.6 秒 → 大字 5 秒（AzrBattleHud.cpp 的 End）
+	/** 擊墜有名號的敵機那一下，時間慢下來（main.ts hitStopT）：這一格的時間要乘多少 */
+	double Slow(double Real);
+	/** 打靶場、空戰的起飛點（網頁座標）、方位、機頭抬多少 */
+	azr::sim::RangeMode::Spawn Spawn() const;
 
 	void Press(const FKeys& K);
 	/** 走一步（1/60 秒），飛機已經飛完這一步。Hull 0～1；bDead：墜毀中，武器停、飛彈照飛 */
 	void Step(double Dt, const azr::AircraftState& Air, const azr::ControlInput& In, double Hull, bool bDead);
 	/** 每格：把飛彈、標靶、曳光彈擺到畫面上。Frac：這一格落在前後兩步之間的哪裡（0～1） */
-	void Draw(double Frac, const FVector& EyeM);
+	void Draw(double Frac, const FVector& EyeM, double Dt, double Night);
 	/** 中央的警告：飛彈來襲、被鎖定、快撐不住、出界。和 PULL UP、STALL 一起排，所以要在畫飛行那一份之前拿 */
 	std::vector<azr::HudWarn> Warnings() const { return Sim ? azr::CombatHud::Warnings(*Sim) : std::vector<azr::HudWarn>(); }
 	/** 雷達下面那一行的天氣和時刻 */
@@ -50,7 +68,9 @@ public:
 
 private:
 	void Events();
-	bool bInRange = false;
+	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉
+	EAzrFight Mode = EAzrFight::Free;
+	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky;
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
-	TUniquePtr<azr::sim::Sim> Sim, Saved; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
+	TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 };

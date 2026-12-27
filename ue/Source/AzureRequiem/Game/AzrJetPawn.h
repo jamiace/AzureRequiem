@@ -37,6 +37,10 @@ private:
 	void Respawn(bool bRandom);
 	/** 進、出打靶場（暫停選單「打靶場」，網頁版 src/game/Range.ts）。出來回到進去之前的位置和彈藥 */
 	void ToggleRange();
+	void ToggleBattle();
+	void CrashNow();
+	bool SimOnce();
+	void SkipAhead();
 	/** -AzrGunTest：把該按的鍵變成手把報告或鍵盤事件 */
 	void GunTestTick(double Dt, uint8* PadReport);
 	void ReadKeys(float Dt);
@@ -55,6 +59,7 @@ private:
 	void FadeIn(double Real);
 	void AimCrash();
 	void PickCrashEye();
+	double DeadWait() const { return Fight == EAzrFight::Battle ? FAzrCombat::EndSec : 5; }      // 空戰：等 MISSION FAILED 演完再重來。網頁版接著是戰果報告，這裡還沒有那一頁【提案】
 	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
 	void FadeDead(double Dt);
@@ -112,8 +117,8 @@ private:
 	TArray<float> FrameMs;
 	azr::StickOut Was, PadNow;
 	FAzrCombat Combat; azr::CombatKeys Trigger;      // 機砲、飛彈、鎖定、標靶
-	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
-	azrjet::GunTest Gunner; int32 GunMode = 0; bool bInRange = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
+	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; EAzrFight Fight; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
+	azrjet::GunTest Gunner; int32 GunMode = 0; EAzrFight Fight = EAzrFight::Free; bool bAutoFly = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
 	TArray<FString> BaseHelp; bool bHelpPinned = false;
 	azrjet::AutoStick Auto;      // -AzrAutoStick
 	double PadLost = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;

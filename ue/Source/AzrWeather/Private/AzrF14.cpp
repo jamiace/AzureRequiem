@@ -267,7 +267,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))
 	{
 		Dir->SetPlaneShade(GetActorLocation(), F, U, FMath::Lerp(9.8, 5.8, S.sweep));      // 翼展 64 → 38 ft，隨後掠
-		if (SkyBound != Dir->CurrentSkySerial()) { SkyBound = Dir->CurrentSkySerial(); for (UMaterialInstanceDynamic* I : Mids) Dir->BindSky(I); }
+		if (SkyBound != Dir->CurrentSkySerial()) { SkyBound = Dir->CurrentSkySerial(); for (UMaterialInstanceDynamic* I : Mids) Dir->BindSky(I); for (UMaterialInstanceDynamic* I : Guests) Dir->BindSky(I); }
 	}
 	for (int32 I = 0; I < Nodes.Num(); I++)
 	{
@@ -326,7 +326,8 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 				Pt.V[4] = FVector4f(Su.x, Su.y, Su.z, 0); const FLinearColor Lc[] = {Hs, Hg, D, C, Fi, Mn}; for (int32 K = 0; K < 6; K++) Pt.V[5 + K] = FVector4f(Lc[K]); for (int32 K = 0; K < 2; K++) Pt.V[11 + K] = FVector4f(Tone.i[K * 4], Tone.i[K * 4 + 1], Tone.i[K * 4 + 2], Tone.i[K * 4 + 3]);
 				Pt.V[13] = FVector4f(Look); Pt.V[14] = FVector4f(SunK); Pt.V[15] = FVector4f(.75f, .8075f, .07f, CVarF14CloudSun.GetValueOnGameThread() * (1 - FMath::SmoothStep(8.f, 15.f, float(ElS))) * FMath::SmoothStep(-6.f, -3.f, float(ElS))); Pt.Env = EnvRT; Pt.Show = CVarF14RateShow.GetValueOnGameThread();
 			}
-			for (UMaterialInstanceDynamic* I : Mids) { I->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(Su.x, Su.y, Su.z, 0.f)); for (int32 K = 0; K < 4; K++) I->SetVectorParameterValue(SkN[K], FLinearColor(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk)); I->SetVectorParameterValue(TEXT("Look"), Look); I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("SunK"), SunK); I->SetVectorParameterValue(TEXT("HemiSky"), Hs); I->SetVectorParameterValue(TEXT("HemiGround"), Hg); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); }
+			const auto Give = [&](UMaterialInstanceDynamic* I, const FLinearColor& Lk) { I->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(Su.x, Su.y, Su.z, 0.f)); for (int32 K = 0; K < 4; K++) I->SetVectorParameterValue(SkN[K], FLinearColor(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk)); I->SetVectorParameterValue(TEXT("Look"), Lk); I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("SunK"), SunK); I->SetVectorParameterValue(TEXT("HemiSky"), Hs); I->SetVectorParameterValue(TEXT("HemiGround"), Hg); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); };
+			for (UMaterialInstanceDynamic* I : Mids) Give(I, Look); for (UMaterialInstanceDynamic* I : Guests) Give(I, FLinearColor(Look.R, Look.G, Look.B, 0.f));      // 其他飛機在材質裡自己算光，不走隔點算
 		}
 	}
 	if (CVarF14HideSweep.GetValueOnGameThread() > 0 && Parts.Num() > 0)

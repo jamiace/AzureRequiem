@@ -27,6 +27,8 @@ await build({
     name: 'stub-assets', setup(b) {
       b.onResolve({ filter: /assets\// }, (a) => ({ path: path.basename(a.path), namespace: 'azr-stub' }));
       b.onLoad({ filter: /.*/, namespace: 'azr-stub' }, (a) => {
+        const real = process.env.AZR_ASSETS && path.join(process.env.AZR_ASSETS, a.path);      // 有真的素材就用真的（匯出飛機模型：export-planes.ts）
+        if (real && fs.existsSync(real)) return a.path.endsWith('.json') ? { contents: fs.readFileSync(real, 'utf8'), loader: 'json' } : { contents: `import fs from 'fs'; export default new Uint8Array(fs.readFileSync(${JSON.stringify(real)}));`, loader: 'js', resolveDir: process.cwd() };
         if (a.path.endsWith('.json')) return { contents: '{}', loader: 'json' };
         if (a.path.endsWith('.bin')) return { contents: synth + `\nexport default synthBin(${JSON.stringify(a.path)});`, loader: 'js' };
         return { contents: 'export default "";', loader: 'js' };

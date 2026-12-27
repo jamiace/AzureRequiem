@@ -510,8 +510,8 @@ void Sim::step(double dt) {
     if (!ac->active() || frozen(*ac)) continue;
     ac->bumpCd = std::max(0.0, ac->bumpCd - dt);
     if (ac->noTerrain || (ac->isPlayer && flyPlayer)) continue;
-    Vector3& p = ac->pos(); const double ground = solidTop(p.x, p.y, p.z);
-    if (p.y > ground + 2) continue;
+    Vector3& p = ac->pos(); const double floorY = solidTop(p.x, p.y, p.z);
+    if (p.y > floorY + 2) continue;
     SimEvent e = SimEvent::of("explosion"); e.pos = p; e.size = 2.2;
     if (ac->isPlayer && diff.crashDamage < 1) {      // 依難度扣耐久，並把機體彈回空中、機鼻抬起
       if (ac->bumpCd <= 0 && !hurtPlayer(diff.crashDamage, "墜毀")) {
@@ -522,7 +522,7 @@ void Sim::step(double dt) {
         ac->bumpCd = 1.5;
         e.size = 0.9; emit(std::move(e));
       }
-      if (ac->alive) p.y = ground + 12;
+      if (ac->alive) p.y = floorY + 12;
       continue;
     }
     emit(std::move(e));

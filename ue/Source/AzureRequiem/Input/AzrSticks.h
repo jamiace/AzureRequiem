@@ -75,7 +75,7 @@ private:
 };
 
 /** 武器的按鍵：手把和鍵盤合在一起，照網頁版 src/input/Input.ts。L3＋R3 熱焰彈、單獨 R3 放 .16 秒才換視角、△ 短按換目標、長按 .35 秒追蹤 */
-struct CombatPress { bool gun = false, fire = false, fireHeld = false, flare = false, weapon = false, target = false, track = false, view = false, radar = false; };
+struct CombatPress { bool gun = false, fire = false, fireHeld = false, flare = false, weapon = false, target = false, track = false, view = false, radar = false; char order = 0; };      // order：僚機命令，上 U、下 D、左 L、右 R
 class CombatKeys {
 public:
   /** live：正在飛（沒有暫停）。從選單回來要先放開全部的鍵，最少 .35 秒，選單按的 × 才不會變成開砲 */
