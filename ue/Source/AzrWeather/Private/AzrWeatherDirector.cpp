@@ -600,7 +600,8 @@ double AAzrWeatherDirector::IsleShadowFill() const
 	const double Jd = azrw::JulianDayUT(azrw::ToSkyTime(AppliedParams)); const azrw::GeoPos G = azrw::ToGeo(AppliedParams);
 	const double MoonMax = AppliedParams.B(P::MoonWebSchedule) ? azrw::SunMaxElevation(Jd + 11.1 / 24.0, G) : 90.0 - FMath::Abs(G.latDeg - MoonState.decDeg);
 	const double Sun = azrw::ShadowFill(SunState.elevationDeg, azrw::SunMaxElevation(Jd, G), Low, High), Moon = azrw::ShadowFill(MoonState.elevationDeg, MoonMax, Low, High);
-	return FMath::Lerp(Sun, Moon * FMath::Max(0.f, CVarIsleFillNight.GetValueOnGameThread()), FMath::SmoothStep(6.0, 12.0, -SunState.elevationDeg));
+	// 白天的調色把暗的地方壓下去（TrueSunShadowSoft），背光的山坡會變全黑：天空光補到兩倍，看起來和以前一樣亮【提案】
+	return FMath::Lerp(Sun * (1.0 + azrw::TrueSunClear(SunState.elevationDeg)), Moon * FMath::Max(0.f, CVarIsleFillNight.GetValueOnGameThread()), FMath::SmoothStep(6.0, 12.0, -SunState.elevationDeg));
 }
 
 bool AAzrWeatherDirector::Changed(std::initializer_list<P> List) const
@@ -1756,7 +1757,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	}
 
 	for (int32 I = 0; I < 9; I++) TrueSunBand[I] = FLinearColor(F(T.band[I][0]), F(T.band[I][1]), F(T.band[I][2]), F(T.bandK));
-	for (int32 I = 0; I < 6; I++) TrueSunLid[I] = FLinearColor(F(T.lid[I][0]), F(T.lid[I][1]), F(T.lid[I][2]), 1.f);
+	// 晴天那份雲（第 1 份天空）：頭上只有薄雲，灑下來的光收成五成；[1] 的第四個數＝暗面照光子追蹤壓暗幾成。同 light.py 的 clrsky【提案】
+	const double ClrSky = SkySet == 1 ? azrw::TrueSunClear(SunState.elevationDeg) : 0.0, LidK = 1.0 - (1.0 - azrw::kTrueSunClearLid) * ClrSky;
+	for (int32 I = 0; I < 6; I++) TrueSunLid[I] = FLinearColor(F(T.lid[I][0] * LidK), F(T.lid[I][1] * LidK), F(T.lid[I][2] * LidK), I == 1 ? F(ClrSky) : 1.f);
 	TrueSunSkyE = FLinearColor(F(T.sky[0][0] * UE_DOUBLE_PI), F(T.sky[0][1] * UE_DOUBLE_PI), F(T.sky[0][2] * UE_DOUBLE_PI), 0.f);
 	// ---- 六個方向的天空亮度 → 雲材質
 	if (UWorld* W = GetWorld())
@@ -1769,7 +1772,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			const double LAz = FMath::DegreesToRadians(bSunLimb ? SunState.azimuthDeg : MoonState.azimuthDeg), LEl = FMath::DegreesToRadians(bSunLimb ? SunState.elevationDeg : MoonState.elevationDeg);
 			Inst->SetVectorParameterValue(TEXT("LimbDir"), FLinearColor(F(FMath::Sin(LAz) * FMath::Cos(LEl)), F(FMath::Cos(LAz) * FMath::Cos(LEl)), F(FMath::Sin(LEl)), FMath::Clamp(CVarCloudHigh.GetValueOnGameThread(), 0, 3)));      // 第四個數＝有沒有上層雲
 			const azrw::TrueSunVolSlot Vol = CVarSunVol.GetValueOnGameThread() > 0 ? azrw::TrueSunVol(SunState.azimuthDeg, SunState.elevationDeg) : azrw::TrueSunVolSlot{};
-			Inst->SetVectorParameterValue(TEXT("SunVol"), FLinearColor(F(Vol.slot), F(Vol.mix), F(Vol.gain), F(FMath::RoundToDouble(azrw::TrueSunCloudScale(T.sunElevationDeg) * 256.0) / 256.0)));      // 第四個數和 CloudK 送給引擎的一樣
+			const double VolGain = Vol.gain > 0.0 ? Vol.gain + (azrw::kTrueSunClearVol - azrw::kTrueSunClearSun) * ClrSky : 0.0;
+			Inst->SetVectorParameterValue(TEXT("SunVol"), FLinearColor(F(Vol.slot), F(Vol.mix), F(VolGain), F(FMath::RoundToDouble(azrw::TrueSunCloudScale(T.sunElevationDeg) * 256.0) / 256.0)));      // 第四個數和 CloudK 送給引擎的一樣
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 
