@@ -1091,6 +1091,8 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	float kb = far < 1.6e7 ? AzrFlatSky_Veil(far) * (RingV.x < 0.5 ? 1.0 - FarNight : 1.0) : 0.0; float3 kc = tc < 1.0e8 ? AzrFlatSky_Veil(tc * CloudVeil) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, CamZ))) : 0.0;      // 天空球在 20,000 km、海最遠 14,000 km：比 16,000 km 遠的就是天空
 	const float3 dir = normalize(SvPositionToTranslatedWorld(float4(SvPos.xy, 0.5, 1.0)) - cam);
 	[branch] if (RingV.x > 0.5 && tc < 1.0e8) kc = lerp(kc, AzrP_HighHaze(tc) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, CamZ))), smoothstep(1500.0, 3000.0, CamZ));
+	// 從雲上面看：雲洞裡的海至少和同樣遠的雲化得一樣多（海只有一個透明度，用綠的那條），才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）
+	[branch] if (RingV.x > 0.5 && far < 1.6e7) kb = max(kb, AzrP_HighHaze(far).g * (1.0 - FarNight) * smoothstep(1500.0, 3000.0, CamZ));
 	const float w = RingV.x > 0.5 && far < 1.6e7 && dir.z < 0.0 ? 1.0 - smoothstep(2500.0, 4000.0, CamZ) : 0.0; [branch] if (w > 0.0 && far > 40000.0) kb += (1.0 - kb) * w * AzrP_SeaHaze(dir, far);
 	[branch] if (max(kb, kc.b) > 0.001)
 	{
