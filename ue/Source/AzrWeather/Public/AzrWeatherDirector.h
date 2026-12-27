@@ -29,6 +29,8 @@ class UStaticMeshComponent;
 class UTextureRenderTarget2D;
 class UMaterialInstanceDynamic;
 
+class UPointLightComponent;
+
 UCLASS(Config = Game)
 class AZRWEATHER_API AAzrWeatherDirector : public AActor
 {
@@ -46,7 +48,16 @@ public:
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
 	/** 上一格最亮的第 I 盞，給海面用：At＝世界座標（公尺）＋照多遠（0＝不限），Rgb＝強度（nits × m²，已乘 uSeaPLGain）。沒有就全 0 */
-	void SeaLamp(int32 I, FLinearColor& At, FLinearColor& Rgb) const { At = I >= 0 && I < LampN ? SeaAt[I] : FLinearColor(0, 0, 0, 0); Rgb = I >= 0 && I < LampN ? SeaRgb[I] : FLinearColor(0, 0, 0, 0); }
+	void SeaLamp(int32 I, FLinearColor& At, FLinearColor& Rgb) const
+	{
+		At = Rgb = FLinearColor(0, 0, 0, 0);
+		if (BlastRgb.R > 0.f && I == 0) { At = BlastAt; Rgb = BlastRgb; return; }      // 核爆排第一盞：At.A＝-1 叫海用核爆那條式子
+		if (BlastRgb.R > 0.f) I--;
+		if (I >= 0 && I < LampN) { At = SeaAt[I]; Rgb = SeaRgb[I]; }
+	}
+	/** 從鏡頭（m）看過去，後面那一點被蕈狀雲擋住幾成：爆炸、煙是最後才畫的半透明，不問這個就會畫在蕈狀雲前面 */
+	double NukeCover(const FVector& CamM, const FVector& AtM) const;
+	bool HasNuke() const { return CloudNukes.Num() > 0; }
 	void WarmCloudDisturb() { bWarmDisturb = true; }      // 等開場時每格呼叫：先用「雲被核爆推開」那一版著色器畫（推開的量是 0，畫面不變），第一次用到才不會卡
 	/** 島的影子裡補多少天空光（0～1）：太陽或月亮越平、越直，補得越少，影子越黑 */
 	double IsleShadowFill() const;
@@ -300,6 +311,9 @@ private:
 	TArray<FCloudLamp> CloudLamps;      // 這一格亮著的，算完就清空
 	FVector4f LampAt[4], Lamp[4];
 	FLinearColor SeaAt[4], SeaRgb[4];
+	FLinearColor BlastAt = FLinearColor(0, 0, 0, -1), BlastRgb = FLinearColor(0, 0, 0, 0);      // 核爆的火光（引擎座標 m、nits），照海和天空
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> BlastPoint;      // 照飛機、島、船（網頁版 WorldView.ts 的 blastPoint）
+	void UpdateBlastLight();
 	int32 LampN = 0;
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);

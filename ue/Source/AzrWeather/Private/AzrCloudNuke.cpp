@@ -4,6 +4,7 @@
 #include "AzrCloudPass.h"
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/PointLightComponent.h"
 #include "Core/AzrCloudDisturb.h"
 #include "Core/AzrWebSkyBlend.h"
 #include "HAL/IConsoleManager.h"
@@ -138,6 +139,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			bDisturb = true;
 		}
 	}
+	UpdateBlastLight();
 	PushNukeShow();
 	CloudNukes.RemoveAll([](const FCloudNuke& N) { return azrw::NukeOver(N.Age); });
 
@@ -152,6 +154,33 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	if (!bOk && bDisturb && !bWas) UE_LOG(LogAzrDisturb, Warning, TEXT("MPC_AzrTrueSun 沒有核彈的參數：海面和島上的雲影不會有洞。重跑 ue/Scripts/build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）"));
 	bDisturbSent = !bDisturb;
 	FlowSent = FlowT;
+}
+
+double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
+{
+	double Most = 0.0;
+	for (const FCloudNuke& N : CloudNukes)
+	{
+		const double C[3] = {CamM.Y - N.East, CamM.X - N.North, CamM.Z}, P[3] = {AtM.Y - N.East, AtM.X - N.North, AtM.Z};
+		Most = FMath::Max(Most, azrw::NukeCover(C, P, N.Alt, N.Age));
+	}
+	return Most;
+}
+
+// 核爆照海、照天空、照機體和島（網頁版 BlastLight.ts、WorldView.ts 的 setBlastLight）。NukeFire 給的是合起來的顏色，先拆回閃光和餘光兩份
+void AAzrWeatherDirector::UpdateBlastLight()
+{
+	const double White = DisplayWhite();
+	BlastRgb = FLinearColor(DisFire.X, DisFire.Y, DisFire.Z, 0.f) * float(White);
+	BlastAt = FLinearColor(float(DisFireAt.Y + WindOffsetXM), float(DisFireAt.X + WindOffsetYM), DisFireAt.Z, -1.f);
+	const bool bOn = DisFire.X > 0.f;
+	if (BlastPoint->IsVisible() != bOn) BlastPoint->SetVisibility(bOn);
+	if (!bOn) return;
+	const double F = FMath::Max((DisFire.Y - .39 * DisFire.X) / .56, 0.0), Flash = F / 14.0, Glow = FMath::Max(DisFire.X - F, 0.0) / 1.1;
+	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .42f, .12f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
+	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
+	BlastPoint->SetLightColor(Col, false);
+	BlastPoint->SetIntensity(float(5.0 * (1.6e10 * Flash + 2e9 * Glow) * White));
 }
 
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
