@@ -25,13 +25,6 @@ def sun(h):
     import light; return light.when(h)[:2]
 
 
-def shown(el, z):
-    """太陽畫在平視線上幾度（天空抬過，見 ue/Shaders/AzrFlatSky.ush 的 AzrFlatSky_Shown）"""
-    h = z / 1000; k = np.degrees(np.arctan(np.sqrt(h * (12720 + h)) / 6360)) - .05; q = el
-    for _ in range(4): q = el + k * np.clip(1 - np.maximum(q, 0) / 40.1, 0, 1) ** 2
-    return q
-
-
 def march(S, img, P, az, el, t):
     """沿視線的雲厚（m）與有沒有撞到島。P＝(m,3)"""
     a, e = np.radians(az), np.radians(el); d = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]); st = 120.; r = np.arange(1, 1250) * st
@@ -67,8 +60,8 @@ def plan(vol, png, seed=1, secs=60):
 
     def cost(x, full=False):
         q = F.build(route(x)); k = np.arange(0, len(q), 120); g = q[k]; az, el = (np.interp(g[:, 7], hs, tab[:, j]) for j in (0, 1)); see = np.empty(len(k))
-        for i in range(len(k)): th, isl = march(S, img, g[i:i + 1, 1:4], az[i], max(shown(el[i], g[i, 3]), .1), g[i, 0]); see[i] = 0 if isl[0] else np.exp(-th[0] / 60)
-        up = shown(el, g[:, 3]) > -.25; _, d, near = R.view(S, q); dyaw = abs((g[:, 4] - az + 180) % 360 - 180); land = ground(img, g[:, 1], g[:, 2])
+        for i in range(len(k)): th, isl = march(S, img, g[i:i + 1, 1:4], az[i], max(el[i], .1), g[i, 0]); see[i] = 0 if isl[0] else np.exp(-th[0] / 60)
+        up = el > -.25; _, d, near = R.view(S, q); dyaw = abs((g[:, 4] - az + 180) % 360 - 180); land = ground(img, g[:, 1], g[:, 2])
         c = ((1 - see) * up * np.where((g[:, 0] > 40) & (g[:, 0] < 78), .4, 1.)).sum() + (near ** 1.5).sum() * .25 + np.clip((d + 60) / 60, 0, 1).sum() * .2 + np.clip(dyaw - 14, 0, 90).sum() * .15 + (np.clip(land + 150 - g[:, 3], 0, 500) / 50).sum() + max(abs(q[-1, 3] - 330) - 60, 0) / 20
         w = [np.radians(az[-1] + a) for a in range(-22, 23, 4)]; r = np.arange(1000, 40000, 500.); c -= .12 * sum((ground(img, g[-1, 1] + np.cos(a) * r, g[-1, 2] + np.sin(a) * r) > g[-1, 3]).any() for a in w)      # 島要在畫面裡
         return (c, see, el, up, near, q) if full else c

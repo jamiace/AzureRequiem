@@ -2,7 +2,7 @@
 """離線算「同一片雲，只改太陽時刻」。大氣用 sky_lab/ue_sky.py（照 UE SkyAtmosphere），雲光用 render.cpp（照 UE 體積雲＋AzrSunLight.ush）。
 整組只有一份設定（SET），每個時刻都一樣；時刻只決定太陽、月亮的位置。曝光是同一條曲線，只看照度。
 海是很簡單的示意（反射天空＋太陽倒影），不拿來評。"""
-import re, copy, atexit, os, subprocess, sys, tempfile, threading
+import re, copy, copy, atexit, os, subprocess, sys, tempfile, threading
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../sky_lab"); import ue_sky as U
 TMP = os.environ.get("AZR_SL_TMP", "/tmp/sl")
@@ -112,6 +112,10 @@ class Air:
         s.az, s.el, s.E = az, el, E; s.k = U.Sky({"SunElevationDeg": el, "DirectionalLight": {"Intensity": E, "LightColor": list(col)}, "SkyAtmosphere": atmo(haze(el) if hz is None else hz, dayhaze(el) if dh is None else dh, twi(el) if tw is None else tw, oz(el) if o3 is None else o3, el if se is None else se), "PostProcess": GRADE}, ue=not HQ, ue_hq=HQ)
 
     def sky(s, az, el, h): return s.k.sky(az - s.az, el, h, 32)
+    def view(s, az, el, h, sunel):      # 平的世界看到的天空：el＝畫面上的仰角。太陽放低後重算，同 AzrSkyView.usf。sunel＝太陽（不是月亮）的仰角
+        k = U.flatk(sunel)
+        if k <= 0: return s.k.sky(az - s.az, el, h, 32)
+        K = copy.copy(s.k); e = np.radians(float(U.flatel(s.el, h, k, True))); K.sun = np.array([np.cos(e), 0., np.sin(e)]); return K.sky(az - s.az, U.flatel(el, h, k), max(U.flatalt(h, k), .002), 32)
     def aerial(s, az, el, d, h): return s.k.aerial(az - s.az, el, d, h, 16)
     def grid(s): a, e = np.meshgrid(np.arange(12) * 30. + 15, np.degrees(np.arcsin((np.arange(16) + .5) / 16))); return s.k.sky(a, e, .1, 24)
     def direct(s): return s.k.E * s.k.sun_trans(.1) * max(np.sin(np.radians(s.el)), 0)
@@ -242,8 +246,8 @@ def grade(el):      # 對兩支客機影片的顏色配的（15:48，雲的暗�
     return dict(ColorContrast=con, ColorSaturation=(1.12 + (DAYSAT - 1.12) * y) * (1 - setw(el)) + (SETSAT[0] + (SETSAT[1] - SETSAT[0]) * setx(el)) * setw(el), ColorContrastShadows=(m(.76, .90) * 1.35 / con) * (1 - y) + 1.10 * y, ColorGainShadows=[m(1., 1.9) + v * y for v in (.50, .32, .24)], ColorCorrectionShadowsMax=m(.09, .14) + .13 * y, FilmToe=.55 - .22 * t - .08 * y, FilmShoulder=.26 + .10 * t)      # 日落前後放鬆暗部，同 TrueSunShadowSoft：引擎的底片曲線把曝光後 .045 的雲再壓成 .014（暗三倍），雲明明有天光也變成黑紙；放鬆後約 .050，和照片的暗雲同級。.18 以上的天空幾乎不變【提案】
 
 
-CAMEL = [-18., -8., -5., -3., -1., 1.5, 4., 8., 14., 22.]      # 傍晚的相機（太陽仰角）：對導演影片「雲形成波浪」的 45、41、38、35、32、29、22、2 秒逐格配的（README「照影片配傍晚」）。22 度以上不動，15:48 圈過的畫面不變。同 TrueSunCamera
-CAM = dict(HI=[1., .8, .5, .45, .45, .5, .6, .65, .7, 1.], LO=[1., .8, .7, .7, .78, .85, 1., 1., 1., 1.], DET=[1., 1.6, 2., 2., 2., 1.8, 1.4, 1.4, 1.4, 1.], WT=[0., 0., 500., 1000., 1100., 1100., 1500., 1600., 1200., 0.], EV=[0., .1, .45, .45, .7, .7, .2, 0., 0., 0.])      # 依序：高光反差剩幾成、暗部反差剩幾成、小地方的明暗放大幾倍、白平衡往暖加幾度、多開幾級
+CAMEL = [-18., -8., -5., -3., -1., 1.5, 4., 8., 14., 22.]      # 傍晚的相機（太陽仰角）：對導演影片「雲形成波浪」的 45、41、38、35、32、29、22、2 秒逐格配的（README「照影片配傍晚」）。22 度以上不動，15:48 圈過的畫面不變。同 TrueSunCamera。太陽 1～8 度的高光反差、小地方放大都是 1：太陽盤把那一格的平均拉得很高，一壓高光，旁邊的天就跟著暗成一塊褐斑，淡黃的光也不見（12-27 雲端 30,000 ft 17:50）。下山後沒有太陽盤，慢慢退回原本的數字【提案】
+CAM = dict(HI=[1., .8, .5, .65, 1., 1., 1., 1., .7, 1.], LO=[1., .8, .7, .7, .78, .85, 1., 1., 1., 1.], DET=[1., 1.6, 2., 1.6, 1., 1., 1., 1., 1.4, 1.], WT=[0., 0., 500., 1000., 1100., 1100., 1500., 1600., 1200., 0.], EV=[0., .1, .45, .45, .7, .7, .2, 0., 0., 0.])      # 依序：高光反差剩幾成、暗部反差剩幾成、小地方的明暗放大幾倍、白平衡往暖加幾度、多開幾級
 def camera(el): return {k: float(np.interp(el, CAMEL, v)) for k, v in CAM.items()}
 
 
@@ -336,10 +340,10 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     pd = np.degrees(2 * tx / w); sw = np.clip(-el / pd + .5, 0, 1)[..., None]; sea = sw[..., 0] > 0; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
     from scipy.ndimage import zoom, gaussian_filter as gf
     Z = lambda a: np.stack([zoom(a[..., i], (h / a.shape[0], w / a.shape[1]), order=1, grid_mode=True, mode="nearest") for i in range(3)], -1)
-    a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3)); dist = np.ones((h, w)); l4 = U.lift(e4, hk); hz = 0.; skh = night(P); dl = np.moveaxis(vec(az, U.lift(el, hk)), 0, -1)
+    a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3)); dist = np.ones((h, w)); hz = 0.; skh = night(P)
     ray = (shadowmap(vol, vec(saz, sel), cam, P.get("hi", 0)), cam, vec(saz, sel)) if P.get("ray", 0) and cam[2] < SMZ and sel0 > 1.2 else None
     for A, s, r in [(A, vec(A.az, A.el), A.E) for A in airs]:
-        S = A.sky(a4, l4, hk); hz = hz + Z(A.sky(a4, np.full(a4.shape, U.lift(0., hk)), hk)); skh = skh + Z(S); bg += (1 - sw) * Z(S); m = dl @ s; t = disc(A, hk)
+        S = A.view(a4, np.maximum(e4, 0.), hk, sel); hz = hz + Z(A.view(a4, np.zeros(a4.shape), hk, sel)); skh = skh + Z(S); bg += (1 - sw) * Z(S); m = d @ s; t = disc(A, hk)
         if r > 1: bg += np.where((m > np.cos(np.radians(SUNANG / 2)))[..., None], (1 - sw) * t * r / (2 * np.pi * (1 - np.cos(np.radians(SUNANG / 2)))) * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
         if sea.any():
             dist = cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
