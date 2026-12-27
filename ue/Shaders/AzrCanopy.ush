@@ -171,10 +171,10 @@ AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState 
 		ia = ia > 15.5 ? 0.0 : ia; float col = ia > 7.5 ? ia - 8.0 : ia, row = (ia > 7.5 ? 1.0 : 0.0) + 2.0 * (e0 + (k < 2 ? 0.0 : 1.0));
 		float4 c = TC.SampleGrad(CS, (p + float2(col, row)) * sz, gx, gy); s = s + float4(c.x * c.w, c.y * c.w, c.z * c.w, c.w) * wk;
 	}
-	float low = smoothstep(-0.05, -0.12, q.y) * smoothstep(0.12, 0.90, pxm);      // 離地 3 m 以下的細樹幹：遠了比一個畫面點還細會整根不見，樹看起來浮在半空；補粗到剛好留得住【提案】
+	float low = smoothstep(-0.05, -0.12, q.y) * smoothstep(0.12, 0.90, pxm) * smoothstep(2.0, 1.1, pxm) * smoothstep(0.55, 0.30, To.z);      // 離地 3 m 以下的細樹幹：遠了比一個畫面點還細會整根不見，樹看起來浮在半空；補粗到剛好留得住。更遠、從高處往下看不補，不然變成一條條黑短線【提案】
 	R.cov = saturate(s.w * (1.0 + AZR_CARD_TRUNK * low)) * lerp(1.0, 0.72, saturate((sf - 1.0) / max(AZR_CARD_SOFT * (AZR_CAN_SOFTX - 1.0), 1e-3))); w = 1.0 / max(s.w, 1e-3); float2 n = float2(s.x * w * 2.0 - 1.0, s.y * w * 2.0 - 1.0); R.v = s.z * w;
 	float ib = floor(f + 0.5); ib = ib > 15.5 ? 0.0 : ib; float cb = ib > 7.5 ? ib - 8.0 : ib, rb = (ib > 7.5 ? 1.0 : 0.0) + 2.0 * (e0 + (fe > 0.5 ? 1.0 : 0.0));
-	float4 x = TT.SampleGrad(TS, (p + float2(cb, rb)) * sz, gx, gy); R.t = x.x; R.open = lerp(x.z, 0.66, AZR_CARD_FLAT * fine); R.v = lerp(R.v, 0.85, AZR_CARD_FLAT * fine);
+	float4 x = TT.SampleGrad(TS, (p + float2(cb, rb)) * sz, gx, gy); R.t = x.x; R.open = lerp(x.z, 0.66, AZR_CARD_FLAT * fine); R.v = lerp(R.v, 0.85, AZR_CARD_FLAT * fine); R.v = lerp(R.v, max(R.v, 0.55), low); R.open = lerp(R.open, max(R.open, 0.50), low);
 	n = n * (1.0 - 0.5 * AZR_CARD_FLAT * fine); R.n = normalize(float3(n.x, n.y, sqrt(saturate(1.0 - dot(n, n))))); return R;
 }
 /** 看向太陽幾成：這時葉子的透光要壓低，不然整片發螢光（圖片不投影子）；壓掉的那份天光改由底色補（AzrCanopy_BackLeaf） */
