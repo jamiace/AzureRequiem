@@ -471,6 +471,7 @@ class FAzrSeaSoftPS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, ViewMin)
 		SHADER_PARAMETER(FIntPoint, ViewMax)
 		SHADER_PARAMETER(int32, SeaRate)
+		SHADER_PARAMETER(int32, SeaPass)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SeaHist)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SeaDepth)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SeaSmp)
@@ -900,17 +901,23 @@ void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color, FRDGTex
 	const FViewInfo& VI = static_cast<const FViewInfo&>(V); const FSceneTextures* const T = VI.GetSceneTexturesChecked();
 	if (!T || !T->GBufferB || !T->GBufferB->HasBeenProduced() || T->GBufferB->Desc.Extent != Color->Desc.Extent) return;
 	RDG_EVENT_SCOPE_STAT(GB, AzrCloud, "AzrSeaSoft");
-	FRDGTextureDesc D = Color->Desc; D.Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
-	FRDGTextureRef const Raw = GB.CreateTexture(D, TEXT("Azr.SeaRaw")); AddCopyTexturePass(GB, Color, Raw);
-	FAzrSeaSoftPS::FParameters* const X = GB.AllocParameters<FAzrSeaSoftPS::FParameters>(); const FIntRect R = VI.ViewRect;
-	X->View = VI.ViewUniformBuffer; X->RawTex = Raw; X->GBufB = T->GBufferB; X->ViewMin = R.Min; X->ViewMax = R.Max - 1; X->SeaRate = Rate;
-	const FIntPoint E = Color->Desc.Extent;
+	const FIntRect R = VI.ViewRect; const FIntPoint E = Color->Desc.Extent;
 	const bool bHist = GSeaHist && GSeaHist->GetDesc().Extent == E && GSeaHistRect == R && GSeaHistRate == Rate && GFrameNumberRenderThread - GSeaHistFrame == 1 && !VI.bCameraCut;
-	X->SeaHist = bHist ? GB.RegisterExternalTexture(GSeaHist) : GSystemTextures.GetBlackDummy(GB); X->SeaDepth = Depth; X->SeaSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	X->SeaHistUv = FVector4f(1.f / E.X, 1.f / E.Y, (R.Max.X - .5f) / E.X, (R.Max.Y - .5f) / E.Y); X->SeaHistOn = bHist ? 1.f : 0.f; X->SeaExp = VI.PreExposure / FMath::Max(GSeaHistExp, 1e-9f);
-	FRDGTextureRef const Next = GB.CreateTexture(FRDGTextureDesc::Create2D(E, PF_FloatRGBA, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.SeaHist"));
-	X->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad); X->RenderTargets[1] = FRenderTargetBinding(Next, ERenderTargetLoadAction::EClear);
-	FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("SeaSoft"), TShaderMapRef<FAzrSeaSoftPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), X, R);
+	const FRDGTextureDesc D = FRDGTextureDesc::Create2D(E, PF_FloatRGBA, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+	FRDGTextureRef const Black = GSystemTextures.GetBlackDummy(GB); FRDGTextureRef Moved = Black; FRDGTextureRef const Next = GB.CreateTexture(D, TEXT("Azr.SeaHist"));
+	const TShaderMapRef<FAzrSeaSoftPS> PS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	auto Go = [&](int32 Pass, FRDGTextureRef Raw, FRDGTextureRef Hist, const FRenderTargetBinding& To)
+	{
+		FAzrSeaSoftPS::FParameters* const X = GB.AllocParameters<FAzrSeaSoftPS::FParameters>();
+		X->View = VI.ViewUniformBuffer; X->RawTex = Raw; X->GBufB = T->GBufferB; X->ViewMin = R.Min; X->ViewMax = R.Max - 1; X->SeaRate = Rate; X->SeaPass = Pass;
+		X->SeaHist = Hist; X->SeaDepth = Depth; X->SeaSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		X->SeaHistUv = FVector4f(1.f / E.X, 1.f / E.Y, (R.Max.X - .5f) / E.X, (R.Max.Y - .5f) / E.Y); X->SeaHistOn = bHist ? 1.f : 0.f; X->SeaExp = VI.PreExposure / FMath::Max(GSeaHistExp, 1e-9f);
+		X->RenderTargets[0] = To;
+		FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("SeaSoft %d", Pass), PS, X, R);
+	};
+	if (bHist) { Moved = GB.CreateTexture(D, TEXT("Azr.SeaMoved")); Go(0, Black, GB.RegisterExternalTexture(GSeaHist), FRenderTargetBinding(Moved, ERenderTargetLoadAction::EClear)); }
+	Go(1, Color, Moved, FRenderTargetBinding(Next, ERenderTargetLoadAction::EClear));
+	Go(2, Black, Next, FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad));
 	GB.QueueTextureExtraction(Next, &GSeaHist); GSeaHistFrame = GFrameNumberRenderThread; GSeaHistExp = VI.PreExposure; GSeaHistRect = R; GSeaHistRate = Rate;
 }
 
