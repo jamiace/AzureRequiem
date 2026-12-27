@@ -58,7 +58,8 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	const float3 s = lerp(d * 12.92, 1.055 * pow(max(d, 1e-6), 1.0 / 2.4) - 0.055, step(0.0031308, d)); const float l = dot(s, float3(0.2126, 0.7152, 0.0722));
 	float3 g0 = max((lerp(l.xxx, s, PtH.w) * lerp(PtS.rgb, PtH.rgb, smoothstep(0.02, 0.6, l)) - 0.42) * PtS.w + 0.42, 0.0); g0 *= min(1.0, 0.97 / max(max(g0.x, max(g0.y, g0.z)), 1e-3));      // 到頂時三色一起收，顏色不跑
 	// 很亮的地方調色的斜率只剩三成，壁板線、機翼編號、塗裝和板面的深淺跟著淡掉（側飛太陽正對機背）。
-	//   補法：這一點比周圍一小圈（畫面高的 .8%）亮暗幾成，是調色以前就有的；收掉的七成照這個補回來，大片的亮度不動。只補原本就有的，不加髒污、不加影子。
+	//   補法：這一點比周圍一小圈（畫面高的 .8%）亮暗幾成，是調色以前就有的；收掉多少就照這個補回來，大片的亮度不動。只補原本就有的，不加髒污、不加影子。
+	//   太陽正對（受光 1.8 倍以上，前面又收過一次）補足七成；一般受光面（1.1 倍以下）只補三成，補滿的話襟翼上的刮痕會變成一片碎紋（15:12 拍過）
 	//   圈裡塗裝差太多的點（別的零件、海、天空）不算，不然垂尾旁邊會多一圈亮邊
 	if (PtKp.x > 1.0 && PtNgOn > 0.5)
 	{
@@ -71,7 +72,7 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 				float2 cs; sincos(k * 2.39996, cs.y, cs.x); const int2 q = clamp(px - PtMin + int2(round(cs * R * sqrt((k + 0.5) / 12.0))), 0, int2(Bw, Bh) - 1);
 				const float d = abs(log(max(AzrTone_PaintY(DecodeBaseColor(PtBase.Load(int3(q, 0)).rgb)), 0.05) / Own)), a = saturate(3.0 - d * 6.0); Sum += a * log(max(dot(PtColor.Load(int3(q, 0)).rgb, Yw), 1e-4)); Wt += a;
 			}
-			g0 *= exp(w * 0.7 * clamp(L0 - Sum / Wt, -0.5, 0.08));
+			g0 *= exp(w * lerp(0.3, 0.7, smoothstep(1.1, 1.8, e0)) * clamp(L0 - Sum / Wt, -0.5, 0.08));
 		}
 	}
 	const float3 g = saturate(AzrTone_Contrast(g0, PtKp, AE)), t = PtKp.x < -1.5 ? pow(saturate(log2(max(e0, 0.01)) / 10.0 + 0.3), 2.2).xxx : max(lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g)), 2e-4);
