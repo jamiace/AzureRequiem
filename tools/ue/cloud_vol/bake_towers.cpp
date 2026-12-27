@@ -306,12 +306,12 @@ int main(int c, char **v)
 			{
 				float big = sm ? dome(w, 54, 31) : dome(w, 38, 31), sh = dome(w, 90, 32), lo = dome(w, 150, 33), mid = dome(w, 215, 34);      // 主峰約 2.3 km 一個、肩膀約 1 km、外緣的瓣約 600 m 和 400 m
 				float foot = O[i2] - .44f + .22f * (pn(w, 70, 70, 101) - .5f) + .42f * (lo - .45f) + 1.0f * (mid - .45f) * lerp(.6f, 1.2f, pn(w, 80, 80, 103)), mean = Hw[i2] / max(Ow[i2], .05f); foot = max(foot, 1.25f * (O[i2] - (sm ? .27f : .37f))); pr = saturate(foot / .55f);      // 邊緣一瓣一瓣，不是一條順的弧
-				float Hm = (sm ? 1.05f : BIG) * (.5f * mean + .5f * Hn[i2]) * (.36f + 1.15f * big * big + .42f * sh * (.35f + .65f * big) + .16f * lo + .14f * mid) * lerp(1.f, .62f + .75f * smoothstep(.15f, .75f, sh), calm) + 40, prof = foot > 0 ? lerp(pr, sqrtf(1 - (1 - pr) * (1 - pr)), .55f) : 0;
+				float Hm = (sm ? 1.05f : BIG) * (.5f * mean + .5f * Hn[i2]) * (.36f + 1.15f * big * big + .42f * sh * (.35f + .65f * big) + .16f * lo + .14f * mid) * lerp(1.f, .62f + .75f * smoothstep(.15f, .75f, sh), calm) * (1 - .17f * patch(.7965f, .4895f, .0055f, .0055f)) + 40, prof = foot > 0 ? lerp(pr, sqrtf(1 - (1 - pr) * (1 - pr)), .55f) : 0;
 				top = zb + 60 + Hm * prof; edge = foot * 3.0f * BODY;
 			}
 			for (int z = 0; z < NZ; z++)
 			{
-				size_t i = id(x, y, z); float h = Z0 + (z + .5f) * DZ, bd = min(min((top - h) * .8f, edge), (h - zb) * .8f), q = S[i]; { float k = q - 100, d = max(90 - fabsf(bd - k), 0.f) / 90; bd = max(bd, k) + d * d * 22; }      // 原來那朵的主峰和厚的地方縮進去當骨架，雲身才有高有低、薄處不破洞；表面的起伏一樣重做 if (bd < -380) { S[i] = lerp(q, min(q, -300.f), m); continue; }
+				size_t i = id(x, y, z); float h = Z0 + (z + .5f) * DZ, bd = min(min((top - h) * .8f, edge), (h - zb) * .8f), q = S[i]; { float k = q - (sm ? 100.f : lerp(100.f, 15.f, smoothstep(.55f, .95f, (h - zb) / max(Hw[i2] / max(Ow[i2], .05f) * 1.35f, 300.f)))), d = max(90 - fabsf(bd - k), 0.f) / 90; bd = max(bd, k) + d * d * 22; }      // 原來那朵的主峰和厚的地方縮進去當骨架，雲身才有高有低、薄處不破洞；表面的起伏一樣重做 if (bd < -380) { S[i] = lerp(q, min(q, -300.f), m); continue; }
 				float4 c = Sh.at(F3(uv.x * 11, uv.y * 11, h * 11 / L)), a = Sh.at(F3(uv.x * 34, uv.y * 34, h * 34 / L)), b = Sh.at(F3(uv.x * 104, uv.y * 104, h * 104 / L)); float3 v = F3(uv.x * L, uv.y * L, h) + (F3(a.y, a.z, a.w) - .52f) * 460.f + (F3(b.y, b.z, b.w) - .52f) * 170.f;
 				float up = smoothstep(zb + 20, zb + 380, h), d2 = dome3(v, 131, 22), d3 = dome3(v + (F3(b.w, b.y, b.z) - .52f) * 120.f, 293, 23), d4 = dome3(v, 640, 24), k2 = smoothstep(.35f, .85f, d2);
 				float4 e3 = Sh.at(F3(uv.y * 236, uv.x * 236, h * 236 / L)), n = Sh.at(F3(uv.x * 58 + .22f * a.y, uv.y * 58 + .22f * a.z, h * 58 / L + .1f * a.w)); auto bil = [](float v) { v = 1 - fabsf(v - .52f) * 3.2f; return 1 - max(v, 0) * max(v, 0); };
@@ -332,7 +332,7 @@ int main(int c, char **v)
 		par(NX, [&](int y) { for (int x = 0; x < NX; x++)
 		{
 			float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float m = bodyM(uv); if (m <= 0) continue; float t = 0, n = 0, c = 0; for (int b = -W; b <= W; b++) for (int a = -W; a <= W; a++) { float g = expf(-(a * a + b * b) / 18.f), q = T[at(x + a, y + b)]; n += g; if (q >= 0) c += g, t += g * q; }
-			if (c <= 0) continue; t /= c; c /= n; const float zb = baseZ(uv) - Z0, hi = zb + (t - zb) * smoothstep(.10f, .42f, c) + 100, lo = c > .60f ? t - lerp(130, 230, smoothstep(.80f, .97f, c)) : -1e6f;      // 雲身中間的深凹留著，只補邊上的小洞
+			if (c <= 0) continue; t /= c; c /= n; const float zb = baseZ(uv) - Z0, hi = zb + (t - zb) * (fabsf(uv.x - .964f) >= .03f ? smoothstep(.10f, .42f, c) : smoothstep(.16f, .55f, c)) + (fabsf(uv.x - .964f) >= .03f ? 100 : 80), lo = c > .60f ? t - lerp(130, 230, smoothstep(.80f, .97f, c)) : -1e6f;      // 雲身中間的深凹留著，只補邊上的小洞
 			for (int z = 0; z < NZ; z++) { float h = (z + .5f) * DZ, &v = S[id(x, y, z)], k = v; if (h > hi - 200) k = min(k, (hi - h) * .8f); if (h > zb + 60 && h < lo) k = max(k, min((lo - h) * .8f, (h - zb - 60) * .8f)); v = lerp(v, k, m); }
 		} });
 	}
