@@ -3,7 +3,6 @@
 // 天光擷取沒有太陽圓盤，亮度又隨大氣參數變（晴空的 du_a08 和滿天厚雲一樣暗），分不出有沒有被擋，所以不用它。      【提案】
 #pragma once
 #include "/Project/AzrWeather/AzrSkyKit.ush"
-#include "/Project/AzrWeather/AzrFlatSky.ush"
 #ifndef AZR_OCC_N
 #define AZR_OCC_N 80      // 每層雲走幾步      //occ
 #endif
@@ -12,7 +11,7 @@ static const float AZR_OCC_DEG = 1.0;      // 看太陽周圍幾度（半徑；�
 float AzrSunVis_Ray(AzrCloudParams P, AzrKit K, float2 Uv, float Frame, float3 CamCm, float2 Wind, float3 Sun, float MaxM, Texture2D Map, Texture2D Map2, SamplerState S, Texture3D Shape, SamplerState SS, Texture3D Detail, SamplerState DS)
 {
 	AzrKit_FarReset(false);      // 自己決定步距，不用隔步取樣
-	const float3 L = Sun; Sun = AzrFlatSky_Shown(Sun, CamCm.z * 0.01);      // 畫面上看得到的太陽在這個方向（天空抬過）；打光仍用原本的 L
+	const float3 L = Sun;
 	K.CAmt = 0.0; K.Haze = 0.0; K.Under = 0.0; K.City = 0.0; K.Fan = 0.0; K.Beam = 0.0; K.Fog = 0.0;      // 只看會擋光的雲：高空薄雲、空氣層、光束不算      //occ
 	float2 i = floor(Uv * 4.0); float n = i.x + 4.0 * i.y, r = radians(AZR_OCC_DEG) * sqrt((n + frac(0.5 + 0.61803 * Frame)) / 16.0), a = n * 2.39996 + 6.28319 * frac(0.75488 * Frame);
 	float2 h = normalize(float2(Sun.x, Sun.y) + 1e-6); float3 rt = float3(-h.y, h.x, 0.0), up = float3(-h.x * Sun.z, -h.y * Sun.z, sqrt(max(1.0 - Sun.z * Sun.z, 0.0)));

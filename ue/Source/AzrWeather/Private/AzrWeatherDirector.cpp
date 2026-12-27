@@ -108,7 +108,7 @@ double MieHazeFactor(const azrw::Params& A) { return A.B(P::FogFromWebHaze) ? 1.
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
 
-TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), .4f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1。.4 配現在的低太陽空氣（06:10 最黑 21%）；收薄島前面的空氣（azr.AirLow .3）併進來時要一起改 .85【提案】"));
+TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), .6f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1。.6 配收薄過的島前空氣（azr.AirLow .3）：17:50 影子 19%、06:10 18%；.4 是 17%、.2 是 12%。azr.AirLow 關掉時影子會淡到三、四成【提案】"));
 TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("（還沒並排過，先關）1＝太陽、月亮照到島和飛機的顏色照各點的高度算（山上的空氣薄，低太陽時比較亮、比較金），和雲用同一份；0＝全部用海平面的，低太陽時山上偏磚紅"));
 TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜裡照到島和海的月光：1＝另外一盞只照地面的月光，照網頁版的比例（正照是夜空的 8.4 倍），雲和天空不吃；0＝照月光實際照度"));
 TAutoConsoleVariable<float> CVarMoonGroundRatio(TEXT("azr.MoonGroundRatio"), 8.4f, TEXT("地面的月光正照是夜空亮度的幾倍；8.4＝網頁值 0.24（導演 12-23 選「維持網頁值 0.24」）"));
@@ -246,7 +246,8 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
 // 最後一項：飛機、島不在雲裡投影子。引擎把影子裡的陽光整份拿掉（連散射過的也拿掉），濃雲裡飛機的影子就變成機身下方一塊深藍、帶顆粒的洞；真的雲裡光從四面八方散過來，會把它補滿（安裝版 0.50.0，雲端開關各拍一次確認）
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
+// 海、島前面的空氣也讀引擎那份空氣體積（以前逐點另外算）：雲底下曬不到太陽的空氣是照體積扣的，兩邊算法不同就扣不乾淨，日落海平線下剩一條橘帶、島上多扣成深藍黑塊（12-27）。Width 64＝上下一列約 .7 度【提案】
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Width"), 64}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
@@ -266,6 +267,7 @@ static TAutoConsoleVariable<int32> CVarCloudVol(TEXT("azr.CloudVol"), 0, TEXT("1
 static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 12.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。打光一步只算一次，25 m 時濃雲的灰面會有砂紙狀顆粒；7 m 時貼著雲底往遠處看，一格要算的光是 25 m 的三倍多，顯示卡會重置（金光 82.7 秒），不要再調小。所有方向、所有高度都一樣長【提案】"));
 static double VolStepM() { return FMath::Clamp(double(CVarVolStep.GetValueOnAnyThread()), 5.0, 200.0); }
 // 引擎算空氣發的光時，把雲影裡的空氣也當成曬得到太陽：低太陽逆光看海平線，遠雲前面多蓋一層亮光，明暗差只剩照片的三分之一。打開後影子裡的空氣就不發這份光（12-26，離線對照照片 24、26、35、51）
+static TAutoConsoleVariable<float> CVarWhiteEven(TEXT("azr.WhiteEven"), 0.f, TEXT("（真的太陽光才生效）太陽 5～24 度的白平衡用 6500 K 幾成：0＝原本的 7,400～8,900 K、1＝6500【提案，試做，還沒判過】"));
 static TAutoConsoleVariable<float> CVarAirShadow(TEXT("azr.AirShadow"), 0.f, TEXT("（真的太陽光才生效；還在雲端 Unreal 比對，先關）雲影落在空氣上幾成：1＝影子裡的空氣曬不到太陽（真的情形）；0＝引擎原本的樣子【提案】"));
 static TAutoConsoleVariable<int32> CVarSunVol(TEXT("azr.SunVol"), 1, TEXT("固定立體雲的陽光：1＝散射兩次以上的光讀預先算好的 VolSun（bake_sun.py），0＝引擎的一階多重散射（舊）"));
 static TAutoConsoleVariable<int32> CVarTrueSun(TEXT("azr.TrueSun"), 1, TEXT("（azr.CloudVol 1 才生效）1＝真的太陽光：雲、天空、曝光只由太陽和月亮在哪決定；0＝固定立體雲配舊的打光【提案】"));
@@ -1544,6 +1546,7 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	if (IcMid) BindSky(IcMid);
 	if (ShMid.Num() > 0) { ShVol.Add(SkyTexture(SkyVols[0])); ShVol.Add(SkyTexture(SkyVols[1])); }
 	BindSky(SunShadowMid);
+	BindSky(IsleMoonMid);
 	UE_LOG(LogAzrWeather, Display, TEXT("這次起飛的天空：第 %d 份"), N);
 	return true;
 }
@@ -1598,7 +1601,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
-		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(4.0, 9.0, -double(SunState.elevationDeg)));
+		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(0.5, 3.5, -double(SunState.elevationDeg)));      // 以前 4～9 度：太陽 −6 度時遠雲還有一大半換成天色，那時天邊是最亮的橘，海平線上就露一條橘線（12-27 1,505 ft）；真的遠雲這時是暗的剪影，會擋住它【提案】
 		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
 		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
 	}
@@ -1630,12 +1633,25 @@ void AAzrWeatherDirector::PushCloudPass()
 		else if (bCloudFxOn) for (int32 I = 0; I < 4; I++) UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[I], I & 1 ? FLinearColor(1.e9f, 0.f, 0.f, 0.f) : FLinearColor(0.f, 0.f, 0.f, 1.f));
 		bCloudFxOn = In.Fx[0] != nullptr;
 	}
+	if (SkyComp)      // 空氣現在怎麼散射：雲底下的空氣漏到多少光要用（AzrP_Under）
+	{
+		In.AirR = FVector3f(SkyComp->RayleighScattering.R, SkyComp->RayleighScattering.G, SkyComp->RayleighScattering.B) * SkyComp->RayleighScatteringScale;
+		In.AirM = FVector4f(FVector3f(SkyComp->MieScattering.R, SkyComp->MieScattering.G, SkyComp->MieScattering.B) * SkyComp->MieScatteringScale, SkyComp->MieAnisotropy);
+	}
+	if (ShHave > 0 && ShRT.Num() == 3)      // 耶穌光：同一組雲影圖，數字同 ApplyCloudShadowMap
+	{
+		In.Sh[0] = ShRT[ShPrev]; In.Sh[1] = ShRT[ShCur]; In.ShC = FVector4f(float(ShCenter[ShPrev].X), float(ShCenter[ShPrev].Y), float(ShCenter[ShCur].X), float(ShCenter[ShCur].Y));
+		In.ShW = FVector4f(ShTile / 96.f, ShValid, float(ShTurn[ShPrev]), float(ShTurn[ShCur]));
+	}
 	AzrSetCloudPass(In);
 }
 
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
 void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 {
+	// 鏡頭高過雲底幾成（1,000～3,000 m）：「雲底下」專用的調整到了雲上要漸漸退掉
+	const APlayerCameraManager* LitCam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const double AboveX = LitCam ? FMath::Clamp((LitCam->GetCameraLocation().Z * 0.01 - 1000.0) / 2000.0, 0.0, 1.0) : 0.0, AboveCloud = AboveX * AboveX * (3.0 - 2.0 * AboveX);
 	const azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
 	const auto Aim = [bFirst](UDirectionalLightComponent* L, double Az, double El, FRotator& Last)
 	{
@@ -1724,7 +1740,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->SetLightColor(FLinearColor::White);
 		SunLight->SetIndirectLightingIntensity(1.f);
 		SunLight->SetEnableLightShaftBloom(false);
-		SunLight->SetLightSourceAngle(0.54f);
+		SunLight->SetLightSourceAngle(1.6071f);      // 照網頁版放大三倍（VolumetricSky.ts 40.7 版），導演認可的日落 08、09 也是；真實是 .54。引擎會把同樣的光分到比較大的盤上，總亮度不變
 		SunLight->bCastCloudShadows = true;
 		SetFloatByName(SunLight, TEXT("CloudShadowExtent"), AppliedParams[P::SunRealShadowKm]);
 		SunLight->MarkRenderStateDirty();
@@ -1778,6 +1794,17 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->MarkRenderStateDirty();
 	}
 
+	// ---- 陽光穿過多少空氣：引擎只取 10 點。太陽貼海時光要穿幾百公里、最濃的霧只在最底下一公里，10 點幾乎都跳過去：17:58（1.2 度）貼海的陽光只剩該有的四分之一，橘紅不見，空氣偏青綠；17:50 少四分之一（12-27）。
+	//   太陽 8 度以下取 100 點，8～14 度慢慢退回 10 點：白天認可的畫面是 10 點拍的，照舊
+	if (const double S = FMath::Clamp((14.0 - SunState.elevationDeg) / 6.0, 0.0, 1.0); true)
+	{
+		const int32 N = 10 + FMath::RoundToInt32(90.0 * S * S * (3.0 - 2.0 * S));
+		if (bFirst || N != LastSunSamples) { LastSunSamples = N; ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), N, true, OrigSunSamples); }
+		// 天空彈來彈去的光那張表，高度只分 32 格：最底下一格讀到的是 0.94 km 高的值，貼海的空氣少了濃霧擋掉的那份，綠多三成，厚雲底下只剩這份光就整片青綠。同樣 8 度以下加到 256 格、白天照舊；一次加 16 格，看不出跳
+		const int32 H = 32 + 16 * FMath::RoundToInt32(14.0 * S * S * (3.0 - 2.0 * S));
+		if (bFirst || H != LastMsRows) { LastMsRows = H; ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), H, true, OrigMsRows); }
+	}
+
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
 	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0,
 		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet))
@@ -1792,28 +1819,32 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		const auto Day = [Dh](double X, double Y) { return X + (Y - X) * Dh; };      // 先換成白天的霧，再混傍晚的（同 light.py 的 atmo）
 		const auto Set = [St](double X, double Y) { return X + (Y - X) * St; };      // 最後混日落的天空（同 light.py 的 atmo）
 		// 引擎把顏色當 0～1 存，大於 1 會不會被夾住沒查到：先除成最大 1，再乘進倍率，結果一樣
+		const azrw::TrueSunSetAir& A0 = azrw::kTrueSunSetAir[0]; const azrw::TrueSunSetAir& A1 = azrw::kTrueSunSetAir[1]; const auto Two = [Vi](double X, double Y) { return X + (Y - X) * Vi; };      // 17:58 → 17:50
 		double Mie[3];
-		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), azrw::kTrueSunSetMie[I]);
+		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), Two(A0.mie[I], A1.mie[I]));
 		const double Top = FMath::Max3(Mie[0], Mie[1], Mie[2]);
 		const FLinearColor C(F(Mie[0] / Top), F(Mie[1] / Top), F(Mie[2] / Top));
-		SkyComp->SetMieScatteringScale(F(Set(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunSetScatter) * Top));
+		SkyComp->SetMieScatteringScale(F(Set(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), Two(A0.scatter, A1.scatter)) * Top));
 		SkyComp->SetMieScattering(C);
-		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunSetAbsorb) * Top));
+		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), Two(A0.absorb, A1.absorb)) * Top));
 		SkyComp->SetMieAbsorption(C);
-		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), azrw::kTrueSunSetG)));
-		SkyComp->SetMieExponentialDistribution(F(Set(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunSetKm)));
-		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
+		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), Two(A0.g, A1.g))));
+		SkyComp->SetMieExponentialDistribution(F(Set(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), Two(A0.km, A1.km))));
+		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), Two(A0.rayleigh[I], A1.rayleigh[I]))); };
 		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));
-		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
+		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, Two(A0.ozone[I], A1.ozone[I]))); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
+		const auto Fac = [&](int32 I) { return F(Set(1.0, Two(A0.sky[I], A1.sky[I]))); };
+		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor(Fac(0), Fac(1), Fac(2)));
+		SkyComp->MarkRenderStateDirty();
 	}
 
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角
 	FPostProcessSettings& S = PostVolume->Settings;
-	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100 - azrw::TrueSunThickEv(SunState.elevationDeg, AzrCloudOpen()) * (1.0 - AboveCloud));
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
+	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg, FMath::Clamp(CVarWhiteEven.GetValueOnGameThread(), 0.f, 1.f)));
 	S.WhiteTint = 0.f;
 	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
 	const float Con = F(Soft.mid), Sat = F(Soft.saturation);
@@ -1857,6 +1888,8 @@ void AAzrWeatherDirector::EndTrueSun()
 	LastCloudShadowOnSurface = -1.f;
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 0, false, OrigMsHQ);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 0, false, OrigMsSamples);
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), 0, false, OrigSunSamples); LastSunSamples = -1;
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), 0, false, OrigMsRows); LastMsRows = -1;
 }
 
 void AAzrWeatherDirector::UpdateNightDome()
