@@ -131,6 +131,14 @@ float AzrVolSun_MidLit(float cs, float ph, float tau, float lz, float dz)
 	const float q = 1.64 - 1.6 * cs, hg8 = 0.36 / (12.566371 * q * sqrt(q));      // HG(.8)
 	return (0.3 + 0.2 * smoothstep(-0.02, 0.02, lz)) * (ph * exp(-tau) + 2.0 * hg8 * exp(-lerp(0.12, 0.75, smoothstep(0.0, 0.02, -dz) * smoothstep(0.0, 0.02, lz)) * tau));
 }
+// 白天朝太陽看中層雲（同上，回傳每 1 lux 亮多少）。原本那條（引擎第二階，遮擋只算 1.6%，朝太陽再乘三倍）越厚越亮，厚的中間也是死白、像剪貼上去的；真的雲厚了會把太陽擋掉、發灰，亮的是薄邊（12-27，15:48、17,000 ft）。
+//   對平板雲光子追蹤配：太陽 15～55 度、厚 .3～8、從下面看，靠太陽那邊中位 .98 倍。只在離太陽 45 度內用，18 度內全用；其他方向照舊
+float AzrVolSun_MidDay(float cs, float ph, float tau)
+{
+	const float a = 1.5 - 1.414 * cs, b = 1.0756 - 0.55 * cs;      // HG(.707)、HG(.275)
+	return ph * exp(-tau) + (0.327 * 0.5 / (a * sqrt(a)) * exp(-0.1 * tau) + 0.388 * 0.924 / (b * sqrt(b))) / 12.566371;
+}
+float AzrVolSun_MidDayK(float cs) { return (1.0 - AzrBandK) * smoothstep(0.70, 0.95, cs); }
 AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float3 d, float cs, float lz, AzrSkySix Six)
 {
 	AzrVolSunPt o; float S = h.Tot / max(abs(lz), 0.026);

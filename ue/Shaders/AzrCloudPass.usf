@@ -546,6 +546,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				{
 					s.Sky += (e0 / max(CloudK0.rgb, 1e-4) * AzrVolSun_MidLit(dot(d, L0), ph0, x0, L0.z, d.z) + e1 / max(CloudK1.rgb, 1e-4) * AzrVolSun_MidLit(dot(d, L1), ph1, x1, L1.z, d.z)) * (AzrBandK * th / AZR_SL_ALBEDO); alb *= 1.0 - AzrBandK;
 				}
+				[branch] if (band == 1)
+				{
+					const float md = any(e0 > 1e-6) ? AzrVolSun_MidDayK(dot(d, SunDir)) : 0.0; s.Sky += e0 / max(CloudK0.rgb, 1e-4) * (AzrVolSun_MidDay(dot(d, L0), ph0, x0) * md * th / AZR_SL_ALBEDO); alb *= 1.0 - md / max(1.0 - AzrBandK, 1e-3);
+				}
 				const float wh = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-h.Ext * len) : 1.0); A.WT += wh * te; A.WSum += wh; GN[5]++;
 				AzrP_AddLit(A, h.Ext * len, h.Ext * min(len, segOld) / AZRP_REFSTEP, alb, s.Sky, e0, e1, ph0, ph1, x0, x1, AwayB.z);
 			}
@@ -853,7 +857,7 @@ float3 AzrP_SkyLum(float3 dir)
 	return View.SkyViewLutTexture.SampleLevel(View.SkyViewLutTextureSampler, uv, 0).rgb * ResolvedView.SkyAtmosphereSkyLuminanceFactor.rgb * ResolvedView.OneOverPreExposure;
 }
 // 引擎的空氣體積上下只有 32 列，一列一度多。海平線下那一列會和海平線上（一路看到 300 km）的混在一起，讀出來比海面真的有的空氣多；海面的空氣是引擎逐點算的，照它扣就扣成一條深藍線（12-27，17:58、400 ft）。
-//   所以看海、看島的地方，離海平線一兩列以內改讀海平線上那一列、同樣距離的空氣
+//   所以離海平線一兩列以內（海、島、天空都是；天空混到海那一列會少扣，變成一條細橘線）改讀海平線上那一列、同樣距離的空氣
 float3 AzrP_AirDir(float3 dir)
 {
 	const float tx = 2.0 * ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize.w / PrimaryView.ViewToClip[1][1], hor = -sqrt(max(CamZ, 0.0) / 3180000.0), el = asin(clamp(dir.z, -1.0, 1.0));
@@ -868,8 +872,8 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 	const float3 look = AzrP_AirDir(dir);
 	[branch] if (AirSize.x > 0.0)
 	{
-		const float2 uv = (float2(px) + 0.5) / AirSize; front = AzrP_AirAt(uv, min(tCloud, tEnd));
-		const float4 q = mul(float4(cam + look * 1e6, 1.0), PrimaryView.TranslatedWorldToClip); back = max(AzrP_AirAt(tEnd > 299000.0 ? uv : saturate(q.xy / q.w * float2(0.5, -0.5) + 0.5), tEnd) - front, 0.0);
+		const float4 q = mul(float4(cam + look * 1e6, 1.0), PrimaryView.TranslatedWorldToClip); const float2 uv = saturate(q.xy / q.w * float2(0.5, -0.5) + 0.5);
+		front = AzrP_AirAt(uv, min(tCloud, tEnd)); back = max(AzrP_AirAt(uv, tEnd) - front, 0.0);
 	}
 	else [loop] for (int i = 0; i < 14; i++)
 	{
@@ -880,7 +884,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 	}
 	const float3 m = AzrP_SkyLum(normalize(float3(-UnderL.xy, 0.36))), M = m / max(m.b, 1e-9), sky = AzrP_SkyLum(dir);
 	const float3 I = tEnd > 299000.0 ? sky : min(AzrP_AirTo(cam, look * (tEnd * 100.0)), sky);      // 沒扣之前這條視線的空氣；遠海不會比同一個方向的天空亮
-	float3 all = front + back; [branch] if (tEnd > 299000.0 && UnderK[1].w < 0.999) all = saturate(all / max(AzrP_AirTo(cam, dir * (tEnd * 100.0)), 1e-9)) * sky;      // 鏡頭前的空氣收薄時，天空本身沒有收薄：照扣幾成換算
+	float3 all = front + back; [branch] if (tEnd > 299000.0 && UnderK[1].w < 0.999) all = saturate(all / max(AzrP_AirTo(cam, look * (tEnd * 100.0)), 1e-9)) * sky;      // 鏡頭前的空氣收薄時，天空本身沒有收薄：照扣幾成換算
 	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M) + AzrP_Keep(all, I, M) * T;
 }
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
