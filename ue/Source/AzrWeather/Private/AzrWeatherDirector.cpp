@@ -108,7 +108,7 @@ double MieHazeFactor(const azrw::Params& A) { return A.B(P::FogFromWebHaze) ? 1.
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
 
-TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), .4f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1。.4 配現在的低太陽空氣（06:10 最黑 21%）；收薄島前面的空氣（azr.AirLow .3）併進來時要一起改 .85【提案】"));
+TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), .4f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1。收薄島前面的空氣（azr.AirLow .3）之後試過 .85：17:50 的影子從受光面的 40～57% 變 45～69%，更灰，所以留 .4【提案】"));
 TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("（還沒並排過，先關）1＝太陽、月亮照到島和飛機的顏色照各點的高度算（山上的空氣薄，低太陽時比較亮、比較金），和雲用同一份；0＝全部用海平面的，低太陽時山上偏磚紅"));
 TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜裡照到島和海的月光：1＝另外一盞只照地面的月光，照網頁版的比例（正照是夜空的 8.4 倍），雲和天空不吃；0＝照月光實際照度"));
 TAutoConsoleVariable<float> CVarMoonGroundRatio(TEXT("azr.MoonGroundRatio"), 8.4f, TEXT("地面的月光正照是夜空亮度的幾倍；8.4＝網頁值 0.24（導演 12-23 選「維持網頁值 0.24」）"));
