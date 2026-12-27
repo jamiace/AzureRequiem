@@ -167,7 +167,7 @@ float2 AzrVol_Redone(float3 m)
 {
 	float3 u = AzrVol_Uvw(m); float ax = u.x - 0.9680, ay = u.y - 0.4975, bx = u.x - 0.7836, by = u.y - 0.4785;
 	ax = (ax - floor(ax + 0.5)) / 0.0155; ay = (ay - floor(ay + 0.5)) / 0.0145; bx = (bx - floor(bx + 0.5)) / 0.0300; by = (by - floor(by + 0.5)) / 0.0300;
-	return F2(1.0 - smoothstep(0.86, 1.0, sqrt(ax * ax + ay * ay)), AZRV_SMALL * (1.0 - smoothstep(0.86, 1.0, sqrt(bx * bx + by * by))));
+	return F2((1.0 - smoothstep(0.86, 1.0, sqrt(ax * ax + ay * ay))) * smoothstep(-0.95, -0.25, ax), AZRV_SMALL * (1.0 - smoothstep(0.86, 1.0, sqrt(bx * bx + by * by))));      // 下方大雲左邊緊靠沒重做的平滑舊雲，細紋往左慢慢變淡，不停在一條線
 }
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
