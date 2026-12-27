@@ -967,7 +967,8 @@ float3 AzrP_SkyLum(float3 look)
 }
 // Lum＝這個像素的雲（亮度）、T＝雲透過去幾成。扣的量分兩份：雲自己那份不會扣超過雲的亮度，背後那份不會扣超過天空的亮度。
 //   不這樣夾，海平線邊的天空貼圖和空氣體積差一點，就會把橘色整個扣光，剩一小段一小段的灰線（12-27 17:50、400 ft）
-float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
+// 傳回雲自己那份，Bg＝背後那份（海換成海平線上方的樣子時，那幾成不用再扣）
+float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum, out float3 Bg)
 {
 	float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam), look = AzrFlatSky_Dir(dir, CamZ), prev = 0.0, front = 0.0, back = 0.0;
 	float tEnd = min(length(SvPositionToTranslatedWorld(float4(sv, max(SceneDepth.Load(int3(sv, 0)).r, 1e-12), 1.0)) - cam) * 0.01, 300000.0), tCloud = DistTex.Load(int3(px, 0));
@@ -982,8 +983,8 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 		const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb;
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AzrP_Under(look, z, AzrP_Lit(z)); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
-	const float3 bg = min(front + back, 0.9 * AzrP_SkyLum(look));      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
-	return min(front * (1.0 - T), max(Lum, 0.0)) + bg * T;
+	Bg = min(front + back, 0.9 * AzrP_SkyLum(look)) * T;      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
+	return min(front * (1.0 - T), max(Lum, 0.0));
 }
 Texture2D RingAS;       // 海平線那圈雲的平均樣子（上一份、這一份）
 Texture2D RingBS;
@@ -1005,21 +1006,45 @@ float3 AzrP_SeaFar(float3 dir, float3 cam, float3 H)
 	return H * (1.0 - c * k) + (r.rgb / AZRP_STORE * ap.a + (ap.rgb + AZR_FLATSKY_FLOOR * (1.0 - ap.a)) * c) * (k * View.PreExposure);
 }
 float CloudVeil;      // 雲用同一條遠霧，但當成多近來算。海平線那圈雲開著時 .375（800 km 才化掉六成）：遠雲自己已經慢慢變淡，照海的 300 km 再化一次，30,000 ft 的海平線下會變一條平的白帶【提案】；沒開時 1
+// 這個方位、海平線正上方 0.25 和 0.6 度，畫面上看得到的樣子（近雲、圈雲、天、扣光都算進去），左右 1.6 度平均。a＝有幾成點看得到天空那一邊（被島、飛機擋住或在畫面外的不算）
+//   為什麼不只用圈圖：低空時海平線上面的雲多半在 5～50 km，比圈圖和天空暗、偏藍，遠海化進圈圖的顏色會多一條偏白的帶子（12-27 3,000 ft 朝西雲端 Unreal，海比雲亮 14 階）
+float4 AzrP_Above(float3 dir, float3 cam, float3 H)
+{
+	const float2 h = normalize(dir.xy); float3 sum = 0.0; float n = 0.0, T = 0.0; float3 Lum = 0.0; int2 mid = -1;
+	UNROLL for (int i = 0; i < 10; i++)
+	{
+		const float a = float(i / 2 - 2) * 0.014, e = (i & 1) ? 0.0105 : 0.0044; const float2 g = float2(h.x - h.y * a, h.y + h.x * a);
+		const float4 clip = mul(float4(cam + float3(g, e) * 1.0e7, 1.0), ResolvedView.TranslatedWorldToClip); if (clip.w <= 0.0) continue;
+		const float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5; if (any(uv <= 0.0) || any(uv >= 1.0)) continue;
+		const int2 p = int2(uv * ResolvedView.ViewSizeAndInvSize.xy); if (SceneDepth.Load(int3(p + ViewMin, 0)).r > 1.0e-8) continue;
+		const float4 c = CloudTex.Load(int3(p, 0)); const float tc = DistTex.Load(int3(p, 0)), k = tc < 1.0e8 ? AzrFlatSky_Veil(tc * CloudVeil) : 0.0;
+		sum += lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * (1.0 - c.a), k) + H * c.a; Lum += c.rgb / AZRP_STORE; T += c.a; n += 1.0; if (mid.x < 0 || i == 4) mid = p;
+	}
+	if (n < 0.5) return 0.0;
+	float3 bg = 0.0, f = 0.0; [branch] if (UnderK[0].w > 0.0) f = AzrP_AirShade(mid, float2(mid + ViewMin) + 0.5, T / n, Lum / n, bg);
+	return float4(max(sum / n - (f + bg) * View.PreExposure, 0.0), n * 0.1);
+}
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	Out = CloudTex.Load(int3(int2(SvPos.xy) - ViewMin, 0)); Out.rgb *= (Cube > 0.5 ? View.RealTimeReflectionCapturePreExposure : View.PreExposure) / AZRP_STORE;
 	[branch] if (Cube > 0.5) return;
 	ResolvedView = ResolveView(); const int2 px = int2(SvPos.xy) - ViewMin;
-	float3 shade = 0.0; [branch] if (UnderK[0].w > 0.0) shade = AzrP_AirShade(px, SvPos.xy, Out.a, Out.rgb / View.PreExposure) * View.PreExposure;
+	float3 shade = 0.0, bg = 0.0; [branch] if (UnderK[0].w > 0.0) shade = AzrP_AirShade(px, SvPos.xy, Out.a, Out.rgb / View.PreExposure, bg);
 	// 遠霧：海、島和雲越遠越換成海平線的天空色，平的海和天空之間沒有線
 	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin; const float far = length(SvPositionToTranslatedWorld(float4(SvPos.xy, max(SceneDepth.Load(int3(SvPos.xy, 0)).r, 1e-12), 1.0)) - cam) * 0.01;
 	const float kb = far < 1.6e7 ? AzrFlatSky_Veil(far) : 0.0, tc = DistTex.Load(int3(px, 0)), kc = tc < 1.0e8 ? AzrFlatSky_Veil(tc * CloudVeil) : 0.0;      // 天空球在 20,000 km、海最遠 14,000 km：比 16,000 km 遠的就是天空
 	[branch] if (max(kb, kc) > 0.001)
 	{
 		const float3 dir = normalize(SvPositionToTranslatedWorld(float4(SvPos.xy, 0.5, 1.0)) - cam), H = AzrP_Horizon(dir);
-		Out.rgb = lerp(Out.rgb, H * (1.0 - Out.a), kc); [branch] if (kb > 0.001) { Out.rgb += AzrP_SeaFar(dir, cam, H) * (Out.a * kb); Out.a *= 1.0 - kb; }
+		Out.rgb = lerp(Out.rgb, H * (1.0 - Out.a), kc); [branch] if (kb > 0.001)
+		{
+			// 低空接到正上方看得到的樣子；4,000 m 以上照圈圖（那裡海平線上本來就是圈雲，30,000 ft 已經看過）【提案】
+			const float w = 1.0 - smoothstep(2500.0, 4000.0, CamZ); float4 up = 0.0; [branch] if (w > 0.0 && kb > 0.02 && dir.z < 0.0) up = AzrP_Above(dir, cam, H);
+			const float q = w * up.a * smoothstep(0.02, 0.08, kb);
+			Out.rgb += lerp(AzrP_SeaFar(dir, cam, H), up.rgb, q) * (Out.a * kb); Out.a *= 1.0 - kb; bg *= 1.0 - kb * q;
+		}
 	}
-	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
+	Out.rgb -= (shade + bg) * View.PreExposure;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 }
 #endif
 #endif
