@@ -189,6 +189,7 @@ private:
 	void UpdateSunCloudShadow();
 	/** 雲影圖：每格畫一小塊，海面和島每點查一次，不必各自往太陽走（AzrCloudShadowMap.cpp、AzrSeaShadow.ush） */
 	void UpdateCloudShadowMap();
+	bool CloudShadowFromMoon() const;
 	void BeginShadowMapRound(int32 Round);
 	/** 島的影子圖：背景算、分很多格傳（azr.IsleShadowMap）；沒照到地面的燈不畫影子（azr.NightShadowSkip） */
 	void UpdateIsleShadow(double Dt);

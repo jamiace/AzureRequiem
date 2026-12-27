@@ -623,13 +623,17 @@ ISLE_LIT = "AzrIsle_Lit(%s, IsA, IsB, IsBox, IsAxA, IsAxB, IsMix)"
 
 
 def build_isle_shadow(mpc):
-    """M_AzrIsleShadow：月亮當班時掛在月光上，只有島的影子"""
+    """M_AzrIsleShadow：月亮當班時掛在月光上：島的影子 × 雲影（和太陽同一套 AzrSun_Lit，方向換成月亮）"""
     mat = fresh_material(ISLE_SHADOW_MAT)
     if mat is None:
         return None
     setp(mat, "material_domain", unreal.MaterialDomain.MD_LIGHT_FUNCTION)
     g = Graph(mat, mpc)
-    s = g.custom("島的影子", "float s = %s;\nreturn float3(s, s, s);" % (ISLE_LIT % "W"), [("W", g.node(unreal.MaterialExpressionWorldPosition, -1800))] + isle_inputs(g), unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=ISLE_SHADOW_USH)
+    vols = shadow_inputs(g, "SunVolShadow")
+    if vols is None:
+        return None
+    s = g.custom("月光的影子", "float s = %s;\n[branch] if (s > 0.0 && VolOn > 0.5 && VolK > 0.0) s *= AzrSun_Lit(W, MoonDirection.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0);\nreturn float3(s, s, s);" % (ISLE_LIT % "W"),
+                 [("W", g.node(unreal.MaterialExpressionWorldPosition, -1800)), ("MoonDirection", g.param("MoonDirection"))] + vols + isle_inputs(g), unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=[SEA_SHADOW_USH, ISLE_SHADOW_USH])
     g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
         fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))

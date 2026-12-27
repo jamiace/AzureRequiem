@@ -1525,6 +1525,7 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	for (UMaterialInstanceDynamic* M : ShMid) BindSky(M);
 	if (ShMid.Num() > 0) { ShVol.Add(SkyTexture(SkyVols[0])); ShVol.Add(SkyTexture(SkyVols[1])); }
 	BindSky(SunShadowMid);
+	BindSky(IsleMoonMid);
 	UE_LOG(LogAzrWeather, Display, TEXT("這次起飛的天空：第 %d 份"), N);
 	return true;
 }

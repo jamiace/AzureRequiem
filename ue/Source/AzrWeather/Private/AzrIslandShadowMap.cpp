@@ -98,6 +98,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 			IsleShTex.Add(T);
 		}
 		IsleMoonMid = UMaterialInstanceDynamic::Create(IsleMoonMat, this);
+		BindSky(IsleMoonMid);
 		IsleSh = S;
 		UE_LOG(LogAzrIsleShadow, Log, TEXT("島的影子圖：%d×%d、一格 %.1f m"), kN, kN, S->Area.sizeM / kN);
 	}
@@ -169,6 +170,14 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	const bool bHave = IsleSh && IsleSh->bHave, bMoon = bHave && !IsleSh->bSun;
 	ApplyIsleShadow(SunShadowMid, true);
 	ApplyIsleShadow(IsleMoonMid, false);
+	if (IsleMoonMid)
+	{
+		// 月光下的雲影：濃度和太陽同一個規則（導演 12-27「看月亮的高度，跟太陽一樣規則」），仰角 3 度以下慢慢收（AzrSun_Vol）
+		static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
+		const bool bCloud = bSunShadowOn && CloudShadowFromMoon();
+		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadow"), bCloud ? 1.f + (HighVar ? FMath::Clamp(HighVar->GetInt(), 0, 3) : 0) : 0.f);
+		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadowK"), bCloud ? float(AppliedParams[azrw::P::SunCloudShadowStrength]) : 0.f);
+	}
 	if (MoonLight && bTrueSunWas && bMoon != bIsleMoonOn)
 	{
 		MoonLight->SetLightFunctionMaterial(bMoon ? IsleMoonMid.Get() : nullptr);
