@@ -580,12 +580,12 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		UNROLL for (int i = 0; i < 4; i++) { if (i < LampN) { const float3 v = LampAt[i].xyz - AzrP_At(d, 0.0); glow = max(glow, 1.0 - smoothstep(LampAt[i].w, 1.5 * LampAt[i].w, length(v - d * max(dot(v, d), 0.0)))); } }
 	}
 #endif
-	const float Stop = Core > 0.0 ? max(StopT, Core * (1.0 - glow) * lerp(1.0, 0.25, smoothstep(0.80, 0.97, dot(sm, SunDir)))) : Fast > 1.5 ? max(StopT, 0.02) : StopT;
+	const float Stop = Core > 0.0 ? max(StopT, Core * (1.0 - glow) * lerp(1.0, 0.25, smoothstep(0.80, 0.97, dot(d, SunDir)))) : Fast > 1.5 ? max(StopT, 0.02) : StopT;
 	// 薄雲分層：濃度照細步走，只減打光。每擋掉 1/Thin 才打一次（照擋掉多少光分，不照距離切），門檻每點每格平移，疊起來就沒有切面；打光的位置用這一層的平均位置。
 	//   兩朵雲中間有空隙（tGap 起超過 200 m、距離的 5%）就先把前一朵打完，平均位置才不會落在空處。原本每層隨機抽一點打光，逆光的雲塔上會有零星橘色亮點（12-27 日落）。分層：圖學大師 thread，2026-12-27；朝太陽的方向分 6 層，保住逆光亮邊
 	//   薄的地方總共走過 ThinMean 公尺以後（0＝不用），只讀平均濃度、大步走，碰到濃的雲面就退回來細走，所以後面那朵雲的輪廓不受影響
 	//   看得到飛機的像素、火球附近照舊（glow）
-	const bool bThin = Thin > 0.5 && glow < 0.01; const float layStep = 1.0 / lerp(max(Thin, 1.0), max(Thin, 6.0), smoothstep(0.80, 0.97, dot(sm, SunDir))); float thinM = 0.0, layNext = 0.0, tGap = 0.0; bool bFine = false;
+	const bool bThin = Thin > 0.5 && glow < 0.01; const float layStep = 1.0 / lerp(max(Thin, 1.0), max(Thin, 6.0), smoothstep(0.80, 0.97, dot(d, SunDir))); float thinM = 0.0, layNext = 0.0, tGap = 0.0; bool bFine = false;
 #if !AZRP_CUBE
 	if (bThin) { layNext = layStep * BlueNoiseScalar(uint2(sv) + uint2(37, 17), ResolvedView.StateFrameIndex / (Stride * Stride)); }
 #endif
