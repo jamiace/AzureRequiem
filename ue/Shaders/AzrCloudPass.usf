@@ -322,7 +322,9 @@ float RingMix;
 float2 AzrP_RingUv(float3 v, float top)
 {
 	// 從雲上面看，海平線下最後那一點角度，雲在 1,000 km 外，圈畫不到：接著用最後一列，海平線才不會露出一條海
-	float el = asin(clamp(v.z / length(v), -1.0, 1.0)); const float lim = max(CamM.z - 1500.0, 0.0) * 1.0e-6; if (el < 0.0) el = min(el, -lim);
+	float el = asin(clamp(v.z / length(v), -1.0, 1.0)); const float lim = max(CamM.z - 1500.0, 0.0) * 1.0e-6;
+	// 高空（6,000 m 以上）不可以把最後一列往下重複，會變成一條條直邊的方塊：把 250～670 km 那幾排稍微拉高，一路排到海平線，每一排都還是不同的雲【提案】
+	if (el < 0.0) el = lerp(min(el, -lim), el > -4.0 * lim ? -1.5 * lim + el * 0.625 : el, smoothstep(3000.0, 6000.0, CamM.z));
 	// 夜裡從雲底下看，貼著海平線那一兩列的雲在 600 km 外，圈畫得稀，漏出一條比雲亮的空天（12-27 1,505 ft ROG）：接著用上面一點那一列。只管海平線以上，不會蓋到海；白天、日落不動
 	else el = max(el, FarNight * max(1500.0 - CamM.z, 0.0) * 1.7e-6);
 	return float2(atan2(v.x, v.y) / 6.2831853, (top - el) / (RingM.w * AZRP_RINGH));
@@ -340,12 +342,12 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	// 低空：雲的形狀、擋多少光都照自己的，只有顏色換成平均的雲色，太陽才不會變成貼在雲前面（導演 12-25 否決過）；高空連雲縫一起平均，縫裡的海才不會變成一點點的藍
 	const float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0), s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t0), T = lerp(o1.a, s1.a, (1.0 - k) * saturate((CamM.z - 3000.0) / 5000.0));
 	const float3 c1 = lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k);
-	// 從雲上面看，550 km 起到海平線那半度：圖只剩最後一列，往下重複會變成一條條直邊的方塊（12-27 30,000 ft 日落 ROG）。漸漸換成左右約 24 度平均的雲色、只留一成五自己的明暗；這麼斜的視線一定穿過雲，所以不透明，不露出後面的天【提案】
+	// 從雲上面看，550 km 起到海平線那半度：圖只剩最後一列，往下重複會變成一條條直邊的方塊（12-27 30,000 ft 日落 ROG）。漸漸換成左右約 24 度平均的雲色、留一半自己的明暗；這麼斜的視線一定穿過雲，所以不透明，不露出後面的天【提案】
 	const float lim = max(CamM.z - 1500.0, 0.0) * 1.0e-6, q = d.z < 0.0 ? smoothstep(3000.0, 6000.0, CamM.z) * (1.0 - smoothstep(lim, 1.8 * lim, -d.z)) : 0.0;
 	[branch] if (q > 0.0)
 	{
 		float4 w = 0.0; UNROLL for (int j = -3; j <= 3; j++) w += Soft.SampleLevel(RingSmp, u + float2(float(j) * 0.0111, 0.0), 0.0);
-		return float4((1.0 - T * (1.0 - q)) * lerp(c1, lerp(w.rgb / max(7.0 - w.a, 1e-3), c1, 0.15), q), T * (1.0 - q));
+		return float4((1.0 - T * (1.0 - q)) * lerp(c1, lerp(w.rgb / max(7.0 - w.a, 1e-3), c1, 0.5), q), T * (1.0 - q));
 	}
 	return float4((1.0 - T) * c1, T);
 }
