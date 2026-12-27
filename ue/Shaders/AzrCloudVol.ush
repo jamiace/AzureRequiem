@@ -34,6 +34,7 @@
 AZRV_STATIC float AzrVolK = 0.00107;
 // 畫面裡有飛機時 1，沒有時 0（往光源取樣、雲影圖、海面倒影一律 0）。只用來把鏡頭前約 130 m 內的雲邊放寬，見 AzrVol_Ext
 AZRV_STATIC float AzrVolPlane = 0.0;
+AZRV_STATIC float AzrVolMore = 0.0;      // 最近一次 AzrVol_FineP 的 pit 裡，近處多加深的那一份（見 AzrVol_PitLit）
 AZRV_STATIC float AzrVolHaze = 0.0;      // 上面那種霧多濃（0～1），只看大塊雲形，見 AzrVol_Haze
 float AzrVol_NearM(float pix) { return pix / AzrVolK; }
 static const float AZRV_L = 87100.0;      // 水平一圈（m）
@@ -188,7 +189,7 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	float deep = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * smoothstep(0.25, 0.60, a.x) * (1.0 - smoothstep(1.0, 2.0, pf)), d0 = d;      // 只在近處加深（一個像素 1～2 m 之間淡掉），遠一點就會變成碎石
 	deep *= smoothstep(-45.0, 0.0, s) * (1.0 - 0.4 * smoothstep(0.42, 0.60, a.y));      // 離雲面越遠的外側越不加深、溝裡面少加深：在那裡放大的小鼓包會脫離雲身，變成浮在空中的亮碎屑；全部不加深又會少掉附在雲上的小團【提案】
 	float nr = (1.0 - smoothstep(0.6, 2.0, pix)) * smoothstep(47.0, 131.0, AzrVol_NearM(pix)) * smoothstep(0.0, 25.0, s);      // 鏡頭前 50 m 內不加深、130 m 才全開：在雲裡一格飛 10 m，加深的鼓包會一格就不見（爬升第 501 格實拍）
-	// more＝近處（nr）多加深的那一份：只進雲形，不進下面算明暗的 pit。跟著放大時 pit 會頂到上限，背光面上每個小鼓包的邊都描成一圈細線（12-27 ROG 飛近 15:53 實拍）
+	// more＝近處（nr）多加深的那一份，另外記著：背光面打光時要扣掉，見 AzrVol_PitLit
 	float more = 0.0; float4 b = F4(0.5, 0.514, 0.523, 0.520); if (w2 * (25.0 * fr * (1.0 + 1.8 * deep) * lerp(1.0, 2.6, nr) + 30.0 * (1.0 - smoothstep(1.5, 6.0, pf))) > AZRV_SEE(pix)) { b = AZRV_N(F3(q.y + 40.0 * a.y, q.z, q.x + 40.0 * a.z) / 193.0, 0.0); const float b0 = fr * (1.0 + 1.8 * deep) * w2 * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520)); d += b0 * lerp(1.0, 2.6, nr); more += b0 * 1.6 * nr;
 		float w3 = 1.0 - smoothstep(1.0, 4.0, pf); if (11.0 * w3 * fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) > AZRV_SEE(pix)) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); const float e0 = fr * (1.0 + 0.5 * deep) * w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); d += e0 * lerp(1.0, 1.6, nr); more += e0 * 0.6 * nr; } }
 	const float thin = lerp(lerp(1.7, 0.6, smoothstep(3.0, 10.0, pix)), 1.0, smoothstep(0.1, 0.6, AZRV_DEN(m, pix))); d *= thin; more *= thin;      // 薄層遠看少刻，才像紗，不是一格一格的斑；近看多刻，邊緣撕碎，不然是一塊光滑的圓碟
@@ -200,9 +201,12 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	if (dig > 0.0 && red.y > 0.0 && s > -45.0 && s < 110.0) cut = lerp(0.35, lerp(0.82, 0.42, smoothstep(0.42, 0.62, 0.5 * g.z + 0.5 * g.w)), smoothstep(-100.0, -50.0, AZRV_S(AzrVol_Uvw(m), 3.0) * 640.0 - AZRV_OUT - s));
 	const float fine = 1.0 - red.y * smoothstep(0.35, 0.65, cut);
 	if (dig > 0.0) d += dig * (1.0 - 0.3 * red.x - cut * red.y) * AZRV_BODY(m) * (90.0 * smoothstep(0.42, 0.74, a.y) + 30.0 * w2 * fine * smoothstep(0.52, 0.80, b.y));
-	float pit = w * (d - more + 1.2 * deep * (d - more - d0)); if (d < 0.0) d *= lerp(0.25, 0.45, smoothstep(-45.0, -15.0, s));      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒【提案】
+	float pit = w * (d + 1.2 * deep * (d - d0)); AzrVolMore = w * more * (1.0 + 1.2 * deep); if (d < 0.0) d *= lerp(0.25, 0.45, smoothstep(-45.0, -15.0, s));      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒【提案】
 	float o = s - w * d * (1.0 - smoothstep(60.0, 170.0, s)); return F2(o > 0.0 ? o * lerp(1.0, 0.45, up) : o, pit);
 }
+// 打光用的凹凸：背太陽的面扣掉近處多加深的那一份，朝太陽的面不扣。背光面上 pit 會頂到上限，每個小鼓包的邊都描成一圈細線（12-27 ROG 飛近 15:53 實拍）；
+// 受光面也扣的話細凹凸少 15%，雲面變平（c16b4c4c，雲端 Unreal 量過）。side＝AzrVolSun_Facing 的 z。門檻【提案】
+float AzrVol_PitLit(float pit, float more, float side) { return pit - more * (1.0 - smoothstep(-0.1, 0.35, side)); }
 float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP(m, s, pix, AZRV_PASS).x; }
 // 消光（1/m）。雲邊寬度至少一個像素，遠處小雲變淡而不是整顆不見
 // 濃度由雲底往上變濃（上升的空氣一路凝出水），所以雲底軟、雲頂利
