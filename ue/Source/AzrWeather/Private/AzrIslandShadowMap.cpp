@@ -3,6 +3,7 @@
 //   換時刻、快轉太快：當格整張重算，不等。
 //   開著時島和樹不必再投引擎的影子，引擎的影子圖只剩飛機、船這些會動的東西，每格照算
 #include "AzrWeatherDirector.h"
+#include "AzrShadowHalf.h"
 #include "Async/ParallelFor.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Core/AzrIslandShadow.h"
@@ -184,6 +185,8 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		MoonLight->MarkRenderStateDirty();
 	}
 	bIsleMoonOn = bTrueSunWas && bMoon;
+	AzrSetShadowHalf(0, bSunShadowOn ? SunShadowMid.Get() : nullptr);
+	AzrSetShadowHalf(1, bIsleMoonOn ? IsleMoonMid.Get() : nullptr);
 	if (MoonGroundLight)
 	{
 		UMaterialInterface* Want = bIsleMoonOn ? IsleMoonMid.Get() : nullptr;

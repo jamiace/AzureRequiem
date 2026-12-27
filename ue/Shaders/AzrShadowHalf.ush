@@ -1,0 +1,22 @@
+// 太陽、月亮的山影和雲影隔點算，中間補過渡（導演 2026-12-27：「隔著點算，中間用過渡」「第一排 010101　第二排要101010」）
+//   AzrShadowHalf.cpp 先只算棋盤上的一半，擠成半寬的圖（R＝收到幾成光、G＝log2 離鏡頭多遠），下一格換另一半；燈光材質再從這裡讀
+#pragma once
+
+/** 棋盤：這一格算的是 X + Y + 格數 是偶數的點 */
+int AzrHalf_Off(int Y) { return (Y + int(View.StateFrameIndex)) & 1; }
+
+/** 讀得到就回 true。V＝有沒有畫好（w）；Clip＝Parameters.ScreenPosition。空的那一半用上下左右四點，離鏡頭差不多遠的才算數 */
+bool AzrHalf_Read(Texture2D T, float4 V, float4 Clip, inout float Lit)
+{
+	int2 N = int2(View.ViewSizeAndInvSize.xy);
+	if (V.w <= 0.0 || N.x * 5 < N.y * 6) return false;      // 機身反光、天空的拍攝是正方形，不能讀主畫面這一張
+	int2 P = clamp(int2(floor((Clip.xy / Clip.w * float2(0.5, -0.5) + 0.5) * float2(N))), 0, N - 1);
+	if (((P.x + AzrHalf_Off(P.y)) & 1) == 0) { Lit = T.Load(int3(P.x >> 1, P.y, 0)).r; return true; }
+	int L = P.x > 0 ? P.x - 1 : P.x + 1, R = P.x + 1 < N.x ? P.x + 1 : P.x - 1, U = P.y > 0 ? P.y - 1 : P.y + 1, D = P.y + 1 < N.y ? P.y + 1 : P.y - 1;
+	float2 A = T.Load(int3(L >> 1, P.y, 0)).rg, B = T.Load(int3(R >> 1, P.y, 0)).rg, C = T.Load(int3(P.x >> 1, U, 0)).rg, E = T.Load(int3(P.x >> 1, D, 0)).rg;
+	float4 Far = abs(float4(A.g, B.g, C.g, E.g) - log2(max(Clip.w, 1.0)));
+	if (min(min(Far.x, Far.y), min(Far.z, Far.w)) > 0.1) return false;      // 四個鄰居都不在同一片面上（細樹枝、翼尖）：這一點自己算。.1＝遠近差 7%【提案】
+	float4 K = rcp(0.02 + Far); K *= K;
+	Lit = dot(K, float4(A.r, B.r, C.r, E.r)) / dot(K, 1.0);
+	return true;
+}

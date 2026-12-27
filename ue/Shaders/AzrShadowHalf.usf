@@ -1,0 +1,17 @@
+// 只算棋盤上一半的點（AzrShadowHalf.cpp）：半寬的圖第 x 點＝畫面第 2x 或 2x＋1 點。算的就是燈光材質自己那一份
+#include "/Engine/Private/Common.ush"
+#define LightFunctionParameters float4(0.0, 1.0, 0.0, 0.0)
+#define LightFunctionTranslatedWorldToLight ((float4x4)0)
+#include "/Engine/Generated/Material.ush"
+#include "/Engine/Private/LightFunctionCommon.ush"
+#include "/Project/AzrWeather/AzrShadowHalf.ush"
+
+void HalfPS(float4 Pos : SV_POSITION, out float2 Out : SV_Target0)
+{
+	ResolvedView = ResolveView();
+	int2 Q = int2(Pos.xy), P = int2(Q.x * 2 + AzrHalf_Off(Q.y), Q.y);
+	P.x = min(P.x, int(View.ViewSizeAndInvSize.x) - 1);
+	float4 S = float4(float2(P) + View.ViewRectMin.xy + 0.5, 0.0, 1.0); S.z = LookupDeviceZ(S.xy * View.BufferSizeAndInvSize.zw);
+	float3 W = SvPositionToTranslatedWorld(S);
+	Out = float2(saturate(dot(GetLightFunctionColor(float3(0.0, 0.0, 1.0), W), 0.33333)), log2(max(ConvertFromDeviceZ(S.z), 1.0)));
+}

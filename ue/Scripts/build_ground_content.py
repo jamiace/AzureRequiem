@@ -32,6 +32,7 @@ MAP_PATH = "/Game/AzrWeather/Maps/WeatherLab"
 OCEAN_USH = "/Project/AzrWeather/AzrOcean.ush"
 OCEAN_V2_USH = "/Project/AzrWeather/AzrOceanV2.ush"
 ONLY = os.environ.get("AZR_GROUND_ONLY", "")      # ocean_v2＝只重建 M_AzrOceanV2 和太陽的雲影 M_AzrSunCloudShadow（改了海面的 .ush 或這支的海面材質時用），關卡、島、舊海面都不動
+HALF_USH = "/Project/AzrWeather/AzrShadowHalf.ush"      # 山影、雲影隔點算
 SEA_SHADOW_USH = "/Project/AzrWeather/AzrSeaShadow.ush"      # 雲影落在海面
 OCEAN_V2_MAT = MAT_DIR + "/M_AzrOceanV2"
 SUN_SHADOW_MAT = MAT_DIR + "/M_AzrSunCloudShadow"      # 島、樹、飛機的雲影：掛在太陽上的 Light Function
@@ -653,6 +654,10 @@ PLANE_LIT = "AzrPlane_Ground(%s, %s, PlL, PlanePos, PlaneFwd, PlaneUp)"
 ISLE_LIT = "AzrIsle_Lit(%s, IsA, IsB, IsBox, IsAxA, IsAxB, IsMix)"
 
 
+# 隔點算（azr.ShadowHalf，AzrShadowHalf.cpp）：先讀棋盤算好的一半，讀不到才自己算
+HALF_READ = "float s = 1.0; bool Got = false;\n#if !AZR_SHADOW_HALF_PASS\nGot = AzrHalf_Read(HalfTex, HalfV, Parameters.ScreenPosition, s);\n#endif\n[branch] if (!Got)\n{\n%s}\nreturn float3(s, s, s);"
+
+
 def build_isle_shadow(mpc):
     """M_AzrIsleShadow：月亮當班時掛在月光上，只有島的影子"""
     mat = fresh_material(ISLE_SHADOW_MAT)
@@ -660,7 +665,7 @@ def build_isle_shadow(mpc):
         return None
     setp(mat, "material_domain", unreal.MaterialDomain.MD_LIGHT_FUNCTION)
     g = Graph(mat, mpc)
-    s = g.custom("島的影子", "float s = lerp(IcW.z, 1.0, %s) * %s;\nreturn float3(s, s, s);" % (ISLE_LIT % "W", PLANE_LIT % ("W", LIGHT_DIST)), [("W", g.node(unreal.MaterialExpressionWorldPosition, -1800))] + isle_inputs(g) + tex_vec_params(g, (), ("IcW",)) + plane_inputs(g), unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=[ISLE_SHADOW_USH, PLANE_SHADE_USH])
+    s = g.custom("島的影子", HALF_READ % ("s = lerp(IcW.z, 1.0, %s) * %s;\n" % (ISLE_LIT % "W", PLANE_LIT % ("W", LIGHT_DIST))), [("W", g.node(unreal.MaterialExpressionWorldPosition, -1800))] + isle_inputs(g) + tex_vec_params(g, ("HalfTex",), ("IcW", "HalfV")) + plane_inputs(g), unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=[ISLE_SHADOW_USH, PLANE_SHADE_USH, HALF_USH])
     g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
         fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
@@ -679,8 +684,8 @@ def build_sun_shadow(mpc):
     vols = shadow_inputs(g, "SunVolShadow")
     if vols is None:
         return None
-    s = g.custom("太陽的雲影", "if (!(W.z > -6000.0 && W.z < 2500000.0 && abs(W.x) < 4e7 && abs(W.y) < 4e7)) return 1.0;\nfloat a = %s, s = IcW.z;\n[branch] if (a > 0.0) s = max(s, a * AzrSun_Lit(W, SunDirection.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, IcA, IcB, IcBox, IcW, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0));\ns *= %s;\nreturn float3(s, s, s);" % (ISLE_LIT % "W", PLANE_LIT % ("W", LIGHT_DIST)),      # 山影裡的點不必再查雲；山影和雲影蓋在同一處時不疊著黑兩次，最暗就是 IcW.z（azr.IsleShadowKeep）
-                 [("W", g.node(unreal.MaterialExpressionWorldPosition, -1800)), ("SunDirection", g.param("SunDirection"))] + vols + isle_inputs(g) + tex_vec_params(g, ("IcA", "IcB"), ("IcBox", "IcW")) + plane_inputs(g), unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=[SEA_SHADOW_USH, ISLE_SHADOW_USH, PLANE_SHADE_USH])
+    s = g.custom("太陽的雲影", HALF_READ % ("if (!(W.z > -6000.0 && W.z < 2500000.0 && abs(W.x) < 4e7 && abs(W.y) < 4e7)) return 1.0;\nfloat a = %s; s = IcW.z;\n[branch] if (a > 0.0) s = max(s, a * AzrSun_Lit(W, SunDirection.xyz, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, IcA, IcB, IcBox, IcW, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0));\ns *= %s;\n" % (ISLE_LIT % "W", PLANE_LIT % ("W", LIGHT_DIST))),      # 山影裡的點不必再查雲；山影和雲影蓋在同一處時不疊著黑兩次，最暗就是 IcW.z（azr.IsleShadowKeep）
+                 [("W", g.node(unreal.MaterialExpressionWorldPosition, -1800)), ("SunDirection", g.param("SunDirection"))] + vols + isle_inputs(g) + tex_vec_params(g, ("IcA", "IcB", "HalfTex"), ("IcBox", "IcW", "HalfV")) + plane_inputs(g), unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=[SEA_SHADOW_USH, ISLE_SHADOW_USH, PLANE_SHADE_USH, HALF_USH])
     g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     for err in (MEL.recompile_material(mat) or []):
         fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
