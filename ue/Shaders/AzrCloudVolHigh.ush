@@ -181,7 +181,7 @@ float AzrHi_Bow(float2 p, float o, AZRH_ARGS)
 	const float gx = (p.x / 14000.0 + 0.2) * 8.0 - 0.5, gy = (p.y / 14000.0 + 0.6) * 8.0 - 0.5, ix = floor(gx), iy = floor(gy), fx = gx - ix, fy = gy - iy, z = (floor(o * 8.0) + 0.5) / 8.0;
 	const float a = AZRH_N(F3((ix + 0.5) / 8.0, (iy + 0.5) / 8.0, z), 4.0).x, b = AZRH_N(F3((ix + 1.5) / 8.0, (iy + 0.5) / 8.0, z), 4.0).x;
 	const float c = AZRH_N(F3((ix + 0.5) / 8.0, (iy + 1.5) / 8.0, z), 4.0).x, d = AZRH_N(F3((ix + 1.5) / 8.0, (iy + 1.5) / 8.0, z), 4.0).x;
-	return 3400.0 * (lerp(lerp(a, b, fx * fx * (3.0 - 2.0 * fx)), lerp(c, d, fx * fx * (3.0 - 2.0 * fx)), fy * fy * (3.0 - 2.0 * fy)) - 0.5);
+	return 2300.0 * (lerp(lerp(a, b, fx * fx * (3.0 - 2.0 * fx)), lerp(c, d, fx * fx * (3.0 - 2.0 * fx)), fy * fy * (3.0 - 2.0 * fy)) - 0.5);
 }
 float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZRH_ARGS)
 {
