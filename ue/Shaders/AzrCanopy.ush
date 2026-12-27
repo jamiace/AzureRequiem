@@ -37,13 +37,16 @@ static const float2 AZR_CARD_EL = float2(4.0, 20.0);      // 拍的仰角：第�
 static const float2 AZR_CAN_SOFT = float2(0.12, 0.60);
 static const float AZR_CAN_SOFTX = 1.8;      // 最多當成幾倍大的像素來讀；1＝不多收
 /** 背著太陽的樹冠：照進來的光在葉子之間穿來穿去，露在外面的葉叢比縫裡亮得多；不提亮整棵會變成黑的剪影。D＝法線·太陽、Open＝露在外面幾成、Sz＝太陽多高（下山就沒有）【提案】 */
-static const float3 AZR_CAN_LEAF = float3(1.50, 1.55, 1.35);      // 1＋葉子透過來的天光：幾乎不帶色，樹的顏色只從地表來
+static const float3 AZR_CAN_LEAF = float3(1.0, 1.0, 1.0);      // 背光的葉子不另外提亮：外面那份背光補光（AzrIsland_DayFill）已經補過，再提亮就是算兩次
 /** 整片坡背著太陽時，朝太陽的那幾片葉子也照不到：D 取坡的，不然影子裡的樹半棵補光、半棵漆黑。Up＝坡的法線 */
 float AzrCanopy_ShadeD(float3 N, float3 Up, float3 S) { return min(dot(N, S), dot(Up, S) + 0.15); }
-float3 AzrCanopy_BackLeaf(float3 C, float D, float Open, float Sz, float Fill)
+static const float AZR_CAN_BACKDIM = 0.62;      // 背著太陽的坡，樹的底色剩幾成：葉子一層擋一層，天光照不進去（多邊形的樹自己會擋）
+/** 這片坡背著太陽幾成（整面山在影子裡）：樹和旁邊的岩石只拿同一份天光和補光（AzrIsland_DayFill），不另外提亮，不然像自己發光（12-27 ROG 近看） */
+float AzrCanopy_Back(float3 Up, float3 S) { return smoothstep(0.20, -0.10, dot(Up, S)); }
+float3 AzrCanopy_BackLeaf(float3 C, float D, float Open, float Sz, float Fill, float Back)
 {
 	float k = smoothstep(0.20, -0.25, D) * smoothstep(0.05, 0.20, Sz) * Fill;
-	return lerp(C, C * AZR_CAN_LEAF * lerp(0.42, 1.28, Open), k);
+	return lerp(C, C * AZR_CAN_LEAF * lerp(0.42, 1.0, Open), k * (1.0 - Back)) * lerp(1.0, AZR_CAN_BACKDIM * lerp(0.75, 1.10, Open), Back * smoothstep(0.05, 0.20, Sz));
 }
 float AzrCanopy_Soft(float px) { return lerp(1.0, AZR_CAN_SOFTX, smoothstep(AZR_CAN_SOFT.x, AZR_CAN_SOFT.y, px)); }
 
@@ -147,7 +150,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.45 * back * back;
 #endif
 	sh *= lerp(1.0, saturate(AzrCanopy_ShadeD(tn, nn, S) * 6.0), a);      // 本來就背著太陽的那一面，引擎已經沒有給陽光，不再暗一次
-	c = lerp(c, AzrCanopy_BackLeaf(tb, AzrCanopy_ShadeD(tn, nn, S), op, S.z, 1.0), a);
+	c = lerp(c, AzrCanopy_BackLeaf(tb, AzrCanopy_ShadeD(tn, nn, S), op, S.z, 1.0, AzrCanopy_Back(nn, S)), a);
 	c *= lerp(0.45, 1.0, op) * lerp(1.0, AZR_CAN_SHADE, sh * up);
 	O.Base = c; O.N = normalize(lerp(N, normalize(tn + 0.6 * (nn - float3(0.0, 0.0, 1.0))), a)); O.Rough = lerp(O.Rough, 0.8, a); O.Spec = lerp(O.Spec, 0.2, a);
 	O.Spec = AzrIsland_Rim(O, e, nn, S);
@@ -185,17 +188,18 @@ float3 AzrCard_Base(Texture2D Map, SamplerState MS, AzrCardHit C, float3 N, floa
 	float3 S = normalize(Sun); float lit = smoothstep(0.34, 0.60, C.open), D = AzrCanopy_ShadeD(N, Up, S);
 	float3 c = AzrGrove_Tint(AzrGrove_Ground(Map, MS, Wcm.xy * 0.01, Wcm.z * 0.01), C.t, AzrGrove_FarV(C.v, Wcm, Cam)) * AZR_CARD_GAIN;
 	c *= lerp(AZR_CARD_UNDER.x, AZR_CARD_UNDER.y, smoothstep(-0.35, 0.55, C.n.y)) * lerp(AZR_CARD_OPEN.x, AZR_CARD_OPEN.y, smoothstep(0.38, 0.93, C.open)) * lerp(1.0, lerp(AZR_CARD_SHADE, 1.0, lit), smoothstep(-0.02, 0.05, S.z) * saturate(D * 6.0));
-	return AzrCanopy_BackLeaf(c, D, C.open, S.z, AzrCard_Toward(Wcm, Cam, S));
+	return AzrCanopy_BackLeaf(c, D, C.open, S.z, AzrCard_Toward(Wcm, Cam, S), AzrCanopy_Back(Up, S));
 }
 
 /** 逆光時葉子透多少光：整叢擋在一起，只有外緣的薄葉透得過來；這片坡本身背著太陽就沒有（圖片不投影子，引擎不知道樹和山擋住了） */
 static const float AZR_CARD_THIN = 0.15;
 static const float3 AZR_CARD_TRANS = float3(1.0, 1.06, 0.75);      // 葉子透過來的光的顏色：淡淡的綠，樹的顏色只從地表來
 static const float2 AZR_CARD_SKY = float2(0.60, 1.60);      // 沒看向太陽時透多少天光：樹冠凹處、外緣
+static const float AZR_CARD_BACKSKY = 0.30;      // 背著太陽的坡，透過來的天光剩幾成：旁邊的山擋住半邊天
 float AzrCard_Thin(AzrCardHit C, float3 Up, float3 Wcm, float3 Cam, float3 Sun)
 {
 	float3 S = normalize(Sun); float rim = AZR_CARD_THIN * smoothstep(0.45, 0.95, C.open) * smoothstep(-0.05, 0.30, dot(Up, S));
-	return lerp(lerp(AZR_CARD_SKY.x, AZR_CARD_SKY.y, C.open), rim, AzrCard_Toward(Wcm, Cam, S));      // 沒看向太陽：和多邊形的樹一樣全透，影子和雲影裡才有同樣的黃綠色
+	return lerp(lerp(AZR_CARD_SKY.x, AZR_CARD_SKY.y, C.open) * lerp(1.0, AZR_CARD_BACKSKY, AzrCanopy_Back(Up, S) * smoothstep(-0.02, 0.05, S.z)), rim, AzrCard_Toward(Wcm, Cam, S));      // 沒看向太陽：和多邊形的樹一樣全透，影子和雲影裡才有同樣的黃綠色
 }
 
 /** 圖片在世界裡的三個方向：To＝往鏡頭、Up＝這叢樹往上（坡面法線） */
