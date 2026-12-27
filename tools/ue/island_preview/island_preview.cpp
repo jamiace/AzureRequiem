@@ -127,7 +127,7 @@ static void RasterNear(const Cam& c, const std::vector<Inst>& I, std::vector<Pix
 }
 // CardI 的 x、y、z＝樹叢自己的軸
 struct CardI { float3 o, x, y, z; float s; int k; float ridge; }; static const int CARD_ID = -2147483646;
-typedef AzrCardHit CardPix;
+struct CardPix : AzrCardHit { float3 up; CardPix() {} CardPix(const AzrCardHit& h) : AzrCardHit(h) {} };
 // 樹的圖片：一叢一片面向鏡頭的四邊形（AzrCard_At）；淡出用逐像素的亂數，和引擎的抖動淡出同一個意思
 static void RasterCards(const Cam& c, const std::vector<CardI>& I, const Texture2D* TC, const Texture2D* TT, std::vector<Pix>& P, std::vector<CardPix>& Q) {
   const int NB = 48, bh = (c.H + NB - 1) / NB; Q.resize(P.size()); SamplerState SS;
@@ -140,7 +140,7 @@ static void RasterCards(const Cam& c, const std::vector<CardI>& I, const Texture
         const float2 q = Q2(x + 0.5f, y + 0.5f); if (std::fabs(q.x) > 0.49f || std::fabs(q.y) > 0.49f) continue;
         const float3 v = c.f * c.k + c.r * (x + 0.5f - c.W * 0.5f) + c.u * (c.H * 0.5f - y - 0.5f); const float z = D / -dot(v, to) * c.k; Pix& p = P[size_t(y) * c.W + x]; if (z >= p.z) continue;
         AzrCardHit h = AzrCard_At(TC[g.k], SS, TT[g.k], SS, q, Q2(x + 1.5f, y + 0.5f) - q, Q2(x + 0.5f, y + 1.5f) - q, tl); if (h.cov * (k >= 1 ? 1.f : AzrIsland_Hash(int2(x, y)) < k ? 1.f : 0.f) < 0.36f) continue;
-        p.z = z; p.id = CARD_ID; Q[size_t(y) * c.W + x] = h; Q[size_t(y) * c.W + x].n = AzrCard_WorldN(h.n, to, g.z);
+        p.z = z; p.id = CARD_ID; Q[size_t(y) * c.W + x] = h; { CardPix& cp = Q[size_t(y) * c.W + x]; cp.n = AzrCard_WorldN(h.n, to, g.z); cp.up = g.z; }
       }
     } });
 }
@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
         if (can) { AzrCanopyIn ci; ci.o = cellO; ci.step = cellStep; ci.n = float(cellN); AzrIslandOut q = o; q.Base = A; q.N = N; q = AzrCanopy_Apply(q, Cells, Cov, SS, CT[0], SS, CT[1], SS, CT[2], SS, ci, p * 100, n0, c.o * 100, S); A = q.Base; N = q.N; }
         g_px++; g_taps += t_taps; t_taps = 0; g_loads += t_loads; t_loads = 0; g_hash += t_hash; t_hash = 0;
       } else if (g.id == CARD_ID) {
-        const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(q, N, p * 100, c.o * 100, S); sub = A * float3(0.9f, 1.1f, 0.45f);
+        const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(q, N, q.up, p * 100, c.o * 100, S); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else if (g.id == NEAR_ID) {
         const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Far(AzrGrove_Base(p * 100, q.u, AzrGrove_Vis(q.v, p * 100, c.o * 100, S.z)), p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else {
