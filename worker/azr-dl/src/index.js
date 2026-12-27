@@ -2,6 +2,7 @@
 //   網址都以 /<密碼>/ 開頭。密碼是 Worker 的 secret（DL_TOKEN：12-26 那條舊連結；UE_TOKEN：安裝版），不寫在 repo；不對一律 404，不列清單、不給搜尋引擎收。
 //   /<密碼>/                    下載頁（還沒有版本時寫「新的安裝版製作中」）
 //   /<密碼>/AzureRequiem-Setup.exe  小安裝程式；下載時把這次用的網址接在檔尾，安裝程式就知道去哪裡抓，repo 和打包電腦都不用知道密碼
+//   /<密碼>/ue/video/<檔名>.mp4   實測錄影原檔（Drive 的上傳工具一個檔只能約 7 MB），手機可以直接播，也能快轉
 //   /<密碼>/ue/manifest.json、/<密碼>/ue/parts/<雜湊>.bin   清單和分片
 const HEAD = { 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
 const none = () => new Response('404', { status: 404, headers: { ...HEAD, 'Cache-Control': 'no-store' } });
@@ -47,6 +48,17 @@ async function object(req, env, key) {
   return new Response(o.body || null, { headers: { ...HEAD, 'Content-Type': key.endsWith('.json') ? 'application/json' : 'application/octet-stream', 'Content-Length': String(o.size), 'Cache-Control': key.endsWith('.json') ? 'no-store' : 'private, max-age=31536000, immutable', ETag: o.httpEtag } });
 }
 
+// 影片：照 Range 只送要的那段（手機播放、快轉要靠它）
+async function video(req, env, key) {
+  const head = await env.BUCKET.head(key); if (!head) return none();
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('Range') || ''), n = head.size; let a = 0, b = n - 1; const part = m && (m[1] || m[2]);
+  if (part) { if (m[1]) { a = +m[1]; if (m[2]) b = Math.min(b, +m[2]); } else a = Math.max(0, n - +m[2]); }
+  const h = { ...HEAD, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400', ETag: head.httpEtag };
+  if (part && a > b) return new Response(null, { status: 416, headers: { ...h, 'Content-Range': `bytes */${n}` } });
+  h['Content-Length'] = String(b - a + 1); if (part) h['Content-Range'] = `bytes ${a}-${b}/${n}`;
+  const o = req.method === 'HEAD' ? null : await env.BUCKET.get(key, { range: { offset: a, length: b - a + 1 } }); return new Response(o && o.body, { status: part ? 206 : 200, headers: h });
+}
+
 const KEY = /^ue\/(manifest\.json|parts\/[0-9a-f]{32}\.bin)$/;
 export default {
   async fetch(req, env) {
@@ -56,6 +68,7 @@ export default {
     if (i < 0) return new Response(null, { status: 302, headers: { ...HEAD, Location: url.pathname + '/' } });
     if (rest === '') return html(await manifest(env), 200);
     if (rest === SETUP) return setup(req, env, url.origin + '/' + token + '/');
+    if (/^ue\/video\/[\w.-]+\.mp4$/.test(rest)) return video(req, env, rest);
     if (KEY.test(rest)) return object(req, env, rest);
     return /\.exe$/i.test(rest) ? html(null, 404) : none();      // 以前那個單一安裝檔的連結
   },
