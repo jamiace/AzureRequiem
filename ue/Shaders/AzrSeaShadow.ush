@@ -14,14 +14,14 @@ static const float AZRSS_K = 0.1125;      // 0.75 ×（1 − 0.85）：雲滴把
 //   sinEl＝太陽仰角的正弦
 float AzrSea_Through(float tau, float sinEl) { return 0.31 + 0.69 / (1.0 + lerp(1.7, 0.8, smoothstep(0.42, 0.90, sinEl)) * tau); }
 static const float AZRSS_PIX = 45.0;      // 讀多糊（m），固定一個值：不看鏡頭遠近，影子才不會跟著鏡頭變。太陽有半度寬、光在雲裡又會往旁邊散，影子邊本來就軟，不用讀更細
-// 從一點（東、北、離海面多高，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，順著地球彎。山頂高過雲底時從山頂開始走
+// 從一點（東、北、離海面多高，m，已扣掉風）往光源走，累積的光學厚度。只看這一點在世界的哪裡，完全不看鏡頭：高度從這一點的海面算起，世界是平的。山頂高過雲底時從山頂開始走
 // n＝最多走幾步。太陽 2 度以下一條線要走兩百公里，160 步走不完雲層（會誤以為曬得到），量雲底曬到幾成（AzrCloudPass.usf 的 LitCS）用 600
 float AzrSea_TauN(float3 M, float3 L, int n, AZRV_ARGS)
 {
 	float t = max((AZRV_Z0 - M.z) / L.z, 0.0), tEnd = (AZRV_Z0 + AZRV_H - M.z) / L.z, od = 0.0;
 	for (int k = 0; k < n && t < tEnd && od < 60.0; k++)
 	{
-		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, M.z + L.z * t + (h.x * h.x + h.y * h.y) / 12720000.0);
+		float2 h = F2(L.x * t, L.y * t); float3 m = F3(M.x + h.x, M.y + h.y, M.z + L.z * t);
 		float s = AzrVol_Dist(m, AZRSS_PIX, AZRV_PASS);
 		if (s < -40.0) { t += max(-s - 20.0, 30.0); continue; }      // 離雲還很遠：貼圖存的就是離雲面幾公尺，直接跳過去
 		float st = clamp(30.0 + 0.6 * abs(s), 40.0, 120.0);      // 雲邊走細、雲心走粗：步子太粗，低太陽的影子會起一圈圈的紋
@@ -30,7 +30,6 @@ float AzrSea_TauN(float3 M, float3 L, int n, AZRV_ARGS)
 	return od;
 }
 float AzrSea_Tau(float3 M, float3 L, AZRV_ARGS) { return AzrSea_TauN(M, L, 160, AZRV_PASS); }
-#ifndef AZR_CPP
 // ---- 雲影圖：雲底以下，照到這一點的陽光只看它從哪裡穿過雲，跟這一點多高無關。所以先把「穿過 AZRSM_ZA 高度的哪一點 → 剩幾成陽光」畫成圖（M_AzrCloudShadowMap），每點查一次，不必各自走 14～94 步。
 //   圖固定在雲上（座標已扣掉風），一格 21 m、外圈 85 m 和 170 m。離線比過（正午、太陽 15 度）：21 m 查圖和逐步走差 .005，跟逐步走自己的誤差一樣大；42 m 就差到 .012 以上
 //   導演程式（AzrCloudShadowMap.cpp）每格畫一小塊，三張輪流，前後兩張之間慢慢混。數字和 AzrCloudShadowMap.cpp 一起改
@@ -38,32 +37,44 @@ static const float AZRSM_ZA = 1300.0;      // 對準的高度（m）：太陽移
 static const float AZRSM_S0 = 86016.0;      // 內圈一邊（m）＝4096 × 21
 static const float AZRSM_S1 = 174080.0;      // 中圈＝2048 × 85
 static const float AZRSM_S2 = 348160.0;      // 外圈＝2048 × 170
+// azr.CloudShadowAlong：圖轉成 x 對準太陽方位，順光方向只用 2 sin 仰角倍的格。同一條光線不管打到哪裡都是同一個值，地上順光移 d，光線只橫移 d × sin 仰角，所以光線之間仍不到 21 m，沒有變粗。
+//   Turn＝這張圖的整數（AzrCloudShadowMap.cpp 的 ShTurn）：順光格數 ÷ 8 ＋ 128 ×（方位，一圈 4096 份）；0＝不轉、不省
+float2 AzrSM_Axis(float Turn) { float a = floor(Turn / 128.0 + 0.0001) * (6.2831853 / 4096.0); return Turn > 0.5 ? F2(cos(a), sin(a)) : F2(1.0, 0.0); }
+float2 AzrSM_Rot(float2 p, float Turn) { float2 e = AzrSM_Axis(Turn); return F2(p.x * e.x + p.y * e.y, p.y * e.x - p.x * e.y); }
+// 圖上這一格的光線打到海面的哪裡。Uv 0～1 是這一圈的整張；Sq＝中心東、中心北、邊長（m）、Turn
+float3 AzrSM_At(float2 Uv, float4 Sq, float3 L)
+{
+	float2 e = AzrSM_Axis(Sq.w); float k = AZRSM_ZA / L.z, x = (Uv.x - 0.5) * Sq.z, y = (Uv.y - 0.5) * Sq.z;
+	return F3(Sq.x + x * e.x - y * e.y - L.x * k, Sq.y + x * e.y + y * e.x - L.y * k, 0.0);
+}
+#ifndef AZR_CPP
 #define AZRSM_ARGS Texture2D ShA, Texture2D ShB, float4 ShC, float4 ShW
 #define AZRSM_PASS ShA, ShB, ShC, ShW
-// 畫圖用：Uv 0～1 是這一圈的整張；Sq＝中心東、中心北、邊長（m）
-float AzrSM_Draw(float2 Uv, float3 Sq, float3 L, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
+// 畫圖用
+float AzrSM_Draw(float2 Uv, float4 Sq, float3 L, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
 {
-	float k = AZRSM_ZA / L.z; float3 M = F3(Sq.x + (Uv.x - 0.5) * Sq.z - L.x * k, Sq.y + (Uv.y - 0.5) * Sq.z - L.y * k, 0.0);
+	float3 M = AzrSM_At(Uv, Sq, L);
 	float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS);
 	return lit;
 }
 // 圖的排法：4096×6144，上面 4096×4096 是內圈，下面左右各 2048×2048 是中圈、外圈
-float AzrSM_Read(Texture2D T, SamplerState TS, float2 p)
+float AzrSM_Read(Texture2D T, SamplerState TS, float2 p, float Turn)
 {
+	p = AzrSM_Rot(p, Turn); float n = Turn > 0.5 ? (Turn - 128.0 * floor(Turn / 128.0 + 0.0001)) / 64.0 : 1.0;      // n＝順光方向用到幾成的格
 	float d = max(abs(p.x), abs(p.y)), a = smoothstep(0.44, 0.48, d / AZRSM_S0), b = smoothstep(0.44, 0.48, d / AZRSM_S1), v = 0.0;
-	if (a < 1.0) v += (1.0 - a) * T.SampleLevel(TS, (p / AZRSM_S0 + 0.5) * float2(1.0, 0.6666667), 0).r;
-	if (a > 0.0 && b < 1.0) v += a * (1.0 - b) * T.SampleLevel(TS, (p / AZRSM_S1 + 0.5) * float2(0.5, 0.3333333) + float2(0.0, 0.6666667), 0).r;
-	if (b > 0.0) v += b * T.SampleLevel(TS, (p / AZRSM_S2 + 0.5) * float2(0.5, 0.3333333) + float2(0.5, 0.6666667), 0).r;
+	if (a < 1.0) v += (1.0 - a) * T.SampleLevel(TS, (p / AZRSM_S0 + 0.5) * float2(n, 0.6666667), 0).r;
+	if (a > 0.0 && b < 1.0) v += a * (1.0 - b) * T.SampleLevel(TS, (p / AZRSM_S1 + 0.5) * float2(0.5 * n, 0.3333333) + float2(0.0, 0.6666667), 0).r;
+	if (b > 0.0) v += b * T.SampleLevel(TS, (p / AZRSM_S2 + 0.5) * float2(0.5 * n, 0.3333333) + float2(0.5, 0.6666667), 0).r;
 	return v;
 }
 // 被照的一點收到幾成陽光。VolOn：1＝固定立體雲、2＝再加上層雲（中層雲、卷雲絲、薄雲，在很高的地方先擋一次，低雲再擋一次）；K＝雲影濃度 0～1。太陽快落海時（仰角 3 度以下）慢慢收掉，不會一格消失
-//   ShC＝兩張圖的中心（東、北、東、北）；ShW.x＝第二張佔幾成、ShW.y＝圖能用幾成（0＝還沒畫好，照舊逐步走）
+//   ShC＝兩張圖的中心（東、北、東、北）；ShW.z、w＝兩張圖各轉多少（Turn）；ShW.x＝第二張佔幾成、ShW.y＝圖能用幾成（0＝還沒畫好，照舊逐步走）
 float AzrSun_Vol(float3 M, float3 L, float VolOn, float K, Texture3D VolS, Texture3D VolV, AZRSM_ARGS, AZRH_ARGS)
 {
 	K *= smoothstep(0.02, 0.05, L.z); if (K <= 0.0) return 1.0;
-	float2 p = M.xy + L.xy * ((AZRSM_ZA - M.z) / L.z); float4 q = abs(p.xyxy - ShC); float w = max(max(q.x, q.y), max(q.z, q.w)) > 0.48 * AZRSM_S2 ? 0.0 : ShW.y * saturate((AZRV_Z0 - M.z) / 60.0), lit = 1.0;      // 高過雲底的山頂上面只剩一部分的雲，圖不能用；雲底下 60 m 內慢慢換，山坡上才沒有一條線
+	float2 p = M.xy + L.xy * ((AZRSM_ZA - M.z) / L.z); float4 q = abs(float4(AzrSM_Rot(p - ShC.xy, ShW.z), AzrSM_Rot(p - ShC.zw, ShW.w))); float w = max(max(q.x, q.y), max(q.z, q.w)) > 0.48 * AZRSM_S2 ? 0.0 : ShW.y * saturate((AZRV_Z0 - M.z) / 60.0), lit = 1.0;      // 高過雲底的山頂上面只剩一部分的雲，圖不能用；雲底下 60 m 內慢慢換，山坡上才沒有一條線
 	[branch] if (w < 1.0) { lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS); }
-	[branch] if (w > 0.0) lit = lerp(lit, lerp(AzrSM_Read(ShA, Smp, p - ShC.xy), AzrSM_Read(ShB, Smp, p - ShC.zw), ShW.x), w);
+	[branch] if (w > 0.0) lit = lerp(lit, lerp(AzrSM_Read(ShA, Smp, p - ShC.xy, ShW.z), AzrSM_Read(ShB, Smp, p - ShC.zw, ShW.w), ShW.x), w);
 	return lerp(1.0, lit, K);
 }
 // 掛在太陽上的材質（Light Function）用。WCm：引擎座標（X＝北、Y＝東，cm，已還原成平面座標）；SunD：指向太陽（引擎座標）；WindM：東、北

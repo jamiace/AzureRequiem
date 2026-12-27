@@ -10,6 +10,8 @@
 #include "AzrWeatherDirector.h"
 #include "ContentStreaming.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
@@ -149,6 +151,12 @@ void AAzrShotRunner::SavePerf()
 	R += FString::Printf(TEXT("路線 %.0f 秒，起飛 %.0f 秒後開始計時。每組先暖機一整趟；計時中有編譯或載入的那一趟作廢重飛。\nr.VSync %s、t.MaxFPS %s、r.ScreenPercentage %s、r.TSR.History.ScreenPercentage %s、azr.CloudVol %s、azr.CloudPass %s、azr.CloudHigh %s、azr.CloudPass.Fast %s\n\n"),
 	                     FlyArgs[2], PerfSkip, *CvarNow(TEXT("r.VSync")), *CvarNow(TEXT("t.MaxFPS")), *CvarNow(TEXT("r.ScreenPercentage")),
 	                     *CvarNow(TEXT("r.TSR.History.ScreenPercentage")), *CvarNow(TEXT("azr.CloudVol")), *CvarNow(TEXT("azr.CloudPass")), *CvarNow(TEXT("azr.CloudHigh")), *CvarNow(TEXT("azr.CloudPass.Fast")));
+	// 真正的畫面大小：Windows 的顯示縮放會把視窗縮小（12-27 有兩批量到 1536×864 卻當成 1920×1080）
+	FVector2D View(0, 0);
+	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(View);
+	const bool bHd = FMath::RoundToInt(View.X) == 1920 && FMath::RoundToInt(View.Y) == 1080;
+	R += FString::Printf(TEXT("實際畫面 %.0f×%.0f%s\n\n"), View.X, View.Y, bHd ? TEXT("") : TEXT("　**不是 1920×1080，這份數字不能用**"));
+	if (!bHd) UE_LOG(LogAzrPerf, Error, TEXT("實際畫面 %.0f×%.0f，不是 1920×1080"), View.X, View.Y);
 	for (const FPerfSet& S : PerfSets) R += FString::Printf(TEXT("- %s：%s\n"), *S.Name, S.Cmds.Num() ? *FString::Join(S.Cmds, TEXT("；")) : TEXT("不改開關"));
 	R += TEXT("\n| 趟 | 組 | 輪 | 中位 | 平均 | 最慢 1% | 最慢一格 | 顯示卡中位 | 格數 | 起飛前等（秒） | 算數嗎 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
 	TArray<TArray<double>> Med;      // [組][輪]，沒有就是 0

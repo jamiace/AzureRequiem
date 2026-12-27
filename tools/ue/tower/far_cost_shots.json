@@ -37,7 +37,6 @@
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 190,
     "CloudRealKitFar": 1,
     "CloudRealKitFarMid": 1
@@ -85,7 +84,6 @@
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 100,
     "CloudRealKitFar": 0,
     "CloudRealKitFarMid": 0
@@ -133,7 +131,6 @@
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 190,
     "CloudRealKitFar": 1,
     "CloudRealKitFarMid": 1,
@@ -209,7 +206,6 @@
     "CloudRealKitLit": 2,
     "SunCloudLight": 4,
     "CloudRealKitHaze": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12
@@ -284,7 +280,6 @@
     "CloudRealKitLit": 2,
     "SunCloudLight": 4,
     "CloudRealKitHaze": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitFar": 0,
     "SunDiskBrightness": 0.12,
@@ -360,7 +355,6 @@
     "CloudRealKitLit": 2,
     "SunCloudLight": 4,
     "CloudRealKitHaze": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12,
@@ -409,7 +403,6 @@
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 190,
     "CloudRealKitFar": 1,
     "CloudRealKitFarMid": 1
@@ -460,7 +453,6 @@
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 190,
     "CloudRealKitFar": 1,
     "CloudRealKitFarMid": 1
@@ -538,7 +530,6 @@
     "CloudRealKitLit": 2,
     "SunCloudLight": 4,
     "CloudRealKitHaze": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12
@@ -616,7 +607,6 @@
     "CloudRealKitLit": 2,
     "SunCloudLight": 4,
     "CloudRealKitHaze": 0,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudRealKitFar": 1,
     "SunDiskBrightness": 0.12
@@ -667,7 +657,6 @@
     "SkyRealHorizon": 3,
     "CloudRealKitDayTone": 0,
     "CloudRealKitDayVeil": 0,
-    "CloudRealKitRound": 1,
     "CloudTracingMaxKm": 190,
     "CloudRealKitFar": 1,
     "CloudRealKitFarMid": 1

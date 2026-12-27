@@ -52,6 +52,7 @@ POST_USH = "/Project/AzrWeather/AzrPost.ush"
 HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 NIGHT_USH = "/Project/AzrWeather/AzrNight.ush"
 FAR_USH = "/Project/AzrWeather/AzrFarPano.ush"      # 約 12 km 以外的雲的遠景圖，也疊在夜空球上
+FLATSKY_USH = "/Project/AzrWeather/AzrFlatSky.ush"      # 平的世界和天空怎麼接（ue/docs/flat-world.md）
 HORIZON_USH = "/Project/AzrWeather/AzrHorizon.ush"      # 海平線遠方積雲，疊在夜空球上
 NIGHT_PATH = ROOT + "/Materials/M_AzrNightSky"      # 第七輪：網頁夜空球（AAzrWeatherDirector NightSkyMaterialPath）
 SKY_TEX_DIR = ROOT + "/Textures/Sky"
@@ -888,6 +889,8 @@ def build_night_sky_material(mpc):
     if tex is None:
         tex = EAL.load_asset("/Engine/EngineResources/Black.Black")
     cv = g.node(unreal.MaterialExpressionCameraVectorWS, -900)
+    camcm = g.node(unreal.MaterialExpressionCameraPositionWS, -900)
+    look = g.custom("天空抬到平的海平線", "return AzrFlatSky_Dir(-normalize(CamVec), CamCm.z * 0.01, AzrFlatSky_K(ResolvedView.AtmosphereLightDirection[0].z));", [("CamVec", cv), ("CamCm", camcm)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
     vl_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereViewLuminance", None)
     ld_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereLightDiskLuminance", None)
     inputs = [("CamVec", cv), ("Galaxy", g.texobj(tex))]
@@ -896,16 +899,15 @@ def build_night_sky_material(mpc):
         fail("找不到 Sky Atmosphere View Luminance 節點：夜空球的白天成分是黑的（暮光時天空會變暗）/ no view luminance node")
     else:
         vl = g.node(vl_cls, -900)
-        # 地平線以下改取地平線上面一點的天空色：不然那裡是行星地面（暮光時暗紅、夜裡全黑），海平線會有一條黑帶
-        up = g.custom("地平線以下取地平線的天空色", "return AzrHorizon_SkyDir(-normalize(CamVec), CamCm.z * 0.01);", [("CamVec", cv), ("CamCm", g.node(unreal.MaterialExpressionCameraPositionWS, -900))], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=HORIZON_USH)
-        if not any(MEL.connect_material_expressions(up, "", vl, pin) for pin in ("WorldDirection", "World Direction", "Direction")):
+        # 世界是平的：把天空抬到海平線剛好在 0 度；0 度以下拿海平線的顏色，不會查到大氣那顆球的地面（一條黑帶）
+        if not any(MEL.connect_material_expressions(look, "", vl, pin) for pin in ("WorldDirection", "World Direction", "Direction")):
             fail("View Luminance 節點沒有方向輸入：地平線以下是行星地面的顏色")
         inputs.append(("ViewLum", vl))
         phys.append("ViewLum.rgb")
     if ld_cls is None:
         fail("找不到 Sky Atmosphere Light Disk Luminance 節點：夜空球蓋住的太陽沒有日盤 / no light disk node")
     else:
-        ld = g.node(ld_cls, -900)
+        ld = g.node(ld_cls, -900)      # 圓盤就畫在打光用的方向，不搬
         try:
             ld.set_editor_property("light_index", 0)
         except Exception:

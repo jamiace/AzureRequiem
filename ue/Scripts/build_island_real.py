@@ -5,7 +5,6 @@ import os, sys
 import unreal as U
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_weather_content as bw
-import azr_far_bend as far_bend
 
 SRC = os.environ.get("AZR_GROVE_DIR", "D:/Azure_Unreal/ue_data/grove")
 USH, HAZE = "/Project/AzrWeather/AzrIslandReal.ush", "/Project/AzrWeather/AzrHaze.ush"
@@ -22,15 +21,19 @@ def material(name, mpc, build, **props):
     build(bw.Graph(mat, mpc))
     for err in (bw.MEL.recompile_material(mat) or []):
         bw.fail("材質編譯錯誤 %s：%s" % (name, err))
+    mat.set_editor_property("max_world_position_offset_displacement", 0.0)      # 以前往下彎時開到 4,200 m，會讓 Nanite 剔不掉東西；世界改平以後沒有位移
     bw.EAL.save_loaded_asset(mat)
-    far_bend.tiers(mat)
+    for k in range(7):      # 以前照距離換的位移上限實例，不用了
+        p = "%s/Materials/%s_W%d" % (bw.ROOT, name, k)
+        if bw.EAL.does_asset_exist(p) and not bw.EAL.delete_asset(p):
+            bw.fail("刪不掉舊的 " + p)
     return mat
 
 
 def night(g, base, n):
     """網頁黃昏到夜裡的半球環境光（白天是 0），和 M_AzrIslandTerrain 相同"""
     return g.custom("夜間環境光", "float K = 1.0 - exp(-length(W - Cam) * 0.01 * NA.w); float Tw = smoothstep(-0.26, -0.12, SunD.z); float3 Bn = lerp(Base, dot(Base, float3(0.2126, 0.7152, 0.0722)), 0.55 * Tw) * lerp(1.0, 0.42, Tw); return lerp(AzrHaze_WebGroundAmbient(Bn, N, Sky, Ground), NA.rgb * lerp(float3(3.4, 3.4, 3.4), float3(1.75, 0.80, 0.85), Tw), K);",
-                    [("W", far_bend.rest(g)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
+                    [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
 
 
 def back(g, wp, cam):
@@ -83,8 +86,7 @@ def near(g, base, nrm, rock, wp, vn):
 
 def terrain(g, one=False, detail=True):
     """one＝地表函式一個像素只算一次、五個輸出一起拿（原本每個輸出各呼叫一次）；detail＝要不要近景細節（關掉只給量時間用）"""
-    far_bend.wire(g, g.mat)      # 40 km 外跟著海面往下彎；底下的世界座標都用還原過的（far_bend.rest）
-    wp, vn = far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800)
+    wp, vn = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
     ins = [("Map", m), ("W", wp), ("N0", vn)]
     if one:
@@ -114,8 +116,7 @@ def terrain(g, one=False, detail=True):
 
 
 def grove(g):
-    far_bend.wire(g, g.mat)
-    wp, vn, uv = far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800), g.node(U.MaterialExpressionTextureCoordinate, -1800)
+    wp, vn, uv = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800), g.node(U.MaterialExpressionTextureCoordinate, -1800)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
     base = g.custom("樹：底色", "return AzrGrove_Base(W, UV.x, AzrGrove_Vis(1.0 - UV.y, W, Cam, SunD.z));      // 匯入 OBJ 時 V 上下顛倒", [("W", wp), ("UV", uv), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
     base = g.custom("樹：遠處收成草坡的顏色", "return AzrGrove_Far(B, W, Cam, SunD.z);", [("B", base), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
@@ -181,8 +182,6 @@ def main():
     if TESTS:      # 省時間的候選與量測用（tools/ue/island_perf/README.md）；遊戲預設不用，量過、並排過才換上
         material("M_AzrIslandReal_NoNear", mpc, lambda g: terrain(g, detail=False), **isle)
         meshes(grove_mat, "SM_AzrGroveVox_", U.NaniteShapePreservation.VOXELIZE)
-    for p in far_bend.audit():
-        bw.fail("遠處下彎漏接：%s（登記或接上，見 ue/docs/far-bend.md）" % p)
     bw.log("島與樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))
 
 

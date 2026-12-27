@@ -4,7 +4,6 @@
 //         隔一個格子大小的浪不相關（不重複）、順風方向的斜率比較大、粗糙度隨距離變大且有上下限、
 //         岸邊：100 m 內碧綠、往外漸漸深藍、淺水沒有長浪、碎浪只在岸邊、白浪跟著浪峰、遠處白浪＝平均覆蓋率
 #include "ocean_v2_shim.h"
-#include "AzrFarBend_cpu.h"
 #include "AzrOcean_cpu.h"
 #include "AzrOceanV2_cpu.h"
 #include <cstdio>
@@ -16,7 +15,7 @@ static void check(bool ok, const std::string& w) { g_n++; if (!ok) { g_fail++; s
 
 struct Mode { int iu, iv; float a, ph; };
 static Texture3D g_A[3], g_B[3];
-static Texture2D g_shore, g_rows;
+static Texture2D g_shore, g_sky2, g_noise;
 static Texture3D g_isle;
 static SamplerState g_s;
 
@@ -62,7 +61,7 @@ static float3 Wpo(const Cfg& c, double xM, double yM, float T) {
   return AzrOceanV2_WPO(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_shore, g_s, float3(float(xM * 100), float(yM * 100), 0), float3(0, 0, 0), T, c.W, c.Gain, c.Sh, c.Mi, c.Box, 1e7f);
 }
 static AzrV2Out Surf(const Cfg& c, double xM, double yM, float T, float3 camRel = float3(0, 0, -30000), float sunElev = 30.f) {
-  return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, g_rows, g_s, g_isle, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
+  return AzrOceanV2_Surface(g_A[0], g_s, g_B[0], g_s, g_A[1], g_s, g_B[1], g_s, g_A[2], g_s, g_B[2], g_s, g_shore, g_s, g_isle, g_s, g_sky2, g_s, g_noise, g_s, float3(float(xM * 100), float(yM * 100), 0), camRel, T,
                             c.W, c.Gain, c.Fm, c.Sh, c.Mi, c.Box, float3(0.0001f, 0.0002f, 0.0003f), float3(0.00004f, 0.0001f, 0.0003f), float3(0.004f, 0.0009f, 0.001f), float3(0.0033f, 0.0016f, 0.0011f),
                             float4(-0.5f, 0.3f, 0.5f, sunElev), float3(60000, 60000, 60000));
 }

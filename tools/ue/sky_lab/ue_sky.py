@@ -437,13 +437,38 @@ def cloud_swatches(s, h_cloud=2.0, az=40.0, el=12.0, dist=15.0, h_cam=0.3):
     return raw * th + ins
 
 
+def skydip(h):
+    """大氣那顆球的海平線在平視線下幾度（h＝km）。只算天空顏色用；海、雲、島都是平的，海平線在 0 度"""
+    return np.degrees(np.arctan(np.sqrt(h * (2 * RB + h)) / RB))
+
+
+# 以下四個同 ue/Shaders/AzrFlatSky.ush，改了要一起改。sunel＝打光用的太陽仰角（度），h＝km
+def flatk(sunel):
+    """天空抬幾成：太陽 5 度以下 1，15 度以上 0"""
+    x = np.clip((np.sin(np.radians(sunel)) - .0872) / (.2588 - .0872), 0, 1); return float(1 - x * x * (3 - 2 * x))
+
+
+def flatalt(h, k):
+    """算天空顏色時當作飛多高（km）"""
+    return h / (1 + k * h / 8.860)
+
+
+def lift(el, h, k):
+    """畫面上的仰角 → 去大氣裡查的仰角"""
+    e = np.maximum(el, 0.); f = np.clip(1 - np.radians(e) / .70, 0, 1)
+    return e - k * (skydip(h) - np.degrees(.0009)) * f * f
+
+
+def flatel(el, h, k, sun=False):
+    """畫面上的仰角（或太陽、月亮的仰角）→ 重算的那張表裡的仰角（鏡頭在 flatalt(h, k)）。照海平線到天頂的比例對，同 AzrSkyView.usf 和 AzrCloudPass.cpp 的 FlatSkyLight"""
+    q = lift(el, h, k) + (np.minimum(el, 0.) if sun else 0.); keep = k * max(skydip(min(h, .122)) - np.degrees(.0009), 0.) * np.clip(1 - np.radians(np.maximum(el, 0.)) / .70, 0, 1) ** 2 if sun else 0.      # 太陽少放低 400 ft 那 0.3 度，認可的日落 08、09 才不變
+    return keep + 90 - (90 - q) * (90 + skydip(flatalt(h, k))) / (90 + skydip(h))
+
+
 def sea_radiance(s, az, dep, h=0.3, rough=0.12):
     """外海（藍水）往下看 dep 度的亮度：粗糙海面反射天空＋水體散射＋空氣透視。沒有太陽倒影光帶、浪花"""
     az, dep = np.broadcast_arrays(np.asarray(az, float), np.asarray(dep, float))
-    r = RB + h; mu = -np.sin(np.radians(dep))
-    disc = r * r * (mu * mu - 1) + RB * RB
-    dist = -r * mu - np.sqrt(np.maximum(disc, 0))
-    inc = np.degrees(np.arcsin(np.clip((r * np.sin(np.radians(dep)) - 0) / RB, 0, 1)))
+    dist = np.minimum(h / np.maximum(np.sin(np.radians(dep)), 1e-6), 1600.)
     ci = np.maximum(np.sin(np.radians(dep)), rough)      # 掠射角被浪的坡度限制
     F = (0.02 + 0.98 * (1 - ci) ** 5) * s.p["Material"]["OceanReflection"]
     refl = sum(s.sky(az, np.clip(dep + k, 1.5, 88), 0.01, 20) for k in (4.0, 12.0, 24.0)) / 3

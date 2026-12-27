@@ -666,7 +666,7 @@ void BuildIsleTabDir(const ShoreField& sf, int a, float* out) {
         t += step;
       }
       float* o = out + (size_t(j) * n + i) * 3;
-      o[0] = float(best); o[1] = float(tb); o[2] = float(ts);
+      o[0] = float(best); o[1] = float(best * tb); o[2] = float(best * ts);      // 距離先乘上正切：和看不到島的格（0）內插時，除回去才不會變短
     }
 }
 
