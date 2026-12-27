@@ -34,9 +34,14 @@ double TrueSunHaze(double sunElDeg);
 inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScatter = .010, kTrueSunDayMieAbsorb = .0010, kTrueSunDayMieKm = 5.0;
 double TrueSunDayHaze(double sunElDeg);
 double TrueSunLowDay(double sunElDeg);
-/** 白天的天空（同 light.py 的 CLEAR；對導演認可的 基準_平常白天05 配的）：散射、吸收、顏色、厚度 km、臭氧；幾成由 TrueSunClear 決定 */
+/** 超級好天氣的天空（同 light.py 的 CLEAR；對導演認可的 基準_平常白天05 配的）：散射、吸收、顏色、厚度 km、臭氧；幾成由 TrueSunClear 決定 */
 inline constexpr double kTrueSunClearMie[3] = {1.0, 1.0, .60}, kTrueSunClearScatter = .0105, kTrueSunClearAbsorb = .00105, kTrueSunClearKm = 2.98, kTrueSunClearRayleigh[3] = {.0074, .0144, .0332}, kTrueSunClearOzone[3] = {.00043, .0021, .00004};
 inline constexpr double kTrueSunClearSun = .75, kTrueSunClearVol = 1.8, kTrueSunClearLid = .25;      // 陽光乘幾成：雲海、晴天那份雲；晴天頭上的雲灑下來的光剩幾成
+/** 超級好天氣開幾成（0～1），預設 0＝平常的白天（導演 12-28 02:28 選的那張，ROG a86cfc50）。只在遊戲執行緒用 */
+void SetTrueSunVivid(double amount);
+double TrueSunVivid();
+/** 太陽 11 度以下 0、20 度以上 1：只動白天、不動日落和夜裡的東西都乘這個 */
+double TrueSunDayRamp(double sunElDeg);
 double TrueSunClear(double sunElDeg);
 /** 日落後的臭氧（同 light.py 的 TWIOZONE）；幾成由 TrueSunTwilight 決定 */
 inline constexpr double kTrueSunTwilightOzone[3] = {.0030, .00175, .0002};
