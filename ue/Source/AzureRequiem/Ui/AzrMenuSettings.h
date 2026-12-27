@@ -23,6 +23,7 @@ struct FSettings
 	bool invertPitch = false, vibration = true, adaptiveTriggers = true, voice = true, cameraShake = true, showFps = true;
 	double sensitivity = 1, deadzone = .12, triggerThreshold = .08, abThreshold = .92, renderScale = 1;
 	double volume = 1, musicVolume = .6, flightVolume = .2, sfxVolume = 1, gunVolume = 1.6, voiceVolume = 1;
+	FString arms[3] = {TEXT("MSL"), TEXT("QAAM"), TEXT("4AAM")};      // 帶哪些飛彈：標準、特殊一、特殊二（網頁版的預設編隊）；空的＝不帶
 	TMap<FString, azr::PadBind> gamepadBindings; TMap<FString, FString> keyBindings;      // 只記改過的
 
 	azr::PadBind Pad(int32 Action) const;

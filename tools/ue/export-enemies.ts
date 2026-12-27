@@ -31,7 +31,12 @@ const CASES = [
   { name: '王牌難度，不還手，只有自己', seed: 13, difficulty: 'ace', wings: false, god: false, fight: false, orders: false, sec: 150, every: 0, at: [-6000, 3000, 0] },
   { name: '簡單難度，低空，只有自己', seed: 14, difficulty: 'easy', wings: false, god: false, fight: true, orders: false, sec: 240, every: 60, at: [-7000, 500, 3000] },
   { name: '一般難度，只有自己，沒有不死', seed: 15, difficulty: 'normal', wings: false, god: false, fight: true, orders: false, sec: 240, every: 90, at: [-9000, 2500, -2000] },
-];
+  // 其他兵裝：玩家的兩格特殊兵裝換掉，一開始就選第一格；ammo：彈數改多一點，才打得夠多次
+  { name: '核彈、廣域爆炸彈', seed: 16, difficulty: 'normal', wings: true, god: true, fight: true, orders: false, sec: 240, every: 60, at: [-9000, 2500, 0], sp: ['NUKE', 'MPBM'], ammo: 20 },
+  { name: '電磁砲、雷射', seed: 17, difficulty: 'normal', wings: true, god: true, fight: true, orders: false, sec: 240, every: 60, at: [-9000, 2500, 0], sp: ['EML', 'TLS'], ammo: 60 },
+  { name: '半主動、長程飛彈', seed: 18, difficulty: 'normal', wings: true, god: true, fight: true, orders: false, sec: 180, every: 60, at: [-9000, 2500, 0], sp: ['SAAM', 'HVAA'], ammo: 20 },
+  { name: '核彈，敵人也受電磁干擾，不帶僚機，會死', seed: 19, difficulty: 'hard', wings: false, god: false, fight: true, orders: false, sec: 200, every: 40, at: [-9000, 1200, 2000], sp: ['NUKE', 'SAAM'], ammo: 20 },
+] as { name: string; seed: number; difficulty: string; wings: boolean; god: boolean; fight: boolean; orders: boolean; sec: number; every: number; at: number[]; sp?: string[]; ammo?: number }[];
 const fd = fs.openSync(path.join(outDir, 'enemies_golden.jsonl'), 'w');
 const w = (o: any) => fs.writeSync(fd, JSON.stringify(o) + '\n');
 const name = (a: any) => (a ? a.callsign : '');
@@ -39,12 +44,13 @@ const aim = new THREE.Vector3();
 for (const c of CASES) {
   const r = defaultRoster() as any;
   Object.assign(r.settings, { story: false, groundDefenses: false, mission: 'D01', difficulty: c.difficulty, waveInterval: c.every });
-  r.allies[0].aircraft = 'F-14'; if (!c.wings) r.allies.length = 1;
+  r.allies[0].aircraft = 'F-14'; if (!c.wings) r.allies.length = 1; if (c.sp) [r.allies[0].sp1, r.allies[0].sp2] = c.sp;
   Math.random = mulberry32(c.seed);
   const sim = new Sim(r) as any;
   sim.ground = []; sim.godMode = c.god;
   Math.random = mulberry32(c.seed + 1000);
   const pl = sim.player; pl.state.pos.set(c.at[0], c.at[1], c.at[2]); sim.formUpWingmen();
+  if (c.sp) { for (const q of pl.weapons.slots) q.ammo = q.maxAmmo = c.ammo; pl.weapons.cycle(); sim.retargetForWeapon(pl); }
   w({ case: c });
   const seen = new Set<string>(), count: Record<string, number> = {}; let ev: string[] = [], over = 0;
   const N = c.sec * 60; let i = 0;
@@ -56,7 +62,7 @@ for (const c of CASES) {
       hd = [Math.atan2(m.x, -m.z) * 180 / Math.PI, Math.asin(Math.max(pl.pos.y < 600 ? 0.1 : -1, m.y)) * 180 / Math.PI]; pl.state.setHeading(hd[0], hd[1]);
     }
     pl.input.pitch = 0; pl.input.roll = 0; pl.input.throttle = 0.7;
-    pl.cmdFire = c.fight && pl.weapons.hasLock() && i % 90 === 0; pl.cmdGun = c.fight && s % 6 > 3; pl.cmdFlare = pl.incoming.length > 0 && i % 45 === 0;
+    pl.cmdFire = c.fight && (pl.weapons.hasLock() || !!c.sp && !!t) && i % 90 === 0; pl.cmdGun = c.fight && s % 6 > 3; pl.cmdFlare = pl.incoming.length > 0 && i % 45 === 0;
     if (c.fight && i % 1500 === 1499) { pl.weapons.cycle(); sim.retargetForWeapon(pl); }
     if (i % 700 === 699) sim.cycleTarget(pl);
     if (c.orders && i % 1200 === 600) sim.commandWingmen(['attack', 'cover', 'formation', 'free'][Math.floor(i / 1200) % 4]);

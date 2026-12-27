@@ -425,7 +425,7 @@ void Missile::burstAt(Sim& sim, const std::string& why) {
   const WeaponDefinition* d = def;
   const double R = d->burstRadius.value_or(0), b0 = d->damage, b1 = d->burstDmg ? (*d->burstDmg)[1] : d->damage * 0.4;
   alive = false;
-  // 【待接】核彈（d.nuke）：傷害由衝擊波掃過時計算（Sim.nukeStrike）；搬過來之前先照一般廣域爆炸
+  if (d->nuke) { sim.nukeStrike(pos, *owner, *d); outcome = why; hitPart = "burst"; return; }      // 核彈：傷害由衝擊波掃過時計算
   SimEvent e = SimEvent::of("explosion"); e.pos = pos; e.size = 3; e.isMissile = true; e.mpbm = R; e.owner = owner; sim.emit(std::move(e));
   int hits = 0;
   for (Aircraft* ac : sim.hitList.empty() ? sim.aircraft : sim.hitList) {

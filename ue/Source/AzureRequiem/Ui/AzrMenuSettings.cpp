@@ -55,12 +55,14 @@ struct FNum { const TCHAR* Key; double FSettings::* V; double Lo, Hi; };
 struct FFlag { const TCHAR* Key; bool FSettings::* V; };
 static const FNum Nums[] = {{TEXT("sensitivity"), &FSettings::sensitivity, .5, 1.5}, {TEXT("deadzone"), &FSettings::deadzone, 0, .4}, {TEXT("triggerThreshold"), &FSettings::triggerThreshold, 0, .4}, {TEXT("abThreshold"), &FSettings::abThreshold, .6, 1}, {TEXT("renderScale"), &FSettings::renderScale, .7, 1},
 	{TEXT("volume"), &FSettings::volume, 0, 1}, {TEXT("musicVolume"), &FSettings::musicVolume, 0, 1}, {TEXT("flightVolume"), &FSettings::flightVolume, 0, 1}, {TEXT("sfxVolume"), &FSettings::sfxVolume, 0, 1.5}, {TEXT("gunVolume"), &FSettings::gunVolume, 0, 3}, {TEXT("voiceVolume"), &FSettings::voiceVolume, 0, 1}};
+static const TCHAR* const ArmKeys[] = {TEXT("std"), TEXT("sp1"), TEXT("sp2")};
 static const FFlag Flags[] = {{TEXT("invertPitch"), &FSettings::invertPitch}, {TEXT("vibration"), &FSettings::vibration}, {TEXT("adaptiveTriggers"), &FSettings::adaptiveTriggers}, {TEXT("voice"), &FSettings::voice}, {TEXT("cameraShake"), &FSettings::cameraShake}, {TEXT("showFps"), &FSettings::showFps}};
 
 FString FSettings::ToJson() const
 {
 	const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>(), P = MakeShared<FJsonObject>(), K = MakeShared<FJsonObject>();
 	for (const FFlag& F : Flags) O->SetBoolField(F.Key, this->*F.V); for (const FNum& N : Nums) O->SetNumberField(N.Key, FMath::RoundToDouble(this->*N.V * 1000) / 1000);
+	for (int32 I = 0; I < 3; I++) O->SetStringField(ArmKeys[I], arms[I]);
 	for (const auto& B : gamepadBindings) { const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>(); J->SetStringField(TEXT("t"), B.Value.button ? TEXT("b") : TEXT("a")); J->SetNumberField(TEXT("i"), B.Value.i); if (!B.Value.button) { J->SetNumberField(TEXT("s"), B.Value.s); J->SetBoolField(TEXT("full"), B.Value.full); } P->SetObjectField(B.Key, J); }
 	for (const auto& B : keyBindings) K->SetStringField(B.Key, B.Value);
 	O->SetObjectField(TEXT("gamepadBindings"), P); O->SetObjectField(TEXT("keyBindings"), K); FString S; FJsonSerializer::Serialize(O, TJsonWriterFactory<>::Create(&S)); return S;
@@ -69,6 +71,7 @@ bool FSettings::FromJson(const FString& Text)
 {
 	TSharedPtr<FJsonObject> O; if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), O) || !O.IsValid()) return false;
 	for (const FFlag& F : Flags) O->TryGetBoolField(F.Key, this->*F.V); double V; for (const FNum& N : Nums) if (O->TryGetNumberField(N.Key, V)) this->*N.V = FMath::Clamp(V, N.Lo, N.Hi);
+	for (int32 I = 0; I < 3; I++) O->TryGetStringField(ArmKeys[I], arms[I]);      // 認不得的名字由 FAzrCombat::Arm 換掉
 	const TSharedPtr<FJsonObject>* P;
 	if (O->TryGetObjectField(TEXT("gamepadBindings"), P))
 	{

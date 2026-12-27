@@ -1,7 +1,7 @@
 // src/game/Sim.ts 的實作：接好自由飛行、打靶場、空戰（一般模式：敵機一波一波進場，settings.story = false）。
 //   已實作：建構、名單與目標選擇、傷害、擊毀、機砲彈／飛彈／電磁砲彈／熱焰彈、敵機與僚機的 AI、波次、匿蹤、音爆事件、碰撞、邊界、勝敗、每一步的次序、威脅資訊。
 //   還沒接（位置用【待接】標出，次序照網頁版留好）：劇情導演（Director）、地面與艦艇開火（updateGround）、
-//     特殊兵裝（SpecialWeapons）、第二關（StingrayDirector）、核爆、重播紀錄。
+//     特殊兵裝（SpecialWeapons）、第二關（StingrayDirector）、重播紀錄。核爆在 AzrSimNuke.cpp。
 //   玩家的飛行：遊戲裡由 AAzrJetPawn 每 1/60 秒飛好（手感、撞地、墜毀都在那裡），這裡用 flyPlayer 把狀態抄進來；沒掛 flyPlayer 就照網頁版自己飛。
 #include "AzrSim.h"
 #include "AzrAIController.h"
@@ -453,7 +453,9 @@ void Sim::step(double dt) {
   time += dt;
   Aircraft* pl = player;
   if (!pl) return;
-  // 【待接】核爆（updateNukeWaves、updateMushrooms、updateBlast）
+  if (!nukeWaves.empty()) updateNukeWaves(dt);
+  if (!mushrooms.empty()) updateMushrooms(dt);
+  if (!blasted.empty()) updateBlast(dt);
   story.update(dt);
   // ---- 一般模式：場上敵機夠少、或距上一波夠久，就讓下一波進場（自由飛行沒有敵機）
   if (!freeFlight && result.empty() && wave < int(roster.waves.size())) {
@@ -493,9 +495,10 @@ void Sim::step(double dt) {
       if (cheats.noFlareCooldown) ac->flareCooldown = 0;
     }
     ac->prevVel.copy(ac->vel());
-    // 【待接】核爆的電磁干擾（nukeInterference、nukePowerDropout、nukeGust）、特殊兵裝的飛行狀態（sw.flight）
-    if (ac->isPlayer && flyPlayer) flyPlayer(*ac, dt); else stepFlight(ac->state, *ac->def, ac->input, dt);
-    if (ac->blastDrift.lengthSq() > 0) { ac->pos().addScaledVector(ac->blastDrift, dt); ac->blastDrift.multiplyScalar(jsm::exp(-dt * 1.35)); }
+    // 【待接】特殊兵裝的飛行狀態（sw.flight）
+    const bool outside = ac->isPlayer && flyPlayer;      // 外面飛的玩家：電磁干擾、翻滾、被推走也由外面套（FAzrCombat::Jam、Knock）
+    if (outside) flyPlayer(*ac, dt); else stepFlight(ac->state, *ac->def, nukeInput(*ac, ac->input, dt), dt);
+    if (ac->blastDrift.lengthSq() > 0) { if (!outside) ac->pos().addScaledVector(ac->blastDrift, dt); ac->blastDrift.multiplyScalar(jsm::exp(-dt * 1.35)); }
     if (dt > 1e-5) { Vector3 a; a.subVectors(ac->vel(), ac->prevVel).multiplyScalar(1 / dt); ac->accel.lerp(a, std::min(1.0, dt * 8)); }      // 加速度估計：機砲前置量用
     ac->flareCooldown = std::max(0.0, ac->flareCooldown - dt);
     if (ac->cmdFlare) deployFlares(*ac, *this, ac->coverFor);

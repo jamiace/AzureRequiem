@@ -3,9 +3,11 @@
 //   空戰：三架僚機、敵機一波一波進場（Sim/AzrAIController），畫在 AAzrPlanes，墜落的殘骸也在這裡走。地面和艦艇單位還沒接，要補的地方在 Sim/ 用【待接】標出
 #pragma once
 #include "CoreMinimal.h"
+#include "Core/AzrFxCore.h"
 #include "Core/AzrPlanePath.h"
 #include "Flight/AzrFlightCore.h"
 #include "Hud/AzrCombatHudCore.h"
+#include "Hud/AzrHudGlitch.h"
 #include "Input/AzrDualSense.h"
 #include "Input/AzrInputCore.h"
 #include "Sim/AzrRange.h"
@@ -28,6 +30,10 @@ public:
 	void Init(UWorld* World, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet);
 	/** 重新起飛：彈藥全滿、飛彈和標靶歸零 */
 	void Reset(EAzrFight InMode);
+	/** 換標準飛彈（Slot 0）、特殊兵裝（1、2）：往前或往後一種，回傳新的名字；Dir 0：只檢查，認不得的換成預設。Names 是三格現在的名字 */
+	static FString Arm(const FString (&Names)[3], int32 Slot, int32 Dir);
+	/** 帶這三種。空戰中下一次出擊才換，其他模式馬上換 */
+	void Carry(const FString (&Names)[3]);
 	/** 離開打靶場：回到進去之前那一場，彈藥、冷卻、敵機都還在 */
 	void Leave();
 	bool InBattle() const { return Mode == EAzrFight::Battle; }
@@ -62,15 +68,21 @@ public:
 	bool Tracking() const { return Keys.bTrack; }
 	bool Locked() const;
 	bool OnBigTarget() const;      // 自動測試用：選中的是 SHIP ×5
+	bool bHideMe = false;      // 看不到自機的視角（機鼻）：雷射從畫面下緣伸進來
+	/** 電磁干擾之後真正送進飛行的桿量；衝擊波把姿態和位置推了多少（網頁版寫在 Sim.step，自己這架在外面飛，所以由 AAzrJetPawn 叫） */
+	void Jam(azr::ControlInput& In, double Dt);
+	void Knock(azr::AircraftState& Air, double Dt, bool bAfter);
 	/** 讀取時：把模型先畫一份看不見的 */
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
 	FString Report() const;      // 測試紀錄用的一行
 
 private:
 	void Events();
+	void Rearm(azr::sim::UnitLoadout& L) const; FString Load[3] = {TEXT("MSL"), TEXT("QAAM"), TEXT("4AAM")};
+	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉
 	EAzrFight Mode = EAzrFight::Free;
 	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky;
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
-	TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
+	TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 };

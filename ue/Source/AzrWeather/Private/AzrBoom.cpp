@@ -19,7 +19,20 @@ static TAutoConsoleVariable<int32> CVarTrailThin(TEXT("azr.TrailThin"), 0, TEXT(
 
 static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
 static const TCHAR* const WarmArms = TEXT("曳光彈、飛彈尾焰和它照出來的光");
+static const TCHAR* const WarmHeavy = TEXT("電磁砲、雷射、焦痕、廣域爆炸彈的火球");
 static const TCHAR* const WarmFlash = TEXT("爆炸的火光照地面、照雲");
+
+namespace
+{
+/** 網頁 fireballMesh 頂點用的雜訊（h31、vn3、fbm），火球表面往外鼓多少 */
+double Hash3(double X, double Y, double Z) { const double S = FMath::Sin(X * 127.1 + Y * 311.7 + Z * 74.7) * 43758.5453; return S - FMath::FloorToDouble(S); }
+double Noise3(double X, double Y, double Z)
+{
+	const double x = FMath::FloorToDouble(X), y = FMath::FloorToDouble(Y), z = FMath::FloorToDouble(Z); const auto Sm = [](double t) { return t * t * (3 - 2 * t); }; const double u = Sm(X - x), v = Sm(Y - y), w = Sm(Z - z);
+	const auto Row = [&](double b, double c) { return FMath::Lerp(Hash3(x, y + b, z + c), Hash3(x + 1, y + b, z + c), u); }; return FMath::Lerp(FMath::Lerp(Row(0, 0), Row(1, 0), v), FMath::Lerp(Row(0, 1), Row(1, 1), v), w);
+}
+double Fbm(double X, double Y, double Z) { double A = .5, S = 0; for (int32 I = 0; I < 4; I++) { S += A * Noise3(X, Y, Z); X = X * 2.03 + 1.7; Y = Y * 2.03 + 9.2; Z = Z * 2.03 + 3.1; A *= .5; } return S; }
+}
 
 AAzrBoom::AAzrBoom()
 {
@@ -43,7 +56,7 @@ bool AAzrBoom::Build(UTextureRenderTargetCube* Env)
 	UMaterialInterface *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoom.M_AzrBoom")), *W = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrBoomWave.M_AzrBoomWave"));
 	if (!M || !W) return false;
 	Mat = UMaterialInstanceDynamic::Create(M, this); WaveMat = UMaterialInstanceDynamic::Create(W, this); if (Env) Mat->SetTextureParameterValue(TEXT("Env"), Env);
-	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); FAzrPrewarm::Get().Add(WarmPuff); FAzrPrewarm::Get().Add(WarmFlash); FAzrPrewarm::Get().Add(WarmArms); return true;
+	Mesh->SetMaterial(0, Mat); Mesh->SetMaterial(1, WaveMat); FAzrPrewarm::Get().Add(WarmPuff); FAzrPrewarm::Get().Add(WarmFlash); FAzrPrewarm::Get().Add(WarmArms); FAzrPrewarm::Get().Add(WarmHeavy); return true;
 }
 
 void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double FovVDeg, double White, bool bNose)
@@ -79,7 +92,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	const FRotationMatrix Ax(Rot); const FVector F = Ax.GetScaledAxis(EAxis::X), Rt = Ax.GetScaledAxis(EAxis::Y), Up = Ax.GetScaledAxis(EAxis::Z);
 	const double Tan = FMath::Tan(FMath::DegreesToRadians(FovVDeg / 2)), Px = 1080 / (2 * Tan), Near0 = bNose ? 12 : 2, Near1 = bNose ? 30 : 6;      // 網頁的大小上限是幾個點：以 1080 條線為準
 	const int32 ThinSet = CVarTrailThin.GetValueOnGameThread(); const bool bThin = ThinSet == 1 || (ThinSet == 2 && GFrameCounter / 10 % 2);
-	struct FQuad { uint64 Key; const Puff* Q; double Half, A; int32 K; }; TArray<FQuad> Qs;
+	struct FQuad { uint64 Key; const Puff* Q; double Half, A; int32 K; const FxSim::Burst* B = nullptr; }; TArray<FQuad> Qs;
 	for (int32 K = 0; K < KindCount; K++)
 	{
 		const PoolDef& D = Def(K);
@@ -89,19 +102,50 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 			const double Scale = K == Skirt ? 600 : Px;      // 貼地煙圈在網頁裡大小基準固定 600（沒有跟著視窗），照樣保留
 			double Want = Q.size * Scale / FMath::Max(Z, 1.0), A = Q.a * FMath::SmoothStep(Near0, Near1, Z); if (Want > D.maxPx) { A *= FMath::Max(.2, D.maxPx / Want); Want = D.maxPx; } Want = FMath::Max(Want, K == Fire ? 2.6 : K == Smoke || K == Skirt ? 1.5 : 2);
 			const double Dist = To.Size(); if (bThin && K == Smoke) { const double C = (To | FVector(Q.ax.x, Q.ax.y, Q.ax.z)) / FMath::Max(Dist, 1.0); A *= FMath::Max(.06, FMath::Sqrt(FMath::Max(0.0, 1 - C * C))); }
-			if (A < .004) continue; static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 7};
+			if (A < .004) continue; static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 8, 7};
 			const uint64 Far = D.add ? 0 : 0xfffff - FMath::Min<uint64>(0xfffff, uint64(FMath::Loge(1 + Dist) * 80000)); Qs.Add({(uint64(Band(Dist * Dist)) << 44) | (Ord[K] << 40) | (Far << 20) | (Q.serial & 0xfffff), &Q, Want * FMath::Max(Z, 1.0) / Px * .5, A, K});
 		}
 	}
+	for (const FxSim::Burst& B : Sim.bursts) { const double Q = (FVector(B.p.x, B.p.y, B.p.z) - CamM).SizeSquared(); Qs.Add({(uint64(Band(Q)) << 44) | (uint64(9) << 40), nullptr, 0, 0, 0, &B}); }
 	Qs.Sort([](const FQuad& X, const FQuad& Y) { return X.Key < Y.Key; });
 	TArray<FVector> P, N; TArray<int32> I; TArray<FVector2D> U0, U1, U2, U3; TArray<FLinearColor> C; TArray<FProcMeshTangent> T;
 	const auto Rel = [&](const P3& Q) { return FVector(Q.x, Q.y, Q.z) - CamM; };
 	const auto Vert = [&](const FVector& At, double U, double V, double K, double Cell, double A, double R, double G, double B) { P.Add(At * 100); N.Add(-F); U0.Add({U, V}); U1.Add({K, Cell}); U2.Add({A, R}); return U3.Add({G, B}); };
 	const auto Quad = [&](int32 V) { I.Append({V, V + 1, V + 2, V, V + 2, V + 3}); };
+	// 一顆球（廣域爆炸彈）：U0＝方向的北、東，A＝濃度，R＝方向的高，T、G、B 每種自己用；F1 裡的 R 是這個方向往外鼓到幾成
+	const auto Ball = [&](const FVector& O, double Rad, int32 K, int32 NU, int32 NV, bool bFront, TFunctionRef<void(const FVector& Dir, const FVector& ToCam, double& R, double& T, double& A, double& G, double& B)> F1)
+	{
+		const int32 V0 = P.Num(); TArray<bool> Seen; Seen.SetNumUninitialized((NU + 1) * (NV + 1));
+		for (int32 J = 0; J <= NV; J++) for (int32 U = 0; U <= NU; U++)
+		{
+			const double Th = J * UE_DOUBLE_PI / NV, Ph = U * 2 * UE_DOUBLE_PI / NU; const FVector Dn(FMath::Sin(Th) * FMath::Cos(Ph), FMath::Sin(Th) * FMath::Sin(Ph), FMath::Cos(Th)); double R = 1, Tm = 0, A = 0, G = 0, B = 0; F1(Dn, -(O + Dn * Rad).GetSafeNormal(), R, Tm, A, G, B);
+			const FVector At = O + Dn * (Rad * R); Seen[P.Num() - V0] = (Dn | At) < 0; Vert(At, Dn.X, Dn.Y, K, Tm, A, Dn.Z, G, B);
+		}
+		for (int32 J = 0; J < NV; J++) for (int32 U = 0; U < NU; U++) { const int32 a = J * (NU + 1) + U, b = a + 1, c = a + NU + 1, d = c + 1; if (!bFront || Seen[a] || Seen[b] || Seen[c] || Seen[d]) I.Append({V0 + a, V0 + b, V0 + c, V0 + b, V0 + d, V0 + c}); }
+	};
+	const auto Burst = [&](const FxSim::Burst& B)
+	{
+		const FxSim::BurstNow W = FxSim::At(B); const FVector O = Rel(B.p); const double S = B.t;
+		if (W.a > .004) Ball(O, W.r, 14, 64, 32, true, [&](const FVector& D, const FVector& C, double& R, double& T, double& A, double& G, double& Sd)
+		{
+			const double b = Fbm(D.Y * 2.6 + B.seed, D.Z * 2.6 + B.seed * .7 - S * .9, D.X * 2.6 + S * .4) * .7 + Fbm(D.Y * 6 + S * .7, D.Z * 6 + B.seed, D.X * 6 - S) * .3, Mu = FMath::Clamp(D | C, 0.0, 1.0);
+			R = .74 + .36 * b; T = S; A = W.a * FMath::SmoothStep(0.0, .35, Mu); G = W.heat + (b - .5) * .7 + (Mu - .6) * .8; Sd = B.seed;
+		});
+		if (W.glowA > .003) Ball(O, W.glowR, 15, 48, 24, false, [&](const FVector&, const FVector&, double&, double&, double& A, double&, double&) { A = W.glowA; });
+		if (W.shellA > .003) Ball(O, W.shellR, 16, 48, 24, false, [&](const FVector&, const FVector&, double&, double& T, double& A, double&, double&) { A = W.shellA; T = S / .9; });
+	};
+	// 雷射在地上燒的焦痕：平貼在坡面，最先畫。抬高半公尺，再往鏡頭拉近千分之三，才不會和地面搶前後
+	const auto Burned = [&](const FxSim::Burn& B, double Heat, double Char)
+	{
+		const FVector Nn(B.n.x, B.n.y, B.n.z), Hd = FVector(FMath::Cos(B.turn), FMath::Sin(B.turn), 0), X = (Hd - Nn * (Hd | Nn)).GetSafeNormal() * B.size * .5, Y = (Nn ^ X) * .8; const FVector O = (Rel(B.p) + FVector(0, 0, .5)) * .997;
+		if ((O | F) < 1) return; const int32 V = Vert(O - X - Y, 0, 0, 17, Heat, Char, B.seed, 0, 0); Vert(O + X - Y, 1, 0, 17, Heat, Char, B.seed, 0, 0); Vert(O + X + Y, 1, 1, 17, Heat, Char, B.seed, 0, 0); Vert(O - X + Y, 0, 1, 17, Heat, Char, B.seed, 0, 0); Quad(V);
+	};
+	for (const FxSim::Burn& B : Sim.burns) if (const double Ch = FxSim::BurnChar(B); Ch > 0) Burned(B, FxSim::BurnHeat(B), Ch);
 	for (const FQuad& Q : Qs)
 	{
-		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector X = Rt * Cs + Up * Sn, Y = Up * -Cs + Rt * Sn;      // 貼圖由上往下
-		const int32 V = Vert(O - X - Y, 0, 0, Q.K, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Q.K, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Q.K, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Q.K, S.cell, Q.A, S.r, S.g, S.b); Quad(V);
+		if (Q.B) { Burst(*Q.B); continue; }
+		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector Y = Up * -Cs + Rt * Sn; FVector X = Rt * Cs + Up * Sn; const int32 Id = Q.K == Flame ? 18 : Q.K; if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的
+		const int32 V = Vert(O - X - Y, 0, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Quad(V);
 	}
 	for (const Spark& S : Sim.sparks)      // 火星：沿速度拉長 .075 秒，半寬 .5 m、遠處至少距離的 .0028 倍；近處最多 .005 倍（1080 條線約 9 點寬【提案】：網頁沒有上限，從鏡頭旁飛過會變成幾十點寬的白色粗棒）
 	{
@@ -129,6 +173,27 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		const double Wh = FMath::Max(.45, Zh * .002625), We = FMath::Max(.45, Ze * .002625); const FVector Sd = E - H, Ph = (Sd ^ H).GetSafeNormal(UE_SMALL_NUMBER, Rt), Pe = (Sd ^ E).GetSafeNormal(UE_SMALL_NUMBER, Rt);
 		const int32 V = Vert(H - Ph * Wh, -Wh, Wh, 9, 0, A, 0, 0, 0); Vert(H + Ph * Wh, Wh, Wh, 9, 0, A, 0, 0, 0); Vert(E + Pe * We, We, We, 9, 1, A, 0, 0, 0); Vert(E - Pe * We, -We, We, 9, 1, A, 0, 0, 0); Quad(V);
 	};
+	// 電磁砲（網頁 slugMat：半寬 1.7 m、遠處至少距離的 .009 倍）、雷射（beamMat：4.2 m、.014 倍，再乘 .35～1 的強度）
+	const auto Ribbon = [&](const FVector& H, const FVector& E, int32 K, double Wide, double MinK, double Mul, double A, double R, double G)
+	{
+		FVector a = H, b = E; double Zh = a | F, Ze = b | F; if (Zh < .5 && Ze < .5) return; if (Zh < .5) { a = a + (b - a) * ((.5 - Zh) / (Ze - Zh)); Zh = .5; } if (Ze < .5) { b = b + (a - b) * ((.5 - Ze) / (Zh - Ze)); Ze = .5; }
+		const double Wh = FMath::Max(Wide, Zh * MinK) * Mul, We = FMath::Max(Wide, Ze * MinK) * Mul, Lh = K == 13 ? (a - H).Size() : 0, Le = K == 13 ? (b - H).Size() : 1; const FVector Sd = b - a, Ph = (Sd ^ a).GetSafeNormal(UE_SMALL_NUMBER, Rt), Pe = (Sd ^ b).GetSafeNormal(UE_SMALL_NUMBER, Rt);
+		const int32 V = Vert(a - Ph * Wh, -Wh, Wh, K, Lh, A, R, G, 0); Vert(a + Ph * Wh, Wh, Wh, K, Lh, A, R, G, 0); Vert(b + Pe * We, We, We, K, Le, A, R, G, 0); Vert(b - Pe * We, -We, We, K, Le, A, R, G, 0); Quad(V);
+	};
+	for (const FxSim::Slug& S : Sim.slugs) Ribbon(Rel(S.head), Rel(S.tail), 12, 1.7, .009, 1, 1, 0, 0);
+	const double Tb = FMath::Fmod(Time, 600.0);
+	for (const FxSim::Beam& B : Sim.beams)
+	{
+		const FVector S = Rel(B.s), E = Rel(B.e); const double L = (E - S).Size(), Mul = .35 + .65 * B.power; if (B.back <= 0) { Ribbon(E, S, 13, 4.2, .014, Mul, B.power, L, Tb); continue; }
+		// 看不到自機的視角：光束從畫面下緣外面伸進來，下寬上窄（網頁 aPow ≥ 4 那一段：下端在畫面高的 −1.32、半寬 1.55）
+		const double Zh = E | F, Z0 = .5; if (Zh < 1) continue; const double Wh = FMath::Max(4.2, Zh * .014) * Mul, W0 = 1.55 * Tan * 16 / 9 * Z0; const FVector N0 = F * Z0 - Up * (1.32 * Tan * Z0);
+		const int32 V = Vert(E - Rt * Wh, -Wh, Wh, 13, 0, B.power, L + B.back, Tb, 0); Vert(E + Rt * Wh, Wh, Wh, 13, 0, B.power, L + B.back, Tb, 0); Vert(N0 + Rt * W0, W0, W0, 13, L + B.back, B.power, L + B.back, Tb, 0); Vert(N0 - Rt * W0, -W0, W0, 13, L + B.back, B.power, L + B.back, Tb, 0); Quad(V);
+	}
+	if (bPrewarm)
+	{
+		Ribbon(F * 40, F * 41, 12, .05, 0, 1, 0, 0, 0); Ribbon(F * 40, F * 41, 13, .05, 0, 1, 0, 1, 0); FxSim::Burn B; B.p = {CamM.X + F.X * 40, CamM.Y + F.Y * 40, CamM.Z + F.Z * 40}; B.n = {0, 0, 1}; B.size = .1; Burned(B, 0, 0);
+		for (int32 K = 14; K < 17; K++) Ball(F * 40, .05, K, 6, 4, false, [](const FVector&, const FVector&, double&, double&, double&, double&, double&) {}); FAzrPrewarm::Get().Mark(WarmHeavy);
+	}
 	for (const FxSim::Tracer& B : Sim.tracers) Tracer(Rel(B.head), Rel(B.tail), 1);
 	if (bPrewarm) { FxSim::Jet J; J.tail = {CamM.X + F.X * 40, CamM.Y + F.Y * 40, CamM.Z + F.Z * 40}; J.back = {F.X, F.Y, F.Z}; Motorfire(J, 0); Tracer(F * 40, F * 41, 0); FAzrPrewarm::Get().Mark(WarmArms); }
 	if (bPrewarm)      // 鏡頭前 40 m 一片 10 公分、不透明度 0 的煙。不經過 Sim：剛冒出來的煙濃度是 0，會被上面跳過，等於沒畫（12-27 雲端查到，以前那一版就是這樣）
