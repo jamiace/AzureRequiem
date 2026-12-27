@@ -908,6 +908,7 @@ def build_ocean_v2(mpc):
                "  [branch] if (Ks < 0.999) IsC += AzrV2_IslandShade(OcShore, OcShoreSampler, P0Cm.xy * 0.01 + Id * AzrV2_gIsH.x, Box, normalize(SunDirection.xyz), SunN, SkyL) * (1.0 - Ks);\n"
                # 山到這片海之間還隔著空氣：用引擎同一份大氣透視，照倒影走的距離讀一次（畫面上那座山的顏色還沒疊空氣）
                "  float4 IsA = MaterialExpressionSkyAtmosphereAerialPerspective(Parameters, ResolvedView.TranslatedWorldCameraOrigin + float3(Id * (AzrV2_gIsH.x * 100.0), 0.0));\n"
+               "  IsA.rgb = min(IsA.rgb, AzrV2_gIsA * (1.0 - IsA.a));\n"      # 空氣再厚，也不會比海映到的海平線天更亮：旁邊的海用的就是那份天色，兩邊才對得上
                "  AzrSss += (IsC * IsA.a + IsA.rgb) * AzrV2_gIsW;\n}\n"
                "AzrIsl = Isl.rgb * (Fr * Hit) * (1.0 - S.Foam) * (OcIsleCol > 0.5 ? 1.0 - AZR_OC_K49 : 1.0);\nAzrHit = max(Hit, AzrV2_ReflDown(S.Normal, V, DistM));\n"
                "AzrHit = 1.0 - (1.0 - AzrHit) * lerp(1.0, min(1.0, 0.45 / max(Refl, 0.01)), AzrV2_gGlow);\n"      # 遠海換成同方位天色時，引擎自己的倒影不再依各天空的 OceanReflection 疊上去（1.0 的天空會整片發白）
