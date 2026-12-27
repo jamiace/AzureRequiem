@@ -44,7 +44,8 @@ static float AZR_OC_ISLECOL = 0.0;                                // 1＝日落�
 static float AzrV2_gIsB = 0.0;                                    // 山後面貼著海平線那條天有多亮
 static float3 AzrV2_gIsA = float3(0.0, 0.0, 0.0);                  // 海映到的海平線天色
 static float AzrV2_gIsW = 0.0;                                    // 島真正的顏色要乘多少加進 Sss（AzrOceanV2_Surface 寫，材質讀）
-static float3 AzrV2_gIsR = float3(0.0, 0.0, 1.0), AzrV2_gIsH = float3(0.0, 0.0, 0.0);      // 倒影方向；打中的點：水平距離 m、高度 m
+static float3 AzrV2_gIsR = float3(0.0, 0.0, 1.0);                 // 倒影方向
+static float3 AzrV2_gIsH = float3(0.0, 0.0, 0.0);                 // 打中的點：水平距離 m、高度 m
 static float AZR_OC_NOISE = 0.0;                                  // 1＝日落、夜晚浪紋和碎亮粒的雜訊查 289×289 的小圖（格子的亂數本來就每 289 格重複，答案一樣）；0＝每點現算（cvar azr.OceanNoise）
 static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
 /** 這一項有沒有被關掉（B＝上面的位元） */
