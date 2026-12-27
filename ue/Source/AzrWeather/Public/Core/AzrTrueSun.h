@@ -47,6 +47,10 @@ inline constexpr TrueSunSetAir kTrueSunSetAir[2] = {
 	{.0264, .0035, {.98, 1.0, .50}, .72, 1.2, {.0055, .0160, .0313}, {.0018, .0006, .0002}, {.80, .60, 1.19}}};
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
+/** 雲海厚的時候 17:58 的天空散射光倍率（疏雲用 kTrueSunSetAir[0].sky）：認可的 08 是疏雲，藍綠的天配金紫的雲；厚雲把金光擋掉，雲只照得到藍綠的天，整片發青（同 light.py 的 SETFACTHICK）【提案】 */
+inline constexpr double kTrueSunSetSkyThick[3] = {.95, .98, 2.12};
+/** 天空散射光乘幾倍。open＝這片雲多疏（AzrCloudOpen） */
+double TrueSunSetSky(double sunElDeg, double open, int channel);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };
@@ -71,6 +75,6 @@ TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);
 /** 角度全部是度，方位從正北順時針 */
-TrueSunLight ComputeTrueSun(double sunAzDeg, double sunElDeg, double moonAzDeg, double moonElDeg);
+TrueSunLight ComputeTrueSun(double sunAzDeg, double sunElDeg, double moonAzDeg, double moonElDeg, double open = 1.0);      // open＝這片雲多疏（AzrCloudOpen）
 
 }  // namespace azrw

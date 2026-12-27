@@ -34,10 +34,13 @@ def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1
 def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
 
 
+SETFACTHICK, OPEN = [.95, .98, 2.12], 1.      # 雲海厚的時候 17:58 那組改用的倍率（同 kTrueSunSetSkyThick）；OPEN＝這片雲多疏，frame 會填【提案】
+def setfac(e, op):      # 同 TrueSunSetSky
+    t = float(ss((op - .6) / .3)); a = np.asarray(SETFACTHICK) * (1 - t) + np.asarray(SETFAC[0]) * t; return 1 + (a * (1 - setx(e)) + np.asarray(SETFAC[1]) * setx(e) - 1) * setw(e)
 def atmo(w, d=0., t=0., o=0., e=90.):
     A = {"MieAnisotropy": .8, "MieExponentialDistribution": 1.2, **ATMO}; mix = lambda A, B, w: {**A, **{k: (np.asarray(A[k]) * (1 - w) + np.asarray(v) * w).tolist() for k, v in B.items()}}
     A = mix(mix(mix(mix(A, DAYHAZE, d), HAZE, w), dict(OtherAbsorption=TWIOZONE), t), dict(OtherAbsorption=OZONE), o)
-    return mix(A, dict(OtherAbsorption=(np.asarray(SETOZ[0]) * (1 - setx(e)) + np.asarray(SETOZ[1]) * setx(e)).tolist(), **{k: (np.asarray(v) * (1 - setx(e)) + np.asarray(SETAIR[1][k]) * setx(e)).tolist() for k, v in SETAIR[0].items()}), setw(e)) | {"SkyAndAerialPerspectiveLuminanceFactor": (1 + (np.asarray(SETFAC[0]) * (1 - setx(e)) + np.asarray(SETFAC[1]) * setx(e) - 1) * setw(e)).tolist()}
+    return mix(A, dict(OtherAbsorption=(np.asarray(SETOZ[0]) * (1 - setx(e)) + np.asarray(SETOZ[1]) * setx(e)).tolist(), **{k: (np.asarray(v) * (1 - setx(e)) + np.asarray(SETAIR[1][k]) * setx(e)).tolist() for k, v in SETAIR[0].items()}), setw(e)) | {"SkyAndAerialPerspectiveLuminanceFactor": setfac(e, OPEN).tolist()}
 
 
 MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor
@@ -64,7 +67,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 EVX = ([-30., -18.5, -15., -13.4, -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-2.2, -1.7, -1.5, -1.2, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
 DUSKEV = ([-17., -15., -13.8, -12.8, -11.5, -10.5, -9., -7.3, -5.1, -3.9, -2.6, -.3, 1.], [0., .10, .45, .95, 1.75, 2.50, 2.32, 1.90, 1.58, 1.02, .45, .30, 0.])      # 太陽仰角 → 少開幾級。EVX 只看照度，日落後補過頭：天空從 115 亮到 189，再 16 秒掉到 73；扣掉這些就一路平順變暗。同 TrueSunDuskEv【提案】
-THICKEV = ([-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15], [0, -.15, -.40, -.38, -.55, -.37, -.10, .32, .40, .27, .10, 0])      # 厚雲的傍晚多開幾級，同 AzrTrueSun.cpp 的 TrueSunThickEv【提案】
+THICKEV = ([-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15], [0, -.15, -.35, -.25, -.35, -.27, -.10, .32, .40, .27, .10, 0])      # 厚雲的傍晚多開幾級，同 AzrTrueSun.cpp 的 TrueSunThickEv【提案】
 def exposure(E, P, el=-90., open=1.): return -np.interp(el, *THICKEV) * (1 - float(ss((open - .6) / .3))) + np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el) - camera(el)["EV"] - setw(el) * (SETEV[0] + (SETEV[1] - SETEV[0]) * setx(el))      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
@@ -117,7 +120,7 @@ class Air:
     _c = {}
 
     def __init__(s, az, el, E, col=(1., 1., 1.), hz=None, dh=None, tw=None, o3=None, se=None):
-        s.az, s.el, s.E = az, el, E; s.k = U.Sky({"SunElevationDeg": el, "DirectionalLight": {"Intensity": E, "LightColor": list(col)}, "SkyAtmosphere": atmo(haze(el) if hz is None else hz, dayhaze(el) if dh is None else dh, twi(el) if tw is None else tw, oz(el) if o3 is None else o3, el if se is None else se), "PostProcess": GRADE}, ue=not HQ, ue_hq=HQ and (HQ, msrows(el if se is None else se)))
+        s.az, s.el, s.E = az, el, E; q = el if se is None else se; s.mk = setfac(q, 1.) / setfac(q, OPEN); s.k = U.Sky({"SunElevationDeg": el, "DirectionalLight": {"Intensity": E, "LightColor": list(col)}, "SkyAtmosphere": atmo(haze(el) if hz is None else hz, dayhaze(el) if dh is None else dh, twi(el) if tw is None else tw, oz(el) if o3 is None else o3, el if se is None else se), "PostProcess": GRADE}, ue=not HQ, ue_hq=HQ and (HQ, msrows(el if se is None else se)))
 
     def sky(s, az, el, h): return s.k.sky(az - s.az, el, h, 32)
     def view(s, az, el, h, sunel):      # 平的世界看到的天空：el＝畫面上的仰角。太陽放低後重算，同 AzrSkyView.usf。sunel＝太陽（不是月亮）的仰角
@@ -125,7 +128,7 @@ class Air:
         if k <= 0: return s.k.sky(az - s.az, el, h, 32)
         K = copy.copy(s.k); e = np.radians(float(U.flatel(s.el, h, k, True))); K.sun = np.array([np.cos(e), 0., np.sin(e)]); return K.sky(az - s.az, U.flatel(el, h, k), max(U.flatalt(h, k), .002), 32)
     def aerial(s, az, el, d, h): i, t = s.k.aerial(az - s.az, el, d, h, 16); return i, np.repeat(t.mean(-1, keepdims=True), 3, -1)      # 引擎的空氣透視只存一個「透過幾成」（三色平均，SkyAtmosphere.usf 的 RenderCameraAerialPerspectiveVolumeCS）。以前這裡分三色算，17:58 的濃霧擋紅綠多、擋藍少，離線就比遊戲紫，遊戲拍出來偏青綠（12-27）
-    def grid(s): a, e = np.meshgrid(np.arange(12) * 30. + 15, np.degrees(np.arcsin((np.arange(16) + .5) / 16))); return s.k.sky(a, e, .1, 24)
+    def grid(s): a, e = np.meshgrid(np.arange(12) * 30. + 15, np.degrees(np.arcsin((np.arange(16) + .5) / 16))); return s.k.sky(a, e, .1, 24) * s.mk
     def direct(s): return s.k.E * s.k.sun_trans(.1) * max(np.sin(np.radians(s.el)), 0)
     def ground(s): return s.k.E * s.k.sun_trans(0.0) * max(np.sin(np.radians(s.el)), 0) + s.k.irradiance(0.0)
 SUNANG = 1.6071      # 太陽看起來多大（度）：網頁版放大三倍（VolumetricSky.ts 40.7 版），認可的日落也是；真實是 .54。同 AzrWeatherDirector.cpp 的 SetLightSourceAngle
@@ -351,7 +354,7 @@ FARC = None      # 海平線上的平均雲，ring.py 填
 
 
 def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270, P=None, mode="ue", spp=64, parts=False, sun=True, sky=1., cover=.35, at=None):
-    P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es, hz=haze(sel0), dh=dayhaze(sel0), tw=twi(sel0), o3=oz(sel0), se=sel0)]; Em = moonlux(mel, P)
+    global OPEN; OPEN = openness(vol); P = {**SET, **(P or {})}; saz, sel0, maz, mel = at or when(hour); sel, Es = dusk(sel0, P["sun"]); airs = [Air(saz, sel, Es, hz=haze(sel0), dh=dayhaze(sel0), tw=twi(sel0), o3=oz(sel0), se=sel0)]; Em = moonlux(mel, P)
     if Em > 0 and sel0 < 3: airs.append(Air(maz, mel, Em, MOON, haze(sel0), dayhaze(sel0), twi(sel0), oz(sel0), sel0))
     else: Em = 0.
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)

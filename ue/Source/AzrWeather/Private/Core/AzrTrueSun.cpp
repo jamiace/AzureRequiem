@@ -69,14 +69,14 @@ void AddLid(double az, double el, double lux, TrueSunLight& o) {
 }
 
 // 一盞光（太陽或月亮）照亮的天空，轉到固定的四個水平方向
-void AddSky(double az, double el, double lux, const double col[3], TrueSunLight& o, double& meter) {
+void AddSky(double az, double el, double lux, const double col[3], double open, TrueSunLight& o, double& meter) {
   if (lux <= 0) return;
   double r[24], b[33], v[4];
   Row(kTrueSun, el, r);
   Row(kTrueSunBand, el, b);
   static const double lum[3] = {.2126, .7152, .0722};
   for (int c = 0; c < 3; c++) {
-    const double k = lux * col[c];
+    const double m = lux * col[c], k = m * TrueSunSetSky(el, open, c) / TrueSunSetSky(el, 1.0, c);      // 表是照疏雲的倍率算的；測光不跟著換，曝光由 TrueSunThickEv 管
     o.sky[0][c] += k * r[c];
     o.sky[1][c] += k * r[3 + c];
     Spread(r + 6 + c, az, v);
@@ -86,9 +86,9 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
       Spread(b + 3 + 15 * j + c, az, v);
       for (int i = 0; i < 4; i++) o.band[1 + 4 * j + i][c] += k * v[i];
     }
-    meter += k * r[21 + c] * lum[c];
+    meter += m * r[21 + c] * lum[c];
     constexpr double isle[3] = {.12, .12, .07};      // 島的反照率（草、樹、岩石各半）【提案】；海 .06。同 light.py 的 ISLE
-    o.lid[1][c] += k * r[21 + c] * (1 - .7 * .35) * (isle[c] - .06) * .9 / 3.14159265358979;
+    o.lid[1][c] += m * r[21 + c] * (1 - .7 * .35) * (isle[c] - .06) * .9 / 3.14159265358979;
   }
 }
 }  // namespace
@@ -167,7 +167,7 @@ double TrueSunDuskEv(double el) {
 // 厚雲的傍晚曝光微調：兩張認可的日落是疏雲，曝光照它們配，不能動；同一套曝光拍厚雲，17:42～17:50 會先暗一截、17:53 又亮回來（攝影大師 12-27 判沒過）。前面多開、後面少開，最多 .4 級，整段一路變暗。
 //   open＝天光穿得過雲幾成：認可的兩片 .92、.97（不動），試作6 .53。和 light.py 的 THICKEV 同步【提案】
 double TrueSunThickEv(double el, double open) {
-  constexpr double X[12] = {-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15}, V[12] = {0, -.15, -.40, -.38, -.55, -.37, -.10, .32, .40, .27, .10, 0};
+  constexpr double X[12] = {-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15}, V[12] = {0, -.15, -.35, -.25, -.35, -.27, -.10, .32, .40, .27, .10, 0};
   if (el <= X[0] || el >= X[11]) return 0.0;
   int k = 0;
   while (el > X[k + 1]) k++;
@@ -193,6 +193,10 @@ double TrueSunOzoneMix(double el) {
 // 日落的天空（照導演認可的 基準_日落08、09）：薄霧、臭氧、白平衡、飽和度、曝光一起換幾成。太陽 9 度開始、4～1 度全部、落下 4 度退完。和 light.py 的 setw、setx、SETEV 同步【提案】
 double TrueSunSet(double el) { return el <= -4.0 || el >= 9.0 ? 0.0 : el < -1.0 ? (el + 4.0) / 6.0 : el < 1.0 ? .5 + (el + 1.0) / 4.0 : el <= 4.0 ? 1.0 : (9.0 - el) / 5.0; }
 double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.0); }      // 0＝17:58 的藍綠，1＝17:50 的藍紫
+double TrueSunSetSky(double el, double open, int c) {
+  const double t = std::clamp((open - .6) / .3, 0.0, 1.0), a = kTrueSunSetSkyThick[c] + (kTrueSunSetAir[0].sky[c] - kTrueSunSetSkyThick[c]) * t * t * (3 - 2 * t);
+  return 1.0 + (a + (kTrueSunSetAir[1].sky[c] - a) * TrueSunSetViolet(el) - 1.0) * TrueSunSet(el);
+}
 static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.50 - .80 * TrueSunSetViolet(el)); }
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
@@ -230,7 +234,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
 
 double TrueSunShadowKm(double el) { return std::min(1.05 * kVolTopKm / std::max(std::sin(el * kDeg), .02), 47.0); }      // 最長 47 km（太陽 3.5 度以下固定）：這個值每 0.5 km 才更新一次，日落時一直變長的話，每跳一階近雲的亮度就閃一下。改這裡，AzrVol_Toward 也要改。2.75 km＝固定立體雲的雲頂
 
-TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double moonEl) {
+TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double moonEl, double open) {
   TrueSunLight o;
   o.sunElevationDeg = std::max(sunEl, kHoldEl);
   o.sunLux = 120000.0 * std::pow(10.0, .4 * 1.057 * std::min(std::max(sunEl, -18.0) - kHoldEl, 0.0));      // 每低一度暗 1.057 星等：實測天頂亮度 hnsky.org/sqm_twilight.htm
@@ -241,9 +245,9 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   o.moonOnSea = Disc(moonEl);
   double meter = 0;
   const double white[3] = {1, 1, 1}, night[3] = {.0170, .0212, .0293};      // 夜空底光（星光、氣輝），cd/m²。同 AzrNight.ush 的 AzrNight_Floor、light.py 的 night：照網頁版 20:12 的天空顏色配的
-  AddSky(sunAz, o.sunElevationDeg, o.sunLux, white, o, meter);
+  AddSky(sunAz, o.sunElevationDeg, o.sunLux, white, open, o, meter);
   AddLid(sunAz, o.sunElevationDeg, o.sunLux, o);
-  AddSky(moonAz, moonEl, o.moonLux, kTrueSunMoonColor, o, meter);
+  AddSky(moonAz, moonEl, o.moonLux, kTrueSunMoonColor, open, o, meter);
   for (int i = 0; i < 6; i++) if (i != 1) for (int c = 0; c < 3; c++) o.sky[i][c] += night[c] * (i < 1 ? 1.0 : 0.5);
   for (auto& b : o.band) for (int c = 0; c < 3; c++) b[c] += night[c];
   const double bk = std::clamp((10.0 - sunEl) / 7.0, 0.0, 1.0);      // 同 light.py 的 bandk
