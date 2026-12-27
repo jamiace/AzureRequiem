@@ -23,8 +23,10 @@ def twi(el): return float(ss((.5 - el) / 3.5) * ss((el + 24) / 7))      # 日落
 OZEL = (-3., -1., 1.5, 4., 6., 8., 14.); OZ = (0., .3, .5, .7, .7, .5, 0.); OZONE = [.00065, .001881, .000085]      # 傍晚的臭氧換幾成引擎預設：原本那組紅吸得比綠多，太陽 4 度時半個天空偏橄欖綠（12-27 ROG 實拍）。照影片「雲形成波浪」2、22、26、29、32、35 秒的天空紅綠差逐格配的
 SETW = ([-4., -1., 1., 4., 9.], [0., .5, 1., 1., 0.]); SETEL = (1.2, 2.7)      # 日落的天空：太陽仰角 → 用幾成；兩張認可圖拍的時候太陽的仰角
 SETAIR = dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.86, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313])      # 日落的薄霧：認可的 r18 是 .055，這裡原本只有 .0066；照搬 .055 太陽會被霧吃掉、雲的金邊變灰，取中間。以前太陽四周沒有大片暖色、天空發灰。偏黃的霧（藍少散一半）海平線遠處才會是紫粉【提案】
-SETOZ = ([.0055, .0034, .00096], [.0050, .0052, .00096])      # 臭氧：太陽 1.2 度（17:58）擋紅多＝藍綠、2.7 度（17:50）擋綠多＝藍紫。和上一行一起，用同一個鏡頭對 基準_日落08 的 16 個點、基準_日落09 由暗到亮五段配的（README）【提案】
-SETWT, SETSAT, SETEV = 6300., (1.28, 1.20), (.32, .15)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級；依序是 17:58、17:50【提案】
+SETOZ = ([.0055, .0034, .00096], [.003, .003, .004])      # 臭氧：太陽 1.2 度（17:58）擋紅多＝藍綠、2.7 度（17:50）三色擋得差不多（原本擋綠多＝藍紫，直射的綠也被吃掉，受光的雲變粉白；藍紫改由 SETFAC 給）。和上一行一起，用同一個鏡頭對 基準_日落08 的 16 個點、基準_日落09 由暗到亮五段配的（README）【提案】
+SETAB = (.50, 5.)      # 日落薄霧吸收的藍（紅綠照 SETAIR）：17:50 多吸藍，照在雲上的陽光才是金的；天空少掉的藍由 SETFAC 補回來【提案】
+SETFAC = ([1., 1., 1.], [2.0, 1.56, 4.0])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor）：只動天空和空氣，太陽直射不變。三色一起放大、SETEV 收一樣多＝天空不變、照到太陽的雲不過曝。17:58 不動【提案】
+SETWT, SETSAT, SETEV = 6300., (1.28, 1.25), (.32, -.78)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級；依序是 17:58、17:50【提案】
 def setw(el): return float(np.interp(el, *SETW))      # 同 TrueSunSet
 def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1))      # 0＝17:58 的藍綠，1＝17:50 的藍紫
 def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
@@ -33,7 +35,7 @@ def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
 def atmo(w, d=0., t=0., o=0., e=90.):
     A = {"MieAnisotropy": .8, "MieExponentialDistribution": 1.2, **ATMO}; mix = lambda A, B, w: {**A, **{k: (np.asarray(A[k]) * (1 - w) + np.asarray(v) * w).tolist() for k, v in B.items()}}
     A = mix(mix(mix(mix(A, DAYHAZE, d), HAZE, w), dict(OtherAbsorption=TWIOZONE), t), dict(OtherAbsorption=OZONE), o)
-    return mix(A, dict(OtherAbsorption=(np.asarray(SETOZ[0]) * (1 - setx(e)) + np.asarray(SETOZ[1]) * setx(e)).tolist(), **SETAIR), setw(e))
+    return mix(A, dict(OtherAbsorption=(np.asarray(SETOZ[0]) * (1 - setx(e)) + np.asarray(SETOZ[1]) * setx(e)).tolist(), **{**SETAIR, "MieAbsorption": [*SETAIR["MieAbsorption"][:2], SETAB[0] * (1 - setx(e)) + SETAB[1] * setx(e)]}), setw(e)) | {"SkyAndAerialPerspectiveLuminanceFactor": (1 + (np.asarray(SETFAC[0]) * (1 - setx(e)) + np.asarray(SETFAC[1]) * setx(e) - 1) * setw(e)).tolist()}
 
 
 MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor

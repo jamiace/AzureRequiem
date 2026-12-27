@@ -41,8 +41,11 @@ double TrueSunTwilight(double sunElDeg);
 inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
 double TrueSunOzoneMix(double sunElDeg);
 /** 日落的天空（同 light.py 的 SETOZ、SETAIR）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的薄霧（散射、吸收、顏色、往前散的程度、厚度 km）；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
-inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
+inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.003, .003, .004}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
+/** 薄霧吸收的藍：17:58、17:50（同 light.py 的 SETAB）；17:50 天空散射光乘幾倍（同 SETFAC）【提案】 */
+inline constexpr double kTrueSunSetAbsorbBlue[2] = {.50, 5.0}, kTrueSunSetSky[3] = {2.0, 1.56, 4.0};
 double TrueSunSet(double sunElDeg);
+double TrueSunSetSky(double sunElDeg, int channel);
 double TrueSunSetViolet(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
