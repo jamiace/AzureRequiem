@@ -1721,6 +1721,17 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->MarkRenderStateDirty();
 	}
 
+	// ---- 陽光穿過多少空氣：引擎只取 10 點。太陽貼海時光要穿幾百公里、最濃的霧只在最底下一公里，10 點幾乎都跳過去：17:58（1.2 度）貼海的陽光只剩該有的四分之一，橘紅不見，空氣偏青綠；17:50 少四分之一（12-27）。
+	//   太陽 8 度以下取 100 點，8～14 度慢慢退回 10 點：白天認可的畫面是 10 點拍的，照舊
+	if (const double S = FMath::Clamp((14.0 - SunState.elevationDeg) / 6.0, 0.0, 1.0); true)
+	{
+		const int32 N = 10 + FMath::RoundToInt32(90.0 * S * S * (3.0 - 2.0 * S));
+		if (bFirst || N != LastSunSamples) { LastSunSamples = N; ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), N, true, OrigSunSamples); }
+		// 天空彈來彈去的光那張表，高度只分 32 格：最底下一格讀到的是 0.94 km 高的值，貼海的空氣少了濃霧擋掉的那份，綠多三成，厚雲底下只剩這份光就整片青綠。同樣 8 度以下加到 256 格、白天照舊；一次加 16 格，看不出跳
+		const int32 H = 32 + 16 * FMath::RoundToInt32(14.0 * S * S * (3.0 - 2.0 * S));
+		if (bFirst || H != LastMsRows) { LastMsRows = H; ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), H, true, OrigMsRows); }
+	}
+
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
 	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0,
 		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet))
@@ -1803,6 +1814,8 @@ void AAzrWeatherDirector::EndTrueSun()
 	LastCloudShadowOnSurface = -1.f;
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 0, false, OrigMsHQ);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 0, false, OrigMsSamples);
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), 0, false, OrigSunSamples); LastSunSamples = -1;
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), 0, false, OrigMsRows); LastMsRows = -1;
 }
 
 void AAzrWeatherDirector::UpdateNightDome()
