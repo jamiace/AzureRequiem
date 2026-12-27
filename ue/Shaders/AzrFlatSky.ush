@@ -27,10 +27,10 @@ float3 AzrFlatSky_Dir(float3 d, float CamZM, float K)
 float AzrFlatSky_Veil(float DistM) { float x = DistM / AZR_FLATSKY_VEIL; return 1.0 - exp(-x * x); }
 /** 遠雲還看得見幾成：鏡頭高 CamZM、t 公尺外、視線斜率 dz。貼海的霧照高度變薄（每 1,200 m 剩 37%），所以低空看雲底化得多、看塔頂化得少，高空幾乎不化；25 km 內一律不動
  *  低空看低雲：40 km 剩八成、60 km 七成、90 km 五成五，最多化到剩四成，不化光：日落海平線上不可以空出沒有雲的一條（導演 12-25）【提案】。同 tools/ue/sunlight/ring.py 的 haze，改了要一起改 */
-float AzrFlatSky_FarCloud(float CamZM, float t, float dz)
+float AzrFlatSky_FarCloud(float CamZM, float SunZ, float t, float dz)
 {
 	const float a = CamZM / 1200.0, e = max(CamZM + dz * t, 0.0) / 1200.0, q = e - a, m = abs(q) < 1e-3 ? exp(-a) : (exp(-a) - exp(-e)) / q;
-	return lerp(1.0, 0.4 + 0.6 * exp(-pow(max(t * 0.001 * m * lerp(0.006, 0.024, smoothstep(300.0, 900.0, CamZM)), 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75；400 ft 只用四分之一：用一半時 60 km 的雲比不開圈還淡（逐排明暗差 1.6 對 3.2），雲層專家要海平線上 2～3 排就看得到雲底（12-27）【提案】
+	return lerp(1.0, 0.4 + 0.6 * exp(-pow(max(t * 0.001 * m * lerp(0.006, 0.024, max(smoothstep(300.0, 900.0, CamZM), 1.0 - smoothstep(0.10, 0.25, SunZ))), 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75；400 ft 只用四分之一：用一半時 60 km 的雲比不開圈還淡（逐排明暗差 1.6 對 3.2），雲層專家要海平線上 2～3 排就看得到雲底（12-27）。只有白天這樣（SunZ＝太陽仰角的 sin，6 度以下照舊、15 度以上全用）：日落也減的話，遠雲會擋在金黃色的天前面，海平線變死紅（12-27 17:50、400 ft）【提案】
 }
 /** 白天遠雲和鏡頭之間的空氣當成多遠來算（m）：35 km 內照實，再遠漸漸降到每 1 km 只算 0.15 km（100 km 當 64、300 km 當 96）。
  *  照實算的話，引擎的空氣加上遠霧，400 ft 朝東北海平線上 1 度、30,000 ft 最遠的雲都有八成是天色，等於海平線上一條沒有雲的空帶（導演 12-25 否決過；雲層專家 12-27 退回：300 km 最多三成）。
