@@ -362,7 +362,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
     uk = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk > 0 else None
     if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * uk); cut = ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)); L = L - keep(cut, L, airs[0])
-    E = meter(airs, P); ev = exposure(E, P, sel0, openness(vol))
+    E = meter(airs, P); ev = exposure(E, P, sel0, openness(vol) if cam[2] < 3000 else 1.) if cam[2] <= 1000 or cam[2] >= 3000 else (lambda k: k * exposure(E, P, sel0) + (1 - k) * exposure(E, P, sel0, openness(vol)))(float(ss((cam[2] - 1000) / 2000)))
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0, P.get("even", 0.)), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
     return (img, dict(L=L, c=c, ev=ev, E=E, six=k6, sel=sel0, saz=saz, th=th, ins=ins, bg=bg)) if parts else img

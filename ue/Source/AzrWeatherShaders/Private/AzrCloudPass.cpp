@@ -64,7 +64,7 @@ static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEX
 
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), 1.f, TEXT("太陽 8 度以上、在雲底下飛時，曬不到太陽的空氣扣掉直接照到的那份光（不然海平線上會堆出一條亮白帶）：1＝照量到的扣、0＝不扣"), ECVF_RenderThreadSafe);
 // 太陽低時，鏡頭和島、海、雲之間的空氣收薄成幾成（引擎的 Aerial Perspective View Distance Scale）。日落的霧要濃，天空和海平線才有粉紫；同一份霧蓋在島和海上，島就亮成一片灰綠，認可的日落 08 島是接近黑的（16/24/40）。
-// 導演程式每格讀這個值去設大氣，這裡拿同一個值去扣雲底的空氣。太陽 10 度以上 1（照舊），4 度以下用這個值【提案】
+// 導演程式每格讀這個值去設大氣，這裡拿同一個值去扣雲底的空氣。太陽 10 度以上 1（照舊），4 度以下用這個值；鏡頭 1,000～3,000 m 之間漸漸不收：高空看幾百公里外的雲，空氣要照算，不然太陽下方一片死白【提案】
 static TAutoConsoleVariable<float> CVarAirLow(TEXT("azr.AirLow"), 0.3f, TEXT("太陽 4 度以下，鏡頭前的空氣收薄成幾成；10 度以上不收。1＝照舊"), ECVF_RenderThreadSafe);
 static std::atomic<float> GCloudOpen{1.f};
 float AzrCloudOpen() { return GCloudOpen.load(); }
@@ -498,7 +498,7 @@ template <class TParam> void FillUnder(TParam* X, double CamZ)
 	static const FVector4f DuskLit[2] = {FVector4f(.02f, .02f, .05f, .1f), FVector4f(.25f, .5f, .75f, .95f)};
 	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
 	for (int32 I = 0; I < 15; I++) { X->UnderK[I] = FVector4f(0.f, 0.f, 0.f, float(K)); for (int32 J = 0; J < 3; J++) X->UnderK[I][J] = float(K * FMath::Lerp(kAirDirect[Row][1 + I * 3 + J], kAirDirect[Row + 1][1 + I * 3 + J], RowT)); }
-	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, Ss(4.0, 10.0, El))) / 100.0);      // 同 AzrWeatherDirector.cpp 的 AirScale
+	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, FMath::Max(Ss(4.0, 10.0, El), Ss(1000.0, 3000.0, CamZ)))) / 100.0);      // 同 AzrWeatherDirector.cpp 的 AirScale
 	// 太陽低時疏雲少扣、厚雲照扣（取次方）：兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗【提案】。同 light.py 的 LITSOFT
 	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)) * Ss(0.6, 0.9, G.Open));      // 只給疏雲（G.Open＝天光穿得過幾成：認可的兩片 .92、.97）；厚雲（試作6 .53）放軟的話，太陽被擋住了，下面的空氣和島還是一團橘
 	for (int32 I = 0; I < 8; I++) X->UnderLit[I >> 2][I & 3] = FMath::Lerp(DuskLit[I >> 2][I & 3], FMath::Pow(G.Lit[I >> 2][I & 3], Soft), float(Ss(0.2, 1.2, El)));
