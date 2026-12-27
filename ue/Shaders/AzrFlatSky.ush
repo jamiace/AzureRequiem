@@ -37,6 +37,8 @@ float AzrFlatSky_FarCloud(float CamZM, float t, float dz)
  *  SunZ＝太陽仰角的 sin：約 6 度以下照實（日落的橘要靠真的空氣）、15 度以上全用。3,000 ft 上下只用四成，那個高度的白天兩位專家判過【提案】 */
 float AzrFlatSky_AirDist(float CamZM, float SunZ, float t)
 {
+	// 日落後從雲底下看（太陽 −1 度漸入、−5 度全用）：60 km 起漸漸不再累加，最多當 120 km。那麼遠的空氣上面都蓋著雲，天邊的餘暉照不到；照實累加的話，貼著海平線那一兩排會多一條黃線（12-27，−6 度、1,505 ft）【提案】
+	const float n = smoothstep(0.0175, 0.087, -SunZ) * (1.0 - smoothstep(1500.0, 4000.0, CamZM)); if (n > 0.0) return t < 60000.0 ? t : lerp(t, 120000.0 - 60000.0 * exp(-(t - 60000.0) / 60000.0), n);
 	const float w = smoothstep(0.10, 0.25, SunZ) * (1.0 - 0.6 * smoothstep(500.0, 900.0, CamZM) * (1.0 - smoothstep(3000.0, 6000.0, CamZM)));
 	const float x = max(t - 35000.0, 0.0); return lerp(t, min(t, 35000.0) + 0.15 * x + 21250.0 * (1.0 - exp(-x / 25000.0)), w);      // 35 km 起斜率從 1 慢慢降到 .15，不會有一圈交界
 }
