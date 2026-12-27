@@ -4,6 +4,7 @@
 #include "GlobalShader.h"
 #include "RenderGraphUtils.h"
 #include "RenderTargetPool.h"
+#include "RHIGPUReadback.h"
 #include "ShaderParameterStruct.h"
 
 namespace
@@ -21,13 +22,43 @@ class FAzrEnvMixCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return IsFeatureLevelSupported(P.Platform, ERHIFeatureLevel::SM5) && !IsMobilePlatform(P.Platform); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrEnvMixCS, "/Project/AzrWeather/AzrEnvFace.usf", "MixCS", SF_Compute);
+
+// 新拍的一面和同一面上一次差幾成：分 4×4 塊各取平均再比，雲的顆粒雜訊不算
+class FAzrEnvChangeCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrEnvChangeCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrEnvChangeCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OldTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, NewTex)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float>, OutChange)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return IsFeatureLevelSupported(P.Platform, ERHIFeatureLevel::SM5) && !IsMobilePlatform(P.Platform); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrEnvChangeCS, "/Project/AzrWeather/AzrEnvFace.usf", "ChangeCS", SF_Compute);
 }  // namespace
 
-void AzrPutEnvFace(FRHICommandListImmediate& RHICmdList, FRHITexture* Src, FRHITexture* Dst, int32 Face, float Mix, bool bKeep, bool bBlur, FAzrEnvHistory& History)
+FAzrEnvHistory::FAzrEnvHistory() = default;
+FAzrEnvHistory::~FAzrEnvHistory() = default;
+
+void AzrPutEnvFace(FRHICommandListImmediate& RHICmdList, FRHITexture* Src, FRHITexture* Dst, int32 Face, float Mix, bool bKeep, bool bBlur, bool bMeasure, FAzrEnvHistory& History)
 {
+	if (History.bReading && History.Read->IsReady())
+	{
+		if (const float* V = static_cast<const float*>(History.Read->Lock(sizeof(float)))) History.Change = FMath::Max(History.Change.load(), FMath::IsFinite(*V) ? *V : 1.f);
+		History.Read->Unlock(); History.bReading = false;
+	}
 	FRDGBuilder GB(RHICmdList);
 	FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src, TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst, TEXT("AzrF14.Env")));
 	TRefCountPtr<IPooledRenderTarget>& Was = History.Face[Face]; const bool bMix = Mix < 1.f && Was && Was->GetDesc().Extent == From->Desc.Extent;
+	if (bMeasure && !History.bReading && Was && Was->GetDesc().Extent == From->Desc.Extent)
+	{
+		FRDGBufferRef Out = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(float), 1), TEXT("AzrF14.EnvChange"));
+		FAzrEnvChangeCS::FParameters* P = GB.AllocParameters<FAzrEnvChangeCS::FParameters>(); P->OldTex = GB.RegisterExternalTexture(Was); P->NewTex = From; P->OutChange = GB.CreateUAV(Out);
+		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("AzrEnvChange"), TShaderMapRef<FAzrEnvChangeCS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), P, FIntVector(1, 1, 1));
+		if (!History.Read) History.Read = MakeUnique<FRHIGPUBufferReadback>(TEXT("AzrF14.EnvChange"));
+		AddEnqueueCopyPass(GB, History.Read.Get(), Out, sizeof(float)); History.bReading = true;
+	}
 	const int32 Mips = bBlur ? To->Desc.NumMips : 1;
 	const FIntPoint Size = From->Desc.Extent; const ETextureCreateFlags Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV;
 	FRDGTextureRef Mid = From;
