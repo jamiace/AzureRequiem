@@ -38,6 +38,7 @@ static TAutoConsoleVariable<int32> CVarLightXY(TEXT("azr.CloudPass.LightXY"), 51
 static TAutoConsoleVariable<int32> CVarLightZ(TEXT("azr.CloudPass.LightZ"), 64, TEXT("立體陽光資料高度幾格（整層雲 4,608 m，和雲形的格子一樣 72 m）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarDetail(TEXT("azr.CloudPass.Detail"), 1, TEXT("0＝雲面不加小鼓包，只給量速度用：和 1 相減就是小鼓包那一層花的時間"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightFrames(TEXT("azr.CloudPass.LightFrames"), 64, TEXT("立體陽光資料分幾格更新完一輪【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarFwd(TEXT("azr.CloudPass.Fwd"), 1.f, TEXT("逆光的雲邊：轉過一兩次小彎、還是朝前走的陽光補幾成（以前漏算，雲邊只剩一條一樣粗的窄白線）；0＝以前那樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarLightTau(TEXT("azr.CloudPass.LightTau"), .4f, TEXT("視線累積多濃（光學厚度）打一次光【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarUpperLight(TEXT("azr.CloudPass.UpperLight"), 1.f, TEXT("低雲的暗面收不收頭上那幾層白雲灑下來的光、島反射上來的光：1＝收（天空光也不再打六折），0＝以前那樣"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarLightOnly(TEXT("azr.CloudPass.LightOnly"), 0, TEXT("核對用，雲只留哪份光：0＝全部、1＝只有天空和海、2＝只有太陽和月亮、3＝全關（低雲、上層雲要全黑）"), ECVF_RenderThreadSafe);
@@ -233,6 +234,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, MsOcc)
 		SHADER_PARAMETER(FVector4f, PhaseG)
 		SHADER_PARAMETER(float, LightTau)
+		SHADER_PARAMETER(float, FwdK)
 		SHADER_PARAMETER_TEXTURE(Texture3D, VolSun)
 		SHADER_PARAMETER(FVector4f, SunVol)
 		SHADER_PARAMETER(FVector4f, PlanePos)
@@ -465,6 +467,7 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 	const bool bSun = G.Tex[6] && G.Tex[6]->GetReferencedTexture();
 	if (bSun) X->VolSun = G.Tex[6]; else X->VolSun = GBlackVolumeTexture->TextureRHI;
 	X->SunVol = G.In.SunVol - FVector4f(float(CVarSunFirst.GetValueOnRenderThread()), 0.f, 0.f, 0.f); if (!bSun) X->SunVol.Z = 0.f;
+	X->FwdK = FMath::Max(CVarFwd.GetValueOnRenderThread(), 0.f);
 	X->LightTau = FMath::Max(CVarLightTau.GetValueOnRenderThread(), .01f); X->PlanePos = G.In.PlanePos - FVector4f(float(G.In.WindM.Y), float(G.In.WindM.X), 0.f, 0.f); X->PlaneFwd = G.In.PlaneFwd; X->PlaneUp = G.In.PlaneUp; X->Fast = CVarFast.GetValueOnRenderThread(); X->Detail = CVarDetail.GetValueOnRenderThread() ? 1.f : 0.f; X->ExactLight = CVarExact.GetValueOnRenderThread() ? 1.f : 0.f;
 	if (const int32 Only = bSky ? 0 : CVarLightOnly.GetValueOnRenderThread(); Only > 0)
 	{
@@ -490,7 +493,7 @@ template <class TParam> void FillUnder(TParam* X, double CamZ)
 	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
 	for (int32 I = 0; I < 15; I++) { X->UnderK[I] = FVector4f(0.f, 0.f, 0.f, float(K)); for (int32 J = 0; J < 3; J++) X->UnderK[I][J] = float(K * FMath::Lerp(kAirDirect[Row][1 + I * 3 + J], kAirDirect[Row + 1][1 + I * 3 + J], RowT)); }
 	// 太陽低時疏雲少扣、厚雲照扣（取次方）：兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗【提案】。同 light.py 的 LITSOFT
-	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)));
+	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)) * Ss(0.6, 0.9, G.Open));      // 只給疏雲（G.Open＝天光穿得過幾成：認可的兩片 .92、.97）；厚雲（試作6 .53）放軟的話，太陽被擋住了，下面的空氣和島還是一團橘
 	for (int32 I = 0; I < 8; I++) X->UnderLit[I >> 2][I & 3] = FMath::Lerp(DuskLit[I >> 2][I & 3], FMath::Pow(G.Lit[I >> 2][I & 3], Soft), float(Ss(0.2, 1.2, El)));
 	X->UnderScat = FVector2f(G.Scat * float(Ss(0.2, 1.2, El)), FMath::Lerp(G.Open, 1.f, float(Ss(5.0, 8.0, El)))); X->AirR = G.In.AirR; X->AirM = G.In.AirM;
 }

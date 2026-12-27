@@ -84,6 +84,17 @@ float AzrVolSun_Baked(float4 v, float3 d, float detail, float lz)
 	float F = v.w * v.w * AZRS_SUN_MAX; F = F * (1.0 + lerp(1.0, 3.0, smoothstep(0.05, 0.17, lz)) * exp(-F / 0.10));
 	return F / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
 }
+// 逆光的雲邊（12-27）：陽光在雲邊轉一兩次小彎、還是朝前走的那些光。預先算好的那份（AzrVolSun_Baked）只記得「平均往哪走」，散射兩次以上就當成幾乎四面八方，
+//   所以朝太陽看時，雲邊只剩散射一次的一條窄白線，一樣粗，過了邊就一片平。光子追蹤同一格：邊亮約三倍，往雲裡慢慢暗下去。
+//   第 n＋1 次散射：走過厚度 tau 剛好再轉 n 次彎的機會是 tau^n/n!·exp(-tau)，相位變成 HG(g^(n+1))；四面八方的那一份已經在預先算好的裡面，扣掉只留比它多的。沒有調出來的數字
+//   c＝視線和太陽方向的夾角餘弦、tau＝往太陽隔著多厚。背光、側光（c 小）自己變成 0
+float AzrVolSun_Fwd(float c, float tau)
+{
+	if (c < 0.2 || tau > 16.0) return 0.0;
+	const float b = (1.0 + 2.0 * c) / 12.566371; float w = exp(-tau), g = 0.88, o = 0.0;
+	for (int n = 1; n <= 4; n++) { w *= 0.94 * tau / float(n); g *= 0.88; const float q = 1.0 + g * g - 2.0 * g * c; o += w * max((1.0 - g * g) / (12.566371 * q * sqrt(q)) - b, 0.0); }
+	return o;
+}
 // 預先算好的陽光一格 170 m，雲面上朝太陽和背太陽的兩邊被平均成一樣亮。用同一套光子、細四倍的格子算過答案（render.cpp 的 f 模式）：
 //   雲面上，背太陽約 .6、側面約 .85、正對約 1.1 倍（兩個地點各算一次，一致）；凹或凸本身幾乎沒有差別，所以只看朝向，不把凹縫畫暗。雲裡面（near＝0）不改【提案】
 float AzrVolSun_Side(float3 facing) { return 1.0 + (lerp(0.58, 1.10, smoothstep(-0.6, 0.7, facing.z)) - 1.0) * facing.y; }
