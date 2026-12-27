@@ -1,5 +1,5 @@
 // 給導演本人的下載入口：Unreal 安裝版放在私人 R2 bucket（沒有公開網址，因為裡面有他自己的 F-14 模型）。
-//   網址都以 /<密碼>/ 開頭。密碼是 Worker 的 secret（DL_TOKEN），不寫在 repo；不對一律 404，不列清單、不給搜尋引擎收。
+//   網址都以 /<密碼>/ 開頭。密碼是 Worker 的 secret（DL_TOKEN：12-26 那條舊連結；UE_TOKEN：安裝版），不寫在 repo；不對一律 404，不列清單、不給搜尋引擎收。
 //   /<密碼>/                    下載頁（還沒有版本時寫「新的安裝版製作中」）
 //   /<密碼>/AzureRequiem-Setup.exe  小安裝程式；下載時把這次用的網址接在檔尾，安裝程式就知道去哪裡抓，repo 和打包電腦都不用知道密碼
 //   /<密碼>/ue/manifest.json、/<密碼>/ue/parts/<雜湊>.bin   清單和分片
@@ -49,7 +49,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), i = url.pathname.indexOf('/', 1), token = i < 0 ? url.pathname.slice(1) : url.pathname.slice(1, i), rest = i < 0 ? '' : url.pathname.slice(i + 1);
     if (req.method !== 'GET' && req.method !== 'HEAD') return none();
-    if (!env.DL_TOKEN || !token || !(await same(token, env.DL_TOKEN))) return none();
+    if (!token || !((env.DL_TOKEN && await same(token, env.DL_TOKEN)) || (env.UE_TOKEN && await same(token, env.UE_TOKEN)))) return none();
     if (i < 0) return new Response(null, { status: 302, headers: { ...HEAD, Location: url.pathname + '/' } });
     if (rest === '') return html(await manifest(env), 200);
     if (rest === SETUP) return setup(req, env, url.origin + '/' + token + '/');

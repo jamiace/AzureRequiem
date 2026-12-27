@@ -13,4 +13,5 @@ r = await go('/T/AzureRequiem-Setup.exe'); const d = await buf(r); assert.equal(
 const n = d.readUInt32LE(d.length - 12); assert.equal(d.subarray(d.length - 12 - n, d.length - 12).toString(), 'https://x/T/ue/manifest.json');
 assert.ok((await buf(await go(`/T/${key}`))).equals(exe)); assert.ok((await buf(await go('/T/ue/manifest.json'))).equals(man)); assert.equal((await go(`/T/${key}`, 'HEAD')).headers.get('Content-Length'), String(exe.length));
 for (const p of ['/', '/X/', `/X/${key}`, '/X/ue/manifest.json', '/T/cloud_shape13/D.u8.gz', '/T/ue/../cloud_shape13/D.u8.gz', '/T/ue/parts/', `/T/ue/parts/${'0'.repeat(32)}.bin`]) assert.equal((await go(p)).status, 404, p);
+assert.equal((await go('/V/')).status, 404); env.UE_TOKEN = 'V'; assert.equal((await go('/V/')).status, 200); assert.equal((await go('/T/')).status, 200); assert.equal((await go('/W/')).status, 404); delete env.DL_TOKEN; assert.equal((await go('/undefined/')).status, 404);
 console.log('全部通過');
