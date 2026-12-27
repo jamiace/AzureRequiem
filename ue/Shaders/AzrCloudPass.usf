@@ -1244,6 +1244,7 @@ float AzrP_SeaHaze(float3 dir, float far, float3 cam)
 	float hid = 0.0; [branch] if (path > 0.0) { const float seen = AzrP_SunSeen(cam); hid = path * (1.0 - seen); path *= seen; }      // 太陽被擋住：最遠那段海的空氣比全白亮好幾倍，扣光後剩的一成還是死黃，霧加一倍才蓋得住【提案】
 	return (1.0 - exp(-pow(far * 0.001 * m * 0.024, 1.65) * (1.0 + hid))) * smoothstep(40000.0, 90000.0, far) * (1.0 - path);
 }
+float AirThin;      // 太陽低時，鏡頭和近處的島、海之間的空氣收薄成幾成（azr.AirLow；1＝不收）
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	Out = CloudTex.Load(int3(int2(SvPos.xy) - ViewMin, 0)); Out.rgb *= (Cube > 0.5 ? View.RealTimeReflectionCapturePreExposure : View.PreExposure) / AZRP_STORE;
@@ -1281,6 +1282,16 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 			const float top = max(max(D.r, D.g), D.b), k = 1.0 - smoothstep(0.25, 0.85, Out.a);
 			[branch] if (top * View.PreExposure > 8.0) { Out.rgb += D / top * (8.0 * m * k * Out.a); Out.a *= pow(0.8 / min(top * View.PreExposure, 65504.0), k); }      // 65504＝畫面格子存得下的最亮；後面那片天跟著淡掉的，由圓盤這份補滿
 		}
+	}
+	// 太陽低時，鏡頭和近處的島、海之間的空氣收薄（azr.AirLow）：日落的霧要濃，天空、海平線才好看；同一份霧蓋在島上，島就亮成一片灰，影子也不黑。認可的日落 08、09 的島是暗的（12-27）
+	//   只換島和海前面這段，雲和天空前面的不動。引擎已經蓋上去的是「景 × 透過 ＋ 空氣的光」，這裡換成薄的那份；20～60 km 漸漸不收，遠海照樣接得上天
+	[branch] if (AirThin < 0.999 && Out.a > 0.001 && far < 60000.0)
+	{
+		// 引擎的空氣體積上下只有 32 列。看海時，離海平線一兩列以內那一列混到了海平線上一路看到 300 km 的空氣，讀出來比海面真的有的多：改讀海平線上那一列、同樣距離的。島高出海面，不換
+		const float tx = 2.0 * ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize.w / PrimaryView.ViewToClip[1][1], hor = -sqrt(max(CamZ, 0.0) / 3180000.0), el = asin(clamp(dir.z, -1.0, 1.0));
+		const float up = lerp(el, max(el, hor + 1.1 * tx), (1.0 - smoothstep(1.0, 2.0, (hor - el) / tx)) * (1.0 - smoothstep(20.0, 60.0, CamZ + dir.z * far)));
+		const float4 A = AzrP_AirTo(cam, float3(normalize(dir.xy) * cos(up), sin(up)) * (far * 100.0)); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(AirThin, 1.0, smoothstep(20000.0, 60000.0, far)) - 1.0), air = (1.0 - tr * k) / (1.0 - tr);
+		bg *= air; Out.rgb += A.rgb * (Out.a * (air - k) * View.PreExposure); Out.a *= k;      // 空氣薄了，雲底下要扣的光也照樣少；雲擋住幾成，那幾成照舊扣
 	}
 	Out.rgb -= (shade + bg) * View.PreExposure;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 }

@@ -108,7 +108,7 @@ double MieHazeFactor(const azrw::Params& A) { return A.B(P::FogFromWebHaze) ? 1.
 /** 網頁 takram 的地面反照率 0.3（clouds.frag approximateRadianceFromGround）× groundBounceScale（CloudGroundBounce）＝雲底受地面反光的等效反照率 */
 constexpr double kWebGroundAlbedo = 0.3;
 
-TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), .4f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1。.4 配現在的低太陽空氣（06:10 最黑 21%）；收薄島前面的空氣（azr.AirLow .3）併進來時要一起改 .85【提案】"));
+TAutoConsoleVariable<float> CVarIsleFillLow(TEXT("azr.IsleFillLow"), .6f, TEXT("島的影子：太陽（夜裡是月亮）貼近海平線時，天空光補幾成；斜照時是 1。.6 配收薄過的島前空氣（azr.AirLow .3）：17:50 影子 19%、06:10 18%；.4 是 17%、.2 是 12%。azr.AirLow 關掉時影子會淡到三、四成【提案】"));
 TAutoConsoleVariable<int32> CVarSunByHeight(TEXT("azr.SunByHeight"), 0, TEXT("（還沒並排過，先關）1＝太陽、月亮照到島和飛機的顏色照各點的高度算（山上的空氣薄，低太陽時比較亮、比較金），和雲用同一份；0＝全部用海平面的，低太陽時山上偏磚紅"));
 TAutoConsoleVariable<int32> CVarMoonGround(TEXT("azr.MoonGround"), 1, TEXT("夜裡照到島和海的月光：1＝另外一盞只照地面的月光，照網頁版的比例（正照是夜空的 8.4 倍），雲和天空不吃；0＝照月光實際照度"));
 TAutoConsoleVariable<float> CVarMoonGroundRatio(TEXT("azr.MoonGroundRatio"), 8.4f, TEXT("地面的月光正照是夜空亮度的幾倍；8.4＝網頁值 0.24（導演 12-23 選「維持網頁值 0.24」）"));
@@ -1802,11 +1802,6 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		// 天空彈來彈去的光那張表，高度只分 32 格：最底下一格讀到的是 0.94 km 高的值，貼海的空氣少了濃霧擋掉的那份，綠多三成，厚雲底下只剩這份光就整片青綠。同樣 8 度以下加到 256 格、白天照舊；一次加 16 格，看不出跳
 		const int32 H = 32 + 16 * FMath::RoundToInt32(14.0 * S * S * (3.0 - 2.0 * S));
 		if (bFirst || H != LastMsRows) { LastMsRows = H; ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), H, true, OrigMsRows); }
-		// 太陽低時鏡頭前的空氣收薄（azr.AirLow，說明在 AzrCloudPass.cpp）；一次動 0.01，看不出跳
-		static IConsoleVariable* AirLow = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.AirLow"));
-		const double V = FMath::Clamp((SunState.elevationDeg - 4.0) / 6.0, 0.0, 1.0), Low = AirLow ? FMath::Clamp(double(AirLow->GetFloat()), 0.02, 1.0) : 1.0;
-		const double AirScale = FMath::RoundToDouble(100.0 * FMath::Lerp(Low, 1.0, FMath::Max(V * V * (3.0 - 2.0 * V), AboveCloud))) / 100.0;
-		if (bFirst || AirScale != LastAirScale) { LastAirScale = AirScale; SkyComp->SetAerialPespectiveViewDistanceScale(F(AirScale)); }
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
@@ -1893,7 +1888,7 @@ void AAzrWeatherDirector::EndTrueSun()
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 0, false, OrigMsHQ);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 0, false, OrigMsSamples);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), 0, false, OrigSunSamples); LastSunSamples = -1;
-	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), 0, false, OrigMsRows); LastMsRows = -1; LastAirScale = -1.0;
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), 0, false, OrigMsRows); LastMsRows = -1;
 }
 
 void AAzrWeatherDirector::UpdateNightDome()
