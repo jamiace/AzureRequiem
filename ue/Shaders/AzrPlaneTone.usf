@@ -50,9 +50,11 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	const float3 paint = PtNgOn > 0.5 ? DecodeBaseColor(PtBase.Load(int3(px - PtMin, 0)).rgb) : saturate(DecodeBaseColor(SceneTexturesStruct.GBufferCTexture.Load(int3(px, 0)).rgb) * PtSunInv * (1.0 - 0.75 * saturate(SceneTexturesStruct.GBufferBTexture.Load(int3(px, 0)).g * 2.0)) * 4.0);      // 隔點算時引擎那張是灰的，讀收走的塗裝原色
 	const float2 AE = PtNgOn > 0.0 ? AzrTone_Unpack(PtNg.Load(int3(px - PtMin, 0)).z * 256.0) : float2(AzrTone_PaintY(paint), 0.0);
 	float3 scene = max(PtColor.Load(int3(px - PtMin, 0)).rgb, 0.0); const float3 s0 = scene;
-	// 太陽正對機背：金屬漆把太陽映成一大片，是塗裝該有亮度的好幾倍，調色一定頂到全白、壁板線不見。所以在調色以前先收：受光 1.25 倍以下不動（平飛的受光面約 1.1，從 .95 就收的話受光面反而變暗、對比少一截），再多取對數收（2 倍 → 1.38、8 倍 → 1.76）；收到一個固定上限的話，照滿的地方全一樣亮，像紙板；塗裝的深淺照比例留著。取平均和三色最大那個的中間：傍晚的太陽是橘的，照平均算紅先到頂，機翼從橘變成亮黃；全照最大的算又收太多，整架像橘色紙板（兩種都拍過）。真的很小很亮的反光點（16 倍以上）放回去【提案】
-	const float Tc = lerp(1.0, SceneTexturesStruct.GBufferDTexture.Load(int3(px, 0)).g, PtCloud);      // 厚雲：太陽還看得到幾成
-	const float e0 = sqrt(max(scene.x, max(scene.y, scene.z)) * dot(scene, 0.3333)) / max(sqrt(max(paint.x, max(paint.y, paint.z)) * dot(paint, 0.3333)), 0.05), e1 = e0 <= 1.25 ? e0 : 1.25 * (1.0 + 0.22 * log(e0 / 1.25)) + max(e0 - 16.0, 0.0) * 0.25 * Tc * Tc; if (PtKp.x > 1.0) scene *= e1 / max(e0, 1e-3);
+	// 太陽正對機背：金屬漆把太陽映成一大片，是塗裝該有亮度的好幾倍，調色一定頂到全白、壁板線不見。所以在調色以前先收，用一條沒有折角的曲線：受光 1.1 倍 → 1.09（平飛的受光面，幾乎不動）、1.25 → 1.18、2 → 1.36、8 → 1.6、100 → 2.1。塗裝的深淺照比例留著。
+	//   不可有折角、也不可另外把很亮的點加回來：以前 1.25 倍有折角、16 倍以上再加回去，改平時太陽反光掃過機背，就是一塊塊硬邊的奶白色（15:12 轉彎第 136 格）。
+	//   取平均和三色最大那個的中間：傍晚的太陽是橘的，照平均算紅先到頂，機翼從橘變成亮黃；全照最大的算又收太多，整架像橘色紙板（兩種都拍過）【提案】
+	const float Tg = SceneTexturesStruct.GBufferDTexture.Load(int3(px, 0)).g, Tc = lerp(1.0, Tg * Tg * Tg, PtCloud);      // 厚雲：太陽還看得到幾成（同 AzrPlaneLight.usf 的 AzrPl_Cloud）
+	const float e0 = sqrt(max(scene.x, max(scene.y, scene.z)) * dot(scene, 0.3333)) / max(sqrt(max(paint.x, max(paint.y, paint.z)) * dot(paint, 0.3333)), 0.05), Le = log(max(e0, 1.0)), e1 = e0 <= 1.0 ? e0 : exp(0.1 * Le + 0.26 * (1.0 - exp(-Le * 0.9 / 0.26))); if (PtKp.x > 1.0) scene *= e1 / max(e0, 1e-3);
 	const float3 c = scene * 1.75, v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)), dot(c, float3(0.07600, 0.90834, 0.01566)), dot(c, float3(0.02840, 0.13383, 0.83777)));      // 1.75＝曝光 1.05 ÷ .6
 	const float3 o = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
 	const float3 d = max(float3(dot(o, float3(1.60475, -0.53108, -0.07367)), dot(o, float3(-0.10208, 1.10813, -0.00605)), dot(o, float3(-0.00327, -0.07276, 1.07602))), 0.0);
@@ -64,7 +66,7 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	//   圈裡塗裝差太多的點（別的零件、海、天空）不算，不然垂尾旁邊會多一圈亮邊
 	if (PtKp.x > 1.0 && PtNgOn > 0.5)
 	{
-		const float w = PT_LINE * smoothstep(0.66, 0.82, dot(g0, float3(0.2126, 0.7152, 0.0722))) * (1.0 - saturate(AE.y * 8.0));
+		const float w = PT_LINE * smoothstep(0.66, 0.82, dot(g0, float3(0.2126, 0.7152, 0.0722))) * (1.0 - saturate(AE.y * 8.0)) * (1.0 - 0.6 * smoothstep(8.0, 20.0, e0) - 0.4 * smoothstep(20.0, 60.0, e0));      // 太陽的亮光正中間少補：那裡的起伏是亮漆映的，補滿會變成一圈圈的彎紋
 		[branch] if (w > 0.0)
 		{
 			const float3 Yw = float3(0.2126, 0.7152, 0.0722); const float R = max(ResolvedView.ViewSizeAndInvSize.y * 0.008, 2.0), Own = max(AzrTone_PaintY(paint), 0.05), L0 = log(max(dot(s0, Yw), 1e-4)); float Sum = L0, Wt = 1.0; uint Bw, Bh; PtColor.GetDimensions(Bw, Bh);
@@ -73,7 +75,7 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 				float2 cs; sincos(k * 2.39996, cs.y, cs.x); const int2 q = clamp(px - PtMin + int2(round(cs * R * sqrt((k + 0.5) / 12.0))), 0, int2(Bw, Bh) - 1);
 				const float d = abs(log(max(AzrTone_PaintY(DecodeBaseColor(PtBase.Load(int3(q, 0)).rgb)), 0.05) / Own)), a = saturate(3.0 - d * 6.0); Sum += a * log(max(dot(PtColor.Load(int3(q, 0)).rgb, Yw), 1e-4)); Wt += a;
 			}
-			g0 *= exp(w * lerp(0.3, 0.7, smoothstep(1.1, 1.8, e0)) * clamp(L0 - Sum / Wt, -0.5, 0.02));
+			g0 *= exp(w * lerp(0.3, 0.7, smoothstep(1.1, 1.8, e0)) * clamp(L0 - Sum / Wt, -0.5, 0.04));
 		}
 	}
 	const float3 g = saturate(AzrTone_Contrast(g0, PtKp, AE)), t = PtKp.x < -1.5 ? pow(saturate(log2(max(e0, 0.01)) / 10.0 + 0.3), 2.2).xxx : max(lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g)), 2e-4);
