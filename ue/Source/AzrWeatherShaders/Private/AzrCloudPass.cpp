@@ -18,7 +18,8 @@
 #include "ScenePrivate.h"      // 天空拍攝的六面圖（FScene::CapturedSkyRenderTarget）
 #include "SceneView.h"
 #include "SceneViewExtension.h"
-#include "SkyAtmosphereRendering.h"      // 大氣的參數、透射表、多重散射表
+#include "SkyAtmosphereRendering.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"      // 大氣的參數、透射表、多重散射表
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "ShaderParameterStruct.h"
 #include "TextureResource.h"
@@ -382,6 +383,7 @@ class FAzrSkyViewCS : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, Steps)
 		SHADER_PARAMETER(FVector3f, Sun0)
 		SHADER_PARAMETER(FVector3f, Sun1)
+		SHADER_PARAMETER(FVector3f, Fac)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
 };
@@ -780,7 +782,7 @@ public:
 		X->SkySize = FVector4f(N.X, N.Y, 1.f / N.X, 1.f / N.Y); X->Air = FVector4f(float(R), A->TopRadiusKm, float(R + FMath::Max(Alt, 2.0) * 0.001), A->MiePhaseG); X->Dens = FVector4f(A->RayleighDensityExpScale, A->MieDensityExpScale, A->AbsorptionDensity0LayerWidth, 0.f);
 		X->Ozo = FVector4f(A->AbsorptionDensity0LinearTerm, A->AbsorptionDensity0ConstantTerm, A->AbsorptionDensity1LinearTerm, A->AbsorptionDensity1ConstantTerm); X->RayS = Rgb(A->RayleighScattering); X->MieS = Rgb(A->MieScattering); X->MieE = Rgb(A->MieExtinction); X->OzoE = Rgb(A->AbsorptionExtinction);
 		const float Lo = Smin ? Smin->GetValueOnRenderThread() : 4.f, Hi = FMath::Max(Smax ? Smax->GetValueOnRenderThread() : 32.f, Lo + 1.f); X->Steps = FVector3f(Lo, Hi, 1.f / FMath::Max(Skm ? Skm->GetValueOnRenderThread() : 150.f, .001f));
-		const auto L = [&](int32 I) { const FVector4f D = U.AtmosphereLightDirection[I]; return FlatSkyLight(FVector(D.X, D.Y, D.Z), H, Alt, K); }; X->Sun0 = L(0); X->Sun1 = L(1);
+		const auto L = [&](int32 I) { const FVector4f D = U.AtmosphereLightDirection[I]; return FlatSkyLight(FVector(D.X, D.Y, D.Z), H, Alt, K); }; X->Sun0 = L(0); X->Sun1 = L(1); X->Fac = Rgb(Sky.GetSkyAtmosphereSceneProxy().GetSkyAndAerialPerspectiveLuminanceFactor());
 		const TShaderMapRef<FAzrSkyViewCS> CS(V.ShaderMap); ClearUnusedGraphResources(CS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("AzrFlatSky"), CS, X, FComputeShaderUtils::GetGroupCount(N, 8));
 	}
 };

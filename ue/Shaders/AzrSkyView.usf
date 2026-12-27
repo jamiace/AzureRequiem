@@ -20,6 +20,7 @@ float3 OzoE;
 float3 Steps;        // 最少、最多幾步，1 ÷ 幾公里用到最多步
 float3 Sun0;         // 放低過的太陽、月亮（引擎座標）
 float3 Sun1;
+float3 Fac;          // 天空散射光的倍率（日落時打光組會調，引擎算天空表時也乘）
 
 float3 Light(float3 L, float3 E, float3 dir, float3 P, float r, float3 sR, float3 sM)
 {
@@ -41,7 +42,7 @@ void SkyViewCS(uint2 px : SV_DispatchThreadID)
 	const float2 g = RayIntersectSphere(P0, dir, float4(0.0, 0.0, 0.0, Air.x)), a = RayIntersectSphere(P0, dir, float4(0.0, 0.0, 0.0, Air.y));
 	const float tMax = all(g < 0.0) ? max(a.x, a.y) : max(0.0, min(g.x, g.y));
 	const float n = lerp(Steps.x, Steps.y, saturate(tMax * Steps.z)), nf = floor(n), tf = tMax * nf / n;
-	const float3 E0 = View.AtmosphereLightIlluminanceOuterSpace[0].rgb * View.PreExposure, E1 = View.AtmosphereLightIlluminanceOuterSpace[1].rgb * View.PreExposure; const bool b1 = any(E1 > 0.0);
+	const float3 E0 = View.AtmosphereLightIlluminanceOuterSpace[0].rgb * Fac * View.PreExposure, E1 = View.AtmosphereLightIlluminanceOuterSpace[1].rgb * Fac * View.PreExposure; const bool b1 = any(E1 > 0.0);
 	float3 sum = 0.0, T = 1.0;
 	for (float i = 0.0; i < n; i += 1.0)
 	{
