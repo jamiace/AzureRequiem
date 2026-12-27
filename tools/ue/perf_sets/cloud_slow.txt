@@ -1,0 +1,10 @@
+# 雲的「背後更新」（azr.CloudPass.Slow）：畫雲本身以外約 2 毫秒（AzrCloudSky 1.55、AzrCloudLight .56，ROG 爬升路線）
+# 看整格、AzrCloud、AzrCloudSky、AzrCloudLight 的「平均」和「最慢 1%」，不要看中位：Slow 1 時這些步驟不是每格都做，中位會騙人
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudPass.Slow 0; azr.F14EnvSave 0
+set 隔幾格做一批: azr.CloudPass.Slow 1; azr.F14EnvSave 0
+# 畫面有 F-14 時才有意義：多出來的約 1.7 毫秒猜在機身實景反光。4＝關掉沒有東西讀的半透明受光圖；7＝再加兩格拍一面、實景裡不畫影子（要看圖）
+set 隔幾格做一批＋機身實景4: azr.CloudPass.Slow 1; azr.F14EnvSave 4
+set 隔幾格做一批＋機身實景7: azr.CloudPass.Slow 1; azr.F14EnvSave 7
