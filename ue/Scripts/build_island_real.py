@@ -105,8 +105,8 @@ def canopy(g, base, nrm, rough, spec, wp, vn):
         return base, nrm, rough, spec
     grid = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(grid, "parameter_name", "CanopyGrid"); bw.setp(grid, "default_value", U.LinearColor(0, 0, 21, 0))
     c = g.custom("樹冠：畫在地面", "AzrIslandOut I; I.Base = B; I.N = N; I.Rough = R; I.Spec = S; I.Rock = 0.0; if (Grid.w > 0.5) { AzrCanopyIn G; G.o = Grid.xy; G.step = Grid.z; G.n = Grid.w; "
-                 "I = AzrCanopy_Apply(I, Cells, Cover, CoverSampler, TA, TASampler, TN, TNSampler, TH, THSampler, G, W, N0, Cam, SunD.xyz); } OutN = I.N; OutRough = I.Rough; OutSpec = I.Spec; return I.Base;",
-                 [("B", base), ("N", nrm), ("R", rough), ("S", spec), ("Cells", g.texparam(none, "CanopyCells")), ("Cover", g.texparam(none, "CanopyCover")), ("TA", g.texobj(t[0])), ("TN", g.texobj(t[1])), ("TH", g.texobj(t[2])),
+                 "I = AzrCanopy_Apply(I, Cells, Cover, CoverSampler, TA, TASampler, TN, TNSampler, TH, THSampler, G, Map, MapSampler, W, N0, Cam, SunD.xyz); } OutN = I.N; OutRough = I.Rough; OutSpec = I.Spec; return I.Base;",
+                 [("B", base), ("N", nrm), ("R", rough), ("S", spec), ("Cells", g.texparam(none, "CanopyCells")), ("Cover", g.texparam(none, "CanopyCover")), ("TA", g.texobj(t[0])), ("TN", g.texobj(t[1])), ("TH", g.texobj(t[2])), ("Map", g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))),
                   ("Grid", (grid, "RGBA")), ("W", wp), ("N0", vn), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("SunD", g.param("SunDirection"))],
                  F3, include=CAN, outputs=[("OutN", F3), ("OutRough", F1), ("OutSpec", F1)])
     one = lambda o, t_: g.custom("樹冠：取" + o, "return X;", [("X", (c, o))], t_, include=USH)
@@ -183,8 +183,8 @@ def card(g):
     k = g.custom("樹圖片：淡入淡出", "return AzrCanopy_CardK(O * 0.01, Cam * 0.01, Up, Ridge);", [("Ridge", ridge), ("O", o), ("Cam", cam), ("Up", up)], F1, include=CAN)
     up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); none = canopy_tex("T_AzrCanopyNone")
     h = g.custom("樹圖片：取樣", "float2 q = float2(UV.x - 0.5, 0.5 - UV.y); float3 T = normalize(To), U = normalize(Up); AzrCardHit C = AzrCard_At(TC, TCSampler, TT, TTSampler, q, ddx(q), ddy(q), normalize(ToL)); "
-                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(C, OutN, U, W, Cam, SunD.xyz);",
-                 [("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=CAN, outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
+                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(Map, MapSampler, C, OutN, U, W, Cam, SunD.xyz);",
+                 [("Map", g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))), ("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=CAN, outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
     n = g.custom("樹圖片：取法線", "return X;", [("X", (h, "OutN"))], F3, include=USH)
     g.prop(g.custom("樹圖片：取形狀", "return X;", [("X", (h, "OutMask"))], F1, include=USH), MP.MP_OPACITY_MASK); g.prop(n, MP.MP_NORMAL)
     grove_look(g, wp, n, h, g.custom("樹圖片：取透光", "return X;", [("X", (h, "OutThin"))], F1, include=USH))
@@ -220,7 +220,7 @@ def grove_look(g, wp, vn, painted=None, thin=None):
     va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * AzrIsland_VapourTree(SunD.z) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
     bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A, SunD.z);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
     g.prop(back_base(g, bv, vn, wp, cam, bk), MP.MP_BASE_COLOR)
-    g.prop(g.custom("樹：透光", "return B * float3(0.9, 1.1, 0.45) * (1.0 - 0.6 * K) * T;", [("B", base), ("K", bk), ("T", thin or g.custom("樹：透光多少", "return 1.0;", [], F1, include=USH))], F3, include=USH), MP.MP_SUBSURFACE_COLOR)
+    g.prop(g.custom("樹：透光", "return B * %s * (1.0 - 0.6 * K) * T;" % ("AZR_CARD_TRANS" if thin else "float3(0.9, 1.1, 0.45)"), [("B", base), ("K", bk), ("T", thin or g.custom("樹：透光多少", "return 1.0;", [], F1, include=USH))], F3, include=CAN if thin else USH), MP.MP_SUBSURFACE_COLOR)
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
     g.prop(g.custom("樹：高光", "return 0.2 * (1.0 - 0.9 * K);", [("K", bk)], F1, include=USH), MP.MP_SPECULAR)
     g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, vn, vn), MP.MP_EMISSIVE_COLOR)
