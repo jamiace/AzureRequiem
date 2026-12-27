@@ -38,7 +38,7 @@
 1. ROG：`package_jet.ps1 -Ver <版本>`。
 2. ROG：`python -I tools\ue\pc\r2_ue.py send <切好的 download> <wrangler.js>`，斷了再跑一次會接著傳。
 3. 雲端：`python3 -I tools/ue/pc/r2_ue.py check --go`，每一片核對過才換上線。
-4. ROG：從下載頁裝一次、開起來飛、試手把、移除、收乾淨。
+4. ROG：從下載頁裝一次、開起來飛、試手把、移除、收乾淨。第一次開要記：黑畫面多久、有沒有跳引擎自己的圖、著色器準備多久、有沒有出現「卡住了：…」（正式版不寫記錄檔，看畫面或錄影）。安裝程式不設逾時，也不寫要等幾秒。
 5. 新版確認後，雲端：`r2_ue.py clean --go`。
 
 ## 還沒驗的
