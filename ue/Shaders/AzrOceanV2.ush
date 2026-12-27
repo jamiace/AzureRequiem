@@ -407,6 +407,7 @@ float AzrV2_ShoreFoam(float2 P, float T, float FootM, float4 Sf)
 
 // ---- 輸出
 static float AzrV2_gUnres = 1.0;                               // 這個像素有幾成的浪小於像素（AzrOceanV2_Surface 寫，AzrV2_ReflRough 讀；材質節點不用改）
+static float3 AzrV2_gOutScat = float3(0.0, 0.0, 0.0), AzrV2_gOutAbs = float3(0.0, 0.0, 0.0);      // 材質節點算完的水色、吸收：引擎問單層水那兩個輸出時直接拿，不重算整片海
 static float AzrV2_gGust = 0.0;                                  // 高空日落：陣風大的地方少映一點天光（AzrOceanV2_Surface 寫，AzrV2_ReflDown 讀；材質節點不用改）
 // 天空往某個方向的平均亮度（引擎天光擷取的低階展開）：很柔，只有大片的顏色，沒有太陽圓盤      //sea22
 float3 AzrV2_SkyDir(float3 n)      //sea22
