@@ -1340,4 +1340,18 @@ float3 AzrOceanV2_WPO(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState
 	float4 sw = AzrV2_Swell(K, T, W.z, AZR_V2_SWELL * W.x * AzrV2_DepthAtt(0, S.depth) * AzrV2_Swell55(CamRelCm), foot);
 	return float3(dxy.x, dxy.y, A.h + sf.x + sw.x) * edge * 100.0;
 }
+
+// 點光源照在海上（爆炸、飛彈尾焰、曳光彈；網頁版 SeaLights.ts seaPointLights，數字相同）：漫射的微光＋浪上拉長的反光。
+//   P 公尺；N 浪的法線；V 往鏡頭；L.xyz 光在哪（公尺）、L.w 照多遠（0＝不限）；C 強度
+float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
+{
+	float3 D = L.xyz - P;
+	float d2 = max(dot(D, D), 1.0), d = sqrt(d2);
+	D = D / d;
+	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
+	float3 H = normalize(lerp(float3(0.0, 0.0, 1.0), N, 0.5));
+	float diff = max(dot(N, D), 0.0) * 0.3;
+	float spec = pow(max(dot(V, H * (2.0 * dot(D, H)) - D), 0.0), 30.0) * 2.0;
+	return C * (q * q / d2 * (diff + spec) * 0.3183);
+}
 #endif  // !AZR_OCEAN_WAVE_ONLY

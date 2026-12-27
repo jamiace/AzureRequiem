@@ -144,7 +144,8 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 		std::vector<azrw::NukePuff> Puffs; Puffs.reserve(azrw::kNukePuffs);
 		const azrw::NukeShow O = azrw::NukeUpdate(S.Age, S.PosM.X - Cam.X, S.PosM.Y - Cam.Y, S.PosM.Z, Cam.Z, F, S.GroundM, G.Humidity, L, Seeds, Puffs);
 		if (CVarGrade.GetValueOnRenderThread() > 0) GGrade = FMath::Max(GGrade, float(azrw::NukeGrade(O.glow, FVector::Dist(S.PosM, Cam))));
-		if (CVarShow.GetValueOnRenderThread() <= 0) continue;
+		if (S.bWarm) { Puffs.assign(1, azrw::NukePuff{}); GGrade = .0011f; }
+		else if (CVarShow.GetValueOnRenderThread() <= 0) continue;
 
 		static_assert(sizeof(azrw::NukePuff) == 48, "要和 AzrNukePass.usf 的 FPuff 一樣大");
 		FRDGBufferSRVRef PuffSrv = Puffs.empty() ? nullptr : GB.CreateSRV(CreateStructuredBuffer(GB, TEXT("Azr.NukePuffs"), 48, uint32(Puffs.size()), Puffs.data(), Puffs.size() * 48));
@@ -174,6 +175,7 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 			});
 		};
 		const FVector4f Lit(G.SmokeAmb.X + G.SmokeSun.X * .6f, 0, 0, 0), Zero(0, 0, 0, 0);      // 環沒有火光照時多亮（uLit）
+		if (S.bWarm) { azrw::NukeShape Q; Q.sx = Q.sy = Q.sz = 0; for (int32 K = 0; K < KindNum; K++) Draw(EKind(K), Q, Zero, Zero, 1); continue; }
 		const auto One = [&](EKind Kind, const azrw::NukeShape& Q) { Draw(Kind, Q, Lit, Zero, Q.on ? 1 : 0); };
 		One(Sea, O.sea); for (const auto& Q : O.ring) One(Ring, Q); for (const auto& Q : O.band) One(Band, Q);
 		One(Glow, O.glowBase); One(Ball, O.ball); One(Flash, O.flash);

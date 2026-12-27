@@ -440,6 +440,7 @@ void AAzrJetPawn::ReadKeys(float Dt)
 		FAzrCombat::FKeys C; C.bGun = P.gun; C.bFire = P.fire; C.bFireHeld = P.fireHeld; C.bFlare = P.flare; C.bWeapon = P.weapon; C.bTarget = P.target; C.bTrack = P.track; C.bRadar = P.radar; C.Order = P.order; Combat.Press(C);
 	}
 	if (Hit(Key(TEXT("view")))) Chase.noseView = !Chase.noseView;
+	static bool bTestNose = FParse::Param(FCommandLine::Get(), TEXT("AzrTestNose")); if (bTestNose) { bTestNose = false; Chase.noseView = true; }      // 測試用：一開始就用機鼻視角
 	if (Hit(Key(TEXT("debug")))) TogglePanel();
 	if (Hit(EKeys::BackSpace)) Respawn(true);
 	if (Hit(EKeys::F2)) { bHelpPinned = !bShowHelp; HelpUntil = 0; }

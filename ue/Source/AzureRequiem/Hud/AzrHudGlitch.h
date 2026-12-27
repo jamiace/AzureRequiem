@@ -70,7 +70,7 @@ private:
     std::vector<HudLine> Out; Out.reserve(L.lines.size() * 2); const double Step = H / 80;
     for (HudLine& A : L.lines)
     {
-      if (A.pts.empty()) continue; std::vector<std::pair<double, double>> P; if (A.close && A.pts.size() > 2) A.pts.push_back(A.pts[0]); A.close = false; double y0 = 0; for (const auto& Q : A.pts) y0 += Q.second; y0 /= double(A.pts.size());
+      if (A.pts.empty()) continue; if (A.close && A.pts.size() > 2) A.pts.push_back(A.pts[0]); A.close = false; double y0 = 0; for (const auto& Q : A.pts) y0 += Q.second; y0 /= double(A.pts.size());
       const double Up = Roll(y0); A.alpha *= Fade(y0); HudLine B = A; B.pts.clear();
       const auto Put = [&](double x, double y) { bool Cut = false; const double d = Row(y, Cut); if (Cut) { if (B.pts.size() > 1) Out.push_back(B); B.pts.clear(); } else B.pts.push_back({x + d, y + Up}); };
       Put(A.pts[0].first, A.pts[0].second);
@@ -89,12 +89,21 @@ private:
     L.lines = std::move(Out);
     L.texts.erase(std::remove_if(L.texts.begin(), L.texts.end(), [&](HudText& A) { bool Cut = false; const double d = Row(A.y, Cut); A.alpha *= Fade(A.y); A.x += d; A.y += Roll(A.y); return Cut; }), L.texts.end());
     L.fills.erase(std::remove_if(L.fills.begin(), L.fills.end(), [&](HudFill& A) { bool Cut = false; const double c = A.y + A.h / 2, d = Row(c, Cut); A.alpha *= Fade(c); A.x += d; A.y += Roll(c); return Cut; }), L.fills.end());
-    for (HudQuad& A : L.quads)
+    std::vector<HudQuad> Cut; Cut.reserve(L.quads.size() * 8);
+    for (const HudQuad& A : L.quads)      // 塗滿的面切成一條一條，各自平移
     {
-      const double c = (A.p[1] + A.p[5]) / 2, f = Fade(c), u = Roll(c); bool Cut = false;
-      for (int i = 0; i < 4; i++) { A.p[i * 2] += Row(A.p[i * 2 + 1], Cut); A.p[i * 2 + 1] += u; }
-      for (double* a : {A.a, A.b}) for (int i = 0; i < 2; i++) if (a[i] > 0) a[i] *= Cut ? 0 : f;
+      const double h = std::max(A.p[7] - A.p[1], A.p[5] - A.p[3]); const int n = std::clamp(int(std::ceil(h / Step)), 1, 80); const double B[2] = {A.b[0] < 0 ? A.a[0] : A.b[0], A.b[0] < 0 ? A.a[1] : A.b[1]};
+      for (int i = 0; i < n; i++)
+      {
+        const double u = double(i) / n, v = double(i + 1) / n; HudQuad Q = A; const auto Mix = [](double x, double y, double g) { return x + (y - x) * g; };
+        for (int j = 0; j < 2; j++) { Q.p[j] = Mix(A.p[j], A.p[6 + j], u); Q.p[2 + j] = Mix(A.p[2 + j], A.p[4 + j], u); Q.p[6 + j] = Mix(A.p[j], A.p[6 + j], v); Q.p[4 + j] = Mix(A.p[2 + j], A.p[4 + j], v); }
+        const double c = (Q.p[1] + Q.p[5]) / 2, f = Fade(c), Up = Roll(c); bool Gone = false; const double d = Row(c, Gone); if (Gone) continue;
+        for (int j = 0; j < 4; j++) { Q.p[j * 2] += d; Q.p[j * 2 + 1] += Up; }
+        for (int j = 0; j < 2; j++) { Q.a[j] = Mix(A.a[j], B[j], u) * f; Q.b[j] = Mix(A.a[j], B[j], v) * f; }
+        Cut.push_back(Q);
+      }
     }
+    L.quads = std::move(Cut);
   }
 };
 }  // namespace azr

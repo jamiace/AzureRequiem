@@ -224,7 +224,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		const Bullet& B = Sim->bullets[I]; const FVector H = D(Mix(B.prev, B.pos, Frac)), V = D(B.vel); constexpr double L = .06; const double Age = B.age + Back; FVector Tail = V * L; if (Age < L * 1.2 && B.owner) if (const FVector S = (V - D(B.owner->vel())) * FMath::Max(0.0, Age) * .95; S.SizeSquared() < Tail.SizeSquared()) Tail = S;
 		X.tracers.push_back({{H.X, H.Y, H.Z}, {H.X - Tail.X, H.Y - Tail.Y, H.Z - Tail.Z}}); At.Add(H); if (const double Q = FVector::DistSquared(H, EyeM); Q < Best) { Best = Q; Near = I; }
 	}
-	if (Near >= 0) { FVector Sum(0); int32 C = 0; for (const FVector& H : At) if (FVector::DistSquared(H, At[Near]) < 90000) { Sum += H; C++; } Sum /= C; azrw::fx::Sim::Lamp L; L.p = {Sum.X, Sum.Y, Sum.Z}; L.g = .761f; L.b = .478f; L.cd = 2e5 * FMath::Min(1.0, C / 12.0); L.sea = true; X.lamps.push_back(L); }
+	if (Near >= 0) { FVector Sum(0); int32 C = 0; for (const FVector& H : At) if (FVector::DistSquared(H, At[Near]) < 90000) { Sum += H; C++; } Sum /= C; azrw::fx::Sim::Lamp L; L.p = {Sum.X, Sum.Y, Sum.Z}; L.g = .761f; L.b = .478f; L.cd = 2e5 * FMath::Min(1.0, C / 12.0); X.lamps.push_back(L); }
 	for (const Slug& S : Sim->slugs) { if (X.slugs.size() >= 64) break; const FVector H = D(Mix(S.prev, S.pos, Frac)), V = D(S.vel).GetSafeNormal(), E = H - V * FMath::Min(140.0, FVector::Dist(H, D(S.start))); X.slugs.push_back({{H.X, H.Y, H.Z}, {E.X, E.Y, E.Z}}); }      // 光條長 140 公尺，剛射出時短一點
 	for (const Aircraft* A : Sim->aircraft) if (A->weapons->laser.on && A->active()) { azrw::fx::Sim::Beam B = Beam(*A); const FVector S = D(A->vel()) * Back; B.s = {B.s.x + S.X, B.s.y + S.Y, B.s.z + S.Z}; X.beams.push_back(B); }
 	// 飛彈：彈體、火箭尾焰、最近兩枚照亮四周
@@ -242,6 +242,12 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		Sky->Begin(); const double Sight = COMMON().visualRangeFt * .3048;      // 60,000 ft 以外不畫（抬頭顯示照樣有框）
 		for (const Aircraft* A : Sim->aircraft) if (const auto* W = Paths.Find(A->id); W && FVector::Dist(D(A->pos()), EyeM) <= Sight) Sky->Fly(A->id, Kind(*A), **W, (*W)->End() + Back, Dt, EyeM * 100, Night);
 		for (const FWreck& W : Wrecks) Sky->Wreck(W.Id, W.Type, FTransform(FQuat::Slerp(W.WasQ, W.Q, Frac), FMath::Lerp(W.Was, W.Pos, Frac)));
+		static const bool bLineup = FParse::Param(FCommandLine::Get(), TEXT("AzrTestLineup"));
+		if (bLineup)      // 測試用：六架敵機、僚機的模型排在自機前方慢慢轉，近看外形和塗裝
+		{
+			const FVector O = D(Sim->player->pos()), F = D(Sim->player->state.fwd), U = FVector::UpVector, Rt = FVector::CrossProduct(U, F).GetSafeNormal(); int32 I = 0;
+			for (const TCHAR* T : {TEXT("Su-30"), TEXT("Su-35"), TEXT("Su-47"), TEXT("Su-57"), TEXT("F/A-18"), TEXT("F-14")}) { const double Side = (I % 3 - 1) * 24, Up = I < 3 ? 16 : 4; Sky->Wreck(90000 + I, T, FTransform(FQuat(U, F.HeadingAngle() + Sim->time * .5 + I), O + F * 45 + Rt * Side + U * Up)); I++; }
+		}
 		Sky->End();
 	}
 	if (!Arms.IsValid()) return;
