@@ -83,7 +83,7 @@ static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .
 static TAutoConsoleVariable<float> CVarUnderLow(TEXT("azr.CloudPass.UnderShadeLow"), 1.f, TEXT("太陽 8 度以下時，被雲海擋住陽光的空氣扣掉直接照到的那份光；1＝全扣、0＝不扣"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarFake(TEXT("azr.CloudPass.FakeKm"), 120.f, TEXT("多少公里以外改畫便宜的雲，一路畫到海平線；1000＝全部畫立體雲【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarRing(TEXT("azr.CloudRing"), 2, TEXT("預設 2＝任何時刻都開（導演 12-27 23:31：「你不打開我怎麼看到問題」）。海平線那圈預先畫好的雲（導演 12-27）。1＝白天、夜裡用：交接距離以外讀圈圖，不再一路真的畫到底；太陽 15 度以下慢慢退、10 度以下和日落、入夜不用，−9 度以下再用。2＝任何時刻都用（日落還沒修好，只給測試）。0＝不用，畫面和沒有這個功能時一樣【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarRing(TEXT("azr.CloudRing"), 1, TEXT("海平線那圈預先畫好的雲（導演 12-27，23:31 要預設打開、日落也開）。1＝任何時刻都用：交接距離以外讀圈圖，不再一路真的畫到底。2＝只有白天、夜裡用，太陽 15 度以下慢慢退、10 度到 −6 度不用，−9 度以下全用（查日落問題時對照）。0＝不用，畫面和沒有這個功能時一樣"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingKm(TEXT("azr.CloudRing.Km"), 60.f, TEXT("真的雲畫到幾公里，再遠讀圈圖【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingFarKm(TEXT("azr.CloudRing.FarKm"), 1500.f, TEXT("圈裡的雲最遠畫到幾公里。120 km 外一步 1.2 km，擋滿就停；交給平均樣子化開，不能停太近，不然高空的海平線下會空一條【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
@@ -815,7 +815,7 @@ float RingWant(const FVector& Cam, float Dt, bool& bRun)
 	const int32 Mode = CVarRing.GetValueOnRenderThread(); const float El = G.In.SunEl; const bool bJump = !G.bRingSeen || (Cam - G.RingLast).Size() > 6000.0 || FMath::Abs(El - G.RingEl) > 1.f;      // 剛開始、換位置、跳時間
 	const FVector V = bJump || Dt < 1e-4f ? FVector::ZeroVector : FVector(Cam - G.RingLast) / Dt; if (Dt > 1e-4f) G.RingVel = V.Size() > 1500.0 ? FVector::ZeroVector : FMath::Lerp(G.RingVel, V, double(FMath::Min(Dt / .3f, 1.f)));
 	G.bRingSeen = true; G.RingLast = Cam; G.RingEl = El;
-	const float Goal = Mode <= 0 ? 0.f : Mode >= 2 ? 1.f : FMath::Max(Ss(10.f, 15.f, El), Ss(6.f, 9.f, -El)); bRun = Mode > 0 && (Mode >= 2 || El > 8.5f || El < -4.5f);
+	const float Goal = Mode <= 0 ? 0.f : Mode == 1 ? 1.f : FMath::Max(Ss(10.f, 15.f, El), Ss(6.f, 9.f, -El)); bRun = Mode > 0 && (Mode == 1 || El > 8.5f || El < -4.5f);
 	if (!bRun) { G.RingStrip = -1; G.bRingReady = G.bRingFull = false; G.RingW = 0.f; return 0.f; }
 	if (bJump) G.bRingFull = true;
 	if (G.bRingFull) G.RingW = Goal; else G.RingW = G.bRingReady ? FMath::Clamp(Goal, G.RingW - .3f * Dt, G.RingW + .3f * Dt) : 0.f;
