@@ -6,6 +6,8 @@
 
 #include "CoreMinimal.h"
 #include "AzrAutoStick.h"
+#include "AzrCombat.h"
+#include "AzrGunTest.h"
 #include "AzrDronePawn.h"
 #include "AzrF14.h"
 #include "Flight/AzrCameraCore.h"
@@ -32,6 +34,10 @@ public:
 
 private:
 	void Respawn(bool bRandom);
+	/** 進、出打靶場（暫停選單「打靶場」，網頁版 src/game/Range.ts）。出來回到進去之前的位置和彈藥 */
+	void ToggleRange();
+	/** -AzrGunTest：把該按的鍵變成手把報告或鍵盤事件 */
+	void GunTestTick(double Dt, uint8* PadReport);
 	void ReadKeys(float Dt);
 	/** 手把、搖桿：讀全部裝置，套到 Raw；也管設定精靈、拔掉自動暫停、左上角那幾行 */
 	void ReadSticks(float Dt, bool bActive);
@@ -89,10 +95,13 @@ private:
 	azrsnd::BoomWatch MachWatch;
 	double Intro = -1;      // 淡入走了幾秒，−1＝還沒開始
 	TArray<float> FrameMs;
-	azr::StickOut Was;
+	azr::StickOut Was, PadNow;
+	FAzrCombat Combat; azr::CombatKeys Trigger;      // 機砲、飛彈、鎖定、標靶
+	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
+	azrjet::GunTest Gunner; int32 GunMode = 0; bool bInRange = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
 	TArray<FString> BaseHelp; bool bHelpPinned = false; double HelpUntil = 0; int32 StickCount = 0;
 	azrjet::AutoStick Auto;      // -AzrAutoStick
-	double PadLost = 0, ViewAt = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
+	double PadLost = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(21000.0, 1000.0, 700.0, 195.0);      // 北、東、高（m）、方位【提案】。晴天那份雲前方 12 公里、左右 40 度低雲 0%，6 公里內沒有 200 m 以上的地，正面看得到島（原本的 −4064、5298 朝東有 85%，看起來像陰天）。700＝在雲底下；1,500 時晴天那份雲一開始就在雲裡（12-28 ROG 試玩）

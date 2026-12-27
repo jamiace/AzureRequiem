@@ -1,5 +1,5 @@
 // src/game/Sim.ts：整場戰鬥的模擬（實體、步進、傷害、擊毀、波次、目標選擇、核爆、作弊、演出凍結）
-//   只有宣告（實作待寫：約 1,100 行；第三關的部分不寫）。
+//   實作在 AzrSim.cpp：目前接好「玩家一架、空場或打靶場」需要的部分，其餘只有宣告（清單見 AzrSim.cpp 開頭；第三關的部分不寫）。
 //   省略（第三關 D03）：m3（HasturDirector）、destructOn／centerGround／centerSlot／centerTop／registerCenter 的建築部分、
 //     tunnelBounce、hasturDodges（第一、二關永遠 false，保留函式回傳 false）、d03Ground、ysTrueAlly。
 //   省略（畫面）：PERF、perfRun、traceSection、STALL、TREE_BURN（第一、二關只有 reset）、viewDir 以外的鏡頭欄位。
@@ -85,7 +85,8 @@ public:
 
   double time = 0;
   std::vector<Aircraft*> aircraft;
-  std::vector<GroundUnit*> ground;
+  /** 地面與艦艇單位（GroundUnit）、Stingray 部件（BossPart）；打靶場時換成標靶（RangeTarget，不是 GroundUnit），所以清單放 Aircraft */
+  std::vector<Aircraft*> ground;
   bool freeFlight = false;
   bool wideArea = false;
   std::vector<Missile*> missiles;
@@ -143,6 +144,8 @@ public:
   std::vector<Aircraft*> allies() const;
   std::vector<Aircraft*> enemies() const;
   std::function<void(Aircraft&)> playerManual;
+  /** 只有 UE 版有：玩家的飛行由外面（AAzrJetPawn）算好，這裡只把那一步的狀態抄進來。掛了以後玩家撞地也由外面判 */
+  std::function<void(Aircraft&, double dt)> flyPlayer;
   std::vector<Aircraft*> wingmen() const;
   std::vector<Aircraft*> hostilesOf(const Aircraft& ac) const;
   std::vector<Aircraft*> targetsOf(const Aircraft& ac) const;

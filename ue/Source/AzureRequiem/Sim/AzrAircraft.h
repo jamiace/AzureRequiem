@@ -94,8 +94,13 @@ public:
   std::vector<std::function<void(double)>> swAfter;                       // SpecialWeapons.afterFlight 的掛鉤
   bool s2Guard = false; double s2GuardUntil = 0, s2GuardF = 0, s2GuardNext = 0; Vector3 s2GuardOff;   // Stingray.updateUavGuard
   // （第三關：ysTrueAlly、ysReach、m3Home、m3Center、cityDef 省略）
+  /** 打靶場的標靶（RangeTarget）：不扣血、不會被擊墜，打到只呼叫 onHit */
+  bool rangeTarget = false;
+  std::function<void(double amount, Aircraft* source, const std::string& cause)> onHit;
   /** BossPart 覆寫 */
   virtual bool isHull() const { return false; }
+  /** GroundUnit 覆寫：kind == 'ship'（ECM 範圍用） */
+  virtual bool isShip() const { return false; }
 
   Aircraft(AircraftDefinition* def, const Faction& faction, const UnitLoadout& loadout);
   virtual ~Aircraft();
