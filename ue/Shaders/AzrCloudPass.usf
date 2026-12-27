@@ -1272,18 +1272,23 @@ float4 AzrP_SeaMove(float2 at)
 	if (pc.w <= 0.0 || any(q < ViewMin - 1) || any(q > ViewMax + 1) || SeaHist.Load(int3(clamp(q, ViewMin, ViewMax), 0)).a < 0.5) return float4(0.0, 0.0, 0.0, 0.0);
 	return float4(AzrP_SeaHistAt(clamp(was, float2(ViewMin) + 0.5, float2(ViewMax) + 0.5)).rgb * SeaExp, 1.0);
 }
+float AzrP_SeaLum(float3 c) { return max(c.r, max(c.g, c.b)); }
+float3 AzrP_SeaCap(float3 c, float cap) { return c * min(1.0, cap / max(AzrP_SeaLum(c), 1e-9)); }
+/** 算過的點裡最暗的有多亮：太陽的碎亮點只有一點寬，補給旁邊時不能整份抄過去，不然一點會變成兩三點的方塊（12-27 ROG，導演要「倒映細節要留著」） */
+float AzrP_SeaLow(int2 p, float lo) { return any(p < ViewMin) || any(p > ViewMax) || AzrP_IsSea(p) < 0.5 ? lo : min(lo, AzrP_SeaLum(RawTex.Load(int3(p, 0)).rgb)); }
+float AzrP_SeaRowLow(int x, int y, int f0, float lo) { if (((x ^ (y >> 1) ^ f0) & 1) == 0) return AzrP_SeaLow(int2(x, y), lo); return AzrP_SeaLow(int2(x + 1, y), AzrP_SeaLow(int2(x - 1, y), lo)); }
 /** S：算過的點的顏色；D：算過的點這一格比上一格多了多少（只算找得到上一格的） */
-void AzrP_SeaAdd(int2 p, float w, inout float4 S, inout float4 D)
+void AzrP_SeaAdd(int2 p, float w, float cap, inout float4 S, inout float4 D)
 {
 	if (any(p < ViewMin) || any(p > ViewMax)) return;
-	w *= AzrP_IsSea(p); const float3 v = RawTex.Load(int3(p, 0)).rgb; S += float4(v, 1.0) * w;
-	if (SeaHistOn > 0.5) { const float4 h = SeaHist.Load(int3(p, 0)); D += float4(v - h.rgb, 1.0) * (w * h.a); }
+	w *= AzrP_IsSea(p); const float3 v = AzrP_SeaCap(RawTex.Load(int3(p, 0)).rgb, cap); S += float4(v, 1.0) * w;
+	if (SeaHistOn > 0.5) { const float4 h = SeaHist.Load(int3(p, 0)); D += float4(v - AzrP_SeaCap(h.rgb, cap), 1.0) * (w * h.a); }
 }
 /** SeaRate 2：有算過的那一排 y 上、橫向 x 那裡 */
-void AzrP_SeaRow(int x, int y, int f0, float w, inout float4 S, inout float4 D)
+void AzrP_SeaRow(int x, int y, int f0, float w, float cap, inout float4 S, inout float4 D)
 {
-	if (((x ^ (y >> 1) ^ f0) & 1) == 0) AzrP_SeaAdd(int2(x, y), w, S, D);
-	else { AzrP_SeaAdd(int2(x - 1, y), w * 0.5, S, D); AzrP_SeaAdd(int2(x + 1, y), w * 0.5, S, D); }
+	if (((x ^ (y >> 1) ^ f0) & 1) == 0) AzrP_SeaAdd(int2(x, y), w, cap, S, D);
+	else { AzrP_SeaAdd(int2(x - 1, y), w * 0.5, cap, S, D); AzrP_SeaAdd(int2(x + 1, y), w * 0.5, cap, S, D); }
 }
 float4 AzrP_SeaMerge(int2 p)
 {
@@ -1291,18 +1296,24 @@ float4 AzrP_SeaMerge(int2 p)
 	const float3 raw = RawTex.Load(int3(p, 0)).rgb;
 	if (SeaRate == 1 ? ((p.x ^ p.y ^ f0) & 1) == 0 : (p.y & 1) == f1 && ((p.x ^ (p.y >> 1) ^ f0) & 1) == 0) return float4(raw, 1.0);      // 這一點這一格真的有算
 	float4 S = float4(0.0, 0.0, 0.0, 0.0), D = S;
+	// 旁邊算過的點，亮過最暗那點兩倍的部分不往外抄：碎亮點只留在真的算到的那一點，和上一格留下來的點。離線飛行模擬：亮點佔的面積 每點都算的 1.24～1.31 倍 → .91～1.00 倍、誤差少 14～24%【提案】
+	float cap = 1e9;
+	if (SeaRate == 1) cap = AzrP_SeaLow(p + int2(-1, 0), AzrP_SeaLow(p + int2(1, 0), AzrP_SeaLow(p + int2(0, -1), AzrP_SeaLow(p + int2(0, 1), cap))));
+	else if ((p.y & 1) == f1) cap = AzrP_SeaRowLow(p.x, p.y, f0, cap);
+	else cap = AzrP_SeaRowLow(p.x, p.y - 1, f0, AzrP_SeaRowLow(p.x, p.y + 1, f0, cap));
+	cap *= 2.0;
 	if (SeaRate == 1)
 	{
-		AzrP_SeaAdd(p + int2(-1, 0), 1.0, S, D); AzrP_SeaAdd(p + int2(1, 0), 1.0, S, D); AzrP_SeaAdd(p + int2(0, -1), 1.0, S, D); AzrP_SeaAdd(p + int2(0, 1), 1.0, S, D);
+		AzrP_SeaAdd(p + int2(-1, 0), 1.0, cap, S, D); AzrP_SeaAdd(p + int2(1, 0), 1.0, cap, S, D); AzrP_SeaAdd(p + int2(0, -1), 1.0, cap, S, D); AzrP_SeaAdd(p + int2(0, 1), 1.0, cap, S, D);
 	}
-	else if ((p.y & 1) == f1) AzrP_SeaRow(p.x, p.y, f0, 1.0, S, D);
-	else { AzrP_SeaRow(p.x, p.y - 1, f0, 1.0, S, D); AzrP_SeaRow(p.x, p.y + 1, f0, 1.0, S, D); }
+	else if ((p.y & 1) == f1) AzrP_SeaRow(p.x, p.y, f0, 1.0, cap, S, D);
+	else { AzrP_SeaRow(p.x, p.y - 1, f0, 1.0, cap, S, D); AzrP_SeaRow(p.x, p.y + 1, f0, 1.0, cap, S, D); }
 	const float3 near4 = S.w >= 0.25 ? S.rgb / S.w : raw;      // 不到＝旁邊沒有算過的海（貼著島或飛機的一點）：留著原來那一塊的顏色
 	if (SeaHistOn < 0.5) return float4(near4, 1.0);
 	// 上一格同一塊海：它在前幾格真的算過，細波紋和碎亮點從這裡來。再加上旁邊算過的點這一格變了多少的八成：不加的話新舊亮度差一點，會看出一點一點的格子
 	//   八成、下面收格子的濾波都是離線模擬挑的（12-27）：格子 3.4 倍 → 1.1 倍、細節 91～93%【提案】
 	const float4 h = SeaHist.Load(int3(p, 0));
-	return float4(h.a > 0.5 ? clamp(h.rgb + 0.8 * D.rgb / max(D.w, 1e-3) * (D.w > 0.01 ? 1.0 : 0.0), near4 * 0.4, near4 * 3.0) : near4, 1.0);
+	return float4(h.a > 0.5 ? clamp(h.rgb + 0.8 * D.rgb / max(D.w, 1e-3) * (D.w > 0.01 ? 1.0 : 0.0), near4 * 0.4, near4 * 5.0) : near4, 1.0);
 }
 void SeaSoftPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
