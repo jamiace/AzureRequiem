@@ -44,15 +44,15 @@ static TAutoConsoleVariable<float> CVarUpperLight(TEXT("azr.CloudPass.UpperLight
 static TAutoConsoleVariable<int32> CVarLightOnly(TEXT("azr.CloudPass.LightOnly"), 0, TEXT("核對用，雲只留哪份光：0＝全部、1＝只有天空和海、2＝只有太陽和月亮、3＝全關（低雲、上層雲要全黑）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarFast(TEXT("azr.CloudPass.Fast"), 2.f, TEXT("預設 2（ROG 12-27：六個圈過的位置畫面平均差 0.6 以內，雲少 19%～28% 時間）。1＝空的、很薄的地方走大步、隔遠一點才打光；2＝再加上前面擋掉 98% 就停、遠處往太陽只取 5 點、很薄的地方打光門檻加倍；0＝照原本密密地走（核對畫質用）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarCapCoarse(TEXT("azr.CloudPass.EnvCoarse"), 1, TEXT("F-14 四周實景（機身反光）裡的雲：1＝算粗一點，0＝和主畫面一樣細"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarCore(TEXT("azr.CloudPass.Core"), 0.f, TEXT("厚雲的核心當成不透明：看得到的光剩這麼多就停（例如 .02），擋掉六成以後步子漸漸放大到最多 4 倍；0＝不用【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarCore(TEXT("azr.CloudPass.Core"), .02f, TEXT("預設 .02（兩位專家 12-27 看過 ROG 三段 12 秒並排）。厚雲的核心當成不透明：看得到的光剩這麼多就停（例如 .02），擋掉六成以後步子漸漸放大到最多 4 倍；0＝不用【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAir(TEXT("azr.CloudPass.AirOpaque"), 1, TEXT("雲和鏡頭之間的空氣多遠：1＝照看得到的雲在哪裡平均，0＝同引擎，照走過的長度平均（近處的雲會罩上遠方的白霧）【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarRegroup(TEXT("azr.CloudPass.Regroup"), 0, TEXT("1＝同一批像素先各自走到該打光的地方，再一起打光（取樣一樣、畫面應該一樣，只換先後）；0＝原本的迴圈【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 0, TEXT("1＝上層雲擋掉幾成陽光先畫成圖（1024×1024×4，8 MB，16 格更新一輪），低雲每打一次光少讀 3 次大圖；0＝照舊【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarRegroup(TEXT("azr.CloudPass.Regroup"), 1, TEXT("預設 1（同 Core）。1＝同一批像素先各自走到該打光的地方，再一起打光（取樣一樣、畫面應該一樣，只換先後）；0＝原本的迴圈【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 1, TEXT("預設 1（同 Core）。1＝上層雲擋掉幾成陽光先畫成圖（1024×1024×4，8 MB，16 格更新一輪），低雲每打一次光少讀 3 次大圖；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidCache(TEXT("azr.CloudPass.MidCache"), 0, TEXT("中層雲往太陽的遮光：1＝前 300～1,000 m 現場取 6 點，更遠的讀預先算好的立體圖（跟著中層雲自己的重複長度鋪，遠近一樣細；要配拿掉地球曲率的版本）；0＝每一點現場取 16～60 點。離線試過，還沒在遊戲裡並排【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarFace(TEXT("azr.CloudPass.FaceTab"), 0, TEXT("1＝雲面朝哪邊（每次打光原本讀 6 次貼圖）改讀一次先算好的小立體圖；只跟雲形有關、跟太陽無關，雲形換了才重算（34 MB）；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSwap(TEXT("azr.CloudPass.LightSwap"), 0, TEXT("太陽、月亮換手（太陽 −4 度，每天清晨、傍晚各一次）時，新的立體陽光資料分幾格算好才換上（例如 64），這段時間沿用舊的光；0＝那一格全部重算，連天空拍攝六面也一起重畫【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarHide(TEXT("azr.CloudPass.HideSea"), 0, TEXT("1＝海被雲完全擋住（透不到 2%）的地方，海的材質不算浪和倒影。擋住哪裡直接看上一格畫好的雲，不另外走一次雲；0＝照常畫【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarTauFirst(TEXT("azr.CloudPass.TauFirst"), 0, TEXT("1＝打光時先讀 300 m 以外預先算好的遮光，光是它就暗到看不出直射光時，前 300 m 那 5～8 點不走；0＝照舊先走再讀【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarTauFirst(TEXT("azr.CloudPass.TauFirst"), 1, TEXT("預設 1（同 Core）。1＝打光時先讀 300 m 以外預先算好的遮光，光是它就暗到看不出直射光時，前 300 m 那 5～8 點不走；0＝照舊先走再讀【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarHighFast(TEXT("azr.CloudPass.HighFast"), 0.f, TEXT("中層雲一條視線算幾段（3～6；太陽、月亮旁邊自動加到 12）。高空薄雲不減。0＝照原本每 96 m 一段（核對用）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarExact(TEXT("azr.CloudPass.ExactLight"), 0, TEXT("核對用：1＝不用立體陽光資料，每次打光照原本往太陽取 48 點"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarTiles(TEXT("azr.CloudPass.Tiles"), 4, TEXT("畫雲分幾條橫帶送出：一次送太長，顯示卡會逾時重置"), ECVF_RenderThreadSafe);
@@ -64,7 +64,7 @@ static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 
 static TAutoConsoleVariable<float> CVarThinLen(TEXT("azr.CloudPass.ThinLen"), 60.f, TEXT("Thin 開著時一層最長幾公尺：越長打光越少，太長遠雲的邊緣會偏暗【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarThinLight(TEXT("azr.CloudPass.ThinLight"), 0.f, TEXT("在薄雲裡面時隔幾倍才打一次光（2 或 3）；雲面和濃雲不受影響；0＝照原本【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarThin(TEXT("azr.CloudPass.Thin"), 0.f, TEXT("薄雲最多分幾層打光（3、4、6），薄的地方走過一段距離後只讀平均濃度；0＝照原本。看得到飛機、火球附近的像素不作用"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarStepK(TEXT("azr.CloudPass.StepK"), 1.f, TEXT("雲面取樣間隔的倍數，越大越快、越粗【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarStepK(TEXT("azr.CloudPass.StepK"), 1.5f, TEXT("預設 1.5（同 Core；600 m 內仍照 1 倍）。雲面取樣間隔的倍數，越大越快、越粗【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEXT("核對用：1＝每 4 格把全畫面平均每個像素取樣幾次寫進記錄（會變慢，量速度時要關）"), ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), .5f, TEXT("白天在雲底下飛時，雲底下的空氣少掉幾成光（不然海平線上會堆出一條亮白帶）；0＝不扣【提案】"), ECVF_RenderThreadSafe);
