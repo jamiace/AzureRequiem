@@ -3,7 +3,7 @@
 用法：python -I tools/ue/canopy_bake.py <SM_AzrGrove_A～E.obj 的資料夾> <輸出資料夾>      （要 numpy、numba、Pillow；約 1 分鐘）
 由上往下拍（畫在島的地面上，AzrCanopy.ush）：2048×1024，每格 512＝40 m，順序 A B C D／E，其餘空著
   T_AzrCanopyA：R＝高度／18 m、G＝明暗、B＝這棵樹的亂數、A＝蓋住多少
-  T_AzrCanopyN：R、G＝法線的水平分量、B＝四周有多開闊（遮蔽）、A＝1
+  T_AzrCanopyN：R、G＝法線的水平分量、B＝四周有多開闊（遮蔽）、A＝投影子用的樹高／18 m（葉叢之間的縫補滿、邊緣放軟；AzrTree_Long 讀）
   T_AzrCanopyH：R、G、B、A＝往貼圖 +X、+Y、−X、−Y 看，擋住天空的仰角正弦。太陽比它低＝在影子裡（一次取樣就有樹冠自己的影子和落在草地上的影子）
 斜著拍（貼近低飛才用的樹圖片，AzrGroveCard）：每種一組 2048×2048，每格 256＝32 m，橫 8 格 × 直 8 格＝16 個方位 × 4 個仰角（CARD_EL）
   T_AzrGroveCard_<種>：R、G＝鏡頭座標的法線（右、上）、B＝明暗、A＝透明度；T_AzrGroveCardT_<種>：R＝亂數、G＝前後深淺、B＝遮蔽（1＝開闊）
@@ -97,9 +97,17 @@ def clump(P, w):
 def u8(x): return np.uint8(np.clip(x, 0, 1) * 255 + .5)
 
 
+def solid(h, m):
+    """投影子用的樹高：竹子、針葉這種細長的樹冠，縮小讀會漏掉一塊塊，影子剩幾個尖三角；先補滿 1.6 m 以內的縫再放軟。m＝一格幾公尺"""
+    from scipy import ndimage as nd
+    disk = lambda r: np.hypot(*np.mgrid[-r:r + 1, -r:r + 1]) <= r
+    x = h.reshape(h.shape[0] // 4, 4, -1, 4).max((1, 3)); x = nd.grey_closing(np.pad(x, 16), footprint=disk(round(1.6 / (4 * m))))[16:-16, 16:-16]; x = nd.gaussian_filter(nd.maximum_filter(x, footprint=disk(1)), 1.6)
+    return np.kron(x, np.ones((4, 4)))
+
+
 def main(src, out):
     from scipy import ndimage as nd
-    os.makedirs(out, exist_ok=True); A, N, Hz = np.zeros((1024, 2048, 4), "u1"), np.zeros((1024, 2048, 4), "u1"), np.zeros((1024, 2048, 4), "u1"); N[..., :2] = 128; N[..., 2:] = 255
+    os.makedirs(out, exist_ok=True); A, N, Hz = np.zeros((1024, 2048, 4), "u1"), np.zeros((1024, 2048, 4), "u1"), np.zeros((1024, 2048, 4), "u1"); N[..., :2] = 128; N[..., 2] = 255
     for ki, k in enumerate(KINDS):
         v, n, t, f = load(os.path.join(src, "SM_AzrGrove_%s.obj" % k)); vis = t[:, 1]; R = RES * SS; px = R / SIZE_M
         # 由上往下：貼圖 +x＝樹叢的 +X、+y＝樹叢的 +Y
@@ -114,7 +122,7 @@ def main(src, out):
         ao = 1 - (1 - ao) * (1 - .55 * avg(K[..., 3]))
         r, c = ki // 4 * RES, ki % 4 * RES; sl = (slice(r, r + RES), slice(c, c + RES))
         col = spread(np.stack([hh / HMAX, vv, tt], -1), w); A[sl] = u8(np.concatenate([np.concatenate([hh[..., None] / HMAX, col[..., 1:]], -1), w[..., None]], -1))
-        nn = spread(np.stack([nx, ny], -1), w); N[sl] = u8(np.concatenate([nn * .5 + .5, (1 - ao)[..., None], np.ones_like(w)[..., None]], -1))
+        nn = spread(np.stack([nx, ny], -1), w); N[sl] = u8(np.concatenate([nn * .5 + .5, (1 - ao)[..., None], solid(hh * (w > .35), SIZE_M / RES)[..., None] / HMAX], -1))
         hb = nd.gaussian_filter(hh, 1.6)      # 一片片葉子的影子太碎，只留葉叢和樹冠的
         Hz[sl] = u8(np.stack([horizon(hb, dx, dy, SIZE_M / RES) for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1))], -1))
         # 斜著拍

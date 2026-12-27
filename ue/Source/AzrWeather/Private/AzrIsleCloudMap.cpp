@@ -34,16 +34,20 @@ void AAzrWeatherDirector::UpdateIsleCloudMap()
 			const bool bOk = IcHave > 0;
 			if (bOk)
 			{
-				SunShadowMid->SetTextureParameterValue(TEXT("AzrIcA"), IcRT[IcPrev]);
-				SunShadowMid->SetTextureParameterValue(TEXT("AzrIcB"), IcRT[IcCur]);
-				SunShadowMid->SetVectorParameterValue(TEXT("AzrIcBox"), FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f));
+				for (UMaterialInstanceDynamic* M : {SunShadowMid.Get(), IsleMoonMid.Get()})
+				{
+					if (!M) continue;
+					M->SetTextureParameterValue(TEXT("AzrIcA"), IcRT[IcPrev]);
+					M->SetTextureParameterValue(TEXT("AzrIcB"), IcRT[IcCur]);
+					M->SetVectorParameterValue(TEXT("AzrIcBox"), FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f));
+				}
 			}
 			// 山影裡陽光的替身：真的山影裡有對面山坡、海、太陽旁邊那片亮天空的光，朝太陽的石頭還是比較亮。原本是 0，整塊只剩天光，看起來像破洞；雲影本來就留三成（AzrSea_Through）
 			//   低太陽的光是橘的，留在影子裡會變成橘影子：太陽 18 度以下漸漸收掉，8 度以下不留；月光沒有這個問題
 			const float LowSun = SunState.elevationDeg > 0.0 ? FMath::SmoothStep(8.f, 18.f, float(SunState.elevationDeg)) : 1.f;
 			const float Keep = IsleShadowReplacesCasters() ? LowSun * FMath::Clamp(CVarKeep.GetValueOnGameThread(), 0.f, 0.6f) : 0.f;
 			SunShadowMid->SetVectorParameterValue(TEXT("AzrIcW"), FLinearColor(float(IcTile) / kTiles, bOk ? IcValid : 0.f, Keep, 0.f));
-			if (IsleMoonMid) IsleMoonMid->SetVectorParameterValue(TEXT("AzrIcW"), FLinearColor(0.f, 0.f, Keep, 0.f));
+			if (IsleMoonMid) IsleMoonMid->SetVectorParameterValue(TEXT("AzrIcW"), FLinearColor(float(IcTile) / kTiles, bOk ? IcValid : 0.f, Keep, 0.f));
 		}
 	};
 	// 大張的雲影圖作廢（換時間、瞬間移動、太陽太低）時一起作廢
@@ -81,7 +85,8 @@ void AAzrWeatherDirector::UpdateIsleCloudMap()
 	if (IcRT.Num() < 3) return;
 
 	double E, N, U;
-	azrw::DirectionFromAzEl(SunState.azimuthDeg, SunState.elevationDeg, N, E, U);
+	const bool bMoon = CloudShadowFromMoon();      // 和大張的雲影圖朝同一個方向；換的時候大張那邊會整張作廢，這張跟著重來
+	azrw::DirectionFromAzEl(bMoon ? MoonState.azimuthDeg : SunState.azimuthDeg, bMoon ? MoonState.elevationDeg : SunState.elevationDeg, N, E, U);
 	IcMid->SetVectorParameterValue(TEXT("AzrShSunL"), FLinearColor(float(E), float(N), float(U), 0.f));
 	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
 	static const IConsoleVariable* MapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudShadowMap"));

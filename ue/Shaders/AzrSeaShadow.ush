@@ -104,13 +104,14 @@ float AzrSun_Lit(float3 WCm, float3 SunD, float2 WindM, float VolOn, float K, AZ
 	float3 P = WCm * 0.01; if (!(P.z > -60.0 && P.z < 25000.0 && abs(P.x) < 400000.0 && abs(P.y) < 400000.0)) return 1.0;      // 天空、海底：不用算
 	return AzrSun_Vol(F3(P.y - WindM.x, P.x - WindM.y, max(P.z, 0.0)), F3(SunD.y, SunD.x, SunD.z), VolOn, K, AzrIC_Read(P, AZRIC_PASS), VolS, VolV, AZRSM_PASS, AZRH_PASS);
 }
+static float4 AZRSS_MOON = float4(0.0, 0.0, 1.0, 0.0);      // 材質節點寫入：xyz 指向月亮（引擎座標），w 1＝太陽下山了，雲影改算月亮的
 #if PIXELSHADER && MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED
 #define AZRSS_P SingleLayerWater.ForwardDirLightCloudShadow
 float AzrSea_Tap(float2 Uv) { return 1.0 / (1.0 + AZRSS_K * AZRSS_P.CloudShadowmapTexture.SampleLevel(AZRSS_P.CloudShadowmapSampler, Uv, 0).b); }
 // P0Cm、CamRelCm：引擎座標（X＝北、Y＝東）；WindM：東、北；VolOn：0＝舊的雲（讀引擎的雲影圖）、1、2 見 AzrSun_Vol；VolK＝雲影濃度
 float AzrSea_Lit(float3 P0Cm, float3 CamRelCm, float2 WindM, float VolOn, float VolK, Texture3D VolS, Texture3D VolV, AZRSM_ARGS, AZRH_ARGS)
 {
-	float3 Ln = View.DirectionalLightDirection.xyz;
+	float3 Ln = AZRSS_MOON.w > 0.5 ? AZRSS_MOON.xyz : View.DirectionalLightDirection.xyz;
 	if (VolOn > 0.5) return AzrSun_Vol(F3(P0Cm.y * 0.01 - WindM.x, P0Cm.x * 0.01 - WindM.y, 0.0), F3(Ln.y, Ln.x, Ln.z), VolOn, VolK, F2(0.0, 0.0), VolS, VolV, AZRSM_PASS, AZRH_PASS);
 	if (AZRSS_P.CloudShadowmapStrength <= 0.0) return 1.0;
 	float4 c = mul(float4(CamRelCm + ResolvedView.TranslatedWorldCameraOrigin, 1.0), AZRSS_P.CloudShadowmapTranslatedWorldToLightClipMatrix);

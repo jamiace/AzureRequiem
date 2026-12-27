@@ -163,12 +163,19 @@ float AzrVol_Haze(float3 m, AZRV_ARGS)
 #ifndef AZRV_SMALL
 #define AZRV_SMALL 1.0      // 成群小雲重做：導演 12-27 15:01「新的雲感覺可以了」。資料要用雲海試作13（bake_towers small 1），兩邊要一起開
 #endif
+#ifndef AZRV_REDONE
+#define AZRV_REDONE 1      // 1＝雲形資料是雲海試作13；0＝舊資料（sea6），雲面細節和 1bd8e8d7 完全一樣。資料和這個數字一定要一起換
+#endif
 float2 AzrVol_Redone(float3 m)
 {
+#if !AZRV_REDONE
+	return F2(0.0, 0.0);
+#endif
 	float3 u = AzrVol_Uvw(m); float ax = u.x - 0.9680, ay = u.y - 0.4975, bx = u.x - 0.7836, by = u.y - 0.4785;
 	ax = (ax - floor(ax + 0.5)) / 0.0155; ay = (ay - floor(ay + 0.5)) / 0.0145; bx = (bx - floor(bx + 0.5)) / 0.0300; by = (by - floor(by + 0.5)) / 0.0300;
 	return F2((1.0 - smoothstep(0.86, 1.0, sqrt(ax * ax + ay * ay))) * smoothstep(-0.95, -0.25, ax), AZRV_SMALL * (1.0 - smoothstep(0.86, 1.0, sqrt(bx * bx + by * by))));      // 下方大雲左邊緊靠沒重做的平滑舊雲，細紋往左慢慢變淡，不停在一條線
 }
+static const float AZRV_BALLFIX = 0.0;      // 日落成群小雲的圓球：1＝溝有深有淺（雲形組 280333a7）、0＝現在版。ROG 量過、導演點頭才改 1
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
 	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
@@ -194,7 +201,11 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	// 濃雲的頂和側面：大鼓包之間挖出真的溝（只往內、最深約 100 m），暗縫由太陽自己照出來。一個像素 1.5～6 m 之間平滑淡掉；糊掉後的雲面外側（薄邊、小雲）少挖，才不會挖穿【提案】
 	// 30～100 m 的小溝不要再放寬加深（abb0c12 試過）：平的雲面會變成一塊塊平板中間夾細線，像大理石紋；薄的地方會挖穿，露出後面的深色海，像黑刻痕（爬升 18.4、25.9 秒）
 	float dig = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * (1.0 - smoothstep(1.5, 6.0, pf));
-	if (dig > 0.0) d += dig * (1.0 - 0.3 * red.x - 0.35 * red.y) * AZRV_BODY(m) * (90.0 * smoothstep(0.42, 0.74, a.y) + 30.0 * w2 * smoothstep(0.52, 0.80, b.y));
+	// 成群小雲的溝有深有淺（少挖 42%～82%），不然低太陽下每個鼓包都被圈成一顆圓球。厚薄看粗一級（約 340 m 平均）的雲形比這裡低多少：低很多＝薄處或洞邊，照舊深度，雲間的小洞才不會被補成一條縫。改淺的地方小細溝一起收掉，才不會剩細黑裂紋【提案】
+	float cut = 0.35;
+	if (AZRV_BALLFIX > 0.5 && dig > 0.0 && red.y > 0.0 && s > -45.0 && s < 110.0) cut = lerp(0.35, lerp(0.82, 0.42, smoothstep(0.42, 0.62, 0.5 * g.z + 0.5 * g.w)), smoothstep(-100.0, -50.0, AZRV_S(AzrVol_Uvw(m), 3.0) * 640.0 - AZRV_OUT - s));
+	const float fine = 1.0 - AZRV_BALLFIX * red.y * smoothstep(0.35, 0.65, cut);
+	if (dig > 0.0) d += dig * (1.0 - 0.3 * red.x - cut * red.y) * AZRV_BODY(m) * (90.0 * smoothstep(0.42, 0.74, a.y) + 30.0 * w2 * fine * smoothstep(0.52, 0.80, b.y));
 	float pit = w * (d + 1.2 * deep * (d - d0)); if (d < 0.0) d *= lerp(0.25, 0.45, smoothstep(-45.0, -15.0, s));      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒【提案】
 	float o = s - w * d * (1.0 - smoothstep(60.0, 170.0, s)); return F2(o > 0.0 ? o * lerp(1.0, 0.45, up) : o, pit);
 }

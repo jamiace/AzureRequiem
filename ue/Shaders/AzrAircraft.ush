@@ -67,19 +67,35 @@ float AzrTone_Tab(float X, float4 A, float4 B, float Span)
 float3 AzrTone_Fwd(float3 X, float4 A, float4 B) { return X * float3(AzrTone_Tab(X.x, A, B, 11.0), AzrTone_Tab(X.y, A, B, 11.0), AzrTone_Tab(X.z, A, B, 11.0)); }      // 場景亮度（1＝曝光後的 1）→ 螢幕亮度（線性）
 float3 AzrTone_Inv(float3 D, float4 A, float4 B) { return D * float3(AzrTone_Tab(D.x, A, B, 9.0), AzrTone_Tab(D.y, A, B, 9.0), AzrTone_Tab(D.z, A, B, 9.0)); }      // 想要的螢幕亮度 → 該給的場景亮度
 float AzrTone_Cap(float4 B) { return exp2(6.0 * (1.0 - saturate(B.w * 2.0))); }      // 換算開著時（夜裡）螢幕最亮就是 1；白天表是 0，不封頂，和以前一樣
-// 光影對比（導演 12-27 17:07：「F14光影對比加強50%」，azr.F14Contrast）：比中間亮的更亮、比中間暗的更暗，差距 × K（取次方）。
-//   「這一點受光多少」＝螢幕亮度 ÷ 塗裝的亮度；整架飛機受光的中間值是 P。灰色機身都以灰漆的中間亮度為準，壁板線、髒污、明暗一起加強；深藍垂尾以自己的塗裝為準，不然整片變黑、看不出圓弧。
-//   試過灰色機身也只加強受光：機背受光很平均，15:12 的明暗起伏只多 8%，看不出來（12-27 查證退回）。
-//   三色一起乘，顏色不變；加亮最多加到 .88，本來就更亮的不再加：太陽正對機背時本來就快全白，再加壁板線會不見【提案】。K＝1 完全不動；K 小於 0＝核對用，直接畫出受光多少的一半
-float3 AzrTone_Contrast(float3 S, float2 KP, float3 Paint)
+// 光影對比（導演 12-27 17:07：「F14光影對比加強50%」，azr.F14Contrast）：受光比中間多的更亮、比中間少的更暗，差距取次方。
+//   「這一點受光多少」＝螢幕亮度 ÷ 塗裝亮度 A，塗裝的深淺先除掉，髒污才不會被當成影子加重。深藍垂尾、灰機身各以自己的塗裝為準。
+//   壁板線另外加：比附近 8 公分暗的細線多加深半次方（AzrTone_PaintRef，已經算進 A）。
+//   試過每一點的塗裝配同一個次方：白天機背受光平均，看不出變化，所以次方照太陽高低各自訂；灰機身一律用同一個灰，或用附近 16～40 公分的平均：髒污跟著變重（12-27 退回）。
+//   暗到螢幕 .12 以下漸漸不再壓暗、.04 以下完全不壓：不然夜裡的尾翼、白天的深藍變成全黑。最多壓到 .55 倍：背光的垂尾上圖案還要看得出來【提案】。加亮有上限（白天 .85、夜裡 .60），最多加到 1.4 倍；三色最大的那個 .74 以上漸漸不加、.88 以上不加（傍晚那種很飽和的橘色提早到 .66～.90），不然太陽照滿的機背全擠到同一個亮度，壁板線又不見；縫、折角、輪廓不加亮，不然冒出一排白點【提案】。
+//   太暗的地方（.12 以下漸漸、.04 以下完全）也不加亮。
+//   KP＝幾次方、整架受光的中間值（AzrF14.cpp PlaneContrast）；AE＝附近塗裝的亮度（sRGB）、這一點的外形轉多急
+float3 AzrTone_Contrast(float3 S, float2 KP, float2 AE)
 {
 	if (KP.x >= 0.0 && KP.x <= 1.0) return S;
-	const float l = max(saturate(dot(S, float3(0.2126, 0.7152, 0.0722))), 1e-3), c = 0.96 * saturate(dot(Paint, float3(0.2126, 0.7152, 0.0722))) + 0.04, a = 1.055 * pow(c, 1.0 / 2.4) - 0.055, r = l / a, m = KP.y * lerp(a, 0.64, smoothstep(0.3, 0.45, a));      // m＝這一點該有的中間亮度；.64＝機身灰漆的亮度（15:12、17:36 灰色機身的中間值反推）
-	if (KP.x < 0.0) return saturate(r * 0.5);
-	const float d = l * (pow(max(l / m, 1e-3), KP.x - 1.0) - 1.0); const float h = max(0.88 - l, 1e-3); return saturate(S * ((d < 0.0 ? l + d : l + h * (1.0 - exp(-d / h))) / l));
+	const float l = max(dot(S, float3(0.2126, 0.7152, 0.0722)), 1e-3), r = l / max(KP.y * AE.x, 1e-3); if (KP.x < 0.0) return saturate(l / max(AE.x, 1e-3) * 0.5);
+	const float f = pow(r, KP.x - 1.0); if (f < 1.0) return S * lerp(1.0, max(f, 0.55), smoothstep(0.04, 0.12, l) * (1.0 - 0.7 * saturate(AE.y * 8.0)));
+	const float mx = max(S.x, max(S.y, S.z)), h = max(lerp(0.60, 0.85, smoothstep(0.4, 0.7, KP.y)) - l, 1e-3); return S * min(1.0 + h * (1.0 - exp(-l * (min(f, 1.4) - 1.0) * smoothstep(0.04, 0.12, l) / h)) / l * (1.0 - saturate(AE.y * 8.0)) * (1.0 - lerp(smoothstep(0.66, 0.90, mx), smoothstep(0.74, 0.88, mx), smoothstep(0.7, 0.95, l / mx))), max(0.97 / max(mx, 1e-3), 1.0));      // 倍數以三色最大的那個不過 .97 為限：不然黃帶的紅先到頂，顏色就變了
 }
+float AzrTone_PaintY(float3 C) { return 1.055 * pow(0.96 * saturate(dot(C, float3(0.2126, 0.7152, 0.0722))) + 0.04, 1.0 / 2.4) - 0.055; }
+// 附近約 8 公分塗裝的平均亮度：直接讀塗裝貼圖縮小的那幾層。Depth＝離鏡頭多遠（cm）
+float AzrTone_PaintNear(Texture2D Tex, SamplerState Smp, float2 Uv, float Depth)
+{
+	float w, h; Tex.GetDimensions(w, h); const float2 Dx = ddx(Uv) * float2(w, h), Dy = ddy(Uv) * float2(w, h);
+	const float Cm = 2.0 * Depth * ResolvedView.ViewSizeAndInvSize.w / ResolvedView.ViewToClip[1][1], Tx = sqrt(max(min(dot(Dx, Dx), dot(Dy, Dy)), 1e-8)) / max(Cm, 1e-3);      // 一個像素幾公分、每公分幾格貼圖（取沒被斜看壓縮的那個方向）
+	return AzrTone_PaintY(Tex.SampleLevel(Smp, Uv, clamp(log2(8.0 * Tx), 0.0, log2(w) - 3.0)).rgb);
+}
+// 對比要用的塗裝亮度：Own＝這一點自己的，Near＝附近的。只收「比附近暗」的那一邊：貼圖上零件旁邊是黑底，縮小會混進來，不這樣機翼邊緣會多一圈亮邊
+float AzrTone_PaintRef(float Own, float Near, float K) { return Own * pow(max(Near / max(Own, 1e-3), 1.0), 0.5 / max(K - 1.0, 0.1)); }
+// 附近塗裝的亮度和外形轉多急，合成一個數借放（AzrPlaneLight.usf 收走）：整數＝轉多急（開根號，平的地方才細）、小數＝亮度
+float AzrTone_Pack(float2 AE) { return (floor(sqrt(saturate(AE.y)) * 31.0 + 0.5) + clamp(AE.x, 0.02, 0.97)) / 32.0; }
+float2 AzrTone_Unpack(float P) { const float q = P * 32.0, n = floor(q) / 31.0; return float2(q - floor(q), n * n); }
 // 夜裡的機身：C 是網頁單位的亮度。網頁經過 three.js 的 ACESFilmicToneMapping（曝光 1.05）在螢幕上是什麼顏色，就紅、綠、藍各自反算 Unreal 該給多少。W＝入夜幾成（白天 0，完全不動）
-float3 AzrAir_NightTone(float3 C, float White, float W, float2 Uv, float4 I0, float4 I1, float2 KP, float3 Paint)      // KP、Paint＝光影對比（AzrTone_Contrast）
+float3 AzrAir_NightTone(float3 C, float White, float W, float2 Uv, float4 I0, float4 I1, float2 KP, float2 AE)      // KP、AE＝光影對比（AzrTone_Contrast）
 {
 	if (W <= 0.0) return C;
 	const float3 c = max(C / max(White, 1e-3), 0.0) * 1.75, v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)), dot(c, float3(0.07600, 0.90834, 0.01566)), dot(c, float3(0.02840, 0.13383, 0.83777)));
@@ -88,7 +104,11 @@ float3 AzrAir_NightTone(float3 C, float White, float W, float2 Uv, float4 I0, fl
 	// 網頁最後一道電影調色在夜裡的樣子（PostFX.ts setLook night＝1、190～193 行，在 sRGB 上做）：飽和度 .80、暗部偏藍（.76, .90, 1.20）、亮部（.90, .98, 1.12）、對比 1.12。Unreal 的畫面沒有這一道，不補的話機身紅、綠多三成
 	const float3 s = lerp(d * 12.92, 1.055 * pow(max(d, 1e-6), 1.0 / 2.4) - 0.055, step(0.0031308, d)); const float l = dot(s, float3(0.2126, 0.7152, 0.0722));
 	const float2 vq = (Uv - 0.5) * float2(ResolvedView.ViewSizeAndInvSize.x * ResolvedView.ViewSizeAndInvSize.w * 0.62, 1.0);      // 網頁夜裡畫面四周壓暗三成（PostFX.ts 199～201 行，main.ts:2540 的 .22＋.08），中間 .24 個畫面高以內不動
-	const float3 g = (1.0 - 0.30 * smoothstep(0.06, 0.42, dot(vq, vq))) * AzrTone_Contrast(saturate((lerp(l.xxx, s, 0.80) * lerp(float3(0.76, 0.90, 1.20), float3(0.90, 0.98, 1.12), smoothstep(0.02, 0.6, l)) - 0.42) * 1.12 + 0.42), KP, Paint), t = lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g));
+	// 網頁的對比 1.12 會把 .045（11／255）以下切成全黑，垂尾的圖案就不見了；.14 以下改成慢慢收到 0（接點高度接得上）
+	const float3 sc = lerp(l.xxx, s, 0.80) * lerp(float3(0.76, 0.90, 1.20), float3(0.90, 0.98, 1.12), smoothstep(0.02, 0.6, l)), sn = lerp((sc - 0.42) * 1.12 + 0.42, 0.1064 * pow(max(sc, 1e-5) / 0.14, 1.2), step(sc, 0.14));
+	// 垂尾的凹凸映到月亮時，深藍的金屬漆把月光染成純藍，螢幕上是一兩個刺眼的藍點（20:12 右垂尾）。月光本身是偏藍的白，所以藍色超過「亮度的 2.4 倍」的那一截收掉，分一點給紅、綠，變成暗暗的月光反光；灰機身約 1.9 倍，碰不到【我們訂的】
+	float3 g0 = saturate(AzrTone_Contrast(sn, KP, AE)); const float Bx = max(g0.z - 2.4 * dot(g0, float3(0.2126, 0.7152, 0.0722)) - 0.04, 0.0); g0 += Bx * float3(0.22, 0.25, -1.0);
+	const float3 g = (1.0 - 0.30 * smoothstep(0.06, 0.42, dot(vq, vq))) * g0, t = lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g));
 	// Unreal 的調色在 AP1 色域做，前面加飽和度 1.12、後面去飽和和修藍，三色會互相混，只逐色反算的話紅會少一半以上：反算前後各乘一個矩陣。矩陣由 tools/ue/f14/night_tone_fit.py 照引擎算式擬合（夜裡的藍色差 5／255 以內）
 	const float3 q = max(float3(dot(t, float3(0.57791, 0.40959, 0.11049)), dot(t, float3(-0.64667, 1.34083, 0.07634)), dot(t, float3(0.39226, -0.72680, 1.07535))), 0.0), x = AzrTone_Inv(q, I0, I1);
 	return lerp(C, max(float3(dot(x, float3(1.32438, -0.39046, -0.09198)), dot(x, float3(0.56567, 0.55494, -0.10802)), dot(x, float3(0.10572, 0.40016, 0.69069))), 0.0) * White, W);
