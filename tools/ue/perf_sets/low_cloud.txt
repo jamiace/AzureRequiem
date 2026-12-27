@@ -1,12 +1,13 @@
 # 911 m 雲底下定點（目標：雲 22.7 毫秒降到 5～6）。同一次啟動內來回切；有飛機、沒有飛機各量一次（有飛機時 600 m 內不分層）
 # 每一項都已在雲端同機位並排（數字在 tools/ue/cloud_pass/README.md）。AirTable、ThinLight 並排沒過，不量
+# 薄雲四層（Thin）放最後單獨看：911 m 並排比重拍誤差大十倍，只有省很多才值得再修；A～C 不靠它
 skip 4
 rounds 3
 csv 1
 set 底: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 0; azr.CloudPass.TauFirst 0; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
 set A 走完再一起打光: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
-set B A＋薄雲四層: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 0; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
-set C B＋照不到的不走: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
-set D C＋上層雲擋光查表: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
-set E D＋亮面查表: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 1; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
-set F D＋雲不套抗鋸齒: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 1
+set B A＋照不到的不走: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 0; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
+set C B＋上層雲擋光查表: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
+set D C＋亮面查表: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 1; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
+set E C＋薄雲四層: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 4; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 0
+set F C＋雲不套抗鋸齒: azr.CloudPass.Core .02; azr.CloudPass.StepK 1.5; azr.CloudPass.Thin 0; azr.CloudPass.ThinMean 0; azr.CloudPass.Regroup 1; azr.CloudPass.TauFirst 1; azr.CloudPass.HighTab 1; azr.CloudPass.ThinLight 0; azr.CloudPass.FaceTab 0; azr.CloudPass.AirTable 0; azr.CloudPass.NoAA 1
