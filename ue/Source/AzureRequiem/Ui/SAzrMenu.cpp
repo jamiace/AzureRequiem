@@ -254,9 +254,9 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 
 	// 右下：測試與除錯
 	struct FTool { FString T; TFunction<void()> F; }; const TArray<FTool> Tools = {{TEXT("自動飛行（AI 代飛）"), nullptr}, {TEXT("空拍機模式"), nullptr}, {Info.bRange ? TEXT("離開打靶場") : TEXT("打靶場"), Host.Range}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), nullptr}, {TEXT("除錯面板"), Host.DebugPanel},
-		{TEXT("核爆演出測試"), nullptr}, {FString(), nullptr}, {TEXT("日夜與天氣測試"), [this]() { M->bAtmosphere = !bAtmosphere; if (bAtmosphere) { M->Focus = TEXT("at:weather"); AtHour = Info.Hour; AtSpeed = Info.SecPerHour; AtWeather = Info.Weather; bAtAuto = Info.bAutoHour; bAtRandom = Info.bAutoWeather; } }}, {TEXT("體積雲診斷（開／關）"), nullptr}, {TEXT("雲的光線（F8）"), nullptr}, {TEXT("雲的效能（F9）"), nullptr},
+		{TEXT("核爆演出測試"), nullptr}, {FString(), nullptr}, {TEXT("日夜與天氣測試"), [this]() { M->bAtmosphere = !bAtmosphere; if (bAtmosphere) { M->Focus = TEXT("at:hour"); Clock.End(); AtHour = Info.Hour; AtSpeed = Info.SecPerHour; AtWeather = Info.Weather; bAtAuto = Info.bAutoHour; bAtRandom = Info.bAutoWeather; } }}, {TEXT("體積雲診斷（開／關）"), nullptr}, {TEXT("雲的光線（F8）"), nullptr}, {TEXT("雲的效能（F9）"), nullptr},
 		{TEXT("開始效能錄製"), nullptr}, {TEXT("匯出效能錄製 JSON"), nullptr}, {Info.bFullscreen ? TEXT("離開全螢幕") : TEXT("全螢幕"), Host.Fullscreen}, {TEXT("換個地方重飛"), Host.Elsewhere}, {TEXT("設定飛行搖桿"), Host.StickWizard}, {TEXT("截圖"), Host.Shot}};
-	const float Pw = 560, Px = FMath::Min(X0 + 1568.8f, W - 64) - Pw, Rows = 6, Ph = 44.6f + Rows * 39 - 5 + 28 + 18 + (bAtmosphere ? 260.6f : 0), Py = 1015.2f - Ph;
+	const float Pw = 560, Px = FMath::Min(X0 + 1568.8f, W - 64) - Pw, Rows = 6, Ph = 44.6f + Rows * 39 - 5 + 28 + 18 + (bAtmosphere ? 372.6f : 0), Py = 1015.2f - Ph;
 	{
 		const float Ys[] = {Py, Py + 18, Py + Ph - 18, Py + Ph}; P.Strip(Ys, [&](float V) { const float A = V - Py, B = Py + Ph - V; return FVector2f(Px + (B < 18 ? 18 - B : 0), Px + Pw - (A < 18 ? 18 - A : 0)); }, [&](float V) { const FStop Q[] = {{0, FColor(10, 24, 44), .72f}, {1, FColor(5, 12, 24), .82f}}; return At(Q, (V - Py) / Ph); }, true);
 		P.Box(Px, Py, Pw - 18, 1, Ac::Edge, .26f); P.Box(Px + 18, Py + Ph - 1, Pw - 18, 1, Ac::Edge, .26f); P.Box(Px, Py + 1, 1, Ph - 19, Ac::Edge, .26f); P.Box(Px + Pw - 1, Py + 18, 1, Ph - 19, Ac::Edge, .26f);
@@ -273,20 +273,38 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	if (!bAtmosphere) return;
 
 	// 日夜與天氣測試
-	const float Ax = Px + 18, Ay = Py + Ph - 18 - 244.6f; P.Box(Ax, Ay, 524, 244.6f, FColor(5, 12, 24), .6f); P.Frame(Ax, Ay, 524, 244.6f, 1, Ac::Edge, .26f);
+	const float Ax = Px + 18, Ay = Py + Ph - 18 - 356.6f; P.Box(Ax, Ay, 524, 356.6f, FColor(5, 12, 24), .6f); P.Frame(Ax, Ay, 524, 356.6f, 1, Ac::Edge, .26f);
 	P.Text(TEXT("日夜與天氣測試"), Ax + 14, Ay + 22.3f, 11.5f, Semi, Ac::Cyan, 1, 4.6f); P.Text(Info.bChangingWeather ? TEXT("目前正在換天氣。下一次切換會等這次完成。") : TEXT("回到飛行後開始。日夜依所選速度推進，天氣轉場為 30 秒。"), Ax + 14, Ay + 58.2f, 16, Regular, Ink);
 	const auto Field = [&](const TCHAR* Id, float X1, float Yc, float Wd, float H, const FString& T, bool bArrow, TFunction<void(int32)> Side) {
 		const FBox2f R(FVector2f(X1, Yc - H / 2), FVector2f(X1 + Wd, Yc + H / 2)); P.Round(X1, Yc - H / 2, Wd, H, 1, Focus == Id && bArrow ? FColor(107, 107, 107) : Native, 1, NativeEdge); P.Text(T, X1 + 5, Yc, 16, Regular, Ink); if (bArrow) P.Lines({FVector2f(X1 + Wd - 15.5f, Yc - 2), FVector2f(X1 + Wd - 11.5f, Yc + 2), FVector2f(X1 + Wd - 7.5f, Yc - 2)}, White, 1, 2); Ring(P, R, Id);
 		Items.Add({Id, R, [this, Side, Id]() { M->Focus = Id; Host.Click(); Side(1); }, Side, nullptr, false, false, true}); };
-	const int32 Min = FMath::RoundToInt(AtHour * 60) % 1440; P.Text(TEXT("目標時刻（24 小時制）"), Ax + 14, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:hour"), Ax + 187.8f, Ay + 101.3f, 67, 31, FString::Printf(TEXT("%02d:%02d"), Min / 60, Min % 60), false, [this](int32 D) { AtHour = FMath::Fmod(FMath::RoundToDouble(AtHour * 2 + D) / 2 + 24, 24.0); });
+	const int32 Min = FMath::RoundToInt(AtHour * 60) % 1440; P.Text(TEXT("目標時刻（24 小時制）"), Ax + 14, Ay + 101.3f, 16, Regular, Ink);
+	{
+		const FBox2f R(FVector2f(Ax + 187.8f, Ay + 85.8f), FVector2f(Ax + 254.8f, Ay + 116.8f)); const FString T(UTF8_TO_TCHAR(Clock.Text(AtHour).c_str())); const bool bAll = Clock.on && Clock.d.empty() && !Clock.blank;      // bAll：剛點進來，整格反白，打字就換掉
+		P.Round(R.Min.X, R.Min.Y, 67, 31, 1, Native, 1, NativeEdge); if (bAll) P.Box(R.Min.X + 4, R.Min.Y + 5, 45, 21, FColor(47, 140, 255), .8f);
+		const float Tx = P.Text(T, R.Min.X + 5, Ay + 101.3f, 16, Regular, Ink); if (Clock.on && !bAll && FMath::Frac(FPlatformTime::Seconds()) < .5) P.Box(R.Min.X + 6 + (T.IsEmpty() ? 0 : Tx), R.Min.Y + 6, 1.5f, 19, White); Ring(P, R, TEXT("at:hour"));
+		Items.Add({TEXT("at:hour"), R, [this]() { M->Focus = TEXT("at:hour"); Host.Click(); Clock.Begin(); }, [this](int32 D) { Clock.End(); AtHour = ((azrui::ClockField::Minutes(AtHour) + D + 1440) % 1440) / 60.0; }, nullptr, false, false, true});
+	}
+	// 滑鼠點時、點分，一下就到；打字、手把也能用。要更細的分鐘用打的，或停在時刻欄按左右一次一分鐘
+	const auto Pick = [&](const FString& Id, float X1, float Y1, int32 V, bool bOn, TFunction<void()> Act) {
+		const FBox2f R(FVector2f(X1, Y1), FVector2f(X1 + 36, Y1 + 28)); const bool bOver = Focus == Id || R.IsInside(Mouse); P.Box(X1, Y1, 36, 28, bOn ? Ac::Cyan : bOver ? FColor(47, 140, 255) : FColor(18, 38, 66), bOn ? 1 : bOver ? .55f : .6f); P.Text(FString::Printf(TEXT("%02d"), V), X1 + 18, Y1 + 14, 15, bOn ? Semi : Regular, bOn ? OnSignal : bOver ? White : FColor(215, 230, 245), 1, 0, 0); Ring(P, R, Id);
+		Items.Add({Id, R, [this, Id, Act]() { Host.Click(); Clock.End(); Act(); if (!Focus.IsEmpty()) M->Focus = Id; }}); };
+	P.Text(TEXT("時"), Ax + 14, Ay + 155.3f, 16, Regular, Ink); P.Text(TEXT("分"), Ax + 14, Ay + 208.3f, 16, Regular, Ink);
+	for (int32 I = 0; I < 24; I++) Pick(FString::Printf(TEXT("at:h%d"), I), Ax + 38 + (I % 12) * 39.4f, Ay + 125.3f + (I / 12) * 31, I, I == Min / 60, [this, I, Min]() { AtHour = I + (Min % 60) / 60.0; });
+	for (int32 I = 0; I < 12; I++) Pick(FString::Printf(TEXT("at:m%d"), I), Ax + 38 + I * 39.4f, Ay + 194.3f, I * 5, I * 5 == Min % 60, [this, I, Min]() { AtHour = Min / 60 + I / 12.0; });
 	P.Text(TEXT("目標天氣"), Ax + 267, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:weather"), Ax + 340, Ay + 101.3f, 170, 29, WeatherName[FMath::Clamp(AtWeather, 0, 6)], true, [this](int32 D) { AtWeather = (AtWeather + D + 7) % 7; });
-	P.Text(TEXT("日夜速度"), Ax + 14, Ay + 141.3f, 16, Regular, Ink); Field(TEXT("at:speed"), Ax + 87, Ay + 141.3f, 170, 29, FString::Printf(TEXT("每 %g 秒一小時"), AtSpeed), true, [this](int32 D) { const double V[] = {5, 10, 15, 30, 60, 360, 450, 600}; int32 I = 0; while (I < 7 && V[I] < AtSpeed) I++; AtSpeed = V[(I + D + 8) % 8]; });      // 後三個是遊戲正常的 10、8、6 倍速，前五個只給測試快轉
+	P.Text(TEXT("日夜速度"), Ax + 14, Ay + 253.3f, 16, Regular, Ink); Field(TEXT("at:speed"), Ax + 87, Ay + 253.3f, 170, 29, FString::Printf(TEXT("每 %g 秒一小時"), AtSpeed), true, [this](int32 D) { const double V[] = {5, 10, 15, 30, 60, 360, 450, 600}; int32 I = 0; while (I < 7 && V[I] < AtSpeed) I++; AtSpeed = V[(I + D + 8) % 8]; });      // 後三個是遊戲正常的 10、8、6 倍速，前五個只給測試快轉
 	const auto Check = [&](const TCHAR* Id, float X1, float Yc, const TCHAR* T, bool& bV) {
 		const FBox2f R(FVector2f(X1, Yc - 6.5f), FVector2f(X1 + 13, Yc + 6.5f)); if (bV) { P.Round(X1, Yc - 6.5f, 13, 13, 2.5f, FColor(0x99, 0xc8, 0xff), 1, FColor(0x99, 0xc8, 0xff)); P.Lines({FVector2f(X1 + 3, Yc), FVector2f(X1 + 5.5f, Yc + 2.7f), FVector2f(X1 + 10, Yc - 3)}, FColor(0x3b, 0x3b, 0x3b), 1, 2); } else P.Round(X1, Yc - 6.5f, 13, 13, 2.5f, Native, 1, NativeEdge);
 		P.Text(T, X1 + 25, Yc, 16, Regular, Ink); Ring(P, R, Id); Items.Add({Id, R, [&bV]() { bV = !bV; }}); };
-	Check(TEXT("at:auto"), Ax + 271, Ay + 141.3f, TEXT("自動推進日夜"), bAtAuto); Check(TEXT("at:rand"), Ax + 18, Ay + 177.4f, TEXT("定期隨機換天氣"), bAtRandom);
+	for (int32 I = 0; I < 2; I++)      // 網頁版是「自動推進日夜」一個勾，這裡拆成兩顆，一眼看得出現在是哪一種
+	{
+		const FString Id = I ? TEXT("at:flow") : TEXT("at:hold"); const float X1 = Ax + 271 + I * 84; const FBox2f R(FVector2f(X1, Ay + 238.8f), FVector2f(X1 + 80, Ay + 267.8f)); const bool bOn = bAtAuto == (I == 1), bOver = Focus == Id || R.IsInside(Mouse);
+		P.Box(X1, R.Min.Y, 80, 29, bOn ? Ac::Cyan : bOver ? FColor(47, 140, 255) : FColor(18, 38, 66), bOn ? 1 : bOver ? .55f : .6f); P.Text(I ? TEXT("流動") : TEXT("固定"), X1 + 40, Ay + 253.3f, 16, bOn ? Semi : Regular, bOn ? OnSignal : Ink, 1, 0, 0); Ring(P, R, Id); Items.Add({Id, R, [this, I]() { Host.Click(); bAtAuto = I == 1; }});
+	}
+	Check(TEXT("at:rand"), Ax + 18, Ay + 289.4f, TEXT("定期隨機換天氣"), bAtRandom);
 	const auto Send = [this](bool bRandom) { return [this, bRandom]() { Host.Atmosphere(AtHour, AtWeather, AtSpeed, bAtAuto, bAtRandom, bRandom); }; };
-	Button(P, Items, TEXT("at:go"), Ax + 14, Ay + 189, 136, 41.6f, TEXT("套用並繼續飛行"), 16, LookAcPrimary, Send(false)); Button(P, Items, TEXT("at:random"), Ax + 150, Ay + 189, 152, 41.6f, TEXT("隨機換天氣並繼續"), 16, LookAc, Send(true));
+	Button(P, Items, TEXT("at:go"), Ax + 14, Ay + 301, 136, 41.6f, TEXT("套用並繼續飛行"), 16, LookAcPrimary, Send(false)); Button(P, Items, TEXT("at:random"), Ax + 150, Ay + 301, 152, 41.6f, TEXT("隨機換天氣並繼續"), 16, LookAc, Send(true));
 }
 
 // ================================================================= 設定
@@ -466,6 +484,7 @@ void SAzrMenu::Press(const FItem& I) { if (I.Act) { const TFunction<void()> F = 
 void SAzrMenu::Confirm()
 {
 	const TArray<FItem> All = Current(); const FItem* Cur = Now == EAzrPage::Title ? nullptr : All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
+	if (Cur && Cur->Id == TEXT("at:hour") && Clock.on) Cur = All.FindByPredicate([](const FItem& I) { return I.Id == TEXT("at:go"); });      // 打完時刻按 Enter：直接套用
 	if (Cur) { if (!Cur->bValue) Press(*Cur); return; } if (const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; })) Press(*Pr);
 }
 void SAzrMenu::Back()
@@ -506,6 +525,12 @@ void SAzrMenu::Input(double Dt, const FAzrMenuKeys& K)
 	if (Now == EAzrPage::None) return; const double T = FPlatformTime::Seconds(); TrackT = Info.Sticks && !Info.Sticks->empty() && azr::ReadPad(Info.Sticks->front(), Opt->Pad(azr::PA_Target)) > .5 ? TrackT + Dt : 0;
 	if (Now == EAzrPage::Title) { const float To[] = {-56.5f, 0, 58, 115}; TitleRow = FMath::Lerp(To[TitleSel], TitleRow, FMath::Exp(float(-Dt / .045))); }      // .16 秒滑過去
 	if (Armed > 0 && T - Armed > 4) Armed = -1;
+	if (Now == EAzrPage::Pause && bAtmosphere && (K.bErase || !K.Typed.IsEmpty()))      // 這一塊開著時直接打數字就是改時刻，不用先點那一格
+	{
+		Focus = TEXT("at:hour"); if (K.bErase) Clock.Erase(AtHour);
+		for (const TCHAR C : K.Typed) if (C == TEXT(':')) Clock.Colon(); else Clock.Digit(C - TEXT('0'));
+		AtHour = Clock.Value(AtHour); Host.Click();
+	}
 	if (PadCapture >= 0) { CapturePad(Dt); return; } if (KeyCapture >= 0) return;
 	const TCHAR* Pd = PadDir(Dt); const FString Dir = *Pd ? Pd : K.bUp ? TEXT("up") : K.bDown ? TEXT("down") : K.bLeft ? TEXT("left") : K.bRight ? TEXT("right") : TEXT("");
 	const bool bOk = PadButton(0) || K.bOk, bBack = PadButton(1) || K.bBack, bAny = PadAny() || K.bAny;

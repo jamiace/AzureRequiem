@@ -17,7 +17,7 @@ inline long Rounded(double v) { return long(std::floor(v + 0.5)); }      // 同 
 struct Proj { double x = 0, y = 0; bool front = false, on = false; };
 
 struct Painter {
-  HudList& out; const HudView& v; double k, ox = 0, oy = 0, alpha = 1; bool clip = false; double c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+  HudList& out; const HudView& v; double k, ox = 0, oy = 0, alpha = 1; bool plain = false, clip = false; double c0 = 0, c1 = 0, c2 = 0, c3 = 0;
   Proj Project(const V3& p) const {
     const V3 d(p.x - v.pos.x, p.y - v.pos.y, p.z - v.pos.z); const Q4 q{-v.quat.x, -v.quat.y, -v.quat.z, v.quat.w};
     const double tx = 2 * (q.y * d.z - q.z * d.y), ty = 2 * (q.z * d.x - q.x * d.z), tz = 2 * (q.x * d.y - q.y * d.x);
@@ -26,9 +26,10 @@ struct Painter {
     Proj o; o.x = (x * f * v.h / v.w * iw * 0.5 + 0.5) * v.w; o.y = (-y * f * iw * 0.5 + 0.5) * v.h; o.front = z < 0; o.on = o.front && o.x > 0 && o.x < v.w && o.y > 0 && o.y < v.h; return o;
   }
   void Clip(double x, double y, double w, double h) { clip = true; c0 = x + ox; c1 = y + oy; c2 = c0 + w; c3 = c1 + h; }
+  void Push(HudLine&& l) { l.plain = plain; out.lines.push_back(std::move(l)); }
   void Line(std::initializer_list<double> p, HudColor col = HudColor::Hud, double lw = 2, bool close = false, double on = 0, double off = 0) {
     HudLine l; for (auto i = p.begin(); i != p.end(); i += 2) l.pts.push_back({i[0] + ox, i[1] + oy});
-    l.col = col; l.width = std::max(1.0, lw * k); l.close = close; l.dashOn = on; l.dashOff = off; l.alpha = alpha; l.clip = clip; l.cx0 = c0; l.cy0 = c1; l.cx1 = c2; l.cy1 = c3; out.lines.push_back(std::move(l));
+    l.col = col; l.width = std::max(1.0, lw * k); l.close = close; l.dashOn = on; l.dashOff = off; l.alpha = alpha; l.clip = clip; l.cx0 = c0; l.cy0 = c1; l.cx1 = c2; l.cy1 = c3; Push(std::move(l));
   }
   void Text(const std::string& s, double x, double y, double px, HudColor col, int align) {
     HudText t; t.s = s; t.x = x + ox; t.y = y + oy; t.px = std::max(9.0, double(Rounded(px * k))); t.col = col; t.align = align; t.alpha = alpha; t.clip = clip; t.cx0 = c0; t.cy0 = c1; t.cx1 = c2; t.cy1 = c3; out.texts.push_back(std::move(t));
@@ -50,7 +51,7 @@ struct Painter {
   }
   void Ring(double x, double y, double r, HudColor col, double lw, double a0 = 0, double a1 = 6.283185307179586) {
     const bool full = a1 - a0 > 6.2831; const int n = std::max(3, int(std::ceil(40 * (a1 - a0) / 6.2832))); HudLine l; for (int i = 0; i <= n - (full ? 1 : 0); i++) { const double t = a0 + (a1 - a0) * i / n; l.pts.push_back({x + std::cos(t) * r + ox, y + std::sin(t) * r + oy}); }
-    l.col = col; l.width = std::max(1.0, lw * k); l.close = full; l.alpha = alpha; out.lines.push_back(std::move(l));
+    l.col = col; l.width = std::max(1.0, lw * k); l.close = full; l.alpha = alpha; Push(std::move(l));
   }
   void Fill(double x, double y, double w, double h, HudColor col) { out.fills.push_back({x + ox, y + oy, w, h, col, alpha}); }
 };

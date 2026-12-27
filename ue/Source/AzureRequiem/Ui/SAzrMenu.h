@@ -7,6 +7,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Input/AzrInputCore.h"
 #include "Input/AzrSticks.h"
+#include "Ui/AzrClockField.h"
 #include "Ui/AzrMenuSettings.h"
 #include "Widgets/SLeafWidget.h"
 
@@ -27,7 +28,7 @@ struct FAzrMenuInfo
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
 };
 /** 這一格鍵盤按了什麼；上下左右是按住 */
-struct FAzrMenuKeys { bool bUp = false, bDown = false, bLeft = false, bRight = false, bOk = false, bBack = false, bAny = false; };
+struct FAzrMenuKeys { bool bUp = false, bDown = false, bLeft = false, bRight = false, bOk = false, bBack = false, bAny = false, bErase = false; FString Typed; };      // Typed：這一格打的數字和冒號
 
 class SAzrMenu : public SLeafWidget
 {
@@ -90,5 +91,5 @@ private:
 	int32 PadCapture = -1, KeyCapture = -1; double CaptureT = 0; bool bBase = false; azr::StickState Base; FString BaseId;
 	mutable FString Status; mutable bool bStatusErr = false;
 	FString Dragging; FVector2f Mouse = FVector2f(-1, -1);
-	mutable double AtHour = 12, AtSpeed = 450; mutable int32 AtWeather = 0; mutable bool bAtAuto = true, bAtRandom = false; double TrackT = 0;
+	mutable double AtHour = 12, AtSpeed = 450; mutable int32 AtWeather = 0; mutable bool bAtAuto = true, bAtRandom = false; mutable azrui::ClockField Clock; double TrackT = 0;
 };

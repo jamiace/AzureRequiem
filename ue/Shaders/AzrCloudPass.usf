@@ -363,7 +363,9 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	[branch] if (q > 0.0)
 	{
 		float4 w = 0.0; UNROLL for (int j = -3; j <= 3; j++) w += Soft.SampleLevel(RingSmp, u + float2(float(j) * 0.0111, 0.0), 0.0);
-		return float4((1.0 - T * (1.0 - q)) * lerp(c1, lerp(w.rgb / max(7.0 - w.a, 1e-3), c1, 0.5), q), T * (1.0 - q));
+		// 左右 24 度都沒有雲的方位沒有雲色可用，不可以當成不透明：會變一條深藍黑的帶子（12-28 雲端 30,000 ft）
+		const float o2 = q * saturate((7.0 - w.a) * 2.0);
+		return float4((1.0 - T * (1.0 - o2)) * lerp(c1, lerp(w.rgb / max(7.0 - w.a, 1e-3), c1, 0.5), o2), T * (1.0 - o2));
 	}
 	return float4((1.0 - T) * c1, T);
 }
@@ -1228,6 +1230,23 @@ float4 AzrP_Above(float3 dir, float3 cam, float3 H)
 	}
 	return n < 0.5 ? 0.0 : float4(sum / n, n * 0.1);
 }
+// 從雲上面看：這個方位、海平線正下方 0.1 和 0.3 度，畫面上那排遠雲的顏色（遠霧、扣光都算進去），左右 1.6 度平均。a＝有幾成是雲（被飛機、近的山擋住或在畫面外的不算）
+float4 AzrP_BelowEdge(float3 dir, float3 cam, float3 H)
+{
+	const float2 h = normalize(dir.xy); const float SunZ = ResolvedView.AtmosphereLightDirection[0].z, up = smoothstep(1500.0, 3000.0, CamZ) * RingV.x; float3 sum = 0.0; float n = 0.0, all = 0.0;
+	UNROLL for (int i = 0; i < 10; i++)
+	{
+		const float a = float(i / 2 - 2) * 0.014, e = (i & 1) ? -0.0050 : -0.0018; const float2 g = float2(h.x - h.y * a, h.y + h.x * a);
+		const float4 clip = mul(float4(cam + float3(g, e) * 1.0e7, 1.0), ResolvedView.TranslatedWorldToClip); if (clip.w <= 0.0) continue;
+		const float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5; if (any(uv <= 0.0) || any(uv >= 1.0)) continue;
+		const int2 p = int2(uv * ResolvedView.ViewSizeAndInvSize.xy); if (SceneDepth.Load(int3(p + ViewMin, 0)).r > 1.0e-6) continue;      // 100 km 內有東西擋住
+		const float4 c = CloudTex.Load(int3(p, 0)); const float t1 = DistTex.Load(int3(p, 0)); const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += 1.0; if (w < 0.05) continue;
+		const float3 k1 = lerp(AzrFlatSky_Veil(t1 * CloudVeil).xxx, AzrP_HighHaze(t1), up) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, CamZ)));
+		float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5, c.a, lerp(t1, AzrP_RingAir(CamZ, SunZ, t1, e), RingV.x), bg);
+		sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * w, k1) - f * View.PreExposure, 0.0); n += w;
+	}
+	return n < 0.5 ? 0.0 : float4(sum / n, saturate(2.0 * n / all));
+}
 // 太陽貼海（15 度以下漸入，8 度全用）時，畫面上的太陽露出幾成：被雲擋住就沒有光路，最遠那段海也不可以留一條亮橘帶（12-27 17:50、3,000 ft）。太陽在畫面外當成露出，靠近畫面邊慢慢換過去
 float AzrP_SunSeen(float3 cam)
 {
@@ -1284,6 +1303,15 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		shade *= lerp(1.0, air, Out.a); Out.rgb += A.rgb * (Out.a * (air - k) * View.PreExposure); Out.a *= k;      // 空氣薄了，雲底下要扣的光也照樣少；雲擋住幾成，那幾成照舊扣
 	}
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
+	// 太陽低、從雲上面看：海平線上最後 .55 度漸漸換成下面那排遠雲現在的顏色，再往上回到貼的那層和天自己的顏色。不換的話，貼的那層是橘紅、下面的雲海是藍白，一條直線切開，像貼了一條帶子（12-28 13,000 和 30,000 ft ROG，上下差 30～52 階）。
+	//   貼的那層還是五成（導演 12-28 定的）；換的是這一條的底色。白天只差 4～14 階，不動【提案】
+	const float seam = RingV.x > 0.0 && far >= 1.6e7 ? (1.0 - smoothstep(0.0, 0.0096, dir.z)) * smoothstep(2000.0, 3500.0, CamZ) * (1.0 - smoothstep(0.10, 0.25, ResolvedView.AtmosphereLightDirection[0].z)) * RingV.x : 0.0;
+	[branch] if (seam > 0.002)
+	{
+		// 太陽正下方左右 8 度只換四成（18 度外全換）：那裡貼著雲海的金光要留著
+		const float3 L = ResolvedView.AtmosphereLightDirection[0].xyz; const float gold = smoothstep(0.951, 0.990, dot(normalize(dir.xy), L.xy / max(length(L.xy), 1e-4))) * smoothstep(-0.05, 0.0, L.z);
+		const float4 b = AzrP_BelowEdge(dir, cam, AzrP_Horizon(dir)); const float g = seam * b.a * (1.0 - 0.6 * gold); Out.rgb = lerp(Out.rgb, b.rgb, g); Out.a *= 1.0 - g;
+	}
 }
 #endif
 #endif

@@ -31,14 +31,20 @@
 - `tools/ue/pc/test_setup.py`：從頭到尾的測試，雲端和 Windows 都能跑。
 - `tools/ue/pc/package_jet.ps1`：ROG 上打包＋切片。
 - `tools/ue/pc/r2_ue.py`：上傳、核對、換上線、清舊片。
+- `tools/ue/pc/release.py`：ROG 上出一版的整段流程。
 - `worker/azr-dl`：下載頁和私人下載入口。下載安裝程式時把網址接在檔尾，所以 repo 裡沒有密碼。
 
 ## 出一版
+
+最省的做法是 `tools/ue/pc/release.py`：ROG 跑 `pack`（查導演沒在玩、裝舊版、打包、開起來拍畫面、上傳）→ 雲端 `r2_ue.py check --go` 並看畫面 → ROG 跑 `update`（更新、逐檔比、移除、收乾淨）。下面是同樣的事一步一步做。
 
 1. ROG：`package_jet.ps1 -Ver <版本>`。
 2. ROG：`python -I tools\ue\pc\r2_ue.py send <切好的 download> <wrangler.js>`，斷了再跑一次會接著傳。
 3. 雲端：`python3 -I tools/ue/pc/r2_ue.py check --go`，每一片核對過才換上線。
 4. ROG：從下載頁裝一次、開起來飛、試手把、移除、收乾淨。第一次開要記：黑畫面多久、有沒有跳引擎自己的圖、著色器準備多久、有沒有出現「卡住了：…」（正式版不寫記錄檔，看畫面或錄影）。安裝程式不設逾時，也不寫要等幾秒。
+   - 看畫面文字要**照玩家的開法**（從捷徑開，不加參數）：加了 `-AzrUnfocused` 開場說明本來就不會出現，看不出有沒有拿掉。導演 12-28 要的：飛行畫面中間沒有黃字、起飛後沒有操作說明、時間可以用滑鼠選時和分。
+   - 更新測試用 `--no-shortcut` 裝在測試資料夾，才不會動到導演自己那份的捷徑和登記。
+   - 給導演的錄影從開始飛行才錄，不錄讀取。
 5. 新版確認後，雲端：`r2_ue.py clean --go`。
 
 ## 0.60.1 在 ROG 測到的（2026-12-27，遊戲程式 a0cb0452）

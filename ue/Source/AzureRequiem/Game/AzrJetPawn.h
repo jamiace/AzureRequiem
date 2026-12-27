@@ -105,7 +105,7 @@ private:
 	FAzrCombat Combat; azr::CombatKeys Trigger;      // 機砲、飛彈、鎖定、標靶
 	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
 	azrjet::GunTest Gunner; int32 GunMode = 0; bool bInRange = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
-	TArray<FString> BaseHelp; bool bHelpPinned = false; double HelpUntil = 0; int32 StickCount = 0;
+	TArray<FString> BaseHelp; bool bHelpPinned = false;
 	azrjet::AutoStick Auto;      // -AzrAutoStick
 	double PadLost = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
