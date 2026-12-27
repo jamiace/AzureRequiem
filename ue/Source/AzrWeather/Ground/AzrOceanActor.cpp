@@ -49,6 +49,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 0, TEXT("海面濾波：1＝浪比一個像素還細就收掉、算進粗糙度，遠處不會變成柵欄狀閃爍，0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 0, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanPath(TEXT("azr.OceanPath"), 0, TEXT("太陽、月亮光路：1＝寬、亮、長照仰角定好一份，每格算一次整片海共用（AzrSeaPath.h）；0＝每點自己算"));
+	TAutoConsoleVariable<int32> CVarOceanIsleCol(TEXT("azr.OceanIsleCol"), 0, TEXT("日落、夜晚島的倒影：1＝映出島真正的顏色（抓畫面上那座山，畫面外照天光和太陽算）；0＝照舊，只映一點空氣的顏色"));
 	TAutoConsoleVariable<int32> CVarOceanNoise(TEXT("azr.OceanNoise"), 0, TEXT("日落、夜晚的浪紋和碎亮粒：1＝雜訊的亂數查 289×289 的小圖，1 次讀圖換 4 次亂數；0＝每點現算。浪的樣子一樣"));
 	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 0, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
 	TAutoConsoleVariable<int32> CVarOceanPure(TEXT("azr.OceanPure"), 0, TEXT("白天海的顏色：1＝不依時刻染色，只由天空、太陽和海水自己算（導演 12-27 01:29）；0＝照舊"));
@@ -296,6 +297,7 @@ void AAzrOceanActor::UpdateV2()
 			else { NoiseTab = nullptr; UE_LOG(LogAzrOcean, Warning, TEXT("azr.OceanNoise：建不出亂數表，照舊每點現算")); }
 			if (NoiseTab) MaterialV2->SetTextureParameterValue(TEXT("AzrOcNoiseTex"), NoiseTab);
 		}
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcIsleCol"), Want && CVarOceanIsleCol.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcNoise"), bNoise && NoiseTab ? 1.f : 0.f);
 		// 小圖由雲的繪製步驟每格算（那裡才讀得到引擎的天空圖）；雲沒開就照舊現算
 		const bool bTab = Want && CVarOceanSkyTab.GetValueOnGameThread() > 0 && AzrCloudPassWanted();
