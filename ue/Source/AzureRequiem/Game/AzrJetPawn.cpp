@@ -127,10 +127,16 @@ bool AAzrJetPawn::HitGround(double Dt)
 
 void AAzrJetPawn::Respawn(bool bRandom)
 {
-	if (bRandom)      // 不挑地方：島四周 25 km 內隨機一點、隨機方向
+	if (bRandom)      // 島四周 25 km 內隨機一點、隨機方向。起飛要在雲底下（雲底最低約 800 m）、離山遠、前方沒有山：以前 600～3,500 m 隨機，常常一開始就在雲裡一片灰（12-28 ROG 試玩）【提案】
 	{
-		const double Az = FMath::FRandRange(0.0, 2 * UE_DOUBLE_PI), R = 25000 * FMath::Sqrt(FMath::FRand());
-		Start = FVector4d(3750 + R * FMath::Cos(Az), -7500 + R * FMath::Sin(Az), 0, FMath::FRandRange(0.0, 360.0)); Start.Z = FMath::Max(FMath::FRandRange(600.0, 3500.0), GroundAt(Start.X, Start.Y) + 500);
+		for (int32 Try = 0; Try < 40; Try++)
+		{
+			const double Az = FMath::FRandRange(0.0, 2 * UE_DOUBLE_PI), R = 25000 * FMath::Sqrt(FMath::FRand()), Head = FMath::FRandRange(0.0, 360.0), C = FMath::Cos(FMath::DegreesToRadians(Head)), S = FMath::Sin(FMath::DegreesToRadians(Head));
+			Start = FVector4d(3750 + R * FMath::Cos(Az), -7500 + R * FMath::Sin(Az), FMath::FRandRange(600.0, 780.0), Head); double Top = 0;
+			for (double D = 0; D <= 6000; D += 500) Top = FMath::Max(Top, double(GroundAt(Start.X + C * D, Start.Y + S * D)));
+			if (Top < 200) break;
+			Start.Z = FMath::Max(Start.Z, GroundAt(Start.X, Start.Y) + 500);      // 40 次都沒找到才會用到：至少不要在山裡
+		}
 	}
 	Air = azr::AircraftState(); Air.pos = azr::V3(Start.Y, Start.Z, -Start.X); Air.SetHeading(Start.W); Air.UpdateAxes();
 	Air.speed = Def.cruiseSpeed; Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed);

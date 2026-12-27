@@ -177,11 +177,13 @@ float AzrVol_Haze(float3 m, AZRV_ARGS)
 #ifndef AZRV_REDONE
 #define AZRV_REDONE 1      // 1＝雲形資料是雲海試作13；0＝舊資料（sea6），雲面細節和 1bd8e8d7 完全一樣。資料和這個數字一定要一起換
 #endif
+AZRD_STATIC float AzrVolRedoneOn = 1.0;      // 重做的兩處是雲海（第 0 份天空）的世界座標；別份天空同一個位置是別的雲，填 0
 float2 AzrVol_Redone(float3 m)
 {
 #if !AZRV_REDONE
 	return F2(0.0, 0.0);
 #endif
+	if (AzrVolRedoneOn <= 0.0) return F2(0.0, 0.0);
 	float3 u = AzrVol_Uvw(m); float ax = u.x - 0.9680, ay = u.y - 0.4975, bx = u.x - 0.7836, by = u.y - 0.4785;
 	ax = (ax - floor(ax + 0.5)) / 0.0155; ay = (ay - floor(ay + 0.5)) / 0.0145; bx = (bx - floor(bx + 0.5)) / 0.0300; by = (by - floor(by + 0.5)) / 0.0300;
 	return F2((1.0 - smoothstep(0.86, 1.0, sqrt(ax * ax + ay * ay))) * smoothstep(-0.95, -0.25, ax), AZRV_SMALL * (1.0 - smoothstep(0.86, 1.0, sqrt(bx * bx + by * by))));      // 下方大雲左邊緊靠沒重做的平滑舊雲，細紋往左慢慢變淡，不停在一條線
