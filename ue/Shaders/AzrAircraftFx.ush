@@ -78,6 +78,8 @@ float AzrFx_FlameCover(float3 Col) { return 0.0; }
 
 // Kind.x：0 煙團（Kind.y 第幾種）、1 翼尖尾跡、2 音爆傘、3 傘口的水氣盤、4 往後擴散的一圈。回傳多不透明
 //   2、3 的 Kind.y＝鏡頭多正對機尾（1 正後方）：沿著軸看，傘和水氣盤的外緣疊在同一圈，幾乎是一塊邊很利的圓盤（12-28 ROG，640 節）；這時從中間就開始往外淡【我們訂的】，側面看照網頁
+//   音障雲（2、3）疊幾份濃：導演 12-28 04:11「音障雲我認同你改的，但是太不明顯」。形狀、柔邊、大小、出現時機都不動，只加濃；1＝c2a93b76 那版【數值是提案】
+static const float AZRFX_BOOM_THICK = 4.0;
 float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time, Texture2D Puff, SamplerState SP)
 {
 	if (Kind.x < 0.5) { const float px = max(length(ddx(Uv)), length(ddy(Uv))); const float2 c = float2(fmod(round(Kind.y), 2.0), floor(round(Kind.y) / 2.0)) * 0.5; return saturate(Puff.SampleLevel(SP, c + clamp(Uv, 0.01, 0.99) * 0.5, max(log2(max(px * 256.0, 1e-4)), 0.0)).a * A); }
@@ -85,10 +87,10 @@ float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time
 	if (Kind.x < 2.5)
 	{
 		const float u = Uv.y, a = Uv.x * 6.2831853, p1 = AzrFx_N(float2(cos(a), sin(a)) * 2.2 + float2(20.0, u * 2.2 - Time * 2.5)), p2 = AzrFx_N(float2(cos(a), sin(a)) * 5.9 + float2(40.0, u * 5.0 - Time * 5.0)), puff = p1 * 0.6 + p2 * 0.4;      // 用方向取雜訊，接頭處才沒有縫
-		return clamp(A * smoothstep(0.0, 0.22, u + (puff - 0.5) * 0.12) * (1.0 - smoothstep(lerp(0.66, 0.05, Kind.y), 1.0, u + (puff - 0.5) * 0.3)) * (0.12 + 0.88 * smoothstep(0.0, 0.55, abs(dot(N, V)))) * (0.7 + 0.3 * puff), 0.0, 0.96) * (1.0 - smoothstep(0.88, 1.0, u));      // 後緣、圓片的方框邊：雜訊推過頭時還剩兩、三成，切出一條直邊（網頁也有），最後一小段收到 0【我們訂的】
+		return 1.0 - pow(1.0 - clamp(A * smoothstep(0.0, 0.22, u + (puff - 0.5) * 0.12) * (1.0 - smoothstep(lerp(0.66, 0.05, Kind.y), 1.0, u + (puff - 0.5) * 0.3)) * (0.12 + 0.88 * smoothstep(0.0, 0.55, abs(dot(N, V)))) * (0.7 + 0.3 * puff), 0.0, 0.96) * (1.0 - smoothstep(0.88, 1.0, u)), AZRFX_BOOM_THICK);      // 後緣、圓片的方框邊：雜訊推過頭時還剩兩、三成，切出一條直邊（網頁也有），最後一小段收到 0【我們訂的】
 	}
 	const float2 q = Uv * 2.0 - 1.0; const float r = length(q), nz = AzrFx_N(q / max(r, 1e-3) * 2.2 + float2(10.0 + r * 4.0 - Time * 2.0, 3.0));
-	return clamp(A * (Kind.x < 3.5 ? smoothstep(0.16, 0.62, r + (nz - 0.5) * 0.12) * (1.0 - smoothstep(lerp(0.74, 0.25, Kind.y), 1.0, r + (nz - 0.5) * 0.16)) : AzrFx_G((r - 0.84) / 0.085) * (0.7 + 0.3 * nz)), 0.0, 0.95) * (1.0 - smoothstep(0.88, 1.0, r) * (Kind.x < 3.5));
+	return 1.0 - pow(1.0 - clamp(A * (Kind.x < 3.5 ? smoothstep(0.16, 0.62, r + (nz - 0.5) * 0.12) * (1.0 - smoothstep(lerp(0.74, 0.25, Kind.y), 1.0, r + (nz - 0.5) * 0.16)) : AzrFx_G((r - 0.84) / 0.085) * (0.7 + 0.3 * nz)), 0.0, 0.95) * (1.0 - smoothstep(0.88, 1.0, r) * (Kind.x < 3.5)), Kind.x < 3.5 ? AZRFX_BOOM_THICK : 1.0);
 }
 // 水氣是一團霧，太陽從哪邊照都會散出來：當成正對太陽、反照率 .5 的面（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
 float3 AzrFx_MistAmb(float3 V, TextureCube Env, SamplerState Smp) { return (AzrAir_Env(Env, Smp, float3(0, 0, 1), 5.0) + AzrAir_Env(Env, Smp, float3(0, 0, -1), 5.0) + AzrAir_Env(Env, Smp, V, 5.0) + AzrAir_Env(Env, Smp, -V, 5.0)) * 0.25; }

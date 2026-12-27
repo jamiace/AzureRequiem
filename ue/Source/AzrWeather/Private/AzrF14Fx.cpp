@@ -65,9 +65,7 @@ void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double
 		if (Va > .62)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
 		{
 			Disc(N0 + Ax * (.3 * NozR * M), Cr * Hw, Cu * Hw, 1, 0, 0); Disc(N0 + Ax * (.02 * NozR * M), Rt * (NozR * M), Up * (NozR * M), 1, 1, .02 * NozR);
-			// 越往後離追尾鏡頭越近，只縮實際大小會被近大遠小抵銷掉（12-28 ROG：後三圈看起來一樣大）。再照離鏡頭的距離縮，畫面上才真的一圈是前一圈的 kDiaSize 倍（導演 12-27 01:28：「後燃器的星星越遠要越淡越小才對」）
-			double D0 = 0;
-			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace; const FVector C = N0 + Ax * (Z * M); const double Dk = (Cam - C).Size(); if (K == 0) D0 = FMath::Max(Dk, 1.0); const double R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * FMath::Min(1.0, Dk / D0) * M; Disc(C, Rt * R, Up * R, 1, 2 + K, Z); }
+			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace, R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
 		}
 		if (A.halo > .002) Disc(N0 + Fc * FMath::Min(3 * M, Dc * .5), Cr * (A.haloR * M), Cu * (A.haloR * M), 2, 0, 0);      // 2 機尾光暈
 	}
