@@ -890,10 +890,11 @@ def build_night_sky_material(mpc):
         tex = EAL.load_asset("/Engine/EngineResources/Black.Black")
     cv = g.node(unreal.MaterialExpressionCameraVectorWS, -900)
     camcm = g.node(unreal.MaterialExpressionCameraPositionWS, -900)
-    look = g.custom("天空抬到平的海平線", "return AzrFlatSky_Dir(-normalize(CamVec), CamCm.z * 0.01, AzrFlatSky_K(ResolvedView.AtmosphereLightDirection[0].z));", [("CamVec", cv), ("CamCm", camcm)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
+    look = g.custom("天空抬到平的海平線", "return AzrFlatSky_Dir(-normalize(CamVec), CamCm.z * 0.01);", [("CamVec", cv), ("CamCm", camcm)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
     vl_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereViewLuminance", None)
     ld_cls = getattr(unreal, "MaterialExpressionSkyAtmosphereLightDiskLuminance", None)
-    inputs = [("CamVec", cv), ("Galaxy", g.texobj(tex))]
+    moon_look = g.custom("月面：只搬中心，圓盤保持圓", "return AzrFlatSky_Disk(-normalize(CamVec), normalize(MoonDirection.xyz), CamCm.z * 0.01);", [("CamVec", cv), ("CamCm", camcm), ("MoonDirection", g.param("MoonDirection"))], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
+    inputs = [("CamVec", cv), ("Look", moon_look), ("Galaxy", g.texobj(tex))]
     phys = []
     if vl_cls is None:
         fail("找不到 Sky Atmosphere View Luminance 節點：夜空球的白天成分是黑的（暮光時天空會變暗）/ no view luminance node")
@@ -907,18 +908,16 @@ def build_night_sky_material(mpc):
     if ld_cls is None:
         fail("找不到 Sky Atmosphere Light Disk Luminance 節點：夜空球蓋住的太陽沒有日盤 / no light disk node")
     else:
-        ld = g.node(ld_cls, -900)      # 圓盤就畫在打光用的方向，不搬
-        try:
-            ld.set_editor_property("light_index", 0)
-        except Exception:
-            pass
+        # 引擎的節點只認畫面上的方向；天空抬過，圓盤的中心跟著搬，才會在它周圍的光中間；圓盤本身不跟著壓扁。直接叫引擎同一個函式
+        ld = g.custom("太陽盤：只搬中心，圓盤保持圓", "#if MATERIAL_SKY_ATMOSPHERE && PROJECT_SUPPORT_SKY_ATMOSPHERE\nFMaterialPixelParameters Q = Parameters; Q.CameraVector = -AzrFlatSky_Disk(-normalize(CamVec), normalize(MaterialExpressionSkyAtmosphereLightDirection(Parameters, 0)), CamCm.z * 0.01); return MaterialExpressionSkyAtmosphereLightDiskLuminance(Q, 0, -1.0);\n#else\nreturn float3(0.0, 0.0, 0.0);\n#endif",
+                      [("CamVec", cv), ("CamCm", camcm)], unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=FLATSKY_USH)
         inputs.append(("DiskLum", ld))
         phys.append("DiskLum.rgb")
     for n in ("SkyNightWeb", "SkyNightToLum", "SkyNightSpin", "SkyNightStarK", "SkyNightGalaxyK", "SkyNightLate", "SkyNightFine", "MoonDirection"):
         inputs.append((n, g.param(n)))
     code = ("float3 Phys = %s;\n"
             "return AzrNight_UE_Sky(CamVec, float4(SkyNightWeb, SkyNightToLum, SkyNightSpin, SkyNightLate), float2(SkyNightStarK, SkyNightGalaxyK),\n"
-            "  MoonDirection.xyz, Phys, Galaxy, GalaxySampler, SkyNightFine);") % (" + ".join(phys) if phys else "float3(0.0, 0.0, 0.0)")
+            "  MoonDirection.xyz, Phys, Galaxy, GalaxySampler, SkyNightFine, Look);") % (" + ".join(phys) if phys else "float3(0.0, 0.0, 0.0)")
     ns = g.custom("Azr 網頁夜空 / web night sky", code, inputs, unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=NIGHT_USH)
     hz = import_horizon_texture()
     if hz is not None and vl_cls is not None and ld_cls is not None:
