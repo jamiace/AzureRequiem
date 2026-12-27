@@ -1348,6 +1348,12 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
 	float3 D = L.xyz - P;
 	float d2 = max(dot(D, D), 1.0), d = sqrt(d2);
 	D = D / d;
+	[branch] if (L.w < 0.0)      // 核爆：網頁版 BlastLight.ts 的 blastWater()，C＝blastRadiance()
+	{
+		const float facing = max(dot(N, D), 0.0), glint = max(dot(reflect(-D, N), V), 0.0);
+		const float reflection = (pow(glint, 24.0) * 0.64 + pow(glint, 115.0) * 2.1) * smoothstep(0.0, 0.21, facing);
+		return C * ((float3(0.40, 0.62, 0.75) * (0.79 + facing * 4.2) + reflection) / (1.0 + d2 / 3.8e8));
+	}
 	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
 	float3 H = normalize(lerp(float3(0.0, 0.0, 1.0), N, 0.5));
 	float diff = max(dot(N, D), 0.0) * 0.3;

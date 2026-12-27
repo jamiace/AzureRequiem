@@ -87,6 +87,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	const double Tan = FMath::Tan(FMath::DegreesToRadians(FovVDeg / 2)), Px = 1080 / (2 * Tan), Near0 = bNose ? 12 : 2, Near1 = bNose ? 30 : 6;      // 網頁的大小上限是幾個點：以 1080 條線為準
 	const int32 ThinSet = CVarTrailThin.GetValueOnGameThread(); const bool bThin = ThinSet == 1 || (ThinSet == 2 && GFrameCounter / 10 % 2);
 	struct FQuad { uint64 Key; const Puff* Q; double Half, A; int32 K; const FxSim::Burst* B = nullptr; }; TArray<FQuad> Qs;
+	const AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld()); const AAzrWeatherDirector* Nuke = Sky && Sky->HasNuke() ? Sky : nullptr;
 	for (int32 K = 0; K < KindCount; K++)
 	{
 		const PoolDef& D = Def(K);
@@ -96,11 +97,12 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 			const double Scale = K == Skirt ? 600 : Px;      // 貼地煙圈在網頁裡大小基準固定 600（沒有跟著視窗），照樣保留
 			double Want = Q.size * Scale / FMath::Max(Z, 1.0), A = Q.a * FMath::SmoothStep(Near0, Near1, Z); if (Want > D.maxPx) { A *= FMath::Max(.2, D.maxPx / Want); Want = D.maxPx; } Want = FMath::Max(Want, K == Fire ? 2.6 : K == Smoke || K == Skirt ? 1.5 : 2);
 			const double Dist = To.Size(); if (bThin && K == Smoke) { const double C = (To | FVector(Q.ax.x, Q.ax.y, Q.ax.z)) / FMath::Max(Dist, 1.0); A *= FMath::Max(.06, FMath::Sqrt(FMath::Max(0.0, 1 - C * C))); }
+			if (Nuke && Dist > 500) A *= 1 - Nuke->NukeCover(CamM, CamM + To);      // 在蕈狀雲後面
 			if (A < .004) continue; static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 8, 7};
 			const uint64 Far = D.add ? 0 : 0xfffff - FMath::Min<uint64>(0xfffff, uint64(FMath::Loge(1 + Dist) * 80000)); Qs.Add({(uint64(Band(Dist * Dist)) << 44) | (Ord[K] << 40) | (Far << 20) | (Q.serial & 0xfffff), &Q, Want * FMath::Max(Z, 1.0) / Px * .5, A, K});
 		}
 	}
-	for (const FxSim::Burst& B : Sim.bursts) { const double Q = (FVector(B.p.x, B.p.y, B.p.z) - CamM).SizeSquared(); Qs.Add({(uint64(Band(Q)) << 44) | (uint64(9) << 40), nullptr, 0, 0, 0, &B}); }
+	for (const FxSim::Burst& B : Sim.bursts) { if (Nuke && Nuke->NukeCover(CamM, FVector(B.p.x, B.p.y, B.p.z)) > .5) continue; const double Q = (FVector(B.p.x, B.p.y, B.p.z) - CamM).SizeSquared(); Qs.Add({(uint64(Band(Q)) << 44) | (uint64(9) << 40), nullptr, 0, 0, 0, &B}); }
 	Qs.Sort([](const FQuad& X, const FQuad& Y) { return X.Key < Y.Key; });
 	TArray<FVector> P, N; TArray<int32> I; TArray<FVector2D> U0, U1, U2, U3; TArray<FLinearColor> C; TArray<FProcMeshTangent> T;
 	const auto Rel = [&](const P3& Q) { return FVector(Q.x, Q.y, Q.z) - CamM; };

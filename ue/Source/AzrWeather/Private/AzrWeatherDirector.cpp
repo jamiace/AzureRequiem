@@ -3,6 +3,7 @@
 
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "AzrCloudPass.h"
 #include "Ground/AzrIslandActor.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -307,6 +308,15 @@ AAzrWeatherDirector::AAzrWeatherDirector()
 	RealCloudMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal"));
 	RealArtMPCPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/MPC_AzrCloudArt.MPC_AzrCloudArt"));
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	BlastPoint = CreateDefaultSubobject<UPointLightComponent>(TEXT("BlastPoint"));
+	BlastPoint->SetupAttachment(RootComponent);
+	BlastPoint->SetMobility(EComponentMobility::Movable);
+	BlastPoint->IntensityUnits = ELightUnits::Candelas;
+	BlastPoint->bUseInverseSquaredFalloff = true;
+	BlastPoint->AttenuationRadius = 1.2e7f;      // 120 km：網頁版沒有上限，這麼遠已經看不出來
+	BlastPoint->SpecularScale = 0.f;      // 海的反光自己算（AzrOceanV2.ush），引擎再加一條會重複
+	BlastPoint->SetCastShadows(false);
+	BlastPoint->SetVisibility(false);
 }
 
 AAzrWeatherDirector* AAzrWeatherDirector::Find(const UWorld* World)
@@ -1600,7 +1610,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		if (W) if (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(W)); It) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
-		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire);
+		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
 		In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
