@@ -192,7 +192,7 @@ static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - 1.10 * Tr
 double TrueSunWhiteTemp(double el) {
   const double x = std::clamp((el - 16.0) / 17.0, 0.0, 1.0), y = std::clamp((24.0 - el) / 10.0, 0.0, 1.0), z = std::clamp((el - 1.0) / 5.0, 0.0, 1.0), g = std::clamp((13.0 - el) / 6.0, 0.0, 1.0);
   const double k = 6500.0 - 800.0 * x * x * (3 - 2 * x) + (400.0 + 600.0 * g * g * (3 - 2 * g)) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600.0 * TrueSunHaze(el) + TrueSunCamera(el).warm;
-  return k + (6300.0 - k) * TrueSunSet(el);
+  return k + (6300.0 + 900.0 * TrueSunSetViolet(el) - k) * TrueSunSet(el);
 }
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
@@ -208,7 +208,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
-  g.saturation += (1.28 - .03 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
+  g.saturation += (1.28 - .13 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   return g;
