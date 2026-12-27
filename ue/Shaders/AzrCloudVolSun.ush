@@ -127,6 +127,9 @@ AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float3 d, float cs, float lz, AzrSkySix S
 	if (h.Thin > 0.5) o.Alb *= lerp(0.8, 1.0, smoothstep(-0.02, 0.10, lz)) * lerp(1.0, 0.18, smoothstep(0.78, 0.985, cs)) * lerp(1.0, 0.55, smoothstep(0.985, 0.999, cs));
 	if (h.Thin > 0.5) o.Alb *= lerp(0.83, lerp(0.40, 0.46, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 上面兩條式子是照舊的兩階多重散射量的；改成一階、倍率也變了，這裡換算回同樣亮（薄雲，朝太陽看和側看各算一次）【提案，厚的中層雲沒重量】
 	else o.Alb *= lerp(0.92, lerp(0.80, 0.48, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 中層雲的倍率是照打光第二份之前量的，照薄雲那行前後兩版的比例換算【提案，沒重新對光子追蹤】
+	// 太陽低時的薄雲：上面為了不死白，太陽旁 10～20 度壓到兩成以下，壓過頭了，越靠近太陽反而越暗、變藍紫，太陽像貼在雲前面（12-27 攝影大師退 17:40、17:50）。
+	//   改用平板雲光子追蹤重配的（HG .85、太陽 1.5～30 度、厚 .03～.7、離太陽 1～60 度）：相位照引擎的，自己擋掉的隨斜著的厚度 S 變，越靠近太陽擋得越快。太陽 9～20 度漸漸變回上面那條，白天不變【提案】
+	if (h.Thin > 0.5) o.Alb = lerp(float(0.17 * exp(-(0.06 + 0.36 * exp(-(1.0 - cs) / 0.115)) * S)), o.Alb, smoothstep(0.15, 0.35, lz));
 	o.Alb *= lerp(0.73, 1.0, smoothstep(0.11, 0.24, lz));      // 低太陽時整組雲的倍率為了低雲加大（TrueSunCloudScale），上層雲除回來，亮度和以前一樣
 	float g = AzrSunLight_G(3.0 * h.Tot); float4 a; a.x = AzrSunLight_G(h.Up); a.y = AzrSunLight_G(max(h.Tot - h.Up, 0.0)); a.z = g; a.w = g; float2 b; b.x = g; b.y = g; o.Sky = AzrSunLight_SkyG(Six, a, b); if (h.Thin < 0.5 && AzrBandK > 0.0) o.Sky = lerp(o.Sky, AzrVolSun_MidSky(Six, d, h.Tot), AzrBandK); return o;
 }
