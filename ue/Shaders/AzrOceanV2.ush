@@ -70,8 +70,9 @@ static float2 AZR_OC_FOOT = float2(1.0, 1.0);
 /**
  * 海面隔點算（azr.OceanRate），排法照導演 12-27 17:02：「記得要交錯　例如第一排 010101　第二排要101010」
  *   硬體一次塗 2×1（Rate 1）或 2×2（Rate 2）點，本來只在那一塊的正中央算、每排對齊。這裡把算的位置挪到其中一點的正中央：
- *   雙數排挪到左邊那點、單數排挪到右邊那點，算過的點就排成棋盤。沒算到的點由 AzrCloudPass.usf 的 SeaSoftPS 用鄰近算過的點補，兩邊要用同一個排法
- *   Rate 1 算到的點和每點都算時是同一個答案；Rate 2 隔得遠，浪紋照 1.5 點寬來濾，不然會閃【提案】
+ *   一排挪左、下一排挪右，算過的點就排成棋盤。沒算到的點由 AzrCloudPass.usf 的 SeaSoftPS 用鄰近算過的點補，兩邊要用同一個排法
+ *   每一格換一組點（Ph）：只排同一組的話，算過的點清楚、補的點糊，會看出棋盤，細波紋也回不來（ROG 12-27 17:2x 放大圖）。
+ *   Rate 1 兩格輪完、Rate 2 四格輪完，TSR 把前幾格合起來，每一點都有真的算過的值。算到的點和每點都算時是同一個答案
  */
 /** 回傳要挪多少（cm），座標由呼叫的人加上去 */
 float3 AzrOc_Stagger(float Rate, float SvY, float3 P0Cm)
@@ -80,10 +81,10 @@ float3 AzrOc_Stagger(float Rate, float SvY, float3 P0Cm)
 #if PIXELSHADER
 	const float3 dx = ddx(P0Cm), dy = ddy(P0Cm);
 	const bool q = Rate > 1.5;
-	const int row = int(floor(SvY)) >> (q ? 1 : 0);
-	if (Rate > 0.5) mv = dx * ((row & 1) ? 0.25 : -0.25) - dy * (q ? 0.25 : 0.0);
+	const int row = int(floor(SvY)) >> (q ? 1 : 0), f = int(View.StateFrameIndexMod8) & 3, f0 = q ? (f ^ (f >> 1)) & 1 : f & 1, f1 = f & 1;      // Rate 2 的順序：左上、右下、右上、左下
+	if (Rate > 0.5) mv = dx * (((row ^ f0) & 1) ? 0.25 : -0.25) + dy * (q ? (f1 ? 0.25 : -0.25) : 0.0);
 	AZR_OC_SHIFT = mv.xy * 0.01;
-	AZR_OC_FOOT = q ? float2(0.75, 0.75) : Rate > 0.5 ? float2(0.5, 1.0) : float2(1.0, 1.0);
+	AZR_OC_FOOT = q ? float2(0.5, 0.5) : Rate > 0.5 ? float2(0.5, 1.0) : float2(1.0, 1.0);
 #endif
 	return mv;
 }

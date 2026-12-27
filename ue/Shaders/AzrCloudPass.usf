@@ -1137,8 +1137,8 @@ void NoAaPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 #if AZRP_SEASOFT
 #include "/Engine/Private/ShadingCommon.ush"
 /**
- * 海面隔點算之後，沒算到的點用鄰近算過的點補過渡。排法要和 AzrOceanV2.ush 的 AzrOc_Stagger 一樣（導演 12-27 17:02：第一排 010101、第二排 101010）
- *   SeaRate 1：x＋y 是雙數的點有算，其他用上下左右四點平均。SeaRate 2：每隔一排才有算過的點，那幾排也左右錯開
+ * 海面隔點算之後，沒算到的點用鄰近算過的點補過渡。排法和每一格怎麼換要和 AzrOceanV2.ush 的 AzrOc_Stagger 一樣（導演 12-27 17:02：第一排 010101、第二排 101010）
+ *   SeaRate 1：棋盤一半有算，其他用上下左右四點平均。SeaRate 2：每隔一排才有算過的點，那幾排也左右錯開
  *   只動海、只從海拿，島和飛機的邊不會糊進來
  */
 Texture2D RawTex;
@@ -1152,23 +1152,24 @@ void AzrP_SeaAdd(int2 p, float w, inout float4 S)
 	if (any(p < ViewMin) || any(p > ViewMax)) return;
 	w *= AzrP_IsSea(p); S += float4(RawTex.Load(int3(p, 0)).rgb, 1.0) * w;
 }
-/** SeaRate 2：雙數排 y 上、橫向 x 那裡的顏色 */
-void AzrP_SeaRow(int x, int y, float w, inout float4 S)
+/** SeaRate 2：有算過的那一排 y 上、橫向 x 那裡的顏色 */
+void AzrP_SeaRow(int x, int y, int f0, float w, inout float4 S)
 {
-	if (((x ^ (y >> 1)) & 1) == 0) AzrP_SeaAdd(int2(x, y), w, S);
+	if (((x ^ (y >> 1) ^ f0) & 1) == 0) AzrP_SeaAdd(int2(x, y), w, S);
 	else { AzrP_SeaAdd(int2(x - 1, y), w * 0.5, S); AzrP_SeaAdd(int2(x + 1, y), w * 0.5, S); }
 }
 void SeaSoftPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	const int2 p = int2(SvPos.xy);
-	if (AzrP_IsSea(p) < 0.5 || (SeaRate == 1 && ((p.x ^ p.y) & 1) == 0)) discard;      // 不是海、或這一點本來就有算：不動
+	const int f = int(View.StateFrameIndexMod8) & 3, f0 = SeaRate == 2 ? (f ^ (f >> 1)) & 1 : f & 1, f1 = f & 1;
+	if (AzrP_IsSea(p) < 0.5 || (SeaRate == 1 && ((p.x ^ p.y ^ f0) & 1) == 0)) discard;      // 不是海、或這一點本來就有算：不動
 	float4 S = float4(0.0, 0.0, 0.0, 0.0);
 	if (SeaRate == 1)
 	{
 		AzrP_SeaAdd(p + int2(-1, 0), 1.0, S); AzrP_SeaAdd(p + int2(1, 0), 1.0, S); AzrP_SeaAdd(p + int2(0, -1), 1.0, S); AzrP_SeaAdd(p + int2(0, 1), 1.0, S);
 	}
-	else if ((p.y & 1) == 0) AzrP_SeaRow(p.x, p.y, 1.0, S);
-	else { AzrP_SeaRow(p.x, p.y - 1, 1.0, S); AzrP_SeaRow(p.x, p.y + 1, 1.0, S); }
+	else if ((p.y & 1) == f1) AzrP_SeaRow(p.x, p.y, f0, 1.0, S);
+	else { AzrP_SeaRow(p.x, p.y - 1, f0, 1.0, S); AzrP_SeaRow(p.x, p.y + 1, f0, 1.0, S); }
 	if (S.w < 0.25) discard;      // 旁邊沒有算過的海（貼著島或飛機的一點）：留著原來那一塊的顏色
 	Out = float4(S.rgb / S.w, RawTex.Load(int3(p, 0)).a);
 }
