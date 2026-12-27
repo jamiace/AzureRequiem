@@ -1442,22 +1442,23 @@ float4 SeaHistUv;      // xy＝1／圖的大小，zw＝有畫面那塊的最後�
 float SeaHistOn;       // 0＝沒有上一格（剛切鏡頭、剛打開）
 float SeaExp;          // 這一格的曝光 ÷ 上一格的
 /** Catmull-Rom：飛的時候一直重複內插，普通的內插會越補越糊 */
-float3 AzrP_SeaHistAt(float2 px)
+float4 AzrP_SeaHistAt(float2 px)
 {
 	const float2 c = floor(px - 0.5) + 0.5, f = px - c;
 	const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
 	const float2 at[3] = {c - 1.0, c + w2 / w12, c + 2.0}, w[3] = {w0, w12, w3};
-	float3 s = 0.0;
-	UNROLL for (int y = 0; y < 3; y++) UNROLL for (int x = 0; x < 3; x++) s += SeaHist.SampleLevel(SeaSmp, min(float2(at[x].x, at[y].y) * SeaHistUv.xy, SeaHistUv.zw), 0).rgb * (w[x].x * w[y].y);
-	return max(s, 0.0);
+	float4 s = 0.0;
+	UNROLL for (int y = 0; y < 3; y++) UNROLL for (int x = 0; x < 3; x++) s += SeaHist.SampleLevel(SeaSmp, min(float2(at[x].x, at[y].y) * SeaHistUv.xy, SeaHistUv.zw), 0) * (w[x].x * w[y].y);
+	return float4(max(s.rgb / max(s.a, 0.5), 0.0), s.a);      // 旁邊的天、島是 0：照蓋到海的比例除回來，不然海平線會一段段變暗
 }
 float4 AzrP_SeaMove(float2 at)
 {
 	const float2 dim = float2(ViewMax - ViewMin + 1), ndc = (at - float2(ViewMin)) / dim * float2(2.0, -2.0) + float2(-1.0, 1.0);
 	const float4 pc = mul(float4(ndc, SeaDepth.Load(int3(int2(at), 0)).r, 1.0), View.ClipToPrevClip);
 	const float2 was = (pc.xy / pc.w * float2(0.5, -0.5) + 0.5) * dim + float2(ViewMin); const int2 q = int2(floor(was));
-	if (pc.w <= 0.0 || any(q <= ViewMin) || any(q >= ViewMax) || SeaHist.Load(int3(q, 0)).a < 0.5) return float4(0.0, 0.0, 0.0, 0.0);
-	return float4(AzrP_SeaHistAt(was) * SeaExp, 1.0);
+	// 畫面最外一圈：每格的小偏移會讓它落到畫面外不到一點，照用最邊那一點；當成沒有上一格的話，左右兩邊會有一排鋸齒（離線重現過，12-27）
+	if (pc.w <= 0.0 || any(q < ViewMin - 1) || any(q > ViewMax + 1) || SeaHist.Load(int3(clamp(q, ViewMin, ViewMax), 0)).a < 0.5) return float4(0.0, 0.0, 0.0, 0.0);
+	return float4(AzrP_SeaHistAt(clamp(was, float2(ViewMin) + 0.5, float2(ViewMax) + 0.5)).rgb * SeaExp, 1.0);
 }
 /** S：算過的點的顏色；D：算過的點這一格比上一格多了多少（只算找得到上一格的） */
 void AzrP_SeaAdd(int2 p, float w, inout float4 S, inout float4 D)
