@@ -182,7 +182,7 @@ void AuxCS(uint3 Id : SV_DispatchThreadID)
 float4 UnderK[15];     // 空氣的光裡「太陽直接照到」佔幾成（紅綠藍；w＞0＝要扣）：視線高 .3、4、12 度，各和太陽夾 1、6、14、28、60 度。導演程式照太陽仰角、鏡頭高度給（AzrAirDirect.inc）；太陽貼海時直射是橘紅的，藍的幾乎不扣
 float3 UnderL;         // 太陽方向（同引擎座標）
 float4 UnderLit[2];    // 離海 0、700、1,400…4,900 m 的空氣平均直接照得到幾成太陽，在這片雲上量的（LitCS）
-float UnderScat;       // 雲底下的空氣另外收到幾成「被雲打散後漏下來的光」（LitCS）
+float2 UnderScat;      // x＝雲底下的空氣另外收到幾成「被雲打散後漏下來的光」；y＝天空彈來彈去的光穿過這片雲剩幾成（LitCS；太陽 8 度以上給 1，不扣）
 float3 AirR;           // 空氣分子散射多少（紅綠藍）
 float4 AirM;           // 霧散射多少；w＝往前散的程度
 float AzrP_Lit(float z) { const float i = clamp(z / AZRP_LITZ, 0.0, 6.999); const uint k = uint(i); return z > AZRP_LITTOP ? 1.0 : lerp(UnderLit[k >> 2][k & 3], UnderLit[(k + 1) >> 2][(k + 1) & 3], i - k); }
@@ -195,7 +195,9 @@ float3 AzrP_Under(float3 dir, float z, float lit)
 	const float ang = degrees(acos(clamp(mu, -1.0, 1.0))), up = degrees(asin(clamp(dir.z, -1.0, 1.0)));
 	const float a = ang < 6.0 ? saturate((ang - 1.0) / 5.0) : ang < 14.0 ? 1.0 + (ang - 6.0) / 8.0 : ang < 28.0 ? 2.0 + (ang - 14.0) / 14.0 : 3.0 + saturate((ang - 28.0) / 32.0), u = up < 4.0 ? saturate((up - 0.3) / 3.7) : 1.0 + saturate((up - 4.0) / 8.0);
 	const uint i = min(uint(a), 3u), k = min(uint(u), 1u) * 5u + i;
-	return lerp(lerp(UnderK[k].rgb, UnderK[k + 1].rgb, a - i), lerp(UnderK[k + 5].rgb, UnderK[k + 6].rgb, a - i), u - min(uint(u), 1u)) * saturate(1.0 - lit - UnderScat * q);
+	const float3 sun = lerp(lerp(UnderK[k].rgb, UnderK[k + 1].rgb, a - i), lerp(UnderK[k + 5].rgb, UnderK[k + 6].rgb, a - i), u - min(uint(u), 1u));
+	// 後一項：天空彈來彈去的光（偏藍）也要穿過雲才到得了雲底。只扣陽光那份的話，厚雲底下剩一層青綠的空氣（12-27，17:58）
+	return sun * saturate(1.0 - lit - UnderScat.x * q) + (UnderK[0].w - sun) * ((1.0 - UnderScat.y) * (1.0 - smoothstep(700.0, 1600.0, z)));
 }
 #endif
 #if AZRP_LIT
@@ -212,6 +214,8 @@ void LitCS(uint3 Id : SV_DispatchThreadID)
 	const float tau = AzrSea_TauN(M, SunDir, 600, P_VOL), direct = exp(-tau); InterlockedAdd(OutLit[9 + Id.z], 1u); InterlockedAdd(OutLit[Id.z], uint(direct * 65536.0 + 0.5));
 	// 第九個：雲打散後漏到雲底下的光。式子對 air_photon.cpp 的光子追蹤配的，三片雲、六個時刻共十組，九組差 16% 以內
 	if (Id.z == 0) InterlockedAdd(OutLit[8], uint(max(16.94 * SunDir.z * (1.0 / (1.0 + 1.447 * tau * pow(max(SunDir.z, 0.001), 0.268)) - direct) + 1.0, 0.0) * 65536.0));
+	// 天空的光（四面八方）穿過這片雲剩幾成：照正上方的雲厚算，.12 對光子追蹤配的（tools/ue/sunlight/air_photon.cpp 的 sky 模式），三片雲差 5% 以內
+	if (Id.z == 0) InterlockedAdd(OutLit[17], uint(65536.0 / (1.0 + 0.12 * AzrSea_TauN(M, float3(0.0, 0.0, 1.0), 200, P_VOL))));
 }
 #endif
 
@@ -377,6 +381,7 @@ float StopT;
 float MsOcc;
 float4 PhaseG;           // x＝g、y＝g2、z＝混合、w＝二階的方向性
 float Fast;              // 1＝空的、很薄的地方走大步、隔遠一點才打光；0＝照原本密密地走（核對用）
+float FwdK;            // 逆光雲邊補幾成（AzrVolSun_Fwd；azr.CloudPass.Fwd）
 float LightTau;          // 累積多濃打一次光
 Texture3D VolSun;        // 散射兩次以上的陽光，打光組先算好的（AzrVolSun_Baked）；SunVol.z＝0 不用
 float4 SunVol;           // 同 MPC_AzrTrueSun 的 SunVol
@@ -731,6 +736,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AzrPDetail = Detail;
 			// 這條視線的雲平均多遠：照「看得到多少」平均。引擎照「走了幾公尺」平均，前面的雲擋掉 98% 之後，後面一百公里的雲還是把平均拉到幾十公里外，近處的灰雲就罩上一層遠方的白霧
 			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
+			[branch] if (FwdK > 0.0 && SunVol.z > 0.0) o.Sky += (e0 * AzrVolSun_Fwd(dot(d, L0), 0.75 * x0) + e1 * AzrVolSun_Fwd(dot(d, L1), 0.75 * x1)) * (FwdK * alb / AZR_SL_ALBEDO);      // 逆光的雲邊：轉過一兩次小彎、還是朝前走的陽光。.75＝光會往薄的那邊漏，實際擋掉的比直直量的少（對光子追蹤配的，15:48）【提案】
 			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
 		}

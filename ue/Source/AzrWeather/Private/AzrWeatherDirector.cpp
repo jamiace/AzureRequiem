@@ -253,6 +253,7 @@ static TAutoConsoleVariable<int32> CVarCloudVol(TEXT("azr.CloudVol"), 0, TEXT("1
 static TAutoConsoleVariable<float> CVarVolStep(TEXT("azr.VolStepM"), 12.f, TEXT("（azr.CloudVol 1 才生效）每條視線每一步多長（m）。打光一步只算一次，25 m 時濃雲的灰面會有砂紙狀顆粒；7 m 時貼著雲底往遠處看，一格要算的光是 25 m 的三倍多，顯示卡會重置（金光 82.7 秒），不要再調小。所有方向、所有高度都一樣長【提案】"));
 static double VolStepM() { return FMath::Clamp(double(CVarVolStep.GetValueOnAnyThread()), 5.0, 200.0); }
 // 引擎算空氣發的光時，把雲影裡的空氣也當成曬得到太陽：低太陽逆光看海平線，遠雲前面多蓋一層亮光，明暗差只剩照片的三分之一。打開後影子裡的空氣就不發這份光（12-26，離線對照照片 24、26、35、51）
+static TAutoConsoleVariable<float> CVarWhiteEven(TEXT("azr.WhiteEven"), 0.f, TEXT("（真的太陽光才生效）太陽 5～24 度的白平衡用 6500 K 幾成：0＝原本的 7,400～8,900 K、1＝6500【提案，試做，還沒判過】"));
 static TAutoConsoleVariable<float> CVarAirShadow(TEXT("azr.AirShadow"), 0.f, TEXT("（真的太陽光才生效；還在雲端 Unreal 比對，先關）雲影落在空氣上幾成：1＝影子裡的空氣曬不到太陽（真的情形）；0＝引擎原本的樣子【提案】"));
 static TAutoConsoleVariable<int32> CVarSunVol(TEXT("azr.SunVol"), 1, TEXT("固定立體雲的陽光：1＝散射兩次以上的光讀預先算好的 VolSun（bake_sun.py），0＝引擎的一階多重散射（舊）"));
 static TAutoConsoleVariable<int32> CVarTrueSun(TEXT("azr.TrueSun"), 1, TEXT("（azr.CloudVol 1 才生效）1＝真的太陽光：雲、天空、曝光只由太陽和月亮在哪決定；0＝固定立體雲配舊的打光【提案】"));
@@ -1720,6 +1721,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SunLight->MarkRenderStateDirty();
 	}
 
+	// ---- 陽光穿過多少空氣：引擎只取 10 點。太陽貼海時光要穿幾百公里、最濃的霧只在最底下一公里，10 點幾乎都跳過去：17:58（1.2 度）貼海的陽光只剩該有的四分之一，橘紅不見，空氣偏青綠；17:50 少四分之一（12-27）。
+	//   太陽 8 度以下取 100 點，8～14 度慢慢退回 10 點：白天認可的畫面是 10 點拍的，照舊
+	if (const double S = FMath::Clamp((14.0 - SunState.elevationDeg) / 6.0, 0.0, 1.0); true)
+	{
+		const int32 N = 10 + FMath::RoundToInt32(90.0 * S * S * (3.0 - 2.0 * S));
+		if (bFirst || N != LastSunSamples) { LastSunSamples = N; ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), N, true, OrigSunSamples); }
+	}
+
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
 	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0,
 		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet))
@@ -1759,7 +1768,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
+	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg, FMath::Clamp(CVarWhiteEven.GetValueOnGameThread(), 0.f, 1.f)));
 	S.WhiteTint = 0.f;
 	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
 	const float Con = F(Soft.mid), Sat = F(Soft.saturation);
@@ -1802,6 +1811,7 @@ void AAzrWeatherDirector::EndTrueSun()
 	LastCloudShadowOnSurface = -1.f;
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 0, false, OrigMsHQ);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 0, false, OrigMsSamples);
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), 0, false, OrigSunSamples); LastSunSamples = -1;
 }
 
 void AAzrWeatherDirector::UpdateNightDome()
