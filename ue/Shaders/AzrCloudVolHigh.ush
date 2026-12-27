@@ -163,8 +163,8 @@ float3 AzrHi_Weave3(float3 m, float L, float o) { float u = m.x / L, v = m.y / L
 //   絲順著這一層的走向拉長（u），另一片換一塊雜訊；大塊推小塊，小到約 20 m。遠到一個像素看不見就收掉
 static const float AZRH_LEAF = 60.0;
 // 細節留幾成：一個像素 12 m 以內全留，34 m 以外只剩大形。只收細節，不換回另一套雲形（12-27：以前遠了、斜看就換回舊的雲，飛過去雲會變形）
-// 導演 12-27 15:05：「不用換回模糊，用新的吧，你稍稍加一點點模糊就好，大約5~10%」。0.90＝薄雲的絲、碎邊的起伏收一成；離線 1280×720 量，畫面上細部的明暗起伏（約 3～6 像素）比第十六版少約 7～8%，雲形、雲量不動
-static const float AZRH_SOFT = 0.90;
+// 【導演定案，不要再動】12-27 15:05「不用換回模糊，用新的吧，你稍稍加一點點模糊就好，大約5~10%」→ 0.90；16:56「模糊可以是目前你加了模糊的版本再提高50%模糊　就定案」→ 收掉的份量 1.5 倍＝0.85
+static const float AZRH_SOFT = 0.85;
 float AzrHi_Det(float pix) { return AZRH_SOFT * (1.0 - smoothstep(12.0, 34.0, pix)); }
 float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { if (k < 0.5) return AzrHi_Ci1(p.x, p.y, pix, AZRH_PASS).y; return AzrHi_Ci2(p.x, p.y, pix, AZRH_PASS).x; }
 // 一片薄面上這一點的濃度。kind：0 下面那層、1 上面那層；c、s＝那一層的走向；o＝換一塊雜訊
