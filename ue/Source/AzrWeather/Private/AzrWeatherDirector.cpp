@@ -1532,6 +1532,8 @@ void AAzrWeatherDirector::PushCloudPass()
 		{
 			CloudPassTex.Add(SkyTexture(N));
 			if (!CloudPassTex.Last()) UE_LOG(LogAzrWeather, Error, TEXT("azr.CloudPass 開不了：沒有貼圖 %s"), N);
+			// 匯入到一半被中斷時，貼圖會停在單色格式：G0 只剩「朝上」，雲分不出哪面朝哪，日落的雲整片又平又青（12-27 雲端踩到）
+			if (const int32 I = CloudPassTex.Num(); I >= 2 && I <= 4 && CloudPassTex.Last() && CloudPassTex.Last()->CompressionSettings != TC_VectorDisplacementmap) UE_LOG(LogAzrWeather, Error, TEXT("%s 是單色格式（匯入沒做完），雲的光是錯的，不能拿來錄影或比對：重跑 build_cloud_vol_sun.py"), N);
 		}
 	for (int32 I = 0; I < 6 && I < CloudPassTex.Num(); I++) if (!CloudPassTex[I]) In.bOn = false;      // 第 7 張（T_AzrVolHi2）沒有時照跑，只是中層雲只剩原本那種
 	if (CloudComp && CloudComp->bRenderInMainPass == In.bOn) CloudComp->SetRenderInMainPass(!In.bOn);
