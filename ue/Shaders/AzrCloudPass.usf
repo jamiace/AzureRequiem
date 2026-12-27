@@ -732,10 +732,11 @@ uint2 Offset;
 float3 MoveCm;      // 鏡頭這一格相對於雲移動多少（引擎座標，cm）
 float HistOk;
 float HistFast;      // 1＝核彈的洞還在擴大（引爆後 45 秒內）：少沿用上一格。網頁版 VolumetricSky.ts 的 fastChange＝1：沒重算的像素新畫面佔 .16、容許和周圍差多少減半（varianceGamma 5 → 2.5）；0＝照平常
+static const float AZRP_KEEP = 0.60;
 float4 AzrP_Hist(float2 p)
 {
-	// Catmull-Rom：一直沿用、一直內插才不會越來越糊
-	float2 c = floor(p - 0.5) + 0.5, f = p - c, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2, inv = 1.0 / float2(Size);
+	// 三次內插：一直沿用、一直內插才不會越來越糊。.5 是 Catmull-Rom，飛起來最細的細節少兩成；.60 補回約四分之一，誤差、閃動、過衝都沒有變多；.68 補得更多但會多閃（離線量的）【提案】
+	float2 c = floor(p - 0.5) + 0.5, f = p - c, w0 = -AZRP_KEEP * f * (1.0 - f) * (1.0 - f), w1 = 1.0 + f * f * (AZRP_KEEP - 3.0 + (2.0 - AZRP_KEEP) * f), w2 = f * (AZRP_KEEP + f * (3.0 - 2.0 * AZRP_KEEP - (2.0 - AZRP_KEEP) * f)), w3 = -AZRP_KEEP * f * f * (1.0 - f), w12 = w1 + w2, inv = 1.0 / float2(Size);
 	float2 u0 = (c - 1.0) * inv, u3 = (c + 2.0) * inv, u12 = (c + w2 / w12) * inv; float4 s = 0.0; float w = 0.0, k;
 	k = w12.x * w0.y; s += k * HistTex.SampleLevel(LinSmp, float2(u12.x, u0.y), 0.0); w += k;
 	k = w0.x * w12.y; s += k * HistTex.SampleLevel(LinSmp, float2(u0.x, u12.y), 0.0); w += k;
