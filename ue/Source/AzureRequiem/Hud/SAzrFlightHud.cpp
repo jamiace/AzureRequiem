@@ -65,7 +65,7 @@ struct FLineMesh
 		}
 		if (Prev >= 0)
 		{
-			SlateIndex* X = Ix.GetData() + Ix.AddUninitialized(6 * (2 * N - 1));
+			const int32 I0 = Ix.AddUninitialized(6 * (2 * N - 1)); SlateIndex* X = Ix.GetData() + I0;      // 先加長再取位址：寫成一行會先取到舊位址，索引超過預留的 65536 個、陣列搬家那一格就畫出一條橫過畫面的雜線
 			for (int32 I = 0; I + 1 < 2 * N; I++, X += 6) { X[0] = X[3] = SlateIndex(Prev + I); X[1] = SlateIndex(Prev + I + 1); X[2] = X[4] = SlateIndex(At + I + 1); X[5] = SlateIndex(At + I); }
 		}
 		Prev = At;
