@@ -127,7 +127,20 @@ bool AAzrJetPawn::HitGround(double Dt)
 
 void AAzrJetPawn::Respawn(bool bRandom)
 {
-	if (bRandom)      // 島四周 25 km 內隨機一點、隨機方向。起飛要在雲底下（雲底最低約 800 m）、離山遠、前方沒有山：以前 600～3,500 m 隨機，常常一開始就在雲裡一片灰（12-28 ROG 試玩）【提案】
+	// 晴天那份雲（第 1 份天空）：從 16 個算過的點挑一個。前方 12 公里低雲 10% 以下、腳下和頭頂沒有雲、前方 6 公里沒有 200 m 以上的地、離島中心 8～25 公里（12-28 用雲資料和島的高度圖算的）【提案】
+	static const double kClear[16][3] = {{19000, -10000, 150}, {21000, 1000, 195}, {5000, 9000, 285}, {-9000, 3000, 315}, {-11000, -12000, 345}, {-7000, -17000, 15}, {-2000, -25000, 75}, {13000, -10000, 120}, {19000, -4000, 45}, {15000, 5000, 315}, {10000, 9000, 195}, {-10000, 8000, 255}, {-11000, -3000, 225}, {-3000, -20000, 150}, {3000, -28000, 285}, {20000, -15000, 75}};      // 北、東、方位
+	bool bFound = false;
+	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); bRandom && Dir && Dir->CurrentSky() == 1)
+	{
+		const FVector2D Wind = Dir->GetCloudWindOffsetM(); const int32 First = FMath::RandHelper(16);      // 雲隨風走了多遠，點就跟著移；移了以後前面有山就換下一個
+		for (int32 Try = 0; Try < 16 && !bFound; Try++)
+		{
+			const double* K = kClear[(First + Try) % 16], C = FMath::Cos(FMath::DegreesToRadians(K[2])), S = FMath::Sin(FMath::DegreesToRadians(K[2])); const FVector4d P(K[0] + Wind.X, K[1] + Wind.Y, 700.0, K[2]); double Top = 0;
+			for (double D = 0; D <= 6000; D += 500) Top = FMath::Max(Top, double(GroundAt(P.X + C * D, P.Y + S * D)));
+			if (Top < 200) { Start = P; bFound = true; }
+		}
+	}
+	if (bRandom && !bFound)      // 島四周 25 km 內隨機一點、隨機方向。起飛要在雲底下（雲底最低約 800 m）、離山遠、前方沒有山：以前 600～3,500 m 隨機，常常一開始就在雲裡一片灰（12-28 ROG 試玩）【提案】
 	{
 		for (int32 Try = 0; Try < 40; Try++)
 		{
