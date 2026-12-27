@@ -22,16 +22,20 @@ static const float2 AZR_CARD_FAR = float2(7000.0, 9000.0);      // 稜線上的�
 static const float2 AZR_CARD_STEEP = float2(0.93, 0.80);      // 看下去和坡面的夾角（正弦）：68 度以上全用地面、53 度以下全用圖片
 static const float AZR_CARD_M = 32.0;      // 一張圖幾公尺（canopy_bake.py 的 CARD_M）
 static const float AZR_CARD_Z = 6.0;      // 圖的中心離地幾公尺（CARD_Z）
-static const float AZR_CARD_SOFT = 0.4;      // 圖片的葉子比地面少收一點（幾成），不然一棵棵變成光滑的圓團
+static const float AZR_CARD_SOFT = 0.2;      // 圖片的葉子比地面少收一點（幾成），不然一棵棵變成光滑的圓團
 static const float2 AZR_CARD_UNDER = float2(0.85, 1.32);      // 樹冠朝下、朝上的那一面亮度乘多少：底下被整叢擋住天光
 static const float AZR_CARD_SHADE = 0.24;      // 樹冠自己的影子裡剩幾成亮
 static const float AZR_CARD_GAIN = 1.34;      // 底色的亮度：和多邊形的樹同機位量平均配的
-static const float3 AZR_CARD_KNEE = float3(0.030, 22.0, 0.60);      // 底色從多亮開始壓、壓多快；亮的樹少鮮幾成【提案】
+static const float3 AZR_CARD_KNEE = float3(0.030, 22.0, 0.45);      // 底色從多亮開始壓、壓多快；亮的樹少鮮幾成【提案】
+static const float2 AZR_CARD_OPEN = float2(0.36, 1.33);      // 樹冠凹進去、露在外面的葉叢亮度乘多少【提案】
 static const float2 AZR_CARD_EL = float2(4.0, 20.0);      // 拍的仰角：第一個、每個差幾度，共 4 個（CARD_EL）
 
 // 葉子的細紋只留在貼近處（導演 12-27 03:19：樹木的紋理太細造成閃爍）：px＝一個像素幾公尺，0.12 m 以內原樣，越遠讀越糊的一層，先收成一叢叢的明暗，再收成整片林色
 static const float2 AZR_CAN_SOFT = float2(0.12, 0.60);
 static const float AZR_CAN_SOFTX = 1.8;      // 最多當成幾倍大的像素來讀；1＝不多收
+/** 背著太陽的樹冠：照進來的光在葉子之間穿來穿去，出來是黃綠色，露在外面的葉叢比縫裡亮得多；只有藍色天光時整棵會變成黑藍剪影。D＝法線·太陽、Open＝露在外面幾成、Sz＝太陽多高（下山就沒有）【提案】 */
+static const float3 AZR_CAN_LEAF = float3(3.1, 2.1, 1.6);
+float3 AzrCanopy_BackLeaf(float D, float Open, float Sz) { return lerp(float3(1.0, 1.0, 1.0), AZR_CAN_LEAF * lerp(0.35, 1.15, Open), smoothstep(0.20, -0.25, D) * smoothstep(0.05, 0.20, Sz)); }
 float AzrCanopy_Soft(float px) { return lerp(1.0, AZR_CAN_SOFTX, smoothstep(AZR_CAN_SOFT.x, AZR_CAN_SOFT.y, px)); }
 
 /** 這個位置有幾成用樹的圖片（0＝全用地面畫的）。Pm、Cm＝位置、鏡頭（公尺）；Nm＝那裡的坡面法線（樹叢順著坡面種）；Ridge＝1：稜線上的樹 */
@@ -126,7 +130,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.45 * back * back;
 #endif
 	sh *= lerp(1.0, saturate(dot(tn, S) * 6.0), a);      // 本來就背著太陽的那一面，引擎已經沒有給陽光，不再暗一次
-	c = lerp(c, tb, a);
+	c = lerp(c, tb * AzrCanopy_BackLeaf(dot(tn, S), op, S.z), a);
 	c *= lerp(0.45, 1.0, op) * lerp(1.0, AZR_CAN_SHADE, sh * up);
 	O.Base = c; O.N = normalize(lerp(N, normalize(tn + 0.6 * (nn - float3(0.0, 0.0, 1.0))), a)); O.Rough = lerp(O.Rough, 0.8, a); O.Spec = lerp(O.Spec, 0.2, a);
 	return O;
@@ -158,10 +162,12 @@ AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState 
 float3 AzrCard_Base(AzrCardHit C, float3 N, float3 Wcm, float3 Cam, float3 Sun)
 {
 	float3 S = normalize(Sun); float lit = smoothstep(0.34, 0.60, C.open);
-	float3 c = AzrGrove_Far(AzrGrove_Base(Wcm, C.t, C.v), Wcm, Cam, S.z) * AZR_CARD_GAIN * lerp(AZR_CARD_UNDER.x, AZR_CARD_UNDER.y, smoothstep(-0.35, 0.55, C.n.y)) * lerp(0.42, 1.08, C.open) * lerp(1.0, lerp(AZR_CARD_SHADE, 1.0, lit), smoothstep(-0.02, 0.05, S.z) * saturate(dot(N, S) * 6.0));
-	// 最亮的幾棵壓一點、少鮮一點：多邊形的樹葉子間有黑縫，黃綠色的樹混起來不刺眼；圖片是一整片，不收會變螢光黃綠
+	float3 c = AzrGrove_Far(AzrGrove_Base(Wcm, C.t, C.v), Wcm, Cam, S.z) * AZR_CARD_GAIN;
+	// 最亮的幾棵壓一點、少鮮一點：多邊形的樹葉子間有黑縫，黃綠色的樹混起來不刺眼；圖片是一整片，不收會變螢光黃綠。要在乘上明暗之前壓，不然樹冠裡的明暗也被壓平，像棉球
 	float l = dot(c, float3(0.2126, 0.7152, 0.0722)), over = max(l - AZR_CARD_KNEE.x, 0.0);
-	return lerp(c, l * float3(0.94, 1.05, 0.72), AZR_CARD_KNEE.z * smoothstep(0.02, 0.06, l)) * ((l - over + over / (1.0 + AZR_CARD_KNEE.y * over)) / max(l, 1e-4));
+	c = lerp(c, l * float3(0.88, 1.07, 0.62), AZR_CARD_KNEE.z * smoothstep(0.02, 0.06, l)) * ((l - over + over / (1.0 + AZR_CARD_KNEE.y * over)) / max(l, 1e-4));
+	c *= lerp(AZR_CARD_UNDER.x, AZR_CARD_UNDER.y, smoothstep(-0.35, 0.55, C.n.y)) * lerp(AZR_CARD_OPEN.x, AZR_CARD_OPEN.y, smoothstep(0.30, 0.85, C.open)) * lerp(1.0, lerp(AZR_CARD_SHADE, 1.0, lit), smoothstep(-0.02, 0.05, S.z) * saturate(dot(N, S) * 6.0));
+	return c * AzrCanopy_BackLeaf(dot(N, S), C.open, S.z);
 }
 
 /** 逆光時葉子透多少光：整叢擋在一起，只有外緣的薄葉透得過來；這片坡本身背著太陽就沒有（圖片不投影子，引擎不知道樹和山擋住了） */
