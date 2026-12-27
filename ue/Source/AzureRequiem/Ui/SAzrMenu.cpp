@@ -222,7 +222,7 @@ void SAzrMenu::Title(FPainter& P, TArray<FItem>& Items) const
 	// 左下角小字：版本、顯示卡、手把
 	TArray<FString> Small; if (!Info.Version.IsEmpty()) Small.Add(FString::Printf(TEXT("第 %s 版。"), *Info.Version)); if (!Info.Gpu.IsEmpty()) Small.Add(TEXT("顯示卡：") + Info.Gpu);
 	Small.Add(Info.Sticks && !Info.Sticks->empty() ? TEXT("已偵測到手把：") + FString(UTF8_TO_TCHAR(Info.Sticks->front().name.c_str())).Left(48) : !Info.PadProblem.IsEmpty() ? TEXT("手把：") + Info.PadProblem : FString(TEXT("未偵測到手把，可用鍵盤操作；接上手把（任何廠牌）後按任一鍵即可啟用。")));
-	for (int32 I = 0; I < Small.Num(); I++) { const float Y = 1072 - (Small.Num() - I - .5f) * 15.95f; P.Text(Small[I], 12, Y + 1, 11, Regular, Black, .8f); P.Text(Small[I], 12, Y, 11, Regular, FColor(235, 244, 255), .62f); }
+	for (int32 I = 0; I < Small.Num(); I++) { const float Y = 1072 - (Small.Num() - I - .5f) * 23; P.Text(Small[I], 12, Y + 1, 16, Regular, Black, .8f); P.Text(Small[I], 12, Y, 16, Regular, FColor(235, 244, 255), .62f); }
 }
 
 // ================================================================= 暫停
@@ -450,15 +450,17 @@ void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 	if (Now == EAzrPage::Title) { if (Revealed < 0 || !Sy) return; TitleSel = (TitleSel + Sy + 4) % 4; Host.Click(); return; }
 	const FItem* Cur = All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	if (!Cur) { const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; }); Focus = Pr ? Pr->Id : All[0].Id; Host.Click(); return; }
-	if (Sx < 0 && Now == EAzrPage::Settings && Cur->R.Min.X > 284)      // 右邊內容裡，左邊沒有東西了：回到左邊的分類。網頁版在這裡按左沒有反應或跳去別列，手把回不去；分段按鈕、滑桿要先到最左邊，按著不放不會跳走
+	if (Sx < 0 && Now == EAzrPage::Settings && Cur->R.Min.X > 284)      // 右邊內容裡，左邊沒有東西了：回到左邊的分類。網頁版在這裡按左沒有反應或跳去別列，手把回不去；分段按鈕、滑桿要先到最左邊，按著不放不會跳走。最上面的「完成」也一樣，不然會斜著跳到滑桿上
 	{
-		const FVector2f A = Cur->R.GetCenter(); const bool bOut = Cur->Side ? Cur->bLeftEnd : A.Y > 74.7f && !All.ContainsByPredicate([&](const FItem& I) { const FVector2f B = I.R.GetCenter(); return B.X > 284 && B.X < A.X - 4 && FMath::Abs(B.Y - A.Y) < 20; });
+		const FVector2f A = Cur->R.GetCenter(); const bool bOut = Cur->Side ? Cur->bLeftEnd : !All.ContainsByPredicate([&](const FItem& I) { const FVector2f B = I.R.GetCenter(); return B.X > 284 && B.X < A.X - 4 && FMath::Abs(B.Y - A.Y) < 20; });
 		if (bOut) { if (!bRepeat) { Focus = FString::Printf(TEXT("tab%d"), int32(Tab)); Host.Click(); } return; }
 	}
+	if (!bRepeat) bLanded = false;
+	if (Sx && Cur->Side && bLanded) return;      // 按著左右不放才剛移到這一格：放開再按才會改數值
 	if (Sx && Cur->Side) { const bool bSeg = !Cur->bValue; Cur->Side(Sx); if (!bSeg) Host.Click(); return; }      // 分段按鈕：真的換了才有聲音
 	const FVector2f C = Cur->R.GetCenter(); const FItem* Best = nullptr; float Score = 1e9f;
 	for (const FItem& I : All) { if (&I == Cur) continue; const FVector2f V = I.R.GetCenter() - C; const float Along = V.X * Sx + V.Y * Sy; if (Along <= 4) continue; const float Q = Along + FMath::Abs(V.X * Sy - V.Y * Sx) * 2.2f; if (Q < Score) { Score = Q; Best = &I; } }
-	if (Best) { Focus = Best->Id; ToBody(*Best); Host.Click(); }
+	if (Best) { bLanded = Sx != 0; Focus = Best->Id; ToBody(*Best); Host.Click(); }
 }
 void SAzrMenu::Press(const FItem& I) { if (I.Act) { const TFunction<void()> F = I.Act; F(); } }
 void SAzrMenu::Confirm()

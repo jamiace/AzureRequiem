@@ -30,7 +30,8 @@ class Sim
 {
 public:
 	std::vector<Puff> pool[KindCount]; std::vector<Spark> sparks; std::vector<Wave> waves;
-	double flashT = 1, flashS = 0; P3 flashP; double flashLife = .35;      // 照亮四周的閃光：強度 2.5e6 × S × (1 − t)²
+	double flashT = 1, flashS = 0; P3 flashP; double flashLife = .35;      // 照亮四周的閃光：強度 flashI × (1 − t)²；給雲的那盞一律 2.5e6 × S
+	double flashI = 0, flashR = kFlashFar; static constexpr double kFlashFar = 4000;      // 照地面的強度和最遠照到幾公尺（SetFlash）
 	std::function<double(double, double)> ground = [](double, double) { return 0.0; };      // 地面高度，海是 0
 	P3 followP;      // 音爆的震波跟著飛機
 	uint32_t seed = 1;
@@ -39,6 +40,14 @@ public:
 	struct Jet { P3 tail, back; double rad = .12, len = 1; }; std::vector<Jet> jets;      // 飛彈火箭尾焰：尾端、往後的方向、彈體粗細、長短（每格 .85～1.15 抖動）
 	struct Lamp { P3 p; float r = 1, g = 1, b = 1; double cd = 0, range = 0; bool ground = false; }; std::vector<Lamp> lamps;      // cd＝網頁的光強；ground＝也照地面、海、機身（只有最近兩枚飛彈），其餘只照雲
 
+	/** 網頁的火光貼著地面（離坡面約 1.5 m）、地形是平滑的，光斜著擦過去：地面亮度＝I × 1.5 ÷ d³，撞點附近一圈爆白、再遠就暗。
+	 *  這裡的岩面凹凸，朝著火光的小面吃滿 I ÷ d²，整座山都亮。所以在地上爆炸時換成同樣大小的一圈：爆白半徑 D＝(I × 1.5 ÷ 16)^⅓，岩面朝光取 .4，強度＝16 D² ÷ .4，到 2.71 D（網頁暗到二十分之一）為止。
+	 *  海面是平的、空中爆炸離地遠，兩邊本來就一樣，照網頁的 2.5e6 × S */
+	void SetFlash(P3 pos, double S, bool Land)
+	{
+		flashP = pos; flashT = 0; flashS = S; flashI = 2.5e6 * S; flashR = kFlashFar; if (!Land) return;
+		const double D = std::cbrt(flashI * 1.5 / 16); flashI = 16 * D * D / .4; flashR = 2.71 * D;
+	}
 	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || !tracers.empty() || !jets.empty() || flashT < 1; }
 	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); flashT = 1; }
 
@@ -73,7 +82,7 @@ public:
 		}
 		Sparks(pos, Round(55 + 45 * S), 150 + 90 * S, 1.7, Gr ? .6 : .15);
 		if (S >= .25) { Wave w; w.p = pos; w.size = S; w.life = (S >= .8 ? .55 : .45) + .12 * S; AddWave(w); }
-		if (S >= .8) { flashP = pos; flashT = 0; flashS = S; }
+		if (S >= .8) SetFlash(pos, S, Gr && !Sea);
 		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
 		if (Gr)
 		{
