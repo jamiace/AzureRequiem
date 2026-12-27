@@ -354,8 +354,8 @@ public class MainForm : Form
     public MainForm(string url, string dir, bool installed, bool run, bool renew)
     {
         this.url = url; this.dir = dir; this.run = run; this.renew = renew; setup = !installed;
-        SuspendLayout();      // 全部擺好才一起放大，不然螢幕縮放 150% 時只有字變大，會被切掉
-        Text = Install.Name; AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96); ClientSize = new Size(560, 300); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
+        SuspendLayout();
+        Text = Install.Name; AutoScaleMode = AutoScaleMode.None; ClientSize = new Size(560, 300); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Util.Self); } catch (Exception) { }
         BackColor = Color.FromArgb(10, 16, 28); ForeColor = Color.White; Font = new Font("Microsoft JhengHei UI", 10f);
         title.SetBounds(28, 20, 504, 42); title.Font = new Font(Font.FontFamily, 18f, FontStyle.Bold); title.Text = "蒼藍鎮魂曲";
@@ -369,7 +369,10 @@ public class MainForm : Form
         go.Click += delegate { if (busy) return; Begin(); }; fix.LinkClicked += delegate { if (!busy) { deep = true; Begin(); } };
         stop.Click += delegate { if (eng == null) return; if (stop.Tag != null) { ended = false; if (eng.UseInstalled()) Play(); return; } eng.Stop = true; stop.Enabled = false; };
         tick.Interval = 250; tick.Tick += delegate { Step(); }; FormClosing += delegate { if (eng != null) eng.Stop = true; };
-        ResumeLayout(false); PerformAutoScale(); PerformLayout();
+        // 螢幕縮放時字會自己變大，位置和大小在這裡照比例放大一次。不用內建的 AutoScale：150% 時它把說明文字放大兩次，蓋住「換資料夾」
+        float k; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
+        if (k != 1) { ClientSize = new Size((int)(560 * k), (int)(300 * k)); foreach (Control c in Controls) c.SetBounds((int)(c.Left * k), (int)(c.Top * k), (int)(c.Width * k), (int)(c.Height * k)); }
+        ResumeLayout(false); PerformLayout();
         Idle(null); if (installed) Shown += delegate { Begin(); };
     }
 
@@ -377,7 +380,7 @@ public class MainForm : Form
     {
         busy = false; tick.Stop(); bar.Visible = detail.Visible = false; go.Visible = true; string part = Path.Combine(dir, "state", "new"); bool half = setup && Directory.Exists(part) && Directory.GetFiles(part, "*.part").Length > 0; pick.Visible = link.Visible = setup; pick.Enabled = !(s != null && half); fix.Visible = !setup;
         what.Text = s ?? (half ? "上次下載到一半，按「接著下載」會從停下的地方繼續。" : "選好資料夾後按「安裝」，會從網路下載遊戲。中途關掉或斷線，下次會接著下載。"); where.Text = "裝在：" + dir; go.Text = !setup ? "再試一次" : half ? "接著下載" : "安裝";
-        bool old = s != null && eng != null && new Engine(url, dir).Installed() != null; stop.Visible = old; if (old) { stop.Text = "先玩現在這版"; stop.Tag = "play"; stop.Enabled = true; go.Width = stop.Left - go.Left - 10; } else go.Width = stop.Right - go.Left;
+        bool old = s != null && eng != null && new Engine(url, dir).Installed() != null; stop.Visible = old; if (old) { stop.Text = "先玩現在這版"; stop.Tag = "play"; stop.Enabled = true; go.Width = stop.Left - go.Left - go.Left / 3; } else go.Width = stop.Right - go.Left;
     }
 
     void Begin()
