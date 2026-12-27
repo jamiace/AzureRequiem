@@ -3,7 +3,7 @@
 #pragma once
 #include "/Project/AzrWeather/AzrAircraftFx.ush"
 
-// Kind：同 AzrFxCore.h 的 Kind（0 煙、1 飄煙、2／3 小爆炸、4 主爆炸、5 貼地煙圈、6 火、7 火球），8 火星。回傳 rgb 已乘不透明度、a 擋掉多少背景
+// Kind：同 AzrFxCore.h 的 Kind（0 煙、1 飄煙、2／3 小爆炸、4 主爆炸、5 貼地煙圈、6 火、7 火球），8 火星，9 曳光彈，10 飛彈尾焰（錐面），11 噴口光暈。回傳 rgb 已乘不透明度、a 擋掉多少背景
 float4 AzrBoom_Cell(Texture2D T, SamplerState S, float2 Uv, float Cell, float Grid, float Frames, bool bLoop, float Texel)
 {
 	const float2 lu = clamp(Uv, 0.008, 0.992); const float c0 = floor(Cell), c1 = bLoop ? fmod(c0 + 1.0, Frames) : min(c0 + 1.0, Frames - 1.0), lod = max(log2(max(max(length(ddx(Uv)), length(ddy(Uv))) * Texel, 1e-4)), 0.0);
@@ -14,6 +14,17 @@ float3 AzrBoom_Lit(float3 V, TextureCube Env, SamplerState SE) { return AzrFx_Mi
 float4 AzrBoom_Shade(float2 Uv, float2 KC, float A, float3 Col, float3 V, float White, Texture2D Puff, SamplerState SP, Texture2D Wisp, SamplerState SW, Texture2D ExA, SamplerState SA, Texture2D ExB, SamplerState SB, Texture2D ExBig, SamplerState SX, Texture2D Ball, SamplerState SF, TextureCube Env, SamplerState SE, float4 F0, float4 F1, float4 I0, float4 I1)
 {
 	const float k = round(KC.x);
+	if (k > 10.5)      // 噴口光暈：GameView.ts glowMat 的放射漸層 × #ff8a3a
+	{
+		const float r = length(Uv - 0.5) * 2.0; const float4 g = r < 0.25 ? lerp(float4(1.0, 1.0, 1.0, 1.0), float4(1.0, 0.745, 0.471, 0.75), r / 0.25) : r < 0.6 ? lerp(float4(1.0, 0.745, 0.471, 0.75), float4(1.0, 0.431, 0.118, 0.22), (r - 0.25) / 0.35) : float4(1.0, 0.431, 0.118, 0.22 * saturate((1.0 - r) / 0.4));
+		return float4(AzrFx_Add(g.rgb * Col * g.a * A, V, White, Env, SE, F0, F1, I0, I1), 0.0);
+	}
+	if (k > 9.5) return float4(AzrFx_Add(Col * A, V, White, Env, SE, F0, F1, I0, I1), 0.0);
+	if (k > 8.5)      // 曳光彈：座標同火星（Effects.ts tracerMat）；A＝uGain
+	{
+		const float s = Uv.x / max(Uv.y, 1e-4), e = saturate(1.0 - s * s), core = pow(e, 6.0), glow = pow(e, 1.6), al = lerp(1.0, 0.12, saturate(KC.y));
+		return float4(AzrFx_Add((float3(1.0, 0.96, 0.82) * core + float3(1.0, 0.62, 0.22) * glow * 0.75) * al * A * saturate((core + glow * 0.6) * al), V, White, Env, SE, F0, F1, I0, I1), 0.0);
+	}
 	if (k > 7.5)      // 火星：Uv.x 離中線幾公尺 ÷ Uv.y 這裡的半寬；KC.y 沿長度 0～1；A 剩餘壽命
 	{
 		const float s = Uv.x / max(Uv.y, 1e-4), e = saturate(1.0 - s * s), core = pow(e, 4.0), glow = pow(e, 1.4), al = 1.0 - saturate(KC.y);

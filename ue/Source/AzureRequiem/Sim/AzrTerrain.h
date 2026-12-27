@@ -53,8 +53,10 @@ double visualHeight(double h);
 /** 世界座標 (x,z) 含海面下的高度（負值 = 海底） */
 double terrainHeightSigned(double x, double z);
 
-/** 打靶場：flat = true 時地表高度一律 0 */
-struct TerrainFlags { bool flat = false; };
+/** 打靶場：flat = true 時地表高度一律 0。
+ *  height（只有 UE 版有）：遊戲把「畫面上那份山」的高度掛進來（AAzrIslandActor::LandHeightM）。畫面的山是把資料檔削緩再加岩壁做的，
+ *  和 islands.bin 不同；沒掛的話飛彈會在空中炸掉或穿進山裡。掛了以後地表、視線、碰撞全部照它；比對測試不掛，照網頁版的資料檔 */
+struct TerrainFlags { bool flat = false; std::function<double(double x, double z)> height; };
 TerrainFlags& TERRAIN();
 /** 地表上的障礙物（第三關的建築；第一、二關是空的） */
 struct TerrainExtra {

@@ -26,6 +26,7 @@ public:
 private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Motor;      // 飛彈尾焰照到地面、海、機身的光
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaveMat;
 	double Time = 0;

@@ -222,24 +222,29 @@ double terrainHeightSigned(double x, double z) {
 }
 TerrainFlags& TERRAIN() { return T().flags; }
 TerrainExtra& TERRAIN_EXTRA() { return T().extra; }
+/** 地形本身的高度（海面 = 0）：有掛畫面那份就用它 */
+static double landHeight(double x, double z) {
+  const auto& f = T().flags.height;
+  return std::max(0.0, f ? f(x, z) : visualHeight(terrainHeightSigned(x, z)));
+}
 double terrainHeight(double x, double z) {
   if (T().flags.flat) return 0;
-  const double g = std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z);
+  const double g = landHeight(x, z) + craterDy(x, z);
   return T().extra.fn ? std::max(g, T().extra.fn(x, z)) : g;
 }
 double staticTopHeight(double x, double z) {
   if (T().flags.flat) return 0;
-  const double g = std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z);
+  const double g = landHeight(x, z) + craterDy(x, z);
   return T().extra.fnStatic ? std::max(g, T().extra.fnStatic(x, z)) : g;
 }
 double terrainHeightAt(double x, double y, double z) {
   if (T().flags.flat) return 0;
-  const double g = std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z);
+  const double g = landHeight(x, z) + craterDy(x, z);
   // （第三關的隧道判斷省略）
   const auto& f3 = T().extra.fn3;
   return f3 ? std::max(g, f3(x, y, z)) : T().extra.fn ? std::max(g, T().extra.fn(x, z)) : g;
 }
-double groundHeight(double x, double z) { return T().flags.flat ? 0 : std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z); }
+double groundHeight(double x, double z) { return T().flags.flat ? 0 : landHeight(x, z) + craterDy(x, z); }
 double surfaceBelow(double x, double y, double z) {
   const double top = terrainHeightAt(x, y, z);
   return y >= top - 4 ? top : groundHeight(x, z);

@@ -40,9 +40,9 @@ public:
 	void UpdateFx(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night) { Fx.Update(Path, T, CamCm, Night); }
 	/** 這一刻各舵面實際轉了幾度（寫 fly_plane.csv，查舵面有沒有動用） */
 	FString SurfaceCsv(bool bHeader) const;
-	/** 編輯器：f14.bin → /Game/AzrWeather/F14/SM_F14_00…（傳回存了幾個） */
+	/** 編輯器：f14.bin → /Game/AzrWeather/F14/SM_F14_00…（傳回存了幾個）。給了 Prefix 就存成 Prefix00、Prefix01…（飛彈、標靶，build_arms.py） */
 	UFUNCTION(BlueprintCallable, Category = "AzrWeather")
-	static int32 SaveMeshes(const FString& BinPath);
+	static int32 SaveMeshes(const FString& BinPath, const FString& Prefix = TEXT(""));
 
 private:
 	struct FNode { FString Name; int32 Parent = -1; FVector Pos = FVector::ZeroVector; FQuat Rest = FQuat::Identity; FVector Axis = FVector::UpVector; azrw::plane::RigPart Part; double Deg = 0; TArray<int32> Mats; };

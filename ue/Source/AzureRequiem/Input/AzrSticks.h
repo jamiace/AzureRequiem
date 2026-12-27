@@ -35,7 +35,7 @@ PadBind DefaultPad(PadAct a);
 /** 照標準映射讀一個功能的值：按鍵 0～1（扳機有行程），軸 -1～1 */
 double ReadPad(const StickState& d, const PadBind& b);
 
-enum StickAct { SA_Roll, SA_Pitch, SA_Yaw, SA_Throttle, SA_View, SA_Respawn, SA_Count };
+enum StickAct { SA_Roll, SA_Pitch, SA_Yaw, SA_Throttle, SA_View, SA_Respawn, SA_Gun, SA_Fire, SA_Target, SA_Weapon, SA_Flare, SA_Count };
 struct StickBind { std::string dev; int axis = -1; int sign = 1; int button = -1; bool Set() const { return axis >= 0 || button >= 0; } };
 using StickBinds = std::array<StickBind, SA_Count>;
 
@@ -43,7 +43,7 @@ std::string BindToText(const StickBind& b);
 StickBind BindFromText(const std::string& s);
 
 /** 一格讀完的結果。沒有推桿時所有值都是 0，和鍵盤、Xbox 手把並用時取大的那個 */
-struct StickOut { double pitch = 0, roll = 0, yaw = 0, throttle = 0, brake = 0, lookX = 0, lookY = 0; bool l1 = false, r1 = false, view = false, l3 = false, respawn = false, pause = false; int povX = 0, povY = 0; };
+struct StickOut { double pitch = 0, roll = 0, yaw = 0, throttle = 0, brake = 0, lookX = 0, lookY = 0; bool l1 = false, r1 = false, view = false, l3 = false, respawn = false, pause = false, gun = false, fire = false, target = false, weapon = false, flare = false; int povX = 0, povY = 0; };
 
 class StickMapper {
 public:
@@ -72,6 +72,16 @@ public:
 private:
   bool Next(const std::vector<StickState>& devs);
   int step = -1; double hold = 0; bool waitRelease = false; std::vector<StickState> base;
+};
+
+/** 武器的按鍵：手把和鍵盤合在一起，照網頁版 src/input/Input.ts。L3＋R3 熱焰彈、單獨 R3 放 .16 秒才換視角、△ 短按換目標、長按 .35 秒追蹤 */
+struct CombatPress { bool gun = false, fire = false, fireHeld = false, flare = false, weapon = false, target = false, track = false, view = false; };
+class CombatKeys {
+public:
+  /** live：正在飛（沒有暫停）。從選單回來要先放開全部的鍵，最少 .35 秒，選單按的 × 才不會變成開砲 */
+  CombatPress Step(const StickOut& pad, const StickOut& keys, double dt, bool live);
+private:
+  StickOut was; bool latch = false, longPress = false, locked = true; double r3 = -1, held = -1, back = 0;
 };
 
 } // namespace azr
