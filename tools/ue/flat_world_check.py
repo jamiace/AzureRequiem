@@ -40,7 +40,7 @@ ALLOW = {      # 檔案 → [(行裡要有的字, 為什麼可以)]
     "tools/ue/weather_params_test.cpp": [("", "只測引擎雲層的球殼餘裕")],
     "tools/ue/cloud_parity_test.cpp": [("", "只測引擎雲層的球殼與網頁大氣的顏色")],
 }
-WPO = {"build_ground_content.py": "海浪", "build_f14.py": "飛機的可動部位"}
+WPO = {"build_ground_content.py": "海浪", "build_f14.py": "飛機的可動部位", "build_island_real.py": "轉向鏡頭的樹圖片"}
 FAILS = []
 
 
@@ -109,6 +109,7 @@ def materials():
         if not p.startswith("ue/Scripts/"): continue
         t = read(p); f = os.path.basename(p)
         if "WORLD_POSITION_OFFSET" in t and f not in WPO: bad.append(p + " 接了位移")
+        if f == "build_island_real.py" and (t.count("WORLD_POSITION_OFFSET") != 1 or "WORLD_POSITION_OFFSET" not in t[t.index("def card("):t.index("def cards(")]): bad.append(p + " 除了樹圖片（card）還有東西接了位移")      # 島和地面不可以有位移
         for m in re.finditer(r"max_world_position_offset_displacement\W+([\d.]+)", t):
             if float(m[1]) > 0 and f not in WPO: bad.append(p + " 開了位移上限")
     check(not bad, "只有%s有位移%s" % ("、".join(WPO.values()), "；" + "、".join(bad) if bad else ""))

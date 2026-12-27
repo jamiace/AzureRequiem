@@ -44,12 +44,15 @@ struct FAzrCloudPassInput
 	FVector4f Lamp[4] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	UTextureRenderTarget2D* Hide = nullptr;      // 雲完全擋住海的地方＝1（海的材質讀，AzrCloudPass.cpp 填）；約畫面的八分之一大
-	UTextureRenderTarget2D* FxCover = nullptr;      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺。沒有就不抄
-	UTextureRenderTarget2D* FxDist = nullptr;
+	UTextureRenderTarget2D* Fx[4] = {};      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺，各兩張，照格數單雙輪流。沒有就不給
 	UTextureRenderTarget2D* Sh[2] = {nullptr, nullptr};      // 雲影圖上一張、這一張（AzrCloudShadowMap.cpp），耶穌光用；沒有就照高度平均扣
 	FVector4f ShC = FVector4f(0, 0, 0, 0);      // 兩張的中心（東、北、東、北，m，已扣掉風）
 	FVector3f AirR = FVector3f(.0058f, .0136f, .0331f);      // 空氣分子散射多少（紅綠藍），同引擎大氣
 	FVector4f AirM = FVector4f(.004f, .004f, .004f, .8f);      // 霧散射多少；W＝往前散的程度
+	UTexture* Mt[2] = {nullptr, nullptr};      // 島影圖兩張（AzrIslandShadowMap.cpp）：太陽低時山影裡的空氣也不亮。沒有就不查
+	FVector4f MtBox = FVector4f(0, 0, 1, 0);      // 圖中心（北、東，m）、一邊長、能不能用；下面是兩張圖的橫軸和出圖後的斜度，MtMix＝第二張佔幾成
+	FVector4f MtAx[2] = {FVector4f(1, 0, 0, 0), FVector4f(1, 0, 0, 0)};
+	float MtMix = 0.f;
 	FVector4f ShW = FVector4f(0, 0, 0, 0);      // 第二張佔幾成、能用幾成、兩張各自轉到哪個方位
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
@@ -57,6 +60,7 @@ struct FAzrCloudPassInput
 };
 
 /** 遊戲執行緒每格呼叫一次。bOn＝false 就完全不畫 */
+AZRWEATHERSHADERS_API FIntPoint AzrCloudPassSize();      // 雲上一次實際畫多大（畫面比例不是 100% 時比視窗小）；還沒畫過是 0
 AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
 /** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();

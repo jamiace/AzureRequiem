@@ -119,6 +119,8 @@ public:
 	void ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bForSun) const;
 	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
 	bool IsleShadowReplacesCasters() const;
+	/** 太陽的山影圖交給雲的繪製步驟：山影裡的空氣也照不到太陽 */
+	void FillIsleShadow(struct FAzrCloudPassInput& In) const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);
@@ -204,6 +206,8 @@ private:
 	bool bShVolReady = false;
 	bool bShTried = false;
 	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;              // ShHave＝有幾張能用
+	float ShOwe = 0.f;                                                                // 照秒數畫時欠了幾塊（azr.CloudShadowSec）
+	double ShSlow = 1.0;                                                              // 照秒數畫時一張要多幾倍格數
 	int32 ShTurn[3] = {};                                                             // 每張圖轉幾度、順光方向幾格（0＝不轉）
 	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
 	double ShLastEl = 1e9, ShLastAz = 0.0, ShElRate = 0.0, ShAzRate = 0.0;           // 太陽每格走幾度
@@ -290,7 +294,6 @@ private:
 	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
 	int32 OrigMsHQ = -1, OrigMsSamples = -1, OrigSunSamples = -1, LastSunSamples = -1, OrigMsRows = -1, LastMsRows = -1;
-	double LastAirScale = -1.0;      // 鏡頭前的空氣收薄成幾成（azr.AirLow）
 	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);
 	bool bCloudThickWas = false;      // 雲影圖的取樣數現在是不是照加厚的雲層（azr.CloudHigh）
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolCloudMat;      // 固定在世界座標的立體雲（azr.CloudVol＝1）
@@ -305,6 +308,7 @@ private:
 	double LastDuskGlow = 0.0;      // 上一格套用的 SkyDuskGlow（含太陽高度的收放）
 	double AerialCamM = 0.0;      // 鏡頭高度（m），給高空的空氣遠近用
 	double LastRealAerial = -1.0, LastDuskLift = -1.0, LastOzone = -1.0, LastHorizonK = 1.0;
+	int32 LastLightRate = 0;      // azr.LightRate 上次套用的值
 	float LastDusk = 0.f, LastDuskGrow = -1.f;
 
 	azrw::Params Slots[2];
