@@ -9,12 +9,13 @@ import csv, glob, os, re, statistics as st, sys
 
 def account(out, names, bad, lim, segs):
     """逐格對帳。回傳寫進 對帳.md 的文字。"""
+    runs = []      # 整張顯示卡變慢的格落在哪一趟、哪幾秒
     acc = {}       # (段落, 組) → 每一格的 dict
     for f in sorted(glob.glob(os.path.join(out, "csv", "p*_set*_round*.csv"))):
         p, s = map(int, re.match(r"p(\d+)_set(\d+)", os.path.basename(f)).groups())
         if p in bad: continue
         rows = list(csv.reader(open(f, encoding="utf-8-sig", errors="replace")))
-        head = rows[0]; t = 0.0
+        head = rows[0]; t = 0.0; one = []
         for r in rows[1:]:
             if len(r) < len(head) or r[0].startswith("["): continue
             d = {}
@@ -24,8 +25,15 @@ def account(out, names, bad, lim, segs):
                     except ValueError: pass      # 空格或檔尾重印的標題
             if "FrameTime" not in d or "GPUTime" not in d: continue
             t += d["FrameTime"] / 1000
+            one.append((t, d["FrameTime"], d.get("GPU/TemporalSuperResolution", 0.0)))
             for n, a, b in segs:
                 if a <= t < b: acc.setdefault((n, s), []).append(d)
+        base = st.median(x[2] for x in one) if one else 0
+        cur = []
+        for x in one + [(0, 0, 0)]:
+            if base > 0 and x[2] > 1.5 * base: cur.append(x); continue
+            if cur: runs.append("| %d | %s | %.1f～%.1f | %d | %.1f |" % (p, names[s] if s < len(names) else s, cur[0][0], cur[-1][0], len(cur), max(c[1] for c in cur)))
+            cur = []
     L = ["# 對帳：每一格的時間有沒有都記到名字（毫秒，平均）", ""]
     for (n, s), fr in sorted(acc.items(), key=lambda x: (x[0][1], [g[0] for g in segs].index(x[0][0]))):
         keys = {k for d in fr for k in d if k.startswith("GPU/")}
@@ -43,6 +51,7 @@ def account(out, names, bad, lim, segs):
             slow = [i for i, x in enumerate(g) if x > 1.5 * base]
             L += ["固定工作量的抗鋸齒比平常久一半以上的有 %d 格（%.1f%%）；去掉這些格，整格平均 %.2f。" % (len(slow), 100 * len(slow) / len(fr),
                   sum(d["FrameTime"] for i, d in enumerate(fr) if i not in set(slow)) / max(1, len(fr) - len(slow))), ""]
+    L += ["## 整張顯示卡一起變慢的時段（抗鋸齒比那一趟平常久一半以上）", "", "| 第幾趟 | 組 | 秒 | 格數 | 最慢一格 |", "|---|---|---|---|---|"] + runs
     return "\n".join(L) + "\n"
 
 def main():
