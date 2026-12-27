@@ -35,7 +35,7 @@ static const float2 AZR_CARD_EL = float2(4.0, 20.0);      // 拍的仰角：第�
 static const float2 AZR_CAN_SOFT = float2(0.12, 0.60);
 static const float AZR_CAN_SOFTX = 1.8;      // 最多當成幾倍大的像素來讀；1＝不多收
 /** 背著太陽的樹冠：照進來的光在葉子之間穿來穿去，露在外面的葉叢比縫裡亮得多；不提亮整棵會變成黑的剪影。D＝法線·太陽、Open＝露在外面幾成、Sz＝太陽多高（下山就沒有）【提案】 */
-static const float3 AZR_CAN_LEAF = float3(2.7, 2.7, 2.7);      // 三色一樣：只提亮度，影子的顏色全由天光給，不自己染色
+static const float3 AZR_CAN_LEAF = float3(2.0, 2.0, 2.0);      // 三色一樣：只提亮度，影子的顏色全由天光給，不自己染色
 /** 整片坡背著太陽時，朝太陽的那幾片葉子也照不到：D 取坡的，不然影子裡的樹半棵補光、半棵漆黑。Up＝坡的法線 */
 float AzrCanopy_ShadeD(float3 N, float3 Up, float3 S) { return min(dot(N, S), dot(Up, S) + 0.15); }
 static const float AZR_CAN_LEAFGREY = 0.25;      // 背光面的葉色收淡幾成：天光已經偏藍，葉子還這麼鮮就變翠綠，和旁邊的坡不像同一個影子【提案】
