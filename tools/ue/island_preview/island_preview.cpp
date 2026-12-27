@@ -195,10 +195,10 @@ int main(int argc, char** argv) {
 #ifdef AZR_ISL_NEAR
         if (near) { const float4 D = AzrIsland_Near(NG, SS, NR, SS, p * 100, n0, c.o * 100, o.Rock); A = AzrIsland_NearBase(A, D); N = AzrIsland_NearN(N, D); }
 #endif
-        if (can) { AzrCanopyIn ci; ci.o = cellO; ci.step = cellStep; ci.n = float(cellN); AzrIslandOut q = o; q.Base = A; q.N = N; q = AzrCanopy_Apply(q, Cells, Cov, SS, CT[0], SS, CT[1], SS, CT[2], SS, ci, p * 100, n0, c.o * 100, S); A = q.Base; N = q.N; }
+        if (can) { AzrCanopyIn ci; ci.o = cellO; ci.step = cellStep; ci.n = float(cellN); AzrIslandOut q = o; q.Base = A; q.N = N; q = AzrCanopy_Apply(q, Cells, Cov, SS, CT[0], SS, CT[1], SS, CT[2], SS, ci, Map, SS, p * 100, n0, c.o * 100, S); A = q.Base; N = q.N; }
         g_px++; g_taps += t_taps; t_taps = 0; g_loads += t_loads; t_loads = 0; g_hash += t_hash; t_hash = 0;
       } else if (g.id == CARD_ID) {
-        const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(q, N, q.up, p * 100, c.o * 100, S); sub = A * float3(0.9f, 1.1f, 0.45f) * AzrCard_Thin(q, q.up, p * 100, c.o * 100, S);
+        const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(Map, SS, q, N, q.up, p * 100, c.o * 100, S); sub = A * AZR_CARD_TRANS * AzrCard_Thin(q, q.up, p * 100, c.o * 100, S);
       } else if (g.id == NEAR_ID) {
         const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Far(AzrGrove_Base(p * 100, q.u, AzrGrove_Vis(q.v, p * 100, c.o * 100, S.z)), p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else {
@@ -208,12 +208,15 @@ int main(int argc, char** argv) {
       static const bool NoSh = std::getenv("AZR_NO_SHADOW") != nullptr; const float sh = NoSh ? 1.f : Shadow(p + N * 2), nl = saturate(dot(N, S)); static const float SunK = std::getenv("AZR_SUNK") ? float(std::atof(std::getenv("AZR_SUNK"))) : 1.f;      // 雲影裡：太陽剩幾成
       { const float fw = saturate(dot(v, S)); L = A * float3(5.4f, 4.7f, 3.8f) * nl * sh * SunK + (A + sub) * lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + sub * float3(5.4f, 4.7f, 3.8f) * sh * SunK * (0.55f * fw * fw * fw * saturate((0.5f - dot(N, S)) / 1.5f)); }      // 引擎：透光的顏色全算進天光；直射的透光只在看向太陽時 if (mode == 1) L = A * 3;
       static const float FK = std::getenv("AZR_FILL") ? float(std::atof(std::getenv("AZR_FILL"))) * smoothstep(12.f, 18.f, F(11)) : 0.f;      // AzrIsland_DayFill 的近似
-      if (FK > 0 && g.id >= 0 && mode != 1) { const float3 am = lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + float3(0.02f, 0.046f, 0.07f) * (1 - N.z); const float gy = am.x * 0.2126f + am.y * 0.7152f + am.z * 0.0722f, rl = saturate(0.6f + 0.55f * dot(N, normalize(float3(Nb.x, Nb.y, Nb.z + 0.8f)))); L += A * lerp(am, float3(1.06f, 1.f, 0.86f) * gy, 0.55f) * (AZR_FILL_GAIN * FK * lerp(1.f, AZR_FILL_LIT, smoothstep(0.f, 0.35f, dot(Nb, S))) * rl * rl); }
+      if (g.id < 0) Nb = N;      // 樹的補光拿葉子自己的法線（grove_look）
+      if (FK > 0 && (g.id >= 0 || g.id == CARD_ID || g.id == NEAR_ID) && mode != 1) { const float3 am = lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + float3(0.02f, 0.046f, 0.07f) * (1 - N.z); const float gy = am.x * 0.2126f + am.y * 0.7152f + am.z * 0.0722f, rl = saturate(0.6f + 0.55f * dot(N, normalize(float3(Nb.x, Nb.y, Nb.z + 0.8f)))); L += A * lerp(am, float3(1.06f, 1.f, 0.86f) * gy, 0.55f) * (AZR_FILL_GAIN * FK * lerp(1.f, AZR_FILL_LIT, smoothstep(0.f, 0.35f, dot(Nb, S))) * rl * rl); }
     } else if (v.z < 0) { d = ts; const float3 p = c.o + v * d; const float bed = RockH(p.x, p.y); const float fr = std::pow(1 - std::max(-v.z, 0.f), 5.f); L = lerp(lerp(float3(0.004f, 0.045f, 0.13f), float3(0.02f, 0.26f, 0.27f), smoothstep(-26.f, -1.f, bed)), hz, 0.5f * fr); }
     else L = sky;
     if (d < 1e8f && mode != 1) L = lerp(hz, L, std::exp(-d / 110000));
     float q[3] = {L.x, L.y, L.z}; for (int k = 0; k < 3; k++) { const float e = q[k] * 0.95f; const float f = (e * (2.51f * e + 0.03f)) / (e * (2.43f * e + 0.59f) + 0.14f); O[(size_t(y) * W + x) * 3 + k] = uint8_t(std::pow(saturate(f), 1 / 2.2f) * 255 + 0.5f); }
   } });
+  { double q[2][4] = {}; for (size_t i = 0; i < G.size(); i++) { const int k = G[i].id == CARD_ID ? 0 : G[i].id >= 0 && G[i].z < 1500 ? 1 : -1; if (k < 0) continue; for (int j = 0; j < 3; j++) q[k][j] += O[i * 3 + j]; q[k][3]++; }      // 樹的顏色要等於腳下地表的顏色
+    std::printf("畫面平均色 樹 %.0f %.0f %.0f、1.5 km 內的地 %.0f %.0f %.0f\n", q[0][0] / std::max(q[0][3], 1.), q[0][1] / std::max(q[0][3], 1.), q[0][2] / std::max(q[0][3], 1.), q[1][0] / std::max(q[1][3], 1.), q[1][1] / std::max(q[1][3], 1.), q[1][2] / std::max(q[1][3], 1.)); }
   FILE* fo = std::fopen(argv[3], "wb"); std::fprintf(fo, "P6\n%d %d\n255\n", W, H); std::fwrite(O.data(), 1, O.size(), fo); std::fclose(fo); std::printf("樹叢 %zu、三角形 %zu、地面每像素平均取樣 %.1f 次、讀格子 %.1f 次、亂數 %.0f 次\n", groves, m.t.size() / 3, double(g_taps) / std::max(1L, long(g_px)), double(g_loads) / std::max(1L, long(g_px)), double(g_hash) / std::max(1L, long(g_px)));
   return 0;
 }
