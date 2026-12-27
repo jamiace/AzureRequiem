@@ -96,14 +96,21 @@ AzrCanopyHit AzrCanopy_At(Texture2D Cells, Texture2D TA, SamplerState SA, Textur
 	return R;
 }
 
+/** 逆著太陽斜看一片坡：引擎的反光公式會算出比坡面本身亮二十倍的一條白線（山脊上）。真的坡有草、有碎石互相擋住，不會這樣；濕的岸邊照舊會亮。e＝鏡頭看過去的方向 */
+float AzrIsland_Rim(AzrIslandOut O, float3 e, float3 nn, float3 S)
+{
+	float gz = min(-dot(e, nn), -dot(e, O.N));
+	return O.Spec * lerp(1.0, lerp(AZR_ISL_RIM, 1.0, smoothstep(0.50, 0.90, gz)), smoothstep(0.2, 0.7, dot(e, S)) * smoothstep(0.45, 0.65, O.Rough));
+}
+
 /** 把樹冠疊到地面上。Base、N＝地面原本的顏色和法線；N0＝大地形的法線。Cov：R＝這一帶蓋住幾成、G＝平均高度／18 m */
 AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, SamplerState CS, Texture2D TA, SamplerState SA, Texture2D TN, SamplerState SN, Texture2D TH, SamplerState SH,
                              AzrCanopyIn G, float3 Wcm, float3 N0, float3 Cam, float3 Sun)
 {
 	float3 Dx = ddx(Wcm) * 0.01, Dy = ddy(Wcm) * 0.01; float2 m = Wcm.xy * 0.01, mx = Dx.xy, my = Dy.xy;
 	float2 cuv = (m - G.o) / (G.step * G.n); float4 cv = Cov.SampleGrad(CS, cuv, mx / (G.step * G.n), my / (G.step * G.n));
-	if (cv.y <= 0.002) return O;
 	float3 e = normalize(Wcm - Cam), nn = normalize(N0), S = normalize(Sun);
+	if (cv.y <= 0.002) { O.Spec = AzrIsland_Rim(O, e, nn, S); return O; }      // 這一帶沒有樹
 	float graze = 1.0 - saturate(-dot(e, nn));      // 1＝貼著坡面看
 	// 太遠看不出一棵棵，或圖片已經不畫、又貼著坡面看（平貼的樹冠會被壓扁）：改用「蓋住幾成」
 	float px = min(length(Dx), length(Dy)), far = max(smoothstep(AZR_CAN_FAR.x, AZR_CAN_FAR.y, px), smoothstep(0.5, 0.8, graze) * smoothstep(AZR_CARD_DIST.x, AZR_CARD_DIST.y, length(Wcm - Cam) * 0.01));
@@ -141,9 +148,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	c = lerp(c, AzrCanopy_BackLeaf(tb, AzrCanopy_ShadeD(tn, nn, S), op, S.z, 1.0), a);
 	c *= lerp(0.45, 1.0, op) * lerp(1.0, AZR_CAN_SHADE, sh * up);
 	O.Base = c; O.N = normalize(lerp(N, normalize(tn + 0.6 * (nn - float3(0.0, 0.0, 1.0))), a)); O.Rough = lerp(O.Rough, 0.8, a); O.Spec = lerp(O.Spec, 0.2, a);
-	// 逆著太陽斜看一片坡：引擎的反光公式會算出比坡面本身亮二十倍的一條白線（山脊上）。真的坡有草、有碎石互相擋住，不會這樣；濕的岸邊照舊會亮
-	float gz = min(-dot(e, nn), -dot(e, O.N));
-	O.Spec *= lerp(1.0, lerp(AZR_ISL_RIM, 1.0, smoothstep(0.50, 0.90, gz)), smoothstep(0.2, 0.7, dot(e, S)) * smoothstep(0.45, 0.65, O.Rough));
+	O.Spec = AzrIsland_Rim(O, e, nn, S);
 	return O;
 }
 
