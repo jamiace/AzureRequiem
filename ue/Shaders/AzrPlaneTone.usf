@@ -72,7 +72,7 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 				float2 cs; sincos(k * 2.39996, cs.y, cs.x); const int2 q = clamp(px - PtMin + int2(round(cs * R * sqrt((k + 0.5) / 12.0))), 0, int2(Bw, Bh) - 1);
 				const float d = abs(log(max(AzrTone_PaintY(DecodeBaseColor(PtBase.Load(int3(q, 0)).rgb)), 0.05) / Own)), a = saturate(3.0 - d * 6.0); Sum += a * log(max(dot(PtColor.Load(int3(q, 0)).rgb, Yw), 1e-4)); Wt += a;
 			}
-			g0 *= exp(w * lerp(0.3, 0.7, smoothstep(1.1, 1.8, e0)) * clamp(L0 - Sum / Wt, -0.5, 0.08));
+			g0 *= exp(w * lerp(0.3, 0.7, smoothstep(1.1, 1.8, e0)) * clamp(L0 - Sum / Wt, -0.5, 0.02));
 		}
 	}
 	const float3 g = saturate(AzrTone_Contrast(g0, PtKp, AE)), t = PtKp.x < -1.5 ? pow(saturate(log2(max(e0, 0.01)) / 10.0 + 0.3), 2.2).xxx : max(lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g)), 2e-4);
