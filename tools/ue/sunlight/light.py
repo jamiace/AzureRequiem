@@ -104,6 +104,11 @@ def when(hour, date=(2026, 3, 20)):
 def vec(az, el): a, e = np.radians(az), np.radians(el); return np.array([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)])
 
 
+def keep(cut, I, air):      # 扣掉陽光後剩的是彈來彈去的光，紅、綠至少有藍的 m 倍（m＝背太陽 20 度高的天）；只管扣掉三到七成以上的地方。同 AzrCloudPass.usf 的 AzrP_Keep（12-27，17:58 厚雲前一團橘紅）
+    m = air.sky(np.array([air.az + 180.]), np.array([20.]), .05).ravel()[:3]; m = m / m[2]
+    return np.minimum(cut, I - np.minimum(I, m * np.maximum(I[..., 2:] - cut[..., 2:], .2 * I[..., 2:])) * ss((cut[..., :1] / np.maximum(I[..., :1], 1e-9) - .3) / .4))
+
+
 def msrows(el): x = min(max((14 - el) / 6, 0), 1); return 32 + 16 * round(14 * x * x * (3 - 2 * x))      # 多重散射表高度分幾格：太陽 14 度以上照引擎 32 格，8 度以下 256。同 AzrWeatherDirector.cpp
 class Air:
     """一盞光（太陽或月亮）照出來的天空"""
@@ -351,7 +356,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     ins = ins + night(P) * (1 - th)      # 夜空底光也照著中間的空氣，夜裡遠處的雲才接得上後面的天
     L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
     uk = undershade(sel0, cam[2], P.get("under", UNDER)); lit = litmean(vol, sel0, vec(saz, sel)) if uk > 0 else None
-    if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * uk); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
+    if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], lit, ray) * uk); cut = ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)); L = L - keep(cut, L, airs[0])
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0, P.get("even", 0.)), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)

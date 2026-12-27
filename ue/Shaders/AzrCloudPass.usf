@@ -189,6 +189,13 @@ float3 AzrP_Under(float3 dir, float z, float lit)
 	// 後一項：天空彈來彈去的光（偏藍）也要穿過雲才到得了雲底。只扣陽光那份的話，厚雲底下剩一層青綠的空氣（12-27，17:58）
 	return sun * saturate(1.0 - lit - UnderScat.x * q) + (UnderK[0].w - sun) * ((1.0 - UnderScat.y) * (1.0 - smoothstep(700.0, 1600.0, z)));
 }
+// 扣掉陽光後剩下的是彈來彈去的光，顏色和背太陽的天差不多：紅、綠至少要有藍的 M 倍。以前是每色最多扣八成，太陽正前方的紅太亮，剩兩成還是一團橘紅貼在厚雲前面；海又扣到見底，海平線下剩一條深藍綠（12-27，17:58）
+//   I＝沒扣之前、shade＝要扣的、M＝背太陽 20 度高的天（藍色當 1）。只有扣掉三到七成以上的地方才管，藍天不動
+float3 AzrP_Keep(float3 shade, float3 I, float3 M)
+{
+	const float3 low = min(I, M * max(I.b - shade.b, 0.2 * I.b)) * smoothstep(0.3, 0.7, shade.r / max(I.r, 1e-9));
+	return min(shade, I - low);
+}
 #endif
 #if AZRP_LIT
 // 雲底下的空氣曬得到幾成太陽：八個高度，各在整片雲（87 km 一圈）上均勻取 144 點往太陽走，直接照得到的平均。只算不在雲裡的點：雲裡的空氣被雲蓋住，看不到；算進去的話，雲底高度平視會多扣一截，海平線一條藍線（12-27）。點固定在世界上，不看鏡頭在哪。每 8 格算一次，讀回來當參數給所有扣光的地方用。
@@ -277,7 +284,8 @@ float3 AzrP_CubeShade(float3 dir, float T, float tCloud, float3 Lum)
 		const float3 I = AzrP_CubeAir(dir, t1).rgb; const float3 cover = AzrP_Under(dir, z, AzrP_Lit(z));
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * cover; front += dI * f; back += dI * (1.0 - f); prev = I;
 	}
-	return min(front * (1.0 - T), max(Lum, 0.0)) + (front + back) * T;
+	const float3 m = AzrP_CubeAir(normalize(float3(-UnderL.xy, 0.36)), 300000.0).rgb, M = m / max(m.b, 1e-9);
+	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M) + AzrP_Keep(front + back, max(prev, front + back), M) * T;
 }
 float3 AzrP_CubeDir(uint f, float2 u) { return f == 0 ? float3(1.0, -u.y, -u.x) : f == 1 ? float3(-1.0, -u.y, u.x) : f == 2 ? float3(u.x, 1.0, u.y) : f == 3 ? float3(u.x, -1.0, -u.y) : f == 4 ? float3(u.x, -u.y, 1.0) : float3(-u.x, -u.y, -1.0); }
 #endif
@@ -857,9 +865,9 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 		const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0));
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_Lit(z)); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
-	const float cap = tEnd > 299000.0 ? 0.8 : 0.9;      // 看到天空的地方最多扣八成（同 light.py）：紅光幾乎全是直射，扣到見底只剩藍，海平線的雲縫會冒出深藍的點（12-27，17:50、3,000 ft）
-	const float3 bg = min(front + back, cap * AzrP_SkyLum(dir));      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
-	return min(front * (1.0 - T), 0.8 * max(Lum, 0.0)) + bg * T;
+	const float3 m = AzrP_SkyLum(normalize(float3(-UnderL.xy, 0.36))), M = m / max(m.b, 1e-9), sky = AzrP_SkyLum(dir);
+	const float3 I = tEnd > 299000.0 ? sky : min(AzrP_AirTo(cam, dir * (tEnd * 100.0)), sky);      // 沒扣之前這條視線的空氣；遠海不會比同一個方向的天空亮
+	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M) + AzrP_Keep(front + back, I, M) * T;
 }
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
