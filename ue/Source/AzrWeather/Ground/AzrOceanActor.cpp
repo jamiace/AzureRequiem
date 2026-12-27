@@ -60,6 +60,7 @@ AAzrOceanActor::AAzrOceanActor()
 	PrimaryActorTick.bStartWithTickEnabled = true;
 	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("OceanMesh"));
 	RootComponent = Mesh;
+	Mesh->LightingChannels.bChannel2 = true;      // 只照海的燈（曳光彈，AzrBoom 的 SeaGlow）走這個頻道
 	Mesh->SetCastShadow(false);      // 平的海面投影子沒有意義
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
@@ -130,7 +131,7 @@ void AAzrOceanActor::RebuildOcean()
 		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
 		TArray<FVector> N; N.Init(FVector(0, 0, 1), V.Num()); TArray<FProcMeshTangent> Tg; Tg.Init(FProcMeshTangent(FVector(1, 0, 0), false), V.Num()); TArray<FColor> Col; Col.Init(FColor::White, V.Num());
 		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this);
-		C->SetupAttachment(Mesh); C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->RegisterComponent();
+		C->SetupAttachment(Mesh); C->LightingChannels.bChannel2 = true; C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->RegisterComponent();
 		C->CreateMeshSection(0, V, Idx, N, UV, Col, Tg, false); Tiles.Add(C);
 		NV += V.Num() - 2; NT += Idx.Num() / 3;
 	}

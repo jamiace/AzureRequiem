@@ -17,6 +17,10 @@ struct AZRWEATHER_API FAzrF14Fx
 	bool Build(AActor* Owner, UTextureRenderTargetCube* Env);
 	void SetTone(const azrw::ToneTable& T);      // Unreal 調色曲線的表，火焰用
 	void Update(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night);
+	/** 噴口（節點 0 的網頁座標，公尺）、半徑、左右翼尖。預設是 F-14；其他飛機（AzrPlanes.cpp）換成自己的，機翼和垂尾的凝結雲只有 F-14 有噴發點，先不畫 */
+	struct FTip { int32 Node; FVector3f At; };
+	TArray<FVector3f> NozAt{{-1.434f, -.33f, 8.971f}, {1.413f, -.33f, 8.971f}}; TArray<FTip> TipAt; double NozRad = .55; bool bOther = false;      // F-14（TF30）噴流半徑；噴口位置是模型量的（models.json engines）
+	void Hide();
 	bool bBoomed = false;
 	bool bNose = false;      // 機鼻視角：機身、火焰、熱浪不畫；煙 12～30 m 內淡掉（追尾是 2～6 m），網頁 main.ts NEAR_FADE
 
@@ -25,6 +29,7 @@ private:
 	void Flames(const azrw::plane::PlaneState& S, double T, const FVector& Cam, double Night, FBuf& B);
 	void Heat(const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
 	void Mist(const azrw::plane::PlanePath& Path, const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
+	bool bHad[3] = {};
 	void Put(int32 Section, FBuf& B, const FVector& Org);
 	azrw::plane::BoomOnce Boom; double BoomT = -1;      // 音爆：同聲音那邊的規則
 	double FlowT = 0, Flow1 = 0, Flow2 = 0;      // 火焰亂流的相位

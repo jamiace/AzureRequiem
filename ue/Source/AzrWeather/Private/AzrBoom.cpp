@@ -13,6 +13,10 @@
 using namespace azrw::fx;
 using FxSim = azrw::fx::Sim;
 
+// 飛彈尾煙從正後方看，幾百團煙疊在同一處，成了一顆平滑的球（網頁版也是）。1：每團照視線和煙的夾角變淡，疊起來和從旁邊看差不多濃
+static TAutoConsoleVariable<int32> CVarTracerSea(TEXT("azr.TracerSea"), 1, TEXT("曳光彈的光照不照海面（一盞只照海的燈）；0＝關，量時間用"));
+static TAutoConsoleVariable<int32> CVarTrailThin(TEXT("azr.TrailThin"), 0, TEXT("飛彈尾煙順著看：0＝照網頁版（疊成一顆球）；1＝變薄，看得到後面的爆炸【提案】；2＝拍對照用，每 10 格輪流"));
+
 static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
 static const TCHAR* const WarmArms = TEXT("曳光彈、飛彈尾焰和它照出來的光");
 static const TCHAR* const WarmFlash = TEXT("爆炸的火光照地面、照雲");
@@ -30,6 +34,8 @@ AAzrBoom::AAzrBoom()
 		UPointLightComponent* L = CreateDefaultSubobject<UPointLightComponent>(*FString::Printf(TEXT("Motor%d"), I)); L->SetupAttachment(Mesh); L->SetUsingAbsoluteLocation(true); L->SetMobility(EComponentMobility::Movable);
 		L->IntensityUnits = ELightUnits::Candelas; L->bUseInverseSquaredFalloff = true; L->AttenuationRadius = 14000; L->SetCastShadows(false); L->LightColor = FColor(0xff, 0x70, 0x30); L->SetVisibility(false); Motor.Add(L);
 	}
+	SeaGlow = CreateDefaultSubobject<UPointLightComponent>(TEXT("SeaGlow")); SeaGlow->SetupAttachment(Mesh); SeaGlow->SetUsingAbsoluteLocation(true); SeaGlow->SetMobility(EComponentMobility::Movable); SeaGlow->IntensityUnits = ELightUnits::Candelas; SeaGlow->bUseInverseSquaredFalloff = true;
+	SeaGlow->AttenuationRadius = 150000; SeaGlow->SetCastShadows(false); SeaGlow->LightColor = FColor(0xff, 0xc2, 0x7a); SeaGlow->LightingChannels.bChannel0 = false; SeaGlow->LightingChannels.bChannel2 = true; SeaGlow->SetVisibility(false);      // 照到 1,500 m【提案】：網頁沒有上限，再遠亮度剩不到近處的萬分之一
 }
 
 bool AAzrBoom::Build(UTextureRenderTargetCube* Env)
@@ -50,14 +56,17 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
 	if (Sim.flashT < 1)
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * FMath::Square(1 - Sim.flashT)));
-	int32 NMotor = 0;
+	int32 NMotor = 0; bool bSea = false; const bool bSeaOn = CVarTracerSea.GetValueOnGameThread() != 0;
 	for (const FxSim::Lamp& L : Sim.lamps)
 	{
 		const FVector At = FVector(L.p.x, L.p.y, L.p.z) * 100; if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(At, FLinearColor(L.r, L.g, L.b) * float(L.cd), L.range);
+		if (L.sea && bSeaOn && !bSea) { bSea = true; SeaGlow->SetWorldLocation(At); SeaGlow->SetIntensity(float(L.cd * 3 * White)); }      // × 3：SeaLights.ts 的 uSeaPLGain
 		if (L.ground && NMotor < Motor.Num()) { Motor[NMotor]->SetWorldLocation(At); Motor[NMotor]->SetIntensity(float(L.cd * White)); Motor[NMotor++]->SetVisibility(true); }
 	}
 	if (bPrewarm) for (; NMotor < Motor.Num(); NMotor++) { Motor[NMotor]->SetWorldLocation((CamM + Rot.Vector() * 40) * 100); Motor[NMotor]->SetIntensity(1e-3f); Motor[NMotor]->SetVisibility(true); }
 	for (; NMotor < Motor.Num(); NMotor++) Motor[NMotor]->SetVisibility(false);
+	if (bPrewarm && bSeaOn && !bSea) { bSea = true; SeaGlow->SetWorldLocation(FVector(CamM.X, CamM.Y, FMath::Min(CamM.Z, 300.0)) * 100); SeaGlow->SetIntensity(1e-3f); }
+	SeaGlow->SetVisibility(bSea);
 	// 等開場時火光也先亮著（亮到看不出來）：照地面的燈、照雲的那一版著色器都是有燈才用到，不先畫，第一次爆炸會卡 3 秒多（12-27 ROG）
 	if (bPrewarm)
 	{
@@ -69,6 +78,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 
 	const FRotationMatrix Ax(Rot); const FVector F = Ax.GetScaledAxis(EAxis::X), Rt = Ax.GetScaledAxis(EAxis::Y), Up = Ax.GetScaledAxis(EAxis::Z);
 	const double Tan = FMath::Tan(FMath::DegreesToRadians(FovVDeg / 2)), Px = 1080 / (2 * Tan), Near0 = bNose ? 12 : 2, Near1 = bNose ? 30 : 6;      // 網頁的大小上限是幾個點：以 1080 條線為準
+	const int32 ThinSet = CVarTrailThin.GetValueOnGameThread(); const bool bThin = ThinSet == 1 || (ThinSet == 2 && GFrameCounter / 10 % 2);
 	struct FQuad { uint64 Key; const Puff* Q; double Half, A; int32 K; }; TArray<FQuad> Qs;
 	for (int32 K = 0; K < KindCount; K++)
 	{
@@ -78,7 +88,8 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 			const FVector To = FVector(Q.p.x, Q.p.y, Q.p.z) - CamM; const double Z = To | F; if (Q.a < .004f || Z < Near0) continue;
 			const double Scale = K == Skirt ? 600 : Px;      // 貼地煙圈在網頁裡大小基準固定 600（沒有跟著視窗），照樣保留
 			double Want = Q.size * Scale / FMath::Max(Z, 1.0), A = Q.a * FMath::SmoothStep(Near0, Near1, Z); if (Want > D.maxPx) { A *= FMath::Max(.2, D.maxPx / Want); Want = D.maxPx; } Want = FMath::Max(Want, K == Fire ? 2.6 : K == Smoke || K == Skirt ? 1.5 : 2);
-			if (A < .004) continue; const double Dist = To.Size(); static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 7};
+			const double Dist = To.Size(); if (bThin && K == Smoke) { const double C = (To | FVector(Q.ax.x, Q.ax.y, Q.ax.z)) / FMath::Max(Dist, 1.0); A *= FMath::Max(.06, FMath::Sqrt(FMath::Max(0.0, 1 - C * C))); }
+			if (A < .004) continue; static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 7};
 			const uint64 Far = D.add ? 0 : 0xfffff - FMath::Min<uint64>(0xfffff, uint64(FMath::Loge(1 + Dist) * 80000)); Qs.Add({(uint64(Band(Dist * Dist)) << 44) | (Ord[K] << 40) | (Far << 20) | (Q.serial & 0xfffff), &Q, Want * FMath::Max(Z, 1.0) / Px * .5, A, K});
 		}
 	}

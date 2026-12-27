@@ -142,11 +142,11 @@ std::string Describe(const StickState& d)
   return k.empty() ? s : s + "　按著 " + k;
 }
 CombatPress CombatKeys::Step(const StickOut& pad, const StickOut& keys, double dt, bool live) {
-  CombatPress o; StickOut d; d.gun = pad.gun || keys.gun; d.fire = pad.fire || keys.fire; d.weapon = pad.weapon || keys.weapon; d.target = pad.target || keys.target; d.flare = pad.flare || keys.flare; d.view = pad.view; d.l3 = pad.l3; d.radar = pad.radar || keys.radar;
+  CombatPress o; StickOut d; d.gun = pad.gun || keys.gun; d.fire = pad.fire || keys.fire; d.weapon = pad.weapon || keys.weapon; d.target = pad.target || keys.target; d.flare = pad.flare || keys.flare; d.view = pad.view; d.l3 = pad.l3; d.radar = pad.radar || keys.radar; d.povX = pad.povX ? pad.povX : keys.povX; d.povY = pad.povY ? pad.povY : keys.povY;
   if (!live) { locked = true; back = 0; }
   else if (locked) { back += dt; if (back >= .35 && !(d.gun || d.fire || d.weapon || d.target || d.flare || d.view || d.l3)) locked = false; }
   if (locked) { was = d; latch = d.l3 && d.view; longPress = false; r3 = held = -1; return o; }
-  o.radar = d.radar && !was.radar;
+  o.radar = d.radar && !was.radar; if (d.povY && d.povY != was.povY) o.order = d.povY > 0 ? 'U' : 'D'; else if (d.povX && d.povX != was.povX) o.order = d.povX < 0 ? 'L' : 'R';
   if (d.l3 && d.view) { if (!latch) o.flare = latch = true; r3 = -1; }
   else {
     if (!d.l3 && !d.view) latch = false;

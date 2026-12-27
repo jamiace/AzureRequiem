@@ -21,8 +21,7 @@ static double VaporNow(const azrw::plane::PlaneState& S, double Hum) { const flo
 
 namespace
 {
-constexpr double NozR = .55, Two = 6.283185307179586;      // F-14（TF30）噴流半徑，m
-const FVector3f Noz[2] = {{-1.434f, -.33f, 8.971f}, {1.413f, -.33f, 8.971f}};      // 噴口位置：模型量的（models.json engines）
+constexpr double Two = 6.283185307179586;
 FVector Vec(const V3& A) { return FVector(A.x, A.y, A.z); }
 double WrapT(double T) { return FMath::Fmod(T, 600.0); }
 }  // namespace
@@ -31,7 +30,7 @@ static const TCHAR* const WarmName = TEXT("後燃器、水氣、熱氣");
 
 bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 {
-	FAzrPrewarm::Get().Add(WarmName);
+	FAzrPrewarm::Get().Add(WarmName); if (!bOther) for (const WingTip& W : Tips) TipAt.Add({W.node, FVector3f(W.x, W.y, W.z)});
 	UMaterialInterface *F = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Flame.M_AzrF14Flame")), *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Mist.M_AzrF14Mist")), *H = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Heat.M_AzrF14Heat"));
 	if (!F || !M || !H) return false;
 	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
@@ -42,16 +41,17 @@ bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 
 void FAzrF14Fx::Put(int32 Section, FBuf& B, const FVector& Org)
 {
-	if (B.I.IsEmpty()) { Mesh->ClearMeshSection(Section); return; }
+	if (B.I.IsEmpty()) { if (bHad[Section]) Mesh->ClearMeshSection(Section); bHad[Section] = false; return; }
+	bHad[Section] = true;
 	for (FVector& P : B.P) P -= Org;
 	Mesh->CreateMeshSection_LinearColor(Section, B.P, B.I, B.N, B.U0, B.U1, B.U2, {}, {}, {}, false);
 }
 
 void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double Night, FBuf& B)
 {
-	const Burner A = BurnerAt(NozR, S.throttle, S.ab, S.pos.z, Night); if (!A.visible) return;
+	const double NozR = NozRad; const Burner A = BurnerAt(NozR, S.throttle, S.ab, S.pos.z, Night); if (!A.visible) return;
 	const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)); constexpr double M = 100;      // 尾焰往機尾；北東上是左手系，上 × 前＝右
-	for (const FVector3f& NP : Noz)
+	for (const FVector3f& NP : NozAt)
 	{
 		const FVector N0 = PointAt(S, 0, NP), To = Cam - N0; const double Dc = FMath::Max(To.Size(), 1.0), Va = (Ax | To) / Dc, Hw = 2.5 * NozR * A.wide * M; const FVector Fc = To / Dc;
 		int32 L0 = -1;
@@ -79,7 +79,7 @@ void FAzrF14Fx::Heat(const PlaneState& S, double T, const FVector& Cam, FBuf& B)
 {
 	const double Hot = FMath::Max(S.ab, S.highG > .5 ? 1.0 : 0.0); if (Hot <= .3) return;      // 網頁：後燃器開到三成以上、或 High-G，噴口後 40 m 的空氣才晃
 	constexpr double Wide = 2.4, Long = 40; const FVector Ax = -Vec(S.fwd);
-	for (const FVector3f& NP : Noz)
+	for (const FVector3f& NP : NozAt)
 	{
 		const FVector N0 = PointAt(S, 0, NP); int32 L0 = -1;
 		for (int32 K = 0; K <= 20; K++)
@@ -111,7 +111,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		}
 	};
 	const auto Jit = [](uint32 Id, double T0, FVector& P) { const uint32 Q = static_cast<uint32>(FMath::RoundToInt64(T0 * 1000)); P.X += (Rand(Id, Q, 11) * 2 - 1) * 25; P.Y += (Rand(Id, Q, 12) * 2 - 1) * 25; };
-	if (FMath::Max3(VaporNow(S, Hum), VaporNow(Path.At(T - .18), Hum), VaporNow(Path.At(T - .36), Hum)) > .05)
+	if (!bOther && FMath::Max3(VaporNow(S, Hum), VaporNow(Path.At(T - .18), Hum), VaporNow(Path.At(T - .36), Hum)) > .05)
 	{
 		const auto Wing = [&](const PlaneState& E, double On, double& Sc) { const double W = VaporNow(E, Hum); Sc = .85 + .3 * FMath::Clamp(W, 0.0, 1.0); return W > On ? W : 0.0; };
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Emitters); I++)
@@ -173,10 +173,10 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		const int32 V = B.Vert(P.C - A - C, F, 0, 0, 0, P.Cell, P.A, 0); B.Vert(P.C + A - C, F, 1, 0, 0, P.Cell, P.A, 0); B.Vert(P.C + A + C, F, 1, 1, 0, P.Cell, P.A, 0); B.Vert(P.C - A + C, F, 0, 1, 0, P.Cell, P.A, 0); B.Quad(V, V + 1, V + 2, V + 3);
 	}
 	// ---- 翼尖尾跡：沿翼尖這 1.7 秒走過的地方拉一條細帶子，朝向鏡頭
-	for (int32 Sd = 0; Sd < 2; Sd++)
+	for (int32 Sd = 0; Sd < TipAt.Num(); Sd++)
 	{
 		constexpr double Life = 1.7; const double Step = FMath::Max(2.5 / FMath::Max(S.speed, 60.0), Life / 170); struct FPt { FVector P; double A, Age; }; TArray<FPt> R; const int64 J1 = FMath::FloorToInt64(T / Step);
-		const auto At = [&](double T0) { const PlaneState E = Path.At(T0); const WingTip& W = Tips[Sd]; const double K = TipVapor(E, Hum, Sd ? 1 : -1, T0); R.Add({PointAt(E, W.node, FVector3f(W.x, W.y, W.z)), K > .03 ? K : 0.0, T - T0}); };
+		const auto At = [&](double T0) { const PlaneState E = Path.At(T0); const FTip& W = TipAt[Sd]; const double K = TipVapor(E, Hum, Sd ? 1 : -1, T0); R.Add({PointAt(E, W.Node, W.At), K > .03 ? K : 0.0, T - T0}); };
 		At(T); for (int64 J = J1; J >= 0 && T - J * Step < Life; J--) if (T - J * Step > 1e-4) At(J * Step);      // 固定的時刻取點，尾巴不會一格一格抖
 		double Along = 0; int32 L0 = -1;
 		for (int32 I = 0; I < R.Num(); I++)
@@ -203,6 +203,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
+void FAzrF14Fx::Hide() { for (int32 I = 0; Mesh && I < 3; I++) { if (bHad[I]) Mesh->ClearMeshSection(I); bHad[I] = false; } BoomT = -1; }
 void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 
 void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)
