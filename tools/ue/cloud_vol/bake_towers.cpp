@@ -344,7 +344,7 @@ int main(int c, char **v)
 		par(NX, [&](int y) { std::vector<float> c(NZ), e(NZ / 2); for (int x = 0; x < NX; x++)
 		{
 			float2 uv = F2((x + .5f) / NX, (y + .5f) / NX); float m = 1 - smoothstep(.68f, 1.f, hypotf((uv.x - .577f) / .066f, (uv.y - .307f) / .066f)); if (m <= 0) continue; m *= BAND;
-			float2 w = uv + F2(pn(uv, 60, 60, 110) - .5f, pn(uv, 60, 60, 111) - .5f) * .006f; const float zb = baseZ(uv), n1 = .65f * pn(w, 46, 46, 112) + .35f * pn(w, 110, 110, 113), n2 = .7f * pn(w, 38, 38, 114) + .3f * pn(w, 90, 90, 115), T = Tk[(size_t)y * NX + x], k = lerp(1.f, clamp(lerp(300.f, 1250.f, smoothstep(.30f, .60f, n1)) / max(T, 120.f), 1.f, 5.f), m), up = m * 520 * (n2 - .5f);
+			float2 w = uv + F2(pn(uv, 60, 60, 110) - .5f, pn(uv, 60, 60, 111) - .5f) * .006f; const float zb = baseZ(uv), n1 = .65f * pn(w, 46, 46, 112) + .35f * pn(w, 110, 110, 113), n2 = .7f * pn(w, 38, 38, 114) + .3f * pn(w, 90, 90, 115), T = Tk[(size_t)y * NX + x], k = lerp(1.f, clamp(lerp(620.f, 1500.f, smoothstep(.30f, .62f, n1)) / max(T, 120.f), 1.f, 5.f), m), up = m * max(520 * (n2 - .42f), -70.f);
 			for (int z = 0; z < NZ; z++) { float h = Z0 + (z + .5f) * DZ - up, g = h > zb ? zb + (h - zb) / k : h, t = clamp((g - Z0) / DZ - .5f, 0, NZ - 1.001f); int i = (int)t; c[z] = lerp(S[id(x, y, i)], S[id(x, y, i + 1)], t - i); }
 			for (int z = 0; z < NZ; z++) S[id(x, y, z)] = c[z]; if ((x | y) & 1) continue;
 			for (int z = 0; z < NZ / 2; z++) { float h = Z0 + (2 * z + 1) * DZ - up, g = h > zb ? zb + (h - zb) / k : h, t = clamp((g - Z0) / (2 * DZ) - .5f, 0, NZ / 2 - 1.001f); int i = (int)t; auto q = [&](int j) { return Dc[(size_t)j * A + (size_t)(y / 2) * AX + x / 2]; }; Dn[(size_t)z * A + (size_t)(y / 2) * AX + x / 2] = lerp(q(i), q(i + 1), t - i); }
