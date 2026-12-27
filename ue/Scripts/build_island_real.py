@@ -183,7 +183,7 @@ def card(g):
     k = g.custom("樹圖片：淡入淡出", "return AzrCanopy_CardK(O * 0.01, Cam * 0.01, Up, Ridge);", [("Ridge", ridge), ("O", o), ("Cam", cam), ("Up", up)], F1, include=CAN)
     up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); none = canopy_tex("T_AzrCanopyNone")
     h = g.custom("樹圖片：取樣", "float2 q = float2(UV.x - 0.5, 0.5 - UV.y); float3 T = normalize(To), U = normalize(Up); AzrCardHit C = AzrCard_At(TC, TCSampler, TT, TTSampler, q, ddx(q), ddy(q), normalize(ToL)); "
-                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, SunD.xyz); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(C, OutN, U, W, Cam, SunD.xyz);",
+                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(C, OutN, U, W, Cam, SunD.xyz);",
                  [("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=CAN, outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
     n = g.custom("樹圖片：取法線", "return X;", [("X", (h, "OutN"))], F3, include=USH)
     g.prop(g.custom("樹圖片：取形狀", "return X;", [("X", (h, "OutMask"))], F1, include=USH), MP.MP_OPACITY_MASK); g.prop(n, MP.MP_NORMAL)
