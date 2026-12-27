@@ -10,7 +10,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
-#include "PipelineStateCache.h"
 
 namespace
 {
@@ -50,8 +49,6 @@ void AAzrWeatherGameMode::ApplyFlightLook(AAzrWeatherDirector& Director)
 	FString Name, Value; TArray<FString> Sets; FString(FlightLook).ParseIntoArray(Sets, TEXT(","));
 	for (const FString& One : Sets) if (const int I = One.Split(TEXT("="), &Name, &Value) ? azrw::FindParam(TCHAR_TO_UTF8(*Name)) : -1; I >= 0) Director.SetParam(static_cast<azrw::P>(I), FCString::Atod(*Value));
 }
-
-int32 AAzrWeatherGameMode::ShadersLeft() { return int32(PipelineStateCache::NumActivePrecacheRequests()); }
 
 void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {

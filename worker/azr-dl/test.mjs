@@ -1,13 +1,16 @@
-// node worker/azr-dl/test.mjs：不連網，假的 bucket，核對接回來的檔、範圍、密碼
-import assert from 'node:assert/strict'; import { randomBytes } from 'node:crypto';
-globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+// node worker/azr-dl/test.mjs：不連網，假的 bucket，核對密碼、下載頁、安裝程式檔尾、分片
+import assert from 'node:assert/strict'; import { createHash } from 'node:crypto';
 const { default: w } = await import('./src/index.js');
-const all = randomBytes(700000), F = 'a.exe', parts = [0, 300000, 600000].map((o, i) => ({ key: `${F}/p0${i}`, etag: 'abcdefgh' + i, data: all.subarray(o, Math.min(o + 300000, all.length)) })); parts.forEach((p) => (p.size = p.data.length));
-const env = { DL_TOKEN: 'T', BUCKET: { list: async ({ prefix }) => ({ objects: parts.filter((p) => p.key.startsWith(prefix)).reverse() }), get: async (k, { range }) => ({ body: new Blob([parts.find((p) => p.key === k).data.subarray(range.offset, range.offset + range.length)]).stream() }) } };
-const go = (p, h = {}, method = 'GET') => w.fetch(new Request('https://x' + p, { headers: h, method }), env, { waitUntil() { } }), body = async (r) => Buffer.from(await r.arrayBuffer());
-let r = await go('/T/a.exe'); assert.equal(r.status, 200); assert.equal(r.headers.get('Content-Length'), '700000'); assert.ok(all.equals(await body(r)));
-for (const [a, b] of [[0, 0], [299999, 300000], [100, 650000], [600000, 699999]]) { r = await go('/T/a.exe', { Range: `bytes=${a}-${b}` }); assert.equal(r.status, 206); assert.ok(all.subarray(a, b + 1).equals(await body(r))); }
-r = await go('/T/a.exe', { Range: 'bytes=-10' }); assert.ok(all.subarray(-10).equals(await body(r)));
-assert.equal((await go('/T/a.exe', { Range: 'bytes=700000-' })).status, 416);
-for (const p of ['/X/a.exe', '/T/b.exe', '/T/', '/', '/T/a.exe/p00']) assert.equal((await go(p)).status, 404);
-assert.equal((await go('/T/a.exe', {}, 'HEAD')).headers.get('Content-Length'), '700000'); assert.equal((await go('/T/a.exe', {}, 'PUT')).status, 404); console.log('全部通過');
+const sha = (b) => createHash('sha256').update(b).digest('hex'), store = new Map(), wrap = (d) => d && { size: d.length, httpEtag: '"e"', body: new Blob([d]).stream(), arrayBuffer: async () => new Uint8Array(d).buffer, text: async () => Buffer.from(d).toString() };
+const env = { DL_TOKEN: 'T', BUCKET: { get: async (k) => wrap(store.get(k)) || null, head: async (k) => (store.has(k) ? { size: store.get(k).length, httpEtag: '"e"' } : null) } };
+const go = (p, method = 'GET', headers = {}, body) => w.fetch(new Request('https://x' + p, { method, headers, body, duplex: 'half' }), env), buf = async (r) => Buffer.from(await r.arrayBuffer());
+let r = await go('/T/'); assert.equal(r.status, 200); assert.match(await r.text(), /新的安裝版製作中/);
+r = await go('/T/AzureRequiem_SkyJet_Setup_0.50.0.exe'); assert.equal(r.status, 404); assert.match(await r.text(), /新的安裝版製作中/);
+const exe = Buffer.from('MZ' + 'x'.repeat(5000)), h = sha(exe), key = `ue/parts/${h.slice(0, 32)}.bin`, man = Buffer.from(JSON.stringify({ version: '1.2.0', download: 2e9, bytes: 3e9, setup: { url: `parts/${h.slice(0, 32)}.bin` } }));
+assert.equal((await go(`/T/${key}`, 'PUT', {}, exe)).status, 404); store.set(key, exe); store.set('ue/manifest.json', man); store.set('cloud_shape13/D.u8.gz', exe);
+r = await go('/T/'); assert.match(await r.text(), /1\.2\.0[\s\S]*2\.0 GB[\s\S]*3\.0 GB/);
+r = await go('/T/AzureRequiem-Setup.exe'); const d = await buf(r); assert.equal(+r.headers.get('Content-Length'), d.length); assert.ok(d.subarray(0, exe.length).equals(exe)); assert.equal(d.subarray(-8).toString(), 'AZRURL01');
+const n = d.readUInt32LE(d.length - 12); assert.equal(d.subarray(d.length - 12 - n, d.length - 12).toString(), 'https://x/T/ue/manifest.json');
+assert.ok((await buf(await go(`/T/${key}`))).equals(exe)); assert.ok((await buf(await go('/T/ue/manifest.json'))).equals(man)); assert.equal((await go(`/T/${key}`, 'HEAD')).headers.get('Content-Length'), String(exe.length));
+for (const p of ['/', '/X/', `/X/${key}`, '/X/ue/manifest.json', '/T/cloud_shape13/D.u8.gz', '/T/ue/../cloud_shape13/D.u8.gz', '/T/ue/parts/', `/T/ue/parts/${'0'.repeat(32)}.bin`]) assert.equal((await go(p)).status, 404, p);
+console.log('全部通過');

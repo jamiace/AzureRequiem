@@ -164,11 +164,11 @@ double TrueSunDuskEv(double el) {
   return V[k] + (V[k + 1] - V[k]) * (el - X[k]) / (X[k + 1] - X[k]);
 }
 
-// 厚雲的傍晚曝光微調：兩張認可的日落是疏雲，曝光照它們配，不能動；同一套曝光拍厚雲，17:42～17:50 會先暗一截、17:53 又亮回來（攝影大師 12-27 判沒過）。前面多開、後面少開，最多 .4 級，整段一路變暗。
+// 厚雲的傍晚多開幾級。兩張認可的日落（17:50、17:58）是疏雲，曝光照它們配，不能動；同一套曝光拍厚雲，17:42～17:53 先掉得很暗、17:58 又亮回來（攝影大師 12-27 判沒過）。厚雲時 17:58 前後收下來，前面只撐亮一點：先試過把 17:50 撐亮一級，雲的金邊全部變死白，不能那樣補。
 //   open＝天光穿得過雲幾成：認可的兩片 .92、.97（不動），試作6 .53。和 light.py 的 THICKEV 同步【提案】
 double TrueSunThickEv(double el, double open) {
-  constexpr double X[12] = {-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15}, V[12] = {0, -.15, -.40, -.38, -.55, -.37, -.10, .32, .40, .27, .10, 0};
-  if (el <= X[0] || el >= X[11]) return 0.0;
+  constexpr double X[14] = {-4, -2.7, -1.3, .1, .69, 1.17, 1.66, 2.12, 2.42, 2.68, 3.45, 4.5, 5.82, 7.15}, V[14] = {0, -.15, -.5, -.9, -1.1, -1.2, -.9, -.6, -.1, .25, .3, .25, .05, 0};
+  if (el <= X[0] || el >= X[13]) return 0.0;
   int k = 0;
   while (el > X[k + 1]) k++;
   const double t = std::clamp((open - .6) / .3, 0.0, 1.0);
@@ -193,7 +193,7 @@ double TrueSunOzoneMix(double el) {
 // 日落的天空（照導演認可的 基準_日落08、09）：薄霧、臭氧、白平衡、飽和度、曝光一起換幾成。太陽 9 度開始、4～1 度全部、落下 4 度退完。和 light.py 的 setw、setx、SETEV 同步【提案】
 double TrueSunSet(double el) { return el <= -4.0 || el >= 9.0 ? 0.0 : el < -1.0 ? (el + 4.0) / 6.0 : el < 1.0 ? .5 + (el + 1.0) / 4.0 : el <= 4.0 ? 1.0 : (9.0 - el) / 5.0; }
 double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.0); }      // 0＝17:58 的藍綠，1＝17:50 的藍紫
-static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.50 - .80 * TrueSunSetViolet(el)); }
+static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.93 - .80 * TrueSunSetViolet(el)); }
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
@@ -222,7 +222,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
-  g.saturation += (1.40 - .05 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
+  g.saturation += (1.60 - .25 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   return g;
@@ -249,6 +249,13 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   const double bk = std::clamp((10.0 - sunEl) / 7.0, 0.0, 1.0);      // 同 light.py 的 bandk
   o.bandK = bk * bk * (3 - 2 * bk);
   meter += 3.14159265 * (night[0] * .2126 + night[1] * .7152 + night[2] * .0722);
+  // 網頁版的夜裡：月光正照的白色面是夜空亮度的 8.4 倍（WorldView MOON_GROUND .24 × 1.2 × 月光色 ÷ skyLight NIGHT_TINT.horizon 0x192a46），月亮高度 sin .01～.21 漸亮，太陽 -6～-12 度換手。
+  // 只用月光實際照度的話只有 2 倍、6 度以下全黑：島看不出月亮在哪一邊
+  {
+    const double tN = std::clamp((-6.0 - sunEl) / 6.0, 0.0, 1.0), up = std::clamp((std::sin(moonEl * kDeg) - .01) / .2, 0.0, 1.0);
+    o.moonGroundK = tN * tN * (3 - 2 * tN);
+    o.moonGroundLux = o.moonGroundK * up * up * (3 - 2 * up) * 8.4 * 3.14159265 * (night[0] * .2126 + night[1] * .7152 + night[2] * .0722) / .796;
+  }
   const bool sun = sunEl > -1.0;      // 太陽下山後看月亮
   const double el = (sun ? sunEl : moonEl) * kDeg, az = (sun ? sunAz : moonAz) * kDeg, v = -std::sin(el), h[4] = {kUAxisAz, kUAxisAz + 180, kUAxisAz - 90, kUAxisAz + 90};
   for (int i = 0; i < 6; i++) o.away[i] = std::pow(std::max(i == 0 ? v : i == 1 ? -v : -std::cos(el) * std::cos(h[i - 2] * kDeg - az), 0.0), 2.0);

@@ -542,7 +542,7 @@ class Graph(object):
             for n, t in outputs:
                 o = unreal.CustomOutput(); o.set_editor_property("output_name", n); o.set_editor_property("output_type", t); outs.append(o)
             setp(c, "additional_outputs", outs)
-        setp(c, "include_file_paths", [include or CLOUD_USH])
+        setp(c, "include_file_paths", include if isinstance(include, list) else [include or CLOUD_USH])
         for n, src in inputs:      # src 可以是 (節點, 輸出名稱)
             node, out = src if isinstance(src, tuple) else (src, "")
             self.connect(node, out, c, n)

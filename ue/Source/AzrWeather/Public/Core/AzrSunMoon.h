@@ -44,6 +44,12 @@ SunState SunPosition(double jdUT, const GeoPos& g);
  *  照到雲塔的光是貼著海面穿過整層空氣來的，折射一直有 .57 度以上（高空更多）。這裡在 −1.7 度以前維持 .575 度，到 −5 度慢慢接回原值；海平線以上不變【提案】 */
 double SunElevationForClouds(double geomDeg, double appDeg);
 
+/** 這一天太陽最高到幾度（視仰角；當地正午前後取最大）。月亮照網頁的排程時，走的是同一條線 */
+double SunMaxElevation(double jdUT, const GeoPos& g);
+/** 影子裡的天空光補幾成（0～1）。導演 12-27：「太陽越平、越直，影子越黑」「其他時間因為都受到斜斜的光照…就是現在30%的亮度」「夜晚也是一樣，看月亮的高度」。
+ *  el＝太陽或月亮的仰角、elMax＝它當天最高到幾度。5 度以下＝low（最黑）、19 度起＝1、過了當天最高的七成開始變黑、到最高＝high【5、19、七成是提案；低太陽時天空光佔的比例本來就大，補滿會超過三成，所以慢一點補滿：07:00 量到 .35 → 約 .29】 */
+double ShadowFill(double el, double elMax, double low, double high);
+
 struct MoonState {
   double azimuthDeg = 0;          // 站心、從北順時針
   double elevationDeg = 0;        // 站心、含折射

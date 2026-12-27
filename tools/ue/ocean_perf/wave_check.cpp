@@ -69,7 +69,7 @@ static bool Shade(const Scene& S, double mx, double px, double py, double f, flo
   C = (SkyL(R) * Fr + sunC * (L.z > 0 ? std::min(D * F / (4 * nv + .05f), 60.f) : 0.f)) * keep + wat * (SkyL(float3(0, 0, 1)) * .5f + sunC * (.12f * std::max(L.z, 0.f))) + o.Sss; C = C * (1 - o.Foam) + (SkyL(float3(0, 0, 1)) * .6f + sunC * (.2f * std::max(L.z, 0.f))) * o.Foam; return true;
 }
 static float Lum(float3 c) { return .2126f * c.x + .7152f * c.y + .0722f * c.z; }
-static void Set(int m) { AZR_OC_WAVE = m & 1; AZR_OC_OFF = m & 4 ? 1 : 0; }      // 4＝三層浪整個關掉，看它在這個時刻還剩多少作用
+static void Set(int m) { AZR_OC_FILTER = m & 2 ? 1 : 0; AZR_OC_WAVE = m & 1; AZR_OC_OFF = m & 4 ? 1 : 0; }      // 4＝三層浪整個關掉，看它在這個時刻還剩多少作用
 /** 閃爍：同一個像素取 16 個位置（像素大小照算），彼此差多少＝平飛時一明一暗的量；標準＝36 個細點的平均。沿視線往下 dn 度、偏離太陽 az 度 */
 static void Flicker(double H, double sun, double hs, const std::string& modes) {
   std::printf("%5s %5s |%s\n", "往下", "偏太陽", " 每種方式：坡 看得到/漏掉（比例）、亮度(2 的次方) 看得到/漏掉（比例）、平均亮度比標準、粗糙度");
@@ -90,6 +90,7 @@ int main(int argc, char** argv) {
   // wave_check <浪貼圖資料夾> <輸出前綴> <高 m> <俯角> <太陽> <太陽偏幾度> <浪高> <寬> <高> <方式清單> [連續片：幾格 每格幾 m]
   auto F = [&](int i, double d) { return argc > i ? std::atof(argv[i]) : d; };
   const std::string dir = argv[1], out = argv[2]; for (int c = 0; c < 3; c++) for (int k = 0; k < 2; k++) if (!Load(g_T[c * 2 + k], dir + "/" + std::string(k ? "B" : "A") + char('0' + c) + ".raw", c < 2 ? 256 : 128, 64)) { std::puts("讀不到浪貼圖"); return 2; }
+  if (const char* e = std::getenv("FILT")) std::sscanf(e, "%f,%f,%f,%f,%f", &AZR_OC_FMAJ, &AZR_OC_FMIN, &AZR_OC_FRES, &AZR_OC_FROW, &AZR_OC_FGRN);
   const Scene S{F(3, 122), F(4, -8), F(5, 3), F(6, 4)}; Setup(S, F(7, 1)); AZR_OC_SKIP = 1;
   if (out == "閃爍") { AZR_OC_SKIP = 1; gT = 100; Waves(gT); Flicker(S.h, S.sun, F(7, 1), argc > 10 ? argv[10] : "01"); return 0; }
   const int w = int(F(8, 960)), h = int(F(9, 540)), N = int(F(11, 1)); const std::string modes = argc > 10 ? argv[10] : "01t"; const double step = F(12, 2); const int K = 4, nm = int(modes.size());

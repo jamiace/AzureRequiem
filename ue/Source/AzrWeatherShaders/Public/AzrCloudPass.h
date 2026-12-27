@@ -49,10 +49,6 @@ struct FAzrCloudPassInput
 	FVector4f ShC = FVector4f(0, 0, 0, 0);      // 兩張的中心（東、北、東、北，m，已扣掉風）
 	FVector3f AirR = FVector3f(.0058f, .0136f, .0331f);      // 空氣分子散射多少（紅綠藍），同引擎大氣
 	FVector4f AirM = FVector4f(.004f, .004f, .004f, .8f);      // 霧散射多少；W＝往前散的程度
-	UTexture* Mt[2] = {nullptr, nullptr};      // 島影圖兩張（AzrIslandShadowMap.cpp）：太陽低時山影裡的空氣也不亮。沒有就不查
-	FVector4f MtBox = FVector4f(0, 0, 1, 0);      // 圖中心（北、東，m）、一邊長、能不能用；下面是兩張圖的橫軸和出圖後的斜度，MtMix＝第二張佔幾成
-	FVector4f MtAx[2] = {FVector4f(1, 0, 0, 0), FVector4f(1, 0, 0, 0)};
-	float MtMix = 0.f;
 	FVector4f ShW = FVector4f(0, 0, 0, 0);      // 第二張佔幾成、能用幾成、兩張各自轉到哪個方位
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;

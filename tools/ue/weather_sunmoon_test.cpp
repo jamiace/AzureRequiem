@@ -8,6 +8,7 @@
 //   [NASA] 2024-04-08 日全食的朔：18:21 UT（NASA Eclipse Web Site, F. Espenak）
 #include "Core/AzrSunMoon.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -184,6 +185,30 @@ int main() {
     LightRotationFromAzEl(270, 20, p, yaw);
     Check("Light pitch = -elevation", p, -20, 0);
     Check("Light yaw = az+180 wrapped", yaw, 90, 0);
+  }
+
+  {      // 影子濃度（導演 12-27 05:44）：日出、黃昏、正午最黑，斜照時是認可的那格；一整天慢慢變
+    const GeoPos g{};
+    auto fill = [&](double h) { const double jd = JulianDay(2026, 3, 20, h - 8); return ShadowFill(SunPosition(jd, g).elevationDeg, SunMaxElevation(jd, g), 0.0, 0.3); };
+    Check("Shadow 16:15 approved frame unchanged", fill(16.25), 1, 0);
+    Check("Shadow 09:00 same as approved", fill(9), 1, 0);
+    Check("Shadow 06:15 darkest", fill(6.25), 0, 1e-9);
+    Check("Shadow 17:50 darkest", fill(17.83), 0, 1e-9);
+    Check("Shadow noon darkest", fill(12.1), 0.3, 1e-3);
+    double jump = 0, low = 1;
+    for (int month = 1; month <= 12; month++) {
+      double last = -1;
+      for (int m = 0; m <= 1440; m++) {
+        const double jd = JulianDay(2026, month, 20, m / 60.0 - 8), f = ShadowFill(SunPosition(jd, g).elevationDeg, SunMaxElevation(jd, g), 0.0, 0.3);
+        if (last >= 0) jump = std::max(jump, std::fabs(f - last));
+        last = f; low = std::min(low, f);
+      }
+    }
+    Check("Shadow all year: change per minute < 5%", jump < 0.05, 1, 0);
+    Check("Shadow all year: never negative", low >= 0, 1, 0);
+    double top = 0;
+    for (int m = 0; m < 1440; m++) top = std::max(top, SunPosition(JulianDay(2026, 7, 20, m / 60.0 - 8), g).elevationDeg);
+    Check("SunMaxElevation vs scan (July)", SunMaxElevation(JulianDay(2026, 7, 20, 4), g), top, 0.1);
   }
 
   std::printf("\n%d passed, %d failed\n", gPass, gFail);
