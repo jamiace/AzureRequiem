@@ -357,7 +357,10 @@ void AAzrOceanActor::UpdateV2()
 	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);      // 2～4＝上層雲用第 1～3 種中層雲分布
 	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
 	{
-		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), D->SunCloudShadowK());
+		// 太陽下山後換月亮：引擎不會把月光上的雲影套到水面，海面自己查同一張雲影圖，把影子裡的月光倒影收掉
+		const FLinearColor Moon = D->MoonShadowDir();
+		MaterialV2->SetVectorParameterValue(TEXT("AzrOcMoonSh"), Moon);
+		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), Moon.A > 0.5f ? D->MoonCloudShadowK() : D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
 		D->ApplyIsleShadow(MaterialV2, true);
 		if (SkyBound != D->CurrentSkySerial()) { SkyBound = D->CurrentSkySerial(); D->BindSky(MaterialV2); D->BindSky(SunVisMat); }

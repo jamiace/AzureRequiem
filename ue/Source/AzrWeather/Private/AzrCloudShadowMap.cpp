@@ -45,6 +45,15 @@ constexpr double kMinElDeg = 1.0;      // 再低影子已經收光了（AzrSun_V
 /** 太陽已經照不到海面、月亮照得到：雲影圖換成朝月亮畫。兩個不會同時用，月光比日光暗四十萬倍 */
 bool AAzrWeatherDirector::CloudShadowFromMoon() const { return bTrueSunWas && LastSunSurf <= 0.f && LastMoonSurf > 0.f && CVarMoonCloudShadow.GetValueOnGameThread() > 0; }
 
+FLinearColor AAzrWeatherDirector::MoonShadowDir() const
+{
+	double N, E, U;
+	azrw::DirectionFromAzEl(MoonState.azimuthDeg, MoonState.elevationDeg, N, E, U);
+	return FLinearColor(float(N), float(E), float(U), CloudShadowFromMoon() ? 1.f : 0.f);
+}
+
+float AAzrWeatherDirector::MoonCloudShadowK() const { return CloudShadowFromMoon() ? float(AppliedParams[azrw::P::SunCloudShadowStrength]) : 0.f; }
+
 void AAzrWeatherDirector::BeginShadowMapRound(int32 Round)
 {
 	ShBuild = Round;

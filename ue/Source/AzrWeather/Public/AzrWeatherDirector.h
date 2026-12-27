@@ -69,6 +69,12 @@ public:
 	FString CurrentSkyName() const;
 	/** 太陽的雲影多濃（0～1）。海面材質也讀這個 */
 	float SunCloudShadowK() const { return CloudShadowK; }
+	/** 雲影圖現在是不是朝月亮畫的（太陽照不到海面、月亮照得到） */
+	bool CloudShadowFromMoon() const;
+	/** 海面用：xyz＝指向月亮（X 北、Y 東、Z 上），w＝現在的雲影是不是月亮的 */
+	FLinearColor MoonShadowDir() const;
+	/** 月光雲影的濃度：和太陽同一個設定，仰角低時由 AzrSun_Vol 收掉 */
+	float MoonCloudShadowK() const;
 	bool CurrentSkyMoving() const { return SkyVar.Moving(); }
 	/** 改一個參數。改 WeatherType 時會套該天氣的預設並開始平滑轉換（WeatherTransitionSec 秒） */
 	void SetParam(azrw::P Param, double Value);
@@ -189,7 +195,6 @@ private:
 	void UpdateSunCloudShadow();
 	/** 雲影圖：每格畫一小塊，海面和島每點查一次，不必各自往太陽走（AzrCloudShadowMap.cpp、AzrSeaShadow.ush） */
 	void UpdateCloudShadowMap();
-	bool CloudShadowFromMoon() const;
 	void BeginShadowMapRound(int32 Round);
 	/** 島的影子圖：背景算、分很多格傳（azr.IsleShadowMap）；沒照到地面的燈不畫影子（azr.NightShadowSkip） */
 	void UpdateIsleShadow(double Dt);
