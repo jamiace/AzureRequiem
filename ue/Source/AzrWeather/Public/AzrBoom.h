@@ -22,6 +22,8 @@ public:
 	/** 往前 Dt 秒，照鏡頭重排看板。CamM 公尺，White＝畫面剛好白的亮度（AAzrWeatherDirector::DisplayWhite） */
 	void Draw(double Dt, const FVector& CamM, const FRotator& Rot, double FovVDeg, double White, bool bNose);
 	azrw::fx::Sim Sim;
+	/** 鏡頭在雲裡看著爆炸：照雲的那盞光照距離收小，不然鏡頭四周的雲整片爆白【提案】 */
+	bool bHush = false;
 
 private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
@@ -29,5 +31,5 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Motor;      // 飛彈尾焰照到地面、海、機身的光
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaveMat;
-	double Time = 0;
+	double Time = 0; bool bDrawn = false;
 };

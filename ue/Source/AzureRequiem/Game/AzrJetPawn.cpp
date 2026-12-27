@@ -31,7 +31,9 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "PipelineStateCache.h"
+#include "Styling/CoreStyle.h"
 #include "Ui/SAzrMenu.h"
+#include "Widgets/Images/SImage.h"
 
 namespace { constexpr double SimStep = 1.0 / azrw::plane::PlanePath::Hz; }
 
@@ -89,7 +91,7 @@ void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 	if (HudView.IsValid()) if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->RemoveViewportWidgetContent(HudView.ToSharedRef());
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) { V->bDisableWorldRendering = false; if (Menu.IsValid()) V->RemoveViewportWidgetContent(Menu.ToSharedRef()); }
 	Menu.Reset(); HudView.Reset(); Devices.Reset();      // 停掉震動、扳機回到原位
-	if (UGameViewportClient* View = GetWorld()->GetGameViewport(); View && Overlay.IsValid()) View->RemoveViewportWidgetContent(Overlay.ToSharedRef()); Overlay.Reset();
+	if (UGameViewportClient* View = GetWorld()->GetGameViewport(); View && Overlay.IsValid()) { View->RemoveViewportWidgetContent(Overlay.ToSharedRef()); if (Curtain.IsValid()) View->RemoveViewportWidgetContent(Curtain.ToSharedRef()); } Overlay.Reset(); Curtain.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -126,21 +128,42 @@ bool AAzrJetPawn::HitGround(double Dt)
 	return false;
 }
 
-/** 墜毀後鏡頭退到哪裡看。網頁版的鏡頭留在撞點後面約 20 m，整個人在直徑兩百多公尺的火球裡，火和煙貼著鏡頭畫不出來，只剩一片地。這裡沿來的方向退 750 m（爆炸最大約 660 m 寬，剛好整團看得到）【提案】 */
+/** 墜毀後鏡頭退到哪裡看。網頁版的鏡頭留在撞點後面約 20 m，整個人在直徑兩百多公尺的火球裡，火和煙貼著鏡頭畫不出來，只剩一片地。這裡退到 750 m 外（爆炸最大約 660 m 寬，剛好整團看得到）【提案】
+ *  撞在雲裡時（山頂常常罩著雲）退那麼遠只剩一片灰：先挑 14 個地方（來的方向、左右 40、80、120 度，低的和高的各一），問顯示卡隔著雲各看得到多遠，幾格後 PickCrashEye 再決定 */
 void AAzrJetPawn::AimCrash()
 {
 	const FVector At(-Air.pos.z, Air.pos.x, Air.pos.y); FVector Back(Air.fwd.z, -Air.fwd.x, 0); if (!Back.Normalize()) Back = FVector(-1, 0, 0);
-	CrashEye = At + Back * 750 + FVector(0, 0, 120);
-	for (int32 N = 0; N < 12; N++)      // 中間被山擋住就升高
+	CrashAt = At + FVector(0, 0, 60); CrashTo.Reset(); CrashMove = -1;
+	for (const double Up : {120.0, 420.0}) for (const double Turn : {0.0, 40.0, -40.0, 80.0, -80.0, 120.0, -120.0})
 	{
-		bool bClear = CrashEye.Z > GroundAt(CrashEye.X, CrashEye.Y) + 40; for (int32 K = 1; K < 15 && bClear; K++) { const FVector Q = FMath::Lerp(At + FVector(0, 0, 60), CrashEye, K / 15.0); bClear = Q.Z > GroundAt(Q.X, Q.Y) + 10; }
-		if (bClear) break; CrashEye.Z += 60;
+		FVector E = At + Back.RotateAngleAxis(Turn, FVector::UpVector) * 750 + FVector(0, 0, Up);
+		for (int32 N = 0; N < 12; N++)      // 中間被山擋住就升高
+		{
+			bool bClear = E.Z > GroundAt(E.X, E.Y) + 40; for (int32 K = 1; K < 15 && bClear; K++) { const FVector Q = FMath::Lerp(CrashAt, E, K / 15.0); bClear = Q.Z > GroundAt(Q.X, Q.Y) + 10; }
+			if (bClear) break; E.Z += 60;
+		}
+		CrashTo.Add(E);
 	}
+	CrashEye = CrashTo[0]; if (Boom) Boom->bHush = true; if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AskCloud(CrashAt, CrashTo);
 }
 
-void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U) const
+/** 看得到整團的地方裡挑轉最少的；都被雲擋住就挑看得最遠的那一邊，退到剛好還看得到（最少 140 m）。.25 秒還沒答案（自己的雲沒開）就照沒有雲退 */
+void AAzrJetPawn::PickCrashEye()
 {
-	const double K = 1 - FMath::Pow(1 - FMath::Clamp(DeadFor / .8, 0.0, 1.0), 3); const FVector At(-Air.pos.z, Air.pos.x, Air.pos.y + 110), Eye = FMath::Lerp(FVector(P.x, P.y, P.z), CrashEye, K);
+	TArray<float> See; const bool bAnswer = AAzrWeatherDirector::CloudAnswer(See) && See.Num() >= CrashTo.Num(); if (!bAnswer && DeadFor < .25) return;
+	int32 Best = 0; double Far = 1e9;
+	if (bAnswer)
+	{
+		for (int32 I = 0; I < CrashTo.Num(); I++) { const double Full = (CrashTo[I] - CrashAt).Size(); if (See[I] >= Full * .98) { Best = I; Far = 1e9; break; } if (I == 0 || See[I] > Far + 20) { Best = I; Far = See[I]; } }
+	}
+	const FVector D = CrashTo[Best] - CrashAt; const double Full = D.Size(), Stop = FMath::Clamp(Far * 1.3, 140.0, Full); CrashEye = CrashAt + D * (Stop / Full); CrashMove = DeadFor; if (Boom) Boom->bHush = Stop < Full;
+	UE_LOG(LogTemp, Display, TEXT("墜毀鏡頭：第 %d 個方向，隔著雲看得到 %.0f m，退到 %.0f m（%.2f 秒才有答案）"), Best, FMath::Min(Far, Full), Stop, DeadFor);
+}
+
+void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U)
+{
+	if (CrashMove < 0) PickCrashEye();
+	const double K = CrashMove < 0 ? 0 : 1 - FMath::Pow(1 - FMath::Clamp((DeadFor - CrashMove) / .8, 0.0, 1.0), 3); const FVector At = CrashAt + FVector(0, 0, 50 * FMath::Min(1.0, (CrashEye - CrashAt).Size() / 750)), Eye = FMath::Lerp(FVector(P.x, P.y, P.z), CrashEye, K);
 	const FQuat From = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).ToQuat(), To = FRotationMatrix::MakeFromXZ(At - CrashEye, FVector::UpVector).ToQuat(), Q = FQuat::Slerp(From, To, K); const FVector Fw = Q.GetForwardVector(), Uw = Q.GetUpVector();
 	P = {Eye.X, Eye.Y, Eye.Z}; F = {Fw.X, Fw.Y, Fw.Z}; U = {Uw.X, Uw.Y, Uw.Z};
 }
@@ -177,7 +200,7 @@ void AAzrJetPawn::Respawn(bool bRandom)
 	Air.speed = Def.cruiseSpeed; Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed);
 	if (bInRange) { Combat.Reset(true); const auto S = Combat.Spawn(); Air.pos = azr::V3(S.pos.x, S.pos.y, S.pos.z); Air.SetHeading(S.headingDeg, S.pitchDeg); Air.UpdateAxes(); Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed); }
 	else Combat.Reset(false);
-	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = 0; Hull = 1; BumpCd = 0; DeadFor = -1; bFrozen = false; Revive = bReady ? .85 : 0;      // 換位置那一下引擎要重載四周、會頓：先全黑 .35 秒，再 .5 秒亮回來【提案】
+	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = 0; Hull = 1; BumpCd = 0; DeadFor = -1; bFrozen = false; Revive = bReady ? 1.4 : 0; if (Boom) Boom->bHush = false;      // 換位置那一下引擎要重載四周、會頓，張數也會掉：先全黑 .9 秒，再 .5 秒亮回來【提案】
 	if (Boom) Boom->Sim.Clear();
 }
 
@@ -282,7 +305,12 @@ void AAzrJetPawn::ChangeWeather(int32 Type) { if (IConsoleVariable* V = IConsole
 void AAzrJetPawn::SetAtmosphere(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoW, bool bRandom)
 {
 	AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (!Dir) return; const int32 Cur = WeatherNow(*Dir); bAutoHour = bAuto; bAutoWeather = bAutoW; ClockRate = 3600 / SecPerHour; Dir->SetParam(azrw::P::WeatherTransitionSec, 30);
-	if (bRandom) ChangeWeather((Cur + FMath::RandRange(1, 5)) % 6); else { Dir->SetParam(azrw::P::TimeHour, Hour); if (Weather != Cur) ChangeWeather(Weather); } SetPaused(false);
+	if (bRandom) ChangeWeather((Cur + FMath::RandRange(1, 5)) % 6); else
+	{
+		if (FMath::Abs(Hour - Dir->Target()[azrw::P::TimeHour]) > .01) ClockCut = 2;
+		Dir->SetParam(azrw::P::TimeHour, Hour); if (Weather != Cur) ChangeWeather(Weather);
+	}
+	SetPaused(false);
 }
 
 void AAzrJetPawn::BuildMenu()
@@ -358,10 +386,11 @@ void AAzrJetPawn::SonicBoom(double Dt)
 
 void AAzrJetPawn::FadeDead(double Dt)
 {
-	if (Intro >= 0 && Intro < 2.2 && !bUnfocusedOk) { Revive = 0; bBlack = false; return; }      // 開場正在淡入，黑幕歸 FadeIn 管
+	if (Intro >= 0 && Intro < 2.2 && !bUnfocusedOk) { Revive = 0; if (bBlack && Curtain.IsValid()) Curtain->SetVisibility(EVisibility::Collapsed); bBlack = false; return; }      // 開場正在淡入，黑幕歸 FadeIn 管
 	Revive = DeadFor >= 0 ? 0 : FMath::Max(0.0, Revive - Dt); const double Black = DeadFor >= 0 ? FMath::Clamp(DeadFor - 4, 0.0, 1.0) : FMath::Min(1.0, Revive / .5); if (Black <= 0 && !bBlack) return;
-	const APlayerController* PC = Cast<APlayerController>(GetController()); if (!PC || !PC->PlayerCameraManager) return;
-	bBlack = Black > 0; if (bBlack) PC->PlayerCameraManager->SetManualCameraFade(float(Black), FLinearColor::Black, false); else PC->PlayerCameraManager->StopCameraFade();
+	// 黑幕是一張蓋在抬頭顯示和文字上面、選單下面的黑圖：引擎的鏡頭淡出只蓋 3D，抬頭顯示會浮在黑畫面上
+	if (UGameViewportClient* V = GetWorld()->GetGameViewport(); V && !Curtain.IsValid()) V->AddViewportWidgetContent(SAssignNew(Curtain, SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).Visibility(EVisibility::HitTestInvisible), 45);
+	bBlack = Black > 0; if (Curtain.IsValid()) { Curtain->SetColorAndOpacity(FLinearColor(0, 0, 0, float(Black))); Curtain->SetVisibility(bBlack ? EVisibility::HitTestInvisible : EVisibility::Collapsed); }
 }
 
 void AAzrJetPawn::FadeIn(double Real)
@@ -485,6 +514,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 {
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
 	ReadKeys(DeltaSeconds); FitResolution();
+	// 時間跳一段：前幾格留下來的光（TSR、雲、海、反射）全部不用，馬上就是新的時刻，不會慢慢換過去。做兩格，因為天氣導演可能比飛機先跑，新的時刻要到下一格才生效
+	if (ClockCut > 0) { ClockCut--; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 	const bool bWas = bReady, bHold = Waiting() || bPaused;
 	const auto AheadOnGround = [this]() { const double N = -Air.pos.z - Air.fwd.z * 900, E = Air.pos.x + Air.fwd.x * 900; return azrw::fx::P3{N, E, GroundAt(N, E) + 1}; };
 	if (double Size = 0; bReady && !bWas && Boom && FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size)) Boom->Sim.Explosion(AheadOnGround(), Size);      // 測試用：起飛時正前方 900 m 的地面炸一次，和網頁版並排

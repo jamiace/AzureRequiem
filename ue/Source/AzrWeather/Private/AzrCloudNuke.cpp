@@ -1,6 +1,7 @@
 // 核彈推開固定立體雲、火光照亮雲：事件清單，每格算出現在的數值，交給雲的繪製步驟和所有讀雲的材質（MPC_AzrTrueSun）
 //   時間曲線在 Core/AzrCloudDisturb.h（數值照網頁版），著色器在 ue/Shaders/AzrCloudDisturb.ush，逐項對照在 tools/ue/cloud_disturb/README.md
 #include "AzrWeatherDirector.h"
+#include "AzrCloudPass.h"
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Core/AzrCloudDisturb.h"
@@ -58,6 +59,13 @@ void AAzrWeatherDirector::ClearCloudNukes() { CloudNukes.Reset(); }
 void AAzrWeatherDirector::AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM) { CloudLamps.Add({PosCm, Rgb, RangeM}); }
 
 // 挑最亮的 4 盞（強度 ÷ 離鏡頭距離²），數值照網頁版 SeaLights.ts 的 packSeaLights 和 VolumetricSky.ts 的 uCloudPLGain
+void AAzrWeatherDirector::AskCloud(const FVector& From, TConstArrayView<FVector> To) const
+{
+	const auto M = [this](const FVector& P) { return FVector3f(float(P.Y - WindOffsetYM), float(P.X - WindOffsetXM), float(P.Z)); };
+	TArray<FVector3f, TInlineAllocator<16>> Q; for (const FVector& P : To) Q.Add(M(P)); AzrCloudAsk(M(From), Q);
+}
+bool AAzrWeatherDirector::CloudAnswer(TArray<float>& SeeM) { return AzrCloudAnswer(SeeM); }
+
 void AAzrWeatherDirector::UpdateCloudLamps()
 {
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
