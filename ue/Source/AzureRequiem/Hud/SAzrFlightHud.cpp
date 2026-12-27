@@ -52,7 +52,7 @@ struct FProfile
 struct FLineMesh
 {
 	TArray<FSlateVertex> V; TArray<SlateIndex> Ix; const FSlateRenderTransform& Tr; int32 Prev = -1;
-	explicit FLineMesh(const FSlateRenderTransform& InTr) : Tr(InTr) { V.Reserve(16384); Ix.Reserve(65536); }
+	explicit FLineMesh(const FSlateRenderTransform& InTr) : Tr(InTr) { V.Reserve(32768); Ix.Reserve(131072); }
 
 	void Row(const FProfile& F, int32 R, const FVector2f& P, const FVector2f& Left, const FVector2f& Right, float LeftMax, float RightMax, const FColor& C, float A)
 	{
@@ -65,7 +65,7 @@ struct FLineMesh
 		}
 		if (Prev >= 0)
 		{
-			const int32 I0 = Ix.AddUninitialized(6 * (2 * N - 1)); SlateIndex* X = Ix.GetData() + I0;      // 先加長再取位址：寫成一行會先取到舊位址，索引超過預留的 65536 個、陣列搬家那一格就畫出一條橫過畫面的雜線
+			const int32 I0 = Ix.AddUninitialized(6 * (2 * N - 1)); SlateIndex* X = Ix.GetData() + I0;      // 先加長再取位址：寫成一行會先取到舊位址，索引超過預留的個數、陣列搬家那一格就可能畫出一條橫過畫面的雜線
 			for (int32 I = 0; I + 1 < 2 * N; I++, X += 6) { X[0] = X[3] = SlateIndex(Prev + I); X[1] = SlateIndex(Prev + I + 1); X[2] = X[4] = SlateIndex(At + I + 1); X[5] = SlateIndex(At + I); }
 		}
 		Prev = At;
