@@ -1332,7 +1332,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		if (!bCap && CVarDots.GetValueOnRenderThread() > 0)
 		{
 			FRDGTextureRef const Clean = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudDots"));
-			FAzrCloudReconCS::FParameters* const Y = GB.AllocParameters<FAzrCloudReconCS::FParameters>(); *Y = *X; Y->OutCloud = GB.CreateUAV(Clean); Y->OutDist = nullptr; Y->CloudTex = Full; const TShaderMapRef<FAzrCloudDotsCS> DotsCS(Map); ClearUnusedGraphResources(DotsCS, Y);
+			FAzrCloudReconCS::FParameters* const Y = GB.AllocParameters<FAzrCloudReconCS::FParameters>(); *Y = *X; Y->OutCloud = GB.CreateUAV(Clean); Y->OutDist = nullptr; Y->CloudTex = Full; Y->DistTex = FullDist; const TShaderMapRef<FAzrCloudDotsCS> DotsCS(Map); ClearUnusedGraphResources(DotsCS, Y);
 			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("DotsCS"), Fl, DotsCS, Y, FComputeShaderUtils::GetGroupCount(Size, 8)); Cloud = Clean;
 		}
 	}

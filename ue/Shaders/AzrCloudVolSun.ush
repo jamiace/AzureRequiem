@@ -75,12 +75,14 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 //   detail＝小鼓包亮、凹處暗（一格 170 m，存不下小鼓包）
 static const float AZRS_SUN_MAX = 6.0;
 static const float AZRS_SUN_DIR = 2.0;
+static const float AZRS_CLEAR_DARK = 1.3;      // 晴天那份雲：一格 170 m 把陽光漏進暗面，照光子追蹤壓回去【提案】
 float AzrVolSun_Baked(float4 v, float3 d, float detail)
 {
 	float3 w = F3(v.x, v.y, v.z) * 2.0 - F3(1.0, 1.0, 1.0);
 	// 最深的暗面：格子裡少了遠處雲互相反照的光（只有光子追蹤的四成），剩下全是天空的藍，看起來一大片平。越暗補越多、亮一點就不補：
 	// 導演 12-26 圈過說好的灰雲（東南西北、島上空）平均差 2 以內（滿分 255，離線）【提案】
-	float F = v.w * v.w * AZRS_SUN_MAX; F = F * (1.0 + 3.0 * exp(-F / 0.10));
+	// AzrLid[1].w＝晴天那份雲幾成：不補亮，反而照光子追蹤把漏進暗面的陽光壓回去（補了亮暗只差 2.4 倍，追蹤 4.3 倍）；雲海照舊（0）
+	float F = v.w * v.w * AZRS_SUN_MAX; const float up = 1.0 + 3.0 * exp(-F / 0.10), dn = F / (F + AZRS_CLEAR_DARK); F = F * (up + (dn - up) * AzrLid[1].w);
 	return F / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
 }
 // 預先算好的陽光一格 170 m，雲面上朝太陽和背太陽的兩邊被平均成一樣亮。用同一套光子、細四倍的格子算過答案（render.cpp 的 f 模式）：

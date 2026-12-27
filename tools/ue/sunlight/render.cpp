@@ -257,7 +257,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 #endif
 	float w[6]; for (int k = 0; k < 6; k++) { w[k] = max(-dot(l, A[k]), 0.f); w[k] *= w[k]; } S.AwayA = {w[0], w[1], w[2], w[3]}; S.AwayB = {w[4], w[5]}; }
 #ifdef AZR_VOL
-	for (int k = 0; k < 9; k++) AzrBand[k] = float3(J[71 + k * 3], J[72 + k * 3], J[73 + k * 3]) * J[53]; AzrBandK = J[98]; for (int k = 0; k < 6; k++) { const float3 v = float3(J[128 + k * 3], J[129 + k * 3], J[130 + k * 3]) * J[53]; AzrLid[k] = {v.x, v.y, v.z, J[146]}; if (pt && k != 1) *sp[k] = *sp[k] + v; } AzrIsle = {J[147], J[148], J[149], 0};
+	for (int k = 0; k < 9; k++) AzrBand[k] = float3(J[71 + k * 3], J[72 + k * 3], J[73 + k * 3]) * J[53]; AzrBandK = J[98]; for (int k = 0; k < 6; k++) { const float3 v = float3(J[128 + k * 3], J[129 + k * 3], J[130 + k * 3]) * J[53]; AzrLid[k] = {v.x, v.y, v.z, k == 1 ? J[122] : J[146]}; if (pt && k != 1) *sp[k] = *sp[k] + v; } AzrIsle = {J[147], J[148], J[149], 0};
 #endif
 	const int OCT = 2;      // 原光＋一階多重散射，同 build_cloud_vol_sun.py 的 octave_count 1
 	const float sg[3] = {1, J[19], J[19] * J[19] * J[19]}, sc[3] = {1, J[18], J[18] * J[18] * J[18]}, se[3] = {1, J[20], J[20] * J[20] * J[20]};

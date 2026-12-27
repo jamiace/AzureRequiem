@@ -35,7 +35,8 @@ inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScat
 double TrueSunDayHaze(double sunElDeg);
 double TrueSunLowDay(double sunElDeg);
 /** 白天的天空（同 light.py 的 CLEAR；對導演認可的 基準_平常白天05 配的）：散射、吸收、顏色、厚度 km、臭氧；幾成由 TrueSunClear 決定 */
-inline constexpr double kTrueSunClearMie[3] = {1.0, 1.0, .80}, kTrueSunClearScatter = .0140, kTrueSunClearAbsorb = .0014, kTrueSunClearKm = 1.63, kTrueSunClearRayleigh[3] = {.0055, .0126, .0340}, kTrueSunClearOzone[3] = {.0008, .0024, .00004};
+inline constexpr double kTrueSunClearMie[3] = {1.0, 1.0, .60}, kTrueSunClearScatter = .0105, kTrueSunClearAbsorb = .00105, kTrueSunClearKm = 2.98, kTrueSunClearRayleigh[3] = {.0074, .0144, .0332}, kTrueSunClearOzone[3] = {.00043, .0021, .00004};
+inline constexpr double kTrueSunClearSun = .75, kTrueSunClearVol = 1.8, kTrueSunClearLid = .25;      // 陽光乘幾成：雲海、晴天那份雲；晴天頭上的雲灑下來的光剩幾成
 double TrueSunClear(double sunElDeg);
 /** 日落後的臭氧（同 light.py 的 TWIOZONE）；幾成由 TrueSunTwilight 決定 */
 inline constexpr double kTrueSunTwilightOzone[3] = {.0030, .00175, .0002};
