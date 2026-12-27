@@ -1,0 +1,63 @@
+# -*- coding: utf-8 -*-
+"""Unreal 安裝版放上私人 bucket（azr-private/ue/…），分兩段，線上不會新舊混合：
+  python -I r2_ue.py send <Make.exe 的輸出> <wrangler.js>   ROG：用已登入的 wrangler 傳分片，最後傳「等著上線」的清單。中途停掉再跑一次會接著傳
+  python -I r2_ue.py check [--go]                          雲端：逐片核對大小和 MD5，全對才換 ue/manifest.json。沒加 --go 只核對
+  python -I r2_ue.py clean [--go]                          雲端：新版確認能玩以後，刪掉現在這版用不到的分片
+雲端用 Cloudflare API（環境已接好憑證，或環境變數 CLOUDFLARE_API_TOKEN，不寫進檔案）。裡面有導演的 F-14 模型，所以 check 會先確認 bucket 沒有公開網址。"""
+import concurrent.futures as cf, hashlib, json, os, subprocess, sys, time, urllib.parse, urllib.request
+sys.stdout.reconfigure(encoding="utf-8"); BUCKET, API = "azr-private", "https://api.cloudflare.com/client/v4/accounts"; NEXT, LIVE = "ue/next.json", "ue/manifest.json"
+
+def send(src, wr):
+    man = json.load(open(os.path.join(src, "manifest.json"), encoding="utf-8")); memo = os.path.join(src, "sent.json"); sent = json.load(open(memo)) if os.path.exists(memo) else {}
+    urls = sorted({p["url"] for f in man["files"] for p in f["parts"]} | {man["setup"]["url"]})
+    def put(key, path, ct):
+        for i in range(5):
+            r = subprocess.run(["node", wr, "r2", "object", "put", BUCKET + "/" + key, "--file", path, "--remote", "--content-type", ct], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if r.returncode == 0: return
+            time.sleep(2 << i)
+        raise SystemExit("傳不上去，再跑一次會接著傳：%s %s" % (key, r.stderr[-300:]))
+    def one(u):
+        p = os.path.join(src, u); d = open(p, "rb").read(); assert hashlib.sha256(d).hexdigest()[:32] == u[6:38], "檔案壞了 " + u
+        if u not in sent: put("ue/" + u, p, "application/octet-stream")
+        return u, [len(d), hashlib.md5(d).hexdigest()]
+    with cf.ThreadPoolExecutor(6) as ex:
+        for i, (u, v) in enumerate(ex.map(one, urls)):
+            sent[u] = v
+            if i % 10 == 9 or i + 1 == len(urls): json.dump(sent, open(memo, "w")); print("%d/%d" % (i + 1, len(urls)), flush=True)
+    n = os.path.join(src, "next.json"); json.dump({"manifest": open(os.path.join(src, "manifest.json"), encoding="utf-8").read(), "parts": {u: sent[u] for u in urls}}, open(n, "w", encoding="utf-8"), ensure_ascii=False); put(NEXT, n, "application/json")
+    print("版本 %s 傳完 %d 片。還沒上線，雲端跑 check --go 才會換" % (man["version"], len(urls)))
+
+def call(path, data=None, method="GET", raw=False):
+    h = {"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"]} if os.environ.get("CLOUDFLARE_API_TOKEN") else {}
+    if data is not None: h["Content-Type"] = "application/json"
+    d = urllib.request.urlopen(urllib.request.Request(API + path, data=data, headers=h, method=method), timeout=120).read(); return d if raw else json.loads(d)
+
+def base(): return "/%s/r2/buckets/%s" % (call("")["result"][0]["id"], BUCKET)
+def listing(b):
+    out, cur = {}, None
+    while True:
+        r = call(b + "/objects?" + urllib.parse.urlencode(dict({"prefix": "ue/", "per_page": 1000}, **({"cursor": cur} if cur else {})))); out.update({o["key"]: (o["size"], o["etag"].strip('"')) for o in r["result"]}); i = r.get("result_info") or {}; cur = i.get("cursor")
+        if not i.get("is_truncated") or not cur: return out
+key = lambda k: "/objects/" + urllib.parse.quote(k, safe="")
+
+def check(go):
+    b = base(); assert not call(b + "/domains/managed")["result"]["enabled"] and not call(b + "/domains/custom")["result"]["domains"], "這個 bucket 有公開網址，不可以放（有 F-14 模型）"
+    have = listing(b); n = json.loads(call(b + key(NEXT), raw=True)); man = json.loads(n["manifest"]); want = {p["url"]: p["size"] for f in man["files"] for p in f["parts"]}; want[man["setup"]["url"]] = man["setup"]["size"]
+    bad = [u for u, s in want.items() if u not in n["parts"] or have.get("ue/" + u) != (s, n["parts"][u][1])]; print("版本 %s：%d 片，%d 片不對%s" % (man["version"], len(want), len(bad), "：" + "、".join(bad[:5]) if bad else ""))
+    if bad: raise SystemExit("沒有換清單，線上還是舊的")
+    if go: d = n["manifest"].encode(); call(b + key(LIVE), d, "PUT"); assert call(b + key(LIVE), raw=True) == d, "清單讀回來不一樣"; print("上線了")
+
+def clean(go):
+    b = base(); have = listing(b); man = json.loads(call(b + key(LIVE), raw=True)); keep = {"ue/" + p["url"] for f in man["files"] for p in f["parts"]} | {"ue/" + man["setup"]["url"], LIVE}
+    if NEXT in have:
+        n = json.loads(json.loads(call(b + key(NEXT), raw=True))["manifest"])
+        if n["version"] != man["version"]: raise SystemExit("有 %s 等著上線，先不清" % n["version"])
+    old = sorted(k for k in have if k not in keep and (k.startswith("ue/parts/") or k == NEXT)); print("%s 用不到的：%d 個，%.1f MB" % (man["version"], len(old), sum(have[k][0] for k in old) / 1e6))
+    for k in old if go else []: call(b + key(k), method="DELETE")
+
+if __name__ == "__main__":
+    a = [x for x in sys.argv[1:] if x != "--go"]; go = "--go" in sys.argv
+    if a[:1] == ["send"] and len(a) == 3: send(a[1], a[2])
+    elif a == ["check"]: check(go)
+    elif a == ["clean"]: clean(go)
+    else: raise SystemExit(__doc__)

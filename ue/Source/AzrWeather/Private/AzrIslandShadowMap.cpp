@@ -3,6 +3,7 @@
 //   換時刻、快轉太快：當格整張重算，不等。
 //   開著時島和樹不必再投引擎的影子，引擎的影子圖只剩飛機、船這些會動的東西，每格照算
 #include "AzrWeatherDirector.h"
+#include "AzrShadowHalf.h"
 #include "Async/ParallelFor.h"
 #include "AzrCloudPass.h"
 #include "Components/DirectionalLightComponent.h"
@@ -20,8 +21,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsleShadow, Log, All);
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarIsleMap(TEXT("azr.IsleShadowMap"), 0, TEXT("（azr.TrueSun 1、azr.CloudVol 1 才生效）0＝島和樹的影子由引擎每格重畫；1＝改查算好的影子圖，島和樹不再投引擎的影子；2＝查圖，但島和樹照樣投（量時間、看近處細部用）"));
+TAutoConsoleVariable<int32> CVarIsleMap(TEXT("azr.IsleShadowMap"), 1, TEXT("（azr.TrueSun 1、azr.CloudVol 1 才生效）0＝島和樹的影子由引擎每格重畫；1＝改查算好的影子圖，島和樹不再投引擎的影子；2＝查圖，但島和樹照樣投（量時間、看近處細部用）"));
 TAutoConsoleVariable<int32> CVarNightSkip(TEXT("azr.NightShadowSkip"), 0, TEXT("（夜晚還沒並排過，先關）1＝太陽或月亮已經照不到海面和島時，不畫它的影子（畫面一樣）；0＝照畫"));
+TAutoConsoleVariable<int32> CVarNear(TEXT("azr.SunShadowNear"), 0, TEXT("（azr.IsleShadowMap 1 時才生效）引擎的影子圖管到第幾圈，只剩飛機要畫；17＝約 850～1,700 m【提案】、15＝那個的四分之一。更遠的機影用算的（AzrPlaneShade.ush）。0＝照舊管 80 km 以上"));
+TAutoConsoleVariable<float> CVarIsleFillCast(TEXT("azr.IsleFillCast"), 0.f, TEXT("（azr.IsleShadowMap 1 時才生效）朝著太陽、但被別的山擋住的坡，天空光補幾成：0＝只看坡朝哪邊（以前的，補四成）；1＝和背光坡一樣補滿【提案，並排看過才開】"));
+TAutoConsoleVariable<float> CVarContact(TEXT("azr.SunContact"), 0.f, TEXT("（azr.IsleShadowMap 1 時才生效）幾公尺以內的小影子由螢幕上的深度找（引擎的 Contact Shadow），補山影圖一格 15 m 畫不出的岩縫、石頭。0＝不補"));
 
 constexpr int32 kN = 2048;             // 一格約 15 m，島的高度資料一格 13.7 m
 constexpr double kStepDeg = 0.2;       // 太陽走這麼多就要下一張：8 倍速約 6 秒一張【提案】
@@ -69,7 +73,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	if (bTrueSunWas && SunLight && MoonLight)
 	{
 		const bool bSkip = CVarNightSkip.GetValueOnGameThread() > 0;
-		const bool bSunCast = !bSkip || LastSunSurf > 0.f, bMoonCast = !bSkip || LastMoonSurf > 0.f;
+		const bool bSunCast = !bSkip || LastSunSurf > 0.f, bMoonCast = !bSkip || LastMoonSpec > 0.f;
 		if (bool(SunLight->CastShadows) != bSunCast) SunLight->SetCastShadows(bSunCast);
 		if (bool(MoonLight->CastShadows) != bMoonCast) MoonLight->SetCastShadows(bMoonCast);
 	}
@@ -108,7 +112,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	{
 		FAzrIsleShadowState& S = *IsleSh;
 		// 太陽還照得到就跟太陽，沉下去以後換月亮（月光比日光暗四十萬倍，同時在天上時看不到月影）
-		const bool bSun = LastSunSurf > 0.f || LastMoonSurf <= 0.f;
+		const bool bSun = LastSunSurf > 0.f || LastMoonSpec <= 0.f;
 		const FRotator R = (bSun ? SunLight : MoonLight)->GetComponentRotation();
 		const FVector To = -R.Vector();      // 指向太陽；X 北、Y 東
 		const FAim Now{FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(To.Z, -1.0, 1.0)))};
@@ -167,6 +171,10 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		S.Last = Now;
 	}
 
+	UpdateSunShadowNear(IsleShadowReplacesCasters() && CVarNear.GetValueOnGameThread() > 0);
+	const float Contact = IsleShadowReplacesCasters() ? 100.f * FMath::Clamp(CVarContact.GetValueOnGameThread(), 0.f, 200.f) : 0.f;
+	for (UDirectionalLightComponent* Li : {SunLight.Get(), MoonLight.Get()})
+		if (Li && Li->ContactShadowLength != Contact) { Li->ContactShadowLengthInWS = true; Li->ContactShadowLength = Contact; Li->MarkRenderStateDirty(); }
 	const bool bHave = IsleSh && IsleSh->bHave, bMoon = bHave && !IsleSh->bSun;
 	ApplyIsleShadow(SunShadowMid, true);
 	ApplyIsleShadow(IsleMoonMid, false);
@@ -178,10 +186,35 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		MoonLight->MarkRenderStateDirty();
 	}
 	bIsleMoonOn = bTrueSunWas && bMoon;
+	AzrSetShadowHalf(0, bSunShadowOn ? SunShadowMid.Get() : nullptr);
+	AzrSetShadowHalf(1, bIsleMoonOn ? IsleMoonMid.Get() : nullptr);
+	if (MoonGroundLight)
+	{
+		UMaterialInterface* Want = bIsleMoonOn ? IsleMoonMid.Get() : nullptr;
+		if (MoonGroundLight->LightFunctionMaterial != Want)
+		{
+			MoonGroundLight->SetLightFunctionMaterial(Want);
+			MoonGroundLight->SetLightFunctionFadeDistance(3e7f);
+			MoonGroundLight->SetLightFunctionDisabledBrightness(1.f);
+			MoonGroundLight->SetCastShadows(!Want);      // 山影圖沒開時用引擎的影子
+			MoonGroundLight->MarkRenderStateDirty();
+		}
+	}
+}
+
+void AAzrWeatherDirector::UpdateSunShadowNear(bool bOn)
+{
+	static IConsoleVariable* Last = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.LastLevel"));
+	if (!Last || (!bOn && ShadowLevelWas < 0)) return;
+	if (bOn && ShadowLevelWas < 0) ShadowLevelWas = Last->GetInt();
+	const int32 Want = bOn ? FMath::Clamp(CVarNear.GetValueOnGameThread(), 13, ShadowLevelWas) : ShadowLevelWas;
+	if (Last->GetInt() != Want) Last->SetWithCurrentPriority(Want);
+	if (!bOn) ShadowLevelWas = -1;
 }
 
 void AAzrWeatherDirector::EndIsleShadow()
 {
+	UpdateSunShadowNear(false);
 	if (SunLight && !SunLight->CastShadows) SunLight->SetCastShadows(true);
 	if (MoonLight && bIsleMoonOn && !bMoonShadowOn) { MoonLight->SetLightFunctionMaterial(nullptr); MoonLight->MarkRenderStateDirty(); }
 	bIsleMoonOn = false;
@@ -190,6 +223,13 @@ void AAzrWeatherDirector::EndIsleShadow()
 void AAzrWeatherDirector::ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bForSun) const
 {
 	if (!Mid) return;
+	if (const ULightComponent* Li = bForSun ? static_cast<const ULightComponent*>(SunLight) : static_cast<const ULightComponent*>(MoonLight))
+	{
+		const FVector To = -Li->GetComponentRotation().Vector();
+		static const IConsoleVariable* Last = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.LastLevel"));
+		const float Reach = Last && ShadowLevelWas >= 0 && To.Z > 0.02 ? 0.33f * FMath::Pow(2.f, float(Last->GetInt() + 1)) / 100.f : 0.f;      // 引擎影子一定管得到多遠：解析度越低管得越近，取 1080p 的一半
+		Mid->SetVectorParameterValue(TEXT("AzrPlL"), FLinearColor(float(To.X), float(To.Y), float(To.Z), Reach));
+	}
 	FLinearColor Box(0.f, 0.f, 1.f, 0.f);
 	if (IsleSh && IsleSh->bHave && IsleSh->bSun == bForSun)
 	{
@@ -212,4 +252,11 @@ void AAzrWeatherDirector::FillIsleShadow(FAzrCloudPassInput& In) const
 	const auto Ax = [](const azrw::IsleShadowMap& M) { return FVector4f(float(M.ux), float(M.uy), float(M.tanDark), float(M.tanLit)); };
 	In.Mt[0] = IsleShTex[S.A]; In.Mt[1] = IsleShTex[S.B]; In.MtAx[0] = Ax(S.Map[S.A]); In.MtAx[1] = Ax(S.Map[S.B]); In.MtMix = float(S.Mix);
 	In.MtBox = FVector4f(float(S.Area.cx), float(S.Area.cy), float(S.Area.sizeM), 1.f);
+}
+
+void AAzrWeatherDirector::ApplyIsleShadowNow(UMaterialInstanceDynamic* Mid) const
+{
+	if (!Mid) return;
+	ApplyIsleShadow(Mid, !IsleSh || IsleSh->bSun);
+	Mid->SetScalarParameterValue(TEXT("AzrIsCastK"), FMath::Clamp(CVarIsleFillCast.GetValueOnGameThread(), 0.f, 1.f));
 }
