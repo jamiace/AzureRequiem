@@ -51,6 +51,7 @@ double TrueSunDisc(double sunElDeg);
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };
 TrueSunCam TrueSunCamera(double sunElDeg);
 double TrueSunDuskEv(double sunElDeg);
+double TrueSunThickEv(double sunElDeg, double open);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
 
