@@ -18,6 +18,7 @@ $Dst = "$Out\$Ver"; if (Test-Path $Dst) { throw "已經有 $Dst：換一個版�
 if (!$Game) {
 # 專案裡的程式、著色器、設定要和 git 同一版（DefaultEngine.ini 除外：Unreal 會自己改，不比、不印）
 foreach ($D in "Source", "Shaders", "Config") { foreach ($F in git -C $Repo ls-files "ue/$D") { if ($F -like "*DefaultEngine.ini") { continue }; $A = "$Repo\$F"; $B = "$Wt\$F"; if (!(Test-Path $B) -or (Get-FileHash $A).Hash -ne (Get-FileHash $B).Hash) { throw "$F 和 git 那份不同，會新舊混在一起" } } }
+if (!(Test-Path "$Repo\ue\Source\AzureRequiem\Game\AzrLoadCore.h")) { throw "這一版還沒有讀取進度條（AzrLoadCore.h），不打包" }
 $Proj = "$Wt\ue\AzureRequiem.uproject"; $C = "$Wt\ue\Content\AzrWeather"
 # 程式直接從硬碟讀、打包工具不會自己帶的檔：來源、安裝版裡的位置
 $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\rock_height.bin", "Content\AzrWeather\Ground\rock_height.bin"), @("$C\F14\f14.bin", "Content\AzrWeather\F14\f14.bin"), @("$Wt\ue\Config\AzrDuskKeys.json", "Config\AzrDuskKeys.json"))
