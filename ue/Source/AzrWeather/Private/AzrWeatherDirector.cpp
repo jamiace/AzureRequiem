@@ -600,8 +600,8 @@ double AAzrWeatherDirector::IsleShadowFill() const
 	const double Jd = azrw::JulianDayUT(azrw::ToSkyTime(AppliedParams)); const azrw::GeoPos G = azrw::ToGeo(AppliedParams);
 	const double MoonMax = AppliedParams.B(P::MoonWebSchedule) ? azrw::SunMaxElevation(Jd + 11.1 / 24.0, G) : 90.0 - FMath::Abs(G.latDeg - MoonState.decDeg);
 	const double Sun = azrw::ShadowFill(SunState.elevationDeg, azrw::SunMaxElevation(Jd, G), Low, High), Moon = azrw::ShadowFill(MoonState.elevationDeg, MoonMax, Low, High);
-	// 白天的調色把暗的地方壓下去（TrueSunShadowSoft），背光的山坡會變全黑：天空光補到 3.8 倍。朝太陽的坡在材質裡收回去（AZR_FILL_LIT_DAY），曬到太陽的草不會洗灰【提案】
-	return FMath::Lerp(Sun * (1.0 + 2.8 * azrw::TrueSunClear(SunState.elevationDeg)), Moon * FMath::Max(0.f, CVarIsleFillNight.GetValueOnGameThread()), FMath::SmoothStep(6.0, 12.0, -SunState.elevationDeg));
+	// 白天的調色把暗的地方壓下去（TrueSunShadowSoft），背光的山坡會變全黑：天空光補到 2.4 倍（操控版以前 SkyIslandFill 是 0，補光從來沒開過，倍率要看實拍）。朝太陽的坡在材質裡收回去（AZR_FILL_LIT_DAY），曬到太陽的草不會洗灰【提案】
+	return FMath::Lerp(Sun * (1.0 + 1.4 * azrw::TrueSunClear(SunState.elevationDeg)), Moon * FMath::Max(0.f, CVarIsleFillNight.GetValueOnGameThread()), FMath::SmoothStep(6.0, 12.0, -SunState.elevationDeg));
 }
 
 bool AAzrWeatherDirector::Changed(std::initializer_list<P> List) const
@@ -1998,7 +1998,8 @@ void AAzrWeatherDirector::PushMPC()
 	// 純量：先總表 FM 參數（順序同 MpcScalars），再算出來的（順序同 AZR_MPC_DERIVED_SCALARS）
 	TArray<float>& Values = MpcValues;
 	Values.Reset(ScalarNames.Num());      // 保留上一格的配置
-	const double IsleFill = A[P::SkyIslandFill] * IsleShadowFill();
+	// 操控版的 SkyIslandFill 是 0，島的補光從來沒開過，背光山坡才會全黑。只在白天（太陽 11 度起漸開、20 度全開）打開；日落、夜裡維持原來的值
+	const double IsleFill = FMath::Max(A[P::SkyIslandFill], bTrueSunWas ? azrw::TrueSunClear(SunState.elevationDeg) : 0.0) * IsleShadowFill();
 	for (int32 I = 0; I < azrw::kParamCount; I++)
 		if (azrw::DescAt(I).flags & azrw::FM) Values.Add(F(I == static_cast<int32>(P::SkyIslandFill) ? IsleFill : I == static_cast<int32>(P::SkyHorizonCumulus) ? (bTrueSunWas ? 0.0 : azrw::HorizonCumulusAmount(A)) : I == static_cast<int32>(P::OceanSea22Occ) && !(RealLook(A) && A[P::CloudRealKit] > 0.5) ? 0.0 : A.v[I]));      // 太陽被雲擋住：只認得「會變化的天空」的雲
 	// 雲視線每一步的長度：材質用它把 Emissive 校正成「只算一次」（UE 5.9 VolumetricCloud.usf 每一階多重散射都各加一次 Emissive，見 AzrCloud.ush AzrCloud_UE_EmissiveFix）
