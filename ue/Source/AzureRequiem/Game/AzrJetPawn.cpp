@@ -163,7 +163,7 @@ void AAzrJetPawn::PickCrashEye()
 void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U)
 {
 	if (CrashMove < 0) PickCrashEye();
-	const double K = CrashMove < 0 ? 0 : 1 - FMath::Pow(1 - FMath::Clamp((DeadFor - CrashMove) / .8, 0.0, 1.0), 3); const FVector At = CrashAt + FVector(0, 0, 50 * FMath::Min(1.0, (CrashEye - CrashAt).Size() / 750)), Eye = FMath::Lerp(FVector(P.x, P.y, P.z), CrashEye, K);
+	const double K = CrashMove < 0 ? 0 : 1 - FMath::Pow(1 - FMath::Clamp((DeadFor - CrashMove) / .8, 0.0, 1.0), 3); const FVector At = CrashAt + FVector(0, 0, 50), Eye = FMath::Lerp(FVector(P.x, P.y, P.z), CrashEye, K);
 	const FQuat From = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).ToQuat(), To = FRotationMatrix::MakeFromXZ(At - CrashEye, FVector::UpVector).ToQuat(), Q = FQuat::Slerp(From, To, K); const FVector Fw = Q.GetForwardVector(), Uw = Q.GetUpVector();
 	P = {Eye.X, Eye.Y, Eye.Z}; F = {Fw.X, Fw.Y, Fw.Z}; U = {Uw.X, Uw.Y, Uw.Z};
 }
