@@ -32,6 +32,7 @@ ALLOW = {      # 檔案 → [(行裡要有的字, 為什麼可以)]
     "ue/Scripts/build_weather_content.py": [("EARTH_R_KM = 6360.0", "引擎雲層的球殼餘裕"), ("FLAT_MARGIN_DIST_KM", "引擎雲層的球殼餘裕")],
     "tools/ue/sky_lab/ue_sky.py": [("RB = 6360.0", "離線算大氣的顏色")],
     "tools/ue/sky_lab/kit_render.slang": [("R2 = 12720000.0", "照引擎雲層的球殼決定從哪裡開始算")],
+    "tools/ue/sunlight/light.py": [("+ t * t * 7.86e-8; a = np.interp(z, np.arange(8) * LITZ", "雲底扣光：引擎那份空氣在多高（只算空氣顏色，同 AzrCloudPass.usf 的 AzrP_AirZ）")],
     "tools/ue/sunlight/render.cpp": [("static float engstep", "照引擎雲層的球殼算一步多長")],
     "tools/ue/sky_horizon_check.py": [("R_BOT, R_TOP = 6360.0, 6420.0", "離線算大氣的顏色")],
     "tools/ue/sea_colour_check.py": [("R_BOT, R_TOP = 6360.0, 6420.0", "離線算大氣的顏色")],
@@ -68,7 +69,7 @@ def scan(p, text):
     for n, l in enumerate(text.split("\n"), 1):
         if len(l) > 20000: continue      # 整張資料表
         k = "以前的名稱" if NAME.search(l) else "地球半徑的數字" if NUM.search(l) else "平方項加到高度" if SQ.search(l) else ""
-        if k and not (k == "地球半徑的數字" and any(a in l for a, _ in ALLOW.get(p, []))): out.append((n, k, l.strip()[:140]))
+        if k and not (k != "以前的名稱" and any(a in l for a, _ in ALLOW.get(p, []))): out.append((n, k, l.strip()[:140]))
     return out
 
 
@@ -94,6 +95,9 @@ def words():
     check(not bad, "%d 個檔都沒有把東西往下彎的寫法%s" % (n, "\n      " + "\n      ".join(bad[:40]) if bad else ""))
     dead = [p + "：" + a for p in ALLOW for a, _ in ALLOW[p] if (p, a) not in used]
     check(not dead, "可以有的 %d 處都還在（名單沒有過期）%s" % (sum(map(len, ALLOW.values())), "；過期：" + "、".join(dead) if dead else ""))
+    # 雲底扣光問「引擎那份空氣在多高」是唯一還照圓算的地方：公式一處、用三處（海映的天、雲底空氣小圖、逐點扣光），多一處就要重新看它是不是拿去擺東西
+    use = [(p, l) for p in files() if p.endswith((".usf", ".ush")) for l in read(p).split("\n") if "AzrP_AirZ(" in l]; ok = ("t0 = 300000.0 * a * a", "AzrP_LitAt(", "AzrP_AirOut(")
+    check(len(use) == 5 and all(p == "ue/Shaders/AzrCloudPass.usf" and (l.startswith("float AzrP_AirZ(") or any(k in l for k in ok)) for p, l in use), "空氣照圓算的高度只用在雲底扣光（%d 行）" % len(use))
     gone = [p for p in ("ue/Shaders/AzrFarBend.ush", "ue/Source/AzrWeather/Public/AzrFarBend.h", "ue/Source/AzrWeather/Public/Core/AzrFarBendCore.h", "ue/Scripts/azr_far_bend.py", "ue/Config/AzrFarBend.json", "ue/docs/far-bend.md") if os.path.exists(os.path.join(ROOT, p))]
     check(not gone, "舊的檔都刪掉了%s" % ("；還在：" + "、".join(gone) if gone else ""))
 
