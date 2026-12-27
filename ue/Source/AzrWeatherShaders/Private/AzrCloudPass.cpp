@@ -183,6 +183,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutCloud)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutDist)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutMove)
 		SHADER_PARAMETER(FUintVector2, TileMin)
 		SHADER_PARAMETER(FUintVector2, TileMax)
 		SHADER_PARAMETER(FIntPoint, ViewMin)
@@ -237,12 +238,14 @@ class FAzrCloudReconCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DistTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MoveTex)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HistTex)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, HistDist)
 		SHADER_PARAMETER_SAMPLER(SamplerState, LinSmp)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutCloud)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutDist)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutMove)
 		SHADER_PARAMETER(FIntPoint, ViewMin)
 		SHADER_PARAMETER(FIntPoint, Size)
 		SHADER_PARAMETER(FUintVector2, Offset)
@@ -351,7 +354,7 @@ class FAzrCloudVelocityCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DistTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MoveTex)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutVelocity)
 		SHADER_PARAMETER(FIntPoint, ViewMin)
@@ -681,7 +684,8 @@ void Render(FPostOpaqueRenderParameters& P)
 	const FIntRect R = P.ViewportRect; const FIntPoint Size = R.Size();
 	FRDGTextureRef Cloud = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.Cloud"));
 	FRDGTextureRef Dist = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_R32_FLOAT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudDist"));
-	FRDGTextureUAVRef CloudUav = GB.CreateUAV(Cloud, ERDGUnorderedAccessViewFlags::SkipBarrier), DistUav = GB.CreateUAV(Dist, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureRef Mover = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_R16F, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudMove"));      // 雲往哪邊動照多遠算（km），只給 ReconCS、VelocityCS
+	FRDGTextureUAVRef CloudUav = GB.CreateUAV(Cloud, ERDGUnorderedAccessViewFlags::SkipBarrier), DistUav = GB.CreateUAV(Dist, ERDGUnorderedAccessViewFlags::SkipBarrier), MoveUav = GB.CreateUAV(Mover, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	const int32 Tiles = FMath::Clamp(CVarTiles.GetValueOnRenderThread(), 1, 64), H = FMath::DivideAndRoundUp(FMath::DivideAndRoundUp(Size.Y, Tiles), 8) * 8;
 	const int32 Stride = !bCap && CVarStride.GetValueOnRenderThread() >= 2 ? 2 : 1;
 	static const FUintVector2 Order[4] = {{0, 0}, {1, 1}, {1, 0}, {0, 1}};
@@ -703,7 +707,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	{
 		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>();
 		
-		X->SceneDepth = P.DepthTexture; X->OutCloud = CloudUav; X->OutDist = DistUav;
+		X->SceneDepth = P.DepthTexture; X->OutCloud = CloudUav; X->OutDist = DistUav; X->OutMove = MoveUav;
 		X->TileMin = FUintVector2(0, Y); X->TileMax = FUintVector2(Size.X, FMath::Min(Y + H, Size.Y)); X->ViewMin = R.Min; X->Stride = Stride; X->Offset = Off; X->StepK = FMath::Clamp(CVarStepK.GetValueOnRenderThread(), .25f, 4.f);
 		FillLight(GB, X, C, Tau, bCap); X->OutStats = StatsUav;
 		if (bCap && CVarCapCoarse.GetValueOnRenderThread() > 0)
@@ -731,14 +735,14 @@ void Render(FPostOpaqueRenderParameters& P)
 	const FVector Move = Cam * 100.0 - G.LastCam - FVector(Wind.X, Wind.Y, 0.0); if (!bCap) G.LastCam = Cam * 100.0;
 	if (Stride == 2)
 	{
-		FRDGTextureRef Full = GB.CreateTexture(Cloud->Desc, TEXT("Azr.CloudFull")), FullDist = GB.CreateTexture(Dist->Desc, TEXT("Azr.CloudFullDist"));
+		FRDGTextureRef Full = GB.CreateTexture(Cloud->Desc, TEXT("Azr.CloudFull")), FullDist = GB.CreateTexture(Dist->Desc, TEXT("Azr.CloudFullDist")), FullMove = GB.CreateTexture(Mover->Desc, TEXT("Azr.CloudFullMove"));
 		const bool bHist = G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut;
 		FAzrCloudReconCS::FParameters* X = GB.AllocParameters<FAzrCloudReconCS::FParameters>();
-		X->View = C.View; X->CloudTex = Cloud; X->DistTex = Dist; X->HistTex = bHist ? GB.RegisterExternalTexture(G.Hist) : Cloud; X->HistDist = bHist ? GB.RegisterExternalTexture(G.HistDist) : Dist;
-		X->LinSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->OutCloud = GB.CreateUAV(Full); X->OutDist = GB.CreateUAV(FullDist); X->SceneDepth = P.DepthTexture;
+		X->View = C.View; X->CloudTex = Cloud; X->DistTex = Dist; X->MoveTex = Mover; X->HistTex = bHist ? GB.RegisterExternalTexture(G.Hist) : Cloud; X->HistDist = bHist ? GB.RegisterExternalTexture(G.HistDist) : Dist;
+		X->LinSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->OutCloud = GB.CreateUAV(Full); X->OutDist = GB.CreateUAV(FullDist); X->OutMove = GB.CreateUAV(FullMove); X->SceneDepth = P.DepthTexture;
 		X->ViewMin = R.Min; X->Size = Size; X->Offset = Off; X->MoveCm = FVector3f(Move); X->HistOk = bHist ? 1.f : 0.f; X->HistFast = G.In.bDisturbFast ? 1.f : 0.f;
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("ReconCS"), TShaderMapRef<FAzrCloudReconCS>(Map), X, FComputeShaderUtils::GetGroupCount(Size, 8));
-		Cloud = Full; Dist = FullDist;
+		Cloud = Full; Dist = FullDist; Mover = FullMove;
 		GB.QueueTextureExtraction(Cloud, &G.Hist); GB.QueueTextureExtraction(Dist, &G.HistDist);
 	}
 	else if (!bCap) { G.Hist.SafeRelease(); G.HistDist.SafeRelease(); }
@@ -804,7 +808,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	if (CVarVelocity.GetValueOnRenderThread() > 0 && P.VelocityTexture && P.VelocityTexture->HasBeenProduced() && EnumHasAnyFlags(P.VelocityTexture->Desc.Flags, TexCreate_UAV))
 	{
 		FAzrCloudVelocityCS::FParameters* V = GB.AllocParameters<FAzrCloudVelocityCS::FParameters>();
-		V->View = C.View; V->CloudTex = Cloud; V->DistTex = Dist; V->SceneDepth = P.DepthTexture; V->OutVelocity = GB.CreateUAV(P.VelocityTexture);
+		V->View = C.View; V->CloudTex = Cloud; V->MoveTex = Mover; V->SceneDepth = P.DepthTexture; V->OutVelocity = GB.CreateUAV(P.VelocityTexture);
 		V->ViewMin = R.Min; V->Size = FUintVector2(Size.X, Size.Y); V->WindCm = FVector3f(Wind.X, Wind.Y, 0.f);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("VelocityCS"), TShaderMapRef<FAzrCloudVelocityCS>(Map), V, FComputeShaderUtils::GetGroupCount(Size, 8));
 	}

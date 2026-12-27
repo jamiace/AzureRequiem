@@ -203,6 +203,7 @@ SamplerState TauSmp;
 Texture2D SceneDepth;
 RWTexture2D<float4> OutCloud;
 RWTexture2D<float> OutDist;
+RWTexture2D<float> OutMove;      // 往哪邊動要照多遠算（km；沒有雲＝60000）。和 OutDist 分開：遠霧、雲底空氣要的是平均距離
 uint2 TileMin;
 uint2 TileMax;
 int2 ViewMin;
@@ -589,7 +590,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	// 壞數值（算出無限大或不是數字）當成沒有雲，不然 TSR 會把一個壞點一格格擴成黑塊（網頁版踩過）
 	const float4 Res = float4(Lum, T); OutCloud[px] = any((asuint(Res) & 0x7f800000) == 0x7f800000) ? float4(0.0, 0.0, 0.0, 1.0) : Res;
 #if !AZRP_CUBE
-	OutDist[px] = T > 0.99 ? 1e9 : AzrP_MoveDist(A, tAP);
+	OutDist[px] = T > 0.99 ? 1e9 : tAP; OutMove[px] = T > 0.99 ? 60000.0 : AzrP_MoveDist(A, tAP) * 0.001;
 #endif
 }
 #endif
@@ -599,12 +600,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 // 每格只算四分之一的像素時，另外四分之三照雲的距離找到上一格的同一個地方沿用；上一格沒有（剛露出來、畫面外、距離差太多）就用旁邊剛算好的
 Texture2D CloudTex;
 Texture2D<float> DistTex;
+Texture2D<float> MoveTex;
 Texture2D HistTex;
 Texture2D<float> HistDist;
 SamplerState LinSmp;
 Texture2D SceneDepth;
 RWTexture2D<float4> OutCloud;
 RWTexture2D<float> OutDist;
+RWTexture2D<float> OutMove;
 int2 ViewMin;
 int2 Size;
 uint2 Offset;
@@ -629,29 +632,29 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView(); int2 px = int2(Id); if (any(px >= Size)) return;
 	int2 q = px - int2(Offset);
-	if (all((q & 1) == 0)) { OutCloud[px] = CloudTex.Load(int3(px, 0)); OutDist[px] = DistTex.Load(int3(px, 0)); return; }
-	int2 last = int2(Offset) + ((Size - 1 - int2(Offset)) / 2) * 2, a = q >> 1; float4 lo = 1e30, hi = -1e30, sum = 0.0; float ws = 0.0, dn = 1e9, dx = 0.0, ds = 0.0, dw = 0.0;
+	if (all((q & 1) == 0)) { OutCloud[px] = CloudTex.Load(int3(px, 0)); OutDist[px] = DistTex.Load(int3(px, 0)); OutMove[px] = MoveTex.Load(int3(px, 0)); return; }
+	int2 last = int2(Offset) + ((Size - 1 - int2(Offset)) / 2) * 2, a = q >> 1; float4 lo = 1e30, hi = -1e30, sum = 0.0; float ws = 0.0, dn = 1e9, dx = 0.0, ds = 0.0, dw = 0.0, mn = 60000.0, ms = 0.0, mw = 0.0;
 	// 飛機、島的輪廓：雲只畫到它們為止，所以隔壁那一點要和這一點看到同一個東西才能借，不然機身邊會有一圈白霧。四點都不同（很細的零件）才照距離混
 	float zp = SceneDepth.Load(int3(px + ViewMin, 0)).r; bool4 ok; [unroll] for (int i = 0; i < 4; i++) { int2 p = clamp((a + int2(i & 1, i >> 1)) * 2 + int2(Offset), int2(Offset), last); float z = SceneDepth.Load(int3(p + ViewMin, 0)).r; ok[i] = abs(z - zp) <= 0.3 * max(z, zp) + 1e-7; }
 	bool bAny = any(ok);
 	[unroll] for (int j = 0; j < 4; j++)
 	{
 		int2 p = clamp((a + int2(j & 1, j >> 1)) * 2 + int2(Offset), int2(Offset), last); if (bAny && !ok[j]) continue; float4 c = CloudTex.Load(int3(p, 0)); float w = 1.0 / (0.05 + dot(float2(p - px), float2(p - px)));
-		lo = min(lo, c); hi = max(hi, c); sum += w * c; ws += w; const float dj = DistTex.Load(int3(p, 0)); dn = min(dn, dj); if (dj < 1e8) { const float k = w * (1.0 - c.a + 1e-3); ds += k * dj; dw += k; dx = max(dx, dj); }
+		lo = min(lo, c); hi = max(hi, c); sum += w * c; ws += w; const float dj = DistTex.Load(int3(p, 0)); dn = min(dn, dj); const float mj = MoveTex.Load(int3(p, 0)); mn = min(mn, mj); if (mj < 5.0e4) { const float mk = w * (1.0 - c.a + 1e-3); ms += mk * mj; mw += mk; } if (dj < 1e8) { const float k = w * (1.0 - c.a + 1e-3); ds += k * dj; dw += k; dx = max(dx, dj); }
 	}
 	// 距離取四點平均（照看得到多少雲）。以前取最近的那點，借來的像素一律比自己算的近，扣空氣光時多扣一點，日落的海平線上就排成一格一格的直紋（12-27）
 	float4 Out = sum / ws; float d = dw > 0.0 ? ds / dw : dn;
 	if (HistOk > 0.5)
 	{
 		float2 sv = float2(px) + 0.5 + float2(ViewMin); float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
-		float4 was = mul(float4(cam + dir * (min(dn, 5.0e5) * 100.0) + MoveCm, 1.0), ResolvedView.PrevTranslatedWorldToClip); float2 p = (was.xy / was.w * float2(0.5, -0.5) + 0.5) * float2(Size);
+		float4 was = mul(float4(cam + dir * (min(mn, 500.0) * 1.0e5) + MoveCm, 1.0), ResolvedView.PrevTranslatedWorldToClip); float2 p = (was.xy / was.w * float2(0.5, -0.5) + 0.5) * float2(Size);
 		if (was.w > 0.0 && all(p > 0.5) && all(p < float2(Size) - 0.5))
 		{
 			float hd = HistDist.Load(int3(int2(p), 0)); float4 h = AzrP_Hist(p); 
 			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = (0.25 * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); h = clamp(h, lo - e, hi + e); Out = h + (Out - h) * (0.16 * HistFast); if (hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.95, dx * 1.05); }
 		}
 	}
-	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d;
+	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d; OutMove[px] = mw > 0.0 ? ms / mw : mn;
 }
 #endif
 
@@ -791,7 +794,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 // =====================================================================================================
 #if AZRP_VELOCITY
 Texture2D CloudTex;
-Texture2D<float> DistTex;
+Texture2D<float> MoveTex;
 Texture2D SceneDepth;
 RWTexture2D<ENCODED_VELOCITY_TYPE> OutVelocity;
 int2 ViewMin;
@@ -803,15 +806,15 @@ void VelocityCS(uint2 px : SV_DispatchThreadID)
 	ResolvedView = ResolveView(); if (any(px >= Size)) return;
 	// 後面有東西（飛機、島、海）：雲蓋住一半以上才算雲在動。後面只有天空：看得到雲就照雲動，不然薄雲會照天空「不動」沿用上一格，一飛就糊。
 	//   雲邊外 6 個像素內的天空也照旁邊的雲動，不然動和不動的交界正好在雲邊，會描出一圈硬邊
-	const bool bSky = SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r <= 1e-7; const float a = CloudTex.Load(int3(px, 0)).a; float dc = DistTex.Load(int3(px, 0)); if (!bSky && a > 0.5) return;
-	[branch] if (a > 0.95 || dc > 1e8)
+	const bool bSky = SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r <= 1e-7; const float a = CloudTex.Load(int3(px, 0)).a; float dc = MoveTex.Load(int3(px, 0)); if (!bSky && a > 0.5) return;
+	[branch] if (a > 0.95 || dc > 5.0e4)
 	{
 		if (!bSky) return;
-		dc = 1e9; [unroll] for (int i = 0; i < 12; i++) { const float g = i * (i > 7 ? 1.570796 : 0.785398); const int2 p = clamp(int2(px) + int2(round(float2(cos(g), sin(g)) * (i > 7 ? 3.0 : 6.0))), int2(0, 0), int2(Size) - 1); if (CloudTex.Load(int3(p, 0)).a <= 0.95) dc = min(dc, DistTex.Load(int3(p, 0))); }
-		if (dc > 1e8) return;
+		dc = 6.0e4; [unroll] for (int i = 0; i < 12; i++) { const float g = i * (i > 7 ? 1.570796 : 0.785398); const int2 p = clamp(int2(px) + int2(round(float2(cos(g), sin(g)) * (i > 7 ? 3.0 : 6.0))), int2(0, 0), int2(Size) - 1); if (CloudTex.Load(int3(p, 0)).a <= 0.95) dc = min(dc, MoveTex.Load(int3(p, 0))); }
+		if (dc > 5.0e4) return;
 	}
 	float2 sv = float2(px) + 0.5 + float2(ViewMin); float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
-	float4 now = mul(float4(cam + dir * (dc * 100.0), 1.0), ResolvedView.TranslatedWorldToClip), was = mul(now, View.ClipToPrevClip) - mul(float4(WindCm, 0.0), ResolvedView.PrevTranslatedWorldToClip);
+	float4 now = mul(float4(cam + dir * (dc * 1.0e5), 1.0), ResolvedView.TranslatedWorldToClip), was = mul(now, View.ClipToPrevClip) - mul(float4(WindCm, 0.0), ResolvedView.PrevTranslatedWorldToClip);
 	if (now.w <= 0.0 || was.w <= 0.0) return;
 	float2 scr = now.xy / now.w; float z = max(SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r, 1e-12); float4 back = mul(float4(scr, z, 1.0), View.ClipToPrevClip);
 	OutVelocity[int2(px) + ViewMin] = EncodeVelocityToTexture(float3(scr - was.xy / was.w, z - back.z / back.w));
