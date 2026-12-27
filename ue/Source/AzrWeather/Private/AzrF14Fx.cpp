@@ -91,33 +91,23 @@ void FAzrF14Fx::Heat(const PlaneState& S, double T, const FVector& Cam, FBuf& B)
 	HeatMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
-void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const FVector& Cam, const FVector& CamF, double TanV, FBuf& B)
+void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const FVector& Cam, FBuf& B)
 {
-	// 照網頁 Effects.ts 的 smoke 池：每顆在畫面上最多 320 點（以 1080 條線為準），超過就縮到 320 點並照比例變淡（最多淡到兩成）；鏡頭前 2～6 m（機鼻視角 12～30 m）內淡掉。
-	//   距離都是沿鏡頭方向量。少了這條，往後拖到鏡頭前幾公尺的煙團會放大到上千點，拉桿時整團白霧蓋住機身和海面（12-28 ROG 試玩）
-	const double Nr0 = bNose ? 12 : 2, Nr1 = bNose ? 30 : 6, Px = 1080 / (2 * TanV); constexpr double MaxPx = 320;
-	const auto Fit = [&](const FVector& P, double& Size, double& A)      // Size：直徑幾公尺
-	{
-		const double Z = ((P - Cam) | CamF) / 100, Want = Size * Px / FMath::Max(Z, 1.0); A *= FMath::SmoothStep(Nr0, Nr1, Z);
-		if (Want > MaxPx) { A *= FMath::Max(.2, MaxPx / Want); Size *= MaxPx / Want; }
-		return A >= .004;
-	};
+	const double Nr0 = bNose ? 1200.0 : 200.0, Nr1 = bNose ? 3000.0 : 600.0;
 	const double Hum = CVarF14Hum.GetValueOnGameThread(); struct FPuff { FVector C; double R, A, Rot, D; int32 Cell; }; TArray<FPuff> Ps;
 	// ---- 煙團：往回看最長壽命 .36 秒內噴出來、現在還在的每一顆
 	//      候選的時刻固定（每秒最多 Rate 顆），噴不噴看那一刻的強度抽籤：強度一直在變，已經噴出來的也不會移位
 	//      煙團跟著飛機「實際移動的方向」走（網頁 s.vel），不是機鼻方向：攻角大時照機鼻走，整團霧會往上飄到飛機前面
-	//      網頁每格先噴（GameView.update）再移動（Effects.update）才畫，煙團一出來就往前移了一格（60 格時 1／60 秒，250 m/s 約 4 m），所以霧貼著機翼上緣，不是拖在機尾後面；變淡、消失也早一格。這裡補上同樣一格
-	constexpr double Lead = 1.0 / 60;
 	const auto Emit = [&](uint32 Id, double Rate, const PuffKind& K, TFunctionRef<double(double, const PlaneState&, FVector&, double&, double&)> Src)      // Src：強度（≤ 0 不噴）、位置、大小倍率、這一刻每秒幾顆
 	{
 		if (Rate <= 0) return;
 		for (int64 J = FMath::CeilToInt64((T - K.life1) * Rate); J <= FMath::FloorToInt64(T * Rate); J++)
 		{
-			const double T0 = J / Rate, Age = T - T0 + Lead; const uint32 U = static_cast<uint32>(J); const auto R = [&](uint32 C) { return Rand(Id, U, C); }; const double Life = FMath::Lerp(K.life0, K.life1, R(0)); if (Age >= Life || T0 < 0) continue;
+			const double T0 = J / Rate, Age = T - T0; const uint32 U = static_cast<uint32>(J); const auto R = [&](uint32 C) { return Rand(Id, U, C); }; const double Life = FMath::Lerp(K.life0, K.life1, R(0)); if (Age >= Life || T0 < 0) continue;
 			const PlaneState E = Path.At(T0); FVector P; double Sc = 1, Now = Rate; const double W = Src(T0, E, P, Sc, Now); if (W <= 0 || R(6) * Rate >= Now) continue;
 			const FVector V = Vec(Path.At(T0).pos - Path.At(T0 - .05).pos) * (20 * (K.vx > 0 ? .93 : .97)) + FVector((R(1) * 2 - 1) * K.vx, (R(2) * 2 - 1) * K.vx, R(3) * K.vy); P += V * (100 * (1 - FMath::Exp(-K.drag * Age)) / K.drag);
-			const double X = Age / Life, D = (P - Cam).Size(); double A = FMath::Min(K.aMax, K.aK * W) * PuffFade(X), Sz = PuffSize(K.s0, K.s1, X) * Sc; if (!Fit(P, Sz, A)) continue;
-			Ps.Add({P, Sz * 50, A, R(4) * Two, D, static_cast<int32>(R(5) * 3.999)});
+			const double X = Age / Life, A = FMath::Min(K.aMax, K.aK * W) * PuffFade(X), D = (P - Cam).Size(); const double Near = FMath::SmoothStep(Nr0, Nr1, D); if (A * Near < .004) continue;      // 貼著鏡頭的淡掉，不會糊一片
+			Ps.Add({P, .5 * PuffSize(K.s0, K.s1, X) * Sc * 100, A * Near, R(4) * Two, D, static_cast<int32>(R(5) * 3.999)});
 		}
 	};
 	const auto Jit = [](uint32 Id, double T0, FVector& P) { const uint32 Q = static_cast<uint32>(FMath::RoundToInt64(T0 * 1000)); P.X += (Rand(Id, Q, 11) * 2 - 1) * 25; P.Y += (Rand(Id, Q, 12) * 2 - 1) * 25; };
@@ -145,8 +135,8 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	// 大煙團（海面水花、音爆氣環）：噴出去以後被空氣拖住，可以往下掉。V 每秒幾公尺、S0→S1 大小（公尺）、G 每秒每秒幾公尺
 	const auto Loose = [&](const FVector& P0, const FVector& V, double Age, double Life, double S0, double S1, double Al, double Drag, double G, double R0, double R1)
 	{
-		const double X = Age / Life, E = 1 - FMath::Exp(-Drag * Age); FVector P = P0 + V * (100 * E / Drag); P.Z += 100 * (G / Drag) * (Age - E / Drag); const double D = (P - Cam).Size(); double A = Al * PuffFade(X), Sz = PuffSize(S0, S1, X);
-		if (Fit(P, Sz, A)) Ps.Add({P, Sz * 50, A, R0 * Two, D, static_cast<int32>(R1 * 3.999)});
+		const double X = Age / Life, E = 1 - FMath::Exp(-Drag * Age); FVector P = P0 + V * (100 * E / Drag); P.Z += 100 * (G / Drag) * (Age - E / Drag); const double D = (P - Cam).Size(), A = Al * PuffFade(X) * FMath::SmoothStep(Nr0, Nr1, D);
+		if (A >= .004) Ps.Add({P, .5 * PuffSize(S0, S1, X) * 100, A, R0 * Two, D, static_cast<int32>(R1 * 3.999)});
 	};
 	// ---- 貼海飛的水花（Effects.ts spray）：海面上 200 ft（61 m）以下、約 175 kt 以上才有。灑在機尾後面的海面，留在原地 2.5～6 秒
 	{
@@ -213,12 +203,12 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
-void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); AzrSetTone(MistMat, T); }
+void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 
-void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, const FVector& CamF, double TanV, double Night)
+void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)
 {
 	if (!Mesh) return;
-	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, CamF, TanV, A); if (!bNose) { Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); }
+	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, A); if (!bNose) { Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); }
 	if (FAzrPrewarm::Get().Drawing()) for (FBuf* Q : {&A, &B, &C}) if (Q->I.IsEmpty()) { const FVector N = (Cam - Org).GetSafeNormal(); int32 V = 0; for (int32 K = 0; K < 3; K++) V = Q->Vert(Org + FVector(K == 1, K == 2, 0), N, 0, 0, 0, 0, 0, 0); Q->I.Append({V - 2, V - 1, V}); }      // 一公分大、不透明度 0
 	FAzrPrewarm::Get().Mark(WarmName);
 	Put(0, A, Org); Put(1, B, Org); Put(2, C, Org);

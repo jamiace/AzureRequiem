@@ -17,14 +17,6 @@ float3 AzrFx_Add(float3 C, float3 V, float White, TextureCube Env, SamplerState 
 {
 	const float3 b = AzrFx_Enc(AzrTone_Fwd(AzrAir_Env(Env, Smp, -V, 4.0) / max(White, 1e-3), F0, F1)); return max(AzrTone_Inv(min(AzrFx_Lin(b + max(C, 0.0)), AzrTone_Cap(I1)), I0, I1) - AzrTone_Inv(AzrFx_Lin(b), I0, I1), 0.0) * White;
 }
-// 蓋霧（機翼水氣、翼尖尾跡）：網頁是在螢幕顏色上照濃度混，Unreal 在線性亮度上混，背景暗時薄薄一層就白很多。把濃度 A 換成在線性上混出來一樣亮的濃度。
-//   Mist＝霧自己的亮度。背景取法同 AzrFx_Add；底下多半已經疊了幾層，所以從背景往霧的顏色先走兩成五【我們訂的：離線算 1～16 層，和網頁最多差 .06】
-float AzrFx_Veil(float A, float3 Mist, float3 V, float White, TextureCube Env, SamplerState Smp, float4 F0, float4 F1, float4 I0, float4 I1)
-{
-	const float3 w = float3(0.2126, 0.7152, 0.0722), m = AzrFx_Enc(AzrTone_Fwd(Mist / White, F0, F1)), b = lerp(AzrFx_Enc(AzrTone_Fwd(AzrAir_Env(Env, Smp, -V, 4.0) / White, F0, F1)), m, 0.25);
-	const float lb = dot(AzrTone_Inv(AzrFx_Lin(b), I0, I1), w), lm = dot(AzrTone_Inv(AzrFx_Lin(m), I0, I1), w), lx = dot(AzrTone_Inv(AzrFx_Lin(lerp(b, m, A)), I0, I1), w), d = lm - lb;
-	return abs(d) > 0.02 * max(lm, lb) ? saturate((lx - lb) / d) : A;      // 霧和背景一樣亮時，怎麼混都一樣
-}
 // 網頁的 1＝畫面剛好白。照網頁：白天、晚上都一樣，濃淡只由 Afterburner.ts 的 gain（白天 .62、夜裡 1）決定，不另外加亮
 float AzrFx_FlameNits(float White) { return max(White, 1e-3); }
 // Part.x：0 沿軸長條、1 正後方圓盤（Part.y 層號）、2 機尾光暈；Ax.x＝鏡頭順著尾焰看的程度、Ax.y＝這一層離噴口幾公尺。P0～P3 見 AzrF14Fx.cpp Flames()。回傳 0～3 的顯示亮度

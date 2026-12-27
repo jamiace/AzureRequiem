@@ -37,7 +37,7 @@ public:
 	/** 飛機四周的實景：爆炸的煙也用它當天光 */
 	UTextureRenderTargetCube* Env() const { return EnvRT; }
 	/** 後燃器、翼尖尾跡、水氣（鏡頭擺好以後才叫，看板要朝向鏡頭） */
-	void UpdateFx(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, const FVector& CamF, double FovVDeg, double Night) { Fx.Update(Path, T, CamCm, CamF, FMath::Tan(FMath::DegreesToRadians(FovVDeg / 2)), Night); }
+	void UpdateFx(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night) { Fx.Update(Path, T, CamCm, Night); }
 	/** 這一刻各舵面實際轉了幾度（寫 fly_plane.csv，查舵面有沒有動用） */
 	FString SurfaceCsv(bool bHeader) const;
 	/** 編輯器：f14.bin → /Game/AzrWeather/F14/SM_F14_00…（傳回存了幾個） */
