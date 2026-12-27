@@ -435,6 +435,7 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, AirTex)
 		SHADER_PARAMETER_SAMPLER(SamplerState, AirSmp)
 		SHADER_PARAMETER(FVector2f, AirSize)
+		SHADER_PARAMETER(float, AirSame)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -1263,7 +1264,7 @@ void Render(FPostOpaqueRenderParameters& P)
 		X->RingV = FVector4f(bRing ? 1.f : 0.f, G.RingMix, kRingStep * kRingH, 0.f); X->RingTop = FVector2f(G.Ring[0].Top, G.Ring[1].Top);
 	}
 	FillUnder(X, Cam.Z);
-	X->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); X->AirSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->AirSize = FVector2f::ZeroVector;
+	X->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); X->AirSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->AirSize = FVector2f::ZeroVector; { static const IConsoleVariable* Fast = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque")); X->AirSame = Fast && Fast->GetInt() > 0 ? 1.f : 0.f; }
 	if (X->UnderK[0].W > 0.f && CVarAirTable.GetValueOnRenderThread() > 0)
 	{
 		const FIntVector D(FMath::DivideAndRoundUp(Size.X, 8), FMath::DivideAndRoundUp(Size.Y, 4), 15);
