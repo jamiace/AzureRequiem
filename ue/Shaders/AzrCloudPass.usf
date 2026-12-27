@@ -314,8 +314,8 @@ float2 AzrP_RingUv(float3 d, float4 o)
 	// 從雲上面看，海平線下最後那一點角度，雲在 1,000 km 外，圈畫不到。把 250～670 km 那幾排稍微拉高，一路排到海平線：每一排都還是不同的雲，不會變成同一列拉長的直邊方塊【提案】
 	const float lim = max(h0 - 1500.0, 0.0) * 1.0e-6; [branch] if (el < 0.0) { if (el > -4.0 * lim) el = -1.5 * lim + el * 0.625; }
 	// 海平線以上是貼著海平線的一層背景（導演 12-27 23:37「假雲不就是要在海平線貼一層背景嗎？你讓他浮在雲的高度是在想啥」）：那幾列是從雲底的高度平看畫的（C++ RenderRing），不照鏡頭高度換算，飛高飛低雲底都壓在海平線上。
-	//   從雲上面看時壓成三分之一高，當成更遠的雲，不擋天邊的光【提案】。離海平線至少一列，不會混到下面那一份
-	else return float2(atan2(o.x + d.x * RingM.x, o.y + d.y * RingM.x) / 6.2831853, (o.w - max(asin(clamp(d.z, -1.0, 1.0)) / lerp(1.0, 0.35, smoothstep(2000.0, 4000.0, CamM.z)), RingM.w)) / (RingM.w * AZRP_RINGH));
+	//   離海平線至少一列，不會混到下面那一份
+	else return float2(atan2(o.x + d.x * RingM.x, o.y + d.y * RingM.x) / 6.2831853, (o.w - max(asin(clamp(d.z, -1.0, 1.0)), RingM.w)) / (RingM.w * AZRP_RINGH));
 	if (lim <= 0.0) el = min(el, -RingM.w);      // 從雲底下看，海平線以下不混到上面那層背景，不會蓋到海
 	const float t = clamp(abs(zc - CamM.z) / max(abs(d.z), 1e-6), RingM.x, RingM.z); const float2 v = o.xy + d.xy * t;
 	return float2(atan2(v.x, v.y) / 6.2831853, (o.w - el) / (RingM.w * AZRP_RINGH));
@@ -339,9 +339,10 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	}
 	const float2 u = AzrP_RingUv(d, o); t = max(Dist.SampleLevel(RingSmp, u, 0.0) * 1000.0, RingM.y);
 	if (u.y < 0.0 || u.y > 1.0) return float4(0.0, 0.0, 0.0, 1.0);
-	const float band = d.z >= 0.0 ? 1.0 : 0.0; if (band > 0.0) t *= lerp(1.0, 4.0, hi);      // 背景那層從雲上面看當成四倍遠：下面那片雲海在海平線已經是幾百公里外，背景太清楚會變成站在前面【提案】
+	// 從雲上面看（2,000 m 漸入、4,000 m 起）不用背景那層：下面的雲海自己就排到海平線，再疊一排會在白色雲海後面多一條藍紫色的線，還擋掉天邊的金光（12-27 17:50、30,000 ft 雲端拍過）【提案】
+	const float band = d.z >= 0.0 ? 1.0 : 0.0; [branch] if (band * hi > 0.999) return float4(0.0, 0.0, 0.0, 1.0);
 	// 低空：雲的形狀、擋多少光都照自己的，只有顏色換成平均的雲色，太陽才不會變成貼在雲前面（導演 12-25 否決過）；高空連雲縫一起平均，縫裡的海才不會變成一點點的藍
-	const float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0), s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t), T = lerp(lerp(o1.a, s1.a, (1.0 - k) * saturate((CamM.z - 3000.0) / 5000.0) * (1.0 - band)), 1.0, 1.0 - smoothstep(0.0, 0.25 * o.w, u.y * RingM.w * AZRP_RINGH));      // 背景最上面漸漸收掉，高的雲塔不會被切平
+	const float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0), s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t), T = lerp(lerp(o1.a, s1.a, (1.0 - k) * saturate((CamM.z - 3000.0) / 5000.0) * (1.0 - band)), 1.0, max(band * hi, 1.0 - smoothstep(0.0, 0.25 * o.w, u.y * RingM.w * AZRP_RINGH)));      // 背景最上面漸漸收掉，高的雲塔不會被切平
 	const float3 c1 = lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k);
 	// 從雲上面看，550 km 起到海平線那半度：圖只剩最後一列，往下重複會變成一條條直邊的方塊（12-27 30,000 ft 日落 ROG）。漸漸換成左右約 24 度平均的雲色、留一半自己的明暗；這麼斜的視線一定穿過雲，所以不透明，不露出後面的天【提案】
 	const float lim = max(CamM.z - 1500.0, 0.0) * 1.0e-6, q = d.z < 0.0 ? hi * (1.0 - smoothstep(lim, 1.8 * lim, -d.z)) : 0.0;
