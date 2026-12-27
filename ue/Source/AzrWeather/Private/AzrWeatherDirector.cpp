@@ -248,7 +248,8 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
 // 最後一項：飛機、島不在雲裡投影子。引擎把影子裡的陽光整份拿掉（連散射過的也拿掉），濃雲裡飛機的影子就變成機身下方一塊深藍、帶顆粒的洞；真的雲裡光從四面八方散過來，會把它補滿（安裝版 0.50.0，雲端開關各拍一次確認）
 // 海、島前面的空氣讀引擎那份空氣體積（以前逐點另外算）：雲底扣光、島前收薄（azr.AirLow）是照體積扣的，兩邊算法不同就扣過頭，日落太陽正下方變一塊黑藍（12-27）。Width 64＝上下一列約 .7 度【提案】
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Width"), 64}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
+// FastSkyLUT 用 -1、不用 0：引擎畫法都是看「大於 0」，-1 和 0 畫出來一樣；但剛好是 0 又開了下面的 FastApplyOnOpaque，編輯器會在畫面中間印一條黃字（導演 12-28 02:34 要拿掉）
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), -1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Width"), 64}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
