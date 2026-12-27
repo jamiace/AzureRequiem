@@ -22,7 +22,7 @@ DECLARE_GPU_STAT_NAMED(AzrShadowHalf, TEXT("AzrShadowHalf"));
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarHalf(TEXT("azr.ShadowHalf"), 0, TEXT("太陽、月亮的山影和雲影：0＝每點都算、1＝棋盤交錯只算一半（每格對調），空的從上下左右補、2＝查核用（空的塗黑，照到太陽的地方會暗一半）"), ECVF_RenderThreadSafe);
+TAutoConsoleVariable<int32> CVarHalf(TEXT("azr.ShadowHalf"), 1, TEXT("太陽、月亮的山影和雲影：0＝每點都算、1＝棋盤交錯只算一半（每格對調），空的從上下左右補、2＝查核用（空的塗黑，照到太陽的地方會暗一半）"), ECVF_RenderThreadSafe);
 
 class FAzrShadowHalfPS : public FMaterialShader
 {
