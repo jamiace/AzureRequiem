@@ -116,7 +116,7 @@ class Air:
         k = U.flatk(sunel)
         if k <= 0: return s.k.sky(az - s.az, el, h, 32)
         K = copy.copy(s.k); e = np.radians(float(U.flatel(s.el, h, k, True))); K.sun = np.array([np.cos(e), 0., np.sin(e)]); return K.sky(az - s.az, U.flatel(el, h, k), max(U.flatalt(h, k), .002), 32)
-    def aerial(s, az, el, d, h): return s.k.aerial(az - s.az, el, d, h, 16)
+    def aerial(s, az, el, d, h): i, t = s.k.aerial(az - s.az, el, d, h, 16); return i, np.repeat(t.mean(-1, keepdims=True), 3, -1)      # 引擎的空氣透視只存一個「透過幾成」（三色平均，SkyAtmosphere.usf 的 RenderCameraAerialPerspectiveVolumeCS）。以前這裡分三色算，17:58 的濃霧擋紅綠多、擋藍少，離線就比遊戲紫，遊戲拍出來偏青綠（12-27）
     def grid(s): a, e = np.meshgrid(np.arange(12) * 30. + 15, np.degrees(np.arcsin((np.arange(16) + .5) / 16))); return s.k.sky(a, e, .1, 24)
     def direct(s): return s.k.E * s.k.sun_trans(.1) * max(np.sin(np.radians(s.el)), 0)
     def ground(s): return s.k.E * s.k.sun_trans(0.0) * max(np.sin(np.radians(s.el)), 0) + s.k.irradiance(0.0)
@@ -259,7 +259,9 @@ def locexp(F, hi, lo, det, blend=.3, kern=.5):      # Unreal 內建的局部曝�
     b = s(n) / np.maximum(s(d), 1e-4) * (1 - blend) + G(l, w * kern / 6) * blend; c = b - np.log2(.18); return F * np.exp2(np.log2(.18) + c * np.where(c > 0, hi, lo) + (l - b) * det - l)[..., None]
 
 
-def white(el): return _white(el) + (SETWT[0] + (SETWT[1] - SETWT[0]) * setx(el) - _white(el)) * setw(el)      # 相機白平衡，同 TrueSunWhiteTemp
+def white(el, even=0.):
+    old = _white(el) + (SETWT[0] + (SETWT[1] - SETWT[0]) * setx(el) - _white(el)) * setw(el)
+    return old if el <= 4 else old + (min(old, 7000. - 500. * float(ss((el - 4) / 3))) - old) * even      # 相機白平衡，同 TrueSunWhiteTemp
 def _white(el): x = np.clip((el - 16) / 17, 0, 1); y = np.clip((24 - el) / 10, 0, 1); z = np.clip((el - 1) / 5, 0, 1); return 6500. - 800. * x * x * (3 - 2 * x) + (400. + 600. * float(ss((13 - el) / 6))) * y * y * (3 - 2 * y) * z * z * (3 - 2 * z) - 600. * haze(el) + camera(el)["WT"]      # 相機白平衡，同 AzrTrueSun.cpp 的 TrueSunWhiteTemp
 
 
@@ -276,8 +278,12 @@ def litmean(vol, el, sdir):
     """這片雲底下（八個高度）的空氣曬得到幾成太陽：整片雲均勻取 144 點往太陽走（render.cpp 的 litmean、AzrCloudPass.usf 的 LitCS）。第九個＝雲打散後漏到雲底下的光（對 air_photon.cpp 配的）"""
     k = (vol, round(el, 2)); w = ss((el - .2) / 1.)
     if w > 0 and k not in _lit: n = tempfile.mktemp(dir=TMP); np.array(sdir, "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); _lit[k] = np.fromfile(n + ".o", "f4"); os.remove(n + ".j"); os.remove(n + ".o")
-    if w == 0: return np.array(DUSKLIT + (0.,))
-    m = np.r_[_lit[k][:8] ** (1 - LITSOFT * (1 - float(ss((el - 5) / 3)))), _lit[k][8]]; return np.array(DUSKLIT + (0.,)) * (1 - w) + m * w
+    op = float(_lit[k][9]) if k in _lit else None
+    if op is None: n = tempfile.mktemp(dir=TMP); np.array(vec(0, 45), "f4").tofile(n + ".j"); run(vol, "%s.j %s.o l 1\n" % (n, n)); op = float(np.fromfile(n + ".o", "f4")[9]); os.remove(n + ".j"); os.remove(n + ".o")
+    op0 = op      # 還沒調過的：這片雲多疏，決定 LITSOFT 用多少。厚雲（試作6 .53）不放軟：放軟時一成半的陽光變四成，太陽被雲擋住，下面的空氣和島還是一團橘（12-27，17:50、3,000 ft）
+    op += (1 - op) * float(ss((el - 5) / 3))      # 第十個＝天空彈來彈去的光穿過這片雲剩幾成；太陽 8 度以上不扣
+    if w == 0: return np.array(DUSKLIT + (0., op))
+    m = np.r_[_lit[k][:8] ** (1 - LITSOFT * (1 - float(ss((el - 5) / 3))) * float(ss((op0 - .6) / .3))), _lit[k][8]]; return np.r_[np.array(DUSKLIT + (0.,)) * (1 - w) + m * w, op]
 
 
 def undershade(el, camz, k):
@@ -307,13 +313,13 @@ def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
     """雲底下的空氣曬不到太陽。大氣那份光是照「天上沒有雲」算的：白天會在海平線上堆成一條亮白帶，太陽貼海時雲縫裡會變成一塊正紅。
     沿視線走，每一段空氣照它的高度少收到幾成扣掉（lit＝litmean：直接照到的、雲打散漏下來的）。tend＝走到海或天邊（km）、dc＝雲多遠（km）、T＝雲透過幾成。同 AzrCloudPass.usf 的 AzrP_AirShade
     ray＝(雲影圖, 鏡頭東北, 往太陽的方向)：這一段空氣真的在雲影裡才扣，雲縫漏下來的光就會自己變成一道道光束（耶穌光）；None＝照高度平均扣"""
-    N = 48 if ray else 14; mu = np.cos(np.radians(el)) * np.cos(np.radians(az - A.az)) * np.cos(np.radians(A.el)) + np.sin(np.radians(el)) * np.sin(np.radians(A.el)); R, M, g = A.k.A[:3], A.k.A[4:7], float(A.k.p["SkyAtmosphere"]["MieAnisotropy"]); q = (R + M) / (R * (.75 * (1 + mu * mu))[..., None] + M * ((1 - g * g) / (1 + g * g - 2 * g * mu) ** 1.5)[..., None]); o = np.zeros(az.shape + (3,)); p = np.zeros_like(o)
+    N = 48 if ray else 14; mu = np.cos(np.radians(el)) * np.cos(np.radians(az - A.az)) * np.cos(np.radians(A.el)) + np.sin(np.radians(el)) * np.sin(np.radians(A.el)); R, M, g = A.k.A[:3], A.k.A[4:7], float(A.k.p["SkyAtmosphere"]["MieAnisotropy"]); q = (R + M) / (R * (.75 * (1 + mu * mu))[..., None] + M * ((1 - g * g) / (1 + g * g - 2 * g * mu) ** 1.5)[..., None]); o = np.zeros(az.shape + (3,)); p = np.zeros_like(o); K = shadek(A.el, mu, el)
     for i in range(N):
         t0, t1 = 300. * (i / N) ** 2, 300. * ((i + 1) / N) ** 2; b = np.minimum(t1, tend); I = np.where((b > t0)[..., None], A.aerial(az, el, np.maximum(b, .01), max(zc / 1000, .002))[0], p)
         t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)); a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
         if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
-        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; S = lit[8] * q; o += np.maximum(I - p, 0) * np.clip(1 - C[..., None] - S, 0, 1) * (z > -50)[..., None] * w; p = I
-    return o * shadek(A.el, mu, el)
+        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; S = lit[8] * q; o += np.maximum(I - p, 0) * (K * np.clip(1 - C[..., None] - S, 0, 1) + (1 - K) * (1 - lit[9]) * (1 - ss((z - 700) / 900))[..., None]) * (z > -50)[..., None] * w; p = I
+    return o
 
 
 SMZ, SMS, SMN = 1300., 174080., 2048      # 雲影圖：對準的高度、邊長、幾格（同 AzrSeaShadow.ush 的 AZRSM_ZA、中圈 AZRSM_S1）
@@ -371,7 +377,7 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
         near = shade(np.minimum(dist, 100.), e4); L = np.maximum(L - (np.where(sea[..., None], (1 - sw) * near, shade(np.full((h, w), 400.), np.maximum(e4, .02))) + (sw - vs) * shade(dist, e4) + vs * near), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
-    out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
+    out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0, P.get("even", 0.)), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)
     return (img, dict(L=L, c=c, ev=ev, E=E, six=k6, sel=sel0, saz=saz, th=th, ins=ins, bg=bg)) if parts else img
 
 

@@ -310,7 +310,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix);
 						if (!SunVName.empty() && k == (J[48] > 0 ? 0 : 1))      // 陽光：直射一次照引擎算，散射兩次以上讀預先算好的立體圖。平均往哪走的那一份讓朝太陽看比較亮
 						{
-							Q[0] = Q[0] + l * (J[68] * phs[k][0] * exp(-od)); E = E + l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y), (J[48] > 0 ? sun : moon).z) * AzrVolSun_Side(fc)); continue;
+							static const float FwdK = getenv("AZR_FWD") ? atof(getenv("AZR_FWD")) : 1.f; Q[0] = Q[0] + l * (J[68] * (phs[k][0] * exp(-od) + FwdK * AzrVolSun_Fwd(dot(d, u), .75f * od))); E = E + l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y), (J[48] > 0 ? sun : moon).z) * AzrVolSun_Side(fc)); continue;
 						}
 						for (int m = 0; m < OCT; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < OCT; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
@@ -361,10 +361,10 @@ static void shadowmap(const char* in, const char* out, int n)
 // 雲底下的空氣曬得到幾成太陽（同 AzrCloudPass.usf 的 LitCS）：工作檔 3 個 float＝往太陽的方向；輸出 9 個 float（第九個＝雲打散後漏到雲底下的光）
 static void litmean(const char* in, const char* out)
 {
-	float q[3], o[9] = {}; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 3, f) != 3) exit(3); fclose(f); std::vector<float> r(8 * 144); int c[8] = {};      // 只算不在雲裡的點（r＝−1 是雲裡）
-	tx::par(8 * 144, [&](int i) { auto M = F3((i % 12 + .5f) / 12 * AZRV_L, (i / 12 % 12 + .5f) / 12 * AZRV_L, i / 144 * 700.f); r[i] = AzrVol_Dist(M, 2 * AZRV_VOX, 0) > 0 ? -1.f : AzrSea_TauN(M, F3(q[0], q[1], q[2]), 600, 0); });
-	for (int i = 0; i < 8 * 144; i++) if (r[i] >= 0) { const float d = exp(-r[i]); o[i / 144] += d; c[i / 144]++; if (i < 144) o[8] += 16.94f * q[2] * (1 / (1 + 1.447f * r[i] * pow(std::max(q[2], .001f), .268f)) - d) / 144; } for (int j = 0; j < 8; j++) o[j] = c[j] ? o[j] / c[j] : 1; o[8] = std::max(o[8], 0.f);
-	f = fopen(out, "wb"); fwrite(o, 4, 9, f); fclose(f);
+	float q[3], o[10] = {}; FILE* f = fopen(in, "rb"); if (!f || fread(q, 4, 3, f) != 3) exit(3); fclose(f); std::vector<float> r(8 * 144), up(144); int c[8] = {};      // 只算不在雲裡的點（r＝−1 是雲裡）
+	tx::par(8 * 144, [&](int i) { auto M = F3((i % 12 + .5f) / 12 * AZRV_L, (i / 12 % 12 + .5f) / 12 * AZRV_L, i / 144 * 700.f); r[i] = AzrVol_Dist(M, 2 * AZRV_VOX, 0) > 0 ? -1.f : AzrSea_TauN(M, F3(q[0], q[1], q[2]), 600, 0); if (i < 144) up[i] = AzrSea_TauN(M, F3(0, 0, 1), 200, 0); });
+	for (int i = 0; i < 8 * 144; i++) if (r[i] >= 0) { const float d = exp(-r[i]); o[i / 144] += d; c[i / 144]++; if (i < 144) o[8] += 16.94f * q[2] * (1 / (1 + 1.447f * r[i] * pow(std::max(q[2], .001f), .268f)) - d) / 144; } for (int j = 0; j < 8; j++) o[j] = c[j] ? o[j] / c[j] : 1; o[8] = std::max(o[8], 0.f); for (float t : up) o[9] += 1 / (1 + .12f * t) / 144;
+	f = fopen(out, "wb"); fwrite(o, 4, 10, f); fclose(f);
 }
 #endif
 int main(int argc, char** v)      // 雲只讀一次，之後每行一格：工作檔 輸出 ue|pt 光子數
