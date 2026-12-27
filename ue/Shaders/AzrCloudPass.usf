@@ -626,7 +626,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AzrPDetail = Detail;
 			// 這條視線的雲平均多遠：照「看得到多少」平均。引擎照「走了幾公尺」平均，前面的雲擋掉 98% 之後，後面一百公里的雲還是把平均拉到幾十公里外，近處的灰雲就罩上一層遠方的白霧
 			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
-			[branch] if (FwdK > 0.0 && SunVol.z > 0.0) o.Sky += (e0 * AzrVolSun_Fwd(dot(d, L0), 0.75 * x0, pix) + e1 * AzrVolSun_Fwd(dot(d, L1), 0.75 * x1, pix)) * (FwdK * alb / AZR_SL_ALBEDO);      // 逆光的雲邊：轉過一兩次小彎、還是朝前走的陽光。.75＝光會往薄的那邊漏，實際擋掉的比直直量的少（對光子追蹤配的，15:48）【提案】
+			[branch] if (FwdK > 0.0 && SunVol.z > 0.0) o.Sky += (e0 * AzrVolSun_Fwd(dot(d, L0), 0.75 * x0, pl) + e1 * AzrVolSun_Fwd(dot(d, L1), 0.75 * x1, pl)) * (FwdK * alb / AZR_SL_ALBEDO);      // 逆光的雲邊：轉過一兩次小彎、還是朝前走的陽光。.75＝光會往薄的那邊漏，實際擋掉的比直直量的少（對光子追蹤配的，15:48）【提案】
 			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; layW = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
 		}
@@ -868,7 +868,9 @@ float3 AzrP_AirDir(float3 dir)
 float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 {
 	float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam), prev = 0.0, front = 0.0, back = 0.0;
-	float tEnd = min(length(SvPositionToTranslatedWorld(float4(sv, max(SceneDepth.Load(int3(sv, 0)).r, 1e-12), 1.0)) - cam) * 0.01, 300000.0), tCloud = DistTex.Load(int3(px, 0)), c = dot(dir.xy, dir.xy) / 12720000.0;
+	float tEnd = min(length(SvPositionToTranslatedWorld(float4(sv, max(SceneDepth.Load(int3(sv, 0)).r, 1e-12), 1.0)) - cam) * 0.01, 300000.0), tCloud = 0.0, c = dot(dir.xy, dir.xy) / 12720000.0;
+	// 雲多遠取相鄰四點平均：雲每格只算四分之一的點，四點起點不同，遠雲的距離會差幾十公里；太陽旁空氣很亮，扣的量跟著一點紅一點藍，海平線上變成網點（12-27，17:50）
+	{ float n = 0.0; for (int k = 0; k < 4; k++) { const float q = DistTex.Load(int3(px + int2(k & 1, k >> 1), 0)); if (q > 0.0 && q < 1.0e6) { tCloud += q; n += 1.0; } } tCloud = n > 0.0 ? tCloud / n : DistTex.Load(int3(px, 0)); }
 	const float3 look = AzrP_AirDir(dir);
 	[branch] if (AirSize.x > 0.0)
 	{
