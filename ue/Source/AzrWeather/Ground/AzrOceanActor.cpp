@@ -39,7 +39,7 @@ namespace
 		NDisplace(TEXT("OceanDisplaceRangeM")), NPackWave(TEXT("OceanPackWave")), NPackShape(TEXT("OceanPackShape")),
 		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm"));
 	// 省海面的時間：預設都是 0（照舊），等 ROG 量過、並排過才改預設
-	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 0, TEXT("雲層、攝影兩位專家看過 10 秒連續片才改預設 1（靜態圖 ROG 12-27 同格差在雜訊內）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
+	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 1, TEXT("預設 1（兩位專家 12-27 看過 ROG 兩段平飛）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半。隨時可切，切的那一格會重建"));
 	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 0, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；2＝再加上：太陽 9 度以下、夜裡，島的倒影只走一遍（畫面會有一點不同，要並排看過）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 0, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanIsleCol(TEXT("azr.OceanIsleCol"), 0, TEXT("日落、夜晚島的倒影：1＝映出島真正的顏色（抓畫面上那座山，畫面外照天光和太陽算）；0＝照舊，只映一點空氣的顏色"));
