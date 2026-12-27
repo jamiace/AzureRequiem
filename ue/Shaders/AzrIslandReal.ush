@@ -196,12 +196,13 @@ static const float AZR_ISL_SHORE = 1.0;      // 陡岸換成濕岩石；0＝原�
 // SteepK＝AzrIsland_SteepK      //cu41
 static const float AZR_ISL_GREEN = 1.0;      // 岩面的綠化：站得住土的地方長回草皮、交界碎開、草收掉螢光綠；0＝原樣【提案】      //cu43
 // 草坡斜對著鏡頭時，溝紋和色斑會被壓成順著坡的亮暗長條：越斜越收淡（1＝不收）；岩面、緩地不動【提案】      //cu59
+static const float AZR_ISL_LOW = 1.0;      // 貼著緩坡斜看時，也收掉平貼的花紋、換成立體草叢；0＝只有陡坡換【提案】
 float AzrIsland_Graze(float3 N, float3 Wcm, float3 Cam, float Wall)      //cu59
 {      //cu59
 #if LUMEN_CARD_CAPTURE      //cu59
 	return 1.0;      //cu59
 #else      //cu59
-	return lerp(1.0, smoothstep(0.12, 0.60, abs(dot(N, normalize(Wcm - Cam)))), AZR_ISL_STRETCH * (1.0 - Wall) * smoothstep(0.96, 0.86, N.z));      //cu59
+	return lerp(1.0, smoothstep(0.12, 0.60, abs(dot(N, normalize(Wcm - Cam)))), AZR_ISL_STRETCH * (1.0 - Wall) * max(AZR_ISL_LOW, smoothstep(0.96, 0.86, N.z)));      //cu59
 #endif      //cu59
 }      //cu59
 // 岩體在哪裡（0.5 左右是邊）：和 tools/ue/island_rock.py 的 masses 同一條式子，要一起改      //cu63
@@ -225,7 +226,117 @@ float4 AzrIsland_Chunk(float3 q)      //cu64
 	}      //cu64
 	return float4(AzrIsland_Hash(id + int2(7, 901)) - 0.5, AzrIsland_Hash(id + int2(401, 3)) - 0.5, AzrIsland_Hash(id + int2(83, 211)) - 0.5, saturate(3.0 * (sqrt(d2) - sqrt(d1))));      //cu64
 }      //cu64
-AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK)      //cu41
+// ---- 少讀圖的版本（azr.IsleGround 4）【提案】：同一條式子，換掉三件浪費的事
+//   1. 起伏的坡度：以前同一張圖讀三個位置相減，現在讀先算好的坡度圖（tools/ue/make_island_slope.py），一次就有高低和兩個方向的坡度
+//   2. 乘上去是 0 的東西不算：緩坡不算岩體、岩塊、崖面的岩層；兩個方向混合時不讀權重 0 的那邊
+//   3. 近看的草叢、石塊：每格 5 次亂數改成一次拿 3 個（Jarzynski & Olano, Hash Functions for GPU Rendering, JCGT 2020 的 pcg3d）
+//   太陽的亮暗沒有存進任何圖
+static const float AZR_ISL_FOOT = 1.0;      // 坡度看多寬：1＝和以前相減的距離一樣
+static const float AZR_ISL_SLOPE_G = 48.0;      // 和 make_island_slope.py 的 RANGE 一樣
+static const float AZR_ISL_SLOPE_B = 84.0;
+struct AzrIslandTexS { float v; float2 d; };      // v＝高低、d＝貼圖座標每走一整張圖變多少
+// 和 AzrIsland_Tap 一樣的分塊、一樣的接合；foot＝要看多寬的坡度（貼圖座標），太細的起伏交給 mip 平均掉
+AzrIslandTexS AzrIsland_TapS(Texture2D T, SamplerState S, float range, float2 uv, float2 gx, float2 gy, float foot)
+{
+	AzrIslandTexS O; O.v = 0.5; O.d = float2(0.0, 0.0);
+	float lx = dot(gx, gx), ly = dot(gy, gy), keep = 1.0 - smoothstep(0.03, 0.16, max(lx, ly));
+	if (keep <= 0.0) return O;
+	gx = gx * max(1.0, foot / sqrt(max(lx, 1e-12))); gy = gy * max(1.0, foot / sqrt(max(ly, 1e-12)));
+	float k = 8.0 * (0.65 * AzrIsland_Noise(uv * 0.83 + 3.7) + 0.35 * AzrIsland_Noise(uv * 2.17 + 11.3)), i = floor(k), f = k - i;
+	float4 a = float4(0.0, 0.0, 0.0, 0.0), b = a;
+	if (f < 0.85) a = T.SampleGrad(S, uv + float2(AzrIsland_Hash(int2(int(i), 71)), AzrIsland_Hash(int2(int(i), 173))), gx, gy);
+	if (f > 0.15) b = T.SampleGrad(S, uv + float2(AzrIsland_Hash(int2(int(i) + 1, 71)), AzrIsland_Hash(int2(int(i) + 1, 173))), gx, gy);
+	float4 r = f <= 0.15 ? a : f >= 0.85 ? b : lerp(a, b, smoothstep(0.25, 0.75, f - 0.2 * (a.x + a.w - b.x - b.w) * smoothstep(0.15, 0.35, f) * smoothstep(0.85, 0.65, f)));
+	O.v = lerp(0.5, r.x, keep); O.d = float2(r.y - 0.5, r.z - 0.5) * (2.0 * range * keep);
+	return O;
+}
+// 從上往下貼：每走 1 公尺（東、北）變多少
+float2 AzrIsland_TopD(Texture2D T, SamplerState S, float range, AzrIslandP P, float sc, float2 cs, float foot)
+{
+	float2 d = AzrIsland_TapS(T, S, range, float2(P.m.x * cs.x - P.m.y * cs.y, P.m.x * cs.y + P.m.y * cs.x) / sc, float2(P.mx.x * cs.x - P.mx.y * cs.y, P.mx.x * cs.y + P.mx.y * cs.x) / sc, float2(P.my.x * cs.x - P.my.y * cs.y, P.my.x * cs.y + P.my.y * cs.x) / sc, foot / sc).d;
+	return float2(d.x * cs.x + d.y * cs.y, d.y * cs.x - d.x * cs.y) / sc;
+}
+// 從側面貼：x＝高低、y＝沿著壁面走 1 公尺變多少（兩個方向照權重走）、z＝往上 1 公尺變多少
+float3 AzrIsland_SideD(Texture2D T, SamplerState S, float range, AzrIslandP P, float wx, float sc, float o, float yh, float sk, float foot)
+{
+	float3 r = float3(0.0, 0.0, 0.0); float gx = P.hx, gy = P.hy;
+	if (wx < 0.98) { AzrIslandTexS a = AzrIsland_TapS(T, S, range, float2(P.m.y + sk * P.h, -P.h * yh) / sc + o, float2(P.mx.y + sk * gx, -gx * yh) / sc, float2(P.my.y + sk * gy, -gy * yh) / sc, foot / sc); r += (1.0 - wx) * float3(a.v, a.d.x * (1.0 - wx) / sc, (a.d.x * sk - a.d.y * yh) / sc); }
+	if (wx > 0.02) { AzrIslandTexS b = AzrIsland_TapS(T, S, range, float2(P.m.x + sk * P.h, -P.h * yh) / sc + o + 0.5, float2(P.mx.x + sk * gx, -gx * yh) / sc, float2(P.my.x + sk * gy, -gy * yh) / sc, foot / sc); r += wx * float3(b.v, b.d.x * wx / sc, (b.d.x * sk - b.d.y * yh) / sc); }
+	return r / ((wx < 0.98 ? 1.0 - wx : 0.0) + (wx > 0.02 ? wx : 0.0));
+}
+float AzrIsland_Ridge(float a) { return 1.0 - abs(2.0 * a - 1.0); }
+// 岩塊：x＝AzrIsland_Crag 的值、y＝沿壁面走 2.5 公尺差多少、z＝往上 2.5 公尺差多少
+float3 AzrIsland_CragD(Texture2D MG, Texture2D MB, SamplerState S, AzrIslandP P, float wx, float brk)
+{
+	const float d = 2.5;
+	float3 a = AzrIsland_SideD(MG, S, AZR_ISL_SLOPE_G, P, wx, 430.0, 0.13, 0.80, 0.22, 0.0), b = AzrIsland_SideD(MG, S, AZR_ISL_SLOPE_G, P, wx, 137.0, 0.41, 0.90, -0.13, 0.0), c = AzrIsland_SideD(MG, S, AZR_ISL_SLOPE_G, P, wx, 47.0, 0.77, 1.0, 0.0, AZR_ISL_FOOT * d), e = AzrIsland_SideD(MB, S, AZR_ISL_SLOPE_B, P, wx, 17.0, 0.31, 1.0, 0.0, AZR_ISL_FOOT * d);
+	float ra = AzrIsland_Ridge(a.x), rb = AzrIsland_Ridge(b.x);
+	return float3(ra * 24.0 + brk * (rb * 8.0 + c.x * 3.2) + e.x * 0.5,
+		(AzrIsland_Ridge(a.x + a.y * d) - ra) * 24.0 + brk * ((AzrIsland_Ridge(b.x + b.y * d) - rb) * 8.0 + c.y * d * 3.2) + e.y * d * 0.5,
+		(AzrIsland_Ridge(a.x + a.z * d) - ra) * 24.0 + brk * ((AzrIsland_Ridge(b.x + b.z * d) - rb) * 8.0 + c.z * d * 3.2) + e.z * d * 0.5);
+}
+// AzrIsland_Gully 的同一條式子：兩層各讀一次（以前各兩次）。gu、gh＝u、h 對畫面兩個方向的差
+float2 AzrIsland_GullyD(Texture2D MG, SamplerState S, float u, float h, float seed, float2 gu, float2 gh)
+{
+	float4 qa = MG.SampleGrad(S, float2(u / 1500.0 + seed, h / 5200.0), float2(gu.x / 1500.0, gh.x / 5200.0), float2(gu.y / 1500.0, gh.y / 5200.0)), qb = MG.SampleGrad(S, float2(u / 380.0 + 2.0 * seed, h / 2300.0), float2(gu.x / 380.0, gh.x / 2300.0), float2(gu.y / 380.0, gh.y / 2300.0));
+	float a = AzrIsland_Ridge(qa.x), a1 = AzrIsland_Ridge(qa.x + 0.010 * 2.0 * AZR_ISL_SLOPE_G * (qa.y - 0.5)), b = AzrIsland_Ridge(qb.x), b1 = AzrIsland_Ridge(qb.x + 0.012 * 2.0 * AZR_ISL_SLOPE_G * (qb.y - 0.5));
+	return float2(a * 0.62 + b * 0.38, (a1 - a) * 70.0 / 15.0 + (b1 - b) * 20.0 / 4.6);
+}
+// AzrIsland_Forest 的同一條式子：用不到的那一半雜訊不算；scar＝外面已經算好的 AzrIsland_Scar(m) * smoothstep(0.92, 0.80, nz)
+float AzrIsland_ForestF(float2 m, float h, float nz, float scar)
+{
+	float high = smoothstep(950.0, 1350.0, h), k = smoothstep(8.0, 60.0, h) * smoothstep(0.60, 0.71, nz) * (1.0 - scar) * lerp(1.0, lerp(0.62, 1.0, smoothstep(0.70, 0.84, nz)), AZR_ISL_EARTH), n = 0.0;
+	if (k <= 0.0) return 0.0;
+	if (high < 1.0) n = 0.55 * AzrIsland_Noise(m / 1300.0) + 0.3 * AzrIsland_Noise(m / 370.0 + 17.0) + 0.15 * AzrIsland_Noise(m / 110.0 + 53.0);
+	if (high > 0.0) n = lerp(n, 0.40 * AzrIsland_Noise(m / 610.0 + 61.0) + 0.35 * AzrIsland_Noise(m / 170.0 + 29.0) + 0.25 * AzrIsland_Noise(m / 58.0 + 83.0), high);
+	n += 0.10 * smoothstep(150.0, 700.0, h) + 0.10 * smoothstep(0.92, 0.80, nz) * (1.0 - AZR_ISL_EARTH);
+	return smoothstep(lerp(0.40, 0.70, high), lerp(0.52, 0.78, high), n) * k;
+}
+// 一格一次拿三個 0～1 的亂數
+float3 AzrIsland_Hash3(int x, int y, int z)
+{
+	uint a = uint(x) * 1664525u + 1013904223u, b = uint(y) * 1664525u + 1013904223u, c = uint(z) * 1664525u + 1013904223u;
+	a += b * c; b += c * a; c += a * b;
+	a ^= a >> 16; b ^= b >> 16; c ^= c >> 16;
+	a += b * c; b += c * a; c += a * b;
+	return float3(float(a >> 8), float(b >> 8), float(c >> 8)) / 16777215.0;
+}
+// 下面三個和 AzrIsland_Tuft、Tuft3、Chunk 同一條式子，只換亂數：大小、疏密、高低一樣，每一叢的位置不同
+float3 AzrIsland_TuftF(float2 q)
+{
+	int2 c = int2(floor(q)); float2 f = q - floor(q); float3 r = float3(0.0, 0.0, 0.0);
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)
+	{
+		float3 k = AzrIsland_Hash3(c.x + i, c.y + j, 7); float w = 0.42 + 0.46 * k.z;
+		float2 d = f - float2(float(i) + 0.15 + 0.7 * k.x, float(j) + 0.15 + 0.7 * k.y); float t = 1.0 - dot(d, d) / (w * w), h = t * (0.55 + 0.45 * k.x);
+		if (h > r.x) r = float3(h, d.x / w, d.y / w);
+	}
+	return r;
+}
+float4 AzrIsland_Tuft3F(float3 q, float3 v)
+{
+	int cx = int(floor(q.x)), cy = int(floor(q.y)), cz = int(floor(q.z)); float3 f = q - float3(float(cx), float(cy), float(cz)); float4 r = float4(0.0, 0.0, 0.0, 0.0);
+	for (int l = -1; l <= 1; l++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)
+	{
+		float3 k = AzrIsland_Hash3(cx + i, cy + j, cz + l); float w = 0.42 + 0.36 * frac(k.x * 61.0 + k.y);      // 第四、五個亂數從前三個的尾數拿
+		float3 d = f - float3(float(i) + 0.15 + 0.7 * k.x, float(j) + 0.15 + 0.7 * k.y, float(l) + 0.15 + 0.7 * k.z); float dv = dot(d, v), t = 1.0 - (dot(d, d) - 0.8 * dv * dv) / (w * w), h = t * (0.55 + 0.45 * frac(k.y * 61.0 + k.z)) * saturate(5.0 - 4.0 * length(d)); d = d - v * (0.8 * dv);
+		if (h > r.x) r = float4(h, d.x / w, d.y / w, d.z / w);
+	}
+	return r;
+}
+float4 AzrIsland_ChunkX(float3 q, const bool Fast)
+{
+	if (!Fast) return AzrIsland_Chunk(q);
+	int cx = int(floor(q.x)), cy = int(floor(q.y)), cz = int(floor(q.z)); float3 f = q - float3(float(cx), float(cy), float(cz)), id = float3(0.0, 0.0, 0.0); float d1 = 9.0, d2 = 9.0;
+	for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)
+	{
+		float3 h = AzrIsland_Hash3(cx + i, cy + j, cz + k), o = float3(float(i), float(j), float(k)) + h - f; float d = dot(o, o);
+		if (d < d1) { d2 = d1; d1 = d; id = h; } else if (d < d2) d2 = d;
+	}
+	return float4(frac(id.y * 61.0 + id.z) - 0.5, frac(id.z * 61.0 + id.x) - 0.5, frac(id.x * 61.0 + id.y) - 0.5, saturate(3.0 * (sqrt(d2) - sqrt(d1))));
+}
+// Fast＝固定寫 true 或 false（編譯時就決定，兩種材質各只留一半）；MG、MB＝坡度圖，Fast＝false 時沒有用到
+AzrIslandOut AzrIsland_SurfaceX(Texture2D Map, Texture2D MG, Texture2D MB, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK, const bool Fast, float Near)      //cu41
 {
 	AzrIslandOut O; AzrIslandP P;
 	float2 m = Wcm.xy * 0.01;
@@ -235,17 +346,21 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	float3 N = normalize(N0);
 	float macro = AzrIsland_Top(Map, S, P, 5200.0, AZR_ISL_R4).x, mid = AzrIsland_Top(Map, S, P, 310.0, AZR_ISL_R2).x, fine = AzrIsland_Top(Map, S, P, 41.0, AZR_ISL_R1).y, grit = AzrIsland_Top(Map, S, P, 9.0, AZR_ISL_R4).x;
 	float fine0 = fine, grit0 = grit;      // 草叢的位置用原本的值推，混合比例變了也不會動      //cu41
+#if !LUMEN_CARD_CAPTURE
+	{ float lw = 0.8 * AZR_ISL_LOW * smoothstep(0.50, 0.15, abs(dot(N, normalize(Wcm - Cam)))) * smoothstep(0.80, 0.90, N.z); fine = lerp(fine, 0.5, lw); grit = lerp(grit, 0.5, lw); }      // 斜看的緩坡，多遠都一樣：平貼的細紋會壓成一筆一筆【提案】
+#endif
 	// 露出石頭的地方：很陡（約 50 度以上）、新崩塌的疤、陡坡上零星的岩塊；其餘都長草木
-	float steep = smoothstep(0.86, 0.72, N.z), scar = AzrIsland_Scar(m) * smoothstep(0.92, 0.80, N.z);
+	float steep = smoothstep(0.86, 0.72, N.z), scar = 0.0, massF = 0.0;
+	if (!Fast || N.z < 0.92) { scar = AzrIsland_Scar(m) * smoothstep(0.92, 0.80, N.z); massF = AzrIsland_Mass(m); }
 	// 陡面用的平面座標：跟著高度斜著走，從上往下貼的花紋在直面上才不會拉成直條；緩坡（steep＝0）和以前一樣【提案】
 	float2 ms = m + steep * h * float2(0.83, -0.71);
-	float knob = smoothstep(0.66, 0.80, AzrIsland_Noise(ms / 63.0 + 5.0) * 0.6 + mid * 0.4) * steep;
+	float knob = Fast && steep <= 0.0 ? 0.0 : smoothstep(0.66, 0.80, AzrIsland_Noise(ms / 63.0 + 5.0) * 0.6 + mid * 0.4) * steep;
 	// 石頭只在岩體上，其餘是乾淨的草坡，除非很陡【提案】      //cu63
-	float massF = AzrIsland_Mass(m), rm = smoothstep(0.42, 0.52, massF), mass = AZR_ISL_SEP * steep * lerp(0.10, -0.10, rm); knob *= lerp(1.0, rm, AZR_ISL_SEP);      //cu63
+	float rm = smoothstep(0.42, 0.52, massF), mass = AZR_ISL_SEP * steep * lerp(0.10, -0.10, rm); knob *= lerp(1.0, rm, AZR_ISL_SEP);      //cu63
 	float rock = saturate(max(max(1.0 - smoothstep(0.56, 0.68, N.z + mass + (mid - 0.5) * 0.14 - 0.035 * AZR_ISL_EARTH), scar * smoothstep(0.25, 0.55, scar + (mid - 0.5) * 0.6) * lerp(1.0, 0.35 + 0.65 * rm, AZR_ISL_SEP)), 0.8 * knob));
 	float2 dh = abs(N0.xy) / max(length(N0.xy), 1e-4); float wx = smoothstep(0.35, 0.65, dh.y * dh.y), wall = smoothstep(0.22, 0.45, 1.0 - N.z) * rock;
 	// 2 km 內的陡坡（草坡也算）：細紋改從側面貼、草叢改成立體的（AzrIsland_Tuft3）。樹林、岩石、溝的位置都不動      //cu41
-	float wt = SteepK * smoothstep(0.80, 0.64, N.z), s3 = SteepK * smoothstep(0.93, 0.85, N.z), fineS = 0.5, gritS = 0.5;      //cu41
+	float wt = SteepK * smoothstep(0.80, 0.64, N.z), s3 = SteepK * max(smoothstep(0.93, 0.85, N.z), AZR_ISL_LOW * smoothstep(0.50, 0.25, abs(dot(N, normalize(Wcm - Cam))))), fineS = 0.5, gritS = 0.5;      //cu41
 	if (max(wt, s3) > 0.0)      //cu41
 	{      //cu41
 		fineS = AzrIsland_Side(Map, S, P, wx, 41.0, 0.0, 1.0, 0.0).y; gritS = AzrIsland_Side(Map, S, P, wx, 9.0, 0.2, 1.0, 0.0).x;      //cu41
@@ -261,43 +376,76 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	}
 	if (max(wt, s3) <= 0.0) { fine0 = fine; grit0 = grit; }      //cu41
 	// 起伏 → 法線（世界空間；遠處由貼圖的 mip 自然變平）
-	float d = 2.0, h0 = AzrIsland_Height(Map, S, P, rock);
-	float2 g = float2(AzrIsland_Height(Map, S, AzrIsland_Move(P, float2(d, 0.0), 0.0), rock) - h0, AzrIsland_Height(Map, S, AzrIsland_Move(P, float2(0.0, d), 0.0), rock) - h0) / d * (1.0 - 0.85 * wall);
+	float d = 2.0; float2 g;
+	if (Fast) g = (AzrIsland_TopD(MG, S, AZR_ISL_SLOPE_G, P, 610.0, AZR_ISL_R1, 0.0) * 14.0 + AzrIsland_TopD(MG, S, AZR_ISL_SLOPE_G, P, 97.0, AZR_ISL_R2, AZR_ISL_FOOT * d) * lerp(1.6, 5.0, rock) + AzrIsland_TopD(MB, S, AZR_ISL_SLOPE_B, P, 23.0, AZR_ISL_R3, AZR_ISL_FOOT * d) * lerp(0.35, 1.1, rock)) * (1.0 - 0.85 * wall);
+	else
+	{
+		float h0 = AzrIsland_Height(Map, S, P, rock);
+		g = float2(AzrIsland_Height(Map, S, AzrIsland_Move(P, float2(d, 0.0), 0.0), rock) - h0, AzrIsland_Height(Map, S, AzrIsland_Move(P, float2(0.0, d), 0.0), rock) - h0) / d * (1.0 - 0.85 * wall);
+	}
 	// 山坡的溝和稜：陡的地方深、緩的地方淺【提案】
 	float slope = smoothstep(0.06, 0.45, 1.0 - N.z) * smoothstep(4.0, 60.0, h);
 	// 溝會彎、會分岔、有的地方崩掉沒有溝：不是一條條整齊的布簾皺褶【提案】
-	float wr = 42.0 * (Map.Sample(S, float2((m.x + m.y) / 4200.0, h / 2600.0)).g - 0.5) + 5.0 * (mid - 0.5);      // 彎得比溝的寬度還多就會打結成捲紋
-	float slide = smoothstep(0.40, 0.62, Map.Sample(S, float2((m.x - m.y) / 2300.0 + 0.7, h / 900.0 + 0.2)).g * 0.7 + macro * 0.3);
-	float2 ga = AzrIsland_Gully(Map, S, m.x + 0.35 * m.y + wr, h, 0.17), gb = AzrIsland_Gully(Map, S, m.y - 0.35 * m.x + wr, h, 0.63);
+	float hi = smoothstep(750.0, 1200.0, h) * (1.0 - steep), wr = 5.0 * (mid - 0.5), slide = 1.0; float2 ga = float2(0.5, 0.0), gb = ga;
+	bool gOn = !Fast || slope > 0.0 || hi > 0.0 || rock > 0.0;      // 三個都是 0 的地方，溝紋乘上去全是 0
+	if (Fast && gOn)
+	{
+		float2 gm = float2(P.mx.x + P.mx.y, P.my.x + P.my.y), gh = float2(P.hx, P.hy);      // 每次取樣都自己給梯度，才能放在分支裡
+		wr += 42.0 * (MG.SampleGrad(S, float2((m.x + m.y) / 4200.0, h / 2600.0), float2(gm.x / 4200.0, gh.x / 2600.0), float2(gm.y / 4200.0, gh.y / 2600.0)).r - 0.5);
+		slide = smoothstep(0.40, 0.62, MG.SampleGrad(S, float2((m.x - m.y) / 2300.0 + 0.7, h / 900.0 + 0.2), float2((P.mx.x - P.mx.y) / 2300.0, gh.x / 900.0), float2((P.my.x - P.my.y) / 2300.0, gh.y / 900.0)).r * 0.7 + macro * 0.3);
+		if (wx > 0.0) ga = AzrIsland_GullyD(MG, S, m.x + 0.35 * m.y + wr, h, 0.17, float2(P.mx.x + 0.35 * P.mx.y, P.my.x + 0.35 * P.my.y), gh);
+		if (wx < 1.0) gb = AzrIsland_GullyD(MG, S, m.y - 0.35 * m.x + wr, h, 0.63, float2(P.mx.y - 0.35 * P.mx.x, P.my.y - 0.35 * P.my.x), gh);
+	}
+	if (!Fast) wr += 42.0 * (Map.Sample(S, float2((m.x + m.y) / 4200.0, h / 2600.0)).g - 0.5);      // 彎得比溝的寬度還多就會打結成捲紋
+	if (!Fast) slide = smoothstep(0.40, 0.62, Map.Sample(S, float2((m.x - m.y) / 2300.0 + 0.7, h / 900.0 + 0.2)).g * 0.7 + macro * 0.3);
+	if (!Fast) { ga = AzrIsland_Gully(Map, S, m.x + 0.35 * m.y + wr, h, 0.17); gb = AzrIsland_Gully(Map, S, m.y - 0.35 * m.x + wr, h, 0.63); }
 	// 橫向岩層：厚薄不一的硬岩凸出來、軟岩縮進去，微微傾斜
 	float hb = h + 0.045 * m.x - 0.03 * m.y + 14.0 * (macro - 0.5) + 3.0 * (mid - 0.5);      // 位移大過岩層厚度會繞成一圈圈的大理石紋，只能小小地動【提案】
+	float cliff = smoothstep(0.30, 0.55, 1.0 - N.z), ledge = 0.5, seg = 1.0;
+	bool bOn = !Fast || (rock < 1.0 && max(max(cliff, steep), rock) > 0.0);      // 整片是岩石的地方橫層已經關掉（AZR_ISL_BED 0），平緩的地方用不到
+	if (Fast && bOn)
+	{
+		float2 gm = float2(P.mx.x + P.mx.y, P.my.x + P.my.y), gn = float2(P.mx.x - P.mx.y, P.my.x - P.my.y), gb2 = float2(P.hx + 0.045 * P.mx.x - 0.03 * P.mx.y, P.hy + 0.045 * P.my.x - 0.03 * P.my.y), gk = steep * float2(P.hx, P.hy);
+		float bf = 0.62 * MG.SampleGrad(S, float2((m.x + m.y) / 5200.0, hb / 520.0), float2(gm.x / 5200.0, gb2.x / 520.0), float2(gm.y / 5200.0, gb2.y / 520.0)).r + 0.38 * MG.SampleGrad(S, float2((m.x - m.y) / 3100.0 + 0.3, hb / 170.0), float2(gn.x / 3100.0, gb2.x / 170.0), float2(gn.y / 3100.0, gb2.y / 170.0)).r;
+		float bk = smoothstep(0.34, 0.60, MG.SampleGrad(S, ms / 2600.0 + 0.37, (P.mx + gk.x * float2(0.83, -0.71)) / 2600.0, (P.my + gk.y * float2(0.83, -0.71)) / 2600.0).r * 0.65 + mid * 0.35);
+		ledge = lerp(0.5, smoothstep(0.30, 0.68, bf), 0.20 + 0.70 * bk);
+	}
+	if (!Fast)
+	{
 	float bed = 0.62 * Map.Sample(S, float2((m.x + m.y) / 5200.0, hb / 520.0)).g + 0.38 * Map.Sample(S, float2((m.x - m.y) / 3100.0 + 0.3, hb / 170.0)).g;
 	// 岩層不是畫上去的條紋：有的地方斷掉、崩掉、被碎石蓋住，只有一段一段看得出來【提案】
 	float brk = smoothstep(0.34, 0.60, Map.Sample(S, ms / 2600.0 + 0.37).g * 0.65 + mid * 0.35);
-	float ledge = lerp(0.5, smoothstep(0.30, 0.68, bed), 0.20 + 0.70 * brk), cliff = smoothstep(0.30, 0.55, 1.0 - N.z);
+	ledge = lerp(0.5, smoothstep(0.30, 0.68, bed), 0.20 + 0.70 * brk);
+	}
 	// 裸岩上的橫層沿著崖面約 100 m 就斷一段，不會一條線拉到底像梯田；草坡不變【提案】
-	float seg = 1.0; if (rock > 0.0) seg = lerp(1.0, smoothstep(0.38, 0.66, lerp(AzrIsland_Noise(float2(m.y / 105.0 + 3.0, hb / 46.0)), AzrIsland_Noise(float2(m.x / 105.0 + 3.0, hb / 46.0)), wx)), rock); ledge = lerp(0.5, ledge, seg * lerp(1.0, AZR_ISL_BED, rock));
+	if (rock > 0.0 && bOn) seg = lerp(1.0, smoothstep(0.38, 0.66, lerp(AzrIsland_Noise(float2(m.y / 105.0 + 3.0, hb / 46.0)), AzrIsland_Noise(float2(m.x / 105.0 + 3.0, hb / 46.0)), wx)), rock); ledge = lerp(0.5, ledge, seg * lerp(1.0, AZR_ISL_BED, rock));
 	float gz = AzrIsland_Graze(N, Wcm, Cam, wall);      //cu59
 	float gK = gz * lerp(1.0, 0.35, wall) * lerp(0.35, 1.0, slide) * lerp(1.0, lerp(1.0, 0.45, ledge), cliff);
 	float gully = lerp(0.5, lerp(gb.x, ga.x, wx), gK);      // 溝紋是直的長條：裸岩上收掉大半，稜溝交給地形本身
+	g = g * lerp(1.0, lerp(0.35, 1.0, gz), AZR_ISL_LOW * smoothstep(0.85, 0.93, N.z));      // 斜看的緩坡，小起伏的亮暗也會壓成長條【提案】
 	g += float2(ga.y * wx, gb.y * (1.0 - wx)) * slope * 0.30 * gK;
 	O.N = N - float3(g, 0.0) * lerp(0.45, 0.8, rock);
 	float crag = 18.0;
 	if (wall > 0.02)
 	{
 		float cb = lerp(0.25, 1.0, smoothstep(0.38, 0.62, AzrIsland_Side(Map, S, P, wx, 1150.0, 0.63, 1.0, 0.0).x));      // 有的地方碎、有的地方是整片平整的岩面
+		float cu, cv;
+		if (Fast) { float3 cd = AzrIsland_CragD(MG, MB, S, P, wx, cb); crag = cd.x; cu = cd.y; cv = cd.z; }
+		else
+		{
 		crag = AzrIsland_Crag(Map, S, P, wx, cb);
-		float cu = AzrIsland_Crag(Map, S, AzrIsland_Move(P, float2(wx, 1.0 - wx) * 2.5, 0.0), wx, cb) - crag, cv = AzrIsland_Crag(Map, S, AzrIsland_Move(P, float2(0.0, 0.0), 2.5), wx, cb) - crag;
+		cu = AzrIsland_Crag(Map, S, AzrIsland_Move(P, float2(wx, 1.0 - wx) * 2.5, 0.0), wx, cb) - crag; cv = AzrIsland_Crag(Map, S, AzrIsland_Move(P, float2(0.0, 0.0), 2.5), wx, cb) - crag;
+		}
 		O.N -= (float3(wx, 1.0 - wx, 0.0) * cu + float3(0.0, 0.0, 1.0) * cv) / 2.5 * lerp(0.38, 0.22, AZR_ISL_SEP) * wall;      // 岩塊的形狀交給網格，圓的花紋收小，平面和折角才看得出來      //cu62
 	}
 	O.N = normalize(O.N);
 
-	float forest = AzrIsland_Forest(m, h, N.z);
+	float forest = Fast ? AzrIsland_ForestF(m, h, N.z, scar) : AzrIsland_Forest(m, h, N.z);
 	// 乾草和青草慢慢交雜，不是兩色迷彩：大中小尺度一起決定，溝裡濕、稜線和高處乾
 #if LUMEN_CARD_CAPTURE
 	float midR = mid;
 #else
-	float midR = lerp(0.5, mid, 1.0 - AZR_ISL_STRETCH * (1.0 - wall) * smoothstep(0.96, 0.86, N.z));      // 粗糙度用的：不看鏡頭，五個輸出一次算完時才會和分開算一模一樣
+	float midR = lerp(0.5, mid, 1.0 - AZR_ISL_STRETCH * (1.0 - wall) * max(AZR_ISL_LOW, smoothstep(0.96, 0.86, N.z)));      // 粗糙度用的：不看鏡頭，五個輸出一次算完時才會和分開算一模一樣
 #endif
 	mid = lerp(0.5, mid, gz);      //cu59
 	float n27 = lerp(0.5, AzrIsland_Noise(ms / 27.0 + 9.0), lerp(0.25, 1.0, gz)), damp = 0.30 * mid + 0.22 * AzrIsland_Noise(ms / 730.0 + 41.0) + 0.20 * n27 + 0.28 * fine + 0.35 * slope * (gully - 0.5);
@@ -309,40 +457,50 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	float3 c = lerp(grass, straw, dry);
 	c = lerp(c, soil, 0.6 * smoothstep(0.50, 0.80, mid * 0.35 + fine * 0.35 + grit * 0.3) * lerp(1.0, 0.35, steep));
 	// 高處台地的疏密：窪地青綠、小丘頂枯黃、一片片深色石楠灌叢、風大的地方露出土和碎石【提案】
-	float hi = smoothstep(750.0, 1200.0, h) * (1.0 - steep), pa = 0.45 * AzrIsland_Noise(m / 1150.0 + 71.0) + 0.33 * AzrIsland_Noise(m / 290.0 + 23.0) + 0.22 * AzrIsland_Noise(m / 83.0 + 47.0);
-	float heath = smoothstep(0.50, 0.68, 0.72 * pa + 0.16 * n27 + 0.12 * grit + 0.10 * (0.5 - gully)) * hi, lush = smoothstep(0.52, 0.30, pa + 0.12 * (fine - 0.5)) * hi, bare = smoothstep(0.60, 0.82, 0.45 * AzrIsland_Noise(m / 420.0 + 91.0) + 0.30 * n27 + 0.25 * mid) * hi;
+	float heath = 0.0;
+	if (!Fast || hi > 0.0)
+	{
+	float pa = 0.45 * AzrIsland_Noise(m / 1150.0 + 71.0) + 0.33 * AzrIsland_Noise(m / 290.0 + 23.0) + 0.22 * AzrIsland_Noise(m / 83.0 + 47.0);
+	heath = smoothstep(0.50, 0.68, 0.72 * pa + 0.16 * n27 + 0.12 * grit + 0.10 * (0.5 - gully)) * hi; float lush = smoothstep(0.52, 0.30, pa + 0.12 * (fine - 0.5)) * hi, bare = smoothstep(0.60, 0.82, 0.45 * AzrIsland_Noise(m / 420.0 + 91.0) + 0.30 * n27 + 0.25 * mid) * hi;
 	c = lerp(c, lerp(float3(0.040, 0.060, 0.020), float3(0.070, 0.088, 0.032), fine), 0.62 * lush);
 	c = lerp(c, lerp(float3(0.030, 0.036, 0.017), float3(0.064, 0.058, 0.030), 0.5 * fine + 0.5 * grit), 0.72 * heath);
 	c = lerp(c, lerp(float3(0.095, 0.070, 0.050), float3(0.150, 0.122, 0.095), grit), 0.55 * bare);
+	}
 	// 陡坡的灌叢：一叢叢深綠夾著亮一點的草，沿著岩層的平台連成一條條綠帶
 	float bush = smoothstep(0.36, 0.60, 0.42 * n27 + 0.30 * fine + 0.28 * mid + 0.16 * (ledge - 0.5)) * steep;
 	// 岩體之間的陡草坡：一片片矮灌叢，靠近岩體腳下再撒深色落石；背光時沒有陽光畫出起伏，要靠底色才不會像一片平板【提案】      //cu64
-	float apron = AZR_ISL_SEP * steep * (1.0 - rm) * smoothstep(20.0, 60.0, h), scrub = apron * smoothstep(0.46, 0.54, 0.45 * AzrIsland_Noise(ms / 96.0 + 15.0) + 0.35 * AzrIsland_Noise(ms / 33.0 + 57.0) + 0.20 * fine);      //cu64
-	float talus = apron * lerp(0.35, 1.0, smoothstep(0.26, 0.42, massF)) * smoothstep(0.52, 0.60, 0.6 * AzrIsland_Noise(ms / 13.0 + 3.0) + 0.4 * AzrIsland_Noise(ms / 41.0 + 27.0));      //cu64
+	float apron = AZR_ISL_SEP * steep * (1.0 - rm) * smoothstep(20.0, 60.0, h), scrub = 0.0, talus = 0.0;
+	if (!Fast || apron > 0.0)
+	{
+	scrub = apron * smoothstep(0.46, 0.54, 0.45 * AzrIsland_Noise(ms / 96.0 + 15.0) + 0.35 * AzrIsland_Noise(ms / 33.0 + 57.0) + 0.20 * fine);      //cu64
+	talus = apron * lerp(0.35, 1.0, smoothstep(0.26, 0.42, massF)) * smoothstep(0.52, 0.60, 0.6 * AzrIsland_Noise(ms / 13.0 + 3.0) + 0.4 * AzrIsland_Noise(ms / 41.0 + 27.0));      //cu64
+	}
 	bush = max(bush, scrub);      //cu64
 	c = lerp(c, lerp(float3(0.020, 0.034, 0.011), float3(0.044, 0.064, 0.020), fine * 0.6 + grit * 0.4) * lerp(1.0, 0.62, scrub), lerp(0.85, 0.95, scrub) * bush);
 	// 草地上零星的矮灌叢：邊緣散開，不是一塊塊貼上去的色斑
-	c = lerp(c, float3(0.026, 0.040, 0.014), 0.40 * smoothstep(0.62, 0.84, AzrIsland_Noise(m / 7.0 + 13.0) * 0.45 + n27 * 0.25 + 0.30 * grit) * (1.0 - steep) * smoothstep(6.0, 30.0, h));
+	if (!Fast || (steep < 1.0 && h > 6.0)) c = lerp(c, float3(0.026, 0.040, 0.014), 0.40 * smoothstep(0.62, 0.84, AzrIsland_Noise(m / 7.0 + 13.0) * 0.45 + n27 * 0.25 + 0.30 * grit) * (1.0 - steep) * smoothstep(6.0, 30.0, h));
 	// 紅土：海拔 200 公尺以下的陡坡，一片有一片沒有，越低越多      //cu53
-	float red = AZR_ISL_EARTH * smoothstep(230.0, 70.0, h + 130.0 * (macro - 0.5) + 50.0 * (mid - 0.5)) * smoothstep(5.0, 14.0, h) * smoothstep(0.95, 0.84, N.z) * smoothstep(0.40, 0.60, 0.55 * AzrIsland_Noise(ms / 310.0 + 37.0) + 0.25 * AzrIsland_Noise(ms / 74.0 + 11.0) + 0.20 * fine);      //cu53
+	float red = AZR_ISL_EARTH * smoothstep(230.0, 70.0, h + 130.0 * (macro - 0.5) + 50.0 * (mid - 0.5)) * smoothstep(5.0, 14.0, h) * smoothstep(0.95, 0.84, N.z);      //cu53
+	if (!Fast || red > 0.0) red *= smoothstep(0.40, 0.60, 0.55 * AzrIsland_Noise(ms / 310.0 + 37.0) + 0.25 * AzrIsland_Noise(ms / 74.0 + 11.0) + 0.20 * fine);
 	float3 redc = lerp(float3(0.082, 0.038, 0.025), float3(0.168, 0.078, 0.048), 0.5 * mid + 0.5 * grit);      //cu53
 	{ float gy = dot(c, float3(0.30, 0.59, 0.11)); c = lerp(c, gy * lerp(1.0, 0.80, smoothstep(0.96, 0.84, N.z)) * lerp(float3(0.90, 1.08, 0.48), float3(1.22, 1.00, 0.58), smoothstep(0.15, 0.70, dry)), 0.60 * AZR_ISL_EARTH); }      // 草收掉螢光綠，乾的地方偏黃褐      //cu53
 	c = lerp(c, redc, 0.80 * red * (1.0 - 0.75 * bush));      //cu53
 	c = lerp(c, lerp(float3(0.018, 0.030, 0.010), float3(0.020, 0.029, 0.011), AZR_ISL_EARTH) * (0.7 + 0.6 * fine), forest);      //cu53
 	// 岩壁：順著高度一層一層，亮暗岩交錯
-	float strata = lerp(0.5, Map.Sample(S, float2((m.x + m.y) / 1600.0, hb / 90.0)).g, (0.35 + 0.65 * seg) * AZR_ISL_BED);
+	bool rOn = !Fast || rock > 0.0 || talus > 0.0;      // 沒有石頭的地方，下面的岩壁顏色乘上去是 0
+	float strata = 0.5; if (!Fast || AZR_ISL_BED > 0.0) strata = lerp(0.5, Map.Sample(S, float2((m.x + m.y) / 1600.0, hb / 90.0)).g, (0.35 + 0.65 * seg) * AZR_ISL_BED);
 	float3 rk = lerp(float3(0.060, 0.052, 0.048), float3(0.185, 0.155, 0.128), saturate(strata * 0.4 + mid * 0.35 + grit * 0.45 - 0.1));
 	rk = lerp(rk, lerp(lerp(float3(0.040, 0.034, 0.028), float3(0.098, 0.082, 0.064), saturate(strata * 0.4 + mid * 0.35 + grit * 0.45 - 0.1)), redc * 0.85, 0.75 * red), AZR_ISL_EARTH);      // 風化的玄武岩：灰褐，不是粉白      //cu53
 	rk *= lerp(lerp(float3(0.80, 0.76, 0.76), float3(0.78, 0.78, 0.78), AZR_ISL_EARTH), float3(1.16, 1.12, 1.06), ledge) * lerp(0.72, 1.22, smoothstep(0.35, 0.65, macro));
 	rk *= lerp(1.0, lerp(0.62, 1.18, smoothstep(9.0, 28.0, crag)), wall);      // 裂縫裡暗、凸出來的岩塊亮
-	rk *= lerp(1.0, 0.62 * lerp(0.60, 1.40, smoothstep(0.34, 0.66, 0.55 * AzrIsland_Noise(float2(m.x + 0.6 * h, m.y - 0.6 * h) / 21.0 + 5.0) + 0.45 * AzrIsland_Noise(float2(m.x + 0.6 * h, m.y - 0.6 * h) / 8.0 + 29.0))), AZR_ISL_EARTH * steep);      // 溝壁的岩石暗一點、粗一點：20 公尺和 8 公尺的大小塊      //cu56
+	if (rOn && (!Fast || steep > 0.0)) rk *= lerp(1.0, 0.62 * lerp(0.60, 1.40, smoothstep(0.34, 0.66, 0.55 * AzrIsland_Noise(float2(m.x + 0.6 * h, m.y - 0.6 * h) / 21.0 + 5.0) + 0.45 * AzrIsland_Noise(float2(m.x + 0.6 * h, m.y - 0.6 * h) / 8.0 + 29.0))), AZR_ISL_EARTH * steep);      // 溝壁的岩石暗一點、粗一點：20 公尺和 8 公尺的大小塊      //cu56
 	rk *= lerp(float3(1.0, 1.0, 1.0), float3(0.84, 0.74, 0.65), AZR_ISL_EARTH);      // 往夏威夷濱海崖的暗紅褐玄武岩靠【提案】      //cu59
 	// 舊岩面上的草皮：平台和裂縫裡一塊塊；新崩塌的疤比較乾淨
-	float moss = smoothstep(0.52, 0.70, 0.40 * AzrIsland_Noise(ms / 38.0 + 21.0) + 0.35 * mid + 0.25 * (1.0 - smoothstep(9.0, 28.0, crag)) + 0.10 * (ledge - 0.5)) * (1.0 - 0.8 * scar);
+	float n38 = rOn ? AzrIsland_Noise(ms / 38.0 + 21.0) : 0.5, moss = smoothstep(0.52, 0.70, 0.40 * n38 + 0.35 * mid + 0.25 * (1.0 - smoothstep(9.0, 28.0, crag)) + 0.10 * (ledge - 0.5)) * (1.0 - 0.8 * scar);
 	// 崩過的面也會從兩側和溝裡一片片長回來，只有最陡的和剛崩的中間還是石頭      //cu43
-	float turf = 0.38 * AzrIsland_Noise(ms / 88.0 + 63.0) + 0.27 * AzrIsland_Noise(ms / 38.0 + 21.0) + 0.20 * mid + 0.15 * fine + 0.10 * (0.5 - gully);      //cu43
+	float turf = 0.38 * (rOn ? AzrIsland_Noise(ms / 88.0 + 63.0) : 0.5) + 0.27 * n38 + 0.20 * mid + 0.15 * fine + 0.10 * (0.5 - gully);      //cu43
 	turf = AZR_ISL_GREEN * smoothstep(0.02, -0.02, lerp(0.44, 0.475, scar) - turf - 0.03 * (grit - 0.5) - 0.05) * smoothstep(0.50, 0.70, N.z);      //cu43 //cu58
-	float strw = AZR_ISL_STRAW * lerp(0.70, 1.0, smoothstep(0.25, 0.75, 0.6 * AzrIsland_Noise(ms / 340.0 + 77.0) + 0.4 * mid));      //cu62
+	float strw = AZR_ISL_STRAW * lerp(0.70, 1.0, smoothstep(0.25, 0.75, 0.6 * (rOn || N.z < 0.92 ? AzrIsland_Noise(ms / 340.0 + 77.0) : 0.5) + 0.4 * mid));      //cu62
 	{ float gy = dot(c, float3(0.30, 0.59, 0.11)); c = lerp(c, gy * float3(1.36, 1.02, 0.58), 0.60 * strw * smoothstep(0.92, 0.80, N.z) * (1.0 - forest) * (1.0 - bush)); }      // 崖面的草照照片偏枯黃，灌木和樹不動      //cu62
 	// 對照 Na Pali 的照片：草站在緩的層面上、陡的層面是深色石頭，分得很清楚，不是混在一起。sit＝這一點站不站得住草【提案】      //cu61
 	float sit = smoothstep(0.50, 0.70, N.z + 1.2 * mass + 0.16 * (grit - 0.5) + 0.16 * (fine - 0.5) + 0.08 * (mid - 0.5)), sep = AZR_ISL_SEP * smoothstep(0.90, 0.80, N.z);      //cu61
@@ -353,24 +511,26 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	tf = lerp(tf, lerp(float3(0.032, 0.039, 0.016), float3(0.066, 0.070, 0.032), 0.6 * fine + 0.4 * grit), AZR_ISL_EARTH);      //cu53
 	tf = lerp(tf, lerp(float3(0.058, 0.053, 0.027), float3(0.108, 0.097, 0.053), 0.6 * fine + 0.4 * grit), 0.75 * strw);      //cu62
 	c = lerp(c, lerp(rk, tf, lerp(0.85, 0.75, AZR_ISL_EARTH) * turf), lerp(rock, saturate(rock + 6.4 * rock * (1.0 - rock) * (0.6 * fine + 0.4 * grit - 0.5)), AZR_ISL_GREEN));      // 交界是一塊石頭一塊草，不是一條邊；只改顏色，不動起伏      //cu43
+	// 岩體上：石頭之間站得住草的小平台長的是灌叢和濕土，比開闊草坡深；石頭上沾著草皮和地衣、沒那麼黑。兩邊差太多，背光補亮後就成了一塊塊迷彩【提案】
+	{ float on = rm * smoothstep(0.93, 0.78, N.z) * (1.0 - forest), sp = 0.5 + 1.6 * (0.45 * AzrIsland_Noise(ms / 17.0 + 11.0) + 0.35 * fine + 0.20 * grit - 0.5); c *= lerp(1.0, lerp(0.60, 1.0, saturate(sp)), on * (1.0 - rock)); c = lerp(c, lerp(c * 1.12, float3(0.050, 0.058, 0.026), 0.28 * saturate(sp)), on * rock); }
 	c = lerp(c, rk, 0.85 * talus * (1.0 - forest));      //cu64
 	// 溝裡長樹、積濕土，稜線露出淺色的草；整體提亮，背光時才看得出層次【提案】
 	c = lerp(c, lerp(float3(0.026, 0.044, 0.016), c * 0.55, 0.35), slope * smoothstep(0.62, 0.30, gully) * lerp(0.85, 0.65, rock) * (1.0 - 0.8 * apron));      // 岩體之間的草坡不蓋這層，不然灌叢、落石都被蓋平      //cu64
 	c *= lerp(1.0, lerp(1.30, lerp(1.75, 1.30, AZR_ISL_EARTH), rock), slope * smoothstep(0.50, 0.90, gully)) * lerp(1.0, 0.55, slope * smoothstep(0.45, 0.15, gully)) * 1.35;
 	// 近看的細部：林下和陡坡是一叢叢灌木、草地是小草叢、岩面是裂縫和碎稜。只在看得清楚時才算，平均亮度不變，遠看和以前一樣【提案】
 	float px = max(length(Dx), length(Dy));
-	if (s3 > 0.0) { float3 e = normalize(Wcm - Cam); px = lerp(px, max(length(Dx - e * dot(Dx, e)), length(Dy - e * dot(Dy, e))), s3); }      // 斜看的坡：照垂直視線的大小決定要不要淡掉      //cu41
-	float near1 = 1.0 - smoothstep(0.7, 2.2, px), near2 = 1.0 - smoothstep(0.25, 0.8, px), green = (1.0 - rock) * smoothstep(8.0, 16.0, h);
+	if (s3 > 0.0) { float3 e = normalize(Wcm - Cam) * sqrt(lerp(0.80, 1.0, smoothstep(0.93, 0.85, N.z))); px = lerp(px, max(length(Dx - e * dot(Dx, e)), length(Dy - e * dot(Dy, e))) * lerp(1.4, 1.0, smoothstep(0.93, 0.85, N.z)), s3); }      // 斜看的坡：照垂直視線的大小決定要不要淡掉；緩坡連草叢沿視線剩下的那段也算，不然太細會閃      //cu41
+	float near1 = Near * (1.0 - smoothstep(0.7, 2.2, px)), near2 = Near * (1.0 - smoothstep(0.25, 0.8, px)), green = (1.0 - rock) * smoothstep(8.0, 16.0, h);
 	if (green * near1 > 0.02)
 	{
-		float2 qw = m + 1.6 * float2(fine0 - 0.5, grit0 - 0.5) * 2.0; float4 b1 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = AzrIsland_Tuft(qw / 4.3); b1 = float4(t.x, t.y, t.z, 0.0); }      //cu41
-		float3 vw = normalize(Wcm - Cam), q3 = float3(m.x + 3.2 * (fineS - 0.5), m.y + 3.2 * (gritS - 0.5), h + 3.2 * (0.5 - fineS)); if (s3 > 0.0) b1 = lerp(b1, AzrIsland_Tuft3(q3 / 4.3, vw), s3);      //cu41
-		 float k1 = green * near1 * saturate(0.95 * forest + 0.70 * bush + 0.50 * heath + 0.55 * smoothstep(0.52, 0.66, n27 * 0.6 + mid * 0.4)); k1 = lerp(k1, max(k1, 0.75 * green * near1), s3); k1 *= 1.0 - 0.85 * red * (1.0 - 0.75 * bush);      // 紅土是禿的：草叢的圓拱染成紅色會像一片片魚鱗      //cu60
+		float2 qw = m + 1.6 * float2(fine0 - 0.5, grit0 - 0.5) * 2.0; float4 b1 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = (Fast ? AzrIsland_TuftF(qw / 4.3) : AzrIsland_Tuft(qw / 4.3)); b1 = float4(t.x, t.y, t.z, 0.0); }      //cu41
+		float3 vw = normalize(Wcm - Cam), q3 = float3(m.x + 3.2 * (fineS - 0.5), m.y + 3.2 * (gritS - 0.5), h + 3.2 * (0.5 - fineS)); if (s3 > 0.0) b1 = lerp(b1, (Fast ? AzrIsland_Tuft3F(q3 / 4.3, vw) : AzrIsland_Tuft3(q3 / 4.3, vw)), s3);      //cu41
+		 float k1 = green * near1 * saturate(0.95 * forest + 0.70 * bush + 0.50 * heath + 0.55 * smoothstep(0.52, 0.66, n27 * 0.6 + mid * 0.4)); k1 = lerp(k1, max(k1, lerp(0.32, 0.75, smoothstep(0.93, 0.85, N.z)) * green * near1), s3); k1 *= 1.0 - 0.85 * red * (1.0 - 0.75 * bush);      // 紅土是禿的：草叢的圓拱染成紅色會像一片片魚鱗      //cu60
 		c *= lerp(1.0, 0.40 + 1.15 * b1.x + 0.35 * (fine - 0.5), k1); O.N = normalize(O.N + float3(b1.y, b1.z, b1.w) * smoothstep(0.0, 0.15, b1.x) * 0.75 * k1);
 		if (near2 > 0.02)
 		{
-			float4 b2 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = AzrIsland_Tuft(qw / 1.15 + 31.7); b2 = float4(t.x, t.y, t.z, 0.0); }      //cu41
-			if (s3 > 0.0) b2 = lerp(b2, AzrIsland_Tuft3(q3 / 1.15 + 31.7, vw), s3);      //cu41
+			float4 b2 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = (Fast ? AzrIsland_TuftF(qw / 1.15 + 31.7) : AzrIsland_Tuft(qw / 1.15 + 31.7)); b2 = float4(t.x, t.y, t.z, 0.0); }      //cu41
+			if (s3 > 0.0) b2 = lerp(b2, (Fast ? AzrIsland_Tuft3F(q3 / 1.15 + 31.7, vw) : AzrIsland_Tuft3(q3 / 1.15 + 31.7, vw)), s3);      //cu41
 			 float k2 = green * near2 * lerp(0.55, 0.75, forest) * (1.0 - 0.85 * red * (1.0 - 0.75 * bush));      //cu60
 			c *= lerp(1.0, 0.55 + 0.90 * b2.x, k2); O.N = normalize(O.N + float3(b2.y, b2.z, b2.w) * smoothstep(0.0, 0.15, b2.x) * 0.45 * k2);
 		}
@@ -382,7 +542,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 		c *= lerp(1.0, (1.07 - 0.55 * crack) * (1.0 + 0.95 * chip) * (1.0 + 0.55 * (s1.y - 0.5)), rock * near1 * AzrIsland_EvenSide(P, wx));      //cu59
 		if (near2 > 0.02)      //cu64
 		{      //cu64
-		float4 ck = AzrIsland_Chunk(float3(m.x, m.y, 0.7 * h) / 13.0 + 0.10 * float3(fine - 0.5, grit - 0.5, 0.5 - fine)); float kn = rock * near2 * lerp(0.35, 1.0, smoothstep(0.35, 0.65, AzrIsland_Noise(ms / 45.0 + 91.0)));      //cu64
+		float4 ck = AzrIsland_ChunkX(float3(m.x, m.y, 0.7 * h) / 13.0 + 0.10 * float3(fine - 0.5, grit - 0.5, 0.5 - fine), Fast); float kn = rock * near2 * lerp(0.35, 1.0, smoothstep(0.35, 0.65, AzrIsland_Noise(ms / 45.0 + 91.0)));      //cu64
 		O.N = normalize(O.N + float3(ck.x, ck.y, ck.z) * (0.95 * kn)); c *= lerp(1.0, lerp(0.62, 1.04, smoothstep(0.0, 0.22, ck.w)) * (1.0 + 0.3 * ck.x), kn);      //cu64
 		}      //cu64
 	}
@@ -390,7 +550,7 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	float beach = (1.0 - smoothstep(3.0, 9.0, h + (mid - 0.5) * 5.0)) * (1.0 - 0.8 * rock);
 	float3 sand = lerp(float3(0.34, 0.27, 0.185), float3(0.50, 0.42, 0.30), fine);
 	// 濕沙：浪剛退下去的一條深色帶，高度 0.9～3.4 公尺，沿著岸一直變寬變窄；濕的比較亮滑      //cu50
-	float top5 = lerp(0.9, 3.4, 0.65 * AzrIsland_Noise(m / 85.0 + float2(1.7, 5.2)) + 0.35 * AzrIsland_Noise(m / 21.0 + float2(4.4, 0.8))), wet = 1.0 - smoothstep(0.55 * top5, top5, h);      //cu50
+	float top5 = Fast && h > 12.0 ? 1.0 : lerp(0.9, 3.4, 0.65 * AzrIsland_Noise(m / 85.0 + float2(1.7, 5.2)) + 0.35 * AzrIsland_Noise(m / 21.0 + float2(4.4, 0.8))), wet = 1.0 - smoothstep(0.55 * top5, top5, h);      //cu50
 	sand *= lerp(float3(1.0, 1.0, 1.0), float3(0.36, 0.34, 0.33), wet);      //cu50
 	if (h < 0.0) sand = lerp(float3(0.42, 0.36, 0.26), float3(0.10, 0.10, 0.075), smoothstep(0.45, 0.7, mid));
 	// 陡的岸沒有沙，是浪打濕的深色岩石；平緩的沙灘不變【提案】      //cu60
@@ -403,6 +563,9 @@ AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3
 	O.Rock = rock;      //cu40
 	return O;
 }
+AzrIslandOut AzrIsland_Surface(Texture2D Map, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK) { return AzrIsland_SurfaceX(Map, Map, Map, S, Wcm, N0, Cam, SteepK, false, 1.0); }
+// 少讀圖的版本。Near＝近看的草叢、石塊要不要（樹冠蓋滿的地方給 0，就只剩底色）
+AzrIslandOut AzrIsland_SurfaceFast(Texture2D Map, Texture2D MG, Texture2D MB, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK, float Near) { return AzrIsland_SurfaceX(Map, MG, MB, S, Wcm, N0, Cam, SteepK, true, Near); }
 
 // ---- 近景細節（2 km 內）【提案】：T_AzrRealMap 是雲用的柔和起伏圖，放大到幾公尺一格只剩一團團的漸層，500 m～1 km 看像油彩。      //cu40
 //   這裡疊上空拍的草地、岩石細紋（tools/ue/make_island_detail.py）：只加細的明暗和法線，平均亮度不變；離鏡頭 2 km 以外完全不取樣、逐像素和以前一樣      //cu40
@@ -459,7 +622,7 @@ float4 AzrIsland_Near(Texture2D Grs, SamplerState GS, Texture2D Rck, SamplerStat
 	if (Rock < 0.98) { r = r + AzrIsland_NearLay(Grs, GS, P, wx, side, 330.0, AZR_ISL_R2, 1.25 * kc) + AzrIsland_NearLay(Grs, GS, P, wx, side, 121.0, AZR_ISL_R1, 0.75 * ka) + AzrIsland_NearLay(Grs, GS, P, wx, side, 37.0, AZR_ISL_R3, 0.5 * k2); r = r * (1.0 - Rock); }      //cu40
 	if (Rock > 0.02) r = r + (AzrIsland_NearLay(Rck, RS, P, wx, side, 230.0, AZR_ISL_R3, 1.6 * kc) + AzrIsland_NearLay(Rck, RS, P, wx, side, 88.0, AZR_ISL_R2, 1.6 * ka) + AzrIsland_NearLay(Rck, RS, P, wx, side, 27.0, AZR_ISL_R4, 1.2 * k2)) * Rock;      //cu40
 	// 陡坡又斜看：照片貼圖是平的，會壓成一筆一筆，改由立體草叢撐細節；石頭不動      //cu41
-	return r * (land * lerp(1.0, smoothstep(0.15, 0.75, abs(dot(N, vd))), (1.0 - Rock) * smoothstep(0.93, 0.85, N.z)));      //cu40
+	return r * (land * lerp(1.0, smoothstep(0.15, 0.75, abs(dot(N, vd))), (1.0 - Rock) * max(AZR_ISL_LOW, smoothstep(0.93, 0.85, N.z))));      //cu40
 #endif      //cu40
 }      //cu40
 float3 AzrIsland_NearBase(float3 B, float4 D) { return B * clamp(1.0 + AZR_NEAR_LUM * D.w, 0.40, 1.9); }      //cu40
