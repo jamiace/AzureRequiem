@@ -55,7 +55,7 @@ def keep(L, c, s, off, z):
     m = np.zeros((N // 8, N // 8), "f4"); hw = np.tan(np.radians(36.367)); E0, N0, H = 5298., -4064., 1505.      # 鏡頭在哪：recheck/make_shots.py 的 ok4_*，垂直視角 45 度
     for yaw, x0, y0, x1, y1 in ((90, .45, .15, .79, .38), (90, .54, .02, 1, .27), (180, .22, .03, .57, .24), (270, .24, .01, 1, .47), (0, .58, .08, .93, .30)):      # recheck/compare.py 的 LIKED
         X, Y = np.meshgrid(np.linspace(x0, x1, 900) * 2 - 1, 1 - 2 * np.linspace(y0, y1, 900)); q = np.stack([np.ones_like(X), X * hw, Y * hw * 9 / 16]); q /= np.sqrt((q ** 2).sum(0)); a = np.radians(yaw)
-        dh = z - H; k = 1 / 6360000.; t = (np.sqrt(q[2] ** 2 + 2 * k * dh) - q[2]) / k; e = E0 + t * (q[0] * np.sin(a) + q[1] * np.cos(a)); n = N0 + t * (q[0] * np.cos(a) - q[1] * np.sin(a)); ok = t < 90000      # 再遠已經淡掉
+        t = (z - H) / np.maximum(q[2], 1e-6); e = E0 + t * (q[0] * np.sin(a) + q[1] * np.cos(a)); n = N0 + t * (q[0] * np.cos(a) - q[1] * np.sin(a)); ok = t < 90000      # 再遠已經淡掉
         u, v = (e * c + n * s) / L + off[0], (n * c - e * s) / L + off[1]; m[(v[ok] % 1 * N / 8).astype(int), (u[ok] % 1 * N / 8).astype(int)] = 1
     m = np.kron(sm(.02, .5, gaussian_filter(m, 6, mode="wrap")), np.ones((8, 8), "f4")); return gaussian_filter(m, 8, mode="wrap")
 

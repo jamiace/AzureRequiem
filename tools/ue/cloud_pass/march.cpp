@@ -15,8 +15,8 @@ static Vol VS, VV; static Noise SH;
 #include "../../../ue/Shaders/AzrCloudVol.ush"
 
 static float3 Cam;
-static float2 Below(float3 d,float h){ float a=Cam.z-h,b=d.z; double c=std::max((d.x*d.x+d.y*d.y)/12720000.0,1e-13),q=(double)b*b-4*c*a; if(q<=0) return F2(1e9,-1e9); double s=-.5*(b+(b>=0?1.:-1.)*sqrt(q)),r0=s/c,r1=fabs(s)>1e-12?a/s:0; return F2(std::min(r0,r1),std::max(r0,r1)); }
-static float3 At(float3 d,float t){ return F3(Cam.x+d.x*t,Cam.y+d.y*t,Cam.z+d.z*t+(d.x*d.x+d.y*d.y)*t*t/12720000.f); }
+static float2 Below(float3 d,float h){ float a=h-Cam.z; if(fabsf(d.z)<1e-7f) return a>0?F2(-1e9,1e9):F2(1e9,-1e9); float r=a/d.z; return d.z>0?F2(-1e9,r):F2(r,1e9); }      // 平的：在高度 h 以下的那一段
+static float3 At(float3 d,float t){ return F3(Cam.x+d.x*t,Cam.y+d.y*t,Cam.z+d.z*t); }
 static float Lim(float pix,float soft,int v){ if(v==0) return 57+.36f*(5+soft); return 36+12*(1-smoothstep(.8f,1.6f,pix))+.7f*max(pix-8,0); }
 static std::vector<float> FD; static const int FN=512,FZ=32;
 static void buildFar(const std::string&d){ auto S=rd<uint8_t>(d+"/S.u8"); FD.assign((size_t)FN*FN*FZ,1e9); par(FZ,[&](int z){ for(int y=0;y<FN;y++)for(int x=0;x<FN;x++){ int b=0; for(int k=0;k<2;k++)for(int j=0;j<4;j++)for(int i=0;i<4;i++) b=std::max<int>(b,S[((size_t)(z*2+k)*2048+y*4+j)*2048+x*4+i]); if(b>0) FD[((size_t)z*FN+y)*FN+x]=max(0,384-b/255.f*640); }});
@@ -29,7 +29,7 @@ static R march(float3 d,float K,float cs,int v){ R r; float pk=K*clamp(cs,.6f,1)
  for(;r.it<6000;r.it++){ if(t>=tMax||r.T<.005f) break; float p=t+.01f+t*1e-6f; float te=1e9; for(float e:{top.x,top.y,bot.x,bot.y}) if(top.x<=top.y||bot.x<=bot.y) if(e>p) te=min(te,e); bool in=p>top.x&&p<top.y&&!(p>bot.x&&p<bot.y); if(!in){ if(te>=1e9) break; t=max(te,p)+.02f; continue; } te=min(te,tMax);
   float3 m=At(d,t); float pix=t*pk,s=AzrVol_Dist(m,pix,0),soft=AzrVol_Soft(pix),lim=Lim(pix,soft,v),skip=-s-lim,ds=max(3.f,.22f*(5+soft))*gk;
   if(v==4&&skip>150) skip=max(skip,Far(m)-lim); if(skip>0){ gk=1; t+=max(skip*.92f,ds); continue; }
-  float len=min(ds,te-t),tq=t+.5f*len; float3 q=At(d,tq); float pq=tq*pk; float2 f=AzrVol_FineP(q,AzrVol_Dist(q,pq,0),pq,0); r.sf++; float x=AzrVol_Ext(f.x,AzrVol_Soft(pq),q.z,AzrVol_Den(q,pq,0),f.y)*AzrVol_NearFade(tq)*len; float o=r.T; r.T*=exp(-x); { auto F=[&](float&a,float&b,int&n,float TL,float gmin,float gmax){ a+=x; if(x>1e-6)b+=len; if(a>1e-6&&(a>=TL/max(r.T,.05f)||(b>=max(12.f,2*ds)&&a>=gmin)||b>=gmax||r.T<.005f)){n++;a=0;b=0;} }; F(ga,la,r.li,.4f,0,0); F(gb,lb,r.l2,.4f,t>300?.08f:0,max(60.f,2*ds)); F(gc,lc,r.l3,.4f,t>300?.2f:0,max(90.f,2*ds)); } wt+=(o-r.T)*tq; ws+=o-r.T; 
+  float len=min(ds,te-t),tq=t+.5f*len; float3 q=At(d,tq); float pq=tq*pk; float2 f=AzrVol_FineP(q,AzrVol_Dist(q,pq,0),pq,0); r.sf++; float x=AzrVol_Ext(f.x,AzrVol_Soft(pq),q.z,AzrVol_Den(q,pq,0),f.y)*len; float o=r.T; r.T*=exp(-x); { auto F=[&](float&a,float&b,int&n,float TL,float gmin,float gmax){ a+=x; if(x>1e-6)b+=len; if(a>1e-6&&(a>=TL/max(r.T,.05f)||(b>=max(12.f,2*ds)&&a>=gmin)||b>=gmax||r.T<.005f)){n++;a=0;b=0;} }; F(ga,la,r.li,.4f,0,0); F(gb,lb,r.l2,.4f,t>300?.08f:0,max(60.f,2*ds)); F(gc,lc,r.l3,.4f,t>300?.2f:0,max(90.f,2*ds)); } wt+=(o-r.T)*tq; ws+=o-r.T; 
   if(v>=1 && t>300 && f.x<-20) len=max(len,min(.5f*(-f.x-10),40.f)); 
   gk=v>=2&&t>150?clamp(gk*min(TG/max(x,1e-5f),1.6f),1.f,v==2?2.f:3.f):1; t+=len; }
  r.dep=ws>0?wt/ws:0; return r; }

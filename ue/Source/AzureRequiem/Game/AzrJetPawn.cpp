@@ -58,7 +58,7 @@ void AAzrJetPawn::BeginPlay()
 	Boom = GetWorld()->SpawnActor<AAzrBoom>();
 	if (Boom && !Boom->Build(Jet ? Jet->Env() : nullptr)) { Boom->Destroy(); Boom = nullptr; UE_LOG(LogTemp, Warning, TEXT("找不到爆炸的材質（要重跑 build_f14.py），撞地不會有火和煙")); }
 	if (Boom) Boom->Sim.ground = [this](double X, double Y) { return GroundAt(X, Y); };
-	if (Dir && Jet) Dir->VolNearFadeM = 24.f;      // 和錄影一樣：有飛機時鏡頭前的雲早一點變濃，飛機進雲才會被遮住
+	if (Dir && Jet) Dir->bVolJet = true;
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
 	// -AzrAutoStick=航點檔：錄影時由程式推模擬手把（Game/AzrAutoStick.h），飛行、鏡頭、聲音和人飛的完全一樣
@@ -417,8 +417,6 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
-		// 導演認可的穿雲影片裡鏡頭離飛機約 27 m、鏡頭前 24 m 內的雲比較淡；這裡鏡頭遠很多，照同樣比例放長，飛機在雲裡才會和影片一樣清楚【提案】
-		if (Dir) Dir->VolNearFadeM = Chase.noseView ? 24.f : 24.f * float(FMath::Clamp(FVector::Dist(FVector(P.x, P.y, P.z), FVector(S.pos.x, S.pos.y, S.pos.z)) / 27.0, 1.0, 2.5));
 		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
 		if (Boom)
 		{

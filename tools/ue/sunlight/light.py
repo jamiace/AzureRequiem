@@ -123,6 +123,10 @@ def bloom(F, amt, tint):      # 引擎的泛光：六層大小不同的模糊疊
     w = F.shape[1]; return F + amt * sum(t * gaussian_filter(F, (z / 600 * w, z / 600 * w, 0), mode="nearest") for t, z in zip(tint, (.3, 1, 2, 10, 30, 64)))
 
 
+def veil(km):      # 遠霧，同 AzrFlatSky_Veil
+    return 1 - np.exp(-(km / 300.) ** 2)
+
+
 def disc(A, h):      # 太陽盤露出地平線幾成 × 透射：太陽是一個 0.54 度寬的圓，慢慢沉下去，不是一瞬間不見
     t = np.zeros(3); m = -np.sqrt(max(0., 1 - (U.RB / (U.RB + h)) ** 2)); s = np.sin(np.radians(A.el)); U._T(A.k.T, U.RB + h, max(s, m + 1e-4), U.RB + A.k.A[16], t); return t * np.clip((s - m) / .0094 + .5, 0, 1)
 
@@ -206,7 +210,7 @@ def sunvol(vol, sdir):
 
 
 def cloud(vol, cam, B, w, h, sdir, mdir, Es, Em, k6, T, P, mode="ue", spp=64, sky=1., band=None):
-    J = np.zeros(152, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, VOLTOP if os.path.isdir(vol.split("|")[0]) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1) * sungain(np.degrees(np.arcsin(sdir[2]))); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[70] = P.get("plane", 0); J[71:99] = 0 if band is None else np.r_[band[0].ravel(), band[1]]; J[128:146] = P.get("lid", 1) * Es * lid(EL, np.degrees(np.arctan2(sdir[0], sdir[1]))).ravel() if Es > 0 else 0; J[146] = P.get("lid", 1); J[147:150] = P.get("isle", (0, 0, 0)); J[131:134] = P.get("isleL", 0); J[67] = P.get("nolow", 0); J[100:110] = (list(P.get("dis", ())) + [0] * 10)[:10]; J[110] = bool(P.get("live")); J[111] = P.get("mix", 0); J[112] = P.get("nofire", 0); J[113] = P.get("t", 0); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
+    J = np.zeros(152, "f4"); J[0:3] = cam; J[3:6] = sdir; J[6:8] = w, h; J[8:17] = np.concatenate(B); J[17] = P.get("far", 110.); J[18:28] = P["C"] or float(np.interp(np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), SUNEL, SUNC)), P["O"], P["E"], P["g1"], P["g2"], P["blend"], P["scale"] * sunk(EL := np.degrees(np.arcsin(sdir[2] if Es > 0 else mdir[2])), P), *shadow(EL, VOLTOP if os.path.isdir(vol.split("|")[0]) else 5.), P["step"]; J[28:46] = k6.ravel(); J[46:49] = P["ext"], P["erode"], Es; J[49:52] = mdir; J[52] = Em; J[56:59] = MOON; J[53] = sky; J[54] = P["esc"]; J[59:61] = P.get("at", (0, 0)); J[61] = P.get("ptpix", 10.); J[62] = P.get("pit", 0); J[68] = P.get("sv", 1) * sungain(np.degrees(np.arcsin(sdir[2]))); J[69] = P.get("svdet", 1.); J[63] = P.get("blur", 0); J[65] = P.get("jit", 0); J[66] = P.get("engstep", 0); J[70] = P.get("plane", 0); J[71:99] = 0 if band is None else np.r_[band[0].ravel(), band[1]]; J[128:146] = P.get("lid", 1) * Es * lid(EL, np.degrees(np.arctan2(sdir[0], sdir[1]))).ravel() if Es > 0 else 0; J[146] = P.get("lid", 1); J[147:150] = P.get("isle", (0, 0, 0)); J[131:134] = P.get("isleL", 0); J[67] = P.get("nolow", 0); J[100:110] = (list(P.get("dis", ())) + [0] * 10)[:10]; J[110] = bool(P.get("live")); J[111] = P.get("mix", 0); J[112] = P.get("nofire", 0); J[113] = P.get("t", 0); J[115:121] = P.get("ring", (0,) * 6); J[64] = P.get("hi", 1) if os.path.exists(os.path.join(vol, "Hi.u8")) else 0      # 上層雲（有 Hi.u8 才畫；hi=0 關掉）
     if mode == "ue" and P.get("live"): mode = "ue:%s:%s:0" % ((P["live"],) * 2)
     elif mode == "ue" and P.get("sv", 1) and Es > 0 and os.path.isdir(vol): mode = sunvol(vol, sdir) or mode
     n = tempfile.mktemp(dir=TMP); np.concatenate([J, T.astype("f4").ravel()]).astype("f4").tofile(n + ".j"); run(vol, "%s.j %s.o %s %d\n" % (n, n, mode, spp)); a = np.fromfile(n + ".o", "f4").reshape(h, w, 8); os.remove(n + ".j"); os.remove(n + ".o"); return a
@@ -272,7 +276,7 @@ def airshade(A, az, el, zc, tend, dc, T, z0, z1):
     N = 14; o = np.zeros(az.shape + (3,)); p = np.zeros_like(o)
     for i in range(N):
         t0, t1 = 300. * (i / N) ** 2, 300. * ((i + 1) / N) ** 2; b = np.minimum(t1, tend); I = np.where((b > t0)[..., None], A.aerial(az, el, np.maximum(b, .01), max(zc / 1000, .002))[0], p)
-        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)) + t * t / 1.272e7; C = (1 - ss((z - z0) / (z1 - z0))) * (1 - (.4 if A.el < 8 else 0) * np.clip(z / z0, 0, 1))
+        t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)); C = (1 - ss((z - z0) / (z1 - z0))) * (1 - (.4 if A.el < 8 else 0) * np.clip(z / z0, 0, 1))
         f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; o += np.maximum(I - p, 0) * (C * (z > -50))[..., None] * w; p = I
     return o
 
@@ -284,23 +288,24 @@ def frame(vol, hour, cam=(0, 0, 122.), yaw=250., pitch=8., fov=62., w=480, h=270
     fw = vec(yaw, pitch); rt = np.array([np.cos(np.radians(yaw)), -np.sin(np.radians(yaw)), 0]); up = np.cross(rt, fw); tx = np.tan(np.radians(fov / 2)); B = (rt * tx, up * tx * h / w, fw); hk = max(cam[2] / 1000, .002)
     k6 = six(airs, 294.9 if os.path.isdir(vol.split("|")[0]) else saz, 1.8, cover, P); P.setdefault("isleL", isle(airs, P)); c = cloud(vol, cam, B, w, h, vec(saz, sel), vec(maz, mel), Es * sun, Em, k6, trans(airs[0].k), P, mode, spp, sky, (bands(airs, 1.8, cover, P), bandk(sel0)) if P.get("band", 1) and bandk(sel0) > 0 else None)
     y, x = np.mgrid[0:h, 0:w] + .5; d = fw + rt * tx * ((x / w * 2 - 1)[..., None]) + up * tx * h / w * ((1 - y / h * 2)[..., None]); d /= np.linalg.norm(d, axis=-1, keepdims=True); az, el = np.degrees(np.arctan2(d[..., 0], d[..., 1])), np.degrees(np.arcsin(d[..., 2]))
-    dip = np.degrees(np.arccos(U.RB / (U.RB + hk))); pd = np.degrees(2 * tx / w); sw = np.clip((-dip - el) / pd + .5, 0, 1)[..., None]; sea = sw[..., 0] > 0; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
+    pd = np.degrees(2 * tx / w); sw = np.clip(-el / pd + .5, 0, 1)[..., None]; sea = sw[..., 0] > 0; q = 4      # 天空和空氣透視變化慢，四分之一大小算完放大
     from scipy.ndimage import zoom, gaussian_filter as gf
     Z = lambda a: np.stack([zoom(a[..., i], (h / a.shape[0], w / a.shape[1]), order=1, grid_mode=True, mode="nearest") for i in range(3)], -1)
-    a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3)); dist = np.ones((h, w))
+    a4, e4 = az[::1, ::1][q // 2::q, q // 2::q], el[q // 2::q, q // 2::q]; bg = np.zeros((h, w, 3)); dist = np.ones((h, w)); l4 = U.lift(e4, hk); hz = 0.; dl = np.moveaxis(vec(az, U.lift(el, hk)), 0, -1)
     for A, s, r in [(A, vec(A.az, A.el), A.E) for A in airs]:
-        S = A.sky(a4, np.maximum(e4, -dip + .02), hk); bg += (1 - sw) * Z(S); m = d @ s; t = disc(A, hk)
+        S = A.sky(a4, l4, hk); hz = hz + Z(A.sky(a4, np.full(a4.shape, U.lift(0., hk)), hk)); bg += (1 - sw) * Z(S); m = dl @ s; t = disc(A, hk)
         if r > 1: bg += np.where((m > np.cos(np.radians(.27)))[..., None], (1 - sw) * t * r / 6.8e-5 * sundisc(A.el), 0)      # 太陽盤壓低，光暈由泛光長出來
         if sea.any():
-            dist = cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3); dist = np.minimum(dist, np.sqrt(2 * U.RB * hk)); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
+            dist = cam[2] / 1000 / np.maximum(-d[..., 2], 1e-3); F = .02 + .98 * (1 - np.clip(-d[..., 2] + .10, 0, 1)) ** 5
             ref = Z(A.sky(a4, np.clip(np.abs(e4) + 5, 2, 80), .01)); H = s - d; H /= np.linalg.norm(H, axis=-1, keepdims=True); tn = (1 - H[..., 2] ** 2) / H[..., 2] ** 2; gl = np.exp(-tn / .035) / (np.pi * .035 * H[..., 2] ** 4) / (4 * np.maximum(-d[..., 2], .03)) * F * .5
             i_, th = A.aerial(a4, e4, np.maximum(dist[q // 2::q, q // 2::q], .01), hk); w0 = ref * F[..., None] + A.ground() * [.0013, .012, .017] + gl[..., None] * disc(A, .002) * r * seafree(sel0); bg += sw * (w0 * Z(th) + Z(i_))      # sw＝這一格有多少是海：海平線不是整列同時換，一格一格換會變成高低不接的斷階
     bg += night(P) * np.where(sea, .3, 1.)[..., None]
     dm = np.maximum(c[..., 7] / 1000, .01); al = 1 - c[..., 3]; ds = gf(dm * al, 3) / np.maximum(gf(al, 3), 1e-4); ds = np.maximum(ds, .01); ins, th = 0, None
     for A in airs: i_, t_ = A.aerial(a4, e4, ds[q // 2::q, q // 2::q], hk); ins = ins + Z(i_); th = Z(t_) if th is None else th
-    L = (c[..., :3] + c[..., 4:7]) * th + ins * al[..., None] + bg * c[..., 3:4]
+    hz = hz + night(P); vs, vc = veil(dist)[..., None] * sw, veil(ds * (.375 if P.get("fog") else 1.))[..., None]      # 遠霧：海和雲各照自己的距離換成海平線的天空色
+    L = ((c[..., :3] + c[..., 4:7]) * th + ins * al[..., None]) * (1 - vc) + hz * vc * al[..., None] + (bg * (1 - vs) + hz * vs) * c[..., 3:4]
     uk, us, u0, u1 = undershade(sel0, cam[2], P.get("under", UNDER))
-    if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1) ** 7)[..., None]); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, -dip + .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
+    if uk > 0: shade = lambda D, e: Z(airshade(airs[0], a4, e, cam[2], D[q // 2::q, q // 2::q], ds[q // 2::q, q // 2::q], c[q // 2::q, q // 2::q, 3:4], u0, u1) * (us + (uk - us) * np.clip(d[q // 2::q, q // 2::q] @ vec(saz, sel), 0, 1) ** 7)[..., None]); L = np.maximum(L - ((1 - sw) * shade(np.full((h, w), 400.), np.maximum(e4, .02)) + (sw * shade(dist, e4) if sea.any() else 0)), L * .2)
     E = meter(airs, P); ev = exposure(E, P, sel0)
    
     out = {**airs[0].k.p["PostProcess"], "WhiteTemp": P.get("wt") or white(sel0), **(grade(sel0) if P.get("soft", 1) else {})}; cm = camera(sel0); img = U.post(locexp(bloom(L * 2. ** -ev, *P.get("bloom", BLOOM)), cm["HI"], cm["LO"], cm["DET"]), out)

@@ -13,7 +13,7 @@ def frame(shot, i, steps, full, skip, climb=0., yaw=None, pitch=1.5, w=160, h=64
     s = copy.deepcopy(shot); f = 720 / np.tan(np.radians(s["vfov"] / 2)); s["vfov"] = float(np.degrees(2 * np.arctan(h / 2 / f))); s["h"] = h; s["pitch"] = pitch
     if yaw is not None: s["yaw"] = yaw
     y = np.radians(s["yaw"]); p = s["pos_ft"]; s["pos_ft"] = [p[0] + speed * i * np.cos(y) / .3048, p[1] + speed * i * np.sin(y) / .3048, p[2] + climb * i / .3048]
-    d = s["params"].get("CloudTracingMaxKm", 100); s["ue_march"] = [steps, full, skip, layer[0], layer[1] + d * d / 12.72, i % 8, w]; s["ue_shadow"] = [s["params"].get("CloudShadowTracingKm", 8), 10 if s["time"] > 17.5 else 20]
+    d = s["params"].get("CloudTracingMaxKm", 100); s["ue_march"] = [steps, full, skip, layer[0], layer[1], i % 8, w]; s["ue_shadow"] = [s["params"].get("CloudShadowTracingKm", 8), 10 if s["time"] > 17.5 else 20]
     return KR.render(s, w, q=.35)
 
 

@@ -35,8 +35,8 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 	GENERATED_BODY()
 
 public:
-	/** 鏡頭前幾公尺內的雲慢慢變淡（m，0＝照雲著色器的 60 m）。畫面裡有飛機時由錄影程式縮短，飛機進雲才會被雲遮住 */
-	float VolNearFadeM = 0.f;
+	/** 畫面裡有飛機：鏡頭附近的雲邊改看大塊雲形（AzrVol_Haze）。鏡頭附近的雲不變淡（導演 12-27） */
+	bool bVolJet = false;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
 	void SetPlaneShade(const FVector& PosCm, const FVector& Fwd, const FVector& Up, double TipM);
 	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
@@ -203,7 +203,8 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
 	bool bShVolReady = false;
 	bool bShTried = false;
-	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;                // ShHave＝有幾張能用
+	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;              // ShHave＝有幾張能用
+	int32 ShTurn[3] = {};                                                             // 每張圖轉幾度、順光方向幾格（0＝不轉）
 	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
 	double ShLastEl = 1e9, ShLastAz = 0.0, ShElRate = 0.0, ShAzRate = 0.0;           // 太陽每格走幾度
 	FVector2D ShLastPos = FVector2D::ZeroVector;
@@ -255,6 +256,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
+	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> CloudHideRT;      // 雲完全擋住海的地方（海的材質讀，AzrCloudPass.cpp 填）
 	bool bCloudFxTried = false, bCloudFxOn = false;
 	bool bCloudPassSunTried = false, bCloudPassSunCounted = false;
 	void PushCloudPass();

@@ -116,7 +116,7 @@ UnrealEditor.exe D:\Azure_Unreal\AzureRequiem\ue\AzureRequiem.uproject /Game/Azr
 「天氣」欄打勾＝天氣預設會改、換天氣時平滑轉換；「MPC」欄打勾＝每格寫進 MPC。預設值後面有【提案】的是我定的（網頁沒有對應值，或單位不同無法直接換算），等導演用面板調好再貼回。
 此表由 `weather_params_test --dump-md` 從總表產生。
 
-UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低、一般雲底取低者）往下 1,500 m（4,921 ft），至少 150 m（網頁 `cloudLowerEdge` 同一做法，雲底漸變不會被切平）；上界＝雲塔、高積雲頂（量 > 0）、卷雲頂（量 > 0）取最高，再加 300 m（984 ft）【提案】，再加「平地補償」＝追蹤距離²／(2×地球半徑)（追蹤距離＝`CloudTracingMaxKm` 150 km → 1.77 km；第六輪起鏡頭在一般雲頂以上時用 `CloudTracingHighKm` 300 km → 7.08 km，見 `azrw::CloudTraceHigh`）：UE 的雲層是跟著地球彎的球殼，我們的地面是平的；視線往地平線走 300 km 時，球殼比平面低了這麼多，不補的話遠方雲頂會被切掉（網頁是平的，沒有這個問題）。補償隨 `CloudTracingMaxKm` 即時重算（原本寫死 7,100 m）。晴天預設：150 m 到約 18,070 m（約 59,300 ft；其中 1.77 km 是平地補償，補償帶裡沒有雲，只是讓追蹤不被切；高空模式約 23,380 m）。
+UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低、一般雲底取低者）往下 1,500 m（4,921 ft），至少 150 m（網頁 `cloudLowerEdge` 同一做法，雲底漸變不會被切平）；上界＝雲塔、高積雲頂（量 > 0）、卷雲頂（量 > 0）取最高，再加 300 m（984 ft）【提案】，再加「平地補償」＝追蹤距離²／(2×地球半徑)（追蹤距離＝`CloudTracingMaxKm` 150 km → 1.77 km；第六輪起鏡頭在一般雲頂以上時用 `CloudTracingHighKm` 300 km → 7.08 km，見 `azrw::CloudTraceHigh`）：Unreal 內建的雲層範圍是球殼，我們的世界是平的；視線往地平線走 300 km 時，球殼比平面低了這麼多，不補的話遠方雲頂會被切掉（網頁是平的，沒有這個問題）。補償隨 `CloudTracingMaxKm` 即時重算（原本寫死 7,100 m）。晴天預設：150 m 到約 18,070 m（約 59,300 ft；其中 1.77 km 是平地補償，補償帶裡沒有雲，只是讓追蹤不被切；高空模式約 23,380 m）。
 
 
 
@@ -298,7 +298,6 @@ UE 雲層上下界（`CloudLayerExtent`）：下界＝最低雲底（雲最低�
 | `CloudRealSoftTopM` | 受光面邊緣厚度 | m | 連續 | 5～1000 | 60【提案】 | ✓ |  | 【提案】 |
 | `CloudRealSoftBaseM` | 雲底邊緣厚度 | m | 連續 | 5～2000 | 90【提案】 | ✓ |  | 【提案】 |
 | `CloudRealWispM` | 絲狀拉扯 | m | 連續 | 0～1000 | 150【提案】 | ✓ |  | 【提案】 |
-| `CloudRealNearM` | 貼近鏡頭時化開的距離 | m | 連續 | 0～8000 | 2500【提案】 | ✓ |  | 【提案】 |
 | `CloudRealCavity` | 泡泡之間的溝變暗 | 倍 | 連續 | 0～3 | 0.8【提案】 | ✓ |  | 【提案】 |
 | `CloudRealAmbient` | 天光倍率 | 倍 | 連續 | 0～4 | 1.1【提案】 | ✓ |  | 【提案】 |
 | `CloudRealAmbDepthM` | 天光往內衰減深度 | m | 連續 | 10～3000 | 400【提案】 | ✓ |  | 【提案】 |

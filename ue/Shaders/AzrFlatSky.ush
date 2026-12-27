@@ -1,0 +1,40 @@
+// 平的世界和天空怎麼接（導演 2026-12-27：地球曲率全部拿掉）。說明見 ue/docs/flat-world.md
+//   海、島、雲、船都是平的，海平線永遠在平視線上（仰角 0 度）。
+//   天空的顏色仍由 Unreal 的大氣算，那顆球只拿來算「陽光穿過多少空氣」，日落的橘到藍靠它，不能換掉。
+//   那顆球的海平線在平視線下面（400 ft 0.35 度、30,000 ft 3.1 度），所以整片天空往上抬，讓它的海平線剛好落在 0 度：
+//   每個高度看到的海平線顏色、太陽碰到海平線的時刻，都和改平之前相同。
+#pragma once
+
+static const float AZR_FLATSKY_R = 6360000.0;      // Unreal 大氣那顆球的半徑（m）；只算天空顏色，不可拿去彎任何東西
+static const float AZR_FLATSKY_TOP = 0.70;         // 抬升到仰角 40 度收完；頭頂不動【提案】
+static const float AZR_FLATSKY_VEIL = 300000.0;    // 遠霧的尺度（m）【提案】：60 km 蓋 4%、100 km 11%、200 km 36%、300 km 63%、500 km 94%
+static const float3 AZR_FLATSKY_FLOOR = float3(0.0170, 0.0212, 0.0293);      // 夜空底光，同 AzrNight.ush 的 AzrNight_Floor
+
+/** 大氣那顆球的海平線在平視線下面幾弧度 */
+float AzrFlatSky_Dip(float CamZM) { float h = max(CamZM, 0.0); return atan(sqrt(h * (2.0 * AZR_FLATSKY_R + h)) / AZR_FLATSKY_R); }
+/** 畫面上看的方向 → 去大氣裡查的方向。z 朝上，x、y 是哪個軸都可以；0 度以下一律拿海平線的顏色 */
+float3 AzrFlatSky_Dir(float3 d, float CamZM)
+{
+	float e = max(asin(clamp(d.z, -1.0, 1.0)), 0.0), f = saturate(1.0 - e / AZR_FLATSKY_TOP), q = e - (AzrFlatSky_Dip(CamZM) - 0.0009) * f * f;      // 留 0.05 度：剛好貼著那顆球會查到地面
+	float2 h = d.xy / max(length(d.xy), 1e-5);
+	return float3(h * cos(q), sin(q));
+}
+/** 反過來：大氣裡的方向（例如太陽、月亮）→ 畫在畫面上的哪個方向。從鏡頭往「看得到的太陽」走的東西用這個 */
+float3 AzrFlatSky_Shown(float3 d, float CamZM)
+{
+	float e = asin(clamp(d.z, -1.0, 1.0)), k = AzrFlatSky_Dip(CamZM) - 0.0009, q = e;
+	for (int i = 0; i < 4; i++) { float f = saturate(1.0 - max(q, 0.0) / AZR_FLATSKY_TOP); q = e + k * f * f; }
+	float2 h = d.xy / max(length(d.xy), 1e-5);
+	return float3(h * cos(q), sin(q));
+}
+/** 太陽盤、月面專用：看的方向 d → 去圓盤那裡查的方向。只把圓盤的中心搬到看得到的位置，圓盤本身不變形，永遠是圓的。L＝大氣裡指向太陽（月亮）的方向 */
+float3 AzrFlatSky_Disk(float3 d, float3 L, float CamZM) { return normalize(d + L - AzrFlatSky_Shown(L, CamZM)); }
+/** 遠霧：距離 DistM（m）的東西有幾成換成海平線的天空色。海、島、雲、假雲圈都用這一條，不要另外寫 */
+float AzrFlatSky_Veil(float DistM) { float x = DistM / AZR_FLATSKY_VEIL; return 1.0 - exp(-x * x); }
+/** 遠雲還看得見幾成：鏡頭高 CamZM、t 公尺外、視線斜率 dz。貼海的霧照高度變薄（每 1,200 m 剩 37%），所以低空看雲底化得多、看塔頂化得少，高空幾乎不化；25 km 內一律不動
+ *  低空看低雲：40 km 剩八成、60 km 七成、90 km 五成五，最多化到剩四成，不化光：日落海平線上不可以空出沒有雲的一條（導演 12-25）【提案】。同 tools/ue/sunlight/ring.py 的 haze，改了要一起改 */
+float AzrFlatSky_FarCloud(float CamZM, float t, float dz)
+{
+	const float a = CamZM / 1200.0, e = max(CamZM + dz * t, 0.0) / 1200.0, q = e - a, m = abs(q) < 1e-3 ? exp(-a) : (exp(-a) - exp(-e)) / q;
+	return lerp(1.0, 0.4 + 0.6 * exp(-pow(max(t * 0.001 * m * 0.024, 0.0), 1.65)), smoothstep(25000.0, 40000.0, t));      // .024＝1.8 ÷ 75
+}
