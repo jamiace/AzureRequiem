@@ -78,13 +78,19 @@ void CombatHud::Targets(Painter& p, sim::Sim& sim, sim::Aircraft& pl, const Airc
   using sim::Aircraft; sim::WeaponSystem& ws = *pl.weapons; const double k = p.k, w = p.v.w, h = p.v.h, cx = w / 2, cy = h / 2, focal = h / 2 / std::tan(p.v.fovDeg * HudDeg / 2);
   const Proj bore = p.Project(MulAdd(now.pos, now.fwd, 4000));
   if (clock - nextAt > .1) { nextAt = clock; next = sim.peekNextTarget(pl); }
-  Aircraft* nxt = next && next->active() ? next : nullptr; const double hudR = sim::hudRangeM(pl);
+  // 匿蹤機：從雷達上消失時，指引和雷達的箭頭淡出；不在中央框裡（或電漿匿蹤）連框也淡出
+  for (Aircraft* ac : sim.aircraft) {
+    if (!ac->active() || !sim.isStealth(*ac)) { ac->hidden = false; ac->boxA = ac->arrowA = 1; continue; }
+    const Proj q = p.Project(To(ac->pos())); const bool in = q.on && q.x > cx - 226 * k && q.x < cx + 226 * k && q.y > cy - 196 * k && q.y < cy + 186 * k; const double f = std::min(1.0, dt / .35);
+    ac->hidden = ac->cloakT > 0 && (!in || ac->plasma); auto go = [f](double& v, double to) { v += (to - v) * f; if (v < .02) v = 0; if (v > .98) v = 1; }; go(ac->boxA, ac->hidden ? 0 : 1); go(ac->arrowA, ac->cloakT > 0 ? 0 : 1);
+  }
+  edgeL.clear(); edgeR.clear(); Aircraft* nxt = next && next->active() ? next : nullptr; const double hudR = sim::hudRangeM(pl);
   struct Ent { Aircraft* ac; Proj p; double d, size, fs, lw; std::vector<std::string> lines; bool show; double r[4]; }; std::vector<Ent> ents; Proj selP; bool bSel = false; double selD = 0;
   for (Aircraft* ac : sim.entities()) {
     if (ac == &pl || !ac->active() || !sim::allyHudVisible(*ac, pl)) continue;
-    const Proj q = p.Project(To(ac->pos())); const double d = Dist(ac->pos(), pl.pos()); const bool foe = ac->faction == "enemy", sel = ac == pl.target && d <= hudR;
+    const Proj q = p.Project(To(ac->pos())); const double d = Dist(ac->pos(), pl.pos()); const bool foe = ac->faction == "enemy", sel = ac == pl.target && d <= hudR && !(ac->hidden && ac->boxA <= 0);
     if (sel) { selP = q; bSel = true; selD = d; }
-    if (!q.on) continue;      // 【待接】僚機在畫面外的箭頭（edgeName）
+    if (!q.on) { if (!foe && !ac->ground) EdgeName(p, q, ac->name()); continue; }      // 僚機在畫面外：畫面邊緣的箭頭與名字
     double size = Lim(ac->radius() * 2.4 * focal / std::max(d, 1.0), (foe ? 38 : 30) * k, 120 * k);
     if (ac->rangeTarget) size = 2 * std::max(16 * k, std::min(h * .45, ac->radius() * focal / std::max(d, 1.0)));      // 標靶的框照打靶場的畫法：跟著靶面變大（最大的靶直徑 2,960 m，120 點的框會縮在正中央）
     if (foe && d > hudR) continue;
@@ -105,11 +111,12 @@ void CombatHud::Targets(Painter& p, sim::Sim& sim, sim::Aircraft& pl, const Airc
     Aircraft& ac = *e.ac; const double h2 = e.size / 2, x = e.p.x, y = e.p.y; const bool sel = &ac == pl.target; const sim::LockState* lock = nullptr; for (auto& l : ws.locks) if (l.target == &ac) { lock = &l; break; }
     const bool locked = lock && lock->locked; const HudColor col = locked ? HudColor::Tgt : ac.isHull() ? HudColor::Warn : ac.ground ? HudColor::Gnd : HudColor::Hud;
     const double lw = sel || locked ? 2.6 : 1.8, dash = sim::lineOfSight(pl.pos().x, pl.pos().y, pl.pos().z, ac.pos().x, ac.pos().y, ac.pos().z) ? 0 : 6 * k;      // 虛線＝被山擋住
+    const double A = (sel || locked || &ac == nxt) && !ac.hidden ? 1 : ac.boxA; if (A <= 0) return; p.alpha = A;      // 匿蹤：框淡出
     if (sel && !locked) p.alpha = .62 + .38 * std::cos(clock * 6.283185307 * 1.25);      // 選定：閃爍
     if (ac.ground && !ac.bossPart) { const double hx = h2 * 1.1, hy = h2 * .95 * .87; p.Line({x - hx, y, x - hx / 2, y - hy, x + hx / 2, y - hy, x + hx, y, x + hx / 2, y + hy, x - hx / 2, y + hy}, col, lw, true, dash, dash * 5 / 6); }
     else p.Line({x - h2, y - h2, x + h2, y - h2, x + h2, y + h2, x - h2, y + h2}, col, lw, true, dash, dash * 5 / 6);
-    p.alpha = 1;
-    if (!ws.canTarget(ac)) { const double q = h2 * .92; const HudColor xc = ac.ground ? HudColor::Gnd : HudColor::Hud; p.alpha = .85; p.Line({x - q, y - q, x + q, y + q}, xc, 2); p.Line({x + q, y - q, x - q, y + q}, xc, 2); p.alpha = 1; }
+    p.alpha = A;
+    if (!ws.canTarget(ac)) { const double q = h2 * .92; const HudColor xc = ac.ground ? HudColor::Gnd : HudColor::Hud; p.alpha = .85; p.Line({x - q, y - q, x + q, y + q}, xc, 2); p.Line({x + q, y - q, x - q, y + q}, xc, 2); p.alpha = A; }
     if (sel) { const double ax = x - h2 - 3 * k, ay = y - h2 - 3 * k, L = 15 * k, W = 6 * k; const std::vector<double> t{ax, ay, ax - L + W * .3, ay - L * .45, ax - L * .45, ay - L + W * .3}; p.Area({t}, col, 1); p.Line({t[0], t[1], t[2], t[3], t[4], t[5]}, col, 1.4, true); }
     if (&ac == nxt && !sel) { const double nx = x - h2, ny = y + h2; p.Line({nx, ny, nx - 7 * k, ny + 8 * k}, HudColor::Hud, 1.4); p.Text("NEXT", nx - 9 * k, ny + 11 * k, 15, HudColor::Hud, 1); }
     if (ac.ace) {
@@ -124,16 +131,16 @@ void CombatHud::Targets(Painter& p, sim::Sim& sim, sim::Aircraft& pl, const Airc
     }
   };
   const Ent *eSel = nullptr, *eNext = nullptr;
-  for (size_t i = ents.size(); i-- > 0;) { if (ents[i].ac == pl.target) eSel = &ents[i]; else if (ents[i].ac == nxt) eNext = &ents[i]; else draw(ents[i]); }
-  if (eNext) draw(*eNext); if (eSel) draw(*eSel);      // 選定的在最上層，NEXT 第二
+  for (size_t i = ents.size(); i-- > 0;) { if (ents[i].ac == pl.target) eSel = &ents[i]; else if (ents[i].ac == nxt) eNext = &ents[i]; else draw(ents[i]); p.alpha = 1; }
+  if (eNext) draw(*eNext); if (eSel) draw(*eSel); p.alpha = 1;      // 選定的在最上層，NEXT 第二
 
   Aircraft* t = pl.target && pl.target->active() ? pl.target : nullptr; const double tD = t ? Dist(t->pos(), pl.pos()) : 1e18;
   { // 目標指引：目標離開中央範圍才出現
-    Aircraft* lt = t && tD <= ws.lockRange() ? t : nullptr; V3 to; bool on = false;
+    Aircraft* lt = t && t->arrowA > .01 && tD <= ws.lockRange() ? t : nullptr; V3 to; bool on = false;
     if (lt) { to = V3(lt->pos().x - now.pos.x, lt->pos().y - now.pos.y, lt->pos().z - now.pos.z); const Proj q = p.Project(To(lt->pos())); on = q.front && std::abs(q.x - cx) < 240 * k && std::abs(q.y - cy) < 200 * k; }
     locator.Update(lt ? &to : nullptr, lt, now, on, dt, pl.input.highG || pl.input.psm);
     if (lt && locator.alpha > .01) {
-      const double dx = locator.dirX, dy = locator.dirY, r0 = 205 * k, rT = (205 + locator.extension) * k, hw = 6.5 * k, bx = cx + dx * r0, by = cy + dy * r0, tx = cx + dx * rT, ty = cy + dy * rT; p.alpha = locator.alpha;
+      const double dx = locator.dirX, dy = locator.dirY, r0 = 205 * k, rT = (205 + locator.extension) * k, hw = 6.5 * k, bx = cx + dx * r0, by = cy + dy * r0, tx = cx + dx * rT, ty = cy + dy * rT; p.alpha = locator.alpha * lt->arrowA;
       p.Line({bx - dy * hw, by + dx * hw, tx, ty, bx + dy * hw, by - dx * hw}, HudColor::Hud, 1.8, true);
       p.Text(lt->ace && !lt->pilot.empty() ? lt->pilot : Upper(lt->def->shortName), Lim(tx + dx * 34 * k, 60 * k, w - 60 * k), Lim(ty + dy * 20 * k + 6 * k, 24 * k, h - 20 * k), 20, lt->boss() ? HudColor::Warn : lt->ace ? HudColor::Tgt : HudColor::Hud, 0); p.alpha = 1;
     }
@@ -170,7 +177,6 @@ void CombatHud::Range(Painter& p, const sim::RangeMode& rg) {
       const double h2 = std::max(16 * k, std::min(p.v.h * .45, t->R / (d * std::tan(p.v.fovDeg * HudDeg / 2)) * p.v.h * .5)); p.alpha = .7; p.Box(q.x - h2, q.y - h2, h2 * 2, h2 * 2, HudColor::Dim, 1.8);
       p.Text(DistText(d), q.x + h2 + 7 * k, q.y - h2 + 7 * k, 16, HudColor::Dim, -1); p.Text(t->tname, q.x + h2 + 7 * k, q.y - h2 + 22 * k, 16, HudColor::Dim, -1); p.alpha = 1;
     }
-    if (t->hitT <= 1.6) { V3 a = To(t->pos()); a.y += t->R * 1.15; if (const Proj q = p.Project(a); q.front) { p.alpha = Lim(1 - std::max(0.0, t->hitT - .9) / .7, 0, 1); p.Text("\xE3\x80\x90\xE5\x91\xBD\xE4\xB8\xAD\xE3\x80\x91", q.x, q.y, 40 * (1 + .25 * std::max(0.0, 1 - t->hitT / .15)), HudColor::Hit, 0); p.alpha = 1; } }
     char s[96]; if (t->spawned) std::snprintf(s, sizeof s, "%s  READY  \xC3\x97%d", t->tname.c_str(), t->hits); else std::snprintf(s, sizeof s, "%s  RESET %.1fs  \xC3\x97%d", t->tname.c_str(), std::max(0.0, 5 - t->downT), t->hits);
     p.alpha = .7; p.Text(s, w - 40 * k, (62 + 7.5 + i++ * 20) * k, 15, HudColor::List, 1); p.alpha = 1;
   }
@@ -178,13 +184,18 @@ void CombatHud::Range(Painter& p, const sim::RangeMode& rg) {
 }
 
 void CombatHud::Build(HudList& out, sim::Sim& sim, const sim::RangeMode* range, const AircraftState& now, const HudView& view, double dt) {
-  sim::Aircraft& pl = *sim.player; clock += std::min(.1, std::max(0.0, dt)); pl.gunAim.target = nullptr; pl.gunAim.on = false; if (!pl.alive) return;
+  sim::Aircraft& pl = *sim.player; clock += std::min(.1, std::max(0.0, dt)); pl.gunAim.target = nullptr; pl.gunAim.on = false;
   Painter p{out, view, view.h / 1080}; const double k = p.k, cx = view.w / 2, cy = view.h / 2;
-  Targets(p, sim, pl, now, dt); Weapons(p, pl); if (range) Range(p, *range);
+  if (pl.alive) { Targets(p, sim, pl, now, dt); Weapons(p, pl); Incoming(p, pl); } if (range) Range(p, *range); Radar(p, sim, pl, now); Status(p, sim, pl);
   if (bandT > 0) {
     bandT -= dt; const double a = Lim(bandT * 2.5, 0, 1), y0 = cy - 50 * k, y1 = cy - 12 * k, X[4] = {cx - 228 * k, cx - 173.3 * k, cx + 173.3 * k, cx + 228 * k}, A[4] = {0, .62 * a, .62 * a, 0}; const HudColor c = bandOk ? HudColor::BandOk : HudColor::BandBad;
-    for (int i = 0; i < 3; i++) out.quads.push_back({{X[i], y0, X[i + 1], y0, X[i + 1], y1, X[i], y1}, {A[i], A[i + 1]}, c}); p.alpha = a; p.Text(band, cx, cy - 30 * k, 25, HudColor::BandText, 0); p.alpha = 1;
+    for (int i = 0; i < 3; i++) out.quads.push_back({{X[i], y0, X[i + 1], y0, X[i + 1], y1, X[i], y1}, {A[i], A[i + 1]}, c});
+    // 橫條上下外面的光：同 textGlow 的模糊寬度，讓它和其他字一樣會發光（網頁版沒有這一圈；導演 12-28「發光質感要加強」）
+    constexpr double At[] = {0, 3, 7, 13, 22}, Lit[] = {.72, .42, .2, .07, 0};
+    for (int j = 0; j < 4; j++) for (int i = 0; i < 3; i++) { const double n = At[j] * k, f = At[j + 1] * k; out.quads.push_back({{X[i], y0 - f, X[i + 1], y0 - f, X[i + 1], y0 - n, X[i], y0 - n}, {A[i] * Lit[j + 1], A[i + 1] * Lit[j + 1]}, c, {A[i] * Lit[j], A[i + 1] * Lit[j]}}); out.quads.push_back({{X[i], y1 + n, X[i + 1], y1 + n, X[i + 1], y1 + f, X[i], y1 + f}, {A[i] * Lit[j], A[i + 1] * Lit[j]}, c, {A[i] * Lit[j + 1], A[i + 1] * Lit[j + 1]}}); }
+    p.alpha = a; p.Text(band, cx, cy - 30 * k, 25, HudColor::BandText, 0); p.alpha = 1;
   }
+  End(p, sim);
   if (toastT > 0) { toastT -= dt; p.alpha = Lim(toastT * 2, 0, 1); p.Text(toast, cx, cy - 300 * k, 22, HudColor::White, 0); p.alpha = 1; }
 }
 

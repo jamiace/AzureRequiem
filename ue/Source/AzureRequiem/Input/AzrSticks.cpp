@@ -58,7 +58,7 @@ StickOut StickMapper::Map(const std::vector<StickState>& devs)
       if (!Is(SA_View)) o.view |= P(PA_View);
       o.l3 |= P(PA_L3);
       o.gun |= P(PA_Gun); o.fire |= P(PA_Fire); o.target |= P(PA_Target); o.weapon |= P(PA_Weapon);
-      if (!Is(SA_Respawn)) o.respawn |= P(PA_RadarAlt);      // Create：網頁是雷達，這裡沒有雷達【提案】
+      o.radar |= P(PA_Radar); if (!Is(SA_Respawn)) o.respawn |= P(PA_RadarAlt);      // 雷達＝觸控板按下（同網頁版）。Create：網頁也是雷達，這裡已經是換地方重飛，不動【提案】
       o.pause |= P(PA_Pause); o.povX = P(PA_DRight) ? 1 : P(PA_DLeft) ? -1 : o.povX; o.povY = P(PA_DUp) ? 1 : P(PA_DDown) ? -1 : o.povY;
     }
     else if (d.kind == StickKind::Joystick)      // 飛行搖桿：X 滾轉、Y 俯仰、Rz 扭轉＝方向舵；油門先找滑桿，再找 Z
@@ -142,10 +142,11 @@ std::string Describe(const StickState& d)
   return k.empty() ? s : s + "　按著 " + k;
 }
 CombatPress CombatKeys::Step(const StickOut& pad, const StickOut& keys, double dt, bool live) {
-  CombatPress o; StickOut d; d.gun = pad.gun || keys.gun; d.fire = pad.fire || keys.fire; d.weapon = pad.weapon || keys.weapon; d.target = pad.target || keys.target; d.flare = pad.flare || keys.flare; d.view = pad.view; d.l3 = pad.l3;
+  CombatPress o; StickOut d; d.gun = pad.gun || keys.gun; d.fire = pad.fire || keys.fire; d.weapon = pad.weapon || keys.weapon; d.target = pad.target || keys.target; d.flare = pad.flare || keys.flare; d.view = pad.view; d.l3 = pad.l3; d.radar = pad.radar || keys.radar;
   if (!live) { locked = true; back = 0; }
   else if (locked) { back += dt; if (back >= .35 && !(d.gun || d.fire || d.weapon || d.target || d.flare || d.view || d.l3)) locked = false; }
   if (locked) { was = d; latch = d.l3 && d.view; longPress = false; r3 = held = -1; return o; }
+  o.radar = d.radar && !was.radar;
   if (d.l3 && d.view) { if (!latch) o.flare = latch = true; r3 = -1; }
   else {
     if (!d.l3 && !d.view) latch = false;
