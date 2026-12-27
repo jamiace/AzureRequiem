@@ -719,7 +719,7 @@ float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float3 M, floa
 #if LUMEN_CARD_CAPTURE      //cu35
 	return 0.0;      // 不讓補光再被 Lumen 彈一次      //cu35
 #else      //cu35
-	float k = saturate(Fill);      //cu35
+	float k = clamp(Fill, 0.0, 8.0);      // 夜裡大於 1（C++ azr.IsleFillNight）      //cu35
 	if (k <= 0.0) return 0.0;      //cu35
 	N = normalize(N); N0 = normalize(N0);      //cu35
 	float3 up = AzrIsland_FillSH(float3(0.0, 0.0, 1.0)), E = AzrIsland_FillSH(N) + up * float3(0.10, 0.16, 0.16) * (1.0 - N.z);      // 天光＋海面往上的反光      //cu35
