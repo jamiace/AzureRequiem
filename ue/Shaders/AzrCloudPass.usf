@@ -960,19 +960,26 @@ float2 UnderK;   // 雲底下的空氣少掉幾成光（0＝不扣）：x＝朝�
 float3 UnderL;   // 太陽方向（同引擎座標）
 float2 UnderZ;    // 這個高度（m）以下的空氣全扣、這個以上不扣：白天＝頭上的雲蓋住幾成，太陽 8 度以下＝斜斜的陽光穿過整片雲海剩幾成（導演程式給，照雲海試作6 量的）
 float CamZ;      // 鏡頭多高（m）
+float UnderKeep;      // 太陽 8 度以下：UnderZ.x 那個高度還剩幾成曬得到（白天 0）
 #if AZRP_COMPOSE
 // 雲有多遠，相鄰 2 × 2 點照看得到多少雲平均。自己算的那四分之一和借來的點距離差一點，太陽貼海時空氣很亮，差一點就排成一格一格的柵欄；2 × 2 平均剛好把隔一點的交錯抵掉。沒有雲的點不算；近雲只和距離差一成內的平均（差兩成以上不算），不然雲邊會照後面遠雲的距離加空氣，變成一圈細亮線；25 km 外放寬到五成，海平線上一層層薄雲相鄰兩點本來就差一到五成【提案】
 float AzrP_SoftDist(int2 px)
 {
 	uint2 n; DistTex.GetDimensions(n.x, n.y); float s = 0.0, w = 0.0; const float own = DistTex.Load(int3(px, 0)), far = lerp(0.1, 0.5, saturate(own / 25000.0));
 	UNROLL for (int i = 0; i < 4; i++) { const int3 p = int3(min(px + int2(i & 1, i >> 1), int2(n) - 1), 0); const float d = DistTex.Load(p), k = d < 1.0e8 ? (1.001 - saturate(CloudTex.Load(p).a)) * saturate(2.0 - abs(d - own) / (far * own + 1.0)) : 0.0; s += k * min(d, 1.0e8); w += k; }
+	// 雲 1/8 以後，同一塊 4 × 4 的點是輪流算的，2 × 2 平均抵不掉：太陽旁邊的遠雲還剩 4 點一格的小點紋（12-27 17:58、400 ft ROG）。8 km 外、太陽低的時候改平均 4 × 4，剛好把 4 點一輪抵掉
+	[branch] if (UnderKeep > 0.0 && own > 8000.0 && own < 1.0e8)
+	{
+		float s4 = 0.0, w4 = 0.0;
+		UNROLL for (int j = 0; j < 16; j++) { const int3 p = int3(clamp(px + int2(j & 3, j >> 2) - 1, 0, int2(n) - 1), 0); const float d = DistTex.Load(p), k = d < 1.0e8 ? (1.001 - saturate(CloudTex.Load(p).a)) * saturate(2.0 - abs(d - own) / (far * own + 1.0)) : 0.0; s4 += k * min(d, 1.0e8); w4 += k; }
+		const float t4 = smoothstep(8000.0, 14000.0, own); if (w4 > 0.0) { s = lerp(s / max(w, 1e-6), s4 / w4, t4); w = 1.0; }
+	}
 	return own < 1.0e8 && w > 0.0 ? s / w : own;
 }
 #endif
 // 雲底下的空氣曬不到太陽，要扣掉多少光。大氣那份光是照「天上沒有雲」算的：在雲底下平看，視線在暗處穿過一百多公里，卻整段都算成曬到太陽，海平線上就堆出一條亮白帶（導演 12-26）。
 //   沿視線一段一段走，每一段空氣照它上面被雲蓋住幾成扣。同 tools/ue/sunlight/light.py 的 airshade，改了要一起改【提案】
 //   太陽 8 度以下：越靠海面曬到的越少，到 UnderZ.x 那個高度還剩四成（UnderKeep），不能當成全暗；以前整段全扣，太陽下方的海平線會扣成一條黑線（12-27 17:48、900 m 雲端 Unreal）
-float UnderKeep;
 #define AZRP_COVER(z) ((1.0 - smoothstep(UnderZ.x, UnderZ.y, z)) * (1.0 - UnderKeep * saturate((z) / UnderZ.x)))
 #define AZRP_AIRN 14
 // 這裡（東、北、高，m）的空氣有幾成曬不到太陽。avg＝這個高度的平均。耶穌光從這裡接：改成讀雲影圖，每一點真的漏下來幾成（打光組寫，現在原樣傳回平均，畫面不變）
