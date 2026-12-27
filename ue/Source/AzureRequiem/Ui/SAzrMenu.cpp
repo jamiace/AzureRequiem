@@ -20,7 +20,7 @@ namespace
 constexpr FColor Line(0x2f, 0x47, 0x64), Ink(0xe9, 0xef, 0xf3), Muted(0x94, 0xa7, 0xba), Signal(0xf4, 0xc4, 0x30), Friend(0x5f, 0xbc, 0xff), Hostile(0xff, 0x6a, 0x55), Ok(0x8d, 0xff, 0xa0), Panel(0x17, 0x26, 0x3a), Panel2(0x1e, 0x31, 0x49), Well(0x0f, 0x1b, 0x29), SegBack(0x0d, 0x18, 0x25), OnSignal(0x1a, 0x14, 0x00);
 namespace Ac { constexpr FColor Cyan(0x9f, 0xdc, 0xff), Silver(0xee, 0xf4, 0xfa), Dim(185, 210, 235), Edge(120, 185, 255); }
 constexpr FColor White(255, 255, 255), Black(0, 0, 0), Native(59, 59, 59), NativeEdge(133, 133, 133);      // Native：瀏覽器自己畫的下拉選單、輸入框（深色）
-const TCHAR* WeatherName[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧")};      // 順序同 azrw::EWeather
+const TCHAR* WeatherName[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")};      // 前六個順序同 azrw::EWeather；最後一個＝晴＋azr.VividDay 1，隨機換天氣不會抽到
 enum EWeight { Regular, Semi, Bold, Serif };
 FLinearColor Tint(const FColor& C, float A) { FLinearColor L = FLinearColor::FromSRGBColor(C); L.A = A; return L; }
 FColor WithA(FColor C, float A) { C.A = uint8(FMath::Clamp(A, 0.f, 1.f) * 255 + .5f); return C; }
@@ -279,7 +279,7 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 		const FBox2f R(FVector2f(X1, Yc - H / 2), FVector2f(X1 + Wd, Yc + H / 2)); P.Round(X1, Yc - H / 2, Wd, H, 1, Focus == Id && bArrow ? FColor(107, 107, 107) : Native, 1, NativeEdge); P.Text(T, X1 + 5, Yc, 16, Regular, Ink); if (bArrow) P.Lines({FVector2f(X1 + Wd - 15.5f, Yc - 2), FVector2f(X1 + Wd - 11.5f, Yc + 2), FVector2f(X1 + Wd - 7.5f, Yc - 2)}, White, 1, 2); Ring(P, R, Id);
 		Items.Add({Id, R, [this, Side, Id]() { M->Focus = Id; Host.Click(); Side(1); }, Side, nullptr, false, false, true}); };
 	const int32 Min = FMath::RoundToInt(AtHour * 60) % 1440; P.Text(TEXT("目標時刻（24 小時制）"), Ax + 14, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:hour"), Ax + 187.8f, Ay + 101.3f, 67, 31, FString::Printf(TEXT("%02d:%02d"), Min / 60, Min % 60), false, [this](int32 D) { AtHour = FMath::Fmod(FMath::RoundToDouble(AtHour * 2 + D) / 2 + 24, 24.0); });
-	P.Text(TEXT("目標天氣"), Ax + 267, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:weather"), Ax + 340, Ay + 101.3f, 170, 29, WeatherName[FMath::Clamp(AtWeather, 0, 5)], true, [this](int32 D) { AtWeather = (AtWeather + D + 6) % 6; });
+	P.Text(TEXT("目標天氣"), Ax + 267, Ay + 101.3f, 16, Regular, Ink); Field(TEXT("at:weather"), Ax + 340, Ay + 101.3f, 170, 29, WeatherName[FMath::Clamp(AtWeather, 0, 6)], true, [this](int32 D) { AtWeather = (AtWeather + D + 7) % 7; });
 	P.Text(TEXT("日夜速度"), Ax + 14, Ay + 141.3f, 16, Regular, Ink); Field(TEXT("at:speed"), Ax + 87, Ay + 141.3f, 170, 29, FString::Printf(TEXT("每 %g 秒一小時"), AtSpeed), true, [this](int32 D) { const double V[] = {5, 10, 15, 30, 60, 360, 450, 600}; int32 I = 0; while (I < 7 && V[I] < AtSpeed) I++; AtSpeed = V[(I + D + 8) % 8]; });      // 後三個是遊戲正常的 10、8、6 倍速，前五個只給測試快轉
 	const auto Check = [&](const TCHAR* Id, float X1, float Yc, const TCHAR* T, bool& bV) {
 		const FBox2f R(FVector2f(X1, Yc - 6.5f), FVector2f(X1 + 13, Yc + 6.5f)); if (bV) { P.Round(X1, Yc - 6.5f, 13, 13, 2.5f, FColor(0x99, 0xc8, 0xff), 1, FColor(0x99, 0xc8, 0xff)); P.Lines({FVector2f(X1 + 3, Yc), FVector2f(X1 + 5.5f, Yc + 2.7f), FVector2f(X1 + 10, Yc - 3)}, FColor(0x3b, 0x3b, 0x3b), 1, 2); } else P.Round(X1, Yc - 6.5f, 13, 13, 2.5f, Native, 1, NativeEdge);
