@@ -111,17 +111,18 @@ def _T(T, r, mu, RT, out):
 
 
 @njit(cache=True, parallel=True)
-def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20, even=False):
+def _ms_lut(A, T, albedo, NMS=24, ND=8, n=20, even=False, NH=0):
     RT = RB + A[16]
-    out = np.zeros((NMS, NMS, 3))
-    for ij in prange(NMS * NMS):
+    NH = NH if NH > 0 else NMS
+    out = np.zeros((NH, NMS, 3))
+    for ij in prange(NH * NMS):
         i = ij // NMS; j = ij % NMS
         r = RB + 0.01 + (A[16] - 0.02) * (i / (NMS - 1)) ** 1.5
         mus = -1.0 + 2.0 * j / (NMS - 1)
         # 太陽在地平線附近的格子要密
         mus = np.sign(mus) * abs(mus) ** 2.0
         if even:      # 引擎的格子：海拔、太陽高度都等距（r.SkyAtmosphere.MultiScatteringLUT.HighQuality 1 仍是這種格子，只是方向取得多）
-            r = RB + 0.001 + (A[16] - 0.002) * i / (NMS - 1); mus = -1.0 + 2.0 * j / (NMS - 1)
+            r = RB + A[16] * (i + 0.5) / NH; mus = -1.0 + 2.0 * (j + 0.5) / NMS      # 引擎算的是格子中心：預設 32 格、一格 1.9 km，最底下那格是 0.94 km 高，貼海的空氣讀到的就是那裡的值（12-27）。以前當成 0 m，低太陽貼海少了三成綠
         L2 = np.zeros(3); F = np.zeros(3); sR = np.zeros(3); sM = np.zeros(3); e = np.zeros(3); Ts = np.zeros(3)
         ss = np.sqrt(max(0.0, 1 - mus * mus))
         for a in range(ND):
@@ -194,9 +195,14 @@ def _ms_lut_ue(A, T, albedo):
     return out
 
 
-def _ms_resample(M, top, N=192):
+def _ms_resample(M, top, N=192, centre=False):
     """把引擎的等距表換成 _MS 讀的格子（中間直線內插）"""
     k = M.shape[0] - 1; q = np.arange(N) / (N - 1)
+    if centre:      # 格子中心，不到第一格中心的都讀第一格
+        kh, kw = M.shape[0], M.shape[1]; m = 2 * q - 1
+        x = np.clip((0.01 + (top - 0.02) * q ** 1.5) / top * kh - 0.5, 0, kh - 1); y = np.clip((np.sign(m) * m * m + 1) / 2 * kw - 0.5, 0, kw - 1)
+        i = np.minimum(x.astype(int), kh - 2); j = np.minimum(y.astype(int), kw - 2); fx = (x - i)[:, None, None]; fy = (y - j)[None, :, None]; g = lambda a, b: M[np.ix_(a, b)]
+        return (g(i, j) * (1 - fy) + g(i, j + 1) * fy) * (1 - fx) + (g(i + 1, j) * (1 - fy) + g(i + 1, j + 1) * fy) * fx
     x = np.clip((0.01 + (top - 0.02) * q ** 1.5 - 0.001) / (top - 0.002), 0, 1) * k; m = 2 * q - 1; y = (np.sign(m) * m * m + 1) / 2 * k
     i = np.minimum(x.astype(int), k - 1); j = np.minimum(y.astype(int), k - 1); fx = (x - i)[:, None, None]; fy = (y - j)[None, :, None]; g = lambda a, b: M[np.ix_(a, b)]
     return (g(i, j) * (1 - fy) + g(i, j + 1) * fy) * (1 - fx) + (g(i + 1, j) * (1 - fy) + g(i + 1, j + 1) * fy) * fx
@@ -263,7 +269,7 @@ class Sky:
         self.A = A
         self.T = _trans_lut(A, 32, 96, 40) if fast else _trans_lut(A)
         g = float(a["GroundAlbedoLinear"])
-        self.M = _ms_resample(_ms_lut(A, self.T, g, int(ue_hq), 8, 30, True), A[16]) if ue_hq else _ms_resample(_ms_lut_ue(A, self.T, g), A[16]) if ue else _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
+        self.M = _ms_resample(_ms_lut(A, self.T, g, int(np.atleast_1d(ue_hq)[0]), 8, 30, True, int(np.atleast_1d(ue_hq)[-1])), A[16], centre=True) if ue_hq else _ms_resample(_ms_lut_ue(A, self.T, g), A[16]) if ue else _ms_lut(A, self.T, g, 16, 6, 14) if fast else _ms_lut(A, self.T, g)
         el = np.radians(p["SunElevationDeg"])
         self.sun = np.array([np.cos(el), 0.0, np.sin(el)])      # 太陽固定在方位 0
         L = p["DirectionalLight"]

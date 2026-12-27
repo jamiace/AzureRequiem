@@ -857,8 +857,9 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum)
 		const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0));
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_Lit(z)); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
-	const float3 bg = min(front + back, 0.9 * AzrP_SkyLum(dir));      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
-	return min(front * (1.0 - T), max(Lum, 0.0)) + bg * T;
+	const float cap = tEnd > 299000.0 ? 0.8 : 0.9;      // 看到天空的地方最多扣八成（同 light.py）：紅光幾乎全是直射，扣到見底只剩藍，海平線的雲縫會冒出深藍的點（12-27，17:50、3,000 ft）
+	const float3 bg = min(front + back, cap * AzrP_SkyLum(dir));      // 遠海也夾：空氣再厚也不會比同一個方向的天空亮
+	return min(front * (1.0 - T), 0.8 * max(Lum, 0.0)) + bg * T;
 }
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {

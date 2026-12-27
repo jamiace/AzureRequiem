@@ -104,12 +104,13 @@ def when(hour, date=(2026, 3, 20)):
 def vec(az, el): a, e = np.radians(az), np.radians(el); return np.array([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)])
 
 
+def msrows(el): x = min(max((14 - el) / 6, 0), 1); return 32 + 16 * round(14 * x * x * (3 - 2 * x))      # 多重散射表高度分幾格：太陽 14 度以上照引擎 32 格，8 度以下 256。同 AzrWeatherDirector.cpp
 class Air:
     """一盞光（太陽或月亮）照出來的天空"""
     _c = {}
 
     def __init__(s, az, el, E, col=(1., 1., 1.), hz=None, dh=None, tw=None, o3=None, se=None):
-        s.az, s.el, s.E = az, el, E; s.k = U.Sky({"SunElevationDeg": el, "DirectionalLight": {"Intensity": E, "LightColor": list(col)}, "SkyAtmosphere": atmo(haze(el) if hz is None else hz, dayhaze(el) if dh is None else dh, twi(el) if tw is None else tw, oz(el) if o3 is None else o3, el if se is None else se), "PostProcess": GRADE}, ue=not HQ, ue_hq=HQ)
+        s.az, s.el, s.E = az, el, E; s.k = U.Sky({"SunElevationDeg": el, "DirectionalLight": {"Intensity": E, "LightColor": list(col)}, "SkyAtmosphere": atmo(haze(el) if hz is None else hz, dayhaze(el) if dh is None else dh, twi(el) if tw is None else tw, oz(el) if o3 is None else o3, el if se is None else se), "PostProcess": GRADE}, ue=not HQ, ue_hq=HQ and (HQ, msrows(el if se is None else se)))
 
     def sky(s, az, el, h): return s.k.sky(az - s.az, el, h, 32)
     def aerial(s, az, el, d, h): i, t = s.k.aerial(az - s.az, el, d, h, 16); return i, np.repeat(t.mean(-1, keepdims=True), 3, -1)      # 引擎的空氣透視只存一個「透過幾成」（三色平均，SkyAtmosphere.usf 的 RenderCameraAerialPerspectiveVolumeCS）。以前這裡分三色算，17:58 的濃霧擋紅綠多、擋藍少，離線就比遊戲紫，遊戲拍出來偏青綠（12-27）
