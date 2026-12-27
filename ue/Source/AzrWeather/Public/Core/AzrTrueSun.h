@@ -40,8 +40,11 @@ double TrueSunTwilight(double sunElDeg);
 /** 傍晚的臭氧換成引擎預設（同 light.py 的 OZONE）；幾成由 TrueSunOzoneMix 決定 */
 inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
 double TrueSunOzoneMix(double sunElDeg);
-/** 日落的天空（同 light.py 的 SETOZ、SETAIR）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的薄霧（散射、吸收、顏色、往前散的程度、厚度 km）；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
-inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
+/** 日落的天空（同 light.py 的 SETAIR、SETOZ、SETFAC）：[0]＝17:58、[1]＝17:50，偏哪一張由 TrueSunSetViolet 決定、用幾成由 TrueSunSet 決定。霧（散射、吸收、顏色、往前散的程度、厚度 km）、空氣分子、臭氧、天空散射光倍率（只換天空，太陽直射不變） */
+struct TrueSunSetAir { double scatter, absorb, mie[3], g, km, rayleigh[3], ozone[3], sky[3]; };
+inline constexpr TrueSunSetAir kTrueSunSetAir[2] = {
+	{.147, .0002, {.98, .974, .446}, .853, .84, {.0050, .0146, .0286}, {.0031, .0021, .0023}, {1.205, 1.33, 2.05}},
+	{.0264, .0035, {.98, 1.0, .50}, .86, 1.2, {.0055, .0160, .0313}, {.0018, .0006, .0002}, {.64, .48, .95}}};
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
@@ -49,6 +52,7 @@ double TrueSunDisc(double sunElDeg);
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };
 TrueSunCam TrueSunCamera(double sunElDeg);
 double TrueSunDuskEv(double sunElDeg);
+double TrueSunThickEv(double sunElDeg, double open);
 inline constexpr double kTrueSunStarLum = .2;      // 最亮的星星、月面多亮（cd/m²）：固定值，天黑到壓不過它時自己浮出來
 inline constexpr double kTrueSunContrast = 1.35, kTrueSunShadowContrast = .76 /* 只乘在最暗的部分，夜晚才不會壓成全黑 */, kTrueSunSaturation = 1.12;
 
@@ -60,7 +64,7 @@ struct TrueSunVolSlot { double slot, mix, gain; };
 double TrueSunVolGain(double sunElDeg);
 TrueSunVolSlot TrueSunVol(double sunAzDeg, double sunElDeg);
 /** 相機白平衡（K，Unreal 的 White Temp，數字小＝畫面偏冷）：只看太陽仰角 */
-double TrueSunWhiteTemp(double sunElDeg);
+double TrueSunWhiteTemp(double sunElDeg, double even = 0.0);      // even：太陽 5～24 度改用 6500 K 幾成（azr.WhiteEven）
 /** 明暗曲線：暗部反差、多暗以下算暗部、底片曲線的趾部和肩部（Unreal 的 Film Toe、Film Shoulder）；日落前後放鬆，白天和入夜是原值 */
 struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain[3]; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
 TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
