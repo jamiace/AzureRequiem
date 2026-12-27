@@ -15,8 +15,8 @@ static Vol VS, VV; static Noise SH;
 #include "../../../ue/Shaders/AzrCloudVol.ush"
 
 static float3 Cam;
-static float2 Below(float3 d,float h){ float a=Cam.z-h,b=d.z; double c=std::max((d.x*d.x+d.y*d.y)/12720000.0,1e-13),q=(double)b*b-4*c*a; if(q<=0) return F2(1e9,-1e9); double s=-.5*(b+(b>=0?1.:-1.)*sqrt(q)),r0=s/c,r1=fabs(s)>1e-12?a/s:0; return F2(std::min(r0,r1),std::max(r0,r1)); }
-static float3 At(float3 d,float t){ return F3(Cam.x+d.x*t,Cam.y+d.y*t,Cam.z+d.z*t+(d.x*d.x+d.y*d.y)*t*t/12720000.f); }
+static float2 Below(float3 d,float h){ float a=h-Cam.z; if(fabsf(d.z)<1e-7f) return a>0?F2(-1e9,1e9):F2(1e9,-1e9); float r=a/d.z; return d.z>0?F2(-1e9,r):F2(r,1e9); }      // 平的：在高度 h 以下的那一段
+static float3 At(float3 d,float t){ return F3(Cam.x+d.x*t,Cam.y+d.y*t,Cam.z+d.z*t); }
 static float Lim(float pix,float soft,int v){ if(v==0) return 57+.36f*(5+soft); return 36+12*(1-smoothstep(.8f,1.6f,pix))+.7f*max(pix-8,0); }
 static std::vector<float> FD; static const int FN=512,FZ=32;
 static void buildFar(const std::string&d){ auto S=rd<uint8_t>(d+"/S.u8"); FD.assign((size_t)FN*FN*FZ,1e9); par(FZ,[&](int z){ for(int y=0;y<FN;y++)for(int x=0;x<FN;x++){ int b=0; for(int k=0;k<2;k++)for(int j=0;j<4;j++)for(int i=0;i<4;i++) b=std::max<int>(b,S[((size_t)(z*2+k)*2048+y*4+j)*2048+x*4+i]); if(b>0) FD[((size_t)z*FN+y)*FN+x]=max(0,384-b/255.f*640); }});

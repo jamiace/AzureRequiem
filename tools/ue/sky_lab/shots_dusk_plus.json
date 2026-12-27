@@ -54,7 +54,6 @@
     "CloudRealKitRim": 0.6,
     "CloudRealKitFan": 1.1,
     "CloudRealKitHaze": 0.4,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1
    },
    "vfov": 50,
@@ -115,7 +114,6 @@
     "CloudTracingMaxKm": 100,
     "PostWhiteTemp": 6000,
     "CloudRealKitHaze": 0.6,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1
    },
    "vfov": 50,
@@ -170,7 +168,6 @@
     "CloudRealKitHaze": 0.6,
     "CloudRealKitSplit": 0.6,
     "CloudRealKitSplitKm": -15,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1,
     "CloudTracingMaxKm": 100
    },
@@ -239,7 +236,6 @@
     "CloudRealKitUnder": 1,
     "CloudRealKitHaze": 0.45,
     "CloudRealKitRim": 0.6,
-    "CloudRealKitRound": 1,
     "SkyIslandBacklit": 1
    },
    "vfov": 50,

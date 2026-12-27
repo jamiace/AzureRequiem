@@ -173,7 +173,7 @@ bool AzrHi_In(float a, float b, float lo, float hi) { return max(a, b) > lo && m
 float AzrHi_Near(float3 m, float t, float dz, float StepM, float HiKind)
 {
 	if (m.z < AzrHi_Lo(HiKind) - 120.0) return 0.0;
-	float L = min((t > AZRH_M1 * AzrHi_SegM(StepM) ? 2.0 : 1.0) * AzrHi_SegM(StepM), max(t, 0.0)), a = m.z - (dz + t / 6360000.0) * L; if (!AzrHi_In(a, m.z, AzrHi_Lo(HiKind), AzrHi_Hi(HiKind)) && !AzrHi_In(a, m.z, AZRH_CI0, AZRH_CI1)) return 0.0;
+	float L = min((t > AZRH_M1 * AzrHi_SegM(StepM) ? 2.0 : 1.0) * AzrHi_SegM(StepM), max(t, 0.0)), a = m.z - dz * L; if (!AzrHi_In(a, m.z, AzrHi_Lo(HiKind), AzrHi_Hi(HiKind)) && !AzrHi_In(a, m.z, AZRH_CI0, AZRH_CI1)) return 0.0;
 	float n = floor(t / StepM); return n - 2.0 * floor(n * 0.5) < 0.5 ? 1.0 : 0.0;
 }
 // 往光源取樣：只有中層雲自己擋自己。低雲、高空薄雲往光源看時不算它（上面的 AzrHi_Through 已經算過）；o＝這條光線從多高出發
@@ -190,7 +190,7 @@ struct AzrHiSeg { float Ext; float Up; float Tot; float Thin; };
 // seg＝這一段多長（m）。倒影那一趟步子長、不跳步，給 seg＝StepM 就是一般的逐點取樣
 AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float StepM, AZRH_ARGS)
 {
-	AzrHiSeg o; o.Ext = 0.0; o.Up = 0.0; o.Tot = 0.0; o.Thin = 0.0; if (seg <= 0.0) return o; float L = min(seg, max(t, 0.0)), s = d.z + t / 6360000.0;
+	AzrHiSeg o; o.Ext = 0.0; o.Up = 0.0; o.Tot = 0.0; o.Thin = 0.0; if (seg <= 0.0) return o; float L = min(seg, max(t, 0.0)), s = d.z;
 	// 遠處平平看過去，一個像素沿著視線蓋住好幾公里：讀比較糊的圖，小塊合成一大片，不會排成一條條細白線（百葉窗）。只是取樣粗細，雲在哪裡、多濃不變
 	float vp = AzrHi_Vp(pix); pix *= min(1.0 / sqrt(max(abs(s), 0.0001)), 6.0);
 	if (m.z > 0.5 * (AzrHi_Hi(HiKind) + AZRH_CI0))

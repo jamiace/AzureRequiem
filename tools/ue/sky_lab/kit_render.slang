@@ -38,18 +38,18 @@ void render(uint3 id : SV_DispatchThreadID)
 	float2 px = Px[id.x]; float ce = cos(px.y); float3 d = float3(ce * cos(px.x), ce * sin(px.x), sin(px.y));      // px＝方位（自北順時針）、仰角
 	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(E[117], E[118]);
 	float lo[3] = {K.ABaseM - 0.85 * K.AThickM - 120.0, K.BBaseM - 0.85 * K.BThickM - 120.0, 7300.0}, hi[3] = {K.ABaseM + 1.3 * K.AThickM + 2100.0, K.BBaseM + 1.3 * K.BThickM + 120.0, 13600.0}; bool on[3] = {K.ACov > 0.0, K.BCov > 0.0, K.CAmt > 0.0};
-	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], K.Round > 0.0 ? 15.0 : AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
+	if (K.Under > 0.0 || K.Haze > 0.0 || K.City > 0.0) { lo[0] = min(lo[0], AzrKit_UnderLo(E[2]) - 10.0); on[0] = true; }
 	if (E[2] < K.ABaseM) hi[0] -= K.Full > 0.0 ? 280.0 : 1980.0; if (K.UCov > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.UBaseM - 200.0); hi[0] = max(hi[0], K.UBaseM + 1.1 * K.UThickM + 120.0); }
 	if (K.Fog > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], K.FogTopM - 570.0); hi[0] = max(hi[0], K.FogTopM + 410.0); }
 	if (K.Front > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = -1e9; } on[0] = true; lo[0] = min(lo[0], AZR_FRONT_LO); hi[0] = max(hi[0], AZR_FRONT_HI + 750.0); }
 	if (K.Rain > 0.0) { if (!on[0]) { lo[0] = 1e9; hi[0] = K.ABaseM; } on[0] = true; lo[0] = min(lo[0], 1.0); }
-	bool hf = K.Far > 0.0 && K.Round > 0.0 && K.CAmt > 0.0; if (hf) lo[2] = 15.0;      // 高空雲壓到海平線：90 km 外任何高度都可能有
 	float maxM = min(E[6] * 1000.0, Far[id.x]), t = 20.0 + 60.0 * frac(sin(id.x * 12.9898) * 43758.5453), TT[1] = {1.0}, dm = 0.0, dw = 0.0, q = E[7]; float3 L = 0.0, Ls = 0.0; const float mo = E[120] > 0.0 ? E[120] : 0.3; const float sg[3] = {1.0, mo, mo * mo * mo}, sc[3] = {1.0, 0.6, 0.216}, se[3] = {1.0, 0.5, 0.125};      // 遮蔽＝CloudRealMsOcclusion（晴天預設 0.85，不是總表的 0.3）
 	float cs = dot(d, sunW), jit = frac(sin(id.x * 78.233) * 9631.77);
 	AzrKit_FarReset(E[121] > 0.0); float ueDt = 0.0;      // 有給 shot["ue_march"] 就照 Unreal 的走法：整條視線平分、空白處一次跳幾步、每像素每格起點不同（motion_check.py 用）
 	if (E[121] > 0.0)
 	{
-		float R2 = 12720000.0, h = cam.z * 0.01, a0 = 0.0, a1 = maxM, disc = d.z * d.z - 4.0 / R2 * (h - E[125]);
+		const float R2 = 12720000.0;      // Unreal 雲層的上下界是一顆球的殼，只決定從哪裡開始、到哪裡停；雲本身是平的
+		float h = cam.z * 0.01, a0 = 0.0, a1 = maxM, disc = d.z * d.z - 4.0 / R2 * (h - E[125]);
 		if (h > E[125]) { if (d.z >= 0.0 || disc < 0.0) a1 = 0.0; else { a0 = (-d.z - sqrt(disc)) * R2 * 0.5; } }
 		else a1 = min(a1, (-d.z + sqrt(max(disc, 0.0))) * R2 * 0.5);
 		float db = d.z * d.z - 4.0 / R2 * (h - E[124]); if (d.z < 0.0 && db > 0.0) a1 = min(a1, (-d.z - sqrt(db)) * R2 * 0.5);
@@ -62,16 +62,15 @@ void render(uint3 id : SV_DispatchThreadID)
 	if (side == 3.0)      // 遠景圖：跑 ue/Shaders/AzrFarPano.ush 原文；日光照度用平均高度那一點的（引擎由天空球材質查）
 	{
 		AzrFarOut fo = AzrFar_March(P, K, cam, d, w, Map, Map2, S, Shape, S, Detail, S, sunW, E[109], maxM, float4(0.6, mo, 0.5, 0.4), float2(0.8, -0.2), E[110] > 0.0 ? float2(E[110] * 1000.0, E[111]) : float2(20000.0, 7.0), frac(sin(id.x * 12.9898 + E[133]) * 43758.5453), E[134] > 0.0 ? E[134] : 1.0, 1.0);
-		float fd = fo.D / max(1.0 - fo.T, 1e-5), fz = cam.z * 0.01 + d.z * fd + fd * fd / 12720000.0;
+		float fd = fo.D / max(1.0 - fo.T, 1e-5), fz = cam.z * 0.01 + d.z * fd;
 		Out[id.x * 2] = float4(fo.Le * EXTK, fo.T); Out[id.x * 2 + 1] = float4(fo.Ls * SunAt(fz), fo.T < 0.9999 ? fd : 0.0); return;
 	}
 	for (int it = 0; it < (E[121] > 0.0 ? 60000 : 1600) && t < maxM && TT[0] >= E[129]; it++)
 	{
-		float z = cam.z * 0.01 + d.z * t, sea = z + t * t / 12720000.0; if (K.Round > 0.0) z = sea; bool in0 = false, hiL = false; float nx = 1e9;
-		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k] && !(k == 2 && hf && z < 7300.0 && t < 88000.0)) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
-		if (sea < 0.0) break;
+		float z = cam.z * 0.01 + d.z * t; bool in0 = false, hiL = false; float nx = 1e9;
+		for (int k = 0; k < 3; k++) if (on[k]) { if (z >= lo[k] && z <= hi[k]) { in0 = true; hiL = k == 2; } else if (d.z != 0.0) { float a = ((d.z > 0.0 ? lo[k] : hi[k]) - z) / d.z; if (a > 0.0) nx = min(nx, a); } }
+		if (z < 0.0) break;
 		if (!in0 && ueDt > 0.0) { t += ueDt * E[123]; continue; }
-		if (!in0 && K.Round > 0.0) { if (d.z >= 0.0 && z > max(hi[0], max(hi[1], hi[2]))) break; t += 150.0 + 0.01 * t; continue; }
 		if (!in0) { if (nx > 1e8) break; t += nx + 1.0; continue; }
 		float dt = hiL ? clamp(8.0 / max(abs(d.z), 0.02), 40.0, 400.0) : clamp(70.0 * q * (1.0 + t / 14000.0), 40.0 * q, 700.0 * q);
 		if (ueDt > 0.0) dt = ueDt; float3 rel = d * ((t + (ueDt > 0.0 ? 0.0 : jit * dt)) * 100.0), cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);

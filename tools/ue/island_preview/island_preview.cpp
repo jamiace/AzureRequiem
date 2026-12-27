@@ -23,7 +23,7 @@ using std::fabs; using std::log2;
 struct SamplerState {};
 // 一個像素要跑三次：右邊、下面、自己。前兩次記下每次取樣的 uv，第三次用來算貼圖層級
 static thread_local int t_pass = 0, t_i = 0;
-static thread_local long t_taps = 0; static std::atomic<long> g_taps{0}, g_px{0}, g_hash{0}; static thread_local long t_hash = 0;      // 平均每像素取樣幾次（估花費）
+static thread_local long t_taps = 0; static std::atomic<long> g_taps{0}, g_px{0};      // 平均每像素取樣幾次（估花費）
 static thread_local std::vector<float2> t_uv[2];
 struct Texture2D {
   struct L { int n; std::vector<uint8_t> v; };
@@ -144,14 +144,6 @@ int main(int argc, char** argv) {
   auto Shadow = [&](float3 p) { float r = 0;
     if (!SN.empty()) { float3 q; Proj(sn, p, q); if (q.x > 3 && q.y > 3 && q.x < sn.W - 4 && q.y < sn.H - 4) { for (int k = 0; k < 9; k++) r += SN[size_t(int(q.y) + k / 3 - 1) * sn.W + int(q.x) + k % 3 - 1].z > q.z - 0.5f ? 1 : 0; return r / 9; } }
     for (int k = 0; k < 9; k++) { float3 q; Proj(s, p, q); const int x = int(q.x) + k % 3 - 1, y = int(q.y) + k / 3 - 1; if (x < 0 || y < 0 || x >= s.W || y >= s.H) { r += 1; continue; } r += SM[size_t(y) * s.W + x].z > q.z - 7 ? 1 : 0; } return r / 9; };
-  Texture2D MG, MB; const char* fs = std::getenv("AZR_FAST_DIR"); const bool fast = fs != nullptr;      // 少讀圖的版本：run.py 給兩張坡度圖的資料夾
-  if (fast && (!MG.Load((std::string(fs) + "/slopeG.rgba").c_str(), 1024) || !MB.Load((std::string(fs) + "/slopeB.rgba").c_str(), 1024))) { std::printf("讀不到坡度圖\n"); return 1; }
-  auto SURF = [&](const Texture2D& M, SamplerState s, float3 w, float3 n, float3 cam, float sk) { return fast ? AzrIsland_SurfaceFast(M, MG, MB, s, w, n, cam, sk, 1.f) : AzrIsland_Surface(M, s, w, n, cam, sk); };
-  // 天光遮蔽圖（AZR_AMB＝make_island_ambient.py 的圖）：算式同 AzrIslandReal.ush 的 AzrIsland_SkyLeft
-  std::vector<uint8_t> AM; if (const char* f = std::getenv("AZR_AMB_RAW")) { AM.resize(1024 * 1024 * 4); FILE* fp = std::fopen(f, "rb"); if (!fp || std::fread(AM.data(), 1, AM.size(), fp) != AM.size()) return 1; std::fclose(fp); }
-  std::vector<uint8_t> A5(32 * 32 * 4); if (!AM.empty()) for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) for (int l = 0; l < 4; l++) { int s = 0; for (int k = 0; k < 1024; k++) s += AM[(size_t(y * 32 + k / 32) * 1024 + x * 32 + k % 32) * 4 + l]; A5[(y * 32 + x) * 4 + l] = uint8_t((s + 512) / 1024); }
-  const bool ambBase = std::getenv("AZR_AMB_BASE") != nullptr;      // 1＝只有天光被擋、補光照原本（開著 Lumen 時的近似）
-  auto Left = [&](const std::vector<uint8_t>& AM, int Q, float3 p, float3 n) { if (AM.empty()) return 1.f; const float u = clamp((p.x + 12625) / 33250 * Q - .5f, 0.f, Q - 1.1f), v = clamp((p.y + 22625) / 33250 * Q - .5f, 0.f, Q - 1.1f); const int i = int(u), j = int(v); float q[4] = {}; for (int k = 0; k < 4; k++) { const float w = (k & 1 ? u - i : 1 - u + i) * (k > 1 ? v - j : 1 - v + j); for (int l = 0; l < 4; l++) q[l] += w * AM[(size_t(j + (k >> 1)) * Q + i + (k & 1)) * 4 + l] / 255.f; } return clamp(q[3] + dot(float3(q[0] * 2 - 1, q[1] * 2 - 1, q[2] * 2 - 1), n) * (2 / 3.f), .2f, 1.f); };
   std::vector<uint8_t> O(size_t(W) * H * 3); SamplerState SS;
   Par(H, [&](int y) { for (int x = 0; x < W; x++) {
     const float3 v = normalize(c.f * c.k + c.r * (x + 0.5f - W * 0.5f) + c.u * (H * 0.5f - y - 0.5f)); const float zk = dot(v, c.f); const Pix& g = G[size_t(y) * W + x];
@@ -162,25 +154,25 @@ int main(int argc, char** argv) {
         const int* t = &m.t[size_t(g.id) * 3]; const float3 a = m.p[t[0]], e1 = m.p[t[1]] - a, e2 = m.p[t[2]] - a; float3 fn(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x); const float dn = dot(fn, fn) + 1e-12f;
         auto Hit = [&](float px, float py, float3& N0) { const float3 w = normalize(c.f * c.k + c.r * (px - W * 0.5f) + c.u * (H * 0.5f - py)); const float dd = dot(w, fn); const float tt = std::fabs(dd) < 0.03f * std::sqrt(dn) ? d : dot(a - c.o, fn) / dd; const float3 h = c.o + w * clamp(tt, d * 0.9f, d * 1.1f), q = h - a; const float3 c1(e1.y * q.z - e1.z * q.y, e1.z * q.x - e1.x * q.z, e1.x * q.y - e1.y * q.x), c2(q.y * e2.z - q.z * e2.y, q.z * e2.x - q.x * e2.z, q.x * e2.y - q.y * e2.x); const float w2 = saturate(dot(c1, fn) / dn), w1 = saturate(dot(c2, fn) / dn); N0 = normalize(m.n[t[0]] * std::max(0.f, 1 - w1 - w2) + m.n[t[1]] * w1 + m.n[t[2]] * w2); return h; };
         float3 n0, nx, ny; p = Hit(x + 0.5f, y + 0.5f, n0); const float3 px = Hit(x + 1.5f, y + 0.5f, nx), py = Hit(x + 0.5f, y + 1.5f, ny); t_dx = px - p; t_dy = py - p; t_dx *= 100.f; t_dy *= 100.f;
-        const float sk = std::getenv("AZR_STEEP_OFF") ? 0.f : AzrIsland_SteepK(p * 100, c.o * 100); t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; SURF(Map, SS, px * 100, nx, c.o * 100, sk); t_pass = 1; t_i = 0; SURF(Map, SS, py * 100, ny, c.o * 100, sk); t_pass = 2; t_i = 0; Nb = n0; const AzrIslandOut o = SURF(Map, SS, p * 100, n0, c.o * 100, sk); A = o.Base; N = o.N;
+        const float sk = std::getenv("AZR_STEEP_OFF") ? 0.f : AzrIsland_SteepK(p * 100, c.o * 100); t_uv[0].clear(); t_uv[1].clear(); t_pass = 0; t_i = 0; AzrIsland_Surface(Map, SS, px * 100, nx, c.o * 100, sk); t_pass = 1; t_i = 0; AzrIsland_Surface(Map, SS, py * 100, ny, c.o * 100, sk); t_pass = 2; t_i = 0; Nb = n0; const AzrIslandOut o = AzrIsland_Surface(Map, SS, p * 100, n0, c.o * 100, sk); A = o.Base; N = o.N;
 #ifdef AZR_ISL_NEAR
         if (near) { const float4 D = AzrIsland_Near(NG, SS, NR, SS, p * 100, n0, c.o * 100, o.Rock); A = AzrIsland_NearBase(A, D); N = AzrIsland_NearN(N, D); }
 #endif
-        g_px++; g_taps += t_taps; t_taps = 0; g_hash += t_hash; t_hash = 0;
+        g_px++; g_taps += t_taps; t_taps = 0;
       } else if (g.id == NEAR_ID) {
         const NearPix& q = NQ[size_t(y) * W + x]; N = q.n; A = AzrGrove_Far(AzrGrove_Base(p * 100, q.u, AzrGrove_Vis(q.v, p * 100, c.o * 100, S.z)), p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       } else {
         const Ball& b = B[size_t(-2 - g.id)]; N = normalize(p - b.c); const float n = AzrIsland_Noise(float2(b.c.x, b.c.y) / 90.0f); A = lerp(float3(0.022f, 0.040f, 0.011f), float3(0.058f, 0.078f, 0.020f), saturate(b.rnd * 0.7f + n * 0.5f - 0.1f)); A = lerp(A, float3(0.085f, 0.080f, 0.028f), 0.5f * smoothstep(0.86f, 1.0f, b.rnd)); const float vv = saturate(b.v * (0.75f + 0.35f * N.z)); A *= lerp(0.16f, 1.25f, vv * vv); A = AzrGrove_Far(A, p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       }
       if (mode == 3) { const float3 pc = p * 100, cc = c.o * 100; const float va = AzrIsland_Vapour(Map, SS, pc, cc) * AzrIsland_VapourK(S.z) * (g.id >= 0 ? 1.f : AzrIsland_VapourTree(S.z)); A = AzrIsland_VapourBase(A, va, S.z); if (g.id >= 0) N = AzrIsland_VapourN(N, pc, cc, va); }
-      const float lf = Left(AM, 1024, p, N), fl = AM.empty() || ambBase ? 1.f : clamp(lf / Left(A5, 32, p, N), 0.6f, 1.25f); const float sh = Shadow(p + N * 2), nl = saturate(dot(N, S)); L = A * (float3(5.4f, 4.7f, 3.8f) * nl * sh + lf * lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f)) + sub * float3(5.4f, 4.7f, 3.8f) * sh * 0.12f; if (mode == 1) L = A * 3;
+      const float sh = Shadow(p + N * 2), nl = saturate(dot(N, S)); L = A * (float3(5.4f, 4.7f, 3.8f) * nl * sh + lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f)) + sub * float3(5.4f, 4.7f, 3.8f) * sh * 0.12f; if (mode == 1) L = A * 3;
       static const float FK = std::getenv("AZR_FILL") ? float(std::atof(std::getenv("AZR_FILL"))) * smoothstep(12.f, 18.f, F(11)) : 0.f;      // AzrIsland_DayFill 的近似
-      if (FK > 0 && g.id >= 0 && mode != 1) { const float3 am = lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + float3(0.02f, 0.046f, 0.07f) * (1 - N.z); const float gy = am.x * 0.2126f + am.y * 0.7152f + am.z * 0.0722f, rl = saturate(0.6f + 0.55f * dot(N, normalize(float3(Nb.x, Nb.y, Nb.z + 0.8f)))); L += A * lerp(am, float3(1.06f, 1.f, 0.86f) * gy, 0.55f) * (fl * AZR_FILL_GAIN * FK * lerp(1.f, AZR_FILL_LIT, smoothstep(0.f, 0.35f, dot(Nb, S))) * rl * rl); }
+      if (FK > 0 && g.id >= 0 && mode != 1) { const float3 am = lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + float3(0.02f, 0.046f, 0.07f) * (1 - N.z); const float gy = am.x * 0.2126f + am.y * 0.7152f + am.z * 0.0722f, rl = saturate(0.6f + 0.55f * dot(N, normalize(float3(Nb.x, Nb.y, Nb.z + 0.8f)))); L += A * lerp(am, float3(1.06f, 1.f, 0.86f) * gy, 0.55f) * (AZR_FILL_GAIN * FK * lerp(1.f, AZR_FILL_LIT, smoothstep(0.f, 0.35f, dot(Nb, S))) * rl * rl); }
     } else if (v.z < 0) { d = ts; const float3 p = c.o + v * d; const float bed = RockH(p.x, p.y); const float fr = std::pow(1 - std::max(-v.z, 0.f), 5.f); L = lerp(lerp(float3(0.004f, 0.045f, 0.13f), float3(0.02f, 0.26f, 0.27f), smoothstep(-26.f, -1.f, bed)), hz, 0.5f * fr); }
     else L = sky;
     if (d < 1e8f && mode != 1) L = lerp(hz, L, std::exp(-d / 110000));
     float q[3] = {L.x, L.y, L.z}; for (int k = 0; k < 3; k++) { const float e = q[k] * 0.95f; const float f = (e * (2.51f * e + 0.03f)) / (e * (2.43f * e + 0.59f) + 0.14f); O[(size_t(y) * W + x) * 3 + k] = uint8_t(std::pow(saturate(f), 1 / 2.2f) * 255 + 0.5f); }
   } });
-  FILE* fo = std::fopen(argv[3], "wb"); std::fprintf(fo, "P6\n%d %d\n255\n", W, H); std::fwrite(O.data(), 1, O.size(), fo); std::fclose(fo); std::printf("樹叢 %zu、三角形 %zu、地面每像素平均取樣 %.1f 次、亂數 %.0f 次\n", groves, m.t.size() / 3, double(g_taps) / std::max(1L, long(g_px)), double(g_hash) / std::max(1L, long(g_px)));
+  FILE* fo = std::fopen(argv[3], "wb"); std::fprintf(fo, "P6\n%d %d\n255\n", W, H); std::fwrite(O.data(), 1, O.size(), fo); std::fclose(fo); std::printf("樹叢 %zu、三角形 %zu、地面每像素平均取樣 %.1f 次\n", groves, m.t.size() / 3, double(g_taps) / std::max(1L, long(g_px)));
   return 0;
 }

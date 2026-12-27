@@ -5,7 +5,6 @@ import os, sys
 import unreal as U
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_weather_content as bw
-import azr_far_bend as far_bend
 
 SRC = os.environ.get("AZR_GROVE_DIR", "D:/Azure_Unreal/ue_data/grove")
 USH, HAZE = "/Project/AzrWeather/AzrIslandReal.ush", "/Project/AzrWeather/AzrHaze.ush"
@@ -22,15 +21,19 @@ def material(name, mpc, build, **props):
     build(bw.Graph(mat, mpc))
     for err in (bw.MEL.recompile_material(mat) or []):
         bw.fail("材質編譯錯誤 %s：%s" % (name, err))
+    mat.set_editor_property("max_world_position_offset_displacement", 0.0)      # 以前往下彎時開到 4,200 m，會讓 Nanite 剔不掉東西；世界改平以後沒有位移
     bw.EAL.save_loaded_asset(mat)
-    far_bend.tiers(mat)
+    for k in range(7):      # 以前照距離換的位移上限實例，不用了
+        p = "%s/Materials/%s_W%d" % (bw.ROOT, name, k)
+        if bw.EAL.does_asset_exist(p) and not bw.EAL.delete_asset(p):
+            bw.fail("刪不掉舊的 " + p)
     return mat
 
 
 def night(g, base, n):
     """網頁黃昏到夜裡的半球環境光（白天是 0），和 M_AzrIslandTerrain 相同"""
     return g.custom("夜間環境光", "float K = 1.0 - exp(-length(W - Cam) * 0.01 * NA.w); float Tw = smoothstep(-0.26, -0.12, SunD.z); float3 Bn = lerp(Base, dot(Base, float3(0.2126, 0.7152, 0.0722)), 0.55 * Tw) * lerp(1.0, 0.42, Tw); return lerp(AzrHaze_WebGroundAmbient(Bn, N, Sky, Ground), NA.rgb * lerp(float3(3.4, 3.4, 3.4), float3(1.75, 0.80, 0.85), Tw), K);",
-                    [("W", far_bend.rest(g)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
+                    [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))], F3, include=HAZE)
 
 
 def back(g, wp, cam):
@@ -46,25 +49,9 @@ def back_glow(g, e, wp, cam, k):
     return g.custom("逆光：遠處融進天色", "return E + AzrIsland_BackSky(W, Cam, K);", [("E", e), ("W", wp), ("Cam", cam), ("K", k)], F3, include=USH)
 
 
-def sky_left(g, n):
-    """島自己擋掉幾成天光：azr.IsleAmbient 0＝1（原樣）。接環境遮蔽（引擎的天光會乘），也給白天補光用"""
-    d = os.environ.get("AZR_ISLE_AMB_DIR", "D:/Azure_Unreal/ue_import/island_ambient"); x = bw.EAL.load_asset(bw.ROOT + "/Textures/T_AzrIsleAmb") if AMB else None
-    if x is None and not AMB:
-        x = bw.import_texture(d, "T_AzrIsleAmb.png", "T_AzrIsleAmb")
-        if x is None: return None      # import_texture 已經報失敗；材質照舊
-        bw.set_texture_settings(x, gray=False, mips=True); bw.EAL.save_loaded_asset(x)
-    AMB.append(1)
-    g.isle_amb = g.texobj(x) if x is not None else None
-    return g.custom("天光剩幾成", "return AzrIsland_SkyLeft(Amb, AmbSampler, W, N, K);", [("Amb", g.isle_amb), ("W", far_bend.rest(g)), ("N", n), ("K", g.param("IsleAmbient"))], F1, include=USH) if x is not None else None
-
-
-AMB = []      # 圖匯入過了
-
-
-def day_fill(g, e, base, n, n0, left=None):
+def day_fill(g, e, base, n, n0):
     """白天背光坡的天光補光；SkyIslandFill＝0 或太陽 12 度以下時原樣【提案】"""
-    more = [("Left", left), ("Amb", g.isle_amb), ("AmbK", g.param("IsleAmbient")), ("W", far_bend.rest(g))] if left is not None else []
-    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, K)%s;" % (" * AzrIsland_FillLeft(Amb, AmbSampler, W, N, Left, AmbK)" if left is not None else ""), [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("K", g.param("SkyIslandFill"))] + more, F3, include=USH)
+    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, K);", [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("K", g.param("SkyIslandFill"))], F3, include=USH)
 
 
 def backlit(g, base, n):
@@ -97,26 +84,14 @@ def near(g, base, nrm, rock, wp, vn):
             g.custom("近景細節：法線", "return AzrIsland_NearN(N, D);", [("N", nrm), ("D", dd)], F3, include=USH))
 
 
-def slopes(g):
-    """少讀圖的版本要的兩張坡度圖；由 tools/ue/make_island_slope.py 從 T_AzrRealMap.png 算出來。T_AzrRealMap 換了要重算"""
-    d = os.environ.get("AZR_ISLE_SLOPE_DIR", "D:/Azure_Unreal/ue_import/island_slope"); t = []
-    for k in "GB":
-        x = bw.import_texture(d, "T_AzrIsleSlope%s.png" % k, "T_AzrIsleSlope" + k)
-        if x is None: return None
-        bw.set_texture_settings(x, gray=False, mips=True); bw.EAL.save_loaded_asset(x); t.append(x)
-    return [("MG", g.texobj(t[0])), ("MB", g.texobj(t[1]))]
-
-
-def terrain(g, one=False, detail=True, fast=False):
-    """one＝地表函式一個像素只算一次、五個輸出一起拿（原本每個輸出各呼叫一次）；detail＝要不要近景細節（關掉只給量時間用）；fast＝同一條式子、少讀一半的圖（azr.IsleGround 4，要和 one 一起用）"""
-    far_bend.wire(g, g.mat)      # 40 km 外跟著海面往下彎；底下的世界座標都用還原過的（far_bend.rest）
-    wp, vn = far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800)
+def terrain(g, one=False, detail=True):
+    """one＝地表函式一個像素只算一次、五個輸出一起拿（原本每個輸出各呼叫一次）；detail＝要不要近景細節（關掉只給量時間用）"""
+    wp, vn = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800)
     m = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))
-    ins = [("Map", m), ("W", wp), ("N0", vn)]; sl = slopes(g) if fast else []
-    if sl is None: return bw.fail("沒有坡度圖，M_AzrIslandReal_Fast 沒有建（先跑 tools/ue/make_island_slope.py）")
+    ins = [("Map", m), ("W", wp), ("N0", vn)]
     if one:
-        surf = g.custom("島：一次算完", "AzrIslandOut O = %s; OutN = O.N; OutRock = O.Rock; OutRough = O.Rough; OutSpec = O.Spec; return O.Base;" % ("AzrIsland_SurfaceFast(Map, MG, MB, MapSampler, W, N0, Cam, AzrIsland_SteepK(W, Cam), 1.0)" if fast else "AzrIsland_Surface(Map, MapSampler, W, N0, Cam, AzrIsland_SteepK(W, Cam))"),
-                        ins + sl + [("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))], F3, include=USH, outputs=[("OutN", F3), ("OutRock", F1), ("OutRough", F1), ("OutSpec", F1)])
+        surf = g.custom("島：一次算完", "AzrIslandOut O = AzrIsland_Surface(Map, MapSampler, W, N0, Cam, AzrIsland_SteepK(W, Cam)); OutN = O.N; OutRock = O.Rock; OutRough = O.Rough; OutSpec = O.Spec; return O.Base;",
+                        ins + [("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))], F3, include=USH, outputs=[("OutN", F3), ("OutRock", F1), ("OutRough", F1), ("OutSpec", F1)])
     def out(d, field, t, steep=False):      # steep＝底色和法線：2 km 內陡坡換新貼法，要鏡頭位置；岩石、粗糙、高光和鏡頭無關
         if one:
             # 附加輸出轉一手成單輸出的節點，後面接法和原本一樣
@@ -137,14 +112,11 @@ def terrain(g, one=False, detail=True, fast=False):
     g.prop(g.custom("逆光：法線", "return AzrIsland_BackN(N, N0, K, SunD);", [("N", nv), ("N0", vn), ("K", bk), ("SunD", g.param("SunDirection"))], F3, include=USH), MP.MP_NORMAL)
     g.prop(out("粗糙度", "Rough", F1), MP.MP_ROUGHNESS)
     g.prop(inner(g, g.custom("逆光：高光", "return S * (1.0 - 0.9 * K);", [("S", out("高光", "Spec", F1)), ("K", bk)], F1, include=USH), F1), MP.MP_SPECULAR)
-    left = sky_left(g, nv)
-    if left is not None: g.prop(left, MP.MP_AMBIENT_OCCLUSION)
-    g.prop(inner(g, day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, nv, vn, left), F3), MP.MP_EMISSIVE_COLOR)
+    g.prop(inner(g, day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, nv, vn), F3), MP.MP_EMISSIVE_COLOR)
 
 
 def grove(g):
-    far_bend.wire(g, g.mat)
-    wp, vn, uv = far_bend.rest(g), g.node(U.MaterialExpressionVertexNormalWS, -1800), g.node(U.MaterialExpressionTextureCoordinate, -1800)
+    wp, vn, uv = g.node(U.MaterialExpressionWorldPosition, -1800), g.node(U.MaterialExpressionVertexNormalWS, -1800), g.node(U.MaterialExpressionTextureCoordinate, -1800)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
     base = g.custom("樹：底色", "return AzrGrove_Base(W, UV.x, AzrGrove_Vis(1.0 - UV.y, W, Cam, SunD.z));      // 匯入 OBJ 時 V 上下顛倒", [("W", wp), ("UV", uv), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
     base = g.custom("樹：遠處收成草坡的顏色", "return AzrGrove_Far(B, W, Cam, SunD.z);", [("B", base), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
@@ -156,9 +128,7 @@ def grove(g):
     g.prop(g.custom("樹：透光", "return B * float3(0.9, 1.1, 0.45) * (1.0 - 0.6 * K);", [("B", base), ("K", bk)], F3, include=USH), MP.MP_SUBSURFACE_COLOR)
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
     g.prop(g.custom("樹：高光", "return 0.2 * (1.0 - 0.9 * K);", [("K", bk)], F1, include=USH), MP.MP_SPECULAR)
-    left = sky_left(g, vn)
-    if left is not None: g.prop(left, MP.MP_AMBIENT_OCCLUSION)
-    g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, vn, vn, left), MP.MP_EMISSIVE_COLOR)
+    g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, vn, vn), MP.MP_EMISSIVE_COLOR)
 
 
 def keep_area(ns, name, shape=None):
@@ -209,12 +179,9 @@ def main():
     meshes(grove_mat)
     isle = dict(two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
     material("M_AzrIslandReal_One", mpc, lambda g: terrain(g, one=True), **isle)      # 遊戲預設用這個（azr.IsleGround 1）；上面那份留著當對照
-    material("M_AzrIslandReal_Fast", mpc, lambda g: terrain(g, one=True, fast=True), **isle)      # 少讀一半的圖（azr.IsleGround 4）；並排過才換成預設，換了就把舊算法刪掉
     if TESTS:      # 省時間的候選與量測用（tools/ue/island_perf/README.md）；遊戲預設不用，量過、並排過才換上
         material("M_AzrIslandReal_NoNear", mpc, lambda g: terrain(g, detail=False), **isle)
         meshes(grove_mat, "SM_AzrGroveVox_", U.NaniteShapePreservation.VOXELIZE)
-    for p in far_bend.audit():
-        bw.fail("遠處下彎漏接：%s（登記或接上，見 ue/docs/far-bend.md）" % p)
     bw.log("島與樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))
 
 

@@ -466,7 +466,7 @@ int main(int argc, char** argv) {
     Near("cloud layer explicit trace < 0 = table value", CloudLayerExtent(p, 6360.0, -1.0).flatMarginKm, m150, 1e-12);
     {
       // 遠雲（KitFar）、沒有高空雲：雲層頂收到真的有雲的高度；沒給追蹤距離、高空模式、有高空雲時照舊
-      Params k; k[P::CloudLook] = 1; k[P::CloudRealKit] = 1; k[P::CloudRealKitRound] = 1; k[P::CloudRealKitFar] = 1; k[P::CloudRealKitCAmt] = 0; k[P::CloudTracingMaxKm] = 190;
+      Params k; k[P::CloudLook] = 1; k[P::CloudRealKit] = 1; k[P::CloudRealKitFar] = 1; k[P::CloudRealKitCAmt] = 0; k[P::CloudTracingMaxKm] = 190;
       k[P::CloudRealKitACov] = 0.66; k[P::CloudRealKitABaseM] = 2300; k[P::CloudRealKitAThickM] = 650; k[P::CloudRealKitBCov] = 0.44; k[P::CloudRealKitBBaseM] = 4200; k[P::CloudRealKitBThickM] = 450; k[P::CloudRealKitUCov] = 0;
       const auto top = [](const Params& pk, double trace) { const CloudLayerKm e = CloudLayerExtent(pk, 6360.0, trace); return e.bottomKm + e.heightKm - e.flatMarginKm; };
       Near("kit far: layer top tight (sunset 08)", top(k, 190.0), (4200 + 1.3 * 450 + 120 + 300) / 1000.0, 1e-9);
