@@ -1016,6 +1016,19 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		const float3 dir = normalize(SvPositionToTranslatedWorld(float4(SvPos.xy, 0.5, 1.0)) - cam), H = AzrP_Horizon(dir);
 		Out.rgb = lerp(Out.rgb, H * (1.0 - Out.a), kc); [branch] if (kb > 0.001) { Out.rgb += AzrP_SeaFar(dir, cam, H) * (Out.a * kb); Out.a *= 1.0 - kb; }
 	}
+	// 太陽圓盤在雲後面：圓盤比全白亮幾萬倍，只乘透光的話，雲擋到剩 2% 還是死白，再厚一點又一刀切掉，會剩一截白線。
+	//   薄雲（剩八成五以上）照原樣；越厚越退成照透光變暗的圓，顏色用這時穿過大氣的陽光，厚到看不透就漸漸沒了。8＝剛開始退時比全白亮幾倍，.25、.85 是從哪裡退到哪裡【提案】
+	[branch] if (far >= 1.6e7 && Out.a > 0.0 && Out.a < 0.85)
+	{
+		const float3 dir = normalize(SvPositionToTranslatedWorld(float4(SvPos.xy, 0.5, 1.0)) - cam); const float half0 = ResolvedView.AtmosphereLightDiscCosHalfApexAngle_PPTrans[0].x, m = saturate(2.0 * (dot(dir, ResolvedView.AtmosphereLightDirection[0].xyz) - half0) / (1.0 - half0));
+		[branch] if (m > 0.0)
+		{
+			const float3 D = GetLightDiskLuminance((ResolvedView.SkyCameraTranslatedWorldOrigin - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT, dir, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm,
+				View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler, ResolvedView.AtmosphereLightDirection[0].xyz, half0, ResolvedView.AtmosphereLightDiscLuminance[0].xyz);
+			const float top = max(max(D.r, D.g), D.b), k = 1.0 - smoothstep(0.25, 0.85, Out.a);
+			[branch] if (top * View.PreExposure > 8.0) { Out.rgb += D / top * (8.0 * m * k * Out.a); Out.a *= pow(0.8 / min(top * View.PreExposure, 65504.0), k); }      // 65504＝畫面格子存得下的最亮；後面那片天跟著淡掉的，由圓盤這份補滿
+		}
+	}
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 }
 #endif
