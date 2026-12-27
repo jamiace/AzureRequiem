@@ -23,12 +23,12 @@ def twi(el): return float(ss((.5 - el) / 3.5) * ss((el + 24) / 7))      # 日落
 OZEL = (-3., -1., 1.5, 4., 6., 8., 14.); OZ = (0., .3, .5, .7, .7, .5, 0.); OZONE = [.00065, .001881, .000085]      # 傍晚的臭氧換幾成引擎預設：原本那組紅吸得比綠多，太陽 4 度時半個天空偏橄欖綠（12-27 ROG 實拍）。照影片「雲形成波浪」2、22、26、29、32、35 秒的天空紅綠差逐格配的
 SETW = ([-4., -1., 1., 4., 9.], [0., .5, 1., 1., 0.]); SETEL = (1.2, 2.7)      # 日落的天空：太陽仰角 → 用幾成；兩張認可圖拍的時候太陽的仰角
 # 日落的天空，前一組＝17:58、後一組＝17:50，中間照太陽高度漸變（setx）。兩張認可圖（基準_日落08、09）的天空本來就不同：r18 拍 08 時霧加到 .055、飽和 1.6，拍 09 時沒有。用同一組霧配兩張，17:50 的雲會變黃綠
-#   17:58 是整片天空 27 個點一起自動配的，條件是照到雲的陽光不可以變暗變色（README「17:58 的天空」）。17:50 的霧 .0264：太濃太陽會被吃掉、雲的金邊變灰；偏黃的霧（藍少散一半）海平線遠處才會是紫粉【提案】
-SETAIR = (dict(MieScatteringScale=.147, MieScattering=[.98, .974, .446], MieAbsorptionScale=.0002, MieAbsorption=[.98, .974, .446], MieAnisotropy=.853, MieExponentialDistribution=.84, RayleighScattering=[.0050, .0146, .0286]),
-          dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.86, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313]))
+#   17:58 是認可圖沒有雲的一千多個點一起自動配的，照到雲的陽光的顏色不變（README「太陽旁過亮」）。17:50 的霧 .0264：太濃太陽會被吃掉、雲的金邊變灰；偏黃的霧（藍少散一半）海平線遠處才會是紫粉【提案】
+SETAIR = (dict(MieScatteringScale=.142, MieScattering=[.98, 1.027, .598], MieAbsorptionScale=.0002, MieAbsorption=[.98, 1.027, .598], MieAnisotropy=.712, MieExponentialDistribution=.845, RayleighScattering=[.0051, .0149, .0291]),
+          dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.72, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313]))
 SETOZ = ([.0031, .0021, .0023], [.0018, .0006, .0002])      # 臭氧。17:50 用臭氧調紫，照到雲的陽光會被吃掉四成多，雲上的金就沒了，所以只留一點【提案】
-SETFAC = ([1.205, 1.33, 2.05], [.64, .48, .95])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變【提案】
-SETWT, SETSAT, SETEV = (7400., 7000.), (1.60, 1.35), (.93, .13)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級【提案】
+SETFAC = ([.926, 1.46, 2.535], [.80, .60, 1.19])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變【提案】
+SETWT, SETSAT, SETEV = (7400., 7000.), (1.60, 1.35), (.30, -.30)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級【提案】
 def setw(el): return float(np.interp(el, *SETW))      # 同 TrueSunSet
 def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1))      # 0＝17:58 的藍綠，1＝17:50 的藍紫
 def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
@@ -64,7 +64,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 EVX = ([-30., -18.5, -15., -13.4, -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-2.2, -1.7, -1.5, -1.2, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
 DUSKEV = ([-17., -15., -13.8, -12.8, -11.5, -10.5, -9., -7.3, -5.1, -3.9, -2.6, -.3, 1.], [0., .10, .45, .95, 1.75, 2.50, 2.32, 1.90, 1.58, 1.02, .45, .30, 0.])      # 太陽仰角 → 少開幾級。EVX 只看照度，日落後補過頭：天空從 115 亮到 189，再 16 秒掉到 73；扣掉這些就一路平順變暗。同 TrueSunDuskEv【提案】
-THICKEV = ([-4, -2.7, -1.3, .1, .69, 1.17, 1.66, 2.12, 2.42, 2.68, 3.45, 4.5, 5.82, 7.15], [0, -.15, -.5, -.9, -1.1, -1.2, -.9, -.6, -.1, .25, .3, .25, .05, 0])      # 厚雲的傍晚多開幾級，同 AzrTrueSun.cpp 的 TrueSunThickEv【提案】
+THICKEV = ([-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15], [0, -.15, -.40, -.30, -.35, -.35, -.10, .32, .40, .27, .10, 0])      # 厚雲的傍晚多開幾級，同 AzrTrueSun.cpp 的 TrueSunThickEv【提案】
 def exposure(E, P, el=-90., open=1.): return -np.interp(el, *THICKEV) * (1 - float(ss((open - .6) / .3))) + np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el) - camera(el)["EV"] - setw(el) * (SETEV[0] + (SETEV[1] - SETEV[0]) * setx(el))      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
@@ -127,7 +127,7 @@ class Air:
 
 SUNANG = 1.6071      # 太陽看起來多大（度）：網頁版放大三倍（VolumetricSky.ts 40.7 版），認可的日落也是；真實是 .54。同 AzrWeatherDirector.cpp 的 SetLightSourceAngle
 def sundisc(el): return DISC + (DISCHI - DISC) * float(ss((el - 2) / 4) * ss((29 - el) / 7))      # 傍晚太陽 2～29 度之間留多一點：.05 時像一顆小月亮，光散不出來（12-26 實拍）【提案】。同 TrueSunDisc
-BLOOM = (.10, (.30, .12, .10, .10, .25, .10)); DISC = .05; DISCHI = .25      # 泛光強度、六層各佔多少；太陽盤壓低後剩幾成【提案】
+BLOOM = (.10, (.30, .12, .10, .10, .25, .10)); DISC = .10; DISCHI = .25      # 泛光強度、六層各佔多少；太陽盤壓低後剩幾成【提案】
 
 
 def bloom(F, amt, tint):      # 引擎的泛光：六層大小不同的模糊疊加（同 sky_lab/kit_render.py 的 _bloom）；大片雲會因此整片變亮 1＋amt×Σtint 倍

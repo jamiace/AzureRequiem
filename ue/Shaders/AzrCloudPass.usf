@@ -862,6 +862,8 @@ float3 AzrP_AirDir(float3 dir)
 	const float tx = 2.0 * ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize.w / PrimaryView.ViewToClip[1][1], hor = -sqrt(max(CamZ, 0.0) / 3180000.0), el = asin(clamp(dir.z, -1.0, 1.0));
 	const float up = lerp(el, max(el, hor + 1.1 * tx), 1.0 - smoothstep(1.0, 2.0, (hor - el) / tx)); return float3(normalize(dir.xy) * cos(up), sin(up));
 }
+// 看島不能換：引擎逐點算島的空氣，讀原來的方向才對得上，換了 14 km 外的山腳會變一塊深藍黑（圈雲組 12-27）。看到的點高出海面 20～60 公尺漸漸換回來【提案】。t＝看到的東西多遠（m），天空給 300,000
+float3 AzrP_AirDirAt(float3 dir, float t) { return t > 299000.0 ? AzrP_AirDir(dir) : normalize(lerp(AzrP_AirDir(dir), dir, smoothstep(20.0, 60.0, CamZ + dir.z * t + dot(dir.xy, dir.xy) * t * t / 12720000.0))); }
 // Lum＝這個像素的雲（亮度）、T＝雲透過去幾成。扣的量分兩份：雲自己那份不會扣超過雲的亮度，背後那份不會扣超過天空的亮度。
 //   不這樣夾，海平線邊的天空貼圖和空氣體積差一點，就會把橘色整個扣光，剩一小段一小段的灰線（12-27 17:50、400 ft）
 // Thin＝背後是島或近海時，那段空氣收薄後剩幾成（1＝沒收）
@@ -871,7 +873,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum, float Thin)
 	float tEnd = min(length(SvPositionToTranslatedWorld(float4(sv, max(SceneDepth.Load(int3(sv, 0)).r, 1e-12), 1.0)) - cam) * 0.01, 300000.0), tCloud = 0.0, c = dot(dir.xy, dir.xy) / 12720000.0;
 	// 雲多遠讀相鄰四點，扣的量四點平均（不是先把距離平均再扣一次：空氣的光越遠加得越慢，那樣會多扣，海平線變青綠）。雲每格只算四分之一的點，四點起點不同，遠雲的距離會差幾十公里；只讀一點，扣的量跟著一點紅一點藍，海平線上變成網點（12-27，17:50）
 	const float near0 = DistTex.Load(int3(px, 0)); float4 tc; { UNROLL for (int k = 0; k < 4; k++) { const float q = DistTex.Load(int3(px + int2(k & 1, k >> 1), 0)); tc[k] = q > 0.0 && q < 1.0e6 ? q : near0; } } tCloud = dot(tc, 0.25);
-	const float3 look = AzrP_AirDir(dir);
+	const float3 look = AzrP_AirDirAt(dir, tEnd);
 	[branch] if (AirSize.x > 0.0)
 	{
 		const float4 q = mul(float4(cam + look * 1e6, 1.0), PrimaryView.TranslatedWorldToClip); const float2 uv = saturate(q.xy / q.w * float2(0.5, -0.5) + 0.5);
@@ -903,7 +905,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 			const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, rel = SvPositionToTranslatedWorld(float4(SvPos.xy, max(SceneDepth.Load(int3(SvPos.xy, 0)).r, 1e-12), 1.0)) - cam; const float t = length(rel) * 0.01;
 			[branch] if (t < 60000.0)
 			{
-				const float4 A = AzrP_AirTo4(cam, AzrP_AirDir(rel / (t * 100.0)) * (t * 100.0)); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(UnderK[1].w, 1.0, smoothstep(20000.0, 60000.0, t)) - 1.0);
+				const float4 A = AzrP_AirTo4(cam, AzrP_AirDirAt(rel / (t * 100.0), t) * (t * 100.0)); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(UnderK[1].w, 1.0, smoothstep(20000.0, 60000.0, t)) - 1.0);
 				air = (1.0 - tr * k) / (1.0 - tr); Out.a *= k; Out.rgb += A.rgb * (T * (air - k) * AZRP_STORE);
 			}
 		}

@@ -16,7 +16,7 @@ struct TrueSunLight {
   double ev100 = 0;                // 固定曝光
 };
 
-inline constexpr double kTrueSunDisc = .05;      // 太陽盤壓低後剩幾成：原色會泛白，壓太低又像貼上去的白圓點；光暈由引擎的泛光長出來【提案】
+inline constexpr double kTrueSunDisc = .10;      // 太陽盤壓低後剩幾成：原色會泛白，壓太低又像貼上去的白圓點；光暈由引擎的泛光長出來【提案】
 inline constexpr double kTrueSunBloom = .10;      // 泛光強度
 inline constexpr double kTrueSunBloomTint[6] = {.30, .12, .10, .10, .25, .10};      // 泛光由小到大六層各佔多少：加重 30% 那層，光暈才會柔和散開
 inline constexpr double kTrueSunBloomEv = -.17;      // 泛光從 .3 收到 .1，大片雲和天空少掉的亮度由曝光補回，其他時刻看起來一樣亮
@@ -42,8 +42,8 @@ double TrueSunOzoneMix(double sunElDeg);
 /** 日落的天空（同 light.py 的 SETAIR、SETOZ、SETFAC）：[0]＝17:58、[1]＝17:50，偏哪一張由 TrueSunSetViolet 決定、用幾成由 TrueSunSet 決定。霧（散射、吸收、顏色、往前散的程度、厚度 km）、空氣分子、臭氧、天空散射光倍率（只換天空，太陽直射不變） */
 struct TrueSunSetAir { double scatter, absorb, mie[3], g, km, rayleigh[3], ozone[3], sky[3]; };
 inline constexpr TrueSunSetAir kTrueSunSetAir[2] = {
-	{.147, .0002, {.98, .974, .446}, .853, .84, {.0050, .0146, .0286}, {.0031, .0021, .0023}, {1.205, 1.33, 2.05}},
-	{.0264, .0035, {.98, 1.0, .50}, .86, 1.2, {.0055, .0160, .0313}, {.0018, .0006, .0002}, {.64, .48, .95}}};
+	{.142, .0002, {.98, 1.027, .598}, .712, .845, {.0051, .0149, .0291}, {.0031, .0021, .0023}, {.926, 1.46, 2.535}},
+	{.0264, .0035, {.98, 1.0, .50}, .72, 1.2, {.0055, .0160, .0313}, {.0018, .0006, .0002}, {.80, .60, 1.19}}};
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
