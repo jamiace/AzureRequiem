@@ -354,7 +354,7 @@ float4 AzrIsland_ChunkX(float3 q, const bool Fast)
 }
 // 柵紋過濾（導演 12-27 19:01「還有柵紋過濾」）：一個畫面點蓋到幾公尺時開始收、收完。大草叢一格 4.3 m、小草叢 1.15 m，一格至少要有三個點才畫得穩，再細就只剩平均亮度【提案】
 static const float AZR_ISL_FILTER = 1.0;      // 島的柵紋過濾：1＝開（預設）、0＝和以前一樣（地面、樹圖片一起）
-static const float2 AZR_ISL_SHRUB = float2(0.52, 1.42);      // 林地、灌叢的底：叢間、叢頂的亮度乘多少【提案】
+static const float2 AZR_ISL_SHRUB = float2(0.58, 1.24);      // 林地、灌叢的底：叢間、叢頂的亮度乘多少【提案】
 static const float2 AZR_ISL_SHRUBPX = float2(1.4, 3.6);      // 一個像素幾公尺開始淡掉、完全不畫：再遠就比叢還粗，畫了會閃
 static const float2 AZR_ISL_TUFT1 = float2(0.40, 1.25);
 static const float2 AZR_ISL_TUFT2 = float2(0.14, 0.45);
