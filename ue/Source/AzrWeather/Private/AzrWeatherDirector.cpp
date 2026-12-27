@@ -1574,7 +1574,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
-		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(4.0, 9.0, -double(SunState.elevationDeg)));
+		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(1.0, 5.0, -double(SunState.elevationDeg)));      // 以前 4～9 度：太陽 −6 度時遠雲還有一大半換成天色，那時天邊是最亮的橘，海平線上就露一條橘線（12-27 1,505 ft）；真的遠雲這時是暗的剪影，會擋住它【提案】
 		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
 		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
 	}

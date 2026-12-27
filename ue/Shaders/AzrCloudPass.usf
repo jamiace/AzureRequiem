@@ -118,7 +118,7 @@ SamplerState HiSmp;
 
 float3 CamM;            // 鏡頭在雲的座標（東、北、高，m；已扣掉風）
 float3 SunDir;          // 主要光源（太陽，太陽 −4 度以下換月亮），同 LimbDir.xyz
-float FarNight;         // 夜裡幾成（太陽 −4 度 0、−9 度 1）：夜裡雲比沒有雲的天空暗，遠雲和海不再換成天色，不然海平線上會亮一條（12-27 1,505 ft 22:00 ROG）
+float FarNight;         // 夜裡幾成（太陽 −1 度 0、−5 度 1）：夜裡雲比沒有雲的天空暗，遠雲和海不再換成天色，不然海平線上會亮一條（12-27 1,505 ft 22:00 ROG）
 float HighOn;           // 有沒有上層雲（0＝關、1～3＝中層雲哪一種分布），同 LimbDir.w
 
 #define P_VOL VolS, VolV, Shape, Smp
