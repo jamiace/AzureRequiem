@@ -111,6 +111,9 @@ struct OceanGridParams {
   double innerHalfM = 1600;   // 中間等距方格的半邊長（公尺）【提案】
   double stepM = 8;           // 中間方格的格距（公尺）；海面跟著鏡頭移動時以這個距離對齊【提案】
   double growth = 1.08;       // 外圈每格比前一格大幾倍【提案】
+  double fineHalfM = 0;       // 大於 0：中間方格只有這個半邊長以內用 stepM，外面到 innerHalfM 用兩倍（azr.OceanMesh 2；要同時對齊到 2×stepM）；只給 rings 用
+  double farGrowth = 0;       // 大於 growth：離中心 farFromM 以外改用這個倍數
+  double farFromM = 5000;
   bool rings = true;          // true＝外圈一圈圈往外、格數減半（azr.OceanMesh 1）；false＝以前的格線一路拉直
   double outerHalfM = 1.0e7;  // 一路鋪到 ±10,000 km（50,000 ft 高空看，海面邊緣在地平線下約 0.09°）【提案】
 };
