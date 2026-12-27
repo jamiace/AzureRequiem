@@ -286,6 +286,18 @@ void AAzrOceanActor::UpdateV2()
 	}
 	if (MaterialV2)
 	{
+		// 隔點算（azr.OceanRate）用引擎內建的著色率：設在海的材質上，切換不用重編著色器。飛機、島、雲的材質都是 1x1，不受影響
+		static IConsoleVariable* const RateVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.OceanRate")); static IConsoleVariable* const VrsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VRS.Enable"));
+		if (UMaterial* const Base = MaterialV2->GetMaterial(); Base && RateVar && VrsVar)
+		{
+			const int32 Rate = FMath::Clamp(RateVar->GetInt(), 0, 2); const EMaterialShadingRate Msr = Rate == 2 ? MSR_2x2 : Rate == 1 ? MSR_2x1 : MSR_1x1;
+			if (Base->ShadingRate != Msr)
+			{
+				Base->ShadingRate = Msr; VrsVar->Set(Rate > 0 ? 1 : 0, ECVF_SetByCode); for (UProceduralMeshComponent* C : Tiles) C->MarkRenderStateDirty();
+				UE_LOG(LogAzrOcean, Display, TEXT("azr.OceanRate %d：海面%s；顯示卡%s"), Rate, Rate == 2 ? TEXT("每 2×2 點算一次") : Rate == 1 ? TEXT("左右每 2 點算一次") : TEXT("每點都算"), GRHISupportsPipelineVariableRateShading ? TEXT("支援") : TEXT("不支援，照舊每點算"));
+			}
+			MaterialV2->SetScalarParameterValue(TEXT("AzrOcRate"), GRHISupportsPipelineVariableRateShading ? (float)Rate : 0.f);      // 交錯：著色器要知道一塊幾點
+		}
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcSkip"), (float)FMath::Clamp(CVarOceanSkip.GetValueOnGameThread(), 0, 2));
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcIsleTab"), bIsleTab && CVarOceanIsleTab.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		const bool bNoise = Want && CVarOceanNoise.GetValueOnGameThread() > 0;

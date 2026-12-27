@@ -244,6 +244,12 @@ FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
+// 引擎的反射、環境光隔著點算，中間照深淺和前幾格補（導演 12-27 17:02：每一排要交錯，第一排 010101、第二排 101010）。
+// 1 的排法和他說的一樣：每兩點追一條，隔排錯開，下一格換另一半（引擎 LumenReflectionCommon.ush GetScreenTileJitter）。
+// 2 多出來的環境光引擎只給四分之一：每 2×2 點算一點，四格輪完，不是棋盤。它要和近處陰影的解析度一樣才有作用，所以一起設 2
+TAutoConsoleVariable<int32> CVarLightRate(TEXT("azr.LightRate"), 1, TEXT("引擎的光隔著點算，預設 1：0＝每點都算、1＝反射隔點交錯算一半、2＝1 再加環境光（含近處陰影）算四分之一【提案】"));
+struct FLightRateCVar { const TCHAR* Name; int32 From, V, Orig = -1; };      // From：azr.LightRate 幾以上才用
+FLightRateCVar GLightRateCVars[] = {{TEXT("r.Lumen.Reflections.DownsampleFactor"), 1, 2}, {TEXT("r.Lumen.Reflections.DownsampleCheckerboard"), 1, 1}, {TEXT("r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor"), 2, 2}, {TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"), 2, 2}};
 // 雲塔和預設寫實雲在雲裡、雲上的畫法：0＝四分之一解析度（省）、1＝二分之一、3＝全解析度；到滿步數的距離（km）。給對照用【提案】
 TAutoConsoleVariable<int32> CVarRealHighMode(TEXT("azr.RealHighMode"), 1, TEXT("寫實雲高空解析度模式"));
 static TAutoConsoleVariable<float> CVarKitDayViewK(TEXT("azr.KitDayViewK"), 0.5f, TEXT("（azr.KitFast 1 才生效）元件天空、白天、鏡頭在雲頂以上：看畫面的步數倍率（1＝不變）"));
@@ -607,6 +613,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		for (FRealCVarI& C : GRealCVars) ApplyCVarAB(C.Name, C.V, bReal, C.Orig);
 		for (FRealCVarF& C : GRealCVarsF) ApplyCVarFloatAB(C.Name, C.V, bReal, C.Orig);
 	}
+	if (const int32 Rate = CVarLightRate.GetValueOnGameThread(); Rate != LastLightRate) { LastLightRate = Rate; for (FLightRateCVar& C : GLightRateCVars) ApplyCVarAB(C.Name, C.V, Rate >= C.From, C.Orig); }
 	// 精簡版：天空的內容變了、或開關改了就重選；元件自己會略過同一個材質，這裡先比是為了不要每格重設
 	if (CloudComp && KitCloudMat && RealLook(A) && RealCloudMat && ArtMPC && A[P::CloudRealKit] > 0.5) if (UMaterialInterface* M = KitMaterial(); CloudComp->Material.Get() != M) CloudComp->SetMaterial(M);
 
@@ -1579,9 +1586,14 @@ void AAzrWeatherDirector::PushCloudPass()
 	// 特效要讀的雲：跟畫面一樣大；關掉時清成沒有雲
 	if (!bCloudFxTried)
 	{
-		bCloudFxTried = true; CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudCover.RT_AzrCloudCover"))); CloudFxRT.Add(LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudDist.RT_AzrCloudDist")));
+		bCloudFxTried = true;
+		for (const TCHAR* N : {TEXT("RT_AzrCloudCover"), TEXT("RT_AzrCloudDist"), TEXT("RT_AzrCloudCover2"), TEXT("RT_AzrCloudDist2")})
+		{
+			UTextureRenderTarget2D* T = LoadObject<UTextureRenderTarget2D>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/%s.%s"), N, N)); CloudFxRT.Add(T);
+			if (T && !T->bCanCreateUAV) { T->bCanCreateUAV = true; T->UpdateResource(); }      // 雲用計算著色器直接畫進去
+		}
 		CloudHideRT = LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/AzrWeather/Textures/RT_AzrCloudHide.RT_AzrCloudHide"), nullptr, LOAD_NoWarn | LOAD_Quiet);      // 沒有這張就不做，海照常畫
-		if (!CloudFxRT[0] || !CloudFxRT[1]) { CloudFxRT.Reset(); UE_LOG(LogAzrWeather, Warning, TEXT("沒有 RT_AzrCloudCover、RT_AzrCloudDist：特效不會被雲擋住，要跑 ue/Scripts/azr_cloud_fx.py")); }
+		if (CloudFxRT.Contains(nullptr)) { CloudFxRT.Reset(); UE_LOG(LogAzrWeather, Warning, TEXT("少了 RT_AzrCloudCover、RT_AzrCloudDist（或 2）：特效不會被雲擋住，要跑 ue/Scripts/azr_cloud_fx.py")); }
 	}
 	if (CloudHideRT)
 	{
@@ -1589,15 +1601,15 @@ void AAzrWeatherDirector::PushCloudPass()
 		Sz = FIntPoint(FMath::DivideAndRoundUp(Sz.X, 8), FMath::DivideAndRoundUp(Sz.Y, 8)); if (Sz.X > 0 && Sz.Y > 0 && (CloudHideRT->SizeX != Sz.X || CloudHideRT->SizeY != Sz.Y)) CloudHideRT->ResizeTarget(Sz.X, Sz.Y);
 		In.Hide = CloudHideRT;
 	}
-	if (CloudFxRT.Num() == 2)
+	if (CloudFxRT.Num() == 4)
 	{
 		if (In.bOn)
 		{
-			FIntPoint Sz(0, 0); if (const UWorld* W = GetWorld(); W && W->GetGameViewport() && W->GetGameViewport()->Viewport) Sz = W->GetGameViewport()->Viewport->GetSizeXY();
-			if (Sz.X > 0 && Sz.Y > 0) { for (UTextureRenderTarget2D* T : CloudFxRT) if (T->SizeX != Sz.X || T->SizeY != Sz.Y) T->ResizeTarget(Sz.X, Sz.Y); In.FxCover = CloudFxRT[0]; In.FxDist = CloudFxRT[1]; }
+			FIntPoint Sz = AzrCloudPassSize(); if (Sz.X <= 0) if (const UWorld* W = GetWorld(); W && W->GetGameViewport() && W->GetGameViewport()->Viewport) Sz = W->GetGameViewport()->Viewport->GetSizeXY();
+			if (Sz.X > 0 && Sz.Y > 0) for (int32 I = 0; I < 4; I++) { UTextureRenderTarget2D* T = CloudFxRT[I]; if (T->SizeX != Sz.X || T->SizeY != Sz.Y) T->ResizeTarget(Sz.X, Sz.Y); In.Fx[I] = T; }
 		}
-		else if (bCloudFxOn) { UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[0], FLinearColor(0.f, 0.f, 0.f, 1.f)); UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[1], FLinearColor(1.e9f, 0.f, 0.f, 0.f)); }
-		bCloudFxOn = In.FxCover != nullptr;
+		else if (bCloudFxOn) for (int32 I = 0; I < 4; I++) UKismetRenderingLibrary::ClearRenderTarget2D(this, CloudFxRT[I], I & 1 ? FLinearColor(1.e9f, 0.f, 0.f, 0.f) : FLinearColor(0.f, 0.f, 0.f, 1.f));
+		bCloudFxOn = In.Fx[0] != nullptr;
 	}
 	AzrSetCloudPass(In);
 }
