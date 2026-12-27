@@ -1145,7 +1145,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));
 
 	// ---- 雲形的三個大尺度的量：雲形貼圖換了才重算
-	if (!bCap) for (int32 I = 0; I < 8; I++) { FRHITexture* const Now = G.Tex[I] ? G.Tex[I]->GetReferencedTexture() : nullptr; if (Now != G.RingFrom[I]) { G.RingFrom[I] = Now; G.bRingFull = true; } }      // 換了雲：圈整份重畫
+	if (!bCap) for (int32 I = 0; I < 8; I++) { FRHITexture* const Now = G.Tex[I] ? G.Tex[I]->GetReferencedTexture() : nullptr; if (Now != G.RingFrom[I]) { G.RingFrom[I] = Now; if (I != 5 && I != 7) G.bRingFull = true; } }      // 換了雲：圈整份重畫。5、7＝上層雲的平面圖，縮小層一層層載進來都會換一次，不為它整份重畫（一次就頓一下），照平常 2 秒多換完
 	FRHITexture* const Shape = G.Tex[0]->GetReferencedTexture(); FRHITexture* const Dens = G.Tex[1]->GetReferencedTexture();
 	if (!bCap && (!G.Aux || G.AuxFrom[0] != Shape || G.AuxFrom[1] != Dens))
 	{
