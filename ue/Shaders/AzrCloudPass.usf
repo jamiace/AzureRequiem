@@ -1055,7 +1055,7 @@ void SoftCS(uint2 px : SV_DispatchThreadID)
 #endif
 
 #if AZRP_NOAA
-// 雲不套抗鋸齒（azr.CloudPass.NoAA）。導演 12-12、12-27：「抗鋸齒，不作用在 雲 跟 霧 跟 煙塵 上面」
+// 雲不套抗鋸齒（azr.CloudPass.NoAA）。導演 12-12：「抗鋸齒，不作用在 雲 跟 霧 跟 煙塵 上面」（這裡只做到雲；霧、煙塵還沒做）
 //   TSR 照常跑（島、海、飛機要用），跑完以後，雲佔的那幾成換回 TSR 以前的這一格。不是叫 TSR 別存歷史：那樣雲後面的島和飛機的邊也會一起失去抗鋸齒
 //   物體輪廓旁邊一圈不換：那一圈的像素有一部分是飛機或山，換了邊會閃
 Texture2D AaTex;          // TSR 之後
