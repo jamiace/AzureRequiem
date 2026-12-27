@@ -73,7 +73,7 @@ private:
 	void Ring(FPainter& P, const FBox2f& R, const FString& Id) const;
 
 	TArray<FItem> Current() const;
-	void Move(const TCHAR* Dir, bool bRepeat = false);
+	void Move(const TCHAR* Dir, bool bRepeat = false); bool bLanded = false;      // 這次按著左右不放時才移過來的
 	void Confirm(); void Back(); void Press(const FItem& I);
 	void Reveal(); void ToBody(const FItem& I);
 	void Say(const FString& S, bool bErr = false) const { Status = S; bStatusErr = bErr; }

@@ -115,7 +115,7 @@ bool AAzrJetPawn::HitGround(double Dt)
 		{
 			if (Boom) for (double K : {2.4, 2.0}) Boom->Sim.Explosion(At, K * 3);
 			if (Sound) Sound->Crash();
-			DeadFor = 0; StatusText = TEXT("墜毀，5 秒後從這次的起點重飛（Create 或退格鍵 換一個地方）"); return true;
+			AimCrash(); DeadFor = Acc = 0; /* 剩下的模擬時間丟掉，不然下一格會再墜毀一次，爆炸疊成兩份 */ StatusText = TEXT("墜毀，5 秒後從這次的起點重飛（Create 或退格鍵 換一個地方）"); return true;
 		}
 		if (Sound) Sound->Bump(); if (Boom) Boom->Sim.Explosion(At, .9 * 3);
 		const double Spd = FMath::Max(Def.minControllableSpeed * 1.5, Air.speed * 0.8);
@@ -126,6 +126,25 @@ bool AAzrJetPawn::HitGround(double Dt)
 	}
 	Air.pos.y = Ground + 12;
 	return false;
+}
+
+/** 墜毀後鏡頭退到哪裡看。網頁版的鏡頭留在撞點後面約 20 m，整個人在直徑兩百多公尺的火球裡，火和煙貼著鏡頭畫不出來，只剩一片地。這裡沿來的方向退 750 m（爆炸最大約 660 m 寬，剛好整團看得到）【提案】 */
+void AAzrJetPawn::AimCrash()
+{
+	const FVector At(-Air.pos.z, Air.pos.x, Air.pos.y); FVector Back(Air.fwd.z, -Air.fwd.x, 0); if (!Back.Normalize()) Back = FVector(-1, 0, 0);
+	CrashEye = At + Back * 750 + FVector(0, 0, 120);
+	for (int32 N = 0; N < 12; N++)      // 中間被山擋住就升高
+	{
+		bool bClear = CrashEye.Z > GroundAt(CrashEye.X, CrashEye.Y) + 40; for (int32 K = 1; K < 15 && bClear; K++) { const FVector Q = FMath::Lerp(At + FVector(0, 0, 60), CrashEye, K / 15.0); bClear = Q.Z > GroundAt(Q.X, Q.Y) + 10; }
+		if (bClear) break; CrashEye.Z += 60;
+	}
+}
+
+void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U) const
+{
+	const double K = 1 - FMath::Pow(1 - FMath::Clamp(DeadFor / .8, 0.0, 1.0), 3); const FVector At(-Air.pos.z, Air.pos.x, Air.pos.y + 110), Eye = FMath::Lerp(FVector(P.x, P.y, P.z), CrashEye, K);
+	const FQuat From = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).ToQuat(), To = FRotationMatrix::MakeFromXZ(At - CrashEye, FVector::UpVector).ToQuat(), Q = FQuat::Slerp(From, To, K); const FVector Fw = Q.GetForwardVector(), Uw = Q.GetUpVector();
+	P = {Eye.X, Eye.Y, Eye.Z}; F = {Fw.X, Fw.Y, Fw.Z}; U = {Uw.X, Uw.Y, Uw.Z};
 }
 
 void AAzrJetPawn::Respawn(bool bRandom)
@@ -159,7 +178,7 @@ void AAzrJetPawn::Respawn(bool bRandom)
 	Air.speed = Def.cruiseSpeed; Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed);
 	if (bInRange) { Combat.Reset(true); const auto S = Combat.Spawn(); Air.pos = azr::V3(S.pos.x, S.pos.y, S.pos.z); Air.SetHeading(S.headingDeg, S.pitchDeg); Air.UpdateAxes(); Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed); }
 	else Combat.Reset(false);
-	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = 0; Hull = 1; BumpCd = 0; DeadFor = -1; bFrozen = false;
+	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = 0; Hull = 1; BumpCd = 0; DeadFor = -1; bFrozen = false; Revive = bReady ? .85 : 0;      // 換位置那一下引擎要重載四周、會頓：先全黑 .35 秒，再 .5 秒亮回來【提案】
 	if (Boom) Boom->Sim.Clear();
 }
 
@@ -333,6 +352,14 @@ void AAzrJetPawn::SonicBoom(double Dt)
 	if (Sound) Sound->SonicBoom(); Shake.Pulse(.5, .35, .26, false, FPlatformTime::Seconds()); Chase.AddShake(.12);
 }
 
+void AAzrJetPawn::FadeDead(double Dt)
+{
+	if (Intro >= 0 && Intro < 2.2 && !bUnfocusedOk) { Revive = 0; bBlack = false; return; }      // 開場正在淡入，黑幕歸 FadeIn 管
+	Revive = DeadFor >= 0 ? 0 : FMath::Max(0.0, Revive - Dt); const double Black = DeadFor >= 0 ? FMath::Clamp(DeadFor - 4, 0.0, 1.0) : FMath::Min(1.0, Revive / .5); if (Black <= 0 && !bBlack) return;
+	const APlayerController* PC = Cast<APlayerController>(GetController()); if (!PC || !PC->PlayerCameraManager) return;
+	bBlack = Black > 0; if (bBlack) PC->PlayerCameraManager->SetManualCameraFade(float(Black), FLinearColor::Black, false); else PC->PlayerCameraManager->StopCameraFade();
+}
+
 void AAzrJetPawn::FadeIn(double Real)
 {
 	bShowFps = Settings.showFps && TestAt < 0 && (bUnfocusedOk || (!bTitle && Intro >= 2.2));      // 讀取、淡入時不顯示 FPS（導演 46.70）；設定頁也可以關
@@ -440,9 +467,9 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 {
 	UGameViewportClient* V = GetWorld()->GetGameViewport(); if (!V) return;
 	if (!HudView.IsValid()) V->AddViewportWidgetContent(SAssignNew(HudView, SAzrFlightHud), 4);      // 在左上角的 FPS 和裝置文字下面
-	bPullUp = bReady && !bPaused && azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); });      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
+	bPullUp = bReady && !bPaused && DeadFor < 0 && azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); });      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
 	HudView->bWarm = !bReady;
-	if (!bReady) { HudView->List.Clear(); return; }
+	if (!bReady || DeadFor >= 0) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG;
 	Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds());
@@ -464,8 +491,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	if (!bHold) FlySeconds += Dt; if (!bHold && bAutoWeather && FlySeconds >= WeatherNext) if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); Dir && !Dir->IsTransitioning()) ChangeWeather((Dir->Target().I(azrw::P::WeatherType) + FMath::RandRange(1, 5)) % 6);
 	if (!bHold && !bFrozen)
 	{
-		if (DeadFor >= 0) { DeadFor += Dt; if (DeadFor >= 5) Respawn(false); } else Acc += Dt;
-		if (DeadFor >= 0) for (DeadAcc += Dt; DeadAcc >= SimStep; DeadAcc -= SimStep) Combat.Step(SimStep, Air, LastInput, 0, true);      // 墜毀後飛彈和標靶照走      // 停 5 秒看爆炸【提案】：網頁版分出勝負後先安靜 5 秒
+		if (DeadFor >= 0) { DeadFor += Dt; if (DeadFor >= 5) Respawn(false); } else Acc += Dt;      // 停 5 秒看爆炸，最後 1 秒變黑【提案】：網頁版墜毀後也是先安靜 5 秒，再變黑進結算，沒有重飛可以照抄
+		if (DeadFor >= 0) for (DeadAcc += Dt; DeadAcc >= SimStep; DeadAcc -= SimStep) Combat.Step(SimStep, Air, LastInput, 0, true);      // 墜毀後飛彈和標靶照走
 		while (Acc >= SimStep)
 		{
 			if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; Raw.padRoll = Auto.roll; Raw.padPitch = Auto.pitch; Raw.padThrottle = Auto.throttle; }
@@ -474,13 +501,13 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 			azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St);      // 貼海水花只在海上
 		}
 	}
-	Rumble(!bHold); FadeIn(DeltaSeconds); WatchFrames(DeltaSeconds);
+	Rumble(!bHold); FadeIn(DeltaSeconds); FadeDead(bHold ? 0.0 : Dt); WatchFrames(DeltaSeconds);
 	const double T = Path.End() - SimStep + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); }, Combat.TrackPoint(), Combat.Tracking());
 	const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };
-	const azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos);
+	azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos); if (DeadFor >= 0) CrashView(P, F, U);
 	const FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
 	VerticalFovDeg = float(C.fovDeg);      // 照網頁版：62 度起，加速、後燃器、High-G 時變寬。邊緣的雲被拉扯要從雲那邊改善，不要再縮視角
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);

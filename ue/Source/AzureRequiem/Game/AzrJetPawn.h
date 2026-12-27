@@ -52,6 +52,10 @@ private:
 	void SonicBoom(double Dt);
 	/** 準備畫面時全黑，好了以後畫面 2.2 秒漸亮、聲音 3 秒漸大（網頁版 src/main.ts:2144～2152）；自動測試不淡入 */
 	void FadeIn(double Real);
+	void AimCrash();
+	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U) const;
+	/** 墜毀後變黑、重飛後亮回來 */
+	void FadeDead(double Dt);
 	/** 超過 50 毫秒的一格寫進紀錄檔，每分鐘寫一次間隔分布，查卡頓用（網頁版 src/core/StallWatch.ts） */
 	void WatchFrames(double Real);
 	void SetPaused(bool b);
@@ -77,6 +81,8 @@ private:
 
 	UPROPERTY() TObjectPtr<AAzrF14> Jet;
 	UPROPERTY() TObjectPtr<class AAzrBoom> Boom;      // 撞地、墜毀的爆炸、受損冒煙、震波
+	FVector CrashEye = FVector::ZeroVector;      // 墜毀後鏡頭要退到的地方（北、東、上，公尺）
+	double Revive = 0; bool bBlack = false;      // 重飛後還要幾秒才全亮；現在蓋著黑幕
 	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
 	TSharedPtr<class SAzrJetOverlay> Overlay;      // 速度線、大過載時四周變暗
