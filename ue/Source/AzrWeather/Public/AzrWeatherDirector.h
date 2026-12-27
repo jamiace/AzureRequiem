@@ -46,6 +46,8 @@ public:
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
 	void WarmCloudDisturb() { bWarmDisturb = true; }      // 等開場時每格呼叫：先用「雲被核爆推開」那一版著色器畫（推開的量是 0，畫面不變），第一次用到才不會卡
+	/** 島的影子裡補多少天空光（0～1）：太陽或月亮越平、越直，補得越少，影子越黑 */
+	double IsleShadowFill() const;
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
 	double DisplayWhite() const;
@@ -123,6 +125,8 @@ public:
 	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
 	/** 把島的影子圖交給用到它的材質（AzrIslandShadowMap.cpp）。bForSun＝乘在太陽光上的，月亮當班時是 false */
 	void ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bForSun) const;
+	/** 同上，給島自己的補光用：現在當班的那一張（太陽或月亮） */
+	void ApplyIsleShadowNow(UMaterialInstanceDynamic* Mid) const;
 	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
 	bool IsleShadowReplacesCasters() const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
@@ -204,6 +208,18 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> IsleMoonMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IsleMoonMid;
 	bool bIsleShTried = false, bIsleMoonTried = false, bIsleMoonOn = false;
+	/** 引擎的影子圖只管鏡頭附近（azr.SunShadowNear）；原本的圈數記著，關掉時還原 */
+	void UpdateSunShadowNear(bool bOn);
+	int32 ShadowLevelWas = -1;
+	/** 山坡雲影圖：高過雲底的山坡，雲影畫成固定在島上的圖（azr.IsleCloudMap，AzrIsleCloudMap.cpp） */
+	void UpdateIsleCloudMap();
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> IcRT;            // 三張輪流
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IcMid;
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> IcHeight;
+	FVector IcBox = FVector::ZeroVector;                                              // 中心北、中心東、一邊長（m）
+	bool bIcTried = false;
+	int32 IcPrev = 0, IcCur = 0, IcBuild = 0, IcHave = 0, IcTile = 0;
+	float IcValid = 0.f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> ShRT;            // 三張輪流：上一張、這一張、正在畫的
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ShMid;         // 三張 × 三圈
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
@@ -230,6 +246,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<USkyAtmosphereComponent> SkyComp;
 	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> SunLight;
 	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> MoonLight;
+	UPROPERTY(Transient) TObjectPtr<UDirectionalLightComponent> MoonGroundLight;      // 夜裡只照地面的月光（AzrTrueSun.h 的 moonGroundLux）
 	UPROPERTY(Transient) TObjectPtr<USkyLightComponent> SkyLightComp;
 	UPROPERTY(Transient) TObjectPtr<UExponentialHeightFogComponent> FogComp;
 	UPROPERTY(Transient) TObjectPtr<AExponentialHeightFog> FogActor;
@@ -292,6 +309,8 @@ private:
 	void EndTrueSun();
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
+	int32 LastSunByHeight = -1;
+	float LastMoonSpec = -1.f;
 	FLinearColor TrueSunBand[9] = {};      // 天空切成高、中、低（azrw::TrueSunLight::band）；第一個的 A＝換過去幾成
 	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;

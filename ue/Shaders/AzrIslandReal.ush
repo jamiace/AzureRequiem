@@ -87,6 +87,23 @@ float3 AzrGrove_Base(float3 Wcm, float t, float v)
 	return c * lerp(0.16, 1.25, v * v);
 }
 
+/** 樹腳下那片地的綠色（導演 12-20 19:50：「舊版的樹也太深綠，請用地表的綠色去做成樹木綠色」；網頁版 islandTreeTint 同一個規則）。
+ *  和 AzrIsland_SurfaceX 的草同一條式子，細紋取平均；乾的地方樹只跟著黃四分之一，草枯了樹還是綠的【提案】。m＝公尺 */
+static const float AZR_GROVE_DRY = 0.25;
+static const float3 AZR_GROVE_GREEN = float3(0.87, 1.00, 1.02);      // 只取草裡的綠：扣掉枯黃；藍補回和草同樣的比例，少了藍，Unreal 的色調曲線會把樹變成螢光黃綠
+float3 AzrGrove_Ground(Texture2D Map, SamplerState S, float2 m, float h)
+{
+	AzrIslandP P; P.m = m; P.h = h; P.mx = float2(40.0, 0.0); P.my = float2(0.0, 40.0); P.hx = 0.0; P.hy = 0.0;      // 只要幾十公尺以上的變化
+	float macro = AzrIsland_Top(Map, S, P, 5200.0, float2(0.966, -0.259)).x, n = AzrIsland_Noise(m / 90.0);
+	float dry = saturate((0.85 * smoothstep(0.30, 0.80, macro) * (1.0 - 0.6 * smoothstep(200.0, 700.0, h)) + 0.62 * smoothstep(900.0, 1400.0, h)) * lerp(0.35, 1.0, n)) * AZR_GROVE_DRY;
+	float3 c = lerp(float3(0.062, 0.074, 0.027), float3(0.122, 0.102, 0.055), dry);
+	return lerp(c, dot(c, float3(0.30, 0.59, 0.11)) * lerp(float3(0.90, 1.08, 0.48), float3(1.22, 1.00, 0.58), smoothstep(0.15, 0.70, dry)), 0.60) * 1.35 * AZR_GROVE_GREEN;
+}
+/** 樹的底色：平均＝腳下地表的綠，每棵差一成多（和網頁版一樣 0.88～1.12），內側暗、外側亮。t＝這棵的亂數、v＝明暗 */
+float3 AzrGrove_Tint(float3 G, float t, float v) { return G * ((0.88 + 0.24 * t) * lerp(0.25, 1.20, v * v)); }
+/** 遠處只剩一兩個點：內側的暗收成平均，不然變一顆顆黑點 */
+float AzrGrove_FarV(float v, float3 Wcm, float3 Cam) { return lerp(v, 0.85, 0.8 * smoothstep(1200.0, 4500.0, length(Wcm - Cam) * 0.01)); }
+
 /** 葉團裡墊的粗塊（v＝0.30）近看是葉縫裡的暗處；離遠了 Nanite 會先丟掉小葉、留下粗塊，還照暗處的顏色畫就變成一顆顆黑圓球（r39）。
  *  120～500 m 之間把暗處提到葉子的亮度，樹幹（v 小於 0.1）不動；太陽低於約 6 度不變，14 度到滿【提案】 */
 static const float AZR_GROVE_COREVIS = 0.64;
@@ -335,6 +352,13 @@ float4 AzrIsland_ChunkX(float3 q, const bool Fast)
 	}
 	return float4(frac(id.y * 61.0 + id.z) - 0.5, frac(id.z * 61.0 + id.x) - 0.5, frac(id.x * 61.0 + id.y) - 0.5, saturate(3.0 * (sqrt(d2) - sqrt(d1))));
 }
+// 柵紋過濾（導演 12-27 19:01「還有柵紋過濾」）：一個畫面點蓋到幾公尺時開始收、收完。大草叢一格 4.3 m、小草叢 1.15 m，一格至少要有三個點才畫得穩，再細就只剩平均亮度【提案】
+static const float AZR_ISL_FILTER = 1.0;      // 島的柵紋過濾：1＝開（預設）、0＝和以前一樣（地面、樹圖片一起）
+static const float2 AZR_ISL_SHRUB = float2(0.52, 1.42);      // 林地、灌叢的底：叢間、叢頂的亮度乘多少【提案】
+static const float2 AZR_ISL_SHRUBPX = float2(1.4, 3.6);      // 一個像素幾公尺開始淡掉、完全不畫：再遠就比叢還粗，畫了會閃
+static const float2 AZR_ISL_TUFT1 = float2(0.40, 1.25);
+static const float2 AZR_ISL_TUFT2 = float2(0.14, 0.45);
+static const float AZR_ISL_ROUGHUP = 0.12;      // 岩面的碎稜收掉之後，粗糙度加多少
 // Fast＝固定寫 true 或 false（編譯時就決定，兩種材質各只留一半）；MG、MB＝坡度圖，Fast＝false 時沒有用到
 AzrIslandOut AzrIsland_SurfaceX(Texture2D Map, Texture2D MG, Texture2D MB, SamplerState S, float3 Wcm, float3 N0, float3 Cam, float SteepK, const bool Fast, float Near)      //cu41
 {
@@ -520,7 +544,15 @@ AzrIslandOut AzrIsland_SurfaceX(Texture2D Map, Texture2D MG, Texture2D MB, Sampl
 	// 近看的細部：林下和陡坡是一叢叢灌木、草地是小草叢、岩面是裂縫和碎稜。只在看得清楚時才算，平均亮度不變，遠看和以前一樣【提案】
 	float px = max(length(Dx), length(Dy));
 	if (s3 > 0.0) { float3 e = normalize(Wcm - Cam) * sqrt(lerp(0.80, 1.0, smoothstep(0.93, 0.85, N.z))); px = lerp(px, max(length(Dx - e * dot(Dx, e)), length(Dy - e * dot(Dy, e))) * lerp(1.4, 1.0, smoothstep(0.93, 0.85, N.z)), s3); }      // 斜看的坡：照垂直視線的大小決定要不要淡掉；緩坡連草叢沿視線剩下的那段也算，不然太細會閃      //cu41
-	float near1 = Near * (1.0 - smoothstep(0.7, 2.2, px)), near2 = Near * (1.0 - smoothstep(0.25, 0.8, px)), green = (1.0 - rock) * smoothstep(8.0, 16.0, h);
+	float2 f1 = lerp(float2(0.70, 2.20), AZR_ISL_TUFT1, AZR_ISL_FILTER), f2 = lerp(float2(0.25, 0.80), AZR_ISL_TUFT2, AZR_ISL_FILTER);
+	float near1 = Near * (1.0 - smoothstep(f1.x, f1.y, px)), near2 = Near * (1.0 - smoothstep(f2.x, f2.y, px)), green = (1.0 - rock) * smoothstep(8.0, 16.0, h);
+	// 林地、灌叢的底：樹沒長到的地方不是一片平的綠。一叢叢 15 m、6.5 m 的矮灌木，叢間暗、叢頂亮，偶爾露出土；背光沒有陽光畫起伏，要靠底色【提案】
+	float vk = green * max(forest, bush) * (1.0 - smoothstep(AZR_ISL_SHRUBPX.x, AZR_ISL_SHRUBPX.y, px));
+	if (vk > 0.02)
+	{
+		float2 q = float2(m.x + 0.6 * h, m.y - 0.6 * h) + 5.0 * float2(fine - 0.5, grit - 0.5); float u = 0.50 * AzrIsland_Noise(q / 13.0 + 83.0) + 0.50 * AzrIsland_Noise(float2(q.x + q.y, q.x - q.y) / 8.5 + 19.0);
+		c *= lerp(float3(1.0, 1.0, 1.0), lerp(AZR_ISL_SHRUB.x, AZR_ISL_SHRUB.y, smoothstep(0.30, 0.70, u)) * lerp(float3(1.0, 1.0, 1.0), float3(1.10, 1.00, 0.95), smoothstep(0.55, 0.72, u)), vk);
+	}
 	if (green * near1 > 0.02)
 	{
 		float2 qw = m + 1.6 * float2(fine0 - 0.5, grit0 - 0.5) * 2.0; float4 b1 = float4(0.0, 0.0, 0.0, 0.0); if (s3 < 1.0) { float3 t = (Fast ? AzrIsland_TuftF(qw / 4.3) : AzrIsland_Tuft(qw / 4.3)); b1 = float4(t.x, t.y, t.z, 0.0); }      //cu41
@@ -558,7 +590,7 @@ AzrIslandOut AzrIsland_SurfaceX(Texture2D Map, Texture2D MG, Texture2D MB, Sampl
 	if (shoreR > 0.0) sand = lerp(sand, lerp(float3(0.034, 0.030, 0.027), float3(0.105, 0.090, 0.075), saturate(0.5 * grit + 0.3 * mid + 0.4 * smoothstep(1.0, 7.0, h))), shoreR);      //cu60
 	c = lerp(c, sand, beach);
 	O.Base = c * lerp(0.82, 1.18, grit);
-	O.Rough = lerp(lerp(0.95, 0.78, rock), 0.35, (1.0 - smoothstep(3.0, 9.0, h + (midR - 0.5) * 5.0)) * (1.0 - 0.8 * rock) * wet);
+	O.Rough = lerp(lerp(0.95, 0.78 + AZR_ISL_FILTER * AZR_ISL_ROUGHUP * (1.0 - near2), rock), 0.35, (1.0 - smoothstep(3.0, 9.0, h + (midR - 0.5) * 5.0)) * (1.0 - 0.8 * rock) * wet);
 	O.Spec = lerp(0.25, 0.4, rock);
 	O.Rock = rock;      //cu40
 	return O;
@@ -655,7 +687,7 @@ float AzrIsland_Back(float3 Wcm, float3 Cam, float4 S)
 float AzrIsland_BackFade(float3 Wcm, float3 Cam, float K) { return K * AZR_BACK_FADE * (1.0 - exp(-max(length(Wcm - Cam) * 0.01 - AZR_BACK_FADE0, 0.0) / AZR_BACK_FADEM)); }
 // 底色：收平、收暗；迎著太陽而且貼著輪廓的地方保留原色
 // 夜裡（不管看哪個方向）：岸邊、岩壁不要亮得像積雪，收成很暗的藍黑
-static const float AZR_NIGHT_ON = 1.0;      // 0＝關
+static const float AZR_NIGHT_ON = 0.0;      // 0＝關。12-27 關掉：它把島的底色壓到 0.35、塗平，是為了天光 1.8～2.5 倍那時島太亮、岸邊像積雪；現在月光照真的算，壓了之後 21:00 的台地比海還暗
 static const float AZR_NIGHT_DARK = 0.35;
 static const float AZR_NIGHT_FLAT = 0.65;
 float3 AzrIsland_NightBase(float3 B, float4 S)
@@ -694,24 +726,43 @@ float3 AzrIsland_BackSky(float3 Wcm, float3 Cam, float K)
 	return E / 3.14159265 * AzrIsland_BackFade(Wcm, Cam, K);
 }
 
+// ---- 島自己擋掉幾成天光（azr.IsleAmbient，關掉 Lumen 時用）：T_AzrIsleAmb 每格存四個數，用這一點的法線換算（tools/ue/island_ambient/bake.cpp）。
+//   一張圖蓋整座島（33.25 km、1024 格），太陽在哪裡都不用重算。對面坡彈過來的太陽光沒有做：離線算過，低太陽的影子裡它只有天光的 0～1.4%（中位）、九成的點在 6.4% 以內
+static const float3 AZR_ISL_AMB = float3(-12625.0, -22625.0, 33250.0);      // 圖的角落（m，UE X、Y）、一邊多長；bake 印出來的要一樣
+float AzrIsland_SkyLeft(Texture2D T, SamplerState S, float3 Wcm, float3 N, float K)
+{
+	float2 uv = (Wcm.xy * 0.01 - AZR_ISL_AMB.xy) / AZR_ISL_AMB.z, gx = ddx(uv), gy = ddy(uv);
+	[branch] if (K <= 0.0 || any(abs(uv - 0.5) > 0.5)) return 1.0;
+	float4 a = T.SampleGrad(S, uv, gx, gy);
+	return lerp(1.0, clamp(a.a + dot(a.rgb * 2.0 - 1.0, normalize(N)) * (2.0 / 3.0), 0.2, 1.0), saturate(K));
+}
+// 補光乘這個：這裡比附近（約 1 km）的平均多看到或少看到多少天。溝裡少補、稜上多補，整片平均不變，影子不會因為關掉 Lumen 變黑
+float AzrIsland_FillLeft(Texture2D T, SamplerState S, float3 Wcm, float3 N, float Left, float K)
+{
+	float2 uv = (Wcm.xy * 0.01 - AZR_ISL_AMB.xy) / AZR_ISL_AMB.z;
+	[branch] if (K <= 0.0 || any(abs(uv - 0.5) > 0.5)) return 1.0;
+	float4 a = T.SampleLevel(S, uv, 5.0);      // 32 × 32 格的平均
+	return lerp(1.0, 1.1 * clamp(Left / clamp(a.a + dot(a.rgb * 2.0 - 1.0, normalize(N)) * (2.0 / 3.0), 0.2, 1.0), 0.6, 1.25), saturate(K));      // 1.1：引擎天光被遮掉的那份補回來，16:15 認可的影子才留在三成（雲端量 0.29）【提案】
+}
+
 // ---- 白天背光坡的補光【提案】：真的背光坡有天光和海面、對面坡的反光，看得到綠色和岩色；引擎的天光加上色調對比後近乎全黑。      //cu35
-//   加到自發光。Fill＝總表 SkyIslandFill（0＝原樣）；太陽 12 度以下完全是 0，日落的剪影不變；18 度到滿      //cu35
-static const float AZR_FILL_GAIN = 1.60;      // 滿開時補幾倍天光      //cu35
-static const float AZR_FILL_NEUTRAL = 0.55;      // 天光的藍中和幾成（地面、雲的反光偏暖）      //cu35
-static const float AZR_FILL_LIT = 0.70;      // 朝著太陽的坡留幾成：深溝裡朝太陽、但被對面山擋住的坡也要看得到（原本 0.25 會死黑）；曬得到太陽時只多亮幾 %【提案】      //cu35
+//   加到自發光。Fill＝總表 SkyIslandFill（0＝原樣）；× 太陽多高（夜裡看月亮），C++ 的 ShadowFill 算好才傳進來：越平、越直補得越少，影子越黑（導演 12-27 05:44）      //cu35
+static const float AZR_FILL_GAIN = 2.60;      // 滿開時補幾倍天光。12-27 導演：影子太黑、像 bug；照照片 84 和認可的 05，影子亮度是受光面的 .30～.45（1.6 時 .26，看 above1615 懸崖）      //cu35
+static const float AZR_FILL_NEUTRAL = 0.0;      // 天光的藍中和幾成。照片 84、05 的影子藍剩的比例是紅的 3 倍以上，中和了就變灰      //cu35
+static const float AZR_FILL_LIT = 0.40;      // 朝著太陽的坡留幾成：深溝裡朝太陽、但被對面山擋住的坡也要看得到（原本 0.25 會死黑）；倍率加到 2.6 後 0.70 會把曬到太陽的草坡洗灰、亮兩成，改 0.40，和倍率 1.6 時補的一樣多【提案】      //cu35
 float3 AzrIsland_FillSH(float3 N) { float4 d = float4(N, 1.0); return max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb; }      //cu35
-// B＝底色、N＝帶細節的法線、N0＝大地形的法線、S＝SunDirection（w 仰角度數）      //cu35
-float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float Fill)      //cu35
+// B＝底色、N＝帶細節的法線、N0＝大地形的法線、S＝SunDirection（w 仰角度數）、M＝MoonDirection、Cast＝朝著太陽但被別的山擋住幾成（山影圖說的，乘 azr.IsleFillCast；0＝只看坡朝哪邊）      //cu35
+float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float3 M, float Fill, float Cast)      //cu35
 {      //cu35
 #if LUMEN_CARD_CAPTURE      //cu35
 	return 0.0;      // 不讓補光再被 Lumen 彈一次      //cu35
 #else      //cu35
-	float k = saturate(Fill) * smoothstep(12.0, 18.0, S.w);      //cu35
+	float k = clamp(Fill, 0.0, 8.0);      // 夜裡大於 1（C++ azr.IsleFillNight）      //cu35
 	if (k <= 0.0) return 0.0;      //cu35
 	N = normalize(N); N0 = normalize(N0);      //cu35
 	float3 up = AzrIsland_FillSH(float3(0.0, 0.0, 1.0)), E = AzrIsland_FillSH(N) + up * float3(0.10, 0.16, 0.16) * (1.0 - N.z);      // 天光＋海面往上的反光      //cu35
 	E = lerp(E, dot(E, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 1.00, 0.86), AZR_FILL_NEUTRAL);      //cu35
-	float shade = lerp(1.0, AZR_FILL_LIT, smoothstep(0.0, 0.35, dot(N0, normalize(S.xyz))));      // 背著太陽才補滿      //cu35
+	float shade = lerp(1.0, lerp(AZR_FILL_LIT, 1.0, Cast), smoothstep(0.0, 0.35, lerp(dot(N0, normalize(S.xyz)), dot(N0, normalize(M)), smoothstep(-6.0, -12.0, S.w))));      // 背著太陽（夜裡是月亮）才補滿      //cu35
 	B = AzrIsland_ShadeBase(B, N0, S);      //cu46
 	float relief = saturate(0.60 + 0.55 * dot(N, normalize(float3(N0.xy, N0.z + 0.8))));      // 岩縫、朝下的面留暗，保住明暗對比      //cu35
 	return B * E * (AZR_FILL_GAIN * k * shade * relief * relief);      //cu35

@@ -241,6 +241,15 @@ void LightRotationFromAzEl(double azDeg, double elDeg, double& pitchDeg, double&
   yawDeg = Wrap360(azDeg + 180.0);
 }
 
+double SunMaxElevation(double jdUT, const GeoPos& g) { return std::min(90.0, 90.0 - std::abs(g.latDeg - SunPosition(jdUT, g).decDeg)); }
+
+double ShadowFill(double el, double elMax, double low, double high) {
+  auto ease = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3 - 2 * t); };
+  const double top = std::max(elMax, 25.0);      // 當天一直很低（高緯度冬天）時，不和日出那一段打架
+  low *= ease(0.3, 2.5, el);      // 太陽貼著海平線時再平順收到 0：17:58（1.2 度）剩三成五，只看得到剪影【提案】
+  return (low + (1 - low) * ease(5.0, 19.0, el)) * (1 + (high - 1) * ease(0.70 * top, top, el));
+}
+
 double SunElevationForClouds(double geom, double app) {
   if (geom > -0.575) return app;
   const double t = std::clamp((-1.7 - geom) / 3.3, 0.0, 1.0), w = 1 - t * t * (3 - 2 * t);
