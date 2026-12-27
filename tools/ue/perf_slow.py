@@ -54,6 +54,12 @@ def report(name, fr, segs):
             v = sorted(d.get(k, 0.0) for d in ok); m = sum(v) / len(v)
             if m >= 0.5: rows.append((m, "| %s | %.2f | %.2f | %.2f | %.2f |" % (k, sum(d.get(k, 0.0) for d, _ in g) / len(g), m, st.median(v), v[int(.9 * (len(v) - 1))])))
         L += [r for _, r in sorted(rows, reverse=True)] + [""]
+    # 重的是哪幾秒：正常格每半秒一列，只列最花時間的六個步驟
+    ok = [d for d, w in zip(fr, slow) if not w]; mean = lambda g, k: sum(d.get(k, 0.0) for d in g) / len(g)
+    top = sorted({k for d in ok for k in d if k.startswith("GPU/")}, key=lambda k: -mean(ok, k))[:6]; bins = {}
+    for d in ok: bins.setdefault(int(d["t"] * 2), []).append(d)
+    L += ["每半秒（去掉慢格，平均）", "", "| 秒 | 格數 | 整格 | %s |" % " | ".join(k[4:] for k in top), "|---" * (len(top) + 3) + "|"]
+    L += ["| %.1f | %d | %.1f | %s |" % (b / 2, len(g), mean(g, "FrameTime"), " | ".join("%.1f" % mean(g, k) for k in top)) for b, g in sorted(bins.items())] + [""]
     return L
 
 def main():
