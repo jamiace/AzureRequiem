@@ -166,13 +166,13 @@ double TrueSunDuskEv(double el) {
 
 // 厚雲的傍晚曝光微調：兩張認可的日落是疏雲，曝光照它們配，不能動；同一套曝光拍厚雲，17:42～17:50 會先暗一截、17:53 又亮回來（攝影大師 12-27 判沒過）。前面多開、後面少開，最多 .4 級，整段一路變暗。
 //   open＝天光穿得過雲幾成：認可的兩片 .92、.97（不動），試作6 .53。和 light.py 的 THICKEV 同步【提案】
-double TrueSunThickEv(double el, double open) {
+double TrueSunThick(double open) { const double t = std::clamp((open - .6) / .3, 0.0, 1.0); return 1 - t * t * (3 - 2 * t); }
+static double ThickEv(double el, double open) {
   constexpr double X[12] = {-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15}, V[12] = {0, -.15, -.35, -.25, -.35, -.27, -.10, .32, .40, .27, .10, 0};
   if (el <= X[0] || el >= X[11]) return 0.0;
   int k = 0;
   while (el > X[k + 1]) k++;
-  const double t = std::clamp((open - .6) / .3, 0.0, 1.0);
-  return (V[k] + (V[k + 1] - V[k]) * (el - X[k]) / (X[k + 1] - X[k])) * (1 - t * t * (3 - 2 * t));
+  return (V[k] + (V[k + 1] - V[k]) * (el - X[k]) / (X[k + 1] - X[k])) * TrueSunThick(open);
 }
 
 // 日落後到入夜幾成：臭氧換成 kTrueSunTwilightOzone，天空、雲、海是藍的，不是藍紫（導演照片 74）。太陽 0.5 度以上不變。和 light.py 的 twi 同步【提案】
@@ -194,10 +194,11 @@ double TrueSunOzoneMix(double el) {
 double TrueSunSet(double el) { return el <= -4.0 || el >= 9.0 ? 0.0 : el < -1.0 ? (el + 4.0) / 6.0 : el < 1.0 ? .5 + (el + 1.0) / 4.0 : el <= 4.0 ? 1.0 : (9.0 - el) / 5.0; }
 double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.0); }      // 0＝17:58 的藍綠，1＝17:50 的藍紫
 double TrueSunSetSky(double el, double open, int c) {
-  const double t = std::clamp((open - .6) / .3, 0.0, 1.0), a = kTrueSunSetSkyThick[c] + (kTrueSunSetAir[0].sky[c] - kTrueSunSetSkyThick[c]) * t * t * (3 - 2 * t);
-  return 1.0 + (a + (kTrueSunSetAir[1].sky[c] - a) * TrueSunSetViolet(el) - 1.0) * TrueSunSet(el);
+  const double k = TrueSunThick(open), a = kTrueSunSetAir[0].sky[c] + (kTrueSunSetSkyThick[0][c] - kTrueSunSetAir[0].sky[c]) * k, b = kTrueSunSetAir[1].sky[c] + (kTrueSunSetSkyThick[1][c] - kTrueSunSetAir[1].sky[c]) * k;
+  return 1.0 + (a + (b - a) * TrueSunSetViolet(el) - 1.0) * TrueSunSet(el);
 }
-static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.50 - .80 * TrueSunSetViolet(el)); }
+double TrueSunThickEv(double el, double open) { return ThickEv(el, open) + kTrueSunSetThickEv * TrueSunSet(el) * TrueSunSetViolet(el) * TrueSunThick(open); }
+static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.44 - .74 * TrueSunSetViolet(el)); }
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
@@ -214,7 +215,7 @@ double TrueSunWhiteTemp(double el, double even) {
 }
 
 // 日落前後放鬆暗部：引擎的底片曲線把曝光後 .045 的雲再壓暗三倍，雲明明收到天光（和光子追蹤一致）也變成黑紙。只動 .18 以下，天空幾乎不變；和 light.py 的 grade 同步【提案】
-TrueSunShadowGrade TrueSunShadowSoft(double el) {
+TrueSunShadowGrade TrueSunShadowSoft(double el, double open) {
   const auto SS = [](double v) { v = std::clamp(v, 0.0, 1.0); return v * v * (3 - 2 * v); };
   // 日落前後暗部改用增亮（gain）1.9、反差 .90：先前只降反差（.58），雲腹是亮了，起伏卻也被抹平【提案】
   // 白天（8～14 度起）照兩支客機影片的顏色配：肩部 .26 → .35，受光的雲才留得住鼓凹、不會一整片白；趾部、暗部反差放鬆，上方的天空不會壓成墨藍【提案】
@@ -226,7 +227,7 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   g.filmShoulder = .26 + .10 * t;
   g.mid = mid;
   g.saturation = kTrueSunSaturation + (1.10 - kTrueSunSaturation) * day;
-  g.saturation += (1.40 - .05 * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
+  g.saturation += (1.40 + (kTrueSunSetThickSat * TrueSunThick(open) - .05) * TrueSunSetViolet(el) - g.saturation) * TrueSunSet(el);
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   return g;

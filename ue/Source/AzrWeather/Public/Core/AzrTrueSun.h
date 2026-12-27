@@ -43,12 +43,14 @@ double TrueSunOzoneMix(double sunElDeg);
 /** 日落的天空（同 light.py 的 SETAIR、SETOZ、SETFAC）：[0]＝17:58、[1]＝17:50，偏哪一張由 TrueSunSetViolet 決定、用幾成由 TrueSunSet 決定。霧（散射、吸收、顏色、往前散的程度、厚度 km）、空氣分子、臭氧、天空散射光倍率（只換天空，太陽直射不變） */
 struct TrueSunSetAir { double scatter, absorb, mie[3], g, km, rayleigh[3], ozone[3], sky[3]; };
 inline constexpr TrueSunSetAir kTrueSunSetAir[2] = {
-	{.142, .0002, {.98, 1.027, .598}, .712, .845, {.0051, .0149, .0291}, {.0031, .0021, .0023}, {.87, 1.15, 2.12}},
+	{.142, .0002, {.98, 1.027, .598}, .712, .845, {.0051, .0149, .0291}, {.0031, .0021, .0023}, {.80, 1.13, 2.05}},
 	{.0264, .0035, {.98, 1.0, .50}, .72, 1.2, {.0055, .0160, .0313}, {.0018, .0006, .0002}, {.80, .60, 1.19}}};
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
-/** 雲海厚的時候 17:58 的天空散射光倍率（疏雲用 kTrueSunSetAir[0].sky）：認可的 08 是疏雲，藍綠的天配金紫的雲；厚雲把金光擋掉，雲只照得到藍綠的天，整片發青（同 light.py 的 SETFACTHICK）【提案】 */
-inline constexpr double kTrueSunSetSkyThick[3] = {.95, .98, 2.12};
+/** 雲海厚的時候天空散射光的倍率，[0]＝17:58、[1]＝17:50（疏雲用 kTrueSunSetAir 的 sky）。17:58：認可的 08 是疏雲，藍綠的天配金紫的雲；厚雲把金光擋掉，雲只照得到藍綠的天，整片發青。17:50：雲洞裡照到太陽的雲會曝成白的，天空多亮 1.8 倍、曝光收 kTrueSunSetThickEv 級，天空一樣亮、受光的雲暗下來變橘金（同 light.py 的 SETFACTHICK、SETTHICK）【提案】 */
+inline constexpr double kTrueSunSetSkyThick[2][3] = {{.95, .98, 2.12}, {1.58, 1.08, 1.97}}, kTrueSunSetThickEv = -.85, kTrueSunSetThickSat = .25;      // 後兩個只用在 17:50 那組：曝光多開幾級、飽和度加多少
+/** 雲海厚幾成：1＝厚（天光穿得過 .6 以下）、0＝疏（.9 以上） */
+double TrueSunThick(double open);
 /** 天空散射光乘幾倍。open＝這片雲多疏（AzrCloudOpen） */
 double TrueSunSetSky(double sunElDeg, double open, int channel);
 double TrueSunDisc(double sunElDeg);
@@ -71,7 +73,7 @@ TrueSunVolSlot TrueSunVol(double sunAzDeg, double sunElDeg);
 double TrueSunWhiteTemp(double sunElDeg, double even = 0.0);      // even：太陽 5～24 度改用 6500 K 幾成（azr.WhiteEven）
 /** 明暗曲線：暗部反差、多暗以下算暗部、底片曲線的趾部和肩部（Unreal 的 Film Toe、Film Shoulder）；日落前後放鬆，白天和入夜是原值 */
 struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain[3]; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
-TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
+TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg, double open = 1.0);
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);
 /** 角度全部是度，方位從正北順時針 */
