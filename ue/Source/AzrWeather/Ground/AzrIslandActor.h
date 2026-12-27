@@ -114,6 +114,8 @@ public:
 	/** 這一點（UE 世界座標，公分）的地表高度（公分，含海面下；網頁版 visualHeight）。沒建好回傳 0 */
 	UFUNCTION(BlueprintPure, Category = "Azr|島")
 	float GroundHeightAt(const FVector& WorldCm) const;
+	/** 遊戲用的地面高度（m）：這一點畫出來的地表，海面＝0。有立體島讀立體島的高度，沒有就讀高度圖。島沒有碰撞面，射線打不到，要地面高度一律問這裡 */
+	double LandHeightM(double NorthM, double EastM) const;
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;

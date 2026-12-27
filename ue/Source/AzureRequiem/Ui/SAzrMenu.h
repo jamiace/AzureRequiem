@@ -55,7 +55,7 @@ public:
 	virtual FReply OnMouseWheel(const FGeometry& G, const FPointerEvent& E) override;
 
 	/** 一個可以選的東西。座標是網頁像素，已經捲動過 */
-	struct FItem { FString Id; FBox2f R; TFunction<void()> Act; TFunction<void(int32)> Side; TFunction<void(float)> Drag; bool bPrimary = false, bBody = false, bValue = false; };      // bValue：左右改值，按確定沒有作用
+	struct FItem { FString Id; FBox2f R; TFunction<void()> Act; TFunction<void(int32)> Side; TFunction<void(float)> Drag; bool bPrimary = false, bBody = false, bValue = false, bLeftEnd = false; };      // bValue：左右改值，按確定沒有作用；bLeftEnd：已經在最左邊，再按左是回到分類
 	enum class ETab : uint8 { Gfx, Audio, Ctl, Keys, Game, Data };
 	ETab Tab = ETab::Gfx; bool bKeyboardTable = false, bAtmosphere = false; float Scroll = 0; FString Focus;      // Focus 空＝還沒用手把或鍵盤選過
 
@@ -73,7 +73,7 @@ private:
 	void Ring(FPainter& P, const FBox2f& R, const FString& Id) const;
 
 	TArray<FItem> Current() const;
-	void Move(const TCHAR* Dir);
+	void Move(const TCHAR* Dir, bool bRepeat = false);
 	void Confirm(); void Back(); void Press(const FItem& I);
 	void Reveal(); void ToBody(const FItem& I);
 	void Say(const FString& S, bool bErr = false) const { Status = S; bStatusErr = bErr; }

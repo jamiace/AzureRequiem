@@ -246,7 +246,8 @@ double NightDisplayToLum(const azrw::Params& A, double SunElDeg)
 // 寫實外觀要的引擎設定（切回網頁雲時還原）：雲影要進天空與空氣，就不能用低解析的天空查表
 struct FRealCVarI { const TCHAR* Name; int32 V; int32 Orig = -1; };
 // 最後一項：飛機、島不在雲裡投影子。引擎把影子裡的陽光整份拿掉（連散射過的也拿掉），濃雲裡飛機的影子就變成機身下方一塊深藍、帶顆粒的洞；真的雲裡光從四面八方散過來，會把它補滿（安裝版 0.50.0，雲端開關各拍一次確認）
-FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 0}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
+// 海、島前面的空氣讀引擎那份空氣體積（以前逐點另外算）：雲底扣光、島前收薄（azr.AirLow）是照體積扣的，兩邊算法不同就扣過頭，日落太陽正下方變一塊黑藍（12-27）。Width 64＝上下一列約 .7 度【提案】
+FRealCVarI GRealCVars[] = {{TEXT("r.VolumetricRenderTarget.Mode"), 0}, {TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 1}, {TEXT("r.SkyAtmosphere.FastSkyLUT"), 0}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque"), 1}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Width"), 64}, {TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 1}, {TEXT("r.VolumetricCloud.Shadow.SampleAtmosphericLightShadowmap"), 0}};
 struct FRealCVarF { const TCHAR* Name; float V; float Orig = -1.f; };
 // 6 km 內的雲不沿用上一格：穿雲、貼著雲飛時沿用會拖出一條條直影、海面邊緣一排鋸齒（2026-12-23 同一段爬升四種設定實錄對照）【提案】
 FRealCVarF GRealCVarsF[] = {{TEXT("r.VolumetricCloud.StepSizeOnZeroConservativeDensity"), 4.f}, {TEXT("r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection"), 6.f}, {TEXT("r.SkyAtmosphere.SampleCountMin"), 32.f}, {TEXT("r.SkyAtmosphere.SampleCountMax"), 128.f}, {TEXT("r.SkyAtmosphere.DistanceToSampleCountMax"), 60.f}};
@@ -1799,17 +1800,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		const FLinearColor C(F(Mie[0] / Top), F(Mie[1] / Top), F(Mie[2] / Top));
 		SkyComp->SetMieScatteringScale(F(Set(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunSetScatter) * Top));
 		SkyComp->SetMieScattering(C);
-		const double Ab[3] = {Mie[0], Mie[1], Set(Mix(Day(azrw::kTrueSunMie[2], azrw::kTrueSunDayMie[2]), azrw::kTrueSunHazeMie[2]), azrw::kTrueSunSetAbsorbBlue[0] + (azrw::kTrueSunSetAbsorbBlue[1] - azrw::kTrueSunSetAbsorbBlue[0]) * Vi)}, AbTop = FMath::Max3(Ab[0], Ab[1], Ab[2]);
-		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunSetAbsorb) * AbTop));
-		SkyComp->SetMieAbsorption(FLinearColor(F(Ab[0] / AbTop), F(Ab[1] / AbTop), F(Ab[2] / AbTop)));
+		SkyComp->SetMieAbsorptionScale(F(Set(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunSetAbsorb) * Top));
+		SkyComp->SetMieAbsorption(C);
 		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), azrw::kTrueSunSetG)));
 		SkyComp->SetMieExponentialDistribution(F(Set(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunSetKm)));
 		const auto Ray = [&](int32 I) { return F(Set(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
 		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));
 		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
-		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor(F(azrw::TrueSunSetSky(SunState.elevationDeg, 0)), F(azrw::TrueSunSetSky(SunState.elevationDeg, 1)), F(azrw::TrueSunSetSky(SunState.elevationDeg, 2))));
-		SkyComp->MarkRenderStateDirty();
 	}
 
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角

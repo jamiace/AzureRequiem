@@ -683,3 +683,10 @@ float AAzrIslandActor::GroundHeightAt(const FVector& WorldCm) const
 	}
 	return float(azr::ground::Heightfield::VisualHeight(Heights->SignedHeight(Wx, Wz, SampleOnly)) * azr::ground::kMToCm);
 }
+
+double AAzrIslandActor::LandHeightM(double NorthM, double EastM) const
+{
+	const double End = (RockN - 1) * double(RockO.Z);
+	if (RockN > 1 && NorthM >= RockO.X && EastM >= RockO.Y && NorthM <= RockO.X + End && EastM <= RockO.Y + End) return FMath::Max(0.0, RockHeight(NorthM, EastM));
+	return FMath::Max(0.0, GroundHeightAt(FVector(NorthM, EastM, 0.0) * 100.0) / 100.0);
+}

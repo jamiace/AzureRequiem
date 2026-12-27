@@ -328,7 +328,7 @@ void SAzrMenu::Settings(FPainter& P, TArray<FItem>& Items) const
 	const auto Slide = [&](const TCHAR* Id, float C, double FSettings::* V, double Lo, double Hi, double Step, const FString& Out, bool bOff = false) {
 		const float X1 = Re - 210.2f, Wd = 129, T = float(FMath::Clamp((Opt->*V - Lo) / (Hi - Lo), 0.0, 1.0)), Knob = X1 + 8 + (Wd - 16) * T, Was = P.A; if (bOff) P.A *= .4f; P.Round(X1, C - 4, Wd, 8, 4, Native, 1, NativeEdge); P.Round(X1, C - 4, Knob - X1 + 4, 8, 4, Signal, 1, NativeEdge); P.Round(Knob - 8, C - 8, 16, 16, 8, Signal, 1, Signal); P.Text(Out, Re, C, 16, Bold, Ink, 1, 0, 1); P.A = Was;
 		const FBox2f R(FVector2f(X1, C - 8), FVector2f(X1 + Wd, C + 8)); Ring(P, R, Id); if (bOff) return; const auto Set = [this, V, Lo, Hi, Step](double N) { Opt->*V = FMath::Clamp(Lo + FMath::RoundToDouble((N - Lo) / Step) * Step, Lo, Hi); Host.Changed(); };
-		Items.Add({Id, R, []() {}, [this, V, Step, Set](int32 D) { Set(Opt->*V + D * Step); }, [Set, Lo, Hi, X1, Wd](float Mx) { Set(Lo + (Hi - Lo) * FMath::Clamp((Mx - X1 - 8) / (Wd - 16), 0.f, 1.f)); }, false, true, true}); };
+		Items.Add({Id, R, []() {}, [this, V, Step, Set](int32 D) { Set(Opt->*V + D * Step); }, [Set, Lo, Hi, X1, Wd](float Mx) { Set(Lo + (Hi - Lo) * FMath::Clamp((Mx - X1 - 8) / (Wd - 16), 0.f, 1.f)); }, false, true, true, Opt->*V <= Lo + Step * .5}); };
 	const auto Switch = [&](const TCHAR* Id, float C, bool FSettings::* V) {
 		const bool b = Opt->*V; const float X1 = Re - 74.9f; P.Box(X1, C - 12, 46, 24, b ? Signal : SegBack, b ? .2f : 1); P.Frame(X1, C - 12, 46, 24, 1, b ? Signal : Line); P.Box(X1 + (b ? 26 : 4), C - 8, 16, 16, b ? Signal : Muted); P.Text(b ? TEXT("開") : TEXT("關"), X1 + 56, C, 13.5f, Regular, b ? Signal : Muted);
 		if (Focus == Id) P.Frame(X1 - 4, C - 16, 54, 32, 2, Signal); Items.Add({Id, FBox2f(FVector2f(X1, C - 19), FVector2f(Re, C + 19)), [this, V]() { Opt->*V = !(Opt->*V); Host.Changed(); }, nullptr, nullptr, false, true}); };
@@ -337,7 +337,7 @@ void SAzrMenu::Settings(FPainter& P, TArray<FItem>& Items) const
 		for (int32 I = 0; I < T.Num(); I++)
 		{
 			const FBox2f R(FVector2f(Bx, C - 19), FVector2f(Bx + Ws[I], C + 19)); const FString Me = FString::Printf(TEXT("%s#%d"), *Id, I); if (I) P.Box(Bx, C - 19, 1, 38, Line); if (I == Cur) P.Box(Bx + (I ? 1 : 0), C - 19, Ws[I] - (I ? 1 : 0), 38, Signal); P.Text(T[I], Bx + (I ? 1 : 0) + (Ws[I] - (I ? 1 : 0) + .58f) / 2, C, 14.5f, Bold, I == Cur ? OnSignal : R.IsInside(Mouse) ? Ink : Muted, 1, .58f, 0);
-			const int32 N = T.Num(); Items.Add({Me, R, [this, I, Cur, Pick, Id]() { if (I == Cur) return; Host.Click(); Pick(I); if (!Focus.IsEmpty()) M->Focus = FString::Printf(TEXT("%s#%d"), *Id, I); }, [this, Cur, N, Pick, Id](int32 D) { const int32 J = FMath::Clamp(Cur + D, 0, N - 1); if (J == Cur) return; Host.Click(); Pick(J); M->Focus = FString::Printf(TEXT("%s#%d"), *Id, J); }, nullptr, false, true}); Bx += Ws[I];
+			const int32 N = T.Num(); Items.Add({Me, R, [this, I, Cur, Pick, Id]() { if (I == Cur) return; Host.Click(); Pick(I); if (!Focus.IsEmpty()) M->Focus = FString::Printf(TEXT("%s#%d"), *Id, I); }, [this, Cur, N, Pick, Id](int32 D) { const int32 J = FMath::Clamp(Cur + D, 0, N - 1); if (J == Cur) return; Host.Click(); Pick(J); M->Focus = FString::Printf(TEXT("%s#%d"), *Id, J); }, nullptr, false, true, false, Cur <= 0}); Bx += Ws[I];
 		}
 		float Rx = L0; for (int32 I = 0; I < T.Num(); I++) { Ring(P, FBox2f(FVector2f(Rx, C - 19), FVector2f(Rx + Ws[I], C + 19)), FString::Printf(TEXT("%s#%d"), *Id, I)); Rx += Ws[I]; } return Sum; };
 	const auto Small = [&](const TCHAR* Id, float C, const FString& T, int32 Look, TFunction<void()> F) { const float Wd = P.Width(T, 14, Semi) + 22; Button(P, Items, Id, Re - Wd, C - 17, Wd, 34, T, 14, Look, F); };
@@ -444,12 +444,17 @@ int32 SAzrMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&
 void SAzrMenu::Reveal() { if (Revealed >= 0) return; Revealed = FPlatformTime::Seconds(); bTitleMenu = true; TitleSel = 0; TitleRow = -56.5f; bOkWas = bBackWas = true; Held = TEXT("x"); Host.Click(); }
 void SAzrMenu::ToBody(const FItem& I) { if (!I.bBody) return; const float Top = 74.7f, Bottom = 1068; if (I.R.Min.Y < Top) Scroll += I.R.Min.Y - Top; else if (I.R.Max.Y > Bottom) Scroll += I.R.Max.Y - Bottom; Scroll = FMath::Clamp(Scroll, 0.f, FMath::Max(0.f, BodyH - (Bottom - Top))); }
 
-void SAzrMenu::Move(const TCHAR* Dir)
+void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 {
 	const TArray<FItem> All = Current(); if (All.IsEmpty()) return; const FString D(Dir); const int32 Sx = D == TEXT("right") ? 1 : D == TEXT("left") ? -1 : 0, Sy = D == TEXT("down") ? 1 : D == TEXT("up") ? -1 : 0;
 	if (Now == EAzrPage::Title) { if (Revealed < 0 || !Sy) return; TitleSel = (TitleSel + Sy + 4) % 4; Host.Click(); return; }
 	const FItem* Cur = All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	if (!Cur) { const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; }); Focus = Pr ? Pr->Id : All[0].Id; Host.Click(); return; }
+	if (Sx < 0 && Now == EAzrPage::Settings && Cur->R.Min.X > 284)      // 右邊內容裡，左邊沒有東西了：回到左邊的分類。網頁版在這裡按左沒有反應或跳去別列，手把回不去；分段按鈕、滑桿要先到最左邊，按著不放不會跳走
+	{
+		const FVector2f A = Cur->R.GetCenter(); const bool bOut = Cur->Side ? Cur->bLeftEnd : A.Y > 74.7f && !All.ContainsByPredicate([&](const FItem& I) { const FVector2f B = I.R.GetCenter(); return B.X > 284 && B.X < A.X - 4 && FMath::Abs(B.Y - A.Y) < 20; });
+		if (bOut) { if (!bRepeat) { Focus = FString::Printf(TEXT("tab%d"), int32(Tab)); Host.Click(); } return; }
+	}
 	if (Sx && Cur->Side) { const bool bSeg = !Cur->bValue; Cur->Side(Sx); if (!bSeg) Host.Click(); return; }      // 分段按鈕：真的換了才有聲音
 	const FVector2f C = Cur->R.GetCenter(); const FItem* Best = nullptr; float Score = 1e9f;
 	for (const FItem& I : All) { if (&I == Cur) continue; const FVector2f V = I.R.GetCenter() - C; const float Along = V.X * Sx + V.Y * Sy; if (Along <= 4) continue; const float Q = Along + FMath::Abs(V.X * Sy - V.Y * Sx) * 2.2f; if (Q < Score) { Score = Q; Best = &I; } }
@@ -503,7 +508,7 @@ void SAzrMenu::Input(double Dt, const FAzrMenuKeys& K)
 	const TCHAR* Pd = PadDir(Dt); const FString Dir = *Pd ? Pd : K.bUp ? TEXT("up") : K.bDown ? TEXT("down") : K.bLeft ? TEXT("left") : K.bRight ? TEXT("right") : TEXT("");
 	const bool bOk = PadButton(0) || K.bOk, bBack = PadButton(1) || K.bBack, bAny = PadAny() || K.bAny;
 	if (Now == EAzrPage::Title && Revealed < 0) { if (bAny && !bAnyWas) Reveal(); bAnyWas = bAny; return; } bAnyWas = bAny;
-	if (Dir.IsEmpty()) Held.Reset(); else if (Dir != Held) { if (Held != TEXT("x")) { Held = Dir; Hold = .38; Move(*Dir); } } else if ((Hold -= Dt) <= 0) { Hold = Now == EAzrPage::Title ? .16 : .13; Move(*Dir); }
+	if (Dir.IsEmpty()) Held.Reset(); else if (Dir != Held) { if (Held != TEXT("x")) { Held = Dir; Hold = .38; Move(*Dir); } } else if ((Hold -= Dt) <= 0) { Hold = Now == EAzrPage::Title ? .16 : .13; Move(*Dir, true); }
 	const EAzrPage Was = Now; if (bOk && !bOkWas && T - LastOk > .3) { LastOk = T; bOkWas = true; Confirm(); } if (Now != Was) return; bOkWas = bOk;      // 換頁後要放開再按才算
 	if (bBack && !bBackWas && T - LastBack > .3) { LastBack = T; bBackWas = true; Back(); } if (Now != Was) return; bBackWas = bBack;
 }

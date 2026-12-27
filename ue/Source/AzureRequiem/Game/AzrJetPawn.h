@@ -65,6 +65,7 @@ private:
 	void FitResolution();
 	/** 抬頭顯示：算出這一格要畫的線和字，交給疊在視窗上的 SAzrFlightHud */
 	void DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt);
+	mutable TWeakObjectPtr<class AAzrIslandActor> Island;
 	double GroundAt(double NorthM, double EastM) const;
 	bool HitGround(double Dt);
 

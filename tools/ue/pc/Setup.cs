@@ -290,6 +290,12 @@ public static class Install
     public static void Finish(string dir, Engine e, bool desktop)
     {
         string me = Path.Combine(dir, ExeName); string[] at = Links(); if (desktop) Link(at[0], me); Link(at[1], me);
+        Listed(dir, e);
+    }
+    /// <summary>Windows「已安裝的應用程式」裡的版本和大小。更新後也要寫；登記的是別的資料夾就不動</summary>
+    public static void Listed(string dir, Engine e)
+    {
+        if (!string.Equals(Where() ?? "", dir, StringComparison.OrdinalIgnoreCase)) return;
         using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key)) { k.SetValue("DisplayVersion", e.Version); Manifest m = e.Installed(); if (m != null) k.SetValue("EstimatedSize", (int)(m.bytes / 1024), Microsoft.Win32.RegistryValueKind.DWord); }
     }
     static void Link(string at, string exe)
@@ -319,6 +325,22 @@ public static class Install
         Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + me + "\" & rd \"" + dir + "\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    /// <summary>這個資料夾裡的遊戲已經開著：切回那個視窗，不開第二份</summary>
+    public static bool Running(string dir)
+    {
+        string root = Path.Combine(Path.GetFullPath(dir), "game") + Path.DirectorySeparatorChar; bool yes = false;
+        foreach (string n in new[] { "AzureRequiem-Win64-Shipping", "AzureRequiem" }) foreach (Process p in Process.GetProcessesByName(n)) using (p) try
+        {
+            if (!p.MainModule.FileName.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; yes = true; IntPtr h = p.MainWindowHandle;
+            if (h != IntPtr.Zero) { if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); return true; }
+        }
+        catch (Exception) { }      // 剛好結束、或看不到別人的程式
+        return yes;
+    }
+
     /// <summary>-NotInstalled：Unreal 把設定、存檔放在安裝資料夾裡（game\AzureRequiem\Saved），不放 AppData</summary>
     public static Process Play(Engine e) { return Process.Start(new ProcessStartInfo(e.Exe, "-NotInstalled") { WorkingDirectory = Path.GetDirectoryName(e.Exe), UseShellExecute = false }); }
 }
@@ -332,7 +354,8 @@ public class MainForm : Form
     public MainForm(string url, string dir, bool installed, bool run, bool renew)
     {
         this.url = url; this.dir = dir; this.run = run; this.renew = renew; setup = !installed;
-        Text = Install.Name; AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96); ClientSize = new Size(560, 300); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
+        SuspendLayout();
+        Text = Install.Name; AutoScaleMode = AutoScaleMode.None; ClientSize = new Size(560, 300); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Util.Self); } catch (Exception) { }
         BackColor = Color.FromArgb(10, 16, 28); ForeColor = Color.White; Font = new Font("Microsoft JhengHei UI", 10f);
         title.SetBounds(28, 20, 504, 42); title.Font = new Font(Font.FontFamily, 18f, FontStyle.Bold); title.Text = "蒼藍鎮魂曲";
@@ -346,14 +369,18 @@ public class MainForm : Form
         go.Click += delegate { if (busy) return; Begin(); }; fix.LinkClicked += delegate { if (!busy) { deep = true; Begin(); } };
         stop.Click += delegate { if (eng == null) return; if (stop.Tag != null) { ended = false; if (eng.UseInstalled()) Play(); return; } eng.Stop = true; stop.Enabled = false; };
         tick.Interval = 250; tick.Tick += delegate { Step(); }; FormClosing += delegate { if (eng != null) eng.Stop = true; };
+        // 螢幕縮放時字會自己變大，位置和大小在這裡照比例放大一次。不用內建的 AutoScale：150% 時它把說明文字放大兩次，蓋住「換資料夾」
+        float k; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
+        if (k != 1) { ClientSize = new Size((int)(560 * k), (int)(300 * k)); foreach (Control c in Controls) c.SetBounds((int)(c.Left * k), (int)(c.Top * k), (int)(c.Width * k), (int)(c.Height * k)); }
+        ResumeLayout(false); PerformLayout();
         Idle(null); if (installed) Shown += delegate { Begin(); };
     }
 
     void Idle(string s)
     {
-        busy = false; tick.Stop(); bar.Visible = detail.Visible = false; go.Visible = true; bool half = Directory.Exists(Path.Combine(dir, "state")); pick.Visible = link.Visible = setup; pick.Enabled = !(s != null && half); fix.Visible = !setup;
-        what.Text = s ?? "選好資料夾後按「安裝」，會從網路下載遊戲。中途關掉或斷線，下次會接著下載。"; where.Text = "裝在：" + dir; go.Text = s == null ? "安裝" : setup ? "接著下載" : "再試一次";
-        bool old = s != null && eng != null && new Engine(url, dir).Installed() != null; stop.Visible = old; if (old) { stop.Text = "先玩現在這版"; stop.Tag = "play"; stop.Enabled = true; go.Width = 350; } else go.Width = 504;
+        busy = false; tick.Stop(); bar.Visible = detail.Visible = false; go.Visible = true; string part = Path.Combine(dir, "state", "new"); bool half = setup && Directory.Exists(part) && Directory.GetFiles(part, "*.part").Length > 0; pick.Visible = link.Visible = setup; pick.Enabled = !(s != null && half); fix.Visible = !setup;
+        what.Text = s ?? (half ? "上次下載到一半，按「接著下載」會從停下的地方繼續。" : "選好資料夾後按「安裝」，會從網路下載遊戲。中途關掉或斷線，下次會接著下載。"); where.Text = "裝在：" + dir; go.Text = !setup ? "再試一次" : half ? "接著下載" : "安裝";
+        bool old = s != null && eng != null && new Engine(url, dir).Installed() != null; stop.Visible = old; if (old) { stop.Text = "先玩現在這版"; stop.Tag = "play"; stop.Enabled = true; go.Width = stop.Left - go.Left - go.Left / 3; } else go.Width = stop.Right - go.Left;
     }
 
     void Begin()
@@ -363,7 +390,7 @@ public class MainForm : Form
         eng = new Engine(url, dir) { Deep = deep }; deep = false; Engine e0 = eng; bool desk = link.Checked, first = setup;
         var t = new Thread(delegate()
         {
-            try { Install.Begin(dir, url, true); e0.Run(); if (first) Install.Finish(dir, e0, desk); if (renew && !e0.Offline) try { again = Install.Renew(e0, url); } catch (IOException x) { e0.Log("啟動程式沒換成：" + x.Message); } }
+            try { Install.Begin(dir, url, true); e0.Run(); if (first) Install.Finish(dir, e0, desk); else Install.Listed(dir, e0); if (renew && !e0.Offline) try { again = Install.Renew(e0, url); } catch (IOException x) { e0.Log("啟動程式沒換成：" + x.Message); } }
             catch (Exception e) { err = e; }
             ended = true;
         }); t.IsBackground = true; t.Start(); tick.Start(); Step();
@@ -419,20 +446,21 @@ static class Program
                 if (!first) throw new IOException("安裝程式已經開著了。");
                 if (remove)
                 {
-                    string at = Path.GetFullPath(dir ?? (inside ? home : Install.Where() ?? home)); if (!quiet && MessageBox.Show("要移除「" + Install.Name + "」嗎？\n" + at + "\n\n操作設定會留著，其他檔案不會動。", Install.Name, MessageBoxButtons.YesNo) != DialogResult.Yes) return 0;
+                    string at = Path.GetFullPath(dir ?? (inside ? home : Install.Where() ?? home)); if (!quiet && MessageBox.Show("要移除「" + Install.Name + "」嗎？\n" + at + "\n\n操作設定和遊戲自己產生的幾個小檔會留著，你放進去的檔案不會動。", Install.Name, MessageBoxButtons.YesNo) != DialogResult.Yes) return 0;
                     Install.Uninstall(at, url); if (quiet) Console.WriteLine("OK 移除"); else MessageBox.Show("移除好了。", Install.Name); return 0;
                 }
                 if (url == null) throw new InvalidDataException("安裝檔不完整，請回下載頁重新下載。");
                 try { if (inside && File.Exists(Util.Self + ".old")) File.Delete(Util.Self + ".old"); } catch (Exception) { }
                 if (quiet)
                 {
-                    string at = Install.Safe(dir ?? Install.Default); var e = new Engine(url, at) { Deep = deep }; Install.Begin(at, url, links); e.Run(); if (links) Install.Finish(at, e, true);
+                    string at = Install.Safe(dir ?? Install.Default); var e = new Engine(url, at) { Deep = deep }; Install.Begin(at, url, links); e.Run(); if (links) Install.Finish(at, e, true); else Install.Listed(at, e);
                     bool again = !renewed && !e.Offline && Install.Renew(e, url); Console.WriteLine("OK {0} fetched={1} reused={2}{3}{4}", e.Version, e.Fetched, e.Reused, e.Offline ? " offline" : "", again ? " renewed" : ""); return 0;
                 }
             }
             catch (Exception e) { if (quiet) Console.WriteLine("FAIL " + e.Message); else MessageBox.Show(e is UnauthorizedAccessException ? "這個資料夾不能寫入。" : e.Message, Install.Name); return 1; }
             try { SetProcessDPIAware(); } catch (EntryPointNotFoundException) { } Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             string was = dir ?? (inside ? home : Install.Where()); bool have = was != null && File.Exists(Path.Combine(was, "state", "manifest.json"));
+            if (have && run && Install.Running(was)) return 0;
             Application.Run(new MainForm(url, was ?? Install.Default, have, run, !renewed)); return 0;
         }
     }

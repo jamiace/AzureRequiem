@@ -25,7 +25,13 @@ $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\ro
 foreach ($F in @($Proj, "$C\Maps\WeatherLab.umap") + @($Loose | ForEach-Object { $_[0] })) { if (!(Test-Path $F)) { throw "少了 $F" } }
 if (!(Select-String -Path "$Wt\ue\Config\DefaultEngine.ini" -Pattern "^GameDefaultMap=/Game/AzrWeather/Maps/WeatherLab" -Quiet)) { throw "DefaultEngine.ini 的 GameDefaultMap 不是 WeatherLab（Unreal 自己改過），先改回來" }
 if (Test-Path "$Wt\ue\Config\Windows\WindowsEngine.ini") { throw "有空拍機版留下的 WindowsEngine.ini，會變成空拍機，先移走" }
-Run "$Ue\Engine\Build\BatchFiles\RunUAT.bat" @("BuildCookRun", "-project=$Proj", "-target=AzureRequiem", "-platform=Win64", "-clientconfig=Shipping", "-build", "-cook", "-map=/Game/AzrWeather/Maps/WeatherLab", "-stage", "-pak", "-iostore", "-compressed", "-nodebuginfo", "-applocaldirectory=$Ue\Engine\Binaries\ThirdParty\AppLocalDependencies", "-archive", "-archivedirectory=$Dst", "-noP4", "-unattended", "-utf8output")
+# 遊戲標題和暫停選單的版本讀 DefaultGame.ini 的 ProjectVersion：打包時才填，打包完照原樣放回去，不留在專案裡
+$Ini = "$Wt\ue\Config\DefaultGame.ini"; $Keep = [IO.File]::ReadAllBytes($Ini); $Txt = [Text.Encoding]::UTF8.GetString($Keep); $Head = "[/Script/EngineSettings.GeneralProjectSettings]"
+if ($Txt.IndexOf($Head) -lt 0 -or $Txt.Contains("ProjectVersion=")) { throw "DefaultGame.ini 的版本欄位和預期不同，先看一下" }
+try {
+  [IO.File]::WriteAllBytes($Ini, [Text.Encoding]::UTF8.GetBytes($Txt.Replace($Head, "$Head`r`nProjectVersion=$Ver")))
+  Run "$Ue\Engine\Build\BatchFiles\RunUAT.bat" @("BuildCookRun", "-project=$Proj", "-target=AzureRequiem", "-platform=Win64", "-clientconfig=Shipping", "-build", "-cook", "-map=/Game/AzrWeather/Maps/WeatherLab", "-stage", "-pak", "-iostore", "-compressed", "-nodebuginfo", "-applocaldirectory=$Ue\Engine\Binaries\ThirdParty\AppLocalDependencies", "-archive", "-archivedirectory=$Dst", "-noP4", "-unattended", "-utf8output")
+} finally { [IO.File]::WriteAllBytes($Ini, $Keep) }
 $Game = "$Dst\Windows"
 foreach ($P in $Loose) { $T = "$Game\AzureRequiem\" + $P[1]; New-Item -ItemType Directory -Force (Split-Path $T) | Out-Null; Copy-Item $P[0] $T }
 Set-Content "$Game\版本.txt" "版本 $Ver`r`n程式 $(git -C $Repo rev-parse HEAD)" -Encoding UTF8
