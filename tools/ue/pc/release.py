@@ -4,6 +4,7 @@
       查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面 → 上傳分片和畫面。不換上線
   python -I release.py update <版本> <下載頁網址>
       舊版更新到新版 → 和打包的逐檔比 → 別人的檔、設定還在 → 移除 → 收乾淨
+守 ROG 的規矩：視窗在第二畫面、不搶焦點、不送按鍵、正常退出、不強關
 下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面傳到私人 bucket 的 ue/shots/<版本>/，雲端看。"""
 import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, time
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
@@ -35,49 +36,56 @@ def listed():
     except OSError: return None
 
 class Game:
-    """開打包好的遊戲、按鍵、拍畫面。按鍵和拍照前都先確認最前面是這個遊戲，不會按到、拍到別的視窗"""
+    """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
     def __init__(self, root, *args):
-        self.u = ctypes.windll.user32; self.u.SetProcessDPIAware(); idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; self.t = time.time()
-        subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *args], cwd=root)
+        self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
+        if not r: raise NoScreen()
+        w = min(1280, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
+        si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4      # 4＝顯示但不啟用
+        subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", "-nosound", "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=root, startupinfo=si)
         while not self.h:
-            if time.time() - self.t > 90: self.close(); raise SystemExit("90 秒沒有出現遊戲視窗")
-            time.sleep(.5)
-            for x in games():
-                i, p = x.split("|", 1)
-                if p.lower().startswith(self.root) and "shipping" in p.lower(): self.pid = int(i); self.h = self.find()
-        say("%.1f 秒出現視窗" % (time.time() - self.t))
+            if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
+            time.sleep(.3)
+            for g in games():
+                i, q = g.split("|", 1)
+                if q.lower().startswith(self.root) and "shipping" in q.lower(): self.pid = int(i); self.h = self.find()
+        time.sleep(1); now = u.GetForegroundWindow(); took = now == self.h
+        if took and was: u.SetForegroundWindow(ctypes.c_void_p(was))
+        say("%.1f 秒出現視窗%s" % (time.time() - self.t, "，它自己跳到最前面，已經把原本的視窗還回去：%s" % (u.GetForegroundWindow() == was) if took else "，沒有搶焦點"))
     def find(self):
-        got = []; P = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        got = []; F = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         def f(h, _):
             i = ctypes.c_ulong(); self.u.GetWindowThreadProcessId(ctypes.c_void_p(h), ctypes.byref(i))
             if i.value == self.pid and self.u.IsWindowVisible(ctypes.c_void_p(h)): got.append(h)
             return True
-        self.u.EnumWindows(P(f), None); return got[0] if got else 0
-    def front(self):
-        self.u.GetForegroundWindow.restype = ctypes.c_void_p
-        for _ in range(10):
-            i = ctypes.c_ulong(); self.u.GetWindowThreadProcessId(ctypes.c_void_p(self.u.GetForegroundWindow()), ctypes.byref(i))
-            if i.value == self.pid: return True
-            self.u.keybd_event(0x12, 0, 0, 0); self.u.SetForegroundWindow(ctypes.c_void_p(self.h)); self.u.keybd_event(0x12, 0, 2, 0); time.sleep(.5)
-        say("遊戲不在最前面，這次不按也不拍"); return False
-    def key(self, vk, hold=.12):
-        if self.front(): s = self.u.MapVirtualKeyW(vk, 0); self.u.keybd_event(vk, s, 0, 0); time.sleep(hold); self.u.keybd_event(vk, s, 2, 0)
+        self.u.EnumWindows(F(f), None); return got[0] if got else 0
     def shot(self, name):
-        if not self.front(): return
-        R = (ctypes.c_long * 4)(); self.u.GetWindowRect(ctypes.c_void_p(self.h), R); d = os.path.join(TEST, "畫面"); os.makedirs(d, exist_ok=True); p = os.path.join(d, name + ".jpg")
-        ps = "Add-Type -AssemblyName System.Drawing; Add-Type 'using System.Runtime.InteropServices; public class D{[DllImport(\"user32.dll\")]public static extern bool SetProcessDPIAware();}'; [D]::SetProcessDPIAware()|Out-Null; $b=New-Object Drawing.Bitmap %d,%d; $g=[Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(%d,%d,0,0,$b.Size); $b.Save('%s',[Drawing.Imaging.ImageFormat]::Jpeg)" % (R[2] - R[0], R[3] - R[1], R[0], R[1], p)
-        run(["powershell", "-NoProfile", "-Command", ps], "拍畫面"); say("拍了 " + name)
+        """只畫自己這個視窗的內容，被別的視窗蓋住也行，拍不到導演的桌面"""
+        p = os.path.join(TEST, "畫面", name + ".jpg"); os.makedirs(os.path.dirname(p), exist_ok=True)
+        cs = "using System;using System.Drawing;using System.Runtime.InteropServices;public class S{[DllImport(\"user32.dll\")]static extern bool PrintWindow(IntPtr h,IntPtr d,uint f);[DllImport(\"user32.dll\")]static extern bool GetWindowRect(IntPtr h,int[] r);[DllImport(\"user32.dll\")]static extern bool SetProcessDPIAware();public static void Go(long w,string p){SetProcessDPIAware();var h=new IntPtr(w);var r=new int[4];GetWindowRect(h,r);using(var b=new Bitmap(r[2]-r[0],r[3]-r[1])){using(var g=Graphics.FromImage(b)){var d=g.GetHdc();PrintWindow(h,d,2);g.ReleaseHdc(d);}b.Save(p,System.Drawing.Imaging.ImageFormat.Jpeg);}}}"
+        run(["powershell", "-NoProfile", "-Command", "Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition '%s'; [S]::Go(%d,'%s')" % (cs, self.h, p)], "拍畫面"); say("拍了 " + name)
     def wait(self, s): time.sleep(max(0, self.t + s - time.time()))
-    def close(self):      # 只關自己開的那一份
-        for x in games():
-            i, p = x.split("|", 1)
-            if p.lower().startswith(self.root): subprocess.run(["taskkill", "/PID", i, "/F"], capture_output=True)
-        time.sleep(3)
+    def close(self):
+        self.u.PostMessageW(ctypes.c_void_p(self.h), 0x10, None, None)      # WM_CLOSE，跟按視窗的 X 一樣
+        for _ in range(60):
+            if not any(g.split("|", 1)[1].lower().startswith(self.root) for g in games()): say("遊戲正常退出"); return
+            time.sleep(.5)
+        say("30 秒還沒退出，沒有強關，請看一下（程序 %d）" % self.pid); sys.exit(4)
 
-ENTER, P = 0x0D, 0x50
+class NoScreen(Exception): pass
+def second(u):
+    """第二畫面能用的範圍；沒有就回 None"""
+    class M(ctypes.Structure): _fields_ = [("size", ctypes.c_ulong), ("all", ctypes.c_long * 4), ("work", ctypes.c_long * 4), ("flags", ctypes.c_ulong)]
+    got = []; F = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    def f(h, *_):
+        m = M(); m.size = ctypes.sizeof(M); u.GetMonitorInfoW(ctypes.c_void_p(h), ctypes.byref(m))
+        if not m.flags & 1: got.append(tuple(m.work))
+        return True
+    u.EnumDisplayMonitors(None, None, F(f), None); return got[0] if got else None
+
 def pack():
     wr = A[3]; idle(); before = listed(); say("導演沒在玩。他自己的登記：%s" % (before,)); dst = os.path.join(OUT, VER)
-    if shutil.disk_usage("D:\\").free < 25e9: say("D 槽不到 25 GB，先停"); sys.exit(1)
+    if shutil.disk_usage("D:\\").free < 15e9: say("D 槽不到 15 GB，先停"); sys.exit(1)
     if not os.path.exists(OLD):
         os.makedirs(TEST, exist_ok=True); s = os.path.join(TEST, "Setup.exe"); run(["curl.exe", "-sSf", "-o", s, PAGE + "AzureRequiem-Setup.exe"], "下載安裝程式")
         say("舊版：" + run([s, "--quiet", "--no-run", "--no-shortcut", "--dir=" + OLD], "裝舊版").strip()); open(os.path.join(OLD, "別人的檔.txt"), "w", encoding="utf-8").write("不要刪"); d = os.path.join(OLD, "game", "AzureRequiem", "Saved"); os.makedirs(d, exist_ok=True); open(os.path.join(d, "azr_settings.json"), "w").write("{}")
@@ -97,17 +105,18 @@ def pack():
     say("他的登記沒變：%s" % (listed() == before)); say("PACK 好了")
 
 def look(root):
-    """照玩家的開法（不加測試參數，開場說明才會照實出現），再用打靶場看飛彈和標靶"""
-    g = Game(root)
+    """標題照玩家的開法；飛行、打靶場用測試參數自己飛、自己存圖（含抬頭顯示），不用按鍵"""
+    d = os.path.join(TEST, "畫面")
     try:
-        g.wait(25); g.shot("1_標題"); g.key(ENTER); time.sleep(3); g.shot("2_選單"); g.key(ENTER); time.sleep(4); g.shot("3_起飛後4秒"); time.sleep(4); g.shot("4_起飛後8秒"); time.sleep(6); g.shot("5_起飛後14秒"); g.key(P); time.sleep(2); g.shot("6_暫停選單")
-    finally: g.close()
-    g = Game(root, "-AzrRange")
-    try: g.wait(30); g.shot("7_打靶場"); time.sleep(5); g.shot("8_打靶場")
-    finally: g.close()
+        g = Game(root); g.wait(35); g.shot("1_標題"); g.close()
+        for name, more in (("2_飛行", []), ("3_打靶場", ["-AzrRange", "-AzrGunTest=pad"])):
+            t = os.path.join(TEST, "原圖", name); os.makedirs(t, exist_ok=True); g = Game(root, "-AzrUnfocused", "-AzrStickTest", "-AzrTestShots=" + t, *more); g.wait(50); g.close(); f = sorted(glob.glob(os.path.join(t, "*.png"))); say("%s 存了 %d 張" % (name, len(f)))
+            for k, x in enumerate(f[i * (len(f) - 1) // 3] for i in range(4 if len(f) > 3 else 0)): shutil.copy(x, os.path.join(d, "%s_%d.png" % (name, k)))
+    except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面還沒看")
 
 def shots(wr):
-    for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.jpg"))): run(["node", wr, "r2", "object", "put", "azr-private/ue/shots/%s/%s.jpg" % (VER, os.path.basename(p)[0]), "--file", p, "--remote", "--content-type", "image/jpeg"], "傳畫面")
+    for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.*"))):
+        n = os.path.basename(p); k = n[0] + "_" + n[-5] + n[-4:] if n.endswith(".png") else n[0] + n[-4:]; run(["node", wr, "r2", "object", "put", "azr-private/ue/shots/%s/%s" % (VER, k), "--file", p, "--remote", "--content-type", "image/png" if n.endswith(".png") else "image/jpeg"], "傳畫面")
     say("畫面傳好了")
 
 def update():
