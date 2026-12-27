@@ -51,7 +51,8 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	const float2 AE = PtNgOn > 0.0 ? AzrTone_Unpack(PtNg.Load(int3(px - PtMin, 0)).z * 256.0) : float2(AzrTone_PaintY(paint), 0.0);
 	float3 scene = max(PtColor.Load(int3(px - PtMin, 0)).rgb, 0.0); const float3 s0 = scene;
 	// 太陽正對機背：金屬漆把太陽映成一大片，是塗裝該有亮度的好幾倍，調色一定頂到全白、壁板線不見。所以在調色以前先收：受光 1.25 倍以下不動（平飛的受光面約 1.1，從 .95 就收的話受光面反而變暗、對比少一截），再多取對數收（2 倍 → 1.38、8 倍 → 1.76）；收到一個固定上限的話，照滿的地方全一樣亮，像紙板；塗裝的深淺照比例留著。取平均和三色最大那個的中間：傍晚的太陽是橘的，照平均算紅先到頂，機翼從橘變成亮黃；全照最大的算又收太多，整架像橘色紙板（兩種都拍過）。真的很小很亮的反光點（16 倍以上）放回去【提案】
-	const float e0 = sqrt(max(scene.x, max(scene.y, scene.z)) * dot(scene, 0.3333)) / max(sqrt(max(paint.x, max(paint.y, paint.z)) * dot(paint, 0.3333)), 0.05), e1 = e0 <= 1.25 ? e0 : 1.25 * (1.0 + 0.22 * log(e0 / 1.25)) + max(e0 - 16.0, 0.0) * 0.25; if (PtKp.x > 1.0) scene *= e1 / max(e0, 1e-3);
+	const float Tc = lerp(1.0, SceneTexturesStruct.GBufferDTexture.Load(int3(px, 0)).g, PtCloud);      // 厚雲：太陽還看得到幾成
+	const float e0 = sqrt(max(scene.x, max(scene.y, scene.z)) * dot(scene, 0.3333)) / max(sqrt(max(paint.x, max(paint.y, paint.z)) * dot(paint, 0.3333)), 0.05), e1 = e0 <= 1.25 ? e0 : 1.25 * (1.0 + 0.22 * log(e0 / 1.25)) + max(e0 - 16.0, 0.0) * 0.25 * Tc * Tc; if (PtKp.x > 1.0) scene *= e1 / max(e0, 1e-3);
 	const float3 c = scene * 1.75, v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)), dot(c, float3(0.07600, 0.90834, 0.01566)), dot(c, float3(0.02840, 0.13383, 0.83777)));      // 1.75＝曝光 1.05 ÷ .6
 	const float3 o = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
 	const float3 d = max(float3(dot(o, float3(1.60475, -0.53108, -0.07367)), dot(o, float3(-0.10208, 1.10813, -0.00605)), dot(o, float3(-0.00327, -0.07276, 1.07602))), 0.0);
@@ -89,5 +90,5 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 		const float3 e = t - y, d1 = Di * float3(dot(Rx, e), dot(Ry, e), dot(Rz, e)); const float c1 = 0.6 * max(x.x, max(x.y, x.z)); const float3 x2 = clamp(x + clamp(d1, -c1, c1), 1e-6, 40.0), y2 = PtUnreal(x2), e2 = abs(sqrt(max(y2, 0.0)) - ts);
 		if (max(e2.x, max(e2.y, e2.z)) < max(er.x, max(er.y, er.z))) { x = x2; y = y2; er = e2; }
 	}
-	Out = float4(lerp(scene, x, PtW * lerp(1.0, SceneTexturesStruct.GBufferDTexture.Load(int3(px, 0)).g, PtCloud)), 1.0);      // 厚雲裡四周的雲沒有這道傍晚的橘調色，機身也不加
+	Out = float4(lerp(scene, x, PtW * Tc), 1.0);      // 厚雲裡四周的雲沒有這道傍晚的橘調色，機身也不加
 }
