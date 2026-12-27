@@ -851,13 +851,14 @@ def build_ocean_v2(mpc):
                "#if MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER && !SCENE_TEXTURES_DISABLED\n"
                "  float4 Ic = mul(float4(CamRelCm + float3(Id * AzrV2_gIsH.x, AzrV2_gIsH.y) * 100.0 + ResolvedView.TranslatedWorldCameraOrigin, 1.0), ResolvedView.TranslatedWorldToClip);\n"
                "  float2 Ip = Ic.xy / max(Ic.w, 1.0);\n"
-               "  [branch] if (Ic.w > 1.0 && all(abs(Ip) < 0.995))\n  {\n"
-               "    float2 Iuv = Ip * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;\n"
+               "  float Io = max(max(abs(Ip.x), abs(Ip.y)) - 0.98, 0.0);\n"      # 打中的點跑出畫面多遠（半個畫面＝1）
+               "  [branch] if (Ic.w > 1.0 && Io < 1.2)\n  {\n"
+               "    float2 Iuv = clamp(Ip, -0.98, 0.98) * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;\n"
                "    float Dz = ConvertFromDeviceZ(SingleLayerWater.SceneDepthWithoutSingleLayerWaterTexture.SampleLevel(View.SharedPointClampedSampler, Iuv, 0).r);\n"
-               "    Ks = (1.0 - smoothstep(0.5, 1.0, abs(Dz - Ic.w) / (0.08 * Ic.w + 30000.0))) * (1.0 - smoothstep(0.90, 0.995, max(abs(Ip.x), abs(Ip.y))));\n"
+               "    Ks = (1.0 - smoothstep(0.5, 1.0, abs(Dz - Ic.w) / ((0.08 * Ic.w + 30000.0) * (1.0 + 2.0 * Io)))) * (1.0 - smoothstep(0.0, 1.2, Io));\n"      # 剛出畫面的先沿用畫面邊上那塊山，出去越遠越換成自己算的：以前在邊上 5% 內換完，貼近島時海上多一條直邊的紅帶（ROG 12-27）
                "    if (Ks > 0.0) IsC = SingleLayerWater.SceneColorWithoutSingleLayerWaterTexture.SampleLevel(View.SharedBilinearClampedSampler, Iuv, 0).rgb * ResolvedView.OneOverPreExposure * Ks;\n"
                "  }\n#endif\n"
-               "  [branch] if (Ks < 0.999) IsC += AzrV2_IslandShade(OcShore, OcShoreSampler, P0Cm.xy * 0.01 + Id * AzrV2_gIsH.x, Box, normalize(SunDirection.xyz), SunN, SkyL) * (1.0 - Ks);\n"
+               "  [branch] if (Ks < 0.999) IsC += AzrV2_IslandShade(OcShore, OcShoreSampler, P0Cm.xy * 0.01 + Id * AzrV2_gIsH.x, Box, normalize(SunDirection.xyz), SunN * AZR_SEA_SUN, SkyL) * (1.0 - Ks);\n"
                # 山到這片海之間還隔著空氣：用引擎同一份大氣透視，照倒影走的距離讀一次（畫面上那座山的顏色還沒疊空氣）
                "  float4 IsA = MaterialExpressionSkyAtmosphereAerialPerspective(Parameters, ResolvedView.TranslatedWorldCameraOrigin + float3(Id * (AzrV2_gIsH.x * 100.0), 0.0));\n"
                "  IsA.rgb = min(IsA.rgb, AzrV2_gIsA * (1.0 - IsA.a));\n"      # 空氣再厚，也不會比海映到的海平線天更亮：旁邊的海用的就是那份天色，兩邊才對得上
