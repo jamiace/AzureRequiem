@@ -1098,7 +1098,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			// 橫向的方位取固定 18 格之一、交界漸變：同日落那一套，太陽移動時閃光不會跟著滑      //gl26
 			float n26 = atan2(vh.y, vh.x) / 0.3490659, m26 = round(n26), d26 = n26 - m26, x26 = 0.5 * smoothstep(0.36, 0.5, abs(d26)), a26 = m26 * 0.3490659, b26 = a26 + (d26 < 0.0 ? -0.3490659 : 0.3490659);      //gl26
 			float gr26 = AzrV2_Grain(NT, NS, P, float2(cos(a26), sin(a26)), max(fx, fy), min(fx, fy), T); if (x26 > 0.0) gr26 = lerp(gr26, AzrV2_Grain(NT, NS, P, float2(cos(b26), sin(b26)), max(fx, fy), min(fx, fy), T), x26);      //gl26
-			float keep26 = lerp(0.42, lerp(0.14, 0.80, smoothstep(0.38, 0.74, gr26)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)));      // 遠處一個像素有很多浪面，只留淡淡的紋      //gl26
+			float2 ed26 = AZR_OC_FILTER > 0.5 ? float2(0.28, 0.84) : float2(0.38, 0.74);      // 顆粒的邊放軟，不是一塊塊硬邊
+			float keep26 = lerp(0.42, lerp(0.14, 0.80, smoothstep(ed26.x, ed26.y, gr26)), lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)) * (AZR_OC_FILTER > 0.5 ? lerp(1.0, 0.35, smoothstep(3.0, 30.0, max(fx, fy))) : 1.0));      // 遠處一個像素有很多浪面，只留淡淡的紋；一點蓋到 3～30 m 時再收【提案】      //gl26
 			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, keep26, w26);      //gl26
 		}      //gl26
 	}      //gl26
