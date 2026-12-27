@@ -1727,6 +1727,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	{
 		const int32 N = 10 + FMath::RoundToInt32(90.0 * S * S * (3.0 - 2.0 * S));
 		if (bFirst || N != LastSunSamples) { LastSunSamples = N; ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), N, true, OrigSunSamples); }
+		// 天空彈來彈去的光那張表，高度只分 32 格：最底下一格讀到的是 0.94 km 高的值，貼海的空氣少了濃霧擋掉的那份，綠多三成，厚雲底下只剩這份光就整片青綠。同樣 8 度以下加到 256 格、白天照舊；一次加 16 格，看不出跳
+		const int32 H = 32 + 16 * FMath::RoundToInt32(14.0 * S * S * (3.0 - 2.0 * S));
+		if (bFirst || H != LastMsRows) { LastMsRows = H; ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), H, true, OrigMsRows); }
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
@@ -1812,6 +1815,7 @@ void AAzrWeatherDirector::EndTrueSun()
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 0, false, OrigMsHQ);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 0, false, OrigMsSamples);
 	ApplyCVarAB(TEXT("r.SkyAtmosphere.TransmittanceLUT.SampleCount"), 0, false, OrigSunSamples); LastSunSamples = -1;
+	ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.Height"), 0, false, OrigMsRows); LastMsRows = -1;
 }
 
 void AAzrWeatherDirector::UpdateNightDome()
