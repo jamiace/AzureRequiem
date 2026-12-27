@@ -80,12 +80,14 @@ float3 AzrOc_Stagger(float Rate, float SvY, float3 P0Cm)
 {
 	float3 mv = float3(0.0, 0.0, 0.0);
 #if PIXELSHADER
-	const float3 dx = ddx(P0Cm), dy = ddy(P0Cm);
+	const float3 dx = ddx(P0Cm), dy = ddy(P0Cm); const bool bStill = Rate > 5.0; if (bStill) Rate -= 10.0;      // 加 10＝海不套抗鋸齒（azr.CloudPass.NoAA）
 	const bool q = Rate > 1.5;
 	const int row = int(floor(SvY)) >> (q ? 1 : 0), f = int(View.StateFrameIndexMod8) & 3, f0 = q ? (f ^ (f >> 1)) & 1 : f & 1, f1 = f & 1;      // Rate 2 的順序：左上、右下、右上、左下
 	if (Rate > 0.5) mv = dx * (((row ^ f0) & 1) ? 0.25 : -0.25) + dy * (q ? (f1 ? 0.25 : -0.25) : 0.0);
 	AZR_OC_SHIFT = mv.xy * 0.01;
 	AZR_OC_FOOT = q ? float2(0.5, 0.5) : Rate > 0.5 ? float2(0.5, 1.0) : float2(1.0, 1.0);
+	// 引擎每一格把鏡頭偏不到一個像素（給 TSR 用）。海不套 TSR 時把取樣位置移回沒偏的地方，海才不會每格抖；整個畫面移一樣多，不影響每點大小
+	if (bStill) { const float2 j = View.TemporalAAJitter.xy * float2(0.5, -0.5) * View.ViewSizeAndInvSize.xy * AZR_OC_FOOT; mv += dx * j.x + dy * j.y; }
 #endif
 	return mv;
 }

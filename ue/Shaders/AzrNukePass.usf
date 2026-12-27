@@ -93,7 +93,7 @@ float3 AzrN_Out(float3 c) { return min(pow(max(c, 0.0), 2.2), 60.0); }
 
 void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1)      // Cover：只有 NoAA 開著時才接
 {
-	Cover = 0.0;
+	Cover = 0.0; float fire = 0.0;      // fire＝這一點的亮度有幾成是火自己發的（NoAaPS：火光照舊有抗鋸齒，煙不套）
 	ResolvedView = ResolveView(); const float3 eye = ResolvedView.TranslatedWorldCameraOrigin - I.W.xyz, V = normalize(eye); const float dist = length(eye) * 0.01; float3 c = 0.0; float a = 1.0;
 #if AZRN_KIND == K_PUFF
 	const float2 uv = I.P.xy; const float r = length(uv); if (r > 1.0) discard;
@@ -103,12 +103,12 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	const float3 sv = float3(dot(SunDir, ResolvedView.ViewRight), dot(SunDir, ResolvedView.ViewUp), -dot(SunDir, ResolvedView.ViewForward)); const float lit = saturate(dot(nrm, sv) * 0.6 + 0.45);
 	c = I.Col.rgb * (K2.rgb + K1.rgb * lit) * (0.6 + 0.75 * n2); c *= lerp(0.5, 1.0, AzrN_S(0.3, 0.62, n2));
 	const float hk = heat * pow(saturate(1.15 - n2 * 0.9 - n * 0.25), 1.4) * (1.0 - 0.4 * r) * 1.35;
-	float3 hc = lerp(float3(1.0, 0.24, 0.03), float3(1.0, 0.62, 0.18), saturate(heat * 1.4 - 0.1)); hc = lerp(hc, float3(1.0, 0.92, 0.7), saturate(heat * 1.6 - 0.9)); c += hc * hk * 3.4;
+	float3 hc = lerp(float3(1.0, 0.24, 0.03), float3(1.0, 0.62, 0.18), saturate(heat * 1.4 - 0.1)); hc = lerp(hc, float3(1.0, 0.92, 0.7), saturate(heat * 1.6 - 0.9)); { const float3 e = hc * hk * 3.4; c += e; fire = dot(e, 1.0) / max(dot(c, 1.0), 1e-5); }
 #elif AZRN_KIND == K_BALL
 	const float mu = saturate(dot(normalize(I.N.xyz), V)); const float3 q = I.P.xyz * 2.6 + float3(0.0, -K0.x * 0.35, 0.0);
 	const float n = AzrN_F3(q + AzrN_F3(q * 0.7 + K0.x * 0.2) * 1.4), T = K0.z * (0.55 + 0.55 * n) * (0.45 + 0.55 * sqrt(mu));
 	c = lerp(float3(0.35, 0.05, 0.01), float3(1.0, 0.32, 0.05), AzrN_S(0.1, 0.45, T)); c = lerp(c, float3(1.0, 0.75, 0.32), AzrN_S(0.4, 0.75, T)); c = lerp(c, float3(1.0, 0.97, 0.9), AzrN_S(0.7, 1.0, T));
-	a = AzrN_S(0.0, 0.25, mu) * K0.w * (0.55 + 0.45 * AzrN_S(0.2, 0.6, T)); c *= K0.y * (0.6 + 1.6 * T);
+	a = AzrN_S(0.0, 0.25, mu) * K0.w * (0.55 + 0.45 * AzrN_S(0.2, 0.6, T)); c *= K0.y * (0.6 + 1.6 * T); fire = 1.0;
 #elif AZRN_KIND == K_WILSON
 	const float mu = abs(dot(normalize(I.N.xyz), V)), n = AzrN_N3(I.P.xyz * 9.0) * 0.6 + AzrN_N3(I.P.xyz * 23.0) * 0.4, rim = pow(1.0 - mu, 1.6);
 	a = K0.x * (0.12 + 0.88 * rim) * AzrN_S(0.25, 0.65, n + 0.15 * (1.0 - rim)) * AzrN_S(-0.05, 0.2, I.P.y + 0.1); c = float3(0.97, 0.98, 1.0);
@@ -121,10 +121,10 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #elif AZRN_KIND == K_RING
 	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, n = AzrN_N2(float2(ang * 7.0 + K0.w, d * 5.0)) * 0.65 + AzrN_N2(float2(ang * 15.0 + K0.w, d * 11.0)) * 0.35;
 	const float band = AzrN_S(K0.y, K0.y + (1.0 - K0.y) * 0.55, d) * (1.0 - AzrN_S(0.55, 1.0, d + (n - 0.5) * 0.1)); a = K0.x * band * (0.4 + 0.75 * n) * AzrN_S(0.03, 0.3, abs(V.z));
-	c = lerp(float3(0.88, 0.88, 0.9) * K1.x, lerp(float3(1.0, 0.42, 0.1), float3(1.0, 0.8, 0.45), AzrN_S(0.85, 0.5, d)) * 1.7, K0.z);
+	c = lerp(float3(0.88, 0.88, 0.9) * K1.x, lerp(float3(1.0, 0.42, 0.1), float3(1.0, 0.8, 0.45), AzrN_S(0.85, 0.5, d)) * 1.7, K0.z); fire = saturate(K0.z);
 #elif AZRN_KIND == K_BAND
 	const float ang = atan2(I.P.z, I.P.x), n = AzrN_N2(float2(ang * 9.0 + K0.w, I.P.y * 2.5)) * 0.7 + AzrN_N2(float2(ang * 19.0 + K0.w, I.P.y * 5.0)) * 0.3, v = 1.0 - abs(I.P.y) * 2.0;
-	a = K0.x * pow(AzrN_S(0.0, 1.0, v), 1.6) * (0.4 + 0.75 * n) * AzrN_S(0.08, 0.45, abs(dot(normalize(I.N.xyz), V))); c = lerp(float3(0.88, 0.88, 0.9) * K1.x, float3(1.0, 0.55, 0.18) * 1.8, K0.z);
+	a = K0.x * pow(AzrN_S(0.0, 1.0, v), 1.6) * (0.4 + 0.75 * n) * AzrN_S(0.08, 0.45, abs(dot(normalize(I.N.xyz), V))); c = lerp(float3(0.88, 0.88, 0.9) * K1.x, float3(1.0, 0.55, 0.18) * 1.8, K0.z); fire = saturate(K0.z);
 #elif AZRN_KIND == K_GLOW
 	const float r = length(I.P.xy); if (r > 1.0) discard; c = K0.rgb * (exp(-r * r * 5.0) * 0.8 + exp(-r * r * 18.0) * 0.6);
 #else
@@ -134,7 +134,7 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #if AZRN_KIND == K_GLOW || AZRN_KIND == K_FLASH
 	Out = float4(AzrN_Out(c * ((1.0 - cv) * (1.0 - hz))), 0.0);
 #else
-	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = Out.aaaa;
+	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = float4(0.0, Out.a * fire, 0.0, Out.a);
 #endif
 }
 #endif
