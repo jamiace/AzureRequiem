@@ -214,9 +214,9 @@ TrueSunShadowGrade TrueSunShadowSoft(double el) {
   const double tint[3] = {.50, .32, .24};      // 白天最暗的部分少一點青和藍，偏灰紫
   for (int c = 0; c < 3; c++) g.gain[c] = 1.0 + .9 * w + tint[c] * day;
   // 白天的調色：同 light.py 的 CLEARPOST
-  const double k = TrueSunClear(el), to[3] = {.70, .90, 1.26};
+  const double k = TrueSunClear(el), to[3] = {.94, 1.06, 1.06};
   const auto Go = [k](double& v, double x) { v += (x - v) * k; };
-  Go(g.contrast, .95); Go(g.shadowsMax, .265); Go(g.filmToe, .20); Go(g.filmShoulder, .15); Go(g.mid, 1.57); Go(g.saturation, 1.35);
+  Go(g.contrast, 1.16); Go(g.shadowsMax, .236); Go(g.filmToe, .30); Go(g.filmShoulder, .15); Go(g.mid, 1.33); Go(g.saturation, 1.63);
   for (int c = 0; c < 3; c++) Go(g.gain[c], to[c]);
   return g;
 }
@@ -259,7 +259,7 @@ TrueSunLight ComputeTrueSun(double sunAz, double sunEl, double moonAz, double mo
   while (k < 10 && x > X[k + 1]) k++;
   o.ev100 = V[k] + (V[k + 1] - V[k]) * std::clamp((x - X[k]) / (X[k + 1] - X[k]), 0.0, 1.0) - std::log2(1.2) + kTrueSunBloomEv;
   const double dy = std::clamp((sunEl - 8.0) / 6.0, 0.0, 1.0);
-  o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl) + .114 * TrueSunClear(sunEl);
+  o.ev100 -= .42 * dy * dy * (3 - 2 * dy) - .25 * TrueSunLowDay(sunEl) + .192 * TrueSunClear(sunEl);
   o.ev100 += TrueSunDuskEv(sunEl) - TrueSunCamera(sunEl).ev - TrueSunSetEv(sunEl);      // 白天多開 .42 級：反差放鬆後補回來，背光面才到影片的灰藍【提案】
   return o;
 }
