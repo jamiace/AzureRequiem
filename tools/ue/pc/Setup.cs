@@ -319,6 +319,22 @@ public static class Install
         Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + me + "\" & rd \"" + dir + "\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    /// <summary>這個資料夾裡的遊戲已經開著：切回那個視窗，不開第二份</summary>
+    public static bool Running(string dir)
+    {
+        string root = Path.Combine(Path.GetFullPath(dir), "game") + Path.DirectorySeparatorChar; bool yes = false;
+        foreach (string n in new[] { "AzureRequiem-Win64-Shipping", "AzureRequiem" }) foreach (Process p in Process.GetProcessesByName(n)) using (p) try
+        {
+            if (!p.MainModule.FileName.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; yes = true; IntPtr h = p.MainWindowHandle;
+            if (h != IntPtr.Zero) { if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); return true; }
+        }
+        catch (Exception) { }      // 剛好結束、或看不到別人的程式
+        return yes;
+    }
+
     /// <summary>-NotInstalled：Unreal 把設定、存檔放在安裝資料夾裡（game\AzureRequiem\Saved），不放 AppData</summary>
     public static Process Play(Engine e) { return Process.Start(new ProcessStartInfo(e.Exe, "-NotInstalled") { WorkingDirectory = Path.GetDirectoryName(e.Exe), UseShellExecute = false }); }
 }
@@ -435,6 +451,7 @@ static class Program
             catch (Exception e) { if (quiet) Console.WriteLine("FAIL " + e.Message); else MessageBox.Show(e is UnauthorizedAccessException ? "這個資料夾不能寫入。" : e.Message, Install.Name); return 1; }
             try { SetProcessDPIAware(); } catch (EntryPointNotFoundException) { } Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             string was = dir ?? (inside ? home : Install.Where()); bool have = was != null && File.Exists(Path.Combine(was, "state", "manifest.json"));
+            if (have && run && Install.Running(was)) return 0;
             Application.Run(new MainForm(url, was ?? Install.Default, have, run, !renewed)); return 0;
         }
     }
