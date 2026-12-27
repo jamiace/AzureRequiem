@@ -198,7 +198,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> IsleShTex;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> IsleMoonMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IsleMoonMid;
-	bool bIsleShTried = false, bIsleMoonOn = false;
+	bool bIsleShTried = false, bIsleMoonTried = false, bIsleMoonOn = false;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> ShRT;            // 三張輪流：上一張、這一張、正在畫的
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ShMid;         // 三張 × 三圈
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture>> ShVol;                    // 雲形、濃淡：完整載入才開始畫圖
