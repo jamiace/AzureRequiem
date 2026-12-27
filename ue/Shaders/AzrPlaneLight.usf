@@ -62,7 +62,8 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 	{
 		const float3 B = (float)i;
 		E[i] = Tc * (AzrAir_Fill(B, Coat, N, S.Nc, V, PlV[9].rgb, 1.0) + AzrAir_Hemi(B, Metal, Coat, AO, N, S.Nc, V, PlV[5].rgb, PlV[6].rgb, 1.0)) + AzrAir_Skin(S, B, Metal, Coat, AO, PlEnv, PlEnvSampler, K, PlV[13].z * PlV[7].w * View.PreExposure)
-			+ AzrAir_Moon(S, B, Metal, Coat, PlV[7].xyz, PlV[8].rgb, 1.0) + AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
+			+ Tc * AzrAir_Moon(S, B, Metal, Coat, PlV[7].xyz, PlV[8].rgb, 1.0)      // 只照飛機的那盞光：傍晚是很橘的夕陽，雲要擋得住（夜裡 Tc 固定是 1）
+			+ AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
 	}
 	Y = E[0]; X = E[1] - E[0];
 }
