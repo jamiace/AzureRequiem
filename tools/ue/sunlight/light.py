@@ -27,8 +27,8 @@ SETW = ([-4., -1., 1., 4., 9.], [0., .5, 1., 1., 0.]); SETEL = (1.2, 2.7)      #
 SETAIR = (dict(MieScatteringScale=.142, MieScattering=[.98, 1.027, .598], MieAbsorptionScale=.0002, MieAbsorption=[.98, 1.027, .598], MieAnisotropy=.712, MieExponentialDistribution=.845, RayleighScattering=[.0051, .0149, .0291]),
           dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.72, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313]))
 SETOZ = ([.0031, .0021, .0023], [.0018, .0006, .0002])      # 臭氧。17:50 用臭氧調紫，照到雲的陽光會被吃掉四成多，雲上的金就沒了，所以只留一點【提案】
-SETFAC = ([.926, 1.46, 2.535], [.80, .60, 1.19])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變【提案】
-SETWT, SETSAT, SETEV = (7400., 7000.), (1.60, 1.35), (.30, -.30)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級【提案】
+SETFAC = ([.83, 1.19, 2.12], [.80, .60, 1.19])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變【提案】
+SETWT, SETSAT, SETEV = (7400., 7000.), (1.40, 1.35), (.50, -.30)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級【提案】
 def setw(el): return float(np.interp(el, *SETW))      # 同 TrueSunSet
 def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1))      # 0＝17:58 的藍綠，1＝17:50 的藍紫
 def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
@@ -64,7 +64,7 @@ def shadow(el, top):      # 往太陽追多遠（km）、取幾點：剛好走�
 
 EVX = ([-30., -18.5, -15., -13.4, -10., -4.2, -1.2, 0., 1.2, 2.7, 4.4, 10.], [-2.2, -1.7, -1.5, -1.2, 3.2, 9.5, 12.4, 13.75, 13.9, 13.95, 14.4, 18.1])      # 照度比日落時（2,154 lux）亮幾級 → EV。只看照度、連續：白天每暗一級鏡頭補半級，太陽旁邊才留得住顏色；日落後只補八成五，天和海一路慢慢暗下來（12-26：原本補過頭，太陽下山後雲縫的天變死白、海反而變亮）；入夜補六成，夜才暗得下來
 DUSKEV = ([-17., -15., -13.8, -12.8, -11.5, -10.5, -9., -7.3, -5.1, -3.9, -2.6, -.3, 1.], [0., .10, .45, .95, 1.75, 2.50, 2.32, 1.90, 1.58, 1.02, .45, .30, 0.])      # 太陽仰角 → 少開幾級。EVX 只看照度，日落後補過頭：天空從 115 亮到 189，再 16 秒掉到 73；扣掉這些就一路平順變暗。同 TrueSunDuskEv【提案】
-THICKEV = ([-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15], [0, -.15, -.40, -.30, -.35, -.35, -.10, .32, .40, .27, .10, 0])      # 厚雲的傍晚多開幾級，同 AzrTrueSun.cpp 的 TrueSunThickEv【提案】
+THICKEV = ([-4, -2.7, -1.22, .11, 1.17, 1.66, 2.17, 2.68, 3.45, 4.5, 5.82, 7.15], [0, -.15, -.40, -.38, -.55, -.37, -.10, .32, .40, .27, .10, 0])      # 厚雲的傍晚多開幾級，同 AzrTrueSun.cpp 的 TrueSunThickEv【提案】
 def exposure(E, P, el=-90., open=1.): return -np.interp(el, *THICKEV) * (1 - float(ss((open - .6) / .3))) + np.interp(el, *DUSKEV) + P["ev"] + np.interp(np.log2(E / P["e0"]) + 4.8, *EVX) - .42 * float(ss((el - 8) / 6)) + .25 * low(el) - camera(el)["EV"] - setw(el) * (SETEV[0] + (SETEV[1] - SETEV[0]) * setx(el))      # 後一項：白天多開 .42 級，反差放鬆後補回來，背光面才到影片的灰藍，太陽低時收 .25 級，同 ComputeTrueSun【提案】
 
 
@@ -268,6 +268,7 @@ SEAFREE = (0., .01, .03, .07, .1, 1.);
 UNDER = 1.      # 曬不到太陽的空氣扣幾成（1＝照量到的扣、0＝不扣）
 SHADEEL = (-2.3, -1.7, -1.1, -.7, -.3, .2, .7, 1.2, 1.7, 2.2, 2.7, 3.5, 4.5, 7., 12., 25., 45.); SHADEANG = (1., 6., 14., 28., 60.); SHADEUP = (.3, 4., 12.)      # 空氣的光裡「太陽直接照到」佔幾成：太陽多高、視線多高、視線和太陽夾幾度（紅綠藍）。同一套大氣關掉多次散射算（direct_share），不是手填；改了大氣要重跑 make_table.py
 #   三色一定要分開：太陽貼海時直射是橘紅的，留下來彈來彈去的光偏藍。三色等比例扣會剩死橘；照舊大氣的比例去扣新的濃霧，會剩一團紫光（12-27，雲端 Unreal 17:58）
+SEEN = 1.      # 低太陽時，從雲洞看得到天的那條空氣少扣幾成（airshade 的 seen）
 LITSOFT = .7      # 太陽低時，雲底空氣「照得到幾成」取幾次方（1−LITSOFT）：疏雲少扣、厚雲照扣。兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗；所有時刻、所有雲同一個數，5～8 度漸漸變回照量到的【提案，不是量出來的】
 LITZ = 700.; DUSKLIT = (.02, .02, .05, .1, .25, .5, .75, .95)      # 雲底下的空氣曬得到幾成太陽：離海 0、700…4,900 m 八個高度。DUSKLIT＝太陽 1.2 度以下漸漸改用的固定一組
 
@@ -317,11 +318,12 @@ def airshade(A, az, el, zc, tend, dc, T, lit, ray=None):
     沿視線走，每一段空氣照它的高度少收到幾成扣掉（lit＝litmean：直接照到的、雲打散漏下來的）。tend＝走到海或天邊（km）、dc＝雲多遠（km）、T＝雲透過幾成。同 AzrCloudPass.usf 的 AzrP_AirShade
     ray＝(雲影圖, 鏡頭東北, 往太陽的方向)：這一段空氣真的在雲影裡才扣，雲縫漏下來的光就會自己變成一道道光束（耶穌光）；None＝照高度平均扣"""
     N = 48 if ray else 14; mu = np.cos(np.radians(el)) * np.cos(np.radians(az - A.az)) * np.cos(np.radians(A.el)) + np.sin(np.radians(el)) * np.sin(np.radians(A.el)); R, M, g = A.k.A[:3], A.k.A[4:7], float(A.k.p["SkyAtmosphere"]["MieAnisotropy"]); q = (R + M) / (R * (.75 * (1 + mu * mu))[..., None] + M * ((1 - g * g) / (1 + g * g - 2 * g * mu) ** 1.5)[..., None]); o = np.zeros(az.shape + (3,)); p = np.zeros_like(o); K = shadek(A.el, mu, el)
+    seen = np.where(tend > 299., 1 - SEEN * (1 - float(ss((A.el - 5) / 3))) * (1 - ss((np.degrees(np.arccos(np.clip(mu, -1, 1))) - 5) / 30)) * ss((el - 1) / 3), 1.)[..., None]      # 太陽旁邊從雲洞看得到天，那條空氣也就照得到太陽（同一個洞、差不多的方向）：5 度內不扣，35 度外照平均扣；貼海平線 1～4 度漸入，那裡是雲底下橫著看幾百公里，不算洞【提案】
     for i in range(N):
         t0, t1 = 300. * (i / N) ** 2, 300. * ((i + 1) / N) ** 2; b = np.minimum(t1, tend); I = np.where((b > t0)[..., None], A.aerial(az, el, np.maximum(b, .01), max(zc / 1000, .002))[0], p)
         t = (t0 + np.maximum(b, t0)) * 500; z = zc + t * np.sin(np.radians(el)); a = np.interp(z, np.arange(8) * LITZ, lit[:8]); C = a
         if ray: m, c, s = ray; h = np.cos(np.radians(el)) * t; v = 1 - ss((z - 900) / 800); C = C * (1 - v) + v * (shaft(m, c[0] + h * np.sin(np.radians(az)), c[1] + h * np.cos(np.radians(az)), np.minimum(z, SMZ), s))
-        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f + (1 - f) * T; S = lit[8] * q; o += np.maximum(I - p, 0) * (K * np.clip(1 - C[..., None] - S, 0, 1) + (1 - K) * (1 - lit[9]) * (1 - ss((z - 700) / 900))[..., None]) * (z > -50)[..., None] * w; p = I
+        f = np.clip((dc - t0) / (t1 - t0), 0, 1)[..., None]; w = f * (1 - T) + T * seen; S = lit[8] * q; o += np.maximum(I - p, 0) * (K * np.clip(1 - C[..., None] - S, 0, 1) + (1 - K) * (1 - lit[9]) * (1 - ss((z - 700) / 900))[..., None]) * (z > -50)[..., None] * w; p = I
     return o
 
 

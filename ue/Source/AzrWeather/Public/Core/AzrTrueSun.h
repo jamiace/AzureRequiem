@@ -42,7 +42,7 @@ double TrueSunOzoneMix(double sunElDeg);
 /** 日落的天空（同 light.py 的 SETAIR、SETOZ、SETFAC）：[0]＝17:58、[1]＝17:50，偏哪一張由 TrueSunSetViolet 決定、用幾成由 TrueSunSet 決定。霧（散射、吸收、顏色、往前散的程度、厚度 km）、空氣分子、臭氧、天空散射光倍率（只換天空，太陽直射不變） */
 struct TrueSunSetAir { double scatter, absorb, mie[3], g, km, rayleigh[3], ozone[3], sky[3]; };
 inline constexpr TrueSunSetAir kTrueSunSetAir[2] = {
-	{.142, .0002, {.98, 1.027, .598}, .712, .845, {.0051, .0149, .0291}, {.0031, .0021, .0023}, {.926, 1.46, 2.535}},
+	{.142, .0002, {.98, 1.027, .598}, .712, .845, {.0051, .0149, .0291}, {.0031, .0021, .0023}, {.83, 1.19, 2.12}},
 	{.0264, .0035, {.98, 1.0, .50}, .72, 1.2, {.0055, .0160, .0313}, {.0018, .0006, .0002}, {.80, .60, 1.19}}};
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
