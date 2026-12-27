@@ -30,7 +30,8 @@ def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1
 CLEAR = dict(MieScatteringScale=.0105, MieScattering=[1., 1., .60], MieAbsorptionScale=.00105, MieAbsorption=[1., 1., .60], MieExponentialDistribution=2.98, RayleighScattering=[.0074, .0144, .0332], OtherAbsorption=[.00043, .0021, .00004])      # 白天的天空，對導演認可的 基準_平常白天05（16:12、400 ft）天空 34 個點＋雲由暗到亮七段一起配，朝太陽那半邊不准比以前亮太多、島上雲海的亮面不准頂到全白（README「白天對認可」）。原本臭氧吃紅比綠多，貼海才會黃綠；也不能擋綠太多（.005 時 16:36 的雲變粉紅）【提案】
 CLEARPOST = dict(ColorSaturation=1.63, ColorContrast=1.33, ColorContrastShadows=1.16, ColorGainShadows=[.94, 1.06, 1.06], ColorCorrectionShadowsMax=.236, FilmToe=.30, FilmShoulder=.15); CLEAREV, CLEARSUN = .192, .75      # 同一次配出來的調色、多開幾級、雲收到的陽光幾成
 CLEARLID, CLEARDARK, CLEARVOL = .25, 1., 1.8      # 晴天那份雲（P["clrsky"]＝1，遊戲的第 1 份天空）：頭上的雲灑下來的光剩幾成（薄雲的資料減到四分之一，那張表是照雲海量的）、最深暗面照光子追蹤壓暗幾成、陽光幾成。光子追蹤亮暗差 4.3 倍，原本遊戲只有 2.4 倍，現在約 3.5 倍【提案】
-def clear(el): return float(ss((el - 11) / 9))      # 白天的天空用幾成：太陽 11 度以下 0（日落、夜裡完全不變）、20 度（約 16:35）以上 1。月亮照的天空不用。同 TrueSunClear
+VIVID = 0.      # 1＝超級好天氣（上面那三組）；0＝平常：導演 12-28 02:28 選的那張（ROG a86cfc50）。同 SetTrueSunVivid
+def clear(el): return VIVID * float(ss((el - 11) / 9))      # 超級好天氣的天空用幾成：太陽 11 度以下 0（日落、夜裡完全不變）、20 度（約 16:35）以上照 VIVID。月亮照的天空不用。同 TrueSunClear
 def oz(el): return float(np.interp(el, OZEL, OZ))      # 同 TrueSunOzoneMix
 
 
