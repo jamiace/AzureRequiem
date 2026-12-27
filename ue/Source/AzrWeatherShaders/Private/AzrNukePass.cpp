@@ -131,7 +131,7 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 {
 	if (G.Shots.Num() == 0) return nullptr;
 	// 煙透過去幾成：雲、煙不套抗鋸齒（azr.CloudPass.NoAA）時，最後要知道哪裡是煙
-	FRDGTextureRef const Cover = bCover ? GB.CreateTexture(FRDGTextureDesc::Create2D(Color->Desc.Extent, PF_R8, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeCover")) : nullptr; if (Cover) AddClearRenderTargetPass(GB, Cover, FLinearColor::White);
+	FRDGTextureRef const Cover = bCover ? GB.CreateTexture(FRDGTextureDesc::Create2D(Color->Desc.Extent, PF_R8G8, FClearValueBinding(FLinearColor(1.f, 0.f, 0.f, 0.f)), TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeCover")) : nullptr; if (Cover) AddClearRenderTargetPass(GB, Cover, FLinearColor(1.f, 0.f, 0.f, 0.f));      // r＝背景透過去幾成、g＝幾成是火
 	RDG_EVENT_SCOPE_STAT(GB, AzrNuke, "AzrNuke");
 	static const azrw::NukeSeeds Seeds;
 	const FVector Cam(CamCm.Y * .01, CamCm.X * .01, CamCm.Z * .01), Fwd = View.GetViewDirection();
@@ -165,7 +165,7 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 			{
 				Cmd.SetViewport(R.Min.X, R.Min.Y, 0.f, R.Max.X, R.Max.Y, 1.f);
 				FGraphicsPipelineStateInitializer Pso; Cmd.ApplyCachedRenderTargets(Pso);
-				Pso.BlendState = Kind == Glow || Kind == Flash ? TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One, CW_NONE>::GetRHI() : TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_Zero, CW_RED, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
+				Pso.BlendState = Kind == Glow || Kind == Flash ? TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One, CW_NONE>::GetRHI() : TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_Zero, CW_RG, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 				Pso.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI(); Pso.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
 				Pso.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI; Pso.BoundShaderState.VertexShaderRHI = VS.GetVertexShader(); Pso.BoundShaderState.PixelShaderRHI = PS.GetPixelShader(); Pso.PrimitiveType = PT_TriangleList;
 				SetGraphicsPipelineState(Cmd, Pso, 0);

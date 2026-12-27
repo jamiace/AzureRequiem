@@ -472,7 +472,8 @@ void AAzrIslandActor::UpdateLook()
 	}
 	else if (Real && Ground == 3) if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial)) Real = T;
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
-	if (Real && bPainted && bTrees) Mat = WithCanopy(Real);
+	GroundMid = Real ? WithCanopy(Real, bPainted && bTrees) : nullptr;
+	if (GroundMid) Mat = GroundMid;
 	for (UProceduralMeshComponent* C : TileComponents) for (int32 L = 0; L < C->GetNumSections(); L++) C->SetMaterial(L, Mat);
 	for (UInstancedStaticMeshComponent* C : Groves) { C->SetVisibility(Real != nullptr && bTrees); C->SetCastShadow(bTreeShadow); }
 	for (UInstancedStaticMeshComponent* C : Cards) C->SetVisibility(Real != nullptr && bTrees && CVarTreeCards.GetValueOnGameThread() != 0);
@@ -486,13 +487,13 @@ void AAzrIslandActor::ClearGroves()
 {
 	for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
 	for (UInstancedStaticMeshComponent* C : Cards) if (C) C->DestroyComponent();
-	Groves.Reset(); Cards.Reset(); bPainted = false;
+	Groves.Reset(); Cards.Reset(); CardMids.Reset(); bPainted = false;
 }
 
-UMaterialInterface* AAzrIslandActor::WithCanopy(UMaterialInterface* M)
+UMaterialInstanceDynamic* AAzrIslandActor::WithCanopy(UMaterialInterface* M, bool bTreesOn)
 {
 	UMaterialInstanceDynamic* D = M ? UMaterialInstanceDynamic::Create(M, this) : nullptr;
-	if (!D) return M;
+	if (!D || !bTreesOn) return D;
 	D->SetTextureParameterValue(TEXT("CanopyCells"), CanopyCells); D->SetTextureParameterValue(TEXT("CanopyCover"), CanopyCover); D->SetVectorParameterValue(TEXT("CanopyGrid"), CanopyGrid);
 	return D;
 }
@@ -563,11 +564,14 @@ void AAzrIslandActor::PlantGroves()
 			const float Pick = Hash01(I + 313, J + 717), Scatter = FMath::Lerp(FMath::Lerp(0.16f, 0.13f, IslandValleyTrees), 0.035f, FMath::SmoothStep(0.78f, 0.90f, float(Nrm.Z))) * FMath::SmoothStep(0.56f, 0.70f, float(Nrm.Z)) * (1.f - 0.9f * ScarAmount(X, Y)) * FMath::Lerp(1.f, 2.4f * FMath::SmoothStep(0.45f, 0.75f, float(Noise01(X / 230.0 + 3.0, Y / 230.0 + 3.0))), FMath::SmoothStep(950.f, 1350.f, Z));      // 高處的散樹一群一群，中間留空地
 			if (Pick > FMath::Max(F * 0.96f, Scatter)) continue;
 			const float K = Hash01(I + 41, J + 97);
-			// 樹種一帶一帶換；林緣、陡坡、零星的多半是灌叢；高處松多
-			const float K2 = Hash01(I + 71, J + 139), Zone = float(Noise01(X / 340.0 + 53.0, Y / 340.0 + 53.0)) + 0.25f * (K2 - 0.5f), Low = FMath::Lerp(0.62f, 0.10f, FMath::SmoothStep(0.25f, 0.75f, F)) + 0.25f * (1.f - FMath::SmoothStep(0.66f, 0.80f, float(Nrm.Z)));
+			// 林緣、陡坡、零星的多半是灌叢
+			const float Low = FMath::Lerp(0.62f, 0.10f, FMath::SmoothStep(0.25f, 0.75f, F)) + 0.25f * (1.f - FMath::SmoothStep(0.66f, 0.80f, float(Nrm.Z)));
 			// 緩草坡上孤零零的一叢不用矮灌叢：它很扁，斜看像樹被切掉只剩一截
 			const float Lone = FMath::SmoothStep(0.80f, 0.90f, float(Nrm.Z)) * (1.f - FMath::SmoothStep(0.15f, 0.45f, F));
-			const int32 Kind = K < Low * (1.f - Lone) ? 3 : Hash01(I + 613, J + 11) < FMath::Lerp(0.05f, 0.6f, FMath::SmoothStep(500.f, 1000.f, Z)) ? 2 : Zone < 0.42f ? 1 : Zone < 0.58f ? 4 : 0;
+			// 樹種照第三關林地（導演 12-20 17:51；網頁版 TreeField.ts 的 islandTreeKind）：160 m 一片，低處有成片竹林、高處有成片針葉林，其餘兩種闊葉大樹；陡坡、林緣的矮灌叢照舊
+			const double Wx = X + 46.0 * FMath::Sin(Y * 0.019 + 1.3) + 23.0 * FMath::Sin(Y * 0.061 + X * 0.013), Wy = Y + 46.0 * FMath::Sin(X * 0.021 + 0.7) + 23.0 * FMath::Sin(X * 0.057 - Y * 0.011);
+			const float Patch = Hash01(FMath::FloorToInt32(Wx / 160.0) + 2003, FMath::FloorToInt32(Wy / 160.0) + 4001), R1 = Hash01(I + 613, J + 11);
+			const int32 Kind = Z < 380.f && Patch < 0.12f && Lone < 0.5f ? (R1 < 0.8f ? 4 : 1) : K < Low * (1.f - Lone) ? 3 : Z > 650.f && Patch > 0.62f ? (R1 < 0.85f ? 2 : 0) : R1 < 0.53f ? 0 : 1;
 			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Nrm) * FQuat(FVector::UpVector, Hash01(I, J) * UE_TWO_PI);
 			if (bPaint) { const double Sc = FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F); AzrCanopyCell(&Cells4[(size_t(J) * N + I) * 4], (X - (C0.X - IslandHalfM)) / Step - I, (Y - (C0.Y - IslandHalfM)) / Step - J, Hash01(I, J), Kind, Sc); }
 			Rows[bPaint && Kind != 3 && Bowl < -IslandRidgeM ? Kind + 5 : Kind][J].Emplace(Q, FVector(X, Y, Z) * 100.0, FVector(FMath::Lerp(0.75f, 1.3f, Hash01(I + 5, J + 5)) * FMath::Lerp(0.7f, 1.f, F)));
@@ -588,7 +592,8 @@ void AAzrIslandActor::PlantGroves()
 		const int32 K = G % 5; const bool bRidge = G >= 5; int32 Num = 0; for (const TArray<FTransform>& R : Rows[G]) Num += R.Num();
 		if (Num == 0) continue;
 		UMaterialInterface* CardMat = bPaint ? CardMats[K] : nullptr;
-		if (bRidge) { UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(CardMat, this); D->SetScalarParameterValue(TEXT("CardRidge"), 1.f); CardMat = D; UE_LOG(LogAzrIsland, Log, TEXT("稜線上的樹：第 %d 種 %d 叢"), K, Num); }
+		if (CardMat) { UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(CardMat, this); CardMids.Add(D); if (bRidge) D->SetScalarParameterValue(TEXT("CardRidge"), 1.f); CardMat = D; }
+		if (bRidge) UE_LOG(LogAzrIsland, Log, TEXT("稜線上的樹：第 %d 種 %d 叢"), K, Num);
 		// 分塊時每一塊自己的範圍比較小：鏡頭外的整塊不送；樹的位置、大小完全一樣
 		TArray<TArray<FTransform>> Cells; Cells.SetNum(Tiles * Tiles);
 		for (TArray<FTransform>& R : Rows[G]) for (const FTransform& T : R)
@@ -634,6 +639,11 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateLook();
+	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
+	{
+		D->ApplyIsleShadowNow(GroundMid);
+		for (UMaterialInstanceDynamic* M : CardMids) D->ApplyIsleShadowNow(M);
+	}
 	UpdateLods(false);
 }
 

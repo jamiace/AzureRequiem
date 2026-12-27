@@ -53,6 +53,8 @@ struct FAzrCloudPassInput
 /** 遊戲執行緒每格呼叫一次。bOn＝false 就完全不畫 */
 AZRWEATHERSHADERS_API FIntPoint AzrCloudPassSize();      // 雲上一次實際畫多大（畫面比例不是 100% 時比視窗小）；還沒畫過是 0
 AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
+/** 遊戲執行緒：這一格照秒數更新的步驟（天空裡的雲、立體陽光資料）先不做，欠著，後面幾格補。拍飛機四周實景的那一格用，免得一格重一格輕 */
+AZRWEATHERSHADERS_API void AzrCloudPassRest();
 /** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
 /** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */

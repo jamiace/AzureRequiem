@@ -12,7 +12,7 @@
 static const float AZRC_G = 0.81;                 // 雲滴往前散的程度
 static const float AZRC_AIR = 0.001;              // 沒有雲的地方光走多遠：雲和雲之間靠它互相照亮（每 m）【提案】
 static const float AZRC_ESC = 0.0004;             // 光從雲面出去就飛走，不會停在空氣裡。沒有這一項，背光面會太亮、整片偏平（每 m）【提案】
-static const float AZRC_GAIN = 1.2;               // 對光子追蹤校的倍率【提案】
+static const float AZRC_GAIN = 1.4;               // 對光子追蹤校的倍率。12-27 從 1.2 改：雲海試作13 兩個認可鏡頭看得到的雲面，12:19、15:53、17:33 平均比光子暗約 17%；改後六格差 −15%～＋13%，平均仍暗約 5%，對比仍平 15～40%【提案】
 static const float AZRC_OMEGA = 1.6;              // 每輪多走一點，收得快。大於等於 2 會發散
 static const float3 AZRC_CELL = F3(87100.0 / 512.0, 87100.0 / 512.0, 4608.0 / 32.0);
 float AzrScat_D(float E) { return 1.0 / (3.0 * (E * (1.0 - AZRC_G) + AZRC_AIR)); }

@@ -178,6 +178,19 @@ void SAzrMenu::Button(FPainter& P, TArray<FItem>& Items, const FString& Id, floa
 	if (Act) Items.Add({Id, R, [this, Act]() { Host.Click(); Act(); }, nullptr, nullptr, bPrimary});
 }
 
+// ================================================================= 讀取（網頁版 src/main.ts:530～545，樣式和動畫照抄）
+void SAzrMenu::Loading(FPainter& P) const
+{
+	const FColor Text(0xdf, 0xe9, 0xf2), Gold(0xf7, 0xc9, 0x48); TArray<FString> Rows; Info.LoadText.ParseIntoArray(Rows, TEXT("\n"));
+	if (Info.LoadPct <= 0 && Rows.Num() == 1) Rows[0] += FString::Printf(TEXT("（%d 秒）"), int32(FPlatformTime::Seconds() - Opened));      // 還在 0% 時進度條和光帶都不會動，用秒數讓人看得出沒有當掉【提案】
+	const float W = FMath::Min(420.f, Wide * .7f), X = (Wide - W) / 2, Msg = Rows.Num() * 24.f; float Y = (1080 - (51 + 14 + Msg + 14 + 6)) / 2;      // 標題行高 51、每行字 24、間隔 14、進度條 6，整疊上下置中
+	P.Box(0, 0, Wide, 1080, FColor(0x07, 0x0d, 0x14)); P.Text(TEXT("AZURE REQUIEM"), Wide / 2, Y + 25.5f, 34, Bold, Text, 1, 4.08f, 0); Y += 51 + 14;
+	for (const FString& R : Rows) { P.Text(R, Wide / 2, Y + 12, 16, Regular, Text, 1, 0, 0); Y += 24; } Y += 14;
+	const float F = W * float(FMath::Clamp(Info.LoadPct, 0.0, 100.0)) / 100; P.Round(X, Y, W, 6, 3, FColor(0x1c, 0x2b, 0x3a), 1, FColor(0x1c, 0x2b, 0x3a), 0, 0); if (F <= 0) return;
+	P.Clip(X, Y, F, 6); P.Round(X, Y, FMath::Min(FMath::Max(F + 3, 6.f), W), 6, 3, Gold, 1, Gold, 0, 0);
+	const float S = F * .25f, Sx = X + S * (-1 + 5 * float(FMath::Fmod(FPlatformTime::Seconds() - Opened, 1.1) / 1.1)); const FStop Shine[] = {{0, White, 0}, {.5f, White, .75f}, {1, White, 0}}; P.Gradient(Sx, Y, S, 6, Shine); P.Unclip();      // 流動的光帶：1.1 秒從左邊外面走到右邊外面
+}
+
 // ================================================================= 標題
 void SAzrMenu::Title(FPainter& P, TArray<FItem>& Items) const
 {
@@ -207,7 +220,7 @@ void SAzrMenu::Title(FPainter& P, TArray<FItem>& Items) const
 		const double N = FMath::Fmod(Age, 1.1) / 1.1; Pic(Face->Pic[PicArrow], R(1287 - 5.85f * InOut(N < .5 ? N * 2 : 2 - N * 2), 751 + TitleRow, 63, 64), 1); P.A = Was;
 	}
 	// 左下角小字：版本、顯示卡、手把
-	TArray<FString> Small; if (Info.Loading > 0) Small.Add(FString::Printf(TEXT("正在準備畫面，第一次開會比較久（還剩 %d 項）"), Info.Loading)); if (!Info.Version.IsEmpty()) Small.Add(FString::Printf(TEXT("第 %s 版。"), *Info.Version)); if (!Info.Gpu.IsEmpty()) Small.Add(TEXT("顯示卡：") + Info.Gpu);
+	TArray<FString> Small; if (!Info.Version.IsEmpty()) Small.Add(FString::Printf(TEXT("第 %s 版。"), *Info.Version)); if (!Info.Gpu.IsEmpty()) Small.Add(TEXT("顯示卡：") + Info.Gpu);
 	Small.Add(Info.Sticks && !Info.Sticks->empty() ? TEXT("已偵測到手把：") + FString(UTF8_TO_TCHAR(Info.Sticks->front().name.c_str())).Left(48) : !Info.PadProblem.IsEmpty() ? TEXT("手把：") + Info.PadProblem : FString(TEXT("未偵測到手把，可用鍵盤操作；接上手把（任何廠牌）後按任一鍵即可啟用。")));
 	for (int32 I = 0; I < Small.Num(); I++) { const float Y = 1072 - (Small.Num() - I - .5f) * 15.95f; P.Text(Small[I], 12, Y + 1, 11, Regular, Black, .8f); P.Text(Small[I], 12, Y, 11, Regular, FColor(235, 244, 255), .62f); }
 }
@@ -421,7 +434,7 @@ void SAzrMenu::Credits(FPainter& P, TArray<FItem>& Items) const
 }
 
 // ================================================================= 共用
-void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; default: break; } }
+void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; default: break; } }
 TArray<SAzrMenu::FItem> SAzrMenu::Current() const { FPainter P(*Face); TArray<FItem> R; Layout(P, R); return R; }
 int32 SAzrMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {

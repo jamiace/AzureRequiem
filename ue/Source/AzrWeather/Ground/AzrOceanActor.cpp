@@ -48,6 +48,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanIsleCol(TEXT("azr.OceanIsleCol"), 1, TEXT("日落、夜晚島的倒影：1＝映出島真正的顏色（抓畫面上那座山，畫面外照天光和太陽算）；0＝照舊，只映一點空氣的顏色"));
 	TAutoConsoleVariable<int32> CVarOceanNight(TEXT("azr.OceanNight"), 0, TEXT("夜裡的海（太陽 -4 度以下）：1＝補上海面該映到的夜空（和日落同一段算法）和海水本身的散射，月亮的光路不動；0＝照舊，月光路以外接近全黑"));
 	TAutoConsoleVariable<int32> CVarOceanNoise(TEXT("azr.OceanNoise"), 0, TEXT("日落、夜晚的浪紋和碎亮粒：1＝雜訊的亂數查 289×289 的小圖，1 次讀圖換 4 次亂數；0＝每點現算。浪的樣子一樣"));
+	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 1, TEXT("海面柵紋濾波：1＝浪紋照一點蓋到的海面（沿視線拉長）平均，太細的收進粗糙度，也不用每格換的亂數，飛起來不閃；2＝日落橫紋和光路顆粒再粗一點、更不閃；0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 1, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖，浪紋和 0 一樣；0＝每點讀 12～20 次立體貼圖"));
 	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 1, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
 	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
@@ -287,7 +288,7 @@ void AAzrOceanActor::UpdateV2()
 	if (MaterialV2)
 	{
 		// 隔點算（azr.OceanRate）用引擎內建的著色率：設在海的材質上，切換不用重編著色器。飛機、島、雲的材質都是 1x1，不受影響
-		static IConsoleVariable* const RateVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.OceanRate")); static IConsoleVariable* const VrsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VRS.Enable"));
+		static IConsoleVariable* const RateVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.OceanRate")); static IConsoleVariable* const VrsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VRS.Enable")); static IConsoleVariable* const AaVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudPass.NoAA"));
 		if (UMaterial* const Base = MaterialV2->GetMaterial(); Base && RateVar && VrsVar)
 		{
 			const int32 Rate = FMath::Clamp(RateVar->GetInt(), 0, 2); const EMaterialShadingRate Msr = Rate == 2 ? MSR_2x2 : Rate == 1 ? MSR_2x1 : MSR_1x1;
@@ -296,7 +297,7 @@ void AAzrOceanActor::UpdateV2()
 				Base->ShadingRate = Msr; VrsVar->Set(Rate > 0 ? 1 : 0, ECVF_SetByCode); for (UProceduralMeshComponent* C : Tiles) C->MarkRenderStateDirty();
 				UE_LOG(LogAzrOcean, Display, TEXT("azr.OceanRate %d：海面%s；顯示卡%s"), Rate, Rate == 2 ? TEXT("每 2×2 點算一次") : Rate == 1 ? TEXT("左右每 2 點算一次") : TEXT("每點都算"), GRHISupportsPipelineVariableRateShading ? TEXT("支援") : TEXT("不支援，照舊每點算"));
 			}
-			MaterialV2->SetScalarParameterValue(TEXT("AzrOcRate"), GRHISupportsPipelineVariableRateShading ? (float)Rate : 0.f);      // 交錯：著色器要知道一塊幾點
+			MaterialV2->SetScalarParameterValue(TEXT("AzrOcRate"), (GRHISupportsPipelineVariableRateShading ? (float)Rate : 0.f) + (AaVar && AaVar->GetInt() > 0 ? 10.f : 0.f));      // 交錯：著色器要知道一塊幾點；加 10＝海不套抗鋸齒，取樣位置要扣掉鏡頭微偏
 		}
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcSkip"), (float)FMath::Clamp(CVarOceanSkip.GetValueOnGameThread(), 0, 2));
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcIsleTab"), bIsleTab && CVarOceanIsleTab.GetValueOnGameThread() > 0 ? 1.f : 0.f);
@@ -316,6 +317,7 @@ void AAzrOceanActor::UpdateV2()
 			if (NoiseTab) MaterialV2->SetTextureParameterValue(TEXT("AzrOcNoiseTex"), NoiseTab);
 		}
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcIsleCol"), Want && CVarOceanIsleCol.GetValueOnGameThread() > 0 ? 1.f : 0.f);
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcFilter"), (float)FMath::Clamp(CVarOceanFilter.GetValueOnGameThread(), 0, 2));
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcNight"), CVarOceanNight.GetValueOnGameThread() > 0 ? 1.f : 0.f);
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcNoise"), bNoise && NoiseTab ? 1.f : 0.f);
 		// 小圖由雲的繪製步驟每格算（那裡才讀得到引擎的天空圖）；雲沒開就照舊現算
