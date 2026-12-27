@@ -299,9 +299,7 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	// 從雲上面看，海平線下最後那一點角度接著用最後一列（AzrP_RingUv）：雲其實一直排到海平線，距離要照角度算，越貼海平線越遠，遠霧才會把它化進天空；不然整段停在 1,000 km，海平線變成一條硬邊（12-27 30,000 ft 雲端 Unreal）
 	const float t0 = t; if (d.z < 0.0) t = min(t * max(max(CamM.z - 1500.0, 0.0) * 1.8e-6 * (1.0 - smoothstep(3000.0, 6000.0, CamM.z)) / max(-d.z, 1e-7), 1.0), 1.4e7);      // 3,000～6,000 m 起漸漸不拉遠：那麼高改由 ComposePS 照角度化，兩邊都化會空出一條沒有雲的帶（12-27 ROG 30,000 ft 量過）【提案】
 	// 低空：雲的形狀、擋多少光都照自己的，只有顏色換成平均的雲色，太陽才不會變成貼在雲前面（導演 12-25 否決過）；高空連雲縫一起平均，縫裡的海才不會變成一點點的藍
-	const float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0), s1 = Soft.SampleLevel(RingSmp, u, 0.0);
-	// 從高空看，最後那幾列都是同一列往上拉（AzrP_RingUv），照自己的樣子會變成一塊塊直邊的方塊（12-27 日落 30,000 ft 朝西 ROG）：越靠近那裡越只留平均
-	const float lim = max(CamM.z - 1500.0, 0.0) * 1.0e-6, k = AzrP_RingKeep(t0) * (CamM.z > 3000.0 ? lerp(1.0, smoothstep(1.0, 2.0, -d.z / lim), smoothstep(3000.0, 6000.0, CamM.z)) : 1.0), T = lerp(o1.a, s1.a, (1.0 - k) * saturate((CamM.z - 3000.0) / 5000.0));
+	const float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0), s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t0), T = lerp(o1.a, s1.a, (1.0 - k) * saturate((CamM.z - 3000.0) / 5000.0));
 	return float4((1.0 - T) * lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k), T);
 }
 // 這個方向的天色（沒有太陽盤），遠雲化淡時換成它。寫法同 ComposePS 的 AzrP_Horizon，這裡還沒乘曝光
