@@ -31,9 +31,12 @@
 - `tools/ue/pc/test_setup.py`：從頭到尾的測試，雲端和 Windows 都能跑。
 - `tools/ue/pc/package_jet.ps1`：ROG 上打包＋切片。
 - `tools/ue/pc/r2_ue.py`：上傳、核對、換上線、清舊片。
+- `tools/ue/pc/release.py`：ROG 上出一版的整段流程。
 - `worker/azr-dl`：下載頁和私人下載入口。下載安裝程式時把網址接在檔尾，所以 repo 裡沒有密碼。
 
 ## 出一版
+
+最省的做法是 `tools/ue/pc/release.py`：ROG 跑 `pack`（查導演沒在玩、裝舊版、打包、開起來拍畫面、上傳）→ 雲端 `r2_ue.py check --go` 並看畫面 → ROG 跑 `update`（更新、逐檔比、移除、收乾淨）。下面是同樣的事一步一步做。
 
 1. ROG：`package_jet.ps1 -Ver <版本>`。
 2. ROG：`python -I tools\ue\pc\r2_ue.py send <切好的 download> <wrangler.js>`，斷了再跑一次會接著傳。
