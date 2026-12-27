@@ -79,7 +79,7 @@ float AzrFx_FlameCover(float3 Col) { return 0.0; }
 // Kind.x：0 煙團（Kind.y 第幾種）、1 翼尖尾跡、2 音爆傘、3 傘口的水氣盤、4 往後擴散的一圈。回傳多不透明
 //   2、3 的 Kind.y＝鏡頭多正對機尾（1 正後方）：沿著軸看，傘和水氣盤的外緣疊在同一圈，幾乎是一塊邊很利的圓盤（12-28 ROG，640 節）；這時從中間就開始往外淡【我們訂的】，側面看照網頁
 //   音障雲（2、3）疊幾份濃：導演 12-28 04:11「音障雲我認同你改的，但是太不明顯」。形狀、柔邊、大小、出現時機都不動，只加濃；1＝c2a93b76 那版【數值是提案】
-static const float AZRFX_BOOM_THICK = 4.0;
+static const float AZRFX_BOOM_THICK = 2.0;      // 4 在 ROG 上整顆不透明，把前面的島全擋住（12-28 04:30）
 float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time, Texture2D Puff, SamplerState SP)
 {
 	if (Kind.x < 0.5) { const float px = max(length(ddx(Uv)), length(ddy(Uv))); const float2 c = float2(fmod(round(Kind.y), 2.0), floor(round(Kind.y) / 2.0)) * 0.5; return saturate(Puff.SampleLevel(SP, c + clamp(Uv, 0.01, 0.99) * 0.5, max(log2(max(px * 256.0, 1e-4)), 0.0)).a * A); }
