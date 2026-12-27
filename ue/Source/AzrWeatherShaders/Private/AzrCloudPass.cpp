@@ -910,8 +910,8 @@ void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color, FRDGTex
 	X->SeaHistUv = FVector4f(1.f / E.X, 1.f / E.Y, (R.Max.X - .5f) / E.X, (R.Max.Y - .5f) / E.Y); X->SeaHistOn = bHist ? 1.f : 0.f; X->SeaExp = VI.PreExposure / FMath::Max(GSeaHistExp, 1e-9f);
 	FRDGTextureRef const Next = GB.CreateTexture(FRDGTextureDesc::Create2D(E, PF_FloatRGBA, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.SeaHist"));
 	X->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad); X->RenderTargets[1] = FRenderTargetBinding(Next, ERenderTargetLoadAction::EClear);
-	GB.QueueTextureExtraction(Next, &GSeaHist); GSeaHistFrame = GFrameNumberRenderThread; GSeaHistExp = VI.PreExposure; GSeaHistRect = R; GSeaHistRate = Rate;
 	FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("SeaSoft"), TShaderMapRef<FAzrSeaSoftPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), X, R);
+	GB.QueueTextureExtraction(Next, &GSeaHist); GSeaHistFrame = GFrameNumberRenderThread; GSeaHistExp = VI.PreExposure; GSeaHistRect = R; GSeaHistRate = Rate;
 }
 
 void Render(FPostOpaqueRenderParameters& P)
