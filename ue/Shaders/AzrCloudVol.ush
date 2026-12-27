@@ -161,7 +161,7 @@ float AzrVol_Haze(float3 m, AZRV_ARGS)
 #endif
 // 重做過大形的雲（bake_towers 的 bodyM，同樣兩塊）：x＝下方大雲、y＝成群小雲，0～1；別處一定是 0，畫面一個畫素都不變【提案】
 #ifndef AZRV_SMALL
-#define AZRV_SMALL 1.0      // 成群小雲重做過的雲形（雲海試作13）；換回試作6 的資料時要改 0（bake_towers small 1 要一起）
+#define AZRV_SMALL 1.0      // 成群小雲重做：導演 12-27 15:01「新的雲感覺可以了」。資料要用雲海試作13（bake_towers small 1），兩邊要一起開
 #endif
 float2 AzrVol_Redone(float3 m)
 {
