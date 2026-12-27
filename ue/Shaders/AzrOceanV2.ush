@@ -40,6 +40,12 @@ static float AZR_OC_SKIP = 1.0;                                   // 1＝結果�
 static float AZR_OC_OFF = 0.0;                                    // 只給量時間用：把某一項整個關掉（位元相加；cvar azr.OceanOff）。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏
 static float AZR_OC_K49 = 0.0;      // 這個像素有幾成走日落、夜晚那一套（1＝全部）：島的倒影那邊已經算過一次，材質節點不用再走一遍
 static float AZR_OC_ISLETAB = 0.0;                                // 1＝島的倒影查山高表（AzrV2_IslandTab）；0＝沿倒影方向走，最多 80 步（cvar azr.OceanIsleTab）
+static float AZR_OC_ISLECOL = 0.0;                                // 1＝日落、夜晚島的倒影映出島真正的顏色（畫面上那座山；畫面外照天光和太陽算）；0＝照舊，只映一點空氣的顏色（cvar azr.OceanIsleCol）
+static float AzrV2_gIsB = 0.0;                                    // 山後面貼著海平線那條天有多亮
+static float3 AzrV2_gIsA = float3(0.0, 0.0, 0.0);                  // 海映到的海平線天色
+static float AzrV2_gIsW = 0.0;                                    // 島真正的顏色要乘多少加進 Sss（AzrOceanV2_Surface 寫，材質讀）
+static float3 AzrV2_gIsR = float3(0.0, 0.0, 1.0);                 // 倒影方向
+static float3 AzrV2_gIsH = float3(0.0, 0.0, 0.0);                 // 打中的點：水平距離 m、高度 m
 static float AZR_OC_NOISE = 0.0;                                  // 1＝日落、夜晚浪紋和碎亮粒的雜訊查 289×289 的小圖（格子的亂數本來就每 289 格重複，答案一樣）；0＝每點現算（cvar azr.OceanNoise）
 static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
 /** 這一項有沒有被關掉（B＝上面的位元） */
@@ -806,7 +812,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		{      //sea22
 			// 島擋住的地方映的是島，不是天：這裡的天光、碎亮片都要讓開（用浪面自己的法線，邊緣跟著波紋碎開）      //sea22
 			float z22 = 0.0; float3 r22 = O.NormalIsl * (2.0 * dot(V, O.NormalIsl)) - V; r22.z = abs(r22.z);      //sea22
-			AzrV2_IslandReflect(ST, SS, IT, ITS, P, r22, Box, normalize(float3(SunDir.x, SunDir.y, SunDir.z)), float3(0, 0, 0), float3(0, 0, 0), AzrV2_ReflWidth(O.Rough, dcam), 0.5, i22, z22);      //sea22
+			AzrV2_gIsH.x = AzrV2_IslandReflect(ST, SS, IT, ITS, P, r22, Box, normalize(float3(SunDir.x, SunDir.y, SunDir.z)), float3(0, 0, 0), float3(0, 0, 0), AzrV2_ReflWidth(O.Rough, dcam), 0.5, i22, z22).w;      //sea22
+			AzrV2_gIsR = r22; AzrV2_gIsH.y = z22;
 			i22 *= AZR_SEA22_ISLE;      //sea22
 		}      //sea22
 		float3 gs24 = float3(0.0, 0.0, 0.0), is24 = float3(0.0, 0.0, 0.0); float cap24 = 1e9;      //sea24
@@ -828,6 +835,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 				float ri24 = lerp(1.0, lerp(0.80, lerp(0.86, 1.08, lo33), exp(-az22 * az22 / 0.45)), AZR_SEA22_RICH), rl24 = dot(gs24, float3(0.2126, 0.7152, 0.0722));      //sea24
 				gs24 = max(lerp(float3(rl24, rl24, rl24), gs24, 1.0 + 0.35 * AZR_SEA22_RICH * lo33), 0.0) * ri24; cap24 *= ri24;      //sea24
 			}      //sea24
+			AzrV2_gIsB = dot(hz24, float3(0.2126, 0.7152, 0.0722));
 			is24 = hz24 * (max(0.05 * AZR_SEA22_SHORE, 0.025 * AZR_SEA42_FOOT * (1.0 - smoothstep(0.0, 9.0, SunDir.w))) * gd24);      // 山的剪影被空氣染上的暗暖色      //sea24
 			cap24 = gd24 > 1e-6 ? cap24 : 1e9;      //sea24
 			AzrV2_gGlow = AZR_SEA22_GLOW * lerp(gd24, max(gd24, (1.0 - hiCam) * (1.0 - smoothstep(10.0, 18.0, SunDir.w)) * smoothstep(-12.0, -7.0, SunDir.w)), AZR_SEA22_SHORE);      //sea24
@@ -948,6 +956,13 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			float ls49 = min(max(dot(AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.10)), 0.30), W49), lr), 3.0 * cap);      //cu49
 			o49 = o49 * (1.0 - 0.8 * sp49) + hue * (ls49 * (0.55 + 2.9 * G49 + 3.4 * G49 * G49 * G49 * smoothstep(0.55, 1.0, sp49 * min(hg54, 1.0))) * sp49 * hg54 * lerp(0.70, 1.6, exp(-tanC / 0.08)));      //cu57
 		}      //cu49
+		if (AZR_OC_ISLECOL > 0.5)
+		{
+			// 島的倒影和旁邊天的倒影是同一面鏡子：反射量、暗谷都用同一份，只是映到的東西換成山。山的顏色由材質去抓（AzrV2_gIsW 乘上去）
+			// 旁邊映的天（sk49）混了高處、左右比較暗的天，山擋住的卻是貼著海平線那條亮的；照「混過的天 ÷ 那條天」同一個比例收，水裡山和天的明暗差才會等於畫面上山和天的明暗差
+			AzrV2_gIsW = lerp(far49, 0.95 * f49, fr49) * dk * i49 * (1.0 - O.Foam) * k49 * min(1.0, dot(sk49, W49) / max(max(lh, AzrV2_gIsB), 1e-6)); AzrV2_gIsA = hz49;
+			is49 += up49 * (0.05 * nr * (1.0 - dk));      // 暗谷朝上，映的是頭頂的天，不是山
+		}
 		O.Sss = lerp(O.Sss, (o49 * (1.0 - i49) + is49 * i49) * (1.0 - O.Foam), k49);      //cu49
 		O.Scat *= lerp(1.0, 0.7, k49); AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - k49);      // 引擎自己的倒影和太陽亮點關掉，不重複疊      //cu49
 	}      //cu49
@@ -1068,6 +1083,20 @@ float3 AzrV2_IslandTab(Texture3D IT, SamplerState ITS, float2 PM, float2 d)
 	return float3(m.x * m.y / max(m.y + s0, 1.0), m.y + s0, m.z + s0);
 }
 
+/** 島上 q（m）那一點自己配的亮度：草或岩的顏色 ×（太陽＋天光）。SunN＝垂直陽光的照度、SkyL＝天光的漫射亮度（E／π） */
+float3 AzrV2_IslandShade(Texture2D ST, SamplerState SS, float2 q, float4 Box, float3 L, float3 SunN, float3 SkyL)
+{
+	float e2 = 60.0;
+	float hx = AzrV2_LandTap(ST, SS, q + float2(e2, 0.0), Box).y - AzrV2_LandTap(ST, SS, q - float2(e2, 0.0), Box).y;
+	float hy = AzrV2_LandTap(ST, SS, q + float2(0.0, e2), Box).y - AzrV2_LandTap(ST, SS, q - float2(0.0, e2), Box).y;
+	float3 n = normalize(float3(hx / (2.0 * e2), hy / (2.0 * e2), 1.0));
+	float rock = smoothstep(0.35, 0.75, 1.0 - n.z * n.z);
+	float3 alb = lerp(float3(0.050, 0.075, 0.026), float3(0.17, 0.125, 0.105), rock);
+	float3 c = alb * (SunN * (1.0 / 3.14159265) * saturate(dot(n, L)) + SkyL * (0.6 + 0.4 * n.z));
+	c = c * lerp(1.0, lerp(AZR_V2_BACK_DARK.x, AZR_V2_BACK_DARK.y, smoothstep(-2.5, 0.5, 57.29578 * asin(clamp(L.z, -1.0, 1.0)))), AzrV2_gBack);      // 餘暉時島是剪影，倒影跟著暗      //sea22
+	return c;
+}
+
 /**
  * 島的倒影：從海面沿反射方向找島的高度圖。回傳 (自己配的亮度, 水平距離 m)；島在畫面裡時，材質改用畫面上那一點真正的顏色（含雲影、樹）。
  *   r13d：不是「打中／沒打中」，而是比較反射方向的仰角和這個方位上島的稜線仰角，差在 ±Width 內＝半透明。
@@ -1146,21 +1175,12 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerS
 	if (hb <= 0.0 || ridge <= 0.0) return Miss;
 	float wd = min(Width, 0.6 * ridge);                         // 矮的岬角：柔邊不能比它自己還寬
 	Cover = smoothstep(-wd, wd, eb);
-	// 一步步找的時候，找到比倒影方向高出一個柔邊就停，不會走到山頂；這裡量「夠不夠高」要用同樣的量，不然高山前面低角度的倒影會多蓋 17%，島腳下變成一條黑帶（ROG 12-27）。1.05＝停下來時平均多走過頭的量，離線比出來的
-	Cover *= lerp(1.0, saturate((walk ? ridge : min(ridge, k + 1.05 * Width)) / (1.3 * Width)), AzrV2_gEven);      // 矮的岬角柔邊再窄也只有一兩個像素，會變成一顆顆黑點：越矮蓋得越淡【提案】      //sea37
+	// azr.OceanIsleCol：浪面有高有低，總有一部分映到山上面的天，山越高這部分越少，但不會變成零。原本山高過柔邊 1.3 倍就整片蓋滿，貼著島看，島腳的海會比山還黑（日落 09 機位）【提案：1.25 是照原本的遠看、近看兩格對的】
+	Cover *= lerp(1.0, AZR_OC_ISLECOL > 0.5 ? 1.0 - exp(-ridge / (1.25 * Width)) : saturate(ridge / (1.3 * Width)), AzrV2_gEven);      // 矮的岬角柔邊再窄也只有一兩個像素，會變成一顆顆黑點：越矮蓋得越淡【提案】      //sea37
 	if (Cover <= 0.0) return Miss;
 	float tc = th > 0.0 ? th : tb;
 	HitZ = th > 0.0 ? k * th : 0.94 * hb;
-	float2 q = PM + d * tc;
-	float e2 = 60.0;
-	float hx = AzrV2_LandTap(ST, SS, q + float2(e2, 0.0), Box).y - AzrV2_LandTap(ST, SS, q - float2(e2, 0.0), Box).y;
-	float hy = AzrV2_LandTap(ST, SS, q + float2(0.0, e2), Box).y - AzrV2_LandTap(ST, SS, q - float2(0.0, e2), Box).y;
-	float3 n = normalize(float3(hx / (2.0 * e2), hy / (2.0 * e2), 1.0));
-	float rock = smoothstep(0.35, 0.75, 1.0 - n.z * n.z);
-	float3 alb = lerp(float3(0.050, 0.075, 0.026), float3(0.17, 0.125, 0.105), rock);
-	float3 c = alb * (SunN * (1.0 / 3.14159265) * saturate(dot(n, L)) + SkyL * (0.6 + 0.4 * n.z));
-	c = c * lerp(1.0, lerp(AZR_V2_BACK_DARK.x, AZR_V2_BACK_DARK.y, smoothstep(-2.5, 0.5, 57.29578 * asin(clamp(L.z, -1.0, 1.0)))), AzrV2_gBack);      // 餘暉時島是剪影，倒影跟著暗      //sea22
-	return float4(c, max(tc, 1.0));
+	return float4(AzrV2_IslandShade(ST, SS, PM + d * tc, Box, L, SunN, SkyL), max(tc, 1.0));
 }
 
 /**
