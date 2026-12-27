@@ -270,7 +270,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 	const double Now = FPlatformTime::Seconds(); Sticks = Devices ? Devices->Read() : std::vector<azr::StickState>(); HelpLines = BaseHelp;
 	if (TestAt >= 0 && bReady)      // -AzrStickTest：餵一份 DualSense 的 USB 原始報告（R2 到底，第 4 秒右滾、第 7 秒拉桿、第 10 秒方向舵），沒接手把也能驗證從解讀到飛機動的整條路；真的打開裝置那一步驗不到
 	{
-		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (GunMode) { B[6] = 0; GunTestTick(Dt, B); } else { if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) B[2] = 255; if (TestAt > 10 && TestAt < 13) B[9] = 2; }
+		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (GunMode) { B[6] = 0; GunTestTick(Dt, B); } else if (static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("AzrTestStraight")); !bStraight) { if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) B[2] = 255; if (TestAt > 10 && TestAt < 13) B[9] = 2; }
 		azr::StickState T; bool bSimple = false; T.id = "TEST"; T.name = "模擬的 DualSense"; azr::ParseDualSense(B, 64, false, T, bSimple); if (GunMode != 2) Sticks = {T};
 		static const double ShotFps = [] { double V = 2; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShotFps="), V); return V; }();
 		// 加 -AzrTestShots=資料夾：每半秒（-AzrTestShotFps=每秒幾張）存一張含抬頭顯示的畫面，沒有人在電腦前也看得到

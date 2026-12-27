@@ -79,5 +79,5 @@
 ## 測試
 
 - `sh tools/ue/run-sim-parity.sh <暫存>`、`tools/ue/stick_test.cpp`
-- `-AzrRange` 直接從打靶場開始；`-AzrGunTest=pad`（模擬 DualSense 的原始報告）或 `=keys`（鍵盤事件）自動飛、鎖定、發射、開砲，記錄寫「武器測試」；`-AzrGunTest=arms -AzrArms=MPBM,EML` 兩格特殊兵裝各射一次；`-AzrTestNose` 一開始就用機鼻視角；空戰裡 `-AzrTestNuke=秒` 在正前方 9 公里引爆一顆核彈，`-AzrTestLineup` 把六架模型排在前面近看
+- `-AzrRange` 直接從打靶場開始；`-AzrGunTest=pad`（模擬 DualSense 的原始報告）或 `=keys`（鍵盤事件）自動飛、鎖定、發射、開砲，記錄寫「武器測試」；`-AzrGunTest=arms -AzrArms=MPBM,EML` 兩格特殊兵裝各射一次；`-AzrTestNose` 一開始就用機鼻視角；空戰裡 `-AzrTestNuke=秒` 在正前方 9 公里引爆一顆核彈，`-AzrTestLineup` 把六架模型排在前面近看；`-AzrStickTest -AzrTestStraight` 油門到底直直飛，不做動作
 - 素材：`tools/ue/arms/make_arms.py`（來源是網頁版的模型）的輸出放在 `/mnt/project-files/Azure_Requiem/UE_武器/`，不進 repo；用 `AZR_ARMS_DIR` 指到那裡 → `ue/Scripts/build_arms.py`；曳光彈和尾焰要重跑 `AZR_F14_STEP=mat build_f14.py`；雷射點著的火苗多一張圖 `T_F14_FX_Flame.png`（共用資料夾 `UE_F14/`），要重跑 `AZR_F14_STEP=tex`
