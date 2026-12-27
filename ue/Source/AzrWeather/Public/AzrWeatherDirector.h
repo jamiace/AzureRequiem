@@ -119,6 +119,8 @@ public:
 	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
 	/** 把島的影子圖交給用到它的材質（AzrIslandShadowMap.cpp）。bForSun＝乘在太陽光上的，月亮當班時是 false */
 	void ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bForSun) const;
+	/** 同上，給島自己的補光用：現在當班的那一張（太陽或月亮） */
+	void ApplyIsleShadowNow(UMaterialInstanceDynamic* Mid) const;
 	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
 	bool IsleShadowReplacesCasters() const;
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }

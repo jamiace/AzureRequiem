@@ -149,7 +149,12 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Cards;
 	FLinearColor CanopyGrid = FLinearColor(0, 0, 21, 0);
 	bool bPainted = false;
-	UMaterialInterface* WithCanopy(UMaterialInterface* M);
+	/** 每格要接山影圖的材質：地面一份、樹的圖片每種一份（補光要知道這一點是不是真的在影子裡） */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> GroundMid;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UMaterialInstanceDynamic>> CardMids;
+	class UMaterialInstanceDynamic* WithCanopy(UMaterialInterface* M, bool bTreesOn);
 	void ClearGroves();
 	int32 LookApplied = -1;
 	FIntVector4 SwitchApplied = FIntVector4(8, 0, 0, 127);      // 上次套用的量測開關（分塊、樹網格、地面材質、畫不畫）

@@ -10,6 +10,7 @@ SRC = os.environ.get("AZR_GROVE_DIR", "D:/Azure_Unreal/ue_data/grove")
 CANOPY = os.environ.get("AZR_CANOPY_DIR", "D:/Azure_Unreal/ue_data/canopy")      # tools/ue/canopy_bake.py 的輸出
 CAN = "/Project/AzrWeather/AzrCanopy.ush"
 USH, HAZE = "/Project/AzrWeather/AzrIslandReal.ush", "/Project/AzrWeather/AzrHaze.ush"
+ISH = "/Project/AzrWeather/AzrIsleShadow.ush"      # 島自己的山影圖
 F1, F3, F4 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3, U.CustomMaterialOutputType.CMOT_FLOAT4
 MP = U.MaterialProperty
 ONLY = os.environ.get("AZR_ISLE_ONLY", "")      # materials＝只重建材質和樹的圖片，不重匯多邊形的樹；tree＝只重建貼圖樹那一份
@@ -66,10 +67,24 @@ def sky_left(g, n):
 AMB = []      # 圖匯入過了
 
 
+def isle_inputs(g):
+    """山影圖（AzrIslandShadowMap.cpp 每格寫進來；AzrIsBox 第四個數 0＝沒開，不查圖）。參數名稱和 build_ground_content.py 的 isle_inputs 一樣"""
+    white, out = bw.EAL.load_asset("/Engine/EngineResources/WhiteSquareTexture"), []
+    for k in ("IsA", "IsB"):
+        e = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(e, "parameter_name", "Azr" + k); bw.setp(e, "texture", white); bw.setp(e, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_COLOR); out.append((k, e))
+    for k in ("IsBox", "IsAxA", "IsAxB"):
+        e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", "Azr" + k); bw.setp(e, "default_value", U.LinearColor(0.0, 0.0, 1.0, 0.0)); out.append((k, (e, "RGBA")))
+    e = g.node(U.MaterialExpressionScalarParameter, -1900); bw.setp(e, "parameter_name", "AzrIsMix"); bw.setp(e, "default_value", 1.0)
+    k = g.node(U.MaterialExpressionScalarParameter, -1900); bw.setp(k, "parameter_name", "AzrIsCastK"); bw.setp(k, "default_value", 0.0)      # azr.IsleFillCast
+    return out + [("IsMix", e), ("CastK", k)]
+
+
 def day_fill(g, e, base, n, n0, left=None):
-    """白天背光坡的天光補光；SkyIslandFill＝0 時原樣；補多少跟著太陽、月亮的高度走（C++ ShadowFill）【提案】"""
-    more = [("Left", left), ("Amb", g.isle_amb), ("AmbK", g.param("IsleAmbient")), ("W", g.node(U.MaterialExpressionWorldPosition, -1800))] if left is not None else []
-    return g.custom("白天：背光坡補光", "return E + AzrIsland_DayFill(B, N, N0, SunD, MoonD.xyz, K)%s;" % (" * AzrIsland_FillLeft(Amb, AmbSampler, W, N, Left, AmbK)" if left is not None else ""), [("E", e), ("B", base), ("N", n), ("N0", n0), ("SunD", g.param("SunDirection")), ("MoonD", g.param("MoonDirection")), ("K", g.param("SkyIslandFill"))] + more, F3, include=USH)
+    """白天背光坡的天光補光；SkyIslandFill＝0 時原樣；補多少跟著太陽、月亮的高度走（C++ ShadowFill）；朝著太陽但被別的山擋住的坡，看山影圖才知道在影子裡【提案】"""
+    more = [("Left", left), ("Amb", g.isle_amb), ("AmbK", g.param("IsleAmbient"))] if left is not None else []
+    code = ("float Cast = 0.0; [branch] if (K > 0.0 && CastK * IsBox.w > 0.0 && max(dot(N0, SunD.xyz), dot(N0, MoonD.xyz)) > 0.0) Cast = CastK * (1.0 - AzrIsle_Lit(W, IsA, IsB, IsBox, IsAxA, IsAxB, IsMix));\n"
+            "return E + AzrIsland_DayFill(B, N, N0, SunD, MoonD.xyz, K, Cast)%s;" % (" * AzrIsland_FillLeft(Amb, AmbSampler, W, N, Left, AmbK)" if left is not None else ""))
+    return g.custom("白天：背光坡補光", code, [("E", e), ("B", base), ("N", n), ("N0", n0), ("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("SunD", g.param("SunDirection")), ("MoonD", g.param("MoonDirection")), ("K", g.param("SkyIslandFill"))] + more + isle_inputs(g), F3, include=[USH, ISH])
 
 
 def backlit(g, base, n):

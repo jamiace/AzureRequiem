@@ -452,7 +452,8 @@ void AAzrIslandActor::UpdateLook()
 	}
 	else if (Real && Ground == 3) if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial)) Real = T;
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
-	if (Real && bPainted && bTrees) Mat = WithCanopy(Real);
+	GroundMid = Real ? WithCanopy(Real, bPainted && bTrees) : nullptr;
+	if (GroundMid) Mat = GroundMid;
 	for (UProceduralMeshComponent* C : TileComponents) for (int32 L = 0; L < C->GetNumSections(); L++) C->SetMaterial(L, Mat);
 	for (UInstancedStaticMeshComponent* C : Groves) { C->SetVisibility(Real != nullptr && bTrees); C->SetCastShadow(bTreeShadow); }
 	for (UInstancedStaticMeshComponent* C : Cards) C->SetVisibility(Real != nullptr && bTrees && CVarTreeCards.GetValueOnGameThread() != 0);
@@ -466,13 +467,13 @@ void AAzrIslandActor::ClearGroves()
 {
 	for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
 	for (UInstancedStaticMeshComponent* C : Cards) if (C) C->DestroyComponent();
-	Groves.Reset(); Cards.Reset(); bPainted = false;
+	Groves.Reset(); Cards.Reset(); CardMids.Reset(); bPainted = false;
 }
 
-UMaterialInterface* AAzrIslandActor::WithCanopy(UMaterialInterface* M)
+UMaterialInstanceDynamic* AAzrIslandActor::WithCanopy(UMaterialInterface* M, bool bTreesOn)
 {
 	UMaterialInstanceDynamic* D = M ? UMaterialInstanceDynamic::Create(M, this) : nullptr;
-	if (!D) return M;
+	if (!D || !bTreesOn) return D;
 	D->SetTextureParameterValue(TEXT("CanopyCells"), CanopyCells); D->SetTextureParameterValue(TEXT("CanopyCover"), CanopyCover); D->SetVectorParameterValue(TEXT("CanopyGrid"), CanopyGrid);
 	return D;
 }
@@ -566,7 +567,8 @@ void AAzrIslandActor::PlantGroves()
 		const int32 K = G % 5; const bool bRidge = G >= 5; int32 Num = 0; for (const TArray<FTransform>& R : Rows[G]) Num += R.Num();
 		if (Num == 0) continue;
 		UMaterialInterface* CardMat = bPaint ? CardMats[K] : nullptr;
-		if (bRidge) { UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(CardMat, this); D->SetScalarParameterValue(TEXT("CardRidge"), 1.f); CardMat = D; UE_LOG(LogAzrIsland, Log, TEXT("稜線上的樹：第 %d 種 %d 叢"), K, Num); }
+		if (CardMat) { UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(CardMat, this); CardMids.Add(D); if (bRidge) D->SetScalarParameterValue(TEXT("CardRidge"), 1.f); CardMat = D; }
+		if (bRidge) UE_LOG(LogAzrIsland, Log, TEXT("稜線上的樹：第 %d 種 %d 叢"), K, Num);
 		// 分塊時每一塊自己的範圍比較小：鏡頭外的整塊不送；樹的位置、大小完全一樣
 		TArray<TArray<FTransform>> Cells; Cells.SetNum(Tiles * Tiles);
 		for (TArray<FTransform>& R : Rows[G]) for (const FTransform& T : R)
@@ -612,6 +614,11 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateLook();
+	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
+	{
+		D->ApplyIsleShadowNow(GroundMid);
+		for (UMaterialInstanceDynamic* M : CardMids) D->ApplyIsleShadowNow(M);
+	}
 	UpdateLods(false);
 }
 

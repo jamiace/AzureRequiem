@@ -22,6 +22,7 @@ namespace
 TAutoConsoleVariable<int32> CVarIsleMap(TEXT("azr.IsleShadowMap"), 0, TEXT("（azr.TrueSun 1、azr.CloudVol 1 才生效）0＝島和樹的影子由引擎每格重畫；1＝改查算好的影子圖，島和樹不再投引擎的影子；2＝查圖，但島和樹照樣投（量時間、看近處細部用）"));
 TAutoConsoleVariable<int32> CVarNightSkip(TEXT("azr.NightShadowSkip"), 0, TEXT("（夜晚還沒並排過，先關）1＝太陽或月亮已經照不到海面和島時，不畫它的影子（畫面一樣）；0＝照畫"));
 TAutoConsoleVariable<int32> CVarNear(TEXT("azr.SunShadowNear"), 0, TEXT("（azr.IsleShadowMap 1 時才生效）引擎的影子圖管到第幾圈，只剩飛機要畫；17＝約 850～1,700 m【提案】、15＝那個的四分之一。更遠的機影用算的（AzrPlaneShade.ush）。0＝照舊管 80 km 以上"));
+TAutoConsoleVariable<float> CVarIsleFillCast(TEXT("azr.IsleFillCast"), 0.f, TEXT("（azr.IsleShadowMap 1 時才生效）朝著太陽、但被別的山擋住的坡，天空光補幾成：0＝只看坡朝哪邊（以前的，補四成）；1＝和背光坡一樣補滿【提案，並排看過才開】"));
 TAutoConsoleVariable<float> CVarContact(TEXT("azr.SunContact"), 0.f, TEXT("（azr.IsleShadowMap 1 時才生效）幾公尺以內的小影子由螢幕上的深度找（引擎的 Contact Shadow），補山影圖一格 15 m 畫不出的岩縫、石頭。0＝不補"));
 
 constexpr int32 kN = 2048;             // 一格約 15 m，島的高度資料一格 13.7 m
@@ -238,4 +239,11 @@ void AAzrWeatherDirector::ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bF
 		Mid->SetScalarParameterValue(TEXT("AzrIsMix"), float(S.Mix));
 	}
 	Mid->SetVectorParameterValue(TEXT("AzrIsBox"), Box);
+}
+
+void AAzrWeatherDirector::ApplyIsleShadowNow(UMaterialInstanceDynamic* Mid) const
+{
+	if (!Mid) return;
+	ApplyIsleShadow(Mid, !IsleSh || IsleSh->bSun);
+	Mid->SetScalarParameterValue(TEXT("AzrIsCastK"), FMath::Clamp(CVarIsleFillCast.GetValueOnGameThread(), 0.f, 1.f));
 }

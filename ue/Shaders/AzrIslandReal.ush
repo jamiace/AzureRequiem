@@ -231,7 +231,8 @@ float4 AzrIsland_Chunk(float3 q)      //cu64
 //   3. 近看的草叢、石塊：每格 5 次亂數改成一次拿 3 個（Jarzynski & Olano, Hash Functions for GPU Rendering, JCGT 2020 的 pcg3d）
 //   太陽的亮暗沒有存進任何圖
 static const float AZR_ISL_FOOT = 1.0;      // 坡度看多寬：1＝和以前相減的距離一樣
-static const float AZR_ISL_SLOPE_G = 48.0, AZR_ISL_SLOPE_B = 84.0;      // 和 make_island_slope.py 的 RANGE 一樣
+static const float AZR_ISL_SLOPE_G = 48.0;      // 和 make_island_slope.py 的 RANGE 一樣
+static const float AZR_ISL_SLOPE_B = 84.0;
 struct AzrIslandTexS { float v; float2 d; };      // v＝高低、d＝貼圖座標每走一整張圖變多少
 // 和 AzrIsland_Tap 一樣的分塊、一樣的接合；foot＝要看多寬的坡度（貼圖座標），太細的起伏交給 mip 平均掉
 AzrIslandTexS AzrIsland_TapS(Texture2D T, SamplerState S, float range, float2 uv, float2 gx, float2 gy, float foot)
@@ -713,8 +714,8 @@ static const float AZR_FILL_GAIN = 2.60;      // 滿開時補幾倍天光。12-2
 static const float AZR_FILL_NEUTRAL = 0.0;      // 天光的藍中和幾成。照片 84、05 的影子藍剩的比例是紅的 3 倍以上，中和了就變灰      //cu35
 static const float AZR_FILL_LIT = 0.40;      // 朝著太陽的坡留幾成：深溝裡朝太陽、但被對面山擋住的坡也要看得到（原本 0.25 會死黑）；倍率加到 2.6 後 0.70 會把曬到太陽的草坡洗灰、亮兩成，改 0.40，和倍率 1.6 時補的一樣多【提案】      //cu35
 float3 AzrIsland_FillSH(float3 N) { float4 d = float4(N, 1.0); return max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb; }      //cu35
-// B＝底色、N＝帶細節的法線、N0＝大地形的法線、S＝SunDirection（w 仰角度數）、M＝MoonDirection      //cu35
-float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float3 M, float Fill)      //cu35
+// B＝底色、N＝帶細節的法線、N0＝大地形的法線、S＝SunDirection（w 仰角度數）、M＝MoonDirection、Cast＝朝著太陽但被別的山擋住幾成（山影圖說的，乘 azr.IsleFillCast；0＝只看坡朝哪邊）      //cu35
+float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float3 M, float Fill, float Cast)      //cu35
 {      //cu35
 #if LUMEN_CARD_CAPTURE      //cu35
 	return 0.0;      // 不讓補光再被 Lumen 彈一次      //cu35
@@ -724,7 +725,7 @@ float3 AzrIsland_DayFill(float3 B, float3 N, float3 N0, float4 S, float3 M, floa
 	N = normalize(N); N0 = normalize(N0);      //cu35
 	float3 up = AzrIsland_FillSH(float3(0.0, 0.0, 1.0)), E = AzrIsland_FillSH(N) + up * float3(0.10, 0.16, 0.16) * (1.0 - N.z);      // 天光＋海面往上的反光      //cu35
 	E = lerp(E, dot(E, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 1.00, 0.86), AZR_FILL_NEUTRAL);      //cu35
-	float shade = lerp(1.0, AZR_FILL_LIT, smoothstep(0.0, 0.35, lerp(dot(N0, normalize(S.xyz)), dot(N0, normalize(M)), smoothstep(-6.0, -12.0, S.w))));      // 背著太陽（夜裡是月亮）才補滿      //cu35
+	float shade = lerp(1.0, lerp(AZR_FILL_LIT, 1.0, Cast), smoothstep(0.0, 0.35, lerp(dot(N0, normalize(S.xyz)), dot(N0, normalize(M)), smoothstep(-6.0, -12.0, S.w))));      // 背著太陽（夜裡是月亮）才補滿      //cu35
 	B = AzrIsland_ShadeBase(B, N0, S);      //cu46
 	float relief = saturate(0.60 + 0.55 * dot(N, normalize(float3(N0.xy, N0.z + 0.8))));      // 岩縫、朝下的面留暗，保住明暗對比      //cu35
 	return B * E * (AZR_FILL_GAIN * k * shade * relief * relief);      //cu35
