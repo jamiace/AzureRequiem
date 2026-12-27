@@ -605,7 +605,7 @@ void AAzrIslandActor::PlantGroves()
 				UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
 				C->SetStaticMesh(CardMesh); C->SetMaterial(0, CardMat);
 				C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				if (bRidge) C->SetCullDistances(890000, 902000); else C->SetCullDistances(475000, 482000);      // 著色器在 4.8 km（稜線上的 9 km）剛好淡完（AZR_CARD_DIST、AZR_CARD_FAR），再遠的一片都不送
+				C->SetCullDistances(890000, 902000);      // 著色器在 9 km 剛好淡完（AZR_CARD_DIST、AZR_CARD_FAR），再遠的一片都不送
 				C->SetCastShadow(false);      // 影子由地面那層的樹冠貼圖畫（AzrCanopy.ush），不用再畫一次陰影貼圖
 				C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
 				C->RegisterComponent();
