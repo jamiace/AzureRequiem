@@ -27,7 +27,7 @@ SETW = ([-4., -1., 1., 4., 9.], [0., .5, 1., 1., 0.]); SETEL = (1.2, 2.7)      #
 SETAIR = (dict(MieScatteringScale=.142, MieScattering=[.98, 1.027, .598], MieAbsorptionScale=.0002, MieAbsorption=[.98, 1.027, .598], MieAnisotropy=.712, MieExponentialDistribution=.845, RayleighScattering=[.0051, .0149, .0291]),
           dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.72, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313]))
 SETOZ = ([.0031, .0021, .0023], [.0018, .0006, .0002])      # 臭氧。17:50 用臭氧調紫，照到雲的陽光會被吃掉四成多，雲上的金就沒了，所以只留一點【提案】
-SETFAC = ([.83, 1.19, 2.12], [.80, .60, 1.19])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變【提案】
+SETFAC = ([.87, 1.15, 2.12], [.80, .60, 1.19])      # 天空散射光乘幾倍（引擎大氣的 SkyAndAerialPerspectiveLuminanceFactor，r18 也用這個欄位）：只換天空和空氣的顏色，太陽直射不變，雲暗面自己跟著天空變【提案】
 SETWT, SETSAT, SETEV = (7400., 7000.), (1.40, 1.35), (.50, -.30)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級【提案】
 def setw(el): return float(np.interp(el, *SETW))      # 同 TrueSunSet
 def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1))      # 0＝17:58 的藍綠，1＝17:50 的藍紫
@@ -105,9 +105,10 @@ def when(hour, date=(2026, 3, 20)):
 def vec(az, el): a, e = np.radians(az), np.radians(el); return np.array([np.cos(e) * np.sin(a), np.cos(e) * np.cos(a), np.sin(e)])
 
 
-def keep(cut, I, air):      # 扣掉陽光後剩的是彈來彈去的光，紅、綠至少有藍的 m 倍（m＝背太陽 20 度高的天）；只管扣掉三到七成以上的地方。同 AzrCloudPass.usf 的 AzrP_Keep（12-27，17:58 厚雲前一團橘紅）
-    m = air.sky(np.array([air.az + 180.]), np.array([20.]), .05).ravel()[:3]; m = m / m[2]
-    return np.minimum(cut, I - np.minimum(I, m * np.maximum(I[..., 2:] - cut[..., 2:], .2 * I[..., 2:])) * ss((cut[..., :1] / np.maximum(I[..., :1], 1e-9) - .3) / .4))
+def keep(cut, I, air):      # 扣掉陽光後剩的是彈來彈去的光，紅、綠至少有藍的 m 倍（m＝背太陽的天；太陽 5 度以下取 8 度高的：雲底下只有四周低處的天照得進來，不是頭頂的）；只管扣掉三到七成以上的地方。同 AzrCloudPass.usf 的 AzrP_Keep（12-27，17:58 厚雲前一團橘紅）
+    k = 1 - float(ss((air.el - 5) / 3)); m = air.sky(np.array([air.az + 180.]), np.array([20. - 12. * k]), .05).ravel()[:3]; m = m / m[2]
+    w = ss((cut[..., :1] / np.maximum(I[..., :1], 1e-9) - .3) / .4); r = np.maximum(I - cut, np.minimum(I, m * np.maximum(I[..., 2:] - cut[..., 2:], .2 * I[..., 2:])) * w)
+    top = np.maximum(r[..., 0], m[1] * r[..., 2]); r[..., 1] += np.minimum(top - r[..., 1], 0) * w[..., 0] * k; return I - r      # 剩下的綠不可以比紅、比該有的都多：扣光時紅扣得多、綠扣得少，海平線上會剩一條綠線（12-27，1,500 ft）
 
 
 def msrows(el): x = min(max((14 - el) / 6, 0), 1); return 32 + 16 * round(14 * x * x * (3 - 2 * x))      # 多重散射表高度分幾格：太陽 14 度以上照引擎 32 格，8 度以下 256。同 AzrWeatherDirector.cpp
