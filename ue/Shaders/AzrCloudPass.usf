@@ -1271,9 +1271,11 @@ void SeaSoftPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	else
 	{
 		// 只拿掉「一點亮一點暗」交錯的那一份（最細的一級），波紋不動；旁邊不是海就不收
-		static const float W[3] = {-0.25, 0.5, -0.25};
+		static const float W[3] = {-0.25, 0.5, -0.25}, L[3] = {0.25, 0.5, 0.25};
+		// 四分之一時再收掉六成的細直條（左右一亮一暗、上下相連），並把搬上一格時磨掉的橫波紋補回一半。離線飛行模擬：直條少三成、細節 .79 → .90、和每點都算的誤差也變小【提案】
+		const float2 k = SeaRate == 2 ? float2(0.6, -0.5) : float2(0.0, 0.0);
 		const float3 v = SeaHist.Load(int3(p, 0)).rgb; float3 c = 0.0; float all4 = 1.0;
-		UNROLL for (int y = -1; y <= 1; y++) UNROLL for (int x = -1; x <= 1; x++) { const float4 n = SeaHist.Load(int3(clamp(p + int2(x, y), ViewMin, ViewMax), 0)); c += n.rgb * (W[x + 1] * W[y + 1]); all4 *= n.a > 0.5 ? 1.0 : 0.0; }
+		UNROLL for (int y = -1; y <= 1; y++) UNROLL for (int x = -1; x <= 1; x++) { const float4 n = SeaHist.Load(int3(clamp(p + int2(x, y), ViewMin, ViewMax), 0)); c += n.rgb * (W[x + 1] * W[y + 1] + k.x * W[x + 1] * L[y + 1] + k.y * L[x + 1] * W[y + 1]); all4 *= n.a > 0.5 ? 1.0 : 0.0; }
 		Out = float4(clamp(v - c * all4, v * 0.5, v * 2.0), 1.0);
 	}
 }
