@@ -75,13 +75,27 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 //   detail＝小鼓包亮、凹處暗（一格 170 m，存不下小鼓包）
 static const float AZRS_SUN_MAX = 6.0;
 static const float AZRS_SUN_DIR = 2.0;
-float AzrVolSun_Baked(float4 v, float3 d, float detail)
+float AzrVolSun_Baked(float4 v, float3 d, float detail, float lz)
 {
 	float3 w = F3(v.x, v.y, v.z) * 2.0 - F3(1.0, 1.0, 1.0);
 	// 最深的暗面：格子裡少了遠處雲互相反照的光（只有光子追蹤的四成），剩下全是天空的藍，看起來一大片平。越暗補越多、亮一點就不補：
 	// 導演 12-26 圈過說好的灰雲（東南西北、島上空）平均差 2 以內（滿分 255，離線）【提案】
-	float F = v.w * v.w * AZRS_SUN_MAX; F = F * (1.0 + 3.0 * exp(-F / 0.10));
+	//   太陽 10 度以下慢慢收、3 度以下只補三分之一（lz＝光源多高的正弦）：17:50 補滿時暗面的陽光那份比光子追蹤多三到八成，紫的暗面被染成紅褐；完全不補又只剩一半
+	float F = v.w * v.w * AZRS_SUN_MAX; F = F * (1.0 + lerp(1.0, 3.0, smoothstep(0.05, 0.17, lz)) * exp(-F / 0.10));
 	return F / 12.566371 * max(1.0 - AZRS_SUN_DIR * dot(w, d), 0.0) * (1.0 + detail);
+}
+// 逆光的雲邊（12-27）：陽光在雲邊轉一兩次小彎、還是朝前走的那些光。預先算好的那份（AzrVolSun_Baked）只記得「平均往哪走」，散射兩次以上就當成幾乎四面八方，
+//   所以朝太陽看時，雲邊只剩散射一次的一條窄白線，一樣粗，過了邊就一片平。光子追蹤同一格：邊亮約三倍，往雲裡慢慢暗下去。
+//   第 n＋1 次散射：走過厚度 tau 剛好再轉 n 次彎的機會是 tau^n/n!·exp(-tau)，相位變成 HG(g^(n+1))；四面八方的那一份已經在預先算好的裡面，扣掉只留比它多的。沒有調出來的數字
+//   c＝視線和太陽方向的夾角餘弦、tau＝往太陽隔著多厚。背光、側光（c 小）自己變成 0
+// pix＝這個像素在那裡蓋住幾公尺：遠到一個像素比一百多公尺還大時，雲被抹糊、薄邊變多，這一份就多算（30,000 ft 17:50 海平線那排死白的一部分）。
+//   對光子追蹤：像素 33 m 時照補剛好（.95 倍），125 m 時照補多 1.6 倍、不補剛好（1.0 倍）
+float AzrVolSun_Fwd(float c, float tau, float pix)
+{
+	const float near = 1.0 - smoothstep(40.0, 130.0, pix); if (c < 0.2 || tau > 16.0 || near <= 0.0) return 0.0;
+	const float b = (1.0 + 2.0 * c) / 12.566371; float w = exp(-tau), g = 0.88, o = 0.0;
+	for (int n = 1; n <= 4; n++) { w *= 0.94 * tau / float(n); g *= 0.88; const float q = 1.0 + g * g - 2.0 * g * c; o += w * max((1.0 - g * g) / (12.566371 * q * sqrt(q)) - b, 0.0); }
+	return o * near;
 }
 // 預先算好的陽光一格 170 m，雲面上朝太陽和背太陽的兩邊被平均成一樣亮。用同一套光子、細四倍的格子算過答案（render.cpp 的 f 模式）：
 //   雲面上，背太陽約 .6、側面約 .85、正對約 1.1 倍（兩個地點各算一次，一致）；凹或凸本身幾乎沒有差別，所以只看朝向，不把凹縫畫暗。雲裡面（near＝0）不改【提案】
@@ -108,16 +122,30 @@ float3 AzrVolSun_MidSky(AzrSkySix S, float3 d, float tau)
 	const float mu = abs(d.z), O = 0.45 + mu / (0.04 + 0.03 * tau + 0.008 * tau * tau), on = O / (1.0 + O), x = smoothstep(0.3, 0.95, mu), hi = x + (0.72 - x) * tau / (tau + 0.7), ck = 1.0 / (1.0 + 0.45 * tau);
 	const float r = 1.0 / max(sqrt(d.x * d.x + d.y * d.y), 1e-4), cu = (d.x * -0.907044 + d.y * 0.421036) * r, cv = (d.x * 0.421036 + d.y * 0.907044) * r;      // 貼圖的 U 軸、V 軸，同 AzrVol_Uvw
 	const float3 mid = lerp((AzrBand[1] + AzrBand[2] + AzrBand[3] + AzrBand[4]) * 0.25, (cu > 0.0 ? AzrBand[1] : AzrBand[2]) * (cu * cu) + (cv > 0.0 ? AzrBand[4] : AzrBand[3]) * (cv * cv), ck);
-	return lerp(S.Down, AzrBand[0] * hi + mid * (1.0 - hi), d.z > 0.0 ? on : 1.0 - on);
+	const float3 up = AzrBand[0] * hi + mid * (1.0 - hi); if (d.z >= 0.0) return lerp(S.Down, up, on);
+	// 從雲上面平平看過去，光從哪裡來和從下面看不一樣（平板雲光子追蹤，視線往下 1～25 度、厚 .6～1.5）：一到三成是正前方海平線那條亮帶，往太陽看就是金的；三到八成是下面，下面是曬得到太陽的雲頂、露出來的海和中間的空氣，
+	//   不是低雲底下那片陰影裡的海。離線從 6.2 km 往下量，太陽 0～10 度都是 S.Down 的 3 倍上下。以前兩個都漏掉，只剩頭上的藍天，海平線那排中層雲的雲底變成藍的（12-27，17:50、30,000 ft）
+	const float Oa = 0.45 + 0.45 * mu / (0.04 + 0.03 * tau + 0.008 * tau * tau), dn = Oa / (1.0 + Oa), lw = 0.29 * exp(-mu / 0.12);
+	const float3 low = (cu > 0.0 ? AzrBand[5] : AzrBand[6]) * (cu * cu) + (cv > 0.0 ? AzrBand[8] : AzrBand[7]) * (cv * cv);
+	return lerp(lerp(up, S.Down, 1.0 - on), S.Down * (3.0 * dn) + low * lw + up * max(1.0 - dn - lw, 0.0), smoothstep(0.0, 0.03, -d.z));
 }
 // 中層雲的陽光（同上，低太陽才用）：回傳每 1 lux 亮多少。ph＝直接照到的那一次散射（主相位）、tau＝往太陽隔著多厚。
 //   原本用引擎的「多重散射那一階」，遮擋只算 1.6%，陽光穿過整片雲漏到暗處，暗面被染成褐色。這裡第二次以後的散射改成仍往前、每單位厚度擋 12%。
 //   對光子追蹤配：17:30、17:50、18:08 三個時刻，照亮度分四份，暗的三份差兩成到一倍（原本差到十倍）。太陽落到海平線下後，光要貼著整片雲橫穿，所以再收到六成
-float AzrVolSun_MidLit(float cs, float ph, float tau, float lz)
+//   dz＝視線往上多少：從雲上面往下看，看到的是朝太陽那一面，光很快就從旁邊漏掉，第二次以後每單位厚度擋 75%（平板雲光子追蹤 tools/ue/sunlight/top_slab.py：原本多 1.1～1.8 倍）
+float AzrVolSun_MidLit(float cs, float ph, float tau, float lz, float dz)
 {
 	const float q = 1.64 - 1.6 * cs, hg8 = 0.36 / (12.566371 * q * sqrt(q));      // HG(.8)
-	return (0.3 + 0.2 * smoothstep(-0.02, 0.02, lz)) * (ph * exp(-tau) + 2.0 * hg8 * exp(-0.12 * tau));
+	return (0.3 + 0.2 * smoothstep(-0.02, 0.02, lz)) * (ph * exp(-tau) + 2.0 * hg8 * exp(-lerp(0.12, 0.75, smoothstep(0.0, 0.02, -dz) * smoothstep(0.0, 0.02, lz)) * tau));
 }
+// 白天朝太陽看中層雲（同上，回傳每 1 lux 亮多少）。原本那條（引擎第二階，遮擋只算 1.6%，朝太陽再乘三倍）越厚越亮，厚的中間也是死白、像剪貼上去的；真的雲厚了會把太陽擋掉、發灰，亮的是薄邊（12-27，15:48、17,000 ft）。
+//   對平板雲光子追蹤配：太陽 15～55 度、厚 .3～8、從下面看，靠太陽那邊中位 .98 倍。只在離太陽 45 度內用，18 度內全用；其他方向照舊
+float AzrVolSun_MidDay(float cs, float ph, float tau)
+{
+	const float a = 1.5 - 1.414 * cs, b = 1.0756 - 0.55 * cs;      // HG(.707)、HG(.275)
+	return ph * exp(-tau) + (0.327 * 0.5 / (a * sqrt(a)) * exp(-0.1 * tau) + 0.388 * 0.924 / (b * sqrt(b))) / 12.566371;
+}
+float AzrVolSun_MidDayK(float cs) { return (1.0 - AzrBandK) * smoothstep(0.70, 0.95, cs); }
 AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float3 d, float cs, float lz, AzrSkySix Six)
 {
 	AzrVolSunPt o; float S = h.Tot / max(abs(lz), 0.026);
@@ -128,6 +156,9 @@ AzrVolSunPt AzrVolSun_High(AzrHiSeg h, float3 d, float cs, float lz, AzrSkySix S
 	if (h.Thin > 0.5) o.Alb *= lerp(0.8, 1.0, smoothstep(-0.02, 0.10, lz)) * lerp(1.0, 0.18, smoothstep(0.78, 0.985, cs)) * lerp(1.0, 0.55, smoothstep(0.985, 0.999, cs));
 	if (h.Thin > 0.5) o.Alb *= lerp(0.83, lerp(0.40, 0.46, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 上面兩條式子是照舊的兩階多重散射量的；改成一階、倍率也變了，這裡換算回同樣亮（薄雲，朝太陽看和側看各算一次）【提案，厚的中層雲沒重量】
 	else o.Alb *= lerp(0.92, lerp(0.80, 0.48, smoothstep(0.25, 0.90, lz)), smoothstep(0.5, 0.95, cs));      // 中層雲的倍率是照打光第二份之前量的，照薄雲那行前後兩版的比例換算【提案，沒重新對光子追蹤】
+	// 太陽低時的薄雲：上面為了不死白，太陽旁 10～20 度壓到兩成以下，壓過頭了，越靠近太陽反而越暗、變藍紫，太陽像貼在雲前面（12-27 攝影大師退 17:40、17:50）。
+	//   改用平板雲光子追蹤重配的（HG .85、太陽 1.5～30 度、厚 .03～.7、離太陽 1～60 度）：相位照引擎的，自己擋掉的隨斜著的厚度 S 變，越靠近太陽擋得越快。太陽 9～20 度漸漸變回上面那條，白天不變【提案】
+	if (h.Thin > 0.5) o.Alb = lerp(float(0.17 * exp(-(0.06 + 0.36 * exp(-(1.0 - cs) / 0.115)) * S)), o.Alb, smoothstep(0.15, 0.35, lz));
 	// 中層雲抬頭往上看時（約 27 度以上才開始，58 度全用）：重新對光子追蹤（太陽 30 度、只追中層雲、厚 2～4），原本亮了 1.04～1.76 倍，厚的地方全白、沒有明暗。平視不動（導演圈過；追蹤說平視反而偏暗，沒有補）
 	if (h.Thin < 0.5) o.Alb *= lerp(1.0, 0.5 + 0.47 * saturate(cs), smoothstep(0.45, 0.85, d.z));
 	o.Alb *= lerp(0.73, 1.0, smoothstep(0.11, 0.24, lz));      // 低太陽時整組雲的倍率為了低雲加大（TrueSunCloudScale），上層雲除回來，亮度和以前一樣
@@ -194,7 +225,7 @@ float AzrVolSun_Media(AzrVolPt P, AzrSkySix Six, float4 LW, float StepM, float M
 	const float3 fc = AzrVolSun_Facing(P.m, L, VolS, VolV, Shape, Smp); const float th = LW.w < 0.5 ? 1.0 : AzrHi_Through(P.m, L, AZRH_PASS);
 	AzrVolSunPt o = AzrVolSun_At(P.m, P.pix, x.y, Six, fc.xy, L.z, VolG0, VolG1, Smp); Albedo = o.Alb * th; float3 sun = 0.0;
 	// 陽光：引擎只算散射一次（反照率 1，除掉引擎的雲光倍率），兩次以上讀 VolSun。上層雲擋掉的一起乘
-	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y)) * AzrVolSun_Side(fc)); }
+	if (SunVol.z > 0.0) { Albedo = min(SunVol.z / SunVol.w, 1.0) * th; sun = AzrVolSun_Illum(RelCm) * (SunVol.z * th * AzrVolSun_Limb(P.m.z, L) * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(P.m), SunVol, VolSun, Smp), P.d, AzrVolSun_Detail(x.y, fc.y), L.z) * AzrVolSun_Side(fc)); }
 	const float k = e * AzrSunLight_EmissiveOnce(e, Real, MsOcc); SunEm = sun * k; Emissive = o.Sky * (AZR_SL_ALBEDO * k) + SunEm; return e;
 }
 // 飛機投在雲面上的影子（W＝取樣點的世界位置，東、北、高，m；和 PlanePos 同一套，都沒扣掉風）。真的擋得到才去問離雲面多深
