@@ -37,9 +37,7 @@ namespace { constexpr double SimStep = 1.0 / azrw::plane::PlanePath::Hz; }
 
 AAzrJetPawn::AAzrJetPawn()
 {
-	HelpLines = {TEXT("手把：× 機砲　○ 飛彈　□ 換兵裝　△ 換目標（長按看著目標）　L3＋R3 熱焰彈　左搖桿 飛行　R2 加速　L2 減速　L1／R1 偏航　L1＋R1 自動回正　L2＋R2 壓到底 高 G　右搖桿 看四周　R3 換視角　Options 暫停選單　Create 換地方重飛　方向鍵左右 改時刻"),
-	             TEXT("鍵盤：空白鍵 機砲　F 飛彈　R 換兵裝　T 換目標（長按看著目標）　G 熱焰彈　W/S 俯仰　A/D 滾轉　Q/E 偏航　Shift 加速　X 減速　C 高 G　H 自動回正　方向鍵 看四周　V 換視角　P 或 Esc 暫停選單　退格鍵 換地方重飛"),
-	             TEXT("[ ] 改時刻　B 設定飛行搖桿（油門座、腳舵）　F1 天氣面板　F2 說明　F3 隱藏抬頭顯示　F9 截圖　Alt+Enter 視窗／全螢幕　按鍵、音量在暫停選單的「設定」改，離開遊戲選「結束任務」再選 EXIT")};
+	HelpLines = {TEXT("按 F2 收起這些資料")};      // 不能空：抬頭顯示靠它認出是在開飛機。操作說明不放畫面上（導演 12-28），和網頁版一樣在「設定」的按鍵分頁
 	BaseHelp = HelpLines;
 }
 
@@ -208,9 +206,8 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 	}
 	// 導演要一眼看得出有沒有讀到：裝置名稱、每根軸的數值、按著的鍵
 	if (Sticks.empty()) { const FString Bad = Devices ? Devices->Problem() : FString(); HelpLines.Add(Bad.IsEmpty() ? TEXT("搖桿：沒有讀到任何手把或搖桿（插上 USB 或連上藍牙後約 3 秒會出現）") : FString::Printf(TEXT("搖桿：%s"), *Bad)); }
-	// 左上角的資料和說明：起飛後 10 秒、搖桿插拔後 6 秒自己收起，F2 叫回來，暫停時一直在。自動測試、錄影只留 FPS 和抬頭顯示【提案】
-	if (bReady && int32(Sticks.size()) != StickCount && !bUnfocusedOk) HelpUntil = FMath::Max(HelpUntil, Now + 6);
-	StickCount = int32(Sticks.size()); bShowHelp = !(Menu.IsValid() && Menu->Page() != EAzrPage::None) && (bHelpPinned || Now < HelpUntil || (!bReady && !bUnfocusedOk));
+	// 左上角的資料（時刻、天氣、太陽、搖桿讀數）：只有按 F2 才出現，再按收起
+	bShowHelp = bHelpPinned && !(Menu.IsValid() && Menu->Page() != EAzrPage::None);
 	for (const azr::StickState& S : Sticks) HelpLines.Add(TEXT("搖桿：") + FString(UTF8_TO_TCHAR(azr::Describe(S).c_str())));
 	if (Wizard.Active())
 	{
@@ -264,7 +261,7 @@ void AAzrJetPawn::FreeMouse(bool bOn)
 
 void AAzrJetPawn::Launch()
 {
-	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0; if (bReady) HelpUntil = FPlatformTime::Seconds() + 10;
+	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0;
 	if (Sound) { Sound->PauseMusic(false); Sound->Music(0, .4); } SongAt = FPlatformTime::Seconds() + .4;      // 網頁版出擊：0.4 秒淡出標題曲，再接關卡的第一首
 }
 
@@ -425,7 +422,7 @@ void AAzrJetPawn::ReadKeys(float Dt)
 	if (Hit(Key(TEXT("view")))) Chase.noseView = !Chase.noseView;
 	if (Hit(Key(TEXT("debug")))) TogglePanel();
 	if (Hit(EKeys::BackSpace)) Respawn(true);
-	if (Hit(EKeys::F2)) { bHelpPinned = !bShowHelp; HelpUntil = 0; }
+	if (Hit(EKeys::F2)) bHelpPinned = !bHelpPinned;
 	if (Hit(EKeys::F3)) bHud = !bHud;
 	if (const int Turn = (Down(EKeys::RightBracket) ? 1 : 0) - (Down(EKeys::LeftBracket) ? 1 : 0)) TurnClock(Turn * .5 * Dt);
 }
@@ -448,7 +445,7 @@ bool AAzrJetPawn::Waiting()
 	if (Load.Stuck() && !bLoadStuck) UE_LOG(LogTemp, Error, TEXT("讀取卡住：%s"), *T.Replace(TEXT("\n"), TEXT("　"))); bLoadStuck = Load.Stuck();
 	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
 	if (!bDone) return true;
-	bReady = true; StatusUntil = 0; if (!bUnfocusedOk) HelpUntil = N.sec + 10; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
+	bReady = true; StatusUntil = 0; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
 	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); if (Sound) Sound->Music(7); }
 	return false;
 }
