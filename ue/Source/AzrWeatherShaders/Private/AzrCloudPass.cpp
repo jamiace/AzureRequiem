@@ -74,7 +74,8 @@ static TAutoConsoleVariable<int32> CVarStats(TEXT("azr.CloudPass.Stats"), 0, TEX
 static TAutoConsoleVariable<float> CVarUnder(TEXT("azr.CloudPass.UnderShade"), 1.f, TEXT("太陽 8 度以上、在雲底下飛時，曬不到太陽的空氣扣掉直接照到的那份光（不然海平線上會堆出一條亮白帶）：1＝照量到的扣、0＝不扣"), ECVF_RenderThreadSafe);
 // 太陽低時，鏡頭和島、海、雲之間的空氣收薄成幾成（引擎的 Aerial Perspective View Distance Scale）。日落的霧要濃，天空和海平線才有粉紫；同一份霧蓋在島和海上，島就亮成一片灰綠，認可的日落 08 島是接近黑的（16/24/40）。
 // 導演程式每格讀這個值去設大氣，這裡拿同一個值去扣雲底的空氣。太陽 10 度以上 1（照舊），4 度以下用這個值；鏡頭 1,000～3,000 m 之間漸漸不收：高空看幾百公里外的雲，空氣要照算，不然太陽下方一片死白【提案】
-static TAutoConsoleVariable<float> CVarAirLow(TEXT("azr.AirLow"), 0.3f, TEXT("太陽 4 度以下，鏡頭前的空氣收薄成幾成；10 度以上不收。1＝照舊"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarAirLow(TEXT("azr.AirLow"), 0.3f, TEXT("太陽 4 度以下，島、近海前面的空氣收薄成幾成；10 度以上不收。1＝照舊"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarAirMountain(TEXT("azr.CloudPass.AirMountain"), 0, TEXT("1＝太陽 8 度以下時，山影裡的空氣也照不到太陽（山壁不透橘光）；要 azr.IsleShadowMap 1 或 2 才有山影圖。0＝不查"), ECVF_RenderThreadSafe);
 static std::atomic<float> GCloudOpen{1.f};
 float AzrCloudOpen() { return GCloudOpen.load(); }
 static TAutoConsoleVariable<int32> CVarUnderSky(TEXT("azr.CloudPass.UnderShadeSky"), 1, TEXT("天空拍攝（海面倒影）也照 UnderShadeLow 扣掉曬不到太陽的空氣：1＝扣，海映到的天才和看到的天同色；0＝以前那樣（日落後滿天灰雲，海卻映成棕橘色）"), ECVF_RenderThreadSafe);
@@ -431,6 +432,13 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER(FVector2f, UnderScat)
 		SHADER_PARAMETER(FVector3f, AirR)
 		SHADER_PARAMETER(FVector4f, AirM)
+		SHADER_PARAMETER_TEXTURE(Texture2D, MtA)
+		SHADER_PARAMETER_TEXTURE(Texture2D, MtB)
+		SHADER_PARAMETER(FVector4f, MtBox)
+		SHADER_PARAMETER(FVector4f, MtAxA)
+		SHADER_PARAMETER(FVector4f, MtAxB)
+		SHADER_PARAMETER(FVector2f, MtCam)
+		SHADER_PARAMETER(float, MtMix)
 		SHADER_PARAMETER(float, CamZ)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, AirTex)
 		SHADER_PARAMETER_SAMPLER(SamplerState, AirSmp)
@@ -480,6 +488,13 @@ class FAzrCloudAirCS : public FGlobalShader
 		SHADER_PARAMETER(FVector2f, UnderScat)
 		SHADER_PARAMETER(FVector3f, AirR)
 		SHADER_PARAMETER(FVector4f, AirM)
+		SHADER_PARAMETER_TEXTURE(Texture2D, MtA)
+		SHADER_PARAMETER_TEXTURE(Texture2D, MtB)
+		SHADER_PARAMETER(FVector4f, MtBox)
+		SHADER_PARAMETER(FVector4f, MtAxA)
+		SHADER_PARAMETER(FVector4f, MtAxB)
+		SHADER_PARAMETER(FVector2f, MtCam)
+		SHADER_PARAMETER(float, MtMix)
 		SHADER_PARAMETER(float, CamZ)
 		SHADER_PARAMETER(FVector3f, CamM)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShA)
@@ -556,6 +571,7 @@ struct FState
 	FTextureReferenceRHIRef Tex[8];      // 最後兩張（VolSun、VolHi2）可以沒有
 	FTextureRHIRef Fx[2];      // 給半透明特效讀的雲：顏色和透過率、距離
 	FTextureRHIRef Sh[2];      // 雲影圖上一張、這一張（耶穌光）
+	FTextureRHIRef Mt[2];      // 島影圖
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux, Flow;
 	int32 FlowZ = 0;      // 下一格從第幾層更新
 	TRefCountPtr<IPooledRenderTarget> Thr; int32 ThrRow = 0; float ThrKind = 0.f; FVector3f ThrSun = FVector3f::ZeroVector; FVector2D ThrAt = FVector2D::ZeroVector; FRHITexture* ThrFrom[2] = {};      // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）、是照什麼算的
@@ -652,6 +668,15 @@ void RenderSeaSky(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View
 //   三色分開：直接照到的偏紅、彈來彈去的偏藍，彈來彈去的不扣。以前三色一起扣，日落海平線兩側剩死橘、白天變灰棕
 //   白天（太陽 8 度以上）只在雲底附近以下（1,100～1,450 m 漸出）才扣：導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
 #include "AzrAirDirect.inc"
+// 山影圖。太陽 8～6 度漸入，跟低太陽那份扣光一樣【提案】
+template <class TParam> void FillMountain(TParam* X, const FVector& Cam)      // Cam＝鏡頭（北、東、高，m）
+{
+	const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
+	const bool bOn = CVarAirMountain.GetValueOnRenderThread() > 0 && G.In.MtBox.W > 0.f && G.Mt[0] && G.Mt[1] && El < 8.0;
+	X->MtA = bOn ? G.Mt[0].GetReference() : GBlackTexture->TextureRHI.GetReference(); X->MtB = bOn ? G.Mt[1].GetReference() : GBlackTexture->TextureRHI.GetReference();
+	X->MtBox = G.In.MtBox; X->MtBox.W = bOn ? float(1.0 - FMath::SmoothStep(6.0, 8.0, El)) : 0.f;
+	X->MtAxA = G.In.MtAx[0]; X->MtAxB = G.In.MtAx[1]; X->MtMix = G.In.MtMix; X->MtCam = FVector2f(float(Cam.X), float(Cam.Y));
+}
 template <class TParam> void FillUnder(TParam* X, double CamZ, double AirZ = -1.0)      // AirZ＝真的鏡頭高度（空氣收薄幾成照它）；沒給就同 CamZ
 {
 	const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
@@ -664,7 +689,8 @@ template <class TParam> void FillUnder(TParam* X, double CamZ, double AirZ = -1.
 	static const FVector4f DuskLit[2] = {FVector4f(.02f, .02f, .05f, .1f), FVector4f(.25f, .5f, .75f, .95f)};
 	X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
 	for (int32 I = 0; I < 15; I++) { X->UnderK[I] = FVector4f(0.f, 0.f, 0.f, float(K)); for (int32 J = 0; J < 3; J++) X->UnderK[I][J] = float(K * FMath::Lerp(kAirDirect[Row][1 + I * 3 + J], kAirDirect[Row + 1][1 + I * 3 + J], RowT)); }
-	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, FMath::Max(Ss(4.0, 10.0, El), Ss(1000.0, 3000.0, AirZ < 0.0 ? CamZ : AirZ)))) / 100.0);      // 同 AzrWeatherDirector.cpp 的 AirScale
+	X->UnderK[2].W = float(1.0 - Ss(5.0, 8.0, El));      // 太陽旁邊的雲洞少扣（AzrP_AirShade 的 seen）
+	X->UnderK[1].W = float(FMath::RoundToDouble(100.0 * FMath::Lerp(double(FMath::Clamp(CVarAirLow.GetValueOnRenderThread(), 0.02f, 1.f)), 1.0, FMath::Max(Ss(4.0, 10.0, El), Ss(1000.0, 3000.0, AirZ < 0.0 ? CamZ : AirZ)))) / 100.0);
 	// 太陽低時疏雲少扣、厚雲照扣（取次方）：兩張認可的日落沒扣過這份，照量到的扣，海平線兩側太暗【提案】。同 light.py 的 LITSOFT
 	const float Soft = float(1.0 - 0.7 * (1.0 - Ss(5.0, 8.0, El)) * Ss(0.6, 0.9, G.Open));      // 只給疏雲（G.Open＝天光穿得過幾成：認可的兩片 .92、.97）；厚雲（試作6 .53）放軟的話，太陽被擋住了，下面的空氣和島還是一團橘
 	for (int32 I = 0; I < 8; I++) X->UnderLit[I >> 2][I & 3] = FMath::Lerp(DuskLit[I >> 2][I & 3], FMath::Pow(G.Lit[I >> 2][I & 3], Soft), float(Ss(0.2, 1.2, El)));
@@ -1263,14 +1289,14 @@ void Render(FPostOpaqueRenderParameters& P)
 		X->RingAS = bRing ? GB.RegisterExternalTexture(G.Ring[0].Soft) : None; X->RingBS = bRing ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
 		X->RingV = FVector4f(bRing ? 1.f : 0.f, G.RingMix, kRingStep * kRingH, 0.f); X->RingTop = FVector2f(G.Ring[0].Top, G.Ring[1].Top);
 	}
-	FillUnder(X, Cam.Z);
+	FillUnder(X, Cam.Z); FillMountain(X, Cam);
 	X->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); X->AirSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->AirSize = FVector2f::ZeroVector; { static const IConsoleVariable* Fast = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.FastApplyOnOpaque")); X->AirSame = Fast && Fast->GetInt() > 0 ? 1.f : 0.f; }
 	if (X->UnderK[0].W > 0.f && CVarAirTable.GetValueOnRenderThread() > 0)
 	{
 		const FIntVector D(FMath::DivideAndRoundUp(Size.X, 8), FMath::DivideAndRoundUp(Size.Y, 4), 15);
 		FRDGTextureRef Air = GB.CreateTexture(FRDGTextureDesc::Create3D(D, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudAir"));
 		FAzrCloudAirCS::FParameters* A = GB.AllocParameters<FAzrCloudAirCS::FParameters>();
-		A->View = C.View; A->ViewMin = R.Min; for (int32 I = 0; I < 15; I++) A->UnderK[I] = X->UnderK[I]; A->UnderL = X->UnderL; for (int32 I = 0; I < 2; I++) A->UnderLit[I] = X->UnderLit[I]; A->UnderScat = X->UnderScat; A->AirR = X->AirR; A->AirM = X->AirM; A->CamZ = X->CamZ; A->CamM = C.CamM; A->OutAir = GB.CreateUAV(Air); A->AirDim = FUintVector3(D.X, D.Y, D.Z); A->AirView = FVector2f(Size);
+		A->View = C.View; A->ViewMin = R.Min; for (int32 I = 0; I < 15; I++) A->UnderK[I] = X->UnderK[I]; A->UnderL = X->UnderL; for (int32 I = 0; I < 2; I++) A->UnderLit[I] = X->UnderLit[I]; A->UnderScat = X->UnderScat; A->AirR = X->AirR; A->AirM = X->AirM; A->CamZ = X->CamZ; A->CamM = C.CamM; A->MtA = X->MtA; A->MtB = X->MtB; A->MtBox = X->MtBox; A->MtAxA = X->MtAxA; A->MtAxB = X->MtAxB; A->MtCam = X->MtCam; A->MtMix = X->MtMix; A->OutAir = GB.CreateUAV(Air); A->AirDim = FUintVector3(D.X, D.Y, D.Z); A->AirView = FVector2f(Size);
 		const bool bRays = CVarRays.GetValueOnRenderThread() > 0 && G.Sh[0] && G.Sh[1] && G.In.ShW.Y > 0.f;
 		A->ShA = A->ShB = GSystemTextures.GetBlackDummy(GB); A->ShSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); A->ShC = G.In.ShC; A->ShW = FVector4f(0.f, 0.f, 0.f, 0.f);
 		if (bRays)
@@ -1338,11 +1364,12 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	if (In.bOn && !GVel) GVel = FSceneViewExtensions::NewExtension<FAzrCloudVelocityExtension>();
 	FTextureRenderTargetResource* const FxRes[2] = {In.FxCover ? In.FxCover->GameThread_GetRenderTargetResource() : nullptr, In.FxDist ? In.FxDist->GameThread_GetRenderTargetResource() : nullptr};
 	FTextureRenderTargetResource* const ShRes[2] = {In.Sh[0] ? In.Sh[0]->GameThread_GetRenderTargetResource() : nullptr, In.Sh[1] ? In.Sh[1]->GameThread_GetRenderTargetResource() : nullptr};
-	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref, HideRes, FxA = FxRes[0], FxB = FxRes[1], S0 = ShRes[0], S1 = ShRes[1]](FRHICommandListImmediate&)
+	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref, MtA = In.Mt[0] ? In.Mt[0]->GetResource() : nullptr, MtB = In.Mt[1] ? In.Mt[1]->GetResource() : nullptr, HideRes, FxA = FxRes[0], FxB = FxRes[1], S0 = ShRes[0], S1 = ShRes[1]](FRHICommandListImmediate&)
 	{
 		FTextureRHIRef H = HideRes ? FTextureRHIRef(HideRes->GetRenderTargetTexture()) : nullptr; if (H != G.Hide) { G.Hide = H; G.bHideClear = false; }
 		G.In = Copy; G.NewSun = Copy.SunDir; G.NewAway = Copy.AwayB; if (G.bHold) { G.In.SunDir = G.HoldSun; G.In.AwayB = G.HoldAway; }
 		G.Fx[0] = FxA ? FxA->GetRenderTargetTexture() : nullptr; G.Fx[1] = FxB ? FxB->GetRenderTargetTexture() : nullptr;
+		G.Mt[0] = MtA ? MtA->TextureRHI : nullptr; G.Mt[1] = MtB ? MtB->TextureRHI : nullptr;
 		G.Sh[0] = S0 ? S0->GetRenderTargetTexture() : nullptr; G.Sh[1] = S1 ? S1->GetRenderTargetTexture() : nullptr;
 		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];
 		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }

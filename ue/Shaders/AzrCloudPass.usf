@@ -189,7 +189,7 @@ float4 AirM;           // 霧散射多少；w＝往前散的程度
 float AzrP_Lit(float z) { const float i = clamp(z / AZRP_LITZ, 0.0, 6.999); const uint k = uint(i); return z > AZRP_LITTOP ? 1.0 : lerp(UnderLit[k >> 2][k & 3], UnderLit[(k + 1) >> 2][(k + 1) & 3], i - k); }
 // 這一段空氣要扣掉幾成光。lit＝這裡直接照到幾成。漏下來的光四面八方都有，不像陽光有方向：背太陽看，陽光本來就散得少，漏下來的光補得多；朝太陽看，霧把陽光往前散得很亮，漏下來的幾乎補不上。
 //   （少了這一份，朝北的海平線會比雲底暗、髒，12-27。）同 light.py 的 airshade
-float3 AzrP_Under(float3 dir, float z, float lit)
+float3 AzrP_Under(float3 dir, float z, float lit, float mt)
 {
 	const float mu = dot(dir, UnderL), g = AirM.w;
 	const float3 q = (AirR + AirM.rgb) / max(AirR * (0.75 * (1.0 + mu * mu)) + AirM.rgb * ((1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5)), 1e-6);
@@ -198,7 +198,8 @@ float3 AzrP_Under(float3 dir, float z, float lit)
 	const uint i = min(uint(a), 3u), k = min(uint(u), 1u) * 5u + i;
 	const float3 sun = lerp(lerp(UnderK[k].rgb, UnderK[k + 1].rgb, a - i), lerp(UnderK[k + 5].rgb, UnderK[k + 6].rgb, a - i), u - min(uint(u), 1u));
 	// 後一項：天空彈來彈去的光（偏藍）也要穿過雲才到得了雲底。只扣陽光那份的話，厚雲底下剩一層青綠的空氣（12-27，17:58）
-	return sun * saturate(1.0 - lit - UnderScat.x * q) + (UnderK[0].w - sun) * ((1.0 - UnderScat.y) * (1.0 - smoothstep(700.0, 1600.0, z)));
+	// mt＝這段空氣有幾成在山影外。山影裡直射光整份扣掉，不是再疊著雲扣一次；四面八方來的光（後一項）不變
+	return sun * lerp(1.0, saturate(1.0 - lit - UnderScat.x * q), mt) + (UnderK[0].w - sun) * ((1.0 - UnderScat.y) * (1.0 - smoothstep(700.0, 1600.0, z)));
 }
 // 扣掉陽光後剩下的是彈來彈去的光，顏色和背太陽的天差不多：紅、綠至少要有藍的 M 倍。以前是每色最多扣八成，太陽正前方的紅太亮，剩兩成還是一團橘紅貼在厚雲前面；海又扣到見底，海平線下剩一條深藍綠（12-27，17:58）
 //   I＝沒扣之前、shade＝要扣的、M＝背太陽 20 度高的天（藍色當 1）。只有扣掉三到七成以上的地方才管，藍天不動
@@ -324,14 +325,13 @@ float3 AzrP_CubeShade(float3 dir, float T, float tCloud, float3 Lum)
 	[loop] for (int i = 0; i < 14; i++)
 	{
 		const float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = 300000.0 * b * b, t = 0.5 * (t0 + t1), z = dir.z * t; if (z > AZRP_LITTOP) break;
-		const float3 I = AzrP_CubeAir(dir, t1).rgb; const float3 cover = AzrP_Under(dir, z, AzrP_Lit(z));
+		const float3 I = AzrP_CubeAir(dir, t1).rgb; const float3 cover = AzrP_Under(dir, z, AzrP_Lit(z), 1.0);
 		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * cover; front += dI * f; back += dI * (1.0 - f); prev = I;
 	}
 	const float3 m = AzrP_CubeAir(normalize(float3(-UnderL.xy, 0.36)), 300000.0).rgb, M = m / max(m.b, 1e-9);
 	const float3 all = front + back;
 	// 鏡頭前的空氣收薄時，天空本身沒有收薄：照透過幾成換算回整份
-	const float Ts = AzrP_CubeAir(dir, 300000.0).a, full = UnderK[1].w < 0.999 ? (1.0 - pow(saturate(Ts), 1.0 / max(UnderK[1].w, 0.01))) / max(1.0 - Ts, 1e-4) : 1.0;
-	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M) + AzrP_Keep(all, max(prev, all), M) * (T * full);
+	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M) + AzrP_Keep(all, max(prev, all), M) * T;
 }
 float3 AzrP_CubeDir(uint f, float2 u) { return f == 0 ? float3(1.0, -u.y, -u.x) : f == 1 ? float3(-1.0, -u.y, u.x) : f == 2 ? float3(u.x, 1.0, u.y) : f == 3 ? float3(u.x, -1.0, -u.y) : f == 4 ? float3(u.x, -u.y, 1.0) : float3(-u.x, -u.y, -1.0); }
 #endif
@@ -957,6 +957,24 @@ float AzrP_SoftDist(int2 px)
 // 雲底下的空氣曬不到太陽，要扣掉多少光。大氣那份光是照「天上沒有雲」算的：在雲底下平看，視線在暗處穿過一百多公里，卻整段都算成曬到太陽，海平線上就堆出一條亮白帶（導演 12-26）。
 //   沿視線一段一段走，每一段空氣照它的高度曬不到幾成扣。同 tools/ue/sunlight/light.py 的 airshade，改了要一起改
 #define AZRP_AIRN 14
+#include "/Project/AzrWeather/AzrIsleShadow.ush"
+// 太陽低時山影裡的空氣也照不到太陽。引擎的空氣不知道有山，太陽在山後面時，山壁前面的空氣照樣亮橘，像光穿過山（12-27，400 ft 17:50）
+//   山影讀島影那兩張圖（AzrIslandShadowMap.cpp，固定在世界上），不另外算。MtBox.w＝用幾成，0＝不查
+Texture2D MtA;
+Texture2D MtB;
+float4 MtBox;
+float4 MtAxA;
+float4 MtAxB;
+float2 MtCam;          // 鏡頭在哪（北、東，m；沒扣風）
+float MtMix;
+// 視線上 t0～t1（m）這段空氣有幾成在山影外。遠的一段長好幾公里，山影常只蓋到一半，所以段裡取六點
+float AzrP_MtOut(float3 dir, float t0, float t1)
+{
+	[branch] if (MtBox.w <= 0.0 || t0 > 60000.0) return 1.0;
+	float s = 0.0;
+	[loop] for (int k = 0; k < 6; k++) { const float t = lerp(t0, t1, (k + 0.5) / 6.0); s += AzrIsle_Lit(float3(MtCam + dir.xy * t, CamZ + dir.z * t) * 100.0, MtA, MtB, MtBox, MtAxA, MtAxB, MtMix); }
+	return lerp(1.0, s / 6.0, MtBox.w);
+}
 #if AZRP_AIR
 // 耶穌光：這裡（東、北、高，m）的空氣直接照到幾成太陽，讀海面和島也在用的雲影圖（AzrCloudShadowMap.cpp，兩張慢慢混）。雲縫漏得下來的地方不扣，光束就自己從雲縫放射下來，沒有畫任何東西。
 //   avg＝這個高度的平均：圖還沒畫好、蓋不到、太陽 3 度以下時用。圖裡最暗是 .31（雲散開的光，四面八方都有，不成光束），扣掉再放大回 0～1。同 tools/ue/sunlight/light.py 的 shaft
@@ -999,7 +1017,7 @@ void AirCS(uint2 px : SV_DispatchThreadID)
 		const float a = float(i) / AZRP_AIRN, b = float(i + 1) / AZRP_AIRN, t0 = 300000.0 * a * a, t1 = 300000.0 * b * b, t = 0.5 * (t0 + t1), z = CamZ + dir.z * t;
 		const float tc = lerp(t, lerp(t0, t1, jit), ShW.y);      // 查雲影的位置在段裡錯開，光束才不會一層一層；空氣多亮不錯開
 		bOut = bOut || (z > AZRP_LITTOP && dir.z > 0.0);
-		if (!bOut) { const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb; sum += max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_LitAt(float3(CamM.xy + dir.yx * tc, CamZ + dir.z * tc), AzrP_Lit(z))); prev = I; }
+		if (!bOut) { const float3 I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb; sum += max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_LitAt(float3(CamM.xy + dir.yx * tc, CamZ + dir.z * tc), AzrP_Lit(z)), AzrP_MtOut(dir, t0, t1)); prev = I; }
 		OutAir[uint3(px, i + 1)] = float4(sum, 0.0);
 	}
 }
@@ -1050,11 +1068,14 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float3 Lum, float tCloud, out 
 		float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = min(300000.0 * b * b, tEnd), t = 0.5 * (t0 + t1); if (t0 >= tEnd) break;
 		float z = CamZ + dir.z * t; if (z > AZRP_LITTOP && dir.z > 0.0) break;
 		const float3 I = AzrP_AirTo(cam, air * (t1 * 100.0)).rgb;
-		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_Lit(z)); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
+		const float f = saturate((tCloud - t0) / (t1 - t0)); const float3 dI = max(I - prev, 0.0) * AzrP_Under(dir, z, AzrP_Lit(z), AzrP_MtOut(dir, t0, t1)); front += dI * f; back += dI * (1.0 - f); prev = I;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
 	const float3 m = AzrP_SkyLum(normalize(float3(-UnderL.xy, 0.36))), M = m / max(m.b, 1e-9), sky = AzrP_SkyLum(look);
 	const float3 I = tEnd > 299000.0 ? sky : min(AzrP_AirTo(cam, air * (tEnd * 100.0)).rgb, AirSame > 0.5 ? 1.0e9 : sky);      // 沒扣之前這條視線的空氣；遠海不會比同一個方向的天空亮
-	float3 all = front + back; [branch] if (tEnd > 299000.0 && UnderK[1].w < 0.999) all = saturate(all / max(AzrP_AirTo(cam, air * (tEnd * 100.0)).rgb, 1e-9)) * sky;      // 鏡頭前的空氣收薄時，天空本身沒有收薄：照扣幾成換算
+	// 太陽旁邊從雲洞看得到天，那條空氣也就照得到太陽（同一個洞、差不多的方向），不扣；照整片雲的平均扣，洞裡的天會變藍，雲洞只剩一塊硬黃（12-27，17:58）。離太陽 5～35 度漸漸改回照平均扣
+	//   貼海平線 1～4 度內照平均扣：那裡是在雲底下橫著看幾百公里，不算洞。只在低太陽（UnderK[2].w）、背後是天空時。同 light.py 的 seen【提案】
+	const float el = degrees(asin(clamp(look.z, -1.0, 1.0))), seen = tEnd > 299000.0 ? UnderK[2].w * (1.0 - smoothstep(5.0, 35.0, degrees(acos(clamp(dot(look, UnderL), -1.0, 1.0))))) * smoothstep(1.0, 4.0, el) : 0.0;
+	const float3 all = (front + back) * (1.0 - seen);
 	Bg = AzrP_Keep(all, I, M) * T;
 	return AzrP_Keep(front * (1.0 - T), max(Lum, 0.0), M);
 }
@@ -1164,6 +1185,13 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 			const float top = max(max(D.r, D.g), D.b), k = 1.0 - smoothstep(0.25, 0.85, Out.a);
 			[branch] if (top * View.PreExposure > 8.0) { Out.rgb += D / top * (8.0 * m * k * Out.a); Out.a *= pow(0.8 / min(top * View.PreExposure, 65504.0), k); }      // 65504＝畫面格子存得下的最亮；後面那片天跟著淡掉的，由圓盤這份補滿
 		}
+	}
+	// 太陽低時，鏡頭和近處的島、海之間的空氣收薄（azr.AirLow）：日落的霧要濃，天空、海平線、雲前面才有粉紫；同一份霧蓋在島上，島就亮成一片灰綠，認可的日落 08、09 的島是暗的。
+	//   只換島和海前面這段，雲和天空前面的不動（收過，海平線的紅紫光沒了、變青灰）。引擎已經蓋上去的是「景 × 透過 ＋ 空氣的光」，這裡換成薄的那份；20～60 km 漸漸不收，遠海照樣接得上天
+	[branch] if (UnderK[1].w < 0.999 && Out.a > 0.001 && far < 60000.0)
+	{
+		const float4 A = AzrP_AirTo(cam, AzrP_AirDir(dir, far) * (far * 100.0)); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(UnderK[1].w, 1.0, smoothstep(20000.0, 60000.0, far)) - 1.0), air = (1.0 - tr * k) / (1.0 - tr);
+		Out.rgb += A.rgb * (Out.a * (air - k) * View.PreExposure); Out.a *= k; bg *= air;
 	}
 	Out.rgb -= (shade + bg) * View.PreExposure;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 }
