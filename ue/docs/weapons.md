@@ -46,7 +46,7 @@
 1. 打靶場飛的是正常那架 F-14，用正常的鎖定。網頁版打靶場另有一套簡化的飛機，沒鎖定也能射。
 2. 特殊兵裝共 8 種：QAAM、4AAM、HVAA、SAAM、EML、TLS、MPBM、NUKE，加上標準的 MSL、MSL-HS；`data/special-weapons.json` 那 26 款不做（導演 12-28 02:37、02:39）。網頁版在出擊前的畫面選，這裡放在暫停選單最上面一列【提案】：空戰裡改的下次出擊才換，其他時候馬上換。
 3. 選定目標的字沒有網頁版那一圈深綠色的影子：導演說過抬頭顯示不要黑框。
-4. 曳光彈照海面用一盞只照海的燈（打光頻道 2，照到 1,500 m【提案】）；網頁版寫在海的著色器裡，海面反光的樣子不會完全一樣。`azr.TracerSea 0` 可以關掉量時間，還沒在 ROG 量過。
+4. 爆炸、飛彈尾焰、曳光彈照海面：`AzrOceanV2.ush` 的 `AzrV2_PointLight`，照 `SeaLights.ts` 的算式和數字（漫射 .3、反光 30 次方 × 2、整體 × 3），在海的材質裡算。網頁版最多 4 盞，這裡取最亮的 2 盞。`azr.SeaLamps 0` 可以關掉量時間，還沒在 ROG 量過。改過要重建海的材質（`AZR_GROUND_ONLY=ocean_v2 build_ground_content.py`）。
 5. 飛行搖桿的武器按鍵是我們排的【提案】：扳機機砲，3、4、5、6 號鍵是飛彈、換目標、換兵裝、熱焰彈，按 B 可以自己設。
 6. Create（換地方重飛）和方向鍵左右（改時刻）在網頁版是雷達和僚機指令。雷達改用觸控板按下或鍵盤 M。空戰裡這幾個鍵照網頁版（`enemies.md`）。
 7. 核爆不會炸壞建築、燒焦樹，地上不會留彈坑：這一版沒有這些東西可以炸。
@@ -79,5 +79,5 @@
 ## 測試
 
 - `sh tools/ue/run-sim-parity.sh <暫存>`、`tools/ue/stick_test.cpp`
-- `-AzrRange` 直接從打靶場開始；`-AzrGunTest=pad`（模擬 DualSense 的原始報告）或 `=keys`（鍵盤事件）自動飛、鎖定、發射、開砲，記錄寫「武器測試」；`-AzrGunTest=arms -AzrArms=MPBM,EML` 兩格特殊兵裝各射一次
+- `-AzrRange` 直接從打靶場開始；`-AzrGunTest=pad`（模擬 DualSense 的原始報告）或 `=keys`（鍵盤事件）自動飛、鎖定、發射、開砲，記錄寫「武器測試」；`-AzrGunTest=arms -AzrArms=MPBM,EML` 兩格特殊兵裝各射一次；`-AzrTestNose` 一開始就用機鼻視角；空戰裡 `-AzrTestNuke=秒` 在正前方 9 公里引爆一顆核彈，`-AzrTestLineup` 把六架模型排在前面近看
 - 素材：`tools/ue/arms/make_arms.py`（來源是網頁版的模型）的輸出放在 `/mnt/project-files/Azure_Requiem/UE_武器/`，不進 repo；用 `AZR_ARMS_DIR` 指到那裡 → `ue/Scripts/build_arms.py`；曳光彈和尾焰要重跑 `AZR_F14_STEP=mat build_f14.py`；雷射點著的火苗多一張圖 `T_F14_FX_Flame.png`（共用資料夾 `UE_F14/`），要重跑 `AZR_F14_STEP=tex`

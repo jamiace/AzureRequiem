@@ -38,7 +38,7 @@ public:
 	// 曳光彈、飛彈尾焰、發光處：每一格由外面（Game/AzrCombat）整份重填，不在這裡推進
 	struct Tracer { P3 head, tail; }; std::vector<Tracer> tracers;      // 網頁最多畫 600 發
 	struct Jet { P3 tail, back; double rad = .12, len = 1; }; std::vector<Jet> jets;      // 飛彈火箭尾焰：尾端、往後的方向、彈體粗細、長短（每格 .85～1.15 抖動）
-	struct Lamp { P3 p; float r = 1, g = 1, b = 1; double cd = 0, range = 0; bool ground = false, sea = false; }; std::vector<Lamp> lamps;      // cd＝網頁的光強；ground＝也照地面、海、機身（只有最近兩枚飛彈），其餘只照雲；sea＝另外照海（曳光彈，不照機身和地面）
+	struct Lamp { P3 p; float r = 1, g = 1, b = 1; double cd = 0, range = 0; bool ground = false; }; std::vector<Lamp> lamps;      // cd＝網頁的光強；ground＝也照地面、海、機身（只有最近兩枚飛彈），其餘只照雲；sea＝另外照海（曳光彈，不照機身和地面）
 
 	struct Slug { P3 head, tail; }; std::vector<Slug> slugs;      // 電磁砲的光條
 	struct Beam { P3 s, e; double power = 0, back = 0; }; std::vector<Beam> beams;      // 雷射：砲口、落點、強度；back＝看不到自機的視角往後補幾公尺

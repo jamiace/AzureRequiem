@@ -86,6 +86,8 @@ void AAzrWeatherDirector::UpdateCloudLamps()
 		const double Reach = L.Range > 0.0 ? FMath::Max(900.0, L.Range * 6.0) : 0.0;
 		LampAt[I] = FVector4f(float(L.Pos.Y / 100.0 - WindOffsetYM), float(L.Pos.X / 100.0 - WindOffsetXM), float(L.Pos.Z / 100.0), float(FMath::Max(1200.0, Reach * 1.5)));
 		Lamp[I] = FVector4f(L.Rgb.R, L.Rgb.G, L.Rgb.B, 0.f) * 3.f;      // 3＝uSeaPLGain
+		SeaAt[I] = FLinearColor(float(L.Pos.X / 100.0), float(L.Pos.Y / 100.0), float(L.Pos.Z / 100.0), float(Reach));
+		SeaRgb[I] = L.Rgb * float(3.0 * DisplayWhite());
 	}
 	CloudLamps.Reset();
 }
@@ -111,7 +113,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	}
 
 	const bool bWas = bDisturb;
-	bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
+	bWarmNuke = bWarmDisturb; bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
 	int32 Slot = 0;
@@ -155,10 +157,11 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
 void AAzrWeatherDirector::PushNukeShow()
 {
-	if (CloudNukes.Num() == 0 && !bNukeShown) return;
-	bNukeShown = CloudNukes.Num() > 0;
+	const bool bWarm = bWarmNuke && CloudNukes.Num() == 0; if (CloudNukes.Num() == 0 && !bNukeShown && !bWarm) return;
+	bNukeShown = CloudNukes.Num() > 0 || bWarm;
 	FAzrNukeInput In;
 	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
+	if (bWarm) In.Shots.Add({FVector::ZeroVector, 1.0, 0.0, true});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
 	// 煙受的光、遠方霧、濕度：網頁版的天氣預設，加上隨太陽高度變暗的整段算式（AzrWebSkyBlend.h）。陰天、霧網頁版沒有，用多雲那組【提案】

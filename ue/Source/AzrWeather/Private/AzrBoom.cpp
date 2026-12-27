@@ -14,7 +14,6 @@ using namespace azrw::fx;
 using FxSim = azrw::fx::Sim;
 
 // 飛彈尾煙從正後方看，幾百團煙疊在同一處，成了一顆平滑的球（網頁版也是）。1：每團照視線和煙的夾角變淡，疊起來和從旁邊看差不多濃
-static TAutoConsoleVariable<int32> CVarTracerSea(TEXT("azr.TracerSea"), 1, TEXT("曳光彈的光照不照海面（一盞只照海的燈）；0＝關，量時間用"));
 static TAutoConsoleVariable<int32> CVarTrailThin(TEXT("azr.TrailThin"), 0, TEXT("飛彈尾煙順著看：0＝照網頁版（疊成一顆球）；1＝變薄，看得到後面的爆炸【提案】；2＝拍對照用，每 10 格輪流"));
 
 static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
@@ -47,8 +46,6 @@ AAzrBoom::AAzrBoom()
 		UPointLightComponent* L = CreateDefaultSubobject<UPointLightComponent>(*FString::Printf(TEXT("Motor%d"), I)); L->SetupAttachment(Mesh); L->SetUsingAbsoluteLocation(true); L->SetMobility(EComponentMobility::Movable);
 		L->IntensityUnits = ELightUnits::Candelas; L->bUseInverseSquaredFalloff = true; L->AttenuationRadius = 14000; L->SetCastShadows(false); L->LightColor = FColor(0xff, 0x70, 0x30); L->SetVisibility(false); Motor.Add(L);
 	}
-	SeaGlow = CreateDefaultSubobject<UPointLightComponent>(TEXT("SeaGlow")); SeaGlow->SetupAttachment(Mesh); SeaGlow->SetUsingAbsoluteLocation(true); SeaGlow->SetMobility(EComponentMobility::Movable); SeaGlow->IntensityUnits = ELightUnits::Candelas; SeaGlow->bUseInverseSquaredFalloff = true;
-	SeaGlow->AttenuationRadius = 150000; SeaGlow->SetCastShadows(false); SeaGlow->LightColor = FColor(0xff, 0xc2, 0x7a); SeaGlow->LightingChannels.bChannel0 = false; SeaGlow->LightingChannels.bChannel2 = true; SeaGlow->SetVisibility(false);      // 照到 1,500 m【提案】：網頁沒有上限，再遠亮度剩不到近處的萬分之一
 }
 
 bool AAzrBoom::Build(UTextureRenderTargetCube* Env)
@@ -72,17 +69,14 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		const double Away = FMath::Max(60.0, (FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) - CamM).Size()), Cap = 3 * Away * Away * (bHush ? 1 : FMath::Pow(FMath::Max(1.0, Away / 150), 4));      // 在雲裡擦撞、墜毀時火光就在鏡頭旁邊，照雲會整片全白：150 m 內收小，400 m 外照舊【提案】
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(FMath::Min(2.5e6 * Sim.flashS, Cap) * FMath::Square(1 - Sim.flashT)));
 	}
-	int32 NMotor = 0; bool bSea = false; const bool bSeaOn = CVarTracerSea.GetValueOnGameThread() != 0;
+	int32 NMotor = 0;
 	for (const FxSim::Lamp& L : Sim.lamps)
 	{
 		const FVector At = FVector(L.p.x, L.p.y, L.p.z) * 100; if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(At, FLinearColor(L.r, L.g, L.b) * float(L.cd), L.range);
-		if (L.sea && bSeaOn && !bSea) { bSea = true; SeaGlow->SetWorldLocation(At); SeaGlow->SetIntensity(float(L.cd * 3 * White)); }      // × 3：SeaLights.ts 的 uSeaPLGain
 		if (L.ground && NMotor < Motor.Num()) { Motor[NMotor]->SetWorldLocation(At); Motor[NMotor]->SetIntensity(float(L.cd * White)); Motor[NMotor++]->SetVisibility(true); }
 	}
 	if (bPrewarm) for (; NMotor < Motor.Num(); NMotor++) { Motor[NMotor]->SetWorldLocation((CamM + Rot.Vector() * 40) * 100); Motor[NMotor]->SetIntensity(1e-3f); Motor[NMotor]->SetVisibility(true); }
 	for (; NMotor < Motor.Num(); NMotor++) Motor[NMotor]->SetVisibility(false);
-	if (bPrewarm && bSeaOn && !bSea) { bSea = true; SeaGlow->SetWorldLocation(FVector(CamM.X, CamM.Y, FMath::Min(CamM.Z, 300.0)) * 100); SeaGlow->SetIntensity(1e-3f); }
-	SeaGlow->SetVisibility(bSea);
 	// 等開場時火光也先亮著（亮到看不出來）：照地面的燈、照雲的那一版著色器都是有燈才用到，不先畫，第一次爆炸會卡 3 秒多（12-27 ROG）
 	if (bPrewarm)
 	{
