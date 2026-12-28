@@ -81,14 +81,14 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, x = (d - K0.x) / K0.y, band = exp(-x * x * 2.0) * (x < 0.0 ? 1.0 : 0.7) + 0.25 * exp(-max(0.0, -x) * 0.35) * step(x, 0.0);
 	const float n = AzrN_N2(float2(ang * 40.0, d / 90.0)) * 0.6 + AzrN_N2(float2(ang * 140.0, d / 25.0)) * 0.4; a = K0.z * band * (0.45 + 0.75 * n); c = float3(0.93, 0.95, 0.97);
 #elif AZRN_KIND == K_SHELL
-	const float mu = abs(dot(normalize(I.N.xyz), V)), rim = pow(1.0 - mu, 5.0), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
-	a = K0.x * (rim * 0.30 + 0.02 + AzrN_S(0.12, 0.0, I.P.y) * 0.35) * (0.55 + 0.9 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(0.96, 0.97, 1.0), float3(1.0, 0.78, 0.55), K0.z * K0.z * 0.6); a = min(a, 0.9);      // 真的衝擊波在空中幾乎看不見，只有邊緣淡淡一圈：比網頁版淡，也不染橘，不然像一顆泡泡
+	const float mu = abs(dot(normalize(I.N.xyz), V)), rim = pow(1.0 - mu, 2.6), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
+	a = K0.x * (rim * 0.13 + 0.01 + AzrN_S(0.12, 0.0, I.P.y) * 0.35) * (0.55 + 0.9 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(0.96, 0.97, 1.0), float3(1.0, 0.78, 0.55), K0.z * K0.z * 0.6); a = min(a, 0.9);      // 真的衝擊波在空中幾乎看不見，只有邊緣淡淡一圈：比網頁版淡，也不染橘，不然像一顆泡泡
 #else
-	const float r = dot(I.P.xy, I.P.xy); c = float3(1.0, 0.98, 0.94) * (K0.x * (9.5 * exp(-r * 105.0) + 2.15 * exp(-r * 11.0) + 0.67 * exp(-r * 4.4)) * (1.0 - AzrN_S(0.47, 1.0, r)));
+	const float r = dot(I.P.xy, I.P.xy); c = (float3(1.0, 0.98, 0.94) * (K0.x * (9.5 * exp(-r * 105.0) + 2.15 * exp(-r * 11.0) + 0.67 * exp(-r * 4.4))) + lerp(float3(1.0, 0.95, 0.85), float3(1.0, 0.56, 0.24), K0.z) * (K0.y * (3.0 * exp(-r * 40.0) + 2.2 * exp(-r * 9.0)))) * (1.0 - AzrN_S(0.47, 1.0, r));
 #endif
 	const float cv = AzrN_Cloud(int2(I.Pos.xy), dist), hz = AzrN_S(Haze.w * 0.4, HazeEnd, dist) * 0.92;
 #if AZRN_KIND == K_FLASH
-	Out = float4(AzrN_Out(c * ((1.0 - cv) * (1.0 - hz))), 0.0);
+	Out = float4(AzrN_Out(c * ((1.0 - cv * 0.55) * (1.0 - hz))), 0.0);      // 光暈會透過雲：雲從裡面亮起來
 #else
 	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = float4(0.0, 0.0, 0.0, Out.a);
 #endif
@@ -121,7 +121,7 @@ float AzrN_Worley(float3 p, int n) { const int3 i = int3(floor(p)); float m = 9.
 Texture3D<float> NoiseTex;
 SamplerState NoiseSmp;
 Texture2D SceneDepth;
-float4 V[5];      // t alt H A｜a Rb rs top｜surgeR surgeH heat bell｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、0
+float4 V[5];      // t alt H A｜a Rb rs top｜surgeR surgeH heat bell｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、被風拉歪多少
 float3 CenterM;      // 爆心正下方的海面（東、北、高，m，相對於鏡頭）
 float3 SunDir;
 float NvNoise(float3 p) { return NoiseTex.SampleLevel(NoiseSmp, p, 0.0); }
@@ -131,7 +131,7 @@ void VolPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float Fa
 	ResolvedView = ResolveView(); const float2 at = SvPos.xy * V[4].y + ResolvedView.ViewRectMin.xy; const float3 cam = ResolvedView.TranslatedWorldCameraOrigin;
 	const int2 px = int2(at); float dz = 1.0; for (int k = 0; k < 4; k++) dz = min(dz, SceneDepth.Load(int3(px + int2(k & 1, k >> 1) - 1, 0)).r);      // 取最遠的：飛機的輪廓留給合成那一步切
 	const float3 d = normalize(SvPositionToTranslatedWorld(float4(at, 0.5, 1.0)) - cam); const float tmax = length(SvPositionToTranslatedWorld(float4(at, max(dz, 1e-12), 1.0)) - cam) * 1e-5;
-	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.bell = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z;
+	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.bell = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z; N.lean = V[4].w;
 	FNvLight L; L.sunDir = SunDir; const float K = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
 	const float3 dn = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, -1, 1))), 0.0) * View.SkyLightColor.rgb;
 	L.sun = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (2.0 * K); L.sky = up * (K * 1.33); L.gnd = dn * (K * 1.33); L.fire = V[4].x;

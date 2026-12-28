@@ -15,7 +15,9 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	const auto set = [&](NukeShape& s, double z, double sx, double sy, double sz) { s.on = true; s.e = ce; s.n = cn; s.z = z - camZ; s.sx = sx; s.sy = sy; s.sz = sz; };
 	const auto k = [](float* v, double a, double b = 0, double c = 0, double d = 0) { v[0] = float(a); v[1] = float(b); v[2] = float(c); v[3] = float(d); };
 	const double pulse = t < 0.04 ? t / 0.04 : std::exp(-(t - 0.04) / 0.16), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0), glow = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0)), Rs = NukeShockR(t), hum = std::min(1.3, humidity);
-	if (pulse > 0.007) { set(o.flash, alt + 140, 1, 1, 1); k(o.flash.k0, pulse * kNukeBright); }
+	// 閃光，之後變成火球四周的光暈：火球亮到鏡頭裡暈開一大圈，由白轉橘，約 12 秒收完，跟著火球往上【提案】
+	const double halo = std::min(1.0, t / 0.3) * (0.95 * std::exp(-t / 2.6) + 0.16 * std::exp(-t / 7.0)), rise = 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0));
+	if (t < 14.0) { set(o.flash, alt + std::max(140.0, rise), 1, 1, 1); k(o.flash.k0, pulse * kNukeBright, halo, DisturbSmooth((t - 0.6) / 3.0)); }
 	const double wa = t < 0.2 ? 0.0 : t < 0.7 ? (t - 0.2) / 0.5 : std::max(0.0, 1.0 - (t - 0.7) / 2.2);
 	if (wa > 0.01) { set(o.wilson, alt, Rs * 0.97, Rs * 0.97, Rs * 0.97); k(o.wilson.k0, 0.55 * wa * hum); }
 	// 貼著海面的水霧環：衝擊波碰到海面就開始淡入
@@ -29,19 +31,19 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	return o;
 }
 // 立體煙（AzrNukeVol.ush）的時間曲線，單位 km。雲帽的高度、半徑和 NukeUpdate、Sim 的蕈狀雲同一組式子，煙柱、基浪、裙子、冰帽、潮濕層的白圈、熱度是新訂的【提案】；參考見 ue/docs/nuke.md
-struct NukeVol { float v[4][4]; float gone; };      // gone：最後 17＋7 秒由下往上散掉（和 Sim 的蕈狀雲一起結束）
+struct NukeVol { float v[4][4]; float gone, lean; };      // gone：55 秒起由下往上慢慢散掉，120 秒散光；lean：被風拉歪多少（每高 1 km 往下風偏幾 km）
 inline NukeVol NukeVolume(double t, double altM)
 {
 	const auto sm = [](double x) { return DisturbSmooth(x); }; const double alt = altM * .001, grow = std::min(1.0, t / 1.8), e = std::max(0.0, t - .8);
-	const double H = alt + .3 * std::min(1.0, t / 2) + 8 * (1 - std::exp(-e / 10)), A = (.4 + 2.6 * (1 - std::exp(-t / 9))) * grow, a = (.3 + .9 * (1 - std::exp(-t / 8))) * (.35 + .65 * grow);
-	const double Rb = .95 * (1 - std::exp(-t / .45)) * (1 + .2 * std::min(1.0, t / 4)) * (1 - .6 * sm((t - 3) / 8)), sv = std::max(.02, sm((t - 1) / 5));
-	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv), surgeR = 5.2 * (1 - std::exp(-e / 7.5)), surgeH = (.2 + .75 * std::min(1.0, t / 12)) * sm(e / 2);
-	const double heat = t < .3 ? 6 : 5.5 * std::exp(-t / 3) + 1.7 * std::exp(-t / 17), roll = t < 1 ? t * .35 : .35 + (1 - std::exp(-(t - 1) / 22)) * 22 * .3;
-	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), float(sm((t - 9) / 12))}, {float(sm((t - 5) / 2) * sm((17 - t) / 6)), float(sm((t - 3) / 3) * sm((40 - t) / 14)), float(roll), float(.35 * t)}}, float(sm((t - (kNukeEnd - 17.0)) / (17.0 + kNukeCapTail)))};
+	const double H = alt + .3 * std::min(1.0, t / 2) + 8 * (1 - std::exp(-e / 10)), A = (.4 + 2.6 * (1 - std::exp(-t / 9))) * grow * (1 + .22 * sm((t - 30) / 60)), a = (.3 + .9 * (1 - std::exp(-t / 8))) * (.35 + .65 * grow);
+	const double Rb = 1.55 * (1 - std::exp(-t / .38)) * (1 + .1 * std::min(1.0, t / 3)) * (1 - .72 * sm((t - 2.2) / 7)), sv = std::max(.02, sm((t - 1) / 5));
+	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv), surgeR = 5.2 * (1 - std::exp(-e / 7.5)), surgeH = (.2 + .75 * std::min(1.0, t / 12)) * sm(e / 2) * (1 - .92 * sm((t - 28) / 40));
+	const double heat = t < .3 ? 6 : 6.5 * std::exp(-t / 2.8) + 1.8 * std::exp(-t / 9), roll = t < 1 ? t * .35 : .35 + (1 - std::exp(-(t - 1) / 22)) * 22 * .3;
+	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), float(sm((t - 9) / 12))}, {float(sm((t - 5) / 2) * sm((17 - t) / 6)), float(sm((t - 3) / 3) * sm((40 - t) / 14)), float(roll), float(.35 * t)}}, float(sm((t - 55) / (kNukeSmoke - 55))), float(.2 * sm((t - 14) / 80))};
 }
-// 縮光圈：閃光後 .15 秒內全亮，然後整個畫面剩一成，9 秒內慢慢張開；離得遠縮得少【提案】
+// 縮光圈：閃光後 .15 秒內全亮，然後整個畫面剩兩成，7 秒內慢慢張開（剩一成的話，火球被雲遮住時整片只剩灰，12-28 雲端看到）；離得遠縮得少【提案】
 inline double NukeExposure(double t, double distM)
 {
-	const double k = DisturbSmooth(t / 9.0), in = DisturbSmooth((t - .10) / .12), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * .90 * (1.0 - k * k);
+	const double k = DisturbSmooth(t / 7.0), in = DisturbSmooth((t - .15) / .20), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * .80 * (1.0 - k);
 }
 }

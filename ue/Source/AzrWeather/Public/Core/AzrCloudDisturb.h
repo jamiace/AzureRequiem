@@ -6,7 +6,7 @@
 #include <cmath>
 namespace azrw {
 struct CloudDisturb { float a[4]; float b[4]; };      // 就是 AzrDisA、AzrDisB 的一格
-constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 9.0;      // END、CAP_TAIL；引爆後 36 秒開始恢復
+constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 9.0, kNukeSmoke = 120.0;      // kNukeSmoke：蕈狀雲撐到第幾秒才散光（網頁版 52）【提案】。 END、CAP_TAIL；引爆後 36 秒開始恢復
 inline double DisturbSmooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 inline double NukeShockR(double t) { return t <= 0.0 ? 0.0 : 2400.0 * std::pow(t, 0.72); }      // 衝擊波半徑（m）
 // east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；cloudBase：雲底高度（m）；t：引爆後幾秒。傳回 false＝現在沒有洞（還沒推到雲底，或已經恢復完）
@@ -23,7 +23,7 @@ inline bool NukeDisturb(double east, double north, double alt, double cloudBase,
 // 雲帽當成一顆扁球、煙柱當成一根直筒，尺寸同 AzrNukeShow.h；最後 24 秒煙會散，跟著退掉
 inline double NukeCover(const double c[3], const double p[3], double alt, double t)
 {
-	if (t < 0.15 || t >= kNukeEnd) return 0.0;
+	if (t < 0.15 || t >= kNukeSmoke) return 0.0;
 	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), A = 400.0 + 2600.0 * (1.0 - std::exp(-t / 9.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);
 	// 視線上離中心最近的地方（1＝剛好擦邊）；最近處在那一點後面的不算擋
 	const auto Near = [&](double z, double rh, double rv)
@@ -35,9 +35,9 @@ inline double NukeCover(const double c[3], const double p[3], double alt, double
 	};
 	double n = Near(H, (A + 1.3 * a) * grow, 1.4 * a * grow);
 	if (t > 1.2) { const double h = 0.5 * H * std::min(1.0, (t - 1.2) / 6.0); n = std::min(n, Near(h, 400.0 + 330.0 * (1.0 - std::exp(-t / 10.0)), h * 1.2 + 100.0)); }
-	return (1.0 - DisturbSmooth((n - 0.8) / 0.25)) * (1.0 - DisturbSmooth((t - (kNukeEnd - 17.0)) / 17.0));
+	return (1.0 - DisturbSmooth((n - 0.8) / 0.25)) * (1.0 - DisturbSmooth((t - 60.0) / (kNukeSmoke - 70.0)));
 }
-inline bool NukeOver(double t) { return t > kNukeRecover + 37.5 / 1.35 && t > kNukeEnd + kNukeCapTail; }      // 洞和火光都結束了，可以拿掉
+inline bool NukeOver(double t) { return t > kNukeRecover + 37.5 / 1.35 && t > kNukeSmoke; }      // 洞和火光都結束了，可以拿掉
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光
 inline bool NukeFire(double alt, double t, float& z, float rgb[3])
 {
@@ -49,6 +49,7 @@ inline bool NukeFire(double alt, double t, float& z, float rgb[3])
 	const double prog = DisturbSmooth((t - (kNukeEnd - 17.0)) / (17.0 + kNukeCapTail)), hf = alt - 1500.0 + (H + a * 1.6 - alt + 3000.0) * prog, vis = prog <= 0.0 ? 1.0 : DisturbSmooth((H + 0.8625 * a * grow - hf) / 2400.0);
 	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap * DisturbSmooth((vis - 0.013) / 0.987));
 	z = float(std::max(alt + 140.0, H - 150.0) + a * 0.48 * DisturbSmooth((t - 0.4) / 4.6));
-	const double f = fl * 2.8 * 5.0, g = glow * 0.22 * 5.0; rgb[0] = float(f + g); rgb[1] = float(f * 0.95 + g * 0.39); rgb[2] = float(f * 0.87 + g * 0.12); return true;
+	// 前幾秒加亮：火球在雲層底下時，雲要從裡面亮起來【提案】
+	const double f = fl * 2.8 * 5.0, g = glow * (0.22 + 1.1 * std::exp(-t / 3.0)) * 5.0; rgb[0] = float(f + g); rgb[1] = float(f * 0.95 + g * 0.39); rgb[2] = float(f * 0.87 + g * 0.12); return true;
 }
 }
