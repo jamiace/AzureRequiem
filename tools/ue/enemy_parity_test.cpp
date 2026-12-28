@@ -35,15 +35,18 @@ int main(int argc, char** argv) {
       azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->godMode = c["god"].asBool(); azr3::Random::seed(seed + 1000);
       sim->player->state.pos.set(c["at"][0].asNumber(), c["at"][1].asNumber(), c["at"][2].asNumber()); sim->formUpWingmen();
       if (sp) { for (auto& q : sim->player->weapons->slots) q.ammo = q.maxAmmo = c["ammo"].asNumber(); sim->player->weapons->cycle(); sim->retargetForWeapon(*sim->player); }
+      if (c["auto"].asBool()) sim->player->ai = std::make_unique<AIController>(sim->player, sim.get(), 0, true);
       continue;
     }
     if (skip) continue;
-    Aircraft& pl = *sim->player; const std::string P = c["name"].asString() + " 第 " + std::to_string(i) + " 步 "; const double s = i / 60.0; const bool fight = c["fight"].asBool(), orders = c["orders"].asBool();
+    Aircraft& pl = *sim->player; const std::string P = c["name"].asString() + " 第 " + std::to_string(i) + " 步 "; const double s = i / 60.0; const bool fight = c["fight"].asBool(), orders = c["orders"].asBool(), autoFly = c["auto"].asBool();
     if (g["hd"].size()) pl.state.setHeading(g["hd"][0].asNumber(), g["hd"][1].asNumber());
+    if (!autoFly) {
     pl.input.pitch = 0; pl.input.roll = 0; pl.input.throttle = 0.7;
     pl.cmdFire = fight && (pl.weapons->hasLock() || (c["sp"].size() > 0 && pl.target)) && i % 90 == 0; pl.cmdGun = fight && std::fmod(s, 6) > 3; pl.cmdFlare = !pl.incoming.empty() && i % 45 == 0;
     if (fight && i % 1500 == 1499) { pl.weapons->cycle(); sim->retargetForWeapon(pl); }
     if (i % 700 == 699) sim->cycleTarget(pl);
+    }
     if (orders && i % 1200 == 600) sim->commandWingmen(std::vector<std::string>{ "attack", "cover", "formation", "free" }[size_t(i / 1200) % 4]);
     if (orders && i == 3000) sim->toggleWingSpecial();
     sim->step(1.0 / 60);

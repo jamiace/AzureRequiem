@@ -26,7 +26,7 @@
 | `src/combat/WeaponSystem.ts` | `AzrWeaponSystem.h/.cpp` | 機砲、飛彈、鎖定、熱焰彈**已實作、已比對**（和打靶場一起跑 4,200 步、347,533 值）；雷射、電磁砲、特殊兵裝只有宣告 |
 | `src/game/nukeShape.ts` | `AzrNukeShape.h` | 部分：nukeShockR；insideMushroom、mushroomOutline 只有宣告 |
 | `src/game/Ground.ts` | `AzrGround.h` | 只有宣告 |
-| `src/ai/AIController.ts` | `AzrAIController.h/.cpp` | 敵機、僚機**已實作、已比對**（5 場空戰、73,085 步、1,977,832 值，不符 0；做法見 `tools/ue/export-enemies.ts`）；玩家自動飛行展示、第二關（Stingray）的分支還沒寫 |
+| `src/ai/AIController.ts` | `AzrAIController.h/.cpp`、`AzrAIDemo.cpp` | 敵機、僚機、玩家自動飛行**已實作、已比對**（11 場空戰、153,595 步、4,023,479 值，不符 0；做法見 `tools/ue/export-enemies.ts`）；第二關（Stingray）、自動飛行打地面目標的分支還沒寫 |
 | `src/game/Sim.ts`（含 Cheats、Recorder 介面） | `AzrSim.h/.cpp` | 部分：一步的流程、砲彈、飛彈、熱焰彈、擊毀、選目標已實作並比對，已接進遊戲（`Game/AzrCombat`，見 `ue/docs/weapons.md`）；波次、匿蹤、互撞、邊界、勝敗和敵機一起比對過；導演（劇情）、地面單位、特殊兵裝、核爆標【待接】 |
 | `src/game/Range.ts`（規則） | `AzrRange.h/.cpp` | **已實作、已比對**，已接進遊戲 |
 | `src/game/Director.ts` | `AzrDirector.h` | 只有宣告 |
