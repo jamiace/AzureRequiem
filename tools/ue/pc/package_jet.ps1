@@ -23,6 +23,10 @@ $Proj = "$Wt\ue\AzureRequiem.uproject"; $C = "$Wt\ue\Content\AzrWeather"
 # 程式直接從硬碟讀、打包工具不會自己帶的檔：來源、安裝版裡的位置
 $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\rock_height.bin", "Content\AzrWeather\Ground\rock_height.bin"), @("$C\F14\f14.bin", "Content\AzrWeather\F14\f14.bin"), @("$Wt\ue\Config\AzrDuskKeys.json", "Config\AzrDuskKeys.json"))
 foreach ($F in @($Proj, "$C\Maps\WeatherLab.umap") + @($Loose | ForEach-Object { $_[0] })) { if (!(Test-Path $F)) { throw "少了 $F" } }
+# DefaultGame.ini 說一定要帶的資料夾，少了打包工具只提醒、不會停（0.60.2 以前因此沒有聲音和配樂），所以先查
+foreach ($L in Select-String -Path "$Wt\ue\Config\DefaultGame.ini" -Pattern '^\+DirectoriesToAlways(Cook|StageAsUFS)=\(Path="(/Game/)?AzrWeather/([^"]+)"\)') { $N = $L.Matches[0].Groups[3].Value; if (!(Get-ChildItem "$C\$N" -File -Recurse -ErrorAction SilentlyContinue)) { throw "少了 $N 資料夾或裡面是空的，不打包" } }
+$Snd = "$C\Sound\f14_snd.bin"; if (!(Test-Path $Snd) -or (Get-Item $Snd).Length -lt 8000000) { throw "f14_snd.bin 不見了或是舊的（沒有戰鬥音效），先跑 make_sound.py" }
+foreach ($I in 1..13) { if (!(Test-Path ("$C\Music\{0:d2}.ogg" -f $I))) { throw ("少了配樂 {0:d2}.ogg，先跑 make_ui.py" -f $I) } }
 if (!(Select-String -Path "$Wt\ue\Config\DefaultEngine.ini" -Pattern "^GameDefaultMap=/Game/AzrWeather/Maps/WeatherLab" -Quiet)) { throw "DefaultEngine.ini 的 GameDefaultMap 不是 WeatherLab（Unreal 自己改過），先改回來" }
 if (Test-Path "$Wt\ue\Config\Windows\WindowsEngine.ini") { throw "有空拍機版留下的 WindowsEngine.ini，會變成空拍機，先移走" }
 # 遊戲標題和暫停選單的版本讀 DefaultGame.ini 的 ProjectVersion：打包時才填，打包完照原樣放回去，不留在專案裡

@@ -97,6 +97,8 @@ def pack():
         with open(log, "wb") as f: r = subprocess.run(a, stdout=f, stderr=subprocess.STDOUT)
         t = open(log, encoding="utf-8", errors="replace").read(); bad = sorted({x.strip()[:200] for x in t.splitlines() if "Failed to compile" in x or ": Error:" in x or "Missing cached shader" in x}); say("打包結束碼 %d，紀錄 %s\n" % (r.returncode, log) + "\n".join(bad[:20]))
         if r.returncode: say(t[-2000:]); sys.exit(1)
+        lost = sorted({x.strip()[:200] for x in t.splitlines() if "Unable to find directory" in x and "AzrWeather" in x})
+        if lost: say("要帶的資料夾沒帶到，不上傳：\n" + "\n".join(lost)); sys.exit(1)
     m = json.load(open(os.path.join(dst, "download", "manifest.json"), encoding="utf-8")); o = json.load(open(glob.glob(os.path.join(OLD, "state", "manifest*.json"))[0], encoding="utf-8")) if glob.glob(os.path.join(OLD, "state", "manifest*.json")) else None
     say("下載 %.0f MB，裝好 %.0f MB" % (m["download"] / 1e6, m["bytes"] / 1e6))
     if o: have = {p["url"] for f in o["files"] for p in f["parts"]}; new = {p["url"]: p["size"] for f in m["files"] for p in f["parts"] if p["url"] not in have}; say("更新要抓 %d 片，%.1f MB" % (len(new), sum(new.values()) / 1e6))
