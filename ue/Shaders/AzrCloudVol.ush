@@ -285,20 +285,26 @@ float AzrVol_LightExt(float3 m, float3 L, float run, float pix, AZRV_ARGS)
 // 核爆火光照亮雲（遊戲光源，不是畫上去的光）：這一點散射出來的亮度（cd/m²，還沒乘反照率和消光）。加到這一點的天空光（Sky）上。只在 AzrDisFire 不是 0 時呼叫
 //   照網頁版 VolumetricSky.ts 的 uBlastEnergy 那一段和 three-clouds 的 clouds.frag：往爆心走 3 步（33、67、133 m）、8 階多重散射、g .84 和 −.25 各佔 .42、.58。d＝視線方向
 float AzrVol_FireHG(float g, float c) { const float x = max(1.0 + g * g - 2.0 * g * c, 1e-4); return 0.0795775 * (1.0 - g * g) / (x * sqrt(x)); }
-float3 AzrVol_Fire(float3 m, float3 d, AZRV_ARGS)
+// K＝往火光走幾步，看低雲擋掉多少（0＝這裡在低雲上面，沒有東西擋）
+float3 AzrVol_FireK(float3 m, float3 d, int K, AZRV_ARGS)
 {
 	const float3 v = AzrDisFireAt - m; const float r2 = max(dot(v, v), 1.0); const float3 L = v / sqrt(r2); float od = 0.0, t = 0.0, st = 100.0 / 3.0;
-	int K = 3; { const AzrDisPt f = AzrDis_Sum(m); if (f.rest > 0.5 && f.rest < 0.9999 && f.cut >= AZRD_GONE) K = 1; }      // 剛開始淡入、還很淡的雲只走 1 步，同網頁版 cloudBlast.ts 的 patchFadedLighting
+	const float B = 3.0 * AZRV_VOX;      // 讀糊掉的雲形：照原本的格子讀，火光從側面照過來，雲面上會一格一格像積木（12-29 雲端 17:45 第 3 秒）
 	for (int k = 0; k < K; k++)
 	{
-		const float3 q = m + L * (t + 0.5 * st); const float s = AzrVol_Dist(q, AZRV_VOX, AZRV_PASS);
-		if (s > -60.0) od += (AzrVol_Mix(q) ? AzrVol_ExtMix(q, AZRV_VOX, AZRV_VOX, AZRV_PASS).x : AzrVol_Ext(s, AZRV_VOX, q.z, AZRV_DEN(q, AZRV_VOX), 0.0)) * st;
+		const float3 q = m + L * (t + 0.5 * st); const float s = AzrVol_Dist(q, B, AZRV_PASS);
+		if (s > -B - 20.0) od += (AzrVol_Mix(q) ? AzrVol_ExtMix(q, B, B, AZRV_PASS).x : AzrVol_Ext(s, B, q.z, AZRV_DEN(q, B), 0.0)) * st;
 		t += st; st *= 2.0;
 	}
 	const float c = dot(L, d); float ms = 0.0, a = 1.0;
 	for (int o = 0; o < 8; o++) { ms += a * exp(-1.65 * od * a) * (0.42 * AzrVol_FireHG(0.84 * a, c) + 0.58 * AzrVol_FireHG(-0.25 * a, c)); a *= 0.5; }
 	const float direct = (0.21 + 0.54 * ms) * exp(-0.53 * od);
-	return AzrDisFire * (AZRD_FIRE_CD * (0.009 + 0.44 * direct) / (1.0 + r2 / 60000000.0));      // 網頁版是 380000000（19 公里才減半），20 公里外整片天的雲一樣亮、灰灰一片；改成約 8 公里減半，亮光集中在爆心附近【提案】
+	return AzrDisFire * (AZRD_FIRE_GAIN * AZRD_FIRE_CD * (0.009 + 0.44 * direct) / (1.0 + r2 / 60000000.0));      // 網頁版是 380000000（19 公里才減半），20 公里外整片天的雲一樣亮、灰灰一片；改成約 8 公里減半，亮光集中在爆心附近【提案】
+}
+float3 AzrVol_Fire(float3 m, float3 d, AZRV_ARGS)
+{
+	int K = 3; { const AzrDisPt f = AzrDis_Sum(m); if (f.rest > 0.5 && f.rest < 0.9999 && f.cut >= AZRD_GONE) K = 1; }      // 剛開始淡入、還很淡的雲只走 1 步，同網頁版 cloudBlast.ts 的 patchFadedLighting
+	return AzrVol_FireK(m, d, K, AZRV_PASS);
 }
 // 爆炸、飛彈尾焰照亮附近的雲：照網頁版 VolumetricSky.ts 的 uCloudPLGain 那一段（45.20）。只算距離，不算被雲擋住；單位和用法同 AzrVol_Fire
 float3 AzrVol_Lamps(float3 m)

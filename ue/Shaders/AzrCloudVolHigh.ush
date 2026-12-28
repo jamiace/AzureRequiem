@@ -42,14 +42,16 @@ float AzrHi_SegAt(float t, float StepM)
 	float L = AzrHi_SegM(StepM), i = floor(floor(t / StepM) / (AzrHi_SkipSteps(StepM) + 1.0)); if (i <= AZRH_M1) return L;
 	float r = i / 2.0; return r - floor(r) < 0.01 ? 2.0 * L : 0.0;
 }
+// 核彈的雲環把這幾層也抬高（最多 850 m）：雲不動，算的人把取樣點往下移多少再來問（AzrCloudPass.usf 的 AzrP_HiSeg）。這段路上移動的量有變時，取樣線的斜率跟視線不同，差多少放在這裡，讀多糊照真的視線算
+AZRV_STATIC float AzrHiTilt = 0.0;
 // 走向：(c, s)＝U 軸在世界的方向（東、北）；L＝一圈多大（m）
 float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float pix, AZRH_ARGS)
 {
 	const float l = max(log2(max(pix, 1.0) * 4096.0 / L), 0.0); float4 v = AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), l);
-	if (AzrDisN > 0)      // 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃、恢復時兩片雲照比例混）。只差雲環沒有抬高：這幾層各有固定的上下界
+	if (AzrDisN > 0)      // 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃、恢復時兩片雲照比例混）。抬高在 AzrCloudPass.usf 的 AzrP_HiSeg；AzrDisSel 0、1＝只讀其中一片
 	{
-		const AzrDisPt o = AzrDis_Sum(F3(x, y, 0.0));
-		if (o.rest > 0.0) { const float X = x + o.d.x, Y = y + o.d.y, k = max(1.0 - o.cut / AZRD_GONE, 0.0) * o.gain; float4 w = AZRH_T(F2((X * c + Y * s) / L + off.x, (Y * c - X * s) / L + off.y), l); w.x *= k; w.y *= k; w.z *= k; const float a = o.rest, b = 1.0 - a; v.x = v.x * b + w.x * a; v.y = v.y * b + w.y * a; v.z = v.z * b + w.z * a; v.w = v.w * b + w.w * a; }
+		const AzrDisPt o = AzrDis_Sum(F3(x, y, AZRH_Z0));
+		if (o.rest > 0.0 && AzrDisSel != 1) { const float X = x + o.d.x, Y = y + o.d.y, k = max(1.0 - o.cut / AZRD_GONE, 0.0) * o.gain; float4 w = AZRH_T(F2((X * c + Y * s) / L + off.x, (Y * c - X * s) / L + off.y), l); w.x *= k; w.y *= k; w.z *= k; const float a = AzrDisSel == 0 ? 1.0 : o.rest, b = 1.0 - a; v.x = v.x * b + w.x * a; v.y = v.y * b + w.y * a; v.z = v.z * b + w.z * a; v.w = v.w * b + w.w * a; }
 	}
 	return v;
 }
@@ -299,11 +301,11 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 {
 	AzrHiSeg o; o.Ext = 0.0; o.Up = 0.0; o.Tot = 0.0; o.Thin = 0.0; if (seg <= 0.0) return o; float L = min(seg, max(t, 0.0)), s = d.z;
 	// 遠處平平看過去，一個像素沿著視線蓋住好幾公里：讀比較糊的圖，小塊合成一大片，不會排成一條條細白線（百葉窗）。只是取樣粗細，雲在哪裡、多濃不變
-	float vp = AzrHi_Vp(pix); pix *= min(1.0 / sqrt(max(abs(s), 0.0001)), 6.0);
+	float vp = AzrHi_Vp(pix); pix *= min(1.0 / sqrt(max(abs(s + AzrHiTilt), 0.0001)), 6.0);
 	if (m.z > 0.5 * (AzrHi_Hi(HiKind) + AZRH_CI0))
 	{
 		float near = L > 0.0 ? 1.0 : 0.0; near *= (1.0 - smoothstep(38000.0, 98000.0, t + 13000.0 * sin(m.x / 19000.0 + m.y / 31000.0 + 0.7) + 9000.0 * sin(m.y / 11000.0 - m.x / 27000.0 + 2.1))) * (1.0 - smoothstep(92000.0, 107000.0, t));      // 視線只追到約 110 km：高空雲到那裡一刀切，天上會有一條水平直線（日落時最明顯）；淡出太集中、又只看距離時（原本 62～106 km）同樣是一條橫線，所以拉長，遠近也隨位置起伏【提案】
-		float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, d, s, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L > AZRH_CUT ? x.x * near * L / StepM : 0.0; o.Up = x.y; o.Tot = x.z; o.Thin = 1.0; return o;
+		float3 q = F3(m.x - d.x * 0.5 * L, m.y - d.y * 0.5 * L, m.z - s * 0.5 * L), x = AzrHi_CiExt(q, d, s + AzrHiTilt, s * L, pix, AZRH_PASS); o.Ext = x.x * near * L > AZRH_CUT ? x.x * near * L / StepM : 0.0; o.Up = x.y; o.Tot = x.z; o.Thin = 1.0; return o;
 	}
 	if (HiKind < 1.5 && L < 200.0 && AzrHi_Mid(m.x - 0.5 * L * d.x, m.y - 0.5 * L * d.y, max(pix, 800.0), AZRH_PASS).z < 0.0005) return o;      // 整段四周都沒有中層雲：讀一次就走，不必八點各讀一次
 	int K = L > 30.0 ? 8 : 2; float e = 0.0, zs = 0.0;

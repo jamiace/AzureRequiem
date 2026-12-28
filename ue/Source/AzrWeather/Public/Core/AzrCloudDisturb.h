@@ -6,17 +6,20 @@
 #include <cmath>
 namespace azrw {
 struct CloudDisturb { float a[4]; float b[4]; };      // 就是 AzrDisA、AzrDisB 的一格
-constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 9.0, kNukeSmoke = 120.0;      // kNukeSmoke：蕈狀雲撐到第幾秒才散光（網頁版 52）【提案】。 END、CAP_TAIL；引爆後 36 秒開始恢復
+constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 9.0, kNukeSmoke = 150.0;      // kNukeSmoke：蕈狀雲撐到第幾秒才散光（網頁版 52）【提案】。 END、CAP_TAIL；引爆後 36 秒開始恢復
 inline double DisturbSmooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 inline double NukeShockR(double t) { return t <= 0.0 ? 0.0 : 2400.0 * std::pow(t, 0.72); }      // 衝擊波半徑（m）
-// east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；cloudBase：雲底高度（m）；t：引爆後幾秒。傳回 false＝現在沒有洞（還沒推到雲底，或已經恢復完）
-inline bool NukeDisturb(double east, double north, double alt, double cloudBase, double t, CloudDisturb& o)
+// east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；t：引爆後幾秒。傳回 false＝現在沒有洞（震波還沒碰到雲，或已經恢復完）
+// 震波球面切到雲的那一圈就是推動的最前緣，洞邊落後在 .64 倍（形狀在 AzrCloudDisturb.ush 的 AzrDis_One）【提案，導演 12-29 准了核爆十項】。36 秒後不再變大，開始恢復，約 63.8 秒長回來（同網頁版）；
+//   蕈狀雲還在的地方先不長：60 秒起慢慢縮，煙散光（kNukeSmoke）前 2 秒補滿
+inline bool NukeHole(double east, double north, double alt, double t, CloudDisturb& o)
 {
 	if (t < 0.0) return false;
-	const double rs = NukeShockR(std::min(t, kNukeRecover)), dz = std::max(300.0, cloudBase - alt), reach = rs > dz ? std::sqrt(rs * rs - dz * dz) : 0.0, rmax = 22500.0, r = rmax * std::tanh(1.1 * reach / rmax);
-	const double rec = DisturbSmooth((t - kNukeRecover) * 1.35 / 37.5), s = 1.0 - rec * rec * rec; if (r < 1.0 || s <= 0.0) return false;
-	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(r); o.a[3] = float(r * 1.8 + 1500.0);
-	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(std::min(850.0, r * 0.075)); o.b[3] = float(DisturbSmooth(r / 600.0));
+	const double rs = NukeShockR(std::min(t, kNukeRecover)), low = 1700.0 - alt, high = 7600.0 - alt, near = std::min(low * low, high * high); if (rs * rs <= near + 1e4) return false;
+	const double rec = DisturbSmooth((t - kNukeRecover) * 1.35 / 37.5), s = 1.0 - rec * rec * rec, keep = t <= kNukeRecover ? 0.0 : 1.0 - DisturbSmooth((t - 60.0) / (kNukeSmoke - 62.0)), r2 = std::sqrt(std::max(rs * rs - low * low, 0.0)), deep = DisturbSmooth(std::sqrt(rs * rs - near) / 900.0);
+	if (s <= 0.0 && keep <= 0.0) return false;
+	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(0.64 * r2, 2.0)); o.a[3] = float(rs);
+	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(alt); o.b[3] = float(deep >= 1.0 ? 1.0 + keep : deep);
 	return true;
 }
 // 從鏡頭看過去，後面那一點被蕈狀雲擋住幾成（0～1）。c、p＝鏡頭、那一點，相對於爆心正下方的海面（東、北、高，m）；alt＝爆心高度。

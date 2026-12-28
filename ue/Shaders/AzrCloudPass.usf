@@ -561,6 +561,26 @@ float2 AzrP_Below(float3 d, float h)
 float AzrP_FarM() { return max(MaxKm * 1000.0, 500000.0); }
 float3 AzrP_At(float3 d, float t) { return CamM + d * t; }
 
+#if AZR_DISTURB
+// 雲環把這個位置的雲抬高幾公尺（同低雲、同網頁版：最多 850 m）
+float AzrP_Lift(float3 m) { return max(-AzrDis_Sum(m).d.z, 0.0); }
+// 上層雲的一段（走到 q、往回 len 公尺），算上抬高：把這一段往下移再去問原來的雲。兩頭各移各的，段和段才接得起來。up0＝段頭抬多少
+//   恢復中兩片雲各問一次、照剩幾成相加（網頁版也是乘在算好的雲上，不是乘在分布圖上）。洞裡沒有被推開的雲，那一片不問
+AzrHiSeg AzrP_HiSeg(float3 q, float3 d, float te, float pix, float len, float up0, out float3 qs)
+{
+	qs = q; if (AzrDisN == 0) return AzrHi_Seg(q, d, te, pix, len, len, P_HI);
+	const AzrDisPt o = AzrDis_Sum(q); const float up = max(-o.d.z, 0.0), lean = (up - up0) / max(len, 0.01); const bool bMix = AzrDis_Mixing(o); AzrHiSeg a = (AzrHiSeg)0;
+	[branch] if (!bMix || o.cut < AZRD_GONE)
+	{
+		AzrDisSel = bMix ? 0 : -1; AzrHiTilt = lean; a = AzrHi_Seg(float3(q.xy, q.z - up), float3(d.xy, d.z - lean), te, pix, len, len, P_HI); AzrHiTilt = 0.0; AzrDisSel = -1;
+	}
+	qs.z = q.z - up; if (!bMix) return a;
+	AzrDisSel = 1; AzrHiSeg b = AzrHi_Seg(q, d, te, pix, len, len, P_HI); AzrDisSel = -1;
+	a.Ext *= o.rest; b.Ext *= 1.0 - o.rest; const float sum = a.Ext + b.Ext, k = sum > 1e-9 ? b.Ext / sum : 0.0;
+	a.Ext = sum; a.Up = lerp(a.Up, b.Up, k); a.Tot = lerp(a.Tot, b.Tot, k); a.Thin = lerp(a.Thin, b.Thin, k); qs.z = lerp(q.z - up, q.z, k); return a;
+}
+#endif
+
 // 累積中的光
 struct AzrPAcc { float3 Lum; float T; float WSum; float WT; };
 
@@ -578,15 +598,15 @@ float3 AzrP_Facing(float3 q)
 {
 	float3 w = q; float s = 0.0; bool bTab = FaceOn > 0.5;
 #if AZR_DISTURB
-	// 原來的雲：照平常讀。被推開的雲：讀推開以前那一點，再換回現在的方向（往外的方向壓窄，雲面更陡；沿著圈的方向拉長，更平）。正在往裡削的洞邊、不拉長的開關開著時才現場算
+	// 原來的雲：照平常讀。被推開的雲：讀推開以前那一點，再換回現在的方向（往外的方向壓窄，雲面更陡；沿著圈的方向拉長，更平）。正在往裡削的洞邊、震波剛掃過的那一圈才現場算
 	float2 out2 = 0.0; float c = 0.0, e = 0.0;
 	if (AzrDisN > 0)
 	{
 		const AzrDisPt o = AzrDis_Sum(q);
 		if (!AzrDis_Orig(o) && o.rest > 0.0)
 		{
-			const float l = length(o.d.xy); if (o.cut > 0.0 || AzrDisN > 1 || AzrDisB[0].z < 0.0 || AzrVolT > 0.0) bTab = false;
-			else if (l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0), R = AzrDisA[0].z, W = max(AzrDisA[0].w - R, 100.0), k = saturate((r - R) / W); out2 = v / r; c = 6.0 * R * k * (1.0 - k) / W; e = l / r; }
+			const float l = length(o.d.xy); if (o.cut != 0.0 || AzrDisN > 1 || AzrVolT > 0.0) bTab = false;
+			else if (l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = AZRD_PUSH; e = l / r; }
 			w = AzrVol_Keep(q + o.d);
 		}
 	}
@@ -664,8 +684,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	const float3 sd = AzrFlatSky_Dir(dir, CamM.z), sm = float3(sd.y, sd.x, sd.z);
 	float ph0 = AzrP_Phase(dot(sd, l0)), ph1 = AzrP_Phase(dot(sd, l1));
 
+#if AZR_DISTURB
+	const float2 DisAt = AzrDis_Span(CamM, d, 1500.0);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
+	const float HiUp = DisAt.x < DisAt.y && DisAt.y > 0.0 ? min(900.0, 0.07 * DisA0.w) + (AzrPDisAll > 1 ? min(900.0, 0.07 * DisA1.w) : 0.0) : 0.0;      // 雲環最多把上層雲抬多高：碰得到洞的視線，上界跟著放寬
+#else
+	const float HiUp = 0.0;
+#endif
 	// 三層各自的進出點
-	float2 lowTop = AzrP_Below(d, AZRV_Z0 + AZRV_H), lowBot = AzrP_Below(d, AZRV_Z0), midTop = AzrP_Below(d, AzrHi_Hi(HighOn)), midBot = AzrP_Below(d, AzrHi_Lo(HighOn)), ciTop = AzrP_Below(d, AZRH_CI1), ciBot = AzrP_Below(d, AZRH_CI0);
+	float2 lowTop = AzrP_Below(d, AZRV_Z0 + AZRV_H), lowBot = AzrP_Below(d, AZRV_Z0), midTop = AzrP_Below(d, min(AzrHi_Hi(HighOn) + HiUp, AZRH_CI0 - 1.0)), midBot = AzrP_Below(d, AzrHi_Lo(HighOn)), ciTop = AzrP_Below(d, AZRH_CI1 + HiUp), ciBot = AzrP_Below(d, AZRH_CI0);
 	const float2 Edge[6] = { lowBot, lowTop, midBot, midTop, ciBot, ciTop };
 
 	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
@@ -675,7 +701,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 
 #if AZR_DISTURB
 	float gOld = 0.0;      // gTau 裡有多少是原來的雲（洞恢復中）
-	const float2 DisAt = AzrDis_Span(CamM, d, 1500.0); float disGrow = 1.0; AzrDisDir = normalize(d);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
+	float disGrow = 1.0; AzrDisDir = normalize(d);
 #endif
 	float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
@@ -752,16 +778,38 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// segOld：二階光的亮度跟一段有多濃有關，要照原本的段長算；用加長後的段算，地平線上的薄雲會變亮、變成一條條
 			// 更遠的地方，一個像素沿著視線蓋住的長度（AzrHi_Seg 讀貼圖的粗細）比一段還長，段就跟著加長
 			float pe = t * AzrVolK, slope = d.z, seg = AzrHi_SegM(CloudStepM) * (t > AZRH_M1 * AzrHi_SegM(CloudStepM) ? 2.0 : 1.0), segOld = seg; seg = max(seg, pe * min(1.0 / sqrt(max(abs(slope), 0.0001)), 6.0));
+			float zLo = min(m.z, m.z + slope * seg), zHi = max(m.z, m.z + slope * seg);
+#if AZR_DISTURB
+			// 雲環把上層雲抬高：這一段在「抬高以前」的哪一段高度。整段都在雲層外就直接跨過去（抬高的量每走 1 m 最多差 .85 m），放寬的那一截只在雲環附近才真的要走
+			float hiA = 0.0;
+			[branch] if (HiUp > 0.0)
+			{
+				float hiB = 0.0; if (AzrDisN > 0) { hiA = AzrP_Lift(m); hiB = AzrP_Lift(AzrP_At(d, t + seg)); }
+				const bool bRest = hiA + hiB > 0.0 && AzrDis_Mixing(AzrDis_Sum(m)); const float a = m.z - hiA, b = m.z + slope * seg - hiB; zLo = bRest ? min(zLo, min(a, b)) : min(a, b); zHi = bRest ? max(zHi, max(a, b)) : max(a, b);
+				const float gap = max(zLo - (band == 1 ? AzrHi_Hi(HighOn) : AZRH_CI1), (band == 1 ? AzrHi_Lo(HighOn) : AZRH_CI0) - zHi);
+				if (gap > 0.0)
+				{
+					float go = AzrDisN > 0 ? max(seg, gap / (abs(slope) + 0.85 * float(AzrPDisAll) * length(d.xy) + 1e-4)) : t < DisAt.x ? max(DisAt.x - t, 1.0) : 1e9;
+					t = min(t + go, tEnd) + 0.02; continue;
+				}
+			}
+#endif
 			// 先看這一段有沒有雲：中層讀糊掉的分布圖（一格約 500 m），高空兩層看高度有沒有碰到
 			if (band == 1) { float hop = 500.0 / max(length(d.xy), 0.2); float3 c = AzrP_At(d, t + 0.5 * hop); if (AzrHi_MidAny(c.x, c.y, max(500.0, 2.0 * pe), P_HI) < 0.0015) { t = min(t + hop, tEnd) + 0.02; continue; } }
 			else
 			{
-				float r = AZRH_T(float2(m.x / 118000.0 + 0.4, m.y / 118000.0 + 0.1), 5.0).w - 0.5, z1 = 10650.0 + 700.0 * r, z2 = 12250.0 + 800.0 * r, za = m.z, zb = m.z + slope * seg, lo = min(za, zb) - 20.0, hi = max(za, zb) + 20.0;      // z1、z2 和厚度同 AzrHi_CiExt
+				float r = AZRH_T(float2(m.x / 118000.0 + 0.4, m.y / 118000.0 + 0.1), 5.0).w - 0.5, z1 = 10650.0 + 700.0 * r, z2 = 12250.0 + 800.0 * r, lo = zLo - 20.0, hi = zHi + 20.0;      // z1、z2 和厚度同 AzrHi_CiExt
 				if ((hi < z1 - 170.0 || lo > z1 + 170.0) && (hi < z2 - 210.0 || lo > z2 + 210.0)) { t = min(t + seg, tEnd) + 0.02; continue; }
 			}
 			float te = min(t + (hiPhase >= 0.0 ? max(hiPhase, 0.05) : 1.0) * seg, tEnd), len = te - t; hiPhase = -1.0;      // 第一段用雜訊錯開，之後整段
 			if (len < 0.01) { t = te + 0.02; continue; }
-			float3 q = AzrP_At(d, te); float pix = te * AzrVolK; AzrHiSeg h = AzrHi_Seg(q, d, te, pix, len, len, P_HI); GN[4]++; h.Ext *= AZRP_JOIN(te);
+			float3 q = AzrP_At(d, te), qs = q; float pix = te * AzrVolK;
+#if AZR_DISTURB
+			AzrHiSeg h = AzrP_HiSeg(q, d, te, pix, len, hiA, qs);      // qs＝這一點在抬高以前的位置：上層雲自己擋陽光的那幾張圖照那裡讀
+#else
+			AzrHiSeg h = AzrHi_Seg(q, d, te, pix, len, len, P_HI);
+#endif
+			GN[4]++; h.Ext *= AZRP_JOIN(te);
 #if AZRP_RING
 			if (band == 1 && el > 0.0) h.Ext *= 1.0 - smoothstep(70000.0, 100000.0, te);
 #endif
@@ -770,12 +818,12 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				float2 rel = q.xy - CamM.xy; float3 pc = AzrVolSun_AirPos((cam + dir * (te * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
 				float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 				float3 e1 = 0.0; [branch] if (any(E1 > 0.0)) e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-				AzrVolSunPt s = AzrVolSun_High(h, d, dot(sm, SunDir), SunDir.z, Six); float th = AzrHi_Through(q, SunDir, P_HI) * AzrVolSun_Limb(q.z, SunDir) * AzrP_Plane(q, pix, true), alb = s.Alb * th, x0 = 0.0, x1 = 0.0;
+				AzrVolSunPt s = AzrVolSun_High(h, d, dot(sm, SunDir), SunDir.z, Six); float th = AzrHi_Through(qs, SunDir, P_HI) * AzrVolSun_Limb(q.z, SunDir) * AzrP_Plane(q, pix, true), alb = s.Alb * th, x0 = 0.0, x1 = 0.0;
 #if AZR_DISTURB
-				if (DisFire.x > 0.0) s.Sky += AzrVol_Fire(q, d, P_VOL);
+				if (DisFire.x > 0.0) s.Sky += AzrVol_FireK(q, d, 0, P_VOL);      // 這裡在低雲上面，233 m 內沒有低雲擋火光
 				if (LampN > 0) s.Sky += AzrVol_Lamps(q);
 #endif
-				if (band == 1) { if (any(e0 > 1e-6)) x0 = AzrP_MidTauX(q, rel, L0, bMain0); if (any(e1 > 1e-6)) x1 = AzrP_MidTauX(q, rel, L1, !bMain0); }
+				if (band == 1) { if (any(e0 > 1e-6)) x0 = AzrP_MidTauX(qs, rel, L0, bMain0); if (any(e1 > 1e-6)) x1 = AzrP_MidTauX(qs, rel, L1, !bMain0); }
 				// 低太陽時從上面斜著看中層雲：暗面背後是遠處的雲海和天邊那條亮帶，不是海面那麼暗的東西。原本照「正下方」算，又只收得到 10 度以上的藍天，100 km 外一排雲的暗面變深藍，和前面灰紫的雲接不起來（導演 12-27 23:36 圈的那排「陰影顏色很突兀」）。
 				//   換成那個方位貼著地平線的天光（和低雲用同一份），越往正下方看越少；從下面看不動。幾成【提案】
 				[branch] if (band == 1 && AzrBandK > 0.0 && d.z < 0.0)
@@ -797,6 +845,12 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 
 		// ---- 低雲
 		bool bFlush = bDue;
+		float faint = 1.0;      // 走幾倍的步子、隔幾倍遠才打一次光
+#if AZR_DISTURB
+		// 洞裡剛長回來的雲很淡，一路看到底：沒有前面的雲可以擋，每一步又只佔畫面一點點，照平常走要多四倍（引爆後 45 秒雲海：雲面取樣 .4 → 1.8）。
+		//   少走一步的誤差乘上它現在有多濃，所以濃到 w 時步子放寬 1/√w 倍，最多 4 倍；長回來以後自己回到 1。鏡頭 600 m 內照平常
+		[branch] if (AzrDisN > 0 && t > 600.0) { const AzrDisPt fp = AzrDis_Sum(m); if (AzrDis_Mixing(fp) && fp.cut >= AZRD_GONE) faint = clamp(1.0 / sqrt(max(1.0 - fp.rest, 0.01)), 1.0, 4.0); }
+#endif
 		[branch] if (!bDue)
 		{
 		float pix = t * AzrVolK, soft = AzrVol_Soft(pix);
@@ -811,7 +865,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		[branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL);
 		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim); // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
 		const float farK = Core > 0.0 ? smoothstep(600.0, 1800.0, t) : 1.0;      // 省法只用在遠處：600 m 內照原本的步子，到 1.8 km 才全開。近處步子一大，雲邊就有粗顆粒（ROG 12-27 爬升第 153 格）【提案】
-		const float ds = max(3.0, 0.22 * (5.0 + soft)) * lerp(1.0, StepK, farK) * gk * (Core > 0.0 ? lerp(1.0, lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow), farK) : 1.0);
+		const float ds = max(3.0, 0.22 * (5.0 + soft)) * lerp(1.0, StepK, farK) * gk * (Core > 0.0 ? lerp(1.0, lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow), farK) : 1.0) * faint;
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, AzrVol_Skip(s, 72.0));
 		[branch] if (t > fake)
 		{
@@ -861,7 +915,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			gk = Fast > 0.5 && t > 150.0 && (Plane <= 0.0 || t > 200.0) ? clamp(gk * min(0.06 / max(x, 1e-5), 1.6), 1.0, 2.0) : 1.0; if (Fast > 0.5 && t > 300.0 && f.x < -20.0 && sq < 0.0) t += max(min(0.5 * (-f.x - 10.0), 40.0) - len, 0.0);
 			// 多久打一次光：累積到 LightTau；很薄的地方原本每 12 m 就打一次（1080p 時 10,000 ft 每像素 53 次、400 ft 156 次，最花時間），改成遠處累積到 .08 或 60 m 才打（9 次、20 次）。Fast＝2 時這兩個門檻再加倍（.16 或 120 m），同一格並排過才這樣設
 			// ThinLight：人在薄雲裡時，600 m 內每 13～26 m 就打一次光（每點 25～30 次），可是那裡的明暗幾十公尺才變一點。隔 2～3 倍才打；碰到雲面或濃的地方馬上回到原本的間隔
-			const float fr = smoothstep(100.0, 600.0, t); bFlush = gTau >= LightTau / max(A.T, 0.05) || (gLen >= max(12.0, 2.0 * ds) && gTau >= lerp(0.04, 0.08, fr) * Fast * (bInThin ? ThinLight : 1.0)) || gLen >= max(max(12.0, lerp(24.0, 60.0, fr) * Fast), 2.0 * ds) || t >= tEnd - 0.01;
+			const float fr = smoothstep(100.0, 600.0, t); bFlush = gTau >= LightTau / max(A.T, 0.05) || (gLen >= max(12.0, 2.0 * ds) && gTau >= lerp(0.04, 0.08, fr) * Fast * (bInThin ? ThinLight : 1.0)) || gLen >= max(max(12.0, lerp(24.0, 60.0, fr) * Fast) * faint, 2.0 * ds) || t >= tEnd - 0.01;
 			if (bT) bFlush = 1.0 - A.T * exp(-gTau) >= layNext || (t - tLay > ThinLen && A.T * (1.0 - exp(-gTau)) > 0.02);
 		}
 		}
