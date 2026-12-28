@@ -39,16 +39,16 @@ inline NukeVol NukeVolume(double t, double altM)
 	const double Rb = 1.55 * (1 - std::exp(-t / .38)) * (1 + .1 * std::min(1.0, t / 3)) * (1 - .72 * sm((t - 2.2) / 7)), sv = std::max(.02, sm((t - 1) / 5));
 	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv), surgeR = 7.0 * (1 - std::exp(-e / 9)), surgeH = (.30 + .50 * std::min(1.0, t / 10)) * sm(e / 1.6) * (1 - .92 * sm((t - 26) / 26));
 	// 熱度：3～20 秒中心白熱，20 秒起慢慢冷，60 秒全暗（導演 12-29 准的第 6 項）；火牆亮到 28 秒；翻騰：前 20 秒約一圈，之後慢但不停（第 5 項）
-	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((t - 14) / 46)), wave = 2.4 * (1 - sm((t - 12) / 18)), roll = .10 * t + 4.6 * (1 - std::exp(-t / 12));
+	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((t - 16) / 50)), wave = 2.4 * (1 - sm((t - 12) / 18)), roll = .10 * t + 4.6 * (1 - std::exp(-t / 12));
 	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), 0.f}, {0.f, 0.f, float(roll), float(.35 * t)}}, float(std::clamp((t - 55) / (kNukeSmoke - 55), 0.0, 1.0)), float(.5 * sm((t - 20) / 110)), float(wave)};
 }
-// 縮光圈：閃光退開時整個畫面縮到不到三成，20 秒內慢慢張開；這段時間火光比太陽亮，朝爆心的一面是金橘、背面是暗的（導演 12-29 准的第 2 項；幾成、幾秒是【提案】）
+// 縮光圈：閃光退開時整個畫面縮到不到三成，3 秒起慢慢張開、27 秒全開；這段時間火光比太陽亮，朝爆心的一面是金橘、背面是暗的（導演 12-29 准的第 2 項；幾成、幾秒是【提案】）
 // 閃光蓋住整張畫面幾成：45 公里內都是全白，更遠變弱【提案】
 inline double NukeVeil(double t, double distM) { return t < 0.0 || t > 4.5 ? 0.0 : std::min(1.0, t / .03) * std::clamp((90000.0 - distM) / 45000.0, 0.0, 1.0); }
 // 震波掃過鏡頭那一下：畫面白一下（.35 秒），走得越遠越弱【提案】
 inline double NukePass(double t, double distM) { const double tp = std::pow(std::max(1.0, distM) / 2400.0, 1.0 / .72), x = t - tp; return x < 0.0 || x > 1.2 ? 0.0 : .55 * std::exp(-x / .16) * std::clamp(30000.0 / std::max(1.0, distM), .15, 1.0); }
 inline double NukeExposure(double t, double distM)
 {
-	const double k = DisturbSmooth(t / 20.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * .72 * (1.0 - k);
+	const double k = DisturbSmooth((t - 3.0) / 24.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * .72 * (1.0 - k);
 }
 }

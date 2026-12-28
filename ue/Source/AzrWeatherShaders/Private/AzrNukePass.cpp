@@ -7,6 +7,7 @@
 #include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "RenderGraphBlackboard.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "SceneTextures.h"
@@ -155,13 +156,22 @@ FAzrNukeInput G;      // 只在繪圖執行緒用
 float GGrade = 1.f;      // 這一格光圈剩幾成
 FVector4f GVeil(0, 0, 0, 0), GBurst(0, 0, 1, 0);      // 閃光後幾秒、多強、震波掃過鏡頭多白；爆心離鏡頭（m，引擎座標）、鏡頭多高
 FVector2f GShock(0, 0);
-FRDGTextureRef GDepth = nullptr; FIntRect GDepthRect; FRDGBuilder* GDepthOf = nullptr; TUniformBufferRef<FViewUniformShaderParameters> GDepthView;      // 同一格稍早留下來的深度：震波扭曲不可以動到飛機
 TRefCountPtr<IPooledRenderTarget> GNoise;      // 疙瘩的雜訊，算一次一直留著
 
 // 立體煙：畫在一半解析度的圖上。在雲走步之前畫一次（雲要知道煙有多遠），合成時沿用
 constexpr int32 kVolStep = 2;
 struct FNukeVol { FVector PosM; double Age = 0; FRDGTextureRef Col = nullptr, Far = nullptr; FIntPoint Size; };
-TArray<FNukeVol> GVol; FRDGBuilder* GVolOf = nullptr;
+// 同一格裡先做好、後面還要用的東西。放在這一格自己的黑板上，格子結束就跟著丟：以前記在全域、用 GB 的位址認是不是同一格，位址會重複，拿到上一格的圖就當掉（ROG 12-29）
+struct FAzrNukeFrame { struct FOne { const FSceneView* View = nullptr; TArray<FNukeVol> Vol; FRDGTextureRef Depth = nullptr; FIntRect Rect; TUniformBufferRef<FViewUniformShaderParameters> Ub; }; TArray<FOne> Views; };      // Depth：震波扭曲不可以動到飛機
+}  // namespace
+RDG_REGISTER_BLACKBOARD_STRUCT(FAzrNukeFrame)
+namespace
+{
+FAzrNukeFrame::FOne& Frame(FRDGBuilder& GB, const FSceneView& View)
+{
+	FAzrNukeFrame& F = GB.Blackboard.GetOrCreate<FAzrNukeFrame>(); for (FAzrNukeFrame::FOne& Q : F.Views) if (Q.View == &View) return Q;
+	FAzrNukeFrame::FOne& Q = F.Views.AddDefaulted_GetRef(); Q.View = &View; return Q;
+}
 
 void BakeNoise(FRDGBuilder& GB, FGlobalShaderMap* Map)
 {
@@ -179,7 +189,7 @@ FNukeVol DrawVolume(FRDGBuilder& GB, const FSceneView& View, const TUniformBuffe
 	O.Far = GB.CreateTexture(FRDGTextureDesc::Create2D(Vs, PF_G32R32F, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeVolFar"));
 	auto* X = GB.AllocParameters<FAzrNukeVolPS::FParameters>(); const azrw::NukeVol N = azrw::NukeVolume(S.Age, FMath::Max(S.PosM.Z - S.GroundM, 1.0));
 	X->View = ViewUB; X->NoiseTex = GB.CreateSRV(GB.RegisterExternalTexture(GNoise)); X->NoiseSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI(); X->SceneDepth = Depth;
-	for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.25f / float(FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam)), .2, 1.0)), float(kVolStep), N.gone, N.lean); X->V[5] = FVector4f(N.wave, 0, 0, 0);
+	for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.25f / float(FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam)), .2, 1.0)), float(kVolStep), N.gone, N.lean); X->V[5] = FVector4f(N.wave, float(G.Wind.X), float(G.Wind.Y), 0);
 	X->CenterM = FVector3f(float(S.PosM.X - Cam.X), float(S.PosM.Y - Cam.Y), float(S.GroundM - Cam.Z)); X->SunDir = FVector3f(G.SunDir);
 	X->RenderTargets[0] = FRenderTargetBinding(O.Col, ERenderTargetLoadAction::ENoAction); X->RenderTargets[1] = FRenderTargetBinding(O.Far, ERenderTargetLoadAction::ENoAction);
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("NukeVol %dx%d", Vs.X, Vs.Y), TShaderMapRef<FAzrNukeVolPS>(Map), X, FIntRect(FIntPoint::ZeroValue, Vs));
@@ -198,8 +208,9 @@ FScreenPassTexture GradePass(FRDGBuilder& GB, const FSceneView& View, const FPos
 	FAzrNukeGradePS::FParameters* X = GB.AllocParameters<FAzrNukeGradePS::FParameters>();
 	X->InTex = In.Texture; X->InSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	X->In = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(In)); X->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Out));
-	X->Grade = GGrade; X->Veil = GVeil; X->Burst = GBurst; X->Shock = GShock; if (GDepthOf != &GB || !GDepth) { GDepth = GSystemTextures.GetBlackDummy(GB); X->Shock.Y = 0.f; X->View = View.ViewUniformBuffer; } else X->View = GDepthView;
-	X->SceneDepth = GDepth; X->DepthRect = FIntVector4(GDepthRect.Min.X, GDepthRect.Min.Y, GDepthRect.Width(), GDepthRect.Height()); GDepth = nullptr; GDepthOf = nullptr;
+	X->Grade = GGrade; X->Veil = GVeil; X->Burst = GBurst; X->Shock = GShock;
+	const FAzrNukeFrame::FOne& Q = Frame(GB, View); X->View = Q.Depth ? Q.Ub : View.ViewUniformBuffer; if (!Q.Depth) X->Shock.Y = 0.f;
+	X->SceneDepth = Q.Depth ? Q.Depth : GSystemTextures.GetBlackDummy(GB); X->DepthRect = FIntVector4(Q.Rect.Min.X, Q.Rect.Min.Y, Q.Rect.Width(), Q.Rect.Height());
 	const FMatrix& Pj = View.ViewMatrices.GetProjectionMatrix(); X->RayF = FVector3f(View.GetViewDirection()); X->RayR = FVector3f(View.GetViewRight() / Pj.M[0][0]); X->RayU = FVector3f(View.GetViewUp() / Pj.M[1][1]); X->RenderTargets[0] = Out.GetRenderTargetBinding();
 	FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(View.GetFeatureLevel()), RDG_EVENT_NAME("AzrNukeGrade"), TShaderMapRef<FAzrNukeGradePS>(GetGlobalShaderMap(View.GetFeatureLevel())), X, Out.ViewRect);
 	return FScreenPassTexture(Out);
@@ -231,17 +242,18 @@ void AzrSetNukes(const FAzrNukeInput& In)
 
 FRDGTextureRef AzrNukeFront(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Depth, const FIntRect& R, const FVector& CamCm)
 {
-	GVol.Reset(); GVolOf = nullptr; if (G.Shots.Num() == 0 || CVarShow.GetValueOnRenderThread() <= 0) return nullptr;
+	if (G.Shots.Num() == 0 || CVarShow.GetValueOnRenderThread() <= 0) return nullptr;
 	const FVector Cam(CamCm.Y * .01, CamCm.X * .01, CamCm.Z * .01); FRDGTextureRef Best = nullptr; double Near = MAX_dbl;
 	RDG_EVENT_SCOPE_STAT(GB, AzrNuke, "AzrNuke");
-	for (const FAzrNukeShot& S : G.Shots) { GVol.Add(DrawVolume(GB, View, ViewUB, Depth, S, R, Cam)); GVolOf = &GB; const double D = FVector::DistSquared(S.PosM, Cam); if (D < Near) { Near = D; Best = GVol.Last().Far; } }      // 好幾顆時照最近的那顆分前後
+	TArray<FNukeVol>& Vol = Frame(GB, View).Vol; Vol.Reset();
+	for (const FAzrNukeShot& S : G.Shots) { Vol.Add(DrawVolume(GB, View, ViewUB, Depth, S, R, Cam)); const double D = FVector::DistSquared(S.PosM, Cam); if (D < Near) { Near = D; Best = Vol.Last().Far; } }      // 好幾顆時照最近的那顆分前後
 	return Best;
 }
 
 FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Color, FRDGTextureRef Depth, FRDGTextureRef Cloud, FRDGTextureRef Dist, const FIntRect& R, const FVector& CamCm, bool bCover, FRDGTextureRef CloudFront)
 {
 	if (G.Shots.Num() == 0) return nullptr;
-	GDepth = Depth; GDepthRect = R; GDepthOf = &GB; GDepthView = ViewUB;
+	{ FAzrNukeFrame::FOne& Q = Frame(GB, View); Q.Depth = Depth; Q.Rect = R; Q.Ub = ViewUB; }
 	// 煙透過去幾成：雲、煙不套抗鋸齒（azr.CloudPass.NoAA）時，最後要知道哪裡是煙
 	FRDGTextureRef const Cover = bCover ? GB.CreateTexture(FRDGTextureDesc::Create2D(Color->Desc.Extent, PF_R8G8, FClearValueBinding(FLinearColor(1.f, 0.f, 0.f, 0.f)), TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeCover")) : nullptr; if (Cover) AddClearRenderTargetPass(GB, Cover, FLinearColor(1.f, 0.f, 0.f, 0.f));      // r＝背景透過去幾成、g＝幾成是火
 	RDG_EVENT_SCOPE_STAT(GB, AzrNuke, "AzrNuke");
@@ -250,7 +262,7 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 
 	const auto Volume = [&](const FAzrNukeShot& S, const FIntRect& Vr, float Fade)
 	{
-		FNukeVol O; if (const FNukeVol* Had = GVolOf == &GB && !S.bWarm ? GVol.FindByPredicate([&S](const FNukeVol& V) { return V.PosM == S.PosM && V.Age == S.Age; }) : nullptr) O = *Had; else O = DrawVolume(GB, View, ViewUB, Depth, S, Vr, Cam);
+		FNukeVol O; if (const FNukeVol* Had = !S.bWarm ? Frame(GB, View).Vol.FindByPredicate([&S](const FNukeVol& V) { return V.PosM == S.PosM && V.Age == S.Age; }) : nullptr) O = *Had; else O = DrawVolume(GB, View, ViewUB, Depth, S, Vr, Cam);
 		auto* Y = GB.AllocParameters<FAzrNukeCompPS::FParameters>();
 		Y->View = ViewUB; Y->CloudTex = Cloud; Y->DistTex = Dist; Y->VolTex = O.Col; Y->VolFar = O.Far; Y->FrontTex = CloudFront ? CloudFront : GSystemTextures.GetBlackDummy(GB); Y->bFront = CloudFront ? 1.f : 0.f; Y->VolSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); Y->SceneDepth = Depth;
 		Y->ViewMin = Vr.Min; Y->CloudSize = R.Size(); Y->VolSize = O.Size; Y->VolUv = FVector2f(1.f / O.Size.X, 1.f / O.Size.Y); Y->VolStep = float(kVolStep); Y->Haze = FVector4f(G.HazeCol, G.HazeM.X); Y->HazeEnd = G.HazeM.Y; Y->Fade = Fade;

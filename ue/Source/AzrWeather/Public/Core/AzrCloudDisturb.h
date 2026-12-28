@@ -54,7 +54,7 @@ inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] =
 	const double prog = DisturbSmooth((t - (kNukeEnd - 17.0)) / (17.0 + kNukeCapTail)), hf = alt - 1500.0 + (H + a * 1.6 - alt + 3000.0) * prog, vis = prog <= 0.0 ? 1.0 : DisturbSmooth((H + 0.8625 * a * grow - hf) / 2400.0);
 	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap * DisturbSmooth((vis - 0.013) / 0.987));
 	z = float(std::max(alt + 140.0, H - 150.0) + a * 0.48 * DisturbSmooth((t - 0.4) / 4.6));
-	// 前幾秒加亮：火球在雲層底下時，雲要從裡面亮起來【提案】
-	const double f = fl * 2.8 * 5.0, g = glow * (0.22 + 1.1 * std::exp(-t / 3.0)) * 5.0; if (en) { en[0] = float(f); en[1] = float(g); } rgb[0] = float(f + g); rgb[1] = float(f * 0.95 + g * 0.39); rgb[2] = float(f * 0.87 + g * 0.12); return true;
+	// 前幾秒加亮：火球在雲層底下時，雲要從裡面亮起來。退得比網頁版慢（3 → 5 秒）：白天 8 秒後雲就只剩太陽的白，金橘色不見了【提案】
+	const double f = fl * 2.8 * 5.0, g = glow * (0.28 + 1.1 * std::exp(-t / 5.0)) * 5.0; if (en) { en[0] = float(f); en[1] = float(g); } rgb[0] = float(f + g); rgb[1] = float(f * 0.95 + g * 0.39); rgb[2] = float(f * 0.87 + g * 0.12); return true;
 }
 }
