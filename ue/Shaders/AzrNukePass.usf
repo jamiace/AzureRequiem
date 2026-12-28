@@ -192,7 +192,7 @@ float4 Haze;
 float HazeEnd;
 float Fade;
 Texture2D FrontTex;      // 煙前面的雲：rgb 已乘好、a＝透過幾成（bFront 1 時才有）
-float bFront;
+float bFront;      // 雲圖存的是 1/8（AzrCloudPass.usf 的 AZRP_STORE），貼回時乘 8
 float AzrN_Cloud2(int2 px, float d)
 {
 	const float op = 1.0 - saturate(CloudTex.Load(int3(clamp(px, 0, CloudSize - 1), 0)).a); if (op <= 0.0) return 0.0;
@@ -207,6 +207,6 @@ void CompPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float4 
 	const float4 c = VolTex.SampleLevel(VolSmp, clamp(h, 0.5, float2(VolSize) - 0.5) * VolUv, 0.0); const float a = 1.0 - c.a, see = (bFront > 0.5 ? 1.0 : 1.0 - AzrN_Cloud2(px, far)) * Fade, hz = AzrN_S(Haze.w * 0.4, HazeEnd, far) * 0.92;
 	Out = float4(lerp(c.rgb, AzrN_Out2(Haze.rgb) * a, hz) * see, 1.0 - a * see); float f = a * see;
 	// 同一條視線上近的雲、煙、遠的雲都有時：畫面（全部的雲＋背景）× 煙透過幾成 ＋ 前面的雲 ×（1 − 煙透過幾成）＋ 前面的雲透過幾成 × 煙
-	[branch] if (bFront > 0.5) { const float4 F = FrontTex.Load(int3(clamp(px, 0, CloudSize - 1), 0)); const float t = saturate(F.a); Out.rgb = Out.rgb * t + F.rgb * (View.PreExposure / AZRP_STORE * f); f *= t; } Cover = float4(0.0, 0.0, 0.0, f);
+	[branch] if (bFront > 0.5) { const float4 F = FrontTex.Load(int3(clamp(px, 0, CloudSize - 1), 0)); const float t = saturate(F.a); Out.rgb = Out.rgb * t + F.rgb * (View.PreExposure * 8.0 * f); f *= t; } Cover = float4(0.0, 0.0, 0.0, f);
 }
 #endif
