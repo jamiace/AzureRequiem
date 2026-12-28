@@ -209,7 +209,7 @@ void AAzrWeatherDirector::PushNukeShow()
 	const bool bWarm = bWarmNuke && CloudNukes.Num() == 0; if (CloudNukes.Num() == 0 && !bNukeShown && !bWarm) return;
 	bNukeShown = CloudNukes.Num() > 0 || bWarm;
 	FAzrNukeInput In;
-	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
+	for (const FCloudNuke& N : CloudNukes) if (N.Age < azrw::kNukeSmoke) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});      // 煙散光以後只剩雲洞
 	if (bWarm) In.Shots.Add({FVector::ZeroVector, 1.0, 0.0, true});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
