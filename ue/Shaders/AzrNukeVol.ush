@@ -41,7 +41,7 @@ struct FNvHit { float d; float heat; float ground; };      // d：到表面多�
 FNvHit NvMap(FNv N, float3 p, int o)
 {
 	FNvHit H; const float r = sqrt(p.x * p.x + p.y * p.y); const bool bLow = r < N.surgeR * 1.3 + 0.6 && p.z < N.surgeH * 2.0 + 0.4; const float phi = atan2(p.y, p.x) * 0.15915494 + 0.5;
-	const float g = bLow ? saturate(0.55 * NvS(0.3, 0.8, NvNoise(float3(phi * 3.0, 0.37, N.t * 0.01))) + 0.75 * NvS(0.35, 0.8, NvNoise(float3(phi * 8.0, 0.71, N.t * 0.02))) - 0.1) * (0.55 + 0.75 * NvNoise(float3(phi * 21.0, 0.13, N.t * 0.05))) : 1.0,
+	const float g = bLow ? saturate(0.55 * NvS(0.3, 0.8, NvNoise(float3(phi * 3.0, 0.37, N.t * 0.01))) + 0.75 * NvS(0.35, 0.8, NvNoise(float3(phi * 8.0, 0.71, N.t * 0.02))) - 0.1) * (0.80 + 0.35 * NvNoise(float3(phi * 21.0, r * 0.12, N.t * 0.05))) : 1.0,
 		g2 = bLow ? NvNoise(float3(p.x, p.y, N.t * 0.05) * 0.21) * 0.6 + NvNoise(float3(p.x, p.y, 0.3) * 0.57) * 0.4 : 0.0, dc = NvCap(N, r, p.z), ds = NvStem(N, r, p.z), db = NvSurge(N, r, p.z, g, g2); H.heat = 0.0; H.ground = 0.0;
 	const float amp = N.a * 0.72, dj = NvMin(dc, ds, N.a * 0.4); H.d = min(dj, db + amp - max(0.3, N.surgeH * 0.5)); if (H.d > amp) { H.d = max(H.d - amp * 0.8, 0.02); return H; }
 	float d = max(min(dj, db), 0.0) + 0.05, crack = 0.0; bool bHit = false; const float young = NvS(5.0, 2.0, N.t);
@@ -56,13 +56,13 @@ FNvHit NvMap(FNv N, float3 p, int o)
 		const float skin = 0.07 + 0.75 * exp(-N.t / 8.0), side = 0.60 + 0.40 * NvS(N.a * 0.9, -N.a * 0.5, p.z - N.H);
 		H.heat = N.heat * lerp(max(skin * 0.75, crack) * side + 0.5 * saturate(-d / (N.a * 0.4)), 0.0, young) + young * lerp(4.0, lerp(0.34, 1.75, NvS(0.44, 0.74, b)) * (1.0 + 0.25 * NvS(-0.6, 0.6, (N.H - p.z) / max(N.Rb, 0.1))), NvS(0.25, 0.9, N.t));
 	}
-	if (ds < 1.0) { const float tw = N.rise * 0.05 + p.z * 0.25, c = cos(tw), s = sin(tw); const float b = NvBump(float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z * 0.62 - N.rise) * (0.2 / N.rs), o), e = ds - (b - 0.42) * N.rs * 2.0; if (!bHit || e < d) H.heat = N.heat * (0.20 + 0.85 * NvS(0.60, 0.34, b)) * NvS(38.0, 14.0, N.t); d = bHit ? NvMin(d, e, N.a * 0.25) : e; bHit = true; }
+	if (ds < 1.0) { const float tw = N.rise * 0.05 + p.z * 0.25, c = cos(tw), s = sin(tw); const float b = NvBump(float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z * 0.62 - N.rise) * (0.2 / N.rs), o), e = ds - (b - 0.42) * N.rs * 2.6; if (!bHit || e < d) H.heat = N.heat * (0.14 + 0.85 * NvS(0.70, 0.42, b)) * lerp(1.15, 0.85, saturate(p.z / max(N.top, 0.1))) * NvS(38.0, 14.0, N.t); d = bHit ? NvMin(d, e, N.a * 0.25) : e; bHit = true; }
 	if (bLow && db < 0.8)
 	{
 		// 火牆：越大圈疙瘩格數越多，兩種格數慢慢換
-		const float w = max(N.surgeH * 0.5, 0.05), sc = 0.42 / w, R = N.surgeR * (0.86 + 0.20 * g), lm = max(log2(6.2831853 * R * sc), 1.0), f = frac(lm), M = exp2(floor(lm)), th = N.t * 1.1; const float qx = r - R, qz = p.z - w * 0.5;
-		const float b = (1.0 - f) * NvRoll(phi, qx, qz, th, sc, M, 0.0, o - 1) + f * NvRoll(phi, qx, qz, th, sc, M * 2.0, 0.0, o - 1), e = db - (b - 0.42) * w * 2.9;
-		if (!bHit || e < d) { H.ground = 1.0; const float front = NvS(-2.2 * w, 0.3 * w, qx), c = NvS(0.66, 0.36, b); H.heat = N.wave * (front * (0.34 + 1.10 * c) + (1.0 - front) * c * (0.34 + 0.5 * NvS(0.0, 1.0, r / max(R, 0.1)))) * lerp(1.15, 0.65, NvS(0.6 * w, 2.6 * w, p.z)); d = e; }
+		const float w = max(N.surgeH * 0.5, 0.05), sc = 0.30 / w, R = N.surgeR * (0.86 + 0.20 * g), lm = max(log2(6.2831853 * R * sc), 1.0), f = frac(lm), M = exp2(floor(lm)), th = N.t * 1.1; const float qx = r - R, qz = p.z - w * 0.5;
+		const float b = (1.0 - f) * NvRoll(phi, qx, qz, th, sc, M, 0.0, o - 1) + f * NvRoll(phi, qx, qz, th, sc, M * 2.0, 0.0, o - 1), front0 = NvS(-3.0 * w, 0.0, qx), e = db - (b - 0.42) * w * lerp(1.1, 2.9, front0);
+		if (!bHit || e < d) { H.ground = 1.0; const float front = NvS(-2.2 * w, 0.3 * w, qx), c = NvS(0.70, 0.42, b); H.heat = N.wave * (front * (0.34 + 1.10 * c) + (1.0 - front) * c * (0.34 + 0.5 * NvS(0.0, 1.0, r / max(R, 0.1)))) * lerp(1.15, 0.65, NvS(0.6 * w, 2.6 * w, p.z)); d = e; }
 	}
 	H.d = d; return H;
 }

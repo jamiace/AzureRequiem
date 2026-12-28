@@ -303,9 +303,26 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (Combat.Auto() && !FParse::Param(FCommandLine::Get(), TEXT("AzrTestHand"))) B[6] = 0;      // 代飛：手放開（-AzrTestHand：同一套動作蓋在代飛上）
 		else if (GunMode) { B[6] = 0; GunTestTick(Dt, B); } else if (static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("AzrTestStraight")); !bStraight) { if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) B[2] = 255; if (TestAt > 10 && TestAt < 13) B[9] = 2; }
 		azr::StickState T; bool bSimple = false; T.id = "TEST"; T.name = "模擬的 DualSense"; azr::ParseDualSense(B, 64, false, T, bSimple); if (GunMode != 2) Sticks = {T};
-		static const double ShotFps = [] { double V = 2; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShotFps="), V); return V; }();
+		static double ShotFps = [] { double V = 2; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShotFps="), V); return V; }(); static FString Dir = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShots="), V); return V; }();
+		// -AzrTestCmd=檔案：雲端載入一次要十幾分鐘，所以開著不關。一輪拍到 -AzrTestSecs= 秒就停著等這個檔出現；裡面每行一個主控台指令，「run 時刻 每秒幾張 秒數 資料夾 [eye]」＝從頭再拍一輪，「quit」＝關掉
+		static const FString Cmd = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestCmd="), V); return V; }(); static double Secs = [] { double V = 10; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSecs="), V); return V; }();
+		if (!Cmd.IsEmpty() && TestAt >= Secs)
+		{
+			TArray<FString> Lines; while (!FFileHelper::LoadFileToStringArray(Lines, *Cmd)) FPlatformProcess::Sleep(1.f); IFileManager::Get().Delete(*Cmd);
+			for (const FString& L : Lines)
+			{
+				TArray<FString> W; L.ParseIntoArrayWS(W); if (W.Num() == 0) continue; UE_LOG(LogTemp, Display, TEXT("測試指令：%s"), *L);
+				if (W[0] == TEXT("quit")) FPlatformMisc::RequestExit(false);
+				else if (W[0] == TEXT("run") && W.Num() >= 5)
+				{
+					ShotFps = FCString::Atod(*W[2]); Secs = FCString::Atod(*W[3]); Dir = W[4]; bTestEye = W.Num() > 5; TestEyeAt.Reset(); FApp::SetFixedDeltaTime(1 / ShotFps); IFileManager::Get().MakeDirectory(*Dir, true);
+					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; Respawn(false);
+				}
+				else GEngine->Exec(GetWorld(), *L);
+			}
+		}
 		// 加 -AzrTestShots=資料夾：每半秒（-AzrTestShotFps=每秒幾張）存一張含抬頭顯示的畫面，沒有人在電腦前也看得到
-		if (FString Dir; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShots="), Dir) && int32(TestAt * ShotFps) != int32((TestAt - Dt) * ShotFps)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString::Printf(TEXT("jet_%05.2f.png"), TestAt)), true, false);
+		if (!Dir.IsEmpty() && int32(TestAt * ShotFps) != int32((TestAt - Dt) * ShotFps)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString::Printf(TEXT("jet_%05.2f.png"), TestAt)), true, false);
 		if (int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("搖桿測試 %.0f 秒：速度 %.0f m/s、傾斜 %.0f 度、俯仰 %.0f 度"), TestAt, Air.speed, FMath::RadiansToDegrees(Air.Bank()), FMath::RadiansToDegrees(Air.PitchAngle()));
 		if (!GunMode && Combat.InBattle() && int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("空戰測試 %.0f 秒：%s。飛機 北 %.0f 東 %.0f 高 %.0f"), TestAt, *Combat.Report(), -Air.pos.z, Air.pos.x, Air.pos.y);
 	}
@@ -593,7 +610,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	UGameViewportClient* V = GetWorld()->GetGameViewport(); if (!V) return;
 	if (!HudView.IsValid()) V->AddViewportWidgetContent(SAssignNew(HudView, SAzrFlightHud), 4);      // 在左上角的 FPS 和裝置文字下面
 	bPullUp = bReady && !bPaused && DeadFor < 0 && azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); });      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
-	HudView->bWarm = !bReady; if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink();
+	HudView->bWarm = !bReady; if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Bleach = Combat.NukeWhite();
 	if (!bReady || DeadFor >= 0) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings();
@@ -653,8 +670,14 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };
 	azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos); if (DeadFor >= 0) CrashView(P, F, U);
-	const FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
-	VerticalFovDeg = float(C.fovDeg);      // 照網頁版：62 度起，加速、後燃器、High-G 時變寬。邊緣的雲被拉扯要從雲那邊改善，不要再縮視角
+	FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
+	if (bTestEye && bReady)      // 測試用（-AzrTestEye）：鏡頭停在引爆那一刻的位置、對著爆心，飛機照飛但不畫；核爆每一版從同一個地方比
+	{
+		static const double Turn = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNukeDeg="), V); return V; }();
+		if (!TestEyeAt) TestEyeAt = FTransform(FRotator(-3, FVector(S.fwd.x, S.fwd.y, S.fwd.z).Rotation().Yaw + Turn, 0), FVector(P.x, P.y, P.z)); const FVector At = TestEyeAt->GetLocation();
+		P = {At.X, At.Y, At.Z}; R = TestEyeAt->Rotator(); const FVector Fe = R.RotateVector(FVector::ForwardVector); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1};
+	}
+	VerticalFovDeg = bTestEye ? 62.f : float(C.fovDeg);      // 照網頁版：62 度起，加速、後燃器、High-G 時變寬。邊緣的雲被拉扯要從雲那邊改善，不要再縮視角
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);
@@ -662,7 +685,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{
-		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
+		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0 || bTestEye); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
@@ -671,7 +694,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 			azrw::fx::Sim& X = Boom->Sim; const azrw::fx::P3 Me{S.pos.x, S.pos.y, S.pos.z}; X.followP = Me; if (bBoom) X.BoomWave(Me, 1.5);
 			if (const double Hurt = 100 * (1 - Hull); !bHold && DeadFor < 0 && Hurt >= 45)      // 受損冒煙：GameView.ts，每秒 60 次各抽一次
 				for (SmokeAcc += Dt * 60; SmokeAcc >= 1; SmokeAcc--) if (FMath::FRand() < (Hurt >= 75 ? .9 : .45)) { const azrw::plane::V3 Rg = azrw::plane::Cross(S.up, S.fwd); X.DamageSmoke({S.pos.x - S.fwd.x * 6.97 - Rg.x * 1.434 - S.up.x * .33, S.pos.y - S.fwd.y * 6.97 - Rg.y * 1.434 - S.up.y * .33, S.pos.z - S.fwd.z * 6.97 - Rg.z * 1.434 - S.up.z * .33}, Hurt >= 75); }
-			const FVector Eye(P.x, P.y, P.z); Combat.ViewDir(azrjet::W(F)); { const FVector Fw(F.x, F.y, F.z), Uw(U.x, U.y, U.z); Combat.Ears(FVector::CrossProduct(Uw, Fw).GetSafeNormal()); } Combat.bHideMe = Chase.noseView; if (bReady) Combat.Draw(DeadFor >= 0 ? DeadAcc / SimStep : Acc / SimStep, Eye, bHold ? 0.0 : Dt, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0)); else Combat.Warm(Eye * 100, FVector(F.x, F.y, F.z));
+			const FVector Eye(P.x, P.y, P.z); Combat.ViewDir(azrjet::W(F)); { const FVector Fw(F.x, F.y, F.z), Uw(U.x, U.y, U.z); Combat.Ears(FVector::CrossProduct(Uw, Fw).GetSafeNormal()); } Combat.bHideMe = Chase.noseView || bTestEye; if (bReady) Combat.Draw(DeadFor >= 0 ? DeadAcc / SimStep : Acc / SimStep, Eye, bHold ? 0.0 : Dt, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0)); else Combat.Warm(Eye * 100, FVector(F.x, F.y, F.z));
 			Boom->Draw(bHold ? 0.0 : Dt, FVector(P.x, P.y, P.z), R, VerticalFovDeg, Dir ? Dir->DisplayWhite() : 1.0, Chase.noseView);
 		}
 	}

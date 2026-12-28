@@ -329,3 +329,8 @@ FString FAzrCombat::Report() const
 	if (!Sim) return FString(); const Aircraft& Me = *Sim->player; const WeaponSlot* W = Me.weapons->current(); const LockState* L = Me.weapons->locks.empty() ? nullptr : &Me.weapons->locks[0]; const auto S = [](const std::string& V) { return FString(UTF8_TO_TCHAR(V.c_str())); };
 	return FString::Printf(TEXT("兵裝 %s、目標 %s（%.0f m）、鎖定 %.0f%%%s、空中飛彈 %d 枚、砲彈 %d 發、開砲 %.0f 發中 %.0f、飛彈 %.0f 枚中 %.0f、標靶命中 %d、熱焰彈放 %.0f 次"), W ? *S(W->def->name) : TEXT("無"), Me.target ? *S(Me.target->def->shortName) : TEXT("無"), Me.target ? Me.target->pos().distanceTo(Me.pos()) : 0.0, L ? L->progress * 100 : 0.0, L && L->locked ? TEXT("（鎖定）") : TEXT(""), int32(Sim->missiles.size()), int32(Sim->bullets.size()), Me.stats.gunFired, Me.stats.gunHits, Me.stats.mslFired, Me.stats.mslHits, Range ? Range->totalHits : 0, double(Me.stats.flaresUsed)) + (Mode != EAzrFight::Battle ? FString() : FString::Printf(TEXT("、第 %d 波、場上敵機 %d 架、還剩 %d 架、我擊墜 %.0f 架、耐久 %.0f%%、朝我來的飛彈 %d 枚、殘骸 %d、近的敵機 %.0f m%s"), Sim->wave, Sim->enemiesOnField(), Sim->enemiesRemaining(), double(Me.stats.kills), Hull() * 100, int32(Me.incoming.size()), Wrecks.Num(), [this, &Me]() { double B = 1e9; for (const Aircraft* A : Sim->enemies()) if (A->active()) B = FMath::Min(B, A->pos().distanceTo(Me.pos())); return B; }(), Sim->result.empty() ? TEXT("") : *(TEXT("、結果 ") + S(Sim->result) + TEXT(" ") + S(Sim->resultReason))));
 }
+
+double FAzrCombat::NukeWhite() const
+{
+	double K = 0; if (Sim) for (const auto& W : Sim->nukeWaves) if (W.t < 1.8) K = FMath::Max(K, 1 - FMath::SmoothStep(.3, 1.8, W.t)); return K;
+}

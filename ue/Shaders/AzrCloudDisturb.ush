@@ -26,7 +26,7 @@ AZRD_STATIC float3 AzrDisFire;                // 火光多亮，單位同網頁�
 // 網頁版的 1 等於多少 cd/m²。網頁版的太陽（大氣外）亮度是 1.7505：solarIrradiance (1.474, 1.8504, 1.91198) × sunRadianceToRelativeLuminance，見 three-atmosphere 的 AtmosphereParameters.ts。
 //   Unreal 的太陽（大氣外）是 120,000 lux，所以 120000 ÷ 1.7505。火光和太陽的比例就和網頁版一樣
 static const float AZRD_FIRE_CD = 68552.0;
-static const float AZRD_FIRE_GAIN = 4.0;      // 核爆的火光照雲再乘幾倍：照網頁版的比例，白天只有太陽的三成，看不出雲被照亮（導演 12-29 准的第 2 項；幾倍是【提案】）
+static const float AZRD_FIRE_GAIN = 2.2;      // 核爆的火光照雲再乘幾倍：照網頁版的比例，白天只有太陽的三成，看不出雲被照亮（導演 12-29 准的第 2 項；幾倍是【提案】）
 // 爆炸、飛彈尾焰照亮附近的雲（最多 4 盞，同網頁版 SEA_PL_N）。x,y,z＝位置（東、北、高，m）、w＝照到多遠（m）；顏色已乘強度，單位同網頁版的 uSeaPLc
 AZRD_STATIC float4 AzrDisLampAt[4];
 AZRD_STATIC float3 AzrDisLamp[4];
