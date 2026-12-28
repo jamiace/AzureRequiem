@@ -99,8 +99,9 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		for (const Puff& Q : Sim.pool[K])
 		{
 			const FVector To = FVector(Q.p.x, Q.p.y, Q.p.z) - CamM; const double Z = To | F; if (Q.a < .004f || Z < Near0) continue;
+			const double Gone = FMath::Max(Near1, FMath::Min(40.0, Q.size * .8));      // 大團的煙和火早一點淡：每秒飛一百多公尺，只留 4 公尺淡出的話，擋在鏡頭前的黑煙一格就不見，後面的火突然亮起來【提案】
 			const double Scale = K == Skirt ? 600 : Px;      // 貼地煙圈在網頁裡大小基準固定 600（沒有跟著視窗），照樣保留
-			double Want = Q.size * Scale / FMath::Max(Z, 1.0), A = Q.a * FMath::SmoothStep(Near0, Near1, Z); if (Want > D.maxPx) { A *= FMath::Max(.2, D.maxPx / Want); Want = D.maxPx; } Want = FMath::Max(Want, K == Fire ? 2.6 : K == Smoke || K == Skirt ? 1.5 : 2);
+			double Want = Q.size * Scale / FMath::Max(Z, 1.0), A = Q.a * FMath::SmoothStep(Near0, Gone, Z); if (Want > D.maxPx) { A *= FMath::Max(.2, D.maxPx / Want); Want = D.maxPx; } Want = FMath::Max(Want, K == Fire ? 2.6 : K == Smoke || K == Skirt ? 1.5 : 2);
 			const double Dist = To.Size(); if (bThin && K == Smoke) { const double C = (To | FVector(Q.ax.x, Q.ax.y, Q.ax.z)) / FMath::Max(Dist, 1.0); A *= FMath::Max(.06, FMath::Sqrt(FMath::Max(0.0, 1 - C * C))); }
 			if (Nuke && Dist > 500) A *= 1 - Nuke->NukeCover(CamM, CamM + To);      // 在蕈狀雲後面
 			if (A < .004) continue; static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 8, 7};
