@@ -45,8 +45,8 @@ inline NukeVol NukeVolume(double t, double altM)
 // 縮光圈：閃光退開時整個畫面縮到不到三成，3 秒起慢慢張開、27 秒全開；這段時間火光比太陽亮，朝爆心的一面是金橘、背面是暗的（導演 12-29 准的第 2 項；幾成、幾秒是【提案】）
 // 閃光蓋住整張畫面幾成：45 公里內都是全白，更遠變弱【提案】
 inline double NukeVeil(double t, double distM) { return t < 0.0 || t > 4.5 ? 0.0 : std::min(1.0, t / .03) * std::clamp((90000.0 - distM) / 45000.0, 0.0, 1.0); }
-// 震波掃過鏡頭那一下：畫面白一下（.35 秒），走得越遠越弱【提案】
-inline double NukePass(double t, double distM) { const double tp = std::pow(std::max(1.0, distM) / 2400.0, 1.0 / .72), x = t - tp; return x < 0.0 || x > 1.2 ? 0.0 : .55 * std::exp(-x / .16) * std::clamp(30000.0 / std::max(1.0, distM), .15, 1.0); }
+// 震波掃過鏡頭那一下：畫面白一下（前 .15 秒漸亮、後 .35 秒退，不會一格就變白），走得越遠越弱【提案】
+inline double NukePass(double t, double distM) { const double tp = std::pow(std::max(1.0, distM) / 2400.0, 1.0 / .72), x = t - tp; return x < -.15 || x > 1.2 ? 0.0 : .55 * (x < 0.0 ? DisturbSmooth((x + .15) / .15) : std::exp(-x / .16)) * std::clamp(30000.0 / std::max(1.0, distM), .15, 1.0); }
 inline double NukeExposure(double t, double distM)
 {
 	const double k = DisturbSmooth((t - 3.0) / 24.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * .72 * (1.0 - k);
