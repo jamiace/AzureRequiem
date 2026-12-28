@@ -290,7 +290,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WebCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SkyMat;      // 這次起飛選的不是第 0 種天空時，VolSunMat 換上那一份雲的實例
-	int32 SkySet = 0, SkySerial = 0;
+	int32 SkySet = 0, SkySerial = 0, SkyFreeIn = 0, SkyCopies = 0; uint32 SkyFreed = 0;      // SkyFreed 第 N 位＝第 N 份的原檔已經從顯示卡拿掉，再用要重新載一份
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyNow;      // 現在這份天空的六張雲圖；空的＝還沒換過，用材質原本接的第 0 份
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyOld; TArray<int32> SkyOldN;      // 換下來、等著從顯示卡拿掉的，和各是第幾份
+	bool LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out); void FreeOldSky();
 	bool bWorldPaused = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
@@ -305,6 +308,7 @@ private:
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
+	float DisturbSec = 2.f;      // 有核彈時：雲影、立體陽光、天空拍攝幾秒更新完一輪（洞擴大得快時短一點）
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false, bWarmNuke = false;
 	float NukeHoldWas = -1.f;
 	struct FCloudLamp { FVector Pos; FLinearColor Rgb; double Range; };

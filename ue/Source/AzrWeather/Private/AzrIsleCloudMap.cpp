@@ -92,7 +92,7 @@ void AAzrWeatherDirector::UpdateIsleCloudMap()
 	static const IConsoleVariable* MapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudShadowMap"));
 	IcMid->SetScalarParameterValue(TEXT("SunVolShadow"), bTrueSunWas && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);
 	const bool bOnce = MapVar && MapVar->GetInt() == 2;      // 拍照用：一次整張
-	const int32 Count = bOnce ? kTiles : bDisturb || IcHave == 0 ? 4 : 1;
+	const int32 Count = bOnce ? kTiles : IcHave == 0 ? 4 : 1;      // 16 塊，一輪約 .3 秒，核彈推開雲時也夠快
 	UCanvas* Canvas = nullptr;
 	FVector2D Size;
 	FDrawToRenderTargetContext Ctx;
