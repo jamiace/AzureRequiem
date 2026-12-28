@@ -99,7 +99,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		for (const Puff& Q : Sim.pool[K])
 		{
 			const FVector To = FVector(Q.p.x, Q.p.y, Q.p.z) - CamM; const double Z = To | F; if (Q.a < .004f || Z < Near0) continue;
-			const double Gone = FMath::Max(Near1, FMath::Min(40.0, Q.size * .8));      // 大團的煙和火早一點淡：每秒飛一百多公尺，只留 4 公尺淡出的話，擋在鏡頭前的黑煙一格就不見，後面的火突然亮起來【提案】
+			const bool bTrail = Q.ax.x != 0 || Q.ax.y != 0 || Q.ax.z != 0; const double Gone = bTrail ? Near1 : FMath::Max(Near1, FMath::Min(40.0, Q.size * .8));      // 飛彈尾煙照網頁版不動；爆炸的大團煙和火早一點淡：每秒飛一百多公尺，只留 4 公尺淡出的話，擋在鏡頭前的黑煙一格就不見，後面的火突然亮起來【提案】
 			const double Scale = K == Skirt ? 600 : Px;      // 貼地煙圈在網頁裡大小基準固定 600（沒有跟著視窗），照樣保留
 			double Want = Q.size * Scale / FMath::Max(Z, 1.0), A = Q.a * FMath::SmoothStep(Near0, Gone, Z); if (Want > D.maxPx) { A *= FMath::Max(.2, D.maxPx / Want); Want = D.maxPx; } Want = FMath::Max(Want, K == Fire ? 2.6 : K == Smoke || K == Skirt ? 1.5 : 2);
 			const double Dist = To.Size(); if (bThin && K == Smoke) { const double C = (To | FVector(Q.ax.x, Q.ax.y, Q.ax.z)) / FMath::Max(Dist, 1.0); A *= FMath::Max(.06, FMath::Sqrt(FMath::Max(0.0, 1 - C * C))); }
@@ -146,7 +146,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	for (const FQuad& Q : Qs)
 	{
 		if (Q.B) { Burst(*Q.B); continue; }
-		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector Y = Up * -Cs + Rt * Sn; FVector X = Rt * Cs + Up * Sn; const int32 Id = Q.K == Flame ? 18 : Q.K; if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的
+		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector Y = Up * -Cs + Rt * Sn; FVector X = Rt * Cs + Up * Sn; const double Id = (Q.K == Flame ? 18 : Q.K) + (S.ax.x != 0 || S.ax.y != 0 || S.ax.z != 0 ? .25 : 0); if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的。種類多 .25＝飛彈尾煙，材質看到就不做碰到東西的柔邊
 		const int32 V = Vert(O - X - Y, 0, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Quad(V);
 	}
 	for (const Spark& S : Sim.sparks)      // 火星：沿速度拉長 .075 秒，半寬 .5 m、遠處至少距離的 .0028 倍；近處最多 .005 倍（1080 條線約 9 點寬【提案】：網頁沒有上限，從鏡頭旁飛過會變成幾十點寬的白色粗棒）
