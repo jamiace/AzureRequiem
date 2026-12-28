@@ -1545,6 +1545,16 @@ void AAzrWeatherDirector::BindSky(UMaterialInstanceDynamic* Mid) const
 	}
 }
 
+// 查 5 秒一頓、18 秒大頓用（12-29 ROG：晴天那份才有，頓的時候顯示記憶體少 1.1 GB 又補回來）。雲的材質預設接第 0 份，所以選了第 1 份以後兩份都佔著顯示記憶體
+static TAutoConsoleVariable<int32> CVarSkyFree(TEXT("azr.SkyFree"), 0, TEXT("1＝換到別份天空後，把第 0 份的雲圖從顯示卡拿掉（測試用）；0＝照舊兩份都留著"));
+void AAzrWeatherDirector::FreeSky0()
+{
+	if (SkyFreeIn <= 0 || --SkyFreeIn > 0 || SkySet == 0) return;
+	FlushRenderingCommands(); double MB = 0;
+	for (const TCHAR* Name : SkyVols) if (UTexture* T = FindObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *SkyPath(0, Name), Name)); T && T->GetResource()) { MB += T->CalcTextureMemorySizeEnum(TMC_AllMips) / 1048576.0; T->ReleaseResource(); bSky0Freed = true; }
+	UE_LOG(LogAzrWeather, Display, TEXT("第 0 份天空的雲圖已從顯示卡拿掉，約 %.0f MB"), MB);
+}
+
 bool AAzrWeatherDirector::ChooseSky(int32 N)
 {
 	if (N == SkySet) return true;
@@ -1552,6 +1562,8 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	UTexture* Old = nullptr;
 	if (!VolSunMat || !VolSunMat->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("AzrVolS")), Old)) { UE_LOG(LogAzrWeather, Error, TEXT("雲的材質還是舊的，換不了天空：重跑 build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）")); return false; }
 	SkySet = N; SkySerial++;
+	if (N == 0 && bSky0Freed) { bSky0Freed = false; for (const TCHAR* Name : SkyVols) if (UTexture* T = SkyTexture(Name)) T->UpdateResource(); }
+	SkyFreeIn = N != 0 && CVarSkyFree.GetValueOnGameThread() != 0 ? 10 : 0;      // 海、飛機下一格才換接，等 10 格再拿掉
 	SkyMat = N == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
 	CloudPassTex.Reset(); CloudPassSun = nullptr; bCloudPassSunTried = bCloudPassSunCounted = false;
 	// 雲影圖整張重畫：等新的雲形載完才開始，不留舊影子
@@ -1568,6 +1580,7 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 // 自己的雲繪製步驟（AzrWeatherShaders/AzrCloudPass）：開著時，主畫面的雲不給引擎畫；海面倒影、雲影圖照舊由引擎算
 void AAzrWeatherDirector::PushCloudPass()
 {
+	FreeSky0();
 	FAzrCloudPassInput In;
 	In.bOn = bTrueSunWas && AzrCloudPassWanted();
 	if (In.bOn && CloudPassTex.Num() == 0)
