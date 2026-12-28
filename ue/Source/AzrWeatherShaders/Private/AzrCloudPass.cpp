@@ -68,7 +68,7 @@ static TAutoConsoleVariable<int32> CVarResid(TEXT("azr.CloudPass.Resid"), 1, TEX
 static TAutoConsoleVariable<int32> CVarDots(TEXT("azr.CloudPass.Dots"), 1, TEXT("1＝隔著點算之後，收掉畫面上「一點亮一點暗」交錯的那一份（導演 12-27 18:55：「1/4 1/8 那個為什麼能明顯看出間隔點？」）；留給下一格沿用的那份不動。0＝不收，只給對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarNoAA(TEXT("azr.CloudPass.NoAA"), 1, TEXT("預設 1。1＝抗鋸齒（TSR）不作用在雲、煙塵、水氣、海面上（導演 12-12、12-27 19:02）：TSR 跑完後，它們佔的那幾成換回 TSR 以前的這一格；島、飛機、火光和它們的邊照舊有。0＝全部照套"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, TEXT("1＝每格每個像素都算；2＝每格算四分之一的像素，四格補滿，其餘照雲的移動沿用上一格【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarSparse(TEXT("azr.CloudPass.Sparse"), 1.f, TEXT("預設 1（導演 12-27 17:06：「雲1/8」）。隔著點算、中間用過渡（導演 12-27「雲1/8」「第一排 010101 第二排要 101010」）：1＝每格只算八分之一的點，棋盤交錯，其餘用上下左右和上一格補；0～1 之間（例如 .1）＝差不到這個比例才補，差得多的照舊細算；0＝每格算四分之一。Stride 2 才作用，核彈、爆炸燈在場時照 0"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarSparse(TEXT("azr.CloudPass.Sparse"), 1.f, TEXT("預設 1（導演 12-27 17:06：「雲1/8」）。隔著點算、中間用過渡（導演 12-27「雲1/8」「第一排 010101 第二排要 101010」）：1＝每格只算八分之一的點，棋盤交錯，其餘用上下左右和上一格補；0～1 之間（例如 .1）＝差不到這個比例才補，差得多的照舊細算；0＝每格算四分之一。Stride 2 才作用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 0, TEXT("天空拍攝（海面倒影、天空光）的雲用粗的設定：擋掉 95% 就停、隔遠一點才打光、不加小鼓包，同機身實景；0＝照原本"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 0, TEXT("2＝同 1，但只在太陽 8 度以上（低太陽時太陽旁有直條紋）；1＝雲底下的空氣少掉的光先在小圖上加好，每一點讀 2 次；0＝每一點沿視線走 14 段"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarThinLen(TEXT("azr.CloudPass.ThinLen"), 60.f, TEXT("Thin 開著時一層最長幾公尺：越長打光越少，太長遠雲的邊緣會偏暗【提案】"), ECVF_RenderThreadSafe);
@@ -144,15 +144,15 @@ class FAzrCloudAuxCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FAzrCloudAuxCS, FGlobalShader);
 	class FFace : SHADER_PERMUTATION_BOOL("AZRP_FACE");
 	class FThrough : SHADER_PERMUTATION_BOOL("AZRP_THROUGH");
-	using FPermutationDomain = TShaderPermutationDomain<FFace, FThrough>;
+	using FPermutationDomain = TShaderPermutationDomain<FFace, FThrough, FAzrCloudDisturbDim>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, OutAux)
 		SHADER_PARAMETER(FUintVector3, AuxDim)
 		SHADER_PARAMETER(uint32, AuxZ)
 	END_SHADER_PARAMETER_STRUCT()
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FFace>() && D.Get<FThrough>()); }
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_AUX"), 1); E.SetDefine(TEXT("AZR_DISTURB"), 0); E.SetDefine(TEXT("AZR_FLOW"), 0); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FFace>() && D.Get<FThrough>()) && (D.Get<FThrough>() || !D.Get<FAzrCloudDisturbDim>()); }      // 只有 HighTab 要帶核彈的洞
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_AUX"), 1); E.SetDefine(TEXT("AZR_FLOW"), 0); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudAuxCS, "/Project/AzrWeather/AzrCloudPass.usf", "AuxCS", SF_Compute);
 
@@ -644,7 +644,7 @@ struct FState
 	int32 RingStrip = -1;      // 正在畫的那份畫到第幾條；-1＝沒有在畫
 	float SkyOwe = 0.f, LightOwe = 0.f;      // 照秒數更新時欠了幾排，湊滿 8 排才送一次
 	float RingMix = 1.f, RingOwe = 0.f;
-	bool bRingFull = true, bRingAgain = false;      // Again＝照平常一條一條換一份新的
+	bool bRingFull = true, bRingAgain = false, bRingHole = false;      // Again＝照平常一條一條換一份新的
 	FVector RingLast = FVector::ZeroVector, RingVel = FVector::ZeroVector;      // 上一格鏡頭在哪裡、飛多快（m/s）
 	bool bRingSeen = false, bRingReady = false;      // 有沒有上一格；這一份能不能用了（日落停掉一陣子，要重畫一圈才能用）
 	float RingEl = 0.f, RingW = 0.f;      // 上一格太陽多高（度）；圈雲開幾成
@@ -681,7 +681,8 @@ constexpr int32 kFullSplit = 16;      // 整份重算時分幾次送出
 void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid, bool bSky)
 {
 	FRDGTextureRef Face = G.Face ? GB.RegisterExternalTexture(G.Face) : nullptr;
-	X->ThrOn = G.Thr ? 1.f : 0.f; X->ThrTex = G.Thr ? GB.RegisterExternalTexture(G.Thr) : GSystemTextures.GetVolumetricBlackDummy(GB);
+	X->ThrOn = G.Thr ? 1.f : 0.f;
+	X->ThrTex = G.Thr ? GB.RegisterExternalTexture(G.Thr) : GSystemTextures.GetVolumetricBlackDummy(GB);
 	X->ThinLen = FMath::Max(CVarThinLen.GetValueOnRenderThread(), 1.f); X->ThinLight = FMath::Clamp(CVarThinLight.GetValueOnRenderThread(), 1.f, 4.f); X->Thin = bSky ? 0.f : FMath::Clamp(CVarThin.GetValueOnRenderThread(), 0.f, 16.f); X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->Regroup = float(CVarRegroup.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); X->FaceOn = Face ? 1.f : 0.f; X->FaceTex = Face ? Face : GSystemTextures.GetVolumetricBlackDummy(GB);
 	X->MidOn = Mid ? 1.f : 0.f; X->MidTau = Mid ? Mid : Tau[0]; X->MidTauB = Mid && G.MidB ? GB.RegisterExternalTexture(G.MidB) : X->MidTau; X->MidMix = Mid && G.MidB ? G.MidMix : 0.f; X->MidSmp = X->TauSmp;
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
@@ -721,6 +722,9 @@ void RenderSeaSky(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View
 // 這一格要替別的東西讓路（飛機四周實景正在拍）：照秒數更新的先不做，欠著，後面幾格補
 uint32 GRestFrame = 0;
 
+// 有核彈時照秒數更新的東西快一點：最慢 DisturbSec 秒一輪。以前是每格趕著做（一輪 4～16 格），引爆後一格多十幾毫秒
+float DisturbPace(float Sec) { return G.In.bDisturb && G.In.DisturbSec > 0.f ? FMath::Min(Sec, G.In.DisturbSec) : Sec; }
+
 // 照秒數更新：這一格該做幾排（8 的倍數，0＝這格不做）。Max＝照格數時一格做幾排，不會超過它
 int32 PacedRows(float& Owe, const FSceneView& View, float Sec, int32 Total, int32 Max)
 {
@@ -758,7 +762,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	}
 	// 每格更新幾排，六面輪流；直接改在同一份上，所以每次只差一點點，不會一整片忽然換掉
 	int32 Rows = G.bSkyFull ? 6 * N : FMath::DivideAndRoundUp(6 * N, 8 * FMath::Clamp(CVarSkyFrames.GetValueOnRenderThread(), 1, 512)) * 8;
-	if (const float Sec = CVarSkySec.GetValueOnRenderThread(); Sec > 0.f && !G.bSkyFull && !G.In.bDisturb) Rows = PacedRows(G.SkyOwe, View, Sec, 6 * N, Rows);
+	if (const float Sec = CVarSkySec.GetValueOnRenderThread(); Sec > 0.f && !G.bSkyFull) Rows = PacedRows(G.SkyOwe, View, DisturbPace(Sec), 6 * N, Rows);
 	if (G.bSkyFull) G.SkyRow = 0;
 	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FCube>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
@@ -882,6 +886,9 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 	}
 	constexpr int32 Total = kRingW / kRingStrip; const auto Turn = [](const FVector3f& A, const FVector3f& B) { return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector3f::DotProduct(A, B), -1.f, 1.f))); };
 	if (G.bRingReady && ((Cam - G.Ring[1].At).Size() > 6000.0 || Turn(G.RingSun, G.In.SunDir) > 1.f)) G.bRingFull = true;      // 換位置、跳時間：整圈重畫
+	// 圈只畫 kBackFrom 以外的雲：核彈的洞伸不到那麼遠時，照平常畫、照平常的條件更新（還沒有洞的那幾格算有，讀取畫面預熱才編得到）
+	bool bHole = G.In.bDisturb && G.In.DisA[0].Z <= 1.f; for (const FVector4f& A : G.In.DisA) bHole |= G.In.bDisturb && A.Z > 1.f && FVector2D(A.X - Cam.X, A.Y - Cam.Y).Size() + A.W > FMath::Min(kBackFrom, Km.X * 900.f);
+	if (G.bRingHole && !bHole) G.bRingAgain = true; G.bRingHole = bHole;
 	const float World = View.Family->Time.GetDeltaWorldTimeSeconds(), Dt = FMath::Clamp(World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), 0.f, .1f), Step = Dt / FMath::Max(CVarRingSec.GetValueOnRenderThread(), .2f);
 	// 一份從開始畫到換掉要好幾秒，爬升時鏡頭早就不在原地。所以畫在「用到一半時鏡頭會在的地方」，不多花時間；猜錯（突然轉彎）也不會比畫在原地差多少
 	const float Sec = FMath::Max(CVarRingSec.GetValueOnRenderThread(), .2f);
@@ -890,7 +897,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 	else
 	{
 		G.RingMix = FMath::Min(G.RingMix + Dt / kRingMixSec, 1.f);
-		if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || (Cam - G.Ring[1].At).Size() > 200.0 || Turn(G.RingSun, G.In.SunDir) > .02f || C.FlowT > 0.f || G.In.bDisturb || G.bRingAgain)) { G.RingStrip = 0; G.RingOwe = 0.f; G.bRingAgain = false; }
+		if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || (Cam - G.Ring[1].At).Size() > 200.0 || Turn(G.RingSun, G.In.SunDir) > .02f || C.FlowT > 0.f || bHole || G.bRingAgain)) { G.RingStrip = 0; G.RingOwe = 0.f; G.bRingAgain = false; }
 		if (G.RingStrip >= 0) { G.RingOwe += Step * Total; From = G.RingStrip; To = FMath::Min(From + FMath::FloorToInt(G.RingOwe), Total); G.RingOwe -= To - From; }
 	}
 	auto& R = G.Ring[Into];
@@ -898,7 +905,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 	if (To > From)
 	{
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudRing, "AzrCloudRing");
-		FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FRing>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f); const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
+		FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FRing>(true); Perm.Set<FAzrCloudDisturbDim>(bHole); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f); const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 		C.CamM = FVector3f(R.At); C.DisFire = FVector3f::ZeroVector; C.LampN = 0;      // 火光、爆炸燈一閃就過去，不存進圈
 		FRDGTextureUAVRef A = GB.CreateUAV(Tex[Into], ERDGUnorderedAccessViewFlags::SkipBarrier), B = GB.CreateUAV(Dist[Into], ERDGUnorderedAccessViewFlags::SkipBarrier); const int32 Each = bFull || CVarRingOnly.GetValueOnRenderThread() > 0.f ? 1 : To - From;      // 整份重畫也一條一條送，一次送太長顯示卡會逾時
 		const float Only = CVarRingOnly.GetValueOnRenderThread(); const FVector See = View.GetViewDirection(); const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(See.Y, See.X));
@@ -1128,7 +1135,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const int32 MidWas = G.HoldRow;      // 換光中，這一格從第幾排開始
 	const bool bFull = bStale || Far(G.BakedSun, G.In.SunDir);
 	const float LightSec = CVarLightSec.GetValueOnRenderThread(); const int32 LightMax = FMath::DivideAndRoundUp(Dim.Y, FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256));
-	const bool bPace = !bCap && LightSec > 0.f && !bFull && !G.bHold && !G.In.bDisturb; const int32 Paced = bPace ? PacedRows(G.LightOwe, View, LightSec, Dim.Y, LightMax) : 0;
+	const bool bPace = !bCap && LightSec > 0.f && !bFull && !G.bHold; const int32 Paced = bPace ? PacedRows(G.LightOwe, View, DisturbPace(LightSec), Dim.Y, LightMax) : 0;
 	const bool bRest = bPace && Paced == 0;      // 這一格立體陽光資料不更新，照用現有的
 	FRDGTextureRef Tau[2];
 	for (int32 I = 0; I < 2; I++)
@@ -1140,8 +1147,8 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	if (!bCap && CVarExact.GetValueOnRenderThread() == 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudLight");
-		// 核彈推開雲時雲變得快，立體陽光資料更新快四倍，影子才跟得上【提案】
-		const int32 N = FMath::Max(FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256) / (G.In.bDisturb ? 4 : 1), 1), Rows = Paced > 0 ? Paced : FMath::DivideAndRoundUp(Dim.Y, bFull ? kFullSplit : N);
+		// 核彈推開雲時照 DisturbPace 秒數更新，影子才跟得上【提案】；LightSec 0 時照舊每格四倍
+		const int32 N = FMath::Max(FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256) / (G.In.bDisturb && !bPace ? 4 : 1), 1), Rows = Paced > 0 ? Paced : FMath::DivideAndRoundUp(Dim.Y, bFull ? kFullSplit : N);
 		FAzrCloudLightCS::FPermutationDomain LightPerm; LightPerm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); LightPerm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 		const TShaderMapRef<FAzrCloudLightCS> CS(Map, LightPerm);
 		if (G.bHold)
@@ -1181,7 +1188,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		if (bAll || !bRest)
 		{
 		const int32 A = G.ThrRow, B = bAll ? N : FMath::Min(A + 64, N);
-		FAzrCloudAuxCS::FPermutationDomain Perm; Perm.Set<FAzrCloudAuxCS::FThrough>(true); const TShaderMapRef<FAzrCloudAuxCS> CS(Map, Perm);
+		FAzrCloudAuxCS::FPermutationDomain Perm; Perm.Set<FAzrCloudAuxCS::FThrough>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); const TShaderMapRef<FAzrCloudAuxCS> CS(Map, Perm);
 		FAzrCloudAuxCS::FParameters* X = GB.AllocParameters<FAzrCloudAuxCS::FParameters>(); X->C = C; X->OutAux = GB.CreateUAV(Thr); X->AuxDim = FUintVector3(N, B, 4); X->AuxZ = A;
 		ClearUnusedGraphResources(CS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("HighTab rows %d-%d", A, B), Fl, CS, X, FIntVector(N / 8, FMath::DivideAndRoundUp(B - A, 8), 4));
 		G.ThrRow = B >= N ? 0 : B; G.ThrKind = C.HighOn; G.ThrSun = C.SunDir; G.ThrAt = Here; G.ThrFrom[0] = From[0]; G.ThrFrom[1] = From[1];
@@ -1214,7 +1221,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 			}
 			Cm.SunDir = G.MidAim; G.MidMix = float(G.MidRow) / MD.Y;
 		}
-		const int32 Round = FMath::Max(FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256) * (Layers > 40 ? 2 : 1) / (G.In.bDisturb ? 4 : 1), 1), Rows = FMath::DivideAndRoundUp(MD.Y, bAll ? kFullSplit : Round);
+		const int32 Round = FMath::Max(FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256) * (Layers > 40 ? 2 : 1) / (G.In.bDisturb && !bPace ? 4 : 1), 1), Rows = G.In.bDisturb && Paced > 0 && !bAll ? FMath::DivideAndRoundUp(MD.Y * Paced, Dim.Y) : FMath::DivideAndRoundUp(MD.Y, bAll ? kFullSplit : Round);
 		FAzrCloudMidCS::FPermutationDomain Perm; Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 		const TShaderMapRef<FAzrCloudMidCS> CS(Map, Perm); FRDGTextureUAVRef Uav = GB.CreateUAV(Out, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		for (int32 S = 0; S < (bAll ? kFullSplit : 1); S++)
@@ -1280,7 +1287,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	if (Wind.Size() > 10000.0) Wind = FVector2D::ZeroVector;      // 風的累積歸零、第一格：當作沒動
 	const FVector Move = Cam * 100.0 - G.LastCam - FVector(Wind.X, Wind.Y, 0.0); if (!bCap) G.LastCam = Cam * 100.0;
 	const bool bHist = Stride == 2 && G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut;
-	const bool bSparse = bHist && CVarSparse.GetValueOnRenderThread() > 0.f && !G.In.bDisturb && G.In.LampN == 0; const uint32 Parity = Who >> 2;
+	const bool bSparse = bHist && CVarSparse.GetValueOnRenderThread() > 0.f; const uint32 Parity = Who >> 2;
 	const FUintVector2 Off = Stride == 2 ? Order[bSparse ? Who & 3 : Turn[(Tick >> 2) & 7][Tick & 3]] : FUintVector2(0, 0);
 	FRDGBufferSRVRef const NoList = GB.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GB));
 	const auto Fill = [&](FRDGTextureUAVRef OutC, FRDGTextureUAVRef OutD, int32 Y0, int32 Y1, uint32 Sparse, FRDGBufferSRVRef List, FRDGBufferRef Args)
@@ -1313,7 +1320,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		FAzrCloudReconCS::FParameters* X = GB.AllocParameters<FAzrCloudReconCS::FParameters>();
 		X->View = C.View; X->CloudTex = Cloud; X->DistTex = Dist; X->HistTex = bHist ? GB.RegisterExternalTexture(G.Hist) : Cloud; X->HistDist = bHist ? GB.RegisterExternalTexture(G.HistDist) : Dist;
 		X->LinSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->OutCloud = GB.CreateUAV(OutC); X->OutDist = GB.CreateUAV(OutD); X->SceneDepth = P.DepthTexture;
-		X->ViewMin = R.Min; X->AaJit = AaJit; X->Size = Size; X->Offset = Off; X->MoveCm = FVector3f(Move); X->HistOk = bHist ? 1.f : 0.f; X->HistFast = G.In.bDisturbFast ? 1.f : 0.f;
+		X->ViewMin = R.Min; X->AaJit = AaJit; X->Size = Size; X->Offset = Off; X->MoveCm = FVector3f(Move); X->HistOk = bHist ? 1.f : 0.f; X->HistFast = G.In.bDisturbFast || (bSparse && G.In.LampN > 0) ? 1.f : 0.f;
 		return X;
 	};
 	if (bSparse)

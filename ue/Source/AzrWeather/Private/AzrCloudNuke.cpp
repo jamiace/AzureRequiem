@@ -11,11 +11,13 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrDisturb, Log, All);
 
 namespace
 {
+constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒走 700 m 以上：雲影、立體陽光、天空拍攝 1 秒更新一輪，之後 2 秒（洞邊每秒 500 m 以下）。原本不管多久都每格趕著做，一格多 16 毫秒【提案】
 constexpr double kCloudBaseM = 1100.0;      // 固定立體雲的雲底（m）：衝擊波推到這個高度才開始有洞
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
@@ -37,14 +39,16 @@ bool InFront(const UObject* Ctx, double Km, double AltM, FVector& Out)
 	return true;
 }
 
-FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前方放一顆測試核彈：azr.Nuke [前方幾公里，預設 25] [離海面幾公尺，預設 500]；azr.Nuke clear＝全部拿掉"),
+FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前方放一顆測試核彈：azr.Nuke [前方幾公里，預設 25] [離海面幾公尺，預設 500] [幾秒後，預設 0]；azr.Nuke clear＝全部拿掉"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World);
 		if (!Dir) { UE_LOG(LogAzrDisturb, Warning, TEXT("azr.Nuke：這個關卡沒有天氣導演")); return; }
 		if (Args.Num() > 0 && Args[0] == TEXT("clear")) { Dir->ClearCloudNukes(); return; }
-		FVector P;
-		if (InFront(Dir, Args.Num() > 0 ? FCString::Atod(*Args[0]) : 25.0, Args.Num() > 1 ? FCString::Atod(*Args[1]) : 500.0, P)) Dir->AddCloudNuke(P);
+		const double Km = Args.Num() > 0 ? FCString::Atod(*Args[0]) : 25.0, Alt = Args.Num() > 1 ? FCString::Atod(*Args[1]) : 500.0, Wait = Args.Num() > 2 ? FCString::Atod(*Args[2]) : 0.0;
+		const auto Go = [Km, Alt, At = TWeakObjectPtr<AAzrWeatherDirector>(Dir)]() { FVector P; if (At.IsValid() && InFront(At.Get(), Km, Alt, P)) At->AddCloudNuke(P); };
+		FTimerHandle H;
+		if (Wait > 0.0) World->GetTimerManager().SetTimer(H, Go, float(Wait), false); else Go();
 	}));
 }
 
@@ -118,10 +122,14 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
 	int32 Slot = 0;
-	float Best = 0.f;
+	double Best = 0.0;
+	DisturbSec = 2.f;
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;      // X＝北、Y＝東
 	for (FCloudNuke& N : CloudNukes)
 	{
 		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
+		if (N.Age < kPaceFastS) DisturbSec = 1.f;
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
 		if (Slot < 2 && azrw::NukeDisturb(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, kCloudBaseM, N.Age, D))
@@ -130,10 +138,12 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			DisB[Slot++] = FVector4f(D.b[0], D.b[1], CVarFold.GetValueOnGameThread() ? -D.b[2] : D.b[2], D.b[3]);
 			bDisturb = true;
 		}
-		float Z, Rgb[3];      // 好幾顆時只算最亮的那一顆（同網頁版）
-		if (azrw::NukeFire(N.Alt, N.Age, Z, Rgb) && Rgb[0] > FMath::Max(Best, 1e-4f))
+		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）
+		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En) || En[0] + En[1] < 0.001f) continue;
+		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
+		if (Score > Best)
 		{
-			Best = Rgb[0];
+			Best = Score;
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
 			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
 			bDisturb = true;

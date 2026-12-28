@@ -39,7 +39,7 @@ bool StillBuilding(const UTexture* T)
 	return false;
 #endif
 }
-constexpr int32 kDisturbSpeed = 8;      // 核彈推開雲時雲變得快：一格多畫幾塊，約 12 格一張【提案】
+constexpr int32 kDisturbSpeed = 8;      // 核彈推開雲時雲變得快：一格最多畫幾塊。實際照 DisturbSec 秒一張分攤，張數低時才會用到上限【提案】
 constexpr double kMinElDeg = 1.0;      // 再低影子已經收光了（AzrSun_Vol 的 K）
 }
 
@@ -141,12 +141,12 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	const bool bOnce = CVarShadowMap.GetValueOnGameThread() == 2;
 	if (bOnce && ShHave > 0 && GFrameCounter % 12 != 0) return;
 	int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
-	const float Sec = CVarShadowSec.GetValueOnGameThread(), Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
-	if (Sec > 0.f && Dt > 0.f && !bOnce && !bDisturb)
+	const float Sec0 = CVarShadowSec.GetValueOnGameThread(), Sec = bDisturb && Sec0 > 0.f ? FMath::Min(Sec0, DisturbSec) : Sec0, Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
+	if (Sec > 0.f && Dt > 0.f && !bOnce)
 	{
 		const float Due = Dt * kTiles / Sec;      // 照秒數，這一格該畫幾塊
 		// 一張實際要幾倍格數：下一張照這個估「換上時太陽在哪」。第一張趕著畫的時候就先估好
-		ShSlow = FMath::Lerp(ShSlow, FMath::Max(1.0, double(FMath::Max(1, CVarShadowTiles.GetValueOnGameThread())) / Due), ShSlow == 1.0 ? 1.0 : 0.05);
+		ShSlow = FMath::Lerp(ShSlow, FMath::Max(1.0, double(FMath::Max(1, CVarShadowTiles.GetValueOnGameThread()) * (bDisturb ? kDisturbSpeed : 1)) / Due), ShSlow == 1.0 ? 1.0 : 0.05);
 		if (ShHave > 0)
 		{
 			const bool bRest = GFrameCounter == GAzrEnvCapFrame, bShared = GAzrEnvCapFrame > 0 && GFrameCounter < GAzrEnvCapFrame + 8;      // 這一格在拍飛機四周實景：先欠著，下幾格補
