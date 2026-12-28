@@ -6,6 +6,7 @@
 #include "Core/AzrFxCore.h"
 #include "Core/AzrPlanePath.h"
 #include "Flight/AzrFlightCore.h"
+#include "Game/AzrFlightAudioCore.h"
 #include "Hud/AzrCombatHudCore.h"
 #include "Hud/AzrHudGlitch.h"
 #include "Input/AzrDualSense.h"
@@ -13,6 +14,7 @@
 #include "Sim/AzrRange.h"
 #include <functional>
 
+class UAzrFlightSound;
 class AAzrArms;
 class AAzrF14;
 class AAzrPlanes;
@@ -64,6 +66,10 @@ public:
 	void Env(const FString& Weather, double Hour) { Hud.Env(TCHAR_TO_UTF8(*Weather), Hour); }
 	void DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt);
 	void ViewDir(const azr::V3& D);
+	/** 聲音：放在哪個元件上播、鏡頭的右邊（引擎座標）；Hear 每格把機砲、鎖定、警報、別架飛機的狀態交給它，要在 Sound->Fly 之前叫 */
+	void Voice(class UAzrFlightSound* S) { Sound = S; }
+	void Ears(const FVector& R) { Right = R; }
+	void Hear(bool bActive);
 	const azr::V3* TrackPoint();      // 鏡頭注視用：選定的目標在哪，沒有就是空的
 	bool Tracking() const { return Keys.bTrack; }
 	bool Locked() const;
@@ -78,6 +84,8 @@ public:
 
 private:
 	void Events();
+	void Voices(const azr::sim::SimEvent& E) const; void Say(azrsnd::Play What) const; void Say(azrsnd::Play What, const FVector& AtM) const;      // 自己的；從某個地方傳來的
+	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0; bool bEnded = false;
 	void Rearm(azr::sim::UnitLoadout& L) const; FString Load[3] = {TEXT("MSL"), TEXT("QAAM"), TEXT("4AAM")};
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉

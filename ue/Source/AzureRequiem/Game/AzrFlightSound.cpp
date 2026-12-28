@@ -57,6 +57,6 @@ void UAzrFlightSound::Music(int Cue, double Fade) { Song.cue = Cue; Song.fade = 
 void UAzrFlightSound::Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp)
 {
 	Now.active = bFlying; Now.ab = Air.afterburner; Now.highG = Air.highG; Now.stall = Air.stalled || Air.stallWarn; Now.pullUp = bPullUp && bFlying; Now.throttle = Air.throttle; Now.abLevel = Air.abVis;
-	Now.speed = Air.speed / FMath::Max(1.0, azr::VmaxAt(Def, Air.pos.y)); Now.g = Air.g; Now.volume = Volume * Intro; Now.flight = FlightVolume; Now.sfx = SfxVolume; Song.volume = MusicVolume; Song.master = Volume * Intro;
-	SynthCommand([this, S = Now, M = Song]() { Heard = S; SongHeard = M; });
+	Now.speed = Air.speed / FMath::Max(1.0, azr::VmaxAt(Def, Air.pos.y)); Now.g = Air.g; Now.volume = Volume * Intro; Now.flight = FlightVolume; Now.sfx = SfxVolume; Now.gunVol = GunVolume; Song.volume = MusicVolume; Song.master = Volume * Intro;
+	SynthCommand([this, S = Now, M = Song, Q = MoveTemp(Cues)]() { Heard = S; SongHeard = M; Mix.Queue(Q, S); }); Cues.clear();
 }
