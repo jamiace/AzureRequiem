@@ -219,7 +219,7 @@ private:
 				a *= q.gain; b *= q.gain; if (q.panned) Pan(a, b, q.pan, c.ch); x[0] += a; x[1] += b;
 			}
 			for (int ch = 0; ch < 2; ch++) { const double in = x[ch] * s.volume, y = B[0] * in + z[ch][0]; z[ch][0] = B[1] * in - B[3] * y + z[ch][1]; z[ch][1] = B[2] * in - B[4] * y; x[ch] = y; }
-			Comp.Run(x[0], x[1]); out[2 * f] = float(Cl(x[0], -1, 1)); out[2 * f + 1] = float(Cl(x[1], -1, 1));
+			Comp.Run(x[0], x[1]); out[2 * f] = float(x[0]); out[2 * f + 1] = float(x[1]);      // 不在這裡切平：最後一起在 AzrFlightSound 圓圓地壓住
 		}
 		v.erase(std::remove_if(v.begin(), v.end(), [this](const Voice& q) { return q.pos >= bank.c[q.slot].Frames(); }), v.end());
 	}
