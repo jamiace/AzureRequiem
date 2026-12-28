@@ -9,14 +9,19 @@ struct CloudDisturb { float a[4]; float b[4]; };      // 就是 AzrDisA、AzrDis
 constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 9.0, kNukeSmoke = 150.0;      // kNukeSmoke：蕈狀雲撐到第幾秒才散光（網頁版 52）【提案】。 END、CAP_TAIL；引爆後 36 秒開始恢復
 inline double DisturbSmooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 inline double NukeShockR(double t) { return t <= 0.0 ? 0.0 : 2400.0 * std::pow(t, 0.72); }      // 衝擊波半徑（m）
-// east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；cloudBase：雲底高度（m）；t：引爆後幾秒。傳回 false＝現在沒有洞（還沒推到雲底，或已經恢復完）
-inline bool NukeDisturb(double east, double north, double alt, double cloudBase, double t, CloudDisturb& o)
+// east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；t：引爆後幾秒。傳回 false＝現在沒有洞（震波還沒碰到雲，或已經恢復完）
+// 洞的半徑、多久開多大同網頁版 hole()。36 秒後不再變大，雲慢慢流回來，洞從外往裡合，148 秒合完，跟煙散光（150 秒）一起：早回來的上層雲會擋在雲帽前面，像把蘑菇頭橫切（網頁版是原地淡入、63.8 秒；導演 12-29 准的第 10 項，幾秒是【提案】）。
+//   蕈狀雲還在的地方先不長：60 秒起慢慢縮，煙散光（kNukeSmoke）前 2 秒補滿
+constexpr double kNukeBack = 148.0;
+inline double NukeHoleR(double t, double dz) { const double rs = NukeShockR(std::min(t, kNukeRecover)); dz = std::max(300.0, std::abs(dz)); return rs > dz ? 22500.0 * std::tanh(1.1 * std::sqrt(rs * rs - dz * dz) / 22500.0) : 0.0; }
+inline bool NukeHole(double east, double north, double alt, double t, CloudDisturb& o)
 {
 	if (t < 0.0) return false;
-	const double rs = NukeShockR(std::min(t, kNukeRecover)), dz = std::max(300.0, cloudBase - alt), reach = rs > dz ? std::sqrt(rs * rs - dz * dz) : 0.0, rmax = 22500.0, r = rmax * std::tanh(1.1 * reach / rmax);
-	const double rec = DisturbSmooth((t - kNukeRecover) * 1.35 / 37.5), s = 1.0 - rec * rec * rec; if (r < 1.0 || s <= 0.0) return false;
-	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(r); o.a[3] = float(r * 1.8 + 1500.0);
-	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(std::min(850.0, r * 0.075)); o.b[3] = float(DisturbSmooth(r / 600.0));
+	const double low = NukeHoleR(t, 1700.0 - alt), high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0) return false;
+	const double s = 1.0 - DisturbSmooth((t - kNukeRecover) / (kNukeBack - kNukeRecover)), keep = t <= kNukeRecover ? 0.0 : 1.0 - DisturbSmooth((t - 60.0) / (kNukeSmoke - 62.0)), deep = DisturbSmooth(R / 600.0);
+	if (s <= 0.0 && keep <= 0.0) return false;
+	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); o.a[3] = float(1.8 * R + 1500.0);
+	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(high); o.b[3] = float(deep >= 1.0 ? 1.0 + keep : deep);
 	return true;
 }
 // 從鏡頭看過去，後面那一點被蕈狀雲擋住幾成（0～1）。c、p＝鏡頭、那一點，相對於爆心正下方的海面（東、北、高，m）；alt＝爆心高度。
@@ -37,7 +42,7 @@ inline double NukeCover(const double c[3], const double p[3], double alt, double
 	if (t > 1.2) { const double h = 0.5 * H * std::min(1.0, (t - 1.2) / 6.0); n = std::min(n, Near(h, 400.0 + 330.0 * (1.0 - std::exp(-t / 10.0)), h * 1.2 + 100.0)); }
 	return (1.0 - DisturbSmooth((n - 0.8) / 0.25)) * (1.0 - DisturbSmooth((t - 60.0) / (kNukeSmoke - 70.0)));
 }
-inline bool NukeOver(double t) { return t > kNukeRecover + 37.5 / 1.35 && t > kNukeSmoke; }      // 洞和火光都結束了，可以拿掉
+inline bool NukeOver(double t) { return t > kNukeSmoke; }      // 洞和火光都結束了，可以拿掉
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光。en：閃光、餘光各自的亮度（BlastLight.ts 的 uBlastEnergy.x、.y）
 inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] = nullptr)
 {

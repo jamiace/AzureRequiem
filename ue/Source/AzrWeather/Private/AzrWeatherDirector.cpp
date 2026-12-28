@@ -1579,6 +1579,14 @@ bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
 void AAzrWeatherDirector::FreeOldSky()
 {
 	if (SkyFreeIn <= 0 || --SkyFreeIn > 0) return;
+	for (UTexture* T : SkyOld)      // 還在載入的拿不掉，之後才會自己跑進顯示記憶體，沒人用也沒人放（12-29 ROG 日落起飛）：等它載完
+	{
+		bool bBusy = T && (!T->GetResource() || T->HasPendingInitOrStreaming() || !T->IsFullyStreamedIn());
+#if WITH_EDITOR
+		bBusy |= T && T->IsDefaultTexture();
+#endif
+		if (bBusy) { SkyFreeIn = 1; return; }
+	}
 	FlushRenderingCommands(); double MB = 0;
 	for (int32 I = 0; I < SkyOld.Num(); I++) if (UTexture* T = SkyOld[I]; T && T->GetResource())
 	{
