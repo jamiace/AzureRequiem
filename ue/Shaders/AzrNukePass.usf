@@ -86,7 +86,7 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #elif AZRN_KIND == K_SHELL
 	const float mu = abs(dot(normalize(I.N.xyz), V)), edge = 1.0 - sqrt(saturate(1.0 - mu * mu)), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
 	// 白色半圓：最外緣一道亮邊，往內是有厚度的一層霧，貼海那一段最濃（導演 12-29 准的第 4 項）
-	a = K0.x * ((0.95 * exp(-edge / 0.016) + 0.50 * exp(-edge / 0.090)) * (0.60 + 0.75 * n) + 0.05 + AzrN_S(0.16, 0.0, I.P.y) * 0.22 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = float3(1.06, 1.05, 1.03); a = min(a, 0.95);
+	a = K0.x * ((0.95 * exp(-edge / 0.016) + 0.50 * exp(-edge / 0.090)) * (0.60 + 0.75 * n) + 0.022 + AzrN_S(0.16, 0.0, I.P.y) * 0.22 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = float3(1.06, 1.05, 1.03); a = min(a, 0.95);
 #else
 	const float r = dot(I.P.xy, I.P.xy); c = (float3(1.0, 0.98, 0.94) * (K0.x * (9.5 * exp(-r * 105.0) + 2.15 * exp(-r * 11.0) + 0.67 * exp(-r * 4.4))) + lerp(float3(1.0, 0.95, 0.85), float3(1.0, 0.56, 0.24), K0.z) * (K0.y * (3.0 * exp(-r * 40.0) + 2.2 * exp(-r * 9.0)))) * (1.0 - AzrN_S(0.47, 1.0, r));
 #endif

@@ -1355,11 +1355,11 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
 	float3 D = L.xyz - P;
 	float d2 = max(dot(D, D), 1.0), d = sqrt(d2);
 	D = D / d;
-	[branch] if (L.w < 0.0)      // 核爆：網頁版 BlastLight.ts 的 blastWater()，C＝blastRadiance()
+	[branch] if (L.w < 0.0)      // 核爆：網頁版 BlastLight.ts 的 blastWater()，C＝blastRadiance()。底色從 .79 降到 .30、反光加半倍：照原本的整片海一樣亮，變成一塊米色的平板【提案】
 	{
 		const float facing = max(dot(N, D), 0.0), glint = max(dot(reflect(-D, N), V), 0.0);
 		const float reflection = (pow(glint, 24.0) * 0.64 + pow(glint, 115.0) * 2.1) * smoothstep(0.0, 0.21, facing);
-		return C * ((float3(0.40, 0.62, 0.75) * (0.79 + facing * 4.2) + reflection) / (1.0 + d2 / 3.8e8));
+		return C * ((float3(0.34, 0.46, 0.50) * (0.30 + facing * 3.6) + reflection * 1.5) / (1.0 + d2 / 3.8e8));
 	}
 	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
 	// 網頁版的浪法線比這裡陡得多：朝著爆炸的浪面是金的、浪背維持原本的深藍，看起來才是水。這裡的浪平，照抄式子會整片一樣亮、像沙地。
@@ -1369,6 +1369,8 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
 	// 最亮壓在 1.5 倍全白；暗的地方是橘、亮的地方是金黃，顏色都比網頁版的燈濃：Unreal 的底片曲線會把亮的顏色洗淡，照原色出來是土黃，像沙地
 	const float top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
 	float e = top * (q * q / d2 * 0.3183) * (face * 0.3 + spec) * (0.5 * View.PreExposure); e = e / (1.0 + e / 1.5); const float hot = e / 1.5;
-	return lerp(tint * tint * tint, float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), hot * hot) * (e / View.PreExposure);
+	// 靠近爆炸是淡黃白，往外變金、變橘、變暗（網頁版的層次；整合組 12-29 看圖提的）【提案】
+	const float r = L.w > 0.0 ? d / L.w : 0.3, close = exp(-r * r * 30.0); const float3 deep = tint * tint * tint, gold = float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), pale = float3(sqrt(tint.x), sqrt(tint.y), sqrt(tint.z));
+	return lerp(lerp(deep, gold, hot * hot), pale, close * hot) * (e / View.PreExposure * lerp(0.55, 1.25, close));
 }
 #endif  // !AZR_OCEAN_WAVE_ONLY
