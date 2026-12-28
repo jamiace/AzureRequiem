@@ -1358,7 +1358,7 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 	float3 D = L.xyz - P;
 	float d2 = max(dot(D, D), 1.0), d = sqrt(d2);
 	D = D / d;
-	const float2 gx = ddx(N).xy, gy = ddy(N).xy;
+	const float2 gx = ddx(float2(N.x, N.y)), gy = ddy(float2(N.x, N.y));
 	const float r2 = Rough * Rough, Sg = min(4.0 * sqrt(0.5 * r2 * r2 + 0.0004 + 0.15 * (dot(gx, gx) + dot(gy, gy))), 1.2);
 	const float3 M = normalize(float3(N.x * 4.0, N.y * 4.0, N.z)), H = normalize(lerp(float3(0.0, 0.0, 1.0), M, 0.5));
 	const float x = dot(M, D) - D.z * 0.6, wide = 0.8 * Sg * sqrt(max(1.0 - D.z * D.z, 0.0)) * M.z + 0.03, face = 0.5 * (x + sqrt(x * x + wide * wide));
