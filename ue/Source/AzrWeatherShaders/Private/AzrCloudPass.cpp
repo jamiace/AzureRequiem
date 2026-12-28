@@ -195,6 +195,23 @@ class FAzrCloudLightCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudLightCS, "/Project/AzrWeather/AzrCloudPass.usf", "LightCS", SF_Compute);
 
+/** 從一點往 16 個方向看，隔著雲各看得到多遠（AzrCloudAsk） */
+class FAzrCloudProbeCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudProbeCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudProbeCS, FGlobalShader);
+	using FPermutationDomain = TShaderPermutationDomain<FAzrCloudFlowDim>;
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, OutProbe)
+		SHADER_PARAMETER(FVector3f, ProbeFrom)
+		SHADER_PARAMETER_ARRAY(FVector4f, ProbeTo, [16])
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_LIGHT"), 1); E.SetDefine(TEXT("AZRP_PROBE"), 1); E.SetDefine(TEXT("AZR_DISTURB"), 0); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudProbeCS, "/Project/AzrWeather/AzrCloudPass.usf", "ProbeCS", SF_Compute);
+
 /** 中層雲往太陽隔著多少雲的立體圖（azr.CloudPass.MidCache，AzrCloudMidTau.ush） */
 class FAzrCloudMidCS : public FGlobalShader
 {
@@ -640,6 +657,24 @@ struct FState
 };
 FState G;
 
+// 「往哪邊看得最遠」（AzrCloudAsk）：遊戲問一次，這裡算一次，過幾格從顯示卡讀回來
+struct FProbe { uint32 Id = 0; FVector3f From = FVector3f::ZeroVector; FVector4f To[16]; } GProbe;      // Id＝0：沒有人在問
+TUniquePtr<FRHIGPUBufferReadback> GProbeBack; FCriticalSection GProbeLock; uint32 GProbeAsked = 0, GProbeDone = 0; TArray<float> GProbeSee;
+void RunProbe(FRDGBuilder& GB, FGlobalShaderMap* Map, const FAzrCloudCommon& C)
+{
+	if (GProbe.Id == 0) return;
+	if (GProbeBack)
+	{
+		if (!GProbeBack->IsReady()) return;
+		const float* See = static_cast<const float*>(GProbeBack->Lock(16 * sizeof(float))); { FScopeLock Lock(&GProbeLock); GProbeSee = TArray<float>(See, 16); GProbeDone = GProbe.Id; }
+		GProbeBack->Unlock(); GProbeBack.Reset(); GProbe.Id = 0; return;
+	}
+	FRDGBufferRef Buf = GB.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), 16), TEXT("Azr.CloudProbe")); FAzrCloudProbeCS::FPermutationDomain Perm; Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f); const TShaderMapRef<FAzrCloudProbeCS> CS(Map, Perm);
+	FAzrCloudProbeCS::FParameters* X = GB.AllocParameters<FAzrCloudProbeCS::FParameters>(); X->C = C; X->OutProbe = GB.CreateUAV(Buf, PF_R32_FLOAT); X->ProbeFrom = GProbe.From; for (int32 I = 0; I < 16; I++) X->ProbeTo[I] = GProbe.To[I];
+	ClearUnusedGraphResources(CS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("ProbeCS"), CS, X, FIntVector(1, 1, 1));
+	GProbeBack = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudProbe")); AddEnqueueCopyPass(GB, GProbeBack.Get(), Buf, 16 * sizeof(float));
+}
+
 constexpr int32 kFullSplit = 16;      // 整份重算時分幾次送出
 
 // 畫面和天空拍攝共用的：光、相位、資料
@@ -1071,6 +1106,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		C.FlowTex = Flow; C.FlowSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	}
 	else if (!bCap) G.Flow.SafeRelease();
+	if (!bCap) RunProbe(GB, Map, C);
 
 	// ---- 立體陽光資料：平常每格更新幾排；第一次、光源或鏡頭突然跳很遠時整份重算
 	const FIntVector Dim(FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightXY.GetValueOnRenderThread(), 64, 2048), FMath::Clamp(CVarLightZ.GetValueOnRenderThread(), 8, 128));
@@ -1476,6 +1512,17 @@ FIntPoint AzrCloudPassSize() { const uint64 V = GFxSize.load(); return FIntPoint
 void AzrCloudPassRest()
 {
 	ENQUEUE_RENDER_COMMAND(AzrCloudPassRest)([](FRHICommandListImmediate&) { GRestFrame = GFrameNumberRenderThread; });
+}
+
+void AzrCloudAsk(const FVector3f& From, TConstArrayView<FVector3f> To)
+{
+	FProbe P; P.Id = ++GProbeAsked; P.From = From; for (int32 I = 0; I < 16; I++) P.To[I] = FVector4f(To[FMath::Min(I, To.Num() - 1)], 0.f);
+	ENQUEUE_RENDER_COMMAND(AzrCloudAsk)([P](FRHICommandListImmediate&) { GProbe = P; GProbeBack.Reset(); });
+}
+bool AzrCloudAnswer(TArray<float>& SeeM)
+{
+	FScopeLock Lock(&GProbeLock); if (GProbeAsked == 0 || GProbeDone != GProbeAsked) return false;
+	SeeM = GProbeSee; return true;
 }
 
 void AzrSetCloudPass(const FAzrCloudPassInput& In)

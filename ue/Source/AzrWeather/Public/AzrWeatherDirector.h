@@ -142,6 +142,9 @@ public:
 	void ApplyIsleShadowNow(UMaterialInstanceDynamic* Mid) const;
 	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
 	bool IsleShadowReplacesCasters() const;
+	/** 從一點往幾點看，隔著低雲各看得到多遠（北、東、高，m）；過幾格才有答案（AzrCloudAsk） */
+	void AskCloud(const FVector& From, TConstArrayView<FVector> To) const;
+	static bool CloudAnswer(TArray<float>& SeeM);
 	FVector2D GetCloudWindOffsetM() const { return FVector2D(WindOffsetXM, WindOffsetYM); }
 	/** 雲每個取樣點各自算大氣透射（預設開；自動截圖的對照實驗才會關） */
 	void SetCloudPerSampleTransmittance(bool bOn);

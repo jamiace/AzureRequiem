@@ -17,6 +17,8 @@ struct AZRWEATHER_API FAzrF14Fx
 	bool Build(AActor* Owner, UTextureRenderTargetCube* Env);
 	void SetTone(const azrw::ToneTable& T);      // Unreal 調色曲線的表，火焰用
 	void Update(const azrw::plane::PlanePath& Path, double T, const FVector& CamCm, double Night);
+	/** 後燃器噴管開口的中心（公分），I＝0 左、1 右 */
+	FVector NozzleAt(const azrw::plane::PlaneState& S, int32 I) const;
 	/** 噴口（節點 0 的網頁座標，公尺）、半徑、左右翼尖。預設是 F-14；其他飛機（AzrPlanes.cpp）換成自己的，機翼和垂尾的凝結雲只有 F-14 有噴發點，先不畫 */
 	struct FTip { int32 Node; FVector3f At; };
 	TArray<FVector3f> NozAt{{-1.434f, -.33f, 8.971f}, {1.413f, -.33f, 8.971f}}; TArray<FTip> TipAt; double NozRad = .55; bool bOther = false;      // F-14（TF30）噴流半徑；噴口位置是模型量的（models.json engines）

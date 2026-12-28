@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""ROG 上出一版，一個指令做完一段，少用人盯。順序：pack → 雲端 r2_ue.py check --go → update。
+  python -I release.py pack   <版本> <下載頁網址> <wrangler.js> [--wt=Unreal專案] [--repo=git工作樹]
+      查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面 → 上傳分片和畫面。不換上線
+  python -I release.py update <版本> <下載頁網址>
+      舊版更新到新版 → 和打包的逐檔比 → 別人的檔、設定還在 → 移除 → 收乾淨
+守 ROG 的規矩：視窗在第二畫面、不搶焦點、不送按鍵、正常退出、不強關
+下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面傳到私人 bucket 的 ue/shots/<版本>/，雲端看。"""
+import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, time
+sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+OUT, HERE = r"D:\azr_store\pc_jet_out", os.path.dirname(os.path.abspath(__file__))
+A = [x for x in sys.argv[1:] if not x.startswith("--")]; O = dict(x[2:].split("=", 1) for x in sys.argv[1:] if x.startswith("--") and "=" in x)
+STEP, VER, PAGE = A[0], A[1], A[2].rstrip("/") + "/"; TEST = O.get("test", r"D:\azr_store\installer_test_" + VER); OLD = os.path.join(TEST, "更新測試"); T0 = time.time()
+
+def say(s): print("[%4d 秒] %s" % (time.time() - T0, s.replace(PAGE, "<下載頁>/")))
+def run(a, what):
+    r = subprocess.run(a, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); t = r.stdout.decode("utf-8", "replace")
+    if r.returncode: say(what + " 失敗 %d\n" % r.returncode + t[-3000:]); sys.exit(1)
+    return t
+def games():
+    t = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process AzureRequiem* -ErrorAction SilentlyContinue | % { \"$($_.Id)|$($_.Path)\" }"], capture_output=True, text=True).stdout
+    return [x.strip() for x in (t or "").splitlines() if "|" in x]
+def idle():
+    g = games()
+    if g: say("遊戲開著，不動它：" + "　".join(g)); sys.exit(3)
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""): h.update(b)
+    return h.hexdigest()
+def tree(d): return {os.path.relpath(p, d).replace("\\", "/"): p for p in glob.glob(os.path.join(glob.escape(d), "**"), recursive=True) if os.path.isfile(p)}
+def listed():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AzureRequiemUnreal") as k: return tuple(winreg.QueryValueEx(k, n)[0] for n in ("InstallLocation", "DisplayVersion"))
+    except OSError: return None
+
+class Game:
+    """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
+    def __init__(self, root, *args):
+        self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
+        if not r: raise NoScreen()
+        w = min(1280, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
+        si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4      # 4＝顯示但不啟用
+        subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", "-nosound", "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=root, startupinfo=si)
+        while not self.h:
+            if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
+            time.sleep(.3)
+            for g in games():
+                i, q = g.split("|", 1)
+                if q.lower().startswith(self.root) and "shipping" in q.lower(): self.pid = int(i); self.h = self.find()
+        time.sleep(1); now = u.GetForegroundWindow(); took = now == self.h
+        if took and was: u.SetForegroundWindow(ctypes.c_void_p(was))
+        say("%.1f 秒出現視窗%s" % (time.time() - self.t, "，它自己跳到最前面，已經把原本的視窗還回去：%s" % (u.GetForegroundWindow() == was) if took else "，沒有搶焦點"))
+    def find(self):
+        got = []; F = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def f(h, _):
+            i = ctypes.c_ulong(); self.u.GetWindowThreadProcessId(ctypes.c_void_p(h), ctypes.byref(i))
+            if i.value == self.pid and self.u.IsWindowVisible(ctypes.c_void_p(h)): got.append(h)
+            return True
+        self.u.EnumWindows(F(f), None); return got[0] if got else 0
+    def shot(self, name):
+        """只畫自己這個視窗的內容，被別的視窗蓋住也行，拍不到導演的桌面"""
+        p = os.path.join(TEST, "畫面", name + ".jpg"); os.makedirs(os.path.dirname(p), exist_ok=True)
+        cs = "using System;using System.Drawing;using System.Runtime.InteropServices;public class S{[DllImport(\"user32.dll\")]static extern bool PrintWindow(IntPtr h,IntPtr d,uint f);[DllImport(\"user32.dll\")]static extern bool GetWindowRect(IntPtr h,int[] r);[DllImport(\"user32.dll\")]static extern bool SetProcessDPIAware();public static void Go(long w,string p){SetProcessDPIAware();var h=new IntPtr(w);var r=new int[4];GetWindowRect(h,r);using(var b=new Bitmap(r[2]-r[0],r[3]-r[1])){using(var g=Graphics.FromImage(b)){var d=g.GetHdc();PrintWindow(h,d,2);g.ReleaseHdc(d);}b.Save(p,System.Drawing.Imaging.ImageFormat.Jpeg);}}}"
+        run(["powershell", "-NoProfile", "-Command", "Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition '%s'; [S]::Go(%d,'%s')" % (cs, self.h, p)], "拍畫面"); say("拍了 " + name)
+    def wait(self, s): time.sleep(max(0, self.t + s - time.time()))
+    def close(self):
+        self.u.PostMessageW(ctypes.c_void_p(self.h), 0x10, None, None)      # WM_CLOSE，跟按視窗的 X 一樣
+        for _ in range(60):
+            if not any(g.split("|", 1)[1].lower().startswith(self.root) for g in games()): say("遊戲正常退出"); return
+            time.sleep(.5)
+        say("30 秒還沒退出，沒有強關，請看一下（程序 %d）" % self.pid); sys.exit(4)
+
+class NoScreen(Exception): pass
+def second(u):
+    """第二畫面能用的範圍；沒有就回 None"""
+    class M(ctypes.Structure): _fields_ = [("size", ctypes.c_ulong), ("all", ctypes.c_long * 4), ("work", ctypes.c_long * 4), ("flags", ctypes.c_ulong)]
+    got = []; F = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    def f(h, *_):
+        m = M(); m.size = ctypes.sizeof(M); u.GetMonitorInfoW(ctypes.c_void_p(h), ctypes.byref(m))
+        if not m.flags & 1: got.append(tuple(m.work))
+        return True
+    u.EnumDisplayMonitors(None, None, F(f), None); return got[0] if got else None
+
+def pack():
+    wr = A[3]; idle(); before = listed(); say("導演沒在玩。他自己的登記：%s" % (before,)); dst = os.path.join(OUT, VER)
+    if shutil.disk_usage("D:\\").free < 15e9: say("D 槽不到 15 GB，先停"); sys.exit(1)
+    if not os.path.exists(OLD):
+        os.makedirs(TEST, exist_ok=True); s = os.path.join(TEST, "Setup.exe"); run(["curl.exe", "-sSf", "-o", s, PAGE + "AzureRequiem-Setup.exe"], "下載安裝程式")
+        say("舊版：" + run([s, "--quiet", "--no-run", "--no-shortcut", "--dir=" + OLD], "裝舊版").strip()); open(os.path.join(OLD, "別人的檔.txt"), "w", encoding="utf-8").write("不要刪"); d = os.path.join(OLD, "game", "AzureRequiem", "Saved"); os.makedirs(d, exist_ok=True); open(os.path.join(d, "azr_settings.json"), "w").write("{}")
+    a = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "package_jet.ps1"), "-Ver", VER]
+    if "wt" in O: a += ["-Wt", O["wt"]]
+    if "repo" in O: a += ["-Repo", O["repo"]]
+    if not os.path.exists(os.path.join(dst, "download", "manifest.json")):
+        log = os.path.join(OUT, VER + "_log.txt"); os.makedirs(OUT, exist_ok=True)
+        with open(log, "wb") as f: r = subprocess.run(a, stdout=f, stderr=subprocess.STDOUT)
+        t = open(log, encoding="utf-8", errors="replace").read(); bad = sorted({x.strip()[:200] for x in t.splitlines() if "Failed to compile" in x or ": Error:" in x or "Missing cached shader" in x}); say("打包結束碼 %d，紀錄 %s\n" % (r.returncode, log) + "\n".join(bad[:20]))
+        if r.returncode: say(t[-2000:]); sys.exit(1)
+    m = json.load(open(os.path.join(dst, "download", "manifest.json"), encoding="utf-8")); o = json.load(open(glob.glob(os.path.join(OLD, "state", "manifest*.json"))[0], encoding="utf-8")) if glob.glob(os.path.join(OLD, "state", "manifest*.json")) else None
+    say("下載 %.0f MB，裝好 %.0f MB" % (m["download"] / 1e6, m["bytes"] / 1e6))
+    if o: have = {p["url"] for f in o["files"] for p in f["parts"]}; new = {p["url"]: p["size"] for f in m["files"] for p in f["parts"] if p["url"] not in have}; say("更新要抓 %d 片，%.1f MB" % (len(new), sum(new.values()) / 1e6))
+    look(os.path.join(dst, "Windows"))
+    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); shots(wr)
+    say("他的登記沒變：%s" % (listed() == before)); say("PACK 好了")
+
+def look(root):
+    """標題照玩家的開法；飛行、打靶場用測試參數自己飛、自己存圖（含抬頭顯示），不用按鍵"""
+    d = os.path.join(TEST, "畫面")
+    try:
+        g = Game(root); g.wait(35); g.shot("1_標題"); g.close()
+        for name, more in (("2_飛行", []), ("3_打靶場", ["-AzrRange", "-AzrGunTest=pad"])):
+            t = os.path.join(TEST, "原圖", name); os.makedirs(t, exist_ok=True); g = Game(root, "-AzrUnfocused", "-AzrStickTest", "-AzrTestShots=" + t, *more); g.wait(50); g.close(); f = sorted(glob.glob(os.path.join(t, "*.png"))); say("%s 存了 %d 張" % (name, len(f)))
+            for k, x in enumerate(f[i * (len(f) - 1) // 3] for i in range(4 if len(f) > 3 else 0)): shutil.copy(x, os.path.join(d, "%s_%d.png" % (name, k)))
+    except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面還沒看")
+
+def shots(wr):
+    for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.*"))):
+        n = os.path.basename(p); k = n[0] + "_" + n[-5] + n[-4:] if n.endswith(".png") else n[0] + n[-4:]; run(["node", wr, "r2", "object", "put", "azr-private/ue/shots/%s/%s" % (VER, k), "--file", p, "--remote", "--content-type", "image/png" if n.endswith(".png") else "image/jpeg"], "傳畫面")
+    say("畫面傳好了")
+
+def update():
+    win = os.name == "nt"; before = win and listed(); win and idle(); exe = os.path.join(OLD, "蒼藍鎮魂曲.exe"); keep = os.path.join(OLD, "game", "AzureRequiem", "Saved", "azr_settings.json"); old = open(keep, "rb").read() if os.path.exists(keep) else None; mono = [] if win else ["mono"]
+    t = time.time(); r = run(mono + [exe, "--quiet", "--no-run", "--no-shortcut", "--dir=" + OLD] + (["--url=" + O["url"]] if "url" in O else []), "更新").strip(); say("更新 %.1f 秒：%s" % (time.time() - t, r))
+    if "OK " + VER not in r: say("沒過：更新後不是 " + VER); sys.exit(1)
+    src = tree(O.get("game", os.path.join(OUT, VER, "Windows"))); got = tree(os.path.join(OLD, "game")); m = {f["path"] for f in json.load(open(O.get("manifest", os.path.join(OUT, VER, "download", "manifest.json")), encoding="utf-8"))["files"]}
+    bad = [p for p in sorted(m) if p not in got or sha(got[p]) != sha(src[p])]; say("逐檔比 %d 個，不同 %d 個 %s" % (len(m), len(bad), bad[:5])); say("設定還在：%s" % (old is None and "沒有設定檔可比" or open(keep, "rb").read() == old))
+    r = run(mono + [exe, "--uninstall", "--quiet", "--dir=" + OLD], "移除").strip(); time.sleep(5); left = sorted(tree(OLD)); say("移除：%s，剩下 %s" % (r, left)); ok = not bad and "別人的檔.txt" in left and not any(x.endswith((".pak", ".ucas", ".exe")) for x in left)
+    say("他的登記沒變：%s" % (listed() == before if win else "只有 Windows 查")); say("UPDATE " + ("過" if ok else "沒過"))
+    if ok: shutil.rmtree(OLD); s = os.path.join(TEST, "Setup.exe"); os.path.exists(s) and os.remove(s); say("測試安裝收掉了，畫面留在 " + TEST)
+    sys.exit(0 if ok else 1)
+{"pack": pack, "update": update}[STEP]()

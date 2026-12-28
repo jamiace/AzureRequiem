@@ -190,19 +190,20 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	// ---- 音爆傘：突破音速後 3.9 秒內
 	if (const double I = BoomCone(S, Since); I > .005)
 	{
-		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
+		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const double End = FMath::SmoothStep(.6, .92, FMath::Abs(Ax | (Cam - O).GetSafeNormal())); const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
 		static const double Ly[3][3] = {{1, 1, 0}, {.78, .9, .08}, {.55, .78, .18}};      // 外層加裡面兩層
 		for (const auto& Y : Ly) for (int32 K = 0; K <= 24; K++) for (int32 J = 0; J <= 48; J++)
 		{
 			const double U = K / 24.0, An = J / 48.0 * Two, R = .06 + .94 * FMath::Pow(FMath::Sin(U * Two / 4), 1.15), Dr = .94 * 1.15 * FMath::Pow(FMath::Max(FMath::Sin(U * Two / 4), 1e-3), .15) * FMath::Cos(U * Two / 4) * Two / 4; const FVector Ra = Rt * FMath::Sin(An) + Up * FMath::Cos(An);
-			const int32 V = B.Vert(At(FMath::Sin(An) * R * Y[0], FMath::Cos(An) * R * Y[0], Y[2] + U * Y[1]), (Ra - Ax * Dr).GetSafeNormal(), J / 48.0, U, 2, 0, I, 0); if (K > 0 && J > 0) B.Quad(V - 50, V - 49, V, V - 1);
+			const int32 V = B.Vert(At(FMath::Sin(An) * R * Y[0], FMath::Cos(An) * R * Y[0], Y[2] + U * Y[1]), (Ra - Ax * Dr).GetSafeNormal(), J / 48.0, U, 2, End, I, 0); if (K > 0 && J > 0) B.Quad(V - 50, V - 49, V, V - 1);
 		}
-		const auto Disc = [&](double Z, double R, double Kind, double A) { const int32 V = B.Vert(At(-R, -R, Z), Ax, 0, 0, Kind, 0, A, 0); B.Vert(At(R, -R, Z), Ax, 1, 0, Kind, 0, A, 0); B.Vert(At(R, R, Z), Ax, 1, 1, Kind, 0, A, 0); B.Vert(At(-R, R, Z), Ax, 0, 1, Kind, 0, A, 0); B.Quad(V, V + 1, V + 2, V + 3); };
+		const auto Disc = [&](double Z, double R, double Kind, double A) { const int32 V = B.Vert(At(-R, -R, Z), Ax, 0, 0, Kind, End, A, 0); B.Vert(At(R, -R, Z), Ax, 1, 0, Kind, End, A, 0); B.Vert(At(R, R, Z), Ax, 1, 1, Kind, End, A, 0); B.Vert(At(-R, R, Z), Ax, 0, 1, Kind, End, A, 0); B.Quad(V, V + 1, V + 2, V + 3); };
 		Disc(.88, 1.12, 3, I * .9); if (Since < 3.9) { const double Ph = Since / 3.9, Bu = BoomCone(PlaneState(), Since); Disc(1.05 + 2.6 * Ph, 1.05 + 1.15 * Ph, 4, Bu * .6 * (1 - Ph) * FMath::Min(1.0, Ph * 7)); }
 	}
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
+FVector FAzrF14Fx::NozzleAt(const PlaneState& S, int32 I) const { return PointAt(S, 0, NozAt[I]); }
 void FAzrF14Fx::Hide() { for (int32 I = 0; Mesh && I < 3; I++) { if (bHad[I]) Mesh->ClearMeshSection(I); bHad[I] = false; } BoomT = -1; }
 void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 

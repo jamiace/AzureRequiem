@@ -15,6 +15,7 @@ struct FAzrPlaneToneInput
 	// 機身光影隔點算（AzrPlaneLight.usf）：和材質參數同一組數字
 	bool bQuarter = false; int32 Show = 0;
 	FVector4f V[16]; class UTextureRenderTargetCube* Env = nullptr;
+	FVector Noz[2] = {FVector::ZeroVector, FVector::ZeroVector}, NozAft = FVector::ZeroVector; float NozRad = 0.f, NozDeep = 0.f;      // 後燃器噴管的開口（世界，cm）、朝機尾、半徑、多深；深 0＝不管
 	bool bLog = false;      // 印出照到機身的太陽
 };
 

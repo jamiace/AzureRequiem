@@ -321,6 +321,8 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 			if (Pt.bQuarter)      // 和下面給材質的同一組數字
 			{
 				for (int32 K = 0; K < 4; K++) Pt.V[K] = FVector4f(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk);
+				for (int32 K = 0; K < 2; K++) Pt.Noz[K] = Fx.NozzleAt(S, K);
+				Pt.NozAft = -FVector(S.fwd.x, S.fwd.y, S.fwd.z); Pt.NozRad = 47.f - 7.f * float(azrw::plane::NozzleClose(S)); Pt.NozDeep = 256.f;      // 模型量的：開口半徑 .47 m、收口時小 .07、內壁到渦輪 2.55 m
 				Pt.V[4] = FVector4f(Su.x, Su.y, Su.z, 0); const FLinearColor Lc[] = {Hs, Hg, D, C, Fi, Mn}; for (int32 K = 0; K < 6; K++) Pt.V[5 + K] = FVector4f(Lc[K]); for (int32 K = 0; K < 2; K++) Pt.V[11 + K] = FVector4f(Tone.i[K * 4], Tone.i[K * 4 + 1], Tone.i[K * 4 + 2], Tone.i[K * 4 + 3]);
 				Pt.V[13] = FVector4f(Look); Pt.V[14] = FVector4f(SunK); Pt.V[15] = FVector4f(.75f, .8075f, .07f, CVarF14CloudSun.GetValueOnGameThread() * (1 - FMath::SmoothStep(8.f, 15.f, float(ElS))) * FMath::SmoothStep(-6.f, -3.f, float(ElS))); Pt.Env = EnvRT; Pt.Show = CVarF14RateShow.GetValueOnGameThread();
 			}
