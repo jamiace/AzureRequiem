@@ -217,7 +217,7 @@ void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane:
 void AAzrJetPawn::Respawn(bool bRandom)
 {
 	// 剛開遊戲那一次不選：時刻還是預設值，會白載一份馬上又換掉的天空；等 AAzrWeatherGameMode::StartPlay 照設定檔選
-	if (AAzrWeatherDirector* Sky = HasActorBegunPlay() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr) AAzrWeatherGameMode::PickSky(*Sky, Sky->Target()[azrw::P::TimeHour], TakeoffDone.sky);      // 玩家改過時間：飛行途中不換雲，重飛才照新的時刻選；起飛設定檔指定了天氣就照檔案
+	if (AAzrWeatherDirector* Sky = GetWorld()->HasBegunPlay() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr) AAzrWeatherGameMode::PickSky(*Sky, Sky->Target()[azrw::P::TimeHour], TakeoffDone.sky);      // 玩家改過時間：飛行途中不換雲，重飛才照新的時刻選；起飛設定檔指定了天氣就照檔案
 	bRandom &= Fight == EAzrFight::Free;      // 打靶場、空戰一律回自己的起點
 	if (bRandom) bFileStart = false; else if (bFileStart && Fight == EAzrFight::Free) LiftStart();
 	// 晴天那份雲（第 1 份天空）：從 16 個算過的點挑一個。前方 12 公里低雲 10% 以下、腳下和頭頂沒有雲、前方 6 公里沒有 200 m 以上的地、離島中心 8～25 公里（12-28 用雲資料和島的高度圖算的）【提案】
