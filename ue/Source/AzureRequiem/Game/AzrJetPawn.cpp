@@ -83,7 +83,7 @@ void AAzrJetPawn::BeginPlay()
 	Respawn(false); BuildMenu();
 	StartLoad();
 	// 自動測試、錄影直接起飛，其他一律從標題開始
-	if (bUnfocusedOk || TestAt >= 0 || !Auto.way.empty() || FParse::Param(FCommandLine::Get(), TEXT("AzrNoTitle"))) { if (Sound) Sound->Music(FParse::Param(FCommandLine::Get(), TEXT("AzrMusic")) ? 1 : 0); }
+	if (bUnfocusedOk || TestAt >= 0 || !Auto.way.empty() || FParse::Param(FCommandLine::Get(), TEXT("AzrNoTitle"))) { SongNow = FParse::Param(FCommandLine::Get(), TEXT("AzrMusic")) ? 0 : -1; }
 	else { bPaused = bTitle = true; ShowMenu(EAzrPage::Loading); }      // 讀取完才開標題、放標題曲（Waiting）
 	FParse::Value(FCommandLine::Get(), TEXT("AzrJetHull="), Hull);      // 測試用：從這個耐久開始（.2＝一撞就墜毀、一路冒濃煙）
 }
@@ -372,7 +372,7 @@ void AAzrJetPawn::BuildMenu()
 	H.Click = [this]() { if (Sound) Sound->Click(); };
 	H.Start = H.Restart = [this]() { Launch(); };
 	H.Resume = [this]() { SetPaused(false); };
-	H.ToTitle = [this]() { bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->bTitleMenu = true; ShowMenu(EAzrPage::Title); SongAt = -1; if (Sound) { Sound->PauseMusic(false); Sound->Music(7); } };
+	H.ToTitle = [this]() { bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->bTitleMenu = true; ShowMenu(EAzrPage::Title); SongAt = SongNow = -1; if (Sound) { Sound->PauseMusic(false); Sound->Music(7); } };
 	H.Quit = []() { FPlatformMisc::RequestExit(false); };
 	H.Fullscreen = [View]() { View->ConsoleCommand(TEXT("ToggleFullscreen")); };
 	H.DebugPanel = [this]() { TogglePanel(); };
@@ -397,7 +397,8 @@ void AAzrJetPawn::BuildMenu()
 void AAzrJetPawn::MenuTick(float Dt)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController()); if (!Menu.IsValid() || !PC) return; const double Now = FPlatformTime::Seconds(); const EAzrPage Page = Menu->Page();
-	if (SongAt > 0 && Now >= SongAt) { SongAt = -1; if (Sound) Sound->Music(1); }
+	if (SongAt > 0 && Now >= SongAt) { SongAt = -1; SongNow = 0; }      // 標題曲淡完，下面接關卡的第一首
+	if (const azrbgm::Bgm& B = Combat.Bgm(); Sound && SongNow >= 0 && !bTitle && SongAt < 0 && (B.cue != SongNow || B.level != SongLevel)) Sound->Music(SongNow = B.cue, 0, SongLevel = B.level);
 	if (bWizardFromMenu && !Wizard.Active()) { bWizardFromMenu = false; if (bPaused) ShowMenu(EAzrPage::Pause); return; }      // 搖桿設定完或取消：回到暫停選單
 	UGameViewportClient* View = GetWorld()->GetGameViewport(); if (View) View->bDisableWorldRendering = bReady && bTitle && Page != EAzrPage::None;      // 標題把整個畫面蓋住，後面的 3D 就不用畫；準備畫面期間照畫
 	if (Page == EAzrPage::None) return; if (!PC->bShowMouseCursor) FreeMouse(true);      // 開場時玩家可能比飛機晚接上

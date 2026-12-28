@@ -136,6 +136,7 @@ private:
 	azr::FlightInputProcessor TestInput;      // 手把測試頁：和飛行用同一套解析，但不影響飛機
 	bool bTitle = false, bFrozen = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
 	double FlySeconds = 0, WeatherNext = 0, SongAt = -1, RumbleTest = -1, WallUntil = 0;      // 秒；負的＝沒有在做
+	int32 SongNow = -1; double SongLevel = 1;      // 飛行中正在放第幾號、音量幾倍；−1＝標題，不跟著戰況換
 	bool bPullUp = false, bHud = true;
 	bool bPaused = false, bReady = false;
 	azrload::Bar Load; double LoadStart = 0, LoadLast = 0, LoadWorst = 0; bool bLoadStuck = false;      // 讀取的進度

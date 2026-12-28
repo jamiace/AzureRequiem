@@ -4,6 +4,7 @@
 //   聲音檔 Content/AzrWeather/Sound/f14_snd.bin 由 tools/ue/f14/make_sound.py 產生，不進 repo；沒有這個檔就沒有聲音，遊戲照跑
 #pragma once
 #include "CoreMinimal.h"
+#include <atomic>
 #include "Components/SynthComponent.h"
 #include "Flight/AzrFlightCore.h"
 #include "Game/AzrFlightAudioCore.h"
@@ -25,8 +26,8 @@ public:
 	void Bump() { Now.bumps++; }
 	void SonicBoom() { Now.booms++; }
 	void Click() { Now.clicks++; }
-	/** 換到第幾號配樂（0＝停），編號同網頁版 Music.ts；Fade 0＝照規則的淡換秒數 */
-	void Music(int Cue, double Fade = 0);
+	/** 換到第幾號配樂（0＝停），編號同網頁版 Music.ts；Fade 0＝照規則的淡換秒數；Level＝這一首的音量倍率 */
+	void Music(int Cue, double Fade = 0, double Level = 1);
 	void PauseMusic(bool b) { Song.paused = b; }
 	/** 總音量、飛行、戰鬥音效、配樂（網頁版設定的預設值）；Intro＝起飛時漸大，乘在全部上面 */
 	double Volume = 1, FlightVolume = .2, SfxVolume = 1, MusicVolume = .6, Intro = 1;
@@ -40,4 +41,5 @@ private:
 	azrsnd::State Heard;      // 聲音執行緒讀
 	azrsnd::Mixer Mix;
 	azrmus::Want Song, SongHeard; azrmus::Player Songs; int32 Rate = 48000;
+	std::atomic<float> PeakFly{0}, PeakSong{0}; double NextLog = 0;      // -AzrSoundLog 用：這段時間真正送到音效卡的最大音量
 };
