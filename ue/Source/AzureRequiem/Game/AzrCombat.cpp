@@ -53,7 +53,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
 	 R.settings.story = false; R.settings.freeFlight = !bBattle; R.settings.mission = "D01"; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0;
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
-	Sim = MakeUnique<azr::sim::Sim>(R); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); };
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (!bRange) { Tune.Reset(); return; }
@@ -137,8 +137,9 @@ void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::Contr
 	for (auto& W : Sim->nukeWaves)      // 衝擊波掃過鏡頭：大震一下（main.ts:1374）。光先到、震後到
 	{
 		const double Far = FVector::Dist(D(W.p), Eye); if (W.heard || nukeShockR(W.t + Dt) < Far) continue; W.heard = true;      // 不能只看「這一小步剛好掃過」：鏡頭每格才動一次，迎面飛會直接跨過波前
-		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.2 * K); Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) Sound->Play(azrsnd::Play::Nuke, 0, 0, K);
+		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
 	}
+	if (NukeQuake > .02) { Cam->HoldShake(NukeQuake); NukeQuake *= FMath::Exp(-Dt / 1.8); }      // 震動拖 4、5 秒慢慢退（網頁版半秒就停）
 	Sim->step(Dt); if (Range) Range->update(Dt); else StepBgm(); Events(); if (InBattle()) Planes(Dt);
 }
 
