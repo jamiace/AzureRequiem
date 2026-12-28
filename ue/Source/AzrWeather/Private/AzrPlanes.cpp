@@ -149,6 +149,8 @@ void AAzrPlanes::End()
 void AAzrPlanes::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
 	if (Types.IsEmpty() || !FAzrPrewarm::Get().Drawing()) return;
-	Begin(); int32 I = 0; for (const TPair<FString, FType>& T : Types) if (FPlane* P = Take(1000000 + I++, T.Key)) { P->Root->SetWorldTransform(FTransform(FQuat::Identity, EyeCm + Ahead * 4000, FVector(1e-3))); }
+	// 照原來大小排在前方 90 m（讀取頁蓋著，看不到），每格挪一點：縮成一個點的話太小不投影子，不動的話不畫「會動的東西」那一步，這兩種著色器就要等第一次遇敵才建（12-28 ROG 抓到 9 個）
+	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(), Up = Ahead ^ Rt; const double Nudge = GFrameCounter % 2 ? 40 : 0;
+	Begin(); int32 I = 0; for (const TPair<FString, FType>& T : Types) if (FPlane* P = Take(1000000 + I, T.Key)) { P->Root->SetWorldTransform(FTransform(FQuat::Identity, EyeCm + Ahead * 9000 + Rt * ((I % 4 - 1.5) * 3500 + Nudge) + Up * ((I / 4 - .5) * 3000))); I++; }
 	End(); FAzrPrewarm::Get().Mark(WarmPlanes);
 }
