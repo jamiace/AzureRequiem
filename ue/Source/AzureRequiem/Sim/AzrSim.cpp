@@ -308,6 +308,16 @@ void Sim::spawnWave(int index, const Vector3& center, double headingDeg) {
   wave = index + 1; lastWaveTime = time;
 }
 /** 各波的固定進場點，一律朝西飛：第一波地圖正中央、第二波中央與東側邊緣的正中間、第三波以後東側邊緣的中央 */
+/** 兩波之間沒有敵機時，自動飛行先飛去下一波進場位置前方 9 km 等（Director.pilotGoal） */
+std::optional<PilotGoal> StoryRef::pilotGoal() {
+  const auto en = sim->enemies();
+  if (std::any_of(en.begin(), en.end(), [](const Aircraft* e) { return e->active(); }) || sim->wave >= int(sim->roster.waves.size())) return std::nullopt;
+  const double alt = sim->roster.settings.altitude; const Vector3& p = sim->player->pos();
+  Vector3 d(sim->waveEntry(sim->wave, alt).c); if (sim->wave == 0) d.x = ARENA_HALF * 0.05;      // 第一波照 mission-script.json 的 entry，另外兩波和 waveEntry 一樣
+  d.sub(p).setY(0); const double L = d.length();
+  PilotGoal g; g.mode = "go"; g.pos.copy(p); if (L > 9000) g.pos.addScaledVector(d.normalize(), L - 9000);
+  g.pos.y = alt; g.radius = 3500; g.note = "TO NEXT WAVE ENTRY"; return g;
+}
 Sim::WaveEntry Sim::waveEntry(int index, double alt) { return { Vector3(ARENA_HALF * (index <= 0 ? 0 : index == 1 ? 0.5 : 1), alt, 0), 270, "east" }; }
 void Sim::nextWave(const std::string& reason) {
   if (wave >= int(roster.waves.size())) return;

@@ -16,6 +16,7 @@ import defaultTuning from '../../data/default-tuning.json';
 import { mulberry32 } from '../../src/core/math';
 import { defaultRoster } from '../../src/data/roster';
 import { Sim } from '../../src/game/Sim';
+import { AIController } from '../../src/ai/AIController';
 
 const outDir = process.argv[2];
 if (!outDir) { console.error('用法：AZR_ROUND_MATH=1 node tools/ue/run-ts.mjs tools/ue/export-enemies.ts <輸出資料夾>'); process.exit(1); }
@@ -36,7 +37,9 @@ const CASES = [
   { name: '電磁砲、雷射', seed: 17, difficulty: 'normal', wings: true, god: true, fight: true, orders: false, sec: 240, every: 60, at: [-9000, 2500, 0], sp: ['EML', 'TLS'], ammo: 60 },
   { name: '半主動、長程飛彈', seed: 18, difficulty: 'normal', wings: true, god: true, fight: true, orders: false, sec: 180, every: 60, at: [-9000, 2500, 0], sp: ['SAAM', 'HVAA'], ammo: 20 },
   { name: '核彈，敵人也受電磁干擾，不帶僚機，會死', seed: 19, difficulty: 'hard', wings: false, god: false, fight: true, orders: false, sec: 200, every: 40, at: [-9000, 1200, 2000], sp: ['NUKE', 'SAAM'], ammo: 20 },
-] as { name: string; seed: number; difficulty: string; wings: boolean; god: boolean; fight: boolean; orders: boolean; sec: number; every: number; at: number[]; sp?: string[]; ammo?: number }[];
+  { name: '自動飛行：玩家也由 AI 開', seed: 20, difficulty: 'normal', wings: true, god: true, fight: true, orders: false, sec: 300, every: 300, at: [-9000, 2500, 0], auto: true },
+  { name: '自動飛行：雷射、電磁砲', seed: 21, difficulty: 'hard', wings: false, god: true, fight: true, orders: false, sec: 240, every: 100, at: [-9000, 2500, 0], sp: ['TLS', 'EML'], ammo: 60, auto: true },
+] as { name: string; seed: number; difficulty: string; wings: boolean; god: boolean; fight: boolean; orders: boolean; sec: number; every: number; at: number[]; sp?: string[]; ammo?: number; auto?: boolean }[];
 const fd = fs.openSync(path.join(outDir, 'enemies_golden.jsonl'), 'w');
 const w = (o: any) => fs.writeSync(fd, JSON.stringify(o) + '\n');
 const name = (a: any) => (a ? a.callsign : '');
@@ -51,20 +54,23 @@ for (const c of CASES) {
   Math.random = mulberry32(c.seed + 1000);
   const pl = sim.player; pl.state.pos.set(c.at[0], c.at[1], c.at[2]); sim.formUpWingmen();
   if (c.sp) { for (const q of pl.weapons.slots) q.ammo = q.maxAmmo = c.ammo; pl.weapons.cycle(); sim.retargetForWeapon(pl); }
+  if (c.auto) pl.ai = new AIController(pl, sim, 0, true);
   w({ case: c });
   const seen = new Set<string>(), count: Record<string, number> = {}; let ev: string[] = [], over = 0;
   const N = c.sec * 60; let i = 0;
   for (; i < N && over < 120; i++) {
     const s = i / 60, t = pl.target; let hd: number[] = [];
-    if (t && s % 20 < 15) {      // 機頭往目標轉，每步最多 0.5°；其餘時間直飛
+    if (!c.auto && t && s % 20 < 15) {      // 機頭往目標轉，每步最多 0.5°；其餘時間直飛
       const f = pl.state.fwd; aim.copy(t.pos).sub(pl.pos).normalize(); const a = Math.acos(Math.min(1, f.dot(aim)));
       const m = f.clone().lerp(aim, Math.min(1, 0.5 * Math.PI / 180 / Math.max(a, 1e-6))).normalize();
       hd = [Math.atan2(m.x, -m.z) * 180 / Math.PI, Math.asin(Math.max(pl.pos.y < 600 ? 0.1 : -1, m.y)) * 180 / Math.PI]; pl.state.setHeading(hd[0], hd[1]);
     }
+    if (!c.auto) {
     pl.input.pitch = 0; pl.input.roll = 0; pl.input.throttle = 0.7;
     pl.cmdFire = c.fight && (pl.weapons.hasLock() || !!c.sp && !!t) && i % 90 === 0; pl.cmdGun = c.fight && s % 6 > 3; pl.cmdFlare = pl.incoming.length > 0 && i % 45 === 0;
     if (c.fight && i % 1500 === 1499) { pl.weapons.cycle(); sim.retargetForWeapon(pl); }
     if (i % 700 === 699) sim.cycleTarget(pl);
+    }
     if (c.orders && i % 1200 === 600) sim.commandWingmen(['attack', 'cover', 'formation', 'free'][Math.floor(i / 1200) % 4]);
     if (c.orders && i === 3000) sim.toggleWingSpecial();
     sim.step(1 / 60);
