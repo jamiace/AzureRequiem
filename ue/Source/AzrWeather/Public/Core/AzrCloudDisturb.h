@@ -44,7 +44,7 @@ inline bool NukeFire(double alt, double t, float& z, float rgb[3])
 	if (t < 0.0 || t >= kNukeEnd + kNukeCapTail) return false;
 	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);      // 雲帽中心高度、雲帽厚度
 	const double fl = t < 0.04 ? t / 0.04 : 0.88 * std::exp(-(t - 0.04) / 0.76) + 0.12 * std::exp(-(t - 0.04) / 2.0), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0);
-	const double cap = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0));
+	const double cap = std::min(1.0, t) * (0.05 + 0.95 * std::exp(-std::max(0.0, t - 1.5) / 6.0));      // 網頁版是 .4＋.6e^(−(t−6)/12)，照到 45 秒整片海還是金色；火球 10 秒後就不太發光了，照立體煙的熱度收【提案】
 	// 雲帽由下往上淡出，火光跟著最後還看得到的那團煙。網頁版的煙團位置是亂數，這裡用最高那團的上限（雲帽中心往上 .8625 個厚度）
 	const double prog = DisturbSmooth((t - (kNukeEnd - 17.0)) / (17.0 + kNukeCapTail)), hf = alt - 1500.0 + (H + a * 1.6 - alt + 3000.0) * prog, vis = prog <= 0.0 ? 1.0 : DisturbSmooth((H + 0.8625 * a * grow - hf) / 2400.0);
 	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap * DisturbSmooth((vis - 0.013) / 0.987));

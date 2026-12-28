@@ -133,7 +133,7 @@ void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::Contr
 	Keys.bFire = Keys.bFlare = false;      // 單次的只在第一步算
 	static const double TestNuke = [] { double V = -1; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNuke="), V); return V; }();
 	static const double TestNukeM = [] { double V = 9; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNukeKm="), V); return V * 1000; }();
-	if (TestNuke >= 0 && Sim->time >= TestNuke && Sim->time - Dt < TestNuke) { const Vector3& At = Me.pos(); const Vector3 F = Me.state.fwd; Sim->nukeStrike(Vector3(At.x + F.x * TestNukeM, 1500, At.z + F.z * TestNukeM), Me, *WEAPONS("NUKE")); }      // 測試用：空戰或打靶場第幾秒在正前方 9 公里引爆一顆核彈
+	if (TestNuke >= 0 && Sim->time >= TestNuke && Sim->time - Dt < TestNuke) { const Vector3& At = Me.pos(); static const double Side = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNukeDeg="), V); return FMath::DegreesToRadians(V); }(); const Vector3 F0 = Me.state.fwd, F(F0.x * FMath::Cos(Side) - F0.z * FMath::Sin(Side), 0, F0.x * FMath::Sin(Side) + F0.z * FMath::Cos(Side)); Sim->nukeStrike(Vector3(At.x + F.x * TestNukeM, 1500, At.z + F.z * TestNukeM), Me, *WEAPONS("NUKE")); }      // 測試用：空戰或打靶場第幾秒在前方 9 公里（-AzrTestNukeDeg＝往右偏幾度）引爆一顆核彈
 	for (auto& W : Sim->nukeWaves)      // 衝擊波掃過鏡頭：大震一下（main.ts:1374）。光先到、震後到
 	{
 		const double Far = FVector::Dist(D(W.p), Eye); if (W.heard || nukeShockR(W.t + Dt) < Far) continue; W.heard = true;      // 不能只看「這一小步剛好掃過」：鏡頭每格才動一次，迎面飛會直接跨過波前

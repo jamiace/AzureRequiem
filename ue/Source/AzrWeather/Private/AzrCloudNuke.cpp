@@ -198,6 +198,6 @@ void AAzrWeatherDirector::PushNukeShow()
 	const int32 To = Target().I(azrw::P::WeatherType);
 	const azrw::WebSmokeLook L = azrw::WebSkyBlendSmoke(Look(Blender.Active() ? BlendFromType : To), Look(To), Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, El);
 	const auto V = [](const azrw::Rgb& C) { return FVector3f(float(C.r), float(C.g), float(C.b)); };
-	In.SmokeSun = V(L.sun); In.SmokeAmb = V(L.amb); In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
+	In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
 	AzrSetNukes(In);
 }
