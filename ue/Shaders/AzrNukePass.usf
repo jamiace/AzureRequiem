@@ -138,7 +138,7 @@ void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (Veil.y > 0.0)      // 閃光：.3 秒內全白，之後從爆心往外退開，退的那一圈先白、再金、再橘（導演 12-29 准的第 1 項）
 	{
 		const float r = acos(clamp(dot(d, normalize(Burst.xyz)), -1.0, 1.0)), s = Veil.x - 0.3 - r * 0.75;      // s：這個方向開始退了幾秒
-		const float3 c = exp2(lerp(lerp(float3(6.3, 6.3, 6.3), float3(3.2, 1.9, -1.2), smoothstep(-0.05, 0.12, s)), float3(1.7, -0.6, -3.6), smoothstep(0.10, 0.36, s)));
+		const float3 c = exp2(lerp(lerp(float3(6.3, 6.3, 6.3), float3(3.2, 0.7, -1.9), smoothstep(-0.05, 0.12, s)), float3(1.7, -1.1, -3.8), smoothstep(0.10, 0.36, s)));
 		const float a = Veil.y * (1.0 - smoothstep(0.02, 0.55, s)); Out.rgb = Out.rgb * (1.0 - min(a, 1.0)) + c * a;
 	}
 	Out.rgb = lerp(Out.rgb, float3(1.5, 1.5, 1.52), Veil.z);

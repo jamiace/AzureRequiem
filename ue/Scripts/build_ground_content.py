@@ -910,7 +910,7 @@ def build_ocean_v2(mpc):
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
                "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nAzrLit = S.Lit;\n"
                "float3 V = normalize(-CamRelCm);\n"
-               "[branch] if (OcPl0c.r > 0.0)\n{\n  AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl0, OcPl0c.rgb) * (OcPl0.w < 0.0 ? AzrIsle_Blast(P0Cm * 0.01, OcPl0.xyz, IcH, IcBox) : 1.0);\n  [branch] if (OcPl1c.r > 0.0) AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl1, OcPl1c.rgb);\n}\n"
+               "[branch] if (OcPl0c.r > 0.0)\n{\n  AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, S.Rough, OcPl0, OcPl0c.rgb) * (OcPl0.w < 0.0 ? AzrIsle_Blast(P0Cm * 0.01, OcPl0.xyz, IcH, IcBox) : 1.0);\n  [branch] if (OcPl1c.r > 0.0) AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, S.Rough, OcPl1, OcPl1c.rgb);\n}\n"
                "uint2 Px = uint2(Parameters.SvPosition.xy);\n"
                "float2 Rnd = float2(ViewScalarBlueNoise(Px, View.StateFrameIndex), ViewScalarBlueNoise(Px + uint2(37, 71), View.StateFrameIndex));\n"
                # 這份亂數每格都換，本來靠抗鋸齒抹平；海面不套抗鋸齒（導演 12-27 19:02），濾波開著就不用亂數：那份起伏全部留在粗糙度
