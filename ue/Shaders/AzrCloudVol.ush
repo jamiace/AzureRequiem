@@ -292,7 +292,7 @@ float3 AzrVol_Fire(float3 m, float3 d, AZRV_ARGS)
 	const float c = dot(L, d); float ms = 0.0, a = 1.0;
 	for (int o = 0; o < 8; o++) { ms += a * exp(-1.65 * od * a) * (0.42 * AzrVol_FireHG(0.84 * a, c) + 0.58 * AzrVol_FireHG(-0.25 * a, c)); a *= 0.5; }
 	const float direct = (0.21 + 0.54 * ms) * exp(-0.53 * od);
-	return AzrDisFire * (AZRD_FIRE_CD * (0.009 + 0.44 * direct) / (1.0 + r2 / 60000000.0));      // 網頁版是 380000000（19 公里才減半），20 公里外整片天的雲一樣亮、灰灰一片；改成約 8 公里減半，亮光集中在爆心附近【提案】
+	return AzrDisFire * (AZRD_FIRE_CD * (0.009 + 0.44 * direct) / (1.0 + r2 / 380000000.0) * (1.0 + 2.0 / (1.0 + r2 / 40000000.0)));      // 照多遠同網頁版（約 19 公里減半）；約 6 公里內再加亮，最多 3 倍，爆心附近的雲才會明顯比遠處亮【提案】
 }
 // 爆炸、飛彈尾焰照亮附近的雲：照網頁版 VolumetricSky.ts 的 uCloudPLGain 那一段（45.20）。只算距離，不算被雲擋住；單位和用法同 AzrVol_Fire
 float3 AzrVol_Lamps(float3 m)
