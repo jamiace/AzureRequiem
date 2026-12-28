@@ -13,6 +13,7 @@ namespace azrsnd
 enum Slot { Engine, Wind, Ab, AbKick, Boom, PullUp, Stall, Crash, Explosion, HitMissile, Click,
 	GunLoop, LockBeep, LockTone, Alarm1, Alarm2, Alarm3, Jet, TlsLoop, GunTail, GunBurst, Launch, ExplBig, ExplHit, Hit, Spark, Flare, Radio, Select, Select2, SelectSp, Empty, Deny, Defeat, PassMissile, TlsStart, TlsEnd, Cloak, FileCount,
 	Eml = FileCount, Ding, Static, SlotCount };      // 最後三種是程式算的，不在檔案裡
+inline constexpr const char* SlotName[SlotCount] = {"引擎", "風", "後燃器", "點火", "音爆", "拉起", "失速", "墜毀", "爆炸", "被飛彈打中", "點擊", "機砲", "鎖定中", "鎖定", "警報1", "警報2", "警報3", "別架飛機", "雷射", "機砲收尾", "遠處機砲", "發射", "大爆炸", "命中", "被機砲打中", "火花", "熱焰彈", "無線電", "換目標", "換兵裝", "換特殊", "沒彈", "不行", "失敗", "飛彈掠過", "雷射開", "雷射關", "匿蹤", "電磁砲", "成功", "干擾"};      // 測試記錄用
 /** 一聲戰鬥音效：網頁 Audio.ts play() 的名字。dist＝離鏡頭幾公尺（自己的填 0）、pan＝左右（−1～1）、k＝核爆多近、雜訊多大 */
 enum class Play : uint8_t { GunFar, Launch, Eml, TlsStart, TlsEnd, Explosion, ExplBig, Hit, HitMissile, Spark, Flare, Radio, Select, Select2, SelectSp, Empty, Deny, ExplHit, Crash, PassMissile, Boom, Victory, Defeat, Cloak, Nuke, Static };
 struct Cue { Play what; double dist = 0, pan = 0, k = 1; };

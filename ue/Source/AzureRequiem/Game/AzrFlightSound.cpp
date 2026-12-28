@@ -2,6 +2,8 @@
 #include "Game/AzrFlightSound.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "HAL/PlatformTime.h"
 #include "Async/Async.h"
 #include "Decoders/VorbisAudioInfo.h"
 #include "Interfaces/IAudioFormat.h"
@@ -48,15 +50,20 @@ bool UAzrFlightSound::Init(int32& SampleRate) { NumChannels = 2; Rate = SampleRa
 
 int32 UAzrFlightSound::OnGenerateAudio(float* OutAudio, int32 NumSamples) 
 {
-	Mix.Render(Heard, OutAudio, NumSamples / 2); Songs.Render(SongHeard, OutAudio, NumSamples / 2, Rate);
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("AzrSoundLog")); const auto Peak = [OutAudio, NumSamples]() { float M = 0; for (int32 I = 0; I < NumSamples; I++) M = FMath::Max(M, FMath::Abs(OutAudio[I])); return M; };
+	Mix.Render(Heard, OutAudio, NumSamples / 2); if (bLog) PeakFly = FMath::Max(PeakFly.load(), Peak()); Songs.Render(SongHeard, OutAudio, NumSamples / 2, Rate);
+	if (bLog) PeakSong = FMath::Max(PeakSong.load(), Peak());
 	for (int32 I = 0; I < NumSamples; I++) OutAudio[I] = FMath::Clamp(OutAudio[I], -1.f, 1.f); return NumSamples;
 }
 
-void UAzrFlightSound::Music(int Cue, double Fade) { Song.cue = Cue; Song.fade = Fade; Song.serial++; }
+void UAzrFlightSound::Music(int Cue, double Fade, double Level) { Song.cue = Cue; Song.fade = Fade; Song.level = Level; Song.serial++; }
 
 void UAzrFlightSound::Fly(const azr::AircraftState& Air, const azr::AircraftDef& Def, bool bFlying, bool bPullUp)
 {
 	Now.active = bFlying; Now.ab = Air.afterburner; Now.highG = Air.highG; Now.stall = Air.stalled || Air.stallWarn; Now.pullUp = bPullUp && bFlying; Now.throttle = Air.throttle; Now.abLevel = Air.abVis;
 	Now.speed = Air.speed / FMath::Max(1.0, azr::VmaxAt(Def, Air.pos.y)); Now.g = Air.g; Now.volume = Volume * Intro; Now.flight = FlightVolume; Now.sfx = SfxVolume; Now.gunVol = GunVolume; Song.volume = MusicVolume; Song.master = Volume * Intro;
+	if (static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("AzrSoundLog")); bLog && FPlatformTime::Seconds() > NextLog)      // 測試用：聽不到喇叭時，看記錄就知道有沒有聲音出去
+	{ NextLog = FPlatformTime::Seconds() + 5; UE_LOG(LogTemp, Display, TEXT("聲音：配樂 %d 號，這 5 秒最大音量：飛行和音效 %.3f，加上配樂 %.3f"), Song.cue, PeakFly.exchange(0), PeakSong.exchange(0));
+		FString Played; for (int32 I = azrsnd::Boom; I < azrsnd::SlotCount; I++) if (const uint32 N = Mix.shots[I]) Played += FString::Printf(TEXT(" %s×%u"), UTF8_TO_TCHAR(azrsnd::SlotName[I]), N); UE_LOG(LogTemp, Display, TEXT("聲音：到現在播過%s；循環 機砲 %d 鎖定中 %d 鎖定 %d 警報 %d（%.0f 公尺）雷射 %d 最近的飛機 %.0f 公尺"), *Played, Now.gun, Now.locking, Now.locked, Now.missile, Now.missileDist, Now.laser, Now.jetDist); }
 	SynthCommand([this, S = Now, M = Song, Q = MoveTemp(Cues)]() { Heard = S; SongHeard = M; Mix.Queue(Q, S); }); Cues.clear();
 }
