@@ -37,6 +37,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
+#include "UObject/LinkerInstancingContext.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/UnrealType.h"
@@ -1529,7 +1531,7 @@ int32 AAzrWeatherDirector::RandomSky()
 UTexture* AAzrWeatherDirector::SkyTexture(const TCHAR* Name) const
 {
 	bool bPerSky = false;      // 雜訊圖（VT_AzrRealShape）全部天空共用
-	for (const TCHAR* V : SkyVols) bPerSky |= FCString::Strcmp(V, Name) == 0;
+	for (int32 I = 0; I < 6; I++) if (FCString::Strcmp(SkyVols[I], Name) == 0) { bPerSky = true; if (SkyNow.IsValidIndex(I)) return SkyNow[I]; }
 	return LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *SkyPath(bPerSky ? SkySet : 0, Name), Name));
 }
 
@@ -1545,14 +1547,46 @@ void AAzrWeatherDirector::BindSky(UMaterialInstanceDynamic* Mid) const
 	}
 }
 
-// 查 5 秒一頓、18 秒大頓用（12-29 ROG：晴天那份才有，頓的時候顯示記憶體少 1.1 GB 又補回來）。雲的材質預設接第 0 份，所以選了第 1 份以後兩份都佔著顯示記憶體
-static TAutoConsoleVariable<int32> CVarSkyFree(TEXT("azr.SkyFree"), 0, TEXT("1＝換到別份天空後，把第 0 份的雲圖從顯示卡拿掉（測試用）；0＝照舊兩份都留著"));
-void AAzrWeatherDirector::FreeSky0()
+// 顯示記憶體只留這次起飛的那份天空。兩份都留著會頂到上限，飛行中一直搬進搬出：約 5 秒頓一下、18 秒大頓一下（12-29 ROG）
+static TAutoConsoleVariable<int32> CVarSkyFree(TEXT("azr.SkyFree"), 1, TEXT("1＝換到別份天空後，把上一份的雲圖從顯示卡拿掉；0＝兩份都留著（比對用）"));
+
+// 打包後，雲圖上傳過顯示卡就不留在記憶體，原來那個物件拿掉以後叫不回來：再用到時，用新的名字從檔案重新載一份
+bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
 {
-	if (SkyFreeIn <= 0 || --SkyFreeIn > 0 || SkySet == 0) return;
+	Out.Reset();
+	if (SkyOldN.Contains(N)) { for (int32 I = 0; I < SkyOld.Num(); I++) if (SkyOldN[I] == N) Out.Add(SkyOld[I]); return Out.Num() == 6; }      // 剛換下來、還沒拿掉：直接拿回來用
+	const bool bCopy = (SkyFreed >> N & 1) != 0; FString Pkg[6];
+	if (bCopy)
+	{
+		SkyCopies++;
+		for (int32 I = 0; I < 6; I++)
+		{
+			const FString From = SkyPath(N, SkyVols[I]); Pkg[I] = FString::Printf(TEXT("/Temp/AzrSky/%d_%s"), SkyCopies, SkyVols[I]);
+			FLinkerInstancingContext Ctx; Ctx.AddPackageMapping(FName(*From), FName(*Pkg[I]));
+			LoadPackageAsync(FPackagePath::FromPackageNameChecked(From), FName(*Pkg[I]), FLoadPackageAsyncDelegate(), PKG_None, INDEX_NONE, 0, &Ctx);
+		}
+		FlushAsyncLoading();
+	}
+	for (int32 I = 0; I < 6; I++)
+	{
+		UTexture* T = bCopy ? FindObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *Pkg[I], SkyVols[I])) : LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *SkyPath(N, SkyVols[I]), SkyVols[I]));
+		if (!T) { UE_LOG(LogAzrWeather, Error, TEXT("第 %d 份天空的 %s 載不進來"), N, SkyVols[I]); return false; }
+		Out.Add(T);
+	}
+	return true;
+}
+
+void AAzrWeatherDirector::FreeOldSky()
+{
+	if (SkyFreeIn <= 0 || --SkyFreeIn > 0) return;
 	FlushRenderingCommands(); double MB = 0;
-	for (const TCHAR* Name : SkyVols) if (UTexture* T = FindObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *SkyPath(0, Name), Name)); T && T->GetResource()) { MB += T->CalcTextureMemorySizeEnum(TMC_AllMips) / 1048576.0; T->ReleaseResource(); bSky0Freed = true; }
-	UE_LOG(LogAzrWeather, Display, TEXT("第 0 份天空的雲圖已從顯示卡拿掉，約 %.0f MB"), MB);
+	for (int32 I = 0; I < SkyOld.Num(); I++) if (UTexture* T = SkyOld[I]; T && T->GetResource())
+	{
+		MB += T->CalcTextureMemorySizeEnum(TMC_AllMips) / 1048576.0; T->ReleaseResource();
+		if (!T->GetPathName().StartsWith(TEXT("/Temp/"))) SkyFreed |= 1u << SkyOldN[I];
+	}
+	UE_LOG(LogAzrWeather, Display, TEXT("上一份天空的雲圖已從顯示卡拿掉，約 %.0f MB"), MB);
+	SkyOld.Reset(); SkyOldN.Reset();
 }
 
 bool AAzrWeatherDirector::ChooseSky(int32 N)
@@ -1561,10 +1595,13 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	if (!HasSky(N)) { UE_LOG(LogAzrWeather, Error, TEXT("天空第 %d 份不完整（要 %s 等六張），照舊用第 %d 份"), N, *SkyPath(N, SkyVols[0]), SkySet); return false; }
 	UTexture* Old = nullptr;
 	if (!VolSunMat || !VolSunMat->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("AzrVolS")), Old)) { UE_LOG(LogAzrWeather, Error, TEXT("雲的材質還是舊的，換不了天空：重跑 build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）")); return false; }
-	SkySet = N; SkySerial++;
-	if (N == 0 && bSky0Freed) { bSky0Freed = false; for (const TCHAR* Name : SkyVols) if (UTexture* T = SkyTexture(Name)) T->UpdateResource(); }
-	SkyFreeIn = N != 0 && CVarSkyFree.GetValueOnGameThread() != 0 ? 10 : 0;      // 海、飛機下一格才換接，等 10 格再拿掉
-	SkyMat = N == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
+	TArray<TObjectPtr<UTexture>> Next, Was = SkyNow;
+	if (Was.Num() == 0 && !LoadSky(SkySet, Was)) return false;
+	if (!LoadSky(N, Next)) return false;
+	for (int32 I = SkyOld.Num() - 1; I >= 0; I--) if (SkyOldN[I] == N) { SkyOld.RemoveAt(I); SkyOldN.RemoveAt(I); }
+	if (CVarSkyFree.GetValueOnGameThread() != 0) { for (UTexture* T : Was) { SkyOld.Add(T); SkyOldN.Add(SkySet); } SkyFreeIn = 10; }      // 海、飛機下一格才換接，等 10 格再拿掉
+	SkyNow = Next; SkySet = N; SkySerial++;
+	SkyMat = N == 0 && (SkyFreed & 1) == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
 	CloudPassTex.Reset(); CloudPassSun = nullptr; bCloudPassSunTried = bCloudPassSunCounted = false;
 	// 雲影圖整張重畫：等新的雲形載完才開始，不留舊影子
 	ShVol.Reset(); bShVolReady = false; ShHave = ShTile = 0; ShValid = 0.f; ShLastEl = 1e9; IcHave = IcTile = 0; IcValid = 0.f;
@@ -1580,7 +1617,7 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 // 自己的雲繪製步驟（AzrWeatherShaders/AzrCloudPass）：開著時，主畫面的雲不給引擎畫；海面倒影、雲影圖照舊由引擎算
 void AAzrWeatherDirector::PushCloudPass()
 {
-	FreeSky0();
+	FreeOldSky();
 	FAzrCloudPassInput In;
 	In.bOn = bTrueSunWas && AzrCloudPassWanted();
 	if (In.bOn && CloudPassTex.Num() == 0)
