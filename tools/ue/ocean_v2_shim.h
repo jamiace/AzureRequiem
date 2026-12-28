@@ -107,5 +107,5 @@ inline float3 refract(float3 i, float3 n, float eta) {
   const float c = dot(n, i), k = 1.f - eta * eta * (1.f - c * c);
   return k < 0.f ? float3(0, 0, 0) : i * eta - n * (eta * c + std::sqrt(k));
 }
-struct AzrTestView { float3 DirectionalLightDirection = float3(0, 0, -1); float4 DirectionalLightColor; float4 SkyIrradianceEnvironmentMap[7]; float4 SkyLightColor; float MaterialTextureMipBias = -0.3f; };
+struct AzrTestView { float PreExposure = 1.0f; float3 DirectionalLightDirection = float3(0, 0, -1); float4 DirectionalLightColor; float4 SkyIrradianceEnvironmentMap[7]; float4 SkyLightColor; float MaterialTextureMipBias = -0.3f; };
 static AzrTestView View;

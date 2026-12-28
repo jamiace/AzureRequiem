@@ -1365,6 +1365,8 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
 	float3 H = normalize(lerp(float3(0.0, 0.0, 1.0), N, 0.5));
 	float diff = max(dot(N, D), 0.0) * 0.3;
 	float spec = pow(max(dot(V, H * (2.0 * dot(D, H)) - D), 0.0), 30.0) * 2.0;
-	return C * (q * q / d2 * (diff + spec) * 0.3183);
+	// 網頁版在近處亮到全白以前是金黃色；Unreal 的底片曲線會把太亮的橘直接洗成白，整片海像沙地。水本身的微光壓在全白的四成以內、浪上的反光壓在兩倍以內，比例不變：海面是深金色，只有反光的浪尖是亮的【提案】
+	const float3 K = C * (q * q / d2 * 0.3183); const float M = max(K.x, max(K.y, K.z)) * View.PreExposure;
+	return K * (diff / (1.0 + M * diff / 0.4) + spec / (1.0 + M * spec / 2.0));
 }
 #endif  // !AZR_OCEAN_WAVE_ONLY

@@ -52,6 +52,7 @@ static inline float3 WZ(float3 a) { a.z -= std::floor(a.z); return a; }      // 
 #define AZRS_G0(u, l) rgba(VG0, u, l)
 #define AZRS_G1(u, l) rgba(VG1, u, l)
 #define AZRS_ARGS int _
+static inline float length(float3 a) { return std::sqrt(dot(a, a)); }
 #include "AzrCloudVol.ush"
 #define AZRH_T(uv, l) hi4(uv, l)
 #define AZRH_N(u, l) noise4(u, l)
@@ -66,7 +67,7 @@ static inline float4 hi4(float2 u, float l, const Hi& HI = ::HI) { l = min(max(l
 #include "AzrCloudVolSun.ush"
 #include "AzrWeather/Public/Core/AzrCloudDisturb.h"
 static int DisN = 0; static azrw::CloudDisturb Dis[AZRD_MAX];      // 遊戲事件（核彈推開雲），見 setdis
-static void setdis(const float* q) { DisN = 0; for (int k = 0; k < AZRD_MAX; k++, q += 5) if (q[3] > 0) if (azrw::NukeDisturb(q[0], q[1], q[2], 1100, q[3], Dis[DisN])) { if (q[4] > 0) Dis[DisN].b[2] *= -1; DisN++; } auto f = [](int k, const float* v) { return k < DisN ? float4{v[0], v[1], v[2], v[3]} : float4{0, 0, 0, 0}; }; { float z, c[3], at[2] = {}, best = 0; AzrDis_SetFire(float3(), float3()); for (int k = 0; k < AZRD_MAX; k++) { const float* p = q - 5 * AZRD_MAX + 5 * k; if (p[3] > 0 && azrw::NukeFire(p[2], p[3], z, c) && c[0] > best) { best = c[0]; AzrDis_SetFire(float3(p[0], p[1], z), float3(c[0], c[1], c[2])); } } }
+static void setdis(const float* q) { DisN = 0; for (int k = 0; k < AZRD_MAX; k++, q += 5) if (q[3] > 0) if (azrw::NukeHole(q[0], q[1], q[2], q[3], Dis[DisN])) { if (q[4] > 0) Dis[DisN].b[2] *= -1; DisN++; } auto f = [](int k, const float* v) { return k < DisN ? float4{v[0], v[1], v[2], v[3]} : float4{0, 0, 0, 0}; }; { float z, c[3], at[2] = {}, best = 0; AzrDis_SetFire(float3(), float3()); for (int k = 0; k < AZRD_MAX; k++) { const float* p = q - 5 * AZRD_MAX + 5 * k; if (p[3] > 0 && azrw::NukeFire(p[2], p[3], z, c) && c[0] > best) { best = c[0]; AzrDis_SetFire(float3(p[0], p[1], z), float3(c[0], c[1], c[2])); } } }
 	AzrDis_Set(f(0, Dis[0].a), f(0, Dis[0].b), f(1, Dis[1].a), f(1, Dis[1].b)); }      // q：每顆 5 個數＝東、北、高（m）、引爆後幾秒、往外推幾成；算圖的執行緒還沒開始時呼叫
 typedef unsigned uint;      // Windows 沒有這個名字
 #include "AzrSunScatter.ush"
