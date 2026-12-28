@@ -1,4 +1,4 @@
-// 核爆畫面的時間曲線，只有數學，不碰引擎。衝擊波、水霧環、閃光照網頁版 src/render/NukeFX.ts 的 update()；火球、蕈狀雲是立體煙，參考見 ue/docs/nuke.md
+// 核爆畫面的時間曲線，只有數學，不碰引擎。衝擊波、水霧環照網頁版 src/render/NukeFX.ts 的 update()；火球、蕈狀雲是立體煙，參考見 ue/docs/nuke.md
 // 座標：東、北、高（m），相對於鏡頭。t＝引爆後幾秒。推開雲、火光照亮雲另外在 AzrCloudDisturb.h
 #pragma once
 #include <algorithm>
@@ -6,9 +6,9 @@
 #include "AzrCloudDisturb.h"
 namespace azrw {
 struct NukeShape { bool on = false; double e = 0, n = 0, z = 0, sx = 1, sy = 1, sz = 1; float k0[4] = {}; };      // 一片或一顆：中心、大小（東、高、北）、上色用的數字
-struct NukeShow { NukeShape sea, wall, flash, wilson, shell; };
+struct NukeShow { NukeShape sea, wall, flash, shell; };
 constexpr double kNukeBright = 5.0;
-// 衝擊波掃過海面的白環、閃光、水氣球、衝擊波殼（煙和火球在下面的 NukeVolume）。c：爆心（東、北相對於鏡頭；高＝離海面）；camZ：鏡頭離海面多高；ground：爆心附近的地面高度（海＝0）；humidity：晴 .8、陰 1、雨 1.25
+// 衝擊波掃過海面的白環、閃光、衝擊波殼（煙和火球在下面的 NukeVolume）。c：爆心（東、北相對於鏡頭；高＝離海面）；camZ：鏡頭離海面多高；ground：爆心附近的地面高度（海＝0）；humidity：晴 .8、陰 1、雨 1.25
 inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double camZ, double ground, double humidity)
 {
 	NukeShow o; if (t < 0.0 || t >= 25.0) return o;
@@ -18,8 +18,6 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	// 閃光，之後變成火球四周的光暈：火球亮到鏡頭裡暈開一大圈，由白轉橘，約 12 秒收完，跟著火球往上【提案】
 	const double halo = std::min(1.0, t / 0.3) * (0.95 * std::exp(-t / 2.6) + 0.16 * std::exp(-t / 7.0)), rise = 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0));
 	if (t < 14.0) { set(o.flash, alt + std::max(140.0, rise), 1, 1, 1); k(o.flash.k0, pulse * kNukeBright, halo, DisturbSmooth((t - 0.6) / 3.0)); }
-	const double wa = t < 0.2 ? 0.0 : t < 0.7 ? (t - 0.2) / 0.5 : std::max(0.0, 1.0 - (t - 0.7) / 2.2);
-	if (wa > 0.01) { set(o.wilson, alt, Rs * 0.97, Rs * 0.97, Rs * 0.97); k(o.wilson.k0, 0.55 * wa * hum); }
 	// 貼著海面的水霧環：衝擊波碰到海面就開始淡入
 	const double hAg = std::max(0.0, alt - ground), groundK = hAg < 2500.0 ? 1.0 : std::max(0.45, 1.0 - (hAg - 2500.0) / 10000.0), hit = std::pow(hAg / 2400.0, 1.0 / 0.72), touch = hAg < 2500.0 ? 0.8 : std::max(0.8, hit);
 	if (hAg < 8000.0 && t > std::max(0.2, hAg < 2500.0 ? std::min(hit, 0.8) : hit))
