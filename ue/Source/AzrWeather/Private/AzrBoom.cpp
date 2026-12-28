@@ -93,9 +93,12 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	const int32 ThinSet = CVarTrailThin.GetValueOnGameThread(); const bool bThin = ThinSet == 1 || (ThinSet == 2 && GFrameCounter / 10 % 2);
 	struct FQuad { uint64 Key; const Puff* Q; double Half, A; int32 K; const FxSim::Burst* B = nullptr; }; TArray<FQuad> Qs;
 	const AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld()); const AAzrWeatherDirector* Nuke = Sky && Sky->HasNuke() ? Sky : nullptr;
+	// 先畫遠的再畫近的，照每一團自己的距離（火球從前緣算，所以同一個爆炸裡大半的煙在火後面）。網頁版是分段（60、150、400 m…）再照種類排：
+	// 鏡頭飛進下一段的那一格，整個爆炸的先後一次全換，黑煙後面的火突然亮起來（12-29 查證：7.35→7.40 秒）【提案，和網頁版不同】
+	const auto Order = [](double Dist, uint64 Kind, uint32 Serial) { return (uint64(0xfffff - FMath::Clamp(int64(FMath::Loge(1 + FMath::Max(Dist, 0.0)) * 80000), int64(0), int64(0xfffff))) << 28) | (Kind << 24) | (Serial & 0xffffff); };
 	for (int32 K = 0; K < KindCount; K++)
 	{
-		const PoolDef& D = Def(K);
+		const PoolDef& D = Def(K); static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 8, 7};
 		for (const Puff& Q : Sim.pool[K])
 		{
 			const FVector To = FVector(Q.p.x, Q.p.y, Q.p.z) - CamM; const double Z = To | F; if (Q.a < .004f || Z < Near0) continue;
@@ -104,11 +107,11 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 			double Want = Q.size * Scale / FMath::Max(Z, 1.0), A = Q.a * FMath::SmoothStep(Near0, Gone, Z); if (Want > D.maxPx) { A *= FMath::Max(.2, D.maxPx / Want); Want = D.maxPx; } Want = FMath::Max(Want, K == Fire ? 2.6 : K == Smoke || K == Skirt ? 1.5 : 2);
 			const double Dist = To.Size(); if (bThin && K == Smoke) { const double C = (To | FVector(Q.ax.x, Q.ax.y, Q.ax.z)) / FMath::Max(Dist, 1.0); A *= FMath::Max(.06, FMath::Sqrt(FMath::Max(0.0, 1 - C * C))); }
 			if (Nuke && Dist > 500) A *= 1 - Nuke->NukeCover(CamM, CamM + To);      // 在蕈狀雲後面
-			if (A < .004) continue; static const uint64 Ord[KindCount] = {0, 1, 2, 3, 4, 5, 6, 8, 7};
-			const uint64 Far = D.add ? 0 : 0xfffff - FMath::Min<uint64>(0xfffff, uint64(FMath::Loge(1 + Dist) * 80000)); Qs.Add({(uint64(Band(Dist * Dist)) << 44) | (Ord[K] << 40) | (Far << 20) | (Q.serial & 0xfffff), &Q, Want * FMath::Max(Z, 1.0) / Px * .5, A, K});
+			if (A < .004) continue;
+			Qs.Add({Order(Dist - ((K >= ExA && K <= ExBig) || D.add ? FMath::Min(Q.size * .5, Dist * .9) : 0), Ord[K], Q.serial), &Q, Want * FMath::Max(Z, 1.0) / Px * .5, A, K});
 		}
 	}
-	for (const FxSim::Burst& B : Sim.bursts) { if (Nuke && Nuke->NukeCover(CamM, FVector(B.p.x, B.p.y, B.p.z)) > .5) continue; const double Q = (FVector(B.p.x, B.p.y, B.p.z) - CamM).SizeSquared(); Qs.Add({(uint64(Band(Q)) << 44) | (uint64(9) << 40), nullptr, 0, 0, 0, &B}); }
+	for (const FxSim::Burst& B : Sim.bursts) { if (Nuke && Nuke->NukeCover(CamM, FVector(B.p.x, B.p.y, B.p.z)) > .5) continue; const double Q = (FVector(B.p.x, B.p.y, B.p.z) - CamM).SizeSquared(); Qs.Add({Order(FMath::Sqrt(Q), 9, 0), nullptr, 0, 0, 0, &B}); }
 	Qs.Sort([](const FQuad& X, const FQuad& Y) { return X.Key < Y.Key; });
 	TArray<FVector> P, N; TArray<int32> I; TArray<FVector2D> U0, U1, U2, U3; TArray<FLinearColor> C; TArray<FProcMeshTangent> T;
 	const auto Rel = [&](const P3& Q) { return FVector(Q.x, Q.y, Q.z) - CamM; };

@@ -569,6 +569,7 @@ float2 AzrP_Below(float3 d, float h)
 float AzrP_FarM() { return max(MaxKm * 1000.0, 500000.0); }
 float3 AzrP_At(float3 d, float t) { return CamM + d * t; }
 
+static const float AZRP_SEE0 = 0.08;      // 煙透過不到這麼多，後面的雲就不畫了
 #if AZR_DISTURB
 // 雲環把這個位置的雲抬高幾公尺（同低雲、同網頁版：最多 850 m）
 float AzrP_Lift(float3 m) { return max(-AzrDis_Sum(m).d.z, 0.0); }
@@ -605,7 +606,7 @@ float3 AzrP_Facing(float3 q)
 		const AzrDisPt o = AzrDis_Sum(q);
 		if (o.rest > 0.0)
 		{
-			const float l = length(o.d.xy); if (o.cut != 0.0 || AzrDisN > 1 || AzrVolT > 0.0) bTab = false;
+			const float l = length(o.d.xy); if (o.cut > 0.0 || o.cut < -15.0 || AzrDisN > 1 || AzrVolT > 0.0) bTab = false;
 			else if (l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = o.c; e = l / r; }
 			w = AzrVol_Keep(q + o.d);
 		}
@@ -707,7 +708,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	[branch] if (SmokeOn > 0.5)
 	{
 		smoke.y = 0.0; UNROLL for (int sk = 0; sk < 5; sk++) { const float2 k = SmokeTex.Load(int3(clamp((int2(px) + (sk < 4 ? int2(sk & 1, sk >> 1) * 8 - 4 : 0)) >> 1, 0, SmokeMax), 0)); smoke = float2(min(smoke.x, k.x), max(smoke.y, k.y)); }
-		if (SmokeOn > 1.5 && smoke.y < 0.01) tMax = min(tMax, smoke.x);
+		if (SmokeOn > 1.5 && smoke.y <= AZRP_SEE0) tMax = min(tMax, smoke.x);
 	}
 #endif
 	// 交接距離以外讀圈。抬頭看、碰不到遠處低雲的視線照舊畫到底（那裡只有中層雲和卷雲）。每個像素停的地方錯開 ±4%，圈從 8% 以內就開始有雲，前後一定疊到，不會露縫
@@ -1020,6 +1021,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			f = AzrP_Finish(Frt, hf, Stop, tMax, cam, dir, d, tf);
 		}
 		OutFront[px] = f; OutFrontDist[px] = f.a > 0.99 ? 1e9 : tf;
+		// 煙後面的雲照煙透過幾成慢慢退掉：遠處的白雲比藍天亮好幾倍，煙只透一成就整條透出來，像白帶子橫在煙前面（12-29 ROG 90～105 秒）【提案】
+		[branch] if (bSmoke) OutCloud[px] = lerp(f, Res, smoothstep(AZRP_SEE0, 0.7, smoke.y));
 	}
 #endif
 #endif
@@ -1463,7 +1466,12 @@ float3 BlastRgb;
 float3 AzrP_BlastSky(float3 dir, float far)
 {
 	const float d2 = dot(BlastAt, BlastAt), toward = saturate(0.5 + 0.5 * dot(dir, BlastAt * rsqrt(max(d2, 1.0))));
-	return BlastRgb * ((0.02 + 0.10 * toward * toward * toward + 0.45 * pow(toward, 24.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far)));
+	return BlastRgb * ((0.008 + 0.07 * toward * toward * toward + 0.45 * pow(toward, 24.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far)));
+}
+// 遠處的雲（圈雲、海平線那幾排）走步時沒有算火光，和近處被照亮的雲之間會切出一條水平的暗帶：這裡照離爆心多遠補上，和 AzrVol_Fire 同一個退法【提案】
+float3 AzrP_BlastCloud(float3 dir, float tc)
+{
+	if (tc >= 1.0e8) return 0.0; const float3 v = dir * tc - BlastAt; return BlastRgb * (0.16 * smoothstep(18000.0, 32000.0, tc) / (1.0 + dot(v, v) / 3.8e8));
 }
 float AirThin;      // 太陽低時，鏡頭和近處的島、海之間的空氣收薄成幾成（azr.AirLow；1＝不收）
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
@@ -1514,7 +1522,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		const float4 b = AzrP_BelowEdge(dir, cam, AzrP_Horizon(dir)); const float g = seam * b.a * (1.0 - 0.6 * gold); Out.rgb = lerp(Out.rgb, b.rgb, g); Out.a *= 1.0 - g;
 	}
 	// 網頁版只加在天空、島和海前面；這裡貼海平線的遠雲（25～60 km 漸入）也加同一份空氣的亮：不加的話天全白，那一排雲還是黑的，海平線上會多一條黑線【提案】
-	[branch] if (BlastRgb.x > 0.0) Out.rgb += (AzrP_BlastSky(dir, far) * a0 + AzrP_BlastSky(dir, 1.0e6) * ((1.0 - a0) * (tc < 1.0e8 ? smoothstep(25000.0, 60000.0, tc) : 1.0))) * View.PreExposure;
+	[branch] if (BlastRgb.x > 0.0) Out.rgb += (AzrP_BlastSky(dir, far) * a0 + AzrP_BlastSky(dir, 1.0e6) * ((1.0 - a0) * (tc < 1.0e8 ? smoothstep(25000.0, 60000.0, tc) : 1.0)) + AzrP_BlastCloud(dir, tc) * (1.0 - a0)) * View.PreExposure;
 }
 #endif
 #endif

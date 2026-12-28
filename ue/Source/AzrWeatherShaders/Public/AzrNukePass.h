@@ -23,6 +23,7 @@ struct FAzrNukeInput
 	FVector3f HazeCol = FVector3f(0, 0, 0);
 	FVector2f HazeM = FVector2f(14000.f, 110000.f);      // 遠方霧從哪裡開始、到哪裡全滿（m）
 	double Humidity = .8;
+	FVector2D Wind = FVector2D(1, 0);      // 風往哪裡吹（東、北，長度 1）：散掉時往這邊歪，和雲飄的方向一樣
 };
 
 /** 遊戲執行緒：有核彈（或剛結束）時每格呼叫一次 */

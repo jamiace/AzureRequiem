@@ -1349,26 +1349,32 @@ float3 AzrOceanV2_WPO(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState
 }
 
 // 點光源照在海上（爆炸、飛彈尾焰、曳光彈；網頁版 SeaLights.ts seaPointLights，數字相同）：漫射的微光＋浪上拉長的反光。
-//   P 公尺；N 浪的法線；V 往鏡頭；L.xyz 光在哪（公尺）、L.w 照多遠（0＝不限）；C 強度
-float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
+//   P 公尺；N 浪的法線；V 往鏡頭；Rough 這一點的粗糙度（看不清楚的細浪都收在裡面）；L.xyz 光在哪（公尺）、L.w 照多遠（0＝不限）；C 強度
+//   網頁版的浪法線比這裡陡得多：朝著火光的浪面是金的、浪背維持原本的深藍，看起來才是水。這裡的浪平，照抄式子會整片一樣亮、像沙地。
+//   所以只在這盞燈裡把浪放陡 4 倍，再扣掉平的海面本來就會有的那一份（D.z 的六成），浪背就是 0【提案】。離線前後對照：tools/ue/sea_flash
+//   一點裡看不清楚的浪有陡有平，亮的比例照它們的起伏平均（Sg）：遠處不會整片一起亮成一條橫帶，亮暗的交界也不會硬到隔點算補不起來（ROG 12-29）
+float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, float3 C)
 {
 	float3 D = L.xyz - P;
 	float d2 = max(dot(D, D), 1.0), d = sqrt(d2);
 	D = D / d;
-	[branch] if (L.w < 0.0)      // 核爆：網頁版 BlastLight.ts 的 blastWater()，C＝blastRadiance()
+	const float2 gx = ddx(float2(N.x, N.y)), gy = ddy(float2(N.x, N.y));
+	const float r2 = Rough * Rough, Sg = min(4.0 * sqrt(0.5 * r2 * r2 + 0.0004 + 0.15 * (dot(gx, gx) + dot(gy, gy))), 1.2);
+	const float3 M = normalize(float3(N.x * 4.0, N.y * 4.0, N.z)), H = normalize(lerp(float3(0.0, 0.0, 1.0), M, 0.5));
+	const float x = dot(M, D) - D.z * 0.6, wide = 0.8 * Sg * sqrt(max(1.0 - D.z * D.z, 0.0)) * M.z + 0.03, face = 0.5 * (x + sqrt(x * x + wide * wide));
+	const float mirror = max(dot(V, H * (2.0 * dot(D, H)) - D), 0.0), lit = 1.0 - exp(-4.0 * face);
+	[branch] if (L.w < 0.0)      // 核爆：網頁版 BlastLight.ts 的 blastWater()，C＝blastRadiance()。底色從 .79 降到 .04、朝火球的浪面加到 3：照原本的整片海一樣亮，變成一塊米色的平板【提案】
 	{
-		const float facing = max(dot(N, D), 0.0), glint = max(dot(reflect(-D, N), V), 0.0);
-		const float reflection = (pow(glint, 24.0) * 0.64 + pow(glint, 115.0) * 2.1) * smoothstep(0.0, 0.21, facing);
-		return C * ((float3(0.40, 0.62, 0.75) * (0.79 + facing * 4.2) + reflection) / (1.0 + d2 / 3.8e8));
+		const float p1 = 1.0 / (1.0 / 24.0 + Sg * Sg), p2 = 1.0 / (1.0 / 115.0 + Sg * Sg);
+		const float reflection = (pow(mirror, p1) * 0.64 * p1 / 24.0 + pow(mirror, p2) * 2.1 * p2 / 115.0) * lit;
+		return C * ((float3(0.34, 0.46, 0.50) * (0.04 + face * 3.0) + reflection * 1.5) / (1.0 + d2 / 3.8e8));
 	}
 	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
-	// 網頁版的浪法線比這裡陡得多：朝著爆炸的浪面是金的、浪背維持原本的深藍，看起來才是水。這裡的浪平，照抄式子會整片一樣亮、像沙地。
-	// 所以只在這盞燈裡把浪放陡 4 倍，再扣掉平的海面本來就會有的那一份（D.z 的六成），浪背就是 0【提案】。離線前後對照：tools/ue/sea_flash
-	const float3 M = normalize(float3(N.x * 4.0, N.y * 4.0, N.z)), H = normalize(lerp(float3(0.0, 0.0, 1.0), M, 0.5));
-	const float face = max(dot(M, D) - D.z * 0.6, 0.0), spec = pow(max(dot(V, H * (2.0 * dot(D, H)) - D), 0.0), 30.0) * 2.0 * min(1.0, face * 6.0);
-	// 最亮壓在 1.1 倍全白；暗的地方顏色更飽和（橘），亮的地方是金黃。不然 Unreal 的底片曲線會洗成灰褐
-	const float top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
-	float e = top * (q * q / d2 * 0.3183) * (face * 0.3 + spec) * View.PreExposure; e = e / (1.0 + e / 1.1); const float hot = e / 1.1;
-	return lerp(tint * tint, tint, hot * hot) * (e / View.PreExposure);
+	const float pw = 1.0 / (1.0 / 30.0 + Sg * Sg), spec = pow(mirror, pw) * 2.0 * (pw / 30.0) * lit;
+	// 靠近爆炸是淡黃，往外變金、變橘、變暗（網頁版的層次；整合組 12-29 看圖提的）。顏色比網頁版的燈濃：Unreal 的底片曲線會把亮的顏色洗淡，照原色出來是土黃，像沙地【提案】
+	const float r = L.w > 0.0 ? d / L.w : 0.3, close = exp(-r * r * 30.0), knee = 1.5 + 0.3 * close, top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
+	float e = top * (q * q / d2 * 0.3183) * (face * 0.3 + spec) * (0.75 * View.PreExposure); e = e / (1.0 + e / knee); const float hot = e / knee;
+	const float3 deep = tint * tint * tint, gold = float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), pale = float3(pow(tint.x, 0.6), pow(tint.y, 0.6), tint.z);
+	return lerp(lerp(deep, gold, hot * hot), pale, min(1.0, close * hot * 1.3)) * (e / View.PreExposure * lerp(0.55, 1.1, close));
 }
 #endif  // !AZR_OCEAN_WAVE_ONLY

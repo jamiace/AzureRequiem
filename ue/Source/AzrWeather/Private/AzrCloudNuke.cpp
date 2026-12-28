@@ -209,7 +209,7 @@ void AAzrWeatherDirector::PushNukeShow()
 	const bool bWarm = bWarmNuke && CloudNukes.Num() == 0; if (CloudNukes.Num() == 0 && !bNukeShown && !bWarm) return;
 	bNukeShown = CloudNukes.Num() > 0 || bWarm;
 	FAzrNukeInput In;
-	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
+	for (const FCloudNuke& N : CloudNukes) if (N.Age < azrw::kNukeSmoke) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});      // 煙散光以後只剩雲洞
 	if (bWarm) In.Shots.Add({FVector::ZeroVector, 1.0, 0.0, true});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
@@ -219,5 +219,6 @@ void AAzrWeatherDirector::PushNukeShow()
 	const azrw::WebSmokeLook L = azrw::WebSkyBlendSmoke(Look(Blender.Active() ? BlendFromType : To), Look(To), Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, El);
 	const auto V = [](const azrw::Rgb& C) { return FVector3f(float(C.r), float(C.g), float(C.b)); };
 	In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
+	{ const double Way = FMath::DegreesToRadians(Applied()[azrw::P::CloudWindDir] + 180.0); In.Wind = FVector2D(FMath::Sin(Way), FMath::Cos(Way)); }
 	AzrSetNukes(In);
 }
