@@ -38,12 +38,13 @@ inline NukeVol NukeVolume(double t, double altM)
 	const double H = alt + .3 * std::min(1.0, t / 2) + 8 * (1 - std::exp(-e / 10)), A = (.4 + 2.6 * (1 - std::exp(-t / 9))) * grow * (1 + .22 * sm((t - 30) / 60)), a = (.3 + .9 * (1 - std::exp(-t / 8))) * (.35 + .65 * grow);
 	const double Rb = 1.55 * (1 - std::exp(-t / .38)) * (1 + .1 * std::min(1.0, t / 3)) * (1 - .72 * sm((t - 2.2) / 7)), sv = std::max(.02, sm((t - 1) / 5));
 	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv), surgeR = 5.2 * (1 - std::exp(-e / 7.5)), surgeH = (.2 + .75 * std::min(1.0, t / 12)) * sm(e / 2) * (1 - .92 * sm((t - 28) / 40));
-	const double heat = t < .3 ? 6 : 6.5 * std::exp(-t / 2.8) + 1.8 * std::exp(-t / 9), roll = t < 1 ? t * .35 : .35 + (1 - std::exp(-(t - 1) / 22)) * 22 * .3;
+	const double heat = t < .3 ? 6 : 7.0 * std::exp(-t / 2.8) + 2.6 * std::exp(-t / 9), roll = t < 1 ? t * .35 : .35 + (1 - std::exp(-(t - 1) / 22)) * 22 * .3;
 	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), float(sm((t - 9) / 12))}, {float(sm((t - 5) / 2) * sm((17 - t) / 6)), float(sm((t - 3) / 3) * sm((40 - t) / 14)), float(roll), float(.35 * t)}}, float(sm((t - 55) / (kNukeSmoke - 55))), float(.2 * sm((t - 14) / 80))};
 }
 // 縮光圈：閃光後 .15 秒內全亮，然後整個畫面剩兩成，7 秒內慢慢張開（剩一成的話，火球被雲遮住時整片只剩灰，12-28 雲端看到）；離得遠縮得少【提案】
+// 剛爆的 .1 秒左右反過來：鏡頭來不及縮光圈，整張曝光過度、全白【提案】
 inline double NukeExposure(double t, double distM)
 {
-	const double k = DisturbSmooth(t / 7.0), in = DisturbSmooth((t - .15) / .20), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * .80 * (1.0 - k);
+	const double k = DisturbSmooth(t / 7.0), in = DisturbSmooth((t - .15) / .20), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); const double over = t < 0 ? 0.0 : 9.0 * f * std::min(1.0, t / .03) * std::exp(-std::max(0.0, t - .08) / .09); return (1.0 - in * f * .80 * (1.0 - k)) * (1.0 + over);
 }
 }
