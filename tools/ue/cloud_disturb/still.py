@@ -10,6 +10,7 @@ AT = (-32900, -53200)      # 爆心（−32900, −28200）四周雲最滿（八
 C = {"w30k": dict(at=AT, z=9144, yaw=0, pitch=-20, fov=91.5, d=25000),      # 30,000 ft，並排用
      "w10k": dict(at=AT, z=3048, yaw=0, pitch=0, fov=91.5, d=25000),      # 10,000 ft 平視，同網頁版起始位置
      "w20k": dict(at=AT, z=6096, yaw=0, pitch=-14, fov=91.5, d=25000),
+     "fix": dict(at=AT, z=6000, yaw=0, pitch=-3, fov=62, d=20000),      # 驗收的固定鏡頭
      "top": dict(at=AT, z=26000, yaw=0, pitch=-58, fov=80, d=16000),
      "low": dict(at=AT, z=300, yaw=0, pitch=14, fov=75, d=25000),
      "in": dict(at=AT, z=3600, yaw=0, pitch=-6, fov=80, d=0)}      # 就在爆心上面（看洞壁）

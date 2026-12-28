@@ -15,7 +15,7 @@ enum Slot { Engine, Wind, Ab, AbKick, Boom, PullUp, Stall, Crash, Explosion, Hit
 	Eml = FileCount, Ding, Static, SlotCount };      // 最後三種是程式算的，不在檔案裡
 inline constexpr const char* SlotName[SlotCount] = {"引擎", "風", "後燃器", "點火", "音爆", "拉起", "失速", "墜毀", "爆炸", "被飛彈打中", "點擊", "機砲", "鎖定中", "鎖定", "警報1", "警報2", "警報3", "別架飛機", "雷射", "機砲收尾", "遠處機砲", "發射", "大爆炸", "命中", "被機砲打中", "火花", "熱焰彈", "無線電", "換目標", "換兵裝", "換特殊", "沒彈", "不行", "失敗", "飛彈掠過", "雷射開", "雷射關", "匿蹤", "電磁砲", "成功", "干擾"};      // 測試記錄用
 /** 一聲戰鬥音效：網頁 Audio.ts play() 的名字。dist＝離鏡頭幾公尺（自己的填 0）、pan＝左右（−1～1）、k＝核爆多近、雜訊多大 */
-enum class Play : uint8_t { GunFar, Launch, Eml, TlsStart, TlsEnd, Explosion, ExplBig, Hit, HitMissile, Spark, Flare, Radio, Select, Select2, SelectSp, Empty, Deny, ExplHit, Crash, PassMissile, Boom, Victory, Defeat, Cloak, Nuke, Static };
+enum class Play : uint8_t { GunFar, Launch, Eml, TlsStart, TlsEnd, Explosion, ExplBig, Hit, HitMissile, Spark, Flare, Radio, Select, Select2, SelectSp, Empty, Deny, ExplHit, Crash, PassMissile, Boom, Victory, Defeat, Cloak, Nuke, NukeRumble, Static };
 struct Cue { Play what; double dist = 0, pan = 0, k = 1; };
 struct Clip { int rate = 44100, ch = 1; std::vector<int16_t> d; int Frames() const { return ch > 0 ? int(d.size()) / ch : 0; } };
 struct Bank
@@ -90,7 +90,7 @@ public:
 	/** 這一刻發生的事，照先後播（網頁 play()） */
 	void Queue(const std::vector<Cue>& q, const State& s) { for (const Cue& c : q) One(c, s); }
 private:
-	struct Voice { int slot; double gain, pos, rate, pan = 0; bool panned = false, low = false; double b0 = 1, a1 = 0, a2 = 0, z[2][2] = {}; };
+	struct Voice { int slot; double gain, pos, rate, pan = 0; bool panned = false, low = false, swell = false; double b0 = 1, a1 = 0, a2 = 0, z[2][2] = {}; };
 	static double Cl(double x, double a, double b) { return std::min(b, std::max(a, x)); }
 	void Shot(int slot, double g, double rate = 1) { if (!bank.c[slot].Frames()) return; v.push_back({slot, g, 0, rate}); shots[slot]++; }
 	double Rnd(double a, double b) { if (fixed) return (a + b) / 2; seed = seed * 1664525u + 1013904223u; return a + (b - a) * (seed >> 16) / 65535.0; }
@@ -133,6 +133,13 @@ private:
 		case Play::Defeat: Sample(Defeat, .5 * 1.6, 1, 0, 0, 220); break;
 		case Play::Cloak: if (d * 3.28084 > 6000) return; { Voice q{Cloak, 1.5 * std::pow(10, -10 * d * 3.28084 / 6000 / 20) * x, 0, 1}; if (p != 0) { q.panned = true; q.pan = Cl(p, -1, 1) * std::min(1.0, d * 3.28084 / 600); } if (bank.c[Cloak].Frames()) { v.push_back(q); shots[Cloak]++; } } break;
 		case Play::Nuke: Sample(Boom, c.k * s.flight, .75, 0, 0, 1200); Sample(ExplBig, 1.6 * c.k * x, .32, 0, 0, 520); Sample(Crash, 1.2 * c.k * x, .45, 0, 0, 520); Sample(ExplBig, c.k * x, .24, 0, 0, 520); break;      // playNuke()
+		// 巨響之後拖長的低沉隆隆聲（導演 12-29 准的第 9 項）：網頁版的大爆炸聲放慢到 1/5～1/8、只留低音，五段錯開疊起來，慢慢進、慢慢退。段數、快慢、大小是【提案】
+		case Play::NukeRumble:
+		{
+			static const double R[5][3] = {{.4, .20, .75}, {2.6, .155, .62}, {6.0, .175, .48}, {10.0, .135, .34}, {14.5, .125, .22}}; if (!bank.c[ExplBig].Frames()) break;
+			for (const auto& r : R) { Voice q{ExplBig, r[2] * c.k * x, 0, r[1]}; q.pos = -r[0] * r[1] * bank.c[ExplBig].rate; q.swell = q.low = true; const double w = 2 * 3.141592653589793 * 170 / SR, cs = std::cos(w), al = std::sin(w) / 1.4142, a0 = 1 + al; q.b0 = (1 - cs) / 2 / a0; q.a1 = -2 * cs / a0; q.a2 = (1 - al) / a0; v.push_back(q); }
+			break;
+		}
 		case Play::Static: Sample(Static, c.k * .55, 1, 0, 0, 220); break;
 		}
 	}
@@ -214,8 +221,10 @@ private:
 			}
 			for (Voice& q : v)
 			{
-				const Clip& c = bank.c[q.slot]; double a = At(c, q.pos, 0, false), b = At(c, q.pos, 1, false); q.pos += q.rate * c.rate / SR;
+				const Clip& c = bank.c[q.slot]; if (q.pos < 0) { q.pos += q.rate * c.rate / SR; continue; }
+				double a = At(c, q.pos, 0, false), b = At(c, q.pos, 1, false); q.pos += q.rate * c.rate / SR;
 				if (q.low) for (int k = 0; k < 2; k++) { double& y = k ? b : a; const double in = y, o = q.b0 * in + q.z[k][0]; q.z[k][0] = 2 * q.b0 * in - q.a1 * o + q.z[k][1]; q.z[k][1] = q.b0 * in - q.a2 * o; y = o; }
+				if (q.swell) { const double u = q.pos / c.Frames(), g = std::min(1.0, u / .06) * std::min(1.0, (1 - u) / .5); a *= g; b *= g; }
 				a *= q.gain; b *= q.gain; if (q.panned) Pan(a, b, q.pan, c.ch); x[0] += a; x[1] += b;
 			}
 			for (int ch = 0; ch < 2; ch++) { const double in = x[ch] * s.volume, y = B[0] * in + z[ch][0]; z[ch][0] = B[1] * in - B[3] * y + z[ch][1]; z[ch][1] = B[2] * in - B[4] * y; x[ch] = y; }

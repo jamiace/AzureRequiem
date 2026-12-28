@@ -10,16 +10,18 @@ constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 
 inline double DisturbSmooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 inline double NukeShockR(double t) { return t <= 0.0 ? 0.0 : 2400.0 * std::pow(t, 0.72); }      // 衝擊波半徑（m）
 // east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；t：引爆後幾秒。傳回 false＝現在沒有洞（震波還沒碰到雲，或已經恢復完）
-// 震波球面切到雲的那一圈就是推動的最前緣，洞邊落後在 .64 倍（形狀在 AzrCloudDisturb.ush 的 AzrDis_One）【提案，導演 12-29 准了核爆十項】。36 秒後不再變大，開始恢復，約 63.8 秒長回來（同網頁版）；
+// 洞的半徑、多久開多大同網頁版 hole()。36 秒後不再變大，雲慢慢流回來，洞從外往裡合，148 秒合完，跟煙散光（150 秒）一起：早回來的上層雲會擋在雲帽前面，像把蘑菇頭橫切（網頁版是原地淡入、63.8 秒；導演 12-29 准的第 10 項，幾秒是【提案】）。
 //   蕈狀雲還在的地方先不長：60 秒起慢慢縮，煙散光（kNukeSmoke）前 2 秒補滿
+constexpr double kNukeBack = 148.0;
+inline double NukeHoleR(double t, double dz) { const double rs = NukeShockR(std::min(t, kNukeRecover)); dz = std::max(300.0, std::abs(dz)); return rs > dz ? 22500.0 * std::tanh(1.1 * std::sqrt(rs * rs - dz * dz) / 22500.0) : 0.0; }
 inline bool NukeHole(double east, double north, double alt, double t, CloudDisturb& o)
 {
 	if (t < 0.0) return false;
-	const double rs = NukeShockR(std::min(t, kNukeRecover)), low = 1700.0 - alt, high = 7600.0 - alt, near = std::min(low * low, high * high); if (rs * rs <= near + 1e4) return false;
-	const double rec = DisturbSmooth((t - kNukeRecover) * 1.35 / 37.5), s = 1.0 - rec * rec * rec, keep = t <= kNukeRecover ? 0.0 : 1.0 - DisturbSmooth((t - 60.0) / (kNukeSmoke - 62.0)), r2 = std::sqrt(std::max(rs * rs - low * low, 0.0)), deep = DisturbSmooth(std::sqrt(rs * rs - near) / 900.0);
+	const double low = NukeHoleR(t, 1700.0 - alt), high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0) return false;
+	const double s = 1.0 - DisturbSmooth((t - kNukeRecover) / (kNukeBack - kNukeRecover)), keep = t <= kNukeRecover ? 0.0 : 1.0 - DisturbSmooth((t - 60.0) / (kNukeSmoke - 62.0)), deep = DisturbSmooth(R / 600.0);
 	if (s <= 0.0 && keep <= 0.0) return false;
-	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(0.64 * r2, 2.0)); o.a[3] = float(rs);
-	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(alt); o.b[3] = float(deep >= 1.0 ? 1.0 + keep : deep);
+	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); o.a[3] = float(1.8 * R + 1500.0);
+	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(high); o.b[3] = float(deep >= 1.0 ? 1.0 + keep : deep);
 	return true;
 }
 // 從鏡頭看過去，後面那一點被蕈狀雲擋住幾成（0～1）。c、p＝鏡頭、那一點，相對於爆心正下方的海面（東、北、高，m）；alt＝爆心高度。
@@ -40,14 +42,14 @@ inline double NukeCover(const double c[3], const double p[3], double alt, double
 	if (t > 1.2) { const double h = 0.5 * H * std::min(1.0, (t - 1.2) / 6.0); n = std::min(n, Near(h, 400.0 + 330.0 * (1.0 - std::exp(-t / 10.0)), h * 1.2 + 100.0)); }
 	return (1.0 - DisturbSmooth((n - 0.8) / 0.25)) * (1.0 - DisturbSmooth((t - 60.0) / (kNukeSmoke - 70.0)));
 }
-inline bool NukeOver(double t) { return t > kNukeRecover + 37.5 / 1.35 && t > kNukeSmoke; }      // 洞和火光都結束了，可以拿掉
+inline bool NukeOver(double t) { return t > kNukeSmoke; }      // 洞和火光都結束了，可以拿掉
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光。en：閃光、餘光各自的亮度（BlastLight.ts 的 uBlastEnergy.x、.y）
 inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] = nullptr)
 {
 	if (t < 0.0 || t >= kNukeEnd + kNukeCapTail) return false;
 	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);      // 雲帽中心高度、雲帽厚度
 	const double fl = t < 0.04 ? t / 0.04 : 0.88 * std::exp(-(t - 0.04) / 0.76) + 0.12 * std::exp(-(t - 0.04) / 2.0), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0);
-	const double cap = std::min(1.0, t) * (0.05 + 0.95 * std::exp(-std::max(0.0, t - 1.5) / 6.0));      // 網頁版是 .4＋.6e^(−(t−6)/12)，照到 45 秒整片海還是金色；火球 10 秒後就不太發光了，照立體煙的熱度收【提案】
+	const double cap = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0)) * (1.0 - DisturbSmooth((t - 22.0) / 30.0));      // 前 22 秒同網頁版；之後跟著立體煙的熱度，52 秒全暗【提案】
 	// 雲帽由下往上淡出，火光跟著最後還看得到的那團煙。網頁版的煙團位置是亂數，這裡用最高那團的上限（雲帽中心往上 .8625 個厚度）
 	const double prog = DisturbSmooth((t - (kNukeEnd - 17.0)) / (17.0 + kNukeCapTail)), hf = alt - 1500.0 + (H + a * 1.6 - alt + 3000.0) * prog, vis = prog <= 0.0 ? 1.0 : DisturbSmooth((H + 0.8625 * a * grow - hf) / 2400.0);
 	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap * DisturbSmooth((vis - 0.013) / 0.987));
