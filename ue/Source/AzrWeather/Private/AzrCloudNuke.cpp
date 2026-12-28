@@ -118,7 +118,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
 	int32 Slot = 0;
-	float Best = 0.f;
+	float Best = 0.f; double Lit = 1;
 	for (FCloudNuke& N : CloudNukes)
 	{
 		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
@@ -133,13 +133,13 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		float Z, Rgb[3];      // 好幾顆時只算最亮的那一顆（同網頁版）
 		if (azrw::NukeFire(N.Alt, N.Age, Z, Rgb) && Rgb[0] > FMath::Max(Best, 1e-4f))
 		{
-			Best = Rgb[0];
+			Best = Rgb[0]; Lit = FMath::Lerp(1.0, .2, azrw::DisturbSmooth(N.Age / .8));      // 閃光時整片天和海都亮；之後只剩兩成，亮光集中在爆心附近的雲，不要整片天一起發白（網頁版是一樣多）【提案】
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
 			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
 			bDisturb = true;
 		}
 	}
-	UpdateBlastLight();
+	UpdateBlastLight(Lit);
 	PushNukeShow();
 	CloudNukes.RemoveAll([](const FCloudNuke& N) { return azrw::NukeOver(N.Age); });
 
@@ -168,14 +168,14 @@ double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) c
 }
 
 // 核爆照海、照天空、照機體和島（網頁版 BlastLight.ts、WorldView.ts 的 setBlastLight）。NukeFire 給的是合起來的顏色，先拆回閃光和餘光兩份
-void AAzrWeatherDirector::UpdateBlastLight()
+void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 {
 	const double White = DisplayWhite();
-	BlastRgb = FLinearColor(DisFire.X, DisFire.Y, DisFire.Z, 0.f) * float(White);
+	BlastRgb = FLinearColor(DisFire.X, DisFire.Y, DisFire.Z, 0.f) * float(White * Lit);
 	BlastAt = FLinearColor(float(DisFireAt.Y + WindOffsetXM), float(DisFireAt.X + WindOffsetYM), DisFireAt.Z, -1.f);
 	const bool bOn = DisFire.X > 0.f;
-	if (BlastPoint->IsVisible() != bOn) BlastPoint->SetVisibility(bOn);
-	if (!bOn) return;
+	if (BlastPoint->IsVisible() != (bOn || bWarmNuke)) BlastPoint->SetVisibility(bOn || bWarmNuke);
+	if (!bOn) { if (bWarmNuke) BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編
 	const double F = FMath::Max((DisFire.Y - .39 * DisFire.X) / .56, 0.0), Flash = F / 14.0, Glow = FMath::Max(DisFire.X - F, 0.0) / 1.1;
 	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .42f, .12f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);

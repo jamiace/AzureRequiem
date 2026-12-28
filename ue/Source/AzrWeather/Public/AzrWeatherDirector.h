@@ -313,7 +313,7 @@ private:
 	FLinearColor SeaAt[4], SeaRgb[4];
 	FLinearColor BlastAt = FLinearColor(0, 0, 0, -1), BlastRgb = FLinearColor(0, 0, 0, 0);      // 核爆的火光（引擎座標 m、nits），照海和天空
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> BlastPoint;      // 照飛機、島、船（網頁版 WorldView.ts 的 blastPoint）
-	void UpdateBlastLight();
+	void UpdateBlastLight(double Lit);
 	int32 LampN = 0;
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
