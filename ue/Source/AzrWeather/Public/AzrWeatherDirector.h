@@ -57,6 +57,8 @@ public:
 	}
 	/** 從鏡頭（m）看過去，後面那一點被蕈狀雲擋住幾成：爆炸、煙是最後才畫的半透明，不問這個就會畫在蕈狀雲前面 */
 	double NukeCover(const FVector& CamM, const FVector& AtM) const;
+	/** 島的高度圖（北、東中心和邊長在 Box，m）：核爆的光在海上投山影用。沒有就 false */
+	bool IsleHeightMap(UTexture2D*& Tex, FLinearColor& Box) const { Tex = IcHeight; Box = FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f); return IcHeight != nullptr; }
 	bool HasNuke() const { return CloudNukes.Num() > 0; }
 	void WarmCloudDisturb() { bWarmDisturb = true; }      // 等開場時每格呼叫：先用「雲被核爆推開」那一版著色器畫（推開的量是 0，畫面不變），第一次用到才不會卡
 	/** 島的影子裡補多少天空光（0～1）：太陽或月亮越平、越直，補得越少，影子越黑 */
@@ -231,6 +233,8 @@ private:
 	void UpdateIsleCloudMap();
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> IcRT;            // 三張輪流
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IcMid;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BlastShadeMid;      // 核爆點光的山影
+	bool bBlastShadeTried = false;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> IcHeight;
 	FVector IcBox = FVector::ZeroVector;                                              // 中心北、中心東、一邊長（m）
 	bool bIcTried = false;

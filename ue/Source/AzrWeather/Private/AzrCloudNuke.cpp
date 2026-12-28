@@ -143,7 +143,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
 		if (Score > Best)
 		{
-			Best = Score; Lit = FMath::Lerp(1.0, .2, azrw::DisturbSmooth(N.Age / .8));      // 閃光時整片天和海都亮；之後只剩兩成，亮光集中在爆心附近的雲，不要整片天一起發白（網頁版是一樣多）【提案】
+			Best = Score; Lit = 1.0;      // 海、島、飛機和雲都照足（導演 12-29 准的第 2 項；之前 .8 秒後壓到兩成，整張地圖看不出被照亮）；遠方的天空另外在 AzrP_BlastSky 壓低
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
 			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
 			bDisturb = true;
@@ -190,6 +190,18 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .42f, .12f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
 	BlastPoint->SetLightColor(Col, false);
+	// 山的影子從爆心往外拉長：掛一張會往爆心走高度圖的材質。火球升高時影子跟著縮短、移動
+	if (!BlastShadeMid && IcHeight && !bBlastShadeTried)
+	{
+		bBlastShadeTried = true;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrBlastShade.M_AzrBlastShade")))
+		{
+			BlastShadeMid = UMaterialInstanceDynamic::Create(M, this); BlastShadeMid->SetTextureParameterValue(TEXT("AzrIcH"), IcHeight); BlastShadeMid->SetVectorParameterValue(TEXT("AzrIcBox"), FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f));
+			BlastPoint->SetLightFunctionMaterial(BlastShadeMid); BlastPoint->SetLightFunctionFadeDistance(1e9f); BlastPoint->SetLightFunctionDisabledBrightness(1.f);
+		}
+		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
+	}
+	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
 	BlastPoint->SetIntensity(float(5.0 * (1.6e10 * Flash + 2e9 * Glow) * White));
 }
 

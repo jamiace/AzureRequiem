@@ -22,6 +22,7 @@ float AzrN_S(float a, float b, float x) { float t = saturate((x - a) / (b - a));
 #define K_SEA 1
 #define K_SHELL 2
 #define K_FLASH 3
+#define K_WALL 4
 
 #if AZRN_DRAW
 float3 Center;      // 東、北、高（m，相對於鏡頭）
@@ -47,7 +48,9 @@ void DrawVS(uint Vid : SV_VertexID, out FV2P O)
 	w += (ResolvedView.ViewRight * O.P.x + ResolvedView.ViewUp * O.P.y) * (hs * 100.0);
 #else
 	float3 p, n;      // 物體自己的座標：x＝東、y＝高、z＝南（同網頁版）
-#if AZRN_KIND == K_SEA
+#if AZRN_KIND == K_WALL
+	const float a = (float(cell % 160) + q.x) / 160.0 * 2.0 * PI, b = (float(cell / 160) + q.y) / 6.0, lean = 1.0 + b * b * Scale.y * 0.5 / max(Scale.x, 1.0); p = float3(cos(a) * lean, b, sin(a) * lean); n = float3(cos(a), 0.0, sin(a));      // 水牆：一圈直立的水，越高越往外翻
+#elif AZRN_KIND == K_SEA
 	const float2 g = (float2(cell % 48, cell / 48) + q) / 48.0 * 2.0 - 1.0; p = float3(g.x, 0.0, -g.y); n = float3(0, 1, 0); O.P.xy = g;
 #else
 	const float a = (float(cell % 64) + q.x) / 64.0 * 2.0 * PI, b = (float(cell / 64) + q.y) / 40.0 * PI; p = float3(-cos(a) * sin(b), cos(b), sin(a) * sin(b)); n = p / Scale;
@@ -80,9 +83,14 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #elif AZRN_KIND == K_SEA
 	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, x = (d - K0.x) / K0.y, band = exp(-x * x * 2.0) * (x < 0.0 ? 1.0 : 0.7) + 0.25 * exp(-max(0.0, -x) * 0.35) * step(x, 0.0);
 	const float n = AzrN_N2(float2(ang * 40.0, d / 90.0)) * 0.6 + AzrN_N2(float2(ang * 140.0, d / 25.0)) * 0.4; a = K0.z * band * (0.45 + 0.75 * n); c = float3(0.93, 0.95, 0.97);
+#elif AZRN_KIND == K_WALL
+	// 頂端高低不齊、一條條往上噴的水；底下厚、往上變薄
+	const float2 e = normalize(I.P.xz); const float up = I.P.y, crest = 0.35 + 0.45 * AzrN_N3(float3(e * 14.0, K0.y * 0.8)) + 0.30 * AzrN_N3(float3(e * 55.0, K0.y * 1.6)), jet = 0.5 * AzrN_N3(float3(e * 90.0, up * 2.5 - K0.y * 1.2)) + 0.5 * AzrN_N3(float3(e * 260.0, up * 5.0 - K0.y * 2.0));
+	a = K0.x * AzrN_S(crest, crest * 0.35, up) * (0.35 + 0.95 * jet) * lerp(1.0, 0.6, up); c = lerp(float3(0.80, 0.86, 0.92), float3(1.02, 1.02, 1.0), jet) + float3(0.35, 0.16, 0.04) * K0.z;
 #elif AZRN_KIND == K_SHELL
-	const float mu = abs(dot(normalize(I.N.xyz), V)), rim = pow(1.0 - mu, 2.6), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
-	a = K0.x * (rim * 0.13 + 0.01 + AzrN_S(0.12, 0.0, I.P.y) * 0.35) * (0.55 + 0.9 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(0.96, 0.97, 1.0), float3(1.0, 0.78, 0.55), K0.z * K0.z * 0.6); a = min(a, 0.9);      // 真的衝擊波在空中幾乎看不見，只有邊緣淡淡一圈：比網頁版淡，也不染橘，不然像一顆泡泡
+	const float mu = abs(dot(normalize(I.N.xyz), V)), edge = 1.0 - sqrt(saturate(1.0 - mu * mu)), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
+	// 白色半圓：最外緣一道亮邊，往內是有厚度的一層霧，貼海那一段最濃（導演 12-29 准的第 4 項）
+	a = K0.x * ((0.92 * exp(-edge / 0.010) + 0.42 * exp(-edge / 0.075)) * (0.55 + 0.75 * n) + 0.035 + AzrN_S(0.16, 0.0, I.P.y) * 0.22 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = float3(1.06, 1.05, 1.03); a = min(a, 0.95);
 #else
 	const float r = dot(I.P.xy, I.P.xy); c = (float3(1.0, 0.98, 0.94) * (K0.x * (9.5 * exp(-r * 105.0) + 2.15 * exp(-r * 11.0) + 0.67 * exp(-r * 4.4))) + lerp(float3(1.0, 0.95, 0.85), float3(1.0, 0.56, 0.24), K0.z) * (K0.y * (3.0 * exp(-r * 40.0) + 2.2 * exp(-r * 9.0)))) * (1.0 - AzrN_S(0.47, 1.0, r));
 #endif
@@ -105,10 +113,30 @@ SamplerState InSmp;
 SCREEN_PASS_TEXTURE_VIEWPORT(In)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 float Grade;
+float4 Veil;       // 閃光後幾秒、多強、震波剛掃過鏡頭那一下多白、—
+float3 RayF;       // 畫面中心、往右、往上的方向（世界座標，已乘視角）
+float3 RayR;
+float3 RayU;
+float4 Burst;      // 爆心離鏡頭（m，世界座標）、w＝鏡頭離海面多高
+float2 Shock;      // 震波半徑（m）、扭曲多強
 void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
-	float2 uv = (SvPos.xy - Output_ViewportMin) * Output_ViewportSizeInverse; Out = InTex.SampleLevel(InSmp, uv * In_UVViewportSize + In_UVViewportMin, 0.0);
+	float2 uv = (SvPos.xy - Output_ViewportMin) * Output_ViewportSizeInverse; const float3 d = normalize(RayF + RayR * (uv.x * 2.0 - 1.0) + RayU * (1.0 - uv.y * 2.0));
+	[branch] if (Shock.y > 0.0)      // 震波是一層被壓緊的空氣：視線擦過殼邊時光被折一下，後面的海平線、雲、島跟著錯開
+	{
+		const float along = dot(Burst.xyz, d); const float3 off = d * along - Burst.xyz; const float b = length(off), w = 90.0 + 0.030 * Shock.x, x = (b - Shock.x) / w;
+		const float k = Shock.y * x * exp(-x * x) * step(0.0, along) * smoothstep(-300.0, 200.0, d.z * along + Burst.w); const float3 o = off / max(b, 1.0);
+		uv += float2(dot(o, RayR) / max(dot(RayR, RayR), 1e-6), -dot(o, RayU) / max(dot(RayU, RayU), 1e-6)) * k;
+	}
+	Out = InTex.SampleLevel(InSmp, clamp(uv, 0.001, 0.999) * In_UVViewportSize + In_UVViewportMin, 0.0);
 	Out.rgb *= Grade;      // 眼睛（鏡頭）被閃光逼得縮光圈，再慢慢張開：核試爆影片裡天空一下子全黑、只剩火球的樣子（ue/docs/nuke.md）
+	[branch] if (Veil.y > 0.0)      // 閃光：.3 秒內全白，之後從爆心往外退開，退的那一圈先白、再金、再橘（導演 12-29 准的第 1 項）
+	{
+		const float r = acos(clamp(dot(d, normalize(Burst.xyz)), -1.0, 1.0)), s = Veil.x - 0.3 - r * 0.75;      // s：這個方向開始退了幾秒
+		const float3 c = lerp(lerp(float3(9.0, 8.8, 8.4), float3(5.0, 3.3, 1.1), smoothstep(0.0, 0.16, s)), float3(1.7, 0.55, 0.12), smoothstep(0.12, 0.38, s));
+		const float a = Veil.y * (1.0 - smoothstep(0.02, 0.55, s)); Out.rgb = Out.rgb * (1.0 - min(a, 1.0)) + c * a;
+	}
+	Out.rgb = lerp(Out.rgb, float3(1.5, 1.5, 1.52), Veil.z);
 }
 #endif
 
@@ -124,7 +152,7 @@ float AzrN_Worley(float3 p, int n) { const int3 i = int3(floor(p)); float m = 9.
 Texture3D<float> NoiseTex;
 SamplerState NoiseSmp;
 Texture2D SceneDepth;
-float4 V[5];      // t alt H A｜a Rb rs top｜surgeR surgeH heat bell｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、被風拉歪多少
+float4 V[6];      // t alt H A｜a Rb rs top｜surgeR surgeH heat bell｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、被風拉歪多少
 float3 CenterM;      // 爆心正下方的海面（東、北、高，m，相對於鏡頭）
 float3 SunDir;
 float NvNoise(float3 p) { return NoiseTex.SampleLevel(NoiseSmp, p, 0.0); }
@@ -134,7 +162,7 @@ void VolPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float Fa
 	ResolvedView = ResolveView(); const float2 at = SvPos.xy * V[4].y + ResolvedView.ViewRectMin.xy; const float3 cam = ResolvedView.TranslatedWorldCameraOrigin;
 	const int2 px = int2(at); float dz = 1.0; for (int k = 0; k < 4; k++) dz = min(dz, SceneDepth.Load(int3(px + int2(k & 1, k >> 1) - 1, 0)).r);      // 取最遠的：飛機的輪廓留給合成那一步切
 	const float3 d = normalize(SvPositionToTranslatedWorld(float4(at, 0.5, 1.0)) - cam); const float tmax = length(SvPositionToTranslatedWorld(float4(at, max(dz, 1e-12), 1.0)) - cam) * 1e-5;
-	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.bell = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z; N.lean = V[4].w;
+	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.bell = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z; N.lean = V[4].w; N.wave = V[5].x;
 	FNvLight L; L.sunDir = SunDir; const float K = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
 	const float3 dn = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, -1, 1))), 0.0) * View.SkyLightColor.rgb;
 	L.sun = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (2.0 * K); L.sky = up * (K * 1.33); L.gnd = dn * (K * 1.33); L.fire = V[4].x;

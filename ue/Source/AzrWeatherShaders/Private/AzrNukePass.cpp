@@ -22,8 +22,8 @@ static TAutoConsoleVariable<int32> CVarGrade(TEXT("azr.Nuke.Grade"), 1, TEXT("1�
 
 namespace
 {
-enum EKind { Wilson, Sea, Shell, Flash, KindNum };      // 同 AzrNukePass.usf
-constexpr int32 kTris[KindNum] = {64 * 40 * 2, 48 * 48 * 2, 64 * 40 * 2, 2};
+enum EKind { Wilson, Sea, Shell, Flash, Wall, KindNum };      // 同 AzrNukePass.usf
+constexpr int32 kTris[KindNum] = {64 * 40 * 2, 48 * 48 * 2, 64 * 40 * 2, 2, 160 * 6 * 2};
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAzrNukeParams, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -85,7 +85,7 @@ class FAzrNukeVolPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D<float>, NoiseTex)
 		SHADER_PARAMETER_SAMPLER(SamplerState, NoiseSmp)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
-		SHADER_PARAMETER_ARRAY(FVector4f, V, [5])
+		SHADER_PARAMETER_ARRAY(FVector4f, V, [6])
 		SHADER_PARAMETER(FVector3f, CenterM)
 		SHADER_PARAMETER(FVector3f, SunDir)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -132,6 +132,12 @@ class FAzrNukeGradePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, In)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		SHADER_PARAMETER(float, Grade)
+		SHADER_PARAMETER(FVector4f, Veil)
+		SHADER_PARAMETER(FVector3f, RayF)
+		SHADER_PARAMETER(FVector3f, RayR)
+		SHADER_PARAMETER(FVector3f, RayU)
+		SHADER_PARAMETER(FVector4f, Burst)
+		SHADER_PARAMETER(FVector2f, Shock)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -141,6 +147,8 @@ IMPLEMENT_GLOBAL_SHADER(FAzrNukeGradePS, "/Project/AzrWeather/AzrNukePass.usf", 
 
 FAzrNukeInput G;      // 只在繪圖執行緒用
 float GGrade = 1.f;      // 這一格光圈剩幾成
+FVector4f GVeil(0, 0, 0, 0), GBurst(0, 0, 1, 0);      // 閃光後幾秒、多強、震波掃過鏡頭多白；爆心離鏡頭（m，引擎座標）、鏡頭多高
+FVector2f GShock(0, 0);
 TRefCountPtr<IPooledRenderTarget> GNoise;      // 疙瘩的雜訊，算一次一直留著
 
 FScreenPassTexture GradePass(FRDGBuilder& GB, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)
@@ -155,7 +163,8 @@ FScreenPassTexture GradePass(FRDGBuilder& GB, const FSceneView& View, const FPos
 	FAzrNukeGradePS::FParameters* X = GB.AllocParameters<FAzrNukeGradePS::FParameters>();
 	X->InTex = In.Texture; X->InSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	X->In = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(In)); X->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Out));
-	X->Grade = GGrade; X->RenderTargets[0] = Out.GetRenderTargetBinding();
+	X->Grade = GGrade; X->Veil = GVeil; X->Burst = GBurst; X->Shock = GShock;
+	const FMatrix& Pj = View.ViewMatrices.GetProjectionMatrix(); X->RayF = FVector3f(View.GetViewDirection()); X->RayR = FVector3f(View.GetViewRight() / Pj.M[0][0]); X->RayU = FVector3f(View.GetViewUp() / Pj.M[1][1]); X->RenderTargets[0] = Out.GetRenderTargetBinding();
 	FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(View.GetFeatureLevel()), RDG_EVENT_NAME("AzrNukeGrade"), TShaderMapRef<FAzrNukeGradePS>(GetGlobalShaderMap(View.GetFeatureLevel())), X, Out.ViewRect);
 	return FScreenPassTexture(Out);
 }
@@ -181,7 +190,7 @@ void AzrSetNukes(const FAzrNukeInput& In)
 {
 	if (In.Shots.Num() > 0 && !GExtension) GExtension = FSceneViewExtensions::NewExtension<FAzrNukeGradeExtension>();
 	if (In.Shots.Num() == 0) GExtension.Reset();
-	ENQUEUE_RENDER_COMMAND(AzrSetNukes)([In](FRHICommandListImmediate&) { G = In; GGrade = 1.f; });
+	ENQUEUE_RENDER_COMMAND(AzrSetNukes)([In](FRHICommandListImmediate&) { G = In; GGrade = 1.f; GVeil = FVector4f(0, 0, 0, 0); GShock = FVector2f(0, 0); });
 }
 
 FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Color, FRDGTextureRef Depth, FRDGTextureRef Cloud, FRDGTextureRef Dist, const FIntRect& R, const FVector& CamCm, bool bCover)
@@ -207,7 +216,7 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 		FRDGTextureRef Far = GB.CreateTexture(FRDGTextureDesc::Create2D(Vs, PF_R32_FLOAT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeVolFar"));
 		auto* X = GB.AllocParameters<FAzrNukeVolPS::FParameters>(); const azrw::NukeVol N = azrw::NukeVolume(S.Age, FMath::Max(S.PosM.Z - S.GroundM, 1.0));
 		X->View = ViewUB; X->NoiseTex = GB.CreateSRV(GB.RegisterExternalTexture(GNoise)); X->NoiseSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI(); X->SceneDepth = Depth;
-		for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.f, float(Step), N.gone, N.lean);
+		for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.f, float(Step), N.gone, N.lean); X->V[5] = FVector4f(N.wave, 0, 0, 0);
 		X->CenterM = FVector3f(float(S.PosM.X - Cam.X), float(S.PosM.Y - Cam.Y), float(S.GroundM - Cam.Z)); X->SunDir = FVector3f(G.SunDir);
 		X->RenderTargets[0] = FRenderTargetBinding(Col, ERenderTargetLoadAction::ENoAction); X->RenderTargets[1] = FRenderTargetBinding(Far, ERenderTargetLoadAction::ENoAction);
 		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("NukeVol %dx%d", Vs.X, Vs.Y), TShaderMapRef<FAzrNukeVolPS>(Map), X, FIntRect(FIntPoint::ZeroValue, Vs));
@@ -222,7 +231,16 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 	{
 		const azrw::NukeShow O = azrw::NukeUpdate(S.Age, S.PosM.X - Cam.X, S.PosM.Y - Cam.Y, S.PosM.Z, Cam.Z, S.GroundM, G.Humidity);
 		if (CVarGrade.GetValueOnRenderThread() > 0) { const float E = float(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam))); GGrade = E > 1.f || GGrade > 1.f ? FMath::Max(GGrade, E) : FMath::Min(GGrade, E); }
-		if (S.bWarm) GGrade = .998f;
+		if (!S.bWarm && CVarGrade.GetValueOnRenderThread() > 0)      // 最新的那顆排第一：閃光、扭曲都看它
+		{
+			const FVector To(S.PosM.Y - Cam.Y, S.PosM.X - Cam.X, S.PosM.Z - Cam.Z); const double Far = To.Size(); const float Vl = float(azrw::NukeVeil(S.Age, Far)), Ps = float(azrw::NukePass(S.Age, Far));
+			if (Vl > GVeil.Y || Ps > GVeil.Z || GShock.Y <= 0.f)
+			{
+				GVeil = FVector4f(float(S.Age), Vl, FMath::Max(GVeil.Z, Ps), 0); GBurst = FVector4f(FVector3f(To), float(Cam.Z - S.GroundM)); const float Rs = float(azrw::NukeShockR(S.Age));
+				GShock = FVector2f(Rs, Rs < Far * .985 && S.Age < 25 ? .055f * float(FMath::Min(1.0, S.Age / .4) * (1.0 - S.Age / 25)) : 0.f); if (GVeil.Y > 0 || GVeil.Z > 0 || GShock.Y > 0) GGrade = FMath::Min(GGrade, .998f);
+			}
+		}
+		if (S.bWarm) { GGrade = .998f; GVeil = FVector4f(9, 1e-6f, 0, 0); GShock = FVector2f(1, 1e-9f); }
 		else if (CVarShow.GetValueOnRenderThread() <= 0) continue;
 
 		const auto Draw = [&](EKind Kind, const azrw::NukeShape& Q)
@@ -251,7 +269,7 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 		};
 		if (S.bWarm) { azrw::NukeShape Q; Q.sx = Q.sy = Q.sz = 0; for (int32 K = 0; K < KindNum; K++) Draw(EKind(K), Q); Volume(S, FIntRect(R.Min, R.Min + FIntPoint(FMath::Min(16, R.Width()), FMath::Min(16, R.Height()))), 0.f); continue; }
 		const auto One = [&](EKind Kind, const azrw::NukeShape& Q) { if (Q.on) Draw(Kind, Q); };
-		One(Sea, O.sea); Volume(S, R, 1.f); One(Flash, O.flash);
+		One(Sea, O.sea); One(Wall, O.wall); Volume(S, R, 1.f); One(Flash, O.flash);
 		One(Wilson, O.wilson); One(Shell, O.shell);
 	}
 	return Cover;

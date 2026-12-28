@@ -1390,11 +1390,11 @@ float AzrP_SeaHaze(float3 dir, float far, float3 cam)
 }
 float3 BlastAt;      // 核爆的火光離鏡頭多遠（引擎座標，m）、多亮（nits；0＝沒有）
 float3 BlastRgb;
-// 核爆照亮整片天空：網頁版 BlastLight.ts 的 blastSky()。島、海、飛機只加遠處那層空氣（VolumetricSky.ts：7.5～18 km 漸入，0.32 倍）
+// 核爆照亮爆心附近的天空：網頁版 BlastLight.ts 的 blastSky()，遠方的份量壓低，整片天才不會像罩橘色濾鏡（導演 12-29 准的第 2 項）。島、海、飛機只加遠處那層空氣（VolumetricSky.ts：7.5～18 km 漸入，0.32 倍）
 float3 AzrP_BlastSky(float3 dir, float far)
 {
 	const float d2 = dot(BlastAt, BlastAt), toward = saturate(0.5 + 0.5 * dot(dir, BlastAt * rsqrt(max(d2, 1.0))));
-	return BlastRgb * ((0.14 + 0.58 * toward * toward + 0.38 * pow(toward, 9.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far)));
+	return BlastRgb * ((0.02 + 0.10 * toward * toward * toward + 0.45 * pow(toward, 24.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far)));
 }
 float AirThin;      // 太陽低時，鏡頭和近處的島、海之間的空氣收薄成幾成（azr.AirLow；1＝不收）
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
