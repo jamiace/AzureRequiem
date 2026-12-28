@@ -171,7 +171,7 @@ public:
 	virtual void BeginRenderViewFamily(FSceneViewFamily&) override {}
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, const FSceneView& View, FPostProcessingPassDelegateArray& Out, bool) override
 	{
-		if (Pass == EPostProcessingPass::MotionBlur && GGrade < .999f && !View.bIsSceneCapture) Out.Add(FPostProcessingPassDelegate::CreateStatic(&GradePass));
+		if (Pass == EPostProcessingPass::MotionBlur && FMath::Abs(GGrade - 1.f) > .001f && !View.bIsSceneCapture) Out.Add(FPostProcessingPassDelegate::CreateStatic(&GradePass));
 	}
 };
 TSharedPtr<FAzrNukeGradeExtension, ESPMode::ThreadSafe> GExtension;
@@ -221,7 +221,7 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 	for (const FAzrNukeShot& S : G.Shots)
 	{
 		const azrw::NukeShow O = azrw::NukeUpdate(S.Age, S.PosM.X - Cam.X, S.PosM.Y - Cam.Y, S.PosM.Z, Cam.Z, S.GroundM, G.Humidity);
-		if (CVarGrade.GetValueOnRenderThread() > 0) GGrade = FMath::Min(GGrade, float(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam))));
+		if (CVarGrade.GetValueOnRenderThread() > 0) { const float E = float(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam))); GGrade = E > 1.f || GGrade > 1.f ? FMath::Max(GGrade, E) : FMath::Min(GGrade, E); }
 		if (S.bWarm) GGrade = .998f;
 		else if (CVarShow.GetValueOnRenderThread() <= 0) continue;
 

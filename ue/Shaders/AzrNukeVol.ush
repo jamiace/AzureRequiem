@@ -19,7 +19,7 @@ float NvStem(FNv N, float r, float z)
 }
 float NvSurge(FNv N, float r, float z, float g)      // 基浪：貼著海往外滾的一圈，前緣是捲起來的浪頭，後面拖著矮矮的霧；g（0～1）讓前緣有的跑得遠、有的落後
 {
-	if (N.surgeR < 0.05) return 9.0; const float x = r / (N.surgeR * (0.80 + 0.36 * g)), q = (x - 0.80) / (x > 0.80 ? 0.13 : 0.30); const float h = N.surgeH * ((0.12 + 0.44 * exp(-q * q)) * sqrt(saturate((1.06 - x) * 5.0)) * (0.5 + 0.5 * g) + 1.1 * exp(-x * 6.0)) - 0.04;
+	if (N.surgeR < 0.05) return 9.0; const float x = r / (N.surgeR * (0.88 + 0.26 * g)), q = (x - 0.80) / (x > 0.80 ? 0.13 : 0.30); const float h = N.surgeH * ((0.12 + 0.44 * exp(-q * q)) * sqrt(saturate((1.06 - x) * 5.0)) * (0.5 + 0.5 * g) + 1.1 * exp(-x * 6.0)) - 0.04;
 	return max(z - h, (x - 1.08) * N.surgeR) * 0.62;
 }
 // 水氣凝結的平滑白裙子（skirt、bell）：從雲帽底下沿煙柱往下張開的圓錐，兩層；雲帽頂上被頂起來的冰帽。N.bell、N.cap：出現幾成
@@ -54,7 +54,7 @@ float NvRolled(FNv N, float3 p, float r, float th, float seed, int o)
 struct FNvHit { float d; float heat; float white; };      // d：到表面多遠（含疙瘩）；heat：多熱；white：水氣多白
 FNvHit NvMap(FNv N, float3 p, int o)
 {
-	FNvHit H; const float r = sqrt(p.x * p.x + p.y * p.y); const float dc = NvCap(N, r, p.z), ds = NvStem(N, r, p.z), db = NvSurge(N, r, p.z, r < N.surgeR * 1.4 && p.z < N.surgeH * 1.6 ? NvS(0.35, 0.8, NvNoise(float3(p.x, p.y, 0.0) * (0.42 / max(0.5, N.surgeR)) + float3(0.3, 0.6, 0.1))) : 1.0); H.heat = 0.0; H.white = 0.0;
+	FNvHit H; const float r = sqrt(p.x * p.x + p.y * p.y); const float dc = NvCap(N, r, p.z), ds = NvStem(N, r, p.z), db = NvSurge(N, r, p.z, r < N.surgeR * 1.4 && p.z < N.surgeH * 1.6 ? NvS(0.35, 0.8, NvNoise(float3(p.x, p.y, 0.0) * (0.42 / max(0.5, N.surgeR)) + float3(0.3, 0.6, 0.1 + N.t * 0.016))) : 1.0); H.heat = 0.0; H.white = 0.0;
 	const float dv = NvVeil(N, r, p.z); const float amp = N.a * 0.72, dj = NvMin(dc, ds, N.a * 0.4); H.d = min(dj, min(db + 0.3, dv + amp)); if (H.d > amp) { H.d = max(H.d - amp * 0.8, 0.02); return H; }
 	float d = dj, crack = 0.0;
 	if (dc < ds + 0.6)
@@ -79,7 +79,7 @@ float3 NvFire(float h)      // 多熱 → 顏色（線性）：暗紅、橘、�
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
 float NvShadow(FNv N, float3 p, float3 l, float d0)
 {
-	float o = 0.0, s = N.a * 0.10; for (int i = 0; i < 6; i++) { const float3 q = p + l * s; const float d = i < 3 ? NvMap(N, q, 2).d : min(NvCap(N, sqrt(q.x * q.x + q.y * q.y), q.z), NvStem(N, sqrt(q.x * q.x + q.y * q.y), q.z)) + N.a * 0.05; o += saturate(-d / (N.a * 0.10) + 0.25) * s * 0.55; s *= 1.75; } return exp(-o * 9.0 / (0.4 + N.a));
+	float o = 0.0, s = N.a * 0.10; for (int i = 0; i < 6; i++) { const float3 q = p + l * s; const float d = i < 3 ? NvMap(N, q, 2).d : min(NvCap(N, sqrt(q.x * q.x + q.y * q.y), q.z), NvStem(N, sqrt(q.x * q.x + q.y * q.y), q.z)) + N.a * 0.05; o += saturate(-d / (N.a * (i < 3 ? 0.10 : 0.40)) + 0.25) * s * 0.55; s *= 1.75; } return exp(-o * 9.0 / (0.4 + N.a));
 }
 FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 {
@@ -94,9 +94,9 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 		const float st = max(0.02, N.a * 0.055), den = saturate(0.5 - H.d / soft * 0.5) * (H.white > 1.5 ? 0.10 + 2.0 * (H.white - 2.0) : H.white > 0.5 ? 7.0 : 16.0) / (0.4 + N.a), keep = N.gone > 0.0 ? 1.0 - NvS(0.0, 1.0, N.gone * 1.9 - 0.6 * p.z / (N.H + N.a) + (NvNoise(p * 0.21) - 0.5) * 0.7) : 1.0, al = 1.0 - exp(-den * keep * st);
 		const float sh = NvShadow(N, p, L.sunDir, H.d), up = saturate(0.5 + 0.35 * (p.z - N.H) / N.a), ao = exp(H.d / (N.a * 0.12)) * 0.75 + 0.25;
 		const float ag = saturate(N.t / 32.0); float3 alb = lerp(float3(0.42, 0.265, 0.185), float3(0.84, 0.81, 0.78), H.white > 0.5 ? 1.0 : ag);
-		float3 c = alb * (L.sun * (sh * 0.37) + (L.sky * up + L.gnd * (1.0 - up)) * ao * 0.70);
+		float3 c = alb * (L.sun * (sh * 0.37 * (0.45 + 0.55 * ao)) + (L.sky * up + L.gnd * (1.0 - up)) * ao * 0.70);
 		c += NvFire(H.heat) * L.fire;
-		{ const float3 v = float3(0.0, 0.0, N.H - N.a * 0.3) - p; const float q = dot(v, v); c += alb * float3(1.0, 0.36, 0.07) * (L.fire * N.heat * 1.2 * N.a * N.a / (q + N.a * N.a) * ao); }      // 火光照在自己的煙上
+		{ const float3 v = float3(0.0, 0.0, N.H - N.a * 0.3) - p; const float q = dot(v, v); c += alb * float3(1.0, 0.46, 0.15) * (L.fire * N.heat * 0.9 * N.a * N.a / (q + N.a * N.a) * ao); }      // 火光照在自己的煙上
 		R.C += c * (al * R.T); R.T *= 1.0 - al; if (R.D == 0.0) R.D = t; t += st;
 	}
 	return R;
