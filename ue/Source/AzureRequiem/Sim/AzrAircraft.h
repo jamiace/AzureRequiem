@@ -49,6 +49,7 @@ public:
   /** 匿蹤狀態由關卡導演直接控制 */
   bool cloakManual = false;
   /** 頭目（Boss）＝ Tyrant（BossPart 覆寫：本體） */
+  virtual class GroundUnit* asGround() { return nullptr; }      // GroundUnit 才有；打靶場的標靶也算 ground，但不是它
   virtual bool boss() const { return pilot == "TYRANT"; }
   double aiAccuracy = 1;
   double aiEvasion = 1;

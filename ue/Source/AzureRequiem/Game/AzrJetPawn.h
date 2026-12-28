@@ -13,6 +13,7 @@
 #include "Flight/AzrCameraCore.h"
 #include "Hud/AzrHudCore.h"
 #include "Game/AzrFlightAudioCore.h"
+#include "Core/AzrTakeoff.h"
 #include "Game/AzrLoadCore.h"
 #include "Input/AzrInputCore.h"
 #include "Input/AzrStickDevices.h"
@@ -36,6 +37,10 @@ private:
 	void Respawn(bool bRandom);
 	/** 進、出打靶場（暫停選單「打靶場」，網頁版 src/game/Range.ts）。出來回到進去之前的位置和彈藥 */
 	void ToggleRange();
+	void ToggleBattle();
+	void CrashNow();
+	bool SimOnce();
+	void SkipAhead();
 	/** -AzrGunTest：把該按的鍵變成手把報告或鍵盤事件 */
 	void GunTestTick(double Dt, uint8* PadReport);
 	void ReadKeys(float Dt);
@@ -54,6 +59,7 @@ private:
 	void FadeIn(double Real);
 	void AimCrash();
 	void PickCrashEye();
+	double DeadWait() const { return Fight == EAzrFight::Battle ? FAzrCombat::EndSec : 5; }      // 空戰：等 MISSION FAILED 演完再重來。網頁版接著是戰果報告，這裡還沒有那一頁【提案】
 	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
 	void FadeDead(double Dt);
@@ -62,7 +68,13 @@ private:
 	void SetPaused(bool b);
 	void TogglePause();
 	/** 從起點起飛，配樂重頭開始（標題的 START、暫停的重新開始） */
-	void Launch();
+	void Launch(bool bLoaded = false);
+	/** 起飛設定檔（AzrTakeoffFile.h） */
+	void UseTakeoff(const azrw::Takeoff& T);
+	bool ReloadTakeoff();
+	void LiftStart();
+	void ShowTakeoffNotes();
+	void StartLoad();
 	/** 把設定套到操作、手把、鏡頭、聲音、畫面 */
 	void ApplySettings();
 	void SetAtmosphere(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom);
@@ -105,8 +117,8 @@ private:
 	TArray<float> FrameMs;
 	azr::StickOut Was, PadNow;
 	FAzrCombat Combat; azr::CombatKeys Trigger;      // 機砲、飛彈、鎖定、標靶
-	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
-	azrjet::GunTest Gunner; int32 GunMode = 0; bool bInRange = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
+	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; EAzrFight Fight; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
+	azrjet::GunTest Gunner; int32 GunMode = 0; EAzrFight Fight = EAzrFight::Free; bool bAutoFly = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
 	TArray<FString> BaseHelp; bool bHelpPinned = false;
 	azrjet::AutoStick Auto;      // -AzrAutoStick
 	double PadLost = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
@@ -128,5 +140,6 @@ private:
 	bool bPaused = false, bReady = false;
 	azrload::Bar Load; double LoadStart = 0, LoadLast = 0, LoadWorst = 0; bool bLoadStuck = false;      // 讀取的進度
 	double BoomClock = 0;
+	azrw::Takeoff TakeoffDone; TArray<FString> TakeoffNotes; bool bFileStart = false, bLaunchNext = false, bMenuSky = false;      // 上次用的內容、還沒給玩家看的話；bFileStart＝起點是檔案給的；bLaunchNext＝讀取畫面走完直接起飛；bMenuSky＝在選單調過時間、天氣，檔案再改過才照檔案
 	FIntPoint LastView = FIntPoint(0, 0);
 };

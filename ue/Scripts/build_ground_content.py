@@ -839,6 +839,13 @@ def build_ocean_v2(mpc):
     moonsh = g.node(unreal.MaterialExpressionVectorParameter, -1900)
     setp(moonsh, "parameter_name", "AzrOcMoonSh")
     setp(moonsh, "default_value", unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
+    # 爆炸、尾焰、曳光彈的光（azr.SeaLamps）：海面演員每格寫最亮的兩盞，沒有就是 0
+    lamps = []
+    for nm in ("Pl0", "Pl0c", "Pl1", "Pl1c"):
+        e = g.node(unreal.MaterialExpressionVectorParameter, -1900)
+        setp(e, "parameter_name", "AzrOc" + nm)
+        setp(e, "default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
+        lamps.append(("Oc" + nm, (e, "RGBA")))
     # 三層浪的法線貼圖（azr.OceanWave）：海面演員建八張、每格重切；沒換之前接黑圖、開關是 0
     waves = []
     for nm in ('W0a', 'W0b', 'W1a', 'W1b', 'W2a', 'W2b', 'W1p', 'W1q'):
@@ -879,12 +886,13 @@ def build_ocean_v2(mpc):
     vols = shadow_inputs(g, "OceanVolShadow")
     if vols is None:
         return None
-    ps_in += vols + ocsw + ocps + [("OcIsle", isletab), ("OcSky", skytab), ("OcNoiseT", noise)] + waves + [("OcMoonSh", (moonsh, "RGBA")), ("IsleDisc", g.param("OceanIsleDisc"))] + isle_inputs(g) + plane_inputs(g)
+    ps_in += vols + ocsw + ocps + [("OcIsle", isletab), ("OcSky", skytab), ("OcNoiseT", noise)] + waves + lamps + [("OcMoonSh", (moonsh, "RGBA")), ("IsleDisc", g.param("OceanIsleDisc"))] + isle_inputs(g) + plane_inputs(g)
     ps_code = ("float3 OcMv = AzrOc_Stagger(OcRate, Parameters.SvPosition.y, P0Cm);\nP0Cm += OcMv;\nCamRelCm += OcMv;\nAZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_OC_ISLETAB = OcIsleTab;\nAZR_OC_SKYTAB = OcSkyTab;\nAZR_OC_NOISE = OcNoise;\nAZR_OC_ISLECOL = OcIsleCol;\nAZR_OC_NIGHT = OcNight;\nAZR_OC_WAVE = saturate(OcWave);\nAZR_OC_FILTER = OcFilter;\nAZR_ISLE_DISC = IsleDisc;\nAZRSS_MOON = OcMoonSh;\nAZR_SEA_MOON = OcMoonSh;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0) * " + ISLE_LIT % "P0Cm" + " * " + PLANE_LIT % ("P0Cm", "length(CamRelCm) * 0.01") + ";\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
                "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, OcIsle, View.SharedBilinearWrappedSampler, OcSky, OcSkySampler, OcNoiseT, View.SharedBilinearWrappedSampler, OcW0a, OcW0b, OcW1a, OcW1b, OcW2a, OcW2b, OcW1p, OcW1q, View.SharedTrilinearWrappedSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
                "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nAzrLit = S.Lit;\n"
                "float3 V = normalize(-CamRelCm);\n"
+               "[branch] if (OcPl0c.r > 0.0)\n{\n  AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl0, OcPl0c.rgb);\n  [branch] if (OcPl1c.r > 0.0) AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl1, OcPl1c.rgb);\n}\n"
                "uint2 Px = uint2(Parameters.SvPosition.xy);\n"
                "float2 Rnd = float2(ViewScalarBlueNoise(Px, View.StateFrameIndex), ViewScalarBlueNoise(Px + uint2(37, 71), View.StateFrameIndex));\n"
                # 這份亂數每格都換，本來靠抗鋸齒抹平；海面不套抗鋸齒（導演 12-27 19:02），濾波開著就不用亂數：那份起伏全部留在粗糙度
@@ -933,6 +941,7 @@ def build_ocean_v2(mpc):
                "  AzrSss += (IsC * IsA.a + IsA.rgb) * AzrV2_gIsW;\n}\n"
                "AzrIsl = Isl.rgb * (Fr * Hit) * (1.0 - S.Foam) * (OcIsleCol > 0.5 ? 1.0 - AZR_OC_K49 : 1.0);\nAzrHit = max(Hit, AzrV2_ReflDown(S.Normal, V, DistM));\n"
                "AzrHit = 1.0 - (1.0 - AzrHit) * lerp(1.0, min(1.0, 0.45 / max(Refl, 0.01)), AzrV2_gGlow);\n"      # 遠海換成同方位天色時，引擎自己的倒影不再依各天空的 OceanReflection 疊上去（1.0 的天空會整片發白）
+               "if (Refl < 1.0) AzrHit = 1.0 - (1.0 - AzrHit) * lerp(1.0, 1.0 / max(Refl, 0.3), AzrV2_gSun);\n"      # 白天海調藍（azr.SeaMid）只收天空的倒影，太陽的亮光照舊
                # 打中島時鏡面反射關成 0，引擎會以為這裡完全不反光、把水裡的光整份放出來 → 暗崖下面反而發亮；自己扣掉反射走的那一份（總消光不變）
                "float3 ScLost = AzrScat * (Hit * Fr);\nAzrScat -= ScLost;\nAzrAbs += ScLost;\nAzrV2_gOutScat = AzrScat;\nAzrV2_gOutAbs = AzrAbs;\n"
                "return Jn.xyz;")

@@ -21,6 +21,7 @@ SamplerState PlEnvSampler;
 int2 PlMin;      // 飛機在畫面上那一塊的左上角（雙數）
 int2 PlMax;
 int PlShow;
+float4 PlN[3];      // 兩個後燃器噴管的開口：0、1 中心（減掉鏡頭位移的世界座標，公分；w＝開口半徑）、2 朝機尾（w＝多深）
 float4 PlV[16];      // 0～3 天頂、地平線、海、太陽（a＝用幾成）；4 太陽方向；5、6 半球光；7 月光方向、四周實景倍率；8 月光、引擎燈光倍率；9 補光、入夜幾成；10 場景月光；11、12 反算表；13 對比、中間亮度、天空比例；14 太陽換色；15 金屬、亮漆、亮漆粗糙
 
 Texture2D PlB;      // 引擎原本的 GBufferB（金屬感、反射率、粗糙度、種類），只有 StashPS 用
@@ -46,6 +47,21 @@ float AzrPl_Z(int2 p) { return ConvertFromDeviceZ(SceneTexturesStruct.SceneDepth
 float2 AzrPl_AE(int2 p) { return AzrTone_Unpack(PlColor.Load(int3(p - PlMin, 0)).z * 256.0); }
 float AzrPl_Turn(int2 p) { return AzrPl_AE(p).y; }      // 法線轉多急，材質算好的。拿旁邊的點自己算不行：邊上會拿到後面的零件，壁板縫會冒出一排亮點（兩種都試過）
 
+/** 這一點是不是在噴管裡面。內壁朝著中軸、外殼背對中軸，用這個分開；開口邊緣 1～6 公分內漸漸交接 */
+AzrAirNoz AzrPl_Noz(int2 p, float3 P, float3 V)
+{
+	AzrAirNoz Z = AzrAir_NoNoz(); if (PlN[2].w <= 0.0) return Z; const float3 Ng = AzrPl_Ng(p), Nv = Ng * (dot(Ng, V) < 0.0 ? -1.0 : 1.0);
+	UNROLL for (int i = 0; i < 2; i++)
+	{
+		const float3 d = P - PlN[i].xyz; const float a = -dot(d, PlN[2].xyz), r = length(d + PlN[2].xyz * a); const float3 Rv = d + PlN[2].xyz * a;
+		const float In = a < PlN[2].w && r < PlN[i].w * 1.4 ? smoothstep(1.0, 6.0, a) * (1.0 - smoothstep(0.1, 0.4, dot(Nv, Rv) / max(r, 1.0))) : 0.0;
+		if (In > Z.In) { Z.In = In; Z.D = a; Z.Rad = PlN[i].w; Z.Ax = PlN[2].xyz; Z.Rv = Rv; }
+	}
+	// 圓管裡看得到開口幾成，照圓盤的形狀係數算：管壁（朝中軸）、渦輪那面（朝機尾）
+	const float h = Z.D / (2.0 * Z.Rad); Z.Open = lerp((h * h + 0.5) / sqrt(h * h + 1.0) - h, Z.Rad * Z.Rad / (Z.Rad * Z.Rad + Z.D * Z.D), saturate(dot(Nv, Z.Ax))); return Z;
+}
+float3 AzrPl_Pos(int2 p) { return SvPositionToTranslatedWorld(float4(float2(p) + 0.5, SceneTexturesStruct.SceneDepthTexture.Load(int3(p, 0)).r, 1.0)); }
+
 /** 這一點的光，拆成兩份：顏色 ＝ 塗裝 × X ＋ Y（畫面的單位） */
 void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 {
@@ -53,6 +69,7 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 	const float4 b = SceneTexturesStruct.GBufferBTexture.Load(int3(p, 0)); const float3 N = normalize(DecodeNormal(SceneTexturesStruct.GBufferATexture.Load(int3(p, 0)).xyz)), T = DecodeNormal(SceneTexturesStruct.GBufferFTexture.Load(int3(p, 0)).xyz), Ng = AzrPl_Ng(p);
 	const float Rough = b.b, Metal = PlV[15].x, Coat = PlV[15].y, AO = PlBase.Load(int3(p - PlMin, 0)).a;
 	AzrAirSurf S; S.N = N; S.V = V; S.Nc = Ng * (dot(Ng, N) < 0.0 ? -1.0 : 1.0); S.T = normalize(T - N * dot(T, N) + 1e-5); S.Ani = 0.35;
+	const AzrAirNoz Nz = AzrPl_Noz(p, AzrPl_Pos(p), V); const float Op = AzrAir_NozOpen(Nz);
 	const float g = AzrPl_Turn(p), Tc = AzrPl_Cloud(p);
 	S.Rough = min(max(Rough, 0.0525) + g, 1.0); S.CoatRough = min(max(PlV[15].z, 0.0525) + g, 1.0);      // 同 AzrAir_Surf
 	AzrAirSky K; K.Top = PlV[0].rgb; K.Hor = PlV[1].rgb; K.Bot = PlV[2].rgb; K.Sun = PlV[3].rgb; K.Dir = PlV[4].xyz; const float Tg = SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g; K.W = PlV[0].a * Tg * lerp(1.0, Tg * Tg, PlV[15].w);      // 網頁那片傍晚天空很亮很橘，厚雲裡只剩一成也會在機身側面映出一條亮橘色
@@ -61,9 +78,9 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 	UNROLL for (int i = 0; i < 2; i++)
 	{
 		const float3 B = (float)i;
-		E[i] = Tc * (AzrAir_Fill(B, Coat, N, S.Nc, V, PlV[9].rgb, 1.0) + AzrAir_Hemi(B, Metal, Coat, AO, N, S.Nc, V, PlV[5].rgb, PlV[6].rgb, 1.0)) + AzrAir_Skin(S, B, Metal, Coat, AO, PlEnv, PlEnvSampler, K, PlV[13].z * PlV[7].w * View.PreExposure)
-			+ Tc * AzrAir_Moon(S, B, Metal, Coat, PlV[7].xyz, PlV[8].rgb, 1.0)      // 只照飛機的那盞光：傍晚是很橘的夕陽，雲要擋得住（夜裡 Tc 固定是 1）
-			+ AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
+		E[i] = Tc * Op * (AzrAir_Fill(B, Coat, N, S.Nc, V, PlV[9].rgb, 1.0) + AzrAir_Hemi(B, Metal, Coat, lerp(AO, 1.0, Nz.In), N, S.Nc, V, PlV[5].rgb, PlV[6].rgb, 1.0)) + AzrAir_Skin(S, B, Metal, Coat, AO, PlEnv, PlEnvSampler, K, PlV[13].z * PlV[7].w * View.PreExposure, Nz)
+			+ Tc * AzrAir_NozVis(Nz, PlV[7].xyz, 0.02) * AzrAir_Moon(S, B, Metal, Coat, PlV[7].xyz, PlV[8].rgb, 1.0)      // 只照飛機的那盞光：傍晚是很橘的夕陽，雲要擋得住（夜裡 Tc 固定是 1）
+			+ AzrAir_NozVis(Nz, PlV[10].xyz, 0.02) * AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
 	}
 	Y = E[0]; X = E[1] - E[0];
 }
@@ -91,11 +108,12 @@ float3 AzrPl_Sun(int2 p, float3 C)
 	const float3 E = PlSun.Load(int3(p - PlMin, 0)).rgb * (PI / AZR_PL_GREY); if (max(E.r, max(E.g, E.b)) <= 0.0) return 0.0;
 	FGBufferData G = GetGBufferData((float2(p) + 0.5) * View.BufferSizeAndInvSize.zw); const float4 d = SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)); const float3 V = normalize(View.TranslatedWorldCameraOrigin - SvPositionToTranslatedWorld(float4(float2(p) + 0.5, SceneTexturesStruct.SceneDepthTexture.Load(int3(p, 0)).r, 1.0)));
 	const float3 L = dot(View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb, 1.0) > 0.0 && View.AtmosphereLightDirection[0].z > -0.03 ? View.AtmosphereLightDirection[0].xyz : PlV[10].xyz;      // 太陽下山後引擎剩月光
+	const float Nv = AzrAir_NozVis(AzrPl_Noz(p, AzrPl_Pos(p), V), L, 0.02); if (Nv <= 0.0) return 0.0;      // 影子圖一格比噴管的縫還粗，會漏一條光進去；從開口照不到的，一律沒有直射
 	G.BaseColor = AzrPl_SunPaint(C, d.g); G.Metallic = d.b; G.Specular = 0.5 * d.g; G.CustomData = float4(d.a, max(PlV[15].z, 0.11), 0.0, 0.0);      // 引擎存法線一格約 .11 度，亮漆 .07 那麼利的亮光會把那一格一格映成一圈圈彎紋（15:12 轉彎第 137 格）；放寬到蓋得過【我們訂的】
 	G.SpecularColor = ComputeF0(G.Specular, G.BaseColor, G.Metallic); G.DiffuseColor = G.BaseColor - G.BaseColor * G.Metallic;
-	FAreaLight A = InitAreaLight(); A.SphereSinAlpha = 0.0047; A.LineCosSubtended = 1.0; A.DiffuseL = L; A.SpecularL = L; A.NoL = saturate(dot(G.WorldNormal, L)); A.Falloff = 1.0; A.FalloffColor = 1.0; if (A.NoL <= 0.0) return E * G.DiffuseColor / PI;
+	FAreaLight A = InitAreaLight(); A.SphereSinAlpha = 0.0047; A.LineCosSubtended = 1.0; A.DiffuseL = L; A.SpecularL = L; A.NoL = saturate(dot(G.WorldNormal, L)); A.Falloff = 1.0; A.FalloffColor = 1.0; if (A.NoL <= 0.0) return Nv * E * G.DiffuseColor / PI;
 	FShadowTerms S = (FShadowTerms)0; S.SurfaceShadow = 1.0; S.TransmissionShadow = 1.0;
-	const FDirectLighting D = ClearCoatBxDF(G, G.WorldNormal, V, A, S); return (D.Diffuse + D.Specular * lerp(1.0, d.g * d.g * d.g, PlV[15].w)) * (E / max(A.NoL, 0.02));      // 雲裡看不到太陽的輪廓，就沒有尖銳的亮點；斜到幾乎照不到的點，不除以接近 0 的數（噴嘴邊會冒出一閃一閃的亮點）
+	const FDirectLighting D = ClearCoatBxDF(G, G.WorldNormal, V, A, S); return Nv * (D.Diffuse + D.Specular * lerp(1.0, d.g * d.g * d.g, PlV[15].w)) * (E / max(A.NoL, 0.02));      // 雲裡看不到太陽的輪廓，就沒有尖銳的亮點；斜到幾乎照不到的點，不除以接近 0 的數（噴嘴邊會冒出一閃一閃的亮點）
 }
 void JoinPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 {

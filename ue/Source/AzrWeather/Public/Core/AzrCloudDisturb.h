@@ -19,6 +19,24 @@ inline bool NukeDisturb(double east, double north, double alt, double cloudBase,
 	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(std::min(850.0, r * 0.075)); o.b[3] = float(DisturbSmooth(r / 600.0));
 	return true;
 }
+// 從鏡頭看過去，後面那一點被蕈狀雲擋住幾成（0～1）。c、p＝鏡頭、那一點，相對於爆心正下方的海面（東、北、高，m）；alt＝爆心高度。
+// 雲帽當成一顆扁球、煙柱當成一根直筒，尺寸同 AzrNukeShow.h；最後 24 秒煙會散，跟著退掉
+inline double NukeCover(const double c[3], const double p[3], double alt, double t)
+{
+	if (t < 0.15 || t >= kNukeEnd) return 0.0;
+	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), A = 400.0 + 2600.0 * (1.0 - std::exp(-t / 9.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);
+	// 視線上離中心最近的地方（1＝剛好擦邊）；最近處在那一點後面的不算擋
+	const auto Near = [&](double z, double rh, double rv)
+	{
+		const double o[3] = {c[0] / rh, c[1] / rh, (c[2] - z) / rv}, d[3] = {(p[0] - c[0]) / rh, (p[1] - c[1]) / rh, (p[2] - c[2]) / rv};
+		const double dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], u = std::clamp(-(o[0] * d[0] + o[1] * d[1] + o[2] * d[2]) / std::max(dd, 1e-12), 0.0, 1.0);
+		const double x = o[0] + d[0] * u, y = o[1] + d[1] * u, w = o[2] + d[2] * u;
+		return std::sqrt(x * x + y * y + w * w);
+	};
+	double n = Near(H, (A + 1.3 * a) * grow, 1.4 * a * grow);
+	if (t > 1.2) { const double h = 0.5 * H * std::min(1.0, (t - 1.2) / 6.0); n = std::min(n, Near(h, 400.0 + 330.0 * (1.0 - std::exp(-t / 10.0)), h * 1.2 + 100.0)); }
+	return (1.0 - DisturbSmooth((n - 0.8) / 0.25)) * (1.0 - DisturbSmooth((t - (kNukeEnd - 17.0)) / 17.0));
+}
 inline bool NukeOver(double t) { return t > kNukeRecover + 37.5 / 1.35 && t > kNukeEnd + kNukeCapTail; }      // 洞和火光都結束了，可以拿掉
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光
 inline bool NukeFire(double alt, double t, float& z, float rgb[3])

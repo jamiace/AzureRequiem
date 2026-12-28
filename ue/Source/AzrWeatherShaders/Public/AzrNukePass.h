@@ -13,6 +13,7 @@ struct FAzrNukeShot
 	FVector PosM = FVector::ZeroVector;      // 爆心：東、北、離海面多高（m，世界座標，含風）
 	double Age = 0;      // 引爆後幾秒
 	double GroundM = 0;      // 爆心底下的地面高度（海＝0）
+	bool bWarm = false;      // 等開場：每一種都畫一次、大小是 0，第一次核爆才不會卡
 };
 
 struct FAzrNukeInput

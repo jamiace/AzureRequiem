@@ -231,8 +231,8 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	const float W = Wide, X0 = FMath::Max(0.f, (W - 1664.8f) / 2), X = X0 + 115.2f; const FColor Night(3, 8, 18);
 	P.Blur(W, 1080, 4); const FStop Bg[] = {{0, Night, .94f}, {.34f, Night, .82f}, {.62f, Night, .45f}, {1, Night, .2f}}; P.Gradient(0, 0, W, 1080, Bg);
 	for (int32 Y = 0; Y < 1080 && P.Out; Y += 3) P.Box(0, Y, W, 1, FColor(120, 180, 255), .025f);      // 掃描線
-	P.Text(TEXT("MISSION PAUSED"), X, 105.9f, 12, Regular, Ac::Cyan, .85f, 5.4f); P.Silver(TEXT("PAUSE"), X, 120.6f, 104, 104, 14.56f); P.Silver(TEXT("FREE FLIGHT"), X, 228.6f, 29, 20, 4.4f);
-	const int32 Sec = int32(Info.Seconds); P.Text(TEXT("TIME"), X, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%02d:%02d"), Sec / 60, Sec % 60), X, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f); P.Text(TEXT("SCORE"), X + 79.3f, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(TEXT("0"), X + 79.3f, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f);
+	P.Text(TEXT("MISSION PAUSED"), X, 105.9f, 12, Regular, Ac::Cyan, .85f, 5.4f); P.Silver(TEXT("PAUSE"), X, 120.6f, 104, 104, 14.56f); P.Silver(Info.bBattle ? TEXT("FREE MISSION") : TEXT("FREE FLIGHT"), X, 228.6f, 29, 20, 4.4f);
+	const int32 Sec = int32(Info.Seconds); P.Text(TEXT("TIME"), X, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%02d:%02d"), Sec / 60, Sec % 60), X, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f); P.Text(TEXT("SCORE"), X + 79.3f, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%.0f"), Info.Score), X + 79.3f, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f);
 	const FStop Ln[] = {{0, FColor(120, 190, 255), .7f}, {1, FColor(120, 190, 255), 0}}; P.Gradient(X, 344.8f, 554.9f, 1, Ln);
 
 	const FString Lab[] = {TEXT("繼續戰鬥"), TEXT("重新開始"), TEXT("返回編成"), TEXT("設定"), TEXT("結束任務")}; const TFunction<void()> Go[] = {Host.Resume, Host.Restart, nullptr, [this]() { M->Show(EAzrPage::Settings); }, Host.ToTitle};
@@ -253,10 +253,12 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	P.Text(TEXT("↑↓ 選擇　Enter／× 確定　Esc／○ 返回戰鬥"), X, 1004.9f, 13, Regular, Ac::Dim, .6f, 1.82f); const FString Ver = Info.Version.IsEmpty() ? FString(TEXT("AZURE REQUIEM")) : TEXT("AZURE REQUIEM  v") + Info.Version; P.Text(Ver, W * .976f - (W - 1664.8f > 0 ? X0 : 0), 33.4f, 11, Regular, Ac::Dim, .4f, 3.3f, 1);
 
 	// 右下：測試與除錯
-	struct FTool { FString T; TFunction<void()> F; }; const TArray<FTool> Tools = {{TEXT("自動飛行（AI 代飛）"), nullptr}, {TEXT("空拍機模式"), nullptr}, {Info.bRange ? TEXT("離開打靶場") : TEXT("打靶場"), Host.Range}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), nullptr}, {TEXT("除錯面板"), Host.DebugPanel},
+	struct FTool { FString T; TFunction<void()> F; TFunction<void(int32)> Side; }; TArray<FTool> Tools;
+	const TCHAR* const Slot[] = {TEXT("標準："), TEXT("特殊一："), TEXT("特殊二：")}; for (int32 I = 0; I < 3; I++) Tools.Add({Slot[I] + (Info.Arms[I].IsEmpty() ? FString(TEXT("不帶")) : Info.Arms[I]), [this, I]() { Host.Arm(I, 1); }, [this, I](int32 D) { Host.Click(); Host.Arm(I, D); }});      // 選帶哪些飛彈。網頁版在出擊前的編成畫面選，這裡還沒有那一頁【提案】
+	Tools.Append({{Info.bAutoFly ? TEXT("自動飛行：開啟中") : TEXT("自動飛行（AI 代飛）"), Info.bBattle ? Host.AutoFly : TFunction<void()>()}, {TEXT("空拍機模式"), nullptr}, {Info.bRange ? TEXT("離開打靶場") : TEXT("打靶場"), Host.Range}, {Info.bBattle ? TEXT("離開空戰") : TEXT("空戰"), Host.Battle}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), nullptr}, {TEXT("除錯面板"), Host.DebugPanel},
 		{TEXT("核爆演出測試"), nullptr}, {FString(), nullptr}, {TEXT("日夜與天氣測試"), [this]() { M->bAtmosphere = !bAtmosphere; if (bAtmosphere) { M->Focus = TEXT("at:hour"); Clock.End(); AtHour = Info.Hour; AtSpeed = Info.SecPerHour; AtWeather = Info.Weather; bAtAuto = Info.bAutoHour; bAtRandom = Info.bAutoWeather; } }}, {TEXT("體積雲診斷（開／關）"), nullptr}, {TEXT("雲的光線（F8）"), nullptr}, {TEXT("雲的效能（F9）"), nullptr},
-		{TEXT("開始效能錄製"), nullptr}, {TEXT("匯出效能錄製 JSON"), nullptr}, {Info.bFullscreen ? TEXT("離開全螢幕") : TEXT("全螢幕"), Host.Fullscreen}, {TEXT("換個地方重飛"), Host.Elsewhere}, {TEXT("設定飛行搖桿"), Host.StickWizard}, {TEXT("截圖"), Host.Shot}};
-	const float Pw = 560, Px = FMath::Min(X0 + 1568.8f, W - 64) - Pw, Rows = 6, Ph = 44.6f + Rows * 39 - 5 + 28 + 18 + (bAtmosphere ? 372.6f : 0), Py = 1015.2f - Ph;
+		{TEXT("開始效能錄製"), nullptr}, {TEXT("匯出效能錄製 JSON"), nullptr}, {Info.bFullscreen ? TEXT("離開全螢幕") : TEXT("全螢幕"), Host.Fullscreen}, {TEXT("換個地方重飛"), Host.Elsewhere}, {TEXT("設定飛行搖桿"), Host.StickWizard}, {TEXT("截圖"), Host.Shot}, {TEXT("起飛設定檔"), [this]() { Host.TakeoffFile(); Say(TEXT("已打開「文件」AzureRequiem 裡的 起飛設定.json。存檔後按「重新開始」")); }}});
+	const float Pw = 560, Px = FMath::Min(X0 + 1568.8f, W - 64) - Pw, Rows = 8, Ph = 44.6f + Rows * 39 - 5 + 28 + 18 + (bAtmosphere ? 372.6f : 0), Py = 1015.2f - Ph;
 	{
 		const float Ys[] = {Py, Py + 18, Py + Ph - 18, Py + Ph}; P.Strip(Ys, [&](float V) { const float A = V - Py, B = Py + Ph - V; return FVector2f(Px + (B < 18 ? 18 - B : 0), Px + Pw - (A < 18 ? 18 - A : 0)); }, [&](float V) { const FStop Q[] = {{0, FColor(10, 24, 44), .72f}, {1, FColor(5, 12, 24), .82f}}; return At(Q, (V - Py) / Ph); }, true);
 		P.Box(Px, Py, Pw - 18, 1, Ac::Edge, .26f); P.Box(Px + 18, Py + Ph - 1, Pw - 18, 1, Ac::Edge, .26f); P.Box(Px, Py + 1, 1, Ph - 19, Ac::Edge, .26f); P.Box(Px + Pw - 1, Py + 18, 1, Ph - 19, Ac::Edge, .26f);
@@ -265,9 +267,9 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	for (int32 I = 0; I < Tools.Num(); I++)
 	{
 		const float Bx = Px + 18 + (I % 3) * 176.33f, By = Py + 44.6f + (I / 3) * 39, Bw = 171.33f; const FBox2f R(FVector2f(Bx, By), FVector2f(Bx + Bw, By + 34)); const FString Id = FString::Printf(TEXT("tool%d"), I); const bool bOn = Tools[I].F && (Focus == Id || R.IsInside(Mouse)); const float Was = P.A;
-		if (I == 7) { P.A *= .35f; P.Box(Bx, By, Bw, 34, FColor(18, 38, 66), .6f); P.Box(Bx, By, 2, 34, Ac::Edge, .35f); P.Text(TEXT("核爆距離 km"), Bx + 10, By + 17, 12, Regular, Ac::Dim, .6f); P.A = Was; continue; }
+		if (Tools[I].T.IsEmpty()) { P.A *= .35f; P.Box(Bx, By, Bw, 34, FColor(18, 38, 66), .6f); P.Box(Bx, By, 2, 34, Ac::Edge, .35f); P.Text(TEXT("核爆距離 km"), Bx + 10, By + 17, 12, Regular, Ac::Dim, .6f); P.A = Was; continue; }
 		if (!Tools[I].F) P.A *= .35f; P.Box(Bx, By, Bw, 34, bOn ? FColor(47, 140, 255) : FColor(18, 38, 66), bOn ? .55f : .6f); P.Box(Bx, By, 2, 34, bOn ? White : Ac::Edge, bOn ? 1 : .35f); P.Text(Tools[I].T, Bx + 10, By + 17, 12.5f, Regular, bOn ? White : FColor(215, 230, 245), bOn ? 1 : .8f, .5f); P.A = Was; Ring(P, R, Id);
-		if (Tools[I].F) Items.Add({Id, R, [this, F = Tools[I].F]() { Host.Click(); F(); }});
+		if (Tools[I].F) Items.Add({Id, R, [this, F = Tools[I].F]() { Host.Click(); F(); }, Tools[I].Side});
 	}
 	P.Text(Status, Px + 18, Py + 44.6f + Rows * 39 - 5 + 18, 12, Regular, Ac::Dim, .6f);
 	if (!bAtmosphere) return;

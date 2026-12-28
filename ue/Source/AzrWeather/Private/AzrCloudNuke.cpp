@@ -4,6 +4,7 @@
 #include "AzrCloudPass.h"
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/PointLightComponent.h"
 #include "Core/AzrCloudDisturb.h"
 #include "Core/AzrWebSkyBlend.h"
 #include "HAL/IConsoleManager.h"
@@ -86,6 +87,8 @@ void AAzrWeatherDirector::UpdateCloudLamps()
 		const double Reach = L.Range > 0.0 ? FMath::Max(900.0, L.Range * 6.0) : 0.0;
 		LampAt[I] = FVector4f(float(L.Pos.Y / 100.0 - WindOffsetYM), float(L.Pos.X / 100.0 - WindOffsetXM), float(L.Pos.Z / 100.0), float(FMath::Max(1200.0, Reach * 1.5)));
 		Lamp[I] = FVector4f(L.Rgb.R, L.Rgb.G, L.Rgb.B, 0.f) * 3.f;      // 3＝uSeaPLGain
+		SeaAt[I] = FLinearColor(float(L.Pos.X / 100.0), float(L.Pos.Y / 100.0), float(L.Pos.Z / 100.0), float(Reach));
+		SeaRgb[I] = L.Rgb * float(3.0 * DisplayWhite());
 	}
 	CloudLamps.Reset();
 }
@@ -111,7 +114,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	}
 
 	const bool bWas = bDisturb;
-	bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
+	bWarmNuke = bWarmDisturb; bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
 	int32 Slot = 0;
@@ -136,6 +139,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			bDisturb = true;
 		}
 	}
+	UpdateBlastLight();
 	PushNukeShow();
 	CloudNukes.RemoveAll([](const FCloudNuke& N) { return azrw::NukeOver(N.Age); });
 
@@ -152,13 +156,41 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	FlowSent = FlowT;
 }
 
+double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
+{
+	double Most = 0.0;
+	for (const FCloudNuke& N : CloudNukes)
+	{
+		const double C[3] = {CamM.Y - N.East, CamM.X - N.North, CamM.Z}, P[3] = {AtM.Y - N.East, AtM.X - N.North, AtM.Z};
+		Most = FMath::Max(Most, azrw::NukeCover(C, P, N.Alt, N.Age));
+	}
+	return Most;
+}
+
+// 核爆照海、照天空、照機體和島（網頁版 BlastLight.ts、WorldView.ts 的 setBlastLight）。NukeFire 給的是合起來的顏色，先拆回閃光和餘光兩份
+void AAzrWeatherDirector::UpdateBlastLight()
+{
+	const double White = DisplayWhite();
+	BlastRgb = FLinearColor(DisFire.X, DisFire.Y, DisFire.Z, 0.f) * float(White);
+	BlastAt = FLinearColor(float(DisFireAt.Y + WindOffsetXM), float(DisFireAt.X + WindOffsetYM), DisFireAt.Z, -1.f);
+	const bool bOn = DisFire.X > 0.f;
+	if (BlastPoint->IsVisible() != bOn) BlastPoint->SetVisibility(bOn);
+	if (!bOn) return;
+	const double F = FMath::Max((DisFire.Y - .39 * DisFire.X) / .56, 0.0), Flash = F / 14.0, Glow = FMath::Max(DisFire.X - F, 0.0) / 1.1;
+	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .42f, .12f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
+	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
+	BlastPoint->SetLightColor(Col, false);
+	BlastPoint->SetIntensity(float(5.0 * (1.6e10 * Flash + 2e9 * Glow) * White));
+}
+
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
 void AAzrWeatherDirector::PushNukeShow()
 {
-	if (CloudNukes.Num() == 0 && !bNukeShown) return;
-	bNukeShown = CloudNukes.Num() > 0;
+	const bool bWarm = bWarmNuke && CloudNukes.Num() == 0; if (CloudNukes.Num() == 0 && !bNukeShown && !bWarm) return;
+	bNukeShown = CloudNukes.Num() > 0 || bWarm;
 	FAzrNukeInput In;
 	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
+	if (bWarm) In.Shots.Add({FVector::ZeroVector, 1.0, 0.0, true});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
 	// 煙受的光、遠方霧、濕度：網頁版的天氣預設，加上隨太陽高度變暗的整段算式（AzrWebSkyBlend.h）。陰天、霧網頁版沒有，用多雲那組【提案】
