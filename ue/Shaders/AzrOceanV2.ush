@@ -1367,7 +1367,9 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 	{
 		const float p1 = 1.0 / (1.0 / 24.0 + Sg * Sg), p2 = 1.0 / (1.0 / 115.0 + Sg * Sg);
 		const float reflection = (pow(mirror, p1) * 0.64 * p1 / 24.0 + pow(mirror, p2) * 2.1 * p2 / 115.0) * lit;
-		return C * ((float3(0.34, 0.46, 0.50) * (0.04 + face * 3.0) + reflection * 1.5) / (1.0 + d2 / 3.8e8));
+		// 幾公里外的海一點裡全是看不清楚的浪，照放陡的起伏平均會整片變成灰白的平板：底色的起伏最多算到 .1，遠處主要靠反光【提案】
+		const float w2 = min(wide, 0.1), base = 0.5 * (x + sqrt(x * x + w2 * w2));
+		return C * ((float3(0.34, 0.46, 0.50) * (0.04 + base * 2.0) + reflection * 1.5) / (1.0 + d2 / 3.8e8));
 	}
 	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
 	const float pw = 1.0 / (1.0 / 30.0 + Sg * Sg), spec = pow(mirror, pw) * 2.0 * (pw / 30.0) * lit;
