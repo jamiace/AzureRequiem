@@ -154,6 +154,8 @@ def boom(mpc):
         e = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(e, "parameter_name", n); bw.setp(e, "texture", bw.EAL.load_asset(DIR + "/T_F14_FX_" + t)); bw.setp(e, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR); ins.append((n, e))
     call = "AzrBoom_Shade(Uv, KC, AR.x, float3(AR.y, GB), V, View.OneOverPreExposure, Puff, PuffSampler, Wisp, WispSampler, ExA, ExASampler, ExB, ExBSampler, ExBig, ExBigSampler, Ball, BallSampler, Flame, FlameSampler, Env, EnvSampler, ToneF0, ToneF1, ToneI0, ToneI1)"
     ins += tone(g); ins.append(("Keep", keep(g)))      # 前面的雲擋掉幾成
+    soft = g.node(U.MaterialExpressionDepthFade, -1900); bw.setp(soft, "opacity_default", 1.0); bw.setp(soft, "fade_distance_default", 400.0); ins.append(("Soft", soft))      # 煙和火的看板離機身、海面 4 公尺內慢慢淡掉，才不會切出一條直的邊；飛彈尾煙只柔 2 公尺，濃度、粗細照網頁版不動【提案】
+    call = "(KC.x < 7.5 ? (abs(KC.x - round(KC.x)) < 0.1 ? Soft : saturate(Soft * 2.0)) : 1.0) * " + call
     g.prop(g.custom("爆炸的顏色", "return Keep * %s.rgb;" % call, ins, F3, include=H), P.MP_EMISSIVE_COLOR); g.prop(g.custom("擋掉多少背景", "return Keep * %s.a;" % call, ins, F1, include=H), P.MP_OPACITY); finish(mat)
     mat, g, (a, b, c, d) = begin("M_AzrBoomWave", [("blend_mode", U.BlendMode.BLEND_TRANSLUCENT), ("refraction_method", U.RefractionMode.RM_2D_OFFSET)]); const(g, P.MP_OPACITY, 0.0)
     g.prop(g.custom("震波", "return Keep * AzrBoom_Wave(D, RK, Time) * float2(View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z, 1.0);", [("D", a), ("RK", b), ("Time", scalar(g, "Time", 0.0)), ("Keep", keep(g))], U.CustomMaterialOutputType.CMOT_FLOAT2, include=H), P.MP_REFRACTION); finish(mat)

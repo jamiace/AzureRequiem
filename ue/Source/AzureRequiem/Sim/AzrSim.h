@@ -126,6 +126,7 @@ public:
   bool wave2Spawned() const { return wave >= 2; }
   double outOfAreaTimer = 0;
   bool godMode = false;
+  bool empLate = false;      // 核爆頭 5 秒干擾只剩一成多，讓人看清楚火球，7 秒恢復（導演 12-29 准的第 9 項；幾成、幾秒是【提案】）。預設關：和網頁版逐值比對用
   struct Cine { std::string name; std::vector<Aircraft*> target; std::string logo, title; double t0 = 0; std::vector<std::string> hold, sub; };
 private:
   std::optional<Cine> _cine;

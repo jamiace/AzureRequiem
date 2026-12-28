@@ -123,6 +123,7 @@ private:
 	TArray<FString> BaseHelp; bool bHelpPinned = false;
 	azrjet::AutoStick Auto;      // -AzrAutoStick
 	double PadLost = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
+	bool bTestEye = FParse::Param(FCommandLine::Get(), TEXT("AzrTestEye")); TOptional<FTransform> TestEyeAt;      // 測試用的固定鏡頭
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(21000.0, 1000.0, 700.0, 195.0);      // 北、東、高（m）、方位【提案】。晴天那份雲前方 12 公里、左右 40 度低雲 0%，6 公里內沒有 200 m 以上的地，正面看得到島（原本的 −4064、5298 朝東有 85%，看起來像陰天）。700＝在雲底下；1,500 時晴天那份雲一開始就在雲裡（12-28 ROG 試玩）
