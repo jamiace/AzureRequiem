@@ -1,4 +1,4 @@
-// 核爆的火球、蕈狀雲、衝擊波、水霧環、凝結環、光暈、整個畫面偏橘。時間曲線在 AzrWeather/Public/Core/AzrNukeShow.h，上色在 ue/Shaders/AzrNukePass.usf
+// 核爆的火球、蕈狀雲、衝擊波、水霧環、閃光、縮光圈。時間曲線在 AzrWeather/Public/Core/AzrNukeShow.h，上色在 ue/Shaders/AzrNukePass.usf
 #pragma once
 
 #include "CoreMinimal.h"
@@ -20,7 +20,6 @@ struct FAzrNukeInput
 {
 	TArray<FAzrNukeShot, TInlineAllocator<3>> Shots;
 	FVector SunDir = FVector(0, 0, 1);      // 往太陽（東、北、高）
-	FVector3f SmokeSun = FVector3f(0, 0, 0), SmokeAmb = FVector3f(0, 0, 0);      // 煙受的陽光、天光（網頁版 SMOKE_LIGHT）
 	FVector3f HazeCol = FVector3f(0, 0, 0);
 	FVector2f HazeM = FVector2f(14000.f, 110000.f);      // 遠方霧從哪裡開始、到哪裡全滿（m）
 	double Humidity = .8;

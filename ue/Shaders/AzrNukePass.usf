@@ -1,6 +1,6 @@
 // =====================================================================================================
-// AzrNukePass.usf：核爆的火球、蕈狀雲、衝擊波、水霧環、凝結環、光暈，和整個畫面偏橘。
-// 上色照抄網頁版 src/render/NukeFX.ts 各個 ShaderMaterial、PostFX.ts 的 uGrade；時間曲線在 Core/AzrNukeShow.h；順序和送出在 AzrNukePass.cpp。
+// AzrNukePass.usf：核爆的火球、蕈狀雲（立體煙）、衝擊波、水霧環、閃光，和閃光後鏡頭縮光圈。
+// 衝擊波、水霧環、閃光的上色照抄網頁版 src/render/NukeFX.ts；立體煙在 AzrNukeVol.ush；時間曲線在 Core/AzrNukeShow.h；順序和送出在 AzrNukePass.cpp。
 // 網頁版的顏色是「畫面上的顏色」，Unreal 這裡要的是線性亮度，所以出去以前先轉（AzrN_Out）。1＝畫面剛好白，同 F-14 後燃器。
 // 遇到雲：照網頁版 VolumetricSky.ts 的 fxFragTail，用雲離鏡頭多遠比前後，慢慢沒入，不會一刀切。
 // =====================================================================================================
@@ -8,7 +8,6 @@
 
 float AzrN_H2(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 float AzrN_N2(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f); return lerp(lerp(AzrN_H2(i), AzrN_H2(i + float2(1, 0)), f.x), lerp(AzrN_H2(i + float2(0, 1)), AzrN_H2(i + 1.0), f.x), f.y); }
-float AzrN_F2(float2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * AzrN_N2(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
 float AzrN_H3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
 float AzrN_N3(float3 p)
 {
@@ -16,29 +15,18 @@ float AzrN_N3(float3 p)
 	return lerp(lerp(lerp(AzrN_H3(i), AzrN_H3(i + float3(1, 0, 0)), f.x), lerp(AzrN_H3(i + float3(0, 1, 0)), AzrN_H3(i + float3(1, 1, 0)), f.x), f.y),
 		lerp(lerp(AzrN_H3(i + float3(0, 0, 1)), AzrN_H3(i + float3(1, 0, 1)), f.x), lerp(AzrN_H3(i + float3(0, 1, 1)), AzrN_H3(i + 1.0), f.x), f.y), f.z);
 }
-float AzrN_F3(float3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * AzrN_N3(p); p = p * 2.07 + 11.3; a *= 0.5; } return s; }
 float AzrN_S(float a, float b, float x) { float t = saturate((x - a) / (b - a)); return t * t * (3.0 - 2.0 * t); }      // 兩頭可以倒過來
 
 // 種類（同 AzrNukePass.cpp 的 EKind）
-#define K_PUFF 0
-#define K_BALL 1
-#define K_WILSON 2
-#define K_SEA 3
-#define K_SHELL 4
-#define K_RING 5
-#define K_BAND 6
-#define K_GLOW 7
-#define K_FLASH 8
+#define K_WILSON 0
+#define K_SEA 1
+#define K_SHELL 2
+#define K_FLASH 3
 
 #if AZRN_DRAW
-struct FPuff { float4 A; float4 B; float4 C; };      // A＝東、北、高、大小；B＝顏色、不透明；C＝轉幾度、多熱、亂數、離鏡頭多遠
-StructuredBuffer<FPuff> Puffs;
 float3 Center;      // 東、北、高（m，相對於鏡頭）
 float3 Scale;       // 東、高、北
 float4 K0;
-float4 K1;          // 煙：陽光顏色；環：x＝沒有火光時多亮
-float4 K2;          // 煙：天光顏色
-float3 SunDir;      // 往太陽（引擎座標）
 float4 Haze;        // 遠方霧的顏色、w＝開始
 float HazeEnd;
 Texture2D CloudTex;
@@ -48,32 +36,23 @@ int2 CloudSize;
 
 float3 AzrN_World(float3 enz) { return float3(enz.y, enz.x, enz.z) * 100.0 + ResolvedView.TranslatedWorldCameraOrigin; }
 
-struct FV2P { float4 Pos : SV_POSITION; float4 P : TEXCOORD0; float4 N : TEXCOORD1; float4 W : TEXCOORD2; nointerpolation float4 Col : TEXCOORD3; nointerpolation float4 Misc : TEXCOORD4; };
-void DrawVS(uint Vid : SV_VertexID, uint Iid : SV_InstanceID, out FV2P O)
+struct FV2P { float4 Pos : SV_POSITION; float4 P : TEXCOORD0; float4 N : TEXCOORD1; float4 W : TEXCOORD2; };
+void DrawVS(uint Vid : SV_VertexID, out FV2P O)
 {
 	ResolvedView = ResolveView(); O = (FV2P)0;
 	const uint c = Vid % 6; const float2 q = float2(c == 1 || c == 2 || c == 4 ? 1.0 : 0.0, c == 2 || c == 4 || c == 5 ? 1.0 : 0.0); const uint cell = Vid / 6;
 	float3 w;
-#if AZRN_KIND == K_PUFF || AZRN_KIND == K_GLOW || AZRN_KIND == K_FLASH
-	float2 u = q * 2.0 - 1.0; float hs = Scale.x * 0.5, rot = 0.0; float3 at = Center;
-#if AZRN_KIND == K_PUFF
-	const FPuff B = Puffs[Iid]; at = B.A.xyz; hs = B.A.w * 0.5; rot = B.C.x; O.Col = B.B; O.Misc = B.C;
-#endif
-	w = AzrN_World(at); O.P.xy = u; const float2 r = float2(cos(rot) * u.x - sin(rot) * u.y, sin(rot) * u.x + cos(rot) * u.y);
 #if AZRN_KIND == K_FLASH
-	hs = clamp(dot(w - ResolvedView.TranslatedWorldCameraOrigin, ResolvedView.ViewForward) * 0.01 * 0.57, 28.0, 7800.0);
-#endif
-	w += (ResolvedView.ViewRight * r.x + ResolvedView.ViewUp * r.y) * (hs * 100.0);
+	O.P.xy = q * 2.0 - 1.0; w = AzrN_World(Center); const float hs = clamp(dot(w - ResolvedView.TranslatedWorldCameraOrigin, ResolvedView.ViewForward) * 0.01 * 0.57, 28.0, 7800.0) * Scale.x;
+	w += (ResolvedView.ViewRight * O.P.x + ResolvedView.ViewUp * O.P.y) * (hs * 100.0);
 #else
 	float3 p, n;      // 物體自己的座標：x＝東、y＝高、z＝南（同網頁版）
-#if AZRN_KIND == K_SEA || AZRN_KIND == K_RING
+#if AZRN_KIND == K_SEA
 	const float2 g = (float2(cell % 48, cell / 48) + q) / 48.0 * 2.0 - 1.0; p = float3(g.x, 0.0, -g.y); n = float3(0, 1, 0); O.P.xy = g;
-#elif AZRN_KIND == K_BAND
-	const float a = (float(cell) + q.x) / 256.0 * 2.0 * PI; p = float3(sin(a), q.y - 0.5, cos(a)); n = float3(p.x, 0.0, p.z);
 #else
 	const float a = (float(cell % 64) + q.x) / 64.0 * 2.0 * PI, b = (float(cell / 64) + q.y) / 40.0 * PI; p = float3(-cos(a) * sin(b), cos(b), sin(a) * sin(b)); n = p / Scale;
 #endif
-#if AZRN_KIND != K_SEA && AZRN_KIND != K_RING
+#if AZRN_KIND != K_SEA
 	O.P.xyz = p;
 #endif
 	n = normalize(n); O.N.xyz = float3(-n.z, n.x, n.y); w = AzrN_World(Center + float3(p.x * Scale.x, -p.z * Scale.z, p.y * Scale.y));
@@ -93,23 +72,9 @@ float3 AzrN_Out(float3 c) { return min(pow(max(c, 0.0), 2.2), 60.0); }
 
 void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1)      // Cover：只有 NoAA 開著時才接
 {
-	Cover = 0.0; float fire = 0.0;      // fire＝這一點的亮度有幾成是火自己發的（NoAaPS：火光照舊有抗鋸齒，煙不套）
+	Cover = 0.0;
 	ResolvedView = ResolveView(); const float3 eye = ResolvedView.TranslatedWorldCameraOrigin - I.W.xyz, V = normalize(eye); const float dist = length(eye) * 0.01; float3 c = 0.0; float a = 1.0;
-#if AZRN_KIND == K_PUFF
-	const float2 uv = I.P.xy; const float r = length(uv); if (r > 1.0) discard;
-	const float heat = I.Misc.y; const float2 np = uv * 1.7 + I.Misc.z * 13.7; const float n = AzrN_F2(np), n2 = AzrN_F2(np * 2.6 + 5.3);
-	a = AzrN_S(1.0, 0.72, r + (n - 0.5) * 0.75 + (n2 - 0.5) * 0.25) * I.Col.a; if (a < 0.004) discard;
-	const float2 g = float2(AzrN_F2(np + 3.1), AzrN_F2(np + 7.7)) - 0.5; const float3 nrm = normalize(float3(uv * 0.85 + g * 0.9, sqrt(max(0.05, 1.0 - r * r * 0.8))));
-	const float3 sv = float3(dot(SunDir, ResolvedView.ViewRight), dot(SunDir, ResolvedView.ViewUp), -dot(SunDir, ResolvedView.ViewForward)); const float lit = saturate(dot(nrm, sv) * 0.6 + 0.45);
-	c = I.Col.rgb * (K2.rgb + K1.rgb * lit) * (0.6 + 0.75 * n2); c *= lerp(0.5, 1.0, AzrN_S(0.3, 0.62, n2));
-	const float hk = heat * pow(saturate(1.15 - n2 * 0.9 - n * 0.25), 1.4) * (1.0 - 0.4 * r) * 1.35;
-	float3 hc = lerp(float3(1.0, 0.24, 0.03), float3(1.0, 0.62, 0.18), saturate(heat * 1.4 - 0.1)); hc = lerp(hc, float3(1.0, 0.92, 0.7), saturate(heat * 1.6 - 0.9)); { const float3 e = hc * hk * 3.4; c += e; fire = dot(e, 1.0) / max(dot(c, 1.0), 1e-5); }
-#elif AZRN_KIND == K_BALL
-	const float mu = saturate(dot(normalize(I.N.xyz), V)); const float3 q = I.P.xyz * 2.6 + float3(0.0, -K0.x * 0.35, 0.0);
-	const float n = AzrN_F3(q + AzrN_F3(q * 0.7 + K0.x * 0.2) * 1.4), T = K0.z * (0.55 + 0.55 * n) * (0.45 + 0.55 * sqrt(mu));
-	c = lerp(float3(0.35, 0.05, 0.01), float3(1.0, 0.32, 0.05), AzrN_S(0.1, 0.45, T)); c = lerp(c, float3(1.0, 0.75, 0.32), AzrN_S(0.4, 0.75, T)); c = lerp(c, float3(1.0, 0.97, 0.9), AzrN_S(0.7, 1.0, T));
-	a = AzrN_S(0.0, 0.25, mu) * K0.w * (0.55 + 0.45 * AzrN_S(0.2, 0.6, T)); c *= K0.y * (0.6 + 1.6 * T); fire = 1.0;
-#elif AZRN_KIND == K_WILSON
+#if AZRN_KIND == K_WILSON
 	const float mu = abs(dot(normalize(I.N.xyz), V)), n = AzrN_N3(I.P.xyz * 9.0) * 0.6 + AzrN_N3(I.P.xyz * 23.0) * 0.4, rim = pow(1.0 - mu, 1.6);
 	a = K0.x * (0.12 + 0.88 * rim) * AzrN_S(0.25, 0.65, n + 0.15 * (1.0 - rim)) * AzrN_S(-0.05, 0.2, I.P.y + 0.1); c = float3(0.97, 0.98, 1.0);
 #elif AZRN_KIND == K_SEA
@@ -117,24 +82,15 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	const float n = AzrN_N2(float2(ang * 40.0, d / 90.0)) * 0.6 + AzrN_N2(float2(ang * 140.0, d / 25.0)) * 0.4; a = K0.z * band * (0.45 + 0.75 * n); c = float3(0.93, 0.95, 0.97);
 #elif AZRN_KIND == K_SHELL
 	const float mu = abs(dot(normalize(I.N.xyz), V)), rim = pow(1.0 - mu, 5.0), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
-	a = K0.x * (rim * 0.85 + 0.035 + AzrN_S(0.12, 0.0, I.P.y) * 0.35) * (0.55 + 0.9 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(1.0, 0.95, 0.88), float3(1.0, 0.62, 0.3), K0.z * 0.7) * (1.0 + 0.6 * rim); a = min(a, 0.9);
-#elif AZRN_KIND == K_RING
-	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, n = AzrN_N2(float2(ang * 7.0 + K0.w, d * 5.0)) * 0.65 + AzrN_N2(float2(ang * 15.0 + K0.w, d * 11.0)) * 0.35;
-	const float band = AzrN_S(K0.y, K0.y + (1.0 - K0.y) * 0.55, d) * (1.0 - AzrN_S(0.55, 1.0, d + (n - 0.5) * 0.1)); a = K0.x * band * (0.4 + 0.75 * n) * AzrN_S(0.03, 0.3, abs(V.z));
-	c = lerp(float3(0.88, 0.88, 0.9) * K1.x, lerp(float3(1.0, 0.42, 0.1), float3(1.0, 0.8, 0.45), AzrN_S(0.85, 0.5, d)) * 1.7, K0.z); fire = saturate(K0.z);
-#elif AZRN_KIND == K_BAND
-	const float ang = atan2(I.P.z, I.P.x), n = AzrN_N2(float2(ang * 9.0 + K0.w, I.P.y * 2.5)) * 0.7 + AzrN_N2(float2(ang * 19.0 + K0.w, I.P.y * 5.0)) * 0.3, v = 1.0 - abs(I.P.y) * 2.0;
-	a = K0.x * pow(AzrN_S(0.0, 1.0, v), 1.6) * (0.4 + 0.75 * n) * AzrN_S(0.08, 0.45, abs(dot(normalize(I.N.xyz), V))); c = lerp(float3(0.88, 0.88, 0.9) * K1.x, float3(1.0, 0.55, 0.18) * 1.8, K0.z); fire = saturate(K0.z);
-#elif AZRN_KIND == K_GLOW
-	const float r = length(I.P.xy); if (r > 1.0) discard; c = K0.rgb * (exp(-r * r * 5.0) * 0.8 + exp(-r * r * 18.0) * 0.6);
+	a = K0.x * (rim * 0.30 + 0.02 + AzrN_S(0.12, 0.0, I.P.y) * 0.35) * (0.55 + 0.9 * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(0.96, 0.97, 1.0), float3(1.0, 0.78, 0.55), K0.z * K0.z * 0.6); a = min(a, 0.9);      // 真的衝擊波在空中幾乎看不見，只有邊緣淡淡一圈：比網頁版淡，也不染橘，不然像一顆泡泡
 #else
 	const float r = dot(I.P.xy, I.P.xy); c = float3(1.0, 0.98, 0.94) * (K0.x * (9.5 * exp(-r * 105.0) + 2.15 * exp(-r * 11.0) + 0.67 * exp(-r * 4.4)) * (1.0 - AzrN_S(0.47, 1.0, r)));
 #endif
 	const float cv = AzrN_Cloud(int2(I.Pos.xy), dist), hz = AzrN_S(Haze.w * 0.4, HazeEnd, dist) * 0.92;
-#if AZRN_KIND == K_GLOW || AZRN_KIND == K_FLASH
+#if AZRN_KIND == K_FLASH
 	Out = float4(AzrN_Out(c * ((1.0 - cv) * (1.0 - hz))), 0.0);
 #else
-	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = float4(0.0, Out.a * fire, 0.0, Out.a);
+	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = float4(0.0, 0.0, 0.0, Out.a);
 #endif
 }
 #endif
@@ -149,6 +105,68 @@ float Grade;
 void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	float2 uv = (SvPos.xy - Output_ViewportMin) * Output_ViewportSizeInverse; Out = InTex.SampleLevel(InSmp, uv * In_UVViewportSize + In_UVViewportMin, 0.0);
-	const float3 col = max(Out.rgb, 0.0); const float L = dot(col, float3(0.3, 0.55, 0.15)); const float3 warm = pow(col, 1.35) * float3(1.5, 0.66, 0.3) + float3(0.1, 0.03, 0.0) * AzrN_S(0.35, 1.0, L); Out.rgb = lerp(col, warm, Grade);
+	Out.rgb *= Grade;      // 眼睛（鏡頭）被閃光逼得縮光圈，再慢慢張開：核試爆影片裡天空一下子全黑、只剩火球的樣子（ue/docs/nuke.md）
+}
+#endif
+
+// 立體煙：一半解析度，沿視線走到煙的表面。大形和打光在 AzrNukeVol.ush；疙瘩讀一張 128³ 的圓胞雜訊（BakeCS，讀取時算一次）
+#if AZRN_BAKE
+RWTexture3D<float> OutNoise;
+float3 AzrN_Cell(int3 c, int n) { c = (c % n + n) % n; const uint3 h = Rand3DPCG16(c + n * 101); return float3(h) / 65536.0; }
+float AzrN_Worley(float3 p, int n) { const int3 i = int3(floor(p)); float m = 9.0; for (int k = 0; k < 27; k++) { const int3 c = i + int3(k % 3, k / 3 % 3, k / 9) - 1; const float3 e = float3(c) + AzrN_Cell(c, n) - p; m = min(m, dot(e, e)); } return 1.0 - min(1.0, m); }
+[numthreads(4, 4, 4)] void BakeCS(uint3 Id : SV_DispatchThreadID) { const float3 u = (float3(Id) + 0.5) / 128.0; OutNoise[Id] = AzrN_Worley(u * 6.0, 6) * 0.72 + AzrN_Worley(u * 13.0, 13) * 0.28; }
+#endif
+
+#if AZRN_VOL
+Texture3D<float> NoiseTex;
+SamplerState NoiseSmp;
+Texture2D SceneDepth;
+float4 V[5];      // t alt H A｜a Rb rs top｜surgeR surgeH heat bell｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、0
+float3 CenterM;      // 爆心正下方的海面（東、北、高，m，相對於鏡頭）
+float3 SunDir;
+float NvNoise(float3 p) { return NoiseTex.SampleLevel(NoiseSmp, p, 0.0); }
+#include "AzrNukeVol.ush"
+void VolPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float Far : SV_Target1)
+{
+	ResolvedView = ResolveView(); const float2 at = SvPos.xy * V[4].y + ResolvedView.ViewRectMin.xy; const float3 cam = ResolvedView.TranslatedWorldCameraOrigin;
+	const int2 px = int2(at); float dz = 1.0; for (int k = 0; k < 4; k++) dz = min(dz, SceneDepth.Load(int3(px + int2(k & 1, k >> 1) - 1, 0)).r);      // 取最遠的：飛機的輪廓留給合成那一步切
+	const float3 d = normalize(SvPositionToTranslatedWorld(float4(at, 0.5, 1.0)) - cam); const float tmax = length(SvPositionToTranslatedWorld(float4(at, max(dz, 1e-12), 1.0)) - cam) * 1e-5;
+	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.bell = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z;
+	FNvLight L; L.sunDir = SunDir; const float K = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
+	const float3 dn = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, -1, 1))), 0.0) * View.SkyLightColor.rgb;
+	L.sun = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (2.0 * K); L.sky = up * (K * 1.33); L.gnd = dn * (K * 1.33); L.fire = V[4].x;
+	int n = 0; const FNvOut R = NvMarch(N, L, -CenterM * 0.001, float3(d.y, d.x, d.z), tmax, n); Out = float4(R.C, R.T); Far = R.T < 0.999 ? R.D * 1000.0 : 1e9;
+}
+#endif
+
+#if AZRN_COMP
+float3 AzrN_Out2(float3 c) { return min(pow(max(c, 0.0), 2.2), 60.0); }
+Texture2D CloudTex;
+Texture2D<float> DistTex;
+Texture2D VolTex;
+Texture2D<float> VolFar;
+SamplerState VolSmp;
+Texture2D SceneDepth;
+int2 ViewMin;
+int2 CloudSize;
+int2 VolSize;
+float2 VolUv;
+float VolStep;
+float4 Haze;
+float HazeEnd;
+float Fade;
+float AzrN_Cloud2(int2 px, float d)
+{
+	const float op = 1.0 - saturate(CloudTex.Load(int3(clamp(px, 0, CloudSize - 1), 0)).a); if (op <= 0.0) return 0.0;
+	float inv = 0.0; const int2 o[5] = { int2(0, 0), int2(2, 2), int2(-2, 2), int2(2, -2), int2(-2, -2) }; for (int i = 0; i < 5; i++) inv += 1.0 / max(DistTex.Load(int3(clamp(px + o[i], 0, CloudSize - 1), 0)), 1.0);
+	const float front = 5.0 / inv; return op * AzrN_S(front * 0.9 - 150.0, front * 1.12 + 250.0, d);
+}
+void CompPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float4 Cover : SV_Target1)
+{
+	ResolvedView = ResolveView(); const int2 px = int2(SvPos.xy) - ViewMin; const float2 h = (SvPos.xy - ViewMin) / VolStep; Cover = 0.0; Out = float4(0, 0, 0, 1);
+	const int2 b = int2(floor(h - 0.5)); float far = 1e9; for (int i = 0; i < 4; i++) far = min(far, VolFar.Load(int3(clamp(b + int2(i & 1, i >> 1), 0, VolSize - 1), 0))); if (far >= 1e9) discard;
+	const float scene = length(SvPositionToTranslatedWorld(float4(SvPos.xy, max(SceneDepth.Load(int3(SvPos.xy, 0)).r, 1e-12), 1.0)) - ResolvedView.TranslatedWorldCameraOrigin) * 0.01; if (scene < far) discard;
+	const float4 c = VolTex.SampleLevel(VolSmp, clamp(h, 0.5, float2(VolSize) - 0.5) * VolUv, 0.0); const float a = 1.0 - c.a, see = (1.0 - AzrN_Cloud2(px, far)) * Fade, hz = AzrN_S(Haze.w * 0.4, HazeEnd, far) * 0.92;
+	Out = float4(lerp(c.rgb, AzrN_Out2(Haze.rgb) * a, hz) * see, 1.0 - a * see); const float f = a * see; Cover = float4(0.0, 0.0, 0.0, f);
 }
 #endif
