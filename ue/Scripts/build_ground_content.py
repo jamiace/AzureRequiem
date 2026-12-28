@@ -43,6 +43,7 @@ OCEAN_V2_TEX_DIR = "/Game/AzrWeather/Textures/OceanV2"
 OCEAN_V2_SRC = os.environ.get("AZR_OCEAN_V2_DIR", "D:/Azure_Unreal/ue_import/ocean_v2")
 OCEAN_V2_TILES = (256, 256, 128)      # 每層的切片大小（＝ AzrOceanV2.ush AZR_V2_RES）
 ISLE_SHADOW_USH = "/Project/AzrWeather/AzrIsleShadow.ush"      # 島投在海、地面、飛機上的影子
+BLAST_SHADE_MAT = MAT_DIR + "/M_AzrBlastShade"
 ISLE_SHADOW_MAT = MAT_DIR + "/M_AzrIsleShadow"      # 掛在月亮上的那一份（太陽的併在 M_AzrSunCloudShadow）
 HAZE_USH = "/Project/AzrWeather/AzrHaze.ush"
 
@@ -679,6 +680,23 @@ def build_isle_shadow(mpc):
     return mat
 
 
+def build_blast_shade(mpc):
+    """M_AzrBlastShade：掛在核爆的點光上（AzrCloudNuke.cpp）：往爆心走島的高度圖，山後面照不到"""
+    mat = fresh_material(BLAST_SHADE_MAT)
+    if mat is None:
+        return None
+    setp(mat, "material_domain", unreal.MaterialDomain.MD_LIGHT_FUNCTION)
+    g = Graph(mat, mpc)
+    s = g.custom("核爆的山影", "float s = AzrIsle_Blast(W * 0.01, BlastAt.xyz, IcH, IcBox); return float3(s, s, s);",
+                 [("W", g.node(unreal.MaterialExpressionWorldPosition, -1800))] + tex_vec_params(g, ("IcH",), ("IcBox", "BlastAt")), unreal.CustomMaterialOutputType.CMOT_FLOAT3, include=ISLE_SHADOW_USH)
+    g.prop(s, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    for err in (MEL.recompile_material(mat) or []):
+        fail("材質編譯錯誤 %s：%s" % (mat.get_name(), err))
+    EAL.save_loaded_asset(mat)
+    log("核爆的山影材質：" + BLAST_SHADE_MAT)
+    return mat
+
+
 def build_sun_shadow(mpc):
     """M_AzrSunCloudShadow：掛在太陽上（AzrWeatherDirector::UpdateSunCloudShadow）。島、樹、飛機上的雲影，和海面同一套算法（AzrSeaShadow.ush 的 AzrSun_Lit）"""
     mat = fresh_material(SUN_SHADOW_MAT)
@@ -886,13 +904,13 @@ def build_ocean_v2(mpc):
     vols = shadow_inputs(g, "OceanVolShadow")
     if vols is None:
         return None
-    ps_in += vols + ocsw + ocps + [("OcIsle", isletab), ("OcSky", skytab), ("OcNoiseT", noise)] + waves + lamps + [("OcMoonSh", (moonsh, "RGBA")), ("IsleDisc", g.param("OceanIsleDisc"))] + isle_inputs(g) + plane_inputs(g)
+    ps_in += vols + ocsw + ocps + [("OcIsle", isletab), ("OcSky", skytab), ("OcNoiseT", noise)] + waves + lamps + [("OcMoonSh", (moonsh, "RGBA")), ("IsleDisc", g.param("OceanIsleDisc"))] + tex_vec_params(g, ("IcH",), ("IcBox",)) + isle_inputs(g) + plane_inputs(g)
     ps_code = ("float3 OcMv = AzrOc_Stagger(OcRate, Parameters.SvPosition.y, P0Cm);\nP0Cm += OcMv;\nCamRelCm += OcMv;\nAZR_OC_SKIP = OcSkip;\nAZR_OC_OFF = OcOff;\nAZR_OC_ISLETAB = OcIsleTab;\nAZR_OC_SKYTAB = OcSkyTab;\nAZR_OC_NOISE = OcNoise;\nAZR_OC_ISLECOL = OcIsleCol;\nAZR_OC_NIGHT = OcNight;\nAZR_OC_WAVE = saturate(OcWave);\nAZR_OC_FILTER = OcFilter;\nAZR_ISLE_DISC = IsleDisc;\nAZRSS_MOON = OcMoonSh;\nAZR_SEA_MOON = OcMoonSh;\nAZR_SEA_SUN = 1.0;\nif (!AzrOc_Off(8.0)) AZR_SEA_SUN = AzrSea_Lit(P0Cm, CamRelCm, float2(CloudWindOffsetYM, CloudWindOffsetXM), VolOn, VolK, VolS, VolV, ShA, ShB, ShC, ShW, VolHi, VolHi2, VolHiSampler, AzrShape, VolSSampler, VolOn - 1.0) * " + ISLE_LIT % "P0Cm" + " * " + PLANE_LIT % ("P0Cm", "length(CamRelCm) * 0.01") + ";\nAZR_SEA55_ON = AzrV2_On55(SunDirection.w);\nAZR_SEA22_SKY = saturate(Sea22Sky);\nAZR_SEA22_SPARK = saturate(Sea22Spark);\nAZR_SEA22_TROUGH = saturate(Sea22Trough);\nAZR_SEA22_ISLE = saturate(Sea22Isle);\nAZR_SEA22_HAZE = saturate(Sea22Haze);\nAZR_SEA22_NEAR = saturate(Sea22Near);\nAZR_SEA22_LINE = saturate(Sea22Line);\nAZR_SEA22_FLY = saturate(Sea22Fly);\nAZR_SEA22_GRAD = saturate(Sea22Grad);\nAZR_SEA22_RIPPLE = saturate(Sea22Ripple);\nAZR_SEA22_NIGHT = saturate(Sea22Night);\nAZR_SEA22_DAY = saturate(Sea22Day);\nAZR_SEA22_GLOW = saturate(Sea22Glow);\nAZR_SEA22_RICH = saturate(Sea22Rich);\nAZR_SEA22_SHORE = saturate(Sea22Shore);\nAZR_SEA22_HIGH = saturate(Sea22High);\nAZR_SEA22_EVEN = saturate(Sea22Even);\nAZR_SEA22_FAN = saturate(Sea22Fan);\nAZR_SEA22_REAL = saturate(Sea22Real) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA50_SURF = saturate(Sea22Surf) * saturate(100.0 * (Sea22Sky + Sea22Glow + Sea22Spark));\nAZR_SEA22_VIS = AzrV2_SunVis(OcSunVis, View.SharedBilinearClampedSampler, Sea22Occ);\nAZR_SEA22_KITHAZE = saturate(Sea22KitHaze);\nAZR_SEA22_KITLUM = dot(Sea22SkyE.rgb, float3(0.2126, 0.7152, 0.0722));\nAZR_SEA22_CITY = float3(Sea22City, Sea22CityE, Sea22CityN);\nAZR_SEA22_CITYLUM = Sea22NightA.z / 0.034;\n"      # 要在 Surface 之前寫入
                "AzrV2Out S = AzrOceanV2_Surface(" + tex_args + ", OcA2, OcA2Sampler, OcB2, OcB2Sampler, OcShore, OcShoreSampler, OcIsle, View.SharedBilinearWrappedSampler, OcSky, OcSkySampler, OcNoiseT, View.SharedBilinearWrappedSampler, OcW0a, OcW0b, OcW1a, OcW1b, OcW2a, OcW2b, OcW1p, OcW1q, View.SharedTrilinearWrappedSampler, P0Cm, CamRelCm, T, W, Gain, Fm, ShP, Mi, Box, "
                "ScatSh.rgb, ScatDp.rgb, AbsSh.rgb, AbsDp.rgb, SunDirection, SunE.rgb);\n"
                "AzrRough = S.Rough;\nAzrFoam = S.Foam;\nAzrScat = S.Scat;\nAzrAbs = S.Abs;\nAzrSss = S.Sss;\nAzrDeep = S.Deep;\nAzrLit = S.Lit;\n"
                "float3 V = normalize(-CamRelCm);\n"
-               "[branch] if (OcPl0c.r > 0.0)\n{\n  AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl0, OcPl0c.rgb);\n  [branch] if (OcPl1c.r > 0.0) AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl1, OcPl1c.rgb);\n}\n"
+               "[branch] if (OcPl0c.r > 0.0)\n{\n  AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl0, OcPl0c.rgb) * (OcPl0.w < 0.0 ? AzrIsle_Blast(P0Cm * 0.01, OcPl0.xyz, IcH, IcBox) : 1.0);\n  [branch] if (OcPl1c.r > 0.0) AzrSss += AzrV2_PointLight(P0Cm * 0.01, S.Normal, V, OcPl1, OcPl1c.rgb);\n}\n"
                "uint2 Px = uint2(Parameters.SvPosition.xy);\n"
                "float2 Rnd = float2(ViewScalarBlueNoise(Px, View.StateFrameIndex), ViewScalarBlueNoise(Px + uint2(37, 71), View.StateFrameIndex));\n"
                # 這份亂數每格都換，本來靠抗鋸齒抹平；海面不套抗鋸齒（導演 12-27 19:02），濾波開著就不用亂數：那份起伏全部留在粗糙度
@@ -1095,6 +1113,7 @@ def main():
         build_ocean_v2(mpc)
         build_sun_shadow(mpc)
         build_isle_shadow(mpc)
+        build_blast_shade(mpc)
         build_shadow_map(mpc)
         build_isle_cloud_map(mpc)
         log("完成（只重建新海面、太陽雲影的材質）")
@@ -1103,6 +1122,7 @@ def main():
     ocean_v2 = build_ocean_v2(mpc)
     build_sun_shadow(mpc)
     build_isle_shadow(mpc)
+    build_blast_shade(mpc)
     build_shadow_map(mpc)
     build_isle_cloud_map(mpc)
     terrain = build_terrain(mpc)

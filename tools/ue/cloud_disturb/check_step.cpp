@@ -17,10 +17,10 @@ static Vol VS, VV; static Noise SH; using std::log2;
 int main(int c, char **v)
 {
 	const std::string a = v[1]; VS.load(a + "/S.u8", 2048, 64, 1); VV.loadV(a); const float E = -32900, N = -28200;
-	for (float t : {-1.f, 1.f, 3.f, 8.f, 15.f, 30.f, 45.f, 55.f, 70.f, 300.f})
+	for (float t : {-1.f, 1.f, 3.f, 8.f, 15.f, 30.f, 45.f, 55.f, 70.f, 90.f, 120.f, 300.f})
 	{
-		azrw::CloudDisturb d{}; if (t >= 0 && !azrw::NukeDisturb(E, N, 500, 1100, t, d)) continue; { auto f = [](const float *q) { return F4(q[0], q[1], q[2], q[3]); }; const float z[4] = {}; AzrDis_Set(f(d.a), f(d.b), f(z), f(z)); }
-		const float R = t < 0 ? 22000 : d.a[2], R2 = t < 0 ? 41000 : d.a[3]; std::atomic<long> n{0}, bad{0}, deep{0}; std::atomic<long> go_{0}; std::atomic<int> worst{0};
+		azrw::CloudDisturb d{}; if (t >= 0 && !azrw::NukeHole(E, N, 1500, t, d)) continue; { auto f = [](const float *q) { return F4(q[0], q[1], q[2], q[3]); }; const float z[4] = {}; AzrDis_Set(f(d.a), f(d.b), f(z), f(z)); }
+		const float R = t < 0 ? 22000 : d.a[2] * AzrDis_Hole(d.b[0]), R2 = t < 0 ? 41000 : d.a[3]; std::atomic<long> n{0}, bad{0}, deep{0}; std::atomic<long> go_{0}; std::atomic<int> worst{0};
 		par(64, [&](int j) { std::mt19937 g(j * 97 + 5); std::uniform_real_distribution<float> U(0, 1); for (int i = 0; i < 6000; i++) {
 			const float r = R * .5f + (R2 - R * .5f) * U(g), q = 6.2831853f * U(g); float3 m = F3(E + r * cosf(q), N + r * sinf(q), 750 + 4400 * U(g)); const float s = AzrVol_Dist(m, 10, 0); if (s > -45) continue; n++; float w = 0, far = 0;
 			for (int k = 0; k < 16; k++) { float z = 1 - (k + .5f) / 8, h = sqrtf(1 - z * z), b = k * 2.399963f; const float3 D = F3(h * cosf(b), h * sinf(b), z); AzrDisDir = D; const float go = min(AzrVol_Skip(AzrVol_Dist(m, 10, 0), 20), 353.f); far += max(go, 0) / 16; for (float f : {.35f, .7f, .92f}) w = max(w, AzrVol_Dist(m + D * (go * f), 10, 0)); } AzrDisDir = F3(0, 0, 0); { long o = go_; while (!go_.compare_exchange_weak(o, o + (long)far)) {} }

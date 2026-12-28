@@ -364,6 +364,7 @@ void AAzrOceanActor::UpdateV2()
 		// 爆炸、飛彈尾焰、曳光彈照在海上（SeaLights.ts）：海的水沒有漫射，引擎的燈只照得出正下方一條，漫射那份自己算
 		static const FName NAt[2] = {TEXT("AzrOcPl0"), TEXT("AzrOcPl1")}, NRgb[2] = {TEXT("AzrOcPl0c"), TEXT("AzrOcPl1c")};
 		for (int32 I = 0; I < 2; I++) { FLinearColor At, Rgb; D->SeaLamp(CVarSeaLamps.GetValueOnGameThread() > 0 ? I : -1, At, Rgb); MaterialV2->SetVectorParameterValue(NAt[I], At); MaterialV2->SetVectorParameterValue(NRgb[I], Rgb); }
+		if (!bBlastShade) { UTexture2D* H = nullptr; FLinearColor Box; if (D->IsleHeightMap(H, Box)) { bBlastShade = true; MaterialV2->SetTextureParameterValue(TEXT("AzrIcH"), H); MaterialV2->SetVectorParameterValue(TEXT("AzrIcBox"), Box); } }      // 核爆的光照在海上時，山後面的海是暗的
 		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), Moon.A > 0.5f ? D->MoonCloudShadowK() : D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
 		D->ApplyIsleShadow(MaterialV2, true);

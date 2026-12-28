@@ -17,11 +17,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrDisturb, Log, All);
 
 namespace
 {
-constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒走 700 m 以上：雲影、立體陽光、天空拍攝 1 秒更新一輪，之後 2 秒（洞邊每秒 500 m 以下）。原本不管多久都每格趕著做，一格多 16 毫秒【提案】
-constexpr double kCloudBaseM = 1100.0;      // 固定立體雲的雲底（m）：衝擊波推到這個高度才開始有洞
+constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒走 700 m 以上：立體陽光 1 秒更新一輪、雲影和天空拍攝 2 秒，之後立體陽光 2 秒、另外兩樣照平常 3 秒（洞邊每秒 500 m 以下）。原本不管多久都每格趕著做，一格多 16 毫秒【提案】
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
-TAutoConsoleVariable<bool> CVarFold(TEXT("azr.Nuke.Fold"), false, TEXT("【提案】洞邊的雲不要橫向拉長；0＝完全照網頁版"));
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
@@ -132,10 +130,10 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		if (N.Age < kPaceFastS) DisturbSec = 1.f;
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
-		if (Slot < 2 && azrw::NukeDisturb(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, kCloudBaseM, N.Age, D))
+		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
-			DisB[Slot++] = FVector4f(D.b[0], D.b[1], CVarFold.GetValueOnGameThread() ? -D.b[2] : D.b[2], D.b[3]);
+			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
 			bDisturb = true;
 		}
 		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）
@@ -143,7 +141,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
 		if (Score > Best)
 		{
-			Best = Score; Lit = FMath::Lerp(1.0, .2, azrw::DisturbSmooth(N.Age / .8));      // 閃光時整片天和海都亮；之後只剩兩成，亮光集中在爆心附近的雲，不要整片天一起發白（網頁版是一樣多）【提案】
+			Best = Score; Lit = 1.0;      // 海、島、飛機和雲都照足（導演 12-29 准的第 2 項；之前 .8 秒後壓到兩成，整張地圖看不出被照亮）；遠方的天空另外在 AzrP_BlastSky 壓低
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
 			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
 			bDisturb = true;
@@ -190,6 +188,18 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .42f, .12f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
 	BlastPoint->SetLightColor(Col, false);
+	// 山的影子從爆心往外拉長：掛一張會往爆心走高度圖的材質。火球升高時影子跟著縮短、移動
+	if (!BlastShadeMid && IcHeight && !bBlastShadeTried)
+	{
+		bBlastShadeTried = true;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrBlastShade.M_AzrBlastShade")))
+		{
+			BlastShadeMid = UMaterialInstanceDynamic::Create(M, this); BlastShadeMid->SetTextureParameterValue(TEXT("AzrIcH"), IcHeight); BlastShadeMid->SetVectorParameterValue(TEXT("AzrIcBox"), FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f));
+			BlastPoint->SetLightFunctionMaterial(BlastShadeMid); BlastPoint->SetLightFunctionFadeDistance(1e9f); BlastPoint->SetLightFunctionDisabledBrightness(1.f);
+		}
+		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
+	}
+	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
 	BlastPoint->SetIntensity(float(5.0 * (1.6e10 * Flash + 2e9 * Glow) * White));
 }
 

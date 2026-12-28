@@ -1362,11 +1362,13 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
 		return C * ((float3(0.40, 0.62, 0.75) * (0.79 + facing * 4.2) + reflection) / (1.0 + d2 / 3.8e8));
 	}
 	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
-	float3 H = normalize(lerp(float3(0.0, 0.0, 1.0), N, 0.5));
-	float diff = max(dot(N, D), 0.0) * 0.3;
-	float spec = pow(max(dot(V, H * (2.0 * dot(D, H)) - D), 0.0), 30.0) * 2.0;
-	// 網頁版在近處亮到全白以前是金黃色；Unreal 的底片曲線會把太亮的橘直接洗成白，整片海像沙地。水本身的微光壓在全白的四成以內、浪上的反光壓在兩倍以內，比例不變：海面是深金色，只有反光的浪尖是亮的【提案】
-	const float3 K = C * (q * q / d2 * 0.3183); const float M = max(K.x, max(K.y, K.z)) * View.PreExposure;
-	return K * (diff / (1.0 + M * diff / 0.4) + spec / (1.0 + M * spec / 2.0));
+	// 網頁版的浪法線比這裡陡得多：朝著爆炸的浪面是金的、浪背維持原本的深藍，看起來才是水。這裡的浪平，照抄式子會整片一樣亮、像沙地。
+	// 所以只在這盞燈裡把浪放陡 4 倍，再扣掉平的海面本來就會有的那一份（D.z 的六成），浪背就是 0【提案】。離線前後對照：tools/ue/sea_flash
+	const float3 M = normalize(float3(N.x * 4.0, N.y * 4.0, N.z)), H = normalize(lerp(float3(0.0, 0.0, 1.0), M, 0.5));
+	const float face = max(dot(M, D) - D.z * 0.6, 0.0), spec = pow(max(dot(V, H * (2.0 * dot(D, H)) - D), 0.0), 30.0) * 2.0 * min(1.0, face * 6.0);
+	// 最亮壓在 1.1 倍全白；暗的地方顏色更飽和（橘），亮的地方是金黃。不然 Unreal 的底片曲線會洗成灰褐
+	const float top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
+	float e = top * (q * q / d2 * 0.3183) * (face * 0.3 + spec) * View.PreExposure; e = e / (1.0 + e / 1.1); const float hot = e / 1.1;
+	return lerp(tint * tint, tint, hot * hot) * (e / View.PreExposure);
 }
 #endif  // !AZR_OCEAN_WAVE_ONLY
