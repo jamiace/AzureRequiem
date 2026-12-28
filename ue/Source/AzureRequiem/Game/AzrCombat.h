@@ -46,6 +46,8 @@ public:
 	void SetAuto(bool bOn);
 	bool Auto() const { return Sim && Sim->player->ai != nullptr; }
 	const azr::ControlInput& AutoInput() const { return Sim->player->input; }
+	/** 代飛時玩家自己推的桿：每一軸推出去就用玩家的，放開 3 秒後目標和兵裝也還給 AI（main.ts:1904） */
+	void Hand(const azr::ControlInput& In) { Mine = In; }
 	/** 輸了，而且 MISSION FAILED 已經演完 */
 	bool Lost() const;
 	double Score() const;
@@ -71,6 +73,10 @@ public:
 	void Voice(class UAzrFlightSound* S) { Sound = S; }
 	void Ears(const FVector& R) { Right = R; }
 	void Hear(bool bActive);
+	azr::ControlInput Mine;
+	/** 近處爆炸、打下王牌那一下的白光（0～.35）；有飛彈追著我時畫面邊上發紅多少（main.ts redPulse、blastFlash） */
+	double Blink() const { return FMath::Min(.35, Flash); } double Danger() const { return Red; }
+	void Feel(double Real, bool bActive);
 	const azr::V3* TrackPoint();      // 鏡頭注視用：選定的目標在哪，沒有就是空的
 	bool Tracking() const { return Keys.bTrack; }
 	bool Locked() const;
@@ -88,7 +94,7 @@ public:
 private:
 	void Events();
 	void Voices(const azr::sim::SimEvent& E) const; void Say(azrsnd::Play What) const; void Say(azrsnd::Play What, const FVector& AtM) const;      // 自己的；從某個地方傳來的
-	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0; bool bEnded = false;
+	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0, Flash = 0, Red = 0; bool bEnded = false;
 	void StepBgm(); azrbgm::Bgm Tune, SavedTune;      // 打靶場裡不換曲，離開後接回去之前那一場的
 	void Rearm(azr::sim::UnitLoadout& L) const; FString Load[3] = {TEXT("MSL"), TEXT("QAAM"), TEXT("4AAM")};
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射

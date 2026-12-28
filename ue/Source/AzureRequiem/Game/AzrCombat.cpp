@@ -99,8 +99,9 @@ void FAzrCombat::Press(const FKeys& K)
 	Keys.bGun = K.bGun; Keys.bFireHeld = K.bFireHeld; Keys.bTrack = K.bTrack; Keys.bFire |= K.bFire; Keys.bFlare |= K.bFlare;
 	if (K.bRadar) Hud.NextRadar();
 	if (!Sim || !Sim->player->alive) return;
-	if (K.bWeapon) { Sim->player->weapons->cycle(); Sim->retargetForWeapon(*Sim->player); const WeaponSlot* W = Sim->player->weapons->current(); Say(W && W->kind == "std" ? azrsnd::Play::Select2 : azrsnd::Play::SelectSp); }
-	if (K.bTarget) Sim->cycleTarget(*Sim->player);
+	if (K.bWeapon) { Sim->player->weapons->cycle(); Sim->retargetForWeapon(*Sim->player); const WeaponSlot* W = Sim->player->weapons->current(); Say(W && W->kind == "std" ? azrsnd::Play::Select2 : azrsnd::Play::SelectSp); if (AIController* Ai = Sim->player->ai.get()) Ai->manualWeapon = Sim->player->weapons->selected; }
+	if (K.bTarget) { Sim->cycleTarget(*Sim->player); if (Auto()) Sim->player->ai->manualTarget = Sim->player->target; }
+	if (Auto() && (K.bGun || K.bFire || K.bFireHeld || K.bFlare || K.bWeapon || K.bTarget || K.bRadar || K.Order)) Sim->player->ai->manualAt = Sim->time;
 	if (K.Order && InBattle()) { if (K.Order == 'R') Sim->toggleWingSpecial(); else Sim->commandWingmen(K.Order == 'U' ? "attack" : K.Order == 'D' ? "cover" : "free"); }      // main.ts:1922
 }
 
@@ -117,13 +118,25 @@ void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::Contr
 	}
 	if (bDead && Me.alive && InBattle()) { Sim->godMode = false; Sim->destroy(Me, nullptr, "墜毀"); }      // 撞地是外面判的，這裡讓敵我雙方都知道
 	Me.alive = !bDead; Me.hp = Me.maxHp * FMath::Max(Hull, 0.0); if (!Auto()) Me.input = In;
-	if (!Auto()) { Me.cmdGun = Keys.bGun && !bDead; Me.cmdFire = Keys.bFire; Me.cmdFireHeld = Keys.bFireHeld; Me.cmdFlare = Keys.bFlare; } Keys.bFire = Keys.bFlare = false;      // 單次的只在第一步算
+	if (!Auto()) { Me.cmdGun = Keys.bGun && !bDead; Me.cmdFire = Keys.bFire; Me.cmdFireHeld = Keys.bFireHeld; Me.cmdFlare = Keys.bFlare; }
+	else
+	{
+		const azr::ControlInput& F = Mine; constexpr double Dead = .05; const auto Pushed = [](double V) { return FMath::Abs(V) > Dead; };
+		if (Pushed(F.pitch) || Pushed(F.roll) || Pushed(F.yaw) || F.throttle > Dead || F.brake > Dead || F.highG || F.psm || F.autoLevel || Keys.bGun || Keys.bFireHeld) Me.ai->manualAt = Sim->time;
+		Sim->playerManual = [F, K = Keys, Pushed](Aircraft& A)
+		{
+			azr::ControlInput& Q = A.input; if (Pushed(F.pitch)) Q.pitch = F.pitch; if (Pushed(F.roll)) Q.roll = F.roll; if (Pushed(F.yaw)) Q.yaw = F.yaw;
+			if (F.throttle > Dead || F.brake > Dead) { Q.throttle = F.throttle; Q.brake = F.brake; }
+			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
+		};
+	}
+	Keys.bFire = Keys.bFlare = false;      // 單次的只在第一步算
 	static const double TestNuke = [] { double V = -1; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNuke="), V); return V; }();
 	static const double TestNukeM = [] { double V = 9; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNukeKm="), V); return V * 1000; }();
 	if (TestNuke >= 0 && Sim->time >= TestNuke && Sim->time - Dt < TestNuke) { const Vector3& At = Me.pos(); const Vector3 F = Me.state.fwd; Sim->nukeStrike(Vector3(At.x + F.x * TestNukeM, 1500, At.z + F.z * TestNukeM), Me, *WEAPONS("NUKE")); }      // 測試用：空戰或打靶場第幾秒在正前方 9 公里引爆一顆核彈
-	for (const auto& W : Sim->nukeWaves)      // 衝擊波掃過鏡頭：大震一下（main.ts:1374）。光先到、震後到
+	for (auto& W : Sim->nukeWaves)      // 衝擊波掃過鏡頭：大震一下（main.ts:1374）。光先到、震後到
 	{
-		const double Far = FVector::Dist(D(W.p), Eye); if (nukeShockR(W.t) >= Far || nukeShockR(W.t + Dt) < Far) continue;
+		const double Far = FVector::Dist(D(W.p), Eye); if (W.heard || nukeShockR(W.t + Dt) < Far) continue; W.heard = true;      // 不能只看「這一小步剛好掃過」：鏡頭每格才動一次，迎面飛會直接跨過波前
 		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.2 * K); Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) Sound->Play(azrsnd::Play::Nuke, 0, 0, K);
 	}
 	Sim->step(Dt); if (Range) Range->update(Dt); else StepBgm(); Events(); if (InBattle()) Planes(Dt);
@@ -193,6 +206,11 @@ void FAzrCombat::Hear(bool bActive)      // src/main.ts「持續音」那一段
 	for (const Missile* M : Sim->missiles) if (M->owner != &Me && M->age >= .6) if (const FVector At = D(M->pos); FVector::Dist(At, Eye) < 130 && !Passed.Contains(M->id)) { Passed.Add(M->id, Sim->time); Say(azrsnd::Play::PassMissile, At); }
 }
 
+void FAzrCombat::Feel(double Real, bool bActive)
+{
+	const double To = bActive && Sim && Sim->player->alive && !Sim->player->incoming.empty() ? .10 : 0; Red += (To - Red) * FMath::Min(1.0, Real * (To > Red ? 30 : 6)); Flash = FMath::Max(0.0, Flash - Real * 2.6);      // 網頁的 .32 跟著嗶聲跳，只在用舊的單發警報檔時才有；現在三段循環警報，網頁也只有 .10
+}
+
 void FAzrCombat::Voices(const azr::sim::SimEvent& E) const      // src/main.ts dispatch() 裡的 audio.play
 {
 	const std::string& T = E.type; const Aircraft* Me = Sim->player; using enum azrsnd::Play; const bool bMine = E.owner == Me; const auto From = [&](azrsnd::Play What) { if (bMine) Say(What); else if (E.owner) Say(What, D(E.owner->pos())); };
@@ -226,18 +244,18 @@ void FAzrCombat::Events()
 		else if (T == "rail") { if (Boom.IsValid() && E.dir) Boom->Sim.RailShot(P(*E.pos), P(*E.dir)); if (E.owner == Me) { Shake->Pulse(.055, .075, .16, false, Now); Cam->AddShake(.045); } }
 		else if (T == "laserStart") { if (E.owner == Me) Shake->Pulse(.08, .12, .2, false, Now); }
 		else if (T == "nuke") { if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->AddCloudNuke(D(*E.pos) * 100); }
-		else if (T == "explosion" && E.mpbm) { if (Boom.IsValid()) Boom->Sim.Mpbm(P(*E.pos), *E.mpbm); if (FVector::Dist(D(*E.pos), Eye) < 400) Cam->AddShake(.5); }
+		else if (T == "explosion" && E.mpbm) { if (Boom.IsValid()) Boom->Sim.Mpbm(P(*E.pos), *E.mpbm); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 2500) { Cam->AddShake(1.2 * (1 - Far / 2500)); const double Q = 1 - Far / 2500; Shake->Pulse(.6 * Q, .8 * Q, .42, false, Now); } }
 		else if (T == "explosion") { Boomed(*E.pos, E.size.value_or(1) * (E.isMissile ? COMMON().boomMissile : COMMON().boomAircraft)); if (FVector::Dist(D(*E.pos), Eye) < 400) Cam->AddShake(.5); }
 		else if (T == "destroyed")
 		{
 			Boomed(*E.pos, (E.victim && E.victim->ground ? 1.6 : 2.4) * COMMON().boomAircraft); if (E.killer == Me) Hud.Band("DESTROYED", true);
 			if (InBattle() && E.victim) UE_LOG(LogTemp, Display, TEXT("空戰：%.1f 秒，%s 擊墜 %s（%s），離我 %.0f m"), Sim->time, E.killer ? UTF8_TO_TCHAR(E.killer->label().c_str()) : TEXT("（沒有人）"), UTF8_TO_TCHAR(E.victim->label().c_str()), UTF8_TO_TCHAR(E.cause.c_str()), FVector::Dist(D(*E.pos), D(Me->pos())));
-			if (E.killer == Me && E.victim && E.victim->ace) { HitStop = .3; Cam->AddShake(.6); }      // 打下有名號的敵機：頓一下（main.ts:1977）
+			if (E.killer == Me && E.victim && E.victim->ace) { HitStop = .3; Cam->AddShake(.6); Flash = FMath::Max(Flash, .18); }      // 打下有名號的敵機：頓一下（main.ts:1977）
 			if (Aircraft* V = E.victim; V && InBattle() && V != Me && !V->ground)
 			{
 				const azrw::plane::PlaneState S = Pose(*V); FWreck W; W.Id = V->id; W.Type = Kind(*V); W.Pos = W.Was = D(*E.pos); W.Vel = D(*E.vel) * .8; W.Q = W.WasQ = Facing(S); W.Spin = FVector(FMath::FRandRange(-1.5, 1.5), FMath::FRandRange(-.6, .6), FMath::FRandRange(-3.0, 3.0)); Wrecks.Add(W); Paths.Remove(V->id);
 			}
-			if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 1500) Cam->AddShake(.7 * (1 - Far / 1500));
+			if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 1500) { Cam->AddShake(.7 * (1 - Far / 1500)); Flash = FMath::Max(Flash, .32 * (1 - Far / 1500)); }
 		}
 		else if (T == "damage") { if (E.target == Me) { const bool bGun = E.cause == "GUN"; if (const auto L = HIT_ZONE_LABEL().find(E.part); L != HIT_ZONE_LABEL().end()) Hud.Toast("DAMAGE  " + L->second + (E.part == "cockpit" ? "  DIRECT HIT" : "")); Cam->AddShake(bGun ? .35 : 1.2); } }
 		else if (T == "decoyed") { if (E.by == Me) Hud.Toast("熱焰彈誘開了來襲飛彈"); }

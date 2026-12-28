@@ -32,7 +32,7 @@
 | 電磁砲光條、尾跡、砲口環 | 長 140 m、每 45 m 一團、砲口 18 個方向 | 一樣 |
 | 雷射落點 | 地：火苗、黑煙、焦痕每 4 m 一片；海：蒸氣柱；空：火星 | 一樣 |
 | 廣域爆炸彈火球 | 直徑撐滿 600 ft 殺傷半徑、3.4 秒 | 一樣 |
-| 核爆的光、火球、蕈狀雲、推開雲 | 網頁版 NukeFX | 用 `AAzrWeatherDirector::AddCloudNuke`（原本就有的那一套） |
+| 核爆的火球、蕈狀雲 | 網頁版 NukeFX（看板） | 重做成立體的，不照網頁版（導演 12-28 放開畫面），見 `nuke.md` |
 | 核爆照亮海面 | `BlastLight.ts` blastWater：散射 (.40,.62,.75)×(.79＋朝向×4.2)、反光 24 次方×.64＋115 次方×2.1、1/(1＋d²/3.8 億) | 數字一樣（`AzrOceanV2.ush` AzrV2_PointLight 的 w<0 那條），海每一點自己算 |
 | 核爆照亮天空 | blastSky：.14＋.58×朝向²＋.38×朝向⁹；島、海、飛機在 7.5～18 km 漸入、乘 .32 | 數字一樣（`AzrCloudPass.usf` AzrP_BlastSky）；被雲擋住的那幾成不加，雲自己的火光原本就有 |
 | 核爆照亮飛機、島 | `WorldView.ts` blastPoint：強度 5×(1.6e10×閃光＋2e9×餘光)，顏色從 (1,.42,.12) 換到 (1,.93,.82)，沒有距離上限、沒有影子 | 強度、顏色一樣；照到 120 km 為止；燈的反光關掉（海的反光自己算，不關會疊兩條），所以機身只有漫射的亮，沒有反光點 |
@@ -56,7 +56,7 @@
 5. 飛行搖桿的武器按鍵是我們排的【提案】：扳機機砲，3、4、5、6 號鍵是飛彈、換目標、換兵裝、熱焰彈，按 B 可以自己設。
 6. Create（換地方重飛）和方向鍵左右（改時刻）在網頁版是雷達和僚機指令。雷達改用觸控板按下或鍵盤 M。空戰裡這幾個鍵照網頁版（`enemies.md`）。
 7. 核爆不會炸壞建築、燒焦樹，地上不會留彈坑：這一版沒有這些東西可以炸。
-8. 核爆後抬頭顯示的干擾（`Hud/AzrHudGlitch.h`，搬自 `empGlitch`）：網頁版把整張圖切成橫條平移，這裡搬動每一條線和每一個字，不多畫全螢幕的圖。所以字不會從中間切開，紅藍殘影只有線有，雜訊顆粒換成平均濃度的變淡。干擾開始的無線電雜訊沒有（聲音還沒做）。
+8. 核爆後抬頭顯示的干擾（`Hud/AzrHudGlitch.h`，搬自 `empGlitch`）：網頁版把整張圖切成橫條平移，這裡搬動每一條線和每一個字，不多畫全螢幕的圖。所以字不會從中間切開，紅藍殘影只有線有，雜訊顆粒換成平均濃度的變淡。
 
 ## 看到的問題，還沒改
 
@@ -64,26 +64,27 @@
 
 ## 還沒有
 
-- 武器的聲音（導演 12-27：「先不急著放那些聲音，你先把畫面搞定」）
 - 地面、海上目標的外觀
 
-## 聲音要接時（檔案都有，還沒接）
+## 聲音
 
-來源和飛行聲音同一包：R2 的 `sound/sound_pack.bin`，沒有的用 `assets/default-sfx-dcf94c0b94af.bin`。把下面幾個加進 `tools/ue/f14/make_sound.py` 的清單、重做 `f14_snd.bin`，再由 `AzrCombat::Events()` 觸發。
+導演 12-28：「武器聲音、配樂、網頁版已經提供，照用就好」。音檔、音量、遠近變悶、左右、什麼時候放，照 `src/audio/Audio.ts` 和 `src/main.ts`。
 
-| 什麼時候 | 檔案 | 音量（× 音效音量） |
-|---|---|---|
-| 開砲中／放開 | `gun_fire_loop`（循環）／`gun_fire_tail` | .5／.45 |
-| 發射飛彈 | `missile_launch` | .9 |
-| 擊毀／飛彈空爆／打中 | `explosion_kill`／`explosion_missile_air`／`explosion_missile_hit` | 1／.9／.9，照距離變小 |
-| 砲彈打到 | `gun_impact` | .4 |
-| 熱焰彈 | `flare` | .5 |
-| 換目標／換一般／換特殊兵裝 | `target_switch`／`weapon_switch_standard`／`weapon_switch_special` | .5／.45／.45 |
-| 還沒好／沒彈 | `weapon_not_ready`／`weapon_empty` | .1／.5 |
-| 鎖定中／鎖定 | `lock_seeking_loop`／`lock_locked_loop`（循環） | .22／.2 |
+- `Game/AzrFlightAudioCore.h`：混音和每種聲音的音量；`Game/AzrCombat.cpp` 的 `Voices()`（事件）、`Hear()`（機砲、鎖定、警報、別架飛機、雷射這些循環）
+- 電磁砲、任務成功、核爆干擾網頁版是用算的，這裡也用算的
+- 音檔 `f14_snd.bin` 由 `tools/ue/f14/make_sound.py` 重做，不進 repo（共用資料夾 `UE_介面/Sound/`）
+- 比對：`tools/ue/audio_parity`，瀏覽器跑網頁版自己的 Audio 類別錄 42 秒，每種各一次：平均差 .22 分貝。單點最大 4.6 分貝，是 .15 秒一聲的警報循環起點不同，不是音量
+- 遊戲裡查有沒有放：`-AzrSoundLog`（雲端加 `SDL_AUDIODRIVER=dummy`、不要 `-nosound`）
+- 沒聽過喇叭
 
 ## 測試
 
 - `sh tools/ue/run-sim-parity.sh <暫存>`、`tools/ue/stick_test.cpp`
 - `-AzrRange` 直接從打靶場開始；`-AzrGunTest=pad`（模擬 DualSense 的原始報告）或 `=keys`（鍵盤事件）自動飛、鎖定、發射、開砲，記錄寫「武器測試」；`-AzrGunTest=arms -AzrArms=MPBM,EML` 兩格特殊兵裝各射一次；`-AzrTestNose` 一開始就用機鼻視角；空戰或打靶場裡 `-AzrTestNuke=秒` 在正前方 9 公里引爆一顆核彈，`-AzrTestLineup` 把六架模型排在前面近看；`-AzrStickTest -AzrTestStraight` 油門到底直直飛，不做動作
 - 素材：`tools/ue/arms/make_arms.py`（來源是網頁版的模型）的輸出放在 `/mnt/project-files/Azure_Requiem/UE_武器/`，不進 repo；用 `AZR_ARMS_DIR` 指到那裡 → `ue/Scripts/build_arms.py`；曳光彈和尾焰要重跑 `AZR_F14_STEP=mat build_f14.py`；雷射點著的火苗多一張圖 `T_F14_FX_Flame.png`（共用資料夾 `UE_F14/`），要重跑 `AZR_F14_STEP=tex`
+
+## 12-28 晚補的測試開關
+
+- `-AzrTestAltM=公尺`：空戰、打靶場從這個高度出發（會跳過「找沒有雲的地方」）。
+- `-AzrTestHand`：代飛時同時用測試的推桿，驗「玩家優先」。
+- `-AzrTestStep=秒`：一格最多跨幾秒（平常 .05），雲端快轉用；配 `-FPS=2`。

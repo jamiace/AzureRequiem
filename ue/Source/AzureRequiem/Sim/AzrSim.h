@@ -180,7 +180,7 @@ private:
   std::set<Aircraft*> _mushHit;
   void updateMushrooms(double dt);
 public:
-  struct NukeWave { Vector3 p; double t; Aircraft* owner; const WeaponDefinition* def; double radius; std::set<int> hit, pushed; };
+  struct NukeWave { Vector3 p; double t; Aircraft* owner; const WeaponDefinition* def; double radius; std::set<int> hit, pushed; bool heard = false; /* 波前掃過鏡頭、響過了（main.ts nk.heard） */ };
   std::vector<NukeWave> nukeWaves;
   std::set<Aircraft*> blasted;
   void nukeStrike(const Vector3& pos, Aircraft& owner, const WeaponDefinition& def);

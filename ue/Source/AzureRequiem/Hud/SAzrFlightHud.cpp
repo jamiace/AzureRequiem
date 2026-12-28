@@ -194,10 +194,27 @@ int32 SAzrFlightHud::PaintList(const FGeometry& G, FSlateWindowElementList& Out,
 	return Layer + 3;
 }
 
+/** 網頁版是後製著色器裡改顏色，這裡用一張 24×14 格、每個角自己有濃度的網格蓋上去：不多畫全螢幕的圖 */
+void SAzrFlightHud::PaintFeel(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer) const
+{
+	constexpr int32 Nx = 24, Ny = 14; const FVector2f Sz(G.GetLocalSize()); const float Asp = Sz.X / FMath::Max(1.f, Sz.Y); const FSlateRenderTransform Tr = G.GetAccumulatedRenderTransform(); TArray<FSlateVertex> V; TArray<SlateIndex> Ix;
+	const auto Ease = [](double A, double B, double X) { const double T = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return T * T * (3 - 2 * T); };
+	for (int32 Y = 0; Y <= Ny; Y++) for (int32 X = 0; X <= Nx; X++)
+	{
+		const double Qx = (double(X) / Nx - .5) * Asp * .62, Qy = double(Y) / Ny - .5, D = Qx * Qx + Qy * Qy, Dark = Ease(.06, .42, D) * .14 * FMath::Min(1.0, Danger * 10), Hot = Ease(.08, .40, D) * Danger * .8;      // 畫面變成 色×(.55,.12,.10)＋(.30,.015,.01)
+		const double A = 1 - (1 - Dark) * (1 - Hot), H = A > 1e-4 ? Hot / A : 0; const FColor C(uint8(255 * .375 * H), uint8(255 * .019 * H), uint8(255 * .0125 * H), uint8(255 * A + .5));
+		V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, FVector2f(Sz.X * X / Nx, Sz.Y * Y / Ny), FVector2f(.5f, .5f), FVector2f(1, 1), C));
+		if (X < Nx && Y < Ny) { const int32 I = Y * (Nx + 1) + X; for (const int32 K : {I, I + 1, I + Nx + 2, I, I + Nx + 2, I + Nx + 1}) Ix.Add(SlateIndex(K)); }
+	}
+	FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("GenericWhiteBox")), V, Ix, nullptr, 0, 0);
+	if (Flash > .002 || bWarm) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(1, .86f, .66f, float(FMath::Max(Flash, .002))));      // 網頁是加上去，這裡是蓋過去，亮的地方會淡一點
+}
+
 int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AzrHudPaint);
 	const float K = float(G.GetLocalSize().Y / 1080.0); if (K <= 0) return Layer;
+	if (Danger > .002 || Flash > .002 || bWarm) PaintFeel(G, Out, Layer);
 	if (bWarm && List.Empty())      // 幾乎看不見地畫一次，字型貼圖就做好了
 	{
 		const auto Make = [&](const char* S, double Px, azr::HudColor C) { azr::HudText T; T.s = S; T.x = 100; T.y = 100; T.px = Px; T.col = C; T.align = -1; T.alpha = .004; PaintText(G, Out, Layer, T, K); };

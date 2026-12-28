@@ -75,7 +75,8 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		const FVector At = FVector(L.p.x, L.p.y, L.p.z) * 100; if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(At, FLinearColor(L.r, L.g, L.b) * float(L.cd), L.range);
 		if (L.ground && NMotor < Motor.Num()) { Motor[NMotor]->SetWorldLocation(At); Motor[NMotor]->SetIntensity(float(L.cd * White)); Motor[NMotor++]->SetVisibility(true); }
 	}
-	if (bPrewarm) for (; NMotor < Motor.Num(); NMotor++) { Motor[NMotor]->SetWorldLocation((CamM + Rot.Vector() * 40) * 100); Motor[NMotor]->SetIntensity(1e-3f); Motor[NMotor]->SetVisibility(true); }
+	// 鏡頭在燈的範圍裡面、外面是兩種畫法，都要先畫。裡面＝下面的 Flash（照 4 km）；外面＝尾焰光放 300 m 外：一盞在正前方，一盞輪流放兩個對角，飛機四周實景的六個面都照得到
+	if (bPrewarm) for (; NMotor < Motor.Num(); NMotor++) { const FVector Way = NMotor == 0 ? Rot.Vector() : FVector(1, 1, 1).GetSafeNormal() * (GFrameCounter / 15 % 2 ? 1 : -1); Motor[NMotor]->SetWorldLocation((CamM + Way * 300) * 100); Motor[NMotor]->SetIntensity(1e-3f); Motor[NMotor]->SetVisibility(true); }
 	for (; NMotor < Motor.Num(); NMotor++) Motor[NMotor]->SetVisibility(false);
 	// 等開場時火光也先亮著（亮到看不出來）：照地面的燈、照雲的那一版著色器都是有燈才用到，不先畫，第一次爆炸會卡 3 秒多（12-27 ROG）
 	if (bPrewarm)

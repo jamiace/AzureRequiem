@@ -477,6 +477,7 @@ void Sim::step(double dt) {
   updateBooms(dt);
   updateContact();
   for (size_t i = 0; i < aircraft.size(); i++) if (Aircraft* ac = aircraft[i]; ac->active() && ac->ai && !frozen(*ac)) ac->ai->update(dt);
+  if (playerManual && pl->ai && pl->active() && !frozen(*pl)) playerManual(*pl);      // 自動飛行中玩家的操作蓋在 AI 上面（玩家優先）
   // 【待接】updateGround
   // ---- 玩家目標：超出可選擇距離立刻解除；沒有目標時自動補選最靠近畫面中央的
   if (!pl->ai && pl->target && pl->target->active()) {
