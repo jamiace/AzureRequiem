@@ -70,7 +70,7 @@ struct FNvLight { float3 sunDir; float3 sun; float3 sky; float3 gnd; float fire;
 struct FNvOut { float3 C; float T; float D; };
 float3 NvFire(float h)      // 多熱 → 顏色（線性）：暗紅、橘、黃白
 {
-	return float3(1.0, 0.135 + 0.70 * NvS(0.2, 2.6, h), 0.012 + 0.66 * NvS(0.9, 2.6, h)) * (h * h * 2.4);
+	return float3(1.0, 0.12 + 0.62 * NvS(0.25, 2.4, h), 0.012 + 0.62 * NvS(0.55, 2.0, h)) * (h * h * 2.4);
 }
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
 float NvShadow(FNv N, float3 p, float3 l, float d0)
