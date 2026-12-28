@@ -195,10 +195,6 @@ void Sim::damage(Aircraft& hit, double amount, Aircraft* source, const std::stri
   SimEvent e = SimEvent::of("damage"); e.target = &target; e.amount = amount; e.source = source; e.cause = cause; e.part = part; emit(std::move(e));
   if (target.hp <= 0) destroy(target, source, cause);
 }
-double Sim::valueOf(const Aircraft& ac) const {
-  if (ac.ground) return 0;
-  return jsRound((ac.def->maxSpeed * 0.6 + ac.def->pitchRate * 4) / 10) * 10 * (ac.ace ? 2 : 1);
-}
 void Sim::destroy(Aircraft& victim, Aircraft* killer, const std::string& cause) {
   if (!victim.alive) return;
   victim.alive = false; victim.hp = 0; victim.destroyedAt = time;
