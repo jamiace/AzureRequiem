@@ -88,6 +88,11 @@ private:
     }
     L.lines = std::move(Out);
     L.texts.erase(std::remove_if(L.texts.begin(), L.texts.end(), [&](HudText& A) { bool Cut = false; const double d = Row(A.y, Cut); A.alpha *= Fade(A.y); A.x += d; A.y += Roll(A.y); return Cut; }), L.texts.end());
+    for (size_t i = L.fills.size(); i-- > 0;)      // 高的底色（雷達那塊）也要切成一條一條，不然線歪了底還是方的
+    {
+      const HudFill& A = L.fills[i]; if (A.h < Step * 3) continue;
+      HudQuad Q; Q.p[0] = Q.p[6] = A.x; Q.p[2] = Q.p[4] = A.x + A.w; Q.p[1] = Q.p[3] = A.y; Q.p[5] = Q.p[7] = A.y + A.h; Q.a[0] = Q.a[1] = A.alpha; Q.col = A.col; L.quads.insert(L.quads.begin(), Q); L.fills.erase(L.fills.begin() + long(i));
+    }
     L.fills.erase(std::remove_if(L.fills.begin(), L.fills.end(), [&](HudFill& A) { bool Cut = false; const double c = A.y + A.h / 2, d = Row(c, Cut); A.alpha *= Fade(c); A.x += d; A.y += Roll(c); return Cut; }), L.fills.end());
     std::vector<HudQuad> Cut; Cut.reserve(L.quads.size() * 8);
     for (const HudQuad& A : L.quads)      // 塗滿的面切成一條一條，各自平移

@@ -90,6 +90,9 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #if AZRN_KIND == K_FLASH
 	Out = float4(AzrN_Out(c * ((1.0 - cv * 0.55) * (1.0 - hz))), 0.0);      // 光暈會透過雲：雲從裡面亮起來
 #else
+#if AZRN_KIND == K_SHELL || AZRN_KIND == K_WILSON
+	a *= AzrN_S(0.0, 2500.0, dist);      // 殼貼到鏡頭前時先淡掉：不然鏡頭穿過去那一格，蓋住整個畫面的前半面一下子沒了，整張換色（引爆後 11.6 秒、離 14 公里）
+#endif
 	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = float4(0.0, 0.0, 0.0, Out.a);
 #endif
 }
