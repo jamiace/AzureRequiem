@@ -6,6 +6,7 @@
 #include "Core/AzrFxCore.h"
 #include "Core/AzrPlanePath.h"
 #include "Flight/AzrFlightCore.h"
+#include "Game/AzrBgmCore.h"
 #include "Hud/AzrCombatHudCore.h"
 #include "Hud/AzrHudGlitch.h"
 #include "Input/AzrDualSense.h"
@@ -74,10 +75,13 @@ public:
 	void Knock(azr::AircraftState& Air, double Dt, bool bAfter);
 	/** 讀取時：把模型先畫一份看不見的 */
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
+	/** 現在該放第幾號配樂、音量幾倍 */
+	const azrbgm::Bgm& Bgm() const { return Tune; }
 	FString Report() const;      // 測試紀錄用的一行
 
 private:
 	void Events();
+	void StepBgm(); azrbgm::Bgm Tune, SavedTune;      // 打靶場裡不換曲，離開後接回去之前那一場的
 	void Rearm(azr::sim::UnitLoadout& L) const; FString Load[3] = {TEXT("MSL"), TEXT("QAAM"), TEXT("4AAM")};
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉

@@ -12,6 +12,7 @@
 #include "Game/AzrJetBridge.h"
 #include "HAL/PlatformTime.h"
 #include "Sim/AzrAIController.h"
+#include "Sim/AzrHudRange.h"
 #include "Sim/AzrTerrain.h"
 
 using namespace azr::sim;
@@ -46,7 +47,7 @@ void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(do
 
 void FAzrCombat::Reset(EAzrFight InMode)
 {
-	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (bRange && Sim && Mode != InMode) { Saved = MoveTemp(Sim); SavedMode = Mode; } else if (!bRange) Saved.Reset(); Mode = InMode;
+	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (bRange && Sim && Mode != InMode) { Saved = MoveTemp(Sim); SavedTune = Tune; SavedMode = Mode; } else if (!bRange) Saved.Reset(); Mode = InMode;
 	// 空戰的名單就是網頁版預設的（data/default-roster.json）：三架僚機、每波的機種和人數都照它，只有自己換成 F-14。劇情、地面單位還沒搬，所以是「一般模式」
 	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
 	 R.settings.story = false; R.settings.freeFlight = !bBattle; R.settings.mission = "D01"; Wrecks.Reset(); Paths.Reset(); HitStop = 0;
@@ -54,7 +55,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	Sim = MakeUnique<azr::sim::Sim>(R); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); };
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
-	if (!bRange) return;
+	if (!bRange) { Tune.Reset(); return; }
 	// 打靶場：彈數無限、沒有冷卻（src/game/Range.ts 開頭的說明）
 	Cheats& C = Sim->cheats; C.infMissiles = C.noMslCooldown = C.infFlares = C.noFlareCooldown = true; Sim->player->weapons->infiniteGun = true;
 	Range = MakeUnique<RangeMode>(*Sim); for (RangeTarget* T : Range->targets) Sim->ground.push_back(T);
@@ -80,7 +81,7 @@ void FAzrCombat::Carry(const FString (&Names)[3])
 void FAzrCombat::Leave()
 {
 	if (!Saved) { Reset(EAzrFight::Free); return; }
-	Range.Reset(); Sim = MoveTemp(Saved); Mode = SavedMode; Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Range.Reset(); Sim = MoveTemp(Saved); Tune = SavedTune; Mode = SavedMode; Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 }
 
 azr::sim::RangeMode::Spawn FAzrCombat::Spawn() const
@@ -123,7 +124,7 @@ void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::Contr
 		const double Far = FVector::Dist(D(W.p), Eye); if (nukeShockR(W.t) >= Far || nukeShockR(W.t + Dt) < Far) continue;
 		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.2 * K); Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds());
 	}
-	Sim->step(Dt); if (Range) Range->update(Dt); Events(); if (InBattle()) Planes(Dt);
+	Sim->step(Dt); if (Range) Range->update(Dt); else StepBgm(); Events(); if (InBattle()) Planes(Dt);
 }
 
 void FAzrCombat::SetAuto(bool bOn) { if (Sim && InBattle()) { if (!bOn) Sim->player->ai.reset(); else if (!Auto()) Sim->player->ai = std::make_unique<AIController>(Sim->player, Sim.Get(), 0, true); } }
@@ -169,6 +170,16 @@ void FAzrCombat::Planes(double Dt)
 }
 
 azrw::fx::Sim::Beam FAzrCombat::Beam(const Aircraft& A) const { const auto& L = A.weapons->laser; return {P(L.start), P(L.end), L.power, bHideMe && &A == Sim->player ? 120.0 : 0.0}; }
+
+/** 這一步的戰況交給換曲的規則 */
+void FAzrCombat::StepBgm()
+{
+	azrbgm::Now N; N.time = Sim->time; N.wave = Sim->wave; N.waves = int32(Sim->roster.waves.size()); N.over = !Sim->result.empty(); N.defeat = Sim->result == "defeat";
+	for (int32 I = N.waves; I-- > 0;) for (const UnitLoadout& U : Sim->roster.waves[I].units) if (U.pilot == "TYRANT") N.cerbWave = I + 1;
+	std::vector<Aircraft*> Foes; for (Aircraft* A : Sim->aircraft) if (A->active() && A->faction == "enemy" && A->wave == N.wave) { Foes.push_back(A); if (A->pilot == "TYRANT") N.tyrant = true; }
+	N.alive = int32(Foes.size()); N.escorts = N.alive - N.tyrant; N.onHud = anyInHud(*Sim->player, Foes);
+	const int32 Was = Tune.cue; Tune.Step(N); if (Tune.cue != Was) UE_LOG(LogTemp, Display, TEXT("配樂：%.1f 秒，%d 號換 %d 號（第 %d 波剩 %d 架）"), Sim->time, Was, Tune.cue, N.wave, N.alive);
+}
 
 void FAzrCombat::Events()
 {

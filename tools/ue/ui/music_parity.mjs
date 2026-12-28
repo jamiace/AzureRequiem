@@ -10,7 +10,7 @@ const { MusicPlayer } = await import(pathToFileURL(join(dir, 'm.mjs'))); const m
 m.onCueEnd = c => c === 9 ? [1, 10] : 0;
 for (let i = 0; i < 60 * 200; i++) {
   if (i === 0) m.play(7); if (i === 300) m.play(0, 1, .4); if (i === 324) m.play(1); if (i === 600) m.play(5); if (i === 1200) m.setDuck(true); if (i === 1500) m.setDuck(false);
-  if (i === 1800) m.setPaused(true); if (i === 1980) m.setPaused(false); if (i === 4200) m.volume = .3; if (i === 5400) m.play(9); if (i === 9000) m.play(11); if (i === 11400) m.play(0);
+  if (i === 1800) m.setPaused(true); if (i === 1980) m.setPaused(false); if (i === 4200) m.volume = .3; if (i === 5400) m.play(9); if (i === 9000) m.play(11); if (i === 11000) m.play(1, .6); if (i === 11400) m.play(0);
   m.update(1 / 60); if (i % 6 === 0) { const v = Array(13).fill(0); for (const t of m.tracks) v[+t.key - 1] += t.el.volume; got.push([i, ...v]); }
   for (const a of all) if (!a.paused && a.key) { a.currentTime += 1 / 60; if (a.currentTime >= a.duration) { if (a.loop) a.currentTime -= a.duration; else { a.paused = true; (a.h.ended || []).forEach(f => f()); } } }
   await null;

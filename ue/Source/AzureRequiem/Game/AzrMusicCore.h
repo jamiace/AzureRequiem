@@ -30,7 +30,7 @@ struct Want
 {
 	int cue = 0; double fade = 0;      // 要第幾號（0＝停）；fade＝指定淡換秒數，0＝照規則
 	int after = 0; double afterFade = XFade;      // 只播一次的曲子快播完時接第幾號，0＝不接
-	bool paused = false, duck = false; double volume = .6, master = 1;      // 網頁版設定的預設值
+	bool paused = false, duck = false; double volume = .6, master = 1, level = 1;      // 網頁版設定的預設值；level＝這一首的音量倍率（打輸時結尾那首 .6）
 	uint32_t serial = 0;      // 變了才算一次新的指令
 };
 
@@ -44,7 +44,7 @@ public:
 	/** 疊加到 Out（交錯雙聲道） */
 	void Render(const Want& W, float* Out, int Frames, double SR)
 	{
-		if (W.serial != Serial) { Serial = W.serial; Play(W.cue, W.fade); }
+		if (W.serial != Serial) { Serial = W.serial; Level = W.level; Play(W.cue, W.fade); }
 		Update(W, Frames / SR);
 		if (W.paused) return;
 		for (Track& t : tracks)
@@ -60,7 +60,7 @@ public:
 			t.pos += Frames / SR; if (t.loop && Len > 0) t.pos = std::fmod(t.pos, Len);
 		}
 	}
-	double Volume(const Want& W, const Track& t) const { return std::max(0.0, std::min(1.0, W.volume * W.master * t.gain * (t.target > 0 ? Duck : 1))); }
+	double Volume(const Want& W, const Track& t) const { return std::max(0.0, std::min(1.0, W.volume * W.master * t.gain * (t.target > 0 ? Duck * Level : 1))); }
 	/** 只走時間、不出聲（比對用） */
 	void Update(const Want& W, double dt)
 	{
@@ -70,7 +70,7 @@ public:
 			Track& t = tracks[i]; if (t.handed || t.target <= 0 || t.cue != cue) continue; const double L = Len(t); if (L <= 0) continue; const double Left = L - t.pos;
 			if (GetCue(cue).once)
 			{
-				if (L < 20 || Left > 12 || Left > W.afterFade) continue; t.handed = true; if (W.after && W.after != cue) { Play(W.after, std::max(.5, Left)); break; }
+				if (L < 20 || Left > 12 || Left > W.afterFade) continue; t.handed = true; if (W.after && W.after != cue) { Level = 1; Play(W.after, std::max(.5, Left)); break; }
 			}
 			else if (!t.loop && L > XFade * 2 && Left <= XFade) { t.handed = true; t.target = 0; t.fade = XFade; Start(cue, Next(t), 0, XFade); break; }      // Start 會動到 tracks，下一段再看其他首
 		}
@@ -96,6 +96,6 @@ private:
 	{
 		const std::vector<int>& L = GetCue(n).list; Track t{Open(L[size_t(idx)]), gain, 1, n, L[size_t(idx)], idx, false, L.size() < 2 && !GetCue(n).once, fade, 0, 0, 2, {0, 0}, {0, 0}}; if (t.src) tracks.push_back(t);
 	}
-	double Duck = 1; uint32_t Serial = 0; std::vector<float> Buf;
+	double Duck = 1, Level = 1; uint32_t Serial = 0; std::vector<float> Buf;
 };
 }  // namespace azrmus
