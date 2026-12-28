@@ -1366,9 +1366,9 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float4 L, float3 C)
 	// 所以只在這盞燈裡把浪放陡 4 倍，再扣掉平的海面本來就會有的那一份（D.z 的六成），浪背就是 0【提案】。離線前後對照：tools/ue/sea_flash
 	const float3 M = normalize(float3(N.x * 4.0, N.y * 4.0, N.z)), H = normalize(lerp(float3(0.0, 0.0, 1.0), M, 0.5));
 	const float face = max(dot(M, D) - D.z * 0.6, 0.0), spec = pow(max(dot(V, H * (2.0 * dot(D, H)) - D), 0.0), 30.0) * 2.0 * min(1.0, face * 6.0);
-	// 最亮壓在 1.1 倍全白；暗的地方顏色更飽和（橘），亮的地方是金黃。不然 Unreal 的底片曲線會洗成灰褐
+	// 最亮壓在 1.5 倍全白；暗的地方是橘、亮的地方是金黃，顏色都比網頁版的燈濃：Unreal 的底片曲線會把亮的顏色洗淡，照原色出來是土黃，像沙地
 	const float top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
-	float e = top * (q * q / d2 * 0.3183) * (face * 0.3 + spec) * View.PreExposure; e = e / (1.0 + e / 1.1); const float hot = e / 1.1;
-	return lerp(tint * tint, tint, hot * hot) * (e / View.PreExposure);
+	float e = top * (q * q / d2 * 0.3183) * (face * 0.3 + spec) * (0.5 * View.PreExposure); e = e / (1.0 + e / 1.5); const float hot = e / 1.5;
+	return lerp(tint * tint * tint, float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), hot * hot) * (e / View.PreExposure);
 }
 #endif  // !AZR_OCEAN_WAVE_ONLY
