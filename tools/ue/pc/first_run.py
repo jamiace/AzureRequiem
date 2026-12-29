@@ -101,6 +101,12 @@ def judge(rec, kind, pack, lim=None):
         sc = rec.get("scene") or {}
         for what, x in (("第一次開", g), ("第二次開", (rec.get("second") or {}).get("game") or {}), ("空戰和核爆", sc.get("game") or {})):
             if x.get("view") != "1920x1080": bad("%s不是用 1920×1080 量的（%s），記憶體和張數不算數" % (what, x.get("view")))
+            late = num(x, "late_shaders")
+            if late is None or late < 0: bad("%s沒有數到起飛後漏編幾次" % what)
+            elif late: bad("%s，起飛後還在編著色器，漏了 %d 次。第一次：%s" % (what, late, x.get("late_first") or "?"))
+        miss = num(g, "list_missing")
+        if miss is None or miss < 0: bad("沒有數到著色器名單少幾個")
+        elif miss: bad("著色器名單上有 %d 個在這一包裡找不到，引擎設定改過，名單要重記" % miss)
         if not rec.get("pc"): bad("沒寫是哪台電腦量的")
         if sc.get("exit_code") != 0: bad("空戰和核爆那一趟沒有正常離開")
         if sc.get("hours") != list(HOURS): bad("空戰和核爆沒有三個時刻都跑完（%s）" % sc.get("hours"))
@@ -254,7 +260,7 @@ def nuke(open_game, man_path, root, tmp, exe, say=print, beat=2.0, stuck=STUCK, 
 # ---------- 自我測試 ----------
 FAKE = r'''
 import json,os,sys,time
-f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"compile_mem_mb":3900,"slowest_sec":4,"peak_commit_mb":9000,"fps":60,"view":"1920x1080","compile_sec":-1,"fly_sec":0,"clean_exit":False}
+f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"list_missing":0,"late_shaders":0,"compile_mem_mb":3900,"slowest_sec":4,"peak_commit_mb":9000,"fps":60,"view":"1920x1080","compile_sec":-1,"fly_sec":0,"clean_exit":False}
 if "-AzrBattle" in sys.argv:
     t=[a for a in sys.argv if "TestCmd" in a][0].split("=",1)[1]
     for l in open(t,encoding="utf-8"):
@@ -280,7 +286,7 @@ def test():
     globals()["machine"] = lambda: "ROG"; lost, n = [], [0]; full = dict(LIMITS, shaders_most=1000, compile_sec=120, slowest_sec=5)
     def expect(name, why, want):
         n[0] += 1; ok = (not why) if want is None else any(want in x for x in why); print("  %s：%s%s" % ("擋住" if why else "放行", name, "" if ok else "　←不對 %s" % why)); ok or lost.append(name)
-    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"peak_commit_mb": 9000, "view": "1920x1080"}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"peak_commit_mb": 12000, "view": "1920x1080"}}, "version": "9", "game": {"slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "1920x1080", "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
+    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"late_shaders": 0, "peak_commit_mb": 9000, "view": "1920x1080"}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"late_shaders": 0, "peak_commit_mb": 12000, "view": "1920x1080"}}, "version": "9", "game": {"list_missing": 0, "late_shaders": 0, "slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "1920x1080", "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
     def but(d, **k):
         d = json.loads(json.dumps(d))
         for a, v in k.items():
@@ -296,6 +302,7 @@ def test():
     expect("比上一包慢兩成", worse(but(good, to_fly_sec=96), good)[0], "第一次開"); expect("比上一包大一成二", worse(but(good, size__bytes=1.68e9), good)[0], "裝好"); expect("每秒少兩成", worse(but(good, game__fps=48), good)[0], "每秒"); expect("差半成", worse(but(good, to_fly_sec=84), good)[0], None)
     if "沒量到" in line(good) or "沒量到" not in line({}): lost.append("那一行寫錯")
     expect("張數上限沒填", judge(good, "first", "p", dict(full, fps=None)), "還沒訂"); len(undecided(good)) == 3 and not undecided(good, full) or lost.append("未定的沒列出來")
+    expect("名單少 3 個", J(but(good, game__list_missing=3)), "名單"); expect("名單沒數到", J(but(good, game__list_missing=-1)), "沒有數到"); expect("飛行時漏編", J(but(good, game__late_shaders=2)), "起飛後還在編"); expect("核爆時才漏編", J(but(good, scene__game__late_shaders=1)), "起飛後還在編"); expect("漏編沒數到", J(but(good, game__late_shaders=None)), "漏編")
     expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 1.7 GB", J(but(good, size__bytes=1.7e9)), "裝好"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "不是全螢幕" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
     expect("裝好上限沒填", J(good, lim=dict(full, install_mb=None)), "還沒訂")
     expect("結束碼不是 0", J(but(good, exit_code=3)), "正常離開"); expect("沒走到正常離開", J(but(good, game__clean_exit=False)), "正常離開"); expect("手寫一個 ok 就想過", J({"format": "AzrGate1", "kind": "first", "ok": True}), "別包"); expect("跑到一半逾時", J(but(good, error="超過 3600 秒")), "停了")
