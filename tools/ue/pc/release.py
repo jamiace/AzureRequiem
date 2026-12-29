@@ -119,7 +119,7 @@ def gate(kind):
             for n, s in (("最白", max(late, key=lambda x: x[1])[0]), ("32秒", 32.0)) if late else ():
                 p = os.path.join(tmp, t, "jet_%05.2f.png" % (s + 1)); os.path.exists(p) and shutil.copy(p, os.path.join(keep, "核爆_%s_%s.png" % (fr.ZH[t], n)))
         for t in ("warm", *fr.TIMES): shutil.rmtree(os.path.join(tmp, t), ignore_errors=True)
-    p = os.path.join(dst, kind + ".json"); json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge(rec, kind, fr.man_sha(man)); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
+    p = os.path.join(dst, kind + ".json"); json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
     run(["node", wr, "r2", "object", "put", "azr-private/" + fr.key(kind, fr.man_sha(man)), "--file", p, "--remote", "--content-type", "application/json"], "傳紀錄"); say("紀錄傳好了"); sys.exit(2 if no else 0)
 
 def second(u):
