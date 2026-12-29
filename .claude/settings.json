@@ -4,7 +4,12 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "if": "Bash(git *)", "timeout": 20, "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/tools/ue/gate.py\" ] || python -X utf8 -I \"$CLAUDE_PROJECT_DIR/tools/ue/gate.py\" hook" }
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "timeout": 20,
+            "command": "P=python3; $P -c \"\" 2>/dev/null || P=python; $P -X utf8 -I \"$CLAUDE_PROJECT_DIR/tools/ue/gate.py\" hook || exit 2"
+          }
         ]
       }
     ]

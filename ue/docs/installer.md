@@ -36,7 +36,7 @@
 
 ## 出一版
 
-最省的做法是 `tools/ue/pc/release.py`：ROG 跑 `pack`（查導演沒在玩、裝舊版、打包、開起來拍畫面、上傳）→ 雲端 `r2_ue.py check --go` 並看畫面 → ROG 跑 `update`（更新、逐檔比、移除、收乾淨）。下面是同樣的事一步一步做。
+最省的做法是 `tools/ue/pc/release.py`：ROG 跑 `pack`（查導演沒在玩、裝舊版、打包、開起來拍畫面、上傳）→ ROG 跑 `first` 和 `nuke`（這一包真的像第一次那樣開過、飛過；核爆沒有整片死白，見 gate.md；少一份就換不上線）→ 雲端 `r2_ue.py check --go` 並看畫面 → ROG 跑 `update`（更新、逐檔比、移除、收乾淨）。下面是同樣的事一步一步做。
 
 1. ROG：`package_jet.ps1 -Ver <版本>`。
 2. ROG：`python -I tools\ue\pc\r2_ue.py send <切好的 download> <wrangler.js>`，斷了再跑一次會接著傳。

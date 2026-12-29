@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """Unreal 安裝版放上私人 bucket（azr-private/ue/…），分兩段，線上不會新舊混合：
   python -I r2_ue.py send <Make.exe 的輸出> <wrangler.js>   ROG：用已登入的 wrangler 傳分片，最後傳「等著上線」的清單。中途停掉再跑一次會接著傳
-  python -I r2_ue.py check [--go]                          雲端：逐片核對大小和 MD5，全對才換 ue/manifest.json。沒加 --go 只核對
+  python -I r2_ue.py check [--go]                          雲端：逐片核對大小和 MD5，全對、而且這一包有 release.py first 和 nuke 的過關紀錄，才換 ue/manifest.json。沒加 --go 只核對
   python -I r2_ue.py clean [--go]                          雲端：新版確認能玩以後，刪掉現在這版用不到的分片
 雲端用 Cloudflare API（環境已接好憑證，或環境變數 CLOUDFLARE_API_TOKEN，不寫進檔案）。裡面有導演的 F-14 模型，所以 check 會先確認 bucket 沒有公開網址。"""
 import concurrent.futures as cf, hashlib, json, os, subprocess, sys, time, urllib.parse, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr      # -I 不會自己找隔壁的檔
 sys.stdout.reconfigure(encoding="utf-8"); BUCKET, API = "azr-private", "https://api.cloudflare.com/client/v4/accounts"; NEXT, LIVE = "ue/next.json", "ue/manifest.json"
 
 def send(src, wr):
@@ -40,11 +41,22 @@ def listing(b):
         if not i.get("is_truncated") or not cur: return out
 key = lambda k: "/objects/" + urllib.parse.quote(k, safe="")
 
+def proofs(b, pack):
+    """這一包（認清單的 sha256）真的開過、核爆沒有整片死白的紀錄。讀不到就是沒有，沒有就是沒過"""
+    no = []
+    for kind in ("first", "nuke"):
+        try: rec = json.loads(call(b + key(fr.key(kind, pack)), raw=True))
+        except Exception as e: rec = None; print("讀不到 %s：%s" % (fr.key(kind, pack), e))
+        no += fr.judge(rec, kind, pack)
+    return no
+
 def check(go):
     b = base(); assert not call(b + "/domains/managed")["result"]["enabled"] and not call(b + "/domains/custom")["result"]["domains"], "這個 bucket 有公開網址，不可以放（有 F-14 模型）"
     have = listing(b); n = json.loads(call(b + key(NEXT), raw=True)); man = json.loads(n["manifest"]); want = {p["url"]: p["size"] for f in man["files"] for p in f["parts"]}; want[man["setup"]["url"]] = man["setup"]["size"]
     bad = [u for u, s in want.items() if u not in n["parts"] or have.get("ue/" + u) != (s, n["parts"][u][1])]; print("版本 %s：%d 片，%d 片不對%s" % (man["version"], len(want), len(bad), "：" + "、".join(bad[:5]) if bad else ""))
     if bad: raise SystemExit("沒有換清單，線上還是舊的")
+    no = proofs(b, hashlib.sha256(n["manifest"].encode()).hexdigest()); print("開過、核爆的紀錄：" + ("都過" if not no else "沒過\n  " + "\n  ".join(no)))
+    if no and go: raise SystemExit("沒有換清單，線上還是舊的。照上面補跑或修好，不要改關卡繞過")
     if go: d = n["manifest"].encode(); call(b + key(LIVE), d, "PUT"); assert call(b + key(LIVE), raw=True) == d, "清單讀回來不一樣"; print("上線了")
 
 def clean(go):
