@@ -59,7 +59,7 @@ RULES = {
     "R10": ("包裡沒有夾帶測試設定、存檔", ("安裝包要是乾淨的預設", None), "同上", "打包好、切片前", "放一個 azr_settings.json", "能跑"),
     "R11": ("沒有材質編不過", ("編不過的材質在遊戲裡是灰格子", None), "讀打包紀錄", "上傳前", "紀錄裡有 Failed to compile", "能跑"),
     "R12": ("不准跳過檢查", ("檢查被跳過就等於沒有檢查", None), "看 git 指令", "直接從 repo 開的 Claude Code；雲端 thread 不讀這個", "git commit --no-verify", "能跑"),
-    "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "做法和上限是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、編到一半當掉", "能跑"),
+    "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "做法和上限是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、編到一半當掉", "能跑"),
     "R21": ("核爆閃光過後沒有整片死白", ("0.60.4 夜裡引爆整片死白還是上線了；幾秒、幾成是我們訂的", None), "ROG 跑 release.py nuke：白天、日落、夜裡連續存圖到火光退完，量死白面積", "上線（r2_ue.py check --go）", "夜裡 12 秒後全白、只交停格", "能跑"),
     "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
     "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
@@ -188,7 +188,7 @@ def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
     c, g = [f for f in files if CRIT.match(f)], [f for f in files if GAME.match(f)]
     if c and g: bad.add("R31", where, "同時改了檢查標準（%s）和遊戲（%s）" % ("、".join(c[:3]), "、".join(g[:3])), OURS("誰改檢查標準，不能在同一次順便改遊戲（協調者 12-29 訂的）"), "分成兩個 commit：git restore --staged 其中一邊，先 commit 標準，再 commit 遊戲")
-UP, DOWN = ("shaders_most", "compile_sec", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec")
+UP, DOWN = ("shaders_most", "compile_sec", "peak_commit_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec")
 def looser(old, new):
     """old、new：讀檔的函式。機器看得出來的放寬：上限調鬆、規則少一條、多放行一個檔"""
     f, out = "tools/ue/pc/first_run.py", []; get = lambda t: dict(re.findall(r'^    "(\w+)":\s*(None|[\d.]+),', t, re.M)); a, b = get(old(f)), get(new(f))

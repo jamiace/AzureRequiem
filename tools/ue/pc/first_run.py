@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIMITS = {
     "shaders_most": None,       # 畫面上「還剩幾個」最多到幾個。等「修好遊戲編譯著色器時當掉」查完再訂
     "compile_sec": None,        # 從點下去到編完幾秒。同上
+    "peak_commit_mb": None,     # 遊戲最多要多少記憶體（MB）。導演的 Blade15 就是編著色器時記憶體用光才退出；ROG 記憶體比較夠，只看「ROG 沒當掉」會放過
     "fly_sec": 60,              # 編完以後至少飛幾秒（協調者 12-29 訂的一分鐘）
     "white_after_sec": 3.0,     # 引爆後幾秒內允許全白（閃光；程式自己 1.8 秒退完，12-29 白天的錄影到 3.1 秒才低於一成）【我們訂的】
     "white_most": .10,          # 之後每一張死白的面積不可以超過幾成（好的停格最多 .008）【我們訂的】
@@ -50,7 +51,7 @@ def judge(rec, kind, pack, lim=None):
         if not num(f, "new_bytes") or f["new_bytes"] <= 0: bad("著色器快取沒有長出新檔，看不出是全新狀態")
         if f.get("restored") is not True: bad("搬開的著色器快取沒有全部放回")
         if not num(g, "shaders_most"): bad("編了 0 個著色器，不像全新狀態")
-        cap("shaders_most", "要編幾個", "個"); cap("compile_sec", "編多久", "秒")
+        cap("shaders_most", "要編幾個", "個"); cap("compile_sec", "編多久", "秒"); cap("peak_commit_mb", "記憶體最高", "MB")
         if (num(g, "fly_sec") or 0) < lim["fly_sec"]: bad("只飛了 %g 秒，要 %g 秒" % (num(g, "fly_sec") or 0, lim["fly_sec"]))
         if g.get("clean_exit") is not True or rec.get("exit_code") != 0: bad("沒有正常離開（結束碼 %s）" % rec.get("exit_code"))
         return no
@@ -183,7 +184,7 @@ def nuke(open_game, man_path, root, tmp, exe, say=print, beat=2.0, stuck=STUCK, 
 # ---------- 自我測試 ----------
 FAKE = r'''
 import json,os,sys,time
-f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"compile_sec":-1,"fly_sec":0,"clean_exit":False}
+f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"peak_commit_mb":9000,"compile_sec":-1,"fly_sec":0,"clean_exit":False}
 w=lambda **k:(d.update(k),open(f+".t","w").write(json.dumps(d)),os.replace(f+".t",f),time.sleep(.12))
 w()
 if how!="cached": open(os.path.join(cache,"new.nvph"),"wb").write(b"x"*5000)
@@ -199,10 +200,10 @@ w(clean_exit=True)
 '''
 def test():
     import tempfile
-    lost, n = [], [0]; full = dict(LIMITS, shaders_most=1000, compile_sec=120)
+    lost, n = [], [0]; full = dict(LIMITS, shaders_most=1000, compile_sec=120, peak_commit_mb=12000)
     def expect(name, why, want):
         n[0] += 1; ok = (not why) if want is None else any(want in x for x in why); print("  %s：%s%s" % ("擋住" if why else "放行", name, "" if ok else "　←不對 %s" % why)); ok or lost.append(name)
-    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "restored": True}, "game": {"shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
+    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "restored": True}, "game": {"peak_commit_mb": 9000, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
     def but(d, **k):
         d = json.loads(json.dumps(d))
         for a, v in k.items():
@@ -213,7 +214,7 @@ def test():
     J = lambda rec, kind="first", lim=full, man="a" * 64: judge(rec, kind, man, lim)
     expect("完整的開啟紀錄", J(good), None); expect("沒有紀錄", J(None), "沒有紀錄"); expect("拿別包的紀錄（版本號一樣、內容不同）", J(good, man="b" * 64), "別包"); expect("拿核爆紀錄充當", J(but(good, kind="nuke")), "沒有紀錄")
     expect("沒核對過是同一包", J(but(good, same_files=None)), "同一包"); expect("快取沒清（沒長出新檔）", J(but(good, fresh__new_bytes=0)), "全新狀態"); expect("快取沒放回", J(but(good, fresh__restored=False)), "放回"); expect("只飛 59 秒", J(but(good, game__fly_sec=59)), "只飛了"); expect("沒進到飛行", J(but(good, game__fly_sec=None)), "只飛了")
-    expect("編到一半沒編完", J(but(good, game__compile_sec=-1)), "編多久"); expect("超過個數上限", J(but(good, game__shaders_most=4200)), "超過"); expect("超過時間上限", J(but(good, game__compile_sec=121)), "超過"); expect("上限還沒訂", J(good, lim=dict(full, shaders_most=None)), "還沒訂")
+    expect("編到一半沒編完", J(but(good, game__compile_sec=-1)), "編多久"); expect("超過個數上限", J(but(good, game__shaders_most=4200)), "超過"); expect("超過時間上限", J(but(good, game__compile_sec=121)), "超過"); expect("ROG 開得起來，但記憶體吃到 20 GB（0.60.5 那種）", J(but(good, game__peak_commit_mb=20000)), "超過"); expect("上限還沒訂", J(good, lim=dict(full, shaders_most=None)), "還沒訂")
     expect("結束碼不是 0", J(but(good, exit_code=3)), "正常離開"); expect("沒走到正常離開", J(but(good, game__clean_exit=False)), "正常離開"); expect("手寫一個 ok 就想過", J({"format": "AzrGate1", "kind": "first", "ok": True}), "別包"); expect("跑到一半逾時", J(but(good, error="超過 3600 秒")), "停了")
     film = [[i / 5, 1.0 if i < 8 else .005] for i in range(0, 741)]; nk = {"format": "AzrGate1", "kind": "nuke", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "runs": {t: {"hour": h, "frames": film} for t, h in TIMES.items()}}
     N = lambda rec: J(rec, "nuke"); expect("三個時刻都正常", N(nk), None)
