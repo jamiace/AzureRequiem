@@ -186,6 +186,13 @@ FLinearColor AAzrWeatherDirector::NukeDimNow() const
 	return FLinearColor(M(0), M(1), M(2), float(1.0 - K));
 }
 
+double AAzrWeatherDirector::NukeSea() const
+{
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
+	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeSeaK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
+	return K;
+}
+
 double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
 {
 	double Most = 0.0;

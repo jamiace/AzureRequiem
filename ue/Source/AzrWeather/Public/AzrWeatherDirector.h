@@ -65,6 +65,8 @@ public:
 	double IsleShadowFill() const;
 	double SunElevationDeg() const { return SunState.elevationDeg; }
 	/** 核爆的光蓋住整個場景多少（0＝沒有核爆，一切照舊；1＝全是核爆的光） */
+	/** 核爆時海的太陽高度走 17:45 那一套幾成（0＝照舊） */
+	double NukeSea() const;
 	double NukeLook() const { return 1.0 - double(NukeDimWas.A); }
 	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
 	double DisplayWhite() const;
