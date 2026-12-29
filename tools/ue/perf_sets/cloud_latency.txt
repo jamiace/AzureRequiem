@@ -1,0 +1,14 @@
+# 雲那 22～34 毫秒是「事情太多」還是「在等最長的那幾條視線」？（17:45、爆心 20 公里停格，沒核爆／5 秒／10 秒）只換開關，不用重編
+# 以前量到 CloudCS y0 17.49、y272 14.27：上半畫面分兩條橫帶，每條只算約 6 萬 5 千點。那麼少的點要 14 毫秒以上，懷疑顯示卡大半閒著等
+# 橫帶併成一條：畫出來一字不差；如果兩條現在是一前一後在等，整格應該少很多
+# 每點都算／四分之一：事情變 8 倍、2 倍，毫秒跟著變幾倍就知道閒著多少（只量時間，不是要改畫質）
+# 看整格時間；同時跑那組分項會重疊
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudPass.Tiles 4; azr.CloudPass.Async 0; azr.CloudPass.Sparse 1; azr.CloudPass.Stride 2; azr.CloudPass.Regroup 1
+set 橫帶一條: azr.CloudPass.Tiles 1; azr.CloudPass.Async 0; azr.CloudPass.Sparse 1; azr.CloudPass.Stride 2; azr.CloudPass.Regroup 1
+set 橫帶兩條: azr.CloudPass.Tiles 2; azr.CloudPass.Async 0; azr.CloudPass.Sparse 1; azr.CloudPass.Stride 2; azr.CloudPass.Regroup 1
+set 同時跑: azr.CloudPass.Tiles 1; azr.CloudPass.Async 1; azr.CloudPass.Sparse 1; azr.CloudPass.Stride 2; azr.CloudPass.Regroup 1
+set 四分之一: azr.CloudPass.Tiles 1; azr.CloudPass.Async 0; azr.CloudPass.Sparse 0; azr.CloudPass.Stride 2; azr.CloudPass.Regroup 1
+set 每點都算: azr.CloudPass.Tiles 4; azr.CloudPass.Async 0; azr.CloudPass.Sparse 0; azr.CloudPass.Stride 1; azr.CloudPass.Regroup 1
