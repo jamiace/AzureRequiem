@@ -134,7 +134,7 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 {
 	FNvOut R; R.C = float3(0.0, 0.0, 0.0); R.T = 1.0; R.D = 0.0; n = 0;
 	// 圓柱包住全部
-	const float cr = max(N.surgeR * 1.45 + N.surgeH, max(N.A + N.a * 1.7, N.Rb * 1.2)) + 0.3, zt = max(N.H + max(N.a * 2.7, N.Rb * 1.1 + N.a * 1.2), 0.5) + (N.t < 9.0 ? 0.5 : 0.0); const float qa = d.x * d.x + d.y * d.y, qb = e.x * d.x + e.y * d.y, qc = e.x * e.x + e.y * e.y - cr * cr, D = qb * qb - qa * qc; if (D <= 0.0) return R;
+	const float cr = max(N.surgeR * 1.45 + N.surgeH, max(N.A + N.a * 2.2, N.Rb * 1.2 + N.a * 0.6)) + 0.3, zt = max(N.H + max(N.a * 3.3, N.Rb * 1.1 + N.a * 1.8), 0.5) + (N.t < 9.0 ? 0.5 : 0.0); const float qa = d.x * d.x + d.y * d.y, qb = e.x * d.x + e.y * d.y, qc = e.x * e.x + e.y * e.y - cr * cr, D = qb * qb - qa * qc; if (D <= 0.0) return R;
 	float t0 = max(0.0, (-qb - sqrt(D)) / qa), t1 = min(tmax, (-qb + sqrt(D)) / qa); if (abs(d.z) > 1e-5) { const float a = -e.z / d.z, b = (zt - e.z) / d.z; t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b)); }
 	const float old = NvS(26.0, 75.0, N.u); float t = t0; const float soft = (0.05 + 0.08 * old) * N.a;      // 冷了以後邊緣慢慢變薄、透光，不然像剪紙貼上去（ROG 12-29）【提案】
 	const int oc = e.x * e.x + e.y * e.y > 256.0 ? 4 : 5;      // 16 公里外，第五層疙瘩比一點還小，算了也看不到
