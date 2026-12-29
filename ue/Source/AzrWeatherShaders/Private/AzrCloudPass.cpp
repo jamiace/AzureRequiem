@@ -843,6 +843,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	// 等一格，太陽、天空光都換好了，雲和引擎的拍攝整份重來一次；平常飛太陽一格動不到 3 度，不會進來
 	if (G.bSkyJump) { G.bSkyFull = true; Scene->RealTimeSlicedReflectionCapture.FirstFrameState = FScene::FRealTimeSlicedReflectionCapture::EFirstFrameState::INIT; UE_LOG(LogTemp, Display, TEXT("[AzrCloudPass] 時刻跳了：天空拍攝整份重來（太陽 %.1f 度）"), G.In.SunEl); }
 	G.bSkyJump = G.SkyEl > -900.f && FMath::Abs(G.In.SunEl - G.SkyEl) > 3.f; G.SkyEl = G.In.SunEl;
+	if (G.bSkyJump) G.bSkyFull = false;      // 跳的這一格不先重畫（下一格反正要整份重來）：總共還是只畫一次，換時刻不會停更久
 	FRDGTextureRef Sky = GB.RegisterExternalTexture(Scene->CapturedSkyRenderTarget); const int32 N = Sky->Desc.Extent.X;
 	const FVector Pos = Scene->SkyLight->CapturePosition;
 	C.CamM = FVector3f(Pos.Y * .01 - G.In.WindM.Y, Pos.X * .01 - G.In.WindM.X, Pos.Z * .01);
