@@ -692,7 +692,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{
-		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0 || bTestEye); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
+		Jet->SetNose(Chase.noseView); Jet->SetActorHiddenInGame(DeadFor >= 0 || (bTestEye && bReady)); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));

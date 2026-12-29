@@ -291,8 +291,11 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 				GShock = FVector2f(Rs, Rs < Far * .985 && S.Age < 25 ? .050f * float(FMath::Min(1.0, S.Age / .4) * (1.0 - S.Age / 25)) : 0.f); if (GVeil.Y > 0 || GVeil.Z > 0 || GShock.Y > 0) GGrade = FMath::Min(GGrade, .998f);
 			}
 		}
-		if (S.bWarm) { GGrade = .998f; GVeil = FVector4f(9, 1e-6f, 0, 0); GShock = FVector2f(1, 1e-9f); }
-		else if (CVarShow.GetValueOnRenderThread() <= 0) continue;
+		// 讀取時關掉 CloudNoAA 的那幾格，核爆調色也要關：兩步都會換掉場景圖，有一步在，引擎就不用 TSR 的半尺寸圖，格式 26 的 FBloomSetupPS 建不到
+		static IConsoleVariable* const NoAa = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudPass.NoAA"));
+		if (S.bWarm && NoAa && NoAa->GetInt() <= 0) GGrade = 1.f;
+		else if (S.bWarm) { GGrade = .998f; GVeil = FVector4f(9, 1e-6f, 0, 0); GShock = FVector2f(1, 1e-9f); }
+		if (!S.bWarm && CVarShow.GetValueOnRenderThread() <= 0) continue;
 
 		const float Lift = float(std::pow(1.0 / FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam), azrw::NukeDayAt(G.SunDir.Z, S.Age)), .1, 1.0), 1.0 / 2.2)) * 1.12f;
 		const auto Draw = [&](EKind Kind, const azrw::NukeShape& Q, float Side = 0.f)      // Side：1＝只畫朝鏡頭的那一半、-1＝只畫背面那一半、0＝全畫
