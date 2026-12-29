@@ -37,12 +37,12 @@ def listed():
 
 class Game:
     """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
-    def __init__(self, root, *args):
+    def __init__(self, root, *args, quiet=True):
         self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
         if not r: raise NoScreen()
         w = min(1280, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
         si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4      # 4＝顯示但不啟用
-        subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", "-nosound", "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=root, startupinfo=si)
+        subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=root, startupinfo=si)
         while not self.h:
             if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
             time.sleep(.3)
@@ -64,6 +64,11 @@ class Game:
         p = os.path.join(TEST, "畫面", name + ".jpg"); os.makedirs(os.path.dirname(p), exist_ok=True)
         cs = "using System;using System.Drawing;using System.Runtime.InteropServices;public class S{[DllImport(\"user32.dll\")]static extern bool PrintWindow(IntPtr h,IntPtr d,uint f);[DllImport(\"user32.dll\")]static extern bool GetWindowRect(IntPtr h,int[] r);[DllImport(\"user32.dll\")]static extern bool SetProcessDPIAware();public static void Go(long w,string p){SetProcessDPIAware();var h=new IntPtr(w);var r=new int[4];GetWindowRect(h,r);using(var b=new Bitmap(r[2]-r[0],r[3]-r[1])){using(var g=Graphics.FromImage(b)){var d=g.GetHdc();PrintWindow(h,d,2);g.ReleaseHdc(d);}b.Save(p,System.Drawing.Imaging.ImageFormat.Jpeg);}}}"
         run(["powershell", "-NoProfile", "-Command", "Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition '%s'; [S]::Go(%d,'%s')" % (cs, self.h, p)], "拍畫面"); say("拍了 " + name)
+    def heard(self, what):
+        """聽 8 秒：有沒有聲音要當場知道，沒聲音就不上傳"""
+        exe = os.path.join(TEST, "Hear.exe"); csc = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+        if not os.path.exists(exe): run([csc, "/nologo", "/codepage:65001", "/out:" + exe, os.path.join(HERE, "Hear.cs")], "編聽聲音的小程式")
+        v = float(run([exe, str(self.pid), "8"], "聽聲音").strip()); say("%s最大音量 %.4f：%s" % (what, v, "有聲音" if v > .001 else "沒有聲音")); return v > .001
     def wait(self, s): time.sleep(max(0, self.t + s - time.time()))
     def close(self):
         self.u.PostMessageW(ctypes.c_void_p(self.h), 0x10, None, None)      # WM_CLOSE，跟按視窗的 X 一樣
@@ -110,11 +115,12 @@ def look(root):
     """標題照玩家的開法；飛行、打靶場用測試參數自己飛、自己存圖（含抬頭顯示），不用按鍵"""
     d = os.path.join(TEST, "畫面")
     try:
-        g = Game(root); g.wait(35); g.shot("1_標題"); g.close()
+        g = Game(root, quiet=False); g.wait(35); ok = g.heard("標題曲"); g.shot("1_標題"); g.close()
         for name, more in (("2_飛行", []), ("3_打靶場", ["-AzrRange", "-AzrGunTest=pad"])):
-            t = os.path.join(TEST, "原圖", name); os.makedirs(t, exist_ok=True); g = Game(root, "-AzrUnfocused", "-AzrStickTest", "-AzrTestShots=" + t, *more); g.wait(50); g.close(); f = sorted(glob.glob(os.path.join(t, "*.png"))); say("%s 存了 %d 張" % (name, len(f)))
+            t = os.path.join(TEST, "原圖", name); os.makedirs(t, exist_ok=True); g = Game(root, "-AzrUnfocused", "-AzrStickTest", "-AzrTestShots=" + t, *more, quiet=False); g.wait(35); ok = g.heard(name[2:] + "的聲音") and ok; g.wait(50); g.close(); f = sorted(glob.glob(os.path.join(t, "*.png"))); say("%s 存了 %d 張" % (name, len(f)))
             for k, x in enumerate(f[i * (len(f) - 1) // 3] for i in range(4 if len(f) > 3 else 0)): shutil.copy(x, os.path.join(d, "%s_%d.png" % (name, k)))
-    except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面還沒看")
+    except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面和聲音都還沒確認"); return
+    if not ok and "--no-sound-ok" not in sys.argv: say("有一段沒有聲音，不上傳。確定不是電腦靜音或沒接喇叭，才加 --no-sound-ok 重跑"); sys.exit(1)
 
 def shots(wr):
     for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.*"))):
