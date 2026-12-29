@@ -19,8 +19,8 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	// 蘑菇雲上面留下的兩圈震波環：震波掃過高空那層濕空氣，凝出兩圈又扁又寬的薄雲，留在原來的高度，蘑菇頭從底下升上來（導演 12-29 15:50；樣子照 Castle Bravo 第 36.6 秒）。低的那圈繞在蘑菇頭外面，高的那圈在頭頂上；慢慢變寬、變淡，120 秒散完【提案：高度、半徑、停留多久】
 	for (int i = 0; i < 2; i++)
 	{
-		const double z = alt + (i ? 11200.0 : 8700.0), R0 = i ? 5200.0 : 7700.0, t0 = std::pow(std::hypot(z - alt, R0) / 2400.0, 1.0 / .72), x = t - t0; if (x <= 0.0 || t >= 120.0) continue; const double g = 1.0 - std::exp(-x / 25.0);
-		NukeShape& s = o.ring[i]; set(s, z, R0 * (.92 + .26 * g), (i ? 150.0 : 190.0) * (.7 + .8 * g), (i ? 1300.0 : 1750.0) * (.6 + .7 * g));
+		const double z = alt + (i ? 10400.0 : 7700.0), R0 = i ? 5900.0 : 8600.0, t0 = std::pow(std::hypot(z - alt, R0) / 2400.0, 1.0 / .72), x = t - t0; if (x <= 0.0 || t >= 120.0) continue; const double g = 1.0 - std::exp(-x / 25.0);
+		NukeShape& s = o.ring[i]; set(s, z, R0 * (.92 + .26 * g), (i ? 220.0 : 280.0) * (.7 + .8 * g), (i ? 1500.0 : 2000.0) * (.6 + .7 * g));
 		const double T = NukeGlowT(t); k(s.k0, DisturbSmooth(x / 2.5) * (1.0 - DisturbSmooth((t - 50.0) / 70.0)), i * 5.3 + t * .006, (.3 + .7 * std::exp(-std::max(0.0, T - 5.0) / 9.0)) * NukeLeft(t));
 	}
 	if (t >= 25.0) return o;
