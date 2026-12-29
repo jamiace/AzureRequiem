@@ -144,6 +144,8 @@ class FAzrNukeGradePS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, Burst)
 		SHADER_PARAMETER(FVector2f, Shock)
 		SHADER_PARAMETER(FIntVector4, DepthRect)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DistTex)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -163,7 +165,7 @@ TRefCountPtr<IPooledRenderTarget> GNoise;      // 疙瘩的雜訊，算一次一
 constexpr int32 kVolStep = 2;
 struct FNukeVol { FVector PosM; double Age = 0; FRDGTextureRef Col = nullptr, Far = nullptr; FIntPoint Size; };
 // 同一格裡先做好、後面還要用的東西。放在這一格自己的黑板上，格子結束就跟著丟：以前記在全域、用 GB 的位址認是不是同一格，位址會重複，拿到上一格的圖就當掉（ROG 12-29）
-struct FAzrNukeFrame { struct FOne { const FSceneView* View = nullptr; TArray<FNukeVol> Vol; FRDGTextureRef Depth = nullptr; FIntRect Rect; TUniformBufferRef<FViewUniformShaderParameters> Ub; }; TArray<FOne> Views; };      // Depth：震波扭曲不可以動到飛機
+struct FAzrNukeFrame { struct FOne { const FSceneView* View = nullptr; TArray<FNukeVol> Vol; FRDGTextureRef Depth = nullptr, Cloud = nullptr, Dist = nullptr; FIntRect Rect; TUniformBufferRef<FViewUniformShaderParameters> Ub; }; TArray<FOne> Views; };      // Depth、Cloud、Dist：震波扭曲不可以動到飛機和比震波近的雲
 }  // namespace
 RDG_REGISTER_BLACKBOARD_STRUCT(FAzrNukeFrame)
 namespace
@@ -211,7 +213,7 @@ FScreenPassTexture GradePass(FRDGBuilder& GB, const FSceneView& View, const FPos
 	X->In = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(In)); X->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Out));
 	X->Grade = GGrade; X->Veil = GVeil; X->Burst = GBurst; X->Shock = GShock;
 	const FAzrNukeFrame::FOne& Q = Frame(GB, View); X->View = Q.Depth ? Q.Ub : View.ViewUniformBuffer; if (!Q.Depth) X->Shock.Y = 0.f;
-	X->SceneDepth = Q.Depth ? Q.Depth : GSystemTextures.GetBlackDummy(GB); X->DepthRect = FIntVector4(Q.Rect.Min.X, Q.Rect.Min.Y, Q.Rect.Width(), Q.Rect.Height());
+	X->SceneDepth = Q.Depth ? Q.Depth : GSystemTextures.GetBlackDummy(GB); X->DepthRect = FIntVector4(Q.Rect.Min.X, Q.Rect.Min.Y, Q.Rect.Width(), Q.Rect.Height()); const bool bCloud = Q.Cloud && Q.Dist; X->CloudTex = bCloud ? Q.Cloud : GSystemTextures.GetWhiteDummy(GB); X->DistTex = bCloud ? Q.Dist : GSystemTextures.GetWhiteDummy(GB);
 	const FMatrix& Pj = View.ViewMatrices.GetProjectionMatrix(); X->RayF = FVector3f(View.GetViewDirection()); X->RayR = FVector3f(View.GetViewRight() / Pj.M[0][0]); X->RayU = FVector3f(View.GetViewUp() / Pj.M[1][1]); X->RenderTargets[0] = Out.GetRenderTargetBinding();
 	FPixelShaderUtils::AddFullscreenPass(GB, GetGlobalShaderMap(View.GetFeatureLevel()), RDG_EVENT_NAME("AzrNukeGrade"), TShaderMapRef<FAzrNukeGradePS>(GetGlobalShaderMap(View.GetFeatureLevel())), X, Out.ViewRect);
 	return FScreenPassTexture(Out);
@@ -254,7 +256,7 @@ FRDGTextureRef AzrNukeFront(FRDGBuilder& GB, const FSceneView& View, const TUnif
 FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUniformBufferRef<FViewUniformShaderParameters>& ViewUB, FRDGTextureRef Color, FRDGTextureRef Depth, FRDGTextureRef Cloud, FRDGTextureRef Dist, const FIntRect& R, const FVector& CamCm, bool bCover, FRDGTextureRef CloudFront)
 {
 	if (G.Shots.Num() == 0) return nullptr;
-	{ FAzrNukeFrame::FOne& Q = Frame(GB, View); Q.Depth = Depth; Q.Rect = R; Q.Ub = ViewUB; }
+	{ FAzrNukeFrame::FOne& Q = Frame(GB, View); Q.Depth = Depth; Q.Cloud = Cloud; Q.Dist = Dist; Q.Rect = R; Q.Ub = ViewUB; }
 	// 煙透過去幾成：雲、煙不套抗鋸齒（azr.CloudPass.NoAA）時，最後要知道哪裡是煙
 	FRDGTextureRef const Cover = bCover ? GB.CreateTexture(FRDGTextureDesc::Create2D(Color->Desc.Extent, PF_R8G8, FClearValueBinding(FLinearColor(1.f, 0.f, 0.f, 0.f)), TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeCover")) : nullptr; if (Cover) AddClearRenderTargetPass(GB, Cover, FLinearColor(1.f, 0.f, 0.f, 0.f));      // r＝背景透過去幾成、g＝幾成是火
 	RDG_EVENT_SCOPE_STAT(GB, AzrNuke, "AzrNuke");

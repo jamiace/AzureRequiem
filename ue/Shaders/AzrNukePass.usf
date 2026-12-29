@@ -128,6 +128,14 @@ float4 Burst;      // 爆心離鏡頭（m，世界座標）、w＝鏡頭離海�
 float2 Shock;      // 震波半徑（m）、扭曲多強
 Texture2D SceneDepth;
 int4 DepthRect;      // 深度圖上這個畫面的左上角、寬高
+Texture2D CloudTex;      // 雲（a＝透過幾成）和雲離鏡頭多遠（m），從 (0,0) 開始放；沒有雲時是 1×1 全白
+Texture2D<float> DistTex;
+// 這一點擋在震波前面的雲有幾成：雲不寫深度，只看深度的話，近的大雲也會被折，邊上切出一條直的裂縫（推雲組 12-29）
+float AzrN_NearCloud(float2 uv, float along)
+{
+	uint2 n; CloudTex.GetDimensions(n.x, n.y); float w = 0.0; const int2 o[5] = { int2(0, 0), int2(3, 1), int2(-1, 3), int2(-3, -1), int2(1, -3) };      // 取五點平均，雲邊才不會一格折、一格不折
+	for (int i = 0; i < 5; i++) { const int3 p = int3(clamp(int2(saturate(uv) * (DepthRect.zw - 1)) + o[i], 0, int2(n) - 1), 0); w += (1.0 - saturate(CloudTex.Load(p).a)) * smoothstep(1.0, 0.75, DistTex.Load(p) / max(along, 1.0)); } return w * 0.2;
+}
 // 這一點比震波近（飛機、近處的山）：不跟著扭曲
 bool AzrN_Near(float2 uv, float along) { const float3 f = normalize(RayF), d = normalize(RayF + RayR * (uv.x * 2.0 - 1.0) + RayU * (1.0 - uv.y * 2.0)); return ConvertFromDeviceZ(max(SceneDepth.Load(int3(DepthRect.xy + int2(saturate(uv) * (DepthRect.zw - 1)), 0)).r, 1e-12)) * 0.01 < 0.6 * along * dot(d, f); }
 void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
@@ -137,8 +145,9 @@ void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (Shock.y > 0.0)      // 震波是一層被壓緊的空氣：視線擦過殼邊時光被折一下，後面的海平線、雲、島跟著錯開
 	{
 		const float along = dot(Burst.xyz, d); const float3 off = d * along - Burst.xyz; const float b = length(off), w = 90.0 + 0.030 * Shock.x, x = (b - Shock.x) / w;
-		const float k = Shock.y * (x * exp(-x * x) - (x < 0.0 ? 0.22 * exp(x * 0.35) * (1.0 - exp(-x * x)) : 0.0)) * step(0.0, along) * smoothstep(-300.0, 200.0, d.z * along + Burst.w); const float3 o = off / max(b, 1.0);
-		const float2 to = uv + float2(dot(o, RayR) / max(dot(RayR, RayR), 1e-6), -dot(o, RayU) / max(dot(RayU, RayU), 1e-6)) * k;
+		float k = Shock.y * (x * exp(-x * x) - (x < 0.0 ? 0.22 * exp(x * 0.35) * (1.0 - exp(-x * x)) : 0.0)) * step(0.0, along) * smoothstep(-300.0, 200.0, d.z * along + Burst.w) * (1.0 - AzrN_NearCloud(uv, along)); const float3 o = off / max(b, 1.0);
+		float2 to = uv + float2(dot(o, RayR) / max(dot(RayR, RayR), 1e-6), -dot(o, RayU) / max(dot(RayU, RayU), 1e-6)) * k;
+		to = lerp(to, uv, AzrN_NearCloud(to, along));      // 折過去會讀到近的雲：那幾成不折
 		if (abs(k) > 1e-5 && !AzrN_Near(uv, along) && !AzrN_Near(to, along)) uv = to;
 	}
 	Out = InTex.SampleLevel(InSmp, clamp(uv, 0.001, 0.999) * In_UVViewportSize + In_UVViewportMin, 0.0);
