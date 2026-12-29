@@ -353,7 +353,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, Regroup)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
 	END_SHADER_PARAMETER_STRUCT()
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FRing>() && (D.Get<FCube>() || D.Get<FStats>())); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) <= 1; }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_CLOUD"), 1); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudCS, "/Project/AzrWeather/AzrCloudPass.usf", "CloudCS", SF_Compute);
@@ -1722,4 +1722,17 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];
 		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Map.SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }
 	});
+}
+
+// 雲步進一份要編十幾秒（ROG），沒開的功能不編：變形 azr.CloudFlow（預設關）、核對用的統計 azr.CloudPass.Stats
+bool AzrCloudPassUnused(const FShaderType* T, int32 Id)
+{
+	const auto On = [](const TCHAR* Name, float Off) { const IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Name); return C && C->GetFloat() > Off; };
+	const bool bNoFlow = !On(TEXT("azr.CloudFlow"), 0.f) && !On(TEXT("azr.CloudFlow.HoldMin"), -.5f), bNoStats = CVarStats.GetValueOnAnyThread() <= 0;
+	if (T == &FAzrCloudFlowCS::GetStaticType()) return bNoFlow;
+	if (T == &FAzrCloudCS::GetStaticType()) { const FAzrCloudCS::FPermutationDomain D(Id); return (bNoFlow && D.Get<FAzrCloudFlowDim>()) || (bNoStats && D.Get<FAzrCloudCS::FStats>()); }
+	if (T == &FAzrCloudLightCS::GetStaticType()) return bNoFlow && FAzrCloudLightCS::FPermutationDomain(Id).Get<FAzrCloudFlowDim>();
+	if (T == &FAzrCloudMidCS::GetStaticType()) return bNoFlow && FAzrCloudMidCS::FPermutationDomain(Id).Get<FAzrCloudFlowDim>();
+	if (T == &FAzrCloudProbeCS::GetStaticType()) return bNoFlow && FAzrCloudProbeCS::FPermutationDomain(Id).Get<FAzrCloudFlowDim>();
+	return false;
 }

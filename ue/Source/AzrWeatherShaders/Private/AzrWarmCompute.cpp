@@ -1,5 +1,6 @@
 #include "AzrWarmCompute.h"
 
+#include "AzrCloudPass.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "RenderingThread.h"
@@ -21,7 +22,7 @@ int32 AzrWarmComputeNum()
 	{
 		FShaderType* T = *It;
 		if (!T->GetGlobalShaderType() || T->GetFrequency() != SF_Compute || !FString(T->GetName()).StartsWith(TEXT("FAzr"))) continue;
-		for (int32 P = 0; P < T->GetPermutationCount(); P++) if (Map->HasShader(T, P)) List.Add({T, P});
+		for (int32 P = 0; P < T->GetPermutationCount(); P++) if (Map->HasShader(T, P) && !AzrCloudPassUnused(T, P)) List.Add({T, P});
 	}
 	return List.Num();
 }
