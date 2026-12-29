@@ -18,6 +18,7 @@ $Dst = "$Out\$Ver"; if (Test-Path $Dst) { throw "已經有 $Dst：換一個版�
 if (!$Game) {
 # 專案裡的程式、著色器、設定要和 git 同一版（DefaultEngine.ini 除外：Unreal 會自己改，不比、不印）
 foreach ($D in "Source", "Shaders", "Config") { foreach ($F in git -C $Repo ls-files "ue/$D") { if ($F -like "*DefaultEngine.ini") { continue }; $A = "$Repo\$F"; $B = "$Wt\$F"; if (!(Test-Path $B) -or (Get-FileHash $A).Hash -ne (Get-FileHash $B).Hash) { throw "$F 和 git 那份不同，會新舊混在一起" } } }
+if ((Get-FileHash "$Repo\ue\AzureRequiem.uproject").Hash -ne (Get-FileHash "$Wt\ue\AzureRequiem.uproject").Hash) { throw "AzureRequiem.uproject 和 git 那份不同（用不到的外掛會再包進去），先複製過去、重編" }
 # DefaultEngine.ini 不逐字比，但 git 那份的每一行設定都要在，不然會少掉後來加的修正
 $Eng = @(Get-Content "$Wt\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() }); $Miss = @(Get-Content "$Repo\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and !$_.StartsWith(";") -and !($Eng -contains $_) }); if ($Miss.Count) { throw "專案的 DefaultEngine.ini 少了：$($Miss -join '、')" }
 if (!(Test-Path "$Repo\ue\Source\AzureRequiem\Game\AzrLoadCore.h")) { throw "這一版還沒有讀取進度條（AzrLoadCore.h），不打包" }
@@ -41,6 +42,7 @@ try {
 } finally { [IO.File]::WriteAllBytes($Ini, $Keep) }
 $Game = "$Dst\Windows"
 foreach ($P in $Loose) { $T = "$Game\AzureRequiem\" + $P[1]; New-Item -ItemType Directory -Force (Split-Path $T) | Out-Null; Copy-Item $P[0] $T }
+Get-ChildItem $Game -Recurse -Filter "d3d12SDKLayers.dll" | Remove-Item -Force      # 引擎打包自己帶的除錯檔，只有開 -d3ddebug 才讀（gate.py R23 會擋）
 Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "package", $Game)      # 真的包裡有沒有聲音、配樂、敵機，有沒有夾帶設定檔
 Set-Content "$Game\版本.txt" "版本 $Ver`r`n程式 $(git -C $Repo rev-parse HEAD)" -Encoding UTF8
 }

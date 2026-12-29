@@ -72,7 +72,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	if (bTrueSunWas && SunLight && MoonLight)
 	{
 		const bool bSkip = CVarNightSkip.GetValueOnGameThread() > 0;
-		const bool bSunCast = !bSkip || LastSunSurf > 0.f, bMoonCast = !bSkip || LastMoonSpec > 0.f;
+		const bool bSunCast = !bSkip || LastSunSurf > 0.f, bMoonCast = !bSkip || LastMoonSpec > 0.f || WarmNight();
 		if (bool(SunLight->CastShadows) != bSunCast) SunLight->SetCastShadows(bSunCast);
 		if (bool(MoonLight->CastShadows) != bMoonCast) MoonLight->SetCastShadows(bMoonCast);
 	}
@@ -180,7 +180,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	const float Contact = IsleShadowReplacesCasters() ? 100.f * FMath::Clamp(CVarContact.GetValueOnGameThread(), 0.f, 200.f) : 0.f;
 	for (UDirectionalLightComponent* Li : {SunLight.Get(), MoonLight.Get()})
 		if (Li && Li->ContactShadowLength != Contact) { Li->ContactShadowLengthInWS = true; Li->ContactShadowLength = Contact; Li->MarkRenderStateDirty(); }
-	const bool bHave = IsleSh && IsleSh->bHave, bMoonCloud = bSunShadowOn && IsleMoonMid && CloudShadowFromMoon(), bMoon = (bHave && !IsleSh->bSun) || bMoonCloud;
+	const bool bHave = IsleSh && IsleSh->bHave, bMoonCloud = bSunShadowOn && IsleMoonMid && CloudShadowFromMoon(), bMoon = (bHave && !IsleSh->bSun) || bMoonCloud || (WarmNight() && GFrameCounter % 8 >= 4 && IsleMoonMid);      // 讀取時前 4 格不掛材質、後 4 格掛：天亮換光那一下月光會有一格是沒掛的
 	ApplyIsleShadow(SunShadowMid, true);
 	ApplyIsleShadow(IsleMoonMid, false);
 	if (IsleMoonMid)
@@ -210,7 +210,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 			MoonGroundLight->SetLightFunctionDisabledBrightness(1.f);
 			MoonGroundLight->MarkRenderStateDirty();
 		}
-		const bool bCast = !(bHave && !IsleSh->bSun);      // 山影圖沒開時用引擎的影子
+		const bool bCast = !(bHave && (!IsleSh->bSun || WarmNight()));      // 山影圖沒開時用引擎的影子
 		if (bool(MoonGroundLight->CastShadows) != bCast) MoonGroundLight->SetCastShadows(bCast);
 	}
 }

@@ -1796,11 +1796,12 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	Aim(SunLight, SunState.azimuthDeg, T.sunElevationDeg, LastSunRot);
 	SunLight->SetIntensity(F(T.sunLux));
 	CloudK(SunLight, T.sunElevationDeg, LastSunCloudK);
-	const bool bMoon = T.moonLux > 0.0;
-	Aim(MoonLight, MoonState.azimuthDeg, MoonState.elevationDeg, LastMoonRot);
+	const bool bWarmMoon = WarmNight(); const double WarmLux = bWarmMoon ? .05 : 0.0;      // 再小引擎就當成全黑、整盞跳過（FLinearColor::IsAlmostBlack 約 .003）
+	const bool bMoon = T.moonLux > 0.0 || bWarmMoon;
+	Aim(MoonLight, MoonState.azimuthDeg, bWarmMoon ? FMath::Max(MoonState.elevationDeg, 20.0) : MoonState.elevationDeg, LastMoonRot);
 	if (MoonLight->IsVisible() != bMoon) MoonLight->SetVisibility(bMoon);
 	const double MoonMax = azrw::kTrueSunMoonColor[2];      // 燈的顏色存不下大於 1 的值：除下來乘進照度
-	MoonLight->SetIntensity(F(T.moonLux * MoonMax));
+	MoonLight->SetIntensity(F(FMath::Max(T.moonLux, WarmLux) * MoonMax));
 	CloudK(MoonLight, MoonState.elevationDeg, LastMoonCloudK);
 	// 引擎給海、島、飛機的直射只看海平面的大氣，太陽沉下去以後還會紅好幾分鐘：照太陽盤露出幾成收掉。雲和天空不吃這兩個值
 	const auto Surf = [bFirst](UDirectionalLightComponent* L, double V, float& Last)
@@ -1817,7 +1818,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		// 地面的月光換成另一盞燈：同一個月亮的方向和顏色，不進大氣和雲（引擎把 DiffuseScale 夾在 1，不能直接乘大）
 		const bool bGround = CVarMoonGround.GetValueOnGameThread() > 0;
 		const double Own = bGround ? T.moonGroundK : 0.0;
-		const float K = F(FMath::RoundToDouble(T.moonOnSea * (1.0 - Own) * 256.0) / 256.0), Spec = F(FMath::RoundToDouble(T.moonOnSea * 256.0) / 256.0);
+		const float K = FMath::Max(F(FMath::RoundToDouble(T.moonOnSea * (1.0 - Own) * 256.0) / 256.0), bWarmMoon ? .5f : 0.f), Spec = F(FMath::RoundToDouble(T.moonOnSea * 256.0) / 256.0);
 		if (bFirst || K != LastMoonSurf || Spec != LastMoonSpec)
 		{
 			SetFloatByName(MoonLight, TEXT("DiffuseScale"), K);
@@ -1841,9 +1842,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			MoonGroundLight->SetAbsolute(true, true, true);
 			MoonGroundLight->RegisterComponent();
 		}
-		const bool bShow = bGround && T.moonGroundLux > 1e-4;
+		const bool bShow = bGround && (T.moonGroundLux > 1e-4 || bWarmMoon);
 		if (MoonGroundLight->IsVisible() != bShow) MoonGroundLight->SetVisibility(bShow);
-		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(T.moonGroundLux * MoonMax * FMath::Max(0.f, CVarMoonGroundRatio.GetValueOnGameThread()) / 8.4)); }
+		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(FMath::Max(T.moonGroundLux * FMath::Max(0.f, CVarMoonGroundRatio.GetValueOnGameThread()) / 8.4, WarmLux) * MoonMax)); }
 	}
 	TrueSunOnSea = F(T.sunOnSea);
 	if (const int32 ByH = CVarSunByHeight.GetValueOnGameThread() > 0 ? 1 : 0; bFirst || ByH != LastSunByHeight)
@@ -1959,7 +1960,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	const double GradeEl = SunState.elevationDeg + (3.8 - SunState.elevationDeg) * (1.0 - NukeDimWas.A);      // 核爆時調色也走到 17:45 那一套（3.8 度），不然白天、夜裡的淡反差會把金橘洗白
+	const double GradeEl = bWarmNuke ? (WarmNight() ? 3.8 : 60.0)      // 讀取時傍晚、白天的調色輪流用：局部曝光只有傍晚和核爆才開，不先畫，引爆或飛到日落那一格會臨時編
+		: SunState.elevationDeg + (3.8 - SunState.elevationDeg) * (1.0 - NukeDimWas.A);      // 核爆時調色也走到 17:45 那一套（3.8 度），不然白天、夜裡的淡反差會把金橘洗白
 	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(GradeEl));
 	S.WhiteTint = 0.f;
 	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(GradeEl);
@@ -2229,7 +2231,8 @@ void AAzrWeatherDirector::PushMPC()
 	                                                           A[P::SkyHaze], A[P::CloudCoverage], A[P::CloudSkyLight], WebCloudMaxHeightM(A, GetPlanetRadiusKm()));
 	const azrw::WebLook Look = azrw::WebLookInputs(SunState.elevationDeg, A[P::PostWebStorm]);
 	const TPair<FName, FLinearColor> Vecs[] = {
-		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(SunState.elevationDeg))},
+		// 第四個數只有海在讀（太陽幾度，決定走夜裡還是日落那一套）。夜裡引爆時海也走 17:45 那一套，不然夜裡的海不收天空的倒影，火光照亮的天整片映上去就死白。什麼時候還給夜裡見 NukeSeaK
+		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(FMath::Lerp(SunState.elevationDeg, FMath::Max(SunState.elevationDeg, 3.8), NukeSea())))},
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
 		{NameCloudWindDirection, FLinearColor(F(FMath::Cos(To)), F(FMath::Sin(To)), F(A[P::CloudWindKt] * 0.514444), 0.f)},
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},

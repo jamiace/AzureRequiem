@@ -1,5 +1,6 @@
 #include "AzrPrewarm.h"
 
+#include "AzrPsoPlan.h"
 #include "AzrWarmCompute.h"
 #include "ContentStreaming.h"
 #include "HAL/IConsoleManager.h"
@@ -54,7 +55,7 @@ void FAzrPrewarm::Switch(int32 I, bool bOn)
 	if (!bOn) Old.Reset();
 }
 
-namespace { int32 JobsLeft() { return (GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0) + int32(PipelineStateCache::NumActivePrecacheRequests()); } }
+namespace { int32 JobsLeft() { return (GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0) + int32(PipelineStateCache::NumActivePrecacheRequests()) + AzrPsoPlanLeft(); } }
 
 FIntPoint FAzrPrewarm::Count() const
 {
@@ -86,7 +87,7 @@ bool FAzrPrewarm::Tick()
 	static const bool bSoft = FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering")) && !FParse::Param(FCommandLine::Get(), TEXT("AzrPrewarm"));
 	const bool bOn = CVarOn.GetValueOnGameThread() != 0 && !bSoft;
 	if (Start == 0) { Start = StageStart = MovedAt = Now; StartCount = LastCount = Created(); }
-	Frames++;
+	Frames++; AzrPsoPlanStart(); AzrPsoPlanTick();
 	const int32 Jobs = JobsLeft(), Streaming = IStreamingManager::Get().GetNumWantingResources(); Peak = FMath::Max(Peak, Jobs);
 	// 有沒有在動：待辦變少、做到下一項、又建了新的著色器都算
 	FString Missing; if (Stage == EStage::Draw && Index >= StageCount) for (const FString& W : Want) if (!Drawn.Contains(W)) Missing += (Missing.IsEmpty() ? TEXT("") : TEXT("、")) + W;
@@ -124,8 +125,16 @@ bool FAzrPrewarm::Tick()
 
 int32 FAzrPrewarm::Watch(double RealSeconds)
 {
-	if (Stage != EStage::Done) return 0;
+	AzrPsoPlanRecord(); if (Stage != EStage::Done) return 0;
+	static double From = 0; AzrPsoPlanRest();
+	if (From == 0)      // 第一格：預熱完到起飛之間（讀取畫面還蓋著）建的分開記，不算玩的時候
+	{
+		From = FPlatformTime::Seconds(); const uint64 Before = Created() - LastCount; PlayCount = LastCount = Created();
+		if (Before > 0) UE_LOG(LogTemp, Display, TEXT("[AzrPrewarm] 預熱完到起飛之間又建了 %llu 個，讀取畫面還蓋著"), Before);
+		return 0;
+	}
 	const uint64 C = Created(); const int32 N = int32(C - LastCount); LastCount = C;
 	if (N > 0) UE_LOG(LogTemp, Warning, TEXT("[AzrPrewarm] 玩的時候才建著色器：這一格 %d 個（開始玩以後共 %llu 個），這一格 %.0f 毫秒；名字看 LogPSOHitching"), N, C - PlayCount, RealSeconds * 1000);
+	if (N > 0) AzrPsoPlanLate(N, RealSeconds * 1000, FPlatformTime::Seconds() - From);
 	return N;
 }

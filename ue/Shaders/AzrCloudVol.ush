@@ -105,6 +105,10 @@ float AzrVol_Grow(float3 q, AZRV_ARGS)
 float3 AzrVol_Keep(float3 m) { return F3(m.x, m.y, min(max(m.z, AZRV_Z0 + 10.0), AZRV_Z0 + AZRV_H - 40.0)); }
 float3 AzrVol_Q(float3 m) { if (AzrDisN > 0) m = AzrVol_Keep(AzrDis_Q(m)); if (AzrVolT > 0.0) m = AzrVol_Keep(m + AZRW_MOVE(m)); return m; }
 float3 AzrVol_Uvw(float3 m) { return AzrVol_Uvw0(AzrVol_Q(m)); }
+// 迴圈不要被編譯器攤開。只有自己的雲繪製步驟（AzrCloudPass.usf）先定義成 [loop]，材質照舊
+#ifndef AZRV_LOOP
+#define AZRV_LOOP
+#endif
 // 離雲面多遠（還沒算事件的削和恢復）。q＝推開以前的位置
 float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 {
@@ -151,7 +155,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	if (AzrDisN > 0)      // 有遊戲事件時。洞的中間不用讀貼圖
 	{
-		const AzrDisPt o = AzrDis_Sum(m); if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = o.far; return -o.far; }
+		const AzrDisPt o = AzrDis_Low(m); if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = o.far; return -o.far; }
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
 		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump; if (o.pile.z <= 0.0) return raw - o.cut;
 		// 雲牆：從洞裡推出來的那批疊在上面，兩批取厚的（AZRD_PILE）

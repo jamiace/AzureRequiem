@@ -186,6 +186,13 @@ FLinearColor AAzrWeatherDirector::NukeDimNow() const
 	return FLinearColor(M(0), M(1), M(2), float(1.0 - K));
 }
 
+double AAzrWeatherDirector::NukeSea() const
+{
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
+	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeSeaK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
+	return K;
+}
+
 double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
 {
 	double Most = 0.0;
@@ -209,11 +216,7 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	BlastAt = FLinearColor(float(DisFireAt.Y + WindOffsetXM), float(DisFireAt.X + WindOffsetYM), DisFireAt.Z, -1.f);
 	const bool bOn = DisFire.X > 0.f;
 	if (BlastPoint->IsVisible() != (bOn || bWarmNuke)) BlastPoint->SetVisibility(bOn || bWarmNuke);
-	if (!bOn) { if (bWarmNuke) BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編
-	const double Flash = BlastEn.X / 14.0, Glow = BlastEn.Y / 1.1;
-	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
-	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
-	BlastPoint->SetLightColor(Col, false);
+	if (!bOn && !bWarmNuke) return;
 	// 山的影子從爆心往外拉長：掛一張會往爆心走高度圖的材質。火球升高時影子跟著縮短、移動
 	if (!BlastShadeMid && IcHeight && !bBlastShadeTried)
 	{
@@ -225,6 +228,11 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 		}
 		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
 	}
+	if (!bOn) { BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編。山影材質要先掛上：掛了走的是另一條畫法，漏掉的話引爆那幾格共卡約 0.2 秒（ROG 12-29）
+	const double Flash = BlastEn.X / 14.0, Glow = BlastEn.Y / 1.1;
+	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
+	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
+	BlastPoint->SetLightColor(Col, false);
 	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
 	BlastPoint->SetIntensity(float(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow) * White));      // 閃光那份收在 1.5e9：再亮，爆心下面的水面反光會超過半精度的上限，整片海死白、.7 秒那一格又整片恢復（ROG 12-29）；十幾公里外的島照樣是全白
 }

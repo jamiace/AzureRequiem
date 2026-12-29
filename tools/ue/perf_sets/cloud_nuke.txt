@@ -1,0 +1,10 @@
+# 核爆多花的約 8 毫秒雲，貴在推開、火光還是上層雲。只換開關，不用重編。爆後停在 15 秒（azr.Nuke.HoldSec 15），兩個機位各跑一次：高空平視、雲下往上看
+# 前四組是主要的；「沒有上層雲」「先關立體圖」只拿來看各佔多少，不是要改畫面
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudPass.NukeTest 0; azr.CloudHigh 1
+set 雲不推: azr.CloudPass.NukeTest 1; azr.CloudHigh 1
+set 火光不照雲: azr.CloudPass.NukeTest 2; azr.CloudHigh 1
+set 不推也不照: azr.CloudPass.NukeTest 3; azr.CloudHigh 1
+set 沒有上層雲: azr.CloudPass.NukeTest 0; azr.CloudHigh 0

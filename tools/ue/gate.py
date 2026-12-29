@@ -4,10 +4,14 @@
   python3 -I tools/ue/gate.py staged                        同上，但看準備 commit 的那份，另查金鑰（pre-commit 會自己跑）
   python3 -I tools/ue/gate.py package <打包出來的 Windows>   安裝包：聲音、13 首配樂、敵機、武器都在，沒有夾帶設定檔
   python3 -I tools/ue/gate.py log <打包紀錄>                 有材質或著色器編不過就擋
+  python3 -I tools/ue/gate.py message <commit 訊息檔>        改到檢查標準時，訊息要寫明收緊、不變還是放寬（commit-msg 會自己跑）
+  python3 -I tools/ue/gate.py push                          要推上去的每個 commit 再查一次 R31、R32（pre-push 會自己跑）
+  python3 -I tools/ue/gate.py rules                         列出每條規則：編號、出處、怎麼驗、在哪裡擋、狀態
   python3 -I tools/ue/gate.py hook                          Claude Code 的 PreToolUse 用（.claude/settings.json）：不准用 --no-verify 跳過檢查
   python3 -I tools/ue/gate.py test                          故意弄錯每一條，確認真的會擋（改這支檔以後要跑）
 結束碼 0＝過、2＝擋（Claude Code 的 hook 只有 2 才擋得住，1 會照樣放行）。說明見 ue/docs/gate.md
-導演改了主意：改下面的 VALUES，把他的新原話和訊息編號一起換掉。不准只改數字、不准加「先跳過」的開關。"""
+導演改了主意：改下面的 VALUES，把他的新原話和訊息編號一起換掉。不准只改數字、不准加「先跳過」的開關。
+改標準和改遊戲要分成兩個 commit：先改標準（這時不比數值），再改遊戲。放寬要先拿給協調者看。"""
 import json, os, re, struct, subprocess, sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 MSG = "cmsg_01L9yBdXPVuB4Ayt25crsJ8r"      # 導演訊息編號的共同開頭
@@ -21,6 +25,7 @@ FOV = ("直向30度，橫向照著換算", "U8BxS1GPY79JKvbsZJmvKM")
 KNOCK = ("衝擊波沒有把飛機掀飛，我只要你重做視覺效果，你不要連掀飛也拿掉好嗎", "PsaxPo1MuWhEreKpnvdiSU")
 SOUND = ("武器聲音、配樂、網頁版已經提供，照用就好／敵機也要做好", "NEAuEje8Ha22B7GbdxUBji", "0.60.0～0.60.2 三包都沒有聲音，是素材沒進包")
 OURS = lambda s: (s, None)
+WASTE = ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "包裡有用不到的檔案就直接擋是協調者 12-29 訂的，名單是列帳那組查的")
 def cvar(name): return r'TEXT\("' + re.escape(name) + r'"\),\s*(-?[\d.]+)f?'
 # 已經定案的數值：叫什麼、檔案、怎麼找、應該是多少、導演的話
 VALUES = [
@@ -35,14 +40,51 @@ VALUES = [
     ("平常白天的海調藍幾成 azr.SeaMid", DIRECTOR, cvar("azr.SeaMid"), .5, ("海改的太藍了，再退回接近我講的灰色那個版本一半", "26UjZqnN5U1VNF3Ur2TSXf")),
     ("拍照用的核爆快轉 azr.Nuke.Rate", NUKE, cvar("azr.Nuke.Rate"), 1, OURS("測試開關不可以留在開的狀態出包")),
     ("拍照用的核爆定格 azr.Nuke.HoldSec", NUKE, cvar("azr.Nuke.HoldSec"), -1, OURS("測試開關不可以留在開的狀態出包")),
+    ("整個遊戲最多吃多少記憶體，含編譯（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "peak_commit_mb":\s*([\d.]+)', 20480, ("我不管你編譯怎樣，反正就是這個遊戲占用到的ＤＲＡＭ不能超過 20GB", "VoxcfcMwVp14RuTwULzniu", "怎麼算是我們訂的，見 first_run.py")),
+    ("顯示記憶體最多吃多少（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "vram_mb":\s*([\d.]+)', 6144, ("顯存不能超過6GB", "1VuykyAUBBukBgW3CdTn2A", "怎麼算是我們訂的，見 first_run.py")),
 ]
+RULE = lambda name: "R03" if "視角" in name else "R01" if "幾秒" in name else "R04"
 CVARS = {m.group(0): v[3] for v in VALUES for m in [re.search(r"azr\.[A-Za-z.]+$", v[0])] if m}
 
+# 每條規則：(名稱, 出處, 怎麼驗, 在哪裡擋, 故意弄錯的例子, 狀態)。狀態四種：
+#   擋得住＝在真的入口故意弄錯，看過它擋；能跑＝檢查會跑、抓得到，但還沒在真的那台電腦、真的入口看它擋一次；要人看＝機器判斷不了；只有寫＝沒有檢查
+C, P = "commit、合併", "打包前"
+RULES = {
+    "R01": ("核爆煙 150 秒、推開的雲 300 秒", KEEP, "讀程式裡的數字", C + "、" + P, "煙改成 290 秒", "擋得住"),
+    "R02": ("震波會把飛機掀飛，玩家也一樣", KNOCK, "看函式有沒有接好、有沒有加開關", C + "、" + P, "掀飛前面加「玩家就跳出」", "擋得住"),
+    "R03": ("直向視角 30 度", FOV, "讀程式、設定檔、錄影腳本", C + "、" + P, "錄影腳本寫 azr.ViewFov 62", "擋得住"),
+    "R04": ("其他定案數值：橘光 3 倍、假雲、白天的顏色和海、拍照開關", ("各有原話，見 gate.py 的 VALUES", None), "讀程式裡的數字", C + "、" + P, "假雲關掉", "擋得住"),
+    "R05": ("世界是平的，沒有地球曲率", ("地球曲率也她媽給我拿掉　不要只改一項而沒改到相關，你做錯一萬次了", "UpBaVtKosgwbGczsfoSY9k"), "flat_world_check.py", C + "、" + P, "海面加往下彎的公式", "擋得住"),
+    "R06": ("近處雲不變淡；著色器不用不存在的函式", ("不用變淡!!!!!!!!", "USKyWfjbvV6Ar6bk1uezk5"), "shader_defuse_check.py", C + "、" + P, "呼叫沒有定義的函式", "擋得住"),
+    "R07": ("素材、截圖、建置輸出不進 repo", ("我不是他媽的說只放原始碼嗎?", "GTbM3fEBDZ4YWM3hZwmL3t"), "tools/hooks/guard.sh 看副檔名和資料夾", "commit、push", "commit 一張截圖", "擋得住"),
+    "R08": ("金鑰不進 repo", ("repo 是公開的", None), "找金鑰的樣子", "commit", "commit 一個權杖", "擋得住"),
+    "R09": ("包裡有音效、13 首配樂、敵機、飛彈、F-14", SOUND, "讀打包好的 .pak、.utoc 目錄", "打包好、切片前", "包裡少一首配樂", "能跑"),
+    "R10": ("包裡沒有夾帶測試設定、存檔", ("安裝包要是乾淨的預設", None), "同上", "打包好、切片前", "放一個 azr_settings.json", "能跑"),
+    "R11": ("沒有材質編不過", ("編不過的材質在遊戲裡是灰格子", None), "讀打包紀錄", "上傳前", "紀錄裡有 Failed to compile", "能跑"),
+    "R12": ("不准跳過檢查", ("檢查被跳過就等於沒有檢查", None), "看 git 指令", "直接從 repo 開的 Claude Code；雲端 thread 不讀這個", "git commit --no-verify", "能跑"),
+    "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "記憶體 20 GB、顯示記憶體 6 GB 是他定的，見 R22；其他做法是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、飛行時漏編 2 次、名單少 3 個、整個遊戲吃到 21.2 GB", "能跑"),
+    "R21": ("核爆閃光過後沒有整片死白", ("0.60.4 夜裡引爆整片死白還是上線了；幾秒、幾成是我們訂的", None), "ROG 跑 release.py nuke：白天、日落、夜裡連續存圖到火光退完，量死白面積", "上線（r2_ue.py check --go）", "夜裡 12 秒後全白、只交停格", "能跑"),
+    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "記憶體上限是他說的「這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…TwULzniu）、「顯存不能超過6GB」（…W3CdTn2A）；量哪幾項是協調者訂的，其他上限也是協調者訂的，著色器秒數和個數還沒定，要他看過"), "release.py first 開三次（全新、第二次、空戰加核爆換三個時刻），1920×1080 量，取最高；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、裝好 1.7 GB、開著 Chrome 量、比上一包慢兩成", "能跑"),
+    "R23": ("包裡不可以有遊戲讀不到的檔案：舊雲、選不到的天空、去雜訊 AI、匯入外掛等", WASTE, "讀 .utoc 的檔案清單，對 gate.py 的 UNUSED 名單", "打包好、切片前", "包裡有 Skies/2、有舊雲貼圖、有 onnxruntime.dll、清單讀不出來", "能跑"),
+    "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
+    "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
+    "R32": ("放寬標準要先給協調者看", ("協調者 12-29 訂的", None), "比對上限、規則數、放行名單，訊息要寫明。查不了是不是真的同意過", "commit、push", "上限調鬆卻寫「不變」", "擋得住"),
+    "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
+    "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
+    "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
+}
+SEEN = set()
+def table():
+    q = lambda s: ("導演「%s」（…%s）" % (s[0], s[1][-6:]) if s[1] else "我們訂的：" + s[0]) + ("。" + s[2] if len(s) > 2 else "")
+    return "\n".join(["| 編號 | 規則 | 出處 | 怎麼驗 | 在哪裡擋 | 故意弄錯試過 | 狀態 |", "|---|---|---|---|---|---|---|"] + ["| %s | %s | %s | %s | %s | %s | %s |" % (k, v[0], q(v[1]), v[2], v[3], v[4] or "無", v[5]) for k, v in RULES.items()])
+
 class Bad(list):
-    def add(self, where, what, said, fix):
+    def add(self, rule, where, what, said, fix):
+        assert rule in RULES, "沒有這條規則：" + rule
+        SEEN.add(rule)
         q = "導演「%s」（%s%s）" % (said[0], MSG, said[1]) if said[1] else "我們訂的：" + said[0]
         if len(said) > 2: q += "。" + said[2]
-        self.append("✗ %s\n    哪裡：%s\n    依據：%s\n    怎麼改：%s" % (what, where, q, fix))
+        self.append("✗ %s %s\n    哪裡：%s\n    依據：%s\n    怎麼改：%s" % (rule, what, where, q, fix))
 
 def strip(t):
     """拿掉註解（字串留著），換行保留才算得出第幾行"""
@@ -58,8 +100,8 @@ def body(t, head):
 def values(read, bad):
     for name, path, pat, want, said in VALUES:
         t = strip(read(path)); m = list(re.finditer(pat, t)); fix = "改回 %g。導演真的改了主意，才改 tools/ue/gate.py 的 VALUES，並換上他的新原話和訊息編號" % want
-        if len(m) != 1: bad.add(path, "%s：應該剛好一處，找到 %d 處" % (name, len(m)), said, "照原樣放回去；只是搬家或改名，就更新 tools/ue/gate.py 裡找它的寫法"); continue
-        if abs(float(m[0].group(1)) - want) > 1e-6: bad.add("%s:%d" % (path, t.count("\n", 0, m[0].start()) + 1), "%s 現在是 %s，定案是 %g" % (name, m[0].group(1), want), said, fix)
+        if len(m) != 1: bad.add(RULE(name), path, "%s：應該剛好一處，找到 %d 處" % (name, len(m)), said, "照原樣放回去；只是搬家或改名，就更新 tools/ue/gate.py 裡找它的寫法"); continue
+        if abs(float(m[0].group(1)) - want) > 1e-6: bad.add(RULE(name), "%s:%d" % (path, t.count("\n", 0, m[0].start()) + 1), "%s 現在是 %s，定案是 %g" % (name, m[0].group(1), want), said, fix)
 
 def knock(read, bad):
     fix = "放回去，不准加開關、不准為了錄影關掉。對照 git 裡上一版的同一段"
@@ -72,7 +114,7 @@ def knock(read, bad):
         (push.startswith("{if(!Sim)return;") and push.count("return") == 1 and "Air.pos=azr::V3(Air.pos.x+V.x*Dt" in push and "Sim::Spin(S,Me.tumble,Dt)" in push, COMBAT, "FAzrCombat::Knock 沒有把推走、翻滾套到玩家的飛機"),
         ("Combat.Knock(Air,SimStep,false);" in j and "Combat.Knock(Air,SimStep,true);" in j, JET, "每一步飛行前後沒有各叫一次 Combat.Knock"),
     ]:
-        if not ok: bad.add(where, "核爆震波不會把飛機掀飛：" + what, KNOCK, fix)
+        if not ok: bad.add("R02", where, "核爆震波不會把飛機掀飛：" + what, KNOCK, fix)
 
 def overrides(files, read, bad):
     """設定檔、錄影和拍圖的腳本，不可以偷偷蓋掉定案的數值"""
@@ -84,13 +126,13 @@ def overrides(files, read, bad):
             if l.lstrip().startswith((";", "#")): continue
             for m in pat.finditer(l):
                 n, v, want = m.group(1) or "-AzrTestFov", float((m.group(2) or m.group(3)).rstrip(".")), CVARS.get(m.group(1), 30)
-                if v != want: said = next((x[4] for x in VALUES if x[0].endswith(n)), FOV); bad.add("%s:%d" % (p, i), "%s 被蓋成 %g，定案是 %g" % (n, v, want), said, "拿掉這一段，用遊戲預設的數值")
+                if v != want: said = next((x[4] for x in VALUES if x[0].endswith(n)), FOV); bad.add("R03" if said is FOV else "R04", "%s:%d" % (p, i), "%s 被蓋成 %g，定案是 %g" % (n, v, want), said, "拿掉這一段，用遊戲預設的數值")
 
 SECRET = re.compile(r"SecurityToken\s*=\s*\S{8,}|\bgh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|\bAKIA[A-Z0-9]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-ant-[\w-]{20,}")
 def secrets(files, read, bad):
     for p in files:
         for i, l in enumerate(read(p).split("\n"), 1):
-            if SECRET.search(l): bad.add("%s:%d" % (p, i), "有金鑰或權杖（內容不印出來）", OURS("repo 是公開的，金鑰不准 commit"), "拿掉那一行。DefaultEngine.ini 是 Unreal 自己加的：git checkout ue/Config/DefaultEngine.ini")
+            if SECRET.search(l): bad.add("R08", "%s:%d" % (p, i), "有金鑰或權杖（內容不印出來）", OURS("repo 是公開的，金鑰不准 commit"), "拿掉那一行。DefaultEngine.ini 是 Unreal 自己加的：git checkout ue/Config/DefaultEngine.ini")
 
 def index_of(pak):
     """只讀 .pak 結尾的目錄（檔名是明文），不用讀整包"""
@@ -98,27 +140,71 @@ def index_of(pak):
         size = f.seek(0, 2); f.seek(max(0, size - 400)); tail = f.read(); i = tail.rfind(struct.pack("<I", 0x5A6F12E1))
         if i < 0: return b""
         at, n = struct.unpack("<QQ", tail[i + 8:i + 24]); f.seek(at); return f.read(size - at)
+# 遊戲讀不到的檔案，進了包就擋。出處：共用資料夾 Azure_Requiem/遊戲大小_1229/大小清單_0.60.5.md（列帳那組讀程式和材質引用查的）。要加、要拿掉先跟他們對
+UNUSED = (
+    (r"/AzrWeather/Skies/(?![1]/)[^/]+/", "選不到的天空，遊戲只選第 0、1 份"),
+    (r"/(T_AzrSkyKit|T_AzrSkyKitB|T_AzrKitHigh|T_AzrKitThunder|T_AzrSkyLow|T_AzrSkyHigh|T_AzrRealCirrus|T_AzrSoftMap[45]|T_AzrSoftLow|T_AzrFogGround|VT_AzrRealCumSim|VT_AzrRealVol|VT_AzrRealDetail)\.uasset$", "舊雲的貼圖，畫面用不到"),
+    (r"/(M_AzrCloudKit(Deck|Sea)?|M_AzrFarPano|M_AzrSunVis|M_AzrCloudReal|M_AzrCloudVol)\.uasset$", "舊雲的材質，畫面用不到"),      # M_AzrCloudVolVis 不在內：海面看太陽被雲擋住幾成還在用（AzrOceanActor.cpp）
+    (r"/SM_AzrGroveVox[^/]*\.uasset$", "樹的另一種替身，預設不用"),
+    (r"/NNEDenoiser/|/NNERuntimeORT/|/(onnxruntime|DirectML)\.dll$", "引擎的去雜訊 AI，我們沒開"),
+    (r"/Plugins/[^:]*Interchange", "匯入模型用的外掛，只有編輯器要"),
+    (r"/d3d12SDKLayers\.dll$", "除錯用"),
+)
+def listing(toc):
+    """.utoc 裡的檔案清單（引擎 IoStore.h、IoDirectoryIndex.h 的格式）。讀不出來就丟錯，不當作沒有"""
+    if toc[:16] != b"-==--==--==--==-": raise ValueError("不是 .utoc")
+    head, n, blocks, bsize, methods, mlen, _, size = struct.unpack_from("<8I", toc, 20); flags = toc[80]; seeds, = struct.unpack_from("<I", toc, 84); loose, = struct.unpack_from("<I", toc, 96)
+    if not size: return []
+    if flags & 2: raise ValueError("清單有加密")
+    at = head + n * 22 + seeds * 4 + loose * 4 + blocks * bsize + methods * mlen
+    if flags & 4: k, = struct.unpack_from("<I", toc, at); at += 4 + k * 2 + blocks * 20
+    end = at + size
+    def text():
+        nonlocal at
+        k, = struct.unpack_from("<i", toc, at); at += 4; b = toc[at:at + (k if k >= 0 else -k * 2)]; at += len(b); return (b.decode("utf-8") if k >= 0 else b.decode("utf-16-le")).rstrip("\0")
+    def table(w):
+        nonlocal at
+        k, = struct.unpack_from("<I", toc, at); at += 4; out = [struct.unpack_from("<%dI" % w, toc, at + i * w * 4) for i in range(k)]; at += k * w * 4; return out
+    mount = text(); dirs, files = table(4), table(3); k, = struct.unpack_from("<I", toc, at); at += 4; names = [text() for _ in range(k)]; none = 0xFFFFFFFF; out = []
+    if at != end: raise ValueError("清單長度對不上")
+    todo = [(0, mount.rstrip("/"))] if dirs else []
+    while todo:
+        i, p = todo.pop(); f, c = dirs[i][3], dirs[i][1]
+        while f != none: out.append(p + "/" + names[files[f][0]]); f = files[f][1]
+        while c != none: todo.append((c, p + "/" + names[dirs[c][0]])); c = dirs[c][2]
+    if len(out) != len(files): raise ValueError("清單只讀到 %d／%d 個檔" % (len(out), len(files)))
+    return out
+def unused(paths):
+    """回 {為什麼用不到: [檔…]}"""
+    out = {}
+    for p in paths:
+        for rx, why in UNUSED:
+            if re.search(rx, "/" + p): out.setdefault(why, []).append(p); break
+    return out
 def leaf(n): return struct.pack("<I", len(n)) + n.encode()      # 目錄裡的檔名：前面 4 個位元組是長度，後面沒有 0（照 0.60.3 真的包看的）
 def package(d, bad):
     names = [os.path.relpath(os.path.join(a, x), d).replace(os.sep, "/") for a, _, b in os.walk(d) for x in b]; paks = [n for n in names if n.endswith(".pak")]; tocs = [n for n in names if n.endswith(".utoc")]
     pak = b"".join(index_of(os.path.join(d, p)) for p in paks); toc = b"".join(open(os.path.join(d, p), "rb").read() for p in tocs)
-    if not pak or not toc: bad.add(d, "讀不到包裡的目錄（.pak %d 個、.utoc %d 個）" % (len(paks), len(tocs)), OURS("讀不到就不能說檢查過"), "確認給的是打包出來、裡面有 AzureRequiem.exe 的 Windows 資料夾"); return
+    if not pak or not toc: bad.add("R09", d, "讀不到包裡的目錄（.pak %d 個、.utoc %d 個）" % (len(paks), len(tocs)), OURS("讀不到就不能說檢查過"), "確認給的是打包出來、裡面有 AzureRequiem.exe 的 Windows 資料夾"); return
     fix = "查 DefaultGame.ini 的 DirectoriesToAlwaysCook／StageAsUFS 和 Content\\AzrWeather\\%s 有沒有檔，補好重新打包"
     songs = [i for i in range(1, 14) if leaf("%02d.ogg" % i) not in pak]
-    if songs or b"/AzrWeather/Music/\0" not in pak: bad.add(d, "包裡少了配樂：" + "、".join("%02d.ogg" % i for i in songs or range(1, 14)), SOUND, fix % "Music")
-    if leaf("f14_snd.bin") not in pak: bad.add(d, "包裡沒有音效檔 f14_snd.bin，整個遊戲會沒聲音", SOUND, fix % "Sound")
+    if songs or b"/AzrWeather/Music/\0" not in pak: bad.add("R09", d, "包裡少了配樂：" + "、".join("%02d.ogg" % i for i in songs or range(1, 14)), SOUND, fix % "Music")
+    if leaf("f14_snd.bin") not in pak: bad.add("R09", d, "包裡沒有音效檔 f14_snd.bin，整個遊戲會沒聲音", SOUND, fix % "Sound")
     for n, what in (("Planes", "敵機"), ("Arms", "飛彈和標靶"), ("F14", "F-14")):
-        if not re.search(rb"(?<![\w/])" + n.encode() + rb"\0", toc): bad.add(d, "包裡沒有 %s（%s 資料夾）" % (what, n), SOUND, fix % n)
+        if not re.search(rb"(?<![\w/])" + n.encode() + rb"\0", toc): bad.add("R09", d, "包裡沒有 %s（%s 資料夾）" % (what, n), SOUND, fix % n)
+    try: inside = [x for p in tocs for x in listing(open(os.path.join(d, p), "rb").read())]
+    except (ValueError, IndexError, struct.error) as e: inside = []; bad.add("R23", d, "讀不出包裡的檔案清單：%s" % e, OURS("讀不到就不能說檢查過"), "確認 .utoc 沒壞；引擎換版本的話照 IoStore.h 改 gate.py 的 listing")
+    for why, xs in unused(inside + names).items(): bad.add("R23", "%s（共 %d 個）" % (xs[0], len(xs)), "包裡有用不到的檔案：" + why, WASTE, "從 DefaultGame.ini 的 DirectoriesToAlwaysCook 拿掉、加進 DirectoriesToNeverCook，或在 .uproject 關掉外掛，重新打包")
     left = [n for n in names if re.search(r"azr_settings\.json$|(^|/)Saved/|(^|/)起飛設定\.json$|_autolook[^/]*\.json$", n)] + (["pak 裡的 azr_settings.json"] if leaf("azr_settings.json") in pak else [])
-    if left: bad.add("、".join(left[:5]), "包裡夾帶了我們測試用的設定或存檔，玩家一開就是我們調過的樣子", OURS("安裝包要是乾淨的預設"), "從打包來源刪掉這些檔（ue\\Saved 不可以進包），重新打包")
+    if left: bad.add("R10", "、".join(left[:5]), "包裡夾帶了我們測試用的設定或存檔，玩家一開就是我們調過的樣子", OURS("安裝包要是乾淨的預設"), "從打包來源刪掉這些檔（ue\\Saved 不可以進包），重新打包")
 
 BROKEN_OK = ("M_AzrIslandReal_NoNear",)      # 從 0.60.2 起就編不過、只有 azr.IsleGround 2 才用到（預設 4）
 def log(path, bad):
     t = open(path, encoding="utf-8", errors="replace").read()
-    if not t.strip(): bad.add(path, "打包紀錄是空的", OURS("沒有紀錄就不能說著色器編過"), "重新打包"); return
-    for l in sorted({x.strip()[:300] for x in t.splitlines() if "Failed to compile" in x and not any(b in x for b in BROKEN_OK)})[:10]: bad.add(path, l, OURS("著色器真的編過才准交；編不過的材質在遊戲裡是灰格子"), "把同一段紀錄裡 error 那幾行修好，重新 cook、打包")
+    if not t.strip(): bad.add("R11", path, "打包紀錄是空的", OURS("沒有紀錄就不能說著色器編過"), "重新打包"); return
+    for l in sorted({x.strip()[:300] for x in t.splitlines() if "Failed to compile" in x and not any(b in x for b in BROKEN_OK)})[:10]: bad.add("R11", path, l, OURS("著色器真的編過才准交；編不過的材質在遊戲裡是灰格子"), "把同一段紀錄裡 error 那幾行修好，重新 cook、打包")
 
-def git(*a, cwd=ROOT): return subprocess.run(["git", "-c", "core.quotepath=off", *a], cwd=cwd, capture_output=True, check=True).stdout
+def git(*a, cwd=ROOT): return subprocess.run(["git", "-c", "core.quotepath=off", *a], cwd=cwd, capture_output=True, check=True, timeout=60).stdout
 def disk(root):
     def read(p):
         try: return open(os.path.join(root, p), encoding="utf-8", errors="replace").read()
@@ -126,22 +212,70 @@ def disk(root):
     return read
 def index(p):
     r = subprocess.run(["git", "show", ":" + p], cwd=ROOT, capture_output=True); return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
-def older(bad):
+def child(p, name, secs, bad):
+    """等一支檢查跑完。逾時算沒過，不會當作過"""
+    try: return p.communicate(timeout=secs)[0].decode("utf-8", "replace"), p.returncode
+    except subprocess.TimeoutExpired: p.kill(); p.communicate(); bad.add("R30", name, "%d 秒還沒查完" % secs, OURS("沒查完就不能算過"), "單獨跑一次看卡在哪；不要拿掉這項檢查"); return "", 0
+def older(bad, here=None, secs=60):
     """本來就有的兩支檢查，一起跑"""
-    jobs = [(n, said, fix, subprocess.Popen([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue", n)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n, said, fix in (
-        ("shader_defuse_check.py", ("不用變淡!!!!!!!!", "USKyWfjbvV6Ar6bk1uezk5", "指近處雲變淡那幾個刪掉的函式不准回來；函式先定義再用是我們訂的"), "照上面列的檔名和行數改：先用後定義就把函式搬到前面，用到刪掉的函式就刪那一行"),
-        ("flat_world_check.py", ("地球曲率也她媽給我拿掉　不要只改一項而沒改到相關，你做錯一萬次了", "UpBaVtKosgwbGczsfoSY9k"), "把往下彎的公式拿掉，遠處一律平的，見 ue/docs/flat-world.md"))]
-    for n, said, fix, p in jobs:
-        out = p.communicate()[0].decode("utf-8", "replace")
-        if p.returncode: bad.add("tools/ue/" + n, "\n    ".join([n + " 沒過"] + [l for l in out.splitlines() if "通過：" not in l or "不通過" in l][-12:]), said, fix)
+    here = here or os.path.join(ROOT, "tools/ue")
+    jobs = [(r, n, said, fix, subprocess.Popen([sys.executable, "-X", "utf8", "-I", os.path.join(here, n)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for r, n, said, fix in (
+        ("R06", "shader_defuse_check.py", ("不用變淡!!!!!!!!", "USKyWfjbvV6Ar6bk1uezk5", "指近處雲變淡那幾個刪掉的函式不准回來；函式先定義再用是我們訂的"), "照上面列的檔名和行數改：先用後定義就把函式搬到前面，用到刪掉的函式就刪那一行"),
+        ("R05", "flat_world_check.py", ("地球曲率也她媽給我拿掉　不要只改一項而沒改到相關，你做錯一萬次了", "UpBaVtKosgwbGczsfoSY9k"), "把往下彎的公式拿掉，遠處一律平的，見 ue/docs/flat-world.md"))]
+    for r, n, said, fix, p in jobs:
+        out, code = child(p, "tools/ue/" + n, secs, bad)
+        if not os.path.exists(os.path.join(here, n)): bad.add("R30", "tools/ue/" + n, "檢查工具不見了", OURS("沒有檢查就不能算過"), "git checkout HEAD tools/ue/" + n)
+        elif code: bad.add(r, "tools/ue/" + n, "\n    ".join([n + " 沒過"] + [l for l in out.splitlines() if "通過：" not in l or "不通過" in l][-12:]), said, fix)
 
 def source(root):
     bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad)
     if os.path.samefile(root, ROOT): older(bad)
     return bad
-def staged():
-    bad = Bad(); files = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").decode().split("\n") if f]; gone = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=D").decode().split("\n") if f]; secrets(files, index, bad)
-    if any(f.startswith(("ue/", "tools/ue/")) for f in files + gone) and git("ls-files", "ue/Source"): values(index, bad); knock(index, bad); overrides(files, index, bad); older(bad)
+CRIT = re.compile(r"^(tools/ue/(gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
+GAME = re.compile(r"^ue/(Source|Shaders|Config|Scripts|Content)/|^ue/[^/]*\.uproject$")
+def mixed(files, bad, where="這次 commit"):
+    """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
+    c, g = [f for f in files if CRIT.match(f)], [f for f in files if GAME.match(f)]
+    if c and g: bad.add("R31", where, "同時改了檢查標準（%s）和遊戲（%s）" % ("、".join(c[:3]), "、".join(g[:3])), OURS("誰改檢查標準，不能在同一次順便改遊戲（協調者 12-29 訂的）"), "分成兩個 commit：git restore --staged 其中一邊，先 commit 標準，再 commit 遊戲")
+UP, DOWN = ("shaders_most", "compile_sec", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "peak_commit_mb", "vram_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps")
+def looser(old, new):
+    """old、new：讀檔的函式。機器看得出來的放寬：上限調鬆、規則少一條、多放行一個檔"""
+    f, out = "tools/ue/pc/first_run.py", []; get = lambda t: dict(re.findall(r'^    "(\w+)":\s*(None|[\d.]+),', t, re.M)); a, b = get(old(f)), get(new(f))
+    for k in UP + DOWN:
+        x, y = a.get(k), b.get(k)
+        if x is None or x == y or y == "None": continue
+        if y is None: out.append(k + " 不見了")
+        elif x == "None" or (float(y) > float(x)) == (k in UP): out.append("%s 從 %s 改成 %s" % (k, x.replace("None", "還沒訂"), y))
+    ids = lambda t: set(re.findall(r'^    "(R\d\d)": \(', t, re.M)); lines = lambda t: {l.strip() for l in t.split("\n") if l.strip() and l[0] != "#"}
+    return out + ["少了規則 " + r for r in sorted(ids(old("tools/ue/gate.py")) - ids(new("tools/ue/gate.py")))] + ["多放行 " + l for l in sorted(lines(new("tools/hooks/allow.txt")) - lines(old("tools/hooks/allow.txt")))]
+def message(text, files, loose, bad, where="commit 訊息"):
+    if not any(CRIT.match(f) for f in files): return
+    m = re.search(r"^檢查標準[：:]\s*(收緊|不變|放寬)", text, re.M); fix = "訊息加一行「檢查標準：收緊」「檢查標準：不變」或「檢查標準：放寬」；放寬再加一行「協調者：」寫他同意的原話"; said = OURS("放寬要先拿給協調者看（協調者 12-29 訂的）")
+    if not m: bad.add("R32", where, "改到檢查標準，沒寫是收緊、不變還是放寬" + ("（機器看到放寬：%s）" % "、".join(loose) if loose else ""), said, fix)
+    elif loose and m.group(1) != "放寬": bad.add("R32", where, "寫「%s」，但其實放寬了：%s" % (m.group(1), "、".join(loose)), said, fix)
+    elif m.group(1) == "放寬" and not re.search(r"^協調者[：:]\s*\S{2,}", text, re.M): bad.add("R32", where, "放寬檢查標準，沒寫協調者同意的原話", said, fix)
+def at(rev):
+    def read(p): r = subprocess.run(["git", "show", rev + ":" + p], cwd=ROOT, capture_output=True, timeout=60); return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    return read
+def merging(): return subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
+def changed(): return [f for f in git("diff", "--cached", "--name-only", "--no-renames").decode().split("\n") if f]
+def push():
+    """跳過 commit 檢查的也擋得到：要推的每個 commit 再看一次。合併的 commit 不看，裡面的每個 commit 自己會被看"""
+    bad = Bad(); zero = "0" * 40
+    for l in sys.stdin.read().split("\n"):
+        w = l.split()
+        if len(w) != 4 or w[1] == zero: continue
+        for c in git("rev-list", "--no-merges", *([w[1]] if w[3] == zero else [w[3] + ".." + w[1]]), "--not", "--remotes").decode().split():
+            fs = [f for f in git("diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-only", c).decode().split("\n") if f]
+            if any(CRIT.match(f) for f in fs): mixed(fs, bad, "commit " + c[:8]); message(git("log", "-1", "--format=%B", c).decode("utf-8", "replace"), fs, looser(at(c + "~1"), at(c)), bad, "commit " + c[:8])
+    return bad
+
+def staged(merge=False):
+    bad = Bad(); merge = merge or merging(); every = changed(); merge or mixed(every, bad); files = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").decode().split("\n") if f]; gone = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=D").decode().split("\n") if f]; secrets(files, index, bad)
+    if any(f.startswith(("ue/", "tools/ue/")) for f in files + gone) and git("ls-files", "ue/Source"):
+        if merge or any(GAME.match(f) for f in every): values(index, bad); knock(index, bad)
+        else: print("這次沒有改遊戲，定案數值不比；打包前還是會比")      # 導演改主意時，標準和遊戲分兩次改，先改標準的那次才過得去
+        overrides(files, index, bad); older(bad)
     return bad
 
 def skips(cmd):
@@ -150,7 +284,7 @@ def skips(cmd):
     return bool(re.search(r"\bgit\b[^;&|\n]*\s(?:commit|push|merge)\b[^;&|\n]*\s--no-verify\b|\bgit\b[^;&|\n]*\scommit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)|core\.hooksPath(?!\s+tools/hooks\b)", c))
 def hook():
     d = json.load(sys.stdin); cmd = (d.get("tool_input") or {}).get("command", ""); bad = Bad()
-    if skips(cmd): bad.add("git 指令", "想跳過 commit 前的自動檢查", OURS("檢查被跳過就等於沒有檢查"), "拿掉 --no-verify（-n）或 core.hooksPath，照擋下來的訊息修好再 commit")
+    if skips(cmd): bad.add("R12", "git 指令", "想跳過 commit 前的自動檢查", OURS("檢查被跳過就等於沒有檢查"), "拿掉 --no-verify（-n）或 core.hooksPath，照擋下來的訊息修好再 commit")
     return bad
 
 def test():
@@ -172,29 +306,57 @@ def test():
     expect("錄影腳本把視角改回 62", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 62\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 30", one("tools/ue/x.sh", "azr.ViewFov 30"), False)
     expect("夾帶權杖", lambda b: secrets(["a.ini"], lambda _: "SecurityToken=" + "A1" * 16, b)); expect("說明文字提到 SecurityToken", lambda b: secrets(["a.md"], lambda _: "+IniKeyDenylist=SecurityToken", b), False)
     songs = ["%02d.ogg" % i for i in range(1, 14)]
+    def utoc(tree):      # 照引擎的格式做一份最小的 .utoc：{資料夾: 內容 或 None＝檔}
+        s = lambda x: struct.pack("<i", len(x.encode()) + 1) + x.encode() + b"\0"; X = 0xFFFFFFFF; names, dirs, files = [], [], []
+        def put(name, kids):
+            i = len(dirs); dirs.append([X, X, X, X]); f = d = X
+            if name is not None: dirs[i][0] = len(names); names.append(name)
+            for k, v in kids.items():
+                if v is None: files.append((len(names), f, len(files))); names.append(k); f = len(files) - 1
+                else: c = put(k, v); dirs[c][2] = d; d = c
+            dirs[i][1], dirs[i][3] = d, f; return i
+        put(None, tree); body = s("../../../") + struct.pack("<I", len(dirs)) + b"".join(struct.pack("<4I", *x) for x in dirs) + struct.pack("<I", len(files)) + b"".join(struct.pack("<3I", *x) for x in files) + struct.pack("<I", len(names)) + b"".join(map(s, names))
+        return b"-==--==--==--==-" + struct.pack("<I8I", 8, 144, 0, 0, 12, 0, 32, 65536, len(body)) + b"\0" * 92 + body
     def box(pk, tc, extra=()):
         def run(b):
             with tempfile.TemporaryDirectory() as d:
                 os.makedirs(d + "/AzureRequiem/Content/Paks"); idx = b"".join(struct.pack("<I", len(x) + 1) + x.encode() + b"\0" if x[-1] == "/" else leaf(x) for x in pk); data = b"x" * 99
-                open(d + "/AzureRequiem/Content/Paks/a.pak", "wb").write(data + idx + struct.pack("<IIQQ", 0x5A6F12E1, 12, len(data), len(idx)) + b"\0" * 180); open(d + "/AzureRequiem/Content/Paks/a.utoc", "wb").write(b"".join(b"\7\0\0\0" + x.encode() + b"\0" for x in tc))
+                open(d + "/AzureRequiem/Content/Paks/a.pak", "wb").write(data + idx + struct.pack("<IIQQ", 0x5A6F12E1, 12, len(data), len(idx)) + b"\0" * 180); open(d + "/AzureRequiem/Content/Paks/a.utoc", "wb").write(tc if isinstance(tc, bytes) else utoc({"AzureRequiem": {"Content": {"AzrWeather": {x: {"a.uasset": None} if y is None else y for x, y in (tc.items() if isinstance(tc, dict) else ((x, None) for x in tc))}}}}))
                 for e in extra: os.makedirs(os.path.dirname(d + "/" + e), exist_ok=True); open(d + "/" + e, "w").write("{}")
                 package(d, b)
         return run
     good, toc = ["AzureRequiem/Content/AzrWeather/Music/", *songs, "f14_snd.bin"], ["Planes", "Arms", "F14"]
     expect("齊全的包", box(good, toc), False); expect("少一首配樂", box([x for x in good if x != "07.ogg"], toc)); expect("沒有音效檔", box(good[:-1], toc)); expect("沒有敵機", box(good, toc[1:])); expect("沒有飛彈", box(good, ["Planes", "F14"]))
+    have = dict.fromkeys(toc); expect("正在用的天空", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}}}), False); expect("包裡有 Skies/2", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}, "2": {"VT_AzrVolS.uasset": None}}})); expect("包裡有舊雲貼圖", box(good, {**have, "Textures": {"T_AzrSkyKit.uasset": None}})); expect("包裡有 onnxruntime.dll", box(good, toc, ["Engine/Plugins/NNE/onnxruntime.dll"])); expect("包裡的清單讀不出來", box(good, b"".join(b"\7\0\0\0" + x.encode() + b"\0" for x in toc)))
+    expect("海面還在用的 M_AzrCloudVolVis", box(good, {**have, "Materials": {"M_AzrCloudVolVis.uasset": None}}), False)
     expect("夾帶 azr_settings.json", box(good, toc, ["AzureRequiem/Saved/azr_settings.json"])); expect("pak 裡夾帶設定", box(good + ["azr_settings.json"], toc)); expect("空的資料夾", lambda b: package(tempfile.gettempdir() + "/沒有這個資料夾", b))
     def text(t):
         def run(b):
             with tempfile.TemporaryDirectory() as d: open(d + "/l.txt", "w", encoding="utf-8").write(t); log(d + "/l.txt", b)
         return run
     expect("雲的材質編不過", text("LogMaterial: Error: Failed to compile Material /Game/AzrWeather/Materials/M_AzrOceanV2")); expect("空的打包紀錄", text("")); expect("只有本來就壞、用不到的那個", text("BUILD\n[AssetLog] M_AzrIslandReal_NoNear.uasset: Failed to compile Material for platform PCD3D_SM6"), False)
-    for c, want in (("git commit --no-verify -m x", True), ("git add . && git commit -nm x", True), ("git -c core.hooksPath=/dev/null commit -m x", True), ("git push --no-verify", True), ("git commit -m '說明 --no-verify 不准用'", False), ("git config core.hooksPath tools/hooks", False), ("git push -u origin a && ls -n", False)): expect("指令 " + c, lambda b: skips(c) and b.add("", "", OURS(""), ""), want)
+    for c, want in (("git commit --no-verify -m x", True), ("git add . && git commit -nm x", True), ("git -c core.hooksPath=/dev/null commit -m x", True), ("git push --no-verify", True), ("git commit -m '說明 --no-verify 不准用'", False), ("git config core.hooksPath tools/hooks", False), ("git push -u origin a && ls -n", False)): expect("指令 " + c, lambda b: skips(c) and b.add("R12", "", "", OURS(""), ""), want)
+    game, crit = "ue/Shaders/AzrCloudPass.usf", "tools/ue/pc/first_run.py"
+    expect("標準和遊戲一起改", lambda b: mixed([game, crit], b)); expect("只改標準", lambda b: mixed([crit, "ue/docs/gate.md"], b), False); expect("只改遊戲", lambda b: mixed([game], b), False)
+    def lim(k, v): t = real(crit); return looser(real, lambda p: re.sub(r'(?m)^(    "%s":\s*)(None|[\d.]+)' % k, lambda m: m.group(1) + v, t) if p == crit else real(p))
+    for name, text, loose, want in (("改標準沒寫", "修一下", [], True), ("寫不變、其實放寬", "x\n檢查標準：不變", lim("white_most", ".50"), True), ("放寬沒有協調者的話", "x\n檢查標準：放寬", lim("fly_sec", "5"), True), ("放寬、有協調者的話", "x\n檢查標準：放寬\n協調者：可以", lim("fly_sec", "5"), False), ("收緊", "x\n檢查標準：收緊", lim("white_most", ".05"), False), ("偷偷刪一條規則", "x\n檢查標準：不變", looser(real, swap("tools/ue/gate.py", '    "R21": (', "    'R21': (")), True), ("多放行一個檔", "x\n檢查標準：不變", looser(real, lambda p: real(p) + "\na.png\n" if p.endswith("allow.txt") else real(p)), True)): expect(name, lambda b: message(text, [crit], loose, b), want)
+    expect("檢查工具不見", lambda b: older(b, here=tempfile.gettempdir() + "/沒有"))
+    with tempfile.TemporaryDirectory() as d:
+        for name, code, secs in (("檢查卡住不動", "import time; time.sleep(30)", 1), ("檢查自己壞掉", "raise RuntimeError('壞了')", 20)):
+            for x in ("shader_defuse_check.py", "flat_world_check.py"): open(d + "/" + x, "w", encoding="utf-8").write(code)
+            expect(name, lambda b: older(b, here=d, secs=secs))
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/first_run.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  上線的三道（R20～R22）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("first_run.py test") if r.returncode else SEEN.update(("R20", "R21", "R22")))
+    never = [k for k, v in RULES.items() if v[5] in ("擋得住", "能跑") and k not in SEEN | {"R07"}]; never and lost.append("這幾條沒有弄錯的例子：" + "、".join(never))      # R07 在 guard.sh，用真的 commit 試
+    if table() not in real("ue/docs/gate.md"): lost.append("ue/docs/gate.md 的表和 gate.py 對不上，貼上 gate.py rules 印的")
     print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0
 
 def main(a):
     if a == ["test"]: return test()
     if a[:1] == ["source"] and len(a) < 3: bad = source(a[1] if len(a) > 1 else ROOT)
-    elif a == ["staged"]: bad = staged()
+    elif a[:1] == ["staged"] and a[1:] in ([], ["merge"]): bad = staged(a[1:] == ["merge"])
+    elif a[:1] == ["message"] and len(a) == 2: bad = Bad(); merging() or message(open(a[1], encoding="utf-8", errors="replace").read(), changed(), looser(at("HEAD"), index), bad)
+    elif a == ["push"]: bad = push()
+    elif a == ["rules"]: print(table()); return 0
     elif a == ["hook"]: bad = hook()
     elif a[:1] == ["package"] and len(a) == 2: bad = Bad(); package(a[1], bad)
     elif a[:1] == ["log"] and len(a) == 2: bad = Bad(); log(a[1], bad)

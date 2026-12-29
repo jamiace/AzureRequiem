@@ -1,0 +1,5 @@
+#pragma once
+float3 GetAtmosphereTransmittance(float3 p, float3 d, float br, float tr, Texture2D t, SamplerState s) { float h = length(p), m = dot(p / h, d); float2 u = float2(sqrt(max(h * h - br * br, 0)), m) / tr; float o = dot(p, d); float disc = o * o - dot(p, p) + br * br; return disc > 0 && -o > sqrt(disc) ? 0 : t.SampleLevel(s, u, 0).rgb; }
+float4 GetAerialPerspectiveLuminanceTransmittance(bool w, float4 sz, float4 clip, float3 rel, Texture3D t, SamplerState s, float ri, float r, float st, float sl, float sli, float oe, float n) { float d = max(0, length(rel) - st), l = d * sli, wt = 1; if (l < .5) { wt = saturate(l * l * 4); l = .5; } float2 uv = clip.xy / clip.w * .5 + .5; float4 a = t.SampleLevel(s, float3(uv, sqrt(l * ri)), 0); return float4(a.rgb * oe * wt, 1 - wt * (1 - a.a)); }
+float3x3 GetSkyViewLutReferential(float4 m) { return (float3x3)VCB.SkyViewLutM; }
+void SkyViewLutParamsToUv(bool b, float c, float3 l3, float h, float br, float4 s, out float2 uv) { float l = l3.x / length(l3.xy); uv = float2(l * .5 + .5, c * .5 + .5); if (b) uv.y = 1 - uv.y; }

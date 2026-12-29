@@ -33,7 +33,7 @@ private:
 	void Mist(const azrw::plane::PlanePath& Path, const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
 	bool bHad[3] = {};
 	void Put(int32 Section, FBuf& B, const FVector& Org);
-	azrw::plane::BoomOnce Boom; double BoomT = -1;      // 音爆：同聲音那邊的規則
+	azrw::plane::BoomOnce Boom; azrw::plane::BoomFade Shade; double BoomT = -1;      // 音爆：同聲音那邊的規則
 	double FlowT = 0, Flow1 = 0, Flow2 = 0;      // 火焰亂流的相位
 	UProceduralMeshComponent* Mesh = nullptr; UMaterialInstanceDynamic *Flame = nullptr, *MistMat = nullptr, *HeatMat = nullptr;      // 掛在飛機上，跟著飛機一起回收
 };

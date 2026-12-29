@@ -63,6 +63,8 @@ inline double NukeDay(double sunZ) { return DisturbSmooth((sunZ - .07) / .27); }
 inline double NukeDusk(double t) { return t <= 0.0 || t >= 130.0 ? 0.0 : DisturbSmooth(t / 1.5) * (1.0 - DisturbSmooth((t - 45.0) / 85.0)); }
 inline double NukeDayAt(double sunZ, double t) { return NukeDay(sunZ) * (1.0 - NukeDusk(t)); }      // 火光的顏色、光圈照「還剩幾成像白天」走，全程就是日落那一套
 // 太陽、天空光往日落那一套走幾成。太陽越高壓得越多，日落、夜裡完全不動
+// 夜裡引爆，海走日落那一套走幾成：天上的火光約 132 秒退完，天光那份還要幾秒才更新完，都暗了（144～152 秒；136 秒就還，海會亮成金色幾秒）海才還給夜裡；90～150 公里外的核彈照不亮天，漸漸不管【提案：幾秒、幾公里】
+inline double NukeSeaK(double t, double distM) { return t <= 0.0 ? 0.0 : DisturbSmooth(t / 1.5) * (1.0 - DisturbSmooth((t - 144.0) / 8.0)) * (1.0 - DisturbSmooth((distM - 90000.0) / 60000.0)); }
 inline double NukeDimK(double t, double distM) { return NukeDusk(t) * std::clamp(45000.0 / std::max(1.0, distM), 0.0, 1.0); }
 inline double NukeExposure(double t, double distM, double day)
 {

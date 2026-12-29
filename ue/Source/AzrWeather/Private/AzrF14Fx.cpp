@@ -153,9 +153,9 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		}
 	}
 	// ---- 音爆那一下（Effects.ts sonicBoom）：垂直於航向的一圈白氣往外炸開，跟著飛機走一段才散
-	if (BoomT < 0 || T < BoomT || T - BoomT > 5) { Boom = BoomOnce(); BoomT = T; }      // 剛開始、重飛、跳著拍
+	if (BoomT < 0 || T < BoomT || T - BoomT > 5) { Boom = BoomOnce(); Shade = BoomFade(); BoomT = T; }      // 剛開始、重飛、跳著拍
 	if (Boom.Step(S.speed, T - BoomT)) bBoomed = true;
-	BoomT = T; const double Since = Boom.since;
+	const double Since = Boom.since, Cone = Shade.Step(S, Since, T - BoomT); BoomT = T;
 	if (Since < 4.2)
 	{
 		const PlaneState E = Path.At(T - Since); const FVector F = Vec(E.fwd), Rt = Vec(Cross(E.up, E.fwd)), Up = Vec(E.up); constexpr double Sz = 1.5;      // 機體大小倍率：F-14 半徑 10 m ÷ 8 × 1.2
@@ -188,7 +188,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		}
 	}
 	// ---- 音爆傘：突破音速後 3.9 秒內
-	if (const double I = BoomCone(S, Since); I > .005)
+	if (const double I = Cone; I > .005)
 	{
 		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const double End = FMath::SmoothStep(.6, .92, FMath::Abs(Ax | (Cam - O).GetSafeNormal())); const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
 		static const double Ly[3][3] = {{1, 1, 0}, {.78, .9, .08}, {.55, .78, .18}};      // 外層加裡面兩層
@@ -198,7 +198,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 			const int32 V = B.Vert(At(FMath::Sin(An) * R * Y[0], FMath::Cos(An) * R * Y[0], Y[2] + U * Y[1]), (Ra - Ax * Dr).GetSafeNormal(), J / 48.0, U, 2, End, I, 0); if (K > 0 && J > 0) B.Quad(V - 50, V - 49, V, V - 1);
 		}
 		const auto Disc = [&](double Z, double R, double Kind, double A) { const int32 V = B.Vert(At(-R, -R, Z), Ax, 0, 0, Kind, End, A, 0); B.Vert(At(R, -R, Z), Ax, 1, 0, Kind, End, A, 0); B.Vert(At(R, R, Z), Ax, 1, 1, Kind, End, A, 0); B.Vert(At(-R, R, Z), Ax, 0, 1, Kind, End, A, 0); B.Quad(V, V + 1, V + 2, V + 3); };
-		Disc(.88, 1.12, 3, I * .9); if (Since < 3.9) { const double Ph = Since / 3.9, Bu = BoomCone(PlaneState(), Since); Disc(1.05 + 2.6 * Ph, 1.05 + 1.15 * Ph, 4, Bu * .6 * (1 - Ph) * FMath::Min(1.0, Ph * 7)); }
+		Disc(.88, 1.12, 3, I * .9); if (Since < 3.9) { const double Ph = Since / 3.9, Bu = FMath::Min(I, BoomCone(PlaneState(), Since)); Disc(1.05 + 2.6 * Ph, 1.05 + 1.15 * Ph, 4, Bu * .6 * (1 - Ph) * FMath::Min(1.0, Ph * 7)); }
 	}
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }

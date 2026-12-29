@@ -52,7 +52,7 @@ float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float
 	if (AzrDisThin.x > 0.0) k = AzrDis_Melt(F2(x, y));
 #endif
 	// 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃）。抬高在 AzrCloudPass.usf 的 AzrP_HiSeg。先換好位置再讀，只讀一次
-	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_Sum(F3(x, y, AZRH_Z0)); if (o.rest > 0.0) { x += o.d.x; y += o.d.y; k *= max(1.0 - o.cut / AZRD_GONE, 0.0) * o.gain; } }
+	if (AzrDisN > 0) { const AzrDisHiPt o = AzrDis_Hi(F2(x, y)); x += o.d.x; y += o.d.y; k *= o.k; }
 	float4 v = AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), l); v.x *= k; v.y *= k; v.z *= k; return v;
 }
 float4 AzrHi_Mid(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9397, -0.3420, 64000.0, F2(0.13, 0.37), pix, AZRH_PASS); }      // 走向方位 110 度
@@ -200,7 +200,7 @@ static const float AZRH_LEAF = 60.0;
 // 【導演定案，不要再動】12-27 15:05「不用換回模糊，用新的吧，你稍稍加一點點模糊就好，大約5~10%」→ 0.90；16:56「模糊可以是目前你加了模糊的版本再提高50%模糊　就定案」→ 收掉的份量 1.5 倍＝0.85
 static const float AZRH_SOFT = 0.85;
 float AzrHi_Det(float pix) { return AZRH_SOFT * (1.0 - smoothstep(12.0, 34.0, pix)); }
-float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { if (k < 0.5) return AzrHi_Ci1(p.x, p.y, pix, AZRH_PASS).y; return AzrHi_Ci2(p.x, p.y, pix, AZRH_PASS).x; }
+float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { const bool a = k < 0.5; const float4 v = AzrHi_Read(p.x, p.y, a ? 0.5000 : 0.9659, a ? 0.8660 : 0.2588, a ? 88000.0 : 136000.0, F2(a ? 0.61 : 0.32, a ? 0.22 : 0.71), pix, AZRH_PASS); return a ? v.y : v.x; }      // 數字同 AzrHi_Ci1、AzrHi_Ci2；先選好再讀，讀的程式只放一份
 // 一片薄面上這一點的濃度。kind：0 下面那層、1 上面那層；c、s＝那一層的走向；o＝換一塊雜訊
 //   細節只用雜訊貼圖的 x 通道（自然起伏）；y、z、w 是一格一格的胞，會浮出細胞紋、圓球。絲不可以疊一層條紋上去：抬頭看像火苗、刷毛、玻璃刮痕（12-27 雲端 Unreal 第八版），要像 AzrHi_Tail 那樣把雲本身拖淡
 //   每種週期都斜切整塊雜訊（第三個座標跟著走），不會一格一格重複
@@ -214,7 +214,8 @@ float AzrHi_Tail(float kind, float2 p, float c, float s, float o, float dr, floa
 	const float wb = 3200.0, w0 = AZRH_N(F3(u / (wb * 5.0) + 0.21 * v / wb, v / wb, o + 0.33 + 0.17 * v / wb), max(log2(pix * 128.0 / wb), 0.0)).x - 0.5, bu = smoothstep(-0.06, 0.16, w0 + 0.35 * w1);
 	const float dt = AzrHi_Det(pix), wv = lerp(1.0, lerp(0.10, 3.0, bu), pt * lerp(0.35, 1.0, dt)) * max(1.0 + dt * pt * bu * (1.8 * w1 + 1.6 * w2), 0.0);
 	const float q = dr * (0.6 + 0.4 * pt) / 3.0;
-	return wv * (0.40 * AzrHi_CiOf(kind, F2(p.x - q * c, p.y - q * s), 1.5 * pix, AZRH_PASS) + 0.33 * AzrHi_CiOf(kind, F2(p.x - 2.0 * q * c, p.y - 2.0 * q * s), 2.0 * pix, AZRH_PASS) + 0.27 * AzrHi_CiOf(kind, F2(p.x - 3.0 * q * c, p.y - 3.0 * q * s), 2.5 * pix, AZRH_PASS));
+	float e = 0.0; AZRV_LOOP for (int k = 0; k < 3; k++) { const float n = float(k) + 1.0; e += (k == 0 ? 0.40 : k == 1 ? 0.33 : 0.27) * AzrHi_CiOf(kind, F2(p.x - n * q * c, p.y - n * q * s), (1.0 + 0.5 * n) * pix, AZRH_PASS); }
+	return wv * e;
 }
 // 整束絲往旁邊彎多少（m），幾公里才變一次。讀第 4 級的縮圖（8 格一圈），自己在四格之間內插：
 //   交給貼圖單元內插只有 256 階，乘上幾公里，絲的邊會長出一排規則的小齒（12-27 雲端 Unreal 第十三版）
@@ -267,11 +268,11 @@ float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
 		// 一段常常橫跨上下兩片：照這一段落在兩邊各多少來分。用「中心在哪邊就全算哪邊」的話，段界會變成一圈圈階梯和雜點
 		float u1 = saturate(0.5 + (m.z - z1) / max(abs(dz), 1.0)), u2 = saturate(0.5 + (m.z - z2) / max(abs(dz), 1.0));
 		const float pj = smoothstep(0.20, 0.62, abs(s));      // 抬頭時投到薄面上；斜看時照這一段自己的位置讀，視線穿過整層的厚度會自然攤開。斜看也投到薄面上的話，雲邊會變成一排排扁扁的橫線
-		for (int j = 0; j < 2; j++)
+		AZRV_LOOP for (int n = 0; n < 4; n++)      // 兩層各上下兩片，四次走同一段程式
 		{
-			float q1 = j > 0 ? u1 : 1.0 - u1, q2 = j > 0 ? u2 : 1.0 - u2, l = j > 0 ? AZRH_LEAF : -AZRH_LEAF, k1 = pj * (l + z1 - m.z) / s, k2 = pj * (l + z2 - m.z) / s; float2 a = F2(m.x + d.x * k1, m.y + d.y * k1), b = F2(m.x + d.x * k2, m.y + d.y * k2);
-			if (b1 && q1 > 0.0) G += q1 * AzrHi_Leaf(0.0, a, 0.5, 0.866, j > 0 ? 0.11 : 0.53, pix, AZRH_PASS);
-			if (b2 && q2 > 0.0) Y += q2 * AzrHi_Leaf(1.0, b, 0.9659, 0.2588, j > 0 ? 0.27 : 0.79, pix, AZRH_PASS);
+			const int j = n / 2; const bool lo = n - 2 * j == 0; float q1 = j > 0 ? u1 : 1.0 - u1, q2 = j > 0 ? u2 : 1.0 - u2, l = j > 0 ? AZRH_LEAF : -AZRH_LEAF, k1 = pj * (l + z1 - m.z) / s, k2 = pj * (l + z2 - m.z) / s; float2 a = F2(m.x + d.x * k1, m.y + d.y * k1), b = F2(m.x + d.x * k2, m.y + d.y * k2);
+			if (lo ? !(b1 && q1 > 0.0) : !(b2 && q2 > 0.0)) continue;
+			const float v = AzrHi_Leaf(lo ? 0.0 : 1.0, lo ? a : b, lo ? 0.5 : 0.9659, lo ? 0.866 : 0.2588, lo ? (j > 0 ? 0.11 : 0.53) : (j > 0 ? 0.27 : 0.79), pix, AZRH_PASS); if (lo) G += q1 * v; else Y += q2 * v;
 		}
 		if (leaf >= 1.0 && (b1 || !c1) && (b2 || !c2) && G + Y <= 0.0) return F3(0.0, 0.0, 0.0);      // 天空這裡沒有雲：原來那套細節不必再讀
 	}
@@ -299,7 +300,7 @@ float AzrHi_Through(float3 m, float3 L, AZRH_ARGS)
 {
 	float k = 1.0 / max(L.z, 0.06), t = 0.0, q;
 	if (m.z < AzrHi_Lo(HiKind)) { q = (AzrHi_Lo(HiKind) + (HiKind > 1.5 ? 900.0 : 570.0) - m.z) * k; t += AzrHi_MidTau(m.x + L.x * q, m.y + L.y * q, 120.0 + 0.12 * q, AZRH_PASS); }
-	if (m.z < AZRH_CI0) { q = (10650.0 - m.z) * k; t += AZRH_TAU1 * AzrHi_Ci1(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).y; q = (12250.0 - m.z) * k; t += AZRH_TAU2 * AzrHi_Ci2(m.x + L.x * q, m.y + L.y * q, 300.0 + 0.12 * q, AZRH_PASS).x; }
+	if (m.z < AZRH_CI0) { AZRV_LOOP for (int j = 0; j < 2; j++) { q = ((j == 0 ? 10650.0 : 12250.0) - m.z) * k; t += (j == 0 ? AZRH_TAU1 : AZRH_TAU2) * AzrHi_CiOf(float(j), F2(m.x + L.x * q, m.y + L.y * q), 300.0 + 0.12 * q, AZRH_PASS); } }
 	return 1.0 / (1.0 + 0.1125 * t * k);
 }
 bool AzrHi_In(float a, float b, float lo, float hi) { return max(a, b) > lo && min(a, b) < hi; }
@@ -341,7 +342,7 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 	const bool bShare = AZRH_SHARE > 0.5 && HiKind < 1.5 && L < 200.0; float2 b0 = F2(0.0, 0.0), b1 = b0;
 	if (bShare)
 	{
-		const float4 p0 = AzrHi_Mid(m.x - d.x * L, m.y - d.y * L, max(pix, 420.0), AZRH_PASS), p1 = AzrHi_Mid(m.x, m.y, max(pix, 420.0), AZRH_PASS); b0 = F2(p0.z, p0.w); b1 = F2(p1.z, p1.w);
+		AZRV_LOOP for (int j = 0; j < 2; j++) { const float r = j == 0 ? L : 0.0; const float4 p0 = AzrHi_Mid(m.x - d.x * r, m.y - d.y * r, max(pix, 420.0), AZRH_PASS); if (j == 0) b0 = F2(p0.z, p0.w); else b1 = F2(p0.z, p0.w); }
 	}
 	AzrHiSegOn = bShare;
 	for (int k = 0; k < K; k++) { if (bShare) { const float f = (float(k) + 0.5) / float(K); AzrHiSegB = F2(b0.x + (b1.x - b0.x) * f, b0.y + (b1.y - b0.y) * f); } float r = L * (1.0 - (float(k) + 0.5) / float(K)); float3 q = F3(m.x - d.x * r, m.y - d.y * r, m.z - s * r); float x = AzrHi_MidExt(q, pix, vp, AZRH_PASS); e += x; zs += x * q.z; } AzrHiSegOn = false;

@@ -1,0 +1,4 @@
+#!/bin/sh
+# 改到檢查標準時，訊息要寫明收緊、不變還是放寬（gate.py 的 R32）
+R=$(git rev-parse --show-toplevel); P=python3; $P -c "" 2>/dev/null || P=python
+$P -X utf8 -I "$R/tools/ue/gate.py" message "$1" || exit 1
