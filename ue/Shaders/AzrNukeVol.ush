@@ -71,7 +71,7 @@ struct FNvLight { float3 sunDir; float3 sun; float3 air;      // air：地面的
 struct FNvOut { float3 C; float T; float D; };
 float3 NvFire(float h)      // 多熱 → 顏色（線性）：暗紅、橘、黃白
 {
-	return float3(1.0, 0.12 + 0.62 * NvS(0.25, 2.4, h), 0.012 + 0.62 * NvS(0.55, 2.0, h)) * (h * h * 2.4);
+	return float3(1.0, 0.12 + 0.68 * NvS(0.22, 2.3, h), 0.012 + 0.60 * NvS(0.72, 2.3, h)) * (h * h * 2.4);
 }
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
 float NvShadow(FNv N, float3 p, float3 l, float d0)
@@ -84,11 +84,11 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 	// 圓柱包住全部
 	const float cr = max(N.surgeR * 1.3 + N.surgeH, max(N.A + N.a * 1.7, N.Rb * 1.2)) + 0.3 + N.lean * (N.H + N.a), zt = max(N.H + max(N.a * 2.1, N.Rb * 1.1 + N.a * 1.2), 0.5) + (N.t < 9.0 ? 0.5 : 0.0); const float qa = d.x * d.x + d.y * d.y, qb = e.x * d.x + e.y * d.y, qc = e.x * e.x + e.y * e.y - cr * cr, D = qb * qb - qa * qc; if (D <= 0.0) return R;
 	float t0 = max(0.0, (-qb - sqrt(D)) / qa), t1 = min(tmax, (-qb + sqrt(D)) / qa); if (abs(d.z) > 1e-5) { const float a = -e.z / d.z, b = (zt - e.z) / d.z; t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b)); }
-	float t = t0; const float soft = 0.05 * N.a;
+	const float old = NvS(26.0, 75.0, N.t); float t = t0; const float soft = (0.05 + 0.08 * old) * N.a;      // 冷了以後邊緣慢慢變薄、透光，不然像剪紙貼上去（ROG 12-29）【提案】
 	[loop] for (int i = 0; i < 96 && t < t1 && R.T > 0.01; i++)
 	{
 		n++; float3 p = e + d * t; p.x -= N.lean * p.z * N.windE; p.y -= N.lean * p.z * N.windN; const FNvHit H = NvMap(N, p, 5); if (H.d > soft) { t += clamp(H.d * 0.6, 0.012, 0.6 + 0.1 * t); continue; }
-		const float st = max(0.02, N.a * 0.055), den = saturate(0.5 - H.d / soft * 0.5) * (H.ground > 0.5 ? 9.0 * NvS(40.0, 18.0, N.t) : 16.0) / (0.4 + N.a), keep = N.gone > 0.0 ? 1.0 - NvS(0.0, 1.0, N.gone * 1.45 - 0.35 * p.z / (N.H + N.a) + (NvNoise(p * 0.21) - 0.5) * 0.9) : 1.0, al = 1.0 - exp(-den * keep * st);
+		const float st = max(0.02, N.a * (0.055 + 0.035 * old)), den = saturate(0.5 - H.d / soft * 0.5) * (H.ground > 0.5 ? 9.0 * NvS(40.0, 18.0, N.t) : lerp(16.0, 8.0, old)) / (0.4 + N.a), keep = N.gone > 0.0 ? 1.0 - NvS(0.0, 1.0, N.gone * 1.45 - 0.35 * p.z / (N.H + N.a) + (NvNoise(p * 0.21) - 0.5) * 0.9) : 1.0, al = 1.0 - exp(-den * keep * st);
 		const float sh = lerp(1.0, NvShadow(N, p, L.sunDir, H.d), 0.4 + 0.6 * keep), up = saturate(0.5 + 0.35 * (p.z - N.H) / N.a), ao = lerp(1.0, exp(H.d / (N.a * 0.12)) * 0.75 + 0.25, keep);
 		const float3 alb = lerp(float3(0.17, 0.10, 0.065), float3(0.34, 0.295, 0.255), saturate((N.t - 26.0) / 34.0));      // 剛燒完的煙是深的，冷了變灰褐
 		const float3 sun = L.sun * exp(L.air * exp(-p.z / 7.0));      // 越高空氣越薄：日落時煙柱腳下是紅的，雲帽還是金的。整朵都用地面的陽光會變成一塊磚紅（推雲組 12-29 的圖）
