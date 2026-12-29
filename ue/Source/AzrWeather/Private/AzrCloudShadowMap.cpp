@@ -141,7 +141,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	const bool bOnce = CVarShadowMap.GetValueOnGameThread() == 2;
 	if (bOnce && ShHave > 0 && GFrameCounter % 12 != 0) return;
 	int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
-	const float Sec0 = CVarShadowSec.GetValueOnGameThread(), Sec = bDisturb && Sec0 > 0.f ? FMath::Min(Sec0, DisturbSec) : Sec0, Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
+	const float Sec0 = CVarShadowSec.GetValueOnGameThread(), Sec = bDisturb && Sec0 > 0.f ? FMath::Min(Sec0, 2.f * DisturbSec) : Sec0, Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
 	if (Sec > 0.f && Dt > 0.f && !bOnce)
 	{
 		const float Due = Dt * kTiles / Sec;      // 照秒數，這一格該畫幾塊

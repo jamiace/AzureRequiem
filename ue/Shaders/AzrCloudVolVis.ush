@@ -18,7 +18,7 @@ float AzrVolVis_Ray(float2 Uv, float Frame, float3 CamCm, float2 WindM, float3 S
 		float pix = max(t * 0.0015, 10.0), s = AzrVol_Dist(m, pix, AZRV_PASS), st = max(60.0, t * 0.003);
 		if (s < -120.0 - pix) { t += max(-s - 60.0, st) * (k == 0 ? jit : 1.0); continue; }
 		float2 f = AzrVol_FineP(m, s, pix, AZRV_PASS); float ds = st * (k == 0 ? jit : 1.0);
-		od += ds * (AzrVol_Mix(m) ? AzrVol_ExtMix(m, pix, pix, AZRV_PASS).x : AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, AZRV_PASS), f.y)); t += ds;
+		od += ds * AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, AZRV_PASS), f.y); t += ds;
 	}
 	return exp(-od);
 }

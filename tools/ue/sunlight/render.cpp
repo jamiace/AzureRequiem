@@ -52,6 +52,7 @@ static inline float3 WZ(float3 a) { a.z -= std::floor(a.z); return a; }      // 
 #define AZRS_G0(u, l) rgba(VG0, u, l)
 #define AZRS_G1(u, l) rgba(VG1, u, l)
 #define AZRS_ARGS int _
+static inline float length(float3 a) { return std::sqrt(dot(a, a)); }
 #include "AzrCloudVol.ush"
 #define AZRH_T(uv, l) hi4(uv, l)
 #define AZRH_N(u, l) noise4(u, l)
@@ -66,7 +67,7 @@ static inline float4 hi4(float2 u, float l, const Hi& HI = ::HI) { l = min(max(l
 #include "AzrCloudVolSun.ush"
 #include "AzrWeather/Public/Core/AzrCloudDisturb.h"
 static int DisN = 0; static azrw::CloudDisturb Dis[AZRD_MAX];      // 遊戲事件（核彈推開雲），見 setdis
-static void setdis(const float* q) { DisN = 0; for (int k = 0; k < AZRD_MAX; k++, q += 5) if (q[3] > 0) if (azrw::NukeDisturb(q[0], q[1], q[2], 1100, q[3], Dis[DisN])) { if (q[4] > 0) Dis[DisN].b[2] *= -1; DisN++; } auto f = [](int k, const float* v) { return k < DisN ? float4{v[0], v[1], v[2], v[3]} : float4{0, 0, 0, 0}; }; { float z, c[3], at[2] = {}, best = 0; AzrDis_SetFire(float3(), float3()); for (int k = 0; k < AZRD_MAX; k++) { const float* p = q - 5 * AZRD_MAX + 5 * k; if (p[3] > 0 && azrw::NukeFire(p[2], p[3], z, c) && c[0] > best) { best = c[0]; AzrDis_SetFire(float3(p[0], p[1], z), float3(c[0], c[1], c[2])); } } }
+static void setdis(const float* q) { DisN = 0; for (int k = 0; k < AZRD_MAX; k++, q += 5) if (q[3] > 0) if (azrw::NukeHole(q[0], q[1], q[2], q[3], Dis[DisN])) { if (q[4] > 0) Dis[DisN].b[2] *= -1; DisN++; } auto f = [](int k, const float* v) { return k < DisN ? float4{v[0], v[1], v[2], v[3]} : float4{0, 0, 0, 0}; }; { float z, c[3], at[2] = {}, best = 0; AzrDis_SetFire(float3(), float3()); for (int k = 0; k < AZRD_MAX; k++) { const float* p = q - 5 * AZRD_MAX + 5 * k; if (p[3] > 0 && azrw::NukeFire(p[2], p[3], z, c) && c[0] > best) { best = c[0]; AzrDis_SetFire(float3(p[0], p[1], z), float3(c[0], c[1], c[2])); } } }
 	AzrDis_Set(f(0, Dis[0].a), f(0, Dis[0].b), f(1, Dis[1].a), f(1, Dis[1].b)); }      // q：每顆 5 個數＝東、北、高（m）、引爆後幾秒、往外推幾成；算圖的執行緒還沒開始時呼叫
 typedef unsigned uint;      // Windows 沒有這個名字
 #include "AzrSunScatter.ush"
@@ -110,7 +111,7 @@ static void six(float3 p, float4& a, float2& b, const float3* ax) { float o[6]; 
 // 引擎的步數是整數：每條視線實際每步＝路長 ÷ 無條件捨去的步數，比 StepM 長一點點，而且每條視線不同（J[66]＝1 時照做）
 static float engstep(float3 c, float3 d, float ztop, float dt) { const float R = 6360000.f, b = (R + c.z) * d.z, q = (R + ztop) * (R + ztop) - (R + c.z) * (R + c.z); float D = min(-b + sqrtf(b * b + q), J[17] * 1000); return D / (max(floorf(D / dt), 1.f) * dt); }
 static inline float3 wpos(float3 p) { p.x += J[59]; p.y += J[60]; return p; }
-static inline float vext(float3 m, float pix) { float s = AzrVol_Dist(m, pix, 0); if (s < -90 - pix) return 0; if (AzrVol_Mix(m)) return AzrVol_ExtMix(m, pix, pix, 0).x; float2 f = AzrVol_FineP(m, s, pix, 0); return AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, 0), f.y); }
+static inline float vext(float3 m, float pix) { float s = AzrVol_Dist(m, pix, 0); if (s < -90 - pix) return 0; float2 f = AzrVol_FineP(m, s, pix, 0); return AzrVol_Ext(f.x, pix, m.z, AzrVol_Den(m, pix, 0), f.y); }
 static float vshade(float3 p, float3 s, float D, int n, float pix)
 {
 	float od = 0;
@@ -305,7 +306,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 				if (s < -150 - pix || J[67] > 0) { t += dt * skip * SK; continue; }
 				const float2 rg = AzrVol_StepRange(t, dt); const int K = t < (dt > 15 ? 200.f : 2 * dt) ? 12 : 4; const float len = rg.y - rg.x, wk = len / dt / K;      // 和 AzrVol_StepExt 一樣
 				AzrVolPlane = J[70] > 0 ? 1 : 0;      // J[70]：畫面裡有飛機（同 AwayB.w），看雲裡面用
-				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < K; k++) { float tq = rg.x + (k + .5f) / K * len; float3 q = wpos(cam + d * tq); const float sq = AzrVol_Dist(q, pix, 0); float2 f = AzrVol_FineP(q, sq, pix, 0); if (AzrVolPlane > 0) { if (tq < 160) AzrVolHaze = AzrVol_Haze(q, 0); } float x = AzrVol_Ext(f.x, pix, q.z, den, f.y); if (AzrVol_Mix(q)) { f = AzrVol_ExtMix(q, pix, pix, 0); x = f.x; } e += x * wk; pit += x * wk * f.y; } if (e <= 1e-6f) { t += dt * SK; continue; }
+				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < K; k++) { float tq = rg.x + (k + .5f) / K * len; float3 q = wpos(cam + d * tq); const float sq = AzrVol_Dist(q, pix, 0); float2 f = AzrVol_FineP(q, sq, pix, 0); if (AzrVolPlane > 0) { if (tq < 160) AzrVolHaze = AzrVol_Haze(q, 0); } float x = AzrVol_Ext(f.x, pix, q.z, den, f.y); e += x * wk; pit += x * wk * f.y; } if (e <= 1e-6f) { t += dt * SK; continue; }
 				AzrVolPlane = 0; GLit++; float tr = exp(-e * dt); { const float4 sv = SunVName.empty() ? float4{0, 0, 0, 0} : sunv(J[110] > 0 ? AzrVol_Uvw0(m) : AzrVol_Uvw(m)); const float3 fc = AzrVolSun_Facing(m, J[48] > 0 ? sun : moon, 0); AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, F2(fc.x, fc.y), (J[48] > 0 ? sun : moon).z, 0); if (hiOn) o.Alb *= AzrHi_Through(m, J[48] > 0 ? sun : moon, HiKind); E = o.Sky; if (AzrDisFire.x > 0 && J[112] <= 0) E = E + AzrVol_Fire(m, d, 0) * (1 / AZR_SL_ALBEDO); Q[0] = Q[1] = Q[2] = float3();
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix);
 						if (!SunVName.empty() && k == (J[48] > 0 ? 0 : 1))      // 陽光：直射一次照引擎算，散射兩次以上讀預先算好的立體圖。平均往哪走的那一份讓朝太陽看比較亮
