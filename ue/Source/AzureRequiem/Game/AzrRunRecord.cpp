@@ -5,10 +5,12 @@
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMemory.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -16,12 +18,13 @@
 #include "Misc/Parse.h"
 #include "PipelineStateCache.h"
 #include "RHIGlobals.h"
+#include "UnrealClient.h"
 
 namespace
 {
 	struct FRunRecord
 	{
-		FString File; double Last = 0, Wrote = 0, Stall = 0, CompileSec = -1, FlySec = 0, CompilePeak = -1, FlyLow = -1; int32 Most = 0, Left = 0; uint64 Made = 0, MadeWhenFlying = 0; bool bFlying = false, bClean = false; FVector Eye = FVector::ZeroVector;
+		FString File; double Last = 0, Wrote = 0, Stall = 0, CompileSec = -1, FlySec = 0, CompilePeak = -1, FlyLow = -1; int32 Most = 0, Left = 0, Frames = 0; uint64 Made = 0, MadeWhenFlying = 0; bool bFlying = false, bClean = false; FVector Eye = FVector::ZeroVector;
 
 		static uint64 Created() { return PipelineStateCache::GetPSORuntimeCreationStats().TotalPSOCreations; }
 		static APlayerCameraManager* Camera()
@@ -41,8 +44,8 @@ namespace
 			else if (const APlayerCameraManager* C = Camera())
 			{
 				// 鏡頭每秒 20～3000 公尺才算在飛：停著、暫停、重飛時跳一大段都不算
-				const FVector At = C->GetCameraLocation(); const double Speed = Dt > 0 ? FVector::Dist(At, Eye) / 100 / Dt : 0; Eye = At;
-				if (Speed > 20 && Speed < 3000) { if (!bFlying) { bFlying = true; MadeWhenFlying = Made; } FlySec += FMath::Min(Dt, 1.0); }
+				const FVector At = C->GetCameraLocation(); const double Speed = Dt > 0 ? FVector::Dist(At, Eye) / 100 / FMath::Max(FApp::GetDeltaTime(), 1e-4) : 0; Eye = At;      // 用遊戲自己的這一格幾秒：固定步長時也對
+				if (Speed > 20 && Speed < 3000) { if (!bFlying) { bFlying = true; MadeWhenFlying = Made; } Frames++; FlySec += FMath::Min(Dt, 1.0); }
 				if (bFlying && Now - Wrote >= 1) { const double M = FPlatformMemory::GetStats().UsedVirtual / 1048576.0; FlyLow = FlyLow < 0 ? M : FMath::Min(FlyLow, M); }      // 飛行時最低用多少；編譯吃的＝編完前的最高減這個
 			}
 			if (Now - Wrote >= 1) { Wrote = Now; Save(); }
@@ -50,9 +53,11 @@ namespace
 		}
 		void Save() const
 		{
+			static IConsoleVariable* Slow = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowSec")); static IConsoleVariable* SlowName = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowName"));      // 修當機那組記的；沒有就是沒量到
+			FIntPoint View(0, 0); if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport) View = GEngine->GameViewport->Viewport->GetSizeXY();
 			const FPlatformMemoryStats M = FPlatformMemory::GetStats(); const double Mb = 1048576.0;
-			FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"format\":\"AzrRun1\",\"stage\":\"%s\",\"uptime_sec\":%.1f,\"shaders_most\":%d,\"shaders_left\":%d,\"psos_made\":%llu,\"compile_sec\":%.1f,\"stall_sec\":%.1f,\"fly_sec\":%.1f,\"made_while_flying\":%llu,\"peak_ram_mb\":%.0f,\"peak_commit_mb\":%.0f,\"compile_peak_mb\":%.0f,\"fly_low_mb\":%.0f,\"compile_mem_mb\":%.0f,\"gpu\":\"%s\",\"driver\":\"%s\",\"clean_exit\":%s}\n"),
-				bFlying ? TEXT("fly") : CompileSec >= 0 ? TEXT("ready") : TEXT("compile"), FPlatformTime::Seconds() - GStartTime, Most, Left, Made, CompileSec, Stall, FlySec, bFlying ? Made - MadeWhenFlying : 0ull, M.PeakUsedPhysical / Mb, M.PeakUsedVirtual / Mb, CompilePeak, FlyLow, CompilePeak >= 0 && FlyLow >= 0 ? FMath::Max(0.0, CompilePeak - FlyLow) : -1.0, *GRHIAdapterName.ReplaceCharWithEscapedChar(), *GRHIAdapterUserDriverVersion.ReplaceCharWithEscapedChar(), bClean ? TEXT("true") : TEXT("false")), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"format\":\"AzrRun1\",\"stage\":\"%s\",\"uptime_sec\":%.1f,\"shaders_most\":%d,\"shaders_left\":%d,\"psos_made\":%llu,\"compile_sec\":%.1f,\"stall_sec\":%.1f,\"fly_sec\":%.1f,\"made_while_flying\":%llu,\"peak_ram_mb\":%.0f,\"peak_commit_mb\":%.0f,\"compile_peak_mb\":%.0f,\"fly_low_mb\":%.0f,\"compile_mem_mb\":%.0f,\"slowest_sec\":%.2f,\"slowest_name\":\"%s\",\"fps\":%.1f,\"view\":\"%dx%d\",\"gpu\":\"%s\",\"driver\":\"%s\",\"clean_exit\":%s}\n"),
+				bFlying ? TEXT("fly") : CompileSec >= 0 ? TEXT("ready") : TEXT("compile"), FPlatformTime::Seconds() - GStartTime, Most, Left, Made, CompileSec, Stall, FlySec, bFlying ? Made - MadeWhenFlying : 0ull, M.PeakUsedPhysical / Mb, M.PeakUsedVirtual / Mb, CompilePeak, FlyLow, CompilePeak >= 0 && FlyLow >= 0 ? FMath::Max(0.0, CompilePeak - FlyLow) : -1.0, Slow ? Slow->GetFloat() : -1.f, SlowName ? *SlowName->GetString().ReplaceCharWithEscapedChar() : TEXT(""), FlySec > 1 ? Frames / FlySec : -1.0, View.X, View.Y, *GRHIAdapterName.ReplaceCharWithEscapedChar(), *GRHIAdapterUserDriverVersion.ReplaceCharWithEscapedChar(), bClean ? TEXT("true") : TEXT("false")), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		}
 	};
 
