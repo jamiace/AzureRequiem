@@ -86,7 +86,7 @@ void AAzrWeatherDirector::UpdateIsleCloudMap()
 
 	double E, N, U;
 	const bool bMoon = CloudShadowFromMoon();      // 和大張的雲影圖朝同一個方向；換的時候大張那邊會整張作廢，這張跟著重來
-	azrw::DirectionFromAzEl(bMoon ? MoonState.azimuthDeg : SunState.azimuthDeg, bMoon ? MoonState.elevationDeg : SunState.elevationDeg, N, E, U);
+	azrw::DirectionFromAzEl(bMoon ? MoonState.azimuthDeg : SunState.azimuthDeg, FMath::Max(1.0, bMoon ? MoonState.elevationDeg : SunState.elevationDeg), N, E, U);      // 低於 1 度只有讀取時預熱會遇到（大張那邊平常 1 度以下就不畫）
 	IcMid->SetVectorParameterValue(TEXT("AzrShSunL"), FLinearColor(float(E), float(N), float(U), 0.f));
 	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
 	static const IConsoleVariable* MapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudShadowMap"));

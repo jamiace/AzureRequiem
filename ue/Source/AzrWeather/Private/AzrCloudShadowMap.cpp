@@ -84,7 +84,8 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 {
 	ON_SCOPE_EXIT { ApplyCloudShadowMap(SunShadowMid); ApplyCloudShadowMap(IsleMoonMid); };      // 每格都要交：換張以後，舊的那張下一格就會被畫掉
 	const bool bMoon = CloudShadowFromMoon();
-	const double LightEl = bMoon ? MoonState.elevationDeg : SunState.elevationDeg, LightAz = bMoon ? MoonState.azimuthDeg : SunState.azimuthDeg;
+	double LightEl = bMoon ? MoonState.elevationDeg : SunState.elevationDeg; const double LightAz = bMoon ? MoonState.azimuthDeg : SunState.azimuthDeg;
+	if (bWarmNuke && LightEl < kMinElDeg) LightEl = 10.0;      // 日落後、月亮還沒出來時起飛：讀取時照樣畫一張（畫面用不到，起飛前作廢），不然月光一接手才建著色器，卡 .2～.3 秒兩次（ROG 12-30）
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	if (!Cam || !bSunShadowOn || CVarShadowMap.GetValueOnGameThread() <= 0 || LightEl < kMinElDeg)
 	{
