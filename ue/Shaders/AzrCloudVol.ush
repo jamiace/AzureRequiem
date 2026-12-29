@@ -224,6 +224,8 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	float4 b = F4(0.5, 0.514, 0.523, 0.520); if (w2 * (25.0 * fr * (1.0 + 1.8 * deep) * lerp(1.0, 2.6, nr) + 30.0 * (1.0 - smoothstep(1.5, 6.0, pf))) > AZRV_SEE(pix)) { b = AZRV_N(F3(q.y + 40.0 * a.y, q.z, q.x + 40.0 * a.z) / 193.0, 0.0); d += fr * (1.0 + 1.8 * deep) * w2 * lerp(1.0, 2.6, nr) * (36.0 * (b.y - 0.514) + 26.0 * (b.z - 0.523) + 15.0 * (b.w - 0.520));
 		float w3 = 1.0 - smoothstep(1.0, 4.0, pf); if (11.0 * w3 * fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) > AZRV_SEE(pix)) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); d += fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) * w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); } }
 	d *= lerp(lerp(1.7, 0.6, smoothstep(3.0, 10.0, pix)), 1.0, smoothstep(0.1, 0.6, AZRV_DEN(m, pix)));      // 薄層遠看少刻，才像紗，不是一格一格的斑；近看多刻，邊緣撕碎，不然是一塊光滑的圓碟
+	// 被核彈推開的雲：往外的方向壓扁約一半、沿著圈拉長約兩倍，原本的凹凸變寬又變淺，剩下一顆顆光滑的氣球（12-29 驗收）。壓扁幾成就把小鼓包加深幾成，再補一層細一半的大鼓包（位置跟著雲走，不會在雲面上滑）【提案】
+	if (AzrDisN > 0) { const float kk = saturate(AzrDis_Sum(m).c); if (kk > 0.05) { const float4 h = AZRV_N(q / 1400.0 + F3(0.37, 0.11, 0.73), 0.0); const float b = kk * (1.0 - 0.6 * up) * AZRD_BUMP * (h.y - 0.514 + 0.5 * (h.z - 0.523)); d = d * (1.0 + kk) + (b > 0.0 ? b * smoothstep(-110.0, 10.0, AZRV_S(AzrVol_Uvw(m), 2.0) * 640.0 - AZRV_OUT) : b); } }      // 薄的地方少挖，才不會挖斷成一顆顆飄著的碎塊
 	// 濃雲的頂和側面：大鼓包之間挖出真的溝（只往內、最深約 100 m），暗縫由太陽自己照出來。一個像素 1.5～6 m 之間平滑淡掉；糊掉後的雲面外側（薄邊、小雲）少挖，才不會挖穿【提案】
 	// 30～100 m 的小溝不要再放寬加深（abb0c12 試過）：平的雲面會變成一塊塊平板中間夾細線，像大理石紋；薄的地方會挖穿，露出後面的深色海，像黑刻痕（爬升 18.4、25.9 秒）
 	float dig = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * (1.0 - smoothstep(1.5, 6.0, pf));
@@ -279,7 +281,7 @@ float3 AzrVol_FireK(float3 m, float3 d, int K, AZRV_ARGS)
 	const float B = 3.0 * AZRV_VOX;      // 讀糊掉的雲形：照原本的格子讀，火光從側面照過來，雲面上會一格一格像積木（12-29 雲端 17:45 第 3 秒）
 	// 往爆心這 233 m 裡，推的量幾乎一樣：換一次座標，三步都在推開以前的雲裡走，不用每一步再問三次「被推到哪」。那裡沿著往爆心的方向拉長了 1＋o.c 倍，走的方向跟著拉長
 	float3 at = m, go = L; float cut = 0.0, gain = 1.0;
-	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_Sum(m); at = m + o.d; cut = o.cut; gain = o.gain; go.x *= 1.0 + o.c; go.y *= 1.0 + o.c; }
+	if (AzrDisN > 0 && K > 0) { const AzrDisPt o = AzrDis_Sum(m); at = m + o.d; cut = o.cut; gain = o.gain; go.x *= 1.0 + o.c; go.y *= 1.0 + o.c; }
 	for (int k = 0; k < K; k++)
 	{
 		const float3 q = at + go * (t + 0.5 * st);
