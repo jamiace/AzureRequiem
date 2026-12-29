@@ -1370,7 +1370,7 @@ float AzrP_SoftDist(int2 px)
 			UNROLL for (int m = -2; m <= 2; m++)
 			{
 				const float g = abs(m) == 2 ? 0.125 : 0.25; const int3 p = int3(clamp(px + int2(m, 0), 0, int2(n) - 1), 0), q = int3(clamp(px + int2(0, m), 0, int2(n) - 1), 0); const float2 d = float2(DistTex.Load(p), DistTex.Load(q));
-				const float2 k = g * (1.001 - saturate(float2(CloudTex.Load(p).a, CloudTex.Load(q).a))) * (d < 1.0e8 ? 1.0 : 0.0); sl += k * min(d, 1.0e8); wl += k; if (m == -2) a = d; if (m == 2) b = d;
+				const float2 k = g * (1.001 - saturate(float2(CloudTex.Load(p).a, CloudTex.Load(q).a))) * select(d < 1.0e8, 1.0, 0.0); sl += k * min(d, 1.0e8); wl += k; if (m == -2) a = d; if (m == 2) b = d;
 			}
 			const float2 f = 1.0 - smoothstep(0.10, 0.30, abs(a - b) / max(max(a, b), 1.0)); const float f1 = max(f.x, f.y);
 			if (f1 > 0.0) { s = lerp(s / max(w, 1e-6), dot(f, sl / max(wl, 1e-6)) / (f.x + f.y), f1 * t4); w = 1.0; }
