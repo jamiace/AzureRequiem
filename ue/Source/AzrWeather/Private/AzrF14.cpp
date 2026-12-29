@@ -296,7 +296,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		azrw::plane::MixWeather(ElS, WxC, WxS, Dl);
 		const azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo, Storm) : azrw::plane::NightLight(); const azrw::plane::V3 DayF = Dl.fill * (L.amb * CVarF14DayFill.GetValueOnGameThread()); const bool bOn = L.dirK < 1 || L.amb > 1 || DayF.x > 0;
 		if (CVarF14EnvLog.GetValueOnGameThread() > 0 && ApplyCount % 8 == 1) UE_LOG(LogAzrF14, Log, TEXT("太陽仰角 %.2f 度、方位 %.1f 度"), Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg);
-		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(Tone);
+		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
 		{
 			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm);
