@@ -1355,6 +1355,7 @@ float3 AzrOceanV2_WPO(Texture3D A0, SamplerState A0S, Texture3D B0, SamplerState
 //   一點裡看不清楚的浪有陡有平，亮的比例照它們的起伏平均（Sg）：遠處不會整片一起亮成一條橫帶，亮暗的交界也不會硬到隔點算補不起來（ROG 12-29）
 float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, float3 C)
 {
+	C = C * C * C;      // AzrOceanActor.cpp 傳進來前開過立方（半精度存不下）
 	float3 D = L.xyz - P;
 	float d2 = max(dot(D, D), 1.0), d = sqrt(d2);
 	D = D / d;
@@ -1370,7 +1371,8 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 		const float w2 = min(wide, 0.1), base = 0.5 * (x + sqrt(x * x + w2 * w2)), s2 = min(Sg * Sg, 0.03), p1 = 1.0 / (1.0 / 24.0 + s2), p2 = 1.0 / (1.0 / 115.0 + s2 * 0.3);
 		const float reflection = (pow(mirror, p1) * 0.4 * p1 / 24.0 + pow(mirror, p2) * 1.8 * p2 / 115.0) * lit * smoothstep(0.0, 0.30, face);
 		const float3 o = C * ((float3(0.20, 0.40, 0.55) * (0.02 + base * 0.6) + float3(1.0, 0.98, 0.42) * (reflection * 7.0)) / (1.0 + d2 / 3.8e8));
-		return o / (1.0 + max(o.x, max(o.y, o.z)) * View.PreExposure / 12.0);      // 最亮收到全白的 12 倍：剛引爆時爆心旁的海亮到存不下，鏡頭光暈把它抹成半張全白，降回來那一格又整片不見（ROG 12-29 爆後 1.95 秒）
+		const float top = max(o.x, max(o.y, o.z));
+		return o / max(1.0 + top * View.PreExposure / 8.0, top / 50000.0);      // 最亮收到全白的 8 倍、不超過半精度的上限
 	}
 	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
 	const float pw = 1.0 / (1.0 / 30.0 + Sg * Sg), spec = pow(mirror, pw) * 2.0 * (pw / 30.0) * lit;

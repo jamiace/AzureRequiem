@@ -93,9 +93,9 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #elif AZRN_KIND == K_SHELL
 	const float mu = abs(dot(normalize(I.N.xyz), V)), edge = 1.0 - sqrt(saturate(1.0 - mu * mu)), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
 	// 白色半圓：最外緣一道亮邊，往內是有厚度的一層霧，貼海那一段最濃（導演 12-29 准的第 4 項）
-	// 不是玻璃泡泡：被壓緊的濕空氣凝成一片片水氣，有的地方厚有的地方幾乎沒有，往下垂成一絲一絲；最外緣也是霧，不是一條細白線（協調者 12-29）
-	const float big = AzrN_N3(I.P.xyz * 3.1 + float3(0.0, K0.y * 0.10, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 7.3 + K0.y * 0.12) * 0.4, vap = AzrN_S(0.34, 0.68, big), wisp = AzrN_N3(float3(I.P.x * 38.0, I.P.y * 7.0 + K0.y * 0.3, I.P.z * 38.0)), mist = vap * (0.35 + 0.9 * wisp * (0.5 + n));
-	a = K0.x * ((0.55 * exp(-edge / 0.020) * lerp(0.35, 1.25, vap) + 0.80 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.42 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(1.06, 1.05, 1.03), float3(1.16, 0.93, 0.66), 0.30 * K0.z);      // 水氣被裡面的火照亮，帶一點金，還是白的【提案】
+	// 不是玻璃泡泡：被壓緊的濕空氣凝成一片片水氣，有的地方厚有的地方幾乎沒有，破成一塊塊；最外緣也是霧，不是一條細白線（協調者 12-29）
+	const float big = AzrN_N3(I.P.xyz * 3.1 + float3(0.0, K0.y * 0.10, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 7.3 + K0.y * 0.12) * 0.4, vap = AzrN_S(0.34, 0.68, big), wisp = AzrN_N3(I.P.xyz * 19.0 - float3(0.0, K0.y * 0.25, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 43.0) * 0.4, mist = vap * (0.35 + 0.9 * wisp * (0.5 + n));
+	a = K0.x * ((0.62 * exp(-edge / 0.020) * lerp(0.85, 1.25, vap) + 0.52 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.24 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(1.06, 1.05, 1.03), float3(1.16, 0.93, 0.66), 0.30 * K0.z);      // 水氣被裡面的火照亮，帶一點金，還是白的【提案】
 	 a = min(a, 0.95);
 #else
 	const float r = dot(I.P.xy, I.P.xy); c = (float3(1.0, 0.98, 0.94) * (K0.x * (9.5 * exp(-r * 105.0) + 2.15 * exp(-r * 11.0) + 0.67 * exp(-r * 4.4))) + lerp(float3(1.0, 0.95, 0.85), float3(1.0, 0.56, 0.24), K0.z) * (K0.y * (3.0 * exp(-r * 40.0) + 2.2 * exp(-r * 9.0)))) * (1.0 - AzrN_S(0.47, 1.0, r));
@@ -158,9 +158,9 @@ void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	Out.rgb *= lerp(Grade, pow(max(Grade, 1e-3), 0.72), own);      // 眼睛（鏡頭）被閃光逼得縮光圈，再慢慢張開：核試爆影片裡天空一下子全黑、只剩火球的樣子（ue/docs/nuke.md）
 	[branch] if (Veil.y > 0.0)      // 閃光：.3 秒內全白，之後從爆心往外退開，退的那一圈先白、再金、再橘（導演 12-29 准的第 1 項）
 	{
-		const float r = acos(clamp(dot(d, normalize(Burst.xyz)), -1.0, 1.0)), s = Veil.x - 0.3 - r * 0.45;      // s：這個方向開始退了幾秒
+		const float r = acos(clamp(dot(d, normalize(Burst.xyz)), -1.0, 1.0)), s = Veil.x - 0.3 - r * 0.26;      // s：這個方向開始退了幾秒
 		const float3 c = exp2(lerp(lerp(float3(6.3, 6.3, 6.3), float3(3.2, 0.0, -1.7), smoothstep(-0.10, 0.35, s)), float3(1.9, -0.4, -4.2), smoothstep(0.25, 0.85, s)));
-		const float a = Veil.y * (1.0 - smoothstep(0.10, 1.25, s)); Out.rgb = Out.rgb * (1.0 - min(a, 1.0)) + c * a;
+		const float a = Veil.y * (1.0 - smoothstep(0.10, 1.05, s)); Out.rgb = Out.rgb * (1.0 - min(a, 1.0)) + c * a;
 	}
 	Out.rgb = lerp(Out.rgb, float3(1.5, 1.5, 1.52), Veil.z);
 }
