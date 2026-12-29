@@ -1792,7 +1792,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	Aim(SunLight, SunState.azimuthDeg, T.sunElevationDeg, LastSunRot);
 	SunLight->SetIntensity(F(T.sunLux));
 	CloudK(SunLight, T.sunElevationDeg, LastSunCloudK);
-	const bool bWarmMoon = WarmNight(); const double WarmLux = bWarmMoon ? 1e-4 : 0.0;
+	const bool bWarmMoon = WarmNight(); const double WarmLux = bWarmMoon ? .05 : 0.0;      // 再小引擎就當成全黑、整盞跳過（FLinearColor::IsAlmostBlack 約 .003）
 	const bool bMoon = T.moonLux > 0.0 || bWarmMoon;
 	Aim(MoonLight, MoonState.azimuthDeg, bWarmMoon ? FMath::Max(MoonState.elevationDeg, 20.0) : MoonState.elevationDeg, LastMoonRot);
 	if (MoonLight->IsVisible() != bMoon) MoonLight->SetVisibility(bMoon);
@@ -1840,7 +1840,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		}
 		const bool bShow = bGround && (T.moonGroundLux > 1e-4 || bWarmMoon);
 		if (MoonGroundLight->IsVisible() != bShow) MoonGroundLight->SetVisibility(bShow);
-		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(FMath::Max(T.moonGroundLux, WarmLux) * MoonMax * FMath::Max(0.f, CVarMoonGroundRatio.GetValueOnGameThread()) / 8.4)); }
+		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(FMath::Max(T.moonGroundLux * FMath::Max(0.f, CVarMoonGroundRatio.GetValueOnGameThread()) / 8.4, WarmLux) * MoonMax)); }
 	}
 	TrueSunOnSea = F(T.sunOnSea);
 	if (const int32 ByH = CVarSunByHeight.GetValueOnGameThread() > 0 ? 1 : 0; bFirst || ByH != LastSunByHeight)

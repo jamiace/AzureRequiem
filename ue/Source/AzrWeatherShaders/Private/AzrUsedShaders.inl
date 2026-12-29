@@ -122,6 +122,7 @@
 {TEXT("FLUTBlenderCS"), 5},
 {TEXT("FLightGridInjectionCS"), 69},
 {TEXT("FLumenCardBatchDirectLightingCS"), 4},
+{TEXT("FLumenDirectLightingShadowMaskFromLightAttenuationCS"), 1},
 {TEXT("FLumenRadiosityConvertToSH"), 0},
 {TEXT("FLumenRadiosityDistanceFieldTracingCS"), 3},
 {TEXT("FLumenRadiosityIndirectArgsCS"), 0},
