@@ -76,7 +76,7 @@ class Game:
         exe = os.path.join(TEST, "Hear.exe"); csc = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
         if not os.path.exists(exe): run([csc, "/nologo", "/codepage:65001", "/out:" + exe, os.path.join(HERE, "Hear.cs")], "編聽聲音的小程式")
         v = float(run([exe, str(self.pid), "8"], "聽聲音").strip()); say("%s最大音量 %.4f：%s" % (what, v, "有聲音" if v > .001 else "沒有聲音")); return v > .001
-    def alive(self): return any(g.split("|", 1)[1].lower().startswith(self.root) for g in games())
+    def alive(self): return self.p.poll() is None or any(g.split("|", 1)[1].lower().startswith(self.root) for g in games())
     def code(self):
         """結束碼：外面那支 AzureRequiem.exe 會等遊戲本體關掉，再把它的結束碼交回來。還開著就回 None"""
         try: return self.p.wait(30)
