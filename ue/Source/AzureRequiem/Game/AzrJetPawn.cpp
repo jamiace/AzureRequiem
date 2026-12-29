@@ -469,6 +469,7 @@ void AAzrJetPawn::MenuTick(float Dt)
 
 void AAzrJetPawn::TurnClock(double Hours)
 {
+	Hours = FMath::Clamp(Hours, -.025, .025);      // 一格最多走 .05 秒的份：卡一下就跳一大段的話，雲的光、機身四周實景會當成換時間全部重算，那一格更慢，下一格又跳更遠
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetParam(azrw::P::TimeHour, FMath::Fmod(Dir->Applied()[azrw::P::TimeHour] + Hours + 24.0, 24.0));      // 按住每秒半小時【提案】
 }
 
@@ -618,7 +619,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	if (!bReady || DeadFor >= 0) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings();
-	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { static const TCHAR* const Sky[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")}; Combat.Env(Sky[FMath::Clamp(WeatherNow(*Dir), 0, 6)], Dir->Applied()[azrw::P::TimeHour]); }      // 名稱同選單 SAzrMenu
+	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { static const TCHAR* const Sky[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")}; const int32 Wx = FMath::Clamp(WeatherNow(*Dir), 0, 6); Combat.Env(Wx == 0 && Dir->CurrentSky() == 0 && TakeoffDone.sky == azrw::TakeoffSky::Sea ? TEXT("雲海") : Sky[Wx], Dir->Applied()[azrw::P::TimeHour]); }      // 名稱同選單 SAzrMenu；起飛設定檔指定雲海就寫雲海
 	Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds());
 	Combat.DrawHud(HudView->List, Now, W, Dt); if (!bHud) HudView->List.Clear();      // 藏起來也要算：機砲往準星指的地方打
 }
@@ -626,7 +627,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 /** 走 1/60 秒。傳回 false＝飛機剛剛沒了，這一格剩下的時間丟掉 */
 bool AAzrJetPawn::SimOnce()
 {
-	if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; const bool bLetGo = Combat.Tumbling(); Raw.padRoll = bLetGo ? 0 : Auto.roll; Raw.padPitch = bLetGo ? 0 : Auto.pitch;      /* 被震波掀翻時放手：不然自動推桿兩秒就扳平，錄出來像沒被掀（導演 12-29） */ Raw.padThrottle = Auto.throttle; }
+	if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; const bool bLetGo = Combat.Tumbling(); if (bLetGo) Auto.Release(); Raw.padRoll = bLetGo ? 0 : Auto.roll; Raw.padPitch = bLetGo ? 0 : Auto.pitch; Raw.padYaw = bLetGo ? 0 : Auto.yaw;      /* 被震波掀翻時放手：不然自動推桿兩秒就扳平，錄出來像沒被掀（導演 12-29） */ Raw.padThrottle = Auto.throttle; }
 	LastInput = Input.Poll(Raw, SimStep); if (Combat.Auto()) { Combat.Hand(LastInput); LastInput = Combat.AutoInput(); }
 	azr::ControlInput Real = LastInput; Combat.Jam(Real, SimStep); Combat.Knock(Air, SimStep, false); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, Real, SimStep); Combat.Knock(Air, SimStep, true);
 	SonicBoom(SimStep); const bool bDied = HitGround(SimStep); Combat.Step(SimStep, Air, LastInput, Hull, bDied); if (bDied) { DeadAcc = 0; return false; }

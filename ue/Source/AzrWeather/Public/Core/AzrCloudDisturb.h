@@ -15,6 +15,8 @@ constexpr double kNukeBack = 300.0;
 // 冷卻走到第幾秒：前 6 秒照真的時間，之後慢下來，第 198 秒才走到第 66 秒（原本全暗的那一刻），發亮剛好久 3 倍（導演 12-29）；煙 150 秒先散光，火光跟著煙一起沒
 // 雲帽還剩幾成（著色器 NvMarch 的 keep 不算雜訊的那條線）：火光照海、雲、飛機照這個退，煙沒了光就沒了
 inline double NukeLeft(double t) { const double g = std::clamp((t - kNukeThin) / (kNukeSmoke - kNukeThin), 0.0, 1.0); return 1.0 - DisturbSmooth(std::pow(g, 1.35) * 1.5 - 0.22); }
+// 照在天空、雲、海、飛機上的橘光走到第幾秒：第 1 秒以後放慢，15 秒的樣子＝原本 5 秒、45 秒＝原本 14 秒（導演 12-29 15:50「橘黃、橘紅的光線要維持300%時間長度」，基準 82ae28c4）；最後照樣跟著煙在 150 秒內收完（NukeLeft）
+inline double NukeGlowT(double t) { return t < 1.0 ? t : 1.0 + (t - 1.0) * 0.3; }
 inline double NukeCool(double t) { return t < 6.0 ? t : 6.0 + (t - 6.0) * 0.3125; }
 inline double NukeHoleR(double t, double dz) { const double rs = NukeShockR(std::min(t, kNukeRecover)); dz = std::max(300.0, std::abs(dz)); return rs > dz ? 22500.0 * std::tanh(1.1 * std::sqrt(rs * rs - dz * dz) / 22500.0) : 0.0; }
 inline bool NukeHole(double east, double north, double alt, double t, CloudDisturb& o)
@@ -49,15 +51,15 @@ inline bool NukeOver(double t) { return t > kNukeBack; }      // 洞和火光都
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光。en：閃光、餘光各自的亮度（BlastLight.ts 的 uBlastEnergy.x、.y）
 inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] = nullptr, double day = 1.0)
 {
-	if (t < 0.0 || t >= kNukeSmoke) return false; const double u = NukeCool(t);
+	if (t < 0.0 || t >= kNukeSmoke) return false; const double g0 = NukeGlowT(t), u = NukeCool(g0);
 	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);      // 雲帽中心高度、雲帽厚度
-	const double fl = t < 0.04 ? t / 0.04 : 0.88 * std::exp(-(t - 0.04) / 0.76) + 0.12 * std::exp(-(t - 0.04) / 2.0), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0);
+	const double fl = t < 0.04 ? t / 0.04 : 0.88 * std::exp(-(t - 0.04) / 0.76) + 0.12 * std::exp(-(g0 - 0.04) / 2.0), ball = std::min(1.0, t / 0.12) * std::exp(-g0 / 4.0);
 	const double cap = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, u - 6.0) / 12.0)) * (1.0 - DisturbSmooth((u - 16.0) / 50.0)) * NukeLeft(t);      // 跟著立體煙的熱度一起亮、一起退，煙散多少光就少多少，136 秒收完（導演 12-29「維持發亮久300%」「持續時間不變」）
 	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap);
 	z = float(std::max(alt + 140.0, H - 150.0) + a * 0.48 * DisturbSmooth((t - 0.4) / 4.6));
 	// 前幾秒加亮：火球在雲層底下時，雲要從裡面亮起來。退得比網頁版慢（3 → 5 秒）：白天 8 秒後雲就只剩太陽的白，金橘色不見了【提案】
 	const double f = fl * 2.8 * 5.0, g = glow * (0.28 + 1.1 * std::exp(-u / 5.0)) * 5.0; if (en) { en[0] = float(f); en[1] = float(g); }
 	const double warm = DisturbSmooth((t - 0.5) / 1.5);      // 閃光的尾巴從白轉金橘，火光的藍收小；7 秒後火光變弱，綠要多一點，不然淡淡的紅加在偏藍的雲上就是粉白。前面亮的時候綠多了會變檸檬黃（ROG 12-29 爆後 1.5～15 秒）【提案】
-	rgb[0] = float(f + g); rgb[1] = float(f * (0.95 - 0.47 * warm) + g * (1.0 - 0.25 * DisturbSmooth((u - 12.0) / 30.0)) * (0.35 + day * (0.19 * DisturbSmooth((t - 7.0) / 7.0) - 0.06))); rgb[2] = float(f * (0.87 - (0.62 + 0.15 * day) * warm) + g * (0.14 - 0.09 * day)); return true;
+	rgb[0] = float(f + g); rgb[1] = float(f * (0.95 - 0.47 * warm) + g * (1.0 - 0.25 * DisturbSmooth((t - 20.0) / 60.0)) * (0.35 + day * (0.19 * DisturbSmooth((g0 - 7.0) / 7.0) - 0.06))); rgb[2] = float(f * (0.87 - (0.62 + 0.15 * day) * warm) + g * (0.14 - 0.09 * day)); return true;
 }
 }

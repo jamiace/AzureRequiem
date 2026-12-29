@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """ROG 上出一版，一個指令做完一段，少用人盯。順序：pack → 雲端 r2_ue.py check --go → update。
-  python -I release.py pack   <版本> <下載頁網址> <wrangler.js> [--wt=Unreal專案] [--repo=git工作樹]
+  python -I release.py pack   <版本> <下載頁網址> <wrangler.js> [--wt=Unreal專案] [--repo=git工作樹] [--no-test]
+      --no-test：導演說不用試時用。不裝舊版、不開遊戲，只查檔案有沒有帶齊就上傳；回報要寫明沒試過
       查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面 → 上傳分片和畫面。不換上線
   python -I release.py update <版本> <下載頁網址>
       舊版更新到新版 → 和打包的逐檔比 → 別人的檔、設定還在 → 移除 → 收乾淨
@@ -37,12 +38,12 @@ def listed():
 
 class Game:
     """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
-    def __init__(self, root, *args):
+    def __init__(self, root, *args, quiet=True):
         self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
         if not r: raise NoScreen()
         w = min(1280, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
         si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4      # 4＝顯示但不啟用
-        subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", "-nosound", "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=root, startupinfo=si)
+        subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=root, startupinfo=si)
         while not self.h:
             if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
             time.sleep(.3)
@@ -64,6 +65,11 @@ class Game:
         p = os.path.join(TEST, "畫面", name + ".jpg"); os.makedirs(os.path.dirname(p), exist_ok=True)
         cs = "using System;using System.Drawing;using System.Runtime.InteropServices;public class S{[DllImport(\"user32.dll\")]static extern bool PrintWindow(IntPtr h,IntPtr d,uint f);[DllImport(\"user32.dll\")]static extern bool GetWindowRect(IntPtr h,int[] r);[DllImport(\"user32.dll\")]static extern bool SetProcessDPIAware();public static void Go(long w,string p){SetProcessDPIAware();var h=new IntPtr(w);var r=new int[4];GetWindowRect(h,r);using(var b=new Bitmap(r[2]-r[0],r[3]-r[1])){using(var g=Graphics.FromImage(b)){var d=g.GetHdc();PrintWindow(h,d,2);g.ReleaseHdc(d);}b.Save(p,System.Drawing.Imaging.ImageFormat.Jpeg);}}}"
         run(["powershell", "-NoProfile", "-Command", "Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition '%s'; [S]::Go(%d,'%s')" % (cs, self.h, p)], "拍畫面"); say("拍了 " + name)
+    def heard(self, what):
+        """聽 8 秒：有沒有聲音要當場知道，沒聲音就不上傳"""
+        exe = os.path.join(TEST, "Hear.exe"); csc = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+        if not os.path.exists(exe): run([csc, "/nologo", "/codepage:65001", "/out:" + exe, os.path.join(HERE, "Hear.cs")], "編聽聲音的小程式")
+        v = float(run([exe, str(self.pid), "8"], "聽聲音").strip()); say("%s最大音量 %.4f：%s" % (what, v, "有聲音" if v > .001 else "沒有聲音")); return v > .001
     def wait(self, s): time.sleep(max(0, self.t + s - time.time()))
     def close(self):
         self.u.PostMessageW(ctypes.c_void_p(self.h), 0x10, None, None)      # WM_CLOSE，跟按視窗的 X 一樣
@@ -86,7 +92,8 @@ def second(u):
 def pack():
     wr = A[3]; idle(); before = listed(); say("導演沒在玩。他自己的登記：%s" % (before,)); dst = os.path.join(OUT, VER)
     if shutil.disk_usage("D:\\").free < 15e9: say("D 槽不到 15 GB，先停"); sys.exit(1)
-    if not os.path.exists(OLD):
+    test = "--no-test" not in sys.argv
+    if test and not os.path.exists(OLD):
         os.makedirs(TEST, exist_ok=True); s = os.path.join(TEST, "Setup.exe"); run(["curl.exe", "-sSf", "-o", s, PAGE + "AzureRequiem-Setup.exe"], "下載安裝程式")
         say("舊版：" + run([s, "--quiet", "--no-run", "--no-shortcut", "--dir=" + OLD], "裝舊版").strip()); open(os.path.join(OLD, "別人的檔.txt"), "w", encoding="utf-8").write("不要刪"); d = os.path.join(OLD, "game", "AzureRequiem", "Saved"); os.makedirs(d, exist_ok=True); open(os.path.join(d, "azr_settings.json"), "w").write("{}")
     a = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "package_jet.ps1"), "-Ver", VER]
@@ -99,22 +106,25 @@ def pack():
         if r.returncode: say(t[-2000:]); sys.exit(1)
         lost = sorted({x.strip()[:200] for x in t.splitlines() if "Unable to find directory" in x and "AzrWeather" in x})
         if lost: say("要帶的資料夾沒帶到，不上傳：\n" + "\n".join(lost)); sys.exit(1)
+    say(run([sys.executable, "-X", "utf8", "-I", os.path.join(HERE, "..", "gate.py"), "log", os.path.join(OUT, VER + "_log.txt")], "打包紀錄的檢查").strip())      # 有材質編不過就不上傳；重跑時也會再查
     m = json.load(open(os.path.join(dst, "download", "manifest.json"), encoding="utf-8")); o = json.load(open(glob.glob(os.path.join(OLD, "state", "manifest*.json"))[0], encoding="utf-8")) if glob.glob(os.path.join(OLD, "state", "manifest*.json")) else None
     say("下載 %.0f MB，裝好 %.0f MB" % (m["download"] / 1e6, m["bytes"] / 1e6))
     if o: have = {p["url"] for f in o["files"] for p in f["parts"]}; new = {p["url"]: p["size"] for f in m["files"] for p in f["parts"] if p["url"] not in have}; say("更新要抓 %d 片，%.1f MB" % (len(new), sum(new.values()) / 1e6))
-    look(os.path.join(dst, "Windows"))
-    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); shots(wr)
+    if test: look(os.path.join(dst, "Windows"))
+    else: say("照導演說的不試裝、不開遊戲，畫面和聲音都沒確認")
+    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); test and shots(wr)
     say("他的登記沒變：%s" % (listed() == before)); say("PACK 好了")
 
 def look(root):
     """標題照玩家的開法；飛行、打靶場用測試參數自己飛、自己存圖（含抬頭顯示），不用按鍵"""
     d = os.path.join(TEST, "畫面")
     try:
-        g = Game(root); g.wait(35); g.shot("1_標題"); g.close()
+        g = Game(root, quiet=False); g.wait(35); ok = g.heard("標題曲"); g.shot("1_標題"); g.close()
         for name, more in (("2_飛行", []), ("3_打靶場", ["-AzrRange", "-AzrGunTest=pad"])):
-            t = os.path.join(TEST, "原圖", name); os.makedirs(t, exist_ok=True); g = Game(root, "-AzrUnfocused", "-AzrStickTest", "-AzrTestShots=" + t, *more); g.wait(50); g.close(); f = sorted(glob.glob(os.path.join(t, "*.png"))); say("%s 存了 %d 張" % (name, len(f)))
+            t = os.path.join(TEST, "原圖", name); os.makedirs(t, exist_ok=True); g = Game(root, "-AzrUnfocused", "-AzrStickTest", "-AzrTestShots=" + t, *more, quiet=False); g.wait(35); ok = g.heard(name[2:] + "的聲音") and ok; g.wait(50); g.close(); f = sorted(glob.glob(os.path.join(t, "*.png"))); say("%s 存了 %d 張" % (name, len(f)))
             for k, x in enumerate(f[i * (len(f) - 1) // 3] for i in range(4 if len(f) > 3 else 0)): shutil.copy(x, os.path.join(d, "%s_%d.png" % (name, k)))
-    except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面還沒看")
+    except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面和聲音都還沒確認"); return
+    if not ok and "--no-sound-ok" not in sys.argv: say("有一段沒有聲音，不上傳。確定不是電腦靜音或沒接喇叭，才加 --no-sound-ok 重跑"); sys.exit(1)
 
 def shots(wr):
     for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.*"))):

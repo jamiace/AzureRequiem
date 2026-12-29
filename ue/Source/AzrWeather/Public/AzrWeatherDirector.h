@@ -64,6 +64,8 @@ public:
 	/** 島的影子裡補多少天空光（0～1）：太陽或月亮越平、越直，補得越少，影子越黑 */
 	double IsleShadowFill() const;
 	double SunElevationDeg() const { return SunState.elevationDeg; }
+	/** 核爆的光蓋住整個場景多少（0＝沒有核爆，一切照舊；1＝全是核爆的光） */
+	double NukeLook() const { return 1.0 - double(NukeDimWas.A); }
 	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
 	double DisplayWhite() const;
 	AAzrWeatherDirector();
@@ -247,6 +249,7 @@ private:
 	bool bShTried = false;
 	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;              // ShHave＝有幾張能用
 	float ShOwe = 0.f;                                                                // 照秒數畫時欠了幾塊（azr.CloudShadowSec）
+	int32 ShCatch = 0;                                                                // 按住改時間：還要快畫幾張才追得上太陽
 	double ShSlow = 1.0;                                                              // 照秒數畫時一張要多幾倍格數
 	int32 ShTurn[3] = {};                                                             // 每張圖轉幾度、順光方向幾格（0＝不轉）
 	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
@@ -312,6 +315,7 @@ private:
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
+	float BlastDust = 0.f;      // 核爆時空氣裡的塵土把火光散到整片天空多少
 	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
 	float DisturbSec = 2.f;      // 有核彈時：雲影、立體陽光、天空拍攝幾秒更新完一輪（洞擴大得快時短一點）
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false, bWarmNuke = false;
@@ -335,6 +339,9 @@ private:
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
 	void ApplyTrueSun(bool bFirst);
+	float FireWhite() const;      // 夜裡曝光開多大，雲裡的火光就縮多小；日落以上＝1
+	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
+	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;

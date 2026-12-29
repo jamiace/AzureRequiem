@@ -1668,7 +1668,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		if (W) if (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(W)); It) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
-		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
+		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
 		In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
@@ -1717,7 +1717,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		azrw::SetTrueSunVivid(To(bFirst ? 0.0 : azrw::TrueSunVivid(), CVarVividDay.GetValueOnGameThread() > 0 ? 1.0 : 0.0));
 		SeaMidNow = To(SeaMidNow, Target().I(P::WeatherType) == 0 ? FMath::Clamp(double(CVarSeaMid.GetValueOnGameThread()), 0.0, 1.3) : 0.0);
 	}
-	const azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
+	azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
+	if (const FLinearColor Dim = NukeDimNow(); Dim != FLinearColor::White || NukeDimWas != FLinearColor::White)      // 核爆：太陽和天空一起壓低、變暖，曝光不動
+	{
+		const float Top = FMath::Max3(Dim.R, Dim.G, Dim.B); const double D[3] = {Dim.R, Dim.G, Dim.B};
+		T.sunLux *= Top; SunLight->SetLightColor(FLinearColor(Dim.R / Top, Dim.G / Top, Dim.B / Top), false);
+		for (int32 C = 0; C < 3; C++) { for (auto& S : T.sky) S[C] *= D[C]; for (auto& S : T.band) S[C] *= D[C]; for (auto& S : T.lid) S[C] *= D[C]; }
+		NukeDimWas = Dim;
+	}
 	const auto Aim = [bFirst](UDirectionalLightComponent* L, double Az, double El, FRotator& Last)
 	{
 		double Pitch, Yaw;
@@ -1899,9 +1906,10 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
+	const double GradeEl = SunState.elevationDeg + (3.8 - SunState.elevationDeg) * (1.0 - NukeDimWas.A);      // 核爆時調色也走到 17:45 那一套（3.8 度），不然白天、夜裡的淡反差會把金橘洗白
+	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(GradeEl));
 	S.WhiteTint = 0.f;
-	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
+	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(GradeEl);
 	const float Con = F(Soft.mid), Sat = F(Soft.saturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
@@ -1918,7 +1926,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
 	// 傍晚的局部曝光：引擎內建。三個都是 1 時等於沒開
-	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(SunState.elevationDeg);
+	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(GradeEl);
 	{
 		const float On = FMath::Clamp(CVarLocalExp.GetValueOnGameThread(), 0.f, 1.f), Hi = CVarLocalExpHi.GetValueOnGameThread(), De = CVarLocalExpDetail.GetValueOnGameThread();
 		SetLocalExposure(S, true, FMath::Lerp(1.f, Hi > 0.f ? Hi : F(Cam.highlight), On), FMath::Lerp(1.f, F(Cam.shadow), On), FMath::Lerp(1.f, De > 0.f ? De : F(Cam.detail), On));
@@ -2172,7 +2180,7 @@ void AAzrWeatherDirector::PushMPC()
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
 		{NameCloudWindDirection, FLinearColor(F(FMath::Cos(To)), F(FMath::Sin(To)), F(A[P::CloudWindKt] * 0.514444), 0.f)},
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},
-		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) * (bTrueSunWas ? TrueSunOnSea : 1.f)},
+		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) * (bTrueSunWas ? TrueSunOnSea : 1.f) * (bTrueSunWas ? NukeDimWas : FLinearColor::White)},
 		// 遠景薄霧（網頁 DIST_HAZE，海面與島材質；ue/Shaders/AzrHaze.ush）：k＝11.4×haze/0.4（VolumetricSky.ts:1888），關掉＝0。
 		//   光學厚度用和 UE 大氣相同的係數（瑞利顏色是 UE 預設 (0.175287, 0.409607, 1)，這裡沒有改它；米氏同 ApplyToScene）
 		{NameSkyHazeParams, FLinearColor(A.B(P::SkyDistHaze) ? F(11.4 * A[P::SkyHaze] / 0.4) : 0.f, 0.375f, 1.9f, 0.45f)},

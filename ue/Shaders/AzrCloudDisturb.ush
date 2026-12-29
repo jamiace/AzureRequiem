@@ -111,9 +111,10 @@ float AzrDis_WallOf(float q) { return smoothstep(-0.08, 0.10, q) * (1.0 - smooth
 float AzrDis_WallZ(float z) { return saturate((z - 700.0) / 2300.0) * (1.0 - 0.55 * saturate((z - 3900.0) / 1350.0)); }
 // 疊上來的那批雲，原本的位置。m＝現在的位置
 float3 AzrDis_Pile(float3 m, AzrDisPt o) { return F3(m.x + o.pile.x, m.y + o.pile.y, m.z - (AZRD_LIFT + AZRD_PEAK_LIFT * o.peak) * o.pile.z * AzrDis_WallZ(m.z)); }
-AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, float z)
+// hi＝上層雲。叫的地方寫死 true／false 時，另一種雲的式子不會編進去
+AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, bool hi)
 {
-	AzrDisPt o = AzrDis_None(); const bool hi = z > AZRD_HIGH; const float R = hi ? B.z : A.z; if (R <= 1.0 || B.x <= 0.0) return o;
+	AzrDisPt o = AzrDis_None(); const float R = hi ? B.z : A.z; if (R <= 1.0 || B.x <= 0.0) return o;
 	const float dx = p.x - A.x, dy = p.y - A.y, r2 = dx * dx + dy * dy, k = saturate((B.y - 0.3) / 0.7); const float2 rch = AzrDis_Reach(R, k, hi); const float lim = rch.x, P = rch.y; if (r2 >= lim * lim) return o;
 	const float r = max(sqrt(r2), 1.0), W = lim - R, x = (lim - r) / W, xc = min(x, 1.0), ux = dx / r, uy = dy / r, deep = B.w, c1 = 2.0 * P * R / W;
 	const float back = min(B.x * (P * R * xc * xc + max(R - r, 0.0) * c1), r), rho = max(1.0 - back / r * (0.5 / P), 0.0), up = B.x * smoothstep(0.3, 1.0, x), top = min(850.0, 0.075 * R);
@@ -151,13 +152,17 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, float z)
 		e = rho + (b > 0.0 ? 0.15 : 0.55 * (1.0 - smoothstep(0.7, 1.0, rho))) * b;
 	}
 	o.cut = AZRD_GONE * deep * (1.0 - smoothstep(0.38, 0.56, e)) - AZRD_HUMP * hit - AZRD_FAT * wall; o.hump = AZRD_HUMP * max(max(hit, kick), 0.9 * wall);
+	o.c = B.x * c1 * xc;
+	if (!hi)      // 上層雲跨步不看這幾個（只有 AzrVol_Dist 用），不算
+	{
 	// 每往前走 1 m，推開以前的位置移動多少：往外多 c 倍，沿著圈少 back/r 倍；抬高、捲、削、鼓起的變化加在 slip
 	const float c = B.x * c1 * min(x + 400.0 / W, 1.0), v = (2.2 * top + (hi ? 0.0 : 1030.0)) * B.x / W + (r > 0.96 * R - 1200.0 && r < 0.96 * R + w + 1200.0 ? 3.8 * (AZRD_HUMP * k * k * k + (hi ? 0.0 : 1.8 * (AZRD_KICK + AZRD_CURL * 1500.0) * k)) / w : 0.0);      // 掀起的那一圈再往外 1.2 km 不會一步跨進去，不用跟著放慢
 	const float wv = hi || wq > 0.97 || wq < -0.2 ? 0.0 : (wq < 0.45 ? 0.6 * B.x : 0.0) + B.x * (1.5 * (AZRD_WALL + AZRD_LIFT + (AZRD_PEAK_LIFT + AZRD_PEAK_FAT) * AzrDis_Peak(R) + 400.0) / ((wq < 0.12 ? 0.18 : 0.53) * W) + (0.9 + 0.5 * AzrDis_Peak(R)) * wall);
 	//   往裡削的深淺變化另外記（steep）：只有正在被削的地方才要算進去。沒被削的地方不管往哪走，削只會讓雲離得更遠
-	o.steep = e < 0.56 ? deep * (4700.0 * B.x * (0.5 / P) * (2.0 * P + c1) / max(0.8 * r, 300.0) + (9.0 + 9000.0 / max(r, 300.0)) * rough + 2.5 * lobe) : 0.0; o.c = B.x * c1 * xc;
+	o.steep = e < 0.56 ? deep * (4700.0 * B.x * (0.5 / P) * (2.0 * P + c1) / max(0.8 * r, 300.0) + (9.0 + 9000.0 / max(r, 300.0)) * rough + 2.5 * lobe) : 0.0;
 	if (dot(AzrDisDir, AzrDisDir) > 0.5) { const float go = AzrDisDir.x * ux + AzrDisDir.y * uy, side = -back / r * (AzrDisDir.y * ux - AzrDisDir.x * uy); o.j = F3(c * go * ux - side * uy, c * go * uy + side * ux, 0.0); o.steep *= max(go, -go); o.slip = v * max(go, -go) + wv + roll + AZRD_CURL * lean; }
 	else { o.j.x = c; o.slip = v + wv + roll + AZRD_CURL * lean; }
+	}
 	o.calm = rho > (hi ? 0.88 : min(0.58 + rough + lobe, 0.9)) + 1.6 * AZRD_NEAR / max(R, 3000.0) && (k < 0.05 || r > 0.96 * R + w + AZRD_NEAR) ? 1.0 : hi && r > 0.4 * R ? 0.5 : 0.0;      // 上層雲洞邊的起伏有兩公里寬，100 m 內用同一個就好：一段（96 m）取八次，不用八次都重算
 	 { const float h = saturate((x - 0.3) / 0.7); o.rise = hi ? top * B.x * 6.0 * h * (1.0 - h) / (0.7 * W) : 0.0; }
 	if (B.w >= 1.0) o.far = max(B.x * R * (P + c1) / ((hi ? 1.64 : 1.2) * P + B.x * c1) - r, 0.0);      // 低雲 rho＝.4、上層雲（起伏大）rho＝.18 的地方，再裡面一定沒有雲
@@ -187,19 +192,64 @@ static float3 AzrDisWasAt = float3(1e30, 1e30, 0.0);
 static AzrDisPt AzrDisWas = (AzrDisPt)0;
 #endif
 AzrDisPt AzrDis_Tilt(AzrDisPt o, float z) { const float h = min(max(z - 1700.0, -1500.0), 1500.0); o.d.x += o.roll.x * h; o.d.y += o.roll.y * h; o.d.z -= o.tall * AzrDis_WallZ(z); o.cut += o.tall * (AZRD_FAT / AZRD_WALL) * smoothstep(3600.0, 4900.0, z); return o; }
-AzrDisPt AzrDis_Sum(float3 m)
+// AzrDisHere＝true：「現在問的都是剛剛 AzrVol_Dist（或 AzrDis_FindAt）問的那一條直線上（東、北相同，都在低雲）」，直接用那次的答案，連算的程式都不必再放一份。
+//   HLSL 的函式每叫一次就整段複製一次：刻一次小鼓包要問十幾次同一點，一份著色器裡就有 83 份「雲被推到哪」，指令從 1.5 萬變 9.7 萬（現在 6 份、3 萬），光編它就要幾十秒、吃好幾 GB（12-29 導演：「有一堆編譯器需要跑個30~60秒」）。
+//   開關要寫死在程式裡（編譯時就知道），不可放進看資料決定的分支，不然那些複本又會回來。量法：tools/ue/shader_size/
+#ifndef AZR_CPP
+static bool AzrDisHere = false;
+static AzrDisPt AzrDisKeep = (AzrDisPt)0;
+#endif
+// 每一顆都算、合起來，不查上次的答案
+AzrDisPt AzrDis_All(float3 m, bool hi)
+{
+	AzrDisPt o = AzrDis_None();
+	for (int k = 0; k < AZRD_MAX; k++) { if (k >= AzrDisN) break; const AzrDisPt e = AzrDis_One(AzrDisA[k], AzrDisB[k], F2(m.x, m.y), hi); o.d = o.d + e.d; o.cut = max(e.cut, -e.cut) > max(o.cut, -o.cut) ? e.cut : o.cut; o.gain *= e.gain; o.c += e.c; o.j = o.j + e.j; o.slip += e.slip; o.steep += e.steep; o.hump += e.hump; o.calm = AzrDisN == 1 ? e.calm : 0.0; o.rise = e.rise; o.tall += e.tall; o.tallg = e.tallg; if (e.pile.z > o.pile.z) { o.pile = e.pile; o.pileR = e.pileR; o.peak = e.peak; } o.far = max(o.far, e.far); o.rest = max(o.rest, e.rest); o.roll.x += e.roll.x; o.roll.y += e.roll.y; }
+	return o;
+}
+AzrDisPt AzrDis_FindAt(float3 m, bool hi)
 {
 #ifndef AZR_CPP
-	const float3 at = float3(m.xy, m.z > AZRD_HIGH ? 1.0 : 0.0); [branch] if (all(at == AzrDisWasAt)) return AzrDis_Tilt(AzrDisWas, m.z);
-	{ const float2 v = at.xy - AzrDisWasAt.xy; [branch] if (AzrDisWas.calm > 0.0 && at.z == AzrDisWasAt.z && dot(v, v) < AZRD_NEAR * AZRD_NEAR * AzrDisWas.calm * AzrDisWas.calm) return AzrDis_Tilt(AzrDis_Beside(AzrDisWas, v, AzrDisWasU.xy, AzrDisWasU.z), m.z); }
+	const float3 at = float3(m.xy, hi ? 1.0 : 0.0); [branch] if (all(at == AzrDisWasAt)) return AzrDisWas;
+	{ const float2 v = at.xy - AzrDisWasAt.xy; [branch] if (AzrDisWas.calm > 0.0 && at.z == AzrDisWasAt.z && dot(v, v) < AZRD_NEAR * AZRD_NEAR * AzrDisWas.calm * AzrDisWas.calm) return AzrDis_Beside(AzrDisWas, v, AzrDisWasU.xy, AzrDisWasU.z); }
 #endif
-	AzrDisPt o = AzrDis_None();
-	for (int k = 0; k < AZRD_MAX; k++) { if (k >= AzrDisN) break; const AzrDisPt e = AzrDis_One(AzrDisA[k], AzrDisB[k], F2(m.x, m.y), m.z); o.d = o.d + e.d; o.cut = max(e.cut, -e.cut) > max(o.cut, -o.cut) ? e.cut : o.cut; o.gain *= e.gain; o.c += e.c; o.j = o.j + e.j; o.slip += e.slip; o.steep += e.steep; o.hump += e.hump; o.calm = AzrDisN == 1 ? e.calm : 0.0; o.rise = e.rise; o.tall += e.tall; o.tallg = e.tallg; if (e.pile.z > o.pile.z) { o.pile = e.pile; o.pileR = e.pileR; o.peak = e.peak; } o.far = max(o.far, e.far); o.rest = max(o.rest, e.rest); o.roll.x += e.roll.x; o.roll.y += e.roll.y; }
+	const AzrDisPt o = AzrDis_All(m, hi);
 #ifndef AZR_CPP
 	AzrDisWasAt = at; AzrDisWas = o;
 	{ const float2 u = m.xy - AzrDisA[0].xy; const float r = max(length(u), 1.0); AzrDisWasU = float3(u / r, length(o.d.xy) / r); }
 #endif
-	return AzrDis_Tilt(o, m.z);
+	return o;
+}
+AzrDisPt AzrDis_SumAt(float3 m, bool hi)
+{
+#ifndef AZR_CPP
+	if (AzrDisHere) return AzrDis_Tilt(AzrDisKeep, m.z);
+	const AzrDisPt o = AzrDis_FindAt(m, hi); AzrDisKeep = o; return AzrDis_Tilt(o, m.z);
+#else
+	return AzrDis_Tilt(AzrDis_FindAt(m, hi), m.z);
+#endif
+}
+AzrDisPt AzrDis_Sum(float3 m) { return AzrDis_SumAt(m, m.z > AZRD_HIGH); }
+AzrDisPt AzrDis_Low(float3 m) { return AzrDis_SumAt(m, false); }      // 一定在低雲裡（AzrVol_Dist 已經看過高度）
+// 上層雲只要四個數字：d＝移動多少（東、北）、k＝濃度剩幾倍、far＝離有雲的地方至少多遠。自己記上一次，不跟低雲的混在一起（上面那份有二十幾個數字，每個分支都要帶著走）
+struct AzrDisHiPt { float2 d; float k; float far; };
+#ifndef AZR_CPP
+static float2 AzrDisHiAt = 1e30;
+static AzrDisHiPt AzrDisHiWas = (AzrDisHiPt)0;
+static float4 AzrDisHiU = 0.0;      // xy＝往外的方向、z＝往外多走幾倍、w＝推了幾成
+static float AzrDisHiCalm = 0.0;
+#endif
+AzrDisHiPt AzrDis_Hi(float2 p)
+{
+	AzrDisHiPt h;
+#ifndef AZR_CPP
+	const float2 v = p - AzrDisHiAt; const float n = AZRD_NEAR * AzrDisHiCalm;
+	[branch] if (dot(v, v) <= n * n * 0.9999) { h = AzrDisHiWas; const float g = dot(v, AzrDisHiU.xy); h.d += (AzrDisHiU.z + AzrDisHiU.w) * g * AzrDisHiU.xy - AzrDisHiU.w * v; return h; }      // 同 AzrDis_Beside；同一點時 v＝0，就是上次的答案
+#endif
+	const AzrDisPt o = AzrDis_All(F3(p.x, p.y, AZRD_HIGH + 1.0), true); h.d = F2(o.d.x, o.d.y); h.k = max(1.0 - o.cut / AZRD_GONE, 0.0) * o.gain; h.far = o.far;
+#ifndef AZR_CPP
+	const float2 u = p - AzrDisA[0].xy; const float r = max(length(u), 1.0); AzrDisHiAt = p; AzrDisHiWas = h; AzrDisHiCalm = o.calm; AzrDisHiU = float4(u / r, o.c, length(o.d.xy) / r);
+#endif
+	return h;
 }
 // 這裡的雲被抬高幾公尺（＝−AzrDis_Sum(m).d.z，低雲的捲不影響高度）。上層雲每走一步都要問，只要這一個數字，不必連洞邊的起伏一起算
 float AzrDis_Lift(float3 m)

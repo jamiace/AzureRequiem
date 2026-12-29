@@ -30,11 +30,14 @@ struct AzrVolSunPt { float Alb; float3 Sky; };      // Alb＝反照率；Sky＝�
 //   y＝離雲面多近（1＝表面、0＝約 150 m 深）：六個點的平均，很平滑。凹凸的明暗只留在表面，雲裡面不加，穿雲時才不會跳
 float3 AzrVolSun_Facing(float3 m, float3 L, AZRV_ARGS)
 {
-	float h = 170.0, p = 340.0; float3 g, a, b;
-	a.x = AzrVol_Dist(m - F3(h, 0.0, 0.0), p, AZRV_PASS); b.x = AzrVol_Dist(m + F3(h, 0.0, 0.0), p, AZRV_PASS); g.x = a.x - b.x;
-	a.y = AzrVol_Dist(m - F3(0.0, h, 0.0), p, AZRV_PASS); b.y = AzrVol_Dist(m + F3(0.0, h, 0.0), p, AZRV_PASS); g.y = a.y - b.y;
-	a.z = AzrVol_Dist(m - F3(0.0, 0.0, h), p, AZRV_PASS); b.z = AzrVol_Dist(m + F3(0.0, 0.0, h), p, AZRV_PASS); g.z = a.z - b.z;
-	float n = 1.0 - smoothstep(0.0, 110.0, (a.x + a.y + a.z + b.x + b.y + b.z) / 6.0); float c = dot(g, L) / max(sqrt(dot(g, g)), h), f = saturate(c); return F3(0.40 + (f - 0.40) * n, n, c);      // 分母最小 h：扁雲中線上朝上朝下剛好抵消，方向不明確時要慢慢歸零，不然中線會有一條水平硬線
+	float h = 170.0, p = 340.0, sum = 0.0; float3 g = F3(0.0, 0.0, 0.0);
+	// 六點（東西、南北、上下，各減加 h）走同一段程式，不要攤開成六份
+	AZRV_LOOP for (int k = 0; k < 6; k++)
+	{
+		const int e = k / 2; const float w = k - 2 * e == 0 ? 1.0 : -1.0; const float3 o = F3(e == 0 ? h : 0.0, e == 1 ? h : 0.0, e == 2 ? h : 0.0);
+		const float s = AzrVol_Dist(m - o * w, p, AZRV_PASS); sum += s; g = g + F3(e == 0 ? 1.0 : 0.0, e == 1 ? 1.0 : 0.0, e == 2 ? 1.0 : 0.0) * (s * w);
+	}
+	float n = 1.0 - smoothstep(0.0, 110.0, sum / 6.0); float c = dot(g, L) / max(sqrt(dot(g, g)), h), f = saturate(c); return F3(0.40 + (f - 0.40) * n, n, c);      // 分母最小 h：扁雲中線上朝上朝下剛好抵消，方向不明確時要慢慢歸零，不然中線會有一條水平硬線
 }
 // 陽光彈回來的比例：光主要漏往雲底下（矮薄的雲暗、厚塔亮），斜著曬的面分到的光少。
 //   厚雲、背光面靠引擎的一階多重散射：遮蔽 .016（光在雲裡來回彈，能走到直射的約六十倍深；.034 時約 100 m 的雲團一塊塊擋住太陽，穿雲會慢慢一閃一閃，真的光會從旁邊補進來），強度看太陽仰角（TrueSunMsContribution）。

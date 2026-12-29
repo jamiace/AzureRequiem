@@ -1,5 +1,6 @@
 // 試飛航點：用遊戲的飛行模型離線飛一遍，印出位置、速度、傾斜、在雲裡幾成；檢查有沒有撞海、翻過頭。
 //   clang++ -std=c++20 -O2 -w -I ue/Shaders -I ue/Source/AzureRequiem -I ue/Source/AzrWeather/Public tools/ue/jet_route.cpp ue/Source/AzureRequiem/Flight/*.cpp ue/Source/AzureRequiem/Input/AzrInputCore.cpp -o <暫存>/route
+//   只比自動推桿順不順（不需要雲形）用 autostick_compare.cpp
 //   <暫存>/route <雲形資料夾> <航點檔> <起點 北,東,高,方位> [秒數]
 #include "cloud_vol/tex.h"
 #define AZR_CPP
@@ -38,7 +39,7 @@ int main(int c, char** v)
 			const double off = std::remainder(std::atan2(g.y, g.x) - std::atan2(f.y, f.x), 6.283185307) * 57.3; const bool on = see && std::fabs(off) < 38; island += on;
 			if (i % 180 == 0) printf("%3.0f  %zu  %7.0f %7.0f %6.0f %4.0f %5.0f %5.0f %5.0f %4.1f  %6.0f   %s\n", t, A.next, p.x, p.y, p.z / .3048, s.speed * 1.944, std::fmod(std::atan2(f.y, f.x) * 57.3 + 360, 360), s.Bank() * 57.3, s.PitchAngle() * 57.3, s.g, q, on ? (std::to_string(int(off)) + " 度，" + std::to_string(int(rng / 1000)) + " km").c_str() : "");
 		}
-		A.Step(s, H); r.padRoll = A.roll; r.padPitch = A.pitch; r.padThrottle = A.throttle; StepFlight(s, D, C, kHardCeilingFt, in.Poll(r, H), H);
+		A.Step(s, H); r.padRoll = A.roll; r.padPitch = A.pitch; r.padYaw = A.yaw; r.padThrottle = A.throttle; StepFlight(s, D, C, kHardCeilingFt, in.Poll(r, H), H);
 	}
 	printf("最低 %.0f m、最大傾斜 %.0f 度、雲裡 %d 秒、看得到島 %d 秒（共 %d 秒）\n", low, bank, cloud, island, sec); return low < 100;
 }
