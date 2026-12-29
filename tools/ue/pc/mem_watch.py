@@ -68,7 +68,7 @@ def window(pid):
     u.EnumWindows(F(f), None); return got[0] if got else 0
 
 SHOT = "using System;using System.Drawing;using System.Runtime.InteropServices;public class S{[DllImport(\"user32.dll\")]static extern bool PrintWindow(IntPtr h,IntPtr d,uint f);[DllImport(\"user32.dll\")]static extern bool GetWindowRect(IntPtr h,int[] r);[DllImport(\"user32.dll\")]static extern bool SetProcessDPIAware();public static void Go(long w,string p){SetProcessDPIAware();var h=new IntPtr(w);var r=new int[4];GetWindowRect(h,r);using(var b=new Bitmap(r[2]-r[0],r[3]-r[1])){using(var g=Graphics.FromImage(b)){var d=g.GetHdc();PrintWindow(h,d,2);g.ReleaseHdc(d);}b.Save(p,System.Drawing.Imaging.ImageFormat.Jpeg);}}}"
-def shot(h, p): subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", "Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition '%s'; [S]::Go(%d,'%s')" % (SHOT.replace('"', '\\"'), h, p)], creationflags=0x08000000)
+def shot(h, p): subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", "Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition '%s'; [S]::Go(%d,'%s')" % (SHOT, h, p)], creationflags=0x08000000)
 
 class Gpu:
     """這個程式自己用的顯示記憶體（專用、共用），英文計數器名稱，中文 Windows 也能讀"""
@@ -91,7 +91,7 @@ elif not os.path.exists(ROOT): sys.exit("沒有第一次的資料夾，--again �
 fly = LOG + "_飛行"; shutil.rmtree(fly, ignore_errors=True); os.makedirs(fly); before = caches()
 sys_ = Perf(); sys_.cb = C.sizeof(Perf); ps.GetPerformanceInfo(C.byref(sys_), sys_.cb); base = sys_.total * sys_.pageSize / GB
 prim, r = second(); w = min(960, r[2] - r[0]); h = w * 9 // 16; was = u.GetForegroundWindow()
-job = k.CreateJobObjectW(None, None); e = Ext(); e.basic.flags = 0x100; e.proc = int(LIMIT * GB)
+job = k.CreateJobObjectW(None, None); e = Ext(); e.basic.flags = 0x2100; e.proc = int(LIMIT * GB)
 if not k.SetInformationJobObject(C.c_void_p(job), 9, C.byref(e), C.sizeof(e)): sys.exit("記憶體上限設不上去，不跑")
 si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4
 b = os.path.join(ROOT, "AzureRequiem", "Binaries", "Win64")
