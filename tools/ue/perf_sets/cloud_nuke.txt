@@ -4,6 +4,7 @@
 # 看數字時：AzrCloud、AzrCloudSky、AzrCloudRing、AzrCloudLight 四項都要。「再加不分兩份」減「再加平常著色器」＝著色器本身的價錢；「不推也不照」減「再加不分兩份」＝煙前後分兩份的價錢
 # 這三組各截一張，畫面的雲應該一樣（煙前後的遮擋會不同）
 # 沒核爆的兩組在 cloud_calm.txt，先把核彈收掉（azr.Nuke clear、azr.Nuke.HoldSec -1），同機位、同一趟跑
+# TemporalSuperResolution 也一起變慢的格（整張顯示卡都慢的那幾陣）要分開報，不要混進平均。空戰那對連海、島的時間一起記
 skip 4
 rounds 3
 csv 1
