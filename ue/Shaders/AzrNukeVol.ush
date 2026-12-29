@@ -9,7 +9,7 @@ struct FNv { float t, alt, H, A, a, Rb, rs, top, surgeR, surgeH, heat, u, cap, w
 float NvCap(FNv N, float r, float z)
 {
 	const float qx = r - N.A, qz = z - N.H; const float ring = sqrt(qx * qx + qz * qz * 1.10) - N.a;
-	const float dr = r / (N.A + N.a * 0.35), dz = (z - N.H) / (N.a * (z > N.H ? 1.75 : 0.20)); const float dome = (sqrt(dr * dr + dz * dz) - 1.0) * N.a * 0.8;
+	const float dr = r / (N.A + N.a * 0.35), dz = (z - N.H) / (N.a * (z > N.H ? 1.62 : 0.20)); const float dome = (sqrt(dr * dr + dz * dz) - 1.0) * N.a * 0.8;
 	const float ball = sqrt(r * r + qz * qz) - N.Rb; return NvMin(NvMin(ring, dome, N.a * 0.45), ball, 0.25);
 }
 float NvStemR(FNv N, float r, float z)
@@ -100,13 +100,13 @@ float3 NvFire(float h)      // 多熱 → 顏色（線性）：暗紅、橘、�
 float3 NvGlow(float lit, float age)
 {
 	const float y = lit * lit * (3.0 - 2.0 * lit), a = NvS(8.0, 16.0, age), b = NvS(17.0, 34.0, age);
-	const float3 lo = lerp(float3(0.88, 0.15, 0.006), float3(0.72, 0.075, 0.003), a), hi = lerp(float3(2.9, 1.85, 0.72), float3(2.2, 0.52, 0.040), a);
+	const float3 lo = lerp(float3(0.88, 0.15, 0.006), float3(0.60, 0.070, 0.002), a), hi = lerp(float3(2.9, 1.85, 0.72), float3(2.2, 0.52, 0.040), a);
 	const float3 fire = lerp(lerp(lo, float3(1.9, 0.40, 0.026), b), lerp(hi, float3(1.8, 0.33, 0.018), b), y); return lerp(fire, float3(0.50, 0.075, 0.007), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, y));      // 結皮從鼓得最高的地方先開始，往縫裡蔓延；縫一直是亮的，所以每一刻都看得出凹凸
 }
 float3 NvStemGlow(float lit, float h, float age)      // h：0 腳、1 頂。上白、中橘、底紅
 {
-	const float3 lo = lerp(float3(0.42, 0.028, 0.002), float3(0.85, 0.15, 0.008), NvS(0.2, 0.95, h)), hi = lerp(float3(1.45, 0.25, 0.012), float3(2.6, 1.45, 0.45), NvS(0.25, 0.95, h)); const float a = NvS(8.0, 16.0, age), b = NvS(16.0, 34.0, age);
-	const float3 fire = lerp(lo, hi, lit) * lerp(float3(1.0, 1.0, 1.0), float3(0.80, 0.42, 0.18), a); return lerp(lerp(fire, float3(1.5, 0.30, 0.02), b * (1.0 - lit)), float3(0.34, 0.045, 0.004), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, lit));
+	const float3 lo = lerp(float3(0.26, 0.024, 0.001), float3(0.85, 0.15, 0.008), NvS(0.2, 0.95, h)), hi = lerp(float3(0.92, 0.17, 0.004), float3(2.6, 1.45, 0.45), NvS(0.25, 0.95, h)); const float a = NvS(8.0, 16.0, age), b = NvS(16.0, 34.0, age);
+	const float3 fire = lerp(lo, hi, lit) * lerp(float3(1.0, 1.0, 1.0), float3(0.80, 0.48, 0.18), a); return lerp(lerp(fire, float3(1.5, 0.30, 0.02), b * (1.0 - lit)), float3(0.34, 0.045, 0.004), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, lit));
 }
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
 float NvShadow(FNv N, float3 p, float3 l, float d0)
