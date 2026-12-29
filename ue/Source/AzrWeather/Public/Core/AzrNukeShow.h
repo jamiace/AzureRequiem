@@ -48,8 +48,8 @@ inline NukeVol NukeVolume(double t, double altM)
 	const double H = alt + .3 * std::min(1.0, t / 2) + 8 * (1 - std::exp(-e / 10)), A = (.4 + 2.6 * (1 - std::exp(-t / 9))) * grow * (1 + .22 * sm((t - 30) / 60)), a = (.3 + 1.18 * (1 - std::exp(-t / 8))) * (.35 + .65 * grow);      // 環加粗三成：雲帽才像一團往外翻的煙，不像一片飛碟（協調者、驗收 12-29）
 	const double Rb = 1.55 * (1 - std::exp(-t / .38)) * (1 + .1 * std::min(1.0, t / 3)) * (1 - .72 * sm((t - 2.2) / 7)), sv = std::max(.02, sm((t - 1) / 5));
 	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv) * (1 + .75 * sm((t - 14) / 40)), surgeR = 7.0 * (1 - std::exp(-e / 9)), surgeH = (.30 + .50 * std::min(1.0, t / 10)) * sm(e / 1.6) * (1 - .45 * sm((u - 26) / 40));
-	// 熱度：3～20 秒中心白熱，38 秒起慢慢冷（原本 16 秒起、66 秒全暗；放慢 3 倍，散的時候裡面還在亮，導演 12-29「維持發亮久300%」）；火牆亮到 83 秒；翻騰：前 16 秒每秒 .41 弧度，到 40 秒慢成 .08，不停（第 5 項）
-	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((u - 16) / 50)), wave = 2.4 * (1 - sm((u - 12) / 18)), x = std::clamp((t - 16) / 24, 0.0, 1.0), roll = .5 * (.16 * t + .66 * (t - 24 * x * x * x * (1 - x / 2) - std::max(0.0, t - 40)));      // .5：翻騰速度一半（導演 12-29）
+	// 熱度：3～20 秒中心白熱，38 秒起慢慢冷（原本 16 秒起、66 秒全暗；放慢 3 倍，散的時候裡面還在亮，導演 12-29「維持發亮久300%」）；火牆亮到 83 秒；翻騰：前 16 秒每秒 .205 弧度，到 40 秒慢成 .04，不停（第 5 項）
+	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((u - 16) / 50)), wave = 2.4 * (1 - sm((u - 12) / 18)), x = std::clamp((t - 16) / 24, 0.0, 1.0), roll = .25 * (.16 * t + .66 * (t - 24 * x * x * x * (1 - x / 2) - std::max(0.0, t - 40)));      // .25：3d560708 的四分之一（導演 12-29 13:06「翻騰速度50%」、15:50「再慢50%」）
 	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), float(u)}, {0.f, 0.f, float(roll), float(.175 * t)}}, float(std::clamp((t - kNukeThin) / (kNukeSmoke - kNukeThin), 0.0, 1.0)), float(wave)};
 }
 // 縮光圈：閃光退開時整個畫面縮到不到三成，3 秒起慢慢張開、27 秒全開；這段時間火光比太陽亮，朝爆心的一面是金橘、背面是暗的（導演 12-29 准的第 2 項；幾成、幾秒是【提案】）
