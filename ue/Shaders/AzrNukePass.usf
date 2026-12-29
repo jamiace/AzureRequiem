@@ -125,17 +125,17 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	for (int k = 0; k < 12; k++)
 	{
 		const float s = (float(k) + 0.3 + 0.4 * jit) * st; const float3 p = p0 + dl * s; const float r = length(p.xz); const float2 u = p.xz / r; const float seed = K0.y;
-		const float big = AzrN_N3(float3(u * 1.9, seed)), wav = AzrN_N3(float3(u * 1.3 + 7.1, seed * 0.7)), x = (r - R * (1.0 + 0.10 * (wav - 0.5))) / wr, y = p.y / wy - 1.5 * (AzrN_N3(float3(u * 2.6 + 3.3, seed)) - 0.5);
+		const float big = AzrN_N3(float3(u * 1.9, seed)), wav = AzrN_N3(float3(u * 1.3 + 7.1, seed * 0.7)), x = (r - R * (1.0 + 0.035 * (wav - 0.5))) / wr, y = p.y / wy - 0.9 * (AzrN_N3(float3(u * 2.6 + 3.3, seed)) - 0.5);
 		const float str = AzrN_N3(float3(u * (R / 1100.0), x * 2.6 + y * 0.7 + seed * 3.0)), fin = AzrN_N3(float3(u * (R / 300.0), x * 5.0 + y * 1.8 + seed * 5.0));
-		const float shape = 1.0 - x * x * (x > 0.0 ? 1.15 : 0.75) - y * y, den = AzrN_S(0.0, 0.60, shape * (0.50 + 0.90 * AzrN_S(0.25, 0.65, big)) + (str - 0.5) * 1.9 + (fin - 0.5) * 1.3 - 0.20) * step(-0.35, shape);
-		const float al = 1.0 - exp(-den * st / (wy * 5.0)); deep += T * al * s; sun += T * al * saturate(0.62 + 0.28 * y + 0.9 * (str - 0.5)); fire += T * al * saturate(0.62 - 0.38 * x - 0.22 * y + 0.6 * (fin - 0.5)); T *= 1.0 - al;
+		const float shape = 1.0 - x * x * (x > 0.0 ? 1.15 : 0.75) - y * y, den = AzrN_S(-0.10, 0.85, shape * (0.85 + 0.45 * AzrN_S(0.25, 0.65, big)) + (str - 0.5) * 1.3 + (fin - 0.5) * 1.2 - 0.08) * step(-0.35, shape);
+		const float al = 1.0 - exp(-den * st / (wy * 3.5)); deep += T * al * s; sun += T * al * saturate(0.62 + 0.28 * y + 0.9 * (str - 0.5)); fire += T * al * saturate(0.62 - 0.38 * x - 0.22 * y + 0.6 * (fin - 0.5)); T *= 1.0 - al;
 	}
 	if (T > 0.996) discard;
 	const float at = dist + deep / (1.0 - T); a = K0.x * (1.0 - T) * 0.86 * AzrN_S(200.0, 3500.0, dist);
 	{
 		// 真的光：太陽、天光照白的水氣，火光從底下、裡面把它照成金橘（和雲一樣，不是自己發光）
 		const float KK = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
-		c = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (KK * 1.7 * sun / (1.0 - T)) + up * (KK * 2.6) + float3(1.0, 0.52, 0.20) * (1.5 * K0.z * pow(max(K0.w, 1e-3), 2.2) * fire / (1.0 - T)); c = pow(max(c, 0.0), 0.4545) / max(K0.w, 1e-3);      // 後面會再乘 K0.w、開 2.2 次方
+		c = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (KK * 2.0 * sun / (1.0 - T)) + up * (KK * 4.2) + float3(1.0, 0.64, 0.33) * (1.9 * K0.z * pow(max(K0.w, 1e-3), 2.2) * fire / (1.0 - T)); c = pow(max(c, 0.0), 0.4545) / max(K0.w, 1e-3);      // 後面會再乘 K0.w、開 2.2 次方
 	}
 #elif AZRN_KIND == K_SHELL
 	const float mu = abs(dot(normalize(I.N.xyz), V)), edge = 1.0 - sqrt(saturate(1.0 - mu * mu)), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
