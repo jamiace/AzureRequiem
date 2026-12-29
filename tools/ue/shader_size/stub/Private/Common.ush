@@ -1,0 +1,18 @@
+#pragma once
+#define UNROLL [unroll]
+#define LOOP [loop]
+#define CM_TO_SKY_UNIT 0.00001f
+#define SM6_PROFILE 1
+static const float PI = 3.1415926;
+typedef float FDFScalar;
+struct FView { float4x4 TranslatedWorldToClip, ViewToClip, PrevTranslatedWorldToClip, SVPositionToTranslatedWorld, ScreenToTranslatedWorld, ClipToPrevClip; float3 ViewForward; float4 ViewSizeAndInvSize, BufferSizeAndInvSize; float3 TranslatedWorldCameraOrigin; uint StateFrameIndex, StateFrameIndexMod8; float PreExposure, OneOverPreExposure; float3 ViewUp, ViewRight; float4 ViewRectMin;
+ float4 AtmosphereLightDirection[2]; float4 AtmosphereLightIlluminanceOuterSpace[2]; float4 AtmosphereLightDiscLuminance[2]; float4 SkyPlanetTranslatedWorldCenterAndViewHeight; float4 SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize; float SkyAtmosphereBottomRadiusKm, SkyAtmosphereTopRadiusKm, SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolutionInv, SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution, SkyAtmosphereAerialPerspectiveStartDepthKm, SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm, SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv; float RealTimeSeconds, RealTimeReflectionCapture; float4 SkyViewLutReferential; float4x4 SkyViewLutM; float4 SkyViewLutSizeAndInvSize, SkyAtmosphereSkyLuminanceFactor; float4x4 TranslatedWorldToView; };
+cbuffer VV { FView VCB; };
+static FView ResolvedView, PrimaryView = VCB; FView ResolveView() { return VCB; }
+struct FViewTex { Texture3D CameraAerialPerspectiveVolume; SamplerState CameraAerialPerspectiveVolumeSampler; Texture2D TransmittanceLutTexture; SamplerState TransmittanceLutTextureSampler; Texture2D SkyViewLutTexture; SamplerState SkyViewLutTextureSampler; };
+Texture3D V_a; SamplerState V_b; Texture2D V_c; SamplerState V_d; Texture2D V_e; SamplerState V_f;
+static const FViewTex View = { V_a, V_b, V_c, V_d, V_e, V_f };
+float3 SvPositionToTranslatedWorld(float4 p) { float4 h = mul(float4(p.xyz, 1), VCB.SVPositionToTranslatedWorld); return h.xyz / h.w; }
+float Luminance(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
+float Pow2(float x) { return x * x; }
+float4 Texture2DSampleLevel(Texture2D t, SamplerState s, float2 u, float l) { return t.SampleLevel(s, u, l); }
