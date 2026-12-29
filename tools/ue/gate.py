@@ -62,6 +62,7 @@ RULES = {
     "R12": ("不准跳過檢查", ("檢查被跳過就等於沒有檢查", None), "看 git 指令", "直接從 repo 開的 Claude Code；雲端 thread 不讀這個", "git commit --no-verify", "能跑"),
     "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "記憶體上限是他說的「你他媽編譯最多只能吃4GB」（…TFgqfG2h），其他做法是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、編譯吃 4097 MB", "能跑"),
     "R21": ("核爆閃光過後沒有整片死白", ("0.60.4 夜裡引爆整片死白還是上線了；幾秒、幾成是我們訂的", None), "ROG 跑 release.py nuke：白天、日落、夜裡連續存圖到火光退完，量死白面積", "上線（r2_ue.py check --go）", "夜裡 12 秒後全白、只交停格", "能跑"),
+    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "量哪幾項是協調者訂的；上限以 Blade15 開得順為準，還沒填，沒填一律擋"), "release.py first 開兩次，1920×1080 量；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、開著 Chrome 量、比上一包慢兩成", "能跑"),
     "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
     "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
     "R32": ("放寬標準要先給協調者看", ("協調者 12-29 訂的", None), "比對上限、規則數、放行名單，訊息要寫明。查不了是不是真的同意過", "commit、push", "上限調鬆卻寫「不變」", "擋得住"),
@@ -189,7 +190,7 @@ def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
     c, g = [f for f in files if CRIT.match(f)], [f for f in files if GAME.match(f)]
     if c and g: bad.add("R31", where, "同時改了檢查標準（%s）和遊戲（%s）" % ("、".join(c[:3]), "、".join(g[:3])), OURS("誰改檢查標準，不能在同一次順便改遊戲（協調者 12-29 訂的）"), "分成兩個 commit：git restore --staged 其中一邊，先 commit 標準，再 commit 遊戲")
-UP, DOWN = ("shaders_most", "compile_sec", "compile_mem_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec")
+UP, DOWN = ("shaders_most", "compile_sec", "compile_mem_mb", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "peak_commit_mb", "vram_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps")
 def looser(old, new):
     """old、new：讀檔的函式。機器看得出來的放寬：上限調鬆、規則少一條、多放行一個檔"""
     f, out = "tools/ue/pc/first_run.py", []; get = lambda t: dict(re.findall(r'^    "(\w+)":\s*(None|[\d.]+),', t, re.M)); a, b = get(old(f)), get(new(f))
@@ -284,7 +285,7 @@ def test():
         for name, code, secs in (("檢查卡住不動", "import time; time.sleep(30)", 1), ("檢查自己壞掉", "raise RuntimeError('壞了')", 20)):
             for x in ("shader_defuse_check.py", "flat_world_check.py"): open(d + "/" + x, "w", encoding="utf-8").write(code)
             expect(name, lambda b: older(b, here=d, secs=secs))
-    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/first_run.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  上線的兩道（R20、R21）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("first_run.py test") if r.returncode else SEEN.update(("R20", "R21")))
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/first_run.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  上線的三道（R20～R22）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("first_run.py test") if r.returncode else SEEN.update(("R20", "R21", "R22")))
     never = [k for k, v in RULES.items() if v[5] in ("擋得住", "能跑") and k not in SEEN | {"R07"}]; never and lost.append("這幾條沒有弄錯的例子：" + "、".join(never))      # R07 在 guard.sh，用真的 commit 試
     if table() not in real("ue/docs/gate.md"): lost.append("ue/docs/gate.md 的表和 gate.py 對不上，貼上 gate.py rules 印的")
     print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0

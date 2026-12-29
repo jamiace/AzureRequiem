@@ -43,12 +43,12 @@ def listed():
 
 class Game:
     """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
-    def __init__(self, root, *args, quiet=True, wide=1280, exe=None):
+    def __init__(self, root, *args, quiet=True, wide=1280, exe=None, full=False):
         self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
         if not r: raise NoScreen()
-        w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
+        w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); w, h, x, y = (1920, 1080, r[0], r[1]) if full else (w, h, x, y); was = u.GetForegroundWindow(); self.t = time.time()
         si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; self.exe = exe; si.wShowWindow = 4      # 4＝顯示但不啟用
-        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
+        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", *(["-ForceRes"] if full else []), "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
         while not self.h:
             if self.p.poll() is not None and (exe or not self.pid): raise SystemExit("遊戲一開就不見了，結束碼 %s" % self.p.returncode)
             if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
@@ -77,6 +77,17 @@ class Game:
         exe = os.path.join(TEST, "Hear.exe"); csc = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
         if not os.path.exists(exe): run([csc, "/nologo", "/codepage:65001", "/out:" + exe, os.path.join(HERE, "Hear.cs")], "編聽聲音的小程式")
         v = float(run([exe, str(self.pid), "8"], "聽聲音").strip()); say("%s最大音量 %.4f：%s" % (what, v, "有聲音" if v > .001 else "沒有聲音")); return v > .001
+    def vram(self):
+        """這個程序現在用多少顯示記憶體（專用，MB）。讀 Windows 的計數器，英文名稱，中文 Windows 也能讀；讀不到回 None"""
+        if not hasattr(self, "q"):
+            self.pdh = ctypes.windll.pdh; self.q, self.c = ctypes.c_void_p(), ctypes.c_void_p(); self.pdh.PdhOpenQueryW(None, None, ctypes.byref(self.q)); self.pdh.PdhAddEnglishCounterW(self.q, "\\GPU Process Memory(*)\\Dedicated Usage", None, ctypes.byref(self.c))
+        class Val(ctypes.Structure): _fields_ = [("status", ctypes.c_ulong), ("big", ctypes.c_int64)]
+        class Item(ctypes.Structure): _fields_ = [("name", ctypes.c_wchar_p), ("v", Val)]
+        n, m = ctypes.c_ulong(0), ctypes.c_ulong(0); self.pdh.PdhCollectQueryData(self.q); self.pdh.PdhGetFormattedCounterArrayW(self.c, 0x400, ctypes.byref(n), ctypes.byref(m), None)
+        if not n.value: return None
+        b = ctypes.create_string_buffer(n.value)
+        if self.pdh.PdhGetFormattedCounterArrayW(self.c, 0x400, ctypes.byref(n), ctypes.byref(m), b): return None
+        v = sum(i.v.big for i in ctypes.cast(b, ctypes.POINTER(Item))[:m.value] if i.name.startswith("pid_%d_" % self.pid)); return v / 1e6 if v else None
     def alive(self): return self.p.poll() is None or any(g.split("|", 1)[1].lower().startswith(self.root) for g in games())
     def code(self):
         """結束碼：外面那支 AzureRequiem.exe 會等遊戲本體關掉，再把它的結束碼交回來。還開著就回 None"""
@@ -91,10 +102,15 @@ class Game:
         say("30 秒還沒退出，沒有強關，請看一下（程序 %d）" % self.pid); sys.exit(4)
 
 class NoScreen(Exception): pass
+def busy():
+    """會一起搶顯示卡的：任何 Chrome、Unreal、別的遊戲視窗。只看，不關"""
+    t = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace")
+    if t.returncode or not t.stdout: return None
+    return sorted({n for n in (l.split('","')[0].strip('"') for l in t.stdout.splitlines()) if n.lower() in ("chrome.exe", "unrealeditor.exe", "unrealeditor-cmd.exe") or n.lower().startswith("azurerequiem")})
 def gate(kind):
     """first、nuke：跑一次、寫紀錄、傳上去給雲端的 check 看。沒過也傳，照實寫"""
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
-    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe), man, root, tmp, say)
+    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec))
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
         rec = fr.nuke(lambda *a: Game(root, *a, wide=640), man, root, tmp, [exe], say); keep = os.path.join(TEST, "畫面"); os.makedirs(keep, exist_ok=True)
