@@ -187,7 +187,7 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	if (BlastPoint->IsVisible() != (bOn || bWarmNuke)) BlastPoint->SetVisibility(bOn || bWarmNuke);
 	if (!bOn) { if (bWarmNuke) BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編
 	const double F = FMath::Max((DisFire.Y - .39 * DisFire.X) / .56, 0.0), Flash = F / 14.0, Glow = FMath::Max(DisFire.X - F, 0.0) / 1.1;
-	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .42f, .12f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
+	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
 	BlastPoint->SetLightColor(Col, false);
 	// 山的影子從爆心往外拉長：掛一張會往爆心走高度圖的材質。火球升高時影子跟著縮短、移動

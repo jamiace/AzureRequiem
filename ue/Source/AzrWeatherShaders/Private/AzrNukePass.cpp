@@ -34,6 +34,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrNukeParams, )
 	SHADER_PARAMETER(FVector4f, K0)
 	SHADER_PARAMETER(FVector4f, Haze)
 	SHADER_PARAMETER(float, HazeEnd)
+	SHADER_PARAMETER(float, Side)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DistTex)
 	SHADER_PARAMETER(FIntPoint, ViewMin)
@@ -287,11 +288,11 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 		else if (CVarShow.GetValueOnRenderThread() <= 0) continue;
 
 		const float Lift = float(std::pow(1.0 / FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam), azrw::NukeDay(G.SunDir.Z)), .1, 1.0), 1.0 / 2.2)) * 1.12f;
-		const auto Draw = [&](EKind Kind, const azrw::NukeShape& Q)
+		const auto Draw = [&](EKind Kind, const azrw::NukeShape& Q, float Side = 0.f)      // Side：1＝只畫朝鏡頭的那一半、-1＝只畫背面那一半、0＝全畫
 		{
 			FAzrNukeParams* X = GB.AllocParameters<FAzrNukeParams>();
 			X->View = ViewUB; X->Center = FVector3f(Q.e, Q.n, Q.z); X->Scale = FVector3f(Q.sx, Q.sy, Q.sz); X->K0 = FVector4f(Q.k0[0], Q.k0[1], Q.k0[2], Lift);
-			X->Haze = FVector4f(G.HazeCol, G.HazeM.X); X->HazeEnd = G.HazeM.Y;
+			X->Haze = FVector4f(G.HazeCol, G.HazeM.X); X->HazeEnd = G.HazeM.Y; X->Side = Side;
 			X->CloudTex = Cloud; X->DistTex = Dist; X->ViewMin = R.Min; X->CloudSize = R.Size();
 			X->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad);
 			if (Cover) X->RenderTargets[1] = FRenderTargetBinding(Cover, ERenderTargetLoadAction::ELoad);
@@ -312,9 +313,10 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 			});
 		};
 		if (S.bWarm) { azrw::NukeShape Q; Q.sx = Q.sy = Q.sz = 0; for (int32 K = 0; K < KindNum; K++) Draw(EKind(K), Q); Volume(S, FIntRect(R.Min, R.Min + FIntPoint(FMath::Min(16, R.Width()), FMath::Min(16, R.Height()))), 0.f); continue; }
-		const auto One = [&](EKind Kind, const azrw::NukeShape& Q) { if (Q.on) Draw(Kind, Q); };
-		One(Sea, O.sea); One(Wall, O.wall); Volume(S, R, 1.f); One(Flash, O.flash);
-		One(Shell, O.shell);
+		const auto One = [&](EKind Kind, const azrw::NukeShape& Q, float Side = 0.f) { if (Q.on) Draw(Kind, Q, Side); };
+		// 半圓殼和水牆的背面那一半在煙的後面，先畫；朝鏡頭的那一半在煙的前面，後畫。以前殼整個最後畫，背面的白霧蓋在煙柱上，海平線的地方切出一條直線（12-29）
+		One(Sea, O.sea); One(Shell, O.shell, -1.f); One(Wall, O.wall, -1.f); Volume(S, R, 1.f); One(Flash, O.flash);
+		One(Wall, O.wall, 1.f); One(Shell, O.shell, 1.f);
 	}
 	return Cover;
 }
