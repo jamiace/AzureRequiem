@@ -39,7 +39,8 @@ VALUES = [
     ("平常白天的海調藍幾成 azr.SeaMid", DIRECTOR, cvar("azr.SeaMid"), .5, ("海改的太藍了，再退回接近我講的灰色那個版本一半", "26UjZqnN5U1VNF3Ur2TSXf")),
     ("拍照用的核爆快轉 azr.Nuke.Rate", NUKE, cvar("azr.Nuke.Rate"), 1, OURS("測試開關不可以留在開的狀態出包")),
     ("拍照用的核爆定格 azr.Nuke.HoldSec", NUKE, cvar("azr.Nuke.HoldSec"), -1, OURS("測試開關不可以留在開的狀態出包")),
-    ("編譯著色器最多吃多少記憶體（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "compile_mem_mb":\s*([\d.]+)', 4096, ("你他媽編譯最多只能吃4GB", "T7qPVJW7ZsTGs8TFgqfG2h", "怎麼算是我們訂的，見 first_run.py")),
+    ("整個遊戲最多吃多少記憶體，含編譯（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "peak_commit_mb":\s*([\d.]+)', 20480, ("我不管你編譯怎樣，反正就是這個遊戲占用到的ＤＲＡＭ不能超過 20GB", "VoxcfcMwVp14RuTwULzniu", "怎麼算是我們訂的，見 first_run.py")),
+    ("顯示記憶體最多吃多少（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "vram_mb":\s*([\d.]+)', 6144, ("顯存不能超過6GB", "1VuykyAUBBukBgW3CdTn2A", "怎麼算是我們訂的，見 first_run.py")),
 ]
 RULE = lambda name: "R03" if "視角" in name else "R01" if "幾秒" in name else "R04"
 CVARS = {m.group(0): v[3] for v in VALUES for m in [re.search(r"azr\.[A-Za-z.]+$", v[0])] if m}
@@ -60,9 +61,9 @@ RULES = {
     "R10": ("包裡沒有夾帶測試設定、存檔", ("安裝包要是乾淨的預設", None), "同上", "打包好、切片前", "放一個 azr_settings.json", "能跑"),
     "R11": ("沒有材質編不過", ("編不過的材質在遊戲裡是灰格子", None), "讀打包紀錄", "上傳前", "紀錄裡有 Failed to compile", "能跑"),
     "R12": ("不准跳過檢查", ("檢查被跳過就等於沒有檢查", None), "看 git 指令", "直接從 repo 開的 Claude Code；雲端 thread 不讀這個", "git commit --no-verify", "能跑"),
-    "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "記憶體上限是他說的「你他媽編譯最多只能吃4GB」（…TFgqfG2h），其他做法是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、編譯吃 4097 MB", "能跑"),
+    "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "記憶體 20 GB、顯示記憶體 6 GB 是他定的，見 R22；其他做法是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、整個遊戲吃到 21.2 GB", "能跑"),
     "R21": ("核爆閃光過後沒有整片死白", ("0.60.4 夜裡引爆整片死白還是上線了；幾秒、幾成是我們訂的", None), "ROG 跑 release.py nuke：白天、日落、夜裡連續存圖到火光退完，量死白面積", "上線（r2_ue.py check --go）", "夜裡 12 秒後全白、只交停格", "能跑"),
-    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "量哪幾項是協調者訂的；上限以 Blade15 開得順為準，還沒填，沒填一律擋"), "release.py first 開兩次，1920×1080 量；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、開著 Chrome 量、比上一包慢兩成", "能跑"),
+    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "記憶體上限是他說的「這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…TwULzniu）、「顯存不能超過6GB」（…W3CdTn2A）；量哪幾項是協調者訂的，其他上限以 Blade15 開得順為準，還沒填，沒填一律擋"), "release.py first 開三次（全新、第二次、空戰加核爆換三個時刻），1920×1080 量，取最高；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、開著 Chrome 量、比上一包慢兩成", "能跑"),
     "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
     "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
     "R32": ("放寬標準要先給協調者看", ("協調者 12-29 訂的", None), "比對上限、規則數、放行名單，訊息要寫明。查不了是不是真的同意過", "commit、push", "上限調鬆卻寫「不變」", "擋得住"),
@@ -190,7 +191,7 @@ def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
     c, g = [f for f in files if CRIT.match(f)], [f for f in files if GAME.match(f)]
     if c and g: bad.add("R31", where, "同時改了檢查標準（%s）和遊戲（%s）" % ("、".join(c[:3]), "、".join(g[:3])), OURS("誰改檢查標準，不能在同一次順便改遊戲（協調者 12-29 訂的）"), "分成兩個 commit：git restore --staged 其中一邊，先 commit 標準，再 commit 遊戲")
-UP, DOWN = ("shaders_most", "compile_sec", "compile_mem_mb", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "peak_commit_mb", "vram_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps")
+UP, DOWN = ("shaders_most", "compile_sec", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "peak_commit_mb", "vram_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps")
 def looser(old, new):
     """old、new：讀檔的函式。機器看得出來的放寬：上限調鬆、規則少一條、多放行一個檔"""
     f, out = "tools/ue/pc/first_run.py", []; get = lambda t: dict(re.findall(r'^    "(\w+)":\s*(None|[\d.]+),', t, re.M)); a, b = get(old(f)), get(new(f))

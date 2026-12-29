@@ -87,7 +87,7 @@ class Game:
         if not n.value: return None
         b = ctypes.create_string_buffer(n.value)
         if self.pdh.PdhGetFormattedCounterArrayW(self.c, 0x400, ctypes.byref(n), ctypes.byref(m), b): return None
-        v = sum(i.v.big for i in ctypes.cast(b, ctypes.POINTER(Item))[:m.value] if i.name.startswith("pid_%d_" % self.pid)); return v / 1e6 if v else None
+        v = sum(i.v.big for i in ctypes.cast(b, ctypes.POINTER(Item))[:m.value] if i.name.startswith("pid_%d_" % self.pid)); return v / 1048576 if v else None
     def alive(self): return self.p.poll() is None or any(g.split("|", 1)[1].lower().startswith(self.root) for g in games())
     def code(self):
         """結束碼：外面那支 AzureRequiem.exe 會等遊戲本體關掉，再把它的結束碼交回來。還開著就回 None"""
@@ -110,7 +110,7 @@ def busy():
 def gate(kind):
     """first、nuke：跑一次、寫紀錄、傳上去給雲端的 check 看。沒過也傳，照實寫"""
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
-    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec))
+    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec))
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
         rec = fr.nuke(lambda *a: Game(root, *a, wide=640), man, root, tmp, [exe], say); keep = os.path.join(TEST, "畫面"); os.makedirs(keep, exist_ok=True)

@@ -69,6 +69,7 @@ def check(go, why=""):
     if bad: raise SystemExit("沒有換清單，線上還是舊的")
     pack, got = hashlib.sha256(n["manifest"].encode()).hexdigest(), {}; no = proofs(b, pack, got); old = before(b, man, pack)
     print("貼在下載連結旁：" + fr.line(got["first"] or {"version": man["version"], "size": {"bytes": man.get("bytes"), "download": man.get("download")}}))
+    if fr.near(got["first"]): print(fr.near(got["first"]))
     if old:
         bad, blind = fr.worse(got["first"], old)
         if blind: print("跟上一包 %s 比不了的（其中一包沒量）：%s" % (old["version"], "、".join(blind)))
