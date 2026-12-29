@@ -3,12 +3,15 @@
 # 先看高度＝azr.CloudPass.MidTight：離線畫面一模一樣。煙細步＝azr.Nuke.FineStep：修煙柱黑點用的，近看時讀圖可能多一到三成
 # 共用糊圖＝azr.CloudPass.MidShare：差比抖動小得多
 # 遮光讀圖＝azr.CloudPass.MidCache：換過去後等 5 秒以上（三張立體圖要輪完）才計時；少取點＝azr.CloudPass.MidPts 6：差同每格抖動
+# 記好哪裡有雲＝azr.CloudPass.MidMap：打開後先等 2 秒（圖分 32 格算完才開始用）再計時
 # 請順便各存一張 1080p 停格圖；AzrCloud、AzrNuke 分開列
 skip 4
 rounds 3
 csv 1
-set 都關: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 0; azr.Nuke.FineStep 0; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8
-set 先看高度: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 1; azr.Nuke.FineStep 0; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8
-set 加煙細步: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8
-set 加遮光讀圖: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 8
-set 五個都開: azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 6; azr.CloudPass.MidShare 1
+set 都關: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 0; azr.Nuke.FineStep 0; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8; azr.CloudPass.MidMap 0
+set 先看高度: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 1; azr.Nuke.FineStep 0; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8; azr.CloudPass.MidMap 0
+set 加煙細步: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8; azr.CloudPass.MidMap 0
+set 加遮光讀圖: azr.CloudPass.MidShare 0; azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 8; azr.CloudPass.MidMap 0
+set 五個都開: azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 6; azr.CloudPass.MidShare 1; azr.CloudPass.MidMap 0
+set 再加記好哪裡有雲: azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 8; azr.CloudPass.MidShare 1; azr.CloudPass.MidMap 1
+set 同上但關掉它: azr.CloudPass.MidTight 1; azr.Nuke.FineStep 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 8; azr.CloudPass.MidShare 1; azr.CloudPass.MidMap 0

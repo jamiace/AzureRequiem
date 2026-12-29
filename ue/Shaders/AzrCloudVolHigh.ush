@@ -127,6 +127,9 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 {
 	if (HiKind > 1.5) return AzrHi_DeckExt(m, pix, vp, AZRH_PASS);
 	if (m.z < AZRH_MID0 || m.z > AZRH_MID1) return 0.0;
+#ifdef AZRH_OCC
+	if (!AZRH_OCC(m)) return 0.0;      // 事先記好這一格沒有雲（azr.CloudPass.MidMap，AzrCloudMidMap.ush）
+#endif
 	const float rc = sqrt((m.x - 5298.0) * (m.x - 5298.0) + (m.y + 4064.0) * (m.y + 4064.0)), near = max(smoothstep(24000.0, 31000.0, rc), 1.0 - smoothstep(8000.0, 12000.0, rc));      // 圈選圖平視，最高只看到約 12.1 公里外的中層雲；頭頂 8～12 公里以內沒圈到，也換新
 	const float l = log2(max(pix, 0.1) * 128.0); float2 mv = F2(m.x, m.y); float ex = 0.0, gx = 0.0, th = 1.0, tl = 0.0, br = 0.0;
 	// 先看四周半公里有沒有雲：下面最多只推歪約 180 m，糊圖讀到 0 就一定是空的，不必先讀五次雜訊再發現沒有雲（12-27 ROG：岸邊的雲 3.2 → 6.2 毫秒就是多在這裡）

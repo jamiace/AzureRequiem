@@ -57,6 +57,7 @@ static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 1,
 static TAutoConsoleVariable<int32> CVarMidTight(TEXT("azr.CloudPass.MidTight"), 1, TEXT("1＝中層雲每個取樣點先看高度，碰不到雲就不讀雜訊（離線：往前走的讀圖少兩到四成，畫面一模一樣，差 0）；0＝照舊。ROG 毫秒還沒量"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidPts(TEXT("azr.CloudPass.MidPts"), 8, TEXT("中層雲每一段（96～192 m）取幾點，4～8。6：讀圖再少約四分之一，離線的差跟每格本來的抖動一樣大；預設 8＝照舊，等 ROG 毫秒和飛行影片【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidShare(TEXT("azr.CloudPass.MidShare"), 0, TEXT("1＝中層雲一段的八個取樣點共用頭尾兩次的糊圖（離線：往前走的讀圖再少約一成；被核彈推開的地方每讀一次還要重算，省的應該更多，沒量過，平均透光差 .0002 以內）；0＝照舊每點各讀。等 ROG 毫秒和飛行影片【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarMidMap(TEXT("azr.CloudPass.MidMap"), 1, TEXT("1＝中層雲先記好哪裡有雲（512×512×16，鏡頭 27 公里內），空的直接跨過去。離線：往前走的讀圖少五到七成，透光平均差 .00001；核彈推開的地方照舊。ROG 毫秒還沒量；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidCache(TEXT("azr.CloudPass.MidCache"), 0, TEXT("中層雲往太陽的遮光：1＝前 300～1,000 m 現場取 6 點，更遠的讀預先算好的立體圖（跟著中層雲自己的重複長度鋪，遠近一樣細；要配拿掉地球曲率的版本）；0＝每一點現場取 16～60 點。離線試過，還沒在遊戲裡並排【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarFace(TEXT("azr.CloudPass.FaceTab"), 0, TEXT("1＝雲面朝哪邊（每次打光原本讀 6 次貼圖）改讀一次先算好的小立體圖；只跟雲形有關、跟太陽無關，雲形換了才重算（34 MB）；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAsync(TEXT("azr.CloudPass.Async"), 0, TEXT("雲什麼時候算：1＝場景的底色畫完就開始，放在顯示卡的另一條隊伍，和影子圖、打光、海同時跑；0＝等海和打光都畫完才算；2＝核對用，提早算但留在同一條隊伍。算出來的東西一樣，顯示卡不支援就照舊【提案】"), ECVF_RenderThreadSafe);
@@ -238,6 +239,23 @@ class FAzrCloudMidCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudMidCS, "/Project/AzrWeather/AzrCloudPass.usf", "MidCS", SF_Compute);
 
+/** 中層雲「哪裡有雲」的立體圖（azr.CloudPass.MidMap，AzrCloudMidMap.ush） */
+class FAzrCloudMapCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudMapCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudMapCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float>, OutTau)
+		SHADER_PARAMETER(FIntPoint, MapAt)
+		SHADER_PARAMETER(FIntPoint, MapFrom)
+		SHADER_PARAMETER(FIntPoint, MapSize)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_MIDMAP"), 1); E.SetDefine(TEXT("AZR_DISTURB"), 0); E.SetDefine(TEXT("AZR_FLOW"), 0); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudMapCS, "/Project/AzrWeather/AzrCloudPass.usf", "MapCS", SF_Compute);
+
 class FAzrCloudCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FAzrCloudCS);
@@ -258,6 +276,8 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, FaceOn)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, ThrTex)
 		SHADER_PARAMETER(float, ThrOn)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float>, MidMap)
+		SHADER_PARAMETER(float, MidMapOn)
 		SHADER_PARAMETER(float, MidOn)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float>, MidTau)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float>, MidTauB)
@@ -659,6 +679,9 @@ struct FState
 	TRefCountPtr<IPooledRenderTarget> MidB, MidC;
 	float MidMix = 0.f;
 	FVector3f MidSun = FVector3f::ZeroVector, MidAim = FVector3f::ZeroVector;      // 上一輪開始時的光源方向（零＝還沒有）、正在算的這張照哪個方向
+	// 「哪裡有雲」的立體圖：MapAt＝照鏡頭在第幾格算的、MapRow＝第一次算到第幾排（512＝全好了，才能用）、MapFrom＝照哪兩張圖算的
+	TRefCountPtr<IPooledRenderTarget> Map;
+	FIntPoint MapAt = FIntPoint::ZeroValue; int32 MapRow = 0; FRHITexture* MapFrom[2] = {};
 	void MidDrop() { MidB.SafeRelease(); MidC.SafeRelease(); MidMix = 0.f; MidSun = FVector3f::ZeroVector; }
 	// 太陽、月亮換手（azr.CloudPass.LightSwap）：新的光在 TauNew 慢慢算，算完以前整份沿用舊的方向和資料
 	TRefCountPtr<IPooledRenderTarget> TauNew[2], MidNew;
@@ -704,6 +727,32 @@ void RunProbe(FRDGBuilder& GB, FGlobalShaderMap* Map, const FAzrCloudCommon& C)
 
 constexpr int32 kFullSplit = 16;      // 整份重算時分幾次送出
 
+// 鏡頭在「哪裡有雲」那張圖的第幾格（不繞回）。同 AzrCloudMidMap.ush 的 AzrQ_Uv
+constexpr int32 kMapN = 512, kMapZ = 16;
+FIntPoint MapCell(const FVector3f& M) { return FIntPoint(FMath::FloorToInt32((M.X * .9397f - M.Y * .3420f) / 64000.f * kMapN), FMath::FloorToInt32((M.Y * .9397f + M.X * .3420f) / 64000.f * kMapN)); }
+
+// 平常只補鏡頭移動後換圈的那幾排（每飛 500 m 一次）；第一次、瞬移後整張重算，算好以前照舊畫法
+void UpdateMap(FRDGBuilder& GB, FGlobalShaderMap* Shaders, const FAzrCloudCommon& C, bool bAll)
+{
+	if (CVarMidMap.GetValueOnRenderThread() == 0 || C.HighOn < .5f || C.HighOn > 1.5f || C.FlowT > 0.f) { G.Map.SafeRelease(); return; }
+	FRHITexture* From[2] = { G.Tex[5]->GetReferencedTexture(), G.Tex[4]->GetReferencedTexture() };      // 換了貼圖、或細的那幾級剛讀進來，要重算
+	const FIntPoint Now = MapCell(C.CamM), Move = Now - G.MapAt;
+	if (!G.Map || G.MapFrom[0] != From[0] || G.MapFrom[1] != From[1] || FMath::Max(FMath::Abs(Move.X), FMath::Abs(Move.Y)) > 24) { G.MapRow = 0; G.MapAt = Now; G.MapFrom[0] = From[0]; G.MapFrom[1] = From[1]; }
+	FRDGTextureRef Tex = G.Map ? GB.RegisterExternalTexture(G.Map) : GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(kMapN, kMapN, kMapZ), PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudMidMap")); if (!G.Map) G.Map = GB.ConvertToExternalTexture(Tex);
+	FRDGTextureUAVRef Uav = GB.CreateUAV(Tex, ERDGUnorderedAccessViewFlags::SkipBarrier); const TShaderMapRef<FAzrCloudMapCS> CS(Shaders);
+	auto Run = [&](FIntPoint At, FIntPoint Size)
+	{
+		FAzrCloudMapCS::FParameters* X = GB.AllocParameters<FAzrCloudMapCS::FParameters>(); X->C = C; X->OutTau = Uav; X->MapAt = G.MapAt; X->MapFrom = At; X->MapSize = Size; ClearUnusedGraphResources(CS, X);
+		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("MapCS %dx%d", Size.X, Size.Y), CS, X, FIntVector(FMath::DivideAndRoundUp(Size.X, 4), FMath::DivideAndRoundUp(Size.Y, 4), kMapZ / 4));
+	};
+	RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudMidMap");
+	if (G.MapRow < kMapN) { do { Run(FIntPoint(0, G.MapRow), FIntPoint(kMapN, 16)); G.MapRow += 16; } while (bAll && G.MapRow < kMapN); return; }
+	const FIntPoint Old = G.MapAt; if (FMath::Max(FMath::Abs(Move.X), FMath::Abs(Move.Y)) < 4) return;
+	G.MapAt = Now;      // 換圈的是離鏡頭半圈（256 格）那邊
+	if (Move.X != 0) Run(FIntPoint(FMath::Min(Old.X, Now.X) + kMapN / 2, 0), FIntPoint(FMath::Abs(Move.X), kMapN));
+	if (Move.Y != 0) Run(FIntPoint(0, FMath::Min(Old.Y, Now.Y) + kMapN / 2), FIntPoint(kMapN, FMath::Abs(Move.Y)));
+}
+
 // 畫面和天空拍攝共用的：光、相位、資料
 void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid, bool bSky)
 {
@@ -711,6 +760,8 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 	X->ThrOn = G.Thr ? 1.f : 0.f;
 	X->ThrTex = G.Thr ? GB.RegisterExternalTexture(G.Thr) : GSystemTextures.GetVolumetricBlackDummy(GB);
 	X->ThinLen = FMath::Max(CVarThinLen.GetValueOnRenderThread(), 1.f); X->ThinLight = FMath::Clamp(CVarThinLight.GetValueOnRenderThread(), 1.f, 4.f); X->Thin = bSky ? 0.f : FMath::Clamp(CVarThin.GetValueOnRenderThread(), 0.f, 16.f); X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->Regroup = float(CVarRegroup.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; const bool bPrev = G.TauPrev[0] && G.TauPrev[1]; X->TauP0 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[0]) : Tau[0]; X->TauP1 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[1]) : Tau[1]; X->TauK = FVector3f(float(G.Row[0]) / FMath::Max(G.Dim.Y, 1), float(G.Row[1]) / FMath::Max(G.Dim.Y, 1), bPrev ? 1.f : 0.f); X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); X->FaceOn = Face ? 1.f : 0.f; X->FaceTex = Face ? Face : GSystemTextures.GetVolumetricBlackDummy(GB);
+	const FIntPoint Cell = MapCell(C.CamM) - G.MapAt; const bool bMap = G.Map && G.MapRow >= kMapN && C.HighOn > .5f && C.HighOn < 1.5f && C.FlowT <= 0.f && FMath::Max(FMath::Abs(Cell.X), FMath::Abs(Cell.Y)) <= 24;
+	X->MidMapOn = bMap ? 1.f : 0.f; X->MidMap = bMap ? GB.RegisterExternalTexture(G.Map) : Tau[0];
 	X->MidOn = Mid ? 1.f : 0.f; X->MidTau = Mid ? Mid : Tau[0]; X->MidTauB = Mid && G.MidB ? GB.RegisterExternalTexture(G.MidB) : X->MidTau; X->MidMix = Mid && G.MidB ? G.MidMix : 0.f; X->MidSmp = X->TauSmp;
 	for (int32 I = 0; I < 6; I++) X->SkySix[I] = G.In.Sky[I];
 	for (int32 I = 0; I < 9; I++) X->SkyBand[I] = G.In.Band[I];
@@ -1248,6 +1299,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	}
 	// ---- 中層雲往太陽的立體圖：同樣平常每格更新幾排。分布 2 有兩層、格子多，一輪慢一倍（太陽每分鐘最多 2.5 度，一輪走 .09 度）【提案】
 	//   一輪裡全部的格子照同一個太陽方向算，而且是「等到完全換上去時（兩輪後）太陽會在的位置」，所以慢慢換不會讓光落後
+	if (!bCap) UpdateMap(GB, Map, C, bFull);
 	FRDGTextureRef Mid = nullptr;
 	if (CVarMidCache.GetValueOnRenderThread() == 0 || C.HighOn < .5f) { if (!bCap) { G.Mid.SafeRelease(); G.MidDrop(); } }
 	else if (bCap) { if (G.Mid && G.MidKind == C.HighOn) Mid = GB.RegisterExternalTexture(G.Mid); }
@@ -1658,6 +1710,6 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 		G.In = Copy; G.NewSun = Copy.SunDir; G.NewAway = Copy.AwayB; if (G.bHold) { G.In.SunDir = G.HoldSun; G.In.AwayB = G.HoldAway; }
 		for (int32 I = 0; I < 4; I++) G.Fx[I] = FxRes[I] ? FxRes[I]->GetRenderTargetTexture() : nullptr;
 		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];
-		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }
+		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Map.SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }
 	});
 }

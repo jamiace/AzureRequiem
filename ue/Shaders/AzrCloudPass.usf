@@ -42,6 +42,14 @@ float MidPts;           // 中層雲一段取幾點（azr.CloudPass.MidPts）
 #define AZRH_PTS MidPts
 float MidShare;         // 中層雲一段共用頭尾的糊圖（azr.CloudPass.MidShare）
 #define AZRH_SHARE MidShare
+#if AZRP_CLOUD
+// 中層雲「哪裡有雲」的立體圖（azr.CloudPass.MidMap，AzrCloudMidMap.ush）：空的地方不必讀二三十次圖才知道是空的
+Texture3D<float> MidMap;
+float MidMapOn;
+static bool AzrMapUse = false;      // 正在走的這一段能不能用（27 公里內、沒有被核彈推開）。打光的取樣點不用，那邊省不到
+bool AzrP_MapPt(float3 m);
+#define AZRH_OCC(m) (!AzrMapUse || AzrP_MapPt(m))
+#endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
 #if !AZRP_AUX
@@ -280,6 +288,32 @@ void ProbeCS(uint3 Id : SV_DispatchThreadID)
 #define AZRM_PASS MidT, MidT2, MidK, MidS, AZRH_PASS
 #define AZRM_TAU(u) lerp(MidT.SampleLevel(MidS, u, 0.0), MidT2.SampleLevel(MidS, u, 0.0), MidK)      // 舊的一張慢慢換到新的一張
 #include "/Project/AzrWeather/AzrCloudMidTau.ush"
+#endif
+
+#if AZRP_CLOUD
+#define AZRQ_NEAR(u) MidMap.Load(int4(int3(floor(frac(u) * float3(AZRQ_N, AZRQ_N, AZRQ_NZ))), 0))
+#define AZRQ_TEX(u) MidMap.SampleLevel(Smp, u, 0.0)
+#include "/Project/AzrWeather/AzrCloudMidMap.ush"
+bool AzrP_MapPt(float3 m) { return AzrQ_Pt(m); }
+#endif
+
+#if AZRP_MIDMAP
+#include "/Project/AzrWeather/AzrCloudMidMap.ush"
+#define AZRQ_PIX 60.0
+#define AZRQ_LOOP [loop]
+#include "/Project/AzrWeather/AzrCloudMidMapBake.ush"
+// 只算鏡頭移動後換圈的那幾排；雲不動，算過就不用再算
+RWTexture3D<float> OutTau;
+int2 MapAt;        // 鏡頭在第幾格（不繞回）
+int2 MapFrom;      // 從第幾格開始算
+int2 MapSize;
+[numthreads(4, 4, 4)]
+void MapCS(uint3 Id : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView(); if (any(int2(Id.xy) >= MapSize) || Id.z >= uint(AZRQ_NZ)) return;      // 不呼叫 AzrP_Events：圖記的是沒被推開的雲
+	const uint3 c = uint3(uint2(MapFrom + int2(Id.xy)) & (uint(AZRQ_N) - 1u), Id.z);
+	OutTau[c] = AzrQ_Bake(float3(c), AzrQ_At(float2(MapAt) / AZRQ_N), P_HI);
+}
 #endif
 
 #if AZRP_MIDTAU
@@ -878,13 +912,15 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			}
 			float te = min(t + (hiPhase >= 0.0 ? max(hiPhase, 0.05) : 1.0) * seg, tEnd), len = te - t; hiPhase = -1.0;      // 第一段用雜訊錯開，之後整段
 			if (len < 0.01) { t = te + 0.02; continue; }
+			AzrMapUse = band == 1 && MidMapOn > 0.5 && AzrDisN == 0 && te < AZRQ_FAR && seg < 250.0 && abs(slope) * seg < 110.0;
+			[branch] if (AzrMapUse) { if (!AzrQ_Seg(m, AzrP_At(d, te))) { AzrMapUse = false; t = te; continue; } }
 			float3 q = AzrP_At(d, te), qs = q; float pix = te * AzrVolK;
 #if AZR_DISTURB
 			AzrHiSeg h = AzrP_HiSeg(q, d, te, pix, len, hiA, qs);      // qs＝這一點在抬高以前的位置：上層雲自己擋陽光的那幾張圖照那裡讀
 #else
 			AzrHiSeg h = AzrHi_Seg(q, d, te, pix, len, len, P_HI);
 #endif
-			GN[4]++;
+			AzrMapUse = false; GN[4]++;
 #if !AZRP_CUBE && !AZRP_RING
 			if (!(bTail && band == 2)) h.Ext *= AZRP_JOIN(te);
 #endif
