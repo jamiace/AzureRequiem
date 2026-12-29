@@ -127,9 +127,14 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	const FVector C = Cam->GetCameraLocation();
 	const FVector2D Wind = GetCloudWindOffsetM(), Pos(C.Y * 0.01 - Wind.Y, C.X * 0.01 - Wind.X);
 	const double DEl = LightEl - ShLastEl, DAz = FMath::FindDeltaAngleDegrees(ShLastAz, LightAz);
-	const bool bFirst = ShLastEl > 1e8, bJump = bFirst || bFlowJump || FMath::Abs(DEl) > 0.1 || FMath::Abs(DAz) > 0.2 || (Pos - ShLastPos).Size() > 5000.0;
-	ShElRate = bJump ? 0.0 : FMath::Lerp(ShElRate, DEl, ShElRate == 0.0 ? 1.0 : 0.1);
-	ShAzRate = bJump ? 0.0 : FMath::Lerp(ShAzRate, DAz, ShAzRate == 0.0 ? 1.0 : 0.1);
+	const bool bFirst = ShLastEl > 1e8, bFar = bFirst || bFlowJump || (Pos - ShLastPos).Size() > 5000.0;
+	// 按住改時間：太陽一格走 .03～.4 度、一直走。每格都當成跳時間的話，圖永遠畫不好，雲影整段退回每點逐步走，就是那個頓。
+	// 所以照用手上這張、快一點畫下一張（對準現在的太陽，不往前猜）；放手後再快畫三張，影子就跟太陽對上【提案】
+	const double Turn = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(FRotator(ShLastEl > 1e8 ? 0.0 : ShLastEl, ShLastAz, 0.0).Vector(), FRotator(LightEl, LightAz, 0.0).Vector()), -1.0, 1.0)));
+	const bool bJump = bFar || Turn > 0.6, bGlide = !bJump && Turn > 0.02;
+	if (bJump) ShCatch = 0; else if (bGlide) ShCatch = 3;
+	ShElRate = bJump || bGlide ? 0.0 : FMath::Lerp(ShElRate, DEl, ShElRate == 0.0 ? 1.0 : 0.1);
+	ShAzRate = bJump || bGlide ? 0.0 : FMath::Lerp(ShAzRate, DAz, ShAzRate == 0.0 ? 1.0 : 0.1);
 	ShLastEl = LightEl; ShLastAz = LightAz; ShLastPos = Pos;
 	if (bJump)
 	{
@@ -140,8 +145,8 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 
 	const bool bOnce = CVarShadowMap.GetValueOnGameThread() == 2;
 	if (bOnce && ShHave > 0 && GFrameCounter % 12 != 0) return;
-	int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 ? 4 : 1), 1, kTiles);
-	const float Sec0 = CVarShadowSec.GetValueOnGameThread(), Sec = bDisturb && Sec0 > 0.f ? FMath::Min(Sec0, 2.f * DisturbSec) : Sec0, Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
+	int32 Count = bOnce ? kTiles : FMath::Clamp(CVarShadowTiles.GetValueOnGameThread() * (bDisturb ? kDisturbSpeed : ShHave == 0 || ShCatch > 0 ? 4 : 1), 1, kTiles);
+	const float Sec0 = CVarShadowSec.GetValueOnGameThread(), Sec = bDisturb && Sec0 > 0.f ? FMath::Min(Sec0, 2.f * DisturbSec) : ShCatch > 0 ? FMath::Min(Sec0, .8f) : Sec0, Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
 	if (Sec > 0.f && Dt > 0.f && !bOnce)
 	{
 		const float Due = Dt * kTiles / Sec;      // 照秒數，這一格該畫幾塊
@@ -179,6 +184,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	ShCur = ShBuild;
 	if (ShHave == 0) UE_LOG(LogAzrCloudShadow, Log, TEXT("雲影圖第一張畫好，開始使用"));
 	ShHave = FMath::Min(ShHave + 1, 2);
+	if (ShCatch > 0) ShCatch--;      // 還按著的話，下一格又會補回 3
 	BeginShadowMapRound(ShPrev == ShCur ? (ShCur + 1) % 3 : 3 - ShPrev - ShCur);
 }
 

@@ -671,6 +671,7 @@ struct FState
 	float RingEl = 0.f, RingW = 0.f;      // 上一格太陽多高（度）；圈雲開幾成
 	FVector2f RingKm = FVector2f::ZeroVector;      // 照哪個交接距離畫的
 	FVector3f RingSun = FVector3f::ZeroVector;
+	FVector3f SunWas = FVector3f::ZeroVector; int32 Glide = 0; uint32 SunFrame = 0; bool bRingCatch = false;      // 按住改時間：太陽一格走不到半度、可是一直走。Glide＝還要當作在滑幾格；bRingCatch＝圈還在追，追上以前不整圈重畫
 	FRHITexture* RingFrom[8] = {};      // 圈是照哪幾張雲畫的
 	FVector3f BakedSun = FVector3f::ZeroVector;      // 上一格的光源方向
 	FVector2D LastWind = FVector2D::ZeroVector;      // 上一格的風位移（m，X＝北、Y＝東）
@@ -900,6 +901,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 {
 	const FVector2f Km(FMath::Clamp(CVarRingKm.GetValueOnRenderThread(), 20.f, 150.f), CVarRingFarKm.GetValueOnRenderThread()); const FVector Cam(C.CamM);
 	if (Km != G.RingKm) { G.RingKm = Km; G.bRingFull = true; }
+	if (G.Glide > 0) G.bRingCatch = true;
 	FRDGTextureRef Tex[3], Dist[3], Soft[3];
 	for (int32 I = 0; I < 3; I++)
 	{
@@ -914,11 +916,11 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		else { Tex[I] = GB.RegisterExternalTexture(R.Tex); Dist[I] = GB.RegisterExternalTexture(R.Dist); Soft[I] = GB.RegisterExternalTexture(R.Soft); }
 	}
 	constexpr int32 Total = kRingW / kRingStrip; const auto Turn = [](const FVector3f& A, const FVector3f& B) { return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector3f::DotProduct(A, B), -1.f, 1.f))); };
-	if (G.bRingReady && ((Cam - G.Ring[1].At).Size() > 6000.0 || Turn(G.RingSun, G.In.SunDir) > 1.f)) G.bRingFull = true;      // 換位置、跳時間：整圈重畫
+	if (G.bRingReady && ((Cam - G.Ring[1].At).Size() > 6000.0 || (Turn(G.RingSun, G.In.SunDir) > 1.f && !G.bRingCatch))) G.bRingFull = true;      // 換位置、跳時間：整圈重畫。按住改時間時不行：太陽每 8 格就走 1 度，會每 8 格重畫一整圈、一直頓
 	// 圈只畫 kBackFrom 以外的雲：核彈的洞伸不到那麼遠時，照平常畫、照平常的條件更新（還沒有洞的那幾格算有，讀取畫面預熱才編得到）
 	bool bHole = G.In.bDisturb && G.In.DisA[0].Z <= 1.f; for (const FVector4f& A : G.In.DisA) bHole |= G.In.bDisturb && A.Z > 1.f && FVector2D(A.X - Cam.X, A.Y - Cam.Y).Size() + A.W > FMath::Min(kBackFrom, Km.X * 900.f);
 	if (G.bRingHole && !bHole) G.bRingAgain = true; G.bRingHole = bHole;
-	const float World = View.Family->Time.GetDeltaWorldTimeSeconds(), Dt = FMath::Clamp(World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), 0.f, .1f), Step = Dt / FMath::Max(CVarRingSec.GetValueOnRenderThread(), .2f);
+	const float World = View.Family->Time.GetDeltaWorldTimeSeconds(), Dt = FMath::Clamp(World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), 0.f, .1f), Step = Dt / FMath::Max(CVarRingSec.GetValueOnRenderThread() * (G.bRingCatch ? .5f : 1.f), .2f);      // 在追的時候快一倍【提案】
 	// 一份從開始畫到換掉要好幾秒，爬升時鏡頭早就不在原地。所以畫在「用到一半時鏡頭會在的地方」，不多花時間；猜錯（突然轉彎）也不會比畫在原地差多少
 	const float Sec = FMath::Max(CVarRingSec.GetValueOnRenderThread(), .2f);
 	const bool bFull = G.bRingFull; const int32 Into = bFull ? 1 : 2; int32 From = 0, To = 0;
@@ -926,7 +928,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 	else
 	{
 		G.RingMix = FMath::Min(G.RingMix + Dt / kRingMixSec, 1.f);
-		if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || (Cam - G.Ring[1].At).Size() > 200.0 || Turn(G.RingSun, G.In.SunDir) > .02f || C.FlowT > 0.f || bHole || G.bRingAgain)) { G.RingStrip = 0; G.RingOwe = 0.f; G.bRingAgain = false; }
+		if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || (Cam - G.Ring[1].At).Size() > 200.0 || Turn(G.RingSun, G.In.SunDir) > .02f || C.FlowT > 0.f || bHole || G.bRingAgain)) { G.RingStrip = 0; G.RingOwe = 0.f; G.bRingAgain = false; if (G.Glide == 0) G.bRingCatch = false; }      // 停手以後開始畫的這一份就是新的時刻
 		if (G.RingStrip >= 0) { G.RingOwe += Step * Total; From = G.RingStrip; To = FMath::Min(From + FMath::FloorToInt(G.RingOwe), Total); G.RingOwe -= To - From; }
 	}
 	auto& R = G.Ring[Into];
@@ -1177,7 +1179,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const int32 MidWas = G.HoldRow;      // 換光中，這一格從第幾排開始
 	const bool bFull = bStale || Far(G.BakedSun, G.In.SunDir);
 	const float LightSec = CVarLightSec.GetValueOnRenderThread(); const int32 LightMax = FMath::DivideAndRoundUp(Dim.Y, FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256));
-	const bool bPace = !bCap && LightSec > 0.f && !bFull && !G.bHold; const int32 Paced = bPace ? PacedRows(G.LightOwe, View, DisturbPace(LightSec), Dim.Y, LightMax) : 0;
+	const bool bPace = !bCap && LightSec > 0.f && !bFull && !G.bHold; const int32 Paced = bPace ? PacedRows(G.LightOwe, View, DisturbPace(G.Glide > 0 ? FMath::Min(LightSec, 1.f) : LightSec), Dim.Y, LightMax) : 0;
 	const bool bRest = bPace && Paced == 0;      // 這一格立體陽光資料不更新，照用現有的
 	FRDGTextureRef Tau[2];
 	for (int32 I = 0; I < 2; I++)
@@ -1228,7 +1230,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	else if (!bCap)
 	{
 		constexpr int32 N = 1024; FRHITexture* const From[2] = {G.Tex[5]->GetReferencedTexture(), G.Tex[7] ? G.Tex[7]->GetReferencedTexture() : nullptr}; const FVector2D Here(C.CamM.X, C.CamM.Y);
-		const bool bAll = !G.Thr || G.ThrKind != C.HighOn || Far(G.ThrSun, C.SunDir) || (G.ThrAt - Here).Size() > 4000.0 || G.ThrFrom[0] != From[0] || G.ThrFrom[1] != From[1];
+		const bool bAll = !G.Thr || G.ThrKind != C.HighOn || (G.Glide == 0 && Far(G.ThrSun, C.SunDir)) || (G.ThrAt - Here).Size() > 4000.0 || G.ThrFrom[0] != From[0] || G.ThrFrom[1] != From[1];
 		FRDGTextureRef Thr = G.Thr ? GB.RegisterExternalTexture(G.Thr) : GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(N, N, 4), PF_R16F, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudHighTab")); if (!G.Thr) G.Thr = GB.ConvertToExternalTexture(Thr);
 		if (bAll) G.ThrRow = 0;
 		if (bAll || !bRest)
@@ -1649,6 +1651,12 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 	ENQUEUE_RENDER_COMMAND(AzrSetCloudPass)([Copy, Ref, HideRes, FxRes](FRHICommandListImmediate&)
 	{
 		FTextureRHIRef H = HideRes ? FTextureRHIRef(HideRes->GetRenderTargetTexture()) : nullptr; if (H != G.Hide) { G.Hide = H; G.bHideClear = false; }
+		if (GFrameNumberRenderThread != G.SunFrame)      // 太陽這一格走幾度：.01～.6 度＝按住改時間在滑；更多＝跳時間或換成月亮
+		{
+			const float Dot = FVector3f::DotProduct(G.SunWas, Copy.SunDir), Move = (G.SunWas - Copy.SunDir).Size() * 57.29578f; G.Glide = Dot > .5f && Move > .01f && Move < .6f ? 20 : Move >= .6f ? 0 : FMath::Max(G.Glide - 1, 0);
+			if (Move >= .6f) G.bRingCatch = false;
+			G.SunWas = Copy.SunDir; G.SunFrame = GFrameNumberRenderThread;
+		}
 		G.In = Copy; G.NewSun = Copy.SunDir; G.NewAway = Copy.AwayB; if (G.bHold) { G.In.SunDir = G.HoldSun; G.In.AwayB = G.HoldAway; }
 		for (int32 I = 0; I < 4; I++) G.Fx[I] = FxRes[I] ? FxRes[I]->GetRenderTargetTexture() : nullptr;
 		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];
