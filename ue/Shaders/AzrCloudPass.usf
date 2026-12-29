@@ -749,6 +749,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
 #if !AZRP_CUBE && !AZRP_RING
 	AzrPAcc Mid = A; bool bMid = bRing && tMax > tCut; const bool bMix = bMid;
+	// 高空雲不在圈裡，海平線以上 4 度內的視線走到交接就停的話，58～107 km 的卷雲在 4 度那裡被切成一條直線（12-29 ROG 15:48、6,000 m 朝北）。低雲、中層雲照舊停在交接，高空雲照 4 度以上那樣畫到淡完。飛得低時那裡的卷雲在 107 km 外，本來就沒有，不多算
+	const bool bTail = bJoin && HighOn > 0.5 && ciBot.y < 107000.0 && tSee > tCut; if (bTail) tMax = min(tSee, 107000.0);
 #endif
 #if AZRP_FRONT
 	const bool bSmoke = smoke.x < 1e8; AzrPAcc Frt = A; bool bFrt = bSmoke;
@@ -821,8 +823,16 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		}
 		const int band = bandAt; float tEnd = tNext;
 		tEnd = min(tEnd, tMax);
-		const bool bDue = bThin && gTau > 1e-6 && (bStop || band != 0);      // 走完了、或要離開低雲時還有沒打的光：先補打，前後順序才對
+#if !AZRP_CUBE && !AZRP_RING
+		const bool bPast = bTail && band < 2 && t >= tCut;
+#else
+		const bool bPast = false;
+#endif
+		const bool bDue = bThin && gTau > 1e-6 && (bStop || band != 0 || bPast);      // 走完了、或要離開低雲時還有沒打的光：先補打，前後順序才對
 		if (!bDue && band < 0) { if (tEnd >= 1e9) { bEnd = true; break; } t = max(tEnd, probe) + 0.02; continue; }
+#if !AZRP_CUBE && !AZRP_RING
+		if (bTail && band < 2) { if (bPast && !bDue) { t = tEnd + 0.02; continue; } tEnd = min(tEnd, max(tCut, t)); }
+#endif
 
 		if (!bDue && band > 0)
 		{
@@ -868,7 +878,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #else
 			AzrHiSeg h = AzrHi_Seg(q, d, te, pix, len, len, P_HI);
 #endif
-			GN[4]++; h.Ext *= AZRP_JOIN(te);
+			GN[4]++;
+#if !AZRP_CUBE && !AZRP_RING
+			if (!(bTail && band == 2)) h.Ext *= AZRP_JOIN(te);
+#endif
 #if AZRP_RING
 			if (band == 1 && el > 0.0) h.Ext *= 1.0 - smoothstep(70000.0, 100000.0, te);
 #endif
