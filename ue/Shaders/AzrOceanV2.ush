@@ -1379,8 +1379,10 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 	// 靠近爆炸是淡黃，往外變金、變橘、變暗（網頁版的層次；整合組 12-29 看圖提的）。顏色比網頁版的燈濃：Unreal 的底片曲線會把亮的顏色洗淡，照原色出來是土黃，像沙地【提案】
 	const float r = L.w > 0.0 ? d / L.w : 0.3, close = exp(-r * r * 30.0), knee = 1.5 + 0.3 * close, top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
 	const float noon = smoothstep(0.25, 0.65, View.DirectionalLightDirection.z);      // 太陽高時整片海已經很亮，火光只在浪尖看得到；不減的話一大片海變橘褐（整合組 12-29 正午）【提案】
-	float e = top * (q * q / d2 * 0.3183) * (face * lerp(0.3, 0.05, noon) + spec * lerp(1.0, 0.6, noon)) * (0.75 * View.PreExposure); e = e / (1.0 + e / knee); const float hot = e / knee;
+	float e = top * (q * q / d2 * 0.3183) * (face * lerp(0.3, 0.05, noon) + spec * lerp(1.0, 0.6, noon)) * (0.75 * View.PreExposure);
+	// 太陽低時把亮暗拉開：朝火光的浪面整片亮成金黃、浪背留原本的深藍（網頁版就是這樣）。照比例慢慢變暗的話，中間那一大段是暗橘，整片看起來像褐色沙地（ROG 12-29 17:45）。正午照舊【提案】
+	const float h3 = pow(e / 0.8, 3.0), old = e / (1.0 + e / knee), wide3 = 2.4 * (h3 < 1e6 ? h3 / (1.0 + h3) : 1.0), hot = lerp(wide3 / 2.4, old / knee, noon); e = lerp(wide3, old, noon);
 	const float3 deep = tint * tint * tint, gold = float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), pale = float3(pow(tint.x, 0.6), pow(tint.y, 0.6), tint.z);
-	return lerp(lerp(deep, gold, hot * hot), pale, min(1.0, close * hot * 1.3)) * (e / View.PreExposure * lerp(0.55, 1.1, close));
+	return lerp(lerp(deep, gold, hot * hot), pale, min(1.0, close * hot * 1.3)) * (e / View.PreExposure * lerp(lerp(0.9, 0.55, noon), 1.1, close));
 }
 #endif  // !AZR_OCEAN_WAVE_ONLY
