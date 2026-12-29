@@ -61,9 +61,10 @@ FNvHit NvMap(FNv N, float3 p, int o)
 		d = dc - (b - 0.42) * ae * 1.5; bHit = true; crack = NvS(0.60, 0.34, b);
 		// 剛爆開：鼓起來的地方白熱、縫是橘紅；之後反過來：外皮先冷成深色，縫裡還透火光
 		const float skin = 0.07 + 0.75 * exp(-N.u / 8.0), side = 0.60 + 0.40 * NvS(N.a * 0.9, -N.a * 0.5, p.z - N.H + N.a * 2.2 * (b - 0.5));      // 上暗下亮的界線跟著煙團走，不是一條橫線
-		H.heat = N.heat * lerp(max(skin * 0.75, crack) * side + 0.5 * saturate(-d / (N.a * 0.4)), 0.0, young) + young * lerp(4.0, lerp(0.07, 1.35, NvS(0.46, 0.84, b)) * (1.0 + 0.25 * NvS(-0.6, 0.6, (N.H - p.z) / max(N.Rb, 0.1))), NvS(0.25, 0.9, N.t));
+		H.heat = N.heat * lerp(lerp(max(skin * 0.75, crack) * side, 0.10 + 0.34 * NvS(0.30, 0.78, b), 0.55 * NvS(46.0, 16.0, N.t))      /* 前 16 秒整顆白熱，縫只是稍微深一點，不是黑的；之後才慢慢露出冷的外皮（導演 12-29 13:46 的參考片） */ + lerp(0.5, 0.15, NvS(46.0, 16.0, N.t)) * saturate(-d / (N.a * 0.4)), 0.0, young) + young * lerp(4.0, lerp(0.07, 1.35, NvS(0.46, 0.84, b)) * (1.0 + 0.25 * NvS(-0.6, 0.6, (N.H - p.z) / max(N.Rb, 0.1))), NvS(0.25, 0.9, N.t));
 	}
-	if (ds < max(1.0, N.rs * 1.5)) { const float tw = N.rise * 0.05 + p.z * 0.25, c = cos(tw), s = sin(tw); const float b = NvBump(float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z * 0.62 - N.rise) * (0.17 / N.rs), o - 1), e = ds - (b - 0.42) * N.rs * 2.6; if (!bHit || e < d) H.heat = N.heat * (0.05 + 0.95 * NvS(0.72, 0.42, b)) * lerp(1.15, 0.85, saturate(p.z / max(N.top, 0.1))) * NvS(38.0, 14.0, N.u); d = bHit ? NvMin(d, e, N.a * 0.25) : e; bHit = true; }
+	if (ds < max(1.0, N.rs * 1.5)) { const float tw = N.rise * 0.05 + p.z * 0.25, c = cos(tw), s = sin(tw); const float b = NvBump(float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z * 0.62 - N.rise) * (0.17 / N.rs), o - 1), e = ds - (b - 0.42) * N.rs * 2.6; if (!bHit || e < d) { const float hi = saturate(p.z / max(N.top, 0.1)), burn = NvS(60.0, 20.0, N.t); H.heat = N.heat * lerp((0.05 + 0.95 * NvS(0.72, 0.42, b)) * lerp(1.15, 0.85, hi), (0.16 + 0.34 * hi) + 0.42 * NvS(0.70, 0.38, b), burn) * NvS(38.0, 14.0, N.u); }      // 前 20 秒整根在燒：上面白、中間橘、底下紅，比蘑菇頭暗一級（同上）
+		 d = bHit ? NvMin(d, e, N.a * 0.25) : e; bHit = true; }
 	if (bLow && db < 0.8)
 	{
 		// 火牆：越大圈疙瘩格數越多，兩種格數慢慢換

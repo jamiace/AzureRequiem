@@ -37,6 +37,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrNukeParams, )
 	SHADER_PARAMETER(float, Side)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudTex)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DistTex)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 	SHADER_PARAMETER(FIntPoint, ViewMin)
 	SHADER_PARAMETER(FIntPoint, CloudSize)
 	RENDER_TARGET_BINDING_SLOTS()
@@ -295,29 +296,30 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 			FAzrNukeParams* X = GB.AllocParameters<FAzrNukeParams>();
 			X->View = ViewUB; X->Center = FVector3f(Q.e, Q.n, Q.z); X->Scale = FVector3f(Q.sx, Q.sy, Q.sz); X->K0 = FVector4f(Q.k0[0], Q.k0[1], Q.k0[2], Lift);
 			X->Haze = FVector4f(G.HazeCol, G.HazeM.X); X->HazeEnd = G.HazeM.Y; X->Side = Side;
-			X->CloudTex = Cloud; X->DistTex = Dist; X->ViewMin = R.Min; X->CloudSize = R.Size();
+			X->CloudTex = Cloud; X->DistTex = Dist; X->SceneDepth = Depth; X->ViewMin = R.Min; X->CloudSize = R.Size();
 			X->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad);
 			if (Cover) X->RenderTargets[1] = FRenderTargetBinding(Cover, ERenderTargetLoadAction::ELoad);
 			X->RenderTargets.DepthStencil = FDepthStencilBinding(Depth, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
 			FAzrNukeVS::FPermutationDomain Perm; Perm.Set<FAzrNukeKind>(Kind);
 			const TShaderMapRef<FAzrNukeVS> VS(Map, Perm); const TShaderMapRef<FAzrNukePS> PS(Map, Perm);
 			ClearUnusedGraphResources(VS, PS, X);
-			GB.AddPass(RDG_EVENT_NAME("Nuke %d", int32(Kind)), X, ERDGPassFlags::Raster, [X, VS, PS, R, Kind](FRDGAsyncTask, FRHICommandList& Cmd)
+			GB.AddPass(RDG_EVENT_NAME("Nuke %d", int32(Kind)), X, ERDGPassFlags::Raster, [X, VS, PS, R, Kind, bAir = Side > 1.5f](FRDGAsyncTask, FRHICommandList& Cmd)
 			{
 				Cmd.SetViewport(R.Min.X, R.Min.Y, 0.f, R.Max.X, R.Max.Y, 1.f);
 				FGraphicsPipelineStateInitializer Pso; Cmd.ApplyCachedRenderTargets(Pso);
 				Pso.BlendState = Kind == Flash ? TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One, CW_NONE>::GetRHI() : TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_Zero, CW_RG, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 				Pso.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI(); Pso.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
 				Pso.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI; Pso.BoundShaderState.VertexShaderRHI = VS.GetVertexShader(); Pso.BoundShaderState.PixelShaderRHI = PS.GetPixelShader(); Pso.PrimitiveType = PT_TriangleList;
+				if (bAir) Pso.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();      // 空氣的光自己讀深度，算到看得見的那一點為止
 				SetGraphicsPipelineState(Cmd, Pso, 0);
 				SetShaderParameters(Cmd, VS, VS.GetVertexShader(), *X); SetShaderParameters(Cmd, PS, PS.GetPixelShader(), *X);
 				Cmd.DrawPrimitive(0, kTris[Kind], 1);
 			});
 		};
-		if (S.bWarm) { azrw::NukeShape Q; Q.sx = Q.sy = Q.sz = 0; for (int32 K = 0; K < KindNum; K++) Draw(EKind(K), Q); Volume(S, FIntRect(R.Min, R.Min + FIntPoint(FMath::Min(16, R.Width()), FMath::Min(16, R.Height()))), 0.f); continue; }
+		if (S.bWarm) { azrw::NukeShape Q; Q.sx = Q.sy = Q.sz = 0; for (int32 K = 0; K < KindNum; K++) Draw(EKind(K), Q); Draw(Flash, Q, 2.f); Volume(S, FIntRect(R.Min, R.Min + FIntPoint(FMath::Min(16, R.Width()), FMath::Min(16, R.Height()))), 0.f); continue; }
 		const auto One = [&](EKind Kind, const azrw::NukeShape& Q, float Side = 0.f) { if (Q.on) Draw(Kind, Q, Side); };
 		// 半圓殼和水牆的背面那一半在煙的後面，先畫；朝鏡頭的那一半在煙的前面，後畫。以前殼整個最後畫，背面的白霧蓋在煙柱上，海平線的地方切出一條直線（12-29）
-		One(Sea, O.sea); One(Shell, O.shell, -1.f); One(Wall, O.wall, -1.f); Volume(S, R, 1.f); One(Flash, O.flash);
+		One(Sea, O.sea); One(Shell, O.shell, -1.f); One(Wall, O.wall, -1.f); Volume(S, R, 1.f); One(Flash, O.flash); One(Flash, O.air, 2.f);      /* 2＝空氣被煙照亮 */
 		One(Wall, O.wall, 1.f); One(Shell, O.shell, 1.f);
 	}
 	return Cover;

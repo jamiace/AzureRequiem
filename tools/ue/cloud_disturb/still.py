@@ -11,6 +11,9 @@ C = {"w30k": dict(at=AT, z=9144, yaw=0, pitch=-20, fov=91.5, d=25000),      # 30
      "w10k": dict(at=AT, z=3048, yaw=0, pitch=0, fov=91.5, d=25000),      # 10,000 ft 平視，同網頁版起始位置
      "w20k": dict(at=AT, z=6096, yaw=0, pitch=-14, fov=91.5, d=25000),
      "ue": dict(at=(-45178, 0), z=6004, yaw=90, pitch=-3, fov=91.5, d=20000),      # 雲端 Unreal 拍的那個機位，可以直接對
+     "ued": dict(at=(-45178, 0), z=6004, yaw=90, pitch=-36, fov=91.5, d=20000),      # 同上，往下 36 度
+     "u30": dict(at=(-45178, 0), z=6004, yaw=90, pitch=-6, fov=51, d=20000),      # 導演 12-29 13:13 定案的視角（直向 30 度）
+     "u28": dict(at=(-45178, 0), z=6000, yaw=90, pitch=-5, fov=51, d=28000),      # 驗收 12-29 指定的並排機位
      "fix": dict(at=AT, z=6000, yaw=0, pitch=-3, fov=62, d=20000),      # 驗收的固定鏡頭
      "top": dict(at=AT, z=26000, yaw=0, pitch=-58, fov=80, d=16000),
      "low": dict(at=AT, z=300, yaw=0, pitch=14, fov=75, d=25000),
