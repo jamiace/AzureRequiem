@@ -106,6 +106,8 @@ float4 AzrBoom_Shade(float2 Uv, float2 KC, float A, float3 Col, float3 V, float 
 	const float dark = 1.0 - smoothstep(0.06, 0.32, m), sm = dark * tx.a, a = tx.a * A * (1.0 - 0.3 * sm); tx.rgb += sm * float3(0.17, 0.16, 0.15);
 	const float3 c = min(AzrFx_Lin(tx.rgb * Col), AzrTone_Cap(I1)); return float4(lerp(AzrTone_Inv(c, I0, I1) * White, c * AzrBoom_Lit(V, Env, SE), k == 1.0 ? 1.0 : dark) * a, a);      // 暗的部分是煙，吃光；亮的部分是火，自己發光
 }
+// 震波要不要畫在這一點：近的東西（飛機、山）擋得住，海面不擋。網頁的前景圖只有飛機（PostFX.ts:36 fgOcc、365 setOccluders）；照深度擋的話，震波那片看板插進海裡，海上會切出一條橫線
+float AzrBoom_WaveSee(float3 V, float CamZ, float SceneD, float PixD) { return SceneD > PixD || CamZ - V.z * SceneD / max(dot(-V, ResolvedView.ViewForward), 0.05) < 300.0 ? 1.0 : 0.0; }      // 海拔 3 m 以下當海
 // 震波：一圈空氣殼把背景往外推、往內拉（PostFX.ts:54–85）。D＝離圓心多遠（畫面高＝1），RK＝半徑、強度。回傳畫面位移（畫面高的比例）
 float2 AzrBoom_Wave(float2 D, float2 RK, float Time)
 {

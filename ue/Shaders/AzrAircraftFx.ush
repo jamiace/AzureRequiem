@@ -92,6 +92,13 @@ float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time
 	const float2 q = Uv * 2.0 - 1.0; const float r = length(q), nz = AzrFx_N(q / max(r, 1e-3) * 2.2 + float2(10.0 + r * 4.0 - Time * 2.0, 3.0));
 	return 1.0 - pow(1.0 - clamp(A * (Kind.x < 3.5 ? smoothstep(0.16, 0.62, r + (nz - 0.5) * 0.12) * (1.0 - smoothstep(lerp(0.74, 0.25, Kind.y), 1.0, r + (nz - 0.5) * 0.16)) : AzrFx_G((r - 0.84) / 0.085) * (0.7 + 0.3 * nz)), 0.0, 0.95) * (1.0 - smoothstep(0.88, 1.0, r) * (Kind.x < 3.5)), Kind.x < 3.5 ? AZRFX_BOOM_THICK : 1.0);
 }
+// 海面上的煙團當成一顆球來切（網頁 Effects.ts:173 SPHERE_DEPTH）：平的看板碰到海會切出一條直線，球面是中間靠前、邊緣靠後，交界是彎的。
+//   看板已經由 C++ 沿視線往鏡頭移到球的最前面（畫面上的大小、位置不變），W＝移了幾個半徑（0～1）。SceneD、PixD＝後面的東西、看板的深度（cm），Fade＝幾公分內淡掉。回傳還剩幾成
+float AzrFx_BallSoft(float2 Uv, float W, float SceneD, float PixD, float Fade)
+{
+	const float h = PixD * ResolvedView.ViewSizeAndInvSize.w / ResolvedView.ViewToClip[1][1] / max(length(ddx(Uv)), 1e-6), r = h * PixD / max(PixD - W * h, 0.001 * PixD); const float2 q = Uv * 2.0 - 1.0;      // h 看板的半寬、r 原本那顆的半徑
+	return saturate((SceneD - PixD - W * r * (1.0 - sqrt(saturate(1.0 - dot(q, q))))) / Fade);
+}
 // 水氣是一團霧，太陽從哪邊照都會散出來：當成正對太陽、反照率 .5 的面（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
 float3 AzrFx_MistAmb(float3 V, TextureCube Env, SamplerState Smp) { return (AzrAir_Env(Env, Smp, float3(0, 0, 1), 5.0) + AzrAir_Env(Env, Smp, float3(0, 0, -1), 5.0) + AzrAir_Env(Env, Smp, V, 5.0) + AzrAir_Env(Env, Smp, -V, 5.0)) * 0.25; }
 float3 AzrFx_MistLit(float3 V, TextureCube Env, SamplerState Smp) { return AzrFx_MistAmb(V, Env, Smp) + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (0.5 / 3.14159265); }      // 太陽＝第一盞大氣燈；這裡沒算雲投下來的影子
