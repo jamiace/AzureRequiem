@@ -192,7 +192,7 @@ FNukeVol DrawVolume(FRDGBuilder& GB, const FSceneView& View, const TUniformBuffe
 	O.Far = GB.CreateTexture(FRDGTextureDesc::Create2D(Vs, PF_G32R32F, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeVolFar"));
 	auto* X = GB.AllocParameters<FAzrNukeVolPS::FParameters>(); const azrw::NukeVol N = azrw::NukeVolume(S.Age, FMath::Max(S.PosM.Z - S.GroundM, 1.0));
 	X->View = ViewUB; X->NoiseTex = GB.CreateSRV(GB.RegisterExternalTexture(GNoise)); X->NoiseSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI(); X->SceneDepth = Depth;
-	for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.25f / float(FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam), azrw::NukeDay(G.SunDir.Z)), .1, 1.0)), float(kVolStep), N.gone, N.lean); X->V[5] = FVector4f(N.wave, float(G.Wind.X), float(G.Wind.Y), 0);
+	for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.25f / float(FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam), azrw::NukeDay(G.SunDir.Z)), .1, 1.0)), float(kVolStep), N.gone, 0); X->V[5] = FVector4f(N.wave, 0, 0, 0);
 	X->CenterM = FVector3f(float(S.PosM.X - Cam.X), float(S.PosM.Y - Cam.Y), float(S.GroundM - Cam.Z)); X->SunDir = FVector3f(G.SunDir);
 	X->RenderTargets[0] = FRenderTargetBinding(O.Col, ERenderTargetLoadAction::ENoAction); X->RenderTargets[1] = FRenderTargetBinding(O.Far, ERenderTargetLoadAction::ENoAction);
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("NukeVol %dx%d", Vs.X, Vs.Y), TShaderMapRef<FAzrNukeVolPS>(Map), X, FIntRect(FIntPoint::ZeroValue, Vs));

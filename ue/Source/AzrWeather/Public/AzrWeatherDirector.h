@@ -312,6 +312,7 @@ private:
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
+	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
 	float DisturbSec = 2.f;      // 有核彈時：雲影、立體陽光、天空拍攝幾秒更新完一輪（洞擴大得快時短一點）
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false, bWarmNuke = false;
 	float NukeHoldWas = -1.f;

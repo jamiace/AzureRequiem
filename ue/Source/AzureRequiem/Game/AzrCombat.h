@@ -86,6 +86,7 @@ public:
 	/** 電磁干擾之後真正送進飛行的桿量；衝擊波把姿態和位置推了多少（網頁版寫在 Sim.step，自己這架在外面飛，所以由 AAzrJetPawn 叫） */
 	void Jam(azr::ControlInput& In, double Dt);
 	void Knock(azr::AircraftState& Air, double Dt, bool bAfter);
+	bool Tumbling() const { return Sim && Sim->player && Sim->player->tumble.lengthSq() > .0025; }      // 正被核彈震波掀著翻
 	/** 讀取時：把模型先畫一份看不見的 */
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
 	/** 現在該放第幾號配樂、音量幾倍 */

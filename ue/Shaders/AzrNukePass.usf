@@ -49,7 +49,8 @@ void DrawVS(uint Vid : SV_VertexID, out FV2P O)
 #else
 	float3 p, n;      // 物體自己的座標：x＝東、y＝高、z＝南（同網頁版）
 #if AZRN_KIND == K_WALL
-	const float a = (float(cell % 160) + q.x) / 160.0 * 2.0 * PI, b = (float(cell / 160) + q.y) / 6.0, lean = 1.0 + b * b * Scale.y * 0.5 / max(Scale.x, 1.0); p = float3(cos(a) * lean, b, sin(a) * lean); n = float3(cos(a), 0.0, sin(a));      // 水牆：一圈直立的水，越高越往外翻
+	// 水霧那一圈的殼。朝鏡頭的一半畫在外側、背面那一半畫在內側，視線都是先碰到殼再走進水霧；殼要比水霧高，從上面看下去才不會被殼的上緣切成一條直線，水牆腳也才接得到海（ROG、雲端 12-29）
+	const float a = (float(cell % 160) + q.x) / 160.0 * 2.0 * PI, b = (float(cell / 160) + q.y) / 6.0 * 2.4, hr = Scale.y / max(Scale.x, 1.0), lean = 1.0 + (Side > 0.0 ? 1.8 : -1.8) * max(0.30 * hr, 0.025) + (Side > 0.0 ? min(b * b, 1.4) * hr * 0.15 : 0.0); p = float3(cos(a) * lean, b, sin(a) * lean); n = float3(cos(a), 0.0, sin(a));
 #elif AZRN_KIND == K_SEA
 	const float2 g = (float2(cell % 48, cell / 48) + q) / 48.0 * 2.0 - 1.0; p = float3(g.x, 0.0, -g.y); n = float3(0, 1, 0); O.P.xy = g;
 #else
@@ -66,8 +67,9 @@ void DrawVS(uint Vid : SV_VertexID, out FV2P O)
 // 這一點被前面的雲擋掉幾成：雲的距離取 5 點倒數平均，邊緣才不會跳
 float AzrN_Cloud(int2 px, float d)
 {
+	// 五點落在交錯的不同格：雲隔點輪流算，五點都同一格的話，雲後面的水牆會印出一格一格的點（ROG、雲端 12-29）
 	px -= ViewMin; const float op = 1.0 - saturate(CloudTex.Load(int3(clamp(px, 0, CloudSize - 1), 0)).a); if (op <= 0.0) return 0.0;
-	float inv = 0.0; const int2 o[5] = { int2(0, 0), int2(2, 2), int2(-2, 2), int2(2, -2), int2(-2, -2) };
+	float inv = 0.0; const int2 o[5] = { int2(0, 0), int2(1, 2), int2(-2, 1), int2(2, -1), int2(-1, -2) };
 	for (int i = 0; i < 5; i++) inv += 1.0 / max(DistTex.Load(int3(clamp(px + o[i], 0, CloudSize - 1), 0)), 1.0);
 	const float front = 5.0 / inv; return op * AzrN_S(front * 0.9 - 150.0, front * 1.12 + 250.0, d);
 }
@@ -83,13 +85,27 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	if (Side * dot(I.N.xy, V.xy) < 0.0) discard;
 #endif
 #if AZRN_KIND == K_SEA
-	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, x = (d - K0.x) / K0.y, band = exp(-x * x * 2.0) * (x < 0.0 ? 1.0 : 0.7) + 0.42 * exp(-max(0.0, -x) * 0.16) * step(x, 0.0);
+	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, x = (d - K0.x + (AzrN_N2(I.P.xy * Scale.x / 1500.0) - 0.5) * 1.8 * K0.y) / K0.y, band = exp(-x * x * 2.0) * (x < 0.0 ? 1.0 : 0.7) + 0.42 * exp(-max(0.0, -x) * 0.16) * step(x, 0.0);
 	const float2 m = I.P.xy * Scale.x; const float n = AzrN_N2(m / 900.0) * 0.55 + AzrN_N2(m / 310.0) * 0.45;      // 照真的公尺取雜訊：以前照角度取，牆內的海一條條放射細線
-	a = K0.z * band * (0.45 + 0.75 * n); c = float3(0.93, 0.95, 0.97);
+	a = K0.z * band * (0.45 + 0.75 * n) * AzrN_S(1.0, 0.86, max(abs(I.P.x), abs(I.P.y)));      // 這塊方形的邊先淡掉
+	 c = float3(0.93, 0.95, 0.97);
 #elif AZRN_KIND == K_WALL
-	// 頂端高低不齊、一條條往上噴的水；底下厚、往上變薄
-	const float2 e = normalize(I.P.xz); const float up = I.P.y, crest = 0.30 + 0.50 * AzrN_N3(float3(e * 9.0, K0.y * 0.5)) + 0.35 * AzrN_N3(float3(e * 26.0, K0.y * 0.9)), jet = 0.5 * AzrN_N3(float3(e * 34.0, up * 2.6 - K0.y * 0.9)) + 0.3 * AzrN_N3(float3(e * 80.0, up * 6.0 - K0.y * 1.6)) + 0.2 * AzrN_N3(float3(e * 190.0, up * 13.0 - K0.y * 2.6));      // 橫直差不多寬的水霧團往上翻；以前直條又細又密，像一排白毛
-	a = K0.x * AzrN_S(crest + 0.25 * (jet - 0.5), crest * 0.15, up) * AzrN_S(0.12, 0.62, jet + 0.25 * (1.0 - up)) * lerp(1.0, 0.55, up); c = lerp(float3(0.80, 0.86, 0.92), float3(1.02, 1.02, 1.0), jet) + float3(0.70, 0.38, 0.08) * K0.z;
+	// 一圈有厚度的水霧：沿視線穿過去走 10 步。長度都用半徑當單位，橫的直的疙瘩才一樣大；以前是一張薄片上畫直條，近看像浴簾、遠看像白色塑膠盒（ROG 12-29）
+	const float hr = Scale.y / Scale.x, th = max(0.30 * hr, 0.025); const float3 dl = float3(-V.y, -V.z, V.x), p0 = float3(I.P.x, I.P.y * hr, I.P.z);
+	const float R0 = length(I.P.xz), nd = abs(dot(I.P.xz / R0, dl.xz)), len = Side > 0.0 ? min(3.6 * th / max(nd, 0.05), R0 * nd) : 3.6 * th / max(nd, 0.12), st = len / 10.0;      // 兩半都從殼往前走，各走半條弦；兩端才會自己變薄，不是切齊的直角
+	float T = 1.0, lit = 0.0; const float jit = frac(52.9829189 * frac(dot(I.Pos.xy, float2(0.06711056, 0.00583715))));
+	for (int k = 0; k < 10; k++)
+	{
+		const float3 p = p0 + dl * ((float(k) + 0.44 + 0.12 * jit) * st); const float up = p.y / hr; if (up < 0.0 || up > 1.3) continue;
+		const float r = length(p.xz); const float3 q = float3(p.x / r, p.y - K0.y * 0.012, p.z / r) + (r - 1.0) * float3(0.7, 0.0, 0.7);
+		const float big = AzrN_N3(q * 11.0 + 3.7), mid = AzrN_N3(q * 29.0 + K0.y * 0.10), fine = AzrN_N3(q * 78.0 - K0.y * 0.15), puff = big * 0.45 + mid * 0.35 + fine * 0.20;
+		const float x = (r - 1.0 - up * up * hr * 0.15 - (big - 0.5) * th * 0.7) / th, crest = 0.50 + 0.50 * AzrN_S(0.25, 0.80, big) + 0.30 * (mid - 0.5);      // 上緣跟著大團起伏，但整圈連著：最矮也有一半高（ROG 第 7 版破成一塊塊）
+		const float den = AzrN_S(0.0, 0.95, exp(-x * x * 1.6) * AzrN_S(crest + 0.10, crest * 0.35, up) * (0.45 + 0.9 * (1.0 - up)) + (puff - 0.5) * lerp(0.35, 1.3, AzrN_S(0.10, 0.75, up / max(crest, 0.25))) + 0.05);      // 貼海那一段是實的，越高越散
+		const float al = 1.0 - exp(-den * st / th * 3.2); lit += T * al * saturate(0.34 + 0.45 * abs(up / max(crest, 0.25) - 0.22) + 2.2 * (puff - 0.42)); T *= 1.0 - al;
+	}
+	if (T > 0.996) discard;
+	a = K0.x * (1.0 - T) * AzrN_S(0.0, 0.22, nd) * AzrN_S(300.0, 5000.0, dist);      // 快撲到鏡頭時先淡掉，不要整張蓋白
+	c = lerp(float3(0.24, 0.29, 0.35), float3(0.98, 0.98, 0.97), lit / max(1.0 - T, 1e-3)) + float3(0.45, 0.22, 0.05) * K0.z;
 #elif AZRN_KIND == K_SHELL
 	const float mu = abs(dot(normalize(I.N.xyz), V)), edge = 1.0 - sqrt(saturate(1.0 - mu * mu)), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
 	// 白色半圓：最外緣一道亮邊，往內是有厚度的一層霧，貼海那一段最濃（導演 12-29 准的第 4 項）
@@ -108,7 +124,7 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	Out = float4(AzrN_Out(c * ((1.0 - cv * 0.55) * (1.0 - hz))), 0.0);      // 光暈會透過雲：雲從裡面亮起來
 #else
 #if AZRN_KIND == K_SHELL
-	a *= AzrN_S(0.0, 2500.0, dist);      // 殼貼到鏡頭前時先淡掉：不然鏡頭穿過去那一格，蓋住整個畫面的前半面一下子沒了，整張換色（引爆後 11.6 秒、離 14 公里）
+	a *= AzrN_S(0.0, 4500.0, dist);      // 殼貼到鏡頭前時先淡掉：不然鏡頭穿過去那一格，蓋住整個畫面的前半面一下子沒了，整張換色（引爆後 11.6 秒、離 14 公里）
 #endif
 	a *= 1.0 - cv; if (a < 0.004) discard; Out = float4(AzrN_Out(lerp(c, Haze.rgb, hz)), saturate(a)); Cover = float4(0.0, 0.0, 0.0, Out.a);
 #endif
@@ -158,8 +174,8 @@ void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	Out.rgb *= lerp(Grade, pow(max(Grade, 1e-3), 0.72), own);      // 眼睛（鏡頭）被閃光逼得縮光圈，再慢慢張開：核試爆影片裡天空一下子全黑、只剩火球的樣子（ue/docs/nuke.md）
 	[branch] if (Veil.y > 0.0)      // 閃光：.3 秒內全白，之後從爆心往外退開，退的那一圈先白、再金、再橘（導演 12-29 准的第 1 項）
 	{
-		const float r = acos(clamp(dot(d, normalize(Burst.xyz)), -1.0, 1.0)), s = Veil.x - 0.3 - r * 0.26;      // s：這個方向開始退了幾秒
-		const float3 c = exp2(lerp(lerp(float3(6.3, 6.3, 6.3), float3(3.2, 0.0, -1.7), smoothstep(-0.10, 0.35, s)), float3(1.9, -0.4, -4.2), smoothstep(0.25, 0.85, s)));
+		const float r = acos(clamp(dot(d, normalize(Burst.xyz)), -1.0, 1.0)), s = Veil.x - 0.3 - r * 0.18;      // s：這個方向開始退了幾秒
+		const float3 c = exp2(lerp(lerp(float3(6.3, 6.3, 6.3), float3(3.4, -0.5, -3.0), smoothstep(-0.10, 0.35, s)), float3(1.9, -0.4, -4.2), smoothstep(0.25, 0.85, s)));
 		const float a = Veil.y * (1.0 - smoothstep(0.10, 1.05, s)); Out.rgb = Out.rgb * (1.0 - min(a, 1.0)) + c * a;
 	}
 	Out.rgb = lerp(Out.rgb, float3(1.5, 1.5, 1.52), Veil.z);
@@ -178,7 +194,7 @@ float AzrN_Worley(float3 p, int n) { const int3 i = int3(floor(p)); float m = 9.
 Texture3D<float> NoiseTex;
 SamplerState NoiseSmp;
 Texture2D SceneDepth;
-float4 V[6];      // t alt H A｜a Rb rs top｜surgeR surgeH heat bell｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、被風拉歪多少
+float4 V[6];      // t alt H A｜a Rb rs top｜surgeR surgeH heat 冷卻走到第幾秒｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、—
 float3 CenterM;      // 爆心正下方的海面（東、北、高，m，相對於鏡頭）
 float3 SunDir;
 float NvNoise(float3 p) { return NoiseTex.SampleLevel(NoiseSmp, p, 0.0); }
@@ -188,7 +204,7 @@ void VolPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float2 F
 	ResolvedView = ResolveView(); const float2 at = SvPos.xy * V[4].y + ResolvedView.ViewRectMin.xy; const float3 cam = ResolvedView.TranslatedWorldCameraOrigin;
 	const int2 px = int2(at); float dz = 1.0; for (int k = 0; k < 4; k++) dz = min(dz, SceneDepth.Load(int3(px + int2(k & 1, k >> 1) - 1, 0)).r);      // 取最遠的：飛機的輪廓留給合成那一步切
 	const float3 d = normalize(SvPositionToTranslatedWorld(float4(at, 0.5, 1.0)) - cam); const float tmax = length(SvPositionToTranslatedWorld(float4(at, max(dz, 1e-12), 1.0)) - cam) * 1e-5;
-	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.bell = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z; N.lean = V[4].w; N.wave = V[5].x; N.windE = V[5].y; N.windN = V[5].z;
+	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.u = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z; N.wave = V[5].x;
 	FNvLight L; L.sunDir = SunDir; const float K = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
 	const float3 dn = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, -1, 1))), 0.0) * View.SkyLightColor.rgb;
 	const float3 Sun0 = max(View.AtmosphereLightIlluminanceOuterSpace[0].rgb, 1e-3); L.sun = Sun0 * (1.75 * K); L.air = log(clamp(View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb / Sun0, 1e-4, 1.0)); L.sky = up * (K * 1.33); L.gnd = dn * (K * 1.33); L.fire = V[4].x;
@@ -217,7 +233,7 @@ float bFront;      // 雲圖存的是 1/8（AzrCloudPass.usf 的 AZRP_STORE）�
 float AzrN_Cloud2(int2 px, float d)
 {
 	const float op = 1.0 - saturate(CloudTex.Load(int3(clamp(px, 0, CloudSize - 1), 0)).a); if (op <= 0.0) return 0.0;
-	float inv = 0.0; const int2 o[5] = { int2(0, 0), int2(2, 2), int2(-2, 2), int2(2, -2), int2(-2, -2) }; for (int i = 0; i < 5; i++) inv += 1.0 / max(DistTex.Load(int3(clamp(px + o[i], 0, CloudSize - 1), 0)), 1.0);
+	float inv = 0.0; const int2 o[5] = { int2(0, 0), int2(1, 2), int2(-2, 1), int2(2, -1), int2(-1, -2) }; for (int i = 0; i < 5; i++) inv += 1.0 / max(DistTex.Load(int3(clamp(px + o[i], 0, CloudSize - 1), 0)), 1.0);
 	const float front = 5.0 / inv; return op * AzrN_S(front * 0.9 - 150.0, front * 1.12 + 250.0, d);
 }
 void CompPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float4 Cover : SV_Target1)
