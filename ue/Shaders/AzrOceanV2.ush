@@ -1367,9 +1367,10 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 	{
 		// 水幾乎不散射：直接照亮的底色很小（照網頁版的份量，20 公里外是一片灰褐，看不出是水，ROG 12-29），主要是浪面映出火球的金色光路。
 		// 看不清楚的浪最多算到 .35，不然光路散成整片一樣亮；朝火球的浪面金、浪背是原本的深藍【提案】
-		const float w2 = min(wide, 0.1), base = 0.5 * (x + sqrt(x * x + w2 * w2)), s2 = min(Sg * Sg, 0.07), p1 = 1.0 / (1.0 / 24.0 + s2), p2 = 1.0 / (1.0 / 115.0 + s2 * 0.3);
-		const float reflection = (pow(mirror, p1) * p1 / 24.0 + pow(mirror, p2) * 1.6 * p2 / 115.0) * lit;
-		return C * ((float3(0.20, 0.40, 0.55) * (0.02 + base * 0.6) + float3(1.0, 1.15, 0.6) * (reflection * 8.0)) / (1.0 + d2 / 3.8e8));
+		const float w2 = min(wide, 0.1), base = 0.5 * (x + sqrt(x * x + w2 * w2)), s2 = min(Sg * Sg, 0.03), p1 = 1.0 / (1.0 / 24.0 + s2), p2 = 1.0 / (1.0 / 115.0 + s2 * 0.3);
+		const float reflection = (pow(mirror, p1) * 0.4 * p1 / 24.0 + pow(mirror, p2) * 1.8 * p2 / 115.0) * lit * smoothstep(0.0, 0.30, face);
+		const float3 o = C * ((float3(0.20, 0.40, 0.55) * (0.02 + base * 0.6) + float3(1.0, 0.98, 0.42) * (reflection * 7.0)) / (1.0 + d2 / 3.8e8));
+		return o / (1.0 + max(o.x, max(o.y, o.z)) * View.PreExposure / 12.0);      // 最亮收到全白的 12 倍：剛引爆時爆心旁的海亮到存不下，鏡頭光暈把它抹成半張全白，降回來那一格又整片不見（ROG 12-29 爆後 1.95 秒）
 	}
 	float q = L.w > 0.0 ? saturate(1.0 - pow(d / L.w, 4.0)) : 1.0;
 	const float pw = 1.0 / (1.0 / 30.0 + Sg * Sg), spec = pow(mirror, pw) * 2.0 * (pw / 30.0) * lit;

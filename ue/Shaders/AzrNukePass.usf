@@ -84,17 +84,19 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #endif
 #if AZRN_KIND == K_SEA
 	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, x = (d - K0.x) / K0.y, band = exp(-x * x * 2.0) * (x < 0.0 ? 1.0 : 0.7) + 0.42 * exp(-max(0.0, -x) * 0.16) * step(x, 0.0);
-	const float n = AzrN_N2(float2(ang * 40.0, d / 90.0)) * 0.6 + AzrN_N2(float2(ang * 140.0, d / 25.0)) * 0.4; a = K0.z * band * (0.45 + 0.75 * n); c = float3(0.93, 0.95, 0.97);
+	const float2 m = I.P.xy * Scale.x; const float n = AzrN_N2(m / 900.0) * 0.55 + AzrN_N2(m / 310.0) * 0.45;      // 照真的公尺取雜訊：以前照角度取，牆內的海一條條放射細線
+	a = K0.z * band * (0.45 + 0.75 * n); c = float3(0.93, 0.95, 0.97);
 #elif AZRN_KIND == K_WALL
 	// 頂端高低不齊、一條條往上噴的水；底下厚、往上變薄
-	const float2 e = normalize(I.P.xz); const float up = I.P.y, crest = 0.35 + 0.45 * AzrN_N3(float3(e * 14.0, K0.y * 0.8)) + 0.30 * AzrN_N3(float3(e * 55.0, K0.y * 1.6)), jet = 0.5 * AzrN_N3(float3(e * 90.0, up * 2.5 - K0.y * 1.2)) + 0.5 * AzrN_N3(float3(e * 260.0, up * 5.0 - K0.y * 2.0));
-	a = K0.x * AzrN_S(crest, crest * 0.35, up) * (0.35 + 0.95 * jet) * lerp(1.0, 0.6, up); c = lerp(float3(0.80, 0.86, 0.92), float3(1.02, 1.02, 1.0), jet) + float3(0.70, 0.38, 0.08) * K0.z;
+	const float2 e = normalize(I.P.xz); const float up = I.P.y, crest = 0.30 + 0.50 * AzrN_N3(float3(e * 9.0, K0.y * 0.5)) + 0.35 * AzrN_N3(float3(e * 26.0, K0.y * 0.9)), jet = 0.5 * AzrN_N3(float3(e * 34.0, up * 2.6 - K0.y * 0.9)) + 0.3 * AzrN_N3(float3(e * 80.0, up * 6.0 - K0.y * 1.6)) + 0.2 * AzrN_N3(float3(e * 190.0, up * 13.0 - K0.y * 2.6));      // 橫直差不多寬的水霧團往上翻；以前直條又細又密，像一排白毛
+	a = K0.x * AzrN_S(crest + 0.25 * (jet - 0.5), crest * 0.15, up) * AzrN_S(0.12, 0.62, jet + 0.25 * (1.0 - up)) * lerp(1.0, 0.55, up); c = lerp(float3(0.80, 0.86, 0.92), float3(1.02, 1.02, 1.0), jet) + float3(0.70, 0.38, 0.08) * K0.z;
 #elif AZRN_KIND == K_SHELL
 	const float mu = abs(dot(normalize(I.N.xyz), V)), edge = 1.0 - sqrt(saturate(1.0 - mu * mu)), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
 	// 白色半圓：最外緣一道亮邊，往內是有厚度的一層霧，貼海那一段最濃（導演 12-29 准的第 4 項）
 	// 不是玻璃泡泡：被壓緊的濕空氣凝成一片片水氣，有的地方厚有的地方幾乎沒有，往下垂成一絲一絲；最外緣也是霧，不是一條細白線（協調者 12-29）
 	const float big = AzrN_N3(I.P.xyz * 3.1 + float3(0.0, K0.y * 0.10, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 7.3 + K0.y * 0.12) * 0.4, vap = AzrN_S(0.34, 0.68, big), wisp = AzrN_N3(float3(I.P.x * 38.0, I.P.y * 7.0 + K0.y * 0.3, I.P.z * 38.0)), mist = vap * (0.35 + 0.9 * wisp * (0.5 + n));
-	a = K0.x * ((0.55 * exp(-edge / 0.020) * lerp(0.35, 1.25, vap) + 0.80 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.42 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, 0.02, I.P.y); c = float3(1.06, 1.05, 1.03); a = min(a, 0.95);
+	a = K0.x * ((0.55 * exp(-edge / 0.020) * lerp(0.35, 1.25, vap) + 0.80 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.42 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(1.06, 1.05, 1.03), float3(1.16, 0.93, 0.66), 0.30 * K0.z);      // 水氣被裡面的火照亮，帶一點金，還是白的【提案】
+	 a = min(a, 0.95);
 #else
 	const float r = dot(I.P.xy, I.P.xy); c = (float3(1.0, 0.98, 0.94) * (K0.x * (9.5 * exp(-r * 105.0) + 2.15 * exp(-r * 11.0) + 0.67 * exp(-r * 4.4))) + lerp(float3(1.0, 0.95, 0.85), float3(1.0, 0.56, 0.24), K0.z) * (K0.y * (3.0 * exp(-r * 40.0) + 2.2 * exp(-r * 9.0)))) * (1.0 - AzrN_S(0.47, 1.0, r));
 #endif
@@ -134,7 +136,7 @@ Texture2D<float> DistTex;
 float AzrN_NearCloud(float2 uv, float along)
 {
 	uint2 n; CloudTex.GetDimensions(n.x, n.y); float w = 0.0; const int2 o[5] = { int2(0, 0), int2(3, 1), int2(-1, 3), int2(-3, -1), int2(1, -3) };      // 取五點平均，雲邊才不會一格折、一格不折
-	for (int i = 0; i < 5; i++) { const int3 p = int3(clamp(int2(saturate(uv) * (DepthRect.zw - 1)) + o[i], 0, int2(n) - 1), 0); w += (1.0 - saturate(CloudTex.Load(p).a)) * smoothstep(1.0, 0.75, DistTex.Load(p) / max(along, 1.0)); } return w * 0.2;
+	for (int i = 0; i < 5; i++) { const int3 p = int3(clamp(int2(saturate(uv) * (DepthRect.zw - 1)) + o[i], 0, int2(n) - 1), 0); w += (1.0 - saturate(CloudTex.Load(p).a)) * smoothstep(0.95, 0.45, DistTex.Load(p) / max(along, 1.0)); } return w * 0.2;
 }
 // 這一點比震波近（飛機、近處的山）：不跟著扭曲
 bool AzrN_Near(float2 uv, float along) { const float3 f = normalize(RayF), d = normalize(RayF + RayR * (uv.x * 2.0 - 1.0) + RayU * (1.0 - uv.y * 2.0)); return ConvertFromDeviceZ(max(SceneDepth.Load(int3(DepthRect.xy + int2(saturate(uv) * (DepthRect.zw - 1)), 0)).r, 1e-12)) * 0.01 < 0.6 * along * dot(d, f); }
@@ -144,14 +146,16 @@ void GradePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	float2 uv = (SvPos.xy - Output_ViewportMin) * Output_ViewportSizeInverse; const float3 d = normalize(RayF + RayR * (uv.x * 2.0 - 1.0) + RayU * (1.0 - uv.y * 2.0));
 	[branch] if (Shock.y > 0.0)      // 震波是一層被壓緊的空氣：視線擦過殼邊時光被折一下，後面的海平線、雲、島跟著錯開
 	{
-		const float along = dot(Burst.xyz, d); const float3 off = d * along - Burst.xyz; const float b = length(off), w = 90.0 + 0.030 * Shock.x, x = (b - Shock.x) / w;
-		float k = Shock.y * (x * exp(-x * x) - (x < 0.0 ? 0.22 * exp(x * 0.35) * (1.0 - exp(-x * x)) : 0.0)) * step(0.0, along) * smoothstep(-300.0, 200.0, d.z * along + Burst.w) * (1.0 - AzrN_NearCloud(uv, along)); const float3 o = off / max(b, 1.0);
+		const float along = dot(Burst.xyz, d); const float3 off = d * along - Burst.xyz; const float b = length(off), w = 180.0 + 0.055 * Shock.x, x = (b - Shock.x) / w;
+		float k = min(Shock.y, 0.55 * w / max(along, 1.0)) * (x      /* 折的量不超過那一圈寬度的一半：再多同一點會重複讀到，雲被拉成一條條絲 */ * exp(-x * x) - (x < 0.0 ? 0.22 * exp(x * 0.35) * (1.0 - exp(-x * x)) : 0.0)) * step(0.0, along) * smoothstep(-300.0, 200.0, d.z * along + Burst.w) * (1.0 - AzrN_NearCloud(uv, along)); const float3 o = off / max(b, 1.0);
 		float2 to = uv + float2(dot(o, RayR) / max(dot(RayR, RayR), 1e-6), -dot(o, RayU) / max(dot(RayU, RayU), 1e-6)) * k;
 		to = lerp(to, uv, AzrN_NearCloud(to, along));      // 折過去會讀到近的雲：那幾成不折
 		if (abs(k) > 1e-5 && !AzrN_Near(uv, along) && !AzrN_Near(to, along)) uv = to;
 	}
 	Out = InTex.SampleLevel(InSmp, clamp(uv, 0.001, 0.999) * In_UVViewportSize + In_UVViewportMin, 0.0);
-	Out.rgb *= Grade;      // 眼睛（鏡頭）被閃光逼得縮光圈，再慢慢張開：核試爆影片裡天空一下子全黑、只剩火球的樣子（ue/docs/nuke.md）
+	// 自己的飛機少縮一點：天光還在，眼睛看近處的機身不會是一片黑（ROG 12-29 看圖）【提案】
+	float own = 0.0; { const int2 p = int2((SvPos.xy - Output_ViewportMin) * Output_ViewportSizeInverse * (DepthRect.zw - 1)); for (int i = 0; i < 4; i++) own += smoothstep(120.0, 60.0, ConvertFromDeviceZ(max(SceneDepth.Load(int3(DepthRect.xy + clamp(p + int2(i & 1, i >> 1), 0, DepthRect.zw - 1), 0)).r, 1e-12)) * 0.01) * 0.25; }
+	Out.rgb *= lerp(Grade, pow(max(Grade, 1e-3), 0.72), own);      // 眼睛（鏡頭）被閃光逼得縮光圈，再慢慢張開：核試爆影片裡天空一下子全黑、只剩火球的樣子（ue/docs/nuke.md）
 	[branch] if (Veil.y > 0.0)      // 閃光：.3 秒內全白，之後從爆心往外退開，退的那一圈先白、再金、再橘（導演 12-29 准的第 1 項）
 	{
 		const float r = acos(clamp(dot(d, normalize(Burst.xyz)), -1.0, 1.0)), s = Veil.x - 0.3 - r * 0.45;      // s：這個方向開始退了幾秒
@@ -188,7 +192,7 @@ void VolPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float2 F
 	FNvLight L; L.sunDir = SunDir; const float K = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
 	const float3 dn = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, -1, 1))), 0.0) * View.SkyLightColor.rgb;
 	const float3 Sun0 = max(View.AtmosphereLightIlluminanceOuterSpace[0].rgb, 1e-3); L.sun = Sun0 * (1.75 * K); L.air = log(clamp(View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb / Sun0, 1e-4, 1.0)); L.sky = up * (K * 1.33); L.gnd = dn * (K * 1.33); L.fire = V[4].x;
-	int n = 0; const FNvOut R = NvMarch(N, L, -CenterM * 0.001, float3(d.y, d.x, d.z), tmax, n); Out = float4(R.C, R.T); Far = R.T < 0.999 ? float2(R.D * 1000.0, R.T) : float2(1e9, 1.0);
+	int n = 0; const FNvOut R = NvMarch(N, L, -CenterM * 0.001, float3(d.y, d.x, d.z), tmax, n); Out = float4(R.C / (1.0 + max(R.C.x, max(R.C.y, R.C.z)) / 60.0), R.T); Far = R.T < 0.999 ? float2(R.D * 1000.0, R.T) : float2(1e9, 1.0);
 }
 #endif
 
