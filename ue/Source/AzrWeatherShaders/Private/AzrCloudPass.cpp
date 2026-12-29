@@ -672,6 +672,7 @@ struct FState
 	TRefCountPtr<IPooledRenderTarget> Sky[6];      // 天空拍攝的雲，六面，自己存著一條一條更新
 	int32 SkyRow = 0;      // 下一格從第幾排更新（六面接著算）
 	bool bSkyFull = true;
+	float SkyEl = -999.f; bool bSkyJump = false;      // 上一格的太陽仰角；上一格時刻是不是突然跳了
 	int32 Row[2] = {};      // 兩份各自下一格從第幾排更新
 	uint32 LightFrame = 0;
 	TRefCountPtr<IPooledRenderTarget> Mid;      // 中層雲往太陽的立體圖（azr.CloudPass.MidCache）；MidKind＝照哪一種分布算的、MidRow＝下一格從第幾排更新
@@ -835,9 +836,13 @@ struct FAzrSkyJob { const FAzrCloudCS::FParameters* X = nullptr; TShaderRef<FAzr
 //   Job：最後那一小條不在這裡算，交給呼叫的人和畫面的雲同一步送出去；沒給就在這裡算
 void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid, FAzrSkyJob* Job)
 {
-	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+	FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
 	if (!AzrCloudPassSkyCapture() || !Scene || !Scene->SkyLight || !Scene->CapturedSkyRenderTarget || !Scene->RealTimeReflectionCaptureCamera360APLutTexture || G.CubeFrame == GFrameNumberRenderThread) return;
 	G.CubeFrame = GFrameNumberRenderThread;
+	// 時刻突然跳（選單改時間、重飛）：天空拍攝要十幾格到三秒才換完，從日落跳到夜裡，那段時間整片海還映著亮幾千倍的天，死白帶橫紋。
+	// 等一格，太陽、天空光都換好了，雲和引擎的拍攝整份重來一次；平常飛太陽一格動不到 3 度，不會進來
+	if (G.bSkyJump) { G.bSkyFull = true; Scene->RealTimeSlicedReflectionCapture.FirstFrameState = FScene::FRealTimeSlicedReflectionCapture::EFirstFrameState::INIT; UE_LOG(LogTemp, Display, TEXT("[AzrCloudPass] 時刻跳了：天空拍攝整份重來（太陽 %.1f 度）"), G.In.SunEl); }
+	G.bSkyJump = G.SkyEl > -900.f && FMath::Abs(G.In.SunEl - G.SkyEl) > 3.f; G.SkyEl = G.In.SunEl;
 	FRDGTextureRef Sky = GB.RegisterExternalTexture(Scene->CapturedSkyRenderTarget); const int32 N = Sky->Desc.Extent.X;
 	const FVector Pos = Scene->SkyLight->CapturePosition;
 	C.CamM = FVector3f(Pos.Y * .01 - G.In.WindM.Y, Pos.X * .01 - G.In.WindM.X, Pos.Z * .01);
