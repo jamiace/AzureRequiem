@@ -136,9 +136,12 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 		const float3 old0 = NvFire(min(H.heat, lerp(3.0, 1.75, NvS(9.0, 19.0, N.t))) * lerp(0.35, 1.0, keep)) * (1.5 * L.fire); float3 glow = old0;
 		[branch] if (H.pale > 0.5 && N.t > 2.0)
 		{
-			const float age = N.u + (NvNoise(float3(p.x, p.y, p.z - N.H) * (0.10 / N.a) + 0.4) - 0.5) * 12.0, on = N.heat * (1.0 / 2.4), k = NvS(2.0, 5.0, N.t);
+			// 先冷後冷的斑塊跟著煙團一起捲：釘在原地的話，煙團從底下流過去，看起來就只是原地變形（驗收 12-29）
+			const float r = max(sqrt(p.x * p.x + p.y * p.y), 0.01), ia = 1.0 / N.a, tc = cos(N.roll), ts = sin(N.roll), qx = (r - N.A) * ia, qz = (p.z - N.H) * ia;
+			const float3 pq = H.pale > 1.5 ? float3(p.x, p.y, p.z - N.rise * 2.5) * (0.10 * ia) + 0.4 : float3(atan2(p.y, p.x) * 0.31830989 + 0.3, (qx * tc - qz * ts) * 0.17 + 0.8, (qx * ts + qz * tc) * 0.17 + 0.2);
+			const float age = N.u + (NvNoise(pq) - 0.62) * 16.0 * (H.pale > 1.5 ? 0.75 : NvS(0.1 * N.A, 0.5 * N.A, r)), on = N.heat * (1.0 / 2.4), k = NvS(2.0, 5.0, N.t);
 			// 邊緣看到的是外層比較冷的煙：越側面越金，整朵才圓、有厚度
-			const float r = max(sqrt(p.x * p.x + p.y * p.y), 0.01), nx = r - N.A * NvS(0.0, N.A, r), nz = (p.z - N.H) * 0.8; const float fc = -(d.x * p.x / r * nx + d.y * p.y / r * nx + d.z * nz) / max(sqrt(nx * nx + nz * nz), 0.01), rim = 1.0 - saturate(fc * 1.6 + 0.1);
+			const float nx = r - N.A * NvS(0.0, N.A, r), nz = (p.z - N.H) * 0.8; const float fc = -(d.x * p.x / r * nx + d.y * p.y / r * nx + d.z * nz) / max(sqrt(nx * nx + nz * nz), 0.01), rim = 1.0 - saturate(fc * 1.6 + 0.1);
 			const float lt = H.pale > 1.5 ? H.lit : H.lit * (1.0 - 0.55 * rim * rim); const float3 g = H.pale > 1.5 ? NvStemGlow(H.lit, saturate(p.z / max(N.top, 0.1)), age) : NvGlow(lt, age); glow = lerp(old0, g * (min(on, 1.2) * lerp(0.35, 1.0, keep) * L.fire), k);
 		}
 		c += glow;      // 煙散到哪，光淡到哪      // 後段不再有單獨一塊特別白的斑
