@@ -1,0 +1,135 @@
+// 「真的開過、編完、飛過、正常離開」的機器紀錄，上線關卡用（tools/ue/pc/first_run.py 讀、ue/docs/gate.md 說明）。
+//   加 -AzrRunRecord=檔案：每秒重寫一次，中途當掉也看得出停在哪一步、還剩幾個著色器。正式版沒有記錄檔，所以自己寫。
+//   平常玩：同樣的內容寫進遊戲的 Saved/azr_runs.txt，每開一次一行，最多留 50 行，只在本機、不外傳。開始、編完、飛 10 秒、之後每分鐘、離開時更新那一行，寫檔在別的執行緒。
+//   只從外面看（引擎的計數、azr.PrewarmDone、鏡頭有沒有真的在移動），不問遊戲「你好了嗎」，也不改別人的檔。
+#include "AzrWeatherDirector.h"
+#include "Async/Async.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Containers/StaticArray.h"
+#include "Containers/Ticker.h"
+#include "CoreGlobals.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMemory.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Containers/StringConv.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "PipelineStateCache.h"
+#include "RHIGlobals.h"
+#include "UnrealClient.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <dxgi1_4.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
+namespace
+{
+	/** 這個遊戲自己現在用多少顯示記憶體：專用、共用（位元組）。引擎的 RHIGetMemoryStats 在正式版不更新（只有 STATS 版會），所以直接問 Windows。問不到回 false */
+	bool Vram(int64& Own, int64& Shared)
+	{
+#if PLATFORM_WINDOWS
+		static IDXGIAdapter3* Card = []() -> IDXGIAdapter3*
+		{
+			IDXGIFactory1* Factory = nullptr; if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&Factory)))) return nullptr;
+			IDXGIAdapter3* Found = nullptr; IDXGIAdapter1* One = nullptr;
+			for (::UINT I = 0; !Found && Factory->EnumAdapters1(I, &One) == S_OK; I++)      // 筆電有兩張顯示卡：找遊戲真的在用的那張
+			{
+				DXGI_ADAPTER_DESC1 D; if (SUCCEEDED(One->GetDesc1(&D)) && FString(D.Description).TrimStartAndEnd() == GRHIAdapterName.TrimStartAndEnd()) One->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&Found));
+				One->Release(); One = nullptr;
+			}
+			Factory->Release(); return Found;      // 留到遊戲結束
+		}();
+		DXGI_QUERY_VIDEO_MEMORY_INFO A, B;
+		if (Card && SUCCEEDED(Card->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &A)) && SUCCEEDED(Card->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &B))) { Own = int64(A.CurrentUsage); Shared = int64(B.CurrentUsage); return true; }
+#endif
+		return false;
+	}
+
+	struct FRunRecord
+	{
+		FString File, LateFirst; TStaticArray<int32, 2000> Hist{InPlace, 0}; double FrameMax = -1;      // 飛的時候每一張花幾毫秒（半毫秒一格）：平均張數看不出頓
+		TArray<FString> Old; TFuture<void> Writing; FString Ver; double FlyAt = -1, NextPlay = 0; int32 Step = 0, Skies = 0; int64 VramPeak = -1, SharedPeak = -1;      // Old＝之前幾次開的那幾行
+		 int64 LateAt = 0; int32 Late = 0; double Last = 0, Wrote = 0, Stall = 0, CompileSec = -1, FlySec = 0, CompilePeak = -1, FlyLow = -1; int32 Most = 0, Left = 0, Frames = 0; uint64 Made = 0, MadeWhenFlying = 0; bool bFlying = false, bClean = false; FVector Eye = FVector::ZeroVector, From = FVector::ZeroVector;
+
+		// 修當機那組寫的：玩的時候真的漏編，一次一行（AzrPsoPlan.cpp）。檔案會一直接下去，只算這一趟多出來的
+		static FString LateFile() { return FPaths::ProjectSavedDir() / TEXT("azr_late_shaders.txt"); }
+		void ReadLate()
+		{
+			if (IFileManager::Get().FileSize(*LateFile()) <= LateAt) return;
+			TArray<uint8> B; if (!FFileHelper::LoadFileToArray(B, *LateFile(), FILEREAD_AllowWrite) || B.Num() <= LateAt) return;
+			const FUTF8ToTCHAR T(reinterpret_cast<const ANSICHAR*>(B.GetData() + LateAt), int32(B.Num() - LateAt)); TArray<FString> L; FString(T.Length(), T.Get()).ParseIntoArrayLines(L); Late = L.Num(); if (Late > 0) LateFirst = L[0].Left(300);
+		}
+		static uint64 Created() { return PipelineStateCache::GetPSORuntimeCreationStats().TotalPSOCreations; }
+		static APlayerCameraManager* Camera()
+		{
+			if (GEngine) for (const FWorldContext& C : GEngine->GetWorldContexts()) if (C.WorldType == EWorldType::Game && C.World()) if (const APlayerController* P = C.World()->GetFirstPlayerController()) return P->PlayerCameraManager;
+			return nullptr;
+		}
+		bool Tick(float)
+		{
+			const double Now = FPlatformTime::Seconds(), Dt = Now - Last; Last = Now;
+			Left = int32(PipelineStateCache::NumActivePrecacheRequests()); Most = FMath::Max(Most, Left); Made = Created();
+			if (CompileSec < 0)
+			{
+				Stall = FMath::Max(Stall, Dt);      // 編譯時畫面最久停住幾秒
+				static IConsoleVariable* Done = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PrewarmDone")); if (Done && Done->GetInt() == 1) { CompileSec = Now - GStartTime; CompilePeak = FPlatformMemory::GetStats().PeakUsedVirtual / 1048576.0; }
+			}
+			else if (const APlayerCameraManager* C = Camera())
+			{
+				// 鏡頭每秒 20～3000 公尺才算在飛：停著、暫停、重飛時跳一大段都不算
+				const FVector At = C->GetCameraLocation(); const double Speed = Dt > 0 ? FVector::Dist(At, Eye) / 100 / FMath::Max(FApp::GetDeltaTime(), 1e-4) : 0; Eye = At;      // 用遊戲自己的這一格幾秒：固定步長時也對
+				if (Speed > 20 && Speed < 3000) { if (!bFlying) { bFlying = true; FlyAt = Now - GStartTime; MadeWhenFlying = Made; From = At; } Frames++; Hist[FMath::Clamp(int32(Dt * 2000), 0, 1999)]++; FrameMax = FMath::Max(FrameMax, Dt * 1000); FlySec += FMath::Min(Dt, 1.0); }
+				if (bFlying && Now - Wrote >= 1) if (const AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(C->GetWorld())) Skies |= 1 << FMath::Clamp(Sky->CurrentSky(), 0, 9);      // 飛過哪幾份天空
+				if (bFlying && Now - Wrote >= 1) { const double M = FPlatformMemory::GetStats().UsedVirtual / 1048576.0; FlyLow = FlyLow < 0 ? M : FMath::Min(FlyLow, M); }      // 飛行時最低用多少；編譯吃的＝編完前的最高減這個
+			}
+			if (Now - Wrote >= 1)
+			{
+				Wrote = Now; int64 Own = -1, Shared = -1; if (Vram(Own, Shared)) { VramPeak = FMath::Max(VramPeak, Own); SharedPeak = FMath::Max(SharedPeak, Shared); }
+				if (!File.IsEmpty()) { ReadLate(); Save(); }
+				if (const int32 S = FlySec >= 10 ? 2 : CompileSec >= 0 ? 1 : 0; S > Step || (S == 2 && Now >= NextPlay)) { Step = S; NextPlay = Now + 60; Play(false); }
+			}
+			return true;
+		}
+		static FString PlayFile() { return FPaths::ProjectSavedDir() / TEXT("azr_runs.txt"); }
+		void Play(bool bWait)
+		{
+			ReadLate(); if (Writing.IsValid()) Writing.Wait();
+			TArray<FString> L = Old; L.Add(Line()); Writing = Async(EAsyncExecution::ThreadPool, [L] { FFileHelper::SaveStringToFile(FString::Join(L, TEXT("\n")) + TEXT("\n"), *PlayFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); });
+			if (bWait) Writing.Wait();
+		}
+		void Save() const { FFileHelper::SaveStringToFile(Line() + TEXT("\n"), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
+		FString Line() const
+		{
+			static IConsoleVariable* Slow = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowSec")); static IConsoleVariable* SlowName = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowName"));      // 修當機那組記的；沒有就是沒量到
+			static IConsoleVariable* Missing = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoListMissing"));      // 編完才算數；沒有這個變數＝這一版不會記漏編，兩項都寫 -1
+			double P99 = -1; if (Frames >= 100) { int32 N = 0, I = 0; while (I < 1999 && (N += Hist[I]) < Frames * 99 / 100) I++; P99 = (I + 1) * .5; }      // 第 99 百分位，算到半毫秒
+			FIntPoint View(0, 0); if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport) View = GEngine->GameViewport->Viewport->GetSizeXY();
+			const FPlatformMemoryStats M = FPlatformMemory::GetStats(); const double Mb = 1048576.0;
+			return FString::Printf(TEXT("{\"format\":\"AzrRun1\",\"version\":\"%s\",\"when\":\"%s\",\"to_fly_sec\":%.1f,\"vram_mb\":%.0f,\"vram_shared_mb\":%.0f,\"stage\":\"%s\",\"uptime_sec\":%.1f,\"shaders_most\":%d,\"shaders_left\":%d,\"psos_made\":%llu,\"compile_sec\":%.1f,\"stall_sec\":%.1f,\"fly_sec\":%.1f,\"made_while_flying\":%llu,\"peak_ram_mb\":%.0f,\"peak_commit_mb\":%.0f,\"compile_peak_mb\":%.0f,\"fly_low_mb\":%.0f,\"compile_mem_mb\":%.0f,\"slowest_sec\":%.2f,\"slowest_name\":\"%s\",\"skies\":%d,\"list_missing\":%d,\"late_shaders\":%d,\"late_first\":\"%s\",\"frame_p99_ms\":%.1f,\"frame_max_ms\":%.1f,\"fps\":%.1f,\"view\":\"%dx%d\",\"fly_from_m\":[%.0f,%.0f,%.0f],\"fly_now_m\":[%.0f,%.0f,%.0f],\"gpu\":\"%s\",\"driver\":\"%s\",\"clean_exit\":%s}"),
+				*Ver.ReplaceCharWithEscapedChar(), *FDateTime::Now().ToString(), FlyAt, VramPeak < 0 ? -1.0 : VramPeak / Mb, SharedPeak < 0 ? -1.0 : SharedPeak / Mb,
+				bFlying ? TEXT("fly") : CompileSec >= 0 ? TEXT("ready") : TEXT("compile"), FPlatformTime::Seconds() - GStartTime, Most, Left, Made, CompileSec, Stall, FlySec, bFlying ? Made - MadeWhenFlying : 0ull, M.PeakUsedPhysical / Mb, M.PeakUsedVirtual / Mb, CompilePeak, FlyLow, CompilePeak >= 0 && FlyLow >= 0 ? FMath::Max(0.0, CompilePeak - FlyLow) : -1.0, Slow ? Slow->GetFloat() : -1.f, SlowName ? *SlowName->GetString().ReplaceCharWithEscapedChar() : TEXT(""), Skies, Missing && CompileSec >= 0 ? Missing->GetInt() : -1, Missing ? Late : -1, *LateFirst.ReplaceCharWithEscapedChar(), P99, Frames >= 100 ? FrameMax : -1.0, FlySec > 1 ? Frames / FlySec : -1.0, View.X, View.Y, From.X / 100, From.Y / 100, From.Z / 100, Eye.X / 100, Eye.Y / 100, Eye.Z / 100, *GRHIAdapterName.ReplaceCharWithEscapedChar(), *GRHIAdapterUserDriverVersion.ReplaceCharWithEscapedChar(), bClean ? TEXT("true") : TEXT("false"));
+		}
+	};
+
+	FDelayedAutoRegisterHelper GAzrRunRecord(EDelayedRegisterRunPhase::EndOfEngineInit, []
+	{
+		if (GIsEditor || IsRunningCommandlet()) return;
+		static FRunRecord R; FParse::Value(FCommandLine::Get(), TEXT("AzrRunRecord="), R.File);
+		FFileHelper::LoadFileToStringArray(R.Old, *FRunRecord::PlayFile()); R.Old.RemoveAll([](const FString& L) { return L.IsEmpty(); }); if (R.Old.Num() > 49) R.Old.RemoveAt(0, R.Old.Num() - 49);
+		TArray<FString> V; if (FFileHelper::LoadFileToStringArray(V, *(FPaths::RootDir() / TEXT("版本.txt"))) && V.Num() > 0) R.Ver = V[0].Left(80);      // 打包時放在遊戲旁邊的（package_jet.ps1）
+		R.Last = FPlatformTime::Seconds(); R.LateAt = FMath::Max<int64>(0, IFileManager::Get().FileSize(*FRunRecord::LateFile())); if (!R.File.IsEmpty()) R.Save(); R.Play(false);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(&R, &FRunRecord::Tick));
+		FCoreDelegates::OnEnginePreExit.AddLambda([] { R.bClean = true; R.Play(true); if (!R.File.IsEmpty()) R.Save(); });      // 按 X、選單離開都會走到這裡；當掉、被強制關掉不會
+	});
+}

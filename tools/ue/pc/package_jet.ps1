@@ -41,6 +41,7 @@ try {
 } finally { [IO.File]::WriteAllBytes($Ini, $Keep) }
 $Game = "$Dst\Windows"
 foreach ($P in $Loose) { $T = "$Game\AzureRequiem\" + $P[1]; New-Item -ItemType Directory -Force (Split-Path $T) | Out-Null; Copy-Item $P[0] $T }
+Get-ChildItem $Game -Recurse -Filter "d3d12SDKLayers.dll" | Remove-Item -Force      # 引擎打包自己帶的除錯檔，只有開 -d3ddebug 才讀（gate.py R23 會擋）
 Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "package", $Game)      # 真的包裡有沒有聲音、配樂、敵機，有沒有夾帶設定檔
 Set-Content "$Game\版本.txt" "版本 $Ver`r`n程式 $(git -C $Repo rev-parse HEAD)" -Encoding UTF8
 }

@@ -1,2 +1,6 @@
 #!/bin/sh
-exec sh "$(git rev-parse --show-toplevel)/tools/hooks/guard.sh" pre-push
+# 檔案類型（guard.sh）＋跳過 commit 檢查的補擋（gate.py push：標準和遊戲混在一起、偷偷放寬）
+R=$(git rev-parse --show-toplevel); L=$(cat); bad=0; P=python3; $P -c "" 2>/dev/null || P=python
+printf '%s\n' "$L" | sh "$R/tools/hooks/guard.sh" pre-push || bad=1
+printf '%s\n' "$L" | $P -X utf8 -I "$R/tools/ue/gate.py" push || bad=1
+exit $bad
