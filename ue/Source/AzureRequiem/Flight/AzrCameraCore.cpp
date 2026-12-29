@@ -59,6 +59,7 @@ CameraOut ChaseCamera::Update(double dt, const AircraftState& s, const AircraftD
   const double sc = cd.scale;
   const double spd = clamp(s.speed / VmaxAt(def, s.pos.y), 0, 1);
   const double out62 = fov * viewFov / 62, zoom = viewFov == 62 ? 1 : std::tan(out62 * DEG / 2) / std::tan(fov * DEG / 2);      // zoom：視角縮小多少，鏡頭就退 1/zoom 倍
+  const double wing = 5.5 * sc;      // 飛機原點往後這麼多公尺是主翼翼尖：以翼展看起來一樣大為準（只對原點的話，翼展會小兩成，ROG 12-29 量）
   V3 pos; Q4 q;
   if (!noseView) {
     const V3& o = cd.chase;
@@ -66,13 +67,13 @@ CameraOut ChaseCamera::Update(double dt, const AircraftState& s, const AircraftD
     const double Z = 1 / 2.1;
     const double back = o.z * Z * (1 + 0.12 * spd + 0.1 * ab + abKick + 0.16 * hg + 0.3 * psmCam) * sc;
     double up = (o.y * Z * 1.35 + 1.2 * hg + 1.5 * psmCam) * sc, far = back;
-    if (zoom != 1) { far = back / zoom; up = far * std::tan(std::atan(zoom * std::tan(std::atan(up / back) - 3.0 * DEG)) + 3.0 * DEG); }      // 鏡頭低頭 3 度：飛機離畫面中心的高度也不變
+    if (zoom != 1) { const double w = std::min(wing, back * 0.5), d0 = back - w; far = w + d0 / zoom; up = d0 / zoom * std::tan(std::atan(zoom * std::tan(std::atan(up / d0) - 3.0 * DEG)) + 3.0 * DEG); }      // 鏡頭低頭 3 度：主翼離畫面中心的高度也不變
     const V3 off = applyQuat(V3(o.x, up, far), q);
     pos = add(s.pos, off);
     q = mul(q, eulerQ(-3.0 * DEG, 0, 0, false));
     if (track > 0.001 && target) {      // 鏡頭移到「目標 → 自機」的延長線上，同時看得到自機和目標
       const V3 d = normalize(sub(s.pos, *target)); V3 u = addScaled(s.up, d, -dot(s.up, d)); if (lenSq(u) < 0.04) u = addScaled(s.fwd, d, -dot(s.fwd, d));
-      u = LimitRoll(scale(d, -1), normalize(u), dt); const V3 tp = addScaled(addScaled(s.pos, d, o.z * sc * 0.75 / zoom), u, o.z * sc * 0.22);
+      u = LimitRoll(scale(d, -1), normalize(u), dt); const V3 tp = addScaled(addScaled(s.pos, d, wing + (o.z * sc * 0.75 - wing) / zoom), u, o.z * sc * 0.22);
       const Q4 tq = lookQ(normalize(sub(*target, tp)), u); pos = lerpV(pos, tp, track); q = slerp(q, tq, track);
     }
   } else {
