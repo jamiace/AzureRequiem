@@ -1201,7 +1201,23 @@ void DotsCS(uint2 Id : SV_DispatchThreadID)
 		}
 		UNROLL for (int j = 0; j < 5; j++) st = max(st, max(abs(L4[j * 5] - L4[j * 5 + 4]), abs(L4[j] - L4[j + 20])));
 		const float2 nm = 1.0 / float2(max(dot(m.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-6), 1.0), e = (l1 - l0) * nm; st *= nm;
-		c = lerp(c, v - m, g * (1.0 - smoothstep(lerp(0.03, 0.10, low), lerp(0.08, 0.25, low), max(st.x, st.y))) * (1.0 - smoothstep(lerp(0.12, 0.35, low), lerp(0.20, 0.60, low), max(e.x, e.y))) * (y1 - y0 <= 0.3 * y1 + 1e-7 ? 1.0 : 0.0));
+		const float same = y1 - y0 <= 0.3 * y1 + 1e-7 ? 1.0 : 0.0, k5 = g * (1.0 - smoothstep(lerp(0.03, 0.10, low), lerp(0.08, 0.25, low), max(st.x, st.y))) * (1.0 - smoothstep(lerp(0.12, 0.35, low), lerp(0.20, 0.60, low), max(e.x, e.y))) * same;
+		// 上面那一份碰到雲邊就整個不收，可是海平線上一層層的雲，邊幾乎是平的：上下差很多、左右還是平順，剩下的點就沿著那條邊排成一排（12-28 ROG 17:50、400 ft，c10a5024：正好 4 點一個）。
+		//   只在邊上改收一個方向：左右平順就只減左右那 5 點的平均，上下平順就只減上下的，不跨過雲邊，邊不會糊。太陽低、海平線上下約 6 度（8.6 度全停）才做，其他地方照舊【提案】
+		ResolvedView = ResolveView(); const float el = abs(normalize(SvPositionToTranslatedWorld(float4(float2(px) + 0.5 + float2(ViewMin) + AaJit.xy, 0.5, 1.0)) - ResolvedView.TranslatedWorldCameraOrigin).z), k1 = g * low * same * (1.0 - smoothstep(0.10, 0.15, el));
+		float4 c1 = c; [branch] if (k1 > 0.0 && k5 < 0.99)
+		{
+			float4 mh = 0.0, mv = 0.0; float2 sh = 0.0, sv = 0.0, h0 = 1e30, h1 = -1e30, v0 = 1e30, v1 = -1e30;
+			UNROLL for (int n = 0; n < 5; n++)
+			{
+				mh += CloudTex.Load(int3(clamp(px + int2(n - 2, 0), 0, Size - 1), 0)) * B[n]; mv += CloudTex.Load(int3(clamp(px + int2(0, n - 2), 0, Size - 1), 0)) * B[n]; h0 = min(h0, L4[10 + n]); h1 = max(h1, L4[10 + n]); v0 = min(v0, L4[n * 5 + 2]); v1 = max(v1, L4[n * 5 + 2]);
+				sh = max(sh, abs(L4[n * 5] - L4[n * 5 + 4])); sv = max(sv, abs(L4[n] - L4[n + 20]));
+			}
+			sh *= nm; sv *= nm; h1 = (h1 - h0) * nm; v1 = (v1 - v0) * nm;
+			const float2 w = (1.0 - smoothstep(0.10, 0.25, float2(max(sh.x, sh.y), max(sv.x, sv.y)))) * (1.0 - smoothstep(0.20, 0.35, float2(max(h1.x, h1.y), max(v1.x, v1.y))));
+			c1 = lerp(c, ((v - mh) * w.x + (v - mv) * w.y) / max(w.x + w.y, 1e-6), k1 * max(w.x, w.y));
+		}
+		c = lerp(c1, v - m, k5);
 	}
 	OutCloud[px] = float4(max(v.rgb - c.rgb, 0.0), saturate(v.a - c.a));
 }
@@ -1343,9 +1359,22 @@ float AzrP_SoftDist(int2 px)
 	// 雲 1/8 以後，同一塊 4 × 4 的點是輪流算的，2 × 2 平均抵不掉：太陽旁邊的遠雲還剩 4 點一格的小點紋（12-27 17:58、400 ft ROG）。8 km 外、太陽低的時候改平均 4 × 4，剛好把 4 點一輪抵掉
 	[branch] if (UnderKeep > 0.0 && own > 8000.0 && own < 1.0e8)
 	{
-		float s4 = 0.0, w4 = 0.0;
-		UNROLL for (int j = 0; j < 16; j++) { const int3 p = int3(clamp(px + int2(j & 3, j >> 2) - 1, 0, int2(n) - 1), 0); const float d = DistTex.Load(p), k = d < 1.0e8 ? (1.001 - saturate(CloudTex.Load(p).a)) * saturate(2.0 - abs(d - own) / (far * own + 1.0)) : 0.0; s4 += k * min(d, 1.0e8); w4 += k; }
+		float s4 = 0.0, w4 = 0.0, lo = own, hi = own;
+		UNROLL for (int j = 0; j < 16; j++) { const int3 p = int3(clamp(px + int2(j & 3, j >> 2) - 1, 0, int2(n) - 1), 0); const float d = DistTex.Load(p); lo = min(lo, d); hi = max(hi, d); const float k = d < 1.0e8 ? (1.001 - saturate(CloudTex.Load(p).a)) * saturate(2.0 - abs(d - own) / (far * own + 1.0)) : 0.0; s4 += k * min(d, 1.0e8); w4 += k; }
 		const float t4 = smoothstep(8000.0, 14000.0, own); if (w4 > 0.0) { s = lerp(s / max(w, 1e-6), s4 / w4, t4); w = 1.0; }
+		// 真的雲收掉、接到貼海平線那層的地方（azr.CloudRing，約 58 km），上下兩列一個 57 km、一個一兩百 km：上面只跟差不多遠的平均，近的只找近的、遠的只找遠的，4 點一輪抵不掉，海平線上就一排點（12-28 ROG 17:50、400 ft，海平線上方 17 列、整排同高）。
+		//   遠近差很多的地方改成沿著平順的那個方向平均 5 點（.5、1、1、1、.5，隔 2 點、4 點剛好歸零），不分遠近、不跨過雲邊。平不平順看隔 4 點的兩邊，同 DotsCS【提案】
+		[branch] if (hi > 1.15 * lo)
+		{
+			float2 sl = 0.0, wl = 0.0, a = own, b = own;
+			UNROLL for (int m = -2; m <= 2; m++)
+			{
+				const float g = abs(m) == 2 ? 0.125 : 0.25; const int3 p = int3(clamp(px + int2(m, 0), 0, int2(n) - 1), 0), q = int3(clamp(px + int2(0, m), 0, int2(n) - 1), 0); const float2 d = float2(DistTex.Load(p), DistTex.Load(q));
+				const float2 k = g * (1.001 - saturate(float2(CloudTex.Load(p).a, CloudTex.Load(q).a))) * (d < 1.0e8 ? 1.0 : 0.0); sl += k * min(d, 1.0e8); wl += k; if (m == -2) a = d; if (m == 2) b = d;
+			}
+			const float2 f = 1.0 - smoothstep(0.10, 0.30, abs(a - b) / max(max(a, b), 1.0)); const float f1 = max(f.x, f.y);
+			if (f1 > 0.0) { s = lerp(s / max(w, 1e-6), dot(f, sl / max(wl, 1e-6)) / (f.x + f.y), f1 * t4); w = 1.0; }
+		}
 	}
 	return own < 1.0e8 && w > 0.0 ? s / w : own;
 }
