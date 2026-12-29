@@ -108,6 +108,10 @@ float AzrHi_DeckExt(float3 m, float pix, float vp, AZRH_ARGS) { float2 e = AzrHi
 #ifndef AZRH_TIGHT
 #define AZRH_TIGHT 0.0
 #endif
+// 中層雲一段（96～192 m）取幾點：材質照舊 8。6 點和 8 點的差，跟每格本來就有的起點抖動（12 m 內）一樣大：平均透光差 .0009～.004（12-29 離線）
+#ifndef AZRH_PTS
+#define AZRH_PTS 8.0
+#endif
 float AzrHi_MidZb(float w) { return AZRH_MID0 + 40.0 + 420.0 * saturate((w - 0.2) / 0.6); }      // 雲底多高
 // z0～z1 這段高度有沒有可能碰到雲。w＝糊圖的高低（慢，差一兩百公尺幾乎一樣）；量到有雲的點都在雲底 −.14～1.15 倍厚度之間，各多留一點
 bool AzrHi_MidOut(float z0, float z1, float w, float vp) { const float zb = AzrHi_MidZb(w), W = 0.5 * min(3.0 * vp / AZRH_MID_H, 0.8); return (z1 - zb) / AZRH_MID_H < -0.20 - W || (z0 - zb) / AZRH_MID_H > 1.22 + W; }
@@ -325,7 +329,7 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 		const float4 c = AzrHi_Mid(m.x - 0.5 * L * d.x, m.y - 0.5 * L * d.y, max(pix, 800.0), AZRH_PASS); if (c.z < 0.0005) return o;
 		if (AZRH_TIGHT > 0.5 && dot(F3(m.x - 5298.0, m.y + 4064.0, 0.0), F3(m.x - 5298.0, m.y + 4064.0, 0.0)) > 31200.0 * 31200.0 && AzrHi_MidOut(min(m.z, m.z - s * L), max(m.z, m.z - s * L), c.w, vp)) return o;
 	}      // 整段四周都沒有中層雲：讀一次就走，不必八點各讀一次
-	int K = L > 30.0 ? 8 : 2; float e = 0.0, zs = 0.0;
+	int K = L > 30.0 ? (HiKind < 1.5 ? int(AZRH_PTS) : 8) : 2; float e = 0.0, zs = 0.0;
 	for (int k = 0; k < K; k++) { float r = L * (1.0 - (float(k) + 0.5) / float(K)); float3 q = F3(m.x - d.x * r, m.y - d.y * r, m.z - s * r); float x = AzrHi_MidExt(q, pix, vp, AZRH_PASS); e += x; zs += x * q.z; }
 	if (e / float(K) * L <= AZRH_CUT) return o; o.Ext = e / float(K) * L / StepM;
 	if (HiKind > 1.5)

@@ -38,6 +38,8 @@ float FlowT;
 #endif
 float MidTight;         // 中層雲先看高度再讀雜訊（azr.CloudPass.MidTight，AzrCloudVolHigh.ush）
 #define AZRH_TIGHT MidTight
+float MidPts;           // 中層雲一段取幾點（azr.CloudPass.MidPts）
+#define AZRH_PTS MidPts
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
 #if !AZRP_AUX
