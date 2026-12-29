@@ -170,7 +170,7 @@ void VolPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float2 F
 	FNv N; N.t = V[0].x; N.alt = V[0].y; N.H = V[0].z; N.A = V[0].w; N.a = V[1].x; N.Rb = V[1].y; N.rs = V[1].z; N.top = V[1].w; N.surgeR = V[2].x; N.surgeH = V[2].y; N.heat = V[2].z; N.bell = V[2].w; N.cap = V[3].x; N.wilA = V[3].y; N.roll = V[3].z; N.rise = V[3].w; N.gone = V[4].z; N.lean = V[4].w; N.wave = V[5].x; N.windE = V[5].y; N.windN = V[5].z;
 	FNvLight L; L.sunDir = SunDir; const float K = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
 	const float3 dn = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, -1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, -1, 1))), 0.0) * View.SkyLightColor.rgb;
-	L.sun = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (2.0 * K); L.sky = up * (K * 1.33); L.gnd = dn * (K * 1.33); L.fire = V[4].x;
+	const float3 Sun0 = max(View.AtmosphereLightIlluminanceOuterSpace[0].rgb, 1e-3); L.sun = Sun0 * (1.75 * K); L.air = log(clamp(View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb / Sun0, 1e-4, 1.0)); L.sky = up * (K * 1.33); L.gnd = dn * (K * 1.33); L.fire = V[4].x;
 	int n = 0; const FNvOut R = NvMarch(N, L, -CenterM * 0.001, float3(d.y, d.x, d.z), tmax, n); Out = float4(R.C, R.T); Far = R.T < 0.999 ? float2(R.D * 1000.0, R.T) : float2(1e9, 1.0);
 }
 #endif

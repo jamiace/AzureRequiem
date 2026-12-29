@@ -1466,7 +1466,7 @@ float3 BlastRgb;
 float3 AzrP_BlastSky(float3 dir, float far)
 {
 	const float d2 = dot(BlastAt, BlastAt), toward = saturate(0.5 + 0.5 * dot(dir, BlastAt * rsqrt(max(d2, 1.0))));
-	return BlastRgb * ((0.008 + 0.07 * toward * toward * toward + 0.45 * pow(toward, 24.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far)));
+	return BlastRgb * ((0.008 + 0.07 * toward * toward * toward + 0.45 * pow(toward, 24.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far) + 0.68 * smoothstep(30000.0, 90000.0, far)) * (1.0 + 2.2 * exp(-abs(dir.z) / 0.07)));      // 貼著海平線看穿的空氣最厚，被火光照亮的也最多：不加的話，近的雲和頭上的雲都是金的，中間剩一條切得很直的深藍（12-29）【提案】
 }
 // 遠處的雲（圈雲、海平線那幾排）走步時沒有算火光，和近處被照亮的雲之間會切出一條水平的暗帶：這裡照離爆心多遠補上，和 AzrVol_Fire 同一個退法【提案】
 float3 AzrP_BlastCloud(float3 dir, float tc)
