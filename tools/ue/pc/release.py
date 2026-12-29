@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """ROG 上出一版，一個指令做完一段，少用人盯。順序：pack → 雲端 r2_ue.py check --go → update。
-  python -I release.py pack   <版本> <下載頁網址> <wrangler.js> [--wt=Unreal專案] [--repo=git工作樹]
+  python -I release.py pack   <版本> <下載頁網址> <wrangler.js> [--wt=Unreal專案] [--repo=git工作樹] [--no-test]
+      --no-test：導演說不用試時用。不裝舊版、不開遊戲，只查檔案有沒有帶齊就上傳；回報要寫明沒試過
       查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面 → 上傳分片和畫面。不換上線
   python -I release.py update <版本> <下載頁網址>
       舊版更新到新版 → 和打包的逐檔比 → 別人的檔、設定還在 → 移除 → 收乾淨
@@ -91,7 +92,8 @@ def second(u):
 def pack():
     wr = A[3]; idle(); before = listed(); say("導演沒在玩。他自己的登記：%s" % (before,)); dst = os.path.join(OUT, VER)
     if shutil.disk_usage("D:\\").free < 15e9: say("D 槽不到 15 GB，先停"); sys.exit(1)
-    if not os.path.exists(OLD):
+    test = "--no-test" not in sys.argv
+    if test and not os.path.exists(OLD):
         os.makedirs(TEST, exist_ok=True); s = os.path.join(TEST, "Setup.exe"); run(["curl.exe", "-sSf", "-o", s, PAGE + "AzureRequiem-Setup.exe"], "下載安裝程式")
         say("舊版：" + run([s, "--quiet", "--no-run", "--no-shortcut", "--dir=" + OLD], "裝舊版").strip()); open(os.path.join(OLD, "別人的檔.txt"), "w", encoding="utf-8").write("不要刪"); d = os.path.join(OLD, "game", "AzureRequiem", "Saved"); os.makedirs(d, exist_ok=True); open(os.path.join(d, "azr_settings.json"), "w").write("{}")
     a = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "package_jet.ps1"), "-Ver", VER]
@@ -107,8 +109,9 @@ def pack():
     m = json.load(open(os.path.join(dst, "download", "manifest.json"), encoding="utf-8")); o = json.load(open(glob.glob(os.path.join(OLD, "state", "manifest*.json"))[0], encoding="utf-8")) if glob.glob(os.path.join(OLD, "state", "manifest*.json")) else None
     say("下載 %.0f MB，裝好 %.0f MB" % (m["download"] / 1e6, m["bytes"] / 1e6))
     if o: have = {p["url"] for f in o["files"] for p in f["parts"]}; new = {p["url"]: p["size"] for f in m["files"] for p in f["parts"] if p["url"] not in have}; say("更新要抓 %d 片，%.1f MB" % (len(new), sum(new.values()) / 1e6))
-    look(os.path.join(dst, "Windows"))
-    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); shots(wr)
+    if test: look(os.path.join(dst, "Windows"))
+    else: say("照導演說的不試裝、不開遊戲，畫面和聲音都沒確認")
+    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); test and shots(wr)
     say("他的登記沒變：%s" % (listed() == before)); say("PACK 好了")
 
 def look(root):
