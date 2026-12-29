@@ -572,7 +572,7 @@ float3 AzrP_At(float3 d, float t) { return CamM + d * t; }
 static const float AZRP_SEE0 = 0.08;      // 煙透過不到這麼多，後面的雲就不畫了
 #if AZR_DISTURB
 // 雲環把這個位置的雲抬高幾公尺（同低雲、同網頁版：最多 850 m）
-float AzrP_Lift(float3 m) { return max(-AzrDis_Sum(m).d.z, 0.0); }
+float AzrP_Lift(float3 m) { return AzrDis_Lift(m); }
 // 上層雲的一段（走到 q、往回 len 公尺），算上抬高：把這一段往下移再去問原來的雲。兩頭各移各的，段和段才接得起來。up0＝段頭抬多少
 AzrHiSeg AzrP_HiSeg(float3 q, float3 d, float te, float pix, float len, float up0, out float3 qs)
 {
@@ -630,9 +630,10 @@ float AzrP_Through(float3 q)
 	return ThrTex.SampleLevel(TauSmp, float3(p / AZRP_THRM, ((q.z - AZRP_THR0) / AZRP_THRH + 0.5) / 4.0), 0.0).r;
 }
 // 低雲這一點的天空光，加上散射兩次以上的陽光（直射一次的自己算，散射兩次以上的讀 VolSun，同 AzrVolSun_Media）。th＝上層雲、地平線、機影剩下幾成陽光
+static float AzrPNear = 1.0;      // AzrP_LitAt 剛剛那一點離雲面多近（0～1），火光刻小鼓包用
 AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel, float3 d, float th)
 {
-	const float3 fc = AzrP_Facing(q); AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
+	const float3 fc = AzrP_Facing(q); AzrPNear = fc.y; AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
 }
@@ -967,7 +968,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AzrVolSunPt o = AzrP_LitAt(q, pl, pit, Six, dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin, d, th);
 #if AZR_DISTURB
 			// 核爆火光。遠到最多也不到天光千分之四的地方看不出來，不算
-			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, P_VOL); }
+			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
 			if (LampN > 0) o.Sky += AzrVol_Lamps(q);      // 爆炸、飛彈尾焰
 #endif
 			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0;
@@ -1071,11 +1072,28 @@ float4 AzrP_Hist(float2 p)
 	k = w12.x * w3.y; s += k * HistTex.SampleLevel(LinSmp, float2(u12.x, u3.y), 0.0); w += k;
 	return max(s / w, 0.0);
 }
+// 核彈把雲往外推：這一點的雲上一格不在同一個地方。引爆後 10 秒洞邊一格走幾十公尺，不跟著搬，沿用到的是隔壁的天空，雲邊就一格一格亂閃（12-29 ROG）
+//   式子同 AzrDis_One 的 back、抬高：現在的位置先換回推開以前，再用上一格的洞推出去（差很小，走一步就夠）
+float3 PushAt;      // 爆心離鏡頭（東、北，m）、鏡頭離海面多高
+float3 PushNow;      // 這一格：低雲洞半徑、上層雲洞半徑、還剩幾成推開（x＝0：沒有核彈，或剛引爆）
+float3 PushWas;      // 上一格
+float3 AzrP_PushOne(float r, float R, float s)
+{
+	if (R <= 1.0) return 0.0; const float lim = 1.8 * R + 1500.0, W = lim - R, x = (lim - r) / W, xc = clamp(x, 0.0, 1.0), c1 = R / W;
+	return float3(min(s * (0.5 * R * xc * xc + max(R - r, 0.0) * c1), r), min(850.0, 0.075 * R) * s * smoothstep(0.3, 1.0, x), s * c1 * xc);
+}
+// v＝離鏡頭（引擎座標：北、東、高，m）。傳回上一格的位置減這一格的
+float3 AzrP_Pushed(float3 v)
+{
+	const bool hi = v.z + PushAt.z > 5320.0; const float2 p = v.yx - PushAt.xy; const float r = max(length(p), 1.0);
+	const float3 a = AzrP_PushOne(r, hi ? PushNow.y : PushNow.x, PushNow.z), b = AzrP_PushOne(r, hi ? PushWas.y : PushWas.x, PushWas.z); const float2 o = p * ((b.x - a.x) / ((1.0 + b.z) * r)); return float3(o.y, o.x, b.y - a.y);
+}
 // 這一點的雲上一格在哪個像素（離鏡頭 m 公尺）；跑出畫面傳回 false
 bool AzrP_Was(int2 px, float m, out float2 p)
 {
 	const float2 sv = float2(px) + 0.5 + float2(ViewMin) + AaJit.xy; const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
-	const float4 was = mul(float4(cam + dir * (m * 100.0) + MoveCm, 1.0), ResolvedView.PrevTranslatedWorldToClip); p = (was.xy / was.w * float2(0.5, -0.5) + 0.5) * float2(Size) - AaJit.zw;
+	float3 push = 0.0; [branch] if (PushNow.x > 0.0) push = AzrP_Pushed(dir * m) * 100.0;
+	const float4 was = mul(float4(cam + dir * (m * 100.0) + MoveCm + push, 1.0), ResolvedView.PrevTranslatedWorldToClip); p = (was.xy / was.w * float2(0.5, -0.5) + 0.5) * float2(Size) - AaJit.zw;
 	return was.w > 0.0 && all(p > 0.5) && all(p < float2(Size) - 0.5);
 }
 #if AZRP_SPARSE

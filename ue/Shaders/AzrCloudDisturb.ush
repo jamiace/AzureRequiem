@@ -45,7 +45,7 @@ AZRD_STATIC int AzrDisLampN;
 static const float AZRD_GONE = 560.0;         // 貼圖裡雲面最深只存到 256 m，削這麼多一定沒有了
 void AzrDis_SetFire(float3 At, float3 Col) { AzrDisFireAt = At; AzrDisFire = Col; }
 // c＝往外的方向，推開以前的位置多走幾倍
-struct AzrDisPt { float3 d; float cut; float gain; float3 j; float slip; float far; float rest; float2 roll; float c; float steep; float hump; };      // d＝要移動多少才是推開以前的位置、cut＝雲面往裡削幾公尺、gain＝濃度乘幾倍、far＝離有雲的地方至少多遠（m，0＝不知道）、rest＝還剩幾成被推開；j、slip 見 AzrDis_Speed；roll＝這一點每高 1 m 要再往外倒多少（已經加進 d）；hump＝震波剛掃過、雲面鼓起幾公尺（已經算在 cut 裡）；steep 見 AzrDis_One
+struct AzrDisPt { float3 d; float cut; float gain; float3 j; float slip; float far; float rest; float2 roll; float c; float steep; float hump; float calm; float rise; };      // d＝要移動多少才是推開以前的位置、cut＝雲面往裡削幾公尺、gain＝濃度乘幾倍、far＝離有雲的地方至少多遠（m，0＝不知道）、rest＝還剩幾成被推開；j、slip 見 AzrDis_Speed；roll＝這一點每高 1 m 要再往外倒多少（已經加進 d）；hump＝震波剛掃過、雲面鼓起幾公尺（已經算在 cut 裡）；steep 見 AzrDis_One；calm＝1：四周 AZRD_NEAR 公尺以內沒有削、沒有鼓起，位移幾乎是直線變化；rise＝往外每走 1 m，抬高（d.z）變幾公尺
 AZRV_STATIC float3 AzrDisDir = F3(0.0, 0.0, 0.0);      // 現在這條視線往哪走（單位長）。沒填＝不知道方向，往最壞的算
 #if defined(AZR_DISTURB) && !AZR_DISTURB
 void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { }
@@ -61,7 +61,10 @@ static const float AZRD_HIGH = 5320.0;        // 這個高度以上算上層雲�
 //   現在洞邊剛好拉長兩倍，拉得更長的就不要了（被火球吃掉），所以留下來的雲大小、凹凸都還是原本的樣子
 // 還剩 s 成推開時，洞的半徑剩幾倍（解 AzrDis_One 的 rho＝.5）
 float AzrDis_Hole(float s) { return 1.6 * s / (0.5 + 1.1 * s); }
-AzrDisPt AzrDis_None() { AzrDisPt o; o.d = F3(0.0, 0.0, 0.0); o.cut = 0.0; o.gain = 1.0; o.j = F3(0.0, 0.0, 0.0); o.slip = 0.0; o.far = 0.0; o.rest = 0.0; o.roll = F2(0.0, 0.0); o.c = 0.0; o.steep = 0.0; o.hump = 0.0; return o; }
+AzrDisPt AzrDis_None() { AzrDisPt o; o.d = F3(0.0, 0.0, 0.0); o.cut = 0.0; o.gain = 1.0; o.j = F3(0.0, 0.0, 0.0); o.slip = 0.0; o.far = 0.0; o.rest = 0.0; o.roll = F2(0.0, 0.0); o.c = 0.0; o.steep = 0.0; o.hump = 0.0; o.calm = 0.0; o.rise = 0.0; return o; }
+#define AZRD_FIRE_RELIEF 1.5      // 火光在小鼓包上的明暗，是天光那一套的幾倍【提案】
+#define AZRD_NEAR 200.0
+#define AZRD_BUMP 300.0      // 補回的大鼓包多深（m，雜訊的倍率，實際約 ±80 m）【提案】
 // 震波剛掃過的那一圈鼓起幾成（0～1）、最多幾公尺
 #define AZRD_HUMP 90.0
 float AzrDis_Hit(float r, float R, float k) { const float y = (r - 0.96 * R) / min(1200.0, 0.3 * R); return k * k * k * smoothstep(0.0, 0.3, y) * (1.0 - smoothstep(0.4, 1.0, y)); }
@@ -82,12 +85,13 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, float z)
 	const float hx = p.x - ux * back, hy = p.y - uy * back; float e = rho - 0.02;
 	//   剛推開時起伏小，震波停下來以後變大，再加幾公里深的缺口：洞邊離鏡頭幾十公里又是斜看，缺口不夠深就看不出來，像一個光滑的圓坑（12-29 ROG 90～110 秒）
 	//   大缺口只看方向、不看離爆心多遠，所以一定開口朝洞裡，不會在洞邊外面破出一個個小洞
-	const float calm = (1.0 - k) * (1.0 - k), rough = 0.12 + 0.14 * calm, lobe = 0.46 * calm;
+	const float calm = (1.0 - k) * (1.0 - k), rough = 0.12, lobe = 0.46 * calm;
 	AZRD_BRANCH if (!hi && rho > 0.38 && rho < min(0.56 + rough + lobe, 0.9))
 	{
-		const float n = sin(hx / 700.0 + 1.3 * sin(hy / 900.0)) * sin(hy / 800.0), q = atan2(uy, ux);
+		// 咬多深幾乎只看方向：照位置咬太深的話，離洞邊一兩公里的雲會先破出一個個圓洞，看得到後面的火（12-29 驗收 12.5 秒）
+		const float q = atan2(uy, ux), n = sin(hx / 700.0 + 1.3 * sin(hy / 900.0)) * sin(hy / 800.0), nq = 0.65 * sin(13.0 * q + 1.2 * sin(5.0 * q)) + 0.35 * sin(29.0 * q + 2.0 * sin(7.0 * q));
 		const float bay = 0.6 * sin(6.0 * q + 1.2 * sin(3.0 * q + 0.5)) + 0.4 * sin(11.0 * q + 1.0 * sin(4.0 * q));
-		e -= (1.0 - smoothstep(0.85, 1.0, rho)) * (rough * max(-n, 0.0) + lobe * (0.85 * smoothstep(-0.9, 1.0, bay) + 0.075 * (1.0 + sin(29.0 * q + 2.0 * sin(7.0 * q)) + n)));
+		e -= (1.0 - smoothstep(0.85, 1.0, rho)) * (rough * (0.7 * max(-nq, 0.0) + 0.3 * max(-n, 0.0)) + lobe * (0.85 * smoothstep(-0.9, 1.0, bay) + 0.075 * (2.0 + nq + n)));
 	}
 	//   上層雲從下面斜看過去，洞邊會疊成一條水平線，所以要很參差。它很厚，削到剩一成才看得出變薄，起伏要大
 	AZRD_BRANCH if (hi && rho > 0.18 && rho < 0.88)      // 其他地方不管怎麼起伏，結果都是全削或不削
@@ -99,9 +103,10 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, float z)
 	// 每往前走 1 m，推開以前的位置移動多少：往外多 c 倍，沿著圈少 back/r 倍；抬高、捲、削、鼓起的變化加在 slip
 	const float c = B.x * c1 * min(x + 400.0 / W, 1.0), v = (2.2 * top + (hi ? 0.0 : 1030.0)) * B.x / W + 4.3 * AZRD_HUMP * k * k * k / w;
 	//   往裡削的深淺變化另外記（steep）：只有正在被削的地方才要算進去。沒被削的地方不管往哪走，削只會讓雲離得更遠
-	o.steep = e < 0.56 ? deep * (4700.0 * B.x * (1.0 + c1) / max(0.8 * r, 300.0) + 9.0 * rough + 2.5 * lobe) : 0.0; o.c = B.x * c1 * xc;
+	o.steep = e < 0.56 ? deep * (4700.0 * B.x * (1.0 + c1) / max(0.8 * r, 300.0) + (9.0 + 9000.0 / max(r, 300.0)) * rough + 2.5 * lobe) : 0.0; o.c = B.x * c1 * xc;
 	if (dot(AzrDisDir, AzrDisDir) > 0.5) { const float go = AzrDisDir.x * ux + AzrDisDir.y * uy, side = -back / r * (AzrDisDir.y * ux - AzrDisDir.x * uy); o.j = F3(c * go * ux - side * uy, c * go * uy + side * ux, 0.0); o.steep *= max(go, -go); o.slip = v * max(go, -go) + roll; }
 	else { o.j.x = c; o.slip = v + roll; }
+	o.calm = rho > (hi ? 0.88 : min(0.58 + rough + lobe, 0.9)) + 1.6 * AZRD_NEAR / max(R, 3000.0) && (k < 0.05 || r > 0.96 * R + w + AZRD_NEAR) ? 1.0 : 0.0; { const float h = saturate((x - 0.3) / 0.7); o.rise = top * B.x * 6.0 * h * (1.0 - h) / (0.7 * W); }
 	if (B.w >= 1.0) o.far = max(B.x * R * (0.5 + c1) / (0.6 + B.x * c1) - r, 0.0);      // rho＝.4 的地方，再裡面一定沒有雲
 	return o;
 }
@@ -118,8 +123,12 @@ float2 AzrDis_Span(float3 o, float3 d, float pad)
 	return F2(x, y);
 }
 // 全部事件一起：每一顆都照現在的位置算，位移相加、濃度相乘、恢復取最慢的（同網頁版 nukeWarp）。高度只分上層雲、低雲，另外照高度往外倒（roll）
+// 從算過的那一點（離它 v 公尺，水平）推旁邊這一點：位移照直線變化接過去，不整支重算。離洞邊夠遠（calm）、AZRD_NEAR 公尺以內才用，差平均不到 1 m（tools/ue/cloud_disturb/near_test.cpp）
+//   u＝那一點往外的方向，e＝推了幾成（back ÷ r）
+AzrDisPt AzrDis_Beside(AzrDisPt o, float2 v, float2 u, float e) { const float g = v.x * u.x + v.y * u.y; o.d.x += (o.c + e) * g * u.x - e * v.x; o.d.y += (o.c + e) * g * u.y - e * v.y; o.d.z += o.rise * g; return o; }
 #ifndef AZR_CPP
-// 同一點讀一次雲要問五到十次（離雲面多遠、濃度、上下各看 30 m…）：記住上一次的答案，位置一樣就不重算
+// 同一點讀一次雲要問五到十次（離雲面多遠、濃度、上下各看 30 m…），細走、往太陽取樣也都只差幾十公尺：記住上一次的答案，位置一樣就不重算，很近就用推的
+static float3 AzrDisWasU = 0.0;
 static float3 AzrDisWasAt = float3(1e30, 1e30, 0.0);
 static AzrDisPt AzrDisWas = (AzrDisPt)0;
 #endif
@@ -128,13 +137,26 @@ AzrDisPt AzrDis_Sum(float3 m)
 {
 #ifndef AZR_CPP
 	const float3 at = float3(m.xy, m.z > AZRD_HIGH ? 1.0 : 0.0); [branch] if (all(at == AzrDisWasAt)) return AzrDis_Tilt(AzrDisWas, m.z);
+	{ const float2 v = at.xy - AzrDisWasAt.xy; [branch] if (AzrDisWas.calm > 0.0 && at.z == AzrDisWasAt.z && dot(v, v) < AZRD_NEAR * AZRD_NEAR) return AzrDis_Tilt(AzrDis_Beside(AzrDisWas, v, AzrDisWasU.xy, AzrDisWasU.z), m.z); }
 #endif
 	AzrDisPt o = AzrDis_None();
-	for (int k = 0; k < AZRD_MAX; k++) { if (k >= AzrDisN) break; const AzrDisPt e = AzrDis_One(AzrDisA[k], AzrDisB[k], F2(m.x, m.y), m.z); o.d = o.d + e.d; o.cut = max(e.cut, -e.cut) > max(o.cut, -o.cut) ? e.cut : o.cut; o.gain *= e.gain; o.c += e.c; o.j = o.j + e.j; o.slip += e.slip; o.steep += e.steep; o.hump += e.hump; o.far = max(o.far, e.far); o.rest = max(o.rest, e.rest); o.roll.x += e.roll.x; o.roll.y += e.roll.y; }
+	for (int k = 0; k < AZRD_MAX; k++) { if (k >= AzrDisN) break; const AzrDisPt e = AzrDis_One(AzrDisA[k], AzrDisB[k], F2(m.x, m.y), m.z); o.d = o.d + e.d; o.cut = max(e.cut, -e.cut) > max(o.cut, -o.cut) ? e.cut : o.cut; o.gain *= e.gain; o.c += e.c; o.j = o.j + e.j; o.slip += e.slip; o.steep += e.steep; o.hump += e.hump; o.calm = AzrDisN == 1 ? e.calm : 0.0; o.rise = e.rise; o.far = max(o.far, e.far); o.rest = max(o.rest, e.rest); o.roll.x += e.roll.x; o.roll.y += e.roll.y; }
 #ifndef AZR_CPP
 	AzrDisWasAt = at; AzrDisWas = o;
+	{ const float2 u = m.xy - AzrDisA[0].xy; const float r = max(length(u), 1.0); AzrDisWasU = float3(u / r, length(o.d.xy) / r); }
 #endif
 	return AzrDis_Tilt(o, m.z);
+}
+// 這裡的雲被抬高幾公尺（＝−AzrDis_Sum(m).d.z，低雲的捲不影響高度）。上層雲每走一步都要問，只要這一個數字，不必連洞邊的起伏一起算
+float AzrDis_Lift(float3 m)
+{
+	float z = 0.0;
+	for (int k = 0; k < AZRD_MAX; k++)
+	{
+		if (k >= AzrDisN) break; const float R = m.z > AZRD_HIGH ? AzrDisB[k].z : AzrDisA[k].z; if (R <= 1.0) continue;
+		const float dx = m.x - AzrDisA[k].x, dy = m.y - AzrDisA[k].y, lim = 1.8 * R + 1500.0; z += min(850.0, 0.075 * R) * AzrDisB[k].x * smoothstep(0.3, 1.0, (lim - max(sqrt(dx * dx + dy * dy), 1.0)) / (lim - R));
+	}
+	return max(z, 0.0);
 }
 float3 AzrDis_Q(float3 m) { return m + AzrDis_Sum(m).d; }
 float AzrDis_Gain(float3 m) { return AzrDis_Sum(m).gain; }
