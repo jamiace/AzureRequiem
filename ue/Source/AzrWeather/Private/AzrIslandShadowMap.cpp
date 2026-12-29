@@ -180,7 +180,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	const float Contact = IsleShadowReplacesCasters() ? 100.f * FMath::Clamp(CVarContact.GetValueOnGameThread(), 0.f, 200.f) : 0.f;
 	for (UDirectionalLightComponent* Li : {SunLight.Get(), MoonLight.Get()})
 		if (Li && Li->ContactShadowLength != Contact) { Li->ContactShadowLengthInWS = true; Li->ContactShadowLength = Contact; Li->MarkRenderStateDirty(); }
-	const bool bHave = IsleSh && IsleSh->bHave, bMoonCloud = bSunShadowOn && IsleMoonMid && CloudShadowFromMoon(), bMoon = (bHave && !IsleSh->bSun) || bMoonCloud;
+	const bool bHave = IsleSh && IsleSh->bHave, bMoonCloud = bSunShadowOn && IsleMoonMid && CloudShadowFromMoon(), bMoon = (bHave && !IsleSh->bSun) || bMoonCloud || (WarmNight() && IsleMoonMid);
 	ApplyIsleShadow(SunShadowMid, true);
 	ApplyIsleShadow(IsleMoonMid, false);
 	if (IsleMoonMid)
@@ -210,7 +210,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 			MoonGroundLight->SetLightFunctionDisabledBrightness(1.f);
 			MoonGroundLight->MarkRenderStateDirty();
 		}
-		const bool bCast = !(bHave && !IsleSh->bSun);      // 山影圖沒開時用引擎的影子
+		const bool bCast = !(bHave && (!IsleSh->bSun || WarmNight()));      // 山影圖沒開時用引擎的影子
 		if (bool(MoonGroundLight->CastShadows) != bCast) MoonGroundLight->SetCastShadows(bCast);
 	}
 }

@@ -321,6 +321,8 @@ private:
 	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
 	float DisturbSec = 2.f;      // 有核彈時：雲影、立體陽光、天空拍攝幾秒更新完一輪（洞擴大得快時短一點）
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false, bWarmNuke = false;
+	/** 讀取時每 8 格輪流：這 8 格把傍晚的調色和夜裡的兩盞月光也用上（月光暗到看不出來）。白天起飛飛到入夜才第一次用到，不先畫就會臨時編 */
+	bool WarmNight() const { return bWarmNuke && GFrameCounter / 8 % 2; }
 	float NukeHoldWas = -1.f;
 	struct FCloudLamp { FVector Pos; FLinearColor Rgb; double Range; };
 	TArray<FCloudLamp> CloudLamps;      // 這一格亮著的，算完就清空
