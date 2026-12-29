@@ -1,10 +1,18 @@
-# 核爆多花的約 8 毫秒雲，貴在推開、火光還是上層雲。只換開關，不用重編。爆後停在 15 秒（azr.Nuke.HoldSec 15），兩個機位各跑一次：高空平視、雲下往上看
-# 前四組是主要的；「沒有上層雲」「先關立體圖」只拿來看各佔多少，不是要改畫面
+# 核爆多花的約 11 毫秒雲，貴在哪。只換開關（測試開關要這個 commit 之後的開發版）。爆後停在 15 秒（azr.Nuke.HoldSec 15），兩個機位各跑一次：雲下往上看先跑，高空平視其次。每組重新放核彈
+# AzrCloud 那一項裡平常還夾著替海面倒影、天光補拍的雲（SkyPair 1 時一起送），所以除了第一組都用 SkyPair 0 分開
+# NukeTest：1＝不推、2＝火光不照、8＝畫面的雲用平常那份著色器、16＝不補拍天空裡的雲、32＝放一盞幾乎不亮的爆炸燈。只拿來看各佔多少，不是要改畫面
+# 看數字時：AzrCloud、AzrCloudSky、AzrCloudRing、AzrCloudLight 四項都要。「再加不分兩份」減「再加平常著色器」＝著色器本身的價錢；「不推也不照」減「再加不分兩份」＝煙前後分兩份的價錢
+# 這三組各截一張，畫面的雲應該一樣（煙前後的遮擋會不同）
+# 沒核爆的兩組在 cloud_calm.txt，先把核彈收掉（azr.Nuke clear、azr.Nuke.HoldSec -1），同機位、同一趟跑
 skip 4
 rounds 3
 csv 1
-set 現在: azr.CloudPass.NukeTest 0; azr.CloudHigh 1
-set 雲不推: azr.CloudPass.NukeTest 1; azr.CloudHigh 1
-set 火光不照雲: azr.CloudPass.NukeTest 2; azr.CloudHigh 1
-set 不推也不照: azr.CloudPass.NukeTest 3; azr.CloudHigh 1
-set 沒有上層雲: azr.CloudPass.NukeTest 0; azr.CloudHigh 0
+set 現在: azr.CloudPass.NukeTest 0; azr.CloudHigh 1; azr.CloudPass.SkyPair 1; azr.CloudPass.Front 1
+set 補拍分開算: azr.CloudPass.NukeTest 0; azr.CloudHigh 1; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 1
+set 不補拍: azr.CloudPass.NukeTest 16; azr.CloudHigh 1; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 1
+set 雲不推: azr.CloudPass.NukeTest 1; azr.CloudHigh 1; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 1
+set 火光不照雲: azr.CloudPass.NukeTest 2; azr.CloudHigh 1; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 1
+set 不推也不照: azr.CloudPass.NukeTest 3; azr.CloudHigh 1; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 1
+set 再加不分兩份: azr.CloudPass.NukeTest 3; azr.CloudHigh 1; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 0
+set 再加平常著色器: azr.CloudPass.NukeTest 11; azr.CloudHigh 1; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 0
+set 沒有上層雲: azr.CloudPass.NukeTest 0; azr.CloudHigh 0; azr.CloudPass.SkyPair 0; azr.CloudPass.Front 1
