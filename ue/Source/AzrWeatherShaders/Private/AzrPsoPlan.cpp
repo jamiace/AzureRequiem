@@ -95,12 +95,11 @@ void AzrPsoPlanStart()
 	UE_LOG(LogTemp, Display, TEXT("[AzrPsoPlan] 運算著色器全部 %d 個，要編 %d 個；名單 %d 個，這一包裡有 %d 個；進遊戲後再補 %d 個"), All, Jobs.Num(), Want.Num(), Found, Rest.Num());
 	CVarMissing->Set(bRecord ? 0 : Want.Num() - Found, ECVF_SetByCode);
 	DefaultMaterial();
-	ENQUEUE_RENDER_COMMAND(AzrPsoGraphics)([](FRHICommandListImmediate&)      // 引擎自己列好的全螢幕步驟，數量不多，同引擎的做法
-	{
-		FSceneTexturesConfigInitSettings S; S.FeatureLevel = GMaxRHIFeatureLevel; FSceneTexturesConfig C; C.Init(S); FPSOPrecacheDataArray L;
-		for (int32 I = 0; I < FGlobalPSOCollectorManager::GetPSOCollectorCount(); I++) if (GlobalPSOCollectorFunction F = FGlobalPSOCollectorManager::GetCollectFunction(I)) F(C, I, L);
-		RequestPrecachePSOs(EPSOPrecacheType::Global, L);
-	});
+	// 引擎自己列好的全螢幕步驟，數量不多，同引擎的做法（ShaderCompiler.cpp 的 Collect all global graphics PSOs）：在遊戲執行緒列，編好留著
+	FSceneTexturesConfigInitSettings S; S.FeatureLevel = GMaxRHIFeatureLevel; FSceneTexturesConfig C; C.Init(S); FPSOPrecacheDataArray L;
+	for (int32 I = 0; I < FGlobalPSOCollectorManager::GetPSOCollectorCount(); I++) if (GlobalPSOCollectorFunction F = FGlobalPSOCollectorManager::GetCollectFunction(I)) F(C, I, L);
+	for (FPSOPrecacheData& D : L) D.InMemoryMode = EPSOPrecacheInMemoryMode::Cached;
+	RequestPrecachePSOs(EPSOPrecacheType::Global, L);
 }
 
 int32 AzrPsoPlanLeft() { return Jobs.Num() - Given + OnWay.load(); }
