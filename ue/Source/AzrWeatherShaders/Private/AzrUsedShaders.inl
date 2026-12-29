@@ -340,6 +340,7 @@
 {TEXT("FTSRMeasureFlickeringLumaCS"), 0},
 {TEXT("FTSRRejectShadingCS"), 49},
 {TEXT("FTSRResolveHistoryCS"), 0},
+{TEXT("FTSRResolveHistoryCS"), 2},
 {TEXT("FTSRSpatialAntiAliasingCS"), 2},
 {TEXT("FTSRUpdateHistoryCS"), 2},
 {TEXT("FTSRUpdateHistoryCS"), 3},
