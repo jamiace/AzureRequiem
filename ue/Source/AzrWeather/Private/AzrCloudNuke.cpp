@@ -7,6 +7,7 @@
 #include "Components/PointLightComponent.h"
 #include "Core/AzrCloudDisturb.h"
 #include "Core/AzrNukeShow.h"
+#include "Core/AzrTrueSun.h"
 #include "Core/AzrWebSkyBlend.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -159,12 +160,18 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	const UWorld* W = GetWorld();
 	UMaterialParameterCollectionInstance* Inst = W && SunMPC ? const_cast<UWorld*>(W)->GetParameterCollectionInstance(SunMPC) : nullptr;
 	if (!Inst) return;
-	const TPair<const TCHAR*, FVector4f> All[] = {{TEXT("DisA0"), DisA[0]}, {TEXT("DisB0"), DisB[0]}, {TEXT("DisA1"), DisA[1]}, {TEXT("DisB1"), DisB[1]}, {TEXT("DisFireAt"), DisFireAt}, {TEXT("DisFire"), FVector4f(DisFire.X, DisFire.Y, DisFire.Z, float(FlowT))}};      // 第四個數：雲隨時間變形到第幾秒，雲影照著變
+	const TPair<const TCHAR*, FVector4f> All[] = {{TEXT("DisA0"), DisA[0]}, {TEXT("DisB0"), DisB[0]}, {TEXT("DisA1"), DisA[1]}, {TEXT("DisB1"), DisB[1]}, {TEXT("DisFireAt"), DisFireAt}, {TEXT("DisFire"), FVector4f(DisFire.X * FireWhite(), DisFire.Y * FireWhite(), DisFire.Z * FireWhite(), float(FlowT))}};      // 第四個數：雲隨時間變形到第幾秒，雲影照著變
 	bool bOk = true;
 	for (const auto& P : All) bOk &= Inst->SetVectorParameterValue(P.Key, FLinearColor(P.Value));
 	if (!bOk && bDisturb && !bWas) UE_LOG(LogAzrDisturb, Warning, TEXT("MPC_AzrTrueSun 沒有核彈的參數：海面和島上的雲影不會有洞。重跑 ue/Scripts/build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）"));
 	bDisturbSent = !bDisturb;
 	FlowSent = FlowT;
+}
+
+float AAzrWeatherDirector::FireWhite() const
+{
+	static const double Ref = FMath::Pow(2.0, azrw::ComputeTrueSun(250.0, 3.8, 0.0, -30.0).ev100);      // 17:45 那一張的曝光
+	return bTrueSunWas ? float(FMath::Min(1.0, DisplayWhite() / Ref)) : 1.f;
 }
 
 FLinearColor AAzrWeatherDirector::NukeDimNow() const

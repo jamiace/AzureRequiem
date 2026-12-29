@@ -336,6 +336,7 @@ private:
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
 	void ApplyTrueSun(bool bFirst);
+	float FireWhite() const;      // 夜裡曝光開多大，雲裡的火光就縮多小；日落以上＝1
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
 	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
