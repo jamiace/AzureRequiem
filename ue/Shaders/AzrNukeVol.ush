@@ -86,6 +86,9 @@ float NvShadow(FNv N, float3 p, float3 l, float d0)
 {
 	float o = 0.0, s = N.a * 0.10, face = 1.0; for (int i = 0; i < 6; i++) { const float3 q = p + l * s; const float d = i < 3 ? NvMap(N, q, 2).d : min(NvCap(N, sqrt(q.x * q.x + q.y * q.y), q.z), NvStem(N, q)) + N.a * (0.05 + (NvNoise(q * (0.42 / N.a)) - 0.45) * 1.3); if (i == 0) face = saturate(0.5 + 0.5 * (d - d0) / s);      /* 這一面朝不朝太陽：順光時也要有明暗，不然整朵一片平 */ o += saturate(-d / (N.a * (i < 3 ? 0.10 : 0.40)) + 0.25) * s * 0.55; s *= 1.75; } return exp(-o * 9.0 / (0.4 + N.a)) * (0.22 + 0.98 * face);
 }
+#ifndef NV_SKIP
+#define NV_SKIP 1.0
+#endif
 FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 {
 	FNvOut R; R.C = float3(0.0, 0.0, 0.0); R.T = 1.0; R.D = 0.0; n = 0;
@@ -101,6 +104,7 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 		if (H.d < -0.3 * soft && last > 0.015) { last *= 0.5; t -= last; bBack = true; continue; } last = 0.0; bBack = false;
 		const float3 pw = p * (1.0 - 0.35 * N.gone);      // 原地變淡：破口跟著煙往四周慢慢撐開，不往一邊拖
 		const float st = max(0.02, N.a * (0.055 + 0.035 * old)), den = saturate(0.5 - H.d / soft * 0.5) * (H.ground > 0.5 ? (7.5 * NvS(40.0, 18.0, N.u) + 1.5 * NvS(85.0, 45.0, N.u)) : lerp(16.0, 8.0, old)) / (0.4 + N.a), keep = N.gone > 0.0 ? (1.0 - NvS(0.0, 1.0, pow(N.gone, 1.35) * 1.50 - 0.22 * p.z / (N.H + N.a) + ((NvNoise(pw * 0.052) - 0.5) * 0.7 + (NvNoise(pw * 0.15) - 0.5) * 0.9 + (NvNoise(pw * 0.41) - 0.5) * 0.7) * NvS(0.0, 0.45, N.gone))) * NvS(0.98, 0.80, N.gone) : 1.0, al = 1.0 - exp(-den * keep * st);
+		if (NV_SKIP > 0.5 && al <= 0.0) { if (R.D == 0.0) R.D = t; t += st; continue; }      // 這裡的煙已經散光了，一點都不擋：不用算它多亮（往太陽看六步最貴）。畫面一模一樣
 		const float sh = lerp(1.0, NvShadow(N, p, L.sunDir, H.d), (0.15 + 0.85 * keep) * (1.0 - 0.08 * old)), up = saturate(0.5 + 0.35 * (p.z - N.H) / N.a), ao = lerp(1.0, exp(min(H.d + 0.15 * soft, 0.0) / (N.a * 0.11)) * 0.78 + 0.22      /* 表面外那層薄霧不可以比表面亮：不然順光時每團煙鑲一圈亮邊，看起來像一張細網（ROG 第 6 版 60、90 秒）*/ , keep);
 		// 冷掉的煙比較稀，光在裡面多彈幾次：背光面多收天光（偏藍灰），不會全黑；補陽光的話日落整朵同一種土黃、像泥巴塑的（ROG 第 6 版 45～90 秒）【提案】
 		const float3 alb = lerp(float3(0.17, 0.10, 0.065), float3(0.325, 0.30, 0.275), saturate((N.u - 26.0) / 34.0));      // 剛燒完的煙是深的，冷了變灰褐

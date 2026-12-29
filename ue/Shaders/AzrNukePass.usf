@@ -202,10 +202,11 @@ float AzrN_Worley(float3 p, int n) { const int3 i = int3(floor(p)); float m = 9.
 Texture3D<float> NoiseTex;
 SamplerState NoiseSmp;
 Texture2D SceneDepth;
-float4 V[6];      // t alt H A｜a Rb rs top｜surgeR surgeH heat 冷卻走到第幾秒｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、—
+float4 V[6];      // t alt H A｜a Rb rs top｜surgeR surgeH heat 冷卻走到第幾秒｜cap wilA roll rise｜火光多亮、縮小幾倍、散掉幾成、散光的地方不打光（azr.Nuke.SkipClear）
 float3 CenterM;      // 爆心正下方的海面（東、北、高，m，相對於鏡頭）
 float3 SunDir;
 float NvNoise(float3 p) { return NoiseTex.SampleLevel(NoiseSmp, p, 0.0); }
+#define NV_SKIP V[4].w
 #include "AzrNukeVol.ush"
 void VolPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0, out float2 Far : SV_Target1      /* 煙最前面多遠（m，沒有＝1e9）、這條視線的煙透過幾成 */)
 {
