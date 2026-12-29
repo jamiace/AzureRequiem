@@ -202,7 +202,7 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
 	}
 	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
-	BlastPoint->SetIntensity(float(5.0 * (1.6e10 * Flash + 2e9 * Glow) * White));
+	BlastPoint->SetIntensity(float(5.0 * (FMath::Min(1.6e10 * Flash, 3e9) + 2e9 * Glow) * White));      // 閃光那份收在 3e9：再亮，爆心下面的水面反光會超過半精度的上限，整片海死白、.7 秒那一格又整片恢復（ROG 12-29）；十幾公里外的島照樣是全白
 }
 
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
