@@ -26,7 +26,7 @@ float NvStem(FNv N, float3 p)
 // 火牆：貼著海往外衝的一圈，截面是會往前翻的圓滾，後面拖一層矮矮的餘火；g（0～1）讓前緣有的跑得遠、有的落後
 float NvSurge(FNv N, float r, float z, float R, float g, float g2)
 {
-	if (N.surgeR < 0.05) return 9.0; const float b = N.surgeH * (0.30 + 1.02 * g), qx = r - R, qz = (z - b * 0.75) * (z < b * 0.75 ? 0.45 : 1.0); const float roll = sqrt(qx * qx * (qx < 0.0 ? 0.35 : 1.0) + qz * qz) - b;
+	if (N.surgeR < 0.05) return 9.0; const float b = N.surgeH * (0.24 + 0.92 * g), qx = r - R, qz = (z - b * 0.80) * (z < b * 0.80 ? 0.95 : 1.0); const float roll = sqrt(qx * qx * (qx < 0.0 ? 0.16 : 1.0) + qz * qz) - b;      // 腳往裡面捲，不是一面直牆；裡面那側是長長的緩坡
 	const float skirt = N.surgeH * 0.8 * exp(-r / max(N.surgeR * 0.16, 0.05)); return NvMin(roll, max(z - skirt - N.surgeH * (1.3 * (g2 - 0.62) - 0.9 * NvS(0.6, 0.25, r / R)), r - R), 0.10) * 0.7;
 }
 // 疙瘩：圓鼓鼓往外、縫是細的（花椰菜）。o＝幾層
@@ -63,7 +63,7 @@ FNvHit NvMap(FNv N, float3 p, int o)
 	const float gs = 0.22 / max(N.surgeR, 0.5), g = bLow ? NvS(0.30, 0.68, NvNoise(float3((p.x + p.z * 0.5) * gs + 5.3, (p.y - p.z * 0.4) * gs + 2.1, p.z * gs * 2.0 + N.t * 0.004)) * (1.0 - 0.14) + NvNoise(float3(p.x * gs * 5.0, p.y * gs * 5.0 + 7.7, p.z * gs * 5.0 + N.t * 0.02)) * 0.14) : 1.0,      // 火圈哪裡高、哪裡矮：一團一團，跟著圈一起變大。以前照角度取，會切成一瓣一瓣的花瓣和放射線
 		g2 = bLow ? NvNoise(float3(p.x, p.y, N.t * 0.05) * 0.21) * 0.6 + NvNoise(float3(p.x, p.y, 0.3) * 0.57) * 0.4 : 0.0, lob = NvNoise(float3(phi * 2.0, 0.13, N.roll * 0.035))      /* 兩邊對稱：一圈只變一次的話整朵會偏一邊 */, lob2 = NvNoise(float3(phi * 2.0, 0.57, N.roll * 0.05)), old5 = NvS(3.0, 7.0, N.t),
 		dc = NvCap(N, r * (1.0 - old5 * 0.42 * (lob - 0.5)), p.z - old5 * N.a * 0.9 * (lob2 - 0.5)), ds = NvStem(N, p), R = N.surgeR * (0.55 + 0.15 * g + (bLow ? 0.30 * NvNoise(float3(phi * 2.0, 0.83, 0.2)) + 0.17 * NvNoise(float3(phi * 5.0, 0.29, 0.6)) - 0.02 : 0.18)), db = NvSurge(N, r, p.z, R, g, g2); H.heat = 0.0; H.ground = 0.0; H.lit = 0.5; H.pale = 0.0;
-	const float young = NvS(5.0, 2.0, N.t), ae = lerp(N.a, max(N.a, N.Rb * 0.62), young), amp = max(ae * 0.72, N.rs * 1.4), dj = NvMin(dc, ds, N.a * 0.4); H.d = min(dj, db + amp - max(0.3, N.surgeH * 0.32)); if (H.d > amp) { H.d = max(H.d - amp * 0.8, 0.02); return H; }
+	const float young = NvS(5.0, 2.0, N.t), ae = lerp(N.a, max(N.a, N.Rb * 0.62), young), amp = max(ae * 0.72, N.rs * 1.4), dj = NvMin(dc, ds, N.a * 0.4); H.d = min(dj, db + amp - max(0.3, N.surgeH * 0.80)); if (H.d > amp) { H.d = max(H.d - amp * 0.8, 0.02); return H; }
 	float d = max(min(dj, db), 0.0) + 0.05, crack = 0.0; bool bHit = false;
 	if (dc < ds + 0.6)
 	{
@@ -79,15 +79,16 @@ FNvHit NvMap(FNv N, float3 p, int o)
 	}
 	if (ds < max(1.0, N.rs * 1.5)) { const float tw = N.rise * 0.05 + p.z * 0.25, c = cos(tw), s = sin(tw); const float b = NvBump(float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z * 0.40 - N.rise) * (0.17 / N.rs), o - 1), e = ds - (b - 0.42) * N.rs * 2.6; if (!bHit || e < d) { const float hi = saturate(p.z / max(N.top, 0.1)), burn = NvS(60.0, 20.0, N.t); H.heat = N.heat * lerp((0.05 + 0.95 * NvS(0.72, 0.42, b)) * lerp(1.15, 0.85, hi), (0.16 + 0.34 * hi) + 0.42 * NvS(0.70, 0.38, b), burn) * NvS(38.0, 14.0, N.u); H.lit = NvS(0.46, 0.80, b); H.pale = 2.0; }      // 前 20 秒整根在燒：上面白、中間橘、底下紅，比蘑菇頭暗一級（同上）
 		 d = bHit ? NvMin(d, e, N.a * 0.25) : e; bHit = true; }
-	if (bLow && db < 0.8)
+	if (bLow && db < 0.9)
 	{
 		// 火牆：越大圈疙瘩格數越多，兩種格數慢慢換
-		const float w = max(N.surgeH * 0.75, 0.05), sc = 0.38 / w, lm = max(log2(6.2831853 * R * sc), 1.0), f = frac(lm), M = exp2(floor(lm)), th = N.t * 0.55; const float qx = r - R, qz = p.z - w * 0.5;
-		const float front0 = NvS(-3.2 * w, -1.2 * w, qx); float b = 0.0;
-		if (front0 > 0.0) b += front0 * ((1.0 - f) * NvRoll(phi, qx, qz, th, sc, M, 0.0, o - 1) + f * NvRoll(phi, qx, qz, th, sc, M * 2.0, 0.0, o - 1));
-		if (front0 < 1.0) b += (1.0 - front0) * NvBump(float3(p.x, p.y, p.z - N.t * 0.03) * (sc * 0.85), o - 1);      // 後面那片不跟著前緣轉：離滾的中心遠，轉起來會拉成一條條放射線
-		const float lump = NvNoise(float3(p.x + 3.7, p.y + 1.9, p.z * 1.2 - N.t * 0.05) * (0.10 / w)), e = db - (b - 0.42) * w * lerp(1.4, 2.7, front0) - (lump - 0.5) * w * 1.0;      // 第二組中等大小的圓團，疊在上面和前面，才有深淺
-		if (!bHit || e < d) { H.ground = 1.0; H.pale = 0.0; const float front = NvS(-2.2 * w, 0.3 * w, qx), c = NvS(0.74, 0.26, b), hot = NvS(0.78, 0.20, lump); H.heat = 2.4 * pow(saturate(N.wave / 2.4), 0.42) * (front * (0.18 + 0.75 * c + 0.55 * hot) + (1.0 - front) * c * NvS(0.35, 0.7, g2) * (0.60 + 0.5 * NvS(0.0, 1.0, r / max(R, 0.1)))) * lerp(1.35, 0.46, NvS(0.1 * w, 2.4 * w, p.z)) + 1.2 * NvS(20.0, 45.0, N.t) * lerp(1.0, 0.45, NvS(0.2 * w, 2.4 * w, p.z)) * sqrt(saturate(N.wave)) * c * (0.35 + hot); d = e; }      // 後段：上面的縫還透著火
+		const float w = max(N.surgeH * 0.75, 0.05), sc = 0.095 / w, lm = max(log2(6.2831853 * N.surgeR * 0.8 * sc), 0.0), f = NvS(0.38, 0.62, frac(lm)), M = exp2(floor(lm)), qx = r - R, qz = p.z - w * 0.8, th = N.t * 0.55, tc = cos(th), ts = sin(th), pu = (qx * tc - qz * ts) * sc, pv = (qx * ts + qz * tc) * sc;
+		const float front0 = NvS(-3.4 * w, -1.6 * w, qx); float2 bb = float2(0.0, 0.0);      // 和蘑菇頭同一種煙團（NvPuff）：大、中、小三層，從上面往外、往前翻
+		if (front0 > 0.0 && f < 1.0) bb += NvPuff(float3(phi * M, pu + 0.2, pv + 0.6), float3(phi * M * 3.0, pu * 2.6 + 0.7, pv * 2.6 + 0.1), float3(phi * M * 7.0, pu * 6.3 + 0.3, pv * 6.3 + 0.9), o) * (front0 * (1.0 - f));
+		if (front0 > 0.0 && f > 0.0) bb += NvPuff(float3(phi * M * 2.0, pu + 0.2, pv + 0.6), float3(phi * M * 6.0, pu * 2.6 + 0.7, pv * 2.6 + 0.1), float3(phi * M * 14.0, pu * 6.3 + 0.3, pv * 6.3 + 0.9), o) * (front0 * f);
+		if (front0 < 1.0) { const float3 q = float3(p.x, p.y, p.z - N.t * 0.03) * sc; bb += NvPuff(q + 0.3, q * 2.6 + 0.6, q * 6.3, o) * (1.0 - front0); }      // 後面那片不跟著前緣轉：離滾的中心遠，轉起來會拉成一條條放射線
+		const float e = db - (bb.x - 0.46) * w * lerp(1.3, 2.4, front0);
+		if (!bHit || e < d) { H.ground = 1.0; H.pale = 3.0; H.lit = bb.y; const float front = NvS(-2.6 * w, 0.3 * w, qx); H.heat = 2.4 * lerp(0.22, 1.0, front) * lerp(1.0, 0.30, NvS(0.0, 2.1 * w, p.z + (0.5 - bb.y) * w * 1.8)); d = e; }      // heat：這裡多熱（前緣貼海最熱，往上、往後變暗）；整圈一起冷由 NvRingGlow 算
 	}
 	H.d = d; return H;
 }
@@ -110,6 +111,12 @@ float3 NvStemGlow(float lit, float h, float age)      // h：0 腳、1 頂。上
 {
 	const float3 lo = lerp(float3(0.26, 0.024, 0.001), float3(0.85, 0.15, 0.008), NvS(0.2, 0.95, h)), hi = lerp(float3(0.92, 0.17, 0.004), float3(2.6, 1.45, 0.45), NvS(0.25, 0.95, h)); const float a = NvS(8.0, 16.0, age), b = NvS(16.0, 34.0, age);
 	const float3 fire = lerp(lo, hi, lit) * lerp(float3(1.0, 1.0, 1.0), float3(0.80, 0.48, 0.18), a); return lerp(lerp(fire, float3(1.5, 0.30, 0.02), b * (1.0 - lit)), float3(0.34, 0.045, 0.004), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, lit));
+}
+// 火圈：前緣貼海白金，往上橘，頂上和後面深紅；46 秒前後團頂先變成褐灰的煙，縫裡還紅，83 秒熄。h：0～1 多熱
+float3 NvRingGlow(float lit, float h, float age)
+{
+	const float y = NvS(0.24, 0.93, lit), b = NvS(13.0, 25.0, age); const float3 hi = lerp(lerp(float3(0.75, 0.085, 0.004), float3(2.1, 0.50, 0.030), NvS(0.10, 0.60, h)), float3(2.7, 1.35, 0.36), NvS(0.60, 1.0, h)), lo = lerp(float3(0.13, 0.008, 0.0), float3(0.75, 0.085, 0.002), NvS(0.15, 1.0, h));
+	return lerp(lerp(lerp(lo, hi, y), float3(1.5, 0.23, 0.010) * ((0.30 + 0.80 * h) * (1.1 - 0.75 * y)), b), float3(0.10, 0.011, 0.001) * (0.3 + 2.5 * h), NvS(1.05 - b * 0.95, 1.80 - b * 0.95, NvS(0.02, 0.72, lit)));
 }
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
 float NvShadow(FNv N, float3 p, float3 l, float d0)
@@ -145,7 +152,8 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 		const float3 sun = L.sun * exp(L.air * (0.62 * exp(-p.z / 13.0)));      // 越高空氣越薄：日落時煙柱腳下是紅的，雲帽還是金的。整朵都用地面的陽光會變成一塊磚紅（推雲組 12-29 的圖）
 		float3 c = alb * (sun * (sh * 0.37 * (0.45 + 0.55 * ao)) + (L.sky * up + L.gnd * (1.0 - up) * 1.6) * ao * (0.70 + 0.55 * old));
 		const float3 old0 = NvFire(min(H.heat, lerp(3.0, 1.75, NvS(9.0, 19.0, N.t))) * lerp(0.35, 1.0, keep)) * (1.5 * L.fire); float3 glow = old0;
-		[branch] if (H.pale > 0.5 && N.t > 2.0)
+		[branch] if (H.pale > 2.5) glow = NvRingGlow(H.lit, saturate(H.heat / 2.4), N.u) * (pow(saturate(N.wave / 2.4), 0.42) * 0.9 * lerp(0.35, 1.0, keep) * L.fire);
+		else if (H.pale > 0.5 && N.t > 2.0)
 		{
 			// 先冷後冷的斑塊跟著煙團一起捲：釘在原地的話，煙團從底下流過去，看起來就只是原地變形（驗收 12-29）
 			const float r = max(sqrt(p.x * p.x + p.y * p.y), 0.01), ia = 1.0 / N.a, tc = cos(N.roll), ts = sin(N.roll), qx = (r - N.A) * ia, qz = (p.z - N.H) * ia;
