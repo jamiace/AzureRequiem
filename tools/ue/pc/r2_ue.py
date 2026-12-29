@@ -62,14 +62,16 @@ def before(b, man, pack):
     except (urllib.error.HTTPError, KeyError): rec = {}
     return dict(rec, version=live["version"], size={"bytes": live.get("bytes"), "download": live.get("download")})
 
-def check(go, why=""):
+def check(go, why="", seen=""):
     b = base(); assert not call(b + "/domains/managed")["result"]["enabled"] and not call(b + "/domains/custom")["result"]["domains"], "這個 bucket 有公開網址，不可以放（有 F-14 模型）"
     have = listing(b); n = json.loads(call(b + key(NEXT), raw=True)); man = json.loads(n["manifest"]); want = {p["url"]: p["size"] for f in man["files"] for p in f["parts"]}; want[man["setup"]["url"]] = man["setup"]["size"]
     bad = [u for u, s in want.items() if u not in n["parts"] or have.get("ue/" + u) != (s, n["parts"][u][1])]; print("版本 %s：%d 片，%d 片不對%s" % (man["version"], len(want), len(bad), "：" + "、".join(bad[:5]) if bad else ""))
     if bad: raise SystemExit("沒有換清單，線上還是舊的")
     pack, got = hashlib.sha256(n["manifest"].encode()).hexdigest(), {}; no = proofs(b, pack, got); old = before(b, man, pack)
     print("貼在下載連結旁：" + fr.line(got["first"] or {"version": man["version"], "size": {"bytes": man.get("bytes"), "download": man.get("download")}}))
-    if fr.near(got["first"]): print(fr.near(got["first"]))
+    ask = fr.undecided(got["first"]) + [x for x in (fr.near(got["first"]),) if x]
+    if ask: print("要協調者看過才放行：\n  " + "\n  ".join(ask) + ("\n  協調者：" + seen if seen else ""))
+    if ask and not seen: no.append("R22 上面幾項要先拿給協調者看，他回了再加 --seen=他的原話 重跑")
     if old:
         bad, blind = fr.worse(got["first"], old)
         if blind: print("跟上一包 %s 比不了的（其中一包沒量）：%s" % (old["version"], "、".join(blind)))
@@ -88,8 +90,8 @@ def clean(go):
     for k in old if go else []: call(b + key(k), method="DELETE")
 
 if __name__ == "__main__":
-    a = [x for x in sys.argv[1:] if x != "--go" and not x.startswith("--why=")]; go = "--go" in sys.argv; why = "".join(x[6:].strip() for x in sys.argv if x.startswith("--why="))
+    a = [x for x in sys.argv[1:] if x != "--go" and not x.startswith(("--why=", "--seen="))]; go = "--go" in sys.argv; why = "".join(x[6:].strip() for x in sys.argv if x.startswith("--why=")); seen = "".join(x[7:].strip() for x in sys.argv if x.startswith("--seen="))
     if a[:1] == ["send"] and len(a) == 3: send(a[1], a[2])
-    elif a == ["check"]: check(go, why)
+    elif a == ["check"]: check(go, why, seen)
     elif a == ["clean"]: clean(go)
     else: raise SystemExit(__doc__)

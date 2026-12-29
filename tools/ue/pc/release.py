@@ -110,7 +110,7 @@ def busy():
 def gate(kind):
     """first、nuke：跑一次、寫紀錄、傳上去給雲端的 check 看。沒過也傳，照實寫"""
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
-    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec))
+    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
         rec = fr.nuke(lambda *a: Game(root, *a, wide=640), man, root, tmp, [exe], say); keep = os.path.join(TEST, "畫面"); os.makedirs(keep, exist_ok=True)
