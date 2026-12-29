@@ -1906,7 +1906,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	const double GradeEl = SunState.elevationDeg + (FMath::Min(double(SunState.elevationDeg), 3.8) - SunState.elevationDeg) * (1.0 - NukeDimWas.A);      // 核爆時調色也走到 17:45 那一套（3.8 度），不然白天的淡反差會把金橘洗白
+	const double GradeEl = SunState.elevationDeg + (3.8 - SunState.elevationDeg) * (1.0 - NukeDimWas.A);      // 核爆時調色也走到 17:45 那一套（3.8 度），不然白天、夜裡的淡反差會把金橘洗白
 	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(GradeEl));
 	S.WhiteTint = 0.f;
 	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(GradeEl);

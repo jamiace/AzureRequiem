@@ -64,6 +64,8 @@ public:
 	/** 島的影子裡補多少天空光（0～1）：太陽或月亮越平、越直，補得越少，影子越黑 */
 	double IsleShadowFill() const;
 	double SunElevationDeg() const { return SunState.elevationDeg; }
+	/** 核爆的光蓋住整個場景多少（0＝沒有核爆，一切照舊；1＝全是核爆的光） */
+	double NukeLook() const { return 1.0 - double(NukeDimWas.A); }
 	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
 	double DisplayWhite() const;
 	AAzrWeatherDirector();
