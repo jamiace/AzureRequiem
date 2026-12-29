@@ -1,0 +1,13 @@
+# 上層雲（中層雲）往太陽的遮光：17:45 停格，沒核爆／5 秒／10 秒，外加鏡頭往上 34 度。只換開關，不用重編
+# 每打一次光，中層雲往太陽最多取 16 點，太陽低時每點再拆 4 點，每點讀 3～10 次圖；azr.CloudPass.Stats 沒有算到這一筆，所以以前以為錢都花在「往前走」
+# 中層雲讀圖＝近處取 6 點、更遠的讀預先算好的立體圖（12-27 圖學大師做的，離線比現在準，一直沒在 ROG 量過）
+# 沒有上層雲、低雲不刻小鼓包：只拿來看各佔多少，不是要改畫面
+# 換到「中層雲讀圖」後要等 5 秒以上（三張立體圖要輪完）才開始計時
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudPass.MidCache 0; azr.CloudHigh 1; azr.CloudPass.Detail 1; azr.CloudPass.Tiles 4
+set 中層雲讀圖: azr.CloudPass.MidCache 1; azr.CloudHigh 1; azr.CloudPass.Detail 1; azr.CloudPass.Tiles 4
+set 中層雲讀圖加橫帶一條: azr.CloudPass.MidCache 1; azr.CloudHigh 1; azr.CloudPass.Detail 1; azr.CloudPass.Tiles 1
+set 沒有上層雲: azr.CloudPass.MidCache 0; azr.CloudHigh 0; azr.CloudPass.Detail 1; azr.CloudPass.Tiles 4
+set 低雲不刻小鼓包: azr.CloudPass.MidCache 0; azr.CloudHigh 1; azr.CloudPass.Detail 0; azr.CloudPass.Tiles 4
