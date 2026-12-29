@@ -53,7 +53,7 @@ int32 UAzrFlightSound::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("AzrSoundLog")); const auto Peak = [OutAudio, NumSamples]() { float M = 0; for (int32 I = 0; I < NumSamples; I++) M = FMath::Max(M, FMath::Abs(OutAudio[I])); return M; };
 	Mix.Render(Heard, OutAudio, NumSamples / 2); if (bLog) PeakFly = FMath::Max(PeakFly.load(), Peak()); Songs.Render(SongHeard, OutAudio, NumSamples / 2, Rate);
 	if (bLog) PeakSong = FMath::Max(PeakSong.load(), Peak());
-	for (int32 I = 0; I < NumSamples; I++) if (const float X = FMath::Abs(OutAudio[I]); X > .85f) OutAudio[I] = FMath::Sign(OutAudio[I]) * (.85f + .15f * FMath::Tanh((X - .85f) / .15f));      // 太大聲（核爆）時圓圓地壓住，不要削平；.85 以下原樣
+	for (int32 I = 0; I + 1 < NumSamples; I += 2) Limit.Run(OutAudio[I], OutAudio[I + 1]);
 	return NumSamples;
 }
 
