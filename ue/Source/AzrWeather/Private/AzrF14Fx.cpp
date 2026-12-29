@@ -189,7 +189,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		}
 	}
 	// ---- 音爆傘：突破音速後 3.9 秒內
-	if (const double I = Cone; I > .005)
+	if (const double I = Cone; Shade.Seen())
 	{
 		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const double End = FMath::SmoothStep(.6, .92, FMath::Abs(Ax | (Cam - O).GetSafeNormal())); const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
 		static const double Ly[3][3] = {{1, 1, 0}, {.78, .9, .08}, {.55, .78, .18}};      // 外層加裡面兩層
