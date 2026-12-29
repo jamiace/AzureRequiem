@@ -29,6 +29,7 @@ class FAzrPlaneTonePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PtBase)
 		SHADER_PARAMETER(float, PtNgOn)
 		SHADER_PARAMETER(float, PtCloud)
+		SHADER_PARAMETER(float, PtDusk)
 		SHADER_PARAMETER(FIntPoint, PtMin)
 		SHADER_PARAMETER(FVector4f, PtI0)
 		SHADER_PARAMETER(FVector4f, PtI1)
@@ -173,7 +174,7 @@ void AzrRenderPlaneTone(FPostOpaqueRenderParameters& P)
 	FRDGTextureRef Copy = GB.CreateTexture(FRDGTextureDesc::Create2D(R.Size(), P.ColorTexture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.PlaneToneColor"));
 	FRHICopyTextureInfo C; C.SourcePosition = FIntVector(R.Min.X, R.Min.Y, 0); C.Size = FIntVector(R.Width(), R.Height(), 1); AddCopyTexturePass(GB, P.ColorTexture, Copy, C);
 	FAzrPlaneTonePS::FParameters* X = GB.AllocParameters<FAzrPlaneTonePS::FParameters>();
-	X->View = TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer); X->SceneTexturesStruct = P.SceneTexturesUniformParams; X->PtColor = Copy; const bool bNg = Stash.Frame == GFrameNumberRenderThread && Stash.View == &View && Stash.R.Min == R.Min; X->PtNg = bNg ? Stash.Color : Copy; X->PtBase = bNg ? Stash.Base : Copy; X->PtNgOn = bNg ? 1.f : 0.f; X->PtCloud = bNg ? In.V[15].W : 0.f; X->PtMin = R.Min; X->PtI0 = In.I0; X->PtI1 = In.I1; X->PtW = In.W; X->PtKp = In.Kp; X->PtSunInv = In.SunInv;
+	X->View = TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer); X->SceneTexturesStruct = P.SceneTexturesUniformParams; X->PtColor = Copy; const bool bNg = Stash.Frame == GFrameNumberRenderThread && Stash.View == &View && Stash.R.Min == R.Min; X->PtNg = bNg ? Stash.Color : Copy; X->PtBase = bNg ? Stash.Base : Copy; X->PtNgOn = bNg ? 1.f : 0.f; X->PtCloud = bNg ? In.V[15].W : 0.f; X->PtDusk = In.Dusk; X->PtMin = R.Min; X->PtI0 = In.I0; X->PtI1 = In.I1; X->PtW = In.W; X->PtKp = In.Kp; X->PtSunInv = In.SunInv;
 	X->PtS = In.S; X->PtH = In.H; X->PtWb0 = In.Wb[0]; X->PtWb1 = In.Wb[1]; X->PtWb2 = In.Wb[2]; X->PtCc = In.Cc; X->PtF0 = In.F0; X->PtF1 = In.F1;
 	X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
