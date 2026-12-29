@@ -626,7 +626,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 /** 走 1/60 秒。傳回 false＝飛機剛剛沒了，這一格剩下的時間丟掉 */
 bool AAzrJetPawn::SimOnce()
 {
-	if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; const bool bLetGo = Combat.Tumbling(); Raw.padRoll = bLetGo ? 0 : Auto.roll; Raw.padPitch = bLetGo ? 0 : Auto.pitch;      /* 被震波掀翻時放手：不然自動推桿兩秒就扳平，錄出來像沒被掀（導演 12-29） */ Raw.padThrottle = Auto.throttle; }
+	if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; const bool bLetGo = Combat.Tumbling(); if (bLetGo) Auto.Release(); Raw.padRoll = bLetGo ? 0 : Auto.roll; Raw.padPitch = bLetGo ? 0 : Auto.pitch; Raw.padYaw = bLetGo ? 0 : Auto.yaw;      /* 被震波掀翻時放手：不然自動推桿兩秒就扳平，錄出來像沒被掀（導演 12-29） */ Raw.padThrottle = Auto.throttle; }
 	LastInput = Input.Poll(Raw, SimStep); if (Combat.Auto()) { Combat.Hand(LastInput); LastInput = Combat.AutoInput(); }
 	azr::ControlInput Real = LastInput; Combat.Jam(Real, SimStep); Combat.Knock(Air, SimStep, false); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, Real, SimStep); Combat.Knock(Air, SimStep, true);
 	SonicBoom(SimStep); const bool bDied = HitGround(SimStep); Combat.Step(SimStep, Air, LastInput, Hull, bDied); if (bDied) { DeadAcc = 0; return false; }
