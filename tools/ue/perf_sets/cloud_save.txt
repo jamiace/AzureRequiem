@@ -1,0 +1,13 @@
+# 省速度的開關一個一個加上去：17:45、直向 30 度、離爆心 28 公里、放平。停格：沒核爆／5／10／30／100／120 秒，外加鏡頭往上 34 度
+# 請同一次啟動內比（同一版沒核爆每次啟動有時 18.5、有時 22）
+# 先看高度＝azr.CloudPass.MidTight，煙散光不打光＝azr.Nuke.SkipClear：離線畫面一模一樣
+# 遮光讀圖＝azr.CloudPass.MidCache：換過去後等 5 秒以上（三張立體圖要輪完）才計時；少取點＝azr.CloudPass.MidPts 6：差同每格抖動
+# 請順便各存一張 1080p 停格圖；AzrCloud、AzrNuke 分開列
+skip 4
+rounds 3
+csv 1
+set 都關: azr.CloudPass.MidTight 0; azr.Nuke.SkipClear 0; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8
+set 先看高度: azr.CloudPass.MidTight 1; azr.Nuke.SkipClear 0; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8
+set 加煙散光不打光: azr.CloudPass.MidTight 1; azr.Nuke.SkipClear 1; azr.CloudPass.MidCache 0; azr.CloudPass.MidPts 8
+set 加遮光讀圖: azr.CloudPass.MidTight 1; azr.Nuke.SkipClear 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 8
+set 四個都開: azr.CloudPass.MidTight 1; azr.Nuke.SkipClear 1; azr.CloudPass.MidCache 1; azr.CloudPass.MidPts 6
