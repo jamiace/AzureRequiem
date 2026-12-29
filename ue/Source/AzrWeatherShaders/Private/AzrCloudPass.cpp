@@ -367,8 +367,8 @@ class FAzrCloudReconCS : public FGlobalShader
 		SHADER_PARAMETER(FUintVector2, Offset)
 		SHADER_PARAMETER(FVector3f, MoveCm)
 		SHADER_PARAMETER(FVector3f, PushAt)
-		SHADER_PARAMETER(FVector3f, PushNow)
-		SHADER_PARAMETER(FVector3f, PushWas)
+		SHADER_PARAMETER(FVector4f, PushNow)
+		SHADER_PARAMETER(FVector4f, PushWas)
 		SHADER_PARAMETER(float, HistOk)
 		SHADER_PARAMETER(FVector4f, AaJit)
 		SHADER_PARAMETER(float, ResidOn)
@@ -1336,7 +1336,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	if (Wind.Size() > 10000.0) Wind = FVector2D::ZeroVector;      // 風的累積歸零、第一格：當作沒動
 	const FVector Move = Cam * 100.0 - G.LastCam - FVector(Wind.X, Wind.Y, 0.0); if (!bCap) G.LastCam = Cam * 100.0;
 	// 核彈推雲：上一格的洞多大，沿用上一格時把雲搬回去（AzrCloudPass.usf 的 AzrP_Pushed）。只看最新那一顆【提案】
-	const FVector4f DisNow = G.In.bDisturb && C.DisA0.Z > 1.f ? FVector4f(C.DisA0.Z, C.DisB0.Z, C.DisB0.X, 0) : FVector4f(0, 0, 0, 0), DisWas = G.LastDis; const FVector2f DisAt(C.DisA0.X, C.DisA0.Y);
+	const FVector4f DisNow = G.In.bDisturb && C.DisA0.Z > 1.f ? FVector4f(C.DisA0.Z, C.DisB0.Z, C.DisB0.X, FMath::Clamp((C.DisB0.Y - .3f) / .7f, 0.f, 1.f)) : FVector4f(0, 0, 0, 0), DisWas = G.LastDis; const FVector2f DisAt(C.DisA0.X, C.DisA0.Y);
 	const bool bPush = DisNow.X > 1.f && DisWas.X > 1.f && FVector2f::Distance(DisAt, G.LastDisAt) < 1000.f && !(DisNow == DisWas); if (!bCap) { G.LastDis = DisNow; G.LastDisAt = DisAt; }
 	const bool bHist = Stride == 2 && G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut;
 	const bool bSparse = bHist && CVarSparse.GetValueOnRenderThread() > 0.f; const uint32 Parity = Who >> 2;
@@ -1379,7 +1379,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		FAzrCloudReconCS::FParameters* X = GB.AllocParameters<FAzrCloudReconCS::FParameters>();
 		X->View = C.View; X->CloudTex = Cloud; X->DistTex = Dist; X->HistTex = bHist ? GB.RegisterExternalTexture(G.Hist) : Cloud; X->HistDist = bHist ? GB.RegisterExternalTexture(G.HistDist) : Dist;
 		X->LinSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->OutCloud = GB.CreateUAV(OutC); X->OutDist = GB.CreateUAV(OutD); X->SceneDepth = P.DepthTexture;
-		X->ViewMin = R.Min; X->AaJit = AaJit; X->Size = Size; X->Offset = Off; X->MoveCm = FVector3f(Move); X->PushAt = FVector3f(DisAt.X - C.CamM.X, DisAt.Y - C.CamM.Y, C.CamM.Z); X->PushNow = bPush ? FVector3f(DisNow.X, DisNow.Y, DisNow.Z) : FVector3f::ZeroVector; X->PushWas = FVector3f(DisWas.X, DisWas.Y, DisWas.Z); X->HistOk = bHist ? 1.f : 0.f; X->HistFast = G.In.bDisturbFast || (bSparse && G.In.LampN > 0) ? 1.f : 0.f;
+		X->ViewMin = R.Min; X->AaJit = AaJit; X->Size = Size; X->Offset = Off; X->MoveCm = FVector3f(Move); X->PushAt = FVector3f(DisAt.X - C.CamM.X, DisAt.Y - C.CamM.Y, C.CamM.Z); X->PushNow = bPush ? DisNow : FVector4f(0, 0, 0, 0); X->PushWas = DisWas; X->HistOk = bHist ? 1.f : 0.f; X->HistFast = G.In.bDisturbFast || (bSparse && G.In.LampN > 0) ? 1.f : 0.f;
 		X->FrontOn = 0.f; X->SmokeTex = X->BackTex = X->BackDist = GSystemTextures.GetBlackDummy(GB); X->SmokeMax = FIntPoint::ZeroValue;
 		return X;
 	};

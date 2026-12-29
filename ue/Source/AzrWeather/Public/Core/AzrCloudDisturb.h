@@ -19,7 +19,7 @@ inline bool NukeHole(double east, double north, double alt, double t, CloudDistu
 	const double low = NukeHoleR(t, 1700.0 - alt), high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0) return false;
 	const double s = 1.0 - DisturbSmooth((t - kNukeRecover) / (kNukeBack - kNukeRecover)), deep = DisturbSmooth(R / 600.0);
 	if (s <= 0.0) return false;
-	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); o.a[3] = float(1.8 * R + 1500.0);
+	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); { const double k = std::exp(-t / 20.0), q = std::clamp((k - 0.2) / 0.25, 0.0, 1.0), n = q * q * (3.0 - 2.0 * q); o.a[3] = float(std::max((1.8 - 0.35 * n) * low + 1500.0 - 700.0 * n, high > 1.0 ? 1.8 * high + 1500.0 : 0.0)); }      // 影響到多遠，同 AzrDis_Reach
 	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(high); o.b[3] = float(deep);
 	return true;
 }
