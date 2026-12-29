@@ -1,8 +1,8 @@
 #!/bin/sh
 # 47.01（導演：GitHub 只放原始碼）：依檔案類型與資料夾擋住素材、建置輸出進 repo（不限大小：原始碼多大都能推）。pre-commit 檢查暫存區，pre-push 檢查要推的 commit。
 # 規則不放寬；真的需要的小檔寫進 tools/hooks/allow.txt（一行一個路徑）。
-BLOCK_EXT='\.(ktx|ktx2|glb|gltf|bin|zip|7z|rar|exe|msi|npy|tif|tiff|mp4|webm|mov|wav|blend|fbx|psd)$'
-BLOCK_DIR='(^|/)(dist|deploy|assets|assets_local|release|node_modules|photo_tiers|photo17o)/'
+BLOCK_EXT='\.(ktx|ktx2|glb|gltf|bin|zip|7z|rar|exe|msi|npy|tif|tiff|mp4|webm|mov|wav|blend|fbx|psd|ogg|uasset|umap|pak|ucas|utoc|pdb|exr|png|jpg|jpeg|webp|gif)$'
+BLOCK_DIR='(^|/)(dist|deploy|assets|assets_local|release|node_modules|photo_tiers|photo17o|Saved|Intermediate|Binaries|DerivedDataCache|StagedBuilds)/'
 ROOT=$(git rev-parse --show-toplevel)
 ALLOW="$ROOT/tools/hooks/allow.txt"
 bad=0
@@ -26,7 +26,8 @@ else
 fi
 if [ -n "$out" ]; then
   echo "$out" | sort -u
-  echo "拒絕：GitHub 只放原始碼。素材、建置輸出請放 D:\\azr_store（見 CLAUDE.md）。"
+  echo "拒絕：GitHub 只放原始碼。導演 12-16 10:33「我不是他媽的說只放原始碼嗎?」（cmsg_01L9yBdXPVuB4Ayt25crsJ8rGTbM3fEBDZ4YWM3hZwmL3t）"
+  echo "怎麼改：git rm --cached <上面的檔>。素材、建置輸出放 D:\\azr_store，截圖和影片放 /mnt/project-files 或 Google Drive；程式真的要用的小檔才寫進 tools/hooks/allow.txt。"
   exit 1
 fi
 exit 0
