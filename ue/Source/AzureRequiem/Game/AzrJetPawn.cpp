@@ -649,13 +649,14 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	if (DeadFor < 0 && Combat.Lost()) Respawn(false);      // 飛出作戰區輸掉
 	Rumble(!bHold); FadeIn(DeltaSeconds); FadeDead(bHold ? 0.0 : Dt); WatchFrames(DeltaSeconds);
 	const double T = Path.End() - SimStep + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.fwd); Now.up = azrjet::W(S.up);
+	static TAutoConsoleVariable<float> CVarView(TEXT("azr.ViewFov"), 30.f, TEXT("平飛的直向視角（度）。30＝導演 12-29 定的；62＝網頁版，並排比較用")); Chase.viewFov = FMath::Clamp(double(CVarView.GetValueOnGameThread()), 15.0, 90.0);
 	const azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); }, Combat.TrackPoint(), Combat.Tracking());
 	const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };
 	azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos); if (DeadFor >= 0) CrashView(P, F, U);
 	const FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
-	VerticalFovDeg = float(C.fovDeg);      // 照網頁版：62 度起，加速、後燃器、High-G 時變寬。邊緣的雲被拉扯要從雲那邊改善，不要再縮視角
+	VerticalFovDeg = float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);
