@@ -4,7 +4,7 @@
       --no-test：導演說不用試時用。不裝舊版、不開遊戲，只查檔案有沒有帶齊就上傳；回報要寫明沒試過
       查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面 → 上傳分片和畫面。不換上線
   python -I release.py first  <版本> <下載頁網址> <wrangler.js>
-      上線一定要有：把著色器快取暫時搬開，像第一次玩那樣開這一包，編完、飛滿一分鐘、正常離開，把快取放回，寫紀錄上傳。--no-test 也不能省這步
+      上線一定要有：用沒開過的執行檔名稱（硬連結分身，快取對不到）像第一次玩那樣開這一包，編完、飛滿一分鐘、正常離開，寫紀錄上傳。--no-test 也不能省這步
   python -I release.py nuke   <版本> <下載頁網址> <wrangler.js>
       上線一定要有：同一包在白天、日落、夜裡各引爆一次，連續存圖到火光退完，量有沒有整片死白，寫紀錄上傳
   python -I release.py update <版本> <下載頁網址>
@@ -43,16 +43,17 @@ def listed():
 
 class Game:
     """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
-    def __init__(self, root, *args, quiet=True, wide=1280):
+    def __init__(self, root, *args, quiet=True, wide=1280, exe=None):
         self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
         if not r: raise NoScreen()
         w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
-        si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4      # 4＝顯示但不啟用
-        self.p = subprocess.Popen([os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=root, startupinfo=si)
+        si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; self.exe = exe; si.wShowWindow = 4      # 4＝顯示但不啟用
+        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
         while not self.h:
-            if self.p.poll() is not None and not self.pid: raise SystemExit("遊戲一開就不見了，結束碼 %s" % self.p.returncode)
+            if self.p.poll() is not None and (exe or not self.pid): raise SystemExit("遊戲一開就不見了，結束碼 %s" % self.p.returncode)
             if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
             time.sleep(.3)
+            if exe: self.pid = self.p.pid; self.h = self.find(); continue      # 分身換了名字，games() 找不到，直接認自己開的
             for g in games():
                 i, q = g.split("|", 1)
                 if q.lower().startswith(self.root) and "shipping" in q.lower(): self.pid = int(i); self.h = self.find()
@@ -85,7 +86,7 @@ class Game:
     def close(self):
         self.u.PostMessageW(ctypes.c_void_p(self.h), 0x10, None, None)      # WM_CLOSE，跟按視窗的 X 一樣
         for _ in range(60):
-            if not any(g.split("|", 1)[1].lower().startswith(self.root) for g in games()): say("遊戲正常退出"); return
+            if not self.alive(): say("遊戲關掉了"); return
             time.sleep(.5)
         say("30 秒還沒退出，沒有強關，請看一下（程序 %d）" % self.pid); sys.exit(4)
 
@@ -93,7 +94,7 @@ class NoScreen(Exception): pass
 def gate(kind):
     """first、nuke：跑一次、寫紀錄、傳上去給雲端的 check 看。沒過也傳，照實寫"""
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
-    if kind == "first": rec = fr.first(lambda *a: Game(root, *a), man, root, tmp, say)
+    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe), man, root, tmp, say)
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
         rec = fr.nuke(lambda *a: Game(root, *a, wide=640), man, root, tmp, [exe], say); keep = os.path.join(TEST, "畫面"); os.makedirs(keep, exist_ok=True)
