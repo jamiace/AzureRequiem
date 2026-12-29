@@ -91,7 +91,8 @@ def second(u):
 
 def pack():
     wr = A[3]; idle(); before = listed(); say("導演沒在玩。他自己的登記：%s" % (before,)); dst = os.path.join(OUT, VER)
-    if shutil.disk_usage("D:\\").free < 15e9: say("D 槽不到 15 GB，先停"); sys.exit(1)
+    need = 9 if "--no-test" in sys.argv else 15      # 0.60.4 實測：不試裝時包一次約掉 4.5 GB
+    if shutil.disk_usage("D:\\").free < need * 1e9: say("D 槽不到 %d GB，先停" % need); sys.exit(1)
     test = "--no-test" not in sys.argv
     if test and not os.path.exists(OLD):
         os.makedirs(TEST, exist_ok=True); s = os.path.join(TEST, "Setup.exe"); run(["curl.exe", "-sSf", "-o", s, PAGE + "AzureRequiem-Setup.exe"], "下載安裝程式")
