@@ -39,6 +39,7 @@ struct FAzrCloudPassInput
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
 	FVector3f DisFire = FVector3f(0, 0, 0);
+	float DisFireW = 1.f;      // 雲裡的火光是照白天的亮度寫死的：夜裡曝光開很大，要跟著縮小，不然雲和天空整片死白
 	FVector3f BlastAt = FVector3f(0, 0, 0);      // 同一個火光，照天空用：引擎座標（北、東、高，m，沒扣風）、已換成 nits
 	FVector3f BlastRgb = FVector3f(0, 0, 0);
 	float BlastDust = 0.f;      // 塵土把火光散到整片天空多少
