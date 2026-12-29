@@ -132,7 +132,7 @@ void AAzrPlanes::Fly(int32 Id, const FString& Type, const PlanePath& Path, doubl
 {
 	FPlane* P = Take(Id, Type); if (!P) return; const PlaneState S = Path.At(T); const double K = FMath::Min(1.0, Dt * 9), In[3] = {S.pitch, S.roll, S.yaw}; for (int32 I = 0; I < 3; I++) P->Tv[I] += (In[I] - P->Tv[I]) * K;
 	P->Root->SetWorldLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, Facing(S)); Pose(*P, Types[Type], S);
-	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) P->Fx.SetTone(AzrToneAt(Dir->GetSun().elevationDeg));
+	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) P->Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 	P->Fx.Update(Path, T, CamCm, Night);
 }
 

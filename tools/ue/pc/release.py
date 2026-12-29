@@ -107,6 +107,7 @@ def pack():
         if r.returncode: say(t[-2000:]); sys.exit(1)
         lost = sorted({x.strip()[:200] for x in t.splitlines() if "Unable to find directory" in x and "AzrWeather" in x})
         if lost: say("要帶的資料夾沒帶到，不上傳：\n" + "\n".join(lost)); sys.exit(1)
+    say(run([sys.executable, "-X", "utf8", "-I", os.path.join(HERE, "..", "gate.py"), "log", os.path.join(OUT, VER + "_log.txt")], "打包紀錄的檢查").strip())      # 有材質編不過就不上傳；重跑時也會再查
     m = json.load(open(os.path.join(dst, "download", "manifest.json"), encoding="utf-8")); o = json.load(open(glob.glob(os.path.join(OLD, "state", "manifest*.json"))[0], encoding="utf-8")) if glob.glob(os.path.join(OLD, "state", "manifest*.json")) else None
     say("下載 %.0f MB，裝好 %.0f MB" % (m["download"] / 1e6, m["bytes"] / 1e6))
     if o: have = {p["url"] for f in o["files"] for p in f["parts"]}; new = {p["url"]: p["size"] for f in m["files"] for p in f["parts"] if p["url"] not in have}; say("更新要抓 %d 片，%.1f MB" % (len(new), sum(new.values()) / 1e6))

@@ -307,7 +307,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 			const azrw::plane::V3 Sr{SeD.X, SeD.Y, SeD.Z}; const double Ls = Lum(Sr), A = FMath::SmoothStep(.0, .2, Ls); const azrw::plane::V3 White{1, 1, 1}, Ti = White * (1 - A) + Sr * (A / FMath::Max(Ls, 1e-3));      // 太陽沒了就用白的
 			L.col = L.col * (1 - Dusk) + Ti * (Lum(L.col) * Dusk); Dl.sun = Dl.sun * (1 - Dusk) + Ti * (Lum(Dl.sun) * Dusk);
 		}
-		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(Tone);
+		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
 		{
 			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm); Pt.Dusk = DuskReal(El);

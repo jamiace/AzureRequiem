@@ -183,7 +183,7 @@ FLinearColor AAzrWeatherDirector::NukeDimNow() const
 	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDimK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
 	// 日落、夜裡不壓暗，只把天光的藍、紫收掉，天空才是黃橘褐的末日感（導演 12-29 18:39「我就是要天空偏黃偏橘偏褐的感覺，才有末日感」）【提案：三個數】
 	static const float Low[3] = {.90f, .60f, .28f}; const double Day = azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))); const auto M = [&](int32 C) { return float(1.0 + (D[C] - 1.0) * K * Day + (Low[C] - 1.0) * K * (1.0 - Day)); };
-	return FLinearColor(M(0), M(1), M(2), float(1.0 - K * Day));
+	return FLinearColor(M(0), M(1), M(2), float(1.0 - K));
 }
 
 double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
@@ -202,9 +202,9 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 {
 	const double White = DisplayWhite();
 	BlastRgb = FLinearColor(DisFire.X, DisFire.Y, DisFire.Z, 0.f) * float(White * Lit);
-	{	// 炸起來的塵土飄在空氣裡，被火光照成黃褐色：白天天空本來就亮，不用加；日落加一點，夜裡天是黑的，加最多【提案：多少】
+	{	// 炸起來的塵土飄在空氣裡，被火光照成黃褐色：白天天空本來就亮，不用加；日落、夜裡加一點【提案：多少】
 		double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDusk(N.Age)); const double El = SunElevationDeg();
-		BlastDust = float(K * (1.0 - azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(El)))) * FMath::Lerp(.20, .09, FMath::SmoothStep(-8.0, 3.0, El)));
+		BlastDust = float(K * (1.0 - azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(El)))) * FMath::Lerp(.10, .09, FMath::SmoothStep(-8.0, 3.0, El)));
 	}
 	BlastAt = FLinearColor(float(DisFireAt.Y + WindOffsetXM), float(DisFireAt.X + WindOffsetYM), DisFireAt.Z, -1.f);
 	const bool bOn = DisFire.X > 0.f;
