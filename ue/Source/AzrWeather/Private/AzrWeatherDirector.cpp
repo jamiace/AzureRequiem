@@ -2176,7 +2176,8 @@ void AAzrWeatherDirector::PushMPC()
 	                                                           A[P::SkyHaze], A[P::CloudCoverage], A[P::CloudSkyLight], WebCloudMaxHeightM(A, GetPlanetRadiusKm()));
 	const azrw::WebLook Look = azrw::WebLookInputs(SunState.elevationDeg, A[P::PostWebStorm]);
 	const TPair<FName, FLinearColor> Vecs[] = {
-		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(SunState.elevationDeg))},
+		// 第四個數只有海在讀（太陽幾度，決定走夜裡還是日落那一套）。夜裡引爆時海也走 17:45 那一套，不然夜裡的海不收天空的倒影，火光照亮的天整片映上去就死白；乘 30＝等天上的火光快退完（約 121 秒）才還給夜裡
+		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(FMath::Lerp(SunState.elevationDeg, FMath::Max(SunState.elevationDeg, 3.8), FMath::Clamp(30.0 * NukeLook(), 0.0, 1.0))))},
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
 		{NameCloudWindDirection, FLinearColor(F(FMath::Cos(To)), F(FMath::Sin(To)), F(A[P::CloudWindKt] * 0.514444), 0.f)},
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},
