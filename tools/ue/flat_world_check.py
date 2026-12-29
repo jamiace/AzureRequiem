@@ -8,7 +8,7 @@
   5. 天空怎麼接：0 度剛好是大氣的海平線、越高越高不回頭、頭頂不動、夜空底光兩處相同
   先跑一次自我測試：故意塞進幾種彎曲的寫法，抓不到就算失敗
 """
-import math, os, re, subprocess, sys, tempfile
+import math, os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 EXT = (".py", ".h", ".cpp", ".ush", ".usf", ".json", ".sh", ".slang", ".ini", ".cs", ".inc", ".hlsl")
 SKIP = ("tools/ue/flat_world_check.py", "ue/Source/AzureRequiem/Sim/AzrSimData.generated.h", "ue/Source/AzureRequiem/Flight/AzrFlightData.generated.h")      # 後兩份是網頁版匯出的飛行數據
@@ -135,6 +135,7 @@ int main() {
 
 def sea():
     print("== 4：海面")
+    if not shutil.which(os.environ.get("CXX", "g++")): print("  沒查：這台沒有 g++（Windows 打包時），雲端 commit 時會查"); return
     with tempfile.TemporaryDirectory() as t:
         for n in ("AzrOcean", "AzrOceanV2"):
             s = re.sub(r"^#include.*$", "", read("ue/Shaders/%s.ush" % n), flags=re.M).replace("[branch]", "").replace("[loop]", "")      # 給顯示卡編譯器的提示，C++ 看不懂；算法不變
