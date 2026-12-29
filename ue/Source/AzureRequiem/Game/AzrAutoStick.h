@@ -97,6 +97,7 @@ struct AutoStick
 	static constexpr double BankSpeed = .7;       // 滾轉最快每秒 40 度
 	static constexpr double BankAccel = .9;       // 滾轉加快、放慢每秒 52 度/秒
 	static constexpr double Nudge = .006;         // 每秒 .34 度以內的小偏差只用方向舵，不傾斜
+	static constexpr double SlowFrom = 170, SlowSpan = 30;      // 低於每秒 170 公尺開始補油門，140 全補；110 以下爬升放平
 	static constexpr double UpMax = .2, DownMax = .08;      // 機頭往上、往下最快幾弧度/秒（舊版 .2、.1）
 	/** 這一格手放開了（被震波掀翻）：接手時從當時的姿勢、桿子在中間重新開始，不要一放手完就突然打滿 */
 	void Release() { loose = true; }
@@ -113,6 +114,8 @@ struct AutoStick
 			Plan(p, az, pit);
 		}
 		throttle = Done() ? 0 : way[next].throttle;
+		// 一直爬升會把速度爬光、失速往下掉幾百公尺：慢下來就自己補油門，再慢就把爬升放平。平飛、轉彎的速度到不了這裡，油門照航點檔
+		const double slow = std::clamp((SlowFrom - s.speed) / SlowSpan, 0.0, 1.0), gentle = std::clamp((s.speed - SlowFrom + 2 * SlowSpan) / SlowSpan, .1, 1.0); throttle = std::max(throttle, slow);
 
 		// 前方那一點在左右幾度、上下幾度 → 沿圓弧過去要轉多快、爬多快
 		const double v = std::max(s.speed, 60.0); const SmoothPath::Pt q = At(v * Look);
@@ -120,7 +123,7 @@ struct AutoStick
 		if (std::fabs(off) > 2.6 && off * side < 0) off = side; side = off;      // 幾乎在正後方：認定一邊轉，不要左右換
 		const double turn = std::clamp(2 * v / d * (std::fabs(off) < kPi / 2 ? std::sin(off) : std::copysign(1.0, off)), -TurnMax, TurnMax);
 		// 高度：機頭照曲線前面一點的坡度，加上把高度差慢慢收回來
-		const double miss = At(0).h - p.z, slope0 = Slope(v * Early), slope1 = Slope(v * (Early + 1)), climb = std::clamp(slope0 + std::clamp(miss / (v * 4), -.15, .15), -.6, .6), rise = std::clamp((slope1 - slope0) + (climb - pit) * Chase, -DownMax, UpMax);
+		const double miss = At(0).h - p.z, slope0 = Slope(v * Early), slope1 = Slope(v * (Early + 1)), climb = std::clamp(slope0 + std::clamp(miss / (v * 4), -.15, .15), -.6, .6 * gentle), rise = std::clamp((slope1 - slope0) + (climb - pit) * Chase, -DownMax, UpMax);
 		up += (rise - up) * std::min(dt * 4, 1.0); lift += (up - lift) * std::min(dt * LiftK, 1.0);
 
 		// 該斜多少：平飛的份量加上爬升、轉彎要的，合起來的方向
