@@ -24,7 +24,7 @@ constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .
 static_assert(UE_ARRAY_COUNT(CoreColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(CoreAlpha) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloAlpha) == int32(azr::HudColor::Count));
 constexpr float HaloWidth = 4.5f, TextHalo = 5.5f;      // 光暈比線寬多少；字的光暈描邊多粗（一半在字外面）
 constexpr float GlowBlur[] = {9, 4};      // 發光：抄網頁版 textGlow()，同色模糊兩層，寬 9 和 4
-constexpr float WideBlur = 24, WideGain = .3f;      // 中央的警告字再加一層寬的光（導演 12-28「發光質感要加強」；寬度和濃度是【提案】）
+constexpr float WideBlur = 24, WideGain = .3f;      // 中央的警告字再加一層寬的光（導演 12-28「發光質感要加強」；寬度和濃度是【提案】）。和前兩層取大的那個，不相加：貼著字的地方才會跟網頁版一樣亮，字縫不會被填滿
 FLinearColor Tint(const FColor& C, double A) { FLinearColor L = FLinearColor::FromSRGBColor(C); L.A = float(A); return L; }
 
 /** 寬 2*Half 的線模糊兩層之後，離中線 D、超出線頭 E 的地方多濃 */
@@ -52,7 +52,7 @@ struct FProfile
 struct FLineMesh
 {
 	TArray<FSlateVertex> V; TArray<SlateIndex> Ix; const FSlateRenderTransform& Tr; int32 Prev = -1;
-	explicit FLineMesh(const FSlateRenderTransform& InTr) : Tr(InTr) { V.Reserve(16384); Ix.Reserve(65536); }
+	explicit FLineMesh(const FSlateRenderTransform& InTr) : Tr(InTr) { V.Reserve(32768); Ix.Reserve(131072); }
 
 	void Row(const FProfile& F, int32 R, const FVector2f& P, const FVector2f& Left, const FVector2f& Right, float LeftMax, float RightMax, const FColor& C, float A)
 	{
@@ -65,7 +65,7 @@ struct FLineMesh
 		}
 		if (Prev >= 0)
 		{
-			const int32 I0 = Ix.AddUninitialized(6 * (2 * N - 1)); SlateIndex* X = Ix.GetData() + I0;      // 先加長再取位址：寫成一行會先取到舊位址，索引超過預留的 65536 個、陣列搬家那一格就畫出一條橫過畫面的雜線
+			const int32 I0 = Ix.AddUninitialized(6 * (2 * N - 1)); SlateIndex* X = Ix.GetData() + I0;      // 先加長再取位址：寫成一行會先取到舊位址，索引超過預留的個數、陣列搬家那一格就可能畫出一條橫過畫面的雜線
 			for (int32 I = 0; I + 1 < 2 * N; I++, X += 6) { X[0] = X[3] = SlateIndex(Prev + I); X[1] = SlateIndex(Prev + I + 1); X[2] = X[4] = SlateIndex(At + I + 1); X[5] = SlateIndex(At + I); }
 		}
 		Prev = At;
@@ -135,7 +135,7 @@ void SAzrFlightHud::PaintText(const FGeometry& G, FSlateWindowElementList& Out, 
 	for (const float R : {20.f, 15.f, 11.f, 8.f, 6.f, 4.f, 3.f, 2.f, 1.f})
 	{
 		const int32 Ring = FMath::RoundToInt(R * K); if (Ring < 1 || Ring >= Last || (R > 8 && !bWide)) continue; Last = Ring;
-		const float Half = Px * .06f, D = Half + Ring - .5f * K, Wide = bWide ? WideGain * .5f * std::erfc((D - Px * .3f) / (WideBlur * K / 2 * UE_SQRT_2)) : 0, Want = (1 - (1 - Blurred(Half, D, -1e6f, K)) * (1 - Wide)) * float(T.alpha) * CoreAlpha[C]; if (HaloAlpha[C] > 0) Outline(Ring, CoreColor[C], 1 - (1 - Want) / (1 - Have)); Have = Want;      // 筆畫寬約字高的 .09
+		const float Half = Px * .06f, D = Half + Ring - .5f * K, Wide = bWide ? WideGain * .5f * std::erfc((D - Px * .3f) / (WideBlur * K / 2 * UE_SQRT_2)) : 0, Want = FMath::Max(Blurred(Half, D, -1e6f, K), Wide) * float(T.alpha) * CoreAlpha[C]; if (HaloAlpha[C] > 0) Outline(Ring, CoreColor[C], 1 - (1 - Want) / (1 - Have)); Have = Want;      // 筆畫寬約字高的 .09
 	}
 	if (HaloAlpha[C] > 0) Outline(FMath::Max(1, FMath::RoundToInt(FMath::Max(3.f, TextHalo * K) / 2)), HaloColor[C], HaloAlpha[C] * T.alpha);
 	Font.OutlineSettings = FFontOutlineSettings::NoOutline; Draw(Layer + 1, 0, Tint(CoreColor[C], T.alpha * CoreAlpha[C]));
@@ -194,10 +194,27 @@ int32 SAzrFlightHud::PaintList(const FGeometry& G, FSlateWindowElementList& Out,
 	return Layer + 3;
 }
 
+/** 網頁版是後製著色器裡改顏色，這裡用一張 24×14 格、每個角自己有濃度的網格蓋上去：不多畫全螢幕的圖 */
+void SAzrFlightHud::PaintFeel(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer) const
+{
+	constexpr int32 Nx = 24, Ny = 14; const FVector2f Sz(G.GetLocalSize()); const float Asp = Sz.X / FMath::Max(1.f, Sz.Y); const FSlateRenderTransform Tr = G.GetAccumulatedRenderTransform(); TArray<FSlateVertex> V; TArray<SlateIndex> Ix;
+	const auto Ease = [](double A, double B, double X) { const double T = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return T * T * (3 - 2 * T); };
+	for (int32 Y = 0; Y <= Ny; Y++) for (int32 X = 0; X <= Nx; X++)
+	{
+		const double Qx = (double(X) / Nx - .5) * Asp * .62, Qy = double(Y) / Ny - .5, D = Qx * Qx + Qy * Qy, Dark = Ease(.06, .42, D) * .14 * FMath::Min(1.0, Danger * 10), Hot = Ease(.08, .40, D) * Danger * .8;      // 畫面變成 色×(.55,.12,.10)＋(.30,.015,.01)
+		const double A = 1 - (1 - Dark) * (1 - Hot), H = A > 1e-4 ? Hot / A : 0; const FColor C(uint8(255 * .375 * H), uint8(255 * .019 * H), uint8(255 * .0125 * H), uint8(255 * A + .5));
+		V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, FVector2f(Sz.X * X / Nx, Sz.Y * Y / Ny), FVector2f(.5f, .5f), FVector2f(1, 1), C));
+		if (X < Nx && Y < Ny) { const int32 I = Y * (Nx + 1) + X; for (const int32 K : {I, I + 1, I + Nx + 2, I, I + Nx + 2, I + Nx + 1}) Ix.Add(SlateIndex(K)); }
+	}
+	FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("GenericWhiteBox")), V, Ix, nullptr, 0, 0);
+	if (Flash > .002 || bWarm) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(1, .86f, .66f, float(FMath::Max(Flash, .002))));      // 網頁是加上去，這裡是蓋過去，亮的地方會淡一點
+}
+
 int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AzrHudPaint);
 	const float K = float(G.GetLocalSize().Y / 1080.0); if (K <= 0) return Layer;
+	if (Danger > .002 || Flash > .002 || bWarm) PaintFeel(G, Out, Layer);
 	if (bWarm && List.Empty())      // 幾乎看不見地畫一次，字型貼圖就做好了
 	{
 		const auto Make = [&](const char* S, double Px, azr::HudColor C) { azr::HudText T; T.s = S; T.x = 100; T.y = 100; T.px = Px; T.col = C; T.align = -1; T.alpha = .004; PaintText(G, Out, Layer, T, K); };
@@ -207,11 +224,11 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 		Make("ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789%", 25, azr::HudColor::BandText); Make("0123456789 READYSTHIPMCF.s×", 15, azr::HudColor::List); Make("HITS 0123456789", 20, azr::HudColor::Hud);
 		Make("MISSILE ALERT", 30, azr::HudColor::Alert); Make("WARNING", 28, azr::HudColor::Alert); Make("CRITICAL", 22, azr::HudColor::Alert); Make("OUT OF AREA 0123456789", 24, azr::HudColor::Alert); Make("RETURN TO COMBAT AREA", 22, azr::HudColor::Warn);
 		Make("TIME: SCORE TARGET <> + 0123456789 ABDFHJKLNPQUVWXYZ-", 26, azr::HudColor::Hud); Make("NESWADCFTOYRMBPI 0123456789:", 18, azr::HudColor::Hud); Make("NESW", 22, azr::HudColor::Hud); Make("0123456789 AREMP", 18, azr::HudColor::Dim); Make("MISSION ACCOMPLISHED FAILED", 25, azr::HudColor::White);
-		Make(TCHAR_TO_UTF8(TEXT("晴多雲陰雨雷霧超級好天氣")), 18, azr::HudColor::Hud); Make("DAMAGE COCKPITFUSELAGEWINGTAILPROXIMITYBURSTDIRECTHIT熱焰彈誘開了來襲飛彈", 22, azr::HudColor::White);
+		Make(TCHAR_TO_UTF8(TEXT("晴多雲海陰雨雷霧超級好天氣")), 18, azr::HudColor::Hud); Make("DAMAGE COCKPITFUSELAGEWINGTAILPROXIMITYBURSTDIRECTHIT熱焰彈誘開了來襲飛彈", 22, azr::HudColor::White);
 	}
 	if (List.Empty()) return Layer;
 	const FSlateBrush* Solid = FCoreStyle::Get().GetBrush("WhiteBrush");
-	FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, Tint(FColor(0, 7, 4), .2));      // 網頁版：整體畫面壓暗一點，凸顯 HUD 的發光感
+	FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, Tint(FColor(0, 7, 4), .2 * (1 - Bleach)));      // 網頁版：整體畫面壓暗一點，凸顯 HUD 的發光感。核爆閃光那一下不壓，不然全白只會是灰的
 	for (const azr::HudLayer& R : List.layers)      // 雷達：只在自己的框裡
 	{
 		Out.PushClip(FSlateClippingZone(G.ToPaintGeometry(FVector2f(float(R.x1 - R.x0) * K, float(R.y1 - R.y0) * K), FSlateLayoutTransform(FVector2f(float(R.x0) * K, float(R.y0) * K)))));

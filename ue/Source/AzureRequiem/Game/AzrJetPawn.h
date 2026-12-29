@@ -37,6 +37,10 @@ private:
 	void Respawn(bool bRandom);
 	/** 進、出打靶場（暫停選單「打靶場」，網頁版 src/game/Range.ts）。出來回到進去之前的位置和彈藥 */
 	void ToggleRange();
+	void ToggleBattle();
+	void CrashNow();
+	bool SimOnce();
+	void SkipAhead();
 	/** -AzrGunTest：把該按的鍵變成手把報告或鍵盤事件 */
 	void GunTestTick(double Dt, uint8* PadReport);
 	void ReadKeys(float Dt);
@@ -55,6 +59,7 @@ private:
 	void FadeIn(double Real);
 	void AimCrash();
 	void PickCrashEye();
+	double DeadWait() const { return Fight == EAzrFight::Battle ? FAzrCombat::EndSec : 5; }      // 空戰：等 MISSION FAILED 演完再重來。網頁版接著是戰果報告，這裡還沒有那一頁【提案】
 	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
 	void FadeDead(double Dt);
@@ -91,6 +96,7 @@ private:
 	UPROPERTY() TObjectPtr<class AAzrBoom> Boom;      // 撞地、墜毀的爆炸、受損冒煙、震波
 	FVector CrashAt = FVector::ZeroVector; TArray<FVector> CrashTo; double CrashMove = -1;      // 火球中間、可以退去的地方、第幾秒開始退（-1＝還在等顯示卡回答）
 	FVector CrashEye = FVector::ZeroVector;      // 墜毀後鏡頭要退到的地方（北、東、上，公尺）
+	TArray<FVector> ScoutAt; int32 ScoutNow = 0, ScoutWait = -1, ScoutPick = 0; double ScoutBest = -1; void ScoutBegin(); bool Scouting();      // 空戰開打前找沒有雲的高度：可以去的地方（北、東、高）、正在問第幾個、等了幾格（-1＝還沒問）、目前最好的
 	double Revive = 0; bool bBlack = false; TSharedPtr<class SImage> Curtain;      // 重飛後還要幾秒才全亮；現在蓋著黑幕
 	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
@@ -112,11 +118,12 @@ private:
 	TArray<float> FrameMs;
 	azr::StickOut Was, PadNow;
 	FAzrCombat Combat; azr::CombatKeys Trigger;      // 機砲、飛彈、鎖定、標靶
-	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
-	azrjet::GunTest Gunner; int32 GunMode = 0; bool bInRange = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
+	struct FAway { azr::AircraftState Air; double Hull; FVector4d Start; EAzrFight Fight; }; TOptional<FAway> Away; double DeadAcc = 0;      // Away：進打靶場之前的飛機
+	azrjet::GunTest Gunner; int32 GunMode = 0; EAzrFight Fight = EAzrFight::Free; bool bAutoFly = false; FKey GunHeld;      // GunMode：1 手把、2 鍵盤
 	TArray<FString> BaseHelp; bool bHelpPinned = false;
 	azrjet::AutoStick Auto;      // -AzrAutoStick
 	double PadLost = 0, KeyLookX = 0, KeyLookY = 0, TestAt = -1;
+	bool bTestEye = FParse::Param(FCommandLine::Get(), TEXT("AzrTestEye")); TOptional<FTransform> TestEyeAt;      // 測試用的固定鏡頭
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(21000.0, 1000.0, 700.0, 195.0);      // 北、東、高（m）、方位【提案】。晴天那份雲前方 12 公里、左右 40 度低雲 0%，6 公里內沒有 200 m 以上的地，正面看得到島（原本的 −4064、5298 朝東有 85%，看起來像陰天）。700＝在雲底下；1,500 時晴天那份雲一開始就在雲裡（12-28 ROG 試玩）
@@ -131,6 +138,7 @@ private:
 	azr::FlightInputProcessor TestInput;      // 手把測試頁：和飛行用同一套解析，但不影響飛機
 	bool bTitle = false, bFrozen = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
 	double FlySeconds = 0, WeatherNext = 0, SongAt = -1, RumbleTest = -1, WallUntil = 0;      // 秒；負的＝沒有在做
+	int32 SongNow = -1; double SongLevel = 1;      // 飛行中正在放第幾號、音量幾倍；−1＝標題，不跟著戰況換
 	bool bPullUp = false, bHud = true;
 	bool bPaused = false, bReady = false;
 	azrload::Bar Load; double LoadStart = 0, LoadLast = 0, LoadWorst = 0; bool bLoadStuck = false;      // 讀取的進度

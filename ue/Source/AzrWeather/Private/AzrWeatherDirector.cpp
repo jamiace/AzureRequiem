@@ -3,6 +3,7 @@
 
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "AzrCloudPass.h"
 #include "Ground/AzrIslandActor.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -36,6 +37,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
+#include "UObject/LinkerInstancingContext.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/UnrealType.h"
@@ -307,6 +310,15 @@ AAzrWeatherDirector::AAzrWeatherDirector()
 	RealCloudMaterialPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/M_AzrCloudReal.M_AzrCloudReal"));
 	RealArtMPCPath = FSoftObjectPath(TEXT("/Game/AzrWeather/Materials/MPC_AzrCloudArt.MPC_AzrCloudArt"));
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	BlastPoint = CreateDefaultSubobject<UPointLightComponent>(TEXT("BlastPoint"));
+	BlastPoint->SetupAttachment(RootComponent);
+	BlastPoint->SetMobility(EComponentMobility::Movable);
+	BlastPoint->IntensityUnits = ELightUnits::Candelas;
+	BlastPoint->bUseInverseSquaredFalloff = true;
+	BlastPoint->AttenuationRadius = 1.2e7f;      // 120 km：網頁版沒有上限，這麼遠已經看不出來
+	BlastPoint->SpecularScale = 0.f;      // 海的反光自己算（AzrOceanV2.ush），引擎再加一條會重複
+	BlastPoint->SetCastShadows(false);
+	BlastPoint->SetVisibility(false);
 }
 
 AAzrWeatherDirector* AAzrWeatherDirector::Find(const UWorld* World)
@@ -1519,7 +1531,7 @@ int32 AAzrWeatherDirector::RandomSky()
 UTexture* AAzrWeatherDirector::SkyTexture(const TCHAR* Name) const
 {
 	bool bPerSky = false;      // 雜訊圖（VT_AzrRealShape）全部天空共用
-	for (const TCHAR* V : SkyVols) bPerSky |= FCString::Strcmp(V, Name) == 0;
+	for (int32 I = 0; I < 6; I++) if (FCString::Strcmp(SkyVols[I], Name) == 0) { bPerSky = true; if (SkyNow.IsValidIndex(I)) return SkyNow[I]; }
 	return LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *SkyPath(bPerSky ? SkySet : 0, Name), Name));
 }
 
@@ -1535,14 +1547,69 @@ void AAzrWeatherDirector::BindSky(UMaterialInstanceDynamic* Mid) const
 	}
 }
 
+// 顯示記憶體只留這次起飛的那份天空。兩份都留著會頂到上限，飛行中一直搬進搬出：約 5 秒頓一下、18 秒大頓一下（12-29 ROG）
+static TAutoConsoleVariable<int32> CVarSkyFree(TEXT("azr.SkyFree"), 1, TEXT("1＝換到別份天空後，把上一份的雲圖從顯示卡拿掉；0＝兩份都留著（比對用）"));
+
+// 打包後，雲圖上傳過顯示卡就不留在記憶體，原來那個物件拿掉以後叫不回來：再用到時，用新的名字從檔案重新載一份
+bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
+{
+	Out.Reset();
+	if (SkyOldN.Contains(N)) { for (int32 I = 0; I < SkyOld.Num(); I++) if (SkyOldN[I] == N) Out.Add(SkyOld[I]); return Out.Num() == 6; }      // 剛換下來、還沒拿掉：直接拿回來用
+	const bool bCopy = (SkyFreed >> N & 1) != 0; FString Pkg[6];
+	if (bCopy)
+	{
+		SkyCopies++;
+		for (int32 I = 0; I < 6; I++)
+		{
+			const FString From = SkyPath(N, SkyVols[I]); Pkg[I] = FString::Printf(TEXT("/Temp/AzrSky/%d_%s"), SkyCopies, SkyVols[I]);
+			FLinkerInstancingContext Ctx; Ctx.AddPackageMapping(FName(*From), FName(*Pkg[I]));
+			LoadPackageAsync(FPackagePath::FromPackageNameChecked(From), FName(*Pkg[I]), FLoadPackageAsyncDelegate(), PKG_None, INDEX_NONE, 0, &Ctx);
+		}
+		FlushAsyncLoading();
+	}
+	for (int32 I = 0; I < 6; I++)
+	{
+		UTexture* T = bCopy ? FindObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *Pkg[I], SkyVols[I])) : LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), *SkyPath(N, SkyVols[I]), SkyVols[I]));
+		if (!T) { UE_LOG(LogAzrWeather, Error, TEXT("第 %d 份天空的 %s 載不進來"), N, SkyVols[I]); return false; }
+		Out.Add(T);
+	}
+	return true;
+}
+
+void AAzrWeatherDirector::FreeOldSky()
+{
+	if (SkyFreeIn <= 0 || --SkyFreeIn > 0) return;
+	for (UTexture* T : SkyOld)      // 還在載入的拿不掉，之後才會自己跑進顯示記憶體，沒人用也沒人放（12-29 ROG 日落起飛）：等它載完
+	{
+		bool bBusy = T && (!T->GetResource() || T->HasPendingInitOrStreaming() || !T->IsFullyStreamedIn());
+#if WITH_EDITOR
+		bBusy |= T && T->IsDefaultTexture();
+#endif
+		if (bBusy) { SkyFreeIn = 1; return; }
+	}
+	FlushRenderingCommands(); double MB = 0;
+	for (int32 I = 0; I < SkyOld.Num(); I++) if (UTexture* T = SkyOld[I]; T && T->GetResource())
+	{
+		MB += T->CalcTextureMemorySizeEnum(TMC_AllMips) / 1048576.0; T->ReleaseResource();
+		if (!T->GetPathName().StartsWith(TEXT("/Temp/"))) SkyFreed |= 1u << SkyOldN[I];
+	}
+	UE_LOG(LogAzrWeather, Display, TEXT("上一份天空的雲圖已從顯示卡拿掉，約 %.0f MB"), MB);
+	SkyOld.Reset(); SkyOldN.Reset();
+}
+
 bool AAzrWeatherDirector::ChooseSky(int32 N)
 {
 	if (N == SkySet) return true;
 	if (!HasSky(N)) { UE_LOG(LogAzrWeather, Error, TEXT("天空第 %d 份不完整（要 %s 等六張），照舊用第 %d 份"), N, *SkyPath(N, SkyVols[0]), SkySet); return false; }
 	UTexture* Old = nullptr;
 	if (!VolSunMat || !VolSunMat->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("AzrVolS")), Old)) { UE_LOG(LogAzrWeather, Error, TEXT("雲的材質還是舊的，換不了天空：重跑 build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）")); return false; }
-	SkySet = N; SkySerial++;
-	SkyMat = N == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
+	TArray<TObjectPtr<UTexture>> Next, Was = SkyNow;
+	if (Was.Num() == 0 && !LoadSky(SkySet, Was)) return false;
+	if (!LoadSky(N, Next)) return false;
+	for (int32 I = SkyOld.Num() - 1; I >= 0; I--) if (SkyOldN[I] == N) { SkyOld.RemoveAt(I); SkyOldN.RemoveAt(I); }
+	if (CVarSkyFree.GetValueOnGameThread() != 0) { for (UTexture* T : Was) { SkyOld.Add(T); SkyOldN.Add(SkySet); } SkyFreeIn = 10; }      // 海、飛機下一格才換接，等 10 格再拿掉
+	SkyNow = Next; SkySet = N; SkySerial++;
+	SkyMat = N == 0 && (SkyFreed & 1) == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
 	CloudPassTex.Reset(); CloudPassSun = nullptr; bCloudPassSunTried = bCloudPassSunCounted = false;
 	// 雲影圖整張重畫：等新的雲形載完才開始，不留舊影子
 	ShVol.Reset(); bShVolReady = false; ShHave = ShTile = 0; ShValid = 0.f; ShLastEl = 1e9; IcHave = IcTile = 0; IcValid = 0.f;
@@ -1558,6 +1625,7 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 // 自己的雲繪製步驟（AzrWeatherShaders/AzrCloudPass）：開著時，主畫面的雲不給引擎畫；海面倒影、雲影圖照舊由引擎算
 void AAzrWeatherDirector::PushCloudPass()
 {
+	FreeOldSky();
 	FAzrCloudPassInput In;
 	In.bOn = bTrueSunWas && AzrCloudPassWanted();
 	if (In.bOn && CloudPassTex.Num() == 0)
@@ -1600,7 +1668,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		if (W) if (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(W)); It) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
-		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire);
+		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
 		In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }

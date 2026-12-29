@@ -65,6 +65,13 @@ struct StoryRef {
   void afterFlight(double dt);
   void update(double dt);
   std::optional<PilotGoal> pilotGoal();
+  // ---- 沒有導演時（一般模式：settings.story = false）Tyrant 那一波的規則，對照 Director.ts 的 restrainTyrant、releaseTyrant、damageMul、onDestroyed。
+  //      Director 接好以後由它負責，這幾個欄位拿掉
+  Sim* sim = nullptr;
+  int cerbWave = -1;
+  bool released = false, nsCerb = false;
+  Aircraft* tyrant() const;
+  void releaseTyrant(Aircraft& ty);
   int cerberusAlive();                       // 第二關：0
   bool ravenOffLimits(const Aircraft& h);    // 第一關：false
 };
@@ -119,6 +126,7 @@ public:
   bool wave2Spawned() const { return wave >= 2; }
   double outOfAreaTimer = 0;
   bool godMode = false;
+  bool empLate = false;      // 核爆頭 5 秒干擾只剩一成多，讓人看清楚火球，7 秒恢復（導演 12-29 准的第 9 項；幾成、幾秒是【提案】）。預設關：和網頁版逐值比對用
   struct Cine { std::string name; std::vector<Aircraft*> target; std::string logo, title; double t0 = 0; std::vector<std::string> hold, sub; };
 private:
   std::optional<Cine> _cine;
@@ -173,7 +181,7 @@ private:
   std::set<Aircraft*> _mushHit;
   void updateMushrooms(double dt);
 public:
-  struct NukeWave { Vector3 p; double t; Aircraft* owner; const WeaponDefinition* def; double radius; std::set<int> hit, pushed; };
+  struct NukeWave { Vector3 p; double t; Aircraft* owner; const WeaponDefinition* def; double radius; std::set<int> hit, pushed; bool heard = false; /* 波前掃過鏡頭、響過了（main.ts nk.heard） */ };
   std::vector<NukeWave> nukeWaves;
   std::set<Aircraft*> blasted;
   void nukeStrike(const Vector3& pos, Aircraft& owner, const WeaponDefinition& def);
@@ -183,15 +191,19 @@ private:
   void capsized(GroundUnit& gu);
   bool nukeFreeze(Aircraft& ac);
 public:
+  /** 照翻滾的角速度把姿態轉 dt 秒（網頁版寫在 updateBlast 裡；玩家的姿態由外面算，所以分出來共用） */
+  static void Spin(FlightState& s, const Vector3& tumble, double dt);
+  /** 電磁干擾之後真正送進飛行模型的操縱量（網頁版寫在 step 裡） */
+  ControlInput nukeInput(Aircraft& ac, const ControlInput& raw, double dt);
   double nukeInterference(Aircraft& ac);
 private:
   struct EmpDrop { double until, next; std::string channel; /* 'throttle' | 'brake' */ };
   std::map<Aircraft*, EmpDrop> empPowerDropouts;      // 網頁版 WeakMap
-  void nukePowerDropout(Aircraft& ac, double strength);
+  std::string nukePowerDropout(Aircraft& ac, double strength);
   struct EmpGust { double end; Vector3 current, target; };
   std::map<Aircraft*, EmpGust> empGusts;
 public:
-  void nukeGust(Aircraft& ac, double dt);
+  const Vector3& nukeGust(Aircraft& ac, double dt);
   void stepDrone(double dt);
 private:
   void updateNukeWaves(double dt, bool bldOnly = false);

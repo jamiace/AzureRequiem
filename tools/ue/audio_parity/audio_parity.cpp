@@ -9,7 +9,14 @@ int main(int argc, char** argv)
 	if (argc < 4) return 2; auto Read = [](const char* p) { std::ifstream f(p, std::ios::binary); return std::vector<char>(std::istreambuf_iterator<char>(f), {}); };
 	azrsnd::Mixer m; const auto b = Read(argv[1]), w = Read(argv[2]); if (!m.bank.Read(reinterpret_cast<const uint8_t*>(b.data()), b.size()) || w.size() < 48000) { std::puts("讀不到檔案"); return 2; }
 	constexpr int SR = 48000, B = 768; m.Init(SR); m.chunk = B; const int N = int(w.size() / 8); std::vector<float> o(size_t(N) * 2 + 2 * B); const float* web = reinterpret_cast<const float*>(w.data());
-	for (int n = 0; n * B < N; n++)
+	const bool fight = argc > 4; using P = azrsnd::Play; if (fight) m.fixed = true;      // 第 5 個參數隨便給一個：比戰鬥那一段（web_fight.f32）
+	struct Q { double t; azrsnd::Cue c; }; const std::vector<Q> cues = {{2, {P::Launch}}, {3, {P::GunFar, 400, .5}}, {6.5, {P::Explosion, 800, -.6}}, {8, {P::ExplBig, 1500, .3}}, {10, {P::ExplHit, 200, 0}}, {11, {P::Spark, 60, .9}}, {11.5, {P::Flare}}, {12, {P::Select}}, {12.4, {P::Select2}}, {12.8, {P::SelectSp}}, {13.2, {P::Empty}}, {13.5, {P::Deny}}, {14, {P::Hit}}, {15, {P::HitMissile}}, {26, {P::Eml}}, {29, {P::Nuke, 0, 0, .8}}, {36, {P::Defeat}}, {38, {P::Victory}}, {40, {P::PassMissile, 90, -.8}}}; size_t next = 0;
+	if (fight) for (int n = 0; n * B < N; n++)
+	{
+		const double t = double(n) * B / SR; const auto on = [t](double a, double b) { return t >= a && t < b; }; azrsnd::State s; s.active = t < 34; s.gun = on(.5, 1.5); s.locking = on(3.5, 4.5); s.locked = on(4.5, 6); s.missile = on(16, 19); s.missileDist = t < 17 ? 5000 : t < 18 ? 2000 : 800; s.laser = on(22, 25); s.jetDist = on(19, 22) ? 100 : 1e9; s.jetClosing = 200; s.jetPan = -.5;
+		std::vector<azrsnd::Cue> q; while (next < cues.size() && t >= cues[next].t) q.push_back(cues[next++].c); m.Queue(q, s); m.Render(s, &o[size_t(n) * B * 2], B);
+	}
+	else for (int n = 0; n * B < N; n++)
 	{
 		const double t = double(n) * B / SR; const bool ab = t > 6 && t < 14; azrsnd::State s; s.active = t < 22; s.throttle = t < 3 ? .5 : t < 6 ? .8 : t < 14 ? 1 : .3; s.ab = ab; s.abLevel = ab ? std::min(1.0, (t - 6) / .8) : 0; s.speed = std::min(1.0, .4 + t * .03);
 		s.g = t > 9 && t < 12 ? 8 : 1; s.highG = t > 10 && t < 12; s.stall = t > 19 && t < 21; s.pullUp = t > 15 && t < 18; s.booms = t >= 8; m.Render(s, &o[size_t(n) * B * 2], B);

@@ -44,7 +44,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AzrWeather")
 	static int32 SaveMeshes(const FString& BinPath, const FString& Prefix = TEXT(""));
 
+	/** 其他飛機的機身材質（AzrPlanes.h）：光、天空、夜間月光跟自機同一組數字，一起給 */
+	void AddGuest(UMaterialInstanceDynamic* M) { Guests.Add(M); SkyBound = -1; }
+
 private:
+	friend class AAzrPlanes;      // 僚機的 F-14 用同一份關節和網格
 	struct FNode { FString Name; int32 Parent = -1; FVector Pos = FVector::ZeroVector; FQuat Rest = FQuat::Identity; FVector Axis = FVector::UpVector; azrw::plane::RigPart Part; double Deg = 0; TArray<int32> Mats; };
 	struct FMat { FString Name, Tex; int32 Kind = 0; float Rough = 1, Opacity = 1; };
 	static bool ReadBin(const FString& Path, TArray<FMat>& Mats, TArray<FNode>& Nodes, TFunction<void(int32, const TArray<FIntVector>&, const float*, int32, const uint32*, int32)> OnMesh);
@@ -56,11 +60,13 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Mids;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Guests;
 	UPROPERTY() TObjectPtr<USceneCaptureComponentCube> EnvCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> EnvFaceCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> EnvFaceRT;
 	void StepEnv(const FVector& At);      // 四周實景每格更新一面
+	bool bEnvFresh = true, bEnvWarmed = false;      // 換位置後還沒清掉舊的混色；開場那 60 格拍滿過沒有
 	int32 EnvFace = -1, EnvWarm = 0, EnvStep = 0, EnvDense = 0;      // EnvDense：四周變得快，還要密集拍幾格
 	TSharedPtr<struct FAzrEnvHistory, ESPMode::ThreadSafe> EnvHistory;
 	bool bNoTransVolume = false;

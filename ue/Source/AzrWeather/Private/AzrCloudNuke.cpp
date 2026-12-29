@@ -4,22 +4,25 @@
 #include "AzrCloudPass.h"
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/PointLightComponent.h"
 #include "Core/AzrCloudDisturb.h"
+#include "Core/AzrNukeShow.h"
 #include "Core/AzrWebSkyBlend.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrDisturb, Log, All);
 
 namespace
 {
-constexpr double kCloudBaseM = 1100.0;      // 固定立體雲的雲底（m）：衝擊波推到這個高度才開始有洞
+constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒走 700 m 以上：立體陽光 1 秒更新一輪、雲影和天空拍攝 2 秒，之後立體陽光 2 秒、另外兩樣照平常 3 秒（洞邊每秒 500 m 以下）。原本不管多久都每格趕著做，一格多 16 毫秒【提案】
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
-TAutoConsoleVariable<bool> CVarFold(TEXT("azr.Nuke.Fold"), false, TEXT("【提案】洞邊的雲不要橫向拉長；0＝完全照網頁版"));
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
+TAutoConsoleVariable<float> CVarNukeRate(TEXT("azr.Nuke.Rate"), 1.f, TEXT("拍照核對用：引爆 20 秒以後走快幾倍（整朵要 150 秒才散完，雲端拍一格約 5 秒）；1＝照真的時間"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
 TAutoConsoleVariable<float> CVarFlow(TEXT("azr.CloudFlow"), 0.f, TEXT("雲隨時間慢慢變形（依據見 tools/ue/cloud_flow/README.md）：1＝照真實時間、大於 1＝快幾倍；0＝關。導演還沒看過，預設關"));
@@ -36,14 +39,16 @@ bool InFront(const UObject* Ctx, double Km, double AltM, FVector& Out)
 	return true;
 }
 
-FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前方放一顆測試核彈：azr.Nuke [前方幾公里，預設 25] [離海面幾公尺，預設 500]；azr.Nuke clear＝全部拿掉"),
+FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前方放一顆測試核彈：azr.Nuke [前方幾公里，預設 25] [離海面幾公尺，預設 500] [幾秒後，預設 0]；azr.Nuke clear＝全部拿掉"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World);
 		if (!Dir) { UE_LOG(LogAzrDisturb, Warning, TEXT("azr.Nuke：這個關卡沒有天氣導演")); return; }
 		if (Args.Num() > 0 && Args[0] == TEXT("clear")) { Dir->ClearCloudNukes(); return; }
-		FVector P;
-		if (InFront(Dir, Args.Num() > 0 ? FCString::Atod(*Args[0]) : 25.0, Args.Num() > 1 ? FCString::Atod(*Args[1]) : 500.0, P)) Dir->AddCloudNuke(P);
+		const double Km = Args.Num() > 0 ? FCString::Atod(*Args[0]) : 25.0, Alt = Args.Num() > 1 ? FCString::Atod(*Args[1]) : 500.0, Wait = Args.Num() > 2 ? FCString::Atod(*Args[2]) : 0.0;
+		const auto Go = [Km, Alt, At = TWeakObjectPtr<AAzrWeatherDirector>(Dir)]() { FVector P; if (At.IsValid() && InFront(At.Get(), Km, Alt, P)) At->AddCloudNuke(P); };
+		FTimerHandle H;
+		if (Wait > 0.0) World->GetTimerManager().SetTimer(H, Go, float(Wait), false); else Go();
 	}));
 }
 
@@ -86,6 +91,8 @@ void AAzrWeatherDirector::UpdateCloudLamps()
 		const double Reach = L.Range > 0.0 ? FMath::Max(900.0, L.Range * 6.0) : 0.0;
 		LampAt[I] = FVector4f(float(L.Pos.Y / 100.0 - WindOffsetYM), float(L.Pos.X / 100.0 - WindOffsetXM), float(L.Pos.Z / 100.0), float(FMath::Max(1200.0, Reach * 1.5)));
 		Lamp[I] = FVector4f(L.Rgb.R, L.Rgb.G, L.Rgb.B, 0.f) * 3.f;      // 3＝uSeaPLGain
+		SeaAt[I] = FLinearColor(float(L.Pos.X / 100.0), float(L.Pos.Y / 100.0), float(L.Pos.Z / 100.0), float(Reach));
+		SeaRgb[I] = L.Rgb * float(3.0 * DisplayWhite());
 	}
 	CloudLamps.Reset();
 }
@@ -111,31 +118,39 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	}
 
 	const bool bWas = bDisturb;
-	bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
+	bWarmNuke = bWarmDisturb; bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
-	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
+	DisFireAt = DisFire = FVector4f(0, 0, 0, 0); BlastEn = FVector2f(0.f, 0.f);
 	int32 Slot = 0;
-	float Best = 0.f;
+	double Best = 0.0, Lit = 1;
+	DisturbSec = 2.f;
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;      // X＝北、Y＝東
 	for (FCloudNuke& N : CloudNukes)
 	{
-		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
+		if (Hold >= 0.f) N.Age = Hold; else N.Age += N.Age > 20.0 ? Dt * CVarNukeRate.GetValueOnGameThread() : Dt;
+		if (N.Age < kPaceFastS) DisturbSec = 1.f;
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
-		if (Slot < 2 && azrw::NukeDisturb(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, kCloudBaseM, N.Age, D))
+		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
-			DisB[Slot++] = FVector4f(D.b[0], D.b[1], CVarFold.GetValueOnGameThread() ? -D.b[2] : D.b[2], D.b[3]);
+			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
 			bDisturb = true;
 		}
-		float Z, Rgb[3];      // 好幾顆時只算最亮的那一顆（同網頁版）
-		if (azrw::NukeFire(N.Alt, N.Age, Z, Rgb) && Rgb[0] > FMath::Max(Best, 1e-4f))
+		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）
+		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())))) || En[0] + En[1] < 0.001f) continue;
+		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
+		if (Score > Best)
 		{
-			Best = Rgb[0];
+			Best = Score; Lit = 1.0;      // 海、島、飛機和雲都照足（導演 12-29 准的第 2 項；之前 .8 秒後壓到兩成，整張地圖看不出被照亮）；遠方的天空另外在 AzrP_BlastSky 壓低
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
-			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
+			const double Far = FVector::Dist(FVector(N.East, N.North, N.Alt), FVector(Eye.Y, Eye.X, Eye.Z)), Up = azrw::NukeExposure(N.Age, Far, 0) / azrw::NukeExposure(N.Age, Far, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))));
+			DisFire = FVector4f(FVector3f(Rgb[0], Rgb[1], Rgb[2]) * float(Up), 0.f); BlastEn = FVector2f(En[0], En[1]) * float(Up);
 			bDisturb = true;
 		}
 	}
+	UpdateBlastLight(Lit);
 	PushNukeShow();
 	CloudNukes.RemoveAll([](const FCloudNuke& N) { return azrw::NukeOver(N.Age); });
 
@@ -152,13 +167,53 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	FlowSent = FlowT;
 }
 
+double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
+{
+	double Most = 0.0;
+	for (const FCloudNuke& N : CloudNukes)
+	{
+		const double C[3] = {CamM.Y - N.East, CamM.X - N.North, CamM.Z}, P[3] = {AtM.Y - N.East, AtM.X - N.North, AtM.Z};
+		Most = FMath::Max(Most, azrw::NukeCover(C, P, N.Alt, N.Age));
+	}
+	return Most;
+}
+
+// 核爆照海、照天空、照機體和島（網頁版 BlastLight.ts、WorldView.ts 的 setBlastLight）。NukeFire 給的是合起來的顏色，先拆回閃光和餘光兩份
+void AAzrWeatherDirector::UpdateBlastLight(double Lit)
+{
+	const double White = DisplayWhite();
+	BlastRgb = FLinearColor(DisFire.X, DisFire.Y, DisFire.Z, 0.f) * float(White * Lit);
+	BlastAt = FLinearColor(float(DisFireAt.Y + WindOffsetXM), float(DisFireAt.X + WindOffsetYM), DisFireAt.Z, -1.f);
+	const bool bOn = DisFire.X > 0.f;
+	if (BlastPoint->IsVisible() != (bOn || bWarmNuke)) BlastPoint->SetVisibility(bOn || bWarmNuke);
+	if (!bOn) { if (bWarmNuke) BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編
+	const double Flash = BlastEn.X / 14.0, Glow = BlastEn.Y / 1.1;
+	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
+	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
+	BlastPoint->SetLightColor(Col, false);
+	// 山的影子從爆心往外拉長：掛一張會往爆心走高度圖的材質。火球升高時影子跟著縮短、移動
+	if (!BlastShadeMid && IcHeight && !bBlastShadeTried)
+	{
+		bBlastShadeTried = true;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrBlastShade.M_AzrBlastShade")))
+		{
+			BlastShadeMid = UMaterialInstanceDynamic::Create(M, this); BlastShadeMid->SetTextureParameterValue(TEXT("AzrIcH"), IcHeight); BlastShadeMid->SetVectorParameterValue(TEXT("AzrIcBox"), FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f));
+			BlastPoint->SetLightFunctionMaterial(BlastShadeMid); BlastPoint->SetLightFunctionFadeDistance(1e9f); BlastPoint->SetLightFunctionDisabledBrightness(1.f);
+		}
+		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
+	}
+	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
+	BlastPoint->SetIntensity(float(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow) * White));      // 閃光那份收在 1.5e9：再亮，爆心下面的水面反光會超過半精度的上限，整片海死白、.7 秒那一格又整片恢復（ROG 12-29）；十幾公里外的島照樣是全白
+}
+
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
 void AAzrWeatherDirector::PushNukeShow()
 {
-	if (CloudNukes.Num() == 0 && !bNukeShown) return;
-	bNukeShown = CloudNukes.Num() > 0;
+	const bool bWarm = bWarmNuke && CloudNukes.Num() == 0; if (CloudNukes.Num() == 0 && !bNukeShown && !bWarm) return;
+	bNukeShown = CloudNukes.Num() > 0 || bWarm;
 	FAzrNukeInput In;
-	for (const FCloudNuke& N : CloudNukes) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});
+	for (const FCloudNuke& N : CloudNukes) if (N.Age < azrw::kNukeSmoke) In.Shots.Add({FVector(N.East, N.North, N.Alt), N.Age, 0.0});      // 煙散光以後只剩雲洞
+	if (bWarm) In.Shots.Add({FVector::ZeroVector, 1.0, 0.0, true});
 	const double El = SunState.elevationDeg, Az = FMath::DegreesToRadians(SunState.azimuthDeg), E = FMath::DegreesToRadians(El);
 	In.SunDir = FVector(FMath::Sin(Az) * FMath::Cos(E), FMath::Cos(Az) * FMath::Cos(E), FMath::Sin(E));
 	// 煙受的光、遠方霧、濕度：網頁版的天氣預設，加上隨太陽高度變暗的整段算式（AzrWebSkyBlend.h）。陰天、霧網頁版沒有，用多雲那組【提案】
@@ -166,6 +221,6 @@ void AAzrWeatherDirector::PushNukeShow()
 	const int32 To = Target().I(azrw::P::WeatherType);
 	const azrw::WebSmokeLook L = azrw::WebSkyBlendSmoke(Look(Blender.Active() ? BlendFromType : To), Look(To), Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, El);
 	const auto V = [](const azrw::Rgb& C) { return FVector3f(float(C.r), float(C.g), float(C.b)); };
-	In.SmokeSun = V(L.sun); In.SmokeAmb = V(L.amb); In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
+	In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
 	AzrSetNukes(In);
 }

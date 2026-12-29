@@ -3,7 +3,7 @@
 #pragma once
 #include "/Project/AzrWeather/AzrAircraftFx.ush"
 
-// Kind：同 AzrFxCore.h 的 Kind（0 煙、1 飄煙、2／3 小爆炸、4 主爆炸、5 貼地煙圈、6 火、7 火球），8 火星，9 曳光彈，10 飛彈尾焰（錐面），11 噴口光暈。回傳 rgb 已乘不透明度、a 擋掉多少背景
+// Kind：同 AzrFxCore.h 的 Kind（0 煙、1 飄煙、2／3 小爆炸、4 主爆炸、5 貼地煙圈、6 火、7 火球），8 火星，9 曳光彈，10 飛彈尾焰（錐面），11 噴口光暈，12 電磁砲，13 雷射，14 廣域爆炸彈的火球、15 引爆的大閃光、16 衝擊波球殼，17 焦痕，18 雷射點著的火苗。回傳 rgb 已乘不透明度、a 擋掉多少背景
 float4 AzrBoom_Cell(Texture2D T, SamplerState S, float2 Uv, float Cell, float Grid, float Frames, bool bLoop, float Texel)
 {
 	const float2 lu = clamp(Uv, 0.008, 0.992); const float c0 = floor(Cell), c1 = bLoop ? fmod(c0 + 1.0, Frames) : min(c0 + 1.0, Frames - 1.0), lod = max(log2(max(max(length(ddx(Uv)), length(ddy(Uv))) * Texel, 1e-4)), 0.0);
@@ -11,9 +11,66 @@ float4 AzrBoom_Cell(Texture2D T, SamplerState S, float2 Uv, float Cell, float Gr
 }
 // 水花、濃煙是一整團不透光的東西，曬到太陽時和白牆一樣亮（反照率 .95，正對太陽）；飛機的薄水氣才用 .5（AzrFx_MistLit）
 float3 AzrBoom_Lit(float3 V, TextureCube Env, SamplerState SE) { return AzrFx_MistAmb(V, Env, SE) + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (0.95 / 3.14159265); }
-float4 AzrBoom_Shade(float2 Uv, float2 KC, float A, float3 Col, float3 V, float White, Texture2D Puff, SamplerState SP, Texture2D Wisp, SamplerState SW, Texture2D ExA, SamplerState SA, Texture2D ExB, SamplerState SB, Texture2D ExBig, SamplerState SX, Texture2D Ball, SamplerState SF, TextureCube Env, SamplerState SE, float4 F0, float4 F1, float4 I0, float4 I1)
+// 網頁 fireballMesh 的雜訊
+float AzrBoom_H3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
+float AzrBoom_N3(float3 p)
+{
+	const float3 i = floor(p); float3 f = frac(p); f = f * f * (3.0 - 2.0 * f);
+	return lerp(lerp(lerp(AzrBoom_H3(i), AzrBoom_H3(i + float3(1, 0, 0)), f.x), lerp(AzrBoom_H3(i + float3(0, 1, 0)), AzrBoom_H3(i + float3(1, 1, 0)), f.x), f.y), lerp(lerp(AzrBoom_H3(i + float3(0, 0, 1)), AzrBoom_H3(i + float3(1, 0, 1)), f.x), lerp(AzrBoom_H3(i + float3(0, 1, 1)), AzrBoom_H3(i + 1.0), f.x), f.y), f.z);
+}
+float AzrBoom_Fbm(float3 p) { float a = 0.5, s = 0.0; [unroll] for (int i = 0; i < 4; i++) { s += a * AzrBoom_N3(p); p = p * 2.03 + float3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+float AzrBoom_H1(float x) { return frac(sin(x * 91.7) * 43758.5); }
+float AzrBoom_H2(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float AzrBoom_N2(float2 p) { const float2 i = floor(p); float2 f = frac(p); f = f * f * (3.0 - 2.0 * f); return lerp(lerp(AzrBoom_H2(i), AzrBoom_H2(i + float2(1, 0)), f.x), lerp(AzrBoom_H2(i + float2(0, 1)), AzrBoom_H2(i + 1.0), f.x), f.y); }
+// 電磁砲、雷射、焦痕、廣域爆炸彈。回傳 rgb＝網頁的顏色、a＝擋掉多少背景；bAdd：rgb 是要疊上去的光；Ember：焦痕中間還在發亮的顏色
+float4 AzrBoom_Heavy(float k, float2 Uv, float T, float A, float3 Col, float3 V, out bool bAdd, out float3 Ember)
+{
+	bAdd = true; Ember = 0.0;
+	if (k < 12.5)      // slugMat
+	{
+		const float s = Uv.x / max(Uv.y, 1e-4), e = saturate(1.0 - s * s), core = pow(e, 7.0), glow = pow(e, 1.8), halo = pow(e, 0.6), al = lerp(1.0, 0.12, saturate(T));
+		return float4((float3(1.0, 0.9, 0.62) * core * 2.4 + float3(0.35, 0.65, 1.0) * glow * 1.6 + float3(0.25, 0.5, 1.0) * halo * 0.45) * al * min(1.0, core * 1.5 + glow + halo * 0.3) * al * A, 0.0);
+	}
+	if (k < 13.5)      // beamMat：T＝離落點幾公尺，Col.r＝全長，Col.g＝時間
+	{
+		const float x = abs(Uv.x / max(Uv.y, 1e-4)), core = exp(-x * x * 160.0), inner = exp(-x * x * 20.0), halo = exp(-x * x * 4.0), t = Col.g;
+		const float flow = 0.75 + 0.25 * sin(T * 0.09 - t * 55.0) * sin(T * 0.023 + t * 9.0), tip = smoothstep(0.0, 6.0, T) * smoothstep(0.0, 4.0, Col.r - T + 0.5), p = A * (A < 0.999 ? 0.65 + 0.35 * AzrBoom_H1(floor(t * 40.0) + 3.0) : 1.0);
+		const float3 c = float3(1.0, 0.96, 0.93) * core * 2.2 + float3(1.0, 0.16, 0.1) * inner * 1.5 * flow + float3(0.8, 0.02, 0.08) * halo * 0.45; const float o = tip * p * (1.0 - smoothstep(0.65, 1.0, x));
+		return float4(c * (0.9 + 0.1 * AzrBoom_H1(floor(t * 60.0))) * o, clamp(inner * 0.7 + halo * 0.32, 0.0, 0.9) * o);
+	}
+	if (k > 16.5)      // 焦痕：T＝熱度，A＝焦黑，Col.r＝亂數
+	{
+		const float2 o = float2(Col.r * 37.0, Col.r * 91.0), p = Uv - 0.5; const float n = AzrBoom_N2(p * 7.0 + o) * 0.6 + AzrBoom_N2(p * 19.0 + o * 1.7) * 0.4, r = length(p) * 2.0 + (n - 0.5) * 0.55;
+		const float ch = 1.0 - smoothstep(0.55, 1.0, r), core = 1.0 - smoothstep(0.0, 0.65, r + (n - 0.5) * 0.3), glow = T * core * (0.45 + 0.75 * n);
+		Ember = lerp(float3(0.75, 0.1, 0.02), float3(1.0, 0.43, 0.16), saturate(T * T * core * 1.3)) * glow * 1.8; bAdd = false;
+		return float4(float3(0.045, 0.038, 0.032) * (0.7 + 0.6 * n), max(ch * A * (1.0 - smoothstep(0.0, 0.85, T)) * 0.88, min(1.0, glow)));
+	}
+	const float3 D = normalize(float3(Uv, Col.r)), G = D.yzx; const float dv = dot(D, V), mu = abs(dv);      // G：網頁的座標（東、上，南用北代替：只拿來取雜訊）
+	if (k > 15.5)      // 衝擊波球殼
+	{
+		const float rim = pow(1.0 - mu, 3.5), ang = length(G.xz) > 1e-4 ? atan2(G.z, G.x) : 0.0, el = asin(clamp(G.y, -1.0, 1.0)), streak = AzrBoom_N3(float3(ang * 22.0, el * 22.0, T * 2.0)) * 0.6 + AzrBoom_N3(float3(ang * 61.0, el * 61.0, 3.0)) * 0.4, a = A * (rim * (0.55 + 0.9 * streak) + 0.03 * streak);
+		return float4(lerp(float3(0.75, 0.9, 1.0), float3(1.0, 0.92, 0.78), rim) * a * a, 0.0);
+	}
+	if (k > 14.5) { const float g = pow(mu, 2.2) * A * (dv > 0.0 ? 1.0 : 0.5); return float4(float3(1.0, 0.86, 0.6) * g * 1.6 * g, 0.0); }      // 大閃光
+	const float n = AzrBoom_Fbm(G * 4.0 + float3(Col.b, -T * 1.6, T * 0.5)), n2 = AzrBoom_Fbm(G * 11.0 + float3(T * 1.3, Col.b, T)), heat = Col.g + (n - 0.5) + (n2 - 0.5) * 0.5;      // 火球：Col.g＝溫度，Col.b＝亂數
+	const float3 smoke = float3(0.34, 0.26, 0.2), red = float3(1.1, 0.28, 0.04), ora = float3(1.9, 0.75, 0.16), yel = float3(2.6, 1.9, 0.75), wht = float3(3.2, 3.0, 2.6); bAdd = false;
+	Ember = heat < 0.2 ? lerp(smoke, red, smoothstep(-0.1, 0.2, heat)) : heat < 0.5 ? lerp(red, ora, (heat - 0.2) / 0.3) : heat < 0.85 ? lerp(ora, yel, (heat - 0.5) / 0.35) : lerp(yel, wht, saturate((heat - 0.85) / 0.35));
+	return float4(Ember, A * smoothstep(-0.35, 0.05, heat));
+}
+float4 AzrBoom_Shade(float2 Uv, float2 KC, float A, float3 Col, float3 V, float White, Texture2D Puff, SamplerState SP, Texture2D Wisp, SamplerState SW, Texture2D ExA, SamplerState SA, Texture2D ExB, SamplerState SB, Texture2D ExBig, SamplerState SX, Texture2D Ball, SamplerState SF, Texture2D Flame, SamplerState SM, TextureCube Env, SamplerState SE, float4 F0, float4 F1, float4 I0, float4 I1)
 {
 	const float k = round(KC.x);
+	if (k > 17.5)      // 火苗：16 × 4 格，黑底，加亮
+	{
+		const float2 lu = clamp(Uv, 0.008, 0.992); const float c0 = floor(KC.y), c1 = fmod(c0 + 1.0, 64.0), lod = max(log2(max(max(length(ddx(Uv)), length(ddy(Uv))) * 90.0, 1e-4)), 0.0); const float2 g = float2(16.0, 4.0);
+		float3 tx = lerp(Flame.SampleLevel(SM, (float2(fmod(c0, 16.0), floor(c0 / 16.0)) + lu) / g, lod), Flame.SampleLevel(SM, (float2(fmod(c1, 16.0), floor(c1 / 16.0)) + lu) / g, lod), KC.y - c0).rgb;
+		tx *= 1.0 + 0.9 * smoothstep(0.5, 0.95, max(tx.r, tx.g) - tx.b * 0.35); return float4(AzrFx_Add(tx * Col * A * 1.25 * saturate(max(tx.r, max(tx.g, tx.b)) * A), V, White, Env, SE, F0, F1, I0, I1), 0.0);
+	}
+	if (k > 11.5)
+	{
+		bool bAdd; float3 Ember; const float4 h = AzrBoom_Heavy(k, Uv, KC.y, A, Col, V, bAdd, Ember); if (bAdd) return float4(AzrFx_Add(h.rgb, V, White, Env, SE, F0, F1, I0, I1), h.a);
+		const float3 lit = k > 16.5 ? AzrFx_Lin(h.rgb) * AzrBoom_Lit(V, Env, SE) : 0.0; return float4((lit + AzrTone_Inv(min(AzrFx_Lin(Ember), AzrTone_Cap(I1)), I0, I1) * White) * h.a, h.a);
+	}
 	if (k > 10.5)      // 噴口光暈：GameView.ts glowMat 的放射漸層 × #ff8a3a
 	{
 		const float r = length(Uv - 0.5) * 2.0; const float4 g = r < 0.25 ? lerp(float4(1.0, 1.0, 1.0, 1.0), float4(1.0, 0.745, 0.471, 0.75), r / 0.25) : r < 0.6 ? lerp(float4(1.0, 0.745, 0.471, 0.75), float4(1.0, 0.431, 0.118, 0.22), (r - 0.25) / 0.35) : float4(1.0, 0.431, 0.118, 0.22 * saturate((1.0 - r) / 0.4));

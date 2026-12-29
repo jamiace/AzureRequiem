@@ -1,6 +1,6 @@
 // src/combat/WeaponSystem.ts：兵裝（鎖定、機砲、飛彈、熱焰彈、戰術雷射、電磁砲）
 //   已實作：鎖定、機砲、飛彈、電磁砲、戰術雷射、熱焰彈、前置量、命中部位（tools/ue/weapon_parity_test.cpp 和網頁版逐格比對）。
-//   還沒接：特殊兵裝（kind == 'sw'，要等 SpecialWeapons.ts）、核彈的衝擊波（Sim.nukeStrike）、第三關隧道的近炸判斷；接的位置在 .cpp 用【待接】標出
+//   還沒接：特殊兵裝（kind == 'sw'，要等 SpecialWeapons.ts）、第三關隧道的近炸判斷；接的位置在 .cpp 用【待接】標出
 #pragma once
 #include "AzrSimTypes.h"
 

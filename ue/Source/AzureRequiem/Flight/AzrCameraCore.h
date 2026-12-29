@@ -16,10 +16,12 @@ class ChaseCamera {
 public:
   bool noseView = false;
   bool shakeEnabled = true;
+  double viewFov = 62;      // 平飛的直向視角。62＝網頁版；縮小時鏡頭往後退，飛機在畫面上的大小和位置不變，加速變寬的幅度等比縮小
   void Reset();
   CameraOut Update(double dt, const AircraftState& s, const AircraftDef& def, const FlightCommon& C, const CameraDef& cd,
                    double lookX, double lookY, const std::function<double(double, double)>& groundHeight, const V3* target = nullptr, bool trackHeld = false);      // target：選定的目標；trackHeld：△ 長按，看著它
   void AddShake(double a);
+  void HoldShake(double a) { shake = a > shake ? a : shake; }      // 核爆震波：震動拖著慢慢退
   /** 右搖桿把鏡頭轉開多少（弧度），同網頁版 lookAmount */
   double LookAmount() const { return std::hypot(lookYaw, lookPitch); }
 private:

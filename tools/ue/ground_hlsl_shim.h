@@ -59,6 +59,7 @@ inline float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
 inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float length(float2 a) { return std::sqrt(dot(a, a)); } inline float length(float3 a) { return std::sqrt(dot(a, a)); }
 inline float3 normalize(float3 a) { return a / length(a); }
+inline float3 reflect(float3 i, float3 n) { return i - n * (2.0f * dot(i, n)); }
 inline float radians(float d) { return d * 0.017453292f; }
 extern float g_ddx, g_fw;
 inline float2 ddx(float2) { return float2(g_ddx, 0); } inline float2 ddy(float2) { return float2(0, g_ddx); }
