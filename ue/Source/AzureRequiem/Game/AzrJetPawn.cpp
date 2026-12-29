@@ -680,7 +680,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	if (bTestEye && bReady)      // 測試用（-AzrTestEye）：鏡頭停在引爆那一刻的位置、對著爆心，飛機照飛但不畫；核爆每一版從同一個地方比
 	{
 		static const double Turn = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNukeDeg="), V); return V; }();
-		if (!TestEyeAt) TestEyeAt = FTransform(FRotator(TestFov < 45 ? -1 : -3, FVector(S.fwd.x, S.fwd.y, S.fwd.z).Rotation().Yaw + Turn, 0), FVector(P.x, P.y, P.z)); const FVector At = TestEyeAt->GetLocation();
+		if (!TestEyeAt) TestEyeAt = FTransform(FRotator(TestFov < 45 ? 0 : -3, FVector(S.fwd.x, S.fwd.y, S.fwd.z).Rotation().Yaw + Turn, 0), FVector(P.x, P.y, P.z)); const FVector At = TestEyeAt->GetLocation();
 		P = {At.X, At.Y, At.Z}; R = TestEyeAt->Rotator(); const FVector Fe = R.RotateVector(FVector::ForwardVector); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1};
 	}
 	VerticalFovDeg = bTestEye ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小

@@ -105,7 +105,7 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 		const float3 alb = lerp(float3(0.17, 0.10, 0.065), float3(0.325, 0.30, 0.275), saturate((N.u - 26.0) / 34.0));      // 剛燒完的煙是深的，冷了變灰褐
 		const float3 sun = L.sun * exp(L.air * (0.62 * exp(-p.z / 13.0)));      // 越高空氣越薄：日落時煙柱腳下是紅的，雲帽還是金的。整朵都用地面的陽光會變成一塊磚紅（推雲組 12-29 的圖）
 		float3 c = alb * (sun * (sh * 0.37 * (0.45 + 0.55 * ao)) + (L.sky * up + L.gnd * (1.0 - up) * 1.6) * ao * (0.70 + 0.55 * old));
-		c += NvFire(min(H.heat, lerp(3.0, 1.75, NvS(9.0, 19.0, N.t)))) * (1.5 * L.fire);      // 後段不再有單獨一塊特別白的斑
+		c += NvFire(min(H.heat, lerp(3.0, 1.75, NvS(9.0, 19.0, N.t))) * lerp(0.35, 1.0, keep)) * (1.5 * L.fire);      // 煙散到哪，光淡到哪      // 後段不再有單獨一塊特別白的斑
 		if (H.ground < 0.5) { const float3 v = float3(0.0, 0.0, N.H - N.a * 0.3) - p; const float q = dot(v, v); c += alb * float3(1.0, 0.60, 0.30) * (L.fire * min(N.heat, 2.4) * 0.8 * N.a * N.a / (q + N.a * N.a) * ao); }      // 火光照在自己的煙上
 		R.C += c * (al * R.T); R.T *= 1.0 - al; if (R.D == 0.0) R.D = t; t += st;
 	}

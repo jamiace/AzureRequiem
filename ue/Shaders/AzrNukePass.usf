@@ -94,7 +94,7 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	float T = 1.0, lit = 0.0; const float jit = frac(52.9829189 * frac(dot(I.Pos.xy, float2(0.06711056, 0.00583715))));
 	for (int k = 0; k < 10; k++)
 	{
-		const float3 p = p0 + dl * ((float(k) + 0.35 + 0.3 * jit) * st + from); const float up = p.y / hr; if (up < 0.0 || up > 1.3) continue;
+		const float3 p = p0 + dl * ((float(k) + 0.44 + 0.12 * jit) * st + from); const float up = p.y / hr; if (up < 0.0 || up > 1.3) continue;
 		const float r = length(p.xz); const float3 q = float3(p.x / r, p.y - K0.y * 0.012, p.z / r) + (r - 1.0) * float3(0.7, 0.0, 0.7);
 		const float big = AzrN_N3(q * 11.0 + 3.7), mid = AzrN_N3(q * 29.0 + K0.y * 0.10), fine = AzrN_N3(q * 78.0 - K0.y * 0.15), puff = big * 0.45 + mid * 0.35 + fine * 0.20;
 		const float x = (r - 1.0 - up * up * hr * 0.15 - (big - 0.5) * th * 0.7) / th, crest = 0.50 + 0.50 * AzrN_S(0.25, 0.80, big) + 0.30 * (mid - 0.5);      // 上緣跟著大團起伏，但整圈連著：最矮也有一半高（ROG 第 7 版破成一塊塊）
