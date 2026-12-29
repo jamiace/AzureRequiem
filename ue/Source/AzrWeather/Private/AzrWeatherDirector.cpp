@@ -1668,7 +1668,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		if (W) if (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(W)); It) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
-		In.BlastDust = BlastDust; In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
+		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
 		In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }

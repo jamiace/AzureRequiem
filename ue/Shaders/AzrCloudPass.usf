@@ -88,11 +88,12 @@ float4 DisA1;
 float4 DisB1;
 float3 DisFireAt;
 float3 DisFire;
+float DisFireW;      // 夜裡把雲裡的火光照曝光縮小（1＝白天、日落）
 float4 LampAt[4];
 float4 Lamp[4];
 int LampN;
 static int AzrPDisAll = 0;      // 真的有幾顆。AzrDisN 在碰不到事件的那一段會暫時設成 0，那裡就跟沒有核彈時一樣省
-void AzrP_Dis() { AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrPDisAll = AzrDisN; AzrDis_SetFire(DisFireAt, DisFire); AzrDisLampN = LampN; UNROLL for (int i = 0; i < 4; i++) { AzrDisLampAt[i] = LampAt[i]; AzrDisLamp[i] = Lamp[i].rgb; } }
+void AzrP_Dis() { AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrPDisAll = AzrDisN; AzrDis_SetFire(DisFireAt, DisFire * DisFireW); AzrDisLampN = LampN; UNROLL for (int i = 0; i < 4; i++) { AzrDisLampAt[i] = LampAt[i]; AzrDisLamp[i] = Lamp[i].rgb; } }
 // 要看到很遠的地方（往太陽一路走出去）：暫時全部打開，算完放回去
 #define AZRP_DISALL(K) const int DisWas = AzrDisN; if (K) AzrDisN = AzrPDisAll;
 #define AZRP_DISBACK AzrDisN = DisWas;
@@ -1028,7 +1029,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AzrVolSunPt o = AzrP_LitAt(q, pl, pit, Six, dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin, d, th);
 #if AZR_DISTURB
 			// 核爆火光。遠到最多也不到天光千分之四的地方看不出來，不算
-			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
+			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * DisFireW * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
 			if (LampN > 0) o.Sky += AzrVol_Lamps(q);      // 爆炸、飛彈尾焰
 #endif
 			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0;
