@@ -72,9 +72,17 @@ def numbers(rec):
 NAME = {"install_mb": ("裝好", "MB"), "download_mb": ("下載", "MB"), "first_sec": ("第一次開到能飛", "秒"), "second_sec": ("第二次開到能飛", "秒"), "slowest_sec": ("最慢的單一著色器", "秒"), "peak_commit_mb": ("整個遊戲記憶體最高", "MB"), "vram_mb": ("顯示記憶體最高", "MB"), "fps": ("平飛每秒幾張", "張"), "compile_mem_mb": ("編譯多吃的記憶體", "MB"), "shaders_most": ("要編幾個", "個"), "compile_sec": ("編多久", "秒"), "frame_p99_ms": ("平飛每一百張裡最慢那張", "毫秒"), "frame_max_ms": ("平飛最慢的一張", "毫秒")}
 def near(rec):
     v = numbers(rec or {})["peak_commit_mb"]; return "提醒：記憶體最高 %.1f GB，超過 14 GB。Blade15 只有 32 GB，不算安全，要拿給協調者看" % (v / 1024) if v and v > NEAR else ""
+def failed(path, kind, pack):
+    """同一包之前跑、當掉或卡住的那幾次。偶爾才卡一次的，重跑過了也不可以當沒發生"""
+    try: old = json.load(open(path, encoding="utf-8"))
+    except FileNotFoundError: return []
+    except (OSError, ValueError): return ["之前那份紀錄讀不到"]
+    if old.get("kind") != kind or old.get("manifest_sha256") != pack: return []
+    return list(old.get("failed_before") or []) + ([str(old["error"])[:200]] if old.get("error") else [])
+def bumps(rec): return ["同一包之前有 %d 次沒跑完：%s" % (len(b), "；".join(b))] if (b := (rec or {}).get("failed_before")) else []
 def undecided(rec, lim=None):
     """上限還沒定的，列數字給協調者看"""
-    lim = LIMITS if lim is None else lim; n = numbers(rec or {}); return ["%s：%s（上限未定）" % (NAME[k][0], "沒量到" if n[k] is None else "%.4g %s" % (n[k], NAME[k][1])) for k in OPEN if lim[k] is None]
+    lim = LIMITS if lim is None else lim; n = numbers(rec or {}); return bumps(rec) + ["%s：%s（上限未定）" % (NAME[k][0], "沒量到" if n[k] is None else "%.4g %s" % (n[k], NAME[k][1])) for k in OPEN if lim[k] is None]
 def line(rec):
     """貼在下載連結旁邊的那一行。沒量到就寫沒量到"""
     n = numbers(rec or {}); g = lambda k: "沒量到" if n[k] is None else "%.1f GB" % (n[k] / (1000 if k in ("install_mb", "download_mb") else 1024)); s = lambda k, u: "沒量到" if n[k] is None else "%.0f %s" % (n[k], u)
@@ -228,7 +236,7 @@ def scene(open_game, exe, note, tmp, say, beat, stuck, longest):
     r["exit_code"] = g.code(); r["game"] = peek(note); r["hours"] = [h for h, d in zip(HOURS, out) if len(os.listdir(d)) >= SCENE_SEC * .5 * .8]; say("空戰、核爆、換時刻跑完：%d 個時刻，顯示記憶體最高 %s MB" % (len(r["hours"]), r["vram_mb"] and round(r["vram_mb"])))
     for d in out: shutil.rmtree(d, ignore_errors=True)
     return r
-def first(open_game, man_path, root, tmp, say=print, dirs=None, others=lambda: None, beat=1.0, stuck=STUCK, longest=LONGEST):
+def first(open_game, man_path, root, tmp, say=print, dirs=None, others=lambda: None, beat=1.0, stuck=STUCK, longest=900):
     """open_game(執行檔, 參數…) 回一個有 alive()、close()、code()、vram() 的東西；others() 回還開著哪些會搶顯示卡的程式。不管成不成都回一份紀錄"""
     r = base("first", man_path, root)
     if r.get("error"): return r
@@ -323,12 +331,15 @@ def test():
     expect("名單少 3 個", J(but(good, game__list_missing=3)), "名單"); expect("名單沒數到", J(but(good, game__list_missing=-1)), "沒有數到"); expect("飛行時漏編", J(but(good, game__late_shaders=2)), "起飛後還在編"); expect("核爆時才漏編", J(but(good, scene__game__late_shaders=1)), "起飛後還在編"); expect("漏編沒數到", J(but(good, game__late_shaders=None)), "漏編")
     expect("Windows 計數器說 6 GB，遊戲自己說 6.2 GB", J(but(good, game__vram_mb=6349)), "顯示記憶體最高")
     expect("換時刻沒換天空", J(but(good, scene__game__skies=1)), "天空不對")
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "first.json"); bad1 = dict(good, error="卡死了"); json.dump(bad1, open(p, "w")); a = failed(p, "first", "a" * 64); json.dump(dict(good, failed_before=a), open(p, "w")); b = failed(p, "first", "a" * 64)
+        a == b == ["卡死了"] and "卡死了" in undecided(dict(good, failed_before=b), full)[0] and failed(p, "first", "q") == [] and failed(p + "x", "first", "p") == [] or lost.append("重跑過了，之前卡死的那次要留著")
     expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 1.7 GB", J(but(good, size__bytes=1.7e9)), "裝好"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "不是全螢幕" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
     expect("裝好上限沒填", J(good, lim=dict(full, install_mb=None)), "還沒訂")
     expect("結束碼不是 0", J(but(good, exit_code=3)), "正常離開"); expect("沒走到正常離開", J(but(good, game__clean_exit=False)), "正常離開"); expect("手寫一個 ok 就想過", J({"format": "AzrGate1", "kind": "first", "ok": True}), "別包"); expect("跑到一半逾時", J(but(good, error="超過 3600 秒")), "停了")
     film = [[i / 5, 1.0 if i < 8 else .005] for i in range(0, 741)]; nk = {"format": "AzrGate1", "kind": "nuke", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "runs": {t: {"hour": h, "frames": film} for t, h in TIMES.items()}}
-    if [x for x in prove(good, "first", "p") + prove(nk, "nuke", "a" * 64)]: lost.append("改壞的紀錄沒擋住")
-    real, globals()["judge"] = judge, lambda *a: []; dull = len(prove(good, "first", "p")); globals()["judge"] = real; dull == len(WRECK["first"]) or lost.append("判定壞掉時，改壞的紀錄要報出來")
+    if [x for x in prove(good, "first", "a" * 64) + prove(nk, "nuke", "a" * 64)]: lost.append("改壞的紀錄沒擋住")
+    real, globals()["judge"] = judge, lambda *a: []; dull = len(prove(good, "first", "a" * 64)); globals()["judge"] = real; dull == len(WRECK["first"]) or lost.append("判定壞掉時，改壞的紀錄要報出來")
     N = lambda rec: J(rec, "nuke"); expect("三個時刻都正常", N(nk), None)
     expect("夜裡引爆 12 秒後整片死白（0.60.4 那種）", N(but(nk, runs__night__frames=[[s, 1.0 if s > 12 else w] for s, w in film])), "夜裡：引爆"); expect("只有一格突然全白", N(but(nk, runs__noon__frames=[[s, .9 if abs(s - 19.6) < .01 else w] for s, w in film])), "白天：引爆"); expect("閃光退得太慢，4 秒還白", N(but(nk, runs__dusk__frames=[[s, 1.0 if s < 4 else w] for s, w in film])), "日落：引爆")
     expect("少拍夜裡", N(but(nk, runs__night=None)), "夜裡：沒有拍"); expect("只交幾張停格", N(but(nk, runs__noon__frames=[[1, 1.0], [32, 0], [60, 0], [146, 0]])), "漏拍"); expect("只拍到 60 秒", N(but(nk, runs__noon__frames=film[:301])), "還沒退完"); expect("核彈沒爆", N(but(nk, runs__noon__frames=[[s, 0] for s, _ in film])), "沒看到閃光"); expect("夜裡其實拍的是白天", N(but(nk, runs__night__hour=12.0)), "夜裡：沒有拍"); expect("有圖壞掉", N(but(nk, runs__noon__frames=film + [[148.2, -1]])), "讀不到")

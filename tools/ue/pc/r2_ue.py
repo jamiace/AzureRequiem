@@ -69,7 +69,7 @@ def check(go, why="", seen=""):
     if bad: raise SystemExit("沒有換清單，線上還是舊的")
     pack, got = hashlib.sha256(n["manifest"].encode()).hexdigest(), {}; no = proofs(b, pack, got); old = before(b, man, pack)
     print("貼在下載連結旁：" + fr.line(got["first"] or {"version": man["version"], "size": {"bytes": man.get("bytes"), "download": man.get("download")}}))
-    ask = fr.undecided(got["first"]) + [x for x in (fr.near(got["first"]),) if x]
+    ask = fr.undecided(got["first"]) + ["核爆：" + x for x in fr.bumps(got["nuke"])] + [x for x in (fr.near(got["first"]),) if x]
     if ask: print("要協調者看過才放行：\n  " + "\n  ".join(ask) + ("\n  協調者：" + seen if seen else ""))
     if ask and not seen: no.append("R22 上面幾項要先拿給協調者看，他回了再加 --seen=他的原話 重跑")
     if old:

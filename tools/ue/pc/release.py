@@ -110,6 +110,8 @@ def busy():
 def gate(kind):
     """first、nuke：跑一次、寫紀錄、傳上去給雲端的 check 看。沒過也傳，照實寫"""
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
+    p = os.path.join(dst, kind + ".json"); pack = fr.man_sha(man); was = fr.failed(p, kind, pack)
+    with open(p, "w", encoding="utf-8") as f: json.dump({"kind": kind, "manifest_sha256": pack, "error": "跑到一半，檢查程式自己被停掉", "failed_before": was}, f, ensure_ascii=False)      # 先寫，中途被停掉也留得下
     if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
@@ -119,7 +121,7 @@ def gate(kind):
             for n, s in (("最白", max(late, key=lambda x: x[1])[0]), ("32秒", 32.0)) if late else ():
                 p = os.path.join(tmp, t, "jet_%05.2f.png" % (s + 1)); os.path.exists(p) and shutil.copy(p, os.path.join(keep, "核爆_%s_%s.png" % (fr.ZH[t], n)))
         for t in ("warm", *fr.TIMES): shutil.rmtree(os.path.join(tmp, t), ignore_errors=True)
-    p = os.path.join(dst, kind + ".json"); json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
+    rec["failed_before"] = was; json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
     run(["node", wr, "r2", "object", "put", "azr-private/" + fr.key(kind, fr.man_sha(man)), "--file", p, "--remote", "--content-type", "application/json"], "傳紀錄"); say("紀錄傳好了"); sys.exit(2 if no else 0)
 
 def second(u):
