@@ -93,6 +93,7 @@ float DisFireW;      // 夜裡把雲裡的火光照曝光縮小（1＝白天、�
 float4 LampAt[4];
 float4 Lamp[4];
 int LampN;
+float LampSee;       // 燈照出來的光超過天光幾成，厚雲後面才繼續算；0＝燈的範圍內一律算
 static int AzrPDisAll = 0;      // 真的有幾顆。AzrDisN 在碰不到事件的那一段會暫時設成 0，那裡就跟沒有核彈時一樣省
 void AzrP_Dis() { AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrPDisAll = AzrDisN; AzrDis_SetFire(DisFireAt, DisFire * DisFireW); AzrDisLampN = LampN; UNROLL for (int i = 0; i < 4; i++) { AzrDisLampAt[i] = LampAt[i]; AzrDisLamp[i] = Lamp[i].rgb; } }
 // 要看到很遠的地方（往太陽一路走出去）：暫時全部打開，算完放回去
@@ -828,7 +829,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	if (Core > 0.0)
 	{
 		if (DisFire.x > 0.0) { const float3 v = DisFireAt - AzrP_At(d, 0.0); glow = max(glow, saturate(DisFire.x * 50.0) * (1.0 - smoothstep(4000.0, 8000.0, length(v - d * max(dot(v, d), 0.0))))); }
-		UNROLL for (int i = 0; i < 4; i++) { if (i < LampN) { const float3 v = LampAt[i].xyz - AzrP_At(d, 0.0); glow = max(glow, 1.0 - smoothstep(LampAt[i].w, 1.5 * LampAt[i].w, length(v - d * max(dot(v, d), 0.0)))); } }
+		// 燈的光照距離平方變弱（AzrVol_Lamps）：飛彈尾焰白天在 40 公尺外就不到天光的兩成，後面剩下的 2% 看不出來。幾盞燈平分這個門檻，加起來才不會超過。照天光最暗的那一面算，夜裡天光暗，範圍就自己變回原來那麼大
+		float dim = 1.0e9; { UNROLL for (int i = 0; i < 6; i++) dim = min(dim, max(SkySix[i].r, max(SkySix[i].g, SkySix[i].b))); }
+		UNROLL for (int i = 0; i < 4; i++) { if (i < LampN) { const float3 v = LampAt[i].xyz - AzrP_At(d, 0.0); const float far = LampSee > 0.0 ? min(LampAt[i].w, sqrt(max(Lamp[i].x, max(Lamp[i].y, Lamp[i].z)) * (0.005 * AZRD_FIRE_CD) / max(LampSee / float(LampN) * dim, 1e-6))) : LampAt[i].w; glow = max(glow, 1.0 - smoothstep(far, 1.5 * far, length(v - d * max(dot(v, d), 0.0)))); } }
 	}
 #endif
 	const float Stop = Core > 0.0 ? max(StopT, Core * (1.0 - glow) * lerp(1.0, 0.25, smoothstep(0.80, 0.97, dot(sm, SunDir)))) : Fast > 1.5 ? max(StopT, 0.02) : StopT;
@@ -1932,5 +1935,23 @@ void SeaSoftPS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		UNROLL for (int y = -1; y <= 1; y++) UNROLL for (int x = -1; x <= 1; x++) { const float4 n = SeaHist.Load(int3(clamp(p + int2(x, y), ViewMin, ViewMax), 0)); c += n.rgb * (W[x + 1] * W[y + 1] + k.x * W[x + 1] * L[y + 1] + k.y * L[x + 1] * W[y + 1]); all4 *= n.a > 0.5 ? 1.0 : 0.0; }
 		Out = float4(clamp(v - c * all4, v * 0.5, v * 2.0), 1.0);
 	}
+}
+#endif
+
+#if AZRP_SEADEPTH
+// 場景深度加上海平面（高度 0）：往下看的像素，視線碰到海平面的地方比原本的東西近就用海平面
+Texture2D SceneDepth;
+int2 ViewMin;
+int2 ViewMax;
+float CamCm;
+RWTexture2D<float> OutDepth;
+[numthreads(8, 8, 1)]
+void SeaDepthCS(uint2 Id : SV_DispatchThreadID)
+{
+	const int2 p = int2(Id) + ViewMin; if (any(p >= ViewMax)) return;
+	ResolvedView = ResolveView(); float z = SceneDepth.Load(int3(p, 0)).r;
+	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(float2(p) + 0.5, 0.5, 1.0)) - cam);
+	if (dir.z < 0.0 && CamCm > 0.0) { const float4 c = mul(float4(dir * min(CamCm / -dir.z, 1.0e12), 0.0), ResolvedView.TranslatedWorldToClip) + mul(float4(cam, 1.0), ResolvedView.TranslatedWorldToClip); if (c.w > 0.0) z = max(z, c.z / c.w); }
+	OutDepth[p] = z;
 }
 #endif
